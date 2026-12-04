@@ -54,7 +54,7 @@ import {
 import {
   TopDownCar,
   arcPath,
-  brakeNow,
+  brakeCueShown,
   carClassCode,
   fastestLap,
   onFinalLap,
@@ -1126,6 +1126,7 @@ export const GtLikeHud: React.FC<HudDesignProps> = ({
   leftExtra,
   rightExtra,
   showDeltaBar,
+  showBrakeCue,
   topInset,
   carId,
 }) => {
@@ -1133,7 +1134,8 @@ export const GtLikeHud: React.FC<HudDesignProps> = ({
   const event = useTimingEvent(t);
   const finalCall = useFinalLapCall(t);
   const lights = t.race?.phase === "lights";
-  const brake = brakeNow(t);
+  // The braking-point cue goes with the Racing line, whose braking guide it reads: with the line off it never shows
+  const brake = brakeCueShown(t, showBrakeCue);
 
   return (
     <div className="pointer-events-none absolute inset-0 select-none">

@@ -172,6 +172,15 @@ export function brakeNow(t: Pick<CarTelemetry, "brakingUrgency" | "aiAutopilot" 
 }
 
 /**
+ * A layout's braking-point cue is up: the braking point is reached ({@link brakeNow}) and the player has the cue on.
+ * `showBrakeCue` is the Racing line setting (`HudDesignProps.showBrakeCue`), whose braking guide the cue reads: off, the
+ * cue never shows (#340). Left out, it shows as it did before the setting reached the layouts
+ */
+export function brakeCueShown(t: Pick<CarTelemetry, "brakingUrgency" | "aiAutopilot" | "speedKmh" | "brake">, showBrakeCue?: boolean): boolean {
+  return showBrakeCue !== false && brakeNow(t);
+}
+
+/**
  * What the hybrid's energy store is doing, read the way 2026 energy data names it: deploying, clipped (flat out with
  * the deployment tapered away), super clip (harvesting flat out), harvesting under braking, lift and coast, a trickle
  * charge on part throttle, or neutral; Overtake or Boost while the driver's own extra power is on.

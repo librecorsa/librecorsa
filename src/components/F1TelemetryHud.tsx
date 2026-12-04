@@ -790,6 +790,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
           rightExtra={isThirdParty ? null : weatherNode}
           weather={!lightsPhase ? (props.weather ?? null) : null}
           showDeltaBar={showDelta}
+          showBrakeCue={props.showRacingLine}
           showRadar={showRadar}
           showTrace={hud?.inputTrace === true}
           cameraMode={cameraMode}

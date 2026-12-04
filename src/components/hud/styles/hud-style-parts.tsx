@@ -140,6 +140,11 @@ export interface HudDesignProps {
   weather?: WeatherHudState | null;
   /** Whether the user's Delta bar HUD setting is on */
   showDeltaBar?: boolean;
+  /**
+   * Whether a layout may show its braking-point cue: the player's Racing line setting, whose braking guide it reads.
+   * Off, no layout calls the braking points (#340). Left out, the cue shows as before
+   */
+  showBrakeCue?: boolean;
   /** Whether the user's Proximity radar HUD setting is on */
   showRadar?: boolean;
   /** Whether the user's Input trace HUD setting is on: a style that draws its own trace (`ownTrace`) shows it then */

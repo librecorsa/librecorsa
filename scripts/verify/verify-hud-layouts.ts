@@ -21,6 +21,7 @@ import {
 import { DEFAULT_PLAYER_SETTINGS, parsePlayerSettings } from '../../src/lib/settings/player-settings';
 import { HUD_PART_IDS, hudPartHidden, hudPartOfOrigin, hudPartsKey, layoutMoved, parseHudParts, withLayoutParts } from '../../src/lib/settings/hud-parts';
 import { cornerBeside } from '../../src/components/hud/styles/corner-beside';
+import { brakeCueShown } from '../../src/components/hud/styles/game-style-parts';
 import { fpsOf } from '../../src/components/hud/FpsCounter';
 import { seatKeyLabel } from '../../src/components/hud/SeatPrompt';
 import { keyLabel } from '../../src/lib/input/bindings';
@@ -195,6 +196,20 @@ console.log(`\n${HUD_LAYOUTS.length} layouts (${THIRD_PARTY_HUD_LAYOUTS.length} 
     check(`${f}: hidden while a title panel is open`, /in-data-\[title-panel\]:hidden/.test(src(f)));
   }
   check('the title menu marks <html data-title-panel> while a panel is open, and clears it', /setAttribute\("data-title-panel"/.test(src('menu/TitleMenu.tsx')) && /removeAttribute\("data-title-panel"\)/.test(src('menu/TitleMenu.tsx')));
+}
+
+// ---- The braking-point cue goes with the Racing line (#340): its braking guide is what the cue reads, so with the line
+// off no layout calls the braking points
+{
+  const atPoint = { brakingUrgency: 1, aiAutopilot: false, speedKmh: 200, brake: 0 };
+  check('the brake cue shows at the braking point with the racing line on', brakeCueShown(atPoint, true));
+  check('the brake cue never shows with the racing line off', !brakeCueShown(atPoint, false));
+  check('a layout given no setting shows the cue as before', brakeCueShown(atPoint));
+  check('the brake cue waits for the braking point', !brakeCueShown({ ...atPoint, brakingUrgency: 0.5 }, true));
+  check('the brake cue stays off while the player brakes', !brakeCueShown({ ...atPoint, brake: 0.8 }, true));
+  const src = (f: string) => readFileSync(resolve(__dirname, '../../src/components', f), 'utf8');
+  check('the HUD hands the layouts the racing line as showBrakeCue', /showBrakeCue=\{props\.showRacingLine\}/.test(src('F1TelemetryHud.tsx')));
+  check('the GT-like HUD gates its brake cue on showBrakeCue', /brakeCueShown\(t, showBrakeCue\)/.test(src('hud/styles/GtLikeHud.tsx')));
 }
 
 if (failures.length) {
