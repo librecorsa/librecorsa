@@ -60,9 +60,13 @@ export function brushTrailShare(u: number): number {
   return (free * free * free) / (free + (u * u) / 3);
 }
 
-/** `?ffbtrail=linear` in the address: the rack feels the tyre's linear trail again (`rackTrailShare`) */
-let linearRackTrail =
-  typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('ffbtrail') === 'linear';
+/**
+ * `?ffbtrail=linear` in the address: the rack feels the tyre's linear trail again (`rackTrailShare`). Read through
+ * `globalThis`, never `window`: this module runs in the simulation worker too, which has no `window`, and the bundler
+ * compiles `typeof window` to "object" in browser code, so a `typeof window` guard is gone from the worker's build and
+ * the worker stops on loading it.
+ */
+let linearRackTrail = new URLSearchParams(globalThis.location?.search ?? '').get('ffbtrail') === 'linear';
 
 /** Puts the linear trail on the rack (true) or the brush-shaped one (false, the default) */
 export function setLinearRackTrail(on: boolean): void {
