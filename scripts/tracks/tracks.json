@@ -640,5 +640,22 @@
       "license": "Used with permission",
       "licenseUrl": "https://www.overtake.gg/downloads/speedvegas-kart-track-las-vegas.87320/"
     }
+  },
+  "nordschleife": {
+    "folder": "nordschleife",
+    "name": "Nürburgring Nordschleife",
+    "layout": "Full circuit",
+    "country": "Germany",
+    "city": "Nürburg",
+    "baseAltitudeM": 340,
+    "credit": {
+      "title": "Nürburgring Nordschleife (recreation)",
+      "author": "Mr.xu",
+      "url": "https://www.openstreetmap.org/relation/38566",
+      "short": "Centreline and widths © OpenStreetMap contributors (ODbL 1.0); elevations from Copernicus EU-DEM. Mesh and track data generated from that data.",
+      "license": "CC BY-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/"
+    },
+    "type": "permanent"
   }
 }

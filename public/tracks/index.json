@@ -1,5 +1,26 @@
 [
   {
+    "id": "nordschleife",
+    "name": "Nürburgring Nordschleife",
+    "layout": "Full circuit",
+    "country": "Germany",
+    "city": "Nürburg",
+    "lengthM": 20687,
+    "turns": 67,
+    "direction": "anticlockwise",
+    "dataUrl": "/tracks/nordschleife/track_data.json",
+    "quality": "sim",
+    "credit": {
+      "title": "Nürburgring Nordschleife (recreation)",
+      "author": "Mr.xu",
+      "url": "https://www.openstreetmap.org/relation/38566",
+      "short": "Centreline and widths © OpenStreetMap contributors (ODbL 1.0); elevations from Copernicus EU-DEM. Mesh and track data generated from that data.",
+      "license": "CC BY-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/"
+    },
+    "type": "permanent"
+  },
+  {
     "id": "rwanda_official_short",
     "name": "RISE Motordrome",
     "layout": "Short layout",
