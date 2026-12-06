@@ -407,6 +407,24 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
     ]),
     measured: true,
   },
+  // LC-GT3: the lamps behind the grille's mesh at the ends of its light ring; at the back the ring's ends and top,
+  // and the rain light on the centre line under it (measured from the body scripts/cars/build_lc_gt3_v2.py builds)
+  "lc-gt3": {
+    halfWidthM: 0.74,
+    heightM: 0.37,
+    frontZM: 2.04,
+    rearHalfWidthM: 0.76,
+    rearHeightM: 0.59,
+    rearZM: -1.99,
+    flareSizeM: 0.24,
+    rearFlareSizeM: 0.14,
+    rearLamps: rearPairs([
+      [0.76, 0.59, -1.99, 0.14],
+      [0.45, 0.76, -1.99, 0.12],
+      [0, 0.45, -1.91, 0.1],
+    ]),
+    measured: true,
+  },
   // From zonda-c12r.glb: the headlamps (lights.ini LIGHT_0) and the two stacked tail lamps a side (BRAKE_0, BRAKE_1)
   "zonda-c12r": {
     halfWidthM: 0.72,
