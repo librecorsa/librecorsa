@@ -11,9 +11,10 @@
  *  - Downhill braking zones start earlier than flat/uphill ones of equal geometry.
  *  - Wet-track conditions shift a car's brakingGuide earlier automatically.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import fs from 'node:fs';
 import { setActiveTrack, getActiveTrackData, type BuiltTrackData } from '../../src/lib/track-data';
+import { activateTrackOrProcedural } from '../lib/procedural-circuit';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { createLcLmdhSim, LC_LMDH_PROFILE_CAR } from '../../src/lib/sim/proto/LcLmdhSim';
 import { aiLineOffsetM, brakingGuideFor, computeSpeedProfile, sampleProfile } from '../../src/lib/sim/speed-profile';
@@ -122,8 +123,7 @@ if (fs.existsSync(LE_MANS_PATH)) {
 }
 
 // 2. Always-available bundled circuit checks (CI-safe): slope, wet grip, F1 2026 wet fallback, and wet hysteresis
-const rawRwanda = JSON.parse(fs.readFileSync('public/tracks/rwanda_official/track_data.json', 'utf8'));
-setActiveTrack('rwanda_official', rawRwanda);
+activateTrackOrProcedural('rwanda_official');
 const rwanda: BuiltTrackData = getActiveTrackData(1200);
 
 // Downhill slope lowers braking envelope vs flat vs uphill

@@ -12,10 +12,11 @@
  *  - White, or the racing line's braking colour at each point.
  *  - Seated on the ground once it is in; a driving aid (the overlay layer); a frame reuses its buffers; hidden, no work.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import fs from 'node:fs';
 import * as THREE from 'three';
-import { setActiveTrack, getActiveTrackData, type BuiltTrackData } from '../../src/lib/track-data';
+import { getActiveTrackData, type BuiltTrackData } from '../../src/lib/track-data';
+import { activateTrackOrProcedural } from '../lib/procedural-circuit';
 import { AMG_GT3_PROFILE_CAR } from '../../src/lib/sim/gt3/AmgGt3Sim';
 import { brakingGuideFor, sampleProfile } from '../../src/lib/sim/speed-profile';
 import { beyondLayoutEdge } from '../../src/lib/sim/course-limits';
@@ -36,7 +37,7 @@ check('Off by default, white when on', !DEFAULT_RACING_LINE_STYLE.edges && DEFAU
 const VERTS = 16;
 
 function circuit(id: string, label: string, full: boolean): void {
-  setActiveTrack(id, JSON.parse(fs.readFileSync(`public/tracks/${id}/track_data.json`, 'utf8')));
+  activateTrackOrProcedural(id);
   const track: BuiltTrackData = getActiveTrackData(1200);
   const samples = track.samples;
   const n = samples.length;

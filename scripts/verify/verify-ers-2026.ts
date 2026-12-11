@@ -17,7 +17,7 @@
  *
  *   npx tsx scripts/verify/verify-ers-2026.ts
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import { existsSync, readFileSync } from 'node:fs';
 import {
   BOOST_RAMP_WPS,
@@ -49,7 +49,7 @@ import { DEFAULT_KEY_BINDINGS, PAD_LAYOUTS, RETIRED_FORMULA_STYLE_BUTTONS, GT_ST
 import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
 import { overtakingRulesForSeason } from '../../src/lib/sim/overtaking-rules';
 import { createFlatTestTrack } from '../lib/flat-track';
-import { loadGlbGeometry } from '../lib/glb-geometry';
+import { loadTrackRootOrProcedural } from "../lib/procedural-circuit";
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -808,7 +808,7 @@ console.log('\n== Issue #180: Qiddiya, out of the last corner');
     setActiveTrack('qiddiya', JSON.parse(readFileSync(dataPath, 'utf8')) as RawTrackJson);
     const track = getActiveTrackData(1200);
     const L = track.totalLengthM;
-    const car = vehicleModelSpec('lc26').createSim(track, loadGlbGeometry(`public${track.meshUrl}`)) as F12026CarSim;
+    const car = vehicleModelSpec('lc26').createSim(track, loadTrackRootOrProcedural(`public${track.meshUrl ?? ""}`)) as F12026CarSim;
     car.setOvertakingRules?.(overtakingRulesForSeason(2026));
     car.resetToStartGrid(true);
     car.aiAutopilot = true;

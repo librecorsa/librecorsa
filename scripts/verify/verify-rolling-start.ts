@@ -21,7 +21,7 @@
  *     undefined, `limiterActive: false`), 3-2-1 countdown + green flag on P1 crossing, with standing starts unaffected.
  *  6. No regressions: standing starts and solo flying-lap spawns (`fieldSize === undefined`) remain speed-limiter-free.
  */
-import "../lib/needs-rise";
+import "../lib/use-procedural-track";
 import { createFlatTestTrack } from "../lib/flat-track";
 import { vehicleModelSpec } from "../../src/lib/cars/vehicle-models";
 import { AiOpponentField, aiDriversFor } from "../../src/lib/sim/ai-opponents";

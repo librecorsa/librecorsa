@@ -13,7 +13,7 @@
  * 5. `WorkerFfb` WebHID handoff with a mock `HidApiLike` (connect handover, `hidOnPage` state, 500 Hz force streaming,
  *    `stop` torque zeroing, `hidDisconnect`, and automatic `hidFallback` when `hid` is missing or `open()` throws).
  */
-import "../lib/needs-rise";
+import "../lib/use-procedural-track";
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { vehicleModelSpec } from "../../src/lib/cars/vehicle-models";

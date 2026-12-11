@@ -7,7 +7,7 @@
  *
  *   npx tsx scripts/verify/verify-car-physics-wave2.ts
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import * as THREE from 'three';
 import { DEFAULT_CHASSIS_SETUP, FACTORY_PRESETS } from '../../src/lib/sim/car-setup';
 import { F12026_CAR_CONFIG } from '../../src/lib/sim/f12026-car/F12026CarConfig';

@@ -2,7 +2,7 @@
  * Flashback: a car put back at a recorded pose lands there (position, height and heading), keeps its tyres' heat
  * and wear, and drives on from it on the road, not under it. Every car model, on the Rwanda circuit (with elevation).
  */
-import "../lib/needs-rise";
+import "../lib/use-procedural-track";
 import * as THREE from "three";
 import { evaluateSampleLateralHeightM, getActiveTrackData } from "../../src/lib/track-data";
 import type { SimulatorCar } from "../../src/lib/sim/simulator-car";

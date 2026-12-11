@@ -7,7 +7,7 @@
  * no textures), then runs config, collider, static, straight-line, braking, cornering, DRS, ERS and
  * full-lap checks.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import * as THREE from 'three';
 import { getActiveTrackData, RWANDA_DRS_ZONES, RWANDA_SPAWN_GRID } from '../../src/lib/track-data';
 import { Lut } from '../../src/lib/sim/lut';
@@ -34,7 +34,7 @@ import {
 } from '../../src/lib/sim/f12026-car/VehiclePhysics';
 import { type AidControlProfile, F12026_ELECTRONICS, F12026_SIM_PROFILE, F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { loadGlbGeometry } from '../lib/glb-geometry';
-import { createFlatTestTrack } from '../lib/flat-track';
+import {  createFlatTestTrack , loadTrackRootOrProcedural } from '../lib/flat-track';
 import { measureUpshift } from '../lib/upshift-test';
 import { checkBarrierCrashes, vehicleCrashCar } from '../lib/barrier-crash';
 import { checkPlacementAndRecovery } from '../lib/placement-recovery';
@@ -131,7 +131,7 @@ console.log('\n== f12026-car config');
 // ---------------------------------------------------------------------------
 
 console.log('\n== Track colliders (rwanda_official.glb)');
-const trackRoot = loadGlbGeometry('public/tracks/rwanda_official/rwanda_official.glb');
+const trackRoot = loadTrackRootOrProcedural('public/tracks/rwanda_official/rwanda_official.glb');
 const t0 = performance.now();
 const colliders = TrackColliderQuery.fromTrackRoot(trackRoot);
 console.log(`      built ${colliders.triangleCount} triangles in ${fmt(performance.now() - t0, 0)} ms`);

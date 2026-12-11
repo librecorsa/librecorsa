@@ -1,4 +1,4 @@
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import { DEFAULT_TRACK_ID, getActiveTrackData, TURN_METADATA } from '../../src/lib/track-data';
 import { F1Physics2026, floorStallFactorForClearance } from '../../src/lib/f1-physics-2026';
 import {
@@ -17,7 +17,7 @@ import { mgukDeployCapW, LC26_AI_REFERENCE, LC26_CHASSIS, LC26_TYRES } from '../
 import { buildCircuitScene } from '../../src/lib/scene-builder';
 import { MultiplayerSyncManager } from '../../src/lib/sim/multiplayer-sync';
 import { AiOpponentField } from '../../src/lib/sim/ai-opponents';
-import { createFlatTestTrack } from '../lib/flat-track';
+import {  createFlatTestTrack , loadTrackRootOrProcedural } from '../lib/flat-track';
 import { checkBarrierCrashes, lc26CrashCar } from '../lib/barrier-crash';
 import { loadGlbGeometry } from '../lib/glb-geometry';
 import { TrackWallQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
@@ -986,7 +986,7 @@ async function runVerification() {
   {
     console.log('\n12. Barrier hits (missed braking points)...');
     const crashTrack = getActiveTrackData();
-    const trackRoot = loadGlbGeometry('public/tracks/rwanda_official/rwanda_official.glb');
+    const trackRoot = loadTrackRootOrProcedural('public/tracks/rwanda_official/rwanda_official.glb');
     const walls = TrackWallQuery.fromTrackRoot(trackRoot);
     const check = (name: string, ok: boolean, detail: string) => assert(ok, `${name} (${detail})`);
     checkBarrierCrashes(check, 'LC26 (GLB walls)', crashTrack, walls, () => {

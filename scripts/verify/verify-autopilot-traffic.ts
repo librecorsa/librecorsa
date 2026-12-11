@@ -16,10 +16,7 @@ import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
 import { AiOpponentField, aiDriversFor } from '../../src/lib/sim/ai-opponents';
 import type { SimulatorCar } from '../../src/lib/sim/simulator-car';
 import { aiLineOffsetM } from '../../src/lib/sim/speed-profile';
-import { getActiveTrackData, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
-import { skipSuiteWithout } from '../lib/hosted-files';
-
-skipSuiteWithout('public/tracks/rwanda_official_short/track_data.json');
+import { loadCircuitOrProcedural } from '../lib/flat-track';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -28,15 +25,15 @@ const check = (name: string, ok: boolean, detail = '') => {
 };
 const f1 = (v: number) => (Number.isFinite(v) ? v.toFixed(1) : String(v));
 
-setActiveTrack('rwanda_official_short', JSON.parse(readFileSync('public/tracks/rwanda_official_short/track_data.json', 'utf8')) as RawTrackJson);
-const track = getActiveTrackData(1200);
+const circuit = loadCircuitOrProcedural('rwanda_official_short', 1200);
+const track = circuit.track;
 const lineAt = (s: number) => aiLineOffsetM(track.getSampleAtDistance(s), 'gt3');
 
 type Car = { isPlayer: boolean; sim: SimulatorCar; biasM: number; startLaneM: number | null };
 /** A GT3 field of one AI car and the player's car on autopilot, racing; the cap and bias the autopilot is given */
 function autopilotWith(me: [number, number, number], other: [number, number, number] | null): { capMs: number; biasM: number } {
   const player = vehicleModelSpec('amg-gt3').createSim(track, null);
-  const field = new AiOpponentField(track, player, aiDriversFor(1), undefined, { seed: 5, learning: false, trackId: 'rwanda_official_short', racecraft: { autopilotRacecraft: 0 } });
+  const field = new AiOpponentField(track, player, aiDriversFor(1), undefined, { seed: 5, learning: false, trackId: circuit.id, racecraft: { autopilotRacecraft: 0 } });
   field.startRace(false);
   const f = field as unknown as { cars: Car[]; phase: string; raceTimeS: number; rollingFormation: boolean; capPlayerAutopilot(L: number, dt: number): void };
   f.phase = 'racing';
@@ -46,7 +43,7 @@ function autopilotWith(me: [number, number, number], other: [number, number, num
   const ai = f.cars.find((c) => !c.isPlayer) as Car;
   mine.startLaneM = null;
   player.teleportToDistance(me[0], me[2], me[1]);
-  ai.sim.teleportToDistance(other ? other[0] : 3000, other ? other[2] : 40, other ? other[1] : 0);
+  ai.sim.teleportToDistance(other ? other[0] : (me[0] + track.totalLengthM * 0.5) % track.totalLengthM, other ? other[2] : 40, other ? other[1] : 0);
   player.aiAutopilot = true;
   f.capPlayerAutopilot(track.totalLengthM, 1 / 120);
   // (a few frames for the bias to move at its rate)
@@ -54,10 +51,32 @@ function autopilotWith(me: [number, number, number], other: [number, number, num
   return { capMs: player.aiSpeedCapMs ?? Infinity, biasM: mine.biasM };
 }
 
-// Turn 3: the line runs down the outside and crosses to the apex (~1,316 m)
-const S = 1262;
+// Find a corner entry where the racing line sweeps strongly across the road from outside to apex
+let S = 1262;
+let APEX = 1316;
+let besideS = 1292;
+if (!circuit.hosted) {
+  let bestDelta = 0;
+  for (let s = 50; s < track.totalLengthM - 100; s += 5) {
+    const l0 = lineAt(s);
+    const l28 = lineAt(s + 28);
+    const lApex = lineAt(s + 54);
+    const dir = lApex < l28 ? -1 : 1;
+    const halfW = track.getSampleAtDistance(s + 28).width * 0.5;
+    if (Math.abs(lApex) < 4.5) continue;
+    if (l28 * dir > 0) continue;
+    if (Math.abs(l28 + dir * 5.5) > halfW - 0.5) continue;
+    const d = Math.abs(lApex - l0);
+    if (d > bestDelta) {
+      bestDelta = d;
+      S = s;
+      APEX = s + 54;
+      besideS = s + 30;
+    }
+  }
+}
 const outside = lineAt(S);
-console.log(`line at ${S} m: ${f1(outside)} m, at ${S + 28} m: ${f1(lineAt(S + 28))} m, apex ${f1(lineAt(1316))} m`);
+console.log(`line at ${S} m: ${f1(outside)} m, at ${S + 28} m: ${f1(lineAt(S + 28))} m, apex ${f1(lineAt(APEX))} m`);
 
 const clear = autopilotWith([S, outside, 28], null);
 check('a clear road: no cap', clear.capMs === Infinity, `cap ${f1(clear.capMs)}`);
@@ -70,7 +89,6 @@ check('a car its line closes onto, out of its lane now: followed', ahead.capMs <
 // A car at the apex on the far side of the road from it (the line at the apex, the car 11.8 m across): not in its
 // path, nothing that slows it. (Any car near the line here crosses the road with it toward the apex: one 5.5 m to
 // either side of its line 28 m ahead is predicted into the autopilot's path, as the next check says)
-const APEX = 1316;
 const toApex = lineAt(APEX) < lineAt(S + 28) ? -1 : 1;
 const away = autopilotWith([S, outside, 28], [APEX, lineAt(APEX) - toApex * 11.8, 12]);
 check('…and one well off its path is left alone', away.capMs > 28, `cap ${f1(away.capMs)} m/s (the autopilot at 28)`);
@@ -80,7 +98,6 @@ const atApex = autopilotWith([S, outside, 28], [S + 28, lineAt(S + 28) + toApex 
 check('…and one already on the inside the line runs to is followed', atApex.capMs < 28, `cap ${f1(atApex.capMs)}`);
 
 // Beside it on the inside and a little ahead, at its speed, as the line turns in across that car: room, or a lift
-const besideS = 1292;
 const inside = lineAt(besideS) + (lineAt(besideS) > lineAt(S) ? 1 : -1) * 2.6;
 const side = autopilotWith([besideS, lineAt(besideS), 16], [besideS + 2, inside, 16]);
 const gaveRoom = Math.abs(side.biasM) > 0.2 && Math.sign(side.biasM) === Math.sign(lineAt(besideS) - inside);

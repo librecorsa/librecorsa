@@ -4,7 +4,7 @@
  * randomness, and the split timer behind the HUD's gaps to the cars ahead and behind.
  * Run: npx tsx scripts/verify/verify-ai-tuning.ts
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { computeSpeedProfile, createLc26ProfileCarModel } from '../../src/lib/sim/speed-profile';
 import {

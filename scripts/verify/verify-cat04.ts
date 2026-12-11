@@ -11,7 +11,7 @@
  * against the KA100 kart. The ranges are what the mod's data gives (its tables, gearing, brake torque and tyre data),
  * not tuned to these numbers.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';

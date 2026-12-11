@@ -9,6 +9,19 @@ import * as THREE from 'three';
 import type { BuiltTrackData } from '../../src/lib/track-data';
 import type { TrackSamplePoint } from '../../src/types/f1';
 
+export {
+  buildProceduralColliderGroup,
+  buildProceduralRawTrackJson,
+  createProceduralCircuit,
+  loadCircuitOrProcedural,
+  loadTestPadCircuit,
+  loadTrackRootOrProcedural,
+  PROCEDURAL_CIRCUIT_ID,
+  TEST_PAD_DATA_PATH,
+  type ProceduralCircuitFixture,
+  type ProceduralCircuitOptions,
+} from './procedural-circuit';
+
 export function createFlatTestTrack(lengthM = 20_000, widthM = 600, numSamples = 4000): BuiltTrackData {
   const ds = lengthM / numSamples;
   const tangent = new THREE.Vector3(0, 0, 1);

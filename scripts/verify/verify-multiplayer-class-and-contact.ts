@@ -12,7 +12,7 @@
  *  5. Car-to-car collisions ON in practice, off on the opening lap of a race (ghost_lap1, protected) + Ghost toggle + safety guards
  *     (spawn protection with overlap latch, pitlane, paused/AFK, heavy lag/desync) + live physical OBB impulse test
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import * as THREE from 'three';
 import { RaceServer, RACE_SERVER_ID } from '../../cloudflare/api/race';
 import { RoomServer } from '../../cloudflare/api/room';

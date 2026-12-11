@@ -5,7 +5,7 @@
  * full-screen podium after it: when it follows the shot, how long it stays, what closes it, and its aerial camera.
  * Run: npx tsx scripts/verify/verify-podium-shot.ts
  */
-import "../lib/needs-rise";
+import "../lib/use-procedural-track";
 import * as THREE from "three";
 import { getActiveTrackData } from "../../src/lib/track-data";
 import type { RaceResultEntry, RaceStatus } from "../../src/types/f1";

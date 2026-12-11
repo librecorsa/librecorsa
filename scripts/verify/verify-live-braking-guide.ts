@@ -11,9 +11,10 @@
  *  - The braking zones and the live braking urgency move with them.
  *  - Following off hands back the car's own guide; noisy readings solve again rarely; a solve is cheap.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import fs from 'node:fs';
 import { setActiveTrack, getActiveTrackData, type BuiltTrackData } from '../../src/lib/track-data';
+import { activateTrackOrProcedural } from '../lib/procedural-circuit';
 import { LC_LMDH_PROFILE_CAR } from '../../src/lib/sim/proto/LcLmdhSim';
 import { AMG_GT3_PROFILE_CAR } from '../../src/lib/sim/gt3/AmgGt3Sim';
 import {
@@ -261,7 +262,7 @@ function caseChecks(trackName: string, track: BuiltTrackData, c: CarCase, strict
 
 // 2. RISE Motordrome (CI-safe)
 const rwanda = (() => {
-  setActiveTrack('rwanda_official', JSON.parse(fs.readFileSync('public/tracks/rwanda_official/track_data.json', 'utf8')));
+  activateTrackOrProcedural('rwanda_official');
   return getActiveTrackData(1200);
 })();
 const CARS: CarCase[] = [
@@ -283,7 +284,7 @@ if (fs.existsSync(LE_MANS_PATH)) {
 
 // 4. The live guide object
 {
-  setActiveTrack('rwanda_official', JSON.parse(fs.readFileSync('public/tracks/rwanda_official/track_data.json', 'utf8')));
+  activateTrackOrProcedural('rwanda_official');
   const track = getActiveTrackData(1200);
   const base = brakingGuideFor(track.samples, 'lc-lmdh', LC_LMDH_PROFILE_CAR, 'gt3');
   const lg = new LiveBrakingGuide();

@@ -11,7 +11,7 @@
  *  2. Side by side: two cars leaning on each other into Turn 1 (judged against the same duel on a perfect link)
  *  3. The remote pose: predicted to the present, a jump holds contact off, stale packets turn it off
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import * as THREE from 'three';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { F1Physics2026 } from '../../src/lib/f1-physics-2026';

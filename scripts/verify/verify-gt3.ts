@@ -6,7 +6,7 @@
  * Straight line, braking, cornering on flat ground, ABS / TC through the simulator adapter, then autopilot laps
  * on the real Rwanda colliders. The ranges are what a GT3 car does, not tuned to these numbers (see `AmgGt3Config`).
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import { SIM_REALISM_FLAGS } from '../../src/lib/sim/sim-realism';
 import * as THREE from 'three';
 import { getActiveTrackData } from '../../src/lib/track-data';
@@ -19,7 +19,7 @@ import { planCheckFor } from '../../src/lib/track-data';
 import { brakingGuideFor, computeSpeedProfile, createLc26ProfileCarModel } from '../../src/lib/sim/speed-profile';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { loadGlbGeometry } from '../lib/glb-geometry';
-import { createFlatTestTrack } from '../lib/flat-track';
+import {  createFlatTestTrack , loadTrackRootOrProcedural } from '../lib/flat-track';
 import { downshiftTakenAt, measureDownshift, measureUpshift } from '../lib/upshift-test';
 import { checkBarrierCrashes, vehicleCrashCar } from '../lib/barrier-crash';
 import { checkPlacementAndRecovery } from '../lib/placement-recovery';
@@ -279,7 +279,7 @@ console.log("\n== The GT3's own handling, not the F1's");
 console.log('\n== Autopilot on the Rwanda colliders');
 {
   const track = getActiveTrackData();
-  const root = loadGlbGeometry('public/tracks/rwanda_official/rwanda_official.glb');
+  const root = loadTrackRootOrProcedural('public/tracks/rwanda_official/rwanda_official.glb');
   const lap = (sim: F12026CarSim, pace: number) => {
     sim.resetToStartGrid(true);
     sim.aiAutopilot = true;

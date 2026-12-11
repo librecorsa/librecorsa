@@ -14,7 +14,7 @@
  * bridge connection: the page reaches the bridge first and hands it over, keeps it when the worker cannot reach it,
  * never fights another tab for it, and looks for it again once it went.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import { setLc26OnRigidBody } from '../../src/lib/cars/lc26-engine';
 import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
 import { DEFAULT_WHEEL_SETTINGS, type PadLike, type WheelSettings } from '../../src/lib/input/device-input';
@@ -31,7 +31,7 @@ import { TrackEnvironment } from '../../src/lib/sim/track-environment';
 import { DEFAULT_SESSION_CONDITIONS } from '../../src/lib/sim/weather';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import type { ControlInputs, VehicleModelId } from '../../src/types/f1';
-import { loadGlbGeometry } from '../lib/glb-geometry';
+import { loadTrackRootOrProcedural } from "../lib/procedural-circuit";
 import * as THREE from 'three';
 
 const failures: string[] = [];
@@ -452,7 +452,7 @@ console.log('\n== An AI race on the wheel: the page\'s race against the worker\'
   const SKILL = 80;
   const SEED = 4242;
   const conditions = { ...DEFAULT_SESSION_CONDITIONS, weather: 'clear' as const };
-  const root = loadGlbGeometry(`public${track.meshUrl}`);
+  const root = loadTrackRootOrProcedural(`public${track.meshUrl ?? ""}`);
   const setUpRace = (field: { raceLaps: number; gridOrder: string; playerGrid: string; damageLevel: string; aggressionAdd: number }) => {
     field.raceLaps = 3;
     field.gridOrder = 'qualifying';

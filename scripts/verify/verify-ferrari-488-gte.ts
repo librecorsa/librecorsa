@@ -12,7 +12,7 @@
  * laps of Rwanda against the M6 and the AMG (the M4 GT3 drives on the AMG's physics). The ranges are what the mod's data
  * gives, not tuned to these numbers.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { getActiveTrackData } from '../../src/lib/track-data';
@@ -33,7 +33,7 @@ import { FACTORY_PRO_DIALS } from '../../src/lib/sim/effective-assists';
 import { AC_PHYSICS_HZ } from '../../src/lib/sim/ac-physics-rate';
 import { CARS } from '../../src/lib/cars/car-registry';
 import { loadGlbGeometry } from '../lib/glb-geometry';
-import { createFlatTestTrack } from '../lib/flat-track';
+import {  createFlatTestTrack , loadTrackRootOrProcedural } from '../lib/flat-track';
 import { absAgainstThreshold, brakeAsTheAi } from '../lib/skilled-driver';
 import { steadyRamp } from '../lib/handling-tests';
 import { measureDownshift, measureUpshift } from '../lib/upshift-test';
@@ -494,7 +494,7 @@ console.log('\n== Autopilot round Rwanda against the M6 and the AMG');
   if (!hasFile(glb)) {
     noteSkip('488 GTE Rwanda laps', glb);
   } else {
-    const root = loadGlbGeometry(glb);
+    const root = loadTrackRootOrProcedural(glb);
     const lap = (sim: F12026CarSim, laps = 2) => {
       sim.resetToStartGrid(true);
       sim.aiAutopilot = true;

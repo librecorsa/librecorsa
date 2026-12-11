@@ -9,7 +9,7 @@
  *    once per change, a big hit puts the car out, Flashback puts the damage back as it was
  * 3. The car the sim worker drives: its impact reaches the page, and the damage reaches its physics, one message a hit
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
 import { DEFAULT_PLAYER_SETTINGS, parsePlayerSettings } from '../../src/lib/settings/player-settings';

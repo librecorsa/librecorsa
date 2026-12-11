@@ -12,7 +12,7 @@
  * (when this copy has them), then autopilot laps of Rwanda against the M6 and the AMG and its force feedback on a RISE
  * lap. The ranges are what the mod's data gives, not tuned to these numbers.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
@@ -33,7 +33,7 @@ import { tcLevelsForPeak, tcOneShare } from '../../src/lib/sim/tc-levels';
 import { anyCarById } from '../../src/lib/cars/car-registry';
 import { loadGlbGeometry } from '../lib/glb-geometry';
 import { TCAM_CLEAR_OF_AERIALS } from '../../src/lib/ported-car-model';
-import { createFlatTestTrack } from '../lib/flat-track';
+import {  createFlatTestTrack , loadTrackRootOrProcedural } from '../lib/flat-track';
 import { midCorner, stepSteer, steadyRamp, steerFor } from '../lib/handling-tests';
 import { measureDownshift, measureUpshift } from '../lib/upshift-test';
 import { absAgainstThreshold, brakeAsTheAi, thresholdBraker } from '../lib/skilled-driver';
@@ -594,7 +594,7 @@ console.log('\n== Autopilot round Rwanda against the M6 and the AMG');
   if (!hasFile(glb)) {
     noteSkip('911 RSR Rwanda laps', glb);
   } else {
-    const root = loadGlbGeometry(glb);
+    const root = loadTrackRootOrProcedural(glb);
     const lap = (sim: F12026CarSim, laps = 2) => {
       sim.resetToStartGrid(true);
       sim.aiAutopilot = true;

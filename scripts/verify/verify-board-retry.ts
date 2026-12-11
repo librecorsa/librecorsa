@@ -7,7 +7,7 @@
  *
  *   npx tsx scripts/verify/verify-board-retry.ts
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 // Types only (erased): the modules themselves load below, once the API's address is set

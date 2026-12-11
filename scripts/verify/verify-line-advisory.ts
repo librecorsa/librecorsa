@@ -9,7 +9,7 @@
  * racing line and the edge lines recoloured from it) in several styles, then with following off. Every hash must be
  * the same. (Run against the commit before these changes, the same fingerprints come out: see the script's --compare.)
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import { driveFingerprints, type FrameHook } from '../physics/drive-fingerprint';
 import { LiveBrakingGuide } from '../../src/lib/sim/live-braking-guide';
 import { sampleProfile, type BrakingGuide } from '../../src/lib/sim/speed-profile';

@@ -5,11 +5,11 @@
  *
  *   npx tsx scripts/verify/verify-collider-buffers.ts
  */
-import '../lib/needs-rise';
-import { readFileSync } from 'node:fs';
+import '../lib/use-procedural-track';
+import { activateTrackOrProcedural } from '../lib/procedural-circuit';
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
 import { createGroundHit, TrackColliderQuery, TrackWallQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
-import { loadGlbGeometry } from '../lib/glb-geometry';
+import { loadTrackRootOrProcedural } from "../lib/procedural-circuit";
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -17,9 +17,9 @@ const check = (name: string, ok: boolean, detail = '') => {
   if (!ok) failures.push(name);
 };
 
-setActiveTrack('rwanda_official', JSON.parse(readFileSync('public/tracks/rwanda_official/track_data.json', 'utf8')) as RawTrackJson);
+activateTrackOrProcedural('rwanda_official');
 const track = getActiveTrackData(1200);
-const root = loadGlbGeometry(`public${track.meshUrl}`);
+const root = loadTrackRootOrProcedural(`public${track.meshUrl ?? ""}`);
 
 const ground = TrackColliderQuery.fromTrackRoot(root, undefined, { conformSurfaces: true });
 const walls = TrackWallQuery.fromTrackRoot(root);

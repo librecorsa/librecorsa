@@ -18,10 +18,10 @@ import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { createLc26Sim } from '../../src/lib/sim/f12026-car/Lc26Sim';
 import { aiLineOffsetM, sampleProfile } from '../../src/lib/sim/speed-profile';
 import type { DriverAssistPreset } from '../../src/types/f1';
-import { loadGlbGeometry } from '../lib/glb-geometry';
+import { loadTrackRootOrProcedural } from "../lib/procedural-circuit";
 
 const track = getActiveTrackData(1200);
-const root = loadGlbGeometry('public/tracks/rwanda_official/rwanda_official.glb');
+const root = loadTrackRootOrProcedural("public/tracks/rwanda_official/rwanda_official.glb");
 const L = track.totalLengthM;
 const wrap = (s: number) => ((s % L) + L) % L;
 const DT = 1 / 120;

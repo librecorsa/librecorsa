@@ -7,6 +7,7 @@
  *   npm run physics:report
  */
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { execSync } from 'child_process';
 import * as THREE from 'three';
@@ -28,13 +29,26 @@ import {
 } from '../../src/lib/sim/f12026-car/VehiclePhysics';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { createAmgGt3Sim } from '../../src/lib/sim/gt3/AmgGt3Sim';
-import { GT3_REF, measureGt3 } from '../lib/gt3-reference';
+import {
+  GT3_REF,
+  GT3_THROTTLE_BAND_PCT,
+  gt3BopThrottleRows,
+  gt3BrakingBandPct,
+  gt3LateralBandPct,
+  measureGt3,
+} from '../lib/gt3-reference';
 import { createFlatTestTrack } from '../lib/flat-track';
 import { lineChart, seriesCsv, type ChartBand, type ChartSeries, type SeriesColor } from '../lib/svg-chart';
 
-const OUT = path.join(__dirname, '..', '..', 'docs', 'physics');
+const CHECK_MODE = process.argv.includes('--check');
+const DOCS_OUT = path.join(__dirname, '..', '..', 'docs', 'physics');
+const OUT = CHECK_MODE ? fs.mkdtempSync(path.join(os.tmpdir(), 'librecorsa-physics-report-')) : DOCS_OUT;
 fs.mkdirSync(OUT, { recursive: true });
-const write = (name: string, body: string) => fs.writeFileSync(path.join(OUT, name), body);
+const writtenFiles: string[] = [];
+const write = (name: string, body: string) => {
+  fs.writeFileSync(path.join(OUT, name), body);
+  writtenFiles.push(name);
+};
 const fmt = (v: number, d = 2) => v.toFixed(d);
 const pct = (ours: number, ref: number) => `${ours >= ref ? '+' : ''}${(((ours - ref) / ref) * 100).toFixed(1)} %`;
 const DEG = Math.PI / 180;
@@ -226,39 +240,72 @@ const tyreTable = [
 // ---------------------------------------------------------------------------
 
 const m = measureGt3();
-function gt3Chart(name: string, title: string, rows: [number, number, number][], lo: number, hi: number, yAxis: { min: number; max: number; step: number; label: string }) {
+const gt3ThrottleRows = gt3BopThrottleRows(m);
+function gt3Chart(
+  name: string,
+  title: string,
+  rows: [number, number, number][],
+  bandFor: (kmh: number) => readonly [number, number],
+  bandLabel: string,
+  yAxis: { min: number; max: number; step: number; label: string },
+  refLabel = 'MoTeC (real car)',
+  subtitle = 'Mercedes-AMG GT3 model vs reference GT3 Evo MoTeC logs (Valencia, 3 runs)'
+) {
   const sim: ChartSeries = { name: 'Simulator', color: 's1', points: rows.map(([k, o]) => [k, o] as const), markers: true };
-  const ref: ChartSeries = { name: 'MoTeC (real car)', color: 's2', points: rows.map(([k, , r]) => [k, r] as const), line: false };
+  const ref: ChartSeries = { name: refLabel, color: 's2', points: rows.map(([k, , r]) => [k, r] as const), line: false };
   const band: ChartBand = {
-    lower: rows.map(([k, , r]) => [k, r * (1 + lo / 100)] as const),
-    upper: rows.map(([k, , r]) => [k, r * (1 + hi / 100)] as const),
+    lower: rows.map(([k, , r]) => [k, r * (1 + bandFor(k)[0] / 100)] as const),
+    upper: rows.map(([k, , r]) => [k, r * (1 + bandFor(k)[1] / 100)] as const),
     color: 's2',
-    label: `CI tolerance ${String(lo).replace('-', '−')}…+${hi} %`,
+    label: bandLabel,
   };
   const xs = rows.map((r) => r[0]);
   return chart(
     name,
     lineChart({
       title,
-      subtitle: 'Mercedes-AMG GT3 model vs reference GT3 Evo MoTeC logs (Valencia, 3 runs)',
+      subtitle,
       x: { min: Math.floor(Math.min(...xs) / 20) * 20, max: Math.ceil(Math.max(...xs) / 20) * 20, step: 20, label: 'Speed (km/h)' },
       y: yAxis,
       series: [sim, ref],
       bands: [band],
-      description: `${title}: the simulator's GT3 against values extracted from real GT3 Evo telemetry at the same speeds, with the tolerance the verify-gt3-telemetry suite enforces on every commit.`,
+      description: `${title}: the simulator's GT3 against values extracted from real GT3 Evo telemetry at the same speeds, with the per-bin tolerance the verify-gt3-telemetry suite enforces on every commit.`,
     }),
     seriesCsv('speed_kmh', 'g', [sim, ref])
   );
 }
-const gt3Lat = gt3Chart('gt3-lateral-g', 'GT3 sustained lateral g', m.lateralG, -12, 12, { min: 1.2, max: 2.6, step: 0.2, label: 'Lateral acceleration (g)' });
-const gt3Brk = gt3Chart('gt3-braking-g', 'GT3 braking g', m.brakingG, -12, 12, { min: 1.2, max: 2.6, step: 0.2, label: 'Deceleration (g)' });
-const gt3Thr = gt3Chart('gt3-throttle-g', 'GT3 full-throttle g', m.throttleG, -15, 20, { min: 0, max: 1.2, step: 0.2, label: 'Acceleration (g)' });
+const gt3Lat = gt3Chart(
+  'gt3-lateral-g',
+  'GT3 sustained lateral g',
+  m.lateralG,
+  gt3LateralBandPct,
+  'CI band (−3…+4 %, ±12 % @ 153)',
+  { min: 1.2, max: 2.6, step: 0.2, label: 'Lateral acceleration (g)' }
+);
+const gt3Brk = gt3Chart(
+  'gt3-braking-g',
+  'GT3 braking g',
+  m.brakingG,
+  gt3BrakingBandPct,
+  'CI band (±5 % <200, ±12 % ≥200)',
+  { min: 1.2, max: 2.6, step: 0.2, label: 'Deceleration (g)' }
+);
+const gt3Thr = gt3Chart(
+  'gt3-throttle-g',
+  'GT3 full-throttle g',
+  gt3ThrottleRows,
+  () => GT3_THROTTLE_BAND_PCT,
+  `CI band (${String(GT3_THROTTLE_BAND_PCT[0]).replace('-', '−')}…+${GT3_THROTTLE_BAND_PCT[1]} %)`,
+  { min: 0, max: 1.2, step: 0.2, label: 'Acceleration (g)' },
+  'MoTeC (BoP-adjusted)',
+  'Mercedes-AMG GT3 (endurance BoP) vs BoP-adjusted GT3 Evo MoTeC targets (Valencia, 3 runs)'
+);
 const gt3Table = [
-  '| Measurement | Speed / gear | Simulator | Real car | Difference |',
+  '| Measurement | Speed / gear | Simulator | Real car / BoP target | Difference |',
   '| :-- | --: | --: | --: | --: |',
   ...m.lateralG.map(([k, o, r]) => `| Sustained lateral g | ${k} km/h | ${fmt(o)} | ${fmt(r)} | ${pct(o, r)} |`),
   ...m.brakingG.map(([k, o, r]) => `| Braking g | ${k} km/h | ${fmt(o)} | ${fmt(r)} | ${pct(o, r)} |`),
-  ...m.throttleG.map(([k, o, r]) => `| Full-throttle g | ${k} km/h | ${fmt(o)} | ${fmt(r)} | ${pct(o, r)} |`),
+  ...gt3ThrottleRows.map(([k, o, r]) => `| Full-throttle g (BoP) | ${k} km/h | ${fmt(o)} | ${fmt(r)} | ${pct(o, r)} |`),
   `| Understeer gradient | – | ${fmt(m.understeerDegPerG)} °/g | ${fmt(GT3_REF.understeerDegPerG)} °/g | ${pct(m.understeerDegPerG, GT3_REF.understeerDegPerG)} |`,
   ...m.rpmPerMs.map(([g, o, r]) => `| Engine rpm per m/s | gear ${g} | ${fmt(o, 1)} | ${fmt(r, 1)} | ${pct(o, r)} |`),
   `| Limiter | – | ${m.limiterRpm} rpm | ${GT3_REF.limiterRpm} rpm | ${pct(m.limiterRpm, GT3_REF.limiterRpm)} |`,
@@ -488,4 +535,35 @@ md.push(
   ''
 );
 write('README.md', md.join('\n'));
-console.log(`docs/physics: README.md + ${charts.length} charts (${charts.join(', ')})`);
+if (CHECK_MODE) {
+  const normalize = (name: string, text: string) => {
+    let out = text.replace(/\r\n/g, '\n');
+    if (name === 'README.md') {
+      out = out.replace(/Generated by `npm run physics:report` from commit `[^`]+`\./, 'Generated by `npm run physics:report` from commit `<HEAD>`.');
+    }
+    return out;
+  };
+  const diffs: string[] = [];
+  try {
+    for (const name of writtenFiles) {
+      const actualPath = path.join(DOCS_OUT, name);
+      const expected = normalize(name, fs.readFileSync(path.join(OUT, name), 'utf8'));
+      if (!fs.existsSync(actualPath)) {
+        diffs.push(`${name} (missing in docs/physics/)`);
+        continue;
+      }
+      const actual = normalize(name, fs.readFileSync(actualPath, 'utf8'));
+      if (actual !== expected) diffs.push(name);
+    }
+  } finally {
+    fs.rmSync(OUT, { recursive: true, force: true });
+  }
+  if (diffs.length) {
+    console.error(`docs/physics is out of date (${diffs.length} file(s) differ): ${diffs.join(', ')}`);
+    console.error('Run `npm run physics:report` and commit the updated files.');
+    process.exit(1);
+  }
+  console.log(`docs/physics is up to date (${writtenFiles.length} files checked).`);
+} else {
+  console.log(`docs/physics: README.md + ${charts.length} charts (${charts.join(', ')})`);
+}

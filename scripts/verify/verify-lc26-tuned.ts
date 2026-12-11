@@ -7,7 +7,7 @@
  *
  * `verify-lc26-fold.ts` compares the two engines on the untouched data; this is the tuned car on its own bands.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import * as THREE from 'three';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';

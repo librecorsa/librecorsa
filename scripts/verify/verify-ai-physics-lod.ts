@@ -26,7 +26,7 @@ import { aiLineOffsetM } from '../../src/lib/sim/speed-profile';
 import { TrackEnvironment } from '../../src/lib/sim/track-environment';
 import { DEFAULT_SESSION_CONDITIONS } from '../../src/lib/sim/weather';
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
-import { loadGlbGeometry } from '../lib/glb-geometry';
+import { loadCircuitOrProcedural } from '../lib/flat-track';
 import { missingCircuitFile } from '../lib/hosted-files';
 
 const failures: string[] = [];
@@ -35,16 +35,8 @@ const check = (name: string, ok: boolean, detail = '') => {
   if (!ok) failures.push(name);
 };
 
-const trackId = !missingCircuitFile('spielberg') ? 'spielberg' : 'rwanda_official_short';
-const missing = missingCircuitFile(trackId);
-if (missing) {
-  console.log(`SKIP  ${trackId}: ${missing} isn't here`);
-  process.exit(0);
-}
-
-setActiveTrack(trackId, JSON.parse(readFileSync(`public/tracks/${trackId}/track_data.json`, 'utf8')) as RawTrackJson);
-const track = getActiveTrackData(1200);
-const root = loadGlbGeometry(`public${track.meshUrl}`);
+const requestedTrackId = !missingCircuitFile('spielberg') ? 'spielberg' : 'rwanda_official_short';
+const { id: trackId, track, root } = loadCircuitOrProcedural(requestedTrackId, 1200);
 const L = track.totalLengthM;
 
 function buildPlanFor(sim: F12026CarSim) {

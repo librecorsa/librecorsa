@@ -11,6 +11,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
 import { trackColliders } from '../../src/lib/sim/track-colliders';
 import { loadGlbGeometry } from '../lib/glb-geometry';
+import { skipSuite } from '../lib/hosted-files';
 
 const args = process.argv.slice(2);
 const json = args.includes('--json');
@@ -21,14 +22,12 @@ if (!id) {
 }
 const dataPath = `public/tracks/${id}/track_data.json`;
 if (!existsSync(dataPath)) {
-  console.log(`SKIP  ${id}: no track data here (a hosted circuit not downloaded)`);
-  process.exit(0);
+  skipSuite(`${id}: no track data here (a hosted circuit not downloaded)`);
 }
 setActiveTrack(id, JSON.parse(readFileSync(dataPath, 'utf8')) as RawTrackJson);
 const track = getActiveTrackData(1200);
 if (!existsSync(`public${track.meshUrl}`)) {
-  console.log(`SKIP  ${id}: no model here (a hosted circuit not downloaded)`);
-  process.exit(0);
+  skipSuite(`${id}: no model here (a hosted circuit not downloaded)`);
 }
 const root = loadGlbGeometry(`public${track.meshUrl}`);
 (globalThis as { gc?: () => void }).gc?.();

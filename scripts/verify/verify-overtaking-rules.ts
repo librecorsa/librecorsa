@@ -5,7 +5,7 @@
  *
  *   npx tsx scripts/verify/verify-overtaking-rules.ts
  */
-import "../lib/needs-rise";
+import "../lib/use-procedural-track";
 import {
   carAheadOnRoad,
   crossedForward,

@@ -19,7 +19,7 @@
  *  6. Another player's car (`resolvePlayerVsRemoteCar`): a Liana beside a Liana, and an unknown model's old box
  *  7. Damage is placed from the box's centre: the box's front and rear edges are the front and rear
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { VEHICLE_MODELS } from '../../src/lib/cars/vehicle-models';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';

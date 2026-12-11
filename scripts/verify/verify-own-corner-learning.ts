@@ -8,7 +8,8 @@
  * of the M1 Procar, which races on its own driver here, so the field's base for it is its learnt profile; one of the
  * Scirocco, a front-drive car, which learns no more than its base.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
+import { loadTrackRootOrProcedural } from '../lib/flat-track';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { createAmgGt3Sim } from '../../src/lib/sim/gt3/AmgGt3Sim';
 import { createVwSciroccoSim } from '../../src/lib/sim/road/VwSciroccoSim';
@@ -25,7 +26,7 @@ const check = (name: string, ok: boolean, detail: string) => {
 const fmt = (v: number, d = 2) => v.toFixed(d);
 
 const track = getActiveTrackData();
-const root = loadGlbGeometry('public/tracks/rwanda_official/rwanda_official.glb');
+const root = loadTrackRootOrProcedural('public/tracks/rwanda_official/rwanda_official.glb');
 
 /** `laps` flying laps on the own driver at full pace: the lap times, and how far it ever went past its road or slid */
 function drive(sim: F12026CarSim, laps: number, learning: boolean) {

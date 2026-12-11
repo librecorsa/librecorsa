@@ -11,7 +11,7 @@
  *  5. Realism levels: casual has no wear / fuel use, full is the default
  *  6. AI: weather pace and tyre call
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import * as THREE from 'three';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { parsePlayerSettings } from '../../src/lib/settings/player-settings';

@@ -24,15 +24,26 @@ export function missingCircuitFile(id: string): string | null {
   return url && !existsSync(`public${url}`) ? `public${url}` : null;
 }
 
-/** Prints why a check was skipped */
+/** Exit code used by verify suites to signal an explicit full skip (never confused with pass = 0) */
+export const SKIP_EXIT_CODE = 77;
+
+/** Structured marker printed by `noteSkip` so `run-verify.mjs` can account for partial skips */
+export const PARTIAL_SKIP_MARKER = "[verify:partial-skip]";
+
+/** Prints why a check was skipped (counted as a partial skip by `run-verify.mjs`) */
 export function noteSkip(what: string, missing: string): void {
-  console.log(`  SKIP  ${what}: hosted on librecorsa.org only, not in this copy (${missing})`);
+  console.log(`  SKIP  ${what}: hosted on librecorsa.org only, not in this copy (${missing}) ${PARTIAL_SKIP_MARKER}`);
 }
 
-/** Ends the suite as passed, with a note, when any of these files is missing */
+/** Ends the suite with the explicit skip exit code (77) and a note */
+export function skipSuite(reason: string): never {
+  console.log(`SKIP: ${reason}`);
+  process.exit(SKIP_EXIT_CODE);
+}
+
+/** Ends the suite with the explicit skip exit code (77), with a note, when any of these files is missing */
 export function skipSuiteWithout(...files: string[]): void {
   const missing = files.filter((f) => !existsSync(f));
   if (!missing.length) return;
-  console.log(`SKIP: this suite needs hosted files this copy doesn't have (${missing.join(", ")})`);
-  process.exit(0);
+  skipSuite(`this suite needs hosted files this copy doesn't have (${missing.join(", ")})`);
 }

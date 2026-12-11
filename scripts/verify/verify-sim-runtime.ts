@@ -9,7 +9,8 @@
  * once, a press is one press, every force-feedback sample arrives once, the clock stops when the game stops driving,
  * and the page takes the car back where the simulation had it.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
+import { loadTrackRootOrProcedural } from '../lib/flat-track';
 import * as THREE from 'three';
 import { setLc26OnRigidBody } from '../../src/lib/cars/lc26-engine';
 import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
@@ -293,7 +294,7 @@ console.log('\n== Set-up, placement and hand-over (f12026-car)');
 
 console.log('\n== On the circuit\'s own colliders (autopilot)');
 // The track mesh loads on the page; its colliders cross to the simulation as data, and the car there drives on them
-const root = loadGlbGeometry('public/tracks/rwanda_official/rwanda_official.glb');
+const root = loadTrackRootOrProcedural('public/tracks/rwanda_official/rwanda_official.glb');
 for (const [name, vehicle] of [['f12026-car', 'f12026-car'], ['LC26 as it ships', 'lc26']] as const) {
   setLc26OnRigidBody(true);
   const r = rig(vehicle);

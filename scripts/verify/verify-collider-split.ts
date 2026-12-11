@@ -9,7 +9,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
 import { createGroundHit, TrackColliderQuery, type GroundHit } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
-import { loadGlbGeometry } from '../lib/glb-geometry';
+import { loadTrackRootOrProcedural } from "../lib/procedural-circuit";
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -53,8 +53,8 @@ for (const id of tracks) {
     continue;
   }
   // Each collider from its own copy of the model: fitting the surfaces changes the model it is built from
-  const whole = TrackColliderQuery.fromTrackRoot(loadGlbGeometry(`public${track.meshUrl}`), undefined, { conformSurfaces: true, splitDenseCells: false });
-  const split = TrackColliderQuery.fromTrackRoot(loadGlbGeometry(`public${track.meshUrl}`), undefined, { conformSurfaces: true });
+  const whole = TrackColliderQuery.fromTrackRoot(loadTrackRootOrProcedural(`public${track.meshUrl ?? ""}`), undefined, { conformSurfaces: true, splitDenseCells: false });
+  const split = TrackColliderQuery.fromTrackRoot(loadTrackRootOrProcedural(`public${track.meshUrl ?? ""}`), undefined, { conformSurfaces: true });
   const wb = whole.toBuffers();
   const sb = split.toBuffers();
   const cells = wb.nx * wb.nz;

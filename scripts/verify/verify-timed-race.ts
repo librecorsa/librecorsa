@@ -6,7 +6,7 @@
  *
  *   REALISM_REF=… NEXT_PUBLIC_HOSTED_CONTENT=1 npx tsx scripts/verify/verify-timed-race.ts
  */
-import "../lib/needs-rise";
+import "../lib/use-procedural-track";
 import * as THREE from "three";
 import {
   finalLapsAt,

@@ -11,7 +11,7 @@
  *   spin-off or a retirement.
  * Hosted circuits (spielberg) are checked too when this copy has them, and skipped otherwise.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import { existsSync, readFileSync } from 'node:fs';
 import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
 import { AiOpponentField, aiDriversFor, DEFAULT_RACECRAFT } from '../../src/lib/sim/ai-opponents';
@@ -21,7 +21,7 @@ import { TrackEnvironment } from '../../src/lib/sim/track-environment';
 import { DEFAULT_SESSION_CONDITIONS } from '../../src/lib/sim/weather';
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
 import type { VehicleModelId } from '../../src/types/f1';
-import { loadGlbGeometry } from '../lib/glb-geometry';
+import { loadTrackRootOrProcedural } from "../lib/procedural-circuit";
 import { noteSkip } from '../lib/hosted-files';
 
 const failures: string[] = [];
@@ -35,7 +35,7 @@ const trackFile = (id: string) => `public/tracks/${id}/track_data.json`;
 function loadTrack(id: string) {
   setActiveTrack(id, JSON.parse(readFileSync(trackFile(id), 'utf8')) as RawTrackJson);
   const track = getActiveTrackData(1200);
-  return { track, root: loadGlbGeometry(`public${track.meshUrl}`) };
+  return { track, root: loadTrackRootOrProcedural(`public${track.meshUrl ?? ""}`) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

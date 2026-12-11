@@ -6,7 +6,7 @@
  *
  *   npx tsx scripts/verify/verify-frame-pacer.ts
  */
-import "../lib/needs-rise";
+import "../lib/use-procedural-track";
 import { vehicleModelSpec } from "../../src/lib/cars/vehicle-models";
 import { FramePacer, TOLERANCE_MS } from "../../src/lib/render/frame-pacer";
 import { createSimHost, loopbackTransport } from "../../src/lib/sim/runtime/sim-host";

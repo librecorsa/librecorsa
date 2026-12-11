@@ -9,7 +9,7 @@
  * slicks, the Liana's street tyre) grains and blisters slowly, by the work done outside its grip curve's peak. The inner, middle and outer bands of the tread keep their own temperatures: negative camber
  * loads the inner shoulder, so it runs hottest.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { FlatGroundQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
 import { tyreGrainThresholdsC, VehiclePhysics } from '../../src/lib/sim/f12026-car/VehiclePhysics';

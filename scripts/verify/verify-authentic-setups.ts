@@ -11,7 +11,7 @@
  *     mechanical LSD power/coast lock, final drive & KA100 rear sprocket teeth, Porsche 934 RSR wastegate boost,
  *     Nissan R32 JTCC ATTESA AWD centre coupling, KA100 torsion bar & track widths, and safe corner packers.
  */
-import "../lib/needs-rise";
+import "../lib/use-procedural-track";
 import assert from "node:assert/strict";
 import { VEHICLE_MODEL_IDS, type VehicleModelId } from "../../src/types/f1";
 import { DEFAULT_CHASSIS_SETUP, FUEL_LOAD, type ChassisSetup } from "../../src/lib/sim/car-setup";

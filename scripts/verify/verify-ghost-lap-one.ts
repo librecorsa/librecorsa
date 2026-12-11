@@ -18,7 +18,7 @@
  *     forced together on lap 1 or lap 2, an AI car forced onto the host's car or the guest's; race control hears of no
  *     contact and drops a forged report (under `on` the same forcing touches and the same report is looked at).
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import * as THREE from 'three';
 import { isRoomAiId, type CollisionMode, type MpStartType, type RaceStartInfo } from '../../src/lib/net/wire';
 import { RaceSteward, type StewardConfig } from '../../src/lib/net/steward/race-steward';

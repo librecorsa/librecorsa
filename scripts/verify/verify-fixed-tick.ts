@@ -8,7 +8,7 @@
  * Also: a paddle pressed in a frame too short to run a tick still shifts once, and a steering wheel's rim reaches the
  * rack at the speed it is turned while a mouse or a stick stays limited to the speed of a driver's hands.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { F1Physics2026 } from '../../src/lib/f1-physics-2026';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';

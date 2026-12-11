@@ -3,7 +3,7 @@
  * contact rules, running order and the final classification.
  * Run: npx tsx scripts/verify/verify-race-session.ts
  */
-import "../lib/needs-rise";
+import "../lib/use-procedural-track";
 import * as THREE from "three";
 import { DIRECTOR_CALL_BASE, GapTimer, LapClock, MultiplayerRace, classificationClosed, classify, raceOrder, type RacerProgress } from "../../src/lib/sim/race-session";
 import type { InterpolatedPeerState, RaceStartInfo } from "../../src/lib/sim/multiplayer-sync";

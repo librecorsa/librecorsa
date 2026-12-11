@@ -54,13 +54,10 @@ import {
   type YellowPassEvent,
 } from '../../src/lib/sim/yellow-passes';
 import { createTrackSampleBuffer, DEFAULT_TRACK_ID, getActiveTrackData, setActiveTrack, type BuiltTrackData, type RawTrackJson } from '../../src/lib/track-data';
-import { skipSuiteWithout } from '../lib/hosted-files';
-
-skipSuiteWithout(`public/tracks/${DEFAULT_TRACK_ID}/track_data.json`);
+import { loadCircuitOrProcedural } from '../lib/flat-track';
 
 setLc26OnRigidBody(false);
-setActiveTrack(DEFAULT_TRACK_ID, JSON.parse(readFileSync(`public/tracks/${DEFAULT_TRACK_ID}/track_data.json`, 'utf8')) as RawTrackJson);
-const track: BuiltTrackData = getActiveTrackData(1200);
+const track: BuiltTrackData = loadCircuitOrProcedural(DEFAULT_TRACK_ID, 1200).track;
 const L = track.totalLengthM;
 
 const failures: string[] = [];

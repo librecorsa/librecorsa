@@ -1,13 +1,13 @@
 series,speed_kmh,g
-"Simulator",63,0.84557
-"Simulator",99,0.82882
-"Simulator",135,0.59812
-"Simulator",171,0.43283
-"Simulator",207,0.30769
-"Simulator",243,0.20483
-"MoTeC (real car)",63,0.95
-"MoTeC (real car)",99,0.77
-"MoTeC (real car)",135,0.64
-"MoTeC (real car)",171,0.45
-"MoTeC (real car)",207,0.3
-"MoTeC (real car)",243,0.19
+"Simulator",63,0.79567
+"Simulator",99,0.73576
+"Simulator",135,0.53963
+"Simulator",171,0.39108
+"Simulator",207,0.25504
+"Simulator",243,0.13123
+"MoTeC (BoP-adjusted)",63,0.89685
+"MoTeC (BoP-adjusted)",99,0.72214
+"MoTeC (BoP-adjusted)",135,0.5928
+"MoTeC (BoP-adjusted)",171,0.40476
+"MoTeC (BoP-adjusted)",207,0.2527
+"MoTeC (BoP-adjusted)",243,0.13667

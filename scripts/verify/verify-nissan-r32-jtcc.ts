@@ -9,7 +9,7 @@
  * the axles), the shifts, the driver aids through the simulator adapter, then autopilot laps of Rwanda against the GT3's.
  * The ranges are what the mod's data gives in Assetto Corsa terms, not tuned to these numbers.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import { SIM_REALISM_FLAGS } from '../../src/lib/sim/sim-realism';
 import * as THREE from 'three';
 import { getActiveTrackData } from '../../src/lib/track-data';
@@ -22,7 +22,7 @@ import { createAmgGt3Sim } from '../../src/lib/sim/gt3/AmgGt3Sim';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { wetnessFromWater } from '../../src/lib/sim/wet-tyres';
 import { loadGlbGeometry } from '../lib/glb-geometry';
-import { createFlatTestTrack } from '../lib/flat-track';
+import {  createFlatTestTrack , loadTrackRootOrProcedural } from '../lib/flat-track';
 import { absAgainstThreshold, brakeAsTheAi } from '../lib/skilled-driver';
 import { downshiftTakenAt, measureDownshift, measureUpshift } from '../lib/upshift-test';
 import { plannedMu } from '../../src/lib/sim/speed-profile';
@@ -432,7 +432,7 @@ console.log('\n== Down-shift');
 console.log('\n== Autopilot round Rwanda against the GT3');
 {
   const track = getActiveTrackData();
-  const root = loadGlbGeometry('public/tracks/rwanda_official/rwanda_official.glb');
+  const root = loadTrackRootOrProcedural('public/tracks/rwanda_official/rwanda_official.glb');
   const lap = (sim: F12026CarSim) => {
     sim.resetToStartGrid(true);
     sim.aiAutopilot = true;

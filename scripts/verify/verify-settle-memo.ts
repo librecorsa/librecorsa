@@ -14,8 +14,8 @@
  *     differs in one setting
  *  5. Building a car on the track settles it once
  */
-import '../lib/needs-rise';
-import { readFileSync } from 'node:fs';
+import '../lib/use-procedural-track';
+import { activateTrackOrProcedural } from '../lib/procedural-circuit';
 import { performance } from 'node:perf_hooks';
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
@@ -23,7 +23,7 @@ import { VehiclePhysics } from '../../src/lib/sim/f12026-car/VehiclePhysics';
 import { MTR_496R_SIM_PROFILE } from '../../src/lib/sim/proto/Mtr496rSim';
 import { AiOpponentField } from '../../src/lib/sim/ai-opponents';
 import { clearSettleMemo, setSettleMemoEnabled, settleMemoStats } from '../../src/lib/sim/f12026-car/settle-memo';
-import { loadGlbGeometry } from '../lib/glb-geometry';
+import { loadTrackRootOrProcedural } from "../lib/procedural-circuit";
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -31,9 +31,9 @@ const check = (name: string, ok: boolean, detail = '') => {
   if (!ok) failures.push(name);
 };
 
-setActiveTrack('rwanda_official_short', JSON.parse(readFileSync('public/tracks/rwanda_official_short/track_data.json', 'utf8')) as RawTrackJson);
+activateTrackOrProcedural('rwanda_official_short');
 const track = getActiveTrackData(1200);
-const root = loadGlbGeometry(`public${track.meshUrl}`);
+const root = loadTrackRootOrProcedural(`public${track.meshUrl ?? ""}`);
 
 /** Every primitive in the car's object graph, with its path (the track and its colliders are shared, not the car's) */
 function flatten(o: unknown): { vals: unknown[]; paths: string[] } {

@@ -47,8 +47,46 @@ export interface Gt3Measurement {
   limiterRpm: number;
 }
 
-const DT = 1 / 120;
+export const DT = 1 / 120;
 export const RHO = 1.2;
+
+/**
+ * Shared CI tolerance bands and endurance BoP scaling constants, used by both `verify-gt3-telemetry.ts`
+ * (which enforces them in CI) and `physics-report.ts` (which plots them in `docs/physics/`).
+ */
+export const GT3_BOP_TORQUE = 0.985 / 1.04;
+export const GT3_SPRINT_CDA = 0.865;
+export const GT3_ENDURANCE_LIMITER_RPM = 7450;
+export const GT3_ENDURANCE_LIMITER_TOL_RPM = 10;
+export const GT3_UNDERSTEER_RANGE: readonly [number, number] = [1.1, 1.8];
+export const GT3_WHEELBASE_M = 2.65;
+export const GT3_WHEELBASE_TOL_M = 0.5;
+export const GT3_RPM_PER_MS_BAND_PCT: readonly [number, number] = [-1, 1];
+export const GT3_THROTTLE_BAND_PCT: readonly [number, number] = [-15, 20];
+
+/** Per-speed-bin sustained lateral-g CI tolerance band (%) */
+export function gt3LateralBandPct(kmh: number): readonly [number, number] {
+  return kmh === 153 ? [-12, 12] : [-3, 4];
+}
+
+/** Per-speed-bin braking-g CI tolerance band (%) */
+export function gt3BrakingBandPct(kmh: number): readonly [number, number] {
+  return kmh < 200 ? [-5, 5] : [-12, 12];
+}
+
+/** Endurance BoP-adjusted full-throttle target (g) from sprint reference g and aero drag delta */
+export function gt3BopThrottleTarget(
+  refG: number,
+  drag: { dragG: number; speedMs: number; massKg: number }
+): number {
+  const sprintDragG = (0.5 * RHO * GT3_SPRINT_CDA * drag.speedMs ** 2) / (drag.massKg * 9.81);
+  return refG * GT3_BOP_TORQUE - Math.max(0, drag.dragG - sprintDragG);
+}
+
+/** Full-throttle rows `[km/h, ours, bopTarget]` using the shared endurance BoP scaling */
+export function gt3BopThrottleRows(m: Gt3Measurement): [number, number, number][] {
+  return m.throttleG.map(([at, ours, ref], i) => [at, ours, gt3BopThrottleTarget(ref, m.throttleDrag[i])]);
+}
 
 function run(car: VehiclePhysics, seconds: number, drive: (c: VehiclePhysics, t: number) => VehicleInputs, each?: (c: VehiclePhysics, t: number) => boolean): void {
   for (let t = 0; t < seconds; t += DT) {

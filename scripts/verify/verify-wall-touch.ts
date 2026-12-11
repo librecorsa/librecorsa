@@ -16,7 +16,7 @@
  * Norisring and Las Vegas when this copy has them (hosted files), followed frame by frame by race control as the game
  * does: no contact, no deletion, no strike. scripts/ai/wall-hit-scan.ts runs the same over every circuit and car.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { getActiveTrackData, planCheckFor, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';

@@ -12,7 +12,7 @@
  * published speed-trap figures, not lap times of a real car: none of the circuits with a published benchmark lap is in
  * the track registry.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import * as THREE from 'three';
 import { existsSync, readFileSync } from 'node:fs';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -30,7 +30,7 @@ import { Lut } from '../../src/lib/sim/lut';
 import { wetnessFromWater } from '../../src/lib/sim/wet-tyres';
 import { SIM_REALISM_FLAGS } from '../../src/lib/sim/sim-realism';
 import { loadGlbGeometry } from '../lib/glb-geometry';
-import { createFlatTestTrack } from '../lib/flat-track';
+import {  createFlatTestTrack , loadTrackRootOrProcedural } from '../lib/flat-track';
 import { absAgainstThreshold, brakeAsTheAi } from '../lib/skilled-driver';
 import { downshiftTakenAt, measureDownshift, measureUpshift } from '../lib/upshift-test';
 
@@ -868,7 +868,7 @@ console.log('\n== What the sound hears: driveshaft and motor telemetry');
 console.log('\n== Autopilot round RISE Motordrome against the other prototype');
 {
   const track = getActiveTrackData();
-  const root = loadGlbGeometry('public/tracks/rwanda_official/rwanda_official.glb');
+  const root = loadTrackRootOrProcedural('public/tracks/rwanda_official/rwanda_official.glb');
   const lap = (sim: F12026CarSim) => {
     sim.resetToStartGrid(true);
     sim.aiAutopilot = true;

@@ -20,7 +20,7 @@ import { createLc26Sim } from "../../src/lib/sim/f12026-car/Lc26Sim";
 import { blankCarState, captureCarState, CarStateView } from "../../src/lib/sim/runtime/car-state";
 import type { TyreVisualState } from "../../src/lib/sim/simulator-car";
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "../../src/lib/track-data";
-import { loadGlbGeometry } from "../lib/glb-geometry";
+import { loadTrackRootOrProcedural } from "../lib/procedural-circuit";
 import { missingCircuitFile, noteSkip } from "../lib/hosted-files";
 
 let failed = 0;
@@ -148,7 +148,7 @@ if (missing) noteSkip("the sim's wheel spins", missing);
 else {
   setActiveTrack(TRACK, JSON.parse(readFileSync(`public/tracks/${TRACK}/track_data.json`, "utf8")) as RawTrackJson);
   const track = getActiveTrackData();
-  const car = createLc26Sim(track, loadGlbGeometry(`public${track.meshUrl}`));
+  const car = createLc26Sim(track, loadTrackRootOrProcedural(`public${track.meshUrl ?? ""}`));
   car.teleportToDistance(200, 75, 0);
   const TICK_S = 0.002;
   let matchesOmega = true;

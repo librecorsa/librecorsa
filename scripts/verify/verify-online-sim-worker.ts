@@ -42,6 +42,7 @@ import { peerWakeEmitters } from '../../src/lib/sim/track-environment';
 import type { BuiltTrackData } from '../../src/lib/track-data';
 import type { ControlInputs, VehicleModelId } from '../../src/types/f1';
 import { FRAME_S, loadCircuit, packetOf, RoomRaceHarness, type RoomRaceOptions, type Side } from '../lib/room-race-harness';
+import { skipSuite } from '../lib/hosted-files';
 import * as THREE from 'three';
 
 const failures: string[] = [];
@@ -54,8 +55,7 @@ const check = (name: string, ok: boolean, detail = '') => {
 const TRACK = 'sachsenring_short';
 const circuit = loadCircuit(TRACK);
 if (!circuit) {
-  console.log(`SKIP: ${TRACK} is hosted on librecorsa.org and not in this copy (npm run fetch-dev-content fetches it)`);
-  process.exit(0);
+  skipSuite(`${TRACK} is hosted on librecorsa.org and not in this copy (npm run fetch-dev-content fetches it)`);
 }
 const { track, root } = circuit;
 const VEHICLE: VehicleModelId = 'lc26';

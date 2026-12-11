@@ -3,7 +3,7 @@
  * rest of the fuel setting is verify-setup-sheet.ts).
  * Run: npx tsx scripts/verify/verify-fuel-lap-time-classic.ts
  */
-import "../lib/needs-rise";
+import "../lib/use-procedural-track";
 import { runFuelLapChecks } from "../lib/fuel-lap-time";
 
 runFuelLapChecks("classic");

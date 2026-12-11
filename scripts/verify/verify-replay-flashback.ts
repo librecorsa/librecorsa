@@ -10,9 +10,9 @@
  *
  * Run: npx tsx scripts/verify/verify-replay-flashback.ts
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { loadRawTrackJsonOrProcedural } from '../lib/procedural-circuit';
 import * as THREE from 'three';
 import { getActiveTrackData, type RawTrackJson } from '../../src/lib/track-data';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
@@ -691,7 +691,7 @@ check('#5: RemoteCar.restorePose keeps worker lapCount before delayed reply & Si
   const twin = new F12026CarSim(track);
   const remote = createRemoteCar(twin, link, () => performance.now());
   // Initialize worker, start on grid, and deliver ready + live state with lapCount = 2
-  const rawTrack = JSON.parse(readFileSync('public/tracks/rwanda_official_short/track_data.json', 'utf8')) as RawTrackJson;
+  const rawTrack = loadRawTrackJsonOrProcedural('public/tracks/rwanda_official_short/track_data.json', 'rwanda_official_short').raw;
   runtime.handle({ type: 'init', car: 1, track: { id: 'rwanda_official_short', raw: rawTrack }, vehicle: 'lc26', lc26Rigid: true });
   remote.car.resetToStartGrid(true);
   for (const cmd of posted.splice(0)) runtime.handle(cmd);

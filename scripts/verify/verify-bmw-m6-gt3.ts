@@ -11,7 +11,7 @@
  * laps of Rwanda against the AMG's. The ranges are what the mod's data gives (its tables, gearing, turbos, brake
  * torque and tyre data), not tuned to these numbers.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { getActiveTrackData } from '../../src/lib/track-data';
@@ -26,7 +26,7 @@ import { buildDoubleWishboneHardpoints, solveCornerKinematics3D } from '../../sr
 import { GGV_TABLES } from '../../src/lib/sim/ai/ggv';
 import { plannedMu } from '../../src/lib/sim/speed-profile';
 import { loadGlbGeometry } from '../lib/glb-geometry';
-import { createFlatTestTrack } from '../lib/flat-track';
+import {  createFlatTestTrack , loadTrackRootOrProcedural } from '../lib/flat-track';
 import { steadyRamp } from '../lib/handling-tests';
 import { measureDownshift, measureUpshift } from '../lib/upshift-test';
 import { SIM_REALISM_FLAGS } from '../../src/lib/sim/sim-realism';
@@ -341,7 +341,7 @@ console.log('\n== Autopilot round Rwanda against the AMG');
   if (!hasFile(glb)) {
     noteSkip('M6 Rwanda laps', glb);
   } else {
-    const root = loadGlbGeometry(glb);
+    const root = loadTrackRootOrProcedural(glb);
     const lap = (sim: F12026CarSim, laps = 2) => {
       sim.resetToStartGrid(true);
       sim.aiAutopilot = true;

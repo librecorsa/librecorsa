@@ -8,7 +8,7 @@
  * enough to catch the clock mapping slipping (an averaged one drew the car 0.35 m behind); the full table is the
  * bench's to show.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { recordDrives, runScenario, seeded, SimClient, SimNet, type BenchSetup, type Scenario } from '../lib/netcode-bench';
 import { MultiplayerRace } from '../../src/lib/sim/race-session';

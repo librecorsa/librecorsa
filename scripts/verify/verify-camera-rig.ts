@@ -2,11 +2,11 @@
  * The view camera (camera-rig.ts CameraRig) places every view sensibly around the car:
  *   npx tsx scripts/verify/verify-camera-rig.ts
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { readFileSync } from 'node:fs';
-import { type BuiltTrackData, getActiveTrackData, inDeadZone, type RawTrackJson, setActiveTrack } from '../../src/lib/track-data';
+import { type BuiltTrackData, getActiveTrackData, inDeadZone } from '../../src/lib/track-data';
+import { activateTrackOrProcedural } from '../lib/procedural-circuit';
 import { F1Physics2026 } from '../../src/lib/f1-physics-2026';
 import { CameraRig, type CameraRigFrame, type CameraRigMenu, TracksideBroadcastDirector } from '../../src/lib/render/camera-rig';
 import { ALL_CAMERA_MODES, CAMERA_MODES } from '../../src/lib/render/camera-modes';
@@ -286,9 +286,9 @@ check('Trackside TV: the aim settles on the car at any frame rate, and does not 
 
 const riseGp = (() => {
   // The GP layout's own data, built and then the short layout put back for the checks below
-  setActiveTrack('rwanda_official', JSON.parse(readFileSync('public/tracks/rwanda_official/track_data.json', 'utf8')) as RawTrackJson);
+  activateTrackOrProcedural('rwanda_official');
   const gp = getActiveTrackData(1200);
-  setActiveTrack('rwanda_official_short', JSON.parse(readFileSync('public/tracks/rwanda_official_short/track_data.json', 'utf8')) as RawTrackJson);
+  activateTrackOrProcedural('rwanda_official_short');
   return gp;
 })();
 // A hill climb: the short layout cut into a point-to-point run, its closing line (2600 .. 5200 m) with no road

@@ -12,7 +12,7 @@
  *
  *   npx tsx scripts/verify/verify-straight-mode.ts
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import fs from 'node:fs';
 import path from 'node:path';
 import { aeroNotice, latestAeroEvent } from '../../src/components/hud/aero-label';

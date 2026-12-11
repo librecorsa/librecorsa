@@ -1,3 +1,4 @@
+import { loadTrackRootOrProcedural } from "../lib/procedural-circuit";
 /**
  * Track shadow-caster filtering (src/lib/scene-builder.ts, src/lib/track-data.ts):
  * - All 7 VIR layouts share the declarative shadow-exclusion metadata (`ARMCO GREEN`, `TYRE01`, `WORKERS`,
@@ -10,7 +11,7 @@
  *
  *   npx tsx scripts/verify/verify-shadow-casters.ts
  */
-import "../lib/needs-rise";
+import "../lib/use-procedural-track";
 import * as THREE from "three";
 import { readFileSync } from "node:fs";
 import { castShadowExtra, isShadowExcluded, SHADOW_RECEIVE_ONLY, shouldMeshCastShadow } from "../../src/lib/scene-builder";
@@ -190,7 +191,7 @@ const VIR_LAYOUTS = [
 
 // 3. Repository circuit (rwanda_official.glb) regression check
 if (hasFile("public/tracks/rwanda_official/rwanda_official.glb")) {
-  const root = loadGlbGeometry("public/tracks/rwanda_official/rwanda_official.glb");
+  const root = loadTrackRootOrProcedural("public/tracks/rwanda_official/rwanda_official.glb");
   root.updateMatrixWorld(true);
   let casters = 0;
   let tris = 0;

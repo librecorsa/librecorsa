@@ -9,7 +9,7 @@
  * The bands are what two models of one car may differ by (a planar chassis against a rigid body on its suspension):
  * a few per cent on times, speeds and g, and no worse behaved past the limit.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { F1Physics2026 } from '../../src/lib/f1-physics-2026';
 import { createLc26Sim, LC26_DATA_SIM_PROFILE } from '../../src/lib/sim/f12026-car/Lc26Sim';

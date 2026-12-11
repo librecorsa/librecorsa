@@ -14,7 +14,7 @@ import { aiDriversFor, AiOpponentField } from "../../src/lib/sim/ai-opponents";
 import { TrackEnvironment } from "../../src/lib/sim/track-environment";
 import { DEFAULT_SESSION_CONDITIONS } from "../../src/lib/sim/weather";
 import type { VehicleModelId } from "../../src/types/f1";
-import { loadGlbGeometry } from "../lib/glb-geometry";
+import { loadTrackRootOrProcedural } from "../lib/procedural-circuit";
 
 const argv = process.argv.slice(2);
 const opt = (name: string, fallback: string) => {
@@ -51,7 +51,7 @@ for (const id of tracks) {
     fail(`${id}: no pit lane`);
     continue;
   }
-  const root = loadGlbGeometry(`public${track.meshUrl}`);
+  const root = loadTrackRootOrProcedural(`public${track.meshUrl ?? ""}`);
   const template = vehicleModelSpec(carKind).createSim(track, root);
   const env = new TrackEnvironment(track, { ...DEFAULT_SESSION_CONDITIONS });
   const field = new AiOpponentField(track, template, aiDriversFor(nCars), env, {
@@ -122,7 +122,7 @@ for (const id of tracks) {
     setActiveTrack(id, JSON.parse(readFileSync(`public/tracks/${id}/track_data.json`, "utf8")) as RawTrackJson);
     const track = getActiveTrackData(1200);
     if (track.meshUrl && existsSync(`public${track.meshUrl}`) && track.pitLane) {
-      const root = loadGlbGeometry(`public${track.meshUrl}`);
+      const root = loadTrackRootOrProcedural(`public${track.meshUrl ?? ""}`);
       const env = new TrackEnvironment(track, { ...DEFAULT_SESSION_CONDITIONS });
       const field = new AiOpponentField(track, vehicleModelSpec(carKind).createSim(track, root), aiDriversFor(3), env, { skill: 80, seed: 3, learning: false, spectate: true, trackId: id, damage: "off" });
       field.raceLaps = 4;
@@ -160,7 +160,7 @@ for (const id of tracks) {
     setActiveTrack(id, JSON.parse(readFileSync(`public/tracks/${id}/track_data.json`, "utf8")) as RawTrackJson);
     const track = getActiveTrackData(1200);
     if (track.meshUrl && existsSync(`public${track.meshUrl}`) && track.pitLane) {
-      const root = loadGlbGeometry(`public${track.meshUrl}`);
+      const root = loadTrackRootOrProcedural(`public${track.meshUrl ?? ""}`);
       const env = new TrackEnvironment(track, { ...DEFAULT_SESSION_CONDITIONS });
       const field = new AiOpponentField(track, vehicleModelSpec(carKind).createSim(track, root), aiDriversFor(3), env, { skill: 80, seed: 5, learning: false, spectate: true, trackId: id, damage: "off" });
       field.raceLaps = 3;

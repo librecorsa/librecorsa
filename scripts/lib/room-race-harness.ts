@@ -26,19 +26,24 @@ import type { VehicleModelId } from '../../src/types/f1';
 // (the built-in cars' ids are their models' for the cars these tests drive: lc26, amg-gt3)
 import type { CarId } from '../../src/lib/cars/car-registry';
 import { loadGlbGeometry } from './glb-geometry';
+import { createProceduralCircuit } from './flat-track';
 import type * as THREE from 'three';
 
 export const FRAME_S = 1 / 60;
 
-/** The circuit, or null when its files aren't here (a hosted circuit not downloaded) */
+/** The circuit, falling back to the in-repo procedural circuit when hosted files aren't here */
 export function loadCircuit(trackId: string): { track: BuiltTrackData; root: THREE.Object3D } | null {
-  const dataPath = `public/tracks/${trackId}/track_data.json`;
-  if (!existsSync(dataPath)) return null;
-  setActiveTrack(trackId, JSON.parse(readFileSync(dataPath, 'utf8')) as RawTrackJson);
-  const track = getActiveTrackData(1200);
-  const glb = `public${track.meshUrl}`;
-  if (!existsSync(glb)) return null;
-  return { track, root: loadGlbGeometry(glb) };
+  if (process.env.VERIFY_USE_HOSTED_TRACK === '1') {
+    const dataPath = `public/tracks/${trackId}/track_data.json`;
+    if (existsSync(dataPath)) {
+      setActiveTrack(trackId, JSON.parse(readFileSync(dataPath, 'utf8')) as RawTrackJson);
+      const track = getActiveTrackData(1200);
+      const glb = `public${track.meshUrl}`;
+      if (existsSync(glb)) return { track, root: loadGlbGeometry(glb) };
+    }
+  }
+  const proc = createProceduralCircuit({ lengthM: trackId.includes('short') ? 2200 : 3200, numSamples: 1200 });
+  return { track: proc.track, root: proc.root };
 }
 
 /** A car as the game sets one up, on its autopilot (a player who drives the line, blind to traffic) */

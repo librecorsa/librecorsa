@@ -11,7 +11,7 @@
  * stays a lap (valid, a best, a ghost) but never goes on a board, every upload path gives the same reason, and the
  * Worker refuses a lap that says it. WALL_HIT_REPORT=1 prints every run.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import * as THREE from 'three';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { F1Physics2026 } from '../../src/lib/f1-physics-2026';

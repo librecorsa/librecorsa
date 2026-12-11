@@ -13,7 +13,7 @@ import * as THREE from "three";
 import { F12026CarSim } from "../../src/lib/sim/f12026-car/F12026CarSim";
 import { FIELD_POSE_STRIDE, FieldPeers } from "../../src/lib/sim/runtime/field-frame";
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "../../src/lib/track-data";
-import { loadGlbGeometry } from "../lib/glb-geometry";
+import { loadTrackRootOrProcedural } from "../lib/procedural-circuit";
 import { missingCircuitFile } from "../lib/hosted-files";
 
 const failures: string[] = [];
@@ -104,7 +104,7 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!missing) {
     setActiveTrack(trackId, JSON.parse(readFileSync(dataPath, "utf8")) as RawTrackJson);
     const track = getActiveTrackData(1200);
-    const root = loadGlbGeometry(`public${track.meshUrl}`);
+    const root = loadTrackRootOrProcedural(`public${track.meshUrl ?? ""}`);
 
     const player = new F12026CarSim(track, root);
     const peer = player.createAiPeerCar() as F12026CarSim;
@@ -143,7 +143,7 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!missing) {
     setActiveTrack("le_mans_82", JSON.parse(readFileSync(dataPath, "utf8")) as RawTrackJson);
     const track = getActiveTrackData(1200);
-    const root = loadGlbGeometry(`public${track.meshUrl}`);
+    const root = loadTrackRootOrProcedural(`public${track.meshUrl ?? ""}`);
     const car = new F12026CarSim(track, root);
     car.aiAutopilot = true;
     const t0 = performance.now();

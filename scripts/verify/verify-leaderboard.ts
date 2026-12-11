@@ -5,7 +5,7 @@
  *
  *   npx tsx scripts/verify/verify-leaderboard.ts
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { F1Physics2026 } from '../../src/lib/f1-physics-2026';
 import { LapRecorder, validateLapRecording, type CompletedLap } from '../../src/lib/sim/lap-recorder';

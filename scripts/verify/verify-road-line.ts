@@ -5,9 +5,9 @@
  *
  *   npx tsx scripts/verify/verify-road-line.ts
  */
-import '../lib/needs-rise';
-import { readFileSync } from 'node:fs';
+import '../lib/use-procedural-track';
 import { getActiveTrackData, planCheckFor, racingLineFor, setActiveTrack, type AiPlanCheck, type RawTrackJson } from '../../src/lib/track-data';
+import { loadRawTrackJsonOrProcedural } from '../lib/procedural-circuit';
 import { aiLineOffsetM } from '../../src/lib/sim/speed-profile';
 import { createSuzukiLianaSim } from '../../src/lib/sim/road/SuzukiLianaSim';
 import { createNissanR33Sim } from '../../src/lib/sim/classic/NissanR33Sim';
@@ -26,7 +26,7 @@ interface Raw {
   samples: { ro: number; roGt3?: number; roRoad?: number }[];
   metadata: Record<string, unknown>;
 }
-const base = JSON.parse(readFileSync(`public/tracks/${TRACK}/track_data.json`, 'utf8')) as Raw;
+const base = loadRawTrackJsonOrProcedural(`public/tracks/${TRACK}/track_data.json`, TRACK).raw as unknown as Raw;
 const activate = (raw: Raw) => setActiveTrack(TRACK, raw as unknown as RawTrackJson);
 const pass = (lapS: number): AiPlanCheck => ({ ok: true, physicsLapS: lapS, planLapS: lapS - 1, wallHits: 0, offTrackFrames: 0, maxErrM: 1, checked: '2026-11-24', maxGrip: 1.04 });
 const fail = (lapS: number): AiPlanCheck => ({ ...pass(lapS), ok: false, wallHits: 2 });

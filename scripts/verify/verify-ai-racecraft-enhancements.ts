@@ -9,8 +9,8 @@
  *  5. Tactical AI ERS intent (conserve/balanced/attack, SoC hysteresis, anti-flicker hold timer)
  *  6. Full headless multi-car race sanity check on rwanda_official_short
  */
-import '../lib/needs-rise';
-import { readFileSync } from 'node:fs';
+import '../lib/use-procedural-track';
+import { activateTrackOrProcedural } from '../lib/procedural-circuit';
 import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
 import { AiOpponentField, aiDriversFor } from '../../src/lib/sim/ai-opponents';
 import {
@@ -28,7 +28,7 @@ import {
 } from '../../src/lib/sim/ai-racecraft';
 import { seededRng } from '../../src/lib/sim/ai-tuning';
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
-import { loadGlbGeometry } from '../lib/glb-geometry';
+import { loadTrackRootOrProcedural } from "../lib/procedural-circuit";
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -208,9 +208,9 @@ console.log('\n== 5. Tactical AI ERS intent');
 // ---- 6. Headless multi-car race sanity check
 console.log('\n== 6. Multi-car race sanity check (rwanda_official_short, 3 laps, 6 cars)');
 {
-  setActiveTrack('rwanda_official_short', JSON.parse(readFileSync('public/tracks/rwanda_official_short/track_data.json', 'utf8')) as RawTrackJson);
+  activateTrackOrProcedural('rwanda_official_short');
   const track = getActiveTrackData(1200);
-  const root = loadGlbGeometry(`public${track.meshUrl}`);
+  const root = loadTrackRootOrProcedural(`public${track.meshUrl ?? ""}`);
   const player = vehicleModelSpec('lc26').createSim(track, root);
   const field = new AiOpponentField(track, player, aiDriversFor(6), undefined, {
     skill: 70,

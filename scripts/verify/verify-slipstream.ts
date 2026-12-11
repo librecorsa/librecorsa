@@ -32,7 +32,7 @@ import { peerWakeEmitters, TrackEnvironment } from '../../src/lib/sim/track-envi
 import { getActiveTrackData, setActiveTrack, type BuiltTrackData, type RawTrackJson } from '../../src/lib/track-data';
 import type { VehicleModelId } from '../../src/types/f1';
 import { createFlatTestTrack } from '../lib/flat-track';
-import { loadGlbGeometry } from '../lib/glb-geometry';
+import { loadTrackRootOrProcedural } from "../lib/procedural-circuit";
 import { RoomRaceHarness } from '../lib/room-race-harness';
 
 const failures: string[] = [];
@@ -132,7 +132,7 @@ if (missingFiles.length) {
 } else {
   setActiveTrack(TRACK, JSON.parse(readFileSync(dataPath, 'utf8')) as RawTrackJson);
   const track = getActiveTrackData(1200);
-  const root = loadGlbGeometry(`public${track.meshUrl}`);
+  const root = loadTrackRootOrProcedural(`public${track.meshUrl ?? ""}`);
   /** The middle of the circuit's longest straight (|κ| < 0.002 1/m) */
   const straightS = (() => {
     let best = { from: 0, len: 0 };

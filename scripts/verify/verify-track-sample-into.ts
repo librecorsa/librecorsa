@@ -11,6 +11,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { createTrackSampleBuffer, getActiveTrackData, setActiveTrack, type RawTrackJson, type TrackProjectionResult } from '../../src/lib/track-data';
+import { buildProceduralRawTrackJson, PROCEDURAL_CIRCUIT_ID, TEST_PAD_DATA_PATH } from '../lib/flat-track';
+import { noteSkip } from '../lib/hosted-files';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -34,16 +36,15 @@ function differs(a: unknown, b: unknown, path: string): string | null {
 }
 
 const named = process.argv.slice(2);
+const hostedIds = readdirSync('public/tracks', { withFileTypes: true })
+  .filter((d) => d.isDirectory() && existsSync(`public/tracks/${d.name}/track_data.json`))
+  .map((d) => d.name)
+  .sort();
 const ids = named.length
   ? named
-  : readdirSync('public/tracks', { withFileTypes: true })
-      .filter((d) => d.isDirectory() && existsSync(`public/tracks/${d.name}/track_data.json`))
-      .map((d) => d.name)
-      .sort();
-if (ids.length === 0) {
-  console.log('SKIP  no circuit data here');
-  process.exit(0);
-}
+  : hostedIds.length
+    ? hostedIds
+    : [PROCEDURAL_CIRCUIT_ID, 'test_pad'];
 
 let rngState = 0x9e3779b9;
 const rnd = () => {
@@ -52,12 +53,20 @@ const rnd = () => {
 };
 
 for (const id of ids) {
-  const path = `public/tracks/${id}/track_data.json`;
-  if (!existsSync(path)) {
-    console.log(`SKIP  ${id}: no track data here (a hosted circuit not downloaded)`);
-    continue;
+  let raw: RawTrackJson;
+  if (id === PROCEDURAL_CIRCUIT_ID) {
+    raw = buildProceduralRawTrackJson();
+  } else if (id === 'test_pad') {
+    raw = JSON.parse(readFileSync(TEST_PAD_DATA_PATH, 'utf8')) as RawTrackJson;
+  } else {
+    const dataPath = `public/tracks/${id}/track_data.json`;
+    if (!existsSync(dataPath)) {
+      noteSkip(id, dataPath);
+      continue;
+    }
+    raw = JSON.parse(readFileSync(dataPath, 'utf8')) as RawTrackJson;
   }
-  setActiveTrack(id, JSON.parse(readFileSync(path, 'utf8')) as RawTrackJson);
+  setActiveTrack(id, raw);
   const track = getActiveTrackData(1200);
   const L = track.totalLengthM;
   if (!track.getSampleAtDistanceInto || !track.projectWorldToTrackInto) {

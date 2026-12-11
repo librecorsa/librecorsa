@@ -6,7 +6,7 @@
  *
  *   npx tsx scripts/verify/verify-mods.ts
  */
-import "../lib/needs-rise";
+import "../lib/use-procedural-track";
 import { deflateRawSync } from "node:zlib";
 import {
   isModContentId,

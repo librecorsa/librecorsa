@@ -23,8 +23,7 @@ import { TrackEnvironment } from '../../src/lib/sim/track-environment';
 import { DEFAULT_SESSION_CONDITIONS, WEATHER_PRESETS, type WeatherPresetId } from '../../src/lib/sim/weather';
 import { getActiveTrackData, getActiveTrackMetadata, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
 import type { VehicleModelId } from '../../src/types/f1';
-import { loadGlbGeometry } from '../lib/glb-geometry';
-import { missingCircuitFile } from '../lib/hosted-files';
+import { loadCircuitOrProcedural } from '../lib/flat-track';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -32,7 +31,7 @@ const check = (name: string, ok: boolean, detail = '') => {
   if (!ok) failures.push(name);
 };
 
-const trackId = process.argv[2] ?? 'rwanda_official_short';
+const requestedTrackId = process.argv[2] ?? 'rwanda_official_short';
 const vehicle = (process.argv[3] ?? 'amg-gt3') as VehicleModelId;
 const weather = (process.argv[4] ?? 'clear') as WeatherPresetId;
 if (!WEATHER_PRESETS.includes(weather)) throw new Error(`unknown weather ${weather}`);
@@ -43,15 +42,7 @@ const SKILL = 80;
 const SEED = 4242;
 const RACE_S = 45;
 
-const dataPath = `public/tracks/${trackId}/track_data.json`;
-const missing = missingCircuitFile(trackId);
-if (missing) {
-  console.log(`SKIP  ${trackId}: ${missing} isn't here (a hosted circuit not downloaded, or sealed with no content key)`);
-  process.exit(0);
-}
-setActiveTrack(trackId, JSON.parse(readFileSync(dataPath, 'utf8')) as RawTrackJson);
-const track = getActiveTrackData(1200);
-const root = loadGlbGeometry(`public${track.meshUrl}`);
+const { id: trackId, track, root } = loadCircuitOrProcedural(requestedTrackId, 1200);
 
 /** The game's set-up of a new car (drive-session's createCar, shortened) */
 function setUp(car: SimulatorCar): void {

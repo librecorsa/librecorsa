@@ -4,7 +4,8 @@
  * engine's car round at the slow pace on the Rwanda colliders.
  * Run: npx tsx scripts/verify/verify-cool-down.ts
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
+import { loadTrackRootOrProcedural } from '../lib/flat-track';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { F1Physics2026 } from '../../src/lib/f1-physics-2026';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
@@ -70,7 +71,7 @@ console.log('Hand-over');
 console.log('The autopilot brings each engine round at the slow pace (Rwanda colliders)');
 {
   const track = getActiveTrackData();
-  const root = loadGlbGeometry('public/tracks/rwanda_official/rwanda_official.glb');
+  const root = loadTrackRootOrProcedural('public/tracks/rwanda_official/rwanda_official.glb');
   const cars: [string, () => SimulatorCar][] = [
     ['LC26 (older engine)', () => new F1Physics2026(track)],
     ['LC26 (rigid-body engine)', () => createLc26Sim(track, root)],

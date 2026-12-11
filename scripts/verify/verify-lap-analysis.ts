@@ -3,7 +3,7 @@
  * real circuit sector splits, structured sector & corner insights, cross-car PB isolation, and invalid-lap handling.
  * Run: npx tsx scripts/verify/verify-lap-analysis.ts
  */
-import "../lib/needs-rise";
+import "../lib/use-procedural-track";
 import assert from "node:assert/strict";
 import {
   analyzeLaps,

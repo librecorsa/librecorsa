@@ -10,7 +10,7 @@
  * ported body (when this copy has it), then autopilot laps of Rwanda against the GT3's. The ranges are what the mod's
  * data gives in Assetto Corsa terms (its tables, gearing, brake torque and tyre data), not tuned to these numbers.
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { getActiveTrackData } from '../../src/lib/track-data';
@@ -32,7 +32,7 @@ import type { SpeedProfileCarModel } from '../../src/lib/sim/speed-profile';
 import type { BuiltTrackData } from '../../src/lib/track-data';
 import { buildDoubleWishboneHardpoints, solveCornerKinematics3D } from '../../src/lib/sim/suspension-kinematics';
 import { loadGlbGeometry } from '../lib/glb-geometry';
-import { createFlatTestTrack } from '../lib/flat-track';
+import {  createFlatTestTrack , loadTrackRootOrProcedural } from '../lib/flat-track';
 import { absAgainstThreshold, brakeAsTheAi } from '../lib/skilled-driver';
 import { measureDownshift, measureUpshift } from '../lib/upshift-test';
 import { SIM_REALISM_FLAGS } from '../../src/lib/sim/sim-realism';
@@ -453,7 +453,7 @@ for (const K of CARS) {
     if (!hasFile(glb)) {
       noteSkip(`${label} Rwanda laps`, glb);
     } else {
-      const root = loadGlbGeometry(glb);
+      const root = loadTrackRootOrProcedural(glb);
       const lap = (sim: F12026CarSim) => {
         sim.resetToStartGrid(true);
         sim.aiAutopilot = true;

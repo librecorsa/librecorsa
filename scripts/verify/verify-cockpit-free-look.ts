@@ -4,7 +4,7 @@
  * what the view camera does with both:
  *   npx tsx scripts/verify/verify-cockpit-free-look.ts
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {

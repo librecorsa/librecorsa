@@ -17,7 +17,7 @@ import { TrackEnvironment } from "../../src/lib/sim/track-environment";
 import { DEFAULT_SESSION_CONDITIONS, type WeatherNode } from "../../src/lib/sim/weather";
 import { ENTRY_MIN_S, INTER_OFF_MM, INTER_ON_MM, tyreKind } from "../../src/lib/sim/pit/ai-weather-tyres";
 import type { TireCompound, VehicleModelId } from "../../src/types/f1";
-import { loadGlbGeometry } from "../lib/glb-geometry";
+import { loadCircuitOrProcedural } from "../lib/flat-track";
 
 const argv = process.argv.slice(2);
 const opt = (name: string, fallback: string) => {
@@ -25,7 +25,7 @@ const opt = (name: string, fallback: string) => {
   return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : fallback;
 };
 const verbose = argv.includes("--verbose");
-const id = opt("track", "rwanda_official_short");
+const requestedId = opt("track", "rwanda_official_short");
 const carKind = opt("car", "amg-gt3") as VehicleModelId;
 const nCars = Number(opt("cars", "8"));
 const laps = Number(opt("laps", "12"));
@@ -38,18 +38,7 @@ function check(name: string, cond: boolean, detail = ""): void {
   console.log(`${cond ? "ok  " : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
 }
 
-const dataPath = `public/tracks/${id}/track_data.json`;
-if (!existsSync(dataPath)) {
-  console.log(`SKIP  ${id} (${dataPath} not in this checkout)`);
-  process.exit(0);
-}
-setActiveTrack(id, JSON.parse(readFileSync(dataPath, "utf8")) as RawTrackJson);
-const track = getActiveTrackData(1200);
-if (!track.meshUrl || !existsSync(`public${track.meshUrl}`) || !track.pitLane) {
-  console.log(`SKIP  ${id} (circuit model or pit lane not in this checkout)`);
-  process.exit(0);
-}
-const root = loadGlbGeometry(`public${track.meshUrl}`);
+const { id, track, root } = loadCircuitOrProcedural(requestedId, 1200);
 
 // A shower over a quarter-hour forecast: dry, cloud, a storm's rain at half way, cloud, sun; the line dries behind it.
 // The storm puts about 0.44 mm on the racing line, twice the call for intermediates, as heavy rain's 0.30 mm was

@@ -9,7 +9,7 @@
  * started by the double press), and that the start card's start hands the camera back.
  * Run: npx tsx scripts/verify/verify-pre-race-show.ts
  */
-import "../lib/needs-rise";
+import "../lib/use-procedural-track";
 import * as THREE from "three";
 import { getActiveTrackData, TURN_METADATA } from "../../src/lib/track-data";
 import {

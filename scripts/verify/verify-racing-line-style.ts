@@ -13,8 +13,8 @@
  *  - A shorter length draws and recolours fewer samples, and fades out at its far end.
  *  - Chevrons and the ribbon are built once and reused; a frame reuses every buffer; hidden, the line does no work.
  */
-import '../lib/needs-rise';
-import fs from 'node:fs';
+import '../lib/use-procedural-track';
+import { activateTrackOrProcedural } from '../lib/procedural-circuit';
 import * as THREE from 'three';
 import { setActiveTrack, getActiveTrackData, type BuiltTrackData } from '../../src/lib/track-data';
 import { AMG_GT3_PROFILE_CAR } from '../../src/lib/sim/gt3/AmgGt3Sim';
@@ -42,7 +42,7 @@ const check = (name: string, ok: boolean, detail = '') => {
 };
 
 // The circuit and a car's braking guide on its own line
-setActiveTrack('rwanda_official', JSON.parse(fs.readFileSync('public/tracks/rwanda_official/track_data.json', 'utf8')));
+activateTrackOrProcedural('rwanda_official');
 const track: BuiltTrackData = getActiveTrackData(1200);
 const samples = track.samples;
 const n = samples.length;

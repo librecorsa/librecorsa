@@ -35,17 +35,43 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      # Hosted on librecorsa.org, not in the checkout: most suites drive on RISE Motordrome. If the site can't be
-      # reached (a deploy that would fix it must still go out), those suites skip and the step's warning says why
-      - name: Fetch RISE Motordrome, the LC26 and the LC25
-        run: npm run fetch-dev-content
-        continue-on-error: true
+      - name: Physics report freshness
+        run: npm run physics:report -- --check
+
+      - name: Core verify suites (strict)
+        run: npm run verify -- --strict
+
+      - name: Check hosted content key
+        id: content-key
         env:
-          # Opens the sealed models (docs/HOSTED-CONTENT.md); without it (a fork's pull request) they're left out
+          LIBRECORSA_CONTENT_KEY: ${{ secrets.LIBRECORSA_CONTENT_KEY }}
+        run: |
+          if [ -n "$LIBRECORSA_CONTENT_KEY" ]; then
+            echo "has_key=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_key=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fetch RISE Motordrome, the LC26 and the LC25
+        if: steps.content-key.outputs.has_key == 'true'
+        run: npm run fetch-dev-content
+        env:
+          # Opens the sealed models (docs/HOSTED-CONTENT.md)
           LIBRECORSA_CONTENT_KEY: ${{ secrets.LIBRECORSA_CONTENT_KEY }}
 
-      - name: Verify suites
-        run: npm run verify
+      - name: Hosted mesh verify suites (strict)
+        if: steps.content-key.outputs.has_key == 'true'
+        run: node scripts/verify/run-verify.mjs --hosted-only --strict --no-allowlist
+
+      - name: Report skipped hosted suites
+        if: steps.content-key.outputs.has_key != 'true'
+        run: |
+          {
+            echo "### Hosted Mesh Verification Skipped"
+            echo ""
+            echo "\`LIBRECORSA_CONTENT_KEY\` is not available in this workflow run."
+            echo "Core physics and AI suites ran in \`--strict\` mode against the in-repo procedural circuit fixture; the hosted-only RISE mesh tier (\`verify-rwanda-official.ts\`) was skipped."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # The offline launcher (launcher/, Go standard library only): its server, mods index and browser lookup
       - name: Setup Go

@@ -35,8 +35,7 @@ import { TrackEnvironment } from '../../src/lib/sim/track-environment';
 import { DEFAULT_SESSION_CONDITIONS } from '../../src/lib/sim/weather';
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
 import type { VehicleModelId } from '../../src/types/f1';
-import { loadGlbGeometry } from '../lib/glb-geometry';
-import { missingCircuitFile } from '../lib/hosted-files';
+import { loadCircuitOrProcedural } from '../lib/flat-track';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -49,15 +48,8 @@ const carsAt = args.indexOf('--cars');
 const carsArg = carsAt >= 0 ? args[carsAt + 1] : 'all';
 const positional = args.filter((a, i) => !a.startsWith('--') && (carsAt < 0 || i !== carsAt + 1));
 // Not one of the circuits the rail trims were measured on (race-fuel.ts `RAIL_FUEL_TRIM`)
-const trackId = positional[0] ?? 'rwanda_official_short';
-const missing = missingCircuitFile(trackId);
-if (missing) {
-  console.log(`SKIP  ${trackId}: ${missing} isn't here (a hosted circuit not downloaded, or sealed with no content key)`);
-  process.exit(0);
-}
-setActiveTrack(trackId, JSON.parse(readFileSync(`public/tracks/${trackId}/track_data.json`, 'utf8')) as RawTrackJson);
-const track = getActiveTrackData(1200);
-const root = loadGlbGeometry(`public${track.meshUrl}`);
+const requestedTrackId = positional[0] ?? 'rwanda_official_short';
+const { id: trackId, track, root } = loadCircuitOrProcedural(requestedTrackId, 1200);
 const L = track.totalLengthM;
 const at = aiTrackFor(track);
 

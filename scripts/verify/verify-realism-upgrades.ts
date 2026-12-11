@@ -13,7 +13,7 @@
  *   P7: 3D OBB SAT car-to-car rigid-body collisions, dynamic track evolution (player car in every mode),
  *       remote-peer aero wake, & EWMA clock-synced P2P netcode
  */
-import '../lib/needs-rise';
+import '../lib/use-procedural-track';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { getActiveTrackData } from '../../src/lib/track-data';

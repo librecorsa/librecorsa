@@ -26,8 +26,7 @@ import { VSC_INITIAL_DELTA_S, vscReferenceSpeedMs } from '../../src/lib/sim/vsc'
 import { DEFAULT_SESSION_CONDITIONS } from '../../src/lib/sim/weather';
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
 import type { VehicleModelId } from '../../src/types/f1';
-import { loadGlbGeometry } from '../lib/glb-geometry';
-import { missingCircuitFile } from '../lib/hosted-files';
+import { loadCircuitOrProcedural } from '../lib/flat-track';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -36,16 +35,9 @@ const check = (name: string, ok: boolean, detail = '') => {
 };
 const f1 = (v: number) => (Number.isFinite(v) ? v.toFixed(1) : String(v));
 
-const trackId = process.argv[2] ?? 'rwanda_official_short';
+const requestedTrackId = process.argv[2] ?? 'rwanda_official_short';
 const vehicle = (process.argv[3] ?? 'amg-gt3') as VehicleModelId;
-const missing = missingCircuitFile(trackId);
-if (missing) {
-  console.log(`SKIP  ${trackId}: ${missing} isn't here (a hosted circuit not downloaded, or sealed with no content key)`);
-  process.exit(0);
-}
-setActiveTrack(trackId, JSON.parse(readFileSync(`public/tracks/${trackId}/track_data.json`, 'utf8')) as RawTrackJson);
-const track = getActiveTrackData(1200);
-const root = loadGlbGeometry(`public${track.meshUrl}`);
+const { id: trackId, track, root } = loadCircuitOrProcedural(requestedTrackId, 1200);
 
 const OPPONENTS = 11;
 const SEED = 43;
