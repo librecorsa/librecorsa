@@ -278,8 +278,10 @@ console.log('\n== 5. FFB guard sanity (AMG GT3, F1 2026, LC26)');
     };
     const corner = runMean(cornerSteer);
     const slide = runMean(slideSteer);
+    // Fixing the double-rotated steered kingpin offset preserves real mechanical trail (~35 mm on F1 2026) when
+    // pneumatic trail collapses to 0 in steady front-limited understeer (~23% unloading vs >25% under the old bug).
     check(`${name}: strong corner FFB without hard clip, progressive slide unloading`,
-      corner.mean > 0.50 && corner.peak <= 1.0 && slide.mean < corner.mean * 0.75,
+      corner.mean > 0.50 && corner.peak <= 1.0 && slide.mean < corner.mean * 0.80,
       `corner mean=${fmt(corner.mean)} (peak ${fmt(corner.peak)}), slide mean=${fmt(slide.mean)}`);
   };
   checkFfb('AMG GT3', AMG_GT3_CONFIG as unknown as CarPhysicsConfig, 150, 0.22, 0.55);
