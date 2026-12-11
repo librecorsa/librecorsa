@@ -205,8 +205,49 @@ const MIN_WRITE_INTERVAL_MS = 2;
 const MAX_WRITE_FAILURES = 3;
 /** Maximum time a single in-flight sendReport may stay pending before counting as a write failure (ms) */
 export const WRITE_TIMEOUT_MS = 1000;
+/** Maximum time a single device.open() or setup HID report may stay pending before setup fails (ms) */
+export const SETUP_IO_TIMEOUT_MS = 2000;
 /** An unchanged force is written again after this long (ms): covers a write the wheel dropped without an error */
 export const FORCE_KEEPALIVE_MS = 200;
+
+/** Error thrown when an awaited HID setup or I/O call exceeds its timeout budget */
+export class HidTimeoutError extends Error {
+  constructor(label: string, timeoutMs: number) {
+    super(`${label} timed out after ${timeoutMs} ms`);
+    this.name = "HidTimeoutError";
+  }
+}
+
+/** Guards an async HID call with a bounded timeout using `deps` timers (clears the timer once settled) */
+export function withHidTimeout<T>(
+  promise: Promise<T>,
+  deps: FfbDeps,
+  label: string,
+  timeoutMs: number = SETUP_IO_TIMEOUT_MS
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = deps.setTimer(() => {
+      if (settled) return;
+      settled = true;
+      reject(new HidTimeoutError(label, timeoutMs));
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        deps.clearTimer(timer);
+        resolve(value);
+      },
+      (err: unknown) => {
+        if (settled) return;
+        settled = true;
+        deps.clearTimer(timer);
+        reject(err);
+      }
+    );
+  });
+}
 /** Direction value for "along +X" (90 degrees, east) as a fraction of the direction field's range */
 const DIRECTION_X_FRACTION = 0.25;
 
@@ -623,6 +664,7 @@ export class ForceWriter {
   private lastSendMs = -Infinity;
   private timer: unknown = null;
   private writeTimer: unknown = null;
+  private resolveOnKill: (() => void) | null = null;
   private failures = 0;
   private dead = false;
   private readonly force: ChannelState;
@@ -653,23 +695,30 @@ export class ForceWriter {
     return (value, urgent = false) => this.set(state, value, urgent);
   }
 
-  /** Stops writing and waits for the write in flight; nothing is sent afterwards */
+  /** Stops writing and waits for the write in flight (bounded by WRITE_TIMEOUT_MS); nothing is sent afterwards */
   async close(): Promise<void> {
-    this.kill();
+    this.stopScheduling();
     await this.current;
   }
 
   /** Stops writing without waiting (device vanished) */
   kill(): void {
+    this.stopScheduling();
+    if (this.writeTimer !== null) {
+      this.deps.clearTimer(this.writeTimer);
+      this.writeTimer = null;
+    }
+    const resolve = this.resolveOnKill;
+    this.resolveOnKill = null;
+    resolve?.();
+  }
+
+  private stopScheduling(): void {
     this.dead = true;
     for (const c of this.channels) c.pending = null;
     if (this.timer !== null) {
       this.deps.clearTimer(this.timer);
       this.timer = null;
-    }
-    if (this.writeTimer !== null) {
-      this.deps.clearTimer(this.writeTimer);
-      this.writeTimer = null;
     }
   }
 
@@ -735,6 +784,7 @@ export class ForceWriter {
     this.lastChannel = this.channels.indexOf(c);
     this.lastSendMs = this.deps.now();
     c.lastSentMs = this.lastSendMs;
+    let timedOut = false;
     const write = new Promise<void>((resolve, reject) => {
       let settled = false;
       let timer: unknown = null;
@@ -745,22 +795,35 @@ export class ForceWriter {
           timer = null;
         }
       };
+      const onKill = () => {
+        clearWriteTimer();
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      this.resolveOnKill = onKill;
+      const clearKillHook = () => {
+        if (this.resolveOnKill === onKill) this.resolveOnKill = null;
+      };
       timer = this.deps.setTimer(() => {
         if (this.writeTimer === timer) this.writeTimer = null;
         timer = null;
+        clearKillHook();
         if (settled) return;
         settled = true;
         if (this.dead) {
-          // Settle cleanly on kill()/stop() so a hung sendReport never blocks shutdown forever
+          // Settle cleanly on kill()/close() so a hung sendReport never blocks shutdown forever
           resolve();
           return;
         }
+        timedOut = true;
         reject(new Error(`HID output report timed out after ${WRITE_TIMEOUT_MS} ms`));
       }, WRITE_TIMEOUT_MS);
       this.writeTimer = timer;
       c.send(raw).then(
         () => {
           clearWriteTimer();
+          clearKillHook();
           if (!settled) {
             settled = true;
             resolve();
@@ -768,6 +831,7 @@ export class ForceWriter {
         },
         (e: unknown) => {
           clearWriteTimer();
+          clearKillHook();
           if (!settled) {
             settled = true;
             reject(e);
@@ -782,6 +846,13 @@ export class ForceWriter {
         },
         (e: unknown) => {
           if (this.dead) return;
+          if (timedOut) {
+            // The timed-out sendReport promise is still pending in the browser/OS: mark dead so pump() never
+            // overlaps a second sendReport on top of a stalled write.
+            this.dead = true;
+            this.onFail?.(errorMessage(e), true);
+            return;
+          }
           this.failures++;
           c.lastRaw = null; // resend the next value whatever it is
           const fatal = this.failures >= MAX_WRITE_FAILURES;
@@ -1229,6 +1300,36 @@ function startLoopCount(layout: PidLayout, profile: PidProfile): number {
   return profile.loopCount === "max" ? Math.min(255, loops.max) : clamp(1, loops.min, loops.max);
 }
 
+/** Wraps setup-time HID I/O with `withHidTimeout` so stalled open/report calls fail cleanly instead of hanging */
+function timedSetupDevice(device: HidDeviceLike, deps: FfbDeps): HidDeviceLike {
+  return {
+    get opened() {
+      return device.opened;
+    },
+    get vendorId() {
+      return device.vendorId;
+    },
+    get productId() {
+      return device.productId;
+    },
+    get productName() {
+      return device.productName;
+    },
+    get collections() {
+      return device.collections;
+    },
+    open: () => withHidTimeout(device.open(), deps, "HID device.open()"),
+    close: () => withHidTimeout(device.close(), deps, "HID device.close()"),
+    sendReport: (reportId, data) => withHidTimeout(device.sendReport(reportId, data), deps, `HID setup sendReport(0x${reportId.toString(16)})`),
+    sendFeatureReport: (reportId, data) =>
+      withHidTimeout(device.sendFeatureReport(reportId, data), deps, `HID setup sendFeatureReport(0x${reportId.toString(16)})`),
+    receiveFeatureReport: (reportId) =>
+      withHidTimeout(device.receiveFeatureReport(reportId), deps, `HID setup receiveFeatureReport(0x${reportId.toString(16)})`),
+    addEventListener: device.addEventListener ? (type, listener) => device.addEventListener!(type, listener) : undefined,
+    removeEventListener: device.removeEventListener ? (type, listener) => device.removeEventListener!(type, listener) : undefined,
+  };
+}
+
 /**
  * The connect-time setup for an already granted device (factored out of {@link WebHidFfb.connect} so it can be tested
  * without navigator.hid): open, parse the PID layout, reset + enable actuators, device gain 100 %, create one Constant
@@ -1240,6 +1341,7 @@ export async function setupPidDevice(device: HidDeviceLike, options: PidSetupOpt
     return { ok: false, unsupported: true, message: thrustmasterRefusal(device) };
   }
   const deps = options.deps ?? defaultFfbDeps;
+  const setupDev = timedSetupDevice(device, deps);
   const profile = pidProfileFor(device);
   const layout = options.layout ?? parsePidLayout(device.collections);
   if (!layout) return { ok: false, unsupported: true, message: NO_PID_MESSAGE };
@@ -1254,36 +1356,36 @@ export async function setupPidDevice(device: HidDeviceLike, options: PidSetupOpt
   let actuatorsOn = false;
   let allocated: number | null = null;
   try {
-    if (!device.opened) await device.open();
-    if (await deviceControl(device, layout, PID.DC_DEVICE_RESET)) await deps.sleep(profile.resetSleepMs);
-    if (profile.stopAllAfterReset) await deviceControl(device, layout, PID.DC_STOP_ALL_EFFECTS);
+    if (!setupDev.opened) await setupDev.open();
+    if (await deviceControl(setupDev, layout, PID.DC_DEVICE_RESET)) await deps.sleep(profile.resetSleepMs);
+    if (profile.stopAllAfterReset) await deviceControl(setupDev, layout, PID.DC_STOP_ALL_EFFECTS);
     actuatorsOn = true;
-    await deviceControl(device, layout, PID.DC_ENABLE_ACTUATORS);
+    await deviceControl(setupDev, layout, PID.DC_ENABLE_ACTUATORS);
     // Read once, as hid-pidff (pidff_fetch_pool) and DirectInput do before they create effects; a wheel that refuses it
     // is set up all the same
     const pool = layout.pool;
-    if (pool) await bestEffort(() => device.receiveFeatureReport(pool.reportId));
+    if (pool) await bestEffort(() => setupDev.receiveFeatureReport(pool.reportId));
 
     if (layout.deviceGain) {
       const g = getField(layout.deviceGain, PID.DEVICE_GAIN);
-      if (g) await sendOutput(device, layout.deviceGain, { [PID.DEVICE_GAIN]: g.max });
+      if (g) await sendOutput(setupDev, layout.deviceGain, { [PID.DEVICE_GAIN]: g.max });
     }
 
-    const blockIndex = (await allocateEffect(device, layout, deps, profile, PID.ET_CONSTANT_FORCE, "constant force")) ?? 1;
+    const blockIndex = (await allocateEffect(setupDev, layout, deps, profile, PID.ET_CONSTANT_FORCE, "constant force")) ?? 1;
     allocated = blockIndex;
 
     const set = layout.setEffect;
     if (set) {
       const r = buildSetEffectReport(set, blockIndex, PID.ET_CONSTANT_FORCE, profile);
-      await device.sendReport(r.reportId, r.data);
+      await setupDev.sendReport(r.reportId, r.data);
     }
 
-    await sendOutput(device, layout.constantForce, {
+    await sendOutput(setupDev, layout.constantForce, {
       [PID.EFFECT_BLOCK_INDEX]: blockIndex,
       [PID.MAGNITUDE]: forceToRaw(forceField, 0),
     });
     const loopCount = startLoopCount(layout, profile);
-    await sendOutput(device, layout.effectOperation, {
+    await sendOutput(setupDev, layout.effectOperation, {
       [PID.EFFECT_BLOCK_INDEX]: blockIndex,
       [PID.EFFECT_OPERATION]: start,
       [PID.LOOP_COUNT]: loopCount,
@@ -1296,7 +1398,7 @@ export async function setupPidDevice(device: HidDeviceLike, options: PidSetupOpt
       for (const kind of ["damper", ...requestedConditions] as ConditionKind[]) {
         if (!layout.conditions.includes(kind)) continue;
         const taken = [blockIndex, ...conditionBlocks.map((c) => c.blockIndex)];
-        const block = await setupCondition(device, layout, cond, deps, profile, taken, start, loopCount, kind);
+        const block = await setupCondition(setupDev, layout, cond, deps, profile, taken, start, loopCount, kind);
         if (block !== null) conditionBlocks.push({ kind, blockIndex: block });
       }
     }
@@ -1338,11 +1440,11 @@ export async function setupPidDevice(device: HidDeviceLike, options: PidSetupOpt
     // As in teardownPidSession: never leave the motor armed or an effect block held after a failed setup
     if (allocated !== null && layout.blockFree) {
       const block = allocated;
-      await bestEffort(() => sendOutput(device, layout.blockFree as PidReportLayout, { [PID.EFFECT_BLOCK_INDEX]: block }));
+      await bestEffort(() => sendOutput(setupDev, layout.blockFree as PidReportLayout, { [PID.EFFECT_BLOCK_INDEX]: block }));
     }
     if (actuatorsOn) {
-      await bestEffort(() => deviceControl(device, layout, PID.DC_STOP_ALL_EFFECTS));
-      await bestEffort(() => deviceControl(device, layout, PID.DC_DISABLE_ACTUATORS));
+      await bestEffort(() => deviceControl(setupDev, layout, PID.DC_STOP_ALL_EFFECTS));
+      await bestEffort(() => deviceControl(setupDev, layout, PID.DC_DISABLE_ACTUATORS));
     }
     return { ok: false, unsupported: false, message: errorMessage(e) };
   }
@@ -1452,13 +1554,14 @@ export async function setupLogitechClassicDevice(
     for (let i = 0; i < bytes.length && i < data.length; i++) data[i] = (bytes[i] as number) & 0xff;
     return device.sendReport(report.reportId, data);
   };
+  const setupSend = (bytes: readonly number[]) => withHidTimeout(send(bytes), deps, `HID setup sendReport(0x${report.reportId.toString(16)})`);
   let springOff = false;
   try {
-    if (!device.opened) await device.open();
-    for (const r of lg4ffAutocenter(0)) await send(r);
+    if (!device.opened) await withHidTimeout(device.open(), deps, "HID device.open()");
+    for (const r of lg4ffAutocenter(0)) await setupSend(r);
     springOff = true;
     const range = lg4ffRangeDeg(options.rotationDeg);
-    if (range !== null) await send(lg4ffRange(range));
+    if (range !== null) await setupSend(lg4ffRange(range));
     const writer = new ForceWriter(LG4FF_FORCE_FIELD, (level) => send(lg4ffConstantForce(level)), deps, options.onFail);
     const session: LogitechClassicSession = {
       kind: "logitech-classic",
@@ -1494,7 +1597,7 @@ export async function setupLogitechClassicDevice(
     }
     return { ok: true, session };
   } catch (e) {
-    if (springOff) for (const r of lg4ffAutocenter(LG4FF_AUTOCENTER_ON_RELEASE)) await bestEffort(() => send(r));
+    if (springOff) for (const r of lg4ffAutocenter(LG4FF_AUTOCENTER_ON_RELEASE)) await bestEffort(() => setupSend(r));
     return { ok: false, unsupported: false, message: errorMessage(e) };
   }
 }
@@ -2160,6 +2263,8 @@ export class WebHidFfb {
   private hotplugTimer: unknown = null;
   /** Ends the wait between setup attempts early (dispose) */
   private wakeRetry: (() => void) | null = null;
+  /** Non-zero while `resetup()` is queued or running (release + setUpWithRetries) */
+  private resetupCount = 0;
   /** Setup / teardown traffic and status changes, for {@link diagnose} */
   private readonly trace: HidTrace;
   /** The device last set up (or tried), kept after a failure so diagnose() can describe it */
@@ -2487,6 +2592,21 @@ export class WebHidFfb {
 
   getStatus = (): WebHidFfbStatus => this.status;
 
+  /** True while `resetup()` is queued or running (including the brief `release()` before `"connecting"`) */
+  get isResettingUp(): boolean {
+    return this.resetupCount > 0;
+  }
+
+  /** True while `dispose()` is shutting down and closing the HID device */
+  get isClosing(): boolean {
+    return this.busyClosing;
+  }
+
+  /** True when hotplug reconnect is armed for a granted wheel */
+  get isWanted(): boolean {
+    return this.wanted;
+  }
+
   private hidApi(): HidApiLike | null {
     return this.hidOverride ?? nativeHid();
   }
@@ -2512,6 +2632,7 @@ export class WebHidFfb {
    * a wheel that refuses its setup at first
    */
   private resetup(): Promise<string | null> {
+    this.resetupCount++;
     return this.guard(async () => {
       const hid = this.hidApi();
       const device = this.device;
@@ -2521,7 +2642,9 @@ export class WebHidFfb {
       this.trace.note("setting the wheel up again for a condition effect switched on");
       await this.release();
       return this.setUpWithRetries(hid, pick);
-    }, true);
+    }, true).finally(() => {
+      this.resetupCount--;
+    });
   }
 
   /** Sets the wheel up and makes it the force output; on failure the status is "error" / "unsupported" */
@@ -2697,7 +2820,9 @@ export class WebHidFfb {
     if (!same) return;
     const sinceSetup = this.deps.now() - this.setupAt;
     this.trace.note(`disconnect event: ${deviceName(e.device)}, ${(sinceSetup / 1000).toFixed(1)} s after its setup`);
+    this.unwatchPidState();
     this.session?.writer.kill();
+    if (this.session?.kind === "logitech-hidpp") this.session.link.close();
     this.session = null;
     this.device = null;
     this.clearIdle();

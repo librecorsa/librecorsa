@@ -25,8 +25,10 @@ import {
   RESTART_WINDOW_MS,
   selectorValue,
   SETUP_ATTEMPTS,
+  SETUP_IO_TIMEOUT_MS,
   SETUP_RETRY_MS,
   HID_STREAM_TRACE_SIZE,
+  setupLogitechClassicDevice,
   setupPidDevice,
   teardownPidSession,
   THRUSTMASTER_PID_PROFILE,
@@ -46,7 +48,14 @@ import {
   type WebHidFfbStatus,
 } from "../../src/lib/input/webhid-ffb";
 import { HIDPP_REPLY_TIMEOUT_MS, HIDPP_STREAM_REPLY_MS } from "../../src/lib/input/webhid-logitech-hidpp";
+import { setupThrustmasterDevice } from "../../src/lib/input/webhid-thrustmaster";
+import { logitechClassicModel, thrustmasterModel } from "../../src/lib/input/wheel-support";
 import { bridgeDrivesWheel, hidPlatform, isHidOpenRefusal, UDEV_RULE_FILE, udevCommands } from "../../src/lib/input/hid-platform";
+import { DEFAULT_WHEEL_SETTINGS } from "../../src/lib/input/device-input";
+import { linkHidSink, WheelFfbClient } from "../../src/lib/input/wheel-ffb";
+import { WorkerFfb } from "../../src/lib/sim/runtime/worker-ffb";
+import type { SimEvent } from "../../src/lib/sim/runtime/sim-protocol";
+import type { CarTelemetry } from "../../src/types/f1";
 
 let passed = 0;
 async function check(name: string, fn: () => void | Promise<void>) {
@@ -3178,6 +3187,453 @@ async function main() {
     assert.equal(warnings.length, 4, "1 setup warning + first 3 rate-limited stream warnings");
     assert.match(warnings[0] ?? "", /B66E \[044f:b66e\].*0x60 \(63B\) failed/);
     assert.match(warnings[1] ?? "", /stream sendReport id 0x60 \(63B\) failed \(#1\)/);
+  });
+
+  console.log("Lifecycle timeouts, disconnect cleanup, bridge routing, and worker handoff");
+  await check("ForceWriter.close() resolves within WRITE_TIMEOUT_MS when sendReport() hangs, and kill() unblocks immediately", async () => {
+    const clock = new FakeClock();
+    const forceField: PidFieldLayout = { bitOffset: 0, bitSize: 16, min: -10000, max: 10000, signed: true };
+    let sendCalls = 0;
+    const writer = new ForceWriter(
+      forceField,
+      () => {
+        sendCalls++;
+        return new Promise<void>(() => {}); // never settles
+      },
+      clock.deps
+    );
+    writer.setForce(0.5);
+    assert.equal(sendCalls, 1);
+    let closed = false;
+    const closing = writer.close().then(() => {
+      closed = true;
+    });
+    await flush();
+    assert.equal(closed, false, "close() waits for in-flight write up to WRITE_TIMEOUT_MS");
+    clock.advance(WRITE_TIMEOUT_MS - 1);
+    await flush();
+    assert.equal(closed, false, "still waiting just before WRITE_TIMEOUT_MS");
+    clock.advance(1);
+    await closing;
+    assert.equal(closed, true, "close() resolved at WRITE_TIMEOUT_MS despite hung sendReport()");
+
+    // kill() followed by close() resolves immediately without waiting for WRITE_TIMEOUT_MS
+    const clock2 = new FakeClock();
+    const writer2 = new ForceWriter(forceField, () => new Promise<void>(() => {}), clock2.deps);
+    writer2.setForce(0.5);
+    writer2.kill();
+    await writer2.close();
+    assert.equal(clock2.timers.length, 0, "kill() cleared writeTimer with no leaked timers");
+  });
+
+  await check("ForceWriter write timeout marks writer dead and never overlaps two concurrent sendReport() calls", async () => {
+    const clock = new FakeClock();
+    const forceField: PidFieldLayout = { bitOffset: 0, bitSize: 16, min: -10000, max: 10000, signed: true };
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let totalCalls = 0;
+    const failures: { message: string; fatal: boolean }[] = [];
+    const writer = new ForceWriter(
+      forceField,
+      () => {
+        totalCalls++;
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        return new Promise<void>(() => {}); // never settles
+      },
+      clock.deps,
+      (message, fatal) => failures.push({ message, fatal })
+    );
+    writer.setForce(0.25);
+    writer.setForce(0.75); // queued behind the hung write
+    assert.equal(totalCalls, 1);
+    clock.advance(WRITE_TIMEOUT_MS);
+    await settle();
+    writer.setForce(-0.5, true);
+    clock.advance(50);
+    await settle();
+    assert.equal(totalCalls, 1, "no second sendReport() started while timed-out write is still pending");
+    assert.equal(maxInFlight, 1, "at most one sendReport() in flight");
+    assert.equal(failures.length, 1, "reported failure once");
+    assert.equal(failures[0]?.fatal, true, "write timeout immediately marks writer fatal");
+    assert.match(failures[0]?.message ?? "", /timed out/i);
+  });
+
+  await check("setupPidDevice, setupLogitechClassicDevice, and setupThrustmasterDevice fail cleanly on stalled open() or sendReport()", async () => {
+    const g29Model = logitechClassicModel(0x046d, 0xc24f)!;
+    const t300Model = thrustmasterModel(0x044f, 0xb66e)!;
+    const makeLgDev = () => {
+      const dev = new FakeHidDevice([
+        { usagePage: 0x01, usage: 0x04, outputReports: [{ reportId: 0, items: [variable([pid(0x70)], 8, 7, 0, 255)] }] },
+      ]);
+      dev.vendorId = 0x046d;
+      dev.productId = 0xc24f;
+      dev.productName = "Logitech G29";
+      return dev;
+    };
+
+    // 1. Stalled open() for all three drivers
+    for (const [label, run] of [
+      [
+        "PID open()",
+        (clock: FakeClock) => {
+          const dev = new FakeHidDevice(pidCollections());
+          dev.open = () => new Promise<void>(() => {});
+          return setupPidDevice(dev, { deps: clock.deps });
+        },
+      ],
+      [
+        "Logitech Classic open()",
+        (clock: FakeClock) => {
+          const dev = makeLgDev();
+          dev.open = () => new Promise<void>(() => {});
+          return setupLogitechClassicDevice(dev, g29Model, { deps: clock.deps });
+        },
+      ],
+      [
+        "Thrustmaster open()",
+        (clock: FakeClock) => {
+          const dev = thrustmaster(0xb66e, "T300RS", 63, 0x60);
+          dev.open = () => new Promise<void>(() => {});
+          return setupThrustmasterDevice(dev, t300Model, { deps: clock.deps });
+        },
+      ],
+    ] as const) {
+      const clock = new FakeClock();
+      const pending = run(clock);
+      await flush();
+      clock.advance(SETUP_IO_TIMEOUT_MS);
+      const res = await pending;
+      assert.equal(res.ok, false, `${label} fails`);
+      assert.equal(res.unsupported, false, `${label} is not unsupported`);
+      assert.match(res.message, /timed out/i, `${label} message mentions timeout`);
+    }
+
+    // 2. Stalled sendReport() during setup (and cleanup) for all three drivers
+    for (const [label, run] of [
+      [
+        "PID sendReport()",
+        (clock: FakeClock) => {
+          const cols = pidCollections();
+          const dev = new FakeHidDevice(cols, asLayout(cols).blockLoad);
+          dev.hold = true;
+          return setupPidDevice(dev, { deps: clock.deps });
+        },
+      ],
+      [
+        "Logitech Classic sendReport()",
+        (clock: FakeClock) => {
+          const dev = makeLgDev();
+          dev.hold = true;
+          return setupLogitechClassicDevice(dev, g29Model, { deps: clock.deps });
+        },
+      ],
+      [
+        "Thrustmaster sendReport()",
+        (clock: FakeClock) => {
+          const dev = thrustmaster(0xb66e, "T300RS", 63, 0x60);
+          dev.hold = true;
+          return setupThrustmasterDevice(dev, t300Model, { deps: clock.deps });
+        },
+      ],
+    ] as const) {
+      const clock = new FakeClock();
+      const pending = run(clock);
+      // Advance enough times to let both the hung setup write and any hung catch-block cleanup writes time out
+      for (let i = 0; i < 6; i++) {
+        await settle();
+        clock.advance(SETUP_IO_TIMEOUT_MS);
+      }
+      const res = await pending;
+      assert.equal(res.ok, false, `${label} fails`);
+      assert.equal(res.unsupported, false, `${label} is not unsupported`);
+      assert.match(res.message, /timed out/i, `${label} message mentions timeout`);
+    }
+  });
+
+  await check("WebHidFfb.onDisconnect removes both PID State and HID++ inputreport listeners", async () => {
+    // 1. PID session with PID State input report
+    const cols = pidCollections();
+    const pidNode = cols[1] as HidCollectionLike;
+    const flag = (u: number) => variable([u], 1, 1, 0, 1);
+    const pidWithState: HidCollectionLike[] = [
+      cols[0] as HidCollectionLike,
+      {
+        ...pidNode,
+        inputReports: [{ reportId: 4, items: [variable([pid(0x22)], 8, 1, 1, 10), ...[0x9f, 0xa0, 0xa4, 0xa6, 0x94].map((u) => flag(pid(u))), padding(3)] }],
+      },
+    ];
+    let pidListeners = 0;
+    const pidDev = new FakeHidDevice(pidWithState, asLayout(pidWithState).blockLoad) as FakeHidDevice & HidDeviceLike;
+    pidDev.addEventListener = () => {
+      pidListeners++;
+    };
+    pidDev.removeEventListener = () => {
+      pidListeners--;
+    };
+    const pidHid = fakeHid([pidDev]);
+    const pidFfb = new WebHidFfb(pidHid.api, new FakeClock().deps);
+    assert.equal(await pidFfb.connect(), "Fake DD Base");
+    assert.equal(pidListeners, 1, "PID State inputreport listener attached");
+    for (const l of [...pidHid.listeners]) l({ device: pidDev });
+    assert.equal(pidListeners, 0, "PID State inputreport listener removed on disconnect");
+
+    // 2. HID++ session (G920)
+    const g920 = new FakeHidppWheel();
+    let hidppListeners = 0;
+    const origAdd = g920.addEventListener.bind(g920);
+    const origRemove = g920.removeEventListener.bind(g920);
+    g920.addEventListener = (type, fn) => {
+      hidppListeners++;
+      origAdd(type, fn);
+    };
+    g920.removeEventListener = (type, fn) => {
+      hidppListeners--;
+      origRemove(type, fn);
+    };
+    const g920Hid = fakeHid([g920]);
+    const g920Ffb = new WebHidFfb(g920Hid.api, new FakeClock().deps);
+    assert.equal(await g920Ffb.connect(), "G920 Driving Force Racing Wheel");
+    assert.equal(hidppListeners, 1, "HID++ inputreport listener attached");
+    for (const l of [...g920Hid.listeners]) l({ device: g920 });
+    assert.equal(hidppListeners, 0, "HID++ inputreport listener removed on disconnect");
+  });
+
+  await check("WheelFfbClient keeps bridgeDrives false during WebHID connecting/resetup, sends {t:'release'}, and disposes page WebHID when hidFfb turns off", async () => {
+    const clock = new FakeClock();
+    const cols = damperCollections({ types: [0x26, 0x41, 0x43] }); // constant, damper, friction
+    const dev = new FakeHidDevice(cols, asLayout(cols).blockLoad);
+    const hidApi = fakeHid([dev], [dev]).api;
+    const hid = new WebHidFfb(hidApi, clock.deps);
+    const client = new WheelFfbClient();
+    const sent: { t: string }[] = [];
+    const inner = client as unknown as { send(m: object): boolean; keepConnection(on: boolean, nowMs: number): void; bridgeDrives: boolean };
+    let keepConnOn = false;
+    inner.send = (m) => {
+      sent.push(m as { t: string });
+      return true;
+    };
+    inner.keepConnection = (on) => {
+      keepConnOn = on;
+    };
+    const unlink = linkHidSink(client, hid);
+    const dummyTelemetry = {
+      speedKmh: 100,
+      steering: 0,
+      rpm: 5000,
+      gear: 3,
+      throttle: 0.5,
+      brake: 0,
+      lateralG: 0,
+      longitudinalG: 0,
+      ffbTorqueNorm: 0.4,
+      tireSlipRatio: [0, 0, 0, 0],
+      wheelSlipRatios: [0, 0, 0, 0],
+      wheelSlipAnglesDeg: [0, 0, 0, 0],
+      wheelLoadsN: [5000, 5000, 5000, 5000],
+      wheelSurfaces: ["asphalt", "asphalt", "asphalt", "asphalt"],
+      suspensionTravelMm: [20, 20, 20, 20],
+      onKerbLeft: false,
+      onKerbRight: false,
+      surface: "asphalt",
+    } as unknown as CarTelemetry;
+    const bridgeCfg = { ...DEFAULT_WHEEL_SETTINGS, ffbEnabled: true, hidFfb: false };
+    const hidCfg = { ...DEFAULT_WHEEL_SETTINGS, ffbEnabled: true, hidFfb: true };
+
+    // Bridge drives initially while hidFfb is off
+    client.update(dummyTelemetry, bridgeCfg, [], 1000, true);
+    assert.equal(inner.bridgeDrives, true);
+    assert.equal(keepConnOn, true);
+
+    // Hold open() so WebHID stays in "connecting"
+    let releaseOpen!: () => void;
+    const origOpen = dev.open.bind(dev);
+    dev.open = () =>
+      new Promise<void>((resolve) => {
+        releaseOpen = () => {
+          void origOpen().then(resolve);
+        };
+      });
+    const connecting = hid.connect();
+    await flush();
+    assert.equal(hid.status.state, "connecting");
+
+    // While WebHID is "connecting" and hidFfb is on, bridgeDrives MUST stay false and { t: "release" } is sent once
+    sent.length = 0;
+    client.update(dummyTelemetry, hidCfg, [], 1016, true);
+    assert.equal(inner.bridgeDrives, false, "bridgeDrives stays false while WebHID is connecting");
+    assert.equal(keepConnOn, false, "bridge socket not kept for FFB while WebHID is connecting");
+    assert.deepEqual(sent, [{ t: "release" }], "explicit bridge release sent when yielding to WebHID");
+
+    // Telemetry-only mode keeps bridge socket open without driving force
+    client.update(dummyTelemetry, { ...hidCfg, telemetryOut: true }, [], 1032, true);
+    assert.equal(inner.bridgeDrives, false);
+    assert.equal(keepConnOn, true, "telemetryOut still keeps bridge connection");
+    assert.equal(sent.length, 1, "no force packets or duplicate releases while connecting");
+
+    // Finish connect -> ready
+    dev.open = origOpen;
+    releaseOpen();
+    assert.equal(await connecting, "Fake DD Base");
+    assert.equal(hid.status.state, "ready");
+
+    // Trigger resetup() (enabling friction condition) with held open() so it pauses mid-resetup
+    dev.open = () =>
+      new Promise<void>((resolve) => {
+        releaseOpen = () => {
+          void origOpen().then(resolve);
+        };
+      });
+    hid.setWantedConditions({ friction: true });
+    await flush();
+    assert.equal(hid.isResettingUp, true, "resetup() in progress");
+    sent.length = 0;
+    client.update(dummyTelemetry, { ...hidCfg, telemetryOut: true }, [], 1048, true);
+    assert.equal(inner.bridgeDrives, false, "bridgeDrives stays false during resetup()");
+    assert.equal(sent.length, 0, "no bridge force packets during resetup()");
+    dev.open = origOpen;
+    releaseOpen();
+    await settle();
+    assert.equal(hid.status.state, "ready");
+    assert.equal(dev.opened, true);
+
+    // Turning hidFfb off disposes the page-owned WebHID handle
+    client.update(dummyTelemetry, bridgeCfg, [], 1064, true);
+    await settle();
+    assert.equal(dev.opened, false, "page-owned WebHID device closed when hidFfb turns off");
+    assert.equal(hid.status.state, "idle");
+
+    unlink();
+    client.dispose();
+  });
+
+  await check("WorkerFfb awaits old.dispose() before emitting hidFallback and hidDisconnected so page reconnect() never overlaps close()", async () => {
+    const clock = new FakeClock();
+    const cols = pidCollections();
+    const pageDev = new FakeHidDevice(cols, asLayout(cols).blockLoad);
+    const workerDev = new FakeHidDevice(cols, asLayout(cols).blockLoad);
+    const pageHid = new WebHidFfb(fakeHid([pageDev], [pageDev]).api, clock.deps);
+    const client = new WheelFfbClient();
+    const unlink = linkHidSink(client, pageHid);
+
+    await pageHid.connect();
+    assert.equal(pageDev.opened, true);
+
+    const events: string[] = [];
+    const workerListeners = new Set<(e: SimEvent) => void>();
+    const workerFfb = new WorkerFfb(
+      (e) => {
+        if (e.type === "ffb" && "hidFallback" in e) events.push("worker:hidFallback");
+        if (e.type === "ffb" && "hidDisconnected" in e && e.hidDisconnected) events.push("worker:hidDisconnected");
+        for (const l of workerListeners) l(e);
+      },
+      null,
+      { hid: fakeHid([workerDev], [workerDev]).api, hidDeps: clock.deps, now: clock.deps.now }
+    );
+    const origPageOpen = pageDev.open.bind(pageDev);
+    pageDev.open = async () => {
+      events.push("page:open");
+      return origPageOpen();
+    };
+
+    client.attachWorker({
+      post: (cmd) => workerFfb.handle(cmd),
+      listen: (l) => {
+        workerListeners.add(l);
+        return () => workerListeners.delete(l);
+      },
+    });
+    await settle();
+    assert.equal(pageDev.opened, false);
+    assert.equal(workerDev.opened, true);
+
+    // 1. Worker detach (hidDisconnect): delay workerDev.close() and verify pageDev.open() waits for it
+    let finishWorkerClose!: () => void;
+    const origWorkerClose = workerDev.close.bind(workerDev);
+    workerDev.close = () =>
+      new Promise<void>((resolve) => {
+        events.push("worker:close-start");
+        finishWorkerClose = () => {
+          void origWorkerClose().then(() => {
+            events.push("worker:close-done");
+            resolve();
+          });
+        };
+      });
+    events.length = 0;
+    client.attachWorker(null);
+    await settle();
+    assert.ok(events.includes("worker:close-start"), "worker started closing HIDDevice");
+    assert.ok(!events.includes("page:open"), "page did NOT call open() before worker close() finished");
+    finishWorkerClose();
+    await settle();
+    assert.deepEqual(
+      events,
+      ["worker:close-start", "worker:close-done", "worker:hidDisconnected", "page:open"],
+      "hidDisconnect completes worker close() before page reconnect() opens"
+    );
+    assert.equal(pageDev.opened, true);
+
+    // 2. Worker hidFallback (fatal write failure): delay workerDev.close() and verify pageDev.open() waits for it
+    workerDev.close = origWorkerClose;
+    const workerListeners2 = new Set<(e: SimEvent) => void>();
+    const workerFfb2 = new WorkerFfb(
+      (e) => {
+        if (e.type === "ffb" && "hidFallback" in e) events.push("worker:hidFallback");
+        for (const l of workerListeners2) l(e);
+      },
+      null,
+      { hid: fakeHid([workerDev], [workerDev]).api, hidDeps: clock.deps, now: clock.deps.now }
+    );
+    client.attachWorker({
+      post: (cmd) => workerFfb2.handle(cmd),
+      listen: (l) => {
+        workerListeners2.add(l);
+        return () => workerListeners2.delete(l);
+      },
+    });
+    await settle();
+    assert.equal(workerDev.opened, true);
+    assert.equal(pageDev.opened, false);
+
+    events.length = 0;
+    workerDev.close = () =>
+      new Promise<void>((resolve) => {
+        events.push("worker:close-start");
+        finishWorkerClose = () => {
+          void origWorkerClose().then(() => {
+            events.push("worker:close-done");
+            resolve();
+          });
+        };
+      });
+    // Trigger fatal write timeout in worker driver -> onStatus("error") -> releaseHidDriver() -> hidFallback
+    workerDev.hold = true;
+    (workerFfb2 as unknown as { hidDriver: WebHidFfb }).hidDriver.setForce(0.5);
+    await flush();
+    clock.advance(WRITE_TIMEOUT_MS);
+    await settle();
+    // Release held teardown sendReports so dispose() reaches workerDev.close()
+    workerDev.hold = false;
+    workerDev.release();
+    await settle();
+    assert.ok(events.includes("worker:close-start"), "worker started closing on hidFallback");
+    assert.ok(!events.includes("worker:hidFallback"), "hidFallback NOT emitted before worker close() finishes");
+    assert.ok(!events.includes("page:open"), "page did NOT open before worker close() finishes");
+    finishWorkerClose();
+    await settle();
+    assert.deepEqual(
+      events,
+      ["worker:close-start", "worker:close-done", "worker:hidFallback", "page:open"],
+      "hidFallback completes worker close() before page reconnect() opens"
+    );
+    assert.equal(pageDev.opened, true);
+
+    unlink();
+    await pageHid.dispose();
+    workerFfb.dispose();
+    workerFfb2.dispose();
+    client.dispose();
   });
 
   console.log(`\n${passed} checks passed`);

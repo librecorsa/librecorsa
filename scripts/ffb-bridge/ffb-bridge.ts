@@ -48,6 +48,7 @@ import {
   HELPER_RETRY_MS,
   helperLineOf,
   isOptionalPropertyNote,
+  isReleaseMessage,
   mayStartHelper,
   normaliseOrigin,
   originAllowed,
@@ -183,7 +184,8 @@ if (args.includes("--list") || args.includes("--info")) {
 }
 
 /** Windows drives any DirectInput wheel; macOS a Logitech RS50 / G PRO (FfbHelperMac.c); elsewhere telemetry only */
-const forceCapable = isWindows || isMac;
+const TEST_HELPER_SCRIPT = process.env.FFB_TEST_HELPER_SCRIPT?.trim() || "";
+const forceCapable = isWindows || isMac || Boolean(TEST_HELPER_SCRIPT);
 const telemetryOnly = args.includes("--telemetry-only") || !forceCapable;
 if (!forceCapable) console.log("Force feedback through the bridge needs Windows, or macOS with a Logitech RS50 / G PRO; relaying telemetry only.");
 
@@ -195,7 +197,7 @@ function helperArgs(): string[] {
 }
 
 // Built now, so a build error shows at start rather than at the first force
-if (!telemetryOnly) ensureHelper();
+if (!telemetryOnly && !TEST_HELPER_SCRIPT) ensureHelper();
 
 /** Before the page sends force (or after the wheel was let go): the browser shows "waiting for the wheel" */
 const WAITING: HelperStatus = { ok: false, device: null, axes: 0, error: null };
@@ -252,7 +254,9 @@ function helperExited(h: ChildProcessWithoutNullStreams, why: string) {
 /** Opens the wheel: the helper starts on the first force (or direction test) the page sends, never before */
 function startHelper(test: boolean) {
   if (helper || telemetryOnly || shuttingDown || !mayStartHelper(Date.now(), helperFailedAtMs, test)) return;
-  const h = spawn(HELPER_EXE, helperArgs(), { windowsHide: true });
+  const h = TEST_HELPER_SCRIPT
+    ? spawn(process.execPath, [TEST_HELPER_SCRIPT], { windowsHide: true })
+    : spawn(HELPER_EXE, helperArgs(), { windowsHide: true });
   helper = h;
   setStatus({ ok: false, device: null, axes: 0, error: "Opening the wheel" });
   // A force write that lands after the helper died but before its "exit" raises EPIPE here; "exit" handles the rest
@@ -294,16 +298,24 @@ const toHelper = (line: string) => {
   if (helper && helper.stdin.writable) helper.stdin.write(`${line}\n`);
 };
 
+/** Immediately tells the active helper to quit ("Q") so it lets go of DirectInput / the wheel */
+function releaseHelper() {
+  if (!helper || releasing === helper) return;
+  const h = helper;
+  releasing = h;
+  testHoldUntilMs = 0;
+  lastForceMs = 0;
+  toHelper("Q");
+  setTimeout(() => {
+    if (helper === h) h.kill();
+  }, 1000).unref();
+}
+
 // Lets go of the wheel once the page has sent no force for HELPER_IDLE_MS
 if (!telemetryOnly) {
   setInterval(() => {
     if (!helper || releasing === helper || !shouldRelease(Date.now(), lastForceMs, testHoldUntilMs)) return;
-    const h = helper;
-    releasing = h;
-    toHelper("Q");
-    setTimeout(() => {
-      if (helper === h) h.kill();
-    }, 1000).unref();
+    releaseHelper();
   }, 500).unref();
 }
 
@@ -355,6 +367,10 @@ function onMessage(text: string) {
   try {
     msg = JSON.parse(text);
   } catch {
+    return;
+  }
+  if (isReleaseMessage(msg)) {
+    releaseHelper();
     return;
   }
   if (msg.t === "f") {

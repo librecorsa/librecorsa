@@ -16,9 +16,10 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { request } from "node:http";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import {
   bridgeStatus,
   codeOfStatus,
@@ -26,6 +27,7 @@ import {
   HELPER_RETRY_MS,
   helperLineOf,
   isOptionalPropertyNote,
+  isReleaseMessage,
   mayStartHelper,
   normaliseOrigin,
   originAllowed,
@@ -184,7 +186,11 @@ await check("the page's messages become the helper's lines: force, kerb, ABS, th
   assert.equal(helperLineOf({ t: "test", inv: true }), "T -1");
   assert.equal(helperLineOf({ t: "test" }), "T 1");
   assert.equal(helperLineOf({ t: "tel", port: 20777, d: {} }), null);
+  assert.equal(helperLineOf({ t: "release" }), null);
   assert.equal(helperLineOf("F 1"), null);
+  assert.equal(isReleaseMessage({ t: "release" }), true);
+  assert.equal(isReleaseMessage({ t: "f", f: 0 }), false);
+  assert.equal(isReleaseMessage(null), false);
 });
 
 await check("a direction test opens the wheel at once and holds it through the pulls; force waits out a failure", () => {
@@ -341,6 +347,91 @@ if (process.platform === "win32") {
       assert.ok(log.includes("FFB_ALLOW_ORIGIN=https://evil.example"), "the refusal says what to set");
     } finally {
       bridge.kill();
+    }
+  });
+
+  await check("explicit { t: 'release' } stops the active helper immediately and returns status 'waiting' without waiting HELPER_IDLE_MS", async () => {
+    const port = await freePort();
+    const helperScript = join(tmpdir(), `librecorsa-fake-ffb-helper-${process.pid}-${Date.now()}.cjs`);
+    writeFileSync(
+      helperScript,
+      [
+        'const rl = require("node:readline").createInterface({ input: process.stdin });',
+        'console.log(\'STATUS {"ok":true,"device":"Fake DirectInput Wheel","axes":1,"error":null}\');',
+        'rl.on("line", (line) => {',
+        '  console.log("LOG got " + line.trim());',
+        '  if (line.trim() === "Q") process.exit(0);',
+        '});',
+      ].join("\n"),
+      "utf8"
+    );
+    const bridge = spawn(process.execPath, ["--import", "tsx", resolve("scripts/ffb-bridge/ffb-bridge.ts")], {
+      env: { ...process.env, FFB_PORT: String(port), FFB_TEST_HELPER_SCRIPT: helperScript },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let log = "";
+    bridge.stdout.on("data", (c: Buffer) => (log += c.toString()));
+    bridge.stderr.on("data", (c: Buffer) => (log += c.toString()));
+    const maskTextFrame = (text: string): Buffer => {
+      const payload = Buffer.from(text, "utf8");
+      const mask = Buffer.from([1, 2, 3, 4]);
+      const head = payload.length < 126 ? Buffer.from([0x81, 0x80 | payload.length]) : Buffer.from([0x81, 0x80 | 126, payload.length >> 8, payload.length & 0xff]);
+      const masked = Buffer.alloc(payload.length);
+      for (let i = 0; i < payload.length; i++) masked[i] = payload[i]! ^ mask[i & 3]!;
+      return Buffer.concat([head, mask, masked]);
+    };
+    try {
+      const started = Date.now();
+      while (!log.includes("Pages it takes") && Date.now() - started < 20_000) await new Promise((r) => setTimeout(r, 50));
+      await new Promise<void>((done, fail) => {
+        const req = request({
+          host: "127.0.0.1",
+          port,
+          headers: { Connection: "Upgrade", Upgrade: "websocket", Origin: "http://localhost:3000", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Version": "13" },
+        });
+        req.on("upgrade", (_res, socket, head: Buffer) => {
+          let buf = head;
+          let stage: "initial" | "driving" | "releasing" = "initial";
+          let releaseSentAt = 0;
+          const readAll = () => {
+            while (buf.length >= 2) {
+              const len = buf[1]! & 0x7f;
+              const off = len === 126 ? 4 : 2;
+              const n = len === 126 ? (buf.length >= 4 ? buf.readUInt16BE(2) : Infinity) : len;
+              if (buf.length < off + n) break;
+              const msg = JSON.parse(buf.subarray(off, off + n).toString("utf8")) as { type?: string; code?: string };
+              buf = buf.subarray(off + n);
+              if (stage === "initial" && msg.type === "status" && msg.code === "waiting") {
+                stage = "driving";
+                socket.write(maskTextFrame(JSON.stringify({ t: "f", f: 0.4, k: 0, a: 0 })));
+              } else if (stage === "driving" && msg.type === "status" && msg.code === "driving") {
+                stage = "releasing";
+                releaseSentAt = Date.now();
+                socket.write(maskTextFrame(JSON.stringify({ t: "release" })));
+              } else if (stage === "releasing" && msg.type === "status" && msg.code === "waiting") {
+                const elapsed = Date.now() - releaseSentAt;
+                assert.ok(elapsed < HELPER_IDLE_MS / 2, `expected immediate release (< ${HELPER_IDLE_MS / 2} ms), took ${elapsed} ms`);
+                socket.destroy();
+                done();
+                return;
+              }
+            }
+          };
+          readAll();
+          socket.on("data", (chunk: Buffer) => {
+            buf = Buffer.concat([buf, chunk]);
+            readAll();
+          });
+          socket.on("error", fail);
+        });
+        req.on("error", fail);
+        req.setTimeout(10_000, () => req.destroy(new Error("timed out waiting for explicit bridge release")));
+        req.end();
+      });
+      assert.ok(log.includes("got Q"), `expected helper to receive Q:\n${log}`);
+    } finally {
+      bridge.kill();
+      rmSync(helperScript, { force: true });
     }
   });
 }

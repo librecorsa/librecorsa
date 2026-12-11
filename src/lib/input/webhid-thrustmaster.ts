@@ -26,6 +26,8 @@
 import {
   defaultFfbDeps,
   ForceWriter,
+  HidTimeoutError,
+  withHidTimeout,
   type FfbDeps,
   type HidCollectionLike,
   type HidDeviceLike,
@@ -271,16 +273,18 @@ export async function setupThrustmasterDevice(
     if (wait > 0) await deps.sleep(wait);
   };
 
+  const setupSend = (c: ThrustmasterCommand) =>
+    withHidTimeout(send(c), deps, `HID setup sendReport(0x${c.reportId.toString(16)})`);
   let opened = false;
   let written = 0;
   let rangeChanged = false;
   let effectLoaded = false;
   const write = async (c: ThrustmasterCommand) => {
-    await send(c);
+    await setupSend(c);
     written++;
   };
   try {
-    if (!device.opened) await device.open();
+    if (!device.opened) await withHidTimeout(device.open(), deps, "HID device.open()");
     opened = true;
     if (model.backend === "t248") for (const c of tmff2SetupBurst()) await write(c);
     await write(tmff2Gain(TMFF2_GAIN));
@@ -319,10 +323,10 @@ export async function setupThrustmasterDevice(
     };
     return { ok: true, session };
   } catch (e) {
-    if (opened) for (const c of releaseCommands(model, effectLoaded, rangeChanged)) await bestEffort(() => send(c));
+    if (opened) for (const c of releaseCommands(model, effectLoaded, rangeChanged)) await bestEffort(() => setupSend(c));
     // The very first write failed: most likely the system refuses a report the descriptor does not list, which no
     // retry changes, so it is final at once (a reconnect does not spend its attempts on it)
-    if (opened && written === 0) {
+    if (opened && written === 0 && !(e instanceof HidTimeoutError)) {
       return {
         ok: false,
         unsupported: true,
