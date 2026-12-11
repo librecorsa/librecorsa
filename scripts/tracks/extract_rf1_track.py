@@ -38,6 +38,7 @@ as run-off, since it is a piece of the ground rather than a coat over it. Everyt
 texture.
 """
 import argparse
+import copy
 import hashlib
 import io
 import json
@@ -46,12 +47,29 @@ import re
 import struct
 import sys
 
-import numpy as np
-from PIL import Image
-from scipy import ndimage
-from scipy.spatial import cKDTree
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import numpy as np  # noqa: E402
+from PIL import Image  # noqa: E402
+from scipy import ndimage  # noqa: E402
+from scipy.spatial import cKDTree  # noqa: E402
+
+import unpack_rf1_mas as mas  # noqa: E402
 
 Image.MAX_IMAGE_PIXELS = None
+
+DEFAULT_ROLES = [
+    ('skip', r'^(RD|GRN|GREEN|YELLOW|YLO|CAUTIONLIGHT)GLOW\d*$'),
+    ('pit', r'PITLANE|PIT_CONC|PITROAD'),
+    ('kerb', r'KERB|CURB|RIPPLE|^RMBL|RUMBLE'),
+    ('road', r'ROAD|ASPHALT|ASFALTO|TARMAC|TRACK|PISTA'),
+    ('runoff', r'RUNOFF|PAVING|CONCRETE'),
+    ('grass', r'GRASS|TURF'),
+    ('gravel', r'SAND|GRAVEL'),
+    ('paint', r''),
+]
 
 # role → regular expression on the diffuse texture's name (upper case, without its extension); the first match wins
 VALENCIA_ROLES = [
@@ -265,49 +283,89 @@ def cstr(b):
 # --- the scene -----------------------------------------------------------------------------------------------------
 
 def read_scn(path):
-    """The scene's instances that name a mesh: [{name, mesh, coll, hat, render, moveable}]"""
+    """Parse an rFactor .scn file into (instances, search_paths, mas_files).
+    instances: [{name, mesh, coll, hat, render, moveable}] for every MeshFile in each Instance block."""
     text = open(path, 'rb').read().decode('latin-1')
     text = re.sub(r'//[^\n]*', '', text)
+    search_paths = [p.strip().strip('"') for p in re.findall(r'^\s*SearchPath\s*=\s*(.+?)\s*$', text, re.M | re.I)]
+    mas_files = [m.strip().strip('"') for m in re.findall(r'^\s*MASFile\s*=\s*(.+?)\s*$', text, re.M | re.I)]
     out = []
-    for name, body in re.findall(r'Instance\s*=\s*([^\s{]+)\s*\{([^{}]*)', text):
-        m = re.search(r'MeshFile\s*=\s*([^\s]+)', body)
-        if not m:
+    for name, body in re.findall(r'Instance\s*=\s*([^\s{]+)\s*\{([^{}]*)\}', text):
+        meshes = re.findall(r'MeshFile\s*=\s*([^\s]+)([^\n]*)', body, re.I)
+        if not meshes:
             continue
-        flag = lambda k: re.search(rf'{k}\s*=\s*True', body, re.I) is not None  # noqa: E731
-        out.append({
-            'name': name, 'mesh': m.group(1), 'coll': flag('CollTarget'), 'hat': flag('HATTarget'),
-            'render': not re.search(r'Render\s*=\s*False', body, re.I), 'moveable': flag('Moveable'),
-        })
-    return out
+        inst_lines = '\n'.join(ln for ln in body.splitlines() if not re.search(r'MeshFile\s*=', ln, re.I))
+        for mesh, tail in meshes:
+            def flag(k, default=False):
+                m_line = re.search(rf'\b{k}\s*=\s*(True|False)', tail, re.I)
+                if m_line:
+                    return m_line.group(1).lower() == 'true'
+                m_inst = re.search(rf'\b{k}\s*=\s*(True|False)', inst_lines, re.I)
+                if m_inst:
+                    return m_inst.group(1).lower() == 'true'
+                return default
+            out.append({
+                'name': name, 'mesh': mesh, 'coll': flag('CollTarget', False), 'hat': flag('HATTarget', False),
+                'render': flag('Render', True), 'moveable': flag('Moveable', False),
+            })
+    return out, search_paths, mas_files
 
 
 # --- GMT meshes ----------------------------------------------------------------------------------------------------
 
-def read_gmt(path):
-    """A GMT's materials [{name, flags, textures}] and vertex groups [{material, pos, nrm, col, uv, idx}]"""
-    b = open(path, 'rb').read()
+GMT_MAT_HEADER = 972
+GMT_TEX_BASE = 172
+GMT_TEX_ANIM_COUNT_OFF = 168
+
+
+def read_gmt_bytes(b, name='<gmt>'):
+    """Parse GMT bytes into materials [{name, flags, textures}] and vertex groups [{material, pos, nrm, col, uv, idx}]"""
+    nbytes = len(b)
+    if nbytes < 380:
+        raise ValueError(f'{name}: too short to be a GMT ({nbytes} bytes)')
+
+    def check(off, size, what):
+        if off < 0 or size < 0 or off + size > nbytes:
+            raise ValueError(f'{name}: {what} at offset {off} (+{size} bytes) runs past end of file ({nbytes} bytes)')
+
     u32 = lambda o: struct.unpack_from('<I', b, o)[0]  # noqa: E731
     mat_off = u32(0) + 4
+    check(mat_off, 4, 'material table count')
+    n_mats = u32(mat_off)
     mats = []
     r = mat_off + 4
-    for _ in range(u32(mat_off)):
+    for mi in range(n_mats):
+        check(r, GMT_MAT_HEADER, f'material {mi} header')
         n_tex = u32(r + 968)
-        texs = [cstr(b[r + 972 + t * 172: r + 972 + t * 172 + 64]) for t in range(n_tex)]
+        t_off = r + GMT_MAT_HEADER
+        texs = []
+        for ti in range(n_tex):
+            check(t_off, GMT_TEX_BASE, f'material {mi} texture stage {ti}')
+            texs.append(cstr(b[t_off:t_off + 64]))
+            anim_count = u32(t_off + GMT_TEX_ANIM_COUNT_OFF)
+            anim_bytes = anim_count * 4
+            check(t_off + GMT_TEX_BASE, anim_bytes,
+                  f'material {mi} texture stage {ti} animation data ({anim_count} frames)')
+            t_off += GMT_TEX_BASE + anim_bytes
         mats.append({'name': cstr(b[r:r + 64]), 'flags': u32(r + 64), 'textures': texs})
-        r += 972 + n_tex * 172
+        r = t_off
     n_groups, groups_off = struct.unpack_from('<2I', b, 372)
+    check(groups_off + 4, n_groups * 132, 'vertex group table')
     groups = []
     for g in range(n_groups):
         r = groups_off + 4 + g * 132
         fmt, vb, _, uvb, _, _, nv, _, ni, ib = struct.unpack_from('<10I', b, r)
         if not nv or not ni:
             continue
+        check(vb + 4, nv * 32, f'group {g} vertex buffer')
+        check(uvb + 4, nv * 32, f'group {g} UV buffer')
+        check(ib + 4, ni * 2, f'group {g} index buffer')
         V = np.frombuffer(b, dtype='<f4', count=nv * 8, offset=vb + 4).reshape(nv, 8)
         C = np.frombuffer(b, dtype='<u4', count=nv * 8, offset=vb + 4).reshape(nv, 8)[:, 6]
         UV = np.frombuffer(b, dtype='<f4', count=nv * 8, offset=uvb + 4).reshape(nv, 8)[:, :2]
         idx = np.frombuffer(b, dtype='<u2', count=ni, offset=ib + 4).astype(np.int64).reshape(-1, 3)
         if idx.max() >= nv:
-            raise ValueError(f'{path}: group {g} indexes past its {nv} vertices')
+            raise ValueError(f'{name}: group {g} indexes past its {nv} vertices')
         # mirrored in z: rFactor's left-handed frame to glTF's right-handed one
         pos = V[:, :3].astype(np.float64) * (1, 1, -1)
         nrm = V[:, 3:6].astype(np.float64) * (1, 1, -1)
@@ -316,6 +374,12 @@ def read_gmt(path):
         groups.append({'material': u32(r + 56), 'format': fmt, 'pos': pos, 'nrm': nrm, 'col': col,
                        'uv': UV.astype(np.float32), 'idx': idx})
     return mats, groups
+
+
+def read_gmt(path):
+    """A GMT's materials [{name, flags, textures}] and vertex groups [{material, pos, nrm, col, uv, idx}]"""
+    with open(path, 'rb') as f:
+        return read_gmt_bytes(f.read(), os.path.basename(path))
 
 
 # --- waypoints -----------------------------------------------------------------------------------------------------
@@ -328,17 +392,92 @@ def read_aiw(path):
     """The waypoints [{pos, perp, width, branch, prev, next}] (rFactor's frame), the grid's car positions and the
     teams' pit stalls (where a car stops for service, in team order)"""
     text = open(path, 'rb').read().decode('latin-1')
-    m = re.search(r'^\[GRID\](.*?)^\[', text, re.M | re.S)
+    m = re.search(r'^\[GRID\][^\n]*(.*?)(?=^\[|\Z)', text, re.M | re.S)
     grid = [vec(p) for p in re.findall(r'GridIndex=\d+\s*Pos=\(([^)]*)\)', m.group(1))] if m else []
-    m = re.search(r'^\[PITS\](.*?)^\[', text, re.M | re.S)
+    m = re.search(r'^\[PITS\][^\n]*(.*?)(?=^\[|\Z)', text, re.M | re.S)
     stalls = [vec(p) for p in re.findall(r'PitPos=\(([^)]*)\)', m.group(1))] if m else []
     wps = []
-    for chunk in text.split('wp_pos=')[1:]:
+    required = ('wp_pos', 'wp_perp', 'wp_width', 'wp_branchID', 'WP_PTRS')
+    for wi, chunk in enumerate(text.split('wp_pos=')[1:]):
         f = dict(re.findall(r'^(\w+)=\(([^)]*)\)', 'wp_pos=' + chunk, re.M))
-        ptrs = [int(float(x)) for x in f['WP_PTRS'].split(',')]
-        wps.append({'pos': vec(f['wp_pos']), 'perp': vec(f['wp_perp']), 'width': vec(f['wp_width']),
-                    'branch': int(f['wp_branchID']), 'prev': ptrs[0], 'next': ptrs[1]})
+        missing = [k for k in required if f.get(k) is None]
+        if missing:
+            raise ValueError(f'{path}: waypoint {wi} missing required key(s): {", ".join(missing)}')
+        raw_ptrs = f.get('WP_PTRS', '')
+        try:
+            ptrs = [int(float(x)) for x in raw_ptrs.split(',')]
+        except ValueError as e:
+            raise ValueError(f'{path}: waypoint {wi} invalid WP_PTRS={raw_ptrs!r}') from e
+        if len(ptrs) < 2:
+            raise ValueError(f'{path}: waypoint {wi} WP_PTRS requires at least 2 entries, got {raw_ptrs!r}')
+        try:
+            pos = vec(f.get('wp_pos', ''))
+            perp = vec(f.get('wp_perp', ''))
+            width = vec(f.get('wp_width', ''))
+            branch = int(float(f.get('wp_branchID', '')))
+        except ValueError as e:
+            raise ValueError(f'{path}: waypoint {wi} has malformed numeric field ({e})') from e
+        if len(pos) < 3 or len(perp) < 3 or len(width) < 2:
+            raise ValueError(f'{path}: waypoint {wi} has incomplete vector fields')
+        wps.append({'pos': pos[:3], 'perp': perp[:3], 'width': width, 'branch': branch,
+                    'prev': ptrs[0], 'next': ptrs[1]})
     return wps, grid, stalls
+
+
+# --- GDB metadata --------------------------------------------------------------------------------------------------
+
+def read_gdb(path):
+    """Parse an rFactor <layout>.gdb file for default track metadata and pit speed limits."""
+    text = open(path, 'rb').read().decode('latin-1')
+    text = re.sub(r'//[^\n]*', '', text)
+    raw = {}
+    for k, v in re.findall(r'^\s*([A-Za-z][A-Za-z0-9_ ]*?)\s*=\s*(.+?)\s*$', text, re.M):
+        key = re.sub(r'\s+', '', k).lower()
+        raw.setdefault(key, v.strip())
+    out = {}
+    venue = raw.get('venuename')
+    track = raw.get('trackname')
+    event = raw.get('eventname') or raw.get('grandprixname')
+    if venue and track and venue.lower() != track.lower():
+        out['name'] = venue
+        out['layout'] = track
+    elif track or venue:
+        out['name'] = track or venue
+        if event:
+            out['layout'] = event
+    elif event:
+        out['layout'] = event
+    loc = raw.get('location')
+    if loc:
+        parts = [p.strip() for p in loc.split(',') if p.strip()]
+        if len(parts) >= 2:
+            out['city'] = parts[0]
+            out['country'] = parts[-1]
+        elif parts:
+            out['city'] = parts[0]
+    ttype = raw.get('tracktype', '').lower()
+    if ttype:
+        if 'oval' in ttype:
+            out['type'] = 'oval'
+        elif 'street' in ttype or 'temporary' in ttype:
+            out['type'] = 'street'
+        else:
+            out['type'] = 'permanent'
+    alt = raw.get('altitude')
+    if alt:
+        m = re.search(r'-?\d+(?:\.\d+)?', alt)
+        if m:
+            val = float(m.group(0))
+            out['baseAltitudeM'] = int(val) if val.is_integer() else val
+    for pit_key in ('racepitkph', 'normalpitkph'):
+        pit_raw = raw.get(pit_key)
+        if pit_raw:
+            m = re.search(r'\d+(?:\.\d+)?', pit_raw)
+            if m:
+                val = float(m.group(0))
+                out['pitSpeedLimitKmh'] = int(val) if val.is_integer() else val
+                break
+    return out
 
 
 def spline(P, step=1.0):
@@ -374,6 +513,8 @@ def pit_path(P, sigma=PIT_SMOOTH_WAYPOINTS):
 def chain(wps, branch):
     """The waypoints of one branch in driving order, and whether they close into a loop"""
     ids = {i for i, w in enumerate(wps) if w['branch'] == branch}
+    if not ids:
+        return [], False
     firsts = [i for i in ids if wps[i]['prev'] not in ids]
     cur = firsts[0] if firsts else min(ids)
     order = [cur]
@@ -389,37 +530,62 @@ def chain(wps, branch):
 # --- textures ------------------------------------------------------------------------------------------------------
 
 class Textures:
-    """The layout folder's textures by name: rFactor looks a map up by its name without the extension"""
+    """Textures by name across loose search folders and MAS archives: rFactor looks a map up by stem."""
 
-    def __init__(self, folder):
+    def __init__(self, folders, archives=()):
+        if isinstance(folders, (str, os.PathLike)):
+            folders = [str(folders)]
         self.by_stem = {}
-        for f in sorted(os.listdir(folder)):
-            stem, ext = os.path.splitext(f)
-            if ext.lower() in TEX_EXTS:
-                self.by_stem.setdefault(stem.lower(), []).append(os.path.join(folder, f))
+        for folder in folders:
+            if not os.path.isdir(folder):
+                continue
+            for f in sorted(os.listdir(folder)):
+                stem, ext = os.path.splitext(f)
+                if ext.lower() in TEX_EXTS:
+                    self.by_stem.setdefault(stem.lower(), []).append(('file', f, os.path.join(folder, f)))
+        for arc in archives:
+            for f in sorted(arc.names()):
+                stem, ext = os.path.splitext(f)
+                if ext.lower() in TEX_EXTS:
+                    self.by_stem.setdefault(stem.lower(), []).append(('mas', f, arc))
         self.cache = {}
 
-    def path(self, name):
+    def _entry(self, name):
         stem, ext = os.path.splitext(name)
-        files = self.by_stem.get(stem.lower(), [])
-        if not files:
+        entries = self.by_stem.get(stem.lower(), [])
+        if not entries:
             return None
-        rank = lambda p: (os.path.splitext(p)[1].lower() != ext.lower(), TEX_EXTS.index(os.path.splitext(p)[1].lower()))  # noqa: E731
-        return sorted(files, key=rank)[0]
+        ext_l = ext.lower()
+        def rank(item):
+            kind, fname, _ = item
+            fext = os.path.splitext(fname)[1].lower()
+            return (fext != ext_l, 0 if kind == 'file' else 1, TEX_EXTS.index(fext))
+        return sorted(entries, key=rank)[0]
+
+    def path(self, name):
+        item = self._entry(name)
+        if item is None:
+            return None
+        kind, fname, src = item
+        return src if kind == 'file' else f'{src.path}:{fname}'
 
     def load(self, name):
-        """{key, png, alpha, flat_rgb} for a texture name, or None when the folder lacks it"""
+        """{key, png, alpha, flat_rgb} for a texture name, or None when absent"""
         if name in self.cache:
             return self.cache[name]
-        p = self.path(name)
+        item = self._entry(name)
         out = None
-        if p:
+        if item is not None:
+            kind, fname, src = item
             try:
-                im = Image.open(p)
+                if kind == 'file':
+                    im = Image.open(src)
+                else:
+                    im = Image.open(io.BytesIO(src.read(fname)))
                 im.load()
                 im = im.convert('RGBA')
             except Exception as e:  # noqa: BLE001
-                log(f'  {os.path.basename(p)}: unreadable ({e})')
+                log(f'  {fname}: unreadable ({e})')
                 im = None
             if im is not None:
                 a = np.asarray(im)
@@ -434,7 +600,7 @@ class Textures:
                     buf = io.BytesIO()
                     (im if alpha else im.convert('RGB')).save(buf, 'PNG', compress_level=1)
                     png = buf.getvalue()
-                out = {'key': key, 'png': png, 'alpha': alpha, 'flat_rgb': flat, 'name': os.path.basename(p)}
+                out = {'key': key, 'png': png, 'alpha': alpha, 'flat_rgb': flat, 'name': fname}
         self.cache[name] = out
         return out
 
@@ -562,13 +728,144 @@ def centre_line(wps, order, road_hit):
     return best[1]
 
 
-def build(tid, src, out_dir):
-    cfg = RF1_TRACKS[tid]
-    folder = os.path.join(src, cfg['layout'])
-    roles = [(r, re.compile(rx)) for r, rx in cfg['roles']]
-    files = {f.lower(): os.path.join(folder, f) for f in os.listdir(folder)}
-    tex = Textures(folder)
-    inst = read_scn(os.path.join(folder, cfg['layout'] + '.scn'))
+def _find_file_ci(folder, filename):
+    if not os.path.isdir(folder):
+        return None
+    target = filename.lower()
+    for f in os.listdir(folder):
+        if f.lower() == target:
+            return os.path.join(folder, f)
+    return None
+
+
+def _resolve_layout(src, layout):
+    """Locate (layout_folder, layout_stem, scn_path) for an explicit or auto-detected layout."""
+    if layout:
+        cand_dir = os.path.join(src, layout)
+        scn = _find_file_ci(cand_dir, layout + '.scn')
+        if scn:
+            return cand_dir, layout, scn
+        scn = _find_file_ci(src, layout + '.scn')
+        if scn:
+            return src, layout, scn
+        raise SystemExit(f'could not find {layout}.scn in {cand_dir} or {src}')
+    direct = [f for f in sorted(os.listdir(src)) if f.lower().endswith('.scn')]
+    if len(direct) == 1:
+        stem = os.path.splitext(direct[0])[0]
+        return src, stem, os.path.join(src, direct[0])
+    found = []
+    for entry in sorted(os.listdir(src)):
+        sub = os.path.join(src, entry)
+        if not os.path.isdir(sub):
+            continue
+        scn = _find_file_ci(sub, entry + '.scn')
+        if scn:
+            found.append((sub, entry, scn))
+        else:
+            scns = [f for f in sorted(os.listdir(sub)) if f.lower().endswith('.scn')]
+            if len(scns) == 1:
+                found.append((sub, os.path.splitext(scns[0])[0], os.path.join(sub, scns[0])))
+    if len(found) == 1:
+        return found[0]
+    if not found:
+        raise SystemExit(f'no .scn layout found under {src}; pass --layout <name>')
+    names = ', '.join(x[1] for x in found)
+    raise SystemExit(f'multiple layouts found under {src} ({names}); pass --layout <name>')
+
+
+def _resolve_search_dirs(src, folder, search_paths):
+    """Build ordered, deduplicated list of existing directories from folder, src, and SearchPath directives."""
+    dirs = []
+    seen = set()
+
+    def add(d):
+        if not os.path.isdir(d):
+            return
+        rp = os.path.realpath(d)
+        if rp not in seen:
+            seen.add(rp)
+            dirs.append(d)
+
+    add(folder)
+    add(src)
+    parent = os.path.dirname(os.path.abspath(src))
+    for raw_sp in search_paths:
+        sp = raw_sp.replace('\\', os.sep).strip()
+        if not sp:
+            continue
+        for base in (folder, src, parent):
+            add(os.path.normpath(os.path.join(base, sp)))
+    return dirs
+
+
+def _load_mas_archives(search_dirs, mas_files):
+    """Locate and open MASFile archives across search_dirs; skip missing optional *SKY.mas with a log note."""
+    archives = []
+    seen = set()
+    for mas_name in mas_files:
+        norm = mas_name.replace('\\', os.sep).strip()
+        base_name = os.path.basename(norm)
+        found = None
+        for d in search_dirs:
+            cand = os.path.join(d, norm)
+            if os.path.isfile(cand):
+                found = cand
+                break
+            ci = _find_file_ci(d, base_name)
+            if ci and os.path.isfile(ci):
+                found = ci
+                break
+        if not found:
+            if re.search(r'sky\.mas$', base_name, re.I):
+                log(f'  skipping missing optional sky archive: {mas_name}')
+            else:
+                log(f'  archive not found (skipping): {mas_name}')
+            continue
+        rp = os.path.realpath(found)
+        if rp in seen:
+            continue
+        seen.add(rp)
+        try:
+            arc = mas.MasArchive(found)
+        except mas.MasError as e:
+            raise SystemExit(f'failed to open MAS archive {found}: {e}') from e
+        archives.append(arc)
+        log(f'  loaded MAS archive {os.path.basename(found)} ({len(arc.names())} files)')
+    return archives
+
+
+def build(tid, src, out_dir, layout=None, config_path=None):
+    cfg = copy.deepcopy(RF1_TRACKS[tid]) if tid in RF1_TRACKS else {}
+    if config_path:
+        with open(config_path, encoding='utf-8') as f:
+            user_cfg = json.load(f)
+        user_settings = user_cfg.pop('settings', None)
+        cfg.update(user_cfg)
+        if user_settings:
+            cfg.setdefault('settings', {}).update(user_settings)
+    if layout:
+        cfg['layout'] = layout
+    folder, layout_name, scn_path = _resolve_layout(src, cfg.get('layout'))
+    cfg['layout'] = layout_name
+
+    raw_roles = cfg.get('roles')
+    if not raw_roles:
+        log(f'  warning: {tid} omits texture role rules; using default roles (unmatched faces fall back to paint)')
+        raw_roles = DEFAULT_ROLES
+    roles = [(r, re.compile(rx)) for r, rx in raw_roles]
+
+    inst, search_paths, mas_files = read_scn(scn_path)
+    search_dirs = _resolve_search_dirs(src, folder, search_paths)
+    archives = _load_mas_archives(search_dirs, mas_files)
+
+    files = {}
+    for d in search_dirs:
+        for f in sorted(os.listdir(d)):
+            fp = os.path.join(d, f)
+            if os.path.isfile(fp):
+                files.setdefault(f.lower(), fp)
+
+    tex = Textures(search_dirs, archives)
     log(f'{tid}: {len(inst)} meshes in the scene')
 
     # every face, with what it is
@@ -577,22 +874,30 @@ def build(tid, src, out_dir):
     for it in inst:
         if not it['render']:
             continue
-        p = files.get(it['mesh'].lower())
-        if not p:
-            missing_mesh.append(it['mesh'])
-            continue
-        mats, groups = read_gmt(p)
+        mesh_key = it['mesh'].lower()
+        p = files.get(mesh_key)
+        if p:
+            mats, groups = read_gmt(p)
+        else:
+            arc = next((a for a in archives if mesh_key in a), None)
+            if arc is None:
+                missing_mesh.append(it['mesh'])
+                continue
+            try:
+                gmt_bytes = arc.read(it['mesh'])
+            except mas.MasError as e:
+                raise SystemExit(f'failed to read {it["mesh"]} from {arc.label}: {e}') from e
+            mats, groups = read_gmt_bytes(gmt_bytes, f'{arc.label}:{it["mesh"]}')
         for g in groups:
             m = mats[g['material']] if g['material'] < len(mats) else {'name': '', 'flags': 0, 'textures': []}
             parts.append((it, m, g))
     if missing_mesh:
-        log(f'  meshes the folder lacks (left out): {", ".join(sorted(set(missing_mesh)))}')
+        log(f'  meshes not found in search paths or archives (left out): {", ".join(sorted(set(missing_mesh)))}')
 
     def diffuse(m):
-        """The material's diffuse map: its first texture, or the first of its others the folder has when the folder
-        lacks that one (Daytona's fences name the base game's FNCEA first, then their own OVAL_FENCE); '' for none.
-        None for a material misread: the animated materials of lights (flags 0x689…) are longer records than this
-        reader knows, and the materials after them in that GMT come out as noise"""
+        """The material's diffuse map: its first texture, or the first of its others available when the first is
+        absent (Daytona's fences name the base game's FNCEA first, then their own OVAL_FENCE); '' for none.
+        None if the texture name is non-printable (corrupt material)."""
         names = m['textures']
         if not names:
             return ''
@@ -607,7 +912,8 @@ def build(tid, src, out_dir):
     # the driven ground: drivable faces of HATTarget meshes, their centroids and normals for the walls' ground
     drive_tris, road_tris = [], []
     for it, m, g in parts:
-        role = role_of(diffuse(m), roles) if diffuse(m) else 'paint'
+        d = diffuse(m)
+        role = role_of(d, roles) if d else 'paint'
         if not it['hat'] or role not in DRIVABLE:
             continue
         n, _ = face_normals(g['pos'], g['idx'])
@@ -615,6 +921,8 @@ def build(tid, src, out_dir):
         drive_tris.append(T)
         if role == 'road':
             road_tris.append(T)
+    if not drive_tris or not road_tris:
+        raise SystemExit(f'{tid}: no drivable road triangles found; check texture role rules (--config) and HATTarget meshes')
     drive_tris = np.concatenate(drive_tris)
     road_tris = np.concatenate(road_tris)
     ground = cKDTree(drive_tris.mean(1)[:, [0, 2]])
@@ -638,7 +946,8 @@ def build(tid, src, out_dir):
         return False
 
     # the lap and the pit lane from the waypoints
-    wps, grid, stalls = read_aiw(os.path.join(folder, cfg['layout'] + '.aiw'))
+    aiw_path = _find_file_ci(folder, layout_name + '.aiw') or os.path.join(folder, layout_name + '.aiw')
+    wps, grid, stalls = read_aiw(aiw_path)
     lap, closed = chain(wps, 0)
     if not closed:
         raise SystemExit('the waypoints of branch 0 do not close into a lap')
@@ -726,6 +1035,8 @@ def build(tid, src, out_dir):
     for it, m, g in parts:
         d = diffuse(m)
         if d is None:
+            log(f'  {it["mesh"]}: material {g["material"]} failed validation '
+                f'(unprintable texture {m["textures"][0]!r}, {len(g["idx"])} faces skipped)')
             misread += len(g['idx'])
             continue
         role = role_of(d, roles) if d else 'paint'
@@ -847,8 +1158,10 @@ def build(tid, src, out_dir):
     log(f'  wrote {out_glb}: {len(glb.j["meshes"])} meshes, {len(glb.j["materials"])} materials, '
         f'{len(glb.j["images"])} images, {os.path.getsize(out_glb) / 1e6:.1f} MB')
 
-    # the settings: the grid where the mod puts it, as painted boxes round each car
-    settings = json.loads(json.dumps(cfg['settings']))
+    # the settings: GDB defaults, then preset/config overrides, then grid and pit boxes
+    gdb_path = _find_file_ci(folder, layout_name + '.gdb')
+    settings = read_gdb(gdb_path) if gdb_path else {}
+    settings.update(json.loads(json.dumps(cfg.get('settings', {}))))
     boxes = []
     for p in grid:
         q = p * (1, 1, -1)
@@ -874,11 +1187,14 @@ def build(tid, src, out_dir):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().split('\n')[0])
-    ap.add_argument('id', choices=sorted(RF1_TRACKS))
+    ap.add_argument('id', help=f'track id (presets: {", ".join(sorted(RF1_TRACKS))}, or any custom id)')
     ap.add_argument('--src', required=True, help="the mod's venue folder (holding the layout folder)")
     ap.add_argument('--out-dir', required=True, help='where <id>.glb and <id>.json go')
+    ap.add_argument('--layout', help='layout subfolder / stem of <layout>.scn and <layout>.aiw')
+    ap.add_argument('--config', help='optional JSON config file overriding roles, layout, and settings')
     args = ap.parse_args()
-    build(args.id, os.path.expanduser(args.src), os.path.expanduser(args.out_dir))
+    build(args.id, os.path.expanduser(args.src), os.path.expanduser(args.out_dir),
+          layout=args.layout, config_path=os.path.expanduser(args.config) if args.config else None)
 
 
 if __name__ == '__main__':

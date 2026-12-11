@@ -392,9 +392,320 @@ def test_recentre_wide_road():
     assert abs(w_ref[wide_sel].mean() - 24.0) < 0.6, w_ref[wide_sel].mean()
 
 
+def _make_gmt(materials, groups):
+    """Build a minimal synthetic gMotor 2 GMT binary buffer.
+    materials: [(name, flags, [(tex_name, anim_frames_list), ...])]
+    groups: [(mat_idx, verts_xyz_list, tris_idx_list)]"""
+    buf = bytearray(384)
+    # Vertex groups start at offset 384 (encoded relative to byte 4 -> 380)
+    groups_off = len(buf) - 4
+    buf.extend(b'\0' * (len(groups) * 132))
+    # Vertex, UV, and index buffers
+    for gi, (mat_idx, verts, tris) in enumerate(groups):
+        nv = len(verts)
+        ni = len(tris) * 3
+        vb_off = len(buf) - 4
+        for x, y, z in verts:
+            # pos (3f), nrm (3f), col (u32 ARGB white), spec (u32)
+            buf.extend(struct.pack('<6f2I', x, y, z, 0.0, 1.0, 0.0, 0xFFFFFFFF, 0))
+        uvb_off = len(buf) - 4
+        for _ in range(nv):
+            buf.extend(struct.pack('<8f', 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+        ib_off = len(buf) - 4
+        for a, b, c in tris:
+            buf.extend(struct.pack('<3H', a, b, c))
+        r = groups_off + 4 + gi * 132
+        struct.pack_into('<10I', buf, r, 0, vb_off, 0, uvb_off, 0, 0, nv, 0, ni, ib_off)
+        struct.pack_into('<I', buf, r + 56, mat_idx)
+    # Material table
+    mat_off = len(buf) - 4
+    buf.extend(struct.pack('<I', len(materials)))
+    for name, flags, texs in materials:
+        mh = bytearray(972)
+        nb = name.encode('latin-1')[:63]
+        mh[:len(nb)] = nb
+        struct.pack_into('<I', mh, 64, flags)
+        struct.pack_into('<I', mh, 968, len(texs))
+        buf.extend(mh)
+        for tname, anim_frames in texs:
+            ts = bytearray(172)
+            tb = tname.encode('latin-1')[:63]
+            ts[:len(tb)] = tb
+            struct.pack_into('<I', ts, 168, len(anim_frames))
+            buf.extend(ts)
+            for fr in anim_frames:
+                buf.extend(struct.pack('<I', fr))
+    struct.pack_into('<I', buf, 0, mat_off)
+    struct.pack_into('<2I', buf, 372, len(groups), groups_off)
+    return bytes(buf)
+
+
+def _make_mas(entries_spec, header=b'GMOTORMAS10\x00\x00\x00\x00\x00'):
+    """Build a synthetic MAS2 archive: entries_spec = [(name, raw_bytes, compress_bool)]."""
+    import zlib
+    buf = bytearray(0x1C + len(entries_spec) * 0x100)
+    buf[:16] = header[:16].ljust(16, b'\x00')
+    struct.pack_into('<I', buf, 0x14, len(entries_spec))
+    payload = bytearray()
+    for i, (name, raw, compress) in enumerate(entries_spec):
+        packed_bytes = zlib.compress(raw) if compress else raw
+        off = len(payload)
+        payload.extend(packed_bytes)
+        r = 0x1C + i * 0x100
+        nb = name.encode('latin-1')[:0xEC - 1]
+        buf[r + 4:r + 4 + len(nb)] = nb
+        struct.pack_into('<3I', buf, r + 0xF0, off, len(raw), len(packed_bytes))
+    buf.extend(payload)
+    return bytes(buf)
+
+
+def test_rf1_gmt_animated_materials():
+    """read_gmt parses variable-length animated texture stages without desynchronising subsequent materials, and
+    rejects truncated buffers with a clear ValueError"""
+    import extract_rf1_track as rf1
+    verts = [(0.0, 0.0, 0.0), (10.0, 0.0, 0.0), (0.0, 0.0, 10.0)]
+    raw = _make_gmt(
+        materials=[
+            ('StartLight', 0x689, [('RDGLOW00.DDS', [0, 1, 2, 3])]),
+            ('MainRoad', 0x20, [('ROAD_TARMAC.DDS', [])]),
+        ],
+        groups=[(0, verts, [(0, 1, 2)]), (1, verts, [(0, 1, 2)])],
+    )
+    mats, groups = rf1.read_gmt_bytes(raw, 'lights.gmt')
+    assert len(mats) == 2, len(mats)
+    assert mats[0]['name'] == 'StartLight' and mats[0]['textures'] == ['RDGLOW00.DDS'], mats[0]
+    assert mats[1]['name'] == 'MainRoad' and mats[1]['flags'] == 0x20 and mats[1]['textures'] == ['ROAD_TARMAC.DDS'], mats[1]
+    assert len(groups) == 2 and groups[1]['material'] == 1, groups
+    try:
+        rf1.read_gmt_bytes(raw[:-20], 'truncated.gmt')
+        raise AssertionError('expected ValueError on truncated GMT')
+    except ValueError as e:
+        assert 'truncated.gmt' in str(e), str(e)
+
+
+def test_rf1_scn_multimesh_and_directives():
+    """read_scn captures every MeshFile inside an Instance block with per-line/instance flags, plus SearchPath and
+    MASFile directives"""
+    import extract_rf1_track as rf1
+    scn_text = (
+        '// Scene header\n'
+        'SearchPath=.\n'
+        'SearchPath=TestVenue\\LayoutA\n'
+        'MASFile=TestVenue.mas\n'
+        'MASFile=TestVenueSKY.mas\n'
+        'Instance=Grandstand01\n'
+        '{\n'
+        '  Moveable=False\n'
+        '  MeshFile=GS_BASE.gmt CollTarget=True HATTarget=False\n'
+        '  MeshFile=GS_ROOF.gmt CollTarget=False HATTarget=False\n'
+        '  MeshFile=GS_TRIG.gmt CollTarget=False HATTarget=False Render=False\n'
+        '}\n'
+        'Instance=Cone01\n'
+        '{\n'
+        '  Moveable=True\n'
+        '  MeshFile=CONE.gmt CollTarget=True HATTarget=False\n'
+        '}\n'
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        p = os.path.join(tmp, 'layout.scn')
+        with open(p, 'w', encoding='latin-1') as f:
+            f.write(scn_text)
+        inst, sps, mass = rf1.read_scn(p)
+    assert sps == ['.', 'TestVenue\\LayoutA'], sps
+    assert mass == ['TestVenue.mas', 'TestVenueSKY.mas'], mass
+    assert [it['mesh'] for it in inst] == ['GS_BASE.gmt', 'GS_ROOF.gmt', 'GS_TRIG.gmt', 'CONE.gmt'], inst
+    assert inst[0]['coll'] and not inst[0]['hat'] and inst[0]['render'] and not inst[0]['moveable'], inst[0]
+    assert not inst[1]['coll'] and inst[1]['render'], inst[1]
+    assert not inst[2]['render'], inst[2]
+    assert inst[3]['moveable'] and inst[3]['coll'], inst[3]
+
+
+def test_rf1_aiw_trailing_sections_and_missing_keys():
+    """read_aiw parses [GRID] and [PITS] when they are the final section in the file, and raises a clear ValueError
+    when a waypoint omits a required key"""
+    import extract_rf1_track as rf1
+    wp_block = (
+        '[WAYPOINTS]\n'
+        'wp_pos=(0.0,0.0,0.0)\n'
+        'wp_perp=(1.0,0.0,0.0)\n'
+        'wp_width=(6.0,6.0,10.0,10.0)\n'
+        'wp_branchID=(0)\n'
+        'WP_PTRS=(0,0,-1,-1)\n'
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        # [PITS] followed by trailing [GRID] at EOF
+        p1 = os.path.join(tmp, 'grid_last.aiw')
+        with open(p1, 'w', encoding='latin-1') as f:
+            f.write(wp_block + '\n[PITS]\nTeamIndex=0\nPitPos=(1.0,0.0,2.0)\n\n[GRID]\nGridIndex=0\nPos=(3.0,0.0,4.0)\n')
+        wps, grid, stalls = rf1.read_aiw(p1)
+        assert len(wps) == 1 and len(grid) == 1 and len(stalls) == 1, (len(wps), len(grid), len(stalls))
+        assert np.allclose(grid[0], [3.0, 0.0, 4.0]) and np.allclose(stalls[0], [1.0, 0.0, 2.0])
+
+        # [GRID] followed by trailing [PITS] at EOF
+        p2 = os.path.join(tmp, 'pits_last.aiw')
+        with open(p2, 'w', encoding='latin-1') as f:
+            f.write(wp_block + '\n[GRID]\nGridIndex=0\nPos=(5.0,0.0,6.0)\n\n[PITS]\nTeamIndex=0\nPitPos=(7.0,0.0,8.0)\n')
+        _, grid2, stalls2 = rf1.read_aiw(p2)
+        assert len(grid2) == 1 and len(stalls2) == 1, (len(grid2), len(stalls2))
+        assert np.allclose(stalls2[0], [7.0, 0.0, 8.0])
+
+        # Missing WP_PTRS key
+        p3 = os.path.join(tmp, 'bad_wp.aiw')
+        with open(p3, 'w', encoding='latin-1') as f:
+            f.write('[WAYPOINTS]\nwp_pos=(0,0,0)\nwp_perp=(1,0,0)\nwp_width=(6,6)\nwp_branchID=(0)\n')
+        try:
+            rf1.read_aiw(p3)
+            raise AssertionError('expected ValueError on missing WP_PTRS')
+        except ValueError as e:
+            assert 'WP_PTRS' in str(e) and 'waypoint 0' in str(e), str(e)
+
+
+def test_rf1_gdb_metadata():
+    """read_gdb parses track name, layout, city, country, type, altitude, and pit speed limits"""
+    import extract_rf1_track as rf1
+    gdb1 = (
+        'TestLayout\n{\n'
+        '  VenueName = Test Harbour Circuit\n'
+        '  TrackName = Grand Prix Layout\n'
+        '  Location = Valencia, Spain\n'
+        '  TrackType = Temporary Road Course\n'
+        '  Altitude = 12 // metres\n'
+        '  RacePitKPH = 80\n'
+        '  NormalPitKPH = 60\n'
+        '}\n'
+    )
+    gdb2 = 'OvalLayout\n{\n  TrackName = Test Speedway\n  TrackType = Oval\n  NormalPitKPH = 72\n}\n'
+    with tempfile.TemporaryDirectory() as tmp:
+        p1 = os.path.join(tmp, 'a.gdb')
+        p2 = os.path.join(tmp, 'b.gdb')
+        with open(p1, 'w', encoding='latin-1') as f:
+            f.write(gdb1)
+        with open(p2, 'w', encoding='latin-1') as f:
+            f.write(gdb2)
+        m1 = rf1.read_gdb(p1)
+        m2 = rf1.read_gdb(p2)
+    assert m1 == {'name': 'Test Harbour Circuit', 'layout': 'Grand Prix Layout', 'city': 'Valencia',
+                  'country': 'Spain', 'type': 'street', 'baseAltitudeM': 12, 'pitSpeedLimitKmh': 80}, m1
+    assert m2 == {'name': 'Test Speedway', 'type': 'oval', 'pitSpeedLimitKmh': 72}, m2
+
+
+def test_rf1_mas_validation_and_reading():
+    """unpack_rf1_mas validates MAS2 headers, bounds, record names, and zlib errors, and exposes MasArchive"""
+    import unpack_rf1_mas as mas
+    valid = _make_mas([('plain.txt', b'hello world', False), ('packed.bin', b'A' * 512, True)])
+    with tempfile.TemporaryDirectory() as tmp:
+        p = os.path.join(tmp, 'good.mas')
+        with open(p, 'wb') as f:
+            f.write(valid)
+        arc = mas.MasArchive(p)
+        assert arc.names() == ['plain.txt', 'packed.bin'], arc.names()
+        assert 'PLAIN.TXT' in arc
+        assert arc.read('plain.txt') == b'hello world'
+        assert arc.read('PACKED.BIN') == b'A' * 512
+        assert mas.read_mas_file(p, 'plain.txt') == b'hello world'
+
+        # Invalid header (ZIP magic)
+        bad_hdr = os.path.join(tmp, 'bad.mas')
+        with open(bad_hdr, 'wb') as f:
+            f.write(b'PK\x03\x04' + b'\x00' * 64)
+        try:
+            mas.MasArchive(bad_hdr)
+            raise AssertionError('expected MasError on non-MAS header')
+        except mas.MasError as e:
+            assert 'invalid MAS2 header' in str(e), str(e)
+
+        # Truncated archive
+        trunc = os.path.join(tmp, 'trunc.mas')
+        with open(trunc, 'wb') as f:
+            f.write(valid[:-10])
+        try:
+            mas.MasArchive(trunc)
+            raise AssertionError('expected MasError on truncated archive')
+        except mas.MasError as e:
+            assert 'runs past the end' in str(e), str(e)
+
+        # Corrupt zlib stream reports archive and entry name
+        corrupt = bytearray(valid)
+        # Corrupt the last 8 bytes (inside packed.bin's zlib payload)
+        for i in range(len(corrupt) - 8, len(corrupt)):
+            corrupt[i] ^= 0xFF
+        bad_z = os.path.join(tmp, 'corrupt_z.mas')
+        with open(bad_z, 'wb') as f:
+            f.write(corrupt)
+        arc_z = mas.MasArchive(bad_z)
+        try:
+            arc_z.read('packed.bin')
+            raise AssertionError('expected MasError on corrupt zlib stream')
+        except mas.MasError as e:
+            assert 'corrupt_z.mas' in str(e) and 'packed.bin' in str(e), str(e)
+
+
+def test_rf1_build_custom_track_from_mas():
+    """extract_rf1_track.build imports a custom track ID from a MAS archive, skips missing *SKY.mas, loads GDB
+    metadata, and warns when texture role rules are omitted"""
+    from PIL import Image
+    import extract_rf1_track as rf1
+
+    # Small square loop of 8 waypoints and a flat road mesh covering it
+    pts = [(0.0, 0.0), (20.0, 0.0), (40.0, 0.0), (40.0, 20.0),
+           (40.0, 40.0), (20.0, 40.0), (0.0, 40.0), (0.0, 20.0)]
+    verts = [(-20.0, 0.0, -20.0), (60.0, 0.0, -20.0), (60.0, 0.0, 60.0), (-20.0, 0.0, 60.0)]
+    tris = [(0, 1, 2), (0, 2, 3)]
+    gmt_bytes = _make_gmt(
+        materials=[('RoadMat', 0, [('ROAD_MAIN.PNG', [])])],
+        groups=[(0, verts, tris)],
+    )
+    png_buf = io.BytesIO()
+    Image.new('RGB', (32, 32), (80, 80, 84)).save(png_buf, 'PNG')
+    mas_bytes = _make_mas([('ROAD.GMT', gmt_bytes, True), ('ROAD_MAIN.PNG', png_buf.getvalue(), False)])
+
+    with tempfile.TemporaryDirectory() as tmp:
+        venue = os.path.join(tmp, 'CustomVenue')
+        layout_dir = os.path.join(venue, 'Main')
+        out_dir = os.path.join(tmp, 'out')
+        os.makedirs(layout_dir)
+        with open(os.path.join(venue, 'CustomVenue.mas'), 'wb') as f:
+            f.write(mas_bytes)
+        with open(os.path.join(layout_dir, 'Main.scn'), 'w', encoding='latin-1') as f:
+            f.write(
+                'SearchPath=.\n'
+                'SearchPath=..\n'
+                'MASFile=CustomVenue.mas\n'
+                'MASFile=CustomVenueSKY.mas\n'
+                'Instance=Road01\n{\n  MeshFile=ROAD.GMT CollTarget=True HATTarget=True\n}\n'
+            )
+        with open(os.path.join(layout_dir, 'Main.gdb'), 'w', encoding='latin-1') as f:
+            f.write('Main\n{\n  TrackName = Custom Ring\n  Location = Munich, Germany\n  RacePitKPH = 60\n}\n')
+        aiw_lines = ['[WAYPOINTS]']
+        n = len(pts)
+        for i, (x, z) in enumerate(pts):
+            aiw_lines.append(f'wp_pos=({x},0.0,{z})')
+            aiw_lines.append('wp_perp=(1.0,0.0,0.0)')
+            aiw_lines.append('wp_width=(6.0,6.0,10.0,10.0)')
+            aiw_lines.append('wp_branchID=(0)')
+            aiw_lines.append(f'WP_PTRS=({(i - 1) % n},{(i + 1) % n},-1,-1)')
+        aiw_lines.append('[GRID]\nGridIndex=0\nPos=(10.0,0.0,0.0)')
+        with open(os.path.join(layout_dir, 'Main.aiw'), 'w', encoding='latin-1') as f:
+            f.write('\n'.join(aiw_lines) + '\n')
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rf1.build('custom_ring', venue, out_dir)
+        output = buf.getvalue()
+        assert 'omits texture role rules' in output, output
+        assert 'skipping missing optional sky archive: CustomVenueSKY.mas' in output, output
+        assert os.path.isfile(os.path.join(out_dir, 'custom_ring.glb'))
+        with open(os.path.join(out_dir, 'custom_ring.json'), encoding='utf-8') as f:
+            meta = json.load(f)
+        assert meta['name'] == 'Custom Ring' and meta['city'] == 'Munich' and meta['country'] == 'Germany', meta
+        assert meta['pitSpeedLimitKmh'] == 60 and len(meta['gridBoxes']) == 1, meta
+
+
 TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, test_turn_names_over_the_start_line,
          test_carry_previous_lines, test_road_profile_height, test_subdivide_twisted_road, test_upsample_rows,
-         test_recentre_wide_road]
+         test_recentre_wide_road, test_rf1_gmt_animated_materials, test_rf1_scn_multimesh_and_directives,
+         test_rf1_aiw_trailing_sections_and_missing_keys, test_rf1_gdb_metadata,
+         test_rf1_mas_validation_and_reading, test_rf1_build_custom_track_from_mas]
 
 if __name__ == '__main__':
     failed = 0
