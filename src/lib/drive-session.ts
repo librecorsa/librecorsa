@@ -129,6 +129,7 @@ import type { WakeEmitterCar } from "@/lib/sim/aero-wake";
 import { GamepadHaptics } from "@/lib/sim/gamepad-haptics";
 import { DualSenseDriver } from "@/lib/input/dualsense-driver";
 import { dualSenseHid } from "@/lib/input/webhid-dualsense";
+import { emergencyStopAllOutputs, registerHardwareSafetyHandles, stopAllOutputs } from "@/lib/input/hardware-safety";
 import { getMultiplayerManager, type InterpolatedPeerState, type P2PConnectionStatus } from "@/lib/sim/multiplayer-sync";
 import { RoomAiHost } from "@/lib/sim/room-ai";
 import { RoomAiQualifying } from "@/lib/sim/room-ai-qualifying";
@@ -2161,6 +2162,7 @@ export class DriveSession {
 
     const haptics = new GamepadHaptics();
     const dualSense = new DualSenseDriver();
+    const unregisterHardwareSafety = registerHardwareSafetyHandles({ haptics, dualSense, simWorker });
     const ownedByDualSense = (padId: string) => dualSenseHid.ownsPad(padId);
     this.silenceFeedback = () => {
       haptics.stop();
@@ -4839,7 +4841,7 @@ export class DriveSession {
     document.addEventListener("webkitfullscreenchange", onViewportChange);
     window.visualViewport?.addEventListener("resize", onResize);
 
-    // A hidden tab stops the frame loop: zero the wheel rather than leave it holding the last force
+    // A hidden tab stops the frame loop: zero the wheel and silence all controller haptics
     const onVisibilityChange = () => {
       if (!document.hidden) {
         shownAtMs = performance.now();
@@ -4848,27 +4850,26 @@ export class DriveSession {
       // A clip's sound pass: no frames run while hidden but the mix goes on (the tap's runs still come), so the
       // pass holds now and starts over when the page is back
       if (clipRun?.sound) holdClipSoundNow?.(clipRun);
-      wheelFfb.stop();
+      stopAllOutputs();
       releaseHeldKeys();
       clearTouchInputs();
       physicalKeys.clear();
       // The first frames back are no measure of the frame rate
       governor.interrupt();
     };
-    // Leaving the page: zero worker-side FFB (`{ type: "ffb", op: "stop" }` via `wheelFfb.stop()`) and send immediate
-    // page-side WebHID stop commands (`emergencyStop`), as no later promise may run
+    // Leaving the page: send immediate fire-and-forget stop commands to the worker, WebHID wheel, and DualSense
+    // drivers, as no later promise may run
     const onPageHide = () => {
       clearTouchInputs();
-      wheelFfb.stop();
-      simWorker?.post({ type: "ffb", op: "emergencyStop" });
-      webHidFfb.emergencyStop();
+      emergencyStopAllOutputs();
     };
     // Back from the back/forward cache: the wheel was stopped on the way out
     const onPageShow = (e: PageTransitionEvent) => {
       if (e.persisted) void webHidFfb.resume();
     };
-    // Keys held while focus leaves the window (Cmd-Tab, a system dialog) never get their keyup
+    // Keys held while focus leaves the window (Cmd-Tab, a system dialog) never get their keyup; cut all hardware outputs
     const onWindowBlur = () => {
+      stopAllOutputs();
       setCursorHidden(false);
       releaseHeldKeys();
       clearTouchInputs();
@@ -10742,12 +10743,13 @@ export class DriveSession {
       renderer.setAnimationLoop(null);
       vr.dispose();
       wakeLock.dispose();
+      unregisterHardwareSafety();
       haptics.stop();
       dualSense.stop();
       opponentAudio.dispose();
       menuIdle.dispose();
       wheelFfb.dispose();
-      wheelFfb.attachWorker(null);
+      wheelFfb.attachWorker(null, { reopenHidOnPage: false });
       simHost?.dispose();
       onlineTail = [];
       onlineTailOf = null;

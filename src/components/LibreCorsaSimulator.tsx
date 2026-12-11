@@ -147,6 +147,7 @@ import { armFirstInputUnlock, canUnlockNow, pageActivation } from "@/lib/audio/f
 import { dualSenseHid } from "@/lib/input/webhid-dualsense";
 import { dualShock4Hid } from "@/lib/input/webhid-dualshock4";
 import { webHidFfb, wheelFfb } from "@/lib/input/wheel-ffb";
+import { stopAllOutputs } from "@/lib/input/hardware-safety";
 import { nameProblem } from "@/lib/net/name-filter";
 import { loadCarChoice, saveCarChoice } from "@/lib/settings/car-choice";
 import { clampFov, codeFromName, confirmDriverProfileName, DEFAULT_PLAYER_SETTINGS, loadOnboarded, loadPlayerSettings, loadRumble, needsDriverNamePrompt, parsePlayerSettings, pushLibraryRecent, saveOnboarded, toggleLibraryFavorite, type LibraryKind, sanitizeDriverName, savePlayerSettings, saveRumble, type BoardWidgetMode, type PlayerSettings } from "@/lib/settings/player-settings";
@@ -3292,9 +3293,13 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   useEffect(() => {
     if (!hidFfbWanted) {
       void webHidFfb.dispose();
-      return;
+    } else {
+      void webHidFfb.reconnect();
     }
-    void webHidFfb.reconnect();
+    return () => {
+      stopAllOutputs();
+      void webHidFfb.dispose();
+    };
   }, [hidFfbWanted]);
   // A DualSense paired on an earlier visit opens again without a prompt (adaptive triggers, rumble, lights), and so
   // does a DualShock 4 connected for gyro steering

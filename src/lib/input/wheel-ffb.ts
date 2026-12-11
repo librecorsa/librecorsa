@@ -481,9 +481,10 @@ export class WheelFfbClient {
 
   /**
    * The session's simulation worker (null: none, or it is gone). While one is attached, the bridge connection and
-   * paired WebHID wheel the page opens are handed to it once ready.
+   * paired WebHID wheel the page opens are handed to it once ready. Pass `{ reopenHidOnPage: false }` during teardown
+   * so detaching the worker does not reopen WebHID on the page.
    */
-  attachWorker(link: FfbWorkerLink | null): void {
+  attachWorker(link: FfbWorkerLink | null, options?: { reopenHidOnPage?: boolean }): void {
     if (this.worker === link) return;
     this.unlistenWorker?.();
     this.unlistenWorker = null;
@@ -493,7 +494,7 @@ export class WheelFfbClient {
     }
     if (this.hidOwner === "worker") {
       this.worker?.post({ type: "ffb", op: "hidDisconnect" });
-      this.releaseHidFromWorker(true);
+      this.releaseHidFromWorker(options?.reopenHidOnPage ?? true);
     }
     this.worker = link;
     this.workerBlocked = false;

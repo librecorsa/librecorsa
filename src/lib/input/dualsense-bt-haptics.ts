@@ -5,7 +5,7 @@
  * no cue is active so idle pads do not flood Bluetooth or drain battery.
  */
 import { DS_BT_HAPTICS_FRAMES, DS_BT_HAPTICS_RATE_HZ } from "./dualsense-protocol";
-import { SILENT_HAPTICS, type HapticParams } from "./dualsense-audio-haptics";
+import { isHapticsActive, SILENT_HAPTICS, type HapticParams } from "./dualsense-audio-haptics";
 import { dualSenseHid } from "./webhid-dualsense";
 
 const TAU = Math.PI * 2;
@@ -15,6 +15,8 @@ const PERIOD_MS = (DS_BT_HAPTICS_FRAMES / DS_BT_HAPTICS_RATE_HZ) * 1000;
 const QUIET_HOLD_MS = 300;
 /** Maximum allowed timer drift (ms) before resyncing the deadline instead of bursting */
 const MAX_LAG_MS = 80;
+/** Silence the synth automatically if frame updates stop for this long (ms) */
+export const BT_HAPTICS_WATCHDOG_MS = 500;
 
 const KEYS: readonly (keyof HapticParams)[] = [
   "gain",
@@ -221,9 +223,46 @@ export class DualSenseBtHaptics {
   private readonly block = new Uint8Array(2 * DS_BT_HAPTICS_FRAMES);
   private active = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private watchdog: ReturnType<typeof setTimeout> | null = null;
+  private lifecycleBound = false;
   private nextAtMs = 0;
   private lastAudibleMs = -Infinity;
   private seq = 0;
+  private readonly onVisibilityChange = () => {
+    if (typeof document !== "undefined" && document.hidden) this.silence();
+  };
+  private readonly onPageHide = () => {
+    this.silence();
+  };
+
+  private bindLifecycle(): void {
+    if (this.lifecycleBound) return;
+    this.lifecycleBound = true;
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.onVisibilityChange);
+    if (typeof window !== "undefined") window.addEventListener("pagehide", this.onPageHide);
+  }
+
+  private unbindLifecycle(): void {
+    if (!this.lifecycleBound) return;
+    this.lifecycleBound = false;
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    if (typeof window !== "undefined") window.removeEventListener("pagehide", this.onPageHide);
+  }
+
+  private clearWatchdog(): void {
+    if (this.watchdog !== null) {
+      clearTimeout(this.watchdog);
+      this.watchdog = null;
+    }
+  }
+
+  private armWatchdog(): void {
+    this.clearWatchdog();
+    this.watchdog = setTimeout(() => {
+      this.watchdog = null;
+      this.silence();
+    }, BT_HAPTICS_WATCHDOG_MS);
+  }
 
   running(): boolean {
     return this.active;
@@ -235,6 +274,7 @@ export class DualSenseBtHaptics {
     this.active = true;
     this.seq = 0;
     this.lastAudibleMs = -Infinity;
+    this.bindLifecycle();
     dualSenseHid.initBtHaptics();
     this.nextAtMs = nowMs();
     this.scheduleNext();
@@ -242,6 +282,8 @@ export class DualSenseBtHaptics {
   }
 
   stop(): void {
+    this.clearWatchdog();
+    this.unbindLifecycle();
     this.active = false;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
@@ -249,7 +291,10 @@ export class DualSenseBtHaptics {
   }
 
   update(params: HapticParams): void {
+    this.bindLifecycle();
     this.synth.setParams(params);
+    if (isHapticsActive(params)) this.armWatchdog();
+    else this.clearWatchdog();
   }
 
   pulse(side: "left" | "right" | "both", seconds: number, hz: number, amp: number): void {
@@ -257,7 +302,8 @@ export class DualSenseBtHaptics {
   }
 
   silence(): void {
-    this.synth.setParams(SILENT_HAPTICS);
+    this.clearWatchdog();
+    this.synth.reset();
   }
 
   private scheduleNext(): void {

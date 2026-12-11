@@ -1601,8 +1601,17 @@ export function emergencyStopSession(session: FfbSession): void {
   for (const { kind, blockIndex: block } of cond ? conditionBlocks : []) {
     fireAndForget(() => sendOutput(device, cond as PidReportLayout, conditionReportValues(cond as PidReportLayout, block, 0, CONDITION_SATURATION[kind])));
   }
-  // deviceControl sends before its first await, so the report is handed over here
+  const op = getField(layout.effectOperation, PID.EFFECT_OPERATION);
+  const stop = op ? selectorValue(op, PID.OP_EFFECT_STOP) : null;
+  if (stop !== null) {
+    fireAndForget(() => sendOutput(device, layout.effectOperation, { [PID.EFFECT_BLOCK_INDEX]: blockIndex, [PID.EFFECT_OPERATION]: stop }));
+    for (const c of conditionBlocks) {
+      fireAndForget(() => sendOutput(device, layout.effectOperation, { [PID.EFFECT_BLOCK_INDEX]: c.blockIndex, [PID.EFFECT_OPERATION]: stop }));
+    }
+  }
+  // deviceControl sends before its first await, so the reports are handed over here
   fireAndForget(() => deviceControl(device, layout, PID.DC_STOP_ALL_EFFECTS));
+  fireAndForget(() => deviceControl(device, layout, PID.DC_DISABLE_ACTUATORS));
 }
 
 /* ------------------------------------------------------------------------------------------------------------ */

@@ -183,6 +183,28 @@ registerProcessor("dualsense-haptics", DualSenseHaptics);
 
 const DEVICE_LABEL = /dualsense|wireless controller/i;
 const UPDATE_EPS = 0.01;
+/** Silence the synth automatically if frame updates stop for this long (ms) */
+export const AUDIO_HAPTICS_WATCHDOG_MS = 500;
+
+export function isHapticsActive(p: HapticParams): boolean {
+  return (
+    p.gain > 0 &&
+    (p.kerbL > 0 ||
+      p.kerbR > 0 ||
+      p.bumpL > 0 ||
+      p.bumpR > 0 ||
+      p.roughL > 0 ||
+      p.roughR > 0 ||
+      p.lockL > 0 ||
+      p.lockR > 0 ||
+      p.spinL > 0 ||
+      p.spinR > 0 ||
+      p.scrub > 0 ||
+      p.slide > 0 ||
+      p.impact > 0 ||
+      p.engine > 0)
+  );
+}
 
 type SinkAudioContext = AudioContext & { setSinkId?: (id: string) => Promise<void> };
 
@@ -193,6 +215,14 @@ export class DualSenseAudioHaptics {
   private node: AudioWorkletNode | null = null;
   private last: HapticParams = { ...SILENT_HAPTICS };
   private starting: Promise<boolean> | null = null;
+  private watchdog: ReturnType<typeof setTimeout> | null = null;
+  private lifecycleBound = false;
+  private readonly onVisibilityChange = () => {
+    if (typeof document !== "undefined" && document.hidden) this.silence();
+  };
+  private readonly onPageHide = () => {
+    this.silence();
+  };
 
   readonly subscribe = (fn: () => void): (() => void) => {
     this.listeners.add(fn);
@@ -305,6 +335,7 @@ export class DualSenseAudioHaptics {
       this.ctx = ctx;
       this.node = node;
       this.last = { ...SILENT_HAPTICS };
+      this.bindLifecycle();
       this.setStatus("on");
       return true;
     } catch (e) {
@@ -314,10 +345,42 @@ export class DualSenseAudioHaptics {
     }
   }
 
+  private bindLifecycle(): void {
+    if (this.lifecycleBound) return;
+    this.lifecycleBound = true;
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.onVisibilityChange);
+    if (typeof window !== "undefined") window.addEventListener("pagehide", this.onPageHide);
+  }
+
+  private unbindLifecycle(): void {
+    if (!this.lifecycleBound) return;
+    this.lifecycleBound = false;
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    if (typeof window !== "undefined") window.removeEventListener("pagehide", this.onPageHide);
+  }
+
+  private clearWatchdog(): void {
+    if (this.watchdog !== null) {
+      clearTimeout(this.watchdog);
+      this.watchdog = null;
+    }
+  }
+
+  private armWatchdog(): void {
+    this.clearWatchdog();
+    this.watchdog = setTimeout(() => {
+      this.watchdog = null;
+      this.silence();
+    }, AUDIO_HAPTICS_WATCHDOG_MS);
+  }
+
   /** Sends the synth new levels (only when something moved) */
   update(params: HapticParams): void {
     const node = this.node;
     if (!node) return;
+    this.bindLifecycle();
+    if (isHapticsActive(params)) this.armWatchdog();
+    else this.clearWatchdog();
     if (this.ctx?.state === "suspended") void this.ctx.resume().catch(() => {});
     let changed = false;
     for (const k of Object.keys(params) as (keyof HapticParams)[]) {
@@ -338,10 +401,13 @@ export class DualSenseAudioHaptics {
   }
 
   silence(): void {
+    this.clearWatchdog();
     this.update({ ...SILENT_HAPTICS });
   }
 
   async stop(): Promise<void> {
+    this.clearWatchdog();
+    this.unbindLifecycle();
     const ctx = this.ctx;
     this.node?.disconnect();
     this.node = null;
