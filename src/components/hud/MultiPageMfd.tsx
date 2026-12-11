@@ -17,6 +17,7 @@ import { Trend } from "@/components/ui/icons";
 import type { CarTelemetry, LiveTunerPatch, LiveTunerState, PitStrategyState, TireCompound } from "@/types/f1";
 import type { LapDeltaTracker } from "@/lib/sim/lap-delta";
 import { HUD_TOGGLE_EVENT } from "@/lib/input/bindings";
+import { resolveMfdKeyPress } from "@/lib/input/keyboard-guards";
 import {
   carDials,
   dialStep,
@@ -351,17 +352,7 @@ export const MultiPageMfd: React.FC<MultiPageMfdProps> = ({
     for (const [name, fn] of handlers) window.addEventListener(name, fn);
     const onKey = (e: KeyboardEvent) => {
       // With Alt held these keys move the camera instead (drive-session)
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || hudModeRef.current !== "live" || e.altKey) return;
-      const p: MfdPress | null =
-        e.key === "," || e.key === "<"
-          ? "left"
-          : e.key === "." || e.key === ">"
-            ? "right"
-            : e.key === "-" || e.key === "_"
-              ? "down"
-              : e.key === "=" || e.key === "+"
-                ? "up"
-                : null;
+      const p = resolveMfdKeyPress(e, hudModeRef.current);
       if (!p) return;
       e.preventDefault();
       press(p);

@@ -25,6 +25,7 @@ import type { HudSettings } from "@/lib/settings/player-settings";
 import type { DisplayPanelProps } from "./hud/PauseMenu";
 import type { SettingsEnv } from "./settings/env";
 import type { ConditionsPanelProps } from "./menu/ConditionsPanel";
+import type { GpuNoticeKind } from "./menu/GpuLostNotice";
 import type { SettingsCategory } from "./settings/SettingsScreen";
 import type { LeaderboardPanelProps } from "./hud/LeaderboardPanel";
 import type { CarId } from "@/lib/cars/car-registry";
@@ -190,6 +191,10 @@ interface F1TelemetryHudProps extends MultiplayerPanelProps {
   cameraMode: CameraMode;
   /** The seat panel is open: the HUD steps aside, as for the pause menu */
   seatPanel?: boolean;
+  /** The lap telemetry modal is open: hide the HUD and silence HUD shortcuts underneath */
+  analysisOpen?: boolean;
+  /** GPU-loss notice is active: hide the HUD and silence HUD shortcuts underneath */
+  gpuNoticeKind?: GpuNoticeKind | null;
   /** Player's driver's-eye field of view (vertical °); null = the car's own */
   cockpitFovDeg?: number | null;
   /** The current car's own driver's-eye field of view */
@@ -573,9 +578,14 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   const [draftTouchParts, setDraftTouchParts] = useState<TouchParts | null>(null);
   const savedTouchParts = props.touchControls?.parts;
   const touchParts = editMode ? (draftTouchParts ?? savedTouchParts) : savedTouchParts;
-  // Paused or in a replay, the HUD stays mounted (folds, lap history and timers carry on) but hides and takes no input;
-  // the results card owns the D-pad and keys while it is up
-  const hudMode: HudMode = editMode || paused || props.seatPanel || props.replay || podiumUp || showUp ? "hidden" : showResults ? "results" : "live";
+  // Paused, in a replay, or under a blocking overlay, the HUD stays mounted (folds, lap history and timers carry on)
+  // but hides and takes no input; the results card owns the D-pad and keys while it is up
+  const hudMode: HudMode =
+    editMode || paused || props.seatPanel || props.replay || podiumUp || showUp || props.analysisOpen || Boolean(props.gpuNoticeKind)
+      ? "hidden"
+      : showResults
+        ? "results"
+        : "live";
   const hudModeRef = useRef(hudMode);
   hudModeRef.current = hudMode;
   // The HUD pad button (R3 by default) clears every panel off the screen; start lights and alerts stay

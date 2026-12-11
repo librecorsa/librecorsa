@@ -298,6 +298,12 @@ import {
   type KeyAction,
 } from "@/lib/input/bindings";
 import { carWheelLockDeg, connectedPads, DeviceInputReader, findPad } from "@/lib/input/device-input";
+import {
+  hasBlockingOverlay,
+  isEditableTarget,
+  isKeyboardShortcutEligible,
+  isSessionActionAllowed,
+} from "@/lib/input/keyboard-guards";
 import { MenuIdleWatch } from "@/lib/input/menu-idle";
 import {
   lookPad,
@@ -4436,37 +4442,42 @@ export class DriveSession {
     renderer.domElement.addEventListener("wheel", onFreeCamWheel, { passive: false });
     window.addEventListener("contextmenu", onFreeCamContextMenu);
 
+    const isWatching = (): boolean => {
+      const watchRace = mpRaceOf(raceNow());
+      return watchRace
+        ? watchRace.spectating || watchRace.rejoinWaiting
+        : multiplayerSync.watching && multiplayerSync.lobby !== null && !multiplayerSync.inScheduledRace;
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
-      const isRangeInput = e.target instanceof HTMLInputElement && e.target.type === "range";
-      if (
-        (!isRangeInput && e.target instanceof HTMLInputElement) ||
-        e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement ||
-        (e.target instanceof HTMLElement && e.target.isContentEditable)
-      ) {
+      if (isEditableTarget(e.target)) {
         return;
       }
+      const overlayBlocked = hasBlockingOverlay();
       // Every key down is noted, the ones the screens below take too: a driving key held as they close drives at once
       physicalKeys.keyDown(
         e,
         this.snapshot.seatPanel
           ? "seatPanel"
-          : appPhaseNow !== "driving" || this.snapshot.paused || gpuLost || preRaceShow.playing
+          : appPhaseNow !== "driving" || this.snapshot.paused || gpuLost || preRaceShow.playing || overlayBlocked
             ? "menu"
             : "drive"
       );
       // The loading screen, title menu and setup own the keyboard outside the car
       if (appPhaseNow !== "driving") return;
+      // GPU-loss notice owns the screen: block all driving shortcuts while gpuLost is true
+      if (gpuLost) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey) return;
       this.unlockAudio();
       // polish:B any key skips the podium shot (not a key held over the line) and does nothing else
       if (podium.playing) {
-        if (!e.repeat) podium.skip();
+        if (!overlayBlocked && !e.repeat) podium.skip();
         return;
       }
       // The pre-race show: Enter starts; Space or Backspace move it on a graphic, twice quickly to the start card (on
       // it, they start); Esc still pauses; nothing else drives under it
       if (preRaceShow.playing && !this.snapshot.paused && !this.snapshot.seatPanel && e.code !== "Escape") {
-        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (overlayBlocked || e.altKey) return;
         const start = e.code === "Enter" || e.code === "NumpadEnter";
         const skip = e.code === "Space" || e.code === "Backspace";
         if (start || skip) {
@@ -4489,6 +4500,7 @@ export class DriveSession {
         return;
       }
       if (this.snapshot.paused) return;
+      if (!isKeyboardShortcutEligible(e)) return;
 
       // Free camera mode: capture flight keys, R to reset near car, and [ / ] for FOV while keeping global hotkeys working
       if (isFreeCamInteractive()) {
@@ -4562,9 +4574,11 @@ export class DriveSession {
         return;
       }
 
+      const watching = isWatching();
+
       // Support typing "/boost" anywhere to latch 350kW MGU-K + 425kW ICE Overboost ("/" starts it unless a control
       // is bound to that key)
-      if (e.key && e.key.length === 1) {
+      if (!replay.active && !watching && e.key && e.key.length === 1) {
         if (e.key === "/" && !keyLookup.has(code)) {
           slashCommandBuffer = "/";
           return;
@@ -4588,6 +4602,7 @@ export class DriveSession {
 
       const action = keyLookup.get(code);
       if (!action) return;
+      if (!isSessionActionAllowed(action, { replayActive: replay.active, watching, gpuLost })) return;
       // Prevent browser built-in shortcuts (F7 caret browsing; Space activating a focused HUD button or scrolling, Tab
       // moving the focus, and arrows scrolling while actively driving — never intercepting ReplayBar, RaceResults, or
       // open dialogs/menus)
@@ -4600,9 +4615,9 @@ export class DriveSession {
       ) {
         e.preventDefault();
       }
-      // The camera key: a tap changes the view (on release), held it opens the seat panel (no seat panel during replay)
+      // The camera key: a tap changes the view (on release), held it opens the seat panel (no seat panel during replay or watching)
       if (action === "camera") {
-        if (replay.active) {
+        if (replay.active || watching) {
           if (!e.repeat) cycleCamera();
           return;
         }
@@ -7509,7 +7524,7 @@ export class DriveSession {
       // from outside it): the car stays where it is, unseen and unsent, and the camera follows the others. So does a
       // car back in a race after a reload, until the host's record of it puts it in its pit box (below)
       const watchRace = mpRaceOf(raceNow());
-      const watching = watchRace ? watchRace.spectating || watchRace.rejoinWaiting : multiplayerSync.watching && multiplayerSync.lobby !== null && !multiplayerSync.inScheduledRace;
+      const watching = isWatching();
       const driving = !inMenu && !frozen && !replaying && !watching && !device.wheelLost;
       // The broadcast feed films a race it watches from the trackside TV cameras
       if (broadcastFeed && watchRace && watching && cameraOverride === null) this.setCameraOverride("tv_side");
