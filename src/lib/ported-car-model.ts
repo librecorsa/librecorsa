@@ -16,6 +16,7 @@ import { CABIN_TRIM_KEY, cleanPortedCarMaterial, sharpenCarMaps } from "@/lib/re
 import { liftCabinTrim } from "@/lib/render/cabin-albedo-floor";
 import { hasBrakeDisc, installBrakeGlow, type BrakeGlow } from "@/lib/render/brake-glow";
 import { markPerCarCopy } from "@/lib/render/car-pool-source";
+import { markCarDirty } from "@/lib/render/car-tree-registry";
 import {
   relativeMatrix,
   updateCorners,
@@ -662,7 +663,10 @@ export function collectSkinSlots(
     }
     mesh.material = copy;
   };
-  for (const r of roots) r.traverse(visit);
+  for (const r of roots) {
+    r.traverse(visit);
+    markCarDirty(r);
+  }
   return slots;
 }
 

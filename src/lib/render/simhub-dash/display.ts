@@ -14,6 +14,7 @@ import { withBasePath } from "@/lib/base-path";
 import { HOSTED_CONTENT } from "@/lib/hosted-content";
 import { planarUvGeometry } from "../planar-uv";
 import { backlit } from "../cabin-backlight";
+import { markCarDirty } from "../car-tree-registry";
 import { DashEvaluator } from "./evaluate";
 import { dashFrame, readDashProp, FUEL_KG_PER_L, type DashFrame } from "./props";
 import { DashScreenRenderer, type DashImages } from "./renderer";
@@ -226,6 +227,7 @@ export class SimhubDashScreen {
     this.unlit = backlit(material, opts.glow ?? 1.6);
     mesh.geometry = geometry;
     mesh.material = material;
+    markCarDirty(mesh);
     this.paint();
     exposeStats(dash.id, this.stats);
   }
@@ -278,6 +280,7 @@ export class SimhubDashScreen {
   dispose(): void {
     this.mesh.geometry = this.originalGeometry;
     this.mesh.material = this.originalMaterial;
+    markCarDirty(this.mesh);
     this.unlit();
     this.geometry.dispose();
     this.material.dispose();

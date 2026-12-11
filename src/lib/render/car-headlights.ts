@@ -5,6 +5,7 @@ import type { GraphicsQuality } from "@/lib/settings/player-settings";
 import { SKY_COVER_SPECS, type SessionConditions } from "@/lib/sim/weather";
 import { carFxSlotsOf, type CarFxFlares } from "./car-fx-slots";
 import { markPerCarCopy } from "./car-pool-source";
+import { markCarDirty } from "./car-tree-registry";
 import { lampIslandMask, type LampIsland, type LampIslandSource } from "./lamp-island-mask";
 import { lensGlowMask } from "./lamp-lens-mask";
 import { LOW_BEAM_GLSL } from "./headlight-profile";
@@ -2001,11 +2002,15 @@ export class CarHeadlights {
     this.applyRearBoost(false, false);
     for (const slot of this.replacedSlots) {
       if (slot.index === null) {
-        if (slot.mesh.material === slot.clone) slot.mesh.material = slot.original;
+        if (slot.mesh.material === slot.clone) {
+          slot.mesh.material = slot.original;
+          markCarDirty(slot.mesh);
+        }
       } else if (Array.isArray(slot.mesh.material) && slot.mesh.material[slot.index] === slot.clone) {
         const restored = slot.mesh.material.slice();
         restored[slot.index] = slot.original;
         slot.mesh.material = restored;
+        markCarDirty(slot.mesh);
       }
     }
     this.replacedSlots.length = 0;

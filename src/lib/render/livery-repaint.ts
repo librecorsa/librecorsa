@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { LiveryConfig } from "@/types/f1";
 import { carryNodePatches } from "@/lib/render/node-patches";
+import { markCarDirty } from "@/lib/render/car-tree-registry";
 
 /**
  * Livery repaint for car models that ship an authored colour texture (no livery mask).
@@ -283,6 +284,7 @@ export function applyLivery(slots: readonly PaintSlot[], keys: PaintKeys, livery
     if (slot.index === null) slot.mesh.material = m;
     else (slot.mesh.material as THREE.Material[])[slot.index] = m;
   }
+  if (slots.length > 0) markCarDirty(slots[0].mesh);
 }
 
 export {

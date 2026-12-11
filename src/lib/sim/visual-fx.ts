@@ -73,6 +73,7 @@ import { InterpolatedPeerState } from './multiplayer-sync';
 import { SURFACE_CODE, tyreMarkLevel, tyreSmokeLevel, wheelSurfaceCode } from './tyre-slide-fx';
 import { BrakeHeatEstimate } from '@/lib/render/brake-glow';
 import { carSurfaceValuesOf, updateCarSurface } from '@/lib/render/car-surface';
+import { carTreeRegistry, markCarDirty } from '@/lib/render/car-tree-registry';
 import { SHADOW_PROXY_LAYER } from '@/lib/render/layers';
 import { newSpawn, type GpuParticleSink } from '@/lib/render/gpu-particles-gpu';
 import { fxTest } from '@/lib/render/fx-test';
@@ -726,6 +727,7 @@ export class SimVisualFxManager {
 
   /** Frees the shared pools' GPU buffers on teardown */
   public disposeFxPool(): void {
+    this.forEachRigRoot((r) => carTreeRegistry.untrack(r));
     this.fieldQueue.length = 0;
     this.fieldGhosts.length = 0;
     this.warmingGhost = null;
@@ -1834,6 +1836,7 @@ export class SimVisualFxManager {
         this.rigHeadlights.delete(rig);
       }
       this.carPool.forget(rig.root);
+      carTreeRegistry.untrack(rig.root);
       this.group.remove(rig.root);
       // The rig's own dispose() only stops its updates: its canvases, geometry and materials (and the contact
       // shadow) would otherwise stay on the GPU for every car that ever left
@@ -2231,6 +2234,7 @@ function ghostify(root: THREE.Object3D): void {
     });
     mesh.material = Array.isArray(mesh.material) ? next : next[0];
   });
+  markCarDirty(root);
 }
 
 /**

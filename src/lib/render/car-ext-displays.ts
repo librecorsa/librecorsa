@@ -13,6 +13,7 @@
  *  4. Mirror override lookup (`extFx.mirrors`) and audio tweak accessors (`extFx.audio`).
  */
 import * as THREE from "three";
+import { markCarDirty } from "./car-tree-registry";
 import type { CarTelemetry, RadarBlip } from "@/types/f1";
 import type {
   CarExtFx,
@@ -1549,6 +1550,7 @@ export class CarExtDisplays {
     // Restore original mesh materials
     for (const saved of this.savedMaterials.values()) {
       saved.mesh.material = saved.original;
+      markCarDirty(saved.mesh);
     }
     this.savedMaterials.clear();
 
@@ -1609,6 +1611,7 @@ export class CarExtDisplays {
     } else {
       mesh.material = cloned;
     }
+    markCarDirty(mesh);
 
     this.clonedMaterials.push(cloned);
     return cloned;

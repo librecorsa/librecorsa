@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { carTreeRegistry, type CarTreeRegistry } from "./car-tree-registry";
 import { cloneWithHooks } from "./brake-glow";
 import { perCarCopyOf } from "./car-pool-source";
 import { prepareCarSurfaceMaterial } from "./car-surface";
@@ -37,9 +38,6 @@ import { FarModel, farModelKey, isLampLens, lampOf, lensLevel } from "./car-far-
  * so the same ~660 instances are not packed and uploaded again for every pass.
  */
 
-/** How often a car is walked for meshes it added (a late model load) */
-const RESCAN_MS = 1000;
-
 /*
  * The far level's handover (car-far-lod.ts), by a car's length on its render target: from FAR_START_PX down to
  * FAR_FULL_PX both are drawn, the far level dithering in over the parts. `?carFar=0` turns it off, `?carFarPx=<px>`
@@ -69,7 +67,7 @@ interface Part {
 interface CarParts {
   parts: Part[];
   known: WeakSet<THREE.Object3D>;
-  nextScanMs: number;
+  lastRevision: number;
   /** This frame's instances: their buckets, the car's own materials and the matrices (16 floats each) */
   buckets: Bucket[];
   owns: (THREE.Material | null)[];
@@ -513,7 +511,10 @@ export class OpponentCarPool {
   /** The loading warm-up's parked rigs: every part of theirs drawn through the pool, hidden ones too (warmUp) */
   private warm: { root: THREE.Object3D; parts: CarParts }[] | null = null;
 
-  constructor() {
+  private readonly registry: CarTreeRegistry;
+
+  constructor(registry: CarTreeRegistry = carTreeRegistry) {
+    this.registry = registry;
     this.group.name = "OpponentCarPool";
     this.group.matrixAutoUpdate = false;
     opponentPools.set(this.group, this);
@@ -524,12 +525,12 @@ export class OpponentCarPool {
    * hidden parts included: the wheels' blur discs show only at speed, and their buckets were made (and their pipelines
    * built) by the first race frames that reached it. Their own meshes are left as they are.
    */
-  warmUp(roots: readonly THREE.Object3D[], nowMs: number): void {
+  warmUp(roots: readonly THREE.Object3D[], _nowMs = 0): void {
     // The lamps' patch on the pool's materials from the start where the cars take the lamps' light (otherwise it came
     // with the first race frame, after the warm-up, and every pooled part built again)
     if (carLampsInUse()) this.enableLamps();
     this.warm = roots.map((root) => {
-      const parts = this.partsOf(root, nowMs);
+      const parts = this.partsOf(root);
       // A copy of the car's values, its own count: the rig's own entry is the frame's (add)
       return { root, parts: { ...parts, plane: parts.plane.clone(), lamp: parts.lamp.clone(), center: new THREE.Vector3(), buckets: [], owns: [], lenses: [], matrices: new Float32Array(64 * 16), extras: new Float32Array(64 * EXTRA), count: 0 } };
     });
@@ -544,7 +545,7 @@ export class OpponentCarPool {
   private drawWarm(): void {
     for (const { root, parts } of this.warm ?? []) {
       parts.count = 0;
-      for (const p of this.partsOf(root, 0).parts) {
+      for (const p of this.partsOf(root).parts) {
         if (p.mask === 0 && !p.hidden) continue;
         const bucket = this.bucketFor(p);
         if (!bucket) continue;
@@ -607,7 +608,7 @@ export class OpponentCarPool {
    * shader warm-up wants both its own and the pool's programs).
    */
   add(root: THREE.Object3D, car: PoolCarValues, nowMs: number, hide = true): void {
-    const parts = this.partsOf(root, nowMs);
+    const parts = this.partsOf(root);
     parts.count = 0;
     parts.lenses.length = 0;
     parts.grime = car.grime ? car.grime.x : 0;
@@ -896,13 +897,13 @@ export class OpponentCarPool {
     p.hidden = false;
   }
 
-  private partsOf(root: THREE.Object3D, nowMs: number): CarParts {
+  private partsOf(root: THREE.Object3D): CarParts {
     let c = this.cars.get(root);
     if (!c) {
       c = {
         parts: [],
         known: new WeakSet(),
-        nextScanMs: 0,
+        lastRevision: -1,
         buckets: [],
         owns: [],
         lenses: [],
@@ -928,32 +929,33 @@ export class OpponentCarPool {
       };
       this.cars.set(root, c);
     }
-    if (nowMs >= c.nextScanMs) {
-      c.nextScanMs = nowMs + RESCAN_MS;
-      const cc = c;
-      root.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (cc.known.has(mesh) || !poolable(mesh)) return;
-        cc.known.add(mesh);
-        cc.parts.push({ mesh, mask: mesh.layers.mask, hidden: false, bucket: null, geometry: null, material: null, shared: null, layers: -1 });
-      });
+    const snap = this.registry.snapshot(root);
+    if (c.lastRevision !== snap.revision) {
+      c.lastRevision = snap.revision;
+      const meshes = snap.meshes;
+      for (let i = 0; i < meshes.length; i++) {
+        const mesh = meshes[i];
+        if (c.known.has(mesh) || !poolable(mesh)) continue;
+        c.known.add(mesh);
+        c.parts.push({ mesh, mask: mesh.layers.mask, hidden: false, bucket: null, geometry: null, material: null, shared: null, layers: -1 });
+      }
       // Meshes the rig dropped (a rebuilt model): give them their layers back and let them go
-      if (cc.parts.some((p) => p.mesh.parent === null || !isUnder(p.mesh, root))) {
-        cc.parts = cc.parts.filter((p) => {
+      if (c.parts.some((p) => p.mesh.parent === null || !isUnder(p.mesh, root))) {
+        c.parts = c.parts.filter((p) => {
           if (p.mesh.parent !== null && isUnder(p.mesh, root)) return true;
           this.restore(p);
-          cc.known.delete(p.mesh);
+          c.known.delete(p.mesh);
           return false;
         });
       }
       // Its far level follows its meshes: another set is another model
-      if (cc.meshes.length !== cc.parts.length || cc.parts.some((p, i) => p.mesh !== cc.meshes[i])) {
-        cc.meshes = cc.parts.map((p) => p.mesh);
-        const key = farModelKey(cc.meshes);
-        if (key !== cc.farKey) {
-          cc.far?.release(root);
-          cc.far = null;
-          cc.farKey = key;
+      if (c.meshes.length !== c.parts.length || c.parts.some((p, i) => p.mesh !== c.meshes[i])) {
+        c.meshes = c.parts.map((p) => p.mesh);
+        const key = farModelKey(c.meshes);
+        if (key !== c.farKey) {
+          c.far?.release(root);
+          c.far = null;
+          c.farKey = key;
         }
       }
     }
@@ -974,30 +976,47 @@ export class OpponentCarPool {
         return p.bucket;
       }
     }
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const shared: THREE.Material[] = [];
+    const mat = mesh.material;
     let vary: Vary = null;
-    for (const own of mats) {
-      const resolved = this.sharedFor(own);
-      if (!resolved) return null;
-      if (resolved.vary) {
-        // One varying material per mesh (a multi-material mesh with one is drawn per car)
-        if (vary || mats.length > 1) return null;
-        vary = resolved.vary;
+    let bucketMat: THREE.Material | THREE.Material[];
+    let matKey: string;
+    let singleShared: THREE.Material | null = null;
+    if (Array.isArray(mat)) {
+      const shared: THREE.Material[] = [];
+      let idKey = "";
+      for (let i = 0; i < mat.length; i++) {
+        const resolved = this.sharedFor(mat[i]);
+        if (!resolved) return null;
+        if (resolved.vary) {
+          // One varying material per mesh (a multi-material mesh with one is drawn per car)
+          if (vary || mat.length > 1) return null;
+          vary = resolved.vary;
+        }
+        shared.push(resolved.material);
+        idKey = i === 0 ? `${resolved.material.id}` : `${idKey},${resolved.material.id}`;
       }
-      shared.push(resolved.material);
+      bucketMat = shared;
+      matKey = idKey;
+      singleShared = shared.length === 1 ? shared[0] : null;
+    } else {
+      const resolved = this.sharedFor(mat);
+      if (!resolved) return null;
+      vary = resolved.vary;
+      bucketMat = resolved.material;
+      matKey = `${resolved.material.id}`;
+      singleShared = resolved.material;
     }
-    const key = `${mesh.geometry.id}|${shared.map((m) => m.id).join(",")}|${p.mask}|${mesh.castShadow ? 1 : 0}${mesh.receiveShadow ? 1 : 0}|${mesh.renderOrder}`;
+    const key = `${mesh.geometry.id}|${matKey}|${p.mask}|${mesh.castShadow ? 1 : 0}${mesh.receiveShadow ? 1 : 0}|${mesh.renderOrder}`;
     let bucket = this.buckets.get(key);
     if (!bucket) {
-      bucket = new Bucket(this.group, mesh.geometry, Array.isArray(mesh.material) ? shared : shared[0], vary, p.mask, mesh.castShadow, mesh.receiveShadow, mesh.renderOrder);
+      bucket = new Bucket(this.group, mesh.geometry, bucketMat, vary, p.mask, mesh.castShadow, mesh.receiveShadow, mesh.renderOrder);
       this.buckets.set(key, bucket);
       this.structure++;
     }
     p.bucket = bucket;
     p.geometry = mesh.geometry;
     p.material = mesh.material;
-    p.shared = shared.length === 1 ? shared[0] : null;
+    p.shared = singleShared;
     p.layers = p.mask;
     return bucket;
   }
@@ -1096,8 +1115,15 @@ function poolable(mesh: THREE.Mesh): boolean {
   if ((mesh as unknown as { isBatchedMesh?: boolean }).isBatchedMesh) return false;
   const g = mesh.geometry;
   if (!g || !g.attributes.position || Object.keys(g.morphAttributes).length > 0) return false;
-  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  for (const m of mats) if (!m || (m as unknown as { isShaderMaterial?: boolean }).isShaderMaterial) return false;
+  const mat = mesh.material;
+  if (Array.isArray(mat)) {
+    for (let i = 0; i < mat.length; i++) {
+      const m = mat[i];
+      if (!m || (m as unknown as { isShaderMaterial?: boolean }).isShaderMaterial) return false;
+    }
+  } else if (!mat || (mat as unknown as { isShaderMaterial?: boolean }).isShaderMaterial) {
+    return false;
+  }
   return true;
 }
 

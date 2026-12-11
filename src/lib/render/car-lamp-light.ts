@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { carTreeRegistry } from "./car-tree-registry";
 import { patchShader, type ShaderPatch } from "./shader-patch";
 import { markDraw, newDrawMark, sameMaterialBound } from "./draw-mark";
 import { leverOptIn } from "./shader-levers";
@@ -101,11 +102,9 @@ interface CarState {
   light: THREE.Color;
   lit: boolean;
   hooked: WeakSet<THREE.Object3D>;
-  nextScanMs: number;
+  lastRevision: number;
 }
 
-/** How often a car is walked for meshes its model added since (a late model load, a level of detail) */
-const RESCAN_MS = 1000;
 /** Below this the light is left out (black): no upload per draw for a car in the dark */
 const MIN_LIGHT = 0.004;
 
@@ -201,30 +200,35 @@ function hookLamps(mesh: THREE.Mesh, state: CarState): void {
  * The first call walks the car and patches its materials (a shader compile each): make it early, while loading
  * (`prepareCarForLamps`), not when the car first drives under a lamp.
  */
-export function lightCarByLamps(root: THREE.Object3D, light: THREE.Color, nowMs: number): void {
+export function lightCarByLamps(root: THREE.Object3D, light: THREE.Color, _nowMs?: number): void {
   lampsUsed = true;
   let state = cars.get(root);
   if (!state) {
-    state = { root, light: new THREE.Color(0, 0, 0), lit: false, hooked: new WeakSet(), nextScanMs: 0 };
+    state = { root, light: new THREE.Color(0, 0, 0), lit: false, hooked: new WeakSet(), lastRevision: -1 };
     cars.set(root, state);
   }
   const lit = Math.max(light.r, light.g, light.b) >= MIN_LIGHT;
   state.lit = lit;
   if (lit) state.light.copy(light);
-  if (nowMs < state.nextScanMs) return;
-  state.nextScanMs = nowMs + RESCAN_MS;
-  const s = state;
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
+  const snap = carTreeRegistry.snapshot(root);
+  if (state.lastRevision === snap.revision) return;
+  state.lastRevision = snap.revision;
+  const meshes = snap.meshes;
+  for (let i = 0; i < meshes.length; i++) {
+    const mesh = meshes[i];
     // a livery or a late model load brings new materials: patch those too (already patched ones are kept)
+    const mat = mesh.material;
     let any = false;
-    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (uniformFor(mat)) any = true;
-    if (any && !s.hooked.has(mesh)) {
-      s.hooked.add(mesh);
-      hook(mesh, s);
+    if (Array.isArray(mat)) {
+      for (let j = 0; j < mat.length; j++) if (mat[j] && uniformFor(mat[j])) any = true;
+    } else if (mat && uniformFor(mat)) {
+      any = true;
     }
-  });
+    if (any && !state.hooked.has(mesh)) {
+      state.hooked.add(mesh);
+      hook(mesh, state);
+    }
+  }
 }
 
 const BLACK = new THREE.Color(0, 0, 0);
@@ -247,8 +251,5 @@ export function prepareLampMaterial(mat: THREE.Material): void {
 
 /** Patches a car's materials for lamp light now (in the dark), so the shader compiles happen while loading */
 export function prepareCarForLamps(root: THREE.Object3D): void {
-  lightCarByLamps(root, BLACK, Number.MAX_VALUE);
-  const state = cars.get(root);
-  // the next frame's call walks it again (a model that was still loading)
-  if (state) state.nextScanMs = 0;
+  lightCarByLamps(root, BLACK);
 }

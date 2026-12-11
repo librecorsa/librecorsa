@@ -22,6 +22,7 @@ import type {
 import { evalBlinkGate, evaluateExtSignal, extNodeNameKeys, stepLagValue, type SignalEvalOptions } from "./car-ext-signals";
 import { toPhysical } from "./to-physical";
 import { cabinBacklightFor } from "./cabin-backlight";
+import { markCarDirty } from "./car-tree-registry";
 
 /** Maximum emissive intensity written to MeshStandardMaterial to avoid tone-mapping blowouts */
 export const MAX_EXT_EMISSIVE_INTENSITY = 16;
@@ -552,6 +553,7 @@ export class CarExtLights {
       if (managed.owned) {
         if (slot.index === null) {
           slot.mesh.material = managed.mat;
+          markCarDirty(slot.mesh);
         } else {
           let arr = pendingArrayReplacements.get(slot.mesh);
           if (!arr) {
@@ -570,6 +572,7 @@ export class CarExtLights {
     }
     for (const [mesh, arr] of pendingArrayReplacements) {
       mesh.material = arr;
+      markCarDirty(mesh);
     }
 
     const collectManaged = (matched: readonly ScannedSlot[]): ManagedEmissiveMat[] => {
@@ -1009,11 +1012,15 @@ export class CarExtLights {
     for (let i = 0; i < this.replacedSlots.length; i++) {
       const slot = this.replacedSlots[i];
       if (slot.index === null) {
-        if (slot.mesh.material === slot.clone) slot.mesh.material = slot.original;
+        if (slot.mesh.material === slot.clone) {
+          slot.mesh.material = slot.original;
+          markCarDirty(slot.mesh);
+        }
       } else if (Array.isArray(slot.mesh.material) && slot.mesh.material[slot.index] === slot.clone) {
         const restored = slot.mesh.material.slice();
         restored[slot.index] = slot.original;
         slot.mesh.material = restored;
+        markCarDirty(slot.mesh);
       }
     }
     this.replacedSlots.length = 0;

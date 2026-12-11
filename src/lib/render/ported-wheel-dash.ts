@@ -10,6 +10,7 @@ import {
 } from "./gt3-dash-display";
 import { LazyDashScreen } from "./simhub-dash/lazy-screen";
 import { cabinBacklight } from "./cabin-backlight";
+import { markCarDirty } from "./car-tree-registry";
 
 /** One shift light: its node under `STEER`, the rpm it comes on at and its colour (0..1 RGB) */
 interface RevLed {
@@ -162,7 +163,10 @@ export class PortedWheelDash {
         mat.emissiveIntensity = 0;
         mat.emissiveMap = null;
         const originals = meshes.map((m) => m.material as THREE.Material);
-        for (const m of meshes) m.material = mat;
+        for (const m of meshes) {
+          m.material = mat;
+          markCarDirty(m);
+        }
         this.leds.push({ led, meshes, originals, mat });
       }
     }
@@ -191,7 +195,10 @@ export class PortedWheelDash {
     for (const h of this.hiddenOverlays) h.mesh.visible = h.visible;
     this.hiddenOverlays.length = 0;
     for (const { meshes, originals, mat } of this.leds) {
-      meshes.forEach((m, i) => (m.material = originals[i]));
+      meshes.forEach((m, i) => {
+        m.material = originals[i];
+        markCarDirty(m);
+      });
       mat.dispose();
     }
     this.leds.length = 0;

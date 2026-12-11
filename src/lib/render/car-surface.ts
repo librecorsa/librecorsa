@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { carTreeRegistry, type CarTreeSnapshot } from "./car-tree-registry";
 import { markDraw, newDrawMark, sameMaterialBound } from "./draw-mark";
 import { applyNodePatch, nodePatchesActive } from "./node-patches";
 import { leverOn, leverOptIn } from "./shader-levers";
@@ -71,7 +72,7 @@ interface CarSurfaceState {
   groundY: number | null;
   aiTyreDirt: number;
   hooked: WeakSet<THREE.Mesh>;
-  nextScanMs: number;
+  lastRevision: number;
   /** Set this frame: a dirty car's draws set their values */
   dirty: boolean;
 }
@@ -96,8 +97,6 @@ const PATCHED_FN = Symbol("lcCarSurface");
 const ZERO4 = new THREE.Vector4(0, 0, 0, 0);
 /** Pixels whose beads or flakes come to nothing skip working them out (shader-levers.ts `carpbr`) */
 const LEVER_CARPBR = leverOn("carpbr");
-
-const RESCAN_MS = 1500;
 
 /** Materials a car never gets dirty, nor needs a finish patch on: the cabin, the driver and lit or screen parts */
 const SKIP_NAME = /(?:^|[^a-z])int_|interior|cockpit|seat|belt|harness|cintur|^drv_|driver|helmet|visor|suit|glove|lcd|display|screen|dash|(?:^|[^a-z])led|lamp|light|lens|mirror|shadow/i;
@@ -563,7 +562,7 @@ function stateOf(root: THREE.Object3D): CarSurfaceState {
       groundY: null,
       aiTyreDirt: 0,
       hooked: new WeakSet(),
-      nextScanMs: 0,
+      lastRevision: -1,
       dirty: false,
     };
     cars.set(root, s);
@@ -576,43 +575,58 @@ const _meshBox = new THREE.Box3();
 const _inv = new THREE.Matrix4();
 const _rel = new THREE.Matrix4();
 
-/** Patches a car's materials (new ones too: a livery or a late model load brings its own) and hooks its meshes */
-function scan(root: THREE.Object3D, s: CarSurfaceState): void {
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    if (SKIP_MESH.test(mesh.name)) {
-      // the driver is never dirty: hooked clean where it shares a patched material with the car (uniforms lever),
-      // so a draw of it between the body's sets that material's values as the old reset after each draw did
-      if (leverOptIn("uniforms") && !s.hooked.has(mesh) && (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => materialUniforms.has(m))) {
-        s.hooked.add(mesh);
-        hook(mesh, s, true);
-      }
-      return;
-    }
-    let any = false;
-    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-      const kind = kindOf(mat);
-      if (!kind) continue;
-      if (!patched.has(mat) || !(mat.onBeforeCompile as { [PATCHED_FN]?: boolean })[PATCHED_FN]) patchMaterial(mat, kind);
-      if (kind !== "glass") any = true;
-    }
-    if (any && !s.hooked.has(mesh)) {
-      s.hooked.add(mesh);
-      hook(mesh, s);
-    }
-  });
-  // Its lowest point (the tyres' contact) in the root's frame, once the model is in
+function hasAnySurfaceUniform(mat: THREE.Material | THREE.Material[] | null | undefined): boolean {
+  if (Array.isArray(mat)) {
+    for (let i = 0; i < mat.length; i++) if (materialUniforms.has(mat[i])) return true;
+    return false;
+  }
+  return mat ? materialUniforms.has(mat) : false;
+}
+
+function patchMeshMaterial(mat: THREE.Material | null | undefined): boolean {
+  if (!mat) return false;
+  const kind = kindOf(mat);
+  if (!kind) return false;
+  if (!patched.has(mat) || !(mat.onBeforeCompile as { [PATCHED_FN]?: boolean })[PATCHED_FN]) patchMaterial(mat, kind);
+  return kind !== "glass";
+}
+
+/** Patches a car's materials (new ones too: a livery or a late model load brings its own), hooks its meshes, and computes groundY in a single pass */
+function scan(root: THREE.Object3D, s: CarSurfaceState, snap: CarTreeSnapshot): void {
   const box = _box.makeEmpty();
   root.updateWorldMatrix(true, true);
   _inv.copy(root.matrixWorld).invert();
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.geometry || !mesh.visible) return;
-    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-    const b = mesh.geometry.boundingBox;
-    if (b && !b.isEmpty()) box.union(_meshBox.copy(b).applyMatrix4(_rel.multiplyMatrices(_inv, mesh.matrixWorld)));
-  });
+  const meshes = snap.meshes;
+  const uniformsLever = leverOptIn("uniforms");
+  for (let i = 0; i < meshes.length; i++) {
+    const mesh = meshes[i];
+    if (SKIP_MESH.test(mesh.name)) {
+      // the driver is never dirty: hooked clean where it shares a patched material with the car (uniforms lever),
+      // so a draw of it between the body's sets that material's values as the old reset after each draw did
+      if (uniformsLever && !s.hooked.has(mesh) && hasAnySurfaceUniform(mesh.material)) {
+        s.hooked.add(mesh);
+        hook(mesh, s, true);
+      }
+    } else {
+      const mat = mesh.material;
+      let any = false;
+      if (Array.isArray(mat)) {
+        for (let j = 0; j < mat.length; j++) if (patchMeshMaterial(mat[j])) any = true;
+      } else if (patchMeshMaterial(mat)) {
+        any = true;
+      }
+      if (any && !s.hooked.has(mesh)) {
+        s.hooked.add(mesh);
+        hook(mesh, s);
+      }
+    }
+    // Its lowest point (the tyres' contact) in the root's frame, once the model is in
+    if (mesh.geometry && mesh.visible) {
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      const b = mesh.geometry.boundingBox;
+      if (b && !b.isEmpty()) box.union(_meshBox.copy(b).applyMatrix4(_rel.multiplyMatrices(_inv, mesh.matrixWorld)));
+    }
+  }
   if (!box.isEmpty()) s.groundY = box.min.y;
 }
 
@@ -657,11 +671,14 @@ const _p = new THREE.Vector3();
  * Steps a car's dirt from what it ran over and sets its values for this frame's draws. Call each frame for every car
  * (`root`: its rig's root). Visual only: reads the telemetry, changes nothing in it.
  */
-export function updateCarSurface(root: THREE.Object3D, input: CarSurfaceInput, dt: number, nowMs: number): void {
+export function updateCarSurface(root: THREE.Object3D, input: CarSurfaceInput, dt: number, _nowMs?: number): void {
   const s = stateOf(root);
-  if (nowMs >= s.nextScanMs) {
-    s.nextScanMs = nowMs + RESCAN_MS;
-    if (detailOn) scan(root, s);
+  if (detailOn) {
+    const snap = carTreeRegistry.snapshot(root);
+    if (s.lastRevision !== snap.revision) {
+      s.lastRevision = snap.revision;
+      scan(root, s, snap);
+    }
   }
   const step = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.25) : 0;
   let tyreDirt = 0;
@@ -697,11 +714,14 @@ export function updateCarSurface(root: THREE.Object3D, input: CarSurfaceInput, d
   }
 }
 
-/** Patches a car's materials for the dirt now (the frames' scan does it within a second otherwise) */
+/** Patches a car's materials for the dirt now */
 export function prepareCarSurfaceNow(root: THREE.Object3D): void {
   if (!detailOn) return;
   const s = stateOf(root);
-  scan(root, s);
+  const snap = carTreeRegistry.snapshot(root);
+  if (s.lastRevision === snap.revision) return;
+  s.lastRevision = snap.revision;
+  scan(root, s, snap);
 }
 
 /** Cleans a car (a restarted run starts from a clean car) */

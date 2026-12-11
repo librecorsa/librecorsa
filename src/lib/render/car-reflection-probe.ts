@@ -7,6 +7,7 @@ import { ProbeReach } from "./probe-reach";
 import type { NodeSkyKit } from "./golden-hour-environment";
 import { darkenForOffscreen } from "./offscreen-lights";
 import { probeEnvIntensityFor } from "./probe-env-gain";
+import { carTreeRegistry, type CarTreeRegistry } from "./car-tree-registry";
 
 /**
  * Live reflections for the cars: a cube camera that rides above the player's car and films the world around it (track,
@@ -42,6 +43,8 @@ export interface CarReflectionProbeOptions {
    * own (built once on a first visit, not once per sample count); the faces come out antialiased
    */
   msaaFaces?: boolean;
+  /** Optional CarTreeRegistry instance (defaults to the shared carTreeRegistry). */
+  registry?: CarTreeRegistry;
 }
 
 /** Copies a filmed face (the 4x target's resolved texture) into the cube's face, texel for texel */
@@ -113,6 +116,10 @@ export class CarReflectionProbe {
   private quality: ReflectionQuality = "high";
   /** Car roots whose materials take the probe (the player's car, the opponents) */
   private readonly roots = new Set<THREE.Object3D>();
+  private readonly rootRevisions = new Map<THREE.Object3D, number>();
+  private readonly registry: CarTreeRegistry;
+  private lastAppliedTex: THREE.Texture | null = null;
+  private lastAppliedIntensity = Number.NaN;
   private readonly assigned = new WeakSet<THREE.Material>();
   private primed = false;
   /** The visible sky's sun-disc switch: hidden while the probe films (as the sky's own environment bake does) */
@@ -138,6 +145,7 @@ export class CarReflectionProbe {
     options?: CarReflectionProbeOptions
   ) {
     this.isMobile = options?.mobile ?? mobileClassGpu();
+    this.registry = options?.registry ?? carTreeRegistry;
     this.highStride = options?.gpu ? 1 : 2;
     this.msaaFaces = !options?.gpu && options?.msaaFaces === true;
     this.faceSize = this.isMobile ? CUBE_SIZE_MOBILE : CUBE_SIZE;
@@ -222,14 +230,18 @@ export class CarReflectionProbe {
     const wasOff = this.quality === "off";
     this.quality = quality;
     // Off: hand the cars back to the sky's environment map
-    if (quality === "off") this.applyTo(null);
+    if (quality === "off") this.syncMaterials(null, 1);
     // Back on: the map from before is stale, so the next update films all six faces and hands the cars the new one
     else if (wasOff) this.primed = false;
   }
 
-  /** A car whose materials should reflect the probe (call again after its model swaps in: new materials are caught) */
+  /** A car whose materials should reflect the probe */
   track(root: THREE.Object3D): void {
-    this.roots.add(root);
+    if (!this.roots.has(root)) {
+      this.roots.add(root);
+      this.rootRevisions.set(root, -1);
+    }
+    this.registry.track(root);
   }
 
   /**
@@ -239,11 +251,12 @@ export class CarReflectionProbe {
    */
   applyNow(envIntensity: number): void {
     const tex = this.texture;
-    if (tex) this.applyTo(tex, envIntensity * PROBE_INTENSITY);
+    if (tex) this.syncMaterials(tex, envIntensity * PROBE_INTENSITY);
   }
 
   untrack(root: THREE.Object3D): void {
     this.roots.delete(root);
+    this.rootRevisions.delete(root);
   }
 
   /** The tracked roots whose materials receive the probe's reflection map (the player car and opponents/FX) */
@@ -299,13 +312,22 @@ export class CarReflectionProbe {
     const stride = this.isMobile ? (this.quality === "medium" ? 4 : 2) : this.quality === "medium" ? 3 : this.highStride;
     if (this.primed) {
       if (nowMs === undefined) {
-        if (this.frame % stride !== 0) return;
+        if (this.frame % stride !== 0) {
+          this.syncMaterials(this.texture, envIntensity * PROBE_INTENSITY);
+          return;
+        }
       } else {
         // Never more often than every `stride` frames (the rate before the time pacing, on a slow machine)
-        if (++this.framesSinceStep < stride) return;
+        if (++this.framesSinceStep < stride) {
+          this.syncMaterials(this.texture, envIntensity * PROBE_INTENSITY);
+          return;
+        }
         // Moving off: back to the full rate at once, not after the slow turn
         if (this.still && (carPos.x - this.turnFrom.x) ** 2 + (carPos.z - this.turnFrom.z) ** 2 > STILL_M * STILL_M) this.still = false;
-        if (!this.pacer.due(nowMs, (this.still ? STILL_STEP_MS : STEP_MS) * stride)) return;
+        if (!this.pacer.due(nowMs, (this.still ? STILL_STEP_MS : STEP_MS) * stride)) {
+          this.syncMaterials(this.texture, envIntensity * PROBE_INTENSITY);
+          return;
+        }
         this.framesSinceStep = 0;
       }
     }
@@ -404,8 +426,8 @@ export class CarReflectionProbe {
       if (hide) hide.visible = hidden;
       undark?.();
     }
-    // New materials (a model that swapped in, a new opponent) are caught within half a second
-    if (filtered || this.frame % 30 === 0) this.applyTo(this.envTarget?.texture ?? null, envIntensity * PROBE_INTENSITY);
+    // Apply envMap on texture or car revision changes, and envMapIntensity from cached materials only when intensity changes
+    this.syncMaterials(this.texture, envIntensity * PROBE_INTENSITY);
   }
 
   private filter(): void {
@@ -416,16 +438,20 @@ export class CarReflectionProbe {
     );
   }
 
-  /** Sets (or clears, with null) the reflection map on every car material; cheap when nothing changed */
-  private applyTo(tex: THREE.Texture | null, intensity = 1): void {
+  /**
+   * Updates `envMap` on cached car materials only when the probe texture or a tracked root's revision changes,
+   * and updates `envMapIntensity` from the cached material set only when `intensity` changes.
+   */
+  private syncMaterials(tex: THREE.Texture | null, intensity = 1): void {
+    const texChanged = tex !== this.lastAppliedTex;
+    const intensityChanged = tex !== null && intensity !== this.lastAppliedIntensity;
     for (const root of this.roots) {
-      root.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const m of mats) {
-          const std = m as THREE.MeshStandardMaterial;
-          if (!std.isMeshStandardMaterial) continue;
+      const snap = this.registry.snapshot(root);
+      const revChanged = this.rootRevisions.get(root) !== snap.revision;
+      if (texChanged || revChanged) {
+        const mats = snap.standardMaterials;
+        for (let i = 0; i < mats.length; i++) {
+          const std = mats[i];
           if (std.envMap !== tex) {
             // Owned maps (a mirror's, a material's own) are left alone
             if (std.envMap && !this.assigned.has(std)) continue;
@@ -436,13 +462,25 @@ export class CarReflectionProbe {
           }
           if (tex) std.envMapIntensity = probeEnvIntensityFor(std, intensity);
         }
-      });
+        this.rootRevisions.set(root, snap.revision);
+      } else if (intensityChanged) {
+        const mats = snap.standardMaterials;
+        for (let i = 0; i < mats.length; i++) {
+          const std = mats[i];
+          if (std.envMap === tex) std.envMapIntensity = probeEnvIntensityFor(std, intensity);
+        }
+      }
     }
+    this.lastAppliedTex = tex;
+    this.lastAppliedIntensity = tex !== null ? intensity : Number.NaN;
   }
 
   dispose(): void {
-    this.applyTo(null);
+    this.syncMaterials(null, 1);
     this.roots.clear();
+    this.rootRevisions.clear();
+    this.lastAppliedTex = null;
+    this.lastAppliedIntensity = Number.NaN;
     this.cubeTarget.dispose();
     this.envTarget?.dispose();
     this.pmrem.dispose();

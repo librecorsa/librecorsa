@@ -227,7 +227,7 @@ import type { WebGPUPostFx } from "@/lib/render/webgpu/post";
 import { compileBusy, compileIdle, compileProgress, compileRunning, compileWaiting, frameDrawsBeside, precompile, setCompilePaused, targetMrt } from "@/lib/render/compile-queue";
 import { opponentPoolsUnder } from "@/lib/render/opponent-instanced-pool";
 import { resolveMaxVisibleCars } from "@/lib/render/visible-cars";
-import { perCarCopiesMade } from "@/lib/render/car-pool-source";
+import { carTreeRegistry } from "@/lib/render/car-tree-registry";
 import { carFxPoolsUnder } from "@/lib/render/car-fx-pool";
 import { afterPaint, compileDrawn, compileShadowCasters, compileView, compilingDrawn, firstUsesAhead, hasParallelCompile, pipelinesBesideLinks, standInTarget, type LinkingProgram } from "@/lib/render/compile-slices";
 import { createBarePostFx } from "@/lib/render/bare-post";
@@ -2819,35 +2819,29 @@ export class DriveSession {
      * The cars take the grid's fill, lamps and bounce (their reflections are the live probe's). The patch changes a
      * material's shader, so it has to land before the material's first compile, or the material compiles twice (on
      * WebGPU, a car material's build is tens of ms, eleven opponents' worth at a race start): the cars are patched when
-     * the grid is made, before the loading warm-up compiles them, and in the frame a car's tree gains a child (an
-     * opponent, a model that swapped in), before it draws. A slow sweep catches a material swapped in place.
+     * the grid is made, before the loading warm-up compiles them, and in the frame a car's tree changes (tracked via
+     * `carTreeRegistry`), before it draws.
      */
-    const carTreesWatched = new WeakSet<THREE.Object3D>();
-    let carTreesChanged = true;
     /** The warm-up's stand-in model box (compileForComposer), under a parked rig while it compiles */
     let warmPlaceholder: THREE.Mesh | null = null;
-    /** perCarCopiesMade() when the cars were last settled */
-    let settledCopies = -1;
-    const onCarChild = () => {
-      carTreesChanged = true;
-    };
-    const patchCarsForProbes = (why: string) => {
+    /** Last carTreeRegistry revision patched for the current probeGrid, per root */
+    const probePatchedRev = new Map<THREE.Object3D, number>();
+    const patchCarsForProbes = (why: string, force = false) => {
       const grid = probeGrid;
       if (!grid) return;
-      carTreesChanged = false;
-      grid.timing.carSweeps++;
       let patched = 0;
+      let swept = false;
       for (const carRoot of [carRig.root, visualFx.group]) {
-        carRoot.traverse((obj) => {
-          if (!carTreesWatched.has(obj)) {
-            carTreesWatched.add(obj);
-            obj.addEventListener("childadded", onCarChild);
-          }
-          const mesh = obj as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (installProbeGrid(m, grid.uniforms, true)) patched++;
-        });
+        const snap = carTreeRegistry.snapshot(carRoot);
+        if (!force && probePatchedRev.get(carRoot) === snap.revision) continue;
+        probePatchedRev.set(carRoot, snap.revision);
+        swept = true;
+        const mats = snap.standardMaterials;
+        for (let i = 0; i < mats.length; i++) {
+          if (installProbeGrid(mats[i], grid.uniforms, true)) patched++;
+        }
       }
+      if (swept) grid.timing.carSweeps++;
       if (patched > 0 && profiling) console.info(`[probes] ${patched} car materials patched (${why})`);
     };
     /** The cars take the circuit lamps' light (their materials are patched for it): set up as the warm-up does */
@@ -2860,30 +2854,21 @@ export class DriveSession {
       if (lamps && !carLampsBeforeGrid) for (const r of roots) prepareCarForLamps(r);
     };
     /**
-     * A car raced from the grid (a rig built or handed out, a model attached, a per-car copy of a material made) takes
-     * its patches in the frame it changes, before it draws, in the warm-up's order: its lamps' copies, the dirt, then
-     * the grid and the lamps' light in the order the circuit's own cars took them (patchCarsInOrder). Left to the frames, each came with its own scan (the dirt's each second, the lamps' each
-     * second, the grid's every 30 frames) in whatever order they fell, and each order is a program of its own: the
-     * warm-up's were not the race's, and the cars built theirs in the first laps. The parked rigs (the warm-up's, a
-     * car's spare look) too: the grid's sweep below reaches them as well, and before their dirt it put its patch first
+     * A car raced from the grid (a rig built or handed out, a model attached, a per-car copy of a material made, or an
+     * in-place material swap) takes its patches in the frame it changes, before it draws, in the warm-up's order:
+     * its lamps' copies, the dirt, then the grid and the lamps' light in the order the circuit's own cars took them
+     * (patchCarsInOrder).
      */
     const settleCars = (why: string) => {
-      carTreesChanged = false;
-      settledCopies = perCarCopiesMade();
       const roots: THREE.Object3D[] = [];
       visualFx.forEachRacingRigRoot((r) => roots.push(r));
-      for (const carRoot of [carRig.root, visualFx.group]) {
-        carRoot.traverse((obj) => {
-          if (carTreesWatched.has(obj)) return;
-          carTreesWatched.add(obj);
-          obj.addEventListener("childadded", onCarChild);
-        });
-      }
       for (const r of roots) prepareHeadlightMaterialsUnder(r);
       for (const r of roots) prepareCarSurfaceNow(r);
       // the player's car too: its lamps' copies made in the race (a car extension's headlights remade) took the grid's
       // patch here and the lamps' light a frame later, an order the warm-up never built
       patchCarsInOrder(why, [carRig.root, ...roots]);
+      // Clear any remaining dirty non-racing roots (e.g. a ghost rig) so hasDirty() returns false on steady-state frames
+      carTreeRegistry.refreshDirty();
     };
     const buildProbeGrid = (root: THREE.Object3D) => {
       const q = settings.graphics.quality;
@@ -2918,7 +2903,8 @@ export class DriveSession {
           installProbeGrid(m, grid.uniforms);
         }
       });
-      patchCarsForProbes("grid made");
+      probePatchedRev.clear();
+      patchCarsForProbes("grid made", true);
       const groundHit = createGroundHit();
       const query = physics.groundQuery;
       const groundAt = (x: number, z: number, nearY: number) => (query?.query(x, z, nearY + 6, groundHit) ? groundHit.height : null);
@@ -3148,6 +3134,7 @@ export class DriveSession {
             );
       rig.setLivery(livery);
       rig.setTireCompound(physics.tireCompound);
+      carTreeRegistry.track(rig.root);
       reflectionProbe.track(rig.root);
       addContactShadow(rig.root, def.physics);
       scene.add(rig.root);
@@ -3351,6 +3338,8 @@ export class DriveSession {
       portedDash = null;
       dropHeadlights(carHeadlights);
       reflectionProbe.untrack(carRig.root);
+      carTreeRegistry.untrack(carRig.root);
+      probePatchedRev.delete(carRig.root);
       carRig.dispose();
       // Free the old car's GPU memory: switching cars otherwise stacks every model's textures on the GPU
       disposeTree(carRig.root);
@@ -3569,6 +3558,7 @@ export class DriveSession {
       visualFx.syncFxPool(cam, (target as unknown as THREE.RenderTarget | null)?.height ?? (renderer as { domElement?: HTMLCanvasElement }).domElement?.height ?? 0);
     };
     // The opponents and the ghost reflect the world too
+    carTreeRegistry.track(visualFx.group);
     reflectionProbe.track(visualFx.group);
     void visualFx.prewarm(carPhysics(carIdNow));
     // One connection for the page: it survives a circuit switch (which remounts this component)
@@ -10085,7 +10075,7 @@ export class DriveSession {
         // (a switch up to High or Ultra mid-session builds it then)
         if (!probeGrid && trackRoot && probeCarSweep++ % 60 === 0) buildProbeGrid(trackRoot);
         // The cars' new materials, before they draw (settleCars)
-        if (carTreesChanged || perCarCopiesMade() !== settledCopies) settleCars("car added");
+        if (carTreeRegistry.hasDirty()) settleCars("car added");
         if (probeGrid) {
           probeGrid.setEnabled(probesOn());
           probeGrid.update(drawDtS, env.sunLight);
@@ -10095,8 +10085,6 @@ export class DriveSession {
             followProbeSun = null;
             follow();
           }
-          // A material swapped in place (settleCars takes new cars and copies)
-          if (++probeCarSweep % 30 === 0) patchCarsForProbes("sweep");
         }
         const headlights = resolveHeadlightStates(headlightMode, skyConditions.elevationDeg, wx.rainIntensity);
         // Onboard views (cockpit, dash, nose, shoulder, T-cam) sit on/behind the nose; hide the player's own front flares
@@ -10816,6 +10804,9 @@ export class DriveSession {
       // The wet road's probe uniform is shared module state: it must not hand this renderer's map to the next session
       setWetRoadProbe(null, scene.position, 0);
       reflectionProbe.dispose();
+      carTreeRegistry.untrack(carRig.root);
+      carTreeRegistry.untrack(visualFx.group);
+      probePatchedRev.clear();
       floodLights?.dispose();
       venueNight?.dispose();
       probeGrid?.dispose();

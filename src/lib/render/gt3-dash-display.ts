@@ -5,6 +5,7 @@ import { backlit, backlitColor } from "./cabin-backlight";
 import type { GlassPatch } from "./wing-mirrors";
 import { perLanguage } from "@/lib/per-language";
 import { text as tx, upperText } from "@/lib/text";
+import { markCarDirty } from "./car-tree-registry";
 
 /** In-car dash banner labels, once per language (the dash is drawn every frame) */
 const dashWords = perLanguage(() => ({
@@ -645,10 +646,12 @@ function evoSurface(root: THREE.Object3D): Surface | null {
     attach: (material) => {
       mesh.geometry = geometry;
       mesh.material = material;
+      markCarDirty(mesh);
     },
     detach: () => {
       mesh.geometry = originalGeometry;
       mesh.material = base;
+      markCarDirty(mesh);
     },
   };
 }
@@ -710,10 +713,12 @@ function lcGt3Surface(root: THREE.Object3D): Surface | null {
     attach: (material) => {
       mesh.geometry = geometry;
       mesh.material = material;
+      markCarDirty(mesh);
     },
     detach: () => {
       mesh.geometry = originalGeometry;
       mesh.material = base;
+      markCarDirty(mesh);
     },
   };
 }
@@ -736,10 +741,12 @@ export function lmdhSurface(steer: THREE.Object3D): Surface | null {
       material.name = "wheel_display";
       mesh.geometry = geometry;
       mesh.material = material;
+      markCarDirty(mesh);
     },
     detach: () => {
       mesh.geometry = originalGeometry;
       mesh.material = base;
+      markCarDirty(mesh);
     },
   };
 }
@@ -958,6 +965,7 @@ class ShiftLights {
     this.unlit = backlitColor(this.material, new THREE.Color(1, 1, 1));
     mesh.geometry = geometry;
     mesh.material = this.material;
+    markCarDirty(mesh);
     this.paint(0, false);
   }
 
@@ -977,6 +985,7 @@ class ShiftLights {
   dispose(): void {
     this.mesh.geometry = this.originalGeometry;
     this.mesh.material = this.originalMaterial;
+    markCarDirty(this.mesh);
     this.unlit();
     this.geometry.dispose();
     this.material.dispose();

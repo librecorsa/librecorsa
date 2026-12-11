@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { markCarDirty } from "./car-tree-registry";
 
 /*
  * Wheels at speed. A wheel turns about 200° per frame at 250 km/h, so its spokes strobe: they stand still, crawl or
@@ -140,6 +141,7 @@ export function attachWheelBlur(
         return c;
       });
       mesh.material = Array.isArray(mesh.material) ? own : own[0];
+      markCarDirty(mesh);
     });
   } else {
     // The rim's extent in the spin group's frame: its radius (under the tyre's bead) and its outer face

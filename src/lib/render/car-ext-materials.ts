@@ -20,6 +20,7 @@ import type {
 import { evaluateExtSignal, extNodeNameKeys, stepLagValue } from "./car-ext-signals";
 import { patchShader, type ShaderPatch } from "./shader-patch";
 import { toPhysical } from "./to-physical";
+import { markCarDirty } from "./car-tree-registry";
 
 // ---------------------------------------------------------------------------
 // Utility helpers
@@ -541,6 +542,7 @@ export class CarExtMaterials {
     } else if (Array.isArray(mesh.material)) {
       mesh.material[slot] = replacement;
     }
+    markCarDirty(mesh);
   }
 
   private getOrCreateFxMaterial(
@@ -1548,6 +1550,7 @@ export class CarExtMaterials {
     // Restore original mesh material slots
     for (const [mesh, orig] of this.origMeshMaterials) {
       mesh.material = orig;
+      markCarDirty(mesh);
     }
     this.origMeshMaterials.clear();
 

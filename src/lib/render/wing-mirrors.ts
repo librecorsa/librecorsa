@@ -9,6 +9,7 @@ import { darkenForOffscreen } from "./offscreen-lights";
 import { hasParallelCompile } from "./compile-slices";
 import type { ExtMirrorConfigEntry } from "./car-ext-fx-types";
 import { resolveMirrorOverride } from "./car-ext-displays";
+import { markCarDirty } from "./car-tree-registry";
 
 /**
  * Wing mirrors for the LC26 GLB (`mirror_1` = left, +X; `mirror_2` = right, -X).
@@ -348,10 +349,12 @@ export class WingMirrors {
   showLiveForWarmUp(): () => void {
     if (this.disposed || !this.found || this.surfaceActive) return () => {};
     for (const s of this.slots) s.mesh.material = s.surface;
+    if (this.slots.length > 0) markCarDirty(this.slots[0].mesh);
     for (const o of this.overlays) o.visible = true;
     return () => {
       if (this.surfaceActive) return;
       for (const s of this.slots) s.mesh.material = s.glass;
+      if (this.slots.length > 0) markCarDirty(this.slots[0].mesh);
       for (const o of this.overlays) o.visible = false;
     };
   }
@@ -374,6 +377,7 @@ export class WingMirrors {
     if (enabled !== this.surfaceActive) {
       this.surfaceActive = enabled;
       for (const s of this.slots) s.mesh.material = enabled ? s.surface : s.glass;
+      if (this.slots.length > 0) markCarDirty(this.slots[0].mesh);
       for (const o of this.overlays) o.visible = enabled;
       // Render on the first enabled frame so the mirror is never shown empty
       this.renderOnNextUpdate = enabled;
@@ -430,6 +434,7 @@ export class WingMirrors {
       s.surfaceGeometry.dispose();
       s.surface.dispose();
     }
+    if (this.slots.length > 0) markCarDirty(this.slots[0].mesh);
     this.slots.length = 0;
     for (const o of this.overlays) {
       o.removeFromParent();

@@ -12,6 +12,7 @@ import {
   type WheelSettingPopup,
 } from "./steering-display-state";
 import { mobileClassGpu } from "@/lib/vr/headset";
+import { markCarDirty } from "./car-tree-registry";
 
 /**
  * Steering-wheel screen for the LC26 GLB.
@@ -223,6 +224,7 @@ export class SteeringWheelDisplay {
 
     mesh.geometry = ownGeo;
     mesh.material = mat;
+    markCarDirty(mesh);
     this.draw(BLANK_SCREEN, 0, null, null);
     this.shown = this.screenKey(BLANK_SCREEN, 0, null, null);
     tex.needsUpdate = true;
@@ -261,7 +263,10 @@ export class SteeringWheelDisplay {
 
   dispose(): void {
     if (!this.found || !this.mesh) return;
-    if (this.originalMaterial) this.mesh.material = this.originalMaterial;
+    if (this.originalMaterial) {
+      this.mesh.material = this.originalMaterial;
+      markCarDirty(this.mesh);
+    }
     if (this.originalGeometry) this.mesh.geometry = this.originalGeometry;
     this.unlit?.();
     this.unlit = null;
