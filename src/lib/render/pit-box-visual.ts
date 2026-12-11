@@ -1,7 +1,6 @@
 /**
  * The player's pit box on the ground (after PR #183 by adamikoo): a painted bay with its stop line and a lollipop at the
- * front, in the box's own spot of the lane (pit-lane.ts). It shows wherever the player can stop (practice or an AI race,
- * not online), once they have called the stop or are in the lane: a pit box painted on every lap would be noise.
+ * front, in the box's own spot of the lane (pit-lane.ts). It shows once the player calls a stop or enters the lane.
  * It lies on the ground's own slope (the box strip's crossfall, the lane's grade), clear of every point of it.
  *
  * Its colour says what to do: amber on the way in, green to stop, red while the crew works, green again to go.
@@ -12,8 +11,7 @@ import type { PitTelemetry } from "@/types/f1";
 
 export interface PitBoxVisual {
   readonly group: THREE.Group;
-  /** `shown`: a session the player can stop in */
-  update(pit: PitTelemetry | undefined, shown: boolean, timeS: number): void;
+  update(pit: PitTelemetry | undefined, timeS: number): void;
   /** Lay it on the ground (the circuit's colliders, once loaded): tilted to the ground's plane under the bay */
   seatOnGround(heightAt: (x: number, z: number) => number | null): void;
   dispose(): void;
@@ -89,8 +87,8 @@ export function createPitBoxVisual(box: PitBox): PitBoxVisual {
 
   return {
     group,
-    update(pit, shown, timeS) {
-      const visible = Boolean(shown && pit && (pit.strategy.boxRequested || pit.phase !== "track"));
+    update(pit, timeS) {
+      const visible = Boolean(pit && (pit.strategy.boxRequested || pit.phase !== "track"));
       group.visible = visible;
       if (!visible || !pit) return;
       const pulse = 0.5 + 0.5 * Math.sin(timeS * 6);
