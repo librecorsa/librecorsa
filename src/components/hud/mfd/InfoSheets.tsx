@@ -4,7 +4,7 @@
  * The Info tab's sheets: Relative, Standings, Tyres and Energy, and Radar where a layout asks for it. Read-only; left /
  * right switch them, up / down scroll the standings. Each one ends on a line that says what matters on it.
  */
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Trend } from "@/components/ui/icons";
 import type { CarTelemetry, LiveTunerState } from "@/types/f1";
 import { standingsWindow, STANDINGS_ROWS } from "@/lib/input/mfd-tabs";
@@ -30,11 +30,13 @@ const NONE = "--";
  * How each car's gap moved over the last lap (s, − = closer), measured on the player's line: a car's road gap at one
  * crossing against the one before. A car a lap apart or one that swapped sides has none
  */
-export function useGapTrends(rows: readonly RelativeRow[], lap: number, runId: number): ReadonlyMap<string, number> {
-  const rowsRef = useRef(rows);
-  useEffect(() => {
-    rowsRef.current = rows;
-  });
+export function useGapTrends(
+  rowsOrGetter: readonly RelativeRow[] | (() => readonly RelativeRow[]),
+  lap: number,
+  runId: number,
+): ReadonlyMap<string, number> {
+  const rowsRef = useRef(rowsOrGetter);
+  rowsRef.current = rowsOrGetter;
   const gaps = useRef<Map<string, number>>(new Map());
   const [trends, setTrends] = useState<ReadonlyMap<string, number>>(() => new Map());
   useEffect(() => {
@@ -42,9 +44,10 @@ export function useGapTrends(rows: readonly RelativeRow[], lap: number, runId: n
     setTrends(new Map());
   }, [runId]);
   useEffect(() => {
+    const rows = typeof rowsRef.current === "function" ? rowsRef.current() : rowsRef.current;
     const now = new Map<string, number>();
     const next = new Map<string, number>();
-    for (const r of rowsRef.current) {
+    for (const r of rows) {
       if (r.isPlayer || r.lapDiff !== 0) continue;
       now.set(r.code, r.gapS);
       const before = gaps.current.get(r.code);
@@ -163,7 +166,11 @@ export function useGridOrder(t: CarTelemetry): ReadonlyMap<string, number> | nul
     if (!lightsKey) return;
     setGrid({ runId, order: new Map(lightsKey.split(",").map((c, i) => [c, i + 1])) });
   }, [lightsKey, runId]);
-  if (quali && quali.length > 0) return new Map(quali.map((q, i) => [q.code, i + 1]));
+  const qualiMap = useMemo(
+    () => (quali && quali.length > 0 ? new Map(quali.map((q, i) => [q.code, i + 1])) : null),
+    [quali],
+  );
+  if (qualiMap) return qualiMap;
   return grid && grid.runId === runId ? grid.order : null;
 }
 
