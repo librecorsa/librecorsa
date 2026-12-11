@@ -392,9 +392,241 @@ def test_recentre_wide_road():
     assert abs(w_ref[wide_sel].mean() - 24.0) < 0.6, w_ref[wide_sel].mean()
 
 
+def _grid_mesh(nx=26, nz=26, dx=4.0, dz=4.0):
+    """Indexed grid with (nx-1)*(nz-1)*2 triangles and distinct vertices (>1200 tris at 26x26)."""
+    xs, zs = np.meshgrid(np.arange(nx, dtype=np.float32) * dx, np.arange(nz, dtype=np.float32) * dz, indexing='ij')
+    ys = (0.002 * np.sin(xs * 0.1) * np.cos(zs * 0.1)).astype(np.float32)
+    V = np.stack([xs.ravel(), ys.ravel(), zs.ravel()], axis=1)
+    F = []
+    for i in range(nx - 1):
+        for j in range(nz - 1):
+            a = i * nz + j
+            b = a + 1
+            c = (i + 1) * nz + j
+            d = c + 1
+            F.append([a, b, c])
+            F.append([b, d, c])
+    return V, np.asarray(F, dtype=np.uint32)
+
+
+def test_simplify_erp_preserves_physics_surfaces():
+    """simplify-erp-glb.mjs preserves exact vertices and triangles for Wall, Runoff, Grass, and Gravel
+    (including mixed casing and numeric suffixes matching build_blender_track.SURFACE_RE) while still
+    simplifying Scenery meshes."""
+    import subprocess
+    repo_root = os.path.dirname(os.path.dirname(HERE))
+    script = os.path.join(HERE, 'simplify-erp-glb.mjs')
+    V, F = _grid_mesh(26, 26)
+    expected_tris = len(F)
+    protected = ['Wall', 'Wall_01', 'Runoff.002', 'grass-3', 'Gravel 2']
+
+    g = Glb()
+    g.j['materials'] = [{'name': 'mat0', 'pbrMetallicRoughness': {'baseColorFactor': [0.5, 0.5, 0.5, 1.0]}}]
+    for name in protected + ['Scenery_001_rock']:
+        g.mesh(name, V, F, 0)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        glb_path = os.path.join(tmp, 'erp_test.glb')
+        g.save(glb_path)
+        res = subprocess.run(['node', script, glb_path], cwd=repo_root, capture_output=True, text=True)
+        assert res.returncode == 0, f'simplify-erp-glb.mjs failed: {res.stderr}'
+        j, b = glbio.load(glb_path)
+
+    meshes = {m['name']: m for m in j['meshes']}
+    for name in protected:
+        prim = meshes[name]['primitives'][0]
+        got_v = glbio.acc(j, b, prim['attributes']['POSITION'])
+        got_i = glbio.acc(j, b, prim['indices']).reshape(-1, 3)
+        assert len(got_i) == expected_tris, f'{name}: tris {len(got_i)} != {expected_tris}'
+        assert len(got_v) == len(V), f'{name}: verts {len(got_v)} != {len(V)}'
+        assert np.array_equal(got_v[got_i], V[F]), f'{name}: vertex positions were modified'
+
+    sc_prim = meshes['Scenery_001_rock']['primitives'][0]
+    sc_tris = len(glbio.acc(j, b, sc_prim['indices'])) // 3
+    assert sc_tris < expected_tris, f'Scenery_001_rock was not simplified ({sc_tris} >= {expected_tris})'
+
+
+def test_erp_read_frag_and_texture_warnings():
+    """read_frag returns raw bytes only for fcomp == 0 and raises ValueError for unknown compression codes;
+    decode_surface_pil logs a warning with format code and dimensions before returning None."""
+    import extract_erp_track as erp
+
+    payload = b'hello-erp-fragment'
+    buf = io.BytesIO(payload)
+    # fcomp == 0 -> raw bytes
+    assert erp.read_frag(buf, 0, (b'test', 0, len(payload), 0, 0, len(payload))) == payload
+
+    # fcomp == 0x11 -> zstd decompression when available
+    if erp.zstd is not None:
+        comp = erp.zstd.compress(payload)
+        zbuf = io.BytesIO(comp)
+        assert erp.read_frag(zbuf, 0, (b'test', 0, len(payload), 0, 0x11, len(comp))) == payload
+
+    # unknown compression codes -> raise ValueError
+    for bad_comp in (0x01, 0x10, 0xFF):
+        try:
+            erp.read_frag(buf, 0, (b'test', 0, len(payload), 0, bad_comp, len(payload)))
+            raise AssertionError(f'expected ValueError for fcomp={bad_comp}')
+        except ValueError as exc:
+            assert f'0x{bad_comp:02x}' in str(exc), str(exc)
+
+    # decode_surface_pil logs warning with format code and size before returning None
+    hdr = struct.pack('<7I', 0, 0, 99, 256, 128, 0, 0)
+    data = b'\x00' * 16
+    tbuf = io.BytesIO(hdr + data)
+    frags = [
+        (b'hdr ', 0, len(hdr), 0, 0, len(hdr)),
+        (b'dat ', len(hdr), len(data), 0, 0, len(data)),
+    ]
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        im = erp.decode_surface_pil(tbuf, 0, frags)
+    assert im is None
+    msg = out.getvalue()
+    assert 'fmt=99' in msg and '256x128' in msg, msg
+
+
+def _write_synthetic_erp(path, resources):
+    """Write a minimal uncompressed ERPK v3 archive from [(res_id, res_type, [frag_bytes, ...]), ...]."""
+    info = bytearray()
+    res_data = bytearray()
+    info.extend(struct.pack('<II', len(resources), 0))
+    for res_id, res_type, frag_blobs in resources:
+        id_b = res_id.encode('utf-8') + b'\x00'
+        rt_b = res_type.encode('utf-8').ljust(16, b'\x00')[:16]
+        entry = bytearray()
+        entry.extend(struct.pack('<H', len(id_b)))
+        entry.extend(id_b)
+        entry.extend(rt_b)
+        entry.extend(struct.pack('<IB', 0, len(frag_blobs)))
+        for fb in frag_blobs:
+            foff = len(res_data)
+            res_data.extend(fb)
+            entry.extend(struct.pack('<4sQQIBQ', b'temp', foff, len(fb), 0, 0, len(fb)))
+        entry.extend(b'\x00' * 16)  # hash
+        info.extend(struct.pack('<I', len(entry)))
+        info.extend(entry)
+
+    info_off = 48
+    res_off = info_off + len(info)
+    header = b'ERPK' + struct.pack('<IQQQQQ', 3, 0, info_off, len(info), res_off, 0)
+    with open(path, 'wb') as f:
+        f.write(header)
+        f.write(info)
+        f.write(res_data)
+
+
+def test_erp_profile_and_extraction():
+    """Qiddiya defaults apply only to 'qiddiya'; non-Qiddiya tracks use neutral defaults, support --profile
+    overrides, handle missing optional pit splines cleanly, preserve the mod-only prefix filter, and log
+    skipped unsupported texture counts."""
+    import extract_erp_track as erp
+
+    q_prof = erp.load_profile('qiddiya')
+    assert 'v12s_asphalt_d' in q_prof['surfaces']['road']
+    assert 'v12s_roaddark_d' in q_prof['surfaces']['pit_lane']
+    assert q_prof['settings']['name'] == 'Qiddiya Speed Park'
+
+    n_prof = erp.load_profile('monza')
+    assert n_prof['surfaces']['road'] == () and n_prof['surfaces']['pit_lane'] == ()
+    assert n_prof['settings']['name'] == 'Monza'
+    assert n_prof['settings']['country'] == ''
+    assert 'nightLighting' not in n_prof['settings'] and 'turns_override' not in n_prof['settings']
+    assert erp.classify_texture('v12s_asphalt_d.tif', surfaces=n_prof['surfaces']) == 'Scenery'
+
+    # Build a minimal synthetic ERPK v3 archive for a non-Qiddiya track without pit_1
+    spline_blob = (
+        b'TrackSpaceSpline\x00name\x00custom_main\x00'
+        b'position\x000.0, 0.0, 0.0\x00'
+        b'position\x0010.0, 0.0, 0.0\x00'
+        b'position\x0010.0, 0.0, 10.0\x00'
+        b'position\x000.0, 0.0, 10.0\x00'
+    )
+    pos = np.array([[0, 0, 0], [5, 0, 0], [0, 0, 5]], dtype=np.float32).tobytes()
+    ib_hdr = struct.pack('<II', 0, 2) + struct.pack('<I', 3)
+    ib_dat = np.array([0, 1, 2], dtype=np.uint16).tobytes()
+    bad_tex_hdr = struct.pack('<7I', 0, 0, 99, 64, 32, 0, 0)
+    bad_tex_dat = b'\x00' * 16
+
+    resources = [
+        ('eaid://environment_package/tracks/monza/ai/monza_ai_track.trackspacespline', 'TrackSpaceSpline', [spline_blob]),
+        ('eaid://environment_package/tracks/monza/materials/mnz_mat_road.material', 'GfxMaterialRes',
+         [b'eaid://shader/road.shader\x00eaid://environment_package/tracks/monza/textures/monza_asphalt.tif\x00']),
+        ('eaid://environment_package/tracks/monza/materials/base_mat_road.material', 'GfxMaterialRes',
+         [b'eaid://shader/road.shader\x00eaid://environment_package/tracks/monza/textures/base_asphalt.tif\x00']),
+        ('eaid://environment_package/tracks/monza/textures/monza_asphalt.tif.image', 'GfxSurfaceRes',
+         [bad_tex_hdr, bad_tex_dat]),
+        ('eaid://environment_package/tracks/monza/objects/road_chunk.emb', 'GfxMatBindRes',
+         [b'eaid://environment_package/tracks/monza/materials/mnz_mat_road.material\x00']),
+        ('eaid://environment_package/tracks/monza/objects/idf/road_chunk.idf?lod=all&vb=0', 'GfxVertexBuf',
+         [b'\x00' * 16, pos]),
+        ('eaid://environment_package/tracks/monza/objects/idf/road_chunk.idf?lod=all&ib=0', 'GfxIndexBuf',
+         [ib_hdr, ib_dat]),
+        ('eaid://environment_package/tracks/monza/objects/base_chunk.emb', 'GfxMatBindRes',
+         [b'eaid://environment_package/tracks/monza/materials/base_mat_road.material\x00']),
+        ('eaid://environment_package/tracks/monza/objects/idf/base_chunk.idf?lod=all&vb=0', 'GfxVertexBuf',
+         [b'\x00' * 16, pos]),
+        ('eaid://environment_package/tracks/monza/objects/idf/base_chunk.idf?lod=all&ib=0', 'GfxIndexBuf',
+         [ib_hdr, ib_dat]),
+    ]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        erp_path = os.path.join(tmp, 'monza.erp')
+        prof_path = os.path.join(tmp, 'monza_profile.json')
+        out_glb = os.path.join(tmp, 'monza.glb')
+        out_settings = os.path.join(tmp, 'monza.json')
+        _write_synthetic_erp(erp_path, resources)
+        with open(prof_path, 'w', encoding='utf-8') as pf:
+            json.dump({
+                'mat_prefix': 'mnz_mat_',
+                'splines': {'main': 'custom_main', 'pit': None},
+                'surfaces': {'road': ['monza_asphalt']},
+                'settings': {
+                    'name': 'Autodromo Nazionale Monza',
+                    'country': 'Italy',
+                    'city': 'Monza',
+                },
+            }, pf)
+
+        saved_argv = sys.argv
+        sys.argv = [
+            'extract_erp_track.py',
+            '--erp', erp_path,
+            '--track', 'monza',
+            '--profile', prof_path,
+            '--out-glb', out_glb,
+            '--out-settings', out_settings,
+            '--no-simplify',
+        ]
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                erp.main()
+        finally:
+            sys.argv = saved_argv
+
+        log_text = out.getvalue()
+        assert 'fmt=99' in log_text and '64x32' in log_text, log_text
+        assert '1 unsupported skipped' in log_text, log_text
+
+        with open(out_settings, encoding='utf-8') as sf:
+            settings = json.load(sf)
+        assert settings['name'] == 'Autodromo Nazionale Monza', settings
+        assert settings['country'] == 'Italy' and settings['city'] == 'Monza', settings
+        assert 'nightLighting' not in settings and 'turns_override' not in settings, settings
+
+        j, _b = glbio.load(out_glb)
+        mesh_names = {m['name'] for m in j['meshes']}
+        assert 'Road_001_monza_asphalt' in mesh_names, mesh_names
+        assert 'Track_Centreline' in mesh_names, mesh_names
+        assert 'Track_PitLane' not in mesh_names, mesh_names
+        assert not any('base_asphalt' in name for name in mesh_names), mesh_names
+
+
 TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, test_turn_names_over_the_start_line,
          test_carry_previous_lines, test_road_profile_height, test_subdivide_twisted_road, test_upsample_rows,
-         test_recentre_wide_road]
+         test_recentre_wide_road, test_simplify_erp_preserves_physics_surfaces,
+         test_erp_read_frag_and_texture_warnings, test_erp_profile_and_extraction]
 
 if __name__ == '__main__':
     failed = 0
