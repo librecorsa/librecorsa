@@ -267,6 +267,39 @@ async function main() {
     check('a spill answer is the race server\'s own (marked)', SPILL_STATUS === 409 && SPILL_HEADER.length > 0);
   }
 
+  // Split spills in RaceServer.fetch() must NOT construct or abandon a WebSocketPair
+  {
+    const g = globalThis as unknown as { WebSocketPair: new () => { 0: FakeSocket; 1: FakeSocket } };
+    const OrigPair = g.WebSocketPair;
+    let pairCount = 0;
+    g.WebSocketPair = class {
+      0 = new FakeSocket();
+      1 = new FakeSocket();
+      constructor() {
+        pairCount++;
+      }
+    };
+    try {
+      const spillState = fakeState();
+      const spillNow = slot.startsMs - 5 * 60_000;
+      const spillSrv = new RaceServer(spillState, {} as Env, () => spillNow, 'inline');
+      for (let i = 0; i < seats; i++) await spillSrv.connect(new FakeSocket(), `peer_sp${i}`, token('s'), slot, V);
+      pairCount = 0;
+      const spillRes = await spillSrv.fetch(
+        new Request(`https://x/api/races/next?peer=peer_overflow&token=${token('o')}&v=${V}&sched=${RACE_SCHEDULE_VERSION}&slot=${slot.index}&slotS=${SLOT_S}&spill=1`, {
+          headers: { Upgrade: 'websocket' },
+        }),
+      );
+      check(
+        'RaceServer.fetch returns SPILL_STATUS on full-split spill without constructing a WebSocketPair',
+        spillRes.status === SPILL_STATUS && pairCount === 0,
+        `status=${spillRes.status} pairsConstructed=${pairCount}`,
+      );
+    } finally {
+      g.WebSocketPair = OrigPair;
+    }
+  }
+
   console.log(failures.length === 0 ? '\nAll race split checks passed' : `\n${failures.length} failed:\n  ${failures.join('\n  ')}`);
   process.exit(failures.length === 0 ? 0 : 1);
 }

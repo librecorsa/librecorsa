@@ -70,6 +70,7 @@ import { foldVehicleModelId, isVehicleModelId, type VehicleModelId } from "../..
 import { MAX_CARS, roomSeatsOn } from "../../src/lib/net/grid-slots";
 import { SERVER_RELAY_INTERVAL_MS, StateRelay } from "../../src/lib/net/state-relay";
 import { generateIceServers, type IceServer } from "./turn";
+import { normalizeCloseCode, RelayFlushScheduler, safeClose, SocketCleanupGuard, type FlushScheduleOption } from "./do-lifecycle";
 import { workers, type DurableObjectState, type Env, type ServerSocket } from "./types";
 
 export const ROOM_CODE_RE = /^[A-Z0-9]{3,6}$/;
@@ -149,6 +150,9 @@ const ROOM_KEY = "roomKey";
 const ROOM_KEY_RE = /^[0-9a-f]{64}$/;
 /** Cache generated TURN credentials in RoomServer memory for 1 hour (credentials themselves are valid for 6 hours) */
 export const ICE_CACHE_TTL_MS = 3_600_000;
+/** Grace window before an empty or hostless room is torn down and its Durable Object storage deleted */
+export const HOST_ABSENCE_GRACE_MS = 60_000;
+const TEARDOWN_AT_KEY = "teardownAt";
 
 function defaultRoomState(kind: RoomKind): RoomSessionState {
   return {
@@ -197,14 +201,6 @@ function send(ws: ServerSocket, message: unknown): void {
   }
 }
 
-function close(ws: ServerSocket, code: number, reason: string): void {
-  try {
-    ws.close(code, reason);
-  } catch {
-    // Already closed
-  }
-}
-
 function cleanPeerList(raw: unknown): string[] | null {
   if (!Array.isArray(raw)) return null;
   const out: string[] = [];
@@ -226,8 +222,8 @@ export class RoomServer {
   private stateInfo = new WeakMap<ServerSocket, StateInfoMemory>();
   /** The cars' states of this tick, sent to every player in one bundle each every SERVER_RELAY_INTERVAL_MS */
   private relayed = new StateRelay<ServerSocket>();
-  private flushDue = false;
-  private lastFlushMs = -Infinity;
+  private readonly relayScheduler: RelayFlushScheduler;
+  private readonly cleanupGuard = new SocketCleanupGuard();
   /** How the cars go now (also in storage, so a woken object says the same) */
   private relayMode: RelayMode | undefined;
   /** The room's car rule, for the states it passes on (kept with the room state) */
@@ -238,6 +234,7 @@ export class RoomServer {
   private roomKeyCache: string | null | undefined;
   private barredCache: string[] | undefined;
   private guestTokensCache: Record<string, string> | undefined;
+  private teardownAtCache: number | null | undefined;
   /** Cached TURN ICE servers (valid 6 h; reused for 1 h across host and guest joins to cut API latency & DO duration) */
   private cachedIce: { servers: IceServer[]; atMs: number } | null = null;
 
@@ -254,8 +251,9 @@ export class RoomServer {
      * Runs the next relay tick after `ms`. "inline": every car state is passed on as it comes, in a bundle of its own
      * (the headless checks)
      */
-    private readonly schedule: ((run: () => void, ms: number) => void) | "inline" = (run, ms) => void setTimeout(run, ms),
+    schedule?: FlushScheduleOption,
   ) {
+    this.relayScheduler = new RelayFlushScheduler(schedule);
     state.setWebSocketAutoResponse(new workers.WebSocketRequestResponsePair("ping", "pong"));
   }
 
@@ -304,6 +302,52 @@ export class RoomServer {
       this.guestTokensCache = (await this.state.storage.get<Record<string, string>>(GUEST_TOKENS_KEY)) ?? {};
     }
     return this.guestTokensCache;
+  }
+
+  private async getTeardownAt(): Promise<number | null> {
+    if (this.teardownAtCache === undefined) {
+      const saved = await this.state.storage.get<number>(TEARDOWN_AT_KEY);
+      this.teardownAtCache = typeof saved === "number" && Number.isFinite(saved) ? saved : null;
+    }
+    return this.teardownAtCache;
+  }
+
+  private async scheduleTeardown(): Promise<void> {
+    const existing = await this.getTeardownAt();
+    if (existing !== null) {
+      const currentAlarm = this.state.storage.getAlarm ? await this.state.storage.getAlarm() : null;
+      if (currentAlarm === null || currentAlarm > existing) {
+        await this.state.storage.setAlarm(existing);
+      }
+      return;
+    }
+    const deadline = this.now() + HOST_ABSENCE_GRACE_MS;
+    this.teardownAtCache = deadline;
+    await this.state.storage.put(TEARDOWN_AT_KEY, deadline);
+    await this.state.storage.setAlarm(deadline);
+  }
+
+  private async teardownRoom(): Promise<void> {
+    for (const ws of this.state.getWebSockets()) {
+      const a = attachmentOf(ws);
+      if (a && a.role !== "refused") {
+        this.cleanupGuard.markCleaned(ws);
+        ws.serializeAttachment({ role: "refused" } satisfies Attachment);
+        safeClose(ws, 4001, "room_closed");
+      }
+    }
+    this.relayScheduler.cancel();
+    this.relayed.clear();
+    this.roomStateCache = undefined;
+    this.hostTokenCache = undefined;
+    this.roomKeyCache = undefined;
+    this.barredCache = undefined;
+    this.guestTokensCache = undefined;
+    this.teardownAtCache = undefined;
+    this.relayMode = undefined;
+    this.carRule = undefined;
+    this.cachedIce = null;
+    await this.state.storage.deleteAll();
   }
 
   private async getIceServers(): Promise<IceServer[]> {
@@ -439,8 +483,9 @@ export class RoomServer {
     const refuse = (message: unknown) => {
       this.state.acceptWebSocket(server, ["refused"]);
       server.serializeAttachment({ role: "refused" } satisfies Attachment);
+      this.cleanupGuard.markCleaned(server);
       send(server, message);
-      close(server, 4000, "refused");
+      safeClose(server, 4000, "refused");
     };
 
     if (role === "host") {
@@ -449,8 +494,11 @@ export class RoomServer {
       if (current.length > 0 && owner !== token) return refuse({ t: "taken" });
       // The same host back on a new socket: demote before closing so a still-listed closing socket never triggers peer_id_taken
       for (const old of current) {
+        const oa = attachmentOf(old);
+        if (oa && oa.role === "host") this.relayed.drop(senderPeerId(oa));
+        this.cleanupGuard.markCleaned(old);
         old.serializeAttachment({ role: "refused" } satisfies Attachment);
-        close(old, 4001, "replaced");
+        safeClose(old, 4001, "replaced");
       }
       if (this.roomStateCache === undefined) await this.loadRoomState(kind);
       const freshHost = owner !== token || this.roomStateCache === null;
@@ -460,20 +508,38 @@ export class RoomServer {
         // Evict lingering guests from any prior host's room before resetting room state
         for (const ws of this.state.getWebSockets()) {
           if (attachmentOf(ws)?.role === "guest") {
+            this.cleanupGuard.markCleaned(ws);
             ws.serializeAttachment({ role: "refused" } satisfies Attachment);
-            close(ws, 4001, "room_reset");
+            safeClose(ws, 4001, "room_reset");
           }
         }
+        this.relayScheduler.cancel();
+        this.relayed.clear();
         this.barredCache = [];
         this.guestTokensCache = {};
+        this.teardownAtCache = null;
         const fresh = defaultRoomState(kind);
         fresh.participants = ["host"];
         await Promise.all([
           this.state.storage.deleteAlarm(),
+          this.state.storage.delete(TEARDOWN_AT_KEY),
           this.state.storage.delete(BARRED_KEY),
           this.state.storage.delete(GUEST_TOKENS_KEY),
           this.saveRoomState(fresh),
         ]);
+      } else {
+        // Same host reconnecting before the grace deadline: cancel teardown and restore any qualifying alarm
+        const hadTeardown = (await this.getTeardownAt()) !== null;
+        if (hadTeardown) {
+          this.teardownAtCache = null;
+          await this.state.storage.delete(TEARDOWN_AT_KEY);
+          const roomState = await this.loadRoomState(kind);
+          if (roomState.phase === "qualifying" && roomState.qualifyingEndsAt !== null) {
+            await this.state.storage.setAlarm(roomState.qualifyingEndsAt);
+          } else {
+            await this.state.storage.deleteAlarm();
+          }
+        }
       }
       // The host's password for the room, as it opens it (again): none without a key
       if (key) {
@@ -523,8 +589,11 @@ export class RoomServer {
       replacedIds.push(oa.id);
       replacedKeys.add(senderPeerId(oa));
       replacedKeys.add(oa.id);
+      this.relayed.drop(senderPeerId(oa));
+      this.relayed.drop(oa.id);
+      this.cleanupGuard.markCleaned(old);
       old.serializeAttachment({ role: "refused" } satisfies Attachment);
-      close(old, 4001, "replaced");
+      safeClose(old, 4001, "replaced");
     }
     const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
     this.state.acceptWebSocket(server, [guestTag(id)]);
@@ -645,20 +714,17 @@ export class RoomServer {
     if (rule && (!isVehicleAllowed(pkt.vehicle, rule, { allowUnspecified: true }) || (own && !isVehicleAllowed(who.vehicle, rule, { allowUnspecified: true })))) return;
     if (decoded.info) memory.set(pkt.peerId, decoded.info);
     this.relayed.put(ws, pkt, decoded.info !== undefined);
-    if (this.schedule === "inline") this.flushRelay();
+    if (this.relayScheduler.isInline) this.flushRelay();
     else this.scheduleFlush();
   }
 
   private scheduleFlush(): void {
-    if (this.flushDue || this.schedule === "inline") return;
-    this.flushDue = true;
-    this.schedule(() => this.flushRelay(), Math.max(0, this.lastFlushMs + SERVER_RELAY_INTERVAL_MS - this.now()));
+    this.relayScheduler.schedule(this.now(), SERVER_RELAY_INTERVAL_MS, () => this.flushRelay());
   }
 
   /** A relay tick: every player gets the others' newest states in one bundle. Public for the tests, which run the ticks */
   flushRelay(): void {
-    this.flushDue = false;
-    this.lastFlushMs = this.now();
+    this.relayScheduler.markFlushed(this.now());
     if (this.relayed.size === 0) return;
     const players = this.playerSockets().filter((ws) => {
       const a = attachmentOf(ws);
@@ -763,10 +829,29 @@ export class RoomServer {
     });
   }
 
-  /** Fires when the qualifying timer expires: sorts the race grid by valid bestLapMs and transitions to racing */
+  /**
+   * Fires when the host-absence grace window expires (tears down the room and deletes storage) or when the qualifying
+   * timer expires (sorts the race grid by valid bestLapMs and transitions to racing).
+   */
   async alarm(): Promise<void> {
+    const remaining = this.playerSockets(undefined, true);
+    const hostPresent = remaining.some((ws) => attachmentOf(ws)?.role === "host");
+    const teardownAt = await this.getTeardownAt();
+
+    if (remaining.length === 0 || !hostPresent) {
+      if (teardownAt !== null && this.now() < teardownAt) {
+        await this.state.storage.setAlarm(teardownAt);
+        return;
+      }
+      await this.teardownRoom();
+      return;
+    }
+
     const roomState = await this.loadRoomState();
-    if (roomState.phase !== "qualifying" || roomState.qualifyingEndsAt === null) return;
+    if (roomState.phase !== "qualifying" || roomState.qualifyingEndsAt === null) {
+      await this.state.storage.deleteAlarm();
+      return;
+    }
     if (this.now() < roomState.qualifyingEndsAt) {
       await this.state.storage.setAlarm(roomState.qualifyingEndsAt);
       return;
@@ -885,8 +970,11 @@ export class RoomServer {
           return;
         }
         for (const r of replaceable) {
+          this.relayed.drop(r.peerId);
+          this.relayed.drop(r.id);
+          this.cleanupGuard.markCleaned(r.socket);
           r.socket.serializeAttachment({ role: "refused" } satisfies Attachment);
-          close(r.socket, 4001, "replaced");
+          safeClose(r.socket, 4001, "replaced");
         }
         const oldPeerId = senderPeerId(who);
         const updated: Attachment =
@@ -1076,8 +1164,9 @@ export class RoomServer {
           kickedKeys.add(senderPeerId(a));
           if (a.token) barred.add(a.token);
           send(sock, { t: "kicked", reason: "host_kicked" });
+          this.cleanupGuard.markCleaned(sock);
           sock.serializeAttachment({ role: "refused" } satisfies Attachment);
-          close(sock, 4003, "kicked");
+          safeClose(sock, 4003, "kicked");
         }
         // A guest whose socket had already dropped (reconnecting, or gone for now) is barred by its token all the same
         const tokens = await this.getGuestTokens();
@@ -1124,6 +1213,18 @@ export class RoomServer {
   }
 
   async webSocketClose(ws: ServerSocket, code: number): Promise<void> {
+    await this.handleDisconnect(ws, normalizeCloseCode(code), "closed");
+  }
+
+  async webSocketError(ws: ServerSocket): Promise<void> {
+    await this.handleDisconnect(ws, 1011, "error");
+  }
+
+  private async handleDisconnect(ws: ServerSocket, code: number, reason: string): Promise<void> {
+    if (!this.cleanupGuard.claim(ws)) {
+      safeClose(ws, code, reason);
+      return;
+    }
     const who = attachmentOf(ws);
     if (who && who.role !== "refused") {
       const peerId = senderPeerId(who);
@@ -1133,6 +1234,8 @@ export class RoomServer {
         return oa !== null && oa.role !== "refused" && senderPeerId(oa) === peerId;
       });
       if (!stillOwnedElsewhere) {
+        this.relayed.drop(peerId);
+        if (who.role === "guest" && who.id !== peerId) this.relayed.drop(who.id);
         const roomState = await this.loadRoomState();
         const idx = roomState.participants.indexOf(peerId);
         if (idx >= 0) {
@@ -1142,16 +1245,22 @@ export class RoomServer {
       }
       if (who.role === "guest") {
         for (const host of this.state.getWebSockets(HOST_TAG)) {
-          if (attachmentOf(host)?.role !== "host") continue;
+          if (host === ws || attachmentOf(host)?.role !== "host") continue;
           send(host, { t: "left", id: who.id });
         }
       }
       await this.updateRelayMode(ws);
-    }
-    close(ws, code === 1005 || code === 1006 ? 1000 : code, "closed");
-  }
 
-  async webSocketError(ws: ServerSocket): Promise<void> {
-    close(ws, 1011, "error");
+      const remaining = this.playerSockets(ws, true);
+      const hostPresent = remaining.some((other) => attachmentOf(other)?.role === "host");
+      if (remaining.length === 0) {
+        this.relayScheduler.cancel();
+        this.relayed.clear();
+        await this.scheduleTeardown();
+      } else if (!hostPresent) {
+        await this.scheduleTeardown();
+      }
+    }
+    safeClose(ws, code, reason);
   }
 }

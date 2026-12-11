@@ -827,6 +827,91 @@ async function main() {
     );
   }
 
+  // Lifecycle regressions: RaceServer.webSocketError runs steward.left, relayed.drop, and broadcastLobby once;
+  // RaceServer.shut() cancels pending relay flush timers and empties StateRelay
+  {
+    const st = fakeState();
+    const slot4 = raceSlot(slot.index + 2, SLOT_S);
+    const pair4 = scheduledRace(slot4.index, SLOT_S);
+    let t = slot4.startsMs - RACE_COUNTDOWN_MS - 5_000;
+    const ticks: (() => void)[] = [];
+    const srv = new RaceServer(st, { STEWARD_MODE: 'log' } as unknown as Env, () => t, (run) => ticks.push(run));
+    const s1 = new FakeSocket();
+    const s2 = new FakeSocket();
+    await srv.connect(s1, 'peer_e1', token('e'), slot4, V);
+    await srv.connect(s2, 'peer_e2', token('f'), slot4, V);
+    await srv.webSocketMessage(s1, JSON.stringify({ ctl: { type: 'hello', name: 'ErrOne', code: 'ER1', color: '#FF0000', vehicle: pair4.vehicle }, from: 'peer_e1' }));
+    await srv.webSocketMessage(s2, JSON.stringify({ ctl: { type: 'hello', name: 'ErrTwo', code: 'ER2', color: '#00FF00', vehicle: pair4.vehicle }, from: 'peer_e2' }));
+    t = slot4.startsMs - RACE_COUNTDOWN_MS;
+    await srv.alarm();
+    const raceStart = startOf(s1)!;
+    t = slot4.startsMs + 10_000;
+
+    // Queue a binary state from s1, then trigger webSocketError followed by webSocketClose
+    const mkPkt = (peerId: string, seq: number) =>
+      ({
+        peerId,
+        driverCode: 'ERR',
+        teamColorHex: '#ff0000',
+        timestampMs: t,
+        sendDelayMs: 0,
+        seq,
+        pos: [100, 1, 20],
+        quat: [0, 0, 0, 1],
+        linVel: [40, 0, 0],
+        angVel: [0, 0, 0],
+        steerAngle: 0,
+        wheelRPMs: [1000, 1000, 1000, 1000],
+        throttle: 1,
+        brake: 0,
+        trackS: 200,
+        speedKmh: 144,
+        name: peerId,
+        vehicle: pair4.vehicle,
+        race: { id: raceStart.id, dist: 200, fin: null, best: null },
+      }) as unknown as StatePacketFields;
+    const p1 = mkPkt('peer_e1', 1);
+    await srv.webSocketMessage(s1, encodeState(p1, stateInfoJson(p1)));
+    const lobbiesBefore = s2.sent.filter((m) => sanitizeControl(m.ctl)?.type === 'lobby').length;
+    const binBefore = s2.binaryMessages;
+    s1.closing = true;
+    await srv.webSocketError(s1);
+    await srv.webSocketClose(s1, 1006);
+    s1.closing = false;
+    while (ticks.length > 0) ticks.shift()!();
+    const lobbiesAfter = s2.sent.filter((m) => sanitizeControl(m.ctl)?.type === 'lobby').length;
+    const latestLobby = lobbyOf(s2);
+    check(
+      'RaceServer.webSocketError drops relay state and broadcasts lobby once even if webSocketClose also fires',
+      s1.closed === 1011 &&
+        lobbiesAfter === lobbiesBefore + 1 &&
+        latestLobby?.players.length === 1 &&
+        latestLobby.players[0].peerId === 'peer_e2' &&
+        s2.binaryMessages === binBefore,
+      `closed=${s1.closed} lobbyDelta=${lobbiesAfter - lobbiesBefore} binDelta=${s2.binaryMessages - binBefore}`,
+    );
+
+    // Queue a state from s2, then shut the race down via room-close alarm -> pending flush timer is cancelled and relay cleared
+    const p2 = mkPkt('peer_e2', 2);
+    await srv.webSocketMessage(s2, encodeState(p2, stateInfoJson(p2)));
+    const queuedTicks = ticks.length;
+    t = slot4.startsMs + (pair4.laps * 4 + 15) * 60_000;
+    await srv.alarm();
+    let flushRanAfterShut = false;
+    const origGetSockets = st.getWebSockets;
+    st.getWebSockets = (...args) => {
+      flushRanAfterShut = true;
+      return origGetSockets(...args);
+    };
+    while (ticks.length > 0) ticks.shift()!();
+    st.getWebSockets = origGetSockets;
+    check(
+      'RaceServer.shut() cancels pending relay flush timers and empties StateRelay',
+      queuedTicks >= 1 && !flushRanAfterShut && st.store.size === 0 && s2.closed === 1000,
+      `queuedTicks=${queuedTicks} flushRanAfterShut=${flushRanAfterShut} storeSize=${st.store.size}`,
+    );
+  }
+
   if (failures.length > 0) {
     console.error(`\n${failures.length} check(s) failed`);
     process.exit(1);

@@ -85,6 +85,7 @@ import { foldVehicleModelId, isVehicleModelId, type VehicleModelId } from "../..
 import { nameProblem } from "../../src/lib/net/name-filter";
 import { driverNameKey, sha256Hex } from "./board";
 import { storeRaceResult, type RaceEntrant } from "./results";
+import { normalizeCloseCode, RelayFlushScheduler, safeClose, SocketCleanupGuard, type FlushScheduleOption } from "./do-lifecycle";
 import { workers, type D1Database, type D1PreparedStatement, type DurableObjectState, type Env, type ServerSocket } from "./types";
 
 export const RACE_SERVER_ID = "race_server";
@@ -249,14 +250,6 @@ function send(ws: ServerSocket, text: string | ArrayBuffer): void {
   }
 }
 
-function close(ws: ServerSocket, code: number, reason: string): void {
-  try {
-    ws.close(code, reason);
-  } catch {
-    // Already closed
-  }
-}
-
 export class RaceServer {
   /** Per socket, in memory: when it was last heard from, and its messages in the current second */
   private heard = new WeakMap<ServerSocket, number>();
@@ -291,8 +284,8 @@ export class RaceServer {
   private incidentWrite: Promise<void> = Promise.resolve();
   /** The cars' states of this tick, sent to everyone in one bundle each every SERVER_RELAY_INTERVAL_MS */
   private relayed = new StateRelay<ServerSocket>();
-  private flushDue = false;
-  private lastFlushMs = -Infinity;
+  private readonly relayScheduler: RelayFlushScheduler;
+  private readonly cleanupGuard = new SocketCleanupGuard();
 
   constructor(
     private readonly state: DurableObjectState,
@@ -302,8 +295,9 @@ export class RaceServer {
      * Runs the next relay tick after `ms`. "inline": every packet is passed on as it comes, in a bundle of its own (the
      * headless checks, which run on the test's clock)
      */
-    private readonly schedule: ((run: () => void, ms: number) => void) | "inline" = (run, ms) => void setTimeout(run, ms),
+    schedule?: FlushScheduleOption,
   ) {
+    this.relayScheduler = new RelayFlushScheduler(schedule);
     // Plain-text "ping"/"pong" keepalives are answered at the edge without waking the Durable Object;
     // JSON clock-sync messages (`{ ctl: { type: "ping", t0 } }`) pass through untouched.
     if (typeof workers.WebSocketRequestResponsePair === "function") {
@@ -324,8 +318,9 @@ export class RaceServer {
     if (q.get("v") !== String(PROTOCOL_VERSION) || q.get("sched") !== String(RACE_SCHEDULE_VERSION)) {
       const pair = new workers.WebSocketPair();
       this.state.acceptWebSocket(pair[1], ["refused"]);
+      this.cleanupGuard.markCleaned(pair[1]);
       send(pair[1], JSON.stringify({ t: "update", v: PROTOCOL_VERSION }));
-      close(pair[1], 4000, "update");
+      safeClose(pair[1], 4000, "update");
       return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit);
     }
     const index = Number(q.get("slot"));
@@ -333,11 +328,25 @@ export class RaceServer {
     if (!Number.isInteger(index) || index < 1 || !Number.isFinite(slotS) || slotS < 10) return new Response("Bad slot", { status: 400 });
     const split = splitOf(q.get("split"));
     const slot: Meta = { ...raceSlot(index, slotS), split, ...(split > 1 ? { pair: pairFromHeader(request.headers.get(PAIR_HEADER), index) } : {}) };
-    const pair = new workers.WebSocketPair();
-    const outcome = await this.connect(pair[1], q.get("peer") ?? "", q.get("token") ?? "", slot, q.get("v"), q.get("vehicle"), q.get("sched"), {
-      split,
-      spill: q.get("spill") === "1",
-    }, q.get("timed") === "1", q.get("pits") === "1");
+    let pair: { 0: WebSocket; 1: ServerSocket } | null = null;
+    const outcome = await this.connectInternal(
+      () => {
+        pair ??= new workers.WebSocketPair();
+        return pair[1];
+      },
+      q.get("peer") ?? "",
+      q.get("token") ?? "",
+      slot,
+      q.get("v"),
+      q.get("vehicle"),
+      q.get("sched"),
+      {
+        split,
+        spill: q.get("spill") === "1",
+      },
+      q.get("timed") === "1",
+      q.get("pits") === "1",
+    );
     if (outcome === "next") {
       // Not here: the Worker asks the next split, with this race's pair
       const meta = await this.getMeta();
@@ -345,7 +354,7 @@ export class RaceServer {
       if (meta?.pair) headers[PAIR_HEADER] = JSON.stringify(meta.pair);
       return new Response(null, { status: SPILL_STATUS, headers });
     }
-    return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit);
+    return new Response(null, { status: 101, webSocket: pair![0] } as ResponseInit);
   }
 
   private async getMeta(slot?: Meta): Promise<Meta | null> {
@@ -435,10 +444,27 @@ export class RaceServer {
     timed = true,
     pits = true,
   ): Promise<ConnectOutcome> {
+    return this.connectInternal(() => ws, peer, token, slot, proto, requestedVehicleRaw, schedule, place, timed, pits);
+  }
+
+  private async connectInternal(
+    getSocket: () => ServerSocket,
+    peer: string,
+    token: string,
+    slot: Meta,
+    proto: string | null,
+    requestedVehicleRaw: string | null,
+    schedule: string | null,
+    place: SplitPlace,
+    timed: boolean,
+    pits: boolean,
+  ): Promise<ConnectOutcome> {
     const refuse = (t: string, extra?: Record<string, unknown>): ConnectOutcome => {
+      const ws = getSocket();
       this.state.acceptWebSocket(ws, ["refused"]);
+      this.cleanupGuard.markCleaned(ws);
       send(ws, JSON.stringify({ t, ...extra }));
-      close(ws, 4000, t);
+      safeClose(ws, 4000, t);
       return "taken";
     };
     // Another version of the game (an older one says none), or one on the old schedule, can't race this one: it is
@@ -497,9 +523,13 @@ export class RaceServer {
       const known = (await this.getNames())[peer];
       if (known) previous = { ...(previous ?? {}), name: known.name, code: known.code, color: known.color, vehicle: race.vehicle, trackId: race.trackId };
     }
-    for (const old of same) close(old, 4001, "replaced");
+    for (const old of same) {
+      this.cleanupGuard.markCleaned(old);
+      safeClose(old, 4001, "replaced");
+    }
     if (race) (await this.getSteward())?.back(peer);
 
+    const ws = getSocket();
     this.state.acceptWebSocket(ws, ["car"]);
     ws.serializeAttachment({ ...(previous ?? {}), peer, token, joinedMs } satisfies Entrant);
     this.heard.set(ws, nowMs);
@@ -673,7 +703,7 @@ export class RaceServer {
           // A barred name races no open race, its key proven or not (a car need not send its key)
           if (name !== "Driver" && who.name !== name && (await this.barredName(name))) {
             send(ws, JSON.stringify({ t: "banned" }));
-            close(ws, 4000, "banned");
+            safeClose(ws, 4000, "banned");
             break;
           }
           const code = normalizeDriverCode(msg.code, name, who.peer);
@@ -750,7 +780,7 @@ export class RaceServer {
       this.dist.set(who.peer, outboundPkt.race.dist);
       steward?.ingest(who.peer, outboundPkt, nowMs);
     }
-    if (this.schedule === "inline") await this.flushRelay();
+    if (this.relayScheduler.isInline) await this.flushRelay();
     else this.scheduleFlush(nowMs);
     // Only a car that has raced may report a finish
     const seen = await this.getSeen();
@@ -762,9 +792,7 @@ export class RaceServer {
 
   /** The next relay tick, unless one is due already: SERVER_RELAY_INTERVAL_MS after the last */
   private scheduleFlush(nowMs: number): void {
-    if (this.flushDue || this.schedule === "inline") return;
-    this.flushDue = true;
-    this.schedule(() => void this.flushRelay(), Math.max(0, this.lastFlushMs + SERVER_RELAY_INTERVAL_MS - nowMs));
+    this.relayScheduler.schedule(nowMs, SERVER_RELAY_INTERVAL_MS, () => void this.flushRelay());
   }
 
   /**
@@ -772,9 +800,8 @@ export class RaceServer {
    * race control judges what came in. Public for the tests, which run the ticks themselves
    */
   async flushRelay(): Promise<void> {
-    this.flushDue = false;
     const nowMs = this.now();
-    this.lastFlushMs = nowMs;
+    this.relayScheduler.markFlushed(nowMs);
     if (this.relayed.size > 0) this.relayed.flush(this.sockets(), send);
     const steward = this.race ? await this.getSteward() : null;
     if (steward) await this.runSteward(steward, nowMs);
@@ -789,7 +816,7 @@ export class RaceServer {
     // A driver the owner barred (driver_bans, by key or player account) races no open race
     if (await this.barred(keyHash)) {
       send(ws, JSON.stringify({ t: "banned" }));
-      close(ws, 4000, "banned");
+      safeClose(ws, 4000, "banned");
       return;
     }
     keys[who.peer] = keyHash;
@@ -1182,17 +1209,23 @@ export class RaceServer {
   }
 
   async webSocketClose(ws: ServerSocket, code: number): Promise<void> {
-    close(ws, code === 1005 || code === 1006 ? 1000 : code, "closed");
-    // Unless this was the old socket of a car that is already back on a new one
-    const who = entrantOf(ws);
-    if (who && !this.sockets(ws).some((s) => entrantOf(s)?.peer === who.peer)) {
-      if (await this.getRace()) (await this.getSteward())?.left(who.peer, this.now());
-      await this.broadcastLobby(ws);
-    }
+    await this.handleDisconnect(ws, normalizeCloseCode(code), "closed");
   }
 
   async webSocketError(ws: ServerSocket): Promise<void> {
-    close(ws, 1011, "error");
+    await this.handleDisconnect(ws, 1011, "error");
+  }
+
+  private async handleDisconnect(ws: ServerSocket, code: number, reason: string): Promise<void> {
+    safeClose(ws, code, reason);
+    if (!this.cleanupGuard.claim(ws)) return;
+    // Unless this was the old socket of a car that is already back on a new one
+    const who = entrantOf(ws);
+    if (who && !this.sockets(ws).some((s) => entrantOf(s)?.peer === who.peer)) {
+      this.relayed.drop(who.peer);
+      if (await this.getRace()) (await this.getSteward())?.left(who.peer, this.now());
+      await this.broadcastLobby(ws);
+    }
   }
 
   /** Shortly before the lights (the grid), 90 s after the first finish (the result turns final), long after the lights (the room closes) */
@@ -1226,8 +1259,13 @@ export class RaceServer {
   }
 
   private async shut(): Promise<void> {
+    this.relayScheduler.cancel();
+    this.relayed.clear();
     await this.logIncidentsSoon(this.now(), true);
-    for (const ws of this.state.getWebSockets()) close(ws, 1000, "race over");
+    for (const ws of this.state.getWebSockets()) {
+      this.cleanupGuard.markCleaned(ws);
+      safeClose(ws, 1000, "race over");
+    }
     this.race = null;
     this.meta = null;
     this.book = null;

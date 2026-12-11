@@ -444,7 +444,70 @@ async function main(): Promise<void> {
     const upgrade = () => new Request('https://librecorsa.org/api/live', { headers: { Upgrade: 'websocket' } });
     const refused = await full.fetch(upgrade());
     check('socket: a full object refuses a new connection', refused.status === 503 && fullState.getWebSockets().length === MAX_SOCKETS);
+    // At MAX_SOCKETS, if an idle socket is closed during sweep, fetch() accepts the new connection even if
+    // getWebSockets().length has not decremented synchronously (simulated via `closing = true`)
+    const gPresence = globalThis as unknown as { WebSocketPair?: new () => { 0: FakeSocket; 1: FakeSocket } };
+    const prevPair = gPresence.WebSocketPair;
+    let openedNewPair = 0;
+    gPresence.WebSocketPair = class {
+      0 = new FakeSocket();
+      1 = new FakeSocket();
+      constructor() {
+        openedNewPair++;
+      }
+    };
+    try {
+      const idleSock = fullState.sockets[0];
+      idleSock.closing = true; // remains listed in getWebSockets() after close()
+      t = NOW + IDLE_CLOSE_MS;
+      // Keep all other sockets active via auto-pings so only idleSock is idle
+      for (let i = 1; i < fullState.sockets.length; i++) fullState.autoPinged(fullState.sockets[i], t - 1_000);
+      await full.fetch(upgrade()).catch(() => null); // Node rejects status 101 Response after connect()
+      check(
+        'socket: at MAX_SOCKETS, fetch() accepts a new socket after closing an idle one even before getWebSockets() shrinks',
+        idleSock.closed === 1000 && openedNewPair === 1,
+        `idleClosed=${idleSock.closed} openedNewPair=${openedNewPair}`,
+      );
+    } finally {
+      if (prevPair === undefined) delete gPresence.WebSocketPair;
+      else gPresence.WebSocketPair = prevPair;
+    }
     full.dispose();
+
+    // Alarm-based idle reaping: schedules on connect, closes idle sockets, reschedules for remaining, and clears when empty
+    {
+      t = NOW;
+      const aState = fakeState();
+      const reaper = new PresenceCounter(aState, {} as Env, () => t);
+      const sA = new FakeSocket();
+      const sB = new FakeSocket();
+      reaper.connect(sA);
+      await Promise.resolve();
+      const firstAlarm = aState.alarmMs;
+      t = NOW + 10 * 60_000;
+      reaper.connect(sB);
+      await Promise.resolve();
+      check(
+        'alarm: connecting schedules idle reaper without clobbering an earlier alarm',
+        firstAlarm === NOW + IDLE_CLOSE_MS && aState.alarmMs === NOW + IDLE_CLOSE_MS,
+        `first=${firstAlarm} afterSecond=${aState.alarmMs}`,
+      );
+      t = NOW + IDLE_CLOSE_MS;
+      await reaper.alarm();
+      check(
+        'alarm: closes idle socket, keeps active socket, and reschedules for remaining socket',
+        sA.closed === 1000 && sB.closed === null && aState.alarmMs === NOW + 10 * 60_000 + IDLE_CLOSE_MS,
+        `aClosed=${sA.closed} bClosed=${sB.closed} nextAlarm=${aState.alarmMs}`,
+      );
+      t = NOW + 10 * 60_000 + IDLE_CLOSE_MS;
+      await reaper.alarm();
+      check(
+        'alarm: clears alarm when zero active sockets remain so DO hibernates cleanly',
+        sB.closed === 1000 && aState.alarmMs === null,
+        `bClosed=${sB.closed} alarm=${aState.alarmMs}`,
+      );
+      reaper.dispose();
+    }
 
     // Through the API: a WebSocket only, switched on, within the address's limit, passed to the one object
     const reached: Request[] = [];
