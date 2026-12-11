@@ -724,11 +724,17 @@ export class SimVisualFxManager {
     return this.carPool.stats();
   }
 
-  /** Frees the shared pools' GPU buffers on teardown */
+  /** Frees the shared pools' GPU buffers and opponent rigs on teardown */
   public disposeFxPool(): void {
     this.fieldQueue.length = 0;
     this.fieldGhosts.length = 0;
     this.warmingGhost = null;
+    for (const entry of this.opponentCars.values()) this.dropOpponentRigs(entry);
+    this.opponentCars.clear();
+    for (const rigs of this.pool.values()) {
+      for (const rig of rigs) this.dropOpponentRigs({ rig });
+    }
+    this.pool.clear();
     this.debrisPool.dispose();
     this.fxPool.dispose();
     this.carPool.dispose();

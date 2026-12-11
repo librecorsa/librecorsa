@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { lightCarMemory } from "@/lib/render/car-memory";
+import { clearTextureCache, evictTextureLru } from "@/lib/render/dispose-tree";
 import { liveryAtlasSize } from "@/lib/render/livery-atlas-size";
 import { PORTED_PROJECTION } from "@/lib/render/livery-projection";
 import type { LiveryFinish } from "@/types/f1";
@@ -2327,6 +2329,8 @@ export function renderLcGt3LiveryToContext(
   ctx.restore();
 }
 
+const MAX_CACHED_LC_GT3_ATLASES_FULL = 18;
+const MAX_CACHED_LC_GT3_ATLASES_LIGHT = 4;
 const cache = new Map<string, THREE.CanvasTexture>();
 
 export function getLcGt3LiveryAtlasTexture(id: string): THREE.CanvasTexture | null {
@@ -2335,7 +2339,11 @@ export function getLcGt3LiveryAtlasTexture(id: string): THREE.CanvasTexture | nu
   const size = liveryAtlasSize(LC_GT3_ATLAS_SIZE);
   const key = `${id}@${size}`;
   const hit = cache.get(key);
-  if (hit) return hit;
+  if (hit) {
+    cache.delete(key);
+    cache.set(key, hit);
+    return hit;
+  }
   const canvas = document.createElement("canvas");
   if (!canvas || typeof canvas.getContext !== "function") return null;
   canvas.width = size;
@@ -2352,10 +2360,10 @@ export function getLcGt3LiveryAtlasTexture(id: string): THREE.CanvasTexture | nu
   tex.anisotropy = 8;
   tex.needsUpdate = true;
   cache.set(key, tex);
+  evictTextureLru(cache, lightCarMemory() ? MAX_CACHED_LC_GT3_ATLASES_LIGHT : MAX_CACHED_LC_GT3_ATLASES_FULL);
   return tex;
 }
 
 export function clearLcGt3LiveryCache(): void {
-  for (const tex of cache.values()) tex.dispose();
-  cache.clear();
+  clearTextureCache(cache);
 }

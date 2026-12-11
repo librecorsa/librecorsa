@@ -1,6 +1,9 @@
 import * as THREE from "three";
 import { attachWheelBlur, disposeWheelBlur } from "@/lib/render/wheel-blur";
 import { createGltfLoader } from "@/lib/render/gltf-loader";
+import { carTextureBudget } from "@/lib/render/car-texture-budget";
+import { lightCarMemory } from "@/lib/render/car-memory";
+import { disposeTemplate } from "@/lib/render/dispose-tree";
 import { sharpenCarMaps } from "@/lib/render/ported-car-materials";
 import { assetProgress, type AssetTaskId } from "@/lib/loading/asset-progress";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -91,73 +94,161 @@ interface TemplateAssets {
   animations: THREE.AnimationClip[];
 }
 
+const MAX_LC26_TEMPLATES_LIGHT = 1;
+const MAX_LC26_TEMPLATES_FULL = 2;
 const templatePromises = new Map<string, Promise<THREE.Group | null>>();
 /** Templates loaded before a WebGPU session started: made again for it (whenNodePatchesStart) */
 const settledTemplates = new Set<string>();
-whenNodePatchesStart(() => {
-  for (const url of settledTemplates) templatePromises.delete(url);
-  settledTemplates.clear();
-});
+const activeTemplateRefs = new Map<string, number>();
+const inflightTemplateUrls = new Set<string>();
+const templateUrls = new WeakMap<THREE.Object3D, string>();
 // Kept out of userData: Object3D.clone() JSON-serialises userData, which would encode every texture per car
 const templateAssets = new WeakMap<THREE.Object3D, TemplateAssets>();
 /** Shared merged static BODY BufferGeometries per template so every opponent reuses one GPU buffer & one LOD1 build */
 const opponentMergedCache = new WeakMap<THREE.Object3D, Map<string, THREE.BufferGeometry>>();
 
+function retainLc26Template(url: string): void {
+  activeTemplateRefs.set(url, (activeTemplateRefs.get(url) ?? 0) + 1);
+}
+
+function releaseLc26Template(url: string): void {
+  const next = (activeTemplateRefs.get(url) ?? 0) - 1;
+  if (next > 0) activeTemplateRefs.set(url, next);
+  else activeTemplateRefs.delete(url);
+}
+
+function disposeLc26TemplateScene(scene: THREE.Group): void {
+  const merged = opponentMergedCache.get(scene);
+  if (merged) {
+    for (const g of merged.values()) g.dispose();
+    merged.clear();
+    opponentMergedCache.delete(scene);
+  }
+  const assets = templateAssets.get(scene);
+  templateAssets.delete(scene);
+  disposeTemplate(scene, assets ? Object.values(assets.tyreMaps) : undefined);
+}
+
+function evictLc26TemplatesLru(): void {
+  const limit = lightCarMemory() ? MAX_LC26_TEMPLATES_LIGHT : MAX_LC26_TEMPLATES_FULL;
+  if (templatePromises.size <= limit) return;
+  for (const [url, promise] of [...templatePromises.entries()]) {
+    if (templatePromises.size <= limit) break;
+    if (inflightTemplateUrls.has(url) || (activeTemplateRefs.get(url) ?? 0) > 0) continue;
+    templatePromises.delete(url);
+    settledTemplates.delete(url);
+    void promise.then((scene) => {
+      if (scene && (activeTemplateRefs.get(url) ?? 0) === 0) disposeLc26TemplateScene(scene);
+    });
+  }
+}
+
+/** Evicts and disposes one cached LC26/LC25 template when no active rig is bound to it */
+export async function evictLc26Template(modelUrl: string): Promise<void> {
+  if ((activeTemplateRefs.get(modelUrl) ?? 0) > 0) return;
+  const promise = templatePromises.get(modelUrl);
+  if (!promise) return;
+  templatePromises.delete(modelUrl);
+  settledTemplates.delete(modelUrl);
+  const scene = await promise;
+  if (scene && (activeTemplateRefs.get(modelUrl) ?? 0) === 0) disposeLc26TemplateScene(scene);
+}
+
+/** Disposes and clears all inactive cached LC26/LC25 templates */
+export async function clearLc26TemplateCache(): Promise<void> {
+  const entries = [...templatePromises.entries()];
+  for (const [url, promise] of entries) {
+    if ((activeTemplateRefs.get(url) ?? 0) > 0) continue;
+    if (templatePromises.get(url) === promise) {
+      templatePromises.delete(url);
+      settledTemplates.delete(url);
+    }
+    const scene = await promise;
+    if (scene && (activeTemplateRefs.get(url) ?? 0) === 0) disposeLc26TemplateScene(scene);
+  }
+}
+
+whenNodePatchesStart(() => {
+  for (const url of settledTemplates) {
+    const promise = templatePromises.get(url);
+    templatePromises.delete(url);
+    if (promise && (activeTemplateRefs.get(url) ?? 0) === 0) {
+      void promise.then((scene) => {
+        if (scene && (activeTemplateRefs.get(url) ?? 0) === 0) disposeLc26TemplateScene(scene);
+      });
+    }
+  }
+  settledTemplates.clear();
+});
+
 /** `task`: the loading-screen task its download counts toward (the player's car, or the opponents' when it differs) */
 export function loadLc26Template(modelUrl: string = LC26_MODEL_URL, task: AssetTaskId = "car"): Promise<THREE.Group | null> {
   let promise = templatePromises.get(modelUrl);
-  if (!promise) {
-    promise = (async () => {
-      if (typeof window === "undefined") return null;
-      const url = withBasePath(modelUrl);
-      assetProgress.begin(task);
-      try {
-        const gltf = await createGltfLoader().loadAsync(url, (event) => assetProgress.progress(task, event));
-        const scene = gltf.scene;
-        // Per-compound tyre maps are stored as extra textures (index list in the root node extras)
-        const tyreIdx = ((scene.getObjectByName("LC26") ?? scene.getObjectByName("VF26"))?.userData /* keep-old-id */?.tyreMaps ?? {}) as Record<string, number>;
-        const tyreMaps: Partial<Record<TireCompound, THREE.Texture>> = {};
-        for (const [compound, idx] of Object.entries(tyreIdx)) {
-          const tex = (await gltf.parser.getDependency("texture", idx)) as THREE.Texture;
-          tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = 8;
-          tyreMaps[compound as TireCompound] = tex;
-        }
-        templateAssets.set(scene, { tyreMaps, animations: gltf.animations });
-        scene.traverse((obj) => {
-          const mesh = obj as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-          // bounds of skinned meshes come from the standing bind pose, not the seated one
-          if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) mesh.frustumCulled = false;
-          // A few meshes come without texture coordinates (the suspension arms, a carbon part of the body) under a
-          // textured material: WebGL reads a missing attribute as zero, WebGPU warned on every build ("Vertex
-          // attribute uv not found") and read zero as well. Zeros here keep both looking as they did, and quiet
-          const geo = mesh.geometry as THREE.BufferGeometry | undefined;
-          if (geo && !geo.getAttribute("uv") && geo.getAttribute("position")) {
-            geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(geo.getAttribute("position").count * 2), 2));
-          }
-          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          for (const m of mats) {
-            const std = m as THREE.MeshStandardMaterial;
-            sharpenCarMaps(m);
-            if (std.transparent) std.depthWrite = false;
-            singlePassTransparency(std);
-          }
-        });
-        scene.updateMatrixWorld(true);
-        assetProgress.done(task);
-        return scene;
-      } catch (err) {
-        console.warn("LC26 model not loaded, using the procedural car", err);
-        assetProgress.fail(task);
-        return null;
-      }
-    })();
+  if (promise) {
+    templatePromises.delete(modelUrl);
     templatePromises.set(modelUrl, promise);
-    void promise.then(() => settledTemplates.add(modelUrl));
+    return promise;
   }
+  inflightTemplateUrls.add(modelUrl);
+  promise = (async () => {
+    if (typeof window === "undefined") return null;
+    const url = withBasePath(modelUrl);
+    assetProgress.begin(task);
+    try {
+      const loader = createGltfLoader();
+      if (lightCarMemory()) loader.register(carTextureBudget());
+      const gltf = await loader.loadAsync(url, (event) => assetProgress.progress(task, event));
+      const scene = gltf.scene;
+      templateUrls.set(scene, modelUrl);
+      // Per-compound tyre maps are stored as extra textures (index list in the root node extras)
+      const tyreIdx = ((scene.getObjectByName("LC26") ?? scene.getObjectByName("VF26"))?.userData /* keep-old-id */?.tyreMaps ?? {}) as Record<string, number>;
+      const tyreMaps: Partial<Record<TireCompound, THREE.Texture>> = {};
+      for (const [compound, idx] of Object.entries(tyreIdx)) {
+        const tex = (await gltf.parser.getDependency("texture", idx)) as THREE.Texture;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 8;
+        tyreMaps[compound as TireCompound] = tex;
+      }
+      templateAssets.set(scene, { tyreMaps, animations: gltf.animations });
+      scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        // bounds of skinned meshes come from the standing bind pose, not the seated one
+        if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) mesh.frustumCulled = false;
+        // A few meshes come without texture coordinates (the suspension arms, a carbon part of the body) under a
+        // textured material: WebGL reads a missing attribute as zero, WebGPU warned on every build ("Vertex
+        // attribute uv not found") and read zero as well. Zeros here keep both looking as they did, and quiet
+        const geo = mesh.geometry as THREE.BufferGeometry | undefined;
+        if (geo && !geo.getAttribute("uv") && geo.getAttribute("position")) {
+          geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(geo.getAttribute("position").count * 2), 2));
+        }
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          const std = m as THREE.MeshStandardMaterial;
+          sharpenCarMaps(m);
+          if (std.transparent) std.depthWrite = false;
+          singlePassTransparency(std);
+        }
+      });
+      scene.updateMatrixWorld(true);
+      assetProgress.done(task);
+      return scene;
+    } catch (err) {
+      console.warn("LC26 model not loaded, using the procedural car", err);
+      assetProgress.fail(task);
+      return null;
+    }
+  })().finally(() => {
+    inflightTemplateUrls.delete(modelUrl);
+    evictLc26TemplatesLru();
+  });
+  templatePromises.set(modelUrl, promise);
+  void promise.then(() => {
+    if (templatePromises.get(modelUrl) === promise) settledTemplates.add(modelUrl);
+  });
+  evictLc26TemplatesLru();
   return promise;
 }
 
@@ -671,7 +762,13 @@ export function attachLc26Model(
     driverFigure?.setColours(livery.primary, livery.secondary, livery.accent);
   };
 
+  const templateUrl = templateUrls.get(template);
+  if (templateUrl) retainLc26Template(templateUrl);
+  let disposed = false;
+
   const dispose = () => {
+    if (disposed) return;
+    disposed = true;
     shadowTwin?.dispose();
     shadowTwin = null;
     proceduralPaint?.dispose?.();
@@ -682,12 +779,17 @@ export function attachLc26Model(
     for (const g of ownMergedGeometries) g.dispose();
     for (const m of ownZone.values()) m.dispose();
     ownRimMat?.dispose();
+    for (const m of ledMats) m.dispose();
+    ledMats.length = 0;
     for (const h of liveTyreHandles) h.dispose();
     bodyGroup.removeFromParent();
     for (const c of corners) {
+      c.discMat?.dispose();
+      c.discMat = null;
       c.steer.removeFromParent();
       if (c.blur) disposeWheelBlur(c.blur);
     }
+    if (templateUrl) releaseLc26Template(templateUrl);
   };
 
   return { bodyGroup, cameraAnchors, update, setTireCompound, setLivery, ensureShadowTwin, dispose };

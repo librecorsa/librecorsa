@@ -5,6 +5,13 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import { createGltfLoader } from "@/lib/render/gltf-loader";
 import { carTextureBudget, decodeImageAt } from "@/lib/render/car-texture-budget";
 import { lightCarMemory } from "@/lib/render/car-memory";
+import {
+  disposeTemplate,
+  disposeTexture,
+  isTextureRetained,
+  releaseTexture,
+  retainTexture,
+} from "@/lib/render/dispose-tree";
 import { assetProgress } from "@/lib/loading/asset-progress";
 import { withBasePath } from "@/lib/base-path";
 import type { CarTelemetry, TireCompound } from "@/types/f1";
@@ -130,51 +137,84 @@ interface PortedExtras {
   extFx?: CarExtFx;
 }
 
+const MAX_SKIN_TEXTURES_LIGHT = 8;
+const MAX_SKIN_TEXTURES_FULL = 24;
 /** Livery textures, loaded once each and shared by every car wearing them */
 const skinTextures = new Map<string, Promise<THREE.Texture | null>>();
+const resolvedSkinTextures = new Map<string, THREE.Texture | null>();
+const inflightSkinUrls = new Set<string>();
+
+function evictSkinTexturesLru(): void {
+  const limit = lightCarMemory() ? MAX_SKIN_TEXTURES_LIGHT : MAX_SKIN_TEXTURES_FULL;
+  if (skinTextures.size <= limit) return;
+  for (const key of [...skinTextures.keys()]) {
+    if (skinTextures.size <= limit) break;
+    if (inflightSkinUrls.has(key)) continue;
+    const resolved = resolvedSkinTextures.get(key);
+    if (resolved && isTextureRetained(resolved)) continue;
+    skinTextures.delete(key);
+    resolvedSkinTextures.delete(key);
+    disposeTexture(resolved);
+  }
+}
 
 function loadSkinTexture(url: string, like: THREE.Texture | null): Promise<THREE.Texture | null> {
   let tex = skinTextures.get(url);
-  if (!tex) {
-    tex = new THREE.TextureLoader()
-      .loadAsync(withBasePath(url))
-      .then(async (t) => {
-        const img = t.image as HTMLImageElement | undefined;
-        if (img && typeof img.decode === "function") await img.decode().catch(() => {});
-        // On a phone no bigger than the texture it replaces, which the body's budget may have shrunk (#283)
-        const own = like?.image as { width?: number; height?: number } | undefined;
-        if (img?.naturalWidth && own?.width && own.height && lightCarMemory() && typeof createImageBitmap === "function") {
-          const scale = Math.sqrt((own.width * own.height) / (img.naturalWidth * img.naturalHeight));
-          if (scale < 1) {
-            const size = { width: Math.max(1, Math.round(img.naturalWidth * scale)), height: Math.max(1, Math.round(img.naturalHeight * scale)) };
-            (t as THREE.Texture<HTMLImageElement | ImageBitmap>).image = await decodeImageAt(img, size).catch(() => img);
-          }
-        }
-        // As the GLB's own: glTF UVs (no flip), sRGB colour, repeating
-        t.flipY = false;
-        t.colorSpace = THREE.SRGBColorSpace;
-        t.wrapS = t.wrapT = THREE.RepeatWrapping;
-        t.anisotropy = like?.anisotropy ?? 4;
-        t.needsUpdate = true;
-        return t;
-      })
-      .catch((err) => {
-        console.warn(`Livery texture ${url} not loaded, keeping the model's paint`, err);
-        return null;
-      });
+  if (tex) {
+    skinTextures.delete(url);
     skinTextures.set(url, tex);
+    return tex;
   }
+  inflightSkinUrls.add(url);
+  tex = new THREE.TextureLoader()
+    .loadAsync(withBasePath(url))
+    .then(async (t) => {
+      const img = t.image as HTMLImageElement | undefined;
+      if (img && typeof img.decode === "function") await img.decode().catch(() => {});
+      // On a phone no bigger than the texture it replaces, which the body's budget may have shrunk (#283)
+      const own = like?.image as { width?: number; height?: number } | undefined;
+      if (img?.naturalWidth && own?.width && own.height && lightCarMemory() && typeof createImageBitmap === "function") {
+        const scale = Math.sqrt((own.width * own.height) / (img.naturalWidth * img.naturalHeight));
+        if (scale < 1) {
+          const size = { width: Math.max(1, Math.round(img.naturalWidth * scale)), height: Math.max(1, Math.round(img.naturalHeight * scale)) };
+          (t as THREE.Texture<HTMLImageElement | ImageBitmap>).image = await decodeImageAt(img, size).catch(() => img);
+        }
+      }
+      // As the GLB's own: glTF UVs (no flip), sRGB colour, repeating
+      t.flipY = false;
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = like?.anisotropy ?? 4;
+      t.needsUpdate = true;
+      resolvedSkinTextures.set(url, t);
+      return t;
+    })
+    .catch((err) => {
+      console.warn(`Livery texture ${url} not loaded, keeping the model's paint`, err);
+      resolvedSkinTextures.set(url, null);
+      return null;
+    })
+    .finally(() => {
+      inflightSkinUrls.delete(url);
+      evictSkinTexturesLru();
+    });
+  skinTextures.set(url, tex);
+  evictSkinTexturesLru();
   return tex;
 }
 
-/** Disposes and clears cached skin textures (used by offline batch thumbnail rendering to cap VRAM across dozens of skins) */
+/** Disposes and clears cached skin textures (used by offline batch thumbnail rendering and session teardown) */
 export async function clearSkinTextureCache(): Promise<void> {
   clearAllProceduralLiveryCaches();
-  const entries = [...skinTextures.values()];
-  skinTextures.clear();
-  for (const p of entries) {
+  const entries = [...skinTextures.entries()];
+  for (const [url, p] of entries) {
     const tex = await p;
-    tex?.dispose();
+    if (tex && isTextureRetained(tex)) continue;
+    if (skinTextures.get(url) === p) {
+      skinTextures.delete(url);
+      resolvedSkinTextures.delete(url);
+    }
+    disposeTexture(tex);
   }
 }
 
@@ -200,11 +240,63 @@ export const TCAM_CLEAR_OF_AERIALS: Readonly<Record<string, readonly [number, nu
   "mtr-496r.glb": [0, 1.29, -0.03],
 };
 
+const MAX_TEMPLATES_LIGHT = 2;
+const MAX_TEMPLATES_FULL = 6;
 const templates = new Map<string, Promise<THREE.Group | null>>();
 /** Templates loaded before a WebGPU session started: made again for it (whenNodePatchesStart) */
 const settledTemplates = new Set<string>();
+/** Active rig reference counts per template URL so LRU eviction and clears never dispose a live body */
+const activeTemplateRefs = new Map<string, number>();
+const inflightTemplateUrls = new Set<string>();
+
+function retainTemplate(url: string): void {
+  activeTemplateRefs.set(url, (activeTemplateRefs.get(url) ?? 0) + 1);
+}
+
+function releaseTemplate(url: string): void {
+  const next = (activeTemplateRefs.get(url) ?? 0) - 1;
+  if (next > 0) activeTemplateRefs.set(url, next);
+  else activeTemplateRefs.delete(url);
+}
+
+function evictTemplatesLru(): void {
+  const limit = lightCarMemory() ? MAX_TEMPLATES_LIGHT : MAX_TEMPLATES_FULL;
+  if (templates.size <= limit) return;
+  for (const [url, promise] of [...templates.entries()]) {
+    if (templates.size <= limit) break;
+    if (inflightTemplateUrls.has(url) || (activeTemplateRefs.get(url) ?? 0) > 0) continue;
+    templates.delete(url);
+    settledTemplates.delete(url);
+    void promise.then((scene) => {
+      if (scene && (activeTemplateRefs.get(url) ?? 0) === 0) disposeTemplate(scene);
+    });
+  }
+}
+
+/** Disposes and clears all inactive cached ported car templates */
+export async function clearPortedTemplateCache(): Promise<void> {
+  const entries = [...templates.entries()];
+  for (const [url, promise] of entries) {
+    if ((activeTemplateRefs.get(url) ?? 0) > 0) continue;
+    if (templates.get(url) === promise) {
+      templates.delete(url);
+      settledTemplates.delete(url);
+    }
+    const scene = await promise;
+    if (scene && (activeTemplateRefs.get(url) ?? 0) === 0) disposeTemplate(scene);
+  }
+}
+
 whenNodePatchesStart(() => {
-  for (const url of settledTemplates) templates.delete(url);
+  for (const url of settledTemplates) {
+    const promise = templates.get(url);
+    templates.delete(url);
+    if (promise && (activeTemplateRefs.get(url) ?? 0) === 0) {
+      void promise.then((scene) => {
+        if (scene && (activeTemplateRefs.get(url) ?? 0) === 0) disposeTemplate(scene);
+      });
+    }
+  }
   settledTemplates.clear();
 });
 
@@ -399,100 +491,110 @@ function detachUnpaintedInteriorMeshes(body: THREE.Object3D): void {
 /** Loads (once) and caches a ported car GLB; the rigs clone it. Exported to pre-warm opponents before a race */
 export function loadTemplate(url: string): Promise<THREE.Group | null> {
   let template = templates.get(url);
-  if (!template) {
-    template = (async () => {
-      if (typeof window === "undefined") return null;
-      const full = withBasePath(url);
-      assetProgress.begin("car");
-      try {
-        const loader = createGltfLoader();
-        // A phone fits the body's textures to a budget (#283)
-        if (lightCarMemory()) loader.register(carTextureBudget());
-        const gltf = await loader.loadAsync(full, (event) => assetProgress.progress("car", event));
-        const scene = gltf.scene;
-        // A driver's steering and shift clips, carried by the template to every rig cloned from it
-        scene.animations = gltf.animations;
-        scene.traverse((obj) => {
-          const mesh = obj as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          mesh.material = Array.isArray(mesh.material)
-            ? mesh.material.map(cleanPortedCarMaterial)
-            : cleanPortedCarMaterial(mesh.material);
-          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          let allTransparent = mats.length > 0;
-          for (const m of mats) {
-            const std = m as THREE.MeshStandardMaterial;
-            sharpenCarMaps(m);
-            if (std.transparent) std.depthWrite = false;
-            else allTransparent = false;
-            singlePassTransparency(std);
-          }
-          // Transparent windscreen and side-window glass must not cast opaque sun shadows into the cockpit
-          mesh.castShadow = !allTransparent;
-          mesh.receiveShadow = true;
-        });
-        // An AC port's cabin trim darker than any real material, raised to real black (measured where its meshes
-        // cover its texture, before the merges below)
-        liftCabinTrim(scene, (m) => m.userData[CABIN_TRIM_KEY] === true);
-        alignWheelAxles(scene);
-        // Merge static same-material meshes under BODY and STEER once on the template (e.g. bmw-m4-gt3 217 -> ~18 body draws)
-        const car = portedCarRoot(scene);
-        const extras = (car.userData ?? {}) as PortedExtras;
-        const variantNodes = new Set(Object.keys(extras.partVariants ?? {}));
-        // Shift lights on the body (a dash's) or wheel stay nodes of their own, for the dash to light
-        const ledNodes = new Set(((extras.revLeds as { leds?: { node: string }[] } | undefined)?.leds ?? []).map((l) => l.node));
-        // The car extension effects' nodes and materials (lamps, displays, needles, wipers...) stay apart on BODY and STEER
-        const extFxNodes = collectExtFxPreservedNodes(extras.extFx);
-        const extFxMats = collectExtFxPreservedMaterials(extras.extFx);
-        const body = scene.getObjectByName("BODY");
-        if (body) {
-          if (url.includes("lc-lmdh")) parkLcLmdhWiper(body);
-          detachUnpaintedInteriorMeshes(body);
-          mergeStaticMeshesByMaterial(body, {
-            namePrefix: "PORTED_BODY_Merged",
-            disposeSources: true,
-            skip: (obj) => {
-              // (the GLB's own name too: three's loader strips reserved characters, as on STEER below)
-              const glbName = (obj.userData?.name as string | undefined) ?? obj.name;
-              if (obj.name === "STEER" || variantNodes.has(obj.name) || variantNodes.has(glbName) || ledNodes.has(obj.name) || ledNodes.has(glbName)) return true;
-              if (extFxNodes.has(obj.name) || extFxNodes.has(glbName) || extNodeNameKeys(obj.name).some((k) => extFxNodes.has(k))) return true;
-              if (obj.name.startsWith("PART_")) return true;
-              if (PRESERVED_BODY_NODE_RE.test(obj.name)) return true;
-              const m = (obj as THREE.Mesh).isMesh && !Array.isArray((obj as THREE.Mesh).material) ? ((obj as THREE.Mesh).material as THREE.Material) : null;
-              if (m && (PRESERVED_BODY_NODE_RE.test(m.name) || extFxMats.has(m.name))) return true;
-              return false;
-            },
-          });
-        }
-        const steer = scene.getObjectByName("STEER");
-        if (steer) {
-          mergeStaticMeshesByMaterial(steer, {
-            namePrefix: "PORTED_STEER_Merged",
-            disposeSources: true,
-            skip: (obj) => {
-              // three's loader strips reserved characters ("ren_wheel.008" -> "ren_wheel008") and keeps the GLB's name
-              const glbName = (obj.userData?.name as string | undefined) ?? obj.name;
-              if (variantNodes.has(obj.name) || variantNodes.has(glbName) || ledNodes.has(obj.name) || ledNodes.has(glbName)) return true;
-              if (extFxNodes.has(obj.name) || extFxNodes.has(glbName)) return true;
-              if (obj.name.startsWith("PART_") || PRESERVED_STEER_NODE_RE.test(obj.name)) return true;
-              const m = (obj as THREE.Mesh).isMesh && !Array.isArray((obj as THREE.Mesh).material) ? ((obj as THREE.Mesh).material as THREE.Material) : null;
-              if (m && (PRESERVED_STEER_NODE_RE.test(m.name) || extFxMats.has(m.name))) return true;
-              return false;
-            },
-          });
-        }
-        scene.updateMatrixWorld(true);
-        assetProgress.done("car");
-        return scene;
-      } catch (err) {
-        console.warn(`Car model ${url} not loaded, using the placeholder body`, err);
-        assetProgress.fail("car");
-        return null;
-      }
-    })();
+  if (template) {
+    templates.delete(url);
     templates.set(url, template);
-    void template.then(() => settledTemplates.add(url));
+    return template;
   }
+  inflightTemplateUrls.add(url);
+  template = (async () => {
+    if (typeof window === "undefined") return null;
+    const full = withBasePath(url);
+    assetProgress.begin("car");
+    try {
+      const loader = createGltfLoader();
+      // A phone fits the body's textures to a budget (#283)
+      if (lightCarMemory()) loader.register(carTextureBudget());
+      const gltf = await loader.loadAsync(full, (event) => assetProgress.progress("car", event));
+      const scene = gltf.scene;
+      // A driver's steering and shift clips, carried by the template to every rig cloned from it
+      scene.animations = gltf.animations;
+      scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.material = Array.isArray(mesh.material)
+          ? mesh.material.map(cleanPortedCarMaterial)
+          : cleanPortedCarMaterial(mesh.material);
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        let allTransparent = mats.length > 0;
+        for (const m of mats) {
+          const std = m as THREE.MeshStandardMaterial;
+          sharpenCarMaps(m);
+          if (std.transparent) std.depthWrite = false;
+          else allTransparent = false;
+          singlePassTransparency(std);
+        }
+        // Transparent windscreen and side-window glass must not cast opaque sun shadows into the cockpit
+        mesh.castShadow = !allTransparent;
+        mesh.receiveShadow = true;
+      });
+      // An AC port's cabin trim darker than any real material, raised to real black (measured where its meshes
+      // cover its texture, before the merges below)
+      liftCabinTrim(scene, (m) => m.userData[CABIN_TRIM_KEY] === true);
+      alignWheelAxles(scene);
+      // Merge static same-material meshes under BODY and STEER once on the template (e.g. bmw-m4-gt3 217 -> ~18 body draws)
+      const car = portedCarRoot(scene);
+      const extras = (car.userData ?? {}) as PortedExtras;
+      const variantNodes = new Set(Object.keys(extras.partVariants ?? {}));
+      // Shift lights on the body (a dash's) or wheel stay nodes of their own, for the dash to light
+      const ledNodes = new Set(((extras.revLeds as { leds?: { node: string }[] } | undefined)?.leds ?? []).map((l) => l.node));
+      // The car extension effects' nodes and materials (lamps, displays, needles, wipers...) stay apart on BODY and STEER
+      const extFxNodes = collectExtFxPreservedNodes(extras.extFx);
+      const extFxMats = collectExtFxPreservedMaterials(extras.extFx);
+      const body = scene.getObjectByName("BODY");
+      if (body) {
+        if (url.includes("lc-lmdh")) parkLcLmdhWiper(body);
+        detachUnpaintedInteriorMeshes(body);
+        mergeStaticMeshesByMaterial(body, {
+          namePrefix: "PORTED_BODY_Merged",
+          disposeSources: true,
+          skip: (obj) => {
+            // (the GLB's own name too: three's loader strips reserved characters, as on STEER below)
+            const glbName = (obj.userData?.name as string | undefined) ?? obj.name;
+            if (obj.name === "STEER" || variantNodes.has(obj.name) || variantNodes.has(glbName) || ledNodes.has(obj.name) || ledNodes.has(glbName)) return true;
+            if (extFxNodes.has(obj.name) || extFxNodes.has(glbName) || extNodeNameKeys(obj.name).some((k) => extFxNodes.has(k))) return true;
+            if (obj.name.startsWith("PART_")) return true;
+            if (PRESERVED_BODY_NODE_RE.test(obj.name)) return true;
+            const m = (obj as THREE.Mesh).isMesh && !Array.isArray((obj as THREE.Mesh).material) ? ((obj as THREE.Mesh).material as THREE.Material) : null;
+            if (m && (PRESERVED_BODY_NODE_RE.test(m.name) || extFxMats.has(m.name))) return true;
+            return false;
+          },
+        });
+      }
+      const steer = scene.getObjectByName("STEER");
+      if (steer) {
+        mergeStaticMeshesByMaterial(steer, {
+          namePrefix: "PORTED_STEER_Merged",
+          disposeSources: true,
+          skip: (obj) => {
+            // three's loader strips reserved characters ("ren_wheel.008" -> "ren_wheel008") and keeps the GLB's name
+            const glbName = (obj.userData?.name as string | undefined) ?? obj.name;
+            if (variantNodes.has(obj.name) || variantNodes.has(glbName) || ledNodes.has(obj.name) || ledNodes.has(glbName)) return true;
+            if (extFxNodes.has(obj.name) || extFxNodes.has(glbName)) return true;
+            if (obj.name.startsWith("PART_") || PRESERVED_STEER_NODE_RE.test(obj.name)) return true;
+            const m = (obj as THREE.Mesh).isMesh && !Array.isArray((obj as THREE.Mesh).material) ? ((obj as THREE.Mesh).material as THREE.Material) : null;
+            if (m && (PRESERVED_STEER_NODE_RE.test(m.name) || extFxMats.has(m.name))) return true;
+            return false;
+          },
+        });
+      }
+      scene.updateMatrixWorld(true);
+      assetProgress.done("car");
+      return scene;
+    } catch (err) {
+      console.warn(`Car model ${url} not loaded, using the placeholder body`, err);
+      assetProgress.fail("car");
+      return null;
+    }
+  })().finally(() => {
+    inflightTemplateUrls.delete(url);
+    evictTemplatesLru();
+  });
+  templates.set(url, template);
+  void template.then(() => {
+    if (templates.get(url) === template) settledTemplates.add(url);
+  });
+  evictTemplatesLru();
   return template;
 }
 
@@ -545,6 +647,7 @@ export function tyreAxle(tyre: THREE.Mesh, local: THREE.Matrix4): THREE.Vector3 
  * the wheel looks the same at rest and spins true. Done once on the template.
  */
 function alignWheelAxles(scene: THREE.Object3D): void {
+  const replacedGeometries = new Set<THREE.BufferGeometry>();
   for (const name of WHEELS) {
     const wheel = scene.getObjectByName(name);
     if (!wheel) continue;
@@ -565,7 +668,9 @@ function alignWheelAxles(scene: THREE.Object3D): void {
     for (const mesh of meshes) {
       // bake the mesh's own transform relative to the wheel, then turn it onto the axle
       const meshLocal = toWheel.clone().multiply(mesh.matrixWorld);
-      mesh.geometry = mesh.geometry.clone();
+      const prevGeometry = mesh.geometry;
+      mesh.geometry = prevGeometry.clone();
+      replacedGeometries.add(prevGeometry);
       mesh.geometry.applyMatrix4(R.clone().multiply(meshLocal));
       mesh.removeFromParent();
       wheel.add(mesh);
@@ -575,6 +680,16 @@ function alignWheelAxles(scene: THREE.Object3D): void {
     }
     wheel.quaternion.multiply(align.clone().invert());
     wheel.updateMatrixWorld(true);
+  }
+  if (replacedGeometries.size > 0) {
+    const stillUsed = new Set<THREE.BufferGeometry>();
+    scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh && mesh.geometry) stillUsed.add(mesh.geometry);
+    });
+    for (const geo of replacedGeometries) {
+      if (!stillUsed.has(geo)) geo.dispose();
+    }
   }
 }
 
@@ -701,6 +816,19 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
   let compound: TireCompound = "medium";
   // The livery: this rig's copies of the materials it repaints (with their own textures), and the skin it wears
   const skinSlots: SkinSlot[] = [];
+  const boundSlotTextures = new WeakMap<SkinSlot, THREE.Texture>();
+  const setSlotTexture = (slot: SkinSlot, tex: THREE.Texture | null) => {
+    const prev = boundSlotTextures.get(slot) ?? null;
+    if (prev === tex) return;
+    if (prev) {
+      releaseTexture(prev);
+      boundSlotTextures.delete(slot);
+    }
+    if (tex) {
+      retainTexture(tex);
+      boundSlotTextures.set(slot, tex);
+    }
+  };
   let proceduralLivery: ProceduralLiveryController | null = null;
   let brakeGlow: BrakeGlow | null = null;
   let wantShadowTwin = Boolean(options.shadowTwin);
@@ -721,6 +849,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
     for (const slot of skinSlots) {
       // No livery, procedural / painted-atlas livery, or one that leaves this file as the model has it
       if (!wearing || wearing.procedural || wearing.atlas || (wearing.files && !wearing.files.includes(slot.file))) {
+        setSlotTexture(slot, null);
         slot.mat.map = slot.own;
         slot.mat.needsUpdate = true;
         continue;
@@ -728,6 +857,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       pending.push(
         loadSkinTexture(`${wearing.baseUrl}/${slot.file}`, slot.own).then((tex) => {
           if (disposed || skin !== wearing || !tex) return;
+          setSlotTexture(slot, tex);
           slot.mat.map = tex;
           slot.mat.needsUpdate = true;
         })
@@ -743,13 +873,19 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
   // car off again when another replaces it
   let bodyLoad = 0;
   let clearBody: (() => void) | null = null;
+  let activeBodyTemplateUrl: string | null = null;
   // Settles once that body is on the car in its livery (or a later pick superseded it)
   const loadBody = (url: string): Promise<void> => {
     const load = ++bodyLoad;
+    retainTemplate(url);
     return loadTemplate(url).then((template) => {
-      if (!template || disposed || load !== bodyLoad) return;
+      if (!template || disposed || load !== bodyLoad) {
+        releaseTemplate(url);
+        return;
+      }
       clearBody?.();
       clearBody = null;
+      activeBodyTemplateUrl = url;
       return buildBody(template, url);
     });
   };
@@ -1108,11 +1244,18 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         c.steer.removeFromParent();
       }
       corners.length = 0;
-      for (const slot of skinSlots) if (slot.ownedBySkin) slot.mat.dispose();
+      for (const slot of skinSlots) {
+        setSlotTexture(slot, null);
+        if (slot.ownedBySkin) slot.mat.dispose();
+      }
       skinSlots.length = 0;
       parts.length = 0;
       steerPivot = null;
       bodyGroup.removeFromParent();
+      if (activeBodyTemplateUrl) {
+        releaseTemplate(activeBodyTemplateUrl);
+        activeBodyTemplateUrl = null;
+      }
     };
 
     const cams = { ...extras.cameras };
@@ -1244,17 +1387,14 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
     },
     updateFromTelemetry,
     dispose: () => {
+      if (disposed) return;
       disposed = true;
-      extFxCtrl?.dispose();
-      extFxCtrl = null;
-      opponentLod?.dispose();
-      driver?.dispose();
-      proceduralLivery?.dispose();
-      for (const c of corners) {
-        c.tyre?.dispose();
-        if (c.blur) disposeWheelBlur(c.blur);
+      clearBody?.();
+      clearBody = null;
+      if (placeholder.parent) {
+        placeholder.removeFromParent();
+        placeholder.geometry.dispose();
       }
-      for (const slot of skinSlots) if (slot.ownedBySkin) slot.mat.dispose();
       root.removeFromParent();
     },
   };

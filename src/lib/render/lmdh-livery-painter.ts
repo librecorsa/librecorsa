@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { lightCarMemory } from "@/lib/render/car-memory";
+import { clearTextureCache, evictTextureLru } from "@/lib/render/dispose-tree";
 import { liveryAtlasSize } from "@/lib/render/livery-atlas-size";
 import { PORTED_PROJECTION } from "@/lib/render/livery-projection";
 import type { LiveryFinish } from "@/types/f1";
@@ -1159,6 +1161,8 @@ export function renderLmdhLiveryToContext(
   ctx.restore();
 }
 
+const MAX_CACHED_LMDH_ATLASES_FULL = 18;
+const MAX_CACHED_LMDH_ATLASES_LIGHT = 4;
 const lmdhAtlasCache = new Map<string, THREE.CanvasTexture>();
 
 export function getLmdhLiveryAtlasTexture(id: string): THREE.CanvasTexture | null {
@@ -1167,7 +1171,11 @@ export function getLmdhLiveryAtlasTexture(id: string): THREE.CanvasTexture | nul
   const size = liveryAtlasSize(LMDH_ATLAS_SIZE);
   const key = `${id}@${size}`;
   const hit = lmdhAtlasCache.get(key);
-  if (hit) return hit;
+  if (hit) {
+    lmdhAtlasCache.delete(key);
+    lmdhAtlasCache.set(key, hit);
+    return hit;
+  }
 
   const canvas = document.createElement("canvas");
   if (!canvas || typeof canvas.getContext !== "function") return null;
@@ -1188,10 +1196,10 @@ export function getLmdhLiveryAtlasTexture(id: string): THREE.CanvasTexture | nul
   tex.needsUpdate = true;
 
   lmdhAtlasCache.set(key, tex);
+  evictTextureLru(lmdhAtlasCache, lightCarMemory() ? MAX_CACHED_LMDH_ATLASES_LIGHT : MAX_CACHED_LMDH_ATLASES_FULL);
   return tex;
 }
 
 export function clearLmdhLiveryCache(): void {
-  for (const tex of lmdhAtlasCache.values()) tex.dispose();
-  lmdhAtlasCache.clear();
+  clearTextureCache(lmdhAtlasCache);
 }
