@@ -410,7 +410,7 @@ check('the F1 gives way to lateral force too, far less than the bushed GT3', () 
 
 console.log('Steered kingpin geometry & rolling twist damping');
 check('kingpinTrailM and kingpinScrubM stay unsteered at fixed bump so kingpinMomentNm does not rotate them twice', () => {
-  for (const cfg of [AMG_GT3_CONFIG, PORSCHE_934_RSR_CONFIG, VW_SCIROCCO_CONFIG] as unknown as CarPhysicsConfig[]) {
+  for (const cfg of [F12026_CAR_CONFIG, AMG_GT3_CONFIG, PORSCHE_934_RSR_CONFIG, VW_SCIROCCO_CONFIG] as unknown as CarPhysicsConfig[]) {
     const f = cfg.suspensions.front;
     const hp = buildDoubleWishboneHardpoints(f.hardpoints, true, f.actuation, {
       geometry: f.actuation === 'pull_rod' ? 'f1' : 'gt3',

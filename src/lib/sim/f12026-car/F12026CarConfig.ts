@@ -2163,10 +2163,10 @@ const F12026_SUSPENSIONS: SuspensionsData = {
       [0.7198, 0.1256, -0.375],
       [0.7500, -0.0520, 0.05],
       [0.7500, -0.0476, -0.40],
-      [0.1749, 0.1925, -0.0356],
-      [0.1350, -0.0225, -0.0083],
+      [0.1749, 0.1925, -0.0426],
+      [0.1350, -0.0225, -0.0153],
       [0.7198, 0.1317, 0.08],
-      [0.1749, 0.1925, 0.06],
+      [0.1749, 0.1925, 0.053],
     ],
   },
   rear: {
@@ -2600,7 +2600,8 @@ export const F12026_CAR_CONFIG = {
     wheelInertiaRear: 2.063,
     // STEER_LOCK 250° / STEER_RATIO 12.6 [ref_car.ini]
     maxRoadWheelDeg: 250 / 12.6,
-    // A kN of lateral force puts ≈ 45 Nm on the kingpin (12 mm caster + ≈ 33 mm pneumatic trail). The all-spherical-joint
+    ffbMechanicalTrailM: 0.028,
+    // A kN of lateral force puts ≈ 61 Nm on the kingpin (28 mm mechanical trail + ≈ 33 mm pneumatic trail). The all-spherical-joint
     // chain gives way to it: the rack held by the power steering (≈ 1.3 kNm/deg at the kingpin: valve torsion bar
     // times the assist) in series with a carbon / titanium tie-rod (≈ 5 kNm/deg) is ≈ 0.04 °/kN, the upright and
     // wishbones ≈ 0.01 more: 0.05 °/kN, a fifth of the bushed GT3's [est]
