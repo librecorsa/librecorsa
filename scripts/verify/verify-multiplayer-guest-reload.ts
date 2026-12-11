@@ -23,7 +23,13 @@ type Internals = {
       jitterMs: number;
       lastSenderTimestampMs: number;
       lastSeq: number;
-      clockRestart: { lastTs: number; count: number; firstArrivalMs: number } | null;
+      clockRestart: {
+        lastTs: number;
+        lastSeq: number;
+        count: number;
+        firstArrivalMs: number;
+        lastArrivalMs: number;
+      } | null;
       predict: { primed: boolean; graceUntilMs: number };
     }
   >;
@@ -346,10 +352,53 @@ for (const transport of ['ingestPacket', 'takeServerStates'] as const) {
   m.ingestPacket(makePacket({ timestampMs: 299_300, seq: 17950, x: 112 }), false, clock);
   check(
     'non-increasing out-of-order burst does not trigger clock restart',
-    afterOoo.lastSenderTimestampMs === 300_020 && afterOoo.clockRestart?.count === 1,
-    `lastSenderTs=${afterOoo.lastSenderTimestampMs}, candCount=${afterOoo.clockRestart?.count}`
+    afterOoo.lastSenderTimestampMs === 300_020 && afterOoo.clockRestart === null,
+    `lastSenderTs=${afterOoo.lastSenderTimestampMs}, clockRestart=${JSON.stringify(afterOoo.clockRestart)}`
   );
 
+  // Inject an increasing stall burst with high seq (like a 0.6 s stall releasing held packets): must not reset
+  clock = 300_050;
+  m.ingestPacket(makePacket({ timestampMs: 299_500, seq: 17960, x: 120 }), false, clock);
+  clock = 300_070;
+  m.ingestPacket(makePacket({ timestampMs: 299_600, seq: 17965, x: 124 }), false, clock);
+  clock = 300_090;
+  m.ingestPacket(makePacket({ timestampMs: 299_700, seq: 17970, x: 128 }), false, clock);
+  check(
+    'increasing high-seq stall burst does not trigger clock restart',
+    afterOoo.lastSenderTimestampMs === 300_020 && afterOoo.clockRestart === null,
+    `lastSenderTs=${afterOoo.lastSenderTimestampMs}, clockRestart=${JSON.stringify(afterOoo.clockRestart)}`
+  );
+
+  m.dispose();
+}
+
+// ---------------------------------------------------------------------------
+// 7. Early-session stall burst arriving within 5 ms does not trigger reset
+// ---------------------------------------------------------------------------
+{
+  console.log('== Early-session stall burst arriving within 5 ms does not trigger reset');
+  let clock = 1800;
+  const m = new MultiplayerSyncManager({ clock: () => clock });
+  const inner = m as unknown as Internals;
+
+  // Establish early session at ts = 800, seq = 48 (within CLOCK_RESTART_MAX_SEQ)
+  m.ingestPacket(makePacket({ timestampMs: 800, seq: 48, x: 32 }), false, clock);
+  m.update(clock, LOCAL_PACKET);
+
+  // Delayed packets from a 0.6 s stall arrive in a 4 ms burst in increasing order
+  clock = 1801;
+  m.ingestPacket(makePacket({ timestampMs: 250, seq: 15, x: 10 }), false, clock);
+  clock = 1803;
+  m.ingestPacket(makePacket({ timestampMs: 300, seq: 18, x: 12 }), false, clock);
+  clock = 1805;
+  m.ingestPacket(makePacket({ timestampMs: 350, seq: 21, x: 14 }), false, clock);
+
+  const buf = inner.peers.get(GUEST_ID)!;
+  check(
+    'early-session sub-10ms stall burst does not trigger clock restart',
+    buf.lastSenderTimestampMs === 800 && buf.lastSeq === 48,
+    `lastSenderTs=${buf.lastSenderTimestampMs}, lastSeq=${buf.lastSeq}`
+  );
   m.dispose();
 }
 

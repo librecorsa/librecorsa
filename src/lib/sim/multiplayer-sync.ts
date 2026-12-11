@@ -348,7 +348,13 @@ interface PeerSnapshotBuffer {
    * Candidate sender clock restart (e.g. a guest tab reload keeping peerId in sessionStorage):
    * consecutive strictly increasing timestamps on a lower timeline within CLOCK_RESTART_WINDOW_MS.
    */
-  clockRestart: { lastTs: number; count: number; firstArrivalMs: number } | null;
+  clockRestart: {
+    lastTs: number;
+    lastSeq: number;
+    count: number;
+    firstArrivalMs: number;
+    lastArrivalMs: number;
+  } | null;
   renderedState: InterpolatedPeerState;
   /** Present-time prediction (human peers): the blended-out correction, the newest snapshot used, the last frame */
   predict: {
@@ -508,6 +514,10 @@ const TIMING_SNAP_MS = 40;
 const CLOCK_OFFSET_SNAP_MS = 250;
 /** Arrival window (ms) within which consecutive increasing lower-timeline packets confirm a sender clock restart */
 const CLOCK_RESTART_WINDOW_MS = 1000;
+/** Minimum arrival spacing (ms) between candidate packets so a stall burst arriving together cannot confirm a restart */
+const CLOCK_RESTART_MIN_STEP_MS = 10;
+/** Maximum outbound seq treated as a freshly restarted sequence (higher seqs on lower timestamps are stall/OOO packets) */
+const CLOCK_RESTART_MAX_SEQ = 120;
 /**
  * Remote players are drawn and collided where they are now: the newest packet carried forward by its age, with its
  * acceleration up to `PREDICT_ACCEL_MAX_S` and constant velocity up to `PREDICT_MAX_S` (s). Past it the packets are
@@ -1840,7 +1850,10 @@ export class MultiplayerSyncManager {
         this.serverInbox.set(pkt.peerId, { pkt, atMs: this.clock(), merged: waiting.merged + merged });
       } else if (
         waiting.pkt.timestampMs - pkt.timestampMs > CLOCK_OFFSET_SNAP_MS &&
-        (pkt.seq ?? 0) < (waiting.pkt.seq ?? 0)
+        typeof pkt.seq === 'number' &&
+        Number.isFinite(pkt.seq) &&
+        pkt.seq <= CLOCK_RESTART_MAX_SEQ &&
+        pkt.seq < (waiting.pkt.seq ?? 0)
       ) {
         // Single-frame reload overlap: a reloaded guest's clock and seq restarted near 0 under the same peerId
         this.serverInbox.set(pkt.peerId, { pkt, atMs: this.clock(), merged: 0 });
@@ -3714,19 +3727,44 @@ export class MultiplayerSyncManager {
       // reloaded guest keeps its peerId in sessionStorage while performance.now() and seq restart near 0; confirm a
       // restart after consecutive strictly increasing packets on the new timeline within CLOCK_RESTART_WINDOW_MS.
       if (pkt.timestampMs <= buffer.lastSenderTimestampMs) {
+        const hasSeq = typeof pkt.seq === 'number' && Number.isFinite(pkt.seq);
         const seqReset =
-          typeof pkt.seq === 'number' && Number.isFinite(pkt.seq) && buffer.lastSeq >= 0 && pkt.seq < buffer.lastSeq;
+          hasSeq && buffer.lastSeq >= 0 && pkt.seq! < buffer.lastSeq && pkt.seq! <= CLOCK_RESTART_MAX_SEQ;
         const backJump = buffer.lastSenderTimestampMs - pkt.timestampMs > CLOCK_OFFSET_SNAP_MS;
-        if (!backJump && !seqReset) {
+        // When sequence numbers are present on both old and new packets, a real reload always resets seq near 0;
+        // a high seq on a lower timestamp is an out-of-order / stall packet, never a clock restart.
+        const eligible = hasSeq && buffer.lastSeq >= 0 ? seqReset : backJump;
+        if (!eligible) {
           buffer.clockRestart = null;
           return;
         }
         let cand = buffer.clockRestart;
-        if (cand && now - cand.firstArrivalMs <= CLOCK_RESTART_WINDOW_MS && pkt.timestampMs > cand.lastTs) {
-          cand.lastTs = pkt.timestampMs;
-          cand.count += 1;
+        if (cand && now - cand.firstArrivalMs <= CLOCK_RESTART_WINDOW_MS) {
+          if (pkt.timestampMs > cand.lastTs && (!hasSeq || pkt.seq! > cand.lastSeq)) {
+            if (now - cand.lastArrivalMs >= CLOCK_RESTART_MIN_STEP_MS) {
+              cand.lastTs = pkt.timestampMs;
+              cand.lastSeq = hasSeq ? pkt.seq! : -1;
+              cand.lastArrivalMs = now;
+              cand.count += 1;
+            }
+          } else {
+            cand = {
+              lastTs: pkt.timestampMs,
+              lastSeq: hasSeq ? pkt.seq! : -1,
+              count: 1,
+              firstArrivalMs: now,
+              lastArrivalMs: now,
+            };
+            buffer.clockRestart = cand;
+          }
         } else {
-          cand = { lastTs: pkt.timestampMs, count: 1, firstArrivalMs: now };
+          cand = {
+            lastTs: pkt.timestampMs,
+            lastSeq: hasSeq ? pkt.seq! : -1,
+            count: 1,
+            firstArrivalMs: now,
+            lastArrivalMs: now,
+          };
           buffer.clockRestart = cand;
         }
         const requiredCount = seqReset ? 2 : 3;
