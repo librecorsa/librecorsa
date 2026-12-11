@@ -10743,8 +10743,9 @@ export class DriveSession {
       vr.dispose();
       wakeLock.dispose();
       haptics.stop();
-      dualSense.stop();
+      dualSense.dispose();
       opponentAudio.dispose();
+      spotter.dispose();
       menuIdle.dispose();
       wheelFfb.dispose();
       wheelFfb.attachWorker(null);

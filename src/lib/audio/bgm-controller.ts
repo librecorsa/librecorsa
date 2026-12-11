@@ -90,6 +90,8 @@ export const RACE_COMP_TRIM_DB = -0.9;
 
 interface Deck {
   el: HTMLAudioElement;
+  source: MediaElementAudioSourceNode;
+  comp: DynamicsCompressorNode;
   /** The fades */
   gain: GainNode;
   /** The track's level trim (gainDb) */
@@ -97,6 +99,9 @@ interface Deck {
   /** Straight through (menu, results), or through the compressor (race) */
   dry: GainNode;
   wet: GainNode;
+  onEnded: () => void;
+  onError: () => void;
+  onTime: () => void;
   track: MusicTrack | null;
   pool: MusicPool | null;
   /** Bumped whenever the deck takes new work: a timer or event left from earlier work does nothing */
@@ -190,6 +195,17 @@ export class AudioBGMController {
   current: NowPlaying | null = null;
   /** Each track as last announced: picked up again, it is the same announcement (the toast does not show it twice) */
   private readonly announced = new Map<string, NowPlaying>();
+  private pageExitAttached = false;
+  private readonly onPageHide = (): void => {
+    this.dispose();
+  };
+
+  /** Registers a page-level `pagehide` listener so leaving the page disposes the singleton cleanly */
+  attachPageExit(): void {
+    if (this.pageExitAttached || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    this.pageExitAttached = true;
+    window.addEventListener("pagehide", this.onPageHide);
+  }
 
   /** Calls `listener` with each track started; returns the unsubscribe */
   subscribe(listener: (now: NowPlaying | null) => void): () => void {
@@ -297,7 +313,8 @@ export class AudioBGMController {
       wet.gain.value = 0;
       const gain = ctx.createGain();
       gain.gain.value = 0;
-      ctx.createMediaElementSource(el).connect(trim);
+      const source = ctx.createMediaElementSource(el);
+      source.connect(trim);
       trim.connect(dry);
       trim.connect(comp);
       comp.connect(wet);
@@ -306,10 +323,15 @@ export class AudioBGMController {
       gain.connect(eq);
       const deck: Deck = {
         el,
+        source,
+        comp,
         gain,
         trim,
         dry,
         wet,
+        onEnded: () => this.onEnded(deck),
+        onError: () => this.onError(deck),
+        onTime: () => this.onTime(deck),
         track: null,
         pool: null,
         gen: 0,
@@ -322,9 +344,9 @@ export class AudioBGMController {
         started: false,
         entryS: CROSSFADE_S,
       };
-      el.addEventListener("ended", () => this.onEnded(deck));
-      el.addEventListener("error", () => this.onError(deck));
-      el.addEventListener("timeupdate", () => this.onTime(deck));
+      el.addEventListener("ended", deck.onEnded);
+      el.addEventListener("error", deck.onError);
+      el.addEventListener("timeupdate", deck.onTime);
       this.decks.push(deck);
     }
     this.ctx = ctx;
@@ -461,24 +483,65 @@ export class AudioBGMController {
     };
   }
 
-  /** Stops for good (a hot reload in development replaces the module) */
+  /** Stops for good (page exit or hot reload in development); idempotent */
   dispose(): void {
+    const disconnect = (node: AudioNode | null | undefined) => {
+      try {
+        (node as { disconnect?: () => void } | null | undefined)?.disconnect?.();
+      } catch {
+        // Ignore
+      }
+    };
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onVisibility);
+    if (this.pageExitAttached && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      window.removeEventListener("pagehide", this.onPageHide);
+    }
+    this.pageExitAttached = false;
     this.dropHandover();
     for (const deck of this.decks) {
       this.claim(deck);
       try {
+        deck.el.removeEventListener?.("ended", deck.onEnded);
+        deck.el.removeEventListener?.("error", deck.onError);
+        deck.el.removeEventListener?.("timeupdate", deck.onTime);
         deck.el.pause();
         deck.el.removeAttribute("src");
         deck.el.load();
       } catch {
         // Ignore
       }
+      disconnect(deck.source);
+      disconnect(deck.trim);
+      disconnect(deck.dry);
+      disconnect(deck.comp);
+      disconnect(deck.wet);
+      disconnect(deck.gain);
     }
     this.decks = [];
+    disconnect(this.eq);
+    disconnect(this.lowpass);
+    disconnect(this.duckGain);
+    disconnect(this.loadGain);
+    disconnect(this.master);
+    this.eq = null;
+    this.lowpass = null;
+    this.duckGain = null;
+    this.loadGain = null;
+    this.master = null;
+    this.listeners.clear();
+    this.current = null;
+    this.playing = null;
     const ctx = this.ctx;
     this.ctx = null;
-    if (ctx) void Promise.resolve(ctx.close()).catch(() => {});
+    if (ctx) {
+      try {
+        void Promise.resolve(ctx.close()).catch(() => {});
+      } catch {
+        // Ignore
+      }
+    }
+    const g = globalThis as unknown as { __lcMusic?: AudioBGMController };
+    if (g.__lcMusic === this) delete g.__lcMusic;
   }
 
   private masterLevel(): number {
@@ -942,5 +1005,10 @@ export class AudioBGMController {
 /** The page's music player (kept on globalThis, so a hot reload in development hands over instead of doubling it) */
 export function sharedMusic(): AudioBGMController {
   const g = globalThis as unknown as { __lcMusic?: AudioBGMController };
-  return (g.__lcMusic ??= new AudioBGMController());
+  if (!g.__lcMusic) {
+    const music = new AudioBGMController();
+    music.attachPageExit();
+    g.__lcMusic = music;
+  }
+  return g.__lcMusic;
 }

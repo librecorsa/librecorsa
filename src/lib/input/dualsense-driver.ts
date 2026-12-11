@@ -98,11 +98,21 @@ export class DualSenseDriver {
     }
   }
 
-  /** Motors and haptics still, triggers free (pause, the menus, leaving the page) */
+  /** Motors and haptics still, triggers free (pause, the menus) */
   stop(): void {
     this.feedback.reset();
     dualSenseHid.quiet();
     dualSenseAudioHaptics.silence();
     dualSenseBtHaptics.silence();
+  }
+
+  /** Stops motors, triggers, and closes the HD haptics audio context (session unmount) */
+  dispose(): void {
+    this.stop();
+    this.startGen++;
+    this.wanted = false;
+    this.cycledDuringStart = false;
+    void dualSenseAudioHaptics.stop();
+    if (dualSenseBtHaptics.running()) dualSenseBtHaptics.stop();
   }
 }
