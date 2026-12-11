@@ -35,6 +35,7 @@ interface Pose {
   throttle?: number;
   pit?: boolean;
   off?: boolean;
+  hz?: boolean;
 }
 
 /** A quaternion turning +z to heading `yaw` about +y */
@@ -55,6 +56,7 @@ function packetOf(pose: Pose, stampMs: number, dist: number): StatePacketLike {
     race: { id: RACE, dist },
     pit: pose.pit,
     off: pose.off,
+    hz: pose.hz,
   };
 }
 
@@ -580,12 +582,123 @@ function sideBySide(p: (t: number, tc: number) => Pose, k: (t: number, tc: numbe
     return { calls, contact: steward.drainIncidents().find((i) => i.kind === 'contact') };
   };
   const test = run(false);
-  check('brake test: hard braking where nobody brakes clears the car behind', test.contact?.verdict?.brakeTest === true && test.contact.verdict.atFault === null && !test.calls.some((c) => c.kind === 'time_penalty'), JSON.stringify(test.contact?.verdict));
-  check('brake test: and never penalises the car ahead', !test.calls.some((c) => c.peer === 'B' && (c.kind === 'time_penalty' || c.kind === 'warning')));
+  check(
+    'brake test: hard braking where nobody brakes shifts fault to the car ahead and clears the car behind',
+    test.contact?.verdict?.brakeTest === true && test.contact.verdict.atFault === 'b' && test.contact.verdict.punt === false && !test.calls.some((c) => c.peer === 'A' && c.kind === 'time_penalty'),
+    JSON.stringify(test.contact?.verdict),
+  );
+  check(
+    'brake test: penalises the car ahead with brake_test and a 5 s ghost',
+    test.calls.some((c) => c.peer === 'B' && c.kind === 'time_penalty' && c.reason === 'brake_test' && c.seconds === 5 && c.ghostS === AT_FAULT_GHOST_S),
+    JSON.stringify(test.calls),
+  );
   const zone = run(true);
   check('braking where the others brake is no brake test: the punt stands', zone.contact?.verdict?.brakeTest === undefined && zone.calls.some((c) => c.kind === 'time_penalty' && c.peer === 'A'), JSON.stringify(zone.contact?.verdict));
   const later = run(120);
   check('braking 120 m after where the others start braking is the same braking zone: no brake test', later.contact?.verdict?.brakeTest === undefined, JSON.stringify(later.contact?.verdict));
+}
+{
+  // Zero-lap straight-line brake-check by P1 against P2 (no prior cars in BrakeMap)
+  const straightCheck = (opts: { yawRate?: number; hazardAhead?: boolean; p2Retires?: boolean; jitter?: boolean } = {}) => {
+    const grid = opts.hazardAhead ? ['P1', 'P2', 'HAZ'] : ['P1', 'P2'];
+    const steward = new RaceSteward(RACE, grid, config(true), LIGHTS_OUT);
+    const tc = LIGHTS_OUT + 25_000;
+    const tBrake = tc - 800;
+    // P1 cruises at 70 m/s on full throttle on a straight, then slams brakes to 0 throttle and drops to 45 m/s
+    const p1z = (t: number) => {
+      if (t <= tBrake) return 500 + 70 * ((t - LIGHTS_OUT) / 1000);
+      const dt = (t - tBrake) / 1000;
+      const z0 = 500 + 70 * ((tBrake - LIGHTS_OUT) / 1000);
+      const v = Math.max(45, 70 - 30 * dt);
+      return z0 + ((70 + v) / 2) * dt;
+    };
+    const p1v = (t: number) => (t <= tBrake ? 70 : Math.max(45, 70 - 30 * ((t - tBrake) / 1000)));
+    const P1: Driver = {
+      id: 'P1',
+      clockMs: 0,
+      tripMs: steady(30),
+      pose: (t) => ({
+        x: 0,
+        z: p1z(t),
+        vx: 0,
+        vz: p1v(t),
+        yawRate: opts.yawRate ?? 0,
+        brake: t >= tBrake && t < tc + 300 ? 0.95 : 0,
+        throttle: t >= tBrake && t < tc + 300 ? 0 : 1,
+      }),
+    };
+    // P2 drafts inline (0.3 m offset < 0.65 * CAR_WIDTH_M) behind P1 at 70 m/s until contact
+    const P2: Driver = {
+      id: 'P2',
+      clockMs: 0,
+      tripMs: opts.jitter ? (i) => 30 + ((i * 7919) % 300) : steady(30),
+      pose: (t) => ({
+        x: 0.3,
+        z: t <= tc ? p1z(tc) - 5 - 70 * ((tc - t) / 1000) : p1z(tc) - 5 + 45 * ((t - tc) / 1000),
+        vx: 0,
+        vz: t < tc ? 70 : 45,
+        brake: 0,
+        throttle: 1,
+      }),
+    };
+    const drivers: Driver[] = [P1, P2];
+    if (opts.hazardAhead) {
+      const hazZ = p1z(tBrake) + 55;
+      drivers.push({
+        id: 'HAZ',
+        clockMs: 0,
+        tripMs: steady(30),
+        pose: () => ({ x: 0.5, z: hazZ, vx: 0, vz: 0, brake: 1, throttle: 0, hz: true }),
+      });
+    }
+    const calls = drive(steward, drivers, LIGHTS_OUT + 18_000, tc + 5000, (t) => {
+      if (t === tc) {
+        steward.report('P2', 'P1', tc, 20, t + 30);
+        steward.report('P1', 'P2', tc, 20, t + 30);
+      }
+      if (opts.p2Retires && t === tc + 500) steward.left('P2', t + 30);
+    });
+    return { steward, calls, contact: steward.drainIncidents().find((i) => i.kind === 'contact') };
+  };
+
+  const lap1 = straightCheck();
+  check(
+    'lap-1 straight brake-check: detects brakeTest with zero prior cars, shifts fault to P1, clears P2',
+    lap1.contact?.verdict?.brakeTest === true && lap1.contact.verdict.atFault === 'b' && lap1.contact.verdict.punt === false && lap1.steward.penaltyS('P2') === 0,
+    JSON.stringify(lap1.contact?.verdict),
+  );
+  check(
+    'lap-1 straight brake-check: issues 5 s brake_test penalty, 5 s ghost, and at-fault points to P1; waives P2 points',
+    lap1.steward.penaltyS('P1') === 5 &&
+      lap1.calls.some((c) => c.peer === 'P1' && c.other === 'P2' && c.kind === 'time_penalty' && c.reason === 'brake_test' && c.seconds === 5 && c.ghostS === AT_FAULT_GHOST_S) &&
+      (lap1.contact?.points.P1 ?? 0) > (lap1.contact?.points.P2 ?? 0) &&
+      lap1.contact?.points.P2 === 0,
+    JSON.stringify({ points: lap1.contact?.points, penP1: lap1.steward.penaltyS('P1') }),
+  );
+  const retired = straightCheck({ p2Retires: true });
+  check(
+    'lap-1 straight brake-check: assigns 10 s brake_test penalty when victim retires',
+    retired.steward.penaltyS('P1') === 10 && retired.calls.some((c) => c.peer === 'P1' && c.reason === 'brake_test' && c.seconds === 10),
+    JSON.stringify(retired.calls),
+  );
+  const corner = straightCheck({ yawRate: 0.25 });
+  check(
+    'corner braking punt: lead car turning into a corner keeps fault on trailing car',
+    corner.contact?.verdict?.brakeTest === undefined && corner.contact?.verdict?.atFault === 'a' && corner.steward.penaltyS('P2') === 5 && corner.steward.penaltyS('P1') === 0,
+    JSON.stringify(corner.contact?.verdict),
+  );
+  const hazard = straightCheck({ hazardAhead: true });
+  check(
+    'stopped hazard ahead: straight-line braking in front of a stopped hazard car is not a brake test',
+    hazard.contact?.verdict?.brakeTest === undefined && hazard.steward.penaltyS('P1') === 0,
+    JSON.stringify(hazard.contact?.verdict),
+  );
+  const jittered = straightCheck({ jitter: true });
+  check(
+    'doubt (jitter): never penalises the lead car for a brake test when timing has doubt',
+    jittered.contact?.verdict?.doubt === 'jitter' && jittered.contact.verdict.atFault === null && jittered.steward.penaltyS('P1') === 0,
+    JSON.stringify(jittered.contact?.verdict),
+  );
 }
 {
   const weave = (moves: 'weave' | 'one' | 'none') => {
@@ -721,6 +834,25 @@ function sideBySide(p: (t: number, tc: number) => Pose, k: (t: number, tc: numbe
   const hit = named('hit');
   check('client: the car warned for contact is told the car it hit', striker?.kind === 'warning' && striker.detail === 'Contact with HIT', JSON.stringify(striker));
   check('client: the car hit is told the car warned', hit?.kind === 'warning' && hit.detail === 'Contact with STRIKER', JSON.stringify(hit));
+
+  // Brake-test penalty feed message for both the penalized lead driver and the trailing victim
+  const btCall = { n: 10, kind: 'time_penalty', reason: 'brake_test', peer: 'p1', other: 'p2', seconds: 5, ghostS: 5, atS: 90 } as const;
+  const p1Client = new StewardClient('p1');
+  p1Client.apply(btCall, 90);
+  const p1Feed = p1Client.feed(91, (p) => p.toUpperCase())[0];
+  const p2Client = new StewardClient('p2');
+  p2Client.apply(btCall, 90);
+  const p2Feed = p2Client.feed(91, (p) => p.toUpperCase())[0];
+  check(
+    'client: brake_test penalty shows readable message for both penalized driver and victim',
+    p1Feed?.kind === 'penalty' &&
+      p1Feed.text === '5 s time penalty' &&
+      p1Feed.detail === 'Brake-testing P2' &&
+      p2Feed?.kind === 'penalty' &&
+      p2Feed.text === 'P1 · 5 s penalty' &&
+      p2Feed.detail === 'Brake-testing P2',
+    JSON.stringify({ p1Feed, p2Feed }),
+  );
 }
 
 if (failures.length) {

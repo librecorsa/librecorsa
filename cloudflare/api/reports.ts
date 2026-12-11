@@ -224,12 +224,12 @@ export async function adminReport(deps: ReportDeps, id: string): Promise<Answer>
   return { status: 200, body: { report: { ...reportOf(row), clip, incidents } } };
 }
 
-/** The accused's safety rating identity: their proven name in the open race reported (results.ts), else null */
-async function accusedIdentity(db: D1Database, row: ReportRaw): Promise<string | null> {
-  if (row.race_kind !== "open") return null;
-  const car = await db.prepare("SELECT name_key FROM race_cars WHERE race_id = ? AND name = ? AND name_key IS NOT NULL").bind(row.race_id, row.accused_name).first<{ name_key: string }>();
+/** The driver's safety rating identity: their proven name in the open race reported (results.ts), else null */
+async function provenIdentity(db: D1Database, raceId: string, raceKind: string, driverName: string): Promise<string | null> {
+  if (raceKind !== "open") return null;
+  const car = await db.prepare("SELECT name_key FROM race_cars WHERE race_id = ? AND name = ? AND name_key IS NOT NULL").bind(raceId, driverName).first<{ name_key: string }>();
   const nameKey = car?.name_key ?? null;
-  if (!nameKey || nameKey !== driverNameKey(row.accused_name)) return null;
+  if (!nameKey || nameKey !== driverNameKey(driverName)) return null;
   const owner = await db.prepare("SELECT key_hash FROM drivers WHERE name_key = ?").bind(nameKey).first<{ key_hash: string }>();
   if (!owner?.key_hash) return null;
   const accounts = await accountsOfKeys(db, [owner.key_hash]).catch(() => undefined);
@@ -237,18 +237,36 @@ async function accusedIdentity(db: D1Database, row: ReportRaw): Promise<string |
   return account ? `account:${account}` : `key:${owner.key_hash}`;
 }
 
+/** The reporter's safety rating identity in an open race: proven name first, else their submitted driver key hash */
+async function reporterIdentity(db: D1Database, row: ReportRaw & { reporter_key: string }): Promise<string | null> {
+  if (row.race_kind !== "open") return null;
+  const proven = await provenIdentity(db, row.race_id, row.race_kind, row.reporter_name);
+  if (proven) return proven;
+  if (!/^[0-9a-f]{64}$/.test(row.reporter_key)) return null;
+  const accounts = await accountsOfKeys(db, [row.reporter_key]).catch(() => undefined);
+  const account = accounts?.get(row.reporter_key);
+  return account ? `account:${account}` : `key:${row.reporter_key}`;
+}
+
 export async function adminResolveReport(deps: ReportDeps, id: string, request: Request): Promise<Answer> {
   if (!REPORT_ID_RE.test(id)) return fail("bad report");
-  const body = (await request.json().catch(() => null)) as { status?: unknown; srPenalty?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { status?: unknown; srPenalty?: unknown; restoreReporterSr?: unknown; reversePenaltyS?: unknown } | null;
   const status = body?.status;
   if (status !== "dismissed" && status !== "actioned" && status !== "open") return fail("status is open, dismissed or actioned");
   const srPenalty = typeof body?.srPenalty === "number" && Number.isFinite(body.srPenalty) ? Math.max(0, Math.min(30, Math.round(body.srPenalty))) : 0;
-  const row = await deps.db.prepare(`SELECT ${COLS} FROM reports WHERE id = ?`).bind(id).first<ReportRaw>();
+  const restoreAuto = body?.restoreReporterSr === true;
+  const restoreFixed =
+    typeof body?.restoreReporterSr === "number" && Number.isFinite(body.restoreReporterSr) ? Math.max(0, Math.min(30, Math.round(body.restoreReporterSr))) : 0;
+  const reversePenaltyS =
+    typeof body?.reversePenaltyS === "number" && Number.isFinite(body.reversePenaltyS) ? Math.max(0, Math.min(60, Math.round(body.reversePenaltyS))) : 0;
+  const row = await deps.db.prepare(`SELECT ${COLS}, reporter_key FROM reports WHERE id = ?`).bind(id).first<ReportRaw & { reporter_key: string }>();
   if (!row) return fail("Not found", 404);
   const now = deps.now();
   let applied = false;
+  let restored = false;
+  let penaltyReversed = false;
   if (status === "actioned" && srPenalty > 0 && !row.sr_penalty) {
-    const identity = await accusedIdentity(deps.db, row);
+    const identity = await provenIdentity(deps.db, row.race_id, row.race_kind, row.accused_name);
     if (identity) {
       const cur = await deps.db.prepare("SELECT sr FROM safety_ratings WHERE identity = ?").bind(identity).first<{ sr: number }>();
       const before = cur?.sr ?? 50;
@@ -265,9 +283,58 @@ export async function adminResolveReport(deps: ReportDeps, id: string, request: 
       applied = true;
     }
   }
+  if (status === "actioned" && row.race_kind === "open" && (restoreAuto || restoreFixed > 0)) {
+    const repId = await reporterIdentity(deps.db, row);
+    if (repId) {
+      const restoreRaceId = `report-restore-${id}`;
+      const existing = await deps.db.prepare("SELECT 1 AS ok FROM safety_races WHERE race_id = ? AND identity = ?").bind(restoreRaceId, repId).first<{ ok: number }>();
+      if (!existing) {
+        let amount = restoreFixed;
+        if (restoreAuto) {
+          const lost = await deps.db
+            .prepare("SELECT sr_before, sr_after FROM safety_races WHERE race_id = ? AND identity = ?")
+            .bind(row.race_id, repId)
+            .first<{ sr_before: number; sr_after: number }>();
+          if (lost && lost.sr_before > lost.sr_after) {
+            amount = Math.min(30, Math.round((lost.sr_before - lost.sr_after) * 100) / 100);
+          }
+        }
+        if (amount > 0) {
+          const cur = await deps.db.prepare("SELECT sr FROM safety_ratings WHERE identity = ?").bind(repId).first<{ sr: number }>();
+          const before = cur?.sr ?? 50;
+          const after = Math.min(100, Math.round((before + amount) * 100) / 100);
+          await deps.db.batch([
+            deps.db
+              .prepare("INSERT INTO safety_ratings (identity, sr, races, updated_ms) VALUES (?, ?, 0, ?) ON CONFLICT(identity) DO UPDATE SET sr = excluded.sr, updated_ms = excluded.updated_ms")
+              .bind(repId, after, now),
+            deps.db
+              .prepare("INSERT OR IGNORE INTO safety_races (race_id, identity, sr_before, sr_after, km, close_km, points, finished_ms) VALUES (?, ?, ?, ?, 0, 0, 0, ?)")
+              .bind(restoreRaceId, repId, before, after, now),
+          ]);
+          restored = true;
+        }
+      }
+    }
+  }
+  if (status === "actioned" && row.race_kind === "open" && reversePenaltyS > 0 && row.status !== "actioned") {
+    const car = await deps.db
+      .prepare("SELECT position, penalty_s, time_s FROM race_cars WHERE race_id = ? AND name = ?")
+      .bind(row.race_id, row.reporter_name)
+      .first<{ position: number; penalty_s: number; time_s: number | null }>();
+    if (car && car.penalty_s > 0) {
+      const delta = Math.min(car.penalty_s, reversePenaltyS);
+      const nextPenalty = Math.max(0, Math.round((car.penalty_s - delta) * 100) / 100);
+      const nextTime = car.time_s !== null ? Math.max(0, Math.round((car.time_s - delta) * 1000) / 1000) : null;
+      await deps.db
+        .prepare("UPDATE race_cars SET penalty_s = ?, time_s = ? WHERE race_id = ? AND position = ?")
+        .bind(nextPenalty, nextTime, row.race_id, car.position)
+        .run();
+      penaltyReversed = true;
+    }
+  }
   await deps.db
     .prepare("UPDATE reports SET status = ?, sr_penalty = COALESCE(sr_penalty, ?), resolved_ms = ? WHERE id = ?")
     .bind(status, applied ? srPenalty : null, status === "open" ? null : now, id)
     .run();
-  return { status: 200, body: { ok: true, status, applied } };
+  return { status: 200, body: { ok: true, status, applied, restored, penaltyReversed } };
 }

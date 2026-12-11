@@ -14,6 +14,7 @@
  * No three.js and no DOM: the race server imports this file.
  */
 import type { CarHistory, CarSample } from './car-history';
+import { CAR_WIDTH_M } from './contact-judge';
 
 /** A stretch of the lap the brake map counts in (m) */
 const BUCKET_M = 25;
@@ -29,6 +30,21 @@ const MIN_OTHERS = 2;
 const BRAKE_LOOKBACK_MS = 2000;
 /** The car's own braking in a stretch counts as "it brakes here" when it was this long before (an earlier lap, ms) */
 const OWN_EARLIER_MS = 15_000;
+/** Straight-line brake test: cruising before braking, throttle lift, sudden speed drop and deceleration */
+const CRUISE_SPEED_MS = 20;
+const CRUISE_THROTTLE = 0.5;
+const BRAKE_THROTTLE_MAX = 0.2;
+const MIN_BRAKE_DROP_MS = 5;
+const MIN_BRAKE_DECEL_MS2 = 6;
+/** Inline trailing car behind the lead car when braking begins (m) */
+const TRAIL_MAX_M = 50;
+const INLINE_WIDTH_RATIO = 0.65;
+/** Another live car slowing or stopped directly ahead of the lead car excuses braking (m, m/s) */
+const OBSTACLE_AHEAD_M = 100;
+const OBSTACLE_ACROSS_M = 3 * CAR_WIDTH_M;
+const OBSTACLE_SLOW_MS = 15;
+const OBSTACLE_SPEED_RATIO = 0.7;
+const OBSTACLE_BRAKE = 0.3;
 
 /** Weaving: the car behind within this much road (m) and this far across (m) */
 const WEAVE_BEHIND_M = 25;
@@ -58,6 +74,18 @@ export class BrakeMap {
     }
   }
 
+  /** True when another car, or `peer` on an earlier lap, braked hard in `[k - NEAR_BEFORE, k + NEAR_AFTER]` */
+  brakedNear(peer: string, trackS: number, atMs: number): boolean {
+    const k = Math.floor(trackS / BUCKET_M);
+    for (let j = k - NEAR_BEFORE; j <= k + NEAR_AFTER; j++) {
+      for (const [who, at] of this.braked.get(j) ?? []) {
+        if (who !== peer) return true;
+        if (at < atMs - OWN_EARLIER_MS) return true;
+      }
+    }
+    return false;
+  }
+
   /**
    * The car `peer` braked hard in the BRAKE_LOOKBACK_MS before `t` where nobody brakes: true only when the map knows
    * that stretch well (MIN_OTHERS other cars through it) and nobody else, nor the car on an earlier lap, braked near
@@ -68,14 +96,93 @@ export class BrakeMap {
     const k = Math.floor(hard.trackS / BUCKET_M);
     const others = [...(this.passed.get(k) ?? [])].filter((p) => p !== peer);
     if (others.length < MIN_OTHERS) return false;
-    for (let j = k - NEAR_BEFORE; j <= k + NEAR_AFTER; j++) {
-      for (const [who, at] of this.braked.get(j) ?? []) {
-        if (who !== peer) return false;
-        if (at < hard.t - OWN_EARLIER_MS) return false;
+    return !this.brakedNear(peer, hard.trackS, hard.t);
+  }
+}
+
+/**
+ * Zero-lap straight-line brake-test detector: runs from lap 1 without requiring `MIN_OTHERS` prior cars.
+ * Confirms straight-line driving (mean |yawRate| < STRAIGHT_YAW_RATE), hard braking (>= HARD_BRAKE), sudden
+ * deceleration from cruising throttle, and an inline trailing car within `0.65 * CAR_WIDTH_M`.
+ * Returns false if `brakeMap` shows nearby braking, if `ahead` is in pits or flagged as a hazard, or if another
+ * live car is slowing or stopped directly ahead of `ahead`.
+ */
+export function straightLineBrakeTest(
+  peer: string,
+  ahead: CarHistory,
+  behind: CarHistory,
+  t: number,
+  brakeMap: BrakeMap,
+  others: readonly CarHistory[] = [],
+): boolean {
+  const samples = ahead.between(t - BRAKE_LOOKBACK_MS, t);
+  if (samples.length < 4) return false;
+  if (samples.some((s) => s.pit || s.hz)) return false;
+
+  const hardIdx = samples.findIndex((s) => s.brake >= HARD_BRAKE);
+  if (hardIdx < 0) return false;
+  const hard = samples[hardIdx];
+
+  if (brakeMap.brakedNear(peer, hard.trackS, hard.t)) return false;
+
+  const meanYaw = samples.reduce((sum, s) => sum + Math.abs(s.yawRate), 0) / samples.length;
+  if (meanYaw >= STRAIGHT_YAW_RATE) return false;
+
+  // Cruising on throttle just before hard braking began
+  const pre = ahead.between(hard.t - 1500, hard.t - 40);
+  if (pre.length < 2) return false;
+  const preThrottle = pre.reduce((sum, s) => sum + s.throttle, 0) / pre.length;
+  if (preThrottle < CRUISE_THROTTLE) return false;
+  const vBefore = pre.reduce((max, s) => Math.max(max, s.speedMs), 0);
+  if (vBefore < CRUISE_SPEED_MS) return false;
+
+  // Lifted off throttle during hard braking and decelerated sharply
+  const braking = samples.slice(hardIdx);
+  const hardSamples = braking.filter((s) => s.brake >= HARD_BRAKE);
+  if (hardSamples.length === 0) return false;
+  const meanBrakeThrottle = hardSamples.reduce((sum, s) => sum + s.throttle, 0) / hardSamples.length;
+  if (meanBrakeThrottle > BRAKE_THROTTLE_MAX) return false;
+
+  let minSample = braking[0];
+  for (const s of braking) {
+    if (s.speedMs < minSample.speedMs) minSample = s;
+  }
+  const dropMs = vBefore - minSample.speedMs;
+  const dtS = Math.max(0.1, (minSample.t - hard.t) / 1000);
+  if (dropMs < MIN_BRAKE_DROP_MS || dropMs / dtS < MIN_BRAKE_DECEL_MS2) return false;
+
+  // Road direction from the lead car's travel over the lookback window
+  let vx = 0;
+  let vz = 0;
+  for (const s of samples) {
+    vx += s.vx;
+    vz += s.vz;
+  }
+  const len = Math.hypot(vx, vz);
+  if (len < 1e-3) return false;
+  const dir = { x: vx / len, z: vz / len };
+
+  // Inline trailing car behind when the lead car slammed the brakes
+  const sb = behind.at(hard.t, 250);
+  if (!sb) return false;
+  const trailAlong = (hard.x - sb.x) * dir.x + (hard.z - sb.z) * dir.z;
+  const trailAcross = Math.abs((hard.x - sb.x) * dir.z - (hard.z - sb.z) * dir.x);
+  if (trailAlong <= 0 || trailAlong > TRAIL_MAX_M || trailAcross >= INLINE_WIDTH_RATIO * CAR_WIDTH_M) return false;
+
+  // Guard: another live car slowing or stopped directly ahead excuses hard braking
+  for (const other of others) {
+    const so = other.at(hard.t, 400);
+    if (!so || so.pit) continue;
+    const alongAhead = (so.x - hard.x) * dir.x + (so.z - hard.z) * dir.z;
+    const acrossAhead = Math.abs((so.x - hard.x) * dir.z - (so.z - hard.z) * dir.x);
+    if (alongAhead > 0 && alongAhead <= OBSTACLE_AHEAD_M && acrossAhead <= OBSTACLE_ACROSS_M) {
+      if (so.hz || so.speedMs < OBSTACLE_SLOW_MS || so.speedMs < vBefore * OBSTACLE_SPEED_RATIO || so.brake >= OBSTACLE_BRAKE) {
+        return false;
       }
     }
-    return true;
   }
+
+  return true;
 }
 
 /** Moves across the road (each at least MOVE_M, alternating direction) in a run of a car's states */

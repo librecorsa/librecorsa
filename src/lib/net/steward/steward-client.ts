@@ -130,6 +130,8 @@ export class StewardClient {
           return tx('game.raceControl.reasonCollision', { car: other });
         case 'punt':
           return tx('game.raceControl.reasonPunt', { car: other });
+        case 'brake_test':
+          return tx('game.raceControl.reasonBrakeTest', { car: other });
         case 'contact':
           return tx('game.raceControl.reasonContact');
         case 'incident_limit':

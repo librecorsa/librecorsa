@@ -23,6 +23,8 @@ const REASONS: Record<string, string> = {
   other: "Something else",
 };
 type Penalty = "0" | "5" | "10" | "20";
+type RestoreSr = "0" | "5" | "10" | "15";
+type ReversePenalty = "0" | "5" | "10";
 
 interface ReportDetail extends AdminReport {
   clip: { cars: { id: string; label: string; samples: number[][] }[]; outline?: number[][][] } | null;
@@ -38,6 +40,8 @@ export function ReportsSection({ adminKey }: { adminKey: string }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<ReportDetail | null>(null);
   const [penalty, setPenalty] = useState<Penalty>("10");
+  const [restoreSr, setRestoreSr] = useState<RestoreSr>("0");
+  const [reversePenalty, setReversePenalty] = useState<ReversePenalty>("0");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -57,6 +61,8 @@ export function ReportsSection({ adminKey }: { adminKey: string }) {
 
   useEffect(() => {
     setMessage(null);
+    setRestoreSr("0");
+    setReversePenalty("0");
     if (!selected) return setDetail(null);
     let alive = true;
     void readAdmin<{ report: ReportDetail }>(`/admin/reports/${selected}`, adminKey).then((res) => {
@@ -70,19 +76,30 @@ export function ReportsSection({ adminKey }: { adminKey: string }) {
   const decide = async (next: "dismissed" | "actioned" | "open") => {
     if (!detail || busy) return;
     setBusy(true);
-    const res = await sendAdmin<{ ok: boolean; applied: boolean }>(`/admin/reports/${detail.id}`, adminKey, {
+    const restore = next === "actioned" && detail.raceKind === "open" ? Number(restoreSr) : 0;
+    const reverse = next === "actioned" && detail.raceKind === "open" ? Number(reversePenalty) : 0;
+    const res = await sendAdmin<{ ok: boolean; applied: boolean; restored?: boolean; penaltyReversed?: boolean }>(`/admin/reports/${detail.id}`, adminKey, {
       method: "POST",
-      body: { status: next, srPenalty: next === "actioned" ? Number(penalty) : 0 },
+      body: {
+        status: next,
+        srPenalty: next === "actioned" ? Number(penalty) : 0,
+        ...(restore > 0 ? { restoreReporterSr: restore } : {}),
+        ...(reverse > 0 ? { reversePenaltyS: reverse } : {}),
+      },
     });
     setBusy(false);
     if (res.state === "ok") {
-      setMessage(
-        next === "actioned" && Number(penalty) > 0
-          ? res.body.applied
-            ? `Done: ${penalty} off ${detail.accused.name}'s safety rating.`
-            : "Marked actioned. No rating was changed: the name wasn't proven in an open race."
-          : `Marked ${next}.`,
-      );
+      const notes: string[] = [];
+      if (next === "actioned" && Number(penalty) > 0) {
+        notes.push(
+          res.body.applied
+            ? `${penalty} off ${detail.accused.name}'s safety rating`
+            : "accused rating unchanged (name wasn't proven in an open race)",
+        );
+      }
+      if (res.body.restored) notes.push(`+${restore} SR restored to ${detail.reporter.name}`);
+      if (res.body.penaltyReversed) notes.push(`−${reverse} s penalty reversed for ${detail.reporter.name}`);
+      setMessage(notes.length > 0 ? `Done: ${notes.join("; ")}.` : `Marked ${next}.`);
       setDetail({ ...detail, status: next });
       void load();
     } else setMessage("That didn't go through.");
@@ -155,6 +172,24 @@ export function ReportsSection({ adminKey }: { adminKey: string }) {
                 ) : null}
                 <div className="flex flex-wrap items-center gap-2">
                   <Segmented aria-label="Safety rating penalty" size="sm" value={penalty} onChange={setPenalty} options={[{ id: "0", label: "No rating" }, { id: "5", label: "−5" }, { id: "10", label: "−10" }, { id: "20", label: "−20" }]} />
+                  {detail.raceKind === "open" ? (
+                    <>
+                      <Segmented
+                        aria-label="Restore reporter safety rating"
+                        size="sm"
+                        value={restoreSr}
+                        onChange={setRestoreSr}
+                        options={[{ id: "0", label: "No restore" }, { id: "5", label: "+5 SR" }, { id: "10", label: "+10 SR" }, { id: "15", label: "+15 SR" }]}
+                      />
+                      <Segmented
+                        aria-label="Reverse reporter time penalty"
+                        size="sm"
+                        value={reversePenalty}
+                        onChange={setReversePenalty}
+                        options={[{ id: "0", label: "Keep penalty" }, { id: "5", label: "−5 s" }, { id: "10", label: "−10 s" }]}
+                      />
+                    </>
+                  ) : null}
                   <Button size="sm" variant="primary" icon={<Icon name="success" />} disabled={busy} onClick={() => void decide("actioned")}>
                     Act on it
                   </Button>

@@ -162,6 +162,50 @@ async function main() {
   check('admin: the audit finds the accused’s incidents by their name, never a lookalike', wildRep.report.incidents.map((i) => i.n).join() === '1', JSON.stringify(wildRep.report.incidents));
   check('admin: a bad decision is refused', (await adminResolveReport(deps, roomId, new Request('https://x', { method: 'POST', body: JSON.stringify({ status: 'nuke' }) }))).status === 400);
 
+  // Open-race brake_test report: restore reporter SR, reverse unfair penalty, and keep restoration idempotent
+  const beaKeyRaw = 'b'.repeat(40);
+  const beaKey = await sha256Hex(beaKeyRaw);
+  await db.prepare("INSERT INTO drivers (name_key, key_hash, claimed_at, last_seen) VALUES ('bea', ?, 1, 1)").bind(beaKey).run();
+  await db
+    .prepare("INSERT INTO race_cars (race_id, position, name_key, name, code, time_s, penalty_s, laps, best_lap_ms, dnf, grid) VALUES ('open-1794399600000-1495333', 2, 'bea', 'Bea', 'BEA', 305, 5, 5, 60000, 0, 2)")
+    .run();
+  await db.prepare('INSERT INTO safety_ratings (identity, sr, races, updated_ms) VALUES (?, 48, 4, 1)').bind(`key:${beaKey}`).run();
+  const btPost = await post(body({ driverKey: beaKeyRaw, reason: 'brake_test' }));
+  const btId = (btPost.body as { id: string }).id;
+  const btAct = await adminResolveReport(
+    deps,
+    btId,
+    new Request('https://x', { method: 'POST', body: JSON.stringify({ status: 'actioned', srPenalty: 10, restoreReporterSr: 6, reversePenaltyS: 5 }) }),
+  );
+  const btBody = btAct.body as { ok: boolean; applied: boolean; restored: boolean; penaltyReversed: boolean };
+  const beaSr = await db.prepare('SELECT sr FROM safety_ratings WHERE identity = ?').bind(`key:${beaKey}`).first<{ sr: number }>();
+  const beaAudit = await db.prepare('SELECT sr_before, sr_after FROM safety_races WHERE race_id = ? AND identity = ?').bind(`report-restore-${btId}`, `key:${beaKey}`).first<{ sr_before: number; sr_after: number }>();
+  const beaCar = await db.prepare("SELECT time_s, penalty_s FROM race_cars WHERE race_id = 'open-1794399600000-1495333' AND name = 'Bea'").first<{ time_s: number; penalty_s: number }>();
+  check(
+    'admin: actioning an open-race brake_test restores reporter SR, logs safety_races, and reverses race_cars.penalty_s',
+    btBody.restored === true && btBody.penaltyReversed === true && beaSr?.sr === 54 && beaAudit?.sr_before === 48 && beaAudit.sr_after === 54 && beaCar?.penalty_s === 0 && beaCar.time_s === 300,
+    JSON.stringify({ btBody, beaSr, beaAudit, beaCar }),
+  );
+  const btTwice = await adminResolveReport(
+    deps,
+    btId,
+    new Request('https://x', { method: 'POST', body: JSON.stringify({ status: 'actioned', srPenalty: 10, restoreReporterSr: 6, reversePenaltyS: 5 }) }),
+  );
+  const btTwiceBody = btTwice.body as { restored: boolean; penaltyReversed: boolean };
+  const beaSr2 = await db.prepare('SELECT sr FROM safety_ratings WHERE identity = ?').bind(`key:${beaKey}`).first<{ sr: number }>();
+  check(
+    'admin: restoring reporter SR and reversing penalty is idempotent on repeat calls',
+    btTwiceBody.restored === false && btTwiceBody.penaltyReversed === false && beaSr2?.sr === 54,
+    JSON.stringify({ btTwiceBody, beaSr2 }),
+  );
+  const roomRestore = await adminResolveReport(
+    deps,
+    roomId,
+    new Request('https://x', { method: 'POST', body: JSON.stringify({ status: 'actioned', restoreReporterSr: 6, reversePenaltyS: 5 }) }),
+  );
+  const roomRestoreBody = roomRestore.body as { restored: boolean; penaltyReversed: boolean };
+  check('admin: a room report never restores SR or alters race_cars', roomRestoreBody.restored === false && roomRestoreBody.penaltyReversed === false);
+
   if (failures.length) {
     console.log(`\n${failures.length} check(s) failed`);
     process.exit(1);

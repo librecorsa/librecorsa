@@ -944,6 +944,7 @@
     "carPenalty": "{car} · {seconds} s penalty",
     "reasonCollision": "Causing a collision with {car}",
     "reasonPunt": "Hitting {car} from behind under braking",
+    "reasonBrakeTest": "Brake-testing {car}",
     "reasonContact": "Repeated contact",
     "ghosted": "Ghosted for {seconds} s",
     "ghostedDetail": "You pass through other cars until then",

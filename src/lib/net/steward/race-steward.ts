@@ -33,8 +33,8 @@ import type { StewardCall, StewardCallKind, StewardReason } from '../wire';
 import { POINTS, contactPoints, type RaceSafety } from '../safety-rating';
 import { CarModeration, BLOCKING_ROAD_RULE, WRONG_WAY_RULE, type ModerationAction } from './auto-moderation';
 import { CarHistory, type CarSample, type StatePacketLike } from './car-history';
-import { consequenceOf, judgeOnlineContact, type Consequence, type ContactVerdict } from './contact-judge';
-import { BrakeMap, weaving } from './driving-standards';
+import { CAR_LENGTH_M, CAR_WIDTH_M, consequenceOf, judgeOnlineContact, type Consequence, type ContactVerdict } from './contact-judge';
+import { BrakeMap, straightLineBrakeTest, weaving } from './driving-standards';
 import { BLUE_FLAG_LAG_MS, BLUE_FLAG_STEP_MS, BlueFlagRule, type BlueFlagCarState } from './blue-flag-rule';
 import { inOpeningLapGhost, OPENING_LAP_GHOST_MAX_M } from '../../sim/mp-contact';
 
@@ -414,10 +414,23 @@ export class RaceSteward {
     if (!hp || !hq) return;
     this.pairDecidedAt.set(p.key, p.t);
     const judged = judgeOnlineContact(p.p, hp.history, p.q, hq.history, p.t, p.closing);
-    // Into the back of a car that just braked hard where nobody brakes: not the car behind's fault
-    const brakeTest =
-      judged.confirmed && !judged.doubt && judged.atFault === 'a' && judged.reason === 'Hit the car ahead' && this.brakeMap.unexpectedBrake(judged.b, (p.p === judged.b ? hp : hq).history, p.t);
-    const v: ContactVerdict = brakeTest ? { ...judged, atFault: null, punt: false, reason: 'Brake test by the car ahead' } : judged;
+    // Into the back of a car that just brake-tested: fault shifts to the car ahead (only when timing has no doubt)
+    let brakeTest = false;
+    if (judged.confirmed && !judged.doubt && judged.atFault === 'a' && judged.reason === 'Hit the car ahead') {
+      const leadHistory = (p.p === judged.b ? hp : hq).history;
+      const trailHistory = (p.p === judged.a ? hp : hq).history;
+      if (this.brakeMap.unexpectedBrake(judged.b, leadHistory, p.t)) {
+        brakeTest = true;
+      } else if (Math.abs(judged.latGapM) < 0.65 * CAR_WIDTH_M && judged.dsM > 0.55 * CAR_LENGTH_M) {
+        const others: CarHistory[] = [];
+        for (const [peer, car] of this.cars) {
+          if (peer === judged.a || peer === judged.b || car.gone || car.finished || this.isOut(peer)) continue;
+          others.push(car.history);
+        }
+        brakeTest = straightLineBrakeTest(judged.b, leadHistory, trailHistory, p.t, this.brakeMap, others);
+      }
+    }
+    const v: ContactVerdict = brakeTest ? { ...judged, atFault: 'b', punt: false, reason: 'Brake test by the car ahead' } : judged;
     const incident: StewardIncident = {
       n: ++this.incidentN,
       kind: 'contact',
@@ -467,9 +480,9 @@ export class RaceSteward {
     const atCar = at ? this.cars.get(at)! : null;
     const vc = victim ? incident.consequence[victim] : null;
     const hurt = vc !== null && (vc.spun || vc.slowed || vc.off || vc.out);
-    if (at && atCar && (hurt || v.punt)) {
+    if (at && atCar && (hurt || v.punt || brakeTest)) {
       const seconds = vc?.out ? COLLISION_OUT_PENALTY_S : COLLISION_PENALTY_S;
-      const reason: StewardReason = !hurt && v.punt ? 'punt' : 'collision';
+      const reason: StewardReason = brakeTest ? 'brake_test' : !hurt && v.punt ? 'punt' : 'collision';
       // The second such call ghosts the car for the rest of the race: it has shown it will hit people
       const ghostS = atCar.collisionPenalties + 1 >= RACE_GHOST_FROM_PENALTIES ? RACE_GHOST_S : AT_FAULT_GHOST_S;
       incident.calls.push({ peer: at, kind: 'time_penalty', reason, seconds, ghostS });
@@ -482,10 +495,10 @@ export class RaceSteward {
     }
 
     if (this.exempt.size > 0) incident.calls = this.exemptCalls(incident.calls);
-    // Fault weighting once calls are applied: the car at fault scores more, the car it hit half
+    // Fault weighting once calls are applied: the car at fault scores more, the car it hit half (waived on a brake test)
     if (this.config.enforce && at && victim && atCar && incident.calls.some((c) => c.kind === 'time_penalty' || c.kind === 'warning')) {
       incident.points[at] += POINTS.atFault;
-      incident.points[victim] = pts / 2;
+      incident.points[victim] = brakeTest ? 0 : pts / 2;
     }
     ca.points += incident.points[v.a];
     cb.points += incident.points[v.b];
@@ -506,7 +519,7 @@ export class RaceSteward {
   private apply(c: IncidentCall, t: number, calls: StewardCall[], other: string | undefined, always = false): void {
     const car = this.cars.get(c.peer);
     if (!car) return;
-    if (c.kind === 'time_penalty' && (c.reason === 'collision' || c.reason === 'punt')) car.collisionPenalties++;
+    if (c.kind === 'time_penalty' && (c.reason === 'collision' || c.reason === 'punt' || c.reason === 'brake_test')) car.collisionPenalties++;
     if (c.kind === 'warning' && c.reason === 'contact') car.warnings++;
     if (c.kind === 'warning' && c.reason === 'weaving') car.weavingWarnings++;
     if (!this.config.enforce && !always) return;
