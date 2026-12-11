@@ -10822,6 +10822,13 @@ export class DriveSession {
       crowds?.dispose();
       flagPanels?.dispose();
       nightLights?.dispose();
+      for (const spot of darkSpots) {
+        forgetOffscreen(spot);
+        spot.removeFromParent();
+        spot.target.removeFromParent();
+        spot.dispose();
+      }
+      darkSpots.length = 0;
       headlightHost.removeFromParent();
       if (headlightSlot) {
         heldShadows.delete(headlightSlot.shadow);
@@ -10841,8 +10848,14 @@ export class DriveSession {
       setKtx2Renderer(null);
       // WebGPU: the renderer is kept for the next session with its device and pipelines (webgpu-renderer.ts), or
       // disposed when its device was lost; WebGL's context goes with the session, as always
-      if (prepared) prepared.release();
-      else renderer.dispose();
+      if (prepared) {
+        prepared.release();
+      } else {
+        programsKept?.release();
+        renderer.dispose();
+        if (!gl?.isContextLost()) renderer.forceContextLoss();
+        renderer.domElement.remove();
+      }
       sessionPerf?.dispose();
       window.clearInterval(nameplateBadgeTimer);
       nameplateBadges.dispose();
