@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl/react";
-import { useFocusNav } from "../useFocusNav";
+import { useFocusNav, useFocusTransition } from "../useFocusNav";
 import type { ShowroomShot } from "@/lib/render/showroom-camera";
 import { type ShowroomProps, useShowroomModel } from "./showroom-data";
 import { ShowroomPage, ViewerLayout } from "./ShowroomLayouts";
@@ -13,6 +13,7 @@ import { ShowroomPage, ViewerLayout } from "./ShowroomLayouts";
  */
 export const Showroom: React.FC<ShowroomProps> = (props) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const focusTransition = useFocusTransition(rootRef);
   const [viewer, setViewer] = useState(false);
   const [viewerShot, setViewerShot] = useState<Extract<ShowroomShot, "viewer" | "cinematic">>("viewer");
   const model = useShowroomModel(props);
@@ -33,10 +34,15 @@ export const Showroom: React.FC<ShowroomProps> = (props) => {
   }, [viewer, onPanels]);
 
   const openViewer = () => {
+    focusTransition.capture("[data-showroom-viewer]");
     setViewerShot("viewer");
     setViewer(true);
+    focusTransition.moveTo({ preferTabStops: true });
   };
-  const closeViewer = () => setViewer(false);
+  const closeViewer = () => {
+    setViewer(false);
+    focusTransition.restore();
+  };
   useFocusNav(rootRef, {
     onBack: viewer ? closeViewer : props.onClose,
     onPrevTab: !viewer && model.cycleCar ? () => model.cycleCar!(-1) : undefined,

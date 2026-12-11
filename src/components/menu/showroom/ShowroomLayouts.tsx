@@ -161,7 +161,7 @@ export const ShowroomPage: React.FC<LayoutProps> = ({ model, props, onViewer, tx
                 {tx("livery")}
               </Button>
             ) : null}
-            <Button variant="secondary" size="md" icon={<Icon name="camera" />} onClick={onViewer}>
+            <Button data-showroom-viewer="" variant="secondary" size="md" icon={<Icon name="camera" />} onClick={onViewer}>
               {tx("viewer")}
             </Button>
             <Button data-nav-default="" variant="primary" size="md" icon={<Icon name="play" />} onClick={props.onDrive} className="shrink-0 phone:order-first">

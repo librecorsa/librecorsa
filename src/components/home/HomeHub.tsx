@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "use-intl/react";
 import { currentInputMode, useInputMode } from "@/components/menu/input-mode";
-import { focusables, focusOnHover, useBackHandler, useFocusNav } from "@/components/menu/useFocusNav";
+import { focusOnHover, useBackHandler, useFocusNav, useFocusTransition } from "@/components/menu/useFocusNav";
 import { SourceChip } from "@/components/SourceChip";
 import { Button, EmptyState, MediaTile, Select, Tabs } from "@/components/ui";
 import { CarLiveryPicker } from "./CarLiveryPicker";
@@ -161,9 +161,8 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
   const storeBuild = useStoreBuild();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const driveRef = useRef<HTMLAnchorElement | null>(null);
-  /** Set when a section is opened from the controller or keys: the cursor moves into it once it has rendered */
-  const focusOnOpen = useRef(false);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const focusTransition = useFocusTransition(panelRef);
   const speedRef = useRef<HTMLSpanElement | null>(null);
   /** The Lap times board is on screen (the prompt bar then names its page keys) */
   const [boardShown, setBoardShown] = useState(false);
@@ -311,33 +310,33 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
     }
   };
 
-  const go = useCallback((next: Tab, moveCursor = false) => {
-    focusOnOpen.current = moveCursor && currentInputMode() !== "pointer";
-    setOpenLayoutsFor(null);
-    setOpenLiveriesFor(null);
-    setTab(next);
-    panelRef.current?.scrollTo({ top: 0 });
-  }, []);
+  const go = useCallback(
+    (next: Tab, opts: { moveCursor?: boolean; returnSelector?: string } = {}) => {
+      const active = document.activeElement;
+      const insidePanel = Boolean(active && panelRef.current?.contains(active));
+      const shouldMoveFocus =
+        Boolean(opts.returnSelector) ||
+        insidePanel ||
+        (Boolean(opts.moveCursor) && currentInputMode() !== "pointer");
+
+      if (opts.returnSelector) focusTransition.capture(opts.returnSelector);
+      else focusTransition.clear();
+
+      setOpenLayoutsFor(null);
+      setOpenLiveriesFor(null);
+      setTab(next);
+      panelRef.current?.scrollTo({ top: 0 });
+      if (shouldMoveFocus) focusTransition.moveTo({ container: panelRef });
+    },
+    [focusTransition],
+  );
   const cycle = useCallback(
     (by: 1 | -1) => {
       const at = TABS.findIndex((t) => t.id === tab);
-      go(TABS[(at + by + TABS.length) % TABS.length].id, true);
+      go(TABS[(at + by + TABS.length) % TABS.length].id, { moveCursor: true });
     },
     [tab, go]
   );
-
-  // A section opened from the controller or keys starts on what is in use there (Drive, the circuit, the car)
-  useEffect(() => {
-    if (!focusOnOpen.current) return;
-    focusOnOpen.current = false;
-    const panel = panelRef.current;
-    if (!panel) return;
-    const items = focusables(panel);
-    const el = items.find((x) => x.hasAttribute("data-nav-default")) ?? items[0];
-    if (!el) return;
-    (el.focus as (o?: object) => void)({ preventScroll: true, focusVisible: true });
-    el.scrollIntoView({ block: "nearest" });
-  }, [tab]);
 
   // Enter with nothing focused is Drive (with a control focused, Enter presses that control)
   useEffect(() => {
@@ -359,7 +358,12 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
     onNextTab: () => cycle(1),
     onStart: () => driveRef.current?.click(),
     onBack: () => {
-      if (tab !== "home") go("home", true);
+      if (tab === "home") return;
+      setOpenLayoutsFor(null);
+      setOpenLiveriesFor(null);
+      setTab("home");
+      panelRef.current?.scrollTo({ top: 0 });
+      focusTransition.restore({ container: panelRef });
     },
     // Nothing is focused until the controller or the keys are used: a mouse visitor sees no cursor
     autoFocus: false,
@@ -467,7 +471,8 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
 
                 <button
                   type="button"
-                  onClick={() => go("circuits")}
+                  data-focus-return="circuits"
+                  onClick={() => go("circuits", { returnSelector: '[data-focus-return="circuits"]' })}
                   onPointerEnter={focusOnHover}
                   aria-label={tx("circuitTile.label", { venue: venue.name, layout: layout.layout })}
                   className={`${TILE} flex min-h-[230px] cursor-pointer p-6 lg:col-span-5`}
@@ -517,7 +522,8 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
 
                 <button
                   type="button"
-                  onClick={() => go("cars")}
+                  data-focus-return="cars"
+                  onClick={() => go("cars", { returnSelector: '[data-focus-return="cars"]' })}
                   onPointerEnter={focusOnHover}
                   aria-label={tx("carTile.label", { car: car.title })}
                   className={`${TILE} flex min-h-[230px] cursor-pointer flex-col gap-3 p-5 lg:col-span-3`}

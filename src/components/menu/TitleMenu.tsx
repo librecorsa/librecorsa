@@ -33,7 +33,7 @@ import { useUnits } from "@/lib/settings/ui-prefs";
 import { DISTANCE_LABEL, distanceIn } from "@/lib/settings/units";
 import { useGamepads, type PadState } from "./useMenuNav";
 import { usePlayerPad } from "./usePlayerPad";
-import { focusInZone, focusZone, useFocusNav } from "./useFocusNav";
+import { focusInZone, useFocusNav, useFocusTransition } from "./useFocusNav";
 import { useInputMode } from "./input-mode";
 import { Button, IconButton, Sheet } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
@@ -910,6 +910,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   const [leaderboardJump, setLeaderboardJump] = useState<{ trackId: string; vehicle: VehicleModelId; seq: number } | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
+  const focusTransition = useFocusTransition(rootRef);
   const { mode } = useInputMode();
   // The music's footer control: once a track has played, or while the music is switched off
   const musicShown = Boolean(props.onToggleMusicMute) && (Boolean(props.nowPlaying) || props.musicMuted === true);
@@ -931,13 +932,17 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   // The showroom takes the whole screen over the title screen; Change car opens its panel and comes back to it
   const [showroomOpen, setShowroomOpen] = useState(false);
 
+  const railSelector = (id: string) => `[data-rail-id="${CSS.escape(id === "car" ? "garage" : id)}"]`;
+
   // Scrolled down a long panel, LB / RB or Ⓑ still lands on an entry the player can see. Car has no entry of its own:
   // the Garage, where the car is changed, stands for it
   const focusRail = (id: string) => {
-    const railId = id === "car" ? "garage" : id;
-    const entry = rootRef.current?.querySelector<HTMLElement>(`[data-rail-id="${railId}"]`);
-    entry?.focus({ preventScroll: true });
-    entry?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    focusTransition.focusNow({ target: railSelector(id), fallbackZone: "rail" });
+  };
+
+  // Focuses the rail entry when visible, else falls back into the open panel zone (below lg the slim rail is hidden)
+  const focusRailOrPanel = (id: string) => {
+    focusTransition.focusNow({ target: railSelector(id), fallbackZone: "panel" });
   };
 
   useEffect(() => {
@@ -955,12 +960,11 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     seenRequest.current = openRequest.seq;
     const board = openRequest.board;
     if (board) setLeaderboardJump((prev) => ({ trackId: board.trackId, vehicle: board.vehicle, seq: (prev?.seq ?? 0) + 1 }));
-    // Plain state updates (no flushSync inside an effect); the rail's entry takes the focus after the commit
+    // Plain state updates (no flushSync inside an effect); the rail's entry (or panel below lg) takes focus after commit
     returnToRef.current = null;
     setShowroomOpen(false);
     setPanel(openRequest.panel);
-    const id = openRequest.panel;
-    requestAnimationFrame(() => keepFocus(id));
+    focusTransition.moveTo({ target: railSelector(openRequest.panel), fallbackZone: "panel" });
   }, [openRequest?.seq]);
 
   /** Remembers where to come back to, just before something unmounts the menu */
@@ -968,9 +972,10 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     resumeAt = { panel: panelAfter, focus, trackId: forTrack, at: Date.now() };
   };
 
-  // The title screen and the panel view draw the rail differently: keep the focus on its entry across the switch
+  // The title screen and the panel view draw the rail differently: keep the focus on its entry across the switch,
+  // or move into the panel zone when the slim rail is hidden (below lg)
   const keepFocus = (id: string) => {
-    if (!rootRef.current?.contains(document.activeElement)) focusRail(id);
+    if (!rootRef.current?.contains(document.activeElement)) focusRailOrPanel(id);
   };
 
   // Below lg the panel opens under the rail, usually off-screen: render it now and bring it into view
@@ -1001,8 +1006,6 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   /** Back to the Garage from its car browser: the focus on its rail entry, or in it where the rail is hidden (below lg) */
   const backToGarage = () => {
     openPanel("garage");
-    const entry = rootRef.current?.querySelector<HTMLElement>('[data-rail-id="garage"]');
-    if (!entry || entry.offsetParent === null) focusZone(rootRef.current, "panel");
   };
 
   const closePanel = () => {
@@ -1278,12 +1281,10 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     if (!next?.panel) return;
     returnToRef.current = null;
     flushSync(() => setPanel(next.panel!));
-    const entry = rootRef.current?.querySelector<HTMLElement>(`[data-rail-id="${next.id}"]`);
-    // Below lg the slim rail is hidden: the cursor goes into the panel instead of nowhere
-    if (entry && entry.offsetParent === null) {
-      focusZone(rootRef.current, "panel");
+    focusRailOrPanel(next.id);
+    if (!window.matchMedia("(min-width: 64rem)").matches) {
       panelRef.current?.scrollIntoView({ block: "start" });
-    } else focusRail(next.id);
+    }
   };
   // Menu / Start is the screen's main action: the race on the race setup, Drive on the title screen
   const raceOpen = panel === "race" && Boolean(props.onChangeRaceSetup);

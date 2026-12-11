@@ -28,6 +28,8 @@ export interface TabsProps<T extends string> {
   nextPrompt?: React.ReactNode;
   /** The id of the panel the tabs control */
   panelId?: string;
+  /** Optional prefix for each tab's `id` (`${idPrefix}-${tab.id}`), so the controlled tabpanel can set `aria-labelledby` */
+  idPrefix?: string;
   /** `md` 40 px, `sm` 36 */
   size?: "md" | "sm";
   /** Forces the cursor onto a tab (the kit's state sheets) */
@@ -72,6 +74,7 @@ export function Tabs<T extends string>({
   prevPrompt,
   nextPrompt,
   panelId,
+  idPrefix,
   size = "md",
   forceCursorOn,
   wrap,
@@ -83,7 +86,8 @@ export function Tabs<T extends string>({
 }: TabsProps<T>) {
   const listRef = useRef<HTMLDivElement>(null);
   const pointing = useRef(false);
-  const base = useId();
+  const generatedId = useId();
+  const base = idPrefix ?? generatedId;
   const shared = fill || squeeze;
 
   // Squeezed: the icons go while the labels alone would not fit beside them. A new set of tabs is measured afresh, with

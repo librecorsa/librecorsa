@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { connectedPads, hasHatSwitch, isLogitechHidppPad, padHatDirections, type PadLike } from "@/lib/input/menu-gamepad";
 import { isMenuNavSuspended, padKey } from "./useMenuNav";
-import { notePadInput } from "./input-mode";
+import { currentInputMode, notePadInput } from "./input-mode";
 import { focusOnHover, isTextEntry } from "./focus-hover";
 export { focusOnHover };
 
@@ -154,13 +154,18 @@ function boxOf(el: HTMLElement): DOMRect {
   return r;
 }
 
-function visible(el: HTMLElement): boolean {
-  if (el.closest("[inert], [aria-hidden='true'], [data-nav-skip]")) return false;
+function isShown(el: HTMLElement): boolean {
+  if (el.closest("[inert], [aria-hidden='true']")) return false;
   const box = boxOf(el);
   if (box.width === 0 && box.height === 0) return false;
   const check = (el as HTMLElement & { checkVisibility?: (o?: object) => boolean }).checkVisibility;
   if (check && !check.call(el.closest("label") ?? el, { visibilityProperty: true, opacityProperty: false })) return false;
   return true;
+}
+
+function visible(el: HTMLElement): boolean {
+  if (el.closest("[data-nav-skip]")) return false;
+  return isShown(el);
 }
 
 export function focusables(root: Element): HTMLElement[] {
@@ -185,10 +190,19 @@ export function tabStops(root: Element): HTMLElement[] {
 const canResume = (el: HTMLElement | undefined): el is HTMLElement =>
   Boolean(el && el.isConnected && !el.matches(":disabled") && visible(el));
 
+function applyFocus(el: HTMLElement, opts: { focusVisible?: boolean; scroll?: boolean } = {}): void {
+  const showRing = opts.focusVisible ?? currentInputMode() !== "pointer";
+  const fn = el.focus as (o?: { preventScroll?: boolean; focusVisible?: boolean }) => void;
+  if (showRing) fn.call(el, { preventScroll: true, focusVisible: true });
+  else fn.call(el, { preventScroll: true });
+  if (opts.scroll !== false) {
+    const target = el.closest("label") ?? el;
+    target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }
+}
+
 function focusEl(el: HTMLElement): void {
-  (el.focus as (o?: { preventScroll?: boolean; focusVisible?: boolean }) => void)({ preventScroll: true, focusVisible: true });
-  const target = el.closest("label") ?? el;
-  target.scrollIntoView({ block: "nearest", inline: "nearest" });
+  applyFocus(el, { focusVisible: true, scroll: true });
 }
 
 /** The control a zone (or the root) starts on: its last focus, else its marked default, else its first */
@@ -235,12 +249,217 @@ function landingFor(target: HTMLElement, active: HTMLElement, root: Element): HT
 }
 
 /** Moves the focus into a zone (by its `data-nav-zone` name) inside `root` */
-export function focusZone(root: Element | null, name: string): boolean {
+export function focusZone(root: Element | null, name: string, opts?: { focusVisible?: boolean; scroll?: boolean }): boolean {
   const zone = root?.querySelector(`[data-nav-zone="${name}"]`);
   const el = zone ? entryOf(zone) : null;
   if (!el) return false;
-  focusEl(el);
+  applyFocus(el, { focusVisible: opts?.focusVisible ?? true, scroll: opts?.scroll ?? true });
   return true;
+}
+
+export type FocusContainer = Element | React.RefObject<Element | null> | null | undefined;
+export type FocusRestoreTarget = HTMLElement | string | null;
+
+export interface FocusTargetOptions {
+  /** Container to resolve selectors, zones, tab stops, or container fallback within */
+  container?: Element | null;
+  /** Zone name (`data-nav-zone`) to fall back to via `focusZone` */
+  fallbackZone?: string;
+  /** Prefer `tabStops(container)[0]` over `focusables(container)` (e.g. when the target uses `data-nav-skip`) */
+  preferTabStops?: boolean;
+  /** Scroll the focused element into view (default true) */
+  scroll?: boolean;
+}
+
+function resolveContainer(container: FocusContainer): Element | null {
+  if (!container) return null;
+  return "current" in container ? container.current : container;
+}
+
+function focusResolvedElement(el: HTMLElement, scroll: boolean): boolean {
+  if (!el.isConnected) return false;
+  if (el.matches(FOCUSABLE) || el.tabIndex >= 0) {
+    if (el.matches(":disabled") || !visible(el)) return false;
+    applyFocus(el, { scroll });
+    return true;
+  }
+  const child = focusables(el)[0] ?? tabStops(el)[0];
+  if (child) {
+    applyFocus(child, { scroll });
+    return true;
+  }
+  if (el.tabIndex === -1 && isShown(el)) {
+    applyFocus(el, { scroll });
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Visibility-safe focus helper for view and drawer transitions.
+ * Checks `visible()` before focusing any direct target, then falls back to `focusZone`,
+ * `entryOf(container)` (unless `preferTabStops` is set), `tabStops(container)[0]`, and finally
+ * the container itself when `tabIndex={-1}` is present.
+ */
+export function focusTarget(target: FocusRestoreTarget | undefined, options: FocusTargetOptions = {}): boolean {
+  const container = options.container ?? null;
+  const scroll = options.scroll ?? true;
+  const focusVisible = currentInputMode() !== "pointer";
+
+  if (target) {
+    const resolved =
+      typeof target === "string"
+        ? (container ?? (typeof document !== "undefined" ? document : null))?.querySelector<HTMLElement>(target) ?? null
+        : target;
+    if (resolved && focusResolvedElement(resolved, scroll)) return true;
+  }
+
+  if (options.fallbackZone && container) {
+    if (focusZone(container, options.fallbackZone, { focusVisible, scroll })) return true;
+    const zone = container.querySelector<HTMLElement>(`[data-nav-zone="${options.fallbackZone}"]`);
+    if (zone) {
+      const stop = tabStops(zone)[0];
+      if (stop) {
+        applyFocus(stop, { focusVisible, scroll });
+        return true;
+      }
+      if (zone.tabIndex === -1 && isShown(zone)) {
+        applyFocus(zone, { focusVisible, scroll });
+        return true;
+      }
+    }
+  }
+
+  if (container) {
+    if (!options.preferTabStops) {
+      const entry = entryOf(container);
+      if (entry) {
+        applyFocus(entry, { focusVisible, scroll });
+        return true;
+      }
+    }
+    const stop = tabStops(container)[0];
+    if (stop) {
+      applyFocus(stop, { focusVisible, scroll });
+      return true;
+    }
+    if (container instanceof HTMLElement && container.tabIndex === -1 && isShown(container)) {
+      applyFocus(container, { focusVisible, scroll });
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export interface FocusTransitionRequest {
+  /** Direct target element or CSS selector to focus */
+  target?: FocusRestoreTarget;
+  /** Container (element or ref) to resolve selector / fallbacks within */
+  container?: FocusContainer;
+  /** Zone name (`data-nav-zone`) to fall back to via `focusZone` */
+  fallbackZone?: string;
+  /** Prefer `tabStops(container)[0]` over `focusables(container)` */
+  preferTabStops?: boolean;
+  /** Scroll target into view (default true) */
+  scroll?: boolean;
+}
+
+export interface FocusTransition {
+  /** Capture a connected DOM element reference or stable CSS selector for later restoration */
+  capture: (target?: FocusRestoreTarget) => void;
+  /** Clear any captured return target */
+  clear: () => void;
+  /** Schedule focus to move after React commits (via requestAnimationFrame) */
+  moveTo: (request?: FocusTransitionRequest) => void;
+  /** Schedule focus restoration to the captured target, falling back to `fallback`, then clear */
+  restore: (fallback?: FocusTransitionRequest) => void;
+  /** Immediately focus a target using visibility-safe fallback logic */
+  focusNow: (request?: FocusTransitionRequest) => boolean;
+}
+
+/**
+ * Shared transition focus handoff hook for in-place view, panel, and drawer transitions.
+ * Supports capturing either a connected DOM element or a stable CSS selector so focus restores
+ * reliably across unmount/remount boundaries without dropping to `document.body`.
+ */
+export function useFocusTransition(defaultContainerRef: React.RefObject<Element | null>): FocusTransition {
+  const capturedRef = useRef<FocusRestoreTarget>(null);
+  const rafRef = useRef<number>(0);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = 0;
+      }
+    };
+  }, []);
+
+  const schedule = useCallback((fn: () => void) => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = 0;
+      fn();
+    });
+  }, []);
+
+  const capture = useCallback((target?: FocusRestoreTarget) => {
+    if (target !== undefined) {
+      capturedRef.current = target;
+      return;
+    }
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    capturedRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+  }, []);
+
+  const clear = useCallback(() => {
+    capturedRef.current = null;
+  }, []);
+
+  const focusNow = useCallback(
+    (request: FocusTransitionRequest = {}): boolean => {
+      const container = resolveContainer(request.container) ?? defaultContainerRef.current;
+      return focusTarget(request.target, {
+        container,
+        fallbackZone: request.fallbackZone,
+        preferTabStops: request.preferTabStops,
+        scroll: request.scroll,
+      });
+    },
+    [defaultContainerRef],
+  );
+
+  const moveTo = useCallback(
+    (request: FocusTransitionRequest = {}) => {
+      schedule(() => {
+        focusNow(request);
+      });
+    },
+    [schedule, focusNow],
+  );
+
+  const restore = useCallback(
+    (fallback: FocusTransitionRequest = {}) => {
+      const saved = capturedRef.current;
+      capturedRef.current = null;
+      schedule(() => {
+        const container = resolveContainer(fallback.container) ?? defaultContainerRef.current;
+        focusTarget(saved ?? fallback.target, {
+          container,
+          fallbackZone: fallback.fallbackZone,
+          preferTabStops: fallback.preferTabStops,
+          scroll: fallback.scroll,
+        });
+      });
+    },
+    [schedule, defaultContainerRef],
+  );
+
+  return useMemo(
+    () => ({ capture, clear, moveTo, restore, focusNow }),
+    [capture, clear, moveTo, restore, focusNow],
+  );
 }
 
 /** True when the focus is inside the named zone */

@@ -26,7 +26,7 @@ import { Icon } from "@/components/ui/icons";
 import { KeyCap, PadGlyph, PromptBar, type Prompt } from "@/components/ui/prompts";
 import { keyLabel } from "@/lib/input/bindings";
 import { useKeyLayout } from "@/lib/input/use-key-layout";
-import { focusables, tabStops, useFocusNav } from "@/components/menu/useFocusNav";
+import { tabStops, useFocusNav, useFocusTransition } from "@/components/menu/useFocusNav";
 import { isMenuNavSuspended } from "@/components/menu/useMenuNav";
 import { useInputMode } from "@/components/menu/input-mode";
 import { CareerHub } from "./CareerHub";
@@ -66,6 +66,9 @@ export const CareerScreen: React.FC<CareerScreenProps> = ({
   const format = useFormatter();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const panelId = useId();
+  const hubTabsId = useId();
+  const activeTabsId = useId();
+  const focusTransition = useFocusTransition(rootRef);
   const { mode, family } = useInputMode();
   const pad = mode === "pad";
 
@@ -130,33 +133,33 @@ export const CareerScreen: React.FC<CareerScreenProps> = ({
     const before = document.activeElement as HTMLElement | null;
     const root = document.documentElement;
     root.setAttribute("data-career-open", "");
-    requestAnimationFrame(() => {
-      const target =
-        rootRef.current?.querySelector<HTMLElement>('[data-nav-zone="career-main"] [data-nav-default]') ??
-        rootRef.current?.querySelector<HTMLElement>("[data-nav-default]") ??
-        focusables(rootRef.current ?? document.body)[0];
-      target?.focus({ preventScroll: true });
-    });
+    focusTransition.moveTo({ fallbackZone: "career-main" });
     return () => {
       root.removeAttribute("data-career-open");
       if (before?.isConnected) before.focus({ preventScroll: true });
     };
-  }, []);
+  }, [focusTransition]);
+
+  const handleBackToCareers = useCallback(() => {
+    setSelectedId(null);
+    focusTransition.restore({ fallbackZone: "career-main" });
+  }, [focusTransition]);
 
   const handleBack = useCallback(() => {
     if (activeRun) {
-      setSelectedId(null);
-      requestAnimationFrame(() => {
-        const target =
-          rootRef.current?.querySelector<HTMLElement>('[data-nav-zone="career-main"] [data-nav-default]') ??
-          rootRef.current?.querySelector<HTMLElement>("[data-nav-default]") ??
-          focusables(rootRef.current ?? document.body)[0];
-        target?.focus({ preventScroll: true });
-      });
+      handleBackToCareers();
       return;
     }
     onClose();
-  }, [activeRun, onClose]);
+  }, [activeRun, handleBackToCareers, onClose]);
+
+  const handleGoToTab = useCallback(
+    (nextTab: CareerTab) => {
+      setTab(nextTab);
+      focusTransition.moveTo({ fallbackZone: "career-main" });
+    },
+    [focusTransition],
+  );
 
   const switchTab = useCallback(
     (dir: 1 | -1) => {
@@ -238,24 +241,28 @@ export const CareerScreen: React.FC<CareerScreenProps> = ({
   // State mutations strictly via career-state.ts functions -> onSave
   const handleOpenRun = useCallback(
     (run: CareerRun) => {
+      focusTransition.capture(`[data-career-run="${CSS.escape(run.id)}"]`);
       setSelectedId(run.id);
       setTab("season");
       setSeasonView("next");
       onSave(withRun(save, run));
+      focusTransition.moveTo({ fallbackZone: "career-main" });
     },
-    [onSave, save],
+    [focusTransition, onSave, save],
   );
 
   const handleStartCareer = useCallback(
     (discipline: CareerDisciplineId, seriesId: string) => {
       const created = newCareer(discipline, seriesId, content);
       if (!created) return;
+      focusTransition.capture(`[data-career-run="${CSS.escape(created.id)}"]`);
       setSelectedId(created.id);
       setTab("season");
       setSeasonView("next");
       onSave(withRun(save, created));
+      focusTransition.moveTo({ fallbackZone: "career-main" });
     },
-    [content, onSave, save],
+    [content, focusTransition, onSave, save],
   );
 
   const handleDeleteRun = useCallback(
@@ -331,7 +338,7 @@ export const CareerScreen: React.FC<CareerScreenProps> = ({
                     size="sm"
                     variant="ghost"
                     icon={<Icon name="back" />}
-                    onClick={() => setSelectedId(null)}
+                    onClick={handleBackToCareers}
                   >
                     {tx("backToCareers")}
                   </Button>
@@ -342,7 +349,7 @@ export const CareerScreen: React.FC<CareerScreenProps> = ({
                     variant="ghost"
                     icon={<Icon name="back" />}
                     aria-label={tx("backToCareers")}
-                    onClick={() => setSelectedId(null)}
+                    onClick={handleBackToCareers}
                   />
                 </span>
               </>
@@ -369,6 +376,7 @@ export const CareerScreen: React.FC<CareerScreenProps> = ({
                 aria-label={tx("hubTabsLabel")}
                 navZone="career-tabs"
                 panelId={panelId}
+                idPrefix={hubTabsId}
                 size="sm"
                 tabs={hubTabs.map((t) => ({ id: t.id, label: tx(t.label) }))}
                 value={hubTab}
@@ -390,6 +398,7 @@ export const CareerScreen: React.FC<CareerScreenProps> = ({
                 aria-label={tx("tabsLabel")}
                 navZone="career-tabs"
                 panelId={panelId}
+                idPrefix={activeTabsId}
                 size="sm"
                 tabs={[
                   { id: "season", label: tx("tabSeason") },
@@ -434,46 +443,54 @@ export const CareerScreen: React.FC<CareerScreenProps> = ({
           </div>
         </header>
 
-        <main id={panelId} data-nav-zone="career-main" className="flex min-w-0 flex-1 flex-col">
-          {activeRun ? (
-            <CareerActiveView
-              run={activeRun}
-              tab={tab}
-              view={seasonView}
-              onView={setSeasonView}
-              raceDone={raceDone}
-              onAdvance={closeTopSummary}
-              onRetryRound={onRetryRound ? () => onRetryRound(activeRun.id) : undefined}
-              retryOffer={retryOffer}
-              driveRefused={refused}
-              onKeepRacing={onKeepRacing}
-              content={content}
-              playerName={playerName}
-              playerCode={playerCode}
-              objectivesReveal={revealRunId === activeRun.id}
-              onDismissObjectivesReveal={() => setRevealRunId(null)}
-              onUpdateSeasonSettings={handleUpdateSeasonSettings}
-              onUpdateRaceSettings={handleUpdateRaceSettings}
-              onStartSeason={handleStartSeason}
-              onChooseSeries={handleChooseSeries}
-              onRaceNext={() => onRaceNext(activeRun.id)}
-              onTestDay={() => onTestDay(activeRun.id)}
-              onGoToTab={setTab}
-              onBackToHome={() => setSelectedId(null)}
-            />
-          ) : (
-            <CareerHub
-              tab={hubTab}
-              runs={save.runs}
-              content={content}
-              playerName={playerName}
-              playerCode={playerCode}
-              onOpenRun={handleOpenRun}
-              onStartCareer={handleStartCareer}
-              onDeleteRun={handleDeleteRun}
-              onKeepRacing={onKeepRacing}
-            />
-          )}
+        <main data-nav-zone="career-main" className="flex min-w-0 flex-1 flex-col">
+          <div
+            id={panelId}
+            role="tabpanel"
+            aria-labelledby={activeRun ? `${activeTabsId}-${tab}` : `${hubTabsId}-${hubTab}`}
+            tabIndex={-1}
+            className="flex min-w-0 flex-1 flex-col outline-none"
+          >
+            {activeRun ? (
+              <CareerActiveView
+                run={activeRun}
+                tab={tab}
+                view={seasonView}
+                onView={setSeasonView}
+                raceDone={raceDone}
+                onAdvance={closeTopSummary}
+                onRetryRound={onRetryRound ? () => onRetryRound(activeRun.id) : undefined}
+                retryOffer={retryOffer}
+                driveRefused={refused}
+                onKeepRacing={onKeepRacing}
+                content={content}
+                playerName={playerName}
+                playerCode={playerCode}
+                objectivesReveal={revealRunId === activeRun.id}
+                onDismissObjectivesReveal={() => setRevealRunId(null)}
+                onUpdateSeasonSettings={handleUpdateSeasonSettings}
+                onUpdateRaceSettings={handleUpdateRaceSettings}
+                onStartSeason={handleStartSeason}
+                onChooseSeries={handleChooseSeries}
+                onRaceNext={() => onRaceNext(activeRun.id)}
+                onTestDay={() => onTestDay(activeRun.id)}
+                onGoToTab={handleGoToTab}
+                onBackToHome={handleBackToCareers}
+              />
+            ) : (
+              <CareerHub
+                tab={hubTab}
+                runs={save.runs}
+                content={content}
+                playerName={playerName}
+                playerCode={playerCode}
+                onOpenRun={handleOpenRun}
+                onStartCareer={handleStartCareer}
+                onDeleteRun={handleDeleteRun}
+                onKeepRacing={onKeepRacing}
+              />
+            )}
+          </div>
         </main>
 
         <PromptBar prompts={prompts} className="phone:hidden" />

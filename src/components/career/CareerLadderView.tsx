@@ -20,7 +20,7 @@ import { Button, Card, IconButton, MediaTile } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/icons";
 import { uiZoomOf } from "@/components/ui/styles";
-import { useBackHandler } from "@/components/menu/useFocusNav";
+import { useBackHandler, useFocusTransition } from "@/components/menu/useFocusNav";
 import { SeriesCarThumb, carTitle, seriesName } from "./career-ui";
 import { SeasonArchiveModal, SeriesDetailContent, SeriesDetailModal } from "./CareerModals";
 
@@ -104,6 +104,8 @@ export const CareerLadderView: React.FC<{
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const graphRef = useRef<HTMLDivElement | null>(null);
+  const asideRef = useRef<HTMLElement | null>(null);
+  const drawerFocus = useFocusTransition(graphRef);
   const [edges, setEdges] = useState<ConnectorEdge[]>([]);
   const [graphSize, setGraphSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
 
@@ -260,10 +262,24 @@ export const CareerLadderView: React.FC<{
     scroller.scrollLeft = targetLeft;
   }, [run.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const openSeries = useCallback(
+    (series: CareerSeries) => {
+      drawerFocus.capture(`[data-series-id="${CSS.escape(series.id)}"]`);
+      setInspecting(series);
+      if (isLarge) drawerFocus.moveTo({ container: asideRef });
+    },
+    [drawerFocus, isLarge],
+  );
+
+  const closeDrawer = useCallback(() => {
+    setInspecting(null);
+    drawerFocus.restore({ container: graphRef });
+  }, [drawerFocus]);
+
   // A pad's Back closes the docked drawer first too (its Back goes through the focus navigation, not a key)
   useBackHandler(() => {
     if (!inspecting || !isLarge || archiveView) return false;
-    setInspecting(null);
+    closeDrawer();
     return true;
   });
 
@@ -274,11 +290,11 @@ export const CareerLadderView: React.FC<{
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      setInspecting(null);
+      closeDrawer();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [inspecting, isLarge, archiveView]);
+  }, [inspecting, isLarge, archiveView, closeDrawer]);
 
   const scrollLadder = (dir: -1 | 1) => {
     const el = scrollRef.current;
@@ -441,7 +457,7 @@ export const CareerLadderView: React.FC<{
                               </Badge>
                             ) : null
                           }
-                          onSelect={() => setInspecting(series)}
+                          onSelect={() => openSeries(series)}
                         />
                       </div>
                     );
@@ -456,8 +472,10 @@ export const CareerLadderView: React.FC<{
       {/* Docked right-hand contextual drawer on large screens */}
       {inspecting && isLarge ? (
         <aside
+          ref={asideRef}
+          tabIndex={-1}
           aria-label={seriesName(inspecting, tx)}
-          className="lc-glass lc-panel-in flex w-[352px] shrink-0 flex-col overflow-hidden rounded-lc-card xl:w-[384px]"
+          className="lc-glass lc-panel-in flex w-[352px] shrink-0 flex-col overflow-hidden rounded-lc-card outline-none xl:w-[384px]"
         >
           <div className="flex items-start justify-between gap-2 border-b border-lc-line px-4 py-3.5">
             <div className="flex min-w-0 flex-col gap-1.5">
@@ -476,7 +494,7 @@ export const CareerLadderView: React.FC<{
               variant="ghost"
               icon={<Icon name="close" />}
               aria-label={tx("close")}
-              onClick={() => setInspecting(null)}
+              onClick={closeDrawer}
             />
           </div>
 
@@ -499,7 +517,7 @@ export const CareerLadderView: React.FC<{
                 icon={<Icon name="race" />}
                 onClick={() => {
                   onChooseSeries(inspecting.id);
-                  setInspecting(null);
+                  closeDrawer();
                 }}
               >
                 {isSwitchInspecting ? tx("ladderSwitchSeries") : tx("raceThisSeries")}

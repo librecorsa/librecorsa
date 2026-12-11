@@ -171,6 +171,7 @@ const ActiveCareerCard: React.FC<{ run: CareerRun; first: boolean; onOpen: () =>
             icon={<Icon name="next" className="rtl:-scale-x-100" />}
             onClick={onOpen}
             aria-label={tx("continueNamed", { series: title })}
+            data-career-run={run.id}
             data-nav-default={first ? "" : undefined}
           >
             {tx("continue")}
