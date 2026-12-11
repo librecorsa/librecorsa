@@ -12,7 +12,7 @@
  */
 import { text as t } from "@/lib/text";
 import { isVehicleModelId, type AssistPreset, type VehicleModelId } from "@/types/f1";
-import { currentBoardBase, lapPhysicsVersion, MAX_LAP_REVISION, parseLapConditions, revisionOnBoard, type LeaderboardEntry } from "@/lib/sim/lap-types";
+import { currentBoardBase, isLapInput, lapPhysicsVersion, MAX_LAP_REVISION, parseLapConditions, revisionOnBoard, type LapInput, type LeaderboardEntry } from "@/lib/sim/lap-types";
 import type { SimRealism } from "@/lib/sim/sim-realism";
 import { getOnlineConfig, onlineUrl } from "./online-config";
 
@@ -37,6 +37,7 @@ export interface BoardFilter {
   assists?: AssistPreset;
   realism?: SimRealism;
   surface?: "dry" | "wet";
+  input?: LapInput;
   /** Only laps driven with car damage on the whole lap: a lap that does not say (older laps, older games) is left out */
   damage?: true;
 }
@@ -49,6 +50,8 @@ export interface BoardPage {
   offset: number;
   /** Drivers on the board (with the filter applied) */
   total: number;
+  /** Fastest lap time on this board (with the filter applied), or null when empty */
+  leaderMs: number | null;
   /**
    * Where the driver asked about stands: their rank (1 + the drivers faster, a tie shares it), their place in the
    * board's order (`pos`, which the pages follow), their lap, and the best lap of the place above (null at the top).
@@ -114,6 +117,7 @@ export function parseBoardEntry(
   if (filter.assists && conditions.assists !== filter.assists) return null;
   if (filter.realism && conditions.realism !== filter.realism) return null;
   if (filter.surface && conditions.surface !== filter.surface) return null;
+  if (filter.input && conditions.input !== filter.input) return null;
   if (filter.damage && conditions.damage !== true) return null;
 
   const entry: LeaderboardEntry = {
@@ -193,8 +197,10 @@ export function parseBoardPage(
   const revisions = Array.isArray(body.physics)
     ? body.physics.filter(isRevision).slice(0, 20)
     : [];
+  const rawLeader = finiteNumber(body.leaderMs);
+  const leaderMs = rawLeader !== null && rawLeader > 0 ? rawLeader : offset === 0 && entries.length > 0 ? entries[0].lapTimeMs : null;
   const atLeast = offset + entries.length;
-  return { entries, offset, total: total !== null && total >= atLeast ? total : atLeast, me, near, physics: revisions };
+  return { entries, offset, total: total !== null && total >= atLeast ? total : atLeast, leaderMs, me, near, physics: revisions };
 }
 
 /**
@@ -233,7 +239,7 @@ export async function fetchBoardPage(
   // event boards (challenges) already lock realism to the challenge's rules.
   const effectiveFilter: BoardFilter = !opts.event && !filter.realism ? { ...filter, realism: "full" } : filter;
   // A mod circuit has no board (its laps never go up): empty, without asking
-  if (trackId.startsWith("mod:")) return { entries: [], offset: 0, total: 0, me: null, near: null, physics: [] };
+  if (trackId.startsWith("mod:")) return { entries: [], offset: 0, total: 0, leaderMs: null, me: null, near: null, physics: [] };
   const version = opts.version ?? currentBoardBase(trackId);
   const physics = car === ALL_CARS ? 0 : (opts.physics ?? (opts.version !== undefined ? revisionOnBoard(version, car) : lapPhysicsVersion(car, trackId)));
   const limit = clampLimit(opts.limit ?? BOARD_PAGE_SIZE);
@@ -248,6 +254,7 @@ export async function fetchBoardPage(
   if (effectiveFilter.assists) query.set("assists", effectiveFilter.assists);
   if (effectiveFilter.realism) query.set("realism", effectiveFilter.realism);
   if (effectiveFilter.surface) query.set("surface", effectiveFilter.surface);
+  if (effectiveFilter.input) query.set("input", effectiveFilter.input);
   if (effectiveFilter.damage) query.set("damage", "1");
   if (opts.event) query.set("event", opts.event);
   const name = opts.name?.trim().slice(0, MAX_NAME_LENGTH);
@@ -644,6 +651,8 @@ export interface BoardFilterPrefs {
   wetOnly: boolean;
   /** Only laps driven with car damage on */
   damageOnly: boolean;
+  /** Optional input device filter (omitted = all inputs) */
+  input?: LapInput;
 }
 
 export const DEFAULT_BOARD_FILTER_PREFS: Readonly<BoardFilterPrefs> = {
@@ -659,6 +668,7 @@ export function parseBoardFilterPrefs(raw: unknown): BoardFilterPrefs {
     noAssists: raw.noAssists === true,
     wetOnly: raw.wetOnly === true,
     damageOnly: raw.damageOnly === true,
+    ...(isLapInput(raw.input) ? { input: raw.input } : {}),
   };
 }
 
@@ -678,7 +688,7 @@ export function loadBoardFilterPrefs(): BoardFilterPrefs {
 export function saveBoardFilterPrefs(prefs: BoardFilterPrefs): void {
   try {
     if (typeof window === "undefined" || !window.localStorage) return;
-    if (!prefs.noAssists && !prefs.wetOnly && !prefs.damageOnly) {
+    if (!prefs.noAssists && !prefs.wetOnly && !prefs.damageOnly && !prefs.input) {
       window.localStorage.removeItem(BOARD_FILTER_PREFS_KEY);
     } else {
       window.localStorage.setItem(
@@ -687,6 +697,7 @@ export function saveBoardFilterPrefs(prefs: BoardFilterPrefs): void {
           noAssists: prefs.noAssists,
           wetOnly: prefs.wetOnly,
           damageOnly: prefs.damageOnly,
+          ...(prefs.input ? { input: prefs.input } : {}),
         }),
       );
     }

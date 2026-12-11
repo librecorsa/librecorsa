@@ -2,8 +2,8 @@
  * The online lap boards, on D1 (rows) and R2 (ghost samples):
  *   POST /api/laps        { rec: LapRecording, driverKey, event? }
  *                         -> { ok: true, rank, total, eventRank?, eventTotal?, eventError? } | { ok: false, error }
- *   GET  /api/laps?track=&vehicle=&physics=&assists=&realism=&surface=&damage=&event=&name=&limit=&offset=&near=
- *                         -> { laps: [...], offset, total, me: { rank, pos, lap, aboveMs } | null, physics: [revisions with laps],
+ *   GET  /api/laps?track=&vehicle=&physics=&assists=&realism=&surface=&input=&damage=&event=&name=&limit=&offset=&near=
+ *                         -> { laps: [...], offset, total, leaderMs, me: { rank, pos, lap, aboveMs } | null, physics: [revisions with laps],
  *                              near?: { pos, laps: [...] }, current?: { <car>: revision } }
  *                            (limit 1 to 100, 20 by default; offset: places skipped, for the pages after the first.
  *                            rank: 1 + the drivers faster, so a tie shares it; pos: the place in the board's order,
@@ -37,7 +37,7 @@
  * changes their name takes their laps and race results with them (`renameDriver`), so a board never shows them twice.
  * Names that fail the name filter (src/lib/net/name-filter.ts) are refused on upload and on rename.
  */
-import { ASSIST_PRESETS, boardChoices, currentBoardBase, isCurrentLapPhysics, MAX_LAP_REVISION, revisionOnBoard } from "../../src/lib/sim/lap-types";
+import { ASSIST_PRESETS, boardChoices, currentBoardBase, isCurrentLapPhysics, LAP_INPUTS, MAX_LAP_REVISION, revisionOnBoard } from "../../src/lib/sim/lap-types";
 import { SIM_REALISM_LEVELS, type SimRealism } from "../../src/lib/sim/sim-realism";
 import { isVehicleModelId, VEHICLE_MODEL_IDS, type VehicleModelId } from "../../src/types/f1";
 import { nameProblem } from "../../src/lib/net/name-filter";
@@ -627,13 +627,25 @@ async function keptBoard(
       );
     }
   }
+  const leaderIdx = opts.offset > 0 ? statements.length : -1;
+  if (opts.offset > 0) {
+    statements.push(
+      db.prepare(`SELECT lap_time_ms AS leader_ms FROM ${bestTable} WHERE ${plainCond} ORDER BY lap_time_ms LIMIT 1`).bind(...key),
+    );
+  }
   const results = await db.batch(statements);
+  const laps = (results[0].results as unknown as LapRow[]).map(entryOf);
+  const leaderMs =
+    leaderIdx >= 0
+      ? ((results[leaderIdx].results[0] as { leader_ms: number } | undefined)?.leader_ms ?? null)
+      : (laps[0]?.lapTimeMs ?? null);
   const mine = nameKey ? (results[3].results[0] as unknown as LapRow | undefined) : undefined;
   const place = nameKey ? (results[4].results[0] as { before: number; ahead: number; above: number | null } | undefined) : undefined;
   const body: Record<string, unknown> = {
-    laps: (results[0].results as unknown as LapRow[]).map(entryOf),
+    laps,
     offset: opts.offset,
     total: (results[1].results[0] as { drivers: number } | undefined)?.drivers ?? 0,
+    leaderMs,
     physics: (results[2].results as { physics: number }[]).map((r) => r.physics),
     me: mine ? { rank: 1 + (place?.ahead ?? 0), pos: 1 + (place?.before ?? 0), lap: entryOf(mine), aboveMs: place?.above ?? null } : null,
   };
@@ -668,7 +680,7 @@ async function keptAllCarsBoard(
     db
       .prepare(`SELECT l.* FROM (${best}) b JOIN laps l ON l.id = b.lap_id WHERE b.rn = 1 ORDER BY b.lap_time_ms, b.created_at, b.lap_id LIMIT ? OFFSET ?`)
       .bind(...binds, opts.limit, opts.offset),
-    db.prepare(`SELECT COUNT(DISTINCT name_key) AS total FROM ${bestTable} WHERE ${where}`).bind(...binds),
+    db.prepare(`SELECT COUNT(DISTINCT name_key) AS total, MIN(lap_time_ms) AS leader_ms FROM ${bestTable} WHERE ${where}`).bind(...binds),
   ];
   if (nameKey) {
     const meSub = `(SELECT lap_time_ms AS t, created_at AS c, lap_id AS i FROM ${bestTable} WHERE ${where} AND name_key = ? ORDER BY ${order} LIMIT 1)`;
@@ -693,10 +705,12 @@ async function keptAllCarsBoard(
   const mine = nameKey ? (results[2].results[0] as unknown as LapRow | undefined) : undefined;
   const place = nameKey ? (results[3].results[0] as { ahead: number; above: number | null; before: number } | undefined) : undefined;
   const around = nameKey && near > 0 ? (results[4].results as unknown as (LapRow & { pos: number })[]) : [];
+  const summary = results[1].results[0] as { total: number; leader_ms: number | null } | undefined;
   const body: Record<string, unknown> = {
     laps: (results[0].results as unknown as LapRow[]).map(entryOf),
     offset: opts.offset,
-    total: (results[1].results[0] as { total: number } | undefined)?.total ?? 0,
+    total: summary?.total ?? 0,
+    leaderMs: summary?.leader_ms ?? null,
     physics: [],
     me: mine ? { rank: 1 + (place?.ahead ?? 0), pos: 1 + (place?.before ?? 0), lap: entryOf(mine), aboveMs: place?.above ?? null } : null,
     current: currentPhysicsByCar(version),
@@ -739,7 +753,7 @@ export async function listLaps(deps: BoardDeps, url: URL): Promise<Answer> {
     binds.push(track, vehicle, physics, event);
   }
   let narrowedOther = false;
-  const narrow = (column: "assists" | "surface", allowed: readonly string[]) => {
+  const narrow = (column: "assists" | "surface" | "input", allowed: readonly string[]) => {
     const value = q.get(column);
     if (value === null || value === "") return;
     if (!allowed.includes(value)) throw new Error(column);
@@ -761,6 +775,7 @@ export async function listLaps(deps: BoardDeps, url: URL): Promise<Answer> {
   try {
     narrow("assists", ASSIST_PRESETS);
     narrow("surface", ["dry", "wet"]);
+    narrow("input", LAP_INPUTS);
   } catch {
     return fail("Unknown filter value");
   }
@@ -804,7 +819,7 @@ export async function listLaps(deps: BoardDeps, url: URL): Promise<Answer> {
   const ordered = `SELECT *, ROW_NUMBER() OVER (ORDER BY ${BOARD_ORDER}) AS pos FROM (${best}) WHERE rn = 1`;
   const statements = [
     deps.db.prepare(`SELECT * FROM (${best}) WHERE rn = 1 ORDER BY ${BOARD_ORDER} LIMIT ? OFFSET ?`).bind(...binds, limit, offset),
-    deps.db.prepare(`SELECT COUNT(DISTINCT name_key) AS total FROM laps WHERE ${where}`).bind(...binds),
+    deps.db.prepare(`SELECT COUNT(DISTINCT name_key) AS total, MIN(lap_time_ms) AS leader_ms FROM laps WHERE ${where}`).bind(...binds),
     // The revisions this car has laps under (the all-cars board takes each car's current one only)
     allCars
       ? deps.db.prepare("SELECT 1 AS physics WHERE 0")
@@ -838,9 +853,10 @@ export async function listLaps(deps: BoardDeps, url: URL): Promise<Answer> {
     results = await deps.db.batch(statements);
   } catch (err) {
     // A database without migration 0022 holds no lap known to have had damage on
-    if (damageOnly && missingDamageColumn(err)) return { status: 200, body: { laps: [], offset, total: 0, physics: [], me: null } };
+    if (damageOnly && missingDamageColumn(err)) return { status: 200, body: { laps: [], offset, total: 0, leaderMs: null, physics: [], me: null } };
     throw err;
   }
+  const summary = results[1].results[0] as { total: number; leader_ms: number | null } | undefined;
   const mine = nameKey ? (results[3].results[0] as unknown as LapRow | undefined) : undefined;
   const ahead = nameKey ? (results[4].results[0] as { ahead: number; above: number | null; before: number } | undefined) : undefined;
   const around = nameKey && near > 0 ? (results[5].results as unknown as (LapRow & { pos: number })[]) : [];
@@ -848,7 +864,8 @@ export async function listLaps(deps: BoardDeps, url: URL): Promise<Answer> {
   const body: Record<string, unknown> = {
     laps: (results[0].results as unknown as LapRow[]).map(entryOf),
     offset,
-    total: (results[1].results[0] as { total: number } | undefined)?.total ?? 0,
+    total: summary?.total ?? 0,
+    leaderMs: summary?.leader_ms ?? null,
     physics: (results[2].results as { physics: number }[]).map((r) => r.physics),
     me: mine ? { rank: 1 + (ahead?.ahead ?? 0), pos: myPos ?? 1 + (ahead?.ahead ?? 0), lap: entryOf(mine), aboveMs: ahead?.above ?? null } : null,
   };

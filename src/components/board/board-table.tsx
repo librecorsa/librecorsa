@@ -76,6 +76,8 @@ const Timed: React.FC<{ ms: number; best: boolean; lap?: boolean }> = ({ ms, bes
 };
 
 const TH = "lc-lbl px-2 pb-2 text-start font-semibold whitespace-nowrap";
+/** Gap-to-leader column hides only on very narrow containers */
+const GAP = "hidden text-end @sm:table-cell";
 /** Sector columns show only where the list has room for them */
 const SECTOR = "hidden text-end @2xl:table-cell";
 
@@ -123,6 +125,8 @@ export const BoardTable: React.FC<{
   onSelectDriver?: (name: string) => void;
   /** The key to the badges under the list; off where the caller shows it elsewhere (the online board's filter row) */
   legend?: boolean;
+  /** Fastest lap time on the board; when supplied, shows a Gap column beside Lap */
+  leaderMs?: number | null;
 }> = ({
   label,
   rows,
@@ -135,8 +139,10 @@ export const BoardTable: React.FC<{
   onOpenRecordBoard,
   onSelectDriver,
   legend = true,
+  leaderMs,
 }) => {
   const tx = useTranslations("board.table");
+  const showGap = leaderMs !== null && leaderMs !== undefined && Number.isFinite(leaderMs) && leaderMs > 0;
   const sectors = rows.some((r) => r.sectorsMs?.length);
   const actions = rows.some((r) => r.action);
   const fetchedBadges = useDriverBadges(showBadges ? rows.filter((r) => r.badges === undefined).map((r) => r.title) : []);
@@ -160,6 +166,11 @@ export const BoardTable: React.FC<{
             <th scope="col" className={`${TH} text-end`}>
               {tx("lap")}
             </th>
+            {showGap ? (
+              <th scope="col" className={`${TH} ${GAP}`}>
+                {tx("gap")}
+              </th>
+            ) : null}
             {sectors
               ? [1, 2, 3].map((s) => (
                   <th key={s} scope="col" className={`${TH} ${SECTOR}`}>
@@ -179,7 +190,7 @@ export const BoardTable: React.FC<{
             <React.Fragment key={r.key}>
               {r.gapBefore ? (
                 <tr className="border-b border-white/5">
-                  <td colSpan={3 + (sectors ? 3 : 0) + (actions ? 1 : 0)} className="px-2 py-1 text-center">
+                  <td colSpan={3 + (showGap ? 1 : 0) + (sectors ? 3 : 0) + (actions ? 1 : 0)} className="px-2 py-1 text-center">
                     <span className="lc-mono text-[13px] tracking-[0.3em] text-lc-slate" aria-hidden>
                       ···
                     </span>
@@ -243,6 +254,13 @@ export const BoardTable: React.FC<{
                 <td className="px-2 text-end">
                   <Timed ms={r.lapMs} best={Boolean(r.fastest)} lap />
                 </td>
+                {showGap ? (
+                  <td className={`px-2 ${GAP}`}>
+                    <span className="lc-mono text-[13px] font-medium whitespace-nowrap text-lc-fog">
+                      {r.rank === 1 || r.lapMs <= leaderMs ? "—" : `+${((r.lapMs - leaderMs) / 1000).toFixed(3)}s`}
+                    </span>
+                  </td>
+                ) : null}
                 {sectors
                   ? [0, 1, 2].map((k) => (
                       <td key={k} className={`px-2 ${SECTOR}`}>
@@ -256,7 +274,7 @@ export const BoardTable: React.FC<{
               {r.note ? (
                 <tr className="border-b border-white/5 last:border-b-0">
                   <td />
-                  <td colSpan={2 + (sectors ? 3 : 0) + (actions ? 1 : 0)} className="px-2 pb-2 text-[12px] leading-[1.4]">
+                  <td colSpan={2 + (showGap ? 1 : 0) + (sectors ? 3 : 0) + (actions ? 1 : 0)} className="px-2 pb-2 text-[12px] leading-[1.4]">
                     {r.note}
                   </td>
                 </tr>

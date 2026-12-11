@@ -123,6 +123,7 @@ export interface EffectiveLapAssistsInput {
   vehicle: VehicleModelId;
   tcLevel: number;
   absLevel: number;
+  tcSlipAngleLevel?: number;
   kbBrakeAssistActive: boolean;
   kbExitAssistActive: boolean;
   touchAutoBrake: boolean;
@@ -147,6 +148,7 @@ export function effectiveLapAssists(opts: EffectiveLapAssistsInput): AssistPrese
     const factory = factoryProAids(opts.vehicle);
     if (
       (opts.tcLevel > 0 && !factory.tc) ||
+      ((opts.tcSlipAngleLevel ?? 0) > 0 && !factory.tc) ||
       (opts.absLevel > 0 && !factory.abs) ||
       opts.kbBrakeAssistActive ||
       opts.kbExitAssistActive

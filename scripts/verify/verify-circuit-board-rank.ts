@@ -37,6 +37,7 @@ const makePage = (
   entries: [],
   offset: 0,
   total,
+  leaderMs: null,
   me: me
     ? {
         pos: me.pos,

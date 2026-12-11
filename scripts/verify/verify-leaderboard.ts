@@ -41,7 +41,8 @@ import { join } from 'node:path';
 import { handleApi } from '../../cloudflare/api/index';
 import { BOARD_UNREACHABLE, BOARD_UNREACHABLE_GAVE_UP, LAP_REFUSED, lapRefusal, boardKeyOf, loadBoardBest, loadChallengeBest, MOD_LAP, OLDER_PHYSICS_LAP, parseRemoteBoard, saveBoardBest, saveChallengeBest } from '../../src/lib/net/leaderboard';
 import { BOARD_SENTENCES, boardWords } from '../../src/lib/net/board-words';
-import { DEFAULT_BOARD_FILTER_PREFS, parseBoardEntry, parseBoardFilterPrefs, pinOwnRow } from '../../src/lib/net/board-client';
+import { BOARD_FILTER_PREFS_KEY, DEFAULT_BOARD_FILTER_PREFS, loadBoardFilterPrefs, parseBoardEntry, parseBoardFilterPrefs, parseBoardPage, pinOwnRow, saveBoardFilterPrefs } from '../../src/lib/net/board-client';
+import { effectiveLapAssists } from '../../src/lib/sim/effective-assists';
 import { bindText } from '../../src/lib/text';
 import { BANNED, boardDeps, driverNameKey, isBanned, listLaps, lookupDriver, OLDER_PHYSICS, renameDriver, sha256Hex, submitLap, type BoardDeps } from '../../cloudflare/api/board';
 import { adminBanDriver, adminLiftBan, adminListBans } from '../../cloudflare/api/admin';
@@ -512,7 +513,7 @@ const post = async (rec: unknown, driverKey: string | null = KEY_A, extra: Recor
   return { status: res.status, body: res.body as PostAnswer };
 };
 type Row = { id: string; name: string; lapTimeMs: number; conditions: { assists: string; realism: string; surface: string; physicsVersion: number; input?: string } };
-type ListAnswer = { laps: Row[]; total: number; physics: number[]; me: { rank: number; lap: Row; aboveMs: number | null } | null };
+type ListAnswer = { laps: Row[]; total: number; leaderMs?: number | null; physics: number[]; me: { rank: number; lap: Row; aboveMs: number | null } | null };
 const list = async (query = '', physics = CURRENT) => {
   const res = await listLaps(deps, new URL(`https://librecorsa.test/api/laps?track=rwanda_official_short&vehicle=lc26&physics=${physics}${query}`));
   return { status: res.status, body: res.body as ListAnswer };
@@ -1786,6 +1787,170 @@ async function main(): Promise<void> {
         next.length === 21 && next[20].gapBefore === false &&
         inTop.length === 20 && above.length === 20 && pinOwnRow(top, null).length === 20,
       JSON.stringify(pinned[20])
+    );
+  }
+
+  {
+    // Mid-lap TC/ABS/tcSlipAngle activation on pro promotes the recorded lap to semi_pro
+    const midTc = effectiveLapAssists({
+      preset: 'pro',
+      vehicle: 'lc26',
+      tcLevel: 2,
+      absLevel: 0,
+      kbBrakeAssistActive: false,
+      kbExitAssistActive: false,
+      touchAutoBrake: false,
+      touchAutoThrottle: false,
+    });
+    const midAbs = effectiveLapAssists({
+      preset: 'pro',
+      vehicle: 'lc26',
+      tcLevel: 0,
+      absLevel: 1,
+      kbBrakeAssistActive: false,
+      kbExitAssistActive: false,
+      touchAutoBrake: false,
+      touchAutoThrottle: false,
+    });
+    const midSlip = effectiveLapAssists({
+      preset: 'pro',
+      vehicle: 'lc26',
+      tcLevel: 0,
+      absLevel: 0,
+      tcSlipAngleLevel: 3,
+      kbBrakeAssistActive: false,
+      kbExitAssistActive: false,
+      touchAutoBrake: false,
+      touchAutoThrottle: false,
+    });
+    const gt3Factory = effectiveLapAssists({
+      preset: 'pro',
+      vehicle: 'amg-gt3',
+      tcLevel: 3,
+      absLevel: 3,
+      tcSlipAngleLevel: 10,
+      kbBrakeAssistActive: false,
+      kbExitAssistActive: false,
+      touchAutoBrake: false,
+      touchAutoThrottle: false,
+    });
+    check(
+      'assists: mid-lap TC/ABS/tcSlipAngle on pro promotes non-factory cars to semi_pro while keeping GT3 factory aids pro',
+      midTc === 'semi_pro' && midAbs === 'semi_pro' && midSlip === 'semi_pro' && gt3Factory === 'pro',
+      JSON.stringify({ midTc, midAbs, midSlip, gt3Factory })
+    );
+
+    // checkLap setup enforcement: promotes pro -> semi_pro when setup.tuner enables non-factory TC or ABS
+    const proBase = variant(1.0, 'Setup Check', { assists: 'pro', realism: 'full' });
+    const withTc = checkLap({ ...proBase, setup: { v: 1, vehicle: 'lc26', tuner: { tcLevel: 3, absLevel: 0 } } });
+    const withAbs = checkLap({ ...proBase, setup: { v: 1, vehicle: 'lc26', tuner: { tcLevel: 0, absLevel: 2 } } });
+    const cleanPro = checkLap({ ...proBase, setup: { v: 1, vehicle: 'lc26', tuner: { tcLevel: 0, absLevel: 0 } } });
+    const gt3Pro = checkLap({
+      ...proBase,
+      ...(({ data, lapTimeMs, sectorTimesMs }) => ({ data, lapTimeMs, sectorTimesMs }))(slowed(2)),
+      vehicle: 'amg-gt3',
+      conditions: { ...proBase.conditions!, physicsVersion: lapPhysicsVersion('amg-gt3', TRACK) },
+      setup: { v: 1, vehicle: 'amg-gt3', tuner: { tcLevel: 3, absLevel: 3 } },
+    });
+    check(
+      'checkLap: setup.tuner TC/ABS promotes non-factory pro laps to semi_pro and leaves clean pro / factory GT3 pro untouched',
+      withTc.ok && withTc.rec.conditions.assists === 'semi_pro' &&
+        withAbs.ok && withAbs.rec.conditions.assists === 'semi_pro' &&
+        cleanPro.ok && cleanPro.rec.conditions.assists === 'pro' &&
+        gt3Pro.ok && gt3Pro.rec.conditions.assists === 'pro',
+      JSON.stringify({
+        withTc: withTc.ok ? withTc.rec.conditions.assists : withTc.error,
+        withAbs: withAbs.ok ? withAbs.rec.conditions.assists : withAbs.error,
+        cleanPro: cleanPro.ok ? cleanPro.rec.conditions.assists : cleanPro.error,
+        gt3Pro: gt3Pro.ok ? gt3Pro.rec.conditions.assists : gt3Pro.error,
+      })
+    );
+  }
+
+  {
+    // Input filtering and leaderMs pagination on a dedicated board
+    const inpDeps: BoardDeps = { db: fakeD1(schema), ghosts: fakeR2(), eventRule: challengeProblem, now: () => nowMs };
+    const sendInp = async (rec: LapRecording, key: string) =>
+      submitLap(
+        inpDeps,
+        new Request('https://librecorsa.test/api/laps', {
+          method: 'POST',
+          body: JSON.stringify({ rec, driverKey: key }),
+          headers: { 'CF-Connecting-IP': `10.11.0.${ipCounter++ % 250}` },
+        })
+      );
+    const w1 = variant(0.99, 'Wheel One', { assists: 'pro', realism: 'full', input: 'wheel' });
+    const w2 = variant(1.01, 'Wheel Two', { assists: 'pro', realism: 'full', input: 'wheel' });
+    const k1 = variant(1.00, 'Key One', { assists: 'pro', realism: 'full', input: 'keyboard' });
+    await sendInp(w1, '1'.repeat(43));
+    await sendInp(w2, '2'.repeat(43));
+    await sendInp(k1, '3'.repeat(43));
+    // Legacy row with input = NULL
+    const legacy = variant(1.02, 'Legacy Driver', { assists: 'pro', realism: 'full' });
+    delete legacy.conditions!.input;
+    await sendInp(legacy, '4'.repeat(43));
+
+    const readInp = async (query: string) => {
+      const res = await listLaps(inpDeps, new URL(`https://librecorsa.test/api/laps?track=${TRACK}${query}`));
+      return { status: res.status, body: res.body as ListAnswer };
+    };
+    const allP1 = await readInp(`&vehicle=lc26&physics=${CURRENT}&limit=2&offset=0`);
+    const allP2 = await readInp(`&vehicle=lc26&physics=${CURRENT}&limit=2&offset=2`);
+    const wheelP1 = await readInp(`&vehicle=lc26&physics=${CURRENT}&input=wheel&limit=1&offset=0`);
+    const wheelP2 = await readInp(`&vehicle=lc26&physics=${CURRENT}&input=wheel&limit=1&offset=1`);
+    const keyOnly = await readInp(`&vehicle=lc26&physics=${CURRENT}&input=keyboard`);
+    const allCarsP2 = await readInp(`&vehicle=all&limit=1&offset=1`);
+    const badInput = await readInp(`&vehicle=lc26&physics=${CURRENT}&input=joystick`);
+
+    check(
+      'board: input filter narrows to matching device, keeps input=null on All, and rejects unknown input values',
+      allP1.body.total === 4 &&
+        wheelP1.body.total === 2 && wheelP1.body.laps[0]?.name === 'Wheel One' &&
+        wheelP2.body.total === 2 && wheelP2.body.laps[0]?.name === 'Wheel Two' &&
+        keyOnly.body.total === 1 && keyOnly.body.laps[0]?.name === 'Key One' &&
+        badInput.status === 400,
+      JSON.stringify({ allTotal: allP1.body.total, wheelTotal: wheelP1.body.total, keyTotal: keyOnly.body.total, badStatus: badInput.status })
+    );
+    check(
+      'board: leaderMs matches P1 across page 1, page 2, filtered queries, and all-cars pagination',
+      allP1.body.leaderMs === w1.lapTimeMs &&
+        allP2.body.leaderMs === w1.lapTimeMs &&
+        wheelP1.body.leaderMs === w1.lapTimeMs &&
+        wheelP2.body.leaderMs === w1.lapTimeMs &&
+        keyOnly.body.leaderMs === k1.lapTimeMs &&
+        allCarsP2.body.leaderMs === w1.lapTimeMs,
+      JSON.stringify({ p1: allP1.body.leaderMs, p2: allP2.body.leaderMs, wp2: wheelP2.body.leaderMs, acp2: allCarsP2.body.leaderMs, expected: w1.lapTimeMs })
+    );
+
+    const parsedPage = parseBoardPage(wheelP2.body, TRACK, 'lc26', CURRENT, { realism: 'full', input: 'wheel' }, 1);
+    const parsedLegacyServer = parseBoardPage({ ...allP1.body, leaderMs: undefined }, TRACK, 'lc26', CURRENT, { realism: 'full' }, 2);
+    check(
+      'board-client: parseBoardPage reads leaderMs and enforces filter.input',
+      parsedPage !== null && parsedPage.leaderMs === w1.lapTimeMs && parsedPage.entries.length === 1 &&
+        parsedLegacyServer !== null && parsedLegacyServer.leaderMs === w1.lapTimeMs,
+      JSON.stringify({ parsedLeader: parsedPage?.leaderMs, legacyLeader: parsedLegacyServer?.leaderMs })
+    );
+
+    // BoardFilterPrefs persistence with input
+    const g = globalThis as { window?: unknown };
+    const store = new Map<string, string>();
+    g.window = {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+        removeItem: (k: string) => void store.delete(k),
+      },
+    };
+    saveBoardFilterPrefs({ ...DEFAULT_BOARD_FILTER_PREFS, noAssists: true, input: 'wheel' });
+    const loaded = loadBoardFilterPrefs();
+    const invalid = parseBoardFilterPrefs({ noAssists: false, input: 'joystick' });
+    saveBoardFilterPrefs({ ...DEFAULT_BOARD_FILTER_PREFS });
+    const cleared = store.has(BOARD_FILTER_PREFS_KEY);
+    delete g.window;
+    check(
+      'board-client: BoardFilterPrefs persists valid input, ignores invalid input, and clears when all off',
+      loaded.noAssists === true && loaded.input === 'wheel' && invalid.input === undefined && !cleared,
+      JSON.stringify({ loaded, invalid, cleared })
     );
   }
 

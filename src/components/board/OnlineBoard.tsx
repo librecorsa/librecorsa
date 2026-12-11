@@ -14,7 +14,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl/react";
 import type { VehicleModelId } from "@/types/f1";
 import type { SimRealism } from "@/lib/sim/sim-realism";
-import { boardChoiceOf, boardChoices, revisionOnBoard, type LeaderboardEntry } from "@/lib/sim/lap-types";
+import { boardChoiceOf, boardChoices, revisionOnBoard, type LapInput, type LeaderboardEntry } from "@/lib/sim/lap-types";
 import {
   ALL_CARS,
   BOARD_FILTER_PREFS_KEY,
@@ -238,6 +238,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
   const noAssists = !event && filterPrefs.noAssists;
   const wetOnly = !event && filterPrefs.wetOnly;
   const damageOnly = !event && filterPrefs.damageOnly;
+  const inputFilter = !event ? filterPrefs.input : undefined;
 
   // The board read: the caller's pick, else the one picked here, else the one laps go on now; a pick is held by its id
   // and found again on each circuit. A challenge week that ended with no laps on the current board but laps on an older
@@ -259,10 +260,10 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
   };
   /** The car's revision on that board */
   const physics = car === ALL_CARS ? 0 : revisionOnBoard(version, car);
-  const filtersOn = [noAssists, wetOnly, damageOnly].filter(Boolean).length;
+  const filtersOn = [noAssists, wetOnly, damageOnly, Boolean(inputFilter)].filter(Boolean).length;
 
   // The board shown: another circuit, car, week, realism board, filter or physics board starts on its first page again
-  const base = `${circuit}|${car}|${physics}|${version}|${eventId}|${event ? "" : realism}|${noAssists}|${wetOnly}|${damageOnly}`;
+  const base = `${circuit}|${car}|${physics}|${version}|${eventId}|${event ? "" : realism}|${noAssists}|${wetOnly}|${damageOnly}|${inputFilter ?? ""}`;
   const [paging, setPaging] = useState({ base, page: 1 });
   const page = paging.base === base ? paging.page : 1;
   const [reload, setReload] = useState(0);
@@ -280,6 +281,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
     if (!event) filter.realism = realism;
     if (noAssists) filter.assists = "pro";
     if (wetOnly) filter.surface = "wet";
+    if (inputFilter) filter.input = inputFilter;
     if (damageOnly) filter.damage = true;
     void fetchBoardPage(circuit, car, {
       filter,
@@ -371,7 +373,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
   });
 
   const clearFilters = () => {
-    updateFilterPref({ noAssists: false, wetOnly: false, damageOnly: false });
+    updateFilterPref({ noAssists: false, wetOnly: false, damageOnly: false, input: undefined });
   };
 
   const ghostsHere = Boolean(onRaceGhost) && circuit === ghostCircuit;
@@ -560,7 +562,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
       )}
       {filtersOpen && !event ? (
         <div ref={filtersRef} id={filtersId} className="flex min-w-0 flex-col gap-1">
-          <SettingRow label={tx("noAssists")}>
+          <SettingRow label={tx("noAssists")} hint={tx("noAssistsHint")}>
             <Toggle checked={noAssists} onChange={(v) => updateFilterPref({ noAssists: v })} />
           </SettingRow>
           <SettingRow label={tx("wetLaps")}>
@@ -568,6 +570,20 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
           </SettingRow>
           <SettingRow label={tx("damageLaps")}>
             <Toggle checked={damageOnly} onChange={(v) => updateFilterPref({ damageOnly: v })} />
+          </SettingRow>
+          <SettingRow label={tx("inputFilter")}>
+            <Segmented
+              size="sm"
+              value={inputFilter ?? "all"}
+              onChange={(next) => updateFilterPref({ input: next === "all" ? undefined : (next as LapInput) })}
+              options={[
+                { id: "all", label: tx("inputAll") },
+                { id: "wheel", label: tx("inputWheel") },
+                { id: "controller", label: tx("inputController") },
+                { id: "keyboard", label: tx("inputKeyboard") },
+                { id: "touch", label: tx("inputTouch") },
+              ]}
+            />
           </SettingRow>
         </div>
       ) : null}
@@ -646,6 +662,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
             onOpenRecordBoard={handleOpenRecordBoard}
             onSelectDriver={setProfileDriver}
             legend={false}
+            leaderMs={shown?.leaderMs ?? (offset === 0 ? shown?.entries[0]?.lapTimeMs ?? null : null)}
           />
         </>
       )}

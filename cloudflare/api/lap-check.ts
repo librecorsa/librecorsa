@@ -6,6 +6,7 @@ import { lapPlausibilityProblem } from "../../src/lib/sim/lap-plausibility";
 import { isPointToPointTrack } from "../../src/lib/track-kinds";
 import { LAP_SAMPLE_STRIDE, OFF_BOARD_VEHICLES, parseLapConditions, type LapConditions, type LapRecording } from "../../src/lib/sim/lap-types";
 import { parseSharedSetup, type SharedCarSetup } from "../../src/lib/sim/setup-share";
+import { factoryProAids } from "../../src/lib/sim/effective-assists";
 import { WALL_HIT_OFF_BOARDS } from "../../src/lib/sim/wall-hit";
 import { isVehicleModelId } from "../../src/types/f1";
 import trackIndex from "../../public/tracks/index.json";
@@ -112,6 +113,7 @@ export function checkLap(raw: unknown): LapCheck {
   // Optional car setup: strictly validated and clamped server-side.
   // Reject an explicit wrong-vehicle mismatch; drop unknown/future setup schemas cleanly so valid PBs are never refused.
   let setup: SharedCarSetup | undefined;
+  let effectiveConditions = conditions;
   if (raw.setup !== undefined) {
     const parsed = parseSharedSetup(raw.setup);
     if (parsed) {
@@ -119,6 +121,14 @@ export function checkLap(raw: unknown): LapCheck {
       // Drop arbitrary free-text name on server storage (the game never uploads setup names)
       const { name: _dropName, ...serverSetup } = parsed;
       setup = serverSetup;
+      if (effectiveConditions.assists === "pro" && setup.tuner) {
+        const factory = factoryProAids(vehicle);
+        const nonFactoryTc = ((setup.tuner.tcLevel ?? 0) > 0 || (setup.tuner.tcSlipAngleLevel ?? 0) > 0) && !factory.tc;
+        const nonFactoryAbs = (setup.tuner.absLevel ?? 0) > 0 && !factory.abs;
+        if (nonFactoryTc || nonFactoryAbs) {
+          effectiveConditions = { ...effectiveConditions, assists: "semi_pro" };
+        }
+      }
     }
   }
 
@@ -135,7 +145,7 @@ export function checkLap(raw: unknown): LapCheck {
       recordedAt,
       sampleHz,
       data: samples,
-      conditions,
+      conditions: effectiveConditions,
       ...(setup ? { setup } : {}),
     },
   };

@@ -8561,6 +8561,7 @@ export class DriveSession {
                 vehicle: vehicleNow,
                 tcLevel: liveTunerNow?.tcLevel ?? 0,
                 absLevel: liveTunerNow?.absLevel ?? 0,
+                tcSlipAngleLevel: liveTunerNow?.hasTcSlipAngle ? liveTunerNow.tcSlipAngleLevel : 0,
                 kbBrakeAssistActive,
                 kbExitAssistActive,
                 touchAutoBrake: touch !== null && touchHelp.autoBrake !== "off",
