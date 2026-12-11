@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Segmented, Select } from "@/components/ui";
+import { Segmented } from "@/components/ui/Segmented";
+import { SelectBase } from "@/components/ui/SelectBase";
 import { Icon } from "@/components/ui/icons";
 import { coverageGroup, type CoverageGroup, type CoverageItem } from "@/lib/press";
 import { CARD_ICON, CARD_LINK, day, language } from "./press-ui";
@@ -69,7 +70,7 @@ export function CoverageList({ items }: { items: CoverageItem[] }) {
           langOptions.length <= 5 ? (
             <Segmented aria-label="Language" size="sm" value={lang} onChange={setLang} options={langOptions} />
           ) : (
-            <Select
+            <SelectBase
               aria-label="Language"
               value={lang}
               onChange={setLang}

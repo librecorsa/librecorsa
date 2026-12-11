@@ -12,6 +12,15 @@ import { formatLocale, resolveLocale } from "../../src/i18n/catalogs";
 import en from "../../src/i18n/messages/en";
 import { isolateMessage } from "../../src/i18n/isolate";
 import { pseudoMessage } from "../../src/i18n/pseudo";
+import {
+  applyLanguage,
+  currentLocale,
+  loadNamespace,
+  registerEnglishMessages,
+  requireNamespaces,
+  resetI18nForTests,
+  t,
+} from "../../src/i18n/runtime";
 import { areas, CATALOGS_FILE, flatten, MESSAGES, readLocale, readNotes, signature, SOURCE, translatedLocales, type Tree } from "../i18n/catalog";
 
 const failures: string[] = [];
@@ -131,8 +140,54 @@ for (const locale of ['ar'].filter((l) => translatedLocales().includes(l))) {
 }
 check('numbers are formatted with Latin digits in every language', new Intl.NumberFormat(formatLocale('ar')).format(1234) === '1,234');
 
-if (failures.length) {
-  console.error(`\n${failures.length} check(s) failed`);
-  process.exit(1);
+// Route-scoped i18n boundary & lazy namespace loading regression checks
+{
+  const rootDir = join(MESSAGES, '..', '..', '..');
+  const rootLayoutSrc = readFileSync(join(rootDir, 'src', 'app', 'layout.tsx'), 'utf8');
+  check(
+    'root layout does not import I18nProvider or messages/en',
+    !/I18nProvider|messages\/en|use-intl|@\/i18n\/runtime/.test(rootLayoutSrc),
+  );
+  const runtimeSrc = readFileSync(join(rootDir, 'src', 'i18n', 'runtime.ts'), 'utf8');
+  check(
+    'i18n runtime does not statically import messages/en',
+    !/^\s*import\s+[^;]*messages\/en/m.test(runtimeSrc),
+  );
+  const uiPrefsSrc = readFileSync(join(rootDir, 'src', 'lib', 'settings', 'ui-prefs.ts'), 'utf8');
+  check(
+    'ui-prefs stays free of i18n runtime and src/lib/text',
+    !/@\/i18n\/runtime|@\/lib\/text/.test(uiPrefsSrc),
+  );
 }
-console.log('\nAll translation checks passed.');
+
+async function verifyNamespaceLoading() {
+  resetI18nForTests();
+  registerEnglishMessages({ home: en.home, common: en.common }, { fullNamespaces: ['home', 'common'] });
+  requireNamespaces(['home', 'common']);
+  check('registered English namespace resolves immediately', t('home.hub.tabs.home') === en.home.hub.tabs.home);
+
+  if (translatedLocales().includes('de')) {
+    await applyLanguage('de');
+    check('subset locale load translates requested namespace (de)', currentLocale() === 'de' && t('home.hub.tabs.home') !== en.home.hub.tabs.home, t('home.hub.tabs.home'));
+    await loadNamespace('board');
+    check('lazy loadNamespace("board") loads board in active locale (de)', t('board.table.driver') !== en.board.table.driver, t('board.table.driver'));
+  }
+
+  if (translatedLocales().includes('ar')) {
+    await applyLanguage('ar');
+    check('RTL locale applies bidi isolation on subset namespaces (ar)', currentLocale() === 'ar' && t('home.hub.tabs.home') !== en.home.hub.tabs.home, t('home.hub.tabs.home'));
+  }
+
+  await applyLanguage('en-XA');
+  check('en-XA pseudo-localizes registered namespaces without full catalog', currentLocale() === 'en-XA' && t('home.hub.tabs.home').startsWith('['), t('home.hub.tabs.home'));
+
+  resetI18nForTests();
+}
+
+verifyNamespaceLoading().then(() => {
+  if (failures.length) {
+    console.error(`\n${failures.length} check(s) failed`);
+    process.exit(1);
+  }
+  console.log('\nAll translation checks passed.');
+});

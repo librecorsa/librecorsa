@@ -1,4 +1,4 @@
-import type { PartialMessages } from "./types";
+import { ALL_NAMESPACES, type MessageNamespace, type PartialMessages } from "./types";
 
 /**
  * The languages the game can show. English is built in; every other language is a folder of the same files under
@@ -53,6 +53,49 @@ export function languageChoices(): { code: string; name: string }[] {
 }
 
 export const hasCatalog = (code: string) => code === SOURCE_LOCALE || code in CATALOGS;
+
+/** Dynamically loads a single English namespace JSON file on demand */
+export async function loadEnglishNamespace(ns: MessageNamespace): Promise<Record<string, unknown>> {
+  const mod = (await import(`./messages/en/${ns}.json`)) as { default: Record<string, unknown> };
+  return mod.default;
+}
+
+/**
+ * Loads only the requested namespaces for a non-English locale. When all 9 namespaces are requested (e.g. /play),
+ * delegates to `CATALOGS[locale].load()` so the full catalogue arrives in one chunk; for route-scoped pages (e.g. /),
+ * fetches only the requested `<locale>/<ns>.json` chunks.
+ */
+export async function loadLocaleNamespaces(
+  locale: string,
+  namespaces: readonly MessageNamespace[],
+  englishBase?: Record<string, unknown>,
+): Promise<PartialMessages> {
+  if (namespaces.length === 0) return {};
+  const wantAll = namespaces.length >= ALL_NAMESPACES.length && ALL_NAMESPACES.every((ns) => namespaces.includes(ns));
+  if (wantAll) {
+    return (await CATALOGS[locale].load()).default;
+  }
+  if (locale === PSEUDO_LOCALE) {
+    const [{ pseudoMessages }, entries] = await Promise.all([
+      import("./pseudo"),
+      Promise.all(
+        namespaces.map(async (ns) => {
+          const existing = englishBase?.[ns];
+          const tree = existing && typeof existing === "object" ? (existing as Record<string, unknown>) : await loadEnglishNamespace(ns);
+          return [ns, tree] as const;
+        }),
+      ),
+    ]);
+    return pseudoMessages(Object.fromEntries(entries)) as PartialMessages;
+  }
+  const entries = await Promise.all(
+    namespaces.map(async (ns) => {
+      const mod = (await import(`./messages/${locale}/${ns}.json`)) as { default: Record<string, unknown> };
+      return [ns, mod.default] as const;
+    }),
+  );
+  return Object.fromEntries(entries) as PartialMessages;
+}
 
 /**
  * The locale numbers and dates are formatted in: the language with Latin digits, so a plural's count reads like the

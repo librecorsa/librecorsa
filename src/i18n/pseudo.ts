@@ -1,6 +1,6 @@
 import { parse, TYPE, type MessageFormatElement } from "@formatjs/icu-messageformat-parser";
 import { printAST } from "@formatjs/icu-messageformat-parser/printer.js";
-import type { Messages, PartialMessages } from "./types";
+import type { PartialMessages } from "./types";
 
 /**
  * The pseudo-language (?lang=en-XA): every English message with its letters accented, a third longer and in brackets,
@@ -51,4 +51,4 @@ function transform(value: unknown): unknown {
   return value;
 }
 
-export const pseudoMessages = (en: Messages): PartialMessages => transform(en) as PartialMessages;
+export const pseudoMessages = (en: PartialMessages): PartialMessages => transform(en) as PartialMessages;

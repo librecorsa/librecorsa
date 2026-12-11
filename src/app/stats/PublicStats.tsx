@@ -28,8 +28,9 @@ import {
   type TrendRow,
   weekLabel,
 } from "@/components/stats/stats-ui";
-import { Card as KitCard, Skeleton } from "@/components/ui";
-import { fetchPublicStats, type PublicCount, type PublicShareGroup, type PublicStatsData, type PublicUsageGroup } from "@/lib/net/board-client";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { Card as KitCard } from "@/components/ui/Surface";
+import { fetchPublicStats, type PublicCount, type PublicShareGroup, type PublicStatsData, type PublicUsageGroup } from "@/lib/net/public-stats-client";
 import { onlineUrl } from "@/lib/net/online-config";
 import { carDisplayName } from "@/lib/cars/car-names";
 import { circuitDisplayName } from "@/lib/track-names";

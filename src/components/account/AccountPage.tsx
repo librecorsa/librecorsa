@@ -4,9 +4,14 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "use-intl/react";
 import { LEAD, SiteIntro, TEXT_LINK } from "@/components/home/SitePage";
+import { currentLocale, t } from "@/i18n/runtime";
 import { accountActions, useAccountState } from "@/lib/account/account-store";
+import { bindText } from "@/lib/text";
 import { AccountNotice } from "./AccountDialogs";
 import { AccountPanel } from "./AccountPanel";
+
+// Account helpers (account-words.ts, account-store.ts, format.ts) read game.* through lib/text.ts
+bindText(t, currentLocale);
 
 /** How long the page waits for the account side to say it is on before it says accounts are not available (ms) */
 const OFF_AFTER_MS = 4000;

@@ -3,7 +3,17 @@ import Link from "next/link";
 import { READ, SitePage, SiteSection, TEXT_LINK } from "@/components/home/SitePage";
 import { SupportButton } from "@/components/SupportButton";
 import { DonateButton, ModderName, ModderPicture, MonthlyButton, OutsideStore, PlayLink, SupporterBadgeSection, SupporterThanks, SupportGoal } from "@/components/support/support-parts";
+import { I18nProvider } from "@/i18n/I18nProvider";
+import enCommon from "@/i18n/messages/en/common.json";
+import enGame from "@/i18n/messages/en/game.json";
+import type { MessageNamespace, PartialMessages } from "@/i18n/types";
 import { CONTACT_EMAIL, SITE_NAME } from "@/lib/site";
+
+const SUPPORT_NAMESPACES: readonly MessageNamespace[] = ["game", "common"];
+const SUPPORT_ENGLISH: PartialMessages = {
+  game: { support: enGame.support },
+  common: { toggle: enCommon.toggle },
+};
 import { supportModders, worksLine, type ModderRole, type SupportModder } from "@/lib/support-page";
 
 // Where the title menu's and the home page's Donate lead: a note from me with my tip link, then the modders
@@ -41,7 +51,8 @@ function ModderRow({ m }: { m: SupportModder }) {
 export default function SupportPage() {
   const modders = supportModders();
   return (
-    <SitePage action={<PlayLink />}>
+    <I18nProvider namespaces={SUPPORT_NAMESPACES} english={SUPPORT_ENGLISH}>
+      <SitePage action={<PlayLink />}>
       <article className="flex max-w-[68ch] flex-col gap-5">
         <h1 className="lc-h1 text-balance">Thanks for driving</h1>
         <p className={READ}>
@@ -109,6 +120,7 @@ export default function SupportPage() {
           })}
         </div>
       </SiteSection>
-    </SitePage>
+      </SitePage>
+    </I18nProvider>
   );
 }

@@ -44,7 +44,8 @@ import { DEFAULT_PLAYER_SETTINGS, type DualSenseSettings } from "@/lib/settings/
 import { dualSenseHid } from "@/lib/input/webhid-dualsense";
 import { useGamepads } from "../useMenuNav";
 import { CAPTURE_TIMEOUT_S, useButtonCapture } from "./button-capture";
-import { padButtonName, padFamilyOf, useInputMode } from "../input-mode";
+import { PAD_BUTTON_NAMES, padFamilyOf, useInputMode, type PadFamily } from "../input-mode";
+import { t as i18nT } from "@/i18n/runtime";
 import { PedalCurveBars, StickCurve } from "./TuningSlider";
 import { PadMap } from "./PadMap";
 import { Hint, StatusPill, TrackMeter } from "./setup-ui";
@@ -53,6 +54,10 @@ import { GyroSteeringCard, useGyroLive } from "./GyroSteeringCard";
 import { PhoneTiltCard } from "./PhoneTiltCard";
 import { combineStickAndGyro } from "@/lib/input/gyro-steer";
 import { gyroSource, isGyroPadId } from "@/lib/input/gyro-source";
+
+/** A standard-mapping button's name on this pad family ("None" when unbound) */
+const padButtonName = (button: number | null | undefined, family: PadFamily): string =>
+  button === null || button === undefined ? i18nT("menu.pad.unbound") : (PAD_BUTTON_NAMES[family][button] ?? padButtonLabel(button));
 
 /** Standard-mapping buttons 0..11 as the glyphs name them */
 const GLYPH: readonly PadButtonName[] = ["a", "b", "x", "y", "lb", "rb", "lt", "rt", "view", "menu", "l3", "r3"];

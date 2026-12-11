@@ -5,7 +5,7 @@ import { useTranslations } from "use-intl/react";
 import { focusOnHover } from "@/components/menu/useFocusNav";
 import { Button, type ButtonSize, type ButtonVariant } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/icons";
-import { supportLabel, type SupportLink } from "@/lib/modder-support";
+import type { SupportLink } from "@/lib/modder-support";
 import { useStoreBuild } from "@/lib/use-store-build";
 
 /**
@@ -50,7 +50,13 @@ export function SupportButton({
       onClick={onOpen}
       className={className}
     >
-      {named ? (payPal ? t("donateTo", { maker }) : t("supportMaker", { maker })) : supportLabel(support)}
+      {named
+        ? payPal
+          ? t("donateTo", { maker })
+          : t("supportMaker", { maker })
+        : payPal
+          ? t("donatePayPal")
+          : t("supportOn", { site: support.via })}
     </Button>
   );
 }

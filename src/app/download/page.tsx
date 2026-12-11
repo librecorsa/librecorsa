@@ -2,7 +2,17 @@ import type { Metadata } from "next";
 import { DeviceCheck } from "@/components/home/DeviceCheck";
 import { HomeDownloads } from "@/components/home/HomeDownloads";
 import { LEAD, READ, SiteIntro, SitePage, SiteSection, TEXT_LINK } from "@/components/home/SitePage";
+import { I18nProvider } from "@/i18n/I18nProvider";
+import enCommon from "@/i18n/messages/en/common.json";
+import enHome from "@/i18n/messages/en/home.json";
+import type { MessageNamespace, PartialMessages } from "@/i18n/types";
 import { DOCS_URL, SITE_NAME } from "@/lib/site";
+
+const DOWNLOAD_NAMESPACES: readonly MessageNamespace[] = ["home", "common"];
+const DOWNLOAD_ENGLISH: PartialMessages = {
+  home: { downloads: enHome.downloads },
+  common: { newTab: enCommon.newTab },
+};
 
 const DESCRIPTION =
   "Download LibreCorsa for Windows, macOS, Linux, and Android. Play the free, open-source 500 Hz racing simulator offline with mod support on desktop, or full screen on Android.";
@@ -102,7 +112,9 @@ export default function DownloadPage() {
         </p>
       </SiteIntro>
 
-      <HomeDownloads variant="page" />
+      <I18nProvider namespaces={DOWNLOAD_NAMESPACES} english={DOWNLOAD_ENGLISH}>
+        <HomeDownloads variant="page" />
+      </I18nProvider>
 
       <SiteSection id="requirements" title="System requirements">
         <p className={READ}>

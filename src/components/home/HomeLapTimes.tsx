@@ -9,14 +9,21 @@
  * card; with the boards off, out of reach or no online side at all, it says the lap times are offline.
  */
 import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { t, useI18nState } from "@/i18n/runtime";
+import { currentLocale, loadNamespace, t, useI18nState } from "@/i18n/runtime";
 import type { VehicleModelId } from "@/types/f1";
 import type { BoardCarTag } from "@/components/board/OnlineBoard";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/icons";
 import { Skeleton } from "@/components/ui/Skeleton";
 
-const HomeBoards = lazy(() => import("./HomeBoards").then((m) => ({ default: m.HomeBoards })));
+const HomeBoards = lazy(() =>
+  Promise.all([
+    import("./HomeBoards"),
+    loadNamespace("board"),
+    loadNamespace("game"),
+    import("@/lib/text").then((m) => m.bindText(t, currentLocale)),
+  ]).then(([m]) => ({ default: m.HomeBoards })),
+);
 
 /** Set at build time: without an online side there is no board to look for */
 const HAS_API = Boolean(process.env.NEXT_PUBLIC_ONLINE_API?.trim());

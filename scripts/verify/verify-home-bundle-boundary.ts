@@ -41,7 +41,44 @@ const FORBIDDEN = new Set([
   "src/lib/input/device-input.ts",
   "src/lib/cars/car-registry.ts",
   "src/lib/track-data.ts",
+  "src/i18n/messages/en/index.ts",
+  "src/i18n/messages/en/hud.json",
+  "src/i18n/messages/en/hudStyles.json",
+  "src/i18n/messages/en/settings.json",
+  "src/i18n/messages/en/setup.json",
+  "src/i18n/messages/en/menu.json",
+  "src/i18n/messages/en/board.json",
+  "src/i18n/PlayI18nProvider.tsx",
 ]);
+
+const STATIC_ROUTE_CLIENT_FORBIDDEN = new Set([
+  "src/i18n/I18nProvider.tsx",
+  "src/i18n/PlayI18nProvider.tsx",
+  "src/i18n/runtime.ts",
+  "src/i18n/messages/en/index.ts",
+  "src/i18n/messages/en/common.json",
+  "src/i18n/messages/en/home.json",
+  "src/i18n/messages/en/game.json",
+  "src/i18n/messages/en/hud.json",
+  "src/i18n/messages/en/hudStyles.json",
+  "src/i18n/messages/en/settings.json",
+  "src/i18n/messages/en/setup.json",
+  "src/i18n/messages/en/menu.json",
+  "src/i18n/messages/en/board.json",
+  "use-intl",
+]);
+
+const STATIC_ROUTE_SERVER_FORBIDDEN = new Set([
+  "src/i18n/I18nProvider.tsx",
+  "src/i18n/PlayI18nProvider.tsx",
+  "src/i18n/runtime.ts",
+  "use-intl",
+]);
+
+function isUseClientModule(filePath: string): boolean {
+  const head = readFileSync(filePath, "utf8").slice(0, 256);
+  return /^\s*(?:\/\*[\s\S]*?\*\/\s*|\/\/[^\n]*\n\s*)*["']use client["']/.test(head);
+}
 
 function resolveLocalImport(fromFile: string, specifier: string): string | null {
   if (!specifier.startsWith(".") && !specifier.startsWith("@/")) return null;
@@ -83,26 +120,40 @@ function runtimeImportSpecifiers(filePath: string): string[] {
   return specs;
 }
 
-function walkClientImports(entryRel: string): { visited: number; violations: string[] } {
+function walkClientImports(
+  entryRel: string,
+  forbidden: ReadonlySet<string> = FORBIDDEN,
+  serverForbidden?: ReadonlySet<string>,
+): { visited: number; violations: string[] } {
   const entryAbs = path.resolve(ROOT, entryRel);
   const visited = new Set<string>();
   const violations: string[] = [];
-  const queue: [string, string[]][] = [[entryAbs, [entryRel]]];
+  const startInClient = !serverForbidden || isUseClientModule(entryAbs);
+  const queue: [string, string[], boolean][] = [[entryAbs, [entryRel], startInClient]];
 
   while (queue.length > 0) {
-    const [file, chain] = queue.shift()!;
-    if (visited.has(file)) continue;
-    visited.add(file);
+    const [file, chain, inClient] = queue.shift()!;
+    const visitKey = `${inClient ? "c" : "s"}:${file}`;
+    if (visited.has(visitKey)) continue;
+    visited.add(visitKey);
     if (!/\.(ts|tsx|js|mjs)$/.test(file)) continue;
+    const nowInClient = inClient || isUseClientModule(file);
+    const activeForbidden = nowInClient ? forbidden : serverForbidden!;
     for (const spec of runtimeImportSpecifiers(file)) {
+      if (activeForbidden.has(spec)) {
+        violations.push([...chain, spec].join(" -> "));
+        continue;
+      }
       const target = resolveLocalImport(file, spec);
       if (!target) continue;
       const rel = path.relative(ROOT, target).split(path.sep).join("/");
-      if (FORBIDDEN.has(rel)) {
+      if (activeForbidden.has(rel)) {
         violations.push([...chain, rel].join(" -> "));
         continue;
       }
-      if (!visited.has(target)) queue.push([target, [...chain, rel]]);
+      const nextClient = nowInClient || (/\.(ts|tsx|js|mjs)$/.test(target) && isUseClientModule(target));
+      const nextKey = `${nextClient ? "c" : "s"}:${target}`;
+      if (!visited.has(nextKey)) queue.push([target, [...chain, rel], nextClient]);
     }
   }
   return { visited: visited.size, violations };
@@ -153,16 +204,39 @@ function withMockNavigator(
   }
 }
 
-// 1. Static import boundary check from HomeHub.tsx
+// 1. Static import boundary check from HomeHub.tsx, root layout, and static routes
 {
   const { visited, violations } = walkClientImports("src/components/home/HomeHub.tsx");
   assert.ok(visited > 20, `Expected to walk >20 client modules from HomeHub.tsx, walked ${visited}`);
   assert.deepEqual(
     violations,
     [],
-    `HomeHub.tsx transitively imports forbidden simulator modules:\n  ${violations.join("\n  ")}`,
+    `HomeHub.tsx transitively imports forbidden simulator or i18n modules:\n  ${violations.join("\n  ")}`,
   );
-  console.log(`PASS: HomeHub.tsx client import graph (${visited} files) excludes player-settings.ts and device-input.ts`);
+  console.log(`PASS: HomeHub.tsx client import graph (${visited} files) excludes simulator modules and non-home i18n catalogs`);
+
+  // Root layout, root error boundary, and static content routes must never pull use-intl or client i18n runtime
+  const staticEntries = [
+    "src/app/layout.tsx",
+    "src/app/error.tsx",
+    "src/app/not-found.tsx",
+    "src/app/privacy/page.tsx",
+    "src/app/terms/page.tsx",
+    "src/app/press/page.tsx",
+    "src/app/circuits/page.tsx",
+    "src/app/about/page.tsx",
+    "src/app/stats/page.tsx",
+    "src/app/cars/page.tsx",
+  ];
+  for (const entry of staticEntries) {
+    const res = walkClientImports(entry, STATIC_ROUTE_CLIENT_FORBIDDEN, STATIC_ROUTE_SERVER_FORBIDDEN);
+    assert.deepEqual(
+      res.violations,
+      [],
+      `${entry} statically imports forbidden i18n runtime/catalog modules:\n  ${res.violations.join("\n  ")}`,
+    );
+  }
+  console.log(`PASS: Root layout, error boundary, and ${staticEntries.length - 2} static routes exclude use-intl and client i18n catalogs`);
 }
 
 // 2. interface-settings.ts livery read and write

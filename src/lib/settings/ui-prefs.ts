@@ -1,6 +1,4 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { applyLanguage, currentLocale, t } from "@/i18n/runtime";
-import { bindText } from "@/lib/text";
 import {
   DEFAULT_INTERFACE_SETTINGS,
   parseInterface,
@@ -10,8 +8,13 @@ import {
   type UnitSettings,
 } from "./interface-settings";
 
-// The game code's own words (lib/text.ts) read the language the runtime holds from here on
-bindText(t, currentLocale);
+/** Language change callback registered by I18nProvider so ui-prefs.ts stays free of i18n runtime imports */
+let onLanguageChange: ((choice: string) => void) | null = null;
+
+/** Hooks the i18n runtime into interface settings changes (called by I18nProvider) */
+export function bindLanguageHandler(handler: (choice: string) => void): void {
+  onLanguageChange = handler;
+}
 
 /**
  * The interface preferences as the page applies them (Settings > Display > Interface): the colour palette and the
@@ -24,7 +27,7 @@ const listeners = new Set<() => void>();
 export function applyInterfaceSettings(ui: InterfaceSettings): void {
   const changed = ui !== current;
   current = ui;
-  void applyLanguage(ui.language);
+  onLanguageChange?.(ui.language);
   if (typeof document !== "undefined") {
     const root = document.documentElement;
     if (ui.palette === "standard") delete root.dataset.palette;

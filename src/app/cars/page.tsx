@@ -3,7 +3,6 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import Link from "next/link";
 import { CatalogueCredit } from "@/components/home/CatalogueCredit";
-import { HostedOnlyPage } from "@/components/home/HostedOnlyPage";
 import { LEAD, READ, SiteIntro, SitePage, SiteSection, TEXT_LINK } from "@/components/home/SitePage";
 import { withBasePath } from "@/lib/base-path";
 import { CAR_CLASSES, CARS, carThumbUrl, type CarDefinition } from "@/lib/cars/car-registry";
@@ -36,9 +35,12 @@ function thumbOf(c: CarDefinition): string | null {
   return withBasePath(url);
 }
 
-export default function CarsPage() {
+export default async function CarsPage() {
   // A copy that lists no car (a clone without the hosted content) says where they are
-  if (CARS.length === 0) return <HostedOnlyPage missing="cars" />;
+  if (CARS.length === 0) {
+    const { HostedOnlyPage } = await import("@/components/home/HostedOnlyPage");
+    return <HostedOnlyPage missing="cars" />;
+  }
   const grade = homeQualityText().cars;
   return (
     <SitePage>

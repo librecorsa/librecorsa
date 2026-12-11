@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Skeleton } from "@/components/ui";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { TEXT_LINK } from "@/components/home/SitePage";
-import { fetchSiteTotals, formatCount, type SiteTotals } from "@/lib/net/board-client";
+import { fetchSiteTotals, formatCount, type SiteTotals } from "@/lib/net/public-stats-client";
 import { onlineUrl } from "@/lib/net/online-config";
 import { CARD, day } from "./press-ui";
 

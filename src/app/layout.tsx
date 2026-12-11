@@ -4,7 +4,6 @@ import "./globals.css";
 import { withBasePath } from "@/lib/base-path";
 import { buildIdFromEnv } from "@/lib/build-id";
 import { FORWARD_TO_GAME } from "@/lib/home/forward-to-game";
-import { I18nProvider } from "@/i18n/I18nProvider";
 import { LauncherHeartbeat } from "@/components/launcher/LauncherHeartbeat";
 import { AUTHOR_PROFILES, DOCS_URL, REPO_URL, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL, SUBREDDIT_URL } from "@/lib/site";
 
@@ -168,7 +167,7 @@ export default function RootLayout({
           // Static data, escaped so it can't close the script element
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
         />
-        <I18nProvider>{children}</I18nProvider>
+        {children}
         {/* Under the offline launcher, it quits once no page of the game is open */}
         <LauncherHeartbeat />
       </body>

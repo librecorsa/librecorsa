@@ -1,6 +1,12 @@
 import type { Metadata } from "next";
+import { I18nProvider } from "@/i18n/I18nProvider";
+import enCommon from "@/i18n/messages/en/common.json";
+import type { MessageNamespace, PartialMessages } from "@/i18n/types";
 import { SITE_NAME } from "@/lib/site";
 import { LeagueStandings } from "./LeagueStandings";
+
+const LEAGUES_NAMESPACES: readonly MessageNamespace[] = ["common"];
+const LEAGUES_ENGLISH: PartialMessages = { common: enCommon };
 
 const DESCRIPTION =
   "Championship standings for a LibreCorsa league from its races' results files: F1, MotoGP, IndyCar or your own points, pole and fastest lap bonuses, dropped rounds and teams. Made in your browser; nothing goes to LibreCorsa's servers.";
@@ -29,5 +35,9 @@ export const metadata: Metadata = {
 };
 
 export default function LeaguesPage() {
-  return <LeagueStandings />;
+  return (
+    <I18nProvider namespaces={LEAGUES_NAMESPACES} english={LEAGUES_ENGLISH} fullNamespaces={LEAGUES_NAMESPACES}>
+      <LeagueStandings />
+    </I18nProvider>
+  );
 }

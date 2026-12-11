@@ -1,8 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { t } from "@/i18n/runtime";
-import { padButtonLabel } from "@/lib/input/bindings";
 import { connectedPads } from "@/lib/input/menu-gamepad";
 
 /**
@@ -36,10 +34,6 @@ export const PAD_BUTTON_NAMES: Record<PadFamily, Record<number, string>> = {
   },
   generic: { 0: "A", 1: "B", 2: "X", 3: "Y", 4: "LB", 5: "RB", 6: "LT", 7: "RT", 8: "Select", 9: "Start", 10: "LS", 11: "RS" },
 };
-
-/** A standard-mapping button's name on this pad family ("None" when unbound) */
-export const padButtonName = (button: number | null | undefined, family: PadFamily): string =>
-  button === null || button === undefined ? t("menu.pad.unbound") : (PAD_BUTTON_NAMES[family][button] ?? padButtonLabel(button));
 
 let mode: InputMode = "pointer";
 let family: PadFamily = "xbox";
