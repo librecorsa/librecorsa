@@ -12,6 +12,7 @@ import { NodeIO } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { prune } from "@gltf-transform/functions";
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from "meshoptimizer";
+import { collectPhysicsMeshes, loadBarrierNames } from "./physics-nodes.mjs";
 
 await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
 
@@ -32,19 +33,8 @@ const io = new NodeIO()
   .registerDependencies({ "meshopt.decoder": MeshoptDecoder, "meshopt.encoder": MeshoptEncoder });
 
 const doc = await io.read(glbPath);
-
-const isProtectedNode = (node) => {
-  const extras = node.getExtras() ?? {};
-  return /^Track_(Collider|Surface)_/.test(node.getName()) || Boolean(extras.collider || extras.hidden || extras.keepShape);
-};
-
-const protectedMeshes = new Set();
-const walk = (node, prot) => {
-  const p = prot || isProtectedNode(node);
-  if (p && node.getMesh()) protectedMeshes.add(node.getMesh());
-  for (const child of node.listChildren()) walk(child, p);
-};
-for (const scene of doc.getRoot().listScenes()) for (const node of scene.listChildren()) walk(node, false);
+const barrierNames = loadBarrierNames(glbPath);
+const protectedMeshes = collectPhysicsMeshes(doc, barrierNames);
 
 /** Per-primitive (pos, normal, uv) weld so hard edges & opposite-facing thin walls never merge normals */
 function weldPrimitiveIndices(u32Idx, posArr, nrmAcc, uvAcc) {
@@ -202,10 +192,21 @@ for (const mesh of doc.getRoot().listMeshes()) {
             for (let k = 0; k < es; k++) dst[r * es + k] = src[i * es + k];
           }
         }
-        acc.setArray(dst);
+        const newAcc = doc
+          .createAccessor()
+          .setType(acc.getType())
+          .setNormalized(acc.getNormalized())
+          .setArray(dst)
+          .setBuffer(acc.getBuffer());
+        prim.setAttribute(sem, newAcc);
       }
       const outIdx = uniqueCount <= 65535 ? Uint16Array.from(newIdx) : newIdx;
-      idxAcc.setArray(outIdx);
+      const newIdxAcc = doc
+        .createAccessor()
+        .setType(idxAcc.getType())
+        .setArray(outIdx)
+        .setBuffer(idxAcc.getBuffer());
+      prim.setIndices(newIdxAcc);
       afterTris += newIdx.length / 3;
     } else {
       afterTris += tris;
@@ -213,7 +214,7 @@ for (const mesh of doc.getRoot().listMeshes()) {
   }
 }
 
-await doc.transform(prune({ keepLeaves: true }));
+await doc.transform(prune({ keepLeaves: true, keepAttributes: true, keepIndices: true }));
 await io.write(glbPath, doc);
 console.log(
   `meshopt simplify (${matchedPrims} prims, ${guardedPrims} normal-guarded): ${Math.round(beforeTris).toLocaleString()} -> ${Math.round(afterTris).toLocaleString()} tris`
