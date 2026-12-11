@@ -650,12 +650,56 @@ const ownProfile = (car: CarId, vehicle: VehicleModelId) => {
 };
 /**
  * Runs `fn` when the browser is idle (Safari has no requestIdleCallback: a timer instead, `fallbackDelayMs` from now,
- * a frame by default)
+ * a frame by default). Returns a cancel function that clears the scheduled idle callback or timer.
  */
-const scheduleIdle = (fn: (deadline?: IdleDeadline) => void, fallbackDelayMs = 16) => {
-  if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(fn, { timeout: 500 });
-  else window.setTimeout(() => fn(), fallbackDelayMs);
+export const scheduleIdle = (
+  fn: (deadline?: IdleDeadline) => void,
+  fallbackDelayMs = 16,
+  timeoutMs: number | null = 500
+): (() => void) => {
+  if (typeof window.requestIdleCallback === "function") {
+    const id = timeoutMs === null ? window.requestIdleCallback(fn) : window.requestIdleCallback(fn, { timeout: timeoutMs });
+    return () => window.cancelIdleCallback?.(id);
+  }
+  const id = window.setTimeout(() => fn(), fallbackDelayMs);
+  return () => window.clearTimeout(id);
 };
+
+/**
+ * Polls a shader/asset compile for stalls up to `giveUpMs`, stopping early if `isDisposed()` becomes true or `stop()`
+ * is called on teardown/completion.
+ */
+export function createCompileWatchdog(
+  isDisposed: () => boolean,
+  getLastProgressMs: () => number,
+  giveUpMs: number,
+  pollMs = 1000
+): { promise: Promise<never>; stop: () => void } {
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    if (timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
+  };
+  const promise = new Promise<never>((_, reject) => {
+    timer = setInterval(() => {
+      if (stopped) return;
+      if (isDisposed()) {
+        stop();
+        reject(new Error("session disposed"));
+        return;
+      }
+      if (performance.now() - getLastProgressMs() > giveUpMs) {
+        stop();
+        reject(new Error(`stuck for ${giveUpMs} ms`));
+      }
+    }, pollMs);
+  });
+  return { promise, stop };
+}
 /** Safari's wait between the spare AI field's build steps (a few frames for the menus between two AI cars) */
 const AI_PREP_GAP_MS = 150;
 
@@ -1234,6 +1278,26 @@ export class DriveSession {
     } = host;
 
     let disposed = false;
+    const pendingIdle = new Set<() => void>();
+    const scheduleSessionIdle = (
+      fn: (deadline?: IdleDeadline) => void,
+      fallbackDelayMs = 16,
+      timeoutMs: number | null = 500
+    ): (() => void) => {
+      if (disposed) return () => {};
+      let cancel = () => {};
+      const wrapped = (deadline?: IdleDeadline) => {
+        pendingIdle.delete(cancel);
+        if (disposed) return;
+        fn(deadline);
+      };
+      cancel = scheduleIdle(wrapped, fallbackDelayMs, timeoutMs);
+      pendingIdle.add(cancel);
+      return () => {
+        pendingIdle.delete(cancel);
+        cancel();
+      };
+    };
     // High-frequency telemetry goes to HUD subscribers only; the top-level snapshot updates only on structural changes
     const setTelemetry = (telemetry: CarTelemetry) => this.publishTelemetry(telemetry);
     // The HUD commit's copies of the per-wheel arrays, in two sets filled in turn (hud-telemetry.ts)
@@ -2084,7 +2148,7 @@ export class DriveSession {
           physics.createAiPeerCar().resetToStartGrid(rolling, gridWarm.next, rolling ? cars : undefined, true);
           gridWarm.next++;
           aiPrepQueued = true;
-          scheduleIdle(run, AI_PREP_GAP_MS);
+          scheduleSessionIdle(run, AI_PREP_GAP_MS);
           return;
         }
         if (sparePeers?.physics !== physics) sparePeers = { physics, cars: [] };
@@ -2092,15 +2156,15 @@ export class DriveSession {
           sparePeers.cars.push(physics.createAiPeerCar());
           // A gap between the cars, for the menus to draw and take input (Safari has no idle callback to wait for)
           aiPrepQueued = true;
-          scheduleIdle(run, AI_PREP_GAP_MS);
+          scheduleSessionIdle(run, AI_PREP_GAP_MS);
           return;
         }
         aiFieldSpare = { field: buildAiField(physics), physics, opponents };
         // Then its grid slots
         aiPrepQueued = true;
-        scheduleIdle(run, AI_PREP_GAP_MS);
+        scheduleSessionIdle(run, AI_PREP_GAP_MS);
       };
-      scheduleIdle(run, AI_PREP_GAP_MS);
+      scheduleSessionIdle(run, AI_PREP_GAP_MS);
     };
     this.takeAiField = () => {
       const link = workerRaceLink();
@@ -2969,7 +3033,7 @@ export class DriveSession {
                   const start = () => {
                     if (disposed || myGen !== probeBakeGen || settings.graphics.quality === "low") return;
                     if (!skyConditionsSet) {
-                      scheduleIdle(start);
+                      scheduleSessionIdle(start);
                       return;
                     }
                     grid.bakeInWorker(job, env.sunLight.position.clone().normalize(), follow).then(report, (e) => {
@@ -2977,10 +3041,10 @@ export class DriveSession {
                       // No module worker here: the whole bake on this thread, in idle slices
                       console.warn("[probes] worker bake failed, baking on the main thread", e);
                       fallback = grid.bakeSteps([root], env.sunLight.position.clone().normalize(), groundAt, follow);
-                      scheduleIdle(slice);
+                      scheduleSessionIdle(slice);
                     });
                   };
-                  scheduleIdle(start);
+                  scheduleSessionIdle(start);
                   return;
                 }
               }
@@ -2990,10 +3054,9 @@ export class DriveSession {
               startupMonitor?.end("idle");
             }
           }
-          if (driving && typeof window.requestIdleCallback === "function") window.requestIdleCallback(slice);
-          else scheduleIdle(slice);
+          scheduleSessionIdle(slice, 16, driving ? null : 500);
         };
-        scheduleIdle(slice);
+        scheduleSessionIdle(slice);
       };
       restartProbeBake = () => bake(getTrackEnv().weather.conditions.timeScale > 0);
       restartProbeBake();
@@ -3090,10 +3153,9 @@ export class DriveSession {
             startupMonitor?.end("idle");
           }
         }
-        if (driving && typeof window.requestIdleCallback === "function") window.requestIdleCallback(occlusionSlice);
-        else scheduleIdle(occlusionSlice);
+        scheduleSessionIdle(occlusionSlice, 16, driving ? null : 500);
       };
-      scheduleIdle(occlusionSlice);
+      scheduleSessionIdle(occlusionSlice);
       const ground = trackColliders(root).ground;
       if (ground) builtCircuit.seatRacingLine(ground);
       seatPitBox();
@@ -3414,6 +3476,7 @@ export class DriveSession {
      * compileAsync; without (Firefox), in frame-sized pieces (compile-slices.ts). The sun's shadow takes its casters
      */
     let glCarCompile: Promise<void> | null = null;
+    let stopGlCarCompileWatchdog: (() => void) | null = null;
     /**
      * Shown once the drive is under way with the car's compile still going (Drive pressed meanwhile): the cover and the
      * pause, as the lights' compile has them, rather than a held picture with the car moving under it
@@ -3451,12 +3514,9 @@ export class DriveSession {
       });
       let programs = renderer.info.programs?.length ?? 0;
       // One that stops getting anywhere is given up on (the frames compile what is left)
-      let timer: ReturnType<typeof setInterval> | undefined;
-      const giveUp = new Promise<never>((_, reject) => {
-        timer = setInterval(() => {
-          if (performance.now() - lastProgressMs > RELIGHT_GIVE_UP_MS) reject(new Error(`stuck for ${RELIGHT_GIVE_UP_MS} ms`));
-        }, 1000);
-      });
+      stopGlCarCompileWatchdog?.();
+      const watchdog = createCompileWatchdog(() => disposed, () => lastProgressMs, RELIGHT_GIVE_UP_MS);
+      stopGlCarCompileWatchdog = watchdog.stop;
       const work = viewCompile()
         .then(() => (stop() ? undefined : compileShadowCasters(renderer, scene, all, { target, stop, only: root, progress: () => void (lastProgressMs = performance.now()) }, shadowDepthKeep)))
         .then(async () => {
@@ -3470,10 +3530,13 @@ export class DriveSession {
             if (++n % 4 === 0) await afterPaint();
           }
         });
-      glCarCompile = Promise.race([work, giveUp])
-        .catch((err) => console.warn("[gpu] the car's precompile failed (its first frames compile it)", err))
+      glCarCompile = Promise.race([work, watchdog.promise])
+        .catch((err) => {
+          if (!disposed) console.warn("[gpu] the car's precompile failed (its first frames compile it)", err);
+        })
         .finally(() => {
-          clearInterval(timer);
+          watchdog.stop();
+          if (stopGlCarCompileWatchdog === watchdog.stop) stopGlCarCompileWatchdog = null;
           glCarCompile = null;
           glCarCover = () => {};
           if (covered && !disposed) {
@@ -4180,11 +4243,12 @@ export class DriveSession {
       viewLayers: [OVERLAY_LAYER, DETAIL_LAYER],
       hudLayer: VR_HUD_LAYER,
       onPresenting: (on) => {
+        if (disposed) return;
         if (on) clearCameraOverride();
         env.setHeadsetSky(on);
         setVrState(on ? "on" : "off");
         // Back on the page: its size and the graphics' pixel ratio, which the headset held while it presented
-        if (!on && !disposed) {
+        if (!on) {
           onResize();
           this.applyGraphics();
         }
@@ -6798,6 +6862,7 @@ export class DriveSession {
      * asynchronously and has the night's patches on from the start
      */
     let relighting: Promise<void> | null = null;
+    let stopRelightingWatchdog: (() => void) | null = null;
     /** A graphics switch's cover waited SKY_ARRIVAL_WAIT_MS for the physical sky in vain: later ones don't wait */
     let skyArrivalGivenUp = false;
     /**
@@ -6987,19 +7052,19 @@ export class DriveSession {
       })();
       // A compile that stops getting anywhere (a context lost meanwhile polls for ever) is given up on: the frames do
       // the rest. The pieces' compile counts from its last piece, the whole one from its start
-      let timer: ReturnType<typeof setInterval> | undefined;
-      const giveUp = new Promise<never>((_, reject) => {
-        timer = setInterval(() => {
-          if (performance.now() - lastProgressMs > RELIGHT_GIVE_UP_MS) reject(new Error(`stuck for ${RELIGHT_GIVE_UP_MS} ms`));
-        }, 1000);
-      });
-      relighting = Promise.race([compiled, giveUp])
+      stopRelightingWatchdog?.();
+      const watchdog = createCompileWatchdog(() => disposed, () => lastProgressMs, RELIGHT_GIVE_UP_MS);
+      stopRelightingWatchdog = watchdog.stop;
+      relighting = Promise.race([compiled, watchdog.promise])
         .then(
           () => console.info(`[gpu] ${what === "lights" ? "lights compiled for the new conditions" : "programs compiled for the new graphics"}: ${(performance.now() - t0).toFixed(0)} ms`),
-          (err) => console.warn(`[gpu] compiling for the new ${what} failed (the next frames will)`, err)
+          (err) => {
+            if (!disposed) console.warn(`[gpu] compiling for the new ${what} failed (the next frames will)`, err);
+          }
         )
         .finally(() => {
-          clearInterval(timer);
+          watchdog.stop();
+          if (stopRelightingWatchdog === watchdog.stop) stopRelightingWatchdog = null;
           relighting = null;
           if (disposed) return;
           this.publish({ [cover]: false });
@@ -10559,9 +10624,7 @@ export class DriveSession {
             (postFx as WebGPUPostFx).oitPass() !== null
           ) {
             seeThroughQueued = seeThroughEpoch;
-            const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-            if (idle) idle(() => !disposed && prebuildSeeThrough(), { timeout: 1000 });
-            else window.setTimeout(() => !disposed && prebuildSeeThrough(), 0);
+            scheduleSessionIdle(() => prebuildSeeThrough(), 0, 1000);
           }
         }
       } else if (governorFed) {
@@ -10725,6 +10788,12 @@ export class DriveSession {
     this.teardown = () => {
       endClipNow?.(false);
       disposed = true;
+      for (const cancel of pendingIdle) cancel();
+      pendingIdle.clear();
+      stopGlCarCompileWatchdog?.();
+      stopGlCarCompileWatchdog = null;
+      stopRelightingWatchdog?.();
+      stopRelightingWatchdog = null;
       // The sheet's uploader holds this session's renderer
       if (liveryTileUploader) releaseLiveryTileUploader(liveryTileUploader);
       // Its opponents' jobs waiting while the player drove go now (each skips: the session is gone); the renderer is
