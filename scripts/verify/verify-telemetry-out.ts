@@ -4,7 +4,12 @@
  */
 import assert from 'node:assert/strict';
 import type { CarTelemetry } from '../../src/types/f1';
-import { buildTelemetryPacket, type TelemetryOutPacket } from '../../src/lib/input/telemetry-out';
+import {
+  buildNeutralTelemetryPacket,
+  buildTelemetryPacket,
+  TelemetryOutScheduler,
+  type TelemetryOutPacket,
+} from '../../src/lib/input/telemetry-out';
 import { GamepadHaptics, triggerMagnitudes } from '../../src/lib/sim/gamepad-haptics';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import type { GroundQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
@@ -160,6 +165,91 @@ check('normalised channels are clamped to their range', () => {
   assert.equal(p.clutch, 1);
   assert.equal(p.trackPos, 1);
   assert.equal(p.ffb, 1);
+});
+check('neutral rest packet reports v: 1, gVert: 1, and zero forces/inputs/RPM/flags', () => {
+  const p = onWire(buildNeutralTelemetryPacket({ car: 'f12026-car', track: 'rwanda_2026', maxRpm: 12000, nowMs: 42000.4 }));
+  assert.equal(p.v, 1);
+  assert.equal(p.car, 'f12026-car');
+  assert.equal(p.track, 'rwanda_2026');
+  assert.equal(p.t, 42000);
+  assert.equal(p.maxRpm, 12000);
+  assert.equal(p.gVert, 1);
+  assert.equal(p.speedKmh, 0);
+  assert.equal(p.rpm, 0);
+  assert.equal(p.gear, 0);
+  assert.equal(p.throttle, 0);
+  assert.equal(p.brake, 0);
+  assert.equal(p.steer, 0);
+  assert.equal(p.clutch, 0);
+  assert.equal(p.gLat, 0);
+  assert.equal(p.gLon, 0);
+  assert.equal(p.yawRate, 0);
+  assert.equal(p.pitch, 0);
+  assert.equal(p.roll, 0);
+  assert.deepEqual(p.wheelSlip, [0, 0, 0, 0]);
+  assert.equal(p.ffb, 0);
+  assert.equal(p.kerb, false);
+  assert.equal(p.offTrack, false);
+  assert.equal(p.abs, false);
+  assert.equal(p.tc, false);
+  assert.equal(p.oversteerPct, 0);
+  assert.equal(p.understeerPct, 0);
+});
+check('scheduler emits exactly one neutral packet on pause/non-driving transition and suppresses packets until driving resumes', () => {
+  const s = new TelemetryOutScheduler(60);
+  // Before driving ever starts: no packets, no spurious neutral
+  assert.equal(s.step(0, true, false), 'none');
+  assert.equal(s.step(16.7, true, false), 'none');
+  // Driving starts: immediate live packet
+  assert.equal(s.step(100, true, true), 'live');
+  assert.equal(s.step(116.7, true, true), 'live');
+  // Enter pause / menu / replay / spectating / grid hold: exactly one neutral, then none
+  assert.equal(s.step(133.3, true, false), 'neutral');
+  assert.equal(s.step(150, true, false), 'none');
+  assert.equal(s.step(500, true, false), 'none');
+  // Resume driving after pause: phase resets cleanly and emits immediately
+  assert.equal(s.step(5000, true, true), 'live');
+  assert.equal(s.step(5008, true, true), 'none');
+  assert.equal(s.step(5016.7, true, true), 'live');
+  // Disabling telemetryOut resets cleanly and emits nothing
+  assert.equal(s.step(5033.3, false, true), 'none');
+  assert.equal(s.step(5050, true, false), 'none');
+});
+check('scheduler sustains ~60 Hz on jittery 60 Hz displays (16.3..17.0 ms) and caps 120 Hz / 144 Hz at 60 Hz', () => {
+  // 60 Hz with 16.3 ms .. 17.0 ms jitter (old strict >= 16.667 dropped half of frames to 30 Hz)
+  const s60 = new TelemetryOutScheduler(60);
+  const intervals = [16.3, 17.0, 16.4, 16.9, 16.35, 16.95, 16.5, 16.8];
+  let now = 1000;
+  let sent60 = 0;
+  for (let i = 0; i < 120; i++) {
+    if (s60.step(now, true, true) === 'live') sent60++;
+    now += intervals[i % intervals.length];
+  }
+  assert.ok(sent60 >= 118 && sent60 <= 120, `expected ~120 packets over 2s at 60 Hz jitter, got ${sent60}`);
+
+  // 120 Hz stream (8.333 ms per frame) over 1 second -> 60 packets
+  const s120 = new TelemetryOutScheduler(60);
+  let sent120 = 0;
+  for (let i = 0; i < 120; i++) {
+    if (s120.step(1000 + (i * 1000) / 120, true, true) === 'live') sent120++;
+  }
+  assert.ok(sent120 >= 59 && sent120 <= 61, `expected ~60 packets/s at 120 Hz, got ${sent120}`);
+
+  // 144 Hz stream (6.944 ms per frame) over 1 second -> 60 packets
+  const s144 = new TelemetryOutScheduler(60);
+  let sent144 = 0;
+  for (let i = 0; i < 144; i++) {
+    if (s144.step(1000 + (i * 1000) / 144, true, true) === 'live') sent144++;
+  }
+  assert.ok(sent144 >= 59 && sent144 <= 61, `expected ~60 packets/s at 144 Hz, got ${sent144}`);
+
+  // Long frame stall (500 ms) resets phase cleanly without burst-emitting on subsequent 144 Hz frames
+  const sStall = new TelemetryOutScheduler(60);
+  assert.equal(sStall.step(1000, true, true), 'live');
+  assert.equal(sStall.step(1500, true, true), 'live');
+  assert.equal(sStall.step(1506.94, true, true), 'none', 'must not burst after stall');
+  assert.equal(sStall.step(1513.89, true, true), 'none', 'must not burst after stall');
+  assert.equal(sStall.step(1520.83, true, true), 'live');
 });
 
 console.log('Chassis heave (gVert) from the physics');

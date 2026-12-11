@@ -170,7 +170,7 @@ import { REPLAY_TRACE_MAX, REPLAY_TRACE_S, replayCarView, type ReplayCarView } f
 import { findHighlights, highlightWindows, MAX_HIGHLIGHTS, MAX_HIGHLIGHTS_PHONE, nextReelIndex, type ReplayHighlight } from "@/lib/sim/replay-highlights";
 import { drivingInputOf, LAP_SAMPLE_STRIDE, lapConditionsNow, type LapInput, type LapRecording, type LapSummaryData, type ReplayCarState, type ReplayFrame } from "@/lib/sim/lap-types";
 import { MIN_QUALIFYING_LAP_MS } from "@/lib/net/wire";
-import { buildTelemetryPacket } from "@/lib/input/telemetry-out";
+import { buildNeutralTelemetryPacket, buildTelemetryPacket, TelemetryOutScheduler } from "@/lib/input/telemetry-out";
 import { clearTouchInputs, touchInput } from "@/lib/input/touch-input";
 import { autoBrakeDemand, autoThrottleHeld } from "@/lib/input/touch-drive-assist";
 import { ScreenWakeLock } from "@/lib/screen-wake-lock";
@@ -4899,7 +4899,7 @@ export class DriveSession {
     /** `?perf=1`: the page's own simulation in this frame (ms) */
     let frameSimMs = 0;
     let lastHudSyncMs = 0;
-    let lastTelemetryOutMs = 0;
+    const telemetryOutScheduler = new TelemetryOutScheduler(TELEMETRY_OUT_HZ);
     // Instant / full-race replay: session clock while driving, live pose saved while replaying, and camera target adapter
     let replayClockS = 0;
     let lastReplayPushS = -1;
@@ -8612,9 +8612,10 @@ export class DriveSession {
         }
       }
 
-      // Telemetry out (UDP via the bridge) for dashboards and motion rigs
-      if (settingsNow.wheel.telemetryOut && nowMs - lastTelemetryOutMs >= 1000 / TELEMETRY_OUT_HZ) {
-        lastTelemetryOutMs = nowMs;
+      // Telemetry out (UDP via the bridge) for dashboards and motion rigs: live packets only while driving and stepped;
+      // one neutral rest packet when transitioning out of active driving so rigs and bass shakers return to rest
+      const telAction = telemetryOutScheduler.step(nowMs, settingsNow.wheel.telemetryOut, driving && carStepped);
+      if (telAction === "live") {
         wheelFfb.sendTelemetry(
           settingsNow.wheel.telemetryPort,
           buildTelemetryPacket(physics.telemetry, {
@@ -8624,6 +8625,16 @@ export class DriveSession {
             yawRateRadS: physics.yawRateRadS,
             pitchRad: physics.pitchRad,
             rollRad: physics.rollRad,
+            nowMs,
+          })
+        );
+      } else if (telAction === "neutral") {
+        wheelFfb.sendTelemetry(
+          settingsNow.wheel.telemetryPort,
+          buildNeutralTelemetryPacket({
+            car: vehicleNow,
+            track: trackId,
+            maxRpm: vehicleModelSpec(vehicleNow).telemetryMaxRpm,
             nowMs,
           })
         );
