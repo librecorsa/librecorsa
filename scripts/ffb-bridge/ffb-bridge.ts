@@ -357,6 +357,12 @@ function onMessage(text: string) {
   } catch {
     return;
   }
+  if (msg.t === "z") {
+    testHoldUntilMs = 0;
+    testAfterRelease = null;
+    toHelper("Z");
+    return;
+  }
   if (msg.t === "f") {
     lastForceMs = Date.now();
     startHelper(false);
@@ -390,17 +396,23 @@ server.on("upgrade", (req: IncomingMessage, socket: Duplex) => {
   socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
 
   // One sim at a time: a new tab takes over, and the old one is told so it does not reconnect and take it back
-  if (client) {
-    client.write(wsFrame(JSON.stringify({ type: "replaced" })));
-    client.end(Buffer.from([0x88, 0]));
-  }
+  const prev = client;
   client = socket;
+  if (prev) {
+    testHoldUntilMs = 0;
+    testAfterRelease = null;
+    toHelper("Z");
+    prev.write(wsFrame(JSON.stringify({ type: "replaced" })));
+    prev.end(Buffer.from([0x88, 0]));
+  }
   console.log(`Sim connected (${req.headers.origin}).`);
   socket.write(wsFrame(JSON.stringify({ type: "status", host: "node", ...status })));
 
   let pending: Buffer = Buffer.alloc(0);
   socket.on("data", (chunk: Buffer) => {
+    if (client !== socket) return;
     pending = readFrames(Buffer.concat([pending, chunk]), (opcode, payload) => {
+      if (client !== socket) return;
       if (opcode === 0x1) onMessage(payload.toString("utf8"));
       else if (opcode === 0x9) socket.write(Buffer.concat([Buffer.from([0x8a, payload.length]), payload]));
       else if (opcode === 0x8) socket.end(Buffer.from([0x88, 0]));
@@ -409,6 +421,8 @@ server.on("upgrade", (req: IncomingMessage, socket: Duplex) => {
   const onGone = () => {
     if (client !== socket) return;
     client = null;
+    testHoldUntilMs = 0;
+    testAfterRelease = null;
     toHelper("Z");
     console.log("Sim disconnected.");
   };

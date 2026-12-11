@@ -38,6 +38,18 @@ func fakeFfbHelper(scenario string) int {
 			}
 		}
 		return 0
+	case "slow":
+		// Simulates a helper slow to open the wheel so stdin lines queue up before it starts reading
+		fmt.Println(`STATUS {"ok":true,"device":"Slow Wheel","axes":1,"error":null}`)
+		time.Sleep(150 * time.Millisecond)
+		sc := bufio.NewScanner(os.Stdin)
+		for sc.Scan() {
+			fmt.Println("LOG got " + sc.Text())
+			if sc.Text() == "Q" {
+				return 0
+			}
+		}
+		return 0
 	}
 	return 2
 }
@@ -421,15 +433,83 @@ func TestFfbRelayLetsGo(t *testing.T) {
 	}
 }
 
-// One sim at a time: a new tab takes over and the old one is told
+// One sim at a time: a new tab takes over, zeroes the wheel immediately, tells the old tab, and drops stale frames
 func TestFfbRelayReplaced(t *testing.T) {
-	rig := newRelayRig(t, "", "")
+	rig := newRelayRig(t, "", "ok")
 	first, _ := openPage(t, rig.addr, "http://127.0.0.1:47826", nil)
 	first.next(t)
+	first.send(t, `{"t":"f","f":0.4}`)
+	first.waitCode(t, "driving")
+	rig.log.waitFor(t, "got F 0.4000")
+
 	second, _ := openPage(t, rig.addr, "http://127.0.0.1:47826", nil)
 	second.next(t)
 	if m := first.next(t); m["type"] != "replaced" {
 		t.Errorf("first tab got %v", m)
+	}
+	// Takeover immediately zeroes the wheel
+	rig.log.waitFor(t, "got Z")
+	// Any late frame sent on the replaced connection must not reach the helper
+	_, _ = first.conn.Write(maskedFrame(`{"t":"f","f":0.99}`))
+	time.Sleep(80 * time.Millisecond)
+	if rig.log.has("got F 0.9900") {
+		t.Fatal("stale frame from replaced tab reached the helper")
+	}
+}
+
+// Explicit { t: "z" } forwards Z to a running helper without starting a new one or resetting lastForce
+func TestFfbRelayZeroCutoff(t *testing.T) {
+	rig := newRelayRig(t, "", "ok")
+	page, _ := openPage(t, rig.addr, "http://127.0.0.1:47826", nil)
+	page.next(t)
+	// Sending { t: "z" } while idle must not start the helper
+	page.send(t, `{"t":"z"}`)
+	time.Sleep(80 * time.Millisecond)
+	if n := rig.starts.Load(); n != 0 {
+		t.Fatalf("zero cutoff started helper when idle (%d starts)", n)
+	}
+	// Start driving, then pause with { t: "z" }: Z is forwarded and wheel releases after helperIdle
+	page.send(t, `{"t":"f","f":0.5}`)
+	page.waitCode(t, "driving")
+	rig.log.waitFor(t, "got F 0.5000")
+	rig.clock.add(helperIdle - 500*time.Millisecond)
+	page.send(t, `{"t":"z"}`)
+	rig.log.waitFor(t, "got Z")
+	// Advancing the remaining 500ms must release the wheel (lastForce was NOT reset by { t: "z" })
+	rig.clock.add(500 * time.Millisecond)
+	rig.r.tick()
+	rig.log.waitFor(t, "got Q")
+	page.waitCode(t, "waiting")
+}
+
+// Filling the 256-slot lines channel still delivers priority Z and Q without silent drops
+func TestFfbRelayPriorityControlUnderBackpressure(t *testing.T) {
+	rig := newRelayRig(t, "", "slow")
+	page, _ := openPage(t, rig.addr, "http://127.0.0.1:47826", nil)
+	page.next(t)
+	// Trigger helper start, then flood >256 force lines directly onto the helper queue while it is sleeping
+	page.send(t, `{"t":"f","f":0.1}`)
+	page.waitCode(t, "driving")
+	rig.r.mu.Lock()
+	h := rig.r.helper
+	rig.r.mu.Unlock()
+	if h == nil {
+		t.Fatal("helper not running")
+	}
+	for i := 0; i < 400; i++ {
+		h.send("F 0.5000 0.000 0.000")
+	}
+	h.send("Z")
+	rig.log.waitFor(t, "got Z")
+	for i := 0; i < 400; i++ {
+		h.send("F 0.6000 0.000 0.000")
+	}
+	rig.r.stopHelper(h)
+	rig.log.waitFor(t, "got Q")
+	select {
+	case <-h.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("helper did not exit after Q under backpressure")
 	}
 }
 

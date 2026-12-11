@@ -46,6 +46,7 @@ import {
   softLockAt,
   unapplyFfbCurve,
   unapplyFfbKnee,
+  ZERO_CUTOFF_PACKET,
 } from "./ffb-shaper";
 import { WebHidFfb, type HidDeviceLike, type WebHidFfbStatus } from "./webhid-ffb";
 
@@ -232,6 +233,8 @@ export class WheelFfbClient {
    * the wheel there, which must not happen while WebHID drives it and the bridge only carries telemetry)
    */
   private bridgeDrives = false;
+  /** Whether the page's client has streamed force packets to the bridge since its last zero cutoff */
+  private bridgeActive = false;
 
   /** The open (or opening) bridge socket; null while off, unreachable between retries, and once replaced */
   private ws: WebSocket | null = null;
@@ -410,18 +413,37 @@ export class WheelFfbClient {
       collisionGuard,
     };
     if (useHidInWorker) {
+      if (this.bridgeActive) {
+        this.bridgeActive = false;
+        this.send(ZERO_CUTOFF_PACKET);
+      }
       this.hidStopPlayer();
       return;
     }
     if (useHidOnPage) {
+      if (this.bridgeActive) {
+        this.bridgeActive = false;
+        this.send(ZERO_CUTOFF_PACKET);
+      }
       if (this.hidTest) return;
       this.hidPlay(subframes, force, driving && wheel.ffbEnabled, kerb, kerbHz, abs, rough, slide, shift);
       return;
     }
     this.hidStopPlayer();
-    // Forces go to the bridge only while force feedback is on: the bridge opens the wheel when they arrive and lets it
-    // go once they stop, so a bridge kept for telemetry, or a wheel WebHID drives, is never held twice
-    if (!wheelSettings.ffbEnabled || workerShaped) return;
+    // Forces go to the bridge only while force feedback is on and driving: the bridge opens the wheel when they arrive
+    // and lets it go once they stop, so a bridge kept for telemetry, or a wheel WebHID drives, is never held twice
+    if (workerShaped) {
+      this.bridgeActive = false;
+      return;
+    }
+    if (!wheelSettings.ffbEnabled || !driving) {
+      if (this.bridgeActive) {
+        this.bridgeActive = false;
+        this.send(ZERO_CUTOFF_PACKET);
+      }
+      return;
+    }
+    this.bridgeActive = true;
     this.send(bridgeForcePacket(force, kerb, abs, subframes));
   }
 
@@ -742,7 +764,10 @@ export class WheelFfbClient {
     this.hidDriver?.stop();
     // The worker's own force goes to zero with the page's, and its filters start over
     this.worker?.post({ type: "ffb", op: "stop" });
-    if (this.bridgeDrives) this.send({ t: "f", f: 0, k: 0, a: 0 });
+    if (this.bridgeDrives) {
+      this.bridgeActive = false;
+      this.send(ZERO_CUTOFF_PACKET);
+    }
   }
 
   /** Forwards a telemetry packet to the bridge, which sends it as one UDP datagram to 127.0.0.1:<port> */

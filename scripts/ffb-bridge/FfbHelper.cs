@@ -24,7 +24,7 @@
 //   F <force> <kerb> <abs>   force -1..1 (+ = turn the rim right), kerb / ABS vibration levels 0..1
 //   T [sign]                 direction test: pulls right for a second, then left (the other way round with sign -1,
 //                            the sim's Invert setting, so the test shows what the game's forces will do)
-//   Z                        zero now (the sim disconnected)
+//   Z                        zero now (the sim paused, stopped, or disconnected)
 //   Q                        quit
 // stdout:
 //   STATUS {json}            {"ok":true,"device":"...","axes":1} / {"ok":false,"error":"..."}
@@ -53,6 +53,8 @@ static class FfbHelper
     const double ABS_HZ = 16, ABS_AMPLITUDE = 0.4;
     /** Direction test: a held pull each way (s, s between, fraction of --max) */
     const double TEST_PULL_S = 1.0, TEST_GAP_S = 0.3, TEST_LEVEL = 0.25;
+    /** Persistent device loss past this long (ms) exits non-zero so the relay respawns and re-enumerates */
+    const int LOST_EXIT_MS = 2000;
 
     // ---- DirectInput
     const int DIRECTINPUT_VERSION = 0x0800;
@@ -81,7 +83,16 @@ static class FfbHelper
     const int DI_FFNOMINALMAX = 10000;
     const uint DI8DEVTYPE_DRIVING = 0x16;
     const int DIERR_OTHERAPPHASPRIO = unchecked((int)0x80070005);
+    const int DIERR_NOTACQUIRED = unchecked((int)0x8007000C);
+    const int DIERR_INPUTLOST = unchecked((int)0x8007001E);
+    const int DIERR_UNPLUGGED = unchecked((int)0x8007048F);
+    const int DIERR_DEVICENOTREG = unchecked((int)0x80040154);
     const uint WS_POPUP = 0x80000000;
+
+    static bool IsUnpluggedHr(int hr)
+    {
+        return hr == DIERR_UNPLUGGED || hr == DIERR_DEVICENOTREG;
+    }
 
     static readonly Guid IID_IDirectInput8W = new Guid("BF798031-483A-4DA2-AA99-5D64ED369700");
     static readonly Guid GUID_ConstantForce = new Guid("13541C20-8E33-11D0-9AD0-00A0C9A06E35");
@@ -251,6 +262,7 @@ static class FfbHelper
     static long inStampMs = long.MinValue / 2;
     static long packets;
     static bool testRequested;
+    static bool testCancel;
     static double testSign = 1;
     static volatile bool quit;
 
@@ -510,10 +522,14 @@ static class FfbHelper
             NoArgsFn acquire = Method<NoArgsFn>(dev, DEV_Acquire);
             NoArgsFn poll = Method<NoArgsFn>(dev, DEV_Poll);
             StartFn start = Method<StartFn>(effect, EFF_Start);
+            UIntArgFn sendFfCommand = Method<UIntArgFn>(dev, DEV_SendForceFeedbackCommand);
             ForceShaper shaper = new ForceShaper(rateHz, max);
             int lastMagnitude = 0;
             bool lost = false;
+            long lostSinceMs = 0;
             long retryAtMs = 0;
+            int lostHr = 0;
+            int exitCode = 0;
             IntPtr devLoop = dev, effectLoop = effect;
             RunLoop(rateHz, delegate(double tSec)
             {
@@ -523,32 +539,81 @@ static class FfbHelper
                 int magnitude = (int)Math.Round(-shaper.Next(tSec) * DI_FFNOMINALMAX);
                 if (lost)
                 {
-                    if (Clock.ElapsedMilliseconds < retryAtMs) return;
-                    retryAtMs = Clock.ElapsedMilliseconds + 500;
-                    if (acquire(devLoop) < 0 || start(effectLoop, 1, 0) < 0) return;
+                    long nowMs = Clock.ElapsedMilliseconds;
+                    if (nowMs < retryAtMs) return;
+                    retryAtMs = nowMs + 250;
+                    int hr = acquire(devLoop);
+                    if (hr >= 0)
+                    {
+                        sendFfCommand(devLoop, DISFFC_SETACTUATORSON);
+                        SetDword(devLoop, DIPROP_AUTOCENTER, 0);
+                        Marshal.WriteInt32(constant, 0);
+                        hr = setParameters(effectLoop, ref eff, DIEP_TYPESPECIFICPARAMS);
+                        if (hr >= 0) hr = start(effectLoop, 1, 0);
+                    }
+                    if (hr < 0)
+                    {
+                        lostHr = hr;
+                        if (IsUnpluggedHr(hr) || nowMs - lostSinceMs >= LOST_EXIT_MS)
+                        {
+                            Status(false, pick.Name, ffAxes.Count, string.Format("Lost the wheel (unplugged, or another program took its force feedback; 0x{0:X8})", lostHr));
+                            exitCode = 1;
+                            quit = true;
+                        }
+                        return;
+                    }
                     lost = false;
-                    lastMagnitude = int.MinValue;
+                    lastMagnitude = 0;
                     Status(true, pick.Name, ffAxes.Count, null);
                 }
-                poll(devLoop);
+                int pollHr = poll(devLoop);
+                if (pollHr < 0)
+                {
+                    if (IsUnpluggedHr(pollHr))
+                    {
+                        Status(false, pick.Name, ffAxes.Count, string.Format("Lost the wheel (unplugged, or another program took its force feedback; 0x{0:X8})", pollHr));
+                        exitCode = 1;
+                        quit = true;
+                        return;
+                    }
+                    lost = true;
+                    lostHr = pollHr;
+                    lostSinceMs = Clock.ElapsedMilliseconds;
+                    retryAtMs = lostSinceMs + 250;
+                    Status(false, pick.Name, ffAxes.Count, string.Format("Lost the wheel (unplugged, or another program took its force feedback; 0x{0:X8}); retrying", pollHr));
+                    return;
+                }
                 if (magnitude == lastMagnitude) return;
                 Marshal.WriteInt32(constant, magnitude);
                 // Magnitude only: DIEP_START here would restart the effect on every update (at the loop rate); the
                 // effect is started once at creation and again after a re-acquire
-                if (setParameters(effectLoop, ref eff, DIEP_TYPESPECIFICPARAMS) < 0)
+                int setHr = setParameters(effectLoop, ref eff, DIEP_TYPESPECIFICPARAMS);
+                if (setHr < 0)
                 {
+                    if (IsUnpluggedHr(setHr))
+                    {
+                        Status(false, pick.Name, ffAxes.Count, string.Format("Lost the wheel (unplugged, or another program took its force feedback; 0x{0:X8})", setHr));
+                        exitCode = 1;
+                        quit = true;
+                        return;
+                    }
                     lost = true;
-                    retryAtMs = Clock.ElapsedMilliseconds + 500;
-                    Status(false, pick.Name, ffAxes.Count, "Lost the wheel (unplugged, or another program took its force feedback); retrying");
+                    lostHr = setHr;
+                    lostSinceMs = Clock.ElapsedMilliseconds;
+                    retryAtMs = lostSinceMs + 250;
+                    Status(false, pick.Name, ffAxes.Count, string.Format("Lost the wheel (unplugged, or another program took its force feedback; 0x{0:X8}); retrying", setHr));
                     return;
                 }
                 lastMagnitude = magnitude;
             });
 
-            // Back to no force before letting go
-            Marshal.WriteInt32(constant, 0);
-            setParameters(effect, ref eff, DIEP_TYPESPECIFICPARAMS);
-            return 0;
+            if (exitCode == 0)
+            {
+                // Back to no force before letting go
+                Marshal.WriteInt32(constant, 0);
+                setParameters(effect, ref eff, DIEP_TYPESPECIFICPARAMS);
+            }
+            return exitCode;
         }
         catch (Exception e)
         {
@@ -694,7 +759,7 @@ static class FfbHelper
         public double Next(double t)
         {
             double target, kerb, abs;
-            bool test;
+            bool test, cancelTest;
             long age;
             lock (Gate)
             {
@@ -702,11 +767,20 @@ static class FfbHelper
                 kerb = inKerb;
                 abs = inAbs;
                 age = Clock.ElapsedMilliseconds - inStampMs;
+                cancelTest = testCancel;
+                testCancel = false;
                 test = testRequested;
                 testRequested = false;
                 if (test) sign = testSign;
             }
             if (age > WATCHDOG_MS) target = kerb = abs = 0;
+            if (cancelTest)
+            {
+                testStart = -1;
+                testPeak = 0;
+                smoothed = 0;
+                output = 0;
+            }
             if (test)
             {
                 testStart = t;
@@ -788,6 +862,7 @@ static class FfbHelper
                     {
                         testSign = s < 0 ? -1 : 1;
                         testRequested = true;
+                        testCancel = false;
                     }
                 }
                 else if (c == 'Z')
@@ -797,6 +872,8 @@ static class FfbHelper
                         inForce = inKerb = inAbs = 0;
                         inSubframes.Clear();
                         inStampMs = long.MinValue / 2;
+                        testRequested = false;
+                        testCancel = true;
                     }
                 }
                 else if (c == 'Q') break;

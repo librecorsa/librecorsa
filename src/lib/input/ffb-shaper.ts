@@ -20,6 +20,8 @@ export const FFB_BRIDGE_PORT = 18500;
 export const FFB_BRIDGE_URL = `ws://127.0.0.1:${FFB_BRIDGE_PORT}`;
 /** The bridge's force packet when the wheel is to go limp */
 export const ZERO_FORCE_PACKET = { t: "f", f: 0, k: 0, a: 0 } as const;
+/** Explicit zero-cutoff message: zeroes torque and cancels any active direction test without keeping the wheel held */
+export const ZERO_CUTOFF_PACKET = { t: "z" } as const;
 
 /** Degrees past the car's steering lock over which the soft-lock spring builds to full force */
 const SOFT_LOCK_RAMP_DEG = 12;

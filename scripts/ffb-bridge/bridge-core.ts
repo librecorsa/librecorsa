@@ -141,6 +141,7 @@ export function helperLineOf(msg: unknown): string | null {
     return `F ${num(m.f).toFixed(4)} ${num(m.k).toFixed(3)} ${num(m.a).toFixed(3)}${sub}`;
   }
   if (m.t === "test") return m.inv === true ? "T -1" : "T 1";
+  if (m.t === "z") return "Z";
   return null;
 }
 
