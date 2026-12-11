@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { CarTelemetry } from "@/types/f1";
 import { planarUvGeometry } from "./planar-uv";
+import { backlit } from "./cabin-backlight";
 import { revLedBand, revLeds, revRangeFor, type RevLedBand } from "@/lib/sim/rev-range";
 import {
   steeringAeroBanner,
@@ -147,6 +148,8 @@ export class SteeringWheelDisplay {
   private readonly originalGeometry: THREE.BufferGeometry | null = null;
   private readonly ownGeometry: THREE.BufferGeometry | null = null;
   private readonly ownMaterial: THREE.MeshStandardMaterial | null = null;
+  /** Lets the screen's glow go from the cabin's backlight (cabin-backlight.ts) */
+  private unlit: (() => void) | null = null;
   private readonly canvas: HTMLCanvasElement | null = null;
   private readonly ctx: CanvasRenderingContext2D | null = null;
   private readonly texture: THREE.CanvasTexture | null = null;
@@ -211,11 +214,12 @@ export class SteeringWheelDisplay {
       mat.metalness = 0;
     }
     mat.emissive.set(0xffffff);
-    mat.emissiveIntensity = 1.6;
     mat.emissiveMap = tex;
     mat.defines = { ...mat.defines, DECODE_VIDEO_TEXTURE_EMISSIVE: "" };
     mat.needsUpdate = true;
     this.ownMaterial = mat;
+    // 1.6 in daylight, dimmed at night with the cabin's other screens
+    this.unlit = backlit(mat, 1.6);
 
     mesh.geometry = ownGeo;
     mesh.material = mat;
@@ -259,6 +263,8 @@ export class SteeringWheelDisplay {
     if (!this.found || !this.mesh) return;
     if (this.originalMaterial) this.mesh.material = this.originalMaterial;
     if (this.originalGeometry) this.mesh.geometry = this.originalGeometry;
+    this.unlit?.();
+    this.unlit = null;
     this.ownGeometry?.dispose();
     this.ownMaterial?.dispose();
     this.texture?.dispose();

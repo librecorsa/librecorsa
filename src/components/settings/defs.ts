@@ -1,4 +1,4 @@
-import { keyLabel, PAD_PEDALS, pedalsOnTriggers } from "@/lib/input/bindings";
+import { keyLabel, PAD_PEDALS, PAD_STEER_STICKS, pedalsOffSteerStick, pedalsOnTriggers, type PadSteerStick } from "@/lib/input/bindings";
 import { PAD_SENSITIVITY } from "@/lib/input/device-input";
 import { FREE_LOOK_RANGE_MAX, FREE_LOOK_RANGE_MIN, rightStickBusy } from "@/lib/input/free-look";
 import { ffbCurveFromSlider, ffbCurveSliderValue } from "@/lib/input/ffb-shaper";
@@ -12,23 +12,30 @@ import { TILT_DEAD_ZONE_MAX_DEG, TILT_LINEARITY_MAX, TILT_LINEARITY_MIN, isTouch
 import { mobileClassGpu } from "@/lib/vr/headset";
 import { CAMERA_MODES, DEFAULT_DRIVING_CAMERA, DRIVING_CAMERA_MODES } from "@/lib/render/camera-modes";
 import { RENDER_SCALE_FLOOR, UPSCALE_MODES, sharpLowStepAllowed } from "@/lib/render/adaptive-quality";
+import { MAX_VISIBLE_CARS_CHOICES, autoMaxVisibleCars, parseMaxVisibleCars } from "@/lib/render/visible-cars";
 import { CAMERA_FEEL_FOV_MAX_DEG } from "@/lib/render/camera-feel";
 import { deviceGpuClass } from "@/lib/render/gpu-health";
 import {
   AUTO_QUALITY_MIN_SCALES,
+  carMirrorsByPreset,
+  carMirrorsOn,
   COCKPIT_FOV_MAX_DEG,
   COCKPIT_FOV_MIN_DEG,
   DEFAULT_PLAYER_SETTINGS,
   defaultPlayerSettings,
   DEFAULT_TOUCH_SETTINGS,
+  FPS_CAPS,
   TOUCH_AUTO_BRAKES,
   TOUCH_SIZE_MAX,
+  TOUCH_OPACITY_MIN,
   TOUCH_SIZE_MIN,
   TOUCH_STEER_SENSITIVITY_MAX,
   TOUCH_STEER_SENSITIVITY_MIN,
   UI_SCALE_MAX,
   UI_SCALE_MIN,
+  type FpsCap,
   type PlayerSettings,
+  withCarMirrors,
 } from "@/lib/settings/player-settings";
 import { TOUCH_PRESET_IDS, TOUCH_PRESETS, touchPresetOf, withTouchPreset } from "@/lib/settings/touch-presets";
 import {
@@ -573,6 +580,27 @@ export const needsTriggerPedals = (env: SettingsEnv) =>
   pedalsOnTriggers(env.settings.padTuning.pedalSources) ? null : t("settings.off.triggerPedals");
 const onStick = (env: SettingsEnv) => PAD_PEDALS.some((p) => env.settings.padTuning.pedalSources[p]?.kind === "axis");
 
+/**
+ * The stick that steers (#342). The stick pedals never share it: moving the steering onto the stick they are on takes
+ * them to the other stick (`pedalsOffSteerStick`), so "Stick pedals" always means the stick that doesn't steer
+ */
+export const steerStick = choice("segmented", {
+  id: "steerStick",
+  get label() { return rt("steerStick.label"); },
+  hint: (env) =>
+    env.settings.padTuning.steerStick === "right"
+      ? rt(onStick(env) ? "steerStick.hintRightPedals" : "steerStick.hintRight")
+      : undefined,
+  options: () => PAD_STEER_STICKS.map((id) => ({ id, label: rt(`steerStick.options.${id}`) })),
+  read: (env) => env.settings.padTuning.steerStick,
+  write: (env, id) =>
+    env.update((s) => {
+      const stick = id as PadSteerStick;
+      return { ...s, padTuning: { ...s.padTuning, steerStick: stick, pedalSources: pedalsOffSteerStick(s.padTuning.pedalSources, stick) } };
+    }),
+  initial: () => DEFAULT_PLAYER_SETTINGS.padTuning.steerStick,
+});
+
 export const controllerFineTuning: RowDef[] = [
   slider({
     id: "steeringRate",
@@ -662,9 +690,13 @@ export const triggerSlip = toggle({
 
 // ---- Controls > Controller > Look around
 
-/** A pedal on the right stick (the stick pedals, a clutch on it): the stick can't also turn the head */
+/** The right stick steers, or a pedal is on it (the stick pedals, a clutch on it): the stick can't also turn the head */
 const rightStickTaken = (env: SettingsEnv) =>
-  rightStickBusy(env.settings.padTuning.pedalSources) ? rt("freeLook.offStickPedals") : null;
+  env.settings.padTuning.steerStick === "right"
+    ? rt("freeLook.offSteerStick")
+    : rightStickBusy(env.settings.padTuning.pedalSources)
+      ? rt("freeLook.offStickPedals")
+      : null;
 const lookOff = (env: SettingsEnv) => rightStickTaken(env) ?? (env.settings.padTuning.freeLook ? null : rt("freeLookRange.off"));
 
 export const freeLookRows: RowDef[] = [
@@ -824,7 +856,9 @@ export const tiltSteer = toggle({
   },
 });
 
-const needsTilt = (env: SettingsEnv) => noTouch() ?? (env.settings.touch.tiltSteer ? null : rt("tiltRangeDeg.off"));
+/** The tilt rows set touch tilt and the controller's phone tilt alike: either one on uses them */
+const needsTilt = (env: SettingsEnv) =>
+  noTouch() ?? (env.settings.touch.tiltSteer || env.settings.padTuning.phoneTilt ? null : rt("tiltRangeDeg.off"));
 
 export const tiltRange = slider({
   id: "tiltRangeDeg",
@@ -871,6 +905,25 @@ export const tiltInvert = toggle({
   hint: () => rt("tiltInvert.hint"),
   off: needsTilt,
   ...touch("tiltInvert"),
+});
+
+const phoneTiltLens = pad("phoneTilt");
+
+/**
+ * The phone's own tilt steers while a controller drives (phone-tilt.ts): a phone clamped in a controller like a Razer
+ * Kishi or Backbone. It steers with the tilt rows above; the controller keeps the pedals and buttons
+ */
+export const phoneTilt = toggle({
+  id: "phoneTilt",
+  get label() { return rt("phoneTilt.label"); },
+  hint: () => rt("phoneTilt.hint"),
+  off: noTouch,
+  ...phoneTiltLens,
+  // As Tilt to steer: iOS shows its motion prompt only to a request made inside a tap, and this switch's tap is one
+  write: (env, on) => {
+    if (on) void requestTiltPermission();
+    phoneTiltLens.write(env, on);
+  },
 });
 
 /** Sensitivity multiplier for on-screen analogue steering (slider and wheel, #213) */
@@ -931,6 +984,19 @@ export const touchLift = slider({
   step: 0.05,
   format: pct,
   ...touch("lift"),
+});
+
+/** How solid the touch controls are drawn: fainter shows more of the track, and a press lands the same */
+export const touchOpacity = slider({
+  id: "touchOpacity",
+  get label() { return rt("touchOpacity.label"); },
+  hint: () => rt("touchOpacity.hint"),
+  off: touchOff,
+  min: TOUCH_OPACITY_MIN,
+  max: 1,
+  step: 0.05,
+  format: pct,
+  ...touch("opacity"),
 });
 
 // ---- Force feedback
@@ -1126,16 +1192,20 @@ export const sharpen = toggle({
   ...graphics("sharpen"),
 });
 
-export const frameRate = choice("segmented", {
+export const frameRate = choice("select", {
   id: "fpsCap",
   get label() { return rt("fpsCap.label"); },
   hint: () => rt("fpsCap.hint"),
-  options: () => [
-    { id: "0", label: rt("fpsCap.options.full") },
-    { id: "30", label: rt("fpsCap.options.fps30") },
-  ],
+  options: () =>
+    FPS_CAPS.map((cap) => ({
+      id: String(cap),
+      label: cap === 0 ? rt("fpsCap.options.full") : rt("fpsCap.options.fps", { fps: cap }),
+    })),
   read: (env) => String(env.settings.graphics.fpsCap),
-  write: (env, id) => env.update((s) => ({ ...s, graphics: { ...s.graphics, fpsCap: id === "30" ? 30 : 0 } })),
+  write: (env, id) => {
+    const parsed = Number(id) as FpsCap;
+    env.update((s) => ({ ...s, graphics: { ...s.graphics, fpsCap: FPS_CAPS.includes(parsed) ? parsed : 0 } }));
+  },
   initial: () => String(defaultPlayerSettings().graphics.fpsCap),
 });
 
@@ -1178,6 +1248,19 @@ export const driverBody = toggle({
   ...graphics("driverBody"),
 });
 
+/**
+ * The car's own 3D mirrors (#323): off skips their rear-view pass. Off on Low by default, on above; the switch stores a
+ * choice only where it differs from the preset's (`withCarMirrors`), so Reset goes back to following the preset
+ */
+export const carMirrors = toggle({
+  id: "carMirrors",
+  get label() { return rt("carMirrors.label"); },
+  hint: () => rt("carMirrors.hint"),
+  read: (env) => carMirrorsOn(env.settings.graphics),
+  write: (env, on) => env.update((s) => ({ ...s, graphics: withCarMirrors(s.graphics, on) })),
+  initial: (env) => carMirrorsByPreset(env.settings.graphics.quality),
+});
+
 export const roadDetailBlur = toggle({
   id: "roadDetailBlur",
   get label() { return rt("roadDetailBlur.label"); },
@@ -1202,6 +1285,30 @@ export const lowLatencyCanvas = toggle({
   // WebGPU's canvas has no such option
   off: (env) => (env.settings.graphics.quality === "ultra" && env.ultraAvailable ? rt("lowLatencyCanvas.offUltra") : null),
   ...graphics("lowLatencyCanvas"),
+});
+
+/**
+ * Max visible cars (render/visible-cars.ts): only the cars nearest the camera drawn in a big field. Auto follows the
+ * preset (and says what it stands for on this one); a number is the player's own and stays through preset changes
+ */
+export const maxVisibleCars = choice("select", {
+  id: "maxVisibleCars",
+  get label() { return rt("maxVisibleCars.label"); },
+  hint: () => rt("maxVisibleCars.hint"),
+  options: (env) => {
+    const auto = autoMaxVisibleCars(env.settings.graphics.quality, mobileClassGpu());
+    return [
+      { id: "auto", label: auto === 0 ? rt("maxVisibleCars.options.autoAll") : rt("maxVisibleCars.options.autoCount", { count: auto }) },
+      ...MAX_VISIBLE_CARS_CHOICES.map((n) => ({
+        id: String(n),
+        label: n === 0 ? rt("maxVisibleCars.options.all") : rt("maxVisibleCars.options.count", { count: n }),
+      })),
+    ];
+  },
+  read: (env) => String(env.settings.graphics.maxVisibleCars),
+  write: (env, id) =>
+    env.update((s) => ({ ...s, graphics: { ...s.graphics, maxVisibleCars: parseMaxVisibleCars(id === "auto" ? id : Number(id), "auto") } })),
+  initial: () => String(defaultPlayerSettings().graphics.maxVisibleCars),
 });
 
 // ---- Display > HUD

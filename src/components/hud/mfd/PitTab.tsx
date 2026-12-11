@@ -5,6 +5,7 @@
  * the rows under it change the plan picked. The foot says what the stop will be and how long the crew will take.
  */
 import React from "react";
+import { Icon } from "@/components/ui/icons";
 import type { PitTelemetry } from "@/types/f1";
 import { matchingPlan, PIT_ROWS, TYPICAL_TYRE_CHANGE_S, type PitPlan, type PitRow } from "@/lib/input/mfd-tabs";
 import { PIT_COMPOUNDS } from "@/lib/input/mfd-input";
@@ -86,28 +87,28 @@ export const PitTab: React.FC<{
               {selected ? (
                 <button
                   type="button"
-                  className={`px-0.5 text-[10px] ${look.dim}`}
+                  className={`inline-flex items-center px-0.5 ${look.dim}`}
                   aria-label={`${title[r]} −`}
                   onClick={(e) => {
                     e.stopPropagation();
                     onStep(r, -1);
                   }}
                 >
-                  ◀
+                  <Icon name="previous" size="xs" className="size-3" />
                 </button>
               ) : null}
               {value(r)}
               {selected ? (
                 <button
                   type="button"
-                  className={`px-0.5 text-[10px] ${look.dim}`}
+                  className={`inline-flex items-center px-0.5 ${look.dim}`}
                   aria-label={`${title[r]} +`}
                   onClick={(e) => {
                     e.stopPropagation();
                     onStep(r, 1);
                   }}
                 >
-                  ▶
+                  <Icon name="next" size="xs" className="size-3" />
                 </button>
               ) : null}
             </div>

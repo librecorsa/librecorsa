@@ -25,8 +25,8 @@ export interface AutoBrakeTuning {
 }
 
 export const AUTO_BRAKE_TUNING: Record<Exclude<TouchAutoBrake, "off">, AutoBrakeTuning> = {
-  // A light, late press: only a corner taken well too fast gets it
-  low: { leadS: 0.15, margin: 1.0, rampMs: 4, maxBrake: 0.6 },
+  // A light, late press: only a corner taken well too fast gets it (leaves room for non-factory ABS stopping distance)
+  low: { leadS: 0.2, margin: 0.99, rampMs: 4, maxBrake: 0.6 },
   // All the braking the corner needs, a little early so the car turns in on the guide's speed
   high: { leadS: 0.3, margin: 0.97, rampMs: 2.5, maxBrake: 1 },
 };

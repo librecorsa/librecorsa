@@ -15,6 +15,7 @@ import {
   readImports,
   readJob,
   startConvert,
+  startTest,
   startToolchain,
   type ConvertedPackage,
   type ImportFolder,
@@ -152,7 +153,22 @@ const creditLine = (c: LauncherCredit | undefined): string => [text(c?.author), 
 const itemName = (path: string | undefined): string | undefined => text(path?.split("/").filter(Boolean).pop());
 
 /** What a conversion works on, by name: the item it was given, or the entry */
-const jobName = (job: LauncherJob): string => itemName(job.item) ?? job.folder ?? "";
+const jobName = (job: LauncherJob): string => (job.type === "test" ? (job.package ?? "") : (itemName(job.item) ?? job.folder ?? ""));
+
+/** What a package's test found, a sentence each (its `result:` lines) */
+const TestResults: React.FC<{ tx: Tx; results: string[] }> = ({ tx, results }) =>
+  results.length ? (
+    <div className="flex flex-col gap-1">
+      <p className="lc-body m-0">{tx("testFound")}</p>
+      <ul className="lc-hint m-0 list-disc ps-5 text-lc-chalk">
+        {results.slice(0, 40).map((r, i) => (
+          <li key={i} className="break-words">
+            {r}
+          </li>
+        ))}
+      </ul>
+    </div>
+  ) : null;
 
 /** The licences a conversion brought in: the package's, and each circuit's or car's own when it differs */
 const LicenceNotes: React.FC<{ tx: Tx; packages: ConvertedPackage[]; notes: string[] }> = ({ tx, packages, notes }) => {
@@ -293,6 +309,8 @@ const JobProgress: React.FC<{ tx: Tx; job: LauncherJob; python?: string; onCance
   let label: string;
   if (job.type === "toolchain") {
     label = job.step === "python" ? tx("fetchingPython", { version: python ?? "3" }) : tx("downloading", { name: programName(job.step) });
+  } else if (job.type === "test") {
+    label = tx("testing", { name: jobName(job) });
   } else {
     const name = jobName(job);
     label = job.step === "check" ? tx("checking", { name }) : job.step === "copy" ? tx("copying", { name }) : job.step === "unpack" ? tx("unpacking", { name }) : tx("converting", { name });
@@ -331,6 +349,8 @@ const JobProgress: React.FC<{ tx: Tx; job: LauncherJob; python?: string; onCance
           tone="info"
           detail={`${mb(job.done ?? 0)} / ${mb(job.total ?? 0)}`}
         />
+      ) : job.type === "test" ? (
+        <p className="lc-hint m-0">{tx("testingHint")}</p>
       ) : job.type !== "convert" ? (
         <p className="lc-hint m-0">{tx("fetchingHint")}</p>
       ) : job.kind?.endsWith("-track") ? (
@@ -380,6 +400,12 @@ const JobResult: React.FC<{ tx: Tx; job: LauncherJob; onRestart: () => void; onD
         : job.state === "cancelled"
           ? tx("cancelled")
           : tx("toolsFailed")
+      : job.type === "test"
+        ? ok
+          ? tx("tested", { name: jobName(job) })
+          : job.state === "cancelled"
+            ? tx("cancelled")
+            : tx("testFailed", { name: jobName(job) })
       : ok
         ? packages.length > 1
           ? tx("convertedSeveral", { count: packages.length, names: packages.map((p) => text(p.name) ?? p.id).join(", ") })
@@ -423,6 +449,7 @@ const JobResult: React.FC<{ tx: Tx; job: LauncherJob; onRestart: () => void; onD
             <p className="lc-hint m-0">{tx(packages.length > 1 ? "convertedHintSeveral" : "convertedHint")}</p>
           </>
         ) : null}
+        {job.type === "test" ? <TestResults tx={tx} results={Array.isArray(job.results) ? job.results : []} /> : null}
         {/* Where it stopped, when it stopped part way */}
         {!ok && steps.length > 1 ? <StepList tx={tx} steps={steps} /> : null}
         <Warnings tx={tx} warnings={Array.isArray(job.warnings) ? job.warnings : []} />
@@ -448,6 +475,10 @@ export interface LauncherImportsProps {
   onRestart: () => void;
   /** Changes when something was put in the import folder from the panel: the list is read again */
   refreshSignal?: number;
+  /** A package to test (a launcher with "test"), asked for again each time `nonce` changes */
+  test?: { packageId: string; nonce: number } | null;
+  /** The running or last job, as it changes: the panel's own buttons follow it */
+  onJob?: (job: LauncherJob | null) => void;
 }
 
 /**
@@ -456,7 +487,7 @@ export interface LauncherImportsProps {
  * tools, and a conversion's steps, progress and result. Shown only when the game runs under the launcher
  * (launcher/api.go).
  */
-export const LauncherImports: React.FC<LauncherImportsProps> = ({ onConverted, onRestart, refreshSignal }) => {
+export const LauncherImports: React.FC<LauncherImportsProps> = ({ onConverted, onRestart, refreshSignal, test, onJob }) => {
   const tx = useTranslations("menu.modConvert");
   const [presence, setPresence] = useState<LauncherPresence>("none");
   const present = presence === "session";
@@ -576,6 +607,20 @@ export const LauncherImports: React.FC<LauncherImportsProps> = ({ onConverted, o
     },
     [tx, begin],
   );
+
+  // A package's test asked for from the panel's list: a job like a conversion, shown here
+  const testNonce = test?.nonce;
+  useEffect(() => {
+    if (!test || testNonce === undefined) return;
+    setError(null);
+    setDismissed(null);
+    void begin(() => startTest(test.packageId)).catch((err) => {
+      if (mounted.current) setError(refusal(tx, err));
+    });
+    // Each request once, by its nonce
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [testNonce]);
+  useEffect(() => onJob?.(job), [job, onJob]);
 
   // A job ended: the folder list again, the panel told of a new package, and a conversion that waited on the tools
   useEffect(() => {

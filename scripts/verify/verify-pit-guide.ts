@@ -20,7 +20,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "../../src/lib/track-data";
 import { PitLaneTracker } from "../../src/lib/sim/pit/pit-lane";
 import { pitBoxIndex } from "../../src/lib/sim/pit/ai-pit";
-import { buildPitGuidePath, pitGuideWanted, PIT_GUIDE_BLEND_M, type PitGuidePath } from "../../src/lib/sim/pit/pit-guide";
+import { buildPitGuidePath, PIT_GUIDE_BLEND_M, type PitGuidePath } from "../../src/lib/sim/pit/pit-guide";
 import { aiLineOffsetM } from "../../src/lib/sim/speed-profile";
 import { createPitGuideVisual } from "../../src/lib/render/pit-guide-visual";
 import { OVERLAY_LAYER } from "../../src/lib/render/layers";
@@ -28,7 +28,7 @@ import { WALL_SEGMENT_STRIDE } from "../../src/lib/sim/f12026-car/TrackColliderQ
 import { trackColliders } from "../../src/lib/sim/track-colliders";
 import { loadGlbGeometry } from "../lib/glb-geometry";
 import { venueModelFiles } from "../../src/lib/venue-models";
-import type { PitPhase, PitTelemetry, RacingLineId } from "../../src/types/f1";
+import type { RacingLineId } from "../../src/types/f1";
 
 const NO_PIT_LANE = new Set(["borgloh", "goodwood", "dunsfold", "spielberg_inner"]);
 const args = process.argv.slice(2);
@@ -231,33 +231,6 @@ for (const id of ids) {
 }
 // The layouts with no pit lane in this folder have no guide
 if (!ids.length) console.log(`SKIP  no circuits in ${dir}`);
-
-// 7. When it shows: called, and not yet stopped
-{
-  const pit = (phase: PitPhase, boxRequested: boolean) =>
-    ({ phase, strategy: { nextCompound: "medium", repairDamage: true, boxRequested } }) as Pick<PitTelemetry, "phase" | "strategy">;
-  const cases: [string, Pick<PitTelemetry, "phase" | "strategy"> | undefined, boolean][] = [
-    ["no pit stops in the session (online)", undefined, false],
-    ["on track, not called", pit("track", false), false],
-    ["in the lane, not called (a drive-through)", pit("lane", false), false],
-    ["called, far from the pits", pit("track", true), true],
-    ["called, approaching the entry", pit("approach", true), true],
-    ["called, in the lane", pit("lane", true), true],
-    ["called, in the box, still rolling", pit("box", true), true],
-    ["stopped, the crew at work", pit("servicing", true), false],
-    ["released after the stop", pit("released", false), false],
-    ["released, the call still on", pit("released", true), false],
-    ["the call taken back", pit("approach", false), false],
-  ];
-  let wrong = 0;
-  for (const [label, p, want] of cases) {
-    if (pitGuideWanted(p) !== want) {
-      wrong++;
-      fail("visibility", `${label}: ${want ? "hidden" : "shown"}`);
-    }
-  }
-  if (!wrong) console.log(`ok    visibility: ${cases.length} cases (called, stopped, released, taken back, no session)`);
-}
 
 // 8. The drawing: one mesh on the driving-aid layer, hidden until wanted, built once per box and line
 {

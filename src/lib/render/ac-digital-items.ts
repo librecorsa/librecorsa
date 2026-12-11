@@ -15,6 +15,7 @@
  */
 import * as THREE from "three";
 import type { CarTelemetry } from "@/types/f1";
+import { backlitColor } from "./cabin-backlight";
 
 export interface AcDigitalItem {
   attach: "STEER" | "BODY";
@@ -204,6 +205,8 @@ interface LiveItem {
   ctx: CanvasRenderingContext2D;
   texture: THREE.CanvasTexture;
   material: THREE.MeshBasicMaterial;
+  /** Lets its glow go from the cabin's backlight (cabin-backlight.ts) */
+  unlit: () => void;
   shown: string | null;
 }
 
@@ -257,10 +260,13 @@ export class AcDigitalItems {
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
       opacity: item.color[3],
-      // Dark ink on a lit LCD stays dark; a lit segment glows with its intensity. The INI's COLOR is sRGB (30,30,30 is
-      // near-black ink, not a mid grey)
-      color: new THREE.Color().setRGB(item.color[0], item.color[1], item.color[2], THREE.SRGBColorSpace).multiplyScalar(glow),
     });
+    // Dark ink on a lit LCD stays dark; a lit segment glows with its intensity in daylight, dimmed at night with the
+    // cabin's screens. The INI's COLOR is sRGB (30,30,30 is near-black ink, not a mid grey)
+    const unlit = backlitColor(
+      material,
+      new THREE.Color().setRGB(item.color[0], item.color[1], item.color[2], THREE.SRGBColorSpace).multiplyScalar(glow)
+    );
     const widthM = (w / PX) * item.size;
     const heightM = (h / PX) * item.size;
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(widthM, heightM), material);
@@ -275,7 +281,7 @@ export class AcDigitalItems {
     mesh.renderOrder = 2;
     mesh.castShadow = false;
     mesh.receiveShadow = false;
-    return { item, mesh, ctx, texture, material, shown: null };
+    return { item, mesh, ctx, texture, material, unlit, shown: null };
   }
 
   private draw(live: LiveItem, text: string): void {
@@ -340,6 +346,7 @@ export class AcDigitalItems {
   dispose(): void {
     for (const g of this.groups) g.removeFromParent();
     for (const live of this.items) {
+      live.unlit();
       live.mesh.geometry.dispose();
       live.material.dispose();
       live.texture.dispose();

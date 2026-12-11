@@ -10,8 +10,8 @@ import {
   type NodeBuilder
 } from 'three/webgpu'
 
+import { createJitterTexture } from '../../../textures/loadBakedCloudTextures'
 import { DEFAULT_STBN_URL } from '../constants'
-import { STBNLoader } from '../STBNLoader'
 
 const emptyTexture3D = /*#__PURE__*/ (() => {
   const texture = new Data3DTexture(new Uint8Array(1))
@@ -26,6 +26,9 @@ const emptyTexture3D = /*#__PURE__*/ (() => {
   return texture
 })()
 
+// LibreCorsa: the one volume every build of the node samples (see setup)
+let jitterTexture: Data3DTexture | null = null
+
 export class STBNTextureNode extends Texture3DNode {
   url = DEFAULT_STBN_URL
 
@@ -38,14 +41,11 @@ export class STBNTextureNode extends Texture3DNode {
   }
 
   override setup(builder: NodeBuilder): unknown {
-    new STBNLoader()
-      .loadAsync(this.url)
-      .then(texture => {
-        this.value = texture
-      })
-      .catch((error: unknown) => {
-        console.error(error)
-      })
+    // LibreCorsa: the clouds' own generated blue-noise volume (createJitterTexture: the same 128 x 128 x 64 red bytes,
+    // nearest and repeating), made once, instead of NVIDIA's STBN, which every build of this node fetched from GitHub
+    // again: a request to a third party each time, a 1 MB texture left behind by each, and nothing offline
+    jitterTexture ??= createJitterTexture()
+    this.value = jitterTexture
     return super.setup(builder)
   }
 

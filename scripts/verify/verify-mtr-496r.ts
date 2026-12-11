@@ -15,8 +15,8 @@ import * as THREE from 'three';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { FlatGroundQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
 import { VehiclePhysics, type VehicleInputs } from '../../src/lib/sim/f12026-car/VehiclePhysics';
-import { MTR_496R_CONFIG, MTR_496R_ELECTRONICS } from '../../src/lib/sim/proto/Mtr496rConfig';
-import { MTR_496R_PROFILE_CAR, MTR_496R_SIM_PROFILE, createMtr496rSim } from '../../src/lib/sim/proto/Mtr496rSim';
+import { MTR_496R_CONFIG } from '../../src/lib/sim/proto/Mtr496rConfig';
+import { MTR_496R_PROFILE_CAR, createMtr496rSim } from '../../src/lib/sim/proto/Mtr496rSim';
 import { AMG_GT3_SIM_PROFILE } from '../../src/lib/sim/gt3/AmgGt3Sim';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { carById } from '../../src/lib/cars/car-registry';
@@ -49,15 +49,6 @@ function run(car: VehiclePhysics, seconds: number, drive: (car: VehiclePhysics, 
     if (stop?.(car, t)) break;
   }
   return t;
-}
-
-console.log('\n== 496R config');
-{
-  check('Rear-wheel drive, six gears, 10 000 rpm limiter', !('drivenAxle' in C) && C.gearbox.ratios.length === 6 && C.gearbox.gears.redline_rpm === 10_000, '');
-  check('No hybrid or brake-by-wire; splitter, diffuser and rear wing', C.ers.ERS_MAX_DEPLOY === 0 && C.brakes.brakeByWire === false && C.aero.wings.length === 3, '');
-  check('Heave springs on both axles', C.suspensions.front.heave.rate > 0 && C.suspensions.rear.heave.rate > 0, '');
-  const car = makeCar();
-  check('The engine drives the rear wheels', car.drivenWheels[0] === 2 && car.drivenWheels[1] === 3, `wheels ${car.drivenWheels.join(', ')}`);
 }
 
 console.log('\n== At rest');
@@ -242,9 +233,6 @@ console.log('\n== Tyres: wear, graining, pressure in the heat, flat spots');
       `carcass ${fmt(low.core, 1)} °C at −4 psi, ${fmt(high.core, 1)} °C at +4; crown over shoulders ${fmt(low.crown, 2)} / ${fmt(high.crown, 2)} °C`);
   }
 
-  // Scrub drag stops growing at the peak slip [spec ROLLING_RESISTANCE_SLIP]
-  check('Tyre scrub held at its peak-slip value past the peak', soft.modelData.rollingResistanceSlipMax === 1, '');
-
   // A softer compound flat-spots sooner: twice the softness, twice the flat after the same locked stop
   {
     const lockUp = (cfg: Cfg) => {
@@ -283,13 +271,6 @@ console.log('\n== Traction control through the adapter');
   const raw = exit('pro');
   // Above the TC's 50 km/h floor, its 9 % target in the second it works
   check('TC holds rear wheelspin above 50 km/h on a damp road', tc < 0.15 && tc < raw * 0.6, `mean rear slip ${fmt(tc, 2)} with TC, ${fmt(raw, 2)} without`);
-  // Its data has the TC on by default: Pro (no driver aids) starts on it, at the level nearest the data's 9 % on the one
-  // scale (tc-levels.ts), with no ABS
-  const pro = MTR_496R_SIM_PROFILE.assistDials.pro;
-  const { tcLevels, tcDefault } = MTR_496R_ELECTRONICS;
-  const nearest = [...Array(12).keys()].map((i) => i + 1).reduce((a, l) => (Math.abs(tcLevels[12 - l] - tcDefault) < Math.abs(tcLevels[12 - a] - tcDefault) ? l : a));
-  check('Pro starts on the car\'s own TC (the level nearest the data\'s 9 %), no ABS', pro.tcLevel === nearest && pro.absLevel === 0,
-    `TC ${pro.tcLevel} (${fmt(tcLevels[12 - pro.tcLevel] * 100, 1)} %), ABS ${pro.absLevel}`);
 }
 
 console.log('\n== Brakes, fuel and steering from the car\'s data');

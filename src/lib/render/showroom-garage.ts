@@ -9,6 +9,24 @@ const HALL_D = 40;
 const HALL_H = 7.5;
 /** The turntable the car stands on (m) */
 const DISC_R = 3.9;
+/**
+ * The car's share of the probe's film of the hall. The hall's own surfaces take the studio map at `HALL_ENV`; the car
+ * took that same 0.32 from the probe, a third of what it takes on a circuit, and its flanks went black
+ */
+const CAR_ENV = 1;
+const HALL_ENV = 0.32;
+/**
+ * The exposure the hall is drawn at, whatever the session's time of day: the circuit's curve runs from about 1.05 at
+ * midday to 1.85 at night, and the garage would have changed with it
+ */
+const HALL_EXPOSURE = 1.1;
+/**
+ * The studio lights the car is lit by, as the probe films them (emissive, linear): a ring over the turntable, a softbox
+ * above the car, and a cove of light round the hall at shoulder height that draws a line along the flanks
+ */
+const RING_LIGHT = 7;
+const SOFTBOX_LIGHT = 4.5;
+const COVE_LIGHT = 1.5;
 
 /** A canvas texture drawn once, repeated */
 function canvasTexture(size: number, draw: (g: CanvasRenderingContext2D, size: number) => void, repeat: [number, number]): THREE.CanvasTexture {
@@ -38,17 +56,38 @@ export class ShowroomGarage {
   private readonly background = new THREE.Color();
   private readonly hidden: THREE.Object3D[] = [];
   private readonly dimmed: { light: THREE.Light; intensity: number }[] = [];
-  private saved: { environment: THREE.Texture | null; background: THREE.Scene["background"]; fog: THREE.Scene["fog"]; envIntensity: number } | null =
-    null;
+  private saved: {
+    environment: THREE.Texture | null;
+    background: THREE.Scene["background"];
+    fog: THREE.Scene["fog"];
+    envIntensity: number;
+    exposure: number;
+  } | null = null;
   private readonly disposables: { dispose(): void }[] = [];
 
   constructor(
     private readonly scene: THREE.Scene,
-    private readonly renderer: THREE.WebGLRenderer
+    private readonly renderer: THREE.WebGLRenderer,
+    private readonly createPmrem?: (renderer: THREE.WebGLRenderer) => THREE.PMREMGenerator
   ) {
     this.group.name = "showroom-garage";
     this.group.visible = false;
     scene.add(this.group);
+  }
+
+  /** The hall's root group (for compiling only the showroom + car during menus-first warm-up) */
+  get root(): THREE.Group {
+    return this.group;
+  }
+
+  /** The car's environment light while the hall is up (the reflection probe's intensity: its film of the hall) */
+  get carEnvIntensity(): number {
+    return CAR_ENV;
+  }
+
+  /** Builds the hall geometry and studio environment map once, outside any active precompile job */
+  ensureBuilt(): void {
+    if (!this.built) this.build();
   }
 
   /**
@@ -76,9 +115,16 @@ export class ShowroomGarage {
         this.hidden.push(child);
       }
     }
-    this.saved = { environment: scene.environment, background: scene.background, fog: scene.fog, envIntensity: scene.environmentIntensity };
+    this.saved = {
+      environment: scene.environment,
+      background: scene.background,
+      fog: scene.fog,
+      envIntensity: scene.environmentIntensity,
+      exposure: this.renderer.toneMappingExposure,
+    };
     scene.environment = this.env;
-    scene.environmentIntensity = 0.32;
+    scene.environmentIntensity = HALL_ENV;
+    this.renderer.toneMappingExposure = HALL_EXPOSURE;
     scene.background = this.background.set(tokenColor("void"));
     this.fog.color.set(tokenColor("void"));
     scene.fog = this.fog;
@@ -96,6 +142,7 @@ export class ShowroomGarage {
     this.scene.background = s.background;
     this.scene.fog = s.fog;
     this.scene.environmentIntensity = s.envIntensity;
+    this.renderer.toneMappingExposure = s.exposure;
     this.saved = null;
     this.group.visible = false;
   }
@@ -120,7 +167,7 @@ export class ShowroomGarage {
     const chalk = tokenColor("chalk");
 
     // Studio light for the hall's own surfaces (the car takes the probe's film of the hall)
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const pmrem = this.createPmrem ? this.createPmrem(this.renderer) : new THREE.PMREMGenerator(this.renderer);
     const room = new RoomEnvironment();
     this.env = pmrem.fromScene(room, 0.04).texture;
     room.dispose();
@@ -145,7 +192,7 @@ export class ShowroomGarage {
         [HALL_W / 4, HALL_D / 4]
       )
     );
-    const floorMat = this.keep(new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.24, metalness: 0, envMapIntensity: 0.8 }));
+    const floorMat = this.keep(new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.55, metalness: 0, envMapIntensity: 0.45 }));
     const floor = new THREE.Mesh(this.keep(new THREE.PlaneGeometry(HALL_W, HALL_D)), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = 0.002;
@@ -175,7 +222,9 @@ export class ShowroomGarage {
     g.add(pool);
 
     // The turntable: a disc a shade lighter, ringed
-    const discMat = this.keep(new THREE.MeshStandardMaterial({ color: titanium, roughness: 0.18, metalness: 0.15, polygonOffset: true, polygonOffsetFactor: -1 }));
+    const discMat = this.keep(
+      new THREE.MeshStandardMaterial({ color: titanium, roughness: 0.55, metalness: 0.1, envMapIntensity: 0.4, polygonOffset: true, polygonOffsetFactor: -1 })
+    );
     const disc = new THREE.Mesh(this.keep(new THREE.CircleGeometry(DISC_R, 96)), discMat);
     disc.rotation.x = -Math.PI / 2;
     disc.position.y = 0.006;
@@ -249,11 +298,11 @@ export class ShowroomGarage {
     door.rotation.y = Math.PI;
     g.add(door);
 
-    // A lit line round the hall at shoulder height, and the roof's light bars
+    // A cove of light round the hall at shoulder height (the line it draws along the car's flanks), and the roof's light bars
     const barMat = this.keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(chalk).multiplyScalar(2.4) }));
-    const stripMat = this.keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(chalk).multiplyScalar(0.9) }));
-    const stripGeoX = this.keep(new THREE.BoxGeometry(HALL_W - 0.4, 0.05, 0.05));
-    const stripGeoZ = this.keep(new THREE.BoxGeometry(0.05, 0.05, HALL_D - 0.4));
+    const stripMat = this.keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(chalk).multiplyScalar(COVE_LIGHT), fog: false }));
+    const stripGeoX = this.keep(new THREE.BoxGeometry(HALL_W - 0.4, 0.22, 0.05));
+    const stripGeoZ = this.keep(new THREE.BoxGeometry(0.05, 0.22, HALL_D - 0.4));
     for (const [geo, x, z] of [
       [stripGeoX, 0, -HALL_D / 2 + 0.06],
       [stripGeoX, 0, HALL_D / 2 - 0.06],
@@ -270,6 +319,24 @@ export class ShowroomGarage {
       bar.position.set(x, HALL_H - 0.6, 0);
       g.add(bar);
     }
+    // The studio lights over the turntable: a ring, and a softbox in it above the car. Seen from the shots' low angles
+    // the ring crosses the top of the frame; the probe films both, and the car is lit by that film
+    const ringLightMat = this.keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 1, 1).multiplyScalar(RING_LIGHT), side: THREE.DoubleSide, fog: false }));
+    const ringLight = new THREE.Mesh(this.keep(new THREE.RingGeometry(DISC_R + 0.7, DISC_R + 1.25, 128)), ringLightMat);
+    ringLight.rotation.x = Math.PI / 2;
+    ringLight.position.y = 4.8;
+    g.add(ringLight);
+    const ringHousingMat = this.keep(new THREE.MeshStandardMaterial({ color: carbon, roughness: 0.6, metalness: 0.4, envMapIntensity: 0.5 }));
+    const ringHousing = new THREE.Mesh(this.keep(new THREE.RingGeometry(DISC_R + 0.6, DISC_R + 1.35, 128)), ringHousingMat);
+    ringHousing.rotation.x = -Math.PI / 2;
+    ringHousing.position.y = 4.81;
+    g.add(ringHousing);
+    const softboxMat = this.keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 1, 1).multiplyScalar(SOFTBOX_LIGHT), side: THREE.DoubleSide, fog: false }));
+    const softbox = new THREE.Mesh(this.keep(new THREE.PlaneGeometry(2.6, 5.6)), softboxMat);
+    softbox.rotation.x = Math.PI / 2;
+    softbox.position.y = 6.2;
+    g.add(softbox);
+
     const roofMat = this.keep(new THREE.MeshStandardMaterial({ color: tokenColor("void"), roughness: 0.9, envMapIntensity: 0.3 }));
     const roof = new THREE.Mesh(this.keep(new THREE.PlaneGeometry(HALL_W, HALL_D)), roofMat);
     roof.rotation.x = Math.PI / 2;
@@ -327,12 +394,13 @@ export class ShowroomGarage {
       g.add(chest);
     }
 
-    // Lights for the car: a key from the roof, a soft fill
-    const key = new THREE.DirectionalLight(0xffffff, 1.5);
-    key.position.set(2, HALL_H, 4);
+    // Lights for the car besides the studio lights' film: a soft key from the roof ahead of it, and a fill. The key was
+    // 1.5 straight down: it blew the turntable out white and lit every paint flake as a star, while the flanks stayed dark
+    const key = new THREE.DirectionalLight(0xffffff, 0.7);
+    key.position.set(3, HALL_H, 6);
     key.target.position.set(0, 0, 0);
     g.add(key, key.target);
-    const fill = new THREE.HemisphereLight(0xffffff, 0x202430, 0.3);
+    const fill = new THREE.HemisphereLight(0xffffff, 0x202430, 0.45);
     g.add(fill);
   }
 }

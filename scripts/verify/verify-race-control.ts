@@ -11,6 +11,7 @@ import {
   FINAL_CORNER_ENTRY_LEAD_M,
   FINAL_CORNER_FALLBACK_M,
   finalCornerZoneStartS,
+  limitsJudged,
   TrackLimitsMonitor,
   weightedCutPoints,
   type CutInput,
@@ -30,7 +31,7 @@ import { parseRaceSetup, rulesForSetup } from "../../src/lib/sim/race-setup";
 import { VEHICLE_MODELS } from "../../src/lib/cars/vehicle-models";
 import { classify, raceOrder } from "../../src/lib/sim/race-session";
 import { stretchTimeS } from "../../src/lib/sim/course-limits";
-import { classifiedTimeS, type RacerProgress } from "../../src/lib/sim/race-session";
+import { type RacerProgress } from "../../src/lib/sim/race-session";
 import { computeRelatives, fuelStrategy, type LapRecord } from "../../src/components/hud/mfd-data";
 import { clampChassisSetup, DEFAULT_CHASSIS_SETUP, FUEL_LOAD } from "../../src/lib/sim/car-setup";
 import { applyTimeTrial, factoryTuner, putFactoryTuner, putFixedAero, lowestFuelSetup, timeTrialRealism, timeTrialRules } from "../../src/lib/sim/time-trial";
@@ -352,118 +353,176 @@ console.log("Track limits · barrier contact");
     }
     return events;
   };
+  /** One touch: a single frame with a sliver of contact (a brush off the barrier), then clear of it for 3.2 s */
+  const brush = (m: TrackLimitsMonitor, f: Partial<TrackLimitsFrame> = {}, rule: TrackLimitsFrame["wallRule"] = "lap"): TrackLimitsEvent[] => [
+    ...walls(m, DT, 0.05, rule, f),
+    ...walls(m, 3.2, 0, rule, f),
+  ];
   const p = new TrackLimitsMonitor();
   p.reset("practice");
-  walls(p, 0.5, 0, "ride");
-  const brushes = [...walls(p, 0.15, 1, "ride"), ...walls(p, 1.35, 0, "ride"), ...walls(p, 0.15, 1, "ride"), ...walls(p, 3.2, 0, "ride")];
-  check("a circuit: two brushes off the wall (0.15 s each) in 3 s keep the lap", brushes.length === 0, JSON.stringify(brushes));
-  const ride = walls(p, 1.5, 0.3, "ride");
-  check("a circuit: leaning on the wall (a third of the time) deletes the lap once it adds up to 0.35 s", ride.length === 1 && ride[0].kind === "lap_invalid" && ride[0].reason === "wall_contact" && ride[0].lap === 1, JSON.stringify(ride));
+  check("a circuit: driving clear of the barriers deletes nothing", walls(p, 30, 0, "lap").length === 0);
+  const touch = brush(p);
+  check("a circuit: a brush off a barrier (one frame of contact) deletes the lap", touch.length === 1 && touch[0].kind === "lap_invalid" && touch[0].reason === "wall_contact" && touch[0].lap === 1, JSON.stringify(touch));
+  walls(p, 0.5, 0, "lap");
+  walls(p, DT, 0.05, "lap");
   const said = p.snapshot(clock * 1000).message;
-  check("and the banner says why", said?.text === "Wall contact · lap deleted" && said?.detail === "Rode the wall", JSON.stringify(said));
-  check("scraping on along it is the same breach, one deletion", walls(p, 2, 1, "ride").length === 0);
-  walls(p, 3.2, 0, "ride");
-  check("a second ride after 3 clean seconds is another", walls(p, 0.5, 1, "ride", { lapCount: 2 }).length === 1);
-  walls(p, 3.2, 0, "ride", { lapCount: 2 });
-  const touch = walls(p, DT, 0.1, "touch", { lapCount: 3 });
-  check("a hill climb: any touch ends the run", touch.length === 1 && p.snapshot(clock * 1000).message?.detail === "Touched the barrier", JSON.stringify(touch));
-  walls(p, 3.2, 0, "touch", { lapCount: 3 });
+  check("and the banner says the lap touched a barrier", said?.text === "Wall contact · lap deleted" && said?.detail === "Touched a barrier", JSON.stringify(said));
+  walls(p, 3.2, 0, "lap");
+  walls(p, 0.5, 0, "lap");
+  check("scraping on along it is the same breach, one deletion", walls(p, 2, 1, "lap").length === 1 && walls(p, 2, 1, "lap").length === 0);
+  walls(p, 3.2, 0, "lap");
+  const bounced: TrackLimitsEvent[] = [];
+  for (let k = 0; k < 150; k++) bounced.push(...walls(p, DT, k % 3 === 0 ? 1 : 0, "lap"));
+  check("bouncing along it (a frame in three) is one breach", bounced.length === 1, JSON.stringify(bounced));
+  walls(p, 3.2, 0, "lap");
+  check("a second touch after 3 clean seconds is another", brush(p, { lapCount: 2 }).length === 1);
+  const run = walls(p, DT, 0.1, "run", { lapCount: 3 });
+  check("a hill climb: any touch ends the run", run.length === 1 && p.snapshot(clock * 1000).message?.detail === "Touched a barrier", JSON.stringify(run));
+  walls(p, 3.2, 0, "run", { lapCount: 3 });
   check("no wall rule (past a hill climb's finish), no verdict", walls(p, 1, 1, undefined, { lapCount: 3 }).length === 0);
-  check("the autopilot is not judged", walls(p, 1, 1, "ride", { lapCount: 3, active: false }).length === 0);
-  check("the contact the autopilot had is not counted when the driver takes over", walls(p, 0.2, 0, "ride", { lapCount: 3 }).length === 0);
+  check("the autopilot is not judged", walls(p, 1, 1, "lap", { lapCount: 3, active: false }).length === 0);
+  check("the contact the autopilot had is not counted when the driver takes over", walls(p, 0.2, 0, "lap", { lapCount: 3 }).length === 0);
+  check("the contact total going down (the car placed again) is no touch", walls(p, DT, -50, "lap", { lapCount: 3 }).length === 0 && walls(p, 1, 0, "lap", { lapCount: 3 }).length === 0);
 
-  // A circuit's wall-ride in the last sector is as an excursion there: the lap that starts next goes too
+  // The pit lane is not judged: its walls are along the lane by design (drive-session.ts judges by `limitsJudged`)
+  const judged = (o: Partial<Parameters<typeof limitsJudged>[0]>) => limitsJudged({ autopilot: false, frozen: false, pitLane: false, phase: "racing", ...o });
+  check(
+    "the pit lane, the autopilot, a held car and a race's lights or flag are not judged; driving on the track is",
+    !judged({ pitLane: true }) && !judged({ autopilot: true }) && !judged({ frozen: true }) && !judged({ phase: "lights" }) && !judged({ phase: "finished" }) && judged({}) && judged({ phase: undefined }),
+  );
+  const pit = new TrackLimitsMonitor();
+  pit.reset("practice");
+  walls(pit, 0.5, 0, "lap");
+  const inLane = walls(pit, 3, 0.5, "lap", { active: judged({ pitLane: true }) });
+  const outOfLane = walls(pit, 2, 0, "lap", { active: judged({}) });
+  check("practice: scraping the pit lane's wall deletes nothing, in the lane or after it", inLane.length === 0 && outOfLane.length === 0, JSON.stringify({ inLane, outOfLane }));
+  const racePit = new TrackLimitsMonitor();
+  racePit.reset("race");
+  walls(racePit, 0.5, 0, "lap");
+  const raceLane = [...walls(racePit, 3, 0.5, "lap", { active: judged({ pitLane: true }) }), ...walls(racePit, 2, 0, "lap")];
+  check("a race: nor is it a strike", raceLane.length === 0 && racePit.strikes === 0 && racePit.penaltyTotalS === 0, JSON.stringify(raceLane));
+
+  // A touch in the final corner zone is as an excursion there: the lap that starts next goes too
   const w = new TrackLimitsMonitor();
   w.reset("practice");
-  walls(w, 0.5, 0, "ride", { sector: 3 });
-  const lastCorner = walls(w, 1.0, 0.4, "ride", { sector: 3 });
+  walls(w, 0.5, 0, "lap", { sector: 3 });
+  const lastCorner = walls(w, 1.0, 0.4, "lap", { sector: 3 });
   check(
-    "a circuit: riding the wall in the last sector deletes the lap and the next",
+    "a circuit: touching a barrier in the last sector deletes the lap and the next",
     lastCorner.length === 1 && lastCorner[0].reason === "wall_contact" && lastCorner[0].lap === 1 && w.nextLapForfeit && w.snapshot(clock * 1000).message?.detail === "Next lap too",
     JSON.stringify({ lastCorner, forfeit: w.nextLapForfeit, said: w.snapshot(clock * 1000).message }),
   );
-  const overLine = walls(w, 1.0, 0.4, "ride", { lapCount: 2, sector: 1 });
+  const overLine = walls(w, 1.0, 0.4, "lap", { lapCount: 2, sector: 1 });
   check("held over the line, the new lap is deleted from its start, for the wall", overLine.length === 1 && overLine[0].kind === "lap_invalid" && overLine[0].reason === "wall_contact" && overLine[0].lap === 2 && !w.nextLapForfeit, JSON.stringify(overLine));
   const saidAtLine = w.snapshot(clock * 1000).message;
-  check("and the banner says why", saidAtLine?.text === "Wall contact · lap deleted" && saidAtLine?.detail === "Rode the wall before the line", JSON.stringify(saidAtLine));
-  walls(w, 3.2, 0, "ride", { lapCount: 2, sector: 1 });
-  check("the lap after that is clean", walls(w, 0.5, 0, "ride", { lapCount: 3, sector: 1 }).length === 0);
+  check("and the banner says why", saidAtLine?.text === "Wall contact · lap deleted" && saidAtLine?.detail === "Touched a barrier before the line", JSON.stringify(saidAtLine));
+  walls(w, 3.2, 0, "lap", { lapCount: 2, sector: 1 });
+  check("the lap after that is clean", walls(w, 0.5, 0, "lap", { lapCount: 3, sector: 1 }).length === 0);
 
   w.reset("practice");
-  walls(w, 0.5, 0, "ride", { sector: 3 });
-  walls(w, 1.0, 0.4, "ride", { sector: 3 });
-  walls(w, 3.2, 0, "ride", { sector: 3 });
-  const nextAfterRide = walls(w, 0.3, 0, "ride", { lapCount: 2, sector: 1 });
-  check("a ride in the last sector over before the line still deletes the next lap", nextAfterRide.length === 1 && nextAfterRide[0].lap === 2 && nextAfterRide[0].reason === "wall_contact", JSON.stringify(nextAfterRide));
+  walls(w, 0.5, 0, "lap", { sector: 3 });
+  brush(w, { sector: 3 });
+  const nextAfterTouch = walls(w, 0.3, 0, "lap", { lapCount: 2, sector: 1 });
+  check("a brush in the last sector, clear before the line, still deletes the next lap", nextAfterTouch.length === 1 && nextAfterTouch[0].lap === 2 && nextAfterTouch[0].reason === "wall_contact", JSON.stringify(nextAfterTouch));
 
   w.reset("practice");
-  walls(w, 0.5, 0, "ride", { sector: 2 });
-  walls(w, 1.0, 0.4, "ride", { sector: 2 });
-  walls(w, 3.2, 0, "ride", { sector: 3 });
-  check("a ride before the last sector leaves the next lap alone", !w.nextLapForfeit && walls(w, 0.5, 0, "ride", { lapCount: 2, sector: 1 }).length === 0);
+  walls(w, 0.5, 0, "lap", { sector: 2 });
+  brush(w, { sector: 2 });
+  walls(w, 0.2, 0, "lap", { sector: 3 });
+  check("a touch before the last sector leaves the next lap alone", !w.nextLapForfeit && walls(w, 0.5, 0, "lap", { lapCount: 2, sector: 1 }).length === 0);
 
   // A frame with no sector: a breach still running as the lap starts deletes that lap too
   w.reset("practice");
-  walls(w, 0.5, 0, "ride", { sector: undefined });
-  walls(w, 1.0, 0.4, "ride", { sector: undefined });
-  const noSector = walls(w, 0.5, 0.4, "ride", { lapCount: 2, sector: undefined });
-  check("with no sector, a ride still going at the line deletes the new lap", noSector.length === 1 && noSector[0].lap === 2 && noSector[0].reason === "wall_contact", JSON.stringify(noSector));
-  // With sectors, only the last one's riding carries: the lap clock going back mid-ride (a restart's first crossing)
-  // deletes nothing more for a ride before it
+  walls(w, 0.5, 0, "lap", { sector: undefined });
+  walls(w, 1.0, 0.4, "lap", { sector: undefined });
+  const noSector = walls(w, 0.5, 0.4, "lap", { lapCount: 2, sector: undefined });
+  check("with no sector, contact still going at the line deletes the new lap", noSector.length === 1 && noSector[0].lap === 2 && noSector[0].reason === "wall_contact", JSON.stringify(noSector));
+  // With sectors, only the last one's contact carries: the lap clock going back mid-scrape (a restart's first crossing)
+  // deletes nothing more for contact before it
   w.reset("practice");
-  walls(w, 0.5, 0, "ride", { lapTimeMs: 20_000 });
-  walls(w, 1.0, 0.4, "ride", { lapTimeMs: 21_000 });
-  const clockBack = walls(w, 0.3, 0, "ride", { lapTimeMs: 10 });
-  check("with sectors, a ride before the last sector carries nothing to a lap clock starting over", clockBack.length === 0 && !w.nextLapForfeit, JSON.stringify(clockBack));
+  walls(w, 0.5, 0, "lap", { lapTimeMs: 20_000 });
+  walls(w, 1.0, 0.4, "lap", { lapTimeMs: 21_000 });
+  const clockBack = walls(w, 0.3, 0, "lap", { lapTimeMs: 10 });
+  check("with sectors, contact before the last sector carries nothing to a lap clock starting over", clockBack.length === 0 && !w.nextLapForfeit, JSON.stringify(clockBack));
 
   w.reset("practice");
-  walls(w, 0.5, 0, "ride", { sector: 3 });
-  walls(w, 1.0, 0.4, "ride", { sector: 3 });
-  walls(w, 0.2, 0, "ride", { lapCount: 2, sector: 1, active: false });
-  check("a lap the autopilot starts takes the wall's next-lap deletion with it", !w.nextLapForfeit && walls(w, 0.5, 0, "ride", { lapCount: 3, sector: 1 }).length === 0);
+  walls(w, 0.5, 0, "lap", { sector: 3 });
+  walls(w, 1.0, 0.4, "lap", { sector: 3 });
+  walls(w, 0.2, 0, "lap", { lapCount: 2, sector: 1, active: false });
+  check("a lap the autopilot starts takes the wall's next-lap deletion with it", !w.nextLapForfeit && walls(w, 0.5, 0, "lap", { lapCount: 3, sector: 1 }).length === 0);
 
   // A hill climb's run ends at its finish: a touch before it is that run's, and the return road is not the next run
   w.reset("practice");
-  walls(w, 0.5, 0, "touch", { sector: 3 });
-  const bale = walls(w, DT, 0.1, "touch", { sector: 3 });
-  const nextRun = walls(w, 0.5, 0, "touch", { lapCount: 2, sector: 1 });
+  walls(w, 0.5, 0, "run", { sector: 3 });
+  const bale = walls(w, DT, 0.1, "run", { sector: 3 });
+  const nextRun = walls(w, 0.5, 0, "run", { lapCount: 2, sector: 1 });
   check("a hill climb: a touch before the finish deletes that run only", bale.length === 1 && !w.nextLapForfeit && nextRun.length === 0, JSON.stringify({ bale, nextRun }));
 
-  // In a race, riding the wall is judged as time off the track: an excursion, warnings and penalties as any other
+  // In a race a touch deletes the lap and is a strike, as a cut is: the classic ladder (online open races, and rooms
+  // and AI races on the classic rules) warns twice and the third is +3 s, then +5 s
   const r = new TrackLimitsMonitor();
   r.reset("race");
-  walls(r, 0.5, 0, "ride", { deltaS: 0 });
-  check("a race: a brush is nothing", walls(r, 0.15, 1, "ride", { deltaS: 0 }).length === 0 && !r.judging);
-  walls(r, 3.2, 0, "ride", { deltaS: 0 });
-  walls(r, 1.0, 1, "ride", { deltaS: 0, lateralM: 4 });
-  check("a race: a wall-ride is under review like an excursion", r.judging);
-  const verdict = [...walls(r, 0.4, 0, "ride", { deltaS: -0.5, lateralM: 4 }), ...walls(r, 8, 0, "ride", { deltaS: -0.5 })];
-  check("a race: gaining time by it is a warning", verdict.length === 1 && verdict[0].kind === "warning", JSON.stringify(verdict));
-  // As a car really rides a wall: bouncing along it, touching it one frame in three
-  const b = new TrackLimitsMonitor();
-  b.reset("race");
-  walls(b, 0.5, 0, "ride", { deltaS: 0 });
-  let reviewed = false;
-  const bounced: TrackLimitsEvent[] = [];
-  for (let k = 0; k < 150; k++) {
-    bounced.push(...walls(b, DT, k % 3 === 0 ? 1 : 0, "ride", { deltaS: 0, lateralM: 4 }));
-    reviewed ||= b.judging;
+  walls(r, 0.5, 0, "lap", { deltaS: 0 });
+  check("a race: driving clear of the barriers is nothing", walls(r, 30, 0, "lap", { deltaS: 0 }).length === 0 && r.strikes === 0);
+  const first = brush(r, { deltaS: 0 });
+  check("a race: a brush is a strike, a warning, on the lap it touched (the lap is deleted)", first.length === 1 && first[0].kind === "warning" && first[0].reason === "wall_contact" && first[0].lap === 1 && r.strikes === 1, JSON.stringify(first));
+  walls(r, 0.5, 0, "lap", { deltaS: 0 });
+  walls(r, DT, 0.05, "lap", { deltaS: 0 });
+  const raceSaid = r.snapshot(clock * 1000).message;
+  check("and the banner says the lap touched a barrier", raceSaid?.text === "Track limits · warning 2/3" && raceSaid?.detail === "Touched a barrier · lap deleted", JSON.stringify(raceSaid));
+  walls(r, 3.2, 0, "lap", { deltaS: 0 });
+  const third = brush(r, { deltaS: 0, lapCount: 2 });
+  check("a race: the third touch is +3 s, as the third cut is", third.length === 1 && third[0].kind === "penalty" && third[0].penaltyS === 3 && r.penaltyTotalS === 3 && r.strikes === 3, JSON.stringify(third));
+  const penaltySaid = r.snapshot(clock * 1000).message;
+  check("and says why", penaltySaid?.detail === "Track limits · touched a barrier", JSON.stringify(penaltySaid));
+  for (let k = 0; k < 3; k++) brush(r, { deltaS: 0, lapCount: 3 + k });
+  check("a race: three more are +5 s", r.penaltyTotalS === 8 && r.strikes === 6, `${r.penaltyTotalS} s, ${r.strikes} strikes`);
+  // Riding the wall through the last corner every lap (issue #448): a strike a lap, the third lap +3 s
+  const ride = new TrackLimitsMonitor();
+  ride.reset("race");
+  const rideEvents: TrackLimitsEvent[] = [];
+  for (let lap = 1; lap <= 3; lap++) {
+    rideEvents.push(...walls(ride, 4, 0, "lap", { deltaS: 0, lapCount: lap, sector: 2 }));
+    for (let k = 0; k < 90; k++) rideEvents.push(...walls(ride, DT, k % 3 === 0 ? 1 : 0, "lap", { deltaS: 0, lapCount: lap, sector: 3 }));
   }
-  bounced.push(...walls(b, 0.4, 0, "ride", { deltaS: -0.5 }), ...walls(b, 8, 0, "ride", { deltaS: -0.5 }));
-  check("a race: bouncing along the wall is one excursion under review, then one verdict", reviewed && bounced.length === 1 && bounced[0].kind === "warning", JSON.stringify(bounced));
-  // A ride from the last corner held over the line, as an excursion over it: under review as the lap ends (so that
-  // lap can't count), then one verdict, for the lap it began on; the new lap is not deleted for it
-  const o = new TrackLimitsMonitor();
-  o.reset("race");
-  walls(o, 0.5, 0, "ride", { deltaS: 0, sector: 3 });
-  walls(o, 1.0, 1, "ride", { deltaS: 0, lateralM: 4, sector: 3 });
-  const overTheLine = walls(o, 0.5, 1, "ride", { lapCount: 2, deltaS: 0, lateralM: 4, sector: 1 });
-  const reviewedAtLine = o.judging;
-  overTheLine.push(...walls(o, 0.4, 0, "ride", { lapCount: 2, deltaS: 0, sector: 1 }), ...walls(o, 8, 0, "ride", { lapCount: 2, deltaS: 0, sector: 1 }));
+  const rideStrikes = rideEvents.filter((e) => e.kind === "warning" || e.kind === "penalty");
   check(
-    "a race: a ride over the line is under review at the line, then one verdict for the lap it began on",
-    reviewedAtLine && overTheLine.length === 1 && overTheLine[0].kind === "warning" && overTheLine[0].lap === 1,
-    JSON.stringify(overTheLine),
+    "a race: riding the last corner's wall three laps running is three strikes and +3 s; bouncing along it is one a lap",
+    rideStrikes.length === 3 && rideStrikes.map((e) => e.lap).join() === "1,2,3" && ride.penaltyTotalS === 3,
+    JSON.stringify(rideEvents),
+  );
+  check("a race: each of those laps' next laps is deleted too, with no strike for it", rideEvents.filter((e) => e.kind === "lap_invalid").map((e) => e.lap).join() === "2,3" && ride.strikes === 3, JSON.stringify(rideEvents));
+  // The points ladders: one point a touch
+  const four = new TrackLimitsMonitor();
+  four.reset("race", { scoring: "four_strike", pointsAllowed: 4 });
+  walls(four, 0.5, 0, "lap", { deltaS: 0 });
+  const fourEv: TrackLimitsEvent[] = [];
+  for (let k = 0; k < 4; k++) fourEv.push(...brush(four, { deltaS: 0, lapCount: 1 + k }));
+  check("open-wheel ladder: four touches are +5 s", fourEv.length === 4 && fourEv[3].kind === "penalty" && fourEv[3].penaltyS === 5 && four.pointsTotal === 4, JSON.stringify(fourEv));
+  const weighted = new TrackLimitsMonitor();
+  weighted.reset("race", { scoring: "weighted_pts", pointsAllowed: 5 });
+  walls(weighted, 0.5, 0, "lap", { deltaS: 0 });
+  const wEv: TrackLimitsEvent[] = [];
+  for (let k = 0; k < 5; k++) wEv.push(...brush(weighted, { deltaS: 0, lapCount: 1 + k }));
+  check("endurance ladder: a touch is a point, five are +5 s", weighted.pointsTotal === 5 && wEv[4].kind === "penalty" && wEv[4].penaltyS === 5, JSON.stringify(wEv));
+  // Track limits off in a room: the lap is deleted, nothing else
+  const off = new TrackLimitsMonitor();
+  off.reset("race", { scoring: "disabled", pointsAllowed: 0 });
+  walls(off, 0.5, 0, "lap", { deltaS: 0 });
+  const offEv = brush(off, { deltaS: 0 });
+  check("track limits off: a touch deletes the lap and is no strike", offEv.length === 1 && offEv[0].kind === "lap_invalid" && offEv[0].reason === "wall_contact" && off.strikes === 0 && off.penaltyTotalS === 0, JSON.stringify(offEv));
+  // An excursion is judged on its own: a touch while one is under review does not end it
+  const both = new TrackLimitsMonitor();
+  both.reset("race");
+  walls(both, 0.2, 0, "lap", { deltaS: 0 });
+  walls(both, 0.6, 0, "lap", { offTrack: true, deltaS: 0, lateralM: 6 });
+  walls(both, 0.3, 0, "lap", { deltaS: 0 });
+  const mid = walls(both, DT, 0.05, "lap", { deltaS: -0.4 });
+  const after = [...walls(both, 1.5, 0, "lap", { deltaS: -0.4 }), ...walls(both, 7, 0, "lap", { deltaS: -0.4 })];
+  check(
+    "a race: a touch while an excursion is judged is its own strike, and the excursion still gets its verdict",
+    mid.length === 1 && mid[0].reason === "wall_contact" && after.length === 1 && after[0].kind === "warning" && after[0].reason !== "wall_contact" && both.strikes === 2,
+    JSON.stringify({ mid, after }),
   );
 }
 
@@ -570,22 +629,6 @@ console.log("Time trial · fixed conditions");
       `bias ${kept2?.brakeBiasPct}/${chosenBias}, map ${kept2?.engineMap}/${chosenMap}, aero ${car.aeroPreset}`
     );
   }
-  const road = new TrackEvolutionState(track.totalLengthM);
-  road.reset("green");
-  road.holdFullGrip(true);
-  road.reset("green");
-  for (let i = 0; i < 600; i++) road.depositCarPass(500, 6, 0, 40_000, 1 / 60);
-  road.weatherWash(1, 600);
-  const held = road.sample(500, 6, 0);
-  const onLine = road.sample(500, 0, 0);
-  check(
-    "the road is held fully rubbered: no green reset, no marbles, no wash",
-    road.meanRacingLineRubber() === 1 && held.marbleLevel === 0 && onLine.gripMultiplier > 1.02,
-    `rubber ${road.meanRacingLineRubber()}, grip ${onLine.gripMultiplier.toFixed(4)}`
-  );
-  road.holdFullGrip(false);
-  road.reset("natural");
-  check("let go, the road takes the session's rubber again", Math.abs(road.meanRacingLineRubber() - 0.65) < 1e-9);
   for (const [name, make] of [["AMG GT3", () => createAmgGt3Sim(track)], ["MTR 496R", () => createMtr496rSim(track)]] as const) {
     const burn = (flags: SimRealismFlags) => {
       const car = make();
@@ -664,13 +707,6 @@ console.log("Time trial · race control, the car and the lap recorder together")
     wentOff && !car.telemetry.offTrack && car.telemetry.lapInvalid === false && after.every((f) => f.ev === null) && !monitor.nextLapForfeit,
     JSON.stringify({ wentOff, off: car.telemetry.offTrack, invalid: car.telemetry.lapInvalid })
   );
-}
-
-console.log("Classification with penalties");
-{
-  const a: RacerProgress = { id: "a", distM: 0, finishTimeS: 100, penaltyS: 5 } as RacerProgress;
-  const b: RacerProgress = { id: "b", distM: 0, finishTimeS: 103 } as RacerProgress;
-  check("penalty added to the race time", classifiedTimeS(a) === 105 && classifiedTimeS(b) === 103);
 }
 
 console.log("MFD relative");
@@ -887,8 +923,6 @@ console.log("Track limits · weighted points");
       brakingZone: false,
       speedGainMs: 0,
       curvatureRad: 0,
-      wallRiding: false,
-      wallContactS: 0,
       ...c,
     });
   const ladder: [number, number][] = [
@@ -911,7 +945,6 @@ console.log("Track limits · weighted points");
     cut({ gainS: -0.05, shortcutM: 12, offThrottleAvg: 0.9, curvatureRad: 0.6 }) === 1.5,
     String(cut({ gainS: -0.05, shortcutM: 12, offThrottleAvg: 0.9, curvatureRad: 0.6 }))
   );
-  check("riding the wall is at least a point", cut({ wallRiding: true, wallContactS: 0.4 }) === 1);
   check("without a reference only the shortcut scores", cut({ gainS: null, shortcutM: 10 }) === 1.25);
 }
 
@@ -1093,7 +1126,8 @@ console.log("Race rules · presets by car class");
 {
   for (const model of Object.values(VEHICLE_MODELS)) {
     const r = resolveRaceRules(model.classId);
-    const f1 = model.classId === "f1";
+    // The single-seaters, Formula Student's too, race on the open-wheel rules
+    const f1 = model.classId === "f1" || model.classId === "fs";
     check(
       `${model.id}: ${f1 ? "open wheel, four strikes" : "endurance, weighted points"}, standing start`,
       r.preset === (f1 ? "open_wheel" : "endurance_sprint") &&

@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -29,6 +30,10 @@ var version = "dev"
 const defaultPort = 47826
 
 func main() {
+	// Started only to show the folder dialog (folderpicker.go): nothing else, not even the log
+	if len(os.Args) == 3 && os.Args[1] == pickFolderArg {
+		os.Exit(runFolderDialog(os.Args[2]))
+	}
 	os.Args = dropFinderArgs(os.Args)
 	code := run()
 	closeLog()
@@ -41,9 +46,10 @@ func run() int {
 	importFlag := flag.String("import", "", "folder of circuits and cars to convert (default: Documents/LibreCorsa/import; in a clone import/)")
 	converterFlag := flag.String("converter", "", "the converter bundle (default: converter/ beside the launcher, else dist/converter)")
 	artFlag := flag.String("art", "", "the launcher art: cover, background, logo, icons (default: art/ beside the launcher, else ../public/press/launcher)")
-	toolchainFlag := flag.String("toolchain", "", "where the converter's downloaded tools go (default: beside the browser profile)")
+	toolchainFlag := flag.String("toolchain", "", "where the converter's downloaded tools go (default: toolchain/ in the data folder)")
 	siteFlag := flag.String("site", "", "the live site to mirror (default: "+defaultSite+"; none in a clone); \"\" for none")
-	cacheFlag := flag.String("cache", "", "where the site's files are kept (default: beside the browser profile)")
+	dataFlag := flag.String("data", "", "where LibreCorsa keeps its data: the browser profile with the saves, the site's files, the converter's tools (default: the folder picked in the game's settings, else the per-user config folder)")
+	cacheFlag := flag.String("cache", "", "where the site's files are kept (default: site/ in the data folder)")
 	offline := flag.Bool("offline", false, "never contact the site: what is kept, else the export")
 	port := flag.Int("port", defaultPort, "port on 127.0.0.1 (keep it fixed: the browser keeps saves per port)")
 	noBrowser := flag.Bool("no-browser", false, "only serve; don't open a browser")
@@ -73,6 +79,23 @@ func run() int {
 	// Started as an app (not with --no-browser from a terminal, nor by go run, nor by an update trying itself), a
 	// failure to start is shown in a message box too
 	asApp := !*noBrowser && handedOver.From == "" && exeDir != "" && !isGoRunDir(exeDir)
+	given := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	// The data folder: --data, else the one picked in the game, else the config folder (datafolder.go)
+	cfg := configDir()
+	choice, err := readDataChoice(cfg)
+	if err != nil && !given["data"] {
+		return failStart(asApp, fmt.Sprintf("%v\nDelete it to use the default folder, or start LibreCorsa with --data <folder>.", err))
+	}
+	dataRoot, dataFrom, err := resolveDataRoot(*dataFlag, given["data"], choice, cfg)
+	if errors.Is(err, errDataMissing) {
+		return failStart(asApp, missingDataMessage(dataRoot, cfg))
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	owned := ownedParts(given["cache"], given["toolchain"])
 	gameDir, inClone, err := resolveGameDir(*gameFlag, exeDir)
 	if err != nil {
 		return failStart(asApp, err.Error())
@@ -117,27 +140,26 @@ func run() int {
 	if !isDir(artDir) {
 		artNote = "none (" + artDir + " isn't there)"
 	}
+	// The toolchain and the site's files: where their flags say, else in the data folder (once it is in place, below)
 	toolchainDir := *toolchainFlag
-	if toolchainDir == "" {
-		toolchainDir = defaultToolchainDir()
-	} else if toolchainDir, err = filepath.Abs(toolchainDir); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
+	if toolchainDir != "" {
+		if toolchainDir, err = filepath.Abs(toolchainDir); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
 	}
 	// The live site in a release; in a clone the developer's own build, unless --site says otherwise
-	siteGiven := false
-	flag.Visit(func(f *flag.Flag) { siteGiven = siteGiven || f.Name == "site" })
-	site, err := resolveSite(*siteFlag, siteGiven, clone)
+	site, err := resolveSite(*siteFlag, given["site"], clone)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
 	cacheDir := *cacheFlag
-	if cacheDir == "" {
-		cacheDir = defaultSiteCacheDir()
-	} else if cacheDir, err = filepath.Abs(cacheDir); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
+	if cacheDir != "" {
+		if cacheDir, err = filepath.Abs(cacheDir); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
 	}
 
 	origin := fmt.Sprintf("http://127.0.0.1:%d", *port)
@@ -148,9 +170,13 @@ func run() int {
 		if isLauncher(origin) {
 			fmt.Printf("LibreCorsa is already running at %s\n", playURL)
 			if !*noBrowser {
-				openGame(playURL, *fullscreen, browserSwitches(runtime.GOOS))
+				openGame(playURL, dataRoot, *fullscreen, browserSwitches(runtime.GOOS))
 			}
 			return 0
+		}
+		if now, _ := readDataChoice(cfg); now.Pending != nil && now.Pending.Move && dataFrom != sourceFlag {
+			// A launcher holds the port while it moves the data, before it answers
+			return failStart(asApp, fmt.Sprintf("LibreCorsa is moving its data to %s. It opens the game when that's done.", now.Pending.Dir))
 		}
 		return failStart(asApp, fmt.Sprintf("Port %d on 127.0.0.1 is in use by another program, so LibreCorsa can't start.\n"+
 			"Close that program, or start with --port <n> (your saves stay with the port they were made on).\n(%v)", *port, err))
@@ -169,6 +195,27 @@ func run() int {
 		if ln, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port)); err != nil {
 			return failStart(asApp, fmt.Sprintf("LibreCorsa couldn't take port %d back after a failed update: %v", *port, err))
 		}
+	}
+	// A change of data folder the player asked for goes in place now, before anything opens the folder; the port held
+	// keeps a second launcher out meanwhile
+	if dataFrom == sourceFlag {
+		if err := os.MkdirAll(dataRoot, 0o755); err != nil {
+			ln.Close()
+			return failStart(asApp, fmt.Sprintf("Can't create the data folder %s: %v", dataRoot, err))
+		}
+	} else if choice.Pending != nil {
+		dataRoot = changeDataFolder(cfg, dataRoot, choice, owned, asApp)
+		choice, _ = readDataChoice(cfg)
+		dataFrom = sourceDefault
+		if choice.Dir != "" {
+			dataFrom = sourceSaved
+		}
+	}
+	if toolchainDir == "" {
+		toolchainDir = filepath.Join(dataRoot, partToolchain)
+	}
+	if cacheDir == "" {
+		cacheDir = filepath.Join(dataRoot, partSite)
 	}
 	// After the port: a second start hands over to the first without needing to write anywhere
 	if err := makeModsDir(modsDir); err != nil {
@@ -217,7 +264,10 @@ func run() int {
 		fmt.Fprintf(os.Stderr, "can't create the import folder %s: %v\n", importDir, err)
 	}
 	// The API answers even without the folder (the panel lists it empty): the app's calls (appapi.go) go through it
-	s.enableImports(importDir, newJobs(importDir, modsDir, conv, newToolchain(toolchainDir, runtime.GOOS, runtime.GOARCH)))
+	js := newJobs(importDir, modsDir, conv, newToolchain(toolchainDir, runtime.GOOS, runtime.GOARCH))
+	// The converter reads hosted files through the launcher's own server, so through the site's mirror
+	js.site = "http://" + ln.Addr().String()
+	s.enableImports(importDir, js)
 	srv := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
@@ -233,10 +283,20 @@ func run() int {
 		endsBrowser = endBrowser
 	}
 	life := newLifetime(*noBrowser, func() bool { return converting() || updates.installing.Load() }, endsBrowser)
+	data := newDataFolders(dataPlace{
+		cfg: cfg, defaultRoot: cfg, current: dataRoot, owned: owned,
+		// An update replaces the launcher's own folder, and the system clears its temporary one
+		forbidden: []string{exeDir, executableDir(), appBundleOf(executableDir()), os.TempDir()},
+	}, cfg, dataFrom, choice)
+	data.busy = func() bool { return converting() || updates.installing.Load() }
+	var openedProfile atomic.Value
+	openedProfile.Store("")
+	data.profile = func() string { return openedProfile.Load().(string) }
 	s.enableApp(&appAPI{
-		folders: map[string]string{"mods": modsDir, "import": importDir},
+		folders: map[string]string{"mods": modsDir, "import": importDir, "data": dataRoot},
 		life:    life, updates: updates, busy: converting, open: openFolder,
 		steam: newSteam(runtime.GOOS, executablePath(), artDir, clone),
+		data:  data,
 	})
 	// The wheel's force feedback and telemetry bridge `npm run ffb` would run (ffbrelay.go), so players need neither
 	relay := startFfbRelay(exeDir, clone)
@@ -259,13 +319,19 @@ func run() int {
 	if *noBrowser {
 		shown = openURL + "\n        (once; then " + playURL + ")"
 	}
-	fmt.Printf("LibreCorsa %s\n  site: %s\n  game: %s\n  mods: %s\n  import: %s\n  converter: %s\n  art: %s\n  open: %s\n", version, siteNote, gameDir, modsDir, importDir, convNote, artNote, shown)
+	fmt.Printf("LibreCorsa %s\n  site: %s\n  game: %s\n  data: %s (%s)\n  mods: %s\n  import: %s\n  converter: %s\n  art: %s\n  open: %s\n", version, siteNote, gameDir, dataRoot, dataFrom, modsDir, importDir, convNote, artNote, shown)
 	switch {
 	case handedOver.KeepWindow:
 		// The game's window stayed open through the update: this launcher lives with its browser
 		life.watch(watchPID(handedOver.BrowserPID))
+		if browsers := findChromiums(); len(browsers) > 0 {
+			home, _ := os.UserHomeDir()
+			openedProfile.Store(browserProfileDir(browsers[0], home, dataRoot))
+		}
 	case !*noBrowser:
-		life.watch(openGame(openURL, *fullscreen, browserSwitches(runtime.GOOS)))
+		proc, profile := openGame(openURL, dataRoot, *fullscreen, browserSwitches(runtime.GOOS))
+		openedProfile.Store(profile)
+		life.watch(proc)
 	}
 	go life.run(ctx)
 	if *noBrowser {
@@ -273,7 +339,7 @@ func run() int {
 	} else {
 		fmt.Println("Close the game's window to quit.")
 	}
-	restart := false
+	restart, dataRestart := false, false
 	select {
 	case err := <-served:
 		fmt.Fprintln(os.Stderr, err)
@@ -283,6 +349,8 @@ func run() int {
 		fmt.Printf("Quitting: %s\n", life.Reason())
 	case <-updates.restartRequested():
 		restart = true
+	case <-data.restartRequested():
+		dataRestart = true
 	}
 	// Lets go of the wheel, and of the bridge's port for a launcher an update starts
 	relay.close()
@@ -297,6 +365,14 @@ func run() int {
 		stop()
 		s.Close()
 		return updates.restartForUpdate(handoff{Secret: s.session.current(), BrowserPID: life.browserPID(), KeepWindow: true}, origin)
+	}
+	if dataRestart {
+		// A new data folder: the browser ends (its profile can't move while it runs), and a new launcher moves the data
+		// and opens the game on it
+		stop()
+		endBrowserForMove(life.watched())
+		s.Close()
+		return restartForData(handoff{Secret: s.session.current()})
 	}
 	return 0
 }
@@ -377,4 +453,67 @@ func isLauncher(origin string) bool {
 		App string `json:"app"`
 	}
 	return json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&id) == nil && id.App == identityApp
+}
+
+// changeDataFolder puts the change saved in choice in place (datafolder.go), saying what went wrong, and returns the
+// data folder to use
+func changeDataFolder(cfg, from string, choice dataChoice, owned []string, asApp bool) string {
+	fmt.Printf("Changing the data folder from %s to %s (move: %v)\n", from, choice.Pending.Dir, choice.Pending.Move)
+	started := time.Now()
+	root, notes, err := applyDataChange(cfg, cfg, from, choice, owned, profileInUse)
+	var message string
+	switch {
+	case errors.Is(err, errMoveLocked):
+		message = "Another LibreCorsa is changing the data folder. Its change goes first."
+	case errors.Is(err, errProfileInUse):
+		message = "LibreCorsa couldn't move its data yet: the game's browser is still open.\n" +
+			"Close the game's window, then start LibreCorsa again to finish the move."
+	case err != nil:
+		message = fmt.Sprintf("LibreCorsa couldn't change its data folder to %s:\n%v\n\nYour data is still in %s.", choice.Pending.Dir, err, from)
+	default:
+		fmt.Printf("The data folder is now %s (%s)\n", root, time.Since(started).Round(time.Millisecond))
+		for _, n := range notes {
+			fmt.Fprintf(os.Stderr, "Couldn't remove the old data: %v\n", n)
+		}
+		return root
+	}
+	fmt.Fprintln(os.Stderr, message)
+	if asApp {
+		// The game opens meanwhile
+		go showError(message + "\n\nDetails are in " + logPath())
+	}
+	return root
+}
+
+// browserEndWait is how long the browser has to end before its data moves
+const browserEndWait = 20 * time.Second
+
+// endBrowserForMove asks the game's browser to end and waits until it has, or browserEndWait (the new launcher then
+// finds the profile still in use, and leaves the move for the next start)
+func endBrowserForMove(b *browserProcess) {
+	if b == nil {
+		return
+	}
+	fmt.Println("Closing the game's window to change the data folder")
+	if err := askBrowserToEnd(b.pid); err != nil {
+		fmt.Printf("Couldn't ask the browser to end (%v)\n", err)
+	}
+	select {
+	case <-b.exited:
+	case <-time.After(browserEndWait):
+		fmt.Println("The browser didn't end in time")
+	}
+}
+
+// restartForData starts the launcher again, which puts the new data folder in place. It isn't waited for: a move
+// takes as long as the data takes to copy.
+func restartForData(h handoff) int {
+	exe, err := os.Executable()
+	if err == nil {
+		_, err = startLauncher(exe, os.Args[1:], h)
+	}
+	if err != nil {
+		return failStart(true, fmt.Sprintf("LibreCorsa couldn't start again to change its data folder (%v).\nStart it again: the change is made then.", err))
+	}
+	return 0
 }

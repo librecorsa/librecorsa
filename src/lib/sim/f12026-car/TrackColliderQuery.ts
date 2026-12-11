@@ -404,9 +404,11 @@ function closestPointOnTriXZ(
 /**
  * Conforms `Track_Collider_Road`, `Track_Surface_Runoff`, `Track_Surface_Gravel`, and `Track_Surface_Grass`
  * vertices near `Track_Surface_Road` so off-road bands and 3-column road colliders meet the smoothed road edge
- * without vertical steps or wall-foot spikes.
+ * without vertical steps or wall-foot spikes. `scanRunoff` (`metadata.mesh.scanRunoff`): the bands already lie on
+ * the mod's own heights from the road's edge, and only the road collider is fitted. Carried on from a road that ends
+ * at an oval's crease, the road's plane runs under the flat apron beside it: a ditch along the foot of the banking.
  */
-export function conformTrackSurfaceColliders(root: THREE.Object3D): void {
+export function conformTrackSurfaceColliders(root: THREE.Object3D, scanRunoff = false): void {
   root.updateMatrixWorld(true);
   const roadMeshes: THREE.Mesh[] = [];
   const offroadMeshes: { mesh: THREE.Mesh; kind: string }[] = [];
@@ -416,9 +418,7 @@ export function conformTrackSurfaceColliders(root: THREE.Object3D): void {
       roadMeshes.push(o);
     } else if (
       o.name === 'Track_Collider_Road' ||
-      o.name === 'Track_Surface_Runoff' ||
-      o.name === 'Track_Surface_Gravel' ||
-      o.name === 'Track_Surface_Grass'
+      (!scanRunoff && (o.name === 'Track_Surface_Runoff' || o.name === 'Track_Surface_Gravel' || o.name === 'Track_Surface_Grass'))
     ) {
       offroadMeshes.push({ mesh: o, kind: o.name });
     }
@@ -483,52 +483,125 @@ export function conformTrackSurfaceColliders(root: THREE.Object3D): void {
     return;
   }
 
+  // The search below (`evalRoad`) takes, of the road triangles in the 3 × 3 block of 12 m cells around a vertex, the
+  // nearest (of several as near, the first in the block's order: its cells row by row, each cell's triangles in build
+  // order). A fine grid of the same triangles finds that one from the vertex outwards, measuring only the triangles
+  // near it: a mod's own road (Chang's, ~300k triangles) puts thousands in a block, which took the load 17 s.
   const CELL = 12;
   const nx = Math.max(1, Math.ceil((maxX - minX) / CELL));
   const nz = Math.max(1, Math.ceil((maxZ - minZ) / CELL));
-  const buckets: number[][] = Array.from({ length: nx * nz }, () => []);
+  /** Each triangle's XZ bounds (min x, max x, min z, max z), and the 12 m cells they span (first x, last x, first z, last z) */
+  const tBox = new Float64Array(numT * 4);
+  const tCell = new Int32Array(numT * 4);
+  // Fine cells of 3 m, larger on a circuit so wide that they would pass about a million
+  const FINE = Math.max(3, Math.sqrt(((maxX - minX) * (maxZ - minZ)) / (1 << 20)));
+  const fnx = Math.floor((maxX - minX) / FINE) + 1;
+  const fnz = Math.floor((maxZ - minZ) / FINE) + 1;
+  /** Fine cell c's triangles are fineTris[fineStart[c] .. fineStart[c + 1]) */
+  const fineStart = new Int32Array(fnx * fnz + 1);
   for (let t = 0; t < numT; t++) {
     const o = t * 9;
-    const x0 = Math.max(0, Math.floor((Math.min(rTris[o], rTris[o + 3], rTris[o + 6]) - minX) / CELL));
-    const x1 = Math.min(nx - 1, Math.floor((Math.max(rTris[o], rTris[o + 3], rTris[o + 6]) - minX) / CELL));
-    const z0 = Math.max(0, Math.floor((Math.min(rTris[o + 2], rTris[o + 5], rTris[o + 8]) - minZ) / CELL));
-    const z1 = Math.min(nz - 1, Math.floor((Math.max(rTris[o + 2], rTris[o + 5], rTris[o + 8]) - minZ) / CELL));
-    for (let cz = z0; cz <= z1; cz++) {
-      for (let cx = x0; cx <= x1; cx++) buckets[cz * nx + cx].push(t);
+    const b = t * 4;
+    const bx0 = Math.min(rTris[o], rTris[o + 3], rTris[o + 6]);
+    const bx1 = Math.max(rTris[o], rTris[o + 3], rTris[o + 6]);
+    const bz0 = Math.min(rTris[o + 2], rTris[o + 5], rTris[o + 8]);
+    const bz1 = Math.max(rTris[o + 2], rTris[o + 5], rTris[o + 8]);
+    tBox[b] = bx0;
+    tBox[b + 1] = bx1;
+    tBox[b + 2] = bz0;
+    tBox[b + 3] = bz1;
+    tCell[b] = Math.max(0, Math.floor((bx0 - minX) / CELL));
+    tCell[b + 1] = Math.min(nx - 1, Math.floor((bx1 - minX) / CELL));
+    tCell[b + 2] = Math.max(0, Math.floor((bz0 - minZ) / CELL));
+    tCell[b + 3] = Math.min(nz - 1, Math.floor((bz1 - minZ) / CELL));
+    const fx1 = Math.floor((bx1 - minX) / FINE);
+    const fz1 = Math.floor((bz1 - minZ) / FINE);
+    for (let fz = Math.floor((bz0 - minZ) / FINE); fz <= fz1; fz++) {
+      for (let fx = Math.floor((bx0 - minX) / FINE); fx <= fx1; fx++) fineStart[fz * fnx + fx + 1]++;
+    }
+  }
+  for (let c = 0; c < fnx * fnz; c++) fineStart[c + 1] += fineStart[c];
+  const fineTris = new Int32Array(fineStart[fnx * fnz]);
+  {
+    const fill = fineStart.slice(0, fnx * fnz);
+    for (let t = 0; t < numT; t++) {
+      const b = t * 4;
+      const fx1 = Math.floor((tBox[b + 1] - minX) / FINE);
+      const fz1 = Math.floor((tBox[b + 3] - minZ) / FINE);
+      for (let fz = Math.floor((tBox[b + 2] - minZ) / FINE); fz <= fz1; fz++) {
+        for (let fx = Math.floor((tBox[b] - minX) / FINE); fx <= fx1; fx++) fineTris[fill[fz * fnx + fx]++] = t;
+      }
     }
   }
 
-  const vNormMap = new Map<string, [number, number, number]>();
+  // Each road vertex's normal sums those of the triangles sharing it (welded to 0.1 m across and 0.2 m up), in build
+  // order: one slot per welded vertex, found by a number key over the rounded coordinates' extent
+  const vertSlot = new Int32Array(numT * 3);
+  let slotCount = 0;
+  {
+    let rx0 = Infinity;
+    let ry0 = Infinity;
+    let rz0 = Infinity;
+    let rx1 = -Infinity;
+    let ry1 = -Infinity;
+    let rz1 = -Infinity;
+    for (let i = 0; i < numT * 3; i++) {
+      const rx = Math.round(rTris[i * 3] * 10);
+      const ry = Math.round(rTris[i * 3 + 1] * 5);
+      const rz = Math.round(rTris[i * 3 + 2] * 10);
+      rx0 = Math.min(rx0, rx);
+      rx1 = Math.max(rx1, rx);
+      ry0 = Math.min(ry0, ry);
+      ry1 = Math.max(ry1, ry);
+      rz0 = Math.min(rz0, rz);
+      rz1 = Math.max(rz1, rz);
+    }
+    const spanY = ry1 - ry0 + 1;
+    const spanZ = rz1 - rz0 + 1;
+    const packed = (rx1 - rx0 + 1) * spanY * spanZ <= Number.MAX_SAFE_INTEGER;
+    const slots = new Map<number | string, number>();
+    for (let i = 0; i < numT * 3; i++) {
+      const rx = Math.round(rTris[i * 3] * 10);
+      const ry = Math.round(rTris[i * 3 + 1] * 5);
+      const rz = Math.round(rTris[i * 3 + 2] * 10);
+      const key = packed ? ((rx - rx0) * spanY + (ry - ry0)) * spanZ + (rz - rz0) : `${rx},${ry},${rz}`;
+      let s = slots.get(key);
+      if (s === undefined) {
+        s = slotCount++;
+        slots.set(key, s);
+      }
+      vertSlot[i] = s;
+    }
+  }
+  const vNormSum = new Float64Array(slotCount * 3);
+  const slotSet = new Uint8Array(slotCount);
   for (let t = 0; t < numT; t++) {
-    const o = t * 9;
     const no = t * 3;
-    const tnx = rNorms[no];
-    const tny = rNorms[no + 1];
-    const tnz = rNorms[no + 2];
     for (let k = 0; k < 3; k++) {
-      const key = `${Math.round(rTris[o + k * 3] * 10)},${Math.round(rTris[o + k * 3 + 1] * 5)},${Math.round(rTris[o + k * 3 + 2] * 10)}`;
-      const acc = vNormMap.get(key);
-      if (acc) {
-        acc[0] += tnx;
-        acc[1] += tny;
-        acc[2] += tnz;
+      const s = vertSlot[t * 3 + k];
+      const so = s * 3;
+      if (slotSet[s]) {
+        vNormSum[so] += rNorms[no];
+        vNormSum[so + 1] += rNorms[no + 1];
+        vNormSum[so + 2] += rNorms[no + 2];
       } else {
-        vNormMap.set(key, [tnx, tny, tnz]);
+        slotSet[s] = 1;
+        vNormSum[so] = rNorms[no];
+        vNormSum[so + 1] = rNorms[no + 1];
+        vNormSum[so + 2] = rNorms[no + 2];
       }
     }
   }
   for (let t = 0; t < numT; t++) {
-    const o = t * 9;
     const no = t * 3;
     let sx = 0;
     let sy = 0;
     let sz = 0;
     for (let k = 0; k < 3; k++) {
-      const key = `${Math.round(rTris[o + k * 3] * 10)},${Math.round(rTris[o + k * 3 + 1] * 5)},${Math.round(rTris[o + k * 3 + 2] * 10)}`;
-      const acc = vNormMap.get(key)!;
-      sx += acc[0];
-      sy += acc[1];
-      sz += acc[2];
+      const so = vertSlot[t * 3 + k] * 3;
+      sx += vNormSum[so];
+      sy += vNormSum[so + 1];
+      sz += vNormSum[so + 2];
     }
     const l = Math.hypot(sx, sy, sz) || 1;
     rNorms[no] = sx / l;
@@ -537,6 +610,8 @@ export function conformTrackSurfaceColliders(root: THREE.Object3D): void {
   }
 
   const cp = { x: 0, y: 0, z: 0, d2: 0 };
+  /** No vertex further than this from the road is moved (below), so the search looks no further */
+  const REACH_M = 10;
   const evalRoad = (
     x: number,
     y: number,
@@ -544,42 +619,60 @@ export function conformTrackSurfaceColliders(root: THREE.Object3D): void {
   ): { yPlane: number; dOut: number; edgeX: number; edgeY: number; edgeZ: number; bnx: number; bny: number; bnz: number } | null => {
     const cx0 = Math.floor((x - minX) / CELL);
     const cz0 = Math.floor((z - minZ) / CELL);
+    const qfx = Math.floor((x - minX) / FINE);
+    const qfz = Math.floor((z - minZ) / FINE);
     let bestD2 = Infinity;
     let bestX = 0;
     let bestY = 0;
     let bestZ = 0;
     let bestT = -1;
-    for (let dz = -1; dz <= 1; dz++) {
-      const cz = cz0 + dz;
-      if (cz < 0 || cz >= nz) continue;
-      for (let dx = -1; dx <= 1; dx++) {
-        const cx = cx0 + dx;
-        if (cx < 0 || cx >= nx) continue;
-        const b = buckets[cz * nx + cx];
-        for (let k = 0; k < b.length; k++) {
-          const t = b[k];
-          const o = t * 9;
-          if (Math.abs(rTris[o + 1] - y) > 4.0) continue;
-          closestPointOnTriXZ(
-            x,
-            z,
-            rTris[o],
-            rTris[o + 1],
-            rTris[o + 2],
-            rTris[o + 3],
-            rTris[o + 4],
-            rTris[o + 5],
-            rTris[o + 6],
-            rTris[o + 7],
-            rTris[o + 8],
-            cp
-          );
-          if (cp.d2 < bestD2 && Math.abs(cp.y - y) < 3.5) {
-            bestD2 = cp.d2;
-            bestX = cp.x;
-            bestY = cp.y;
-            bestZ = cp.z;
-            bestT = t;
+    let bestOrder = 0;
+    // Ring r of fine cells around the vertex's own: a triangle's bounds reach the vertex's ring no further out than the
+    // triangle itself does, so each one is found no later than the ring of its distance
+    for (let r = 0; ; r++) {
+      const near = (r - 1) * FINE - 0.01; // all a ring's cells lie at least this far (less rounding)
+      if (near > REACH_M || (near > 0 && near * near > bestD2)) break;
+      for (let fz = Math.max(0, qfz - r); fz <= Math.min(fnz - 1, qfz + r); fz++) {
+        const step = fz === qfz - r || fz === qfz + r ? 1 : 2 * r;
+        for (let fx = qfx - r; fx <= qfx + r; fx += step) {
+          if (fx < 0 || fx >= fnx) continue;
+          const c = fz * fnx + fx;
+          for (let k = fineStart[c]; k < fineStart[c + 1]; k++) {
+            const t = fineTris[k];
+            const b = t * 4;
+            // Only a triangle in the block's buckets counts, first met in the bucket of its first row and column
+            const kx = Math.max(tCell[b], cx0 - 1);
+            const kz = Math.max(tCell[b + 2], cz0 - 1);
+            if (kx > Math.min(tCell[b + 1], cx0 + 1) || kz > Math.min(tCell[b + 3], cz0 + 1)) continue;
+            const o = t * 9;
+            if (Math.abs(rTris[o + 1] - y) > 4.0) continue;
+            const ex = Math.max(tBox[b] - x, 0, x - tBox[b + 1]);
+            const ez = Math.max(tBox[b + 2] - z, 0, z - tBox[b + 3]);
+            if (ex * ex + ez * ez > bestD2 + 1e-6) continue;
+            closestPointOnTriXZ(
+              x,
+              z,
+              rTris[o],
+              rTris[o + 1],
+              rTris[o + 2],
+              rTris[o + 3],
+              rTris[o + 4],
+              rTris[o + 5],
+              rTris[o + 6],
+              rTris[o + 7],
+              rTris[o + 8],
+              cp
+            );
+            if (!(Math.abs(cp.y - y) < 3.5)) continue;
+            const order = ((kz - cz0 + 1) * 3 + (kx - cx0 + 1)) * numT + t;
+            if (cp.d2 < bestD2 || (cp.d2 === bestD2 && order < bestOrder)) {
+              bestD2 = cp.d2;
+              bestX = cp.x;
+              bestY = cp.y;
+              bestZ = cp.z;
+              bestT = t;
+              bestOrder = order;
+            }
           }
         }
       }
@@ -621,7 +714,7 @@ export function conformTrackSurfaceColliders(root: THREE.Object3D): void {
         r = evalRoad(x, y, z);
         cache.set(key, r);
       }
-      if (!r || r.dOut > 10.0 || Math.abs(y - r.yPlane) > 3.5) continue;
+      if (!r || r.dOut > REACH_M || Math.abs(y - r.yPlane) > 3.5) continue;
       if (kind === 'Track_Collider_Road') {
         if (r.dOut > 0.8 && r.dOut < 2.2) {
           const scale = 1.95;
@@ -862,10 +955,16 @@ export class TrackColliderQuery implements GroundQuery {
   static fromTrackRoot(
     root: THREE.Object3D,
     table: SurfaceTable = DEFAULT_SURFACE_TABLE,
-    options: { conformSurfaces?: boolean; skipConformPass?: boolean; prepare?: (root: THREE.Object3D) => void; splitDenseCells?: boolean } = {}
+    options: {
+      conformSurfaces?: boolean;
+      scanRunoff?: boolean;
+      skipConformPass?: boolean;
+      prepare?: (root: THREE.Object3D) => void;
+      splitDenseCells?: boolean;
+    } = {}
   ): TrackColliderQuery {
     if (options.conformSurfaces && !options.skipConformPass) {
-      conformTrackSurfaceColliders(root);
+      conformTrackSurfaceColliders(root, options.scanRunoff);
       // After the fitting: the pieces kept of a face split here lie in its fitted plane, where the fitting left it
       clearOffroadOverRoad(root);
     }
@@ -945,14 +1044,16 @@ export class TrackColliderQuery implements GroundQuery {
     const fitted = options.conformSurfaces === true;
     this.fitted = fitted;
     this.layers = [];
-    const tri: number[] = [];
-    const layerOf: number[] = [];
-    const uvAt: number[] = [];
-    const uvs: number[] = [];
     const a = new THREE.Vector3();
     const b = new THREE.Vector3();
     const c = new THREE.Vector3();
 
+    // Two passes over the meshes: the layers and their triangle counts, then typed arrays of that size filled. Plain
+    // arrays grown a triangle at a time held several times the collider's own size while a circuit loaded (a mod's
+    // own road surface is half a million triangles)
+    const layerUVScale: number[] = [];
+    let triCount = 0;
+    let uvTriCount = 0;
     for (const src of sources) {
       const ud = src.object.userData ?? {};
       const isRoadCollider = src.isRoadCollider ?? ud.collider === 'road';
@@ -972,7 +1073,31 @@ export class TrackColliderQuery implements GroundQuery {
       const override = ud.overrideGround === true || undefined;
       const fallback = ud.fallbackGround === true || undefined;
       this.layers.push({ name: src.object.name, isRoadCollider, surface, grip, props, tagged: isTagged, drivable, uvScaleM, override, fallback });
+      layerUVScale.push(uvScaleM);
 
+      src.object.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        const geom = o.geometry as THREE.BufferGeometry;
+        const pos = geom.getAttribute('position');
+        if (!pos) return;
+        const index = geom.getIndex();
+        const n = Math.floor((index ? index.count : pos.count) / 3);
+        triCount += n;
+        if (uvScaleM > 0 && geom.getAttribute('uv')) uvTriCount += n;
+      });
+    }
+
+    // The corners in double precision until the grid is built: the normals, the bounds, the welded vertices and the
+    // grid's boxes are worked out from them, as they were from the plain array
+    const tri = new Float64Array(triCount * 9);
+    this.triLayer = new Uint8Array(triCount);
+    this.triUVAt = new Int32Array(triCount);
+    this.triUV = new Float32Array(uvTriCount * 6);
+    let tFill = 0;
+    let uvFill = 0;
+    for (let li = 0; li < sources.length; li++) {
+      const src = sources[li];
+      const uvScaleM = layerUVScale[li];
       src.object.updateWorldMatrix(true, true);
       src.object.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
@@ -990,28 +1115,41 @@ export class TrackColliderQuery implements GroundQuery {
           a.fromBufferAttribute(pos, i0).applyMatrix4(m);
           b.fromBufferAttribute(pos, i1).applyMatrix4(m);
           c.fromBufferAttribute(pos, i2).applyMatrix4(m);
-          tri.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
-          layerOf.push(li);
+          const o9 = tFill * 9;
+          tri[o9] = a.x;
+          tri[o9 + 1] = a.y;
+          tri[o9 + 2] = a.z;
+          tri[o9 + 3] = b.x;
+          tri[o9 + 4] = b.y;
+          tri[o9 + 5] = b.z;
+          tri[o9 + 6] = c.x;
+          tri[o9 + 7] = c.y;
+          tri[o9 + 8] = c.z;
+          this.triLayer[tFill] = li;
           if (uv) {
-            uvAt.push(uvs.length);
-            uvs.push(uv.getX(i0), uv.getY(i0), uv.getX(i1), uv.getY(i1), uv.getX(i2), uv.getY(i2));
+            this.triUVAt[tFill] = uvFill;
+            this.triUV[uvFill] = uv.getX(i0);
+            this.triUV[uvFill + 1] = uv.getY(i0);
+            this.triUV[uvFill + 2] = uv.getX(i1);
+            this.triUV[uvFill + 3] = uv.getY(i1);
+            this.triUV[uvFill + 4] = uv.getX(i2);
+            this.triUV[uvFill + 5] = uv.getY(i2);
+            uvFill += 6;
           } else {
-            uvAt.push(-1);
+            this.triUVAt[tFill] = -1;
           }
+          tFill++;
         }
       });
     }
 
-    this.tris = Float32Array.from(tri);
-    this.triLayer = Uint8Array.from(layerOf);
-    this.triUVAt = Int32Array.from(uvAt);
-    this.triUV = Float32Array.from(uvs);
-    this.triangleCount = layerOf.length;
+    this.tris = new Float32Array(tri);
+    this.triangleCount = triCount;
 
     // Normals (facing up); drop vertical / degenerate triangles from the grid (walls, skirts)
     this.triNormal = new Float32Array(this.triangleCount * 3);
     this.triVertNormal = new Float32Array(this.triangleCount * 9);
-    const keep: boolean[] = new Array(this.triangleCount);
+    const keep = new Uint8Array(this.triangleCount);
     let minX = Infinity;
     let minZ = Infinity;
     let maxX = -Infinity;
@@ -1029,7 +1167,7 @@ export class TrackColliderQuery implements GroundQuery {
       let nz = e1x * e2y - e1y * e2x;
       const len = Math.hypot(nx, ny, nz);
       if (len < 1e-9) {
-        keep[t] = false;
+        keep[t] = 0;
         continue;
       }
       if (ny < 0) {
@@ -1043,7 +1181,7 @@ export class TrackColliderQuery implements GroundQuery {
       this.triNormal[t * 3] = nx;
       this.triNormal[t * 3 + 1] = ny;
       this.triNormal[t * 3 + 2] = nz;
-      keep[t] = ny > 0.2;
+      keep[t] = ny > 0.2 ? 1 : 0;
       if (!keep[t]) continue;
       for (let k = 0; k < 3; k++) {
         minX = Math.min(minX, tri[o + k * 3]);
@@ -1063,16 +1201,12 @@ export class TrackColliderQuery implements GroundQuery {
       // Vertices are welded on a 1 cm grid per layer; the key spans the collider's extent so no two cells share one
       const keyNX = Math.round((maxX - minX) * 100) + 1;
       const keyNZ = Math.round((maxZ - minZ) * 100) + 1;
-      const vNormPool = new Float64Array(this.triangleCount * 9);
       const triVertIdx = new Int32Array(this.triangleCount * 3);
       let poolCount = 0;
       for (let t = 0; t < this.triangleCount; t++) {
         if (!keep[t]) continue;
         const o = t * 9;
         const li = this.triLayer[t];
-        const fnx = this.triNormal[t * 3];
-        const fny = this.triNormal[t * 3 + 1];
-        const fnz = this.triNormal[t * 3 + 2];
         for (let k = 0; k < 3; k++) {
           const vx = Math.round((tri[o + k * 3] - minX) * 100);
           const vz = Math.round((tri[o + k * 3 + 2] - minZ) * 100);
@@ -1083,7 +1217,18 @@ export class TrackColliderQuery implements GroundQuery {
             vertMap.set(key, vi);
           }
           triVertIdx[t * 3 + k] = vi;
-          const po = vi * 3;
+        }
+      }
+      vertMap.clear();
+      // Sized by the welded vertices (about half the triangles), and summed in the same order as before
+      const vNormPool = new Float64Array(poolCount * 3);
+      for (let t = 0; t < this.triangleCount; t++) {
+        if (!keep[t]) continue;
+        const fnx = this.triNormal[t * 3];
+        const fny = this.triNormal[t * 3 + 1];
+        const fnz = this.triNormal[t * 3 + 2];
+        for (let k = 0; k < 3; k++) {
+          const po = triVertIdx[t * 3 + k] * 3;
           vNormPool[po] += fnx;
           vNormPool[po + 1] += fny;
           vNormPool[po + 2] += fnz;
@@ -1602,6 +1747,47 @@ export type RoadFacing = (x: number, z: number, nx: number, nz: number) => boole
 /** Predicate returning true when a generated wall-collider segment (ax, az) -> (bx, bz) should be omitted */
 export type WallSegmentFilter = (ax: number, az: number, bx: number, bz: number) => boolean;
 
+/**
+ * Drawn barriers made walls within part of a circuit only (track data `mesh.barrierAreas`): a mesh drawn round the whole
+ * circuit that the converted circuit gives no collider in one place. Jeddah's concrete walls and TecPro beside its pit
+ * entry and exit, behind its pit wall from the lap, had none (issue #426)
+ */
+export interface DrawnBarrierArea {
+  /** Mesh names, matched as `barrierMeshes` are (a mesh's `name` or its exported `name_chunkN` parts) */
+  meshes: readonly string[];
+  /** The area: a polygon of [x, z] points in the circuit's world (m). A face is a wall when its middle lies inside */
+  within: readonly (readonly [number, number])[];
+}
+
+/** An area's polygon as flat coordinates, with its bounding box: most of a circuit-wide mesh's faces lie outside it */
+interface AreaPolygon {
+  xs: Float64Array;
+  zs: Float64Array;
+  minX: number;
+  minZ: number;
+  maxX: number;
+  maxZ: number;
+}
+
+function areaPolygon(within: DrawnBarrierArea['within']): AreaPolygon {
+  const xs = Float64Array.from(within, (p) => p[0]);
+  const zs = Float64Array.from(within, (p) => p[1]);
+  return { xs, zs, minX: Math.min(...xs), minZ: Math.min(...zs), maxX: Math.max(...xs), maxZ: Math.max(...zs) };
+}
+
+/** Whether (x, z) lies inside one of the polygons (even-odd rule) */
+function insideAreas(x: number, z: number, polys: readonly AreaPolygon[]): boolean {
+  for (const { xs, zs, minX, minZ, maxX, maxZ } of polys) {
+    if (x < minX || x > maxX || z < minZ || z > maxZ) continue;
+    let inside = false;
+    for (let i = 0, j = xs.length - 1; i < xs.length; j = i++) {
+      if (zs[i] > z !== zs[j] > z && x < ((xs[j] - xs[i]) * (z - zs[i])) / (zs[j] - zs[i]) + xs[i]) inside = !inside;
+    }
+    if (inside) return true;
+  }
+  return false;
+}
+
 /** Minimal pit-lane shape needed to clear blocking wall collider segments at entry, exit, lane and boxes */
 export interface PitLaneWallMask {
   readonly px: ArrayLike<number>;
@@ -1745,9 +1931,67 @@ export function pitLaneWallExcluder(pitLane: PitLaneWallMask | null | undefined)
 const DRAWN_BARRIER_MAX_NORMAL_Y = 0.5;
 /**
  * A drawn barrier's face shorter than this (m) is a rounded end or a cap, not a wall: a probe beside a 0.1 m face of
- * Monaco's Armco curls read as a metre past it and threw the car back along the road a metre at a step
+ * Monaco's Armco curls read as a metre past it and threw the car back along the road a metre at a step. Under 0.5 m:
+ * the rail at Rascasse's inner apex is drawn in 0.46-0.48 m faces (issue #404)
  */
-const DRAWN_BARRIER_MIN_FACE_M = 0.5;
+const DRAWN_BARRIER_MIN_FACE_M = 0.45;
+/**
+ * Shorter road-facing faces of a drawn barrier (down to DRAWN_BARRIER_MIN_RUN_FACE_M) still make a wall where they join
+ * end to end into a run at least this long (m), measured corner to corner of the run's box: a rail bent round a tight
+ * corner is drawn in 0.24-0.34 m faces (Monaco's inner rail at Anthony Noghès, issue #404)
+ */
+const DRAWN_BARRIER_MIN_RUN_M = 1;
+/** A drawn face shorter than this (m) is never a wall, in a run or not: the 0.1 m faces of an Armco's rounded end */
+const DRAWN_BARRIER_MIN_RUN_FACE_M = 0.2;
+/** Ends of short drawn faces closer than this (m) are taken as the same point when joining them into runs */
+const DRAWN_BARRIER_JOIN_M = 0.01;
+
+/**
+ * Appends to `out` the segments of `short` (WALL_SEGMENT_STRIDE each) that join end to end into a run whose box spans
+ * at least DRAWN_BARRIER_MIN_RUN_M corner to corner
+ */
+function keepLongRuns(short: readonly number[], out: number[]): void {
+  const n = short.length / WALL_SEGMENT_STRIDE;
+  if (n === 0) return;
+  const parent = new Int32Array(n);
+  for (let i = 0; i < n; i++) parent[i] = i;
+  const root = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  };
+  const byEnd = new Map<string, number>();
+  const join = (i: number, x: number, z: number) => {
+    const key = `${Math.round(x / DRAWN_BARRIER_JOIN_M)},${Math.round(z / DRAWN_BARRIER_JOIN_M)}`;
+    const j = byEnd.get(key);
+    if (j === undefined) byEnd.set(key, i);
+    else parent[root(i)] = root(j);
+  };
+  for (let i = 0; i < n; i++) {
+    const o = i * WALL_SEGMENT_STRIDE;
+    join(i, short[o], short[o + 1]);
+    join(i, short[o + 2], short[o + 3]);
+  }
+  const box = new Map<number, [number, number, number, number]>();
+  for (let i = 0; i < n; i++) {
+    const o = i * WALL_SEGMENT_STRIDE;
+    const r = root(i);
+    const b = box.get(r) ?? [Infinity, Infinity, -Infinity, -Infinity];
+    b[0] = Math.min(b[0], short[o], short[o + 2]);
+    b[1] = Math.min(b[1], short[o + 1], short[o + 3]);
+    b[2] = Math.max(b[2], short[o], short[o + 2]);
+    b[3] = Math.max(b[3], short[o + 1], short[o + 3]);
+    box.set(r, b);
+  }
+  for (let i = 0; i < n; i++) {
+    const b = box.get(root(i))!;
+    if (Math.hypot(b[2] - b[0], b[3] - b[1]) < DRAWN_BARRIER_MIN_RUN_M) continue;
+    const o = i * WALL_SEGMENT_STRIDE;
+    for (let k = 0; k < WALL_SEGMENT_STRIDE; k++) out.push(short[o + k]);
+  }
+}
 
 export class TrackWallQuery implements WallQuery {
   /** The stamps only stop a segment being listed twice in one query: no answer depends on an earlier one */
@@ -1765,8 +2009,9 @@ export class TrackWallQuery implements WallQuery {
   private queryId = 0;
 
   /**
-   * Every node with `userData.collider === 'wall'` (or named `Track_Collider_Wall_*`) under the track root, and the
-   * drawn barriers named in `barrierMeshes` (a mesh `name` or its exported `name_chunkN` parts).
+   * Every node with `userData.collider === 'wall'` (or named `Track_Collider_Wall_*`) under the track root, the
+   * drawn barriers named in `barrierMeshes` (a mesh `name` or its exported `name_chunkN` parts), and those named in
+   * `barrierAreas` within their areas.
    * `excludeSegment`, when provided, omits generated wall-collider segments that match (e.g. pit-lane entry/exit
    * return panels) while keeping drawn barriers untouched.
    */
@@ -1774,20 +2019,43 @@ export class TrackWallQuery implements WallQuery {
     root: THREE.Object3D,
     barrierMeshes: readonly string[] = [],
     facesRoad?: RoadFacing,
-    excludeSegment?: WallSegmentFilter
+    excludeSegment?: WallSegmentFilter,
+    barrierAreas: readonly DrawnBarrierArea[] = []
   ): TrackWallQuery {
     root.updateMatrixWorld(true);
     const walls: THREE.Object3D[] = [];
     const drawn = new Set<THREE.Object3D>();
-    const barrier = (name: string) => barrierMeshes.some((b) => name === b || (name.startsWith(`${b}_chunk`) && /^\d+$/.test(name.slice(b.length + 6))));
+    const within = new Map<THREE.Object3D, DrawnBarrierArea['within'][]>();
+    const named = (names: readonly string[], name: string) =>
+      names.some((b) => name === b || (name.startsWith(`${b}_chunk`) && /^\d+$/.test(name.slice(b.length + 6))));
+    const areaBoxes = barrierAreas.map((a) => {
+      const xs = a.within.map((p) => p[0]);
+      const zs = a.within.map((p) => p[1]);
+      return { minX: Math.min(...xs), minZ: Math.min(...zs), maxX: Math.max(...xs), maxZ: Math.max(...zs) };
+    });
+    const box = new THREE.Box3();
     root.traverse((obj) => {
       if (obj.userData?.collider === 'wall' || obj.name.startsWith('Track_Collider_Wall')) walls.push(obj);
-      else if (barrierMeshes.length && obj instanceof THREE.Mesh && barrier(obj.name)) {
+      else if ((barrierMeshes.length || barrierAreas.length) && obj instanceof THREE.Mesh) {
+        // A mesh named whole is a wall everywhere; else only within the areas that name it and that its box meets
+        const whole = named(barrierMeshes, obj.name);
+        let areas: DrawnBarrierArea['within'][] = [];
+        if (!whole && barrierAreas.some((a) => named(a.meshes, obj.name))) {
+          box.setFromObject(obj);
+          areas = barrierAreas
+            .filter((a, i) => {
+              const b = areaBoxes[i];
+              return named(a.meshes, obj.name) && box.min.x <= b.maxX && box.max.x >= b.minX && box.min.z <= b.maxZ && box.max.z >= b.minZ;
+            })
+            .map((a) => a.within);
+        }
+        if (!whole && !areas.length) return;
         walls.push(obj);
         drawn.add(obj);
+        if (areas.length) within.set(obj, areas);
       }
     });
-    return new TrackWallQuery(walls, { drawn, facesRoad, excludeSegment });
+    return new TrackWallQuery(walls, { drawn, facesRoad, excludeSegment, within });
   }
 
   /** The walls rebuilt from their data (`toBuffers`), e.g. in a worker */
@@ -1802,12 +2070,18 @@ export class TrackWallQuery implements WallQuery {
 
   /**
    * `drawn`: barriers drawn for the eye, not built as colliders. A solid one (a rail with a back, a top and end caps)
-   * keeps only its upright faces at least DRAWN_BARRIER_MIN_FACE_M long, and of those (with `facesRoad`) the ones
-   * facing the road, as a collider wall is built: one face, along the road
+   * keeps only its upright faces at least DRAWN_BARRIER_MIN_FACE_M long (or at least DRAWN_BARRIER_MIN_RUN_FACE_M in a
+   * run at least DRAWN_BARRIER_MIN_RUN_M long), and of those (with `facesRoad`) the ones facing the road, as a collider wall is
+   * built: one face, along the road. `within`: a drawn barrier's areas, where it has any: its faces outside them are no wall
    */
   constructor(
     objects: THREE.Object3D[] | TrackWallBuffers,
-    drawnBarriers?: { drawn: ReadonlySet<THREE.Object3D>; facesRoad?: RoadFacing; excludeSegment?: WallSegmentFilter }
+    drawnBarriers?: {
+      drawn: ReadonlySet<THREE.Object3D>;
+      facesRoad?: RoadFacing;
+      excludeSegment?: WallSegmentFilter;
+      within?: ReadonlyMap<THREE.Object3D, readonly DrawnBarrierArea['within'][]>;
+    }
   ) {
     if (!Array.isArray(objects)) {
       this.segments = objects.segments;
@@ -1823,12 +2097,16 @@ export class TrackWallQuery implements WallQuery {
     }
     const segs: number[] = [];
     const seen = new Set<string>();
+    /** Drawn barriers' road-facing faces under DRAWN_BARRIER_MIN_FACE_M: walls only where they join into a long run */
+    const shortSegs: number[] = [];
     const p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     const e1 = new THREE.Vector3();
     const e2 = new THREE.Vector3();
     for (const obj of objects) {
       obj.updateWorldMatrix(true, true);
       const drawn = drawnBarriers?.drawn.has(obj) === true;
+      const within = drawn ? drawnBarriers?.within?.get(obj) : undefined;
+      const areas = within?.map(areaPolygon);
       obj.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
         const geom = o.geometry as THREE.BufferGeometry;
@@ -1839,11 +2117,14 @@ export class TrackWallQuery implements WallQuery {
         for (let i = 0; i + 2 < n; i += 3) {
           for (let k = 0; k < 3; k++) p[k].fromBufferAttribute(pos, index ? index.getX(i + k) : i + k).applyMatrix4(o.matrixWorld);
           if (drawn) {
+            const cx = (p[0].x + p[1].x + p[2].x) / 3;
+            const cz = (p[0].z + p[1].z + p[2].z) / 3;
+            if (areas && !insideAreas(cx, cz, areas)) continue;
             e1.subVectors(p[1], p[0]).cross(e2.subVectors(p[2], p[0]));
             const len = e1.length();
             if (!(len > 0) || Math.abs(e1.y) / len > DRAWN_BARRIER_MAX_NORMAL_Y) continue;
             const facing = drawnBarriers?.facesRoad;
-            if (facing && !facing((p[0].x + p[1].x + p[2].x) / 3, (p[0].z + p[1].z + p[2].z) / 3, e1.x / len, e1.z / len)) continue;
+            if (facing && !facing(cx, cz, e1.x / len, e1.z / len)) continue;
           }
           let best = -1;
           let ia = 0;
@@ -1860,7 +2141,8 @@ export class TrackWallQuery implements WallQuery {
               ib = v;
             }
           }
-          if (best < (drawn ? DRAWN_BARRIER_MIN_FACE_M : 0.05)) continue;
+          if (best < (drawn ? DRAWN_BARRIER_MIN_RUN_FACE_M : 0.05)) continue;
+          const short = drawn && best < DRAWN_BARRIER_MIN_FACE_M;
           const a = p[ia];
           const b = p[ib];
           const yMin = Math.min(p[0].y, p[1].y, p[2].y);
@@ -1872,10 +2154,11 @@ export class TrackWallQuery implements WallQuery {
           const key = `${Math.round(s.x * 50)},${Math.round(s.z * 50)},${Math.round(e.x * 50)},${Math.round(e.z * 50)}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          segs.push(s.x, s.z, e.x, e.z, yMin, yMax);
+          (short ? shortSegs : segs).push(s.x, s.z, e.x, e.z, yMin, yMax);
         }
       });
     }
+    keepLongRuns(shortSegs, segs);
     this.segments = Float32Array.from(segs);
     this.segmentCount = segs.length / WALL_SEGMENT_STRIDE;
     this.stamp = new Uint32Array(this.segmentCount);

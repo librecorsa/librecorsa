@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "use-intl/react";
 import { isVehicleModelId, type TurnMetadata, type VehicleModelId } from "@/types/f1";
-import { boardChoiceOf, boardChoiceOfLap, boardChoices, type LapRecording, type LeaderboardEntry } from "@/lib/sim/lap-types";
+import { boardChoiceOf, boardChoiceOfLap, boardChoices, lapModCar, type LapRecording, type LeaderboardEntry } from "@/lib/sim/lap-types";
 import type { SessionLapEntry } from "@/lib/sim/lap-analysis";
 import { LapTelemetryView } from "./LapTelemetryView";
 import { boardLabel } from "@/lib/net/leaderboard";
@@ -33,6 +33,11 @@ export interface LeaderboardPanelProps {
   /** Every circuit the online board's picker offers, in order (the loaded one is put first) */
   circuits?: readonly { id: string; label: string }[];
   vehicleLabel: (id: string) => string;
+  /**
+   * The name a mod car's saved bests are listed under (lap-types.ts `lapModCar`: its id, on `vehicle`); without it they
+   * go by their vehicle model's name
+   */
+  modCarLabel?: (modCar: string, vehicle: VehicleModelId) => string;
   /** A car's short name and class colour, for the rows of the all-cars board */
   carTag?: (vehicle: VehicleModelId) => BoardCarTag;
   /** This car's best laps on this circuit, saved in this browser */
@@ -60,6 +65,8 @@ export interface LeaderboardPanelProps {
   boardVersion?: number;
   /** The car being driven: the online board's "My car" */
   vehicle?: string;
+  /** The mod car being driven on `vehicle` (lap-types.ts `lapModCar`), null for the game's own: a lap's setup is offered to its own car only */
+  modCar?: string | null;
   /** The player's name, to mark their row */
   driverName?: string;
   onRaceGhost?: (entry: LeaderboardEntry) => void;
@@ -69,7 +76,7 @@ export interface LeaderboardPanelProps {
   setupNotice?: { text: string; undo?: () => void } | null;
   onDismissSetupNotice?: () => void;
   /** Whether a saved best is on its online board (leaderboard.ts `boardStatusOf`); null for a lap that can't go on one */
-  boardStatus?: (entry: LeaderboardEntry) => { posted: true } | { posted: false; error: string | null } | null;
+  boardStatus?: (entry: LeaderboardEntry) => { posted: true } | { posted: false; error: string | null; offBoards?: true } | null;
   /** Posts a saved best that isn't on its online board; resolves with the board's answer */
   onPostLap?: (entry: LeaderboardEntry) => Promise<{ ok: boolean; error?: string }>;
   onImportGhost?: (file: File) => void;
@@ -85,6 +92,14 @@ export interface LeaderboardPanelProps {
 }
 
 const ALL_CARS = "all";
+/**
+ * The car a saved best is listed under: its vehicle model, with its mod car's id after when it was driven in one
+ * (lap-types.ts `lapModCar`), so a mod car's laps are never listed as its vehicle model's own car's
+ */
+const carOf = (e: LeaderboardEntry): string => {
+  const mod = lapModCar(e);
+  return mod ? `${e.vehicle}|${mod}` : e.vehicle;
+};
 const NEUTRAL_TAG = (vehicle: VehicleModelId): BoardCarTag => ({ label: vehicle, color: "slate" });
 
 /**
@@ -108,6 +123,7 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
   trackNameOf,
   circuits: circuitList,
   vehicleLabel,
+  modCarLabel,
   carTag = NEUTRAL_TAG,
   local,
   sessionLaps,
@@ -120,6 +136,7 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
   remoteStatus = "off",
   boardVersion = 0,
   vehicle,
+  modCar = null,
   driverName = "",
   onRaceGhost,
   onApplySetup,
@@ -204,6 +221,11 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
   const older = !choice.current;
   const allPool = allLocal ?? local;
   const nameOf = (id: string) => (id === here ? trackName : (trackNameOf?.(id) ?? id));
+  /** A saved best's car name: its mod car's when it was driven in one */
+  const carLabelOf = (e: LeaderboardEntry): string => {
+    const mod = lapModCar(e);
+    return mod && modCarLabel ? modCarLabel(mod, e.vehicle) : vehicleLabel(e.vehicle);
+  };
 
   /** Circuits with laps saved here, of any physics version (the picker without an online board) */
   const localCircuits = useMemo(() => {
@@ -227,17 +249,20 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
   /** The saved bests on this circuit and board: a lap time is only compared with laps on the same physics and circuit */
   const onCircuit = useMemo(() => allPool.filter((e) => e.trackId === circuit && boardOfLap(e) === choice.id), [allPool, circuit, choice.id]);
   const cars = useMemo(() => {
-    const ids: string[] = [...new Set(onCircuit.map((e) => e.vehicle))];
-    return [
-      { id: ALL_CARS, label: tx("allCars"), count: onCircuit.length },
-      ...ids.map((id) => ({ id, label: vehicleLabel(id), count: onCircuit.filter((e) => e.vehicle === id).length })),
-    ];
-  }, [onCircuit, vehicleLabel, tx]);
+    const byCar = new Map<string, { label: string; count: number }>();
+    for (const e of onCircuit) {
+      const id = carOf(e);
+      const seen = byCar.get(id);
+      if (seen) seen.count++;
+      else byCar.set(id, { label: carLabelOf(e), count: 1 });
+    }
+    return [{ id: ALL_CARS, label: tx("allCars"), count: onCircuit.length }, ...[...byCar].map(([id, c]) => ({ id, ...c }))];
+  }, [onCircuit, vehicleLabel, modCarLabel, tx]); // eslint-disable-line react-hooks/exhaustive-deps
   const carShown = cars.some((c) => c.id === car) ? car : ALL_CARS;
 
   // Fastest first, whatever order the caller passed
   const rows = useMemo(
-    () => onCircuit.filter((e) => carShown === ALL_CARS || e.vehicle === carShown).sort((a, b) => a.lapTimeMs - b.lapTimeMs),
+    () => onCircuit.filter((e) => carShown === ALL_CARS || carOf(e) === carShown).sort((a, b) => a.lapTimeMs - b.lapTimeMs),
     [onCircuit, carShown],
   );
   const bestSector = [0, 1, 2].map((i) => {
@@ -265,26 +290,28 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
     // A best that never made its online board says so, and why its last upload failed, with a button to send it
     const status = remoteEnabled && boardStatus ? boardStatus(e) : null;
     const id = `${e.trackId}|${e.vehicle}|${e.recordedAt}`;
-    const unposted = status && !status.posted ? { error: status.error ?? postErrors[id] ?? null } : null;
+    const unposted = status && !status.posted ? { error: status.error ?? postErrors[id] ?? null, offBoards: status.offBoards === true } : null;
     const sending = posting.has(id);
     const ghost =
       Boolean(onRaceGhost) && e.trackId === here ? (
-        <RaceGhost label={tx("raceGhost", { car: vehicleLabel(e.vehicle) })} title={tx("raceGhostTitle")} onClick={() => onRaceGhost?.(e)} />
+        <RaceGhost label={tx("raceGhost", { car: carLabelOf(e) })} title={tx("raceGhostTitle")} onClick={() => onRaceGhost?.(e)} />
       ) : null;
+    // A setup goes on the car it was driven in only: a mod car's never on its vehicle model's own car, nor the other way round
     const setupBtn =
-      onApplySetup && (e.hasSetup || e.setup) && (!vehicle || e.vehicle === vehicle) ? (
+      onApplySetup && (e.hasSetup || e.setup) && (!vehicle || (e.vehicle === vehicle && lapModCar(e) === modCar)) ? (
         <IconButton
           size="sm"
           variant="secondary"
           icon={<Icon name="garage" />}
-          aria-label={tx("applySetup", { car: vehicleLabel(e.vehicle) })}
+          aria-label={tx("applySetup", { car: carLabelOf(e) })}
           title={tx("applySetupTitle")}
           onClick={() => void onApplySetup(e)}
         />
       ) : null;
     // Worded where the list has room, an icon in a narrow one (a phone), where the ghost button must still fit
+    // A lap that can never go up (a hard barrier hit) only says why
     const post =
-      unposted && onPostLap ? (
+      unposted && !unposted.offBoards && onPostLap ? (
         <>
           <span className="hidden @lg:inline-flex">
             <Button size="sm" variant="secondary" loading={sending} disabled={sending} onClick={() => postLap(e, id)}>
@@ -308,7 +335,7 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
     return {
       key: `${e.trackId}-${e.vehicle}-${e.recordedAt}-${i}`,
       rank: i + 1,
-      title: vehicleLabel(e.vehicle),
+      title: carLabelOf(e),
       meta: e.conditions ? (
         <LapConditionBadges assists={e.conditions.assists} realism={e.conditions.realism} surface={e.conditions.surface} />
       ) : undefined,

@@ -10,16 +10,22 @@ import { PAD_BRAKE_BUTTON, PAD_PEDAL_LABELS, PAD_THROTTLE_BUTTON, pedalSourceTex
 const toX = (x: number) => 80 + x * 70;
 const toY = (y: number) => 50 - y * 40;
 
-/** Stick curve preview with a live dot at the stick's position (read every frame, no re-render) */
-export const StickCurve: React.FC<{ deadzone: number; outerDeadzone: number; linearity: number }> = ({
+/**
+ * Stick curve preview with a live dot at the stick's position (read every frame, no re-render); `axis`: the steering
+ * stick's x axis (0, the left stick's, by default)
+ */
+export const StickCurve: React.FC<{ deadzone: number; outerDeadzone: number; linearity: number; axis?: number }> = ({
   deadzone,
   outerDeadzone,
   linearity,
+  axis = 0,
 }) => {
   const tx = useTranslations("setup.tuning");
   const dotRef = useRef<SVGCircleElement>(null);
   const shape = useRef({ deadzone, outerDeadzone, linearity });
   shape.current = { deadzone, outerDeadzone, linearity };
+  const axisRef = useRef(axis);
+  axisRef.current = axis;
 
   useEffect(() => {
     let raf = 0;
@@ -33,7 +39,7 @@ export const StickCurve: React.FC<{ deadzone: number; outerDeadzone: number; lin
         return;
       }
       const s = shape.current;
-      const x = pad.axes[0] ?? 0;
+      const x = pad.axes[axisRef.current] ?? 0;
       const y = shapeStick(x, s.deadzone, s.outerDeadzone, s.linearity);
       dot.setAttribute("cx", String(toX(x)));
       dot.setAttribute("cy", String(toY(y)));

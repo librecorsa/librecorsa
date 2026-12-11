@@ -14,9 +14,18 @@ import type { TelemetryData, VehicleModelId } from '@/types/f1';
 const GT_MODELS: ReadonlySet<string> = new Set<VehicleModelId>([
   'amg-gt3',
   'bmw-m6-gt3',
+  'mx5-gt4',
+  'aston-vantage-gte',
+  'porsche-911-rsr',
+  'ferrari-488-gte',
+  'nissan-gtr-gt1',
   'liana',
   'mtr-496r',
   'zonda-c12r',
+  'ligier-jsp4',
+  'audi-r8-hit',
+  'oreca-07',
+  'vanwall-680',
   'lc-lmdh',
   'nissan-r33-jgtc',
   'nissan-r32-jtcc',
@@ -25,6 +34,7 @@ const GT_MODELS: ReadonlySet<string> = new Set<VehicleModelId>([
   'chaparral-2d',
   'chaparral-2d-67',
   'porsche-934-rsr',
+  'copa-montana',
 ]);
 
 /** Squeal pitch factor per wheel (FL, FR, RL, RR): the larger front discs ring a little lower */

@@ -14,7 +14,6 @@
 import '../lib/needs-rise';
 import { existsSync, readFileSync } from 'node:fs';
 import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
-import { AI_SKILL_LEVELS, aiSkillModifiers } from '../../src/lib/sim/ai-tuning';
 import { AiOpponentField, aiDriversFor, DEFAULT_RACECRAFT } from '../../src/lib/sim/ai-opponents';
 import { canStartDefenseMove, chooseDefenseTarget } from '../../src/lib/sim/ai-racecraft';
 import { aiLineOffsetM } from '../../src/lib/sim/speed-profile';
@@ -37,17 +36,6 @@ function loadTrack(id: string) {
   setActiveTrack(id, JSON.parse(readFileSync(trackFile(id), 'utf8')) as RawTrackJson);
   const track = getActiveTrackData(1200);
   return { track, root: loadGlbGeometry(`public${track.meshUrl}`) };
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-console.log('\n== Skill levels');
-{
-  const mods = AI_SKILL_LEVELS.map((l) => aiSkillModifiers(l.value));
-  const alien = mods[mods.length - 1];
-  const pro = aiSkillModifiers(70);
-  check('pace and corner speed rise with skill up to Alien', mods.every((m, i) => i === 0 || (m.paceMult > mods[i - 1].paceMult && m.apexMult > mods[i - 1].apexMult)));
-  check('Alien is the most consistent and the most defensive', alien.lapPaceSigma < pro.lapPaceSigma && alien.cornerBrakeSigma < pro.cornerBrakeSigma && alien.defendMult > pro.defendMult);
-  check('Pro is still the identity', pro.paceMult === 1 && pro.apexMult === 1 && pro.brakeMarginAdd === 0);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

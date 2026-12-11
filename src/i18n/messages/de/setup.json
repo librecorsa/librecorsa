@@ -14,6 +14,8 @@
     "controllerDetail": "Standard-Gamepad mit Lenkhilfe",
     "wheel": "Lenkrad",
     "wheelDetail": "1:1 kalibriertes Lenkrad und Pedale",
+    "tiltAuto": "Neigung, Auto-Pedale",
+    "tiltAutoDetail": "Neigen zum Lenken. Das Auto gibt Gas und bremst für dich",
     "touch": "Touch",
     "touchDetail": "Lenkung und Pedale auf dem Bildschirm",
     "tilt": "Neigung",
@@ -51,12 +53,16 @@
     "descriptionStick": "Rechter Stick oben Gas, unten Bremse, linker Stick lenkt",
     "descriptionTriggers": "Rechter Trigger Gas, linker Trigger Bremse, linker Stick lenkt",
     "descriptionCustom": "Linker Stick lenkt",
+    "descriptionStickRight": "Linker Stick oben Gas, unten Bremse, rechter Stick lenkt",
+    "descriptionTriggersRight": "Rechter Trigger Gas, linker Trigger Bremse, rechter Stick lenkt",
+    "descriptionCustomRight": "Rechter Stick lenkt",
     "noGearUp": "Hochschalten hat keine Taste, daher kann das Schaltgetriebe nicht schalten. Wähle ein Layout oder belege es unten",
     "noGearDown": "Runterschalten hat keine Taste, daher kann das Schaltgetriebe nicht schalten. Wähle ein Layout oder belege es unten",
     "noGears": "Hochschalten und Runterschalten haben keine Taste, daher kann das Schaltgetriebe nicht schalten. Wähle ein Layout oder belege sie unten",
     "layout": "Tastenlayout",
     "customLayout": "Eigenes Layout",
     "layoutStickPedals": "Pedale auf rechtem Stick, {up} / {down} schalten",
+    "layoutLeftStickPedals": "Pedale auf linkem Stick, {up} / {down} schalten",
     "layoutTriggerPedals": "{up} / {down} schalten, {boost} Boost",
     "stickClick": "{button} löst weiterhin {action} aus: Ein fester Druck auf den Stick kann diese Taste auslösen",
     "pedals": "Pedale",
@@ -64,6 +70,7 @@
     "triggersDetail": "{throttle} Gas, {brake} Bremse",
     "rightStick": "Rechter Stick",
     "rightStickDetail": "Oben Gas, unten Bremse; {throttle} und {brake} frei belegbar",
+    "leftStick": "Linker Stick",
     "pressFor": "Drücke eine Taste für {action}",
     "boundAria": "{action}: {button}. Ändern",
     "unboundAria": "{action}: nicht belegt. Ändern",
@@ -79,6 +86,7 @@
     "remove": "Entfernen",
     "refused": "{button} ist {pedal, select, throttle {das Gas} brake {die Bremse} other {die Kupplung}}. Drücke eine andere Taste",
     "refusedTriggers": "{button} ist {pedal, select, throttle {das Gas} brake {die Bremse} other {die Kupplung}}. Drücke eine andere Taste oder lege die Pedale auf den rechten Stick",
+    "refusedTriggersLeft": "{button} ist {pedal, select, throttle {das Gas} brake {die Bremse} other {die Kupplung}}. Drücke eine andere Taste oder lege die Pedale auf den linken Stick",
     "capturing": "Drücke eine Controller-Taste. Esc bricht ab; endet nach {seconds} s",
     "hint": "Wähle einen Slot, dann die gewünschte Taste. Hochschalten und Runterschalten zusammen wählen den Leerlauf.",
     "buttonMap": "Tastenbelegung",
@@ -216,6 +224,10 @@
     "recentreHint": "Touchpad-Taste beim Fahren (halten, um die Lenkung zu pausieren)",
     "recentreButton": "Neu zentrieren"
   },
+  "phoneTilt": {
+    "title": "Smartphone-Neigung",
+    "description": "Der Bewegungssensor des Smartphones lenkt, während du mit dem Controller fährst, mit denselben Neigungseinstellungen wie die Touch-Steuerung."
+  },
   "calibration": {
     "steer": {
       "rest": "Halte das Lenkrad geradeaus, dann drücke Weiter.",
@@ -232,6 +244,10 @@
     "clutch": {
       "rest": "Nimm den Fuß von der Kupplung, dann drücke Weiter.",
       "act": "Tritt die Kupplung ganz durch, dann lass sie los."
+    },
+    "handbrake": {
+      "rest": "Lass die Handbremse los, dann drücke Weiter.",
+      "act": "Zieh die Handbremse ganz an, dann lass sie los."
     },
     "continue": "Weiter",
     "save": "Speichern",
@@ -285,6 +301,9 @@
     "clutch": "Kupplung",
     "clutchMeter": "Kupplung",
     "clutchOptional": "Optionales Kupplungspedal",
+    "handbrake": "Handbremse",
+    "handbrakeMeter": "Handbremse",
+    "handbrakeOptional": "Optionale Handbremse auf einer Achse. Eine Handbremsen-Taste legst du unter Tasten fest",
     "remove": "Entfernen"
   },
   "wheelButtons": {

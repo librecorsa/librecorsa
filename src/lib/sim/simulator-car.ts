@@ -70,9 +70,29 @@ export interface TyreVisualState {
    */
   contactInCar?: { x: number; y: number; z: number };
   /**
+   * The wheel's hub (axle centre) in the car frame (m), from the physics' own unsprung hub: x and z at the corner's
+   * mounting point, y the hub's height over that point (its world height difference over the car's up, as
+   * `contactInCar`). The hub rides on the tyre's spring and damper, so it moves as the physics moves it: the player's
+   * rig seats the drawn wheel here (`corner-rig.ts`) instead of on a road probe under the drawn corner. Absent (the
+   * classic engine, a replayed, remote or online car): the rigs seat the wheel on the road under it.
+   */
+  hubInCar?: { x: number; y: number; z: number };
+  /**
+   * How fast `hubInCar.y` changes as the car is drawn carried forward by its velocity (m/s): the hub's vertical
+   * velocity less the car's. A pose carried `t` seconds on from the state draws the hub `hubRateInCarMs · t` higher.
+   */
+  hubRateInCarMs?: number;
+  /**
+   * The wheel's own integrated spin angle (rad) and angular velocity (rad/s) from its physics wheel `omega`.
+   * Allows a locked front wheel under braking to freeze dead still (both spin and rim blur) while the rear axle keeps turning.
+   */
+  spinRad?: number;
+  spinVelRadS?: number;
+  /**
    * The tyre stands on the road: its contact is the road under it, and the rigs seat it on the car's ground under
    * the model's own corner (`seatCorner`). False for a rigid-body tyre off the ground, which hangs at `contactInCar`.
-   * The LC26 draws no wheel travel (its body moves on the rig, its wheels stay on the road), so its tyres always do.
+   * The classic engine draws no wheel travel (its body moves on the rig, its wheels stay on the road), so its tyres
+   * always do.
    */
   onRoad: boolean;
 }
@@ -172,6 +192,11 @@ export interface SimulatorCar {
    */
   aiPlayerGap?(gapM: number): void;
   /**
+   * Explicit 3-tier AI physics LOD set by the race field each tick (`1`: near 2-substep rigid-body, `2`: mid
+   * 1-substep rigid-body + decimated autopilot, `3`: far plan-guided kinematic rail with zero collider queries).
+   */
+  aiPhysicsLod?(tier: 1 | 2 | 3): void;
+  /**
    * A plan's level-ground top speed is no limit to this car: in a tow it runs past it, held by its own drag (the race
    * field sets it unless the driver is told to lift, under a yellow or a blue flag)
    */
@@ -205,6 +230,8 @@ export interface SimulatorCar {
   tireCompound: TireCompound;
   /** The compounds the car's data fills, softest first (a super soft only where it has one); absent: the usual five */
   readonly tyreCompounds?: readonly TireCompound[];
+  /** A compound that is a qualifying tyre, which an AI car neither starts a race on nor fits at a stop; absent: none */
+  readonly qualifyingCompound?: TireCompound;
 
   /** Advance by a render frame */
   step(dtSeconds: number, inputs: Partial<ControlInputs>): unknown;
@@ -283,6 +310,14 @@ export interface SimulatorCar {
   setWeatherSample?(sample: import('./weather').WeatherContactSample): void;
   /** Simulation realism level's switches (tyre wear, temperature grip, fuel use, wet severity) */
   setSimRealism?(flags: import('./sim-realism').SimRealismFlags): void;
+  /**
+   * A race's fuel (the race rule Fuel use, race-fuel.ts): the race's load goes in at the grid and is burnt from there,
+   * whatever the realism says. Null: the garage's load back in, burning none (the session left the race). A placement
+   * (`resetToStartGrid`) puts the garage's load back too
+   */
+  setRaceFuel?(load: import('./race-fuel').RaceFuelLoad | null): void;
+  /** One lap's fuel of this car on an AI plan at the fastest AI pace, measured on a copy of it (race-fuel.ts) */
+  raceFuelLap?(plan: import('./ai/drive-plan').AiDrivePlan): import('./race-fuel').RaceFuelLap | null;
   /** A time trial is driven (true) or practice (false): a 2026 F1 car's energy allowances (qualifying's or practice's) */
   setEnergySession?(timeTrial: boolean): void;
   /** An AI car that fits the tyres the weather calls for (`TrackEnvironment` swaps them) */

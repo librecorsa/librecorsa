@@ -9,7 +9,6 @@
     "raceLap": "اللفة {lap}",
     "raceLapOfTotal": "اللفة {lap}/{total}",
     "raceLaps": "{laps} لفات",
-    "best": "الأفضل",
     "tyres": "الإطارات",
     "tyre": "{corner}: {temp}، النقشة المتبقية {tread}%"
   },
@@ -139,7 +138,9 @@
   "raceVision": {
     "classField": "الجميع",
     "classRoad": "طرقية",
+    "classHypercar": "هايبركار",
     "classProto": "نموذجية",
+    "classStock": "ستوك",
     "classClassic": "كلاسيكية",
     "classFormula": "فورمولا",
     "standings": "الترتيب",

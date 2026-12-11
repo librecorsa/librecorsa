@@ -3,7 +3,7 @@ import { SITE_NAME } from "@/lib/site";
 import { PublicStats } from "./PublicStats";
 
 const DESCRIPTION =
-  "Live and 30-day public stats for LibreCorsa: hours and laps driven, popular circuits and cars, input devices, assists, weekly challenges and open races.";
+  "Live and 30-day public stats for LibreCorsa: hours and laps driven, popular circuits and cars, inputs, assists, weekly challenges, and open races.";
 
 const SHARE_IMAGE = {
   url: "/opengraph-image.jpg",

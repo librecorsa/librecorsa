@@ -9,16 +9,29 @@
 import type { VehicleModelId } from '@/types/f1';
 import { startTypeForClass, vehicleClassOf } from '@/lib/net/wire';
 import type { RaceSetup } from './race-setup';
+import { isRaceMinutes } from './race-length';
 
-/** The rows the weekly challenge's race fixes, whatever the player's own race setup says */
-export type WeeklyRaceTerms = Pick<RaceSetup, 'laps' | 'startMode' | 'damage'>;
+/** The rows a scheduled race fixes, whatever the player's own race setup says */
+export type WeeklyRaceTerms = Pick<RaceSetup, 'laps' | 'length' | 'startMode' | 'damage' | 'pitStops' | 'fuelUse'> & Partial<Pick<RaceSetup, 'minutes'>>;
 
 /**
- * The weekly challenge's race: the week's distance, the start its car's class has online (rolling for a GT3 or a
- * prototype, standing for the rest), and no damage, as in an open race with other drivers (their cars take none)
+ * A scheduled race against the AI (the weekly challenge's race, or any scheduled race nobody else entered): its
+ * distance (its laps, or a long race's time, race-length.ts), the start its car's class has online (rolling for a GT3
+ * or a prototype, standing for the rest), no damage, as in an open race with other drivers (their cars take none),
+ * no stop required: an open race asks for none (the long race's stops are free, drive-session.ts), and the fixed fuel
+ * loads of an open race (race-fuel.ts)
  */
-export function weeklyRaceTerms(race: { laps: number; vehicle: VehicleModelId }): WeeklyRaceTerms {
-  return { laps: race.laps, startMode: startTypeForClass(vehicleClassOf(race.vehicle)), damage: 'off' };
+export function weeklyRaceTerms(race: { laps: number; raceMinutes?: number; vehicle: VehicleModelId }): WeeklyRaceTerms {
+  const timed = isRaceMinutes(race.raceMinutes);
+  return {
+    laps: race.laps,
+    length: timed ? 'time' : 'laps',
+    ...(timed ? { minutes: race.raceMinutes } : {}),
+    startMode: startTypeForClass(vehicleClassOf(race.vehicle)),
+    damage: 'off',
+    pitStops: 0,
+    fuelUse: false,
+  };
 }
 
 /**

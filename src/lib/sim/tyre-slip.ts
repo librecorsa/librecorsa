@@ -146,14 +146,30 @@ export function axleSlipFromTelemetry(t: AxleSlipTelemetry, out: AxleSlipSample 
 }
 
 /**
- * Normalised slip the driven tyres may carry under power before it counts as wheelspin, by speed (km/h). `strength`
- * (0..1) is the keyboard pedal help's: stronger help backs off earlier.
+ * Normalised slip the driven tyres may carry under power before the throttle trigger cue counts it as wheelspin,
+ * by speed (km/h). `strength` (0..1) shifts the threshold earlier.
  */
 export const throttleSlipAllowance = (speedKmh: number, strength = 0.5) =>
   lerp(0.25, 0.35, clamp01((speedKmh - 40) / 120)) + (0.5 - clamp01(strength)) * 0.4;
 
 /**
- * Normalised slip added to the tyres' before the brakes count as at their limit: the brake pedal help and the brake
- * trigger cue back off from (slip + this) = 1, so ahead of the peak. `strength` (0..1) is the pedal help's.
+ * Normalised slip added to the tyres' before the brake trigger cue counts them at their limit: cues build toward
+ * (slip + this) = 1, ahead of the peak. `strength` (0..1) shifts the threshold earlier.
  */
 export const brakeSlipMargin = (strength = 0.5) => lerp(-0.05, 0.35, clamp01(strength));
+
+/**
+ * Conservative braking slip margin for `KeyboardPedalAssist`: added to `totalNdSlip` before the brake key eases off
+ * past 1. Always strictly positive even at `strength = 0` (`[0.22, 0.42]`), so a held brake key backs off ahead of
+ * peak braking grip rather than tracking the threshold like a closed-loop ABS.
+ */
+export const keyboardBrakeSlipMargin = (strength = 0.5) => lerp(0.22, 0.42, clamp01(strength));
+
+/**
+ * Conservative driven-tyre slip allowance for `KeyboardPedalAssist`: subtracted from `drivenNdSlip` before the
+ * throttle key eases off past 1, by speed (km/h). Stays near or below peak rear slip at default/higher strength
+ * (`[-0.19, +0.12]` across speed and strength) so holding the throttle key prevents spins smoothly without matching
+ * skilled manual throttle modulation.
+ */
+export const keyboardThrottleSlipAllowance = (speedKmh: number, strength = 0.5) =>
+  lerp(0.05, 0.12, clamp01((speedKmh - 40) / 120)) - clamp01(strength) * 0.24;

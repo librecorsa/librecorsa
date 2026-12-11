@@ -14,6 +14,8 @@
     "controllerDetail": "Gamepad standar dengan bantuan kemudi",
     "wheel": "Setir",
     "wheelDetail": "Setir dan pedal terkalibrasi 1:1",
+    "tiltAuto": "Miring, pedal auto",
+    "tiltAutoDetail": "Miringkan untuk berbelok. Mobil mengegas dan mengerem untukmu",
     "touch": "Sentuh",
     "touchDetail": "Kemudi dan pedal di layar",
     "tilt": "Miring",
@@ -51,12 +53,16 @@
     "descriptionStick": "Stik kanan atas untuk gas, bawah untuk rem, stik kiri untuk belok",
     "descriptionTriggers": "Pemicu kanan untuk gas, pemicu kiri untuk rem, stik kiri untuk belok",
     "descriptionCustom": "Stik kiri untuk belok",
+    "descriptionStickRight": "Stik kiri atas untuk gas, bawah untuk rem, stik kanan untuk belok",
+    "descriptionTriggersRight": "Pemicu kanan untuk gas, pemicu kiri untuk rem, stik kanan untuk belok",
+    "descriptionCustomRight": "Stik kanan untuk belok",
     "noGearUp": "Naik gigi belum memiliki tombol, jadi transmisi manual tidak bisa berpindah. Pilih tata letak, atau atur di bawah",
     "noGearDown": "Turun gigi belum memiliki tombol, jadi transmisi manual tidak bisa berpindah. Pilih tata letak, atau atur di bawah",
     "noGears": "Naik gigi dan turun gigi belum memiliki tombol, jadi transmisi manual tidak bisa berpindah. Pilih tata letak, atau atur di bawah",
     "layout": "Tata letak tombol",
     "customLayout": "Tata letak kustom",
     "layoutStickPedals": "Pedal di stik kanan, gigi {up} / {down}",
+    "layoutLeftStickPedals": "Pedal di stik kiri, gigi {up} / {down}",
     "layoutTriggerPedals": "Gigi {up} / {down}, boost {boost}",
     "stickClick": "{button} masih melakukan {action}: dorongan kuat pada stik bisa menekannya",
     "pedals": "Pedal",
@@ -64,6 +70,7 @@
     "triggersDetail": "Gas {throttle}, rem {brake}",
     "rightStick": "Stik kanan",
     "rightStickDetail": "Atas untuk gas, bawah untuk rem; {throttle} dan {brake} bebas ditetapkan",
+    "leftStick": "Stik kiri",
     "pressFor": "Tekan tombol untuk {action}",
     "boundAria": "{action}: {button}. Ubah",
     "unboundAria": "{action}: belum diatur. Ubah",
@@ -79,6 +86,7 @@
     "remove": "Hapus",
     "refused": "{button} adalah {pedal, select, throttle {gas} brake {rem} other {kopling}}. Tekan tombol lain",
     "refusedTriggers": "{button} adalah {pedal, select, throttle {gas} brake {rem} other {kopling}}. Tekan tombol lain, atau pindahkan pedal ke stik kanan",
+    "refusedTriggersLeft": "{button} adalah {pedal, select, throttle {gas} brake {rem} other {kopling}}. Tekan tombol lain, atau pindahkan pedal ke stik kiri",
     "capturing": "Tekan tombol kontroler. Esc untuk batal; berhenti setelah {seconds} s",
     "hint": "Pilih slot, lalu tekan tombol yang diinginkan. Naik gigi dan turun gigi bersamaan memilih netral.",
     "buttonMap": "Peta tombol",
@@ -216,6 +224,10 @@
     "recentreHint": "Tombol touchpad saat mengemudi (tahan untuk menjeda kemudi)",
     "recentreButton": "Pusatkan ulang"
   },
+  "phoneTilt": {
+    "title": "Kemiringan ponsel",
+    "description": "Sensor gerak ponsel mengemudikan mobil saat kamu bermain dengan kontroler, dengan pengaturan kemiringan yang sama seperti kontrol sentuh."
+  },
   "calibration": {
     "steer": {
       "rest": "Tahan setir lurus ke depan, lalu tekan Lanjutkan.",
@@ -232,6 +244,10 @@
     "clutch": {
       "rest": "Angkat kakimu dari pedal kopling, lalu tekan Lanjutkan.",
       "act": "Injak kopling penuh sampai mentok, lalu lepaskan."
+    },
+    "handbrake": {
+      "rest": "Lepaskan rem tangan, lalu tekan Lanjutkan.",
+      "act": "Tarik rem tangan sampai penuh, lalu lepaskan."
     },
     "continue": "Lanjutkan",
     "save": "Simpan",
@@ -285,6 +301,9 @@
     "clutch": "Kopling",
     "clutchMeter": "Kopling",
     "clutchOptional": "Pedal kopling opsional",
+    "handbrake": "Rem tangan",
+    "handbrakeMeter": "Rem tangan",
+    "handbrakeOptional": "Rem tangan opsional pada sumbu. Tombol rem tangan diatur di Tombol",
     "remove": "Hapus"
   },
   "wheelButtons": {

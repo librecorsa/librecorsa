@@ -12,6 +12,7 @@
  * this file.
  */
 import { raceOrder, type RacerProgress } from "../sim/race-order";
+import { raceTimeLimitS, TIMED_RACE_MAX_LAPS, timedCloseS } from "../sim/race-length";
 import type { ControlMessage, OfficialResultRow, RaceStartInfo } from "./wire";
 
 /** The result is final this long after the first finish, as the game's own classification closes (ms) */
@@ -47,10 +48,21 @@ export interface ResultBook {
   id: string;
   /** Peer ids in grid order */
   grid: string[];
+  /** The race's laps: in a timed race the most a finish may claim (its own count is the first finisher's) */
   laps: number;
+  /**
+   * A timed race's time (s, race-length.ts): nobody takes the flag before it is up, and the first car home sets the
+   * race's lap count. Absent: a race over `laps`
+   */
+  timeS?: number;
   reports: Record<string, FinishReport>;
   /** The keeper's clock (ms) at the first finish accepted; null before one */
   firstFinishMs: number | null;
+  /**
+   * A timed race: how long after the first finish the result closes (ms), from the winner's best lap
+   * (race-length.ts `timedCloseS`), set at the first finish. Absent: RESULT_CLOSE_MS
+   */
+  closeMs?: number;
   final: boolean;
   /** Race control's calls per car (absent before any, and from keepers without race control) */
   stewards?: Record<string, StewardTally>;
@@ -59,16 +71,22 @@ export interface ResultBook {
    * and are classified DNF by distance (absent: none)
    */
   retired?: string[];
+  /** A private room's race director showed the chequered flag early: the race's laps then (race-flags.ts) */
+  flagLaps?: number;
 }
 
-export const newResultBook = (start: Pick<RaceStartInfo, "id" | "grid" | "laps">): ResultBook => ({
-  id: start.id,
-  grid: [...start.grid],
-  laps: start.laps,
-  reports: {},
-  firstFinishMs: null,
-  final: false,
-});
+export const newResultBook = (start: Pick<RaceStartInfo, "id" | "grid" | "laps" | "raceMinutes">): ResultBook => {
+  const timeS = raceTimeLimitS(start);
+  return {
+    id: start.id,
+    grid: [...start.grid],
+    laps: timeS === null ? start.laps : TIMED_RACE_MAX_LAPS,
+    ...(timeS !== null ? { timeS } : {}),
+    reports: {},
+    firstFinishMs: null,
+    final: false,
+  };
+};
 
 export interface FinishCheck {
   /** No lap of this race is believable under this (s) */
@@ -86,9 +104,17 @@ export function finishProblem(book: ResultBook, peer: string, f: FinishMessage, 
   if (book.final) return "the result is final";
   if (!check.sentState) return "no state from this car";
   if (f.laps < 1 || f.laps > book.laps) return "laps out of range";
-  // The first car home ran the whole race: a lapped car is classified on fewer laps, but only after the winner, so a
-  // short first report would start the result's close with nobody at the full distance
-  if (book.firstFinishMs === null && f.laps !== book.laps) return "short of the race distance";
+  if (book.flagLaps !== undefined) {
+    // The chequered flag came out early: the first car home ran to it, timed race or not
+    if (book.firstFinishMs === null && f.laps !== book.flagLaps) return "short of the race distance";
+  } else if (book.timeS !== undefined) {
+    // A timed race: the flag comes out once the time is up (the leader's first crossing after it), never before
+    if (f.timeS < book.timeS - FINISH_CLOCK_SLACK_S) return "before the time was up";
+  } else if (book.firstFinishMs === null && f.laps !== book.laps) {
+    // The first car home ran the whole race: a lapped car is classified on fewer laps, but only after the winner, so a
+    // short first report would start the result's close with nobody at the full distance
+    return "short of the race distance";
+  }
   if (f.timeS < check.minLapS * f.laps) return "faster than a lap can be";
   if (f.timeS > check.raceTimeS + FINISH_CLOCK_SLACK_S) return "finished in the future";
   return null;
@@ -105,13 +131,17 @@ export function addFinish(book: ResultBook, peer: string, f: FinishMessage, nowM
     ...(f.dq ? { dq: true } : {}),
     ...(f.tl ? { tl: f.tl } : {}),
   };
-  book.firstFinishMs ??= nowMs;
+  if (book.firstFinishMs === null) {
+    book.firstFinishMs = nowMs;
+    // (every car still out finishes the lap it is on: up to a whole lap after the winner)
+    if (book.timeS !== undefined) book.closeMs = Math.round(timedCloseS(f.bestLapMs, f.laps > 0 ? f.timeS / f.laps : 0) * 1000);
+  }
   return true;
 }
 
 /** When the result turns final unless everyone is in sooner (the keeper's clock, ms); null before a finish or once final */
 export const resultCloseMs = (book: ResultBook): number | null =>
-  book.final || book.firstFinishMs === null ? null : book.firstFinishMs + RESULT_CLOSE_MS;
+  book.final || book.firstFinishMs === null ? null : book.firstFinishMs + (book.closeMs ?? RESULT_CLOSE_MS);
 
 /** True when the result should turn final now: everyone on the grid has finished, or the close time has come */
 export function resultDue(book: ResultBook, nowMs: number): boolean {
@@ -123,6 +153,13 @@ export function resultDue(book: ResultBook, nowMs: number): boolean {
       (p) => book.reports[p] !== undefined || book.stewards?.[p]?.out === true || book.stewards?.[p]?.dq === true || book.retired?.includes(p) === true,
     )
   );
+}
+
+/** The race director showed the chequered flag early: the race now ends after `laps` laps (the first such flag stands) */
+export function chequerBook(book: ResultBook, laps: number): void {
+  if (book.final || book.flagLaps !== undefined) return;
+  book.flagLaps = Math.max(1, Math.min(book.laps, Math.floor(laps)));
+  book.laps = book.flagLaps;
 }
 
 /** A room's AI car is out of the race (its host's call); true when that changed the book */

@@ -1,0 +1,123 @@
+/**
+ * Graphics > Mirrors (#323): the car's own 3D mirrors on or off. The checks:
+ *   - off by default on Low, on on Medium, High and Ultra; a headset keeps them unless the player turned them off
+ *   - the switch stores a choice only where it differs from the preset's, so the player's choice stays put through
+ *     preset changes and a Reset follows the preset again; old saves follow the preset
+ *   - a disabled WingMirrors draws no rear view and puts the plain glass back; enabled it draws one
+ *   - the session gates the car mirrors' pass on the switch, the HUD mirror keeps its own setting, and the row is in
+ *     Display > Graphics
+ *
+ *   npx tsx scripts/verify/verify-car-mirrors-switch.ts
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import * as THREE from "three";
+import {
+  carMirrorsByPreset,
+  carMirrorsOn,
+  DEFAULT_GRAPHICS_SETTINGS,
+  DEFAULT_PLAYER_SETTINGS,
+  parsePlayerSettings,
+  withCarMirrors,
+  type GraphicsQuality,
+} from "../../src/lib/settings/player-settings";
+import { WingMirrors } from "../../src/lib/render/wing-mirrors";
+
+let failed = 0;
+function check(name: string, ok: boolean, detail = ""): void {
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name.padEnd(96)} ${detail}`);
+  if (!ok) failed++;
+}
+
+// ---- The switch and its defaults
+const g = (quality: GraphicsQuality, carMirrors: boolean | null = null) => ({ quality, carMirrors });
+check("a new player follows the preset (null)", DEFAULT_GRAPHICS_SETTINGS.carMirrors === null && DEFAULT_PLAYER_SETTINGS.graphics.carMirrors === null);
+check("Low: off by default", !carMirrorsOn(g("low")) && !carMirrorsByPreset("low"));
+check("Medium, High, Ultra: on by default", (["medium", "high", "ultra"] as const).every((q) => carMirrorsOn(g(q)) && carMirrorsByPreset(q)));
+check("in a headset Low keeps them (the only rear view)", carMirrorsOn(g("low"), true));
+check("a player's Off holds in a headset too", !carMirrorsOn(g("low", false), true) && !carMirrorsOn(g("high", false), true));
+check("an explicit choice beats the preset", carMirrorsOn(g("low", true)) && !carMirrorsOn(g("high", false)));
+
+const lowOn = withCarMirrors(g("low"), true);
+const highOff = withCarMirrors(g("high"), false);
+check("turned on on Low: stored as on", lowOn.carMirrors === true);
+check("turned off on High: stored as off", highOff.carMirrors === false);
+check("set to the preset's own value: follows the preset (what Reset writes)", withCarMirrors(g("high", false), true).carMirrors === null && withCarMirrors(g("low", true), false).carMirrors === null);
+// A preset change keeps the choice: the quality row writes only the quality
+const lowOnThenHigh = { ...lowOn, quality: "high" as const };
+const highOffThenLow = { ...highOff, quality: "low" as const };
+check("a choice survives preset changes (on from Low into High and back)", carMirrorsOn(lowOnThenHigh) && carMirrorsOn({ ...lowOnThenHigh, quality: "low" }));
+check("... and off from High down to Low and back up", !carMirrorsOn(highOffThenLow) && !carMirrorsOn({ ...highOffThenLow, quality: "ultra" }));
+check("untouched, it follows the preset both ways", !carMirrorsOn({ ...g("high"), quality: "low" }) && carMirrorsOn({ ...g("low"), quality: "medium" }));
+
+check("an old save (no switch) follows the preset", parsePlayerSettings({ graphics: { quality: "low" } }).graphics.carMirrors === null);
+check("a saved choice loads", parsePlayerSettings({ graphics: { quality: "low", carMirrors: true } }).graphics.carMirrors === true &&
+  parsePlayerSettings({ graphics: { quality: "high", carMirrors: false } }).graphics.carMirrors === false);
+check("a broken value follows the preset", parsePlayerSettings({ graphics: { quality: "high", carMirrors: "yes" } }).graphics.carMirrors === null);
+
+// ---- WingMirrors: disabled draws no rear view and shows the plain glass
+function fakeRenderer() {
+  let bound: THREE.RenderTarget | null = null;
+  let renders = 0;
+  const renderer = {
+    extensions: { has: () => false },
+    getRenderTarget: () => bound,
+    setRenderTarget: (t: THREE.RenderTarget | null) => void (bound = t),
+    compile: () => new Set<THREE.Material>(),
+    clear: () => {},
+    render: () => void renders++,
+    xr: { enabled: false },
+    shadowMap: { enabled: false, autoUpdate: true, needsUpdate: false },
+  };
+  return { renderer: renderer as unknown as THREE.WebGLRenderer, renders: () => renders };
+}
+
+const scene = new THREE.Scene();
+const body = new THREE.Group();
+body.name = "LC26_BODY";
+const glassMaterials: THREE.Material[] = [];
+for (const [name, x] of [["mirror_1", 0.6], ["mirror_2", -0.6]] as const) {
+  const glass = new THREE.MeshStandardMaterial({ name });
+  glassMaterials.push(glass);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.19, 0.053), glass);
+  mesh.position.set(x, 0.75, 0.44);
+  body.add(mesh);
+}
+scene.add(body);
+const fake = fakeRenderer();
+const mirrors = new WingMirrors(fake.renderer, scene, body, {});
+const glassShown = () => {
+  let plain = 0;
+  body.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh && glassMaterials.includes((o as THREE.Mesh).material as THREE.Material)) plain++;
+  });
+  return plain;
+};
+check("the test body has live mirrors", mirrors.found);
+for (let i = 0; i < 6; i++) mirrors.update(true, false, body);
+check("disabled (Mirrors off): no rear-view render, frame after frame", fake.renders() === 0, `${fake.renders()} render(s)`);
+check("... and the glass is its own plain material", glassShown() === 2);
+mirrors.update(true, true, body);
+const afterOn = fake.renders();
+check("enabled: the rear view renders", afterOn === 1, `${afterOn} render(s)`);
+check("... on the live glass", glassShown() === 0);
+mirrors.update(true, false, body);
+mirrors.update(true, false, body);
+check("switched off mid-drive: no more renders, plain glass again (not a frozen picture)", fake.renders() === afterOn && glassShown() === 2);
+mirrors.dispose();
+
+// ---- The session and the settings screen
+const root = join(__dirname, "..", "..");
+const session = readFileSync(join(root, "src/lib/drive-session.ts"), "utf8");
+const wingActive = session.slice(session.indexOf("const wingActive ="), session.indexOf("const wingActive =") + 200);
+check("the session gates the car mirrors' pass on the switch (headset-aware)", /carMirrorsOn\(settingsNow\.graphics, inVr\)\s*&&/.test(wingActive));
+check("the HUD mirror's auto mode isn't tied to the switch", !/carMirrorsCoverSides:[^,]*carMirrorsOn/.test(session));
+const pane = readFileSync(join(root, "src/components/settings/panes/DisplayPane.tsx"), "utf8");
+const graphicsRows = pane.slice(pane.indexOf("export function GraphicsTab"), pane.indexOf("first\n", pane.indexOf("export function GraphicsTab")));
+check("the Mirrors row is in Display > Graphics", /\bcarMirrors,/.test(graphicsRows));
+
+if (failed) {
+  console.log(`\n${failed} check(s) failed`);
+  process.exit(1);
+}
+console.log("\nall car mirrors switch checks passed");

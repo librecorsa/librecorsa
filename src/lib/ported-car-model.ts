@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { placeholderMaterial } from "@/lib/render/placeholder-material";
-import { attachWheelBlur } from "@/lib/render/wheel-blur";
+import { attachWheelBlur, disposeWheelBlur } from "@/lib/render/wheel-blur";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { createGltfLoader } from "@/lib/render/gltf-loader";
 import { carTextureBudget, decodeImageAt } from "@/lib/render/car-texture-budget";
@@ -12,7 +12,8 @@ import type { PortedSkin, SimCarRig } from "@/lib/car-builder-2026";
 import type { Lc26ModelInstance } from "@/lib/lc26-car-model";
 import { installTyreDeformation, type TyreDeformationHandle } from "@/lib/render/tyre-deformation";
 import type { GtTyreBrand } from "@/lib/render/gt-tyre-sidewall";
-import { cleanPortedCarMaterial, sharpenCarMaps } from "@/lib/render/ported-car-materials";
+import { CABIN_TRIM_KEY, cleanPortedCarMaterial, sharpenCarMaps } from "@/lib/render/ported-car-materials";
+import { liftCabinTrim } from "@/lib/render/cabin-albedo-floor";
 import { hasBrakeDisc, installBrakeGlow, type BrakeGlow } from "@/lib/render/brake-glow";
 import { markPerCarCopy } from "@/lib/render/car-pool-source";
 import {
@@ -49,6 +50,7 @@ import {
   collectExtFxPreservedMaterials,
   collectExtFxPreservedNodes,
   parseCarExtFx,
+  withoutProceduralWipers,
 } from "@/lib/render/car-ext-fx";
 import { extNodeNameKeys } from "@/lib/render/car-ext-signals";
 
@@ -91,6 +93,11 @@ export interface PortedCarOptions {
   skin?: PortedSkin | null;
   /** Opponent car: casts shadows through a 1-draw proxy on SHADOW_PROXY_LAYER instead of its full mesh hierarchy */
   opponent?: boolean;
+  /**
+   * The windscreen pass sweeps the model's own wiper (windscreen-water.ts `carHasOwnWiper`): the extension's procedural
+   * wipers are left out (`withoutProceduralWipers`)
+   */
+  ownWiper?: boolean;
   /**
    * The player's car on WebGL: its rigid bodywork casts the sun's shadow through one twin per face side
    * (car-shadow-twin.ts) instead of every body mesh; the parts that move or swap cast as before
@@ -174,6 +181,24 @@ export async function clearSkinTextureCache(): Promise<void> {
 const WHEELS = WHEEL_NODES;
 const SIDE = WHEEL_SIDES;
 const CAMERA_KEYS = ["cockpit", "tcam", "dash", "bumper", "nearChase", "farChase"] as const;
+
+/**
+ * The T-cam (model space, m) of ports whose GLB put it over a roof aerial, by the GLB's file name: the porter took the
+ * aerial's tip (a rod 6-20 mm across) for the roof over the driver and set the camera 22 cm over that, 23-35 cm higher
+ * than over the roof itself. Lowered where it was, the aerial would stand in the middle of the view, so each goes 22 cm
+ * over the roof (as on every other port) just far enough forward that its aerials are behind it, out of any frame.
+ * The GLBs keep the porter's until they are ported again.
+ */
+export const TCAM_CLEAR_OF_AERIALS: Readonly<Record<string, readonly [number, number, number]>> = {
+  // a 31 cm aerial over the driver and a 15 cm post at the roof's front edge: ahead of both, over the roof's 1.20 m
+  // (the GLB's was 1.765 m, 0.80 m over the eyes against 0.44-0.57 on the GT ports)
+  "porsche-911-rsr.glb": [0, 1.42, 0.1],
+  // a 33 cm aerial over the driver: just ahead of it, over the roof's 1.13 m (the GLB's 1.70 m)
+  "vanwall-680.glb": [0, 1.35, 0.27],
+  // a 22 cm aerial 20 cm left of the centre line, ahead of the driver: ahead of it, over the roof's front edge at
+  // 1.07 m (the GLB's 1.584 m)
+  "mtr-496r.glb": [0, 1.29, -0.03],
+};
 
 const templates = new Map<string, Promise<THREE.Group | null>>();
 /** Templates loaded before a WebGPU session started: made again for it (whenNodePatchesStart) */
@@ -390,19 +415,25 @@ export function loadTemplate(url: string): Promise<THREE.Group | null> {
         scene.traverse((obj) => {
           const mesh = obj as THREE.Mesh;
           if (!mesh.isMesh) return;
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
           mesh.material = Array.isArray(mesh.material)
             ? mesh.material.map(cleanPortedCarMaterial)
             : cleanPortedCarMaterial(mesh.material);
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          let allTransparent = mats.length > 0;
           for (const m of mats) {
             const std = m as THREE.MeshStandardMaterial;
             sharpenCarMaps(m);
             if (std.transparent) std.depthWrite = false;
+            else allTransparent = false;
             singlePassTransparency(std);
           }
+          // Transparent windscreen and side-window glass must not cast opaque sun shadows into the cockpit
+          mesh.castShadow = !allTransparent;
+          mesh.receiveShadow = true;
         });
+        // An AC port's cabin trim darker than any real material, raised to real black (measured where its meshes
+        // cover its texture, before the merges below)
+        liftCabinTrim(scene, (m) => m.userData[CABIN_TRIM_KEY] === true);
         alignWheelAxles(scene);
         // Merge static same-material meshes under BODY and STEER once on the template (e.g. bmw-m4-gt3 217 -> ~18 body draws)
         const car = portedCarRoot(scene);
@@ -868,12 +899,16 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       // The discs glow by temperature through installBrakeGlow below (one copy per corner, drawn by the AI field's pool
       // as a per-instance emissive): the extension's own disc glow is left out wherever that will find a disc, so no
       // disc has two owners writing its emissive
-      const extFxHere = parsedExtFx.brakeDiscs && hasBrakeDisc([...corners.map((c) => c.steer), bodyGroup])
+      const extFxDiscs = parsedExtFx.brakeDiscs && hasBrakeDisc([...corners.map((c) => c.steer), bodyGroup])
         ? { ...parsedExtFx, brakeDiscs: undefined }
         : parsedExtFx;
+      // A wiper the windscreen pass sweeps has no second owner turning it
+      const extFxHere = options.ownWiper ? withoutProceduralWipers(extFxDiscs) : extFxDiscs;
+      const eye = extras.cameras?.cockpit?.pos;
       extFxCtrl = new CarExtFxController(root, bodyGroup, model.animations, extFxHere, {
         opponent: !!options.opponent,
         bodyOffset,
+        cabinEye: eye ? new THREE.Vector3(eye[0], eye[1], eye[2]) : undefined,
       });
       extFxCtrl.setCompound(compound);
       bodyGroup.userData.extFx = parsedExtFx;
@@ -972,8 +1007,8 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       bodyGroup
     );
     // The player's rigid bodywork in the sun's shadow as one draw per face side; only parts that move (STEER) or swap
-    // visibility with liveries (partVariants / PART_*) are skipped. Lamps, mirrors, the dash, shift lights and glass go
-    // into the twin too: three's shadow pass draws blended glass as an opaque caster, and so does the twin
+    // visibility with liveries (partVariants / PART_*) are skipped. Transparent glass does not cast shadows, so direct
+    // sunlight enters closed cockpits naturally through windscreens and side windows.
     let shadowTwin: ShadowTwin | null = null;
     const installTwin = () => {
       if (!body || shadowTwin || options.opponent) return;
@@ -1069,6 +1104,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       buildShadowTwinNow = null;
       for (const c of corners) {
         c.tyre?.dispose();
+        if (c.blur) disposeWheelBlur(c.blur);
         c.steer.removeFromParent();
       }
       corners.length = 0;
@@ -1079,7 +1115,9 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       bodyGroup.removeFromParent();
     };
 
-    const cams = extras.cameras ?? {};
+    const cams = { ...extras.cameras };
+    const tcamPos = TCAM_CLEAR_OF_AERIALS[url.slice(url.lastIndexOf("/") + 1)];
+    if (tcamPos && cams.tcam) cams.tcam = { ...cams.tcam, pos: [...tcamPos] };
     const anchors = {} as Lc26ModelInstance["cameraAnchors"];
     for (const key of CAMERA_KEYS) {
       const c = cams[key] ?? { pos: [0, 0.9, 0] as [number, number, number], pitchDeg: -5, fov: 58 };
@@ -1212,7 +1250,10 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       opponentLod?.dispose();
       driver?.dispose();
       proceduralLivery?.dispose();
-      for (const c of corners) c.tyre?.dispose();
+      for (const c of corners) {
+        c.tyre?.dispose();
+        if (c.blur) disposeWheelBlur(c.blur);
+      }
       for (const slot of skinSlots) if (slot.ownedBySkin) slot.mat.dispose();
       root.removeFromParent();
     },

@@ -500,19 +500,13 @@ export class WingMirrors {
     const proxy = new THREE.Scene();
     for (const s of this.slots) proxy.add(new THREE.Mesh(s.surfaceGeometry, s.surface));
     for (const o of this.overlays) proxy.add(new THREE.Mesh(o.geometry, o.material));
-    // WebGPU's compile is asynchronous and three r187 can't overlap two of them: through the one queue (compile-queue.ts)
+    // WebGPU's compile is asynchronous and three r187 can't overlap two of them: through the one queue (compile-queue.ts).
+    // The rear view's half-float target shares its exact format with VirtualMirror and CarReflectionProbe, so
+    // `precompileSceneViews` / `virtualMirror.prewarm()` already compiles the scene's off-screen pipelines once lights,
+    // car patches and the sky are in place (compiling the whole scene here ran prematurely before those and blocked
+    // loading for 10+ s on large circuits). Only the mirror glass itself needs precompiling here, lit/fogged by `scene`.
     if (isWebGPURenderer(r)) {
-      let carVisible = true;
-      void precompile(r, this.scene, this.cam, rt, {
-        prepare: () => {
-          carVisible = this.hideRoot.visible;
-          this.hideRoot.visible = false;
-        },
-        restore: () => {
-          this.hideRoot.visible = carVisible;
-        },
-      }, "precompile car mirrors' view").catch(() => {});
-      void precompile(r, proxy, this.cam, this.screenTarget?.() ?? null, undefined, "precompile car mirrors' glass").catch(() => {});
+      void precompile(r, proxy, this.cam, this.screenTarget?.() ?? null, undefined, "precompile car mirrors' glass", this.scene).catch(() => {});
       return;
     }
     const prevTarget = r.getRenderTarget();

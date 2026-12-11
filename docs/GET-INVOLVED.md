@@ -1,48 +1,48 @@
 # Get involved
 
-LibreCorsa is one person's side project, so any help shows. Here's what you can do, from five minutes to a weekend. Questions about any of it go in [GitHub Discussions](https://github.com/librecorsa/librecorsa/discussions).
+LibreCorsa is a solo side project, so every contribution makes a difference, whether you have five minutes or a weekend. Ask questions in [GitHub Discussions](https://github.com/librecorsa/librecorsa/discussions).
 
 ## Play it and tell me what's wrong
 
-- **Bugs**: press Feedback on the title menu, or the Feedback tab in the pause menu, and choose Bug. It opens a GitHub issue with the circuit, car, device and error log filled in. You can also use the [bug report form](https://github.com/librecorsa/librecorsa/issues/new?template=bug-report.yml).
-- **Stutter or low frame rate**: play with [librecorsa.org/play?perf=1](https://librecorsa.org/play?perf=1) and attach the performance report from the pause menu. See [Performance](PERFORMANCE.md).
-- **How a car drives**: say what you drove with (keyboard, controller or wheel), which car and circuit, and how it felt. Comparisons with other sims help.
-- **Your wheel**: a [wheel report](https://github.com/librecorsa/librecorsa/issues/new?template=wheel-report.yml) says whether steering, pedals and force feedback work, and moves your wheel into the [table](CONTROLS.md).
+- **Bugs**: click **Feedback** on the title menu (or the **Feedback** tab in the pause menu) and choose **Bug** to open a GitHub issue pre-filled with your circuit, car, device, and error log, or use the [bug report form](https://github.com/librecorsa/librecorsa/issues/new?template=bug-report.yml).
+- **Stutter or low frame rate**: launch [librecorsa.org/play?perf=1](https://librecorsa.org/play?perf=1) and attach the performance report from the pause menu. See [Performance](PERFORMANCE.md).
+- **Handling feedback**: note your input device (keyboard, controller, or wheel), car, circuit, and how the car felt. Comparisons with other sims are useful.
+- **Wheel compatibility**: submit a [wheel report](https://github.com/librecorsa/librecorsa/issues/new?template=wheel-report.yml) noting whether steering, pedals, and force feedback work so your wheel can be added to the [compatibility table](CONTROLS.md).
 
 ## Bring a circuit or a car
 
-I can only host what I have the right to: your own work, something under an open licence (CC BY, CC BY-SA, CC0 or the Free Art License), a non-commercial one (CC BY-NC or CC BY-NC-SA), or a mod whose author has said yes in writing. A mod built from another game's models would also need that game's maker to agree, so in practice it can't come in.
+I can only host content I have the right to distribute: your own work, open-licensed work (CC BY, CC BY-SA, CC0, or Free Art License), non-commercial work (CC BY-NC or CC BY-NC-SA), or a community mod whose author gave written permission. Mods built from another game's assets would also need that publisher's permission, so they cannot be included.
 
-1. **Get permission.** Ask the mod's author whether LibreCorsa may host their work, and keep their answer: a message or a post you can link or screenshot. For your own work, say which licence you're releasing it under.
-2. **Port it.** Follow [Porting circuits](PORTING-TRACKS.md) or [Porting cars](PORTING-CARS.md), including their compression and racing-line steps, and drive it.
-3. **Open a pull request** with the code side only. For a circuit, that's its entries in `scripts/tracks/tracks.json` and `public/tracks/index.json`, any change it needs in `src/lib/track-registry.ts`, and its credit in [CREDITS.md](../CREDITS.md). The model files stay out of git: `public/tracks/` and `public/cars/` are gitignored.
-4. **In the pull request**, post the author's permission, a link to the original, and a download link to your converted folder. I check it, drive it, upload the files to the site and merge.
+1. **Get permission.** Ask the mod author whether LibreCorsa may host their work and save their reply (a linkable post or screenshot). For original work, state the licence.
+2. **Port it.** Follow [Porting circuits](PORTING-TRACKS.md) or [Porting cars](PORTING-CARS.md), including compression and racing-line generation, and test-drive the result.
+3. **Open a pull request** with the code changes only. For a circuit, that means entries in `scripts/tracks/tracks.json` and `public/tracks/index.json`, any required update in `src/lib/track-registry.ts`, and attribution in [CREDITS.md](../CREDITS.md). Keep model files out of git (`public/tracks/` and `public/cars/` are gitignored).
+4. **Attach proof and assets** in the pull request: the author's permission, a link to the original, and a download link to your converted folder. I will review it, drive it, upload the files to the site, and merge.
 
-If you can't port it yourself, asking the author is still the biggest step: post their answer in a [content request](https://github.com/librecorsa/librecorsa/issues/new?template=content-request.yml).
+Even if you cannot port the content yourself, getting permission is the biggest step: post the author's reply in a [content request](https://github.com/librecorsa/librecorsa/issues/new?template=content-request.yml).
 
 ## Paint a livery
 
-The two F1 cars, the two GT3s and the LC-LMDH take liveries you paint yourself, on a template that matches each car exactly. [Painting liveries](LIVERIES.md) has the templates, how to try a livery in the desktop app, and how to send it in so it ships in the game with your name on it.
+The two F1 cars, both GT3s, and the LC-LMDH support custom liveries painted on exact-fit templates. See [Painting liveries](LIVERIES.md) for templates, testing in the desktop app, and submitting a livery for inclusion with your name on it.
 
 ## Translate
 
-The game's text lives in `src/i18n/messages/`, one folder per language. A new language, or a fix to one, is a pull request on those files. [Translating](TRANSLATING.md) explains the steps, including how to translate with an AI model and check the result.
+UI text lives in `src/i18n/messages/`, one folder per language. Open a pull request against those files to add or improve a translation. See [Translating](TRANSLATING.md) for the steps, including AI-assisted translation and checking the result.
 
 ## Write code
 
-- [CONTRIBUTING.md](../CONTRIBUTING.md) has the setup: Node.js 24, `npm install`, `npm run dev`. Or skip the setup and [open it in GitHub Codespaces](https://codespaces.new/librecorsa/librecorsa). Run `npm run typecheck` and `npm run verify` before you open a pull request.
-- Keep a pull request to one change, and say what a player would notice.
-- Issues marked [good first issue](https://github.com/librecorsa/librecorsa/issues?q=is%3Aopen+label%3A%22good+first+issue%22) or [help wanted](https://github.com/librecorsa/librecorsa/issues?q=is%3Aopen+label%3A%22help+wanted%22) are good places to start.
-- Where things are in the code: [How the code fits together](ARCHITECTURE.md). How the physics and the AI work: [Physics validation](physics/README.md) and [Race AI](race-ai.md).
+- Follow [CONTRIBUTING.md](../CONTRIBUTING.md) for local setup (Node.js 24, `npm install`, `npm run dev`), or [open in GitHub Codespaces](https://codespaces.new/librecorsa/librecorsa). Run `npm run typecheck` and `npm run verify` before opening a pull request.
+- Keep each pull request focused on one change and describe its player-visible effect.
+- Good starting points are tagged [good first issue](https://github.com/librecorsa/librecorsa/issues?q=is%3Aopen+label%3A%22good+first+issue%22) or [help wanted](https://github.com/librecorsa/librecorsa/issues?q=is%3Aopen+label%3A%22help+wanted%22).
+- Codebase map: [How the code fits together](ARCHITECTURE.md). Physics and AI internals: [Physics validation](physics/README.md) and [Race AI](race-ai.md).
 
 ## Fix the docs
 
-These pages are the Markdown files in `docs/`. A fix to one is a pull request on that file, and it reaches [docs.librecorsa.org](https://docs.librecorsa.org/) once it's merged.
+All documentation lives as Markdown in `docs/`. Open a pull request against any file; merged changes publish automatically to [docs.librecorsa.org](https://docs.librecorsa.org/).
 
 ## Spread the word
 
-Clips, streams and posts bring in most new players. Share yours on [r/librecorsa](https://www.reddit.com/r/librecorsa/). Making a video? Put librecorsa.org in its caption or description so viewers find the real site, and send the link to [press@librecorsa.org](mailto:press@librecorsa.org) to have it listed on the [press page](https://librecorsa.org/press#creators). The press kit there has screenshots, logos and the trailer. I'm [@alpyalay](https://x.com/alpyalay) on X. To support the game with money, see [How can I support LibreCorsa?](FAQ.md#how-can-i-support-librecorsa)
+Clips, streams, and posts bring in most new players. Share yours on [r/librecorsa](https://www.reddit.com/r/librecorsa/). If you make a video, include `librecorsa.org` in the caption or description so viewers find the official site, and send the link to [press@librecorsa.org](mailto:press@librecorsa.org) to appear on the [press page](https://librecorsa.org/press#creators) (which also hosts screenshots, logos, and the trailer). I am [@alpyalay](https://x.com/alpyalay) on X. For financial support, see [How can I support LibreCorsa?](FAQ.md#how-can-i-support-librecorsa).
 
 ## Report a security problem
 
-Report it privately, as [SECURITY.md](../SECURITY.md) explains, not in a public issue.
+Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md), never in a public issue.

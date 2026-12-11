@@ -404,15 +404,17 @@ console.log('\n== Warm-up round RISE on the autopilot (the full layout)');
     const lap = cold[1];
     // The data's intent, replayed on these laps: from the air's 27 °C the grip temperature is ≈ 64 °C front and
     // 78 °C rear by the end of the out-lap and settles at ≈ 66 / 81 °C on the autopilot's pace; off the blankets it
-    // falls to that within the out-lap (≈ 67 / 81 °C at the line)
+    // falls to that within the out-lap (≈ 67 / 81 °C at the line). Since the autopilot corners on the grip drivers find
+    // (`AP_OWN_LAT_GAIN`), 2.3 % quicker round, the fronts work harder: ≈ 70 / 82 °C at the end of the out-lap and
+    // 73 / 85 °C on the flying lap (67 / 81 and 69 / 84 at the GGV ramp's grip), the bands moved with them
     check(
-      'out-lap from cold: grip temperature 59–69 °C front, 73–83 °C rear at the line',
-      out !== undefined && out.front > 59 && out.front < 69 && out.rear > 73 && out.rear < 83,
+      'out-lap from cold: grip temperature 63–73 °C front, 74–84 °C rear at the line',
+      out !== undefined && out.front > 63 && out.front < 73 && out.rear > 74 && out.rear < 84,
       out ? `${fmt(out.front, 1)} / ${fmt(out.rear, 1)} °C` : 'no line',
     );
     check(
-      'flying lap: 62–73 °C front, 76–86 °C rear, the pressures 18.3–19.8 / 19.6–21.0 psi',
-      lap !== undefined && lap.front > 62 && lap.front < 73 && lap.rear > 76 && lap.rear < 86 && lap.psiF > 18.3 && lap.psiF < 19.8 && lap.psiR > 19.6 && lap.psiR < 21,
+      'flying lap: 66–77 °C front, 78–88 °C rear, the pressures 18.3–19.8 / 19.6–21.0 psi',
+      lap !== undefined && lap.front > 66 && lap.front < 77 && lap.rear > 78 && lap.rear < 88 && lap.psiF > 18.3 && lap.psiF < 19.8 && lap.psiR > 19.6 && lap.psiR < 21,
       lap ? `${fmt(lap.front, 1)} / ${fmt(lap.rear, 1)} °C, ${fmt(lap.psiF)} / ${fmt(lap.psiR)} psi, ${fmt(lap.lapS, 3)} s` : 'no lap',
     );
     const b = blankets[0];

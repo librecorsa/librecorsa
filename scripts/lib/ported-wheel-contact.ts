@@ -87,7 +87,8 @@ function buildRig(extras: PortedWheelExtras, chassis: { wheelbase: number; front
 /**
  * Drives `sim` on its autopilot from the grid for `seconds` and returns, per car, the range of tyre bottom − road
  * over the corners whose tyre is loaded (a wheel off the ground may float). `sim` must have its track colliders and
- * give its tyres' state; the rigs are seated the way the simulator seats the player's car, on the sim's own pose.
+ * give its tyres' state; the rigs are seated the way the simulator seats the player's car, on the sim's own pose:
+ * `hubs` on the physics' hubs (the player's live car), else on the road under each corner (a replay, an opponent).
  */
 /** Half the span (m) and the height jump (m) that mark a road step edge around a measurement point */
 const STEP_EDGE_SPAN_M = 0.03;
@@ -111,7 +112,8 @@ export function measurePortedWheelContact(
   ground: { query(x: number, z: number, probeY: number, out: ReturnType<typeof createGroundHit>): boolean },
   cars: Record<string, PortedWheelExtras>,
   chassis: { wheelbase: number; frontWeightFraction: number },
-  seconds: number
+  seconds: number,
+  hubs = false
 ): Record<string, WheelContactRange> {
   const rigs = Object.fromEntries(Object.entries(cars).map(([id, extras]) => [id, buildRig(extras, chassis)]));
   const out: Record<string, WheelContactRange> = {};
@@ -125,6 +127,8 @@ export function measurePortedWheelContact(
     ground: sim.groundQuery ?? null,
     position: sim.worldPosition,
     quaternion: sim.worldQuaternion,
+    hubs,
+    leadS: 0,
   };
   sim.resetToStartGrid(false);
   sim.aiAutopilot = true;

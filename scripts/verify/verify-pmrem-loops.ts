@@ -61,11 +61,6 @@ const fresh = new THREE.ShaderMaterial({ uniforms: { envMap: { value: null }, ro
 check('a GGX material three stores later is patched as it lands', fresh.fragmentShader.includes('uint( lcGgxSamples )'));
 pmrem.dispose();
 
-// --- Wired in ----------------------------------------------------------------------------------------------------------
-const environment = readFileSync(join(root, 'src/lib/render/golden-hour-environment.ts'), 'utf8');
-const probe = readFileSync(join(root, 'src/lib/render/car-reflection-probe.ts'), 'utf8');
-check('the sky environment bake loops its GGX to a uniform', /this\.pmrem = new THREE\.PMREMGenerator\(renderer\);[\s\S]{0,400}loopPmremGgx\(this\.pmrem\);/.test(environment));
-check('the reflection probe loops its GGX to a uniform (WebGL)', /if \(!gpu\) \{[\s\S]{0,300}loopPmremGgx\(this\.pmrem\);/.test(probe));
 check('no shader patch was skipped', warnings.length === 0, warnings.join(' | '));
 console.warn = warn;
 

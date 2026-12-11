@@ -15,6 +15,9 @@
   "input": {
     "drivenWith": "操作裝置：{input, select, keyboard {鍵盤} controller {控制器} wheel {方向盤} other {觸控螢幕}}"
   },
+  "flags": {
+    "damage": "開啟車損下駕駛"
+  },
   "conditions": {
     "full": "完全",
     "fullTitle": "完全擬真：完整輪胎磨耗、熱力抓地力與雨天模型",
@@ -53,7 +56,9 @@
     "filtersOn": "篩選 · 已啟用 {count} 項",
     "noAssists": "無輔助",
     "fullRealism": "完全擬真",
+    "realismBoard": "擬真度圈速榜",
     "wetLaps": "濕地單圈",
+    "damageLaps": "開啟車損",
     "fastestOnBoard": "此榜最快",
     "loading": "正在載入線上圈速……",
     "loadFailed": "無法載入線上圈速。",

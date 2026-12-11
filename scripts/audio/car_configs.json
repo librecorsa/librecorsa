@@ -189,6 +189,8 @@
     "idleRpm": 2100,
     "sourceDescription": "MTRacing 496R v0.9 for Assetto Corsa by munyuturbo - content/cars/mt_mtr_496r/sfx/mt_mtr_496r.bank",
     "intBank": "librecorsa-src/mt_mtr_496r/mt_mtr_496r/sfx/mt_mtr_496r.bank",
+    "rawPcm16": true,
+    "eq3Parallel": true,
     "engineFromBank": {
       "int": { "event": "engine_int", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 1.5 } },
       "ext": { "event": "engine_ext", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 3.25 }, "trackDb": { "5b24254c": 0.7 } },
@@ -200,18 +202,25 @@
       "rpmShotDelayS": 0.168
     },
     "eventsFromBank": {
-      "transmission": { "event": "transmission", "speedParam": "drivetrain_speed", "auto": true, "liveEq": true },
+      "transmission": {
+        "event": "transmission",
+        "speedParam": "drivetrain_speed",
+        "auto": true,
+        "liveEq": true,
+        "maxLoopS": 60,
+        "rpmGateToLimiter": true
+      },
       "gear": { "int": "gear_int", "ext": "gear_ext" },
       "backfire": { "int": "backfire_int", "ext": "backfire_ext" },
       "skid": { "int": "skid_int", "ext": "skid_ext" },
-      "tractionControl": { "int": "tractioncontrol_int", "ext": "tractioncontrol_ext" },
+      "tractionControl": { "int": "tractioncontrol_int", "ext": "tractioncontrol_ext", "trackEffects": true },
       "wind": { "event": "wind", "param": "speed", "fixed": { "air_pressure": 1.0 } },
       "tyreRolling": { "event": "wheel", "param": "speed", "fixed": { "inflation": 1.0, "suspension_damage": 0.0, "brake": 0.0 } },
       "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
       "silent": { "limiter": { "decay": 0.0, "Event Cone Angle": 0.0 } },
       "trackEffects": true,
-      "spatialDb": { "transmission": -5.56, "gear_int": -1.71, "gear_ext": -1.26, "backfire_int": 6.26, "backfire_ext": -0.91, "skid_int": -1.24, "skid_ext": -3.83, "tractioncontrol_int": 0.76, "tractioncontrol_ext": -1.16, "wind": 0.26, "wheel": -5.06, "bodywork": 1.13 },
-      "outsideDb": { "transmission": -1.62, "wind": -0.96, "wheel": -6.05, "bodywork": -1.74 }
+      "spatialDb": { "transmission": -6.7, "gear_int": -4.37, "gear_ext": -2.75, "backfire_int": 2.91, "backfire_ext": -0.97, "skid_int": -2.48, "skid_ext": -3.89, "tractioncontrol_int": -0.64, "tractioncontrol_ext": -1.22, "wind": -0.97, "wheel": -6.29, "bodywork": 0.16 },
+      "outsideDb": { "transmission": -0.42, "wind": 0.21, "wheel": -4.88, "bodywork": -0.57 }
     },
     "soundsIni": {
       "skidMixVolume": 0.6,
@@ -862,6 +871,128 @@
       "shift": { "style": "sequential", "cutS": 0.063, "throttleCut": true, "blip": { "level": 0.6, "riseS": 0.02, "holdS": 0.035, "endS": 0.09 } }
     }
   },
+  "mx5-gt4": {
+    "outDir": "public/cars/mx5-gt4/audio",
+    "limiterRpm": 7500,
+    "idleRpm": 1210,
+    "sourceDescription": "iballobar13's Mazda MX-5 NE GT4 mod (sfx/ib13_mazda_mx5_ne_gt4.bank), used with permission",
+    "intBank": "librecorsa-src/ib13_mazda_mx5_ne_src/ib13_mazda_mx5_ne_gt4/sfx/ib13_mazda_mx5_ne_gt4.bank",
+    "engineFromBank": {
+      "int": { "event": "engine_int", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 1.5 }, "trackDb": { "a2658c8e": -3.0, "31785da1": -2.0, "5a11e9d5": 4.0, "4fd43d4e": -5.5, "51ad9cdb": 2.0, "b76e18ea": 0.5 } },
+      "ext": { "event": "engine_ext", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 3.25 }, "trackDb": { "f7e85c98": 0.5, "4b3d7144": -2.0, "3bc61f95": 3.0, "7600ac24": -2.0 } },
+      "foldStereo": true,
+      "trackEffects": true,
+      "busPitch": true,
+      "wholeLoops": true,
+      "voicesInStep": true
+    },
+    "eventsFromBank": {
+      "transmission": { "event": "transmission", "speedParam": "drivetrain_speed", "auto": true, "liveEq": true },
+      "gear": { "int": "gear_int", "ext": "gear_ext" },
+      "backfire": { "int": "backfire_int", "ext": "backfire_ext" },
+      "skid": { "int": "skid_int", "ext": "skid_ext" },
+      "tractionControl": { "int": "tractioncontrol_int", "ext": "tractioncontrol_ext", "trackEffects": true },
+      "wind": { "event": "wind", "param": "speed", "fixed": { "air_pressure": 1.0 } },
+      "tyreRolling": { "event": "wheel", "param": "speed", "fixed": { "inflation": 1.0, "suspension_damage": 0.0, "brake": 0.0 } },
+      "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
+      "turbo": { "event": "turbo", "bovDb": 1.03 },
+      "trackEffects": true,
+      "deriveLimiter": true,
+      "spatialDb": { "transmission": -4.26, "gear_int": -6.18, "gear_ext": -11.91, "backfire_int": 7.49, "backfire_ext": 1.71, "skid_int": -3.32, "skid_ext": -4.32, "tractioncontrol_int": -3.31, "tractioncontrol_ext": -4.14, "wheel": -7.13, "bodywork": 1.26, "turbo": -4.0 },
+      "outsideDb": { "transmission": -0.33, "wheel": -4.46, "bodywork": -0.34, "turbo": -6.68 }
+    },
+    "soundsIni": {
+      "skidMixVolume": 0.62,
+      "backfire": { "maxGas": 0.35, "minRpm": 5000, "maxRpm": 7500, "triggerGas": 0.8, "volumeIn": 0.85, "volumeOut": 1.0 },
+      "wind": { "speedGain0": 0.0, "speedGain1": 0.0, "volumeGain": 0.51 },
+      "tyreRolling": { "speedGain0": 0.0015, "speedGain1": 0.0001, "volumeGain": 0.6 }
+    },
+    "manifestExtras": {
+      "shift": { "style": "sequential", "cutS": 0.06, "throttleCut": true, "blip": { "level": 0.3, "riseS": 0.01, "holdS": 0.09, "endS": 0.16 } }
+    }
+  },
+  "ferrari-488-gte": {
+    "outDir": "public/cars/ferrari-488-gte/audio",
+    "limiterRpm": 6810,
+    "idleRpm": 2300,
+    "sourceDescription": "Yezhrod's Ferrari 488 GTE Evo (its sfx/yzd_ferrari_488_gte_evo.bank, sound by CorsaMode), used with permission",
+    "intBank": "yezhrod/src/Ferrari_488_GTE_Evo_Pack_by_Yezhrod_1.1/content/cars/yzd_ferrari_488_gte_evo/sfx/yzd_ferrari_488_gte_evo.bank",
+    "rawPcm16": true,
+    "engineFromBank": {
+      "int": { "event": "engine_int", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 1.5 }, "trackDb": {"6dc80217": -4, "0ca5f9af": -1} },
+      "ext": { "event": "engine_ext", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 3.25 } },
+      "foldStereo": true,
+      "trackEffects": true,
+      "busPitch": true,
+      "wholeLoops": true,
+      "wrappedLoops": true
+    },
+    "eventsFromBank": {
+      "transmission": { "event": "transmission", "speedParam": "drivetrain_speed", "auto": true, "liveEq": true },
+      "gear": { "int": "gear_int", "ext": "gear_ext" },
+      "backfire": { "ext": "backfire_ext" },
+      "skid": { "int": "skid_int", "ext": "skid_ext" },
+      "tractionControl": { "int": "tractioncontrol_int", "ext": "tractioncontrol_ext", "trackEffects": true },
+      "wind": { "event": "wind", "param": "speed", "fixed": { "air_pressure": 1.0, "Event Cone Angle": 0.0, "Distance": 1.5 } },
+      "tyreRolling": { "event": "wheel", "param": "speed", "fixed": { "inflation": 1.0, "suspension_damage": 0.0, "brake": 0.0 } },
+      "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
+      "turbo": { "event": "turbo", "fixed": { "bov": 1.0 }, "bovDb": { "int": 2.05, "ext": 4.24 } },
+      "spatialDb": { "transmission": -6.55, "gear_int": -5.48, "gear_ext": -2.75, "backfire_ext": 2.14, "skid_int": -2.17, "skid_ext": -1.01, "tractioncontrol_int": -11.38, "tractioncontrol_ext": -0.61, "wind": -2.34, "wheel": -1.46, "bodywork": -1.61, "turbo": -3.33 },
+      "outsideDb": { "transmission": 1.15, "wind": 1.1, "wheel": -1.98, "bodywork": 0.85, "turbo": 1.14 },
+      "trackEffects": true,
+      "deriveLimiter": true,
+      "silent": { "limiter": { "decay": 0.0, "Event Cone Angle": 0.0 }, "backfire_int": { "throttle": 0.0 } }
+    },
+    "soundsIni": {
+      "skidMixVolume": 0.65,
+      "backfire": { "maxGas": 0.4, "minRpm": 6500, "maxRpm": 12000, "triggerGas": 0.8, "volumeIn": 1.0, "volumeOut": 0.8 },
+      "wind": { "speedGain0": 0.0, "speedGain1": 0.00008, "volumeGain": 0.7 },
+      "tyreRolling": { "speedGain0": 0.0008, "speedGain1": 0.0001, "volumeGain": 0.8 }
+    },
+    "manifestExtras": {
+      "shift": { "style": "sequential", "cutS": 0.06, "throttleCut": true, "blip": { "level": 0.5, "riseS": 0.01, "holdS": 0.05, "endS": 0.11 } }
+    }
+  },
+  "nissan-gtr-gt1": {
+    "outDir": "public/cars/nissan-gtr-gt1/audio",
+    "limiterRpm": 7250,
+    "idleRpm": 2200,
+    "sourceDescription": "Yezhrod's Nissan GT-R NISMO GT1 (its sfx/Yzd_Nissan_GTR_R35_GT1.bank), used with permission",
+    "intBank": "yezhrod/src/Nissan_R35_GT1_Pack_by_Yezhrod/content/cars/Yzd_Nissan_GTR_R35_GT1/sfx/Yzd_Nissan_GTR_R35_GT1.bank",
+    "rawPcm16": true,
+    "engineFromBank": {
+      "int": { "event": "engine_int", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 1.5 } },
+      "ext": { "event": "engine_ext", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 3.25 } },
+      "foldStereo": true,
+      "trackEffects": true,
+      "busPitch": true,
+      "wholeLoops": true,
+      "wrappedLoops": true
+    },
+    "eventsFromBank": {
+      "gear": { "int": "gear_int", "ext": "gear_ext" },
+      "backfire": { "int": "backfire_int", "ext": "backfire_ext" },
+      "skid": { "int": "skid_int", "ext": "skid_ext" },
+      "tractionControl": { "int": "tractioncontrol_int", "ext": "tractioncontrol_ext", "trackEffects": true },
+      "wind": { "event": "wind", "param": "speed", "fixed": { "air_pressure": 1.0 } },
+      "tyreRolling": { "event": "wheel", "param": "speed", "fixed": { "inflation": 1.0, "suspension_damage": 0.0, "brake": 0.0 } },
+      "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
+      "limiter": { "int": "limiter", "ext": "limiter" },
+      "spatialDb": { "gear_ext": -2.92, "backfire_int": 3.1, "backfire_ext": 3.15, "limiter": -19.75, "skid_int": -2.32, "skid_ext": -4.1, "tractioncontrol_int": -0.48, "tractioncontrol_ext": -1.39, "wind": -0.12, "wheel": -6.12, "bodywork": 0.33 },
+      "outsideDb": { "limiter": -0.07, "wind": -0.1, "wheel": -5.22, "bodywork": -0.91 },
+      "trackEffects": true,
+      "silent": { "transmission": { "drivetrain_speed": 120.0, "throttle": 1.0, "transmission_load": 0.0 }, "turbo": { "boost": 0.0 } }
+    },
+    "soundsIni": {
+      "skidMixVolume": 0.7,
+      "backfire": { "maxGas": 0.4, "minRpm": 5500, "maxRpm": 15000, "triggerGas": 0.8, "volumeIn": 1.0, "volumeOut": 0.6 },
+      "wind": { "speedGain0": 0.0, "speedGain1": 0.0002, "volumeGain": 0.7 },
+      "tyreRolling": { "speedGain0": 0.0015, "speedGain1": 0.0001, "volumeGain": 0.8 }
+    },
+    "manifestExtras": {
+      "shift": { "style": "sequential", "cutS": 0.13, "throttleCut": true, "blip": { "level": 0.8, "riseS": 0.01, "holdS": 0.03, "endS": 0.07 } }
+    }
+  },
   "ka100": {
     "outDir": "public/cars/ka100/audio",
     "limiterRpm": 16000,
@@ -909,6 +1040,258 @@
     },
     "lift": { "popMinRpm": 99999, "crackleMinRpm": 99999, "downshiftPopChance": 0 }
   },
+  "ligier-jsp4": {
+    "outDir": "public/cars/ligier-jsp4/audio",
+    "limiterRpm": 7000,
+    "idleRpm": 1430,
+    "sourceDescription": "iballobar13's Ligier JS P4 (its sfx/ib13_ligier_jsp4.bank), used with permission",
+    "intBank": "librecorsa-src/ib13_ligier_jsp4_src/ib13_ligier_jsp4/sfx/ib13_ligier_jsp4.bank",
+    "rawPcm16": true,
+    "engineFromBank": {
+      "int": { "event": "engine_int", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 1.5 }, "pitch": 0.95, "trackDb": { "3c2182d6": -0.9, "45c21b1b": 0.8 } },
+      "ext": { "event": "engine_ext", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 3.25 }, "pitch": 0.95, "trackDb": { "63c55d99": -0.8, "cf1a8425": 1.0 } },
+      "foldStereo": true,
+      "trackEffects": true,
+      "busPitch": true,
+      "wholeLoops": true,
+      "rpmShots": true,
+      "rpmShotDelayS": 0.168
+    },
+    "eventsFromBank": {
+      "spatialDb": {
+        "gear_int": -5.14, "backfire_int": 0.63, "backfire_ext": -1.79, "skid_int": -2.62, "skid_ext": -4.36,
+        "tractioncontrol_int": -1.6, "tractioncontrol_ext": -1.65, "wind": -1.11, "wheel": -6.44, "bodywork": 3.95
+      },
+      "outsideDb": { "wind": -0.12, "wheel": -5.19, "bodywork": -1.08 },
+      "gear": { "int": "gear_int" },
+      "backfire": { "int": "backfire_int", "ext": "backfire_ext" },
+      "skid": { "int": "skid_int", "ext": "skid_ext" },
+      "tractionControl": { "int": "tractioncontrol_int", "ext": "tractioncontrol_ext", "trackEffects": true },
+      "wind": { "event": "wind", "param": "speed", "fixed": { "air_pressure": 1.0 } },
+      "tyreRolling": { "event": "wheel", "param": "speed", "fixed": { "inflation": 1.0, "suspension_damage": 0.0, "brake": 0.0 } },
+      "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
+      "deriveLimiter": true,
+      "silent": { "gear_ext": { "state": 1.0 }, "transmission": { "drivetrain_speed": 100.0, "throttle": 1.0 } },
+      "trackEffects": true
+    },
+    "soundsIni": {
+      "skidMixVolume": 0.7,
+      "backfire": { "maxGas": 0.4, "minRpm": 3800, "maxRpm": 85000, "triggerGas": 0.65, "volumeIn": 1.0, "volumeOut": 1.0 },
+      "wind": { "speedGain0": 0.0, "speedGain1": 0.0002, "volumeGain": 0.7 },
+      "tyreRolling": { "speedGain0": 0.0015, "speedGain1": 0.0001, "volumeGain": 0.8 }
+    },
+    "manifestExtras": {
+      "shift": { "style": "sequential", "cutS": 0.06, "throttleCut": true, "blip": { "level": 0.3, "riseS": 0.01, "holdS": 0.09, "endS": 0.16 } }
+    }
+  },
+  "audi-r8-hit": {
+    "outDir": "public/cars/audi-r8-hit/audio",
+    "limiterRpm": 9500,
+    "idleRpm": 1230,
+    "sourceDescription": "iballobar13's Audi R8 Hypercar (its sfx/audi_r8_hit.bank), used with permission",
+    "intBank": "librecorsa-src/audi_r8_hit_src/audi_r8_hit/sfx/audi_r8_hit.bank",
+    "rawPcm16": true,
+    "engineFromBank": {
+      "int": { "event": "engine_int", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 1.5 } },
+      "ext": { "event": "engine_ext", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 3.25 } },
+      "foldStereo": true,
+      "trackEffects": true,
+      "busPitch": true,
+      "wholeLoops": true
+    },
+    "eventsFromBank": {
+      "transmission": { "event": "transmission", "speedParam": "drivetrain_speed", "auto": true, "liveEq": true },
+      "gear": { "int": "gear_int", "ext": "gear_ext" },
+      "backfire": { "int": "backfire_int", "ext": "backfire_ext" },
+      "skid": { "int": "skid_int", "ext": "skid_ext" },
+      "tractionControl": { "int": "tractioncontrol_int", "ext": "tractioncontrol_ext", "trackEffects": true },
+      "wind": { "event": "wind", "param": "speed", "fixed": { "air_pressure": 1.0 } },
+      "tyreRolling": { "event": "wheel", "param": "speed", "fixed": { "inflation": 1.0, "suspension_damage": 0.0, "brake": 0.0 } },
+      "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
+      "turbo": { "event": "turbo", "timelineLoop": true, "bovFrom": { "int": "engine_int", "ext": "engine_ext", "below": 0.5 }, "bovDb": 0.27 },
+      "spatialDb": { "transmission": 10.99, "gear_int": -0.52, "gear_ext": -6.02, "backfire_int": 7.03, "backfire_ext": -0.85, "skid_int": -0.52, "skid_ext": -10.87, "tractioncontrol_int": 4.46, "tractioncontrol_ext": -2.64, "wind": 3.82, "wheel": -2.83, "bodywork": 4.26, "turbo": 3.66 },
+      "outsideDb": { "transmission": -8.51, "wind": -7.25, "wheel": -11.17, "bodywork": -10.12, "turbo": -9.38 },
+      "trackEffects": true,
+      "deriveLimiter": true,
+      "silent": { "limiter": { "decay": 0.0 } }
+    },
+    "soundsIni": {
+      "skidMixVolume": 0.7,
+      "backfire": { "maxGas": 0.4, "minRpm": 4800, "maxRpm": 15000, "triggerGas": 0.65, "volumeIn": 1.0, "volumeOut": 1.0 },
+      "wind": { "speedGain0": 0.0, "speedGain1": 0.0002, "volumeGain": 0.7 },
+      "tyreRolling": { "speedGain0": 0.0015, "speedGain1": 0.0001, "volumeGain": 0.8 }
+    },
+    "manifestExtras": {
+      "shift": { "style": "sequential", "cutS": 0.04, "throttleCut": true, "blip": { "level": 0.2, "riseS": 0.005, "holdS": 0.02, "endS": 0.065 } }
+    }
+  },
+  "oreca-07": {
+    "outDir": "public/cars/oreca-07/audio",
+    "limiterRpm": 9000,
+    "idleRpm": 2600,
+    "sourceDescription": "Yezhrod's Oreca 07 (its sfx/yzd_oreca_07_2022.bank), used with permission",
+    "intBank": "yezhrod/src/Oreca_07_Pack_by_Yezhrod/content/cars/yzd_oreca_07_2022/sfx/yzd_oreca_07_2022.bank",
+    "rawPcm16": true,
+    "volumeCap": true,
+    "engineFromBank": {
+      "int": { "event": "engine_int", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 1.5 } },
+      "ext": { "event": "engine_ext", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 3.25 } },
+      "foldStereo": true,
+      "trackEffects": true,
+      "busPitch": true,
+      "wholeLoops": true
+    },
+    "eventsFromBank": {
+      "transmission": { "event": "transmission", "speedParam": "drivetrain_speed", "auto": true, "liveEq": true },
+      "gear": { "int": "gear_int" },
+      "backfire": { "int": "backfire_int", "ext": "backfire_ext" },
+      "limiter": { "int": "limiter", "ext": "limiter", "fixed": { "Event Cone Angle": 0 }, "release": true },
+      "skid": { "int": "skid_int", "ext": "skid_ext" },
+      "tractionControl": { "int": null, "ext": "tractioncontrol_ext", "trackEffects": true },
+      "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
+      "trackEffects": true,
+      "silent": { "gear_ext": { "state": 1.0 } },
+      "spatialDb": {
+        "transmission": 6.18, "gear_int": -5.08, "backfire_int": 3.01, "backfire_ext": -1.33, "skid_int": -2.35, "skid_ext": -3.75,
+        "tractioncontrol_ext": -1.14, "bodywork": -1.63, "limiter": -0.37
+      },
+      "outsideDb": { "transmission": -0.43, "bodywork": -0.36, "limiter": 0.31 }
+    },
+    "soundsIni": {
+      "skidMixVolume": 0.7,
+      "backfire": { "maxGas": 0.4, "minRpm": 5000, "maxRpm": 15000, "triggerGas": 0.6, "volumeIn": 1.0, "volumeOut": 1.0 }
+    },
+    "manifestExtras": {
+      "shift": { "style": "sequential", "cutS": 0.09, "throttleCut": true, "blip": { "level": 0.7, "riseS": 0.05, "holdS": 0.12, "endS": 0.18 } }
+    }
+  },
+  "vanwall-680": {
+    "outDir": "public/cars/vanwall-680/audio",
+    "limiterRpm": 8850,
+    "idleRpm": 2500,
+    "sourceDescription": "Yezhrod's Vanwall Vandervell 680 (its sfx/yzd_vanwall_vandervell_680.bank), used with permission",
+    "intBank": "yezhrod/src/Vanwall_Vandervell_680_by_Yezhrod/content/cars/yzd_vanwall_vandervell_680/sfx/yzd_vanwall_vandervell_680.bank",
+    "rawPcm16": true,
+    "engineFromBank": {
+      "int": { "event": "engine_int", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 1.5 } },
+      "ext": { "event": "engine_ext", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 3.25 } },
+      "foldStereo": true,
+      "trackEffects": true,
+      "busPitch": true,
+      "wholeLoops": true,
+      "joinPaces": true
+    },
+    "eventsFromBank": {
+      "transmission": { "event": "transmission", "speedParam": "drivetrain_speed", "auto": true, "liveEq": true },
+      "gear": { "int": "gear_int", "ext": "gear_ext" },
+      "skid": { "int": "skid_int", "ext": "skid_ext" },
+      "tractionControl": { "int": "tractioncontrol_int", "ext": "tractioncontrol_ext", "trackEffects": true },
+      "wind": { "event": "wind", "param": "speed", "fixed": { "air_pressure": 1.0, "Distance": 1.5, "Event Cone Angle": 0.0 } },
+      "tyreRolling": { "event": "wheel", "param": "speed", "fixed": { "inflation": 1.0, "suspension_damage": 0.0, "brake": 0.0 } },
+      "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
+      "trackEffects": true,
+      "deriveLimiter": true,
+      "silent": { "limiter": { "decay": 0.0, "Event Cone Angle": 0.0 }, "backfire_int": { "throttle": 0.0 }, "backfire_ext": { "throttle": 0.0, "Event Cone Angle": 0.0 }, "turbo": { "boost": 1.0, "bov": 0.0, "bov_decay": 0.0 } }
+    },
+    "soundsIni": {
+      "skidMixVolume": 0.7
+    },
+    "manifestExtras": {
+      "shift": { "style": "sequential", "cutS": 0.06, "throttleCut": true, "blip": { "level": 0.9, "riseS": 0.02, "holdS": 0.13, "endS": 0.13 } }
+    }
+  },
+  "aston-vantage-gte": {
+    "outDir": "public/cars/aston-vantage-gte/audio",
+    "limiterRpm": 7900,
+    "idleRpm": 998,
+    "limiterRetriggerS": 1.3,
+    "sourceDescription": "Yezhrod's Aston Martin V8 Vantage GTE mod for Assetto Corsa, its sound by Mach77 and Kallig (content/cars/Yzd_Aston_Martin_V8_Vantage_GTE/sfx/Yzd_Aston_Martin_V8_Vantage_GTE.bank), used with permission",
+    "intBank": "yezhrod/src/Aston_Martin_V8_Vantage_GTE_by_Yezhrod/content/cars/Yzd_Aston_Martin_V8_Vantage_GTE/sfx/Yzd_Aston_Martin_V8_Vantage_GTE.bank",
+    "rawPcm16": true,
+    "engineFromBank": {
+      "int": { "event": "engine_int", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 1.5 } },
+      "ext": { "event": "engine_ext", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 3.25 }, "trackDb": { "42150dce": -2.0 } },
+      "foldStereo": true,
+      "trackEffects": true,
+      "busPitch": true,
+      "wholeLoops": true
+    },
+    "eventsFromBank": {
+      "transmission": { "event": "transmission", "speedParam": "drivetrain_speed", "auto": true, "liveEq": true },
+      "gear": { "int": "gear_int", "ext": "gear_ext" },
+      "backfire": { "int": "backfire_int", "ext": "backfire_ext" },
+      "limiter": { "int": "limiter", "ext": "limiter" },
+      "skid": { "int": "skid_int", "ext": "skid_ext" },
+      "tractionControl": { "int": "tractioncontrol_int", "ext": "tractioncontrol_ext", "trackEffects": true },
+      "wind": { "event": "wind", "param": "speed", "fixed": { "air_pressure": 1.0 } },
+      "tyreRolling": { "event": "wheel", "param": "speed", "fixed": { "inflation": 1.0, "suspension_damage": 0.0, "brake": 0.0 } },
+      "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
+      "trackEffects": true,
+      "silent": { "turbo": { "boost": 0.0 } },
+      "spatialDb": {
+        "transmission": 0.19, "gear_int": -6.63, "gear_ext": -0.57, "backfire_int": 1.02, "backfire_ext": 0.18, "limiter": -1.03,
+        "skid_int": -4.06, "skid_ext": -2.44, "tractioncontrol_int": -2.22, "tractioncontrol_ext": 0.23, "wind": -2.55,
+        "wheel": -7.85, "bodywork": -0.41
+      },
+      "outsideDb": { "transmission": 2.59, "limiter": 3.27, "wind": 3.24, "wheel": -1.84, "bodywork": 2.22 }
+    },
+    "soundsIni": {
+      "skidMixVolume": 0.65,
+      "backfire": { "maxGas": 0.5, "minRpm": 4250, "maxRpm": 15000, "triggerGas": 0.7, "volumeIn": 1.0, "volumeOut": 1.0 },
+      "wind": { "speedGain0": 0.0, "speedGain1": 0.00008, "volumeGain": 0.9 },
+      "tyreRolling": { "speedGain0": 0.0008, "speedGain1": 0.0001, "volumeGain": 0.9 }
+    },
+    "manifestExtras": {
+      "shift": { "style": "sequential", "cutS": 0.1, "throttleCut": true, "blip": { "level": 0.8, "riseS": 0.01, "holdS": 0.07, "endS": 0.14 } }
+    }
+  },
+  "porsche-911-rsr": {
+    "outDir": "public/cars/porsche-911-rsr/audio",
+    "limiterRpm": 9000,
+    "idleRpm": 900,
+    "sourceDescription": "Yezhrod's Porsche 911 RSR (its sfx/yzd_porsche_911_rsr_gte_2018.bank), used with permission",
+    "intBank": "yezhrod/src/Porsche_911_RSR_GTE_by_Yezhrod/content/cars/yzd_porsche_911_rsr_gte_2018/sfx/yzd_porsche_911_rsr_gte_2018.bank",
+    "rawPcm16": true,
+    "engineFromBank": {
+      "int": { "event": "engine_int", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 1.5 } },
+      "ext": { "event": "engine_ext", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 3.25 } },
+      "foldStereo": true,
+      "trackEffects": true,
+      "busPitch": true,
+      "wholeLoops": true,
+      "maxLoopS": 10.0,
+      "multiLoops": true
+    },
+    "eventsFromBank": {
+      "gear": { "int": "gear_int" },
+      "backfire": { "ext": "backfire_ext" },
+      "skid": { "int": "skid_int", "ext": "skid_ext" },
+      "tractionControl": { "int": "tractioncontrol_int", "ext": "tractioncontrol_ext", "trackEffects": true },
+      "wind": { "event": "wind", "param": "speed", "fixed": { "air_pressure": 1.0 } },
+      "tyreRolling": { "event": "wheel", "param": "speed", "fixed": { "inflation": 1.0, "suspension_damage": 0.0, "brake": 0.0 } },
+      "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
+      "spatialDb": { "gear_int": -6.56, "backfire_ext": -0.22, "skid_int": -4.04, "skid_ext": -4.11, "tractioncontrol_int": -2.37, "tractioncontrol_ext": -1.45, "wind": -2.6, "wheel": -7.93, "bodywork": -1.16 },
+      "outsideDb": { "wind": 1.69, "wheel": -3.47, "bodywork": 0.92 },
+      "trackEffects": true,
+      "deriveLimiter": true,
+      "silent": {
+        "gear_ext": { "state": 1.0 },
+        "backfire_int": { "throttle": 0.0 },
+        "transmission": { "drivetrain_speed": 100.0, "throttle": 1.0, "Distance": 1.5 },
+        "limiter": { "decay": 0.0 },
+        "turbo": { "boost": 1.0 }
+      }
+    },
+    "soundsIni": {
+      "skidMixVolume": 0.7,
+      "backfire": { "maxGas": 0.4, "minRpm": 5500, "maxRpm": 15000, "triggerGas": 0.8, "volumeIn": 1.0, "volumeOut": 1.0 },
+      "wind": { "speedGain0": 0.0, "speedGain1": 0.0002, "volumeGain": 0.7 },
+      "tyreRolling": { "speedGain0": 0.0015, "speedGain1": 0.0001, "volumeGain": 0.8 }
+    },
+    "manifestExtras": {
+      "shift": { "style": "sequential", "cutS": 0.063, "throttleCut": true, "blip": { "level": 0.8, "riseS": 0.01, "holdS": 0.05, "endS": 0.08 } }
+    }
+  },
   "zonda-c12r": {
     "outDir": "public/cars/zonda-c12r/audio",
     "limiterRpm": 8000,
@@ -930,7 +1313,7 @@
     "eventsFromBank": {
       "spatialDb": {
         "transmission": 5.53, "gear_int": -5.91, "gear_ext": -6.1, "backfire_int": 1.29, "backfire_ext": 0.23,
-        "skid_int": -3.38, "skid_ext": -7.16, "tractioncontrol_int": -1.54, "tractioncontrol_ext": -4.63,
+        "skid_int": -3.38, "skid_ext": -7.16, "tractioncontrol_int": -1.71, "tractioncontrol_ext": -4.63,
         "wind": -1.88, "wheel": -7.2, "bodywork": -0.5
       },
       "outsideDb": { "transmission": -2.8, "wind": -2.15, "wheel": -7.25, "bodywork": -2.91 },
@@ -938,7 +1321,7 @@
       "gear": { "int": "gear_int", "ext": "gear_ext" },
       "backfire": { "int": "backfire_int", "ext": "backfire_ext" },
       "skid": { "int": "skid_int", "ext": "skid_ext" },
-      "tractionControl": { "int": "tractioncontrol_int", "ext": "tractioncontrol_ext" },
+      "tractionControl": { "int": "tractioncontrol_int", "ext": "tractioncontrol_ext", "trackEffects": true },
       "wind": { "event": "wind", "param": "speed", "fixed": { "air_pressure": 1.0 } },
       "tyreRolling": { "event": "wheel", "param": "speed", "fixed": { "inflation": 1.0, "suspension_damage": 0.0, "brake": 0.0 } },
       "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
@@ -953,6 +1336,79 @@
     },
     "manifestExtras": {
       "shift": { "style": "sequential", "cutS": 0.025, "throttleCut": true, "blip": { "level": 0.8, "riseS": 0.01, "holdS": 0.04, "endS": 0.06 } }
+    }
+  },
+  "copa-montana": {
+    "outDir": "public/cars/copa-montana/audio",
+    "limiterRpm": 6000,
+    "idleRpm": 1730,
+    "sourceDescription": "iballobar13's Chevrolet Copa Montana mod (sfx/ib13_copa_montana.bank), used with permission",
+    "intBank": "librecorsa-src/ib13_copa_montana_src/ib13_copa_montana/sfx/ib13_copa_montana.bank",
+    "rawPcm16": true,
+    "engineFromBank": {
+      "int": { "event": "engine_int", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 1.5 } },
+      "ext": { "event": "engine_ext", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 3.25 } },
+      "foldStereo": true,
+      "trackEffects": true,
+      "busPitch": true,
+      "wholeLoops": true,
+      "rpmShots": true,
+      "rpmShotDelayS": 0.168
+    },
+    "eventsFromBank": {
+      "gear": { "int": "gear_int", "ext": "gear_ext" },
+      "backfire": { "int": "backfire_int", "ext": "backfire_ext" },
+      "skid": { "int": "skid_int", "ext": "skid_ext" },
+      "muted": ["wind"],
+      "tyreRolling": { "event": "wheel", "param": "speed", "fixed": { "inflation": 1.0, "suspension_damage": 0.0, "brake": 0.0 } },
+      "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
+      "deriveLimiter": true,
+      "trackEffects": true,
+      "spatialDb": { "gear_int": -5.99, "gear_ext": -3.01, "backfire_int": -0.51, "backfire_ext": -1.25, "skid_int": -2.68, "skid_ext": -4.19, "wheel": -6.5, "bodywork": -1.75 },
+      "outsideDb": { "wheel": -4.93, "bodywork": -4.59 }
+    },
+    "manifestExtras": {
+      "shift": { "style": "sequential", "cutS": 0.06, "throttleCut": true, "blip": { "level": 0.3, "riseS": 0.01, "holdS": 0.09, "endS": 0.16 } }
+    }
+  },
+  "cat04": {
+    "outDir": "public/cars/cat04/audio",
+    "limiterRpm": 12000,
+    "idleRpm": 3400,
+    "limiterRetriggerS": 0.37,
+    "sourceDescription": "iballobar13's ETSEIB Motorsport CAT04 (content/cars/etseibmotorsport_cat04/sfx/etseibmotorsport_cat04.bank), used with permission",
+    "intBank": "librecorsa-src/etseibmotorsport_cat04_src/etseibmotorsport_cat04/sfx/etseibmotorsport_cat04.bank",
+    "engineFromBank": {
+      "int": { "event": "engine_int", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 1.5 }, "pitch": 0.93 },
+      "ext": { "event": "engine_ext", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 3.25 }, "pitch": 0.93 },
+      "foldStereo": true,
+      "trackEffects": true,
+      "busPitch": true,
+      "wholeLoops": true
+    },
+    "eventsFromBank": {
+      "transmission": { "event": "transmission", "speedParam": "drivetrain_speed", "auto": true, "liveEq": true },
+      "gear": { "int": "gear_int", "ext": "gear_ext" },
+      "backfire": { "int": "backfire_int", "ext": "backfire_ext" },
+      "limiter": { "int": "limiter", "ext": "limiter" },
+      "skid": { "int": "skid_int", "ext": "skid_ext", "distanceM": { "int": 1.5, "ext": 3.25 }, "trackEffects": true },
+      "tractionControl": { "int": "tractioncontrol_int", "ext": "tractioncontrol_ext" },
+      "wind": { "event": "wind", "param": "speed", "fixed": { "air_pressure": 1.0, "Distance": 1.5 } },
+      "tyreRolling": { "event": "wheel", "param": "speed", "fixed": { "inflation": 1.0, "suspension_damage": 0.0, "brake": 0.0, "Distance": 1.5 } },
+      "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
+      "trackEffects": true,
+      "silent": { "turbo": { "boost": 0.0 } },
+      "spatialDb": { "transmission": 5.89, "gear_int": -6.93, "gear_ext": -2.99, "backfire_int": 3.88, "backfire_ext": 4.8, "limiter": 1.09, "skid_int": -8.16, "skid_ext": -4.84, "tractioncontrol_int": -1.61, "tractioncontrol_ext": -1.46, "wind": -1.75, "wheel": -7.53, "bodywork": -1.24 },
+      "outsideDb": { "transmission": 0.45, "limiter": 1.16, "wind": -4.64, "wheel": 0.08, "bodywork": 0.33 }
+    },
+    "soundsIni": {
+      "skidMixVolume": 0.7,
+      "backfire": { "maxGas": 0.85, "minRpm": 3500, "maxRpm": 12000, "triggerGas": 0.75, "volumeIn": 1.0, "volumeOut": 0.5 },
+      "wind": { "speedGain0": 0.0005, "speedGain1": 0.0002, "volumeGain": 0.95 },
+      "tyreRolling": { "speedGain0": 0.0, "speedGain1": 0.0002, "volumeGain": 0.6 }
+    },
+    "manifestExtras": {
+      "shift": { "style": "sequential", "cutS": 0.115, "throttleCut": true, "blip": { "level": 0.6, "riseS": 0.02, "holdS": 0.12, "endS": 0.14 } }
     }
   }
 }

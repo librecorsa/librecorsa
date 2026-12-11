@@ -5,6 +5,7 @@
  */
 import { getOnlineConfig, onlineUrl } from "./online-config";
 import { isVehicleModelId, type VehicleModelId } from "@/types/f1";
+import { isRaceMinutes } from "../sim/race-length";
 
 const REQUEST_TIMEOUT_MS = 8000;
 const MAX_TEXT = 64;
@@ -63,7 +64,7 @@ async function getJson(path: string, query: Record<string, string>): Promise<unk
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const res = await fetch(`${base}?${new URLSearchParams(query).toString()}`, { signal: controller.signal, credentials: "omit", cache: "no-store" });
+    const res = await fetch(`${base}?${new URLSearchParams(query).toString()}`, { signal: controller.signal, credentials: "omit" });
     return res.ok ? await res.json().catch(() => null) : null;
   } catch {
     return null;
@@ -149,8 +150,11 @@ export interface ScheduledRaceInfo {
   vehicle: VehicleModelId;
   /** The car shown and driven, when its vehicle has more than one (car-registry.ts) */
   car?: string;
+  /** The race's laps; in a timed race (`raceMinutes`) the server's estimate of them */
   laps: number;
-  /** The hour's race on the weekly challenge's pair */
+  /** The hourly long race's time (min, race-length.ts): a timed race. Absent: a race over `laps` */
+  raceMinutes?: number;
+  /** The hour's race on the weekly challenge's pair (at half past) */
   weekly: boolean;
   /** The challenge week it is in ("2026-W49"): its assists and realism are the race's */
   week: string;
@@ -168,7 +172,7 @@ const WEEK_RE = /^\d{4}-W\d{2}$/;
 /** A race of the server's answer, its start moved onto this device's clock by `offsetMs` (device minus server); null if malformed */
 export function parseScheduledRace(v: unknown, offsetMs = 0): ScheduledRaceInfo | null {
   if (!isRecord(v)) return null;
-  const { trackId, vehicle, car, laps, weekly, week, startsMs, index, fixedSetup } = v;
+  const { trackId, vehicle, car, laps, raceMinutes, weekly, week, startsMs, index, fixedSetup } = v;
   if (typeof trackId !== "string" || !TRACK_ID_RE.test(trackId) || typeof vehicle !== "string" || !isVehicleModelId(vehicle)) return null;
   if (typeof laps !== "number" || !Number.isInteger(laps) || laps < 1 || laps > 200 || typeof week !== "string" || !WEEK_RE.test(week)) return null;
   return {
@@ -178,6 +182,7 @@ export function parseScheduledRace(v: unknown, offsetMs = 0): ScheduledRaceInfo 
     vehicle,
     ...(typeof car === "string" && CAR_ID_RE.test(car) ? { car } : {}),
     laps,
+    ...(isRaceMinutes(raceMinutes) ? { raceMinutes } : {}),
     weekly: weekly === true,
     week,
     ...(fixedSetup === true ? { fixedSetup: true as const } : {}),

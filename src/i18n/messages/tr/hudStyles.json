@@ -9,7 +9,6 @@
     "raceLap": "Tur {lap}",
     "raceLapOfTotal": "Tur {lap}/{total}",
     "raceLaps": "{laps} tur",
-    "best": "En iyi",
     "tyres": "Lastikler",
     "tyre": "{corner}: {temp}, kalan diş %{tread}"
   },
@@ -139,7 +138,9 @@
   "raceVision": {
     "classField": "Tüm grid",
     "classRoad": "Yol",
+    "classHypercar": "Hypercar",
     "classProto": "Prototip",
+    "classStock": "Stock",
     "classClassic": "Klasik",
     "classFormula": "Formula",
     "standings": "Sıralama",

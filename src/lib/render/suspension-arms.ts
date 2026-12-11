@@ -6,7 +6,10 @@ import * as THREE from "three";
  * turns about its root on the chassis to keep its outer end where the wheel's drum has it:
  *
  * - `link`: one root. It points at its outer end and stretches by the little the two move apart.
- * - `wishbone`: two roots. It swings about the line through them, as one piece.
+ * - `wishbone`: two roots. It swings about the line through them. The physics' hub rises straight up the car, while
+ *   the outer end swings on an arc square to the hinge, so the two part by a few mm, most of it along a tilted hinge
+ *   (anti-dive). The arm shears along its hinge and stretches across it to cover that: nothing at the roots, all of it
+ *   at the outer end.
  * - `trackrod`: a link whose outer end also turns with the steered wheel; it keeps its length and slides across the
  *   car, as the rack moves it.
  *
@@ -37,6 +40,12 @@ interface Arm {
   /** A wishbone's hinge line and its rest reach across that line */
   hinge: THREE.Vector3;
   across: THREE.Vector3;
+  /** A wishbone's rest reach along its hinge, its outer end's distance from the hinge in its own frame (its local x;
+   * the hinge is its local z), and the shear this frame: how far along the hinge each metre of x moves (its stretch
+   * across the hinge is its scale.x) */
+  along: number;
+  tipX: number;
+  shear: number;
 }
 
 export interface SuspensionArms {
@@ -50,6 +59,7 @@ const _target = new THREE.Vector3();
 const _reach = new THREE.Vector3();
 const _across = new THREE.Vector3();
 const _cross = new THREE.Vector3();
+const _shear = new THREE.Matrix4();
 
 /**
  * `body`: the node the arms are children of, already in the rig under `root` (the steer pivots' parent).
@@ -71,7 +81,7 @@ export function createSuspensionArms(
     const pivot = obj.position.clone();
     const reach = tip.clone().applyMatrix4(modelToBody).sub(pivot);
     const hinge = new THREE.Vector3(0, 0, 1).applyQuaternion(obj.quaternion);
-    arms.push({
+    const arm: Arm = {
       obj,
       kind: data.kind ?? "link",
       steer: hub.steer,
@@ -83,7 +93,20 @@ export function createSuspensionArms(
       length: reach.length(),
       hinge,
       across: reach.clone().addScaledVector(hinge, -reach.dot(hinge)),
-    });
+      along: reach.dot(hinge),
+      tipX: reach.clone().applyQuaternion(obj.quaternion.clone().invert()).x,
+      shear: 0,
+    };
+    arms.push(arm);
+    if (arm.kind === "wishbone" && Math.abs(arm.tipX) > 0.01) {
+      // Its matrix as three.js composes it, then the shear (z += shear · x) in its own frame. The object keeps
+      // matrixAutoUpdate: a fixed matrix would read as a static draw on WebGPU
+      obj.updateMatrix = function (this: THREE.Object3D) {
+        this.matrix.compose(this.position, this.quaternion, this.scale);
+        this.matrix.multiply(_shear.set(1, 0, 0, 0, 0, 1, 0, 0, arm.shear, 0, 1, 0, 0, 0, 0, 1));
+        this.matrixWorldNeedsUpdate = true;
+      };
+    }
   }
   if (!arms.length) return null;
 
@@ -104,6 +127,10 @@ export function createSuspensionArms(
         _across.copy(_reach).addScaledVector(a.hinge, -_reach.dot(a.hinge));
         const angle = Math.atan2(_cross.crossVectors(a.across, _across).dot(a.hinge), a.across.dot(_across));
         a.obj.quaternion.setFromAxisAngle(a.hinge, angle).multiply(a.rest);
+        if (Math.abs(a.tipX) > 0.01) {
+          a.shear = (_reach.dot(a.hinge) - a.along) / a.tipX;
+          a.obj.scale.x = _across.length() / a.across.length();
+        }
         continue;
       }
       let length = _reach.length();

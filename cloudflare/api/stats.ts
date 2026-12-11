@@ -33,8 +33,9 @@
  */
 import { CIRCUIT_IDS } from "./admin";
 import { currentBoardBase, lapPhysicsVersion, MAX_LAP_REVISION } from "../../src/lib/sim/lap-types";
+import { SIM_REALISM_LEVELS, type SimRealism } from "../../src/lib/sim/sim-realism";
 import { isVehicleModelId } from "../../src/types/f1";
-import { ALL_CARS, askedBoardBase, currentPhysicsWhere } from "./board";
+import { ALL_CARS, askedBoardBase, currentPhysicsWhere, missingKeptOrder } from "./board";
 import { TRACK_ID_RE } from "./lap-check";
 import { sharedRows } from "./shared-answers";
 import { utcDay } from "./usage";
@@ -53,43 +54,141 @@ async function countOr0(db: D1Database, sql: string, binds: unknown[]): Promise<
   }
 }
 
+/** A summary table or `board_counts.laps` (migration 0023) not there yet */
+function missingBoardLaps(err: unknown): boolean {
+  return missingKeptOrder(err) || /no such column: (?:[a-z_]+\.)?laps\b/i.test(err instanceof Error ? err.message : String(err));
+}
+
+/** `usage_track_totals` (migration 0024) not there yet */
+function missingTrackTotals(err: unknown): boolean {
+  return /no such table: usage_track_totals/i.test(err instanceof Error ? err.message : String(err));
+}
+
+/** `primary` read from the kept summaries, else (before their migration) `fallback` read from `laps`; 0 on any other failure */
+async function countWithFallback(
+  db: D1Database,
+  primary: { sql: string; binds: unknown[] },
+  fallback: { sql: string; binds: unknown[] },
+  isMissing: (err: unknown) => boolean,
+): Promise<number> {
+  try {
+    const row = await db.prepare(primary.sql).bind(...primary.binds).first<{ n: number | null }>();
+    return Math.max(0, Math.floor(Number(row?.n ?? 0)) || 0);
+  } catch (err) {
+    if (!isMissing(err)) return 0;
+    return countOr0(db, fallback.sql, fallback.binds);
+  }
+}
+
 export interface CircuitTotals {
   laps: number;
   drivers: number;
 }
 
+interface CountQuery {
+  sql: string;
+  binds: unknown[];
+  fallback: { sql: string; binds: unknown[] };
+}
+
 /**
- * A circuit's laps and drivers, for one car (on `physics`, else its current revision) or every car (on the board of base
- * revision `physics`, else the board laps go on now)
+ * The reads behind `circuitTotals`: stored laps from `board_counts.laps` (migration 0023), drivers from the kept board
+ * order (`board_counts` / `board_best` for every realism, `board_counts_realism` / `board_best_realism` for one), each
+ * with the `laps` query it replaces for databases before those migrations
  */
-export async function circuitTotals(db: D1Database, track: string, vehicle: string, physics?: number): Promise<CircuitTotals> {
+export function circuitTotalsQueries(
+  track: string,
+  vehicle: string,
+  physics?: number,
+  realism: SimRealism | "all" = "full",
+): { stored: CountQuery; drivers: CountQuery } {
   const allCars = vehicle === ALL_CARS;
   const car = allCars ? "" : " AND vehicle = ?";
   const carBind = allCars ? [] : [vehicle];
-  let driversWhere: string;
-  let driversBinds: unknown[];
+  const realismSql = realism === "all" ? "" : " AND realism = ?";
+  const realismBind = realism === "all" ? [] : [realism];
+  // A weekly challenge's lap is stored on the open board as well: the open board alone counts each once
+  const stored: CountQuery = {
+    sql: allCars
+      ? "SELECT SUM(laps) AS n FROM board_counts WHERE track_id = ? AND +event = ''"
+      : "SELECT SUM(laps) AS n FROM board_counts WHERE track_id = ? AND vehicle = ? AND event = ''",
+    binds: [track, ...carBind],
+    fallback: { sql: `SELECT COUNT(*) AS n FROM laps WHERE track_id = ?${car} AND event = ''`, binds: [track, ...carBind] },
+  };
   if (allCars) {
     const current = currentPhysicsWhere(physics ?? currentBoardBase(track));
-    driversWhere = `track_id = ? AND event = '' AND ${current.sql}`;
-    driversBinds = [track, ...current.binds];
-  } else {
-    driversWhere = "track_id = ? AND vehicle = ? AND physics = ? AND event = ''";
-    driversBinds = [track, vehicle, physics ?? lapPhysicsVersion(vehicle as never, track)];
+    const where = `track_id = ? AND event = ''${realismSql} AND ${current.sql}`;
+    const binds = [track, ...realismBind, ...current.binds];
+    const best = realism === "all" ? "board_best" : "board_best_realism";
+    return {
+      stored,
+      drivers: {
+        sql: `SELECT COUNT(DISTINCT name_key) AS n FROM ${best} WHERE ${where}`,
+        binds,
+        fallback: { sql: `SELECT COUNT(DISTINCT name_key) AS n FROM laps WHERE ${where}`, binds },
+      },
+    };
   }
+  const rev = physics ?? lapPhysicsVersion(vehicle as never, track);
+  return {
+    stored,
+    drivers: {
+      ...(realism === "all"
+        ? {
+            sql: "SELECT drivers AS n FROM board_counts WHERE track_id = ? AND vehicle = ? AND event = '' AND physics = ?",
+            binds: [track, vehicle, rev],
+          }
+        : {
+            sql: "SELECT drivers AS n FROM board_counts_realism WHERE track_id = ? AND vehicle = ? AND event = '' AND realism = ? AND physics = ?",
+            binds: [track, vehicle, realism, rev],
+          }),
+      fallback: {
+        sql: `SELECT COUNT(DISTINCT name_key) AS n FROM laps WHERE track_id = ? AND vehicle = ? AND physics = ? AND event = ''${realismSql}`,
+        binds: [track, vehicle, rev, ...realismBind],
+      },
+    },
+  };
+}
+
+/**
+ * A circuit's laps and drivers, for one car (on `physics`, else its current revision) or every car (on the board of base
+ * revision `physics`, else the board laps go on now). `realism` defaults to `"full"` (matching the open board default);
+ * `"all"` counts drivers across every realism level.
+ */
+export async function circuitTotals(
+  db: D1Database,
+  track: string,
+  vehicle: string,
+  physics?: number,
+  realism: SimRealism | "all" = "full",
+): Promise<CircuitTotals> {
+  const allCars = vehicle === ALL_CARS;
+  const car = allCars ? "" : " AND vehicle = ?";
+  const carBind = allCars ? [] : [vehicle];
+  const q = circuitTotalsQueries(track, vehicle, physics, realism);
   const [stored, counted, drivers] = await Promise.all([
-    // A weekly challenge's lap is stored on the open board as well: the open board alone counts each once
-    countOr0(db, `SELECT COUNT(*) AS n FROM laps WHERE track_id = ?${car} AND event = ''`, [track, ...carBind]),
-    countOr0(db, `SELECT SUM(laps) AS n FROM usage_daily WHERE track_id = ?${car}`, [track, ...carBind]),
-    countOr0(db, `SELECT COUNT(DISTINCT name_key) AS n FROM laps WHERE ${driversWhere}`, driversBinds),
+    countWithFallback(db, q.stored, q.stored.fallback, missingBoardLaps),
+    countWithFallback(
+      db,
+      {
+        sql: allCars
+          ? "SELECT SUM(laps) AS n FROM usage_track_totals WHERE track_id = ?"
+          : "SELECT laps AS n FROM usage_track_totals WHERE track_id = ? AND vehicle = ?",
+        binds: [track, ...carBind],
+      },
+      { sql: `SELECT SUM(laps) AS n FROM usage_daily WHERE track_id = ?${car}`, binds: [track, ...carBind] },
+      missingTrackTotals,
+    ),
+    countWithFallback(db, q.drivers, q.drivers.fallback, missingKeptOrder),
   ]);
   return { laps: Math.max(stored, counted), drivers };
 }
 
 /**
  * How long the drivers to date are kept for everyone (shared-answers.ts): the count reads every name on the boards and
- * in the races, a hundred thousand rows, and the title screen asks for it tens of thousands of times a day
+ * in the races, and the title screen asks for it tens of thousands of times a day
  */
-export const DRIVERS_TO_DATE_MS = 10 * 60_000;
+export const DRIVERS_TO_DATE_MS = 30 * 60_000;
 
 /** Drivers to date: every name with a lap on a board or a lap in an open race it was proven for */
 export async function driversToDate(db: D1Database, nowMs = Date.now()): Promise<number> {
@@ -98,13 +197,21 @@ export async function driversToDate(db: D1Database, nowMs = Date.now()): Promise
 }
 
 async function countDriversToDate(db: D1Database): Promise<number> {
-  const withRaces = await countOr0(
+  // Prefer `board_best` (1 row per board+driver, ~3-5x smaller than `laps`), falling back to `laps` on pre-0017 schemas
+  const fromKept = await countWithFallback(
     db,
-    "SELECT COUNT(*) AS n FROM (SELECT name_key FROM laps UNION SELECT name_key FROM race_cars WHERE name_key IS NOT NULL AND laps >= 1)",
-    [],
+    {
+      sql: "SELECT COUNT(*) AS n FROM (SELECT name_key FROM board_best UNION SELECT name_key FROM race_cars WHERE name_key IS NOT NULL AND laps >= 1)",
+      binds: [],
+    },
+    {
+      sql: "SELECT COUNT(*) AS n FROM (SELECT name_key FROM laps UNION SELECT name_key FROM race_cars WHERE name_key IS NOT NULL AND laps >= 1)",
+      binds: [],
+    },
+    missingKeptOrder,
   );
   // Before the race results' table (migration 0002), the boards alone
-  return withRaces || countOr0(db, "SELECT COUNT(DISTINCT name_key) AS n FROM laps", []);
+  return fromKept || countOr0(db, "SELECT COUNT(DISTINCT name_key) AS n FROM laps", []);
 }
 
 export async function circuitStats(db: D1Database, url: URL): Promise<Answer> {
@@ -122,7 +229,14 @@ export async function circuitStats(db: D1Database, url: URL): Promise<Answer> {
     physics = Number(q.get("physics"));
     if (!Number.isInteger(physics) || physics < 1 || physics > MAX_LAP_REVISION) return fail("Unknown physics revision");
   }
-  const totals = await circuitTotals(db, track, vehicle, physics);
+  const rawRealism = q.get("realism");
+  let realism: SimRealism | "all" = "full";
+  if (rawRealism !== null && rawRealism !== "") {
+    if (rawRealism === "all") realism = "all";
+    else if ((SIM_REALISM_LEVELS as readonly string[]).includes(rawRealism)) realism = rawRealism as SimRealism;
+    else return fail("Unknown filter value");
+  }
+  const totals = await circuitTotals(db, track, vehicle, physics, realism);
   return { status: 200, body: { ok: true, ...totals } };
 }
 
@@ -172,7 +286,12 @@ export async function siteTotals(db: D1Database, withDrivers: boolean): Promise<
   const row = await usage("SUM(laps)").catch(() => usage("0"));
   const whole = (v: unknown) => Math.max(0, Math.floor(Number(v ?? 0)) || 0);
   const [stored, drivers] = await Promise.all([
-    countOr0(db, "SELECT COUNT(*) AS n FROM laps WHERE event = ''", []),
+    countWithFallback(
+      db,
+      { sql: "SELECT SUM(laps) AS n FROM board_counts WHERE event = ''", binds: [] },
+      { sql: "SELECT COUNT(*) AS n FROM laps WHERE event = ''", binds: [] },
+      missingBoardLaps,
+    ),
     withDrivers ? driversToDate(db) : Promise.resolve(null),
   ]);
   return {
@@ -335,7 +454,15 @@ export async function publicStats(
   const boardReads = opts.withBoards
     ? orNull(() =>
         Promise.all([
-          first<{ total: number; inRange: number }>("SELECT COUNT(*) AS total, SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS inRange FROM laps", sinceMs),
+          Promise.all([
+            countWithFallback(
+              db,
+              { sql: "SELECT SUM(laps) AS n FROM board_counts", binds: [] },
+              { sql: "SELECT COUNT(*) AS n FROM laps", binds: [] },
+              missingBoardLaps,
+            ),
+            countOr0(db, "SELECT COUNT(*) AS n FROM laps WHERE created_at >= ?", [sinceMs]),
+          ]).then(([total, inRange]) => ({ total, inRange })),
           all<{ dim: string; id: string; n: number }>(
             ["assists", "realism", "surface", "compound"]
               .map((c) => `SELECT '${c}' AS dim, ${c} AS id, COUNT(*) AS n FROM laps WHERE created_at >= ? GROUP BY ${c}`)
@@ -346,8 +473,13 @@ export async function publicStats(
             sinceMs,
           ),
           all<{ event: string; laps: number; drivers: number }>(
-            "SELECT event, COUNT(*) AS laps, COUNT(DISTINCT name_key) AS drivers FROM laps WHERE event != '' GROUP BY event ORDER BY event DESC LIMIT 8",
-          ),
+            "SELECT event, SUM(laps) AS laps, SUM(drivers) AS drivers FROM board_counts WHERE event > '' GROUP BY event ORDER BY event DESC LIMIT 8",
+          ).catch((err) => {
+            if (!missingBoardLaps(err)) throw err;
+            return all<{ event: string; laps: number; drivers: number }>(
+              "SELECT event, COUNT(*) AS laps, COUNT(DISTINCT name_key) AS drivers FROM laps WHERE event != '' GROUP BY event ORDER BY event DESC LIMIT 8",
+            );
+          }),
         ]),
       )
     : Promise.resolve(null);

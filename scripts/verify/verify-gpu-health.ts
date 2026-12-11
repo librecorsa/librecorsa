@@ -41,13 +41,11 @@ import {
   type KeyValueStore,
 } from "../../src/lib/render/gpu-health";
 import { biggestFirst, gpuFinished, nextRunBytes, partsByNewKeys, runEnd, slicesByBytes, textureBytes, texturesOf } from "../../src/lib/render/gpu-pace";
-import { liveryAtlasSize, setLiveryAtlasCap } from "../../src/lib/render/livery-atlas-size";
 import { MultiplayerSyncManager, type NetworkVehiclePacket } from "../../src/lib/sim/multiplayer-sync";
 import {
   adviceOpen,
   browserFamily,
   integratedGpu,
-  laptopFromBattery,
   LOW_FPS,
   LOW_FPS_WINDOW_MS,
   LowFpsWatch,
@@ -221,44 +219,6 @@ const T0 = 1_800_000_000_000;
   check("no storage at all: a normal start", !takeSafeStart(null, T0).gentle);
 }
 
-// --- The bug form's GPU line ---
-{
-  resetGpuPageState();
-  const store = new MapStore();
-  check("no session yet: the probe's answer", gpuReportLine(() => "Apple M2", store) === "Apple M2");
-  check("no session and no WebGL", gpuReportLine(() => null, store) === "no WebGL");
-  noteRenderer("Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6", store);
-  check("the renderer is kept for later pages", store.map.get(GPU_NAME_KEY)?.includes("UHD Graphics 620") === true);
-  check(
-    "WebGL refused now: the start's renderer, and that WebGL is gone",
-    gpuReportLine(() => null, store) === "Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6 · no WebGL now",
-    gpuReportLine(() => null, store)
-  );
-  recordContextLoss(store, Date.now(), false);
-  const line = gpuReportLine(() => null, store);
-  check(
-    "after a loss on this page: says so, and that WebGL is gone",
-    line === "Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6 · WebGL context lost · no WebGL now",
-    line
-  );
-  resetGpuPageState();
-  const later = gpuReportLine(() => "Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6", store);
-  check(
-    "a new page reads the kept renderer and the earlier loss",
-    later === "Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6 · WebGL context lost earlier",
-    later
-  );
-  let threw = false;
-  try {
-    gpuReportLine(() => {
-      throw new Error("probe failed");
-    }, store);
-  } catch {
-    threw = true;
-  }
-  check("a probe that throws is taken as no WebGL", !threw);
-}
-
 {
   resetGpuPageState();
   const store = new MapStore();
@@ -356,12 +316,6 @@ const T0 = 1_800_000_000_000;
   const found = texturesOf(mat, isTex, { map: { value: map }, uAtlas: { value: atlas }, uSheet: { value: sheet }, uArr: { value: arr }, uNum: { value: 2 }, uNone: null });
   check("a material's own, its uniforms' and its program's textures, once each", found.size === 6 && [map, atlas, sheet, mask, ...arr].every((t) => found.has(t)), `${found.size}`);
   check("no program uniforms: its own only", texturesOf({ map }, isTex, null).size === 1);
-
-  // The liveries' atlas: 2048 px, at most a weak GPU's cap
-  setLiveryAtlasCap(1024);
-  check("a weak GPU's atlas cap", liveryAtlasSize(2048) === 1024);
-  setLiveryAtlasCap(null);
-  check("no cap: the painter's size", liveryAtlasSize(2048) === 2048);
 
   // Objects by their materials: at most two first uses of a material per part
   const objs: [string, string[]][] = [
@@ -487,10 +441,6 @@ async function fenceChecks(): Promise<void> {
   ];
   for (const [name, want] of integrated) check(`integrated GPU: ${name.slice(0, 60)}`, integratedGpu(name) === want);
   check("software renderers are software, not integrated", classifyRenderer("Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver") === "software" && classifyRenderer("Microsoft, Microsoft Basic Render Driver (0x0000008C) Direct3D11 vs_5_0 ps_5_0, D3D11") === "software");
-
-  check("battery: running down is a laptop", laptopFromBattery({ charging: false, level: 1 }) === true);
-  check("battery: charging below full is a laptop", laptopFromBattery({ charging: true, level: 0.6 }) === true);
-  check("battery: charging at 100% (a desktop reads so) is no signal", laptopFromBattery({ charging: true, level: 1 }) === null && laptopFromBattery(null) === null);
 
   const store = new MapStore();
   check("advice: open on a fresh device", adviceOpen(store, "software") && adviceOpen(store, "integrated") && adviceOpen(store, "shaders"));

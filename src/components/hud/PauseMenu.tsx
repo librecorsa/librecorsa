@@ -62,9 +62,12 @@ import { SourceChip } from "@/components/SourceChip";
 import { carModelSource, trackModelSource } from "@/lib/model-source";
 import type { SettingsEnv } from "@/components/settings/env";
 import { QuickSettings } from "./QuickSettings";
+import { CareerPausePanel } from "./CareerPausePanel";
+import type { CareerLivePanel } from "@/lib/career/live-round";
 import { notePauseUse } from "@/lib/net/use-usage-counter";
 import type { PauseUse } from "@/lib/net/usage-modes";
 
+import { raceClockText } from "@/components/hud/race-clock";
 /**
  * What the HUD and the menus pass along as the player's settings (the old Display panel's props, whose rows now live
  * in the Settings screen): the title menu reads them for the profile button and the feedback form.
@@ -171,9 +174,10 @@ export interface PauseMenuProps extends MultiplayerPanelProps {
   onSelectTurn: (turnNumber: number) => void;
   /**
    * A career round (career/useCareerDrive.ts): no rolling restart and no jumping round the circuit; the restart is a
-   * mulligan, `restartNote` says so (null: none left, no restart)
+   * mulligan, `restartNote` says so (null: none left, no restart). `live`: the round as it stands for the career panel
+   * under the rail's actions (its objectives, the championship against the promotion places, the stops)
    */
-  careerRound?: { restartNote: string | null };
+  careerRound?: { restartNote: string | null; live?: CareerLivePanel | null };
   /**
    * Driving for the career (a round or a test day): the season's car (the garage can't change it) and no online play
    * from here (a room joined mid-round would leave the round unfinished)
@@ -271,7 +275,7 @@ const MadeBy: React.FC<{ trackSource: ReturnType<typeof trackModelSource>; carId
  * from anywhere.
  */
 export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
-  const { telemetry, onTogglePause, onResetCar, onOpenReplay, aiOpponents, onOpenControls, onExitToTitle, leaderboardPanel, conditionsPanel, displayPanel } = props;
+  const { telemetry, onTogglePause, onResetCar, onOpenReplay, lastRaceReplay, aiOpponents, onOpenControls, onExitToTitle, leaderboardPanel, conditionsPanel, displayPanel } = props;
   const phoneScreen = usePhoneLayout();
   // A touch screen's system Back resumes (Settings over the menu closes first: it took the Back after this)
   useBackGesture(true, onTogglePause);
@@ -438,6 +442,18 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
             },
           ]
         : []),
+      // The last online race's replay, kept until the next one (the lobby's Last race card has it too)
+      ...(!mpRace && lastRaceReplay && !lastRaceReplay.otherCar
+        ? [
+            {
+              id: "lastRace",
+              use: "replay" as const,
+              label: tx("actions.watchLastRace"),
+              icon: "replay" as const,
+              run: lastRaceReplay.onWatch,
+            },
+          ]
+        : []),
       ...(!mpRace && onOpenReplay
         ? [
             {
@@ -479,6 +495,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
       raceLabel,
       openRace,
       onOpenReplay,
+      lastRaceReplay,
       onTogglePause,
       onOpenControls,
       onExitToTitle,
@@ -599,7 +616,9 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
               <span className="lc-mono text-[12px] font-semibold tracking-[0.04em] text-lc-fog">
                 {place}
                 <span aria-hidden className="mx-2 text-lc-dim">·</span>
-                {race?.totalLaps
+                {raceClockText(race) !== null
+                  ? `${tx("header.lap", { lap: displayLap })} · ${raceClockText(race)}`
+                  : race?.totalLaps
                   ? tx("header.lapOf", { lap: displayLap, total: race.totalLaps })
                   : !race && getActivePointToPoint()
                     ? tx("header.run", { lap: displayLap })
@@ -658,6 +677,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
                 className={a.highlight ? "my-1 inset-ring-2 inset-ring-lc-caution/75 not-focus:not-data-cursor:bg-lc-caution/12" : undefined}
               />
             ))}
+            {career?.live ? <CareerPausePanel panel={career.live} className="mt-3 short:mt-2" /> : null}
           </nav>
 
           <div className="flex min-h-0 min-w-0 flex-col gap-3.5 pointer-coarse:short:overflow-y-auto pointer-coarse:short:overscroll-contain pointer-coarse:short:pb-2">

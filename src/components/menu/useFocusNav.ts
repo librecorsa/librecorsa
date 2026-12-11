@@ -4,6 +4,8 @@ import { useEffect, useRef } from "react";
 import { connectedPads, hasHatSwitch, isLogitechHidppPad, padHatDirections, type PadLike } from "@/lib/input/device-input";
 import { isMenuNavSuspended, padKey } from "./useMenuNav";
 import { notePadInput } from "./input-mode";
+import { focusOnHover, isTextEntry } from "./focus-hover";
+export { focusOnHover };
 
 /**
  * Spatial focus navigation for a whole menu screen: the D-pad, left stick and arrow keys move the
@@ -125,9 +127,6 @@ export function usePageHandler(ref: React.RefObject<HTMLElement | null>, handler
   }, [enabled, ref]);
 }
 
-const isTextEntry = (el: Element | null): el is HTMLInputElement | HTMLTextAreaElement =>
-  el instanceof HTMLTextAreaElement ||
-  (el instanceof HTMLInputElement && !["range", "checkbox", "radio", "button", "submit", "color"].includes(el.type));
 
 /** A part the cursor can land on: not skipped, and not at tabindex -1 unless it is a roving option of a group */
 const landable = (el: HTMLElement): boolean =>
@@ -700,26 +699,4 @@ export function useFocusNav(rootRef: React.RefObject<HTMLElement | null>, option
       if (i >= 0) owners.splice(i, 1);
     };
   }, [enabled, rootRef]);
-}
-
-/**
- * Where the mouse last really moved to. A layout change (a panel opening reflows the rail) slides a new control under
- * a resting pointer and the browser sends it a pointerenter at the same spot: that is not the player pointing at it.
- */
-let lastMove: { x: number; y: number } | null = null;
-if (typeof window !== "undefined") {
-  const note = (e: PointerEvent) => {
-    if (e.pointerType === "mouse") lastMove = { x: e.clientX, y: e.clientY };
-  };
-  // A press counts too: the click that opens a panel is where the pointer rests while the rail reflows under it
-  for (const type of ["pointermove", "pointerdown"] as const) window.addEventListener(type, note, { capture: true, passive: true });
-}
-
-/** Focuses a control under the pointer (hover and focus are the same highlight in the menus) */
-export function focusOnHover(e: React.PointerEvent<HTMLElement>): void {
-  if (e.pointerType !== "mouse") return;
-  if (lastMove && lastMove.x === e.clientX && lastMove.y === e.clientY) return;
-  const active = document.activeElement;
-  if (isTextEntry(active) || active instanceof HTMLSelectElement) return;
-  if (active !== e.currentTarget) (e.currentTarget.focus as (o?: object) => void)({ preventScroll: true });
 }

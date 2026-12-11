@@ -103,43 +103,82 @@ console.log("== Rolling start pure helpers & pit-lane speed limit");
   const driverBrake = applySpeedLimiter(ROLLING_START_PACE_MS - 2, ROLLING_START_PACE_MS, 0, 0.8);
   check("driver braking always preserved under limiter", driverBrake.active && driverBrake.brake === 0.8);
 
-  // RollingStartSpeedWatch: no penalty before green (even if over limit mid-formation); penalize only AFTER green if still over limit
-  const watchEarlySpike = new RollingStartSpeedWatch();
-  let earlyCall: string | null = null;
-  for (let i = 0; i < 180; i++) earlyCall ??= watchEarlySpike.update(1 / 60, true, 88, 60 / 3.6);
-  const recoveredAtGreen = watchEarlySpike.update(1 / 60, false, 60, 0, true);
+  // RollingStartSpeedWatch: brief minor blip clears, sustained/gross overspeed before green penalizes immediately
+  // (cannot be cleared by braking before Start/Finish), and late jump at green still penalizes
+  const watchBriefBlip = new RollingStartSpeedWatch();
+  let blipCall: string | null = null;
+  for (let i = 0; i < 30; i++) blipCall ??= watchBriefBlip.update(1 / 60, true, 66, 60 / 3.6); // 0.5 s (+6 km/h) < 1.0 s grace
+  for (let i = 0; i < 60; i++) blipCall ??= watchBriefBlip.update(1 / 60, true, 60, 60 / 3.6); // recovered
+  const cleanGreen = watchBriefBlip.update(1 / 60, false, 60, 0, true);
   check(
-    "RollingStartSpeedWatch: overspeed before green never penalizes early and clears if back at limit for green",
-    earlyCall === null && recoveredAtGreen === null && !watchEarlySpike.penalised && watchEarlySpike.penaltyS === 0,
+    "RollingStartSpeedWatch: brief overspeed blip (<1s) clears without penalty if back at limit for green",
+    blipCall === null && cleanGreen === null && !watchBriefBlip.penalised && watchBriefBlip.penaltyS === 0,
   );
 
-  const watchOverAtGreen = new RollingStartSpeedWatch();
-  let preGreenCall: string | null = null;
-  for (let i = 0; i < 120; i++) preGreenCall ??= watchOverAtGreen.update(1 / 60, true, 68, 60 / 3.6);
-  const atGreenCall = watchOverAtGreen.update(1 / 60, false, 68, 0, true);
+  const watchPreGreenBrake = new RollingStartSpeedWatch();
+  let preGreenPenaltyCall: string | null = null;
+  for (let i = 0; i < 75; i++) preGreenPenaltyCall ??= watchPreGreenBrake.update(1 / 60, true, 68, 60 / 3.6); // 1.25 s at +8 km/h
+  const brakedAtGreen = watchPreGreenBrake.update(1 / 60, false, 59, 0, true); // brakes to legal speed right before green
   check(
-    "RollingStartSpeedWatch: crossing green above limit (+8 km/h) issues +5s penalty once after green",
-    preGreenCall === null &&
-      atGreenCall === "penalty" &&
-      watchOverAtGreen.penalised &&
-      !watchOverAtGreen.big &&
-      watchOverAtGreen.penaltyS === ROLLING_SPEED_PENALTY_S &&
-      watchOverAtGreen.update(1, false, 90, 0, true) === null,
-    `penalty=${watchOverAtGreen.penaltyS}s`,
+    "RollingStartSpeedWatch: sustained overspeed (+8 km/h for >=1s) penalizes +5s immediately and braking before green does not erase it",
+    preGreenPenaltyCall === "penalty" &&
+      brakedAtGreen === null &&
+      watchPreGreenBrake.penalised &&
+      !watchPreGreenBrake.big &&
+      watchPreGreenBrake.penaltyS === ROLLING_SPEED_PENALTY_S &&
+      watchPreGreenBrake.lastAddedS === ROLLING_SPEED_PENALTY_S,
+    `penalty=${watchPreGreenBrake.penaltyS}s`,
   );
 
-  const watchBigJump = new RollingStartSpeedWatch();
-  let preBigCall: string | null = null;
-  for (let i = 0; i < 60; i++) preBigCall ??= watchBigJump.update(1 / 60, true, 98, 80 / 3.6);
-  const bigGreenCall = watchBigJump.update(1 / 60, false, 98, 0, true);
+  const watchGrossEarly = new RollingStartSpeedWatch();
+  let grossEarlyCall: string | null = null;
+  for (let i = 0; i < 30; i++) grossEarlyCall ??= watchGrossEarly.update(1 / 60, true, 90, 60 / 3.6); // 0.5 s at +30 km/h
+  const grossBrakedAtGreen = watchGrossEarly.update(1 / 60, false, 60, 0, true);
   check(
-    "RollingStartSpeedWatch: gross jump at green (+18 km/h) issues +10s big penalty after green",
-    preBigCall === null && bigGreenCall === "penalty" && watchBigJump.big && watchBigJump.penaltyS === ROLLING_BIG_SPEED_PENALTY_S,
-    `penalty=${watchBigJump.penaltyS}s`,
+    "RollingStartSpeedWatch: gross overspeed (+30 km/h for >=0.4s) penalizes +10s immediately before green",
+    grossEarlyCall === "penalty" &&
+      grossBrakedAtGreen === null &&
+      watchGrossEarly.penalised &&
+      watchGrossEarly.big &&
+      watchGrossEarly.penaltyS === ROLLING_BIG_SPEED_PENALTY_S &&
+      watchGrossEarly.lastAddedS === ROLLING_BIG_SPEED_PENALTY_S,
+    `penalty=${watchGrossEarly.penaltyS}s`,
+  );
+
+  const watchEscalate = new RollingStartSpeedWatch();
+  let firstEsc: string | null = null;
+  for (let i = 0; i < 70; i++) firstEsc ??= watchEscalate.update(1 / 60, true, 68, 60 / 3.6);
+  const firstAdded = watchEscalate.lastAddedS;
+  let secondEsc: string | null = null;
+  for (let i = 0; i < 30; i++) secondEsc ??= watchEscalate.update(1 / 60, true, 90, 60 / 3.6);
+  check(
+    "RollingStartSpeedWatch: escalating from +5s to +10s on gross overspeed adds only the +5s delta",
+    firstEsc === "penalty" &&
+      firstAdded === ROLLING_SPEED_PENALTY_S &&
+      secondEsc === "penalty" &&
+      watchEscalate.big &&
+      watchEscalate.penaltyS === ROLLING_BIG_SPEED_PENALTY_S &&
+      watchEscalate.lastAddedS === ROLLING_BIG_SPEED_PENALTY_S - ROLLING_SPEED_PENALTY_S,
+    `total=${watchEscalate.penaltyS}s, delta=${watchEscalate.lastAddedS}s`,
+  );
+
+  const watchLateGreen = new RollingStartSpeedWatch();
+  let latePreCall: string | null = null;
+  for (let i = 0; i < 60; i++) latePreCall ??= watchLateGreen.update(1 / 60, true, 60, 60 / 3.6);
+  const lateGreenCall = watchLateGreen.update(1 / 60, false, 68, 0, true);
+  check(
+    "RollingStartSpeedWatch: late jump crossing green above limit (+8 km/h) still issues +5s penalty",
+    latePreCall === null &&
+      lateGreenCall === "penalty" &&
+      watchLateGreen.penalised &&
+      !watchLateGreen.big &&
+      watchLateGreen.penaltyS === ROLLING_SPEED_PENALTY_S &&
+      watchLateGreen.update(1, false, 90, 0, true) === null,
+    `penalty=${watchLateGreen.penaltyS}s`,
   );
 
   const watchAborted = new RollingStartSpeedWatch();
-  watchAborted.update(1 / 60, true, 95, 60 / 3.6);
+  watchAborted.update(1 / 60, true, 62, 60 / 3.6);
   const abortCall = watchAborted.update(1 / 60, false, 95, 0, false);
   check("RollingStartSpeedWatch: leaving formation without green flag (greenCheck=false) never penalizes", abortCall === null && !watchAborted.penalised);
 
@@ -244,11 +283,11 @@ for (const carId of TEST_CARS) {
       if (watch.update(DT, true, freeCar.vxMs * 3.6, rollingStartLimitMs(null)) === "penalty") earlyPen = true;
     }
     const freeKmh = freeCar.vxMs * 3.6;
-    const greenPen = watch.update(DT, false, freeKmh, 0, true) === "penalty";
+    watch.update(DT, false, freeKmh, 0, true);
     check(
-      `${carId}: unthrottled accelerates freely (>80 km/h), no early penalty before green, penalizes after green`,
-      spawnKmh >= 55 && spawnKmh <= 63 && freeKmh > 80 && !earlyPen && greenPen,
-      `spawn=${spawnKmh.toFixed(1)}, 3.0s=${freeKmh.toFixed(1)} km/h, early=${earlyPen}, green=${greenPen}`,
+      `${carId}: unthrottled accelerates freely (>80 km/h) and triggers pre-green overspeed penalty immediately`,
+      spawnKmh >= 55 && spawnKmh <= 63 && freeKmh > 80 && earlyPen && watch.penalised && watch.penaltyS >= ROLLING_SPEED_PENALTY_S,
+      `spawn=${spawnKmh.toFixed(1)}, 3.0s=${freeKmh.toFixed(1)} km/h, early=${earlyPen}, pen=${watch.penaltyS}s`,
     );
   }
 
@@ -477,6 +516,15 @@ console.log("\n== Multiplayer rolling & standing start");
     "MP rolling start: uses 80 km/h pit limit, does NOT force limiter, runs 3-2-1 & releases at S/F",
     neverForcedLimiter && paceMatched80 && mpStages.join("->") === "formation->ready->3->2->1" && mp.rollingTargetPaceMs === undefined && releasedAtDist >= 0,
     `stages=${mpStages.join("->")}, releasedAt=${releasedAtDist.toFixed(1)} m`,
+  );
+
+  // Local MP penalty announcement surfaces immediately in raceControl feed
+  mp.announceLocalPenalty(5, "Jump start");
+  const penStatus = mp.status(mp.frame(18_000), pace80Ms);
+  check(
+    "MP rolling start: announceLocalPenalty surfaces immediately in raceControl feed",
+    Boolean(penStatus.raceControl?.some((m) => m.kind === "penalty" && m.detail === "Jump start")),
+    `feed=${JSON.stringify(penStatus.raceControl)}`,
   );
 
   // Standing multiplayer start stays completely untouched

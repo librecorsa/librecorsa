@@ -8,7 +8,7 @@ import { HUD_CAUTION, HUD_GLASS, HUD_LBL, HUD_LOSS } from "./hud-format";
 import { worstPart } from "./damage-words";
 import { skinCss, SkinPanel, useHudSkin } from "./styles/third-party-skin";
 import { TopDownCar } from "./styles/game-style-parts";
-import type { CarClassCode } from "@/components/ui/badges/class-colors";
+import { isOpenWheelCode, type CarClassCode } from "@/components/ui/badges/class-colors";
 
 /** Untouched line grey → fog for a scratch → caution → loss, with the damage (the % and the worst part are written beside it) */
 export function damageColor(d: number): string {
@@ -39,7 +39,7 @@ export const DamageWidget: React.FC<{ damage: PlayerDamageStatus | undefined; ca
     <>
       {/* The same 34 × 60 box as before: the drawing's own 100 × 144 space, cropped to the car */}
       <svg viewBox="12 4 76 134" width="34" height="60" aria-hidden="true">
-        <TopDownCar openWheel={carClass === "openWheel"} damage={damage} />
+        <TopDownCar openWheel={isOpenWheelCode(carClass)} damage={damage} />
       </svg>
       <div className="flex flex-col gap-0.5">
         <span className={skin ? `text-[9px] font-bold tracking-[0.08em] uppercase ${skinCss.inkDim}` : HUD_LBL}>{L.damage}</span>

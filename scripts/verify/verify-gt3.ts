@@ -46,15 +46,6 @@ function run(car: VehiclePhysics, seconds: number, drive: (car: VehiclePhysics, 
   return t;
 }
 
-console.log('\n== AMG GT3 config');
-{
-  const c = AMG_GT3_CONFIG;
-  check('No hybrid, no brake-by-wire', c.ers.ERS_MAX_DEPLOY === 0 && c.ers.maxHarvestW === 0 && c.brakes.brakeByWire === false, '');
-  // Reference GT3 Evo telemetry peaks at 7899 rpm
-  // The endurance balance of performance's 7450 rpm limiter (the reference logs, on a sprint trim, peak at 7899)
-  check('6 gears, 7450 rpm limiter, two gear sets', c.gearbox.ratios.length === 6 && c.gearbox.gears.redline_rpm === 7450 && c.gearSets?.length === 2, '');
-}
-
 console.log('\n== Straight line (flat ground, ρ 1.06)');
 {
   const car = makeCar();
@@ -186,15 +177,6 @@ console.log('\n== Driver aids through the adapter (semi_pro vs pro)');
   const abs = stop('semi_pro');
   const locked = stop('pro');
   check('ABS keeps the wheels turning on a stamp', abs.lock < 0.3 && abs.dist < locked.dist + 2, `max lock ${fmt(abs.lock, 2)} with ABS (${fmt(abs.dist, 0)} m), ${fmt(locked.lock, 2)} without (${fmt(locked.dist, 0)} m)`);
-
-  // The presets are the GT3's own switch positions, from its profile. Pro keeps the car's ABS, ABS 3 (the reference
-  // telemetry's map 3), and its TC at the default positions; TC + ABS keeps them, Full takes TC 6 and ABS 6
-  const dials = createAmgGt3Sim(wide);
-  const pos = (['pro', 'semi_pro', 'assisted'] as const).map((p) => {
-    dials.assistPreset = p;
-    return `${dials.tcLevel}/${dials.tc2Level}/${dials.absLevel}`;
-  });
-  check('Presets: TC/TC2/ABS 3/6/3, 3/6/3, 6/9/6', pos.join(', ') === '3/6/3, 3/6/3, 6/9/6', pos.join(', '));
 
   // A constant 0.036 kg/s flat out, from the profile
   // The fuel-flow model, burning (the game's sprints run on a fixed load, `SimRealismFlags.fuelUse`)

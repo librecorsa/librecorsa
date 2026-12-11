@@ -328,7 +328,8 @@
     "freeLook": {
       "label": "右搖桿環顧",
       "hint": "在車內視角轉動頭部；放開即回到正前方",
-      "offStickPedals": "右搖桿已用於踏板"
+      "offStickPedals": "右搖桿已用於踏板",
+      "offSteerStick": "右搖桿已用於轉向"
     },
     "freeLookRange": {
       "label": "環顧幅度",
@@ -336,6 +337,15 @@
     },
     "freeLookInvertY": {
       "label": "反轉上下"
+    },
+    "steerStick": {
+      "label": "轉向搖桿",
+      "hintRight": "使用右搖桿轉向時，右搖桿環顧功能將關閉",
+      "hintRightPedals": "搖桿踏板已移至左搖桿。使用右搖桿轉向時，右搖桿環顧功能將關閉",
+      "options": {
+        "left": "左搖桿",
+        "right": "右搖桿"
+      }
     },
     "steerDeadzone": {
       "label": "中央死區"
@@ -361,7 +371,38 @@
       "off": "觸控操作已關閉",
       "options": {
         "sliders": "滑桿",
+        "wheel": "方向盤",
         "buttons": "按鍵"
+      }
+    },
+    "touchPreset": {
+      "label": "操作方式",
+      "options": {
+        "tiltAuto": "傾斜，自動踏板",
+        "tilt": "傾斜與踏板",
+        "sliders": "滑桿",
+        "wheel": "方向盤",
+        "buttons": "按鍵"
+      },
+      "details": {
+        "tiltAuto": "傾斜轉向。車輛會自動加速並在過彎時煞車；點擊煞車可進一步減速",
+        "tilt": "傾斜轉向，搭配煞車與油門踏板",
+        "sliders": "拖曳轉向，搭配煞車與油門踏板",
+        "wheel": "轉動螢幕上的方向盤轉向，搭配煞車與油門踏板",
+        "buttons": "左、右、煞車與油門按鍵，搭配轉向輔助"
+      }
+    },
+    "touchAutoThrottle": {
+      "label": "自動加速",
+      "hint": "車輛會自動加速，任何煞車操作都會收油"
+    },
+    "touchAutoBrake": {
+      "label": "自動煞車",
+      "hint": "車輛會在入彎時自動煞車。「低」會輕踩且較晚煞車，「高」會全程完全煞車",
+      "options": {
+        "off": "關閉",
+        "low": "低",
+        "high": "高"
       }
     },
     "tiltSteer": {
@@ -372,6 +413,10 @@
       "hint": "螢幕向左右各傾斜多少角度即轉向打滿",
       "off": "需要開啟「傾斜轉向」"
     },
+    "tiltLinearity": {
+      "label": "傾斜曲線",
+      "hint": "數值越高，在維持設定傾斜範圍打滿的同時，直行附近的微調轉向越精細"
+    },
     "tiltDeadZoneDeg": {
       "label": "傾斜死區",
       "hint": "傾斜多大角度後車輛才開始轉向。若小幅傾斜無反應，請調低此值。"
@@ -379,6 +424,16 @@
     "tiltInvert": {
       "label": "反轉傾斜方向",
       "hint": "左右對調"
+    },
+    "phoneTilt": {
+      "label": "以手機傾斜轉向",
+      "hint": "適用於夾在 Razer Kishi、Backbone 等控制器中的手機：傾斜控制器即可轉向。踏板與按鈕仍在控制器上，左類比搖桿不再轉向"
+    },
+    "touchSteerSensitivity": {
+      "label": "轉向靈敏度",
+      "hint": "數值越高，在滑桿或方向盤上只需更小的拇指移動幅度即可轉向打滿",
+      "offTilt": "關閉「傾斜轉向」後才能調整觸控轉向",
+      "offButtons": "僅適用於「滑桿」或「方向盤」方式"
     },
     "touchSize": {
       "label": "大小",
@@ -391,6 +446,10 @@
     "touchLift": {
       "label": "高度",
       "hint": "將操作往螢幕上方移"
+    },
+    "touchOpacity": {
+      "label": "不透明度",
+      "hint": "數值越低，透過控制項看到的賽道越清晰，操作手感不變"
     },
     "ffbEnabled": {
       "label": "力回饋"
@@ -497,7 +556,7 @@
       "hint": "無上限時跟隨螢幕更新率。30 fps 可降低行動裝置發熱",
       "options": {
         "full": "無上限",
-        "fps30": "30 fps"
+        "fps": "{fps} fps"
       }
     },
     "autoQuality": {
@@ -515,6 +574,10 @@
     "driverBody": {
       "label": "車手身體模型",
       "hint": "適用於車內視角。從車外、重播與場邊轉播視角中，一律會顯示車手。"
+    },
+    "carMirrors": {
+      "label": "後視鏡",
+      "hint": "車輛自帶的後視鏡。關閉後會以普通玻璃繪製並省去一次渲染通道，有助於手機效能。HUD 後視鏡另有獨立設定"
     },
     "hudScale": {
       "label": "大小"
@@ -803,6 +866,16 @@
       "hint": "在 Chrome 中更早把畫面送到螢幕。可能出現畫面撕裂。下次載入賽道時生效。",
       "offUltra": "Ultra 無法使用"
     },
+    "maxVisibleCars": {
+      "label": "最大可見車輛數",
+      "hint": "僅繪製離鏡頭最近的車輛。其餘車輛仍正常比賽，且你周圍的車輛始終會顯示。減少數量有助於效能較低的裝置在大型賽事中維持流暢。",
+      "options": {
+        "autoAll": "自動（全部）",
+        "autoCount": "自動（{count}）",
+        "all": "全部",
+        "count": "{count} 輛"
+      }
+    },
     "gamepadEvents": {
       "label": "控制器輸入事件",
       "hint": "在 Chrome 提供時（需旗標或試用），從其輸入事件讀取控制器。數值相同，有時更新。"
@@ -952,6 +1025,135 @@
         "label": "維修區面板",
         "hint": "僅在維修區通道內顯示。"
       }
+    },
+    "tinyPedal": {
+      "list": {
+        "label": "賽事列表",
+        "hint": "顯示賽道上你周圍的車輛（前後車距）、比賽順序（場上排名）、上下同時顯示，或全部關閉。",
+        "options": {
+          "relative": "前後車距",
+          "standings": "場上排名",
+          "both": "兩者",
+          "off": "關閉"
+        }
+      },
+      "radarSize": {
+        "label": "雷達大小",
+        "hint": "螢幕中央 TinyPedal 同心圓車距雷達的直徑。",
+        "options": {
+          "small": "小",
+          "medium": "中",
+          "large": "大"
+        }
+      },
+      "session": {
+        "label": "賽段列",
+        "hint": "賽段模式、時鐘、圈數、名次與賽道邊界違規次數。"
+      },
+      "timing": {
+        "label": "練習計時與分段",
+        "hint": "本節、最佳、上一圈與目前單圈時間、分段成績及單圈紀錄。"
+      },
+      "deltabest": {
+        "label": "最佳時間差條",
+        "hint": "即時時間差條與預估單圈時間。"
+      },
+      "flag": {
+        "label": "旗幟提示列",
+        "hint": "維修區限速器、旗幟、VSC、低油量與完賽警示。"
+      },
+      "gear": {
+        "label": "檔位、車速與轉速列",
+        "hint": "檔位、車速、換檔提示、轉速與電池條。"
+      },
+      "rpmLed": {
+        "label": "轉速換檔燈",
+        "hint": "位於檔位與踏板上方的換檔指示燈條。"
+      },
+      "trailing": {
+        "label": "即時遙測曲線圖",
+        "hint": "踏板、FFB、車輪鎖死與滑移的 5 秒即時曲線。"
+      },
+      "pedal": {
+        "label": "踏板與 FFB 條",
+        "hint": "顯示原始與濾波輸入值的 FFB、離合器、煞車與油門條。"
+      },
+      "steeringWheel": {
+        "label": "方向盤",
+        "hint": "位於踏板旁同步轉動的方向盤。"
+      },
+      "onboard": {
+        "label": "車載電子系統",
+        "hint": "TC、ABS、煞車平衡、煞車平衡轉移、引擎模式、ERS 與主動空力。"
+      },
+      "fuel": {
+        "label": "燃油計算器",
+        "hint": "剩餘油量、單圈油耗、預估可跑圈數與進站油量餘裕。"
+      },
+      "tyreTemp": {
+        "label": "輪胎溫度（內/中/外）",
+        "hint": "內側、中央與外側輪胎溫度及配方。"
+      },
+      "tyreWear": {
+        "label": "輪胎磨耗",
+        "hint": "四個車輪的剩餘胎紋。"
+      },
+      "brakeTemp": {
+        "label": "煞車溫度",
+        "hint": "四個車輪的煞車碟盤溫度。"
+      },
+      "trackMap": {
+        "label": "賽道地圖",
+        "hint": "標示起跑線、你的車輛、領先者與被套圈車輛的賽道地圖。"
+      },
+      "weather": {
+        "label": "天氣列",
+        "hint": "氣溫與賽道溫度、降雨、路面濕度、時鐘與頭燈。"
+      },
+      "radar": {
+        "label": "車距雷達",
+        "hint": "附近車輛與並排重疊警示。"
+      },
+      "damage": {
+        "label": "車輛損傷圖示",
+        "hint": "車身、懸吊與爆胎狀態（受損時顯示）。"
+      },
+      "frictionCircle": {
+        "label": "摩擦圓與 G 值",
+        "hint": "顯示峰值抓地力及即時橫向、縱向 G 值的圖表。"
+      },
+      "tyrePressure": {
+        "label": "胎壓",
+        "hint": "即時胎壓及各輪與目標值的偏差。"
+      },
+      "brakePressure": {
+        "label": "煞車壓力",
+        "hint": "各車輪的煞車壓力及 ABS 釋放狀態。"
+      },
+      "electricMotor": {
+        "label": "馬達與電池",
+        "hint": "電池電量、馬達輸出與動能回收、總功率及 ERS 模式。"
+      },
+      "steeringMeter": {
+        "label": "轉向角度條",
+        "hint": "附帶前輪轉角（度）的轉向指示條。"
+      },
+      "wheelTelemetry": {
+        "label": "車輪載荷與滑移",
+        "hint": "各車輪的垂直載荷占比與側滑角。"
+      },
+      "suspension": {
+        "label": "車身高度與傾角",
+        "hint": "以毫米顯示的車身高度與空氣力學傾角。"
+      },
+      "pitEstimate": {
+        "label": "進站預估",
+        "hint": "進站指令、預估進站耗時與下一套輪胎配方。"
+      },
+      "navigation": {
+        "label": "彎道資訊",
+        "hint": "目前賽段、彎道編號與名稱，以及路面坡度。"
+      }
     }
   },
   "driving": {
@@ -990,6 +1192,10 @@
       "edit": "移動與調整大小",
       "editHint": "直接在實際畫面上將踏板、轉向與駕駛按鍵拖曳到任意位置。",
       "editButton": "編輯配置"
+    },
+    "drivingHelp": {
+      "title": "駕駛輔助",
+      "resetWhat": "駕駛輔助"
     }
   },
   "display": {
@@ -1070,6 +1276,12 @@
     },
     "gtSim": {
       "title": "ACC-Like 元素"
+    },
+    "tinyPedal": {
+      "title": "TinyPedal 小工具",
+      "description": "分別開關各核心 TinyPedal 資訊列，或選擇賽事列表與雷達的顯示方式。",
+      "extraTitle": "TinyPedal · 遙測與底盤",
+      "extraDescription": "可選工程小工具，用於顯示 G 值、胎壓、車輪載荷、懸吊、混合動力與進站資訊。"
     }
   },
   "audio": {
@@ -1162,7 +1374,35 @@
       "saveAll": "全部儲存",
       "loadAllTitle": "要載入這份存檔嗎？",
       "loadAllConfirm": "載入並重新啟動",
-      "loadAllBody": "以檔案中的內容與其車手金鑰取代這裡的設定、調校、塗裝、生涯與比賽紀錄，然後重新啟動遊戲。單圈與幽靈車會保留。"
+      "loadAllBody": "以檔案中的內容與其車手金鑰取代這裡的設定、調校、塗裝、生涯與比賽紀錄，然後重新啟動遊戲。單圈與幽靈車會保留。",
+      "dataFolder": "資料目錄",
+      "dataFolderLabel": "LibreCorsa 儲存資料的位置",
+      "dataFolderHint": "{dir}（{size}）。你的存檔、設定以及已下載的賽道和車輛都儲存在這裡。",
+      "dataFolderOpen": "開啟",
+      "dataFolderChange": "變更",
+      "dataFolderFixed": "{dir}。此路徑於啟動 LibreCorsa 時以 --data 指定，請在該處修改。",
+      "dataFolderLastError": "上次變更未成功：{error}",
+      "dataFolderFailed": "操作失敗：{error}",
+      "dataFolderRestarting": "LibreCorsa 即將關閉遊戲、變更資料夾並重新開啟遊戲。資料較多時可能需要幾分鐘。",
+      "dataFolderProfileHint": "瀏覽器會將遊戲存檔儲存在其專屬資料夾（{dir}）中，不會隨資料目錄一同移動。",
+      "dataFolderPath": "資料夾",
+      "dataFolderPathHint": "輸入資料夾的完整路徑，例如 D:\\Games。系統會在其中建立一個 LibreCorsa 資料夾。",
+      "dataFolderCheck": "檢查",
+      "dataFolderNew": "新資料目錄",
+      "dataFolderMoveHint": "移動會將 {size} 複製到新位置，隨後從 {dir} 中移除。下次轉換時會重新下載轉換工具。",
+      "dataFolderMove": "移動我的資料",
+      "dataFolderFresh": "在此重新開始",
+      "dataFolderUseThere": "使用該處的資料",
+      "dataFolderCancel": "取消",
+      "dataProblemNotAbsolute": "請輸入資料夾的完整路徑，例如 D:\\Games。",
+      "dataProblemSame": "你的資料已位於此資料夾中。",
+      "dataProblemNested": "請選擇目前資料目錄（{dir}）之外的資料夾。",
+      "dataProblemLauncher": "LibreCorsa 或系統自身正在使用該資料夾，請選擇其他資料夾。",
+      "dataProblemNotFolder": "已存在同名檔案，請選擇其他資料夾。",
+      "dataProblemNotWritable": "我無法寫入該資料夾。請選擇其他資料夾，或檢查其權限。",
+      "dataProblemHasData": "該資料夾中已有 LibreCorsa 資料。你可以直接使用它，或選擇一個空資料夾來移入你的資料。",
+      "dataProblemNotEmpty": "該資料夾中已有檔案。資料只能移至空資料夾或新資料夾，但你可以選擇在此重新開始。",
+      "dataProblemNoSpace": "該磁碟剩餘空間為 {free}，而你的資料需要 {need}。"
     }
   },
   "hudPicker": {

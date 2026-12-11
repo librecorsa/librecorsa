@@ -32,7 +32,7 @@ import {
   type WeatherPresetId,
 } from "@/lib/sim/weather";
 import { DAMAGE_LEVEL_LABELS, DAMAGE_LEVELS, type DamageLevel } from "@/lib/sim/car-damage";
-import { MP_RACING_LINE_RULES, type MpRacingLineRule } from "@/lib/net/wire";
+import { MP_PIT_STOPS, MP_RACING_LINE_RULES, WATCH_DELAYS_S, type MpRacingLineRule, type WatchDelayS } from "@/lib/net/wire";
 import { RULE_PRESET_HINTS, RULE_PRESET_LABELS, TRACK_LIMITS_CHOICE_LABELS, type TrackLimitsChoice } from "@/lib/sim/race-rules";
 import { safetyGrade } from "@/lib/net/safety-rating";
 import { RACE_START_MODE_HINTS, RACE_START_MODE_LABELS, RACE_START_MODES, type RaceStartMode } from "@/lib/sim/race-start";
@@ -50,18 +50,27 @@ import { fetchBadges, roomNameBadges, type BadgeContext, type DriverBadge } from
 import { driverNameKey } from "@/lib/net/board-client";
 import { isVehicleModelId } from "@/types/f1";
 import { formatLapTime } from "./hud-format";
-import { MAX_ROOM_AI } from "@/lib/net/wire";
+import { RaceDirectorDialog, type RaceDirectorProps } from "./RaceDirectorDialog";
+import { RaceControlConsole } from "./RaceControlConsole";
+import { EntryDialog, type EntryResult } from "./EntryDialog";
+import type { Entry } from "@/lib/net/entry-list";
+import { CUSTOM_ROOM_CODE_RE, normalizeRoomCode, ROOM_PASSWORD_MAX } from "@/lib/net/room-key";
+import { MAX_ROOM_AI, roomAiCapFor } from "@/lib/net/wire";
+import { RACE_MINUTE_OPTIONS } from "@/lib/sim/race-length";
 import { aiSkillLabel } from "@/lib/sim/ai-tuning";
+import type { KeptReplayInfo } from "@/lib/drive-session";
 import { ROOM_AI_SKILL_DEFAULT, roomAiSkillOf } from "@/lib/sim/room-ai-roster";
 import { mobileClassGpu } from "@/lib/vr/headset";
 import { RacesCard, type RacesCardProps } from "./RacesCard";
 import { loadStreamerMode, maskRoomCode, maskRoomCodesInText, saveStreamerMode, subscribeStreamerMode } from "@/lib/net/invite-room";
+import { broadcastLink } from "@/lib/net/broadcast-feed";
 
 export interface MultiplayerPanelProps {
   p2pStatus?: P2PConnectionStatus;
   initialRoomCode?: string;
-  onHostP2PRoom?: () => string;
-  onJoinP2PRoom?: (roomCode: string) => void;
+  /** Hosts a room: under the code the host picked (room-key.ts), else a random one, with an optional password */
+  onHostP2PRoom?: (options?: { code?: string; password?: string }) => string;
+  onJoinP2PRoom?: (roomCode: string, password?: string) => void;
   onCreateManualOffer?: () => Promise<string>;
   onAcceptManualOffer?: (offerToken: string) => Promise<string>;
   onAcceptManualAnswer?: (answerToken: string) => Promise<boolean>;
@@ -96,6 +105,20 @@ export interface MultiplayerPanelProps {
   onOpenProfile?: () => void;
   /** The open scheduled races (only where they run, and only from the title menu) */
   races?: RacesCardProps;
+  /** The last online race's kept replay and its Watch button (absent: none kept) */
+  lastRaceReplay?: (KeptReplayInfo & { onWatch: () => void }) | null;
+  /**
+   * A private room's race director during its race (its host, or a member it made one): race control by hand, one
+   * driver at a time (RaceDirectorDialog), and over the whole race (RaceControlConsole)
+   */
+  raceDirector?: RaceDirectorProps;
+  /** This player watches the room's races rather than drives them (a spectator; a host running them from outside) */
+  watching?: boolean;
+  onSetWatching?: (on: boolean) => void;
+  /** A private room's host makes a member a race director, or no longer one */
+  onSetDirector?: (peerId: string, on: boolean) => void;
+  /** A private room's host gives a driver their car number and team (entry-list.ts) */
+  onSetEntry?: (peerId: string, entry: Entry) => EntryResult;
 }
 
 const MIN_LAPS = 1;
@@ -157,6 +180,8 @@ const TIME_SCALE_OPTIONS = TIME_SCALES.map((s) => ({
 
 /** AI drivers a room's host can add (MAX_ROOM_AI at most) */
 const AI_DRIVER_OPTIONS = Array.from({ length: MAX_ROOM_AI + 1 }, (_, n) => n);
+/** The time a room's race takes when the host switches it from laps to a time */
+const ROOM_RACE_MINUTES_DEFAULT = 30;
 const QUALIFYING_OPTIONS = MP_QUALIFYING_MINUTES.map((m) => ({
   id: String(m),
   get label() {
@@ -346,6 +371,8 @@ function LobbySettingsCards({
   const set = (patch: Partial<LobbySettings>) => onSetLobbySettings?.(patch);
   const rules = settings.rules;
   const updateRules = (patch: Partial<MpRaceRules>) => set({ rules: { ...rules, ...patch } });
+  const watchDelayLabel = (s: number) => (s === 0 ? tx("watchDelayOff") : s >= 60 ? tx("watchDelayMinutes", { minutes: s / 60 }) : tx("watchDelaySeconds", { seconds: s }));
+  const pitStopsLabel = (n: number) => (n === 0 ? tx("pitStopsNone") : tx("pitStopsCount", { count: n }));
   const racingLineRuleLabel = (rule: MpRacingLineRule) =>
     rule === "off" ? tx("racingLineOff") : rule === "zones" ? tx("racingLineZones") : tx("racingLinePlayer");
   const isPrivate = state.roomKind !== "public";
@@ -361,7 +388,7 @@ function LobbySettingsCards({
   const aiSkill = Math.round(roomAiSkillOf(settings));
   // This device's cap for the AI cars it would run as host (the same phone-class check the host's lobby holds to)
   const [aiCap, setAiCap] = useState<number>(MAX_ROOM_AI);
-  useEffect(() => setAiCap(mobileClassGpu() ? 1 : MAX_ROOM_AI), []);
+  useEffect(() => setAiCap(roomAiCapFor(mobileClassGpu())), []);
 
   const cars = settings.vehicle ? (vehicleLabel?.(settings.vehicle) ?? settings.vehicle) : classRuleLabel(settings.carClass);
   const carsHint = settings.vehicle
@@ -434,14 +461,47 @@ function LobbySettingsCards({
     },
   ];
 
+  // A private room's race runs laps or a time (race-length.ts); an open race's length is its server's
+  const raceMinutes = isPrivate ? settings.raceMinutes : undefined;
   const race: (LobbyRow | null)[] = [
-    {
-      id: "laps",
-      label: tx("laps"),
-      read: distance ? `${settings.laps} · ${distance}` : settings.laps,
-      edit: <Stepper value={settings.laps} min={MIN_LAPS} max={MAX_LAPS} onChange={(laps) => set({ laps: Math.min(MAX_LAPS, Math.max(MIN_LAPS, laps)) })} />,
-      hint: distance ?? undefined,
-    },
+    isPrivate
+      ? {
+          id: "length",
+          label: tx("length"),
+          read: raceMinutes !== undefined ? tx("lengthTime") : tx("lengthLaps"),
+          edit: (
+            <Segmented<"laps" | "time">
+              value={raceMinutes !== undefined ? "time" : "laps"}
+              options={[
+                { id: "laps", label: tx("lengthLaps") },
+                { id: "time", label: tx("lengthTime") },
+              ]}
+              onChange={(mode) => set({ raceMinutes: mode === "time" ? (raceMinutes ?? ROOM_RACE_MINUTES_DEFAULT) : undefined })}
+            />
+          ),
+          hint: raceMinutes !== undefined ? tx("lengthTimeHint") : undefined,
+        }
+      : null,
+    raceMinutes !== undefined
+      ? {
+          id: "raceTime",
+          label: tx("raceTime"),
+          read: tx("raceMinutes", { minutes: String(raceMinutes) }),
+          edit: (
+            <Segmented<string>
+              value={String(raceMinutes)}
+              options={RACE_MINUTE_OPTIONS.map((m) => ({ id: String(m), label: tx("raceMinutes", { minutes: String(m) }) }))}
+              onChange={(v) => set({ raceMinutes: Number(v) })}
+            />
+          ),
+        }
+      : {
+          id: "laps",
+          label: tx("laps"),
+          read: distance ? `${settings.laps} · ${distance}` : settings.laps,
+          edit: <Stepper value={settings.laps} min={MIN_LAPS} max={MAX_LAPS} onChange={(laps) => set({ laps: Math.min(MAX_LAPS, Math.max(MIN_LAPS, laps)) })} />,
+          hint: distance ?? undefined,
+        },
     isPrivate
       ? {
           id: "qualifying",
@@ -472,20 +532,24 @@ function LobbySettingsCards({
           ),
           hint: gridOrderHint(settings.gridOrder),
         },
-    // AI drivers: a private room's, run on the host's device (one at most on a phone or tablet)
+    // AI drivers: a private room's, run on the host's device (fewer on a phone or tablet)
     isPrivate
       ? {
           id: "aiDrivers",
           label: tx("aiDrivers"),
           read: aiDrivers > 0 ? String(aiDrivers) : tx("aiDriversNone"),
-          edit: (
-            <Segmented<string>
-              value={String(Math.min(aiDrivers, aiCap))}
-              options={AI_DRIVER_OPTIONS.filter((n) => n <= aiCap).map((n) => ({ id: String(n), label: n === 0 ? tx("aiDriversNone") : String(n) }))}
-              onChange={(v) => set({ aiDrivers: Number(v) })}
-            />
-          ),
-          hint: aiCap < MAX_ROOM_AI ? tx("aiDriversHintPhone") : tx("aiDriversHint"),
+          // A list for a desktop's seven choices (as the time scale's), the segments for a phone's three
+          edit: (() => {
+            const options = AI_DRIVER_OPTIONS.filter((n) => n <= aiCap).map((n) => ({ id: String(n), label: n === 0 ? tx("aiDriversNone") : String(n) }));
+            const value = String(Math.min(aiDrivers, aiCap));
+            const onChange = (v: string) => set({ aiDrivers: Number(v) });
+            return options.length > 4 ? (
+              <Select<string> value={value} options={options} onChange={onChange} />
+            ) : (
+              <Segmented<string> value={value} options={options} onChange={onChange} />
+            );
+          })(),
+          hint: aiCap < MAX_ROOM_AI ? tx("aiDriversHintPhoneMax", { max: aiCap }) : tx("aiDriversHintMax", { max: aiCap }),
         }
       : null,
     isPrivate && aiDrivers > 0
@@ -589,10 +653,16 @@ function LobbySettingsCards({
           edit: (
             <Toggle
               checked={settings.collisions === "off"}
-              onChange={(ghost) => set({ collisions: ghost ? "off" : "on" })}
+              onChange={(ghost) => set({ collisions: ghost ? "off" : "ghost_lap1" })}
             />
           ),
-          hint: settings.collisions === "off" ? tx("ghostModeOnHint") : tx("ghostModeOffHint"),
+          // (switched off, the room goes back to the default, a ghosted lap 1; one set to full contact says so)
+          hint:
+            settings.collisions === "off"
+              ? tx("ghostModeOnHint")
+              : settings.collisions === "on"
+                ? collisionHint("on")
+                : tx("ghostModeOffHint"),
         }
       : null,
     isPrivate
@@ -618,6 +688,38 @@ function LobbySettingsCards({
             />
           ),
           hint: tx("racingLineHint"),
+        }
+      : null,
+    // Stops every car has to make, its host judging them (mandatory-stops.ts); an open race has no pit crew
+    isPrivate
+      ? {
+          id: "pitStops",
+          label: tx("pitStops"),
+          read: pitStopsLabel(rules.pitStops ?? 0),
+          edit: (
+            <Segmented<string>
+              value={String(rules.pitStops ?? 0)}
+              options={MP_PIT_STOPS.map((n) => ({ id: String(n), label: pitStopsLabel(n) }))}
+              onChange={(v) => updateRules({ pitStops: Number(v) })}
+            />
+          ),
+          hint: tx("pitStopsHint"),
+        }
+      : null,
+    // Spectators who aren't race directors see the room late: nobody watching can call the race to a driver
+    isPrivate
+      ? {
+          id: "watchDelay",
+          label: tx("watchDelay"),
+          read: watchDelayLabel(settings.watchDelayS ?? 0),
+          edit: (
+            <Segmented<string>
+              value={String(settings.watchDelayS ?? 0)}
+              options={WATCH_DELAYS_S.map((s) => ({ id: String(s), label: watchDelayLabel(s) }))}
+              onChange={(v) => set({ watchDelayS: Number(v) as WatchDelayS })}
+            />
+          ),
+          hint: tx("watchDelayHint"),
         }
       : null,
     !isPrivate || settings.collisions !== "off"
@@ -678,8 +780,16 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
   onPickCircuit,
   onOpenProfile,
   races,
+  lastRaceReplay,
+  raceDirector,
+  watching = false,
+  onSetWatching,
+  onSetDirector,
+  onSetEntry,
 }) => {
   const tx = useTranslations("hud.multiplayerPanel");
+  /** The race director's race control over the whole race (RaceControlConsole) */
+  const [consoleOpen, setConsoleOpen] = useState(false);
   // Connect box
   // Streamer mode hides the room code wherever this panel shows it (the same choice on every screen)
   const streamer = useSyncExternalStore(subscribeStreamerMode, () => loadStreamerMode(), () => false);
@@ -692,7 +802,18 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
   const [confirmEnd, setConfirmEnd] = useState(false);
   /** The player the host asked to take out of the room, waiting on the confirmation */
   const [kickTarget, setKickTarget] = useState<{ peerId: string; name: string } | null>(null);
-  const joinReady = roomCodeInput.trim().length >= 3;
+  /** The driver the race director is calling (RaceDirectorDialog) */
+  const [directing, setDirecting] = useState<{ peerId: string; code: string; name: string } | null>(null);
+  /** The driver whose car number and team the host is setting (EntryDialog) */
+  const [entryTarget, setEntryTarget] = useState<{ peerId: string; name: string; number?: string; team?: string } | null>(null);
+  const joinReady = normalizeRoomCode(roomCodeInput).length >= 3;
+  /** The host's own room code and password (room-key.ts), and the password typed to join a room that asks for one */
+  const [customCode, setCustomCode] = useState("");
+  const [roomPassword, setRoomPassword] = useState("");
+  const [joinPassword, setJoinPassword] = useState("");
+  /** The room hosted last was given a password */
+  const [hostedWithPassword, setHostedWithPassword] = useState(false);
+  const customCodeBad = customCode.length > 0 && !CUSTOM_ROOM_CODE_RE.test(customCode);
   const [copiedLink, flashCopiedLink] = useFlash(2000);
   const [canShare, setCanShare] = useState(false);
 
@@ -782,8 +903,17 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
 
   // Once in a room, its own code leaves the join field (an invite link put it there)
   useEffect(() => {
-    if (activeCode) setRoomCodeInput((typed) => (typed.trim().toUpperCase() === activeCode ? "" : typed));
+    if (activeCode) setRoomCodeInput((typed) => (normalizeRoomCode(typed) === activeCode ? "" : typed));
   }, [activeCode]);
+
+  // A room that asked for its password: its code goes back in the join field, the refusal under it, so typing the
+  // password and pressing Join tries again (an invite link's join never typed the code)
+  const passwordRoom = p2pStatus?.passwordRoom;
+  useEffect(() => {
+    if (!passwordRoom) return;
+    setRoomCodeInput((typed) => (normalizeRoomCode(typed) ? typed : passwordRoom));
+    setLastAction("join");
+  }, [passwordRoom, p2pStatus?.passwordRefused]);
 
   const getInviteUrl = (): string | null => {
     if (!activeCode || typeof window === "undefined") return null;
@@ -795,6 +925,15 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
     if (!url) return;
     navigator.clipboard?.writeText(url).catch(() => undefined);
     flashCopiedLink();
+  };
+
+  // A league's broadcast feed (broadcast-feed.ts): the invite with its mark, for an OBS browser source
+  const [copiedBroadcast, flashCopiedBroadcast] = useFlash(2000);
+  const copyBroadcastLink = () => {
+    const url = getInviteUrl();
+    if (!url) return;
+    navigator.clipboard?.writeText(broadcastLink(url)).catch(() => undefined);
+    flashCopiedBroadcast();
   };
 
   const shareInvite = async () => {
@@ -839,9 +978,13 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
     setTurnConfigured(hasTurnServer());
   };
 
-  // A new room always gets a fresh code: the field below is only for joining a friend's
-  const hostRoom = () => {
-    onHostP2PRoom?.();
+  // A room under the code and password picked in the room options (or a fresh code); the field below is only for
+  // joining a friend's. "New room" always takes a fresh code and no password
+  const hostRoom = (fresh = false) => {
+    if (!fresh && customCodeBad) return;
+    const password = fresh ? "" : roomPassword;
+    onHostP2PRoom?.(fresh ? undefined : { code: customCode || undefined, password: password || undefined });
+    setHostedWithPassword(password.length > 0);
     setRoomCodeInput("");
     setJoinHint(null);
     setLastAction("host");
@@ -853,7 +996,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
     }
     setJoinHint(null);
     setLastAction("join");
-    onJoinP2PRoom?.(roomCodeInput.trim());
+    onJoinP2PRoom?.(roomCodeInput.trim(), joinPassword || undefined);
   };
 
   const connected = p2pStatus?.connectedWebRtcPeers ?? 0;
@@ -938,7 +1081,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
         <ul className="m-0 flex list-none flex-col p-0">
           {orderedPlayers.map((p) => {
             const isMe = p.peerId === localPeerId;
-            const carName = p.vehicle ? (vehicleLabel?.(p.vehicle) ?? p.vehicle) : tx("drivers.noCar");
+            const carName = p.spectator ? tx("drivers.watching") : p.vehicle ? (vehicleLabel?.(p.vehicle) ?? p.vehicle) : tx("drivers.noCar");
             const qLapMs = qualifyingActive ? (qualifyingTimes.get(p.peerId) ?? null) : null;
             return (
               <li key={p.peerId} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-white/5 py-2.5 last:border-b-0">
@@ -946,6 +1089,11 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                 <span aria-hidden className="h-8 w-1 shrink-0 rounded-full" style={{ backgroundColor: p.color }} />
                 <div className="flex min-w-0 flex-[1_1_120px] flex-col">
                   <span className="flex min-w-0 items-center gap-2">
+                    {p.number && !p.spectator ? (
+                      <span className="lc-data shrink-0 text-[13px] font-bold text-lc-chalk" title={tx("drivers.numberTitle", { number: p.number })}>
+                        #{p.number}
+                      </span>
+                    ) : null}
                     <span className="lc-mono shrink-0 text-[12px] font-bold tracking-[0.08em] text-lc-slate">{p.code}</span>
                     <span className="truncate text-[14px] font-semibold text-lc-chalk" title={p.name}>
                       {p.name}
@@ -959,8 +1107,9 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                     />
                     {isMe ? <PlayerTag size="sm" /> : null}
                   </span>
-                  <span className="lc-hint truncate" title={carName}>
+                  <span className="lc-hint truncate" title={p.team ? `${carName} · ${p.team}` : carName}>
                     {carName}
+                    {p.team ? ` · ${p.team}` : ""}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -970,6 +1119,16 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                     </Badge>
                   ) : null}
                   {isHostPlayer(p) ? <SessionBadge session="host" size="sm" /> : null}
+                  {p.spectator ? (
+                    <Badge size="sm" variant="outline" icon="show">
+                      {tx("drivers.spectator")}
+                    </Badge>
+                  ) : null}
+                  {p.director && !isHostPlayer(p) ? (
+                    <Badge size="sm" tone="info" icon="penalty">
+                      {tx("drivers.director")}
+                    </Badge>
+                  ) : null}
                   {p.sr !== undefined ? (
                     <Badge size="sm" variant="outline" className="lc-mono" title={tx("drivers.safetyRatingTitle", { rating: p.sr.toFixed(1) })}>
                       {tx("drivers.safetyRating", { grade: safetyGrade(p.sr) })}
@@ -981,12 +1140,37 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                     </Badge>
                   ) : null}
                   {!isMe ? <NetBadge stats={peerStats?.find((s) => s.peerId === p.peerId)} /> : null}
+                  {isPrivate && raceRunning && raceDirector && !p.spectator ? (
+                    <Button size="sm" variant="ghost" title={tx("raceDirector.openTitle", { name: p.name })} onClick={() => setDirecting({ peerId: p.peerId, code: p.code, name: p.name })}>
+                      {tx("raceDirector.open")}
+                    </Button>
+                  ) : null}
+                  {isHost && isPrivate && !isMe && !isHostPlayer(p) && onSetDirector ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      title={p.director ? tx("drivers.unmakeDirectorTitle", { name: p.name }) : tx("drivers.makeDirectorTitle", { name: p.name })}
+                      onClick={() => onSetDirector(p.peerId, !p.director)}
+                    >
+                      {p.director ? tx("drivers.unmakeDirector") : tx("drivers.makeDirector")}
+                    </Button>
+                  ) : null}
+                  {isHost && isPrivate && !raceRunning && onSetEntry ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      title={tx("drivers.entryTitle", { name: p.name })}
+                      onClick={() => setEntryTarget({ peerId: p.peerId, name: p.name, number: p.number, team: p.team })}
+                    >
+                      {tx("drivers.entry")}
+                    </Button>
+                  ) : null}
                   {isHost && isPrivate && !isMe && !isHostPlayer(p) && onKickPlayer ? (
                     <Button size="sm" variant="ghost" title={tx("drivers.kickTitle", { name: p.name })} onClick={() => setKickTarget({ peerId: p.peerId, name: p.name })}>
                       {tx("drivers.kick")}
                     </Button>
                   ) : null}
-                  {!qualifyingActive ? (
+                  {!qualifyingActive && !p.spectator ? (
                     p.ready ? (
                       <Badge size="sm" tone="good" icon="success">
                         {tx("drivers.ready")}
@@ -1075,6 +1259,16 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
           </Well>
         ) : null}
 
+        {isPrivate && onSetWatching ? (
+          <SettingRow label={isHost ? tx("drivers.hostWatch") : tx("drivers.watch")} hint={isHost ? tx("drivers.hostWatchHint") : tx("drivers.watchHint")}>
+            <Toggle checked={watching} onChange={onSetWatching} />
+          </SettingRow>
+        ) : null}
+        {isPrivate && raceRunning && raceDirector ? (
+          <Button variant="secondary" block icon={<Icon name="penalty" />} onClick={() => setConsoleOpen(true)}>
+            {tx("raceDirector.console")}
+          </Button>
+        ) : null}
         {isHost ? (
           <div className="flex flex-col gap-2 pt-1">
             <Button
@@ -1112,7 +1306,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
               aria-pressed={ready}
               icon={ready ? <Icon name="success" /> : undefined}
               // Another version of the room's mod circuit is another road, and a locked room requires an allowed car
-              disabled={!onSetReady || (roomTrack !== "ok" && !ready) || vehicleBlocked}
+              disabled={!onSetReady || (roomTrack !== "ok" && !ready) || vehicleBlocked || watching}
               disabledReason={vehicleBlocked ? tx("drivers.wrongCarReadyBlocked", { class: requiredLabel }) : undefined}
               onClick={toggleReady}
             >
@@ -1151,6 +1345,24 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
         >
           {tx("drivers.confirmKickBody")}
         </ConfirmDialog>
+        {onSetEntry ? (
+          <EntryDialog
+            driver={entryTarget}
+            numberHolder={(peerId, n) => state.players.find((o) => o.peerId !== peerId && !o.spectator && o.number === n)?.name}
+            onSave={onSetEntry}
+            onClose={() => setEntryTarget(null)}
+          />
+        ) : null}
+        {raceDirector ? <RaceDirectorDialog driver={raceRunning ? directing : null} onClose={() => setDirecting(null)} director={raceDirector} /> : null}
+        {raceDirector ? (
+          <RaceControlConsole
+            open={raceRunning && consoleOpen}
+            onClose={() => setConsoleOpen(false)}
+            director={raceDirector}
+            raceTimeS={raceDirector.raceTimeS?.() ?? 0}
+            selfPeerId={localPeerId ?? ""}
+          />
+        ) : null}
       </Card>
     );
   };
@@ -1177,7 +1389,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
   return (
     <div
       className={`grid items-start gap-3 text-lc-chalk ${
-        lobby || races ? "grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))]" : "max-w-xl grid-cols-1"
+        lobby || races || lastRaceReplay ? "grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))]" : "max-w-xl grid-cols-1"
       }`}
     >
       {/* The connection the player waits on, read out as it changes (the badge on the room card says it on screen;
@@ -1185,6 +1397,18 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
       <span className="sr-only" aria-live="polite">
         {p2pState === "connected" ? tx("room.connected", { count: connected }) : p2pState === "signaling" ? tx("room.connecting") : ""}
       </span>
+      {/* The last online race's replay, until the next race starts */}
+      {lastRaceReplay ? (
+        <Card title={tx("lastRace.title")} bodyClassName="gap-3">
+          <p className="lc-hint">
+            {tx(lastRaceReplay.windowFull ? "lastRace.keptLast" : "lastRace.kept", { minutes: lastRaceReplay.minutes })}
+          </p>
+          {lastRaceReplay.otherCar ? <p className="lc-hint">{tx("lastRace.otherCar")}</p> : null}
+          <Button variant="secondary" icon={<Icon name="replay" />} disabled={lastRaceReplay.otherCar} onClick={lastRaceReplay.onWatch}>
+            {tx("lastRace.watch")}
+          </Button>
+        </Card>
+      ) : null}
       {/* Open races: not while in a friend's room, whose lobby takes this place */}
       {races && !lobby ? <RacesCard {...races} /> : null}
 
@@ -1201,6 +1425,12 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                   {maskRoomCode(hostedCode, streamer)}
                 </span>
                 <span className="lc-hint">{streamer ? tx("room.codeHiddenCaption") : tx("room.codeCaption")}</span>
+                {hostedWithPassword ? (
+                  <span className="lc-hint flex items-start gap-1.5">
+                    <Icon name="locked" size="xs" className="mt-0.5 shrink-0" />
+                    {tx("room.passwordSet")}
+                  </span>
+                ) : null}
               </Well>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -1218,11 +1448,58 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                   </Button>
                 ) : null}
               </div>
+              {lobby && lobby.roomKind !== "public" ? (
+                <div className="flex flex-col gap-1.5">
+                  <Button
+                    variant="secondary"
+                    block
+                    disabled={!activeCode}
+                    icon={<Icon name={copiedBroadcast ? "copied" : "camera"} />}
+                    onClick={copyBroadcastLink}
+                    aria-describedby="lc-broadcast-link-hint"
+                  >
+                    {copiedBroadcast ? tx("room.broadcastLinkCopied") : tx("room.copyBroadcastLink")}
+                  </Button>
+                  <span id="lc-broadcast-link-hint" className="lc-hint">
+                    {tx("room.broadcastLinkHint")}
+                  </span>
+                </div>
+              ) : null}
             </>
           ) : (
-            <Button variant={races || lobby || joinReady ? "secondary" : "primary"} block onClick={hostRoom}>
-              {tx("room.host")}
-            </Button>
+            <>
+              <Button variant={races || lobby || joinReady ? "secondary" : "primary"} block disabled={customCodeBad} onClick={() => hostRoom()}>
+                {tx("room.host")}
+              </Button>
+              <Disclosure moreLabel={tx("room.roomOptions")} lessLabel={tx("room.roomOptions")}>
+                <div className="flex flex-col gap-3">
+                  <TextField
+                    id="lc-room-custom-code"
+                    label={tx("room.customCode")}
+                    value={customCode}
+                    onChange={(v) => setCustomCode(normalizeRoomCode(v))}
+                    placeholder={tx("room.codePlaceholder")}
+                    maxLength={6}
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    hint={customCodeBad ? undefined : tx("room.customCodeHint")}
+                    error={customCodeBad ? tx("room.customCodeInvalid") : undefined}
+                  />
+                  <TextField
+                    id="lc-room-password"
+                    type="password"
+                    label={tx("room.password")}
+                    value={roomPassword}
+                    onChange={(v) => setRoomPassword(v.slice(0, ROOM_PASSWORD_MAX))}
+                    maxLength={ROOM_PASSWORD_MAX}
+                    autoComplete="new-password"
+                    hint={tx("room.passwordHint")}
+                  />
+                </div>
+              </Disclosure>
+            </>
           )}
           <form
             noValidate
@@ -1241,7 +1518,8 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                 if (lastAction === "join") setLastAction(null);
               }}
               placeholder={tx("room.codePlaceholder")}
-              maxLength={6}
+              // Room for the invite's LC- form, pasted (joinRoom takes it off)
+              maxLength={10}
               // Streamer mode: dots as it is typed, in a plain text field (a password field would have the browser
               // offer to save the code)
               style={streamer ? ({ WebkitTextSecurity: "disc" } as React.CSSProperties) : undefined}
@@ -1258,9 +1536,23 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                 </Button>
               }
             />
+            {/* Asked for once a room refused a join for its password, and kept while one is typed */}
+            {p2pStatus?.passwordRefused || joinPassword ? (
+              <TextField
+                id="lc-room-join-password"
+                className="mt-3"
+                type="password"
+                label={tx("room.joinPassword")}
+                value={joinPassword}
+                onChange={(v) => setJoinPassword(v.slice(0, ROOM_PASSWORD_MAX))}
+                maxLength={ROOM_PASSWORD_MAX}
+                autoComplete="current-password"
+                enterKeyHint="go"
+              />
+            ) : null}
           </form>
           {hostedCode ? (
-            <Button size="sm" variant="ghost" className="self-start" onClick={hostRoom}>
+            <Button size="sm" variant="ghost" className="self-start" onClick={() => hostRoom(true)}>
               {tx("room.newRoom")}
             </Button>
           ) : null}
@@ -1273,6 +1565,11 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
               {p2pState === "error" ? <Icon name="error" size="xs" className="mt-0.5" /> : null}
               {maskCodes(p2pStatus.statusText)}
             </p>
+          ) : null}
+          {!lobby && onSetWatching ? (
+            <SettingRow label={tx("room.watchOnly")} hint={tx("room.watchOnlyHint")}>
+              <Toggle checked={watching} onChange={onSetWatching} />
+            </SettingRow>
           ) : null}
           <SettingRow label={tx("room.streamerMode")} hint={tx("room.streamerModeHint")}>
             <Toggle checked={streamer} onChange={(on) => saveStreamerMode(on)} />

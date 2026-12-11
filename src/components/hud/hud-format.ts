@@ -5,6 +5,8 @@ import { tokenColor, type ColorToken } from "@/components/ui/token-color";
 import { currentUnits } from "@/lib/settings/ui-prefs";
 import { t as tr } from "@/i18n/runtime";
 import { perLanguage } from "@/lib/per-language";
+import { CLASS_CODE, type CarClassCode } from "@/components/ui/badges/class-colors";
+import { vehicleClassOf } from "@/lib/cars/vehicle-class";
 import type { UnitSettings } from "@/lib/settings/player-settings";
 import {
   PRESSURE_LABEL,
@@ -33,23 +35,18 @@ export const HUD_YELLOW = "var(--color-lc-amber)";
 export const HUD_CYAN = "var(--color-lc-cyan)";
 /** The road-car class colour (`CLASS_COLORS`) */
 export const HUD_ROAD = "var(--color-lc-amber)";
-/** The road class's vehicle models (the preview kart sits in it until it has a class) */
-export const ROAD_CAR_IDS: ReadonlySet<string> = new Set(["liana", "vw-scirocco-gtx", "ka100"]);
 /** The prototype class colour (`CLASS_COLORS`) */
 export const HUD_PROTO = "var(--color-lc-purple)";
-/** The prototypes' vehicle models */
-export const PROTO_CAR_IDS: ReadonlySet<string> = new Set(["mtr-496r", "zonda-c12r", "lc-lmdh"]);
 /** The classic GT and touring class colour (`CLASS_COLORS`) */
 export const HUD_CLASSIC = "var(--color-lc-lemon)";
-/** The classic class's vehicle models */
-export const CLASSIC_CAR_IDS: ReadonlySet<string> = new Set([
-  "nissan-r33-jgtc",
-  "nissan-r32-jtcc",
-  "bmw-m1-procar",
-  "chaparral-2d",
-  "chaparral-2d-67",
-  "porsche-934-rsr",
-]);
+
+/** The class tag a car wears on the HUD, from its vehicle model's class; any other "gt3" id is a GT, the rest open-wheel */
+export function hudClassCode(carId: string | undefined): CarClassCode {
+  const cls = carId ? vehicleClassOf(carId) : null;
+  if (cls) return CLASS_CODE[cls];
+  return carId?.includes("gt3") ? "gt3" : "openWheel";
+}
+
 export const HUD_VOID = "var(--color-lc-void)";
 export const HUD_CARBON = "var(--color-lc-carbon)";
 export const HUD_TITANIUM = "var(--color-lc-titanium)";
@@ -73,10 +70,34 @@ export const HUD_HOT = "var(--color-lc-hot)";
 export const HUD_THROTTLE = "var(--lc-sem-throttle)";
 export const HUD_BRAKE = "var(--lc-sem-brake)";
 
+/**
+ * Where a HUD plate over the live canvas gives up its backdrop blur. The road behind it is a 60 fps canvas, so a blurred
+ * plate makes the compositor re-sample and re-blur that region every single frame even when the plate's own text has not
+ * moved. It goes wherever the player drives by touch:
+ *
+ *  - `pointer-coarse` — a phone or a tablet, which is exactly the test the touch controls themselves use for a touch
+ *    screen (`isTouchDevice`, `(pointer: coarse)`);
+ *  - `data-touch-drive` on <html> (`TOUCH_DRIVE_ATTR`, set by TouchControls) — the touch controls forced on from the
+ *    settings on a mouse-driven screen, where a third-party layout keeps its own look rather than giving way to the
+ *    Phone HUD.
+ *
+ * Desktop driving with a mouse, a pad or a wheel keeps the blur, and so does every menu, the pause menu, the race
+ * results and the modals, none of which use this.
+ *
+ * Legibility: the blur never changed the plate's contrast over an evenly lit backdrop, only softened the bright detail
+ * in it, so the void goes 84 % -> 88 % where it comes off. Over the worst backdrop there is — a white sky or kerb filling
+ * the plate — that puts the HUD's smallest text, the 9 px slate label (`HUD_LBL`), at 5.07:1 where 84 % left it at
+ * 4.43:1, so every HUD token clears WCAG AA (4.5:1) with the blur gone. The Phone HUD is excluded: its plates are
+ * deliberately thinner at 74 % so a notice over the road ahead lets more of it through (#333).
+ */
+export const HUD_GLASS_FLAT =
+  "pointer-coarse:backdrop-blur-none in-data-[touch-drive]:backdrop-blur-none pointer-coarse:not-in-data-[phone-hud]:bg-lc-void/88 in-data-[touch-drive]:not-in-data-[phone-hud]:bg-lc-void/88";
+
 /** HUD telemetry plate: void at 84 %, a crisp white/10 hairline, light blur; each panel adds its radius and padding. Under the
  * phone HUD (data-phone-hud on <html>) the blur goes: it re-blurs the race every frame, and PhoneHud's own panels have none.
- * There the plate is PhoneHud's 74 % too, so a notice over the road ahead lets more of it through (#333) */
-export const HUD_GLASS = "border border-white/10 bg-lc-void/84 shadow-lc-pop backdrop-blur-[8px] in-data-[phone-hud]:bg-lc-void/74 in-data-[phone-hud]:backdrop-blur-none";
+ * There the plate is PhoneHud's 74 % too, so a notice over the road ahead lets more of it through (#333). Touch driving on
+ * any other layout drops the blur the same way, a touch heavier instead (`HUD_GLASS_FLAT`) */
+export const HUD_GLASS = `border border-white/10 bg-lc-void/84 shadow-lc-pop backdrop-blur-[8px] in-data-[phone-hud]:bg-lc-void/74 in-data-[phone-hud]:backdrop-blur-none ${HUD_GLASS_FLAT}`;
 /** Inset well inside a HUD sheet (tyre cards, light pods, elevation box) */
 export const HUD_WELL = "border border-lc-titanium bg-lc-well";
 /** The HUD's field label (`lc-hud-lbl`: mono 700, 9 px, 0.18em, caps, slate) */

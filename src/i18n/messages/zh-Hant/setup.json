@@ -14,6 +14,8 @@
     "controllerDetail": "標準控制器搭配轉向輔助",
     "wheel": "方向盤",
     "wheelDetail": "1:1 校準方向盤與踏板",
+    "tiltAuto": "傾斜，自動踏板",
+    "tiltAutoDetail": "傾斜轉向。車輛會自動為你加速與煞車",
     "touch": "觸控",
     "touchDetail": "螢幕觸控轉向與踏板",
     "tilt": "傾斜",
@@ -51,12 +53,16 @@
     "descriptionStick": "右搖桿上推油門、下推煞車，左搖桿轉向",
     "descriptionTriggers": "右扳機油門、左扳機煞車，左搖桿轉向",
     "descriptionCustom": "左搖桿轉向",
+    "descriptionStickRight": "左搖桿上推油門、下推煞車，右搖桿轉向",
+    "descriptionTriggersRight": "右扳機油門、左扳機煞車，右搖桿轉向",
+    "descriptionCustomRight": "右搖桿轉向",
     "noGearUp": "「升檔」尚未綁定按鈕，手動變速箱將無法換檔。請選擇預設配置或在下方設定",
     "noGearDown": "「降檔」尚未綁定按鈕，手動變速箱將無法換檔。請選擇預設配置或在下方設定",
     "noGears": "「升檔」與「降檔」皆未綁定按鈕，手動變速箱將無法換檔。請選擇預設配置或在下方設定",
     "layout": "按鍵配置",
     "customLayout": "自訂配置",
     "layoutStickPedals": "右搖桿控制踏板，{up}／{down} 換檔",
+    "layoutLeftStickPedals": "左搖桿控制踏板，{up}／{down} 換檔",
     "layoutTriggerPedals": "{up}／{down} 換檔，{boost} 加速助推",
     "stickClick": "{button} 仍對應「{action}」：用力推動搖桿時可能會誤觸",
     "pedals": "踏板",
@@ -64,6 +70,7 @@
     "triggersDetail": "{throttle} 油門，{brake} 煞車",
     "rightStick": "右搖桿",
     "rightStickDetail": "上推油門、下推煞車；{throttle} 與 {brake} 可自由綁定",
+    "leftStick": "左搖桿",
     "pressFor": "請按下要指派給「{action}」的按鈕",
     "boundAria": "{action}：{button}。變更",
     "unboundAria": "{action}：未設定。變更",
@@ -79,6 +86,7 @@
     "remove": "移除",
     "refused": "{button} 已用於{pedal, select, throttle {油門} brake {煞車} other {離合器}}，請按其他按鈕",
     "refusedTriggers": "{button} 已用於{pedal, select, throttle {油門} brake {煞車} other {離合器}}，請按其他按鈕，或將踏板移至右搖桿",
+    "refusedTriggersLeft": "{button} 已用於{pedal, select, throttle {油門} brake {煞車} other {離合器}}，請按其他按鈕，或將踏板移至左搖桿",
     "capturing": "請按下控制器按鈕。按 Esc 取消；{seconds} s 後自動停止",
     "hint": "點選任一欄位再按下想綁定的按鈕。同時按下升檔與降檔可切入空檔。",
     "buttonMap": "按鍵配置圖",
@@ -216,6 +224,10 @@
     "recentreHint": "駕駛時按觸控板鍵（長按可暫停陀螺儀轉向）",
     "recentreButton": "重新置中"
   },
+  "phoneTilt": {
+    "title": "手機傾斜",
+    "description": "以控制器駕駛時由手機的動態感測器轉向，傾斜設定與觸控操作相同。"
+  },
   "calibration": {
     "steer": {
       "rest": "請將方向盤保持正中央，然後按「繼續」。",
@@ -232,6 +244,10 @@
     "clutch": {
       "rest": "請將腳移開離合器踏板，然後按「繼續」。",
       "act": "請將離合器踩到底，然後完全放開。"
+    },
+    "handbrake": {
+      "rest": "請鬆開手煞車，然後按「繼續」。",
+      "act": "請將手煞車拉到底，然後完全放開。"
     },
     "continue": "繼續",
     "save": "儲存",
@@ -285,6 +301,9 @@
     "clutch": "離合器",
     "clutchMeter": "離合器",
     "clutchOptional": "選用離合器踏板",
+    "handbrake": "手煞車",
+    "handbrakeMeter": "手煞車",
+    "handbrakeOptional": "選用的軸向手煞車。手煞車按鈕請在「按鍵」中設定",
     "remove": "移除"
   },
   "wheelButtons": {

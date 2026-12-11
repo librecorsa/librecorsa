@@ -172,9 +172,11 @@ export const RaceSetupPanel: React.FC<RaceSetupPanelProps> = ({
         <div data-nav-pinned="" className="pointer-events-auto flex items-center justify-between gap-x-4 rounded-lc-card border border-lc-line bg-lc-carbon py-2.5 pe-2.5 ps-4.5 shadow-lc-pop phone:gap-x-3">
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="lc-row-label truncate">
-              {distance
-                ? tx("summaryDistance", { laps: setup.laps, distance, opponents: setup.opponents })
-                : tx("summary", { laps: setup.laps, opponents: setup.opponents })}
+              {setup.length === "time"
+                ? tx("summaryTime", { minutes: setup.minutes, opponents: setup.opponents })
+                : distance
+                  ? tx("summaryDistance", { laps: setup.laps, distance, opponents: setup.opponents })
+                  : tx("summary", { laps: setup.laps, opponents: setup.opponents })}
             </span>
             <span className="lc-hint truncate phone:hidden">
               {tx(setup.startMode !== "rolling" && setup.launch === "manual" && !autoGearbox ? "aiLineManual" : "aiLine", {

@@ -12,12 +12,14 @@
  * was within 1 s at that zone's detection point.
  */
 import { PitLaneTracker } from '../pit/pit-lane';
+import { newPlankContact } from '../plank-contact';
 import {
   BRAKE_DUCT_STEP,
   type ChassisSetup,
   clampChassisSetup,
   DEFAULT_CHASSIS_SETUP,
   FUEL_KG_PER_L,
+  FUEL_LOAD,
   pctScale,
   startingFuelKg,
   STEER_RATIO_BASE,
@@ -66,6 +68,7 @@ import type { WeatherContactSample } from '../weather';
 import { SLICK_TRAITS, evaluateWlfGripMultiplier, wetGripFactor, wetnessFromWater } from '../wet-tyres';
 import { tyreGaugePressureAtTemperature } from '../tyre-pressure';
 import { FULL_REALISM, type SimRealismFlags } from '../sim-realism';
+import { RACE_FUEL_PACE, raceStartFuel, railFuelThrottle, railFuelTrim, type RaceFuelLap, type RaceFuelLoad } from '../race-fuel';
 import {
   FLYING_SLOT_SPACING_M,
   flyingStartPoint,
@@ -96,6 +99,7 @@ import {
 } from './F12026CarConfig';
 import {
   ABS_VALVE_BUILD,
+  absSolenoidPulseFactor,
   computeAbsWheelTarget,
   computeTcDynamicPeak,
   lowGripSlipScale,
@@ -108,7 +112,7 @@ import {
 } from './brake-hydraulics';
 import { createGroundHit, type GroundHit, type GroundQuery, PIT_MARGIN_SOURCE, type TrackSurfaceKind, type WallQuery } from './TrackColliderQuery';
 import { trackColliders } from '../track-colliders';
-import { defaultColdPressurePsi, MIN_ROLLING_RADIUS_M, type VehicleEvent, type VehicleInputs, VehiclePhysics } from './VehiclePhysics';
+import { AI_LITE_LEVERS, defaultColdPressurePsi, MIN_ROLLING_RADIUS_M, type VehicleEvent, type VehicleInputs, VehiclePhysics } from './VehiclePhysics';
 import type { ContactBox } from '../contact-box';
 import { contactBoxOfBody } from './body-outline';
 import { KERB_PROFILE_L, kerbProfileM, surfaceRippleM } from '../track-surfaces';
@@ -125,7 +129,8 @@ import { applySpeedLimiter, keptOnGrid, readyOnGrid } from '../race-start';
 import { heldGridGear, spawnsInNeutral } from '../neutral-spawn';
 import { Lut, type LutPoints } from '../lut';
 import { TC_LEVEL_PEAK_SHARE, TC_WET_RELEASE_SHARE, tcCombinedShare, tcLevelsForPeak } from '../tc-levels';
-import { ABS_LEVEL_PEAK_SHARE } from '../abs-levels';
+import { ABS_LEVEL_PEAK_SHARE, NON_FACTORY_ABS_PEAK_SHARE } from '../abs-levels';
+import { isHardWallHit } from '../wall-hit';
 
 const G = 9.81;
 const DEG2RAD = Math.PI / 180;
@@ -286,6 +291,63 @@ export const TC_BLEND_MS = 40 / 3.6;
  * the rates it closes and opens at
  */
 export const ROAD_TC = { fullCloseSlip: 0.12, floor: 0.1, applyHz: 10, releaseHz: 2 } as const;
+
+/**
+ * Non-factory driver-aid TC calibration applied when a player enables TC on a car that does not race with factory TC
+ * (`pro.tcLevel === 0`, e.g. modern F1, prototypes without TC, classics). Keeps spin protection smooth and reliable
+ * while ensuring stomping 100% throttle into driver-aid TC never out-accelerates skilled manual throttle modulation.
+ */
+const NON_FACTORY_TC = {
+  /** Slip target multiplier for TC 3–12 (keeps operating slip safely on the conservative side of the brush crest) */
+  targetScale: 0.76,
+  /** Tighter Stage A slip ramp so flooring the throttle cannot ride past the target onto the tyre peak */
+  stageASlipScale: 0.36,
+  /** Deeper initial Stage A spark/torque intervention */
+  stageACutScale: 1.9,
+  /** Stronger Stage B cut slope beyond Stage A */
+  stageBSlopeScale: 1.4,
+  /** Lower torque floor share during active intervention */
+  floorScale: 0.5,
+  /** Slower torque recovery share vs race ECU (milder road-style reopen) */
+  releaseScale: 0.25,
+  /** Cap on torque recovery rate (Hz) so power returns smoothly over ~170 ms instead of 32 ms */
+  maxReleaseHz: 5.8,
+} as const;
+
+/**
+ * Non-factory driver-aid ABS calibration applied when a player enables ABS on a car without factory ABS
+ * (`pro.absLevel === 0`). Models a slower, select-low coupled driver-aid modulator with ~11.5 Hz solenoid vent pulses
+ * and no active 4-channel EBD so stomping 100% brake stays lock-free while stopping ~6–10% longer than skilled
+ * threshold braking in the dry.
+ */
+const NON_FACTORY_ABS = {
+  maxRateHzDry: 75,
+  maxRateHzWet: 240,
+  reapplyScaleDry: 0.54,
+  reapplyScaleWet: 1.0,
+  anticipationScaleDry: 0.65,
+  anticipationScaleWet: 1.0,
+  /** Residual per-wheel independence past select-low system coupling (0 = pure 1-channel, 1 = 4-channel EBD) */
+  channelIndependenceDry: 0.48,
+  channelIndependenceWet: 1.0,
+  /** Solenoid modulator cycle frequency (Hz), accumulator-vent duty cycle, and vent depth (dry) */
+  pulseHz: 10.5,
+  ventDuty: 0.28,
+  ventDepthDry: 0.68,
+} as const;
+
+/**
+ * Factory motorsport ABS solenoid cycling for player-driven factory-ABS cars (`pro.absLevel > 0`, e.g. GT3).
+ * Holding 100% pedal into repeated crisp Bosch M5 accumulator vent pulses loses ~2–4% dry braking efficiency vs smooth
+ * threshold modulation just below ABS engagement, while preserving full lock protection and sharp wet braking.
+ */
+const FACTORY_ABS_CYCLE = {
+  pulseHz: 13,
+  ventDuty: 0.16,
+  ventDepthDry: 0.52,
+  anticipationScaleDry: 0.82,
+  anticipationScaleWet: 1.0,
+} as const;
 
 /**
  * The ABS works down to this speed (m/s, about walking pace): a Bosch ABS lets the wheels lock only in the last few
@@ -964,6 +1026,24 @@ function autopilotDecel(b: BrakingEnvelope, speedMs: number): number {
 const SEA_LEVEL_AIR_DENSITY = 1.225;
 /** Own-driver base grip share of measured GGV limits (Pro = 1.0 pace; Alien pushes toward 1.00 of the true limit) */
 const AP_OWN_GGV_SCALE = 0.95;
+/**
+ * The cornering grip the own driver plans on, against its car's measured limit (`GGV_TABLES`: a slow steer ramp at a
+ * held speed, its best second). Drivers corner well past that ramp on much the same line. The boards' fastest dry laps
+ * on the current physics peak at 1.2-1.3 times it through their corners (AMG GT3, M6 GT3, Scirocco and F1 2007 at
+ * Spielberg and Rwanda), and the owner's laps of Daytona as far as 1.28 times it (the bus stop). Planned on 10 % more,
+ * the own driver lapped 0.7-2.9 % faster in every class with no more offs. At 15-20 % the AMG scrubbed through
+ * Daytona's corners and lost some of it again. Not on a front-drive car (`ownLatGain`)
+ */
+const AP_OWN_LAT_GAIN = 1.1;
+
+/**
+ * The own driver's cornering gain for this car (`AP_OWN_LAT_GAIN`). A front-drive car keeps its measured grip: its
+ * fronts drive it out of a corner as well as turn it, and on the faster exits the gain plans it ran wide (the Scirocco
+ * 3.7 m past the edge out of Spielberg's turn 3)
+ */
+function ownLatGain(profile: CarSimProfile): number {
+  return profile.config.drivenAxle === 'front' && !profile.config.awd ? 1 : AP_OWN_LAT_GAIN;
+}
 
 /** Interpolated GGV acceleration (m/s²) at speed `vMs` and air density `rho`, scaling only the aero gain above low-speed grip */
 function ggvAccelMs2(speeds: readonly number[], gs: readonly number[], vMs: number, rho: number): number {
@@ -997,30 +1077,43 @@ const AP_LATERAL_SHARE = 1.1;
 const AP_BANK_DEADBAND_RAD = (4 * Math.PI) / 180;
 const apProfiles = new WeakMap<BuiltTrackData, Map<string, Float32Array>>();
 
+/** The path the autopilot drives and the road under it, every `AP_PROFILE_STEP_M` (`autopilotGeometry`) */
+interface AutopilotGeometry {
+  n: number;
+  ds: number;
+  /** Path curvature (1/m) */
+  k: Float64Array;
+  /** Share of the car's weight on its tyres, and the turn gravity carries (m/s²), from the banking into the turn */
+  gN: Float64Array;
+  gT: Float64Array;
+  /** The road's vertical curvature over a crest (1/m; 0 in a dip) */
+  crest: Float64Array;
+}
+const apGeometries = new WeakMap<BuiltTrackData, Map<string, AutopilotGeometry>>();
+
+/** The cache key of a car's autopilot path on a circuit (`autopilotProfile`, `autopilotGeometry`) */
+function autopilotKey(profile: CarSimProfile, edges: AutopilotEdges | null, kerbs: boolean): string {
+  // The line this car drives here (`racingLineFor`): fixed for a circuit, as the cache is
+  const line = racingLineFor(profile.racingLine ?? 'f1', profile.id);
+  return (edges ? `${profile.id}:${line}:colliders` : `${profile.id}:${line}`) + (kerbs ? ':kerbs' : '');
+}
+
 /**
- * The f12026-car's own speed limit along the path its autopilot drives (the racing line kept on the asphalt),
- * every `AP_PROFILE_STEP_M`: corner speed from its own grip and downforce, then a backward braking pass on the
- * friction circle, so no braking is planned that the tyres need for turning. The circuit's profile is the LC26's,
- * which corners and brakes harder than this car. `ownRangeAt`, where given, is the road the own driver takes onto the
- * kerbs (`F12026CarSim.ownRangeAt`) in place of the autopilot's usable road.
+ * The path the autopilot drives (the racing line kept on its road: the usable road, or `ownRangeAt`'s onto the kerbs)
+ * and the road under it: its curvature, the banking into each turn and the crests, built once per car and circuit
  */
-function autopilotProfile(
+function autopilotGeometry(
   track: BuiltTrackData,
   profile: CarSimProfile,
   edges: AutopilotEdges | null,
-  ownRangeAt?: (s: number, smp: TrackSamplePoint) => [number, number],
-  useGgv = false
-): Float32Array {
-  let perCar = apProfiles.get(track);
-  if (!perCar) apProfiles.set(track, (perCar = new Map()));
-  // The line this car drives here (`racingLineFor`): fixed for a circuit, as the cache is
-  const line = racingLineFor(profile.racingLine ?? 'f1', profile.id);
-  const key = (edges ? `${profile.id}:${line}:colliders` : `${profile.id}:${line}`) + (ownRangeAt ? ':kerbs' : '') + (useGgv ? ':ggv' : '');
+  ownRangeAt?: (s: number, smp: TrackSamplePoint) => [number, number]
+): AutopilotGeometry {
+  let perCar = apGeometries.get(track);
+  if (!perCar) apGeometries.set(track, (perCar = new Map()));
+  const key = autopilotKey(profile, edges, !!ownRangeAt);
   const cached = perCar.get(key);
   if (cached) return cached;
-  const rho = airDensityAt(track.baseAltitudeM ?? BASE_ALTITUDE_M);
-  const b = envelopeAt(profile.braking, rho);
-  const ggv = useGgv ? ggvForProfile(profile) : undefined;
+  const line = racingLineFor(profile.racingLine ?? 'f1', profile.id);
   const L = track.totalLengthM;
   const n = Math.ceil(L / AP_PROFILE_STEP_M);
   const ds = L / n;
@@ -1076,47 +1169,104 @@ function autopilotProfile(
   const vSpan = Math.max(1, Math.round(20 / ds));
   const height = (i: number) => track.getSampleAtDistance((((i % n) + n) % n) * ds).position.y;
   for (let i = 0; i < n; i++) crest[i] = Math.max(0, -(height(i + vSpan) - 2 * height(i) + height(i - vSpan)) / (vSpan * ds) ** 2);
+  const geo = { n, ds, k, gN, gT, crest };
+  perCar.set(key, geo);
+  return geo;
+}
+
+/**
+ * The own driver's speeds on its GGV limits over `geo`: `lat`, each point's cornering limit; `v`, that after the
+ * braking pass on the friction circle. `latScale`, where given, scales the cornering grip point by point (what the own
+ * driver learnt of each corner, `OwnCornerLearning`)
+ */
+function ggvProfileSpeeds(
+  geo: AutopilotGeometry,
+  profile: CarSimProfile,
+  ggv: GgvTable,
+  rho: number,
+  latScale?: ArrayLike<number>
+): { lat: Float32Array; v: Float32Array } {
+  const { n, ds, k, gN, gT, crest } = geo;
+  // Separate measured lateral and braking limits from the car's GGV table (altitude-adjusted for aero) so cars that
+  // brake harder than they corner (F1 2007, road cars, GT3) are never forced to under-brake to fit their cornering limit
+  const latGain = ownLatGain(profile);
+  const latAt = (u: number) => ggvAccelMs2(ggv.speedsMs, ggv.latG, u, rho) * AP_OWN_GGV_SCALE * latGain;
+  const brkAt = (u: number) => ggvAccelMs2(ggv.speedsMs, ggv.brakeG, u, rho) * AP_OWN_GGV_SCALE;
+  const muLat = ggv.latG[0] * AP_OWN_GGV_SCALE * latGain;
+  const scale = (i: number) => (latScale ? latScale[i] : 1);
   const v = new Float32Array(n);
-  if (ggv) {
-    // Separate measured lateral and braking limits from the car's GGV table (altitude-adjusted for aero) so cars that
-    // brake harder than they corner (F1 2007, road cars, GT3) are never forced to under-brake to fit their cornering limit
-    const latAt = (u: number) => ggvAccelMs2(ggv.speedsMs, ggv.latG, u, rho) * AP_OWN_GGV_SCALE;
-    const brkAt = (u: number) => ggvAccelMs2(ggv.speedsMs, ggv.brakeG, u, rho) * AP_OWN_GGV_SCALE;
-    const muLat = ggv.latG[0] * AP_OWN_GGV_SCALE;
-    const smoothCrest = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
-      smoothCrest[i] = (crest[(i - 1 + n) % n] + 2 * crest[i] + crest[(i + 1) % n]) / 4;
-      const kk = Math.max(1e-5, (k[(i - 1 + n) % n] + 2 * k[i] + k[(i + 1) % n]) / 4);
-      // A crest unloads the car's weight (v²·κv), not its aero downforce, matching CarLimits.lateral in ggv.ts
-      const latEff = (u: number) => Math.max(0.5, latAt(u) + muLat * (G * (gN[i] - 1) - smoothCrest[i] * u * u));
-      const spare = (u: number) => latEff(u) + gT[i] - u * u * kk;
-      if (spare(110) >= 0) {
-        v[i] = 110;
-      } else {
-        let lo = 1;
-        let hi = 110;
-        for (let it = 0; it < 22; it++) {
-          const mid = 0.5 * (lo + hi);
-          if (spare(mid) >= 0) lo = mid;
-          else hi = mid;
-        }
-        v[i] = lo;
+  const smoothCrest = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    smoothCrest[i] = (crest[(i - 1 + n) % n] + 2 * crest[i] + crest[(i + 1) % n]) / 4;
+    const kk = Math.max(1e-5, (k[(i - 1 + n) % n] + 2 * k[i] + k[(i + 1) % n]) / 4);
+    const sc = scale(i);
+    // A crest unloads the car's weight (v²·κv), not its aero downforce, matching CarLimits.lateral in ggv.ts
+    const latEff = (u: number) => Math.max(0.5, (latAt(u) + muLat * (G * (gN[i] - 1) - smoothCrest[i] * u * u)) * sc);
+    const spare = (u: number) => latEff(u) + gT[i] - u * u * kk;
+    if (spare(110) >= 0) {
+      v[i] = 110;
+    } else {
+      let lo = 1;
+      let hi = 110;
+      for (let it = 0; it < 22; it++) {
+        const mid = 0.5 * (lo + hi);
+        if (spare(mid) >= 0) lo = mid;
+        else hi = mid;
       }
+      v[i] = lo;
     }
-    // Backward braking pass (twice round the lap so the wrap is consistent)
-    const muBrk = ggv.brakeG[0] * AP_OWN_GGV_SCALE;
-    for (let pass = 0; pass < 2 * n; pass++) {
-      const i = (n - 1 - (pass % n) + n) % n;
-      const j = (i + 1) % n;
-      const vj = v[j];
-      const dgJ = G * (gN[j] - 1) - smoothCrest[j] * vj * vj;
-      const aLatMax = Math.max(0.5, latAt(vj) + muLat * dgJ) + gT[j];
-      const aLat = Math.max(0, vj * vj * k[j] - gT[j]);
-      const r = Math.min(1, aLat / Math.max(1e-6, aLatMax));
-      const aLong = Math.max(0.5, brkAt(vj) + muBrk * dgJ) * Math.sqrt(Math.max(0.15, 1 - r * r));
-      v[i] = Math.min(v[i], Math.sqrt(vj * vj + 2 * aLong * ds));
-    }
+  }
+  const lat = v.slice();
+  // Backward braking pass (twice round the lap so the wrap is consistent)
+  const muBrk = ggv.brakeG[0] * AP_OWN_GGV_SCALE;
+  for (let pass = 0; pass < 2 * n; pass++) {
+    const i = (n - 1 - (pass % n) + n) % n;
+    const j = (i + 1) % n;
+    const vj = v[j];
+    const dgJ = G * (gN[j] - 1) - smoothCrest[j] * vj * vj;
+    const aLatMax = Math.max(0.5, (latAt(vj) + muLat * dgJ) * scale(j)) + gT[j];
+    // The step turns as tightly as the tighter of its ends: read at its far end alone, a step braking into a short
+    // kink had the grip the kink's way out leaves (on Daytona's approach to the horseshoe the M6 was asked for 1.3 g
+    // of braking at 1.2 g sideways, ran 3 m wide and went off)
+    const aLat = Math.max(0, vj * vj * Math.max(k[i], k[j]) - gT[j]);
+    const r = Math.min(1, aLat / Math.max(1e-6, aLatMax));
+    const aLong = Math.max(0.5, brkAt(vj) + muBrk * dgJ) * Math.sqrt(Math.max(0.15, 1 - r * r));
+    v[i] = Math.min(v[i], Math.sqrt(vj * vj + 2 * aLong * ds));
+  }
+  return { lat, v };
+}
+
+/**
+ * The f12026-car's own speed limit along the path its autopilot drives (the racing line kept on the asphalt),
+ * every `AP_PROFILE_STEP_M`: corner speed from its own grip and downforce, then a backward braking pass on the
+ * friction circle, so no braking is planned that the tyres need for turning. The circuit's profile is the LC26's,
+ * which corners and brakes harder than this car. `ownRangeAt`, where given, is the road the own driver takes onto the
+ * kerbs (`F12026CarSim.ownRangeAt`) in place of the autopilot's usable road. `latScale` (GGV cars only), where given,
+ * scales the cornering grip point by point, and the profile is not cached
+ */
+function autopilotProfile(
+  track: BuiltTrackData,
+  profile: CarSimProfile,
+  edges: AutopilotEdges | null,
+  ownRangeAt?: (s: number, smp: TrackSamplePoint) => [number, number],
+  useGgv = false,
+  latScale?: ArrayLike<number>
+): Float32Array {
+  let perCar = apProfiles.get(track);
+  if (!perCar) apProfiles.set(track, (perCar = new Map()));
+  const key = autopilotKey(profile, edges, !!ownRangeAt) + (useGgv ? ':ggv' : '');
+  const cached = latScale ? undefined : perCar.get(key);
+  if (cached) return cached;
+  const rho = airDensityAt(track.baseAltitudeM ?? BASE_ALTITUDE_M);
+  const b = envelopeAt(profile.braking, rho);
+  const ggv = useGgv ? ggvForProfile(profile) : undefined;
+  const geo = autopilotGeometry(track, profile, edges, ownRangeAt);
+  const { n, ds, k, gN, gT, crest } = geo;
+  let v: Float32Array;
+  if (ggv) {
+    v = ggvProfileSpeeds(geo, profile, ggv, rho, latScale).v;
   } else {
+    v = new Float32Array(n);
     // Fallback for custom/mod cars without a measured GGV table
     const c = AP_LATERAL_SHARE * 0.85 * 9.81;
     for (let i = 0; i < n; i++) {
@@ -1137,8 +1287,126 @@ function autopilotProfile(
       v[i] = Math.min(v[i], Math.sqrt(vj * vj + 2 * aLong * ds));
     }
   }
-  perCar.set(key, v);
+  if (!latScale) perCar.set(key, v);
   return v;
+}
+
+/**
+ * The own driver keeps its tyres in their window corner by corner, as a driver does over a few laps: through each
+ * corner it watches how much of its tyres' grip the busier axle uses (the share of each tyre's friction ellipse, load
+ * weighted, over the loaded part of the corner, at full pace), and on the way out it plans that corner on a little more
+ * grip if the tyres had some to spare, or a little less if they ran out or the car went wide. The GGV tables are a slow
+ * steer ramp on a level pad; a circuit's corners differ from it and from one another (the AMG's fronts used 74 % of
+ * their grip through Spielberg's turn 1 and 98-99 % through Daytona's infield at the same planned lateral g)
+ */
+const OWN_LEARN_USE_TARGET = 0.96;
+/** How far a pass moves the grip toward the target use (the power on its ratio), and at most (share per pass) */
+const OWN_LEARN_RATE = 0.6;
+const OWN_LEARN_STEP = 0.02;
+/**
+ * The grip a corner may be planned on, against the own driver's base (`AP_OWN_LAT_GAIN` included). A front-drive car
+ * learns no more than its base (`ownLatGain`): its fronts drive it out of the corner as well as turn it, and on 2 %
+ * more the Scirocco ran 2.7 m off the road out of Spielberg's turn 3, where its tyres had used half their grip
+ */
+const OWN_LEARN_BOUNDS: readonly [number, number] = [0.9, 1.15];
+/**
+ * A pass that took the car past its road (its CG 0.3 m past the edge and its kerb room), 2.5 m off its line or into a
+ * slide plans the corner on this much less grip, and the corner is never again planned on the grip that did it. A
+ * slide is a body slip past 5° and 2° past the car's own there on its base grip: an M1 Procar slides 11° through
+ * corners an AMG takes at 4°, and counted from 5° the M1 learnt its corners slower than it drove them
+ */
+const OWN_LEARN_INCIDENT = 0.96;
+const OWN_LEARN_PAST_ROAD_M = 0.3;
+const OWN_LEARN_LINE_ERR_M = 2.5;
+const OWN_LEARN_SLIDE_RAD = (5 * Math.PI) / 180;
+const OWN_LEARN_SLIDE_MORE_RAD = (2 * Math.PI) / 180;
+/** A pass earns more grip only if the car kept within this of its line (m) */
+const OWN_LEARN_TIDY_M = 1.5;
+/** Profile points either side of a corner's core it is watched over, and planned on its grip before it (braking in) */
+const OWN_LEARN_WATCH_PTS = 4;
+const OWN_LEARN_APPLY_BEFORE_PTS = 8;
+/** Corners closer than this many profile points are one corner (a chicane's two apexes) */
+const OWN_LEARN_JOIN_PTS = 6;
+/** Frames kept per pass through a corner (sampled every `OWN_LEARN_SAMPLE_EVERY` control steps) */
+const OWN_LEARN_MAX_FRAMES = 2048;
+const OWN_LEARN_SAMPLE_EVERY = 5;
+
+/** What the own driver learnt of each corner's grip on one circuit (`OWN_LEARN_USE_TARGET`) */
+interface OwnCornerLearning {
+  /** The circuit and the road it was laid out on (`autopilotEdges`) */
+  track: BuiltTrackData;
+  edges: AutopilotEdges | null;
+  /** Per profile point: the corner it is watched for, and the corner whose grip it is planned on (-1: none) */
+  watch: Int16Array;
+  apply: Int16Array;
+  /** Per corner: its grip against the base, the most it may learn (under the grip of its last incident), its passes */
+  gain: Float32Array;
+  ceiling: Float32Array;
+  passes: Int32Array;
+  /** Per corner: the car's body slip through it on its base grip (rad; NaN until a pass on it was seen) */
+  baseSlide: Float32Array;
+  /** The own driver's profile on the learnt grip (null while every corner is on the base) */
+  profile: Float32Array | null;
+  /** The corner being driven through and what was seen of it */
+  cur: number;
+  peakAy: number;
+  ays: Float32Array;
+  uses: Float32Array;
+  weights: Float32Array;
+  frames: number;
+  disturbed: boolean;
+  incident: boolean;
+  /** An incident between corners, charged to the corner the car comes to next (it was braking for it) */
+  incidentAhead: boolean;
+  /** The last corner ended in an incident: the car comes to the next one off its line or slow, and learns nothing there */
+  recovering: boolean;
+  /** The busier axle's use and the turn (m/s²), each over 0.1 s */
+  useF: number;
+  ayF: number;
+  /** The farthest the car ran off its line on this pass (m), and its largest body slip (rad) */
+  lineErr: number;
+  slide: number;
+}
+
+/**
+ * The own driver's corners on its profile: runs of points where the cornering limit sets the speed (the profile within
+ * 2 % of it, under 100 m/s), joined across gaps up to `OWN_LEARN_JOIN_PTS`. Per point, the corner it is watched for and
+ * the corner whose grip it plans on (the core, `OWN_LEARN_WATCH_PTS` around it, and `OWN_LEARN_APPLY_BEFORE_PTS` ahead
+ * of it where the car brakes and turns in)
+ */
+function ownCornerLayout(lat: Float32Array, v: Float32Array): { watch: Int16Array; apply: Int16Array; count: number } {
+  const n = v.length;
+  const watch = new Int16Array(n).fill(-1);
+  const apply = new Int16Array(n).fill(-1);
+  const core = (i: number) => lat[i] < 100 && v[i] >= 0.98 * lat[i];
+  // Start the walk in the middle of the longest straight, so no corner wraps past it
+  let bestLen = -1;
+  let i0 = 0;
+  for (let i = 0, run = 0; i < 2 * n; i++) {
+    if (core(i % n)) run = 0;
+    else if (++run > bestLen && run <= n) {
+      bestLen = run;
+      i0 = (i - Math.floor(run / 2)) % n;
+    }
+  }
+  if (bestLen >= n) return { watch, apply, count: 0 };
+  const runs: [number, number][] = [];
+  for (let j = 0; j < n; j++) {
+    if (!core((i0 + j) % n)) continue;
+    const last = runs[runs.length - 1];
+    if (last && j - last[1] <= OWN_LEARN_JOIN_PTS + 1) last[1] = j;
+    else runs.push([j, j]);
+  }
+  const fill = (arr: Int16Array, a: number, b: number, c: number) => {
+    for (let j = a; j <= b; j++) arr[(((i0 + j) % n) + n) % n] = c;
+  };
+  runs.forEach(([a, b], c) => fill(apply, a - OWN_LEARN_APPLY_BEFORE_PTS, b + OWN_LEARN_WATCH_PTS, c));
+  runs.forEach(([a, b], c) => fill(watch, a - OWN_LEARN_WATCH_PTS, b + OWN_LEARN_WATCH_PTS, c));
+  runs.forEach(([a, b], c) => {
+    fill(apply, a, b, c);
+    fill(watch, a, b, c);
+  });
+  return { watch, apply, count: runs.length };
 }
 
 /** The autopilot's semi-pro and assisted dials per profile (`autopilotPresetDials`) */
@@ -1337,6 +1605,12 @@ const AP_REAR_GUARD = 0.9;
 const AP_REAR_GUARD_GAIN = 4;
 /** Autopilot pedal per m/s of speed error, on top of its integral */
 const AP_PEDAL_P = 0.5;
+/**
+ * How far ahead the own driver aims its speed in the dry, in s of travel: the brakes' own lag. With the pedal set on the
+ * error alone it lagged its target, and 0.18 s covered that; set ahead of the error on the braking the target asks for,
+ * 0.18 s braked that much early (0.3-0.5 % on a lap), and 0.05 s laps as before
+ */
+const AP_OWN_LEAD_S = 0.05;
 /**
  * An AI kickdown (`aiKickdown`) waits until the car turns at under this share of its grip (its braking envelope): a
  * gear down mid-corner puts more torque through tyres already cornering, and a Scirocco that kicked down at 0.96 g in
@@ -1574,6 +1848,8 @@ export class F12026CarSim implements SimulatorCar {
   /** Simulated time of the last telemetry update (ms) */
   private telemetryAtMs = 0;
   public wheelRotationRad = 0;
+  /** Per-wheel integrated spin angles (rad) in physics wheel order (FR, FL, RR, RL) */
+  private readonly wheelSpinRad: [number, number, number, number] = [0, 0, 0, 0];
   public vyMs = 0;
   public yawRateRadS = 0;
   public steerAngleNorm = 0;
@@ -1601,8 +1877,55 @@ export class F12026CarSim implements SimulatorCar {
   /** Speed cap for AI traffic when following another car (m/s) */
   public aiSpeedCapMs = Infinity;
 
+  /** Active 3-tier AI physics LOD (1 = near rigid-body, 2 = mid 1-substep + decimated autopilot, 3 = far kinematic rail) */
+  private aiLodTier: 1 | 2 | 3 = 1;
+  /** Tier 2 outer-step autopilot decimation counter & cached command */
+  private tier2ApTick = 0;
+  private lastApCmd: {
+    throttle: number;
+    ignitionCut: number;
+    brake: number;
+    brakeWheelScale?: readonly [number, number, number, number];
+    steer: number;
+    drs: boolean;
+    clutch?: number;
+  } | null = null;
+  /** Tier 3 kinematic rail runtime state */
+  private railActive = false;
+  private railSpeedMs = 0;
+  private railYawRateRadS = 0;
+  private railSteerRad = 0;
+  private railThrottle = 0;
+  private railBrake = 0;
+
   aiPlayerGap(gapM: number): void {
     this.vehicle.setAiPlayerGap(gapM);
+    const nextTier = this.vehicle.aiLodTier;
+    const wasRail = this.railActive;
+    this.aiLodTier = nextTier;
+    if (wasRail && nextTier < 3) this.resumeFromRail();
+    if (nextTier !== 2) {
+      this.tier2ApTick = 0;
+      this.lastApCmd = null;
+    }
+  }
+
+  aiPhysicsLod(tier: 1 | 2 | 3): void {
+    if (!this.vehicle.aiLitePhysics) {
+      this.aiLodTier = 1;
+      this.vehicle.setAiLodTier(1);
+      return;
+    }
+    const prev = this.aiLodTier;
+    this.aiLodTier = tier;
+    this.vehicle.setAiLodTier(tier);
+    if ((prev === 3 || this.railActive) && tier < 3) {
+      this.resumeFromRail();
+    }
+    if (tier !== 2) {
+      this.tier2ApTick = 0;
+      this.lastApCmd = null;
+    }
   }
   /** The plan's top speed is no limit (`SimulatorCar.aiTopSpeedOpen`) */
   public aiTopSpeedOpen = false;
@@ -1696,6 +2019,8 @@ export class F12026CarSim implements SimulatorCar {
   private overtakeLines: OvertakeLines | null = null;
   /** A time trial (the weekly challenge) is driven: the energy rules' qualifying allowances (`setEnergySession`) */
   private energyTimeTrial = false;
+  /** A hot lap's run-up as the out-lap's end (`ERSData.runUp`): from here (m) to the line; null: none */
+  private runUpFromS: number | null = null;
 
   private readonly track: BuiltTrackData;
   private readonly fuelFlowCurveLut: Lut | null;
@@ -1708,6 +2033,11 @@ export class F12026CarSim implements SimulatorCar {
     maxSteerRad: number;
     brakeTorqueNm: number;
     diffPreloadNm: number;
+    diffPower: number;
+    diffCoast: number;
+    finalDrive: number;
+    awdCentreMaxTorqueNm: number;
+    awdCentreRampNmPerRadS: number;
     frontDamper: { slow_bump: number; fast_bump: number; slow_rebound: number; fast_rebound: number };
     rearDamper: { slow_bump: number; fast_bump: number; slow_rebound: number; fast_rebound: number };
     frontHeight: number;
@@ -1749,6 +2079,7 @@ export class F12026CarSim implements SimulatorCar {
     wallContact: false,
     wallContactS: 0,
     wallImpact: null,
+    wallHardHits: 0,
   };
   private aero: AeroSetupPreset = 'balanced';
   private compound: TireCompound = 'soft';
@@ -1808,16 +2139,23 @@ export class F12026CarSim implements SimulatorCar {
   private drsPressPending = false;
   private boostRemainingS = 0;
   private boostCooldownS = 0;
-  /** Fuel on board (kg): the garage's starting load at each restart (`fillFuel`) */
+  /** Fuel on board (kg): the garage's starting load at each restart (`fillFuel`), or a race's (`setRaceFuel`) */
   private fuelKg = 0;
+  /**
+   * A race's fuel (race-fuel.ts): set by the race at the grid, the car burns its fuel whatever the realism says;
+   * `spared`, its engine keeps firing on an empty tank. Null: the garage's load, burnt only with `realism.fuelUse`
+   */
+  private raceFuel: { spared: boolean } | null = null;
   /** The profile's TC / ABS gains over the defaults */
   private readonly aidControl: AidControlProfile;
   /** Rim lock each way (deg): `maxRoadWheelDeg` × the profile's steering ratio */
   private readonly rimLockDeg: number;
   private tcCut = 1;
   private absCut = 1;
-  /** Per-wheel ABS pressure share (LF, RF, LR, RR); `absCut` is their minimum */
+  /** Per-wheel ABS pressure share (LF, RF, LR, RR) from the 3-phase valve state machine */
   private readonly absWheelCut: [number, number, number, number] = [1, 1, 1, 1];
+  /** Delivered per-wheel ABS brake scale after select-low coupling and solenoid vent pulsing */
+  private readonly absWheelOutCut: [number, number, number, number] = [1, 1, 1, 1];
   /** Per-wheel 3-phase ABS modulator state (build / hold / dump) */
   private readonly absValvePhase: [AbsValvePhase, AbsValvePhase, AbsValvePhase, AbsValvePhase] = [
     ABS_VALVE_BUILD,
@@ -1825,6 +2163,8 @@ export class F12026CarSim implements SimulatorCar {
     ABS_VALVE_BUILD,
     ABS_VALVE_BUILD,
   ];
+  /** Normalized phase `[0, 1)` of the ABS HCU solenoid pulse clock while actively modulating */
+  private absPulsePhase = 0;
   private readonly prevWheelOmega: [number, number, number, number] = [0, 0, 0, 0];
   private readonly slipScratch = new AxleSlipScratch();
   private steerCmd = 0;
@@ -1842,6 +2182,8 @@ export class F12026CarSim implements SimulatorCar {
   private lastAxMs2 = 0;
   /** Seconds the body has touched a barrier while moving, since the car was last placed (channel `wallContactS`) */
   private wallContactS = 0;
+  /** Hard barrier hits since the car was last placed (channel `wallHardHits`, wall-hit.ts) */
+  private wallHardHits = 0;
   private lastAyMs2 = 0;
   /** Measured vertical acceleration of the chassis (g), low-passed tick by tick (`chassis-g.ts`) */
   private chassisG = 1;
@@ -1888,6 +2230,11 @@ export class F12026CarSim implements SimulatorCar {
       maxSteerRad: this.config.chassis.maxRoadWheelDeg * (Math.PI / 180),
       brakeTorqueNm: this.config.brakes.maxTorqueNm,
       diffPreloadNm: this.config.differential.settings.preload,
+      diffPower: this.config.differential.settings.power,
+      diffCoast: this.config.differential.settings.coast,
+      finalDrive: this.config.gearbox.finalDrive,
+      awdCentreMaxTorqueNm: this.config.awd?.centre.maxTorqueNm ?? 0,
+      awdCentreRampNmPerRadS: this.config.awd?.centre.rampNmPerRadS ?? 0,
       frontDamper: { ...sp.dampers_controller.front.base },
       rearDamper: { ...sp.dampers_controller.rear.base },
       frontHeight: this.config.aero.front_target_height,
@@ -2175,14 +2522,25 @@ export class F12026CarSim implements SimulatorCar {
   }
 
   /** The vehicle model whose setup limits, wing steps and fuel this car takes */
-  private get setupCar(): Exclude<VehicleModelId, 'lc26'> {
+  private get setupCar(): VehicleModelId {
     const id = this.vehicleId;
-    return id === 'lc25' ||
+    return id === 'lc26' ||
+      id === 'lc25' ||
       id === 'amg-gt3' ||
+      id === 'lc-gt3' ||
       id === 'bmw-m6-gt3' ||
+      id === 'mx5-gt4' ||
+      id === 'aston-vantage-gte' ||
+      id === 'porsche-911-rsr' ||
+      id === 'ferrari-488-gte' ||
+      id === 'nissan-gtr-gt1' ||
       id === 'liana' ||
       id === 'mtr-496r' ||
       id === 'zonda-c12r' ||
+      id === 'ligier-jsp4' ||
+      id === 'audi-r8-hit' ||
+      id === 'oreca-07' ||
+      id === 'vanwall-680' ||
       id === 'lc-lmdh' ||
       id === 'nissan-r33-jgtc' ||
       id === 'nissan-r32-jtcc' ||
@@ -2191,7 +2549,9 @@ export class F12026CarSim implements SimulatorCar {
       id === 'chaparral-2d' ||
       id === 'chaparral-2d-67' ||
       id === 'porsche-934-rsr' ||
+      id === 'copa-montana' ||
       id === 'f1-2007' ||
+      id === 'cat04' ||
       id === 'ka100'
       ? id
       : 'f12026-car';
@@ -2205,13 +2565,65 @@ export class F12026CarSim implements SimulatorCar {
     this.telemetry.fuelKg = Number(this.fuelKg.toFixed(2));
   }
 
+  /** Fuel is burnt: the realism's fuel use (off at every level), or a race's fuel (`setRaceFuel`) */
+  private get burnsFuel(): boolean {
+    return this.realism.fuelUse || this.raceFuel !== null;
+  }
+
+  /**
+   * A race's fuel (race-fuel.ts): the race's load into the car at its grid, with the spring preloads set for it, burnt
+   * from here on whatever the realism says. Null: the garage's load back in, and none burnt (leaving the race)
+   */
+  public setRaceFuel(load: RaceFuelLoad | null): void {
+    if (!load) {
+      if (this.raceFuel === null) return;
+      this.raceFuel = null;
+      this.fillFuel();
+      return;
+    }
+    const start = raceStartFuel(load, this.chassis.fuelDeltaKg, FUEL_LOAD[this.setupCar]);
+    this.raceFuel = { spared: start.spared };
+    this.fuelKg = start.kg;
+    this.vehicle.setFuelMass(this.fuelKg);
+    this.vehicle.refreshStaticGeometry();
+    this.telemetry.fuelKg = Number(this.fuelKg.toFixed(2));
+  }
+
+  /**
+   * One lap's fuel of this car on `plan` at the fastest AI pace (race-fuel.ts): a copy of it driven a flying lap on the
+   * Tier 3 rail, burning as a far AI car does, from a full tank. Null when the lap is not done in `maxS` of driving
+   */
+  public raceFuelLap(plan: AiDrivePlan, maxS = 900): RaceFuelLap | null {
+    const car = this.createAiPeerCar();
+    car.aiAutopilot = true;
+    car.aiPaceScale = RACE_FUEL_PACE;
+    car.aiPlan = plan;
+    car.resetToStartGrid(true, 0, undefined, false, true);
+    car.setRaceFuel({ needKg: FUEL_LOAD[car.setupCar].maxKg, ownOffset: false });
+    car.aiPhysicsLod(3);
+    const dt = 1 / 60;
+    const lap0 = car.telemetry.lapCount;
+    let fuel0 = -1;
+    for (let t = 0; t < maxS; t += dt) {
+      car.step(dt, {});
+      const laps = car.telemetry.lapCount - lap0;
+      if (laps === 1 && fuel0 < 0) fuel0 = car.fuelKg;
+      if (laps >= 2) {
+        const lapS = (car.telemetry.lastLapTimeMs ?? 0) / 1000;
+        return lapS > 0 && fuel0 >= car.fuelKg && car.fuelKg > 0 ? { kgPerLap: fuel0 - car.fuelKg, lapS, tankKg: FUEL_LOAD[car.setupCar].maxKg } : null;
+      }
+    }
+    return null;
+  }
+
   /**
    * Garage chassis setup as offsets from the car's baseline. Springs, bars, dampers and wings are read live by
    * VehiclePhysics; a ride-height change re-derives the spring preloads, so the car settles at the new height.
    */
   public applyChassisSetup(setup: ChassisSetup): void {
     const s = clampChassisSetup(setup);
-    const refuel = s.fuelDeltaKg !== this.chassis.fuelDeltaKg;
+    // A race's fuel stays the race's: the garage's load goes in at the next start
+    const refuel = s.fuelDeltaKg !== this.chassis.fuelDeltaKg && this.raceFuel === null;
     this.chassis = s;
     const car = this.setupCar;
     // A new fuel load is put in the car now (and at every restart); other changes leave the fuel burnt so far.
@@ -2238,8 +2650,8 @@ export class F12026CarSim implements SimulatorCar {
     axle(susp.front, base.front, s.springFrontPct, s.arbFrontPct, s.bumpStopRateFrontPct, s.bumpStopRangeFrontMm);
     axle(susp.rear, base.rear, s.springRearPct, s.arbRearPct, s.bumpStopRateRearPct, s.bumpStopRangeRearMm);
     // Corner packers, and on a car with third elements their springs, packers and dampers
-    susp.front.bumpStop.packerGap = base.cornerPacker.front + s.cornerPackerFrontMm / 1000;
-    susp.rear.bumpStop.packerGap = base.cornerPacker.rear + s.cornerPackerRearMm / 1000;
+    susp.front.bumpStop.packerGap = Math.max(0, base.cornerPacker.front + s.cornerPackerFrontMm / 1000);
+    susp.rear.bumpStop.packerGap = Math.max(0, base.cornerPacker.rear + s.cornerPackerRearMm / 1000);
     const third = (
       spec: typeof susp.front,
       d: typeof susp.dampers_controller.front,
@@ -2257,7 +2669,7 @@ export class F12026CarSim implements SimulatorCar {
     };
     third(susp.front, susp.dampers_controller.front, base.heave.front, base.heaveDamper.front, true);
     third(susp.rear, susp.dampers_controller.rear, base.heave.rear, base.heaveDamper.rear, false);
-    // A homologated gear set, on a car with more than one
+    // Homologated gear set on cars with gearSets, otherwise final drive / kart sprocket scaling
     const sets = this.config.gearSets;
     if (sets && sets.length > 0) {
       const set = sets[clamp(Math.round(s.gearRatioSet), 0, sets.length - 1)];
@@ -2265,6 +2677,8 @@ export class F12026CarSim implements SimulatorCar {
       gb.ratios = [...set.ratios];
       gb.reverse = set.reverse;
       gb.finalDrive = set.finalDrive;
+    } else if (base.finalDrive > 0) {
+      this.config.gearbox.finalDrive = base.finalDrive * pctScale(s.finalDrivePct);
     }
     const damp = (d: typeof susp.dampers_controller.front.base, b: typeof base.frontDamper, front: boolean) => {
       d.slow_bump = b.slow_bump * pctScale(front ? s.bumpFrontPct : s.bumpRearPct);
@@ -2278,12 +2692,25 @@ export class F12026CarSim implements SimulatorCar {
     const DEG = Math.PI / 180;
     const toe0 = this.profile.staticToeDeg;
     v.staticToeRad = { front: ((toe0?.front ?? 0) + s.toeFrontDeg) * DEG, rear: ((toe0?.rear ?? 0) + s.toeRearDeg) * DEG };
+    v.setFrontCasterDeltaDeg(s.casterFrontDeg);
+    v.setTrackWidthDeltaM(s.trackWidthFrontMm / 1000, s.trackWidthRearMm / 1000);
+    v.setChassisTorsionScale(pctScale(s.chassisTorsionPct));
+    v.turboWastegateScale = this.config.engine.turbo ? clamp(pctScale(s.turboBoostPct), 0.4, 1) : 1;
     // Never past the engine's whole overrun: only a car whose default tune passes part of it can turn it up
     v.engineBrakingScale = Math.min(pctScale(s.engineBrakingPct), 1 / Math.min(1, this.config.performanceModes.RAC.coastTorqueScale));
     v.brakeDuctScale = { front: Math.max(0.3, 1 + s.brakeDuctFront * BRAKE_DUCT_STEP), rear: Math.max(0.3, 1 + s.brakeDuctRear * BRAKE_DUCT_STEP) };
     v.coolingSteps = { brakeDuctFront: s.brakeDuctFront, brakeDuctRear: s.brakeDuctRear, radiator: s.radiatorTapeSteps };
     this.config.brakes.maxTorqueNm = base.brakeTorqueNm * pctScale(s.brakePowerPct);
     this.config.differential.settings.preload = Math.max(0, base.diffPreloadNm + s.diffPreloadNm);
+    if (!this.profile.cockpitDiff) {
+      this.config.differential.settings.power = clamp(base.diffPower + s.diffPowerPct / 100, 0.04, 1);
+      this.config.differential.settings.coast = clamp(base.diffCoast + s.diffCoastPct / 100, 0.04, 1);
+    }
+    if (this.config.awd && base.awdCentreMaxTorqueNm > 0) {
+      const awdScale = clamp(pctScale(s.awdCentreLockPct), 0.2, 2);
+      this.config.awd.centre.maxTorqueNm = base.awdCentreMaxTorqueNm * awdScale;
+      this.config.awd.centre.rampNmPerRadS = base.awdCentreRampNmPerRadS * awdScale;
+    }
     const ratio = STEER_RATIO_BASE[car];
     v.maxSteerRad = (base.maxSteerRad * ratio) / (ratio + s.steerRatioDelta);
     const aero = this.config.aero;
@@ -2394,15 +2821,20 @@ export class F12026CarSim implements SimulatorCar {
 
   public setLiveTuner(patch: LiveTunerPatch): void {
     const v = this.vehicle;
+    const proDials = this._assistPreset === 'pro' ? this.profile.assistDials.pro : null;
     if (patch.tcLevel !== undefined) {
-      this.tcLevel = clamp(Math.round(patch.tcLevel), 0, 12);
+      // On Pro, cars without factory TC keep TC locked off
+      const tcBanned = proDials !== null && proDials.tcLevel <= 0;
+      this.tcLevel = tcBanned ? 0 : clamp(Math.round(patch.tcLevel), 0, 12);
     }
     if (patch.tc2Level !== undefined) {
       this.tc2Level = clamp(Math.round(patch.tc2Level), 1, 12);
     }
     if (patch.absLevel !== undefined) {
-      // A class without ABS: only the Assisted preset may run it
-      const banned = this.profile.absAllowed === false && this._assistPreset !== 'assisted';
+      // A class without ABS (only Assisted may run it), or Pro on a car without factory ABS
+      const banned =
+        (this.profile.absAllowed === false && this._assistPreset !== 'assisted') ||
+        (proDials !== null && proDials.absLevel <= 0);
       this.absLevel = banned ? 0 : clamp(Math.round(patch.absLevel), 0, 12);
     }
     if (patch.tcSlipAngleLevel !== undefined) {
@@ -2424,11 +2856,12 @@ export class F12026CarSim implements SimulatorCar {
         v.setPerformanceMode(m);
       }
     }
-    // A car braking on its rear axle alone (a kart) has no bias to dial: its own stays
+    // A car braking on its rear axle alone (a kart / C12R) has no bias to dial: its own stays
     if (patch.brakeBiasPct !== undefined && this.config.brakes.front_bias >= 0.05) {
-      v.brakeBias = clamp(patch.brakeBiasPct / 100, 0.45, 0.78);
+      v.brakeBias = clamp(patch.brakeBiasPct / 100, 0.45, 0.88);
     }
-    if (patch.brakeMigrationPct !== undefined) {
+    // Electronic brake migration exists only on brake-by-wire cars (modern F1, LMDh), never mechanical-balance cars
+    if (patch.brakeMigrationPct !== undefined && this.config.brakes.brakeByWire !== false) {
       v.liveBrakeMigrationAmount = clamp(patch.brakeMigrationPct / 100, 0, 0.06);
     }
     // Only a car with the dials in the cockpit: any other keeps its own, whatever a saved setup or preset holds
@@ -2465,6 +2898,11 @@ export class F12026CarSim implements SimulatorCar {
   /** The compounds this car's data fills, softest first (`carCompoundSlots`) */
   get tyreCompounds(): TireCompound[] {
     return carCompoundSlots(this.config.compoundSlots);
+  }
+
+  /** Its qualifying tyre's slot, which an AI car doesn't race on (`CarPhysicsConfig.qualifyingSlot`) */
+  get qualifyingCompound(): TireCompound | undefined {
+    return this.config.qualifyingSlot;
   }
 
   /** A cold pressure at the tyres' own reference temperature as the setup sheet states it, and back */
@@ -2643,6 +3081,7 @@ export class F12026CarSim implements SimulatorCar {
     // A point-to-point course is driven from a standing start: its road ends behind the start line
     const pointToPoint = !!this.track.pointToPoint;
     if (pointToPoint) flyingStart = false;
+    this.runUpFromS = null;
     // Out of the garage at the full realism level: tyres raced without blankets and their brakes cold, for an out-lap
     // to warm. A race's grid and a rolling start come after a formation lap, a hill climb's start line after the
     // driver's own warm-up (it has no out-lap), and the autopilot's cars plan on warm brakes
@@ -2650,7 +3089,9 @@ export class F12026CarSim implements SimulatorCar {
     this.runActive = false;
     this.atRestOnLine = false;
     this.speedLimiterMs = undefined;
-    // Fuelled before it is seated, so it settles at the ride height of that load
+    // Fuelled before it is seated, so it settles at the ride height of that load: the garage's, a race's going in after
+    // (`setRaceFuel`)
+    this.raceFuel = null;
     this.fillFuel();
     const L = this.track.totalLengthM;
     if (flyingStart) {
@@ -2706,6 +3147,7 @@ export class F12026CarSim implements SimulatorCar {
         );
         this.progressHintS = this.poseHintS = s;
         this.resetVehicle(pose.x, pose.z, pose.yawRad, speed);
+        if (this.config.ers.runUp) this.runUpFromS = s;
       }
     } else {
       const grid = this.track.spawnGrid;
@@ -2824,6 +3266,8 @@ export class F12026CarSim implements SimulatorCar {
       // The driver's clutch pedal while it is pressed at all; let go, the car works its own clutch
       clutch: Number.isFinite(raw.clutch) && (raw.clutch ?? 0) > 0 ? clamp(raw.clutch ?? 0, 0, 1) : undefined,
       clutchBound: raw.clutchBound,
+      // The driver's handbrake while it is pulled at all (a car without one has no torque behind it)
+      handbrake: Number.isFinite(raw.handbrake) && (raw.handbrake ?? 0) > 0 ? clamp(raw.handbrake ?? 0, 0, 1) : undefined,
     };
     if (inputs.toggleXMode && this.profile.hasDrs) this.drsPressPending = true;
     // Whole control ticks of this frame; what is left over waits for the next (the pose is drawn carried forward by it)
@@ -2833,6 +3277,14 @@ export class F12026CarSim implements SimulatorCar {
     this.controlAccumulatorS -= ticks * CONTROL_DT_S;
     const steppedS = ticks * CONTROL_DT_S;
     this.steppedTicks += ticks;
+
+    if (this.aiLodTier === 3 && this.aiAutopilot && this.aiPlan && !this.gridHold) {
+      if (steppedS > 0) this.stepTrackRail(steppedS);
+      return this.telemetry;
+    }
+    if (this.railActive) {
+      this.resumeFromRail();
+    }
 
     if (this.aiAutopilot) {
       // The autopilot takes the car after a stint off: its pedal and steer integrators start from zero, not from its
@@ -2897,6 +3349,8 @@ export class F12026CarSim implements SimulatorCar {
     }
     v.extraRechargeJ = straight2026 && !lowGrip ? this.overtake.extraRechargeJ(this.raceControl) : 0;
     v.ersSession = racing ? 'race' : this.energyTimeTrial ? 'timeTrial' : 'practice';
+    // A hot lap's run-up, to the line (`ERSData.runUp`): the physics ends it at the step that crosses the line
+    v.ersRunUpFromM = this.lineCrossingStartsLap ? this.runUpFromS : null;
     // A hybrid's or an electric car's own drive: the push button, held, asks its motors for all where its data lets the
     // button override their controllers (`ElectricDriveAccounting.buttonOverride`); the AI only a KERS's, as the game's
     // AI does (`aiButton`): where the next braking is over 100 m away, below the top two gears
@@ -2988,9 +3442,10 @@ export class F12026CarSim implements SimulatorCar {
     // autopilot stays pinned on the grid through the red lights so it cannot jump the start
     const pinned =
       held && (this.aiAutopilot || !this.gridReady || keptOnGrid(v.velocity.length(), v.gear !== 0, inputs.clutch ?? 0, inputs.throttle ?? 0));
+    const apDiv = this.aiLodTier === 2 ? Math.max(1, Math.round(AI_LITE_LEVERS.tier2AutopilotDiv)) : 1;
     for (let k = 0; k < ticks; k++) {
       if (rim !== null && rimFrom !== null) inputs.analogSteer = rimFrom + ((rim - rimFrom) * (k + 1)) / ticks;
-      const cmd: {
+      let cmd: {
         throttle: number;
         ignitionCut: number;
         brake: number;
@@ -2998,17 +3453,37 @@ export class F12026CarSim implements SimulatorCar {
         steer: number;
         drs: boolean;
         clutch?: number;
-      } = this.aiAutopilot ? this.autopilot(CONTROL_DT_S) : this.driverCommand(inputs, CONTROL_DT_S);
+      };
+      if (this.aiAutopilot) {
+        if (apDiv > 1) {
+          const tickIdx = this.tier2ApTick++;
+          if (this.lastApCmd !== null && tickIdx % apDiv !== 0) {
+            cmd = this.lastApCmd;
+          } else {
+            cmd = this.autopilot(CONTROL_DT_S * apDiv);
+            this.lastApCmd = cmd;
+          }
+        } else {
+          cmd = this.autopilot(CONTROL_DT_S);
+        }
+      } else {
+        this.lastApCmd = null;
+        cmd = this.driverCommand(inputs, CONTROL_DT_S);
+      }
       const lim = !this.aiAutopilot && !held ? applySpeedLimiter(v.speedMs, this.speedLimiterMs, cmd.throttle, cmd.brake) : null;
       const limited = lim?.active === true;
       v.electricDrivePitLimited = limited;
-      const baseCut = this.fuelKg > 0 || !this.realism.fuelUse || (this.aiAutopilot && !this.aiSelfRecovery) ? cmd.ignitionCut : 0;
+      const baseCut =
+        this.fuelKg > 0 || !this.burnsFuel || (this.aiAutopilot && !this.aiSelfRecovery) || this.raceFuel?.spared === true
+          ? cmd.ignitionCut
+          : 0;
       // While pinned on the grid, pre-rev AI cars to launch RPM with clutch open and brake held so they launch briskly
       const aiGridRev = pinned && this.aiAutopilot ? this.aiPreRevThrottle() : 0;
       const vin: VehicleInputs = {
         throttle: pinned && this.aiAutopilot ? aiGridRev : lim ? lim.throttle : cmd.throttle,
         // An empty tank (fuel is only burnt with fuel use on): the engine no longer fires. A race field's own car is
-        // spared: it starts on a load nobody chose and has no pit stop to take
+        // spared: it starts on a load nobody chose and has no pit stop to take; so is a car on a race's load that its
+        // driver did not cut short (race-fuel.ts)
         ignitionCut: limited && lim ? Math.min(baseCut, lim.ignitionCut) : baseCut,
         brake: pinned ? 1 : lim ? lim.brake : cmd.brake,
         brakeWheelScale: pinned ? undefined : cmd.brakeWheelScale,
@@ -3025,6 +3500,8 @@ export class F12026CarSim implements SimulatorCar {
             ? undefined
             : selectGear,
         clutch: pinned ? 1 : this.aiAutopilot ? cmd.clutch : this.vehicle.autoClutch ? inputs.clutch : (inputs.clutch ?? 0),
+        // The driver's hand only: the autopilot never pulls it
+        handbrake: this.aiAutopilot ? undefined : inputs.handbrake,
       };
       // A car whose state has blown up hands back a non-finite command: the rack must not keep it past the rescue
       this.steerCmd = Number.isFinite(vin.steer) ? vin.steer : 0;
@@ -3047,7 +3524,7 @@ export class F12026CarSim implements SimulatorCar {
       const p = this.profile;
       // A flow given outright wins (a car imported on this car's profile brings its own consumption)
       const byWork = p.fuelLPerS1000Rpm === undefined && p.fuelFlowCurveKgS === undefined && p.fuelFlowKgS === undefined ? p.fuelFromEngineWork : undefined;
-      if (byWork && this.fuelKg > 0 && this.realism.fuelUse) {
+      if (byWork && this.fuelKg > 0 && this.burnsFuel) {
         // The engine's work at the crank over its efficiency and the fuel's heating value, and its idle while it runs
         const running = !v.telemetry.engineStalled && !v.electricOnly && v.rpm > 0.5 * this.config.engine.idleRpm;
         const fuelJPerKg = byWork.brakeThermalEfficiency * byWork.lowerHeatingValueMJPerKg * 1e6;
@@ -3056,7 +3533,7 @@ export class F12026CarSim implements SimulatorCar {
           this.fuelKg = Math.max(0, this.fuelKg - burnKgS * CONTROL_DT_S);
           v.setFuelMass(this.fuelKg);
         }
-      } else if (v.telemetry.throttle > 0.01 && this.fuelKg > 0 && this.realism.fuelUse) {
+      } else if (v.telemetry.throttle > 0.01 && this.fuelKg > 0 && this.burnsFuel) {
         const mapFlowMult = v.engineMap === 1 ? 1.04 : v.engineMap === 2 ? 1.0 : v.engineMap === 3 ? 0.96 : v.engineMap === 4 ? 0.90 : 0.85;
         const perRpm = this.profile.fuelLPerS1000Rpm;
         const flowLut = this.fuelFlowCurveLut;
@@ -3085,6 +3562,9 @@ export class F12026CarSim implements SimulatorCar {
     if (this.aiAutopilot && this.aiSelfRecovery && !held && this.aiSpeedCapMs >= 2) this.recoverIfStuck(steppedS);
     else this.stuckS = 0;
     this.wheelRotationRad = (this.wheelRotationRad + 0.5 * (v.wheels[2].omega + v.wheels[3].omega) * steppedS) % (Math.PI * 2);
+    for (let k = 0; k < 4; k++) {
+      this.wheelSpinRad[k] = (this.wheelSpinRad[k] + v.wheels[VF_ORDER[k]].omega * steppedS) % (Math.PI * 2);
+    }
     this.syncPose();
     this.updateTiming(steppedS);
     this.updateTelemetry(inputs);
@@ -3263,6 +3743,14 @@ export class F12026CarSim implements SimulatorCar {
       let tcEffTarget = tcBaseTarget * _tcPeakOut.targetScale * latSteer;
       let stageASlip = ctl.tcStageASlip;
       let releaseShare = ctl.tcReleaseShare;
+      // Non-factory driver-aid TC: cars without factory TC (`pro.tcLevel === 0`) driven by the player
+      // (`dials.tcLevels === undefined`, leaving autopilot/AI untouched) use a conservative driver-aid curve so
+      // flooring 100% throttle stays spin-free without ever beating skilled manual throttle modulation.
+      const isNonFactoryPlayerTc =
+        dials.tcLevels === undefined && this.profile.assistDials.pro.tcLevel === 0 && elec.tcStyle !== 'road';
+      if (isNonFactoryPlayerTc && lightTc > 0) {
+        tcEffTarget *= 1 - lightTc * (1 - NON_FACTORY_TC.targetScale);
+      }
       // The driver's level on a wet road (the one scale, tc-levels.ts), blended in with the wetness so a dry road keeps
       // the dry calibration. The target above follows the wet tyre's shrunken peak only as far as `computeTcDynamicPeak`'s
       // headroom allows, which holds every level between 0.85 × the live and 0.85 × the dry peak at one slip: TC 3–7 did
@@ -3277,11 +3765,21 @@ export class F12026CarSim implements SimulatorCar {
         const live = _tcPeakOut.peakDriveSlip;
         const lowGrip = lowGripSlipScale(Math.min(W[dl].gripState, W[dr].gripState));
         const combined = 1 - lightTc * (1 - tcCombinedShare(share, saDriven));
-        const wetTarget = share * live * lowGrip * combined * latSteer;
+        const wetTarget =
+          share *
+          (isNonFactoryPlayerTc && lightTc > 0 ? 1 - lightTc * (1 - NON_FACTORY_TC.targetScale) : 1) *
+          live *
+          lowGrip *
+          combined *
+          latSteer;
         tcEffTarget += (wetTarget - tcEffTarget) * driverWet;
         // `tcBaseTarget` / `share` is the dry peak the car's levels are on
         stageASlip *= 1 - driverWet * (1 - Math.min(1, (live * share) / tcBaseTarget));
         releaseShare *= 1 - driverWet * (1 - TC_WET_RELEASE_SHARE);
+      }
+      if (isNonFactoryPlayerTc) {
+        stageASlip *= NON_FACTORY_TC.stageASlipScale;
+        releaseShare *= NON_FACTORY_TC.releaseScale;
       }
       // Weighted driven axle slip (default 0.65 * max(k_L, k_R) + 0.35 * mean(k_L, k_R)); on a four-wheel-drive car the
       // axle that spins the more (the slide term above stays with the axle the engine drives directly). Under
@@ -3300,11 +3798,17 @@ export class F12026CarSim implements SimulatorCar {
       const tc2 = clamp(dials.tc2Level, 1, 12);
       const tc2Norm = (tc2 - 1) / 11;
       // Stage A (0 < eTc <= 0.03 by default): smooth spark timing retard up to 25% cut
-      const stageACut = Math.min(1, eTc / stageASlip) * ctl.tcStageACut * (0.55 + 0.45 * tc2Norm);
+      const stageACutScale = isNonFactoryPlayerTc ? NON_FACTORY_TC.stageACutScale : 1;
+      const stageACut = Math.min(1, eTc / stageASlip) * ctl.tcStageACut * stageACutScale * (0.55 + 0.45 * tc2Norm);
       // Stage B (past stage A): sequential cylinder cut scaled by TC2 up to 85% total cut, referenced to active tyre peak
       const peak = Math.max(0.04, _tcPeakOut.peakDriveSlip);
-      const stageBCut = eTc > stageASlip ? ((eTc - stageASlip) / peak) * (ctl.tcStageBSlope + ctl.tcStageBSlopeTc2 * tc2Norm) : 0;
-      const minThrottleShare = Math.max(0.05, ctl.tcFloor - ctl.tcFloorPerTc2 * tc2);
+      const stageBScale = isNonFactoryPlayerTc ? NON_FACTORY_TC.stageBSlopeScale : 1;
+      const stageBCut =
+        eTc > stageASlip
+          ? ((eTc - stageASlip) / peak) * (ctl.tcStageBSlope + ctl.tcStageBSlopeTc2 * tc2Norm) * stageBScale
+          : 0;
+      const baseFloor = ctl.tcFloor - ctl.tcFloorPerTc2 * tc2;
+      const minThrottleShare = Math.max(0.05, isNonFactoryPlayerTc ? baseFloor * NON_FACTORY_TC.floorScale : baseFloor);
       if (elec.tcStyle === 'road') {
         // A road car's: the throttle closes in proportion to the excess, and opens again slowly (`ROAD_TC`)
         const want = eTc > 0 ? Math.max(ROAD_TC.floor, 1 - eTc / ROAD_TC.fullCloseSlip) : 1;
@@ -3313,7 +3817,10 @@ export class F12026CarSim implements SimulatorCar {
       } else {
         const want = eTc > 0 ? Math.max(minThrottleShare, 1 - stageACut - stageBCut) : 1;
         const tcRate = elec.tcRateHz;
-        this.tcCut += (want - this.tcCut) * Math.min(1, (want < this.tcCut ? tcRate : tcRate * releaseShare) * h);
+        const releaseRate = isNonFactoryPlayerTc
+          ? Math.min(NON_FACTORY_TC.maxReleaseHz, tcRate * releaseShare)
+          : tcRate * releaseShare;
+        this.tcCut += (want - this.tcCut) * Math.min(1, (want < this.tcCut ? tcRate : releaseRate) * h);
         ignitionCut = this.tcCut;
       }
     } else {
@@ -3324,6 +3831,14 @@ export class F12026CarSim implements SimulatorCar {
     const absLv = clamp(Math.round(dials.absLevel), 0, 12);
     const carMap = this.profile.enduranceAbsMaps && absLv > 0 ? ENDURANCE_ABS_MAPS[absLv - 1] : null;
     const absTable = dials.absLevels;
+    const isPlayerAbs = absTable === undefined;
+    const hasFactoryAbs = this.profile.assistDials.pro.absLevel > 0;
+    const isNonFactoryPlayerAbs = isPlayerAbs && !hasFactoryAbs;
+    const isFactoryPlayerAbs = isPlayerAbs && hasFactoryAbs;
+    const absWetBlend = clamp(Math.max(v.wetness, v.waterMm / 1.0), 0, 1);
+    // On low-grip off-road / paved run-off surfaces, keep factory Bosch M5 anticipation sharp to avoid transient lock spikes
+    const minFrontGrip = Math.min(W[0].gripState, W[1].gripState);
+    const factoryLowGripBlend = Math.max(absWetBlend, clamp((0.95 - minFrontGrip) / 0.08, 0, 1));
     let absMap: readonly number[] | null = null;
     let absTableTarget = 0;
     if (absLv > 0 && absTable !== undefined) {
@@ -3331,9 +3846,13 @@ export class F12026CarSim implements SimulatorCar {
       absMap = carMap;
       absTableTarget = absTable[clamp(12 - absLv, 0, absTable.length - 1)];
     } else if (absLv > 0) {
-      // The driver's: the level's share of each tyre's live peak brake slip. A car with endurance maps keeps each map's
-      // rear target against its front and its reapply rate
-      const share = ABS_LEVEL_PEAK_SHARE[absLv - 1];
+      // The driver's: the level's share of each tyre's live peak brake slip. Cars without factory ABS run the
+      // conservative non-factory dry share ladder (`NON_FACTORY_ABS_PEAK_SHARE`, capped at 0.78 × peak) blended back
+      // to the full wet ladder in rain. A car with endurance maps keeps each map's rear ratio and reapply rate.
+      const baseShare = ABS_LEVEL_PEAK_SHARE[absLv - 1];
+      const share = isNonFactoryPlayerAbs
+        ? NON_FACTORY_ABS_PEAK_SHARE[absLv - 1] + (baseShare - NON_FACTORY_ABS_PEAK_SHARE[absLv - 1]) * absWetBlend
+        : baseShare;
       _driverAbsMap[0] = share;
       _driverAbsMap[1] = carMap ? (share * carMap[1]) / carMap[0] : share;
       _driverAbsMap[2] = carMap ? carMap[2] : 1;
@@ -3341,12 +3860,41 @@ export class F12026CarSim implements SimulatorCar {
     }
     const absEnabled = absLv > 0 && (absMap !== null || absTableTarget > 0);
     const cut = this.absWheelCut;
-    if (this.absCut === 1) cut.fill(1);
+    const outCut = this.absWheelOutCut;
+    if (this.absCut === 1) {
+      cut.fill(1);
+      outCut.fill(1);
+      this.absPulsePhase = 0;
+    }
     if (absEnabled && speed > ABS_MIN_SPEED_MS && brake > 0.01) {
-      const absRate = elec.absRateHz;
+      const wetBlend = absWetBlend;
+      const nonFactoryRate =
+        NON_FACTORY_ABS.maxRateHzDry + (NON_FACTORY_ABS.maxRateHzWet - NON_FACTORY_ABS.maxRateHzDry) * wetBlend;
+      const absRate = isNonFactoryPlayerAbs ? Math.min(elec.absRateHz, nonFactoryRate) : elec.absRateHz;
       const guard = elec.absRearSlipAngleGuard ?? DEFAULT_ABS_REAR_GUARD;
       const ctl = this.aidControl;
       const carDecelMs2 = Math.max(0, -this.lastAxMs2);
+      const baseReapply = absMap ? absMap[2] : 1;
+      const effReapplyBase = isNonFactoryPlayerAbs
+        ? baseReapply *
+          (NON_FACTORY_ABS.reapplyScaleDry + (NON_FACTORY_ABS.reapplyScaleWet - NON_FACTORY_ABS.reapplyScaleDry) * wetBlend)
+        : baseReapply;
+      const effAnticipation = isNonFactoryPlayerAbs
+        ? ctl.absAnticipationS *
+          (NON_FACTORY_ABS.anticipationScaleDry +
+            (NON_FACTORY_ABS.anticipationScaleWet - NON_FACTORY_ABS.anticipationScaleDry) * wetBlend)
+        : isFactoryPlayerAbs
+          ? ctl.absAnticipationS *
+            (FACTORY_ABS_CYCLE.anticipationScaleDry +
+              (FACTORY_ABS_CYCLE.anticipationScaleWet - FACTORY_ABS_CYCLE.anticipationScaleDry) * factoryLowGripBlend)
+          : ctl.absAnticipationS;
+      const pulseHz = isNonFactoryPlayerAbs ? NON_FACTORY_ABS.pulseHz : isFactoryPlayerAbs ? FACTORY_ABS_CYCLE.pulseHz : 0;
+      const ventDuty = isNonFactoryPlayerAbs ? NON_FACTORY_ABS.ventDuty : isFactoryPlayerAbs ? FACTORY_ABS_CYCLE.ventDuty : 0;
+      const ventDepth =
+        (isNonFactoryPlayerAbs ? NON_FACTORY_ABS.ventDepthDry : isFactoryPlayerAbs ? FACTORY_ABS_CYCLE.ventDepthDry : 0) *
+        (1 - wetBlend);
+      const effReapply = effReapplyBase;
+      const inVentWindow = pulseHz > 0 && ventDepth > 0 && this.absCut < 0.995 && this.absPulsePhase < ventDuty;
       let minCut = 1;
       for (let i = 0; i < 4; i++) {
         const w = W[i];
@@ -3371,24 +3919,48 @@ export class F12026CarSim implements SimulatorCar {
         _absStepIn.absRateHz = absRate;
         _absStepIn.absApplyShare = ctl.absApplyShare;
         _absStepIn.absReleaseShare = ctl.absReleaseShare;
-        _absStepIn.reapplyScale = absMap ? absMap[2] : 1;
+        _absStepIn.reapplyScale = effReapply;
         _absStepIn.absGain = ctl.absGain;
         _absStepIn.absFloor = ctl.absFloor;
-        _absStepIn.absAnticipationS = ctl.absAnticipationS;
+        _absStepIn.absAnticipationS = effAnticipation;
         _absStepIn.h = h;
         stepAbsChannelValve(_absStepIn, _absStepOut);
-        cut[i] = _absStepOut.cut;
+        // While the outlet solenoid is venting into the accumulator, the inlet valve stays closed (no BUILD windup)
+        cut[i] = inVentWindow && _absStepOut.cut > cut[i] ? cut[i] : _absStepOut.cut;
         this.absValvePhase[i] = _absStepOut.phase;
         minCut = Math.min(minCut, cut[i]);
       }
-      this.absCut = minCut;
+      // Advance the HCU solenoid pulse clock while ABS is actively modulating
+      if (pulseHz > 0 && minCut < 0.995) {
+        this.absPulsePhase = (this.absPulsePhase + h * pulseHz) % 1;
+      } else {
+        this.absPulsePhase = 0;
+      }
+      const pulseFactor = ventDepth > 0 && minCut < 0.995 ? absSolenoidPulseFactor(this.absPulsePhase, ventDuty, ventDepth) : 1;
+      const indep = isNonFactoryPlayerAbs
+        ? NON_FACTORY_ABS.channelIndependenceDry +
+          (NON_FACTORY_ABS.channelIndependenceWet - NON_FACTORY_ABS.channelIndependenceDry) * wetBlend
+        : 1;
+      let minOut = 1;
+      for (let i = 0; i < 4; i++) {
+        // Non-factory driver-aid ABS couples brake pressure toward the limiting wheel (select-low pedal assist)
+        // rather than providing active 4-channel EBD on cars without factory ABS.
+        const coupled = isNonFactoryPlayerAbs && minCut < 1 ? minCut + indep * (cut[i] - minCut) : cut[i];
+        // Apply solenoid vent pulse only to channels actively modulating (zero penalty below ABS engagement)
+        const modActive = clamp((0.995 - coupled) / 0.03, 0, 1);
+        outCut[i] = coupled * (1 - modActive * (1 - pulseFactor));
+        minOut = Math.min(minOut, outCut[i]);
+      }
+      this.absCut = minOut;
     } else {
       this.absCut = 1;
       cut.fill(1);
+      outCut.fill(1);
       this.absValvePhase.fill(ABS_VALVE_BUILD);
+      this.absPulsePhase = 0;
     }
     for (let i = 0; i < 4; i++) this.prevWheelOmega[i] = W[i].omega;
-    return { throttle, ignitionCut, brake, brakeWheelScale: cut };
+    return { throttle, ignitionCut, brake, brakeWheelScale: outCut };
   }
 
   /** Whether this car uses the autopilot's RPM-regulated launch clutch (low lock-RPM road/GT3 cars without hybrid/launchRpm) */
@@ -3514,9 +4086,9 @@ export class F12026CarSim implements SimulatorCar {
     if (!frontsSaturated) this.apYawI = clamp(this.apYawI + yawErr * kYaw * 2 * h, -0.05, 0.05);
     // Braking envelope of this car: its own limit speeds × pace over the next 300 m,
     // each reachable by braking at this car's real deceleration. Aimed a little ahead of the car to cover the
-    // pedal's lag.
+    // brakes' lag (`AP_OWN_LEAD_S`).
     const alienShare = clamp((this.aiSkill - 70) / 30, 0, 1);
-    const lead = Math.max(4, speed * (wet > 0.15 ? 0.2 : 0.18 - 0.05 * alienShare));
+    const lead = Math.max(4, speed * (wet > 0.15 ? 0.2 : AP_OWN_LEAD_S - 0.02 * alienShare));
     // On a plan, the profile its tuning target was built on; the own driver, its own path's
     const prof = plan ? autopilotProfile(this.track, this.profile, this.autopilotEdges()) : this.ownProfile();
     const rho = this.circuitAirDensity();
@@ -3543,6 +4115,9 @@ export class F12026CarSim implements SimulatorCar {
     }
     const ownBrakeScale = (AP_OWN_GGV_SCALE + (1.03 - AP_OWN_GGV_SCALE) * alienShare) * wetBrakeScale;
     const ownAlienPace = wet <= 0.15 ? 1 + 0.045 * alienShare : 1;
+    // The cornering gain is the dry laps': on a wet road the own driver keeps the corner speeds it had before it (corner
+    // speed goes with the root of the grip), eased out as the road gets wet
+    const ownWetPace = ggv ? Math.pow(ownLatGain(this.profile), -0.5 * clamp(wet / 0.15, 0, 1)) : 1;
     const ownDecelAt = (u: number) =>
       ggv ? ggvAccelMs2(ggv.speedsMs, ggv.brakeG, u, rho) * ownBrakeScale : autopilotDecel(b, u) * wetBrakeScale;
     // When a plan-capable car runs its own driver (e.g. Lap 1 via planLap1Own), its aiTargetSpeedMs table was built
@@ -3551,18 +4126,18 @@ export class F12026CarSim implements SimulatorCar {
       !plan && this.aiTargetSpeedMs && planCheckFor(this.vehicleId, this.racingLineId)?.ok === true
         ? autopilotProfile(this.track, this.profile, this.autopilotEdges())
         : null;
-    for (let d = 0; d <= 300 && !plan; d += 5) {
-      const sLook = (p.s + lead + d) % L;
+    // The own driver's limit at lap distance `sLook`, at its pace: its profile read between the profile's points. Read
+    // point by point, the target fell in steps every 5 m on the way into a corner, and the pedal, set on the error alone,
+    // pumped at each one (1.0 → 0.3 → 1.0 into Daytona's turn 1) where a driver eases off it as the car turns in
+    const ownLimitAt = (sLook: number): number => {
       const tab = this.aiTargetSpeedMs ?? prof;
-      const kTab = Math.floor((sLook / L) * tab.length) % tab.length;
       let own: number;
       if (ownBase) {
-        const kProf = Math.floor((sLook / L) * prof.length) % prof.length;
-        const kBase = Math.floor((sLook / L) * ownBase.length) % ownBase.length;
-        const ratio = ownBase[kBase] > 1 ? clamp(tab[kTab] / ownBase[kBase], 0.8, 1.05) : 1;
-        own = prof[kProf] * ratio;
+        const base = sampleGrid(ownBase, sLook, L / ownBase.length);
+        const ratio = base > 1 ? clamp(sampleGrid(tab, sLook, L / tab.length) / base, 0.8, 1.05) : 1;
+        own = sampleGrid(prof, sLook, L / prof.length) * ratio;
       } else {
-        own = tab[kTab];
+        own = sampleGrid(tab, sLook, L / tab.length);
       }
       // (the circuit's own limit counts only without the car's GGV: the sample is looked up then alone)
       let limit = own;
@@ -3572,18 +4147,45 @@ export class F12026CarSim implements SimulatorCar {
           : this.track.getSampleAtDistance(sLook);
         limit = Math.min((smp.brakeLimitKmh ?? smp.optimalSpeedKmh) / 3.6, own);
       }
-      const vC = limit * this.aiPaceScale * ownAlienPace;
+      return limit * this.aiPaceScale * ownAlienPace * ownWetPace;
+    };
+    // Which limit sets the target: the profile where the car is aimed (0), or one further on that it brakes for in a
+    // straight line (its distance, and the deceleration that braking is planned at)
+    let ownBindD = -1;
+    let ownBindA = 0;
+    for (let d = 0; d <= 300 && !plan; d += 5) {
+      const vC = ownLimitAt((p.s + lead + d) % L);
       if (vC >= vTarget) continue;
       const a0 = ownDecelAt(vC);
       const vEst = Math.min(speed, Math.sqrt(vC * vC + 2 * a0 * d));
       const a = 0.5 * (a0 + ownDecelAt(vEst));
-      vTarget = Math.min(vTarget, Math.sqrt(vC * vC + 2 * a * d));
+      const vD = Math.sqrt(vC * vC + 2 * a * d);
+      if (vD < vTarget) {
+        vTarget = vD;
+        ownBindD = d;
+        ownBindA = a;
+      }
+    }
+    // The braking the target asks for, set on the pedal ahead of the error (as a plan's is, `planSpeedTarget`): on the
+    // profile, its own slope, which eases off as the corner tightens (it brakes on the friction circle: the trail brake);
+    // on a straight-line braking curve further on, that curve's deceleration. On the error alone the pedal lagged, then
+    // went to the floor and stayed there into the turn, and the guards below cut it back in stabs
+    if (!plan && ownBindD >= 0) {
+      let aFF = -ownBindA;
+      if (ownBindD === 0) {
+        const vA = vTarget;
+        const vB = ownLimitAt((p.s + lead + 6) % L);
+        aFF = (vB * vB - vA * vA) / 12;
+      }
+      const fullBrake = (ggv ? ggvAccelMs2(ggv.speedsMs, ggv.brakeG, speed, rho) : autopilotDecel(b, speed) / 0.85) * wetBrakeScale;
+      if (aFF < 0) pedalFF = clamp(aFF / Math.max(1, fullBrake), -1, 0);
     }
     // Off the car's own target line the corner is tighter than planned: give speed away only for genuine tracking error
     // (compare against `ownTargetAt`, not raw `aiLineOffsetM`, so cars staying off kerbs aren't penalized on their own line)
     if (!plan) {
       const lineErr = Math.abs(this.ownTargetAt(p.s, p.sample) - p.lateralOffset);
       vTarget *= 1 - 0.04 * Math.min(5, Math.max(0, lineErr - 1));
+      this.ownLearnObserve(p.s, speed, h, prof, ownLimitAt(p.s), lineErr, beta, this.aiSpeedCapMs < speed * 1.05, p.lateralOffset, p.sample);
     }
     // Waiting on the grid reaction timer (`aiSpeedCapMs <= 0.1` at rest): hold brake & clutch open while pre-revving to
     // launch RPM so the car leaves the line in its powerband without bogging down near idle
@@ -3790,13 +4392,193 @@ export class F12026CarSim implements SimulatorCar {
     return clamp(line + bias, Math.min(line, roadLo), Math.max(line, roadHi));
   }
 
-  /** The own driver's speed limit along the lap: its path onto the kerbs (`ownRangeAt`), else the autopilot's, using GGV limits */
+  /** The own driver's speed limit along the lap: its path onto the kerbs (`ownRangeAt`), else the autopilot's, using GGV limits, on the grip it learnt of each corner (`OwnCornerLearning`) */
   private ownProfile(): Float32Array {
+    const { edges, range } = this.ownPath();
+    const learnt = this.ownLearn;
+    if (learnt?.profile && learnt.track === this.track && learnt.edges === edges) return learnt.profile;
+    return autopilotProfile(this.track, this.profile, edges, range, true);
+  }
+
+  /** The own driver's road for its profile: the autopilot's usable road, or onto the flat kerbs (`ownRangeAt`) */
+  private ownPath(): { edges: AutopilotEdges | null; range?: (s: number, smp: TrackSamplePoint) => [number, number] } {
     const edges = this.autopilotEdges();
-    if (!edges || (this.profile.aiOwnKerbShare ?? OWN_KERB_SHARE) <= 0) {
-      return autopilotProfile(this.track, this.profile, edges, undefined, true);
+    if (!edges || (this.profile.aiOwnKerbShare ?? OWN_KERB_SHARE) <= 0) return { edges };
+    return { edges, range: (this.ownRangeFn ??= (s, smp) => this.ownRangeAt(s, smp)) };
+  }
+  private ownRangeFn: ((s: number, smp: TrackSamplePoint) => [number, number]) | null = null;
+
+  /** What the own driver learnt of each corner here (`OWN_LEARN_USE_TARGET`), laid out on first use; null without a GGV table */
+  private ownLearning(): OwnCornerLearning | null {
+    const ggv = ggvForProfile(this.profile);
+    if (!ggv) return null;
+    const { edges, range } = this.ownPath();
+    if (this.ownLearn && this.ownLearn.track === this.track && this.ownLearn.edges === edges) return this.ownLearn;
+    const geo = autopilotGeometry(this.track, this.profile, edges, range);
+    const { lat, v } = ggvProfileSpeeds(geo, this.profile, ggv, airDensityAt(this.track.baseAltitudeM ?? BASE_ALTITUDE_M));
+    const layout = ownCornerLayout(lat, v);
+    this.ownLearn = {
+      track: this.track,
+      edges,
+      watch: layout.watch,
+      apply: layout.apply,
+      gain: new Float32Array(layout.count).fill(1),
+      ceiling: new Float32Array(layout.count).fill(ownLatGain(this.profile) === 1 ? 1 : OWN_LEARN_BOUNDS[1]),
+      passes: new Int32Array(layout.count),
+      baseSlide: new Float32Array(layout.count).fill(Number.NaN),
+      profile: null,
+      cur: -1,
+      peakAy: 0,
+      ays: new Float32Array(OWN_LEARN_MAX_FRAMES),
+      uses: new Float32Array(OWN_LEARN_MAX_FRAMES),
+      weights: new Float32Array(OWN_LEARN_MAX_FRAMES),
+      frames: 0,
+      disturbed: true,
+      incident: false,
+      incidentAhead: false,
+      recovering: false,
+      useF: 0,
+      ayF: 0,
+      lineErr: 0,
+      slide: 0,
+    };
+    return this.ownLearn;
+  }
+  private ownLearn: OwnCornerLearning | null = null;
+  /** Whether the own driver learns its corners' grip as it laps (`OWN_LEARN_USE_TARGET`); off, it keeps what it has */
+  public aiOwnCornerLearning = true;
+  /** The car was placed since the own driver last looked: the corner it is in was only partly seen */
+  private ownLearnPlaced = true;
+  private ownLearnTick = 0;
+
+  /** Each corner's learnt grip against the own driver's base (`OwnCornerLearning`): for tools and suites */
+  public ownCornerGains(): { gain: number[]; passes: number[] } | null {
+    const learnt = this.ownLearn;
+    return learnt ? { gain: Array.from(learnt.gain), passes: Array.from(learnt.passes) } : null;
+  }
+
+  /**
+   * One control step of the own driver's corner learning (`OWN_LEARN_USE_TARGET`), at lap distance `s`: `prof` is the
+   * profile it drives on, `limit` its speed limit here at its pace (m/s), `lineErr` how far off its line it is (m),
+   * `beta` the body's slip (rad), `capped` whether a cap below its own limit (traffic, the pit lane) sets its speed,
+   * `lateral` the car's offset from the centre line (m, + right) on `sample`
+   */
+  private ownLearnObserve(
+    s: number,
+    speed: number,
+    h: number,
+    prof: Float32Array,
+    limit: number,
+    lineErr: number,
+    beta: number,
+    capped: boolean,
+    lateral: number,
+    sample: TrackSamplePoint
+  ): void {
+    if (!this.aiOwnCornerLearning) return;
+    const learn = this.ownLearning();
+    if (!learn || learn.gain.length === 0) return;
+    const n = learn.watch.length;
+    const L = this.track.totalLengthM;
+    const c = learn.watch[Math.min(n - 1, Math.floor((wrap(s, L) / L) * n))];
+    if (c !== learn.cur) {
+      if (learn.cur >= 0) this.ownLearnEvaluate(learn);
+      learn.cur = c;
+      learn.frames = 0;
+      learn.peakAy = 0;
+      learn.lineErr = 0;
+      learn.slide = 0;
+      learn.incident = c >= 0 && learn.incidentAhead;
+      learn.incidentAhead = false;
+      // The corner the car is placed in (the grid, a recovery) was only partly seen; one after an incident is driven
+      // off its line or slow
+      if (c >= 0) {
+        learn.disturbed = this.ownLearnPlaced || learn.recovering;
+        learn.recovering = false;
+      }
     }
-    return autopilotProfile(this.track, this.profile, edges, (s, smp) => this.ownRangeAt(s, smp), true);
+    this.ownLearnPlaced = false;
+    if (!(c >= 0 ? learn.incident : learn.incidentAhead)) {
+      const half = sample.width / 2;
+      let past = Math.abs(lateral) - half;
+      if (past > OWN_LEARN_PAST_ROAD_M) {
+        const [lo, hi] = this.ownRangeAt(s, sample);
+        past -= Math.max(0, (lateral >= 0 ? hi : -lo) - half);
+      }
+      if (this.telemetry.offTrack || past > OWN_LEARN_PAST_ROAD_M || lineErr > OWN_LEARN_LINE_ERR_M) {
+        if (c >= 0) learn.incident = true;
+        else learn.incidentAhead = true;
+      }
+    }
+    if (c < 0) return;
+    learn.lineErr = Math.max(learn.lineErr, lineErr);
+    learn.slide = Math.max(learn.slide, Math.abs(beta));
+    const v = this.vehicle;
+    // Learnt only on a dry road, on its own line, at its own pace
+    if (v.wetness > 0.05 || capped || Math.abs(this.aiLineBiasM) > 0.5) learn.disturbed = true;
+    // The busier axle's use of its tyres and the turn, each over 0.1 s (a kerb's blow is not the corner's)
+    const w = v.wheels;
+    const uF = (w[0].circleFraction * w[0].fz + w[1].circleFraction * w[1].fz) / Math.max(1, w[0].fz + w[1].fz);
+    const uR = (w[2].circleFraction * w[2].fz + w[3].circleFraction * w[3].fz) / Math.max(1, w[2].fz + w[3].fz);
+    const blend = Math.min(1, h / 0.1);
+    learn.useF += (Math.max(uF, uR) - learn.useF) * blend;
+    learn.ayF += (Math.abs(speed * this.bodyYawRate()) - learn.ayF) * blend;
+    if (this.ownLearnTick++ % OWN_LEARN_SAMPLE_EVERY !== 0 || learn.frames >= OWN_LEARN_MAX_FRAMES) return;
+    // Only where the car runs at its limit: below it (out of a corner on the power) the grip does not set its speed.
+    // A car planned below its profile (a slower level, the tuning) uses less of its tyres: its use is read as at the
+    // profile's speed (lateral force goes with the square of it)
+    if (speed < 0.97 * limit || speed > 1.05 * limit) return;
+    const q = limit / Math.max(1, sampleGrid(prof, s, L / prof.length));
+    if (q < 0.8 || q > 1.12) return;
+    learn.ays[learn.frames] = learn.ayF;
+    learn.uses[learn.frames] = learn.useF / (q * q);
+    learn.weights[learn.frames] = h;
+    learn.frames++;
+    learn.peakAy = Math.max(learn.peakAy, learn.ayF);
+  }
+
+  /** The own driver leaves corner `learn.cur`: its grip moves toward the tyres' window (`OWN_LEARN_USE_TARGET`) */
+  private ownLearnEvaluate(learn: OwnCornerLearning): void {
+    const c = learn.cur;
+    if (!learn.disturbed && learn.frames >= 10) {
+      if (Number.isNaN(learn.baseSlide[c]) && learn.gain[c] <= 1 && !learn.incident) learn.baseSlide[c] = learn.slide;
+      else if (learn.slide > Math.max(OWN_LEARN_SLIDE_RAD, learn.baseSlide[c] + OWN_LEARN_SLIDE_MORE_RAD)) learn.incident = true;
+    }
+    learn.recovering = learn.incident;
+    if (learn.disturbed || learn.frames < 10) return;
+    let g = learn.gain[c];
+    if (learn.incident) {
+      learn.ceiling[c] = Math.min(learn.ceiling[c], 0.99 * g);
+      g *= OWN_LEARN_INCIDENT;
+    } else {
+      // Under 0.5 g the corner never pressed the tyres: nothing to learn
+      if (learn.peakAy < 0.5 * G) return;
+      // The loaded part of the corner: where it turned at 85 % of its hardest or more
+      const floor = 0.85 * learn.peakAy;
+      let sw = 0;
+      let su = 0;
+      for (let j = 0; j < learn.frames; j++) {
+        if (learn.ays[j] < floor) continue;
+        sw += learn.weights[j];
+        su += learn.weights[j] * learn.uses[j];
+      }
+      if (sw <= 0) return;
+      const use = su / sw;
+      // Tyres in their window or past it take the corner back toward its base grip, never under it: that is for an
+      // incident to do (a corner at its limit on the base is driven as it was)
+      const step = clamp(Math.pow(OWN_LEARN_USE_TARGET / Math.max(0.3, use), OWN_LEARN_RATE), 1 - OWN_LEARN_STEP, 1 + OWN_LEARN_STEP);
+      // and only a tidy pass earns more: a car that ran wide of its line found the corner's limit there, whatever its
+      // tyres' use says
+      g = step >= 1 ? (learn.lineErr < OWN_LEARN_TIDY_M ? g * step : g) : Math.max(Math.min(g, 1), g * step);
+    }
+    g = clamp(g, OWN_LEARN_BOUNDS[0], Math.max(OWN_LEARN_BOUNDS[0], learn.ceiling[c]));
+    learn.passes[c]++;
+    if (Math.abs(g - learn.gain[c]) < 1e-3) return;
+    learn.gain[c] = g;
+    const scale = new Float32Array(learn.apply.length);
+    for (let i = 0; i < scale.length; i++) scale[i] = learn.apply[i] >= 0 ? learn.gain[learn.apply[i]] : 1;
+    const { edges, range } = this.ownPath();
+    learn.profile = autopilotProfile(this.track, this.profile, edges, range, true, scale);
   }
 
   /** The room the barriers leave a traffic bias off a plan's path (`wallBiasRoomOf`), built on first use per plan */
@@ -4022,6 +4804,7 @@ export class F12026CarSim implements SimulatorCar {
         break;
       case 'WALL_IMPACT':
         c.wallImpact = { speedMs: e.speedMs, atMs: this.simTimeMs, localX: e.localX, localZ: e.localZ };
+        if (isHardWallHit(e.speedMs)) c.wallHardHits = ++this.wallHardHits;
         break;
       case 'CHANGED_PERFORMANCE_MODE':
         c.performanceMode = e.mode;
@@ -4083,6 +4866,8 @@ export class F12026CarSim implements SimulatorCar {
    */
   private resetVehicle(x: number, z: number, yawRad: number, speedMs = 0, keepTyres = false): void {
     this.vehicle.reset(x, z, yawRad, speedMs, keepTyres);
+    // The corner the own driver is in was only partly seen (`ownLearnObserve`)
+    this.ownLearnPlaced = true;
     // A manual clutch's car put down at rest: in Neutral, so the engine keeps running until the driver moves off
     // (its outputs were written by the reset: the gauge says Neutral from the first frame)
     if (spawnsInNeutral(this.restInNeutral, this.aiAutopilot, speedMs)) this.vehicle.gear = this.vehicle.telemetry.gear = 0;
@@ -4097,9 +4882,14 @@ export class F12026CarSim implements SimulatorCar {
     this.selectGearPending = 0;
     this.tcCut = this.absCut = 1;
     this.absWheelCut.fill(1);
+    this.absWheelOutCut.fill(1);
     this.absValvePhase.fill(ABS_VALVE_BUILD);
+    this.absPulsePhase = 0;
     for (let i = 0; i < 4; i++) this.prevWheelOmega[i] = this.vehicle.wheels[i].omega;
     this.apPedal = this.apYawI = this.apThrottle = this.trackI = 0;
+    this.tier2ApTick = 0;
+    this.lastApCmd = null;
+    this.railActive = false;
     this.apLaunch = false;
     this.apLaunchEngage = 0;
     this.apLaunchTcHome = false;
@@ -4121,8 +4911,10 @@ export class F12026CarSim implements SimulatorCar {
     this.pitRejoin = pitRejoin;
     // So does the barrier contact: zeroed, on the page's car and the sim worker's alike (race control reads a drop as none)
     this.wallContactS = 0;
+    this.wallHardHits = 0;
     const c = this.channels;
     c.wallContactS = 0;
+    c.wallHardHits = 0;
     c.CHANGED_DRS_OPEN = false;
     c.drsOpenEvents = 0;
     c.drsDetection = null;
@@ -4151,6 +4943,310 @@ export class F12026CarSim implements SimulatorCar {
       const vf = this.wheels[VF_ORDER.indexOf(i as 0 | 1 | 2 | 3)];
       vf.brakeTempC = w.brakeDisc.surfaceTempC;
     }
+  }
+
+  /** Seamless Tier 3 -> Tier 1/2 rigid-body handover: preserves lap validity, overtake, wallContactS & cutWatch */
+  private resumeFromRail(): void {
+    this.railActive = false;
+    const v = this.vehicle;
+    v.resumeRigidFromRail(this.railYawRateRadS);
+    this.apPedal = clamp(this.railThrottle - this.railBrake, -1, 1);
+    this.apThrottle = clamp(this.railThrottle, 0, 1);
+    this.apYawI = 0;
+    this.trackI = 0;
+    this.steerCmd = clamp(-this.railSteerRad / Math.max(1e-3, v.maxSteerRad), -1, 1);
+    this.tier2ApTick = 0;
+    this.lastApCmd = null;
+    this.syncPose();
+  }
+
+  /**
+   * Tier 3 plan-guided kinematic rail step (runs once per `step()` call: 0 rigid-body substeps, 0 collider queries,
+   * 0 wall sweeps, 0 autopilot calls). Advances along `aiPlan` respecting pace/target/cap/bias/weather, burns fuel,
+   * updates calibrated tyre wear/temp & ERS, and refreshes pose, timing, and lightweight telemetry.
+   */
+  private stepTrackRail(steppedS: number): void {
+    const v = this.vehicle;
+    const plan = this.aiPlan!;
+    const t = plan.track;
+    const L = this.track.totalLengthM;
+
+    if (!this.railActive) {
+      this.railActive = true;
+      this.railSpeedMs = Math.max(0, v.speedMs);
+      this.railYawRateRadS = v.angularVelocity.y;
+      this.railSteerRad = -this.steerCmd * v.maxSteerRad;
+      this.railThrottle = this.telemetry.throttle;
+      this.railBrake = this.telemetry.brake;
+    }
+
+    this.autopilotIdleS = 0;
+    this.boostCooldownS = Math.max(0, this.boostCooldownS - steppedS);
+    if (this.boostRemainingS > 0) {
+      this.boostRemainingS = Math.max(0, this.boostRemainingS - steppedS);
+      if (this.boostRemainingS === 0) this.boostCooldownS = BOOST_COOLDOWN_S;
+    }
+
+    // Desired speed from the active drive plan, respecting aiPaceScale, aiTargetSpeedMs, aiSpeedCapMs, and wet grip
+    let vExpected = sampleGrid(plan.vExpected, this.s, t.ds);
+    const tab = this.aiTargetSpeedMs;
+    if (tab) {
+      const prof = autopilotProfile(this.track, this.profile, this.autopilotEdges());
+      const sw = wrap(this.s, L);
+      const kTab = Math.floor((sw / L) * tab.length) % tab.length;
+      const base = prof[Math.floor((sw / L) * prof.length) % prof.length];
+      if (base > 1) vExpected *= clamp(tab[kTab] / base, 0.8, 1.05);
+    }
+    let wetFallback = 1;
+    if (v.waterMm > 0 && plan.limits.gripScale > 0.92) {
+      const traits = this.compoundData.wetTraits ?? SLICK_TRAITS;
+      const wg = (traits.dryGrip ?? 1) * wetGripFactor(traits, v.waterMm, Math.max(25, this.railSpeedMs), v.realism.wetSeverity, 0);
+      wetFallback = Math.sqrt(clamp(wg, 0.35, 1));
+    }
+    const vDesired = Math.max(0, Math.min(this.aiSpeedCapMs, vExpected * AI_LITE_LEVERS.railPaceFactor * this.aiPaceScale * wetFallback));
+
+    const prevSpeed = this.railSpeedMs;
+    if (vDesired > prevSpeed) {
+      const aMax = Math.max(1.5, plan.limits.traction(prevSpeed)) * 1.15;
+      this.railSpeedMs = Math.min(vDesired, prevSpeed + aMax * steppedS);
+    } else {
+      const dMax = Math.max(3.0, plan.limits.braking(prevSpeed)) * 1.15;
+      this.railSpeedMs = Math.max(vDesired, prevSpeed - dMax * steppedS);
+    }
+    const accelMs2 = (this.railSpeedMs - prevSpeed) / steppedS;
+
+    let throttle = 0;
+    let brake = 0;
+    if (accelMs2 < -1.0) {
+      brake = clamp(-accelMs2 / Math.max(4, plan.limits.braking(prevSpeed)), 0, 1);
+    } else if (this.railSpeedMs < 0.5 && vDesired < 0.5) {
+      brake = 1;
+    } else {
+      const aTract = Math.max(1.5, plan.limits.traction(prevSpeed));
+      const dragThrottle = clamp(0.18 + 0.72 * Math.pow(clamp(this.railSpeedMs / 85, 0, 1), 2), 0.15, 0.95);
+      throttle = clamp(dragThrottle + (accelMs2 / aTract) * 0.65, 0, 1);
+    }
+    this.railThrottle = throttle;
+    this.railBrake = brake;
+
+    // Advance arc-length s and lateral offset along the plan
+    const vAvg = 0.5 * (prevSpeed + this.railSpeedMs);
+    const kc = sampleGrid(t.kappa, this.s, t.ds);
+    const dndsPlan = sampleGrid(plan.dnds, this.s, t.ds);
+    const pathScale = Math.hypot(Math.max(0.4, 1 - kc * this.lateral), dndsPlan);
+    const ds = (vAvg * steppedS) / pathScale;
+    const nextS = wrap(this.s + ds, L);
+
+    const samplePrev = this.track.getSampleAtDistanceInto
+      ? this.track.getSampleAtDistanceInto(this.s, _apSample)
+      : this.track.getSampleAtDistance(this.s);
+    const prevTargetLat = this.planTargetAt(plan, this.s, samplePrev, this.lateral);
+    const sample = this.track.getSampleAtDistanceInto
+      ? this.track.getSampleAtDistanceInto(nextS, _simSample)
+      : this.track.getSampleAtDistance(nextS);
+    const targetLat = this.planTargetAt(plan, nextS, sample, this.lateral);
+    const prevLat = this.lateral;
+    // Follow the plan's own lateral progression without lag, while smoothly closing any residual lateral error
+    const planLatDelta = targetLat - prevTargetLat;
+    const predictedLat = prevLat + planLatDelta;
+    const maxErrStep = Math.max(1.5, Math.min(6.0, vAvg * 0.14)) * steppedS;
+    const latLimit = sample.width * 0.65;
+    this.lateral = clamp(predictedLat + clamp(targetLat - predictedLat, -maxErrStep, maxErrStep), -latLimit, latLimit);
+    const dndsEff = ds > 1e-4 ? (this.lateral - prevLat) / ds : dndsPlan;
+
+    // Zero-collider 3D surface pose & road attitude from track samples
+    const bl = Math.hypot(sample.binormal.x, sample.binormal.z) || 1;
+    const rx = sample.binormal.x / bl;
+    const rz = sample.binormal.z / bl;
+    const tl = Math.hypot(sample.tangent.x, sample.tangent.z) || 1;
+    const tx = sample.tangent.x / tl;
+    const tz = sample.tangent.z / tl;
+    const x = sample.position.x + rx * this.lateral;
+    const z = sample.position.z + rz * this.lateral;
+    const y = evaluateSampleLateralHeightM(sample, this.lateral);
+    const gradeRad = Math.asin(clamp(sample.slopeSin, -0.4, 0.4));
+    const yL = evaluateSampleLateralHeightM(sample, this.lateral - 0.8);
+    const yR = evaluateSampleLateralHeightM(sample, this.lateral + 0.8);
+    const bankRad = Math.atan2(yL - yR, 1.6);
+
+    const pathScaleEff = Math.max(0.4, 1 - kc * this.lateral);
+    const yawRad = Math.atan2(tx * pathScaleEff + rx * dndsEff, tz * pathScaleEff + rz * dndsEff);
+    const pathKappaRight = sampleGrid(plan.kappa, nextS, t.ds);
+    const yawRateRadS = -this.railSpeedMs * pathKappaRight;
+    const steerRad = clamp(Math.atan(-v.wheelbaseM * pathKappaRight), -v.maxSteerRad, v.maxSteerRad);
+    this.railYawRateRadS = yawRateRadS;
+    this.railSteerRad = steerRad;
+
+    v.driveTrackRail(x, y, z, yawRad, gradeRad, bankRad, this.railSpeedMs, yawRateRadS, steerRad, throttle, brake, steppedS);
+
+    // Fuel consumption by the rigid-body tick formula, at the throttle the full-physics driver would hold here: flat out
+    // while gaining speed, off on the brakes, else the power that holds the speed (race-fuel.ts `railFuelThrottle`),
+    // trimmed to the car's full-physics lap (`railFuelTrim`)
+    if (this.burnsFuel && this.fuelKg > 0) {
+      const p = this.profile;
+      const byWork = p.fuelLPerS1000Rpm === undefined && p.fuelFlowCurveKgS === undefined && p.fuelFlowKgS === undefined ? p.fuelFromEngineWork : undefined;
+      const fuelThrottle = railFuelThrottle(
+        this.railSpeedMs > prevSpeed + 1e-6,
+        brake > 0,
+        v.railPowerShare(this.railSpeedMs, accelMs2, Math.abs(this.railSpeedMs * yawRateRadS), clamp(sample.slopeSin, -0.4, 0.4))
+      );
+      const trim = railFuelTrim(this.vehicleId);
+      if (byWork) {
+        const fuelJPerKg = byWork.brakeThermalEfficiency * byWork.lowerHeatingValueMJPerKg * 1e6;
+        const burnKgS = fuelJPerKg > 0 ? trim * Math.max(byWork.idleKgS, v.railEnginePowerW(fuelThrottle) / fuelJPerKg) : 0;
+        if (burnKgS > 0) {
+          this.fuelKg = Math.max(0, this.fuelKg - burnKgS * steppedS);
+          v.setFuelMass(this.fuelKg);
+        }
+      } else if (fuelThrottle > 0.01) {
+        const mapFlowMult = v.engineMap === 1 ? 1.04 : v.engineMap === 2 ? 1.0 : v.engineMap === 3 ? 0.96 : v.engineMap === 4 ? 0.90 : 0.85;
+        const perRpm = this.profile.fuelLPerS1000Rpm;
+        const flowLut = this.fuelFlowCurveLut;
+        const baseFlowKgS =
+          perRpm !== undefined
+            ? (v.rpm / 1000) * perRpm * FUEL_KG_PER_L
+            : flowLut
+              ? flowLut.evaluate(v.rpm)
+              : (this.profile.fuelFlowKgS ?? 0.0278);
+        this.fuelKg = Math.max(0, this.fuelKg - trim * baseFlowKgS * mapFlowMult * fuelThrottle * steppedS);
+        v.setFuelMass(this.fuelKg);
+      }
+    }
+
+    // Lap-wrap ERS allowance reset & overtake detection observation
+    const progressBefore = v.trackProgress;
+    const progressNow = nextS / L;
+    v.trackProgress = progressNow;
+    if (Number.isFinite(progressBefore) && progressBefore > 0.9 && progressNow < 0.1) {
+      v.resetLapEnergy(true);
+    }
+    if (this.rules === 'straight-mode-2026' && this.profile.hasDrs) {
+      const judged = this.overtakeLines
+        ? this.overtake.observeLines(progressBefore, progressNow, this.overtakeLines, this.raceControl)
+        : this.overtake.observe(progressBefore, progressNow, RWANDA_DRS_ZONES, this.raceControl);
+      if (judged) {
+        this.channels.overtakeDetection = { earned: this.overtake.earned, atMs: this.simTimeMs };
+      }
+    }
+
+    this.s = nextS;
+    this.poseHintS = nextS;
+    this.progressHintS = nextS;
+    this.simTimeMs += steppedS * 1000;
+    this.stuckS = 0;
+    this.lastAxMs2 = accelMs2;
+    this.lastAyMs2 = this.railSpeedMs * yawRateRadS;
+    this.chassisG = 1;
+    this.wheelRotationRad = (this.wheelRotationRad + 0.5 * (v.wheels[2].omega + v.wheels[3].omega) * steppedS) % (Math.PI * 2);
+
+    this.syncPoseFromRail(yawRateRadS, steerRad);
+    this.updateTiming(steppedS);
+    this.updateTelemetryFromRail(sample);
+  }
+
+  /** Lightweight pose & wheel sync from Tier 3 rail (zero `projectWorldToTrack`, zero slide/skid FX) */
+  private syncPoseFromRail(yawRateRadS: number, steerRad: number): void {
+    const v = this.vehicle;
+    this.worldPosition.copy(v.modelPosition);
+    this.worldQuaternion.copy(v.quaternion);
+    this.worldVelocity.copy(v.velocity);
+    this.vyMs = 0;
+    // The rail's yaw rate is the body's angular velocity about world up (+ turning left); the car reports it + turning
+    // right (`bodyYawRate`), as the field's spin judge (`ai-car-control.ts`) and contacts read it. Passed on as it came,
+    // a car on the rail read as yawing against the road through every corner, ~2·v·κ off it: at Istanbul's last
+    // chicane or Monaco's tunnel chicane past the judge's 1.6 rad/s, so a leader on the rail "spun" there and was handed
+    // back to the full physics mid-corner, braking as a spinning car does
+    this.yawRateRadS = -yawRateRadS;
+    this.steerAngleNorm = clamp(-steerRad / Math.max(1e-3, v.maxSteerRad), -1, 1);
+    this.steerCmd = this.steerAngleNorm;
+    const cgH = this.config.chassis.cgHeight;
+    for (let k = 0; k < 4; k++) {
+      const w = v.wheels[VF_ORDER[k]];
+      const out = this.wheels[k];
+      out.worldPos.x = w.hardpointWorld.x;
+      out.worldPos.y = w.ground.height;
+      out.worldPos.z = w.hardpointWorld.z;
+      out.zRoad = w.ground.height;
+      out.fzN = w.fz;
+      out.combinedSlipNorm = 0;
+      out.slideSpeedMs = 0;
+      out.lockShare = 0;
+      out.surfaceType = 'asphalt';
+      out.surfaceKind = 'road';
+      out.spinVel = w.omega;
+      out.brakeTempC = w.brakeDisc.surfaceTempC;
+      const vis = this.tyreVisuals[k];
+      if (w.loadedRadius > 0) vis.loadedRadiusM = w.loadedRadius;
+      vis.verticalDeflectionM = w.deflection;
+      vis.lateralForceN = 0;
+      vis.camberRad = 0;
+      vis.carcassDeflectionXM = 0;
+      vis.carcassDeflectionYM = 0;
+      vis.onRoad = true;
+      const c = vis.contactInCar!;
+      c.x = w.hardpoint.x;
+      c.y = -cgH;
+      c.z = w.hardpoint.z;
+    }
+  }
+
+  /** Lightweight telemetry refresh for Tier 3 rail (zero collider queries) */
+  private updateTelemetryFromRail(sample: TrackSamplePoint): void {
+    const v = this.vehicle;
+    const vt = v.telemetry;
+    const t = this.telemetry;
+    const W = v.wheels;
+    const vx = this.railSpeedMs;
+    const speedKmh = Math.max(0, vx * 3.6);
+    if (speedKmh > t.topSpeedThisLapKmh) t.topSpeedThisLapKmh = speedKmh;
+    if (speedKmh > t.allTimeTopSpeedKmh) t.allTimeTopSpeedKmh = speedKmh;
+
+    this.wasOffSurface = false;
+    this.telemetryAtMs = this.simTimeMs;
+    t.lapInvalid = !this.lapValid;
+    t.outLap = this.lineCrossingStartsLap;
+    t.offTrack = false;
+    t.onKerbLeft = false;
+    t.onKerbRight = false;
+    t.surface = 'asphalt';
+    for (let i = 0; i < 4; i++) {
+      const w = W[i];
+      t.wheelSurfaces[i] = 'asphalt';
+      t.tireSlipRatio[i] = 0;
+      t.wheelLoadsN[i] = Math.round(w.fz);
+      t.tireTempsC[i] = Math.round(0.6 * w.surfaceTempC + 0.4 * w.coreTempC);
+      t.tireWearPct[i] = Math.round(Math.max(w.bandWear[0], w.bandWear[1], w.bandWear[2]) * 100);
+      t.brakeTempsC[i] = Math.round(w.brakeDisc.surfaceTempC);
+      t.tireGripFactor[i] = Math.round(w.thermalGrip * 100) / 100;
+    }
+    t.speedMs = vx;
+    t.speedKmh = speedKmh;
+    t.rpm = vt.electricOnly ? 0 : Math.round(vt.rpm);
+    t.gear = vt.gear;
+    t.throttle = vt.throttle;
+    t.brake = vt.brake;
+    t.steering = this.steerCmd;
+    t.longitudinalG = this.lastAxMs2 / G;
+    t.lateralG = -this.lastAyMs2 / G;
+    t.verticalG = 1 + vt.downforceN / (v.totalMassKg * G);
+    t.chassisVerticalG = 1;
+    t.downforceN = vt.downforceN;
+    t.dragN = vt.dragN;
+    t.ersBatteryPercent = vt.ERS_CHARGE * 100;
+    t.fuelKg = Math.round(this.fuelKg * 100) / 100;
+    t.trackDistanceM = this.s;
+    t.trackProgress = this.s / this.track.totalLengthM;
+    t.lateralOffsetM = this.lateral;
+    t.gapToRacingLineM = this.lateral - aiLineOffsetM(sample, this.line);
+    t.currentSector = sample.sector;
+    t.currentTurnNumber = sample.turnNumber;
+    t.currentTurnName = sample.turnName;
+    t.bankingDeg = sample.bankingRad * RAD2DEG;
+    t.slopePercent = sample.slopeSin * 100;
+    t.currentLapTimeMs = Math.max(0, this.simTimeMs - this.lapStartMs);
+    t.aiAutopilot = this.aiAutopilot;
+    this.channels.wallContact = false;
+    this.channels.wallContactS = this.wallContactS;
   }
 
   /** Render pose, track coordinates and the VF-order wheels from the rigid body */
@@ -4207,13 +5303,23 @@ export class F12026CarSim implements SimulatorCar {
       vis.carcassDeflectionXM = w.slipRatio * (w.isFront ? relaxFx : relaxRx) * elastic;
       vis.carcassDeflectionYM = w.tanSlipAngle * (w.isFront ? relaxFy : relaxRy) * elastic;
       vis.onRoad = w.deflection > 0;
+      vis.spinRad = this.wheelSpinRad[k];
+      vis.spinVelRadS = w.omega;
       // The bottom of the tyre in the car frame, under the corner's hardpoint at the current pose: the car frame rides
       // on the sprung body, so this is where the rigs put the unsprung wheel
       _v.set(w.hardpoint.x, 0, w.hardpoint.z).applyQuaternion(q).add(this.worldPosition);
       const c = vis.contactInCar!;
+      const upY = Math.max(0.5, _ey.y);
       c.x = w.hardpoint.x;
-      c.y = (v.tyreBottomY(w) - _v.y) / Math.max(0.5, _ey.y);
+      c.y = (v.tyreBottomY(w) - _v.y) / upY;
       c.z = w.hardpoint.z;
+      // The unsprung hub on the same terms, and its rate against the car frame as it is drawn carried forward (by the
+      // body's velocity): read only, for the rigs to seat the drawn wheel where the physics has it
+      const hub = (vis.hubInCar ??= { x: 0, y: 0, z: 0 });
+      hub.x = w.hardpoint.x;
+      hub.y = (w.hubY - _v.y) / upY;
+      hub.z = w.hardpoint.z;
+      vis.hubRateInCarMs = (w.hubVy - v.velocity.y) / upY;
     }
   }
 
@@ -4362,6 +5468,8 @@ export class F12026CarSim implements SimulatorCar {
     tr.place(laneM, offsetM);
     this.vehicle.driveKinematic(x, z, yawRad, speedMs);
     this.syncPose();
+    // Its speed as driven (no step runs the telemetry meanwhile): standing in the box reads 0, as a room's host judges stops by it
+    this.telemetry.speedKmh = Math.max(0, speedMs) * 3.6;
   }
 
   /** Out of the pit lane and back on the road at `x`/`z`, rolling at `speedMs`: the physics drive the car again */
@@ -4594,6 +5702,8 @@ export class F12026CarSim implements SimulatorCar {
     const hits = (t.wheelKerbHit ??= [0, 0, 0, 0]);
     const hitHz = (t.kerbHitHz ??= [0, 0]);
     v.readKerbHits(hits, hitHz);
+    // The plank's contact since the last step, added to what the reader has not drained yet (plank-contact.ts)
+    v.takePlankContact((t.plankContact ??= newPlankContact()), this.config.chassis.cgHeight);
     const frontRhMm = Math.round(vt.aeroHeightFront * 1000);
     const rearRhMm = Math.round(vt.aeroHeightRear * 1000);
     const flatSpots = (t.tireFlatSpotSeverity ??= [0, 0, 0, 0]);
@@ -4746,6 +5856,7 @@ export class F12026CarSim implements SimulatorCar {
     c.absActive = this.absCut < 0.98;
     c.wallContact = vt.wallContact;
     c.wallContactS = this.wallContactS;
+    c.wallHardHits = this.wallHardHits;
     t.liveTuner = this.getLiveTunerState();
   }
 

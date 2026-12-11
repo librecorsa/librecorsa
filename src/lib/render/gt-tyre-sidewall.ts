@@ -110,14 +110,14 @@ export function resolveGtTyreBrand(value: string | null | undefined): GtTyreBran
   return key in GT_TYRE_PACKS ? key : null;
 }
 
-/** Picks the default GT tyre sidewall brand for a car (null for F1 and street/road cars) */
+/** Picks the default GT tyre sidewall brand for a car (null for the single-seaters and street/road cars) */
 export function defaultGtTyreBrand(carId: CarId | string, classId?: CarClassId): GtTyreBrand | null {
-  if (classId === "f1" || classId === "road") return null;
+  if (classId === "f1" || classId === "fs" || classId === "road") return null;
   const mapped = DEFAULT_CAR_GT_TYRE_BRAND[carId as CarId];
   if (mapped) return mapped;
   if (classId === "gt3") return "pirelli";
-  if (classId === "proto") return "michelin";
-  if (classId === "classic") return "goodyear";
+  if (classId === "hypercar" || classId === "proto") return "michelin";
+  if (classId === "classic" || classId === "stock") return "goodyear";
   return null;
 }
 

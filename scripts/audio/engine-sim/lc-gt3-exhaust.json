@@ -1,0 +1,7 @@
+{
+  "about": "My own exhaust for the LC-GT3 after each bank's collector, for exhaust_response.py: a 76 mm down-pipe, a straight-through silencer (a perforated core in fibre, its loss rising to 30 dB/m at 2 kHz) and a short 90 mm tail ending at the diffuser, in exhaust gas at 800 K. The far bank's down-pipe is 400 mm longer, as in the preset. All values [design].",
+  "systems": [
+    {"temp_k": 800, "down_l": 0.5, "down_d": 0.076, "silencer_l": 0.35, "fibre_db_m": 30, "fibre_hz": 2000, "fibre_slope": 1, "tail_l": 0.15, "tail_d": 0.09, "source_x": 0.5, "distance_m": 3, "length_s": 0.2},
+    {"temp_k": 800, "down_l": 0.9, "down_d": 0.076, "silencer_l": 0.35, "fibre_db_m": 30, "fibre_hz": 2000, "fibre_slope": 1, "tail_l": 0.15, "tail_d": 0.09, "source_x": 0.5, "distance_m": 3, "length_s": 0.2}
+  ]
+}

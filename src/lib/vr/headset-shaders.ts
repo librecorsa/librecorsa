@@ -76,7 +76,7 @@ export function compileOrder(scene: THREE.Object3D): { objects: THREE.Object3D[]
 function programsOf(renderer: THREE.WebGLRenderer, materials: Iterable<THREE.Material>): PendingProgram[] {
   const programs: PendingProgram[] = [];
   for (const material of materials) {
-    const program = (renderer.properties.get(material) as { currentProgram?: Partial<PendingProgram> } | undefined)?.currentProgram;
+    const program = (renderer.properties?.get?.(material) as { currentProgram?: Partial<PendingProgram> } | undefined)?.currentProgram;
     if (program && typeof program.isReady === "function") programs.push(program as PendingProgram);
   }
   return programs;

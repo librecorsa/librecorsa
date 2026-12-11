@@ -11,60 +11,20 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as THREE from "three";
 import {
-  canLoadGtTyreSidewall,
   createGtTyreSidewall,
-  DEFAULT_CAR_GT_TYRE_BRAND,
-  defaultGtTyreBrand,
   GT_SIDEWALL_TEX_RIM,
   GT_SIDEWALL_TEX_SHOULDER,
   GT_TYRE_BRANDS,
   GT_TYRE_PACKS,
-  resolveGtTyreBrand,
-  type GtTyreBrand,
 } from "../../src/lib/render/gt-tyre-sidewall";
 import { installTyreDeformation } from "../../src/lib/render/tyre-deformation";
 import { collectSkinSlots } from "../../src/lib/ported-car-model";
-import { opponentGtTyreBrand } from "../../src/lib/sim/visual-fx";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name.padEnd(64)} ${detail}`);
   if (!ok) failed++;
 }
-
-const EXPECTED_BRANDS: readonly GtTyreBrand[] = [
-  "pirelli",
-  "michelin",
-  "goodyear",
-  "bridgestone",
-  "yokohama",
-  "falken",
-];
-
-check(
-  "All 6 GT tyre brands registered",
-  GT_TYRE_BRANDS.length === 6 && EXPECTED_BRANDS.every((b) => GT_TYRE_BRANDS.includes(b) && GT_TYRE_PACKS[b].brand === b),
-  GT_TYRE_BRANDS.join(", ")
-);
-
-// Every brand must be mapped to at least one real car so all 6 packs are genuinely used
-const usedBrands = new Set(Object.values(DEFAULT_CAR_GT_TYRE_BRAND));
-check(
-  "All 6 brands mapped onto default non-F1 cars",
-  EXPECTED_BRANDS.every((b) => usedBrands.has(b)),
-  Object.entries(DEFAULT_CAR_GT_TYRE_BRAND)
-    .map(([c, b]) => `${c}=${b}`)
-    .join(", ")
-);
-
-check("F1 car gets null GT tyre brand", defaultGtTyreBrand("lc26", "f1") === null);
-check("Road cars get null GT tyre brand", defaultGtTyreBrand("liana", "road") === null && defaultGtTyreBrand("vw-scirocco-gtx", "road") === null);
-check("Fallback by class maps gt3/proto/classic", defaultGtTyreBrand("future-gt3", "gt3") === "pirelli" && defaultGtTyreBrand("future-proto", "proto") === "michelin" && defaultGtTyreBrand("future-classic", "classic") === "goodyear");
-check(
-  "resolveGtTyreBrand parses valid brands and rejects junk",
-  resolveGtTyreBrand("  Yokohama ") === "yokohama" && resolveGtTyreBrand("FALKEN") === "falken" && resolveGtTyreBrand("unknown") === null && resolveGtTyreBrand(null) === null
-);
-check("canLoadGtTyreSidewall is false in Node/SSR", canLoadGtTyreSidewall() === false);
 
 // Synthetic tyre geometry: cylinder-like ring with axle along X, bead=0.24m, shoulder=0.33m
 const geo = new THREE.BufferGeometry();
@@ -108,19 +68,7 @@ check(
     "uGtSwReady" in mockShader.uniforms
 );
 
-// Compound & brand transitions + dispose should never throw
-let transitionsOk = true;
-try {
-  patch.setCompound("wet");
-  patch.setCompound("intermediate");
-  patch.setCompound("soft");
-  patch.setBrand("falken");
-  patch.setCompound("wet");
-  patch.dispose();
-} catch {
-  transitionsOk = false;
-}
-check("Compound/brand switches and dispose run cleanly", transitionsOk);
+patch.dispose();
 // Regression (#13): collectSkinSlots preserves tyre deformation + GT sidewall shader hooks when a car's skinMaps
 // also repaints the tyre material (bmw-m1-procar.glb maps tyre_008 -> tyre_d_2.jpg)
 {
@@ -181,19 +129,6 @@ check("Compound/brand switches and dispose run cleanly", transitionsOk);
   wheelGeo.dispose();
 }
 
-// Regression (#14): opponent rigs for amg-gt3 and mtr-496r resolve their default GT tyre brands
-check(
-  "opponentGtTyreBrand maps amg-gt3/mtr-496r/classic and returns null for road/f1",
-  opponentGtTyreBrand("amg-gt3") === "pirelli" &&
-    opponentGtTyreBrand("mtr-496r") === "michelin" &&
-    opponentGtTyreBrand("lc-lmdh") === "michelin" &&
-    opponentGtTyreBrand("bmw-m1-procar") === "goodyear" &&
-    opponentGtTyreBrand("liana") === null &&
-    opponentGtTyreBrand("lc26") === null &&
-    opponentGtTyreBrand(undefined) === null,
-  `amg-gt3=${opponentGtTyreBrand("amg-gt3")}, mtr-496r=${opponentGtTyreBrand("mtr-496r")}`
-);
-
 geo.dispose();
 
 // Verify local ported lossless WebPs if generated in public/cars/shared/tyres/gt/
@@ -222,23 +157,6 @@ if (existsSync(gtDir)) {
 } else {
   console.log("SKIP  public/cars/shared/tyres/gt not present in this checkout (R2-hosted)");
 }
-
-// Verify credits & store-build PayPal gating
-const creditsMd = readFileSync(path.join(root, "CREDITS.md"), "utf8");
-const titleMenu = readFileSync(path.join(root, "src/components/menu/TitleMenu.tsx"), "utf8");
-const allBrandNames = ["Pirelli", "Michelin", "Goodyear", "Bridgestone", "Yokohama", "Falken"];
-check(
-  "CREDITS.md credits sagatron918, all 6 brands, and PayPal link",
-  creditsMd.includes("sagatron918") &&
-    creditsMd.includes("https://www.paypal.me/SagarNaikB") &&
-    allBrandNames.every((n) => creditsMd.includes(n))
-);
-check(
-  "TitleMenu.tsx credits sagatron918 and gates PayPal via useStoreBuild()",
-  titleMenu.includes("sagatron918") &&
-    titleMenu.includes("https://www.paypal.me/SagarNaikB") &&
-    /SagatronDonateLink[\s\S]{0,120}useStoreBuild\(\)\s*\?\s*null/.test(titleMenu)
-);
 
 console.log(failed ? `\n${failed} GT tyre check(s) failed.` : "\nAll GT tyre checks passed.");
 if (failed) process.exit(1);

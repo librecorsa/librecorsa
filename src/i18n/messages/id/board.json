@@ -15,6 +15,9 @@
   "input": {
     "drivenWith": "Dikemudikan dengan: {input, select, keyboard {Keyboard} controller {Kontroler} wheel {Setir} other {Layar sentuh}}"
   },
+  "flags": {
+    "damage": "Ditempuh dengan kerusakan mobil aktif"
+  },
   "conditions": {
     "full": "Penuh",
     "fullTitle": "Realisme penuh: model lengkap keausan ban, cengkeraman termal, dan cuaca basah",
@@ -53,7 +56,9 @@
     "filtersOn": "Filter · {count} aktif",
     "noAssists": "Tanpa bantuan",
     "fullRealism": "Realisme penuh",
+    "realismBoard": "Papan peringkat realisme",
     "wetLaps": "Lap basah",
+    "damageLaps": "Kerusakan aktif",
     "fastestOnBoard": "Tercepat di papan ini",
     "loading": "Memuat waktu daring…",
     "loadFailed": "Gagal memuat waktu daring.",

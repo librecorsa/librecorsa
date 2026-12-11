@@ -6,9 +6,13 @@
  *  - contacts (contact-judge.ts), decided once their consequence window has passed:
  *      at fault with a consequence for the other car (spun, knocked slow, off the track, out of the race), or a punt:
  *        5 s at the flag (10 s when the other car is out), and the car at fault races as a ghost for 5 s, so it can't
- *        hit the same car again; the third such call is a disqualification;
+ *        hit the same car again; from the second such call it races as a ghost for the rest of the race, and the third
+ *        is a disqualification;
  *      at fault without one, closing at 3 m/s or more: a warning, and every third warning 5 s;
  *      anything else: a racing incident;
+ *      none while either car is in the opening lap's ghost (`ghostOpeningLap`: a room's `ghost_lap1`, an open race's
+ *        `protected`): the cars pass through each other then, so a report is no contact;
+ *      none at all in Ghost mode (`ghostAll`: a room's `off`), where no car touches another;
  *  - auto-moderation (auto-moderation.ts, after AssettoServer): the wrong way, parked on the road;
  *  - driving standards (driving-standards.ts): a car that runs into the back of a car that just brake-tested it is
  *    not at fault (the car ahead is not penalised for it); weaving in front of a close car on a straight is a warning,
@@ -32,6 +36,7 @@ import { CarHistory, type CarSample, type StatePacketLike } from './car-history'
 import { consequenceOf, judgeOnlineContact, type Consequence, type ContactVerdict } from './contact-judge';
 import { BrakeMap, weaving } from './driving-standards';
 import { BLUE_FLAG_LAG_MS, BLUE_FLAG_STEP_MS, BlueFlagRule, type BlueFlagCarState } from './blue-flag-rule';
+import { inOpeningLapGhost, OPENING_LAP_GHOST_MAX_M } from '../../sim/mp-contact';
 
 export interface StewardConfig {
   /** Race control's calls are applied (penalties, the ghost, disqualification, the pits, removal); false: logged */
@@ -44,6 +49,16 @@ export interface StewardConfig {
   blueFlags?: boolean;
   /** The lap's length (m) when it is known (a room's host); the blue-flag rule works it out otherwise */
   lapLengthM?: number;
+  /**
+   * The race's rule ghosts the opening lap (mp-contact.ts `ghostsOpeningLap`): two cars pass through each other while
+   * either is in it, so a contact report then is no contact (a modified game's) and is dropped
+   */
+  ghostOpeningLap?: boolean;
+  /**
+   * The race's rule is Ghost mode (a room's `off`): no car ever touches another, a room's AI cars included, so every
+   * contact report is no contact (a modified game's) and is dropped
+   */
+  ghostAll?: boolean;
 }
 
 /** A contact's consequences are looked at for this long after it (ms), and a report may come this late (ms) */
@@ -61,12 +76,24 @@ export const WARNING_PENALTY_S = 5;
 export const WARNINGS_PER_PENALTY = 3;
 export const PENALTIES_TO_DQ = 3;
 export const AT_FAULT_GHOST_S = 5;
+/** From this many at-fault collision calls in one race, the car races the rest of it as a ghost */
+export const RACE_GHOST_FROM_PENALTIES = 2;
+/** The ghost of a car ghosted for the rest of the race (s): longer than any race (wire.ts takes up to 1e6) */
+export const RACE_GHOST_S = 86_400;
 /** No auto-moderation off the start: everyone is slow and bunched for a while (s) */
 export const MODERATION_START_GRACE_S = 20;
 /** A pair called for weaving is not called again for this long (ms) */
 const WEAVE_COOLDOWN_MS = 10_000;
 /** A car silent this long is not judged by auto-moderation (ms) */
 const SILENT_MS = 1500;
+/** A car's state this close to a contact tells whether it was in the opening lap's ghost then (ms) */
+const OPENING_LAP_STATE_GAP_MS = 1000;
+/**
+ * Without the lap's length, a state is in the opening lap when its race distance is less than this much over its lap
+ * position (m): the two differ by a whole number of laps (−1 on the grid, 0 on the first lap, 1 from the second on),
+ * and any lap is longer than this
+ */
+const OPENING_LAP_SLACK_M = 100;
 /** Close racing: another car within this much race distance, or this long at the car's speed (m, s) */
 const CLOSE_MIN_M = 25;
 const CLOSE_S = 1;
@@ -240,7 +267,8 @@ export class RaceSteward {
 
   /** A car's contact report: `from` touched `other` at `t` (race clock), closing at `closingMs` */
   report(from: string, other: string, t: number, closingMs: number, nowMs: number): void {
-    if (!this.config.judgeContact || from === other) return;
+    // (Ghost mode: no car touches another, so there was no contact)
+    if (!this.config.judgeContact || this.config.ghostAll || from === other) return;
     // Two exempt cars: nothing to judge. A report from one is taken as the other car's, so any call is on that one
     if (this.exempt.has(from) && this.exempt.has(other)) return;
     if (this.exempt.has(from)) [from, other] = [other, from];
@@ -248,6 +276,8 @@ export class RaceSteward {
     const b = this.cars.get(other);
     if (!a || !b || this.isOut(from) || this.isOut(other) || a.finished || b.finished) return;
     if (t < this.lightsOutMs || t > nowMs + 1000 || nowMs - t > REPORT_MAX_AGE_MS) return;
+    // The opening lap's ghost: neither car can touch the other while either is in it, so there was no contact
+    if (this.config.ghostOpeningLap && (this.onOpeningLap(a, t) || this.onOpeningLap(b, t))) return;
     const key = pairKey(from, other);
     const open = this.pending.find((p) => p.key === key && Math.abs(p.t - t) < PAIR_DEDUPE_MS);
     if (open) {
@@ -261,6 +291,19 @@ export class RaceSteward {
     if (this.config.enforce && closingMs >= LOOK_AT_MS) {
       this.call(this.outbox, { kind: 'investigation', reason: 'contact', peer: from, other, atS: this.raceS(t) });
     }
+  }
+
+  /**
+   * The car was in the opening lap's ghost at `t` (race clock), by its own state then: its race distance short of the
+   * second lap (or of OPENING_LAP_GHOST_MAX_M), as every car judges it (mp-contact.ts `inOpeningLapGhost`). A car with
+   * no race distance near `t` has sent none yet: it is at the start, in the ghost
+   */
+  private onOpeningLap(car: CarEntry, t: number): boolean {
+    const s = car.history.at(t, OPENING_LAP_STATE_GAP_MS);
+    if (!s || s.dist === undefined) return true;
+    const lapM = this.config.lapLengthM;
+    if (lapM !== undefined && lapM > 0) return inOpeningLapGhost(s.dist, lapM);
+    return s.dist < OPENING_LAP_GHOST_MAX_M && s.dist - s.trackS < OPENING_LAP_SLACK_M;
   }
 
   /** The car left the race (its socket closed, or it left the lobby) */
@@ -427,7 +470,9 @@ export class RaceSteward {
     if (at && atCar && (hurt || v.punt)) {
       const seconds = vc?.out ? COLLISION_OUT_PENALTY_S : COLLISION_PENALTY_S;
       const reason: StewardReason = !hurt && v.punt ? 'punt' : 'collision';
-      incident.calls.push({ peer: at, kind: 'time_penalty', reason, seconds, ghostS: AT_FAULT_GHOST_S });
+      // The second such call ghosts the car for the rest of the race: it has shown it will hit people
+      const ghostS = atCar.collisionPenalties + 1 >= RACE_GHOST_FROM_PENALTIES ? RACE_GHOST_S : AT_FAULT_GHOST_S;
+      incident.calls.push({ peer: at, kind: 'time_penalty', reason, seconds, ghostS });
       if (atCar.collisionPenalties + 1 >= PENALTIES_TO_DQ) incident.calls.push({ peer: at, kind: 'dq', reason: 'incident_limit' });
     } else if (at && atCar && v.impactMs >= LOOK_AT_MS) {
       incident.calls.push({ peer: at, kind: 'warning', reason: 'contact' });

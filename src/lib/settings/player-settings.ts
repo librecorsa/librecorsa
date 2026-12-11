@@ -14,6 +14,7 @@ import {
 import { MUSIC_TRACK_IDS } from "@/lib/audio/music-catalog";
 import { DEFAULT_GT_LIKE_SETTINGS, parseGtLikeSettings, type GtLikeSettings } from "./gt-like-hud";
 import { RENDER_SCALE_FLOOR, UPSCALE_DEFAULT, UPSCALE_MODES, type UpscaleMode } from "@/lib/render/adaptive-quality";
+import { parseMaxVisibleCars, type MaxVisibleCarsSetting } from "@/lib/render/visible-cars";
 import { F1_WHEEL_SCREENS, type F1WheelScreenChoice } from "@/lib/render/simhub-dash/choices";
 import type { AssistPreset, CameraMode, CustomLiveryColors } from "@/types/f1";
 import {
@@ -30,10 +31,14 @@ import {
   PAD_PEDALS,
   samePedalSource,
   RESERVED_CODES,
+  DEFAULT_PAD_STEER_STICK,
+  PAD_STEER_STICKS,
+  pedalsOffSteerStick,
   type KeyBindings,
   type PadButtonBindings,
   type PadPedalSource,
   type PadPedalSources,
+  type PadSteerStick,
 } from "@/lib/input/bindings";
 import {
   DEFAULT_WHEEL_SETTINGS,
@@ -77,7 +82,7 @@ import { parseCameraNudges, type CameraNudges } from "@/lib/settings/camera-nudg
 import { AI_SKILL_DEFAULT } from "@/lib/sim/ai-tuning";
 import { DEFAULT_DEVICE_ASSIST_TUNING, sanitizeAssistTuning, type DeviceAssistTuning } from "@/lib/sim/steering-assist";
 import { DEFAULT_HUD_PRESET, parseHudPreset, type HudPreset } from "@/lib/settings/hud-layouts";
-import { parseHudParts, type HudParts } from "@/lib/settings/hud-parts";
+import { keepHiddenPhoneTyres, parseHudParts, type HudParts } from "@/lib/settings/hud-parts";
 import { parseTouchParts, type TouchParts } from "@/lib/settings/touch-parts";
 import { DEFAULT_GT_SIM_HUD, parseGtSimHud, type GtSimHudSettings } from "@/lib/settings/gt-sim-hud";
 import { DEFAULT_TINYPEDAL_HUD, parseTinyPedalHud, type TinyPedalHudSettings } from "@/lib/settings/tinypedal-hud";
@@ -242,6 +247,17 @@ export interface PadTuning extends DeviceAssistTuning, PadPedalTuning {
   freeLookRange: number;
   /** Stick up looks down */
   freeLookInvertY: boolean;
+  /**
+   * The phone's own tilt steers while the controller drives (a phone clamped in a telescopic pad: Razer Kishi,
+   * Backbone, GameSir), with the touch tilt's range, curve, dead zone, invert and straight ahead (`touch.tilt*`); the
+   * stick steers only until the phone sends a tilt reading
+   */
+  phoneTilt: boolean;
+  /**
+   * The stick that steers (#342): the left, or the right. The stick pedals sit on the other one (`pedalsOffSteerStick`),
+   * and looking around is off while the right stick steers
+   */
+  steerStick: PadSteerStick;
 }
 
 /** What the lightbar shows while driving: the revs (green to red, flashing at the shift), the driver colour, nothing */
@@ -339,6 +355,8 @@ export interface HudSettings {
   parts: HudParts;
   /** Rolling throttle / brake / steering trace */
   inputTrace: boolean;
+  /** In a replay: the followed car's speed, gear, place and inputs (the replay bar's HUD switch) */
+  replayHud: boolean;
   /** Live delta bar against the best lap */
   deltaBar: boolean;
   /** Card with sectors, corner speeds and the theoretical best after every lap */
@@ -432,7 +450,7 @@ export interface GraphicsSettings {
    * the floor the step-down always had (RENDER_SCALE_FLOOR, 60%)
    */
   autoQualityMinScale: AutoQualityMinScale;
-  /** Frames drawn per second at most: 0 = as many as the screen shows, 30 = every other frame of a 60 Hz screen */
+  /** Frames drawn per second at most: 0 = as many as the screen shows, or a cap (30, 60, 90, 120) */
   fpsCap: FpsCap;
   /** Keep the 1.5x pixel-ratio cap on Low instead of dropping to 1x ("Sharp Low") */
   sharpLow: boolean;
@@ -460,6 +478,39 @@ export interface GraphicsSettings {
    * (WebGPU's canvas has no such option). Off by default
    */
   lowLatencyCanvas: boolean;
+  /**
+   * Max visible cars: only this many other cars drawn, the nearest the camera, the rest still racing (render/visible-cars.ts).
+   * "auto" follows the preset (`autoMaxVisibleCars`: every car on High and Ultra, fewer on Medium and Low, fewer still
+   * on phones), so a preset change moves it; a number is the player's own and stays through preset changes
+   */
+  maxVisibleCars: MaxVisibleCarsSetting;
+  /**
+   * The car's own 3D mirrors (#323): its wing and interior mirrors and a dash's rear-view screen, live or plain dark
+   * glass. Off skips their rear-view render pass. null follows the preset (`carMirrorsOn`: off on Low, on above); the
+   * Mirrors switch stores a choice only where it differs from the preset's, so it stays put when the preset changes.
+   * The HUD's virtual mirror is its own setting (`hud.virtualMirror`)
+   */
+  carMirrors: boolean | null;
+}
+
+/** The car mirrors' default on a graphics preset: off on Low (a phone's frame time), on above */
+export const carMirrorsByPreset = (quality: GraphicsQuality): boolean => quality !== "low";
+
+/**
+ * Whether the car's own mirrors are live: the player's choice, else the preset's. In a headset they are the only rear
+ * view, so the Low default doesn't take them away there (a player's own Off still does)
+ */
+export function carMirrorsOn(graphics: Pick<GraphicsSettings, "quality" | "carMirrors">, inHeadset = false): boolean {
+  if (graphics.carMirrors !== null) return graphics.carMirrors;
+  return inHeadset || carMirrorsByPreset(graphics.quality);
+}
+
+/**
+ * `graphics` with the Mirrors switch at `on`: stored only where it differs from the preset's default (null follows
+ * the preset), so a Reset, or the preset's own value, goes back to following it
+ */
+export function withCarMirrors<G extends Pick<GraphicsSettings, "quality" | "carMirrors">>(graphics: G, on: boolean): G {
+  return { ...graphics, carMirrors: on === carMirrorsByPreset(graphics.quality) ? null : on };
 }
 
 /**
@@ -482,8 +533,8 @@ export interface CameraFeelSettings {
 
 export const DEFAULT_CAMERA_FEEL: CameraFeelSettings = { speedFov: 0, vignette: 0, radialBlur: 0, shake: 0, outside: false };
 
-export type FpsCap = 0 | 30;
-export const FPS_CAPS: readonly FpsCap[] = [0, 30];
+export type FpsCap = 0 | 30 | 60 | 90 | 120;
+export const FPS_CAPS: readonly FpsCap[] = [0, 30, 60, 90, 120];
 
 export type AutoQualityMinScale = 0.6 | 0.7 | 0.8 | 0.9 | 1;
 export const AUTO_QUALITY_MIN_SCALES: readonly AutoQualityMinScale[] = [0.6, 0.7, 0.8, 0.9, 1];
@@ -536,6 +587,11 @@ export interface TouchSettings {
   inset: number;
   /** How far the two clusters move up from the bottom, as a share of the room under the HUD (0..1) */
   lift: number;
+  /**
+   * How solid the steering, pedals and driving buttons are drawn (TOUCH_OPACITY_MIN..1, 1 = as drawn): fainter shows
+   * more of the track through them. They take a press the same at any opacity.
+   */
+  opacity: number;
   /** Clusters the player moved and resized in the layout editor, per orientation (touch-parts.ts): these stay put */
   parts: TouchParts;
 }
@@ -543,6 +599,8 @@ export interface TouchSettings {
 /** The touch controls' size range: small enough for a phone held close, big enough for a 13-inch tablet's thumbs */
 export const TOUCH_SIZE_MIN = 0.7;
 export const TOUCH_SIZE_MAX = 1.5;
+/** The faintest the touch controls go: still there to aim a thumb at */
+export const TOUCH_OPACITY_MIN = 0.2;
 /** Touch steering sensitivity range for the steering slider and on-screen wheel */
 export const TOUCH_STEER_SENSITIVITY_MIN = 0.5;
 export const TOUCH_STEER_SENSITIVITY_MAX = 2;
@@ -579,6 +637,8 @@ export const DEFAULT_PAD_TUNING: PadTuning = {
   freeLook: true,
   freeLookRange: 1,
   freeLookInvertY: false,
+  phoneTilt: false,
+  steerStick: DEFAULT_PAD_STEER_STICK,
   ...DEFAULT_DEVICE_ASSIST_TUNING,
 };
 
@@ -649,6 +709,7 @@ export const DEFAULT_HUD_SETTINGS: HudSettings = {
   scale: 1,
   parts: {},
   inputTrace: false,
+  replayHud: true,
   deltaBar: true,
   lapSummary: true,
   virtualMirror: "auto",
@@ -700,6 +761,8 @@ export const DEFAULT_GRAPHICS_SETTINGS: GraphicsSettings = {
   roadDetailBlur: false,
   displayTimePose: false,
   lowLatencyCanvas: false,
+  maxVisibleCars: "auto",
+  carMirrors: null,
 };
 
 /**
@@ -739,6 +802,7 @@ export const DEFAULT_TOUCH_SETTINGS: TouchSettings = {
   size: 1,
   inset: 0,
   lift: 0,
+  opacity: 1,
   parts: {},
 };
 
@@ -845,6 +909,12 @@ export const FFB_BELT_MIN_FORCE_V1_KEY = "bugesera.ffb_belt_min_v1";
  * except a save with the helmet cam on, which needs Natural and so was the player's own choice
  */
 export const HEAD_LOCKED_V1_KEY = "bugesera.head_locked_v1";
+/**
+ * Set once the Phone HUD's tyres started shown (8 Dec 2026, #288): an older save's tyres panel that was moved and then
+ * hidden again (kept with no `hidden`, as hidden was the default) is marked hidden once, so it stays hidden
+ * (hud-parts.ts `keepHiddenPhoneTyres`). One never touched shows.
+ */
+export const PHONE_TYRES_SHOWN_V1_KEY = "bugesera.phone_tyres_shown_v1";
 
 /** Driver's-eye vertical FOV range (a calculated single-screen FOV is often near 30°) */
 export const COCKPIT_FOV_MIN_DEG = 25;
@@ -1004,6 +1074,7 @@ function parseWheel(v: unknown): WheelSettings {
     throttle: parsePedal(v.throttle),
     brake: parsePedal(v.brake),
     clutch: parsePedal(v.clutch),
+    handbrake: parsePedal(v.handbrake),
     brakeGamma: num(v.brakeGamma, 0.5, 3, d.brakeGamma),
     steerDeadzone: num(v.steerDeadzone, 0, 0.2, d.steerDeadzone),
     steerSmoothingS: num(v.steerSmoothingS, 0, 0.2, d.steerSmoothingS),
@@ -1064,15 +1135,18 @@ function parsePedalSource(v: unknown): PadPedalSource | null | undefined {
 
 /**
  * Each pedal's saved source; a missing or broken one takes its default. A pedal with a source by default (the throttle,
- * the brake) cannot be saved off the controller: null there takes the default too
+ * the brake) cannot be saved off the controller: null there takes the default too. With the right stick steering
+ * (#342) no pedal stays on it: one there moves to the left stick (`pedalsOffSteerStick`); with the left steering the
+ * sources load as saved
  */
-function parsePedalSources(v: unknown): PadPedalSources {
-  const out = { ...DEFAULT_PAD_PEDAL_SOURCES };
+function parsePedalSources(v: unknown, steerStick: PadSteerStick): PadPedalSources {
+  let out = { ...DEFAULT_PAD_PEDAL_SOURCES };
   if (!isObj(v)) return out;
   for (const p of PAD_PEDALS) {
     const source = parsePedalSource(v[p]);
     if (source !== undefined && (source !== null || DEFAULT_PAD_PEDAL_SOURCES[p] === null)) out[p] = source;
   }
+  if (steerStick === "right") out = pedalsOffSteerStick(out, steerStick);
   // A clutch on the throttle's or the brake's own source would open the clutch with every press of that pedal
   if (out.clutch && (samePedalSource(out.clutch, out.throttle) || samePedalSource(out.clutch, out.brake))) out.clutch = null;
   return out;
@@ -1081,6 +1155,7 @@ function parsePedalSources(v: unknown): PadPedalSources {
 function parsePadTuning(v: unknown): PadTuning {
   const d = DEFAULT_PAD_TUNING;
   if (!isObj(v)) return structuredClone(d);
+  const steerStick = oneOf(v.steerStick, PAD_STEER_STICKS, d.steerStick);
   return {
     steeringRate: num(v.steeringRate, 0.1, 1.5, d.steeringRate),
     deadzone: num(v.deadzone, 0, 0.3, d.deadzone),
@@ -1089,13 +1164,15 @@ function parsePadTuning(v: unknown): PadTuning {
     throttleGamma: num(v.throttleGamma, 0.5, 3, d.throttleGamma),
     brakeGamma: num(v.brakeGamma, 0.5, 3, d.brakeGamma),
     // Saves from before pedal sources have none: the triggers, as they drove
-    pedalSources: parsePedalSources(v.pedalSources),
+    pedalSources: parsePedalSources(v.pedalSources, steerStick),
     stickPedalDeadzone: num(v.stickPedalDeadzone, 0, 0.3, d.stickPedalDeadzone),
     triggerRumble: bool(v.triggerRumble, d.triggerRumble),
     triggerSlipAlwaysOn: bool(v.triggerSlipAlwaysOn, d.triggerSlipAlwaysOn),
     freeLook: bool(v.freeLook, d.freeLook),
     freeLookRange: num(v.freeLookRange, FREE_LOOK_RANGE_MIN, FREE_LOOK_RANGE_MAX, d.freeLookRange),
     freeLookInvertY: bool(v.freeLookInvertY, d.freeLookInvertY),
+    phoneTilt: bool(v.phoneTilt, d.phoneTilt),
+    steerStick,
     ...sanitizeAssistTuning(v),
   };
 }
@@ -1159,6 +1236,7 @@ function parseHud(v: unknown): HudSettings {
     preset: parseHudPreset(v.preset),
     scale: num(v.scale, 0.75, 1.5, d.scale),
     inputTrace: bool(v.inputTrace, d.inputTrace),
+    replayHud: bool(v.replayHud, d.replayHud),
     deltaBar: bool(v.deltaBar, d.deltaBar),
     lapSummary: bool(v.lapSummary, d.lapSummary),
     virtualMirror: oneOf(v.virtualMirror, ["auto", "always", "off"] as const, d.virtualMirror),
@@ -1207,6 +1285,9 @@ function parseGraphics(v: unknown): GraphicsSettings {
     roadDetailBlur: bool(v.roadDetailBlur, d.roadDetailBlur),
     displayTimePose: bool(v.displayTimePose, d.displayTimePose),
     lowLatencyCanvas: bool(v.lowLatencyCanvas, d.lowLatencyCanvas),
+    maxVisibleCars: parseMaxVisibleCars(v.maxVisibleCars, d.maxVisibleCars),
+    // Saves from before the switch follow the preset
+    carMirrors: typeof v.carMirrors === "boolean" ? v.carMirrors : null,
   };
 }
 
@@ -1253,6 +1334,7 @@ function parseTouch(v: unknown): TouchSettings {
     size: num(v.size, TOUCH_SIZE_MIN, TOUCH_SIZE_MAX, d.size),
     inset: num(v.inset, 0, 1, d.inset),
     lift: num(v.lift, 0, 1, d.lift),
+    opacity: num(v.opacity, TOUCH_OPACITY_MIN, 1, d.opacity),
     parts: parseTouchParts(v.parts),
   };
 }
@@ -1416,6 +1498,7 @@ export function loadPlayerSettings(): PlayerSettings {
     const autoQualityV2 = localStorage.getItem(AUTO_QUALITY_ON_V2_KEY) === "1";
     const beltMinV1 = localStorage.getItem(FFB_BELT_MIN_FORCE_V1_KEY) === "1";
     const headLockedV1 = localStorage.getItem(HEAD_LOCKED_V1_KEY) === "1";
+    const tyresShownV1 = localStorage.getItem(PHONE_TYRES_SHOWN_V1_KEY) === "1";
     if (raw) {
       const json: unknown = JSON.parse(raw);
       rawProfile = isObj(json) ? json.profile : undefined;
@@ -1457,6 +1540,10 @@ export function loadPlayerSettings(): PlayerSettings {
           migrated = true;
         }
       }
+      if (!tyresShownV1 && isObj(json) && isObj(json.hud) && keepHiddenPhoneTyres(json.hud.parts)) {
+        settings = { ...settings, hud: { ...settings.hud, parts: parseHudParts(json.hud.parts) } };
+        migrated = true;
+      }
       // The reset is stored before the flag that says it was done (just the migrated field(s), the rest of the save as
       // it was): a load that no save follows must not stamp the flag over a save that still says true
       if (migrated) {
@@ -1469,6 +1556,7 @@ export function loadPlayerSettings(): PlayerSettings {
     if (!autoQualityV2) localStorage.setItem(AUTO_QUALITY_ON_V2_KEY, "1");
     if (!beltMinV1) localStorage.setItem(FFB_BELT_MIN_FORCE_V1_KEY, "1");
     if (!headLockedV1) localStorage.setItem(HEAD_LOCKED_V1_KEY, "1");
+    if (!tyresShownV1) localStorage.setItem(PHONE_TYRES_SHOWN_V1_KEY, "1");
   } catch {
     // Storage unavailable or corrupt JSON: defaults
   }
@@ -1510,6 +1598,7 @@ export function savePlayerSettings(settings: PlayerSettings) {
     localStorage.setItem(AUTO_QUALITY_ON_V2_KEY, "1");
     localStorage.setItem(FFB_BELT_MIN_FORCE_V1_KEY, "1");
     localStorage.setItem(HEAD_LOCKED_V1_KEY, "1");
+    localStorage.setItem(PHONE_TYRES_SHOWN_V1_KEY, "1");
   } catch {
     // Storage unavailable: the settings last for this session only
   }

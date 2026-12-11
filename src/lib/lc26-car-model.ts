@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { attachWheelBlur } from "@/lib/render/wheel-blur";
+import { attachWheelBlur, disposeWheelBlur } from "@/lib/render/wheel-blur";
 import { createGltfLoader } from "@/lib/render/gltf-loader";
 import { sharpenCarMaps } from "@/lib/render/ported-car-materials";
 import { assetProgress, type AssetTaskId } from "@/lib/loading/asset-progress";
@@ -684,7 +684,10 @@ export function attachLc26Model(
     ownRimMat?.dispose();
     for (const h of liveTyreHandles) h.dispose();
     bodyGroup.removeFromParent();
-    for (const c of corners) c.steer.removeFromParent();
+    for (const c of corners) {
+      c.steer.removeFromParent();
+      if (c.blur) disposeWheelBlur(c.blur);
+    }
   };
 
   return { bodyGroup, cameraAnchors, update, setTireCompound, setLivery, ensureShadowTwin, dispose };

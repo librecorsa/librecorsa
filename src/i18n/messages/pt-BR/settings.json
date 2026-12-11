@@ -328,7 +328,8 @@
     "freeLook": {
       "label": "Olhar com o analógico direito",
       "hint": "Vira sua cabeça nas câmeras internas; solte para olhar para frente",
-      "offStickPedals": "O analógico direito controla os pedais"
+      "offStickPedals": "O analógico direito controla os pedais",
+      "offSteerStick": "O analógico direito esterça"
     },
     "freeLookRange": {
       "label": "Alcance do olhar",
@@ -336,6 +337,15 @@
     },
     "freeLookInvertY": {
       "label": "Inverter cima e baixo"
+    },
+    "steerStick": {
+      "label": "Esterçar com",
+      "hintRight": "Olhar ao redor com o analógico direito fica desligado enquanto ele esterça",
+      "hintRightPedals": "Os pedais do analógico foram movidos para o analógico esquerdo. Olhar ao redor com o analógico direito fica desligado enquanto ele esterça",
+      "options": {
+        "left": "Analógico esquerdo",
+        "right": "Analógico direito"
+      }
     },
     "steerDeadzone": {
       "label": "Zona morta central"
@@ -361,7 +371,38 @@
       "off": "Os controles por toque estão desligados",
       "options": {
         "sliders": "Deslizantes",
+        "wheel": "Volante",
         "buttons": "Botões"
+      }
+    },
+    "touchPreset": {
+      "label": "Estilo de controle",
+      "options": {
+        "tiltAuto": "Inclinação, pedais auto",
+        "tilt": "Inclinação e pedais",
+        "sliders": "Deslizantes",
+        "wheel": "Volante",
+        "buttons": "Botões"
+      },
+      "details": {
+        "tiltAuto": "Incline para esterçar. O carro acelera e freia nas curvas; toque no freio para frear mais",
+        "tilt": "Incline para esterçar, com pedais de freio e acelerador",
+        "sliders": "Arraste para esterçar, com pedais de freio e acelerador",
+        "wheel": "Gire um volante na tela, com pedais de freio e acelerador",
+        "buttons": "Botões de esquerda, direita, freio e acelerador, com assistência de direção"
+      }
+    },
+    "touchAutoThrottle": {
+      "label": "Aceleração automática",
+      "hint": "O carro acelera sozinho. Qualquer freio alivia o acelerador"
+    },
+    "touchAutoBrake": {
+      "label": "Freio automático",
+      "hint": "O carro freia sozinho nas curvas. Baixo freia de leve e tarde, Alto freia totalmente",
+      "options": {
+        "off": "Desl.",
+        "low": "Baixo",
+        "high": "Alto"
       }
     },
     "tiltSteer": {
@@ -372,6 +413,10 @@
       "hint": "Quanto inclinar a tela para cada lado até o batente",
       "off": "Exige Inclinar para esterçar"
     },
+    "tiltLinearity": {
+      "label": "Curva de inclinação",
+      "hint": "Valores mais altos dão uma direção mais precisa perto da posição reta, mantendo o batente na sua amplitude de inclinação"
+    },
     "tiltDeadZoneDeg": {
       "label": "Zona morta da inclinação",
       "hint": "Quanto você inclina antes de o carro esterçar. Diminua se inclinações pequenas não fizerem nada."
@@ -379,6 +424,16 @@
     "tiltInvert": {
       "label": "Inverter inclinação",
       "hint": "Troca esquerda e direita"
+    },
+    "phoneTilt": {
+      "label": "Esterçar inclinando o celular",
+      "hint": "Para um celular preso em um controle como Razer Kishi ou Backbone: incline o controle para esterçar. Pedais e botões continuam no controle, e o analógico esquerdo deixa de esterçar"
+    },
+    "touchSteerSensitivity": {
+      "label": "Sensibilidade da direção",
+      "hint": "Valores mais altos chegam ao batente com menos movimento do polegar no deslizante ou no volante",
+      "offTilt": "Desligue Inclinar para esterçar para ajustar a direção por toque",
+      "offButtons": "Aplica-se ao estilo Deslizantes ou Volante"
     },
     "touchSize": {
       "label": "Tamanho",
@@ -391,6 +446,10 @@
     "touchLift": {
       "label": "Altura",
       "hint": "Sobe os controles na tela"
+    },
+    "touchOpacity": {
+      "label": "Opacidade",
+      "hint": "Mais baixa mostra mais da pista através dos controles. Eles continuam funcionando igual"
     },
     "ffbEnabled": {
       "label": "Force feedback"
@@ -497,7 +556,7 @@
       "hint": "Sem limite acompanha a taxa de atualização da sua tela. 30 fps reduz o aquecimento em celulares",
       "options": {
         "full": "Sem limite",
-        "fps30": "30 fps"
+        "fps": "{fps} fps"
       }
     },
     "autoQuality": {
@@ -515,6 +574,10 @@
     "driverBody": {
       "label": "Corpo do piloto",
       "hint": "Nas visões de dentro do carro. De fora, nos replays e na TV de pista, o piloto sempre aparece."
+    },
+    "carMirrors": {
+      "label": "Retrovisores",
+      "hint": "Os retrovisores do próprio carro. Desligado os desenha como vidro comum e economiza uma passagem de renderização, o que ajuda em celulares. O retrovisor do HUD tem configuração própria"
     },
     "hudScale": {
       "label": "Tamanho"
@@ -803,6 +866,16 @@
       "hint": "Envia os quadros à tela mais cedo no Chrome. Pode causar tearing. Vale a partir do carregamento do próximo circuito.",
       "offUltra": "Indisponível no Ultra"
     },
+    "maxVisibleCars": {
+      "label": "Máximo de carros visíveis",
+      "hint": "Apenas os carros mais próximos da câmera são desenhados. Os outros continuam correndo, e os carros ao seu redor sempre aparecem. Menos carros ajuda dispositivos mais lentos em corridas grandes.",
+      "options": {
+        "autoAll": "Auto (todos)",
+        "autoCount": "Auto ({count})",
+        "all": "Todos",
+        "count": "{count} carros"
+      }
+    },
     "gamepadEvents": {
       "label": "Eventos de entrada do controle",
       "hint": "Lê os controles pelos eventos de entrada do Chrome quando ele os tem (atrás de uma flag ou teste). Mesmos valores, às vezes mais recentes."
@@ -952,6 +1025,135 @@
         "label": "Painel do pit lane",
         "hint": "Só no pit lane."
       }
+    },
+    "tinyPedal": {
+      "list": {
+        "label": "Lista da corrida",
+        "hint": "Mostra os carros ao seu redor na pista (Relativo), a ordem da corrida (Classificação), ambas empilhadas ou nenhuma.",
+        "options": {
+          "relative": "Relativo",
+          "standings": "Classificação",
+          "both": "Ambas",
+          "off": "Desl."
+        }
+      },
+      "radarSize": {
+        "label": "Tamanho do radar",
+        "hint": "Diâmetro do radar de proximidade concêntrico do TinyPedal no centro da tela.",
+        "options": {
+          "small": "Pequeno",
+          "medium": "Médio",
+          "large": "Grande"
+        }
+      },
+      "session": {
+        "label": "Barra da sessão",
+        "hint": "Modo da sessão, relógio, contagem de voltas, posição e infrações de limites de pista."
+      },
+      "timing": {
+        "label": "Tempos e setores do treino",
+        "hint": "Tempos da sessão, melhor volta, última e atual, parciais de setor e histórico de voltas."
+      },
+      "deltabest": {
+        "label": "Barra Deltabest",
+        "hint": "Barra de delta ao vivo e tempo de volta estimado."
+      },
+      "flag": {
+        "label": "Barra de bandeiras",
+        "hint": "Limitador de velocidade do pit, bandeiras, VSC, pouco combustível e alertas de chegada."
+      },
+      "gear": {
+        "label": "Barra de marcha, velocidade e RPM",
+        "hint": "Marcha, velocidade, aviso de troca, RPM e barra de bateria."
+      },
+      "rpmLed": {
+        "label": "LEDs de troca de RPM",
+        "hint": "Faixa de luzes de troca de marcha acima da marcha e dos pedais."
+      },
+      "trailing": {
+        "label": "Gráfico de telemetria contínua",
+        "hint": "Traçado ao vivo de 5 segundos de pedais, FFB, travamento de roda e deslizamento."
+      },
+      "pedal": {
+        "label": "Barras de pedais e FFB",
+        "hint": "Barras de FFB, embreagem, freio e acelerador com níveis brutos e filtrados."
+      },
+      "steeringWheel": {
+        "label": "Volante",
+        "hint": "Volante giratório ao lado dos pedais."
+      },
+      "onboard": {
+        "label": "Eletrônica a bordo",
+        "hint": "TC, ABS, balanço de freio, migração, mapa do motor, ERS e aerodinâmica ativa."
+      },
+      "fuel": {
+        "label": "Calculadora de combustível",
+        "hint": "Combustível restante, consumo por volta, voltas estimadas e margem de pit stop."
+      },
+      "tyreTemp": {
+        "label": "Temperaturas dos pneus (I/M/O)",
+        "hint": "Temperaturas interna, central e externa dos pneus com o composto."
+      },
+      "tyreWear": {
+        "label": "Desgaste dos pneus",
+        "hint": "Banda restante de cada pneu."
+      },
+      "brakeTemp": {
+        "label": "Temperaturas dos freios",
+        "hint": "Temperatura dos discos de freio em cada roda."
+      },
+      "trackMap": {
+        "label": "Mapa da pista",
+        "hint": "Mapa do circuito com linha de largada, seu carro, o líder e retardatários."
+      },
+      "weather": {
+        "label": "Faixa de clima",
+        "hint": "Temperaturas do ar e da pista, chuva, umidade, relógio e faróis."
+      },
+      "radar": {
+        "label": "Radar de proximidade",
+        "hint": "Carros próximos e alertas de sobreposição lado a lado."
+      },
+      "damage": {
+        "label": "Diagrama de danos do carro",
+        "hint": "Estado da carroceria, suspensão e furos (exibido quando danificado)."
+      },
+      "frictionCircle": {
+        "label": "Círculo de atrito e força G",
+        "hint": "Gráfico de força G com pico de aderência e força G lateral e longitudinal ao vivo."
+      },
+      "tyrePressure": {
+        "label": "Pressões dos pneus",
+        "hint": "Pressões dos pneus ao vivo e quanto cada uma está longe da meta."
+      },
+      "brakePressure": {
+        "label": "Pressão dos freios",
+        "hint": "Pressão de freio por roda com alívio do ABS."
+      },
+      "electricMotor": {
+        "label": "Motor elétrico e bateria",
+        "hint": "Carga da bateria, liberação e regeneração do motor, potência total e modo ERS."
+      },
+      "steeringMeter": {
+        "label": "Medidor de ângulo de direção",
+        "hint": "Barra de direção com o ângulo das rodas dianteiras em graus."
+      },
+      "wheelTelemetry": {
+        "label": "Carga e deslizamento das rodas",
+        "hint": "Divisão de carga vertical e ângulo de deslizamento de cada roda."
+      },
+      "suspension": {
+        "label": "Altura do carro e rake",
+        "hint": "Altura do carro em milímetros e rake aerodinâmico."
+      },
+      "pitEstimate": {
+        "label": "Estimativa de pit stop",
+        "hint": "Chamada de box, tempo estimado de pit stop e próximo composto de pneu."
+      },
+      "navigation": {
+        "label": "Navegação de curvas",
+        "hint": "Setor atual, número e nome da curva e inclinação da pista."
+      }
     }
   },
   "driving": {
@@ -990,6 +1192,10 @@
       "edit": "Mover e redimensionar",
       "editHint": "Arraste os pedais, a direção e os botões de pilotagem para qualquer lugar da tela ao vivo.",
       "editButton": "Editar layout"
+    },
+    "drivingHelp": {
+      "title": "Ajuda de pilotagem",
+      "resetWhat": "a ajuda de pilotagem"
     }
   },
   "display": {
@@ -1070,6 +1276,12 @@
     },
     "gtSim": {
       "title": "Elementos do ACC-Like"
+    },
+    "tinyPedal": {
+      "title": "Widgets do TinyPedal",
+      "description": "Ative ou desative cada barra principal do TinyPedal de forma independente, ou escolha como a lista da corrida e o radar aparecem.",
+      "extraTitle": "TinyPedal · Telemetria e chassi",
+      "extraDescription": "Widgets opcionais de engenharia para força G, pressões dos pneus, carga das rodas, suspensão, potência híbrida e pit stops."
     }
   },
   "audio": {
@@ -1162,7 +1374,35 @@
       "saveAll": "Salvar tudo",
       "loadAllTitle": "Carregar este save?",
       "loadAllConfirm": "Carregar e reiniciar",
-      "loadAllBody": "Substitui as configurações, setups, pinturas, carreiras e histórico de corridas daqui pelos do arquivo, junto com a chave do piloto dele, e reinicia o jogo. Voltas e ghosts ficam."
+      "loadAllBody": "Substitui as configurações, setups, pinturas, carreiras e histórico de corridas daqui pelos do arquivo, junto com a chave do piloto dele, e reinicia o jogo. Voltas e ghosts ficam.",
+      "dataFolder": "Pasta de dados",
+      "dataFolderLabel": "Onde o LibreCorsa guarda seus dados",
+      "dataFolderHint": "{dir} ({size}). Seus saves, configurações e os circuitos e carros que você baixou ficam aqui.",
+      "dataFolderOpen": "Abrir",
+      "dataFolderChange": "Alterar",
+      "dataFolderFixed": "{dir}. Definida por --data onde o LibreCorsa é iniciado, então mude lá.",
+      "dataFolderLastError": "A última alteração não foi concluída: {error}",
+      "dataFolderFailed": "Não deu certo: {error}",
+      "dataFolderRestarting": "O LibreCorsa fecha o jogo agora, muda a pasta e abre o jogo de novo. Mover muitos dados pode levar alguns minutos.",
+      "dataFolderProfileHint": "Seu navegador guarda os saves do jogo na própria pasta, {dir}. Eles não se movem com a pasta de dados.",
+      "dataFolderPath": "Pasta",
+      "dataFolderPathHint": "Digite o caminho completo de uma pasta, como D:\\Games. Uma pasta LibreCorsa será criada dentro dela.",
+      "dataFolderCheck": "Verificar",
+      "dataFolderNew": "Nova pasta de dados",
+      "dataFolderMoveHint": "Mover copia {size} para lá e depois remove de {dir}. As ferramentas do conversor são baixadas novamente na próxima vez que você converter.",
+      "dataFolderMove": "Mover meus dados",
+      "dataFolderFresh": "Começar do zero lá",
+      "dataFolderUseThere": "Usar os dados de lá",
+      "dataFolderCancel": "Cancelar",
+      "dataProblemNotAbsolute": "Informe o caminho completo da pasta, como D:\\Games.",
+      "dataProblemSame": "Seus dados já estão nesta pasta.",
+      "dataProblemNested": "Escolha uma pasta fora daquela onde seus dados estão agora ({dir}).",
+      "dataProblemLauncher": "O LibreCorsa ou o sistema usa essa pasta para si mesmo. Escolha outra.",
+      "dataProblemNotFolder": "Já existe um arquivo com esse nome. Escolha outra pasta.",
+      "dataProblemNotWritable": "Não consigo gravar nessa pasta. Escolha outra ou verifique as permissões dela.",
+      "dataProblemHasData": "Essa pasta já contém dados do LibreCorsa. Use como está ou escolha uma pasta vazia para mover os seus.",
+      "dataProblemNotEmpty": "Essa pasta contém arquivos. Seus dados só podem ser movidos para uma pasta vazia ou nova, mas você pode começar do zero lá.",
+      "dataProblemNoSpace": "Essa unidade tem {free} livres, e seus dados ocupam {need}."
     }
   },
   "hudPicker": {

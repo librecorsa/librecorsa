@@ -13,7 +13,11 @@
  * - A restart costs a mulligan (none left: no restart); leaving before the flag asks for a mulligan or a retirement.
  * - A test day is practice on the next round's circuit (the first before the season starts) in the season's car, dry,
  *   at the round's time of day, with its own short show. Its target lap comes from a reference lap of the car there
- *   (sim/reference-lap.ts); each lap completed is kept on the season at once (its laps and the player's best).
+ *   (sim/reference-lap.ts); each lap completed is kept on the season at once (its laps, clean laps and the player's
+ *   best). Before round 1, on adaptive AI, the best clean lap against that target sets the field's skill.
+ * - Scoring version 2 and adaptive AI read the race as it runs (career/round-tally.ts: places by lap, clean laps,
+ *   incidents, the lowest realism level, lap times); after a round on adaptive AI the field's skill steps toward the
+ *   player's pace. The race summary shows the round's breakdown as it was stored, worked out before that step.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CarId } from "@/lib/cars/car-registry";
@@ -21,44 +25,52 @@ import { CARS } from "@/lib/cars/car-registry";
 import { carPhysics } from "@/lib/cars/f1-mod-physics";
 import { vehicleModelSpec } from "@/lib/cars/vehicle-models";
 import {
+  calibrateFromTestLaps,
+  careerRoundSetup,
+  driveBlockOf,
   EMPTY_SAVE,
-  endSeason,
   loadCareerSave,
   markRoundStarted,
   nextRound,
-  promotionPlaces,
   racePlan,
-  raceScore,
   roundConditions,
-  recordRound,
   recordTestDay,
-  retireFromRound,
+  seasonCalibration,
   seasonStandings,
   seasonTest,
   storeCareerSave,
   spendMulligan,
   testCircuit,
-  testTargetMs,
+  testTarget,
   withRun,
   type CareerRacePlan,
   type CareerRun,
   type CareerSave,
+  type DriveBlock,
+  type SeasonCalibration,
 } from "@/lib/career/career-state";
-import { seriesById, type CareerContent } from "@/lib/career/ladder";
+import { liveRoundPanel, type CareerLivePanel } from "@/lib/career/live-round";
+import { RoundTally } from "@/lib/career/round-tally";
+import type { CareerContent } from "@/lib/career/ladder";
 import { rivalAsDriver, rivalCode } from "@/lib/career/rivals";
 import type { ShowContext, ShowDriver, ShowTestDay } from "@/lib/show/show-context";
 import { ReferenceLap } from "@/lib/sim/reference-lap";
 import { SHOW_CUE_MARKERS } from "@/lib/audio/music-catalog";
 import type { DriveSession, SessionRace } from "@/lib/drive-session";
-import { startAiRace, type RaceSetup } from "@/lib/sim/race-setup";
+import { startAiRace } from "@/lib/sim/race-setup";
 import { getTrackInfo, LISTED_TRACKS, trackDefaultTimeOfDay } from "@/lib/track-registry";
 import type { TimeOfDayId, WeatherPresetId } from "@/lib/sim/weather";
 import { accountActions } from "@/lib/account/account-store";
 import type { PlayerSettings } from "@/lib/settings/player-settings";
-import type { PitTelemetry, RaceResultEntry, RaceStatus } from "@/types/f1";
+import type { SimRealism } from "@/lib/sim/sim-realism";
+import type { PitTelemetry, RaceStatus } from "@/types/f1";
 import type { CareerSummary } from "./career-screen-types";
+import { outcomeOf, recordCareerOutcome, retireCareerRound, retryCareerRound, retryOfferOf, type RetryBase, type RetryOffer } from "./career-record";
 
 type DriveMode = "race" | "test";
+
+/** A summary queued for the screen: the race just run (its round as stored, adaptive AI's step), a season's end */
+export type CareerDriveSummary = CareerSummary;
 
 /** A round or test day asked for from another circuit: driven once that circuit (`trackId`) has loaded */
 let pendingCareer: { runId: string; mode: DriveMode; trackId: string } | null = null;
@@ -72,11 +84,14 @@ let careerDrive: {
   mode: DriveMode;
   plan: CareerRacePlan | null;
   ownCar: CarId;
-  lapsLed: number;
-  lastLap: number;
+  /** The round's race as it runs: laps led, places by lap, lap times, the lowest realism (started over on a restart) */
+  tally: RoundTally;
   recorded: boolean;
-  /** A test day's: its circuit and car, the show told of it, and the reference lap its target comes from */
-  test: { trackId: string; car: CarId; show: ShowContext; ref: ReferenceLap; targetMs: number | null } | null;
+  /**
+   * A test day's: its circuit and car, the show told of it, the reference lap its target comes from, and the field's
+   * skill that target was worked out at (null until worked out in this drive: a target kept from before has none)
+   */
+  test: { trackId: string; car: CarId; show: ShowContext; ref: ReferenceLap; targetMs: number | null; targetSkill: number | null } | null;
 } | null = null;
 /**
  * Page time per frame the test day's reference lap is driven for (ms): more while its show holds the car (a road car's
@@ -84,7 +99,13 @@ let careerDrive: {
  */
 const TEST_REF_BUDGET_MS = 2;
 const TEST_REF_SHOW_BUDGET_MS = 6;
-let queuedSummaries: CareerSummary[] = [];
+let queuedSummaries: CareerDriveSummary[] = [];
+/**
+ * After a season's last round: the run before the season was filed, its Retry's start (career-record.ts), until the
+ * player advances or leaves. By career: a second career can be raced while the first one's race-done card still waits
+ */
+const retryBases = new Map<string, RetryBase>();
+const keepRetryBase = (runId: string, base: RetryBase | null) => void (base ? retryBases.set(runId, base) : retryBases.delete(runId));
 let queuedUnfinished: { runId: string; plan: CareerRacePlan } | null = null;
 
 export interface CareerDriveDeps {
@@ -97,6 +118,8 @@ export interface CareerDriveDeps {
   /** The session's race is the career round's AI race (not online, not practice) */
   raceIsAi: boolean;
   settingsRef: React.RefObject<PlayerSettings>;
+  /** The realism level in force (the settings' own): each change is noted on the round under way, a pause's too */
+  realism: SimRealism;
   carIdRef: React.RefObject<CarId>;
   changeCar: (car: CarId, opts?: { remember?: boolean }) => void;
   startSession: (race: SessionRace) => void;
@@ -116,7 +139,9 @@ export function useCareerDrive(d: CareerDriveDeps) {
   const saveRef = useRef(save);
   saveRef.current = save;
   const [open, setOpen] = useState(careerScreenResume);
-  const [summaries, setSummaries] = useState<CareerSummary[]>(queuedSummaries);
+  const [summaries, setSummaries] = useState<CareerDriveSummary[]>(queuedSummaries);
+  /** Why the last round or test day asked for could not be driven (the screens say so); null once one is */
+  const [driveRefused, setDriveRefused] = useState<(DriveBlock & { runId: string }) | null>(null);
   const [unfinished, setUnfinished] = useState(queuedUnfinished);
   const [driving, setDriving] = useState(careerDrive !== null);
   /** The round being driven has its result: no restart (a mulligan) for it any more */
@@ -166,7 +191,7 @@ export function useCareerDrive(d: CareerDriveDeps) {
     accountActions.pushSoon();
   }, []);
 
-  const pushSummaries = useCallback((more: CareerSummary[]) => {
+  const pushSummaries = useCallback((more: CareerDriveSummary[]) => {
     queuedSummaries = [...queuedSummaries, ...more];
     setSummaries(queuedSummaries);
   }, []);
@@ -174,63 +199,27 @@ export function useCareerDrive(d: CareerDriveDeps) {
   const runOf = (id: string): CareerRun | undefined => saveRef.current.runs.find((r) => r.id === id);
   const lapLength = (id: string) => getTrackInfo(id).lengthM;
 
-  /** Record the round being raced from the race's classification */
+  /** Record the round being raced from the race's classification (and what the round's tally saw of it) */
   const record = useCallback(
-    (results: readonly RaceResultEntry[]) => {
+    (race: RaceStatus) => {
       const drive = careerDrive;
       if (!drive || drive.mode !== "race" || drive.recorded || !drive.plan) return;
       const run = runOf(drive.runId);
       if (!run?.season) return;
-      const plan = drive.plan;
-      const before = seasonStandings(run.season);
-      let next = recordRound(run, plan, {
-        results: results.map((r) => ({
-          code: r.driverCode,
-          isPlayer: r.isPlayer,
-          position: r.position,
-          dnf: r.dnf,
-          dq: r.dq,
-          gridPosition: r.gridPosition,
-          lapsCompleted: r.lapsCompleted,
-          bestLapMs: r.bestLapMs,
-          penaltyS: r.penaltyS,
-        })),
-        laps: plan.laps,
-        lapsLed: drive.lapsLed,
-      });
+      // The race's numbers for version 2 and adaptive AI: the page's track-limits verdicts by lap, the status's calls
+      const session = d.session;
+      const field = session?.race.kind === "ai" ? session.race.field : null;
+      const tally = drive.tally.result(race, session?.raceLapMarks() ?? { strikes: [], offs: [] }, field?.qualifying?.refBase);
+      const done = recordCareerOutcome(run, drive.plan, outcomeOf(drive.plan, race, tally, d.settingsRef.current.realism), tally.pace, content);
       drive.recorded = true;
       setRoundRecorded(true);
-      const season = next.season;
-      const result = season?.rounds[plan.roundIndex];
-      if (!season || !result) return;
-      const series = seriesById(season.seriesId)!;
-      const more: CareerSummary[] = [
-        {
-          kind: "race",
-          runId: run.id,
-          seriesId: season.seriesId,
-          roundIndex: plan.roundIndex,
-          rounds: season.rounds.length,
-          result,
-          parts: raceScore(result, season.race.gridSize, season.race),
-          before,
-          after: seasonStandings(season),
-          promotion: promotionPlaces(series, season.race.gridSize),
-        },
-      ];
-      if (nextRound(season) === null) {
-        const end = endSeason(next, content);
-        if (end) {
-          next = end.run;
-          const { run: _run, ...rest } = end;
-          void _run;
-          more.push({ kind: "season", runId: run.id, end: rest });
-        }
-      }
-      commit(withRun(saveRef.current, next));
-      pushSummaries(more);
+      if (!done) return;
+      commit(withRun(saveRef.current, done.run));
+      keepRetryBase(run.id, done.retryBase);
+      pushSummaries(done.summaries);
     },
-    [commit, content, pushSummaries]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [commit, content, pushSummaries, d.session]
   );
 
   /** The round or test day on the circuit now loaded */
@@ -240,6 +229,15 @@ export function useCareerDrive(d: CareerDriveDeps) {
       const run = runOf(runId);
       const season = run?.season;
       if (!session || !run || !season) return;
+      // A season saved by a build with a car this one lacks is never driven (another car would stand in for it): the
+      // career screen comes back and says why
+      const blocked = driveBlockOf(run, content);
+      if (blocked) {
+        setDriveRefused({ ...blocked, runId });
+        careerScreenResume = true;
+        setOpen(true);
+        return;
+      }
       const profile = d.settingsRef.current.profile;
       const plan = mode === "race" ? racePlan(run, lapLength, profile.code) : null;
       if (mode === "race" && (!plan || plan.trackId !== d.trackId)) return;
@@ -262,15 +260,16 @@ export function useCareerDrive(d: CareerDriveDeps) {
       if (testAt && conditions) {
         const ref = new ReferenceLap(season.settings.car);
         // Until its reference lap is driven, the target this test day had before (the field may have changed since)
-        const targetMs =
-          ref.lapMs !== null
-            ? testTargetMs(run, ref.lapMs, ref.base)
-            : (seasonTest(season, testAt.trackId, season.settings.car)?.targetMs ?? null);
+        const now = ref.lapMs !== null ? testTarget(run, ref.lapMs, ref.base) : null;
+        const targetMs = now ? now.ms : (seasonTest(season, testAt.trackId, season.settings.car)?.targetMs ?? null);
         const show = testShowContextOf(run, testAt.roundIndex, season.settings.car, targetMs, profile, conditions);
-        test = { trackId: testAt.trackId, car: season.settings.car, show, ref, targetMs };
+        test = { trackId: testAt.trackId, car: season.settings.car, show, ref, targetMs, targetSkill: now?.skill ?? null };
       }
       session.preRaceShow.arm(plan && conditions ? showContextOf(run, plan, profile, conditions) : (test?.show ?? null), SHOW_CUE_MARKERS);
-      careerDrive = { runId, mode, plan, ownCar, lapsLed: 0, lastLap: 0, recorded: false, test };
+      careerDrive = { runId, mode, plan, ownCar, tally: new RoundTally(), recorded: false, test };
+      // The round's realism from the start of its qualifying (the grid is won there)
+      if (plan) careerDrive.tally.noteRealism(d.settingsRef.current.realism);
+      setDriveRefused(null);
       setDriving(true);
       setRoundRecorded(false);
       // Saved as under way: leaving it without a result later is settled, not forgotten
@@ -281,20 +280,7 @@ export function useCareerDrive(d: CareerDriveDeps) {
         d.setLaunchHint(true);
         return;
       }
-      const setup: RaceSetup = {
-        ...d.settingsRef.current.race,
-        laps: plan.laps,
-        opponents: plan.drivers.length,
-        grid: "back",
-        aiGrid: "qualifying",
-        damage: plan.damage,
-        startMode: "standing",
-        aggression: "normal",
-        rulePreset: "auto",
-        trackLimits: "auto",
-        qualifying: plan.qualifying,
-        pitStops: plan.pitStops,
-      };
+      const setup = careerRoundSetup(d.settingsRef.current.race, plan);
       const drivers = plan.drivers.map((x) => rivalAsDriver(run.rivals.find((r) => r.id === x.id)!, profile.code));
       session.setRaceOverride({
         setup,
@@ -308,10 +294,10 @@ export function useCareerDrive(d: CareerDriveDeps) {
           const now = runOf(cur.runId);
           const used = now ? spendMulligan(now) : null;
           if (!used) return false;
-          // Under way again from the lights
+          // Under way again from the lights (the mulligan counted on the round: version 2 takes it off its multiplier)
           commit(withRun(saveRef.current, markRoundStarted(used, plan.roundIndex)));
-          cur.lapsLed = 0;
-          cur.lastLap = 0;
+          // The race's numbers start over; qualifying's grid stands, and the realism level noted since it began
+          cur.tally = RoundTally.restartedFrom(cur.tally);
           return true;
         },
       });
@@ -324,7 +310,7 @@ export function useCareerDrive(d: CareerDriveDeps) {
       d.setLaunchHint(true);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [d.session, d.trackId, d.startSession, d.changeCar, commit]
+    [d.session, d.trackId, d.startSession, d.changeCar, commit, content]
   );
 
   /** Race the next round: on its circuit (loaded first when it is another) */
@@ -332,6 +318,9 @@ export function useCareerDrive(d: CareerDriveDeps) {
     (runId: string) => {
       const run = runOf(runId);
       if (!run) return;
+      // Not drivable on this build: said on the career screen, no circuit loaded for it
+      const blocked = driveBlockOf(run, content);
+      if (blocked) return setDriveRefused({ ...blocked, runId });
       const plan = racePlan(run, lapLength, d.settingsRef.current.profile.code);
       if (!plan) return;
       if (plan.trackId !== d.trackId) {
@@ -344,13 +333,16 @@ export function useCareerDrive(d: CareerDriveDeps) {
       d.whenCircuitReady(() => drive(runId, "race"));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [d.trackId, d.onSelectTrack, d.whenCircuitReady, drive]
+    [d.trackId, d.onSelectTrack, d.whenCircuitReady, drive, content]
   );
 
   /** A test day: practice on the next round's circuit (the first before the season starts) in the season's car */
   const testDay = useCallback(
     (runId: string) => {
-      const season = runOf(runId)?.season;
+      const run = runOf(runId);
+      const blocked = run ? driveBlockOf(run, content) : null;
+      if (blocked) return setDriveRefused({ ...blocked, runId });
+      const season = run?.season;
       const circuit = season ? testCircuit(season)?.trackId : undefined;
       if (!circuit) return;
       if (circuit !== d.trackId) {
@@ -363,7 +355,7 @@ export function useCareerDrive(d: CareerDriveDeps) {
       d.whenCircuitReady(() => drive(runId, "test"));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [d.trackId, d.onSelectTrack, d.whenCircuitReady, drive]
+    [d.trackId, d.onSelectTrack, d.whenCircuitReady, drive, content]
   );
 
   // The round asked for from another circuit, once that circuit has loaded
@@ -382,6 +374,20 @@ export function useCareerDrive(d: CareerDriveDeps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [d.assetsReady, d.session, drive]);
 
+  /**
+   * Adaptive AI from the test day under way, before round 1: its best clean lap against the target worked out in this
+   * drive (its skill and reference known: a target kept from an earlier drive has neither)
+   */
+  const calibrateTest = useCallback(() => {
+    const cur = careerDrive;
+    const test = cur?.mode === "test" ? cur.test : null;
+    const run = cur ? runOf(cur.runId) : undefined;
+    if (!test || !run || test.targetMs === null || test.targetSkill === null) return;
+    const next = calibrateFromTestLaps(run, { trackId: test.trackId, car: test.car, targetMs: test.targetMs, targetSkill: test.targetSkill, refBase: test.ref.base });
+    if (next !== run) commit(withRun(saveRef.current, next));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [commit]);
+
   // A test day's target: its reference lap driven a slice per frame until known (the show told of it then)
   useEffect(() => {
     const session = d.session;
@@ -394,11 +400,15 @@ export function useCareerDrive(d: CareerDriveDeps) {
       raf = requestAnimationFrame(tick);
       if (!test.ref.step(session.preRaceShow.playing ? TEST_REF_SHOW_BUDGET_MS : TEST_REF_BUDGET_MS)) return;
       const run = runOf(cur.runId);
-      const targetMs = run && test.ref.lapMs !== null ? testTargetMs(run, test.ref.lapMs, test.ref.base) : null;
-      if (targetMs === null) return;
+      const target = run && test.ref.lapMs !== null ? testTarget(run, test.ref.lapMs, test.ref.base) : null;
+      if (target === null) return;
+      const targetMs = target.ms;
       test.targetMs = targetMs;
+      test.targetSkill = target.skill;
       test.show = { ...test.show, test: { ...test.show.test!, targetMs } };
       session.preRaceShow.arm(test.show);
+      // A clean lap already set this season here: the field's skill from it now
+      calibrateTest();
     };
     tick();
     return () => cancelAnimationFrame(raf);
@@ -418,12 +428,38 @@ export function useCareerDrive(d: CareerDriveDeps) {
       commit(
         withRun(
           saveRef.current,
-          recordTestDay(run, { trackId: test.trackId, car: test.car, laps: 1, bestMs: own ? lap.lapTimeMs : null, targetMs: test.targetMs })
+          recordTestDay(run, { trackId: test.trackId, car: test.car, laps: 1, bestMs: own ? lap.lapTimeMs : null, targetMs: test.targetMs, cleanLaps: own ? 1 : 0 })
         )
       );
+      if (own) calibrateTest();
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [d.session, commit]);
+  }, [d.session, commit, calibrateTest]);
+
+  // The round's tally reads every race status the session gives (a few a second): the page's own `race` is republished
+  // only when the race's phase or classification changes, so it would miss the laps between them. The realism level is
+  // noted at each update from the start of qualifying (a practice session until the race), not only in the race
+  useEffect(() => {
+    const session = d.session;
+    if (!session) return;
+    let last: RaceStatus | undefined;
+    return session.subscribeTelemetry(() => {
+      const cur = careerDrive;
+      if (!cur || cur.mode !== "race" || cur.recorded) return;
+      const status = session.race.kind === "ai" ? session.getTelemetry().race : undefined;
+      const fresh = status && status !== last ? status : undefined;
+      if (fresh) last = fresh;
+      cur.tally.update(fresh, d.settingsRef.current.realism, cur.plan?.laps ?? 0);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [d.session]);
+
+  // A change of realism (in the pause menu, where no update may come before it is changed back): noted on the round
+  const realism = d.realism;
+  useEffect(() => {
+    const cur = careerDrive;
+    if (cur?.mode === "race" && !cur.recorded) cur.tally.noteRealism(realism);
+  }, [realism]);
 
   // On the way: laps led, and the result once the classification closes
   const race = d.race;
@@ -432,23 +468,16 @@ export function useCareerDrive(d: CareerDriveDeps) {
   useEffect(() => {
     const cur = careerDrive;
     if (!cur || cur.mode !== "race" || cur.recorded || !race || !raceIsAi) return;
-    // A lap is led when the player is in front as it ends: at each new lap, and at the flag for the last one
-    if (race.phase === "racing" && race.lap > cur.lastLap) {
-      if (cur.lastLap > 0 && race.position === 1) cur.lapsLed++;
-      cur.lastLap = race.lap;
-    }
-    const total = race.totalLaps ?? cur.plan?.laps ?? 0;
-    if (race.phase === "finished" && cur.lastLap > 0 && cur.lastLap <= total && race.results?.some((r) => r.isPlayer)) {
-      if (race.position === 1) cur.lapsLed++;
-      cur.lastLap = total + 1;
-    }
+    // Laps led, places at each lap's end, lap times, the realism level in force (career/round-tally.ts)
+    cur.tally.observe(race, d.settingsRef.current.realism, cur.plan?.laps ?? 0);
     if (!(race.phase === "finished" && race.resultsFinal)) return;
     const me = race.results?.find((r) => r.isPlayer);
     if (!me || !race.results) return;
     // A required stop not made is +30 s at the flag: recorded only once race control has added it
     const missed = pit ? pit.stopsRequired - pit.stopsMade : 0;
     if (missed > 0 && (me.penaltyS ?? 0) < 30 * missed) return;
-    record(race.results);
+    record(race);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [race, pit, raceIsAi, record]);
 
   /** The car and the race's terms back to the player's own */
@@ -470,7 +499,7 @@ export function useCareerDrive(d: CareerDriveDeps) {
   const backToCareer = useCallback(() => {
     const cur = careerDrive;
     if (cur?.mode === "race" && !cur.recorded && cur.plan) {
-      if (raceIsAi && race?.phase === "finished" && race.results?.some((r) => r.isPlayer)) record(race.results);
+      if (raceIsAi && race?.phase === "finished" && race.results?.some((r) => r.isPlayer)) record(race);
       else {
         queuedUnfinished = { runId: cur.runId, plan: cur.plan };
         setUnfinished(queuedUnfinished);
@@ -492,54 +521,54 @@ export function useCareerDrive(d: CareerDriveDeps) {
       const run = runOf(u.runId);
       if (!run) return;
       if (mulligan) {
+        // (counted on the round: version 2 takes it off the round's multiplier when it is raced)
         const used = spendMulligan(run);
         if (used) return commit(withRun(saveRef.current, used));
       }
-      const before = run.season ? seasonStandings(run.season) : [];
-      let next = retireFromRound(run, u.plan);
-      const more: CareerSummary[] = [];
-      const season = next.season;
-      const result = season?.rounds[u.plan.roundIndex];
-      if (season && result) {
-        const series = seriesById(season.seriesId)!;
-        more.push({
-          kind: "race",
-          runId: run.id,
-          seriesId: season.seriesId,
-          roundIndex: u.plan.roundIndex,
-          rounds: season.rounds.length,
-          result,
-          parts: raceScore(result, season.race.gridSize, season.race),
-          before,
-          after: seasonStandings(season),
-          promotion: promotionPlaces(series, season.race.gridSize),
-        });
-        if (nextRound(season) === null) {
-          const end = endSeason(next, content);
-          if (end) {
-            next = end.run;
-            const { run: _run, ...rest } = end;
-            void _run;
-            more.push({ kind: "season", runId: run.id, end: rest });
-          }
-        }
-      }
-      commit(withRun(saveRef.current, next));
-      pushSummaries(more);
+      const done = retireCareerRound(run, u.plan, content);
+      if (!done) return;
+      commit(withRun(saveRef.current, done.run));
+      keepRetryBase(run.id, done.retryBase);
+      pushSummaries(done.summaries);
     },
     [commit, content, pushSummaries]
   );
 
   const closeSummary = useCallback(() => {
+    // Advancing past the race just run: its Retry is gone
+    if (queuedSummaries[0]?.kind === "race") retryBases.delete(queuedSummaries[0].runId);
     queuedSummaries = queuedSummaries.slice(1);
     setSummaries(queuedSummaries);
   }, []);
+
+  /** The race-done card's Retry: the round just run raced again on a mulligan (scoring version 2; career-record.ts) */
+  const retryOffer = useMemo<RetryOffer | null>(() => {
+    const top = summaries[0];
+    return top?.kind === "race" ? retryOfferOf(top, save.runs.find((r) => r.id === top.runId), retryBases.get(top.runId) ?? null) : null;
+  }, [summaries, save]);
+  const retryRoundNow = useCallback(
+    (runId: string) => {
+      const top = queuedSummaries[0];
+      if (top?.kind !== "race" || top.runId !== runId) return;
+      const next = retryCareerRound(top, runOf(runId), retryBases.get(runId) ?? null);
+      if (!next) return;
+      retryBases.delete(runId);
+      // The round's summaries go (the race's, and the season's end its last round filed)
+      queuedSummaries = queuedSummaries.filter((x) => x.runId !== runId);
+      setSummaries(queuedSummaries);
+      commit(withRun(saveRef.current, next));
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [commit]
+  );
 
   const openScreen = useCallback(() => {
     careerScreenResume = true;
     setOpen(true);
   }, []);
   const closeScreen = useCallback(() => {
+    // Leaving the screen: a season's last round can no longer be raced again
+    retryBases.clear();
     careerScreenResume = false;
     setOpen(false);
   }, []);
@@ -561,6 +590,61 @@ export function useCareerDrive(d: CareerDriveDeps) {
     return { seriesId: season.seriesId, round: season.started && next !== null ? next + 1 : null, rounds: season.settings.circuits.length };
   }, [save]);
 
+  /** Where the active career's adaptive AI stands (the screens' calibration state and the field's skill) */
+  const calibration = useMemo<SeasonCalibration | null>(() => {
+    const season = save.runs.find((r) => r.id === save.activeId)?.season;
+    return season ? seasonCalibration(season) : null;
+  }, [save]);
+  const calibrationOf = useCallback((runId: string): SeasonCalibration | null => {
+    const season = saveRef.current.runs.find((r) => r.id === runId)?.season;
+    return season ? seasonCalibration(season) : null;
+  }, []);
+  /** Why a career can't be driven on this build (null: it can), for the screens to say before offering a drive */
+  const cannotDrive = useCallback((runId: string): DriveBlock | null => {
+    const run = saveRef.current.runs.find((r) => r.id === runId);
+    return run ? driveBlockOf(run, content) : null;
+  }, [content]);
+  const clearDriveRefused = useCallback(() => setDriveRefused(null), []);
+
+  // The pause menu's career panel: the round as it stands (only while its race is under way)
+  const racingRound = driving && careerDrive?.mode === "race" && !roundRecorded;
+  const livePanel = useMemo<CareerLivePanel | null>(() => {
+    const cur = careerDrive;
+    if (!racingRound || !cur?.plan || !race || !raceIsAi || race.phase === "lights") return null;
+    const run = save.runs.find((r) => r.id === cur.runId);
+    if (!run?.season) return null;
+    const me = race.standings.find((r) => r.isPlayer);
+    const marks = d.session?.raceLapMarks() ?? { strikes: [], offs: [] };
+    const so = cur.tally.live(race, marks);
+    const quali = race.qualifying?.findIndex((q) => q.isPlayer) ?? -1;
+    const best = Math.min(...race.standings.map((r) => r.bestLapMs ?? Infinity));
+    return liveRoundPanel(run, cur.plan, {
+      order: race.standings.map((r) => ({ code: r.driverCode, isPlayer: r.isPlayer, out: Boolean(r.retired || r.dq) })),
+      // Without qualifying the career's grid is the back of it
+      grid: quali >= 0 ? quali + 1 : race.qualifying ? null : run.season.race.gridSize,
+      position: race.position,
+      laps: race.totalLaps ?? cur.plan.laps,
+      lapsDone: so.lapsDone,
+      lapsLed: so.lapsLed,
+      fastestLap: Boolean(me?.bestLapMs && me.bestLapMs <= best),
+      penaltyS: me?.penaltyS ?? 0,
+      stopsRequired: pit?.stopsRequired ?? cur.plan.pitStops,
+      stopsMade: pit?.stopsMade ?? 0,
+      cleanLaps: so.cleanLaps,
+      incidents: so.incidents,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [racingRound, race, pit, raceIsAi, save, d.session]);
+
+  // The test day's chip: adaptive AI's calibration state, while a test day on it is driven
+  const testChip = useMemo(() => {
+    const cur = careerDrive;
+    if (!driving || cur?.mode !== "test") return null;
+    const season = save.runs.find((r) => r.id === cur.runId)?.season;
+    const cal = season ? seasonCalibration(season) : null;
+    return cal?.adaptive ? cal.state : null;
+  }, [driving, save]);
+
   return {
     save,
     commit,
@@ -574,6 +658,9 @@ export function useCareerDrive(d: CareerDriveDeps) {
     closeScreen,
     summaries,
     closeSummary,
+    /** The race-done card's Retry (null: not offered) and the retry itself */
+    retryOffer,
+    retryRound: retryRoundNow,
     unfinished: unfinished ? { runId: unfinished.runId } : null,
     resolveUnfinished,
     raceNext,
@@ -584,6 +671,20 @@ export function useCareerDrive(d: CareerDriveDeps) {
     racing: driving && careerDrive?.mode === "race",
     /** Leaving the car while driving for the career: back to its screen */
     backToCareer,
+    // ---- Career v2
+    /** The active career's adaptive AI: on or off, the field's skill, its fixed level, the calibration state */
+    calibration,
+    /** The same for any career (by id) */
+    calibrationOf,
+    /** Why a career can't be driven on this build (its car is not in it); null when it can */
+    cannotDrive,
+    /** The last round or test day asked for that could not be driven, and why (shown until `clearDriveRefused` or a drive) */
+    driveRefused,
+    clearDriveRefused,
+    /** The pause menu's career panel for the round under way (null outside its race) */
+    livePanel,
+    /** A test day on adaptive AI: the calibration chip's state (null otherwise) */
+    testChip,
   };
 }
 

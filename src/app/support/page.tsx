@@ -45,13 +45,13 @@ export default function SupportPage() {
       <article className="flex max-w-[68ch] flex-col gap-5">
         <h1 className="lc-h1 text-balance">Thanks for driving</h1>
         <p className={READ}>
-          I’m Alp. I make LibreCorsa on my own, as a side project, and it’s free for everyone, with no ads.
+          I’m Alp. I build LibreCorsa solo as a side project. It’s free for everyone, with no ads.
         </p>
         <OutsideStore>
           <p className={READ}>
-            The servers behind everything online cost money every month: the lap time boards, multiplayer races, accounts,
-            and the downloads for every circuit and car, and the game has grown a lot. If you play often, monthly
-            support is what keeps it going.
+            Running the servers for leaderboards, multiplayer races, accounts, and car and circuit downloads costs money
+            every month, especially as the player base grows. If you race regularly, monthly support is the best way to
+            keep it running.
           </p>
           <SupportGoal />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-3 pt-1">
@@ -59,8 +59,8 @@ export default function SupportPage() {
             <DonateButton variant="secondary" placement="support-page" />
           </div>
           <p className="lc-hint m-0 text-[14px]">
-            Payments go through Buy Me a Coffee. Support is voluntary, monthly support can be cancelled anytime in your
-            Buy Me a Coffee account, and for refund questions you can email{" "}
+            Payments are handled by Buy Me a Coffee. Support is voluntary, monthly memberships can be cancelled anytime
+            from your Buy Me a Coffee account, and refund questions can be sent to{" "}
             <a href={`mailto:${CONTACT_EMAIL}`} className={TEXT_LINK}>
               {CONTACT_EMAIL}
             </a>
@@ -72,10 +72,10 @@ export default function SupportPage() {
           </p>
         </OutsideStore>
         <p className={READ}>
-          The game also wouldn’t be possible without the modders. Most of the circuits and cars here are their work, shared
-          so I could bring it to the browser. If you enjoy a circuit or a car, you can support the person who made it too.{" "}
+          LibreCorsa also relies on the modders behind most of its circuits and cars. If you enjoy a track or car,
+          consider supporting its creator directly.{" "}
           <a href="#modders" className={TEXT_LINK}>
-            Their names are below.
+            They’re listed below.
           </a>
         </p>
         <p className="lc-body m-0 pt-2 text-[16px] text-lc-slate">Alp</p>
@@ -89,7 +89,7 @@ export default function SupportPage() {
 
       <SiteSection id="modders" title="The modders">
         <OutsideStore>
-          <p className={READ}>Each button goes straight to the modder’s own page. Nothing goes through me.</p>
+          <p className={READ}>Every button goes straight to the modder’s own page. Nothing passes through me.</p>
         </OutsideStore>
         <div className="flex flex-col gap-10 pt-2">
           {GROUPS.map((g) => {

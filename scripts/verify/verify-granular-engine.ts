@@ -4,7 +4,8 @@
  *
  * 1. A synthetic sweep (a cycle-locked waveform whose revs rise over 8 s): held revs come out at their exact pitch
  *    with no click where the heads cross, wandering through the recording rather than looping it; revs that follow
- *    the recording play it on with hardly a jump; revs outside the recording still sound at their pitch.
+ *    the recording play it on with hardly a jump; revs outside the recording still sound at their pitch. With
+ *    `lockstep` a silent layer's head turns with the playing one's.
  * 2. The LC26's hosted Red Bull Ford bank (when this copy has it, and ffmpeg): its sweeps decode to the lengths their
  *    cycle positions are counted in, cover the car's revs, and play at the firing pitch with both microphones in both
  *    views.
@@ -39,6 +40,7 @@ interface Player {
   n: number;
   a: number;
   b: number;
+  phase: number;
   pick(r: number, not: number): number;
 }
 interface Processor {
@@ -240,6 +242,26 @@ for (const rpm of [5200, 9000, 12500]) {
   check("the layer weights set each view's level", Math.abs(rmsOf(views.ext) / rmsOf(views.int) - 0.5) < 0.01);
   const silent = render([{ ...synthTrack, layer: "off" }], () => 9000, SR, { onExt: 1, onInt: 1 });
   check("an overrun sweep stays out of the on-load weights", rmsOf(silent.ext) === 0 && rmsOf(silent.int) === 0);
+}
+{
+  // Lockstep: the on-load head turns with the overrun one while silent, so when the throttle opens they read the same
+  // point of the turn; without it the silent head has not started
+  const pair = (lockstep: boolean) => {
+    const proc = new GranularProcessor({
+      processorOptions: { tracks: [synthTrack, { ...synthTrack, layer: "off" }], options: { ...DEFAULT_GRANULAR_OPTIONS, lockstep } },
+    });
+    const rpm = new Float32Array(BLOCK);
+    const closed = { onExt: Float32Array.of(0), offExt: Float32Array.of(1), onInt: Float32Array.of(0), offInt: Float32Array.of(0) };
+    for (let s = 0; s < SR; s += BLOCK) {
+      for (let k = 0; k < BLOCK; k++) rpm[k] = 6000 + (3000 * (s + k)) / SR;
+      proc.process([], [[new Float32Array(BLOCK)], [new Float32Array(BLOCK)]], { ...closed, rpm });
+    }
+    return proc.tracks.map((t) => t.player);
+  };
+  const [onL, offL] = pair(true);
+  check("lockstep: a silent layer's head turns with the playing one (same point of the cycle)", onL.a >= 0 && Math.abs(onL.phase - offL.phase) < 1e-9, `${onL.phase.toFixed(6)} vs ${offL.phase.toFixed(6)}`);
+  const [onW] = pair(false);
+  check("without lockstep a silent layer's head waits (as before)", onW.a === -1);
 }
 
 // 2. The hosted bank

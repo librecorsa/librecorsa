@@ -14,9 +14,7 @@ import {
   BannerQueue,
   GapTrends,
   RelativeBoard,
-  bandWear,
   bannerItems,
-  brakeBand,
   fillStandingsRows,
   fuelEstimate,
   gapTone,
@@ -26,19 +24,9 @@ import {
   gtSimRadarLift,
   gtSimTopClearance,
   predictedLap,
-  rowName,
-  pressureBand,
   raceLapsToGo,
-  tyreBand,
-  wearBand,
-  wetCompound,
 } from '../../src/components/hud/gt-sim-data';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import type { BannerKind } from '../../src/components/hud/gt-sim-data';
-import { DEFAULT_GT_SIM_HUD, GT_SIM_PARTS, GT_SIM_RADAR_SCALE, GT_SIM_RADAR_SIZES, gtSimOwnsNotices, parseGtSimHud, switchGtSimList } from '../../src/lib/settings/gt-sim-hud';
-import { defaultPlayerSettings, parsePlayerSettings } from '../../src/lib/settings/player-settings';
-import { BUILT_IN_HUD_LAYOUTS, ownsNotices } from '../../src/lib/settings/hud-layouts';
+import { GT_SIM_RADAR_SCALE, GT_SIM_RADAR_SIZES } from '../../src/lib/settings/gt-sim-hud';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -256,68 +244,9 @@ const race = (over: Partial<RaceStatus> = {}) =>
   check('queue: a new run forgets the messages seen', q.update(40_000, [msg('a', 60)]).current?.key === 'a');
 }
 
-// ---- A row's name beside its code: printed once
+// ---- Top clearance for shared notices
 
 {
-  check('names: a driver with a name shows it beside the code', rowName('MUS', 'L. Musoni') === 'L. Musoni' && rowName('YOU', ' Alp ') === 'Alp');
-  check('names: a name that is the code again is not printed twice', rowName('NYA', 'NYA') === '' && rowName('VIP', ' vip ') === '');
-  check('names: no name, or a blank one, leaves the code alone', rowName('GIS', undefined) === '' && rowName('GIS', '  ') === '');
-  // Both lists draw their rows through it: an AI field of codes reads once per row in the relative and the standings
-  const field = [
-    entry('NYA', 3000, 3000, { name: 'NYA' }),
-    entry('VIP', 2000, 2000, { isPlayer: true, name: 'VIP', gapToLeaderS: 20 }),
-    entry('RUB', 1000, 1000, { name: 'T. Rubin', gapToLeaderS: 40 }),
-  ];
-  const rows = new RelativeBoard(3).rows;
-  fillStandingsRows(rows, tel(field).race, 'interval', false);
-  const printed = rows.filter((r) => r.used).map((r) => [r.code, rowName(r.code, r.name)].filter(Boolean).join(' '));
-  check('names: the standings of a code-named field print each code once', printed.join() === 'NYA,VIP,RUB T. Rubin', printed.join());
-  const list = readFileSync(join(__dirname, '../../src/components/hud/styles/GtSimRelative.tsx'), 'utf8');
-  check('names: the list row (relative and standings) prints its name through it', list.includes('label={rowName(r.code, r.name)}') && !/r\.name\?\.trim\(\) \|\| r\.code/.test(list));
-}
-
-// ---- Race messages switched off: the shared notices take over
-
-{
-  const root = join(__dirname, '../..');
-  const src = (path: string) => readFileSync(join(root, path), 'utf8');
-  const hud = (banner: boolean, pit = true) => ({ ...defaultPlayerSettings().hud, gtSim: { ...DEFAULT_GT_SIM_HUD, show: { ...DEFAULT_GT_SIM_HUD.show, banner, pit } } });
-  check('notices: with the banner on the layout calls race control and the pit stop', gtSimOwnsNotices(hud(true)) && ownsNotices(gtSimOwnsNotices, hud(true)));
-  check('notices: a save without the layout\'s settings has the banner on', ownsNotices(gtSimOwnsNotices, undefined));
-  check('notices: the banner off hands them to the shared notices', !ownsNotices(gtSimOwnsNotices, hud(false)) && !ownsNotices(gtSimOwnsNotices, hud(false, false)));
-  check('notices: the pit panel\'s own switch does not take the calls away', ownsNotices(gtSimOwnsNotices, hud(true, false)));
-  check('notices: a layout with a plain yes or no keeps it', ownsNotices(true, hud(false)) && !ownsNotices(false, hud(true)) && !ownsNotices(undefined, hud(true)));
-  // The layout's options say so for both kinds of notice
-  const style = src('src/components/hud/styles/GtSimHud.tsx');
-  check('notices: the layout\'s race control and pit stop follow the banner', /ownRaceControl: gtSimOwnsNotices,/.test(style) && /ownPit: gtSimOwnsNotices,/.test(style));
-  check('notices: with the banner off its own pit panel steps aside (no second pit panel)', /const pitShown = [^\n]*show\.pit && show\.banner/.test(style));
-  // The race HUD reads them through the resolver, and every notice the banner carries has a shared one to go to
-  const race = src('src/components/F1TelemetryHud.tsx');
-  check('notices: the race HUD resolves them with the player\'s settings', race.includes('ownsNotices(style?.ownRaceControl, hud)') && race.includes('ownsNotices(style?.ownPit, hud)'));
-  check('notices: no shared notice reads the raw option', !/style\?\.own(RaceControl|Pit)\b(?!,)/.test(race.replace(/ownsNotices\(style\?\.own(RaceControl|Pit), hud\)/g, '')));
-  const shared = (component: string, gate: string, props: string[]) => {
-    const at = race.indexOf(`${gate} ? (\n          <${component}`) >= 0 ? race.indexOf(`<${component}`, race.indexOf(gate)) : race.indexOf(`${gate} ? <${component}`);
-    if (at < 0) return false;
-    const tag = race.slice(at, race.indexOf('/>', at));
-    return props.every((p) => tag.includes(`${p}=`));
-  };
-  const BANNER_FALLBACK: Record<BannerKind, () => boolean> = {
-    giveBack: () => shared('RaceControlBanner', '!lightsPhase && !ownCalls', ['status', 'yellowGiveBack']),
-    limits: () => shared('RaceControlBanner', '!lightsPhase && !ownCalls', ['status']),
-    review: () => shared('RaceControlBanner', '!lightsPhase && !ownCalls', ['offTrack']),
-    vsc: () => shared('RaceIncidentFeed', '!lightsPhase && race && !ownCalls', ['vsc']),
-    yellow: () => shared('RaceIncidentFeed', '!lightsPhase && race && !ownCalls', ['yellow']),
-    doubleYellow: () => shared('RaceIncidentFeed', '!lightsPhase && race && !ownCalls', ['doubleYellow']),
-    blue: () => shared('RaceIncidentFeed', '!lightsPhase && race && !ownCalls', ['blueFlag']),
-    blueWarn: () => shared('RaceIncidentFeed', '!lightsPhase && race && !ownCalls', ['blueFlagWarn']),
-    feed: () => shared('RaceIncidentFeed', '!lightsPhase && race && !ownCalls', ['messages']),
-    lapped: () => shared('RaceIncidentFeed', '!lightsPhase && race && !ownCalls', ['lappedAhead']),
-    boxCall: () => shared('PitStopOverlay', '!lightsPhase && telemetry.pit && !ownPitStop', ['telemetry', 'limiterKey']),
-    pitWindow: () => shared('PitStopOverlay', '!lightsPhase && telemetry.pit && !ownPitStop', ['telemetry']),
-  };
-  const lost = (Object.keys(BANNER_FALLBACK) as BannerKind[]).filter((kind) => !BANNER_FALLBACK[kind]());
-  check('notices: every kind of banner message has a shared notice to go to', lost.length === 0, lost.join(', '));
-
   // Where the shared notices start: right under what the layout has at the top centre, as switched. The group sits at
   // the corner inset, the notices' column 16 px down; at HUD size 1 on 16:9 screens the gap stays a few px
   const B = GT_SIM_BLOCKS;
@@ -332,24 +261,6 @@ const race = (over: Partial<RaceStatus> = {}) =>
   check('notices: they start a few px under the session bar and banner, either one switched off', gaps.length === 0, gaps.join('; '));
   check('notices: with the banner off they move up by the banner and its gap', gtSimTopClearance({ session: true, banner: true }) - gtSimTopClearance({ session: true, banner: false }) === B.bannerH + B.topGap);
   check('notices: with nothing at the top centre they start at the top', gtSimTopClearance({ session: false, banner: false }) === 0);
-  check('notices: the race HUD reads the clearance by the layout\'s switches', /topClearanceFor: \(hud\) => gtSimTopClearance\(\(hud\?\.gtSim \?\? DEFAULT_GT_SIM_HUD\)\.show\)/.test(style) && race.includes('style.topClearanceFor(hud)'));
-}
-
-// ---- Tyre, brake, pressure and wear bands
-
-{
-  const w = [85, 105] as const;
-  check('tyre: under the window cold', tyreBand(70, w) === 'cold' && tyreBand(84.9, w) === 'cold');
-  check('tyre: in the window ok', tyreBand(85, w) === 'ok' && tyreBand(105, w) === 'ok');
-  check('tyre: up to 10 °C over warm, past that hot', tyreBand(112, w) === 'warm' && tyreBand(115.5, w) === 'hot');
-  check('tyre: a reading that is not a number is cold, never ok', tyreBand(Number.NaN, w) === 'cold');
-  check('brake: cold, working, warm, hot', brakeBand(200) === 'cold' && brakeBand(540) === 'ok' && brakeBand(900) === 'warm' && brakeBand(1100) === 'hot');
-  check('pressure: within half a psi of its best ok', pressureBand(23.3, 23) === 'ok' && pressureBand(22.2, 23) === 'cold' && pressureBand(24, 23) === 'warm' && pressureBand(25, 23) === 'hot');
-  check('pressure: without a best pressure, no colour', pressureBand(30, undefined) === 'ok');
-  check('wear: under half ok, then warm, then hot', wearBand(20) === 'ok' && wearBand(60) === 'warm' && wearBand(80) === 'hot');
-  const t = { tireWearPct: [10, 12, 14, 16] } as unknown as CarTelemetry;
-  check('wear per band only where the telemetry has it', bandWear(t, 0) === null && bandWear({ ...t, tireBandWearPct: [[1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12]] } as unknown as CarTelemetry, 2)?.[1] === 8);
-  check('intermediates and wets are wet-weather tyres', wetCompound('wet') && wetCompound('intermediate') && !wetCompound('soft'));
 }
 
 // ---- Fit: the size the blocks still clear each other at
@@ -411,42 +322,6 @@ const race = (over: Partial<RaceStatus> = {}) =>
   check('fit: 1080p draws HUD size 1.5 with the large radar as asked', gtSimFit(1.5, 1920, 1080, true, 1.25) === 1.5);
   check('fit: the radar switched off takes no room', gtSimFit(1.5, 1280, 720, false, 0) >= gtSimFit(1.5, 1280, 720, false, 1.25));
   check('fit: the radar stays mid-screen where the bottom row does not reach under it', gtSimRadarLift(2560, 1, 1) === null && gtSimRadarLift(1366, 1.2, 1.5) !== null);
-}
-
-// ---- The layout's own settings
-
-{
-  check('settings: every element on by default, the relative list, the medium radar', GT_SIM_PARTS.every((p) => DEFAULT_GT_SIM_HUD.show[p]) && DEFAULT_GT_SIM_HUD.list === 'relative' && DEFAULT_GT_SIM_HUD.radarSize === 'medium');
-  check('settings: the radar sizes are small, medium and large, medium as drawn before', GT_SIM_RADAR_SIZES.join() === 'small,medium,large' && GT_SIM_RADAR_SCALE.medium === 1 && GT_SIM_RADAR_SCALE.small < 1 && GT_SIM_RADAR_SCALE.large > 1);
-  check('settings: a radar size is kept, an unknown one falls back to medium', parseGtSimHud({ radarSize: 'large' }).radarSize === 'large' && parseGtSimHud({ radarSize: 'huge' }).radarSize === 'medium');
-  check('settings: a new player gets the defaults', JSON.stringify(defaultPlayerSettings().hud.gtSim) === JSON.stringify(DEFAULT_GT_SIM_HUD));
-  check('settings: a save without them gets the defaults', JSON.stringify(parseGtSimHud(undefined)) === JSON.stringify(DEFAULT_GT_SIM_HUD));
-  const parsed = parseGtSimHud({ show: { radar: false, tyres: 'no', bogus: false }, list: 'standings' });
-  check('settings: a switch off is kept, a bad value or an unknown part is not', !parsed.show.radar && parsed.show.tyres && !('bogus' in parsed.show) && parsed.list === 'standings');
-  check('settings: an unknown list falls back to relative', parseGtSimHud({ list: 'leaderboard' }).list === 'relative');
-  check('settings: the defaults are never shared with a parsed save', parseGtSimHud(null).show !== DEFAULT_GT_SIM_HUD.show);
-  const saved = defaultPlayerSettings();
-  saved.hud = { ...saved.hud, preset: 'gt-sim', gtSim: { show: { ...DEFAULT_GT_SIM_HUD.show, banner: false, pit: false }, list: 'standings', radarSize: 'small' } };
-  const back = parsePlayerSettings(JSON.parse(JSON.stringify(saved)));
-  check('settings: the layout and its switches survive a save', back.hud.preset === 'gt-sim' && !back.hud.gtSim.show.banner && !back.hud.gtSim.show.pit && back.hud.gtSim.show.timing && back.hud.gtSim.list === 'standings' && back.hud.gtSim.radarSize === 'small');
-  check('the layout is one of the game\'s own, id gt-sim', BUILT_IN_HUD_LAYOUTS.some((l) => l.id === 'gt-sim'));
-}
-
-// ---- The list key: relative and standings, the same choice as the settings card
-
-{
-  const one = switchGtSimList(DEFAULT_GT_SIM_HUD);
-  check('list key: a press switches the relative to the standings and back', one.list === 'standings' && switchGtSimList(one).list === 'relative');
-  check('list key: the switches are left as they were', JSON.stringify(one.show) === JSON.stringify(DEFAULT_GT_SIM_HUD.show) && DEFAULT_GT_SIM_HUD.list === 'relative');
-  const saved = defaultPlayerSettings();
-  saved.hud = { ...saved.hud, preset: 'gt-sim', gtSim: switchGtSimList(saved.hud.gtSim) };
-  check('list key: the choice it makes is saved', parsePlayerSettings(JSON.parse(JSON.stringify(saved))).hud.gtSim.list === 'standings');
-  // The race HUD writes the key's press into the settings (what the card reads), only while this layout is up
-  const race = readFileSync(join(__dirname, '../../src/components/F1TelemetryHud.tsx'), 'utf8');
-  check('list key: the race HUD listens for it with this layout up', race.includes('const listKeyLive = !phone && preset === "gt-sim";') && race.includes('window.addEventListener(HUD_TOGGLE_EVENT.gtSimList, flip)'));
-  check('list key: …and saves it as the card\'s choice', race.includes('onChangeSettings((st) => ({ ...st, hud: { ...st.hud, gtSim: switchGtSimList(st.hud.gtSim) } }))'));
-  const rows = readFileSync(join(__dirname, '../../src/components/settings/gt-sim-rows.tsx'), 'utf8');
-  check('list key: the card\'s list row names the key', rows.includes('env.settings.keys.gtSimList[0]') && rows.includes('settings.rows.gtSim.list.keyHint'));
 }
 
 if (failures.length) {

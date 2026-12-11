@@ -5,7 +5,9 @@
  * and hands the new save to `onSave`.
  */
 import type { CareerContent } from "@/lib/career/ladder";
-import type { CareerSave, RaceScoreParts, RoundResult, SeasonEnd, StandingRow } from "@/lib/career/career-state";
+import type { CarId } from "@/lib/cars/car-registry";
+import type { CareerSave, DriveBlock, RoundResult, SeasonEnd, StandingRow } from "@/lib/career/career-state";
+import type { RetryOffer } from "./career-record";
 
 /** What the screen shows first, over everything: the race just run, then (after the last round) its season's end */
 export type CareerSummary =
@@ -16,8 +18,10 @@ export type CareerSummary =
       /** The round just raced (0-based) and the season's number of rounds */
       roundIndex: number;
       rounds: number;
+      /** The round as it was stored: its score is shown from it (career-view.ts `roundScoreView`), never worked out again */
       result: RoundResult;
-      parts: RaceScoreParts;
+      /** Adaptive AI's step after the round: the field's skill it was raced at, and the next round's */
+      adaptive?: { from: number; to: number };
       /** The championship before and after this round (for the places gained or lost) */
       before: StandingRow[];
       after: StandingRow[];
@@ -29,6 +33,13 @@ export type CareerSummary =
       runId: string;
       end: Omit<SeasonEnd, "run">;
     };
+
+/** Keep racing after a finished season or career: the same car and circuit's lap board, or an open AI race there */
+export interface CareerKeepRacing {
+  kind: "board" | "aiRace";
+  trackId: string;
+  car: CarId;
+}
 
 export interface CareerScreenProps {
   /** Every career the player has, and the one to show */
@@ -54,4 +65,26 @@ export interface CareerScreenProps {
    */
   unfinished: { runId: string } | null;
   onResolveUnfinished: (useMulligan: boolean) => void;
+  /**
+   * The round just run can be raced again on a mulligan (career-record.ts `retryOfferOf`; scoring version 2 seasons
+   * only): what it costs. Absent or null: the race-done card offers Advance only
+   */
+  retryOffer?: RetryOffer | null;
+  /** Race the round just run again (career-record.ts `retryCareerRound`): its result set aside, a mulligan spent */
+  onRetryRound?: (runId: string) => void;
+  /**
+   * The last round or test day asked for could not be driven on this build (`driveBlockOf`): said on the screen until
+   * `onClearDriveRefused` or a drive
+   */
+  driveRefused?: (DriveBlock & { runId: string }) | null;
+  onClearDriveRefused?: () => void;
+  /** Keep racing links (optional: without it the links are not shown) */
+  onKeepRacing?: (target: CareerKeepRacing) => void;
+  /** Opening view (the kit page's fixtures): a career, its tab and its season view */
+  initialView?: {
+    runId?: string | null;
+    hub?: "careers" | "past";
+    tab?: "season" | "ladder" | "history";
+    season?: "next" | "schedule" | "standings" | "scoring";
+  };
 }

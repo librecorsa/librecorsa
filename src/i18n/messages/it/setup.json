@@ -14,6 +14,8 @@
     "controllerDetail": "Gamepad standard con assistenza sterzo",
     "wheel": "Volante",
     "wheelDetail": "Volante e pedali calibrati 1:1",
+    "tiltAuto": "Inclinazione, pedali auto",
+    "tiltAutoDetail": "Sterza inclinando. L’auto accelera e frena per te",
     "touch": "Touch",
     "touchDetail": "Sterzo e pedali su schermo",
     "tilt": "Inclinazione",
@@ -51,12 +53,16 @@
     "descriptionStick": "Stick destro su acceleratore, giù freno, stick sinistro sterza",
     "descriptionTriggers": "Trigger destro acceleratore, trigger sinistro freno, stick sinistro sterza",
     "descriptionCustom": "Lo stick sinistro sterza",
+    "descriptionStickRight": "Stick sinistro su acceleratore, giù freno, stick destro sterza",
+    "descriptionTriggersRight": "Trigger destro acceleratore, trigger sinistro freno, stick destro sterza",
+    "descriptionCustomRight": "Lo stick destro sterza",
     "noGearUp": "Marcia su non ha un pulsante, quindi il cambio manuale non può cambiare. Premi un layout o assegnalo qui sotto",
     "noGearDown": "Marcia giù non ha un pulsante, quindi il cambio manuale non può cambiare. Premi un layout o assegnalo qui sotto",
     "noGears": "Marcia su e marcia giù non hanno un pulsante, quindi il cambio manuale non può cambiare. Premi un layout o assegnali qui sotto",
     "layout": "Layout pulsanti",
     "customLayout": "Layout personalizzato",
     "layoutStickPedals": "Pedali sullo stick destro, marce {up} / {down}",
+    "layoutLeftStickPedals": "Pedali sullo stick sinistro, marce {up} / {down}",
     "layoutTriggerPedals": "Marce {up} / {down}, boost {boost}",
     "stickClick": "{button} fa ancora {action}: una spinta decisa sullo stick può premerlo",
     "pedals": "Pedali",
@@ -64,6 +70,7 @@
     "triggersDetail": "{throttle} acceleratore, {brake} freno",
     "rightStick": "Stick destro",
     "rightStickDetail": "Su acceleratore, giù freno; {throttle} e {brake} liberi da assegnare",
+    "leftStick": "Stick sinistro",
     "pressFor": "Premi un pulsante per {action}",
     "boundAria": "{action}: {button}. Cambia",
     "unboundAria": "{action}: non assegnato. Cambia",
@@ -79,6 +86,7 @@
     "remove": "Rimuovi",
     "refused": "{button} è {pedal, select, throttle {l’acceleratore} brake {il freno} other {la frizione}}. Premi un altro pulsante",
     "refusedTriggers": "{button} è {pedal, select, throttle {l’acceleratore} brake {il freno} other {la frizione}}. Premi un altro pulsante, oppure sposta i pedali sullo stick destro",
+    "refusedTriggersLeft": "{button} è {pedal, select, throttle {l’acceleratore} brake {il freno} other {la frizione}}. Premi un altro pulsante, oppure sposta i pedali sullo stick sinistro",
     "capturing": "Premi un pulsante del controller. Esc annulla; si interrompe dopo {seconds} s",
     "hint": "Premi uno slot, poi il pulsante che vuoi. Marcia su e marcia giù insieme selezionano il folle.",
     "buttonMap": "Mappa pulsanti",
@@ -216,6 +224,10 @@
     "recentreHint": "Pulsante touchpad durante la guida (tieni premuto per sospendere lo sterzo)",
     "recentreButton": "Ricentra"
   },
+  "phoneTilt": {
+    "title": "Inclinazione del telefono",
+    "description": "Il sensore di movimento del telefono sterza mentre guidi con il controller, con le stesse impostazioni di inclinazione dei comandi touch."
+  },
   "calibration": {
     "steer": {
       "rest": "Tieni il volante dritto, poi premi Continua.",
@@ -232,6 +244,10 @@
     "clutch": {
       "rest": "Togli il piede dalla frizione, poi premi Continua.",
       "act": "Premi la frizione a fondo, poi rilasciala."
+    },
+    "handbrake": {
+      "rest": "Rilascia il freno a mano, poi premi Continua.",
+      "act": "Tira il freno a mano fino in fondo, poi rilascialo."
     },
     "continue": "Continua",
     "save": "Salva",
@@ -285,6 +301,9 @@
     "clutch": "Frizione",
     "clutchMeter": "Frizione",
     "clutchOptional": "Pedale della frizione opzionale",
+    "handbrake": "Freno a mano",
+    "handbrakeMeter": "Freno a mano",
+    "handbrakeOptional": "Freno a mano opzionale su un asse. Un pulsante del freno a mano si assegna in Pulsanti",
     "remove": "Rimuovi"
   },
   "wheelButtons": {

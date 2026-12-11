@@ -205,6 +205,15 @@ export class AiPitRun {
   }
 }
 
+/**
+ * Whether the lane runs past the start-finish line (every circuit's does now: it leaves the road before the line and
+ * rejoins after it). A car that came in on its last lap would then take its flag in the lane, before its box or on the
+ * way out of it, so its last chance to stop is the lap before
+ */
+export function lanePassesLine(lane: PitLaneModel): boolean {
+  return lane.rejoinTrackS < lane.leaveTrackS;
+}
+
 /** Laps the race's required stops are planned for, spread through the race, with a spread of the driver's own */
 export function plannedStopLaps(raceLaps: number, required: number, rng: () => number): number[] {
   if (required <= 0 || raceLaps < 3) return [];

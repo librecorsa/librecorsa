@@ -1,63 +1,63 @@
 # Wheel hardware reference
 
-This page lists the USB ids, button numbers and pedal axes of racing wheel bases, rims, pedals and shifters as the browser's Gamepad API sees them. It is for people writing sim software that reads wheels, in a browser or natively, and for players setting a wheel up. It is compiled from open-source drivers, manufacturer documentation and hardware captures, and every fact carries a label saying how well it is backed.
+This page lists the USB ids, button numbers, and pedal axes of racing wheel bases, rims, pedals, and shifters as exposed by the browser's Gamepad API. It serves developers writing wheel-input code (in a browser or natively) and players setting up hardware. Entries are compiled from open-source drivers, manufacturer documentation, and hardware captures, with each fact labelled by confidence.
 
 How to read the tables:
 
-- **Buttons:** `b4` is Gamepad API `buttons[4]`, counted from 0. DirectInput, HID and most manuals count from 1, so DirectInput button *n* (HID Button usage *n*) is `b(n−1)`: DirectInput button 5 is `b4`. Every number on this page has been converted; where a table gives a source's own 1-based number, its column says so.
-- **Axes:** `a2` is `axes[2]`. Each axis is given with its HID usage (X, Y, Z, Rx, Ry, Rz, Slider, Dial) and the index Chrome and Edge on Windows and macOS give that usage. [How browsers number wheel inputs](#how-browsers-number-wheel-inputs) has the rule, and what other browsers do instead.
-- **Ids:** USB vendor and product ids in lower-case hex, written `vendor:product`, as `Gamepad.id` shows them.
-- **Rest:** a pedal that rests at **+1** reads +1 released and −1 fully pressed, because the device reports its logical maximum at rest. One that rests at **−1** does the opposite.
-- **Game presets:** a fact that rests only on a game's controller presets, rather than on a driver, a manufacturer document or a capture, says so.
+- **Buttons:** `b4` is Gamepad API `buttons[4]` (0-based). DirectInput, HID, and most manuals count from 1, so DirectInput button *n* (HID Button usage *n*) is `b(n−1)`: DirectInput button 5 is `b4`. Every button index here is converted unless a column explicitly notes 1-based numbering.
+- **Axes:** `a2` is `axes[2]`. Each axis lists its HID usage (X, Y, Z, Rx, Ry, Rz, Slider, Dial) alongside the index Chrome and Edge assign on Windows and macOS. See [How browsers number wheel inputs](#how-browsers-number-wheel-inputs) for the rule and other browsers' behaviour.
+- **Ids:** USB vendor and product ids in lower-case hex (`vendor:product`), matching `Gamepad.id`.
+- **Rest:** a pedal resting at **+1** reads +1 released and −1 fully pressed (the device reports its logical maximum at rest). A pedal resting at **−1** does the reverse.
+- **Game presets:** entries backed only by a game's controller presets (rather than a driver, manufacturer document, or hardware capture) are marked accordingly.
 
-Each fact has one of three labels:
+Confidence labels:
 
-- **confirmed:** a driver's device table, a manufacturer document, or two independent reports.
+- **confirmed:** backed by a driver's device table, manufacturer documentation, or two independent reports.
 - **single:** one report.
-- **derived:** worked out from confirmed facts and browser source code, and not seen on a device.
+- **derived:** deduced from confirmed facts and browser source code, not yet observed on hardware.
 
-Where sources disagree the label is **conflict**, where what a device is remains open it is **unclear**, and **not found** marks something that was looked for and not found. The [open questions](#open-questions) list what is still missing.
+Where sources disagree the label is **conflict**, unidentified devices are **unclear**, and gaps searched without result are **not found**. See [open questions](#open-questions) for what still needs verification.
 
 ## In LibreCorsa
 
-LibreCorsa acts only on facts labelled confirmed here, and only on a device's own (PC-mode) id; the table it reads is `src/lib/input/wheel-devices.ts`. [Porting wheels](PORTING-WHEELS.md) covers the code, and [Controls](CONTROLS.md) covers setting a wheel up.
+LibreCorsa uses only **confirmed** entries from this page, and only for a device's native (PC-mode) id, stored in `src/lib/input/wheel-devices.ts`. See [Porting wheels](PORTING-WHEELS.md) for the code and [Controls](CONTROLS.md) for setup instructions.
 
-- **Steering:** auto-setup steers with a listed base whatever its name. Pedals, shifters, handbrakes, hubs, flight gear and rims on their own USB never take the steering. An id in a console mode, or one not listed, goes by the device's name.
-- **Buttons:** the first time a wheel is set up with no buttons bound, it gets its shift paddles, and its D-pad steps the MFD:
+- **Steering:** auto-setup assigns steering to any listed base regardless of its product name. Standalone pedals, shifters, handbrakes, hubs, flight gear, and USB rims never claim steering. Unlisted ids and console-mode ids fall back to matching by device name.
+- **Buttons:** on first setup with no buttons bound, LibreCorsa auto-binds shift paddles and maps the D-pad to step the MFD:
   - MOZA bases: paddles b12 / b13 and the left D-pad.
-  - Logitech G29, G923, G920, G PRO and RS50: paddles, face buttons and the menu buttons.
-  - Logitech G25, G27 and Driving Force GT: paddles.
-  - Thrustmaster bases on their own id: paddles b0 / b1.
+  - Logitech G29, G923, G920, G PRO, and RS50: paddles, face buttons, and menu buttons.
+  - Logitech G25, G27, and Driving Force GT: paddles.
+  - Thrustmaster bases on their native id: paddles b0 / b1.
   - Fanatec bases in PC mode: paddles b4 / b5.
 
-  On Linux the D-pad is read from its two axes (see [Chrome on Linux](#chrome-on-linux)), and those axes never count as a pedal during calibration.
-- **Pedals:** in Chrome and Edge on Windows and macOS, pedals bind the first time each one is pressed, without **Calibrate pedals**, on MOZA bases and CRP / SR-P pedals, the Logitech G29, G923, G920, G PRO and RS50, and Thrustmaster bases other than the TS-XW. A pedal first seen at its pressed end (reversed in the maker's software, or held down) and every other wheel still go through **Calibrate pedals**.
+  On Linux, the D-pad is read from its two axes (see [Chrome on Linux](#chrome-on-linux)), and those axes are excluded from pedal calibration.
+- **Pedals:** in Chrome and Edge on Windows and macOS, pedals auto-bind on first press without **Calibrate pedals** on MOZA bases, CRP / SR-P pedals, Logitech G29, G923, G920, G PRO, and RS50, and all Thrustmaster bases except the TS-XW. Any pedal first seen at its pressed end (inverted in vendor software or held down) and all other wheels still go through **Calibrate pedals**.
 
 ## How browsers number wheel inputs
 
-A wheel is not a standard gamepad, so the browser passes its HID inputs through in an order of its own, and that order differs between browsers and operating systems. Chromium's list of known gamepads has none of the direct-drive brands on this page, so they report an empty `mapping` and keep the raw order.
+A racing wheel is not a standard gamepad, so browsers pass its HID inputs through in raw order, which varies by browser and operating system. None of the direct-drive brands below appear in Chromium's known-gamepad list, so they report an empty `mapping` and keep raw ordering.
 
 ### Chrome and Edge on Windows and macOS
 
-Chrome reads Raw Input on Windows and IOKit HID on macOS, and numbers both the same way (Chromium's `device/gamepad/raw_input_gamepad_device_win.cc` and `gamepad_device_mac.mm`; confirmed). Edge and other Chromium browsers share this code.
+Chrome reads Raw Input on Windows and IOKit HID on macOS, numbering both identically (Chromium's `device/gamepad/raw_input_gamepad_device_win.cc` and `gamepad_device_mac.mm`; confirmed). Edge and other Chromium browsers share this code.
 
 | HID usage | X | Y | Z | Rx | Ry | Rz | Slider | Dial | Wheel | Hat switch |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | Axis | a0 | a1 | a2 | a3 | a4 | a5 | a6 | a7 | a8 | a9 |
 
-- **Axes:** the index is the Generic Desktop usage − 0x30, up to 16 axes. An axis with a usage outside 0x30–0x39, such as the Simulation page's Accelerator or Brake, takes the first free index. What happens to a second axis with the same usage as one already placed (two Sliders, say) is **unclear**: the two readings of Chromium's source behind this page disagree on whether it is dropped or takes the next free index. On macOS an input element whose usage is below 0x30, such as a vendor-page field, is skipped.
-- **Hat:** the D-pad hat is one axis, a9, which reads above 1 at rest (about +1.29). For a hat declared 0–7, the eight directions run clockwise from up in steps of 2/7: up −1, right −0.43, down +0.14, left +0.71, up-left +1 (derived).
-- **Buttons:** the index is the HID Button usage − 1, up to 32 buttons. A button numbered 33 or higher never reaches the page, which hides most of Simucube's and Asetek's 128 buttons, Fanatec's encoders and some rims' rotary knobs.
-- **Id:** `Gamepad.id` reads `Name (Vendor: 046d Product: c24f)`.
+- **Axes:** index equals Generic Desktop usage − 0x30, up to 16 axes. Usages outside 0x30–0x39 (such as Simulation page Accelerator or Brake) take the first free index. Handling of duplicate usages (for example, two Sliders) is **unclear**: two readings of Chromium's source disagree on whether the second axis is dropped or placed in the next free slot. On macOS, input elements with usages below 0x30 (such as vendor-page fields) are skipped.
+- **Hat:** the D-pad hat is a single axis (`a9`) resting above 1 (about +1.29). For a hat declared 0–7, the eight directions step clockwise from up in increments of 2/7: up −1, right −0.43, down +0.14, left +0.71, up-left +1 (derived).
+- **Buttons:** index equals HID Button usage − 1, capped at 32 buttons. Buttons 33 and above never reach the page, hiding most of Simucube's and Asetek's 128 buttons, Fanatec's encoders, and rotary knobs on some rims.
+- **Id:** `Gamepad.id` formats as `Name (Vendor: 046d Product: c24f)`.
 
-The axis indices on this page are for this case. Firefox on Windows gives the same indices.
+All axis indices on this page follow this convention. Firefox on Windows produces the same indices.
 
 ### Chrome on Linux
 
-Chrome on Linux reads the kernel's joydev interface, not the HID descriptor (`gamepad_device_linux.cc`; confirmed), so the indices depend on which kernel driver has the device:
+Chrome on Linux reads the kernel's `joydev` interface rather than the HID descriptor (`gamepad_device_linux.cc`; confirmed), so indices depend on which kernel driver owns the device:
 
-- **Axes** are packed: an axis's index is the rank of its ABS code among the codes the device has. The kernel maps Slider to ABS_THROTTLE (6) and Dial to ABS_RUDDER (7).
-- **The hat** is two axes, ABS_HAT0X and ABS_HAT0Y, each −1, 0 or +1 and resting at 0. They sort after the other ABS codes, so on most wheels they are the last two axes, and a calibration that waits for "an axis that moved" can take them for pedals.
+- **Axes** are packed in order of their ABS codes on the device. The kernel maps Slider to `ABS_THROTTLE` (6) and Dial to `ABS_RUDDER` (7).
+- **Hat** is exposed as two axes (`ABS_HAT0X` and `ABS_HAT0Y`), each reporting −1, 0, or +1 and resting at 0. Because they sort after other ABS codes, they are usually the last two axes, so naive "wait for any moving axis" calibration can mistake them for pedals.
 - **Buttons** are packed in key-code order.
 
 Examples (derived):
@@ -68,7 +68,7 @@ Examples (derived):
 | Thrustmaster base on hid-generic | steering | brake | throttle | clutch | a4, a5 |
 | Thrustmaster base with hid-tmff2 | steering | clutch | throttle | brake | a4, a5 |
 
-hid-tmff2 replaces the report descriptor of the T300 in normal mode, the TX, the TS-PC and the TS-XW, which is why the last two rows differ.
+`hid-tmff2` replaces the report descriptor of the T300 (normal mode), TX, TS-PC, and TS-XW, which explains why the last two rows differ.
 
 ### Firefox
 
@@ -78,7 +78,7 @@ hid-tmff2 replaces the report descriptor of the T300 in normal mode, the TX, the
 | macOS | Descriptor element order, not usage; the Simulation page's Accelerator and Brake count as axes | Appended as an axis; rest value not checked | Element order | `CocoaGamepad.cpp` |
 | Linux (evdev) | A device with BTN_GAMEPAD is remapped as a standard gamepad; any other in ABS-code order, packed | Two axes, as Chrome on Linux | Key-code order | `LinuxGamepad.cpp` |
 
-All confirmed from Firefox's `dom/gamepad/` source. On macOS, Firefox's indices cannot be predicted from usages: learn them by pressing. Firefox's `Gamepad.id` reads `046d-c24f-Name`.
+All entries above are confirmed from Firefox's `dom/gamepad/` source. On macOS, Firefox's indices cannot be predicted from HID usages and must be learned by pressing. Firefox formats `Gamepad.id` as `046d-c24f-Name`.
 
 ### Safari
 
@@ -86,9 +86,9 @@ Not researched.
 
 ## Shared ids and split devices
 
-Two traps apply across brands.
+Two quirks apply across brands.
 
-**Shared vendor ids.** Several makers use a chip vendor's id or a shared one, so match the vendor and product id together, never the vendor id alone.
+**Shared vendor ids.** Several makers share a chip vendor's or registry's vendor id, so always match the full `vendor:product` pair, never the vendor id alone.
 
 | Vendor id | Whose | Wheel devices on it |
 | :-- | :-- | :-- |
@@ -103,19 +103,19 @@ Two traps apply across brands.
 | `cafe` | TinyUSB's example id | Simnet pedals |
 | `1234:bead` | vJoy's default ids | Any Simagic base in compatibility mode |
 
-**Split devices.** On some brands the rim is its own USB device, so the paddles and buttons arrive on a different `Gamepad` from the steering:
+**Split devices.** On several brands the rim enumerates as its own USB device, so paddles and buttons arrive on a separate `Gamepad` from steering:
 
 - Asetek: rim `2433:f203` (single).
 - Cammus in separate mode: rims `3416:1021` (confirmed) and `3416:1023` (single).
 - Conspit: rim `3514:0007` (single).
 - Simagic: the GT Neo rim `3670:0805` and the FX / FX Pro rim `0483:0529`, only in their USB modes.
-- Simucube: a wireless rim's buttons come from the Link Hub, `16d0:0d66`, when one is plugged in (confirmed).
+- Simucube: a wireless rim's buttons come from the Link Hub, `16d0:0d66`, when connected (confirmed).
 
-Pedals, shifters and handbrakes on their own USB are separate devices with every brand; plugged into a base, they appear as the base's axes and buttons. Software that looks for paddles or pedals should look on every connected device.
+Standalone USB pedals, shifters, and handbrakes are always separate devices; plugged into a base, they appear on the base's axes and buttons. Input code should scan every connected device when looking for paddles or pedals.
 
 ## MOZA
 
-MOZA Racing's vendor id is `346e`. Everything in this section comes from MOZA's integration notes, given there in DirectInput terms and converted here, so it is all **confirmed**. The notes do not cover every MOZA product, and list no rim ids: a rim's buttons arrive on the base it is fitted to.
+MOZA Racing's vendor id is `346e`. Everything in this section comes from MOZA's integration notes (converted from DirectInput numbering) and is **confirmed**. The notes do not cover every MOZA product and list no rim ids: rim buttons arrive on the attached base.
 
 ### Ids
 
@@ -140,8 +140,8 @@ MOZA Racing's vendor id is `346e`. Everything in this section comes from MOZA's 
 | AB9 | flight base | `346e:1000` | — | `346e:1080` |
 | AB6 | flight base | `346e:1002` | — | `346e:1082` |
 
-- The R16, R21, R21 Ultra and R25 Ultra share `0000` and `0010` (the R21 and the two Ultras also `0019`), and both pedal sets share `0011` in compatibility mode, so the id alone cannot tell those apart.
-- The AB9 and AB6 are force-feedback flight joysticks, not wheels, and the hub, E-Stop, switches and dash are not bases.
+- The R16, R21, R21 Ultra, and R25 Ultra share `0000` and `0010` (the R21 and both Ultras also share `0019`), and both pedal sets share `0011` in compatibility mode, so USB id alone cannot distinguish them.
+- The AB9 and AB6 are force-feedback flight joysticks, not wheels, and the hub, E-Stop, switches, and dash are accessories rather than bases.
 
 ### Buttons
 
@@ -157,10 +157,10 @@ On the CS, GS, RS, FSR, ES and KS rims:
 | Left D-pad left | 8 | b7 |
 | D-pad push (A on the ES) | 1 | b0 |
 
-- The left D-pad is four buttons, not a hat. Button 1 is the D-pad's own push on the CS, GS, RS, FSR and KS, and the A button on the ES.
-- An R3 owner's readout shows the paddles on b12 and b13.
-- Past the paddles and this D-pad, the rims differ.
-- These numbers are for the default ids; nothing has been checked on a compatibility-mode or Xbox-mode id.
+- The left D-pad reports as four buttons, not a hat. Button 1 is the D-pad push on the CS, GS, RS, FSR, and KS, and the A button on the ES.
+- An R3 owner's readout confirms paddles on b12 and b13.
+- Beyond the paddles and left D-pad, layouts vary by rim.
+- These numbers apply to default ids; compatibility-mode and Xbox-mode ids have not been verified.
 
 ### Pedals and axes
 
@@ -176,7 +176,7 @@ A base with pedals plugged into it:
 | Clutch pedal | Slider | a6 |
 | Handbrake | Dial | a7 |
 
-CRP and SR-P pedals on their own USB put throttle on Rx (a3), brake on Ry (a4) and clutch on Rz (a5). Every MOZA pedal rests at the axis minimum (rest −1). The notes give no axes for the mBooster.
+Standalone USB CRP and SR-P pedals map throttle to Rx (a3), brake to Ry (a4), and clutch to Rz (a5). All MOZA pedals rest at the axis minimum (rest −1). MOZA's notes list no axes for the mBooster.
 
 ## Logitech
 
@@ -215,15 +215,15 @@ Logitech's vendor id is `046d`.
 | `046d:ca04` | Formula Vibration Feedback | base | — | confirmed | kernel |
 | `046d:c293` | WingMan Formula Force GP | base | — | confirmed | kernel |
 
-- The Driving Force Shifter has no USB of its own: it plugs into the G29, G920 or G923, and its gears arrive as the base's buttons.
-- One compatibility table lists the G25 as `c29b`; the kernel has the G25 on `c299` and the G27 on `c29b`.
+- The Driving Force Shifter has no USB port of its own: it plugs into the G29, G920, or G923 and reports gears as base buttons.
+- One compatibility table lists the G25 as `c29b`, but the Linux kernel maps the G25 to `c299` and the G27 to `c29b`.
 
 ### Modes
 
-- **Compatibility mode.** The Driving Force Pro, G25, G27, Driving Force GT and G29 enumerate as `c294` until a driver sends the native-mode command: G HUB or Logitech Gaming Software on Windows and macOS, and lg4ff, new-lg4ff or usb_modeswitch on Linux. Until then the wheel has the compatibility layout below.
-- **Which wheel a `c294` is.** lg4ff tells them apart by bcdDevice (value / mask): Driving Force Pro `0x1000`/`0xf000`, G25 `0x1200`/`0xff00`, G27 `0x1230`/`0xfff0`, Driving Force GT `0x1300`/`0xff00`, G29 `0x1350`/`0xfff8` or `0x8900`/`0xff00`. Neither the Gamepad API nor WebHID exposes bcdDevice, so in a browser a `c294` is only "a Logitech wheel in compatibility mode".
-- **Start-up ids.** G920 `c261` → `c262`; G923 for Xbox `c26d` → `c26e`; G923 for PlayStation `c267` → `c266`; RS50 `c275` → `c276`. `c261` and `c26d` are Xbox (GIP) modes, so the browser sees no HID device there.
-- **PlayStation modes.** What `c260`, `c267` and `c269` look like in a browser without G HUB was not found. In PlayStation mode the G PRO (`c269`) sends a 64-byte report in the style of a DualShock 4, with the wheel and pedals in bytes 43–50 and the pedals at `0xffff` when released, the reverse of `c272` (single, rp-wheel-bridge). Whether Chrome exposes those bytes as axes is unknown; they are probably outside the usages it reads.
+- **Compatibility mode.** The Driving Force Pro, G25, G27, Driving Force GT, and G29 enumerate as `c294` until a driver sends the native-mode switch command (G HUB or Logitech Gaming Software on Windows and macOS; `lg4ff`, `new-lg4ff`, or `usb_modeswitch` on Linux). Until switched, the wheel uses the compatibility layout below.
+- **Identifying a `c294` wheel.** `lg4ff` distinguishes models via `bcdDevice` (value / mask): Driving Force Pro `0x1000`/`0xf000`, G25 `0x1200`/`0xff00`, G27 `0x1230`/`0xfff0`, Driving Force GT `0x1300`/`0xff00`, G29 `0x1350`/`0xfff8` or `0x8900`/`0xff00`. Because neither the Gamepad API nor WebHID exposes `bcdDevice`, a browser only sees `c294` as a generic Logitech wheel in compatibility mode.
+- **Start-up ids.** G920 `c261` → `c262`; G923 for Xbox `c26d` → `c26e`; G923 for PlayStation `c267` → `c266`; RS50 `c275` → `c276`. Because `c261` and `c26d` are Xbox (GIP) modes, the browser sees no HID device before switching.
+- **PlayStation modes.** How `c260`, `c267`, and `c269` appear in a browser without G HUB is not found. In PlayStation mode, the G PRO (`c269`) sends a 64-byte DualShock 4-style report with steering and pedals in bytes 43–50 and pedals resting at `0xffff` when released, the inverse of `c272` (single, rp-wheel-bridge). Whether Chrome exposes those bytes as axes is unknown; they likely fall outside the usages Chrome reads.
 
 ### Buttons
 
@@ -244,7 +244,7 @@ Logitech's vendor id is `046d`.
 | 10 | R3 | | |
 | 11 | L3 | | |
 
-All confirmed: the paddles by a G923 capture (logitech-rs50-linux-driver) and three games' presets; b0–11 and b19–24 by that capture, LogiWheelHost's G923 masks, pxn-g29-bridge's G29 list and game presets; the gears by two games' presets. Without a shifter, b12–18 exist but never fire.
+All confirmed: paddles by a G923 capture (logitech-rs50-linux-driver) and three games' presets; b0–11 and b19–24 by that capture, LogiWheelHost's G923 masks, pxn-g29-bridge's G29 list, and game presets; gears by two games' presets. Without a shifter attached, b12–18 exist in the report but never fire.
 
 **G920 (`c262`):**
 
@@ -262,7 +262,7 @@ All confirmed: the paddles by a G923 capture (logitech-rs50-linux-driver) and th
 | 12–17 | Shifter gears 1–6 | confirmed |
 | a9 | D-pad (hat) | confirmed |
 
-**G923 for Xbox and PC (`c26e`):** paddles b4 (right) and b5 (left) are confirmed. Reverse b11, gears b12–17 and extra buttons from b18 are single (game presets; a Gamepad API overlay, G923-Visualizer, shows the same reverse and gears), and so are plus, minus and the dial on b19–23. No source lists the face buttons on their own; they are presumably the G920's.
+**G923 for Xbox and PC (`c26e`):** paddles b4 (right) and b5 (left) are confirmed. Reverse (b11), gears (b12–17), extra buttons from b18, and plus, minus, and the dial (b19–23) are single (game presets; the Gamepad API overlay G923-Visualizer shows the same reverse and gear indices). No source lists the face buttons separately; they are presumably identical to the G920.
 
 **RS50 (`c276`) and G PRO (`c268`, `c272`):**
 
@@ -282,7 +282,7 @@ All confirmed: the paddles by a G923 capture (logitech-rs50-linux-driver) and th
 | 11 | LSB | 29 | GR |
 | | | a9 | D-pad (hat) |
 
-Confirmed by two hardware captures: logitech-rs50-linux-driver on an RS50 and rp-wheel-bridge on a `c272`. X comes before B here, unlike on the G920. The RS Shifter & Handbrake in sequential mode on the base fires the paddles' b4 and b5. The G PRO's report declares up to 92 buttons; Chrome keeps the first 32.
+Confirmed by two hardware captures: logitech-rs50-linux-driver on an RS50 and rp-wheel-bridge on a `c272`. Note that X precedes B here, unlike on the G920. An RS Shifter & Handbrake connected to the base in sequential mode triggers paddles b4 and b5. The G PRO declares up to 92 buttons; Chrome exposes the first 32.
 
 **G27 (`c29b`) and G25 (`c299`):**
 
@@ -296,7 +296,7 @@ Confirmed by two hardware captures: logitech-rs50-linux-driver on an RS50 and rp
 | 8–13 | Gears 1–6 | 22 | Wheel L3 |
 | | | a9 | Shifter D-pad (hat) |
 
-The paddles are confirmed (three games' presets). Everything else is single (one game's presets), and the gears are a **conflict**: two open-source adapter descriptors (lgff_wheel_adapter, wheel-adapter) put gears 1–6 on b12–17, and the first puts reverse on b22. The same game's presets number the non-paddle buttons differently on macOS. The G25 matches the G27 for b0–18, with only two wheel buttons: b6 right and b7 left.
+Paddles are confirmed (three games' presets). All other buttons are single (one game's presets), and gears are a **conflict**: two open-source adapter descriptors (lgff_wheel_adapter, wheel-adapter) place gears 1–6 on b12–17, and the first puts reverse on b22. The same game's presets number non-paddle buttons differently on macOS. The G25 matches the G27 on b0–18, with only two wheel buttons (b6 right, b7 left).
 
 **Driving Force GT (`c29a`):**
 
@@ -314,7 +314,7 @@ The paddles are confirmed (three games' presets). Everything else is single (one
 | 9 | Start | 20 | PS |
 | 10 | R3 | | |
 
-The paddles are confirmed (two games' presets). The rest comes from one game's presets, and lgff_wheel_adapter's native report has the same order for b0–20. The stick's direction is single: lgff_wheel_adapter's field names and one game's presets give b12 for pulling back, another game's presets label them the other way round, and no capture was found.
+Paddles are confirmed (two games' presets). The remaining buttons come from one game's presets and match lgff_wheel_adapter's native report order for b0–20. Stick direction is single: lgff_wheel_adapter's field names and one game's presets assign b12 to pulling back, while another game's presets swap them, and no hardware capture was found.
 
 **Compatibility mode (`c294`)**, single (one game's presets, for a G29 in its PS3 position):
 
@@ -328,7 +328,7 @@ The paddles are confirmed (two games' presets). The rest comes from one game's p
 | 5 | Right paddle | 12 | PS |
 | 6 | L2 | | |
 
-Note the paddles are swapped from native mode. It has 13 buttons, and the pedals are combined on one axis.
+Paddles are swapped compared to native mode. Compatibility mode exposes 13 buttons and combines the pedals onto one axis.
 
 **MOMO Force and MOMO Racing (`c295`, `ca03`):** shift down b0, shift up b1 (single, game presets).
 
@@ -353,13 +353,13 @@ Note the paddles are swapped from native mode. It has 13 buttons, and the pedals
 | G Racing Adapter (`c273`) | — | Y a1 | Z a2 | Rx a3 | — | not found | single: logitech-rs50-linux-driver; 12-bit |
 | RS Shifter & Handbrake (`c278`) | — | — | — | — | Z a2, 0–1023 | presumably −1 | single: logitech-rs50-linux-driver |
 
-The G PRO's report also declares Y, Slider and Dial, which stay at rest.
+The G PRO's report also declares Y, Slider, and Dial, which remain idle.
 
-**DirectInput presets do not match the browser.** Under Logitech's Windows driver, DirectInput shows Logitech's classic and Xbox wheels with throttle on Y, brake on Rz and clutch on Slider 0 (Slider 1 on the G25 and G27); the driver produces this through DirectInput's OEM axis mapping (confirmed: locktolock and game presets). Chrome reads Raw Input and never sees that mapping, so the G29, G920, G923, G25 and G27 pedal axes in a game's presets are not what a browser reports. The G PRO and RS50 are not remapped: their presets match the raw HID layout.
+**DirectInput presets do not match browsers.** Under Logitech's Windows driver, DirectInput remaps classic and Xbox wheels via OEM axis mapping to throttle on Y, brake on Rz, and clutch on Slider 0 (Slider 1 on G25/G27) (confirmed: locktolock and game presets). Chrome reads Raw Input and bypasses that remapping, so game presets for the G29, G920, G923, G25, and G27 do not match browser axes. The G PRO and RS50 are not remapped and match raw HID.
 
 ## Thrustmaster
 
-Thrustmaster's vendor id is `044f`. Most Thrustmaster bases first appear on a start-up id and only show their real id and layout after a USB control request switches them; see [Start-up ids and mode switching](#start-up-ids-and-mode-switching).
+Thrustmaster's vendor id is `044f`. Most Thrustmaster bases boot on a start-up id and only expose their native id and layout after a USB control request switches them; see [Start-up ids and mode switching](#start-up-ids-and-mode-switching).
 
 ### Ids
 
@@ -397,13 +397,13 @@ Thrustmaster's vendor id is `044f`. Most Thrustmaster bases first appear on a st
 | `044f:b668`, `044f:b66a` | T80, T80H | base | — | single | oversteer |
 | `044f:b667`, `044f:b697` | T80 variants | base | — | single | game presets |
 
-- **Not found:** the T818's own id, a TH8S id other than `b660`, the T3PA's id over USB, and whether the TS-PC Ferrari edition has an id of its own.
-- **T248 bcdDevice:** `0x0249` T248R, `0x0248` and `0x0251` T248 (single, my-linux-t248r-panel). Neither the Gamepad API nor WebHID shows it.
-- **T300 in PS4 mode (`b66d`):** its descriptor is a gamepad's, not a wheel's. Switch the wheel to its PC / PS3 position.
+- **Not found:** the T818's dedicated id, any TH8S id other than `b660`, the T3PA's USB id, and whether the TS-PC Ferrari edition has its own id.
+- **T248 `bcdDevice`:** `0x0249` T248R; `0x0248` and `0x0251` T248 (single, my-linux-t248r-panel). Neither the Gamepad API nor WebHID exposes `bcdDevice`.
+- **T300 in PS4 mode (`b66d`):** exposes a gamepad descriptor rather than a wheel descriptor. Switch the base to its PC / PS3 position.
 
 ### Start-up ids and mode switching
 
-A Thrustmaster base exposes its native id and layout only after a USB control request (request 83) switches it. On Windows Thrustmaster's driver sends it. WebHID cannot, because it is a USB vendor control request, not a HID report.
+A Thrustmaster base switches to its native id and layout only after receiving USB control request 83. On Windows, Thrustmaster's driver sends it. WebHID cannot send it because it is a USB vendor control request rather than a HID report.
 
 The values tmdrv sends (confirmed):
 
@@ -423,11 +423,11 @@ hid-tminit reads a model code at `b65d`, `b664` or `b69c` and picks the switch v
 | `0x0306` | T150RS | `0x0006` |
 | `0x000b` | T128 | — |
 
-**Thrustmaster on a Mac.** Thrustmaster has no macOS driver, so a T150 or T300 stays on its start-up id: `b65d` with its switch in the PS3 position, `b66d` in the PS4 position. It only reaches `b677` or `b66e` if a tool sends the switch (confirmed: crossover-wheel, T300 macOS driver). On `b65d` the pedals are 8-bit vendor-page fields (page `0xff00`, usages `0x20`–`0x2b`), which Chrome on macOS skips. So in Chrome on a Mac, a T150 or T300 shows steering (12-bit X) and buttons but no pedals (derived). The report also has 8-bit Y, Z and Rz fields whose content is unknown.
+**Thrustmaster on macOS.** Because Thrustmaster has no macOS driver, a T150 or T300 stays on its start-up id (`b65d` in the PS3 switch position, `b66d` in PS4) unless a tool sends the mode switch to reach `b677` or `b66e` (confirmed: crossover-wheel, T300 macOS driver). On `b65d`, pedals are 8-bit vendor-page fields (page `0xff00`, usages `0x20`–`0x2b`), which Chrome on macOS skips, leaving only steering (12-bit X) and buttons visible (derived). The report also includes 8-bit Y, Z, and Rz fields of unknown purpose.
 
 ### Buttons
 
-**Every base in native mode** (`b669`, `b677`, `b67f`, `b66e`, `b66f`, `b65e`, `b684`, `b689`, `b692`, `b696`): left paddle b0, right paddle b1, D-pad on the hat (a9). Confirmed by game presets for nine bases, two more games' presets, and captures of a T150 (crossover-wheel) and a T300 (T300 macOS driver). Two exceptions put the paddles on b4 and b5: the `b65d` start-up layout below, and the T598 (`b6a1`: shift down b4, up b5; single, game presets).
+**Every base in native mode** (`b669`, `b677`, `b67f`, `b66e`, `b66f`, `b65e`, `b684`, `b689`, `b692`, `b696`): left paddle b0, right paddle b1, D-pad on the hat (a9). Confirmed across nine bases by game presets, two additional games' presets, and T150 (crossover-wheel) and T300 (T300 macOS driver) captures. Two exceptions place paddles on b4 and b5: the `b65d` start-up layout below and the T598 (`b6a1`: shift down b4, up b5; single, game presets).
 
 **T150, T300 and T500 with a PlayStation-labelled rim, native mode:**
 
@@ -441,7 +441,7 @@ hid-tminit reads a model code at `b65d`, `b664` or `b69c` and picks the switch v
 | 5 | Cross | 12 | PS |
 | 6 | Select / Share | | |
 
-Single (one game's presets); the T150 capture's paddles and PS button, and the T248's first ten buttons, agree.
+Single (one game's presets); matches the T150 capture's paddles and PS button and the T248's first ten buttons.
 
 **T248** (single, my-linux-t248r-panel):
 
@@ -467,7 +467,7 @@ Single (one game's presets); the T150 capture's paddles and PS button, and the T
 | 5 | Right paddle | 12 | PS |
 | 6 | L2 | | |
 
-**Advanced-mode rims (`b696`):** the T248's descriptor has 26 buttons and the T300's advanced descriptor 25 (hid-tmff2); the SF1000 and Hypercar rims report 25 buttons plus the D-pad. Their per-button numbers were not found.
+**Advanced-mode rims (`b696`):** the T248 descriptor declares 26 buttons and the T300 advanced descriptor 25 (hid-tmff2); the SF1000 and Hypercar rims report 25 buttons plus the D-pad. Per-button mappings were not found.
 
 **Accessories:**
 
@@ -516,21 +516,21 @@ Fanatec's vendor id is `0eb7` (listed as "Endor AG" in usb.ids).
 | `0eb7:6205` | CSL Pedals Load Cell on USB | pedals | — | confirmed | hid-fanatecff |
 | `0eb7:6206` | CSL Pedals LC V2 ("CSL Elite Pedals LC V2") | pedals | — | confirmed | hid-fanatecff and its issue log |
 
-- **Not found:** the newer Podium Wheel Base DD and DD+, the ClubSport USB Adapter (carrying pedals, a shifter or a handbrake), and the Podium Pedals.
-- **`0004` is ambiguous:** it is both a real ClubSport V2.5 (belt) and any direct-drive base in compatibility mode, and in the one report seen the product string does not tell them apart. The direct-drive bases report "FANATEC Wheel" in both PC (`0020`) and compatibility (`0004`) mode, so `Gamepad.id` reads `FANATEC Wheel (Vendor: 0eb7 Product: 0020)`.
-- **Pedals on USB.** CSL Pedals with the Load Cell Kit, CSL Elite Pedals V2, and ClubSport Pedals V3 and V3 Inverted have their own USB port; the standard CSL Pedals need the ClubSport USB Adapter. On a console they all work only through a base (Fanatec's pedal FAQ; confirmed). Their product strings contain "Pedals".
-- Pedals, shifters and handbrakes plugged into the base have no id of their own and appear as the base's axes and buttons.
-- FanaBridge's own short pid table gives `0006` as "ClubSport V2 / V2.5", against the kernel-side driver, SDL and oversteer, which all have `0006` as the Podium DD1. Use the driver tables.
+- **Not found:** the newer Podium Wheel Base DD and DD+, the ClubSport USB Adapter (for pedals, shifters, or handbrakes), and Podium Pedals.
+- **`0004` is ambiguous:** it is used by both a physical ClubSport V2.5 (belt) and any direct-drive base in compatibility mode, and in the one report seen the product string does not distinguish them. Direct-drive bases report "FANATEC Wheel" in both PC (`0020`) and compatibility (`0004`) modes, so `Gamepad.id` reads `FANATEC Wheel (Vendor: 0eb7 Product: 0020)`.
+- **Pedals on USB.** CSL Pedals with the Load Cell Kit, CSL Elite Pedals V2, and ClubSport Pedals V3 / V3 Inverted have native USB ports; standard CSL Pedals require the ClubSport USB Adapter. On consoles, all of them work only through a base (Fanatec pedal FAQ; confirmed). Their product strings contain "Pedals".
+- Pedals, shifters, and handbrakes plugged into the base have no USB id of their own and appear on the base's axes and buttons.
+- FanaBridge's short PID table lists `0006` as "ClubSport V2 / V2.5", contradicting `hid-fanatecff`, SDL, and oversteer, which all identify `0006` as the Podium DD1. Follow the driver tables.
 
 ### Modes
 
-The GT DD Pro, ClubSport DD+ and GT DD Extreme cycle modes with a short press of the power button, shown by the LED (Fanatec manuals; confirmed): red PC, yellow PC compatibility (as a ClubSport Wheel Base V2.5), blue PlayStation, purple PS4 compatibility (as a CSL Elite Wheel Base+ PS4).
+The GT DD Pro, ClubSport DD+, and GT DD Extreme cycle modes with a short press of the power button, indicated by the LED (Fanatec manuals; confirmed): red for PC, yellow for PC compatibility (as a ClubSport Wheel Base V2.5), blue for PlayStation, and purple for PS4 compatibility (as a CSL Elite Wheel Base+ PS4).
 
 ### Rims
 
-A rim has no USB id: all its buttons arrive on the base's HID device. The base reports a rim-type byte (byte 30 of its 34-byte input report, per hid-fanatecff) that the Gamepad API cannot reach.
+Rims have no USB id; all rim buttons arrive on the base's HID device. The base includes a rim-type byte (byte 30 of its 34-byte input report, per `hid-fanatecff`) that the Gamepad API cannot read.
 
-Over WebHID the base and rim can be identified through a vendor collection (FanaBridge's reverse-engineered protocol notes; single, and untested in a browser). Its 64-byte reports start with `0xff`, so the report id is `0xff`. Send `ff 08 01 ff` (push on change) or `ff 08 02` (report now), and the base answers with a report starting `ff 08`, in which byte `0x02` is the base type (valid while byte `0x03` is 0), byte `0x18` the attached rim or hub (0 none, `0xff` extended) and byte `0x1f` the button module (0 none, 1 Podium Button Module Endurance, 2 Rally).
+Over WebHID, the base and rim can be queried through a vendor collection (FanaBridge's reverse-engineered protocol notes; single, untested in a browser). Its 64-byte reports use report id `0xff`. Sending `ff 08 01 ff` (push on change) or `ff 08 02` (report now) returns a report starting with `ff 08`: byte `0x02` is the base type (valid when byte `0x03` is 0), byte `0x18` is the attached rim or hub (0 none, `0xff` extended), and byte `0x1f` is the button module (0 none, 1 Podium Button Module Endurance, 2 Rally).
 
 | Base type | Base |
 | :-- | :-- |
@@ -565,7 +565,7 @@ hid-fanatecff names some codes differently (`0x08` "CSL Steering Wheel P1 V2 / B
 
 ### Buttons
 
-In PC mode (confirmed: hid-fanatecff's keymap, the ClubSport Formula V3 manual's PC column, and players' readings of four rims on the Fanatec forum, which all agree):
+In PC mode (confirmed by `hid-fanatecff`'s keymap, the ClubSport Formula V3 manual's PC column, and player readouts across four rims on the Fanatec forum, all in agreement):
 
 | Button (1-based) | Control | Gamepad API |
 | :-- | :-- | :-- |
@@ -590,12 +590,12 @@ In PC mode (confirmed: hid-fanatecff's keymap, the ClubSport Formula V3 manual's
 | 37–60 | Encoders and multi-position switches | not visible in Chrome |
 | 97–100 | Formula V3 second FunkySwitch: right, left, down, up | not visible in Chrome |
 
-- The paddles are on 5 and 6 on the ClubSport BMW M3 GT2, the original ClubSport Formula ("Black"), the Porsche 918 RSR, the McLaren GT3 V2 and the Formula V3.
-- **The McLaren GT3 V2 has no buttons 7 and 8** (it runs 1–6, 9–12, then higher numbers), so b6 and b7 never fire on that rim.
-- **The D-pad is a hat** (a9), not buttons: evtest on a CSL DD with a McLaren GT3 rim and with a BMW GT2 rim shows ABS_HAT0X and ABS_HAT0Y, and the Formula V3 and Button Module Endurance manuals give the D-pad no button numbers (confirmed).
-- **Fanatec manuals count both ways; the PC always counts from 1.** The Porsche 918 RSR and McLaren GT3 V2 manuals count from 0 (they print the paddles as 4 and 5), and the BMW M3 GT2 and Formula "Black" manuals from 1. The Podium Button Module Endurance manual counts from 0 too, and even after adding 1 its face-button labels do not match the keymap. Check which way a manual counts before taking numbers from it.
-- The GT DD Pro rim's two coloured 5-way pads were reported not working in a game, which suggests high button numbers like the Formula V3's second FunkySwitch (single).
-- On Linux, hid-fanatecff's `custom_button_mapping` option remaps the buttons to gamepad codes; by default they are in order.
+- Paddles are 5 and 6 on the ClubSport BMW M3 GT2, original ClubSport Formula ("Black"), Porsche 918 RSR, McLaren GT3 V2, and Formula V3.
+- **The McLaren GT3 V2 omits buttons 7 and 8** (numbering 1–6, 9–12, then higher), so b6 and b7 never fire on that rim.
+- **The D-pad is a hat (`a9`), not buttons:** `evtest` on a CSL DD with McLaren GT3 and BMW GT2 rims shows `ABS_HAT0X` and `ABS_HAT0Y`, and the Formula V3 and Button Module Endurance manuals assign the D-pad no button numbers (confirmed).
+- **Manual numbering varies; PC numbering is always 1-based.** The Porsche 918 RSR and McLaren GT3 V2 manuals count from 0 (printing paddles as 4 and 5), whereas the BMW M3 GT2 and Formula "Black" manuals count from 1. The Podium Button Module Endurance manual also counts from 0, and even adding 1 does not match the face-button keymap. Verify a manual's base index before relying on its numbers.
+- On the GT DD Pro rim, the two coloured 5-way pads were reported non-functional in a game, suggesting high button indices like the Formula V3's second FunkySwitch (single).
+- On Linux, `hid-fanatecff`'s `custom_button_mapping` option remaps buttons to gamepad codes; by default they stay in order.
 
 ### Pedals and axes
 
@@ -613,13 +613,13 @@ On the base in PC mode (layout confirmed by two evtest reports; which pedal is w
 | Dial | −128 to 127 | 0 | Not known | a7 |
 | Hat | — | Centred | D-pad | a9 |
 
-Linux also shows an ABS_MISC axis (0–255, seen at 3 or 8) whose HID usage and purpose are not known.
+Linux also exposes an `ABS_MISC` axis (0–255, seen at 3 or 8) of unknown HID usage and purpose.
 
-**Which pedal is which: conflict.** oversteer does not remap Fanatec, so it assumes Y clutch, Z throttle and Rz brake, but a Podium DD1 owner testing it with pedals on the base saw the brake on the clutch bar and the throttle on the brake bar.
+**Pedal assignment: conflict.** `oversteer` does not remap Fanatec axes and assumes Y clutch, Z throttle, and Rz brake, yet a Podium DD1 owner testing base-connected pedals saw brake on the clutch bar and throttle on the brake bar.
 
-**Pedals on their own USB** are a separate joystick with throttle on X and brake on Y, falling as each is pressed (single: one player's forum post and screenshot). The clutch is presumably on Z (not confirmed).
+**Pedals on USB** enumerate as a separate joystick with throttle on X and brake on Y, decreasing as pressed (single: one player's forum post and screenshot). Clutch is presumably Z (not confirmed).
 
-The Fanatec SDK talks to Fanatec's own USB filter driver for LEDs, displays and FullForce; it does not change the HID input a browser reads.
+The Fanatec SDK communicates with Fanatec's USB filter driver for LEDs, displays, and FullForce; it does not alter the HID input browsers read.
 
 ## Simagic
 
@@ -637,16 +637,16 @@ The Fanatec SDK talks to Fanatec's own USB filter driver for LEDs, displays and 
 | `3670:0903` | P500 pedals | pedals | USB | single | iHaptics |
 | `3670:0905` | P700 pedals | pedals | USB | single | iHaptics |
 
-- `0483` is STMicroelectronics' vendor id, shared with VRS and many others: match the pair.
-- **Compatibility mode uses vJoy's default ids, `1234:bead`.** Software that skips virtual joysticks by id or name may skip a real Simagic base in this mode. What `Gamepad.id` says in it is unknown.
-- Rims on the quick release (GT Neo, GT1, FX and others) are part of the base's HID device (simagic-ff).
-- Through the base the rim is wireless: it sends 8-byte packets over a 2.4 GHz link with 32 button bits and up to two 7-bit clutch-paddle axes (0–127) (single, simagic-arduino-poc). How the base numbers those bits in its own report is not stated.
+- `0483` is STMicroelectronics' vendor id, shared with VRS and others: always match the `vendor:product` pair.
+- **Compatibility mode uses vJoy's default id (`1234:bead`).** Software that ignores virtual joysticks by id or name may skip a Simagic base in this mode. Its `Gamepad.id` string in compatibility mode is unknown.
+- Quick-release rims (GT Neo, GT1, FX, and others) report through the base's HID device (`simagic-ff`).
+- When attached to the base, the rim connects wirelessly over 2.4 GHz using 8-byte packets with 32 button bits and up to two 7-bit clutch-paddle axes (0–127) (single, simagic-arduino-poc). How the base maps those bits into its own HID report is undocumented.
 
 ### Buttons
 
-**Through the base: not found.** Simagic's GT Neo, GT1 and P1000 manuals have no button-number table, and a player reports mappings moving between a GT Neo and a GT Hub (anecdotal).
+**Through the base: not found.** Simagic's GT Neo, GT1, and P1000 manuals include no button-number tables, and one player reported mappings shifting between a GT Neo and a GT Hub (anecdotal).
 
-**FX Pro on its own USB** (`0483:0529`; single: one owner's capture with the stock wheel software, a 40-button report):
+**FX Pro on its own USB** (`0483:0529`; single: one owner's 40-button capture with stock software):
 
 | Control | 1-based | Gamepad API |
 | :-- | :-- | :-- |
@@ -663,13 +663,13 @@ The Fanatec SDK talks to Fanatec's own USB filter driver for LEDs, displays and 
 | Clutch paddles in button mode: left, right | 24, 27 | b23, b26 |
 | Rollers | 33–40 | not visible in Chrome |
 
-By default the clutch paddles are two axes. Whether the base reports the same numbers when the FX Pro is used normally (wireless) is unknown.
+By default, the clutch paddles report as two axes. Whether the base uses the same button numbers when the FX Pro runs wirelessly is unknown.
 
 ### Pedals and axes
 
-- **P1000 on USB:** report `0x01` with three 16-bit axes, Rz, Ry and Rx (a5, a4, a3), 0–4095 after the pedal's own curve (single, pedal-curve-lab). Which pedal is on which axis is not stated.
-- Where pedals connected to the base land is not known.
-- Steering is presumably on X (a0); SDL lists the bases as wheels, but no descriptor confirms the axis.
+- **P1000 on USB:** report `0x01` exposes three 16-bit axes, Rz, Ry, and Rx (a5, a4, a3), scaled 0–4095 after the pedal's internal curve (single, pedal-curve-lab). Individual pedal assignments are not stated.
+- Axis mapping for pedals plugged into the base is unknown.
+- Steering is presumably X (a0); SDL lists the bases as wheels, but no descriptor confirms the axis.
 
 ## Simucube
 
@@ -681,18 +681,18 @@ By default the clutch paddles are two axes. Whether the base reports the same nu
 | `16d0:0d5f` | Simucube 2 Ultimate | base | confirmed | as above |
 | `16d0:0d66` | Simucube Link Hub ("SC-Link") | hub for pedals and wireless rims | confirmed | Simucube developer docs |
 
-- The Simucube 3 base's id is not documented.
-- `16d0` belongs to MCS, which resells product ids: SDL's controller database has unrelated gamepad adapters at `16d0:0d04`–`0d07` and `16d0:0a60`. Match the pair.
+- The Simucube 3 base's USB id is undocumented.
+- `16d0` belongs to MCS, which resells product ids: SDL's controller database includes unrelated gamepad adapters at `16d0:0d04`–`0d07` and `16d0:0a60`. Match the full pair.
 
 **Axes** (Simucube developer docs; confirmed):
 
 - X (a0) is steering, unsigned 16-bit.
-- Y (a1) is unsigned 16-bit and **idles at centre**; players can map a pedal or handbrake to it, so never take it for a pedal by its rest value. Simucube advises against using X and Y for menu browsing.
-- Six more unsigned 16-bit axes carry Simucube-compatible pedals, handbrakes or a wireless rim's clutch paddles, all assigned by the player. Their HID usages are not documented; if two of them are Sliders, Chrome loses one.
+- Y (a1) is unsigned 16-bit and **idles at centre**; players can assign a pedal or handbrake to it, so never infer a pedal from its rest value. Simucube advises against using X and Y for menu navigation.
+- Six additional unsigned 16-bit axes carry Simucube-compatible pedals, handbrakes, or wireless-rim clutch paddles, all player-assigned. Their HID usages are undocumented; if two share the Slider usage, Chrome drops one.
 
-**Buttons: no fixed layout** (confirmed). Simucube Tuner maps each physical rim button to one of 128 slots per wheel, under labels the player sets once (such as "Gear Shift Up"); the labels travel in the Simucube Link API, not the HID report. Only slots 1–32 reach a browser. A browser cannot assume a number for any Simucube button, including on third-party wireless rims (Ascher, Cube Controls, Gomez).
+**Buttons: no fixed layout** (confirmed). Simucube Tuner maps each physical rim button to one of 128 per-wheel slots under user-defined labels (such as "Gear Shift Up"); those labels travel via the Simucube Link API, not HID. Only slots 1–32 reach a browser, so browsers cannot assume fixed numbers for any Simucube button, including third-party wireless rims (Ascher, Cube Controls, Gomez).
 
-**Wireless rims and the Link Hub.** With a Link Hub plugged in, a wireless rim's buttons come from the hub, `16d0:0d66`, not from the base (Simucube's sc-api documentation; confirmed). The hub appears as a game controller with 128 buttons and 8 axes. ActivePedal reports force as a brake and position as a throttle or clutch, through the hub; which axis each role uses is not documented.
+**Wireless rims and the Link Hub.** When a Link Hub (`16d0:0d66`) is connected, wireless rim buttons arrive from the hub rather than the base (Simucube `sc-api` documentation; confirmed). The hub enumerates as a game controller with 128 buttons and 8 axes. ActivePedal reports force for brake and position for throttle or clutch through the hub; axis assignments per role are undocumented.
 
 ## Asetek
 
@@ -706,10 +706,10 @@ Asetek SimSports' vendor id is `2433`.
 | `2433:f306` | Tony Kanaan edition | base | confirmed | kernel, SDL |
 | `2433:f203` | La Prima steering wheel | rim, its own USB device | single | asetek_wheelbase_cli |
 
-- **The rim is a separate HID device**, so its paddles and buttons arrive on a second `Gamepad`, not on the base. The Forte and Invicta rims have ids of their own too, not found.
+- **The rim is a separate HID device**, so paddles and buttons arrive on a second `Gamepad` rather than the base. Forte and Invicta rims also have distinct ids (not found).
 - **Pedals:** ids not found.
-- **La Prima base descriptor** (single, asetek_wheelbase_cli): report 4 with X, Y, Z, Rx, Ry, Rz, Slider and Dial (all 0–65535) and 128 buttons, and **no hat**.
-- The bases need "high torque mode" turned on after power-up, and may reboot in a loop on Linux (linux-steering-wheels).
+- **La Prima base descriptor** (single, asetek_wheelbase_cli): report 4 with X, Y, Z, Rx, Ry, Rz, Slider, and Dial (all 0–65535), 128 buttons, and **no hat**.
+- Bases require enabling "high torque mode" after power-up and may boot-loop on Linux (`linux-steering-wheels`).
 
 ## Cammus
 
@@ -723,23 +723,23 @@ Cammus's vendor id is `3416`.
 | `3416:1023` | C12 steering wheel | rim, its own USB device | single | cammus-simhub-plugin |
 | `3416:1018` | CP5 pedals | pedals | single | fh6-cammus-c5 |
 
-The LC100 and other Cammus pedals: not found.
+LC100 and other Cammus pedals: not found.
 
-**Separate mode.** In Cammus's separate mode a C5 rig is three game controllers (single: one owner, fh6-cammus-c5, numbered from 0 as Windows.Gaming.Input numbers them):
+**Separate mode.** In Cammus's separate mode, a C5 rig enumerates as three game controllers (single: one owner, `fh6-cammus-c5`, 0-based as reported by `Windows.Gaming.Input`):
 
 - **Base `0301`:** steering on a0 and force feedback; no buttons.
 - **Rim `1021`:** every button and knob.
   - Paddles: left b8 (shift down), right b9 (shift up).
-  - Two D-pads made of buttons, with no hat: left D-pad up b10, left b11, down b12, right b13; right D-pad up b18, left b19, down b20, right b21. Their centre pushes repeat b0 and b18.
+  - Two button-based D-pads (no hat): left D-pad up b10, left b11, down b12, right b13; right D-pad up b18, left b19, down b20, right b21. Their centre pushes duplicate b0 and b18.
   - Other buttons: b0–7 and b14–17.
-  - Rotary knobs as button pairs: b24 / b25, b38 / b39, b48 / b49. The last two pairs are past Chrome's 32-button cap.
-- **Pedals `1018`:** throttle a0, brake a1, clutch a2. They only appear if plugged in before the base powers up.
+  - Rotary knobs as button pairs: b24 / b25, b38 / b39, b48 / b49. The last two pairs exceed Chrome's 32-button cap.
+- **Pedals `1018`:** throttle a0, brake a1, clutch a2. They enumerate only if connected before the base powers on.
 
-Whether Cammus has a mode that puts the rim on the base, and its numbers there: not found.
+Whether Cammus has a mode that routes the rim through the base (and its button numbers there): not found.
 
 ## Conspit
 
-Conspit's vendor id is `3514`. Everything here is single: one owner's rig, documented in detail by conspit-linux-configurator.
+Conspit's vendor id is `3514`. All entries below are single (one owner's rig, documented by `conspit-linux-configurator`).
 
 | Id | Device | Kind | Status |
 | :-- | :-- | :-- | :-- |
@@ -749,15 +749,15 @@ Conspit's vendor id is `3514`. Everything here is single: one owner's rig, docum
 | `3514:0007` | H.AO steering wheel | rim, its own USB device (plus a serial port) | single |
 | `1209:ffb0` | Ares on its stock firmware, before Conspit's own ids | base | confirmed (the id is OpenFFBoard's) |
 
-- The Ares runs essentially stock OpenFFBoard 1.15 firmware with its own ids, so the [OpenFFBoard layout](#other-devices) most likely applies.
-- **H.AO rim:** buttons plus 7 analog axes, including 6 Hall-sensor paddles that report as axes, not buttons.
-- **CPP.LITE pedals:** declare Rx, Y and Z; the pedal's own settings name x throttle, y brake and z clutch, so most likely throttle Rx (a3), brake Y (a1), clutch Z (a2) (derived). Range 0–4095; the throttle reads 0 (its minimum) at rest once calibrated.
-- Conspit pedals, handbrakes and Hall shifters have no buttons, so Linux does not class them as joysticks without a udev rule, and Chrome on Linux may not list them.
+- The Ares runs essentially stock OpenFFBoard 1.15 firmware under Conspit's ids, so the [OpenFFBoard layout](#other-devices) likely applies.
+- **H.AO rim:** exposes buttons plus 7 analog axes, including 6 Hall-sensor paddles reporting as axes rather than buttons.
+- **CPP.LITE pedals:** declare Rx, Y, and Z; the pedal settings label x throttle, y brake, and z clutch, so axes are likely throttle Rx (a3), brake Y (a1), and clutch Z (a2) (derived). Range is 0–4095, with throttle resting at 0 (minimum) once calibrated.
+- Conspit pedals, handbrakes, and Hall shifters expose no buttons, so Linux does not classify them as joysticks without a udev rule, and Chrome on Linux may omit them.
 - Other Conspit ids (Ares Apex, CPP.EVO, shifters, handbrake): not found.
 
 ## VRS
 
-VRS uses STMicroelectronics' shared vendor id, `0483`: match the pair.
+VRS uses STMicroelectronics' shared vendor id (`0483`): match the full pair.
 
 | Id | Device | Kind | Status | Sources |
 | :-- | :-- | :-- | :-- | :-- |
@@ -765,9 +765,9 @@ VRS uses STMicroelectronics' shared vendor id, `0483`: match the pair.
 | `0483:a44c` | "VRS R295 steering wheel joystick" | unclear | confirmed id | kernel |
 | `0483:cb52` | A second VRS base id, seen in SDK strings | base? | single | vrs-config |
 
-- The kernel keeps polling `a44c` because otherwise it reboots every 8–10 seconds.
-- The DirectForce Pro pedals (on their own USB control box): id not found.
-- Some DirectForce Pro units have a power-saving feature that turns force feedback off for a while; inputs are not affected (linux-steering-wheels).
+- The Linux kernel continuously polls `a44c` to prevent it from rebooting every 8–10 seconds.
+- DirectForce Pro pedals (standalone USB control box): id not found.
+- Some DirectForce Pro units have a power-saving mode that temporarily disables force feedback without affecting inputs (`linux-steering-wheels`).
 - Buttons and axes: not found.
 
 ## PXN
@@ -787,10 +787,10 @@ VRS uses STMicroelectronics' shared vendor id, `0483`: match the pair.
 | `11ff:3501` | "IMOLA FFB WHEEL 3401" | single | game presets |
 | `11ff:f045` | Ardor Silverstone V2 (not PXN) | single | linux-steering-wheels |
 
-- `11ff` is Lite Star's, an OEM's, and other brands use it too (Ardor, the GT987): do not read it as "PXN".
+- `11ff` belongs to the OEM Lite Star and is shared by other brands (Ardor, GT987): do not treat it as PXN-specific.
 - PXN wheels also expose keyboard and mouse interfaces.
-- The kernel drives every Lite Star id above with hid-universal-pidff and a quirk that sends every periodic force-feedback effect as a sine.
-- **Not found:** the VD10's id, and any PXN pedals on their own USB.
+- The Linux kernel drives every Lite Star id above with `hid-universal-pidff` and a quirk that converts periodic force-feedback effects to sine waves.
+- **Not found:** the VD10's id, and standalone USB ids for PXN pedals.
 
 **Buttons** (single, game presets):
 
@@ -805,7 +805,7 @@ VRS uses STMicroelectronics' shared vendor id, `0483`: match the pair.
 | Menu | b8 | — |
 | D-pad | hat (a9) | — |
 
-The V12's paddles are the last two of Chrome's 32 buttons.
+The V12's paddles sit on the last two slots of Chrome's 32-button limit.
 
 **Axes** (single, game presets): steering X (a0), throttle Z (a2), brake Rz (a5), clutch Slider (a6), resting at −1.
 
@@ -824,10 +824,10 @@ The V12's paddles are the last two of Chrome's 32 buttons.
 
 ## Hori
 
-- **Racing Wheel Overdrive (Xbox Series):** `0f0d:0151` and `0f0d:0152` (confirmed, the kernel's xpad driver). It is an Xbox (GIP) device, not HID. On Windows it reaches the browser, if at all, as an XInput standard gamepad with no vendor or product id in `Gamepad.id`. On Linux xpad exposes it with BTN_GAMEPAD, so Firefox remaps it as a standard gamepad.
-- **Racing Wheel Apex** (SPF-004U wired, SPF-022U wireless): XInput in PC mode, so it also appears as a standard gamepad with no vendor or product id. Its id: not found.
+- **Racing Wheel Overdrive (Xbox Series):** `0f0d:0151` and `0f0d:0152` (confirmed, kernel `xpad` driver). This is an Xbox (GIP) device, not HID. On Windows it appears in browsers, if at all, as a standard XInput gamepad with no vendor or product id in `Gamepad.id`. On Linux, `xpad` exposes `BTN_GAMEPAD`, causing Firefox to remap it as a standard gamepad.
+- **Racing Wheel Apex** (SPF-004U wired, SPF-022U wireless): uses XInput in PC mode and also appears as a standard gamepad with no vendor or product id. USB id: not found.
 
-**XInput wheels in general** (the PXN V900, Hori's wheels, possibly a G920 in Xbox mode) usually follow this convention (derived, not checked on a device):
+**XInput wheels in general** (PXN V900, Hori wheels, possibly a G920 in Xbox mode) typically follow this layout (derived, unverified on hardware):
 
 | Control | Standard-gamepad input |
 | :-- | :-- |
@@ -851,10 +851,10 @@ The V12's paddles are the last two of Chrome's 32 buttons.
 | `10c4:8b02` | Heusinkveld legacy Pro / Ultimate pedals ("HE SIM PEDALS": 7 axes, 12 buttons) | pedals | single | OpenPedalControl |
 | `cafe:a301` | Simnet pedals | pedals | single | monocoque |
 
-- Every vendor id in this table except Leo Bodnar's `1dd2` is shared: `045b` is Hitachi's, `1209` pid.codes', `1fc9` NXP's, `16c0` V-USB's, `10c4` Silicon Labs' and `cafe` TinyUSB's example id. Match the pair. The Heusinkveld pedals' bootloader uses the same id as the pedals.
-- **OpenFFBoard report layout** (firmware source; confirmed): report 1 has 64 buttons, then 8 signed 16-bit axes (−32767 to 32767) declared as X, Y, Z, Rx, Ry, Rz, Dial, Slider, and no hat. Chrome orders axes by usage, so Slider is a6 and Dial a7 despite the declared order, and only buttons 1–32 are visible. Steering on a0 is the firmware's default; what every other axis and button carries is the builder's choice.
-- **Leo Bodnar boards** are generic: their layout is whatever the builder wired.
-- **Not found:** Heusinkveld Sprint and Ultimate+ pedals and the Heusinkveld handbrake; AccuForce buttons and axes; button-box rims from Ascher, Cube Controls, Gomez and Sim-Lab on their own USB (on Simucube they are wireless rims mapped in Tuner, with no fixed numbers).
+- Every vendor id above except Leo Bodnar's `1dd2` is shared: `045b` (Hitachi), `1209` (pid.codes), `1fc9` (NXP), `16c0` (V-USB), `10c4` (Silicon Labs), and `cafe` (TinyUSB example id). Match the full pair. Heusinkveld's pedal bootloader shares the pedals' id.
+- **OpenFFBoard report layout** (firmware source; confirmed): report 1 contains 64 buttons followed by 8 signed 16-bit axes (−32767 to 32767) declared as X, Y, Z, Rx, Ry, Rz, Dial, and Slider, with no hat. Chrome orders axes by usage, placing Slider on a6 and Dial on a7 regardless of declaration order, and exposes only buttons 1–32. Steering defaults to a0; all other axes and buttons are builder-configured.
+- **Leo Bodnar boards** are generic: inputs match whatever the builder wired.
+- **Not found:** Heusinkveld Sprint and Ultimate+ pedals, Heusinkveld handbrake, AccuForce buttons and axes, and standalone USB button-box rims from Ascher, Cube Controls, Gomez, and Sim-Lab (on Simucube they connect wirelessly and are mapped in Tuner without fixed numbers).
 
 ## Open questions
 
@@ -892,17 +892,17 @@ The V12's paddles are the last two of Chrome's 32 buttons.
 
 ## Sending a readout
 
-Players with any of these wheels can help settle the open questions. Open any Gamepad API tester page in the browser you play in, then file a [wheel report](https://github.com/librecorsa/librecorsa/issues/new?template=wheel-report.yml) with:
+Owners of any of these wheels can help resolve the open questions. Open a Gamepad API tester in your browser and file a [wheel report](https://github.com/librecorsa/librecorsa/issues/new?template=wheel-report.yml) including:
 
-- the browser and operating system;
-- `Gamepad.id` exactly as the page shows it, for every device the wheel appears as (base, rim, pedals, shifter);
-- the wheel's mode (PC, compatibility, PlayStation, Xbox or Advanced) and the rim fitted;
-- for each control, which `buttons[n]` lights up: paddles, D-pad, face buttons, shifter gears;
-- for steering, throttle, brake, clutch and handbrake, which `axes[n]` moves, and its value released and fully pressed.
+- your browser and operating system;
+- `Gamepad.id` verbatim for every device the wheel exposes (base, rim, pedals, shifter);
+- the active mode (PC, compatibility, PlayStation, Xbox, or Advanced) and fitted rim;
+- the `buttons[n]` index triggered by each control (paddles, D-pad, face buttons, shifter gears);
+- the `axes[n]` index and resting / fully pressed values for steering, throttle, brake, clutch, and handbrake.
 
 ## Sources
 
-Only facts (ids, button and axis numbers, axis names) were taken from these sources; no code or comments were copied.
+Only factual data (USB ids, button and axis numbers, and axis names) was drawn from these sources; no code or comments were copied.
 
 ### Browsers, kernel and libraries
 

@@ -108,10 +108,13 @@
   },
   "carClass": {
     "openWheel": "Monoposto",
-    "gt3": "GT3",
+    "gt3": "GT",
+    "hypercar": "Hypercar",
     "proto": "Proto",
+    "stock": "Stock Car",
     "classic": "Classiche",
-    "road": "Stradali"
+    "road": "Stradali",
+    "formulaStudent": "Formula Student"
   },
   "session": {
     "practice": "Prove libere",

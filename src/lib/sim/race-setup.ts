@@ -9,6 +9,10 @@ import { RACE_START_MODES, type RaceStartMode } from './race-start';
 import type { CarClassId } from '@/lib/cars/car-registry';
 import { resolveRaceRules, type RaceStartChoice, type ResolvedRaceRules, type RulePresetId, type TrackLimitsChoice } from './race-rules';
 import { QUALIFYING_MINUTES, type QualifyingMinutes } from './qualifying';
+import { isRaceMinutes, RACE_MINUTE_OPTIONS } from './race-length';
+
+/** How a race's length is set: a number of laps, or a time (race-length.ts) */
+export type RaceLengthMode = 'laps' | 'time';
 
 export type PlayerGridSlot = 'back' | 'middle' | 'front' | 'random';
 export type AiGridOrder = 'pace' | 'qualifying' | 'reversed';
@@ -18,6 +22,10 @@ export type RaceAggression = 'clean' | 'normal' | 'hard';
 
 export interface RaceSetup {
   laps: number;
+  /** Over laps, or for a time (`minutes`): when the time is up, the leader finishes the lap it is on */
+  length: RaceLengthMode;
+  /** A timed race's time (min): one of RACE_MINUTE_OPTIONS (or a scheduled long race's own) */
+  minutes: number;
   /** AI cars in the field */
   opponents: number;
   /** The player's grid slot */
@@ -38,10 +46,17 @@ export interface RaceSetup {
   qualifying: QualifyingMinutes;
   /** Pit stops every car has to make (pit/pit-stop.ts); 0: none required (worn tyres and damage still call stops) */
   pitStops: number;
+  /**
+   * Fuel use (race-fuel.ts): in the race every car starts with the fuel for the distance and a lap in reserve, and burns
+   * it. Off: every car on its fixed load, burning none (practice and qualifying always are)
+   */
+  fuelUse: boolean;
 }
 
 export const DEFAULT_RACE_SETUP: RaceSetup = {
   laps: 5,
+  length: 'laps',
+  minutes: 15,
   opponents: 5,
   grid: 'back',
   aiGrid: 'qualifying',
@@ -53,9 +68,15 @@ export const DEFAULT_RACE_SETUP: RaceSetup = {
   trackLimits: 'auto',
   qualifying: 0,
   pitStops: 0,
+  fuelUse: false,
 };
 
 export const RACE_LAP_OPTIONS = [3, 5, 10, 20] as const;
+export { RACE_MINUTE_OPTIONS };
+
+/** A setup's race time (min) when it is a timed race, else undefined (a race over its laps) */
+export const raceMinutesOf = (setup: Pick<RaceSetup, 'length' | 'minutes'>): number | undefined =>
+  setup.length === 'time' && isRaceMinutes(setup.minutes) ? setup.minutes : undefined;
 /** Every AI car runs the full vehicle model: more cars cost frame time on slower machines */
 export const RACE_OPPONENT_OPTIONS = [3, 5, 7, 9] as const;
 export const MAX_RACE_OPPONENTS = 11;
@@ -101,6 +122,8 @@ export function parseRaceSetup(raw: unknown): RaceSetup {
   const d = DEFAULT_RACE_SETUP;
   return {
     laps: int(r.laps, 1, 50, d.laps),
+    length: pick(r.length, ['laps', 'time'] as const, d.length),
+    minutes: isRaceMinutes(r.minutes) ? r.minutes : d.minutes,
     opponents: int(r.opponents, 1, MAX_RACE_OPPONENTS, d.opponents),
     grid: pick(r.grid, ['back', 'middle', 'front', 'random'] as const, d.grid),
     aiGrid: pick(r.aiGrid, ['pace', 'qualifying', 'reversed'] as const, d.aiGrid),
@@ -113,6 +136,7 @@ export function parseRaceSetup(raw: unknown): RaceSetup {
     trackLimits: pick(r.trackLimits, ['auto', 'off'] as const, d.trackLimits),
     qualifying: (QUALIFYING_MINUTES as readonly unknown[]).includes(r.qualifying) ? (r.qualifying as QualifyingMinutes) : d.qualifying,
     pitStops: int(r.pitStops, 0, 3, d.pitStops),
+    fuelUse: r.fuelUse === true,
   };
 }
 
@@ -123,6 +147,8 @@ export function parseRaceSetup(raw: unknown): RaceSetup {
  */
 export const NEXT_START_RACE_KEYS = [
   'laps',
+  'length',
+  'minutes',
   'grid',
   'aiGrid',
   'startMode',
@@ -132,6 +158,7 @@ export const NEXT_START_RACE_KEYS = [
   'trackLimits',
   'damage',
   'pitStops',
+  'fuelUse',
 ] as const satisfies readonly (keyof RaceSetup)[];
 
 export type NextStartRaceKey = (typeof NEXT_START_RACE_KEYS)[number];
@@ -165,7 +192,11 @@ export function startAiRace(
   field.manualStart = standing && setup.launch === 'manual' && !autoGearbox;
   field.playerDriver = driver ? { code: driver.code, color: driver.color } : null;
   field.raceLaps = setup.laps;
-  field.pitStopsRequired = Math.min(setup.pitStops ?? 0, Math.max(0, setup.laps - 2));
+  // A timed race: the field works its laps out from its pace at the start (race-length.ts); a stop needs ten minutes
+  const minutes = raceMinutesOf(setup);
+  field.raceMinutes = minutes;
+  field.pitStopsRequired = Math.min(setup.pitStops ?? 0, minutes !== undefined ? Math.floor(minutes / 10) : Math.max(0, setup.laps - 2));
+  field.fuelUse = setup.fuelUse === true;
   field.gridOrder = setup.aiGrid;
   field.playerGrid = setup.grid;
   field.damageLevel = setup.damage;

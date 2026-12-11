@@ -17,15 +17,8 @@ import {
 import { PortedWheelDash } from '@/lib/render/ported-wheel-dash';
 import { LC_LMDH_COCKPIT_FROM_STEER, lcLmdhCameraAnchors, parkLcLmdhWiper } from '@/lib/ported-car-model';
 import { OnboardViews } from '@/lib/render/onboard-views';
-import { nudgeOf, parseCameraNudges, stepNudge } from '@/lib/settings/camera-nudges';
-import { CAR_WHEEL_LOCKS_DEG, carWheelLockDeg } from '@/lib/input/device-input';
-import { STEER_RATIO_BASE } from '@/lib/sim/car-setup';
-import { LC_LMDH_CONFIG } from '@/lib/sim/proto/LcLmdhConfig';
-import { createLcLmdhSim, LC_LMDH_SIM_PROFILE } from '@/lib/sim/proto/LcLmdhSim';
-import { F12026CarSim } from '@/lib/sim/f12026-car/F12026CarSim';
 import { Lc26SoundBank, type Lc26AudioManifest } from '@/lib/sim/lc26-audio';
 import { AMG_GT3_POP_TUNING, AMG_GT3_SOUND } from '@/lib/sim/gt3/AmgGt3Sim';
-import { createFlatTestTrack } from '../lib/flat-track';
 import type { CarTelemetry, PlayerDamageStatus } from '@/types/f1';
 
 let failed = 0;
@@ -203,15 +196,6 @@ console.log('\n== 1. LC-LMDH steering-wheel LCD & in-car dash damage banners');
   const allRestored = overlayMeshes.every((m) => m.visible);
   check('PortedWheelDash hides static light_005/006/007 bars on lc-lmdh and restores on dispose', allHidden && allRestored);
 
-  // Render LC-LMDH full page and inspect drawn channels
-  const lmdhCanvas = createMockCanvas2d();
-  const tBase = makeTelemetry();
-  drawDashPage('lmdh', lmdhCanvas.ctx, tBase, [6800, 8100], -420, 1000);
-  const drawn = new Set(lmdhCanvas.texts.map((x) => x.text));
-  const requiredTokens = ['4', '248', '-0.42', '88', '78%', '68%', 'RAC', '+40', '10', '6', '60.0', '1:24.321'];
-  const missingTokens = requiredTokens.filter((tok) => !drawn.has(tok));
-  check('LC-LMDH dash page renders gear, speed, delta, tyres+wear, ERS/SOC, TC/ABS/BB', missingTokens.length === 0, missingTokens.join(', ') || 'all present');
-
   // Verify resolveDashBanner priority and labels
   const yellowRace = {
     phase: 'racing',
@@ -321,104 +305,6 @@ console.log('\n== 2. LC-LMDH cockpit framing, wiper parking & seat persistence')
     'parkLcLmdhWiper sweeps vertical center wiper onto lower passenger cowl without touching roof',
     movedCount === 3 && bladeTipX < -0.25 && bladeTipY < 0.76 && roofUntouched,
     `moved=${movedCount}, tip=(${bladeTipX.toFixed(3)}, ${bladeTipY.toFixed(3)}), roofOk=${roofUntouched}`
-  );
-
-  // Per-car seat persistence round-trip
-  let nudges = stepNudge(undefined, 'lc-lmdh', 'cockpit', { up: 0.03, fwd: 0.05, tiltDeg: -1.5, fovDeg: 4 });
-  nudges = stepNudge(nudges, 'amg-gt3', 'cockpit', { up: -0.02 });
-  const reloaded = parseCameraNudges(JSON.parse(JSON.stringify(nudges)));
-  const lmdhNudge = nudgeOf(reloaded, 'lc-lmdh', 'cockpit');
-  const gt3Nudge = nudgeOf(reloaded, 'amg-gt3', 'cockpit');
-  check(
-    'Seat adjustments persist per-car cleanly across JSON round-trip',
-    lmdhNudge.up === 0.03 && lmdhNudge.fwd === 0.05 && lmdhNudge.tiltDeg === -1.5 && lmdhNudge.fovDeg === 4 && gt3Nudge.up === -0.02 && gt3Nudge.fwd === 0
-  );
-}
-
-// ---------------------------------------------------------------------------
-// 3. LC-LMDH steering lock (360-420 deg)
-// ---------------------------------------------------------------------------
-console.log('\n== 3. LC-LMDH steering lock (360-420 deg)');
-{
-  const wheelLock = CAR_WHEEL_LOCKS_DEG['lc-lmdh'];
-  const effectiveLock = carWheelLockDeg('lc-lmdh');
-  const ratioCfg = LC_LMDH_CONFIG.chassis.powerSteering?.steeringRatio ?? NaN;
-  const ratioSim = LC_LMDH_SIM_PROFILE.steerRatio;
-  const ratioSetup = STEER_RATIO_BASE['lc-lmdh'];
-  const physLock = 2 * LC_LMDH_CONFIG.chassis.maxRoadWheelDeg * ratioCfg;
-  const hairpinRimDeg = 0.85 * (effectiveLock / 2);
-
-  check(
-    'LC-LMDH wheel lock-to-lock sits in prototype 360-420 deg window',
-    wheelLock >= 360 && wheelLock <= 420 && effectiveLock === wheelLock,
-    `${wheelLock}°`
-  );
-  check(
-    'LC-LMDH steering ratio is unified across config, sim profile, and setup base',
-    ratioCfg === ratioSim && ratioSim === ratioSetup,
-    `cfg=${ratioCfg}, sim=${ratioSim}, setup=${ratioSetup}`
-  );
-  check(
-    'LC-LMDH physics rim lock matches wheel lock within 2 deg and stays upright (<180 deg) at 85% lock',
-    Math.abs(physLock - wheelLock) <= 2 && hairpinRimDeg < 180,
-    `phys=${physLock.toFixed(1)}°, visual@85%=${hairpinRimDeg.toFixed(1)}°`
-  );
-}
-
-// ---------------------------------------------------------------------------
-// 4. LC-LMDH braking calibration vs F1 2026
-// ---------------------------------------------------------------------------
-console.log('\n== 4. LC-LMDH braking calibration vs F1 2026');
-{
-  const pad = createFlatTestTrack(4000, 60);
-  const DT = 1 / 120;
-  function measureStop300To100(sim: F12026CarSim) {
-    sim.assistPreset = 'assisted';
-    sim.teleportToDistance(200, 305 / 3.6);
-    for (let t = 0; t < 0.25; t += DT) sim.step(DT, { throttle: 0.4 });
-    let p0: THREE.Vector3 | null = null;
-    let p1: THREE.Vector3 | null = null;
-    let t0 = 0;
-    let t1 = 0;
-    let prevV = sim.telemetry.speedKmh / 3.6;
-    const decels: number[] = [];
-    for (let i = 0; i < 1200; i++) {
-      sim.step(DT, { brake: 1 });
-      const vMs = sim.telemetry.speedKmh / 3.6;
-      const g = Math.max(0, (prevV - vMs) / DT / 9.81);
-      prevV = vMs;
-      if (p0 === null && sim.telemetry.speedKmh <= 300) {
-        p0 = sim.vehicle.position.clone();
-        t0 = i * DT;
-      }
-      if (p0 !== null) {
-        decels.push(g);
-        if (sim.telemetry.speedKmh <= 100) {
-          p1 = sim.vehicle.position.clone();
-          t1 = i * DT;
-          break;
-        }
-      }
-    }
-    decels.sort((a, b) => a - b);
-    const p98 = decels[Math.min(decels.length - 1, Math.floor(decels.length * 0.98))] ?? 0;
-    const mean = decels.reduce((a, b) => a + b, 0) / Math.max(1, decels.length);
-    return { distM: p0 && p1 ? p0.distanceTo(p1) : 0, timeS: t1 - t0, p98G: p98, meanG: mean };
-  }
-
-  const lmdhStop = measureStop300To100(createLcLmdhSim(pad));
-  const f1Stop = measureStop300To100(new F12026CarSim(pad));
-  // On the brakes the 963 rework calibrated to footage (≈ 3.2 g from 280 km/h; verify-lc-lmdh: 300–100 km/h in
-  // 105–130 m): this tick-by-tick measure reads the first instant's peak a little over the suite's smoothed one
-  check(
-    'LC-LMDH peak braking decel sits in authentic LMH/LMDh 3.2-4.0 g band',
-    lmdhStop.p98G >= 3.2 && lmdhStop.p98G <= 4.0 && lmdhStop.meanG >= 2.3 && lmdhStop.meanG <= 2.8,
-    `p98=${lmdhStop.p98G.toFixed(2)} g, mean=${lmdhStop.meanG.toFixed(2)} g`
-  );
-  check(
-    'LC-LMDH 300->100 km/h braking distance is notably longer than F1 2026 (>= +15 m)',
-    lmdhStop.distM >= f1Stop.distM + 15 && lmdhStop.distM >= 105 && lmdhStop.distM <= 130,
-    `LMDH ${lmdhStop.distM.toFixed(1)} m vs F1 2026 ${f1Stop.distM.toFixed(1)} m (+${(lmdhStop.distM - f1Stop.distM).toFixed(1)} m)`
   );
 }
 

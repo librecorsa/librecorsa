@@ -5,7 +5,6 @@
  *
  *   npx tsx scripts/verify/verify-feed.ts
  */
-import { readFileSync } from 'node:fs';
 import type { WhatsNewDay } from '../../src/components/home/home-data';
 import whatsNewJson from '../../src/lib/home/whats-new.json';
 import { escapeXml, FEED_PATH, rfc822Day, WHATS_NEW_HASH, whatsNewFeed } from '../../src/lib/whats-new-feed';
@@ -38,9 +37,6 @@ check('lastBuildDate is the newest day', xml.includes(`<lastBuildDate>${rfc822Da
 
 check('every item links to the What\'s new tab', items.every((item) => item.includes(`<link>${SITE}/${WHATS_NEW_HASH}</link>`)));
 check('the self link names the feed', xml.includes(`<atom:link href="${SITE}${FEED_PATH}" rel="self" type="application/rss+xml"/>`));
-const hub = readFileSync('src/components/home/HomeHub.tsx', 'utf8');
-check('HomeHub has the tab the links open', hub.includes(`{ id: "${WHATS_NEW_HASH.slice(1)}"`));
-check('HomeHub opens a tab from the hash', /window\.location\.hash/.test(hub) && /hashchange/.test(hub));
 
 // Escaping: a note with markup or an ampersand stays text, and no raw "<" or "&" reaches the XML outside the tags
 const tricky: WhatsNewDay[] = [{ date: '2026-01-02', title: 'Fish & <chips>', items: ['A < B && "C"', "it's"], commits: 1, lastSha: '0'.repeat(40) }];

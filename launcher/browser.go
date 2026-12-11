@@ -125,10 +125,11 @@ func profileRoot(goos, home string) string {
 	return dir
 }
 
-// browserProfileDir is the browser profile the game runs in, apart from the player's own: its saves live there. A
-// sandboxed browser can only write inside its own folders (a Snap in ~/snap/<name>, a Flatpak in the config folder
-// of ~/.var/app/<id>, which its sandbox mounts), so its profile is kept there.
-func browserProfileDir(browser, home, root string) string {
+// browserProfileDir is the browser profile the game runs in, apart from the player's own: its saves live there, in
+// the data folder (datafolder.go). A sandboxed browser can only write inside its own folders (a Snap in
+// ~/snap/<name>, a Flatpak in the config folder of ~/.var/app/<id>, which its sandbox mounts), so its profile is kept
+// there, wherever the data folder is.
+func browserProfileDir(browser, home, dataRoot string) string {
 	if home != "" {
 		// The path as found first (/snap/bin/chromium links to the snap launcher itself), then where its links lead
 		paths := []string{filepath.ToSlash(browser)}
@@ -144,27 +145,57 @@ func browserProfileDir(browser, home, root string) string {
 			}
 		}
 	}
-	return filepath.Join(root, "LibreCorsa", "browser")
+	return filepath.Join(dataRoot, partBrowser)
 }
 
 // chromiumArgs opens url as an app window (no tabs or address bar) on the game's own profile, at full rate on goos
 // (fullRateArgs), with any extra switches; fullscreen opens it full screen (--fullscreen: Playnite's full-screen mode,
 // Steam Big Picture), which F11 (⌃⌘F on a Mac) leaves
 func chromiumArgs(goos, url, profile string, fullscreen bool, extra ...string) []string {
+	// The game is in the player's language already (src/i18n): Chrome's offer to translate it covers the menus and
+	// translates names and numbers that mustn't change. On Windows, also turn off native Win32 occlusion tracking in
+	// the same switch (Chromium ignores earlier duplicate --disable-features= switches) so an overlay or second monitor
+	// cannot stall frames. Any --disable-features= / --enable-features= in extra are merged into a single switch.
+	disabledFeatures := []string{"Translate"}
+	if goos == "windows" {
+		disabledFeatures = append(disabledFeatures, "CalculateNativeWinOcclusion")
+	}
+	var enabledFeatures []string
+	var passthrough []string
+	for _, a := range extra {
+		if v, ok := strings.CutPrefix(a, "--disable-features="); ok {
+			for _, f := range strings.Split(v, ",") {
+				if f != "" {
+					disabledFeatures = append(disabledFeatures, f)
+				}
+			}
+			continue
+		}
+		if v, ok := strings.CutPrefix(a, "--enable-features="); ok {
+			for _, f := range strings.Split(v, ",") {
+				if f != "" {
+					enabledFeatures = append(enabledFeatures, f)
+				}
+			}
+			continue
+		}
+		passthrough = append(passthrough, a)
+	}
 	args := []string{
 		"--app=" + url,
 		"--user-data-dir=" + profile,
 		"--no-first-run",
 		"--no-default-browser-check",
-		// The game is in the player's language already (src/i18n): Chrome's offer to translate it covers the menus and
-		// translates names and numbers that mustn't change
-		"--disable-features=Translate",
+		"--disable-features=" + strings.Join(disabledFeatures, ","),
+	}
+	if len(enabledFeatures) > 0 {
+		args = append(args, "--enable-features="+strings.Join(enabledFeatures, ","))
 	}
 	args = append(args, fullRateArgs(goos)...)
 	if fullscreen {
 		args = append(args, "--start-fullscreen")
 	}
-	return append(args, extra...)
+	return append(args, passthrough...)
 }
 
 // fullRateArgs keep the game at full rate whatever else is on screen. Chromium slows a page it takes to be in the
@@ -245,17 +276,17 @@ func defaultBrowserCommand(goos, url string) (string, []string) {
 	}
 }
 
-// openGame opens url in a Chromium app window with any extra switches, full screen with fullscreen, trying each
-// browser found in turn, else in the default browser with a note on what that loses. It returns the browser it
-// started, which ends with the game's window, or nil: the default browser, or a Chromium that handed the window to a
-// copy of itself already running, leave nothing of the launcher's to watch. That copy keeps the switches it started
-// with: they take hold the next time the browser starts.
-func openGame(url string, fullscreen bool, extra []string) *browserProcess {
+// openGame opens url in a Chromium app window with any extra switches, full screen with fullscreen, on a profile in
+// dataRoot, trying each browser found in turn, else in the default browser with a note on what that loses. It returns
+// the browser it started, which ends with the game's window, or nil: the default browser, or a Chromium that handed
+// the window to a copy of itself already running, leave nothing of the launcher's to watch. That copy keeps the
+// switches it started with: they take hold the next time the browser starts. profile is the one the game opened in
+// ("" in the default browser, whose profile is the player's own).
+func openGame(url, dataRoot string, fullscreen bool, extra []string) (proc *browserProcess, profile string) {
 	home, _ := os.UserHomeDir()
-	root := profileRoot(runtime.GOOS, home)
 	browsers := findChromiums()
 	for _, browser := range browsers {
-		profile := browserProfileDir(browser, home, root)
+		profile := browserProfileDir(browser, home, dataRoot)
 		// The player's saves and the launcher's session cookie: this user's alone
 		if err := os.MkdirAll(profile, 0o700); err != nil {
 			fmt.Fprintf(os.Stderr, "Couldn't create the browser profile %s for %s: %v\n", profile, browser, err)
@@ -266,8 +297,8 @@ func openGame(url string, fullscreen bool, extra []string) *browserProcess {
 			fmt.Fprintf(os.Stderr, "Couldn't start %s: %v\n", browser, err)
 			continue
 		}
-		fmt.Printf("Opened in %s\n", browser)
-		return proc
+		fmt.Printf("Opened in %s, on the profile %s\n", browser, profile)
+		return proc, profile
 	}
 	if len(browsers) == 0 {
 		fmt.Println("No Chrome, Edge, Brave or Chromium found: opening your default browser.")
@@ -280,7 +311,7 @@ func openGame(url string, fullscreen bool, extra []string) *browserProcess {
 		fmt.Fprintf(os.Stderr, "Couldn't open a browser (%v). Open %s yourself.\n", err, url)
 	}
 	// Whatever it started (xdg-open may become the player's own browser) is not the launcher's to watch
-	return nil
+	return nil, ""
 }
 
 // startGrace is how long a program that fails at once (a sandboxed browser refused its profile folder) takes to say so

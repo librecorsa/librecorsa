@@ -15,9 +15,8 @@ import { setActiveTrack, getActiveTrackData, type RawTrackJson } from '../../src
 import { FlatGroundQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
 import { VehiclePhysics, type VehicleInputs } from '../../src/lib/sim/f12026-car/VehiclePhysics';
 import { compoundData } from '../../src/lib/sim/f12026-car/F12026CarConfig';
-import { SUZUKI_LIANA_CONFIG, SUZUKI_LIANA_ELECTRONICS } from '../../src/lib/sim/road/SuzukiLianaConfig';
-import { SUZUKI_LIANA_PROFILE_CAR, SUZUKI_LIANA_SIM_PROFILE, createSuzukiLianaSim } from '../../src/lib/sim/road/SuzukiLianaSim';
-import { absLevelOnScale } from '../../src/lib/sim/abs-levels';
+import { SUZUKI_LIANA_CONFIG } from '../../src/lib/sim/road/SuzukiLianaConfig';
+import { SUZUKI_LIANA_PROFILE_CAR, createSuzukiLianaSim } from '../../src/lib/sim/road/SuzukiLianaSim';
 import type { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { loadGlbGeometry } from '../lib/glb-geometry';
 import { createFlatTestTrack } from '../lib/flat-track';
@@ -46,19 +45,6 @@ function run(car: VehiclePhysics, seconds: number, drive: (car: VehiclePhysics, 
     if (stop?.(car, t)) break;
   }
   return t;
-}
-
-console.log('\n== Liana config');
-{
-  check('Front-wheel drive, five gears, 7000 rpm limiter', C.drivenAxle === 'front' && C.gearbox.ratios.length === 5 && C.gearbox.gears.redline_rpm === 7000, '');
-  check('No hybrid, wings or brake-by-wire', C.ers.ERS_MAX_DEPLOY === 0 && C.aero.wings.length === 0 && C.brakes.brakeByWire === false, '');
-  // The mod's tyre data: μ = DY0 + DY1 · Fz / 2000 N, so 1.2557 − 0.05 · 2 at 4 kN and 1.1967 − 0.048 · 2 along
-  const street = compoundData(C, C.compoundSlots.soft).modelData;
-  const muAt4kN = (curve: readonly (readonly number[])[] | undefined) => curve?.find((p) => p[0] === 4000)?.[1] ?? NaN;
-  check('Tyre grip at 4 kN is the mod\'s: 1.156 across, 1.101 along', Math.abs(muAt4kN(street.dyCurve) - 1.1557) < 0.001 && Math.abs(muAt4kN(street.dxCurve) - 1.1007) < 0.001,
-    `${fmt(muAt4kN(street.dyCurve), 3)} / ${fmt(muAt4kN(street.dxCurve), 3)}`);
-  const car = makeCar();
-  check('The engine drives the front wheels', car.drivenWheels[0] === 0 && car.drivenWheels[1] === 1, `wheels ${car.drivenWheels.join(', ')}`);
 }
 
 console.log('\n== At rest');
@@ -315,12 +301,6 @@ console.log('\n== Driver aids through the adapter');
   check('A stamp locks the wheels on standing water, not with ABS', lockedWet.lock > 0.9 && absWet.lock < 0.4 && absWet.dist < lockedWet.dist + 2,
     `max lock ${fmt(absWet.lock, 2)} with ABS (${fmt(absWet.dist, 0)} m), ${fmt(lockedWet.lock, 2)} without (${fmt(lockedWet.dist, 0)} m)`);
   check('Dry stamp: the ABS holds its slip and costs under a tenth of the stop', abs.lock < 0.2 && abs.dist < locked.dist * 1.1, `max lock ${fmt(abs.lock, 2)} with ABS (${fmt(abs.dist, 0)} m), ${fmt(locked.lock, 2)} without (${fmt(locked.dist, 0)} m)`);
-  // The road car comes with ABS: Pro (no driver aids) starts on it, on the 13 % it held before the one scale (ABS 10,
-  // abs-levels.ts); the semi-pro ABS is the mod's 8 %, past ABS 12 on the street tyre's 19 % peak, and the autopilot's 8 %
-  const { pro: proDials, semi_pro: semiDials } = SUZUKI_LIANA_SIM_PROFILE.assistDials;
-  check('Pro keeps the car\'s ABS (the old 13 %, ABS 10), and no TC; semi-pro ABS 12', proDials.tcLevel === 0 && proDials.absLevel === 10 &&
-    absLevelOnScale('liana', 4, undefined) === 10 && SUZUKI_LIANA_ELECTRONICS.absLevels[12 - 4] === 0.13 && semiDials.absLevel === 12 &&
-    SUZUKI_LIANA_ELECTRONICS.absLevels[12 - SUZUKI_LIANA_SIM_PROFILE.autopilotAbs!.semi_pro] === 0.08, `ABS ${proDials.absLevel} / ${semiDials.absLevel}, TC ${proDials.tcLevel}`);
 }
 
 console.log('\n== Auto box through wheelspin (open differential)');

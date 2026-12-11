@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { Pass } from "postprocessing";
-import { anyCarById, OPEN_CAR_IDS, type CarId } from "@/lib/cars/car-registry";
+import { anyCarById, OPEN_CAR_IDS, OPEN_WHEEL_CLASSES, type CarId } from "@/lib/cars/car-registry";
 import type { GraphicsQuality } from "@/lib/settings/player-settings";
 import { DETAIL_LAYER } from "@/lib/render/layers";
 import type { FxUniforms, WindscreenGpu } from "@/lib/render/effects-gpu";
@@ -20,8 +20,8 @@ import type { RainGlassGpu, RainGlassOptions } from "@/lib/render/rain-glass-gpu
  *
  * The side windows beside the driver get drops of their own, drawn straight from a pattern in the glass (no
  * simulation): beads that gather in the rain, slide back along the glass at speed and draw out into streaks, refracted
- * as the windscreen's are. A model that carries its own parked wiper (the LMDh's) has it hidden in these views while
- * the drawn one is on the glass.
+ * as the windscreen's are. A model that carries a wiper of its own (the LMDh's, the 496R's) has that one swept, in
+ * every view, and no blade is drawn on its glass (ModelWiperRig).
  *
  * Open cars: the same drops on the driver's visor, in screen space, soft and out of focus, blown off by the air.
  *
@@ -70,6 +70,8 @@ const STEP_HZ = 60;
 const LOW_STEP_HZ = 30;
 /** Steps one frame may take at most (a long frame's remainder is let go: the water does not race to catch up) */
 const MAX_STEPS_PER_FRAME = 4;
+/** Drops running faster than this (m/s) have the water map drawn again every frame, between the steps */
+const RUN_DRAWN_MS = 0.02;
 /**
  * The car's acceleration as the drops feel it: the real one (world-frame derivative of the smoothed velocity, so
  * cornering counts as well as braking). Before this the estimate's gain grew with the frame rate (about 3.5x the real
@@ -77,9 +79,9 @@ const MAX_STEPS_PER_FRAME = 4;
  */
 const FELT_ACC_GAIN = 1;
 const FELT_ACC_MAX = 40;
-/** Ultra's GPU drops: how many, and how many more land than the CPU's (finer: they are the beads the CPU leaves to its grid) */
+/** Ultra's GPU drops: how many, and the landing multiplier (coalesced into plump liquid beads, not fine static) */
 const ULTRA_DROPS = 32768;
-const ULTRA_RATE_SCALE = 14;
+const ULTRA_RATE_SCALE = 4.5;
 /** Dirt on the glass a second of spray adds, dust a dry second at speed adds; bugs per km driven dry at speed */
 const GLASS_DIRT_SPRAY = 0.02;
 const GLASS_DIRT_DUST = 0.0004;
@@ -107,14 +109,14 @@ const VISOR_HEIGHT = 0.1;
 const VISOR_R_MAX = 0.006;
 
 /** Largest drop radius the map encodes (m); merged drops are capped here and the rest runs off */
-const R_MAX = 0.0055;
-/** The largest drop as drawn: the water map's heights are shares of it */
-const R_MAX_DRAWN = R_MAX * 1.5;
+const R_MAX = 0.0068;
 /**
- * Drops are drawn this much larger than they are simulated: at a cockpit's field of view a windscreen spans about a
- * pixel and a half per millimetre, where true-to-size beads would be specks of two or three pixels
+ * Drops are drawn this much larger than they are simulated: at a cockpit's field of view, plump beads need a generous
+ * optical diameter so their inverted refraction and meniscus highlights read cleanly instead of aliasing into noise
  */
-const DRAW_SCALE = 1.5;
+const DRAW_SCALE = 1.9;
+/** The largest drop as drawn: the water map's heights are shares of it */
+const R_MAX_DRAWN = R_MAX * DRAW_SCALE;
 /** Trail beads smaller than this (m) are not simulated, and simulated drops this small dry off within seconds */
 const R_TRAIL_MIN = 0.0006;
 /** Smallest drop kept (m); residue below it has dried */
@@ -146,10 +148,10 @@ export function glassDrying(drySeconds: number): { dropMs: number; filmPerS: num
  */
 const PIN = 40;
 /** The air's push on a drop at speed v (m/s), per mm of radius: AIR × v² / r (1.5 mm drops start up the glass at ~100 km/h) */
-const AIR = 0.045;
+const AIR = 0.05;
 /** Drop speed (m/s) per m/s² of acceleration past the pinning, per mm of radius */
 const MOBILITY = 0.04;
-const MAX_DROP_SPEED = 1.4;
+const MAX_DROP_SPEED = 1.6;
 
 export type WaterMode = "off" | "windscreen" | "visor";
 
@@ -171,10 +173,17 @@ export interface WiperSpec {
   parkDeg: number;
   sweepDeg: number;
   /**
-   * The car's model has a wiper of its own parked where this one parks: hidden on the driven car while this one is
-   * drawn on the glass (the two would otherwise lie side by side, or cross as this one sweeps)
+   * The car's model has a wiper of its own parked where this one parks: on the driven car that one is swept as this
+   * one would be (ModelWiperRig) and no blade is drawn on the glass. A wiper a clip of the car's own drives
+   * (CarExtAnimations) is left to it
    */
   modelWiper?: boolean;
+  /**
+   * The blade parks in the middle of its sweep and turns `sweepDeg` to each side: a stroke goes out to one side, back
+   * through park and out to the other (a blade parked standing up the middle of the screen, as on many prototypes and
+   * GT racers). Otherwise it parks at one end and turns `sweepDeg` to the other
+   */
+  centred?: boolean;
 }
 
 /** One blade from the bottom middle, parked towards the passenger, sweeping across the driver's view */
@@ -186,15 +195,35 @@ const WIPER_OVERRIDES: Partial<Record<CarId, WiperSpec>> = {
   // The Mk2 Scirocco's one long blade
   "vw-scirocco-gtx": { pivots: [[0.42, -0.04]], inner: 0.15, outer: 1.02, parkDeg: 6, sweepDeg: 140 },
   "porsche-934-rsr": TWIN_WIPERS,
-  // The model's own blade lies along the foot of the screen where this one parks
-  "lc-lmdh": { ...SINGLE_WIPER, modelWiper: true },
+  // One blade from the foot of the screen's outer edge on the driver's side, parked standing by the pillar and sweeping
+  // down across the driver's view to lie along the foot of the screen, as the model's own (its wiper animation, which
+  // drives it): its park and far end measured on the model, written for a driver on the right
+  "copa-montana": { pivots: [[0.02, 0.1]], inner: 0.15, outer: 0.58, parkDeg: 82.5, sweepDeg: -85, modelWiper: true },
+  // The model's own blade stands up the middle of the screen from its foot, its rubber over most of it, and swings
+  // 75.8° to each side (the model's wiper data) to the edges of the screen; measured on the model, written for a driver
+  // on the right
+  "aston-vantage-gte": { pivots: [[0.492, 0.026]], inner: 0.28, outer: 1.13, parkDeg: 89, sweepDeg: 75.8, modelWiper: true, centred: true },
+  // The model's own blade stands up the middle of the screen from a pivot on the cowl just below it and swings 45.5° to
+  // each side (the model's wiper data); measured on the model, written for a driver on the right
+  "oreca-07": { pivots: [[0.482, -0.096]], inner: 0.16, outer: 0.65, parkDeg: 89, sweepDeg: 45.5, modelWiper: true, centred: true },
+  // The model's own blade, parked low across the passenger's side (parkLcLmdhWiper), sweeping up over the driver's view;
+  // measured on the model, written for a driver on the right
+  "lc-lmdh": { pivots: [[0.5, -0.04]], inner: 0.2, outer: 0.83, parkDeg: 25, sweepDeg: 125, modelWiper: true },
+  // The model's own blade stands up the middle of the screen from the foot of it, sweeping over to the driver's side as
+  // far as its reach stays on the glass; measured on the model, written for a driver on the right
+  "mtr-496r": { pivots: [[0.5, -0.015]], inner: 0.17, outer: 0.895, parkDeg: 90, sweepDeg: 62, modelWiper: true },
 };
 
 /** The car's wipers (null: none, as an open car has none) */
 export function wiperSpecFor(carId: CarId): WiperSpec | null {
   const def = anyCarById(carId);
-  if (!def || def.classId === "f1" || OPEN_CAR_IDS.has(carId)) return null;
+  if (!def || OPEN_WHEEL_CLASSES.has(def.classId) || OPEN_CAR_IDS.has(carId)) return null;
   return WIPER_OVERRIDES[carId] ?? (def.classId === "road" ? TWIN_WIPERS : SINGLE_WIPER);
+}
+
+/** Whether the car's model carries a wiper of its own that the wipers' phase sweeps (WiperSpec.modelWiper) */
+export function carHasOwnWiper(carId: CarId): boolean {
+  return WIPER_OVERRIDES[carId]?.modelWiper === true;
 }
 
 /** The same wipers seen in a mirror: for a car whose driver sits on the other side */
@@ -207,11 +236,35 @@ export function mirrorWiper(spec: WiperSpec): WiperSpec {
   };
 }
 
-/** Blade angle (degrees, windscreen frame) at a wiper phase 0..1 (0 parked, 0.5 the far end), eased at both ends */
+/**
+ * Blade angle (degrees, windscreen frame) at a wiper phase 0..1 (0 parked, 0.5 the far end), eased at both ends. A
+ * centred blade reaches one end at 0.25, passes back through park at 0.5 and reaches the other end at 0.75: the same
+ * crank's swing between its two ends, a quarter of a turn on
+ */
 export function wiperBladeDeg(spec: WiperSpec, phase: number): number {
+  if (spec.centred) return spec.parkDeg + spec.sweepDeg * Math.sin(2 * Math.PI * phase);
   const tri = phase < 0.5 ? phase * 2 : (1 - phase) * 2;
   const eased = 0.5 - 0.5 * Math.cos(Math.PI * THREE.MathUtils.clamp(tri, 0, 1));
   return spec.parkDeg + spec.sweepDeg * eased;
+}
+
+const ONE_SIDED_TURNS = [0.5] as const;
+const CENTRED_TURNS = [0.25, 0.75] as const;
+
+/** The phases at which a stroke turns round: the far end for a blade parked at one end, each end for a centred one */
+export function wiperTurns(spec: WiperSpec): readonly number[] {
+  return spec.centred ? CENTRED_TURNS : ONE_SIDED_TURNS;
+}
+
+/** Where the stroke under way at `phase` started (degrees): park, or the end the blade last turned round at */
+export function wiperStrokeStartDeg(spec: WiperSpec, phase: number): number {
+  if (!spec.centred) return phase < 0.5 ? spec.parkDeg : spec.parkDeg + spec.sweepDeg;
+  return phase < 0.25 ? spec.parkDeg : phase < 0.75 ? spec.parkDeg + spec.sweepDeg : spec.parkDeg - spec.sweepDeg;
+}
+
+/** The arc the blades sweep over (degrees): its start and its signed span */
+export function wiperArcDeg(spec: WiperSpec): readonly [number, number] {
+  return spec.centred ? [spec.parkDeg - spec.sweepDeg, 2 * spec.sweepDeg] : [spec.parkDeg, spec.sweepDeg];
 }
 
 // ---------------------------------------------------------------------------
@@ -408,6 +461,9 @@ export interface SideGlass {
 /** A side window faces this far sideways (|normal x|) at least; the shader draws drops only on such faces */
 const SIDE_FACING = 0.7;
 
+/** A wiper's rod runs within this angle (rad) of the line its blade parks along; a strip lying across it is no wiper */
+const MAX_ROD_SKEW = THREE.MathUtils.degToRad(30);
+
 /** A model's own wiper: the mesh it is part of and the triangles that make it */
 export interface ModelWiper {
   mesh: THREE.Mesh;
@@ -417,11 +473,17 @@ export interface ModelWiper {
 
 /**
  * Finds the wiper a car model carries on its windscreen, parked about where `spec` parks its blade (already mirrored
- * for the driver's side): rod-like pieces (long and thin, at any angle) lying just over the glass within 16 cm of the
- * parked blade and reaching onto the glass. Glass, pieces standing off it (an aerial) and trim below its foot (vents)
- * are left alone. Empty when the model has none.
+ * for the driver's side): rod-like pieces (long and thin, running along the parked blade) lying just over the glass
+ * within 16 cm of it and reaching onto the glass. Glass, pieces standing off it (an aerial), trim below its foot (vents)
+ * and strips lying across the screen are left alone. "Over the glass" is over its surface where it curves away from its
+ * fitted plane (`heights`; its plane when not given). Empty when the model has none.
  */
-export function findModelWiper(chassis: THREE.Object3D, glass: WindscreenGlass, spec: WiperSpec): ModelWiper[] {
+export function findModelWiper(
+  chassis: THREE.Object3D,
+  glass: WindscreenGlass,
+  spec: WiperSpec,
+  heights?: GlassHeights
+): ModelWiper[] {
   chassis.updateWorldMatrix(true, true);
   const toChassis = new THREE.Matrix4().copy(chassis.matrixWorld).invert();
   const w = glass.uMax - glass.uMin;
@@ -456,8 +518,8 @@ export function findModelWiper(chassis: THREE.Object3D, glass: WindscreenGlass, 
         const dv = p.dot(glass.axisV) - pv;
         const t = du * dirU + dv * dirV;
         const s = du * -dirV + dv * dirU;
-        const nn = p.dot(glass.axisN);
-        if (!near[i] && t > -0.08 && t < reach + 0.06 && Math.abs(s) < 0.16 && nn > -0.03 && nn < 0.12) {
+        const nn = p.dot(glass.axisN) - (heights ? heights.at(du + pu, dv + pv) : 0);
+        if (!near[i] && t > -0.08 && t < reach + 0.06 && Math.abs(s) < 0.16 && nn > -0.05 && nn < 0.12) {
           near[i] = 1;
           along[i] = t;
           across[i] = s;
@@ -506,7 +568,9 @@ export function findModelWiper(chassis: THREE.Object3D, glass: WindscreenGlass, 
     }
     const triangles = new Set<number>();
     const rodVerts: number[] = [];
-    const small: { tris: number[]; t: number; s: number }[] = [];
+    // Each rod's middle line: its centre, its long axis and how far along it either way it reaches
+    const rodLines: { t: number; s: number; dirT: number; dirS: number; reach: number }[] = [];
+    const small: { tris: number[]; verts: Set<number>; t: number; s: number }[] = [];
     for (const piece of pieces.values()) {
       let mt = 0;
       let ms = 0;
@@ -534,22 +598,380 @@ export function findModelWiper(chassis: THREE.Object3D, glass: WindscreenGlass, 
       const half = Math.sqrt(Math.max(0, ((ctt - css) / 2) ** 2 + cts * cts));
       const long = Math.sqrt(mid + half);
       const short = Math.sqrt(Math.max(0, mid - half));
-      // A rod (an arm and its blade) lying on the glass, not trim along its foot
-      if (long > 0.05 && short < 0.015 && piece.vMax > glass.vMin + 0.05) {
+      // Its long axis against the parked blade (0: along it)
+      const axis = 0.5 * Math.atan2(2 * cts, ctt - css);
+      // A rod (an arm and its blade) lying on the glass along where the blade parks, not trim along its foot or a strip
+      // across the screen that the parked blade passes over
+      if (long > 0.05 && short < 0.015 && Math.abs(axis) < MAX_ROD_SKEW && piece.vMax > glass.vMin + 0.05) {
         for (const t of piece.tris) triangles.add(t);
         rodVerts.push(...piece.verts);
-      } else if (long < 0.02) small.push({ tris: piece.tris, t: mt, s: ms });
+        const dirT = Math.cos(axis);
+        const dirS = Math.sin(axis);
+        let reachAlong = 0;
+        for (const i of piece.verts) reachAlong = Math.max(reachAlong, Math.abs((along[i] - mt) * dirT + (across[i] - ms) * dirS));
+        rodLines.push({ t: mt, s: ms, dirT, dirS, reach: reachAlong });
+      } else if (long < 0.05) small.push({ tris: piece.tris, verts: piece.verts, t: mt, s: ms });
     }
-    // Small parts at the rod (a cap over its end, a clip) go with it
+    // Small parts at the rod go with it: by one of its vertices (a cap over its end, a clip, a sliver of it split off at
+    // a hard edge), or lying wholly along it (a cover over the arm in short sections between the rod's few vertices; not
+    // a sticker on the glass that it passes over)
+    const onRodLine = (i: number): boolean =>
+      rodLines.some((r) => {
+        const k = THREE.MathUtils.clamp((along[i] - r.t) * r.dirT + (across[i] - r.s) * r.dirS, -r.reach, r.reach);
+        return Math.hypot(along[i] - r.t - k * r.dirT, across[i] - r.s - k * r.dirS) < 0.02;
+      });
     for (const part of small) {
-      if (rodVerts.some((i) => Math.hypot(along[i] - part.t, across[i] - part.s) < 0.03)) for (const t of part.tris) triangles.add(t);
+      const byVertex = rodVerts.some((i) => Math.hypot(along[i] - part.t, across[i] - part.s) < 0.03);
+      if (byVertex || [...part.verts].every(onRodLine)) for (const t of part.tris) triangles.add(t);
     }
     if (triangles.size > 0) found.push({ mesh, triangles });
   });
   return found;
 }
 
-/** The mesh's geometry without the given triangles (sharing its vertex data), to swap in while the wiper is hidden */
+/**
+ * The windscreen's outer surface as a height over its fitted plane (m, along `axisN`), on a grid across and up the glass:
+ * what a blade sweeping over a curved windscreen rides on. Read between the cells and held at the edges beyond them
+ */
+export class GlassHeights {
+  readonly cols: number;
+  readonly rows: number;
+  readonly heights: Float32Array;
+
+  constructor(
+    private readonly glass: WindscreenGlass,
+    chassis: THREE.Object3D,
+    cols = 48,
+    rows = 24
+  ) {
+    this.cols = cols;
+    this.rows = rows;
+    const h = new Float32Array(cols * rows).fill(-Infinity);
+    chassis.updateWorldMatrix(true, true);
+    const toChassis = new THREE.Matrix4().copy(chassis.matrixWorld).invert();
+    const m = new THREE.Matrix4();
+    const p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    const uvn = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    const ab = new THREE.Vector3();
+    const ac = new THREE.Vector3();
+    const nrm = new THREE.Vector3();
+    const cw = (glass.uMax - glass.uMin) / cols;
+    const ch = (glass.vMax - glass.vMin) / rows;
+    const put = (i: number, j: number, n: number) => {
+      if (i < 0 || j < 0 || i >= cols || j >= rows) return;
+      const k = j * cols + i;
+      if (n > h[k]) h[k] = n;
+    };
+    for (const mesh of glass.meshes) {
+      const pos = mesh.geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
+      if (!pos) continue;
+      m.multiplyMatrices(toChassis, mesh.matrixWorld);
+      const index = mesh.geometry.index;
+      const count = index ? index.count : pos.count;
+      for (let t = 0; t + 2 < count; t += 3) {
+        for (let k = 0; k < 3; k++) {
+          p[k].fromBufferAttribute(pos, index ? index.getX(t + k) : t + k).applyMatrix4(m);
+          const d = p[k].sub(glass.origin);
+          uvn[k].set(d.dot(glass.axisU), d.dot(glass.axisV), d.dot(glass.axisN));
+        }
+        // The windscreen's own faces (as the glass shader takes them), not the side windows of a mesh glazing the cabin
+        nrm.crossVectors(ab.subVectors(p[1], p[0]), ac.subVectors(p[2], p[0]));
+        const len = nrm.length();
+        if (len < 1e-12 || Math.abs(nrm.dot(glass.axisN)) / len < 0.5) continue;
+        if (uvn.some((q) => Math.abs(q.z) > 0.16)) continue;
+        // Its corners, and the cell middles inside it
+        for (const q of uvn) put(Math.floor((q.x - glass.uMin) / cw), Math.floor((q.y - glass.vMin) / ch), q.z);
+        const [a, b, c] = uvn;
+        const i0 = Math.max(0, Math.floor((Math.min(a.x, b.x, c.x) - glass.uMin) / cw));
+        const i1 = Math.min(cols - 1, Math.floor((Math.max(a.x, b.x, c.x) - glass.uMin) / cw));
+        const j0 = Math.max(0, Math.floor((Math.min(a.y, b.y, c.y) - glass.vMin) / ch));
+        const j1 = Math.min(rows - 1, Math.floor((Math.max(a.y, b.y, c.y) - glass.vMin) / ch));
+        const det = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+        if (Math.abs(det) < 1e-12) continue;
+        for (let j = j0; j <= j1; j++) {
+          const y = glass.vMin + (j + 0.5) * ch;
+          for (let i = i0; i <= i1; i++) {
+            const x = glass.uMin + (i + 0.5) * cw;
+            const wb = ((x - a.x) * (c.y - a.y) - (c.x - a.x) * (y - a.y)) / det;
+            const wc = ((b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y)) / det;
+            if (wb < 0 || wc < 0 || wb + wc > 1) continue;
+            put(i, j, a.z + wb * (b.z - a.z) + wc * (c.z - a.z));
+          }
+        }
+      }
+    }
+    // Cells no glass face reached (past a curved edge, a gap) take their neighbours' height
+    for (let pass = 0; pass < cols + rows; pass++) {
+      let empty = 0;
+      const prev = h.slice();
+      for (let j = 0; j < rows; j++) {
+        for (let i = 0; i < cols; i++) {
+          if (prev[j * cols + i] !== -Infinity) continue;
+          let sum = 0;
+          let n = 0;
+          for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+            const ii = i + di;
+            const jj = j + dj;
+            if (ii < 0 || jj < 0 || ii >= cols || jj >= rows) continue;
+            const v = prev[jj * cols + ii];
+            if (v !== -Infinity) {
+              sum += v;
+              n++;
+            }
+          }
+          if (n > 0) h[j * cols + i] = sum / n;
+          else empty++;
+        }
+      }
+      if (empty === 0) break;
+    }
+    for (let k = 0; k < h.length; k++) if (h[k] === -Infinity) h[k] = 0;
+    this.heights = h;
+  }
+
+  /** The glass's height over its plane at (u, v) in its frame (m) */
+  at(u: number, v: number): number {
+    const g = this.glass;
+    const x = THREE.MathUtils.clamp(((u - g.uMin) / (g.uMax - g.uMin)) * this.cols - 0.5, 0, this.cols - 1);
+    const y = THREE.MathUtils.clamp(((v - g.vMin) / (g.vMax - g.vMin)) * this.rows - 0.5, 0, this.rows - 1);
+    const i = Math.min(this.cols - 2, Math.floor(x));
+    const j = Math.min(this.rows - 2, Math.floor(y));
+    const fx = this.cols > 1 ? x - i : 0;
+    const fy = this.rows > 1 ? y - j : 0;
+    const h = this.heights;
+    const c = this.cols;
+    const at = (ii: number, jj: number) => h[Math.max(0, Math.min(this.rows - 1, jj)) * c + Math.max(0, Math.min(c - 1, ii))];
+    const top = at(i, j) + (at(i + 1, j) - at(i, j)) * fx;
+    const bottom = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * fx;
+    return top + (bottom - top) * fy;
+  }
+}
+
+/** Reads one component of a vertex attribute (de-normalised), whichever kind of attribute it is */
+function attrComponent(attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, i: number, c: number): number {
+  return c === 0 ? attr.getX(i) : c === 1 ? attr.getY(i) : c === 2 ? attr.getZ(i) : attr.getW(i);
+}
+
+/**
+ * A car's own wiper, swept by the wipers' phase. The arm and blade the model carries parked on its windscreen (found
+ * by findModelWiper) leave the meshes they are part of for meshes of their own beside them (same material, layers and
+ * shadows), and each frame their vertices turn about the wiper's pivot in the glass's plane, each kept as high over the
+ * glass as it was parked: the blade rides the curve of the windscreen as it sweeps instead of lifting off it or
+ * sinking through it. Nothing else is drawn for it: the blade the glass shader draws is for cars that carry no wiper.
+ */
+export class ModelWiperRig {
+  /** The pieces' meshes, beside the meshes they were cut from */
+  readonly blades: THREE.Mesh[] = [];
+  private readonly parts: {
+    source: THREE.Mesh;
+    original: THREE.BufferGeometry;
+    without: THREE.BufferGeometry;
+    blade: THREE.Mesh;
+    /** Per vertex: across and up the glass from the pivot (m), height over the glass (m), and its normal (glass frame) */
+    du: Float32Array;
+    dv: Float32Array;
+    lift: Float32Array;
+    normal: Float32Array;
+    tangent: Float32Array | null;
+    /** Chassis space to the blade mesh's own */
+    toMesh: THREE.Matrix4;
+    toMeshNormal: THREE.Matrix3;
+  }[] = [];
+  private readonly heights: GlassHeights;
+  private readonly pivotU: number;
+  private readonly pivotV: number;
+  private angleShown = 0;
+
+  constructor(
+    chassis: THREE.Object3D,
+    private readonly glass: WindscreenGlass,
+    private readonly spec: WiperSpec,
+    found: readonly ModelWiper[],
+    heights?: GlassHeights
+  ) {
+    this.heights = heights ?? new GlassHeights(glass, chassis);
+    const w = glass.uMax - glass.uMin;
+    const h = glass.vMax - glass.vMin;
+    this.pivotU = glass.uMin + spec.pivots[0][0] * w;
+    this.pivotV = glass.vMin + spec.pivots[0][1] * h;
+    chassis.updateWorldMatrix(true, true);
+    const toChassis = new THREE.Matrix4().copy(chassis.matrixWorld).invert();
+    const p = new THREE.Vector3();
+    const n = new THREE.Vector3();
+    for (const { mesh, triangles } of found) {
+      const parent = mesh.parent;
+      const geometry = mesh.geometry;
+      if (!parent || triangles.size === 0) continue;
+      // The pieces' vertices, numbered afresh
+      const index = geometry.index;
+      const remap = new Map<number, number>();
+      const tris: number[] = [];
+      for (const t of [...triangles].sort((a, b) => a - b)) {
+        for (let k = 0; k < 3; k++) {
+          const vi = index ? index.getX(3 * t + k) : 3 * t + k;
+          let j = remap.get(vi);
+          if (j === undefined) remap.set(vi, (j = remap.size));
+          tris.push(j);
+        }
+      }
+      const bladeGeometry = new THREE.BufferGeometry();
+      for (const [name, attr] of Object.entries(geometry.attributes)) {
+        const size = attr.itemSize;
+        const out = new Float32Array(remap.size * size);
+        for (const [vi, j] of remap) for (let c = 0; c < size; c++) out[j * size + c] = attrComponent(attr, vi, c);
+        bladeGeometry.setAttribute(name, new THREE.BufferAttribute(out, size));
+      }
+      bladeGeometry.setIndex(tris);
+      const blade = new THREE.Mesh(bladeGeometry, mesh.material);
+      blade.name = `${mesh.name}-own-wiper`;
+      blade.position.copy(mesh.position);
+      blade.quaternion.copy(mesh.quaternion);
+      blade.scale.copy(mesh.scale);
+      blade.matrixAutoUpdate = mesh.matrixAutoUpdate;
+      blade.matrix.copy(mesh.matrix);
+      blade.layers.mask = mesh.layers.mask;
+      blade.castShadow = mesh.castShadow;
+      blade.receiveShadow = mesh.receiveShadow;
+      blade.renderOrder = mesh.renderOrder;
+      blade.visible = mesh.visible;
+      // In the glass's frame, from the parked pose
+      const meshToChassis = new THREE.Matrix4().multiplyMatrices(toChassis, mesh.matrixWorld);
+      const normalToChassis = new THREE.Matrix3().getNormalMatrix(meshToChassis);
+      const toMesh = meshToChassis.clone().invert();
+      const pos = bladeGeometry.getAttribute("position") as THREE.BufferAttribute;
+      const nor = bladeGeometry.getAttribute("normal") as THREE.BufferAttribute | undefined;
+      const tan = bladeGeometry.getAttribute("tangent") as THREE.BufferAttribute | undefined;
+      const count = pos.count;
+      const du = new Float32Array(count);
+      const dv = new Float32Array(count);
+      const lift = new Float32Array(count);
+      const normal = new Float32Array(count * 3);
+      const tangent = tan ? new Float32Array(count * 3) : null;
+      for (let i = 0; i < count; i++) {
+        p.fromBufferAttribute(pos, i).applyMatrix4(meshToChassis).sub(glass.origin);
+        const u = p.dot(glass.axisU);
+        const v = p.dot(glass.axisV);
+        du[i] = u - this.pivotU;
+        dv[i] = v - this.pivotV;
+        lift[i] = p.dot(glass.axisN) - this.heights.at(u, v);
+        if (nor) {
+          n.fromBufferAttribute(nor, i).applyMatrix3(normalToChassis).normalize();
+          normal[i * 3] = n.dot(glass.axisU);
+          normal[i * 3 + 1] = n.dot(glass.axisV);
+          normal[i * 3 + 2] = n.dot(glass.axisN);
+        }
+        if (tan && tangent) {
+          n.set(tan.getX(i), tan.getY(i), tan.getZ(i)).transformDirection(meshToChassis);
+          tangent[i * 3] = n.dot(glass.axisU);
+          tangent[i * 3 + 1] = n.dot(glass.axisV);
+          tangent[i * 3 + 2] = n.dot(glass.axisN);
+        }
+      }
+      // Bounds that hold the whole sweep (the reach from the pivot every way)
+      let reach = 0;
+      for (let i = 0; i < count; i++) reach = Math.max(reach, Math.hypot(du[i], dv[i]));
+      const pivotChassis = glass.origin.clone().addScaledVector(glass.axisU, this.pivotU).addScaledVector(glass.axisV, this.pivotV);
+      const scale = new THREE.Vector3().setFromMatrixScale(toMesh);
+      bladeGeometry.boundingSphere = new THREE.Sphere(pivotChassis.applyMatrix4(toMesh), (reach + 0.2) * Math.max(scale.x, scale.y, scale.z));
+      const without = geometryWithout(geometry, triangles);
+      mesh.geometry = without;
+      parent.add(blade);
+      this.blades.push(blade);
+      this.parts.push({
+        source: mesh,
+        original: geometry,
+        without,
+        blade,
+        du,
+        dv,
+        lift,
+        normal,
+        tangent,
+        toMesh,
+        toMeshNormal: new THREE.Matrix3().getNormalMatrix(toMesh),
+      });
+    }
+  }
+
+  /**
+   * Whether it holds a wiper and the meshes it was cut from still draw as it left them (a model, a livery or a shadow
+   * swapped them since)
+   */
+  get intact(): boolean {
+    return this.parts.length > 0 && this.parts.every((p) => p.source.geometry === p.without && p.blade.parent !== null);
+  }
+
+  /** The blade at `deg` (the spec's frame: `parkDeg` is where the model parked it) */
+  setAngle(deg: number): void {
+    // Drawn as its mesh is: in the same views, shadows and material (a livery or the shadow twin may change them)
+    for (const { blade, source } of this.parts) {
+      blade.visible = source.visible;
+      blade.layers.mask = source.layers.mask;
+      blade.castShadow = source.castShadow;
+      blade.material = source.material;
+    }
+    if (Math.abs(deg - this.angleShown) < 1e-4) return;
+    this.angleShown = deg;
+    const g = this.glass;
+    const turn = THREE.MathUtils.degToRad(deg - this.spec.parkDeg);
+    const c = Math.cos(turn);
+    const s = Math.sin(turn);
+    const p = _rigP;
+    const n = _rigN;
+    for (const part of this.parts) {
+      const pos = part.blade.geometry.getAttribute("position") as THREE.BufferAttribute;
+      const nor = part.blade.geometry.getAttribute("normal") as THREE.BufferAttribute | undefined;
+      const tan = part.blade.geometry.getAttribute("tangent") as THREE.BufferAttribute | undefined;
+      for (let i = 0; i < pos.count; i++) {
+        const u = this.pivotU + part.du[i] * c - part.dv[i] * s;
+        const v = this.pivotV + part.du[i] * s + part.dv[i] * c;
+        const h = this.heights.at(u, v) + part.lift[i];
+        p.copy(g.origin).addScaledVector(g.axisU, u).addScaledVector(g.axisV, v).addScaledVector(g.axisN, h).applyMatrix4(part.toMesh);
+        pos.setXYZ(i, p.x, p.y, p.z);
+        if (nor) {
+          const nu = part.normal[i * 3];
+          const nv = part.normal[i * 3 + 1];
+          n.set(0, 0, 0)
+            .addScaledVector(g.axisU, nu * c - nv * s)
+            .addScaledVector(g.axisV, nu * s + nv * c)
+            .addScaledVector(g.axisN, part.normal[i * 3 + 2])
+            .applyMatrix3(part.toMeshNormal)
+            .normalize();
+          nor.setXYZ(i, n.x, n.y, n.z);
+        }
+        if (tan && part.tangent) {
+          const tu = part.tangent[i * 3];
+          const tv = part.tangent[i * 3 + 1];
+          n.set(0, 0, 0)
+            .addScaledVector(g.axisU, tu * c - tv * s)
+            .addScaledVector(g.axisV, tu * s + tv * c)
+            .addScaledVector(g.axisN, part.tangent[i * 3 + 2])
+            .transformDirection(part.toMesh);
+          tan.setXYZ(i, n.x, n.y, n.z);
+        }
+      }
+      pos.needsUpdate = true;
+      if (nor) nor.needsUpdate = true;
+      if (tan) tan.needsUpdate = true;
+    }
+  }
+
+  /** Puts the model back as it was: the pieces back in their meshes, their own meshes gone */
+  release(): void {
+    for (const part of this.parts) {
+      if (part.source.geometry === part.without) part.source.geometry = part.original;
+      part.without.dispose();
+      part.blade.removeFromParent();
+      part.blade.geometry.dispose();
+    }
+    this.parts.length = 0;
+    this.blades.length = 0;
+  }
+}
+const _rigP = new THREE.Vector3();
+const _rigN = new THREE.Vector3();
+
+/** The mesh's geometry without the given triangles (sharing its vertex data), to swap in while its wiper is swept */
 function geometryWithout(geometry: THREE.BufferGeometry, triangles: Set<number>): THREE.BufferGeometry {
   const out = new THREE.BufferGeometry();
   for (const [name, attr] of Object.entries(geometry.attributes)) out.setAttribute(name, attr);
@@ -594,7 +1016,7 @@ export class DropletField {
   readonly vx: Float32Array;
   readonly vy: Float32Array;
   /** Per-drop pinning strength (stick-slip: re-drawn as a drop runs, so drops stop and go) */
-  private readonly pin: Float32Array;
+  readonly pin: Float32Array;
   /** Distance run since the drop last left a bead behind (m) */
   private readonly run: Float32Array;
   count = 0;
@@ -628,6 +1050,13 @@ export class DropletField {
     this.resize(width, height);
   }
 
+  /** Whether any drop runs faster than `minSpeed` (m/s) */
+  anyRunning(minSpeed: number): boolean {
+    const s2 = minSpeed * minSpeed;
+    for (let i = 0; i < this.count; i++) if (this.vx[i] * this.vx[i] + this.vy[i] * this.vy[i] > s2) return true;
+    return false;
+  }
+
   /** A deterministic random number in [0, 1) (the field reproduces a run from the same inputs) */
   rand(): number {
     this.seed = (this.seed * 1664525 + 1013904223) >>> 0;
@@ -638,7 +1067,7 @@ export class DropletField {
     this.width = Math.max(0.05, width);
     this.height = Math.max(0.05, height);
     // Cells as wide as the largest merge reach (two drops' radii), so a 3 × 3 block finds every neighbour
-    this.cellSize = this.kind === "visor" ? 0.05 : 0.012;
+    this.cellSize = this.kind === "visor" ? 0.05 : 0.014;
     this.cols = Math.max(1, Math.ceil(this.width / this.cellSize));
     this.rows = Math.max(1, Math.ceil(this.height / this.cellSize));
     this.cellStart = new Int32Array(this.cols * this.rows + 1);
@@ -797,23 +1226,26 @@ export class DropletField {
           ax += push * (dx / d) * 0.8;
           ay += push * ((dy / d) * 0.8 + 0.35);
         } else {
-          // Up the glass, spreading out towards the pillars the higher it gets
+          // Up the glass, fanning radially outward towards the A-pillars at speed
           const side = (xs[i] / W - 0.5) * 2;
           const up = ys[i] / H;
-          ax += push * side * (0.15 + 0.55 * up);
+          ax += push * side * (0.22 + 0.65 * up);
           ay += push;
         }
       }
       const a2 = ax * ax + ay * ay;
-      const hold = (PIN * pins[i]) / (rMm * rMm);
+      const moving = this.vx[i] !== 0 || this.vy[i] !== 0;
+      const hold = (PIN * pins[i] * (moving ? 0.76 : 1)) / (rMm * rMm);
       if (a2 > hold * hold) {
         const a = Math.sqrt(a2);
         let speed = Math.min(MAX_DROP_SPEED, MOBILITY * (a - hold) * rMm);
         if (visor) speed = Math.min(MAX_DROP_SPEED * 2, speed * 3);
         const ux = ax / a;
         const uy = ay / a;
-        // A little wander across the direction of travel, as a drop finds its way down dry glass
-        const wander = (this.rand() - 0.5) * 0.35;
+        // Fast smooth spatial meander along the drop's track (zero trig overhead in the CPU hot loop)
+        const ph = ys[i] * 4.2 + i * 0.17;
+        const fph = ph - Math.floor(ph);
+        const wander = (Math.abs(fph * 2 - 1) - 0.5) * 0.28;
         const vx = (ux - uy * wander) * speed;
         const vy = (uy + ux * wander) * speed;
         this.vx[i] = vx;
@@ -826,8 +1258,8 @@ export class DropletField {
         this.run[i] += moved;
         // A bead left behind every few radii run: the trail; it costs the running drop its volume. Beads too small to
         // see are left to the fine-bead layer
-        const rb = r * (0.3 + 0.18 * this.rand());
-        if (!visor && this.run[i] > 2.6 * r && rb > R_TRAIL_MIN && this.count < this.capacity) {
+        const rb = r * (0.28 + 0.16 * this.rand());
+        if (!visor && this.run[i] > 3.2 * r && rb > R_TRAIL_MIN && this.count < this.capacity) {
           this.run[i] = 0;
           const j = this.count++;
           this.x[j] = px;
@@ -1159,13 +1591,13 @@ export class WetnessGrid {
 
 /*
  * The water map: per texel the height of the water there (R, a share of the largest drop) and its slope across and up
- * the glass (G, B; -1.2..1.2 mapped to 0..1). Drops and beads are drawn with a depth test that keeps the highest water
+ * the glass (G, B; -1.8..1.8 mapped to 0..1). Drops and beads are drawn with a depth test that keeps the highest water
  * per texel, so overlapping drops keep the slope of the one on top and the glass reads one texel for its shading.
  */
-const SLOPE_RANGE = 2.4;
+const SLOPE_RANGE = 3.6;
 
 const DROP_VERT = /* glsl */ `
-attribute vec4 aDrop;   // x, y (m), radius (m), unused
+attribute vec4 aDrop;   // x, y (m), radius (m), wobble seed
 attribute vec2 aStretch; // run direction × elongation (0: a resting bead)
 uniform vec2 uExtent;   // field width, height (m)
 uniform float uRMax;
@@ -1173,19 +1605,21 @@ varying vec2 vLocal;
 varying float vHeight;
 varying float vTail;
 varying vec2 vDir;
+varying float vSeed;
 void main() {
   vec2 dir = length(aStretch) > 1e-4 ? normalize(aStretch) : vec2(0.0, 1.0);
   float k = length(aStretch);
   // Right of the run direction: keeps the quad's winding (a mirrored quad is culled as a back face)
   vec2 side = vec2(dir.y, -dir.x);
-  // The quad covers the bead and, for a running drop, a tail behind it
+  // The quad covers the bead and, for a running drop, a sleek rivulet tail behind it
   vec2 q = position.xy; // -1..1
-  float along = q.y > 0.0 ? q.y : q.y * (1.0 + 1.6 * k);
-  vec2 p = aDrop.xy + (side * q.x + dir * along) * aDrop.z * 1.05;
-  vLocal = vec2(q.x, along) * 1.05;
-  vTail = 1.0 + 1.6 * k;
+  float along = q.y > 0.0 ? q.y : q.y * (1.0 + 1.85 * k);
+  vec2 p = aDrop.xy + (side * q.x + dir * along) * aDrop.z * 1.12;
+  vLocal = vec2(q.x, along) * 1.12;
+  vTail = 1.0 + 1.85 * k;
   vHeight = aDrop.z / uRMax;
   vDir = dir;
+  vSeed = aDrop.w * 12.566;
   gl_Position = vec4(p / uExtent * 2.0 - 1.0, 0.0, 1.0);
 }
 `;
@@ -1206,29 +1640,35 @@ varying vec2 vLocal;
 varying float vHeight;
 varying float vTail;
 varying vec2 vDir;
+varying float vSeed;
 void main() {
-  // A round cap in front, drawn out into a tapering tail behind a running drop
+  // A plump organic cap in front, drawn out into a sleek tapering tail behind a running drop
   bool tail = vLocal.y < 0.0;
   float sa = tail ? vTail : 1.0;
-  float sb = tail ? 1.0 / (1.0 + 0.6 * (-vLocal.y / vTail)) : 1.0;
+  float sb = tail ? 1.0 / (1.0 + 0.72 * (-vLocal.y / vTail)) : 1.0;
   float a = vLocal.y / sa;
   float b = vLocal.x / sb;
-  float d2 = a * a + b * b;
+  float ang = atan(b, a);
+  float wobbleAmt = 1.0 / vTail;
+  float lobe = 1.0 + (0.065 * cos(2.0 * ang + vSeed) + 0.045 * sin(3.0 * ang - 1.7 * vSeed)) * wobbleAmt;
+  float d2 = (a * a + b * b) / (lobe * lobe);
   if (d2 >= 1.0) discard;
-  // A drop sitting on glass is a shallow cap (contact angle about 50°: its peak about 0.6 of its radius); out of
-  // focus (the visor), a softer bump. Slopes are per metre of glass, along the run and across it
+  // Spherical-cap meniscus dome: smooth crown, steep refracting rim, soft edge AA
   float hard = 1.0 - d2;
-  float g = mix(1.0, 2.0 * hard, uSoft);
-  float h = vHeight * 0.6 * mix(hard, hard * hard, uSoft);
-  vec2 local = -1.2 * g * vec2(b / sb, a / sa);
+  float dome = sqrt(max(0.0, hard));
+  float edgeAA = smoothstep(1.0, 0.86, d2);
+  float h = vHeight * 0.76 * mix(dome * edgeAA, hard * hard, uSoft);
+  float invDome = 1.0 / sqrt(max(0.16, hard));
+  float slopeGain = mix(-0.78 * invDome, -2.4 * hard, uSoft);
+  vec2 local = slopeGain * vec2(b / sb, a / sa);
   vec2 side = vec2(vDir.y, -vDir.x);
   writeWater(h, side * local.x + vDir * local.y);
 }
 `;
 
 /**
- * The fine beads (drawn at the drops' scale): three jittered grids of cells (10.5, 14 and 22 mm), each with one bead
- * of its own size and place that has formed once the wetness where it sits passes the bead's own threshold
+ * Sparse, crisp fine beads (drawn at the drops' scale): two well-spaced pearl grids so clear glass shows between beads
+ * instead of sandy static
  */
 const MICRO_FRAG = /* glsl */ `
 ${WATER_OUT}
@@ -1245,30 +1685,26 @@ float hash12(vec2 p) {
 // Height (x) and slope (yz) of the cell's bead at p, or zero
 vec3 bead(vec2 p, float cellM, float salt, float share) {
   vec2 cell = floor(p / cellM);
-  // The generation and the bead's size from the wetness texel holding the cell's middle (read at the texel's own
-  // middle: the texture is filtered)
   vec2 at = floor((cell + 0.5) * cellM / uExtent * uWetSize) + 0.5;
   vec2 wg = texture2D(uWet, at / uWetSize).rg;
   float gen = floor(wg.g * 255.0 + 0.5);
   vec2 seed = cell + vec2(gen * 17.13 + salt, gen * 31.71 - salt);
-  float r = cellM * (0.13 + 0.22 * hash12(seed + 7.7)) * (0.75 + 0.25 * wg.r);
+  float r = cellM * (0.16 + 0.22 * hash12(seed + 7.7)) * (0.7 + 0.3 * wg.r);
   vec2 jitter = vec2(hash12(seed + 3.1), hash12(seed + 11.3)) - 0.5;
   vec2 c = (cell + 0.5 + jitter * (1.0 - 2.0 * r / cellM)) * cellM;
-  // Formed or not by the wetness where it sits, filtered between cells: a wiped arc's edge thins out bead by bead
   if (hash12(seed) > texture2D(uWet, c / uExtent).r * share) return vec3(0.0);
   vec2 d = (p - c) / r;
   float d2 = dot(d, d);
   if (d2 >= 1.0) return vec3(0.0);
-  return vec3(r / uRMax * 0.6 * (1.0 - d2), -1.2 * d);
+  float dome = sqrt(max(0.0, 1.0 - d2));
+  float invDome = 1.0 / sqrt(max(0.18, 1.0 - d2));
+  return vec3(r / uRMax * 0.72 * dome * smoothstep(1.0, 0.84, d2), -0.76 * invDome * d);
 }
 void main() {
   vec2 p = vUv * uExtent;
-  // Three grids of different pitch, none filling every cell even when soaked, so no regular pattern shows
-  vec3 a = bead(p, 0.014, 0.0, 0.7);
-  vec3 b = bead(p, 0.022, 51.7, 0.45);
-  vec3 c = bead(p + 0.0047, 0.0105, 23.3, 0.4);
+  vec3 a = bead(p, 0.016, 0.0, 0.36);
+  vec3 b = bead(p + 0.0063, 0.028, 51.7, 0.28);
   vec3 w = a.x >= b.x ? a : b;
-  w = w.x >= c.x ? w : c;
   if (w.x <= 0.0) discard;
   writeWater(w.x, w.yz);
 }
@@ -1315,26 +1751,24 @@ vec2 keepOnGlass(vec2 off, vec2 mapAt) {
   vec2 m = clamp(mapAt + mat2(uScreenToMap.xy, uScreenToMap.zw) * off, vec2(0.04, 0.0), vec2(0.96, 0.85));
   return mat2(uMapToScreen.xy, uMapToScreen.zw) * (m - mapAt);
 }
-// The scene through a drop: an inverted, shrunken view (rays through the rim bend most), darker at the rim where the
-// light inside reflects back, and the sky's light gathered at its lower edge
+// The scene through a drop: convex-lens inverted refraction, thin crisp meniscus, luminous lower-rim caustic, and glossy specular catchlight
 vec4 shadeDrop(vec3 w, vec2 dirU, vec2 dirV, float edge0, float edge1, float lookDown, vec2 mapAt) {
   vec3 nT = normalize(vec3(-w.y, -w.z, 1.0));
   vec2 screenUv = gl_FragCoord.xy / uViewport;
-  // A small bead bends the view less far than a big drop (whose peak is higher): no speckle of far-off pixels
-  vec2 off = (dirU * -nT.x + dirV * -nT.y) * uRefract * clamp(w.x * 4.0, 0.35, 1.0);
-  // The frame copy holds the cabin too: low on the glass, looking far down the view would find the dash, not the road
+  vec2 off = (dirU * -nT.x + dirV * -nT.y) * uRefract * clamp(w.x * 2.8, 0.45, 1.0);
   off.y = off.y < 0.0 ? off.y * lookDown : off.y;
   vec3 seen = texture2D(uScene, clamp(screenUv + keepOnGlass(off, mapAt), vec2(0.001), vec2(0.999))).rgb;
-  // The light from higher up the view (the sky by day, the lamps at night), which a drop gathers low inside it
-  vec3 above = texture2D(uScene, clamp(screenUv + keepOnGlass(dirV * uRefract * 1.4, mapAt), vec2(0.001), vec2(0.999))).rgb;
+  vec3 above = texture2D(uScene, clamp(screenUv + keepOnGlass(dirV * uRefract * 1.6, mapAt), vec2(0.001), vec2(0.999))).rgb;
   float slope = clamp(length(nT.xy), 0.0, 1.0);
-  // Through the steep rim the light reflects inside the drop instead of passing: a darker ring
-  vec3 col = seen * (0.96 - 0.58 * smoothstep(0.42, 0.74, slope));
-  // That gathered light low in the drop (in place of what it refracts there, not on top: a drop is no brighter than
-  // what it sees, and dense drops on bright sky had turned the glass milky), and a glint off its upper side
-  vec3 L = normalize(vec3(0.25, 0.6, 0.76));
-  vec3 lit = max(above, uSky);
-  col = mix(col, lit, 0.35 * pow(clamp(-nT.y * 1.2, 0.0, 1.0), 2.0)) + lit * 0.7 * pow(clamp(dot(nT, L), 0.0, 1.0), 22.0);
+  float rimDark = 0.98 - 0.34 * smoothstep(0.62, 0.92, slope);
+  vec3 col = seen * rimDark;
+  vec3 lit = max(above, uSky * 1.35);
+  float caustic = pow(clamp(-nT.y * 1.18 + 0.12, 0.0, 1.0), 2.4) * smoothstep(0.18, 0.65, slope);
+  float fresnel = pow(1.0 - clamp(nT.z, 0.0, 1.0), 3.0);
+  vec3 L1 = normalize(vec3(0.22, 0.64, 0.74));
+  vec3 L2 = normalize(vec3(-0.35, 0.55, 0.76));
+  float spec = 1.35 * pow(clamp(dot(nT, L1), 0.0, 1.0), 64.0) + 0.2 * pow(clamp(dot(nT, L2), 0.0, 1.0), 18.0);
+  col = mix(col, lit, 0.54 * caustic) + lit * (0.32 * fresnel + spec);
   float cover = smoothstep(edge0, edge1, w.x);
   return vec4(col, cover);
 }
@@ -1428,7 +1862,7 @@ void main() {
     return;
   }
   if (w.x < 0.004 && blade < 0.01) discard;
-  vec4 drop = shadeDrop(w, uDirU, uDirV, 0.004, 0.03, mix(0.25, 1.0, smoothstep(0.3, 0.6, vMap.y)), vMap);
+  vec4 drop = shadeDrop(w, uDirU, uDirV, 0.008, 0.045, mix(0.25, 1.0, smoothstep(0.3, 0.6, vMap.y)), vMap);
   float a = max(drop.a, blade);
   if (a < 0.12) discard;
   gl_FragColor = vec4(mix(drop.rgb, uBladeColor, blade), a);
@@ -1497,27 +1931,45 @@ float sideHash(vec2 p) {
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
 }
-vec3 sideDrops(vec2 p, float cell, float salt, float cover) {
-  float row = floor(p.y / cell);
-  p.x -= uSideSlide * (0.5 + sideHash(vec2(row, salt)));
+vec3 sideDrops(vec2 pIn, float cell, float salt, float cover, float slideGain, float stretchGain, float heightScale) {
+  float row = floor(pIn.y / cell);
+  float speedVar = 0.55 + 0.9 * sideHash(vec2(row, salt));
+  float sag = 0.12 / (1.0 + 0.9 * uSideStretch);
+  float adv = uSideSlide * slideGain * speedVar;
+  vec2 p = vec2(pIn.x - adv, pIn.y + adv * sag);
   vec2 id = floor(p / cell);
   if (sideHash(id + salt) > cover) return vec3(0.0);
   vec2 jitter = vec2(sideHash(id + salt + 3.1), sideHash(id + salt + 11.3)) - 0.5;
-  float r = mix(0.16, 0.34, sideHash(id + salt + 7.7));
-  vec2 d = (p / cell - id - 0.5 - jitter * (0.9 - 2.0 * r)) / r;
-  d.x /= d.x < 0.0 ? 1.0 + uSideStretch : 1.0;
-  float d2 = dot(d, d);
+  float r = mix(0.14, 0.32, sideHash(id + salt + 7.7));
+  vec2 d0 = (p / cell - id - 0.5 - jitter * (0.92 - 2.0 * r)) / r;
+  float stretch = 1.0 + uSideStretch * stretchGain;
+  bool tail = d0.x < 0.0;
+  float dx = d0.x / (tail ? stretch : 1.0);
+  float taper = tail ? 1.0 / (1.0 + 0.65 * (-d0.x / stretch)) : 1.0;
+  float dy = d0.y / taper;
+  float ang = atan(dy, dx);
+  float seed = sideHash(id + salt + 19.7) * 6.283;
+  float lobe = 1.0 + 0.07 * cos(2.0 * ang + seed) / stretch;
+  float d2 = (dx * dx + dy * dy) / (lobe * lobe);
   if (d2 >= 1.0) return vec3(0.0);
-  return vec3(0.6 * (1.0 - d2) * r, -1.2 * d);
+  float dome = sqrt(max(0.0, 1.0 - d2));
+  float invDome = 1.0 / sqrt(max(0.16, 1.0 - d2));
+  float edgeAA = smoothstep(1.0, 0.84, d2);
+  return vec3(dome * edgeAA * r * heightScale, -0.82 * invDome * vec2(dx, dy));
 }
 void main() {
   if (uSideWet <= 0.0 || abs(normalize(vNc).x) < ${SIDE_FACING.toFixed(2)}) discard;
   vec2 p = vec2(-vPc.z, vPc.y);
-  vec3 w = sideDrops(p, 0.02, 0.0, 0.75 * uSideWet);
-  if (uSideDetail > 0.5 && w.x <= 0.0) w = sideDrops(p + 0.0071, 0.012, 37.3, 0.5 * uSideWet);
+  vec3 w1 = sideDrops(p, 0.044, 0.0, 0.38 * uSideWet, 1.25, 1.35, 1.4);
+  vec3 w2 = sideDrops(p + vec2(0.017, 0.011), 0.025, 37.3, 0.32 * uSideWet, 0.72, 0.9, 1.0);
+  vec3 w = w1.x >= w2.x ? w1 : w2;
+  if (uSideDetail > 0.5) {
+    vec3 w3 = sideDrops(p + vec2(0.007, 0.005), 0.014, 83.1, 0.18 * uSideWet, 0.35, 0.45, 0.65);
+    if (w3.x > w.x) w = w3;
+  }
   if (w.x <= 0.0) discard;
-  vec4 drop = shadeDrop(vec3(w.x * 4.0, w.yz), uDirU, uDirV, 0.0, 0.1, 1.0, vec2(0.5));
-  if (drop.a < 0.12) discard;
+  vec4 drop = shadeDrop(vec3(w.x * 2.4, w.yz), uDirU, uDirV, 0.01, 0.1, 1.0, vec2(0.5));
+  if (drop.a < 0.1) discard;
   gl_FragColor = drop;
 }
 `;
@@ -1537,7 +1989,7 @@ export interface WindscreenWaterFrame {
   wiperPhase: number;
   /** Sky brightness 0..1 */
   light: number;
-  /** True when the car carries its own 3D animated wiper clip (suppresses the duplicate 2D drawn blade) */
+  /** True when the car carries its own 3D animated wiper clip (no blade is drawn on the glass for it) */
   has3dWiper?: boolean;
 }
 
@@ -1597,8 +2049,8 @@ export class WindscreenWaterPass extends Pass {
   private sideWet = 0;
   private sideSlide = 0;
   private sideStretch = 0;
-  /** The model's own wiper on the driven car, and its body without it (swapped in while the drawn blade shows) */
-  private modelWipers: { mesh: THREE.Mesh; original: THREE.BufferGeometry; hidden: THREE.BufferGeometry }[] = [];
+  /** The driven car's own wiper, swept by the phase in every view (null: none, the glass shader draws a blade) */
+  private modelWiper: ModelWiperRig | null = null;
   private modeNow: WaterMode = "off";
   private wiper: WiperSpec | null = null;
   /** The blade angle and phase the water was last swept to (null: not yet: the next frame starts from there) */
@@ -1885,22 +2337,24 @@ export class WindscreenWaterPass extends Pass {
     }
     this.proxies = [];
     this.sideProxies = [];
-    this.releaseModelWipers();
+    this.releaseModelWiper();
   }
 
-  /** Shows the model's own wiper (or hides it, with the drawn blade on the glass) */
-  private showModelWipers(show: boolean): void {
-    for (const w of this.modelWipers) {
-      const want = show ? w.original : w.hidden;
-      // Only swap what is still ours to swap (something else may have given the mesh new geometry since)
-      if (w.mesh.geometry === w.original || w.mesh.geometry === w.hidden) w.mesh.geometry = want;
-    }
+  /** Takes the car's own wiper over from its model (spec.modelWiper), when the model carries one where the spec says */
+  private rigModelWiper(chassis: THREE.Object3D): void {
+    this.releaseModelWiper();
+    if (!this.glass || !this.wiper?.modelWiper) return;
+    const heights = new GlassHeights(this.glass, chassis);
+    const found = findModelWiper(chassis, this.glass, this.wiper, heights);
+    if (found.length === 0) return;
+    const rig = new ModelWiperRig(chassis, this.glass, this.wiper, found, heights);
+    if (rig.intact) this.modelWiper = rig;
+    else rig.release();
   }
 
-  private releaseModelWipers(): void {
-    this.showModelWipers(true);
-    for (const w of this.modelWipers) w.hidden.dispose();
-    this.modelWipers = [];
+  private releaseModelWiper(): void {
+    this.modelWiper?.release();
+    this.modelWiper = null;
   }
 
   private syncGlassUniforms(u: FxUniforms): void {
@@ -1922,7 +2376,7 @@ export class WindscreenWaterPass extends Pass {
     if (!g) return;
     for (const source of g.meshes) {
       const glassUniforms: FxUniforms = {
-          ...this.waterUniforms(this.waterTarget, 0.16),
+          ...this.waterUniforms(this.waterTarget, 0.2),
           uMeshToChassis: { value: new THREE.Matrix4() },
           uOrigin: { value: new THREE.Vector3() },
           uAxisU: { value: new THREE.Vector3() },
@@ -1951,6 +2405,8 @@ export class WindscreenWaterPass extends Pass {
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -4,
       });
+      // Depth-writing drops and blade must also write the windscreen's own velocity so TAAU does not reproject them with the rushing road behind the glass
+      mat.userData.writeVelocity = true;
       this.syncGlassUniforms(glassUniforms);
       const mesh = new THREE.Mesh(source.geometry, mat);
       mesh.name = "windscreen-water-glass";
@@ -1988,7 +2444,7 @@ export class WindscreenWaterPass extends Pass {
     }
     for (const { mesh: source, side } of this.sideGlass) {
       const sideUniforms: FxUniforms = {
-          ...this.waterUniforms(this.waterTarget, 0.12),
+          ...this.waterUniforms(this.waterTarget, 0.15),
           uMeshToChassis: { value: new THREE.Matrix4() },
           uDirU: { value: new THREE.Vector2(1, 0) },
           uDirV: { value: new THREE.Vector2(0, 1) },
@@ -2007,6 +2463,7 @@ export class WindscreenWaterPass extends Pass {
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -4,
       });
+      mat.userData.writeVelocity = true;
       const mesh = new THREE.Mesh(source.geometry, mat);
       mesh.name = "windscreen-water-side";
       mesh.matrixAutoUpdate = false;
@@ -2036,13 +2493,7 @@ export class WindscreenWaterPass extends Pass {
     // Specs park the blade towards the car's left; a driver sitting on the left has it park towards the passenger
     if (this.wiper && f.eye && f.eye.x > 0.05) this.wiper = mirrorWiper(this.wiper);
     this.buildProxies();
-    if (this.glass && this.wiper?.modelWiper) {
-      this.modelWipers = findModelWiper(f.chassis, this.glass, this.wiper).map(({ mesh, triangles }) => ({
-        mesh,
-        original: mesh.geometry,
-        hidden: geometryWithout(mesh.geometry, triangles),
-      }));
-    }
+    if (!f.has3dWiper) this.rigModelWiper(f.chassis);
     if (this.glass) {
       const w = this.glass.uMax - this.glass.uMin;
       const h = this.glass.vMax - this.glass.vMin;
@@ -2069,10 +2520,24 @@ export class WindscreenWaterPass extends Pass {
   update(f: WindscreenWaterFrame): void {
     const nowMs = performance.now();
     const dt = Math.min(0.1, Math.max(0, f.dt));
+    // Bring the car and camera world matrices up to the current frame before measuring motion or syncing proxies,
+    // otherwise proxy uniforms and VelocityNode see last frame's car pose against this frame's camera
+    f.chassis.updateWorldMatrix(true, true);
+    f.camera.updateMatrixWorld();
     this.trackChassis(f.chassis, dt);
     const wet = f.rain > 0.01 || f.spray > 0.02;
     let mode = f.mode;
-    if (mode === "windscreen" && !this.ensureGlass(f, nowMs)) mode = "off";
+    // A car whose model's own wiper is swept here (not by a clip of its own) has its glass found in every view once
+    // the wipers first move: the wiper is seen from outside too
+    const sweepsOwn = carHasOwnWiper(f.carId) && !f.has3dWiper && (this.modelWiper !== null || f.wiperPhase > 0);
+    const glassFound = mode === "windscreen" || sweepsOwn ? this.ensureGlass(f, nowMs) : false;
+    if (mode === "windscreen" && !glassFound) mode = "off";
+    if (this.modelWiper && f.has3dWiper) this.releaseModelWiper();
+    if (glassFound && this.modelWiper && this.wiper) {
+      // Something gave its meshes new geometry since (a shadow's lighter copy): taken over again
+      if (!this.modelWiper.intact) this.rigModelWiper(f.chassis);
+      this.modelWiper?.setAngle(wiperBladeDeg(this.wiper, f.wiperPhase));
+    }
     const field = mode === "visor" ? this.visorField : this.field;
     // Ultra: the GPU's drops on the windscreen, and the glass's and visor's extras
     const extras = this.rainGlassFactory !== null;
@@ -2120,7 +2585,6 @@ export class WindscreenWaterPass extends Pass {
       this.visorMesh.visible = false;
       for (const p of this.proxies) p.mesh.visible = false;
       for (const p of this.sideProxies) p.mesh.visible = false;
-      this.showModelWipers(true);
       return;
     }
     // A floor for the drops' gathered light where the view above them is dark (the cabin roof)
@@ -2154,18 +2618,21 @@ export class WindscreenWaterPass extends Pass {
       }
       this.wiperPhaseShown = f.wiperPhase;
       this.wiperDegNow = wiperBladeDeg(spec, f.wiperPhase);
-      const outStroke = f.wiperPhase < 0.5;
-      const from = outStroke ? spec.parkDeg : spec.parkDeg + spec.sweepDeg;
       this.wipe.set(
-        THREE.MathUtils.degToRad(from),
+        THREE.MathUtils.degToRad(wiperStrokeStartDeg(spec, f.wiperPhase)),
         THREE.MathUtils.degToRad(this.wiperDegNow),
-        THREE.MathUtils.degToRad(Math.abs(spec.sweepDeg) * 2 * this.wiperPhaseRate),
+        // The blade's mean angular speed: twice its sweep a turn (out and back), four times for a centred one
+        THREE.MathUtils.degToRad(Math.abs(spec.sweepDeg) * 2 * wiperTurns(spec).length * this.wiperPhaseRate),
         0
       );
     }
-    const due = steps > 0 || sweeps.length > 0;
-    this.mapDirty = due;
-    if (due) {
+    const stepped = steps > 0 || sweeps.length > 0;
+    // A running drop is drawn where it has run to by this frame, every frame it runs: drawn only where the last step
+    // left it, it stands still between steps and jumps on (by a frame's 0, 1 or 2 steps, unevenly, at a frame rate the
+    // steps don't divide), which at speed, with the air driving drops up the glass, reads as a flicker
+    const running = !gpuDrops && field.anyRunning(RUN_DRAWN_MS);
+    this.mapDirty = stepped || running;
+    if (stepped) {
       const stepDt = prime ? 0.1 : stepS;
       if (prime && gpuDrops) gpuDrops.clear();
       for (let s = 0; s < steps; s++) {
@@ -2176,7 +2643,6 @@ export class WindscreenWaterPass extends Pass {
       // one each way), each sweep is a step of no time
       if (!(steps > 0 && sweeps.length === 1)) for (const sweep of sweeps) this.stepWindscreen(0, f, gpuDrops, sweep);
       if (gpuDrops) this.dropGeometry.instanceCount = 0;
-      else this.uploadDrops(field, mode === "visor" ? VISOR_R_MAX : R_MAX_DRAWN, mode === "visor" ? 1 : DRAW_SCALE);
       if (mode === "windscreen" && !gpuDrops) {
         this.wetGrid.upload();
         const mu = this.u(this.microMaterial);
@@ -2184,23 +2650,25 @@ export class WindscreenWaterPass extends Pass {
         (mu.uWetSize.value as THREE.Vector2).set(this.wetGrid.cols, this.wetGrid.rows);
       }
     }
+    if (this.mapDirty && !gpuDrops) {
+      const ahead = Math.min(this.pendingDt, stepS);
+      this.uploadDrops(field, mode === "visor" ? VISOR_R_MAX : R_MAX_DRAWN, mode === "visor" ? 1 : DRAW_SCALE, ahead);
+    }
     this.microMesh.visible = mode === "windscreen" && !gpuDrops;
     for (const m of this.rainGlass?.meshes ?? []) m.visible = gpuDrops !== null;
     if (mode === "visor") {
       this.visorMesh.visible = true;
       for (const p of this.proxies) p.mesh.visible = false;
       for (const p of this.sideProxies) p.mesh.visible = false;
-      this.showModelWipers(true);
     } else {
       this.visorMesh.visible = false;
       for (const p of this.proxies) p.mesh.visible = p.source.visible !== false;
       for (const p of this.sideProxies) p.mesh.visible = p.source.visible !== false && this.sideWet > 0.01;
-      // The drawn blade is on the glass: the model's own wiper makes way for it unless the car drives a 3D wiper clip
-      this.showModelWipers(Boolean(f.has3dWiper));
     }
     this.chassis = f.chassis;
     this.viewCamera = f.camera;
-    if (mode === "windscreen" && this.glass) this.syncProxies(f.camera, f.chassis, Boolean(f.has3dWiper));
+    // A blade is drawn on the glass only for a car with no wiper of its own (a 3D clip's, or its model's taken over)
+    if (mode === "windscreen" && this.glass) this.syncProxies(f.camera, f.chassis, Boolean(f.has3dWiper) || this.modelWiper !== null);
     if (this.mapDirty) this.renderMap();
     this.enabled = true;
   }
@@ -2272,7 +2740,7 @@ export class WindscreenWaterPass extends Pass {
   }
 
   /**
-   * The blades' sweeps from the phase last swept to `phase`, split where the stroke turns round (at the far end, and at
+   * The blades' sweeps from the phase last swept to `phase`, split where the stroke turns round (wiperTurns, and at
    * park), so a blade turning between two frames still wipes to the end of its stroke and leaves the water it pushed
    * there. Empty when the blades did not move (or there are none)
    */
@@ -2291,11 +2759,16 @@ export class WindscreenWaterPass extends Pass {
       out.push({ pivots: spec.pivots.map(([px, py]) => [px * field.width, py * h] as const), inner: spec.inner * h, outer: spec.outer * h, fromDeg, toDeg });
       this.wiperDeg = toDeg;
     };
+    const turns = wiperTurns(spec);
     const span = (a: number, b: number) => {
-      if (a < 0.5 && b > 0.5) {
-        add(a, 0.5);
-        add(0.5, b);
-      } else add(a, b);
+      let from = a;
+      for (const t of turns) {
+        if (from < t && b > t) {
+          add(from, t);
+          from = t;
+        }
+      }
+      add(from, b);
     };
     // The phase runs up and wraps to 0 at park at the end of a stroke
     if (phase > prev) span(prev, phase);
@@ -2312,9 +2785,10 @@ export class WindscreenWaterPass extends Pass {
     const area = field.width * field.height;
     const fwd = Math.max(0, this.chassisVel.z);
     // Felt along the glass: gravity (world down in the chassis' frame) and the car's acceleration, reversed
+    // Slightly amplified lateral G response so cornering noticeably sloshes running droplets across the windscreen
     _q.setFromRotationMatrix(f.chassis.matrixWorld).invert();
     const felt = _v1.set(0, -9.81, 0).applyQuaternion(_q).sub(this.chassisAcc);
-    const forces: DropForces = { ax: felt.dot(g.axisU), ay: felt.dot(g.axisV), airMs: fwd };
+    const forces: DropForces = { ax: felt.dot(g.axisU) * 1.65, ay: felt.dot(g.axisV), airMs: fwd };
     // The glass sweeps through the rain as the car drives: more lands at speed. The simulated drops are the larger
     // ones; the fine beads between them are the wetness grid's
     const rate = area * (f.rain * 60 * (1 + fwd / 14) + f.spray * 120);
@@ -2383,7 +2857,10 @@ export class WindscreenWaterPass extends Pass {
     // Mist creeps in from the glass's edges in the rain, more standing still (less air through the cabin)
     u.uMist.value = THREE.MathUtils.clamp(f.rain * 1.2 + f.spray * 0.5, 0, 1) * (0.55 + 0.45 * (1 - THREE.MathUtils.smoothstep(fwd, 5, 40)));
     const spec = this.wiper;
-    if (spec) u.uWipeArc.value.set(THREE.MathUtils.degToRad(spec.parkDeg), THREE.MathUtils.degToRad(spec.sweepDeg));
+    if (spec) {
+      const [arcFrom, arcSpan] = wiperArcDeg(spec);
+      u.uWipeArc.value.set(THREE.MathUtils.degToRad(arcFrom), THREE.MathUtils.degToRad(arcSpan));
+    }
   }
 
   private stepVisor(dt: number, f: WindscreenWaterFrame): void {
@@ -2399,19 +2876,20 @@ export class WindscreenWaterPass extends Pass {
     field.step(dt, rate * dt, 1, { ax: 0, ay: -0.6, airMs: fwd * 0.33 }, null);
   }
 
-  private uploadDrops(field: DropletField, rMax: number, scale: number): void {
+  /** The drops for the water map, each where it has run to `ahead` seconds past the field's last step */
+  private uploadDrops(field: DropletField, rMax: number, scale: number, ahead = 0): void {
     const n = Math.min(field.count, this.dropAttr.count);
     const d = this.dropAttr.array as Float32Array;
     const s = this.stretchAttr.array as Float32Array;
     for (let i = 0; i < n; i++) {
-      d[i * 4] = field.x[i];
-      d[i * 4 + 1] = field.y[i];
-      d[i * 4 + 2] = Math.min(field.r[i] * scale, rMax);
-      d[i * 4 + 3] = 0;
       const vx = field.vx[i];
       const vy = field.vy[i];
+      d[i * 4] = field.x[i] + vx * ahead;
+      d[i * 4 + 1] = field.y[i] + vy * ahead;
+      d[i * 4 + 2] = Math.min(field.r[i] * scale, rMax);
+      d[i * 4 + 3] = field.pin[i];
       const sp = Math.sqrt(vx * vx + vy * vy);
-      const k = Math.min(1.6, sp * 4);
+      const k = Math.min(2.5, sp * 5);
       s[i * 2] = sp > 1e-4 ? (vx / sp) * k : 0;
       s[i * 2 + 1] = sp > 1e-4 ? (vy / sp) * k : 0;
     }
@@ -2431,7 +2909,7 @@ export class WindscreenWaterPass extends Pass {
    * The proxies' poses and the view-dependent uniforms. Runs in render(), after the scene pass has brought the world
    * matrices up to this frame: in update() they are last frame's, a car's length behind at racing speed
    */
-  private syncProxies(camera: THREE.Camera, chassis: THREE.Object3D, has3dWiper = false): void {
+  private syncProxies(camera: THREE.Camera, chassis: THREE.Object3D, ownWiper = false): void {
     const g = this.glass!;
     const chassisInv = _m1.copy(chassis.matrixWorld).invert();
     // Screen directions of the glass's own axes (for the refraction's offset)
@@ -2476,12 +2954,12 @@ export class WindscreenWaterPass extends Pass {
       }
       const spec = this.wiper;
       const setBlade = (v: THREE.Vector4, i: number) => {
-        if (has3dWiper || !spec || i >= blades.length) return v.set(0, 0, 0, 0);
+        if (ownWiper || !spec || i >= blades.length) return v.set(0, 0, 0, 0);
         return v.set(blades[i][0] * field.width, blades[i][1] * field.height, rad, 1);
       };
       setBlade(u.uBladeA.value as THREE.Vector4, 0);
       setBlade(u.uBladeB.value as THREE.Vector4, 1);
-      if (spec) (u.uBladeShape.value as THREE.Vector4).set(spec.inner * field.height, spec.outer * field.height, 0.009, 0.006);
+      if (spec) (u.uBladeShape.value as THREE.Vector4).set(spec.inner * field.height, spec.outer * field.height, 0.011, 0.008);
       (u.uWipe.value as THREE.Vector4).copy(this.wipe);
     }
     if (this.sideProxies.length === 0) return;

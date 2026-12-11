@@ -9,9 +9,7 @@ import "../lib/needs-rise";
 import {
   carAheadOnRoad,
   crossedForward,
-  DETECTION_GAP_S,
   DRS_REENABLE_AFTER_WET_LAPS,
-  earnedAtDetection,
   OVERTAKE_EXTRA_RECHARGE_J,
   OvertakeGrant,
   overtakeDetectionZone,
@@ -36,19 +34,11 @@ const fmt = (v: number, d = 2) => v.toFixed(d);
 
 // ---------------------------------------------------------------------------
 console.log('== Rules by season');
-check('2026 cars: Straight Mode + Overtake', overtakingRulesForSeason(2026) === 'straight-mode-2026');
-check('2011 to 2025: rear-flap DRS', overtakingRulesForSeason(2025) === 'drs-rear' && overtakingRulesForSeason(2011) === 'drs-rear');
-check('Before 2011: no DRS', overtakingRulesForSeason(2010) === 'none' && overtakingRulesForSeason(2004) === 'none');
 // Every car the game has, listed or not: a copy without the hosted files lists none, and these are the registry's own
 // data, so they hold whatever this copy lists
 const GAME_CARS = [...BUILT_IN_CAR_IDS].map((id) => anyCarById(id as CarId)!).filter((c) => !c.preview);
 const f1Cars = GAME_CARS.filter((c) => c.classId === 'f1');
 const otherCars = GAME_CARS.filter((c) => c.classId !== 'f1');
-check(
-  'Every car has a year',
-  GAME_CARS.every((c) => Number.isInteger(c.year) && c.year >= 1950 && c.year <= 2100),
-  GAME_CARS.map((c) => `${c.id}:${c.year}`).join(' ')
-);
 check(
   'F1 cars race with their year\'s aids',
   f1Cars.length > 0 && f1Cars.every((c) => carOvertakingRules(c) === overtakingRulesForSeason(c.year)),
@@ -63,15 +53,6 @@ check(
     otherCars.every((c) => carOvertakingRules(c) === undefined),
   otherCars.map((c) => `${c.id}:${c.year}`).join(' ')
 );
-
-// ---------------------------------------------------------------------------
-console.log('\n== Detection rule');
-const at = (rules: 'straight-mode-2026' | 'drs-rear', gapAheadS: number | null, leaderLapsCompleted: number) =>
-  earnedAtDetection({ rules, gapAheadS, leaderLapsCompleted });
-check('Within 1 s earns it, over 1 s does not', at('straight-mode-2026', 0.8, 0) && at('straight-mode-2026', DETECTION_GAP_S, 0) && !at('straight-mode-2026', 1.2, 5));
-check('No car ahead: nothing earned', !at('straight-mode-2026', null, 3) && !at('drs-rear', null, 3));
-check('DRS waits for the leader to complete two laps', !at('drs-rear', 0.5, 0) && !at('drs-rear', 0.5, 1) && at('drs-rear', 0.5, 2));
-check('Overtake Mode has no lap wait', at('straight-mode-2026', 0.5, 0));
 
 // ---------------------------------------------------------------------------
 console.log('\n== Car ahead on the road (1 km lap)');

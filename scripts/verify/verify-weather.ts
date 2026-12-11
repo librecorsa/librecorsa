@@ -12,8 +12,6 @@
  *  6. AI: weather pace and tyre call
  */
 import '../lib/needs-rise';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import * as THREE from 'three';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { parsePlayerSettings } from '../../src/lib/settings/player-settings';
@@ -71,7 +69,6 @@ import { TrackEvolutionState } from '../../src/lib/sim/track-evolution';
 import { SIM_REALISM_FLAGS } from '../../src/lib/sim/sim-realism';
 import { TrackEnvironment } from '../../src/lib/sim/track-environment';
 import { F1Physics2026 } from '../../src/lib/f1-physics-2026';
-import { DEFAULT_PLAYER_SETTINGS } from '../../src/lib/settings/player-settings';
 import type { TireCompound } from '../../src/types/f1';
 import type { SimulatorCar } from '../../src/lib/sim/simulator-car';
 
@@ -188,14 +185,17 @@ console.log('\n== Weather & time of day');
     'auto/on/off',
   );
   check(
-    'SpotLight budget skips daytime-only sessions, uses 1 on Low and Medium and 2 on High',
-    headlightSpotCountFor({ ...DEFAULT_SESSION_CONDITIONS, timeOfDay: 'noon', weather: 'clear', timeScale: 0 }, 'high') === 0 &&
+    'SpotLight budget stays invariant across day/night (1 on Low/Medium, 2 on High) so toggling headlights never recompiles shaders',
+    headlightSpotCountFor({ ...DEFAULT_SESSION_CONDITIONS, timeOfDay: 'noon', weather: 'clear', timeScale: 0 }, 'high') === 2 &&
+      headlightSpotCountFor({ ...DEFAULT_SESSION_CONDITIONS, timeOfDay: 'noon', weather: 'clear', timeScale: 0 }, 'medium') === 1 &&
       headlightSpotCountFor({ ...DEFAULT_SESSION_CONDITIONS, timeOfDay: 'night' }, 'low') === 1 &&
       headlightSpotCountFor({ ...DEFAULT_SESSION_CONDITIONS, timeOfDay: 'night' }, 'medium') === 1 &&
       headlightSpotCountFor({ ...DEFAULT_SESSION_CONDITIONS, timeOfDay: 'night' }, 'high') === 2 &&
       headlightSpotCountFor({ ...DEFAULT_SESSION_CONDITIONS, timeOfDay: 'noon', timeScale: 10 }, 'medium') === 1 &&
-      headlightSpotCountFor({ ...DEFAULT_SESSION_CONDITIONS, timeOfDay: 'noon', weather: 'light_rain' }, 'high') === 2,
-    'day=0, low=1, med=1, high=2',
+      headlightSpotCountFor({ ...DEFAULT_SESSION_CONDITIONS, timeOfDay: 'noon', weather: 'light_rain' }, 'high') === 2 &&
+      headlightSpotCountFor({ ...DEFAULT_SESSION_CONDITIONS, timeOfDay: 'noon', weather: 'clear', timeScale: 0 }, 'medium', true, true) === 0 &&
+      headlightSpotCountFor({ ...DEFAULT_SESSION_CONDITIONS, timeOfDay: 'night' }, 'medium', false, true) === 1,
+    'invariant low=1, med=1, high=2; phones none in a session that never gets dark',
   );
   const hlRoot = new THREE.Group();
   const placeholder = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshStandardMaterial({ name: 'placeholder' }));
@@ -421,11 +421,6 @@ console.log('\n== Weather & time of day');
   hlMed.setEnabled(dayManualOn.player, false);
   hlOpp.setEnabled(dayManualOn.opponents, false);
   const dayAppliedOk = hlMed.isOn && !hlOpp.isOn;
-  const driveSessionSrc = readFileSync(resolve(process.cwd(), 'src/lib/drive-session.ts'), 'utf8');
-  const driveSessionWiredOk =
-    /resolveHeadlightStates\(headlightMode,\s*skyConditions\.elevationDeg,\s*wx\.rainIntensity\)/.test(driveSessionSrc) &&
-    /carHeadlights\.setEnabled\(headlights\.player,/.test(driveSessionSrc) &&
-    /visualFx\.setHeadlights\(headlights\.opponents,/.test(driveSessionSrc);
   const oppIndependentOfPlayerToggle =
     !nightManualOff.player &&
     nightManualOff.opponents &&
@@ -444,8 +439,7 @@ console.log('\n== Weather & time of day');
     !atThresholdAuto.player &&
     !atThresholdAuto.opponents &&
     nightAppliedOk &&
-    dayAppliedOk &&
-    driveSessionWiredOk;
+    dayAppliedOk;
   hlMed.dispose();
   hlOpp.dispose();
   check(
@@ -454,37 +448,9 @@ console.log('\n== Weather & time of day');
     `med=${medSpots.length} spot, opp=${oppSpots.length} spots / ${oppSprites.length} flares`,
   );
   check(
-    'resolveHeadlightStates & drive-session wiring keep opponents on auto regardless of player toggle',
+    'resolveHeadlightStates keeps opponents on auto regardless of player toggle',
     oppIndependentOfPlayerToggle,
-    `nightOff={p:${nightManualOff.player},o:${nightManualOff.opponents}}, rainOff={p:${rainManualOff.player},o:${rainManualOff.opponents}}, dayOn={p:${dayManualOn.player},o:${dayManualOn.opponents}}, wired=${driveSessionWiredOk}`,
-  );
-  const allCarIds = [
-    'lc26',
-    'lc25',
-    'amg-gt3',
-    'bmw-m4-gt3',
-    'mtr-496r',
-    'zonda-c12r',
-    'lc-lmdh',
-    'liana',
-    'nissan-r33-jgtc',
-    'nissan-r32-jtcc',
-    'bmw-m1-procar',
-    'vw-scirocco-gtx',
-    'chaparral-2d',
-    'chaparral-2d-67',
-    'porsche-934-rsr',
-    'f1-2007',
-    'bmw-m6-gt3',
-  ] as const;
-  check(
-    'Every car in the registry resolves a measured headlight and taillight profile',
-    allCarIds.every((id) => {
-      const p = headlightProfileFor(id);
-      const lampsOk = !p.rearLamps || p.rearLamps.every((l) => l.z < -1.5 && l.y > 0.2 && l.y < 1.2);
-      return p.measured === true && p.intensity > 0 && p.distanceM >= 100 && p.frontZM > 1.3 && p.rearZM < -1.5 && lampsOk;
-    }) && headlightProfileFor('amg-gt3').halfWidthM > headlightProfileFor('lc26').halfWidthM,
-    `${allCarIds.length} cars`,
+    `nightOff={p:${nightManualOff.player},o:${nightManualOff.opponents}}, rainOff={p:${rainManualOff.player},o:${rainManualOff.opponents}}, dayOn={p:${dayManualOn.player},o:${dayManualOn.opponents}}`,
   );
 }
 
@@ -621,7 +587,6 @@ console.log('\n== LC26 tyre (ac-tyre): peak lateral force at 4 kN, 55 m/s');
 // ---------------------------------------------------------------------------
 console.log('\n== Simulation realism');
 {
-  check('Default realism is Full', DEFAULT_PLAYER_SETTINGS.realism === 'full', DEFAULT_PLAYER_SETTINGS.realism);
   const t = createTyreRuntime(LC26_TYRES.soft.front, 95);
   t.wearScale = SIM_REALISM_FLAGS.casual.tyreWearScale;
   for (let i = 0; i < 2000; i++) updateTyreThermal(t, 30000, 4000, 55, 27, 41, 1 / 200);

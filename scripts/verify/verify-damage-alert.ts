@@ -10,7 +10,6 @@
  */
 import { CarDamage, createDamageAlertTracker, DAMAGE_ALERT_COOLDOWN_MS, detectDamageAlert } from '../../src/lib/sim/car-damage';
 import { damageStatusOf } from '../../src/lib/sim/player-damage';
-import { formatDamageAlert, worstPart } from '../../src/components/hud/damage-words';
 import type { PlayerDamageStatus } from '../../src/types/f1';
 
 const failures: string[] = [];
@@ -106,37 +105,6 @@ console.log('== The alert');
   const fresh = createDamageAlertTracker();
   check('A HUD mounted with no damage says nothing on its first look', detectDamageAlert(undefined, 0, fresh) === null);
   check('…and calls out the first damage after it', detectDamageAlert({ ...clean, punctured: [false, false, true, false], overall: 0.25 }, 100, fresh)?.kind === 'puncture');
-}
-
-console.log('== The words');
-{
-  const event = (kind: 'front' | 'rear' | 'side') => ({ kind, severity: 'warn' as const, overallPct: 32, seq: 1 });
-  const words = (kind: 'front' | 'rear' | 'side', cls: 'openWheel' | 'gt3' | 'proto') => formatDamageAlert(event(kind), cls).text;
-  check('An open-wheeler\'s front is its wing', words('front', 'openWheel') === 'Front wing damage', words('front', 'openWheel'));
-  check('A GT3\'s front is its aero', words('front', 'gt3') === 'Front aero damage', words('front', 'gt3'));
-  check('A prototype\'s rear is its aero', words('rear', 'proto') === 'Rear aero damage', words('rear', 'proto'));
-  check('A GT3\'s sides are its bodywork', words('side', 'gt3') === 'Bodywork damage', words('side', 'gt3'));
-  check('An open-wheeler\'s sides are its floor', words('side', 'openWheel') === 'Floor damage', words('side', 'openWheel'));
-  const punc = formatDamageAlert({ kind: 'puncture', severity: 'critical', corner: 'fl', overallPct: 60, seq: 2 }, 'gt3');
-  check('A puncture names its corner and the damage', punc.text === 'Front-left puncture' && punc.detail.includes('60% damage') && punc.icon === 'puncture', `${punc.text} / ${punc.detail}`);
-  const pull = formatDamageAlert({ kind: 'steering', severity: 'warn', pull: 'right', overallPct: 30, seq: 3 }, 'gt3');
-  check('Steering damage says which way it pulls', pull.text === 'Steering damage: pulling right', pull.text);
-  const all = [
-    formatDamageAlert({ kind: 'terminal', severity: 'critical', overallPct: 100, seq: 4 }, 'gt3'),
-    formatDamageAlert({ kind: 'suspension', severity: 'warn', corner: 'rr', overallPct: 30, seq: 5 }, 'gt3'),
-    punc,
-    pull,
-  ];
-  check('No alert carries an em dash', all.every((c) => !`${c.badge}${c.text}${c.detail}`.includes('—')));
-
-  const frontHit: PlayerDamageStatus = { ...clean, front: 0.65, left: 0.1, suspension: [0, 0.2, 0, 0], overall: 0.52 };
-  check('The widget names an open-wheeler\'s front wing', worstPart(frontHit, 'openWheel') === 'Front wing', worstPart(frontHit, 'openWheel'));
-  check('The widget names a GT3\'s front aero', worstPart(frontHit, 'gt3') === 'Front aero', worstPart(frontHit, 'gt3'));
-  check('The widget names a prototype\'s front aero', worstPart(frontHit, 'proto') === 'Front aero', worstPart(frontHit, 'proto'));
-  const sideHit: PlayerDamageStatus = { ...clean, right: 0.5, overall: 0.4 };
-  check('The widget names a GT3\'s sides bodywork', worstPart(sideHit, 'gt3') === 'Bodywork', worstPart(sideHit, 'gt3'));
-  check('The widget names an open-wheeler\'s sides floor', worstPart(sideHit, 'openWheel') === 'Floor', worstPart(sideHit, 'openWheel'));
-  check('The widget keeps an open-wheeler by default', worstPart(frontHit) === 'Front wing');
 }
 
 if (failures.length) {

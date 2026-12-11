@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { placeholderMaterial } from "@/lib/render/placeholder-material";
-import { attachWheelBlur } from "@/lib/render/wheel-blur";
+import { attachWheelBlur, disposeWheelBlur } from "@/lib/render/wheel-blur";
 import { createGltfLoader } from "@/lib/render/gltf-loader";
 import { cleanGt3Material, sharpenCarMaps } from "@/lib/render/ported-car-materials";
 import { installBrakeGlow, type BrakeGlow } from "@/lib/render/brake-glow";
@@ -82,12 +82,12 @@ export function loadGt3Cockpit(): Promise<THREE.Group | null> {
         scene.traverse((obj) => {
           const mesh = obj as THREE.Mesh;
           if (!mesh.isMesh) return;
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
           const std = mesh.material as THREE.MeshStandardMaterial;
           if (std.map) std.map.anisotropy = 8;
           if (std.transparent) std.depthWrite = false;
           singlePassTransparency(std);
+          mesh.castShadow = !std.transparent;
+          mesh.receiveShadow = true;
         });
         scene.updateMatrixWorld(true);
         return scene;
@@ -171,16 +171,18 @@ export function loadGt3Template(task: AssetTaskId = "car"): Promise<THREE.Group 
         scene.traverse((obj) => {
           const mesh = obj as THREE.Mesh;
           if (!mesh.isMesh) return;
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          let allTransparent = mats.length > 0;
           for (const m of mats) {
             const std = m as THREE.MeshStandardMaterial;
             cleanGt3Material(m);
             sharpenCarMaps(m);
             if (std.transparent) std.depthWrite = false;
+            else allTransparent = false;
             singlePassTransparency(std);
           }
+          mesh.castShadow = !allTransparent;
+          mesh.receiveShadow = true;
         });
         scene.updateMatrixWorld(true);
         assetProgress.done(task);
@@ -487,7 +489,10 @@ export function createGt3CarRig(): SimCarRig {
     updateFromTelemetry,
     dispose: () => {
       disposed = true;
-      for (const c of corners) c.tyre?.dispose();
+      for (const c of corners) {
+        c.tyre?.dispose();
+        if (c.blur) disposeWheelBlur(c.blur);
+      }
       brakeGlow?.dispose();
       root.removeFromParent();
     },

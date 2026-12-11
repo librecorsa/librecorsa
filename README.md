@@ -43,7 +43,7 @@
   <a href="https://librecorsa.org/media/librecorsa-trailer.mp4"><img src="docs/media/trailer-poster.jpg" alt="Watch the 40-second LibreCorsa trailer" width="100%" /></a>
 </p>
 
-**LibreCorsa** is an open-source racing simulator that runs entirely in the browser. It has 500 Hz vehicle dynamics, a thermal tyre model, 2026-, 2025- and 2007-regulation open-wheelers, two GT3 cars, two prototypes, six classic racing cars and two road cars. There are twenty-four circuits (40 layouts) and two hill climbs, career mode, time trials, AI races with pit stops, ghosts, lap telemetry and replays, peer-to-peer multiplayer, an open online race every 20 minutes, and 12 languages. It works with a keyboard, gamepad, touch screen or a force-feedback wheel, with optional triple-monitor and WebXR VR support. Nothing to install: the game is a static site, and an optional Cloudflare Worker runs the online side.
+**LibreCorsa** is an open-source racing simulator that runs straight in your browser. It combines 500 Hz vehicle dynamics and a thermal tyre model with 2026-, 2025-, and 2007-regulation open-wheelers, GT3s, prototypes, classic racers, and road cars across 24 circuits (40 layouts) and two hill climbs. Play career mode, time trials, AI races with pit stops, ghosts, lap telemetry, replays, peer-to-peer multiplayer, and scheduled open races every 15 minutes (including a 30 to 45 minute race on the hour), in 12 languages. Drive with a keyboard, gamepad, touch screen, or force-feedback wheel, with optional triple-monitor and WebXR VR support. Nothing to install: the simulator is a static site backed by an optional Cloudflare Worker for online features.
 
 <p align="center">
   <img src="docs/media/race-grid-rise.jpg" alt="Lined up on the grid at RISE Motordrome against five AI cars" width="100%" />
@@ -62,36 +62,38 @@
   </tr>
 </table>
 
-> LibreCorsa is an independent fan project. It is not affiliated with Formula 1, the FIA, any team or any circuit.
+> LibreCorsa is an independent fan project, unaffiliated with Formula 1, the FIA, any team, or any circuit.
 >
-> The only official site is [librecorsa.org](https://librecorsa.org/). librecorsa.com and other sites using the name are not mine.
+> The only official site is [librecorsa.org](https://librecorsa.org/). librecorsa.com and other sites using the name are unaffiliated.
 
 ---
 
 ## Download apps
 
-You can play straight in any modern browser at **[librecorsa.org](https://librecorsa.org/)**, or install an app from **[librecorsa.org/download](https://librecorsa.org/download)** / **[GitHub Releases](https://github.com/librecorsa/librecorsa/releases)**. The desktop app plays the live game when online and what it kept when offline, and updates itself. The Android app opens the live site, so game updates arrive without reinstalling. [Desktop and Android apps](docs/DOWNLOADS.md) covers installing, updating and checking a download.
+Play straight in any modern browser at **[librecorsa.org](https://librecorsa.org/)**, or install an app from **[librecorsa.org/download](https://librecorsa.org/download)** or **[GitHub Releases](https://github.com/librecorsa/librecorsa/releases)**. The desktop app runs the live game when online, falls back to cached files offline, and updates itself. The Android app opens the live site, so updates arrive without reinstalling. See [Desktop and Android apps](docs/DOWNLOADS.md) for installation, updates, and verification.
 
 | Platform | Package | Notes |
 | :-- | :-- | :-- |
-| **Windows (x64)** | `LibreCorsa-*-win-x64.zip` | Unzip anywhere you can write to and run `LibreCorsa.exe`. Unsigned while SignPath setup finishes (*More info → Run anyway*) |
-| **macOS** | `LibreCorsa-*-mac-arm64.dmg` / `mac-x64.dmg` | Apple Silicon and Intel. Drag `LibreCorsa.app` to Applications. Signed and notarised from 0.4.0, so it opens without a Gatekeeper warning |
-| **Linux (x64)** | `LibreCorsa-*-linux-x64.tar.gz` | Unpack and run `librecorsa` in its folder, which adds LibreCorsa to the app menu |
-| **Android (7+)** | `LibreCorsa-*-android.apk` | Signed fullscreen TWA (no browser bar, sticky-immersive, Game Mode, launcher shortcuts; Chrome required) |
+| **Windows (x64)** | `LibreCorsa-*-win-x64.zip` | Extract anywhere writable and run `LibreCorsa.exe`. Unsigned while SignPath setup finishes (*More info → Run anyway*) |
+| **macOS** | `LibreCorsa-*-mac-arm64.dmg` / `mac-x64.dmg` | Apple Silicon and Intel. Drag `LibreCorsa.app` to Applications. Signed and notarised from 0.4.0 (no Gatekeeper warning) |
+| **Linux (x64)** | `LibreCorsa-*-linux-x64.tar.gz` | Extract and run `librecorsa` inside its folder to launch and register the app menu entry |
+| **Android (7+)** | `LibreCorsa-*-android.apk` | Signed fullscreen TWA (no browser bar, sticky-immersive, Game Mode, launcher shortcuts; requires Chrome) |
+
+See [minimum and recommended system requirements](docs/PERFORMANCE.md#system-requirements) for desktop, mobile, and VR hardware guidance.
 
 ---
 
 ## Features
 
-The short version. The [full feature list](docs/FEATURES.md) has every detail, and [docs.librecorsa.org](https://docs.librecorsa.org/) has the guides.
+Highlights below. See the [full feature list](docs/FEATURES.md) for details and [docs.librecorsa.org](https://docs.librecorsa.org/) for player guides.
 
 ### Physics
-- **500 Hz fixed-step physics** (four 2 kHz sub-steps) on a 6-DOF rigid body, with each wheel riding the real track surface across its whole contact patch.
-- **Tyres**: a Pacejka-style slip curve on a three-strip contact patch that heats and grips strip by strip, inflation pressure that follows the gas temperature, and wear. Soft, medium and hard slicks, plus intermediates and full wets that aquaplane past the water they can clear.
-- **Suspension and steering** built from the hardpoints: double wishbones posed for camber, Ackermann and bump steer, and a rack torque made from the front tyres' forces about the kingpin axes.
-- **Aero** that changes with ride height, air density and dirty air, with 2026 active aero (Z-mode / X-mode) and 2025 DRS.
-- **Weather and time of day**: rain that pools, drains and dries on the racing line first, tyre spray, rain and wipers on closed-cockpit windscreens, a racing line that rubbers in, seven times of day, and a physically based sky with volumetric clouds on Medium and High graphics.
-- **Assists and realism**: traction control, ABS and a steering assist for keys and pads, each one tunable, and three realism levels (Casual, Standard, Full).
+- **500 Hz fixed-step physics** (four 2 kHz sub-steps) on a 6-DOF rigid body, with each wheel sampling the true track surface across its contact patch.
+- **Thermal tyre model**: Pacejka-style slip curves across a three-strip contact patch that heats and grips strip by strip, temperature-driven pressure changes, and progressive wear. Includes soft, medium, and hard slicks plus intermediates and full wets that aquaplane when standing water exceeds clearance capacity.
+- **Hardpoint suspension and steering**: double-wishbone geometry modelling camber, Ackermann, and bump steer, with steering rack torque derived from front tyre forces around the kingpin axes.
+- **Dynamic aerodynamics**: ride-height sensitivity, air density, dirty air, 2026 active aero (Z-mode / X-mode), and 2025 DRS.
+- **Weather and time of day**: rain that pools, drains, and dries on the racing line first, tyre spray, windscreen rain and wipers on closed-cockpit cars, dynamic rubbering-in, seven times of day, and a physically based sky with volumetric clouds on Medium and High graphics.
+- **Assists and realism**: tunable traction control, ABS, and keyboard/gamepad steering assist, plus three realism presets (Casual, Standard, Full).
 
 ### Cars
 | Car | Notes |
@@ -113,7 +115,7 @@ The short version. The [full feature list](docs/FEATURES.md) has every detail, a
 Each car has its own cockpit, steering wheel, shift lights and multi-layer sound bank.
 
 ### Circuits
-Twenty-four circuits (40 layouts) and two hill climbs. **RISE Motordrome**, the default, is the project's own: my reading of the circuit planned beside Lake Kidogo at Bugesera, Rwanda, with a short lap and a Grand Prix lap. The others are their authors' circuits, converted for LibreCorsa and [credited below](#license--credits).
+Twenty-four circuits (40 layouts) and two hill climbs. **RISE Motordrome** (default) is an original build based on the planned Bugesera circuit beside Lake Kidogo in Rwanda, with short and Grand Prix layouts. All other circuits are community conversions, [credited below](#license--credits).
 
 <details>
 <summary><b>All circuits and hill climbs</b></summary>
@@ -145,6 +147,7 @@ Twenty-four circuits (40 layouts) and two hill climbs. **RISE Motordrome**, the 
 | Valencia Street Circuit | Spain | 5.41 km |
 | Road America (Full circuit / Motorcycle course) | United States | 6.44 / 6.49 km |
 | Sebring International Raceway | United States | 5.84 km |
+| Daytona International Speedway (Road course / Oval) | United States | 5.75 / 4.00 km |
 
 | Hill climb | Country | Run | Climb |
 | :-- | :-- | --: | --: |
@@ -154,30 +157,30 @@ Twenty-four circuits (40 layouts) and two hill climbs. **RISE Motordrome**, the 
 </details>
 
 ### Racing
-- **Career mode**: regional and historic ladders from the Club Cup to Grand Prix, with seasons, rivals, promotions, test days and a TV-style pre-race show.
-- **Race the AI**: up to 11 AI cars from Rookie to Alien, qualifying, standing or rolling starts, pit stops in each circuit's real pit lane, flags and a Virtual Safety Car, wet-weather tyre calls, and an optional voice spotter.
-- **Time trials and lap boards**: a Weekly Trial, the Middle Gear Lap Board, and an online board for every circuit and car, where any lap can be raced as a ghost.
-- **Multiplayer**: private peer-to-peer rooms with full race rules and collisions, and an open race every 20 minutes on the week's circuit and car.
-- **Practice tools**: a live delta, lap telemetry analysis, ghosts, flashback rewind, an instant replay of up to 20 minutes, and shareable setups.
-- **HUD, cameras and languages**: 15 HUD layouts with a live editor and colour-blind palettes, cockpit, chase and trackside TV cameras, and 12 languages.
-- **Optional accounts** (Discord, Google, Steam or a passkey) sync your names, settings, setups and best laps. The game counts anonymous daily totals for the public [stats page](https://librecorsa.org/stats); the [privacy page](https://librecorsa.org/privacy) says what is kept.
+- **Career mode**: regional and historic ladders from Club Cup to Grand Prix, with seasons, rivals, promotions, test days, and a TV-style pre-race broadcast.
+- **AI races**: up to 11 AI drivers from Rookie to Alien, qualifying, standing or rolling starts, pit stops in each circuit's pit lane, flags, Virtual Safety Car, wet-weather tyre strategy, and an optional voice spotter.
+- **Time trials and leaderboards**: Weekly Trial, Middle Gear Lap Board, and per-circuit/car online leaderboards where any lap can be loaded as a ghost.
+- **Multiplayer**: private peer-to-peer rooms with full race rules and collisions, plus scheduled open races every 15 minutes (30 to 45 minute endurance races on the hour, weekly combo at half past).
+- **Practice tools**: live delta, lap telemetry analysis, ghosts, flashback rewind, instant replay (up to 20 minutes), and shareable setups.
+- **HUD, cameras, and languages**: 15 HUD layouts with a live editor and colour-blind palettes, cockpit, chase, and trackside TV cameras, and 12 languages.
+- **Optional accounts** (Discord, Google, Steam, or passkey) sync your driver names, settings, setups, and personal bests. Anonymous daily totals power the public [stats page](https://librecorsa.org/stats); see the [privacy page](https://librecorsa.org/privacy) for details.
 
 ### Hardware
-- **Wheels**: any wheel your computer sees as a game controller can drive. Force feedback runs straight from Chrome or Edge over WebHID on the bases it supports, or through a local bridge on Windows that the desktop app starts by itself. [Supported wheels](docs/CONTROLS.md#supported-wheels) lists what has been tested.
-- **Gamepads**: Xbox and PlayStation with rumble, plus DualSense adaptive triggers, haptics and gyro steering over WebHID.
-- **Touch**: on-screen pedals and steering, or tilt to steer, and the game installs to a phone's Home Screen.
-- **Triple screens, VR and telemetry**: off-axis triple-monitor views, WebXR headsets (work in progress) and 60 Hz UDP telemetry out for dashboards and motion rigs.
+- **Wheels**: works with any steering wheel recognised as a game controller. Force feedback runs natively in Chrome/Edge over WebHID on supported wheelbases, or via a local Windows bridge started automatically by the desktop app. See [Supported wheels](docs/CONTROLS.md#supported-wheels).
+- **Gamepads**: Xbox and PlayStation support with rumble, plus DualSense adaptive triggers, haptics, and gyro steering over WebHID.
+- **Touch**: on-screen pedals and steering, or tilt steering, plus Home Screen installation on mobile.
+- **Triple screens, VR, and telemetry**: off-axis triple-monitor rendering, WebXR headsets (in progress), and 60 Hz UDP telemetry output for dashboards and motion rigs.
 
 ---
 
 ## Physics validation
 
-The physics is checked against data, not just tuned by feel, and the evidence is generated from the simulator's own code so anyone can reproduce it ([full page](docs/physics/README.md), `npm run physics:report`).
+Physics is validated against real telemetry data, not just tuned by feel, and every chart is reproducible directly from the simulator code ([full report](docs/physics/README.md), `npm run physics:report`).
 
-- **The GT3 against a real car.** The Mercedes-AMG GT3 runs the same manoeuvres as reference GT3 Evo MoTeC logs: sustained cornering, braking and full-throttle g by speed, gearing and the understeer gradient. Every point sits within −13 % to +17 % of the logs, and `npm run verify` fails the build if one leaves its tolerance.
-- **Tyre curves for the LC26 Prototype and the GT3**: force against slip angle at four loads, grip against load, temperature and pressure.
-- **Honest gaps**: the LC26 Prototype corners 14 % below the cornering-limit table in its reference data at 86 km/h, where it runs out of front grip, and 4–17 % above it from 144 km/h up. The page says so.
-- **Frame-rate independence**: physics runs in fixed 2 ms steps (500 Hz, four 2 kHz substeps), so the same three-second launch ends within 0.3 km/h and 0.2 m at 30, 60, 144 or 240 fps.
+- **GT3 vs. real telemetry**: the Mercedes-AMG GT3 runs the same manoeuvres as reference GT3 Evo MoTeC logs (sustained cornering, braking, full-throttle g by speed, gearing, and understeer gradient). Every point sits within -13 % to +17 % of the logs, enforced in CI by `npm run verify`.
+- **Tyre curves**: LC26 Prototype and GT3 force vs. slip angle across four vertical loads, plus grip vs. load, temperature, and pressure.
+- **Known gaps**: the LC26 Prototype corners 14 % below its reference curve at 86 km/h (front-grip limited) and 4-17 % above it from 144 km/h upward. The report documents these openly.
+- **Frame-rate independence**: fixed 2 ms steps (500 Hz, four 2 kHz substeps) keep a three-second launch within 0.3 km/h and 0.2 m across 30, 60, 144, and 240 fps.
 
 <p align="center">
   <img src="docs/physics/gt3-lateral-g.svg" alt="GT3 sustained lateral g against speed: simulator line against MoTeC reference points, inside the shaded CI tolerance" width="49%" />
@@ -245,14 +248,14 @@ npm run build            # static export into ./out
 The tech is **Next.js 16** (static export), **React 19**, **Three.js** (WebGL2, AgX tone mapping, PBR), the **Web Audio API**, **WebRTC**, **WebHID** and **Tailwind CSS 4**.
 
 ### What's in the repository
-A clone carries no car and no circuit. Every circuit and car, **RISE Motordrome** and the **LC26** and **LC25 Prototypes** among them, is hosted on librecorsa.org only and gitignored: the files sit in the `librecorsa-assets` R2 bucket, and `cloudflare/worker.js` serves them. The cars' physics are code, and stay in the repository (`src/lib/sim/`).
+A fresh clone does not include car or circuit assets. All circuits and cars (including **RISE Motordrome** and the **LC26** and **LC25 Prototypes**) are gitignored and hosted on librecorsa.org in the `librecorsa-assets` R2 bucket, served by `cloudflare/worker.js`. Vehicle physics live in the repository under `src/lib/sim/`.
 
-`npm run dev` fetches RISE Motordrome, the LC26 and the LC25 from librecorsa.org as it needs them, so it gives you a working game with those. A static export of a clone (`npm run build`) has no circuit and no car to drive, and says so. `npm run fetch-dev-content` puts those three into `public/` for the verify suites and headless races; without them, the suites that need them skip. [How the code fits together](docs/ARCHITECTURE.md) has the rest.
+`npm run dev` fetches RISE Motordrome, the LC26, and the LC25 from librecorsa.org on demand so you can run the simulator immediately. A static export of a clone (`npm run build`) builds without circuits or cars and displays a notice. Run `npm run fetch-dev-content` to download those three assets into `public/` for verification suites and headless races (otherwise tests that require them skip). See [Architecture](docs/ARCHITECTURE.md) for details.
 
-To add a car or a circuit, see [Porting a car](docs/PORTING-CARS.md) and [Porting a circuit](docs/PORTING-TRACKS.md). To share one with players without changing the game, make it a [mod package](docs/modding.md) (and see [Painting liveries](docs/LIVERIES.md)): players add mods in the desktop app, and the game on librecorsa.org takes none. To publish a hosted car or circuit, upload its folder with `npm run upload-hosted -- public/cars/<id>` ([Hosted content](docs/HOSTED-CONTENT.md)), then push to `main` so the edge cache picks it up.
+To add a car or circuit, see [Porting a car](docs/PORTING-CARS.md) and [Porting a circuit](docs/PORTING-TRACKS.md). To distribute content without modifying the codebase, build a [mod package](docs/modding.md) (see also [Painting liveries](docs/LIVERIES.md)); players install mods in the desktop app, while librecorsa.org does not load user mods. To publish hosted content, upload its folder with `npm run upload-hosted -- public/cars/<id>` ([Hosted content](docs/HOSTED-CONTENT.md)) and push to `main` to refresh the edge cache.
 
 ### Offline play and deployment
-After its first visit the game runs with no network: the service worker (`public/sw.js`) keeps the current build and everything already downloaded. Every push to `main` runs the typecheck and the verify suites, then builds `./out` and deploys it to Cloudflare at [librecorsa.org](https://librecorsa.org/) (`.github/workflows/deploy-pages.yml`). The docs site at [docs.librecorsa.org](https://docs.librecorsa.org/) is built from `docs/` by `docs-site/`. [Tools and checks](docs/ARCHITECTURE.md#tools-and-checks) lists the workflows.
+After the first visit, the service worker (`public/sw.js`) caches the active build and downloaded assets for offline play. Every push to `main` runs typechecking and verification suites, builds `./out`, and deploys to Cloudflare at [librecorsa.org](https://librecorsa.org/) (`.github/workflows/deploy-pages.yml`). The documentation site at [docs.librecorsa.org](https://docs.librecorsa.org/) builds from `docs/` via `docs-site/`. See [Tools and checks](docs/ARCHITECTURE.md#tools-and-checks) for all workflows.
 
 ---
 
@@ -260,21 +263,22 @@ After its first visit the game runs with no network: the service worker (`public
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
-The desktop app's Windows program, `LibreCorsa.exe`, is built by GitHub Actions from this repository's source (`.github/workflows/release-launcher.yml`) when I push a `launcher-v*` tag, and it's published on the [Releases](https://github.com/librecorsa/librecorsa/releases) page. Signing through SignPath Foundation is being set up; until it's in place, `LibreCorsa.exe` is unsigned.
+The Windows desktop binary (`LibreCorsa.exe`) is built by GitHub Actions from this repository (`.github/workflows/release-launcher.yml`) whenever I push a `launcher-v*` tag, then published to [Releases](https://github.com/librecorsa/librecorsa/releases). SignPath Foundation signing is in progress; until complete, `LibreCorsa.exe` is unsigned.
 
-- **Committers and reviewers:** [KhazP](https://github.com/KhazP) (Alp Yalay). I review every pull request from anyone else before it's merged.
-- **Approvers:** [KhazP](https://github.com/KhazP). I approve every signing request by hand.
+- **Committers and reviewers:** [KhazP](https://github.com/KhazP) (Alp Yalay). I review every external pull request before merge.
+- **Approvers:** [KhazP](https://github.com/KhazP). I approve every signing request manually.
 
-**Privacy:** the desktop app plays the game from [librecorsa.org](https://librecorsa.org/play) and passes the game's online features on to it, so the site's [privacy policy](https://librecorsa.org/privacy) applies. Apart from that, the app only checks GitHub Releases for a newer version of itself and, the first time you convert a circuit or car and agree to it, downloads the converter's tools (uv, Node.js, Python and its packages) from their own sites.
+**Privacy:** the desktop app loads [librecorsa.org](https://librecorsa.org/play) and uses the site's online services, so the [privacy policy](https://librecorsa.org/privacy) applies. Otherwise, the app only checks GitHub Releases for updates and, with your permission on first conversion, downloads converter tools (uv, Node.js, Python, and packages) from their official sources.
 
 ## License & credits
 
-- **Code** is under the [GNU Affero General Public License v3.0](LICENSE) or any later version (AGPL-3.0-or-later). You can use it, change it and host it, and if you run a changed version for other people, you share its source under the same licence. Code released before 15 November 2026 stays under the MIT License it came with.
-- **The name and logos** are not covered by those licences (an additional term under section 7(e) of the AGPL). How others may use them is in the [trademark policy](TRADEMARK.md).
-- **3D models and audio** are for non-commercial, personal and educational use. Each one keeps its own license. This repository carries none of the cars' and circuits' models and sounds: they, RISE Motordrome and the LC26 and LC25 Prototypes among them, are served on librecorsa.org for playing there.
+- **Code**: licensed under the [GNU Affero General Public License v3.0](LICENSE) or later (AGPL-3.0-or-later). You may use, modify, and host it; if you run a modified version for others, you must share its source under the same licence. Code released before 15 November 2026 remains under its original MIT License.
+- **Attribution**: distributed or hosted copies must retain the "Powered by LibreCorsa" notice in About or Credits, per [additional terms](ADDITIONAL-TERMS.md) under AGPL section 7(b).
+- **Name and logos**: excluded from the code licence per [additional terms](ADDITIONAL-TERMS.md) under AGPL section 7(e). Usage rules are in the [trademark policy](TRADEMARK.md).
+- **3D models and audio**: non-commercial, personal, and educational use only; each asset keeps its own licence. This repository does not ship car or circuit models or audio (including RISE Motordrome and the LC26/LC25 Prototypes), which are hosted on librecorsa.org for online play.
 - **Code contributors**: thank you to [**adamikoo**](https://github.com/adamikoo) for the Grand Prix HUD layout, the live HUD layout editor and start reaction timer, frame-loop scratches and Windows ARM GPU detection, live multiplayer livery sync, the voice spotter, lap telemetry analysis, Driver Profile 2.0 career totals, and HUD radar/panel visibility toggles ([#162](https://github.com/librecorsa/librecorsa/pull/162), [#182](https://github.com/librecorsa/librecorsa/pull/182), [#192](https://github.com/librecorsa/librecorsa/pull/192), [#193](https://github.com/librecorsa/librecorsa/pull/193), [#198](https://github.com/librecorsa/librecorsa/pull/198), [#200](https://github.com/librecorsa/librecorsa/pull/200), [#201](https://github.com/librecorsa/librecorsa/pull/201), [#202](https://github.com/librecorsa/librecorsa/pull/202)), [**dardalo-si**](https://github.com/dardalo-si) for the tyre gas law fix ([#17](https://github.com/librecorsa/librecorsa/pull/17)), [**hskl18**](https://github.com/hskl18) for Controls guide screenshots ([#205](https://github.com/librecorsa/librecorsa/pull/205)), and [**Ravi Giri**](https://github.com/Ravigiri2022) for the parallel verify runner ([#130](https://github.com/librecorsa/librecorsa/pull/130)).
 - **Cars**: the LC26 Prototype's body is by **[Qvist Designs](https://qvistdesigns.framer.website/)** (CC BY 4.0), with the steering wheel from **DeX**'s AM26 model ([CC BY 4.0](https://skfb.ly/pKNCK)) and 2025 Pirelli tyres by **Purple Sector**, and the LC25 Prototype's body is by **shunqi** ([CC BY 4.0](https://sketchfab.com/3d-models/f1-2025-mclaren-mcl39-c6194270002b401bb25be7e35ab56e34)). The Mercedes-AMG GT3 Evo is by **Vecarz** ([CC BY-NC-SA 4.0](https://sketchfab.com/3d-models/mercedes-amg-gt3-wwwvecarzcom-6a3f7e3455064721b74b7f0b66427a07)), the BMW M4 GT3 Evo by **Ddiaz Design** ([CC BY-NC-SA 4.0](https://sketchfab.com/3d-models/2025-bmw-m4-gt3-evo-g82-113f83dd87064697a5ec2511d280b9d5)), and the LC-LMDH's body by **kilianhoffmann13** ([CC BY 4.0](https://sketchfab.com/models/d786aa263a804254aa92543dda11dba0)). The F1 2007 grid's models, sounds and physics are by **Cimmerian Iter**, the MTRacing 496R by **[munyuturbo](https://www.patreon.com/cw/MTRacing651)**, the two Skyline GT-Rs by **[gregsediting](https://www.patreon.com/cw/gregsediting)**, the Suzuki Liana's physics by **alekabul**, the BMW M1 Procar, Volkswagen Scirocco and Porsche 934 by **Pfalzdriver**, the Chaparral 2Ds by **NPanic**, and the GT, prototype and classic racing tyre sidewalls by **sagatron918**, all used with permission.
-- **Circuits**: Chang International Circuit, Okayama International Circuit, Spielberg (Red Bull Ring), Automotodrom Grobnik, Oschersleben and Circuit de Monaco are by **Mitja Bonca**, Barbagallo and VIR by **dazzyb2k3**, Sachsenring, Norisring, Le Mans 1982, Goodwood and Borgloh by **gunnar333**, Watkins Glen, Bridgehampton and Riverside by **LilSki**, Road America by **LilSki** and **Johnr777**, SpeedVegas by **Gogol**, Willow Springs, the Las Vegas Strip Circuit and the Jeddah Corniche Circuit by **Nukedrop** (with UI and sections by **Fanapryde** and helicopters by **Mascot**), Istanbul Park by **Enver Bozkaya** (SRTR), Qiddiya Speed Park by **Maxim555** (circuit) and **Zhenix** (scenery), the Valencia Street Circuit by **gonzaluigi**, and Sebring International Raceway by **MadBrain**, all used with permission. Dunsfold Aerodrome is by **ACU**.
+- **Circuits**: Chang International Circuit, Okayama International Circuit, Spielberg (Red Bull Ring), Automotodrom Grobnik, Oschersleben and Circuit de Monaco are by **Mitja Bonca**, Barbagallo and VIR by **dazzyb2k3**, Sachsenring, Norisring, Le Mans 1982, Goodwood and Borgloh by **gunnar333**, Watkins Glen, Bridgehampton and Riverside by **LilSki**, Road America by **LilSki** and **Johnr777**, SpeedVegas by **Gogol**, Willow Springs, the Las Vegas Strip Circuit and the Jeddah Corniche Circuit by **Nukedrop** (with UI and sections by **Fanapryde** and helicopters by **Mascot**), Istanbul Park by **Enver Bozkaya** (SRTR), Qiddiya Speed Park by **Maxim555** (circuit) and **Zhenix** (scenery), the Valencia Street Circuit by **gonzaluigi**, Sebring International Raceway by **MadBrain**, and Daytona International Speedway by **joaozinfilipin373**, all used with permission. Dunsfold Aerodrome is by **ACU**.
 - **RISE Motordrome**: the circuit, its buildings, stands and props are the project's own and [all rights reserved](docs/licenses/rise-motordrome.md). Play it in LibreCorsa, on librecorsa.org, or in Assetto Corsa from its [OverTake release](https://www.overtake.gg/downloads/rise-motordrome-bugesera-rwanda.88890/); anything else needs my permission. Its trees are the acacia by **evolveduk** and the shrub by **Natural_Disbuster (lemedesign)**, both CC BY 4.0.
 - **Rights holders**: if you made a model, texture, sound or other asset used here and want it credited, corrected or removed, open a [**rights / takedown request**](https://github.com/librecorsa/librecorsa/issues/new?template=takedown-request.yml). It will be fixed or removed from the live site, usually within 7 days.
 

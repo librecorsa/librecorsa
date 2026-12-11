@@ -43,7 +43,11 @@ export function paintMaterial(color: THREE.ColorRepresentation, finish: PaintFin
 
 /** Marks a paint for car-surface.ts' flake and orange peel (userData: a livery's copy keeps it) */
 export function tagPaintDetail(p: THREE.Material, finish: PaintFinish): void {
-  if (!finish.flake && !finish.peel) return;
+  // A finish with neither takes off the tag an earlier one left
+  if (!finish.flake && !finish.peel) {
+    delete p.userData.lcPaint;
+    return;
+  }
   p.userData.lcPaint = { flake: finish.flake ?? 0, peel: finish.peel ?? 0 };
 }
 

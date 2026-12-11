@@ -2,11 +2,11 @@
 
 import React from "react";
 import Link from "next/link";
-import { focusOnHover } from "@/components/menu/useFocusNav";
+import { focusOnHover } from "@/components/menu/focus-hover";
 import { cx, MOTION } from "./styles";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
-export type ButtonSize = "lg" | "md" | "sm";
+export type ButtonSize = "lg" | "md" | "sm" | "xs";
 
 /**
  * Variant looks. Primary is the screen's main action (volt); its cursor is the volt edge and halo around it. The rest
@@ -60,6 +60,7 @@ const SIZE: Record<ButtonSize, { box: string; label: string; withPrompt: string;
   lg: { box: "h-13 gap-3 px-6.5 phone:h-11 phone:px-5", label: "text-[20px] phone:text-[17px]", withPrompt: "ps-2.5", icon: "[&_svg]:size-5" },
   md: { box: "h-11 gap-2.5 px-5", label: "text-[16px]", withPrompt: "ps-2", icon: "[&_svg]:size-5" },
   sm: { box: "h-9 gap-2 px-4 pointer-coarse:h-11", label: "text-[14px]", withPrompt: "ps-1.5", icon: "[&_svg]:size-4" },
+  xs: { box: "h-8 gap-1.5 px-2.5", label: "text-[12px]", withPrompt: "ps-1.5", icon: "[&_svg]:size-3.5" },
 };
 
 interface CommonProps {

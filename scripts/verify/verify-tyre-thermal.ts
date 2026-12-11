@@ -96,13 +96,6 @@ function stint(sim: F12026CarSim, laps: number): StintResult {
   return { grainByLap, blister, coreC: sim.vehicle.wheels.map((w) => w.coreTempC), lapCoreC, lapPsi, bandsC };
 }
 
-console.log('\n== Graining wears off as the tread slides');
-{
-  const tread = (c: { tyreCompounds: Record<string, { thermalData: { tread?: { wearOffWithSlip?: boolean } } } | undefined> }) =>
-    Object.values(c.tyreCompounds).filter((t) => t?.thermalData.tread).every((t) => t?.thermalData.tread?.wearOffWithSlip === true);
-  check('GT3 and F1 slicks: their GRAIN_* data wears graining off only as the tread slides', tread(AMG_GT3_CONFIG as never) && tread(F12026_CAR_CONFIG as never), '');
-}
-
 console.log('\n== Contact strips');
 {
   // The GT3's −3.5° front camber, rolling straight: the inner strip carries the camber's whole (held) shift

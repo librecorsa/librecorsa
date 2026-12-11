@@ -1,0 +1,93 @@
+--- a/ThirdParty/engine-sim-runtime/src/synthesizer.cpp
++++ b/ThirdParty/engine-sim-runtime/src/synthesizer.cpp
+@@ -4,9 +4,33 @@
+ #include <cassert>
+ #include <cmath>
+ 
++#include <cstdlib>
++#include <random>
++
+ #undef min
+ #undef max
++
++namespace {
++    // ENGINE_AUDIO_OWN_NOISE=1: the synthesizer draws its noise from a generator of its own, seeded per audio
++    // thread, instead of the C library's rand(). rand() is shared with the combustion model on the simulation
++    // thread, so with both threads drawing from it the order of the draws (and with it the burn of every cycle)
++    // depended on thread timing and no two renders matched. With this set, a render is repeatable.
++    bool ownNoise() {
++        static const bool on = [] {
++            const char *v = std::getenv("ENGINE_AUDIO_OWN_NOISE");
++            return v != nullptr && v[0] != 0 && v[0] != '0';
++        }();
++        return on;
++    }
+ 
++    double noise01() {
++        if (!ownNoise()) return (double)rand() / RAND_MAX;
++        thread_local std::minstd_rand generator(1337);
++        return (double)(generator() - std::minstd_rand::min())
++            / (double)(std::minstd_rand::max() - std::minstd_rand::min());
++    }
++}
++
+ Synthesizer::Synthesizer() {
+     m_inputChannels = nullptr;
+     m_inputChannelCount = 0;
+@@ -284,7 +308,7 @@
+ 
+     float signal = 0;
+     for (int i = 0; i < m_inputChannelCount; ++i) {
+-        const float r_0 = 2.0 * ((double)rand() / RAND_MAX) - 1.0;
++        const float r_0 = 2.0 * noise01() - 1.0;
+ 
+         const float jitteredSample =
+             m_filters[i].jitterFilter.fast_f(m_inputChannels[i].transferBuffer[inputSample]);
+@@ -294,7 +318,7 @@
+         const float f = f_in - f_dc;
+         const float f_p = m_filters[i].derivative.f(f_in);
+ 
+-        const float noise = 2.0 * ((double)rand() / RAND_MAX) - 1.0;
++        const float noise = 2.0 * noise01() - 1.0;
+         const float r =
+             m_filters->airNoiseLowPass.fast_f(noise);
+         const float r_mixed =
+--- a/ThirdParty/engine-sim-runtime/src/piston_engine_simulator.cpp
++++ b/ThirdParty/engine-sim-runtime/src/piston_engine_simulator.cpp
+@@ -24,6 +24,28 @@
+         }();
+         return source;
+     }
++
++    // ENGINE_AUDIO_CYLINDERS: a comma-separated list of cylinder indices the synthesizer hears (unset: all). The
++    // simulation is the same whichever they are, and the synthesizer is linear in its input, so takes of each cylinder
++    // alone sum to the whole engine (up to the output's rounding)
++    bool cylinderHeard(int i) {
++        static const std::set<int> heard = [] {
++            std::set<int> s;
++            const char *env = std::getenv("ENGINE_AUDIO_CYLINDERS");
++            if (env == nullptr) return s;
++            const std::string v(env);
++            size_t at = 0;
++            while (at < v.size()) {
++                const size_t comma = v.find(',', at);
++                const std::string item = v.substr(at, comma == std::string::npos ? std::string::npos : comma - at);
++                if (!item.empty()) s.insert(std::atoi(item.c_str()));
++                if (comma == std::string::npos) break;
++                at = comma + 1;
++            }
++            return s;
++        }();
++        return heard.empty() || heard.count(i) > 0;
++    }
+ }
+ 
+ PistonEngineSimulator::PistonEngineSimulator() {
+@@ -432,6 +454,7 @@
+             m_delayFilters[i].fast_f(exhaustFlow);
+ 
+         ExhaustSystem *exhaustSystem = head->getExhaustSystem(piston->getCylinderIndex());
++        if (!cylinderHeard(i)) continue;
+         m_exhaustFlowStagingBuffer[exhaustSystem->getIndex()] +=
+             head->getSoundAttenuation(piston->getCylinderIndex())
+             * (exhaustSystem->getAudioVolume() * delayedExhaustPulse / cylinderCount)

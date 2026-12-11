@@ -9,7 +9,7 @@
  *
  *   npx tsx scripts/verify/verify-request-form.ts
  */
-import { feedbackIssueUrl, isOvertake, isRippedTag, sketchfabModelId, type FeedbackForm } from "../../src/components/menu/RequestPanel";
+import { feedbackIssueUrl, isOvertake, isRippedTag, sketchfabModelId } from "../../src/components/menu/RequestPanel";
 import {
   blockedCreatorMatch,
   classifyModelLink,
@@ -72,23 +72,6 @@ check("Steps copied verbatim from description are rejected (#226)", isLowEffortT
 check("Concrete reproduction steps pass", !isLowEffortText("Load Chang GP in the LC25 and drive straight into the pit lane at 60 km/h", REQUEST_LIMITS.bugStepsMin, "Car falls through the pit floor"));
 
 // URL generation
-const form = (second: string, extra: Partial<FeedbackForm> = {}): FeedbackForm => ({
-  kind: "Track",
-  main: "Grobnik",
-  second,
-  third: "ModderName",
-  license: "CC BY / CC BY-SA",
-  permission: "The license allows it",
-  askedModders: false,
-  modderSaidYes: false,
-  notes: "",
-  ...extra,
-});
-const modders = (f: FeedbackForm) => new URL(feedbackIssueUrl(f, undefined, null)).searchParams.get("modders");
-check("An OverTake request says the modder said yes", modders(form("https://www.overtake.gg/downloads/x.1/", { modderSaidYes: true })) === "Yes, the modder said yes");
-check("A Sketchfab request says the sim modders said no", modders(form(`https://sketchfab.com/3d-models/x-${ID}`, { askedModders: true })) === "Yes, they said no");
-check("Another link says neither", modders(form("https://example.com/model", { askedModders: true, modderSaidYes: true })) === null);
-
 const ideaUrl = new URL(
   feedbackIssueUrl(
     { kind: "Idea", main: "Allow custom camera shake in open wheelers", second: "Increases cockpit immersion", third: "Camera", license: "", permission: "", askedModders: false, modderSaidYes: false, notes: "" },

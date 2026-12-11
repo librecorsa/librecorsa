@@ -266,7 +266,7 @@ export function createConfigSource(env: ConfigSourceEnv): ConfigSource {
       triedAt = env.now();
       let next: OnlineState;
       try {
-        const res = await env.fetch(url, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) });
+        const res = await env.fetch(url, { credentials: "omit", signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) });
         const body: unknown = res.ok ? await res.json() : null;
         if (!isConfigAnswer(body)) throw new Error("No config in the answer");
         lastGood = parseOnlineConfig(body);

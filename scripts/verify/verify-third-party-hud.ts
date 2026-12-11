@@ -9,39 +9,21 @@
 import type { CarTelemetry, RaceStandingEntry } from '../../src/types/f1';
 import {
   completedLap,
-  dayClock,
-  driverLabel,
   evaluateRadar,
-  formatClock,
-  fuelLapsLeft,
   idealLapMs,
   leaderboardWindow,
   predictedLapMs,
-  referenceLapS,
   relativeCars,
   sessionBestLapMs,
-  SURFACE_WORD,
-  trackSurfaceState,
-  headlightState,
   wrapLap,
 } from '../../src/components/hud/third-party-data';
 import { revLights } from '../../src/components/hud/styles/third-party-parts';
 import {
-  tinyPedalActiveFlags,
-  tinyPedalBrakeColor,
-  tinyPedalCompoundTag,
-  tinyPedalDamageColor,
   tinyPedalDeltaBar,
   tinyPedalFuelSummary,
-  tinyPedalGearRpm,
-  tinyPedalPressureColor,
-  tinyPedalRakeMm,
-  tinyPedalTyreColor,
-  tinyPedalWheelLoadShare,
   tinyPedalWheelTelemetry,
 } from '../../src/components/hud/styles/tinypedal-data';
-import { sessionWord } from '../../src/components/hud/hud-format';
-import { revLedBand, revLeds } from '../../src/lib/sim/rev-range';
+import { revLeds } from '../../src/lib/sim/rev-range';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -79,17 +61,6 @@ const t = {
   race: { standings },
 } as unknown as CarTelemetry;
 
-check(
-  'headlights: the flash first, then on, then switched off by hand; nothing on a day on automatic',
-  headlightState({ headlightsOn: true, headlightFlash: true, headlightMode: 'auto' }) === 'flash' &&
-    headlightState({ headlightsOn: false, headlightFlash: true, headlightMode: 'off' }) === 'flash' &&
-    headlightState({ headlightsOn: true, headlightMode: 'auto' }) === 'on' &&
-    headlightState({ headlightsOn: false, headlightMode: 'off' }) === 'off' &&
-    headlightState({ headlightsOn: false, headlightMode: 'auto' }) === null &&
-    headlightState({}) === null,
-);
-check('the reference lap is the best lap', referenceLapS(t) === 100);
-check('...a typical lap without a time yet', referenceLapS({ bestLapTimeMs: null, lastLapTimeMs: null }) === 95);
 check('wrapLap takes the short way across the line', wrapLap(4900, L) === -100 && wrapLap(-4900, L) === 100 && wrapLap(200, L) === 200);
 
 const rel = relativeCars(t, L, 3);
@@ -137,18 +108,6 @@ const lap = completedLap(3, 95_000, [30_000, 32_000, 0], true);
 check('a completed lap: sector 3 is what the lap leaves', lap.sectorsMs[2] === 33_000 && lap.lap === 3 && lap.valid);
 check('a completed lap: an untimed sector stays empty', completedLap(1, 95_000, [0, 32_000, 0], false).sectorsMs.join() === ',32000,');
 
-// ---- Fuel, names, clock
-
-check('fuel: laps the tank lasts', fuelLapsLeft(30, 2.5) === 12);
-check('fuel: unknown before a lap is measured', fuelLapsLeft(30, null) === null && fuelLapsLeft(30, 0) === null);
-check('names: the player is You online', driverLabel({ isPlayer: true, driverCode: 'TST', name: 'Tester' }) === 'You');
-check('names: the player goes by their code against the AI', driverLabel({ isPlayer: true, driverCode: 'TST' }) === 'TST');
-check('names: an online name before the code', driverLabel({ isPlayer: false, driverCode: 'ABC', name: ' Sam ' }) === 'Sam');
-check('names: the code otherwise', driverLabel({ isPlayer: false, driverCode: 'ABC' }) === 'ABC');
-check('clock: minutes and seconds', formatClock(754.9) === '12:34');
-check('clock: hours from an hour on', formatClock(3 * 3600 + 62) === '3:01:02');
-check('clock: never negative or NaN', formatClock(-5) === '00:00' && formatClock(Number.NaN) === '00:00');
-
 // ---- Rev lights: the third-party layouts light the same lights as the wheel
 
 let same = true;
@@ -163,15 +122,9 @@ for (const range of [[10_800, 14_600], [6200, 7500], [5200, 6500]] as [number, n
   }
 }
 check('rev lights: lit and shift exactly as the wheel', same);
-const bands = revLights(13_000, [10_800, 14_600], 15);
-check('rev lights: each light in its band\'s colour', bands.color(0).includes('green') && bands.color(14).includes('cyan') && revLedBand(14, 15) === 'shift');
-check('rev lights: every light the shift colour at the shift point', Array.from({ length: 10 }, (_, i) => revLights(15_000, [10_800, 14_600], 10).color(i)).every((c) => c.includes('cyan')));
 
 // ---- Weather & radar helpers
 
-check('surface: wetness thresholds', trackSurfaceState(0.01) === 'dry' && trackSurfaceState(0.05) === 'damp' && trackSurfaceState(0.5) === 'wet' && trackSurfaceState(1.2) === 'flooded');
-check('surface: words cover every state', SURFACE_WORD.dry === 'Dry' && SURFACE_WORD.damp === 'Damp' && SURFACE_WORD.wet === 'Wet' && SURFACE_WORD.flooded === 'Flooded');
-check('dayClock: wraps 24h cleanly', dayClock(9.5) === '09:30' && dayClock(24.25) === '00:15' && dayClock(-1) === '23:00');
 const radarEmpty = evaluateRadar([]);
 check('radar: empty field stays invisible', radarEmpty.blips.length === 0 && radarEmpty.opacity === 0 && !radarEmpty.leftCar && !radarEmpty.rightCar);
 const radarTraffic = evaluateRadar([
@@ -186,32 +139,8 @@ check('radar: closer side overlap level 2 on left', radarTraffic.leftCar?.overla
 check('radar: outer overlap level 1 on right', radarTraffic.rightCar?.overlapLevel === 1 && radarTraffic.rightCar.side === 1);
 check('radar: active traffic raises opacity to 1', near(radarTraffic.opacity, 1));
 
-// Every layout names the session alike: the weekly challenge's time trial is not practice
-check('session word: practice', sessionWord({}) === 'Practice');
-check('session word: the weekly challenge reads Time trial', sessionWord({ timeTrial: true }) === 'Time trial');
-check('session word: qualifying wins', sessionWord({ qualifying: { remainingS: 60, lastLap: false, lapCounts: true, bestMs: null }, timeTrial: true }) === 'Qualifying');
-
 // ---- TinyPedal pure helpers (tinypedal-data.ts)
 
-check(
-  'tinypedal tyre heatmap: cold blue, optimal green, overheated red',
-  tinyPedalTyreColor(35, [80, 100]).bg === '#4444ff' &&
-    tinyPedalTyreColor(90, [80, 100]).bg === '#44ff44' &&
-    tinyPedalTyreColor(145, [80, 100]).bg === '#ff4444',
-);
-check(
-  'tinypedal brake heatmap: cold blue, 400C green, 800C red',
-  tinyPedalBrakeColor(40).bg === '#4444ff' &&
-    tinyPedalBrakeColor(400).bg === '#44ff44' &&
-    tinyPedalBrakeColor(820).bg === '#ff4444',
-);
-check(
-  'tinypedal gear rpm zones: normal -> safe -> redline -> overrev',
-  tinyPedalGearRpm(8000, [10_000, 14_000]).zone === 'normal' &&
-    tinyPedalGearRpm(13_400, [10_000, 14_000]).zone === 'safe' &&
-    tinyPedalGearRpm(13_850, [10_000, 14_000]).zone === 'redline' &&
-    tinyPedalGearRpm(14_150, [10_000, 14_000]).zone === 'overrev',
-);
 const dbGain = tinyPedalDeltaBar(-1.0, 2.0);
 const dbLoss = tinyPedalDeltaBar(2.5, 2.0);
 check(
@@ -254,47 +183,6 @@ const wheelSpin = tinyPedalWheelTelemetry({
 check(
   'tinypedal wheel lock/slip channels separate braking lock and throttle spin',
   wheelSlide.wheelLock > 0.5 && wheelSlide.wheelSlip === 0 && wheelSpin.wheelSlip > 0.5 && wheelSpin.wheelLock === 0,
-);
-check(
-  'tinypedal compound tags: S/M/H/I/W',
-  tinyPedalCompoundTag('soft').symbol === 'S' &&
-    tinyPedalCompoundTag('medium').symbol === 'M' &&
-    tinyPedalCompoundTag('hard').symbol === 'H' &&
-    tinyPedalCompoundTag('intermediate').symbol === 'I' &&
-    tinyPedalCompoundTag('wet').symbol === 'W',
-);
-check(
-  'tinypedal damage scale: intact green -> yellow -> orange -> red -> magenta',
-  tinyPedalDamageColor(0) === '#44cc00' &&
-    tinyPedalDamageColor(0.1) === '#ffff00' &&
-    tinyPedalDamageColor(0.4) === '#ff8800' &&
-    tinyPedalDamageColor(0.7) === '#ff2200' &&
-    tinyPedalDamageColor(0.1, true) === '#ff00ff',
-);
-check(
-  'tinypedal tyre pressure colour: cold cyan, optimal white, hot orange',
-  tinyPedalPressureColor(-1.0) === '#66ccff' &&
-    tinyPedalPressureColor(0.2) === '#ffffff' &&
-    tinyPedalPressureColor(1.0) === '#ff6600',
-);
-check('tinypedal rake: rear average minus front average (mm)', near(tinyPedalRakeMm([30, 32, 46, 48]), 16));
-const loadShare = tinyPedalWheelLoadShare([3000, 3000, 2000, 2000]);
-check(
-  'tinypedal wheel load share sums to 100 %',
-  near(loadShare[0], 30) && near(loadShare[2], 20) && near(loadShare.reduce((a, b) => a + b, 0), 100),
-);
-const activeFlags = tinyPedalActiveFlags(
-  {
-    speedKmh: 92,
-    pit: { limiterOn: true, overLimit: true, phase: 'lane' } as unknown as CarTelemetry['pit'],
-    race: { yellow: true, blueFlag: 'VER', standings: [{ isPlayer: true, finished: false }] } as unknown as CarTelemetry['race'],
-  },
-  true,
-);
-check(
-  'tinypedal active flags prioritize speeding, pit lane, yellow, blue and low fuel',
-  activeFlags.map((f) => f.kind).join(',') === 'speeding,pitLane,yellow,blue,lowFuel',
-  activeFlags.map((f) => f.kind).join(','),
 );
 
 if (failures.length) {

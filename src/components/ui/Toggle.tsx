@@ -2,7 +2,7 @@
 
 import React from "react";
 import { useTranslations } from "use-intl/react";
-import { focusOnHover } from "@/components/menu/useFocusNav";
+import { focusOnHover } from "@/components/menu/focus-hover";
 import { useRowControl, type ControlA11yProps } from "./SettingRow";
 import { cx, DISABLED, MOTION } from "./styles";
 

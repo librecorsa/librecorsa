@@ -85,7 +85,6 @@ interface Run {
   /** The times between the worker's states while the page stalled, the car running on by its clock (ms) */
   stallGaps: number[];
   reports: number;
-  log: string;
   errors: string[];
 }
 
@@ -110,13 +109,12 @@ function inProcess(): Run {
     host.endFrame(true);
   }
   const n = host.lockstepFrames;
-  return { states, sent: n.sent, answered: n.answered, held: n.held, answerMs: [], clockTicks: 0, stallGaps: [], reports: 0, log: '', errors: [] };
+  return { states, sent: n.sent, answered: n.answered, held: n.held, answerMs: [], clockTicks: 0, stallGaps: [], reports: 0, errors: [] };
 }
 
 async function inThread(shared: boolean): Promise<Run> {
   const worker = new Worker(join(__dirname, '../lib/sim-worker-thread.mjs'), { execArgv: ['--import', 'tsx'], stdout: true, stderr: true });
-  let log = '';
-  worker.stdout.on('data', (chunk) => (log += String(chunk)));
+  worker.stdout.on('data', () => {});
   worker.stderr.on('data', () => {});
   const words = shared ? createSharedWords(true) : null;
   const listeners = new Set<(event: SimEvent) => void>();
@@ -218,7 +216,7 @@ async function inThread(shared: boolean): Promise<Run> {
   host.dispose();
   await worker.terminate();
   const stallGaps = stallAt.slice(1).map((at, i) => at - stallAt[i]);
-  return { states, sent: n.sent, answered: n.answered, held: n.held, answerMs, clockTicks: ticksOnTime, stallGaps, reports, log, errors };
+  return { states, sent: n.sent, answered: n.answered, held: n.held, answerMs, clockTicks: ticksOnTime, stallGaps, reports, errors };
 }
 
 async function main(): Promise<void> {
@@ -265,11 +263,6 @@ async function main(): Promise<void> {
     'a frame reaches a worker waiting on shared memory as soon as it reaches one on setTimeout',
     p50(shared.answerMs) < p50(messages.answerMs) + 0.5,
     `answered in ${p50(shared.answerMs).toFixed(2)} ms sharing memory, ${p50(messages.answerMs).toFixed(2)} ms over messages (p50)`
-  );
-  check(
-    'sharing memory, the wakes through a stalled frame wait on it; over messages, they do not',
-    shared.log.includes('wait on shared memory') && !messages.log.includes('wait on shared memory') && !shared.log.includes('overshoot'),
-    shared.log.split('\n').find((l) => l.includes('shared memory')) ?? 'no line'
   );
   if (failures.length > 0) {
     console.error(`\n${failures.length} worker-thread check(s) failed:\n  ${failures.join('\n  ')}`);

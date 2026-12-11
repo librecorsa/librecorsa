@@ -74,8 +74,8 @@ const localTimeZone = (() => {
 /** How many races the card lists: the next one and the two after */
 const LISTED_RACES = 3;
 
-/** How often the card asks who is waiting, while the player is not in the race */
-const WAITING_POLL_MS = 15_000;
+/** How often the card asks who is waiting, while the player is not in the race and the tab is visible */
+const WAITING_POLL_MS = 30_000;
 
 /**
  * The scheduled races: the next one (or the one entered), when it starts, who is waiting for it, and the button to join;
@@ -151,7 +151,7 @@ export const RacesCard: React.FC<RacesCardProps> = ({
       title={shown ? trackName(shown.trackId) : tx("region")}
       description={
         shown
-          ? `${tx("description", { car: carTitle(shown), laps: shown.laps, interval: every })}${raceStartSuffix(startTypeForClass(vehicleClassOf(shown.vehicle)), " · ")}`
+          ? `${shown.raceMinutes !== undefined ? tx("descriptionTimed", { car: carTitle(shown), minutes: shown.raceMinutes }) : tx("description", { car: carTitle(shown), laps: shown.laps, interval: every })}${raceStartSuffix(startTypeForClass(vehicleClassOf(shown.vehicle)), " · ")}`
           : undefined
       }
       bodyClassName="gap-4"
@@ -163,6 +163,8 @@ export const RacesCard: React.FC<RacesCardProps> = ({
           : tx.rich(entered ? "toStart" : "toNextRace", { ...countdown, time: countdownLabel(startsMs, now) })}
       </div>
       {rules ? <RaceRulesBadges rules={rules} /> : null}
+      {/* The long race has free pit stops, unlike the other open races: fresh tyres, or a harder one that lasts */}
+      {shown?.raceMinutes !== undefined ? <p className="lc-hint m-0">{tx("longRaceTyres")}</p> : null}
 
       {entered ? (
         <>
@@ -246,8 +248,15 @@ export const RacesCard: React.FC<RacesCardProps> = ({
                   <span className="truncate text-[14px] font-semibold" title={trackName(r.trackId)}>
                     {trackName(r.trackId)}
                   </span>
-                  <span className="truncate text-[12px] text-lc-fog">{tx("raceCar", { car: carTitle(r), laps: r.laps })}</span>
+                  <span className="truncate text-[12px] text-lc-fog">
+                    {r.raceMinutes !== undefined ? tx("raceCarTimed", { car: carTitle(r), minutes: r.raceMinutes }) : tx("raceCar", { car: carTitle(r), laps: r.laps })}
+                  </span>
                 </span>
+                {r.raceMinutes !== undefined ? (
+                  <Badge tone="neutral" variant="soft">
+                    {tx("long")}
+                  </Badge>
+                ) : null}
                 {r.fixedSetup ? (
                   <Badge tone="neutral" variant="soft">
                     {rx("fixedSetup")}
@@ -338,7 +347,9 @@ function useRaceWaiting(active: boolean): [RaceWaiting | null, () => void] {
         if (live) setWaiting(w);
       });
     ask();
-    const id = window.setInterval(ask, WAITING_POLL_MS);
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") ask();
+    }, WAITING_POLL_MS);
     return () => {
       live = false;
       window.clearInterval(id);

@@ -138,17 +138,21 @@ function computeHeightBounds(
     shadowLayerMaskScratch[i] = shadow ? 1 : 0
   }
 
+  // LibreCorsa: with no layer (or no shadow layer) left, both ends go to 0, not
+  // only the bottom: the top kept the last layer's, an empty shell to march
   if (totalMinHeight !== Infinity) {
     uniforms.minHeight.value = totalMinHeight
     uniforms.maxHeight.value = totalMaxHeight
   } else {
     uniforms.minHeight.value = 0
+    uniforms.maxHeight.value = 0
   }
   if (shadowBottom !== Infinity) {
     uniforms.shadowBottomHeight.value = shadowBottom
     uniforms.shadowTopHeight.value = shadowTop
   } else {
     uniforms.shadowBottomHeight.value = 0
+    uniforms.shadowTopHeight.value = 0
   }
   uniforms.shadowLayerMask.value.fromArray(shadowLayerMaskScratch)
 }

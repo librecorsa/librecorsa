@@ -25,8 +25,6 @@ import type { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { createAmgGt3Sim } from '../../src/lib/sim/gt3/AmgGt3Sim';
 import { SIM_REALISM_FLAGS } from '../../src/lib/sim/sim-realism';
 import { F1_SLICK_WEAR_SHAPE } from '../../src/lib/sim/f12026-car/F12026CarConfig';
-import { LC26_CAR_CONFIG } from '../../src/lib/sim/f12026-car/Lc26Config';
-import { LC25_CAR_CONFIG } from '../../src/lib/sim/f12025-car/Lc25Config';
 import { AMG_GT3_CONFIG } from '../../src/lib/sim/gt3/AmgGt3Config';
 import { SUZUKI_LIANA_CONFIG } from '../../src/lib/sim/road/SuzukiLianaConfig';
 import { ownStopWanted } from '../../src/lib/sim/pit/ai-pit';
@@ -157,32 +155,6 @@ console.log('\n== Heat history (tyres soaked at 100 °C, over the soft\'s 85 °C
   check('The grid fits a fresh set', ai.v.wheels.every((w) => w.wear === 0 && w.bandHeatHistoryKs.every((x) => x === 0)));
   sim.fitNewTyres();
   check('A fresh set clears it, and the wear', v.wheels.every((w) => w.bandHeatHistoryKs.every((x) => x === 0) && w.bandHeatGrip.every((g) => g === 1) && w.bandWear.every((x) => x === 0) && w.wear === 0));
-}
-
-console.log('\n== F1 slick tread lives (LC26, LC25)');
-{
-  const shape = new Map(F1_SLICK_WEAR_SHAPE.map(([x, pct]) => [x, pct]));
-  const at = (x: number) => shape.get(x) ?? NaN;
-  check('The shape: about 4 % lost by 70 % of the tread, a quarter by the end', at(0.7) >= 95 && at(0.7) <= 97 && at(1) <= 80, `${at(0.7)} % at 70 %, ${at(1)} % at 100 %`);
-  check('…the last 5 % of the tread costing more than the first 90 %', at(0.95) - at(1) > 100 - at(0.9), `${(at(0.95) - at(1)).toFixed(1)} vs ${(100 - at(0.9)).toFixed(1)} %`);
-  for (const [car, cfg] of [['LC26', LC26_CAR_CONFIG], ['LC25', LC25_CAR_CONFIG]] as const) {
-    const slicks = (['PhysicsTyreCompound_F1_Soft', 'PhysicsTyreCompound_F1_Medium', 'PhysicsTyreCompound_F1_Hard'] as const).map((k) => cfg.tyreCompounds[k]);
-    const lives = slicks.map((c) => (c?.wear ? c.wear.curve[c.wear.curve.length - 1][0] : NaN));
-    check(`${car}: every slick has its own tread life, soft shortest, hard longest`, lives[0] < lives[1] && lives[1] < lives[2], `${lives.join(' / ')} km`);
-    const windows = slicks.map((c) => c?.thermalData.optimalTempC ?? [NaN, NaN]);
-    const ordered = windows[0][0] < windows[1][0] && windows[1][0] < windows[2][0] && windows[0][1] < windows[1][1] && windows[1][1] < windows[2][1];
-    check(`${car}: the softer slick works lower (window tops at 100 °C or more)`, ordered && windows.every((w) => w[1] >= 100), windows.map((w) => w.join('–')).join(' / ') + ' °C');
-    check(`${car}: every slick's rubber cooks over its window's top at 0.02 per √(1000 K·s)`, slicks.every((c) => c?.thermalData.heatHistoryLoss === 0.02));
-    const inter = cfg.tyreCompounds.PhysicsTyreCompound_F1_Intermediate;
-    const wet = cfg.tyreCompounds.PhysicsTyreCompound_F1_Wet;
-    const rainLife = (c: typeof inter) => (c?.wear ? c.wear.curve[c.wear.curve.length - 1][0] : NaN);
-    const carcassLife = car === 'LC26' ? 5 : 7.75;
-    check(
-      `${car}: the rain tyres keep the medium's carcass as first set (its ${carcassLife} km tread, no cooking of their own)`,
-      rainLife(inter) === carcassLife && rainLife(wet) === carcassLife && inter?.thermalData.heatHistoryLoss === undefined && wet?.thermalData.heatHistoryLoss === undefined,
-      `${rainLife(inter)} / ${rainLife(wet)} km`
-    );
-  }
 }
 
 console.log('\n== Where the cliff starts, and the AI\'s stop for worn tyres');

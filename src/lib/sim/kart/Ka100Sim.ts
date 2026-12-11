@@ -65,8 +65,8 @@ export const KA100_KART_SIM_PROFILE: CarSimProfile = {
   turbo: false,
   // [spec setup.ini PRESSURE_*: 0–30 psi], from 8: an empty tyre is no setting
   coldPsiRange: [8, 30],
-  // No camber adjustment [spec setup.ini, suspensions.ini STATIC_CAMBER 0]
-  frontCamberRange: [0, 0],
+  // Eccentric kingpin pills on the front spindles (−2…+1°, default 0°); solid rear axle has fixed 0° camber
+  frontCamberRange: [-2, 1],
   rearCamberRange: [0, 0],
   tcMinSpeedMs: E.tcMinSpeedKmh / 3.6,
   electronics: E,

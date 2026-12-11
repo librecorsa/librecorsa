@@ -329,14 +329,25 @@ const FPS_BANDS = [
 const PER_MINUTE = ["none", "lt1", "1_5", "5_up"] as const;
 
 /** The hardware cards' order, and a share list's own order of its values (bands low to high, not by size) */
-const HARDWARE: { name: "renderer" | "quality" | "fps" | "hitches" | "stutter" | "hold" | "gpu"; title: string; order?: readonly string[] }[] = [
+const HARDWARE: {
+  name: "renderer" | "quality" | "fps" | "hitches" | "stutter" | "hold" | "auto_step" | "recovery" | "pressure" | "gpu" | "ram" | "cores" | "channel" | "engine";
+  title: string;
+  order?: readonly string[];
+}[] = [
   { name: "renderer", title: "Renderer" },
   { name: "quality", title: "Graphics preset", order: ["low", "medium", "high", "ultra"] },
   { name: "fps", title: "Frame rate", order: FPS_BANDS.map((b) => b.id) },
   { name: "hold", title: "Frame-rate hold", order: ["none", "own", "system30"] },
+  { name: "auto_step", title: "Automatic quality", order: ["none", "mild", "floor"] },
   { name: "hitches", title: "Hitches (frames over 50 ms)", order: PER_MINUTE },
   { name: "stutter", title: "Stutter (frames over 2.4× typical)", order: PER_MINUTE },
+  { name: "recovery", title: "Recoveries (OOM / GPU)", order: ["oom", "gl_lost", "webgpu_fail"] },
+  { name: "pressure", title: "CPU pressure (Chromium)", order: ["nominal", "fair", "serious", "critical"] },
   { name: "gpu", title: "GPU maker" },
+  { name: "ram", title: "Reported RAM", order: ["lt4", "4", "8_up"] },
+  { name: "cores", title: "CPU logical cores", order: ["le4", "5_8", "9_up"] },
+  { name: "channel", title: "App channel", order: ["web", "pwa", "launcher", "android", "apple"] },
+  { name: "engine", title: "Browser engine", order: ["chromium", "safari", "firefox", "other"] },
 ];
 
 /** The kinds of screen of the frame rate by screen, in their order */
@@ -344,14 +355,99 @@ const DEVICES = [
   { id: "desktop", name: "Desktop" },
   { id: "tablet", name: "Tablet" },
   { id: "phone", name: "Phone" },
+  { id: "vr", name: "VR headset" },
 ] as const;
 
+const PRESETS = [
+  { id: "low", name: "Low" },
+  { id: "medium", name: "Medium" },
+  { id: "high", name: "High" },
+  { id: "ultra", name: "Ultra" },
+] as const;
+
+const SMOOTH_FPS = new Set(["60_90", "90_144", "144_up"]);
+
+/** Builds daily hardware health trend rows from `hardwarePerDay` so deploy regressions jump out day by day */
+function hardwareTrendRows(
+  days: readonly string[],
+  perDay: NonNullable<StatsBody["hardwarePerDay"]>,
+): TrendRow[] {
+  const byDay = new Map<string, Map<string, Map<string, number>>>();
+  for (const r of perDay) {
+    let names = byDay.get(r.day);
+    if (!names) byDay.set(r.day, (names = new Map()));
+    let vals = names.get(r.name);
+    if (!vals) names.set(r.name, (vals = new Map()));
+    vals.set(r.value, (vals.get(r.value) ?? 0) + r.sessions);
+  }
+  const shareSeries = (name: string, matchPart: (v: string) => boolean, matchWhole: (v: string) => boolean = () => true) => {
+    let totalPart = 0;
+    let totalWhole = 0;
+    const values = days.map((day) => {
+      const vals = byDay.get(day)?.get(name);
+      if (!vals) return 0;
+      let part = 0;
+      let whole = 0;
+      for (const [v, n] of vals) {
+        if (!matchWhole(v)) continue;
+        whole += n;
+        if (matchPart(v)) part += n;
+      }
+      totalPart += part;
+      totalWhole += whole;
+      return whole > 0 ? Math.round((part / whole) * 100) : 0;
+    });
+    return { values, total: totalWhole > 0 ? `${Math.round((totalPart / totalWhole) * 100)}%` : "–", hasData: totalWhole > 0 };
+  };
+  const countSeries = (name: string) => {
+    let sum = 0;
+    const values = days.map((day) => {
+      const vals = byDay.get(day)?.get(name);
+      if (!vals) return 0;
+      let n = 0;
+      for (const s of vals.values()) n += s;
+      sum += n;
+      return n;
+    });
+    return { values, total: count(sum), hasData: sum > 0 };
+  };
+
+  const pctFmt = (n: number) => `${n}%`;
+  const desktop60 = shareSeries("fps_device", (v) => v.startsWith("desktop_") && SMOOTH_FPS.has(v.slice("desktop_".length)), (v) => v.startsWith("desktop_"));
+  const phone60 = shareSeries("fps_device", (v) => v.startsWith("phone_") && SMOOTH_FPS.has(v.slice("phone_".length)), (v) => v.startsWith("phone_"));
+  const heavyStutter = shareSeries("stutter", (v) => v === "5_up");
+  const webgpuFallback = shareSeries("renderer", (v) => v === "webgl_fallback", (v) => v === "webgpu" || v === "webgl_fallback");
+  const autoFloor = shareSeries("auto_step", (v) => v === "floor");
+  const recoveries = countSeries("recovery");
+
+  const rows: TrendRow[] = [];
+  if (desktop60.hasData) rows.push({ id: "desktop60", name: "Desktop 60+ fps", values: desktop60.values, format: pctFmt, total: desktop60.total });
+  if (phone60.hasData) rows.push({ id: "phone60", name: "Phone 60+ fps", values: phone60.values, format: pctFmt, total: phone60.total });
+  if (heavyStutter.hasData) rows.push({ id: "stutter5", name: "Stutter 5+/min", values: heavyStutter.values, format: pctFmt, total: heavyStutter.total });
+  if (webgpuFallback.hasData) rows.push({ id: "webgpuFallback", name: "Ultra WebGPU fallback", values: webgpuFallback.values, format: pctFmt, total: webgpuFallback.total });
+  if (autoFloor.hasData) rows.push({ id: "autoFloor", name: "Auto quality hit floor", values: autoFloor.values, format: pctFmt, total: autoFloor.total });
+  if (recoveries.hasData) rows.push({ id: "recoveries", name: "Recoveries (OOM / GPU)", values: recoveries.values, format: count, total: recoveries.total });
+  return rows;
+}
+
 /**
- * How the game runs (usage-render.ts): each field on its own, as a share of the sessions that reported it, and the
- * one crossed field, the frame rate by kind of screen. Older clients send none of these and an older Worker returns
- * none, so each card says when it has nothing yet
+ * How the game runs (usage-render.ts): each field on its own, as a share of the sessions that reported it, the two
+ * crossed frame-rate splits (by screen and by preset), and daily hardware trends over the selected range. Older
+ * clients send none of these and an older Worker returns none, so each card says when it has nothing yet
  */
-function HardwareSection({ extras }: { extras: StatsBody["extras"] }) {
+function HardwareSection({
+  extras,
+  hardwarePerDay,
+  days,
+  from,
+  to,
+}: {
+  extras: StatsBody["extras"];
+  hardwarePerDay?: StatsBody["hardwarePerDay"];
+  days: readonly string[];
+  from: string;
+  to: string;
+}) {
   const reported = extras ? sessionsOf(extras.renderer ?? []) : 0;
   const byDevice = extras?.fps_device ?? [];
   const deviceRows = DEVICES.map((d) => ({
@@ -359,6 +455,14 @@ function HardwareSection({ extras }: { extras: StatsBody["extras"] }) {
     name: d.name,
     values: FPS_BANDS.map((b) => byDevice.find((r) => r.id === `${d.id}_${b.id}`)?.sessions ?? 0),
   }));
+  const byPreset = extras?.fps_quality ?? [];
+  const presetRows = PRESETS.map((q) => ({
+    id: q.id,
+    name: q.name,
+    values: FPS_BANDS.map((b) => byPreset.find((r) => r.id === `${q.id}_${b.id}`)?.sessions ?? 0),
+  }));
+  const hwTrends = hardwarePerDay && hardwarePerDay.length > 0 ? hardwareTrendRows(days, hardwarePerDay) : [];
+
   return (
     <Section
       id="hardware"
@@ -368,9 +472,14 @@ function HardwareSection({ extras }: { extras: StatsBody["extras"] }) {
           ? "Hardware shows once the database has migration 0004."
           : reported === 0
             ? "No sessions have reported their hardware yet: it comes from newer builds, and needs the Worker that knows these fields."
-            : `What the game ran on and how well, from the ${count(reported)} sessions on builds that report it. Frame rate, hold, hitches and stutter leave out stretches with under 20 s of driving. Stutter counts frames far longer than the stretch's own typical frame, so a steady low frame rate has none; the hold says whether the player's 30 fps cap or the browser or system (a battery saver) held the frame rate.`
+            : `What the game ran on and how well, from the ${count(reported)} sessions on builds that report it. Frame rate, hold, hitches and stutter leave out stretches with under 20 s of driving. Stutter counts frames far longer than the stretch's own typical frame, so a steady low frame rate has none; the hold says whether the player's frame-rate cap or the browser or system (a battery saver) held the frame rate.`
       }
     >
+      {hwTrends.length > 0 ? (
+        <Card title="Hardware over time" aside="Daily share or count (today still counting)">
+          <TrendChart days={[...days]} rows={hwTrends} partialLast label={`Hardware per day, ${dayLabel(from)} to ${dayLabel(to)}`} />
+        </Card>
+      ) : null}
       {extras ? (
         <div className={GRID.cards5}>
           {HARDWARE.map(({ name, title, order }) => {
@@ -382,8 +491,11 @@ function HardwareSection({ extras }: { extras: StatsBody["extras"] }) {
               </Card>
             );
           })}
-          <Card title="Frame rate by screen (fps)" aside="Share of each screen's sessions" className="@3xl:col-span-2 @min-[110rem]:col-span-3">
+          <Card title="Frame rate by screen (fps)" aside="Share of each screen's sessions" className="@3xl:col-span-2 @min-[110rem]:col-span-2">
             <BandSplitList rows={deviceRows} bands={[...FPS_BANDS]} empty="Nothing reported yet." />
+          </Card>
+          <Card title="Frame rate by preset (fps)" aside="Share of each preset's sessions" className="@3xl:col-span-2 @min-[110rem]:col-span-3">
+            <BandSplitList rows={presetRows} bands={[...FPS_BANDS]} empty="Nothing reported yet." />
           </Card>
         </div>
       ) : null}
@@ -642,7 +754,7 @@ function Numbers({
         </div>
       </Section>
 
-      <HardwareSection extras={extras} />
+      <HardwareSection extras={extras} hardwarePerDay={stats.hardwarePerDay} days={days} from={stats.from} to={stats.to} />
 
       <Section
         id="builds"

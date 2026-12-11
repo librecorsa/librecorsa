@@ -29,8 +29,9 @@ const DIR = join(__dirname, '../../cloudflare/migrations');
 const FILES = readdirSync(DIR).filter((f) => f.endsWith('.sql')).sort();
 const sqlOf = (files: string[]) => files.map((f) => readFileSync(join(DIR, f), 'utf8')).join('\n');
 const KEPT = '0017_board_best.sql';
+const KEPT_REALISM = '0021_board_best_realism.sql';
 const BEFORE = FILES.filter((f) => f < KEPT);
-check('the kept order is migration 0017, after the others', FILES.includes(KEPT) && BEFORE.length === FILES.indexOf(KEPT));
+check('the kept order is migration 0017 and per-realism is 0021, after the others', FILES.includes(KEPT) && FILES.includes(KEPT_REALISM) && BEFORE.length === FILES.indexOf(KEPT));
 
 // A small deterministic random (mulberry32): the same boards on every run
 let seed = 0x5eed1234;
@@ -50,7 +51,7 @@ const CARS = VEHICLE_MODEL_IDS.slice(0, 2);
 const REVISIONS = [7, 1007];
 const EVENTS = ['', '2026-W49'];
 const ASSISTS = ASSIST_PRESETS.slice(0, 2);
-const REALISM = SIM_REALISM_LEVELS.slice(0, 2);
+const REALISM = SIM_REALISM_LEVELS;
 const SURFACES = ['dry', 'wet'];
 const NAMES = Array.from({ length: 36 }, (_, i) => `driver ${i}`);
 
@@ -122,7 +123,27 @@ function keptMatchesLaps(db: DatabaseSync): string | null {
   const keptCounts = db.prepare('SELECT track_id, vehicle, physics, event, drivers FROM board_counts WHERE drivers != 0 ORDER BY 1, 2, 3, 4').all();
   if (JSON.stringify(counts) !== JSON.stringify(keptCounts)) return 'board_counts differ from the drivers on board_best';
   const negative = db.prepare('SELECT COUNT(*) AS n FROM board_counts WHERE drivers < 0').get() as { n: number };
-  return negative.n > 0 ? 'a board count below zero' : null;
+  if (negative.n > 0) return 'a board count below zero';
+  // Migration 0023: the laps stored on each board, kept through the uploads' delete-then-insert, renames and deletions
+  const keepsLaps = (db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('board_counts') WHERE name = 'laps'").get() as { n: number }).n > 0;
+  if (keepsLaps) {
+    const lapCounts = db.prepare('SELECT track_id, vehicle, physics, event, COUNT(*) AS laps FROM laps GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4').all();
+    const keptLaps = db.prepare('SELECT track_id, vehicle, physics, event, laps FROM board_counts WHERE laps != 0 ORDER BY 1, 2, 3, 4').all();
+    if (JSON.stringify(lapCounts) !== JSON.stringify(keptLaps)) return 'board_counts.laps differ from the laps stored on each board';
+  }
+
+  const rankedR = db
+    .prepare(
+      'SELECT track_id, vehicle, physics, event, realism, name_key, id AS lap_id, lap_time_ms, created_at FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY track_id, vehicle, physics, event, realism, name_key ORDER BY lap_time_ms, created_at, id) AS rn FROM laps) WHERE rn = 1 ORDER BY 1, 2, 3, 4, 5, 6',
+    )
+    .all();
+  const keptR = db.prepare('SELECT track_id, vehicle, physics, event, realism, name_key, lap_id, lap_time_ms, created_at FROM board_best_realism ORDER BY 1, 2, 3, 4, 5, 6').all();
+  if (JSON.stringify(rankedR) !== JSON.stringify(keptR)) return `board_best_realism ${keptR.length} rows, the laps rank ${rankedR.length}`;
+  const countsR = db.prepare('SELECT track_id, vehicle, physics, event, realism, COUNT(*) AS drivers FROM board_best_realism GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5').all();
+  const keptCountsR = db.prepare('SELECT track_id, vehicle, physics, event, realism, drivers FROM board_counts_realism WHERE drivers != 0 ORDER BY 1, 2, 3, 4, 5').all();
+  if (JSON.stringify(countsR) !== JSON.stringify(keptCountsR)) return 'board_counts_realism differ from the drivers on board_best_realism';
+  const negativeR = db.prepare('SELECT COUNT(*) AS n FROM board_counts_realism WHERE drivers < 0').get() as { n: number };
+  return negativeR.n > 0 ? 'a per-realism board count below zero' : null;
 }
 
 /** A D1 over an existing node:sqlite database (fakeD1 makes its own) */
@@ -144,12 +165,13 @@ function d1Over(db: DatabaseSync): D1Database {
 
 const depsOf = (db: DatabaseSync): BoardDeps => ({ db: d1Over(db), ghosts: fakeR2(), eventRule: () => null, now: () => 0 });
 
-async function read(deps: BoardDeps, board: Board, opts: { name?: string; limit?: number; offset?: number; near?: number }): Promise<string> {
+async function read(deps: BoardDeps, board: Board, opts: { name?: string; limit?: number; offset?: number; near?: number; realism?: string }): Promise<string> {
   const q = new URLSearchParams({ track: board[0], vehicle: board[1], physics: String(board[2]), event: board[3] });
   if (opts.name !== undefined) q.set('name', opts.name);
   if (opts.limit !== undefined) q.set('limit', String(opts.limit));
   if (opts.offset !== undefined) q.set('offset', String(opts.offset));
   if (opts.near !== undefined) q.set('near', String(opts.near));
+  if (opts.realism !== undefined) q.set('realism', opts.realism);
   const answer = await listLaps(deps, new URL(`https://x/api/laps?${q}`));
   return JSON.stringify(answer);
 }
@@ -175,7 +197,8 @@ async function main(): Promise<void> {
   let nowMs = 1_765_000_000_000;
   for (let i = 0; i < 400; i++) upload(tw, (nowMs += int(0, 2)));
   late.exec(readFileSync(join(DIR, KEPT), 'utf8'));
-  check('the migration fills the kept order from the laps as they stand', keptMatchesLaps(late) === null, keptMatchesLaps(late) ?? '');
+  late.exec(readFileSync(join(DIR, KEPT_REALISM), 'utf8'));
+  check('the migration fills the kept order (0017 + 0021) from the laps as they stand', keptMatchesLaps(late) === null, keptMatchesLaps(late) ?? '');
   check('the kept order kept through 400 uploads matches the laps', keptMatchesLaps(kept) === null, keptMatchesLaps(kept) ?? '');
 
   let reads = 0;
@@ -212,16 +235,18 @@ async function main(): Promise<void> {
     for (let i = 0; i < 12; i++) {
       const board = pick(boards);
       const name = rand() < 0.75 ? pick(NAMES).toUpperCase() : rand() < 0.5 ? 'nobody here' : undefined;
-      await compare(board, { name, limit: int(1, 30), offset: rand() < 0.5 ? 0 : int(0, 40), near: rand() < 0.3 ? 0 : int(1, 5) });
+      const realism = rand() < 0.35 ? undefined : pick([...SIM_REALISM_LEVELS, 'all']);
+      await compare(board, { name, limit: int(1, 30), offset: rand() < 0.5 ? 0 : int(0, 40), near: rand() < 0.3 ? 0 : int(1, 5), realism });
     }
     await compare(pick(boards), {});
     for (let i = 0; i < 6; i++) {
       const board = pick(boards);
       const name = pick(NAMES);
       const ms = 90_000 + 50 * int(0, 40);
-      const want = JSON.stringify(await boardPlace(plainDeps.db, board, name, ms));
+      const realism = rand() < 0.7 ? pick(SIM_REALISM_LEVELS) : undefined;
+      const want = JSON.stringify(await boardPlace(plainDeps.db, board, name, ms, realism));
       places++;
-      for (const deps of [keptDeps, lateDeps]) if (JSON.stringify(await boardPlace(deps.db, board, name, ms)) !== want) placeMismatches++;
+      for (const deps of [keptDeps, lateDeps]) if (JSON.stringify(await boardPlace(deps.db, board, name, ms, realism)) !== want) placeMismatches++;
     }
   }
   check('the kept order matches the laps after every round of uploads, deletions and renames', consistency === null, consistency ?? '');
@@ -250,6 +275,16 @@ async function main(): Promise<void> {
     't', 'v', 7, '', 'n', 't', 'v', 7, '',
   );
   check('a driver\'s place reads the driver\'s row, then the places ahead in the order\'s index', /SEARCH me|SEARCH board_best USING (INDEX|PRIMARY KEY|COVERING INDEX) sqlite_autoindex/.test(place) && /SEARCH b USING COVERING INDEX board_best_order \(.*lap_time_ms<\?\)/.test(place), place);
+  const pageRealism = plan(
+    "SELECT l.* FROM board_best_realism b JOIN laps l ON l.id = b.lap_id WHERE b.track_id = ? AND b.vehicle = ? AND b.physics = ? AND b.event = ? AND b.realism = ? ORDER BY b.lap_time_ms, b.created_at, b.lap_id LIMIT 20",
+    't', 'v', 7, '', 'full',
+  );
+  check('a per-realism page walks board_best_realism_order unsorted', pageRealism.includes('board_best_realism_order') && !pageRealism.includes('TEMP B-TREE'), pageRealism);
+  const placeRealism = plan(
+    "SELECT COUNT(*) FROM (SELECT lap_time_ms AS t, created_at AS c, lap_id AS i FROM board_best_realism WHERE track_id = ? AND vehicle = ? AND physics = ? AND event = ? AND realism = ? AND name_key = ?) me JOIN board_best_realism b ON b.track_id = ? AND b.vehicle = ? AND b.physics = ? AND b.event = ? AND b.realism = ? AND b.lap_time_ms <= me.t AND (b.lap_time_ms, b.created_at, b.lap_id) < (me.t, me.c, me.i)",
+    't', 'v', 7, '', 'full', 'n', 't', 'v', 7, '', 'full',
+  );
+  check('a per-realism driver place uses board_best_realism_order covering index', /SEARCH me|SEARCH board_best_realism USING (INDEX|PRIMARY KEY|COVERING INDEX) sqlite_autoindex/.test(placeRealism) && /SEARCH b USING COVERING INDEX board_best_realism_order \(.*lap_time_ms<\?\)/.test(placeRealism), placeRealism);
 
   // Answers kept for everyone: the drivers to date, a week's race results
   const shared = fakeD1(sqlOf(FILES));

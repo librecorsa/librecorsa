@@ -98,7 +98,7 @@ export interface JobStep {
 
 export interface LauncherJob {
   id: number;
-  type: "toolchain" | "convert";
+  type: "toolchain" | "convert" | "test";
   state: "running" | "done" | "failed" | "cancelled";
   folder?: string;
   kind?: ImportKind;
@@ -130,6 +130,9 @@ export interface LauncherJob {
   /** The converter's last word: what it wrote, or (`reason`) why it failed, in plain words */
   summary?: string;
   reason?: string;
+  /** A test's package (its id in the mods folder), and what the test found, a sentence each */
+  package?: string;
+  results?: string[];
 }
 
 export interface LauncherImports {
@@ -241,7 +244,7 @@ export const readImports = (): Promise<LauncherImports> => call("GET", "/__launc
 export const readJob = (): Promise<{ job: LauncherJob | null; toolchain: LauncherToolchain }> => call("GET", "/__launcher/convert");
 
 /** Whether the launcher does what a feature names (a launcher released before it was named refuses what it needs) */
-export const launcherHas = (state: Pick<LauncherImports, "features"> | null | undefined, feature: "items" | "upload" | "lines"): boolean =>
+export const launcherHas = (state: Pick<LauncherImports, "features"> | null | undefined, feature: "items" | "upload" | "lines" | "test"): boolean =>
   Array.isArray(state?.features) && state.features.includes(feature);
 
 /**
@@ -284,6 +287,14 @@ export async function putInImportFolder(file: File): Promise<string> {
   return data.name;
 }
 
+/**
+ * Tests a package in the launcher's mods folder (a launcher with "test"): the mod tool's checks (`npm run mod -- test`:
+ * its cars driven, their sound's level, an AI lap of each circuit), run as a job like a conversion, the result in
+ * plain words. It changes nothing in the package
+ */
+export const startTest = async (packageId: string): Promise<LauncherJob> =>
+  (await call<{ job: LauncherJob }>("POST", "/__launcher/test", { package: packageId })).job;
+
 export const startToolchain = async (): Promise<LauncherJob> => (await call<{ job: LauncherJob }>("POST", "/__launcher/toolchain")).job;
 
 export const cancelJob = async (): Promise<void> => {
@@ -291,7 +302,7 @@ export const cancelJob = async (): Promise<void> => {
 };
 
 /** The player's folders the launcher opens in Finder, Explorer or the file manager (launcher/appapi.go) */
-export type LauncherFolder = "mods" | "import";
+export type LauncherFolder = "mods" | "import" | "data";
 
 export const openLauncherFolder = async (folder: LauncherFolder): Promise<void> => {
   await call("POST", "/__launcher/open-folder", { folder });
@@ -347,6 +358,60 @@ export const readLauncherSteam = (): Promise<LauncherSteam> => call("GET", "/__l
  * or "steam-failed" (with the launcher's words).
  */
 export const addLauncherToSteam = (): Promise<{ result: "added" | "updated"; accounts: number }> => call("POST", "/__launcher/steam");
+
+/** Where the launcher keeps its data (launcher/datafolder.go), as GET /__launcher/data-folder answers */
+export interface LauncherDataFolder {
+  dir: string;
+  defaultDir: string;
+  /** "flag": the launcher was started with --data, which sets it (fixed) */
+  source: "default" | "saved" | "flag";
+  fixed: boolean;
+  /** Bytes a move copies: the browser profile and the site's files */
+  size: number;
+  /** The browser profile the game runs in ("" in the system's browser), and whether it is in the data folder */
+  profile: string;
+  profileHere: boolean;
+  pending?: { dir: string; move: boolean };
+  /** Why the last change didn't go through, in the launcher's words */
+  lastError?: string;
+  /** The system's folder dialog can be shown; else the folder's path is typed in */
+  dialog: boolean;
+}
+
+/** What a folder would do as the data folder (launcher/datafolder.go dataCheck) */
+export interface LauncherDataCheck {
+  /** The folder the data goes in: a LibreCorsa folder inside the one picked */
+  dir: string;
+  default: boolean;
+  exists: boolean;
+  hasData: boolean;
+  need: number;
+  /** Free bytes on its drive, -1 unknown */
+  free: number;
+  canSwitch: boolean;
+  canMove: boolean;
+  problem?: string;
+  message?: string;
+  moveProblem?: string;
+  moveMessage?: string;
+}
+
+/** A launcher released before this answers 404 (a LauncherError) */
+export const readLauncherDataFolder = (): Promise<LauncherDataFolder> => call("GET", "/__launcher/data-folder");
+
+/** Shows the system's folder dialog; refused with "no-dialog" where there is none (type the path instead) */
+export const pickLauncherDataFolder = (): Promise<{ cancelled?: boolean; check?: LauncherDataCheck }> => call("POST", "/__launcher/data-folder/pick");
+
+export const checkLauncherDataFolder = async (dir: string): Promise<LauncherDataCheck> =>
+  (await call<{ check: LauncherDataCheck }>("POST", "/__launcher/data-folder/check", { dir })).check;
+
+/**
+ * Uses dir (a check's) as the data folder from now on, moving the data there or starting on what it holds. The launcher
+ * then closes the game's window, puts the change in place and opens the game again.
+ */
+export const changeLauncherDataFolder = async (dir: string, mode: "move" | "switch"): Promise<void> => {
+  await call("POST", "/__launcher/data-folder", { dir, mode });
+};
 
 /** How often an open page of the game tells the launcher so (it quits 2 minutes after the last; launcher/lifetime.go) */
 const HEARTBEAT_MS = 30_000;

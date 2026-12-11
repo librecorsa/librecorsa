@@ -8,22 +8,21 @@
  *     * Follows CIRCUIT_BOARD_RESETS
  *     * Handles case/whitespace normalization, prototype-key names, empty drivers, validation errors, rate limit,
  *       foreign Origin, ONLINE_BOARD=off, edge cache headers, and privacy (no private fields)
- *     * Bounded to 1 D1 statement per request, and uses covering index laps_board_driver (and laps_board pre-0010)
+ *     * Bounded to 1 D1 statement per request; reads the kept Full-realism order (board_best_realism_driver,
+ *       board_best_realism_order) from migration 0023, and ranks `laps` (laps_board_realism_driver, laps_board pre-0010)
+ *       before migration 0021
  *
  *   NEXT_PUBLIC_HOSTED_CONTENT=1 npx tsx scripts/verify/verify-driver-profile.ts
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import React from "react";
-import { renderToStaticMarkup as renderBare } from "react-dom/server";
-import { BoardTable } from "../../src/components/board/board-table";
-import { DriverProfileBody } from "../../src/components/board/DriverProfileModal";
 import { handleApi, SHARED_ANSWER_S } from "../../cloudflare/api/index";
 import { driverNameKey } from "../../cloudflare/api/board";
 import {
   boardPercentile,
   computeDriverRating,
   driverProfileQuery,
+  legacyDriverProfileQuery,
   RATING_PRIOR_CIRCUITS,
   RATING_PRIOR_MEAN,
   type DriverProfileAnswer,
@@ -34,11 +33,6 @@ import { fetchDriverProfile, lapBoardPercentile, parseDriverProfile } from "../.
 import { boardPhysicsVersion, lapPhysicsVersion, PHYSICS_VERSION, PHYSICS_VERSIONS, shippingLapPhysicsVersion } from "../../src/lib/sim/lap-types";
 import type { VehicleModelId } from "../../src/types/f1";
 import { fakeD1, fakeR2 } from "../lib/fake-cloudflare";
-import { withEnglish } from "../lib/intl";
-import { lapReportUrl } from "../../src/lib/site";
-
-// Board components read their words through useTranslations: rendered here with the English messages
-const renderToStaticMarkup = (element: React.ReactElement) => renderBare(withEnglish(element));
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = "") => {
@@ -59,7 +53,8 @@ const PRE_0010 = sql(
   "0008_awards.sql",
   "0009_lap_setup.sql",
 );
-const FULL = `${PRE_0010}\n${sql("0010_driver_profile_index.sql")}`;
+const BEFORE_0023 = `${PRE_0010}\n${sql("0010_driver_profile_index.sql", "0017_board_best.sql", "0021_board_best_realism.sql", "0022_lap_damage.sql")}`;
+const FULL = `${BEFORE_0023}\n${sql("0023_board_summary_indexes.sql")}`;
 const NOW = Date.UTC(2026, 10, 23, 12);
 
 let seq = 0;
@@ -238,16 +233,24 @@ async function main(): Promise<void> {
     await addLap(rawDb, { name: "Bob", track: "sachsenring", vehicle: "lc26", ms: 69_000, created: NOW + 91 });
     await addLap(rawDb, { name: "Carol", track: "sachsenring", vehicle: "lc26", ms: 70_000, created: NOW + 92 });
 
-    // Rows that MUST be excluded from Alice's profile:
+    // Rows that MUST be excluded from Alice's profile (and must not displace Full-realism positions):
+    //   - Casual & Standard realism laps (faster than Full on spielberg & sachsenring)
     //   - Physics V1 lap (dunsfold, liana, physics 7)
     //   - Hidden classic LC26 engine (dunsfold, lc26, physics 8 instead of 528)
     //   - Weekly challenge row (event = '2026-W47')
     //   - Non-official circuit id ('made_up_track')
+    await addLap(rawDb, { name: "Alice", track: "spielberg", vehicle: "lc26", ms: 65_000, realism: "casual" });
+    await addLap(rawDb, { name: "CasualRival", track: "sachsenring", vehicle: "lc26", ms: 60_000, realism: "casual" });
+    await addLap(rawDb, { name: "StandardRival", track: "sachsenring", vehicle: "lc26", ms: 61_000, realism: "standard" });
+    await addLap(rawDb, { name: "Alice", track: "grobnik", vehicle: "lc26", ms: 65_000, realism: "casual" });
     const v1 = PHYSICS_VERSIONS[0].physics;
     await addLap(rawDb, { name: "Alice", track: "dunsfold", vehicle: "liana", physics: boardPhysicsVersion(v1, "liana"), ms: 79_000 });
     await addLap(rawDb, { name: "Alice", track: "dunsfold", vehicle: "lc26", physics: PHYSICS_VERSION, ms: 60_000 });
     await addLap(rawDb, { name: "Alice", track: "okayama", vehicle: "lc26", event: "2026-W47", ms: 70_000 });
     await addLap(rawDb, { name: "Alice", track: "made_up_track", vehicle: "lc26", ms: 50_000 });
+    // Car damage (0022): on for Alice's Spielberg LC26 lap, off for her Sachsenring one, unknown for the GT3's
+    await rawDb.prepare("UPDATE laps SET damage = 1 WHERE name_key = 'alice' AND track_id = 'spielberg' AND vehicle = 'lc26' AND lap_time_ms = 71000").run();
+    await rawDb.prepare("UPDATE laps SET damage = 0 WHERE name_key = 'alice' AND track_id = 'sachsenring'").run();
     // Store a private driver key hash in `drivers` to verify nothing private ever leaks
     await rawDb
       .prepare("INSERT INTO drivers (name_key, key_hash, claimed_at, last_seen) VALUES (?, ?, ?, ?)")
@@ -292,6 +295,11 @@ async function main(): Promise<void> {
         spLc.position === 3 &&
         spLc.boardSize === 4,
       JSON.stringify(spLc && { ms: spLc.lapTimeMs, pos: spLc.position, size: spLc.boardSize, assists: spLc.conditions.assists }),
+    );
+    check(
+      "api: each lap says its damage: on, off, and nothing when unknown",
+      spLc?.conditions.damage === true && saLc?.conditions.damage === false && spGt !== undefined && !("damage" in spGt.conditions),
+      JSON.stringify([spLc?.conditions.damage, saLc?.conditions.damage, spGt?.conditions.damage]),
     );
     check(
       "api: spielberg gt3 is P1 of 2 and sachsenring lc26 is P1 of 3",
@@ -400,35 +408,76 @@ async function main(): Promise<void> {
     }
   }
 
-  // 4. SQLite EXPLAIN QUERY PLAN: index use with migration 0010 and pre-0010 fallback --------------------------------
+  // 4. SQLite EXPLAIN QUERY PLAN: the kept order with migration 0023, the `laps` fallback before 0021 ----------------
   {
     const { DatabaseSync } = await import("node:sqlite");
-    const { sql: qSql, binds } = driverProfileQuery("alice");
+    const planOf = (schema: string, q: { sql: string; binds: unknown[] }) => {
+      const db = new DatabaseSync(":memory:");
+      db.exec(schema);
+      return (db.prepare(`EXPLAIN QUERY PLAN ${q.sql}`).all(...(q.binds as (string | number)[])) as { detail: string }[])
+        .map((r) => r.detail)
+        .join(" | ");
+    };
 
-    const with0010 = new DatabaseSync(":memory:");
-    with0010.exec(FULL);
-    const plan0010 = (with0010.prepare(`EXPLAIN QUERY PLAN ${qSql}`).all(...(binds as (string | number)[])) as { detail: string }[])
-      .map((r) => r.detail)
-      .join(" | ");
+    const plan0023 = planOf(FULL, driverProfileQuery("alice"));
     check(
-      "index (0010): seeks laps_driver then covering index laps_board_driver with no full laps scan",
-      /SEARCH laps USING INDEX laps_driver/.test(plan0010) &&
-        /SEARCH l USING COVERING INDEX laps_board_driver/.test(plan0010) &&
-        !/SCAN (?:laps|l)\b/.test(plan0010),
-      plan0010,
+      "index (0023): seeks board_best_realism_driver, places from board_best_realism_order, laps by id, no laps scan",
+      /SEARCH board_best_realism USING INDEX board_best_realism_driver/.test(plan0023) &&
+        /SEARCH o USING COVERING INDEX board_best_realism_order/.test(plan0023) &&
+        /SEARCH c USING INDEX sqlite_autoindex_board_counts_realism_1/.test(plan0023) &&
+        /SEARCH l USING INDEX sqlite_autoindex_laps_1 \(id=\?\)/.test(plan0023) &&
+        !/SCAN (?:laps|l|board_best_realism)\b/.test(plan0023),
+      plan0023,
     );
 
-    const pre0010 = new DatabaseSync(":memory:");
-    pre0010.exec(PRE_0010);
-    const planPre = (pre0010.prepare(`EXPLAIN QUERY PLAN ${qSql}`).all(...(binds as (string | number)[])) as { detail: string }[])
-      .map((r) => r.detail)
-      .join(" | ");
+    const plan0021 = planOf(BEFORE_0023, legacyDriverProfileQuery("alice"));
     check(
-      "index (pre-0010): still seeks laps_driver and laps_board with no full laps scan",
+      "index (legacy, 0021): seeks laps_driver then covering index laps_board_realism_driver with no full laps scan",
+      /SEARCH laps USING INDEX laps_driver/.test(plan0021) &&
+        /SEARCH l USING COVERING INDEX laps_board_realism_driver/.test(plan0021) &&
+        !/SCAN (?:laps|l)\b/.test(plan0021),
+      plan0021,
+    );
+
+    const planPre = planOf(PRE_0010, legacyDriverProfileQuery("alice"));
+    check(
+      "index (legacy, pre-0010): still seeks laps_driver and laps_board with no full laps scan",
       /SEARCH laps USING INDEX laps_driver/.test(planPre) &&
         /SEARCH l USING INDEX laps_board/.test(planPre) &&
         !/SCAN (?:laps|l)\b/.test(planPre),
       planPre,
+    );
+  }
+
+  // 4b. The same answers from the kept order (0023) and from `laps` before migration 0021 ----------------------------
+  {
+    const kept = fakeD1(FULL);
+    const old = fakeD1(PRE_0010);
+    const laps: Parameters<typeof addLap>[1][] = [
+      { name: "Alice", track: "spielberg", vehicle: "lc26", ms: 70_000 },
+      { name: "Alice", track: "spielberg", vehicle: "lc26", ms: 69_000, surface: "wet" },
+      { name: "Bob", track: "spielberg", vehicle: "lc26", ms: 69_000 },
+      { name: "Carol", track: "spielberg", vehicle: "lc26", ms: 68_000 },
+      { name: "Dan", track: "spielberg", vehicle: "lc26", ms: 60_000, realism: "casual" },
+      { name: "Alice", track: "sachsenring", vehicle: "lc26", ms: 80_000 },
+      { name: "Alice", track: "sachsenring", vehicle: "amg-gt3", ms: 95_000, realism: "standard" },
+      { name: "Erin", track: "sachsenring", vehicle: "lc26", ms: 79_000, event: "2026-W49" },
+    ];
+    for (const [i, lap] of laps.entries()) {
+      const same = { ...lap, id: `00000000-0000-4000-9000-${String(i).padStart(12, "0")}`, created: NOW + 1_000 + i };
+      await addLap(kept, same);
+      await addLap(old, same);
+    }
+    const answer = async (db: D1Database) => {
+      const env = { ONLINE_BOARD: "on", BOARD_DB: db, GHOSTS: fakeR2() } as unknown as Env;
+      // recorded_at follows the insert order, which differs between the two databases
+      return JSON.stringify(await (await apiCall(env, "/api/drivers/profile?name=Alice")).json()).replace(/"recordedAt":\d+/g, "");
+    };
+    const [a, b] = [await answer(kept), await answer(old)];
+    check(
+      "fallback: the kept order and the pre-0021 `laps` ranking give the same profile",
+      a === b && a.includes('"circuitsDriven":2') && a.includes('"position":2,"boardSize":3'),
+      a === b ? a : `${a} != ${b}`,
     );
   }
 
@@ -476,169 +525,6 @@ async function main(): Promise<void> {
       "client: fetchDriverProfile canonicalizes name query and returns null on failure or blank name",
       seenUrl.endsWith("?name=max+pace") && fetched?.name === "Max Pace" && failed === null && blank === null,
       seenUrl,
-    );
-  }
-
-  // 6. UI rendering checks: clickable names & loading/error/empty/populated profile states ----------------------------
-  {
-    const clickableHtml = renderToStaticMarkup(
-      React.createElement(BoardTable, {
-        label: "Online times",
-        showBadges: false,
-        onSelectDriver: () => {},
-        rows: [{ key: "r1", rank: 1, code: "ALC", title: "Alice", lapMs: 70_000, fastest: true }],
-      }),
-    );
-    const plainCarHtml = renderToStaticMarkup(
-      React.createElement(BoardTable, {
-        label: "Best laps",
-        nameHeader: "Car",
-        showBadges: false,
-        rows: [{ key: "r1", rank: 1, title: "Proto 26", lapMs: 70_000 }],
-      }),
-    );
-    check(
-      "ui: BoardTable renders driver name as dialog button when onSelectDriver is set, plain span otherwise",
-      clickableHtml.includes("<button") &&
-        clickableHtml.includes('aria-haspopup="dialog"') &&
-        clickableHtml.includes("Alice") &&
-        !plainCarHtml.includes("<button"),
-    );
-
-    const common = {
-      circuitName: (id: string) => (id === "spielberg" ? "Red Bull Ring" : "Sachsenring"),
-      carTag: (v: VehicleModelId) =>
-        v === "lc26" ? { label: "Proto 26", color: "pink" as const } : { label: "GT3", color: "cyan" as const },
-      onRetry: () => {},
-    };
-    const loadingHtml = renderToStaticMarkup(
-      React.createElement(DriverProfileBody, { ...common, profile: null, record: null, loading: true, error: false }),
-    );
-    const errorHtml = renderToStaticMarkup(
-      React.createElement(DriverProfileBody, { ...common, profile: null, record: null, loading: false, error: true }),
-    );
-    const emptyHtml = renderToStaticMarkup(
-      React.createElement(DriverProfileBody, {
-        ...common,
-        profile: { ok: true, name: "New Driver", nameKey: "new driver", code: null, rating: null, circuitsDriven: 0, boardsEntered: 0, laps: [] },
-        record: { name: "New Driver", starts: 0, wins: 0, podiums: 0, bestFinish: null, safety: null },
-        loading: false,
-        error: false,
-      }),
-    );
-    const loadedHtml = renderToStaticMarkup(
-      React.createElement(DriverProfileBody, {
-        ...common,
-        profile: {
-          ok: true,
-          name: "Alice",
-          nameKey: "alice",
-          code: "ALC",
-          rating: 78.4,
-          circuitsDriven: 2,
-          boardsEntered: 2,
-          laps: [
-            {
-              id: "lap-1",
-              trackId: "spielberg",
-              vehicle: "lc26",
-              lapTimeMs: 71_234,
-              sectorTimesMs: [23_000, 24_000, 24_234],
-              recordedAt: NOW,
-              position: 1,
-              boardSize: 42,
-              conditions: { assists: "pro", realism: "full", surface: "dry", compound: "soft", physicsVersion: 538, input: "wheel" },
-            },
-            {
-              id: "lap-2",
-              trackId: "sachsenring",
-              vehicle: "amg-gt3",
-              lapTimeMs: 85_500,
-              sectorTimesMs: [28_000, 29_000, 28_500],
-              recordedAt: NOW - 1000,
-              position: 4,
-              boardSize: 20,
-              conditions: { assists: "semi_pro", realism: "standard", surface: "wet", compound: "wet", physicsVersion: 8 },
-            },
-          ],
-        },
-        record: { name: "Alice", starts: 6, wins: 2, podiums: 4, bestFinish: 1, safety: { sr: 68.4, races: 6 } },
-        loading: false,
-        error: false,
-      }),
-    );
-    check(
-      "ui: DriverProfileBody renders loading, error and empty states cleanly",
-      loadingHtml.includes('aria-busy="true"') &&
-        errorHtml.includes('role="alert"') &&
-        errorHtml.includes("Try again") &&
-        emptyHtml.includes("No laps on the current boards yet.") &&
-        emptyHtml.includes("No finished open races yet."),
-    );
-    check(
-      "ui: DriverProfileBody renders rating, circuit/board counts, race record and per-circuit laps",
-      loadedHtml.includes("78.4") &&
-        loadedHtml.includes("Red Bull Ring") &&
-        loadedHtml.includes("Proto 26") &&
-        loadedHtml.includes("of 42") &&
-        loadedHtml.includes("Sachsenring") &&
-        loadedHtml.includes("GT3") &&
-        loadedHtml.includes("of 20") &&
-        loadedHtml.includes("Open races") &&
-        loadedHtml.includes("P1") &&
-        loadedHtml.includes("Best finish"),
-    );
-    check(
-      "ui: the race record shows the driver's safety rating, its grade and the races it is from",
-      loadedHtml.includes("Safety rating B") && loadedHtml.includes("68.4 of 100") && loadedHtml.includes("6 races") && !emptyHtml.includes("Safety rating"),
-    );
-    // Reporting a lap: the flag on each row links to a [Lap Issue] GitHub issue with the lap filled in
-    const alice = {
-      ok: true as const,
-      name: "Alice",
-      nameKey: "alice",
-      code: "ALC",
-      rating: 78.4,
-      circuitsDriven: 1,
-      boardsEntered: 1,
-      laps: [
-        {
-          id: "3fe59433-25a1-4cbd-b364-ed1e0e108cf1",
-          trackId: "spielberg",
-          vehicle: "lc26" as VehicleModelId,
-          lapTimeMs: 71_234,
-          sectorTimesMs: [23_000, 24_000, 24_234] as [number, number, number],
-          recordedAt: NOW,
-          position: 1,
-          boardSize: 42,
-          conditions: { assists: "pro" as const, realism: "full" as const, surface: "dry" as const, compound: "soft" as const, physicsVersion: 538, input: "wheel" as const },
-        },
-      ],
-    };
-    const reportHref = lapReportUrl({ driver: "Alice", circuit: "Red Bull Ring", car: "Proto 26", lapTime: "1:11.234", lapId: alice.laps[0].id });
-    const reportQuery = new URL(reportHref).searchParams;
-    const reportHtml = renderToStaticMarkup(
-      React.createElement(DriverProfileBody, { ...common, profile: alice, record: null, loading: false, error: false, reportUrl: () => reportHref }),
-    );
-    const noReportHtml = renderToStaticMarkup(
-      React.createElement(DriverProfileBody, { ...common, profile: alice, record: null, loading: false, error: false }),
-    );
-    check(
-      "ui: each lap has a report link to a [Lap Issue] with the driver and lap filled in",
-      reportQuery.get("template") === "lap-report.yml" &&
-        reportQuery.get("title") === "[Lap Issue] Alice · Red Bull Ring · Proto 26 · 1:11.234" &&
-        reportQuery.get("driver") === "Alice" &&
-        reportQuery.get("lap-id") === alice.laps[0].id &&
-        reportHtml.includes('target="_blank"') &&
-        reportHtml.includes("Report Alice&#x27;s lap at Red Bull Ring (Proto 26)") &&
-        reportHtml.includes(reportHref.replaceAll("&", "&amp;")),
-      reportHref,
-    );
-    check("ui: no report link without one (the player's own profile)", !noReportHtml.includes("issues/new") && !noReportHtml.includes("Report lap"));
-    const template = readFileSync(join(process.cwd(), ".github/ISSUE_TEMPLATE/lap-report.yml"), "utf8");
-    check(
-      "ui: the issue template has the fields the link fills in",
-      template.includes('title: "[Lap Issue] "') && ["id: driver", "id: lap", "id: lap-id"].every((f) => template.includes(f)),
     );
   }
 

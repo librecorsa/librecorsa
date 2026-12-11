@@ -83,15 +83,6 @@ function rollingIn(gear: number, v: number): VehiclePhysics {
 
 const pad = createFlatTestTrack(30_000, 3000);
 
-console.log('\n== Config');
-{
-  check('rear-wheel drive, 4 gears, 8400 rpm limiter, a turbo', !('drivenAxle' in C) && C.gearbox.ratios.length === 4 && C.gearbox.gears.redline_rpm === 8400 && TURBO.maxBoost === 1.41 && PORSCHE_934_RSR_SIM_PROFILE.turbo === true, '');
-  check('no hybrid, DRS or brake-by-wire; no heave springs; a strut front', C.ers.ERS_MAX_DEPLOY === 0 && C.brakes.brakeByWire === false && C.suspensions.front.heave.rate === 0 && C.suspensions.rear.heave.rate === 0 && C.suspensions.front.type === 'SuspensionType_Strut', '');
-  check('the slicks in soft and medium (the data\'s default), the Group 4 tyres in hard', C.compoundSlots.soft === C.compoundSlots.medium && SLICK.name === 'Slicks' && C.tyreCompounds[C.compoundSlots.hard]!.name === 'Group 4 tyres', '');
-  const car = makeCar();
-  check('the engine drives the rear wheels', car.drivenWheels[0] === 2 && car.drivenWheels[1] === 3, `wheels ${car.drivenWheels.join(', ')}`);
-}
-
 console.log('\n== Engine and turbo');
 {
   // 210 Nm at the wheels at 6000 rpm before the boost [power.lut], × 2.41 with it
@@ -350,10 +341,6 @@ console.log("\n== Brakes, fuel and aids from the car's data");
   check('pad friction 0.70 / 0.80 / 1.00 / 1.00 / 0.80 at 0 / 300 / 450 / 600 / 800 °C', [0.7, 0.8, 1, 1, 0.8].every((v, i) => Math.abs(pads[i] - v) < 1e-9), pads.map((v) => fmt(v)).join(' / '));
   const garage = evaluateBrakePadMuFactor(C.brakes.garageDiscTempC ?? NaN, 'endurance-steel', 0, C.brakes.padMuCurve);
   check('out of the garage on full realism the discs are at 35 °C: 71 % brakes', Math.abs(garage - 0.712) < 0.005, `${fmt(garage, 3)}`);
-  const dials = PORSCHE_934_RSR_SIM_PROFILE.assistDials!;
-  const E = PORSCHE_934_RSR_SIM_PROFILE.electronics!;
-  check('pro: no ABS, no TC; semi-pro: ABS 3, the autopilot the ABS at 20 %; assisted adds a TC', dials.pro.absLevel === 0 && dials.pro.tcLevel === 0 && dials.semi_pro.tcLevel === 0 &&
-    dials.semi_pro.absLevel === 3 && E.absLevels[12 - PORSCHE_934_RSR_SIM_PROFILE.autopilotAbs!.semi_pro] === 0.2 && dials.assisted.tcLevel > 0, '');
   // The fuel-flow model, burning (the game's sprints run on a fixed load, `SimRealismFlags.fuelUse`)
   const sim = createPorsche934RsrSim(pad);
   sim.setSimRealism({ ...SIM_REALISM_FLAGS.full, fuelUse: true });

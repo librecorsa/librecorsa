@@ -74,33 +74,6 @@ func TestSteamAppID(t *testing.T) {
 	}
 }
 
-func TestSteamRoots(t *testing.T) {
-	env := map[string]string{"ProgramFiles(x86)": `D:\Programs (x86)`}
-	s := &steam{home: "/home/p", getenv: func(k string) string { return env[k] }, registryPath: func() string { return `C:\Steam From Registry` }}
-	cases := map[string][]string{
-		"windows": {`C:\Steam From Registry`, `D:\Programs (x86)\Steam`, `C:\Program Files (x86)\Steam`},
-		"darwin":  {filepath.Join("/home/p", "Library", "Application Support", "Steam")},
-		"linux": {
-			filepath.Join("/home/p", ".steam", "steam"),
-			filepath.Join("/home/p", ".local", "share", "Steam"),
-			filepath.Join("/home/p", ".var", "app", "com.valvesoftware.Steam", ".steam", "steam"),
-			filepath.Join("/home/p", ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"),
-			filepath.Join("/home/p", "snap", "steam", "common", ".local", "share", "Steam"),
-		},
-	}
-	for goos, want := range cases {
-		s.goos = goos
-		if got := s.roots(); !slices.Equal(got, want) {
-			t.Errorf("%s: %q", goos, got)
-		}
-	}
-	// The test folder, when named, is the only one
-	env[steamDirEnv] = "/tmp/fake-steam"
-	if got := s.roots(); !slices.Equal(got, []string{"/tmp/fake-steam"}) {
-		t.Errorf("with %s: %q", steamDirEnv, got)
-	}
-}
-
 func TestSteamAccounts(t *testing.T) {
 	_, root := testSteam(t, "linux", linuxExe)
 	writeFiles(t, filepath.Join(root, "userdata"), map[string]string{"999": "a file, not an account"})

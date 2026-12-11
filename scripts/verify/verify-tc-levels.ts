@@ -55,9 +55,14 @@ check("Twelve shares, each level asking for less wheelspin", TC_LEVEL_PEAK_SHARE
 check("TC 1 lets twice the peak through; TC 3 is under the peak", TC_LEVEL_PEAK_SHARE[0] === 2 && TC_LEVEL_PEAK_SHARE[2] < 1);
 
 console.log("\n== Each car's tables, conversion and autopilot");
-const RACES_ON_TC = new Set<VehicleModelId>(["amg-gt3", "bmw-m6-gt3", "lc-lmdh", "mtr-496r", "f1-2007"]);
+const RACES_ON_TC = new Set<VehicleModelId>(["amg-gt3", "bmw-m6-gt3", "lc-gt3", "lc-lmdh", "mtr-496r", "f1-2007", "mx5-gt4", "aston-vantage-gte", "porsche-911-rsr", "ferrari-488-gte", "nissan-gtr-gt1", "ligier-jsp4", "audi-r8-hit", "oreca-07", "vanwall-680"]);
 /** Each TC 1 as a share of the peak, from the real car's loosest switch position in its data; 2 × where it had no TC */
-const TC1_SHARE: Partial<Record<VehicleModelId, number>> = { "amg-gt3": 0.19 / 0.1136, "bmw-m6-gt3": 0.2 / 0.0994, "f1-2007": 0.17 / 0.1001, "lc-lmdh": TC1_MIN_PEAK_SHARE, "mtr-496r": TC1_MIN_PEAK_SHARE };
+const TC1_SHARE: Partial<Record<VehicleModelId, number>> = { "amg-gt3": 0.19 / 0.1136, "lc-gt3": 0.19 / 0.1136, "bmw-m6-gt3": 0.2 / 0.0994, "f1-2007": 0.17 / 0.1001, "lc-lmdh": TC1_MIN_PEAK_SHARE, "mtr-496r": TC1_MIN_PEAK_SHARE,
+  "mx5-gt4": 0.3 / 0.1236, "ligier-jsp4": 0.3 / 0.1236, "audi-r8-hit": 0.35 / 0.1155, "oreca-07": 0.15 / 0.1071,
+  "vanwall-680": 0.16 / 0.1031, "aston-vantage-gte": TC1_MIN_PEAK_SHARE,
+  "porsche-911-rsr": 0.2 / 0.1086,
+  "ferrari-488-gte": 0.18 / 0.1176,
+  "nissan-gtr-gt1": 0.18 / 0.1011 };
 for (const id of VEHICLE_MODEL_IDS) {
   const sim = TC_CARS[id](flat);
   const c = sim as unknown as Inside;

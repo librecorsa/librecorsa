@@ -177,7 +177,8 @@
       "notFaster": "Không nhanh hơn vòng tốt nhất của bạn",
       "refused": "Bảng xếp hạng trực tuyến đã từ chối vòng này",
       "trialLimits": "Vòng này đã vượt giới hạn đường đua",
-      "trialWall": "Vòng này đã bị hủy vì va vào tường",
+      "trialWall": "Vòng này đã bị hủy vì chạm rào chắn",
+      "wallHit": "Vòng này đã đâm mạnh vào tường nên không được đưa lên bảng xếp hạng trực tuyến",
       "trialAutopilot": "Chế độ tự lái đã lái một phần vòng này"
     }
   },
@@ -276,12 +277,18 @@
     "f1": "Xe công thức bánh hở",
     "f1Detail": "Xe một chỗ ngồi · DRS / khí động học chủ động",
     "gt3Detail": "Bánh kín · ABS / TC",
+    "hypercar": "Hypercar",
+    "hypercarDetail": "Hạng cao nhất đua sức bền · lực ép lớn · TC",
     "proto": "Xe nguyên mẫu",
     "protoDetail": "Bánh kín · lực ép lớn · TC",
+    "stock": "Stock Car",
+    "stockDetail": "Khung ống · V8 · lốp trơn",
     "classic": "GT & Touring cổ điển",
     "classicDetail": "Xe thể thao nguyên mẫu, Group 4, Group A và JGTC · 1966–1998",
     "road": "Xe đường phố",
-    "roadDetail": "Được phép lưu thông · lốp đường phố"
+    "roadDetail": "Được phép lưu thông · lốp đường phố",
+    "fs": "Formula Student",
+    "fsDetail": "Xe một chỗ do sinh viên chế tạo · động cơ mô tô"
   },
   "circuitQuality": {
     "originalBadge": "Nguyên bản",
@@ -344,6 +351,7 @@
     "throttleHalf": "Nửa ga (giữ)",
     "brakeHalf": "Nửa phanh (giữ)",
     "clutch": "Côn (giữ)",
+    "handbrake": "Phanh tay (giữ)",
     "replay": "Phát lại tức thì",
     "mfdPage": "Trang MFD tiếp theo",
     "mfd": "Mở / đóng MFD",
@@ -354,6 +362,8 @@
     "headlightFlash": "Nháy đèn pha (giữ)",
     "pitLimiter": "Giới hạn tốc độ pit",
     "tearOff": "Bóc lớp phim kính mũ",
+    "extraA": "Công tắc phụ A",
+    "extraB": "Công tắc phụ B",
     "driveMode": "Chế độ lái tiếp theo (hybrid / điện)",
     "mpsPresetCycle": "Cấu hình sẵn MPS tiếp theo (chỉnh trực tiếp)",
     "mpsPreset1": "Cấu hình sẵn MPS 1 (Phân hạng)",
@@ -365,6 +375,7 @@
     "shiftUp": "Lên số",
     "shiftDown": "Về số",
     "neutral": "Số N (mo)",
+    "handbrake": "Phanh tay (giữ)",
     "boost": "Tăng lực",
     "overtake": "Vượt",
     "aero": "Khí động học chủ động X / Z",
@@ -387,6 +398,8 @@
     "headlightFlash": "Nháy đèn pha (giữ)",
     "pitLimiter": "Giới hạn tốc độ pit",
     "tearOff": "Bóc lớp phim kính mũ",
+    "extraA": "Công tắc phụ A",
+    "extraB": "Công tắc phụ B",
     "driveMode": "Chế độ lái tiếp theo (hybrid / điện)",
     "mpsPresetCycle": "Cấu hình sẵn MPS tiếp theo (chỉnh trực tiếp)",
     "mpsPreset1": "Cấu hình sẵn MPS 1 (Phân hạng)",
@@ -573,7 +586,19 @@
     "engineMapRace": "2 · Đua",
     "engineMapSmooth": "3 · Êm ái",
     "engineMapLean": "4 · Tiết kiệm nhẹ",
-    "engineMapSave": "5 · Tiết kiệm"
+    "engineMapSave": "5 · Tiết kiệm",
+    "frontCaster": "Góc caster trước",
+    "frontSplitter": "Cánh chia gió trước",
+    "diffMidCorner": "Vi sai giữa cua",
+    "diffPower": "Vi sai tăng tốc",
+    "diffCoast": "Vi sai giảm tốc",
+    "finalDrive": "Tỷ số truyền cuối",
+    "rearSprocket": "Đĩa xích sau",
+    "turboBoost": "Áp suất tăng áp",
+    "awdCentreLock": "Phân bổ lực AWD",
+    "frontTorsionBar": "Thanh xoắn trước",
+    "frontTrackWidth": "Bề rộng vệt bánh trước",
+    "rearTrackWidth": "Bề rộng vệt bánh sau"
   },
   "setupGroups": {
     "fuel": "Nhiên liệu",
@@ -599,7 +624,13 @@
     "dampersShort": "Giảm chấn",
     "brakesShort": "Phanh",
     "tyresShort": "Lốp",
-    "aeroShort": "Khí động"
+    "aeroShort": "Khí động",
+    "chassis": "Khung gầm",
+    "chassisShort": "Khung",
+    "drivetrain": "Truyền động",
+    "drivetrainShort": "Truyền",
+    "brakesAero": "Phanh & Khí động",
+    "brakesAeroShort": "Phanh"
   },
   "setupFx": {
     "frontWing": {
@@ -781,6 +812,50 @@
     "fuel": {
       "more": "Chạy được chặng dài hơn, xe nặng và chậm hơn",
       "less": "Xe nhẹ và nhanh hơn, chặng chạy ngắn hơn"
+    },
+    "casterFront": {
+      "more": "Trả lái mạnh hơn, tăng camber khi đánh lái",
+      "less": "Lái nhẹ hơn, vào cua êm hơn"
+    },
+    "diffMid": {
+      "more": "Ổn định giữa cua hơn, ít xoay hơn",
+      "less": "Xe xoay tốt hơn ở đỉnh cua"
+    },
+    "diffPower": {
+      "more": "Khóa mạnh khi tăng tốc, dễ văng hoặc đẩy mũi",
+      "less": "Thoát cua mượt hơn, bánh trong dễ trượt"
+    },
+    "diffCoast": {
+      "more": "Ổn định khi phanh và nhả ga, vào cua chậm hơn",
+      "less": "Vào cua sắc hơn, đuôi xe linh hoạt hơn"
+    },
+    "finalDrive": {
+      "more": "Số ngắn hơn: tăng tốc nhanh, tốc độ tối đa thấp hơn",
+      "less": "Số dài hơn: tốc độ tối đa cao, đề-pa chậm hơn"
+    },
+    "rearSprocket": {
+      "more": "Nhiều răng hơn: thoát cua nhanh, chạm tua sớm hơn",
+      "less": "Ít răng hơn: tốc độ tối đa cao, kéo nhẹ hơn"
+    },
+    "turboBoost": {
+      "more": "Tăng áp và công suất lớn hơn, lực turbo gắt hơn",
+      "less": "Áp suất thấp hơn, công suất mượt hơn"
+    },
+    "awdCentreLock": {
+      "more": "Nhiều lực hơn ra cầu trước khi tăng tốc, kéo thẳng",
+      "less": "Thiên về cầu sau hơn, xoay tự do khi thoát cua"
+    },
+    "frontTorsionBar": {
+      "more": "Khung cứng hơn: nhấc bánh sau trong nhanh hơn",
+      "less": "Khung mềm hơn, ổn định trên đường bám cao"
+    },
+    "frontTrackWidth": {
+      "more": "Đầu rộng hơn: tăng lực nâng và độ bám khi vào cua",
+      "less": "Đầu hẹp hơn: vào cua êm và nhẹ hơn"
+    },
+    "rearTrackWidth": {
+      "more": "Đuôi rộng hơn: nhả bánh trong, xoay tốt hơn",
+      "less": "Đuôi hẹp hơn: tăng bám sau và lực kéo thoát cua"
     }
   },
   "padFeel": {
@@ -821,13 +896,12 @@
     "secondsGained": "Lợi thêm {seconds} s",
     "lapDeleted": "Vòng bị hủy",
     "wallDeleted": "Cạ tường · vòng bị hủy",
-    "rodeWallBeforeLine": "Cạ tường trước vạch đích",
+    "touchedBarrierBeforeLine": "Chạm rào chắn trước vạch đích",
     "limitsDeleted": "Giới hạn đường đua · vòng bị hủy",
     "offBeforeLine": "Ra ngoài lề trước vạch đích",
     "nextLapToo": "Áp dụng cho cả vòng tiếp theo",
     "offTrack": "Ra ngoài đường đua",
     "touchedBarrier": "Chạm rào chắn",
-    "rodeWall": "Cạ tường",
     "positionHandedBack": "Đã trả lại vị trí",
     "advantageGivenBack": "Đã trả lại lợi thế",
     "noFurtherAction": "Không xử phạt",
@@ -837,8 +911,8 @@
     "limitsGained": "Giới hạn đường đua · lợi {seconds} s",
     "limitsCutMetres": "Giới hạn đường đua · cắt {metres} m",
     "limitsMajorCut": "Giới hạn đường đua · cắt góc nghiêm trọng",
-    "why": "{reason, select, illegal_overtake {Vượt trái luật · chưa trả vị trí} corner_cut {Cắt cua} not_lifted {Không nhả ga} other {Thu lợi thời gian}}",
-    "limitsWhy": "Giới hạn đường đua · {reason, select, illegal_overtake {vượt trái luật · chưa trả vị trí} corner_cut {cắt cua} not_lifted {không nhả ga} other {thu lợi thời gian}}",
+    "why": "{reason, select, illegal_overtake {Vượt trái luật · chưa trả vị trí} corner_cut {Cắt cua} not_lifted {Không nhả ga} wall_contact {Chạm rào chắn · vòng bị hủy} other {Thu lợi thời gian}}",
+    "limitsWhy": "Giới hạn đường đua · {reason, select, illegal_overtake {vượt trái luật · chưa trả vị trí} corner_cut {cắt cua} not_lifted {không nhả ga} wall_contact {chạm rào chắn} other {thu lợi thời gian}}",
     "warningCount": "Giới hạn đường đua · cảnh cáo {count}/{max}",
     "points": "{points} điểm",
     "strikes": "{count, plural, other {# lần vi phạm}}",
@@ -872,6 +946,13 @@
     "reasonContact": "Va chạm nhiều lần",
     "ghosted": "Chế độ bóng ma trong {seconds} giây",
     "ghostedDetail": "Cho đến lúc đó, xe bạn sẽ đi xuyên qua các xe khác",
+    "ghostedForRace": "Chế độ bóng ma đến hết cuộc đua",
+    "ghostedRace": "Chế độ bóng ma trong cuộc đua này",
+    "probationDetail": "{races} cuộc đua trực tuyến đầu tiên của tay đua mới ở chế độ bóng ma",
+    "safetyGhostDetail": "Đánh giá an toàn quá thấp: các cuộc đua sạch sẽ giúp nâng lại",
+    "openingLapGhost": "Vòng 1: không va chạm",
+    "openingLapGhostDetail": "Các xe đi xuyên qua nhau cho đến vòng 2",
+    "openingLapGhostDetailKm": "Các xe đi xuyên qua nhau trong {km} km đầu tiên",
     "disqualified": "Bị truất quyền thi đấu",
     "carDisqualified": "{car} bị truất quyền thi đấu",
     "reasonIncidentLimit": "Quá nhiều va chạm",
@@ -889,7 +970,49 @@
     "reasonWeaving": "Đổi hướng nhiều hơn một lần",
     "blueFlagWarning": "Cảnh cáo cờ xanh dương",
     "letThrough": "Cho {car} vượt qua",
-    "reasonBlueFlag": "Phớt lờ cờ xanh dương"
+    "reasonBlueFlag": "Phớt lờ cờ xanh dương",
+    "reasonRaceDirector": "Quyết định của giám đốc cuộc đua",
+    "reasonFcy": "Chạy quá tốc độ khi có cờ vàng toàn đường đua",
+    "reasonVsc": "Chạy quá nhanh khi có xe an toàn ảo",
+    "reasonRedFlag": "Chạy quá tốc độ khi có cờ đỏ",
+    "reasonNeutralPass": "Vượt xe khi có cờ vàng toàn đường đua hoặc xe an toàn",
+    "reasonUnserved": "Không chấp hành án phạt kịp thời",
+    "carWarning": "{car} · cảnh cáo",
+    "yourDriveThrough": "Phạt chạy qua làn pit",
+    "carDriveThrough": "{car} · chạy qua pit",
+    "yourStopGo": "Phạt dừng tại pit {seconds} giây",
+    "carStopGo": "{car} · dừng pit {seconds} giây",
+    "serveWithin": "Chấp hành tại làn pit trong vòng {laps} vòng",
+    "penaltyServed": "Đã chấp hành án phạt",
+    "carPenaltyServed": "{car} · đã chấp hành án phạt",
+    "penaltyRescinded": "Đã hủy án phạt",
+    "carPenaltyRescinded": "{car} · đã hủy án phạt",
+    "directorMessage": "Giám đốc cuộc đua",
+    "directorMessageTo": "Giám đốc cuộc đua gửi {car}",
+    "carSentToPits": "{car} bị đưa về làn pit",
+    "rejoined": "Đã trở lại cuộc đua",
+    "rejoinedDetail": "Từ ô pit của bạn, ở vòng {lap}",
+    "noRejoin": "Xe của bạn đã rời cuộc đua này",
+    "noRejoinDetail": "Bạn xem cuộc đua thay vào đó"
+  },
+  "raceFlags": {
+    "fcy": "Cờ vàng toàn đường đua",
+    "fcyDetail": "Giảm tốc về {kmh} km/h · cấm vượt",
+    "vsc": "Xe an toàn ảo",
+    "vscDetail": "Giữ delta dương · cấm vượt",
+    "red": "Cờ đỏ",
+    "redDetail": "Cuộc đua tạm dừng · giảm tốc và về làn pit",
+    "chequered": "Cờ ca-rô",
+    "chequeredDetail": "Cuộc đua kết thúc sau vòng {laps}",
+    "green": "Cờ xanh lá",
+    "fcyEnding": "Cờ vàng toàn đường đua sắp kết thúc",
+    "vscEnding": "Xe an toàn ảo sắp kết thúc",
+    "redEnding": "Cuộc đua sắp tiếp tục",
+    "greenIn": "Cờ xanh sau {seconds} giây",
+    "fcySpeeding": "Chạy quá tốc độ khi có cờ vàng toàn đường đua",
+    "vscDelta": "Delta xe an toàn ảo",
+    "redSpeeding": "Chạy quá tốc độ khi có cờ đỏ",
+    "passNotGivenBack": "Chưa trả lại vị trí cho {car}"
   },
   "connection": {
     "raceClosed": "Cuộc đua đó sắp bắt đầu. Bạn vẫn kịp tham gia lượt tiếp theo.",
@@ -928,7 +1051,11 @@
     "racesOff": "Các cuộc đua theo lịch hiện không hoạt động.",
     "raceLost": "Mất kết nối tới cuộc đua.",
     "ready": "Sẵn sàng. Các thẻ trong trình duyệt này sẽ tự tìm thấy nhau; thiết bị khác tham gia bằng mã phòng.",
-    "kickedByHost": "Chủ phòng đã mời bạn ra khỏi phòng."
+    "kickedByHost": "Chủ phòng đã mời bạn ra khỏi phòng.",
+    "passwordUnsupported": "Mật khẩu phòng cần địa chỉ bảo mật (https) của trò chơi. Hãy mở từ đó, hoặc chơi không cần mật khẩu.",
+    "passwordNeedsServer": "Mật khẩu phòng cần máy chủ phòng, nhưng hiện máy chủ không khả dụng. Hãy thử lại sau, hoặc chơi không cần mật khẩu.",
+    "roomPasswordNeeded": "Phòng {code} có mật khẩu. Hãy nhập mật khẩu rồi nhấn Tham gia.",
+    "roomPasswordWrong": "Mật khẩu phòng {code} không đúng."
   },
   "downloads": {
     "windowsZipNote": "Giải nén vào bất kỳ thư mục nào có quyền ghi (không phải Program Files) rồi chạy LibreCorsa.exe trong thư mục LibreCorsa. Cho đến khi việc ký mã qua SignPath Foundation được duyệt, SmartScreen có thể chặn tệp: nhấp Thông tin thêm, rồi chọn Vẫn chạy.",
@@ -982,6 +1109,7 @@
   },
   "simulator": {
     "formulaTeamCars": "Xe đội đua công thức",
+    "unnamedModCar": "{car} (xe mod)",
     "lapNoLongerSaved": "Vòng đua này không còn được lưu tại đây",
     "nameNotChanged": "Không thể đổi tên",
     "madeUpNameTaken": "{taken} đã thuộc về một tay đua khác, nên các vòng của bạn giờ được tải lên với tên {name}. Bạn có thể đổi tên bất cứ lúc nào trong Cài đặt.",
@@ -1043,6 +1171,8 @@
     "weakGpu": "Đồ họa đã chuyển về Thấp và bật Chất lượng tự động cho card đồ họa này. Bạn có thể đổi lại trong Cài đặt.",
     "loadFailedStaying": "Tải đường đua thất bại. Tiếp tục ở {circuit}.",
     "loadFailedDefault": "Tải đường đua thất bại. Đã tải {circuit}.",
+    "loadCrashedDefault": "Không thể tải xong {failed}. Đã mở {circuit} thay thế.",
+    "loadCrashedLow": "Đồ họa đã chuyển về Thấp sau khi lần tải trước bị dừng đột ngột.",
     "noCircuitsTitle": "Bản này không có đường đua",
     "noCircuits": "Các đường đua của trò chơi được lưu trữ trên librecorsa.org và bản này không kèm theo. Hãy chơi trên trang web.",
     "playOnSite": "Chơi trên librecorsa.org",

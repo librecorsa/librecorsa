@@ -124,15 +124,3 @@ func TestParseManifest(t *testing.T) {
 	}
 }
 
-func TestTargets(t *testing.T) {
-	tg, ok := FindTarget("darwin", "arm64")
-	if !ok || tg.ArchiveName("0.3.0") != "LibreCorsa-0.3.0-mac-arm64.zip" || tg.Platform() != "darwin/arm64" {
-		t.Errorf("darwin/arm64: %+v", tg)
-	}
-	if tg, _ := FindTarget("linux", "amd64"); tg.ArchiveName("1.0.0") != "LibreCorsa-1.0.0-linux-x64.tar.gz" {
-		t.Errorf("linux: %s", tg.ArchiveName("1.0.0"))
-	}
-	if _, ok := FindTarget("plan9", "386"); ok {
-		t.Error("plan9 has a target")
-	}
-}

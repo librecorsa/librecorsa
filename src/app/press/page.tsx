@@ -26,7 +26,7 @@ import { PlayerNumbers } from "./PlayerNumbers";
 import { CARD, CARD_ICON, CARD_LINK, day } from "./press-ui";
 
 const DESCRIPTION =
-  "Coverage of LibreCorsa, the free browser racing sim, the videos creators have made about it, and a press kit: facts, logos, screenshots and the trailer.";
+  "Press coverage, creator videos, and the LibreCorsa press kit: facts, logos, screenshots, and trailer.";
 // The share card from src/app/opengraph-image.jpg: file-based images only cover the home page, so it's named here
 const SHARE_IMAGE = {
   url: "/opengraph-image.jpg",
@@ -54,13 +54,13 @@ export const metadata: Metadata = {
 const TRAILER_URL = "/media/librecorsa-trailer.mp4";
 
 const FACTS: [string, React.ReactNode][] = [
-  ["Developer", "Alp Yalay, solo"],
+  ["Developer", "Alp Yalay (solo)"],
   ["Released", "October 2026, free to play in the browser"],
-  ["Plays on", "Any modern browser (computer, phone or tablet), plus desktop and Android apps"],
-  ["Controls", "Keyboard, gamepad, touch or a force-feedback wheel"],
-  ["Modes", "Career mode, time trials, hot laps, races against AI, multiplayer, online lap times"],
-  ["Content", "15 cars across five classes (2026, 2025 and 2007 open-wheelers, GT3, prototypes, classics and road cars) on 20 circuits and two hill climbs"],
-  ["Price", "Free. Tips are optional and unlock nothing"],
+  ["Platforms", "Any modern browser (desktop, phone, or tablet), plus desktop and Android apps"],
+  ["Controls", "Keyboard, gamepad, touch, or force-feedback wheel"],
+  ["Modes", "Career, time trials, hot laps, AI races, multiplayer, and online leaderboards"],
+  ["Content", "15 cars across five classes (2026, 2025, and 2007 open-wheelers, GT3, prototypes, classics, and road cars) on 20 circuits and two hill climbs"],
+  ["Price", "Free. Optional tips unlock nothing"],
   [
     "Website",
     <Link key="site" href="/" translate="no" className={TEXT_LINK}>
@@ -201,8 +201,8 @@ export default function PressPage() {
     <SitePage wide className="motion-safe:scroll-smooth">
       <SiteIntro title="LibreCorsa in the press">
         <p className={LEAD}>
-          LibreCorsa is a free racing simulator that runs in your browser. I make it on my own. Here is what other people have
-          written and made about it, and everything you need to cover it yourself.
+          LibreCorsa is a solo-built, free browser racing simulator. Browse articles and creator videos below, or grab
+          the press kit to cover it yourself.
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <Button href={withBasePath(PRESS_KIT_ZIP)} download variant="secondary" icon={<Icon name="download" />}>
@@ -232,25 +232,25 @@ export default function PressPage() {
         {articles.length ? (
           <CoverageList items={articles} />
         ) : (
-          <p className={READ}>Nothing yet. If you write about LibreCorsa or film it, tell me and I’ll add it here.</p>
+          <p className={READ}>No coverage yet. If you write about or film LibreCorsa, send a link and I’ll add it here.</p>
         )}
       </SiteSection>
 
       {videos.length ? (
         <SiteSection id="creators" title="Creators">
           <p className={READ}>
-            Videos other people have made about LibreCorsa. Making one yourself? Use anything in the{" "}
+            Community videos featuring LibreCorsa. Making your own? Grab anything from the{" "}
             <a href="#kit" className={TEXT_LINK}>
               press kit
             </a>
-            , put librecorsa.org in your caption or description so viewers find the real site, and send me the link at{" "}
+            , include librecorsa.org in your description so viewers find the official site, and send the link to{" "}
             <a href={`mailto:${PRESS_EMAIL}`} translate="no" className={TEXT_LINK}>
               {PRESS_EMAIL}
             </a>
             .
           </p>
           <CreatorList creators={videos} />
-          <p className="lc-hint m-0 text-[13px]">Views (plays, on Instagram) as each platform showed them when the video was added here.</p>
+          <p className="lc-hint m-0 text-[13px]">View counts (plays on Instagram) captured when each video was added.</p>
         </SiteSection>
       ) : null}
 
@@ -312,7 +312,7 @@ export default function PressPage() {
           <div className="flex flex-col gap-3">
             <KitDownload
               title="Download the press kit"
-              detail={`${PRESS_SCREENSHOTS.length} screenshots at 2560 × 1440, the logos, the banner and the launcher art, in one ZIP`}
+              detail={`${PRESS_SCREENSHOTS.length} screenshots (2560 × 1440), logos, banner, and launcher art in one ZIP`}
               href={PRESS_KIT_ZIP}
               mb={KIT_MB}
             />
@@ -327,7 +327,7 @@ export default function PressPage() {
                   </li>
                 ))}
               </ul>
-              <p className="lc-hint m-0 text-[13px]">Use these freely when writing about LibreCorsa. Please keep the logo’s colours as they are.</p>
+              <p className="lc-hint m-0 text-[13px]">Free to use in coverage of LibreCorsa. Please leave the logo colours unchanged.</p>
             </section>
           </div>
         </div>
@@ -335,15 +335,14 @@ export default function PressPage() {
         <div className="grid gap-3 lg:grid-cols-2">
           <div className={`${CARD} flex flex-col gap-4 p-4.5 sm:p-6`}>
             <p className="lc-body m-0 text-[16px] leading-[1.6]">
-              LibreCorsa is a free racing simulator that runs in a web browser, with nothing to install. You drive 15 cars across
-              five classes (2026, 2025 and 2007 open-wheelers, GT3 cars, prototypes, classics and road cars) on 20 circuits and two hill
-              climbs, in the dry or the rain, by day or at night. Work through a career ladder, take on weekly and permanent time
-              trials, race AI drivers, set lap times against players around the world, or race friends online. It plays with a
-              keyboard, a gamepad, a touch screen or a steering wheel with force feedback. I build it alone, and the code is open
-              source.
+              LibreCorsa is a free, open-source racing simulator that runs straight in a browser, with no install needed.
+              Drive 15 cars across five classes (2026, 2025, and 2007 open-wheelers, GT3, prototypes, classics, and road
+              cars) on 20 circuits and two hill climbs, dry or wet, day or night. Progress through Career mode, tackle
+              weekly and permanent time trials, race AI, chase global leaderboards, or join friends online using a
+              keyboard, gamepad, touch screen, or force-feedback wheel. Built by a solo developer.
             </p>
             <p className="lc-hint m-0 text-[13px]">
-              LibreCorsa is an independent fan project. It is not affiliated with Formula 1, the FIA, any team or any circuit.
+              LibreCorsa is an independent fan project, unaffiliated with Formula 1, the FIA, any team, or any circuit.
             </p>
           </div>
 
@@ -376,15 +375,14 @@ export default function PressPage() {
 
       <SiteSection id="launcher-art" title="Launcher art" gap="gap-6">
         <p className={READ}>
-          Adding LibreCorsa to Playnite, Steam, Heroic or Lutris? Here are a cover, a wide cover, a background, a logo and an
-          icon in the sizes those launchers ask for. They’re in the press kit too, and in the desktop app’s art folder,
-          and its Add to Steam button (Settings, Profile and data) puts them in Steam for you. The pictures are rendered in
-          the game: the LC26 prototype in its LibreCorsa livery at RISE Motordrome. The car’s body is the F1 2026
-          concept by{" "}
+          Adding LibreCorsa to Playnite, Steam, Heroic, or Lutris? Download the standard cover, wide cover, hero, logo,
+          and icon below. These files also ship in the press kit and desktop app, and the desktop app’s Add to Steam
+          button (Settings → Profile &amp; data) installs them automatically. Rendered in-game with the LC26 prototype at
+          RISE Motordrome; the bodywork is the F1 2026 concept by{" "}
           <a href="https://qvistdesigns.framer.website/" target="_blank" rel="noopener" className={TEXT_LINK}>
             Qvist Designs
-          </a>
-          , shared under CC BY 4.0, so if you upload these pictures somewhere else, please credit Qvist Designs too.
+          </a>{" "}
+          (CC BY 4.0), so please credit them if you repost these images.
         </p>
         <div className="grid items-start gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]">
           {/* its own box, so the card keeps the cover's height instead of the column beside it */}
@@ -422,13 +420,12 @@ export default function PressPage() {
       <SiteSection id="rise" title="RISE Motordrome" gap="gap-6">
         <div className="grid items-center gap-x-6 gap-y-4 lg:grid-cols-2">
           <p className={READ}>
-            I built the circuit planned for Bugesera, Rwanda from scratch, from its published design and the real ground it
-            sits on: 5.9 km, 17 corners and a 190 m climb beside Lake Kidogo. These are Cycles renders of the same model the
-            game drives on.
+            Built from scratch using the published design and real-world terrain for Bugesera, Rwanda: 5.9 km, 17
+            corners, and a 190 m climb beside Lake Kidogo. These Cycles renders use the exact model you drive in-game.
           </p>
           <KitDownload
             title="Download the RISE Motordrome press kit"
-            detail={`${RISE_RENDERS.length} renders of the circuit with open-wheel and GT3 cars, in one ZIP`}
+            detail={`${RISE_RENDERS.length} renders featuring open-wheel and GT3 cars in one ZIP`}
             href={RISE_PRESS_KIT_ZIP}
             mb={RISE_KIT_MB}
           />
@@ -474,11 +471,11 @@ export default function PressPage() {
 
       <SiteSection id="contact" title="Contact">
         <p className={READ}>
-          For interviews, questions or footage, email me at{" "}
+          For interviews, questions, or footage, email{" "}
           <a href={`mailto:${PRESS_EMAIL}`} translate="no" className={TEXT_LINK}>
             {PRESS_EMAIL}
           </a>
-          . Wrote something about LibreCorsa or made a video? Send me the link and I’ll add it to this page.
+          . Published an article or video about LibreCorsa? Send the link and I’ll feature it here.
         </p>
       </SiteSection>
     </SitePage>

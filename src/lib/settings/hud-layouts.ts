@@ -135,6 +135,15 @@ export function phoneHudDrawn(): boolean {
   return typeof document !== "undefined" && document.documentElement.hasAttribute(PHONE_HUD_ATTR);
 }
 
+/**
+ * Put on <html> while the touch driving controls are up (TouchControls sets it). The HUD's glass drops its backdrop
+ * blur there (`HUD_GLASS_FLAT`): the player is driving by touch, so every blurred plate is the compositor re-blurring
+ * the race behind it every frame for nothing. A coarse pointer covers this by itself on a phone or tablet; the
+ * attribute is what catches the controls forced on (Settings > Controls > Touch: On) on a mouse-driven screen, where a
+ * third-party layout keeps its own look instead of giving way to the Phone HUD.
+ */
+export const TOUCH_DRIVE_ATTR = "data-touch-drive";
+
 /** Whether a layout shows a kind of notice itself (`ownRaceControl`, `ownPit`): always, never, or by the player's switches */
 export type OwnNotices = boolean | ((hud: HudSettings | undefined) => boolean);
 

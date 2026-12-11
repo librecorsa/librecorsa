@@ -4,7 +4,7 @@
  */
 import { commandTransfer, type SimCommand, type SimEvent } from "./sim-protocol";
 import type { SimTransport } from "./sim-host";
-import { createSharedWords, wakeWorker } from "./sim-shared";
+import { createSharedSimMemory, wakeWorker } from "./sim-shared";
 
 export interface WorkerTransport extends SimTransport {
   /** Time for a message to reach the worker and its answer to come back (ms); rejects when the worker fails to start */
@@ -63,22 +63,25 @@ export function startSimWorker(opts: { startTimeoutMs?: number } = {}): WorkerTr
   const timeoutMs = opts.startTimeoutMs ?? SIM_WORKER_START_TIMEOUT_MS;
   startTimer = setTimeout(() => fail(`The simulation worker did not start within ${timeoutMs / 1000} s`), timeoutMs);
   // Before any other message, so the worker has it from its first frame
-  let shared = createSharedWords();
-  if (shared) {
+  let sharedMemory = createSharedSimMemory();
+  if (sharedMemory) {
     try {
-      worker.postMessage({ type: "shared", words: shared } satisfies SimCommand);
+      worker.postMessage({ type: "shared", words: sharedMemory.words, zeroCopy: true } satisfies SimCommand);
     } catch (error) {
       // Isolated, and still the memory could not be shared: messages alone, as on the website
       console.warn("[sim] no shared memory with the worker:", error);
-      shared = null;
+      sharedMemory = null;
     }
   }
-  if (shared) console.info("[sim] the worker shares memory with the page");
+  const shared = sharedMemory?.words ?? null;
+  if (shared) console.info("[sim] the worker shares memory with the page (zero-copy SAB)");
   // Answered as soon as the worker has loaded, whatever the game sends it first (id 0: no one waits on it)
   worker.postMessage({ type: "ping", id: 0 } satisfies SimCommand);
   if (shared) wakeWorker(shared);
   return {
     shared,
+    sharedMemory,
+    zeroCopy: sharedMemory !== null,
     get failed() {
       return failed;
     },
@@ -111,6 +114,15 @@ export function startSimWorker(opts: { startTimeoutMs?: number } = {}): WorkerTr
     dispose: () => {
       if (startTimer !== null) clearTimeout(startTimer);
       startTimer = null;
+      if (failed === null) {
+        try {
+          worker.postMessage({ type: "ffb", op: "emergencyStop" } satisfies SimCommand);
+          worker.postMessage({ type: "ffb", op: "hidDisconnect" } satisfies SimCommand);
+          if (shared) wakeWorker(shared);
+        } catch {
+          // Best-effort flush before termination
+        }
+      }
       worker.terminate();
       listeners.clear();
       waiting.clear();

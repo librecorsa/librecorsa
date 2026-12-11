@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef } from "react";
-import { focusOnHover } from "@/components/menu/useFocusNav";
+import { focusOnHover } from "@/components/menu/focus-hover";
 import { useRowControl, type ControlA11yProps } from "./SettingRow";
 import { cx } from "./styles";
 

@@ -11,7 +11,7 @@ with Track_Centreline, Track_Start and Track_PitLane and the circuit's scenery, 
 The source folder is the mod's venue folder (GameData/Locations/<venue>/): the layout's own folder in it holds the
 scene (<layout>.scn), the waypoints (<layout>.aiw) and the loose GMT meshes and textures. The venue's .mas archives
 are not read: a mod built for release carries the same files loose (Valencia's are byte for byte the same), and the
-sky they add is the game's own here.
+sky they add is the game's own here. One that ships only its archive is unpacked first (unpack_rf1_mas.py).
 
 What the files hold, as read here (every offset inside a GMT counts from its byte 4):
 - the scene: `Instance=<name> { MeshFile=<gmt> CollTarget=… HATTarget=… Render=… }`. HATTarget meshes are what the
@@ -66,7 +66,137 @@ VALENCIA_ROLES = [
     ('paint', r''),                                  # anything else lying on a HATTarget mesh: paint and decals
 ]
 
+DAYTONA_ROLES = [
+    # the caution and start lights' lit lenses, drawn only when they are on
+    ('skip', r'^(RD|GRN|GREEN|YELLOW|YLO|CAUTIONLIGHT)GLOW\d*$'),
+    ('pit', r'^PIT_CONC$|^PITLANE_CONC'),
+    ('kerb', r'^KERB_SAW|^CURB\d|^DAYKERB|^RMBL'),
+    # the oval's banked tarmac and its patches, the infield course's asphalt
+    ('road', r'^ROAD_TARMAC|^ROAD_LIGHT$|^ROAD1$|^ROAD_ROUGH$'),
+    # the paddock's roads and car parks, the bistro's brick and paving
+    ('runoff', r'^ROADINFIELD$|^REDBRICK$|^PAVING$'),
+    ('grass', r'GRASS'),
+    ('gravel', r'SAND|GRAVEL'),
+    ('paint', r''),
+]
+
 RF1_TRACKS = {
+    'daytona': {
+        'folder': 'Daytona',
+        'layout': 'Daytona',
+        'roles': DAYTONA_ROLES,
+        # the AI's pit path leaves the lap from the outside wall on the tri-oval and crosses the racing surface to the
+        # pit lane: the faces within the lap's own road stay road (on_pit_lane)
+        'pitOffLapRoad': True,
+        # the oval's tarmac runs on past the course (the apron below the banking, the oval's own Turns 1 and 2 and
+        # its straight past the Bus Stop) and the infield's light and orange paving lies beside it: faces of those
+        # maps outside the lap's own road (the waypoints' widths) are paved run-off, not road (off_lap_runoff)
+        'offLapRunoff': r'^ROAD_TARMAC|^ROAD_LIGHT$',
+        'settings': {
+            'name': 'Daytona International Speedway',
+            'layout': 'Road course',
+            'country': 'United States',
+            'city': 'Daytona Beach',
+            'type': 'permanent',
+            'baseAltitudeM': 3,
+            'pitboxes': 20,
+            'description': "Daytona International Speedway's road course: the infield's hairpins, back onto the "
+                           "banking for the long back straight and its Bus Stop chicane, then round the 31° banking "
+                           "of Turns 3 and 4 and the tri-oval to the line.",
+            'credit': {
+                'title': 'Daytona',
+                'author': 'joaozinfilipin373',
+                'url': 'https://www.overtake.gg/downloads/daytona.81385/',
+                'short': None,
+                'license': 'Used with permission',
+                'licenseUrl': 'https://www.overtake.gg/downloads/daytona.81385/',
+            },
+            # the physics surfaces from rows 1 m apart, heights curved through the 5 m samples (build_track.upsample_rows),
+            # the road's own from the mod's road (below)
+            'colliderRowsPerSample': 5,
+            # the oval's turns are banked 31° (the tri-oval 18°): the road's crossfall may rise 0.7 m a metre (35°)
+            # instead of 0.27
+            'maxCrossfall': 0.7,
+            # and the road is two planes there, the flat apron below the banking: the profile keeps up to 1.5 m of
+            # departure from one fitted plane instead of 4 cm
+            'roadResidualM': 1.5,
+            # the outside wall stands square to the banking, leaning in over the road with it (raycast_walls_3d)
+            'bankedWalls': True,
+            # the profile's fixed points cut the creases between the apron, the transition strip and the banking by
+            # up to 26 cm: the road's rows take the mod's own road heights, points on the creases (follow_mod_road_rows)
+            'modRoadSurface': 'rows',
+            # and smoothed along the lap: the banking's flat triangles turn its slope every metre or two, a buzz at
+            # 270 km/h, and its dips and waves over 10-30 m are bumps there; held within 2 cm, the corners where
+            # that bound holds it rounded over 3 m (smooth_along_lap)
+            'modRoadSmooth': {'facetM': 1.5, 'waveM': 12.0, 'toleranceM': 0.02, 'roundM': 3.0},
+            # the road's edge on the banking is the apron's crease: the run-off is the apron's own heights from it
+            # (the banking's plane carried on past it dug a ditch 0.4 m deep)
+            'scanRunoff': True,
+            # the infield's other roads join the course before Turn 6 (and beside it): the width across them is
+            # not the road's (build_blender_track.model_sources)
+            'sideRoadWidths': True,
+            # past the International Horseshoe a side road merges into the course from the left, a yellow kerb
+            # (the gore) between them: drivers run out over the gore onto it, so the lap's left edge there is the
+            # side road's far edge (paving_edges); the side road further off stays run-off
+            'pavingEdges': [{'from': 1020, 'to': 1100, 'side': 'left'}],
+            # the infield's side roads and the loops the road course doesn't use are the course's road map off the
+            # lap: paved run-off, not the grass the bands called them (ground_kinds)
+            'pavedOffLap': True,
+            # and the ground the bands don't reach (inside the Horseshoe's inner loop, 23-40 m out) is the mod's own
+            # (fill_ground)
+            'fillGround': 35.0,
+        },
+    },
+    'daytona_oval': {
+        'folder': 'Daytona',
+        'layout': 'DaytonaOval',
+        'roles': DAYTONA_ROLES,
+        # the AI's pit path leaves the lap in Turn 4 and crosses the banking to the apron (on_pit_lane)
+        'pitOffLapRoad': True,
+        # the lap is the banking, the tri-oval and the back straight: every road map off it is paved run-off (the
+        # apron below the banking, the road course's infield roads, the Horseshoe and the Bus Stop) (off_lap_runoff)
+        'offLapRunoff': r'^ROAD_TARMAC|^ROAD_LIGHT$|^ROAD1$|^ROAD_ROUGH$',
+        'settings': {
+            'name': 'Daytona International Speedway',
+            'layout': 'Oval',
+            'country': 'United States',
+            'city': 'Daytona Beach',
+            'type': 'oval',
+            'baseAltitudeM': 3,
+            'pitboxes': 20,
+            'description': "Daytona International Speedway's tri-oval: the 31° banking of Turns 1 and 2, the long back "
+                           "straight, the banking of Turns 3 and 4 and the 18° tri-oval past the pits to the line.",
+            'credit': {
+                'title': 'Daytona',
+                'author': 'joaozinfilipin373',
+                'url': 'https://www.overtake.gg/downloads/daytona.81385/',
+                'short': None,
+                'license': 'Used with permission',
+                'licenseUrl': 'https://www.overtake.gg/downloads/daytona.81385/',
+            },
+            # the lap's inside edge is the double yellow line round the oval (drawn, not driven: YELLOWLINE), the line
+            # itself track: a car with all four wheels below it, on the apron, is off. The AIW's widths put the edge
+            # from 0.4 m below the line to 1.5 m above it (port_ac_track.edge_lines)
+            'edgeLines': [{'material': '^YELLOWLINE$', 'side': 'left'}],
+            # Turns 1 and 2 are one banked bend, as are Turns 3 and 4: each split where it has turned half its angle
+            # (the tri-oval's dogleg, R 500-900 m, is no turn)
+            'turnSplitAtM': [1080.0, 2930.0],
+            # the road course's switches, for the same banking (see 'daytona')
+            'colliderRowsPerSample': 5,
+            'maxCrossfall': 0.7,
+            'roadResidualM': 1.5,
+            'bankedWalls': True,
+            'modRoadSurface': 'rows',
+            'modRoadSmooth': {'facetM': 1.5, 'waveM': 12.0, 'toleranceM': 0.02, 'roundM': 3.0},
+            'scanRunoff': True,
+            'pavedOffLap': True,
+            'fillGround': 35.0,
+            # the Bus Stop's rumble strips beside the back straight are the road course's: off the oval's lap they are
+            # paved run-off, not kerb (build_ac_kerb_mesh), and the oval has no kerbs of its own (corner kerbs)
+            'scanKerbs': False,
+            'cornerKerbs': False,
+        },
+    },
     'valencia': {
         'folder': 'ValenciaF1',
         'layout': '2025',
@@ -95,8 +225,9 @@ RF1_TRACKS = {
     },
 }
 
-# A wall face: this steep (|normal y| below), its foot at most this high over the driven ground near it, and that
-# ground this close (m); higher or further faces (bridge decks and sides, buildings beyond the walls) are scenery
+# A wall face: this steep (|normal · the ground's normal| below), its foot at most this high over the driven ground
+# near it, and that ground this close (m); higher or further faces (bridge decks and sides, buildings beyond the
+# walls) are scenery
 WALL_MAX_NY = 0.55
 WALL_FOOT_M = 1.0
 WALL_NEAR_M = 40.0
@@ -120,6 +251,7 @@ PIT_SMOOTH_WAYPOINTS = 1.5
 FLAT_MAX_PX = 16
 FLAT_MAX_STD = 3.0
 TEX_EXTS = ('.dds', '.png', '.tga', '.jpg', '.jpeg', '.bmp')
+PRINTABLE = re.compile(r'^[\x20-\x7e]+$')
 
 
 def log(*a):
@@ -457,9 +589,22 @@ def build(tid, src, out_dir):
         log(f'  meshes the folder lacks (left out): {", ".join(sorted(set(missing_mesh)))}')
 
     def diffuse(m):
-        return m['textures'][0] if m['textures'] else ''
+        """The material's diffuse map: its first texture, or the first of its others the folder has when the folder
+        lacks that one (Daytona's fences name the base game's FNCEA first, then their own OVAL_FENCE); '' for none.
+        None for a material misread: the animated materials of lights (flags 0x689…) are longer records than this
+        reader knows, and the materials after them in that GMT come out as noise"""
+        names = m['textures']
+        if not names:
+            return ''
+        if not PRINTABLE.match(names[0]):
+            return None
+        if tex.path(names[0]) is None:
+            for t in names[1:]:
+                if PRINTABLE.match(t) and tex.path(t) is not None:
+                    return t
+        return names[0]
 
-    # the driven ground: drivable faces of HATTarget meshes, their centroids for the walls' ground heights
+    # the driven ground: drivable faces of HATTarget meshes, their centroids and normals for the walls' ground
     drive_tris, road_tris = [], []
     for it, m, g in parts:
         role = role_of(diffuse(m), roles) if diffuse(m) else 'paint'
@@ -474,6 +619,8 @@ def build(tid, src, out_dir):
     road_tris = np.concatenate(road_tris)
     ground = cKDTree(drive_tris.mean(1)[:, [0, 2]])
     ground_y = drive_tris.mean(1)[:, 1]
+    ground_n = np.cross(drive_tris[:, 1] - drive_tris[:, 0], drive_tris[:, 2] - drive_tris[:, 0])
+    ground_n /= np.maximum(np.linalg.norm(ground_n, axis=1, keepdims=True), 1e-12)
     rc = road_tris.mean(1)[:, [0, 2]]
     road_tree = cKDTree(rc)
 
@@ -515,15 +662,43 @@ def build(tid, src, out_dir):
     lap_tree = dense(C, True)
     pit_tree = dense(PP, False) if PP is not None else None
 
+    # the lap's own road, half its waypoints' widths either side of its middle (settings pitOffLapRoad, offLapRunoff)
+    lap_half = np.array([(wps[i]['width'][0] + wps[i]['width'][1]) / 2.0 for i in lap])
+    lap_wp_tree = cKDTree(C[:, [0, 2]])
+
     def on_pit_lane(T):
         """Faces of the road's own texture that pave the pit lane: clearly nearer its path than the lap's middle
-        (the mod draws most of its pit lane with the racing surface's map)"""
+        (the mod draws most of its pit lane with the racing surface's map). With pitOffLapRoad, not the faces within
+        the lap's own road: a pit path that leaves the lap from the far side of the road crosses it"""
         if pit_tree is None:
             return np.zeros(len(T), bool)
         c = T.mean(1)[:, [0, 2]]
         d_pit, _ = pit_tree.query(c)
         d_lap, _ = lap_tree.query(c)
-        return (d_pit < PIT_HALF_M) & (d_pit < d_lap - PIT_MARGIN_M)
+        pit = (d_pit < PIT_HALF_M) & (d_pit < d_lap - PIT_MARGIN_M)
+        if cfg.get('pitOffLapRoad'):
+            pit &= ~on_lap_road(c)
+        return pit
+
+    def on_lap_road(c):
+        """Points (x, z) within the lap's own road: half its nearest waypoint's widths from its middle"""
+        d_lap, _ = lap_tree.query(c)
+        _, k = lap_wp_tree.query(c)
+        return d_lap < lap_half[k]
+
+    off_lap_rx = re.compile(cfg['offLapRunoff']) if cfg.get('offLapRunoff') else None
+    off_lap = {}
+
+    def off_lap_runoff(name, T):
+        """settings offLapRunoff (a regex of map names): faces of those maps outside the lap's own road are paved
+        run-off. An oval's tarmac goes on past a road course that uses part of it (the flat apron below the banking
+        is the same map as the banking), and the road built from it took in the apron: the racing line ran there"""
+        if off_lap_rx is None or not off_lap_rx.search(os.path.splitext(name)[0].upper()):
+            return np.zeros(len(T), bool)
+        out = ~on_lap_road(T.mean(1)[:, [0, 2]])
+        if out.any():
+            off_lap[name] = off_lap.get(name, 0) + int(out.sum())
+        return out
 
     # meshes by (role, texture key): faces gathered then written once each
     buckets = {}
@@ -547,8 +722,12 @@ def build(tid, src, out_dir):
         b['parts'].append((g['pos'][used], g['nrm'][used], g['uv'][used], g['col'][used], remap[idx]))
         stats[role] = stats.get(role, 0) + int(sel.sum())
 
+    misread = 0
     for it, m, g in parts:
         d = diffuse(m)
+        if d is None:
+            misread += len(g['idx'])
+            continue
         role = role_of(d, roles) if d else 'paint'
         if role == 'skip':
             continue
@@ -563,6 +742,9 @@ def build(tid, src, out_dir):
                 pit_sel = sel & on_pit_lane(g['pos'][g['idx']])
                 add('pit', m, g, pit_sel)
                 sel &= ~pit_sel
+                run_sel = sel & off_lap_runoff(d, g['pos'][g['idx']])
+                add('runoff', m, g, run_sel)
+                sel &= ~run_sel
             add(role, m, g, sel)
             rest &= ~(sel | (keep & flat & (n[:, 1] > 0)))
         # walls: what the car hits (a drivable mesh's own sides are kerb and paving edges; signs that fall over are not)
@@ -570,7 +752,10 @@ def build(tid, src, out_dir):
             T = g['pos'][g['idx']]
             foot = T[:, :, 1].min(1)
             dist, k = ground.query(T.mean(1)[:, [0, 2]])
-            wall = rest & (np.abs(n[:, 1]) < WALL_MAX_NY) & (dist < WALL_NEAR_M) & (foot < ground_y[k] + WALL_FOOT_M) \
+            # steep against the ground it stands on: a barrier at the top of a banking leans with it (Daytona's 31°
+            # turns, |normal y| 0.58), and on level ground this is |normal y|
+            steep = np.abs(np.einsum('ij,ij->i', n, ground_n[k])) < WALL_MAX_NY
+            wall = rest & steep & (dist < WALL_NEAR_M) & (foot < ground_y[k] + WALL_FOOT_M) \
                 & (np.ptp(T[:, :, 1], axis=1) > WALL_MIN_HEIGHT_M)
             add('wall', m, g, wall)
             rest &= ~wall
@@ -585,6 +770,11 @@ def build(tid, src, out_dir):
         add('paint' if it['hat'] else 'scenery', m, g, rest)
     if missing_tex:
         log(f'  textures the folder lacks (drawn grey): {missing_tex}')
+    if misread:
+        log(f'  faces of materials misread (left out): {misread}')
+    if off_lap:
+        log('  road faces outside the lap\'s own road, made run-off (offLapRunoff): '
+            + ', '.join(f'{k} {v}' for k, v in sorted(off_lap.items())))
     log('  faces: ' + ', '.join(f'{k} {v}' for k, v in sorted(stats.items())))
 
     glb = GlbOut()
@@ -638,7 +828,7 @@ def build(tid, src, out_dir):
     line_tex = cfg.get('startLineTexture')
     if line_tex:
         pts = [g['pos'][np.unique(g['idx'])] for it, m, g in parts
-               if it['hat'] and os.path.splitext(diffuse(m))[0].upper() == line_tex]
+               if it['hat'] and os.path.splitext(diffuse(m) or '')[0].upper() == line_tex]
         if pts:
             start = np.concatenate(pts).mean(0)
     k = int(np.argmin(np.linalg.norm(C[:, [0, 2]] - start[[0, 2]], axis=1)))

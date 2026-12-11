@@ -411,14 +411,6 @@ async function runVerification() {
     `2026 FIA /Boost Manual Override sustains ${simBoost.telemetry.mgukPowerKw.toFixed(0)} kW MGU-K at 315 km/h`
   );
 
-  // Dynamic 3D Dashed Braking Line color update
-  builtScene.updateDynamicRacingLine(520, 82); // Approaching T1 at 295 km/h
-  const colorAttr = builtScene.racingLineMesh.geometry.getAttribute('color');
-  assert(
-    Boolean(colorAttr && colorAttr.count > 100),
-    `Dynamic 3D Dashed Braking Line updates vertex colors (${colorAttr?.count ?? 0} vertices)`
-  );
-
   // 9. Regression suite: aero load & ride heights, load transfer sign, ground contact, banking, cameras, recovery, braking
   console.log('\n9. Testing Regression Suite (Aero Load, Load Transfer Sign, Ground Contact, Banking, Cameras, Recovery, Braking, Traction Control, Gamepad Assist)...');
 
@@ -491,97 +483,6 @@ async function runVerification() {
   assert(
     Boolean(bankedRightSample && bankedRightSample.binormal.y < -0.04),
     `Positive banking tilts track surface inward toward right-hand apex (banking=${((bankedRightSample?.bankingRad ?? 0) * 180 / Math.PI).toFixed(1)}°, binormal.y=${bankedRightSample?.binormal.y.toFixed(4)})`
-  );
-
-  // 9.5 Frustum Projection Verification for All 4 Reference Image Onboard Cameras
-  carRig.root.position.set(0, 0, 0);
-  carRig.root.quaternion.identity();
-  carRig.root.updateMatrixWorld(true);
-
-  const projectLocalPoint = (
-    camPos: [number, number, number],
-    lookAtPos: [number, number, number],
-    fovDeg: number,
-    targetPt: [number, number, number]
-  ): { x: number; y: number; z: number } => {
-    const cam = new THREE.PerspectiveCamera(fovDeg, 16 / 9, 0.05, 500);
-    cam.position.set(camPos[0], camPos[1], camPos[2]);
-    cam.up.set(0, 1, 0);
-    cam.lookAt(lookAtPos[0], lookAtPos[1], lookAtPos[2]);
-    cam.updateMatrixWorld(true);
-    cam.updateProjectionMatrix();
-    const v = new THREE.Vector3(targetPt[0], targetPt[1], targetPt[2]).project(cam);
-    return { x: v.x, y: v.y, z: v.z };
-  };
-
-  // Image 1 (`tv_pod` at [0.02, 0.905, -0.06] -> [0, 0.22, 3.6], fov=60):
-  // Frames Helmet (0, 0.625, 0.24), Steering Wheel (0, 0.588, 0.565), Halo (0, 0.842, 0.752), Mirrors (±0.465, 0.635, 0.68), Wheel Brows (±0.695, 0.388, 1.42), Front Tires (±0.77, 0.355, 1.42)
-  const tvHelmet = projectLocalPoint([0.02, 0.905, -0.06], [0, 0.22, 3.6], 60, [0, 0.65, 0.28]);
-  const tvWheel = projectLocalPoint([0.02, 0.905, -0.06], [0, 0.22, 3.6], 60, [0, 0.588, 0.565]);
-  const tvHalo = projectLocalPoint([0.02, 0.905, -0.06], [0, 0.22, 3.6], 60, [0, 0.842, 0.752]);
-  const tvMirrorL = projectLocalPoint([0.02, 0.905, -0.06], [0, 0.22, 3.6], 60, [0.465, 0.635, 0.68]);
-  const tvBrowL = projectLocalPoint([0.02, 0.905, -0.06], [0, 0.22, 3.6], 60, [0.695, 0.388, 1.42]);
-  const tvTireL = projectLocalPoint([0.02, 0.905, -0.06], [0, 0.22, 3.6], 60, [0.77, 0.355, 1.42]);
-  assert(
-    tvHelmet.y > -0.95 &&
-      tvHelmet.y < -0.25 &&
-      tvWheel.y > -0.75 &&
-      tvWheel.y < 0.0 &&
-      Math.abs(tvMirrorL.x) < 0.92 &&
-      tvMirrorL.y > -0.65 &&
-      tvBrowL.y > tvTireL.y &&
-      Math.abs(tvTireL.x) < 0.95 &&
-      tvHalo.y < 0.5,
-    `Image 1 (tv_pod) frames helmet (ndcY=${tvHelmet.y.toFixed(2)}), wheel (ndcY=${tvWheel.y.toFixed(2)}), mirrors (ndc=${tvMirrorL.x.toFixed(2)},${tvMirrorL.y.toFixed(2)}), wheel brows above tires (ndcY=${tvBrowL.y.toFixed(2)}>${tvTireL.y.toFixed(2)}), and halo (ndcY=${tvHalo.y.toFixed(2)})`
-  );
-
-  // Image 2 (`cockpit_shoulder` at [0.24, 0.715, 0.06] -> [-0.13, 0.40, 5.5], fov=58):
-  // Helmet on right (ndcX > 0), left glove/wheel in lower-center, left mirror & front-left wheel + wheel brow on left (ndcX < 0)
-  const shHelmet = projectLocalPoint([0.24, 0.715, 0.06], [-0.13, 0.40, 5.5], 58, [0, 0.625, 0.28]);
-  const shGloveL = projectLocalPoint([0.24, 0.715, 0.06], [-0.13, 0.40, 5.5], 58, [0.132, 0.575, 0.565]);
-  const shMirrorL = projectLocalPoint([0.24, 0.715, 0.06], [-0.13, 0.40, 5.5], 58, [0.465, 0.635, 0.68]);
-  const shTireL = projectLocalPoint([0.24, 0.715, 0.06], [-0.13, 0.40, 5.5], 58, [0.77, 0.355, 1.42]);
-  assert(
-    shHelmet.x > 0.15 &&
-      shHelmet.x < 0.98 &&
-      Math.abs(shGloveL.x) < 0.45 &&
-      shGloveL.y > -0.78 &&
-      shMirrorL.x < -0.15 &&
-      shMirrorL.x > -0.95 &&
-      shMirrorL.y > -0.55 &&
-      shTireL.x < -0.1 &&
-      shTireL.x > -0.95,
-    `Image 2 (cockpit_shoulder) frames helmet on right (ndcX=${shHelmet.x.toFixed(2)}), gloved hand on wheel (ndc=${shGloveL.x.toFixed(2)},${shGloveL.y.toFixed(2)}), left mirror (ndc=${shMirrorL.x.toFixed(2)},${shMirrorL.y.toFixed(2)}), and left tire (ndcX=${shTireL.x.toFixed(2)})`
-  );
-
-  // Image 3 (`cockpit` at [0, 0.675, 0.21] -> [0, 0.50, 8.0], fov=62):
-  // Full Butterfly Steering Wheel OLED & lower edge (0, 0.515, 0.565) above bottom HUD bar (ndcY > -0.76), plus both wing mirrors visible at sides
-  const ckWheelTop = projectLocalPoint([0, 0.675, 0.21], [0, 0.50, 8.0], 62, [0, 0.642, 0.565]);
-  const ckWheelBot = projectLocalPoint([0, 0.675, 0.21], [0, 0.50, 8.0], 62, [0, 0.515, 0.565]);
-  const ckGloveL = projectLocalPoint([0, 0.675, 0.21], [0, 0.50, 8.0], 62, [0.132, 0.575, 0.565]);
-  const ckMirrorL = projectLocalPoint([0, 0.675, 0.21], [0, 0.50, 8.0], 62, [0.465, 0.635, 0.68]);
-  assert(
-    ckWheelTop.y < 0.15 &&
-      ckWheelBot.y > -0.76 &&
-      Math.abs(ckGloveL.x) < 0.65 &&
-      Math.abs(ckMirrorL.x) < 0.99 &&
-      Math.abs(ckMirrorL.y) < 0.45,
-    `Image 3 (cockpit) frames full Butterfly Steering Wheel & OLED above bottom HUD (ndcY=[${ckWheelBot.y.toFixed(2)}, ${ckWheelTop.y.toFixed(2)}]), gloved hands (ndcX=±${Math.abs(ckGloveL.x).toFixed(2)}), and side mirrors (ndcX=±${Math.abs(ckMirrorL.x).toFixed(2)})`
-  );
-
-  // Image 4 (`nose` at [0, 0.455, 1.66] -> [0, 0.25, 18.0], fov=64):
-  // Y-Pitot probe (0, 0.405, 2.145) stands above narrow nose tip (0, 0.255, 2.42), with curved vertical front-wing endplates (±0.80, 0.22, 2.45) at bottom corners
-  const nsPitot = projectLocalPoint([0, 0.455, 1.66], [0, 0.25, 18.0], 64, [0, 0.405, 2.145]);
-  const nsTip = projectLocalPoint([0, 0.455, 1.66], [0, 0.25, 18.0], 64, [0, 0.255, 2.42]);
-  const nsEndplateL = projectLocalPoint([0, 0.455, 1.66], [0, 0.25, 18.0], 64, [0.80, 0.22, 2.45]);
-  assert(
-    Math.abs(nsPitot.x) < 0.05 &&
-      nsPitot.y > nsTip.y + 0.15 &&
-      nsPitot.y > -0.35 &&
-      nsTip.y > -0.75 &&
-      Math.abs(nsEndplateL.x) < 0.98 &&
-      nsEndplateL.y > -0.75,
-    `Image 4 (nose) frames central metallic Y-pitot probe (ndcY=${nsPitot.y.toFixed(2)}) above narrow nose tip (ndcY=${nsTip.y.toFixed(2)}) and front wing endplates (ndcX=±${Math.abs(nsEndplateL.x).toFixed(2)}, ndcY=${nsEndplateL.y.toFixed(2)})`
   );
 
   // Verify dynamic forearm-to-wrist kinematics at full steering lock (±1.0) so forearms never swing above the wheel

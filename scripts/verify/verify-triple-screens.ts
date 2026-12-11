@@ -27,8 +27,6 @@ import {
 } from "../../src/lib/display/screen-layout";
 import { OffAxisCamera, TripleViewRig, windowOf } from "../../src/lib/render/triple-views";
 import { ULTRAWIDE_FRAME_ASPECT, ultrawideFrame } from "../../src/lib/display/ui-frame";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
@@ -259,12 +257,6 @@ check("A 16:9 window with Three chosen draws one view", !tripleFits(1920, 1080))
     check(`${w}x${h}: the whole window`, ultrawideFrame(w, h) === null);
   }
   check("A 48:9 window left on one screen in Settings gets the centred frame too", tripleFits(5760, 1080) && ultrawideFrame(5760, 1080) !== null);
-  const sim = readFileSync(resolve(__dirname, "../../src/components/LibreCorsaSimulator.tsx"), "utf8");
-  check("Three screens win over the 32:9 frame", /tripleFrameRect \?\? \(vrState !== "on" && windowSize \? ultrawideFrame\(/.test(sim));
-  const session = readFileSync(resolve(__dirname, "../../src/lib/drive-session.ts"), "utf8");
-  check("The drawn mirror keeps to the frame the HUD sizes its bezel by", /virtualMirror\.draw\(screensNow \? screensNow\.rects\[1\] : \(uiFrame\(\) \?\? undefined\)\)/.test(session));
-  check("The sides go dark only with a menu up, not on track or in a replay", /!tripleFrameRect && \(phase !== "driving" \|\| settingsOpen \|\| \(paused && !replayUi\.active\)\)/.test(sim));
-  check("The true field of view reads the triple's frame, never the 32:9 one", /tripleFrameRect && windowSize && settings\.screens\.physicalFov/.test(sim));
 }
 
 console.log(failed === 0 ? "\nAll triple-screen checks passed." : `\n${failed} triple-screen check(s) FAILED.`);

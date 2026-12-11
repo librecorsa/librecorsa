@@ -76,6 +76,7 @@ import { onFinalLap } from "./game-style-parts";
 import palette from "./blocks.module.css";
 import { usePitGap } from "../pit-clock";
 
+import { raceClockText } from "@/components/hud/race-clock";
 /** The corner groups' distance from the screen edge (the game's other layouts use the same) */
 const EDGE = "clamp(14px,2.2cqw,24px)";
 /** The touch controls' pause and camera buttons reach this far down the top-left */
@@ -380,8 +381,9 @@ const SessionBlocks: React.FC<{ t: CarTelemetry }> = ({ t }) => {
         {pad2(lap)}
         {race?.totalLaps ? <span className="text-[18px]">/{pad2(race.totalLaps)}</span> : null}
       </SessionBlock>
-      <SessionBlock label={race ? w.race : sessionWord(t)} className="hidden min-w-[164px] xl:flex">
-        {hms(clock)}
+      {/* (a timed race: the time left, shown on more screens: it stands for the race's length) */}
+      <SessionBlock label={race ? w.race : sessionWord(t)} className={`hidden min-w-[164px] ${raceClockText(race) !== null ? "md:flex" : "xl:flex"}`}>
+        {raceClockText(race) ?? hms(clock)}
       </SessionBlock>
     </div>
   );

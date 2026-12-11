@@ -8,7 +8,7 @@ import { CONTACT_EMAIL, REPO_URL, SITE_NAME } from "@/lib/site";
 // the desktop app's own requests (launcher/update.go, launcher/toolchain.go).
 // Change this page in the same commit as anything that changes what is stored or sent.
 const DESCRIPTION = "What LibreCorsa keeps in your browser, what it sends online and when, and how to have it removed.";
-const UPDATED = "5 December 2026";
+const UPDATED = "9 December 2026";
 
 export const metadata: Metadata = {
   title: "Privacy",
@@ -87,16 +87,20 @@ export default function PrivacyPage() {
             <span className={B}>Usage totals.</span> When a stretch of driving ends, the game reports the circuit, the
             car, the mode, the minutes driven and how many laps you completed. The site adds them to that day’s totals,
             by country, and the lap boards show the laps as each circuit’s total. It also
-            says what you drove with (keyboard, controller, wheel or touch screen), on what (desktop, tablet or phone),
-            whether the track was wet, which assists were on and which version of the game you had, and how the game
-            ran, in wide bands: WebGL or WebGPU, the graphics preset, the frame rate (for example 60 to 90 frames a
-            second), how often it hitched or stuttered, whether something held it at 30 frames a second (your own
-            frame-rate cap, or the browser or system, such as a battery saver), and who made the graphics chip (such as
-            Apple, NVIDIA or Intel, never the model). It also lists what the pause menu was used for in that stretch, by
-            name only (for example “restart”, “garage tab” or “mirror changed”): whether each was used, not how often,
-            when or what it was set to. Each of these is counted on its own, never combined with the circuit or country.
-            The one exception: the frame-rate band is also counted together with the kind of screen (for example “phone,
-            30 to 45 frames a second”). Nothing else is combined.
+            says what you drove with (keyboard, controller, wheel or touch screen), on what (desktop, tablet, phone or
+            standalone VR headset), whether the track was wet, which assists were on, which app channel and browser
+            engine you used (for example desktop app, browser tab, Chromium or Safari) and which version of the game you
+            had, plus how the game ran, in wide bands: WebGL or WebGPU, the graphics preset, whether Automatic quality
+            stepped down or hit its floor, the frame rate (for example 60 to 90 frames a second), how often it hitched
+            or stuttered, whether something held the frame rate (your own frame-rate cap, or the browser or system at 30
+            frames a second, such as a battery saver), Chromium’s coarse CPU thermal pressure state, whether the session
+            recovered from an out-of-memory track load or graphics reset, coarse memory and CPU core bands (never exact
+            numbers), and who made the graphics chip (such as Apple, NVIDIA or Intel, never the model). It also lists
+            what the pause menu was used for in that stretch, by name only (for example “restart”, “garage tab” or
+            “mirror changed”): whether each was used, not how often, when or what it was set to. Each of these is
+            counted on its own, never combined with the circuit or country. The two exceptions: the frame-rate band is
+            also counted together with the kind of screen (for example “phone, 30 to 45 frames a second”) and with the
+            graphics preset (for example “high, 60 to 90 frames a second”). Nothing else is combined.
             The report carries no name, key or id, and it can’t be tied to you or to your other sessions. You can
             switch this off at any time under Settings, Profile and data, Data (“Share anonymous usage stats”). Besides
             each circuit’s laps, the

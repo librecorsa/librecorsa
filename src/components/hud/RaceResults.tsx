@@ -15,6 +15,7 @@ import { dnfReasonLabel, formatLapTime, playerFinishState } from "./hud-format";
 import { placesGained, type RaceRecord } from "@/lib/sim/race-history";
 import { countdownLabel, nextRaceSlot } from "@/lib/net/race-schedule";
 import { ReportDriverDialog, type ReportProps } from "./ReportDriverDialog";
+import { ResultsExportDialog, type ResultsExporter } from "./ResultsExportDialog";
 import { SupportCard, type SupportCardOffer } from "@/components/support/SupportCard";
 import { TRACKS } from "@/lib/track-registry";
 
@@ -78,6 +79,8 @@ interface RaceResultsProps {
   nextRace?: NextRaceProps;
   /** An online race: report another driver (ReportDriverDialog) */
   report?: ReportProps;
+  /** An online race: export its results for a league (ResultsExportDialog) */
+  exportResults?: ResultsExporter;
   /** The support card (support-card.ts), above the buttons: a race finished at the flag, every car classified */
   support?: SupportCardOffer | null;
 }
@@ -90,6 +93,7 @@ function sameRaceResults(a: RaceResultsProps, b: RaceResultsProps): boolean {
     a.history !== b.history ||
     a.nextRace !== b.nextRace ||
     a.report !== b.report ||
+    a.exportResults !== b.exportResults ||
     a.support !== b.support ||
     a.onClose !== b.onClose ||
     a.onRestart !== b.onRestart ||
@@ -128,8 +132,9 @@ function sameRaceResults(a: RaceResultsProps, b: RaceResultsProps): boolean {
   return true;
 }
 
-const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose, onRestart, onWatchReplay, onBackToLobby, backLabel, trackLimitStrikes = 0, history, nextRace, report, support }) => {
+const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose, onRestart, onWatchReplay, onBackToLobby, backLabel, trackLimitStrikes = 0, history, nextRace, report, exportResults, support }) => {
   const [reporting, setReporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const reportDrivers = useMemo(() => (race.results ?? []).filter((r) => !r.isPlayer).map((r) => ({ code: r.driverCode, name: r.name })), [race.results]);
   const tx = useTranslations("hud.raceResults");
   const results = race.results;
@@ -381,6 +386,11 @@ const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose,
             }
           />
           <div className="flex flex-wrap justify-end gap-2">
+            {exportResults && results && results.length > 0 ? (
+              <Button variant="ghost" icon={<Icon name="download" />} onClick={() => setExporting(true)}>
+                {tx("export.open")}
+              </Button>
+            ) : null}
             {report && reportDrivers.length > 0 ? (
               <Button variant="ghost" icon={<Icon name="report" />} onClick={() => setReporting(true)}>
                 {tx("report.open")}
@@ -421,6 +431,7 @@ const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose,
         </div>
       </div>
       {report ? <ReportDriverDialog open={reporting} onClose={() => setReporting(false)} drivers={reportDrivers} report={report} /> : null}
+      {exportResults ? <ResultsExportDialog open={exporting} onClose={() => setExporting(false)} exporter={exportResults} /> : null}
     </div>
   );
 };

@@ -16,6 +16,7 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { isVehicleClassId, VEHICLE_CLASS_OF, type VehicleClassId } from '../../src/lib/cars/vehicle-class';
 import { VEHICLE_MODELS } from '../../src/lib/cars/vehicle-models';
 import { MOD_PHYSICS_FORMAT, modSimProfile } from '../../src/lib/mods/mod-physics';
 import {
@@ -27,7 +28,13 @@ import {
   type ElectricDriveData,
   type ElectricDriveMode,
   type TurboData,
+  carCompoundSlots,
+  compoundData,
+  compoundForSlot,
 } from '../../src/lib/sim/f12026-car/F12026CarConfig';
+import { createTyreRuntime } from '../../src/lib/sim/f12026-car/VehiclePhysics';
+import { TC_LEVEL_PEAK_SHARE, tcLevelsForPeak, tcOneShare } from '../../src/lib/sim/tc-levels';
+import { ABS_LEVEL_PEAK_SHARE } from '../../src/lib/sim/abs-levels';
 import { createLc26ProfileCarModel } from '../../src/lib/sim/speed-profile';
 import type { CarSimProfile } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { acLagSeconds, AC_PHYSICS_HZ } from '../../src/lib/sim/ac-physics-rate';
@@ -181,6 +188,13 @@ class Mapper {
 
   /** Set where the car drives on its own engine: the data the launch rpm is read from (`launchRpmFor`) */
   launchFrom?: string;
+
+  /**
+   * The driver aids its data gives it, read once its tyres are built (`aidValuesFor`): each aid's slip target (the
+   * data's SLIP_RATIO_LIMIT) where the car has it, and the TC switch's loosest position (electronics.ini
+   * [TRACTION_CONTROL] CURVE), for the levels its own tyre's peaks make
+   */
+  aids?: { absTarget?: number; tcTarget?: number; tcLoosest?: number; from: { abs?: string; tc?: string } };
 
   private leave(from: string, why: string): void {
     leaveOnce(this.unmapped, from, why);
@@ -2230,6 +2244,46 @@ export function chooseBaseModel(f: AcCarFacts): { base: VehicleModelId; why: str
   return { base: 'amg-gt3', why: 'a modern race car' };
 }
 
+/** A top-class prototype's words: a Le Mans Hypercar, an LMDh, a GTP, or a "hypercar" racing as one */
+const HYPERCAR = /hypercar|\blmh\b|\blmdh\b|\bgtp\b/;
+/**
+ * The Hypercar class's id (vehicle-class.ts); a game without the class puts a hypercar with the prototypes. A string,
+ * not a `VehicleClassId`, so this reads the same with or without the class
+ */
+const HYPERCAR_CLASS: string = 'hypercar';
+/** Formula Student / FSAE single-seaters, which the game races as a class of their own */
+const FORMULA_STUDENT = /\bfsae\b|formula ?student|\bfs ?(?:car|team)\b/;
+
+/**
+ * The class a car joins in the game's menus: its own kind, read from its class, tags and name as `chooseBaseModel`
+ * reads them, not its base's. A GT is a GT whichever base its physics drives on (the M1, where a GT's own physics
+ * didn't drive on the AMG), a street car is a road car though its four driven wheels put it on the R32, an LMP2 stays a
+ * prototype on the LC-LMDH's base, and a Le Mans Hypercar or an LMDh joins the Hypercar class.
+ * A car whose kind its words don't say takes its base's class. In an online room a mod car with physics of its own
+ * races as its base, so this is the class the menus and the lobby's list show it under
+ */
+export function chooseCarClass(f: AcCarFacts, base: VehicleModelId): { classId: VehicleClassId; why: string } {
+  const classTags = [f.className, ...f.tags].join(' ').toLowerCase();
+  const words = [f.className, ...f.tags, f.name].join(' ').toLowerCase();
+  const baseClass = VEHICLE_CLASS_OF[base];
+  if ((f.className === 'street' && !RACER_TAG.test(f.tags.join(' ').toLowerCase())) || /\btraffic\b/.test(classTags)) {
+    return { classId: 'road', why: 'a street car (its class or tags)' };
+  }
+  const prototypeTag = PROTOTYPE.test(classTags);
+  if (!prototypeTag && (OPEN_WHEEL.test(classTags) || (OPEN_WHEEL.test(words) && !MODERN_GT.test(classTags) && !GT_WORD.test(words)))) {
+    return FORMULA_STUDENT.test(words) ? { classId: 'fs', why: 'a Formula Student car (its class, tags or name)' } : { classId: 'f1', why: 'an open-wheeler (its class, tags or name)' };
+  }
+  if (PROTOTYPE.test(words)) {
+    if (HYPERCAR.test(words) && isVehicleClassId(HYPERCAR_CLASS)) return { classId: HYPERCAR_CLASS, why: 'a Hypercar, LMDh or GTP (its class, tags or name)' };
+    return { classId: 'proto', why: 'a prototype (its class, tags or name)' };
+  }
+  if (MODERN_GT.test(words)) {
+    const classic = (f.year !== undefined && f.year < 2000) || /\bjgtc\b|vintage|classic|historic/.test(words);
+    return classic ? { classId: 'classic', why: 'a GT racer from before 2000' } : { classId: 'gt3', why: 'a modern GT racer (GT3, GTE, GT2, GT4, GT500, DTM)' };
+  }
+  return { classId: baseClass, why: `its base's class (${base})` };
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The values
 // ---------------------------------------------------------------------------------------------------------------------
@@ -2930,6 +2984,43 @@ export function acPhysicsValues(mod: ModData, base: CarSimProfile): Mapper {
       m.set('electronics.tcMinSpeedKmh', el('TRACTION_CONTROL', 'MIN_SPEED_KMH'), 'electronics.ini [TRACTION_CONTROL] MIN_SPEED_KMH');
       m.set('tcMinSpeedMs', el('TRACTION_CONTROL', 'MIN_SPEED_KMH') / 3.6, 'electronics.ini [TRACTION_CONTROL] MIN_SPEED_KMH');
     }
+  }
+  // The aids the real car races with, at Pro (the preset that keeps a car's own), as the game's own ports have theirs:
+  // - a car whose data has no ABS or no traction control (electronics.ini PRESENT=0, or no section) races without it
+  //   there (the 488 GTE's, the 911 RSR's ABS); a player who turns it on in the TC + ABS or Full preset gets the game's
+  //   driver-aid calibration for a car without it (F12026CarSim NON_FACTORY_TC / NON_FACTORY_ABS), not the base's
+  // - a car that has one gets the level its own tyre's peak slip makes nearest its data's SLIP_RATIO_LIMIT, read once
+  //   the tyres are built (`aidValuesFor`), whatever level its base has: the R8 Hypercar's data gives its port's TC 2
+  //   and ABS 1. ABS stays off at Pro in a class the game races without it (the open-wheelers)
+  const pro = base.assistDials.pro;
+  const aidPresent = (sec: string) => el(sec, 'PRESENT') > 0;
+  if (!aidPresent(abs)) {
+    if (pro.absLevel > 0) m.quiet('assistDials.pro.absLevel', 0, `electronics.ini [${abs}] PRESENT: the real car has no ABS, so it races at Pro without the base's`);
+  } else if (base.absAllowed === false) {
+    m.skip(`electronics.ini [${abs}] PRESENT`, "the car has ABS, and its base's class races without it: none at Pro");
+  } else if (el(abs, 'SLIP_RATIO_LIMIT') > 0) {
+    const aids = (m.aids ??= { from: {} });
+    aids.absTarget = el(abs, 'SLIP_RATIO_LIMIT');
+    aids.from.abs = `electronics.ini [${abs}] PRESENT, SLIP_RATIO_LIMIT ${aids.absTarget}`;
+  } else if (pro.absLevel === 0) {
+    m.skip(`electronics.ini [${abs}] PRESENT`, 'the car has ABS with no SLIP_RATIO_LIMIT to set its level by: none at Pro');
+  }
+  if (!aidPresent('TRACTION_CONTROL')) {
+    if (pro.tcLevel > 0) m.quiet('assistDials.pro.tcLevel', 0, "electronics.ini [TRACTION_CONTROL] PRESENT: the real car has no traction control, so it races at Pro without the base's");
+  } else if (!base.electronics?.tcLevels) {
+    if (pro.tcLevel === 0) m.skip('electronics.ini [TRACTION_CONTROL] PRESENT', 'the car has traction control, and its base has no TC levels to give it: none at Pro');
+  } else if (el('TRACTION_CONTROL', 'SLIP_RATIO_LIMIT') > 0) {
+    const aids = (m.aids ??= { from: {} });
+    aids.tcTarget = el('TRACTION_CONTROL', 'SLIP_RATIO_LIMIT');
+    aids.from.tc = `electronics.ini [TRACTION_CONTROL] PRESENT, SLIP_RATIO_LIMIT ${aids.tcTarget}`;
+  } else if (pro.tcLevel === 0) {
+    m.skip('electronics.ini [TRACTION_CONTROL] PRESENT', 'the car has traction control with no SLIP_RATIO_LIMIT to set its level by: none at Pro');
+  }
+  // The TC switch's loosest position, TC 1 on the game's scale (tcOneShare): the largest slip its curve gives
+  const tcCurve = mod.text('electronics.ini', 'TRACTION_CONTROL', 'CURVE');
+  if (aidPresent('TRACTION_CONTROL') && tcCurve) {
+    const loosest = Math.max(...mod.lut(tcCurve).map(([, slip]) => slip).filter((x) => Number.isFinite(x) && x > 0 && x < 1));
+    if (Number.isFinite(loosest)) (m.aids ??= { from: {} }).tcLoosest = loosest;
   }
   const setupRange = (sec: string): [number, number] | null => {
     const lo = mod.num('setup.ini', sec, 'MIN');
@@ -3785,6 +3876,58 @@ export function launchRpmFor(profile: CarSimProfile): number | undefined {
 }
 
 /**
+ * The car's tyre as the game reads its peaks (VehiclePhysics `createTyreRuntime`), on the compound it starts on: the
+ * peak brake slip on the front axle, and the peak drive slip on the driven axle (the rear tyre's own values there)
+ */
+export function tyrePeakSlips(profile: CarSimProfile): { brake: number; drive: number } {
+  const c = profile.config;
+  const data = compoundData(c, compoundForSlot(c.compoundSlots, carCompoundSlots(c.compoundSlots)[0]));
+  const front = createTyreRuntime(data, false);
+  const driven = c.drivenAxle === 'front' ? front : createTyreRuntime(data, true);
+  return { brake: front.nominalPeakBrakeSlip, drive: driven.nominalPeakDriveSlip };
+}
+
+/**
+ * The aid values a car's own tyres decide, as the game's own cars have theirs (tc-levels.ts, abs-levels.ts): a level is
+ * a share of the car's own tyre's peak slip.
+ *
+ * - `electronics.tcLevels`, the twelve TC slip targets the driver's level reads, built on its own tyre's peak drive slip
+ *   (the base's were built on the base's tyre), with TC 1 its switch's loosest position (`tcOneShare`) when its data
+ *   gives one, else the base's TC 1 share
+ * - at Pro, for an aid the car has, the level whose target is nearest the data's SLIP_RATIO_LIMIT, as the game's ports
+ *   pick theirs (the R8 Hypercar: TC 2, 15 %, nearest its data's 20 %; ABS 1,
+ *   15.0 %, its 15 %)
+ */
+export function aidValuesFor(profile: CarSimProfile, base: CarSimProfile, aids: Mapper['aids']): MappedValue[] {
+  const out: MappedValue[] = [];
+  const peaks = tyrePeakSlips(profile);
+  const round4 = (x: number) => Math.round(x * 10000) / 10000;
+  let tcLevels = profile.electronics?.tcLevels;
+  if (base.electronics?.tcLevels && peaks.drive > 0) {
+    const tc1 = aids?.tcLoosest !== undefined ? tcOneShare(aids.tcLoosest, peaks.drive) : (base.electronics.tc1PeakShare ?? TC_LEVEL_PEAK_SHARE[0]);
+    tcLevels = tcLevelsForPeak(peaks.drive, tc1);
+    out.push({ path: 'electronics.tcLevels', value: tcLevels, from: `its tyre's peak drive slip, ${round4(peaks.drive)} (the game's TC scale, tc-levels.ts)` });
+    if (base.electronics.tc1PeakShare !== undefined && aids?.tcLoosest !== undefined) {
+      out.push({ path: 'electronics.tc1PeakShare', value: round4(tc1), from: `electronics.ini [TRACTION_CONTROL] CURVE: its loosest position, ${aids.tcLoosest}` });
+    }
+  }
+  const nearest = (targets: (level: number) => number, want: number) => {
+    let best = 1;
+    for (let level = 2; level <= 12; level++) if (Math.abs(targets(level) - want) < Math.abs(targets(best) - want)) best = level;
+    return best;
+  };
+  if (aids?.absTarget !== undefined && peaks.brake > 0) {
+    const level = nearest((l) => ABS_LEVEL_PEAK_SHARE[l - 1] * peaks.brake, aids.absTarget);
+    out.push({ path: 'assistDials.pro.absLevel', value: level, from: `${aids.from.abs}: ABS ${level}, ${round4(ABS_LEVEL_PEAK_SHARE[level - 1] * peaks.brake)} on its tyre's peak brake slip ${round4(peaks.brake)}, the nearest level` });
+  }
+  if (aids?.tcTarget !== undefined && tcLevels?.length === 12) {
+    const level = nearest((l) => tcLevels![12 - l], aids.tcTarget);
+    out.push({ path: 'assistDials.pro.tcLevel', value: level, from: `${aids.from.tc}: TC ${level}, ${tcLevels[12 - level]} on its tyre's peak drive slip ${round4(peaks.drive)}, the nearest level` });
+  }
+  return out;
+}
+
+/**
  * The car's physics patch on `base` (chosen by `chooseBaseModel` when absent), checked as the game checks a physics
  * file: a value it refuses is moved to the unmapped list with its reason, and the rest is checked again
  */
@@ -3801,9 +3944,20 @@ export function acPhysicsPatch(dir: string, opts: { base?: VehicleModelId; ui?: 
   let values = mapper.values;
   const unmapped = [...mapper.unmapped];
   let launchRead = !mapper.launchFrom;
+  let aidsRead = false;
   for (let round = 0; round < 20; round++) {
     const file = { format: MOD_PHYSICS_FORMAT, profile: buildPatch(values, baseProfile) };
     const result = modSimProfile(baseProfile, file, `mod:check/${basename(resolve(dir))}`);
+    // The TC levels and the aids' Pro levels are read from the tyres the rest makes (their peak slips, as the game reads
+    // them), as the launch rpm is
+    if (result.ok && !aidsRead) {
+      aidsRead = true;
+      const more = aidValuesFor(result.profile, baseProfile, mapper.aids);
+      if (more.length) {
+        values = [...values.filter((v) => !more.some((x) => x.path === v.path)), ...more];
+        continue;
+      }
+    }
     // The launch rpm is read from the profile the rest makes (its tyres, mass, gearing and engine as the game has them)
     if (result.ok && !launchRead) {
       launchRead = true;
@@ -3893,7 +4047,7 @@ export function driveWarnings(drive: DriveCheck, ui: UiCar, facts: Pick<AcCarFac
 
 export async function drivablePhysics(
   dir: string,
-  opts: { base?: VehicleModelId; ui?: UiCar; lap?: boolean; check?: (profile: CarSimProfile, o: { lap?: boolean }) => Promise<DriveCheck> } = {},
+  opts: { base?: VehicleModelId; prefer?: VehicleModelId; ui?: UiCar; lap?: boolean; check?: (profile: CarSimProfile, o: { lap?: boolean }) => Promise<DriveCheck> } = {},
 ): Promise<DrivablePhysics> {
   const found = await drivableOn(dir, opts);
   if (!found.drive.ok) return found;
@@ -3904,7 +4058,7 @@ export async function drivablePhysics(
 
 async function drivableOn(
   dir: string,
-  opts: { base?: VehicleModelId; ui?: UiCar; lap?: boolean; check?: (profile: CarSimProfile, o: { lap?: boolean }) => Promise<DriveCheck> } = {},
+  opts: { base?: VehicleModelId; prefer?: VehicleModelId; ui?: UiCar; lap?: boolean; check?: (profile: CarSimProfile, o: { lap?: boolean }) => Promise<DriveCheck> } = {},
 ): Promise<DrivablePhysics> {
   const check = opts.check ?? driveCheck;
   const ui = opts.ui ?? readUiCar(dir);
@@ -3917,7 +4071,11 @@ async function drivableOn(
     if (opts.lap && drive.problems.length === 1 && LAP_SLIDE.test(drive.problems[0])) return (await balancedForLap(dir, patch, drive, ui, check)) ?? { patch, drive };
     return { patch, drive };
   };
-  const { patch: first, drive } = await attempt(opts.base);
+  // A base named is kept whatever its drive; one preferred (the base of the class the player asked for) is tried first,
+  // then the bases it falls back to
+  const tried0 = await attempt(opts.base ?? opts.prefer);
+  const first = opts.prefer && !opts.base ? { ...tried0.patch, why: "the base of the class asked for" } : tried0.patch;
+  const drive = tried0.drive;
   if (drive.ok || opts.base) return { patch: first, drive, tried: [] };
   const tried = [{ base: first.base, problems: drive.problems }];
   for (const base of fallbackBases(first.base, acCarFacts(new ModData(dir), ui).traction)) {

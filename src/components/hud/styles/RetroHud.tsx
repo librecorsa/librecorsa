@@ -71,6 +71,7 @@ import { revLights, useDisplayLap, useLapHistory } from "./third-party-parts";
 import { carClassCode } from "./game-style-parts";
 import css from "./retro.module.css";
 import { usePitGap } from "../pit-clock";
+import { raceClockText } from "../race-clock";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -433,10 +434,12 @@ const RecordCell: React.FC<{ label: string; ms: number | null; color: string }> 
 );
 
 /**
- * The relative panel: the session's best and the player's, the cars nearest on the road (position, driver, gap; the
- * player's row amber), and the sector boxes
+ * The relative panel: the session's best and the player's (and a timed race's time left), the cars nearest on the
+ * road (position, driver, gap; the player's row amber), and the sector boxes
  */
 const RelativePanel: React.FC<{ t: CarTelemetry; map: HudMap }> = ({ t, map }) => {
+  const tc = useTranslations("hud.raceClock");
+  const clock = t.race ? raceClockText(t.race) : null;
   const standings = t.race?.standings ?? [];
   const rows = relativeCars(t, map.lengthM, 3);
   const me = rows.findIndex((r) => r.entry.isPlayer);
@@ -448,6 +451,12 @@ const RelativePanel: React.FC<{ t: CarTelemetry; map: HudMap }> = ({ t, map }) =
         <RecordCell label={w.sessionBest} ms={sessionBestLapMs(t)} color={HUD_BEST} />
         <RecordCell label={w.yourBest} ms={t.bestLapTimeMs} color={HUD_GAIN} />
       </div>
+      {clock !== null ? (
+        <div className="flex items-baseline justify-between px-2">
+          <span className={LBL}>{tc("timeLeft")}</span>
+          <span className="text-[17px] leading-none tabular-nums">{clock}</span>
+        </div>
+      ) : null}
       <div className="flex flex-col">
         <div className="grid grid-cols-[34px_1fr_auto] px-2 pb-1 text-[11px] text-(--tp-secondary)">
           <span>{w.headPos}</span>

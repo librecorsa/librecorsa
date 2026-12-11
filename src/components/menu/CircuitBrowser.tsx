@@ -141,6 +141,8 @@ export const CircuitBrowser: React.FC<{
   trackId: string;
   /** Currently chosen car physics model (its personal best is preferred on every circuit card) */
   vehicleModel?: VehicleModelId;
+  /** The mod car chosen on `vehicleModel`, if any (lap-types.ts `lapModCar`): its own best is the one preferred */
+  modCar?: string | null;
   /** The player's driver name, to look up their online board position beside each detail-panel PB */
   driverName?: string;
   /** Bumps when a lap upload or rename settles, so newly posted PBs can refresh their board rank */
@@ -150,7 +152,7 @@ export const CircuitBrowser: React.FC<{
   library?: LibraryProps;
   /** The venues to list (default every venue in the registry) */
   venues?: readonly CircuitVenue[];
-}> = ({ trackId, vehicleModel, driverName, boardVersion, onSelect, library, venues = CIRCUIT_VENUES }) => {
+}> = ({ trackId, vehicleModel, modCar = null, driverName, boardVersion, onSelect, library, venues = CIRCUIT_VENUES }) => {
   const units = useUnits();
   const tx = useTranslations("menu.circuitBrowser");
   const bestLaps = useBestLapSummaries();
@@ -302,7 +304,7 @@ export const CircuitBrowser: React.FC<{
       }
       renderCard={(v) => {
         const t = shownLayout(v);
-        const pb = bestLapForCircuit(bestLaps, t.id, vehicleModel);
+        const pb = bestLapForCircuit(bestLaps, t.id, vehicleModel, modCar);
         return {
           media: <CardOutline track={t} />,
           title: v.name,

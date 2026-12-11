@@ -122,7 +122,7 @@ function useSupportProgress(): SupportProgress | null | undefined {
 export function SupportGoal({ className }: { className?: string }) {
   return (
     <p className={cx("lc-body m-0 text-[17px] leading-relaxed text-lc-fog", className)}>
-      Donations help me keep multiplayer, online races and the lap boards running for everyone.
+      Donations keep multiplayer, online races, and the leaderboards running for everyone.
     </p>
   );
 }
@@ -192,9 +192,9 @@ export function SupporterCodeBox({ className }: { className?: string }) {
   return (
     <div className={cx("flex flex-col gap-3", className)}>
       <p className="lc-body m-0 text-[17px] leading-relaxed text-lc-fog">
-        Supporters get a small badge next to their name on the lap boards and driver profiles. Nothing else changes: the
-        cars, circuits and online races are the same for everyone. To get it, put your code in the message when you
-        support, from the browser you drive in.
+        Supporters get a small badge beside their name on leaderboards and driver profiles. Everything else stays
+        identical: all cars, circuits, and online races are free for everyone. Include your code in your Buy Me a Coffee
+        message from the browser you drive in to link the badge.
       </p>
       {done ? (
         <div className="flex flex-wrap items-center gap-3">
@@ -203,26 +203,26 @@ export function SupporterCodeBox({ className }: { className?: string }) {
             {copied ? "Copied" : "Copy"}
           </Button>
           {done.supporter ? (
-            <span className="lc-hint">{done.monthly ? "Your names have the Monthly Supporter badge. Thank you." : "Your names have the Supporter badge. Thank you."}</span>
+            <span className="lc-hint">{done.monthly ? "Monthly Supporter badge active. Thank you." : "Supporter badge active. Thank you."}</span>
           ) : null}
         </div>
       ) : null}
       {done ? (
         <div className="flex max-w-[52ch] items-center justify-between gap-4">
           <span id="supporter-credit" className="lc-body text-[16px] text-lc-fog">
-            Thank me by name in the credits, with my driver name
+            List my driver name in the credits
           </span>
           <Toggle checked={done.credit} onChange={credit} hideState aria-labelledby="supporter-credit" />
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
           <Button size="md" variant="secondary" onClick={ask} disabled={state === "loading"}>
-            {state === "loading" ? "Getting your code" : "Show my code"}
+            {state === "loading" ? "Loading code…" : "Show my code"}
           </Button>
-          {state === "failed" ? <span className="lc-hint">Couldn’t get a code right now. Try again in a moment.</span> : null}
+          {state === "failed" ? <span className="lc-hint">Couldn’t load a code right now. Try again shortly.</span> : null}
         </div>
       )}
-      <p className="lc-hint m-0">Forgot the code? Write to me with your driver name and I’ll add the badge by hand.</p>
+      <p className="lc-hint m-0">Forgot to include your code? Email me your driver name and I’ll add the badge manually.</p>
     </div>
   );
 }
@@ -308,7 +308,7 @@ export function SupporterThanks() {
   return (
     <SiteSection id="thanks" title="Thank you">
       <p className="lc-body m-0 max-w-[68ch] text-[17px] leading-relaxed text-lc-fog">
-        To everyone who supports LibreCorsa, and by name to those who asked:
+        Thank you to everyone who supports LibreCorsa, including those who opted to be listed:
       </p>
       <ul className="m-0 flex max-w-[68ch] list-none flex-wrap gap-x-5 gap-y-1.5 p-0">
         {names.map((n) => (

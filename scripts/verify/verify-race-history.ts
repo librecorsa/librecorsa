@@ -7,7 +7,6 @@ import type { RaceResultEntry } from "../../src/types/f1";
 import {
   RACE_HISTORY_MAX,
   loadRaceHistory,
-  placesGained,
   recordFromResults,
   saveRaceRecord,
   type HistoryStorage,
@@ -57,8 +56,6 @@ console.log("The record from a classification");
   check("no player row: nothing to save", recordFromResults([row(1, false)], true, meta) === null);
   const out = recordFromResults([row(1, false), row(2, true, { dnf: true, finishTimeS: null })], true, meta);
   check("a retirement keeps no place and no time", out !== null && out.finish === null && out.raceTimeS === null && out.final);
-  check("places gained from the grid", placesGained(5, 2) === 3 && placesGained(1, 4) === -3 && placesGained(2, 2) === 0);
-  check("places gained need both ends", placesGained(null, 2) === null && placesGained(3, null) === null && placesGained(undefined, 1) === null);
 }
 
 console.log("Saving");

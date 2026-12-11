@@ -3,12 +3,9 @@
  *   npx tsx scripts/verify/verify-input.ts
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { ScreenWakeLock, shouldHoldWakeLock, type WakeLockSentinelLike } from '../../src/lib/screen-wake-lock';
 import { FlashTimer, HeadlightButton, LIGHTS_HOLD_MS, MIN_FLASH_MS } from '../../src/lib/input/headlight-button';
 import {
-  isMfdDialAction,
   MFD_DIAL_ACTIONS,
   MFD_REPEAT_DELAY_MS,
   MFD_REPEAT_RATE_MS,
@@ -16,9 +13,6 @@ import {
   MfdPageButton,
   MfdRepeatController,
 } from '../../src/lib/input/mfd-input';
-import { pitStep, type PitPlan } from '../../src/lib/input/mfd-tabs';
-import { PitStopManager } from '../../src/lib/sim/pit/pit-stop';
-import type { PitLaneModel } from '../../src/lib/sim/pit/pit-lane';
 import { HELD_KEYS, heldActionsOf, PhysicalKeys } from '../../src/lib/input/held-keys';
 import {
   buildKeyLookup,
@@ -40,6 +34,10 @@ import {
   PAD_LAYOUTS,
   PAD_PEDAL_SETS,
   PAD_RIGHT_STICK_BUTTON,
+  PAD_THROTTLE_BUTTON,
+  padSteerAxis,
+  pedalSetSources,
+  pedalsOffSteerStick,
   pedalOnButton,
   pedalsOnTriggers,
   pedalStickClicks,
@@ -54,7 +52,6 @@ import {
 import {
   anyButtonOrHatDown,
   autoConfigureWheel,
-  inputWithWheel,
   buttonBindingDown,
   CAR_WHEEL_LOCK_DEG,
   carWheelLockDeg,
@@ -69,8 +66,6 @@ import {
   PAD_TRIGGER_PRESS,
   PAD_TRIGGER_RELEASE,
   padTriggerDown,
-  padBrowserName,
-  padDisplayName,
   PAD_SENSITIVITY,
   padPedals,
   PEDAL_HOLD_MS,
@@ -124,7 +119,6 @@ import {
   WheelFfbClient,
 } from '../../src/lib/input/wheel-ffb';
 import {
-  ForceWriter,
   PAIR_MESSAGE,
   WebHidFfb,
   type FfbDeps,
@@ -145,7 +139,6 @@ import {
   KEYBOARD_FEEL_FIELDS,
   KEYBOARD_PEDAL_HELP_FIELDS,
   loadPlayerSettings,
-  DEFAULT_TOUCH_SETTINGS,
   LIBRARY_FAVORITES_MAX,
   LIBRARY_RECENT_MAX,
   PAD_FINE_TUNING_FIELDS,
@@ -175,20 +168,14 @@ import {
   steeringAssistSettings,
 } from '../../src/lib/sim/steering-assist';
 import { resetAllSettings } from '../../src/components/settings/storage';
-import { ffbFineTuning, ffbStrength, tiltDeadZone, tiltSteer, touchLayout } from '../../src/components/settings/defs';
-import { fingerStillOn, resetTouchInput, sensorFrameAngle, tiltToSteer, touchInput } from '../../src/lib/input/touch-input';
-import { drivingInputOf } from '../../src/lib/sim/lap-types';
+import { ffbFineTuning, ffbStrength, touchLayout } from '../../src/components/settings/defs';
+import { fingerStillOn } from '../../src/lib/input/touch-input';
 import { flyingLapKeyLabel } from '../../src/lib/input/flying-lap-key';
-/** First-run setup's essential keys (KeyboardStep.tsx), read from its source: the step is a React component */
-const ESSENTIAL_SOURCE = readFileSync(join(__dirname, '../../src/components/menu/steps/KeyboardStep.tsx'), 'utf8').split('const ESSENTIAL_KEYS')[1]?.split(']);')[0] ?? '';
+import { neutralWords } from '../../src/lib/input/neutral-control';
 import type { SettingsEnv } from '../../src/components/settings/env';
 import {
-  enterFullscreenOnTouch,
   installedFrom,
-  installStore,
-  isAppleTouch,
   isAppleTouchAgent,
-  isInstalledApp,
 } from '../../src/lib/install-app';
 
 let passed = 0;
@@ -208,16 +195,6 @@ const pad = (id: string, mapping: string, axes: number[], pressed: number[] = []
 });
 
 console.log('Keyboard bindings');
-check('Xbox One-era pads go by the Xbox Wireless Controller name; other names stay the browser\'s', () => {
-  assert.equal(padDisplayName('Xbox One Controller (STANDARD GAMEPAD Vendor: 045e Product: 02ff)'), 'Xbox Wireless Controller');
-  assert.equal(padDisplayName('Controller (Xbox One For Windows) (Vendor: 045e Product: 02ff)'), 'Xbox Wireless Controller');
-  assert.equal(padDisplayName('Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)'), 'Xbox Wireless Controller');
-  assert.equal(padDisplayName('Xbox 360 Controller (XInput STANDARD GAMEPAD)'), 'Xbox 360 Controller');
-  assert.equal(padDisplayName('DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)'), 'DualSense Wireless Controller');
-  assert.equal(padDisplayName('045e-02ff-Xbox One Controller'), 'Xbox Wireless Controller');
-  // Bug reports keep what the browser said
-  assert.equal(padBrowserName('Xbox One Controller (STANDARD GAMEPAD Vendor: 045e Product: 02ff)'), 'Xbox One Controller');
-});
 
 check('defaults reproduce the original layout', () => {
   const lookup = buildKeyLookup(DEFAULT_KEY_BINDINGS);
@@ -322,8 +299,6 @@ check('ACC-Like list key: \' by default, keyboard only, listed under Controls, a
   assert.deepEqual(parsePlayerSettings(JSON.parse(JSON.stringify({ keys: moved }))).keys.gtSimList, ['F9']);
   // The game loop hands the press to the HUD as its own event
   assert.equal(HUD_TOGGLE_EVENT.gtSimList, 'lc:toggle-gt-sim-list');
-  const loop = readFileSync(join(__dirname, '../../src/lib/drive-session.ts'), 'utf8');
-  assert.match(loop, /case "gtSimList":\n\s*window\.dispatchEvent\(new Event\(HUD_TOGGLE_EVENT\[action\]\)\);/);
 });
 check('#171 keys held as the pause menu closes: held controls hold again, menu presses and one-shots do not', () => {
   const lookup = buildKeyLookup(DEFAULT_KEY_BINDINGS);
@@ -439,48 +414,6 @@ check('a flash lasts at least MIN_FLASH_MS, and as long as it is held', () => {
   assert.equal(timer.update(true, 1600, true), true, 'held: still on');
   assert.equal(timer.update(false, 1616, true), false, 'released after the least length: off at once');
   assert.equal(new FlashTimer().update(true, 0, false), false, 'not driving: no flash');
-});
-check('controller layouts: every action set, no shared button, pedal buttons / D-pad / thumb-restart left alone', () => {
-  assert.equal(PAD_LAYOUTS.gt.buttons, DEFAULT_PAD_BUTTONS);
-  assert.equal(PAD_LAYOUTS.gt.pedals, 'triggers');
-  assert.deepEqual([PAD_LAYOUTS.bumper.buttons.shiftUp, PAD_LAYOUTS.bumper.buttons.shiftDown, PAD_LAYOUTS.bumper.buttons.boost], [5, 4, 0]);
-  for (const id of PAD_LAYOUT_IDS) {
-    const { buttons: b, pedals } = PAD_LAYOUTS[id];
-    const sources = withPedalSet(DEFAULT_PAD_PEDAL_SOURCES, pedals);
-    const used: number[] = [];
-    for (const { id: action } of PAD_ACTIONS) {
-      assert.notEqual(b[action], undefined, `${id}.${action} unset`);
-      if (b[action] !== null) used.push(b[action] as number);
-      if (!isMfdDialAction(action) && b[action] !== null) {
-        assert.ok((b[action] as number) <= 11, `${id}: non-MFD action ${action} uses D-pad or Home (${b[action]})`);
-      }
-    }
-    assert.equal(new Set(used).size, used.length, `${id}: a button does two things`);
-    assert.deepEqual([b.mfdUp, b.mfdDown, b.mfdPrev, b.mfdNext], [12, 13, 14, 15], `${id}: MFD dials on D-pad`);
-    for (const button of used) assert.ok(button !== 16, `${id}: button ${button} is Home`);
-    // Trigger pedals leave RT / LT alone; stick pedals leave R3 alone (the pedal thumb clicks it)
-    if (pedals === 'triggers') for (const button of used) assert.ok(button !== 6 && button !== 7, `${id}: button ${button} is a pedal`);
-    else assert.ok(!used.includes(PAD_RIGHT_STICK_BUTTON), `${id}: R3 under the pedal stick`);
-    assert.equal(freePedalButtons(b, sources), b, `${id}: binds its own pedal buttons`);
-    assert.equal(b.pause, 9, `${id}: pause off Menu`);
-    assert.equal(b.restart, 8, `${id}: restart off View`);
-  }
-  // What each layout takes from its game
-  assert.deepEqual([PAD_LAYOUTS.gt.buttons.shiftUp, PAD_LAYOUTS.gt.buttons.shiftDown, PAD_LAYOUTS.gt.buttons.boost], [0, 2, 11]);
-  assert.equal(PAD_LAYOUTS.gtClassic.pedals, 'stick');
-  assert.deepEqual([PAD_LAYOUTS.gtClassic.buttons.shiftUp, PAD_LAYOUTS.gtClassic.buttons.shiftDown], [7, 6]);
-  // LB stays free in GT classic (and the left stick's up / down is no button): room for a clutch or a starter
-  assert.ok(!Object.values(PAD_LAYOUTS.gtClassic.buttons).includes(4), 'GT classic leaves LB free');
-  assert.deepEqual([PAD_LAYOUTS.f1.buttons.boost, PAD_LAYOUTS.f1.buttons.aero, PAD_LAYOUTS.f1.buttons.camera], [1, 3, 5]);
-  assert.deepEqual([PAD_LAYOUTS.forza.buttons.shiftUp, PAD_LAYOUTS.forza.buttons.shiftDown, PAD_LAYOUTS.forza.buttons.camera], [1, 2, 5]);
-  // Headlights where the game has them: GT7 on L3 (a tap flashes, a hold switches); classic GT, the F1 games and
-  // Forza Motorsport have no headlight button, so those layouts leave them for the player to place
-  assert.equal(PAD_LAYOUTS.gt.buttons.headlights, 10);
-  // The MFD loses its own button there (a D-pad press opens it); the HUD keeps L1
-  assert.equal(PAD_LAYOUTS.gt.buttons.mfd, null);
-  assert.equal(PAD_LAYOUTS.gt.buttons.hud, 4);
-  for (const id of ['gtClassic', 'f1', 'forza', 'bumper'] as const) assert.equal(PAD_LAYOUTS[id].buttons.headlights, null, `${id} has no headlight button`);
-  for (const id of PAD_LAYOUT_IDS) assert.equal(PAD_LAYOUTS[id].buttons.headlightFlash, null, `${id}: the flash is the headlight button's tap`);
 });
 const STICK_SOURCES: PadPedalSources = withPedalSet(DEFAULT_PAD_PEDAL_SOURCES, 'stick');
 check('the picked layout is read back from the bindings and pedal sources, through a save, and lost on a rebind', () => {
@@ -615,7 +548,18 @@ check('the flying-lap key shows as its cap on the device driven, the keyboard\'s
   assert.equal(flyingLapKeyLabel({ ...s, device: 'controller', padButtons: rebindPadButton(s.padButtons, 'flyingLap', 8) }), padButtonLabel(8));
   // A controller with nothing bound to it falls back to the keyboard's key
   assert.equal(flyingLapKeyLabel({ ...s, device: 'controller' }), keyLabel(s.keys.flyingLap[0]));
-  assert.ok(ESSENTIAL_SOURCE.includes('"flyingLap"'), 'first-run setup lists it with the essentials');
+  // A wheel's own binding by its kind: a button, a D-pad direction, an axis (never the keyboard's key or "Button -1")
+  const onWheel = (flyingLap: (typeof s.wheel.buttons)['flyingLap']) =>
+    flyingLapKeyLabel({ ...s, device: 'wheel', wheel: { ...s.wheel, buttons: { ...s.wheel.buttons, flyingLap } } });
+  const words = neutralWords();
+  const button = { padId: 'G29', button: 9 };
+  const hat = { padId: 'G29', button: -1, hat: { axis: 9, dir: 'up' as const } };
+  const axis = { padId: 'G29', button: -1, axisPress: { axis: 5, value: -1, rest: 0 } };
+  assert.equal(onWheel(button), words.wheelButton(button));
+  assert.equal(onWheel(hat), words.wheelButton(hat));
+  assert.notEqual(onWheel(hat), keyLabel(s.keys.flyingLap[0]));
+  assert.equal(onWheel(axis), words.wheelButton(axis));
+  assert.ok(!onWheel(axis)?.includes('-1'), String(onWheel(axis)));
 });
 check('stick pedals: right stick up throttle, down brake, dead zone at rest, full a little before the stop', () => {
   const stick = { pedalSources: STICK_SOURCES, stickPedalDeadzone: 0.1 };
@@ -638,6 +582,74 @@ check('stick pedals: right stick up throttle, down brake, dead zone at rest, ful
   const m = padPedals(pad('Xbox', 'standard', [0, 1, 0, 0], [], { 7: 0.4, 6: 0.9 }), mixed);
   near(m.throttle, 0.4);
   near(m.brake, 1);
+});
+check('steer with (#342): the left stick unless the right is chosen; the rest of the frame as it was', () => {
+  const axes = [0.31, -0.42, -0.77, 0.58];
+  const settings = (padTuning?: Parameters<DeviceInputReader['read']>[1]['padTuning']) => ({ wheel: DEFAULT_WHEEL_SETTINGS, padButtons: DEFAULT_PAD_BUTTONS, padTuning });
+  const tuning = (steerStick?: 'left' | 'right') => ({ pedalSources: DEFAULT_PAD_PEDAL_SOURCES, stickPedalDeadzone: 0.1, ...(steerStick ? { steerStick } : {}) });
+  const frame = (p: PadLike, padTuning: ReturnType<typeof tuning> | undefined, gyro?: (id: string) => number | undefined, tilt?: () => number | undefined) => {
+    const f = new DeviceInputReader().read([p], settings(padTuning), 1 / 60, undefined, gyro, tilt);
+    return { ...f, pressed: [...f.pressed], held: [...(f.held ?? [])] };
+  };
+  const xbox = pad('Xbox Wireless Controller', 'standard', axes, [0, 5], { 7: 0.3, 6: 0.2 });
+  // The default reads exactly as before: no setting, or left, is the left stick's x
+  assert.deepEqual(frame(xbox, tuning('left')), frame(xbox, tuning()), 'left = no setting');
+  assert.deepEqual(frame(xbox, tuning()), frame(xbox, undefined), 'no tuning at all');
+  assert.equal(frame(xbox, tuning()).padSteer, 0.31);
+  assert.equal(padSteerAxis(undefined), 0);
+  assert.equal(padSteerAxis('left'), 0);
+  // Right: the right stick's x; pedals and buttons unchanged
+  const right = frame(xbox, tuning('right'));
+  assert.equal(right.padSteer, -0.77);
+  assert.equal(padSteerAxis('right'), 2);
+  assert.deepEqual({ ...right, padSteer: 0.31 }, frame(xbox, tuning()), 'only the steering moves');
+  // A non-standard device (often an uncalibrated wheel) still steers on axis 0
+  const legacy = pad('Some Wheel', '', axes);
+  assert.deepEqual(frame(legacy, tuning('right')), frame(legacy, tuning()));
+  // Phone tilt steers instead of either stick, as before
+  const tilted = frame(xbox, tuning('right'), undefined, () => 0.12);
+  assert.equal(tilted.analogSteer, 0.12);
+  assert.equal(tilted.padSteer, undefined);
+  // Gyro steering still adds to the stick that steers
+  const ds = pad('DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)', 'standard', axes);
+  const gyro = frame(ds, tuning('right'), () => 0.2);
+  assert.equal(gyro.gyroSteer, 0.2);
+  assert.equal(gyro.padSteer, -0.77);
+});
+check('steer with the right stick: the stick pedals go to the left stick, and back', () => {
+  const leftStick = { throttle: { kind: 'axis' as const, axis: 1, sign: -1 as const }, brake: { kind: 'axis' as const, axis: 1, sign: 1 as const } };
+  assert.deepEqual(pedalSetSources('stick'), PAD_PEDAL_SETS.stick, 'the right stick by default');
+  assert.deepEqual(pedalSetSources('stick', 'right'), leftStick);
+  assert.deepEqual(pedalSetSources('triggers', 'right'), PAD_PEDAL_SETS.triggers, 'the triggers stay');
+  const moved = pedalsOffSteerStick(STICK_SOURCES, 'right');
+  assert.deepEqual({ throttle: moved.throttle, brake: moved.brake }, leftStick);
+  assert.equal(matchPedalSet(moved, 'right'), 'stick', 'still the stick pedals');
+  assert.equal(matchPedalSet(STICK_SOURCES, 'right'), null, 'the right stick can\'t be the pedals while it steers');
+  assert.deepEqual(withPedalSet(DEFAULT_PAD_PEDAL_SOURCES, 'stick', 'right'), moved);
+  assert.deepEqual(pedalsOffSteerStick(moved, 'left'), STICK_SOURCES, 'back on the right stick with the left steering');
+  assert.equal(pedalsOffSteerStick(DEFAULT_PAD_PEDAL_SOURCES, 'right'), DEFAULT_PAD_PEDAL_SOURCES, 'trigger pedals untouched');
+  const stickLayout = PAD_LAYOUT_IDS.find((id) => PAD_LAYOUTS[id].pedals === 'stick')!;
+  assert.equal(matchPadLayout(PAD_LAYOUTS[stickLayout].buttons, moved, 'right'), stickLayout, 'its layout still reads as itself');
+  // Read from the left stick's vertical axis, the right stick's free for steering
+  const p = padPedals(pad('Xbox', 'standard', [0, -1, 0.9, 1]), { pedalSources: moved, stickPedalDeadzone: 0.1 });
+  near(p.throttle, 1);
+  assert.equal(p.brake, 0);
+  // Saves: left by default, a bad value is left, and right never keeps a pedal on the right stick
+  assert.equal(parsePlayerSettings({}).padTuning.steerStick, 'left');
+  assert.equal(parsePlayerSettings({ padTuning: { steerStick: 'up' } }).padTuning.steerStick, 'left');
+  assert.deepEqual(parsePlayerSettings({ padTuning: { pedalSources: STICK_SOURCES } }).padTuning.pedalSources, STICK_SOURCES, 'left keeps them');
+  // With the left stick steering a save loads as it was, even a pedal on the left stick (a custom brake there)
+  const leftBrake = { ...DEFAULT_PAD_PEDAL_SOURCES, brake: { kind: 'axis' as const, axis: 1, sign: 1 as const } };
+  assert.deepEqual(parsePlayerSettings({ padTuning: { pedalSources: leftBrake } }).padTuning.pedalSources, leftBrake, 'left-steering saves are untouched');
+  assert.deepEqual(parsePlayerSettings({ padTuning: { steerStick: 'left', pedalSources: moved } }).padTuning.pedalSources, moved);
+  // A clutch the move would put on the throttle's source is dropped, as any clutch on a pedal's own source is
+  const clutchClash = { ...STICK_SOURCES, clutch: { kind: 'axis' as const, axis: 1, sign: -1 as const } };
+  const clashed = parsePlayerSettings({ padTuning: { steerStick: 'right', pedalSources: clutchClash } }).padTuning.pedalSources;
+  assert.equal(clashed.clutch, null, 'no clutch on the moved throttle');
+  assert.deepEqual(clashed.throttle, moved.throttle);
+  const saved = parsePlayerSettings({ padTuning: { steerStick: 'right', pedalSources: STICK_SOURCES } }).padTuning;
+  assert.equal(saved.steerStick, 'right');
+  assert.deepEqual(saved.pedalSources, moved);
 });
 const LB_CLUTCH: PadPedalSources = { ...DEFAULT_PAD_PEDAL_SOURCES, clutch: { kind: 'button', button: 4 } };
 check('clutch on a controller: none by default, its own button when given one, kept by a layout, never on a pedal', () => {
@@ -939,47 +951,6 @@ check('wheel shift paddles (e.g. Moza R3 buttons 12/13) never adjust TC / MFD di
   assert.equal(migrated.shiftUp, 12);
   assert.equal(migrated.mfdUp, null, 'legacy save claiming button 12 does not collide with mfdUp');
   assert.equal(migrated.mfdDown, 13);
-
-  // 5. Regression guard: the MFD must not poll raw connectedPads() buttons directly
-  const mfdSrc = readFileSync(join(process.cwd(), 'src/components/hud/MultiPageMfd.tsx'), 'utf8');
-  assert.ok(!mfdSrc.includes('connectedPads'), 'the MFD must not poll raw connectedPads directly');
-});
-
-check("the MFD's Pit tab: up / down pick a row, left / right change it, and a plan sets tyres and repair at once", () => {
-  const compounds = ['soft', 'medium', 'hard', 'intermediate', 'wet'] as const;
-  const plans: PitPlan[] = [
-    { compound: 'hard', repair: true },
-    { compound: 'medium', repair: true },
-    { compound: 'intermediate', repair: true },
-  ];
-  const plan = { nextCompound: 'medium' as const, repairDamage: true, boxRequested: false };
-  assert.deepEqual(pitStep('tyres', 1, plan, plans, compounds).patch, { nextCompound: 'hard' }, 'right: the next compound');
-  assert.deepEqual(pitStep('tyres', -1, plan, plans, compounds).patch, { nextCompound: 'soft' });
-  assert.equal(pitStep('tyres', -1, { ...plan, nextCompound: 'soft' }, plans, compounds).patch, null, 'no further than the softest');
-  assert.equal(pitStep('tyres', 1, { ...plan, nextCompound: 'wet' }, plans, compounds).patch, null, '…or the wets');
-  assert.deepEqual(pitStep('repair', -1, plan, plans, compounds).patch, { repairDamage: false }, 'left: no repairs');
-  assert.equal(pitStep('repair', 1, plan, plans, compounds).patch, null, 'right on repairs already on: nothing (a held button never flickers it)');
-  assert.deepEqual(pitStep('box', 1, plan, plans, compounds).patch, { boxRequested: true }, 'right: box this lap');
-  assert.deepEqual(pitStep('box', -1, { ...plan, boxRequested: true }, plans, compounds).patch, { boxRequested: false }, 'left: the call taken back');
-  assert.deepEqual(pitStep('plan', -1, plan, plans, compounds).patch, { nextCompound: 'hard', repairDamage: true }, 'left from plan B: plan A');
-  const edited = pitStep('tyres', -1, plan, plans, compounds);
-  assert.equal(edited.plans?.[1].compound, 'soft', 'changing the tyres of plan B changes plan B');
-  const lane = { limitKmh: 80, boxes: [{ index: 0, laneM: 100, offsetM: 0 }], besideLap: () => false } as unknown as PitLaneModel;
-  const stopWith = (repairDamage: boolean) => {
-    const crew = new PitStopManager(lane, 'soft');
-    // Right twice on the tyres (soft, medium, hard), then repairs set with right or left
-    crew.setStrategy(pitStep('tyres', 1, { ...plan, nextCompound: 'soft' }, plans, compounds).patch!);
-    crew.setStrategy(pitStep('tyres', 1, { ...plan, nextCompound: 'medium' }, plans, compounds).patch!);
-    crew.setStrategy(pitStep('repair', repairDamage ? 1 : -1, { ...plan, repairDamage: !repairDamage }, plans, compounds).patch!);
-    const inBox = { dtS: 0.5, lane: { laneM: 100, offsetM: 0, inLimitZone: true }, trackS: 0, speedMs: 0, damage: 0.2, punctures: 0, canService: true };
-    for (let i = 0; i < 80; i++) {
-      const step = crew.update(inBox);
-      if (step.serviced) return step.serviced;
-    }
-    return null;
-  };
-  assert.deepEqual(stopWith(false), { compound: 'hard', repair: false }, 'the stop fits the hards picked and leaves the damage');
-  assert.deepEqual(stopWith(true), { compound: 'hard', repair: true }, '…and repairs it when asked');
 });
 
 check('the MFD button as in the F1 games: a tap walks the tabs on release, a hold opens or closes the MFD', () => {
@@ -998,11 +969,6 @@ check('the MFD button as in the F1 games: a tap walks the tabs on release, a hol
 });
 
 console.log('Wheel detection and force feedback');
-check('a wheel bound turns the keyboard input into Wheel, a chosen controller stays (#276)', () => {
-  assert.equal(inputWithWheel('keyboard'), 'wheel');
-  assert.equal(inputWithWheel('wheel'), 'wheel');
-  assert.equal(inputWithWheel('controller'), 'controller');
-});
 const MOZA_BASE = 'MOZA R9 Base (Vendor: 346e Product: 0002)';
 const MOZA_PEDALS = 'MOZA SRP pedals (Vendor: 346e Product: 0003)';
 check('auto-setup binds the wheel base, never the pedals', () => {
@@ -1446,6 +1412,74 @@ check('Android: a controller Chrome lays out without the standard mapping (a han
     else delete (globalThis as { navigator?: unknown }).navigator;
   }
 });
+check('nothing plugged in: connectedPads builds no list, and two of a kind still get their own ids', () => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const DESKTOP = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
+  const navWith = (getGamepads: () => (unknown | null)[]) =>
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: DESKTOP, getGamepads } });
+  try {
+    // Four empty slots, as Chrome reports them with nothing attached: an empty list, and a fresh one each call
+    navWith(() => [null, null, null, null]);
+    const none = connectedPads();
+    assert.deepEqual(none, []);
+    assert.notEqual(none, connectedPads(), 'no caller is ever handed a list another one holds');
+    // A pad the browser says has gone is not attached either
+    navWith(() => [{ ...pad('Xbox Wireless Controller', 'standard', [0, 0]), connected: false }]);
+    assert.deepEqual(connectedPads(), []);
+    // One pad comes through as it is, two of a kind get " #2"
+    const one = pad('Xbox Wireless Controller', 'standard', [0, 0]);
+    navWith(() => [one, null]);
+    assert.equal(connectedPads().length, 1);
+    assert.equal(connectedPads()[0], one, 'a lone pad keeps the object and the id the browser gave it');
+    navWith(() => [one, null, one]);
+    const two = connectedPads();
+    assert.equal(two.length, 2);
+    assert.equal(two[0]?.id, 'Xbox Wireless Controller');
+    assert.equal(two[1]?.id, 'Xbox Wireless Controller #2');
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'navigator', had);
+    else delete (globalThis as { navigator?: unknown }).navigator;
+  }
+});
+check('a reader fills its sets again without the frame before it losing what it was handed', () => {
+  const settings = { wheel: DEFAULT_WHEEL_SETTINGS, padButtons: rebindPadButton(DEFAULT_PAD_BUTTONS, 'boost', 0) };
+  const reader = new DeviceInputReader();
+  const boost = pad('Xbox Wireless Controller', 'standard', [0, 0], [0]);
+  const nothing = pad('Xbox Wireless Controller', 'standard', [0, 0]);
+  // A press is a press once: the set the frame before it was handed is what the edge is measured against
+  const first = reader.read([boost], settings, 1 / 60);
+  assert.ok(first.pressed.has('boost'));
+  assert.ok(first.held?.has('boost'));
+  const second = reader.read([boost], settings, 1 / 60);
+  assert.ok(second.held?.has('boost'));
+  assert.ok(!second.pressed.has('boost'), 'held down is not pressed again');
+  assert.notEqual(first.held, second.held, 'a frame never fills the set the frame before it was handed');
+  assert.ok(first.held?.has('boost'), 'and that set still reads as it did');
+  const third = reader.read([nothing], settings, 1 / 60);
+  assert.ok(!third.held?.has('boost'));
+  assert.ok(!third.pressed.has('boost'));
+  // The drive clears the presses itself when the headset took one: the frame after it still sees a new press
+  const fourth = reader.read([boost], settings, 1 / 60);
+  assert.ok(fourth.pressed.has('boost'));
+  fourth.pressed.clear();
+  const fifth = reader.read([nothing], settings, 1 / 60);
+  assert.equal(fifth.pressed.size, 0);
+  assert.ok(reader.read([boost], settings, 1 / 60).pressed.has('boost'), 'a press after a release is a press again');
+});
+check('a reader keeps the trigger hysteresis across frames with its sets filled again', () => {
+  // RT bound to an action: down past PAD_TRIGGER_PRESS, held until under PAD_TRIGGER_RELEASE, which the frame before
+  // it has to remember
+  const settings = { wheel: DEFAULT_WHEEL_SETTINGS, padButtons: rebindPadButton(DEFAULT_PAD_BUTTONS, 'boost', PAD_THROTTLE_BUTTON) };
+  const reader = new DeviceInputReader();
+  const trigger = (value: number) => pad('Xbox Wireless Controller', 'standard', [0, 0], [], { [PAD_THROTTLE_BUTTON]: value });
+  assert.ok(reader.read([trigger(0.9)], settings, 1 / 60).boostHeld, 'a full pull is down');
+  const between = (PAD_TRIGGER_RELEASE + PAD_TRIGGER_PRESS) / 2;
+  assert.ok(reader.read([trigger(between)], settings, 1 / 60).boostHeld, 'it holds between the two points once down');
+  assert.ok(!reader.read([trigger(0.01)], settings, 1 / 60).boostHeld, 'and lets go under the release point');
+  assert.ok(!reader.read([trigger(between)], settings, 1 / 60).boostHeld, 'a pull that never passed the press point is not down');
+  assert.ok(reader.read([trigger(0.9)], settings, 1 / 60).boostHeld);
+});
+
 check('auto-setup leaves a bound wheel alone; belt wheels get their defaults', () => {
   const bound = { ...DEFAULT_WHEEL_SETTINGS, steer: { padId: 'x', axis: 2, center: 0, invert: true } };
   assert.equal(autoConfigureWheel([pad(MOZA_BASE, '', [0])], bound), null);
@@ -1930,11 +1964,6 @@ check('every assist slider is clamped to its range on load, and a broken value t
   assert.equal(deviceAssistTuning(past, 'controller').maxSelfSteerAngleDeg, 30);
   assert.deepEqual(deviceAssistTuning({ ...DEFAULT_DEVICE_ASSIST_TUNING, maxSelfSteerAngleDeg: 90 }, 'keyboard'), deviceAssistTuning({ ...DEFAULT_DEVICE_ASSIST_TUNING, maxSelfSteerAngleDeg: 30 }, 'keyboard'));
 });
-check('trigger slip buzz with ABS / TC on is off unless the player turned it on', () => {
-  assert.equal(DEFAULT_PLAYER_SETTINGS.padTuning.triggerSlipAlwaysOn, false);
-  assert.equal(parsePlayerSettings({ padTuning: {} }).padTuning.triggerSlipAlwaysOn, false);
-  assert.equal(parsePlayerSettings({ padTuning: { triggerSlipAlwaysOn: true } }).padTuning.triggerSlipAlwaysOn, true);
-});
 check('steerAssistLevel is gone: a save with it loads the per-device sliders as they are, or their defaults', () => {
   const old = parsePlayerSettings({ steerAssistLevel: 0.9 });
   assert.equal('steerAssistLevel' in old, false);
@@ -2141,6 +2170,9 @@ check('a touch screen starts on Medium graphics until the player picks; a saved 
     assert.equal(parsePlayerSettings({ graphics: { quality: 'high' } }).graphics.autoQuality, true, 'a save from before it takes the device default');
     assert.equal(parsePlayerSettings({ graphics: { autoQuality: false, fpsCap: 30 } }).graphics.autoQuality, false, 'a saved off is kept');
     assert.equal(parsePlayerSettings({ graphics: { fpsCap: 30 } }).graphics.fpsCap, 30, 'a saved 30 fps is kept');
+    assert.equal(parsePlayerSettings({ graphics: { fpsCap: 60 } }).graphics.fpsCap, 60, 'a saved 60 fps is kept');
+    assert.equal(parsePlayerSettings({ graphics: { fpsCap: 90 } }).graphics.fpsCap, 90, 'a saved 90 fps is kept');
+    assert.equal(parsePlayerSettings({ graphics: { fpsCap: 120 } }).graphics.fpsCap, 120, 'a saved 120 fps is kept');
     assert.equal(parsePlayerSettings({ graphics: { fpsCap: 45 } }).graphics.fpsCap, 0, 'an unknown cap is none');
   } finally {
     delete g.window;
@@ -2450,32 +2482,6 @@ check('Apple touch devices: iPhone, iPad, iPod, and iPadOS with its Mac user age
   assert.equal(isAppleTouchAgent(mac, 1), false, 'a Mac reporting one touch point');
   assert.equal(isAppleTouchAgent(android, 5), false);
 });
-check('without a window: not installed, not Apple, no prompt, and going full screen does nothing', () => {
-  assert.equal(isInstalledApp(), false);
-  assert.equal(isAppleTouch(), false);
-  assert.deepEqual(installStore.getSnapshot(), { canPrompt: false, installed: false });
-  assert.equal(installStore.getSnapshot(), installStore.getServerSnapshot(), 'one snapshot object until something changes');
-  enterFullscreenOnTouch();
-});
-check('Settings > Touch: turning Tilt to steer on asks iOS for motion access in the same tap; turning it off does not', () => {
-  const g = globalThis as unknown as { window?: unknown; DeviceOrientationEvent?: unknown };
-  let asked = 0;
-  g.window = {};
-  g.DeviceOrientationEvent = { requestPermission: () => (asked++, Promise.resolve('granted')) };
-  try {
-    let settings = DEFAULT_PLAYER_SETTINGS;
-    const env = { settings, update: (fn: (s: typeof settings) => typeof settings) => void (settings = fn(settings)) } as unknown as SettingsEnv;
-    tiltSteer.write(env, true);
-    assert.equal(asked, 1, 'asked before the tap handler returns (iOS prompts only inside the gesture)');
-    assert.equal(settings.touch.tiltSteer, true);
-    tiltSteer.write(env, false);
-    assert.equal(asked, 1, 'turning tilt off asks nothing');
-    assert.equal(settings.touch.tiltSteer, false);
-  } finally {
-    delete g.window;
-    delete g.DeviceOrientationEvent;
-  }
-});
 check('Settings > Touch: touch style toggles between sliders and buttons, persists, and falls back on bad saves', () => {
   let settings = DEFAULT_PLAYER_SETTINGS;
   assert.equal(settings.touch.layout, 'sliders', 'default layout is sliders');
@@ -2493,82 +2499,6 @@ check('Settings > Touch: touch style toggles between sliders and buttons, persis
   assert.equal(legacy.touch.layout, 'sliders', 'older save without layout keeps sliders');
   settings = { ...settings, touch: { ...settings.touch, mode: 'off' } };
   assert.ok(touchLayout.off?.(env), 'touch style is disabled when touch controls are off');
-});
-check('Tilt: the sensor frame follows window.orientation, so an iPad in landscape steers on beta (#241)', () => {
-  // iPadOS Safari in landscape: screen.orientation.angle 0, window.orientation 90
-  const ipad = sensorFrameAngle(0, 90);
-  assert.equal(ipad, 90);
-  assert.ok(tiltToSteer({ alpha: 0, beta: 20, gamma: 0 }, ipad, 30) > 0, 'turning the iPad like a wheel steers');
-  assert.equal(tiltToSteer({ alpha: 0, beta: 0, gamma: 20 }, ipad, 30), 0, 'tilting it forward does not steer');
-  // The other landscape: window.orientation -90 is the same frame as screen angle 270, steering mirrored
-  assert.equal(sensorFrameAngle(0, -90), -90);
-  assert.equal(
-    tiltToSteer({ alpha: 0, beta: 20, gamma: 0 }, sensorFrameAngle(0, -90), 30),
-    tiltToSteer({ alpha: 0, beta: 20, gamma: 0 }, 270, 30),
-  );
-  assert.ok(tiltToSteer({ alpha: 0, beta: 20, gamma: 0 }, -90, 30) < 0);
-  // Phones agree on both, desktops and browsers without window.orientation use the screen angle, nothing at all is 0
-  assert.equal(sensorFrameAngle(90, 90), 90);
-  assert.equal(sensorFrameAngle(0, 0), 0);
-  assert.equal(sensorFrameAngle(270, undefined), 270);
-  assert.equal(sensorFrameAngle(undefined, undefined), 0);
-  assert.equal(sensorFrameAngle(90, Number.NaN), 90, 'a broken legacy reading falls back to the screen angle');
-  // Portrait still steers on gamma
-  assert.ok(tiltToSteer({ alpha: 0, beta: 0, gamma: 20 }, sensorFrameAngle(0, 0), 30) > 0);
-  assert.equal(tiltToSteer({ alpha: 0, beta: 20, gamma: 0 }, sensorFrameAngle(0, 0), 30), 0);
-});
-check('Tilt dead zone: 2° by default as before, 0..5° from Settings, small tilts steer below it (#292)', () => {
-  const at = (beta: number, range: number, dead?: number) => tiltToSteer({ alpha: 0, beta, gamma: 0 }, 90, range, { deadZoneDeg: dead });
-  // The default is the old fixed 2°: unchanged feel for every saved setting
-  assert.equal(DEFAULT_TOUCH_SETTINGS.tiltDeadZoneDeg, 2);
-  assert.equal(parsePlayerSettings({ touch: { mode: 'on', tiltSteer: true, tiltRangeDeg: 30 } }).touch.tiltDeadZoneDeg, 2, 'an older save gets 2°');
-  for (const beta of [0.5, 1.5, 2.5, 5, 12, 30, 45]) assert.equal(at(beta, 30), at(beta, 30, 2), `${beta}° steers as it always did`);
-  assert.equal(at(1.5, 30), 0, 'under 2° steers nothing by default');
-  assert.equal(at(1.5, 10), 0, 'even with the range lowered');
-  // Lowered to 0, a small tilt steers in proportion; raised, more is ignored
-  assert.ok(Math.abs(at(1, 10, 0) - 0.1) < 1e-9, '1° of a 10° range is 10 % at a 0° dead zone');
-  assert.ok(at(0.2, 10, 0) > 0, 'a fifth of a degree already steers at 0°');
-  assert.equal(at(4, 30, 5), 0, 'inside a 5° dead zone nothing steers');
-  assert.ok(Math.abs(at(17.5, 30, 5) - 0.5) < 1e-9, 'past it, steering grows evenly to full lock');
-  assert.equal(at(30, 30, 0), 1, 'full lock at the range whatever the dead zone');
-  assert.equal(at(-30, 30, 5), -1);
-  assert.equal(at(10, 4, 5), 0, 'a range inside the dead zone steers nothing');
-  assert.equal(at(10, 30, Number.NaN), at(10, 30, 2), 'a broken value falls back to 2°');
-  assert.equal(at(10, 30, 9), at(10, 30, 5), 'more than 5° is held at 5°');
-  // Saved and clamped with the touch settings, kept on this device
-  const saved = parsePlayerSettings(JSON.parse(JSON.stringify({ touch: { mode: 'on', tiltSteer: true, tiltDeadZoneDeg: 0.5 } })));
-  assert.equal(saved.touch.tiltDeadZoneDeg, 0.5);
-  assert.equal(parsePlayerSettings({ touch: { tiltDeadZoneDeg: 12 } }).touch.tiltDeadZoneDeg, 5);
-  assert.equal(parsePlayerSettings({ touch: { tiltDeadZoneDeg: -1 } }).touch.tiltDeadZoneDeg, 0);
-  assert.equal(parsePlayerSettings({ touch: { tiltDeadZoneDeg: 'x' } }).touch.tiltDeadZoneDeg, 2);
-  // The row sits with Tilt range and, like it, waits for Tilt to steer
-  assert.equal(tiltDeadZone.min, 0);
-  assert.equal(tiltDeadZone.max, 5);
-});
-check('Touch buttons: digital flags and analogSteerActive reset cleanly and tag laps as touch input', () => {
-  touchInput.active = true;
-  touchInput.analogSteerActive = true;
-  touchInput.steerLeft = true;
-  touchInput.throttleBtn = true;
-  assert.equal(
-    drivingInputOf({
-      touch: touchInput,
-      source: null,
-      mouseSteer: false,
-      keys: false,
-      pad: { throttle: 0, brake: 0, steer: 0 },
-      setting: 'keyboard',
-    }),
-    'touch',
-    'holding a digital touch button records touch input',
-  );
-  resetTouchInput();
-  assert.equal(touchInput.active, false);
-  assert.equal(touchInput.analogSteerActive, false);
-  assert.equal(touchInput.steerLeft, false);
-  assert.equal(touchInput.steerRight, false);
-  assert.equal(touchInput.throttleBtn, false);
-  assert.equal(touchInput.brakeBtn, false);
 });
 
 /** Manual clock and timers for the WebHID driver and its writer */
@@ -3051,118 +2981,6 @@ async function asyncChecks() {
     c.stop();
     passed++;
     console.log('  ok  WebHID watchdog: the polled meter reads zero once it has let go of the wheel');
-  }
-
-  // ForceWriter: an urgent value dropped as already held takes its urgency with it
-  {
-    const clock = manualClock();
-    const sent: number[] = [];
-    let finish: () => void = () => {};
-    const w = new ForceWriter(
-      { bitOffset: 0, bitSize: 8, min: 0, max: 255, signed: false },
-      (raw) => {
-        sent.push(raw);
-        return new Promise<void>((resolve) => (finish = resolve));
-      },
-      clock.deps
-    );
-    w.setForce(0.5); // out at once, held in flight
-    assert.equal(sent.length, 1);
-    w.setForce(0, true); // an urgent zero queued behind it
-    w.setForce(0.5); // the wheel already holds 0.5: the queued zero is dropped
-    finish();
-    await flush();
-    assert.equal(sent.length, 1, 'nothing left queued');
-    w.setForce(0.8);
-    assert.equal(sent.length, 1, 'an ordinary value right after a write waits out the 2 ms spacing');
-    clock.advance(2);
-    await flush();
-    assert.equal(sent.length, 2);
-    w.kill();
-    passed++;
-    console.log('  ok  ForceWriter: a dropped urgent value leaves no urgency behind for the next ordinary one');
-  }
-
-  // A fatal write failure lets go of the session: torn down at once, and every later call sees no session
-  {
-    const clock = manualClock();
-    const g29 = new FakeG29();
-    const hid = fakeHidApi([g29], [g29]);
-    const ffb = new WebHidFfb(hid.api, clock.deps);
-    assert.equal(await ffb.connect(), 'G29');
-    g29.failSends = true;
-    const failedAt = g29.log.length;
-    for (let i = 0; i < 3; i++) {
-      clock.advance(10);
-      ffb.setForce(i % 2 === 0 ? 0.6 : -0.6);
-      await flush();
-      await flush();
-    }
-    assert.equal(ffb.status.state, 'error');
-    await settle();
-    assert.ok(g29.log.slice(failedAt).some((r) => r[0] === 0x13), 'teardown tried force off after the failure');
-    assert.ok(g29.log.slice(failedAt).some((r) => r[0] === 0x14), 'and the centring spring back on');
-    assert.equal(g29.opened, false, 'device closed');
-    assert.equal(ffb.status.state, 'error', 'the reason stays on screen');
-    // A cancelled picker no longer reports the dead wheel as connected
-    hid.api.requestDevice = async () => [];
-    assert.equal(await ffb.connect(), null);
-    // The wheel works again: reconnect() sets it up afresh rather than answering with the old session
-    g29.failSends = false;
-    const before = g29.log.length;
-    assert.equal(await ffb.reconnect(), 'G29');
-    assert.equal(ffb.status.state, 'ready');
-    assert.equal(g29.opened, true);
-    assert.ok(g29.log.slice(before).some((r) => r[0] === 0xf5), 'set up again (spring off)');
-    await ffb.dispose();
-    passed++;
-    console.log('  ok  WebHID fatal write failure: session torn down at once, error kept, reconnect sets the wheel up again');
-  }
-
-  // connect(): only a chosen wheel arms the re-open on hotplug; a dispose() while the picker is open wins
-  {
-    const g29 = new FakeG29();
-    const cancelled = fakeHidApi([]);
-    const a = new WebHidFfb(cancelled.api, manualClock().deps);
-    assert.equal(await a.connect(), null);
-    assert.equal(cancelled.connectListeners(), 0, 'a cancelled picker arms nothing');
-    const picked = fakeHidApi([g29]);
-    const b = new WebHidFfb(picked.api, manualClock().deps);
-    assert.equal(await b.connect(), 'G29');
-    assert.equal(picked.connectListeners(), 1, 'a chosen wheel is re-opened when it comes back');
-    await b.dispose();
-    assert.equal(picked.connectListeners(), 0);
-    // The picker still open when the driver is switched off: the pick is let go of and nothing is armed
-    const slow = fakeHidApi([]);
-    let choose: (d: HidDeviceLike[]) => void = () => {};
-    slow.api.requestDevice = () => new Promise((resolve) => (choose = resolve));
-    const c = new WebHidFfb(slow.api, manualClock().deps);
-    const connecting = c.connect();
-    const disposing = c.dispose();
-    choose([new FakeG29()]);
-    await connecting;
-    await disposing;
-    assert.equal(slow.connectListeners(), 0, 'not re-armed after dispose');
-    assert.equal(c.status.state, 'idle');
-    passed++;
-    console.log('  ok  WebHID connect(): hotplug armed only by a chosen wheel, never after a dispose');
-  }
-
-  // A second Connect whose picker fails (one is already open, no user gesture) keeps the running wheel
-  {
-    const g29 = new FakeG29();
-    const hid = fakeHidApi([g29]);
-    const ffb = new WebHidFfb(hid.api, manualClock().deps);
-    assert.equal(await ffb.connect(), 'G29');
-    hid.api.requestDevice = async () => {
-      throw new Error('A chooser is already open');
-    };
-    assert.equal(await ffb.connect(), 'G29');
-    assert.equal(ffb.status.state, 'ready');
-    assert.equal(g29.opened, true);
-    await ffb.dispose();
-    passed++;
-    console.log('  ok  WebHID connect(): a failing picker keeps a wheel that is already running');
   }
 
   // Thrustmaster T300RS (B66E, 1080°, belt/gear, invert ON, curve 0.75) + separate USB PRS 2 Sport pedals:

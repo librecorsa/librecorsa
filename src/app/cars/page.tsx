@@ -19,7 +19,7 @@ import { DOCS_CONTROLS_URL, SITE_NAME } from "@/lib/site";
 const GROUPS = CAR_CLASSES.map((k) => ({ k, cars: CARS.filter((c) => c.classId === k.id).sort((a, b) => b.year - a.year) })).filter(
   (g) => g.cars.length > 0,
 );
-const DESCRIPTION = `All ${CARS.length} cars in ${SITE_NAME}, the free racing sim that runs in your browser: ${GROUPS.map((g) => g.k.title).join(", ")}, with who made each model.`;
+const DESCRIPTION = `All ${CARS.length} cars in ${SITE_NAME}, the free browser racing sim: ${GROUPS.map((g) => g.k.title).join(", ")}, with creator credits.`;
 
 export const metadata: Metadata = {
   title: "Cars",
@@ -42,10 +42,10 @@ export default function CarsPage() {
   const grade = homeQualityText().cars;
   return (
     <SitePage>
-      <SiteIntro title={`Every car in ${SITE_NAME}`}>
+      <SiteIntro title={`Cars in ${SITE_NAME}`}>
         <p className={LEAD}>
-          {CARS.length} cars in {GROUPS.length} classes, all free to drive in your browser with a keyboard, controller, touch
-          screen or wheel. Each one says whose 3D model it is and whether its physics are its own.
+          {CARS.length} cars across {GROUPS.length} classes, free to drive in your browser on keyboard, controller,
+          touch, or wheel. Every entry credits its 3D model creator and notes its physics model.
         </p>
         <p className={READ}>
           {GROUPS.map((g, i) => (

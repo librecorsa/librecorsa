@@ -5,7 +5,7 @@
 import type { PlayerDamageStatus } from "@/types/f1";
 import type { DamageAlertEvent, DamageWheelCorner } from "@/lib/sim/car-damage";
 import type { MessageKey } from "@/i18n/types";
-import type { CarClassCode } from "@/components/ui/badges/class-colors";
+import { isOpenWheelCode, type CarClassCode } from "@/components/ui/badges/class-colors";
 import { t as tr } from "@/i18n/runtime";
 import { perLanguage } from "@/lib/per-language";
 
@@ -26,7 +26,7 @@ const partWords = perLanguage(() => ({
 export function worstPart(d: PlayerDamageStatus, carClass: CarClassCode = "openWheel"): string {
   const susp = Math.max(...d.suspension);
   const w = partWords();
-  const open = carClass === "openWheel";
+  const open = isOpenWheelCode(carClass);
   const parts: [string, number][] = [
     [open ? w.frontWing : w.frontAero, d.front],
     [open ? w.rearWing : w.rearAero, d.rear],
@@ -49,7 +49,7 @@ export function formatDamageAlert(
   event: DamageAlertEvent,
   carClass: CarClassCode = "openWheel",
 ): { badge: string; text: string; detail: string; icon: "puncture" | "damage" } {
-  const open = carClass === "openWheel";
+  const open = isOpenWheelCode(carClass);
   const overall = tr("hud.damageAlert.overall", { percent: event.overallPct });
   const damage = (key: MessageKey) => ({ badge: tr("hud.damageAlert.badgeDamage"), text: tr(key), detail: overall, icon: "damage" as const });
   switch (event.kind) {

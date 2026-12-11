@@ -16,7 +16,7 @@
 import "../lib/needs-rise";
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
-import { anyCarById } from "../../src/lib/cars/car-registry";
+import { anyCarById, type CarId } from "../../src/lib/cars/car-registry";
 import { CAREER_SERIES, seriesById, type CareerContent } from "../../src/lib/career/ladder";
 import {
   newCareer,
@@ -174,7 +174,7 @@ console.log("director");
 // --- The programme on the season -----------------------------------------------------------------------------------
 console.log("programme");
 const index = JSON.parse(readFileSync("public/tracks/index.json", "utf8")) as { id: string }[];
-const allCars = [...new Set(CAREER_SERIES.flatMap((s) => s.cars))].filter((id) => anyCarById(id));
+const allCars = [...new Set(CAREER_SERIES.flatMap((s) => s.cars))].filter((id) => anyCarById(id as CarId));
 const content: CareerContent = { tracks: new Set(index.map((t) => t.id)), cars: new Set(allCars) };
 {
   let run = newCareer("road", "clubCup_europe", content, 42)!;

@@ -177,7 +177,8 @@
       "notFaster": "En iyi turundan hızlı değil",
       "refused": "Çevrimiçi tablo bu turu reddetti",
       "trialLimits": "Bu tur pist sınırlarını aştı",
-      "trialWall": "Bu tur duvara çarptığı için silindi",
+      "trialWall": "Bu tur bariyere temas ettiği için silindi",
+      "wallHit": "Bu turda duvara sert çarpıldı, bu yüzden çevrimiçi tablolara girmez",
       "trialAutopilot": "Bu turun bir kısmını otopilot sürdü"
     }
   },
@@ -276,12 +277,18 @@
     "f1": "Formula Açık Tekerlekli",
     "f1Detail": "Tek koltuklular · DRS / aktif aero",
     "gt3Detail": "Kapalı tekerlekli · ABS / TC",
+    "hypercar": "Hypercar",
+    "hypercarDetail": "Dayanıklılık yarışlarının en üst sınıfı · yüksek yere basma · TC",
     "proto": "Prototipler",
     "protoDetail": "Kapalı tekerlekli · yüksek yere basma · TC",
+    "stock": "Stock Car",
+    "stockDetail": "Boru şasi · V8 · slick",
     "classic": "Klasik GT ve Touring",
     "classicDetail": "Spor prototipler, Group 4, Group A ve JGTC · 1966–1998",
     "road": "Yol araçları",
-    "roadDetail": "Trafiğe uygun · sokak lastikleri"
+    "roadDetail": "Trafiğe uygun · sokak lastikleri",
+    "fs": "Formula Student",
+    "fsDetail": "Öğrenci yapımı tek kişilik araçlar · motosiklet motorları"
   },
   "circuitQuality": {
     "originalBadge": "Özgün",
@@ -344,6 +351,7 @@
     "throttleHalf": "Yarım gaz (basılı tut)",
     "brakeHalf": "Yarım fren (basılı tut)",
     "clutch": "Debriyaj (basılı tut)",
+    "handbrake": "El freni (basılı tut)",
     "replay": "Anlık tekrar",
     "mfdPage": "Sonraki MFD sayfası",
     "mfd": "MFD aç / kapat",
@@ -354,6 +362,8 @@
     "headlightFlash": "Selektör (basılı tut)",
     "pitLimiter": "Pit hız sınırlayıcı",
     "tearOff": "Vizör koruma filmini çıkar",
+    "extraA": "Ek anahtar A",
+    "extraB": "Ek anahtar B",
     "driveMode": "Sonraki sürüş modu (hibrit / elektrikli)",
     "mpsPresetCycle": "Sonraki MPS hazır ayarı (canlı ayar)",
     "mpsPreset1": "MPS hazır ayarı 1 (Sıralama)",
@@ -365,6 +375,7 @@
     "shiftUp": "Vites yükselt",
     "shiftDown": "Vites düşür",
     "neutral": "Boş vites",
+    "handbrake": "El freni (basılı tut)",
     "boost": "Takviye",
     "overtake": "Geçiş",
     "aero": "Aktif aero X / Z",
@@ -387,6 +398,8 @@
     "headlightFlash": "Selektör (basılı tut)",
     "pitLimiter": "Pit hız sınırlayıcı",
     "tearOff": "Vizör koruma filmini çıkar",
+    "extraA": "Ek anahtar A",
+    "extraB": "Ek anahtar B",
     "driveMode": "Sonraki sürüş modu (hibrit / elektrikli)",
     "mpsPresetCycle": "Sonraki MPS hazır ayarı (canlı ayar)",
     "mpsPreset1": "MPS hazır ayarı 1 (Sıralama)",
@@ -573,7 +586,19 @@
     "engineMapRace": "2 · Yarış",
     "engineMapSmooth": "3 · Yumuşak",
     "engineMapLean": "4 · Ekonomik",
-    "engineMapSave": "5 · Tasarruf"
+    "engineMapSave": "5 · Tasarruf",
+    "frontCaster": "Ön kaster",
+    "frontSplitter": "Ön splitter",
+    "diffMidCorner": "Dif. viraj ortası",
+    "diffPower": "Dif. güç",
+    "diffCoast": "Dif. gaz kesme",
+    "finalDrive": "Son dişli",
+    "rearSprocket": "Arka dişli",
+    "turboBoost": "Turbo basıncı",
+    "awdCentreLock": "AWD tork dağılımı",
+    "frontTorsionBar": "Ön burulma çubuğu",
+    "frontTrackWidth": "Ön iz genişliği",
+    "rearTrackWidth": "Arka iz genişliği"
   },
   "setupGroups": {
     "fuel": "Yakıt",
@@ -599,7 +624,13 @@
     "dampersShort": "Amort.",
     "brakesShort": "Fren",
     "tyresShort": "Lastik",
-    "aeroShort": "Aero"
+    "aeroShort": "Aero",
+    "chassis": "Şasi",
+    "chassisShort": "Şasi",
+    "drivetrain": "Aktarma",
+    "drivetrainShort": "Akt.",
+    "brakesAero": "Fren ve Aero",
+    "brakesAeroShort": "Fren"
   },
   "setupFx": {
     "frontWing": {
@@ -781,6 +812,50 @@
     "fuel": {
       "more": "Daha uzun stint, daha ağır ve yavaş",
       "less": "Daha hafif ve hızlı, daha kısa stint"
+    },
+    "casterFront": {
+      "more": "Daha güçlü direksiyon toplama, virajda ek kamber",
+      "less": "Daha hafif direksiyon, sakin giriş"
+    },
+    "diffMid": {
+      "more": "Viraj ortasında daha dengeli, daha az dönüş",
+      "less": "Apekste daha istekli döner"
+    },
+    "diffPower": {
+      "more": "Gazda güçlü kilit, çıkışta itebilir veya kaydırabilir",
+      "less": "Yumuşak çıkış, iç tekerlek patinaj yapabilir"
+    },
+    "diffCoast": {
+      "more": "Fren ve gaz kesmede dengeli, girişte direnir",
+      "less": "Girişte keskin döner, arka daha serbest"
+    },
+    "finalDrive": {
+      "more": "Kısa vitesler: hızlı ivmelenme, düşük son hız",
+      "less": "Uzun vitesler: yüksek son hız, ağır kalkış"
+    },
+    "rearSprocket": {
+      "more": "Daha fazla diş: güçlü viraj çıkışı, erken kesici",
+      "less": "Daha az diş: yüksek son hız, yumuşak çekiş"
+    },
+    "turboBoost": {
+      "more": "Daha fazla basınç ve güç, sert turbo patlaması",
+      "less": "Daha az basınç, daha yumuşak güç aktarımı"
+    },
+    "awdCentreLock": {
+      "more": "Gazda ön aksa daha fazla tork, düz çeker",
+      "less": "Daha arkadan itişli karakter, çıkışta rahat döner"
+    },
+    "frontTorsionBar": {
+      "more": "Sert şasi: iç arka daha çabuk kalkar, keskin giriş",
+      "less": "Daha esnek şasi, yüksek tutuşlu pistte sakin"
+    },
+    "frontTrackWidth": {
+      "more": "Geniş ön iz: daha güçlü kaldırma ve giriş tutuşu",
+      "less": "Dar ön iz: daha yumuşak ve sakin giriş"
+    },
+    "rearTrackWidth": {
+      "more": "Geniş arka iz: iç arkayı rahatlatır, daha iyi dönüş",
+      "less": "Dar arka iz: daha fazla arka tutuş ve çekiş"
     }
   },
   "padFeel": {
@@ -821,13 +896,12 @@
     "secondsGained": "{seconds} s kazanıldı",
     "lapDeleted": "Tur silindi",
     "wallDeleted": "Duvar teması · tur silindi",
-    "rodeWallBeforeLine": "Bitiş çizgisinden önce duvara sürtüldü",
+    "touchedBarrierBeforeLine": "Bitiş çizgisinden önce bariyere temas edildi",
     "limitsDeleted": "Pist sınırları · tur silindi",
     "offBeforeLine": "Bitiş çizgisinden önce pist dışına çıkıldı",
     "nextLapToo": "Sonraki tur da geçersiz",
     "offTrack": "Pist dışına çıkıldı",
     "touchedBarrier": "Bariyere temas edildi",
-    "rodeWall": "Duvara sürtüldü",
     "positionHandedBack": "Sıra geri verildi",
     "advantageGivenBack": "Avantaj geri verildi",
     "noFurtherAction": "Ek işlem yok",
@@ -837,8 +911,8 @@
     "limitsGained": "Pist sınırları · {seconds} s kazanıldı",
     "limitsCutMetres": "Pist sınırları · {metres} m kesildi",
     "limitsMajorCut": "Pist sınırları · büyük kesme",
-    "why": "{reason, select, illegal_overtake {Kural dışı geçiş · sıra geri verilmedi} corner_cut {Viraj kesme} not_lifted {Gazdan çekilmedi} other {Zaman kazanımı}}",
-    "limitsWhy": "Pist sınırları · {reason, select, illegal_overtake {kural dışı geçiş · sıra geri verilmedi} corner_cut {viraj kesme} not_lifted {gazdan çekilmedi} other {zaman kazanımı}}",
+    "why": "{reason, select, illegal_overtake {Kural dışı geçiş · sıra geri verilmedi} corner_cut {Viraj kesme} not_lifted {Gazdan çekilmedi} wall_contact {Bariyere temas edildi · tur silindi} other {Zaman kazanımı}}",
+    "limitsWhy": "Pist sınırları · {reason, select, illegal_overtake {kural dışı geçiş · sıra geri verilmedi} corner_cut {viraj kesme} not_lifted {gazdan çekilmedi} wall_contact {bariyere temas edildi} other {zaman kazanımı}}",
     "warningCount": "Pist sınırları · uyarı {count}/{max}",
     "points": "{points} puan",
     "strikes": "{count, plural, one {# ihlal} other {# ihlal}}",
@@ -872,6 +946,13 @@
     "reasonContact": "Tekrarlanan temas",
     "ghosted": "{seconds} sn hayalet modunda",
     "ghostedDetail": "O zamana kadar diğer araçların içinden geçersin",
+    "ghostedForRace": "Yarışın geri kalanında hayalet modunda",
+    "ghostedRace": "Bu yarışta hayalet modundasın",
+    "probationDetail": "Yeni bir sürücünün ilk {races} çevrim içi yarışı hayalet modunda geçer",
+    "safetyGhostDetail": "Güvenlik puanı çok düşük: temiz yarışlar onu geri getirir",
+    "openingLapGhost": "1. tur: temas yok",
+    "openingLapGhostDetail": "Araçlar 2. tura kadar birbirinin içinden geçer",
+    "openingLapGhostDetailKm": "Araçlar ilk {km} km boyunca birbirinin içinden geçer",
     "disqualified": "Diskalifiye",
     "carDisqualified": "{car} diskalifiye",
     "reasonIncidentLimit": "Çok fazla çarpışma",
@@ -889,7 +970,49 @@
     "reasonWeaving": "Birden fazla yön değiştirme",
     "blueFlagWarning": "Mavi bayrak uyarısı",
     "letThrough": "{car} geçsin",
-    "reasonBlueFlag": "Mavi bayrağa uymama"
+    "reasonBlueFlag": "Mavi bayrağa uymama",
+    "reasonRaceDirector": "Yarış direktörü kararı",
+    "reasonFcy": "Tüm pistte sarı bayrakta hız ihlali",
+    "reasonVsc": "Sanal güvenlik aracında fazla hızlı",
+    "reasonRedFlag": "Kırmızı bayrakta hız ihlali",
+    "reasonNeutralPass": "Tüm pistte sarı bayrakta veya güvenlik aracı altında sollama",
+    "reasonUnserved": "Ceza zamanında çekilmedi",
+    "carWarning": "{car} · uyarı",
+    "yourDriveThrough": "Pitten geçme cezası",
+    "carDriveThrough": "{car} · pitten geçme",
+    "yourStopGo": "{seconds} sn dur-kalk cezası",
+    "carStopGo": "{car} · {seconds} sn dur-kalk",
+    "serveWithin": "{laps} tur içinde pit yolunda çek",
+    "penaltyServed": "Ceza çekildi",
+    "carPenaltyServed": "{car} · ceza çekildi",
+    "penaltyRescinded": "Ceza kaldırıldı",
+    "carPenaltyRescinded": "{car} · ceza kaldırıldı",
+    "directorMessage": "Yarış direktörü",
+    "directorMessageTo": "Yarış direktöründen {car} için",
+    "carSentToPits": "{car} pite gönderildi",
+    "rejoined": "Yarışa geri döndün",
+    "rejoinedDetail": "Pit kutundan, {lap}. turda",
+    "noRejoin": "Aracın bu yarışın dışında",
+    "noRejoinDetail": "Onun yerine izliyorsun"
+  },
+  "raceFlags": {
+    "fcy": "Tüm pistte sarı bayrak",
+    "fcyDetail": "{kmh} km/h’ye yavaşla · sollama yasak",
+    "vsc": "Sanal güvenlik aracı",
+    "vscDetail": "Deltanı pozitif tut · sollama yasak",
+    "red": "Kırmızı bayrak",
+    "redDetail": "Yarış durduruldu · yavaşla ve pit yoluna dön",
+    "chequered": "Damalı bayrak",
+    "chequeredDetail": "Yarış {laps}. turdan sonra biter",
+    "green": "Yeşil bayrak",
+    "fcyEnding": "Tüm pistte sarı bayrak bitiyor",
+    "vscEnding": "Sanal güvenlik aracı bitiyor",
+    "redEnding": "Yarış yeniden başlıyor",
+    "greenIn": "{seconds} sn sonra yeşil",
+    "fcySpeeding": "Tüm pistte sarı bayrakta hız ihlali",
+    "vscDelta": "Sanal güvenlik aracı deltası",
+    "redSpeeding": "Kırmızı bayrakta hız ihlali",
+    "passNotGivenBack": "Sıra {car} pilotuna geri verilmedi"
   },
   "connection": {
     "raceClosed": "Bu yarış başlamak üzere. Bir sonrakine yetişebilirsin.",
@@ -928,7 +1051,11 @@
     "racesOff": "Planlı yarışlar şu anda çalışmıyor.",
     "raceLost": "Yarışla bağlantı kesildi.",
     "ready": "Hazır. Bu tarayıcıdaki sekmeler birbirini otomatik bulur; diğer cihazlar oda koduyla katılır.",
-    "kickedByHost": "Oda kurucusu seni odadan çıkardı."
+    "kickedByHost": "Oda kurucusu seni odadan çıkardı.",
+    "passwordUnsupported": "Oda parolaları için oyunun güvenli (https) adresi gerekir. Oyunu oradan aç ya da parolasız oyna.",
+    "passwordNeedsServer": "Oda parolaları için şu an ulaşılamayan oda sunucusu gerekir. Daha sonra tekrar dene ya da parolasız oyna.",
+    "roomPasswordNeeded": "{code} odası parolalı. Parolayı girip Katıl’a bas.",
+    "roomPasswordWrong": "{code} odası için bu parola yanlış."
   },
   "downloads": {
     "windowsZipNote": "Yazma iznin olan herhangi bir yere (Program Files olmasın) çıkar ve LibreCorsa klasöründeki LibreCorsa.exe dosyasını çalıştır. SignPath Foundation üzerinden kod imzalaması onaylanana kadar SmartScreen onu durdurabilir: Ek bilgi’ye, ardından Yine de çalıştır’a tıkla.",
@@ -982,6 +1109,7 @@
   },
   "simulator": {
     "formulaTeamCars": "Formula takım araçları",
+    "unnamedModCar": "{car} (mod araç)",
     "lapNoLongerSaved": "Bu tur artık burada kayıtlı değil",
     "nameNotChanged": "İsim değiştirilemedi",
     "madeUpNameTaken": "{taken} başka bir pilota ait, bu yüzden turların artık {name} adıyla gönderiliyor. İstediğin zaman Ayarlar'dan değiştirebilirsin.",
@@ -1043,6 +1171,8 @@
     "weakGpu": "Bu ekran kartı için grafikler Düşük olarak ayarlandı ve Otomatik kalite açıldı. Ayarlar'dan değiştirebilirsin.",
     "loadFailedStaying": "Pist yüklenemedi. {circuit} pistinde kalınıyor.",
     "loadFailedDefault": "Pist yüklenemedi. {circuit} yüklendi.",
+    "loadCrashedDefault": "{failed} yüklenmesi tamamlanamadı. Bunun yerine {circuit} açıldı.",
+    "loadCrashedLow": "Son yükleme beklenmedik biçimde durduğu için grafikler Düşük olarak ayarlandı.",
     "noCircuitsTitle": "Bu kopyada pist yok",
     "noCircuits": "Oyunun pistleri librecorsa.org'da barındırılıyor ve bu kopya onları içermiyor. Bunun yerine sitede oyna.",
     "playOnSite": "librecorsa.org'da oyna",

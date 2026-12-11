@@ -20,6 +20,9 @@ import { copiedWhenDrawn } from "./viewport-copy";
  *
  * and the draws read the same buffers: soft puffs (lit by the sun round a sphere's normal, the lamps and the beams,
  * fading against the scene's depth), glowing streaks stretched along their motion, and solid chunks. A group draws only the slots its ring has reached, and nothing once all are long dead.
+ *
+ * The two passes go out as one dispatch a frame, so a frame costs one command encoder and one submit rather than two;
+ * a frame with no spawns, or with nothing alive, leaves out the pass it does not need, as before.
  */
 
 type N = any;
@@ -100,7 +103,7 @@ export function createGpuParticles(opts: GpuParticlesOptions, reversedDepth: boo
   const V = arr(); // velocity, life (0: dead)
   const S = arr(); // size at birth, at death, opacity, the road's height under it
   const R = arr(); // spin, spin rate, glow, glow fade
-  const C = arr(); // colour, smoke's lighting share (0: the spray's)
+  const C = arr(); // colour, then a soft puff's lighting share (0: the spray's) or a glow streak's trail flag
   const F = arr(); // drag, gravity, rise, bounce
   const recAttr = new THREE.StorageInstancedBufferAttribute(MAX_RECORDS * REC, 4);
   const recs = recAttr.array as Float32Array;
@@ -111,8 +114,10 @@ export function createGpuParticles(opts: GpuParticlesOptions, reversedDepth: boo
   const uDt = uniform(0) as N;
   const uWind = uniform(new THREE.Vector2()) as N;
   const uClear = uniform(0) as N;
-  /** The camera's velocity (m/s): a streak shows its motion as the eye sees it */
+  /** The player's car's velocity (m/s): a flame's streak shows its motion against it */
   const uViewVel = uniform(new THREE.Vector3()) as N;
+  /** The camera's own velocity (m/s): a trail shows its motion as the camera sees it */
+  const uCamVel = uniform(new THREE.Vector3()) as N;
 
   // 1. inject
   const injectPass = Fn(() => {
@@ -279,7 +284,7 @@ export function createGpuParticles(opts: GpuParticlesOptions, reversedDepth: boo
     return m;
   };
 
-  // Glowing streaks: sparks, exhaust flames
+  // Glowing streaks: sparks (trails), exhaust flames (stretched)
   const glow = (): THREE.Material => {
     const m = nodeMaterial(new THREE.MeshBasicNodeMaterial(), "GPU_GLOW_PARTICLES", {
       transparent: true,
@@ -287,6 +292,7 @@ export function createGpuParticles(opts: GpuParticlesOptions, reversedDepth: boo
       blending: THREE.AdditiveBlending,
     });
     const vColor = varyingProperty("vec3", "vGpGlowColor") as N;
+    const vTrail = varyingProperty("float", "vGpGlowTrail") as N;
     m.positionNode = Fn(() => {
       const a = read("glow");
       const view = normalize(a.p.xyz.sub(cameraPosition)).toVar();
@@ -300,16 +306,37 @@ export function createGpuParticles(opts: GpuParticlesOptions, reversedDepth: boo
       const q = positionGeometry.xy as N;
       const len = a.size.add(speed.mul(STREAK_S)).mul(select(a.size.greaterThan(0.0), float(1), float(0)));
       const world = a.p.xyz.add(axisN.mul(q.y.mul(len))).add(side.mul(q.x.mul(a.size)));
+      // A trail (the sparks): from where it was STREAK_S ago, as the moving camera saw it, to where it is now. Both ends
+      // are real points, so its length on screen is the true projection of that motion and one flying at the lens is
+      // a dot. Its tail stays in front of the camera (at no less than half the head's depth), so it never reaches past
+      // the lens. Its width and end caps are its size, across the part of its motion the camera sees sideways
+      const seg = a.v.xyz.sub(uCamVel).mul(STREAK_S).toVar();
+      const headDepth = viewDepth(a.p.xyz).toVar();
+      const recede = dot(seg, camBack().negate()).toVar();
+      const keep = select(recede.greaterThan(headDepth.mul(0.5)), headDepth.mul(0.5).div(max(recede, 1e-4)), float(1));
+      const motion = seg.mul(keep).toVar();
+      const sideways = motion.sub(view.mul(dot(motion, view))).toVar();
+      const sidewaysN = select(length(sideways).greaterThan(1e-4), normalize(sideways), camUp()).toVar();
+      const breadth = normalize(cross(view, sidewaysN).add(vec3(1e-5, 0, 0)));
+      const trailWorld = a.p.xyz
+        .sub(motion.mul(float(0.5).sub(q.y)))
+        .add(sidewaysN.mul(q.y.mul(a.size)))
+        .add(breadth.mul(q.x.mul(a.size)));
+      const colour = C.element(a.idx).toVar();
+      const trail = colour.w.greaterThan(0.5);
+      vTrail.assign(select(trail, float(1), float(0)));
       // Cooling as it flies: white-yellow to orange to a dull red
-      const col = C.element(a.idx).rgb;
+      const col = colour.rgb;
       const fade = a.s.z.mul(pow(max(float(1).sub(a.t), 1e-4), 1.5)).mul(smoothstep(0.3, 1.2, viewDepth(a.p.xyz)));
       vColor.assign(col.mul(vec3(1.0, float(1).sub(a.t.mul(0.55)), float(1).sub(a.t.mul(0.9)))).mul(fade));
-      return world;
+      return select(trail, trailWorld, world);
     })();
     const q = uv().sub(0.5).toVar();
     const across = float(1).sub(smoothstep(0.0, 0.5, abs(q.x)));
     const lengthwise = float(1).sub(smoothstep(0.25, 0.5, abs(q.y)));
-    m.colorNode = vColor.mul(across.mul(across).mul(lengthwise));
+    // A trail is brightest at the spark, dimmer back where it was (a stretched streak is even: the mix gives 1)
+    const towardHead = mix(float(1), float(0.35).add(q.y.add(0.5).mul(0.65)), vTrail);
+    m.colorNode = vColor.mul(across.mul(across).mul(lengthwise).mul(towardHead));
     m.opacityNode = float(1);
     m.fog = false;
     return m;
@@ -417,6 +444,16 @@ export function createGpuParticles(opts: GpuParticlesOptions, reversedDepth: boo
   let spawnedWindow = 0;
   let windowStart = 0;
   let recent = 0;
+  /*
+   * The frame's passes, as one dispatch. `renderer.compute(array)` records them into a single command encoder and a
+   * single compute pass and submits once (three's WebGPUBackend beginCompute/finishCompute), rather than an encoder
+   * and a submit each. A compute pass runs its dispatches in order, so inject still lands its particles before update
+   * moves them. The array is held and refilled, not built each frame: three keys the pass's encoder off it. A frame
+   * with no spawns leaves inject out, as before, and a frame with nothing alive dispatches nothing at all.
+   */
+  const framePasses: N[] = [];
+  /** Both passes, to build their pipelines ahead of the first frame (`warm`) */
+  const warmPasses = [injectPass, updatePass];
 
   const api: GpuParticlesGpu = {
     object: group,
@@ -447,7 +484,8 @@ export function createGpuParticles(opts: GpuParticlesOptions, reversedDepth: boo
       recs[o + 16] = s.r;
       recs[o + 17] = s.g;
       recs[o + 18] = s.b;
-      recs[o + 19] = s.solidLight;
+      // (a glow streak reads no lighting share: its slot carries the trail flag)
+      recs[o + 19] = g === "glow" ? s.trail : s.solidLight;
       recs[o + 20] = s.drag;
       recs[o + 21] = s.gravity;
       recs[o + 22] = s.rise;
@@ -475,6 +513,9 @@ export function createGpuParticles(opts: GpuParticlesOptions, reversedDepth: boo
     setViewVelocity(x: number, y: number, z: number) {
       (uViewVel.value as THREE.Vector3).set(x, y, z);
     },
+    setCameraVelocity(x: number, y: number, z: number) {
+      (uCamVel.value as THREE.Vector3).set(x, y, z);
+    },
     setWind(x: number, z: number) {
       (uWind.value as THREE.Vector2).set(x, z);
     },
@@ -487,13 +528,14 @@ export function createGpuParticles(opts: GpuParticlesOptions, reversedDepth: boo
         spawnedWindow = 0;
         windowStart = clock;
       }
+      framePasses.length = 0;
       if (records > 0) {
         recAttr.clearUpdateRanges();
         recAttr.addUpdateRange(0, records * REC * 4);
         recAttr.needsUpdate = true;
         uRecords.value = records;
         uSeed.value = (uSeed.value + 17.13) % 1000;
-        void gpu.compute(injectPass);
+        framePasses.push(injectPass);
         records = 0;
       }
       let live = false;
@@ -513,8 +555,9 @@ export function createGpuParticles(opts: GpuParticlesOptions, reversedDepth: boo
       if (live || anyLive || clearNext) {
         uDt.value = d;
         uClear.value = clearNext ? 1 : 0;
-        void gpu.compute(updatePass);
+        framePasses.push(updatePass);
       }
+      if (framePasses.length > 0) void gpu.compute(framePasses);
       if (clearNext) {
         clearNext = false;
         for (const g of GROUPS) quietAt[g] = 0;
@@ -528,8 +571,7 @@ export function createGpuParticles(opts: GpuParticlesOptions, reversedDepth: boo
     async warm(r: unknown) {
       // Builds the compute pipelines (no records: the inject pass does nothing; nothing is alive to move)
       const gpu = r as THREE.WebGPURenderer;
-      await gpu.computeAsync(injectPass);
-      await gpu.computeAsync(updatePass);
+      await gpu.computeAsync(warmPasses);
     },
     dispose() {
       group.removeFromParent();

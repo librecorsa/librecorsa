@@ -33,7 +33,10 @@ export function SteamShortcut() {
     let live = true;
     const refresh = () =>
       void read().then((next) => {
-        if (live && next) setInfo(next);
+        if (!live || !next) return;
+        setInfo(next);
+        // Steam has quit since a press was refused while it ran: the warning goes
+        if (!next.running) setOutcome((cur) => (cur?.kind === "running" ? null : cur));
       });
     refresh();
     window.addEventListener("focus", refresh);

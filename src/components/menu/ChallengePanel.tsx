@@ -103,13 +103,14 @@ const resolveTrialCar = (event: TimeTrialEvent): CarDefinition | undefined => {
  */
 const TrialColumn: React.FC<{
   trial: ChallengeTrialItem;
+  primary: boolean;
   boardVersion: number;
   driverName: string;
   now: number;
   onDrive: () => void;
   onSelectDriver: (name: string) => void;
   onOpenBoard?: (trackId: string, vehicle: VehicleModelId) => void;
-}> = ({ trial, boardVersion, driverName, now, onDrive, onSelectDriver, onOpenBoard }) => {
+}> = ({ trial, primary, boardVersion, driverName, now, onDrive, onSelectDriver, onOpenBoard }) => {
   const tx = useTranslations("menu.challenge");
   const units = useUnits();
   const { event } = trial;
@@ -164,24 +165,10 @@ const TrialColumn: React.FC<{
   return (
     <section
       aria-label={trial.title}
-      className={cx(
-        "flex min-w-0 flex-col overflow-hidden rounded-lc-card border bg-lc-carbon/95",
-        permanent ? "border-[#F5C542]/45" : "border-lc-volt/40"
-      )}
+      className="flex min-w-0 flex-col overflow-hidden rounded-lc-card border border-white/9 bg-lc-carbon/95"
     >
-      {/* Top accent stripe */}
-      <span
-        aria-hidden
-        className={cx(
-          "h-1 w-full",
-          permanent
-            ? "bg-linear-to-r from-[#F5C542] via-amber-400 to-[#D98A4E]"
-            : "bg-linear-to-r from-lc-volt via-lc-info to-lc-cyan"
-        )}
-      />
-
       {/* Event Hero Header */}
-      <div className="relative flex flex-col gap-3 overflow-hidden px-4 pt-3.5 pb-4 sm:px-5">
+      <div className="relative flex flex-col gap-3 overflow-hidden px-4 pt-4 pb-4 sm:px-5">
         {venue && !heroFailed ? (
           <img
             src={withBasePath(venueHeroUrl(venue.id, 960))}
@@ -193,43 +180,24 @@ const TrialColumn: React.FC<{
         ) : null}
         <div
           aria-hidden
-          className={cx(
-            "pointer-events-none absolute inset-0",
-            permanent
-              ? "bg-linear-to-b from-lc-void/85 via-lc-void/90 to-lc-carbon"
-              : "bg-linear-to-b from-lc-void/85 via-lc-void/90 to-lc-carbon"
-          )}
+          className="pointer-events-none absolute inset-0 bg-linear-to-b from-lc-void/85 via-lc-void/90 to-lc-carbon"
         />
 
-        {/* Status pills */}
+        {/* Event header metadata */}
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             {permanent ? (
-              <>
-                <Badge size="sm" variant="solid" tone={{ color: "amber" }} icon="challenge">
-                  {tx("middleGearBadge")}
-                </Badge>
-                {event.fixedSetup ? (
-                  <Badge size="sm" variant="outline" icon="locked">
-                    {tx("fixedSetupBadge")}
-                  </Badge>
-                ) : null}
-              </>
+              <Badge size="sm" variant="solid" tone={{ color: "amber" }} icon="challenge">
+                {tx("middleGearBadge")}
+              </Badge>
             ) : (
-              <>
-                <Badge size="sm" variant="solid" tone="info" icon="time">
-                  {tx("weeklyBadge")}
-                </Badge>
-                {event.fixedSetup ? (
-                  <Badge size="sm" variant="outline" icon="locked">
-                    {tx("fixedSetupBadge")}
-                  </Badge>
-                ) : null}
-                <Badge size="sm" variant="outline" icon="time">
-                  {tx("timeLeft", { timeLeft: timeLeftLabel(event.endsMs, now) })}
-                </Badge>
-              </>
+              <Badge size="sm" variant="solid" tone="info" icon="time">
+                {tx("weeklyBadge")}
+              </Badge>
             )}
+            {event.fixedSetup ? (
+              <span className="lc-hint text-[12px] text-lc-fog">{tx("fixedSetupBadge")}</span>
+            ) : null}
           </div>
           {permanent ? (
             <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-lc-fog" title={tx("stigBadgeTitle")}>
@@ -240,8 +208,8 @@ const TrialColumn: React.FC<{
               </Badge>
             </span>
           ) : (
-            <span dir="ltr" className="lc-mono text-[11px] tracking-wider text-lc-slate uppercase">
-              {event.id}
+            <span className="lc-mono text-[12px] text-lc-fog">
+              {tx("timeLeft", { timeLeft: timeLeftLabel(event.endsMs, now) })}
             </span>
           )}
         </div>
@@ -280,7 +248,7 @@ const TrialColumn: React.FC<{
         {/* Primary CTA */}
         <div className="relative z-10">
           {trial.available ? (
-            <Button variant="primary" size="lg" block icon={<Icon name="drive" />} onClick={onDrive}>
+            <Button variant={primary ? "primary" : "secondary"} size="lg" block icon={<Icon name="drive" />} onClick={onDrive}>
               {tx("driveShort")}
             </Button>
           ) : (
@@ -300,7 +268,7 @@ const TrialColumn: React.FC<{
           ) : (
             <Select aria-label={tx("physicsVersion")} className="w-52 max-w-full" value={choice.id} onChange={setBoardPick} options={choices} />
           )}
-          {board ? <Badge size="sm" variant="outline">{tx("drivers", { total: board.total, count: formatCount(board.total) })}</Badge> : null}
+          {board ? <span className="lc-mono text-[12px] text-lc-slate">{tx("drivers", { total: board.total, count: formatCount(board.total) })}</span> : null}
         </div>
 
         {me ? (
@@ -344,13 +312,15 @@ const TrialColumn: React.FC<{
                 code: e.code,
                 title: e.name,
                 input: e.conditions?.input,
+                // The week's rules fix the assists; damage is the driver's own choice
+                damage: e.conditions?.damage,
                 lapMs: e.lapTimeMs,
                 fastest: i === 0,
                 mine: myKey !== "" && driverNameKey(e.name) === myKey,
               })),
               // Below the top 20: the player's own place and best, pinned at the bottom (#9)
               me
-                ? { key: "me", rank: me.pos ?? me.rank, code: me.entry.code, title: me.entry.name, input: me.entry.conditions?.input, lapMs: me.entry.lapTimeMs }
+                ? { key: "me", rank: me.pos ?? me.rank, code: me.entry.code, title: me.entry.name, input: me.entry.conditions?.input, damage: me.entry.conditions?.damage, lapMs: me.entry.lapTimeMs }
                 : null
             )}
           />
@@ -475,10 +445,11 @@ export const ChallengePanel: React.FC<ChallengePanelProps> = ({
         />
       ) : (
         <div className={cx("grid grid-cols-1 items-start gap-4", trials.length > 1 && "xl:grid-cols-2")}>
-          {trials.map((trial) => (
+          {trials.map((trial, index) => (
             <TrialColumn
               key={trial.event.id}
               trial={trial}
+              primary={index === 0}
               boardVersion={boardVersion}
               driverName={driverName}
               now={now}

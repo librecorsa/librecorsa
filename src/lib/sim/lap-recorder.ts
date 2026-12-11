@@ -4,7 +4,7 @@
  * Also validates untrusted recordings (imported files, downloads) before they are used.
  */
 import { foldVehicleModelId, isVehicleModelId, type AssistPreset, type CarTelemetry, type TireCompound, type VehicleModelId } from "@/types/f1";
-import { ASSIST_PRESETS, LAP_SAMPLE_STRIDE, lapPhysicsVersion, parseLapConditions, type LapInput } from "./lap-types";
+import { ASSIST_PRESETS, isLapModCarId, LAP_SAMPLE_STRIDE, lapPhysicsVersion, parseLapConditions, type LapInput } from "./lap-types";
 import { parseSharedSetup } from "./setup-share";
 import { SIM_REALISM_LEVELS, type SimRealism } from "./sim-realism";
 import type { CornerStat, LapConditions, LapRecording, LapSample, LapSummaryData } from "./lap-types";
@@ -30,6 +30,11 @@ export interface LapRecorderInput {
   conditions?: LapConditions & { autopilot: boolean };
   /** What is driving the car this frame; null (or absent) while nothing is pressed. The lap keeps the one used most */
   input?: LapInput | null;
+  /**
+   * The car's hard barrier hits so far (its `wallHardHits` channel, wall-hit.ts; a placement zeroes it): a rise during a
+   * lap marks it `wallHit`, kept off the online boards. Absent: hits are not judged (a car that reports none)
+   */
+  wallHardHits?: number;
 }
 
 export interface CompletedLap {
@@ -51,8 +56,9 @@ export interface LapRecorderOptions {
   sampleHz?: number;
   personalBestMs?: number | null;
   /**
-   * The mod package's car driven, if any: its laps are marked `mod` and stay off the boards (a mod circuit's id says so
-   * itself). Each mod car is a car of its own for the session's bests, though it shares its vehicle model's id
+   * The mod package's car driven, if any: its laps are marked `mod`, stay off the boards (a mod circuit's id says so
+   * itself) and name it (`LapRecording.modCar`). Each mod car is a car of its own for the session's bests and the saved
+   * ones, though it shares its vehicle model's id
    */
   modCar?: string | null;
 }
@@ -76,6 +82,16 @@ const MAX_NUMBERS = 20_000 * LAP_SAMPLE_STRIDE;
 const DRIVER_CODE_RE = /^[A-Z]{3}$/;
 /** The leaderboard's teleport check: consecutive samples (≥ 20 ms apart) may not imply more than this */
 const MAX_IMPLIED_KMH = 420;
+
+/**
+ * The lap's damage so far (`LapConditions.damage`) with this moment's folded in: on only while on at every moment it was
+ * known; a moment it is not known (`now` undefined) leaves it as it was. `started`: an earlier moment of the lap was seen
+ */
+function damageFold(sofar: boolean | undefined, now: boolean | undefined, started: boolean): { damage?: boolean } {
+  if (now === undefined) return sofar === undefined ? {} : { damage: sofar };
+  if (!started || sofar === undefined) return { damage: now };
+  return { damage: sofar && now };
+}
 
 /** Rounds to `dp` decimals; non-finite input becomes 0 so stored samples are always finite */
 function round(v: number, dp: number): number {
@@ -177,6 +193,9 @@ export class LapRecorder {
   private lapConditions: LapConditions | null = null;
   /** The autopilot drove at some point of the lap in progress */
   private autopilotUsed = false;
+  /** The car hit a barrier hard during the lap in progress, and its hard-hit count last seen */
+  private wallHit = false;
+  private seenWallHardHits: number | null = null;
   /** Frames of the lap in progress driven with each input */
   private inputFrames = new Map<LapInput, number>();
 
@@ -246,6 +265,11 @@ export class LapRecorder {
     const runId = t.runId ?? 0;
     if (this.lastRunId !== null && runId !== this.lastRunId) this.reset();
     this.lastRunId = runId;
+    // A hard hit since the last update belongs to the lap in progress, the one closing on this update too (a placement
+    // drops the count: no hit)
+    const hits = input.wallHardHits;
+    if (hits !== undefined && this.seenWallHardHits !== null && hits > this.seenWallHardHits && this.recording) this.wallHit = true;
+    this.seenWallHardHits = hits ?? null;
     const prevCount = this.lastLapCount;
     const prevLapTimeMs = this.lastLapTimeSeen;
     const prevClockMs = this.lastLapClockMs;
@@ -302,6 +326,7 @@ export class LapRecorder {
     this.rows = [];
     this.lapConditions = null;
     this.autopilotUsed = false;
+    this.wallHit = false;
     this.inputFrames.clear();
   }
 
@@ -312,6 +337,7 @@ export class LapRecorder {
     this.rows = [];
     this.lapConditions = null;
     this.autopilotUsed = false;
+    this.wallHit = false;
     this.inputFrames.clear();
   }
 
@@ -331,6 +357,8 @@ export class LapRecorder {
       physicsVersion: this.physicsVersion,
       // Only a lap that ran the fixed setup from its first moment to its last
       ...(c.fixedSetup === true && (!prev || prev.fixedSetup === true) ? { fixedSetup: true as const } : {}),
+      // Damage on only for a lap it was on from its first moment to its last; a moment it is not known leaves it as it was
+      ...damageFold(prev?.damage, c.damage, prev !== null),
     };
   }
 
@@ -448,6 +476,9 @@ export class LapRecorder {
       }, []),
     };
     if (this.modCar || this.trackId.startsWith("mod:")) recording.mod = true;
+    // Its bests and ghost are this mod car's, not its vehicle model's (ghost-store.ts)
+    if (isLapModCarId(this.modCar)) recording.modCar = this.modCar;
+    if (this.wallHit) recording.wallHit = true;
     if (this.lapConditions) {
       recording.conditions = { ...this.lapConditions };
       const used = this.mostUsedInput();
@@ -463,6 +494,7 @@ export class LapRecorder {
       lapTimeMs: lapMs,
       valid,
       autopilot,
+      ...(this.wallHit ? { wallHit: true } : {}),
       deltaToBestMs,
       isPersonalBest,
       sectorTimesMs: sectors,
@@ -715,6 +747,13 @@ export function validateLapRecording(raw: unknown): LapRecording | null {
   };
   if (conditions) out.conditions = conditions;
   if (r.mod === true) out.mod = true;
+  // The mod car it was driven in: a lap that names one is a mod lap whatever else it says, so it never reaches a board
+  if (isLapModCarId(r.modCar)) {
+    out.mod = true;
+    out.modCar = r.modCar;
+  }
+  // A hard barrier hit keeps the lap off the boards wherever it goes (a saved best, an exported file)
+  if (r.wallHit === true) out.wallHit = true;
   // The circuit version the lap was driven on (optional: older laps and downloaded ghosts lack it)
   if (typeof r.trackGeometry === "string" && /^[0-9a-f]{8}$/.test(r.trackGeometry)) out.trackGeometry = r.trackGeometry;
   if (finite(r.trackLengthM) && r.trackLengthM > 100 && r.trackLengthM < 100_000) out.trackLengthM = r.trackLengthM;

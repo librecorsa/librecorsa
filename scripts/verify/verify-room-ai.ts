@@ -11,8 +11,12 @@ import {
   decodeState,
   statePacketsOf,
   encodeState,
+  helloRoomAiLimit,
+  LEGACY_ROOM_AI,
   MAX_ROOM_AI,
   PROTOCOL_VERSION,
+  ROOM_AI_PHONE_CAP,
+  roomAiCapFor,
   sanitizeControl,
   sanitizeLobby,
   sanitizeLobbySettings,
@@ -168,7 +172,9 @@ const botPacket = (id: string, z: number): Omit<NetworkVehiclePacket, 'timestamp
 section('wire: settings, lobby, start, hello');
 {
   const s = (v: Record<string, unknown>, kind?: 'private' | 'public') => sanitizeLobbySettings({ trackId: 'x', laps: 3, ...v }, kind);
-  check('aiDrivers clamps to MAX_ROOM_AI', s({ aiDrivers: 5 }).aiDrivers === MAX_ROOM_AI && MAX_ROOM_AI === 2, String(s({ aiDrivers: 5 }).aiDrivers));
+  check('aiDrivers clamps to MAX_ROOM_AI (6, #328)', s({ aiDrivers: 50 }).aiDrivers === MAX_ROOM_AI && MAX_ROOM_AI === 6, String(s({ aiDrivers: 50 }).aiDrivers));
+  check('up to it, as set', s({ aiDrivers: 5 }).aiDrivers === 5 && s({ aiDrivers: 6 }).aiDrivers === 6);
+  check('a phone-class host runs two, a desktop six', roomAiCapFor(true) === ROOM_AI_PHONE_CAP && ROOM_AI_PHONE_CAP === 2 && roomAiCapFor(false) === MAX_ROOM_AI);
   check('aiDrivers rounds down and never goes negative', s({ aiDrivers: 1.7 }).aiDrivers === 1 && s({ aiDrivers: -3 }).aiDrivers === 0);
   check('aiDrivers absent stays absent (older hosts: none)', s({}).aiDrivers === undefined);
   check('aiSkill clamps to 0..100', s({ aiSkill: 150 }).aiSkill === 100 && s({ aiSkill: -4 }).aiSkill === 0 && s({ aiSkill: 70.4 }).aiSkill === 70);
@@ -190,7 +196,9 @@ section('wire: settings, lobby, start, hello');
     { id: 'bot_3', name: 'NYA', code: 'NYA', color: '#27f4d2' },
   ];
   const l3 = lobby(three);
-  check('a lobby lists at most two AI drivers', l3?.ai?.length === 2, JSON.stringify(l3?.ai?.map((a) => a.id)));
+  check('a lobby lists its three AI drivers', l3?.ai?.length === 3, JSON.stringify(l3?.ai?.map((a) => a.id)));
+  const nine = Array.from({ length: 9 }, (_, i) => ({ id: `bot_${i + 1}`, name: `A${i}`, code: `A${i}A`, color: '#ffffff' }));
+  check('a lobby lists at most MAX_ROOM_AI AI drivers', lobby(nine)?.ai?.length === MAX_ROOM_AI, String(lobby(nine)?.ai?.length));
   check('an AI code clashing with a player\'s is changed', l3?.ai?.[0].code !== 'KIG' && l3?.players[0].code === 'KIG', l3?.ai?.[0].code);
   const bad = lobby([
     { id: 'peer_abc', name: 'X', code: 'XXX', color: '#000000' },
@@ -207,14 +215,24 @@ section('wire: settings, lobby, start, hello');
     lightsStartHostMs: 0,
     holdMs: 0,
     laps: 3,
-    grid: ['peer_a', 'bot_1', 'bot_2', 'bot_3', 'bot_<x>', 'peer_b'],
+    grid: ['peer_a', ...nine.map((b) => b.id), 'bot_<x>', 'peer_b'],
   });
-  check('a start\'s grid keeps at most two AI ids', JSON.stringify(start?.grid) === JSON.stringify(['peer_a', 'bot_1', 'bot_2', 'peer_b']), JSON.stringify(start?.grid));
+  check(
+    'a start\'s grid keeps at most MAX_ROOM_AI AI ids',
+    JSON.stringify(start?.grid) === JSON.stringify(['peer_a', ...nine.slice(0, MAX_ROOM_AI).map((b) => b.id), 'peer_b']),
+    JSON.stringify(start?.grid),
+  );
 
   const hello = (over: Record<string, unknown>) => sanitizeControl({ type: 'hello', name: 'A', code: 'AAA', color: '#123456', ...VERSIONS, ...over });
   const h1 = hello({ ai: true });
   const h0 = hello({});
   check('a hello says whether its build knows AI drivers', h1?.type === 'hello' && h1.ai === true && h0?.type === 'hello' && h0.ai === undefined);
+  const h6 = hello({ ai: true, aiMax: 6 });
+  const hBad = hello({ ai: true, aiMax: 'lots' });
+  const hHuge = hello({ ai: true, aiMax: 1e9 });
+  check('... and how many it takes (aiMax)', h6?.type === 'hello' && h6.aiMax === 6 && hBad?.type === 'hello' && hBad.aiMax === undefined && hHuge?.type === 'hello' && hHuge.aiMax === 64);
+  const limit = (m: ReturnType<typeof hello>) => (m?.type === 'hello' ? helloRoomAiLimit(m) : -1);
+  check('a build from before AI drivers takes none, one from before #328 two, a new one its aiMax', limit(h0) === 0 && limit(h1) === LEGACY_ROOM_AI && LEGACY_ROOM_AI === 2 && limit(h6) === 6);
 }
 
 section('result book: a retired AI car');
@@ -241,6 +259,11 @@ section('roster');
   check('codes unlike the players\'', r.every((a) => a.code !== 'KIG'), r.map((a) => a.code).join());
   check('liveries of their own, not the host\'s', r[0].liveryId !== r[1].liveryId && r.every((a) => a.liveryId !== 'grid26_rosso'), r.map((a) => a.liveryId).join());
   check('the cap holds', roomAiRoster(2, players, 'lc26', { cap: 1 }).length === 1 && roomAiRoster(0, players, 'lc26').length === 0);
+  const full = roomAiRoster(MAX_ROOM_AI, [...players, { peerId: 'peer_g', code: 'MUS', name: 'Mus' }], 'lc26', { hostLiveryId: 'grid26_rosso' });
+  check('a full roster: MAX_ROOM_AI drivers, bot_1..bot_6', full.length === MAX_ROOM_AI && full.map((a) => a.id).join() === 'bot_1,bot_2,bot_3,bot_4,bot_5,bot_6');
+  check('... each code its own and none a player\'s', new Set(full.map((a) => a.code)).size === MAX_ROOM_AI && full.every((a) => a.code !== 'KIG' && a.code !== 'MUS'), full.map((a) => a.code).join());
+  check('... each livery its own, never the host\'s', new Set(full.map((a) => a.liveryId)).size === MAX_ROOM_AI && full.every((a) => a.liveryId !== 'grid26_rosso'), full.map((a) => a.liveryId).join());
+  check('more than MAX_ROOM_AI asked: held to it', roomAiRoster(20, players, 'lc26').length === MAX_ROOM_AI);
   const roster = roomAiRoster(2, players, 'lc26');
   const fast = roomAiQualifyingTimes(roster, 90_000, 1, (p) => p, 'session1');
   const again = roomAiQualifyingTimes(roster, 90_000, 1, (p) => p, 'session1');
@@ -268,15 +291,17 @@ section('host lobby: the setting, the cap, older builds');
   host.setIdentity({ name: 'Host', code: 'HST', color: '#ffffff' }, 'lc26', 'rwanda_official_short');
   host.setLobbySettings({ aiDrivers: 2 });
   check('the host lists two AI drivers', host.lobby?.ai?.length === 2, JSON.stringify(host.lobby?.ai?.map((a) => a.id)));
+  host.setLobbySettings({ aiDrivers: 9 });
+  check('a desktop host lists six (asked for nine)', host.lobby?.ai?.length === 6 && host.lobby?.settings.aiDrivers === 6, JSON.stringify(host.lobby?.ai?.map((a) => a.id)));
   host.setLobbySettings({ aiDrivers: 0 });
   check('none when set to 0', host.lobby?.ai === undefined);
 
   const phone = new MultiplayerSyncManager();
-  phone.roomAiCap = 1;
+  phone.roomAiCap = roomAiCapFor(true);
   phone.hostLocal();
   phone.setIdentity({ name: 'Phone', code: 'PHO', color: '#ffffff' }, 'lc26', 'rwanda_official_short');
-  phone.setLobbySettings({ aiDrivers: 2 });
-  check('a phone host is held to one AI car', phone.lobby?.settings.aiDrivers === 1 && phone.lobby?.ai?.length === 1, String(phone.lobby?.settings.aiDrivers));
+  phone.setLobbySettings({ aiDrivers: 6 });
+  check('a phone host is held to two AI cars', phone.lobby?.settings.aiDrivers === 2 && phone.lobby?.ai?.length === 2, String(phone.lobby?.settings.aiDrivers));
 
   // An older build (no `ai` in its hello) can't join a room with AI drivers: told it is another version
   host.setLobbySettings({ aiDrivers: 1 });
@@ -293,6 +318,25 @@ section('host lobby: the setting, the cap, older builds');
   host.setLobbySettings({ aiDrivers: 1 });
   const old2Refused = sentControls(old2.ctl).some((c) => c.type === 'refuse' && c.reason === 'version');
   check('turning AI on refuses the older build already in, keeps the new one', old2Refused && !internals(host).members.has('peer_old2') && internals(host).members.has('peer_new'));
+
+  // A build from before #328 (`ai` without `aiMax`) takes two AI cars: it joins a room with two, not one with more,
+  // and a room going past two tells it to update. A build that says its aiMax races them all
+  host.setLobbySettings({ aiDrivers: 2 });
+  const two = attach(host, 'room_guest_two');
+  sendCtl(two, 'peer_two', { type: 'hello', name: 'Two', code: 'TWO', color: '#123456', vehicle: 'lc26', trackId: 'rwanda_official_short', ...VERSIONS, ai: true });
+  check('a build from before #328 joins a room with two AI drivers', internals(host).members.has('peer_two'));
+  const now = attach(host, 'room_guest_now');
+  sendCtl(now, 'peer_now', { type: 'hello', name: 'Now', code: 'NOW', color: '#123456', vehicle: 'lc26', trackId: 'rwanda_official_short', ...VERSIONS, ai: true, aiMax: MAX_ROOM_AI });
+  host.setLobbySettings({ aiDrivers: 5 });
+  const twoRefused = sentControls(two.ctl).some((c) => c.type === 'refuse' && c.reason === 'version');
+  check('going past two refuses it (told to update), keeps the builds that take them', twoRefused && !internals(host).members.has('peer_two') && internals(host).members.has('peer_now'));
+  check('... and keeps the five', host.lobby?.ai?.length === 5, String(host.lobby?.ai?.length));
+  const late = attach(host, 'room_guest_late');
+  sendCtl(late, 'peer_late', { type: 'hello', name: 'Late', code: 'LAT', color: '#123456', vehicle: 'lc26', trackId: 'rwanda_official_short', ...VERSIONS, ai: true });
+  check('a build from before #328 is refused at the door of a room with five', sentControls(late.ctl).some((c) => c.type === 'refuse' && c.reason === 'version') && !internals(host).members.has('peer_late'));
+  const newcomer = attach(host, 'room_guest_newcomer');
+  sendCtl(newcomer, 'peer_newcomer', { type: 'hello', name: 'Newb', code: 'NWB', color: '#123456', vehicle: 'lc26', trackId: 'rwanda_official_short', ...VERSIONS, ai: true, aiMax: MAX_ROOM_AI });
+  check('a current build joins it', internals(host).members.has('peer_newcomer'));
 }
 
 section('spoofing: no guest sends or speaks as an AI driver');
@@ -363,9 +407,12 @@ section('host and guest: AI cars reach the guest as cars');
   guestNow += 17;
   states = guest.update(guestNow, null);
   check('the guest drops an AI id its host doesn\'t list', !states.some((s) => s.peerId === 'bot_3'));
-  // The host stops (its tab hidden, or gone): the AI cars go as a player's car would
-  guestNow += 6000;
-  states = guest.update(guestNow, null);
+  // The host stops (its tab hidden, or gone): the AI cars go as a player's car would. The guest's page runs on meanwhile
+  // (one frame 6 s on would be the guest's own stall, which is no one's silence)
+  for (let f = 0; f < 360; f++) {
+    guestNow += 1000 / 60;
+    states = guest.update(guestNow, null);
+  }
   check('they time out when the host goes quiet', !states.some((s) => s.bot), states.map((s) => s.peerId).join());
 }
 
@@ -422,7 +469,10 @@ if (!circuit) {
     /**
      * The guest's autopilot drives blind to traffic and the AI cars give it room, so a touch between them was left to
      * chance (and stopped coming as the cars changed): the guest leans on the first AI car it draws alongside, aiming its
-     * line (`aiLineBiasM`) at that car until each side has resolved its own half of the contact, then drives its line
+     * line (`aiLineBiasM`) at that car until each side has resolved its own half of the contact, then drives its line.
+     * An AI car following it never draws alongside on its own (on the 2026 floor it sat 10 to 110 m back all race), so
+     * the guest lets the nearest one within 40 m behind catch it, held a little under that car's speed
+     * (`aiSpeedCapMs`) until it is alongside
      */
     const leanOnAlongsideAiCar = (raceTimeS: number) => {
       if (touchedAtS !== null) return;
@@ -430,16 +480,20 @@ if (!circuit) {
       if (aiSide > 0 && guestSide > 0) {
         touchedAtS = raceTimeS;
         g.car.aiLineBiasM = 0;
+        g.car.aiSpeedCapMs = Infinity;
         return;
       }
       const lat = g.car.lateralOffsetM;
       let aimLat: number | null = null;
+      let behind: { gapM: number; speedMs: number } | null = null;
       for (const p of g.peers) {
         if (!p.bot) continue;
         const at = track.projectWorldToTrack(p.position.x, p.position.z, g.car.sMeters);
         const aheadM = ((at.s - g.car.sMeters + 1.5 * lapM) % lapM) - lapM / 2;
         if (Math.abs(aheadM) < 4 && (aimLat === null || Math.abs(at.lateralOffset - lat) < Math.abs(aimLat - lat))) aimLat = at.lateralOffset;
+        if (aheadM <= -4 && aheadM > -40 && (behind === null || aheadM > -behind.gapM)) behind = { gapM: -aheadM, speedMs: p.speedKmh / 3.6 };
       }
+      g.car.aiSpeedCapMs = aimLat === null && behind !== null ? Math.max(15, behind.speedMs - 3) : Infinity;
       const bias = g.car.aiLineBiasM ?? 0;
       g.car.aiLineBiasM = aimLat === null ? bias * 0.95 : Math.max(-7, Math.min(7, bias + 0.1 * (aimLat - lat)));
     };
@@ -540,6 +594,92 @@ if (!circuit) {
     }
     check('back in the lobby the AI cars are gone (host and guest)', botsAfter === 0 && h.roomAi.current === null, String(botsAfter));
     Math.random = realRandom;
+  }
+
+  section('an early chequered flag with only AI cars racing: they take it at the leader\'s lap, not the race\'s own');
+  {
+    const realRandom = Math.random;
+    Math.random = seededRng(3);
+    const h = new RoomRaceHarness(track, root, { trackId: TRACK, vehicle: 'lc26', aiDrivers: 2, laps: 4 });
+    for (let i = 0; i < 30; i++) h.step();
+    h.startRace(1000);
+    // The players' cars crawl round (as with a host running the race from outside): no player takes the flag first, and
+    // the AI cars get past them
+    for (const side of h.sides()) side.car.aiSpeedCapMs = 8;
+    let flaggedAtLaps: number | null = null;
+    for (let i = 0; i < 60 * 400; i++) {
+      h.step();
+      const race = h.host.race;
+      const f = h.host.frame;
+      if (!race || !f || f.phase !== 'racing') continue;
+      // Twenty seconds in, the race director calls it
+      if (flaggedAtLaps === null && f.raceTimeS > 20) {
+        race.runDirector(() => {});
+        const flag = race.showFlag({ kind: 'chequered' });
+        race.setRaceFlag(flag ?? undefined);
+        flaggedAtLaps = flag?.laps ?? null;
+      }
+      if (h.host.result?.final) break;
+    }
+    const botClocks = (h.roomAi.current?.field as unknown as { cars: { code: string; ai: unknown; clock: { lapsDone: number } }[] } | undefined)?.cars.filter((c) => c.ai).map((c) => c.clock.lapsDone) ?? [];
+    const rows = h.host.result?.rows ?? [];
+    const bots = rows.filter((r) => r.peer.startsWith('bot_'));
+    check('the chequered flag is out after the leader\'s lap', flaggedAtLaps === 1, String(flaggedAtLaps));
+    check(
+      'the AI cars take it there and the result goes final',
+      h.host.result?.final === true && bots.length === 2 && bots.every((r) => r.timeS !== null && !r.dnf && r.laps === flaggedAtLaps),
+      JSON.stringify(rows),
+    );
+    check('and stop racing there (no lap on after it)', botClocks.length === 2 && botClocks.every((n) => n === flaggedAtLaps), JSON.stringify(botClocks));
+    h.host.mp.abortRace();
+    for (let i = 0; i < 10; i++) h.step();
+    Math.random = realRandom;
+  }
+
+  section('a room race with six AI cars (#328): host and guest, RISE short, direct links (the harness has no room server)');
+  {
+    /** Racing frames' wall time per step (host and guest both stepped), ms: median */
+    const timed = (aiDrivers: number) => {
+      const realRandom = Math.random;
+      Math.random = seededRng(3);
+      const h = new RoomRaceHarness(track, root, { trackId: TRACK, vehicle: 'lc26', aiDrivers, laps: 2, guest: true });
+      const start = h.startRace(500);
+      const g = h.guest!;
+      const launched = new Set<string>();
+      let racingFrames = 0;
+      let guestSawAll = 0;
+      const errs: number[] = [];
+      const stepMs: number[] = [];
+      for (let i = 0; i < 60 * 30; i++) {
+        const t0 = performance.now();
+        h.step();
+        const f = h.host.frame!;
+        if (f.phase !== 'racing') continue;
+        stepMs.push(performance.now() - t0);
+        racingFrames++;
+        const hostBots = h.host.peers.filter((p) => p.bot);
+        for (const b of hostBots) if (b.speedKmh > 20) launched.add(b.peerId);
+        const seen = g.peers.filter((p) => p.bot);
+        if (seen.length === aiDrivers && hostBots.length === aiDrivers) guestSawAll++;
+        for (const b of seen) {
+          const hb = hostBots.find((x) => x.peerId === b.peerId);
+          if (hb && hb.speedKmh > 30) errs.push(b.position.distanceTo(hb.position));
+        }
+      }
+      Math.random = realRandom;
+      return { h, start, launched, racingFrames, guestSawAll, errs, ms: median(stepMs) };
+    };
+    const six = timed(6);
+    const grid = six.start?.grid ?? [];
+    check('the grid: host, guest and six AI cars', grid.length === 8 && grid.filter((id) => id.startsWith('bot_')).length === 6, JSON.stringify(grid));
+    check('the guest has all six in its lobby', six.h.guest!.mp.lobby?.ai?.length === 6 && six.h.guest!.mp.roomAiIds().size === 6);
+    check('all six launch', six.launched.size === 6, [...six.launched].join(','));
+    check('the guest draws all six all race', six.racingFrames > 0 && six.guestSawAll / six.racingFrames > 0.97, `${six.guestSawAll}/${six.racingFrames} frames`);
+    check('where the host has them', median(six.errs) < 0.5 && pct(six.errs, 0.95) < 1.5, `median ${median(six.errs).toFixed(2)} m, p95 ${pct(six.errs, 0.95).toFixed(2)} m`);
+    const two = timed(2);
+    const perCar = (six.ms - two.ms) / 4;
+    // Wall time in this process (Node, both sides stepped, no drawing): a guide to the cost, not a check of it
+    console.log(`      step with 2 AI cars ${two.ms.toFixed(2)} ms, with 6 ${six.ms.toFixed(2)} ms: about ${perCar.toFixed(2)} ms an AI car a frame here`);
   }
 
   section('a rolling start, the host alone with one AI car');

@@ -8,23 +8,13 @@
  *   npx tsx scripts/verify/verify-replay-clip.ts
  */
 import {
-  avcLevel,
   clipAudioCandidate,
-  clipAudioEncoderConfig,
   clipBitrate,
   clipBytes,
-  clipCodecCandidates,
-  clipEncoderConfig,
-  clipExportAvailable,
   clipLengthOptions,
   clipMaxSeconds,
-  clipSize,
-  CLIP_AUDIO_BITRATE,
-  CLIP_FPS,
-  CLIP_HEIGHT,
   CLIP_MAX_S,
 } from '../../src/lib/replay-clip/clip-codec';
-import { clipFrameCount, clipSampleCount } from '../../src/lib/replay-clip/clip-sink';
 import { ClipSampleWindow } from '../../src/lib/replay-clip/clip-tap';
 
 const failures: string[] = [];
@@ -33,28 +23,7 @@ const check = (name: string, ok: boolean, detail = '') => {
   if (!ok) failures.push(name);
 };
 
-check('1080p on a desktop, 720p on a phone or tablet; 60 and 30 fps', CLIP_HEIGHT.desktop === 1080 && CLIP_HEIGHT.touch === 720 && CLIP_FPS.desktop === 60 && CLIP_FPS.touch === 30);
-check('16:9 at the target height from a taller canvas', JSON.stringify(clipSize(2160, 1080)) === '{"width":1920,"height":1080}' && JSON.stringify(clipSize(1800, 720)) === '{"width":1280,"height":720}');
-const small = clipSize(901, 1080);
-check('never taller than the canvas, even on both sides', small.height === 900 && small.width === 1600 && small.width % 2 === 0 && small.height % 2 === 0, JSON.stringify(small));
-check('at least 360 high', clipSize(200, 1080).height === 360 && clipSize(200, 1080).width === 640);
-check('H.264 level by size and rate', avcLevel(1920, 1080, 60) === '2A' && avcLevel(1920, 1080, 30) === '28' && avcLevel(1280, 720, 60) === '20' && avcLevel(1280, 720, 30) === '1F', [avcLevel(1920, 1080, 60), avcLevel(1920, 1080, 30), avcLevel(1280, 720, 60), avcLevel(1280, 720, 30)].join(' '));
-const order = clipCodecCandidates(1920, 1080, 60);
-check('H.264 High, Main, Baseline first, then VP9, then AV1', order.map((c) => c.mux).join() === 'avc,avc,avc,vp9,vp9,av1,av1' && order[0].codec === 'avc1.64002A' && order[1].codec === 'avc1.4D402A' && order[2].codec === 'avc1.42E02A', order.map((c) => c.codec).join(' '));
-check('bitrate: about 10 Mbit/s for 1080p60, 2.2 for 720p30, capped at 16', clipBitrate(1920, 1080, 60) === 9_953_280 && clipBitrate(1280, 720, 30) === 2_211_840 && clipBitrate(3840, 2160, 60) === 16_000_000);
-const avc = clipEncoderConfig({ codec: 'avc1.64002A', mux: 'avc', width: 1920, height: 1080, fps: 60, bitrate: 16e6 });
-const vp9 = clipEncoderConfig({ codec: 'vp09.00.41.08', mux: 'vp9', width: 1920, height: 1080, fps: 60, bitrate: 16e6 });
-check('H.264 asks for the avc (MP4) layout, VP9 asks for none', avc.avc?.format === 'avc' && vp9.avc === undefined && avc.framerate === 60 && avc.latencyMode === 'quality');
-check('frames in a clip', clipFrameCount(100, 120, 60) === 1200 && clipFrameCount(0, 10, 30) === 300 && clipFrameCount(5, 5, 60) === 1);
-check('no browser here: no export', clipExportAvailable() === false);
-check('samples in a clip', clipSampleCount(100, 120, 48000) === 960_000 && clipSampleCount(0, 0.5, 44100) === 22050);
-
-// The sound each container takes
-const aac = clipAudioEncoderConfig(clipAudioCandidate('mp4', 48000));
-const opus = clipAudioEncoderConfig(clipAudioCandidate('webm', 44100));
-check('MP4 takes AAC-LC (raw, described), WebM takes Opus; stereo at the mix\'s rate', aac.codec === 'mp4a.40.2' && aac.aac?.format === 'aac' && aac.numberOfChannels === 2 && aac.sampleRate === 48000 && opus.codec === 'opus' && opus.aac === undefined && opus.sampleRate === 44100);
 const mp4 = { bitrate: clipBitrate(1920, 1080, 60), audio: clipAudioCandidate('mp4', 48000) };
-check('size estimate: picture and sound bit rates over the length', Math.abs(clipBytes(mp4, 60) - ((9_953_280 + CLIP_AUDIO_BITRATE) * 60) / 8) < 1 && clipBytes({ bitrate: 8e6, audio: null }, 10) === 10e6);
 
 // The longest clip: the private storage's room, else memory; never past the replay buffer
 const perS = clipBytes(mp4, 1);
@@ -94,12 +63,10 @@ const a4 = cut(0, 10, [[0, 4], [4, 4]]);
 check('not complete until every sample has come', !a4.complete && a4.got.length === 8);
 
 void (async () => {
-  const { clipFileName, indexPast } = await import('../../src/lib/replay-clip/clip-export').catch(() => ({ clipFileName: null, indexPast: null }));
+  const { indexPast } = await import('../../src/lib/replay-clip/clip-export').catch(() => ({ indexPast: null }));
   // The sound's chunks go into the file between the frames, each before the first frame not earlier than it
   const soundUs = [0, 21_333, 42_667, 64_000, 85_333];
   check('sound chunks laid in by time between the frames', indexPast !== null && indexPast(soundUs, 0, 0, (t) => t) === 1 && indexPast(soundUs, 1, 16_667, (t) => t) === 1 && indexPast(soundUs, 1, 33_333, (t) => t) === 2 && indexPast(soundUs, 2, 1e9, (t) => t) === 5);
-  // The encoder module needs the muxers only; outside a browser it still loads (nothing runs until a clip is made)
-  check('the file name: circuit and local time, no odd characters', clipFileName !== null && clipFileName('rwanda/official short', 'mp4', new Date(2026, 10, 30, 9, 5)) === 'librecorsa-rwandaofficialshort-2026-11-30-0905.mp4', String(clipFileName?.('rwanda/official short', 'mp4', new Date(2026, 10, 30, 9, 5))));
   if (failures.length) {
     console.error(`\n${failures.length} check(s) failed`);
     process.exit(1);

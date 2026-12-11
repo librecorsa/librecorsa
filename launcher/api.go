@@ -40,13 +40,15 @@ const (
 	cancelPath    = identityPath + "/convert/cancel"
 	toolchainPath = identityPath + "/toolchain"
 	uploadPath    = identityPath + "/import-file"
+	testPath      = identityPath + "/test"
 )
 
 // apiFeatures are what this launcher's API does beyond what the first ones did, as the imports list says: "items",
 // each entry's circuits and cars, converted one at a time (`{ "folder", "item" }`); "upload", an archive put in the
 // import folder (uploadPath); "lines", the racing-line mode a circuit's conversion runs (`{ "lines": "quick" |
-// "good" | "best" }`). A page sends what a launcher without them would refuse only when it is listed.
-var apiFeatures = []string{"items", "upload", "lines"}
+// "good" | "best" }`); "test", an installed package driven by the mod tool's checks (testPath, `{ "package" }`). A
+// page sends what a launcher without them would refuse only when it is listed.
+var apiFeatures = []string{"items", "upload", "lines", "test"}
 
 // importsAPI answers the API's paths for one launcher
 type importsAPI struct {
@@ -67,7 +69,7 @@ func (s *server) enableImports(importDir string, js *jobs) {
 // isAPIPath reports whether p is one of the API's paths
 func isAPIPath(p string) bool {
 	switch p {
-	case importsPath, convertPath, cancelPath, toolchainPath, uploadPath:
+	case importsPath, convertPath, cancelPath, toolchainPath, uploadPath, testPath:
 		return true
 	}
 	return isAppPath(p)
@@ -98,7 +100,7 @@ func (a *importsAPI) serve(s *server, w http.ResponseWriter, r *http.Request, p 
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
 	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
-	allow := map[string]string{importsPath: "GET", convertPath: "GET, POST", cancelPath: "POST", toolchainPath: "POST", uploadPath: "POST"}[p]
+	allow := map[string]string{importsPath: "GET", convertPath: "GET, POST", cancelPath: "POST", toolchainPath: "POST", uploadPath: "POST", testPath: "POST"}[p]
 	if allow == "" {
 		if a.app == nil {
 			writeAPIError(w, http.StatusNotFound, "not-found", "not here")
@@ -142,6 +144,16 @@ func (a *importsAPI) serve(s *server, w http.ResponseWriter, r *http.Request, p 
 		a.answerStart(w, st, err)
 	case p == uploadPath:
 		a.serveUpload(w, r)
+	case p == testPath:
+		var body struct {
+			// Package is the id of a package in the mods folder
+			Package string `json:"package"`
+		}
+		if !readJSONBody(w, r, &body) {
+			return
+		}
+		st, err := a.jobs.startTest(body.Package)
+		a.answerStart(w, st, err)
 	case p == toolchainPath:
 		if !readJSONBody(w, r, nil) {
 			return
@@ -204,6 +216,8 @@ func (a *importsAPI) answerStart(w http.ResponseWriter, st *jobStatus, err error
 		writeAPIError(w, http.StatusBadRequest, "bad-folder", err.Error())
 	case errors.Is(err, errNoItem):
 		writeAPIError(w, http.StatusBadRequest, "no-item", err.Error())
+	case errors.Is(err, errBadPackage):
+		writeAPIError(w, http.StatusBadRequest, "bad-package", err.Error())
 	case errors.Is(err, errBadLines):
 		writeAPIError(w, http.StatusBadRequest, "bad-lines", err.Error())
 	case errors.Is(err, errScanning):

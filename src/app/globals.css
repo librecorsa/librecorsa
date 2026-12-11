@@ -170,7 +170,8 @@ html:lang(ar) * {
   --color-lc-podium-silver: #cfd6e3;
   --color-lc-podium-bronze: #e09152;
 
-  /* Colour-blind palettes only (palette.css): the pairs that stay apart without red against green */
+  /* Colour-blind palettes (palette.css): the pairs that stay apart without red against green. Azure is also the
+     Hypercar class's colour (class-colors.ts) */
   --color-lc-azure: #4da6ff;
   --color-lc-tangerine: #ff8a1f;
   --color-lc-lemon: #f2e24a;
@@ -343,47 +344,13 @@ body {
   overflow: hidden;
 }
 
-.f1-panel {
-  background: linear-gradient(165deg, rgba(17, 19, 26, 0.94) 0%, rgba(8, 9, 13, 0.97) 100%);
-  border: 1px solid #262b3d;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.78);
-}
-
-.f1-corner-tr {
-  border-top: 2px solid #ccff00;
-  border-right: 2px solid #ccff00;
-  border-top-right-radius: 10px;
-}
-
-.f1-clip-card {
-  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
-}
-
 /* ---- LibreCorsa In-Race Telemetry HUD ---- */
-.hud-panel {
-  background: linear-gradient(165deg, rgba(17, 19, 26, 0.88) 0%, rgba(8, 9, 13, 0.93) 100%);
-  border: 1px solid rgba(38, 43, 61, 0.95);
-  backdrop-filter: blur(10px);
-  box-shadow:
-    0 12px 32px rgba(0, 0, 0, 0.65),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
-}
-
 .hud-num {
   font-family: "LC Chakra Ext", var(--font-chakra), sans-serif;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
   line-height: 1;
-}
-
-.hud-label {
-  font-family: "LC Geist Mono Ext", var(--font-geist-mono), ui-monospace, monospace;
-  font-weight: 700;
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: #8e96aa;
 }
 
 .hud-slant {
@@ -849,15 +816,6 @@ body {
       opacity: 0;
     }
   }
-  @keyframes lc-drift {
-    0%,
-    100% {
-      transform: translateY(0);
-    }
-    50% {
-      transform: translateY(-6px);
-    }
-  }
   .lc-breathe {
     animation: lc-breathe 1.8s ease-in-out infinite;
   }
@@ -866,9 +824,6 @@ body {
   }
   .lc-ping {
     animation: lc-ping 1.6s ease-out infinite;
-  }
-  .lc-drift {
-    animation: lc-drift 7s ease-in-out infinite;
   }
   /* Track-limits / warning pill: a crimson ring pulses at its edge, twice a cycle. The ring is its own layer and only
      fades (opacity), so the blurred pill is painted once instead of every frame */
@@ -960,7 +915,6 @@ body {
     .lc-breathe,
     .lc-flow,
     .lc-ping,
-    .lc-drift,
     .lc-alert::after,
     .lc-listen,
     .lc-wave,
@@ -1488,6 +1442,11 @@ body {
   right: 18px;
   bottom: 18px;
   width: min(420px, calc(100vw - 36px));
+}
+/* A league's broadcast feed (broadcast-feed.ts): no pointer on the picture (the password field keeps its own) */
+html[data-lc-broadcast] body,
+html[data-lc-broadcast] canvas {
+  cursor: none;
 }
 html[data-bmc-code] #bmc-iframe {
   top: auto !important;

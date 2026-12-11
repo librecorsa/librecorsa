@@ -22,12 +22,15 @@ import type { PeerNetStats } from "@/lib/sim/multiplayer-sync";
  * - pit: the race in the pit lane, the limiter on, 85 m to the box with tyres and repairs to come
  * - overtake: the race a moment after passing the car ahead (`before` is the frame before the pass)
  * - wet: the race in the rain at dusk on intermediates, the headlights on
+ * - timed: the race run for a time (#316), 38:12 left: the clock in place of the lap of the race
+ * - busy: the race with everything up at once, for a layout's fullest state: the VSC out over a yellow, two track
+ *   limits strikes of three and a 5 s penalty, and the damage scenario's car
  *
  * Every race has pit stops (one required, none made, the medium tyres chosen for the stop, the car 6 % damaged), as an
  * offline race with a pit lane does: the MFD shows its Pit page.
  */
-export type HudScenario = "race" | "practice" | "gt3" | "lights" | "final" | "start" | "grid" | "countdown" | "traffic" | "damage" | "pit" | "overtake" | "wet";
-export const HUD_SCENARIOS: readonly HudScenario[] = ["race", "practice", "gt3", "lights", "final", "start", "grid", "countdown", "traffic", "damage", "pit", "overtake", "wet"];
+export type HudScenario = "race" | "practice" | "gt3" | "lights" | "final" | "start" | "grid" | "countdown" | "traffic" | "damage" | "pit" | "overtake" | "wet" | "timed" | "busy";
+export const HUD_SCENARIOS: readonly HudScenario[] = ["race", "practice", "gt3", "lights", "final", "start", "grid", "countdown", "traffic", "damage", "pit", "overtake", "wet", "timed", "busy"];
 
 export interface HudFixture {
   t: CarTelemetry;
@@ -97,7 +100,7 @@ const GT3_CHANNELS: F12026Channels = {
   drsDetection: null, straightModeAhead: null, overtakeDetection: null,
   circleFraction: [0.4, 0.5, 0.3, 0.6], performanceMode: "race",
   carId: "amg-gt3", hasErs: false, hasDrs: false, tcActive: false, absActive: false,
-  wallContact: false, wallContactS: 0, wallImpact: null,
+  wallContact: false, wallContactS: 0, wallImpact: null, wallHardHits: 0,
 };
 
 export function hudFixture(track: BuiltTrackData, scenario: HudScenario): HudFixture {
@@ -223,7 +226,7 @@ export function hudFixture(track: BuiltTrackData, scenario: HudScenario): HudFix
       relayed: i === 4,
     }));
   }
-  if (scenario === "damage" && race) {
+  if ((scenario === "damage" || scenario === "busy") && race) {
     race.damage = {
       front: 0.62,
       rear: 0.3,
@@ -235,6 +238,12 @@ export function hudFixture(track: BuiltTrackData, scenario: HudScenario): HudFix
       terminal: false,
     };
     t.tireTempsC = [92, 81, 104, 70];
+  }
+  if (scenario === "busy" && race) {
+    race.vsc = { phase: "deployed", deltaS: 0.4, graceS: 0, speedKmh: 120 };
+    race.yellow = true;
+    t.trackLimits = { warnings: 2, strikesPerPenalty: 3, totalStrikes: 5, penaltyS: 5, pending: null, message: null };
+    race.standings = race.standings.map((e) => (e.isPlayer ? { ...e, penaltyS: 5 } : e));
   }
   if (scenario === "pit" && race) {
     t.speedKmh = 78;
@@ -257,6 +266,12 @@ export function hudFixture(track: BuiltTrackData, scenario: HudScenario): HudFix
     race.standings = after;
     race.position = 2;
     fixture.before = [before];
+  }
+  if (scenario === "timed" && race) {
+    // A 45-minute race 6:48 in: no lap count until the time is up
+    race.totalLaps = undefined;
+    race.timeLimitS = 45 * 60;
+    race.timeLeftS = 38 * 60 + 12;
   }
   if (scenario === "wet") {
     fixture.weather = { ...WEATHER, rain: 0.45, waterMm: 0.7, airC: 17, trackC: 19, clockH: 19.9, headlightsOn: true, headlightsAutoOn: true };

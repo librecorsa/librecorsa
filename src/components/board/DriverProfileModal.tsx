@@ -26,6 +26,7 @@ import { PlayerTag } from "@/components/ui/badges/PlayerTag";
 import { PositionBadge } from "@/components/ui/badges/PositionBadge";
 import { Icon } from "@/components/ui/icons/Icon";
 import { InputIcon } from "./InputIcon";
+import { LapFlagIcons } from "./LapFlagIcons";
 import { LapConditionBadges } from "./LapConditionBadges";
 import { BoardError, BoardSkeleton } from "./board-table";
 import { safetyGrade } from "@/lib/net/safety-rating";
@@ -304,6 +305,7 @@ export const DriverProfileBody: React.FC<DriverProfileBodyProps> = ({
                             {tag.label}
                           </Badge>
                           <InputIcon input={lap.conditions.input} className="text-lc-fog" />
+                          <LapFlagIcons damage={lap.conditions.damage} className="text-lc-fog" />
                           <LapConditionBadges
                             assists={lap.conditions.assists}
                             realism={lap.conditions.realism}

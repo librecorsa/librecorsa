@@ -9,9 +9,9 @@
  * same place (the wheels' frames must match: the script checks the wheel centres). Everything else in the served file
  * is kept as it is. Compressed inputs are read; the output is written raw (upload-hosted.mjs compresses car GLBs).
  */
-import { NodeIO } from "@gltf-transform/core";
+import { NodeIO, PropertyType } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
-import { copyToDocument, prune, unpartition } from "@gltf-transform/functions";
+import { copyToDocument, unpartition } from "@gltf-transform/functions";
 import { MeshoptDecoder } from "meshoptimizer";
 
 const [servedPath, freshPath, outPath] = process.argv.slice(2);
@@ -47,16 +47,30 @@ for (const c of CORNERS) {
 }
 if (pairs.length === 0) throw new Error(`${freshPath} has no blurred rims`);
 // All four at once, so the materials and textures they share are copied once
-const before = new Map(served.getRoot().listMaterials().map((m) => [m.getName(), m]));
+const before = served.getRoot().listMaterials();
+const byName = new Map(before.map((m) => [m.getName(), m]));
+const kn5Of = (m) => (Array.isArray(m.getExtras().kn5) ? m.getExtras().kn5 : []);
+// The served material standing for the same one. An automatic preset's material names (part_014) can differ between
+// the two ports, so where a port lists the mod materials a material stands for (`extras.kn5`), the served one must
+// stand for the same and be the only one that does; else the name says it. No match: the copy stays
+const servedOf = (m) => {
+  const kn5 = kn5Of(m);
+  if (!kn5.length) return byName.get(m.getName()) ?? null;
+  const found = before.filter((s) => kn5Of(s).some((k) => kn5.includes(k)));
+  return found.length === 1 ? found[0] : null;
+};
 const map = copyToDocument(served, fresh, pairs.map(([blur]) => blur));
+const replaced = new Set();
 for (const [blur, target] of pairs) {
   const copy = map.get(blur);
   target.addChild(copy);
   // A material the served car already has (a rim's own, which the blurred rim shares) is the served one
   copy.traverse((node) => {
     for (const prim of node.getMesh()?.listPrimitives() ?? []) {
-      const own = before.get(prim.getMaterial()?.getName() ?? "");
-      if (own) prim.setMaterial(own);
+      const own = prim.getMaterial() ? servedOf(prim.getMaterial()) : null;
+      if (!own) continue;
+      replaced.add(prim.getMaterial());
+      prim.setMaterial(own);
     }
   });
 }
@@ -91,8 +105,15 @@ for (const [blur, target] of pairs) {
   }
   map.get(blur).setExtras({ ...blur.getExtras(), hides: [...out].sort() });
 }
-// The copies that were replaced, with their textures
-await served.transform(prune({ propertyTypes: ["material", "texture"] }));
+// The copies that were replaced, with the textures only they used. Not a prune: the served file's own unused textures
+// stay (a LC26 body's per-compound tyre maps are found by index, see compress-car-glb.mjs)
+const inUse = (p) => p.listParents().some((q) => q.propertyType !== PropertyType.ROOT);
+for (const m of replaced) {
+  if (inUse(m)) continue;
+  const textures = [m, ...m.listExtensions()].flatMap((p) => served.getGraph().listChildren(p));
+  m.dispose();
+  for (const t of new Set(textures)) if (t.propertyType === PropertyType.TEXTURE && !inUse(t)) t.dispose();
+}
 const added = pairs.length;
 // One buffer, as a GLB holds (the copies came with the fresh port's)
 await served.transform(unpartition());

@@ -30,6 +30,7 @@ import { TowerHeader, TowerRows } from "../TimingPanels";
 import { FlagIcon } from "@/components/ui/badges/FlagIcon";
 import { onFinalLap } from "./game-style-parts";
 
+import { raceClockText } from "@/components/hud/race-clock";
 /** The words of the timing tower and map the Telemetry layout draws (once the Broadcast layout's), resolved once per language */
 function useBroadcastWords() {
   const tx = useTranslations("hudStyles.broadcast");
@@ -83,7 +84,7 @@ export const BroadcastTower: React.FC<{
                 <span className="truncate">{w.finalLap}</span>
               </span>
             ) : (
-              w.raceLap(lap, race.totalLaps ?? 0)
+              (raceClockText(race) ?? w.raceLap(lap, race.totalLaps ?? 0))
             )
           ) : (
             <>

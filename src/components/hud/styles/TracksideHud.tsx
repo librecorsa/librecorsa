@@ -60,6 +60,7 @@ import { TracksideRadar } from "./TracksideRadar";
 import { LapMarkGlyph, MiniMap, anchor, formatOnce, gearLabel, type HudDesignProps, type HudStyleOptions } from "./hud-style-parts";
 import { onUiViewportChange, uiViewportWidth } from "@/lib/display/ui-frame";
 
+import { raceClockText } from "@/components/hud/race-clock";
 /**
  * Trackside: almost no panels. The readouts sit on the scene in the four corners, with a 12-degree slanted tag only
  * where a surface is needed. Top left the position, the lap clock and the live delta, best / last / predicted and a
@@ -397,10 +398,12 @@ const SessionStrip: React.FC<{ t: CarTelemetry; w: Words }> = ({ t, w }) => {
     rule = "bg-lc-slate";
   }
   const lapNo = useDisplayLap(t);
+  // (a timed race: its time left, until it has its lap count)
   const lap = race
-    ? race.totalLaps
-      ? w.lapOf(race.lap, race.totalLaps)
-      : w.lap(race.lap)
+    ? (raceClockText(race) ??
+      (race.totalLaps
+        ? w.lapOf(race.lap, race.totalLaps)
+        : w.lap(race.lap)))
     : t.outLap
       ? w.outLap
       : getActivePointToPoint()

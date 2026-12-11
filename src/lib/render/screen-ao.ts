@@ -156,6 +156,7 @@ uniform vec2 uAoTexel;
 uniform float uAoOn;
 uniform float uDebug;
 uniform vec2 uFade;
+uniform vec3 uNearFade;
 uniform vec2 uKeep;
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
   outputColor = inputColor;
@@ -179,7 +180,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
     }
   }
   float ao = wsum > 0.0 ? sum / wsum : 1.0;
-  float fade = 1.0 - smoothstep(uFade.x, uFade.y, z);
+  float nearFade = mix(uNearFade.z, 1.0, smoothstep(uNearFade.x, uNearFade.y, z));
+  float fade = (1.0 - smoothstep(uFade.x, uFade.y, z)) * nearFade;
   float keep = smoothstep(uKeep.x, uKeep.y, dot(inputColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
   float a = mix(1.0, ao, fade * (1.0 - keep));
   if (uDebug > 0.5) { outputColor = vec4(vec3(mix(1.0, ao, fade)) * 0.6, 1.0); return; }
@@ -196,6 +198,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
           ["uAoOn", new THREE.Uniform(0)],
           ["uDebug", new THREE.Uniform(0)],
           ["uFade", new THREE.Uniform(new THREE.Vector2(AO.fadeStartM, AO.fadeEndM))],
+          ["uNearFade", new THREE.Uniform(new THREE.Vector3(AO.nearStartM, AO.nearEndM, AO.nearFloor))],
           ["uKeep", new THREE.Uniform(new THREE.Vector2(AO.keepLumStart, AO.keepLumEnd))],
         ]),
       }

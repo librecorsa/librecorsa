@@ -21,6 +21,7 @@ import {
 import { driverLabel, fuelLapsLeft, leaderboardWindow } from "../third-party-data";
 import { useFuelPerLap, useStartFuel } from "./third-party-parts";
 import { TopDownCar, carClassCode, damageZoneColor } from "./game-style-parts";
+import { isOpenWheelCode } from "@/components/ui/badges/class-colors";
 import { CUT_BR, HAIR, LBL, LBL_INK, NONE, PLATE, SLANT, TAG, UNSLANT, type PageId, type TyreState, type Words } from "./racing-line-parts";
 
 /**
@@ -223,7 +224,7 @@ const CarPage: React.FC<{ t: CarTelemetry; w: Words }> = ({ t, w }) => {
   return (
     <div className="flex h-full gap-4">
       <svg viewBox="8 2 84 140" role="img" aria-label={c.diagram} className="h-full w-[100px] shrink-0">
-        <TopDownCar openWheel={carClassCode(t) === "openWheel"} damage={damage} t={t} showWheels />
+        <TopDownCar openWheel={isOpenWheelCode(carClassCode(t))} damage={damage} t={t} showWheels />
       </svg>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-[18px] items-center gap-2">

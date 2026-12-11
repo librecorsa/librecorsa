@@ -116,6 +116,14 @@ function buildProxyGeometry(kind: ProxyKind): THREE.BufferGeometry {
         wingW: 0, wingY: 0, wingZ: 0,
         wheelR: 0.31, wheelW: 0.21, halfTrack: 0.74, frontZ: 1.26, rearZ: -1.22,
       },
+      // A Formula Student car: a narrow tub, the driver's head and roll hoop as the cabin, 1.5 m between the axles on
+      // a 1.1 m track, 10" wheels
+      fs: {
+        bodyW: 0.62, bodyH: 0.3, bodyL: 2.8, bodyY: 0.28,
+        cabinW: 0.5, cabinH: 0.55, cabinL: 0.7, cabinY: 0.6, cabinZ: -0.2,
+        wingW: 0, wingY: 0, wingZ: 0,
+        wheelR: 0.26, wheelW: 0.18, halfTrack: 0.56, frontZ: 0.87, rearZ: -0.65,
+      },
       // A sprint kart: low tray and bodywork, the seated driver as the cabin, 1.05 m between the axles, 0.98 m front
       // and 1.16 m rear track (one halfway figure here), 0.13 m tyres
       kart: {

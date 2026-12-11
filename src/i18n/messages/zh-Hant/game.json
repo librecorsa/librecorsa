@@ -177,7 +177,8 @@
       "notFaster": "沒有比你的最佳單圈更快",
       "refused": "線上圈速榜拒絕了這一圈",
       "trialLimits": "這一圈超出了賽道邊界",
-      "trialWall": "這一圈因撞牆而被刪除",
+      "trialWall": "這一圈因碰觸護欄而被刪除",
+      "wallHit": "這一圈猛烈撞牆，因此不會計入線上圈速榜",
       "trialAutopilot": "這一圈有一部分由自動駕駛完成"
     }
   },
@@ -276,12 +277,18 @@
     "f1": "方程式開輪賽車",
     "f1Detail": "單座賽車 · DRS／主動空力",
     "gt3Detail": "封閉輪賽車 · ABS／TC",
+    "hypercar": "Hypercar",
+    "hypercarDetail": "耐力賽最高組別 · 高下壓力 · TC",
     "proto": "原型賽車",
     "protoDetail": "封閉輪賽車 · 高下壓力 · TC",
+    "stock": "Stock Car 賽車",
+    "stockDetail": "管架車身 · V8 · 光頭胎",
     "classic": "經典 GT 與房車",
     "classicDetail": "運動原型車、Group 4、Group A 與 JGTC · 1966–1998",
     "road": "市售車",
-    "roadDetail": "合法上路 · 街道胎"
+    "roadDetail": "合法上路 · 街道胎",
+    "fs": "大學生方程式",
+    "fsDetail": "學生自製單座賽車 · 機車引擎"
   },
   "circuitQuality": {
     "originalBadge": "原創",
@@ -344,6 +351,7 @@
     "throttleHalf": "半油門（按住）",
     "brakeHalf": "半煞車（按住）",
     "clutch": "離合器（按住）",
+    "handbrake": "手煞車（按住）",
     "replay": "即時重播",
     "mfdPage": "下一個 MFD 頁面",
     "mfd": "開啟／關閉 MFD",
@@ -354,6 +362,8 @@
     "headlightFlash": "閃爍頭燈（按住）",
     "pitLimiter": "維修區限速器",
     "tearOff": "撕下護目鏡保護膜",
+    "extraA": "附加開關 A",
+    "extraB": "附加開關 B",
     "driveMode": "下一個駕駛模式（油電 / 電動）",
     "mpsPresetCycle": "下一個即時調校 MPS 預設組合",
     "mpsPreset1": "MPS 預設組合 1（排位賽）",
@@ -365,6 +375,7 @@
     "shiftUp": "升檔",
     "shiftDown": "降檔",
     "neutral": "空檔",
+    "handbrake": "手煞車（按住）",
     "boost": "加速助推",
     "overtake": "超車",
     "aero": "主動空力 X／Z",
@@ -387,6 +398,8 @@
     "headlightFlash": "閃爍頭燈（按住）",
     "pitLimiter": "維修區限速器",
     "tearOff": "撕下護目鏡保護膜",
+    "extraA": "附加開關 A",
+    "extraB": "附加開關 B",
     "driveMode": "下一個駕駛模式（油電 / 電動）",
     "mpsPresetCycle": "下一個即時調校 MPS 預設組合",
     "mpsPreset1": "MPS 預設組合 1（排位賽）",
@@ -573,7 +586,19 @@
     "engineMapRace": "2 · 正賽",
     "engineMapSmooth": "3 · 平順",
     "engineMapLean": "4 · 稀薄燃燒",
-    "engineMapSave": "5 · 省油"
+    "engineMapSave": "5 · 省油",
+    "frontCaster": "前主銷後傾角",
+    "frontSplitter": "前分流器",
+    "diffMidCorner": "彎中差速器",
+    "diffPower": "加速差速鎖定",
+    "diffCoast": "減速差速鎖定",
+    "finalDrive": "終傳比",
+    "rearSprocket": "後鏈輪齒數",
+    "turboBoost": "渦輪增壓值",
+    "awdCentreLock": "四驅扭力分配",
+    "frontTorsionBar": "前扭力桿",
+    "frontTrackWidth": "前輪距",
+    "rearTrackWidth": "後輪距"
   },
   "setupGroups": {
     "fuel": "燃油",
@@ -599,7 +624,13 @@
     "dampersShort": "避震",
     "brakesShort": "煞車",
     "tyresShort": "輪胎",
-    "aeroShort": "空力"
+    "aeroShort": "空力",
+    "chassis": "底盤",
+    "chassisShort": "底盤",
+    "drivetrain": "傳動系統",
+    "drivetrainShort": "傳動",
+    "brakesAero": "煞車與空力",
+    "brakesAeroShort": "煞車"
   },
   "setupFx": {
     "frontWing": {
@@ -781,6 +812,50 @@
     "fuel": {
       "more": "單段續航更長，車身較重且較慢",
       "less": "車身更輕更快，單段續航較短"
+    },
+    "casterFront": {
+      "more": "回正力更強，轉向傾角與頂升更明顯",
+      "less": "轉向更輕，入彎更平順"
+    },
+    "diffMid": {
+      "more": "彎中更穩定，轉向較保守",
+      "less": "彎心旋轉更積極"
+    },
+    "diffPower": {
+      "more": "加速鎖定更強，可能推頭或甩尾",
+      "less": "出彎更平順，內側輪易打滑"
+    },
+    "diffCoast": {
+      "more": "煞車與收油更穩，入彎阻力增加",
+      "less": "入彎更犀利，車尾更靈活"
+    },
+    "finalDrive": {
+      "more": "齒比更密：加速更快，極速較低",
+      "less": "齒比更疏：極速更高，起步較慢"
+    },
+    "rearSprocket": {
+      "more": "齒數更多：出彎更快，更早斷油",
+      "less": "齒數更少：極速更高，低轉拉扯柔和"
+    },
+    "turboBoost": {
+      "more": "增壓與馬力更高，渦輪爆發更猛",
+      "less": "增壓較低，動力輸出更線性"
+    },
+    "awdCentreLock": {
+      "more": "給油時前軸扭力更多，直線牽引強",
+      "less": "更偏後驅特性，出彎旋轉更自由"
+    },
+    "frontTorsionBar": {
+      "more": "車架更硬：內側後輪抬起更快，入彎犀利",
+      "less": "車架更柔，高抓地賽道更安定"
+    },
+    "frontTrackWidth": {
+      "more": "前輪距更寬：頂升與入彎咬地更強",
+      "less": "前輪距更窄：入彎更平順柔和"
+    },
+    "rearTrackWidth": {
+      "more": "後輪距更寬：釋放內側後輪，更易旋轉",
+      "less": "後輪距更窄：後輪抓地與出彎牽引更強"
     }
   },
   "padFeel": {
@@ -821,13 +896,12 @@
     "secondsGained": "省下 {seconds} s",
     "lapDeleted": "單圈已取消",
     "wallDeleted": "擦牆 · 單圈已取消",
-    "rodeWallBeforeLine": "衝線前貼牆行駛",
+    "touchedBarrierBeforeLine": "衝線前碰觸護欄",
     "limitsDeleted": "超出賽道邊界 · 單圈已取消",
     "offBeforeLine": "衝線前駛離賽道",
     "nextLapToo": "下一圈亦無效",
     "offTrack": "駛離賽道",
     "touchedBarrier": "碰觸護欄",
-    "rodeWall": "貼牆行駛",
     "positionHandedBack": "已歸還名次",
     "advantageGivenBack": "已歸還優勢",
     "noFurtherAction": "不予處分",
@@ -837,8 +911,8 @@
     "limitsGained": "賽道邊界 · 省下 {seconds} s",
     "limitsCutMetres": "賽道邊界 · 切彎 {metres} m",
     "limitsMajorCut": "賽道邊界 · 嚴重切彎",
-    "why": "{reason, select, illegal_overtake {違規超車 · 未歸還名次} corner_cut {切彎抄捷徑} not_lifted {未收油減速} other {獲得時間優勢}}",
-    "limitsWhy": "賽道邊界 · {reason, select, illegal_overtake {違規超車 · 未歸還名次} corner_cut {切彎抄捷徑} not_lifted {未收油減速} other {獲得時間優勢}}",
+    "why": "{reason, select, illegal_overtake {違規超車 · 未歸還名次} corner_cut {切彎抄捷徑} not_lifted {未收油減速} wall_contact {碰觸護欄 · 單圈已取消} other {獲得時間優勢}}",
+    "limitsWhy": "賽道邊界 · {reason, select, illegal_overtake {違規超車 · 未歸還名次} corner_cut {切彎抄捷徑} not_lifted {未收油減速} wall_contact {碰觸護欄} other {獲得時間優勢}}",
     "warningCount": "賽道邊界 · 警告 {count}/{max}",
     "points": "{points} 分",
     "strikes": "{count, plural, other {# 次違規}}",
@@ -872,6 +946,13 @@
     "reasonContact": "屢次發生碰撞",
     "ghosted": "進入幽靈模式 {seconds} 秒",
     "ghostedDetail": "在此期間你會穿透其他車輛",
+    "ghostedForRace": "本場剩餘時間進入幽靈模式",
+    "ghostedRace": "本場比賽為幽靈模式",
+    "probationDetail": "新車手的前 {races} 場線上比賽為幽靈模式",
+    "safetyGhostDetail": "安全評分過低：乾淨的比賽能讓它回升",
+    "openingLapGhost": "第 1 圈：無碰撞",
+    "openingLapGhostDetail": "第 2 圈開始前車輛會互相穿透",
+    "openingLapGhostDetailKm": "前 {km} 公里車輛會互相穿透",
     "disqualified": "已取消資格",
     "carDisqualified": "{car} 已取消資格",
     "reasonIncidentLimit": "碰撞次數過多",
@@ -889,7 +970,49 @@
     "reasonWeaving": "變換路線超過一次",
     "blueFlagWarning": "藍旗警告",
     "letThrough": "讓 {car} 通過",
-    "reasonBlueFlag": "無視藍旗"
+    "reasonBlueFlag": "無視藍旗",
+    "reasonRaceDirector": "賽事總監裁定",
+    "reasonFcy": "全場黃旗期間超速",
+    "reasonVsc": "虛擬安全車期間車速過快",
+    "reasonRedFlag": "紅旗期間超速",
+    "reasonNeutralPass": "全場黃旗或安全車期間超車",
+    "reasonUnserved": "未在時限內執行處罰",
+    "carWarning": "{car} · 警告",
+    "yourDriveThrough": "通過維修區處罰",
+    "carDriveThrough": "{car} · 通過維修區處罰",
+    "yourStopGo": "停站處罰 {seconds} 秒",
+    "carStopGo": "{car} · 停站 {seconds} 秒",
+    "serveWithin": "請在 {laps} 圈內於維修區通道執行",
+    "penaltyServed": "處罰已執行",
+    "carPenaltyServed": "{car} · 處罰已執行",
+    "penaltyRescinded": "處罰已撤銷",
+    "carPenaltyRescinded": "{car} · 處罰已撤銷",
+    "directorMessage": "賽事總監",
+    "directorMessageTo": "賽事總監致 {car}",
+    "carSentToPits": "{car} 已送回維修區",
+    "rejoined": "已回到比賽",
+    "rejoinedDetail": "從你的維修區車位，第 {lap} 圈",
+    "noRejoin": "你的賽車已退出本場比賽",
+    "noRejoinDetail": "改為觀戰"
+  },
+  "raceFlags": {
+    "fcy": "全場黃旗",
+    "fcyDetail": "減速至 {kmh} km/h · 禁止超車",
+    "vsc": "虛擬安全車",
+    "vscDetail": "保持時間差為正 · 禁止超車",
+    "red": "紅旗",
+    "redDetail": "比賽中止 · 減速並返回維修區通道",
+    "chequered": "方格旗",
+    "chequeredDetail": "比賽於第 {laps} 圈後結束",
+    "green": "綠旗",
+    "fcyEnding": "全場黃旗即將結束",
+    "vscEnding": "虛擬安全車即將結束",
+    "redEnding": "比賽即將恢復",
+    "greenIn": "{seconds} 秒後綠旗",
+    "fcySpeeding": "全場黃旗期間超速",
+    "vscDelta": "虛擬安全車時間差",
+    "redSpeeding": "紅旗期間超速",
+    "passNotGivenBack": "未歸還名次給 {car}"
   },
   "connection": {
     "raceClosed": "該場賽事即將開始，你可以參加下一場。",
@@ -928,7 +1051,11 @@
     "racesOff": "排程賽事目前暫停舉辦。",
     "raceLost": "與賽事的連線已中斷。",
     "ready": "已就緒。此瀏覽器中的其他分頁會自動配對；其他裝置請以房間代碼加入。",
-    "kickedByHost": "房主已將你移出房間。"
+    "kickedByHost": "房主已將你移出房間。",
+    "passwordUnsupported": "房間密碼需要透過遊戲的安全（https）網址使用。請從該網址開啟遊戲，或不設密碼遊玩。",
+    "passwordNeedsServer": "房間密碼需要房間伺服器，但伺服器目前無法使用。請稍後再試，或不設密碼遊玩。",
+    "roomPasswordNeeded": "房間 {code} 設有密碼。請輸入密碼後按「加入」。",
+    "roomPasswordWrong": "房間 {code} 的密碼不正確。"
   },
   "downloads": {
     "windowsZipNote": "解壓縮至任何可寫入的位置（請勿放在 Program Files），並執行 LibreCorsa 資料夾內的 LibreCorsa.exe。在透過 SignPath Foundation 申請的程式碼簽章核准前，SmartScreen 可能會跳出警告：請點選「其他資訊」，再按「仍要執行」。",
@@ -982,6 +1109,7 @@
   },
   "simulator": {
     "formulaTeamCars": "方程式車隊賽車",
+    "unnamedModCar": "{car}（模組車輛）",
     "lapNoLongerSaved": "此單圈已不再儲存於本機",
     "nameNotChanged": "無法變更名稱",
     "madeUpNameTaken": "{taken} 已屬於另一位車手，因此你的圈速現在會以 {name} 上傳。你可以隨時在設定中變更。",
@@ -1043,6 +1171,8 @@
     "weakGpu": "已依這張顯示卡將畫質設為「低」並開啟自動畫質，可在設定中更改。",
     "loadFailedStaying": "賽道載入失敗，維持在 {circuit}。",
     "loadFailedDefault": "賽道載入失敗，已載入預設賽道 {circuit}。",
+    "loadCrashedDefault": "{failed} 未能完成載入，已改為開啟 {circuit}。",
+    "loadCrashedLow": "上次載入意外中斷，畫質已設為「低」。",
     "noCircuitsTitle": "此副本中沒有賽道",
     "noCircuits": "遊戲的賽道託管在 librecorsa.org 上，此副本並未包含。請在網站上遊玩。",
     "playOnSite": "在 librecorsa.org 上遊玩",

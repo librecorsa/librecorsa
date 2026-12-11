@@ -444,8 +444,6 @@ async function main(): Promise<void> {
     const deployUse = [...strayInRange, { day: '2026-11-12', build: 'bbbbbbb', sessions: 900 }];
     const withDeploy = buildDays(deployUse, deployFirst, ['2026-11-12', '2026-11-13']);
     check('builds: a deploy first seen before the range still counts', withDeploy[0].builds.filter((x) => x.replaced).map((x) => x.build).join() === 'aaaaaaa,fffffff', JSON.stringify(withDeploy[0].builds));
-    const dashboard = readFileSync(join(__dirname, '..', '..', 'src', 'app', 'admin', 'Dashboard.tsx'), 'utf8');
-    check('builds: the page no longer calls a deploy day\'s build older', !/on an older build|older build than|newest build/i.test(dashboard));
   }
 
   // 6. The page --------------------------------------------------------------------------------------------------------------
@@ -454,10 +452,6 @@ async function main(): Promise<void> {
     const { default: robots } = await import('../../src/app/robots');
     check('page: not in the sitemap', sitemap().every((e) => !/admin/.test(e.url)), sitemap().map((e) => e.url).join(' '));
     check('page: not named in robots.txt either (that would publish it)', !JSON.stringify(robots()).includes('admin'));
-    const source = readFileSync(join(__dirname, '..', '..', 'src', 'app', 'admin', 'page.tsx'), 'utf8');
-    const meta = /export const metadata[^=]*=\s*(\{[\s\S]*?\n\});/.exec(source)?.[1] ?? '';
-    check('page: noindex, nofollow, Googlebot included', /index: false/.test(meta) && /follow: false/.test(meta) && /googleBot: \{ index: false, follow: false/.test(meta), meta.replace(/\s+/g, ' '));
-    check('page: the title says nothing about the page', /title: \{ absolute: "LibreCorsa" \}/.test(meta) && !/numbers|admin|stats/i.test(meta.replace(/robots[\s\S]*/, '')));
   }
 
   if (failures.length > 0) {

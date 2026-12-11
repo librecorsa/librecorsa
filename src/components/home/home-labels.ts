@@ -32,13 +32,16 @@ export function useLocalizedHome(data: HomeData): HomeData {
       oval: t("circuitType.oval"),
       hillclimb: t("circuitType.hillclimb"),
     };
-    // GT3 is the class's name in every language (car-registry CAR_CLASSES)
+    // GT is the class's name in every language (car-registry CAR_CLASSES)
     const carClass: Record<CarClassId, string> = {
       f1: t("carClass.f1"),
-      gt3: "GT3",
+      gt3: "GT",
+      hypercar: t("carClass.hypercar"),
       proto: t("carClass.proto"),
+      stock: t("carClass.stock"),
       classic: t("carClass.classic"),
       road: t("carClass.road"),
+      fs: t("carClass.fs"),
     };
     return {
       ...data,

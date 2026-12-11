@@ -51,8 +51,9 @@ type Make = (t: BuiltTrackData, root?: THREE.Object3D | null) => SimulatorCar;
 const CARS: { id: string; open: boolean; make: Make }[] = [
   ...(Object.keys(VEHICLE_MODELS) as VehicleModelId[]).map((v) => ({
     id: v,
-    // The kart races with the road cars for now, but has no bodywork: it feels an open-wheeler's tow
-    open: VEHICLE_MODELS[v].classId === 'f1' || v === 'ka100',
+    // The kart races with the road cars for now, but has no bodywork: it feels an open-wheeler's tow. A Formula Student
+    // car is an open-wheeler too
+    open: VEHICLE_MODELS[v].classId === 'f1' || VEHICLE_MODELS[v].classId === 'fs' || v === 'ka100',
     make: (t: BuiltTrackData, root: THREE.Object3D | null = null) => createVehicleSim(v, t, root),
   })),
   // The LC26 on its older engine, which a player can still ask for
@@ -123,8 +124,11 @@ for (const c of CARS.filter((x) => x.id === 'amg-gt3' || x.id === 'lc25' || x.id
 // ---- The circuit (RISE Motordrome's short lap, in the repo) for the race paths
 const TRACK = 'rwanda_official_short';
 const dataPath = `public/tracks/${TRACK}/track_data.json`;
-if (!existsSync(dataPath)) {
-  console.log(`\nSKIP  the race paths: no ${dataPath} here`);
+/** The circuit's model: sealed on the site, so a copy fetched without the content key has the lap but not this */
+const meshPath = 'public/tracks/rwanda_official/rwanda_official.glb';
+const missingFiles = [dataPath, meshPath].filter((f) => !existsSync(f));
+if (missingFiles.length) {
+  console.log(`\nSKIP  the race paths: no ${missingFiles.join(' or ')} here`);
 } else {
   setActiveTrack(TRACK, JSON.parse(readFileSync(dataPath, 'utf8')) as RawTrackJson);
   const track = getActiveTrackData(1200);

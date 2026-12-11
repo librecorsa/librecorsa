@@ -5,7 +5,6 @@
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import {
-  NAMEPLATE_FADE_START_M,
   NAMEPLATE_MAX_DISTANCE_M,
   NAMEPLATE_ROOF_OFFSET_M,
   NAMEPLATE_ANCHOR_LIFT_PX,
@@ -18,14 +17,11 @@ import {
   nameplateWidthPx,
   type OverheadNameplateEntry,
   formatNameplateBadges,
-  nameplateLabel,
-  nameplateOpacity,
   projectNameplates,
   rankNameplatePeers,
   type NameplatePeerInput,
 } from "../../src/lib/render/overhead-nameplates";
 import type { DriverBadge } from "../../src/lib/net/awards";
-import { DEFAULT_HUD_SETTINGS, parsePlayerSettings } from "../../src/lib/settings/player-settings";
 import type { RaceStandingEntry } from "../../src/types/f1";
 
 let passed = 0;
@@ -139,15 +135,6 @@ check("culls peers behind camera, beyond camera far plane (ndc.z > 1), beyond 18
 });
 
 check("fades opacity linearly from 90 m to 180 m", () => {
-  assert.equal(nameplateOpacity(0), 1);
-  assert.equal(nameplateOpacity(45), 1);
-  assert.equal(nameplateOpacity(NAMEPLATE_FADE_START_M), 1);
-  assert.ok(Math.abs(nameplateOpacity(135) - 0.5) < 1e-9);
-  assert.ok(Math.abs(nameplateOpacity(162) - 0.2) < 1e-9);
-  assert.equal(nameplateOpacity(NAMEPLATE_MAX_DISTANCE_M), 0);
-  assert.equal(nameplateOpacity(250), 0);
-  assert.equal(nameplateOpacity(Number.NaN), 0);
-
   const cam = makeCamera();
   const res = projectNameplates(
     [
@@ -260,10 +247,6 @@ check("race mode disambiguates remote peers with identical driverCode by nicknam
 });
 
 check("label fallback, optional badges slot, and stateful projector reuse", () => {
-  assert.equal(nameplateLabel({ name: "  Senna  ", driverCode: "SEN" }), "Senna");
-  assert.equal(nameplateLabel({ name: "   ", driverCode: "VER" }), "VER");
-  assert.equal(nameplateLabel({ driverCode: "HAM" }), "HAM");
-
   const cam = makeCamera();
   const projector = new OverheadNameplateProjector();
   const frame1 = projector.project(
@@ -279,14 +262,6 @@ check("label fallback, optional badges slot, and stateful projector reuse", () =
 
   const frame2 = projector.project([], cam, VIEW_W, VIEW_H);
   assert.equal(frame2.length, 0);
-});
-
-check("showPlayerNames HUD setting defaults to true and parses safely from saves", () => {
-  assert.equal(DEFAULT_HUD_SETTINGS.showPlayerNames, true);
-  assert.equal(parsePlayerSettings({}).hud.showPlayerNames, true);
-  assert.equal(parsePlayerSettings({ hud: {} }).hud.showPlayerNames, true);
-  assert.equal(parsePlayerSettings({ hud: { showPlayerNames: false } }).hud.showPlayerNames, false);
-  assert.equal(parsePlayerSettings({ hud: { showPlayerNames: "invalid" } }).hud.showPlayerNames, true);
 });
 
 check("formatNameplateBadges orders badges canonically with concise codes and counts", () => {

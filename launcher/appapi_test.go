@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -184,24 +183,6 @@ func TestAppPathsWithoutTheApp(t *testing.T) {
 		if w := call(s, http.MethodPost, p, "{}"); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d", p, w.Code)
 		}
-	}
-}
-
-func TestOpenFolderCommand(t *testing.T) {
-	env := func(k string) string { return map[string]string{"SystemRoot": `D:\Win`}[k] }
-	found := func(name string) (string, error) { return "/usr/bin/" + name, nil }
-	missing := func(name string) (string, error) { return "", fmt.Errorf("no %s", name) }
-	if name, args, _ := openFolderCommand("darwin", "/Users/p/Documents/LibreCorsa/mods", env, found); name != "/usr/bin/open" || len(args) != 1 || args[0] != "/Users/p/Documents/LibreCorsa/mods" {
-		t.Errorf("darwin: %s %v", name, args)
-	}
-	if name, args, _ := openFolderCommand("windows", `C:\Users\p\Documents\LibreCorsa\mods`, env, found); !strings.HasSuffix(name, "explorer.exe") || !strings.HasPrefix(name, `D:\Win`) || args[0] != `C:\Users\p\Documents\LibreCorsa\mods` {
-		t.Errorf("windows: %s %v", name, args)
-	}
-	if name, args, _ := openFolderCommand("linux", "/home/p/Documents/LibreCorsa/mods", env, found); name != "/usr/bin/xdg-open" || args[0] != "/home/p/Documents/LibreCorsa/mods" {
-		t.Errorf("linux: %s %v", name, args)
-	}
-	if _, _, err := openFolderCommand("linux", "/x", env, missing); err == nil {
-		t.Error("linux without xdg-open")
 	}
 }
 

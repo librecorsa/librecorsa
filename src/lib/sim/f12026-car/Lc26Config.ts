@@ -41,6 +41,7 @@ import {
   type PerformanceModeData,
   type PerformanceModeName,
   type PhysicsTyreCompound,
+  type PlankOutlineData,
   type SuspensionsData,
   type TurboData,
   type TyresCompoundData,
@@ -84,6 +85,33 @@ export interface Lc26Overrides {
    * heights and the yaw; absent: all of it at the one height the elements give at rest with the flaps shut
    */
   dragAtElements?: boolean;
+  /**
+   * The floor's ground effect in place of the data's: the floor element's lift against the mean of the axles' heights
+   * (m) as the data's table is, and against the body's rake (degrees, the rear up) as a multiplier of its lift at the
+   * data's set angle; absent: the data's table, and no rake in it
+   */
+  floor?: Lc26FloorGroundEffect;
+  /**
+   * The plank pressed into the road at its own ends, where the 2026 rules put them (XF = 430 and XR = −350, the ends of
+   * `plankOutline`), not at the axles: on a raked car the axle line's floor sits below the plank's leading edge and
+   * above its trailing one. Absent: at the axles
+   */
+  plankAtRulesSpan?: boolean;
+  /**
+   * The aero elements' lift square to the air's flow past the car (`AeroData.liftNormalToAir`), not along the body's up
+   * axis; absent: along it
+   */
+  liftNormalToAir?: boolean;
+  /**
+   * Drag gains in place of the data's (`Lc26WingSpec.cdGain`), by the data's element name: the bodywork's, or the rear
+   * wing flap's, which it sheds in the straight-line mode. Lift is untouched
+   */
+  elementCdGain?: Partial<Record<'BODY' | 'DRS', number>>;
+}
+
+export interface Lc26FloorGroundEffect {
+  heightCl: LutPoints;
+  rakeCl: LutPoints;
 }
 
 export interface Lc26TyreHeat {
@@ -338,8 +366,53 @@ const flap = (w: Lc26WingSpec) => ({
   cdMult: Number((at(w.aoaCd, w.xModeAngleDeg) / at(w.aoaCd, w.angleDeg)).toFixed(4)),
 });
 
+/**
+ * The plank of the 2026 rules (Section C, Art. C3.6 and RV-PLANK) under this car, for the floor sparks' read-only probe
+ * (`AeroData.plankOutline`). Its X planes run back from the front axle (XF) and forward from the rear one (XR, negative):
+ * the plank runs from XF = 430, 150 mm wide, widening to 250 mm by XF = 690 and narrowing to 100 mm at XR = −350. A metal
+ * skid is mandatory round the hole at XF = 500 (in three parts across it); the middle hole (XC −600 to −800) and the rear
+ * one (on or ahead of XR = −500) may carry one too, and this car has both. Their X from this car's cockpit and power unit
+ * positions [rules; est: XC = −700 at XF = 1150, the rear hole at XR = −600]
+ */
+function regulationPlankOutline(cgToFront: number, cgToRear: number, y: number): PlankOutlineData {
+  const xf = (mm: number) => cgToFront - mm / 1000;
+  const xr = (mm: number) => -cgToRear - mm / 1000;
+  return {
+    y,
+    points: [
+      // The plank's leading corners, then the front skid's three parts
+      { x: 0.075, z: xf(430), skid: false },
+      { x: -0.075, z: xf(430), skid: false },
+      { x: 0.08, z: xf(500), skid: true },
+      { x: 0, z: xf(500), skid: true },
+      { x: -0.08, z: xf(500), skid: true },
+      // Where it reaches its full width
+      { x: 0.125, z: xf(690), skid: false },
+      { x: -0.125, z: xf(690), skid: false },
+      // The middle and rear skids, and the plank's trailing edge
+      { x: 0, z: xf(1150), skid: true },
+      { x: 0, z: xr(-600), skid: true },
+      { x: 0, z: xr(-350), skid: false },
+    ],
+  };
+}
+
+/** The ends of that plank on the car's centre line, its leading edge (XF = 430) and its trailing one (XR = −350) [rules] */
+function regulationPlankEnds(cgToFront: number, cgToRear: number, y: number): { y: number; frontZ: number; rearZ: number } {
+  const { points } = regulationPlankOutline(cgToFront, cgToRear, y);
+  return { y, frontZ: points[0].z, rearZ: points[points.length - 1].z };
+}
+
 /** The aero elements of the data with their ground-height tables laid on this engine's reference heights */
-function aeroData(F: Lc26AxleSuspension, R: Lc26AxleSuspension, dragAtElements = false): AeroData {
+function aeroData(
+  F: Lc26AxleSuspension,
+  R: Lc26AxleSuspension,
+  dragAtElements = false,
+  floor?: Lc26FloorGroundEffect,
+  plankAtRulesSpan = false,
+  liftNormalToAir = false,
+  cdGain: Lc26Overrides['elementCdGain'] = {}
+): AeroData {
   /** The floor's reference plane below the CG: the floor elements' own height [data] */
   const FLOOR_Y = wing('FLOOR_FL').position[1];
   /** Static ride heights [data]; the body's static nose-down pitch they give */
@@ -356,10 +429,10 @@ function aeroData(F: Lc26AxleSuspension, R: Lc26AxleSuspension, dragAtElements =
 
   const FRONT = wing('FRONT_L');
   const REAR = wing('REAR');
-  const DRS = wing('DRS');
+  const DRS = { ...wing('DRS'), cdGain: cdGain.DRS ?? wing('DRS').cdGain };
   const DIFFUSER = wing('DIFFUSER_RL');
   const FLOORS = LC26_WINGS.filter((w) => w.name.startsWith('FLOOR'));
-  const BODY = wing('BODY');
+  const BODY = { ...wing('BODY'), cdGain: cdGain.BODY ?? wing('BODY').cdGain };
   const area = (w: Lc26WingSpec) => w.chord * w.span;
   const floorArea = FLOORS.reduce((a, w) => a + area(w), 0);
   /** The four floor strips as one element: their areas, each with its own gain [derived] */
@@ -387,9 +460,12 @@ function aeroData(F: Lc26AxleSuspension, R: Lc26AxleSuspension, dragAtElements =
       positionZ: FLOORS[0].position[2],
       angleDeg: FLOORS[0].angleDeg,
       heightRef: 'mean',
-      lutAOA_CL: flat(at(FLOORS[0].aoaCl, FLOORS[0].angleDeg) * floorClGain),
+      // ... or with the floor's own ground effect, which this engine reads against the rake
+      lutAOA_CL: floor
+        ? scale(floor.rakeCl, at(FLOORS[0].aoaCl, FLOORS[0].angleDeg) * floorClGain)
+        : flat(at(FLOORS[0].aoaCl, FLOORS[0].angleDeg) * floorClGain),
       lutAOA_CD: flat(at(FLOORS[0].aoaCd, FLOORS[0].angleDeg) * FLOORS[0].cdGain),
-      lutGH_CL_mult: FLOORS[0].ghCl ?? [[0, 1]],
+      lutGH_CL_mult: floor?.heightCl ?? FLOORS[0].ghCl ?? [[0, 1]],
       lutGH_CD_mult: FLOORS[0].ghCd ?? [[0, 1]],
       lutYaw_CL_mult: yawTable(FLOORS[0].yawClGain),
     },
@@ -458,6 +534,10 @@ function aeroData(F: Lc26AxleSuspension, R: Lc26AxleSuspension, dragAtElements =
     front_target_height: F.staticRideHeight,
     rear_target_height: R.staticRideHeight,
     floorOffsetY: FLOOR_Y,
+    // Probed for the floor sparks only: the plank's force acts on the floor plane at the axles, or at the plank's ends
+    plankOutline: regulationPlankOutline(CG_TO_FRONT, CG_TO_REAR, FLOOR_Y),
+    ...(plankAtRulesSpan ? { plank: regulationPlankEnds(CG_TO_FRONT, CG_TO_REAR, FLOOR_Y) } : {}),
+    ...(liftNormalToAir ? { liftNormalToAir } : {}),
     drsTransitionS: 0.2,
     drsCloseThrottle: 0.5,
     airDensity: 1.225,
@@ -744,7 +824,7 @@ export function buildLc26Config(overrides: Lc26Overrides = {}) {
       ...overrides.brakes,
     },
     suspensions: suspensionData(F, R, softFront.radius, softRear.radius),
-    aero: aeroData(F, R, overrides.dragAtElements),
+    aero: aeroData(F, R, overrides.dragAtElements, overrides.floor, overrides.plankAtRulesSpan, overrides.liftNormalToAir, overrides.elementCdGain),
     tyreCompounds: tyreCompounds(tyreOf, overrides.tyreHeat),
     compoundSlots: {
       soft: 'PhysicsTyreCompound_F1_Soft',

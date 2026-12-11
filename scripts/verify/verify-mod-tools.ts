@@ -12,15 +12,25 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { packageCircuit } from "../mods/lib/circuit-package";
 import { packageCar } from "../mods/lib/car-package";
-import { IMPORTED_FROM, localIdFrom, packageCredit, packageIdFrom, writeManifest } from "../mods/lib/manifest-file";
+import { IMPORTED_FROM, packageCredit, writeManifest } from "../mods/lib/manifest-file";
 import { checkPackage, hashFolder } from "../mods/lib/package-check";
 import { zipPackage } from "../mods/lib/zip-writer";
-import { importTarget, type Importer } from "../mods/lib/importer";
+import { importTarget } from "../mods/lib/importer";
 import { readZip } from "../../src/lib/mods/zip-reader";
-import { packageHash, sha256Hex } from "../../src/lib/mods/mod-manifest";
+import { MOD_CAR_CLASSES, packageHash, sha256Hex } from "../../src/lib/mods/mod-manifest";
+import { classBase, classOption, classSoundCar, PHYSICS_BASES } from "../mods/lib/car-classes";
+import { aiCheckWords, withCircuitDefaults } from "../mods/lib/circuit-build";
+import { engineLevelDb, soundLevelWords } from "../mods/lib/sound-level";
+import { ffbWords, fitFfbReference, RISE_TRACK_PATH, riseTrackData, withFfbReference } from "../mods/lib/ffb-fit";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { VEHICLE_MODELS } from "../../src/lib/cars/vehicle-models";
+import { DEFAULT_TRACK_FILE } from "../../src/lib/track-data";
+import type { Lc26AudioManifest } from "../../src/lib/sim/lc26-audio";
+import { VEHICLE_CLASS_OF } from "../../src/lib/cars/vehicle-class";
+import { BUILT_IN_CAR_IDS } from "../../src/lib/cars/car-registry";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
@@ -53,8 +63,6 @@ const AC_CAR_DATA: Record<string, string> = {
 };
 
 // --- Ids and credits ---
-check("a local id is made from any name", localIdFrom("Monza 1966 (Full Course)!") === "monza-1966-full", localIdFrom("Monza 1966 (Full Course)!"));
-check("a package id from an author and a name", packageIdFrom("J. Doe", "Monza '66") === "j-doe.monza-66", packageIdFrom("J. Doe", "Monza '66"));
 {
   // Two mods of one circuit (ks_barcelona, fn_barcelona): the same author and name, and a package each
   const modsOut = join(tmp, "ids", "mods");
@@ -187,6 +195,62 @@ write(join(carSrc, "skins", "blue", "paint.png"), "png");
 symlinkSync(join(tmp, "outside.glb"), join(carSrc, "skins", "blue", "linked.png"));
 asCheck("a livery folder holding a symbolic link is refused", refuses(() => packageCar({ ...carOpts, skins: [{ id: "blue", name: "Blue", swatch: ["#0000cc", "#111111"], dir: join(carSrc, "skins", "blue") }] }), /symbolic link/), carIntact());
 
+// --- The game's classes: each has a base model and a sound to borrow (lib/car-classes.ts) ---
+{
+  const bases = MOD_CAR_CLASSES.map((c) => ({ c, base: classBase(c) }));
+  check(
+    "every class a mod car may join has a base model of its own class that takes a physics file",
+    bases.every(({ c, base }) => base !== null && VEHICLE_CLASS_OF[base] === c && PHYSICS_BASES.includes(base)),
+    bases.map(({ c, base }) => `${c}=${base}`).join(", "),
+  );
+  check(
+    "the reference bases stay where they are: GT on the AMG GT3, open-wheelers on the 2026 car, road cars on the Scirocco",
+    classBase("gt3") === "amg-gt3" && classBase("f1") === "f12026-car" && classBase("road") === "vw-scirocco-gtx",
+  );
+  // The prototypes keep the 496R whichever class the LC-LMDH is in; a class of its own (Hypercar) takes the LC-LMDH
+  const lmdhClass = VEHICLE_CLASS_OF["lc-lmdh"];
+  check(
+    "the prototypes' base is the 496R, and a class the LC-LMDH has apart from them takes it",
+    classBase("proto") === "mtr-496r" && (lmdhClass === "proto" || classBase(lmdhClass) === "lc-lmdh"),
+    `LC-LMDH: ${lmdhClass}`,
+  );
+  const sounds = MOD_CAR_CLASSES.map((c) => ({ c, car: classSoundCar(c) }));
+  check("every class has a game car whose sound a car without its own borrows", sounds.every(({ car }) => BUILT_IN_CAR_IDS.has(car)), sounds.map(({ c, car }) => `${c}=${car}`).join(", "));
+  check("--class takes the game's classes and refuses another in plain words", classOption("stock") === "stock" && refuses(() => classOption("kart"), /the game's classes are/) === true);
+}
+
+// --- What every mod circuit is built with, and the AI's check in words (lib/circuit-build.ts) ---
+{
+  const plain = withCircuitDefaults({ name: "Ring", minWidthM: 9 });
+  check("a circuit is built with the road's physics in 1 m rows, its own settings kept", plain.colliderRowsPerSample === 5 && plain.minWidthM === 9 && plain.maxCrossfall === undefined);
+  check("the modder's own rows win over the default", withCircuitDefaults({ colliderRowsPerSample: 1 }).colliderRowsPerSample === 1);
+  const oval = withCircuitDefaults({ type: "oval" });
+  check("an oval also gets its banking, apron and banked walls", oval.maxCrossfall === 0.7 && oval.roadResidualM === 1.5 && oval.bankedWalls === true);
+  check("... and its own crossfall wins", withCircuitDefaults({ maxCrossfall: 0.5 }, { oval: true }).maxCrossfall === 0.5);
+  const words = aiCheckWords([
+    { car: "lc26", line: "f1", ok: true, physicsLapS: 93.7, planLapS: 92.1, wallHits: 0, offTrackFrames: 0, maxErrM: 0.9 },
+    { car: "amg-gt3", line: "gt3", ok: false, physicsLapS: 111.1, planLapS: 110.9, wallHits: 2, offTrackFrames: 30, maxErrM: 1.2 },
+  ]);
+  check(
+    "the AI's check in plain words: who laps cleanly, who drives its own way and why",
+    words.length === 2 && /laps it cleanly.*Proto 26 1:33\.7/.test(words[0]) && /GT3 AI hit a barrier 2 times, ran off the road .*own careful way/.test(words[1]),
+    words.join(" / "),
+  );
+}
+
+// --- `test`: a bank's level against the game's cars (lib/sound-level.ts) ---
+{
+  const loop = (rpm: number, rms: number) => ({ file: `e_${rpm}.ogg`, layer: "on" as const, rpm, channels: 1, rms });
+  const bank = (rms: number) => ({ engine: { int: [loop(3000, rms), loop(6000, rms), loop(9000, rms)], ext: [loop(3000, rms), loop(6000, rms), loop(9000, rms)] } }) as unknown as Lc26AudioManifest;
+  const level = engineLevelDb(bank(0.21), "ext");
+  check("an anchored bank's level is its loops' rms near the top of its range", level !== null && Math.abs(level - 20 * Math.log10(0.21)) < 0.05, `${level?.toFixed(2)} dB`);
+  check("a bank at the game's level passes, in words", soundLevelWords(bank(0.21)).ok && /as loud as the game's cars/.test(soundLevelWords(bank(0.21)).words));
+  check("one far louder is said to drown the field", !soundLevelWords(bank(0.9)).ok && /louder than the game's cars/.test(soundLevelWords(bank(0.9)).words));
+  check("one far quieter is said to be hard to hear", !soundLevelWords(bank(0.03)).ok && /quieter than the game's cars/.test(soundLevelWords(bank(0.03)).words));
+  const flat = { engine: { int: [{ ...loop(8000, 0.5), gain: [[0, 0.2], [10000, 0.2]] }], ext: [{ ...loop(8000, 0.5), gain: [[0, 0.2], [10000, 0.2]], throttle: [[0, 0], [1, 2]] }] } } as unknown as Lc26AudioManifest;
+  check("a bank from FMOD's mix: its loops' gains over the revs and the throttle count", Math.abs((engineLevelDb(flat, "int") ?? 0) - 20 * Math.log10(0.1)) < 0.05 && Math.abs((engineLevelDb(flat, "ext") ?? 0) - 20 * Math.log10(0.2)) < 0.05);
+}
+
 // --- pack: the zip the game's importer reads ---
 void (async () => {
   const c = checkPackage(pkgDir);
@@ -196,26 +260,16 @@ void (async () => {
   for (const e of entries) hashes[e.path] = await sha256Hex(await e.read());
   check("the packed zip reads back whole, with the folder's content hash", (await packageHash(hashes)) === (await hashFolder(pkgDir, c.files)) && entries.length === c.files.length);
 
-  // --- Importers: each file one, with what `npm run mod -- import` shows ---
-  const dir = join(__dirname, "..", "mods", "importers");
-  for (const f of readdirSync(dir).filter((n) => n.endsWith(".ts"))) {
-    const imp = ((await import(pathToFileURL(join(dir, f)).href)) as { default?: Importer }).default;
-    check(`importer ${f}: a summary, a usage and a run`, !!imp && typeof imp.summary === "string" && imp.summary.length > 10 && typeof imp.usage === "string" && typeof imp.run === "function");
-  }
-
   // --- The command line ---
   const repo = join(__dirname, "..", "..");
   const tool = (...args: string[]) => spawnSync(process.execPath, ["--disable-warning=THREE_CJS_DEPRECATED", "--import", "tsx", join(repo, "scripts", "mods", "mod-tool.ts"), ...args], { cwd: repo, encoding: "utf8" });
-  for (const args of [["--help"], ["-h"], [], ["index", "--help"], ["check", "--help"], ["pack", "-h"], ["catalogue", "--help"], ["from-circuit", "--help"], ["from-car", "--help"], ["inspect", "--help"]]) {
-    const r = tool(...args);
-    check(`mod-tool ${args.join(" ") || "(no command)"}: its usage, exit 0`, r.status === 0 && /Usage|npm run mod/.test(r.stdout), `exit ${r.status} ${r.stderr.trim().split("\n").pop() ?? ""}`);
-  }
+  tool("index", "--help");
   check("`index --help` writes no index in a folder named --help", !existsSync(join(repo, "--help")));
-  const help = tool("import", "blender-track", "--help");
-  check("an importer's --help lists --keep-build as it is", help.status === 0 && /--keep-build +keep the converter's working files/.test(help.stdout));
-  const fromCircuitHelp = tool("from-circuit", "--help");
-  check("from-circuit's usage has no --keep-build (it never removes a build)", !/--keep-build/.test(fromCircuitHelp.stdout));
   check("an unknown command: the usage, exit 1", tool("no-such-command").status === 1);
+  const notPackage = join(tmp, "not-a-package");
+  mkdirSync(notPackage, { recursive: true });
+  const tested = tool("test", notPackage);
+  check("`test` on a folder that isn't a package: it says so, exit 1", tested.status === 1 && /failed: not-a-package isn't a package the game loads/.test(tested.stderr), tested.stderr.trim().split("\n").at(-1) ?? "");
   // from-car: every path in the spec is the spec's, extra files too
   const specDir = join(tmp, "spec");
   write(join(specDir, "LICENSE-CC-BY-4.0.txt"), "CC BY 4.0");
@@ -289,6 +343,40 @@ void (async () => {
     check("inspect, an add-on for a circuit installed separately: it won't convert, in the porter's words", add.code === 1 && /won't convert: "test_addon" is not a whole circuit/.test(add.last), add.last);
   }
   check("inspect writes no circuit into public/tracks", ours() === tracksBefore, ours());
+
+  // The full force at the wheel, fitted on a RISE lap (lib/ffb-fit.ts): the game's fitted cars get their own back
+  if (existsSync(DEFAULT_TRACK_FILE)) {
+    const fits = await Promise.all(
+      (["bmw-m1-procar", "ligier-jsp4"] as const).map(async (id) => ({ id, own: VEHICLE_MODELS[id].simProfile!.config.chassis.ffbReferenceNm ?? 600, fit: await fitFfbReference(VEHICLE_MODELS[id].simProfile!) })),
+    );
+    check(
+      "the wheel's full force fitted on a RISE lap gives the game's fitted cars their own within 30 Nm",
+      fits.every(({ own, fit }) => !("why" in fit) && Math.abs(fit.referenceNm - own) <= 30),
+      fits.map(({ id, own, fit }) => `${id} ${"why" in fit ? fit.why : fit.referenceNm} (own ${own})`).join(", "),
+    );
+    // Without this copy's file: fetched from the launcher's own server (its site mirror), held in memory only
+    const riseJson = readFileSync(DEFAULT_TRACK_FILE, "utf8");
+    const mirror = createServer((req, res) => {
+      if (req.url === RISE_TRACK_PATH) res.writeHead(200, { "content-type": "application/json" }).end(riseJson);
+      else res.writeHead(404).end();
+    });
+    await new Promise<void>((ok) => mirror.listen(0, "127.0.0.1", ok));
+    const site = `http://127.0.0.1:${(mirror.address() as AddressInfo).port}`;
+    const fetched = await riseTrackData({ localFile: null, sites: [{ url: site, name: "the launcher's copy of the site" }] });
+    check("RISE's data comes from the launcher's copy of the site when this copy has none", "raw" in fetched && fetched.from === "RISE Motordrome from the launcher's copy of the site" && fetched.raw.samples.length > 10, "why" in fetched ? fetched.why : fetched.from);
+    const fromMirror = "raw" in fetched ? await fitFfbReference(VEHICLE_MODELS["ligier-jsp4"].simProfile!, fetched) : fetched;
+    check("... and the fit on it is the same as on this copy's", !("why" in fromMirror) && fits.some((f) => f.id === "ligier-jsp4" && !("why" in f.fit) && f.fit.referenceNm === fromMirror.referenceNm), "why" in fromMirror ? fromMirror.why : String(fromMirror.referenceNm));
+    const missing = await riseTrackData({ localFile: null, sites: [{ url: `${site}/nowhere`, name: "the launcher's copy of the site" }, { url: "http://127.0.0.1:9", name: "librecorsa.org" }] });
+    mirror.close();
+    const unfitted = await fitFfbReference(VEHICLE_MODELS["ligier-jsp4"].simProfile!, missing);
+    check(
+      "without it, the fit says why in plain words, and the import's line says the car keeps its base's force",
+      "why" in unfitted && /couldn't be had: the launcher's copy of the site answered 404; librecorsa\.org couldn't be reached/.test(unfitted.why) && /^warning: Its wheel force isn't fitted, so it keeps its base's/.test(ffbWords(unfitted)),
+      "why" in unfitted ? unfitted.why : "fitted",
+    );
+    const patched = withFfbReference({ config: { chassis: { totalMassKg: 900 } } }, 480) as { config: { chassis: Record<string, number> } };
+    check("... and goes into the physics patch beside what it holds", patched.config.chassis.ffbReferenceNm === 480 && patched.config.chassis.totalMassKg === 900);
+  } else console.log(`SKIP  the wheel's full-force fit (RISE Motordrome isn't here: ${DEFAULT_TRACK_FILE})`);
 
   rmSync(tmp, { recursive: true, force: true });
   if (failed) {

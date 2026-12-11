@@ -42,6 +42,8 @@ export interface CameraModeSpec {
   playerFov: boolean;
   /** Plays the mod's interior engine event; outside views hear the exterior one */
   interiorAudio: boolean;
+  /** Inside the cabin, its dark trim filling much of the frame: a closed car's is exposed brighter (cabinExposureFor) */
+  inCabin: boolean;
   /**
    * When the virtual mirror strip shows on Auto (virtual-mirror-auto.ts): "always" where no wing mirror is on screen,
    * "noSideMirrors" in a cockpit whose wing mirrors don't cover the sides, "onRequest" (the chase views) in a race;
@@ -63,6 +65,7 @@ export const CAMERA_MODES: Readonly<Record<CameraMode, CameraModeSpec>> = {
     outsideMirrorsInShot: true,
     playerFov: false,
     interiorAudio: false,
+    inCabin: false,
     virtualMirror: "onRequest",
   },
   chase: {
@@ -77,6 +80,7 @@ export const CAMERA_MODES: Readonly<Record<CameraMode, CameraModeSpec>> = {
     outsideMirrorsInShot: true,
     playerFov: false,
     interiorAudio: false,
+    inCabin: false,
     virtualMirror: "onRequest",
   },
   chase_far: {
@@ -91,6 +95,7 @@ export const CAMERA_MODES: Readonly<Record<CameraMode, CameraModeSpec>> = {
     outsideMirrorsInShot: true,
     playerFov: false,
     interiorAudio: false,
+    inCabin: false,
     virtualMirror: "onRequest",
   },
   chase_low: {
@@ -105,6 +110,7 @@ export const CAMERA_MODES: Readonly<Record<CameraMode, CameraModeSpec>> = {
     outsideMirrorsInShot: true,
     playerFov: false,
     interiorAudio: false,
+    inCabin: false,
     virtualMirror: "onRequest",
   },
   tv_pod: {
@@ -119,6 +125,7 @@ export const CAMERA_MODES: Readonly<Record<CameraMode, CameraModeSpec>> = {
     outsideMirrorsInShot: true,
     playerFov: true,
     interiorAudio: true,
+    inCabin: false,
     virtualMirror: "always",
   },
   cockpit_shoulder: {
@@ -132,6 +139,7 @@ export const CAMERA_MODES: Readonly<Record<CameraMode, CameraModeSpec>> = {
     outsideMirrorsInShot: true,
     playerFov: true,
     interiorAudio: true,
+    inCabin: true,
     virtualMirror: "always",
   },
   cockpit: {
@@ -146,6 +154,7 @@ export const CAMERA_MODES: Readonly<Record<CameraMode, CameraModeSpec>> = {
     outsideMirrorsInShot: true,
     playerFov: true,
     interiorAudio: true,
+    inCabin: true,
     virtualMirror: "noSideMirrors",
   },
   dash: {
@@ -160,6 +169,7 @@ export const CAMERA_MODES: Readonly<Record<CameraMode, CameraModeSpec>> = {
     outsideMirrorsInShot: true,
     playerFov: true,
     interiorAudio: true,
+    inCabin: true,
     virtualMirror: "always",
   },
   nose: {
@@ -173,6 +183,7 @@ export const CAMERA_MODES: Readonly<Record<CameraMode, CameraModeSpec>> = {
     outsideMirrorsInShot: false,
     playerFov: false,
     interiorAudio: true,
+    inCabin: false,
     virtualMirror: "always",
   },
   helicopter: {
@@ -186,6 +197,7 @@ export const CAMERA_MODES: Readonly<Record<CameraMode, CameraModeSpec>> = {
     outsideMirrorsInShot: false,
     playerFov: false,
     interiorAudio: false,
+    inCabin: false,
     virtualMirror: "never",
   },
   tv_side: {
@@ -199,6 +211,7 @@ export const CAMERA_MODES: Readonly<Record<CameraMode, CameraModeSpec>> = {
     outsideMirrorsInShot: false,
     playerFov: false,
     interiorAudio: false,
+    inCabin: false,
     virtualMirror: "never",
   },
   free: {
@@ -213,6 +226,7 @@ export const CAMERA_MODES: Readonly<Record<CameraMode, CameraModeSpec>> = {
     outsideMirrorsInShot: true,
     playerFov: false,
     interiorAudio: false,
+    inCabin: false,
     virtualMirror: "never",
   },
 };
@@ -260,6 +274,18 @@ export const DEFAULT_DRIVING_CAMERA: CameraMode = "tv_pod";
 
 /** Views the setup screen offers to start in */
 export const STARTING_CAMERAS: readonly CameraMode[] = ["cockpit", "tv_pod", "chase"];
+
+/**
+ * How much brighter a closed car's cabin views are exposed than the views outside it: the eye adapts to a cabin's
+ * black trim in the roof's shade, one exposure for both left it near black. About the mean of the AC versions of our
+ * closed cars' OUTBOARD_EXPOSURE / ONBOARD_EXPOSURE (1.25-2.3; the open cars' are 1): open cockpits keep the outside's
+ */
+export const CLOSED_CABIN_EXPOSURE = 1.6;
+
+/** The exposure multiplier for a view of a car with (`closedCockpit`) or without a roof */
+export function cabinExposureFor(mode: CameraMode, closedCockpit: boolean): number {
+  return closedCockpit && CAMERA_MODES[mode].inCabin ? CLOSED_CABIN_EXPOSURE : 1;
+}
 
 /** The view after `mode` in the cycle (views outside the cycle return to its start) */
 export function nextCameraMode(mode: CameraMode): CameraMode {

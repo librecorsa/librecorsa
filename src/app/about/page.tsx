@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { GAME_FACTS } from "@/components/home/home-data";
 import { LEAD, READ, SiteIntro, SitePage, SiteSection, TEXT_LINK } from "@/components/home/SitePage";
+import { PoweredByLibreCorsa } from "@/components/ui/PoweredByLibreCorsa";
 import enHome from "@/i18n/messages/en/home.json";
 import { CONTACT_EMAIL, DOCS_URL, REPO_URL, SITE_NAME } from "@/lib/site";
 
 // What LibreCorsa is and what signing in is for, as a page that reads the same without running any script: the home
 // page's About tab says the same only once the page runs. It is also the home page link on Google's sign-in consent
 // screen, which Google's review reads this way.
-const DESCRIPTION = "What LibreCorsa is, what is in it, and what signing in is for.";
+const DESCRIPTION = "About LibreCorsa: features, optional accounts, and the open-source project behind it.";
 
 export const metadata: Metadata = {
   title: "About",
@@ -23,15 +24,14 @@ export default function AboutPage() {
     <SitePage>
       <SiteIntro title={`About ${SITE_NAME}`}>
         <p className={LEAD}>
-          {SITE_NAME} is a free, open-source racing simulator that runs in your browser. Drive hot laps, career seasons, time
-          trials and races against AI, join multiplayer rooms and post lap times online, on a computer, phone or tablet, with
-          nothing to install.
+          {SITE_NAME} is a free, open-source racing simulator that runs straight in your browser. Drive hot laps, career
+          seasons, time trials, AI races, and online multiplayer on desktop, phone, or tablet, with no install needed.
         </p>
       </SiteIntro>
 
-      <SiteSection id="game" title="What is in it">
+      <SiteSection id="game" title="What’s included">
         <p className={READ}>
-          Every{" "}
+          Browse the full{" "}
           <Link href="/cars" className={TEXT_LINK}>
             car
           </Link>{" "}
@@ -39,7 +39,7 @@ export default function AboutPage() {
           <Link href="/circuits" className={TEXT_LINK}>
             circuit
           </Link>{" "}
-          has its own list, with who made it.
+          lists, complete with creator credits.
         </p>
         <dl className="m-0 flex max-w-[68ch] flex-col">
           {GAME_FACTS.map((fact) => {
@@ -56,39 +56,37 @@ export default function AboutPage() {
 
       <SiteSection id="accounts" title="Accounts and sign-in">
         <p className={READ}>
-          You don’t need an account to play. An account is optional: signing in with Google, Discord, Steam or a passkey
-          keeps your driver names and save the same on every device you play on.
+          No account is required to play. Signing in with Google, Discord, Steam, or a passkey is optional and syncs your
+          driver names and save data across devices.
         </p>
         <p className={READ}>
-          Signing in with Google asks only for Google’s basic sign-in. {SITE_NAME} keeps the id Google gives your account
-          and uses it only to sign you in. It never receives or stores your email, name or photo, and nothing about your
-          account is shared, sold or used for advertising.{" "}
+          Google sign-in requests basic authentication only. {SITE_NAME} stores only the account ID Google returns, never
+          your email, name, or photo, and never shares, sells, or uses account data for ads. Read the{" "}
           <Link href="/privacy" className={TEXT_LINK}>
-            The privacy policy
+            privacy policy
           </Link>{" "}
-          says what an account stores and how to delete it.
+          for details on stored data and account deletion.
         </p>
       </SiteSection>
 
-      <SiteSection id="maker" title="Who makes it">
+      <SiteSection id="maker" title="Behind the project">
         <p className={READ}>
-          {SITE_NAME} is a one-person project. Its code is open source on{" "}
+          {SITE_NAME} is built by a solo developer. The source code lives on{" "}
           <a href={REPO_URL} className={TEXT_LINK}>
             GitHub
           </a>
           , and the{" "}
           <a href={DOCS_URL} className={TEXT_LINK}>
-            docs
+            documentation
           </a>{" "}
-          explain how it works. For questions, email{" "}
+          covers how everything works. Questions? Email{" "}
           <a href={`mailto:${CONTACT_EMAIL}`} className={TEXT_LINK}>
             {CONTACT_EMAIL}
           </a>
           .
         </p>
         <p className={READ}>
-          This site, librecorsa.org, is the only official one. librecorsa.com and other guide sites using the name are run
-          by other people.
+          librecorsa.org is the only official site. librecorsa.com and other third-party guide sites are unaffiliated.
         </p>
         <p className={READ}>
           <Link href="/stats" className={TEXT_LINK}>
@@ -107,6 +105,7 @@ export default function AboutPage() {
             Terms of service
           </Link>
         </p>
+        <PoweredByLibreCorsa />
       </SiteSection>
     </SitePage>
   );

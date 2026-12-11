@@ -9,7 +9,6 @@
     "raceLap": "Runde {lap}",
     "raceLapOfTotal": "Runde {lap}/{total}",
     "raceLaps": "{laps} Runden",
-    "best": "Beste",
     "tyres": "Reifen",
     "tyre": "{corner}: {temp}, {tread} % Restprofil"
   },
@@ -139,7 +138,9 @@
   "raceVision": {
     "classField": "Feld",
     "classRoad": "Straße",
+    "classHypercar": "Hypercar",
     "classProto": "Proto",
+    "classStock": "Stock",
     "classClassic": "Klassik",
     "classFormula": "Formel",
     "standings": "Wertung",

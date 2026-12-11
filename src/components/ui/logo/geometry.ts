@@ -258,3 +258,25 @@ export const LOCKUP = {
 export const CLEAR_SPACE_RATIO = 0.5;
 export const MIN_EMBLEM_PX = 16;
 export const MIN_COMPACT_WIDTH_PX = 96;
+
+/**
+ * The "Powered by LibreCorsa" badge, in CSS px at its natural size: a number board like the emblem's badge (chamfered
+ * top-left and bottom-right, volt on the bottom-right chamfer) holding the emblem, a small "POWERED BY" label set like
+ * the tagline, and the wordmark under it.
+ */
+export const POWERED_BY_BADGE = {
+  height: 48,
+  /** the chamfer's leg, top-left and bottom-right; the other corners are rounded */
+  chamfer: 10,
+  radius: 6,
+  edgeWidth: 1,
+  pad: 8,
+  /** 32 px, so the full emblem (kerb and streaks) is the one drawn at the natural size */
+  mark: 32,
+  /** space between the emblem and the text */
+  gap: 10,
+  label: { size: 8, tracking: 0.24 },
+  word: 15,
+  /** space between the label's capitals and the wordmark's */
+  rowGap: 4.5,
+} as const;

@@ -1,7 +1,10 @@
 # Cloudflare static-asset headers (copied into ./out by the Next export; ignored by other hosts)
-# Next's build output is content-hashed, so it never changes under the same name
+# Next's build output is content-hashed, so it never changes under the same name. COEP and CORP let dedicated workers
+# loaded from here run cross-origin isolated alongside /play (SharedArrayBuffer / Atomics)
 /_next/static/*
   Cache-Control: public, max-age=31536000, immutable
+  Cross-Origin-Embedder-Policy: require-corp
+  Cross-Origin-Resource-Policy: same-origin
 
 # Android Trusted Web Activity domain verification (Digital Asset Links)
 /.well-known/assetlinks.json
@@ -32,6 +35,10 @@
   ! Content-Security-Policy
   ! X-Frame-Options
 
+# Cross-origin isolation on /play only (keeps non-play pages free of COEP restrictions and keeps external popups on /
+# and /support working). CORP is intentionally omitted here so foreign iframes still render OfficialSiteGate.
 /play
   ! Content-Security-Policy
   ! X-Frame-Options
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp

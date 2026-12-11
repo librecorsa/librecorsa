@@ -5,8 +5,8 @@ import { useTranslations } from "use-intl/react";
 import { fetchSiteStats, formatCount, type SiteStats } from "@/lib/net/board-client";
 import { StatusDot } from "@/components/ui/Badge";
 
-/** The title screen reads the numbers again this often while it is up (the server keeps them half a minute) */
-const REFRESH_MS = 60_000;
+/** The title screen reads the numbers again this often while it is up (the server keeps them at the edge) */
+const REFRESH_MS = 120_000;
 
 /**
  * The title screen's line beside the logo: "LIVE · 23 driving now · 4,812 drivers", the live count first. Tabs in

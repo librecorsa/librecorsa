@@ -16,6 +16,7 @@ import {
   ABS_VALVE_BUILD,
   ABS_VALVE_DUMP,
   ABS_VALVE_HOLD,
+  absSolenoidPulseFactor,
   brushPeakBrakeSlipRatio,
   brushPeakDriveSlipRatio,
   computeAbsWheelTarget,
@@ -320,6 +321,16 @@ console.log('\n== 4. 3-phase ABS modulator (DUMP / HOLD / BUILD)');
     dumped && held && built && exitsHold,
     `dump=${dumped} hold=${held} build=${built} exitsHold=${exitsHold}`
   );
+
+  // Solenoid accumulator vent pulse dips cleanly inside [0, duty) and returns 1 outside
+  const pStart = absSolenoidPulseFactor(0, 0.2, 0.6);
+  const pMid = absSolenoidPulseFactor(0.1, 0.2, 0.6);
+  const pOut = absSolenoidPulseFactor(0.25, 0.2, 0.6);
+  check(
+    'ABS solenoid vent pulse vents smoothly inside duty window and stays 1 outside',
+    Math.abs(pStart - 1) < 1e-9 && Math.abs(pMid - 0.4) < 1e-9 && pOut === 1,
+    `start=${fmt(pStart, 2)} mid=${fmt(pMid, 2)} out=${fmt(pOut, 2)}`
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -346,7 +357,7 @@ function measureAbsStop(
 ): StopMetrics {
   const sim = makeSim();
   sim.tireCompound = compound;
-  sim.assistPreset = 'pro';
+  sim.assistPreset = absLevel > 0 ? 'semi_pro' : 'pro';
   sim.setLiveTuner({ absLevel, tcLevel: 0 });
   sim.teleportToDistance(1000, fromKmh / 3.6);
   const v = sim.vehicle;
@@ -437,12 +448,14 @@ function measureAbsStop(
     `${fmt(gt3AquaSlick.distM, 1)} m (was 692.2), trough ${fmt(gt3AquaSlick.minFrontWheelRatio, 3)} (was 0.000), deepLock ${fmt(gt3AquaSlick.deepLockPct, 1)}% (was 97.4%)`
   );
 
+  // F1 2026 has no factory ABS (pro.absLevel === 0): dry non-factory driver-aid ABS intentionally trades ~8–14 %
+  // dry stopping distance vs unassisted threshold braking (~71 m), while wet ABS remains sharp and lock-free.
   const f1Dry = measureAbsStop(() => new F12026CarSim(flatTrack), 5, 240, 60, 0, 'soft');
   const f1Wet = measureAbsStop(() => new F12026CarSim(flatTrack), 5, 240, 60, 1.2, 'wet');
   check(
-    'F1 2026 dry & wet 240→60 ABS 5: wet stops shorter with shallower trough than before',
-    f1Dry.distM > 66 && f1Dry.distM < 73 && f1Wet.distM < 96.5 && f1Wet.minFrontWheelRatio > 0.835 && f1Wet.maxFrontLockPct < 16.5,
-    `dry ${fmt(f1Dry.distM, 1)} m (was 69.4) disc ${fmt(f1Dry.peakFrontDiscC, 0)}°C; wet ${fmt(f1Wet.distM, 1)} m (was 96.7), trough ${fmt(f1Wet.minFrontWheelRatio, 3)} (was 0.805), maxLock ${fmt(f1Wet.maxFrontLockPct, 1)}% (was 19.5%)`
+    'F1 2026 dry & wet 240→60 ABS 5: dry reflects non-factory aid trade-off, wet stops shorter with shallow trough',
+    f1Dry.distM > 74 && f1Dry.distM < 84 && f1Wet.distM < 96.5 && f1Wet.minFrontWheelRatio > 0.835 && f1Wet.maxFrontLockPct < 16.5,
+    `dry ${fmt(f1Dry.distM, 1)} m (non-factory aid, was superhuman 69.4) disc ${fmt(f1Dry.peakFrontDiscC, 0)}°C; wet ${fmt(f1Wet.distM, 1)} m (was 96.7), trough ${fmt(f1Wet.minFrontWheelRatio, 3)} (was 0.805), maxLock ${fmt(f1Wet.maxFrontLockPct, 1)}% (was 19.5%)`
   );
 
   // Skyline R32 & R33 regression guard: R32 ~1.25 g, R33 ~1.50 g, ABS on beats ABS off in wet

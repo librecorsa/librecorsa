@@ -13,6 +13,7 @@ import type { CarTelemetry } from "@/types/f1";
 import { withBasePath } from "@/lib/base-path";
 import { HOSTED_CONTENT } from "@/lib/hosted-content";
 import { planarUvGeometry } from "../planar-uv";
+import { backlit } from "../cabin-backlight";
 import { DashEvaluator } from "./evaluate";
 import { dashFrame, readDashProp, FUEL_KG_PER_L, type DashFrame } from "./props";
 import { DashScreenRenderer, type DashImages } from "./renderer";
@@ -130,6 +131,8 @@ export class SimhubDashScreen {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly texture: THREE.CanvasTexture;
   private readonly material: THREE.MeshStandardMaterial;
+  /** Lets the screen's glow go from the cabin's backlight (cabin-backlight.ts) */
+  private readonly unlit: () => void;
   private readonly geometry: THREE.BufferGeometry;
   private readonly originalMaterial: THREE.Material | THREE.Material[];
   private readonly originalGeometry: THREE.BufferGeometry;
@@ -216,10 +219,11 @@ export class SimhubDashScreen {
     }
     material.emissive.set(0xffffff);
     material.emissiveMap = texture;
-    material.emissiveIntensity = opts.glow ?? 1.6;
     material.defines = { ...material.defines, DECODE_VIDEO_TEXTURE_EMISSIVE: "" };
     material.needsUpdate = true;
     this.material = material;
+    // Its glow in daylight, dimmed at night with the cabin's other screens
+    this.unlit = backlit(material, opts.glow ?? 1.6);
     mesh.geometry = geometry;
     mesh.material = material;
     this.paint();
@@ -274,6 +278,7 @@ export class SimhubDashScreen {
   dispose(): void {
     this.mesh.geometry = this.originalGeometry;
     this.mesh.material = this.originalMaterial;
+    this.unlit();
     this.geometry.dispose();
     this.material.dispose();
     this.texture.dispose();

@@ -21,7 +21,8 @@ import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { VehicleModelId } from "../../src/types/f1";
 import { kn5IsPlain, kunosContent, kunosSound, readLicence, readUiCar, type UiCar } from "../cars/ac-car-info";
-import { acCarFacts, chooseBaseModel, drivablePhysics, groupNotCarried, uiCarFacts, type AcCarFacts, type AcPhysicsPatch, type Unmapped } from "../cars/ac-physics-patch";
+import { acCarFacts, chooseBaseModel, chooseCarClass, drivablePhysics, groupNotCarried, uiCarFacts, type AcCarFacts, type AcPhysicsPatch, type Unmapped } from "../cars/ac-physics-patch";
+import { classLabel } from "./lib/car-classes";
 import { ModData, readCarDataWithReason } from "../lib/mod-data";
 import { carModel, carTitle, MAX_LIVERIES, previewOf, soundBanks, soundCarFor, uiFile } from "./importers/ac-car";
 import { kunosLicence, licenceNotice, readAutoEntries, trackLicence, type AutoEntry } from "./importers/ac-track";
@@ -244,6 +245,9 @@ async function inspectCar(carDir: string, opts: { lap: boolean }): Promise<Inspe
     if (!opts.lap) say("the import also drives two laps of RISE on the autopilot, which can move it to another base (--lap drives them here, 15 s or more)");
     driveWords = `its own physics (${physics.mapped.length} values)`;
   }
+
+  const kind = chooseCarClass(facts, base);
+  say(`class: ${classLabel(kind.classId)} (${kind.why})`);
 
   step("Its liveries, sound and pictures");
   const skins = skinFolders(carDir);

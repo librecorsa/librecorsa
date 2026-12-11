@@ -11,10 +11,12 @@ import {
   MAX_RACE_OPPONENTS,
   PLAYER_GRID_LABELS,
   RACE_AGGRESSION_LABELS,
+  RACE_MINUTE_OPTIONS,
   RACE_START_LABELS,
   type AiGridOrder,
   type PlayerGridSlot,
   type RaceAggression,
+  type RaceLengthMode,
   type RaceSetup,
 } from "@/lib/sim/race-setup";
 import { RACE_START_MODE_HINTS, RACE_START_MODE_LABELS, RACE_START_MODES, type RaceStartMode } from "@/lib/sim/race-start";
@@ -157,9 +159,30 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
 
   const raceRows = (
     <>
-      <SettingRow label={tx("laps")} hint={distance ?? undefined}>
-        <Stepper value={setup.laps} min={1} max={50} onChange={(laps) => onChange({ laps })} />
+      {/* Laps, or a time (race-length.ts): when the time is up the leader finishes its lap, then everyone else theirs */}
+      <SettingRow label={tx("length")} hint={setup.length === "time" ? tx("lengthTimeHint") : undefined}>
+        <Segmented<RaceLengthMode>
+          options={[
+            { id: "laps", label: tx("lengthLaps") },
+            { id: "time", label: tx("lengthTime") },
+          ]}
+          value={setup.length}
+          onChange={(length) => onChange({ length })}
+        />
       </SettingRow>
+      {setup.length === "time" ? (
+        <SettingRow label={tx("raceTime")}>
+          <Segmented<string>
+            options={RACE_MINUTE_OPTIONS.map((m) => ({ id: String(m), label: tx("raceMinutes", { minutes: String(m) }) }))}
+            value={String(setup.minutes)}
+            onChange={(m) => onChange({ minutes: Number(m) })}
+          />
+        </SettingRow>
+      ) : (
+        <SettingRow label={tx("laps")} hint={distance ?? undefined}>
+          <Stepper value={setup.laps} min={1} max={50} onChange={(laps) => onChange({ laps })} />
+        </SettingRow>
+      )}
       {/* Required stops (pit/ai-pit.ts): the AI cars make them too; a race too short for one has none */}
       <SettingRow label={tx("pitStops")} hint={setup.pitStops ? tx("pitStopsHint") : undefined}>
         <Segmented<"0" | "1" | "2">
@@ -250,6 +273,17 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
           options={DAMAGE_LEVELS.map((id) => ({ id, label: DAMAGE_LEVEL_LABELS[id] }))}
           value={setup.damage}
           onChange={(damage) => onChange({ damage })}
+        />
+      </SettingRow>
+      {/* The race alone burns fuel (race-fuel.ts): practice and qualifying keep their fixed load, so the hint says so */}
+      <SettingRow label={tx("fuelUse")} hint={setup.fuelUse ? tx("fuelUseHint") : tx("fuelUseOffHint")}>
+        <Segmented<"off" | "on">
+          options={[
+            { id: "off", label: tx("fuelUseOff") },
+            { id: "on", label: tx("fuelUseOn") },
+          ]}
+          value={setup.fuelUse ? "on" : "off"}
+          onChange={(v) => onChange({ fuelUse: v === "on" })}
         />
       </SettingRow>
     </>

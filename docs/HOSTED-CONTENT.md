@@ -1,79 +1,52 @@
 # Sealed hosted models
 
-The hosted cars and circuits (the ones on librecorsa.org only, see `src/lib/hosted-content.ts`) are uploaded to the
-`librecorsa-assets` R2 bucket **sealed**: every GLB is gzip-compressed and then encrypted with a key that is not in the
-repository. A file copied from the site, from the browser's cache or from the desktop app's cache folder doesn't
-open in Blender or any other glTF tool. The game opens it in memory and loads it as before.
+Hosted cars and circuits (those served only on librecorsa.org; see `src/lib/hosted-content.ts`) are uploaded to the `librecorsa-assets` R2 bucket **sealed**: each GLB is gzip-compressed and encrypted with a key kept outside the repository. A file copied from the site, the browser cache, or the desktop app's cache will not open in Blender or other glTF tools. The game decrypts it in memory and loads it normally.
 
-This deters copying. It does not stop a determined person, see [What it doesn't stop](#what-it-doesnt-stop).
+Sealing deters casual copying, though it cannot stop a determined person (see [What it doesn't stop](#what-it-doesnt-stop)).
 
-What is sealed: car, cockpit and circuit GLBs, venue files (`<venue>.shared.<build>.glb`, `<layout>.layout.<build>.glb`),
-scenery GLBs and the phone models (`.ktx2.<build>.glb`, whose KTX2 textures are inside the GLB). What isn't: track
-data (`track_data.json`), sounds, livery and thumbnail images, music. Sounds are the next candidate.
+**Sealed:** car, cockpit, and circuit GLBs, venue files (`<venue>.shared.<build>.glb`, `<layout>.layout.<build>.glb`), scenery GLBs, and phone models (`.ktx2.<build>.glb`, which bundle KTX2 textures inside the GLB).
 
-Models made from Creative Commons models aren't sealed either: the LC26's, the LC25's and the LC-LMDH's bodies (CC BY
-4.0), the Mercedes-AMG GT3 Evo and the BMW M4 GT3 Evo (CC BY-NC-SA 4.0), the KA100 Kart's body (CC BY-NC-ND 4.0), and
-RISE Motordrome's trees (`scenery/foliage.glb`, CC BY 4.0). A CC 4.0 licence doesn't allow technological measures that
-keep people from what it lets them do (its section 2(a)(5)(C)), so `PLAIN_MODELS` in `scripts/lib/content-seal.mjs`
-keeps them plain: `upload-hosted` sends them unsealed, `seal-hosted` leaves them alone, and the desktop app's seed
-(`fetch-launcher-seed.mjs`) wants them plain. `verify-sealed-content` checks the list against the cars' licences, so a
-new car made from a CC model fails it until its folder is on the list.
+**Not sealed:** track data (`track_data.json`), sounds (the next candidate), livery and thumbnail images, and music.
 
-What still loads plain: the unsealed models above, plain files a developer puts in `public/`, and players' mod
-packages. A file without the seal's magic bytes is used as it is. The repository itself carries no car or circuit
-model.
+Models derived from Creative Commons sources also stay unsealed: the LC26, LC25, and LC-LMDH bodies (CC BY 4.0), the Mercedes-AMG GT3 Evo and BMW M4 GT3 Evo (CC BY-NC-SA 4.0), the KA100 Kart body (CC BY-NC-ND 4.0), and RISE Motordrome's trees (`scenery/foliage.glb`, CC BY 4.0). Creative Commons 4.0 licences forbid technological measures that restrict licensed rights (section 2(a)(5)(C)), so `PLAIN_MODELS` in `scripts/lib/content-seal.mjs` keeps them plain: `upload-hosted` uploads them unsealed, `seal-hosted` skips them, and the desktop app's seed script (`fetch-launcher-seed.mjs`) expects them plain. `verify-sealed-content` checks this list against each car's licence, so any new CC-derived car fails verification until its folder is added.
+
+**Plain passthrough:** the unsealed models above, local files placed in `public/`, and player mod packages all load normally. Any file without the seal magic bytes is passed through unchanged. The repository itself contains no car or circuit models.
 
 ## How it works
 
 | Where | What |
 | :-- | :-- |
-| `scripts/lib/content-seal.mjs` | The container, Node side: seal, open, read the key |
-| `scripts/site/upload-hosted.mjs` | Seals every GLB on its way to R2 (after the car models' meshopt compression) |
-| `scripts/site/content-seal.mjs` | `npm run content-seal`: make a key, seal or open one file, check a file or a URL |
-| `src/lib/sealed-content.ts` | The game side: WebCrypto AES-GCM and `DecompressionStream`, with clear errors |
-| `src/lib/render/gltf-loader.ts` | Every model the game loads goes through `createGltfLoader()`, which opens sealed files when it parses them |
-| `next.config.ts`, `src/lib/content-key-mask.ts` | Hand the key to the bundle masked |
-| `scripts/verify/verify-sealed-content.ts` | Round trip, plain passthrough, wrong key, no key, damaged files, the loader |
+| `scripts/lib/content-seal.mjs` | Node-side container helpers: seal, open, and read the key |
+| `scripts/site/upload-hosted.mjs` | Seals every GLB before uploading to R2 (after car meshopt compression) |
+| `scripts/site/content-seal.mjs` | `npm run content-seal`: generate a key, seal or open a file, or check a file or URL |
+| `src/lib/sealed-content.ts` | Client-side decoder using WebCrypto AES-GCM and `DecompressionStream`, with clear errors |
+| `src/lib/render/gltf-loader.ts` | `createGltfLoader()`, used for every loaded model, opens sealed files during parsing |
+| `next.config.ts`, `src/lib/content-key-mask.ts` | Pass the masked key into the bundle |
+| `scripts/verify/verify-sealed-content.ts` | Tests round-trip sealing, plain passthrough, wrong or missing keys, damaged files, and the loader |
 
-The container:
+Container format:
 
 | Offset | Bytes | |
 | --: | --: | :-- |
 | 0 | 4 | `LCE1` |
-| 4 | 1 | format version, 1 |
-| 5 | 1 | key id: the first byte of the SHA-256 of the key |
-| 6 | 12 | random IV |
-| 18 | n | AES-256-GCM ciphertext of the gzip-compressed GLB (bytes 0 to 17 are its additional data) |
+| 4 | 1 | Format version (`1`) |
+| 5 | 1 | Key ID: first byte of the key's SHA-256 hash |
+| 6 | 12 | Random IV |
+| 18 | n | AES-256-GCM ciphertext of the gzip-compressed GLB (bytes 0 to 17 are additional authenticated data) |
 | 18 + n | 16 | GCM tag |
 
-The GLB is compressed before it is encrypted because encrypted bytes don't compress: Cloudflare's brotli would gain
-nothing on the way, and transfers would grow. The download itself is unchanged (three's `FileLoader`, with the
-`X-File-Size` progress the loading screen reads); the file is opened when the loader parses it. File paths don't
-change, so the Worker, the service worker (`public/sw.js`) and the desktop app's mirror (`launcher/mirror.go`) keep and
-serve the sealed bytes as they are.
+GLBs are compressed before encryption because encrypted bytes do not compress: without pre-compression, Cloudflare's Brotli encoding would save nothing and transfer sizes would grow. Downloads work unchanged through Three.js's `FileLoader` (preserving the `X-File-Size` progress header read by the loading screen), and decryption happens when the loader parses the buffer. File paths stay identical, so the Worker, service worker (`public/sw.js`), and desktop app mirror (`launcher/mirror.go`) cache and serve the sealed bytes as-is.
 
-What it costs, measured on an M-series Mac (1 Dec 2026, with the Las Vegas Strip Circuit, the largest circuit, 85 MB):
-opening takes about 0.2 s (decrypt and decompress), and the sealed file is 34 MB, where Cloudflare's brotli sends the
-plain one in about 31 MB, so a download grows by about 8 to 11 % on the largest circuits (3 % on RISE Motordrome).
-For a moment the decrypted and decompressed copies are in memory together, about two and a half times the GLB's size.
+**Overhead** (measured on an M-series Mac on 1 Dec 2026 using the largest circuit, Las Vegas Strip Circuit, 85 MB): decrypting and decompressing takes about 0.2 s. The sealed file is 34 MB compared to ~31 MB for plain Brotli over Cloudflare, increasing downloads by 8 to 11% on the largest circuits (3% on RISE Motordrome). Briefly, both the decrypted and decompressed buffers coexist in memory, peaking at roughly 2.5× the GLB size.
 
 ## The key
 
-One AES-256 key: 32 random bytes, written as base64. It lives in the repository secret **`LIBRECORSA_CONTENT_KEY`**,
-in the maintainer's own copy (an environment variable, or a file), and in nothing that is committed.
+Sealing uses a single AES-256 key (32 random bytes, base64-encoded). It lives in the **`LIBRECORSA_CONTENT_KEY`** repository secret and locally in the maintainer's environment or key file, never in git.
 
-- CI hands it to every build that serves hosted models: `deploy-pages.yml` (the site), the export job of
-  `release-launcher.yml` (the desktop app) and `release-apple.yml` (the App Store app). The Android app opens the site.
-- `next.config.ts` reads `LIBRECORSA_CONTENT_KEY` and puts it in the bundle masked, as `LC_CONTENT_SEAL`. The name has
-  no `NEXT_PUBLIC_` prefix on purpose: Next copies a `NEXT_PUBLIC_` value into the bundle as written wherever code reads
-  it.
-- A build without the key (a clone, a fork, the pull-request checks) can't open sealed files. Its loading screen says
-  "This copy of LibreCorsa can't open the cars and circuits hosted on librecorsa.org", the console says why, and stand-in
-  geometry is shown. The repository's own content plays as usual. A copy built from the public repository therefore
-  can't use the hosted content, which is intended.
-- Changing the key: set the secret to `new,old` (comma-separated; the first one seals, every one opens), deploy and
-  release, re-upload the GLBs with the new key, and later drop the old one. Copies that players' browsers and apps
-  already keep then still open while they are replaced.
+- **CI builds:** Passed to every build that serves hosted models: `deploy-pages.yml` (web), the export job of `release-launcher.yml` (desktop app), and `release-apple.yml` (App Store app). The Android app loads the live site.
+- **Bundle masking:** `next.config.ts` reads `LIBRECORSA_CONTENT_KEY` and embeds it masked as `LC_CONTENT_SEAL`. It intentionally omits the `NEXT_PUBLIC_` prefix because Next.js inlines `NEXT_PUBLIC_` values verbatim wherever code references them.
+- **Builds without the key:** Clones, forks, and pull-request checks cannot open sealed files. The loading screen displays `"This copy of LibreCorsa can't open the cars and circuits hosted on librecorsa.org"`, the console logs the reason, and stand-in geometry renders instead. Repository-local content still works normally. This prevents builds from the public repository from reusing hosted assets.
+- **Key rotation:** Set the secret to `new,old` (comma-separated; the first key seals new uploads, and every listed key opens existing files). Deploy and release the update, re-upload the GLBs with the new key, then drop the old key once cached copies have cycled out.
 
 ## Uploading
 
@@ -86,76 +59,68 @@ npm run seal-hosted -- public/cars public/tracks                # seal the site'
 npm run content-seal -- check https://librecorsa.org/tracks/<id>/<id>.glb   # is the live file sealed, and does it open
 ```
 
-`upload-hosted` sends the files in `public/` as they are on this machine, track data and sounds included: a local copy
-older than R2's would replace it. To seal what is already hosted, use `seal-hosted`: it fetches each model from the
-site, seals those bytes and puts them back at the same path, and touches nothing but GLBs. The folders only name the
-models (a hosted model with no local file isn't seen), and models committed to the repository are left out.
+`upload-hosted` uploads files from your local `public/` directory as-is, including track data and sounds, so stale local files will overwrite newer ones in R2. To seal files already on R2, use `seal-hosted`: it fetches each live model from the site, seals it, and writes it back to the same path without touching non-GLB files. The directory arguments only select which models to process (hosted models with no local file are skipped, as are models committed to git).
 
-The key comes from `LIBRECORSA_CONTENT_KEY`, else from the file `LIBRECORSA_CONTENT_KEY_FILE` names, else from
-`.content-key` at the repository's root (gitignored). Without one, an upload stops before sending anything. Files in
-`public/` stay plain on disk. As before, Cloudflare keeps the old file at the edge until the next deploy.
+The key is resolved from `LIBRECORSA_CONTENT_KEY`, then the file path in `LIBRECORSA_CONTENT_KEY_FILE`, and finally `.content-key` at the repository root (gitignored). Without a key, uploads abort before sending anything. Local files in `public/` stay plain on disk. Cloudflare continues serving cached edge copies until the next deploy.
 
 ## Working with a key (contributors)
 
-The owner hands the key to trusted contributors privately: never in an issue, a pull request, a commit, a log or a
-public chat. With it, `npm run dev` opens sealed files fetched from librecorsa.org. Put it in `.env.local` (gitignored):
+The maintainer shares the key with trusted contributors privately: never post it in an issue, pull request, commit, log, or public chat. Add it to `.env.local` (gitignored) so `npm run dev` can open sealed files fetched from librecorsa.org:
 
 ```bash
 LIBRECORSA_CONTENT_KEY=<the key>
 ```
 
-Without the key, plain files in `public/` still work as before.
+Without the key, plain files in `public/` work as usual.
 
-- WebCrypto runs on secure pages only: `localhost`, `127.0.0.1` and https. A page opened over plain http on a LAN
-  address (another device testing the dev server) can't open sealed files; use an https address for those.
-- Scripts that read GLBs from disk (the verify suites, headless races) need plain files: `npm run content-seal -- open
-  <sealed> <plain>`, or fetch them and open them in the same step.
+- WebCrypto requires a secure context (`localhost`, `127.0.0.1`, or HTTPS). Opening the dev server over plain HTTP on a LAN address from another device cannot decrypt sealed files; use HTTPS instead.
+- Scripts that read GLBs from disk (verification suites, headless races) require plain files. Decrypt them with `npm run content-seal -- open <sealed> <plain>`, or fetch and open them in the same step.
 
 ## Rollout
 
-Installed desktop apps and cached web pages built without sealing support can't open sealed files, so sealing
-support goes live first and the files are sealed after. Nothing here is automatic: the owner does each step.
+Older desktop apps and cached web pages cannot read sealed files, so client support must ship before any files are sealed on R2. Every step is manual.
 
-1. **Make the key**: `npm run content-seal -- keygen` (or `openssl rand -base64 32`). Keep a copy somewhere safe (a
-   password manager): a lost key means re-uploading every GLB with a new one.
-2. **Add the repository secret** `LIBRECORSA_CONTENT_KEY` (Settings, Secrets and variables, Actions) with that value,
-   and keep the same value locally (`LIBRECORSA_CONTENT_KEY`, or `.content-key`).
-3. **Deploy the site** with this change (push to `main`). The game now opens sealed files and still loads plain ones;
-   nothing on R2 changes. Check a page source or two for the key: it must not appear as written.
-4. **Wait a day or two.** Web players get the new game with their next page load, and the service worker's offline
-   copy follows. The desktop app 0.3.0 plays the live site when online (`launcher/mirror.go`), so it runs the new game
-   too, without an update. A tab left open since before step 3 runs the old game until it is reloaded.
-5. **Seal the hosted GLBs in place**: `npm run seal-hosted -- public/cars public/tracks` (`--dry-run` first). It seals
-   the site's own copies, so nothing older from this machine replaces them. Then re-run the deploy so Cloudflare's edge
-   serves the new files, and check a few URLs with `npm run content-seal -- check <url>`.
-6. **Release desktop 0.4.0** (tag `launcher-v0.4.0`). Its export job checks every model it bundles is sealed and
-   opens with the build's key, so this comes after step 5 once RISE Motordrome and the LC26 are hosted-only
-   (`scripts/site/dev-content.json`). Installed 0.3.0 apps update themselves to it (the signed `launcher-latest.json`).
-7. **The App Store app** builds with the key from its first release (`release-apple.yml`).
+1. **Generate the key:** Run `npm run content-seal -- keygen` (or `openssl rand -base64 32`) and save a copy in a password manager. Losing the key means re-uploading every GLB under a new one.
+2. **Add the repository secret:** Store the key as `LIBRECORSA_CONTENT_KEY` (Settings > Secrets and variables > Actions) and save the same value locally (`LIBRECORSA_CONTENT_KEY` or `.content-key`).
+3. **Deploy client support:** Push to `main` so the site opens sealed files while still loading plain ones. Nothing in R2 changes yet. Inspect a couple of built page sources to confirm the raw key never appears.
+4. **Wait a day or two:** Web players pick up the updated client on their next page load, followed by the service worker cache. Desktop app 0.3.0 serves the live site when online (`launcher/mirror.go`), so it adopts the new client without an app update. Tabs left open since before step 3 keep running the old build until reloaded.
+5. **Seal hosted GLBs in place:** Run `npm run seal-hosted -- --dry-run public/cars public/tracks`, then `npm run seal-hosted -- public/cars public/tracks`. Because this seals the live copies, older local files will not overwrite R2. Re-run the site deploy so Cloudflare's edge serves the new files, then check sample URLs with `npm run content-seal -- check <url>`.
+6. **Release desktop 0.4.0** (tag `launcher-v0.4.0`): Its export job checks that every bundled model is sealed and opens with the build's key, so this follows step 5 once RISE Motordrome and the LC26 are hosted-only (`scripts/site/dev-content.json`). Installed 0.3.0 apps self-update via the signed `launcher-latest.json`.
+7. **Release the App Store app:** Builds with the key from its initial release (`release-apple.yml`).
 
-RISE Motordrome and the LC26 moving to R2 (the hosted-only change) follow the same rule: R2 serves them only once
-the deploy that drops them from the repository is live, and RISE is the circuit every new player starts on. Upload them
-sealed only if that deploy comes with or after step 3, after the wait; before that, upload them with `--plain` and
-seal them in step 5.
+Moving RISE Motordrome and the LC26 to R2 follows the same order: R2 serves them only once the deploy removing them from git is live, and RISE is the starting circuit for new players. Upload them sealed only if that deploy ships with or after step 3 (after the wait); otherwise upload them with `--plain` and seal them in step 5.
 
-The LC25 followed later, the same way: its folder (`public/cars/lc25/`) goes up to R2 before the deploy that drops it
-from the repository, from a copy that still has the files (`npm run upload-hosted -- public/cars/lc25`). Its model is
-made from a CC BY 4.0 model, so it goes up plain whatever the step, and needs no key.
+The LC25 moved the same way: upload `public/cars/lc25/` to R2 from a checkout that still contains it (`npm run upload-hosted -- public/cars/lc25`) before deploying the commit that removes it from git. Because its body is CC BY 4.0, it always uploads plain and needs no key.
 
-What an installed desktop app 0.3.0 does meanwhile: online, it serves the live site's pages and scripts, so after step
-3 it opens sealed files like the website. Offline, it serves what it kept from its last online run: pages and models
-kept together, both from before or both from after the change, so they match. With nothing kept, it serves the export
-bundled with it, whose RISE Motordrome and LC26 are plain. Within six hours of starting online it offers 0.4.0, once
-released, and installs it at the next start.
+**Desktop app 0.3.0 behaviour during rollout:** Online, it serves the live site's pages and scripts, so after step 3 it opens sealed files just like the website. Offline, it serves its last mirrored online snapshot, where pages and models come from the same release and match. With no cached snapshot, it falls back to its bundled export, where RISE Motordrome and the LC26 are plain. Within six hours of starting online after 0.4.0 ships, it prompts to update and installs on the next launch.
 
 ## What it doesn't stop
 
-The key is in every build that can open the files: masked in the JavaScript bundle, not hidden. Someone determined can:
+The key ships inside every build that can open sealed files, masked rather than hidden. A determined person can still:
 
-- read the key out of the bundle (the mask is undone by code that ships beside it), then open every file;
-- set a breakpoint after `openSealed` in the browser's developer tools and save the decrypted GLB;
-- capture the meshes and textures from the GPU (a WebGL frame capture), or export the loaded scene from the console;
-- run their own copy of the game with the key to extract everything.
+- extract the key from the JavaScript bundle (the unmasking code ships alongside it) and open every file;
+- set a breakpoint after `openSealed` in browser developer tools and save the decrypted GLB;
+- capture meshes and textures from the GPU (via a WebGL frame capture) or export the loaded scene from the console;
+- run their own copy of the game with the key to extract assets.
 
-Sealing keeps casual copies out of 3D tools and asset rippers that work on files: the cache folders and the site's
-URLs no longer give a usable model. It is a deterrent, and the licences the hosted content is used under still apply.
+Sealing keeps casual copies out of 3D tools and file-based asset rippers: cache folders and site URLs no longer yield usable models. It is a deterrent, and the licences governing the hosted content still apply.
+
+## Copies that load the files from librecorsa.org
+
+A copy of the site elsewhere can skip hosting anything by sending `/cars/*` and `/tracks/*` back to librecorsa.org: a two-line `vercel.json` rewrite does it, and so does a Next.js or nginx rewrite or another Cloudflare Worker. The hosted files (`/cars/`, `/tracks/`, `/lc26/`, `/gt3/`, `/music/`) are therefore refused with a 403 when a request:
+
+- carries a header its host adds when it proxies: `x-vercel-id`, an `x-forwarded-host` that isn't librecorsa.org, localhost or a LAN address, or Cloudflare's `cf-worker` for another zone;
+- or comes from a page on another site, judged by its `Referer` or `Origin` (a browser opening a file from a link elsewhere is a visit, not a copy, and passes).
+
+Requests with no `Referer` and no `Origin` are served: the desktop app and the App Store app fetch these files from their own code without either, and some browsers strip the `Referer`. `npm run dev` keeps working, because its rewrite says localhost or a LAN address.
+
+The rule lives in `cloudflare/proxy-guard.js` and runs in two places:
+
+| Where | What it covers |
+| :-- | :-- |
+| WAF custom rule on the zone (`npm run proxy-guard-waf -- --apply`, or paste what `npm run proxy-guard-waf` prints under Security > WAF > Custom rules, action Block) | Every request, before the Worker and its cache |
+| `cloudflare/worker.js` | The requests that reach the Worker. Workers caching answers a cached file without running it, so the bucket's responses carry `Vary: X-Forwarded-Host, X-Vercel-Id, CF-Worker`: a player's request has none of those headers and shares one cached copy, while a proxied one never matches it and always reaches the check |
+
+`--apply` and `--check` need `CLOUDFLARE_API_TOKEN` with Zone WAF Edit (or Read) on librecorsa.org; wrangler's login has no WAF scope. Rerun `--apply` after changing `proxy-guard.js`. `scripts/verify/verify-proxy-guard.ts` runs both versions of the rule against the same requests, the headers a Vercel rewrite sent among them.
+
+Like sealing, this stops casual copies only: a proxy of someone's own that drops those headers looks like a player.

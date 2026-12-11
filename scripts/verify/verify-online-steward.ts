@@ -4,12 +4,12 @@
  *
  *   npx tsx scripts/verify/verify-online-steward.ts
  */
-import { RaceSteward, RESTORE_NUMBER_GAP, type StewardConfig } from '../../src/lib/net/steward/race-steward';
+import { AT_FAULT_GHOST_S, RACE_GHOST_S, RaceSteward, RESTORE_NUMBER_GAP, type StewardConfig } from '../../src/lib/net/steward/race-steward';
 import { CarHistory, yawOf, type StatePacketLike } from '../../src/lib/net/steward/car-history';
 import { CarModeration } from '../../src/lib/net/steward/auto-moderation';
 import { BlueFlagRule } from '../../src/lib/net/steward/blue-flag-rule';
 import { StewardClient } from '../../src/lib/net/steward/steward-client';
-import { nextSafetyRating, safetyGrade, contactPoints, SR_START } from '../../src/lib/net/safety-rating';
+import { nextSafetyRating, nextSafetyStanding, safetyGhostReason, safetyGrade, contactPoints, ghostExitLine, SR_START, type SafetyStanding } from '../../src/lib/net/safety-rating';
 import { decodeState, encodeState, sanitizeControl, sanitizePacket, StateInfoMemory, stateInfoJson, PROTOCOL_VERSION } from '../../src/lib/net/wire';
 import type { StatePacketFields } from '../../src/lib/net/state-codec';
 
@@ -270,6 +270,11 @@ function puntRace(enforce: boolean, exempt: string[] = []) {
   }
   const pens = allCalls.filter((c) => c.kind === 'time_penalty' && c.peer === 'A');
   check('three penalised collisions: 3 penalties, then disqualified', pens.length === 3 && allCalls.some((c) => c.kind === 'dq' && c.peer === 'A' && c.reason === 'incident_limit') && steward.disqualified('A') && steward.isOut('A'), `${pens.length} penalties`);
+  check(
+    'the first penalised collision ghosts the car for 5 s, the second for the rest of the race',
+    pens[0]?.ghostS === AT_FAULT_GHOST_S && pens[1]?.ghostS === RACE_GHOST_S && (pens[1]?.ghostUntilS ?? 0) > 3600 && steward.ghostUntilMs('A') > LIGHTS_OUT + 3_600_000,
+    JSON.stringify(pens.map((c) => c.ghostS)),
+  );
   const before = steward.drainIncidents().length;
   steward.report('B', 'A', LIGHTS_OUT + 95_000, 10, LIGHTS_OUT + 95_030);
   steward.flush();
@@ -448,6 +453,40 @@ function sideBySide(p: (t: number, tc: number) => Pose, k: (t: number, tc: numbe
   check('rating: the climb slows toward the top', nextSafetyRating(90, { km: 20, closeKm: 5, points: 0 }) - 90 < clean - SR_START);
   check('rating: grades', safetyGrade(85) === 'A' && safetyGrade(70) === 'B' && safetyGrade(50) === 'C' && safetyGrade(31) === 'D' && safetyGrade(10) === 'E');
   check('rating: contact points by closing speed', contactPoints(1) === 0 && contactPoints(2) === 1 && contactPoints(5) === 2 && contactPoints(12) === 4);
+}
+{
+  // The safety ghost and probation (safety-rating.ts)
+  const on = { safety: true, probation: true };
+  const st = (sr: number, races = 10, ghosted = false, ghostCount = 0): SafetyStanding => ({ sr, races, ghosted, ghostCount });
+  const clean = { km: 20, closeKm: 10, points: 0 };
+  const crash = { km: 20, closeKm: 10, points: 30 };
+  check('ghosts: unrated or under 3 races is probation; rated, not', safetyGhostReason(undefined, on) === 'probation' && safetyGhostReason(st(70, 2), on) === 'probation' && safetyGhostReason(st(70, 3), on) === null);
+  check('ghosts: under the line, or kept on, is the safety ghost (before probation)', safetyGhostReason(st(15, 1), on) === 'safety' && safetyGhostReason(st(25, 9, true, 1), on) === 'safety' && safetyGhostReason(st(25, 9), on) === null);
+  check('ghosts: each switch alone', safetyGhostReason(st(15), { safety: false, probation: true }) === null && safetyGhostReason(undefined, { safety: true, probation: false }) === null);
+  check('ghosts: the exit line rises 10 a time, to 60', ghostExitLine(1) === 30 && ghostExitLine(2) === 40 && ghostExitLine(9) === 60);
+  const dropped = nextSafetyStanding(st(30), crash, on);
+  check('ghosts: falling under the line puts a driver on it, counted once', dropped.ghosted && dropped.ghostCount === 1 && dropped.sr < 20, JSON.stringify(dropped));
+  const kept = nextSafetyStanding(st(25, 10, true, 1), clean, on);
+  check('ghosts: on it, a clean race over 20 but under 30 keeps it on', kept.ghosted && kept.ghostCount === 1 && kept.sr > 25 && kept.sr < 30, JSON.stringify(kept));
+  check('ghosts: on it, a race earns half the climb from distance alone', kept.sr - 25 < (nextSafetyRating(25, clean) - 25) / 2, `${kept.sr}`);
+  const off = nextSafetyStanding(st(29.9, 10, true, 1), { km: 200, closeKm: 0, points: 0 }, on);
+  check('ghosts: back over the exit line comes off it, the count kept', !off.ghosted && off.ghostCount === 1 && off.sr >= 30, JSON.stringify(off));
+  const again = nextSafetyStanding(st(22, 10, false, 1), crash, on);
+  check('ghosts: put on it again, the count goes up (exit line 40)', again.ghosted && again.ghostCount === 2 && ghostExitLine(again.ghostCount) === 40, JSON.stringify(again));
+  const legacy = nextSafetyStanding(st(15, 10, false, 0), clean, on);
+  check('ghosts: under the line without the flag (a report, the switch just turned on) counts as put on it', legacy.ghosted && legacy.ghostCount === 1, JSON.stringify(legacy));
+  const switchedOff = nextSafetyStanding(st(30), crash, { safety: false, probation: true });
+  check('ghosts: switched off, no flag moves and the race counts in full', !switchedOff.ghosted && switchedOff.ghostCount === 0 && switchedOff.races === 11 && switchedOff.sr === nextSafetyRating(30, crash));
+}
+{
+  // A player ghosted for the race is told why at the start
+  const fresh = new StewardClient('me', ['me', 'x'], ['me']);
+  const low = new StewardClient('me', ['me'], []);
+  const fine = new StewardClient('me', ['x'], ['x']);
+  const at0 = fresh.feed(0, (p) => p)[0];
+  check('notice: a player on probation is told at the start', at0?.kind === 'info' && /ghost/i.test(at0.text) && /3/.test(at0.detail ?? ''), JSON.stringify(at0));
+  check('notice: on the safety ghost the reason is the rating', /rating/i.test(low.feed(1, (p) => p)[0]?.detail ?? ''));
+  check('notice: gone after the start, and never for a player not ghosted', fresh.feed(30, (p) => p).length === 0 && fine.feed(0, (p) => p).length === 0);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -670,6 +709,18 @@ function sideBySide(p: (t: number, tc: number) => Pose, k: (t: number, tc: numbe
   check('client: a disqualified car is out, a ghost, and everyone hears of it', me.isOut('third') && me.ghosted('third', 1e6) && me.feed(61, (p) => p).some((m) => m.id === 100_005));
   me.apply({ n: 6, kind: 'removed', reason: 'blocking', peer: 'me', atS: 70 }, 70);
   check('client: the player taken out knows it', me.selfOut === 'removed');
+
+  // A contact warning goes to both cars: each is told the other one's code, never its own
+  const contact = { n: 1, kind: 'warning', reason: 'contact', peer: 'striker', other: 'hit', atS: 80 } as const;
+  const named = (local: string) => {
+    const c = new StewardClient(local);
+    c.apply(contact, 80);
+    return c.feed(81, (p) => p.toUpperCase())[0];
+  };
+  const striker = named('striker');
+  const hit = named('hit');
+  check('client: the car warned for contact is told the car it hit', striker?.kind === 'warning' && striker.detail === 'Contact with HIT', JSON.stringify(striker));
+  check('client: the car hit is told the car warned', hit?.kind === 'warning' && hit.detail === 'Contact with STRIKER', JSON.stringify(hit));
 }
 
 if (failures.length) {

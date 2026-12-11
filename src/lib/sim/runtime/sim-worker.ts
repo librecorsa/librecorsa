@@ -13,6 +13,7 @@
  * on the worker's own clock (a pad's or the keyboard's, in practice and AI races): when they come decides which
  * controls each tick sees. The frames still step the car as they come, and a frame on time never waits on a wake.
  */
+import type { HidApiLike } from "@/lib/input/webhid-ffb";
 import { SIM_TICK_S, eventTransfer, type SimCommand, type SimEvent } from "./sim-protocol";
 import { FIELD_TICKS, SimRuntime } from "./sim-runtime";
 import type { FfbSocketLike } from "./worker-ffb";
@@ -31,17 +32,27 @@ const QUIET_PAGE_MS = 250;
 const wallNowMs = () => performance.timeOrigin + performance.now();
 /** Wall timestamp of the wake currently advancing (0 outside wake: immediate placement replies use wallNowMs()) */
 let stepWallMs = 0;
+const workerHid: HidApiLike | null =
+  typeof navigator !== "undefined" && "hid" in navigator
+    ? ((navigator as unknown as { hid?: HidApiLike }).hid ?? null)
+    : null;
 const runtime = new SimRuntime(
   (event) => {
     // (a lockstep state is stamped with the frame's own time)
-    if (event.type === "state" && event.wallMs === 0) event.wallMs = stepWallMs > 0 ? stepWallMs : wallNowMs();
+    if ((event.type === "state" || event.type === "sabState") && event.wallMs === 0) {
+      event.wallMs = stepWallMs > 0 ? stepWallMs : wallNowMs();
+    }
     // An AI race's poses move to the page instead of being copied (the runtime does not keep them)
     const transfer = eventTransfer(event);
     if (transfer) scope.postMessage(event, transfer);
     else scope.postMessage(event);
   },
   // A steering wheel's force goes from here to the bridge (worker-ffb.ts)
-  typeof WebSocket === "undefined" ? null : (url) => new WebSocket(url) as unknown as FfbSocketLike
+  typeof WebSocket === "undefined" ? null : (url) => new WebSocket(url) as unknown as FfbSocketLike,
+  {
+    wallNowMs: () => (stepWallMs > 0 ? stepWallMs : wallNowMs()),
+    ffb: { hid: workerHid },
+  }
 );
 
 /** The clock's wakes, and in lockstep the ones through a stalled frame (one timer until the page shares memory) */
@@ -122,6 +133,8 @@ scope.onmessage = (event) => {
     if (pacer.precise) {
       sharedPacer = pacer;
       lockstepTimer = pacer.timer();
+      // Drive worker-side WebHID 500 Hz (2 ms) playback on the SAB Atomics.wait pacer
+      runtime.wheelFfb.setTimer(pacer.timer());
       console.info("[sim] the worker's wakes through a stalled frame wait on shared memory");
     }
   }

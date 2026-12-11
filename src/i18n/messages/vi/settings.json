@@ -328,7 +328,8 @@
     "freeLook": {
       "label": "Nhìn quanh bằng cần phải",
       "hint": "Xoay đầu trong các góc nhìn trong xe; thả ra để nhìn thẳng",
-      "offStickPedals": "Cần phải đang dùng làm bàn đạp"
+      "offStickPedals": "Cần phải đang dùng làm bàn đạp",
+      "offSteerStick": "Cần phải đang dùng để lái"
     },
     "freeLookRange": {
       "label": "Phạm vi nhìn",
@@ -336,6 +337,15 @@
     },
     "freeLookInvertY": {
       "label": "Đảo ngược lên và xuống"
+    },
+    "steerStick": {
+      "label": "Đánh lái bằng",
+      "hintRight": "Nhìn quanh bằng cần phải sẽ tắt khi cần này dùng để lái",
+      "hintRightPedals": "Bàn đạp trên cần đã chuyển sang cần trái. Nhìn quanh bằng cần phải sẽ tắt khi cần này dùng để lái",
+      "options": {
+        "left": "Cần trái",
+        "right": "Cần phải"
+      }
     },
     "steerDeadzone": {
       "label": "Vùng chết tâm lái"
@@ -361,7 +371,38 @@
       "off": "Điều khiển cảm ứng đang tắt",
       "options": {
         "sliders": "Thanh trượt",
+        "wheel": "Vô lăng",
         "buttons": "Nút bấm"
+      }
+    },
+    "touchPreset": {
+      "label": "Kiểu điều khiển",
+      "options": {
+        "tiltAuto": "Nghiêng máy, bàn đạp tự động",
+        "tilt": "Nghiêng máy và bàn đạp",
+        "sliders": "Thanh trượt",
+        "wheel": "Vô lăng",
+        "buttons": "Nút bấm"
+      },
+      "details": {
+        "tiltAuto": "Nghiêng máy để lái. Xe tự tăng tốc và phanh vào cua; chạm phanh để giảm tốc thêm",
+        "tilt": "Nghiêng máy để lái, kèm bàn đạp phanh và chân ga",
+        "sliders": "Kéo để đánh lái, kèm bàn đạp phanh và chân ga",
+        "wheel": "Xoay vô lăng trên màn hình, kèm bàn đạp phanh và chân ga",
+        "buttons": "Các nút trái, phải, phanh và chân ga, kèm hỗ trợ đánh lái"
+      }
+    },
+    "touchAutoThrottle": {
+      "label": "Tự động tăng tốc",
+      "hint": "Xe tự tăng tốc. Bất kỳ lúc nào phanh cũng sẽ nhả ga"
+    },
+    "touchAutoBrake": {
+      "label": "Tự động phanh",
+      "hint": "Xe tự phanh khi vào cua. Thấp phanh nhẹ và muộn, Cao phanh tối đa",
+      "options": {
+        "off": "Tắt",
+        "low": "Thấp",
+        "high": "Cao"
       }
     },
     "tiltSteer": {
@@ -372,6 +413,10 @@
       "hint": "Góc nghiêng màn hình mỗi bên để đánh hết lái",
       "off": "Cần bật Nghiêng máy để lái"
     },
+    "tiltLinearity": {
+      "label": "Đường cong nghiêng",
+      "hint": "Giá trị cao hơn giúp đánh lái mịn hơn quanh vị trí lái thẳng mà vẫn giữ đánh hết lái ở góc nghiêng tối đa"
+    },
     "tiltDeadZoneDeg": {
       "label": "Vùng chết khi nghiêng",
       "hint": "Góc nghiêng cần đạt trước khi xe bắt đầu đánh lái. Hãy giảm nếu nghiêng nhẹ không có tác dụng."
@@ -379,6 +424,16 @@
     "tiltInvert": {
       "label": "Đảo chiều nghiêng",
       "hint": "Đổi chiều trái và phải"
+    },
+    "phoneTilt": {
+      "label": "Lái bằng cách nghiêng điện thoại",
+      "hint": "Dành cho điện thoại gắn vào tay cầm như Razer Kishi hoặc Backbone: nghiêng tay cầm để lái. Bàn đạp và nút vẫn ở trên tay cầm, cần gạt trái không còn đánh lái"
+    },
+    "touchSteerSensitivity": {
+      "label": "Độ nhạy đánh lái",
+      "hint": "Giá trị cao hơn giúp đánh hết lái với quãng di chuyển ngón cái ngắn hơn trên thanh trượt hoặc vô lăng",
+      "offTilt": "Tắt Nghiêng máy để lái để chỉnh độ nhạy cảm ứng",
+      "offButtons": "Áp dụng cho kiểu Thanh trượt hoặc Vô lăng"
     },
     "touchSize": {
       "label": "Kích thước",
@@ -391,6 +446,10 @@
     "touchLift": {
       "label": "Độ cao",
       "hint": "Nâng các nút điều khiển lên trên màn hình"
+    },
+    "touchOpacity": {
+      "label": "Độ mờ đục",
+      "hint": "Giá trị thấp hơn giúp nhìn rõ đường đua hơn qua các nút điều khiển. Chúng vẫn hoạt động như bình thường"
     },
     "ffbEnabled": {
       "label": "Phản hồi lực"
@@ -497,7 +556,7 @@
       "hint": "Không giới hạn theo tần số quét của màn hình. 30 fps giúp giảm nóng máy trên di động",
       "options": {
         "full": "Không giới hạn",
-        "fps30": "30 fps"
+        "fps": "{fps} fps"
       }
     },
     "autoQuality": {
@@ -515,6 +574,10 @@
     "driverBody": {
       "label": "Thân tay đua",
       "hint": "Trong các góc nhìn từ trong xe. Từ bên ngoài, khi phát lại và trên TV ven đường đua, tay đua luôn hiện ra."
+    },
+    "carMirrors": {
+      "label": "Gương xe",
+      "hint": "Gương trên chính chiếc xe. Tắt sẽ vẽ chúng như kính thường và tiết kiệm một lượt dựng hình, hữu ích trên điện thoại. Gương HUD có cài đặt riêng"
     },
     "hudScale": {
       "label": "Kích thước"
@@ -803,6 +866,16 @@
       "hint": "Gửi khung hình tới màn hình sớm hơn trong Chrome. Có thể bị xé hình. Áp dụng khi tải đường đua tiếp theo.",
       "offUltra": "Không có ở Ultra"
     },
+    "maxVisibleCars": {
+      "label": "Số xe hiển thị tối đa",
+      "hint": "Chỉ những xe gần camera nhất mới được vẽ. Các xe khác vẫn tiếp tục đua, và những xe quanh bạn luôn được hiển thị. Giảm số lượng giúp thiết bị yếu chạy mượt hơn trong cuộc đua đông xe.",
+      "options": {
+        "autoAll": "Tự động (tất cả)",
+        "autoCount": "Tự động ({count})",
+        "all": "Tất cả",
+        "count": "{count} xe"
+      }
+    },
     "gamepadEvents": {
       "label": "Sự kiện nhập của tay cầm",
       "hint": "Đọc tay cầm từ sự kiện nhập của Chrome khi có (sau một cờ hoặc bản thử). Cùng giá trị, đôi khi mới hơn."
@@ -952,6 +1025,135 @@
         "label": "Bảng làn pit",
         "hint": "Chỉ hiện trong làn pit."
       }
+    },
+    "tinyPedal": {
+      "list": {
+        "label": "Danh sách đua",
+        "hint": "Hiển thị xe quanh bạn trên đường đua (Xe lân cận), thứ tự cuộc đua (Bảng xếp hạng), xếp chồng cả hai, hoặc tắt.",
+        "options": {
+          "relative": "Xe lân cận",
+          "standings": "Bảng xếp hạng",
+          "both": "Cả hai",
+          "off": "Tắt"
+        }
+      },
+      "radarSize": {
+        "label": "Kích thước radar",
+        "hint": "Đường kính radar khoảng cách đồng tâm của TinyPedal ở giữa màn hình.",
+        "options": {
+          "small": "Nhỏ",
+          "medium": "Vừa",
+          "large": "Lớn"
+        }
+      },
+      "session": {
+        "label": "Thanh phiên",
+        "hint": "Chế độ phiên, đồng hồ, số vòng, vị trí và lỗi giới hạn đường đua."
+      },
+      "timing": {
+        "label": "Bấm giờ luyện tập & sector",
+        "hint": "Thời gian phiên, vòng tốt nhất, vòng trước và vòng hiện tại, thời gian từng sector và lịch sử vòng."
+      },
+      "deltabest": {
+        "label": "Thanh Deltabest",
+        "hint": "Thanh delta trực tiếp và thời gian vòng dự kiến."
+      },
+      "flag": {
+        "label": "Thanh cờ báo",
+        "hint": "Giới hạn tốc độ pit, cờ, VSC, sắp hết nhiên liệu và báo về đích."
+      },
+      "gear": {
+        "label": "Thanh số, tốc độ & vòng tua",
+        "hint": "Số, tốc độ, báo chuyển số, vòng tua và thanh pin."
+      },
+      "rpmLed": {
+        "label": "Đèn LED chuyển số",
+        "hint": "Dải đèn chuyển số phía trên cụm số và bàn đạp."
+      },
+      "trailing": {
+        "label": "Đồ thị đo từ xa trực tiếp",
+        "hint": "Biểu đồ 5 giây trực tiếp của bàn đạp, FFB, bó bánh và trượt bánh."
+      },
+      "pedal": {
+        "label": "Thanh bàn đạp & FFB",
+        "hint": "Thanh FFB, côn, phanh và chân ga với mức thô và mức đã lọc."
+      },
+      "steeringWheel": {
+        "label": "Vô lăng",
+        "hint": "Vô lăng xoay đặt cạnh bàn đạp."
+      },
+      "onboard": {
+        "label": "Điện tử trên xe",
+        "hint": "TC, ABS, phân bổ phanh, dịch chuyển phanh, bản đồ động cơ, ERS và khí động học chủ động."
+      },
+      "fuel": {
+        "label": "Tính nhiên liệu",
+        "hint": "Nhiên liệu còn lại, mức tiêu thụ mỗi vòng, số vòng dự kiến và biên độ vào pit."
+      },
+      "tyreTemp": {
+        "label": "Nhiệt độ lốp (I/M/O)",
+        "hint": "Nhiệt độ trong, giữa và ngoài của lốp kèm loại lốp."
+      },
+      "tyreWear": {
+        "label": "Độ mòn lốp",
+        "hint": "Gai lốp còn lại ở từng bánh xe."
+      },
+      "brakeTemp": {
+        "label": "Nhiệt độ phanh",
+        "hint": "Nhiệt độ đĩa phanh ở từng bánh xe."
+      },
+      "trackMap": {
+        "label": "Bản đồ đường đua",
+        "hint": "Bản đồ đường đua với vạch xuất phát, xe của bạn, xe dẫn đầu và xe bị bắt vòng."
+      },
+      "weather": {
+        "label": "Thanh thời tiết",
+        "hint": "Nhiệt độ không khí và mặt đường, mưa, độ ướt, đồng hồ và đèn pha."
+      },
+      "radar": {
+        "label": "Radar khoảng cách",
+        "hint": "Các xe ở gần và cảnh báo chạy song song."
+      },
+      "damage": {
+        "label": "Sơ đồ hư hại xe",
+        "hint": "Tình trạng thân xe, hệ thống treo và thủng lốp (chỉ hiện khi hư hại)."
+      },
+      "frictionCircle": {
+        "label": "Vòng ma sát & lực G",
+        "hint": "Biểu đồ lực G với độ bám đỉnh và lực G ngang, dọc trực tiếp."
+      },
+      "tyrePressure": {
+        "label": "Áp suất lốp",
+        "hint": "Áp suất lốp trực tiếp và mức chênh lệch so với mục tiêu của từng lốp."
+      },
+      "brakePressure": {
+        "label": "Áp suất phanh",
+        "hint": "Áp suất phanh từng bánh kèm trạng thái nhả ABS."
+      },
+      "electricMotor": {
+        "label": "Động cơ điện & pin",
+        "hint": "Mức pin, xả và thu hồi của động cơ điện, tổng công suất và chế độ ERS."
+      },
+      "steeringMeter": {
+        "label": "Thanh góc lái",
+        "hint": "Thanh đánh lái kèm góc bánh trước theo độ."
+      },
+      "wheelTelemetry": {
+        "label": "Tải trọng & độ trượt bánh",
+        "hint": "Tỉ lệ tải trọng thẳng đứng và góc trượt của từng bánh xe."
+      },
+      "suspension": {
+        "label": "Độ cao gầm & độ chúi",
+        "hint": "Độ cao gầm tính bằng milimét và độ chúi khí động học."
+      },
+      "pitEstimate": {
+        "label": "Ước tính vào pit",
+        "hint": "Lệnh vào pit, thời gian dừng pit dự kiến và loại lốp tiếp theo."
+      },
+      "navigation": {
+        "label": "Chỉ dẫn cua",
+        "hint": "Sector hiện tại, số và tên góc cua, cùng độ dốc mặt đường."
+      }
     }
   },
   "driving": {
@@ -990,6 +1192,10 @@
       "edit": "Di chuyển và đổi kích thước",
       "editHint": "Kéo bàn đạp, đánh lái và nút lái xe đến bất kỳ đâu trên màn hình thực.",
       "editButton": "Chỉnh bố cục"
+    },
+    "drivingHelp": {
+      "title": "Trợ giúp lái",
+      "resetWhat": "trợ giúp lái"
     }
   },
   "display": {
@@ -1070,6 +1276,12 @@
     },
     "gtSim": {
       "title": "Thành phần ACC-Like"
+    },
+    "tinyPedal": {
+      "title": "Tiện ích TinyPedal",
+      "description": "Bật tắt riêng từng thanh TinyPedal cơ bản, hoặc chọn cách hiển thị danh sách đua và radar.",
+      "extraTitle": "TinyPedal · Đo từ xa & khung gầm",
+      "extraDescription": "Các tiện ích kỹ thuật tùy chọn cho lực G, áp suất lốp, tải trọng bánh, hệ thống treo, động cơ hybrid và dừng pit."
     }
   },
   "audio": {
@@ -1162,7 +1374,35 @@
       "saveAll": "Lưu tất cả",
       "loadAllTitle": "Tải bản lưu này?",
       "loadAllConfirm": "Tải và khởi động lại",
-      "loadAllBody": "Thay cài đặt, thiết lập xe, màu sơn, sự nghiệp và lịch sử đua ở đây bằng dữ liệu trong tệp, cùng khóa tay đua của tệp, rồi khởi động lại game. Các vòng và xe bóng ma vẫn được giữ."
+      "loadAllBody": "Thay cài đặt, thiết lập xe, màu sơn, sự nghiệp và lịch sử đua ở đây bằng dữ liệu trong tệp, cùng khóa tay đua của tệp, rồi khởi động lại game. Các vòng và xe bóng ma vẫn được giữ.",
+      "dataFolder": "Thư mục dữ liệu",
+      "dataFolderLabel": "Nơi LibreCorsa lưu dữ liệu",
+      "dataFolderHint": "{dir} ({size}). Các bản lưu, cài đặt cùng đường đua và xe bạn đã tải được giữ tại đây.",
+      "dataFolderOpen": "Mở",
+      "dataFolderChange": "Đổi",
+      "dataFolderFixed": "{dir}. Được đặt bằng --data tại nơi khởi chạy LibreCorsa, nên hãy thay đổi ở đó.",
+      "dataFolderLastError": "Thay đổi gần nhất không thành công: {error}",
+      "dataFolderFailed": "Không thực hiện được: {error}",
+      "dataFolderRestarting": "LibreCorsa sẽ đóng game ngay bây giờ, đổi thư mục rồi mở lại game. Di chuyển nhiều dữ liệu có thể mất vài phút.",
+      "dataFolderProfileHint": "Trình duyệt của bạn giữ các bản lưu của game trong thư mục riêng, {dir}. Chúng không di chuyển cùng thư mục dữ liệu.",
+      "dataFolderPath": "Thư mục",
+      "dataFolderPathHint": "Nhập đường dẫn đầy đủ của một thư mục, ví dụ D:\\Games. Một thư mục LibreCorsa sẽ được tạo bên trong.",
+      "dataFolderCheck": "Kiểm tra",
+      "dataFolderNew": "Thư mục dữ liệu mới",
+      "dataFolderMoveHint": "Di chuyển sẽ sao chép {size} sang đó rồi xóa khỏi {dir}. Công cụ của trình chuyển đổi sẽ được tải lại vào lần chuyển đổi tiếp theo.",
+      "dataFolderMove": "Chuyển dữ liệu của tôi",
+      "dataFolderFresh": "Bắt đầu mới tại đó",
+      "dataFolderUseThere": "Dùng dữ liệu có sẵn ở đó",
+      "dataFolderCancel": "Hủy",
+      "dataProblemNotAbsolute": "Hãy nhập đường dẫn đầy đủ của thư mục, ví dụ D:\\Games.",
+      "dataProblemSame": "Dữ liệu của bạn đã nằm trong thư mục này rồi.",
+      "dataProblemNested": "Hãy chọn một thư mục nằm ngoài thư mục hiện đang chứa dữ liệu của bạn ({dir}).",
+      "dataProblemLauncher": "LibreCorsa hoặc hệ thống đang dùng thư mục đó cho riêng mình. Hãy chọn thư mục khác.",
+      "dataProblemNotFolder": "Đã có một tệp mang tên đó. Hãy chọn thư mục khác.",
+      "dataProblemNotWritable": "Tôi không thể ghi vào thư mục đó. Hãy chọn thư mục khác, hoặc kiểm tra quyền truy cập của nó.",
+      "dataProblemHasData": "Thư mục đó đã có sẵn dữ liệu LibreCorsa. Hãy dùng nguyên dữ liệu đó, hoặc chọn một thư mục trống để chuyển dữ liệu của bạn vào.",
+      "dataProblemNotEmpty": "Thư mục đó đang có tệp bên trong. Dữ liệu của bạn chỉ có thể chuyển sang thư mục trống hoặc mới, nhưng bạn vẫn có thể bắt đầu mới tại đó.",
+      "dataProblemNoSpace": "Ổ đĩa đó còn trống {free}, trong khi dữ liệu của bạn cần {need}."
     }
   },
   "hudPicker": {

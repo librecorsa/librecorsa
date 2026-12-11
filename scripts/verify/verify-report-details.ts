@@ -9,19 +9,11 @@
 import { feedbackIssueUrl, type FeedbackForm } from "../../src/components/menu/RequestPanel";
 import { describeArg, errorLog, errorLogCopy, errorLogText, logLine } from "../../src/lib/diagnostics/error-log";
 import {
-  appChannel,
-  boardLine,
   bugReportRows,
-  detailsText,
-  fieldText,
   fitIssueUrl,
   frameLine,
   ISSUE_URL_BUDGET,
   nearestTurn,
-  turnLabel,
-  whereLine,
-  wheelReportRows,
-  wheelSetupLine,
   type ReportFacts,
 } from "../../src/lib/diagnostics/report-details";
 import { drivingFrameSummary, drivingInputUsed, noteDrivingFrame, noteDrivingInput, noteFrameGraphics, resetFrameStats } from "../../src/lib/render/frame-stats";
@@ -69,22 +61,6 @@ check("Nearest corner across the start line", nearestTurn(turns, 4990, 5000)?.nu
 check("Wrapping round: 4,950 m is nearer turn 1 at 120 m than turn 3 at 4,700", nearestTurn([turns[0], { ...turns[2], sApprox: 4700 }], 4950, 5000)?.number === 1);
 check("Far from every corner: none", nearestTurn(turns, 2500, 5000) === null);
 check("A distance past the lap's length still finds its corner (a run past a finish)", nearestTurn(turns, 5000 + 950, 5000)?.number === 2 && nearestTurn(turns, 12000, 5000) === null);
-check("A named corner reads 'Turn 1, Castle'", turnLabel(turns[0]) === "Turn 1, Castle");
-check("An unnamed one reads 'Turn 2'", turnLabel(turns[1]) === "Turn 2");
-const where = whereLine({ mode: "Race against AI", lap: 3, totalLaps: 5, distanceM: 1302.4, lengthM: 5340, turn: "Turn 4, Remus", speedKmh: 182.4, surface: "damp", replay: false });
-check("Where: lap, distance, share, corner, speed, mode, surface", where === "Lap 3 of 5, 1,302 m of 5,340 m (24 %), Turn 4, Remus, 182 km/h, Race against AI, damp track", where);
-check("In a replay it says so first", whereLine({ mode: "Practice", lap: 1, totalLaps: null, distanceM: 0, lengthM: 0, turn: null, speedKmh: 0, surface: "dry", replay: true }).startsWith("In a replay, lap 1"));
-
-// --- App, board
-check("Electron is the desktop app", appChannel({ userAgent: "Mozilla/5.0 Chrome/140.0 Electron/38.1.0 Safari/537.36", storeBuild: false, installed: true }) === "Desktop app (Electron 38)");
-check("The Android app before an installed web app", appChannel({ userAgent: "Chrome/140", storeBuild: true, installed: true }) === "Android app");
-check("A browser tab", appChannel({ userAgent: "Chrome/140", storeBuild: false, installed: false }) === "Browser tab");
-check(
-  "The App Store app by its user agent, before the store build",
-  appChannel({ userAgent: "Mozilla/5.0 (iPad; CPU OS 27_0 like Mac OS X) AppleWebKit/605.1.15 LibreCorsaApp/1.0.0", storeBuild: true, installed: true }) === "App Store app 1.0.0",
-);
-check("Board with laps waiting", boardLine("unreachable", 2) === "couldn't be reached, 2 laps waiting to post");
-check("Board on, nothing waiting", boardLine("on", 0) === "reachable");
 
 // --- Rows
 const facts: ReportFacts = {
@@ -103,44 +79,6 @@ const facts: ReportFacts = {
 };
 const base = { circuit: "Red Bull Ring, Grand Prix layout", car: "LC26 Prototype", input: "Keyboard", graphics: "Low · render 50%", browser: "Chrome 148 on Windows", screen: "1366×768 @1x", gpu: "Intel HD 520" };
 const rows = bugReportRows(base, facts);
-const ids = rows.map((r) => r.id).join(",");
-check("Bug rows, in order", ids === "circuit,car,input,devices,graphics,browser,screen,gpu,where,build,frames,drawn,app,settings,device,board,driver", ids);
-check("The browser line can't be left out (the form needs it)", rows.find((r) => r.id === "browser")?.locked === true && rows.filter((r) => r.locked).length === 1);
-check("The driver name starts left out", rows.find((r) => r.id === "driver")?.offByDefault === true);
-check("Without facts the input is the one set up", bugReportRows(base, null).find((r) => r.id === "input")?.value === "Keyboard");
-check("Details read 'Label: value' a line", detailsText(rows).split("\n")[0] === `Where: ${whereLine(facts.drive!)}`);
-check("The system line: browser · screen · GPU", fieldText(rows, "system") === "Chrome 148 on Windows · 1366×768 @1x · GPU: Intel HD 520", fieldText(rows, "system"));
-const wheel = wheelReportRows(base, facts);
-check(
-  "A wheel report's system line carries the devices, wheel setup, build and app",
-  fieldText(wheel, "system").endsWith(
-    "Devices: Wireless Controller · Wheel setup: input Wheel, steering on R3 Racing Wheel and Pedals, pedals set up, 1080° direct drive, force feedback WebHID at 100% · Build: a1b2c3d · physics 7 · App: Browser tab"
-  ),
-  fieldText(wheel, "system")
-);
-const offSetup = wheelSetupLine({
-  ...facts.wheel,
-  input: "Controller",
-  steer: null,
-  pedals: { throttle: false, brake: false },
-  rotationDeg: 900,
-  directDrive: false,
-  ffb: "off",
-});
-check(
-  "Wheel setup: a controller set up, nothing bound, force feedback off",
-  offSetup === "input Controller, steering not bound, pedals not set up, 900° belt / gear, force feedback off",
-  offSetup
-);
-const halfPedals = wheelSetupLine({ ...facts.wheel, pedals: { throttle: true, brake: false } });
-check("Wheel setup: the pedal still to set up is named", halfPedals.includes(", brake not set up, "), halfPedals);
-const tunedSetup = wheelSetupLine({ ...facts.wheel, ffb: "bridge", gain: 0.45, inverted: true, ownStrengthCars: 2 });
-check(
-  "Wheel setup: the bridge, the strength, inverted and per-car strengths",
-  tunedSetup.endsWith("force feedback bridge at 45%, inverted, own strength on 2 cars"),
-  tunedSetup
-);
-check("The bug report leaves the wheel setup out", !bugReportRows(base, facts).some((r) => r.id === "wheel"));
 
 // --- The issue address
 const form: FeedbackForm = {

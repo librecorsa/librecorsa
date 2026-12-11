@@ -15,6 +15,9 @@
   "input": {
     "drivenWith": "Lái bằng: {input, select, keyboard {Bàn phím} controller {Tay cầm} wheel {Vô lăng} other {Màn hình cảm ứng}}"
   },
+  "flags": {
+    "damage": "Chạy khi bật hư hại xe"
+  },
   "conditions": {
     "full": "Tối đa",
     "fullTitle": "Chân thực tối đa: mô hình đầy đủ về độ mòn lốp, độ bám theo nhiệt và đường ướt",
@@ -53,7 +56,9 @@
     "filtersOn": "Bộ lọc · đang bật {count}",
     "noAssists": "Không hỗ trợ lái",
     "fullRealism": "Chân thực tối đa",
+    "realismBoard": "Bảng xếp hạng độ chân thực",
     "wetLaps": "Vòng đường ướt",
+    "damageLaps": "Bật hư hại",
     "fastestOnBoard": "Nhanh nhất trên bảng này",
     "loading": "Đang tải thành tích trực tuyến…",
     "loadFailed": "Không thể tải thành tích trực tuyến.",

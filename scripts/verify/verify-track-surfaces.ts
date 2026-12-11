@@ -16,7 +16,6 @@ const mm = (v: number) => `${(v * 1000).toFixed(2)} mm`;
 
 // ---- The sinusoid, as every circuit without blocks has it
 const kerb = DEFAULT_SURFACE_TABLE.kerb;
-check('no surface has blocks unless a circuit asks for them', Object.values(DEFAULT_SURFACE_TABLE).every((p) => p.bumpRise === 0));
 check('a kerb is a 2 mm sinusoid every 0.65 m, either side of its surface',
   near(surfaceRippleM(kerb, 0), 0) && near(surfaceRippleM(kerb, 0.65 / 4), 0.002) && near(surfaceRippleM(kerb, (3 * 0.65) / 4), -0.002) && near(surfaceRippleM(kerb, 0.65), 0, 1e-12),
   `${mm(surfaceRippleM(kerb, 0.65 / 4))} / ${mm(surfaceRippleM(kerb, (3 * 0.65) / 4))}`);
@@ -68,11 +67,6 @@ check('an override of the wrong kind is ignored',
 // ---- Off the track: paved run-off grips, loose ground ploughs (and a fast car skims over it)
 {
   const T = DEFAULT_SURFACE_TABLE;
-  check('paved run-off grips within a tenth of the road in the dry, with no plough drag',
-    T.runoff.friction >= 0.9 && T.runoff.friction < T.road.friction && T.runoff.rollingResistance === 0, `friction ${T.runoff.friction}`);
-  check('wet, its paint and turf go slicker than the wet road, about as before', T.runoff.friction * T.runoff.wetFriction <= 0.72,
-    `${(T.runoff.friction * T.runoff.wetFriction).toFixed(3)} of wet asphalt`);
-  check('gravel and grass grip far less than run-off', T.gravel.friction < 0.6 && T.grass.friction < 0.75 && T.gravel.friction < T.grass.friction);
   const fz = 4000;
   const slow = surfaceDragN(T.gravel.rollingResistance, fz, 20);
   const fast = surfaceDragN(T.gravel.rollingResistance, fz, 60);

@@ -23,6 +23,8 @@ export interface SelectProps<T extends string> extends ControlA11yProps {
   /** Shown when the value matches no option */
   placeholder?: string;
   forceCursor?: boolean;
+  /** Compact inline pill for dense toolbars (keeps auto width and compact height on phones/touch) */
+  compact?: boolean;
   /** Width of the trigger (default 12 rem) */
   className?: string;
 }
@@ -50,6 +52,7 @@ export function Select<T extends string>({
   onChange,
   placeholder,
   forceCursor,
+  compact = false,
   className,
   ...a11yProps
 }: SelectProps<T>) {
@@ -156,9 +159,9 @@ export function Select<T extends string>({
           }
         }}
         className={cx(
-          "group inline-flex h-10 w-48 max-w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-full pe-3 ps-4 text-start",
+          "group inline-flex max-w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-full text-start",
+          compact ? "h-8 w-auto pe-2 ps-3" : "h-10 w-48 pe-3 ps-4 pointer-coarse:h-11 phone:w-full",
           "bg-lc-titanium text-lc-chalk inset-ring inset-ring-lc-line hover:bg-lc-line hover:inset-ring-lc-keyline",
-          "pointer-coarse:h-11 phone:w-full",
           open ? "bg-lc-line inset-ring-lc-keyline" : undefined,
           MOTION,
           DISABLED,
@@ -171,7 +174,7 @@ export function Select<T extends string>({
           id={valueId}
           title={valueText}
           className={cx(
-            "min-w-0 truncate text-[14px] font-semibold",
+            compact ? "min-w-0 truncate text-[12px] font-semibold" : "min-w-0 truncate text-[14px] font-semibold",
             // A placeholder under the cursor takes the volt pill's ink, not slate on volt
             current ? undefined : "text-lc-slate group-focus:text-lc-void/70 group-data-cursor:text-lc-void/70",
           )}

@@ -16,6 +16,7 @@ import {
   MAX_BUNDLE_BYTES,
   MAX_STATE_PACKETS_PER_S,
   PROTOCOL_VERSION,
+  sanitizeLobby,
   StateInfoMemory,
   stateInfoJson,
   statePacketsOf,
@@ -175,7 +176,7 @@ const startOf = (trackId: string) => ({
   check('bundle: another version is refused whole', (() => { const d = decodeBundle(older); return !d.ok && d.reason === 'version'; })());
   check('bundle: a cut-off or miscounted one is refused whole', !decodeBundle(short).ok && !decodeBundle(lying).ok && statePacketsOf(short).length === 0);
   check('bundle: a lone packet still reads as one', statePacketsOf(lean[0]).length === 1 && !isBundle(lean[0]) && isBundle(one[0]));
-  check('protocol 5: an older game\'s lone packet is refused (its first byte)', (() => { const b = new Uint8Array(lean[0]).slice(); b[0] = 4; const d = decodeState(b, memory); return !d.ok && d.reason === 'version'; })());
+  check('an older game\'s lone packet is refused (its first byte)', (() => { const b = new Uint8Array(lean[0]).slice(); b[0] = PROTOCOL_VERSION - 1; const d = decodeState(b, memory); return !d.ok && d.reason === 'version'; })());
 }
 
 // 1. Packet validation ------------------------------------------------------------------------------------------------
@@ -619,6 +620,235 @@ let manualChecks: Promise<void> = Promise.resolve();
     check('answered is not yet connected', host.status.state === 'signaling', JSON.stringify(host.status));
     g.RTCSessionDescription = hadDesc;
   })();
+}
+
+// 9. A league's race control: spectators off the grid, race directors only by the host's say ----------------------------
+{
+  const host = new MultiplayerSyncManager();
+  host.hostLocal();
+  const i = internals(host);
+  const drv = connect(host, 'remote_drv');
+  const fan = connect(host, 'remote_fan');
+  const rd = connect(host, 'remote_rd');
+  sendCtl(drv, 'peer_drv', { type: 'hello', name: 'Driver', code: 'DRV', color: '#ff0000', ...VERSIONS });
+  sendCtl(fan, 'peer_fan', { type: 'hello', name: 'Fan', code: 'FAN', color: '#00ff00', ...VERSIONS, watch: true });
+  // A guest's hello can't make it race director (the field isn't even on the wire)
+  sendCtl(rd, 'peer_rd', { type: 'hello', name: 'Steward', code: 'STW', color: '#0000ff', ...VERSIONS, director: true });
+  const inLobby = (id: string) => host.lobby?.players.find((p) => p.peerId === id);
+  check('a spectator joins the lobby marked as one', inLobby('peer_fan')?.spectator === true && inLobby('peer_drv')?.spectator === undefined);
+  check("a guest can't make itself race director", inLobby('peer_rd')?.director === undefined);
+  check('the host is a race director', inLobby(host.localPeerId)?.director === true && host.isDirector);
+  sendCtl(fan, 'peer_fan', { type: 'ready', ready: true });
+  check("a spectator can't be ready", inLobby('peer_fan')?.ready === false);
+  check('the host makes a member race director', host.setDirector('peer_rd', true) && inLobby('peer_rd')?.director === true);
+  sendCtl(rd, 'peer_rd', { type: 'hello', name: 'Steward', code: 'STW', color: '#0000ff', ...VERSIONS });
+  check("a member's hello again keeps the host's say", inLobby('peer_rd')?.director === true);
+  const calls: string[] = [];
+  const flags: string[] = [];
+  host.onDirectorCall = (from, msg) => calls.push(`${from}:${msg.peer}:${msg.action.kind}`);
+  host.onFlagRequest = (from, msg) => flags.push(`${from}:${msg.flag.kind}`);
+  const start = host.startRace();
+  check('a spectator gets no grid slot', start !== null && !start.grid.includes('peer_fan') && start.grid.includes('peer_drv') && start.grid.includes('peer_rd'), start?.grid.join());
+  const id = start?.id ?? '';
+  sendCtl(rd, 'peer_rd', { type: 'director', id, peer: 'peer_drv', action: { kind: 'drive_through' } });
+  sendCtl(rd, 'peer_rd', { type: 'race_flag', id, flag: { kind: 'fcy', limitKmh: 60 } });
+  sendCtl(drv, 'peer_drv', { type: 'director', id, peer: 'peer_rd', action: { kind: 'dq' } });
+  sendCtl(fan, 'peer_fan', { type: 'race_flag', id, flag: { kind: 'red' } });
+  sendCtl(rd, 'peer_rd', { type: 'director', id: 'old-race', peer: 'peer_drv', action: { kind: 'dq' } });
+  check("a race director's call reaches the host; nobody else's, nor one for another race", calls.join() === 'peer_rd:peer_drv:drive_through', calls.join());
+  check("a race director's flag reaches the host; a spectator's doesn't", flags.join() === 'peer_rd:fcy', flags.join());
+  // Not passed on: a call is the host's to make
+  const typesTo = (e: Entry) => e.ctl.sent.map((m) => (typeof m === 'string' ? (JSON.parse(m) as { ctl: { type: string } }).ctl.type : ''));
+  check("a race director's messages aren't relayed to the other guests", !typesTo(drv).includes('director') && !typesTo(fan).includes('race_flag'));
+  host.setDirector('peer_rd', false);
+  sendCtl(rd, 'peer_rd', { type: 'director', id, peer: 'peer_drv', action: { kind: 'warning' } });
+  check('a race director no more is not heard', calls.length === 1);
+  host.setRaceFlag({ id, kind: 'fcy', n: 1, atS: 30, limitKmh: 60 });
+  check("the race's flag goes out in the lobby", host.lobby?.raceFlag?.kind === 'fcy' && host.lobby.raceFlag.limitKmh === 60);
+  const again = host.restartRace();
+  check('a restart starts a new race without the spectator, the flag gone', again !== null && again.id !== id && !again.grid.includes('peer_fan') && host.lobby?.raceFlag === undefined, again?.grid.join());
+  host.setWatching(true);
+  check("a host watching isn't on the next grid", host.watching && inLobby(host.localPeerId)?.spectator === true && host.startRace()?.grid.includes(host.localPeerId) === false);
+  void i;
+}
+
+// 10. A late spectator: the host sends it the race late; a race director watching and the drivers get it live --------
+{
+  let now = 5_000_000;
+  const host = new MultiplayerSyncManager({ clock: () => now });
+  host.hostLocal();
+  const drv = connect(host, 'remote_d2');
+  const fan = connect(host, 'remote_f2');
+  const rd = connect(host, 'remote_r2');
+  sendCtl(drv, 'peer_d2', { type: 'hello', name: 'Driver', code: 'DRV', color: '#ff0000', ...VERSIONS });
+  sendCtl(fan, 'peer_f2', { type: 'hello', name: 'Fan', code: 'FAN', color: '#00ff00', ...VERSIONS, watch: true });
+  sendCtl(rd, 'peer_r2', { type: 'hello', name: 'Steward', code: 'STW', color: '#0000ff', ...VERSIONS, watch: true });
+  host.setDirector('peer_r2', true);
+  host.setLobbySettings({ watchDelayS: 15 });
+  check('the room keeps its spectator delay', host.lobby?.settings.watchDelayS === 15);
+  host.setLobbySettings({ watchDelayS: 7 as 15 });
+  check('a delay the game does not offer is live', host.lobby?.settings.watchDelayS === undefined);
+  host.setLobbySettings({ watchDelayS: 15 });
+  for (const e of [drv, fan, rd]) {
+    e.ctl.sent.length = 0;
+    e.dc.sent.length = 0;
+  }
+  const types = (e: Entry) => e.ctl.sent.map((m) => (typeof m === 'string' ? (JSON.parse(m) as { ctl: { type: string } }).ctl.type : ''));
+  host.startRace();
+  sendState(drv, packet('peer_d2'));
+  hostFrame(host);
+  check('a late spectator gets the start later; a race director watching and the driver at once', !types(fan).includes('start') && types(rd).includes('start') && types(drv).includes('start'), types(fan).join());
+  check("and the cars later; the race director's at once", fan.dc.sent.length === 0 && rd.dc.sent.length > 0, `${fan.dc.sent.length} / ${rd.dc.sent.length}`);
+  sendCtl(fan, 'peer_f2', { type: 'ping', t0: 1 });
+  check('its clock stays live: a pong at once', types(fan).includes('pong'), types(fan).join());
+  now += 14_000;
+  hostFrame(host);
+  check('nothing of the race before its delay is up', !types(fan).includes('start') && fan.dc.sent.length === 0);
+  now += 1_100;
+  hostFrame(host);
+  const fanTypes = types(fan);
+  check('then the race as it was, in order', fanTypes.includes('start') && fan.dc.sent.length > 0 && fanTypes.indexOf('pong') < fanTypes.indexOf('start'), fanTypes.join());
+  sendState(drv, packet('peer_d2'));
+  hostFrame(host);
+  const queued = fan.dc.sent.length;
+  host.setDirector('peer_f2', true);
+  hostFrame(host);
+  check('made race director, it gets the rest at once and goes live', fan.dc.sent.length > queued, `${queued} -> ${fan.dc.sent.length}`);
+}
+
+// 11. Back after a reload: the same driver (its tab's id), still race director, asks for its car; only the host answers -
+{
+  // A tab's session storage, as the browser keeps it across a reload
+  const store = new Map<string, string>();
+  (globalThis as { sessionStorage?: unknown }).sessionStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  };
+  type Keeper = { keepGuestPeerId(): void };
+  const first = new MultiplayerSyncManager();
+  (first as unknown as Keeper).keepGuestPeerId();
+  const reloaded = new MultiplayerSyncManager();
+  const otherTab = reloaded.localPeerId;
+  (reloaded as unknown as Keeper).keepGuestPeerId();
+  check("a guest's reloaded page joins under its tab's id", reloaded.localPeerId === first.localPeerId && otherTab !== first.localPeerId);
+  store.set('lc.roomGuestPeer', 'host');
+  const odd = new MultiplayerSyncManager();
+  const own = odd.localPeerId;
+  (odd as unknown as Keeper).keepGuestPeerId();
+  check('an id in storage that is no peer id is not taken', odd.localPeerId === own);
+  delete (globalThis as { sessionStorage?: unknown }).sessionStorage;
+
+  let now = 7_000_000;
+  const host = new MultiplayerSyncManager({ clock: () => now });
+  host.hostLocal();
+  type HostInternals = { losePeer(e: Entry): void; activeRace: { id: string } | null };
+  const hi = host as unknown as HostInternals;
+  const drv = connect(host, 'remote_d3');
+  const fan = connect(host, 'remote_f3');
+  sendCtl(drv, 'peer_d3', { type: 'hello', name: 'Driver', code: 'DRV', color: '#ff0000', ...VERSIONS });
+  sendCtl(fan, 'peer_f3', { type: 'hello', name: 'Fan', code: 'FAN', color: '#00ff00', ...VERSIONS, watch: true });
+  host.setDirector('peer_d3', true);
+  const start = host.startRace();
+  const id = start?.id ?? '';
+  const inLobby = (pid: string) => host.lobby?.players.find((p) => p.peerId === pid);
+  // Its page reloads: the connection goes
+  hi.losePeer(drv);
+  check('a driver whose connection went leaves the lobby', inLobby('peer_d3') === undefined);
+  const back = connect(host, 'remote_d3b');
+  sendCtl(back, 'peer_d3', { type: 'hello', name: 'Driver', code: 'DRV', color: '#ff0000', ...VERSIONS });
+  check('back under the same id: in the lobby again, still race director', inLobby('peer_d3')?.director === true);
+  const asked: string[] = [];
+  host.onRejoin = (from, msg) => asked.push(`${from}:${msg.id}`);
+  sendCtl(back, 'peer_d3', { type: 'rejoin', id });
+  sendCtl(back, 'peer_d3', { type: 'rejoin', id });
+  check("the host is asked for the car once, not again at once", asked.join() === `peer_d3:${id}`, asked.join());
+  now += 2_100;
+  sendCtl(back, 'peer_d3', { type: 'rejoin', id: 'old-race' });
+  check('nor for another race', asked.length === 1);
+  sendCtl(fan, 'peer_f3', { type: 'rejoin', id });
+  check('a spectator coming in late asks too (for the calls so far)', asked.length === 2 && asked[1] === `peer_f3:${id}`);
+  const typesTo = (e: Entry) => e.ctl.sent.map((m) => (typeof m === 'string' ? (JSON.parse(m) as { ctl: { type: string } }).ctl.type : ''));
+  check("a rejoin isn't passed on to the other guests", !typesTo(fan).includes('rejoin'));
+  host.sendResume('peer_d3', id, { dist: 5000, laps: [60000], best: 60000, pen: 0, serve: [] });
+  const resumeTo = back.ctl.sent.map((m) => (typeof m === 'string' ? (JSON.parse(m) as { ctl: { type: string }; to?: string }) : null)).find((e) => e?.ctl.type === 'resume');
+  check('the answer is addressed to that driver', resumeTo?.to === 'peer_d3');
+  void hi;
+
+  // The guest's side: asks until the host answers, takes the answer from its host alone
+  let gnow = 9_000_000;
+  const guest = new MultiplayerSyncManager({ clock: () => gnow });
+  const gi = guest as unknown as Internals & { activeRace: unknown };
+  gi.becomeGuest();
+  const link = connect(guest, 'remote_host3');
+  gi.hostId = 'peer_host3';
+  gi.activeRace = { ...startOf('spa'), id: 'race-r', grid: ['peer_host3', guest.localPeerId] };
+  const resumes: unknown[] = [];
+  guest.onRaceResume = (msg) => resumes.push(msg);
+  guest.requestRejoin('race-r', true);
+  const rejoins = () => typesTo(link).filter((t) => t === 'rejoin').length;
+  check('a reloaded guest asks its host for its car', rejoins() === 1);
+  gnow += 3_100;
+  guest.update(gnow, null);
+  check('and again while no answer comes', rejoins() === 2, String(rejoins()));
+  sendCtl(link, 'peer_evil', { type: 'resume', id: 'race-r', car: { dist: 99999, laps: [], best: null, pen: 0, serve: [] } });
+  check("an answer from anyone but its host is ignored", resumes.length === 0);
+  sendCtl(link, 'peer_host3', { type: 'resume', id: 'race-r', car: { dist: 5000, laps: [60000], best: 60000, pen: 0, serve: [] } });
+  sendCtl(link, 'peer_host3', { type: 'resume', id: 'race-r', car: { dist: 1, laps: [], best: null, pen: 0, serve: [] } });
+  check("its host's answer is taken, once", resumes.length === 1);
+  gnow += 3_100;
+  guest.update(gnow, null);
+  check('then it stops asking', rejoins() === 2);
+}
+
+// 12. A league's entry list: car numbers and teams only by the host's say, one number a car, kept for the next night ----
+{
+  const kept = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => kept.get(k) ?? null,
+    setItem: (k: string, v: string) => void kept.set(k, v),
+    removeItem: (k: string) => void kept.delete(k),
+  };
+  const host = new MultiplayerSyncManager();
+  host.hostLocal();
+  const ann = connect(host, 'remote_ann');
+  const bob = connect(host, 'remote_bob');
+  const fan = connect(host, 'remote_efan');
+  sendCtl(ann, 'peer_ann', { type: 'hello', name: 'Ann Lee', code: 'ANN', color: '#ff0000', ...VERSIONS, number: '1', team: 'Mine' });
+  sendCtl(bob, 'peer_bob', { type: 'hello', name: 'Bob', code: 'BOB', color: '#00ff00', ...VERSIONS });
+  sendCtl(fan, 'peer_efan', { type: 'hello', name: 'Fan', code: 'FAN', color: '#0000ff', ...VERSIONS, watch: true });
+  const row = (id: string) => host.lobby?.players.find((p) => p.peerId === id);
+  check("a guest can't give itself a number or a team", row('peer_ann')?.number === undefined && row('peer_ann')?.team === undefined);
+  check('the host gives a driver a number and a team', host.setEntry('peer_ann', { number: '07', team: 'Blue Kite' }) === 'ok' && row('peer_ann')?.number === '07' && row('peer_ann')?.team === 'Blue Kite');
+  check("another driver can't have the same number", host.setEntry('peer_bob', { number: '07' }) === 'taken' && row('peer_bob')?.number === undefined);
+  check("7 isn't 07", host.setEntry('peer_bob', { number: '7', team: 'Blue Kite' }) === 'ok' && row('peer_bob')?.number === '7');
+  check('a bad number is left out', host.setEntry(host.localPeerId, { number: '1234', team: 'Host Racing' }) === 'ok' && row(host.localPeerId)?.number === undefined && row(host.localPeerId)?.team === 'Host Racing');
+  check("a guest can't set entries", new MultiplayerSyncManager().setEntry('peer_ann', { number: '9' }) === 'none');
+  sendCtl(ann, 'peer_ann', { type: 'hello', name: 'Ann Lee', code: 'ANN', color: '#ff0000', ...VERSIONS });
+  check("a driver's hello again keeps their entry", row('peer_ann')?.number === '07');
+  const lobbyOut = (e: Entry) =>
+    e.ctl.sent
+      .map((m) => (typeof m === 'string' ? (JSON.parse(m) as { ctl: { type: string; lobby?: LobbyState } }).ctl : null))
+      .filter((c) => c?.type === 'lobby')
+      .pop()?.lobby;
+  check('the entry list goes out to everyone in the lobby', lobbyOut(fan)?.players.find((p) => p.peerId === 'peer_ann')?.number === '07');
+  // The next race night: a new room on the same machine, the driver's name typed another way
+  const nextNight = new MultiplayerSyncManager();
+  nextNight.hostLocal();
+  const again = connect(nextNight, 'remote_ann2');
+  sendCtl(again, 'peer_ann2', { type: 'hello', name: '  ann   LEE ', code: 'ANN', color: '#ff0000', ...VERSIONS });
+  const back = nextNight.lobby?.players.find((p) => p.peerId === 'peer_ann2');
+  check("the next night's room knows the driver's number and team", back?.number === '07' && back.team === 'Blue Kite');
+  check('clearing an entry takes it off', nextNight.setEntry('peer_ann2', {}) === 'ok' && nextNight.lobby?.players.find((p) => p.peerId === 'peer_ann2')?.number === undefined);
+  // A guest reading a lobby: a number that isn't one, a team with markup, both dropped or cleaned
+  const read = sanitizeLobby({
+    hostId: 'peer_h',
+    settings: { trackId: 'spielberg', laps: 3, collisions: 'on', carClass: 'any' },
+    players: [{ peerId: 'peer_x', name: 'X', code: 'XXX', color: '#ffffff', ready: true, isHost: true, number: '12a', team: '<b>Red</b>\u0007 Team' }],
+    race: null,
+  });
+  check('a lobby with a bad number or a marked-up team is cleaned', read?.players[0].number === undefined && read?.players[0].team === 'bRed/b Team', JSON.stringify(read?.players[0]));
+  delete (globalThis as { localStorage?: unknown }).localStorage;
 }
 
 void manualChecks.then(() => {

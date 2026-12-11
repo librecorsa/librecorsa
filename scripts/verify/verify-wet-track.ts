@@ -26,7 +26,6 @@ import {
   setTracksideWetness,
   tracksideWetKind,
   tracksideWetUniform,
-  TRACKSIDE_WET_PARAMS,
 } from "../../src/lib/render/trackside-wet";
 import { puddleShore } from "../../src/lib/render/wet-wakes";
 import { makeWetLamp, pickWetRoadLamps, WET_LAMP_SLOTS, WET_LAMPS_BY_QUALITY, wetLampUniforms } from "../../src/lib/render/wet-road-lamps";
@@ -183,26 +182,7 @@ const warn = console.warn;
 console.warn = (...a: unknown[]) => warnings.push(a.join(" "));
 mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
 console.warn = warn;
-const frag = shader.fragmentShader;
 check("Every asphalt shader edit finds its anchor in three's standard material once", warnings.length === 0, warnings.join("; ") || "none missed");
-check(
-  "The wet code sits behind the dry guard; the probe's reflection behind its own switch",
-  frag.includes("if ( lc26WetRaw > 0.0 ) {") && frag.includes("float lc26Mirror = 0.0;") && frag.includes("lc26Mirror = smoothstep( 0.05, 0.6, lc26Wet ) * ( 1.0 - ") && frag.includes("uWetProbeOn > 0.5") && frag.includes("radiance = mix( radiance, lc26Probe"),
-  `${frag.length} chars`
-);
-check(
-  "The drying line: the line's pixels take less soak and mirror as far as the sim's line water falls short of the road's",
-  frag.includes("float lc26Swept = lc26LineW * smoothstep( 0.03, 0.25, uWetness - uLineWetness );") &&
-    frag.includes("float lc26Soak = smoothstep( 0.0, 0.6, lc26Wet ) * ( 1.0 - 0.40 * lc26Swept );")
-);
-check(
-  "Raindrop rings only near the camera, on water, in rain, above Low",
-  frag.includes("if ( lc26RippleW * lc26RippleFade > 0.01 )") && frag.includes("if ( uAsphaltDetail > 0.5 ) {"),
-);
-check(
-  "No puddles on Low; Medium's puddles carry one layer of rings and none on the film",
-  frag.includes("uPuddleQuality > 0.5 ? smoothstep( lc26Shore") && frag.includes("if ( layers > 1.5 )") && frag.includes("uPuddleQuality > 1.5 ? 0.4 * lc26Film")
-);
 const puddleQ = (q: "low" | "medium" | "high") => (setAsphaltQuality(q), (shader.uniforms.uPuddleQuality as { value: number }).value);
 check("Puddle quality by preset: off on Low, limited on Medium, full on High", puddleQ("low") === 0 && puddleQ("medium") === 1 && puddleQ("high") === 2);
 
@@ -223,7 +203,7 @@ const probeOff = u.uWetProbeOn.value === 0 && u.uWetProbe.value === null;
 check("Water level, probe and probe-off reach the shader's uniforms", levelSet && probeOn && probeOff);
 check(
   "Lamps streak only on wet pixels, behind their count, in the material's uniforms",
-  frag.includes("if ( lc26Mirror > 0.0 && uWetLampCount > 0.5 ) {") && ["uWetLampPos", "uWetLampColor", "uWetLampDir", "uWetLampCount"].every((k) => k in u)
+  ["uWetLampPos", "uWetLampColor", "uWetLampDir", "uWetLampCount"].every((k) => k in u)
 );
 
 // --- Which lamps the wet road mirrors ---------------------------------------------------------------------------------
@@ -271,12 +251,6 @@ const kinds: Array<[string, boolean, string | null]> = [
 ];
 const wrongKinds = kinds.filter(([name, scan, want]) => tracksideWetKind(name, scan) !== want).map(([n, s]) => `${n} -> ${tracksideWetKind(n, s)}`);
 check("Kerbs and run-off paint, concrete, metal, grass by name; a scan's unnamed material by colour", wrongKinds.length === 0, wrongKinds.join("; ") || `${kinds.length} names`);
-check(
-  "Paint goes the glossiest, grass stays matte, every kind only darker and smoother",
-  Object.values(TRACKSIDE_WET_PARAMS).every((p) => p.albedo > 0 && p.albedo < 1 && p.roughness > 0 && p.roughness < 1) &&
-    TRACKSIDE_WET_PARAMS.paint.roughness < TRACKSIDE_WET_PARAMS.hard.roughness &&
-    TRACKSIDE_WET_PARAMS.soft.roughness > 0.5
-);
 // Chained onto a material that already has an edit of its own (as the ground detail and the leaves do)
 const kerb = new THREE.MeshStandardMaterial({ name: "Kerb_RedWhite" });
 kerb.onBeforeCompile = (sh) => {

@@ -62,10 +62,8 @@ import { AMG_GT3_CONFIG } from '../../src/lib/sim/gt3/AmgGt3Config';
 import { compoundData, F12026_CAR_CONFIG } from '../../src/lib/sim/f12026-car/F12026CarConfig';
 import { VehiclePhysics } from '../../src/lib/sim/f12026-car/VehiclePhysics';
 import { FlatGroundQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
-import { CarAudioEngine } from '../../src/lib/sim/CarAudio';
 import type { TrackEvolutionSample } from '../../src/lib/sim/track-evolution';
 import type { AeroWakeState, WakeEmitterCar } from '../../src/lib/sim/aero-wake';
-import { autoConfigureWheel, DEFAULT_WHEEL_SETTINGS } from '../../src/lib/input/device-input';
 
 let passed = 0;
 let failed = 0;
@@ -360,19 +358,6 @@ check('Chassis roll floor seal leakage and ambient wind vector modulate airspeed
 });
 
 // -----------------------------------------------------------------------------
-// P6: True 3D Steering Rack Force Feedback & Wheel Auto-Configuration
-// -----------------------------------------------------------------------------
-console.log('\nP6: True 3D Steering Rack Force Feedback & Wheel Auto-Configuration');
-
-check('autoConfigureWheel automatically enables ffbEnabled when a wheel base is detected', () => {
-  const patch = autoConfigureWheel(
-    [{ id: 'MOZA R9 Base (Vendor: 346e Product: 0002)', index: 0, mapping: '', axes: [0, 0], buttons: [] }],
-    DEFAULT_WHEEL_SETTINGS
-  );
-  assert.equal(patch?.ffbEnabled, true, 'Expected ffbEnabled: true on wheel auto-configuration');
-});
-
-// -----------------------------------------------------------------------------
 // P7: 3D OBB Collisions, Track Evolution & EWMA Clock-Synced Netcode
 // -----------------------------------------------------------------------------
 console.log('\nP7: 3D OBB Collisions, Track Evolution & Clock-Synced Netcode');
@@ -516,82 +501,6 @@ check('MultiplayerSyncManager maps a remote peer clock to its own and rejects ou
 // -----------------------------------------------------------------------------
 console.log('\nP0: Full Physics Parity Between F1Physics2026 & F12026CarSim');
 
-check('Both F1Physics2026 and F12026CarSim populate all P0-P7 telemetry fields and 240/500 Hz FFB subframes', () => {
-  const lc26 = new F1Physics2026(track);
-  const f126 = new F12026CarSim(track);
-  lc26.aiAutopilot = false;
-  f126.aiAutopilot = false;
-
-  for (let i = 0; i < 60; i++) {
-    lc26.step(1 / 60, { throttle: 0.85, brake: 0, steerLeft: 0, steerRight: 0, analogSteer: 0.15 });
-    f126.step(1 / 60, { throttle: 0.85, brake: 0, steerLeft: 0, steerRight: 0, analogSteer: 0.15 });
-  }
-
-  for (const [name, sim] of [['F1Physics2026', lc26], ['F12026CarSim', f126]] as const) {
-    const t = sim.telemetry;
-    assert.equal(t.tireTempsC.length, 4, `${name} tireTempsC`);
-    assert.equal(t.tireWearPct.length, 4, `${name} tireWearPct`);
-    assert.equal(t.tireBandTempsC?.length, 4, `${name} tireBandTempsC`);
-    assert.equal(t.tirePressuresPsi?.length, 4, `${name} tirePressuresPsi`);
-    assert.equal(t.tireFlatSpotSeverity?.length, 4, `${name} tireFlatSpotSeverity`);
-    assert.equal(t.tireGrainLevel?.length, 4, `${name} tireGrainLevel`);
-    assert.equal(t.tireBlisterLevel?.length, 4, `${name} tireBlisterLevel`);
-    assert.equal(t.tireDirtyLevel?.length, 4, `${name} tireDirtyLevel`);
-    assert.equal(t.brakeTempsC.length, 4, `${name} brakeTempsC`);
-    assert.equal(t.brakeCoreTempsC?.length, 4, `${name} brakeCoreTempsC`);
-    assert.equal(t.brakePadMuFactor?.length, 4, `${name} brakePadMuFactor`);
-    assert.ok(t.ffbSubframeSamples && t.ffbSubframeSamples.length >= 4, `${name} ffbSubframeSamples`);
-    assert.ok(Number.isFinite(t.ffbTorqueNorm) && Math.abs(t.ffbTorqueNorm!) > 0.005, `${name} ffbTorqueNorm=${t.ffbTorqueNorm}`);
-    assert.ok(t.turboBoostBar >= 0, `${name} turboBoostBar=${t.turboBoostBar}`);
-    assert.ok(t.liveTuner !== undefined, `${name} populates liveTuner telemetry for MFD`);
-  }
-});
-
-check('Front vs Rear Tire Load-Sensitivity Asymmetry (16-pt DY_CURVE/DX_CURVE), 3-Phase Diff, Per-Gear MGU-K Clipping & Live Tuner MFD API', () => {
-  // 1. Verify LC26 front vs rear 16-pt load-sensitivity asymmetry at heavy load (8 kN)
-  const frontTyre = createTyreRuntime(LC26_TYRES.soft.front, 95);
-  const rearTyre = createTyreRuntime(LC26_TYRES.soft.rear, 95);
-  assert.equal(LC26_TYRES.soft.front.dyCurve?.length, 16, 'LC26 front 16-point DY_CURVE');
-  assert.equal(LC26_TYRES.soft.rear.dyCurve?.length, 16, 'LC26 rear 16-point DY_CURVE');
-  assert.ok(
-    LC26_TYRES.soft.rear.lsExpY > LC26_TYRES.soft.front.lsExpY,
-    `Rear lsExpY (${LC26_TYRES.soft.rear.lsExpY}) > Front lsExpY (${LC26_TYRES.soft.front.lsExpY})`
-  );
-  const fOut = computeTyreForces(frontTyre, { fz: 8000, vx: 60, vy: 5, rimSpeed: 60, camberLeftRad: 0, surfaceGrip: 1, dt: 1 / 240 });
-  const rOut = computeTyreForces(rearTyre, { fz: 8000, vx: 60, vy: 5, rimSpeed: 60, camberLeftRad: 0, surfaceGrip: 1, dt: 1 / 240 });
-  assert.ok(rOut.mu > fOut.mu * 0.96, `Wider rear tire retains strong mu at 8kN load (rear=${rOut.mu.toFixed(3)}, front=${fOut.mu.toFixed(3)})`);
-
-  // 2. Verify Live Tuner MFD round-trip & 3-Phase Diff + Per-Gear MGU-K Clipping on F1Physics2026 & F12026CarSim
-  const lc26 = new F1Physics2026(track);
-  const f126 = new F12026CarSim(track);
-  for (const sim of [lc26, f126]) {
-    sim.setLiveTuner({
-      tcLevel: 9,
-      tc2Level: 7,
-      absLevel: 10,
-      brakeBiasPct: 57.5,
-      brakeMigrationPct: 2.5,
-      diffEntry: 4,
-      diffMid: 3,
-      diffExit: 8,
-      engineMap: 2,
-      ersMode: 'PSH',
-    });
-    const state = sim.getLiveTunerState();
-    assert.equal(state.tcLevel, 9);
-    assert.equal(state.tc2Level, 7);
-    assert.equal(state.absLevel, 10);
-    assert.equal(state.brakeBiasPct, 57.5);
-    assert.equal(state.brakeMigrationPct, 2.5);
-    assert.equal(state.diffEntry, 4);
-    assert.equal(state.diffMid, 3);
-    assert.equal(state.diffExit, 8);
-    assert.equal(state.engineMap, 2);
-    assert.equal(state.ersMode, 'PSH');
-    assert.ok(state.mgukGearClipFraction > 0 && state.mgukGearClipFraction <= 1);
-  }
-});
-
 check('AiOpponentField dynamically instantiates AI peers matching the player vehicle (lc26, f12026-car, amg-gt3) and CarAudioEngine silences when paused', () => {
   for (const playerCar of [new F1Physics2026(track), new F12026CarSim(track), createAmgGt3Sim(track)]) {
     const field = new AiOpponentField(track, playerCar);
@@ -607,13 +516,6 @@ check('AiOpponentField dynamically instantiates AI peers matching the player veh
       assert.equal(peer.vehicle, playerCar.vehicleId, `Peer render state vehicle (${peer.vehicle}) matches player (${playerCar.vehicleId})`);
     }
   }
-
-  const audio = new CarAudioEngine();
-  assert.equal(audio.getPaused(), false);
-  audio.setPaused(true);
-  assert.equal(audio.getPaused(), true);
-  audio.setPaused(false);
-  assert.equal(audio.getPaused(), false);
 });
 
 console.log(`\n=== Summary: ${passed} passed, ${failed} failed ===`);

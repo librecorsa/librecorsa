@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslations } from "use-intl/react";
 import { useHudModeRef } from "./hud-mode";
 import { tokenColor } from "@/components/ui/token-color";
@@ -17,7 +17,7 @@ const PEDAL_H = 40;
 /** Ring buffer capacity: 30 changes/s over the window with headroom */
 const CAPACITY = 512;
 
-interface InputSample {
+export interface InputSample {
   throttle: number;
   brake: number;
   /** Road-wheel angle over the lock, −1..1 */
@@ -51,6 +51,11 @@ interface InputTraceProps {
   steerLockDeg?: number;
   /** Omit the built-in glass container when embedded directly inside a third-party panel */
   frameless?: boolean;
+  /**
+   * Filled with the trace's own recorder: a layout whose numbers are kept without React (hot-hud.tsx) hands it a
+   * sample on every commit instead of rendering this component to pass one in.
+   */
+  feed?: React.RefObject<((sample: InputSample) => void) | null>;
 }
 
 /**
@@ -58,7 +63,7 @@ interface InputTraceProps {
  * the player asked for where the car gave something else: the pedal under TC or ABS, and the steering input against
  * the road-wheel angle (a held key against the angle the steering assist holds the tyres at).
  */
-export const InputTrace: React.FC<InputTraceProps> = ({ sample, seconds = 5, width = WIDTH, aside, steerLockDeg, frameless = false }) => {
+export const InputTrace: React.FC<InputTraceProps> = ({ sample, seconds = 5, width = WIDTH, aside, steerLockDeg, frameless = false, feed }) => {
   const skin = useHudSkin();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ringRef = useRef<Ring>({ buf: new Array<Point | undefined>(CAPACITY), head: 0, count: 0 });
@@ -68,12 +73,23 @@ export const InputTrace: React.FC<InputTraceProps> = ({ sample, seconds = 5, wid
   const hudModeRef = useHudModeRef();
 
   // Record a point whenever an input changes; between changes the trace holds the last value
-  useEffect(() => {
+  const record = useCallback((s: InputSample) => {
     const ring = ringRef.current;
-    ring.buf[ring.head] = { t: performance.now(), throttle, brake, steering, steerInput, throttleOut, brakeOut, ffbClip };
+    ring.buf[ring.head] = { t: performance.now(), ...s };
     ring.head = (ring.head + 1) % CAPACITY;
     ring.count = Math.min(CAPACITY, ring.count + 1);
-  }, [throttle, brake, steering, steerInput, throttleOut, brakeOut, ffbClip]);
+  }, []);
+  useEffect(() => {
+    record({ throttle, brake, steering, steerInput, throttleOut, brakeOut, ffbClip });
+  }, [record, throttle, brake, steering, steerInput, throttleOut, brakeOut, ffbClip]);
+  // A layout that keeps its numbers without React feeds the trace itself, commit by commit
+  useEffect(() => {
+    if (!feed) return;
+    feed.current = record;
+    return () => {
+      if (feed.current === record) feed.current = null;
+    };
+  }, [feed, record]);
 
   // Redraw every frame while mounted
   useEffect(() => {

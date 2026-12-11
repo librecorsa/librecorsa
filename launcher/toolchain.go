@@ -160,12 +160,6 @@ func httpsClient(timeout time.Duration) *http.Client {
 	}
 }
 
-// defaultToolchainDir is the per-user folder the toolchain is downloaded into, beside the browser profile
-func defaultToolchainDir() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(profileRoot(runtime.GOOS, home), "LibreCorsa", "toolchain")
-}
-
 func (t *toolchain) componentDir(p pinnedFile) string {
 	return filepath.Join(t.dir, p.Name+"-"+p.Version)
 }

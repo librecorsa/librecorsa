@@ -26,7 +26,7 @@ export const CUTOFF_SOFT_OVER = 0.35;
 /** The hot band's depth under the cut-off and the foreground's fall-off (deg, power) */
 export const HOT_BAND_DEG = 0.8;
 export const FALLOFF_DEG = 3;
-export const FALLOFF_POWER = 1.6;
+export const FALLOFF_POWER = 2.6;
 /** The hot spot's width and its lean to the kerb side, the wide spread and how it widens downwards (deg) */
 export const HOT_WIDTH_DEG = 9;
 export const HOT_LEAN_DEG = 1.5;
@@ -62,7 +62,7 @@ const bell = (x: number) => 1 / (1 + x * x * (1 + 0.5 * x * x));
 /**
  * The low beam for the other cars' merged beams (opponent-beams.ts), which every circuit pixel loops over: the same
  * cut-off, hot band and spread as `lowBeam` with the transcendentals swapped out (`bell` for the Gaussians, a square for
- * the fall-off's 1.6 power) and no stray light above the cut-off. Within ~0.1 of `lowBeam` where the road is lit
+ * the fall-off's power) and no stray light above the cut-off. Within ~0.1 of `lowBeam` where the road is lit
  */
 export function lowBeamLite(h: number, v: number): number {
   const cut = CUTOFF_DEG + Math.min(Math.max((h - CUTOFF_STEP_FROM_DEG) * CUTOFF_STEP_SLOPE, 0), CUTOFF_STEP_DEG);

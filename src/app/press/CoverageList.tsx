@@ -117,7 +117,7 @@ export function CoverageList({ items }: { items: CoverageItem[] }) {
         </ul>
       ) : (
         <p className="lc-body m-0 text-[16px]">
-          Nothing like that yet.{" "}
+          No matching coverage.{" "}
           <button
             type="button"
             onClick={() => {
@@ -126,7 +126,7 @@ export function CoverageList({ items }: { items: CoverageItem[] }) {
             }}
             className="inline-flex cursor-pointer items-center font-medium text-lc-chalk underline decoration-lc-keyline underline-offset-4 hover:decoration-lc-chalk pointer-coarse:min-h-11"
           >
-            Show everything
+            Show all
           </button>
         </p>
       )}

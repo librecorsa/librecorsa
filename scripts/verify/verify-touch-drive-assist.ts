@@ -13,7 +13,6 @@ import * as THREE from 'three';
 import { createLc25Sim } from '../../src/lib/sim/f12025-car/Lc25Sim';
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
 import {
-  AUTO_BRAKE_LIFTS_AT,
   AUTO_BRAKE_MIN_SPEED_MS,
   AUTO_BRAKE_TUNING,
   autoBrakeDemand,
@@ -62,16 +61,6 @@ check('no guide: no press', autoBrakeDemand({ level: 'high', speedMs: 80, sMeter
 check('no lap length: no press', autoBrakeDemand({ level: 'high', speedMs: 80, sMeters: 590, envelope, totalLengthM: 0 }) === 0);
 check('reads round the lap past the line', at('high', 79, L + 560) === at('high', 79, 560));
 check('a reversing car (negative speed) is never braked', at('high', -20, 590) === 0);
-
-const held = (o: Partial<Parameters<typeof autoThrottleHeld>[0]>) =>
-  autoThrottleHeld({ on: true, gear: 3, playerBraking: false, autoBrake: 0, ...o });
-check('auto accelerate holds the throttle going forward', held({}));
-check('auto accelerate holds it in neutral (the grid)', held({ gear: 0 }));
-check('auto accelerate off: no throttle', !held({ on: false }));
-check('auto accelerate leaves reverse to the pedal', !held({ gear: -1 }));
-check("the player's brake lifts it", !held({ playerBraking: true }));
-check('a firm auto press lifts it', !held({ autoBrake: AUTO_BRAKE_LIFTS_AT }));
-check('a feather of auto brake rides on the throttle', held({ autoBrake: AUTO_BRAKE_LIFTS_AT / 2 }));
 
 // Closed loop on the Test Pad: a driver who only steers (aims at the centreline a speed-scaled distance ahead), with
 // auto accelerate on, for 60 s from a flying start

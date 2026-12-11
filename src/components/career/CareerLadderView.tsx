@@ -16,10 +16,11 @@ import {
   type CareerRun,
   type SeasonRecord,
 } from "@/lib/career/career-state";
-import { Button, Card, IconButton, MediaTile, cx } from "@/components/ui";
+import { Button, Card, IconButton, MediaTile } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/icons";
 import { uiZoomOf } from "@/components/ui/styles";
+import { useBackHandler } from "@/components/menu/useFocusNav";
 import { SeriesCarThumb, carTitle, seriesName } from "./career-ui";
 import { SeasonArchiveModal, SeriesDetailContent, SeriesDetailModal } from "./CareerModals";
 
@@ -147,7 +148,7 @@ export const CareerLadderView: React.FC<{
   }, [run.season, tx, format]);
 
   // Taken & open transitions along `series.next`
-  const { takenEdges, openEdges } = useMemo(() => {
+  const { takenEdges, openEdges, walkedEdges } = useMemo(() => {
     const taken = new Set<string>();
     const open = new Set<string>();
     const promotedSeq = run.history.filter((h) => h.promoted).map((h) => h.seriesId);
@@ -160,16 +161,26 @@ export const CareerLadderView: React.FC<{
       }
     }
     // Open choices from the last promoted series (both between seasons and during pre-season switching)
+    // A choice past a step this build cannot race (promotionChoices walked on to it) gets an edge of its own
+    const walked: { from: string; to: string }[] = [];
     const lastPromotedId = promotedSeq[promotedSeq.length - 1];
     if (lastPromotedId && (!run.season || !run.season.started)) {
       const lastSeries = seriesById(lastPromotedId);
       for (const choiceId of run.choices) {
-        if (lastSeries?.next.includes(choiceId)) {
-          open.add(`${lastPromotedId}->${choiceId}`);
-        }
+        open.add(`${lastPromotedId}->${choiceId}`);
+        if (lastSeries && !lastSeries.next.includes(choiceId)) walked.push({ from: lastPromotedId, to: choiceId });
       }
     }
-    return { takenEdges: taken, openEdges: open };
+    // And a season raced after such a step, the same way
+    for (let i = 0; i < fullPath.length - 1; i++) {
+      const from = seriesById(fullPath[i]);
+      const toId = fullPath[i + 1];
+      if (from && from.id !== toId && !from.next.includes(toId) && seriesById(toId)?.discipline === from.discipline) {
+        taken.add(`${from.id}->${toId}`);
+        walked.push({ from: from.id, to: toId });
+      }
+    }
+    return { takenEdges: taken, openEdges: open, walkedEdges: walked };
   }, [run.history, run.season, run.choices]);
 
   const measureEdges = useCallback(() => {
@@ -193,30 +204,31 @@ export const CareerLadderView: React.FC<{
     });
 
     const computed: ConnectorEdge[] = [];
-    for (const from of allSeries) {
-      const a = boxes.get(from.id);
-      if (!a) continue;
-      from.next.forEach((toId) => {
-        const to = seriesById(toId);
-        const b = boxes.get(toId);
-        if (!to || !b) return;
-        const ltr = b.left >= a.right - 2;
-        const x1 = ltr ? a.right : a.left;
-        const x2 = ltr ? b.left : b.right;
-        const y1 = a.cy;
-        const y2 = b.cy;
-        const key = `${from.id}->${toId}`;
-        const state: ConnectorEdge["state"] = takenEdges.has(key)
-          ? "taken"
-          : openEdges.has(key)
-            ? "open"
-            : "locked";
-        const d =
-          to.tier > from.tier + 1
-            ? skipTierPath(x1, y1, x2, y2, maxBottom + 16)
-            : elbowPath(x1, y1, x2, y2, (x1 + x2) / 2);
-        computed.push({ key, d, endX: x2, endY: y2, state });
-      });
+    const links = allSeries.flatMap((from) => from.next.map((toId) => ({ from: from.id, to: toId })));
+    for (const w of walkedEdges) if (!links.some((l) => l.from === w.from && l.to === w.to)) links.push(w);
+    for (const link of links) {
+      const from = seriesById(link.from);
+      const a = boxes.get(link.from);
+      const toId = link.to;
+      const to = seriesById(toId);
+      const b = boxes.get(toId);
+      if (!from || !a || !to || !b) continue;
+      const ltr = b.left >= a.right - 2;
+      const x1 = ltr ? a.right : a.left;
+      const x2 = ltr ? b.left : b.right;
+      const y1 = a.cy;
+      const y2 = b.cy;
+      const key = `${from.id}->${toId}`;
+      const state: ConnectorEdge["state"] = takenEdges.has(key)
+        ? "taken"
+        : openEdges.has(key)
+          ? "open"
+          : "locked";
+      const d =
+        to.tier > from.tier + 1
+          ? skipTierPath(x1, y1, x2, y2, maxBottom + 16)
+          : elbowPath(x1, y1, x2, y2, (x1 + x2) / 2);
+      computed.push({ key, d, endX: x2, endY: y2, state });
     }
 
     // Draw locked first, open second, taken on top
@@ -224,7 +236,7 @@ export const CareerLadderView: React.FC<{
     computed.sort((x, y) => order[x.state] - order[y.state]);
     setEdges(computed);
     setGraphSize({ w: graphEl.scrollWidth, h: Math.max(graphEl.scrollHeight, maxBottom + 28) });
-  }, [allSeries, takenEdges, openEdges]);
+  }, [allSeries, takenEdges, openEdges, walkedEdges]);
 
   useLayoutEffect(() => {
     measureEdges();
@@ -248,6 +260,13 @@ export const CareerLadderView: React.FC<{
     scroller.scrollLeft = targetLeft;
   }, [run.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A pad's Back closes the docked drawer first too (its Back goes through the focus navigation, not a key)
+  useBackHandler(() => {
+    if (!inspecting || !isLarge || archiveView) return false;
+    setInspecting(null);
+    return true;
+  });
+
   // Escape closes the docked drawer on desktop before CareerScreen handles Back
   useEffect(() => {
     if (!inspecting || !isLarge || archiveView) return;
@@ -270,6 +289,7 @@ export const CareerLadderView: React.FC<{
 
   const canChooseInspecting = Boolean(
     inspecting &&
+      seriesAvailable(inspecting, content) &&
       (!run.season || !run.season.started) &&
       run.choices.includes(inspecting.id) &&
       run.season?.seriesId !== inspecting.id,
@@ -352,8 +372,9 @@ export const CareerLadderView: React.FC<{
                   {list.map((series) => {
                     const doneRec = promotedRecord.get(series.id);
                     const isCurrent = run.season?.seriesId === series.id;
-                    const isOpen = (!run.season || !run.season.started) && run.choices.includes(series.id) && !isCurrent;
                     const available = seriesAvailable(series, content);
+                    // A series this build cannot race is shown (its place on the ladder) but never opened to choose
+                    const isOpen = available && (!run.season || !run.season.started) && run.choices.includes(series.id) && !isCurrent;
                     const isLocked = !isCurrent && !isOpen && !doneRec;
                     const isSelected = inspecting?.id === series.id;
 
@@ -363,12 +384,12 @@ export const CareerLadderView: React.FC<{
                       ? run.season!.settings.car
                       : doneRec
                         ? doneRec.car
-                        : (sc.cars[0] ?? series.cars[0]);
+                        : sc.cars[0];
 
                     let overlay: React.ReactNode;
                     if (isCurrent) {
                       overlay = (
-                        <Badge tone="info" variant="solid" size="sm" dot="live">
+                        <Badge tone="info" variant="solid" size="sm">
                           {tx("ladderCurrent")}
                         </Badge>
                       );
@@ -384,17 +405,23 @@ export const CareerLadderView: React.FC<{
                           {tx("ladderOpen")}
                         </Badge>
                       );
+                    } else if (!available) {
+                      overlay = (
+                        <Badge tone="neutral" variant="solid" size="sm" icon="time">
+                          {tx("notInThisVersion")}
+                        </Badge>
+                      );
                     } else {
                       overlay = (
                         <Badge tone="neutral" variant="solid" size="sm" icon="locked">
-                          {available ? tx("ladderLocked") : tx("ladderUnavailable")}
+                          {tx("ladderLocked")}
                         </Badge>
                       );
                     }
 
                     const metaParts = [
                       series.region ? tx(`region.${series.region}`) : null,
-                      carTitle(carId),
+                      carId ? carTitle(carId) : null,
                     ].filter(Boolean);
 
                     return (
@@ -402,10 +429,10 @@ export const CareerLadderView: React.FC<{
                         <MediaTile
                           chosen={isCurrent || isSelected}
                           navDefault={isCurrent || isOpen}
-                          className={isLocked ? "opacity-65" : undefined}
+                          className={!available && !doneRec && !isCurrent ? "opacity-50 [&_img]:grayscale" : isLocked ? "opacity-65" : undefined}
                           media={<SeriesCarThumb carId={carId} />}
                           title={tx(`series.${series.family}`)}
-                          meta={metaParts.join(" · ")}
+                          meta={!available && !doneRec && !isCurrent ? tx("ladderCarsToCome") : metaParts.join(" · ")}
                           overlay={overlay}
                           badges={
                             isCurrent && currentLiveBadge ? (

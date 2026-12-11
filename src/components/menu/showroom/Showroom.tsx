@@ -18,13 +18,19 @@ export const Showroom: React.FC<ShowroomProps> = (props) => {
   const model = useShowroomModel(props);
   const tp = useTranslations("menu.prompts");
   const tx = useTranslations("menu.showroom");
-  const { onCamera, onNudge } = props;
+  const { onCamera, onNudge, onPanels } = props;
 
   // The camera: the filmed cuts while the page is up, the viewer's own when it is open, the whole screen for the car.
   // Closed, the title menu hands it its backdrop again
   useEffect(() => {
     onCamera({ shot: viewer ? viewerShot : "cinematic", frameX: 0, space: 1 });
   }, [onCamera, viewer, viewerShot]);
+
+  // The doors and bonnet open in the viewer only: they shut again as it closes, or the showroom does
+  useEffect(() => {
+    if (!viewer || !onPanels) return;
+    return () => onPanels(false);
+  }, [viewer, onPanels]);
 
   const openViewer = () => {
     setViewerShot("viewer");
@@ -43,6 +49,8 @@ export const Showroom: React.FC<ShowroomProps> = (props) => {
   useEffect(() => {
     if (!viewer) return;
     const onKey = (e: KeyboardEvent) => {
+      // The browser's own shortcuts (Ctrl/Cmd with + or − to zoom, Alt with ← to go back) stay the browser's
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const step = e.shiftKey ? 0.14 : 0.06;
       switch (e.code) {
         case "ArrowLeft":

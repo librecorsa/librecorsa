@@ -43,6 +43,7 @@ import { challengePlaceLabel, type ChallengeTarget } from "@/lib/net/challenge-t
 import { finalLapState } from "@/lib/broadcast/final-lap";
 
 
+import { raceClockText } from "@/components/hud/race-clock";
 /** The tower's columns: position, livery bar, driver, gap, last lap against yours (the header and the rows share them) */
 const TOWER_COLS = "grid grid-cols-[22px_4px_1fr_auto_40px] gap-2 pe-2.5 ps-2";
 
@@ -215,14 +216,17 @@ export const TimingTower: React.FC<{ race: RaceStatus; trackCode?: string; gaps?
   // The player's own last lap (a lap down, the one after the leader's) says so in place of the count
   const final = finalLapState(race).player;
   const raceLap = Math.max(1, race.lap);
+  // A timed race: its time left, until the time is up
+  const clock = raceClockText(race);
   const lapText = useMemo(
     () =>
       final
         ? tx("finalLap")
-        : race.totalLaps
-          ? tx.rich("lapOf", { lap: raceLap, total: race.totalLaps, dim: (chunks) => <span className="opacity-40">{chunks}</span> })
-          : tx("lap", { lap: raceLap }),
-    [tx, final, raceLap, race.totalLaps]
+        : (clock ??
+          (race.totalLaps
+            ? tx.rich("lapOf", { lap: raceLap, total: race.totalLaps, dim: (chunks) => <span className="opacity-40">{chunks}</span> })
+            : tx("lap", { lap: raceLap }))),
+    [tx, final, raceLap, race.totalLaps, clock]
   );
   return (
     <section aria-label={region} className={`w-[264px] overflow-hidden rounded-lc-tile ${HUD_GLASS}`}>

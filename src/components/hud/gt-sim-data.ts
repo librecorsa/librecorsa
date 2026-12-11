@@ -1,5 +1,6 @@
 import type { Band3, CarTelemetry, PitTelemetry, RaceControlFeedMessage, RaceStandingEntry, RaceStatus, TrackLimitsStatus } from "@/types/f1";
 import { predictedLapMs, referenceLapS, wrapLap } from "./third-party-data";
+import { directorFlagBanner } from "@/lib/net/steward/race-flags";
 
 /**
  * The readings of the ACC-Like layout (styles/GtSimHud.tsx), laid out as a GT3 sim's race screen: the relative list
@@ -373,7 +374,7 @@ export interface BannerInput {
   trackLimits: TrackLimitsStatus | undefined;
   offTrack: boolean;
   race:
-    | Pick<RaceStatus, "phase" | "totalLaps" | "lap" | "yellow" | "doubleYellow" | "blueFlag" | "blueFlagWarn" | "lappedAhead" | "vsc" | "giveBack" | "raceControl">
+    | Pick<RaceStatus, "phase" | "totalLaps" | "lap" | "yellow" | "doubleYellow" | "blueFlag" | "blueFlagWarn" | "lappedAhead" | "vsc" | "giveBack" | "raceControl" | "raceFlag">
     | undefined;
   pit: Pick<PitTelemetry, "phase" | "stopsMade" | "stopsRequired"> | undefined;
 }
@@ -442,7 +443,7 @@ export function bannerItems(input: BannerInput): BannerItem[] {
       );
     }
     if (race.doubleYellow) out.push({ key: "doubleYellow", kind: "doubleYellow", tone: "caution", sticky: true, priority: p.doubleYellow });
-    else if (race.yellow) out.push({ key: "yellow", kind: "yellow", tone: "caution", sticky: true, priority: p.yellow });
+    else if (race.yellow && !directorFlagBanner(race.raceFlag)) out.push({ key: "yellow", kind: "yellow", tone: "caution", sticky: true, priority: p.yellow });
     for (const m of race.raceControl ?? []) {
       const bad = m.kind === "penalty" || m.kind === "retired";
       const urgent = m.kind === "warning" || m.kind === "investigation";

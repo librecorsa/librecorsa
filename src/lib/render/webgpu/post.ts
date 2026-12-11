@@ -210,6 +210,8 @@ interface Chain {
   camera: THREE.Camera;
   pipeline: THREE.RenderPipeline;
   scenePass: THREE.PassNode | null;
+  /** Structural key of `scenePass` (OIT, MRT outputs, MSAA samples): reused across downstream rebuilds when unchanged */
+  scenePassKey: string;
   bloom: BloomNode | null;
   /** The main screen (the sky's clouds draw on it only: one clouds context per renderer) */
   main: boolean;
@@ -516,6 +518,8 @@ function sceneMrt(useTraa: boolean, useSsr: boolean, useGi: boolean): ReturnType
 const sceneVelocity = Fn((builder: THREE.NodeBuilder) => {
   const m = builder.material as THREE.Material | null;
   const blended = m !== null && m.blending !== THREE.NoBlending && (m.blending !== THREE.NormalBlending || m.transparent);
+  const writeVel = m !== null && m.userData?.writeVelocity === true;
+  if (writeVel) return vec4(velocity as unknown as THREE.Node<"vec2">, 0, (output as unknown as N).a);
   return blended ? vec4(0) : vec4(velocity as unknown as THREE.Node<"vec2">, 0, 1);
 })();
 const VELOCITY_BLEND = new THREE.BlendMode(THREE.MaterialBlending);
@@ -936,7 +940,8 @@ export function createWebGPUPostFx(
           }
           a.assign(wsum.greaterThan(1e-4).select(sum.div(wsum), float(1)));
         } else a.assign((occ as unknown as N).r);
-        const fade = float(1).sub(smoothstep(AO.fadeStartM, AO.fadeEndM, z));
+        const nearFade = mix(float(AO.nearFloor), float(1), smoothstep(AO.nearStartM, AO.nearEndM, z));
+        const fade = float(1).sub(smoothstep(AO.fadeStartM, AO.fadeEndM, z)).mul(nearFade);
         const keep = smoothstep(AO.keepLumStart, AO.keepLumEnd, dot(out.rgb, LUMA));
         if (aoShow) out.assign(vec4(vec3(mix(float(1), a, fade)).mul(0.6), 1.0));
         else out.assign(vec4(out.rgb.mul(mix(float(1), a, fade.mul(float(1).sub(keep)))), out.a));
@@ -1162,8 +1167,12 @@ export function createWebGPUPostFx(
       return vec4(pow(clamp(c, 0.0, 1.0), vec3(2.2)), 1.0);
     })();
 
-  const disposeParts = (chain: Chain) => {
-    chain.scenePass?.dispose();
+  const disposeParts = (chain: Chain, keepScenePass = false) => {
+    if (!keepScenePass) {
+      chain.scenePass?.dispose();
+      chain.scenePass = null;
+      chain.scenePassKey = "";
+    }
     chain.bloom?.dispose();
     for (const staged of chain.staged) staged.dispose?.();
     chain.aaInput?.dispose?.();
@@ -1182,7 +1191,6 @@ export function createWebGPUPostFx(
     chain.ao = null;
     chain.gi?.dispose();
     chain.gi = null;
-    chain.scenePass = null;
     chain.bloom = null;
     chain.staged = [];
     chain.aaInput = null;
@@ -1215,8 +1223,21 @@ export function createWebGPUPostFx(
   };
   const buildNow = (chain: Chain, why: string) => {
     if (logBuilds) console.info(`[gpu] post chain built: ${why}${chain.main ? "" : " (side screen)"}`);
-    disposeParts(chain);
     const has = stagesFor(chain);
+    const useTraa = traaOn(chain);
+    const useSsr = has.has("ssr");
+    const useGi = has.has("gi");
+    const useHits = has.has("hits");
+    // TRAA replaces MSAA: the jittered frames are the samples
+    // Ultra's OIT draws the scene's see-through surfaces in a second pass sharing this one's depth
+    const useOit = has.has("oit");
+    const samples = useTraa ? 0 : quality.samples;
+    const nextScenePassKey = `${useOit ? 1 : 0}:${useTraa ? 1 : 0}:${useSsr ? 1 : 0}:${useGi ? 1 : 0}:${samples}`;
+    // Keep `scenePass` when only downstream post stages (sky clouds/haze, HDR stage, camera, bloom) changed:
+    // disposing `scenePass` disposes its render targets, which releases every precompiled scene/OIT pipeline and
+    // forces all of them to recompile synchronously on the next draw (19+ s on Las Vegas when skyStage arrived)
+    const reuseScenePass = chain.scenePass !== null && chain.scenePassKey === nextScenePassKey;
+    disposeParts(chain, reuseScenePass);
     chain.has = has;
     chain.key = structureOf(chain);
     if (chain.main && oneMain(chain)) for (const k of has) kept.add(k);
@@ -1225,32 +1246,46 @@ export function createWebGPUPostFx(
     /** A stage's image, read through its switch: off, whoever reads it reads `input` and the stage runs no pass */
     const switched = (stage: Tex, input: Tex, now: (c: Chain) => boolean): Tex =>
       new StageSwitch(stage, input, drawsNow(now)) as unknown as Tex;
-    const useTraa = traaOn(chain);
-    const useSsr = has.has("ssr");
-    const useHits = has.has("hits");
-    // TRAA replaces MSAA: the jittered frames are the samples
-    // Ultra's OIT draws the scene's see-through surfaces in a second pass sharing this one's depth
-    const useOit = has.has("oit");
-    const scenePass = (useOit ? oitPass : pass)(scene, chain.camera, { samples: useTraa ? 0 : quality.samples }) as THREE.PassNode;
-    pinSize(scenePass, chain);
-    if (useOit) {
-      const oitOwn = scenePass as unknown as { _oitMRTNode: unknown; _getMRTNode(): unknown; weightNode: unknown };
-      if (oitOwn.weightNode === null) {
-        if (oitMrt) oitOwn._oitMRTNode = oitMrt;
-        else oitMrt = oitOwn._getMRTNode();
+    let scenePass: THREE.PassNode;
+    if (reuseScenePass) {
+      scenePass = chain.scenePass!;
+      scenePass.camera = chain.camera;
+    } else {
+      scenePass = (useOit ? oitPass : pass)(scene, chain.camera, { samples }) as THREE.PassNode;
+      pinSize(scenePass, chain);
+      if (useOit) {
+        const oitOwn = scenePass as unknown as { _oitMRTNode: unknown; _getMRTNode(): unknown; weightNode: unknown };
+        if (oitOwn.weightNode === null) {
+          if (oitMrt) oitOwn._oitMRTNode = oitMrt;
+          else oitMrt = oitOwn._getMRTNode();
+        }
+        // The see-through render draws from the opaque render's list of the scene (drawing-pipeline.ts)
+        const oitFn = (scenePass as unknown as { _oitRenderObjectFunction?: object })._oitRenderObjectFunction;
+        const drawing = (renderer as unknown as { drawingPipeline?: unknown }).drawingPipeline;
+        if (oitFn && drawing instanceof LcDrawingPipeline) drawing.reuseListFor(oitFn, scene as unknown as THREE.Object3D);
+        // Its opaque render draws every opaque draw as three's renderObject does: fixed ones can go in a bundle
+        const defaultFn = (scenePass as unknown as { _defaultRenderObjectFunction?: object })._defaultRenderObjectFunction;
+        if (defaultFn) markPlainOpaque(defaultFn);
+        // OIT switched off: one plain scene pass, every see-through surface blended in it as on High, no second pass
+        const own = scenePass.updateBefore.bind(scenePass);
+        const plain = THREE.PassNode.prototype.updateBefore;
+        const oitNow = drawsNow(oitOn);
+        scenePass.updateBefore = (frame: THREE.NodeFrame) => (oitNow() ? own(frame) : plain.call(scenePass, frame));
       }
-      // The see-through render draws from the opaque render's list of the scene (drawing-pipeline.ts)
-      const oitFn = (scenePass as unknown as { _oitRenderObjectFunction?: object })._oitRenderObjectFunction;
-      const drawing = (renderer as unknown as { drawingPipeline?: unknown }).drawingPipeline;
-      if (oitFn && drawing instanceof LcDrawingPipeline) drawing.reuseListFor(oitFn, scene as unknown as THREE.Object3D);
-      // Its opaque render draws every opaque draw as three's renderObject does: fixed ones can go in a bundle
-      const defaultFn = (scenePass as unknown as { _defaultRenderObjectFunction?: object })._defaultRenderObjectFunction;
-      if (defaultFn) markPlainOpaque(defaultFn);
-      // OIT switched off: one plain scene pass, every see-through surface blended in it as on High, no second pass
-      const own = scenePass.updateBefore.bind(scenePass);
-      const plain = THREE.PassNode.prototype.updateBefore;
-      const oitNow = drawsNow(oitOn);
-      scenePass.updateBefore = (frame: THREE.NodeFrame) => (oitNow() ? own(frame) : plain.call(scenePass, frame));
+      if (useTraa || useSsr || useGi) {
+        // The resolve reprojects by the velocity; the wet reflections trace from what the mirroring surfaces wrote; the
+        // bounce light tints by the surfaces' own colour
+        scenePass.setMRT(sceneMrt(useTraa, useSsr, useGi));
+        // 8 bits a channel: four half-float outputs would pass WebGPU's 32 bytes per sample
+        if (useGi) scenePass.getTexture(ALBEDO_MRT).type = THREE.UnsignedByteType;
+        setTargetMrt(scenePass.renderTarget, scenePass.getMRT());
+      }
+      // PassNode gives its depth the reversed buffer's float format only once the chain first draws: set now, the
+      // precompiles that bind this target (the scene's, the mirrors') build the pipelines the frames use
+      const depthTexture = scenePass.renderTarget.depthTexture;
+      if (renderer.reversedDepthBuffer && depthTexture) depthTexture.type = THREE.FloatType;
+      chain.scenePass = scenePass;
+      chain.scenePassKey = nextScenePassKey;
     }
     // Ultra's upscaling: the scene and every pass before the resolve at the scene's share of the canvas, each at its
     // own share of that (`base`)
@@ -1268,20 +1303,6 @@ export function createWebGPUPostFx(
       inner((k) => rtt.setResolutionScale!(base * k));
     };
     inner((k) => scenePass.setResolutionScale(k));
-    const useGi = has.has("gi");
-    if (useTraa || useSsr || useGi) {
-      // The resolve reprojects by the velocity; the wet reflections trace from what the mirroring surfaces wrote; the
-      // bounce light tints by the surfaces' own colour
-      scenePass.setMRT(sceneMrt(useTraa, useSsr, useGi));
-      // 8 bits a channel: four half-float outputs would pass WebGPU's 32 bytes per sample
-      if (useGi) scenePass.getTexture(ALBEDO_MRT).type = THREE.UnsignedByteType;
-      setTargetMrt(scenePass.renderTarget, scenePass.getMRT());
-    }
-    // PassNode gives its depth the reversed buffer's float format only once the chain first draws: set now, the
-    // precompiles that bind this target (the scene's, the mirrors') build the pipelines the frames use
-    const depthTexture = scenePass.renderTarget.depthTexture;
-    if (renderer.reversedDepthBuffer && depthTexture) depthTexture.type = THREE.FloatType;
-    chain.scenePass = scenePass;
     let sceneColor: Tex = scenePass.getTextureNode("output");
     if (useOit) {
       // The OIT pass's value is its composite (the see-through surfaces summed over the rest); its "output" texture holds
@@ -1629,6 +1650,7 @@ export function createWebGPUPostFx(
       camera: cam,
       pipeline: new THREE.RenderPipeline(renderer),
       scenePass: null,
+      scenePassKey: "",
       bloom: null,
       main: isMain,
       staged: [],

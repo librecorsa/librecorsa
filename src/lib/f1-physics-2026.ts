@@ -53,6 +53,7 @@ import {
   RWANDA_DRS_ZONES,
 } from './track-data';
 import { Lut } from './sim/lut';
+import { clampAidsForPreset } from './sim/effective-assists';
 import { type OvertakingRaceControl, type OvertakingRules, OvertakeGrant } from './sim/overtaking-rules';
 import {
   computeRollCentreHeight,
@@ -951,14 +952,15 @@ export class F1Physics2026 {
   }
 
   public setLiveTuner(patch: LiveTunerPatch): void {
-    if (patch.tcLevel !== undefined) {
-      this.tcLevel = THREE.MathUtils.clamp(Math.round(patch.tcLevel), 0, 12);
+    const clamped = clampAidsForPreset('lc26', this._assistPreset, patch);
+    if (clamped.tcLevel !== undefined) {
+      this.tcLevel = THREE.MathUtils.clamp(Math.round(clamped.tcLevel), 0, 12);
     }
-    if (patch.tc2Level !== undefined) {
-      this.tc2Level = THREE.MathUtils.clamp(Math.round(patch.tc2Level), 1, 12);
+    if (clamped.tc2Level !== undefined) {
+      this.tc2Level = THREE.MathUtils.clamp(Math.round(clamped.tc2Level), 1, 12);
     }
-    if (patch.absLevel !== undefined) {
-      this.absLevel = THREE.MathUtils.clamp(Math.round(patch.absLevel), 0, 12);
+    if (clamped.absLevel !== undefined) {
+      this.absLevel = THREE.MathUtils.clamp(Math.round(clamped.absLevel), 0, 12);
     }
     if (patch.brakeBiasPct !== undefined) {
       this.liveBrakeBias = THREE.MathUtils.clamp(patch.brakeBiasPct / 100, 0.45, 0.78);

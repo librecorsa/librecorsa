@@ -447,9 +447,9 @@ export interface RacecraftClassStyle {
   defendScale: number;
 }
 
-const PROTOTYPE_IDS = new Set(['lc-lmdh', 'mtr-496r', 'zonda-c12r', 'chaparral-2d', 'chaparral-2d-67']);
-const OPEN_WHEEL_IDS = new Set(['lc26', 'lc25', 'f12026-car', 'f1-2007']);
-const GT_TOURING_IDS = new Set(['amg-gt3', 'bmw-m6-gt3', 'nissan-r33-jgtc', 'nissan-r32-jtcc', 'bmw-m1-procar', 'porsche-934-rsr']);
+const PROTOTYPE_IDS = new Set(['lc-lmdh', 'mtr-496r', 'zonda-c12r', 'ligier-jsp4', 'audi-r8-hit', 'oreca-07', 'vanwall-680', 'chaparral-2d', 'chaparral-2d-67']);
+const OPEN_WHEEL_IDS = new Set(['lc26', 'lc25', 'f12026-car', 'f1-2007', 'cat04']);
+const GT_TOURING_IDS = new Set(['amg-gt3', 'bmw-m6-gt3', 'mx5-gt4', 'aston-vantage-gte', 'porsche-911-rsr', 'ferrari-488-gte', 'nissan-gtr-gt1', 'nissan-r33-jgtc', 'nissan-r32-jtcc', 'bmw-m1-procar', 'porsche-934-rsr', 'copa-montana']);
 
 /** Returns class-appropriate racecraft style for a vehicle/class pair */
 export function racecraftStyleFor(classId: string, vehicleId?: string): RacecraftClassStyle {

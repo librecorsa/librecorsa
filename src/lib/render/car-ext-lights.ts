@@ -21,9 +21,25 @@ import type {
 } from "./car-ext-fx-types";
 import { evalBlinkGate, evaluateExtSignal, extNodeNameKeys, stepLagValue, type SignalEvalOptions } from "./car-ext-signals";
 import { toPhysical } from "./to-physical";
+import { cabinBacklightFor } from "./cabin-backlight";
 
 /** Maximum emissive intensity written to MeshStandardMaterial to avoid tone-mapping blowouts */
 export const MAX_EXT_EMISSIVE_INTENSITY = 16;
+/**
+ * The brightest a cockpit lamp (a dash's dial faces, screens, warning and switch lamps) glows in daylight: the level the
+ * live screens' pages glow at (steering-display.ts), dimmed at night with them (cabin-backlight.ts). The mods' own levels
+ * (3 to 50) are set for their sim's exposure: here they read as white slabs that bloom at night
+ */
+const CABIN_EMISSIVE_MAX = 1.6;
+/**
+ * The box round the driver's eye (model metres) whose lamps are the cockpit's: ahead of it to the dash and its screens,
+ * behind it to the seat, below to the switch panels, above to the roof and interior mirror, and off the centre line
+ */
+const CABIN_AHEAD_M = 1.2;
+const CABIN_BEHIND_M = 0.7;
+const CABIN_BELOW_M = 0.9;
+const CABIN_ABOVE_M = 0.45;
+const CABIN_HALF_WIDTH_M = 0.8;
 /**
  * Strict per-car budget for extra THREE.PointLights (player car only; opponents use 0). Zero for now: three.js counts
  * only visible lights, so a light that comes and goes changes every lit material's program (WebGL) or pipeline (WebGPU)
@@ -101,6 +117,31 @@ function defaultFlareSizeForKind(kind: ExtLightEntry["kind"]): number {
   }
 }
 
+/**
+ * The largest flare a light is drawn with (m). The porter takes a mod's specular multiplier for a flare size where it
+ * gives none, and three cars' cabin lights came out 2.2-4 m across (the Vantage GTE, the 488 GTE, the Oreca 07): an
+ * additive sheet a few centimetres from the driver's eye that turned the cockpit white with the headlights on
+ */
+export const MAX_EXT_FLARE_M = 0.5;
+
+/**
+ * A light inside the cabin: an interior light, or one the porter filed as an extra whose section names the interior
+ * (`light_extra_0_gt3_interior_37`)
+ */
+export function isCabinLight(entry: Pick<ExtLightEntry, "kind" | "id">): boolean {
+  return entry.kind === "interior" || /interior|cabin|cockpit/i.test(entry.id);
+}
+
+/**
+ * The flare a light is drawn with (m; 0: none): its own size or its kind's, never over `MAX_EXT_FLARE_M`, and none for a
+ * cabin light (an interior light never has one) or, where the car's own lamps draw them, a headlight or brake light
+ */
+export function extFlareSizeM(entry: Pick<ExtLightEntry, "kind" | "id" | "flareSizeM">, skipPrimaryFlares: boolean): number {
+  if (skipPrimaryFlares && (entry.kind === "headlight" || entry.kind === "brake")) return 0;
+  if (isCabinLight(entry)) return 0;
+  return Math.min(MAX_EXT_FLARE_M, Math.max(0, entry.flareSizeM ?? defaultFlareSizeForKind(entry.kind)));
+}
+
 function setNormalizedColor(target: THREE.Color, rgb: RGB3, maxGain = 1): void {
   const r = Math.max(0, rgb[0]);
   const g = Math.max(0, rgb[1]);
@@ -122,6 +163,8 @@ interface ScannedSlot {
   matNameLower: string;
   bindings: string[];
   needsPhysicalLens: boolean;
+  /** In the cockpit round the driver's eye (`CarExtLightsOptions.cabinEye`) */
+  cabin: boolean;
 }
 
 interface ReplacedMaterialSlot {
@@ -142,6 +185,8 @@ interface ManagedEmissiveMat {
   accG: number;
   accB: number;
   touched: boolean;
+  /** A cockpit lamp: lit through its own texture, capped at `CABIN_EMISSIVE_MAX` and dimmed at night */
+  cabin: boolean;
 }
 
 interface EmissiveChannel {
@@ -289,6 +334,40 @@ export interface CarExtLightsOptions {
   opponent?: boolean;
   /** Skip headlight/brake flare sprites when CarHeadlights already renders them at extFx positions (default true) */
   skipPrimaryFlares?: boolean;
+  /**
+   * The driver's eye in `root`'s frame (the model's cockpit camera): the lamps round it are the cockpit's, lit as a
+   * backlit dash rather than a lamp. Without it every lamp is lit at the mod's own level
+   */
+  cabinEye?: THREE.Vector3;
+}
+
+/** Whether the centre of `mesh` (in `toRoot`'s frame) is in the cockpit round `eye` */
+function inCabin(mesh: THREE.Mesh, toRoot: THREE.Matrix4, eye: THREE.Vector3): boolean {
+  const c = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3()).applyMatrix4(toRoot);
+  return (
+    Math.abs(c.x) <= CABIN_HALF_WIDTH_M &&
+    c.y >= eye.y - CABIN_BELOW_M &&
+    c.y <= eye.y + CABIN_ABOVE_M &&
+    c.z >= eye.z - CABIN_BEHIND_M &&
+    c.z <= eye.z + CABIN_AHEAD_M
+  );
+}
+
+/**
+ * Whether a slot is a mirror's glass: the rear view drawn on the mirrors is the picture a mod lights its camera-monitor
+ * glass for, and a lamp on the glass in front of it only veils it (the Audi R8's at night)
+ */
+function isMirrorGlass(slot: ScannedSlot): boolean {
+  if (slot.mesh.userData?.mirror || slot.mesh.parent?.userData?.mirror) return true;
+  let mirror = false;
+  let glass = slot.matNameLower.includes("glass");
+  for (const n of slot.nodeNamesLower) {
+    // A mirror housing's turn repeater is a lamp, glass or not
+    if (/turn|indic|blink|signal|light|led/.test(n)) return false;
+    if (n.includes("mirror")) mirror = true;
+    if (n.includes("glass")) glass = true;
+  }
+  return mirror && glass;
 }
 
 /**
@@ -317,8 +396,12 @@ export class CarExtLights {
 
     // Pass 1: discover all MeshStandardMaterial slots under root along with ancestor node names.
     const slots: ScannedSlot[] = [];
+    const cabinEye = opts?.cabinEye ?? null;
+    root.updateWorldMatrix(true, true);
+    const toRoot = root.matrixWorld.clone().invert();
     root.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
+      const cabin = cabinEye !== null && inCabin(obj, toRoot, cabinEye);
       const nodeNamesLower = new Set<string>();
       for (let p: THREE.Object3D | null = obj; p; p = p.parent) {
         if (p.name) {
@@ -343,6 +426,7 @@ export class CarExtLights {
           matNameLower: (m.name ?? "").toLowerCase(),
           bindings: [],
           needsPhysicalLens: false,
+          cabin,
         });
       }
     });
@@ -401,8 +485,12 @@ export class CarExtLights {
     for (let i = 0; i < slots.length; i++) {
       const slot = slots[i];
       if (slot.bindings.length === 0) continue;
+      // A mirror's glass keeps its own material: the live rear view is drawn on the mirror
+      if (isMirrorGlass(slot)) continue;
+      // A lit dash shows its markings, not its whole mesh: the mod's emissive multiplies its own texture
+      const cabin = slot.cabin && !slot.needsPhysicalLens;
 
-      const sig = `${slot.needsPhysicalLens ? "P:" : "S:"}${slot.bindings.join(",")}`;
+      const sig = `${slot.needsPhysicalLens ? "P:" : "S:"}${cabin ? "C:" : ""}${slot.bindings.join(",")}`;
       let bySig = clonePool.get(slot.original);
       if (!bySig) {
         bySig = new Map<string, ManagedEmissiveMat>();
@@ -429,19 +517,21 @@ export class CarExtLights {
         } else {
           clone = slot.original.clone();
         }
-        // Preserve dark bezels on textured lamp housings when starting unlit with no explicit emissiveMap
+        // Preserve dark bezels on textured lamp housings when starting unlit with no explicit emissiveMap. A cockpit
+        // lamp's material is never self-lit before (its emissiveIntensity is the loader's 1 with a black emissive), so
+        // only its colour is checked: a dash's faces, screens and labels glow through their texture, as in the mod's sim
         if (
           !slot.needsPhysicalLens &&
           !clone.emissiveMap &&
           clone.map &&
-          clone.emissiveIntensity === 0 &&
+          (cabin || clone.emissiveIntensity === 0) &&
           clone.emissive.r === 0 &&
           clone.emissive.g === 0 &&
           clone.emissive.b === 0
         ) {
           clone.emissiveMap = clone.map;
         }
-        clone.userData = { ...clone.userData, __extLightsClone: true };
+        clone.userData = { ...clone.userData, __extLightsClone: true, ...(cabin ? { __extLightsCabin: true } : {}) };
         managed = {
           mat: clone,
           owned,
@@ -452,6 +542,7 @@ export class CarExtLights {
           accG: 0,
           accB: 0,
           touched: false,
+          cabin,
         };
         bySig.set(sig, managed);
         this.managedMats.push(managed);
@@ -502,11 +593,13 @@ export class CarExtLights {
         if (targets.length === 0) continue;
         const mult = entry.intensity ?? 1;
         const off = entry.offColor;
+        // The cockpit's lamps dim with the cabin's backlight instead, once
         const useAdaptive =
-          entry.adaptive === true ||
-          (entry.adaptive !== false &&
-            Boolean(extFx.adaptiveEmissive) &&
-            (entry.role === "interior" || entry.source === "dash" || entry.source === "interior"));
+          !targets.every((t) => t.cabin) &&
+          (entry.adaptive === true ||
+            (entry.adaptive !== false &&
+              Boolean(extFx.adaptiveEmissive) &&
+              (entry.role === "interior" || entry.source === "dash" || entry.source === "interior")));
         this.emissiveChannels.push({
           entry,
           targets,
@@ -597,9 +690,7 @@ export class CarExtLights {
       const flareTex = getExtFlareTexture();
       for (let i = 0; i < extFx.lights.length; i++) {
         const entry = extFx.lights[i];
-        const isPrimaryFlare = entry.kind === "headlight" || entry.kind === "brake";
-        const flareSize =
-          skipPrimaryFlares && isPrimaryFlare ? 0 : (entry.flareSizeM ?? defaultFlareSizeForKind(entry.kind));
+        const flareSize = extFlareSizeM(entry, skipPrimaryFlares);
         const sprites: THREE.Sprite[] = [];
         let mat: THREE.SpriteMaterial | null = null;
 
@@ -838,7 +929,8 @@ export class CarExtLights {
       }
     }
 
-    // 5. Commit accumulated HDR emissive RGB to cloned MeshStandardMaterials
+    // 5. Commit accumulated HDR emissive RGB to cloned MeshStandardMaterials (a cockpit lamp at a backlit dash's level)
+    const backlight = cabinBacklightFor(ctx.sunElevationDeg);
     for (let i = 0; i < this.managedMats.length; i++) {
       const m = this.managedMats[i];
       if (!m.touched) continue;
@@ -849,7 +941,8 @@ export class CarExtLights {
       } else {
         const inv = 1 / peak;
         m.mat.emissive.setRGB(m.accR * inv, m.accG * inv, m.accB * inv);
-        m.mat.emissiveIntensity = peak > MAX_EXT_EMISSIVE_INTENSITY ? MAX_EXT_EMISSIVE_INTENSITY : peak;
+        if (m.cabin) m.mat.emissiveIntensity = (peak > CABIN_EMISSIVE_MAX ? CABIN_EMISSIVE_MAX : peak) * backlight;
+        else m.mat.emissiveIntensity = peak > MAX_EXT_EMISSIVE_INTENSITY ? MAX_EXT_EMISSIVE_INTENSITY : peak;
       }
     }
 
@@ -886,7 +979,7 @@ export class CarExtLights {
         dl.mat.opacity = clamp01(dl.baseOpacity * level * boost);
       }
       for (let k = 0; k < dl.sprites.length; k++) {
-        dl.sprites[k].visible = visible;
+        dl.sprites[k].visible = visible && !ctx.lensesLit;
       }
       if (dl.pointLight) {
         dl.pointLight.intensity = visible ? dl.basePointIntensity * level : 0;

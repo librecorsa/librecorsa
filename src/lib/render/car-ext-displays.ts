@@ -27,6 +27,7 @@ import type {
 } from "./car-ext-fx-types";
 import { evalBlinkGate, evaluateExtSignal, extNodeNameKeys } from "./car-ext-signals";
 import { tyreTempColour } from "./steering-display-state";
+import { backlit, cabinBacklight } from "./cabin-backlight";
 
 const KM_TO_MILES = 0.621371;
 const FUEL_KG_PER_L = 0.745;
@@ -1362,6 +1363,8 @@ export class CarExtDisplays {
   private readonly indicators: LiveIndicator[] = [];
   private readonly needles: LiveNeedle[] = [];
   private readonly displays: LiveDisplay[] = [];
+  /** Lets the screens' glow go from the cabin's backlight (cabin-backlight.ts) */
+  private readonly unlit: (() => void)[] = [];
   private readonly mirrorOverrides: readonly ExtMirrorConfigEntry[];
   private readonly audioTweaks: ExtAudioConfig | null;
 
@@ -1491,7 +1494,8 @@ export class CarExtDisplays {
       odo.texture.needsUpdate = true;
     }
 
-    // 3. Dashboard warning indicators
+    // 3. Dashboard warning indicators (at their intensity in daylight, dimmed at night with the cabin's screens)
+    const backlight = cabinBacklight();
     for (const ind of this.indicators) {
       const raw = evaluateExtSignal(ind.entry.source, telemetry, ctx, { invert: ind.entry.invert });
       const gate = evalBlinkGate(ctx.nowS, ind.entry.blinkHz ?? 0);
@@ -1499,7 +1503,7 @@ export class CarExtDisplays {
       for (const b of ind.bindings) {
         if (level > 1e-4) {
           b.material.emissive.copy(ind.baseColor);
-          b.material.emissiveIntensity = level * ind.intensity;
+          b.material.emissiveIntensity = level * ind.intensity * backlight;
         } else {
           b.material.emissive.setRGB(0, 0, 0);
           b.material.emissiveIntensity = 0;
@@ -1538,6 +1542,9 @@ export class CarExtDisplays {
     for (const needle of this.needles) {
       needle.node.quaternion.copy(needle.restQuat);
     }
+
+    for (const unlit of this.unlit) unlit();
+    this.unlit.length = 0;
 
     // Restore original mesh materials
     for (const saved of this.savedMaterials.values()) {
@@ -1689,10 +1696,11 @@ export class CarExtDisplays {
             mat.roughness = 0.2;
             mat.metalness = 0;
             mat.emissive.set(0xffffff);
-            mat.emissiveIntensity = 1.65;
             mat.emissiveMap = texture;
             mat.defines = { ...mat.defines, DECODE_VIDEO_TEXTURE_EMISSIVE: "" };
             mat.needsUpdate = true;
+            // 1.65 in daylight, dimmed at night with the cabin's other screens
+            this.unlit.push(backlit(mat, 1.65));
           }
           bound = true;
         }
@@ -1784,10 +1792,11 @@ export class CarExtDisplays {
         mat.roughness = 0.16;
         mat.metalness = 0;
         mat.emissive.set(0xffffff);
-        mat.emissiveIntensity = 1.6;
         mat.emissiveMap = texture;
         mat.defines = { ...mat.defines, DECODE_VIDEO_TEXTURE_EMISSIVE: "" };
         mat.needsUpdate = true;
+        // 1.6 in daylight, dimmed at night with the cabin's other screens
+        this.unlit.push(backlit(mat, 1.6));
       }
 
       this.ownedTextures.push(texture);

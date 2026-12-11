@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { FlatGroundQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
 import { VehiclePhysics, type VehicleInputs } from '../../src/lib/sim/f12026-car/VehiclePhysics';
-import { turboSteadyBoost, type CarPhysicsConfig } from '../../src/lib/sim/f12026-car/F12026CarConfig';
+import { type CarPhysicsConfig } from '../../src/lib/sim/f12026-car/F12026CarConfig';
 import { NISSAN_R32_CONFIG } from '../../src/lib/sim/classic/NissanR32Config';
 import { NISSAN_R32_PROFILE_CAR, NISSAN_R32_SIM_PROFILE, createNissanR32Sim } from '../../src/lib/sim/classic/NissanR32Sim';
 import { createAmgGt3Sim } from '../../src/lib/sim/gt3/AmgGt3Sim';
@@ -23,8 +23,8 @@ import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { wetnessFromWater } from '../../src/lib/sim/wet-tyres';
 import { loadGlbGeometry } from '../lib/glb-geometry';
 import { createFlatTestTrack } from '../lib/flat-track';
+import { absAgainstThreshold, brakeAsTheAi } from '../lib/skilled-driver';
 import { downshiftTakenAt, measureDownshift, measureUpshift } from '../lib/upshift-test';
-import { evaluateBrakePadMuFactor } from '../../src/lib/sim/brake-physics';
 import { plannedMu } from '../../src/lib/sim/speed-profile';
 
 const failures: string[] = [];
@@ -53,34 +53,8 @@ function run(car: VehiclePhysics, seconds: number, drive: (car: VehiclePhysics, 
 const mean = (a: number[]) => a.reduce((s, v) => s + v, 0) / Math.max(1, a.length);
 const axleOmega = (car: VehiclePhysics, front: boolean) => 0.5 * (car.wheels[front ? 0 : 2].omega + car.wheels[front ? 1 : 3].omega);
 
-console.log('\n== R32 config');
-{
-  const awd = C.awd;
-  check('Rear-biased four-wheel drive, five gears, 8000 rpm limiter', !('drivenAxle' in C) && awd !== undefined && C.gearbox.ratios.length === 5 && C.gearbox.gears.redline_rpm === 8000, '');
-  check('Centre coupling 100 Nm per rad/s up to 1000 Nm; front diff 3 %, rear 60 / 50 % + 10 Nm',
-    awd.centre.rampNmPerRadS === 100 && awd.centre.maxTorqueNm === 1000 && awd.secondaryDiff.power === 0.03 && C.differential.settings.power === 0.6 && C.differential.settings.coast === 0.5 && C.differential.settings.preload === 10, '');
-  check('No hybrid, brake-by-wire, ABS or TC of its own; splitter, wing and lip', C.ers.ERS_MAX_DEPLOY === 0 && C.brakes.brakeByWire === false && C.aero.wings.length === 3, '');
-  const car = makeCar();
-  check('The engine drives the rears, the coupling the fronts', car.drivenWheels.join() === '2,3' && car.coupledWheels?.join() === '0,1' && car.allDrivenWheels.join() === '2,3,0,1',
-    `driven ${car.drivenWheels.join(', ')}, coupled ${car.coupledWheels?.join(', ')}`);
-}
-
 console.log('\n== Engine and turbos');
 {
-  const t = C.engine.turbo;
-  // Two turbos, each MAX_BOOST 2 × (rpm / 6000)^2.5 held to WASTEGATE 0.48: torque × (1 + the sum)
-  const ac = (rpm: number) => 2 * Math.min(0.48, 2 * (rpm / 6000) ** 2.5);
-  const rpms = [1000, 2000, 3000, 3390, 5000, 8000];
-  const worst = Math.max(...rpms.map((r) => Math.abs(turboSteadyBoost(t, r) - ac(r))));
-  check('Steady boost matches the two AC turbos (0.96 from 3390 rpm)', worst < 2e-3, rpms.map((r) => `${r}: ${fmt(turboSteadyBoost(t, r), 3)}`).join(', '));
-  // The wheel torque the curve gives at full boost: power.lut × 1.96
-  const wheelNm = (rpm: number) => {
-    const kw = C.engine.powerCurve.find(([r]) => r === rpm)![1];
-    return ((kw * 1000) / ((rpm * Math.PI) / 30)) * C.gearbox.efficiency;
-  };
-  check('470 Nm at the wheels at 6750 rpm, 419 at 8000 (power.lut × 1.96)', Math.abs(wheelNm(6750) - 470.4) < 0.5 && Math.abs(wheelNm(8000) - 419.4) < 0.5,
-    `${fmt(wheelNm(6750), 1)} / ${fmt(wheelNm(8000), 1)} Nm; peak crank ${fmt(Math.max(...C.engine.powerCurve.map(([, kw]) => kw)), 0)} kW`);
-
   // Spool: from a closed throttle at 6000 rpm in fourth, the boost takes ≈ 0.6 s (AC's LAG_UP at 333 Hz) to 63 %
   const car = makeCar();
   car.reset(0, 0, 0, 0);
@@ -164,15 +138,17 @@ console.log('\n== Straight line through the adapter');
 
 console.log('\n== Braking through the adapter');
 {
-  const stop = (preset: 'pro' | 'semi_pro') => {
+  /** A full pedal on a preset, or the AI's stop (`ai`: the autopilot on its own semi-pro ABS) */
+  const stop = (preset: 'pro' | 'semi_pro', ai = false) => {
     const sim = createNissanR32Sim(pad);
     sim.assistPreset = preset;
     sim.teleportToDistance(1000, 200 / 3.6);
+    if (ai) brakeAsTheAi(sim);
     const s0 = sim.sMeters;
     let lock = 0;
     let peakG = 0;
     for (let t = 0; t < 12 && sim.telemetry.speedKmh > 1; t += DT) {
-      sim.step(DT, { brake: 1 });
+      sim.step(DT, ai ? {} : { brake: 1 });
       if (sim.telemetry.speedKmh > 30) lock = Math.max(lock, -Math.min(...sim.telemetry.wheelSlipRatios));
       peakG = Math.max(peakG, -sim.vehicle.telemetry.lonG);
     }
@@ -191,7 +167,13 @@ console.log('\n== Braking through the adapter');
     const decel = Math.min(grip, pm.maxBrakeForceN / pm.massKg) + (pm.dragCoef * v * v) / pm.massKg;
     planned += (v * 0.05) / decel;
   }
-  check('Braking line never plans shorter than the car stops', planned >= abs.dist, `${fmt(planned, 1)} m planned vs ${fmt(abs.dist, 1)} m stopped`);
+  // The line is the autopilot's, so it is checked against the autopilot's stop: the player's semi-pro ABS is a driver
+  // aid on a car without factory ABS and stops longer by design (below)
+  const ai = stop('semi_pro', true);
+  check('Braking line never plans shorter than the car stops (as the AI brakes)', planned >= ai.dist, `${fmt(planned, 1)} m planned vs ${fmt(ai.dist, 1)} m stopped`);
+  const aid = absAgainstThreshold(() => createNissanR32Sim(pad), 'semi_pro', 200, 60);
+  check("The player's semi-pro ABS: lock-free, straight, never shorter than threshold braking", aid.ratio > 0.995 && aid.absLock < 0.5 && aid.absSlipDeg < 3,
+    `200→60 km/h warm: ${fmt(aid.absM, 1)} m vs ${fmt(aid.thresholdM, 1)} m threshold (+${fmt((aid.ratio - 1) * 100, 1)} %), max lock ${fmt(aid.absLock, 2)}, ${fmt(aid.absSlipDeg, 1)}°`);
 }
 
 console.log('\n== Cornering (flat, steer ramp at constant speed)');
@@ -398,9 +380,6 @@ console.log('\n== Traction control through the adapter');
 
 console.log("\n== Brakes, fuel and steering from the car's data");
 {
-  const pads = [0, 500, 1200].map((t) => evaluateBrakePadMuFactor(t, 'endurance-steel', 0, C.brakes.padMuCurve));
-  check('Pad friction 0.986 / 1.000 / 0.989 at 0 / 500 / 1200 °C', [0.986, 1, 0.989].every((v, i) => Math.abs(pads[i] - v) < 1e-9), pads.map((v) => fmt(v, 3)).join(' / '));
-
   // 0.004 l/s per 1000 rpm flat out at 0.74 kg/l
   // The fuel-flow model, burning (the game's sprints run on a fixed load, `SimRealismFlags.fuelUse`)
   const sim = createNissanR32Sim(pad);

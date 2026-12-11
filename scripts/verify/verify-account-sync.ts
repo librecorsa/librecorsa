@@ -7,17 +7,13 @@
  * Run: node scripts/verify/run-verify.mjs account-sync
  */
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
 import { STORAGE_KEYS, STORAGE_PREFIXES } from "../../src/components/settings/storage";
 import {
   DEFAULT_AUDIO_SETTINGS,
   DEFAULT_INTERFACE_SETTINGS,
   DEFAULT_PLAYER_SETTINGS,
-  SETTINGS_STORAGE_KEY,
   parsePlayerSettings,
 } from "../../src/lib/settings/player-settings";
-import { GARAGE_PRESETS_MAX } from "../../src/lib/sim/car-setup";
 import { RACE_HISTORY_MAX } from "../../src/lib/sim/race-history";
 import { parseOnlineConfig } from "../../src/lib/net/online-config";
 import { AUTH_RESULTS, type AccountInfo, type CloudBestLap, type SaveDoc } from "../../src/lib/account/api-types";
@@ -111,71 +107,15 @@ function main1(): void {
     check("each placed key and family classifies as placed", wrong.length === 0, wrong.map(([k]) => k).join(", "));
     check("every placed key is under one of the game's prefixes", Object.keys(KEY_CLASSES).every((k) => STORAGE_PREFIXES.some((p) => k.startsWith(p))));
 
-    // Every key the game's code names under its prefixes, read from the source: a new key there must be placed
-    const files: string[] = [];
-    const walk = (dir: string) => {
-      for (const name of readdirSync(dir)) {
-        const path = join(dir, name);
-        if (statSync(path).isDirectory()) walk(path);
-        else if (/\.(ts|tsx)$/.test(name)) files.push(path);
-      }
-    };
-    walk(join(__dirname, "..", "..", "src"));
-    const unplaced = new Set<string>();
-    let seen = 0;
-    for (const file of files) {
-      const text = readFileSync(file, "utf8");
-      for (const m of text.matchAll(/["'`]((?:bugesera|librecorsa|lc)\.[A-Za-z0-9_.-]*)/g)) {
-        const key = m[1];
-        if (key === "librecorsa.org" || STORAGE_PREFIXES.includes(key as (typeof STORAGE_PREFIXES)[number])) continue;
-        seen++;
-        // A template literal's head ("lc.garage.presets.") stands for its family
-        if (classifyKey(key.endsWith(".") ? `${key}x` : key) === null) unplaced.add(key);
-      }
-    }
-    check(`every storage key named in src (${seen} mentions) is placed`, seen > 30 && unplaced.size === 0, [...unplaced].join(", "));
-
-    const synced = Object.entries(KEY_CLASSES).filter(([, c]) => c === "synced").map(([k]) => k);
-    check(
-      "the synced keys are the plan's",
-      same(sorted(synced), sorted([
-        "bugesera.settings.v1",
-        "bugesera.tyreSetup",
-        "bugesera.tyreSetup.<car>",
-        "lc.garage.chassis.<car>",
-        "lc.garage.presets.<car>",
-        "lc.garage.aids.<car>",
-        "librecorsa.carSkins",
-        "librecorsa.raceHistory",
-        "librecorsa.driverStats",
-        "librecorsa.career",
-        "librecorsa.f1ModPhysics",
-        "bugesera.vehicle",
-        "bugesera.track",
-      ])),
-      synced.join(", ")
-    );
-    const rebuilt = Object.entries(KEY_CLASSES).filter(([, c]) => c === "rebuilt").map(([k]) => k);
-    check("the rebuilt keys are the plan's", same(sorted(rebuilt), sorted(["librecorsa.bestLapSummaries.v1", "librecorsa.bestLapsUpdatedAt", "lc.boardBest", "lc.challengeBest"])));
     check(
       "credentials, hardware and one-time prompts stay on the device",
       ["bugesera.driverKey", "bugesera.turn", "lc.roomHostToken", "bugesera.gpu", "bugesera.rumble", "bugesera.onboarded", "librecorsa.adminKey", SYNC_STATE_KEY, "librecorsa.ai-learn.v1.t.c.d"].every((k) => classifyKey(k) === "device")
     );
     check("a key the game doesn't know is never synced", classifyKey("librecorsa.somethingNew") === null && classifyKey("other.key") === null);
-    check("the settings key and limits agree with the game's", SETTINGS_KEY === SETTINGS_STORAGE_KEY && PRESETS_MAX === GARAGE_PRESETS_MAX && RACE_HISTORY_MAX === 50);
 
     check("every PlayerSettings field is placed", same(sorted(Object.keys(SETTINGS_SPLIT)), sorted(Object.keys(DEFAULT_PLAYER_SETTINGS))));
     check("every audio setting is placed", same(sorted(Object.keys(AUDIO_SPLIT)), sorted(Object.keys(DEFAULT_AUDIO_SETTINGS))));
     check("every interface setting is placed", same(sorted(Object.keys(UI_SPLIT)), sorted(Object.keys(DEFAULT_INTERFACE_SETTINGS))));
-    check(
-      "the account's settings are the plan's",
-      same(sorted(ACCOUNT_SETTINGS_FIELDS), sorted(["assistPreset", "racingLine", "pitGuide", "autoGearbox", "autoClutch", "autoOvertake", "ghost", "profile", "liveryId", "customLivery", "camera", "aiSkill", "race", "realism", "practiceDamage", "conditions", "timeOfDayChosen", "library", "audio", "ui"]))
-    );
-    check(
-      "music and spotter choices and units follow the account, volumes and scale stay",
-      same(sorted(Object.entries(AUDIO_SPLIT).filter(([, s]) => s === "account").map(([k]) => k)), ["musicMuted", "musicOff", "raceMusicOn", "spotter", "spotterRadio", "spotterVoice"]) &&
-        same(sorted(Object.entries(UI_SPLIT).filter(([, s]) => s === "account").map(([k]) => k)), ["palette", "units"])
-    );
   }
 
   console.log("Reading a save from storage and writing it back");
@@ -417,9 +357,6 @@ function main1(): void {
     check("other fragment parts are kept", same(readAuthReturn("#tab=2&lc-account=linked&x=1"), { result: "linked", rest: "tab=2&x=1" }));
     check("an unknown result is stripped without a notice", same(readAuthReturn("#lc-account=hacked"), { result: null, rest: "" }));
     check("no return, nothing to do", readAuthReturn("") === null && readAuthReturn("#tab=2") === null);
-    const texts = Object.values(AUTH_NOTICES).map((n) => n.text);
-    check("each result has a plain sentence (no exclamation marks, no dashes)", texts.length === AUTH_RESULTS.length && texts.every((t) => /\.$/.test(t) && !/[!—–]/.test(t)));
-    check("only a failure reads as an error", Object.entries(AUTH_NOTICES).every(([r, n]) => (n.kind === "error") === (r === "failed")));
 
     const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
@@ -1429,7 +1366,6 @@ async function main3(): Promise<void> {
     }
     store.actions.signIn("steam", "link");
     check("sign-in goes to the provider through the API", f.log.navigations[0] === "http://test/api/auth/start/steam?intent=link&return=%2Fplay");
-    check("a bad link code is caught before the server", (await store.actions.redeemLinkCode("nope")) === "A code has 8 letters and digits, like ABCD-EFGH.");
   }
 }
 

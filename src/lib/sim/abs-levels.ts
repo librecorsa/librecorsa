@@ -21,6 +21,16 @@ import type { VehicleModelId } from "@/types/f1";
 export const ABS_LEVEL_PEAK_SHARE: readonly number[] = [1.6, 1.2, 0.98, 0.93, 0.88, 0.84, 0.8, 0.76, 0.72, 0.68, 0.64, 0.6];
 
 /**
+ * Dry slip-target peak shares for non-factory driver-aid ABS (cars whose `pro` preset has `absLevel === 0`).
+ * Capped well below peak (`0.84 ×` at ABS 1 down to `0.42 ×` at ABS 12) and strictly falling across levels 1–12 so
+ * holding 100% brake into a driver aid stays lock-free and monotonic without ever matching skilled threshold braking
+ * at the brush tyre crest.
+ */
+export const NON_FACTORY_ABS_PEAK_SHARE: readonly number[] = [
+  0.84, 0.79, 0.74, 0.7, 0.66, 0.62, 0.58, 0.55, 0.52, 0.48, 0.45, 0.42,
+];
+
+/**
  * The ABS scale a saved level is on. 2: this one. A level saved without it (a garage preset, a setup code or a lap's
  * setup from before the scale) is on its car's own old switch positions, which `absLevelOnScale` converts
  */
@@ -36,9 +46,11 @@ export const OLD_ABS_LEVEL_ON_SCALE: Readonly<Record<VehicleModelId, readonly nu
   lc25: [0, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 3, 5],
   "f12026-car": [0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 4],
   "amg-gt3": [0, 3, 3, 3, 3, 4, 4, 4, 5, 5, 2, 3, 3],
+  "lc-gt3": [0, 3, 3, 3, 3, 4, 4, 4, 5, 5, 2, 3, 3],
   liana: [0, 6, 7, 9, 10, 11, 12, 12, 12, 12, 12, 12, 12],
   "mtr-496r": [0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 3, 5, 8],
   "zonda-c12r": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  "ligier-jsp4": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
   "lc-lmdh": [0, 1, 1, 1, 1, 1, 2, 2, 2, 3, 5, 7, 10],
   "nissan-r33-jgtc": [0, 1, 1, 1, 2, 2, 2, 3, 4, 6, 8, 11, 12],
   "nissan-r32-jtcc": [0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3],
@@ -47,8 +59,19 @@ export const OLD_ABS_LEVEL_ON_SCALE: Readonly<Record<VehicleModelId, readonly nu
   "chaparral-2d": [0, 3, 3, 3, 4, 5, 5, 6, 7, 8, 9, 9, 10],
   "chaparral-2d-67": [0, 3, 3, 3, 4, 5, 5, 6, 7, 8, 9, 9, 10],
   "porsche-934-rsr": [0, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3],
+  "copa-montana": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
   "f1-2007": [0, 2, 2, 2, 2, 2, 2, 3, 3, 4, 5, 6, 8],
+  // Built on this scale: no old levels to convert
+  cat04: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
   "bmw-m6-gt3": [0, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 4, 6],
+  "mx5-gt4": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  "aston-vantage-gte": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  "porsche-911-rsr": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  "ferrari-488-gte": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  "nissan-gtr-gt1": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  "audi-r8-hit": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  "oreca-07": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  "vanwall-680": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
   ka100: [0, 1, 1, 2, 2, 2, 2, 3, 4, 6, 9, 11, 12],
 };
 

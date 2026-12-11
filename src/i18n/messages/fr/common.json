@@ -108,10 +108,13 @@
   },
   "carClass": {
     "openWheel": "Monoplace",
-    "gt3": "GT3",
+    "gt3": "GT",
+    "hypercar": "Hypercar",
     "proto": "Proto",
+    "stock": "Stock-car",
     "classic": "Classique",
-    "road": "Route"
+    "road": "Route",
+    "formulaStudent": "Formula Student"
   },
   "session": {
     "practice": "Essais libres",

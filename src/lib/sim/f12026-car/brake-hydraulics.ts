@@ -227,6 +227,8 @@ export interface AbsChannelStepInput {
   absAnticipationS: number;
   /** Controller step (s) */
   h: number;
+  /** Fractional hold deadband below `effTarget` (defaults to `ABS_HOLD_BAND_SHARE`) */
+  holdBandShare?: number;
 }
 
 export interface AbsChannelStepOut {
@@ -252,7 +254,8 @@ export function stepAbsChannelValve(inp: AbsChannelStepInput, out: AbsChannelSte
   const lock = inp.slipLock + decelAnticipation;
   // Relative to vehicle deceleration (−carDecelRadS2): negative = locking faster than car, positive = spinning back up
   const excessAccel = inp.wheelAccelRadS2 + inp.carDecelRadS2;
-  const holdBand = Math.max(ABS_HOLD_BAND_MIN, ABS_HOLD_BAND_SHARE * inp.effTarget);
+  const holdShare = inp.holdBandShare ?? ABS_HOLD_BAND_SHARE;
+  const holdBand = Math.max(ABS_HOLD_BAND_MIN, holdShare * inp.effTarget);
 
   // Under severe aquaplaning / low grip (< 0.67), allow a normal hydraulic ABS floor (< 0.5) to vent lower so an
   // aquaplaning wheel can spin back up, while leaving high profile overrides (e.g. absFloor = 1) untouched.
@@ -294,6 +297,21 @@ export function stepAbsChannelValve(inp: AbsChannelStepInput, out: AbsChannelSte
   const next = inp.currentCut + (1 - inp.currentCut) * buildAlpha;
   out.cut = next > 0.9995 ? 1 : clamp(next, 0, 1);
   out.phase = ABS_VALVE_BUILD;
+}
+
+/**
+ * Solenoid pressure-vent pulse multiplier (`<= 1`) during active ABS cycling.
+ *
+ * Real hydraulic ABS modulators cycle caliper pressure in discrete vent/rebuild pulses (~15–18 Hz on motorsport
+ * Bosch M5 units, ~10–13 Hz on street / driver-aid modulators). Rather than hovering silently at 100% of the brush
+ * tyre crest when the driver stomps the brake pedal, each cycle briefly vents caliper pressure into the accumulator
+ * during `[0, duty)` of the pulse period, creating realistic cyclic modulation loss (~2–4% on factory GT3 ABS,
+ * ~6–10% on non-factory driver-aid ABS) while incurring zero penalty when threshold braking below ABS engagement.
+ */
+export function absSolenoidPulseFactor(phase01: number, duty: number, depth: number): number {
+  if (!(depth > 0) || !(duty > 0) || phase01 < 0 || phase01 >= duty) return 1;
+  const u = phase01 / duty;
+  return clamp(1 - depth * Math.sin(Math.PI * u), 0.15, 1);
 }
 
 export interface TcDynamicPeakOut {

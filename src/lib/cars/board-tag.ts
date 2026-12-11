@@ -4,10 +4,8 @@
  */
 import type { VehicleModelId } from "@/types/f1";
 import type { PaletteColor } from "@/components/ui/Badge";
-import { CLASS_COLORS, type CarClassCode } from "@/components/ui/badges/class-colors";
-import { anyCarForVehicle, type CarClassId } from "./car-registry";
-
-const CLASS_CODE: Record<CarClassId, CarClassCode> = { f1: "openWheel", gt3: "gt3", proto: "proto", classic: "classic", road: "road" };
+import { CLASS_CODE, CLASS_COLORS } from "@/components/ui/badges/class-colors";
+import { anyCarForVehicle } from "./car-registry";
 
 /** The rigid-body model's board holds the ported F1 team cars, which have no car of their own */
 export function carBoardTag(vehicle: VehicleModelId): { label: string; color: PaletteColor } {

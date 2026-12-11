@@ -39,7 +39,7 @@ const (
 // jobStatus is what the Mods panel polls (`GET /__launcher/convert`)
 type jobStatus struct {
 	ID     int      `json:"id"`
-	Type   string   `json:"type"` // "toolchain" or "convert"
+	Type   string   `json:"type"` // "toolchain", "convert" or "test"
 	State  jobState `json:"state"`
 	Folder string   `json:"folder,omitempty"`
 	Kind   string   `json:"kind,omitempty"`
@@ -75,6 +75,10 @@ type jobStatus struct {
 	// then carries too (the plain reason, for a page that shows Error only)
 	Summary string `json:"summary,omitempty"`
 	Reason  string `json:"reason,omitempty"`
+	// Package is the installed package a test drives (`mod-tool test`), and Results what it found, a sentence each
+	// (its `result:` lines), its Problems its `problem:` lines
+	Package string   `json:"package,omitempty"`
+	Results []string `json:"results,omitempty"`
 }
 
 type jobStep struct {
@@ -142,6 +146,10 @@ type jobs struct {
 	tc        *toolchain
 	// scanner reads the archives in the import folder
 	scanner *archiveScanner
+	// site is the launcher's own address (http://127.0.0.1:<port>), which serves the site's mirror: the converter reads
+	// hosted files it needs from it (RISE Motordrome's track data for a car's wheel-force fit), never from a copy of its
+	// own. Empty: none passed on
+	site string
 
 	mu       sync.Mutex
 	last     *job
@@ -344,7 +352,53 @@ var (
 	errNoItem       = errors.New("that circuit or car isn't in it any more")
 	errScanning     = errors.New("the launcher is still looking inside it: try again in a moment")
 	errBadLines     = errors.New(`the racing lines are "quick", "good" or "best"`)
+	errBadPackage   = errors.New("not a package in the mods folder")
 )
+
+// startTest drives an installed package with the mod tool's checks (`mod-tool test <mods>/<id>`: its cars on a pad,
+// their sound's level, an AI lap of each circuit), the result in plain words. It reads the package and writes nothing
+func (js *jobs) startTest(id string) (*jobStatus, error) {
+	if js.conv == nil {
+		return nil, errNoConverter
+	}
+	if js.running() {
+		return nil, errBusy
+	}
+	if !packageIDPattern.MatchString(id) {
+		return nil, errBadPackage
+	}
+	root, err := os.OpenRoot(js.modsDir)
+	if err != nil {
+		return nil, errBadPackage
+	}
+	info, err := root.Lstat(id)
+	manifest, merr := root.Lstat(filepath.Join(id, "mod.json"))
+	root.Close()
+	if err != nil || merr != nil || !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 || !manifest.Mode().IsRegular() {
+		return nil, errBadPackage
+	}
+	if !js.tc.ready(js.conv) {
+		return nil, errNotReady
+	}
+	return js.start("test", "", "", func(ctx context.Context, j *job) error {
+		js.update(j, func(s *jobStatus) {
+			s.Package = id
+			s.Step = "test"
+		})
+		modTool := filepath.Join(js.conv.Dir, filepath.FromSlash(js.conv.ModTool))
+		j.log.setHook(js.converterLines(j))
+		runErr := js.runTool(ctx, j.log, js.programEnv(), js.tc.nodePath(), modTool, "test", filepath.Join(js.modsDir, id))
+		j.log.setHook(nil)
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case runErr != nil:
+			lines, _ := j.log.tail(j.log.max)
+			return js.failure(j, lines, runErr)
+		}
+		return nil
+	})
+}
 
 // The racing lines a circuit's conversion works out for the AI (`{ "lines" }`): how long it searches for them. A
 // circuit always gets a line the AI drives; the search makes it a fast one.
@@ -574,6 +628,9 @@ var (
 	warningLine  = regexp.MustCompile(`^\s*warning:\s*(.+)$`)
 	doneLine     = regexp.MustCompile(`^done:\s*(.+)$`)
 	failedLine   = regexp.MustCompile(`^failed:\s*(.+)$`)
+	// A test's findings (`mod-tool test`): what it found, and what fails it
+	resultLine  = regexp.MustCompile(`^\s*result:\s*(.+)$`)
+	problemLine = regexp.MustCompile(`^\s*problem:\s*(.+)$`)
 	// An exception's last line (`ValueError: …`, `Error: …`) or a refusal, when there is no `failed:` line
 	errorMessageLine = regexp.MustCompile(`^(?:[A-Za-z_][\w.]*(?:Error|Exception|Exit)|Error|refused):\s*(.+)$`)
 )
@@ -605,6 +662,20 @@ func (js *jobs) converterLines(j *job) func(string) {
 		case failedLine.MatchString(line):
 			reason := strings.TrimSpace(failedLine.FindStringSubmatch(line)[1])
 			js.update(j, func(s *jobStatus) { s.Reason = reason })
+		case resultLine.MatchString(line):
+			r := strings.TrimSpace(resultLine.FindStringSubmatch(line)[1])
+			js.update(j, func(s *jobStatus) {
+				if len(s.Results) < maxWarnings {
+					s.Results = append(s.Results, r)
+				}
+			})
+		case problemLine.MatchString(line):
+			p := strings.TrimSpace(problemLine.FindStringSubmatch(line)[1])
+			js.update(j, func(s *jobStatus) {
+				if !slices.Contains(s.Problems, p) && len(s.Problems) < maxWarnings {
+					s.Problems = append(s.Problems, p)
+				}
+			})
 		}
 	}
 }
@@ -1041,6 +1112,10 @@ func (js *jobs) programEnv() []string {
 	}
 	env = append(env, "PATH="+strings.Join(dirs, string(os.PathListSeparator)))
 	env = append(env, js.tc.uvEnv()...)
+	if js.site != "" {
+		// Where the converter asks for a hosted file first (scripts/mods/lib/ffb-fit.ts): the mirror, kept for offline
+		env = append(env, "LIBRECORSA_SITE="+js.site)
+	}
 	env = append(env,
 		// The bundle stays as shipped (no __pycache__ beside the scripts)
 		"PYTHONDONTWRITEBYTECODE=1",

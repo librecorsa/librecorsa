@@ -189,6 +189,11 @@ export function attachWheelBlur(
   return { solid, blurred, fade, switched, hideSolid: blurNode !== null, on: false };
 }
 
+/** Releases what the blur made for this car alone (its own materials; the shared discs and their geometry stay) */
+export function disposeWheelBlur(blur: WheelBlur): void {
+  for (const f of blur.fade) f.material.dispose();
+}
+
 /** Shows the blur at `amount` (0 still .. 1 at speed) */
 export function updateWheelBlur(blur: WheelBlur, amount: number): void {
   if (blur.fade.length > 0) {

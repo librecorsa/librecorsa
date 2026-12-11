@@ -9,7 +9,6 @@
     "raceLap": "Vuelta {lap}",
     "raceLapOfTotal": "Vta. {lap}/{total}",
     "raceLaps": "{laps} vtas",
-    "best": "Mejor",
     "tyres": "Neumáticos",
     "tyre": "{corner}: {temp}, {tread}% de banda restante"
   },
@@ -139,7 +138,9 @@
   "raceVision": {
     "classField": "Todos",
     "classRoad": "De calle",
+    "classHypercar": "Hypercar",
     "classProto": "Proto",
+    "classStock": "Stock",
     "classClassic": "Clásico",
     "classFormula": "Fórmula",
     "standings": "Posiciones",

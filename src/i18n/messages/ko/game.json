@@ -177,7 +177,8 @@
       "notFaster": "최고 랩보다 빠르지 않음",
       "refused": "온라인 보드가 이 랩을 거부했습니다",
       "trialLimits": "이 랩은 트랙 리밋을 위반했습니다",
-      "trialWall": "이 랩은 벽에 부딪혀 삭제되었습니다",
+      "trialWall": "이 랩은 방호벽에 닿아 삭제되었습니다",
+      "wallHit": "이 랩은 벽에 강하게 충돌하여 온라인 보드에 등록되지 않습니다",
       "trialAutopilot": "이 랩의 일부를 오토파일럿이 주행했습니다"
     }
   },
@@ -276,12 +277,18 @@
     "f1": "포뮬러 오픈 휠",
     "f1Detail": "싱글 시터 · DRS / 액티브 에어로",
     "gt3Detail": "클로즈드 휠 · ABS / TC",
+    "hypercar": "하이퍼카",
+    "hypercarDetail": "내구 레이스 최상위 클래스 · 고다운포스 · TC",
     "proto": "프로토타입",
     "protoDetail": "클로즈드 휠 · 고다운포스 · TC",
+    "stock": "스톡카",
+    "stockDetail": "튜브 프레임 · V8 · 슬릭",
     "classic": "클래식 GT 및 투어링",
     "classicDetail": "스포츠 프로토타입, Group 4, Group A 및 JGTC · 1966–1998",
     "road": "로드 카",
-    "roadDetail": "공도 주행 가능 · 스트리트 타이어"
+    "roadDetail": "공도 주행 가능 · 스트리트 타이어",
+    "fs": "포뮬러 스튜던트",
+    "fsDetail": "학생이 만든 싱글시터 · 바이크 엔진"
   },
   "circuitQuality": {
     "originalBadge": "오리지널",
@@ -344,6 +351,7 @@
     "throttleHalf": "하프 스로틀(누르고 있기)",
     "brakeHalf": "하프 브레이크(누르고 있기)",
     "clutch": "클러치(누르고 있기)",
+    "handbrake": "핸드브레이크(누르고 있기)",
     "replay": "즉시 리플레이",
     "mfdPage": "다음 MFD 페이지",
     "mfd": "MFD 열기 / 닫기",
@@ -354,6 +362,8 @@
     "headlightFlash": "상향등 점멸(누르고 있기)",
     "pitLimiter": "피트 리미터",
     "tearOff": "바이저 티어오프",
+    "extraA": "추가 스위치 A",
+    "extraB": "추가 스위치 B",
     "driveMode": "다음 주행 모드 (하이브리드 / 전기)",
     "mpsPresetCycle": "다음 실시간 튜닝 MPS 프리셋",
     "mpsPreset1": "MPS 프리셋 1 (예선)",
@@ -365,6 +375,7 @@
     "shiftUp": "기어 업",
     "shiftDown": "기어 다운",
     "neutral": "중립",
+    "handbrake": "핸드브레이크(누르고 있기)",
     "boost": "부스트",
     "overtake": "오버테이크",
     "aero": "액티브 에어로 X / Z",
@@ -387,6 +398,8 @@
     "headlightFlash": "상향등 점멸(누르고 있기)",
     "pitLimiter": "피트 리미터",
     "tearOff": "바이저 티어오프",
+    "extraA": "추가 스위치 A",
+    "extraB": "추가 스위치 B",
     "driveMode": "다음 주행 모드 (하이브리드 / 전기)",
     "mpsPresetCycle": "다음 실시간 튜닝 MPS 프리셋",
     "mpsPreset1": "MPS 프리셋 1 (예선)",
@@ -573,7 +586,19 @@
     "engineMapRace": "2 · 레이스",
     "engineMapSmooth": "3 · 부드러움",
     "engineMapLean": "4 · 희박",
-    "engineMapSave": "5 · 절약"
+    "engineMapSave": "5 · 절약",
+    "frontCaster": "전륜 캐스터",
+    "frontSplitter": "프런트 스플리터",
+    "diffMidCorner": "코너 중간 디프",
+    "diffPower": "가속 디프",
+    "diffCoast": "감속 디프",
+    "finalDrive": "최종 감속비",
+    "rearSprocket": "리어 스프로킷",
+    "turboBoost": "터보 부스트",
+    "awdCentreLock": "AWD 토크 배분",
+    "frontTorsionBar": "전면 토션 바",
+    "frontTrackWidth": "전륜 트랙 폭",
+    "rearTrackWidth": "후륜 트랙 폭"
   },
   "setupGroups": {
     "fuel": "연료",
@@ -599,7 +624,13 @@
     "dampersShort": "댐퍼",
     "brakesShort": "브레이크",
     "tyresShort": "타이어",
-    "aeroShort": "에어로"
+    "aeroShort": "에어로",
+    "chassis": "섀시",
+    "chassisShort": "섀시",
+    "drivetrain": "구동계",
+    "drivetrainShort": "구동",
+    "brakesAero": "브레이크 & 에어로",
+    "brakesAeroShort": "브레이크"
   },
   "setupFx": {
     "frontWing": {
@@ -781,6 +812,50 @@
     "fuel": {
       "more": "긴 스틴트, 무겁고 느림",
       "less": "가볍고 빠름, 짧은 스틴트"
+    },
+    "casterFront": {
+      "more": "조향 복원력 증가, 조향 캠버 및 잭킹 증가",
+      "less": "가벼운 조향, 차분한 코너 진입"
+    },
+    "diffMid": {
+      "more": "코너 중간 안정성 증가, 회전 감소",
+      "less": "에이펙스에서 더 민첩하게 회전"
+    },
+    "diffPower": {
+      "more": "가속 시 강한 잠금, 언더/오버스티어 유발 가능",
+      "less": "부드러운 탈출, 안쪽 바퀴 헛돌 수 있음"
+    },
+    "diffCoast": {
+      "more": "제동·코스팅 안정성 증가, 진입 둔화",
+      "less": "날카로운 코너 진입, 후미가 가벼워짐"
+    },
+    "finalDrive": {
+      "more": "짧은 기어: 빠른 가속, 낮은 최고속",
+      "less": "긴 기어: 높은 최고속, 느린 가속"
+    },
+    "rearSprocket": {
+      "more": "이빨 수 증가: 빠른 탈출, 빠른 리미터 도달",
+      "less": "이빨 수 감소: 높은 최고속, 완만한 가속"
+    },
+    "turboBoost": {
+      "more": "높은 부스트와 출력, 날카로운 터보 응답",
+      "less": "낮은 부스트, 부드러운 출력 전개"
+    },
+    "awdCentreLock": {
+      "more": "가속 시 전륜 토크 증가, 직진 견인력 상승",
+      "less": "후륜 성향 강화, 탈출 시 자유로운 회전"
+    },
+    "frontTorsionBar": {
+      "more": "강한 프레임: 안쪽 후륜 빠른 리프트, 날카로운 진입",
+      "less": "부드러운 프레임, 고그립 노면에서 안정적"
+    },
+    "frontTrackWidth": {
+      "more": "넓은 전륜: 강한 잭킹과 진입 그립",
+      "less": "좁은 전륜: 부드럽고 차분한 진입"
+    },
+    "rearTrackWidth": {
+      "more": "넓은 후륜: 안쪽 후륜 해제, 회전력 증가",
+      "less": "좁은 후륜: 후륜 그립과 탈출 트랙션 증가"
     }
   },
   "padFeel": {
@@ -821,13 +896,12 @@
     "secondsGained": "{seconds}초 이득",
     "lapDeleted": "랩 무효",
     "wallDeleted": "벽면 접촉 · 랩 무효",
-    "rodeWallBeforeLine": "결승선 직전 벽면 주행",
+    "touchedBarrierBeforeLine": "결승선 직전 방호벽 접촉",
     "limitsDeleted": "트랙 리밋 · 랩 무효",
     "offBeforeLine": "결승선 직전 트랙 이탈",
     "nextLapToo": "다음 랩도 무효",
     "offTrack": "트랙 이탈",
     "touchedBarrier": "방호벽 접촉",
-    "rodeWall": "벽면 주행",
     "positionHandedBack": "순위 반환 완료",
     "advantageGivenBack": "이득 반환 완료",
     "noFurtherAction": "추가 조치 없음",
@@ -837,8 +911,8 @@
     "limitsGained": "트랙 리밋 · {seconds}초 이득",
     "limitsCutMetres": "트랙 리밋 · {metres} m 단축",
     "limitsMajorCut": "트랙 리밋 · 대폭 단축",
-    "why": "{reason, select, illegal_overtake {부정 추월 · 순위 미반환} corner_cut {코너 단축} not_lifted {감속 미실시} other {시간 이득}}",
-    "limitsWhy": "트랙 리밋 · {reason, select, illegal_overtake {부정 추월 · 순위 미반환} corner_cut {코너 단축} not_lifted {감속 미실시} other {시간 이득}}",
+    "why": "{reason, select, illegal_overtake {부정 추월 · 순위 미반환} corner_cut {코너 단축} not_lifted {감속 미실시} wall_contact {방호벽 접촉 · 랩 무효} other {시간 이득}}",
+    "limitsWhy": "트랙 리밋 · {reason, select, illegal_overtake {부정 추월 · 순위 미반환} corner_cut {코너 단축} not_lifted {감속 미실시} wall_contact {방호벽 접촉} other {시간 이득}}",
     "warningCount": "트랙 리밋 · 경고 {count}/{max}",
     "points": "{points}점",
     "strikes": "{count, plural, other {경고 #회}}",
@@ -872,6 +946,13 @@
     "reasonContact": "반복적인 접촉",
     "ghosted": "{seconds}초간 고스트 모드",
     "ghostedDetail": "그때까지 다른 차량을 통과합니다",
+    "ghostedForRace": "남은 레이스 동안 고스트 모드",
+    "ghostedRace": "이번 레이스는 고스트 모드",
+    "probationDetail": "신규 드라이버의 첫 {races}회 온라인 레이스는 고스트 모드입니다",
+    "safetyGhostDetail": "안전 레이팅이 너무 낮습니다: 깨끗한 레이스로 회복하세요",
+    "openingLapGhost": "1랩: 충돌 없음",
+    "openingLapGhostDetail": "2랩까지 차량끼리 서로 통과합니다",
+    "openingLapGhostDetailKm": "처음 {km}km 동안 차량끼리 서로 통과합니다",
     "disqualified": "실격",
     "carDisqualified": "{car} 실격",
     "reasonIncidentLimit": "과도한 충돌 횟수",
@@ -889,7 +970,49 @@
     "reasonWeaving": "2회 이상 진로 변경",
     "blueFlagWarning": "청기 경고",
     "letThrough": "{car} 통과 허용",
-    "reasonBlueFlag": "청기 무시"
+    "reasonBlueFlag": "청기 무시",
+    "reasonRaceDirector": "레이스 디렉터 판정",
+    "reasonFcy": "풀 코스 옐로 중 과속",
+    "reasonVsc": "버추얼 세이프티 카 중 과속",
+    "reasonRedFlag": "적기 중 과속",
+    "reasonNeutralPass": "풀 코스 옐로 또는 세이프티 카 중 추월",
+    "reasonUnserved": "기한 내 페널티 미수행",
+    "carWarning": "{car} · 경고",
+    "yourDriveThrough": "드라이브 스루 페널티",
+    "carDriveThrough": "{car} · 드라이브 스루",
+    "yourStopGo": "{seconds}초 스톱 앤 고 페널티",
+    "carStopGo": "{car} · {seconds}초 스톱 앤 고",
+    "serveWithin": "{laps}랩 안에 피트 레인에서 수행하십시오",
+    "penaltyServed": "페널티 수행 완료",
+    "carPenaltyServed": "{car} · 페널티 수행 완료",
+    "penaltyRescinded": "페널티 취소",
+    "carPenaltyRescinded": "{car} · 페널티 취소",
+    "directorMessage": "레이스 디렉터",
+    "directorMessageTo": "레이스 디렉터가 {car}에게",
+    "carSentToPits": "{car} 피트로 이동됨",
+    "rejoined": "레이스 복귀",
+    "rejoinedDetail": "피트 박스에서, {lap}랩",
+    "noRejoin": "차량이 이번 레이스에서 제외되었습니다",
+    "noRejoinDetail": "대신 관전합니다"
+  },
+  "raceFlags": {
+    "fcy": "풀 코스 옐로",
+    "fcyDetail": "{kmh} km/h로 감속 · 추월 금지",
+    "vsc": "버추얼 세이프티 카",
+    "vscDetail": "델타를 양수로 유지 · 추월 금지",
+    "red": "적기",
+    "redDetail": "레이스 중단 · 감속 후 피트 레인으로 복귀",
+    "chequered": "체커기",
+    "chequeredDetail": "{laps}랩 후 레이스 종료",
+    "green": "녹기",
+    "fcyEnding": "풀 코스 옐로 종료 임박",
+    "vscEnding": "버추얼 세이프티 카 종료 임박",
+    "redEnding": "레이스 재개 임박",
+    "greenIn": "{seconds}초 후 녹기",
+    "fcySpeeding": "풀 코스 옐로 중 과속",
+    "vscDelta": "버추얼 세이프티 카 델타",
+    "redSpeeding": "적기 중 과속",
+    "passNotGivenBack": "{car}에게 순위를 돌려주지 않음"
   },
   "connection": {
     "raceClosed": "해당 레이스가 곧 시작됩니다. 다음 레이스에 참가할 수 있습니다.",
@@ -928,7 +1051,11 @@
     "racesOff": "현재 예정된 레이스가 운영되고 있지 않습니다.",
     "raceLost": "레이스 연결이 끊겼습니다.",
     "ready": "준비되었습니다. 이 브라우저의 탭들은 자동으로 서로를 찾으며, 다른 기기는 방 코드로 참가합니다.",
-    "kickedByHost": "호스트가 방에서 내보냈습니다."
+    "kickedByHost": "호스트가 방에서 내보냈습니다.",
+    "passwordUnsupported": "방 비밀번호를 사용하려면 게임의 보안 주소(https)가 필요합니다. 해당 주소로 열거나 비밀번호 없이 플레이하십시오.",
+    "passwordNeedsServer": "방 비밀번호에는 방 서버가 필요하지만 현재 사용할 수 없습니다. 잠시 후 다시 시도하거나 비밀번호 없이 플레이하십시오.",
+    "roomPasswordNeeded": "{code} 방에는 비밀번호가 설정되어 있습니다. 비밀번호를 입력하고 참가를 누르십시오.",
+    "roomPasswordWrong": "{code} 방의 비밀번호가 올바르지 않습니다."
   },
   "downloads": {
     "windowsZipNote": "쓰기 권한이 있는 폴더(Program Files 제외)에 압축을 풀고 LibreCorsa 폴더 안의 LibreCorsa.exe를 실행하십시오. SignPath Foundation을 통한 코드 서명이 승인되기 전까지는 SmartScreen이 실행을 차단할 수 있습니다. 이 경우 추가 정보를 클릭한 뒤 실행을 선택하십시오.",
@@ -982,6 +1109,7 @@
   },
   "simulator": {
     "formulaTeamCars": "포뮬러 팀 차량",
+    "unnamedModCar": "{car} (모드 차량)",
     "lapNoLongerSaved": "이 랩은 더 이상 여기에 저장되어 있지 않습니다",
     "nameNotChanged": "이름을 변경할 수 없습니다",
     "madeUpNameTaken": "{taken}은(는) 다른 드라이버의 이름이므로 이제 랩이 {name}(으)로 올라갑니다. 설정에서 언제든지 변경할 수 있습니다.",
@@ -1043,6 +1171,8 @@
     "weakGpu": "이 그래픽 카드에 맞춰 그래픽 품질을 낮음으로, 자동 품질을 켜짐으로 설정했습니다. 설정에서 바꿀 수 있습니다.",
     "loadFailedStaying": "서킷을 불러오지 못했습니다. 현재 서킷({circuit})을 유지합니다.",
     "loadFailedDefault": "서킷을 불러오지 못했습니다. 대신 {circuit}을 불러왔습니다.",
+    "loadCrashedDefault": "{failed} 불러오기를 마치지 못했습니다. 대신 {circuit}을(를) 열었습니다.",
+    "loadCrashedLow": "이전 불러오기가 예기치 않게 중단되어 그래픽 품질이 낮음으로 설정되었습니다.",
     "noCircuitsTitle": "이 사본에는 서킷이 없습니다",
     "noCircuits": "게임의 서킷은 librecorsa.org에서 제공되며 이 사본에는 포함되어 있지 않습니다. 사이트에서 플레이하세요.",
     "playOnSite": "librecorsa.org에서 플레이",

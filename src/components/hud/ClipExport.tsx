@@ -45,6 +45,8 @@ export interface ClipExportProps {
   /** The rate the drive's sound would be recorded at, or null when it can't be */
   soundRate: () => number | null;
   trackId: string;
+  /** Compact sizing for dense mobile replay toolbars */
+  compact?: boolean;
   /** The dialog is open: the replay bar's keys stand aside */
   onOpenChange: (open: boolean) => void;
 }
@@ -115,7 +117,7 @@ export function ClipExportButton(props: ClipExportProps) {
   if (!formats.silent) return null;
   return (
     <>
-      <Button variant="secondary" size="sm" icon={<Icon name="download" />} onClick={() => setOpenBoth(true)} title={tx("buttonTitle")}>
+      <Button variant="secondary" size={props.compact ? "xs" : "sm"} icon={<Icon name="download" />} onClick={() => setOpenBoth(true)} title={tx("buttonTitle")} className="shrink-0">
         {tx("button")}
       </Button>
       {open ? <ClipExportDialog {...props} withSound={formats.sound} silent={formats.silent} onClose={() => setOpenBoth(false)} /> : null}

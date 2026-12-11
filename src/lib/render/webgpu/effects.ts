@@ -575,33 +575,40 @@ function drop(u: FxUniforms, params: THREE.MaterialParameters): THREE.Material {
   const uExtent = ref(u, "uExtent", "vec2");
   const uRMax = ref(u, "uRMax", "float");
   const uSoft = ref(u, "uSoft", "float");
-  const aDrop = attribute("aDrop", "vec4") as N; // x, y (m), radius (m)
+  const aDrop = attribute("aDrop", "vec4") as N; // x, y (m), radius (m), wobble seed
   const aStretch = attribute("aStretch", "vec2") as N; // run direction × elongation
   const k = length(aStretch);
   const dirV = select(k.greaterThan(1e-4), aStretch.div(max(k, 1e-4)), vec2(0.0, 1.0));
   const sideV = vec2(dirV.y, dirV.x.negate());
   const q = positionGeometry.xy as N;
-  const alongV = select(q.y.greaterThan(0.0), q.y, q.y.mul(float(1.0).add(k.mul(1.6))));
-  const p = aDrop.xy.add(sideV.mul(q.x).add(dirV.mul(alongV)).mul(aDrop.z.mul(1.05)));
+  const alongV = select(q.y.greaterThan(0.0), q.y, q.y.mul(float(1.0).add(k.mul(1.85))));
+  const p = aDrop.xy.add(sideV.mul(q.x).add(dirV.mul(alongV)).mul(aDrop.z.mul(1.12)));
   m.vertexNode = flipToTexture(p.div(uExtent).mul(2.0).sub(1.0));
-  const vLocal = varying(vec2(q.x, alongV).mul(1.05), "vDropLocal") as N;
-  const vTail = varying(float(1.0).add(k.mul(1.6)), "vDropTail") as N;
+  const vLocal = varying(vec2(q.x, alongV).mul(1.12), "vDropLocal") as N;
+  const vTail = varying(float(1.0).add(k.mul(1.85)), "vDropTail") as N;
   const vHeight = varying(aDrop.z.div(uRMax), "vDropHeight") as N;
   const vDir = varying(dirV, "vDropDir") as N;
+  const vSeed = varying(aDrop.w.mul(12.566), "vDropSeed") as N;
 
   m.fragmentNode = Fn(() => {
-    // A round cap in front, drawn out into a tapering tail behind a running drop
+    // A round cap in front, drawn out into a sleek tapering tail behind a running drop
     const tail = vLocal.y.lessThan(0.0);
     const sa = select(tail, vTail, float(1.0));
-    const sb = select(tail, float(1.0).div(float(1.0).add(vLocal.y.negate().div(vTail).mul(0.6))), float(1.0));
-    const a = vLocal.y.div(sa);
-    const b = vLocal.x.div(sb);
-    const d2 = a.mul(a).add(b.mul(b));
+    const sb = select(tail, float(1.0).div(float(1.0).add(vLocal.y.negate().div(vTail).mul(0.72))), float(1.0));
+    const a = vLocal.y.div(sa).toVar();
+    const b = vLocal.x.div(sb).toVar();
+    const ang = TSL.atan(b, a);
+    const wobbleAmt = float(1.0).div(vTail);
+    const lobe = float(1.0).add(cos(ang.mul(2.0).add(vSeed)).mul(0.065).add(sin(ang.mul(3.0).sub(vSeed.mul(1.7))).mul(0.045)).mul(wobbleAmt));
+    const d2 = a.mul(a).add(b.mul(b)).div(lobe.mul(lobe)).toVar();
     Discard(d2.greaterThanEqual(1.0));
     const hard = float(1.0).sub(d2);
-    const g = mix(float(1.0), hard.mul(2.0), uSoft);
-    const h = vHeight.mul(0.6).mul(mix(hard, hard.mul(hard), uSoft));
-    const local = vec2(b.div(sb), a.div(sa)).mul(g.mul(-1.2));
+    const dome = sqrt(max(float(0.0), hard));
+    const edgeAA = smoothstep(float(1.0), float(0.86), d2);
+    const h = vHeight.mul(0.76).mul(mix(dome.mul(edgeAA), hard.mul(hard), uSoft));
+    const invDome = float(1.0).div(sqrt(max(float(0.16), hard)));
+    const slopeGain = mix(invDome.mul(-0.78), hard.mul(-2.4), uSoft);
+    const local = vec2(b.div(sb), a.div(sa)).mul(slopeGain);
     const side = vec2(vDir.y, vDir.x.negate());
     return writeWater(m, u, h, side.mul(local.x).add(vDir.mul(local.y)));
   })();
@@ -627,25 +634,29 @@ function micro(u: FxUniforms, params: THREE.MaterialParameters): THREE.Material 
     const wg = wet.sample(at.div(uWetSize)).rg.toVar();
     const gen = floor(wg.y.mul(255.0).add(0.5));
     const seed = cell.add(vec2(gen.mul(17.13).add(salt), gen.mul(31.71).sub(salt))).toVar();
-    const r = float(cellM).mul(float(0.13).add(hash12(seed.add(7.7)).mul(0.22))).mul(float(0.75).add(wg.x.mul(0.25))).toVar();
+    const r = float(cellM).mul(float(0.16).add(hash12(seed.add(7.7)).mul(0.22))).mul(float(0.7).add(wg.x.mul(0.3))).toVar();
     const jitter = vec2(hash12(seed.add(3.1)), hash12(seed.add(11.3))).sub(0.5);
     const c = cell.add(0.5).add(jitter.mul(float(1.0).sub(r.mul(2.0).div(cellM)))).mul(cellM).toVar();
     // Formed or not by the wetness where it sits, filtered between cells (no 12 mm staircase at a wiped arc's edge)
     const present = hash12(seed).lessThanEqual(wet.sample(c.div(uExtent)).x.mul(share));
     const d = p.sub(c).div(r).toVar();
-    const d2 = dot(d, d);
-    return select(present.and(d2.lessThan(1.0)), vec3(r.div(uRMax).mul(0.6).mul(float(1.0).sub(d2)), d.mul(-1.2)), vec3(0.0));
+    const d2 = dot(d, d).toVar();
+    const dome = sqrt(max(float(0.0), float(1.0).sub(d2)));
+    const invDome = float(1.0).div(sqrt(max(float(0.18), float(1.0).sub(d2))));
+    return select(
+      present.and(d2.lessThan(1.0)),
+      vec3(r.div(uRMax).mul(0.72).mul(dome).mul(smoothstep(float(1.0), float(0.84), d2)), d.mul(invDome.mul(-0.76))),
+      vec3(0.0)
+    );
   };
 
   m.fragmentNode = Fn(() => {
     // The texel's place on the glass: render targets are read from the top-left, so this is the map's v (flipToTexture)
     const p = screenUV.mul(uExtent).toVar();
-    // Three grids of different pitch, none filling every cell even when soaked, so no regular pattern shows
-    const a = bead(p, 0.014, 0.0, 0.7).toVar();
-    const b = bead(p, 0.022, 51.7, 0.45).toVar();
-    const c = bead(p.add(0.0047), 0.0105, 23.3, 0.4).toVar();
-    const w0 = select(a.x.greaterThanEqual(b.x), a, b).toVar();
-    const w = select(w0.x.greaterThanEqual(c.x), w0, c).toVar();
+    // Two well-spaced pearl grids so clear glass shows between crisp beads instead of sandy static
+    const a = bead(p, 0.016, 0.0, 0.36).toVar();
+    const b = bead(p.add(0.0063), 0.028, 51.7, 0.28).toVar();
+    const w = select(a.x.greaterThanEqual(b.x), a, b).toVar();
     Discard(w.x.lessThanEqual(0.0));
     return writeWater(m, u, w.x, w.yz);
   })();
@@ -703,23 +714,27 @@ function waterShade(u: FxUniforms) {
    */
   const shadeDrop = (w: N, dirU: N, dirV: N, edge0: number, edge1: number, lookDown: N, mapAt: N = vec2(0.5)): N => {
     const nT = normalize(vec3(w.y.negate(), w.z.negate(), 1.0)).toVar();
-    // A small bead bends the view less far than a big drop (whose peak is higher): no speckle of far-off pixels
-    const off = dirU.mul(nT.x.negate()).add(dirV.mul(nT.y.negate())).mul(uRefract).mul(clamp(w.x.mul(4.0), 0.35, 1.0)).toVar();
+    // Convex-lens inverted refraction: bigger drops bend a wide miniature view of the sky and road
+    const off = dirU.mul(nT.x.negate()).add(dirV.mul(nT.y.negate())).mul(uRefract).mul(clamp(w.x.mul(2.8), 0.45, 1.0)).toVar();
     // The frame copy holds the cabin too: low on the glass, looking far down the view would find the dash, not the road
     const kept = keepOnGlass(vec2(off.x, select(off.y.lessThan(0.0), off.y.mul(lookDown), off.y)), mapAt).toVar();
     const seenAt = clamp(vec2(screenUV.x.add(kept.x), screenUV.y.sub(kept.y)), vec2(0.001), vec2(0.999));
     const seen = scene.sample(seenAt).rgb;
-    // The light from higher up the view (the sky by day, the lamps at night), which a drop gathers low inside it
-    const up = keepOnGlass(dirV.mul(uRefract.mul(1.4)), mapAt);
+    // The light from higher up the view (the sky by day, streetlights at night), focused into the lower belly of the lens
+    const up = keepOnGlass(dirV.mul(uRefract.mul(1.6)), mapAt);
     const above = scene.sample(clamp(vec2(screenUV.x.add(up.x), screenUV.y.sub(up.y)), vec2(0.001), vec2(0.999))).rgb;
     const slope = clamp(length(nT.xy), 0.0, 1.0);
-    // Through the steep rim the light reflects inside the drop instead of passing: a darker ring
-    const col = seen.mul(float(0.96).sub(smoothstep(0.42, 0.74, slope).mul(0.58)));
-    // That gathered light low in the drop, and a glint off its upper side
-    const L = normalize(vec3(0.25, 0.6, 0.76));
-    // (in place of what it refracts there, not on top of it, as the GLSL)
-    const lit = max(above, uSky);
-    const gathered = mix(col, lit, pow(clamp(nT.y.mul(-1.2), 0.0, 1.0), 2.0).mul(0.35)).add(lit.mul(pow(clamp(dot(nT, L), 0.0, 1.0), 22.0).mul(0.7)));
+    // Crisp dark meniscus only right along the outermost grazing contact ring (keeps interior clear and glassy)
+    const rimDark = float(0.98).sub(smoothstep(0.62, 0.92, slope).mul(0.34));
+    const col = seen.mul(rimDark);
+    const lit = max(above, uSky.mul(1.35));
+    // Luminous lower-rim internal caustic crescent + Fresnel sky rim + razor-sharp glossy upper-dome glint
+    const caustic = pow(clamp(nT.y.negate().mul(1.18).add(0.12), 0.0, 1.0), 2.4).mul(smoothstep(0.18, 0.65, slope));
+    const fresnel = pow(float(1.0).sub(clamp(nT.z, 0.0, 1.0)), 3.0);
+    const L1 = normalize(vec3(0.22, 0.64, 0.74));
+    const L2 = normalize(vec3(-0.35, 0.55, 0.76));
+    const spec = pow(clamp(dot(nT, L1), 0.0, 1.0), 64.0).mul(1.35).add(pow(clamp(dot(nT, L2), 0.0, 1.0), 18.0).mul(0.2));
+    const gathered = mix(col, lit, caustic.mul(0.54)).add(lit.mul(fresnel.mul(0.32).add(spec)));
     return vec4(gathered, smoothstep(edge0, edge1, w.x));
   };
   /** The frame copy at a screen place (y up, as the offsets are worked out) */
@@ -749,15 +764,15 @@ function glassExtras(u: FxUniforms, shade: ReturnType<typeof waterShade>, args: 
   const uSky = ref(u, "uSky", "color");
   const { waterAt, shadeDrop, sceneAt } = shade;
   const { drop, map, p, dirU, dirV, lookDown } = args;
-  // Focus blur: four more shadings round the pixel (about 1.5 mm on the glass)
-  const texel = vec2(1.0 / 1536.0, 1.0 / 768.0).mul(2.0);
+  // Gentle optical anti-aliasing blur (~0.5 mm on the glass) so drops stay crisp and jewel-like instead of smudged
+  const texel = vec2(1.0 / 1536.0, 1.0 / 768.0).mul(0.65);
   let soft: N = drop;
   for (const [ox, oy] of [[1, 0.4], [-0.4, 1], [-1, -0.4], [0.4, -1]]) {
     const at = map.add(texel.mul(vec2(ox, oy)));
-    soft = soft.add(shadeDrop(waterAt(at), dirU, dirV, 0.004, 0.03, lookDown, at));
+    soft = soft.add(shadeDrop(waterAt(at), dirU, dirV, 0.008, 0.045, lookDown, at));
   }
   soft = soft.div(5.0);
-  const wet = max(soft.a, smoothstep(0.0, 0.01, args.w.x)).toVar();
+  const wet = max(soft.a, smoothstep(0.0, 0.015, args.w.x)).toVar();
   // The lights' streaks: the bright part of the view along the glass's up, either way, where there is water
   const here = screenUV.toVar();
   const hereUp = vec2(here.x, float(1.0).sub(here.y));
@@ -772,11 +787,10 @@ function glassExtras(u: FxUniforms, shade: ReturnType<typeof waterShade>, args: 
     }
   }
   streak = min(streak.mul(uNight).mul(wet).mul(0.13), vec3(4.0));
-  // Mist from the edges
+  // Subtle edge mist so unwiped corners stay clear enough for plump refracting beads to pop
   const edge = min(min(map.x, float(1.0).sub(map.x)), min(map.y, float(1.0).sub(map.y)));
-  // Smooth (5.5 cm hashed cells drew the mist in blocks along the roof line)
   const mistNoise = valueNoise(p.mul(18.0)).mul(0.35).add(0.65);
-  const mist = uMist.mul(float(1.0).sub(smoothstep(0.0, 0.09, edge))).mul(mistNoise).mul(0.4).toVar();
+  const mist = uMist.mul(float(1.0).sub(smoothstep(0.0, 0.07, edge))).mul(mistNoise).mul(0.22).toVar();
   const behind = sceneAt(hereUp);
   const mistCol = behind.mul(0.75).add(uSky.mul(0.6)).add(behind.mul(0.1));
   // Where the blades sweep (their arc from park through the sweep): dirt and bugs there are mostly cleared
@@ -924,7 +938,7 @@ function glass(u: FxUniforms, params: THREE.MaterialParameters): THREE.Material 
     const blade = max(bladeCover(uBladeA, p, aa), bladeCover(uBladeB, p, aa)).toVar();
     const w = waterAt(vMap).toVar();
     const lookDown = mix(float(0.25), float(1.0), smoothstep(0.3, 0.6, vMap.y));
-    const drop0 = shadeDrop(w, uDirU, uDirV, 0.004, 0.03, lookDown, vMap).toVar();
+    const drop0 = shadeDrop(w, uDirU, uDirV, 0.008, 0.045, lookDown, vMap).toVar();
     // Ultra's extras (off unless the pass hands this material their uniforms)
     const ex = u.uUltra
       ? glassExtras(u, shade, { drop: drop0, w, map: vMap, p, dirU: uDirU, dirV: uDirV, lookDown, bladeA: uBladeA, bladeB: uBladeB, shape })
@@ -962,31 +976,53 @@ function side(u: FxUniforms, params: THREE.MaterialParameters): THREE.Material {
   const vPc = varying(M.mul(vec4(positionGeometry, 1.0)).xyz, "vSidePc") as N;
   const vNc = varying(M.mul(vec4(normalGeometry, 0.0)).xyz, "vSideNc") as N;
 
-  const sideDrops = (pIn: N, cell: number, salt: number, cover: N): N => {
+  // Multi-scale bold organic beads & wind-blown rivulets with clear glass between drops
+  const sideDrops = (pIn: N, cell: number, salt: number, cover: N, slideGain: number, stretchGain: number, heightScale: number): N => {
     const row = floor(pIn.y.div(cell));
-    const p = vec2(pIn.x.sub(uSideSlide.mul(float(0.5).add(hash(vec2(row, salt))))), pIn.y).toVar();
+    const speedVar = float(0.55).add(hash(vec2(row, salt)).mul(0.9));
+    // Slight downward gravity sag at low speed, flattening into sleek horizontal wind streaks at speed
+    const sag = float(0.12).div(float(1.0).add(uSideStretch.mul(0.9)));
+    const adv = uSideSlide.mul(slideGain).mul(speedVar);
+    const p = vec2(pIn.x.sub(adv), pIn.y.add(adv.mul(sag))).toVar();
     const id = floor(p.div(cell)).toVar();
     const present = hash(id.add(salt)).lessThanEqual(cover);
     const jitter = vec2(hash(id.add(salt + 3.1)), hash(id.add(salt + 11.3))).sub(0.5);
-    const r = mix(float(0.16), float(0.34), hash(id.add(salt + 7.7))).toVar();
-    const d0 = p.div(cell).sub(id).sub(0.5).sub(jitter.mul(float(0.9).sub(r.mul(2.0)))).div(r);
-    const d = vec2(d0.x.div(select(d0.x.lessThan(0.0), uSideStretch.add(1.0), float(1.0))), d0.y).toVar();
-    const d2 = dot(d, d);
-    return select(present.and(d2.lessThan(1.0)), vec3(float(1.0).sub(d2).mul(r).mul(0.6), d.mul(-1.2)), vec3(0.0));
+    const r = mix(float(0.14), float(0.32), hash(id.add(salt + 7.7))).toVar();
+    const d0 = p.div(cell).sub(id).sub(0.5).sub(jitter.mul(float(0.92).sub(r.mul(2.0)))).div(r);
+    const stretch = uSideStretch.mul(stretchGain).add(1.0);
+    const tail = d0.x.lessThan(0.0);
+    const dx = d0.x.div(select(tail, stretch, float(1.0)));
+    const taper = select(tail, float(1.0).div(float(1.0).add(d0.x.negate().div(stretch).mul(0.65))), float(1.0));
+    const dy = d0.y.div(taper);
+    const ang = TSL.atan(dy, dx);
+    const seed = hash(id.add(salt + 19.7)).mul(6.283);
+    const lobe = float(1.0).add(cos(ang.mul(2.0).add(seed)).mul(0.07).div(stretch));
+    const d2 = dx.mul(dx).add(dy.mul(dy)).div(lobe.mul(lobe)).toVar();
+    const dome = sqrt(max(float(0.0), float(1.0).sub(d2)));
+    const invDome = float(1.0).div(sqrt(max(float(0.16), float(1.0).sub(d2))));
+    const edgeAA = smoothstep(float(1.0), float(0.84), d2);
+    return select(
+      present.and(d2.lessThan(1.0)),
+      vec3(dome.mul(edgeAA).mul(r).mul(heightScale), vec2(dx, dy).mul(invDome.mul(-0.82))),
+      vec3(0.0)
+    );
   };
 
   m.fragmentNode = Fn(() => {
     const p = vec2(vPc.z.negate(), vPc.y).toVar();
-    const w1 = sideDrops(p, 0.02, 0.0, uSideWet.mul(0.75)).toVar();
-    const w2 = sideDrops(p.add(0.0071), 0.012, 37.3, uSideWet.mul(0.5));
-    const w = select(uSideDetail.greaterThan(0.5).and(w1.x.lessThanEqual(0.0)), w2, w1).toVar();
-    const dropC = shadeDrop(vec3(w.x.mul(4.0), w.yz), uDirU, uDirV, 0.0, 0.1, float(1.0)).toVar();
+    // Large hero beads (4.4 cm), medium beads (2.5 cm), and sparse bright micro pearls (1.4 cm)
+    const w1 = sideDrops(p, 0.044, 0.0, uSideWet.mul(0.38), 1.25, 1.35, 1.4).toVar();
+    const w2 = sideDrops(p.add(vec2(0.017, 0.011)), 0.025, 37.3, uSideWet.mul(0.32), 0.72, 0.9, 1.0).toVar();
+    const w3 = sideDrops(p.add(vec2(0.007, 0.005)), 0.014, 83.1, uSideWet.mul(0.18), 0.35, 0.45, 0.65).toVar();
+    const w12 = select(w1.x.greaterThanEqual(w2.x), w1, w2).toVar();
+    const w = select(uSideDetail.greaterThan(0.5).and(w3.x.greaterThan(w12.x)), w3, w12).toVar();
+    const dropC = shadeDrop(vec3(w.x.mul(2.4), w.yz), uDirU, uDirV, 0.01, 0.1, float(1.0)).toVar();
     Discard(
       uSideWet
         .lessThanEqual(0.0)
         .or(abs(normalize(vNc).x).lessThan(facing))
         .or(w.x.lessThanEqual(0.0))
-        .or(dropC.a.lessThan(0.12))
+        .or(dropC.a.lessThan(0.1))
     );
     return dropC;
   })();

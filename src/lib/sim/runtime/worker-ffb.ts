@@ -1,18 +1,30 @@
 /**
  * A steering wheel's force feedback in the simulation worker: the force worked out on the car the worker steps
- * (`FfbShaper`, as the page's client works it out) and sent to the force-feedback bridge on the worker's own socket,
- * so a frame the page takes long to draw leaves no gap in it. The page decides the route (bridge or WebHID), reads the
- * rim from the wheel and owns the connection's life (`wheel-ffb.ts`): it opens the bridge first, from the page (a
- * browser asks the player there before a page may reach this computer's own ports), then hands it to the worker
- * (`connect`); the worker never tries again by itself, and reports a socket that closed or never opened. While the
- * page's socket is the open one, what the worker works out goes to the page to send (`out`).
+ * (`FfbShaper`, as the page's client works it out) and sent either to the force-feedback bridge on the worker's own
+ * socket (`connect`) or directly to a paired WebHID wheel (`hidConnect`, driven at 500 Hz / 2 ms via `worker-pacer.ts`),
+ * so a frame the page takes long to draw leaves no gap in it.
+ *
+ * The page decides the route (bridge or WebHID), handles user-gesture pairing (`navigator.hid.requestDevice()`), reads
+ * the rim from the wheel, and owns connection lifecycle (`wheel-ffb.ts`): it opens the bridge or WebHID device first on
+ * the page, then hands it to the worker (`connect` / `hidConnect`). If the worker cannot open WebHID (`navigator.hid`
+ * absent or `open()` fails), it posts `{ type: "ffb", hidFallback: true }` so the page cleanly reopens WebHID.
  *
  * The bridges see one connection and the same messages as from the page (scripts/ffb-bridge, launcher/ffbrelay.go):
  * nothing changes for them.
  */
 import type { CarTelemetry } from "@/types/f1";
-import { bridgeForcePacket, FFB_BRIDGE_URL, FfbShaper, type FfbShapeSettings, ZERO_FORCE_PACKET } from "@/lib/input/ffb-shaper";
-import type { FfbCommand, SimEvent, WorkerFfbMeter, WorkerFfbStatus } from "./sim-protocol";
+import {
+  bridgeForcePacket,
+  FFB_BRIDGE_URL,
+  FfbShaper,
+  type FfbShapeSettings,
+  KERB_BUZZ_HZ,
+  ZERO_FORCE_PACKET,
+} from "@/lib/input/ffb-shaper";
+import { WebHidFfb, type FfbDeps, type HidApiLike, type HidDeviceLike } from "@/lib/input/webhid-ffb";
+import { revRangeFor } from "../rev-range";
+import type { FfbCommand, FfbHidOptions, SimEvent, WorkerFfbMeter, WorkerFfbStatus } from "./sim-protocol";
+import { createPacer, type PacedTimer } from "./worker-pacer";
 
 /** The slice of a WebSocket this uses */
 export interface FfbSocketLike {
@@ -25,6 +37,18 @@ export interface FfbSocketLike {
 }
 export type OpenFfbSocket = (url: string) => FfbSocketLike;
 
+/** Optional dependencies for `WorkerFfb` (WebHID API, SAB-paced timer, and test clock/deps) */
+export interface WorkerFfbOptions {
+  /** Worker-side WebHID API (`self.navigator?.hid`), or null when absent */
+  hid?: HidApiLike | null;
+  /** Paced timer for 500 Hz (2 ms) WebHID playback (upgraded via `setTimer()` when SAB arrives) */
+  timer?: PacedTimer | null;
+  /** Clock / timer deps forwarded to `WebHidFfb` (tests inject deterministic deps) */
+  hidDeps?: FfbDeps;
+  /** Monotonic clock (ms) for 500 Hz playback slots and watchdog */
+  now?: () => number;
+}
+
 /** `WebSocket.OPEN` */
 const OPEN = 1;
 
@@ -34,12 +58,92 @@ const RECENT_FRAMES = 64;
 /** The longest frame time the page's client works the force out with (s, as `wheel-ffb.ts` caps one) */
 const MAX_FRAME_DT_S = 0.1;
 
+/** WebHID 500 Hz playback & vibration constants (matching `wheel-ffb.ts`) */
+const HID_WATCHDOG_MS = 150;
+const PHYSICS_SAMPLE_MS = 2;
+const HID_KERB_AMPLITUDE = 0.12;
+const HID_ABS_HZ = 25;
+const HID_ABS_AMPLITUDE = 0.1;
+const HID_SLIDE_HZ = 27;
+const HID_SLIDE_AMPLITUDE = 0.08;
+const HID_ROUGH_HZ = 18;
+const HID_ROUGH_AMPLITUDE = 0.12;
+const HID_SHIFT_HZ = 60;
+const HID_SHIFT_AMPLITUDE = 0.1;
+
+/** Direction test timing (matching `wheel-ffb.ts`) */
+const TEST_PULL_S = 1.0;
+const TEST_GAP_S = 0.3;
+const TEST_LEVEL = 0.25;
+const DIRECTION_TEST_S = 2 * TEST_PULL_S + TEST_GAP_S;
+const TEST_STEP_MS = 10;
+
+/** Rev LEDs (matching `wheel-ffb.ts`) */
+const REV_LED_COUNT = 5;
+const REV_LED_BLINK_MS = 125;
+
+const smoothStep = (e0: number, e1: number, x: number) => {
+  const u = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return u * u * (3 - 2 * u);
+};
+const pull = (x: number) => smoothStep(0, 0.2, x) * (1 - smoothStep(0.8, 1, x));
+
+function directionTestForce(tS: number, invert: boolean): number {
+  const sign = invert ? -1 : 1;
+  const second = TEST_PULL_S + TEST_GAP_S;
+  if (tS < 0 || tS >= DIRECTION_TEST_S) return 0;
+  if (tS < TEST_PULL_S) return sign * TEST_LEVEL * pull(tS / TEST_PULL_S);
+  if (tS < second) return 0;
+  return -sign * TEST_LEVEL * pull((tS - second) / TEST_PULL_S);
+}
+
+function revLedMask(rpm: number, range: readonly [number, number], nowMs: number): number {
+  const [lo, hi] = range;
+  if (!Number.isFinite(rpm) || rpm < lo || !(hi > lo)) return 0;
+  if (rpm >= hi) return Math.floor(nowMs / REV_LED_BLINK_MS) % 2 === 0 ? (1 << REV_LED_COUNT) - 1 : 0;
+  const lit = Math.min(REV_LED_COUNT, 1 + Math.floor(((rpm - lo) / (hi - lo)) * REV_LED_COUNT));
+  return (1 << lit) - 1;
+}
+
+/**
+ * Wraps `self.navigator.hid` so `WebHidFfb.connect()` finds the exact device already granted on the page via
+ * `getDevices()` (no user-gesture prompt in a worker) and fails immediately on `open()` error instead of retrying.
+ */
+function matchedWorkerHidApi(
+  base: HidApiLike,
+  match: { vendorId?: number; productId?: number; productName?: string | null }
+): HidApiLike {
+  const pickMatching = async (): Promise<HidDeviceLike[]> => {
+    const all = await base.getDevices();
+    if (match.vendorId === undefined && match.productId === undefined && !match.productName) return all;
+    const exact = all.filter(
+      (d) =>
+        (match.vendorId === undefined || d.vendorId === match.vendorId) &&
+        (match.productId === undefined || d.productId === match.productId) &&
+        (!match.productName || d.productName === match.productName)
+    );
+    if (exact.length > 0) return exact;
+    if (match.vendorId !== undefined && match.productId !== undefined) {
+      return all.filter((d) => d.vendorId === match.vendorId && d.productId === match.productId);
+    }
+    return [];
+  };
+  return {
+    requestDevice: () => pickMatching(),
+    getDevices: () => pickMatching(),
+    addEventListener: (type, listener) => base.addEventListener(type, listener),
+    removeEventListener: (type, listener) => base.removeEventListener(type, listener),
+  };
+}
+
 export class WorkerFfb {
   private settings: FfbShapeSettings | null = null;
   private vehicle: string | undefined = undefined;
   private carLockDeg = 0;
-  /** The force goes to the bridge (force feedback on, not on the WebHID wheel) */
+  /** The force goes to the worker's output (bridge or worker-owned WebHID) */
   private drive = false;
+  /** WebHID-specific wheel options (hardware friction/inertia, rev LEDs, rotation lock) */
+  private hidOpts: Required<FfbHidOptions> = { rotationDeg: 900, ffbFriction: 0, ffbInertia: 0, revLeds: true };
   /** The page's last frame: it drives with the wheel, the rim's angle, the force feedback's time since its last frame */
   private active = false;
   private rimDeg: number | null = null;
@@ -60,21 +164,103 @@ export class WorkerFfb {
   private opened = false;
   private status: WorkerFfbStatus = OFF;
 
+  /** Worker-side WebHID driver, paced at 500 Hz (2 ms) via `hidTimer` */
+  private readonly hidApi: HidApiLike | null;
+  private readonly hidDeps: FfbDeps | undefined;
+  private readonly now: () => number;
+  private hidTimer: PacedTimer;
+  private hidDriver: WebHidFfb | null = null;
+  private hidReady = false;
+  private hidReconfiguring = false;
+  private hidStopped = false;
+  private hidGen = 0;
+  private hidQueue: number[] = [];
+  private hidHold = 0;
+  private hidActiveDriving = false;
+  private hidKerb = 0;
+  private hidKerbHz = KERB_BUZZ_HZ;
+  private hidKerbPhase = 0;
+  private hidKerbLastMs = 0;
+  private hidAbs = 0;
+  private hidSlide = 0;
+  private hidRough = 0;
+  private hidShift = 0;
+  private hidNoise = 0;
+  private hidSlotMs = 0;
+  private hidPushMs = 0;
+  private hidDueMs = 0;
+  private hidPlaying = false;
+  private hidTest: { startMs: number; invert: boolean } | null = null;
+
   constructor(
     private readonly emit: (event: SimEvent) => void,
-    private readonly openSocket: OpenFfbSocket | null
-  ) {}
+    private readonly openSocket: OpenFfbSocket | null,
+    opts: WorkerFfbOptions = {}
+  ) {
+    this.hidApi = opts.hid ?? null;
+    this.hidDeps = opts.hidDeps;
+    this.now = opts.now ?? (() => (typeof performance !== "undefined" ? performance.now() : Date.now()));
+    this.hidTimer = opts.timer ?? createPacer(null).timer();
+  }
+
+  /** Upgrades the 500 Hz WebHID playback timer (e.g. to a SAB `Atomics.wait` pacer timer once shared memory attaches) */
+  setTimer(timer: PacedTimer): void {
+    const wasPlaying = this.hidPlaying;
+    const test = this.hidTest;
+    this.hidTimer.cancel();
+    this.hidTimer = timer;
+    if (test) {
+      this.hidTimer.after(TEST_STEP_MS, () => this.stepHidTest());
+    } else if (wasPlaying) {
+      this.hidDueMs = this.now() + PHYSICS_SAMPLE_MS;
+      this.hidTimer.at(this.hidDueMs, () => this.hidTick());
+    }
+  }
+
+  /** Whether WebHID FFB is currently open and driving in this worker */
+  get hidActive(): boolean {
+    return this.hidReady && this.hidDriver !== null;
+  }
 
   handle(command: FfbCommand): void {
     switch (command.op) {
-      case "config":
+      case "config": {
         this.settings = command.settings;
         this.vehicle = command.vehicle;
         this.carLockDeg = command.carLockDeg;
-        if (this.drive && !command.drive) this.output(ZERO_FORCE_PACKET);
+        if (command.hidOpts) {
+          const prevRot = this.hidOpts.rotationDeg;
+          const prevFric = this.hidOpts.ffbFriction > 0;
+          const prevInert = this.hidOpts.ffbInertia > 0;
+          if (command.hidOpts.rotationDeg !== undefined) this.hidOpts.rotationDeg = command.hidOpts.rotationDeg;
+          if (command.hidOpts.ffbFriction !== undefined) this.hidOpts.ffbFriction = command.hidOpts.ffbFriction;
+          if (command.hidOpts.ffbInertia !== undefined) this.hidOpts.ffbInertia = command.hidOpts.ffbInertia;
+          if (command.hidOpts.revLeds !== undefined) this.hidOpts.revLeds = command.hidOpts.revLeds;
+          if (this.hidDriver) {
+            if (this.hidOpts.rotationDeg !== prevRot) this.hidDriver.setRotationDeg(this.hidOpts.rotationDeg);
+            const wantFric = this.hidOpts.ffbFriction > 0;
+            const wantInert = this.hidOpts.ffbInertia > 0;
+            if (wantFric !== prevFric || wantInert !== prevInert) {
+              // Setting wanted conditions on a PID wheel triggers an internal reconnect ("connecting" -> "ready");
+              // mark reconfiguring so onStatus does not hand the same open device back to the page mid-setup.
+              this.hidReconfiguring = true;
+              this.hidDriver.setWantedConditions({ friction: wantFric, inertia: wantInert });
+              if (this.hidDriver.status.state === "ready") this.hidReconfiguring = false;
+            }
+          }
+        }
+        if (this.drive && !command.drive) {
+          if (this.hidActive) {
+            this.hidStopPlayer();
+            this.stopHidOnce();
+          } else {
+            this.output(ZERO_FORCE_PACKET);
+          }
+        }
         this.drive = command.drive;
         if (!this.drive) this.resetShaping();
         return;
+      }
       case "frame":
         this.active = command.active;
         this.rimDeg = command.rimDeg;
@@ -88,7 +274,19 @@ export class WorkerFfb {
       case "stop":
         this.stopped = true;
         this.resetShaping();
-        if (this.drive) this.output(ZERO_FORCE_PACKET);
+        this.cancelHidTest();
+        this.hidStopPlayer();
+        this.stopHidOnce();
+        if (this.drive && !this.hidActive) this.output(ZERO_FORCE_PACKET);
+        return;
+      case "emergencyStop":
+        this.stopped = true;
+        this.resetShaping();
+        this.cancelHidTest();
+        this.hidStopPlayer();
+        this.hidStopped = true;
+        this.hidDriver?.emergencyStop();
+        if (this.drive && !this.hidActive) this.output(ZERO_FORCE_PACKET);
         return;
       case "connect":
         this.connect(command.on);
@@ -96,38 +294,70 @@ export class WorkerFfb {
       case "send":
         this.send(command.msg);
         return;
+      case "hidConnect":
+        void this.connectHid(command);
+        return;
+      case "hidDisconnect":
+        this.disconnectHid();
+        return;
+      case "hidTest":
+        this.startHidTest(command.invert);
+        return;
     }
   }
 
   /**
-   * After the car was stepped (or held still) for `dtS`: the force for the step, to the bridge. `telemetry` is the
-   * car's own (its 500 Hz samples those of this step); `stepped`: the car moved (one held on the grid did not);
-   * `pageDt`: the step is the page's frame, on time (its force is worked out with the page's own frame time, as the
-   * page's client would)
+   * After the car was stepped (or held still) for `dtS`: the force for the step, to WebHID (when owned here) or to the
+   * bridge. `telemetry` is the car's own (its 500 Hz samples those of this step); `stepped`: the car moved (one held on
+   * the grid did not); `pageDt`: the step is the page's frame, on time (its force is worked out with the page's own
+   * frame time, as the page's client would)
    */
   afterStep(telemetry: CarTelemetry, dtS: number, stepped: boolean, pageDt: boolean): void {
     if (!this.drive || !this.settings) return;
+    const useHid = this.hidActive;
     if (!this.active || !stepped || this.stopped) {
       this.resetShaping();
-      this.output(ZERO_FORCE_PACKET);
+      if (useHid) {
+        if (!this.hidTest) {
+          this.hidStopPlayer();
+          this.stopHidOnce();
+        }
+      } else {
+        this.output(ZERO_FORCE_PACKET);
+      }
       return;
     }
     // The page's own time since its last frame for the frame's step (its client counts it so), the step's own after it
     const ffbDtS = pageDt && !this.frameDtUsed ? this.frameDtS : dtS;
     // The rim is read once a frame: the worker running on while the page is late sees it still
     const rimDeg = this.rimDeg;
+    const hwDamper = useHid && this.hidDriver!.hasHardwareDamper();
     const out = this.shaper.shape({
       telemetry,
       wheel: this.settings,
       dtS: ffbDtS,
       rimDeg,
       carLockDeg: this.carLockDeg,
-      hwDamper: false,
+      hwDamper,
       vehicle: this.vehicle,
     });
     this.frameDtUsed = true;
     this.shaping = true;
     this.meter = { force: out.force, shaped: out.shaped, downforceMult: out.downforceMult, collisionGuard: out.collisionGuard };
+    if (useHid) {
+      const driver = this.hidDriver!;
+      if (hwDamper) driver.setDamper(this.settings.ffbDamping * (0.4 + 0.6 * out.gyroFactor));
+      if (driver.hasHardwareCondition("friction")) driver.setCondition("friction", this.hidOpts.ffbFriction);
+      if (driver.hasHardwareCondition("inertia")) driver.setCondition("inertia", this.hidOpts.ffbInertia);
+      if (driver.hasRevLeds()) {
+        const range = revRangeFor(telemetry.f12026?.carId ?? this.vehicle);
+        driver.setRevLeds(this.hidOpts.revLeds ? revLedMask(telemetry.rpm, range, this.now()) : 0);
+      }
+      if (!this.hidTest) {
+        this.hidPlay(out.subframes, out.force, true, out.kerb, out.kerbHz, out.abs, out.rough, out.slide, out.shift);
+      }
+      return;
+    }
     this.output(bridgeForcePacket(out.force, out.kerb, out.abs, out.subframes));
   }
 
@@ -154,6 +384,10 @@ export class WorkerFfb {
   /** The worker's car stopped (a hold): the next step starts the driving state over */
   hold(): void {
     this.resetShaping();
+    if (this.hidActive && !this.hidTest) {
+      this.hidStopPlayer();
+      this.stopHidOnce();
+    }
   }
 
   private resetShaping(): void {
@@ -161,6 +395,225 @@ export class WorkerFfb {
     this.shaping = false;
     this.shaper.reset();
   }
+
+  // ---- Worker-side WebHID ownership & 500 Hz playback ----
+
+  private async connectHid(command: Extract<FfbCommand, { op: "hidConnect" }>): Promise<void> {
+    const gen = ++this.hidGen;
+    this.releaseHidDriver();
+    if (!this.hidApi) {
+      this.emit({ type: "ffb", hidFallback: true, reason: "WebHID is unavailable in this worker" });
+      return;
+    }
+    const filtered = matchedWorkerHidApi(this.hidApi, {
+      vendorId: command.vendorId,
+      productId: command.productId,
+      productName: command.productName,
+    });
+    const driver = new WebHidFfb(filtered, this.hidDeps);
+    if (command.rotationDeg !== undefined) {
+      this.hidOpts.rotationDeg = command.rotationDeg;
+      driver.setRotationDeg(command.rotationDeg);
+    }
+    if (command.wantedConditions) {
+      driver.setWantedConditions(command.wantedConditions);
+    }
+    let name: string | null = null;
+    try {
+      name = await driver.connect();
+    } catch {
+      name = null;
+    }
+    if (gen !== this.hidGen) {
+      void driver.dispose();
+      return;
+    }
+    if (!name || driver.status.state !== "ready") {
+      const reason = driver.status.message ?? "WebHID open failed in worker";
+      void driver.dispose();
+      this.emit({ type: "ffb", hidFallback: true, reason });
+      return;
+    }
+    this.hidDriver = driver;
+    this.hidReady = true;
+    this.hidReconfiguring = false;
+    this.hidStopped = false;
+    driver.onStatus = (s) => {
+      if (this.hidDriver !== driver) return;
+      if (s.state === "ready") {
+        this.hidReconfiguring = false;
+        this.hidReady = true;
+        return;
+      }
+      // Worker-initiated condition re-setup briefly reports "connecting"; stay owned here until it finishes or fails.
+      if (s.state === "connecting" && this.hidReconfiguring) return;
+      // Release & dispose the worker's driver BEFORE emitting hidFallback so the page and worker can never both
+      // hold/reset or listen for replugs on the same HIDDevice.
+      this.hidGen++;
+      this.releaseHidDriver();
+      this.emit({ type: "ffb", hidFallback: true, reason: s.message ?? "WebHID device disconnected" });
+    };
+    this.emit({
+      type: "ffb",
+      hidReady: true,
+      device: name,
+      hasDamper: driver.hasHardwareDamper(),
+      hasRevLeds: driver.hasRevLeds(),
+    });
+  }
+
+  private disconnectHid(): void {
+    this.hidGen++;
+    this.releaseHidDriver();
+    this.emit({ type: "ffb", hidReady: false, device: null });
+  }
+
+  private releaseHidDriver(): void {
+    this.hidReady = false;
+    this.hidReconfiguring = false;
+    this.hidStopped = false;
+    this.cancelHidTest();
+    this.hidStopPlayer();
+    const old = this.hidDriver;
+    this.hidDriver = null;
+    if (old) {
+      old.onStatus = undefined;
+      void old.dispose();
+    }
+  }
+
+  /** Edge-triggered `stop()` on the worker WebHID driver so inactive steps do not spam USB reports every frame */
+  private stopHidOnce(): void {
+    if (this.hidStopped || !this.hidDriver) return;
+    this.hidStopped = true;
+    this.hidDriver.stop();
+  }
+
+  private hidPlay(
+    samples: number[] | undefined,
+    force: number,
+    activeDriving: boolean,
+    kerb: number,
+    kerbHz: number,
+    abs: number,
+    rough: number,
+    slide: number,
+    shift: number
+  ): void {
+    const now = this.now();
+    this.hidStopped = false;
+    this.hidQueue = samples && samples.length > 0 ? samples.slice() : [];
+    this.hidHold = this.hidQueue.length > 0 ? this.hidQueue[this.hidQueue.length - 1] : force;
+    this.hidActiveDriving = activeDriving;
+    this.hidKerb = kerb;
+    this.hidKerbHz = kerbHz;
+    this.hidAbs = abs;
+    this.hidRough = rough;
+    this.hidSlide = slide;
+    this.hidShift = shift;
+    this.hidPushMs = now;
+    this.hidSlotMs = now;
+    this.hidEmit(now, 1);
+    const hasBuzz = kerb > 0 || abs > 0 || rough > 0 || slide > 0 || shift > 0;
+    const keepRunning = activeDriving && (force !== 0 || this.hidQueue.length > 0 || hasBuzz);
+    if (keepRunning && !this.hidPlaying) {
+      this.hidPlaying = true;
+      this.hidDueMs = now + PHYSICS_SAMPLE_MS;
+      this.hidTimer.at(this.hidDueMs, () => this.hidTick());
+    } else if (!keepRunning) {
+      this.hidStopPlayer();
+    }
+  }
+
+  private hidTick(): void {
+    if (!this.hidPlaying || !this.hidActive) {
+      this.hidStopPlayer();
+      return;
+    }
+    const now = this.now();
+    if (now - this.hidPushMs > HID_WATCHDOG_MS) {
+      this.hidStopPlayer();
+      this.stopHidOnce();
+      return;
+    }
+    const slots = Math.floor((now - this.hidSlotMs) / PHYSICS_SAMPLE_MS);
+    if (slots >= 1) {
+      this.hidSlotMs += slots * PHYSICS_SAMPLE_MS;
+      this.hidEmit(now, slots);
+    }
+    this.hidDueMs += PHYSICS_SAMPLE_MS;
+    if (this.hidDueMs < now) this.hidDueMs = now + PHYSICS_SAMPLE_MS;
+    this.hidTimer.at(this.hidDueMs, () => this.hidTick());
+  }
+
+  private hidEmit(nowMs: number, slots: number): void {
+    let f = this.hidHold;
+    if (this.hidQueue.length > 0) {
+      const take = Math.min(slots, this.hidQueue.length);
+      f = this.hidQueue[take - 1];
+      this.hidQueue.splice(0, take);
+    }
+    const t = nowMs / 1000;
+    const kerbDt = this.hidKerbLastMs > 0 ? Math.min(0.05, Math.max(0, (nowMs - this.hidKerbLastMs) / 1000)) : 0;
+    this.hidKerbLastMs = nowMs;
+    this.hidKerbPhase = (this.hidKerbPhase + 2 * Math.PI * this.hidKerbHz * kerbDt) % (2 * Math.PI);
+    if (this.hidRough > 0) {
+      this.hidNoise += (Math.random() * 2 - 1 - this.hidNoise) * 0.18;
+    } else {
+      this.hidNoise = 0;
+    }
+    const buzz =
+      HID_KERB_AMPLITUDE * this.hidKerb * Math.sin(this.hidKerbPhase) +
+      HID_ABS_AMPLITUDE * this.hidAbs * Math.sign(Math.sin(2 * Math.PI * HID_ABS_HZ * t)) +
+      HID_SLIDE_AMPLITUDE * this.hidSlide * Math.sin(2 * Math.PI * HID_SLIDE_HZ * t) +
+      HID_ROUGH_AMPLITUDE * this.hidRough * (0.65 * Math.sin(2 * Math.PI * HID_ROUGH_HZ * t) + 0.35 * this.hidNoise) +
+      HID_SHIFT_AMPLITUDE * this.hidShift * Math.sin(2 * Math.PI * HID_SHIFT_HZ * t);
+    const out = Math.max(-1, Math.min(1, f + (this.hidActiveDriving ? buzz : 0)));
+    // Sign flip: game + = right, USB PID + = left
+    this.hidDriver?.setForce(-out);
+  }
+
+  private hidStopPlayer(): void {
+    this.hidPlaying = false;
+    if (!this.hidTest) this.hidTimer.cancel();
+    this.hidQueue = [];
+    this.hidActiveDriving = false;
+  }
+
+  private startHidTest(invert: boolean): void {
+    if (!this.hidActive) return;
+    this.cancelHidTest();
+    this.hidStopPlayer();
+    this.hidStopped = false;
+    const startMs = this.now();
+    this.hidTest = { startMs, invert };
+    this.hidDriver!.setForce(-directionTestForce(0, invert));
+    this.hidTimer.after(TEST_STEP_MS, () => this.stepHidTest());
+  }
+
+  private stepHidTest(): void {
+    const test = this.hidTest;
+    if (!test || !this.hidActive) {
+      this.cancelHidTest();
+      return;
+    }
+    const tS = (this.now() - test.startMs) / 1000;
+    if (tS >= DIRECTION_TEST_S) {
+      this.cancelHidTest();
+      return;
+    }
+    this.hidDriver!.setForce(-directionTestForce(tS, test.invert));
+    this.hidTimer.after(TEST_STEP_MS, () => this.stepHidTest());
+  }
+
+  private cancelHidTest(): void {
+    if (!this.hidTest) return;
+    this.hidTest = null;
+    this.hidTimer.cancel();
+    this.hidDriver?.setForce(0);
+  }
+
+  // ---- WebSocket bridge ownership ----
 
   /** Sends on the worker's socket while it is open, else hands the message to the page's */
   private output(msg: object): void {
@@ -244,6 +697,8 @@ export class WorkerFfb {
   }
 
   dispose(): void {
+    this.hidGen++;
+    this.releaseHidDriver();
     const ws = this.socket;
     this.socket = null;
     ws?.close();

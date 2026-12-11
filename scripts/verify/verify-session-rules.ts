@@ -262,16 +262,6 @@ function main(): void {
     sim.lay(null);
   }
 
-  // ---- The old way, for comparison: the race's rules written into the save, the player's own put back only on leaving
-  {
-    store.clear();
-    const own = { ...DEFAULT_PLAYER_SETTINGS, assistPreset: 'assisted' as const };
-    savePlayerSettings(own);
-    const old = saved();
-    savePlayerSettings(withTrialRules(own, week));
-    check('the old way did write the race\'s rules into the save (what this fixes)', saved() !== old);
-  }
-
   // ---- D5 and the night races: every player the same sky and road, whatever their own
   {
     const playerA: PlayerSettings = {

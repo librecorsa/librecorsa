@@ -36,7 +36,7 @@ import {
   type LapConditions,
 } from "../../src/lib/sim/lap-types";
 import { isVehicleModelId, VEHICLE_MODEL_IDS, type VehicleModelId } from "../../src/types/f1";
-import { driverNameKey } from "./board";
+import { driverNameKey, missingKeptOrder } from "./board";
 import type { D1Database } from "./types";
 
 type Answer = { status: number; body: unknown };
@@ -156,6 +156,8 @@ interface ProfileRow {
   surface: string;
   compound: string;
   input?: string | null;
+  /** 1 on, 0 off, NULL (or no column before migration 0022) unknown */
+  damage?: number | null;
   driver_name: string;
   driver_code: string;
   lap_time_ms: number;
@@ -168,14 +170,52 @@ interface ProfileRow {
   board_size: number;
 }
 
-/** Builds the single bounded SQL statement that finds a driver's current best laps and board positions */
+/**
+ * Builds the single bounded SQL statement that finds a driver's current Full-realism best laps and board positions from
+ * the kept board order (migration 0021: board_best_realism / board_counts_realism; 0023 indexes the driver's rows): a
+ * driver's place is the count of rows ahead of theirs, read from the board's order index
+ */
 export function driverProfileQuery(nameKey: string): { sql: string; binds: unknown[] } {
+  const physics = currentProfilePhysicsWhere();
+  const sql = `WITH my_best AS (
+  SELECT track_id, vehicle, physics, lap_id, lap_time_ms, created_at
+  FROM board_best_realism
+  WHERE name_key = ? AND event = '' AND realism = 'full' AND ${physics.sql}
+)
+SELECT
+  l.*,
+  1 + (
+    SELECT COUNT(*)
+    FROM board_best_realism o
+    WHERE o.track_id = m.track_id
+      AND o.vehicle = m.vehicle
+      AND o.physics = m.physics
+      AND o.event = ''
+      AND o.realism = 'full'
+      AND o.lap_time_ms <= m.lap_time_ms
+      AND (o.lap_time_ms, o.created_at, o.lap_id) < (m.lap_time_ms, m.created_at, m.lap_id)
+  ) AS position,
+  c.drivers AS board_size
+FROM my_best m
+JOIN laps l ON l.id = m.lap_id
+JOIN board_counts_realism c
+  ON c.track_id = m.track_id
+  AND c.vehicle = m.vehicle
+  AND c.event = ''
+  AND c.realism = 'full'
+  AND c.physics = m.physics
+ORDER BY m.track_id, m.vehicle`;
+  return { sql, binds: [nameKey, ...physics.binds] };
+}
+
+/** Before migration 0021: ranks the driver's Full-realism boards from `laps` */
+export function legacyDriverProfileQuery(nameKey: string): { sql: string; binds: unknown[] } {
   const physics = currentProfilePhysicsWhere();
   const sql = `WITH my_laps AS (
   SELECT *,
     ROW_NUMBER() OVER (PARTITION BY track_id, vehicle, physics ORDER BY lap_time_ms, created_at, id) AS rn
   FROM laps
-  WHERE name_key = ? AND event = '' AND ${physics.sql}
+  WHERE name_key = ? AND event = '' AND realism = 'full' AND ${physics.sql}
 ),
 my_best AS MATERIALIZED (
   SELECT * FROM my_laps WHERE rn = 1 ORDER BY track_id, vehicle, physics
@@ -189,7 +229,7 @@ board_drivers AS (
     END) AS is_ahead
   FROM my_best m
   CROSS JOIN laps l
-  WHERE l.track_id = m.track_id AND l.vehicle = m.vehicle AND l.physics = m.physics AND l.event = ''
+  WHERE l.track_id = m.track_id AND l.vehicle = m.vehicle AND l.physics = m.physics AND l.event = '' AND l.realism = 'full'
   GROUP BY m.track_id, m.vehicle, m.physics, l.name_key
 ),
 board_stats AS (
@@ -212,8 +252,15 @@ export async function driverProfile(db: D1Database, url: URL): Promise<Answer> {
   const nameKey = driverNameKey(rawName);
   if (!nameKey) return fail("name is required");
 
-  const { sql, binds } = driverProfileQuery(nameKey);
-  const query = await db.prepare(sql).bind(...binds).all<ProfileRow>();
+  let query: { results: ProfileRow[] };
+  try {
+    const { sql, binds } = driverProfileQuery(nameKey);
+    query = await db.prepare(sql).bind(...binds).all<ProfileRow>();
+  } catch (err) {
+    if (!missingKeptOrder(err)) throw err;
+    const { sql, binds } = legacyDriverProfileQuery(nameKey);
+    query = await db.prepare(sql).bind(...binds).all<ProfileRow>();
+  }
 
   let displayName = rawName.trim();
   let code: string | null = null;
@@ -247,6 +294,7 @@ export async function driverProfile(db: D1Database, url: URL): Promise<Answer> {
         compound: r.compound as LapConditions["compound"],
         physicsVersion: r.physics,
         ...(r.input ? { input: r.input as LapConditions["input"] } : {}),
+        ...(r.damage === 1 ? { damage: true } : r.damage === 0 ? { damage: false } : {}),
       },
     });
   }

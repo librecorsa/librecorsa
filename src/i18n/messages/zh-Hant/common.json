@@ -108,10 +108,13 @@
   },
   "carClass": {
     "openWheel": "方程式",
-    "gt3": "GT3",
+    "gt3": "GT",
+    "hypercar": "Hypercar",
     "proto": "原型車",
+    "stock": "Stock Car 賽車",
     "classic": "經典",
-    "road": "市售車"
+    "road": "市售車",
+    "formulaStudent": "大學生方程式"
   },
   "session": {
     "practice": "練習賽",

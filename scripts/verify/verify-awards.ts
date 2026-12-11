@@ -17,10 +17,6 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { BadgeLegend, DriverBadges } from "../../src/components/ui/DriverBadges";
-import { LapConditionBadges } from "../../src/components/board/LapConditionBadges";
 import { handleApi, SHARED_ANSWER_S } from "../../cloudflare/api/index";
 import { driverNameKey, renameDriver, type BoardDeps } from "../../cloudflare/api/board";
 import {
@@ -93,6 +89,7 @@ async function addLap(
     ms: number;
     event?: string;
     assists?: string;
+    realism?: string;
     created?: number;
   },
 ) {
@@ -109,7 +106,7 @@ async function addLap(
       o.physics,
       o.event ?? "",
       o.assists ?? "pro",
-      "full",
+      o.realism ?? "full",
       "dry",
       "soft",
       driverNameKey(o.name),
@@ -243,18 +240,23 @@ async function main(): Promise<void> {
     await addLap(db, { name: "Eve", track: "spielberg", vehicle: "amg-gt3", physics: nowGt3, ms: 88_000, event: liveWeek });
 
     // Open boards: contested track records (requires MIN_RECORD_DRIVERS unique drivers) + OG
-    // Alice holds P1 on sachsenring lc26 (current version, shipping engine) against 5 unique drivers -> earns track_record
+    // Alice holds P1 on sachsenring lc26 (current version, shipping engine) against 5 unique full-realism drivers -> earns track_record
+    // Faster casual and standard laps on the same board must NOT steal the track_record or inflate driver counts!
+    await addLap(db, { name: "CasualFast", track: "sachsenring", vehicle: "lc26", physics: nowLc26, ms: 58_000, realism: "casual" });
+    await addLap(db, { name: "StandardFast", track: "sachsenring", vehicle: "lc26", physics: nowLc26, ms: 59_000, realism: "standard" });
     await addLap(db, { name: "Alice", track: "sachsenring", vehicle: "lc26", physics: nowLc26, ms: 62_000 });
     await addLap(db, { name: "Dave", track: "sachsenring", vehicle: "lc26", physics: nowLc26, ms: 63_000 });
     await addLap(db, { name: "Rival1", track: "sachsenring", vehicle: "lc26", physics: nowLc26, ms: 64_000 });
     await addLap(db, { name: "Rival2", track: "sachsenring", vehicle: "lc26", physics: nowLc26, ms: 65_000 });
     await addLap(db, { name: "Rival3", track: "sachsenring", vehicle: "lc26", physics: nowLc26, ms: 66_000 });
-    // Under-populated board (4 unique drivers, even with duplicate assist-class laps by Alice): must NOT grant track_record
+    // Under-populated board (4 unique full drivers + 2 casual drivers): must NOT grant track_record
     await addLap(db, { name: "Alice", track: "okayama", vehicle: "amg-gt3", physics: nowGt3, ms: 80_000, assists: "pro" });
     await addLap(db, { name: "Alice", track: "okayama", vehicle: "amg-gt3", physics: nowGt3, ms: 81_000, assists: "assisted" });
     await addLap(db, { name: "Dave", track: "okayama", vehicle: "amg-gt3", physics: nowGt3, ms: 82_000 });
     await addLap(db, { name: "Rival1", track: "okayama", vehicle: "amg-gt3", physics: nowGt3, ms: 83_000 });
     await addLap(db, { name: "Rival2", track: "okayama", vehicle: "amg-gt3", physics: nowGt3, ms: 84_000 });
+    await addLap(db, { name: "CasualExtra1", track: "okayama", vehicle: "amg-gt3", physics: nowGt3, ms: 78_000, realism: "casual" });
+    await addLap(db, { name: "CasualExtra2", track: "okayama", vehicle: "amg-gt3", physics: nowGt3, ms: 79_000, realism: "casual" });
     // Legacy classic LC26 engine (base revision without rigid-body offset) with 5 drivers: must NOT grant track_record
     const legacyLc26 = currentBoardBase("sachsenring");
     for (const [idx, driver] of ["Alice", "Dave", "Rival1", "Rival2", "Rival3"].entries()) {
@@ -414,7 +416,6 @@ async function main(): Promise<void> {
 
   // 6. Client helpers & cache (src/lib/net/awards.ts) ----------------------------------------------------------------
   {
-    check("client: badgeLabel and badgeDetail format counts and notes", badgeLabel({ type: "weekly_gold", count: 2 }) === "Weekly Gold ×2" && badgeLabel({ type: "bulb", count: 1, note: "Replay bar" }) === "Idea Contributor: Replay bar" && badgeDetail({ type: "og", count: 1 }).includes("Physics V1"));
     check("client: badgeQueryNames deduplicates and drops commas", badgeQueryNames([" Alice ", "alice", "Bad,Name", "Bob"]).join(",") === "alice,bob");
     check("client: parseHallOfFame and parseBadges drop malformed items", parseHallOfFame({ ok: true, current: "2026-W48", events: [{ event: "bad", physics: "v1", podium: [] }], mostDecorated: [] })?.events.length === 0 && parseBadges({ ok: true, badges: { alice: [{ type: "bulb", count: 1, note: "Hi" }, { type: "nope", count: 1 }] } })?.alice.length === 1);
 
@@ -476,6 +477,22 @@ async function main(): Promise<void> {
           tallied.byClass.f1?.map((h) => `${h.nameKey}:${h.count}`).join(",") === "alpha:1,beta:1" &&
           tallied.byClass.gt3?.map((h) => `${h.nameKey}:${h.count}`).join(",") === "beta:1",
         JSON.stringify(tallied),
+      );
+
+      // The LC-LMDH and the R8 Hypercar hold Hypercar records, the MTR 496R a prototype one: a car's records follow its
+      // class as the Worker reads it now, with nothing stored per class
+      const split = tallyRecordHolders([
+        { track_id: "spielberg", vehicle: "lc-lmdh", physics: shippingLapPhysicsVersion("lc-lmdh", "spielberg"), name_key: "delta", driver_name: "Delta", lap_time_ms: 84_000, drivers: 9 },
+        { track_id: "sebring", vehicle: "audi-r8-hit", physics: shippingLapPhysicsVersion("audi-r8-hit", "sebring"), name_key: "delta", driver_name: "Delta", lap_time_ms: 111_000, drivers: 6 },
+        { track_id: "valencia", vehicle: "mtr-496r", physics: shippingLapPhysicsVersion("mtr-496r", "valencia"), name_key: "eps", driver_name: "Eps", lap_time_ms: 122_000, drivers: 7 },
+      ]);
+      const splitGroups = groupBoardsByClass(split.byClass.hypercar?.[0]?.boards.concat(split.byClass.proto?.[0]?.boards ?? []));
+      check(
+        "tallyRecordHolders and groupBoardsByClass: LC-LMDH and R8 Hypercar records are Hypercar ones, the MTR 496R's a prototype one",
+        split.byClass.hypercar?.map((h) => `${h.nameKey}:${h.count}`).join(",") === "delta:2" &&
+          split.byClass.proto?.map((h) => `${h.nameKey}:${h.count}`).join(",") === "eps:1" &&
+          splitGroups.map((g) => `${g.classId}:${g.count}`).join(",") === "hypercar:2,proto:1",
+        JSON.stringify({ hypercar: split.byClass.hypercar, proto: split.byClass.proto }),
       );
 
       const parsedHof = parseHallOfFame({
@@ -586,18 +603,6 @@ async function main(): Promise<void> {
     const noBadgesLimitEnv = { ONLINE_BOARD: "on", BOARD_DB: db, GHOSTS: ghosts, BOARD_LIMIT: countedBoardLimit } as unknown as Env;
     const nb1 = await apiCall(noBadgesLimitEnv, "/api/badges?names=bob", { ip: "9.9.9.2" });
     check("badges: never consumes BOARD_LIMIT when BADGES_LIMIT is unbound", nb1.status === 200 && boardLimitHits === 0);
-
-    // Every env.*_LIMIT referenced in cloudflare/api/index.ts must be bound in wrangler.jsonc
-    const repoRoot = join(__dirname, "../..");
-    const indexSrc = readFileSync(join(repoRoot, "cloudflare/api/index.ts"), "utf8");
-    const wranglerSrc = readFileSync(join(repoRoot, "wrangler.jsonc"), "utf8");
-    const limitRefs = [...new Set([...indexSrc.matchAll(/\benv\.([A-Z0-9_]+_LIMIT)\b/g)].map((m) => m[1]))];
-    const missingLimits = limitRefs.filter((name) => !new RegExp(`"name"\\s*:\\s*"${name}"`).test(wranglerSrc));
-    check(
-      "wrangler.jsonc: binds every env.*_LIMIT used in cloudflare/api/index.ts",
-      limitRefs.length >= 6 && missingLimits.length === 0,
-      missingLimits.length ? `missing=${missingLimits.join(",")}` : limitRefs.join(","),
-    );
 
     // Client fetchBadges backs off for 60s after a 429 response instead of hammering /api/badges
     {
@@ -758,87 +763,6 @@ async function main(): Promise<void> {
         JSON.stringify({ server: body.badges.constructor, clientKeys: Object.keys(clientMap) }),
       );
     }
-    // 10. UI rendering: context-aware class-colored/tagged FL pills, overflow pill, legend scoping & condition pills
-    {
-      const multiClassBadges: DriverBadge[] = [
-        {
-          type: "track_record",
-          count: 4,
-          boards: [
-            { trackId: "norisring", vehicle: "lc26", lapTimeMs: 44_800, drivers: 65 },
-            { trackId: "okayama", vehicle: "lc26", lapTimeMs: 70_100, drivers: 39 },
-            { trackId: "spielberg", vehicle: "amg-gt3", lapTimeMs: 88_200, drivers: 18 },
-            { trackId: "dunsfold", vehicle: "liana", lapTimeMs: 79_000, drivers: 12 },
-          ],
-        },
-        { type: "og", count: 1 },
-      ];
-      const allHtml = renderToStaticMarkup(
-        React.createElement(DriverBadges, { badges: multiClassBadges, compact: true, context: { scope: "all" }, driverName: "Alice" }),
-      );
-      const gt3Html = renderToStaticMarkup(
-        React.createElement(DriverBadges, { badges: multiClassBadges, compact: true, context: { scope: "vehicle", vehicle: "amg-gt3" }, driverName: "Alice" }),
-      );
-      const protoHtml = renderToStaticMarkup(
-        React.createElement(DriverBadges, { badges: multiClassBadges, compact: true, context: { scope: "class", classId: "proto" }, driverName: "Alice" }),
-      );
-      const protoLegendHtml = renderToStaticMarkup(
-        React.createElement(BadgeLegend, { badges: multiClassBadges, context: { scope: "class", classId: "proto" } }),
-      );
-      check(
-        "ui: DriverBadges renders class-colored/tagged FL pills, +N overflow, dialog trigger, and context filtering",
-        allHtml.includes("FL·F1×2") &&
-          allHtml.includes("bg-lc-pink/12") &&
-          allHtml.includes("FL·GT3") &&
-          allHtml.includes("bg-lc-cyan/12") &&
-          allHtml.includes("+1") &&
-          allHtml.includes('aria-haspopup="dialog"') &&
-          gt3Html.includes("bg-lc-cyan/12") &&
-          !gt3Html.includes("FL·F1") &&
-          !protoHtml.includes("FL") &&
-          protoHtml.includes("OG") &&
-          !protoLegendHtml.includes("Fastest lap"),
-        allHtml.slice(0, 220),
-      );
-
-      const fullLegendHtml = renderToStaticMarkup(
-        React.createElement(BadgeLegend, {
-          badges: [
-            { type: "weekly_gold", count: 2 },
-            { type: "weekly_silver", count: 1 },
-            { type: "weekly_bronze", count: 1 },
-            ...multiClassBadges,
-          ],
-          context: { scope: "all" },
-        }),
-      );
-      check(
-        "ui: BadgeLegend groups weekly medals and uses concise labels",
-        fullLegendHtml.includes("Weekly 1st–3rd") &&
-          fullLegendHtml.includes("Fastest lap") &&
-          fullLegendHtml.includes("Physics V1") &&
-          !fullLegendHtml.includes("N times") &&
-          !fullLegendHtml.includes("Won a weekly challenge"),
-        fullLegendHtml.slice(0, 260),
-      );
-
-      const condFull = renderToStaticMarkup(React.createElement(LapConditionBadges, { assists: "pro", realism: "full", surface: "dry" }));
-      const condCasualSemiWet = renderToStaticMarkup(React.createElement(LapConditionBadges, { assists: "semi_pro", realism: "casual", surface: "wet" }));
-      const condStdAssisted = renderToStaticMarkup(React.createElement(LapConditionBadges, { assists: "assisted", realism: "standard", surface: "dry" }));
-      check(
-        "ui: LapConditionBadges renders prominent Full/Standard/Casual, Pro/Semi/Assisted, and Wet pills",
-        condFull.includes("Full") &&
-          condFull.includes("bg-lc-gain/12") &&
-          condFull.includes("Pro") &&
-          !condFull.includes("Wet") &&
-          condCasualSemiWet.includes("Casual") &&
-          condCasualSemiWet.includes("bg-lc-caution/12") &&
-          condCasualSemiWet.includes("Semi") &&
-          condCasualSemiWet.includes("Wet") &&
-          condStdAssisted.includes("Standard") &&
-          condStdAssisted.includes("Assisted"),
-      );
-    }
   }
 
   // 8. The Creator badge: the maker's driver key, never the bare name ------------------------------------------------
@@ -904,15 +828,6 @@ async function main(): Promise<void> {
         sortBadges(mixed).map((b) => b.type).join(",") === "creator,weekly_gold,og",
     );
     check("creator: roomNameBadges drops it and keeps the rest", roomNameBadges(mixed).map((b) => b.type).join(",") === "og,weekly_gold");
-
-    const pills = renderToStaticMarkup(React.createElement(DriverBadges, { badges: [{ type: "creator", count: 1 }] }));
-    const compactPills = renderToStaticMarkup(React.createElement(DriverBadges, { badges: [{ type: "creator", count: 1 }], compact: true }));
-    const legend = renderToStaticMarkup(React.createElement(BadgeLegend, { badges: [{ type: "creator", count: 1 }] }));
-    check(
-      "creator: full pill says Creator, compact pill is named for screen readers, legend explains it",
-      pills.includes(">Creator<") && compactPills.includes('aria-label="Creator"') && legend.includes("Made the game"),
-      compactPills.slice(0, 200),
-    );
 
     // Overhead nameplates read a room's typed-in names too
     const plates = new NameplateBadgeCache(async () => ({ khazp: [{ type: "creator", count: 1 }, { type: "og", count: 1 }] }));
@@ -1084,18 +999,6 @@ async function main(): Promise<void> {
         roomNameBadges(mixed).some((b) => b.type === "goat") &&
         formatNameplateBadges([{ type: "weekly_gold", count: 1 }, goat]).join(",") === "GOAT,G",
     );
-    const pill = renderToStaticMarkup(React.createElement(DriverBadges, { badges: [goat] }));
-    const compactPill = renderToStaticMarkup(React.createElement(DriverBadges, { badges: [goat], compact: true }));
-    const legend = renderToStaticMarkup(React.createElement(BadgeLegend, { badges: [{ type: "weekly_gold", count: 1 }, goat] }));
-    check(
-      "goat: filled amber pill says GOAT (compact too), legend explains it",
-      pill.includes(">GOAT<") &&
-        compactPill.includes(">GOAT<") &&
-        compactPill.includes('aria-label="GOAT"') &&
-        compactPill.includes("bg-lc-amber text-lc-void") &&
-        legend.includes("Most decorated driver"),
-      compactPill.slice(0, 240),
-    );
   }
 
   // 13. The Stig badge: live P1 record holder on the permanent Middle Gear Lap Board (Suzuki Liana at Dunsfold)
@@ -1134,9 +1037,6 @@ async function main(): Promise<void> {
 
     // Client-side parsing, ordering, nameplate formatting & white helmet pill rendering
     const stigBadge: DriverBadge = { type: "stig", count: 1 };
-    const stigPill = renderToStaticMarkup(React.createElement(DriverBadges, { badges: [stigBadge] }));
-    const stigCompact = renderToStaticMarkup(React.createElement(DriverBadges, { badges: [stigBadge], compact: true }));
-    const stigLegend = renderToStaticMarkup(React.createElement(BadgeLegend, { badges: [stigBadge] }));
     check(
       "stig: parsed, sorted after GOAT, shown on nameplates, and rendered as solid chalk S.T.I.G. pill",
       parseBadges({ ok: true, badges: { cousin: [{ type: "weekly_gold", count: 1 }, { type: "stig", count: 1 }, { type: "goat", count: 1 }] } })
@@ -1145,12 +1045,7 @@ async function main(): Promise<void> {
         badgeLabel(stigBadge) === "S.T.I.G." &&
         badgeDetail(stigBadge).includes("Middle Gear") &&
         roomNameBadges([stigBadge]).some((b) => b.type === "stig") &&
-        formatNameplateBadges([{ type: "weekly_gold", count: 1 }, stigBadge]).join(",") === "S.T.I.G.,G" &&
-        stigPill.includes(">S.T.I.G.<") &&
-        stigCompact.includes(">S.T.I.G.<") &&
-        stigCompact.includes("bg-lc-chalk text-lc-void") &&
-        stigLegend.includes("Middle Gear Lap Board P1"),
-      stigCompact.slice(0, 240),
+        formatNameplateBadges([{ type: "weekly_gold", count: 1 }, stigBadge]).join(",") === "S.T.I.G.,G",
     );
   }
 

@@ -97,6 +97,8 @@ AC_TRACKS = {
         'physicsOverridesFirst': True,
         # Chang's drawn asphalt uses Material #31 and Material #924 (tarmac2.dds); 04ROAD's concrete.dds is paddock
         'roadMaterialsByTexture': True,
+        # Its physical road (296k triangles) models the asphalt's own bumps: driven as it is (use_mod_road_surface)
+        'modRoadSurface': True,
         # Turn 1 exit (~19.5 m) and Turn 3 entry (~25 m) widen to roughly twice the 12.8 m median width
         'maxWidthM': 26.0,
         'maxWidthRatio': 2.2,
@@ -1082,6 +1084,15 @@ AC_TRACKS = {
     },
     'riverside': {
         'folder': 'riverside',
+        # Some of its physics walls are faces 20-80 m tall that lean in over the road, which the converter used to measure
+        # by their top edge (raycast_leaning_walls): Turn 9's outside barrier stood 5.1 m inside the drawn wall, over
+        # the banked asphalt. --physics-only --shipped-samples measures the run-off and walls again in these stretches
+        # (m along the lap): Turn 9, the outside of Turn 6 (0.9 m), the right side from Turn 6 to Turn 7A (0.65 m) and the
+        # left side at 2750-2920 m (1.45 m)
+        'remeasureEdgesAt': [(1381, 1451), (1586, 2051), (2750, 2918), (4480, 4975)],
+        # Turn 9's banking is the mod's road out to the wall (01ROAD, valid track in the mod): past the lap's edge it is
+        # driven as track, the race's line kept on the lap's own width
+        'validRunoff': [{'from': 4480, 'to': 4975, 'side': 'left'}],
         # It drives on hidden kerb meshes and draws its kerbs apart (relief p90 6.6 cm): kept as modelled, not the generic hump
         'modelledKerbs': True,
         # The run into Turn 7A crests at R ~280 m (s ~2010): the default R 400 m limit cut the road 0.34 m under the mod's,
@@ -1124,6 +1135,10 @@ AC_TRACKS = {
     },
     'riverside_short': {
         'folder': 'riverside',
+        # As the long course's: the walls measured again at Turn 9, the outside of Turn 6 and the right side from there to
+        # Turn 7A (remeasureEdgesAt), and Turn 9's banking driven as track (validRunoff)
+        'remeasureEdgesAt': [(1382, 1452), (1577, 2052), (3281, 3777)],
+        'validRunoff': [{'from': 3281, 'to': 3777, 'side': 'left'}],
         # It drives on hidden kerb meshes and draws its kerbs apart (relief p90 6.6 cm): kept as modelled, not the generic hump
         'modelledKerbs': True,
         # The run into Turn 7A crests at R ~280 m (s ~2010): the default R 400 m limit cut the road 0.34 m under the mod's,
@@ -1160,6 +1175,10 @@ AC_TRACKS = {
     },
     'riverside_nascar': {
         'folder': 'riverside',
+        # As the long course's: the walls measured again at Turn 9, the outside of Turn 6 and the left side after it, 1.4 m
+        # in (remeasureEdgesAt), and Turn 9's banking driven as track (validRunoff)
+        'remeasureEdgesAt': [(1381, 1451), (1511, 1838), (3400, 3895)],
+        'validRunoff': [{'from': 3400, 'to': 3895, 'side': 'left'}],
         # It drives on hidden kerb meshes and draws its kerbs apart (relief p90 6.6 cm): kept as modelled, not the generic hump
         'modelledKerbs': True,
         'layout_dir': 'nascar',
@@ -1958,6 +1977,26 @@ DRIFT_SLOTS = 32
 # of the neighbouring tiles out)
 DRIFT_TILE = 256
 DRIFT_GUTTER = 8
+
+
+def apply_texture_patches(cfg, tex_pool):
+    """`texturePatches`: {texture: [(x0, y0, x1, y1) as fractions of its width and height]}, each rectangle painted over
+    in its own median colour: a panel of a sign atlas that must not be drawn, where hiding by texture would take every
+    other sign on the atlas with it. Also run by scripts/tracks/hires_track_textures.py on the larger originals"""
+    for tname, rects in cfg.get('texturePatches', {}).items():
+        if tname not in tex_pool:
+            log(f'  texture patch: {tname} not found')
+            continue
+        im = decode_rgba(tex_pool[tname])
+        a = np.asarray(im).copy()
+        h, w = a.shape[:2]
+        for x0, y0, x1, y1 in rects:
+            r = (slice(round(y0 * h), round(y1 * h)), slice(round(x0 * w), round(x1 * w)))
+            a[r[0], r[1], :3] = np.median(a[r[0], r[1], :3].reshape(-1, 3), 0).astype(np.uint8)
+        buf = io.BytesIO()
+        Image.fromarray(a, 'RGBA').save(buf, 'PNG')
+        tex_pool[tname] = buf.getvalue()
+        log(f'  texture patch: {tname}, {len(rects)} rectangle(s) painted over')
 
 
 def merge_kn5_assets(t_dict, mats, kf, tex_pool, materials, seen_mat_names):
@@ -3828,9 +3867,80 @@ def sync_track_configs(built_tracks):
         f.write('\n')
 
 
-def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8):
+# `bankedWalls`: a barrier standing square to a banking leans in over the road with it, up to this far off the vertical
+# (|n_y|)
+WALL_BANKED_MAX_NY = 0.8
+
+
+def raycast_leaning_walls(T, xz, rgt, yc, bank, max_d, min_d):
+    """raycast_walls_3d for wall faces leaning over the road (bt.wall_lean): each face is cut by the upright plane across
+    the road at the sample, and met at the nearest point of that cut a car's height over the road (0.15-1.5 m, as
+    raycast_walls_3d's test), not by its outline seen from above. Riverside's Turn 9 wall is a face 31 m tall whose
+    top hangs 5 m in over the banking: by its outline, the barrier stood 5.1 m inside the drawn wall"""
+    n = len(xz)
+    out = np.full((n, 2), max_d)
+    if not len(T):
+        return out
+    cen = T.mean(1)[:, [0, 2]]
+    reach = float(np.linalg.norm(T[:, :, [0, 2]] - cen[:, None], axis=2).max())
+    near = cKDTree(cen).query_ball_point(xz, max_d + reach)
+    edges = ((0, 1), (1, 2), (2, 0))
+    for i in range(n):
+        if not near[i]:
+            continue
+        P = T[near[i]]
+        rel = P[:, :, [0, 2]] - xz[i]
+        lat = rel @ rgt[i]
+        along = rel @ np.array([-rgt[i][1], rgt[i][0]])
+        y = P[:, :, 1]
+        # where the face's edges cross the plane: up to three points (two of them one corner, when it lies on the plane)
+        ok, L, Y = [], [], []
+        for a, b in edges:
+            sa, sb = along[:, a], along[:, b]
+            c = (sa * sb <= 0) & (sa != sb)
+            u = np.where(c, sa / np.where(c, sa - sb, 1.0), 0.0)
+            ok.append(c)
+            L.append(lat[:, a] + u * (lat[:, b] - lat[:, a]))
+            Y.append(y[:, a] + u * (y[:, b] - y[:, a]))
+        ok, L, Y = np.stack(ok, 1), np.stack(L, 1), np.stack(Y, 1)
+        # the cut's two ends: the pair of crossings furthest apart
+        best = np.full(len(P), -1.0)
+        ends = np.zeros((len(P), 2), int)
+        for p, q in ((0, 1), (1, 2), (0, 2)):
+            d2 = np.where(ok[:, p] & ok[:, q], (L[:, p] - L[:, q]) ** 2 + (Y[:, p] - Y[:, q]) ** 2, -1.0)
+            better = d2 > best
+            best[better] = d2[better]
+            ends[better] = (p, q)
+        cut = best >= 0
+        k = np.arange(len(P))
+        L1, L2 = L[k, ends[:, 0]][cut], L[k, ends[:, 1]][cut]
+        Y1, Y2 = Y[k, ends[:, 0]][cut], Y[k, ends[:, 1]][cut]
+        # height over the road along the cut (the road's height at a lateral offset: the sample's, tilted by its bank)
+        g = math.sin(bank[i])
+        h1, h2 = Y1 - (yc[i] - g * L1), Y2 - (yc[i] - g * L2)
+        dh = h2 - h1
+        flat = np.abs(dh) < 1e-9
+        ua = np.where(flat, 0.0, (0.15 - h1) / np.where(flat, 1.0, dh))
+        ub = np.where(flat, 1.0, (1.5 - h1) / np.where(flat, 1.0, dh))
+        lo = np.maximum(0.0, np.minimum(ua, ub))
+        hi = np.minimum(1.0, np.maximum(ua, ub))
+        band = (lo <= hi) & (~flat | ((h1 >= 0.15) & (h1 <= 1.5)))
+        La, Lb = L1 + lo * (L2 - L1), L1 + hi * (L2 - L1)
+        for si, side in enumerate((-1.0, 1.0)):
+            t = np.minimum(side * La, side * Lb)
+            hit = band & (t >= min_d) & (t < max_d)
+            if hit.any():
+                out[i, si] = min(out[i, si], float(t[hit].min()))
+    return out
+
+
+def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False):
     """Raycast horizontal lateral rays from each sample directly against 3D 1WALL* triangles (including subdivided
-    W-beam guardrail and tyre-wall strips with dh in 0.05..0.35 m that 2D wall_raster drops)."""
+    W-beam guardrail and tyre-wall strips with dh in 0.05..0.35 m that 2D wall_raster drops). `banked`
+    (`bankedWalls`): a triangle's steepness is judged against the road's own plane at the sample (its bank) rather
+    than the vertical, and the road's height at the hit from the bank's slope, so an oval's barrier standing square
+    to a 31° banking (|n_y| ~0.58) counts as one. Otherwise a face leaning over the road (bt.wall_lean) is met where it
+    stands at a car's height (raycast_leaning_walls)"""
     n = len(xz)
     out = np.full((n, 2), max_d)
     if len(T_wall) == 0:
@@ -3840,14 +3950,19 @@ def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8):
     ny = np.abs(nrm[:, 1]) / np.maximum(nlen, 1e-12)
     ymin_t = T_wall[:, :, 1].min(1)
     ymax_t = T_wall[:, :, 1].max(1)
-    keep = (nlen > 1e-6) & (ny < 0.55) & ((ymax_t - ymin_t) > 0.05)
+    keep = (nlen > 1e-6) & (ny < (WALL_BANKED_MAX_NY if banked else 0.55)) & ((ymax_t - ymin_t) > 0.05)
+    if not banked:
+        lean = keep & bt.wall_lean(T_wall)
+        out = raycast_leaning_walls(T_wall[lean], xz, rgt, yc, bank, max_d, min_d)
+        keep &= ~lean
     Tw = T_wall[keep]
     ymin_w = ymin_t[keep]
     ymax_w = ymax_t[keep]
+    nrm_w = nrm[keep] / nlen[keep][:, None] if banked else None
     if len(Tw) == 0:
         return out
 
-    segs_p0, segs_p1, segs_ymin, segs_ymax = [], [], [], []
+    segs_p0, segs_p1, segs_ymin, segs_ymax, segs_n = [], [], [], [], []
     for a, b in ((0, 1), (1, 2), (2, 0)):
         p0 = Tw[:, a, [0, 2]]
         p1 = Tw[:, b, [0, 2]]
@@ -3857,10 +3972,13 @@ def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8):
         segs_p1.append(p1[ok])
         segs_ymin.append(ymin_w[ok])
         segs_ymax.append(ymax_w[ok])
+        if banked:
+            segs_n.append(nrm_w[ok])
     P0 = np.concatenate(segs_p0, 0)
     P1 = np.concatenate(segs_p1, 0)
     Y0 = np.concatenate(segs_ymin, 0)
     Y1 = np.concatenate(segs_ymax, 0)
+    N_seg = np.concatenate(segs_n, 0) if banked else None
     mid = 0.5 * (P0 + P1)
     seg_tree = cKDTree(mid)
 
@@ -3890,10 +4008,17 @@ def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8):
             t_hit = t_ray[hit]
             y0_h = y0[ok][hit]
             y1_h = y1[ok][hit]
-            yb = yc[i] - side * math.sin(bank[i]) * t_hit
-            vert_ok = (y1_h > yb + 0.15) & (y0_h < yb + 1.5)
+            if banked:
+                g = math.tan(bank[i])
+                n_road = np.array([g * rgt[i][0], 1.0, g * rgt[i][1]]) / math.sqrt(1.0 + g * g)
+                yb = yc[i] - side * g * t_hit
+                steep = np.abs(N_seg[idxs][ok][hit] @ n_road) < 0.55
+                vert_ok = steep & (y1_h > yb + 0.15) & (y0_h < yb + 1.5)
+            else:
+                yb = yc[i] - side * math.sin(bank[i]) * t_hit
+                vert_ok = (y1_h > yb + 0.15) & (y0_h < yb + 1.5)
             if np.any(vert_ok):
-                out[i, si] = float(np.min(t_hit[vert_ok]))
+                out[i, si] = min(out[i, si], float(np.min(t_hit[vert_ok])))
     return out
 
 
@@ -4424,9 +4549,14 @@ def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, wid
     return True
 
 
-def sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai_mapped, ds, fall_max=0.27, crest_r=400.0, sigma=1.5):
+def sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai_mapped, ds, fall_max=0.27, crest_r=400.0, sigma=1.5,
+                            residual=None, banked_start=False):
     """Sample centreline elevation, 9-point lateral profile yprof, and banking on xz. `crest_r`: the sharpest crest
-    the profile keeps, `sigma` its smoothing along the lap in samples (build_track.smooth_road_profile)"""
+    the profile keeps, `sigma` its smoothing along the lap in samples, `residual` its largest departure from the
+    road's fitted plane (build_track.smooth_road_profile). `fall_max` (`maxCrossfall`): the steepest crossfall kept,
+    rise per metre across the road (~15° by default; Daytona's turns are banked 31°). `banked_start`: the first
+    sample has no crossfall before it to predict from, so its window widens by the crossfall allowed (a start on a
+    banked tri-oval is metres off the flat guess)"""
     n = len(xz)
     yc = np.full(n, np.nan)
     y_prev = float(y_ai_mapped[0])
@@ -4453,6 +4583,8 @@ def sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai_mapped, ds, fa
             p = xz[i] + rgt2[i] * lat
             inside = abs(lat) <= (width[i] / 2 + 0.3)
             win = 0.6 if inside else 1.5
+            if i == 0 and banked_start:
+                win += fall_max * abs(lat - bt.LAT[kin])
             h = soup.height_near(p[0], p[1], pred, win, prefer=road_set if inside else None)
             if h is not None:
                 row[k] = h[0]
@@ -4466,11 +4598,14 @@ def sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai_mapped, ds, fa
                 continue
             plane = row[kin] + (row[kin] - row[kin2]) / (bt.LAT[kin] - bt.LAT[kin2]) * (lat - bt.LAT[kin])
             row[k] = plane + 0.8 * (pred - plane)
+    # beside the road the ground may fall away a little steeper than the road itself does
+    out_fall = 0.35 if fall_max <= 0.27 else max(0.35, fall_max + 0.08)
     for k, lat in enumerate(bt.LAT):
         dev = yprof[:, k] - yprof[:, 4]
-        lim = np.where(np.abs(lat) <= width / 2, fall_max * abs(lat) + 0.1, 0.35 * abs(lat) + 0.5)
+        lim = np.where(np.abs(lat) <= width / 2, fall_max * abs(lat) + 0.1, out_fall * abs(lat) + 0.5)
         yprof[:, k] = yprof[:, 4] + np.clip(dev, -lim, lim)
-    yprof = bt.smooth_road_profile(yprof, width, ds, sigma=sigma, crest_r=crest_r)
+    yprof = bt.smooth_road_profile(yprof, width, ds, sigma=sigma, crest_r=crest_r,
+                                   residual=bt.ROAD_RESIDUAL_M if residual is None else float(residual))
     yc = yprof[:, 4].copy()
     bank = bt.bank_from_profile(yprof, fall_max)
     return yc, yprof, bank
@@ -4917,23 +5052,7 @@ def build_ac_track(tid, cfg, args):
                 n_skin += 1
         log(f'  skin {cfg["skinDir"]}: {n_skin} textures replaced')
 
-    # `texturePatches`: {texture: [(x0, y0, x1, y1) as fractions of its width and height]}, each rectangle painted over
-    # in its own median colour: a panel of a sign atlas that must not be drawn, where hiding by texture would take
-    # every other sign on the atlas with it
-    for tname, rects in cfg.get('texturePatches', {}).items():
-        if tname not in tex_pool:
-            log(f'  texture patch: {tname} not found')
-            continue
-        im = decode_rgba(tex_pool[tname])
-        a = np.asarray(im).copy()
-        h, w = a.shape[:2]
-        for x0, y0, x1, y1 in rects:
-            r = (slice(round(y0 * h), round(y1 * h)), slice(round(x0 * w), round(x1 * w)))
-            a[r[0], r[1], :3] = np.median(a[r[0], r[1], :3].reshape(-1, 3), 0).astype(np.uint8)
-        buf = io.BytesIO()
-        Image.fromarray(a, 'RGBA').save(buf, 'PNG')
-        tex_pool[tname] = buf.getvalue()
-        log(f'  texture patch: {tname}, {len(rects)} rectangle(s) painted over')
+    apply_texture_patches(cfg, tex_pool)
 
     stage(0.3, 'finding its course')
     # 2. Extract centreline & AI racing line from fast_lane.ai
@@ -5002,6 +5121,1009 @@ def build_ac_track(tid, cfg, args):
     return build_from_sources(tid, cfg, args, src)
 
 
+# `modRoadSurface`: the other surfaces follow the mod's road where they meet it, in full within this far past the road's
+# edge and fading out by this far (m)
+MOD_ROAD_FIT_FULL_M = 1.0
+MOD_ROAD_FIT_FADE_M = 5.0
+
+
+def _soup_top(soup, x, z, y_ref, window):
+    """The highest surface of `soup` under (x, z) within `window` of `y_ref`, or None (what a wheel's ray finds)"""
+    best = None
+    for h, _, _ in soup.hits(x, z):
+        if abs(h - y_ref) <= window and (best is None or h > best):
+            best = h
+    return best
+
+
+def use_mod_road_surface(extra, road_tris, off, xz, rgt, width):
+    """`modRoadSurface`: the cars drive on the mod's own road, as the game it was made for does, rather than on the road
+    built from the samples. A mod with a dense road mesh models the road's own bumps (a dedicated physics road, often
+    subdivided and given a centimetre or two of noise), which the samples' 5 m rows and the profile smoothing leave out
+    while adding kinks of their own at every row. `Track_Surface_Road` becomes the mod's road triangles that lie over
+    the built road (its paddock, service roads and other layouts' stretches stay run-off as they were), and every other
+    surface and the road collider are moved up or down by how far the mod's road lies from the built one at the
+    nearest point of the road: in full within MOD_ROAD_FIT_FULL_M of its edge, fading out by MOD_ROAD_FIT_FADE_M, so
+    kerbs, run-off and grass meet it without a step. `xz`, `rgt`, `width`: the rows the colliders were built from
+    (source world). A mod with a coarse or untidy road is better served by finer rows (`colliderRowsPerSample`)"""
+    i_road = next((i for i, e in enumerate(extra) if e[0] == 'Track_Surface_Road'), None)
+    if i_road is None or not road_tris:
+        log('  mod road surface: no built road or no mod road, left as built')
+        return
+    _, P, F, ex_road = extra[i_road]
+    P = np.asarray(P, np.float64)
+    F = np.asarray(F, np.int64).reshape(-1, 3)
+    ours = srf.TriSoup(P[F], np.zeros(len(F), np.int32), np.zeros((len(F), 3), np.uint8))
+    T = np.concatenate(road_tris, 0).astype(np.float64) - np.asarray(off, np.float64)
+    nrm = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+    ln = np.linalg.norm(nrm, axis=1)
+    flat = (ln > 1e-9) & (np.abs(nrm[:, 1]) > 0.35 * np.maximum(ln, 1e-12))
+    cen = T.mean(1)
+    over = np.zeros(len(T), bool)
+    for t in np.nonzero(flat)[0]:
+        h = _soup_top(ours, cen[t, 0], cen[t, 2], cen[t, 1], 0.5)
+        over[t] = h is not None
+    T = T[over]
+    if not len(T):
+        log('  mod road surface: none of the mod road lies over the built road, left as built')
+        return
+    mod = srf.TriSoup(T, np.zeros(len(T), np.int32), np.zeros((len(T), 3), np.uint8))
+    # welded at 0.1 mm, each vertex where the mod has it
+    _, first, inv = np.unique(np.round(T.reshape(-1, 3) * 1e4).astype(np.int64), axis=0, return_index=True, return_inverse=True)
+    V = T.reshape(-1, 3)[first]
+    idx = inv.reshape(-1).astype(np.uint32)
+
+    # Where the mod's road lies from the built one, at points across the rows
+    xz_g = np.asarray(xz, np.float64) - np.asarray(off, np.float64)[[0, 2]]
+    rgt = np.asarray(rgt, np.float64)
+    tan = np.stack([rgt[:, 1], -rgt[:, 0]], 1)
+    hw = np.asarray(width, np.float64) / 2
+    tree = cKDTree(xz_g)
+    cache = {}
+
+    def delta_at(qx, qz, y_ref):
+        key = (round(qx * 4), round(qz * 4))
+        if key not in cache:
+            ho = _soup_top(ours, qx, qz, y_ref, 1.0)
+            hm = _soup_top(mod, qx, qz, ho, 0.3) if ho is not None else None
+            cache[key] = None if hm is None else hm - ho
+        return cache[key]
+
+    def shift(v):
+        _, i = tree.query(v[[0, 2]])
+        d = v[[0, 2]] - xz_g[i]
+        lat = float(d @ rgt[i])
+        along = float(d @ tan[i])
+        out = max(0.0, abs(lat) - hw[i])
+        if out >= MOD_ROAD_FIT_FADE_M:
+            return 0.0
+        w = 1.0 if out <= MOD_ROAD_FIT_FULL_M else 1.0 - (out - MOD_ROAD_FIT_FULL_M) / (MOD_ROAD_FIT_FADE_M - MOD_ROAD_FIT_FULL_M)
+        # the nearest point on the road, stepping in from its edge where the mod's road stops short of the built one
+        for inset in (0.1, 0.6, 1.2, 2.0):
+            lc = float(np.clip(lat, -(hw[i] - inset), hw[i] - inset))
+            q = xz_g[i] + tan[i] * along + rgt[i] * lc
+            dlt = delta_at(q[0], q[1], v[1])
+            if dlt is not None:
+                return w * dlt
+        return 0.0
+
+    moved = {}
+    for k, (name, pos, ind, ex) in enumerate(extra):
+        if k == i_road or not len(ind) or not (name.startswith('Track_Surface_') or name == 'Track_Collider_Road'):
+            continue
+        if ex.get('_visible') or ex.get('_material') is not None:
+            continue
+        pos = np.array(pos, np.float64)
+        dy = np.array([shift(v) for v in pos])
+        pos[:, 1] += dy
+        extra[k] = (name, pos, ind, ex)
+        moved[name] = float(np.abs(dy).max()) if len(dy) else 0.0
+    extra[i_road] = ('Track_Surface_Road', V, idx, ex_road)
+
+    # How much of the built road the mod's covers, and how far apart the two lie, across the rows
+    gaps, diffs, n = 0, [], 0
+    for i in range(0, len(xz_g), 2):
+        for f in np.linspace(-0.9, 0.9, 7):
+            q = xz_g[i] + rgt[i] * f * hw[i]
+            ho = _soup_top(ours, q[0], q[1], 1e9, 2e9)
+            if ho is None:
+                continue
+            n += 1
+            hm = _soup_top(mod, q[0], q[1], ho, 0.3)
+            if hm is None:
+                gaps += 1
+            else:
+                diffs.append(abs(hm - ho))
+    diffs = np.array(diffs) if diffs else np.zeros(1)
+    log(f'  mod road surface: {len(F)} built road triangles -> {len(idx) // 3} of the mod\'s; it covers '
+        f'{100 * (1 - gaps / max(n, 1)):.1f} % of the built road (the road collider fills the rest), lying '
+        f'{1000 * np.median(diffs):.0f} mm from it (p95 {1000 * np.percentile(diffs, 95):.0f} mm); moved to meet it: '
+        + ', '.join(f'{k[len("Track_"):]} ≤{1000 * v:.0f} mm' for k, v in moved.items()))
+
+
+# `modRoadSurface: 'rows'`: spans across each row of the road; the creases a row may have a point on, the least
+# change in slope across (over MOD_ROAD_CREASE_HALF_M either side) taken for one, how far apart across two must be
+# and how near the road's edge one may be (m); how far off the built road the mod's road is looked for (m); how
+# smoothly a crease's point drifts along the lap (m)
+MOD_ROAD_ROWS_SPANS = 12
+MOD_ROAD_CREASES = 2
+MOD_ROAD_CREASE_MIN = 0.15
+MOD_ROAD_CREASE_HALF_M = 0.3
+MOD_ROAD_CREASE_SEP_M = 0.5
+MOD_ROAD_CREASE_EDGE_M = 0.15
+MOD_ROAD_ROWS_WINDOW_M = 0.35
+MOD_ROAD_CREASE_SMOOTH_M = 3.0
+# a crease missed in a row is carried along the lap from the rows that found it, this far (m)
+MOD_ROAD_CREASE_GAP_M = 20.0
+# `modRoadSmooth`: smoothing the passes along the lap are iterated for, to settle within the tolerance
+MOD_ROAD_SMOOTH_ITERS = 40
+# `scanRunoff`: the scan's own run-off, gravel and grass take the smoothing's change at the road's edge fading out
+# over this far from it (m)
+MOD_ROAD_SCAN_FADE_M = 2.0
+
+
+def smooth_along_lap(D, ds, facet_m=0.0, wave_m=0.0, tol_m=0.0, round_m=None):
+    """`modRoadSmooth`: heights (rows x points, closed along the lap, `ds` m apart) smoothed along the lap: a Gaussian
+    of sigma `facet_m` (the mod's facets: a banking's flat triangles turn the slope along it every metre or two), then
+    one of sigma `wave_m` held within `tol_m` of that (dips and waves over 10-30 m), iterated until it settles, and
+    one of sigma `round_m` (default `facet_m`): where the long one meets its bounds it takes their corners (a dip's
+    sharp floor, 2-4 g at 270 km/h), and this rounds them, a centimetre or two past the bounds at most"""
+    out = np.asarray(D, np.float64)
+    if facet_m:
+        out = ndimage.gaussian_filter1d(out, facet_m / ds, axis=0, mode='wrap')
+    if wave_m and tol_m:
+        lo, hi = out - tol_m, out + tol_m
+        w = out.copy()
+        for _ in range(MOD_ROAD_SMOOTH_ITERS):
+            w = np.clip(ndimage.gaussian_filter1d(w, wave_m / ds, axis=0, mode='wrap'), lo, hi)
+        round_m = facet_m if round_m is None else round_m
+        out = ndimage.gaussian_filter1d(w, round_m / ds, axis=0, mode='wrap') if round_m else w
+    return out
+
+
+def follow_mod_road_rows(extra, road_tris, off, xz, rgt, width, step=0.1, scan_surfaces=False, smooth=None):
+    """`modRoadSurface: 'rows'`: the road keeps its rows (1 m apart with `colliderRowsPerSample`) but takes its
+    heights from the mod's road, for a road the 9-point profile cannot follow. An oval's flat apron meeting its 31°
+    banking is a crease along the lap that the profile's fixed points (±2.5 m, ±5 m...) cut by up to 26 cm, and
+    Daytona's has two a metre apart: apron, a narrow transition strip (16-21°), banking.
+    Each row is cut into MOD_ROAD_ROWS_SPANS spans across with up to MOD_ROAD_CREASES of its points on creases: the
+    largest changes in the mod's slope across, at least MOD_ROAD_CREASE_MIN and MOD_ROAD_CREASE_SEP_M apart, sought
+    every `step` m (on the mod's road just past the edges too, so a crease near an edge is found). Where a row lacks
+    one its point lies where the rows about it found it (within MOD_ROAD_CREASE_GAP_M), else at its share of the
+    width, so the spans stay even; each drifts along the lap over MOD_ROAD_CREASE_SMOOTH_M. Every point takes the
+    height of the mod's road (`road_tris`: its paved run-off too) under it, found by marching across the row from its
+    middle (row_profile); one off it moves as its row's nearest points on it. `smooth` (`modRoadSmooth`: facetM,
+    waveM, toleranceM, roundM): how far the road moved onto the mod's is smoothed along the lap (smooth_along_lap),
+    the built road's own curves along it kept. Across the road the road collider takes the road's own points; the
+    other surfaces and the collider's edges are moved by how far the road moved at the nearest point of the road, in
+    full within MOD_ROAD_FIT_FULL_M of its edge and fading out by MOD_ROAD_FIT_FADE_M, as use_mod_road_surface moves
+    them.
+    `scan_surfaces` (`scanRunoff`): the run-off, gravel and grass already lie on the mod's own heights from the edge
+    out (collider_meshes' blend_surfaces off) and move only by the smoothing's change at the edge, fading out over
+    MOD_ROAD_SCAN_FADE_M: that change is the bumps taken out of the road's edge, and carried a metre out in full it
+    put them on the apron beside it (a metre past Daytona's edge on its T3-T4 banking, 0.56 g rms at 270 km/h against
+    the mod's 0.18; 0.27 with the fade).
+    `xz`, `rgt`, `width`: the rows the colliders were built from (source world)"""
+    i_road = next((i for i, e in enumerate(extra) if e[0] == 'Track_Surface_Road'), None)
+    n = len(xz)
+    if i_road is None or not road_tris:
+        log('  mod road rows: no built road or no mod road, left as built')
+        return
+    _, P, F, ex_road = extra[i_road]
+    P = np.asarray(P, np.float64)
+    F = np.asarray(F, np.int64).reshape(-1)
+    if len(P) != n * 7:
+        log(f'  mod road rows: the built road is not 7 points a row ({len(P)} points, {n} rows), left as built')
+        return
+    G = P.reshape(n, 7, 3)
+    T = np.concatenate(road_tris, 0).astype(np.float64) - np.asarray(off, np.float64)
+    mod = srf.TriSoup(T, np.zeros(len(T), np.int32), np.zeros((len(T), 3), np.uint8))
+    hw = np.asarray(width, np.float64) / 2
+    rgt = np.asarray(rgt, np.float64)
+    a_xz, b_xz = G[:, 0, :][:, [0, 2]], G[:, 6, :][:, [0, 2]]
+    cols7 = np.arange(7)
+
+    def at(i, lat):
+        """(x, z) of the point `lat` m across row i and the built road's height there"""
+        f = (lat + hw[i]) / (2 * hw[i])
+        return a_xz[i] + (b_xz[i] - a_xz[i]) * f, float(np.interp(f * 6, cols7, G[i, :, 1]))
+
+    def row_profile(i):
+        """The mod's road across row i every `step` m, from MOD_ROAD_CREASE_HALF_M past one edge to as far past the
+        other (NaN off it): marched out from the middle, each point sought near the line through the two before it
+        (the built road's height is off the mod's by more than MOD_ROAD_ROWS_WINDOW_M on a banking's edge)"""
+        lats = np.arange(-hw[i] - MOD_ROAD_CREASE_HALF_M, hw[i] + MOD_ROAD_CREASE_HALF_M + 1e-9, step)
+        h = np.full(len(lats), np.nan)
+        c0 = int(np.argmin(np.abs(lats)))
+        for rng in (range(c0, len(lats)), range(c0, -1, -1)):
+            prev = []
+            for jj in rng:
+                q, y0 = at(i, lats[jj])
+                ref = y0 if not prev else prev[-1] if len(prev) == 1 else 2 * prev[-1] - prev[-2]
+                r = _soup_top(mod, q[0], q[1], ref, MOD_ROAD_ROWS_WINDOW_M)
+                if r is None and prev:
+                    r = _soup_top(mod, q[0], q[1], y0, MOD_ROAD_ROWS_WINDOW_M)
+                    prev = []
+                if r is not None:
+                    h[jj] = r
+                    prev = (prev + [r])[-2:]
+        return lats, h
+
+    # The creases: the largest changes in slope across each row
+    k = max(1, int(round(MOD_ROAD_CREASE_HALF_M / step)))
+    sep = int(round(MOD_ROAD_CREASE_SEP_M / step))
+    found = []      # per row: the creases' fractions across, lowest first
+    sizes = []
+    profiles = []
+    for i in range(n):
+        lats, h = row_profile(i)
+        profiles.append((lats, h))
+        d = np.abs(((h[2 * k:] - h[k:-k]) - (h[k:-k] - h[:-2 * k])) / (k * step))
+        lc = lats[k:-k]
+        d[(np.abs(lc) > hw[i] - MOD_ROAD_CREASE_EDGE_M) | np.isnan(d)] = 0.0
+        row = []
+        for _ in range(MOD_ROAD_CREASES):
+            m = int(np.argmax(d))
+            if d[m] < MOD_ROAD_CREASE_MIN:
+                break
+            row.append((lc[m] + hw[i]) / (2 * hw[i]))
+            sizes.append(d[m])
+            d[max(0, m - sep):m + sep + 1] = 0.0
+        found.append(sorted(row))
+    n_two = sum(len(r) == 2 for r in found)
+    n_any = sum(len(r) > 0 for r in found)
+    if not n_any:
+        log('  mod road rows: the mod\'s road has no crease across the rows, left as built')
+        return
+    ds_row = float(np.mean(np.linalg.norm(np.roll(xz, -1, 0) - xz, axis=1)))
+    # the creases' columns: where they lie across the rows that have two (or the one), the rest keeping their share
+    if n_two:
+        m_lo = float(np.median([r[0] for r in found if len(r) == 2]))
+        m_hi = float(np.median([r[1] for r in found if len(r) == 2]))
+    else:
+        m_lo = float(np.median([r[0] for r in found if r]))
+        m_hi = None
+    nc = MOD_ROAD_ROWS_SPANS + 1
+    k_cols = [int(np.clip(round(MOD_ROAD_ROWS_SPANS * m_lo), 1, MOD_ROAD_ROWS_SPANS - 1))]
+    if m_hi is not None:
+        k_cols.append(int(np.clip(round(MOD_ROAD_ROWS_SPANS * m_hi), k_cols[0] + 1, MOD_ROAD_ROWS_SPANS - 1)))
+        k_cols[0] = min(k_cols[0], k_cols[1] - 1)
+    rows_i = np.arange(n)
+    gap = MOD_ROAD_CREASE_GAP_M / ds_row
+
+    def along(idx, vals):
+        """Values at every row, interpolated round the lap from the rows `idx`; NaN further than `gap` from all"""
+        if not len(idx):
+            return np.full(n, np.nan)
+        idx = np.asarray(idx)
+        out = np.interp(rows_i, idx, vals, period=n)
+        nxt = np.searchsorted(idx, rows_i)
+        far = np.minimum((rows_i - idx[(nxt - 1) % len(idx)]) % n, (idx[nxt % len(idx)] - rows_i) % n)
+        out[far > gap] = np.nan
+        return out
+
+    # A row that has every crease says which is which; a row with fewer gives each to the column whose crease lies
+    # nearest in the rows about it (else the lap's median), and a column's crease is carried along the lap from the
+    # rows that found it to those that did not (a crease a few centimetres from the road's edge is found in one row
+    # and not the next): with fixed shares between, a crease's point swapped columns there, a bump across the lap
+    full = [i for i, r in enumerate(found) if len(r) == len(k_cols)]
+    near = [along(full, [found[i][c] for i in full]) for c in range(len(k_cols))]
+    med = [m_lo] if m_hi is None else [m_lo, m_hi]
+    obs = [dict() for _ in k_cols]
+    for i, r in enumerate(found):
+        if len(r) == len(k_cols):
+            for c, u in enumerate(r):
+                obs[c][i] = u
+            continue
+        for u in r:
+            ref = [near[c][i] if np.isfinite(near[c][i]) else med[c] for c in range(len(k_cols))]
+            c = int(np.argmin([abs(u - x) for x in ref]))
+            obs[c].setdefault(i, u)
+    U = np.zeros((n, len(k_cols)))
+    for c, kc in enumerate(k_cols):
+        idx = sorted(obs[c])
+        u = along(idx, [obs[c][i] for i in idx])
+        U[:, c] = ndimage.gaussian_filter1d(np.where(np.isnan(u), kc / MOD_ROAD_ROWS_SPANS, u),
+                                            MOD_ROAD_CREASE_SMOOTH_M / ds_row, mode='wrap')
+    edge_u = MOD_ROAD_CREASE_EDGE_M / (2 * hw)
+    U[:, 0] = np.clip(U[:, 0], edge_u, 1 - edge_u)
+    for c in range(1, len(k_cols)):
+        U[:, c] = np.clip(U[:, c], U[:, c - 1] + edge_u, 1 - edge_u)
+        U[:, c - 1] = np.minimum(U[:, c - 1], U[:, c] - edge_u)
+
+    # The rows cut at their creases, each point at the mod's height
+    V = np.zeros((n, nc, 3))
+    D = np.full((n, nc), np.nan)
+    LAT = np.zeros((n, nc))
+    knots = [0] + k_cols + [nc - 1]
+    for i in range(n):
+        at_k = [-hw[i]] + list(-hw[i] + 2 * hw[i] * U[i]) + [hw[i]]
+        LAT[i] = np.concatenate([np.linspace(at_k[j], at_k[j + 1], knots[j + 1] - knots[j] + 1)[(1 if j else 0):]
+                                 for j in range(len(knots) - 1)])
+        lats, h = profiles[i]
+        ok = ~np.isnan(h)
+        for c in range(nc):
+            q, y0 = at(i, LAT[i, c])
+            V[i, c] = (q[0], y0, q[1])
+            ref = float(np.interp(LAT[i, c], lats[ok], h[ok])) if ok.any() else y0
+            ym = _soup_top(mod, q[0], q[1], ref, MOD_ROAD_ROWS_WINDOW_M)
+            if ym is not None:
+                D[i, c] = ym - y0
+    # a point off the mod's road (its edge falling short of the built road's) moves as its row's nearest points on it
+    missed = int(np.isnan(D).sum())
+    for i in range(n):
+        ok = ~np.isnan(D[i])
+        D[i] = np.interp(LAT[i], LAT[i][ok], D[i][ok]) if ok.any() else 0.0
+    D_mod = D.copy()
+    smooth_note = ''
+    if smooth:
+        D = smooth_along_lap(D, ds_row, float(smooth.get('facetM', 0.0)), float(smooth.get('waveM', 0.0)),
+                             float(smooth.get('toleranceM', 0.0)), smooth.get('roundM'))
+        dd = np.abs(D - D_mod)
+        smooth_note = (f'; smoothed along the lap ({smooth}): {1000 * np.median(dd):.1f} mm median from the mod\'s, '
+                       f'p95 {1000 * np.percentile(dd, 95):.0f}, max {1000 * dd.max():.0f} mm')
+    V[:, :, 1] += D
+    pairs = np.unique(np.stack([F[0::6] // 7, F[1::6] // 7], 1), axis=0)
+    Fn = []
+    for i, i1 in pairs:
+        for c in range(nc - 1):
+            v00, v01, v10, v11 = i * nc + c, i * nc + c + 1, i1 * nc + c, i1 * nc + c + 1
+            Fn += [v00, v10, v01, v01, v10, v11]
+
+    # The other surfaces meet it
+    cen = G[:, 3, :][:, [0, 2]]
+    tree = cKDTree(cen)
+    scan_names = ('Track_Surface_Runoff', 'Track_Surface_Gravel', 'Track_Surface_Grass')
+
+    def shift(pos, Dx, full_m=MOD_ROAD_FIT_FULL_M, fade_m=MOD_ROAD_FIT_FADE_M):
+        _, ii = tree.query(pos[:, [0, 2]])
+        lat = np.einsum('ij,ij->i', pos[:, [0, 2]] - cen[ii], rgt[ii])
+        out = np.maximum(0.0, np.abs(lat) - hw[ii])
+        w = np.clip(1.0 - (out - full_m) / (fade_m - full_m), 0.0, 1.0)
+        lc = np.clip(lat, -hw[ii], hw[ii])
+        L = LAT[ii]
+        f = np.clip((lc[:, None] - L[:, :-1]) / np.maximum(L[:, 1:] - L[:, :-1], 1e-9), 0.0, 1.0).sum(1)
+        c0 = np.minimum(np.floor(f).astype(int), nc - 2)
+        t = f - c0
+        return w * (Dx[ii, c0] * (1 - t) + Dx[ii, c0 + 1] * t)
+
+    moved = {}
+    for j, (name, pos, ind, ex) in enumerate(extra):
+        if j == i_road or not len(ind) or not (name.startswith('Track_Surface_') or name == 'Track_Collider_Road'):
+            continue
+        if ex.get('_visible') or ex.get('_material') is not None:
+            continue
+        pos = np.array(pos, np.float64)
+        dy = (shift(pos, D - D_mod, 0.0, MOD_ROAD_SCAN_FADE_M) if (scan_surfaces and name in scan_names)
+              else shift(pos, D))
+        pos[:, 1] += dy
+        extra[j] = (name, pos, ind, ex)
+        moved[name] = float(np.abs(dy).max()) if len(dy) else 0.0
+    extra[i_road] = ('Track_Surface_Road', V.reshape(-1, 3), np.array(Fn, np.uint32), ex_road)
+    # The road collider's three points across the road are a chord over the crease (up to 0.9 m above it at Daytona,
+    # which the ground query takes for a road under a bridge and drives on): across the road it becomes the road's
+    # own rows. Built jointed at the edges (collider_meshes' edge_blend_m): its 2, 3 and 2 point strips one after another
+    col_note = 'the road collider left as built'
+    i_col = next((j for j, e in enumerate(extra) if e[0] == 'Track_Collider_Road'), None)
+    if i_col is not None:
+        name, cpos, cind, cex = extra[i_col]
+        cpos = np.asarray(cpos, np.float64)
+        cind = np.asarray(cind, np.int64).reshape(-1, 3)
+        if len(cpos) == 7 * n:
+            lo, hi = 2 * n, 5 * n
+            left, right = np.all(cind < lo, axis=1), np.all(cind >= hi, axis=1)
+            mid = np.asarray(Fn, np.int64).reshape(-1, 3) + lo
+            pos = np.concatenate([cpos[:lo], V.reshape(-1, 3), cpos[hi:]])
+            ind = np.concatenate([cind[left], mid, cind[right] + (lo + n * nc - hi)])
+            extra[i_col] = (name, pos, ind.reshape(-1).astype(np.uint32), cex)
+            col_note = f'the road collider {nc} points across the road instead of 3'
+    ad = np.abs(D_mod)
+    log(f'  mod road rows: {n} rows of {nc} points, a crease in {100 * n_any / n:.0f} % of them, two in '
+        f'{100 * n_two / n:.0f} % (slope change median {np.median(sizes):.2f}, points {", ".join(map(str, k_cols))} of '
+        f'{nc}); the road moved {1000 * np.median(ad):.0f} mm median, p95 {1000 * np.percentile(ad, 95):.0f}, max '
+        f'{1000 * ad.max():.0f} mm onto the mod\'s, {missed} points off it moved with their row{smooth_note}; moved to '
+        'meet it: ' + ', '.join(f'{k[len("Track_"):]} ≤{1000 * v:.0f} mm' for k, v in moved.items()) + f'; {col_note}')
+
+
+# `pavingEdges`: the paving beside the lap is measured out to this far past its edge (m), carried across gaps in it
+# up to PAVING_EDGE_GAP_M (a seam, a strip of paint between two pieces of it)
+PAVING_EDGE_MAX_M = 25.0
+PAVING_EDGE_GAP_M = 0.75
+# `pavingEdges`: the road widens under the paving's far edge only as far as its centre line, moved by half the
+# widening, bends by at most PAVING_EDGE_BEND (1/m, a 50 m radius) and leans off its course by at most
+# PAVING_EDGE_LEAN (m a metre): a centre line kinked round the paving's corner folds the collider's rows across a road
+# 25-30 m wide
+PAVING_EDGE_BEND = 0.02
+PAVING_EDGE_LEAN = 0.25
+# `edgeLines`: the painted line's far edge is looked for this far either side of the lap's built edge (m, `reachM`),
+# among the line's points within EDGE_LINE_ALONG_M of a sample along the lap; a sample with none there takes the
+# edge from its neighbours across a gap up to EDGE_LINE_GAP_M long, and keeps its own edge in a longer one
+EDGE_LINE_REACH_M = 2.0
+EDGE_LINE_ALONG_M = 1.0
+EDGE_LINE_GAP_M = 60.0
+# `pavedOffLap` / `pavingEdges`: a run-off, gravel or grass face over two kinds of the mod's ground is cut down to
+# pieces this long (m), this long where one of them is the apron (the track's limit)
+GROUND_KIND_PIECE_M = 1.0
+GROUND_KIND_APRON_PIECE_M = 0.5
+# a point with none of the mod's ground under it (a painted line lies in a gap in the tarmac, Daytona's yellow line
+# round the oval) takes the kind most of the ground this far round it has (m)
+GROUND_KIND_GAP_M = 0.6
+# `fillGround`: the mod's ground is cut where a surface covers part of a triangle, down to pieces this long (m); the
+# pieces lie this far under the mod's height, so where one and a surface overlap at their edges the surface is the
+# ground; the surfaces' cover is measured on a grid this fine (m)
+FILL_GROUND_PIECE_M = 1.0
+FILL_GROUND_SINK_M = 0.02
+FILL_GROUND_CELL_M = 0.25
+# `fillGround`: a face of the mod's ground standing this far or more over another (m) is the top of a wall or a post
+# the mod's drivable meshes have (Daytona's SAFER barrier 0.9 m up, its posts 4.7 m), not ground
+FILL_GROUND_OVER_M = 0.3
+
+
+def indexed_tris(V):
+    """Triangles laid out one after the other (V, (3m, 3)) as shared points and indices: (points, uint32 indices)"""
+    _, first, inv = np.unique(np.round(V * 1e4).astype(np.int64), axis=0, return_index=True, return_inverse=True)
+    return V[first], inv.reshape(-1).astype(np.uint32)
+
+
+def paving_edges(zones, soup, paving, xz, rgt, width, yc, bank, ds):
+    """`pavingEdges`: [{"from": s0, "to": s1, "side": "left" | "right"}] (m along the lap): stretches where the paving
+    beside the lap is track out to its far edge, a side road merging into the course that drivers run out onto (past
+    Daytona's International Horseshoe, over the yellow kerb of the gore between them). Per sample and side (n, 2):
+    how far past the lap's edge that paving reaches along the side's normal, over the mod's road, kerbs and paved
+    run-off (`paving`), gaps up to PAVING_EDGE_GAP_M carried across; 0 outside the stretches"""
+    n = len(xz)
+    far = np.zeros((n, 2))
+    s = np.arange(n) * ds
+    for z in zones:
+        si = 0 if z['side'] == 'left' else 1
+        side = 2.0 * si - 1.0
+        reach = float(z.get('maxM', PAVING_EDGE_MAX_M))
+        for i in np.where((s >= z['from']) & (s <= z['to']))[0]:
+            edge = width[i] / 2
+            y = yc[i] - side * math.sin(bank[i]) * edge
+            last = 0.0
+            for d in np.arange(0.25, reach + 1e-6, 0.25):
+                if d - last > PAVING_EDGE_GAP_M:
+                    break
+                p = xz[i] + rgt[i] * side * (edge + d)
+                h = soup.height_near(p[0], p[1], y, 1.5)
+                if h is not None:
+                    y = h[0]
+                    if h[1] in paving:
+                        last = d
+            far[i, si] = max(far[i, si], last)
+    return far
+
+
+def edge_lines(lines, xz, rgt, width, ds):
+    """`edgeLines`: [{"material": regex, "side": "left" | "right", "reachM"?}]: a painted line that is the lap's edge
+    on its side, the line itself track (an oval's double yellow line: a car with all four wheels below it, on the
+    apron, is off). `lines`: [{side, points (m, 3), reachM}] (build_blender_track.model_sources: the points of the
+    model's meshes of that material). Per sample and side (n, 2): how far the edge moves out (in, negative) to the
+    line's far edge, smoothed over a sample; and where the line was found (n, 2)"""
+    n = len(xz)
+    move = np.zeros((n, 2))
+    found = np.zeros((n, 2), bool)
+    tan = np.stack([rgt[:, 1], -rgt[:, 0]], 1)
+    gap = max(1, int(round(EDGE_LINE_GAP_M / ds)))
+    for z in lines:
+        si = 0 if z['side'] == 'left' else 1
+        side = 2.0 * si - 1.0
+        reach = float(z.get('reachM') or EDGE_LINE_REACH_M)
+        P = np.asarray(z['points'], float)[:, [0, 2]]
+        tree = cKDTree(P)
+        far = np.full(n, np.nan)
+        for i in range(n):
+            hw = width[i] / 2
+            k = tree.query_ball_point(xz[i], hw + reach + EDGE_LINE_ALONG_M)
+            if not k:
+                continue
+            q = P[k] - xz[i]
+            lat = side * (q @ rgt[i])
+            sel = (np.abs(q @ tan[i]) <= EDGE_LINE_ALONG_M) & (lat >= hw - reach) & (lat <= hw + reach)
+            if sel.any():
+                far[i] = lat[sel].max() - hw
+        ok = np.isfinite(far)
+        found[:, si] = ok
+        if not ok.any():
+            continue
+        # gaps in the line (a crossing, the pit lane's mouth): its neighbours' edge across a short one, the built
+        # edge (no move) in a long one
+        m = far.copy()
+        for run in bt.circ_runs(~ok):
+            if len(run) <= gap:
+                a0, a1 = (run[0] - 1) % n, (run[-1] + 1) % n
+                f = np.arange(1, len(run) + 1) / (len(run) + 1)
+                m[run] = far[a0] * (1 - f) + far[a1] * f
+            else:
+                m[run] = 0.0
+        move[:, si] = ndimage.gaussian_filter1d(m, 1.0, mode='wrap')
+    return move, found
+
+
+def paving_widen(far, ds):
+    """How far the road widens (n, 2) under the paving's far edge (paving_edges): as far as it can while its centre
+    line, moved by half of it, bends by under PAVING_EDGE_BEND and leans under PAVING_EDGE_LEAN (a linear programme
+    over each run of samples with paving beside them, nothing at either end); the paving past that stays track as
+    the apron (ground_kinds)"""
+    from scipy.optimize import linprog
+    n = len(far)
+    out = np.zeros_like(far)
+    b2 = 2.0 * PAVING_EDGE_BEND * ds * ds
+    b1 = 2.0 * PAVING_EDGE_LEAN * ds
+    for si in range(2):
+        for run in bt.circ_runs(far[:, si] > 0):
+            idx = np.r_[(run[0] - 1) % n, run, (run[-1] + 1) % n]
+            m = len(idx)
+            ub = far[idx, si].copy()
+            ub[0] = ub[-1] = 0.0
+            D2 = np.zeros((m - 2, m))
+            for r in range(m - 2):
+                D2[r, r:r + 3] = (1.0, -2.0, 1.0)
+            D1 = np.zeros((m - 1, m))
+            for r in range(m - 1):
+                D1[r, r:r + 2] = (-1.0, 1.0)
+            res = linprog(-np.ones(m), A_ub=np.vstack([D2, -D2, D1, -D1]),
+                          b_ub=np.r_[np.full(2 * (m - 2), b2), np.full(2 * (m - 1), b1)],
+                          bounds=list(zip(np.zeros(m), ub)), method='highs')
+            if not res.success:
+                raise RuntimeError(f'pavingEdges: no widening found for samples {idx[0]}..{idx[-1]}: {res.message}')
+            out[idx, si] = np.clip(res.x, 0.0, ub)
+    return out
+
+
+def lap_spline_dense(P, k):
+    """Points on the closed spline through a lap's samples `P` (n, 2) as the game draws it (bt.lap_spline_derivatives),
+    `k` per sample: point j at sample parameter j / k"""
+    n = len(P)
+    D = bt.lap_spline_derivatives(P)
+    f = np.arange(n * k) / k
+    i0 = np.floor(f).astype(int)
+    i1 = (i0 + 1) % n
+    t = (f - i0)[:, None]
+    t2, t3 = t * t, t * t * t
+    return (2 * t3 - 3 * t2 + 1) * P[i0] + (t3 - 2 * t2 + t) * D[i0] + (-2 * t3 + 3 * t2) * P[i1] + (t3 - t2) * D[i1]
+
+
+def ray_meets_polyline(o, d, E, j, span):
+    """Where the line o + t d meets the closed polyline E within `span` points of its point j: the t nearest 0, or
+    None"""
+    ids = np.arange(j - span, j + span) % len(E)
+    qa, qb = E[ids], E[(ids + 1) % len(E)]
+    e = qb - qa
+    den = d[0] * e[:, 1] - d[1] * e[:, 0]
+    ok = np.abs(den) > 1e-9
+    den = np.where(ok, den, 1.0)
+    w = qa - o
+    tt = (w[:, 0] * e[:, 1] - w[:, 1] * e[:, 0]) / den
+    v = (w[:, 0] * d[1] - w[:, 1] * d[0]) / den
+    ok &= (v >= -1e-9) & (v <= 1 + 1e-9)
+    if not ok.any():
+        return None
+    return float(tt[ok][np.argmin(np.abs(tt[ok]))])
+
+
+def widen_lap_edges(xz, width, widen, carry, iters=4, k=8):
+    """The lap with its edges moved out by `widen` (n, 2: left, right; m) along its samples' normals and its edges
+    elsewhere where they were: each sample's centre the middle of the two edges across its own normal, the edges as
+    the game draws them (across the spline through the samples, bt.lap_spline_derivatives), and the samples spaced
+    evenly again. The centre moved by half the widening alone turns, and the far edge across its turned normal swings
+    by up to half the width times the turn (40 cm across Daytona's 30 m). Returns xz, width, the lap's length and
+    `carry` (n, ...) at the new samples"""
+    n = len(xz)
+
+    def spline(P):
+        D = bt.lap_spline_derivatives(P)
+        T = D / np.linalg.norm(D, axis=1, keepdims=True)
+        return np.stack([-T[:, 1], T[:, 0]], 1)
+
+    D = bt.lap_spline_derivatives(xz)
+    f = np.arange(n * k) / k
+    i0 = np.floor(f).astype(int)
+    i1 = (i0 + 1) % n
+    t = (f - i0)[:, None]
+    t2, t3 = t * t, t * t * t
+    c = (2 * t3 - 3 * t2 + 1) * xz[i0] + (t3 - 2 * t2 + t) * D[i0] + (-2 * t3 + 3 * t2) * xz[i1] + (t3 - t2) * D[i1]
+    tan = (6 * t2 - 6 * t) * xz[i0] + (3 * t2 - 4 * t + 1) * D[i0] + (-6 * t2 + 6 * t) * xz[i1] + (3 * t2 - 2 * t) * D[i1]
+    tan /= np.linalg.norm(tan, axis=1, keepdims=True)
+    r = np.stack([-tan[:, 1], tan[:, 0]], 1)
+
+    def lin(a):
+        return a[i0] * (1 - t[:, 0]) + a[i1] * t[:, 0]
+
+    edges = (c - r * (lin(width / 2) + lin(widen[:, 0]))[:, None], c + r * (lin(width / 2) + lin(widen[:, 1]))[:, None])
+    # an edge moved in (edgeLines) moves its samples too
+    near = ndimage.maximum_filter1d(np.abs(widen).sum(1), 7, mode='wrap') > 0
+    P = xz + spline(xz) * ((widen[:, 1] - widen[:, 0]) / 2)[:, None]
+    W = width + widen.sum(1)
+    u = np.arange(n, dtype=float)
+    C = np.asarray(carry, float).reshape(n, -1)
+
+    for _ in range(iters):
+        R = spline(P)
+        for i in np.where(near)[0]:
+            j = int(round(u[i] * k)) % (n * k)
+            tl = ray_meets_polyline(P[i], R[i], edges[0], j, 6 * k)
+            tr = ray_meets_polyline(P[i], R[i], edges[1], j, 6 * k)
+            if tl is None or tr is None:
+                continue
+            P[i] = P[i] + R[i] * (tl + tr) / 2
+            W[i] = tr - tl
+        # evenly spaced again along the spline through them, from the first sample on (the start line, never
+        # widened): spaced along straight lines between them instead, every pass drew the samples in onto the chords,
+        # the whole lap 6-12 cm into its bends
+        Dp = bt.lap_spline_derivatives(P)
+        c = (2 * t3 - 3 * t2 + 1) * P[i0] + (t3 - 2 * t2 + t) * Dp[i0] + (-2 * t3 + 3 * t2) * P[i1] + (t3 - t2) * Dp[i1]
+        Q = np.vstack([c, c[:1]])
+        s_cum = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(Q, axis=0), axis=1))])
+        f_new = np.interp(np.linspace(0.0, s_cum[-1], n, endpoint=False), s_cum, np.r_[f, n])
+        a0 = np.floor(f_new).astype(int) % n
+        a1 = (a0 + 1) % n
+        ta = f_new - np.floor(f_new)
+        P = np.column_stack([np.interp(f_new, np.r_[f, n], Q[:, m]) for m in range(2)])
+        W = W[a0] * (1 - ta) + W[a1] * ta
+        u = u[a0] * (1 - ta) + np.where(a1 == 0, u[0] + n, u[a1]) * ta
+        C = C[a0] * (1 - ta)[:, None] + C[a1] * ta[:, None]
+        near = ndimage.maximum_filter1d(np.interp(u, np.arange(n), np.abs(widen).sum(1), period=n), 7, mode='wrap') > 0
+    # the lap's length as the converter measures it, along straight lines between the samples
+    L = float(np.linalg.norm(np.roll(P, -1, 0) - P, axis=1).sum())
+    return P, W, L, C.reshape((n,) + np.asarray(carry).shape[1:])
+
+
+def ground_kinds(extra, soup, off, xz, rgt, width, paved_extra=(), apron=None):
+    """`pavedOffLap` / `pavingEdges`: the run-off, gravel and grass faces take the kind of the mod's ground under
+    them, piece by piece: run-off over its paved run-off and, with `paved_extra` (pavedOffLap: its road and kerbs),
+    over those, which off the lap's road are a side road or a loop the layout doesn't use and drove as grass there
+    (collider_meshes keeps a band's kind over them, judged by a face's middle, a face up to 5 m across); grass over its
+    grass, gravel over its gravel (a point in a gap in it the kind round it, GROUND_KIND_GAP_M), the band's kind
+    over nothing. With `apron` ((rows, 2), pavingEdges: how far past the lap's edge the paving beside it is track),
+    pieces over the mod's road, kerbs or paving within it are Track_Surface_Apron, road. A face over two kinds is cut
+    (its longest edge halved, the heights straight between its corners, so the surface stays as it was) down to
+    GROUND_KIND_PIECE_M (GROUND_KIND_APRON_PIECE_M at the apron's edge), each piece the kind under its middle.
+    `xz`, `rgt`, `width`: the collider's rows (source space, as `soup`); the faces are in final space (`off`)"""
+    band_of = {'Track_Surface_Runoff': 1, 'Track_Surface_Grass': 2, 'Track_Surface_Gravel': 3}
+    out_of = {1: ('Track_Surface_Runoff', {'surface': 'runoff'}), 2: ('Track_Surface_Grass', {'surface': 'grass'}),
+              3: ('Track_Surface_Gravel', {'surface': 'gravel'}),
+              4: ('Track_Surface_Apron', {'surface': 'road', 'grip': 1.0})}
+    paving = {MAT_ROAD, MAT_KERB, MAT_RUNOFF}
+    paved = {MAT_RUNOFF} | set(paved_extra)
+    tree = cKDTree(xz)
+    hw = width / 2
+    cache = {}
+
+    def kinds(V):
+        """the kind of the mod's ground under each point (source space): 0 none (the band's), 1 run-off, 2 grass,
+        3 gravel, 4 apron"""
+        keys = np.round(V * 1000).astype(np.int64)
+        out = np.zeros(len(V), np.int8)
+        todo = []
+        for j, kk in enumerate(map(tuple, keys)):
+            got = cache.get(kk)
+            if got is None:
+                todo.append(j)
+            else:
+                out[j] = got
+        if todo:
+            todo = np.array(todo)
+            mats = np.full(len(todo), -1)
+            ring = GROUND_KIND_GAP_M * np.array([(math.cos(a), math.sin(a)) for a in np.arange(8) * math.pi / 4])
+            for a, j in enumerate(todo):
+                h = soup.height_near(V[j, 0], V[j, 2], V[j, 1], 1.0)
+                if h is not None:
+                    mats[a] = h[1]
+                    continue
+                round_ = [g[1] for g in (soup.height_near(V[j, 0] + dx, V[j, 2] + dz, V[j, 1], 1.0) for dx, dz in ring)
+                          if g is not None]
+                if round_:
+                    mats[a] = max(set(round_), key=round_.count)
+            got = np.zeros(len(todo), np.int8)
+            got[np.isin(mats, list(paved))] = 1
+            got[mats == MAT_GRASS] = 2
+            got[mats == MAT_GRAVEL] = 3
+            if apron is not None:
+                _, ii = tree.query(V[todo][:, [0, 2]])
+                lat = np.einsum('ij,ij->i', V[todo][:, [0, 2]] - xz[ii], rgt[ii])
+                si = (lat > 0).astype(int)
+                beyond = np.abs(lat) - hw[ii]
+                lim = apron[ii, si]
+                got[np.isin(mats, list(paving)) & (lim > 0) & (beyond > -0.25) & (beyond <= lim + 0.25)] = 4
+            out[todo] = got
+            for j, g in zip(todo, got):
+                cache[tuple(keys[j])] = g
+        return out
+
+    rest, tris, band = [], [], []
+    for name, P, F, extras in extra:
+        if name in band_of:
+            T = np.asarray(P, float)[np.asarray(F, np.int64).reshape(-1, 3)] + off
+            tris.append(T)
+            band.append(np.full(len(T), band_of[name], np.int8))
+        else:
+            rest.append((name, P, F, extras))
+    T = np.concatenate(tris)
+    B = np.concatenate(band)
+    n_in = len(T)
+    pools = {kk: [] for kk in out_of}
+    moved = {}
+    cut = 0
+    while len(T):
+        Kv = kinds(T.reshape(-1, 3)).reshape(-1, 3)
+        Kc = kinds(T.mean(1))
+        Kv = np.where(Kv == 0, B[:, None], Kv)
+        Kc = np.where(Kc == 0, B, Kc)
+        e = np.stack([np.linalg.norm(T[:, a, [0, 2]] - T[:, b, [0, 2]], axis=1) for a, b in ((0, 1), (1, 2), (2, 0))], 1)
+        piece = np.where((Kv == 4).any(1) | (Kc == 4), GROUND_KIND_APRON_PIECE_M, GROUND_KIND_PIECE_M)
+        done = (Kv == Kc[:, None]).all(1) | (e.max(1) <= piece)
+        for kk in out_of:
+            sel = done & (Kc == kk)
+            if sel.any():
+                pools[kk].append(T[sel])
+                for b0 in np.unique(B[sel]):
+                    if b0 != kk:
+                        moved[(int(b0), kk)] = moved.get((int(b0), kk), 0) + int((sel & (B == b0)).sum())
+        T, B, e = T[~done], B[~done], e[~done]
+        if not len(T):
+            break
+        cut += len(T)
+        lk = e.argmax(1)
+        a_, b_, c_ = [T[np.arange(len(T)), (lk + j) % 3] for j in range(3)]
+        m_ = (a_ + b_) / 2
+        T = np.concatenate([np.stack([a_, m_, c_], 1), np.stack([m_, b_, c_], 1)])
+        B = np.concatenate([B, B])
+    names = {1: 'run-off', 2: 'grass', 3: 'gravel', 4: 'apron'}
+    for kk, (name, extras) in out_of.items():
+        if pools[kk]:
+            rest.append((name, *indexed_tris(np.concatenate(pools[kk]).reshape(-1, 3) - off), dict(extras)))
+    log(f'  ground kinds: {n_in} run-off/gravel/grass faces, {cut} cut where the mod\'s ground under them changes, '
+        f'{sum(len(np.concatenate(v)) if v else 0 for v in pools.values())} pieces; moved: '
+        + ', '.join(f'{names[a]} to {names[b]} {v}' for (a, b), v in sorted(moved.items())))
+    return rest
+
+
+def fill_ground(extra, soup, off, xz, width, reach_m):
+    """`fillGround`: the mod's ground within `reach_m` of the lap's edge that no physics surface covers, physics ground
+    of its own kind: run-off over its road, kerbs and paving (off the lap's road, as pavedOffLap has it), grass,
+    gravel. The bands reach only so far: inside a bend they stop short of its turning radius (a loop inside a hairpin
+    had none, with a hole 4 m across in it), elsewhere 12 m behind a barrier or 23-40 m out where there is none. The
+    mod's triangles as they are, cut where a surface covers part of one (its longest edge halved) down to
+    FILL_GROUND_PIECE_M, a piece at a surface's edge kept (FILL_GROUND_SINK_M under the mod's height: the surface over
+    it is the ground) so no gap opens between them; not the tops of walls and posts (FILL_GROUND_OVER_M). `xz`,
+    `width`: the collider's rows (source space)"""
+    cell = FILL_GROUND_CELL_M
+    kind_of = {1: 'Track_Surface_Runoff', 2: 'Track_Surface_Grass', 3: 'Track_Surface_Gravel'}
+    surf = [np.asarray(P, float)[np.asarray(F, np.int64).reshape(-1, 3)] + off for name, P, F, _ in extra
+            if (name.startswith('Track_Surface_') or name == 'Track_Collider_Road') and len(F)]
+    Ts = np.concatenate(surf)[:, :, [0, 2]]
+    # the mod's ground near the lap: a triangle with a corner or its middle within reach of the lap's edge
+    T = soup.t.astype(float)
+    mats = soup.mat
+    tree = cKDTree(xz)
+    near = np.zeros(len(T), bool)
+    for pts in (T[:, 0], T[:, 1], T[:, 2], T.mean(1)):
+        d, ii = tree.query(pts[:, [0, 2]])
+        near |= d - width[ii] / 2 <= reach_m
+    T, mats = T[near], mats[near]
+    lo = np.minimum(Ts.reshape(-1, 2).min(0), T[:, :, [0, 2]].reshape(-1, 2).min(0)) - 2.0
+    hi = np.maximum(Ts.reshape(-1, 2).max(0), T[:, :, [0, 2]].reshape(-1, 2).max(0)) + 2.0
+    W, H = int((hi[0] - lo[0]) / cell) + 1, int((hi[1] - lo[1]) / cell) + 1
+    cov = np.zeros((H, W), np.uint8)
+    for q in np.round((Ts - lo) / cell).astype(np.int32):
+        cv2.fillConvexPoly(cov, q, 1)
+    # a cell at a surface's edge counts as open: the pieces there are kept, under the surface, rather than left out
+    cov = cv2.erode(cov, np.ones((3, 3), np.uint8))
+
+    def open_cells(tri):
+        """cells inside the triangle (x, z), and of them not covered"""
+        q = (tri - lo) / cell
+        x0, z0 = np.floor(q.min(0)).astype(int)
+        x1, z1 = np.ceil(q.max(0)).astype(int)
+        x0, z0, x1, z1 = max(x0, 0), max(z0, 0), min(x1, W - 1), min(z1, H - 1)
+        loc = np.zeros((z1 - z0 + 1, x1 - x0 + 1), np.uint8)
+        cv2.fillConvexPoly(loc, np.round(q - (x0, z0)).astype(np.int32), 1)
+        inside = loc.astype(bool)
+        n_in = int(inside.sum())
+        if n_in == 0:
+            c = np.round(q.mean(0)).astype(int)
+            return 1, int(not cov[min(max(c[1], 0), H - 1), min(max(c[0], 0), W - 1)])
+        return n_in, int((inside & (cov[z0:z1 + 1, x0:x1 + 1] == 0)).sum())
+
+    kinds = np.zeros(len(T), np.int8)
+    kinds[np.isin(mats, [MAT_RUNOFF, MAT_ROAD, MAT_KERB])] = 1
+    kinds[mats == MAT_GRASS] = 2
+    kinds[mats == MAT_GRAVEL] = 3
+    pools = {kk: [] for kk in kind_of}
+    whole = cut = 0
+    tops = 0
+    for tri, kk in zip(T, kinds):
+        if not kk:
+            continue
+        mid = tri.mean(0)
+        if any(h[0] < mid[1] - FILL_GROUND_OVER_M for h in soup.hits(mid[0], mid[2])):
+            tops += 1
+            continue
+        stack = [tri]
+        while stack:
+            t3 = stack.pop()
+            n_in, n_open = open_cells(t3[:, [0, 2]])
+            if n_open == 0:
+                continue
+            e = np.linalg.norm(t3[[1, 2, 0]][:, [0, 2]] - t3[:, [0, 2]], axis=1)
+            if n_open == n_in or e.max() <= FILL_GROUND_PIECE_M:
+                pools[kk].append(t3)
+                whole += n_open == n_in and t3 is tri
+                continue
+            cut += 1
+            j = int(e.argmax())
+            a_, b_, c_ = t3[j], t3[(j + 1) % 3], t3[(j + 2) % 3]
+            m_ = (a_ + b_) / 2
+            stack += [np.stack([a_, m_, c_]), np.stack([m_, b_, c_])]
+    added = {}
+    out = []
+    for name, P, F, extras in extra:
+        kk = next((k for k, v in kind_of.items() if v == name), None)
+        if kk and pools[kk]:
+            V = np.concatenate(pools[kk]).reshape(-1, 3) - off
+            V[:, 1] -= FILL_GROUND_SINK_M
+            # faces up
+            Tv = V.reshape(-1, 3, 3)
+            fn = np.cross(Tv[:, 1] - Tv[:, 0], Tv[:, 2] - Tv[:, 0])
+            Tv[fn[:, 1] < 0] = Tv[fn[:, 1] < 0][:, ::-1]
+            Vi, Fi = indexed_tris(Tv.reshape(-1, 3))
+            P2 = np.concatenate([np.asarray(P, float), Vi])
+            F2 = np.concatenate([np.asarray(F, np.uint32), Fi + len(P)])
+            out.append((name, P2, F2, extras))
+            ab, ac = Tv[:, 1] - Tv[:, 0], Tv[:, 2] - Tv[:, 0]
+            a = 0.5 * np.abs(ab[:, 0] * ac[:, 2] - ab[:, 2] * ac[:, 0]).sum()
+            added[name] = (len(Tv), a)
+            pools[kk] = []
+        else:
+            out.append((name, P, F, extras))
+    for kk, v in pools.items():
+        if v:
+            V = np.concatenate(v).reshape(-1, 3) - off
+            V[:, 1] -= FILL_GROUND_SINK_M
+            out.append((kind_of[kk], *indexed_tris(V), {'surface': kind_of[kk].split('_')[-1].lower()}))
+            added[kind_of[kk]] = (len(V) // 3, 0.0)
+    log(f'  ground filled within {reach_m:.0f} m of the lap\'s edge: {whole} of the mod\'s triangles whole, {cut} cut, '
+        f'{tops} tops of walls and posts left out; '
+        + ', '.join(f'{k[len("Track_Surface_"):]} {n} faces {a / 1000:.1f}k m²' for k, (n, a) in added.items()))
+    return out
+
+
+def write_physics_glb(extra_meshes, out_path):
+    """`--physics-only`: the circuit's hidden physics meshes alone, laid out as write_ac_glb appends them, for
+    scripts/tracks/swap-track-physics.mjs to put into its built model in place of the ones it has"""
+    from glbwrite import _normals
+    out_buf = bytearray()
+    views, accessors, meshes, nodes = [], [], [], []
+
+    def put_acc(arr, comp, typ, target, minmax=False):
+        while len(out_buf) % 4:
+            out_buf.append(0)
+        views.append({'buffer': 0, 'byteOffset': len(out_buf), 'byteLength': arr.nbytes, 'target': target})
+        out_buf.extend(arr.tobytes())
+        a = {'bufferView': len(views) - 1, 'componentType': comp, 'count': int(arr.shape[0]), 'type': typ}
+        if minmax:
+            a['min'] = arr.min(0).astype(float).tolist()
+            a['max'] = arr.max(0).astype(float).tolist()
+        accessors.append(a)
+        return len(accessors) - 1
+
+    for name, pos, idx, extras in extra_meshes:
+        if len(idx) == 0 or name == 'Track_Kerbs_Visual' or extras.get('_visible') or extras.get('_material') is not None:
+            continue
+        pos = np.asarray(pos, np.float32)
+        idx = np.asarray(idx, np.uint32)
+        nrm = _normals(pos.astype(np.float64), idx).astype(np.float32)
+        attrs = {'POSITION': put_acc(pos, 5126, 'VEC3', 34962, minmax=True), 'NORMAL': put_acc(nrm, 5126, 'VEC3', 34962)}
+        if extras.get('_uv') is not None:
+            attrs['TEXCOORD_0'] = put_acc(np.asarray(extras['_uv'], np.float32), 5126, 'VEC2', 34962)
+        meshes.append({'name': name, 'primitives': [{'attributes': attrs, 'indices': put_acc(idx, 5125, 'SCALAR', 34963)}]})
+        node_extras = {k: v for k, v in extras.items() if not k.startswith('_')}
+        node_extras['hidden'] = True
+        nodes.append({'name': name, 'mesh': len(meshes) - 1, 'extras': node_extras})
+    j = {
+        'asset': {'version': '2.0', 'generator': 'scripts/tracks/port_ac_track.py --physics-only'},
+        'scene': 0,
+        'scenes': [{'nodes': list(range(len(nodes)))}],
+        'nodes': nodes,
+        'meshes': meshes,
+        'accessors': accessors,
+        'bufferViews': views,
+        'buffers': [{'byteLength': len(out_buf)}],
+    }
+    js = json.dumps(j, separators=(',', ':')).encode('utf-8')
+    js += b' ' * ((4 - len(js) % 4) % 4)
+    bn = bytes(out_buf) + b'\0' * ((4 - len(out_buf) % 4) % 4)
+    with open(out_path, 'wb') as f:
+        f.write(struct.pack('<III', 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(bn)))
+        f.write(struct.pack('<II', len(js), 0x4E4F534A))
+        f.write(js)
+        f.write(struct.pack('<II', len(bn), 0x004E4942))
+        f.write(bn)
+    log(f'  wrote {out_path}: {", ".join(n["name"][len("Track_"):] for n in nodes)}')
+
+
+def shipped_sample_rows(json_out):
+    """`--shipped-samples`: the rows the shipped track data was built from (its centreline, heights across, widths,
+    banking, kerbs, run-off, gravel and walls) and its model offset, for a physics rebuild that keeps to them where
+    this porter no longer finds the same ones (Grobnik's centreline lies 8 cm from today's, at most 22 cm; Riverside's
+    lap is 6 m longer today, round Turn 9's banking, one sample more). The shipped rounding (a millimetre, a
+    centimetre for widths) is all that sets the two apart"""
+    with open(json_out, encoding='utf-8') as f:
+        d = json.load(f)
+    S = d['samples']
+    off = -np.array(d['metadata']['modelOffset'], float)
+    p = np.array([s['p'] for s in S], float) + off
+    L = float(d['metadata']['lengthMeters'])
+    return {
+        'xz': p[:, [0, 2]],
+        'yc': p[:, 1],
+        'yprof': np.array([s['yProf'] for s in S], float) + off[1],
+        'width': np.array([s['w'] for s in S], float),
+        'bank': np.array([s['b'] for s in S], float),
+        'kerbL': np.array([bool(s['kL']) for s in S]),
+        'kerbR': np.array([bool(s['kR']) for s in S]),
+        'run': np.array([[s['rL'], s['rR']] for s in S], float),
+        'grav': np.array([[s['gL'], s['gR']] for s in S], float),
+        'wall': np.array([[s['wL'], s['wR']] for s in S], float),
+        'L': L,
+        'off': off,
+    }
+
+
+EDGE_ROW_KEYS = ('rL', 'rR', 'gL', 'gR', 'wL', 'wR')
+
+
+def write_remeasured_edges(json_out, data, remeasured):
+    """`--physics-only --shipped-samples` with `remeasureEdgesAt`: the track data's run-off, gravel and wall rows (rL/rR,
+    gL/gR, wL/wR) in those stretches take the ones measured again, so the track data describes the walls its physics
+    has (the AI keeps its room to them, the marshals and flag panels stand behind them). Nothing else in it changes. The
+    file is written as Python writes JSON (docs/PORTING-TRACKS.md: re-serialise it as the game's tools write it)"""
+    with open(json_out, encoding='utf-8') as f:
+        shipped = json.load(f)
+    S, new = shipped['samples'], data['samples']
+    for i in np.where(remeasured)[0]:
+        for k in EDGE_ROW_KEYS:
+            S[i][k] = new[i][k]
+    with open(json_out, 'w', encoding='utf-8') as f:
+        json.dump(shipped, f, separators=(',', ':'), ensure_ascii=False)
+    log(f'  physics only: {json_out}: run-off, gravel and wall rows of {int(remeasured.sum())} samples measured again')
+
+
+def compare_shipped_samples(json_out, data):
+    """`--physics-only` leaves the circuit's track data as it is: its physics must come from the same samples, or the
+    road the cars drive on would no longer be the one the track data describes. Says how far the two lie apart"""
+    if not os.path.exists(json_out):
+        log(f'  physics only: no {json_out} to compare the samples with')
+        return
+    with open(json_out, encoding='utf-8') as f:
+        shipped = json.load(f).get('samples', [])
+    new = data.get('samples', [])
+    if len(shipped) != len(new):
+        log(f'  physics only: WARNING {len(new)} samples against the shipped {len(shipped)}: not the same course')
+        return
+    dp = max((max(abs(a - b) for a, b in zip(s['p'], t['p'])) for s, t in zip(shipped, new)), default=0.0)
+    dy = max((max(abs(a - b) for a, b in zip(s.get('yProf', []), t.get('yProf', []))) for s, t in zip(shipped, new)), default=0.0)
+    dw = max((abs(s.get('w', 0) - t.get('w', 0)) for s, t in zip(shipped, new)), default=0.0)
+    warn = 'WARNING ' if max(dp, dy, dw) > 0.002 else ''
+    log(f'  physics only: {warn}samples against the shipped track data: position {1000 * dp:.1f} mm, profile '
+        f'{1000 * dy:.1f} mm, width {1000 * dw:.1f} mm at most')
+    if warn:
+        # Where they part: the stretches (sample ranges) whose samples differ by more than 2 mm
+        off = [i for i, (s, t) in enumerate(zip(shipped, new))
+               if max(abs(a - b) for a, b in zip(s['p'] + s.get('yProf', []) + [s.get('w', 0)],
+                                                 t['p'] + t.get('yProf', []) + [t.get('w', 0)])) > 0.002]
+        runs = []
+        for i in off:
+            if runs and i == runs[-1][1] + 1:
+                runs[-1][1] = i
+            else:
+                runs.append([i, i])
+        log(f'  physics only: {len(off)} of {len(new)} samples differ, at ' +
+            ', '.join(f'{a}-{b}' if a != b else f'{a}' for a, b in runs[:20]) + (' ...' if len(runs) > 20 else ''))
+
+
 def build_from_sources(tid, cfg, args, src):
     """From the physics triangles by surface and a centreline on: the road's width, profile, kerbs, run-off and walls,
     track_data.json and the GLB. `src`: `kind` ('ac' for a mod, 'glb' for a model built in Blender, see
@@ -5018,12 +6140,14 @@ def build_from_sources(tid, cfg, args, src):
     min_w = float(cfg.get('minWidthM', 8.5))
     max_w = float(cfg.get('maxWidthM', 22.0))
 
-    # Build 2D road raster from physics road triangles and cut along 1WALL* barrier faces
+    # Build 2D road raster from physics road triangles and cut along 1WALL* barrier faces (a face leaning over the road
+    # by its foot, bt.wall_feet: Riverside's Turn 9 wall hangs its top 5 m in over the banking)
     T_road = np.concatenate(phys_tris['road'], 0)
     T_wall = np.concatenate(phys_tris['wall'], 0) if phys_tris['wall'] else np.zeros((0, 3, 3))
+    T_wall_feet = bt.wall_feet(T_wall)
     R, trace, road = cl.build_masks(T_road, np.zeros(len(T_road), np.int32), [0], [])
     if len(T_wall):
-        bt.cut_masks(R, trace, road, {}, 1.0, T_wall)
+        bt.cut_masks(R, trace, road, {}, 1.0, T_wall_feet)
     p2p = None
     if cfg.get('pointToPoint'):
         p2p, xz0, w_ai, y_ai = (mod_p2p_loop if '_auto' in cfg else p2p_loop)(cfg, base, xz0, w_ai, y_ai, R, road, T_road)
@@ -5103,9 +6227,12 @@ def build_from_sources(tid, cfg, args, src):
     grass_mats = {MAT_GRASS}
 
     # 4. Elevation, lateral profile & 2-pass kerb-aligned edge refinement + recentring
+    # `maxCrossfall` / `roadResidualM`: an oval's banking past ~15° and its flat apron (sample_profile_and_bank)
+    profile_kw = {'fall_max': float(cfg.get('maxCrossfall', 0.27)), 'residual': cfg.get('roadResidualM'),
+                  'banked_start': 'maxCrossfall' in cfg}
     yc, yprof, bank = sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai[ia], ds,
                                                 crest_r=float(cfg.get('crestMinRadiusM', 400.0)),
-                                                sigma=float(cfg.get('profileSmoothSamples', 1.5)))
+                                                sigma=float(cfg.get('profileSmoothSamples', 1.5)), **profile_kw)
     wall_cap = float(cfg.get('wallCapM', bt.WALL_CAP_M))
     refine_wall_cap = min(wall_cap, max(11.5, 0.5 * max_w + 0.5))
 
@@ -5115,7 +6242,8 @@ def build_from_sources(tid, cfg, args, src):
         r_sig = float(cfg.get('refineSmoothSamples', 1.8))
         r_sh_sig = float(cfg.get('refineShiftSmoothSamples', 1.5))
         for _ in range(r_passes):
-            w3d_pass = raycast_walls_3d(T_wall, xz, rgt2, yc, bank, refine_wall_cap, min_d=1.8)
+            w3d_pass = raycast_walls_3d(T_wall, xz, rgt2, yc, bank, refine_wall_cap, min_d=1.8,
+                                        banked=bool(cfg.get('bankedWalls')))
             width, eshift = refine_ac_width(
                 soup, road_set, kerb_mats, xz, rgt2, yc, bank, width, min_w, max_w, w3d_pass,
                 med_samples=r_med, smooth_sigma=r_sig, modelled_kerbs=bool(cfg.get('modelledKerbs')),
@@ -5138,7 +6266,7 @@ def build_from_sources(tid, cfg, args, src):
                 _, ia = tree_ai.query(xz)
             yc, yprof, bank = sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai[ia], ds,
                                                 crest_r=float(cfg.get('crestMinRadiusM', 400.0)),
-                                                sigma=float(cfg.get('profileSmoothSamples', 1.5)))
+                                                sigma=float(cfg.get('profileSmoothSamples', 1.5)), **profile_kw)
         log(f'  refined width: median={np.median(width):.1f} m ({width.min():.1f}..{width.max():.1f} m)')
     log(f'  elevation: {yc.min():.1f}..{yc.max():.1f} m, closure={yc[-1] - yc[0]:+.2f} m')
     if p2p:
@@ -5154,13 +6282,78 @@ def build_from_sources(tid, cfg, args, src):
         log(f'  point to point: finish {finS:.0f} m, road to {endS:.0f} m and from {stS:.0f} m of {L:.0f} m, '
             f'splits {", ".join(f"{v:.0f}" for v in splitS) or "none"}')
 
+    if cfg.get('edgeLines') and src.get('edge_lines') and not p2p:
+        # a painted line beside the lap is its edge (an oval's double yellow line): the edge moves onto its far edge
+        # and the centre line to the middle of the two edges (edge_lines, widen_lap_edges)
+        move, found = edge_lines(src['edge_lines'], xz, rgt2, width, ds)
+        xz, width, L, _ = widen_lap_edges(xz, width, move, np.zeros(n))
+        ds = L / n
+        tan2 = cl.tangents(xz)
+        rgt2 = cl.rights(tan2)
+        _, ia = tree_ai.query(xz)
+        yc, yprof, bank = sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai[ia], ds,
+                                                    crest_r=float(cfg.get('crestMinRadiusM', 400.0)),
+                                                    sigma=float(cfg.get('profileSmoothSamples', 1.5)), **profile_kw)
+        for si, side in enumerate(('left', 'right')):
+            if found[:, si].any():
+                log(f'  edge lines, {side}: the line at {int(found[:, si].sum())} of {n} samples, the edge moved '
+                    f'{move[:, si].min():+.2f}..{move[:, si].max():+.2f} m (median {np.median(move[:, si]):+.2f}); '
+                    f'width now {width.min():.1f}..{width.max():.1f} m')
+
+    paving_apron = None
+    if cfg.get('pavingEdges') and not p2p:
+        # stretches where the paving beside the lap is track to its far edge: the road widens under it as far as its
+        # centre line can follow, the rest is apron (paving_edges, ground_kinds)
+        far = paving_edges(cfg['pavingEdges'], soup, road_set | kerb_mats | paved_mats, xz, rgt2, width, yc, bank, ds)
+        widen = paving_widen(far, ds)
+        xz, width, L, paving_apron = widen_lap_edges(xz, width, widen, far - widen)
+        ds = L / n
+        tan2 = cl.tangents(xz)
+        rgt2 = cl.rights(tan2)
+        _, ia = tree_ai.query(xz)
+        yc, yprof, bank = sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai[ia], ds,
+                                                    crest_r=float(cfg.get('crestMinRadiusM', 400.0)),
+                                                    sigma=float(cfg.get('profileSmoothSamples', 1.5)), **profile_kw)
+        for si, side in enumerate(('left', 'right')):
+            on = far[:, si] > 0
+            if on.any():
+                k_on = np.where(on)[0]
+                log(f'  paving edges, {side}: paving to {far[on, si].max():.1f} m past the edge over samples '
+                    f'{k_on[0]}..{k_on[-1]} (median {np.median(far[on, si]):.1f} m), the road widened by up to '
+                    f'{widen[:, si].max():.1f} m (median {np.median(widen[on, si]):.1f}), apron past it up to '
+                    f'{paving_apron[:, si].max():.1f} m; width now to {width.max():.1f} m')
+
+    shipped = None
+    if getattr(args, 'shipped_samples', False):
+        # The shipped rows in place of this build's: its kerbs, run-off, gravel and walls are measured on them below
+        # (wall_open and closure, which the track data does not keep, with them), then the shipped ones take their place
+        # except where the circuit's entry says to keep these (`remeasureEdgesAt`)
+        shipped = shipped_sample_rows(os.path.join(ROOT, 'public', 'tracks', tid, 'track_data.json'))
+        if len(shipped['xz']) != n and (p2p or paving_apron is not None):
+            raise SystemExit(f'--shipped-samples: the shipped track data has {len(shipped["xz"])} samples, this build {n}')
+        # each shipped sample's distance from this build's centreline (its nearest sample's segments either side)
+        j = cKDTree(xz).query(shipped['xz'])[1]
+        moved = np.full(len(j), np.inf)
+        for a, b in ((j - 1) % n, j), (j, (j + 1) % n):
+            ab = xz[b] - xz[a]
+            u = np.clip(np.einsum('ij,ij->i', shipped['xz'] - xz[a], ab) / np.maximum(np.einsum('ij,ij->i', ab, ab), 1e-12), 0, 1)
+            moved = np.minimum(moved, np.linalg.norm(shipped['xz'] - (xz[a] + ab * u[:, None]), axis=1))
+        xz, yc, yprof, width, bank = shipped['xz'], shipped['yc'], shipped['yprof'], shipped['width'], shipped['bank']
+        n = len(xz)
+        L = shipped['L']
+        ds = L / n
+        tan2 = cl.tangents(xz)
+        rgt2 = cl.rights(tan2)
+        log(f'  shipped samples: the physics follow the shipped track data\'s rows (this build\'s centreline lay '
+            f'{1000 * np.median(moved):.0f} mm from them, {1000 * moved.max():.0f} mm at most)')
+
     # 5. Kerbs, runoff, gravel, grass, walls
-    walls = bt.wall_raster(R, T_wall, np.zeros(len(T_wall), np.int32), 0.35) if len(T_wall) else {
+    walls = bt.wall_raster(R, T_wall_feet, np.zeros(len(T_wall_feet), np.int32), 0.35) if len(T_wall) else {
         'mask': np.zeros((R.H, R.W), bool),
         'ymin': np.full((R.H, R.W), np.inf),
         'ymax': np.full((R.H, R.W), -np.inf),
     }
-    w3d = raycast_walls_3d(T_wall, xz, rgt2, yc, bank, wall_cap, min_d=0.8)
+    w3d = raycast_walls_3d(T_wall, xz, rgt2, yc, bank, wall_cap, min_d=0.8, banked=bool(cfg.get('bankedWalls')))
     kerbL = np.zeros(n, bool)
     kerbR = np.zeros(n, bool)
     run = np.zeros((n, 2))
@@ -5318,12 +6511,32 @@ def build_from_sources(tid, cfg, args, src):
         closure[dead] = False
     log(f'  kerbs L={kerbL.mean():.2f} R={kerbR.mean():.2f} (scan_kerbs={use_scan_kerbs}), runoff med={np.median(run):.1f} m, gravel={np.mean(grav > 1):.2f}, wall med L={np.median(wall[:, 0]):.1f} R={np.median(wall[:, 1]):.1f} m')
 
+    remeasured = None
+    if shipped is not None:
+        # The shipped kerbs, run-off, gravel and walls in place of the ones measured on its rows above, except in the
+        # `remeasureEdgesAt` stretches
+        remeasured = np.zeros(n, bool)
+        sm = np.arange(n) * ds
+        for s0, s1 in cfg.get('remeasureEdgesAt', ()):
+            remeasured |= (sm >= s0) & (sm <= s1) if s0 <= s1 else (sm >= s0) | (sm <= s1)
+        keep = ~remeasured[:, None]
+        kerbL, kerbR = shipped['kerbL'], shipped['kerbR']
+        run = np.where(keep, shipped['run'], run)
+        grav = np.where(keep, shipped['grav'], grav)
+        wall = np.where(keep, shipped['wall'], wall)
+        if remeasured.any():
+            moved = np.abs(wall - shipped['wall'])[remeasured]
+            log(f'  shipped samples: run-off, gravel and walls measured again over {int(remeasured.sum())} samples '
+                f'(remeasureEdgesAt): the walls moved by up to {moved[:, 0].max():.2f} m left, {moved[:, 1].max():.2f} m right')
+
     # 6. Assemble track_data.json
     off = np.array([
         0.5 * (xz[:, 0].min() + xz[:, 0].max()),
         float(yc.min()) - 5.0,
         0.5 * (xz[:, 1].min() + xz[:, 1].max()),
     ])
+    if shipped is not None:
+        off = shipped['off']
     pos3 = np.stack([xz[:, 0], yc, xz[:, 1]], 1) - off
     data = bt.assemble_track_json(tid, cfg, pos3, width, bank, yprof - off[1], kerbL, kerbR, run, grav, wall, L, 1.0)
     data['metadata']['modelOffset'] = [round(float(-v), 4) for v in off]
@@ -5333,6 +6546,10 @@ def build_from_sources(tid, cfg, args, src):
     data['metadata']['mesh']['roadMaterials'] = sorted(road_mat_names)
     # The sim fits these surfaces to the road at load and caps the block-modelled kerbs (TrackColliderQuery.ts)
     data['metadata']['mesh']['conformSurfaces'] = True
+    if cfg.get('scanRunoff'):
+        # the run-off, gravel and grass are the mod's own heights from the road's edge (collider_meshes'
+        # blend_surfaces): the sim leaves them as they are rather than fitting them to the road's plane
+        data['metadata']['mesh']['scanRunoff'] = True
     if p2p:
         p2p_track_data(data, cfg, n, ds, L, finS, endS, stS, splitS, dead, pos3)
     surf_table = parse_surface_overrides(data_dir) or {}
@@ -5455,13 +6672,19 @@ def build_from_sources(tid, cfg, args, src):
     # The optimiser runs after a full build only: not with --no-line-opt, nor with --no-glb (it checks the GT3's line
     # on the GLB, which this build doesn't write). Without it the previous build's lines stay
     keep_lines = args.no_line_opt or args.no_glb
-    carried = keep_lines and carry_previous_lines(json_out, data)
-    with open(json_out, 'w', encoding='utf-8') as f:
-        json.dump(data, f, separators=(',', ':'), ensure_ascii=False)
-    # Lines carried over already have the street hairpin margin: a second pass would blend and smooth them again
-    if keep_lines and from_mod and not carried:
-        apply_street_hairpin_margin(tid, cfg)
-    log(f'  wrote {json_out} ({os.path.getsize(json_out) / 1e3:.0f} kB, {len(data["turns"])} turns, {len(data["cameras"])} cams, {len(data["pitLane"]["centerline"])} pit pts)')
+    physics_only = getattr(args, 'physics_only', False)
+    if physics_only:
+        compare_shipped_samples(json_out, data)
+        if remeasured is not None and remeasured.any():
+            write_remeasured_edges(json_out, data, remeasured)
+    else:
+        carried = keep_lines and carry_previous_lines(json_out, data)
+        with open(json_out, 'w', encoding='utf-8') as f:
+            json.dump(data, f, separators=(',', ':'), ensure_ascii=False)
+        # Lines carried over already have the street hairpin margin: a second pass would blend and smooth them again
+        if keep_lines and from_mod and not carried:
+            apply_street_hairpin_margin(tid, cfg)
+        log(f'  wrote {json_out} ({os.path.getsize(json_out) / 1e3:.0f} kB, {len(data["turns"])} turns, {len(data["cameras"])} cams, {len(data["pitLane"]["centerline"])} pit pts)')
 
     if not args.no_glb:
         rows = (xz, rgt2, yprof, width, bank, kerbL, kerbR, run, grav, wall, wall_open, closure)
@@ -5471,6 +6694,12 @@ def build_from_sources(tid, cfg, args, src):
             rows = bt.upsample_rows(k_rows, *rows)
             log(f'  collider rows: {len(xz)} -> {len(rows[0])}, heights curved between the samples')
         c_xz, c_rgt, c_yprof, c_width, c_bank, c_kL, c_kR, c_run, c_grav, c_wall, c_open, c_closure = rows
+        c_apron = None
+        if paving_apron is not None:
+            f_r = np.arange(len(c_xz)) * (n / len(c_xz))
+            i_r = np.floor(f_r).astype(int)
+            t_r = (f_r - i_r)[:, None]
+            c_apron = paving_apron[i_r] * (1 - t_r) + paving_apron[(i_r + 1) % n] * t_r
         pit_cl = data.get('pitLane', {}).get('centerline') or []
         pit_lane_xz = (np.array([[p[0] + off[0], p[2] + off[2]] for p in pit_cl], dtype=float) if len(pit_cl) >= 2 else None)
         extra = bt.collider_meshes(
@@ -5479,6 +6708,7 @@ def build_from_sources(tid, cfg, args, src):
             scan_kerbs=use_scan_kerbs,
             surface_mats=(paved_mats, grass_mats),
             edge_blend_m=(1.0, 4.0),
+            blend_surfaces=not cfg.get('scanRunoff'),
             wall_open=c_open,
             valid_runoff=cfg.get('validRunoff'),
             closure=c_closure,
@@ -5507,6 +6737,21 @@ def build_from_sources(tid, cfg, args, src):
                 log('  modelled kerbs: none built, the kerb surface keeps its rise cap and ripple')
         elif use_scan_kerbs:
             build_ac_kerb_mesh(phys_tris['kerb'], xz, tan2, rgt2, yc, width, ds, off, extra)
+        if cfg.get('modRoadSurface') == 'rows':
+            # the mod's paved run-off too: a road's edge may lie on it (Daytona's apron, below the banking's crease)
+            follow_mod_road_rows(extra, phys_tris['road'] + phys_tris['runoff'], off, c_xz, c_rgt, c_width,
+                                 scan_surfaces=bool(cfg.get('scanRunoff')), smooth=cfg.get('modRoadSmooth'))
+        elif cfg.get('modRoadSurface'):
+            use_mod_road_surface(extra, phys_tris['road'], off, c_xz, c_rgt, c_width)
+        if cfg.get('pavedOffLap') or c_apron is not None:
+            # after the heights are final: the faces are only renamed and cut, their surface kept
+            extra = ground_kinds(extra, soup, off, c_xz, c_rgt, c_width,
+                                 (MAT_ROAD, MAT_KERB) if cfg.get('pavedOffLap') else (), c_apron)
+        if cfg.get('fillGround'):
+            extra = fill_ground(extra, soup, off, c_xz, c_width, float(cfg['fillGround']))
+        if physics_only:
+            write_physics_glb(extra, os.path.join(out_dir, f'{tid}.physics.glb'))
+            return data
         glb_out = os.path.join(out_dir, f'{tid}.glb')
         stage(0.6, 'building its 3D model and textures')
         src['write_glb'](off, extra, glb_out)
@@ -5600,13 +6845,51 @@ def carry_previous_lines(json_out, data):
         log(f'  racing lines: the centreline has {len(data["samples"])} samples, the previous build {len(old_samples)}: '
             'the minimum-curvature line')
         return False
-    for p_new, p_old in zip(data['samples'], old_samples):
-        for k_opt in ('ro', 'roGt3', 'r', 'v', 'bL', 't'):
+    # where the centre line moved (`pavingEdges` widened the road, the lap grew and every sample after it slid along
+    # the lap, Daytona's by up to 1.3 m): each line where it lay, read across the new sample's normal off the spline
+    # through the old line's points. By its offsets alone the line moved with the centre, up to 5 m out; projected
+    # from the old sample at the same index it wobbled by the line's drift across the road times the slide, 4 cm
+    # at Daytona, and the GT3's plan lost 0.3 s to the kinks
+    K = 16
+
+    def rights(S):
+        T = np.array([[q['t'][0], q['t'][2]] for q in S], float)
+        T /= np.linalg.norm(T, axis=1, keepdims=True)
+        return np.stack([-T[:, 1], T[:, 0]], 1)
+
+    c_old = np.array([[q['p'][0], q['p'][2]] for q in old_samples], float)
+    r_old = rights(old_samples)
+    c_new = np.array([[q['p'][0], q['p'][2]] for q in data['samples']], float)
+    r_new = rights(data['samples'])
+    old_lines = {k_opt: lap_spline_dense(c_old + r_old * np.array([q[k_opt] for q in old_samples], float)[:, None], K)
+                 for k_opt in ('ro', 'roGt3', 'roRoad') if all(k_opt in q for q in old_samples)}
+    moved = 0
+    for i, (p_new, p_old) in enumerate(zip(data['samples'], old_samples)):
+        if (max(abs(a - b) for a, b in zip(p_new['p'], p_old['p'])) < 1e-3 and abs(p_new['w'] - p_old['w']) < 1e-3):
+            for k_opt in ('ro', 'roGt3', 'r', 'v', 'bL', 't'):
+                if k_opt in p_old:
+                    p_new[k_opt] = p_old[k_opt]
+            continue
+        moved += 1
+        for k_opt in ('v', 'bL'):
             if k_opt in p_old:
                 p_new[k_opt] = p_old[k_opt]
+        for k_opt in ('ro', 'roGt3', 'roRoad'):
+            if k_opt not in p_old:
+                continue
+            e = None
+            if k_opt in old_lines:
+                e = ray_meets_polyline(c_new[i], r_new[i], old_lines[k_opt], i * K, 4 * K)
+            if e is None:
+                e = float(np.dot(c_old[i] + r_old[i] * p_old[k_opt] - c_new[i], r_new[i]))
+            p_new[k_opt] = round(e, 3)
+            if k_opt == 'ro':
+                q = np.array(p_new['p']) + np.array([r_new[i, 0] * e, -math.tan(p_new['b']) * e, r_new[i, 1] * e])
+                p_new['r'] = [round(float(v), 3) for v in q]
     if 'lapTime' in old_data.get('metadata', {}):
         data['metadata']['lapTime'] = old_data['metadata']['lapTime']
-    log("  racing lines: kept the previous build's")
+    log("  racing lines: kept the previous build's" + (f', {moved} samples whose centre moved carried where the lines '
+                                                       'lay' if moved else ''))
     return True
 
 
@@ -5972,6 +7255,12 @@ def main():
     ap.add_argument('--light-lines', action='store_true',
                     help="one optimiser sweep, no optimal-control start: a mod's import (build_track.py optimise_lines)")
     ap.add_argument('--no-compress', action='store_true')
+    ap.add_argument('--physics-only', action='store_true',
+                    help="build just the circuit's physics meshes into public/tracks/<id>/<id>.physics.glb, leaving its "
+                         "track data and model alone (scripts/tracks/swap-track-physics.mjs puts them into the model)")
+    ap.add_argument('--shipped-samples', action='store_true',
+                    help="with --physics-only: build the physics on the shipped track data's rows (centreline, "
+                         "profile, widths, kerbs, run-off, walls), where this porter no longer finds the same ones")
     ap.add_argument('--extras-only', action='store_true',
                     help="graft just the circuit's extraModels and driftingObjects into its existing GLB")
     ap.add_argument('--no-register', action='store_true',
@@ -5989,6 +7278,8 @@ def main():
     ap.add_argument('--results', metavar='FILE',
                     help='a mod without an AC_TRACKS entry: each layout\'s outcome to FILE as JSON, as each finishes')
     args = ap.parse_args()
+    if args.shipped_samples and not args.physics_only:
+        ap.error('--shipped-samples goes with --physics-only: the track data stays as it is')
     globals()['MAX_TEX'] = args.max_tex
 
     ids = list(AC_TRACKS.keys()) if args.id == 'all' else [x.strip() for x in args.id.split(',')]
@@ -6019,6 +7310,8 @@ def main():
         cfg = entries[tid]
         data = build_ac_track(tid, cfg, args)
         built[tid] = (cfg, data)
+    if args.physics_only:
+        return
 
     if args.no_register:
         for tid, (cfg, data) in built.items():

@@ -9,7 +9,7 @@
  *   ABS_REPORT_LEVELS=0,1,2,3,4 npx tsx scripts/cars/abs-levels-report.ts (other levels)
  *   ABS_REPORT_BUMP=0.5 npx tsx scripts/cars/abs-levels-report.ts         (ripples at half the height)
  *
- * - high     a straight stop from the class's top braking speed (F1 250, GT3 and prototype 220, classic 200, road 150,
+ * - high     a straight stop from the class's top braking speed (F1 250, GT3, Hypercar and prototype 220, classic 200, road 150,
  *            kart 90 km/h) to 5 km/h, brake pedal fully down, steering straight
  * - low      the same from 100 km/h (road 80, kart 50)
  * - trail    through the class's fast corner at 60 % of the car's grip, then the pedal fully down for 1.2 s with the
@@ -59,7 +59,7 @@ function rippled(track: BuiltTrackData, scale = 1): BuiltTrackData {
 const bumpy = rippled(createFlatTestTrack(30_000, 3000), Number(process.env.ABS_REPORT_BUMP ?? 1));
 
 /** Top braking speed and the low one (km/h) per class */
-const STOPS: Record<string, [number, number]> = { f1: [250, 100], gt3: [220, 100], proto: [220, 100], classic: [200, 100], road: [150, 80] };
+const STOPS: Record<string, [number, number]> = { f1: [250, 100], gt3: [220, 100], hypercar: [220, 100], proto: [220, 100], classic: [200, 100], road: [150, 80] };
 export const stopsOf = (id: VehicleModelId): [number, number] => (id === "ka100" ? [90, 50] : STOPS[VEHICLE_CLASS_OF[id]]);
 
 /** The sim's state the report reads */
@@ -81,7 +81,7 @@ function wettest(sim: F12026CarSim): TireCompound | null {
 /** The car on a pad at `vMs`, the given ABS level, TC off */
 function start(id: VehicleModelId, track: BuiltTrackData, wet: boolean, vMs: number, level: number): F12026CarSim {
   const sim = TC_CARS[id](track);
-  sim.assistPreset = "pro";
+  sim.assistPreset = level > 0 ? "semi_pro" : "pro";
   sim.setLiveTuner({ tcLevel: 0, absLevel: level });
   if (wet) {
     const c = wettest(sim);

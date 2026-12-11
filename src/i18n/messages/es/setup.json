@@ -14,6 +14,8 @@
     "controllerDetail": "Gamepad estándar con ayuda de dirección",
     "wheel": "Volante",
     "wheelDetail": "Volante y pedales calibrados 1:1",
+    "tiltAuto": "Inclinación, pedales auto",
+    "tiltAutoDetail": "Inclina para girar. El auto acelera y frena por ti",
     "touch": "Táctil",
     "touchDetail": "Dirección y pedales en pantalla",
     "tilt": "Inclinación",
@@ -51,12 +53,16 @@
     "descriptionStick": "Stick derecho arriba acelera, abajo frena, stick izquierdo gira",
     "descriptionTriggers": "Gatillo derecho acelera, gatillo izquierdo frena, stick izquierdo gira",
     "descriptionCustom": "El stick izquierdo gira",
+    "descriptionStickRight": "Stick izquierdo arriba acelera, abajo frena, stick derecho gira",
+    "descriptionTriggersRight": "Gatillo derecho acelera, gatillo izquierdo frena, stick derecho gira",
+    "descriptionCustomRight": "El stick derecho gira",
     "noGearUp": "Subir marcha no tiene botón, así que el cambio manual no puede cambiar. Pulsa una disposición o asígnalo abajo",
     "noGearDown": "Bajar marcha no tiene botón, así que el cambio manual no puede cambiar. Pulsa una disposición o asígnalo abajo",
     "noGears": "Subir marcha y bajar marcha no tienen botón, así que el cambio manual no puede cambiar. Pulsa una disposición o asígnalos abajo",
     "layout": "Disposición de botones",
     "customLayout": "Disposición personalizada",
     "layoutStickPedals": "Pedales en el stick derecho, marchas {up} / {down}",
+    "layoutLeftStickPedals": "Pedales en el stick izquierdo, marchas {up} / {down}",
     "layoutTriggerPedals": "Marchas {up} / {down}, boost {boost}",
     "stickClick": "{button} sigue haciendo {action}: un empujón fuerte en el stick puede pulsarlo",
     "pedals": "Pedales",
@@ -64,6 +70,7 @@
     "triggersDetail": "{throttle} acelerador, {brake} freno",
     "rightStick": "Stick derecho",
     "rightStickDetail": "Arriba acelera, abajo frena; {throttle} y {brake} quedan libres para asignar",
+    "leftStick": "Stick izquierdo",
     "pressFor": "Pulsa un botón para {action}",
     "boundAria": "{action}: {button}. Cambiar",
     "unboundAria": "{action}: sin asignar. Cambiar",
@@ -79,6 +86,7 @@
     "remove": "Quitar",
     "refused": "{button} es el {pedal, select, throttle {acelerador} brake {freno} other {embrague}}. Pulsa otro botón",
     "refusedTriggers": "{button} es el {pedal, select, throttle {acelerador} brake {freno} other {embrague}}. Pulsa otro botón o pasa los pedales al stick derecho",
+    "refusedTriggersLeft": "{button} es el {pedal, select, throttle {acelerador} brake {freno} other {embrague}}. Pulsa otro botón o pasa los pedales al stick izquierdo",
     "capturing": "Pulsa un botón del gamepad. Esc cancela; se detiene tras {seconds} s",
     "hint": "Pulsa una ranura y luego el botón que quieras. Subir y bajar marcha juntos seleccionan punto muerto.",
     "buttonMap": "Mapa de botones",
@@ -216,6 +224,10 @@
     "recentreHint": "Botón del touchpad al conducir (mantenlo para pausar la dirección)",
     "recentreButton": "Recentrar"
   },
+  "phoneTilt": {
+    "title": "Inclinación del teléfono",
+    "description": "El sensor de movimiento del teléfono gira mientras conduces con el gamepad, con los mismos ajustes de inclinación que los controles táctiles."
+  },
   "calibration": {
     "steer": {
       "rest": "Mantén el volante recto y pulsa Continuar.",
@@ -232,6 +244,10 @@
     "clutch": {
       "rest": "Quita el pie del embrague y pulsa Continuar.",
       "act": "Pisa el embrague a fondo y suéltalo."
+    },
+    "handbrake": {
+      "rest": "Suelta el freno de mano y pulsa Continuar.",
+      "act": "Tira del freno de mano a fondo y suéltalo."
     },
     "continue": "Continuar",
     "save": "Guardar",
@@ -285,6 +301,9 @@
     "clutch": "Embrague",
     "clutchMeter": "Embrague",
     "clutchOptional": "Pedal de embrague opcional",
+    "handbrake": "Freno de mano",
+    "handbrakeMeter": "Freno de mano",
+    "handbrakeOptional": "Freno de mano opcional en un eje. Un botón de freno de mano se asigna en Botones",
     "remove": "Quitar"
   },
   "wheelButtons": {

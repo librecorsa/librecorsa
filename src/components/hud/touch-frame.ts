@@ -118,6 +118,8 @@ export interface TouchEditTarget {
   boxes: Partial<Record<TouchPartId, Box>>;
   /** The side of the screen each cluster grows from (its bottom corner there stays put as it is resized) */
   sides: Partial<Record<TouchPartId, "left" | "right">>;
+  /** Each driving button still in its row, and that row's part: it moves with the row until the player moves it alone */
+  rowOf: Partial<Record<TouchPartId, TouchPartId>>;
   /** A cluster's part now: the one the player placed, or where Size, Distance from edge and Height put it */
   partOf: (id: TouchPartId) => TouchPart | null;
   /** A part kept inside this screen's safe frame (touch-layout.ts `clampTouchPart`) */

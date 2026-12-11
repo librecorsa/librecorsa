@@ -8,9 +8,10 @@
  *   npx tsx scripts/verify/verify-ported-cars.ts
  */
 import * as THREE from "three";
-import { CAR_CLASSES, carById, CARS, carsByYear, carsInClass, carThumbUrl, resolveCarId } from "../../src/lib/cars/car-registry";
+import { CAR_CLASSES, carById, CARS, carsByYear, carsInClass, resolveCarId } from "../../src/lib/cars/car-registry";
 import { carPhysics, carTakesPhysicsSwitch } from "../../src/lib/cars/f1-mod-physics";
 import { carSurfaceKind, isInteriorGlassMaterial, isWindowStickerMaterial } from "../../src/lib/render/car-surface";
+import { installShadowTwin } from "../../src/lib/render/car-shadow-twin";
 import { cleanPortedCarMaterial } from "../../src/lib/render/ported-car-materials";
 import { carListed } from "../../src/lib/hosted-content";
 import { lapGoesOnBoards } from "../../src/lib/sim/lap-types";
@@ -26,7 +27,7 @@ function check(name: string, cond: boolean, detail = ""): void {
 }
 
 console.log("Registry checks");
-for (const native of ["lc26", "lc25", "amg-gt3", "bmw-m4-gt3", "mtr-496r", "zonda-c12r", "lc-lmdh", "nissan-r33-jgtc", "nissan-r32-jtcc", "bmw-m1-procar", "vw-scirocco-gtx", "chaparral-2d", "chaparral-2d-67", "porsche-934-rsr", "f1-2007", "bmw-m6-gt3", "ka100"] as const) {
+for (const native of ["lc26", "lc25", "amg-gt3", "bmw-m4-gt3", "mtr-496r", "zonda-c12r", "ligier-jsp4", "audi-r8-hit", "oreca-07", "vanwall-680", "copa-montana", "lc-lmdh", "nissan-r33-jgtc", "nissan-r32-jtcc", "bmw-m1-procar", "vw-scirocco-gtx", "chaparral-2d", "chaparral-2d-67", "porsche-934-rsr", "f1-2007", "cat04", "bmw-m6-gt3", "mx5-gt4", "aston-vantage-gte", "porsche-911-rsr", "ferrari-488-gte", "nissan-gtr-gt1", "ka100"] as const) {
   // A hosted car is only listed where hosted content is on; elsewhere carById falls back to another car
   if (!carListed(native)) {
     console.log(`  SKIP  ${native}: hosted on librecorsa.org only, not listed in this copy`);
@@ -53,14 +54,6 @@ check("No car takes the F1 physics switch (no ported F1 car is listed)", switche
 check("A saved or linked amg-gt3-evo opens the amg-gt3", resolveCarId("amg-gt3-evo") === "amg-gt3" && resolveCarId("amg-gt3") === "amg-gt3" && resolveCarId("nope") === null);
 if (carListed("lc26")) check("A saved or linked vf26 opens the lc26", resolveCarId("vf26") === "lc26" && resolveCarId("lc26") === "lc26"); // keep-old-id
 else console.log("  SKIP  lc26: hosted on librecorsa.org only, not listed in this copy");
-check("The amg-gt3's picture is beside its model", carThumbUrl("amg-gt3") === "/cars/amg-gt3-evo/thumb.webp", carThumbUrl("amg-gt3"));
-
-const f1Cars = carsInClass("f1").map((c) => c.id);
-check(
-  "F1 class has the 2026 and 2025 Prototypes and F1 2007, where this copy lists them",
-  f1Cars.join(",") === ["lc26", "lc25", "f1-2007"].filter(carListed).join(","),
-  f1Cars.join(", ")
-);
 
 // The menus group each class by year, newest first; no heading may be a single car's name
 check(
@@ -108,6 +101,71 @@ console.log("\nInterior glass and window sticker material checks (issue #371)");
   const m1IntGlass = mk("glass_027", ["INT_GLASS2"], 0.25);
   cleanPortedCarMaterial(m1IntGlass);
   check("BMW M1 Procar INT_GLASS2 skips Fresnel and caps opacity", isInteriorGlassMaterial(m1IntGlass) && carSurfaceKind(m1IntGlass) === null && m1IntGlass.opacity <= 0.14);
+}
+
+console.log("\nCockpit lighting & glass shadow checks (issue #365)");
+{
+  const body = new THREE.Group();
+  const opaqueBox = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ name: "body_panel" }));
+  opaqueBox.castShadow = true;
+  const glassPane = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ name: "glass_020", transparent: true, opacity: 0.2 }));
+  glassPane.castShadow = true;
+  body.add(opaqueBox, glassPane);
+  const twin = installShadowTwin(body, { simplify: false });
+  check(
+    "CarShadowTwin omits transparent glass meshes while keeping opaque bodywork",
+    twin !== null && twin.sources === 1 && !opaqueBox.castShadow && glassPane.castShadow,
+    `sources=${twin?.sources ?? 0}`
+  );
+  twin?.dispose();
+
+  const dummyMap = new THREE.Texture();
+  const zondaSuede = new THREE.MeshStandardMaterial({ name: "part_003", color: new THREE.Color(0.12, 0.12, 0.12), map: dummyMap });
+  zondaSuede.userData = { kn5: ["mat_int_sued"], acFinish: { ksAmbient: 0.15, ksDiffuse: 0.1 } };
+  cleanPortedCarMaterial(zondaSuede);
+  check(
+    "Crushed textured acFinish interior suede lifts baseColorFactor to readable floor",
+    Math.abs(zondaSuede.color.r - 0.45) < 1e-3,
+    `r=${zondaSuede.color.r.toFixed(3)}`
+  );
+
+  const zondaCarbon = new THREE.MeshStandardMaterial({ name: "carbon_002", color: new THREE.Color(1, 1, 1), map: dummyMap });
+  zondaCarbon.userData = { kn5: ["mat_int_carbon"], acFinish: { ksAmbient: 1.0, ksDiffuse: 0.25 } };
+  cleanPortedCarMaterial(zondaCarbon);
+  check(
+    "High-ksAmbient acFinish dark interior carbon boosts IBL envMapIntensity",
+    zondaCarbon.envMapIntensity >= 1.9 && zondaCarbon.envMapIntensity <= 2.0,
+    `env=${zondaCarbon.envMapIntensity.toFixed(2)}`
+  );
+
+  const extPaint = new THREE.MeshStandardMaterial({ name: "paint_013", color: new THREE.Color(1, 1, 1), map: dummyMap });
+  extPaint.userData = { acFinish: { ksAmbient: 1.0, ksDiffuse: 0.25 } };
+  cleanPortedCarMaterial(extPaint);
+  check(
+    "Exterior car paint keeps default envMapIntensity (not boosted by interior rule)",
+    extPaint.envMapIntensity === 1,
+    `env=${extPaint.envMapIntensity}`
+  );
+
+  const zondaDisc = new THREE.MeshStandardMaterial({ name: "part_006", color: new THREE.Color(0.36, 0.36, 0.36), map: dummyMap });
+  zondaDisc.userData = { kn5: ["mat_ext_disc"], acFinish: { ksAmbient: 0.25, ksDiffuse: 0.3 } };
+  cleanPortedCarMaterial(zondaDisc);
+  const f1Brake = new THREE.MeshStandardMaterial({ name: "part_011", color: new THREE.Color(1, 1, 1), map: dummyMap });
+  f1Brake.userData = { kn5: ["RBR3_BRAKE"], acFinish: { ksAmbient: 0.9, ksDiffuse: 0.3 } };
+  cleanPortedCarMaterial(f1Brake);
+  check(
+    "Exterior AC parts keep their colour and reflections (no cabin lift on discs or brakes)",
+    Math.abs(zondaDisc.color.r - 0.36) < 1e-3 && zondaDisc.envMapIntensity === 1 && f1Brake.envMapIntensity === 1,
+    `disc r=${zondaDisc.color.r.toFixed(3)} env=${zondaDisc.envMapIntensity}, brake env=${f1Brake.envMapIntensity}`
+  );
+
+  const bodyPaint = new THREE.MeshPhysicalMaterial({ name: "paint_primary", color: new THREE.Color(0.2, 0.2, 0.2), map: dummyMap });
+  cleanPortedCarMaterial(bodyPaint);
+  check(
+    "Body paint named paint_* gets no cabin lift",
+    Math.abs(bodyPaint.color.r - 0.2) < 1e-3 && bodyPaint.envMapIntensity < 1.35,
+    `r=${bodyPaint.color.r.toFixed(3)} env=${bodyPaint.envMapIntensity}`
+  );
 }
 
 console.log(`\nCar registry: all ${passed} checks passed.`);

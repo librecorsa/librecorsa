@@ -25,6 +25,14 @@ export function revRangeFor(carId: string | undefined): [number, number] {
   if (carId === "mtr-496r") return [8000, 9400];
   // The C12R's dash has a rev bar, not shift lights: up to its 7500 rpm shift point [spec ai.ini GEARS UP]
   if (carId === "zonda-c12r") return [6300, 7500];
+  // The JS P4's steering-wheel LEDs, the first at 6300 rpm, all lit at 6830 [spec digital_instruments.ini]
+  if (carId === "ligier-jsp4") return [6300, 6830];
+  // The R8's wheel and dash LEDs, the first at 8100 rpm, all lit at 9300 [spec digital_instruments.ini]
+  if (carId === "audi-r8-hit") return [8100, 9300];
+  // The Oreca's wheel LEDs, the first at 5900 rpm, all lit at 8700 [spec digital_instruments.ini]
+  if (carId === "oreca-07") return [5900, 8700];
+  // The 680's wheel LEDs, the first at 3100 rpm, all lit at 7600 [spec digital_instruments.ini]
+  if (carId === "vanwall-680") return [3100, 7600];
   // The LC-LMDH's lights come on late, as the 963's do, the first at 89 % of the limiter [963], up to the engine speed
   // its regulated power curve is set on (the lights' last stage) [claim]
   if (carId === "lc-lmdh") return [7350, 8100];
@@ -39,11 +47,31 @@ export function revRangeFor(carId: string | undefined): [number, number] {
   if (carId === "chaparral-2d" || carId === "chaparral-2d-67") return [5600, 6700];
   // The 934 has no shift light: up to its 7200 rpm shift point [spec drivetrain.ini AUTO_SHIFTER UP]
   if (carId === "porsche-934-rsr") return [6000, 7200];
+  // The Copa Montana's five dash LEDs: four green from 4900 rpm, amber at 5800, blinking from 5950 [spec
+  // digital_instruments.ini LED_0–4]
+  if (carId === "copa-montana") return [4900, 5800];
   // The F2007's four wheel LEDs: 17,500, 18,000, 18,500 and 18,700 rpm, under its 18,800 rpm up-shift and 19,000 rpm
   // limiter [spec digital_instruments.ini LED_0–3, drivetrain.ini AUTO_SHIFTER UP]
   if (carId === "f1-2007") return [17_500, 18_700];
+  // The LC-GT3's lights from 6400 rpm, where its regulated power plateau starts, all lit at its 7800 rpm up-shift
+  // under the 8000 rpm limiter [design]
+  if (carId === "lc-gt3") return [6400, 7800];
   // The M6's eight wheel LEDs: green from 4900 rpm, 200 rpm apart, blinking from 6500 [spec extension LED_RPM_0–7]
   if (carId === "bmw-m6-gt3") return [4900, 6500];
+  // The MX-5's data has no shift lights: up to its 7250 rpm up-shift [spec drivetrain.ini AUTO_SHIFTER UP], from 1000 below [est]
+  if (carId === "mx5-gt4") return [6250, 7250];
+  // The Vantage GTE's wheel LEDs, the first at 6700 rpm, all eight lit at 7450, flashing from 7500 [spec digital_instruments.ini]
+  if (carId === "aston-vantage-gte") return [6700, 7450];
+  // The RSR's shift lights run from 6500 rpm to its limiter light at 8600 [spec digital_instruments.ini]
+  if (carId === "porsche-911-rsr") return [6500, 8600];
+  // The 488's six wheel LEDs, the first at 5250 rpm, all lit at its 6500 rpm up-shift [spec digital_instruments.ini
+  // LED_0–5, drivetrain.ini AUTO_SHIFTER UP]
+  if (carId === "ferrari-488-gte") return [5250, 6500];
+  // The GT-R's six wheel LEDs: green from 5000 rpm, red from 6500, the last at 7500, past its 7250 rpm limiter, so it
+  // shows full at 7000 [spec digital_instruments.ini LED_0–5]
+  if (carId === "nissan-gtr-gt1") return [5000, 7000];
+  // The CAT04 has no shift light: up to its 11 600 rpm shift point [spec drivetrain.ini AUTO_SHIFTER UP]
+  if (carId === "cat04") return [10_000, 11_600];
   // A kart has no shift light and one gear: the lights climb to just under its 16 000 rpm limiter [est]
   if (carId === "ka100") return [12_500, 15_800];
   // The GT3 up to its 7250 rpm up-shift under the endurance trim's 7450 rpm limiter

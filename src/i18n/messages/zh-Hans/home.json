@@ -128,8 +128,8 @@
       "addModText": "制作了车辆或赛道模组，想在 LibreCorsa 中登场吗？欢迎附上链接寄信给我：<mail>{email}</mail>。每位模组作者都会在游戏内署名致谢。",
       "modders": "模组作者群",
       "moddersText": "这些赛道和车辆都是他们的作品。制作群中写明了每一项的收录方式：经作者许可、依照其发布时附带的许可证，或未注明许可证。如果你喜欢某个作品，可以直接向它的作者致谢。",
-      "contributors": "程序码贡献者",
-      "contributorsText": "他们的程序码已成为游戏的一部分，谢谢他们。",
+      "contributors": "代码贡献者",
+      "contributorsText": "他们的代码已成为游戏的一部分，谢谢他们。",
       "links": {
         "download": "下载应用程序",
         "press": "所有媒体报导与素材包",
@@ -221,7 +221,7 @@
     "detailSized": "{detail}，{size}",
     "installCommand": "{platform} 安装指令",
     "allReleases": "GitHub 所有发行版本",
-    "signingPolicy": "程序码签章政策",
+    "signingPolicy": "代码签名政策",
     "appGuide": "应用程序指南"
   }
 }

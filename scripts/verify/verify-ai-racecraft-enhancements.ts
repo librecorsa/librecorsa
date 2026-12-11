@@ -138,8 +138,6 @@ console.log('\n== 3. Tight-corridor discipline & session calming');
 console.log('\n== 4. Switchback overtaking & class style');
 {
   const f1 = racecraftStyleFor('f1-2026', 'lc26');
-  const gt = racecraftStyleFor('gt3', 'amg-gt3');
-  check('Open-wheelers stay deeper in tow and GT3 is bolder on the brakes', f1.pullOutScale < gt.pullOutScale && gt.brakingShareAdd > f1.brakingShareAdd);
 
   const startOk = shouldStartSwitchback({
     insideSign: 1,

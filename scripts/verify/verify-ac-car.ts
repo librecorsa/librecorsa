@@ -1306,15 +1306,33 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
   // ---------------------------------------------------------------------------------------------------------------------
   console.log("\n== Real cars' data onto their own models (REALISM_REF)");
   {
-    // What the patch takes from a car's own data must be what the parity-checked config took from it
+    // What the patch takes from a car's own data must be what the parity-checked config took from it, but for the values
+    // its config notes it departs from (the third)
     const own: [string, VehicleModelId, string[]][] = [
       ['pddw_bmw_procar_m1', 'bmw-m1-procar', []],
       ['pfa_vw_scirocco_53b', 'vw-scirocco-gtx', []],
       ['pfa_porsche_934t_rsr_rr', 'porsche-934-rsr', []],
       ['bm_bmw_m6_gt3', 'bmw-m6-gt3', []],
       ['mt_mtr_496r', 'mtr-496r', []],
-      ['exzzeria_pagani_zonda_c12r', 'zonda-c12r', []],
+      // Their yaw inertia from the car's own outer box (the configs' notes): the data's box is too small for it
+      ['exzzeria_pagani_zonda_c12r', 'zonda-c12r', ['config.chassis.inertia.yaw']],
+      ['ib13_ligier_jsp4', 'ligier-jsp4', ['config.chassis.inertia.yaw']],
+      ['audi_r8_hit', 'audi-r8-hit', []],
+      ['yzd_oreca_07_2022', 'oreca-07', []],
+      ['yzd_vanwall_vandervell_680', 'vanwall-680', []],
+      ['Yzd_Aston_Martin_V8_Vantage_GTE', 'aston-vantage-gte', []],
+      ['yzd_porsche_911_rsr_gte_2018', 'porsche-911-rsr', []],
+      ['yzd_ferrari_488_gte_evo', 'ferrari-488-gte', []],
+      ['Yzd_Nissan_GTR_R35_GT1', 'nissan-gtr-gt1', []],
+      // Its yaw inertia from the outer box (the data's box gave a dynamic index of 0.48), and the static ride from its
+      // progressive springs, which the patch reads as a rocker's rising leverage: the CG 6 mm higher, the front droop
+      // 9 mm shorter
+      ['ib13_copa_montana', 'copa-montana', ['config.chassis.inertia.yaw', 'config.chassis.cgHeight', 'config.suspensions.front.droopTravel']],
       ['cim_2007_ferrari', 'f1-2007', []],
+      // The data's progressive springs, which the patch reads as linear on a plain double wishbone (it reads them on a
+      // COSMIC suspension alone): the config's wheel rates, the static ride they set, and so its CG height and front
+      // droop, follow them
+      ['etseibmotorsport_cat04', 'cat04', ['config.chassis.cgHeight', 'config.suspensions.front.springs.wheel_rate', 'config.suspensions.rear.springs.wheel_rate', 'config.suspensions.front.droopTravel']],
     ];
     const PATHS = [
       'config.chassis.totalMassKg', 'config.chassis.wheelbase', 'config.chassis.frontWeightFraction', 'config.chassis.trackWidthFront',
@@ -1323,7 +1341,7 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
       'config.engine.inertia', 'config.suspensions.front.springs.wheel_rate', 'config.suspensions.rear.springs.wheel_rate',
       'config.suspensions.front.arb', 'config.suspensions.rear.arb', 'config.suspensions.front.droopTravel', 'config.brakes.maxTorqueNm',
     ];
-    for (const [folder, model] of own) {
+    for (const [folder, model, departs] of own) {
       const dir = modDir(folder);
       if (!existsSync(dir)) {
         console.log(`SKIP  ${folder}: its data isn't on this machine`);
@@ -1331,14 +1349,18 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
       }
       const p = acPhysicsPatch(dir, { base: model });
       const base = VEHICLE_MODELS[model].simProfile!;
-      const off = PATHS.filter((path) => !near(valueAt(p.file.profile, path), valueAt(base, path) as number, 2e-3));
+      const off = PATHS.filter((path) => !departs.includes(path) && !near(valueAt(p.file.profile, path), valueAt(base, path) as number, 2e-3));
       // The patch writes the ratios to 5 places; a config may keep the data's 6
       const patched = valueAt(p.file.profile, 'config.gearbox.ratios') as number[];
       const ratios = patched.length === base.config.gearbox.ratios.length && patched.every((r, i) => Math.abs(r - base.config.gearbox.ratios[i]) < 1e-5);
       // At the data's own points, where both curves are exact (a config may add points between them)
       const curve = p.profile.config.engine.powerCurve.filter(([rpm]) => rpm > 0 && rpm <= base.config.gearbox.gears.redline_rpm);
-      const worst = Math.max(...curve.map(([rpm, kw]) => Math.abs(kw / lutAt(base.config.engine.powerCurve, rpm) - 1)));
-      check(`${model} from its own data: ${PATHS.length} values, the gears and the power curve as its config's`, !off.length && ratios && worst < 5e-3, off.map((path) => `${path} ${valueAt(p.file.profile, path)} vs ${valueAt(base, path)}`).join('; ') + ` power ±${(worst * 100).toFixed(2)} %`);
+      // (A point with no power in both, as the CAT04's at 500 rpm, is a match)
+      const worst = Math.max(...curve.map(([rpm, kw]) => {
+        const want = lutAt(base.config.engine.powerCurve, rpm);
+        return want === 0 ? (kw === 0 ? 0 : Infinity) : Math.abs(kw / want - 1);
+      }));
+      check(`${model} from its own data: ${PATHS.length - departs.length} values, the gears and the power curve as its config's`, !off.length && ratios && worst < 5e-3, off.map((path) => `${path} ${valueAt(p.file.profile, path)} vs ${valueAt(base, path)}`).join('; ') + ` power ±${(worst * 100).toFixed(2)} %`);
     }
   }
 

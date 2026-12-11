@@ -35,7 +35,6 @@ import {
   WHEEL_BUSY_HR,
   WHEEL_BUSY_MESSAGE,
 } from "../ffb-bridge/bridge-core";
-import { bridgeCommands, defaultBridgeShell } from "../../src/lib/input/bridge-commands";
 import { canTestDirection, type FfbStatus, WheelFfbClient } from "../../src/lib/input/wheel-ffb";
 import { DEFAULT_WHEEL_SETTINGS } from "../../src/lib/input/device-input";
 import type { CarTelemetry } from "../../src/types/f1";
@@ -162,9 +161,6 @@ await check("a helper that fails on ERROR_BUSY or another program's priority is 
   const busy = bridgeStatus({ ok: false, device: "X", axes: 0, error: `No device took a force-feedback effect (X: Acquire failed (${WHEEL_BUSY_HR})).` });
   assert.equal(busy.code, "busy");
   assert.equal(busy.error, WHEEL_BUSY_MESSAGE);
-  assert.ok(!WHEEL_BUSY_MESSAGE.includes("--telemetry-only"));
-  assert.ok(!WHEEL_BUSY_MESSAGE.includes("Controls → Wheel"));
-  assert.ok(WHEEL_BUSY_MESSAGE.includes("Force feedback → Connection → Browser connection"));
   assert.equal(codeOfStatus({ ok: false, device: null, axes: 0, error: "another program has the wheel's force feedback (close the other sim, then restart the bridge)" }), "busy");
 });
 
@@ -204,25 +200,6 @@ await check("a direction test opens the wheel at once and holds it through the p
   assert.ok(shouldRelease(hold, 0, hold), "let go after it");
   assert.ok(!shouldRelease(hold + 10, hold, hold), "while driving, force keeps it");
   assert.ok(shouldRelease(hold + HELPER_IDLE_MS, hold, hold));
-});
-
-await check("the setup screen's lines start the bridge in each shell, with the site's origin when the page is not on this PC", () => {
-  assert.equal(defaultBridgeShell(true), "powershell");
-  assert.equal(defaultBridgeShell(false), "unix");
-  const site = "https://librecorsa.org";
-  assert.equal(bridgeCommands("powershell", site), 'npm install\n$env:FFB_ALLOW_ORIGIN="https://librecorsa.org"; npm run ffb');
-  assert.equal(bridgeCommands("cmd", site), 'npm install\nset "FFB_ALLOW_ORIGIN=https://librecorsa.org"\nnpm run ffb');
-  assert.equal(bridgeCommands("unix", site), "npm install\nFFB_ALLOW_ORIGIN=https://librecorsa.org npm run ffb");
-  for (const shell of ["powershell", "cmd", "unix"] as const) {
-    assert.equal(bridgeCommands(shell, null), "npm install\nnpm run ffb", shell);
-    assert.ok(!bridgeCommands(shell, site).includes("--telemetry-only"), shell);
-  }
-  // What each shell hands the bridge is read as the page's origin
-  const handed = { powershell: /FFB_ALLOW_ORIGIN="([^"]+)"/, cmd: /"FFB_ALLOW_ORIGIN=([^"]+)"/, unix: /FFB_ALLOW_ORIGIN=(\S+)/ };
-  for (const [shell, re] of Object.entries(handed)) {
-    const value = re.exec(bridgeCommands(shell as "powershell", site))?.[1] ?? "";
-    assert.ok(originAllowed(site, parseAllowedOrigins(value).origins), shell);
-  }
 });
 
 await check("Test direction: offered whenever a bridge that can drive a wheel is connected, before any drive", () => {

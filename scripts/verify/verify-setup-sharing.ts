@@ -100,7 +100,7 @@ check("parseSharedSetup clamps extreme out-of-range numbers to the car's setup s
   assert.equal(extreme.chassis?.frontWingClicks, CHASSIS_LIMITS.frontWingClicks.max);
   assert.equal(extreme.chassis?.rearWingClicks, CHASSIS_LIMITS.rearWingClicks.min);
   assert.equal(extreme.chassis?.springFrontPct, CHASSIS_LIMITS.springFrontPct.max);
-  assert.equal(extreme.chassis?.rideHeightFrontMm, -8, "lc26 front ride height clamped to F1 sheet floor (-8 mm)");
+  assert.equal(extreme.chassis?.rideHeightFrontMm, -5, "lc26 front ride height clamped to its sheet floor (-5 mm)");
   assert.equal(extreme.tyre?.coldPressurePsi.fl, 50);
   assert.equal(extreme.tyre?.coldPressurePsi.fr, 10);
   assert.equal(extreme.tyre?.camberDeg.front, -8);
@@ -224,6 +224,18 @@ check("Hardening: preserves receiver fuel/tyres, drops diff dials a GT3 has no c
   );
   assert.equal(resolved.chassis.fuelDeltaKg, 12, "receiver fuel load preserved instead of overwritten to -25 kg");
   assert.deepEqual(resolved.tyre, myTyres, "receiver current tyres kept when shared setup omits tyres");
+});
+
+check("The LC26's garage lowers its ride heights 5 mm at most (its plank's wear); the other formula cars keep 8 and 10", () => {
+  const lc26 = clampChassisToCarSheet("lc26", { ...DEFAULT_CHASSIS_SETUP, rideHeightFrontMm: -15, rideHeightRearMm: -15 });
+  assert.equal(lc26.rideHeightFrontMm, -5, "LC26 front stops 5 mm below its baseline");
+  assert.equal(lc26.rideHeightRearMm, -5, "LC26 rear stops 5 mm below its baseline");
+  const raised = clampChassisToCarSheet("lc26", { ...DEFAULT_CHASSIS_SETUP, rideHeightFrontMm: 10, rideHeightRearMm: 15 });
+  assert.equal(raised.rideHeightFrontMm, 10, "LC26 front still rises 10 mm");
+  assert.equal(raised.rideHeightRearMm, 15, "LC26 rear still rises 15 mm");
+  const lc25 = clampChassisToCarSheet("lc25", { ...DEFAULT_CHASSIS_SETUP, rideHeightFrontMm: -15, rideHeightRearMm: -15 });
+  assert.equal(lc25.rideHeightFrontMm, -8, "LC25 front keeps 8 mm");
+  assert.equal(lc25.rideHeightRearMm, -10, "LC25 rear keeps 10 mm");
 });
 
 console.log(`\n${passed} setup-sharing checks passed.`);

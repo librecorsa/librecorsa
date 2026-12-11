@@ -54,9 +54,9 @@
   },
   "raceRules": {
     "auto": "自动",
-    "openWheel": "方程序规则",
+    "openWheel": "方程式规则",
     "endurance": "耐力赛规则",
-    "autoHint": "单座方程序赛车采方程序规则，其余车辆采耐力赛规则",
+    "autoHint": "单座方程式赛车采方程式规则，其余车辆采耐力赛规则",
     "openWheelHint": "依违规次数计算赛道边界：4 次加罚 +5 s、8 次 +10 s、12 次取消资格",
     "enduranceHint": "依加权计分计算赛道边界：5 分加罚 +5 s、10 分 +10 s、15 分取消资格",
     "trackLimitsOn": "开启",
@@ -177,7 +177,8 @@
       "notFaster": "没有比你的最佳单圈更快",
       "refused": "在线圈速榜拒绝了这一圈",
       "trialLimits": "这一圈超出了赛道边界",
-      "trialWall": "这一圈因撞墙而被删除",
+      "trialWall": "这一圈因碰触护栏而被删除",
+      "wallHit": "这一圈猛烈撞墙，因此不会计入在线圈速榜",
       "trialAutopilot": "这一圈有一部分由自动驾驶完成"
     }
   },
@@ -273,15 +274,21 @@
     "other": "其他"
   },
   "carClass": {
-    "f1": "方程序开轮赛车",
+    "f1": "方程式开轮赛车",
     "f1Detail": "单座赛车 · DRS／主动空力",
     "gt3Detail": "封闭轮赛车 · ABS／TC",
+    "hypercar": "Hypercar",
+    "hypercarDetail": "耐力赛最高组别 · 高下压力 · TC",
     "proto": "原型赛车",
     "protoDetail": "封闭轮赛车 · 高下压力 · TC",
+    "stock": "Stock Car 赛车",
+    "stockDetail": "管架车身 · V8 · 光头胎",
     "classic": "经典 GT 与房车",
     "classicDetail": "运动原型车、Group 4、Group A 与 JGTC · 1966–1998",
     "road": "市售车",
-    "roadDetail": "合法上路 · 街道胎"
+    "roadDetail": "合法上路 · 街道胎",
+    "fs": "大学生方程式",
+    "fsDetail": "学生自制单座赛车 · 摩托车发动机"
   },
   "circuitQuality": {
     "originalBadge": "原创",
@@ -344,6 +351,7 @@
     "throttleHalf": "半油门（按住）",
     "brakeHalf": "半刹车（按住）",
     "clutch": "离合器（按住）",
+    "handbrake": "手刹（按住）",
     "replay": "即时重播",
     "mfdPage": "下一个 MFD 页面",
     "mfd": "开启／关闭 MFD",
@@ -354,6 +362,8 @@
     "headlightFlash": "闪烁头灯（按住）",
     "pitLimiter": "维修区限速器",
     "tearOff": "撕下护目镜保护膜",
+    "extraA": "附加开关 A",
+    "extraB": "附加开关 B",
     "driveMode": "下一个驾驶模式（混动 / 电动）",
     "mpsPresetCycle": "下一个实时调校 MPS 预设",
     "mpsPreset1": "MPS 预设 1（排位赛）",
@@ -365,6 +375,7 @@
     "shiftUp": "升档",
     "shiftDown": "降档",
     "neutral": "空档",
+    "handbrake": "手刹（按住）",
     "boost": "加速助推",
     "overtake": "超车",
     "aero": "主动空力 X／Z",
@@ -387,6 +398,8 @@
     "headlightFlash": "闪烁头灯（按住）",
     "pitLimiter": "维修区限速器",
     "tearOff": "撕下护目镜保护膜",
+    "extraA": "附加开关 A",
+    "extraB": "附加开关 B",
     "driveMode": "下一个驾驶模式（混动 / 电动）",
     "mpsPresetCycle": "下一个实时调校 MPS 预设",
     "mpsPreset1": "MPS 预设 1（排位赛）",
@@ -410,7 +423,7 @@
   "padLayouts": {
     "gt": "GT 风格",
     "gtClassic": "GT 经典",
-    "f1": "方程序风格",
+    "f1": "方程式风格",
     "forza": "Forza 风格",
     "bumper": "肩键换档"
   },
@@ -573,7 +586,19 @@
     "engineMapRace": "2 · 正赛",
     "engineMapSmooth": "3 · 平顺",
     "engineMapLean": "4 · 稀薄燃烧",
-    "engineMapSave": "5 · 省油"
+    "engineMapSave": "5 · 省油",
+    "frontCaster": "前主销后倾角",
+    "frontSplitter": "前分流器",
+    "diffMidCorner": "弯中差速器",
+    "diffPower": "加速差速锁止",
+    "diffCoast": "减速差速锁止",
+    "finalDrive": "主减速比",
+    "rearSprocket": "后链轮齿数",
+    "turboBoost": "涡轮增压值",
+    "awdCentreLock": "四驱扭矩分配",
+    "frontTorsionBar": "前扭力杆",
+    "frontTrackWidth": "前轮距",
+    "rearTrackWidth": "后轮距"
   },
   "setupGroups": {
     "fuel": "燃油",
@@ -599,7 +624,13 @@
     "dampersShort": "避震",
     "brakesShort": "刹车",
     "tyresShort": "轮胎",
-    "aeroShort": "空力"
+    "aeroShort": "空力",
+    "chassis": "底盘",
+    "chassisShort": "底盘",
+    "drivetrain": "传动系统",
+    "drivetrainShort": "传动",
+    "brakesAero": "制动与空气动力",
+    "brakesAeroShort": "制动"
   },
   "setupFx": {
     "frontWing": {
@@ -781,6 +812,50 @@
     "fuel": {
       "more": "单段续航更长，车身较重且较慢",
       "less": "车身更轻更快，单段续航较短"
+    },
+    "casterFront": {
+      "more": "回正力更强，转向外倾与顶升更明显",
+      "less": "转向更轻，入弯更平顺"
+    },
+    "diffMid": {
+      "more": "弯中更稳定，转向更保守",
+      "less": "弯心旋转更积极"
+    },
+    "diffPower": {
+      "more": "加速锁止更强，可能推头或甩尾",
+      "less": "出弯更平顺，内侧车轮易打滑"
+    },
+    "diffCoast": {
+      "more": "制动与收油更稳，入弯阻力增大",
+      "less": "入弯更犀利，车尾更活跃"
+    },
+    "finalDrive": {
+      "more": "齿比更密：加速更快，极速更低",
+      "less": "齿比更疏：极速更高，起步偏慢"
+    },
+    "rearSprocket": {
+      "more": "齿数更多：出弯更快，更早触及断油",
+      "less": "齿数更少：极速更高，低扭偏弱"
+    },
+    "turboBoost": {
+      "more": "增压与马力更高，涡轮爆发更猛",
+      "less": "增压更低，动力输出更线性"
+    },
+    "awdCentreLock": {
+      "more": "给油时前轴扭矩更多，直线牵引强",
+      "less": "更偏后驱特性，出弯旋转更自由"
+    },
+    "frontTorsionBar": {
+      "more": "车架更硬：内侧后轮抬起更快，入弯犀利",
+      "less": "车架更柔，高抓地赛道更安定"
+    },
+    "frontTrackWidth": {
+      "more": "前轮距更宽：顶升与入弯咬地更强",
+      "less": "前轮距更窄：入弯更平顺柔和"
+    },
+    "rearTrackWidth": {
+      "more": "后轮距更宽：释放内侧后轮，更易旋转",
+      "less": "后轮距更窄：后轮抓地与出弯牵引更强"
     }
   },
   "padFeel": {
@@ -821,13 +896,12 @@
     "secondsGained": "省下 {seconds} s",
     "lapDeleted": "单圈已取消",
     "wallDeleted": "擦墙 · 单圈已取消",
-    "rodeWallBeforeLine": "冲线前贴墙行驶",
+    "touchedBarrierBeforeLine": "冲线前碰触护栏",
     "limitsDeleted": "超出赛道边界 · 单圈已取消",
     "offBeforeLine": "冲线前驶离赛道",
     "nextLapToo": "下一圈亦无效",
     "offTrack": "驶离赛道",
     "touchedBarrier": "碰触护栏",
-    "rodeWall": "贴墙行驶",
     "positionHandedBack": "已归还名次",
     "advantageGivenBack": "已归还优势",
     "noFurtherAction": "不予处分",
@@ -837,8 +911,8 @@
     "limitsGained": "赛道边界 · 省下 {seconds} s",
     "limitsCutMetres": "赛道边界 · 切弯 {metres} m",
     "limitsMajorCut": "赛道边界 · 严重切弯",
-    "why": "{reason, select, illegal_overtake {违规超车 · 未归还名次} corner_cut {切弯抄捷径} not_lifted {未收油减速} other {获得时间优势}}",
-    "limitsWhy": "赛道边界 · {reason, select, illegal_overtake {违规超车 · 未归还名次} corner_cut {切弯抄捷径} not_lifted {未收油减速} other {获得时间优势}}",
+    "why": "{reason, select, illegal_overtake {违规超车 · 未归还名次} corner_cut {切弯抄捷径} not_lifted {未收油减速} wall_contact {碰触护栏 · 单圈已取消} other {获得时间优势}}",
+    "limitsWhy": "赛道边界 · {reason, select, illegal_overtake {违规超车 · 未归还名次} corner_cut {切弯抄捷径} not_lifted {未收油减速} wall_contact {碰触护栏} other {获得时间优势}}",
     "warningCount": "赛道边界 · 警告 {count}/{max}",
     "points": "{points} 分",
     "strikes": "{count, plural, other {# 次违规}}",
@@ -872,6 +946,13 @@
     "reasonContact": "屡次发生碰撞",
     "ghosted": "进入幽灵模式 {seconds} 秒",
     "ghostedDetail": "在此期间你会穿透其他车辆",
+    "ghostedForRace": "本场剩余时间进入幽灵模式",
+    "ghostedRace": "本场比赛为幽灵模式",
+    "probationDetail": "新车手的前 {races} 场在线比赛为幽灵模式",
+    "safetyGhostDetail": "安全评分过低：干净的比赛能让它回升",
+    "openingLapGhost": "第 1 圈：无碰撞",
+    "openingLapGhostDetail": "第 2 圈开始前车辆会互相穿透",
+    "openingLapGhostDetailKm": "前 {km} 公里车辆会互相穿透",
     "disqualified": "已取消资格",
     "carDisqualified": "{car} 已取消资格",
     "reasonIncidentLimit": "碰撞次数过多",
@@ -889,7 +970,49 @@
     "reasonWeaving": "变换路线超过一次",
     "blueFlagWarning": "蓝旗警告",
     "letThrough": "让 {car} 通过",
-    "reasonBlueFlag": "无视蓝旗"
+    "reasonBlueFlag": "无视蓝旗",
+    "reasonRaceDirector": "赛事总监裁定",
+    "reasonFcy": "全场黄旗期间超速",
+    "reasonVsc": "虚拟安全车期间车速过快",
+    "reasonRedFlag": "红旗期间超速",
+    "reasonNeutralPass": "全场黄旗或安全车期间超车",
+    "reasonUnserved": "未在时限内执行处罚",
+    "carWarning": "{car} · 警告",
+    "yourDriveThrough": "通过维修区处罚",
+    "carDriveThrough": "{car} · 通过维修区处罚",
+    "yourStopGo": "停站处罚 {seconds} 秒",
+    "carStopGo": "{car} · 停站 {seconds} 秒",
+    "serveWithin": "请在 {laps} 圈内于维修区通道执行",
+    "penaltyServed": "处罚已执行",
+    "carPenaltyServed": "{car} · 处罚已执行",
+    "penaltyRescinded": "处罚已撤销",
+    "carPenaltyRescinded": "{car} · 处罚已撤销",
+    "directorMessage": "赛事总监",
+    "directorMessageTo": "赛事总监致 {car}",
+    "carSentToPits": "{car} 已送回维修区",
+    "rejoined": "已回到比赛",
+    "rejoinedDetail": "从你的维修区车位，第 {lap} 圈",
+    "noRejoin": "你的赛车已退出本场比赛",
+    "noRejoinDetail": "改为观战"
+  },
+  "raceFlags": {
+    "fcy": "全场黄旗",
+    "fcyDetail": "减速至 {kmh} km/h · 禁止超车",
+    "vsc": "虚拟安全车",
+    "vscDetail": "保持时间差为正 · 禁止超车",
+    "red": "红旗",
+    "redDetail": "比赛中止 · 减速并返回维修区通道",
+    "chequered": "方格旗",
+    "chequeredDetail": "比赛于第 {laps} 圈后结束",
+    "green": "绿旗",
+    "fcyEnding": "全场黄旗即将结束",
+    "vscEnding": "虚拟安全车即将结束",
+    "redEnding": "比赛即将恢复",
+    "greenIn": "{seconds} 秒后绿旗",
+    "fcySpeeding": "全场黄旗期间超速",
+    "vscDelta": "虚拟安全车时间差",
+    "redSpeeding": "红旗期间超速",
+    "passNotGivenBack": "未归还名次给 {car}"
   },
   "connection": {
     "raceClosed": "该场赛事即将开始，你可以参加下一场。",
@@ -928,10 +1051,14 @@
     "racesOff": "排程赛事目前暂停举办。",
     "raceLost": "与赛事的连接已中断。",
     "ready": "已就绪。此浏览器中的其他分页会自动配对；其他设备请以房间代码加入。",
-    "kickedByHost": "房主已将你移出房间。"
+    "kickedByHost": "房主已将你移出房间。",
+    "passwordUnsupported": "房间密码需要通过游戏的安全（https）地址使用。请从该地址打开游戏，或不设密码游玩。",
+    "passwordNeedsServer": "房间密码需要房间服务器，但服务器目前不可用。请稍后再试，或不设密码游玩。",
+    "roomPasswordNeeded": "房间 {code} 设有密码。请输入密码后按「加入」。",
+    "roomPasswordWrong": "房间 {code} 的密码不正确。"
   },
   "downloads": {
-    "windowsZipNote": "解压缩至任何可写入的位置（请勿放在 Program Files），并执行 LibreCorsa 文件夹内的 LibreCorsa.exe。在通过 SignPath Foundation 申请的程序码签章核准前，SmartScreen 可能会跳出警告：请点选「其他信息」，再按「仍要执行」。",
+    "windowsZipNote": "解压缩至任何可写入的位置（请勿放在 Program Files），并执行 LibreCorsa 文件夹内的 LibreCorsa.exe。在通过 SignPath Foundation 申请的代码签名核准前，SmartScreen 可能会跳出警告：请点选「其他信息」，再按「仍要执行」。",
     "windowsZipLabel": "下载 .zip",
     "windowsZipDetail": "Windows x64",
     "macosDmgNote": "打开 .dmg 并将 LibreCorsa 拖到“应用程序”。它已通过 Apple 公证，macOS 会像打开其他应用一样直接打开它。",
@@ -981,7 +1108,8 @@
     "blocked": "此浏览器封锁了储存权限"
   },
   "simulator": {
-    "formulaTeamCars": "方程序车队赛车",
+    "formulaTeamCars": "方程式车队赛车",
+    "unnamedModCar": "{car}（模组车辆）",
     "lapNoLongerSaved": "此单圈已不再储存于本机",
     "nameNotChanged": "无法变更名称",
     "madeUpNameTaken": "{taken} 已属于另一位车手，因此你的圈速现在会以 {name} 上传。你可以随时在设置中更改。",
@@ -1043,6 +1171,8 @@
     "weakGpu": "已根据这张显卡将画质设为「低」并开启自动画质，可在设置中更改。",
     "loadFailedStaying": "赛道加载失败，维持在 {circuit}。",
     "loadFailedDefault": "赛道加载失败，已加载默认赛道 {circuit}。",
+    "loadCrashedDefault": "{failed} 未能完成加载，已改用 {circuit}。",
+    "loadCrashedLow": "上次加载意外中断，画质已设为「低」。",
     "noCircuitsTitle": "此副本中没有赛道",
     "noCircuits": "游戏的赛道托管在 librecorsa.org 上，此副本不包含它们。请在网站上游玩。",
     "playOnSite": "在 librecorsa.org 上游玩",

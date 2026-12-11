@@ -19,6 +19,7 @@ import (
 //	POST /__launcher/update/restart   put the downloaded update in place and start it, keeping the game's window
 //	GET  /__launcher/steam            whether Steam is there, and LibreCorsa in its library (steam.go)
 //	POST /__launcher/steam            add LibreCorsa to Steam, or bring its entry and art up to date
+//	…/data-folder                     where the launcher keeps its data, and moving it (dataapi.go)
 //
 // The alive call alone doesn't need the session: any window of the game keeps the launcher running, even one opened
 // by typing the address (it still needs the header, the Origin and a same-origin fetch, so no other site can).
@@ -38,6 +39,9 @@ var appMethods = map[string]string{
 	updatePath:     "GET",
 	restartPath:    "POST",
 	steamPath:      "GET, POST",
+	dataFolderPath: "GET, POST",
+	dataPickPath:   "POST",
+	dataCheckPath:  "POST",
 }
 
 // isAppPath reports whether p is one of these paths
@@ -60,6 +64,8 @@ type appAPI struct {
 	steam *steam
 	// addingToSteam: one add at a time
 	addingToSteam sync.Mutex
+	// data is the data folder's API (nil: none, as a server in a test)
+	data *dataFolders
 }
 
 // enableApp turns these paths on (they live beside the import folder's API, so a server without it has none)
@@ -126,6 +132,12 @@ func (a *appAPI) serve(w http.ResponseWriter, r *http.Request, p string) {
 		writeAPI(w, http.StatusAccepted, map[string]any{"restarting": true})
 	case steamPath:
 		a.serveSteam(w, r)
+	case dataFolderPath, dataPickPath, dataCheckPath:
+		if a.data == nil {
+			writeAPIError(w, http.StatusNotFound, "not-found", "not here")
+			return
+		}
+		a.data.serve(w, r, p)
 	}
 }
 

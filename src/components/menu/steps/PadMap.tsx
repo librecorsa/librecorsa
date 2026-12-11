@@ -13,6 +13,7 @@ import {
   type PadAction,
   type PadButtonBindings,
   type PadPedalSources,
+  type PadSteerStick,
 } from "@/lib/input/bindings";
 import { PadGlyph, type PadButtonName } from "@/components/ui/prompts";
 import { tokenColor } from "@/components/ui/token-color";
@@ -49,8 +50,11 @@ const btn = (button: number, fixed?: string): Row => ({
   action: fixed ? () => fixed : bound(button),
 });
 
-/** Each side's rows, top to bottom: a button that is a pedal says so, a stick axis with pedals on it gets its own row */
-const rows = (sources: PadPedalSources): { left: Row[]; right: Row[] } => {
+/**
+ * Each side's rows, top to bottom: a button that is a pedal says so, a stick axis with pedals on it gets its own row,
+ * and the stick that steers says so on its side
+ */
+const rows = (sources: PadPedalSources, steer: PadSteerStick | undefined): { left: Row[]; right: Row[] } => {
   const button = (b: number) => {
     const pedal = pedalOnButton(sources, b);
     return pedal ? btn(b, PAD_PEDAL_LABELS[pedal]) : btn(b);
@@ -82,7 +86,7 @@ const rows = (sources: PadPedalSources): { left: Row[]; right: Row[] } => {
       button(PAD_BRAKE_BUTTON),
       button(4),
       button(8),
-      { key: "lstick", buttons: [], glyph: "ls", action: () => t("setup.padMap.steer") },
+      ...(steer === "right" ? [] : [{ key: "steer", buttons: [], glyph: "ls" as const, action: () => t("setup.padMap.steer") }]),
       ...axisRow(0),
       ...axisRow(1),
       button(10),
@@ -97,6 +101,7 @@ const rows = (sources: PadPedalSources): { left: Row[]; right: Row[] } => {
       button(1),
       button(2),
       button(0),
+      ...(steer === "right" ? [{ key: "steer", buttons: [], glyph: "rs" as const, action: () => t("setup.padMap.steer") }] : []),
       ...axisRow(2),
       ...axisRow(3),
       button(11),
@@ -278,22 +283,25 @@ export const PadMap: React.FC<{
   family: PadFamily;
   bindings: PadButtonBindings;
   pedalSources: PadPedalSources;
+  /** The stick that steers; absent: the left */
+  steerStick?: PadSteerStick;
   pad?: PadState | null;
-}> = ({ family, bindings, pedalSources, pad }) => {
+}> = ({ family, bindings, pedalSources, steerStick, pad }) => {
   const tx = useTranslations("setup.padMap");
   const [picked, setPicked] = useState<string | null>(null);
-  const { left, right } = rows(pedalSources);
+  const { left, right } = rows(pedalSources, steerStick);
   const pressed = (b: number) => Boolean(pad?.buttons[b]?.pressed);
   const pickedButtons = new Set([...left, ...right].find((r) => r.key === picked)?.buttons ?? []);
   const look = (b: number): Look => (pressed(b) ? "pressed" : pickedButtons.has(b) ? "picked" : "rest");
-  const steerMoved = Math.hypot(pad?.axes[0] ?? 0, pad?.axes[1] ?? 0) > 0.2;
+  const steerX = steerStick === "right" ? 2 : 0;
+  const steerMoved = Math.hypot(pad?.axes[steerX] ?? 0, pad?.axes[steerX + 1] ?? 0) > 0.2;
 
   const list = (rows: Row[], className: string) => (
     <ul className={`flex flex-col gap-1 ${className}`}>
       {rows.map((r) => {
         const action = r.action(bindings);
         const lit =
-          r.key === "lstick" ? steerMoved : r.axis !== undefined ? Math.abs(pad?.axes[r.axis] ?? 0) > 0.2 : r.buttons.some(pressed);
+          r.key === "steer" ? steerMoved : r.axis !== undefined ? Math.abs(pad?.axes[r.axis] ?? 0) > 0.2 : r.buttons.some(pressed);
         return (
           <li
             key={r.key}

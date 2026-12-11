@@ -84,7 +84,8 @@ function outlineNow(t: TrackInfo): HudMap | null | undefined {
     if (performance.now() - failed < RETRY_AFTER_MS) return null;
     failedAt.delete(t.id);
   }
-  if (t.id !== ACTIVE_TRACK_ID) return undefined;
+  // One that isn't loaded is fetched from its track data; with none to fetch it can't be drawn
+  if (t.id !== ACTIVE_TRACK_ID) return t.dataUrl ? undefined : null;
   const map = buildHudMap(getTrackData());
   outlines.set(t.id, map);
   return map;

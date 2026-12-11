@@ -2,7 +2,7 @@
 A circuit modelled in Blender → LibreCorsa track (public/tracks/<id>/track_data.json + <id>.glb), without Assetto Corsa.
 
     python -P scripts/tracks/build_blender_track.py <id> --glb path/to/circuit.glb [--settings circuit.json]
-        [--no-glb] [--no-line-opt | --light-lines] [--no-compress] [--max-tex 2048]
+        [--no-glb] [--no-line-opt | --light-lines] [--no-compress] [--max-tex 2048] [--physics-only [--shipped-samples]]
 
 The GLB is Blender's glTF export (File > Export > glTF 2.0, format .glb) with Data > Mesh > Loose Edges on and Draco
 and Meshopt compression off. It needs:
@@ -53,6 +53,9 @@ SURFACE_RE = re.compile(r'^(road|kerb|runoff|gravel|grass|wall|pitlane)(?=$|[._\
 SURFACES = {'road': 'road', 'kerb': 'kerb', 'runoff': 'runoff', 'gravel': 'gravel', 'grass': 'grass', 'wall': 'wall',
             'pitlane': 'pit'}
 HELPERS = ('Track_Centreline', 'Track_Start', 'Track_PitLane')
+# `sideRoadWidths`: the centreline's side distances (1 m apart) over this many times their median over this far (m)
+SIDE_ROAD_RATIO = 1.25
+SIDE_ROAD_SPAN_M = 250
 # No mod folder: the data/ parsers find nothing here and fall back to their defaults
 NO_DIR = os.path.join(os.devnull, 'none')
 DEFAULTS = {'layout': 'Circuit', 'country': '', 'city': '', 'baseAltitudeM': 0, 'pitboxes': 20, 'description': ''}
@@ -188,7 +191,16 @@ def model_sources(cfg, path):
             bt.cut_masks(R, trace, road, {}, 1.0, T_wall)
         ed = cl.edge_distances(R, road, xz0, cl.rights(cl.tangents(xz0)))
         w0 = ed.sum(1)
-        w0[(ed >= 19.0).any(1) | (ed <= 0.5).any(1)] = np.nan
+        bad = (ed >= 19.0).any(1) | (ed <= 0.5).any(1)
+        if cfg.get('sideRoadWidths'):
+            # `sideRoadWidths`: a side road joining the course, or another layout's road beside it, is road in the
+            # mesh too, and the width across it (20 m before Daytona's Turn 6 against 11 m of the course) became the
+            # road's, its edge in the grass. A side further out than SIDE_ROAD_RATIO times its median over
+            # SIDE_ROAD_SPAN_M, plus a metre, is left out, as build_from_sources leaves out its own raster's
+            for a in ed.T:
+                typ = ndimage.median_filter(a, int(SIDE_ROAD_SPAN_M) | 1, mode='wrap')
+                bad |= a > SIDE_ROAD_RATIO * typ + 1.0
+        w0[bad] = np.nan
         if np.isnan(w0).all():
             raise SystemExit('Track_Centreline does not run over the Road meshes')
         w0 = ndimage.median_filter(bt.periodic_interp_nan(w0), 9, mode='wrap')
@@ -208,6 +220,25 @@ def model_sources(cfg, path):
         if np.dot(pit[-1, [0, 2]] - pit[0, [0, 2]], tan) < 0:
             pit = pit[::-1]
         pit_points = pit
+
+    # `edgeLines`: the painted lines that are the lap's edge, by their material (port_ac_track.edge_lines)
+    edge_lines = []
+    if cfg.get('edgeLines'):
+        W = glbio.world_mats(j)
+        for z in cfg['edgeLines']:
+            rx = re.compile(z['material'])
+            pts = []
+            for ni, node in enumerate(j['nodes']):
+                if 'mesh' not in node or ni not in W:
+                    continue
+                for pr in j['meshes'][node['mesh']]['primitives']:
+                    if pr.get('mode', 4) == 4 and 'material' in pr and rx.search(j['materials'][pr['material']].get('name', '')):
+                        v = glbio.acc(j, b, pr['attributes']['POSITION']).astype(float)
+                        pts.append(v @ W[ni][:3, :3].T + W[ni][:3, 3])
+            if not pts:
+                raise SystemExit(f"edgeLines: no mesh with a material matching {z['material']!r}")
+            edge_lines.append({'side': z['side'], 'points': np.concatenate(pts), 'reachM': z.get('reachM')})
+            log(f"  edge line {z['side']}: {sum(len(p) for p in pts)} points of {z['material']!r}")
 
     def write_glb(off, extra, out):
         jj = json.loads(json.dumps(j))
@@ -235,6 +266,7 @@ def model_sources(cfg, path):
         'layout_path': NO_DIR,
         'data_dir': NO_DIR,
         'pit_points': pit_points,
+        'edge_lines': edge_lines,
         'write_glb': write_glb,
     }
 
@@ -291,7 +323,15 @@ def main():
     ap.add_argument('--max-tex', type=int, default=glbwrite.MAX_TEX, help=f'texture size cap in px (default {glbwrite.MAX_TEX}; 4096 for a desktop 4K build)')
     ap.add_argument('--no-register', action='store_true',
                     help="leave the game's circuit list alone: write public/tracks/<id>/circuit.json for a mod package")
+    ap.add_argument('--physics-only', action='store_true',
+                    help="build just the circuit's physics meshes into public/tracks/<id>/<id>.physics.glb, leaving its "
+                         "track data and model alone (scripts/tracks/swap-track-physics.mjs puts them into the model)")
+    ap.add_argument('--shipped-samples', action='store_true',
+                    help="with --physics-only: build the physics on the shipped track data's rows (centreline, "
+                         "profile, widths, kerbs, run-off, walls), where this build no longer finds the same ones")
     args = ap.parse_args()
+    if args.shipped_samples and not args.physics_only:
+        ap.error('--shipped-samples goes with --physics-only: the track data stays as it is')
     glbwrite.MAX_TEX = args.max_tex
     if not re.fullmatch(r'[a-z0-9_]+', args.id):
         raise SystemExit('the id is lower case letters, digits and _ (it names the folder and the URL)')
@@ -303,6 +343,8 @@ def main():
     log(f"\n=== Building {args.id} ({cfg['name']}) from {args.glb} ===")
     src = model_sources(cfg, args.glb)
     data = pat.build_from_sources(args.id, cfg, args, src)
+    if args.physics_only:
+        return
     if args.no_register:
         pat.write_circuit_entry(args.id, cfg, data)
     else:

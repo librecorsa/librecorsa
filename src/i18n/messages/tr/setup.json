@@ -14,6 +14,8 @@
     "controllerDetail": "Direksiyon destekli standart kontrolcü",
     "wheel": "Direksiyon",
     "wheelDetail": "1:1 kalibreli direksiyon ve pedallar",
+    "tiltAuto": "Eğim, otomatik pedallar",
+    "tiltAutoDetail": "Yönlendirmek için eğ. Araç senin yerine hızlanır ve fren yapar",
     "touch": "Dokunmatik",
     "touchDetail": "Ekranda direksiyon ve pedallar",
     "tilt": "Eğim",
@@ -51,12 +53,16 @@
     "descriptionStick": "Sağ analog yukarı: gaz, aşağı: fren. Sol analog: direksiyon",
     "descriptionTriggers": "Sağ tetik: gaz, sol tetik: fren. Sol analog: direksiyon",
     "descriptionCustom": "Sol analog: direksiyon",
+    "descriptionStickRight": "Sol analog yukarı: gaz, aşağı: fren. Sağ analog: direksiyon",
+    "descriptionTriggersRight": "Sağ tetik: gaz, sol tetik: fren. Sağ analog: direksiyon",
+    "descriptionCustomRight": "Sağ analog: direksiyon",
     "noGearUp": "Vites yükselt için tuş atanmamış, bu yüzden manuel vites değiştirilemez. Bir düzen seç veya aşağıdan ata",
     "noGearDown": "Vites düşür için tuş atanmamış, bu yüzden manuel vites değiştirilemez. Bir düzen seç veya aşağıdan ata",
     "noGears": "Vites yükselt ve vites düşür için tuş atanmamış, bu yüzden manuel vites değiştirilemez. Bir düzen seç veya aşağıdan ata",
     "layout": "Tuş düzeni",
     "customLayout": "Özel düzen",
     "layoutStickPedals": "Sağ analog pedallar, vites: {up} / {down}",
+    "layoutLeftStickPedals": "Sol analog pedallar, vites: {up} / {down}",
     "layoutTriggerPedals": "Vites: {up} / {down}, takviye: {boost}",
     "stickClick": "{button} hâlâ {action} işlevini yapıyor: analoğa sert basarsan tetiklenebilir",
     "pedals": "Pedallar",
@@ -64,6 +70,7 @@
     "triggersDetail": "{throttle} gaz, {brake} fren",
     "rightStick": "Sağ analog",
     "rightStickDetail": "Yukarı gaz, aşağı fren; {throttle} ve {brake} serbestçe atanabilir",
+    "leftStick": "Sol analog",
     "pressFor": "{action} için bir tuşa bas",
     "boundAria": "{action}: {button}. Değiştir",
     "unboundAria": "{action}: atanmamış. Değiştir",
@@ -79,6 +86,7 @@
     "remove": "Kaldır",
     "refused": "{button} zaten {pedal, select, throttle {gaz} brake {fren} other {debriyaj}} olarak atanmış. Başka bir tuşa bas",
     "refusedTriggers": "{button} zaten {pedal, select, throttle {gaz} brake {fren} other {debriyaj}} olarak atanmış. Başka bir tuşa bas veya pedalları sağ analoğa al",
+    "refusedTriggersLeft": "{button} zaten {pedal, select, throttle {gaz} brake {fren} other {debriyaj}} olarak atanmış. Başka bir tuşa bas veya pedalları sol analoğa al",
     "capturing": "Bir kontrolcü tuşuna bas. Esc iptal eder; {seconds} s sonra durur",
     "hint": "Bir yuvaya bas, ardından istediğin tuşa bas. Vites yükselt ve vites düşür birlikte boş vitesi seçer.",
     "buttonMap": "Tuş haritası",
@@ -216,6 +224,10 @@
     "recentreHint": "Sürerken dokunmatik yüzey tuşu (yönlendirmeyi duraklatmak için basılı tut)",
     "recentreButton": "Ortala"
   },
+  "phoneTilt": {
+    "title": "Telefon eğimi",
+    "description": "Kontrolcüyle sürerken telefonun hareket sensörü yönlendirir; eğim ayarları dokunmatik kontrollerle aynıdır."
+  },
   "calibration": {
     "steer": {
       "rest": "Direksiyonu düz tut, sonra Devam’a bas.",
@@ -232,6 +244,10 @@
     "clutch": {
       "rest": "Ayağını debriyajdan çek, sonra Devam’a bas.",
       "act": "Debriyaja sonuna kadar bas, sonra bırak."
+    },
+    "handbrake": {
+      "rest": "El frenini bırak, sonra Devam’a bas.",
+      "act": "El frenini sonuna kadar çek, sonra bırak."
     },
     "continue": "Devam",
     "save": "Kaydet",
@@ -285,6 +301,9 @@
     "clutch": "Debriyaj",
     "clutchMeter": "Debriyaj",
     "clutchOptional": "İsteğe bağlı debriyaj pedalı",
+    "handbrake": "El freni",
+    "handbrakeMeter": "El freni",
+    "handbrakeOptional": "Bir eksende isteğe bağlı el freni. El freni tuşu Tuşlar bölümünde atanır",
     "remove": "Kaldır"
   },
   "wheelButtons": {

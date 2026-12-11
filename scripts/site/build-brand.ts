@@ -7,6 +7,9 @@
  *   librecorsa-logo.svg          full lock-up for dark backgrounds, wordmark and tagline as outlines
  *   librecorsa-logo-on-light.svg full lock-up for light backgrounds (LIBRE in void)
  *   librecorsa-logo-mono.svg     full lock-up in one colour
+ *   powered-by-librecorsa.svg    "Powered by LibreCorsa" badge for dark backgrounds, for sites that host a copy
+ *   powered-by-librecorsa-on-light.svg, powered-by-librecorsa-mono.svg
+ *                                the badge for light backgrounds and in one colour
  *   icon-192.png, icon-512.png   "any" app icons: the emblem edge to edge on transparency
  *   icon-maskable-192.png, icon-maskable-512.png
  *                                full-bleed void square, emblem inside the 80 % safe circle
@@ -22,7 +25,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { LOGO_COLORS } from "../../src/components/ui/logo/geometry";
 import { emblemPng, emblemSvg, ico, png } from "./brand/raster";
-import { fullLockup, svgDoc } from "./brand/svg";
+import { fullLockup, poweredByBadge, svgDoc } from "./brand/svg";
 
 const PUBLIC = join(process.cwd(), "public");
 const BRANDING = join(PUBLIC, "branding");
@@ -87,6 +90,22 @@ async function main(): Promise<void> {
       svgDoc(l.inner, {
         viewBox: l.viewBox,
         title: TITLE,
+        color: tone === "mono" ? "#000000" : undefined,
+      }),
+    );
+  }
+
+  for (const [tone, file] of [
+    ["on-dark", "powered-by-librecorsa.svg"],
+    ["on-light", "powered-by-librecorsa-on-light.svg"],
+    ["mono", "powered-by-librecorsa-mono.svg"],
+  ] as const) {
+    const b = poweredByBadge(tone);
+    put(
+      join(BRANDING, file),
+      svgDoc(b.inner, {
+        viewBox: b.viewBox,
+        title: "Powered by LibreCorsa",
         color: tone === "mono" ? "#000000" : undefined,
       }),
     );

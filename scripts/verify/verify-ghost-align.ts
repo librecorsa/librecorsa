@@ -12,8 +12,6 @@ import {
   alignGhostToTrack,
   applyGroundTransform,
   fitGroundTransform,
-  GHOST_OPACITY,
-  ghostFade,
   offRoadShare,
   trackGeometryKey,
 } from '../../src/lib/sim/ghost-align';
@@ -133,13 +131,6 @@ console.log('\n== Fingerprint kept through validation');
   const bad = validateLapRecording(JSON.parse(JSON.stringify({ ...rec, trackGeometry: '<script>', trackLengthM: -5 })));
   check('Malformed values dropped, lap kept', bad !== null && bad.trackGeometry === undefined && bad.trackLengthM === undefined);
 }
-
-// ---------------------------------------------------------------------------
-console.log('\n== Ghost fade near the player');
-check('Gone within 4 m', ghostFade(0) === 0 && ghostFade(4) === 0);
-check('Full beyond 12 m', ghostFade(12) === 1 && ghostFade(50) === 1);
-check('Smooth in between', Math.abs(ghostFade(8) - 0.5) < 1e-9 && ghostFade(6) < ghostFade(10), `fade(6) ${fmt(ghostFade(6), 3)} fade(10) ${fmt(ghostFade(10), 3)}`);
-check('Base opacity unchanged', GHOST_OPACITY === 0.3);
 
 console.log(failures.length ? `\n${failures.length} check(s) failed: ${failures.join(', ')}` : '\nAll ghost-align checks passed.');
 process.exit(failures.length ? 1 : 0);

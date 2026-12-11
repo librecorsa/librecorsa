@@ -14,6 +14,8 @@
     "controllerDetail": "Manette standard avec aide à la direction",
     "wheel": "Volant",
     "wheelDetail": "Volant et pédales calibrés 1:1",
+    "tiltAuto": "Inclinaison, pédales auto",
+    "tiltAutoDetail": "Inclinez pour braquer. La voiture accélère et freine pour vous",
     "touch": "Tactile",
     "touchDetail": "Direction et pédales à l’écran",
     "tilt": "Inclinaison",
@@ -51,12 +53,16 @@
     "descriptionStick": "Stick droit haut accélérateur, bas frein, stick gauche pour braquer",
     "descriptionTriggers": "Gâchette droite accélérateur, gâchette gauche frein, stick gauche pour braquer",
     "descriptionCustom": "Stick gauche pour braquer",
+    "descriptionStickRight": "Stick gauche haut accélérateur, bas frein, stick droit pour braquer",
+    "descriptionTriggersRight": "Gâchette droite accélérateur, gâchette gauche frein, stick droit pour braquer",
+    "descriptionCustomRight": "Stick droit pour braquer",
     "noGearUp": "Rapport supérieur n’a pas de bouton, la boîte manuelle ne peut donc pas passer les rapports. Appuyez sur une disposition, ou assignez-le ci-dessous",
     "noGearDown": "Rapport inférieur n’a pas de bouton, la boîte manuelle ne peut donc pas passer les rapports. Appuyez sur une disposition, ou assignez-le ci-dessous",
     "noGears": "Rapport supérieur et rapport inférieur n’ont pas de bouton, la boîte manuelle ne peut donc pas passer les rapports. Appuyez sur une disposition, ou assignez-les ci-dessous",
     "layout": "Disposition des boutons",
     "customLayout": "Disposition personnalisée",
     "layoutStickPedals": "Pédales sur stick droit, rapports {up} / {down}",
+    "layoutLeftStickPedals": "Pédales sur stick gauche, rapports {up} / {down}",
     "layoutTriggerPedals": "Rapports {up} / {down}, boost {boost}",
     "stickClick": "{button} commande toujours {action} : une forte poussée sur le stick peut l’actionner",
     "pedals": "Pédales",
@@ -64,6 +70,7 @@
     "triggersDetail": "{throttle} accélérateur, {brake} frein",
     "rightStick": "Stick droit",
     "rightStickDetail": "Haut accélérateur, bas frein ; {throttle} et {brake} libres à assigner",
+    "leftStick": "Stick gauche",
     "pressFor": "Appuyez sur un bouton : {action}",
     "boundAria": "{action} : {button}. Modifier",
     "unboundAria": "{action} : non assigné. Modifier",
@@ -79,6 +86,7 @@
     "remove": "Retirer",
     "refused": "{button} est {pedal, select, throttle {l’accélérateur} brake {le frein} other {l’embrayage}}. Appuyez sur un autre bouton",
     "refusedTriggers": "{button} est {pedal, select, throttle {l’accélérateur} brake {le frein} other {l’embrayage}}. Appuyez sur un autre bouton, ou mettez les pédales sur le stick droit",
+    "refusedTriggersLeft": "{button} est {pedal, select, throttle {l’accélérateur} brake {le frein} other {l’embrayage}}. Appuyez sur un autre bouton, ou mettez les pédales sur le stick gauche",
     "capturing": "Appuyez sur un bouton de la manette. Esc annule ; arrêt après {seconds} s",
     "hint": "Appuyez sur un emplacement, puis sur le bouton voulu. Rapport supérieur et rapport inférieur ensemble sélectionnent le point mort.",
     "buttonMap": "Carte des boutons",
@@ -216,6 +224,10 @@
     "recentreHint": "Bouton du pavé tactile en conduisant (maintenir pour suspendre la direction)",
     "recentreButton": "Recentrer"
   },
+  "phoneTilt": {
+    "title": "Inclinaison du téléphone",
+    "description": "Le capteur de mouvement du téléphone dirige pendant que vous conduisez à la manette, avec les mêmes réglages d’inclinaison que les commandes tactiles."
+  },
   "calibration": {
     "steer": {
       "rest": "Maintenez le volant droit devant, puis appuyez sur Continuer.",
@@ -232,6 +244,10 @@
     "clutch": {
       "rest": "Levez le pied de l’embrayage, puis appuyez sur Continuer.",
       "act": "Enfoncez l’embrayage à fond, puis relâchez-le."
+    },
+    "handbrake": {
+      "rest": "Relâchez le frein à main, puis appuyez sur Continuer.",
+      "act": "Tirez le frein à main à fond, puis relâchez-le."
     },
     "continue": "Continuer",
     "save": "Enregistrer",
@@ -285,6 +301,9 @@
     "clutch": "Embrayage",
     "clutchMeter": "Embray.",
     "clutchOptional": "Pédale d’embrayage facultative",
+    "handbrake": "Frein à main",
+    "handbrakeMeter": "Frein à main",
+    "handbrakeOptional": "Frein à main facultatif sur un axe. Un bouton de frein à main s’assigne dans Boutons",
     "remove": "Retirer"
   },
   "wheelButtons": {

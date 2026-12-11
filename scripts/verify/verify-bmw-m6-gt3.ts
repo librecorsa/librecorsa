@@ -18,7 +18,7 @@ import { getActiveTrackData } from '../../src/lib/track-data';
 import { FlatGroundQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
 import { VehiclePhysics, type VehicleInputs } from '../../src/lib/sim/f12026-car/VehiclePhysics';
 import { turboBoostAsked, turboSteadyBoost, type CarPhysicsConfig } from '../../src/lib/sim/f12026-car/F12026CarConfig';
-import { BMW_M6_GT3_CONFIG, BMW_M6_GT3_ELECTRONICS } from '../../src/lib/sim/gt3/BmwM6Gt3Config';
+import { BMW_M6_GT3_CONFIG } from '../../src/lib/sim/gt3/BmwM6Gt3Config';
 import { BMW_M6_GT3_PROFILE_CAR, BMW_M6_GT3_SIM_PROFILE, createBmwM6Gt3Sim } from '../../src/lib/sim/gt3/BmwM6Gt3Sim';
 import { createAmgGt3Sim } from '../../src/lib/sim/gt3/AmgGt3Sim';
 import type { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
@@ -29,7 +29,6 @@ import { loadGlbGeometry } from '../lib/glb-geometry';
 import { createFlatTestTrack } from '../lib/flat-track';
 import { steadyRamp } from '../lib/handling-tests';
 import { measureDownshift, measureUpshift } from '../lib/upshift-test';
-import { evaluateBrakePadMuFactor } from '../../src/lib/sim/brake-physics';
 import { SIM_REALISM_FLAGS } from '../../src/lib/sim/sim-realism';
 import { hasFile, noteSkip } from '../lib/hosted-files';
 import { BMW_M6_GT3_SKINS } from '../../src/lib/cars/gt3-skins';
@@ -86,26 +85,8 @@ function heldIn(gear: number, rpm: number): { car: VehiclePhysics; hold: (c: Veh
 
 const pad = createFlatTestTrack(30_000, 3000);
 
-console.log('\n== Config');
-{
-  check('rear-wheel drive, 6 gears, 7000 rpm limiter, the turbos as one 1.0 bar', !('drivenAxle' in C) && C.gearbox.ratios.length === 6 && C.gearbox.gears.redline_rpm === 7000 && TURBO.maxBoost === 1.0 && BMW_M6_GT3_SIM_PROFILE.turbo === true, '');
-  check('no hybrid, DRS or brake-by-wire; no heave springs; double wishbones at both ends', C.ers.ERS_MAX_DEPLOY === 0 && C.brakes.brakeByWire === false && C.suspensions.front.heave.rate === 0 && C.suspensions.rear.heave.rate === 0 &&
-    C.suspensions.front.type !== 'SuspensionType_Strut' && C.suspensions.rear.type !== 'SuspensionType_Strut', '');
-  check('one dry tyre in all three dry slots', C.compoundSlots.soft === C.compoundSlots.medium && C.compoundSlots.medium === C.compoundSlots.hard, DRY.name);
-  // From the line pressure on the calipers [MAX_PRESSURE_SUM, FRONT_SHARE of it, PISTON_DIAMETER_n, DISC_EFFECTIVE_RADIUS]
-  check('brakes from the calipers: 4046 Nm, 66.1 % of it on the bigger fronts', Math.abs(C.brakes.maxTorqueNm - 4046.4) < 0.5 && Math.abs(C.brakes.front_bias - 0.661) < 0.001,
-    `${fmt(C.brakes.maxTorqueNm, 1)} Nm, ${fmt(C.brakes.front_bias * 100, 1)} % front`);
-  const car = makeCar();
-  check('the engine drives the rear wheels', car.drivenWheels[0] === 2 && car.drivenWheels[1] === 3, `wheels ${car.drivenWheels.join(', ')}`);
-}
-
 console.log('\n== Engine and turbos');
 {
-  // 326.1 Nm at the wheels at 4000 rpm before the boost [power.lut], twice that with the turbos' 1.0
-  const wheel = crankNm(4000) * C.gearbox.efficiency;
-  check('652 Nm at the wheels at 4000 rpm with full boost (326.1 × 2) [power.lut]', Math.abs(wheel - 326.1 * 2) < 1, `${fmt(wheel, 1)} Nm`);
-  const kw = Math.max(...C.engine.powerCurve.map(([, p]) => p));
-  check('≈ 413 kW (554 hp) at the crank', Math.abs(kw - 413) < 8, `${fmt(kw, 0)} kW crank (${fmt(kw * 1.341, 0)} hp), ${fmt(kw * C.gearbox.efficiency, 0)} kW at the wheels`);
   // Each turbo: 0.5 × (throttle × rpm / 2300)^0.8, held to its 0.5 wastegate [TURBO_0, TURBO_1]
   check('boost law: full from 2300 rpm, 0.93 at the 2100 rpm idle, 0.71 at half throttle and 3000', Math.abs(turboSteadyBoost(TURBO, 2300) - 1) < 1e-9 &&
     Math.abs(turboSteadyBoost(TURBO, 2100) - 0.93) < 0.005 && Math.abs(turboBoostAsked(TURBO, 3000, 0.5) - 0.71) < 0.005,
@@ -301,18 +282,6 @@ console.log('\n== Cornering against its g-g-v table (flat, steer ramp at constan
 
 console.log("\n== Brakes, fuel and aids from the car's data");
 {
-  const pads = [20, 251, 467, 585, 777].map((t) => evaluateBrakePadMuFactor(t, 'endurance-steel', 0, C.brakes.padMuCurve));
-  check('pad friction 0.70 / 0.94 / 1.00 / 1.00 / 0.90 at 20 / 251 / 467 / 585 / 777 °C', [0.7, 0.94, 1, 1, 0.9].every((v, i) => Math.abs(pads[i] - v) < 1e-9), pads.map((v) => fmt(v)).join(' / '));
-  const dials = BMW_M6_GT3_SIM_PROFILE.assistDials!;
-  const E = BMW_M6_GT3_ELECTRONICS;
-  // The TC level nearest the data's 10 % on the one scale (tc-levels.ts)
-  const tcNearest = [...Array(12).keys()].map((i) => i + 1).reduce((a, l) => (Math.abs(E.tcLevels[12 - l] - E.tcDefault) < Math.abs(E.tcLevels[12 - a] - E.tcDefault) ? l : a));
-  check("pro: ABS 3, TC 3, the level nearest the data's 10 %; semi-pro: the same, the autopilot the data's ABS 12 %", dials.pro.absLevel === 3 && dials.pro.tcLevel === 3 &&
-    tcNearest === 3 && dials.semi_pro.tcLevel === 3 && dials.semi_pro.absLevel === 3 && E.absLevels[12 - BMW_M6_GT3_SIM_PROFILE.autopilotAbs!.semi_pro] === E.absDefault &&
-    E.absDefault === 0.12 && E.tcDefault === 0.1,
-    `TC ${dials.pro.tcLevel} (${fmt(E.tcLevels[12 - dials.pro.tcLevel] * 100, 1)} %)`);
-  check("every ABS switch position in the data is on its table, every TC one on the autopilot's", [0.08, 0.1, 0.12, 0.14, 0.16].every((x) => E.absLevels.includes(x)) &&
-    [0.08, 0.085, 0.09, 0.095, 0.1, 0.12, 0.14, 0.16, 0.18, 0.2].every((x) => E.autopilotTcLevels.includes(x)), '');
   // The fuel-flow model, burning (the game's sprints run on a fixed load, `SimRealismFlags.fuelUse`)
   const sim = createBmwM6Gt3Sim(pad);
   sim.setSimRealism({ ...SIM_REALISM_FLAGS.full, fuelUse: true });

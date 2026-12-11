@@ -59,6 +59,12 @@ const BRAKE_OF_WHEEL = [1, 0, 3, 2] as const;
 const _fwd = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _pos = new THREE.Vector3();
+const _cam = new THREE.Vector3();
+const _camStep = new THREE.Vector3();
+/** The camera moving faster than this (m/s) between two frames has cut to another view: no motion is seen across it */
+const CAMERA_CUT_MS = 120;
+/** The camera's velocity follows its frame-to-frame motion with this time constant (s), smoothing a chase camera's jitter */
+const CAMERA_VEL_TAU_S = 0.05;
 
 interface FieldOwed {
   smoke: number[];
@@ -84,9 +90,15 @@ export class UltraParticles {
   private readonly onPlayerPop = (gain: number, delayS: number) => void this.pops.push({ at: delayS, gain });
   private readonly onOpponentPop = (id: string, gain: number) => void this.opponentPops.push({ id, gain });
 
+  /** The camera's world position last frame (null: not yet seen), and its velocity (m/s) */
+  private cameraLast: THREE.Vector3 | null = null;
+  private readonly cameraVel = new THREE.Vector3();
+
+  /** `camera`: the view the scene is drawn from, whose own motion the sparks' trails are seen against */
   constructor(
     private readonly gpu: GpuParticlesGpu,
-    private readonly targets: UltraParticleTargets
+    private readonly targets: UltraParticleTargets,
+    private readonly camera: THREE.Object3D | null = null
   ) {
     this.sink = { spawn: (g, s) => gpu.spawn(g, s), thicken: { smoke: 2, spray: 2, dust: 2, sparks: 4 } };
     this.gpuDebris = new GpuDebrisSink(this.sink);
@@ -146,7 +158,7 @@ export class UltraParticles {
     if (player && d > 0) {
       this.playerFlames(d, player);
       this.playerSteam(d, player);
-      this.sparkGlowFrame(d, player);
+      this.sparkGlowFrame(d);
     } else {
       this.pops.length = 0;
       this.setSparkGlow(0, null);
@@ -154,13 +166,32 @@ export class UltraParticles {
     if (player && fxTest("debug")) this.debugMarkers(player);
     this.opponentFlames();
     if (d > 0) this.fieldDirt(d, player, peers);
-    // The camera rides with the player's car (chase and onboard views; near enough for the streaks elsewhere)
+    // The flames' streaks: as from a camera riding with the player's car (chase and onboard views)
     if (player) {
       _fwd.set(0, 0, 1).applyQuaternion(player.worldQuaternion).multiplyScalar(player.vxMs);
       this.gpu.setViewVelocity(_fwd.x, _fwd.y, _fwd.z);
     } else this.gpu.setViewVelocity(0, 0, 0);
+    // The sparks' trails: as the camera itself moves (standing still for a trackside camera)
+    this.followCamera(d);
+    this.gpu.setCameraVelocity(this.cameraVel.x, this.cameraVel.y, this.cameraVel.z);
     this.gpu.setWind(this.targets.spray.windX, this.targets.spray.windZ);
     this.gpu.update(renderer, d);
+  }
+
+  /**
+   * The camera's velocity from its motion since the last frame (its pose as last drawn, so a frame late): smoothed,
+   * and held across a cut to another view
+   */
+  private followCamera(d: number): void {
+    const cam = this.camera;
+    if (!cam) return;
+    cam.getWorldPosition(_cam);
+    const last = this.cameraLast;
+    if (last && d > 0) {
+      _camStep.subVectors(_cam, last).divideScalar(d);
+      if (_camStep.lengthSq() < CAMERA_CUT_MS * CAMERA_CUT_MS) this.cameraVel.lerp(_camStep, 1 - Math.exp(-d / CAMERA_VEL_TAU_S));
+    }
+    (this.cameraLast ??= new THREE.Vector3()).copy(_cam);
   }
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -303,8 +334,8 @@ export class UltraParticles {
     this.gpu.setGroundGlow(0, { x: at?.x ?? 0, y: at?.y ?? 0, z: at?.z ?? 0, radius: 1.1, intensity: at ? level : 0 });
   }
 
-  /** The plank's sparks light the road under the car's tail, flickering */
-  private sparkGlowFrame(d: number, car: UltraPlayerCar): void {
+  /** The plank's sparks light the road where it slides, flickering */
+  private sparkGlowFrame(d: number): void {
     const sp = this.targets.sparks;
     const target = sp.scraping ? 1 : 0;
     this.sparkGlow += (target - this.sparkGlow) * (1 - Math.exp(-d / (target > this.sparkGlow ? 0.03 : 0.12)));
@@ -312,9 +343,8 @@ export class UltraParticles {
       this.setSparkGlow(0, null);
       return;
     }
-    const ground = 0.5 * (car.wheels[2].zRoad + car.wheels[3].zRoad);
     const flicker = 0.7 + 0.6 * Math.random();
-    this.setSparkGlow(1.8 * this.sparkGlow * flicker, { x: sp.contact.x, y: ground, z: sp.contact.z });
+    this.setSparkGlow(1.8 * this.sparkGlow * flicker, { x: sp.contact.x, y: sp.contact.y, z: sp.contact.z });
   }
 
   /**

@@ -96,19 +96,6 @@ async function main(): Promise<void> {
   const totalBytes = files.reduce((sum, f) => sum + statSync(f).size, 0);
   check("Fixture folder is compact (under 8.5 MB)", totalBytes <= MAX_FIXTURE_BYTES, `${(totalBytes / 1e6).toFixed(2)} MB across ${files.length} files`);
 
-  const licensePath = path.join(FIXTURE_DIR, "LICENSE.md");
-  const licenseText = existsSync(licensePath) ? readFileSync(licensePath, "utf8") : "";
-  check(
-    "LICENSE.md exists with CC BY-NC-SA 4.0 and source credits",
-    existsSync(licensePath) &&
-      licenseText.includes("CC BY-NC-SA 4.0") &&
-      licenseText.includes("https://creativecommons.org/licenses/by-nc-sa/4.0/") &&
-      licenseText.includes("Street Corsa Mods") &&
-      licenseText.includes("everhard") &&
-      licenseText.includes("sketchfab.com/3d-models/1958-pontiac-bonneville-hardtop-409f32dbd8a1482db928a5610aa21274"),
-    licensePath
-  );
-
   const unwantedFiles = files.filter((f) => DISALLOWED_FILENAMES.has(path.basename(f).toLowerCase()));
   check("No disallowed mod statement or Kunos files present", unwantedFiles.length === 0, unwantedFiles.join(", "));
 

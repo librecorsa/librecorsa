@@ -105,17 +105,23 @@ export class F1WheelScreen {
       this.pending = Promise.resolve();
       return;
     }
-    this.pending = loadBakedDash(F1_WHEEL_DASH_URLS[choice]).then((loaded) => {
-      if (this.disposed || this.choice !== choice || !loaded || this.dash) return;
-      // The game's page lets go of the screen (its own material and geometry back) before the dash takes it
-      this.standard?.dispose();
-      this.standard = null;
-      const mesh = findScreenMesh(this.steerBase, F1_SCREEN_MATERIAL);
-      this.dash = mesh
-        ? SimhubDashScreen.create(mesh, loaded, { revRange: this.opts.revRange, maxRpm: this.opts.maxRpm, phone: isTouchDevice() })
-        : null;
-      if (!this.dash) this.standard = new SteeringWheelDisplay(this.steerBase);
-    }, () => {});
+    this.pending = loadBakedDash(F1_WHEEL_DASH_URLS[choice])
+      .then((loaded) => {
+        if (this.disposed || this.choice !== choice || !loaded || this.dash) return;
+        // The game's page lets go of the screen (its own material and geometry back) before the dash takes it
+        this.standard?.dispose();
+        this.standard = null;
+        const mesh = findScreenMesh(this.steerBase, F1_SCREEN_MATERIAL);
+        this.dash = mesh
+          ? SimhubDashScreen.create(mesh, loaded, { revRange: this.opts.revRange, maxRpm: this.opts.maxRpm, phone: isTouchDevice() })
+          : null;
+        if (!this.dash) this.standard = new SteeringWheelDisplay(this.steerBase);
+      })
+      .catch((e: unknown) => {
+        // A dash that fails to go on: the game's page comes back, and `ready` still resolves for the warm-up
+        console.warn(`[dash] ${choice}: ${e instanceof Error ? e.message : String(e)}`);
+        if (!this.disposed && !this.dash) this.standard ??= new SteeringWheelDisplay(this.steerBase);
+      });
   }
 
   update(t: CarTelemetry, nowMs: number, extra?: { deltaMs?: number | null; presetNotice?: { name: string; seq: number } | null }): void {

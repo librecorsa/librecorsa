@@ -53,17 +53,40 @@ export const MAX_SUSTAINED_ACCEL_G: Readonly<Record<VehicleModelId, number>> = {
   lc25: 1.9,
   "f12026-car": 1.9,
   "f1-2007": 1.9,
+  // No board laps yet: a light car on slicks, ≈ 1 g off the line [est]
+  cat04: 1.4,
   "lc-lmdh": 1.9,
   "amg-gt3": 1.1,
+  "lc-gt3": 1.1,
   // No board laps yet: the GT3's limit, with its ≈ 7 % more power for its weight
   "bmw-m6-gt3": 1.2,
+  // No board laps yet: about 30 % over the 0.68 g it pulls at 54 km/h (measure-ggv)
+  "mx5-gt4": 0.9,
+  // No board laps yet: about 30 % over the 0.76 g it pulls at 54 km/h (measure-ggv)
+  "aston-vantage-gte": 1.0,
+  // No board laps yet: about 30 % over the 0.88 g it pulls at 54 km/h (measure-ggv)
+  "porsche-911-rsr": 1.15,
+  // No board laps yet: about 30 % over the 1.1 g it pulls at 54 km/h (measure-ggv)
+  "ferrari-488-gte": 1.4,
+  // No board laps yet: about 30 % over the 0.83 g it pulls at 90 km/h (measure-ggv)
+  "nissan-gtr-gt1": 1.1,
   "mtr-496r": 1.3,
   // No board laps yet: about 30 % over the 1.1 g it pulls at 54 km/h (measure-ggv), as the 496R's over its 1.0
   "zonda-c12r": 1.4,
+  // No board laps yet: about 30 % over the 0.9 g it pulls at 54 km/h (measure-ggv)
+  "ligier-jsp4": 1.2,
+  // No board laps yet: about 30 % over the 1.17 g it pulls at 90 km/h (measure-ggv)
+  "audi-r8-hit": 1.5,
+  // No board laps yet: about 30 % over the 0.90 g it pulls at 54 and 90 km/h (measure-ggv)
+  "oreca-07": 1.2,
+  // No board laps yet: about 30 % over the 1.06 g it pulls at 90 km/h (measure-ggv)
+  "vanwall-680": 1.4,
   "nissan-r33-jgtc": 1.2,
   "nissan-r32-jtcc": 1.0,
   "bmw-m1-procar": 1.2,
   "porsche-934-rsr": 1.0,
+  // No board laps yet: about 30 % over the 0.68 g it pulls at 54 km/h (measure-ggv), as the Zonda's
+  "copa-montana": 0.9,
   "chaparral-2d": 0.9,
   "chaparral-2d-67": 1.1,
   liana: 0.6,

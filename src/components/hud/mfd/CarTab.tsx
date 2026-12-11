@@ -5,6 +5,7 @@
  * pick a row, left / right change it; the line at the foot says which way is which for the dial under the cursor.
  */
 import React from "react";
+import { Icon } from "@/components/ui/icons";
 import type { CarTelemetry, LiveTunerState } from "@/types/f1";
 import { dialFill, type CarDial, type CarDialId } from "@/lib/input/mfd-tabs";
 import type { LiveTunerPreset } from "@/lib/sim/live-tuner-presets";
@@ -121,21 +122,21 @@ export const CarTab: React.FC<{
           )}
         </div>
         {more ? (
-          <span aria-hidden className={`absolute inset-x-0 bottom-0 flex h-3 items-end justify-center text-[9px] leading-none ${look.dim}`}>
-            ▼
+          <span aria-hidden className={`absolute inset-x-0 bottom-0 flex h-3 items-end justify-center leading-none ${look.dim}`}>
+            <Icon name="expand" size="xs" className="size-3" />
           </span>
         ) : null}
       </div>
       {words ? (
         <div className={`flex min-h-8.5 shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-2.5 py-1 ${look.foot}`}>
           <span className={`lc-data flex min-w-0 flex-1 items-center gap-1 truncate text-[12px] ${look.soft}`}>
-            <span className={look.dim}>◀</span>
+            <Icon name="previous" size="xs" className={`size-3 ${look.dim}`} />
             <span className="truncate">{words.low}</span>
           </span>
           <span className={`${look.label} ${look.dim}`}>{words.short}</span>
           <span className={`lc-data flex min-w-0 flex-1 items-center justify-end gap-1 truncate text-[12px] ${look.soft}`}>
             <span className="truncate">{words.high}</span>
-            <span className={look.dim}>▶</span>
+            <Icon name="next" size="xs" className={`size-3 ${look.dim}`} />
           </span>
         </div>
       ) : null}
@@ -168,11 +169,11 @@ const DialRow: React.FC<{
       <div className="flex items-center gap-1.5">
         <span className={`min-w-0 flex-1 truncate text-[12px] font-semibold ${dial.rare ? look.soft : look.ink}`}>{title}</span>
         {selected ? (
-          <button type="button" className={`px-0.5 text-[10px] ${look.dim}`} onClick={(e) => {
+          <button type="button" className={`inline-flex items-center px-0.5 ${look.dim}`} onClick={(e) => {
               e.stopPropagation();
               onStep(-1);
             }} aria-label={`${title} −`}>
-            ◀
+            <Icon name="previous" size="xs" className="size-3" />
           </button>
         ) : null}
         <span
@@ -190,11 +191,11 @@ const DialRow: React.FC<{
           {value}
         </span>
         {selected ? (
-          <button type="button" className={`px-0.5 text-[10px] ${look.dim}`} onClick={(e) => {
+          <button type="button" className={`inline-flex items-center px-0.5 ${look.dim}`} onClick={(e) => {
               e.stopPropagation();
               onStep(1);
             }} aria-label={`${title} +`}>
-            ▶
+            <Icon name="next" size="xs" className="size-3" />
           </button>
         ) : null}
       </div>

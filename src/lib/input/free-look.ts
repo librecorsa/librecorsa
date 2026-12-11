@@ -75,8 +75,8 @@ export function stickToLook(x: number, y: number, tuning: FreeLookTuning, out: L
 }
 
 /** A wheel binding that reads this pad's right stick (a pedal or the steering calibrated onto it, a hat on its axes) */
-function wheelOnRightStick(wheel: Pick<WheelSettings, "steer" | "throttle" | "brake" | "clutch" | "buttons">, padId: string): boolean {
-  for (const b of [wheel.steer, wheel.throttle, wheel.brake, wheel.clutch]) {
+function wheelOnRightStick(wheel: Pick<WheelSettings, "steer" | "throttle" | "brake" | "clutch" | "handbrake" | "buttons">, padId: string): boolean {
+  for (const b of [wheel.steer, wheel.throttle, wheel.brake, wheel.clutch, wheel.handbrake]) {
     if (b && b.padId === padId && onRightStick(b.axis)) return true;
   }
   for (const b of Object.values(wheel.buttons) as (ButtonBinding | null)[]) {
@@ -92,7 +92,7 @@ function wheelOnRightStick(wheel: Pick<WheelSettings, "steer" | "throttle" | "br
  */
 export function rightStickBusy(
   pedalSources: PadPedalSources,
-  wheel?: Pick<WheelSettings, "steer" | "throttle" | "brake" | "clutch" | "buttons">,
+  wheel?: Pick<WheelSettings, "steer" | "throttle" | "brake" | "clutch" | "handbrake" | "buttons">,
   padId?: string
 ): boolean {
   for (const p of PAD_PEDALS) {

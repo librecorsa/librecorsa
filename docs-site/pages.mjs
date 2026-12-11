@@ -7,6 +7,7 @@ export const PAGES = [
   { source: "docs/CONTROLS.md", slug: "playing/controls", group: "Playing" },
   { source: "docs/DRIVING.md", slug: "playing/driving", group: "Playing" },
   { source: "docs/ONLINE.md", slug: "playing/online", group: "Playing" },
+  { source: "docs/LEAGUES.md", slug: "playing/leagues", group: "Playing" },
   { source: "docs/TELEMETRY.md", slug: "playing/telemetry", group: "Playing" },
   { source: "docs/PERFORMANCE.md", slug: "playing/performance", group: "Playing" },
   { source: "docs/SCREENS.md", slug: "playing/screens", group: "Playing" },

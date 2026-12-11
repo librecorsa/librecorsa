@@ -71,8 +71,11 @@ export function armFirstInputUnlock<Pad>(opts: FirstInputUnlockOptions<Pad>): ()
     if (frame) caf(frame);
     frame = 0;
   };
-  /** The unlock, and done if this input carried the gesture (or the browser cannot tell: assumed so) */
-  const tryUnlock = (tap: boolean) => {
+  /**
+   * The unlock, and done if this input carried the gesture. Where the browser cannot tell, a key, click or tap is
+   * assumed to (they always are one), a controller's button is not: the listening goes on for one of those
+   */
+  const tryUnlock = (tap: boolean, pad = false) => {
     if (!armed || opts.ignore?.()) return;
     try {
       opts.unlock();
@@ -81,7 +84,7 @@ export function armFirstInputUnlock<Pad>(opts: FirstInputUnlockOptions<Pad>): ()
     }
     if (tap) opts.onTap?.();
     const a = activation();
-    if (a === null || a.isActive) {
+    if (a === null ? !pad : a.isActive) {
       disarm();
       opts.onUnlocked?.();
     }
@@ -107,7 +110,7 @@ export function armFirstInputUnlock<Pad>(opts: FirstInputUnlockOptions<Pad>): ()
       if (!armed) return;
       frame = raf(poll);
       const list = pads();
-      if (pressed(list)) tryUnlock(false);
+      if (pressed(list)) tryUnlock(false, true);
     };
     frame = raf(poll);
   }

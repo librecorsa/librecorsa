@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { useTranslations } from "use-intl/react";
-import { focusOnHover } from "@/components/menu/useFocusNav";
+import { focusOnHover } from "@/components/menu/focus-hover";
 import { Icon } from "./icons/Icon";
 import { CHOSEN_TILE, CURSOR_TILE, cx, DISABLED, IDLE_TILE, MOTION } from "./styles";
 

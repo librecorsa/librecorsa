@@ -10,7 +10,9 @@ import { applyNodePatch } from "./node-patches";
  *   area-weighted normal of its faces, turned toward the eye. An island seen edge-on (or from behind) has no reflection.
  * - Glass modelled upright is aimed as a driver sets a mirror: tilted so the ray from the eye through its centre leaves
  *   it `MIRROR_AIM_DEG` below level. F1 2007's glass is upright and above the eye, so as modelled it showed the sky 3-5
- *   degrees up and missed a car 12 m behind.
+ *   degrees up and missed a car 12 m behind. Tilted glass keeps its modeller's angle unless that ray looks outside
+ *   `MIRROR_PITCH_DEG` (the road just behind, or the sky): then it is aimed the same way.
+ * - An interior mirror (on the centre line) is turned to look straight back down the car, as a driver sets it.
  * - Its yaw stays as modelled unless the glass looks nowhere near behind the car: one whose inner edge looks more than
  *   `MIRROR_INNER_EDGE_DEG.max` out (F1 2007's McLaren and Red Bull, 23-27: only the wall) or more than `.min` across
  *   the car (the Spyker's, 12) is turned until that edge is at the limit, as a driver would set it.
@@ -33,9 +35,15 @@ const MIN_FACING = 0.1;
 export const MIRROR_AIM_DEG = 1;
 /** A glass whose normal is within this (sine) of level is taken as modelled upright, not aimed by its modeller */
 const UPRIGHT = 0.02;
+/**
+ * The band (deg up from level) a tilted glass's centre ray may look into and keep its modeller's angle: one beyond it is
+ * aimed like an upright one. AC draws a rear camera on the glass whatever way it faces, so its modellers never had to
+ * aim it: the Ligier's interior mirror, tilted 11 degrees, looked 13 below level from the eye, at the road 3 m back
+ */
+export const MIRROR_PITCH_DEG = { min: -4, max: 2 } as const;
 /** How far out (deg, + away from the car) a side mirror's inner edge may look before it is turned in, or across it */
 export const MIRROR_INNER_EDGE_DEG = { min: -3, max: 10 } as const;
-/** Glass this close to the centre line (m) is an interior mirror: its yaw is left alone */
+/** Glass this close to the centre line (m) is an interior mirror: turned to look straight back, not by its inner edge */
 const SIDE_MIRROR_X = 0.15;
 /** Room round the fitted window, as a fraction of its size on each side */
 const WINDOW_MARGIN = 0.03;
@@ -135,16 +143,19 @@ export function glassIslands(model: ArrayLike<number>, eye: THREE.Vector3): Mirr
 }
 
 /**
- * Sets a glass as a driver would (`normal` in place): an upright one tilted to `MIRROR_AIM_DEG` below level, a side
- * mirror looking nowhere near behind the car turned until its inner edge is inside `MIRROR_INNER_EDGE_DEG`. A turn
- * about the vertical turns the reflection by about twice as much, so a few rounds settle both
+ * Sets a glass as a driver would (`normal` in place): an upright one, or one whose centre ray looks outside
+ * `MIRROR_PITCH_DEG`, tilted to `MIRROR_AIM_DEG` below level; an interior mirror turned to look straight back down the
+ * car (the MX-5's, modelled square to the car, looked 46 degrees out past the driver's door from the left-hand seat);
+ * a side mirror looking nowhere near behind the car turned until its inner edge is inside `MIRROR_INNER_EDGE_DEG`. A
+ * turn about the vertical turns the reflection by about twice as much, so a few rounds settle both
  */
 function aimGlass(normal: THREE.Vector3, centre: THREE.Vector3, eye: THREE.Vector3, model: ArrayLike<number>, tris: readonly number[]): void {
-  const upright = Math.abs(normal.y) < UPRIGHT;
+  const pitch = centreRayPitchDeg(normal, centre, eye);
+  const aimPitch = Math.abs(normal.y) < UPRIGHT || pitch < MIRROR_PITCH_DEG.min || pitch > MIRROR_PITCH_DEG.max;
   const side = Math.abs(centre.x) > SIDE_MIRROR_X ? Math.sign(centre.x) : 0;
   const up = new THREE.Vector3(0, 1, 0);
   for (let round = 0; round < 4; round++) {
-    if (upright) aimUpright(normal, centre, eye);
+    if (aimPitch || !side) aimCentreRay(normal, centre, eye, aimPitch ? -MIRROR_AIM_DEG : null, side ? null : 0);
     if (!side) break;
     const inner = innerEdgeDeg(normal, eye, model, tris, side);
     const target = THREE.MathUtils.clamp(inner, MIRROR_INNER_EDGE_DEG.min, MIRROR_INNER_EDGE_DEG.max);
@@ -167,15 +178,26 @@ function innerEdgeDeg(normal: THREE.Vector3, eye: THREE.Vector3, model: ArrayLik
   return inner;
 }
 
-/** Tilts an upright glass's `normal` (in place) so the ray from `eye` through `centre` leaves it `MIRROR_AIM_DEG` below
- * level, in the direction it reflects to now: the normal halfway between the incoming ray and that one */
-function aimUpright(normal: THREE.Vector3, centre: THREE.Vector3, eye: THREE.Vector3): void {
+/** Where the ray from `eye` through `centre` leaves a glass facing `normal`: degrees up from level */
+function centreRayPitchDeg(normal: THREE.Vector3, centre: THREE.Vector3, eye: THREE.Vector3): number {
+  const d = new THREE.Vector3().subVectors(centre, eye).normalize();
+  const r = d.addScaledVector(normal, -2 * d.dot(normal));
+  return THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(r.y, -1, 1)));
+}
+
+/**
+ * Turns a glass's `normal` (in place) so the ray from `eye` through `centre` leaves it `pitchDeg` up from level and
+ * `yawDeg` out from straight back (+ toward the car's left), each as it reflects now where null: the normal halfway
+ * between the incoming ray and that one
+ */
+function aimCentreRay(normal: THREE.Vector3, centre: THREE.Vector3, eye: THREE.Vector3, pitchDeg: number | null, yawDeg: number | null): void {
   const d = new THREE.Vector3().subVectors(centre, eye).normalize();
   const r = d.clone().addScaledVector(normal, -2 * d.dot(normal));
   const level = Math.hypot(r.x, r.z);
   if (!(level > 1e-6)) return;
-  const aim = THREE.MathUtils.degToRad(-MIRROR_AIM_DEG);
-  const target = new THREE.Vector3((r.x / level) * Math.cos(aim), Math.sin(aim), (r.z / level) * Math.cos(aim));
+  const pitch = pitchDeg === null ? Math.atan2(r.y, level) : THREE.MathUtils.degToRad(pitchDeg);
+  const yaw = yawDeg === null ? Math.atan2(r.x, -r.z) : THREE.MathUtils.degToRad(yawDeg);
+  const target = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
   normal.subVectors(target, d).normalize();
 }
 

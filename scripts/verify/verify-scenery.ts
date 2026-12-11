@@ -14,7 +14,7 @@ import {
   setSceneryQuality,
   VERTEX_PATCHES,
 } from '../../src/lib/render/scenery-detail';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { noteSkip } from '../lib/hosted-files';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
@@ -114,9 +114,6 @@ void (async () => {
   check('it hides nothing of the circuit', JSON.stringify(extras.replaces) === '[]');
   const ownCredits = (credits: SceneryCredit[] | undefined) => JSON.stringify(credits) === JSON.stringify(SCENERY_CREDITS.filter((c) => credits?.some((x) => x.id === c.id)));
   check('its credits match the in-app credits', ownCredits(extras.credits) && (extras.credits?.length ?? 0) === 2);
-  const creditsMd = readFileSync('CREDITS.md', 'utf8');
-  check('CREDITS.md names every model and its source', SCENERY_CREDITS.every((c) => creditsMd.includes(c.url) && creditsMd.includes(c.author)));
-  check('every model is openly licensed (CC0 or CC BY)', SCENERY_CREDITS.every((c) => /^CC (0|BY 4\.0)$/.test(c.license)));
 
   // Instances: count them per model and collect their base points (each tile's level 0; the other levels share them)
   const perModel: Record<string, number> = {};

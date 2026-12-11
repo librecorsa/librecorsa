@@ -108,10 +108,13 @@
   },
   "carClass": {
     "openWheel": "오픈 휠",
-    "gt3": "GT3",
+    "gt3": "GT",
+    "hypercar": "하이퍼카",
     "proto": "프로토",
+    "stock": "스톡카",
     "classic": "클래식",
-    "road": "로드"
+    "road": "로드",
+    "formulaStudent": "포뮬러 스튜던트"
   },
   "session": {
     "practice": "연습",

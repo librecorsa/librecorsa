@@ -20,22 +20,35 @@ import { createPortedCarRig, loadTemplate as loadPortedTemplate } from '@/lib/po
 import { defaultGtTyreBrand, type GtTyreBrand } from '@/lib/render/gt-tyre-sidewall';
 import { staticFloorOf } from '@/lib/render/body-floor';
 import { skipMatrixWalk } from '@/lib/render/static-scene';
-import { CAR_WHEEL_LOCKS_DEG } from '@/lib/input/device-input';
+import { selectVisibleCars, type VisibleCarSlot } from '@/lib/render/visible-cars';
+import { CAR_WHEEL_LOCKS_DEG, carWheelLockDeg } from '@/lib/input/device-input';
 import { SUZUKI_LIANA_CONFIG } from './road/SuzukiLianaConfig';
 import { MTR_496R_CONFIG } from './proto/Mtr496rConfig';
 import { ZONDA_C12R_CONFIG } from './proto/ZondaC12rConfig';
+import { LIGIER_JSP4_CONFIG } from './proto/LigierJsp4Config';
+import { AUDI_R8_HIT_CONFIG } from './proto/AudiR8HitConfig';
+import { ORECA_07_CONFIG } from './proto/Oreca07Config';
+import { VANWALL_680_CONFIG } from './proto/Vanwall680Config';
 import { LC_LMDH_CONFIG } from './proto/LcLmdhConfig';
+import { LC_GT3_CONFIG } from './gt3/LcGt3Config';
 import { NISSAN_R33_CONFIG } from './classic/NissanR33Config';
 import { NISSAN_R32_CONFIG } from './classic/NissanR32Config';
 import { BMW_M1_PROCAR_CONFIG } from './classic/BmwM1ProcarConfig';
 import { CHAPARRAL_2D_67_CONFIG, CHAPARRAL_2D_CONFIG } from './classic/Chaparral2dConfig';
 import { PORSCHE_934_RSR_CONFIG } from './classic/Porsche934RsrConfig';
+import { COPA_MONTANA_CONFIG } from './stock/CopaMontanaConfig';
 import { F12007_CONFIG } from './f1-2007/F12007Config';
 import { KA100_KART_CONFIG } from './kart/Ka100Config';
+import { CAT04_CONFIG } from './fs/Cat04Config';
 import { f12007BodyUrl } from '@/lib/cars/f1-2007-skins';
 import { VW_SCIROCCO_CONFIG } from './road/VwSciroccoConfig';
 import { AMG_GT3_CONFIG } from './gt3/AmgGt3Config';
 import { BMW_M6_GT3_CONFIG } from './gt3/BmwM6Gt3Config';
+import { MX5_GT4_CONFIG } from './gt3/Mx5Gt4Config';
+import { ASTON_VANTAGE_GTE_CONFIG } from './gt3/AstonVantageGteConfig';
+import { PORSCHE_911_RSR_CONFIG } from './gt3/Porsche911RsrConfig';
+import { FERRARI_488_GTE_CONFIG } from './gt3/Ferrari488GteConfig';
+import { NISSAN_GTR_GT1_CONFIG } from './gt3/NissanGtrGt1Config';
 import { LC25_MODEL_URL, LC26_MODEL_URL, loadLc26Template } from '@/lib/lc26-car-model';
 import { LC25_CAR_CONFIG } from '@/lib/sim/f12025-car/Lc25Config';
 import { assetProgress } from '@/lib/loading/asset-progress';
@@ -168,6 +181,46 @@ interface ParticleInstance {
   color: THREE.Color;
 }
 
+/** An opponent car drawn by the manager (AI or online): its rig and what its look and pose carry from frame to frame */
+interface OpponentCarEntry {
+  rig: SimCarRig;
+  /** The car and look the rig was built for: another car rebuilds it, the other look swaps to `spare` */
+  vehicle: VehicleModelId | undefined;
+  ghost: boolean;
+  /** The rig of the other look (solid / ghost), hidden, once the car has changed look */
+  spare?: SimCarRig;
+  wheelRot: number;
+  /** The body's drawn pitch and roll (rad), eased toward what the pedals and steering ask for */
+  bodyPitch?: number;
+  bodyRoll?: number;
+  telemetry?: CarTelemetry;
+  /** The AI car's wheels on its ground at the drawn pose (refreshed in place each frame) */
+  wheels?: WheelSeating;
+  ghostCheckS?: number;
+  /** A ghost's translucent materials, faded as it nears the player's car */
+  ghostMats?: THREE.Material[];
+  /** Last frame's braking state for opponent tail-light brightening */
+  braking?: boolean;
+  /** The car's disc temperatures, estimated from its brake pedal and speed (the field frame has none) */
+  brakeHeat?: BrakeHeatEstimate;
+  /** The car is flashing its headlights (a remote player's flash) */
+  flash?: boolean;
+  /** Current opponent mesh LOD (0 = full, 1 = simplified >48 m with 42 m exit hysteresis) */
+  lod?: 0 | 1;
+  /** What the solid rig was painted from (liveryKeyOf): a peer that picks another livery is repainted */
+  liveryKey?: string;
+  /** Drawn by the instanced pool (not its own meshes) */
+  pooled?: boolean;
+  /** The update() a replay camera last asked for this car's rig (it is then drawn as its own) */
+  focusFrame?: number;
+  /** Its livery brings its own body (ownBodyRigs): drawn by its own meshes */
+  ownBody?: boolean;
+  /** The peer as last given (a replay that turns to a hidden car poses it from this at once) */
+  peer?: InterpolatedPeerState;
+  /** Its place in Max visible cars (render/visible-cars.ts): drawn, or hidden with its visual work skipped */
+  vis: VisibleCarSlot;
+}
+
 export class SimVisualFxManager {
   public readonly group = makeFxGroup();
   /** The solid opponents' shadow proxies, contact and tyre shadows and lamp flares, a draw or two for the whole field */
@@ -190,6 +243,15 @@ export class SimVisualFxManager {
    */
   private readonly ownBodyRigs = new WeakSet<SimCarRig>();
   private readonly poolValues: PoolCarValues = { grime: null, plane: new THREE.Vector4(0, 1, 0, 0), lamp: null };
+  /** Max visible cars (0: every car), this frame's cars for the selector, its scratch, and how many it drew */
+  private maxVisibleCars = 0;
+  private readonly visSlots: VisibleCarSlot[] = [];
+  private readonly visOrder: number[] = [];
+  private drawnOpponents = 0;
+  /** The player's car has been driven: `playerPos` is where it last was, valid or not this frame */
+  private playerPosSeen = false;
+  private readonly mainViewPos = new THREE.Vector3();
+  private mainViewValid = false;
 
   /** The track's state map draws the skid marks on the asphalt: the ribbon lays them only off it */
   public pavedMarksOnMap = false;
@@ -283,43 +345,7 @@ export class SimVisualFxManager {
 
   // Multiplayer / AI Opponent 3D cars
   /** wheelRot: the wheels' spin angle (rad), integrated from their speed each frame */
-  private opponentCars = new Map<
-    string,
-    {
-      rig: SimCarRig;
-      /** The car and look the rig was built for: another car rebuilds it, the other look swaps to `spare` */
-      vehicle: VehicleModelId | undefined;
-      ghost: boolean;
-      /** The rig of the other look (solid / ghost), hidden, once the car has changed look */
-      spare?: SimCarRig;
-      wheelRot: number;
-      /** The body's drawn pitch and roll (rad), eased toward what the pedals and steering ask for */
-      bodyPitch?: number;
-      bodyRoll?: number;
-      telemetry?: CarTelemetry;
-      /** The AI car's wheels on its ground at the drawn pose (refreshed in place each frame) */
-      wheels?: WheelSeating;
-      ghostCheckS?: number;
-      /** A ghost's translucent materials, faded as it nears the player's car */
-      ghostMats?: THREE.Material[];
-      /** Last frame's braking state for opponent tail-light brightening */
-      braking?: boolean;
-      /** The car's disc temperatures, estimated from its brake pedal and speed (the field frame has none) */
-      brakeHeat?: BrakeHeatEstimate;
-      /** The car is flashing its headlights (a remote player's flash) */
-      flash?: boolean;
-      /** Current opponent mesh LOD (0 = full, 1 = simplified >48 m with 42 m exit hysteresis) */
-      lod?: 0 | 1;
-      /** What the solid rig was painted from (liveryKeyOf): a peer that picks another livery is repainted */
-      liveryKey?: string;
-      /** Drawn by the instanced pool (not its own meshes) */
-      pooled?: boolean;
-      /** The update() a replay camera last asked for this car's rig (it is then drawn as its own) */
-      focusFrame?: number;
-      /** Its livery brings its own body (ownBodyRigs): drawn by its own meshes */
-      ownBody?: boolean;
-    }
-  >();
+  private opponentCars = new Map<string, OpponentCarEntry>();
   /** Lights-only CarHeadlights (front/rear flares + cloned emissive lenses, zero SpotLights) attached to solid opponent rigs */
   private readonly rigHeadlights = new Map<SimCarRig, CarHeadlights>();
   /** Tracks which CarExtFxController was last applied to each opponent rig's CarHeadlights */
@@ -400,6 +426,21 @@ export class SimVisualFxManager {
     return n;
   }
 
+  /** The solid opponents' beams as the air shows them: one per lamp, from the lenses (CarHeadlights.lampBeam). Returns the count */
+  public collectLampBeams(out: HeadlightBeam[], start = 0): number {
+    let n = start;
+    for (const entry of this.opponentCars.values()) {
+      if (entry.ghost || !entry.rig.root.visible) continue;
+      const hl = this.rigHeadlights.get(entry.rig);
+      if (!hl) continue;
+      for (const side of [1, -1] as const) {
+        const slot = (out[n] ??= { pos: new THREE.Vector3(), dir: new THREE.Vector3(), intensity: 0, range: 1 });
+        if (hl.lampBeam(slot, side)) n++;
+      }
+    }
+    return n;
+  }
+
   /**
    * The solid opponents' lit lamps for the wet road to mirror (wet-road-lamps.ts), into `out` from `start`: their rear
    * lamps, and the headlight beams in `beams[0..beamCount)` (this frame's collectBeams) as lamps lighting their cone.
@@ -460,7 +501,54 @@ export class SimVisualFxManager {
       entry.pooled = false;
       this.carPool.release(entry.rig.root);
     }
+    // A car Max visible cars hid this frame: drawn from now on, posed where it is before the camera takes it
+    if (!entry.vis.drawn && entry.peer) {
+      entry.vis.followed = true;
+      entry.vis.drawn = true;
+      entry.vis.changedAtS = performance.now() / 1000;
+      this.drawnOpponents++;
+      this.poseOpponent(entry, entry.peer, 0);
+    }
     return entry.rig;
+  }
+
+  /**
+   * Max visible cars (render/visible-cars.ts): at most this many opponents drawn, the nearest the camera (0: all). The
+   * cars past it keep racing; only their drawing and its per-frame work stop
+   */
+  public setMaxVisibleCars(limit: number): void {
+    this.maxVisibleCars = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 0;
+  }
+
+  /**
+   * The main view's camera, once a frame (the screen's or the headset's eye point, not a mirror's or the probe's): Max
+   * visible cars ranks the next frame's cars by their distance to it. Until it is first noted the first render's camera
+   * stands in
+   */
+  public noteMainView(camera: THREE.Camera): void {
+    camera.getWorldPosition(this.mainViewPos);
+    this.mainViewValid = true;
+  }
+
+  /** Whether an opponent is drawn this frame (false for a car Max visible cars hides, and for one not seen yet) */
+  public isOpponentDrawn(peerId: string): boolean {
+    return this.opponentCars.get(peerId)?.vis.drawn ?? false;
+  }
+
+  /**
+   * `peers` without the cars Max visible cars hides this frame (into `out`), or `peers` itself when it hides none: for
+   * what is drawn at a car outside this manager (its name over it, Ultra's particles). Call after update()
+   */
+  public drawnOnly(peers: readonly InterpolatedPeerState[], out: InterpolatedPeerState[]): readonly InterpolatedPeerState[] {
+    if (this.drawnOpponents >= this.opponentCars.size) return peers;
+    out.length = 0;
+    for (const p of peers) if (this.isOpponentDrawn(p.peerId)) out.push(p);
+    return out;
+  }
+
+  /** Opponents drawn and hidden by Max visible cars this frame (debugging, perf checks) */
+  public visibleCarStats(): { drawn: number; hidden: number; limit: number } {
+    return { drawn: this.drawnOpponents, hidden: this.opponentCars.size - this.drawnOpponents, limit: this.maxVisibleCars };
   }
   /**
    * Rigs built during loading (one racing car and one ghost per opponent model) so the shader warm-up covers them;
@@ -628,8 +716,11 @@ export class SimVisualFxManager {
     }
   }
 
-  /** Instanced draws the pool makes and the car parts in them (debugging, perf checks) */
-  public carPoolStats(): { draws: number; instances: number } {
+  /**
+   * Instanced draws the pool makes and the car parts in them, and how many of a frame's renders packed its buffers
+   * against how many kept what the render before them wrote (debugging, perf checks)
+   */
+  public carPoolStats(): { draws: number; instances: number; written: number; kept: number } {
     return this.carPool.stats();
   }
 
@@ -671,6 +762,8 @@ export class SimVisualFxManager {
   public setHeadlights(on: boolean, camera?: THREE.Camera, sunElevationDeg = 35, rainIntensity = 0): void {
     this.opponentLampsOn = on;
     for (const entry of this.opponentCars.values()) {
+      // A car Max visible cars hides: its lamps are set the frame it is drawn again (this runs after update())
+      if (!entry.vis.drawn) continue;
       const extFx = !entry.ghost ? entry.rig.getExtFx?.() ?? null : null;
       const hl = this.rigHeadlights.get(entry.rig);
       if (hl) {
@@ -733,6 +826,7 @@ export class SimVisualFxManager {
     this.frameNo++;
     this.playerPosValid = emit;
     if (emit) {
+      this.playerPosSeen = true;
       this.playerPos.set(0, 0, 0);
       for (const w of wheels) this.playerPos.add(w.worldPos);
       this.playerPos.multiplyScalar(0.25);
@@ -883,7 +977,7 @@ export class SimVisualFxManager {
     dist.length = 0;
     for (const peer of peers) {
       const fx = peer.wheelFx;
-      if (!fx || peer.ghost || peer.passThrough || peer.stale || peer.speedKmh < 7) continue;
+      if (!fx || peer.ghost || peer.passThrough || peer.stale || peer.speedKmh < 7 || !this.isOpponentDrawn(peer.peerId)) continue;
       if (forced === null && !(fx.surface[0] >= 2 || fx.surface[1] >= 2 || fx.surface[2] >= 2 || fx.surface[3] >= 2)) continue;
       const d2 = peer.position.distanceToSquared(ref);
       if (d2 > FIELD_DEBRIS_REACH_M * FIELD_DEBRIS_REACH_M) continue;
@@ -1295,6 +1389,7 @@ export class SimVisualFxManager {
       if (!ghost) pooled.setLivery(livery);
     }
     rig.setSkin?.(skin);
+    skipMatrixWalk(rig.root, rigOutOfWalk);
     return rig;
   }
 
@@ -1523,6 +1618,10 @@ export class SimVisualFxManager {
 
   private updateOpponentCars(dt: number, peers: InterpolatedPeerState[]): void {
     const activeIds = new Set<string>();
+    // Max visible cars: each car's distances, then which are drawn (render/visible-cars.ts), before any is posed
+    const slots = this.visSlots;
+    slots.length = 0;
+    const cam = this.mainViewValid ? this.mainViewPos : this.viewPosValid ? this.viewPos : this.playerPosValid ? this.playerPos : null;
 
     for (const peer of peers) {
       activeIds.add(peer.peerId);
@@ -1551,7 +1650,14 @@ export class SimVisualFxManager {
       }
       const liveryKey = liveryKeyOf(peer);
       if (!entry) {
-        entry = { rig: this.createOpponentRig(peer), vehicle: peer.vehicle, ghost, wheelRot: 0, liveryKey };
+        entry = {
+          rig: this.createOpponentRig(peer),
+          vehicle: peer.vehicle,
+          ghost,
+          wheelRot: 0,
+          liveryKey,
+          vis: { camDistM: 0, playerDistM: Infinity, followed: false, drawn: true, changedAtS: -Infinity },
+        };
         this.opponentCars.set(peer.peerId, entry);
         this.group.add(entry.rig.root);
       } else if (!ghost && entry.liveryKey !== liveryKey) {
@@ -1560,133 +1666,160 @@ export class SimVisualFxManager {
         entry.ownBody = undefined;
         entry.rig.setLivery(this.liveryOf(peer));
       }
-      const carRig = entry.rig;
-      // A late model load adds meshes to a ghost: look for them twice a second, not by walking the rig every frame
-      if (ghost && (entry.ghostCheckS = (entry.ghostCheckS ?? 0) - dt) <= 0) {
-        ghostify(carRig.root);
-        entry.ghostMats = ghostMaterials(carRig.root);
-        entry.ghostCheckS = 0.5;
-      }
-      if (ghost && entry.ghostMats) {
-        // Fades out as it nears the player's car and is gone on top of it, so it never fills the cockpit
-        const fade = this.playerPosValid ? ghostFade(peer.position.distanceTo(this.playerPos)) : 1;
-        carRig.root.visible = fade > 0.004;
-        for (const m of entry.ghostMats) m.opacity = GHOST_OPACITY * fade;
-      }
-
-      carRig.root.position.copy(peer.position);
-      carRig.root.quaternion.copy(peer.quaternion);
-
-      // Integrated, so the spokes turn smoothly with frame-time jitter and stop when the car does (paused, replay)
-      const rpm = peer.wheelRPMs[0];
-      const spinRadS = Number.isFinite(rpm) ? (rpm * 2 * Math.PI) / 60 : peer.speedKmh / 3.6 / 0.348;
-      entry.wheelRot = (entry.wheelRot + spinRadS * dt) % (2 * Math.PI);
-      const wheelRot = entry.wheelRot;
-      // Eased: set straight from the pedals, the body snapped by up to 1.15° in a frame whenever the brake crossed 0.2
-      const ease = 1 - Math.exp(-dt / OPPONENT_BODY_EASE_S);
-      const wantPitch = peer.brake > 0.2 ? 0.012 : -peer.throttle * 0.008;
-      const wantRoll = peer.steerAngle * 0.04;
-      const pitchRad = (entry.bodyPitch = entry.bodyPitch === undefined ? wantPitch : entry.bodyPitch + (wantPitch - entry.bodyPitch) * ease);
-      const rollRad = (entry.bodyRoll = entry.bodyRoll === undefined ? wantRoll : entry.bodyRoll + (wantRoll - entry.bodyRoll) * ease);
-
-      // One telemetry object per opponent, refreshed in place (it was a ~70-field literal per car per frame)
-      const syntheticTelemetry = (entry.telemetry ??= createPeerTelemetry());
-      const speedMs = peer.speedKmh / 3.6;
-      syntheticTelemetry.speedKmh = peer.speedKmh;
-      syntheticTelemetry.speedMs = speedMs;
-      // The car's own rpm and gear when it reports them (the AI field), else an estimate from its speed
-      syntheticTelemetry.gear = peer.gear ?? Math.max(1, Math.min(8, Math.ceil(peer.speedKmh / 42)));
-      syntheticTelemetry.rpm = peer.rpm ?? 8500 + (peer.speedKmh % 45) * 95;
-      syntheticTelemetry.throttle = peer.throttle;
-      syntheticTelemetry.brake = peer.brake;
-      syntheticTelemetry.steering = THREE.MathUtils.clamp(steerNormOf(peer.steerAngle), -1, 1);
-      syntheticTelemetry.activeAeroMode = peer.speedKmh > 250 && Math.abs(peer.steerAngle) < 0.05 ? 'X_MODE' : 'Z_MODE';
-      syntheticTelemetry.icePowerKw = 400 * peer.throttle;
-      syntheticTelemetry.mgukPowerKw = peer.throttle > 0.5 ? 250 : -80;
-      syntheticTelemetry.totalPowerKw = 650 * peer.throttle;
-      const braking = peer.brake > 0.2;
-      entry.braking = braking;
-      entry.flash = peer.flash === true;
-      const heat = (entry.brakeHeat ??= new BrakeHeatEstimate());
-      heat.step(peer.brake, speedMs, dt);
-      const bt = syntheticTelemetry.brakeTempsC;
-      for (let i = 0; i < 4; i++) bt[i] = heat.tempsC[i];
-      syntheticTelemetry.trackDistanceM = peer.trackS;
-
-      let wheels: WheelSeating | undefined;
-      const isLow = this.graphicsQuality === 'low';
-      const simpleOpp = isLow || this.simplerOpponents;
-      if (peer.wheels) {
-        wheels = entry.wheels ??= { ground: null, position: peer.position, quaternion: peer.quaternion };
-        wheels.tyres = peer.wheels.tyres;
-        wheels.ground = simpleOpp ? null : peer.wheels.ground;
-        wheels.position = peer.position;
-        wheels.quaternion = peer.quaternion;
-        // Road samples under the treads, tyre shadows and opponent mesh LOD follow distance from the player's car
-        if (this.playerPosValid) {
-          const distM = peer.position.distanceTo(this.playerPos);
-          wheels.detail = simpleOpp ? 0 : tyreDetailAt(distM);
-          const enterM = simpleOpp ? OPPONENT_LOD1_LOW_ENTER_M : OPPONENT_LOD1_ENTER_M;
-          const exitM = simpleOpp ? OPPONENT_LOD1_LOW_EXIT_M : OPPONENT_LOD1_EXIT_M;
-          const prevLod = entry.lod ?? 0;
-          const nextLod: 0 | 1 =
-            prevLod === 0
-              ? distM >= enterM
-                ? 1
-                : 0
-              : distM <= exitM
-                ? 0
-                : 1;
-          entry.lod = nextLod;
-          wheels.lod = nextLod;
-        } else {
-          wheels.detail = simpleOpp ? 0 : 1;
-          entry.lod = simpleOpp ? 1 : 0;
-          wheels.lod = entry.lod;
-        }
-      }
-      // Drawn by the instanced pool, except a ghost, a car a replay follows and one close to the player's car (where its
-      // tyres deform: the pool draws them at rest). Enters past POOL_ENTER_M, leaves inside POOL_EXIT_M
-      const focused = entry.focusFrame !== undefined && this.frameNo - entry.focusFrame < POOL_FOCUS_FRAMES;
-      const distToPlayer = this.playerPosValid ? peer.position.distanceTo(this.playerPos) : Infinity;
-      const ownBody = (entry.ownBody ??= Boolean(opponentSkin(peer.vehicle, liveryCodeOf(peer))?.modelUrl));
-      const poolEnter = this.simplerOpponents && !Number.isFinite(POOL_NEAR_PARAM) ? POOL_SIMPLE_ENTER_M : POOL_ENTER_M;
-      const poolExit = this.simplerOpponents && !Number.isFinite(POOL_NEAR_PARAM) ? POOL_SIMPLE_EXIT_M : POOL_EXIT_M;
-      const pooled = this.carPoolOn && !entry.ghost && !ownBody && !focused && distToPlayer > (entry.pooled ? poolExit : poolEnter);
-      if (entry.pooled && !pooled) this.carPool.release(carRig.root);
-      entry.pooled = pooled;
-      carRig.updateFromTelemetry(syntheticTelemetry, pitchRad, rollRad, wheelRot, dt, wheels);
-      // Dirt from the surfaces under its wheels (a ghost stays clean)
-      if (!entry.ghost) updateCarSurface(carRig.root, { surfaces: peer.wheelFx?.surface, speedMs, mud: this.wetness }, dt, performance.now());
-      // On Low, wheels.ground is already null so seatContactShadow uses physics contact height with zero raycasts
-      seatContactShadow(carRig.root, wheels);
-
-      // Spray off an opponent on a wet road (the road under the player's car stands in for its own), less of it
-      // the farther it is from the player, none past the tier's reach
-      if (this.wetness > 0.12 && !peer.ghost && peer.speedKmh > 30) {
-        const reach = this.spray.reachM;
-        const distM = this.playerPosValid ? peer.position.distanceTo(this.playerPos) : 0;
-        if (distM < reach) {
-          const share = 1 - 0.7 * THREE.MathUtils.smoothstep(distM, OPPONENT_SPRAY_FULL_M, reach);
-          const fwd = this.sprayFwd.set(0, 0, 1).applyQuaternion(peer.quaternion);
-          const right = this.sprayRight.crossVectors(fwd, THREE.Object3D.DEFAULT_UP).normalize();
-          const p = peer.position;
-          const sw = this.sprayWheels;
-          for (let k = 0; k < 4; k++) {
-            const along = k < 2 ? OPPONENT_FRONT_AXLE_M : -OPPONENT_REAR_AXLE_M;
-            const across = k % 2 === 0 ? OPPONENT_HALF_TRACK_M : -OPPONENT_HALF_TRACK_M;
-            sw[k].set(p.x + fwd.x * along + right.x * across, p.y, p.z + fwd.z * along + right.z * across);
-          }
-          const lamp = (this.opponentLampsOn ? 1 : 0.3) + (braking ? 0.7 : 0);
-          this.spray.emitCar(peer.peerId, dt, sw, fwd, this.sprayVel.copy(fwd).multiplyScalar(peer.speedKmh / 3.6), this.wetness, lamp, share);
-        }
-      }
+      entry.peer = peer;
+      const vis = entry.vis;
+      vis.followed = entry.focusFrame !== undefined && this.frameNo - entry.focusFrame < POOL_FOCUS_FRAMES;
+      // Paused, the player's car stands where it was last driven: the cars around it stay drawn (no pop on pause)
+      vis.playerDistM = this.playerPosSeen ? peer.position.distanceTo(this.playerPos) : Infinity;
+      vis.camDistM = cam ? peer.position.distanceTo(cam) : 0;
+      slots.push(vis);
+    }
+    this.drawnOpponents = selectVisibleCars(slots, this.maxVisibleCars, performance.now() / 1000, this.visOrder);
+    for (const peer of peers) {
+      const entry = this.opponentCars.get(peer.peerId);
+      if (entry) this.poseOpponent(entry, peer, dt);
     }
 
     for (const [peerId, entry] of this.opponentCars.entries()) {
       if (!activeIds.has(peerId)) {
         this.dropOpponentRigs(entry);
         this.opponentCars.delete(peerId);
+      }
+    }
+  }
+
+  /**
+   * Poses a car's rig for this frame from its peer state. A car Max visible cars hides is only kept current in the
+   * cheap values its pose eases or integrates (wheel spin, body pitch and roll, disc heat, level of detail): hidden,
+   * left out of the scene's matrix walk, and its rig, dirt, contact shadow and spray not updated
+   */
+  private poseOpponent(entry: OpponentCarEntry, peer: InterpolatedPeerState, dt: number): void {
+    const hidden = !entry.vis.drawn;
+    const carRig = entry.rig;
+    carRig.root.userData.lcCulled = hidden;
+    // (a ghost's own fade decides below whether a drawn ghost shows)
+    carRig.root.visible = !hidden;
+    const ghost = entry.ghost;
+    // A late model load adds meshes to a ghost: look for them twice a second, not by walking the rig every frame
+    if (ghost && !hidden && (entry.ghostCheckS = (entry.ghostCheckS ?? 0) - dt) <= 0) {
+      ghostify(carRig.root);
+      entry.ghostMats = ghostMaterials(carRig.root);
+      entry.ghostCheckS = 0.5;
+    }
+    if (ghost && !hidden && entry.ghostMats) {
+      // Fades out as it nears the player's car and is gone on top of it, so it never fills the cockpit
+      const fade = this.playerPosValid ? ghostFade(peer.position.distanceTo(this.playerPos)) : 1;
+      carRig.root.visible = fade > 0.004;
+      for (const m of entry.ghostMats) m.opacity = GHOST_OPACITY * fade;
+    }
+
+    carRig.root.position.copy(peer.position);
+    carRig.root.quaternion.copy(peer.quaternion);
+
+    // Integrated, so the spokes turn smoothly with frame-time jitter and stop when the car does (paused, replay)
+    const rpm = peer.wheelRPMs[0];
+    const spinRadS = Number.isFinite(rpm) ? (rpm * 2 * Math.PI) / 60 : peer.speedKmh / 3.6 / 0.348;
+    entry.wheelRot = (entry.wheelRot + spinRadS * dt) % (2 * Math.PI);
+    const wheelRot = entry.wheelRot;
+    // Eased: set straight from the pedals, the body snapped by up to 1.15° in a frame whenever the brake crossed 0.2
+    const ease = 1 - Math.exp(-dt / OPPONENT_BODY_EASE_S);
+    const wantPitch = peer.brake > 0.2 ? 0.012 : -peer.throttle * 0.008;
+    const wantRoll = peer.steerAngle * 0.04;
+    const pitchRad = (entry.bodyPitch = entry.bodyPitch === undefined ? wantPitch : entry.bodyPitch + (wantPitch - entry.bodyPitch) * ease);
+    const rollRad = (entry.bodyRoll = entry.bodyRoll === undefined ? wantRoll : entry.bodyRoll + (wantRoll - entry.bodyRoll) * ease);
+
+    // One telemetry object per opponent, refreshed in place (it was a ~70-field literal per car per frame)
+    const syntheticTelemetry = (entry.telemetry ??= createPeerTelemetry());
+    const speedMs = peer.speedKmh / 3.6;
+    syntheticTelemetry.speedKmh = peer.speedKmh;
+    syntheticTelemetry.speedMs = speedMs;
+    // The car's own rpm and gear when it reports them (the AI field), else an estimate from its speed
+    syntheticTelemetry.gear = peer.gear ?? Math.max(1, Math.min(8, Math.ceil(peer.speedKmh / 42)));
+    syntheticTelemetry.rpm = peer.rpm ?? 8500 + (peer.speedKmh % 45) * 95;
+    syntheticTelemetry.throttle = peer.throttle;
+    syntheticTelemetry.brake = peer.brake;
+    syntheticTelemetry.steering = THREE.MathUtils.clamp(steerNormOf(peer.steerAngle), -1, 1);
+    syntheticTelemetry.activeAeroMode = peer.speedKmh > 250 && Math.abs(peer.steerAngle) < 0.05 ? 'X_MODE' : 'Z_MODE';
+    syntheticTelemetry.icePowerKw = 400 * peer.throttle;
+    syntheticTelemetry.mgukPowerKw = peer.throttle > 0.5 ? 250 : -80;
+    syntheticTelemetry.totalPowerKw = 650 * peer.throttle;
+    const braking = peer.brake > 0.2;
+    entry.braking = braking;
+    entry.flash = peer.flash === true;
+    const heat = (entry.brakeHeat ??= new BrakeHeatEstimate());
+    heat.step(peer.brake, speedMs, dt);
+    const bt = syntheticTelemetry.brakeTempsC;
+    for (let i = 0; i < 4; i++) bt[i] = heat.tempsC[i];
+    syntheticTelemetry.trackDistanceM = peer.trackS;
+
+    let wheels: WheelSeating | undefined;
+    const isLow = this.graphicsQuality === 'low';
+    const simpleOpp = isLow || this.simplerOpponents;
+    if (peer.wheels) {
+      wheels = entry.wheels ??= { ground: null, position: peer.position, quaternion: peer.quaternion };
+      wheels.tyres = peer.wheels.tyres;
+      wheels.ground = simpleOpp ? null : peer.wheels.ground;
+      wheels.position = peer.position;
+      wheels.quaternion = peer.quaternion;
+      // Road samples under the treads, tyre shadows and opponent mesh LOD follow distance from the player's car
+      if (this.playerPosValid) {
+        const distM = peer.position.distanceTo(this.playerPos);
+        wheels.detail = simpleOpp ? 0 : tyreDetailAt(distM);
+        const enterM = simpleOpp ? OPPONENT_LOD1_LOW_ENTER_M : OPPONENT_LOD1_ENTER_M;
+        const exitM = simpleOpp ? OPPONENT_LOD1_LOW_EXIT_M : OPPONENT_LOD1_EXIT_M;
+        const prevLod = entry.lod ?? 0;
+        const nextLod: 0 | 1 =
+          prevLod === 0
+            ? distM >= enterM
+              ? 1
+              : 0
+            : distM <= exitM
+              ? 0
+              : 1;
+        entry.lod = nextLod;
+        wheels.lod = nextLod;
+      } else {
+        wheels.detail = simpleOpp ? 0 : 1;
+        entry.lod = simpleOpp ? 1 : 0;
+        wheels.lod = entry.lod;
+      }
+    }
+    // Drawn by the instanced pool, except a ghost, a car a replay follows and one close to the player's car (where its
+    // tyres deform: the pool draws them at rest). Enters past POOL_ENTER_M, leaves inside POOL_EXIT_M
+    const focused = entry.focusFrame !== undefined && this.frameNo - entry.focusFrame < POOL_FOCUS_FRAMES;
+    const distToPlayer = this.playerPosValid ? peer.position.distanceTo(this.playerPos) : Infinity;
+    const ownBody = (entry.ownBody ??= Boolean(opponentSkin(peer.vehicle, liveryCodeOf(peer))?.modelUrl));
+    const poolEnter = this.simplerOpponents && !Number.isFinite(POOL_NEAR_PARAM) ? POOL_SIMPLE_ENTER_M : POOL_ENTER_M;
+    const poolExit = this.simplerOpponents && !Number.isFinite(POOL_NEAR_PARAM) ? POOL_SIMPLE_EXIT_M : POOL_EXIT_M;
+    const pooled = this.carPoolOn && !entry.ghost && !ownBody && !focused && distToPlayer > (entry.pooled ? poolExit : poolEnter);
+    if (entry.pooled && !pooled) this.carPool.release(carRig.root);
+    entry.pooled = pooled;
+    // Hidden: nothing below shows
+    if (hidden) return;
+    carRig.updateFromTelemetry(syntheticTelemetry, pitchRad, rollRad, wheelRot, dt, wheels);
+    // Dirt from the surfaces under its wheels (a ghost stays clean)
+    if (!entry.ghost) updateCarSurface(carRig.root, { surfaces: peer.wheelFx?.surface, speedMs, mud: this.wetness }, dt, performance.now());
+    // On Low, wheels.ground is already null so seatContactShadow uses physics contact height with zero raycasts
+    seatContactShadow(carRig.root, wheels);
+
+    // Spray off an opponent on a wet road (the road under the player's car stands in for its own), less of it
+    // the farther it is from the player, none past the tier's reach
+    if (this.wetness > 0.12 && !peer.ghost && peer.speedKmh > 30) {
+      const reach = this.spray.reachM;
+      const distM = this.playerPosValid ? peer.position.distanceTo(this.playerPos) : 0;
+      if (distM < reach) {
+        const share = 1 - 0.7 * THREE.MathUtils.smoothstep(distM, OPPONENT_SPRAY_FULL_M, reach);
+        const fwd = this.sprayFwd.set(0, 0, 1).applyQuaternion(peer.quaternion);
+        const right = this.sprayRight.crossVectors(fwd, THREE.Object3D.DEFAULT_UP).normalize();
+        const p = peer.position;
+        const sw = this.sprayWheels;
+        for (let k = 0; k < 4; k++) {
+          const along = k < 2 ? OPPONENT_FRONT_AXLE_M : -OPPONENT_REAR_AXLE_M;
+          const across = k % 2 === 0 ? OPPONENT_HALF_TRACK_M : -OPPONENT_HALF_TRACK_M;
+          sw[k].set(p.x + fwd.x * along + right.x * across, p.y, p.z + fwd.z * along + right.z * across);
+        }
+        const lamp = (this.opponentLampsOn ? 1 : 0.3) + (braking ? 0.7 : 0);
+        this.spray.emitCar(peer.peerId, dt, sw, fwd, this.sprayVel.copy(fwd).multiplyScalar(peer.speedKmh / 3.6), this.wetness, lamp, share);
       }
     }
   }
@@ -1846,7 +1979,12 @@ function parkRig(rig: SimCarRig): void {
   rig.root.visible = false;
   rig.root.position.set(0, -500, 0);
   rig.root.userData.lcParked = true;
-  skipMatrixWalk(rig.root, (root) => root.userData.lcParked === true);
+  skipMatrixWalk(rig.root, rigOutOfWalk);
+}
+
+/** A rig parked in the pool, or a car Max visible cars hides: its nodes stay out of the scene's matrix walk */
+function rigOutOfWalk(root: THREE.Object3D): boolean {
+  return root.userData.lcParked === true || root.userData.lcCulled === true;
 }
 
 /** The AI field's drivers (ai-opponents.ts AI_DRIVERS), whose liveries the pool is built in */
@@ -1858,10 +1996,21 @@ const PREWARM_DRIVERS = ['KIG', 'MUS', 'NYA', 'RUB', 'HUY'] as const;
 const PORTED_ONLY = {
   'amg-gt3': { url: '/cars/amg-gt3-evo/model/amg-gt3-evo.glb', config: AMG_GT3_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['amg-gt3'] },
   'bmw-m6-gt3': { url: '/cars/bmw-m6-gt3/model/bmw-m6-gt3.glb', config: BMW_M6_GT3_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['bmw-m6-gt3'] },
+  'mx5-gt4': { url: '/cars/mx5-gt4/model/mx5-gt4.glb', config: MX5_GT4_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['mx5-gt4'] },
+  'aston-vantage-gte': { url: '/cars/aston-vantage-gte/model/aston-vantage-gte.glb', config: ASTON_VANTAGE_GTE_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['aston-vantage-gte'] },
+  'porsche-911-rsr': { url: '/cars/porsche-911-rsr/model/porsche-911-rsr.glb', config: PORSCHE_911_RSR_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['porsche-911-rsr'] },
+  'ferrari-488-gte': { url: '/cars/ferrari-488-gte/model/ferrari-488-gte.glb', config: FERRARI_488_GTE_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['ferrari-488-gte'] },
+  'nissan-gtr-gt1': { url: '/cars/nissan-gtr-gt1/model/nissan-gtr-gt1.glb', config: NISSAN_GTR_GT1_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['nissan-gtr-gt1'] },
   liana: { url: '/cars/liana/model/liana.glb', config: SUZUKI_LIANA_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG.liana },
   'mtr-496r': { url: '/cars/mtr-496r/model/mtr-496r.glb', config: MTR_496R_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['mtr-496r'] },
   'zonda-c12r': { url: '/cars/zonda-c12r/model/zonda-c12r.glb', config: ZONDA_C12R_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['zonda-c12r'] },
+  'ligier-jsp4': { url: '/cars/ligier-jsp4/model/ligier-jsp4.glb', config: LIGIER_JSP4_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['ligier-jsp4'] },
+  'audi-r8-hit': { url: '/cars/audi-r8-hit/model/audi-r8-hit.glb', config: AUDI_R8_HIT_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['audi-r8-hit'] },
+  'oreca-07': { url: '/cars/oreca-07/model/oreca-07.glb', config: ORECA_07_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['oreca-07'] },
+  'vanwall-680': { url: '/cars/vanwall-680/model/vanwall-680.glb', config: VANWALL_680_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['vanwall-680'] },
   'lc-lmdh': { url: '/cars/lc-lmdh/model/lc-lmdh.glb', config: LC_LMDH_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['lc-lmdh'] },
+  // No lock of its own in CAR_WHEEL_LOCKS_DEG yet: the default, as the player's own LC-GT3 turns its wheel
+  'lc-gt3': { url: '/cars/lc-gt3/model/lc-gt3.glb', config: LC_GT3_CONFIG, lockDeg: carWheelLockDeg('lc-gt3') },
   'nissan-r33-jgtc': {
     url: '/cars/nissan-r33-jgtc/model/nissan-r33-jgtc.glb',
     config: NISSAN_R33_CONFIG,
@@ -1897,6 +2046,11 @@ const PORTED_ONLY = {
     config: PORSCHE_934_RSR_CONFIG,
     lockDeg: CAR_WHEEL_LOCKS_DEG['porsche-934-rsr'],
   },
+  'copa-montana': {
+    url: '/cars/copa-montana/model/copa-montana.glb',
+    config: COPA_MONTANA_CONFIG,
+    lockDeg: CAR_WHEEL_LOCKS_DEG['copa-montana'],
+  },
   // The Ferrari; each driver's livery brings their team's car (`opponentSkin`)
   'f1-2007': {
     url: f12007BodyUrl('ferrari'),
@@ -1907,6 +2061,11 @@ const PORTED_ONLY = {
     url: '/cars/ka100/model/ka100.glb',
     config: KA100_KART_CONFIG,
     lockDeg: CAR_WHEEL_LOCKS_DEG.ka100,
+  },
+  cat04: {
+    url: '/cars/cat04/model/cat04.glb',
+    config: CAT04_CONFIG,
+    lockDeg: CAR_WHEEL_LOCKS_DEG.cat04,
   },
 } as const satisfies Partial<Record<VehicleModelId, { url: string; config: unknown; lockDeg: number }>>;
 type PortedKind = keyof typeof PORTED_ONLY;

@@ -10,16 +10,19 @@
     "tryAgain": "Try again",
     "myPlace": "You are P{rank} of {total}",
     "viewProfile": "View {name}''s profile",
-    "placesBetween": "Places left out"
+    "placesBetween": "Skipped positions"
   },
   "input": {
-    "drivenWith": "Driven with: {input, select, keyboard {Keyboard} controller {Controller} wheel {Wheel} other {Touch screen}}"
+    "drivenWith": "Driven with: {input, select, keyboard {Keyboard} controller {Controller} wheel {Wheel} other {Touchscreen}}"
+  },
+  "flags": {
+    "damage": "Driven with damage on"
   },
   "conditions": {
     "full": "Full",
     "fullTitle": "Full realism: complete tyre wear, thermal grip and wet-weather model",
     "standard": "Standard",
-    "standardTitle": "Standard realism: tyre wear on, softened tyre temperatures",
+    "standardTitle": "Standard realism: tyre wear on, milder tyre temperatures",
     "casual": "Casual",
     "casualTitle": "Casual realism: no tyre wear, forgiving tyre temperatures",
     "pro": "Pro",
@@ -36,10 +39,10 @@
     "totals": "{lapCount, plural, one {{laps} lap} other {{laps} laps}} · {driverCount, plural, one {{drivers} driver} other {{drivers} drivers}}",
     "behind": "{gap} s behind {driver}",
     "raceGhost": "Race ghost",
-    "raceGhostOf": "Race the ghost of {driver}''s lap",
-    "raceGhostAhead": "Race the ghost ahead",
+    "raceGhostOf": "Race {driver}''s ghost",
+    "raceGhostAhead": "Race ghost ahead",
     "applySetup": "Apply setup",
-    "applySetupFrom": "Apply setup from {driver}''s lap",
+    "applySetupFrom": "Apply {driver}''s setup",
     "circuit": "Circuit",
     "board": "Board",
     "myCar": "My car",
@@ -53,7 +56,9 @@
     "filtersOn": "Filters · {count} on",
     "noAssists": "No assists",
     "fullRealism": "Full realism",
+    "realismBoard": "Realism leaderboard",
     "wetLaps": "Wet laps",
+    "damageLaps": "Damage on",
     "fastestOnBoard": "Fastest on this board",
     "loading": "Loading online times…",
     "loadFailed": "Couldn''t load online times.",
@@ -69,7 +74,7 @@
     "previousPage": "Previous page",
     "nextPage": "Next page",
     "pageOf": "Page <b>{page}</b> of {pages}",
-    "yourRowHere": "Your row is on this page",
+    "yourRowHere": "Your lap is on this page",
     "jumpToMe": "Jump to me"
   },
   "hallOfFame": {
@@ -83,7 +88,7 @@
     "inProgress": "In progress",
     "podium": "{event} Physics {version} podium",
     "recordHolders": "Fastest Lap record holders",
-    "recordHoldersHint": "Current P1 on contested boards ({min}+ drivers). Tap a badge to inspect or challenge.",
+    "recordHoldersHint": "Current P1 on contested boards ({min}+ drivers). Select a badge to inspect or challenge.",
     "filterByClass": "Filter record holders by car class",
     "allClasses": "All classes",
     "classRecordHolders": "{class} Fastest Lap record holders",
@@ -126,17 +131,17 @@
     "driversShort": "{drivers} drv",
     "manual": "+{count} awarded manually",
     "manualNote": "+{count} awarded manually: {note}",
-    "tapCircuit": "Tap any circuit to open its board and challenge the record.",
+    "tapCircuit": "Select any circuit to open its board and challenge the record.",
     "legend": {
       "key": "Badge key",
       "weekly": "{medals, select, gold {Weekly 1st} silver {Weekly 2nd} bronze {Weekly 3rd} goldSilver {Weekly 1st–2nd} silverBronze {Weekly 2nd–3rd} goldBronze {Weekly 1st, 3rd} other {Weekly 1st–3rd}}",
       "trackRecord": "Fastest lap",
       "og": "Physics V1",
-      "bulb": "Game idea",
-      "creator": "Made the game",
+      "bulb": "Contributed an idea",
+      "creator": "Created LibreCorsa",
       "goat": "Most decorated driver",
       "stig": "Middle Gear Lap Board P1",
-      "supporter": "Supports the game"
+      "supporter": "Supports LibreCorsa"
     }
   },
   "profile": {
@@ -146,7 +151,7 @@
     "driverStats": "Driver stats",
     "loadFailed": "Couldn''t load this driver''s profile.",
     "refreshFailed": "Refresh failed. Showing cached stats.",
-    "ratingTitle": "Average percentile across circuits, weighted toward 50 when few circuits are driven",
+    "ratingTitle": "Average percentile across circuits, weighted toward 50 with few circuits driven",
     "outOf100": "out of 100",
     "rating": "Rating",
     "circuits": "{count, plural, one {Circuit} other {Circuits}}",
@@ -157,7 +162,7 @@
     "wins": "{count, plural, one {Win} other {Wins}}",
     "podiums": "{count, plural, one {Podium} other {Podiums}}",
     "bestFinish": "Best finish",
-    "bestLapsNote": "Current physics boards, all assists and conditions. Rating weights few circuits toward 50.",
+    "bestLapsNote": "Current physics boards (Full realism). Ratings with few circuits are weighted toward 50.",
     "sortLabel": "Sort best laps",
     "sortRank": "Best rank",
     "sortCircuit": "Circuit",
@@ -174,12 +179,63 @@
     "report": "Report lap",
     "reportLabel": "Report {name}''s lap at {circuit} ({car})",
     "colReport": "Report",
-    "safety": "Safety rating {grade} · {rating} of 100, from {count, plural, one {# race} other {# races}}",
-    "safetyTitle": "Climbs with clean racing, most of all close to other cars; falls with contact and race control's calls"
+    "safety": "Safety rating {grade} · {rating}/100 across {count, plural, one {# race} other {# races}}",
+    "safetyTitle": "Rises with clean racing, especially wheel-to-wheel; drops with contact and race control penalties"
   },
   "kinds": {
-    "lapTimes": "Every lap posted on this circuit, in any car with any setup. Your fastest one stays on the board.",
-    "timeTrials": "A set circuit and car on the same rules for everyone: a new one each week, plus the Middle Gear board that stays. The week's fastest get medals.",
-    "hallOfFame": "Who holds the fastest lap on each busy board, and the medals from every finished week of Time trials."
+    "lapTimes": "Every lap set on this circuit, in any car and setup. Your fastest lap stays on the board.",
+    "timeTrials": "Fixed circuit, car and rules for everyone: a new event each week, plus the permanent Middle Gear board. Top weekly finishers earn medals.",
+    "hallOfFame": "Fastest-lap record holders on contested boards, plus medal winners from every completed week of Time trials."
+  },
+  "career": {
+    "title": "Career board",
+    "disciplineLabel": "Discipline",
+    "listLabel": "Careers on the {discipline} board",
+    "seasons": "{count, plural, one {# season} other {# seasons}}",
+    "topSeries": "Highest: {series}",
+    "points": "{score} pts",
+    "total": "{count, plural, one {# career} other {# careers}}",
+    "openCareer": "Open {name}''s career",
+    "status": {
+      "active": "Racing",
+      "complete": "Complete",
+      "over": "Over"
+    },
+    "notOnBoard": "None of your careers in this discipline is on the board yet. Finish a season and it goes up.",
+    "oldSeasonsLeftOut": "{count, plural, one {# season you raced before the new scoring doesn''t count} other {# seasons you raced before the new scoring don''t count}} here.",
+    "oldCareerOff": "Careers raced only under the old scoring stay off the board.",
+    "empty": "No careers on this board yet. Finish a season to be the first.",
+    "loading": "Loading the career board",
+    "error": "The career board sent an answer I couldn''t read.",
+    "offline": "Couldn''t reach the career board. Check your connection.",
+    "closed": "The career board is closed right now.",
+    "retry": "Try again",
+    "more": "Show more",
+    "detail": {
+      "summary": "{score} pts over {count, plural, one {# season} other {# seasons}}",
+      "season": "Season {n}: {series}",
+      "attempt": "Attempt {attempt}",
+      "place": "P{position} of {grid}",
+      "promoted": "Promoted",
+      "roundsLabel": "Rounds of season {n}",
+      "round": "Round",
+      "circuit": "Circuit",
+      "finish": "Finish",
+      "multiplier": "Multiplier",
+      "score": "Points",
+      "dnf": "DNF",
+      "mult": "×{mult}",
+      "loading": "Loading this career",
+      "error": "Couldn''t load this career.",
+      "gone": "This career is no longer on the board."
+    },
+    "send": {
+      "placed": "Career sent to the board: P{rank} of {total}",
+      "later": "Couldn''t send your career to the board. I''ll try again after your next season.",
+      "taken": "Your driver name is taken on the online boards, so your career wasn''t sent. Change it in your profile and it goes after your next season.",
+      "name": "Your driver name can''t go on the online boards, so your career wasn''t sent.",
+      "banned": "This driver can''t post to the online boards.",
+      "refused": "The career board didn''t take this career."
+    }
   }
 }

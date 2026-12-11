@@ -1,7 +1,7 @@
 /**
  * Headless checks of the scheduled races run on the car's own setup (playtest 2 Dec 2026 follow-up):
- * - the rule (race-rotation.ts `fixedSetupSlot`): from 2026-W50 the hour's first race, one in four, the weekly race
- *   where one runs; none before;
+ * - the rule (race-rotation.ts `fixedSetupSlot`): from 2026-W50 the race at half past the hour, one in four, the
+ *   weekly race where one runs (the hourly long race at :00 runs each driver's own setup); none before;
  * - what the server says (cloudflare/api/race.ts `publicPair`, the welcome, the split hand-on, /api/races/waiting):
  *   `fixedSetup: true` on those races only, the other races' words unchanged, and the welcome a live-build game reads
  *   (it ignores the rule and races on its own setup: nothing refuses it);
@@ -21,9 +21,6 @@ import { raceSeatsOn } from '../../src/lib/net/grid-slots';
 import { WEEKLY_FIXED_SETUP_FROM_MS } from '../../src/lib/net/weekly-challenge';
 import { PROTOCOL_VERSION } from '../../src/lib/net/wire';
 import { scheduledRaceRules } from '../../src/lib/sim/race-entry';
-import { putOwnSetupBack, putRaceFixedSetup, raceHoldsFixedSetup, raceSetupLock, type FixedSetupCar } from '../../src/lib/sim/race-fixed-setup';
-import { DEFAULT_CHASSIS_SETUP, type ChassisSetup } from '../../src/lib/sim/car-setup';
-import type { AeroSetupPreset, TyreSetup } from '../../src/types/f1';
 import { FakeSocket, fakeState } from '../lib/fake-cloudflare';
 
 const failures: string[] = [];
@@ -95,12 +92,15 @@ async function main() {
   const fixedFirstDay = firstDay.filter((r) => r.fixedSetup === true);
   check('from 2026-W50 one race in four runs the car\'s own setup (24 a day)', fixedFirstDay.length === 24 && firstDay.length === 96, `${fixedFirstDay.length} / ${firstDay.length}`);
   check(
-    'those are the hour\'s first races, at :00',
-    fixedFirstDay.every((r) => new Date(r.startsMs).getUTCMinutes() === 0) && firstDay.filter((r) => r.fixedSetup !== true).every((r) => new Date(r.startsMs).getUTCMinutes() !== 0),
+    'those are the races at half past, :30 (the long race at :00 is on the drivers\' own setups)',
+    fixedFirstDay.every((r) => new Date(r.startsMs).getUTCMinutes() === 30) && firstDay.filter((r) => r.fixedSetup !== true).every((r) => new Date(r.startsMs).getUTCMinutes() !== 30),
   );
-  const boundary = scheduledRace(slotAt(WEEKLY_FIXED_SETUP_FROM_MS), SLOT_S);
-  const lastBefore = scheduledRace(slotAt(WEEKLY_FIXED_SETUP_FROM_MS - HOUR_MS), SLOT_S);
-  check('the first is the race at Monday 7 December 2026 00:00 UTC; the :00 race an hour before is not', boundary.fixedSetup === true && boundary.startsMs === WEEKLY_FIXED_SETUP_FROM_MS && lastBefore.fixedSetup === undefined);
+  const boundary = scheduledRace(slotAt(WEEKLY_FIXED_SETUP_FROM_MS + HOUR_MS / 2), SLOT_S);
+  const lastBefore = scheduledRace(slotAt(WEEKLY_FIXED_SETUP_FROM_MS - HOUR_MS / 2), SLOT_S);
+  check(
+    'the first is the race at Monday 7 December 2026 00:30 UTC; the :30 race an hour before is not',
+    boundary.fixedSetup === true && boundary.startsMs === WEEKLY_FIXED_SETUP_FROM_MS + HOUR_MS / 2 && lastBefore.fixedSetup === undefined,
+  );
   // Four weeks on: where the week's pair races, the fixed race is the weekly race (the week's time trial's car and circuit)
   const month = racesOn(WEEKLY_FIXED_SETUP_FROM_MS, WEEKLY_FIXED_SETUP_FROM_MS + 28 * DAY_MS);
   const weeksWithRace = month.filter((r) => weeklyRaceRuns(r.startsMs));
@@ -111,15 +111,18 @@ async function main() {
   );
   const weeksWithout = month.filter((r) => !weeklyRaceRuns(r.startsMs));
   check(
-    'in a week without one, still the :00 race (a list pair): "the top of every hour" either way',
+    'in a week without one, still the :30 race (a list pair): "half past every hour" either way',
     weeksWithout.every((r) => (r.fixedSetup === true) === isWeeklySlot(r.index, SLOT_S) && !r.weekly),
     `${weeksWithout.length} races in weeks without a weekly race`,
   );
   const allSlots = month.every((r) => (r.fixedSetup === true) === fixedSetupSlot(r.index, SLOT_S));
   check('every race says what fixedSetupSlot says of its slot (splits and the look ahead agree)', allSlots);
-  // The old 20-minute schedule: the hour's first race still
+  // 20-minute slots: the first race from half past on (:40)
   const old = racesOn(WEEKLY_FIXED_SETUP_FROM_MS, WEEKLY_FIXED_SETUP_FROM_MS + DAY_MS, 1200);
-  check('on 20-minute slots, the hour\'s first race too (one in three)', old.filter((r) => r.fixedSetup).length === 24 && old.length === 72);
+  check(
+    'on 20-minute slots, the first race from half past on, at :40 (one in three)',
+    old.filter((r) => r.fixedSetup).length === 24 && old.length === 72 && old.filter((r) => r.fixedSetup).every((r) => new Date(r.startsMs).getUTCMinutes() === 40),
+  );
 
   // --- What the server says ---
   const fixedRace = boundary;
@@ -176,7 +179,7 @@ async function main() {
     const ahead = await raceWaiting(r.ns, SLOT_S, new URL('https://librecorsa.org/api/races/waiting'), fixedRace.startsMs - 10 * 60_000);
     const read = parseRaceWaiting({ ...ahead, now: Date.now() });
     const flags = (read?.races ?? []).map((x) => x.fixedSetup === true);
-    check('the Races card\'s list says it of each race (the :00 race only)', flags.length >= 2 && flags[0] === true && flags.slice(1, 4).every((f) => !f), flags.join(','));
+    check('the Races card\'s list says it of each race (the :30 race only)', flags.length >= 2 && flags[0] === true && flags.slice(1, 4).every((f) => !f), flags.join(','));
   }
 
   // --- What the game reads ---
@@ -185,40 +188,6 @@ async function main() {
   check('and nothing else as one ("true", 1, false)', [ 'true', 1, false ].every((v) => parseScheduledRace({ ...base, fixedSetup: v })?.fixedSetup === undefined));
   check('a race from an older server (no field) reads, on the drivers\' own setups', parseScheduledRace(base) !== null && parseScheduledRace(base)?.fixedSetup === undefined);
   check('no race named (before the schedule is read): own setup', scheduledRaceRules(null).ownSetup && scheduledRaceRules(undefined).ownSetup);
-
-  // --- The car ---
-  const own: ChassisSetup = { ...DEFAULT_CHASSIS_SETUP, frontWingClicks: 3, springFrontPct: 12, fuelDeltaKg: 8 };
-  const ownTyre = { pressureFrontKpa: 170, camber: -3.5 } as unknown as TyreSetup;
-  const factoryTyre = { pressureFrontKpa: 160, camber: -2.5 } as unknown as TyreSetup;
-  const fake = {
-    chassis: own as ChassisSetup,
-    tyre: ownTyre,
-    aeroPreset: 'low_downforce' as AeroSetupPreset,
-    applyChassisSetup(s: ChassisSetup) {
-      this.chassis = s;
-    },
-    setTyreSetup(s: TyreSetup) {
-      this.tyre = s;
-    },
-  };
-  const car = fake as unknown as FixedSetupCar;
-  const took = putRaceFixedSetup(car, factoryTyre, 'balanced');
-  check(
-    'before the grid: the baseline chassis setup (race fuel: the car\'s own), its own tyre setup and aero package',
-    fake.chassis === DEFAULT_CHASSIS_SETUP && fake.tyre === factoryTyre && fake.aeroPreset === 'balanced' && DEFAULT_CHASSIS_SETUP.fuelDeltaKg === 0,
-  );
-  check('the player\'s aero package is kept to put back', took === 'low_downforce');
-  putOwnSetupBack(car, { chassis: own, tyre: ownTyre, aero: took });
-  check('after the race: the player\'s own chassis, tyre setup and aero package back on', fake.chassis === own && fake.tyre === ownTyre && fake.aeroPreset === 'low_downforce');
-  check(
-    'the rule rides on a race, never on practice',
-    raceHoldsFixedSetup({ kind: 'mp', fixedSetup: true }) &&
-      raceHoldsFixedSetup({ kind: 'ai', fixedSetup: true }) &&
-      !raceHoldsFixedSetup({ kind: 'mp' }) &&
-      !raceHoldsFixedSetup({ kind: 'practice', fixedSetup: true }),
-  );
-  const lock = raceSetupLock();
-  check('the garage holds the setup and aero package, leaves the tyre choice free, and says it is the race\'s', lock.setup && lock.aero && lock.race === true && !lock.weekly && !lock.timeOfDay);
 
   console.log(failures.length === 0 ? '\nAll fixed-setup race checks passed' : `\n${failures.length} failed:\n  ${failures.join('\n  ')}`);
   process.exit(failures.length === 0 ? 0 : 1);

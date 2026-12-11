@@ -5,7 +5,7 @@ import { SITE_NAME } from "@/lib/site";
 
 // The account outside the game: sign in, see what the account holds, sign out or delete it. App stores ask for a web
 // page that deletes an account; this is it, and it needs nothing of the game to load
-const DESCRIPTION = "Sign in to your LibreCorsa account to see its driver names, sign-ins and devices, or to delete it.";
+const DESCRIPTION = "Sign in to your LibreCorsa account to manage your driver names, linked sign-ins, and devices, or delete your account.";
 
 export const metadata: Metadata = {
   title: "Account",

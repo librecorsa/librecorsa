@@ -41,7 +41,7 @@ import {
 
 /** A personal best as this device stores it, without its recording */
 export interface LocalBestLap {
-  /** Its IndexedDB key ("<track>|<car>|<board>") */
+  /** Its IndexedDB key ("<track>|<car>|<board>", a mod car's with "|<mod car>" after) */
   key: string;
   trackId: string;
   vehicle: string;
@@ -498,12 +498,12 @@ export function browserGhosts(): LocalGhosts {
         return "skipped";
       }
       try {
-        const [ghostStore, { validateLapRecording }, { lapBoardClass }] = await Promise.all([store(), import("@/lib/sim/lap-recorder"), import("@/lib/sim/lap-types")]);
+        const [ghostStore, { validateLapRecording }, { lapBoardClass, lapModCar }] = await Promise.all([store(), import("@/lib/sim/lap-recorder"), import("@/lib/sim/lap-types")]);
         const lap = validateLapRecording(raw);
         if (!lap) return "skipped";
         if (await ghostStore.saveBestLapIfFaster(lap)) return "kept";
-        // Not kept: slower than the one here, or the store refused it
-        const here = await ghostStore.loadBestLap(lap.trackId, lap.vehicle, lap.conditions ? lapBoardClass(lap.conditions) : null);
+        // Not kept: slower than the one here (its own car's: a mod car's is kept apart), or the store refused it
+        const here = await ghostStore.loadBestLap(lap.trackId, lap.vehicle, lap.conditions ? lapBoardClass(lap.conditions) : null, lapModCar(lap));
         return here && here.lapTimeMs <= lap.lapTimeMs ? "skipped" : "failed";
       } catch {
         return "failed";

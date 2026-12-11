@@ -24,8 +24,9 @@
 import * as THREE from "three";
 import type { CarTelemetry, ControlInputs } from "@/types/f1";
 import type { SimulatorCar } from "../simulator-car";
-import { CarStateView } from "./car-state";
-import { CAR_CALLABLE, CAR_SETTABLE, type CarCallable, type CarSettable, type PageRaceControl, type SimCommand, type SimEvent } from "./sim-protocol";
+import { blankCarState, CarStateView } from "./car-state";
+import { CAR_CALLABLE, CAR_SETTABLE, type CarCallable, type CarSettable, type InlineFfbFrame, type PageRaceControl, type SimCommand, type SimEvent } from "./sim-protocol";
+import { createSharedStateMeta, type SharedSimMemory } from "./sim-shared";
 
 /**
  * How the stand-in treats each member of a car. Typed over every `SimulatorCar` member, so a new one does not compile
@@ -81,6 +82,7 @@ const MEMBERS: Record<keyof SimulatorCar, MemberKind> = {
   tireCompound: "config",
   // The car's data, the same on the twin and the worker's car
   tyreCompounds: "local",
+  qualifyingCompound: "local",
   trackLimitsMode: "config",
   trackLimitsHold: "config",
   gridHold: "config",
@@ -118,6 +120,7 @@ const MEMBERS: Record<keyof SimulatorCar, MemberKind> = {
   setOvertakingRules: "call",
   setDamageEffects: "call",
   setSimRealism: "call",
+  setRaceFuel: "call",
   setEnergySession: "call",
   invalidateLap: "liveCall",
   setAeroWakeState: "liveCall",
@@ -141,9 +144,11 @@ const MEMBERS: Record<keyof SimulatorCar, MemberKind> = {
   aiTyreGrip: "localCall",
   tyreWearToCliff: "localCall",
   aiPlayerGap: "localCall",
+  aiPhysicsLod: "localCall",
   towBrakeLossMs2: "localCall",
   aiBaseSpeedProfile: "localCall",
   createAiPeerCar: "localCall",
+  raceFuelLap: "localCall",
 
   renderLeadS: "own",
   drawLapTimeS: "own",
@@ -184,8 +189,14 @@ export interface RemoteCarLink {
   lockstep?(): boolean;
   /** The race control the page answers for the car this frame (an online race's), sent with a lockstep frame's controls */
   raceControl?(): PageRaceControl | null;
+  /** Inline FFB frame metadata to coalesce onto this frame's `inputs` command (1 message instead of 2) */
+  ffbFrame?(): InlineFfbFrame | null;
   /** Lockstep frames sent to the worker that it has not handled yet, as far as the page knows */
   unanswered?(): number;
+  /** Zero-copy shared memory when SAB hot path is active */
+  readonly sharedMemory?: SharedSimMemory | null;
+  /** Adopted car number for matching SAB seqlock snapshots */
+  readonly carNumber?: number;
 }
 
 export interface RemoteCar {
@@ -211,6 +222,8 @@ export interface RemoteCar {
   readonly stateWallMs: number | null;
   /** The worker's events about this car */
   receive(event: SimEvent): void;
+  /** Reads the latest SAB seqlock snapshot directly into the view without waiting for `onmessage`; returns true if updated */
+  syncShared(): boolean;
   /** Lockstep frames held back so far while the worker was behind (their time went with the next frame sent) */
   readonly framesHeld: number;
   /** The worker failed: the page drives the car from here on */
@@ -247,6 +260,15 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
   let framesHeld = 0;
   let heldInputs: Partial<ControlInputs> = {};
   let heldWallMs = 0;
+  /** Inline FFB frame state held back alongside held lockstep frames */
+  let heldFfbDtS = 0;
+  let heldFfbActive = false;
+  let heldFfbRimDeg: number | null = null;
+  let hasHeldFfb = false;
+  /** Preallocated scratch objects for zero-allocation SAB seqlock reads */
+  const sabState = blankCarState();
+  const sabMeta = createSharedStateMeta();
+  let lastSabSeq = 0;
   /**
    * One-frame presses (paddles, neutral, the X-mode and Overtake buttons, Reverse/Drive) not sent yet: those of the frames
    * held back, and any a frame sent could not carry. A frame carries one of each kind, as each frame the page steps
@@ -290,6 +312,55 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
     twinFresh = false;
   };
 
+  /** Pulls the newest SAB seqlock snapshot and FFB ring samples directly into `view` without waiting for `onmessage` */
+  const syncShared = (): boolean => {
+    const mem = link.sharedMemory;
+    if (!mem) return false;
+    const curSeq = mem.stateSeq();
+    if (curSeq === 0 || (curSeq & 1) !== 0) {
+      if (!remote) mem.discardFfbSamples();
+      return false;
+    }
+    if (curSeq === lastSabSeq) {
+      // Same committed epoch & car: drain any newly pushed FFB subframes while driving
+      if (remote && stateEpoch === epoch) {
+        mem.drainFfbSamples(pendingFfb);
+        if (pendingFfb.length > MAX_PENDING_FFB) pendingFfb.splice(0, pendingFfb.length - MAX_PENDING_FFB);
+      } else {
+        mem.discardFfbSamples();
+      }
+      return false;
+    }
+    if (!mem.readCarState(sabState, sabMeta)) return false;
+    if ((link.carNumber !== undefined && sabMeta.car !== link.carNumber) || sabMeta.epoch !== epoch) {
+      // Stale car or pre-reset epoch: discard any leftover FFB samples from the old epoch instead of draining them
+      mem.discardFfbSamples();
+      return false;
+    }
+    lastSabSeq = sabMeta.seq;
+    view.apply(sabState);
+    if (sabMeta.hasLapTelemetry) {
+      // Keep lap-critical counters in lockstep with pose so crossing S/F never wraps sMeters ahead of lapCount
+      const t = view.telemetry;
+      t.lapCount = sabMeta.lapCount;
+      t.currentLapTimeMs = sabMeta.currentLapMs;
+      t.lastLapTimeMs = sabMeta.lastLapMs;
+      t.bestLapTimeMs = sabMeta.bestLapMs;
+      t.lapInvalid = sabMeta.lapInvalid;
+      if (sabMeta.outLap !== undefined) t.outLap = sabMeta.outLap;
+    }
+    stateEpoch = sabMeta.epoch;
+    stateWallMs = sabMeta.wallMs;
+    stateLeadS = sabMeta.leadS;
+    if (remote) {
+      mem.drainFfbSamples(pendingFfb);
+      if (pendingFfb.length > MAX_PENDING_FFB) pendingFfb.splice(0, pendingFfb.length - MAX_PENDING_FFB);
+    } else {
+      mem.discardFfbSamples();
+    }
+    return true;
+  };
+
   const step = (dtSeconds: number, inputs: Partial<ControlInputs>): unknown => {
     if (!remote) {
       if (awaitingWorker && !failed) return twin.telemetry;
@@ -297,6 +368,7 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
       return twin.step(dtSeconds, inputs);
     }
     stepped = true;
+    const ffbFrame = link.ffbFrame?.() ?? null;
     if (link.lockstep?.()) {
       if ((link.unanswered?.() ?? 0) > MAX_UNANSWERED_FRAMES && heldS + dtSeconds <= MAX_HELD_S) {
         // The worker is behind: this frame waits for the next one sent, which steps its time too
@@ -305,16 +377,32 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
         framesHeld++;
         heldInputs = inputs;
         heldWallMs = wallNowMs();
+        if (ffbFrame) {
+          heldFfbDtS += ffbFrame.dtS;
+          heldFfbActive = ffbFrame.active;
+          heldFfbRimDeg = ffbFrame.rimDeg;
+          hasHeldFfb = true;
+        }
         owePresses(inputs);
       } else if (heldFrames > 0 || owed > 0) {
         owePresses(inputs);
-        postFrame(withOwedPresses(inputs), heldS + dtSeconds, wallNowMs(), heldFrames);
+        const mergedFfb: InlineFfbFrame | null =
+          ffbFrame || hasHeldFfb
+            ? {
+                active: ffbFrame ? ffbFrame.active : heldFfbActive,
+                rimDeg: ffbFrame ? ffbFrame.rimDeg : heldFfbRimDeg,
+                dtS: Math.min(0.1, heldFfbDtS + (ffbFrame ? ffbFrame.dtS : 0)),
+              }
+            : null;
+        postFrame(withOwedPresses(inputs), heldS + dtSeconds, wallNowMs(), heldFrames, mergedFfb);
         heldS = 0;
         heldFrames = 0;
-      } else postFrame(inputs, dtSeconds, wallNowMs(), 0);
+        heldFfbDtS = 0;
+        hasHeldFfb = false;
+      } else postFrame(inputs, dtSeconds, wallNowMs(), 0, ffbFrame);
     } else {
       sendHeld();
-      link.post({ type: "inputs", inputs });
+      link.post(ffbFrame ? { type: "inputs", inputs, ffbFrame } : { type: "inputs", inputs });
     }
     // The steering torque of the ticks since the last frame, for the force feedback to play
     view.telemetry.ffbSubframeSamples = pendingFfb;
@@ -329,15 +417,23 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
   };
 
   /** A lockstep frame to the worker: `folded` frames held back before it, whose time `dtS` includes */
-  const postFrame = (inputs: Partial<ControlInputs>, dtS: number, wallMs: number, folded: number) => {
+  const postFrame = (inputs: Partial<ControlInputs>, dtS: number, wallMs: number, folded: number, ffbFrame: InlineFfbFrame | null = null) => {
     const rc = link.raceControl?.() ?? null;
-    link.post({ type: "inputs", inputs, frame: folded > 0 ? { dtS, wallMs, folded } : { dtS, wallMs }, ...(rc ? { rc } : {}) });
+    link.post({
+      type: "inputs",
+      inputs,
+      frame: folded > 0 ? { dtS, wallMs, folded } : { dtS, wallMs },
+      ...(rc ? { rc } : {}),
+      ...(ffbFrame ? { ffbFrame } : {}),
+    });
   };
   /** The page takes the car back: frames held back and presses owed are no part of the car it goes on with */
   const dropHeld = () => {
     heldS = 0;
     heldFrames = 0;
     heldInputs = {};
+    heldFfbDtS = 0;
+    hasHeldFfb = false;
     for (const k of PRESS_KEYS) pressesOwed[k] = 0;
     gearsOwed.length = 0;
     owed = 0;
@@ -348,9 +444,14 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
    */
   const sendHeld = () => {
     if (heldFrames === 0) return;
-    postFrame(withOwedPresses(heldInputs), heldS, heldWallMs, heldFrames - 1);
+    const heldFfb: InlineFfbFrame | null = hasHeldFfb
+      ? { active: heldFfbActive, rimDeg: heldFfbRimDeg, dtS: Math.min(0.1, heldFfbDtS) }
+      : null;
+    postFrame(withOwedPresses(heldInputs), heldS, heldWallMs, heldFrames - 1, heldFfb);
     heldS = 0;
     heldFrames = 0;
+    heldFfbDtS = 0;
+    hasHeldFfb = false;
   };
   const owePresses = (inputs: Partial<ControlInputs>) => {
     for (const k of PRESS_KEYS) {
@@ -505,6 +606,8 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
       place(twin);
       twinFresh = true;
       awaitingWorker = true;
+      pendingFfb = [];
+      link.sharedMemory?.discardFfbSamples();
       return ++epoch;
     },
     setRemote(on) {
@@ -532,6 +635,7 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
       wasStepping = stepped;
       stepped = false;
     },
+    syncShared,
     receive(event) {
       if (event.type === "ready") {
         ready = true;
@@ -548,6 +652,9 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
           syncTwinToWorker();
           remote = false;
         }
+      } else if (event.type === "sabState" && event.epoch === epoch) {
+        syncShared();
+        if (event.telemetry) view.applyTelemetry(event.telemetry);
       } else if (event.type === "state" && event.epoch === epoch) {
         view.apply(event.state);
         if (event.telemetry) view.applyTelemetry(event.telemetry);

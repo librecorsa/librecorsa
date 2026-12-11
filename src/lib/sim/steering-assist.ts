@@ -109,12 +109,21 @@ export interface SteeringAssistSettings {
   };
 }
 
+/**
+ * Front-tyre slip target bounds for keyboard/controller steering assist: baseline 85 % of learned peak slip and hard
+ * capped at 88 %, keeping steering smooth and responsive (including tight hairpins) while leaving peak-slip cornering
+ * headroom that only direct steering (wheel / mouse / touch / unassisted stick) can extract.
+ */
+export const MAX_ASSIST_TARGET_SLIP = 0.88;
+const BASE_ASSIST_TARGET_SLIP = 0.85;
+const MIN_ASSIST_TARGET_SLIP = 0.55;
+
 /** One device's steering assist sliders (PlayerSettings.padTuning / keyboardTuning): see ASSIST_SLIDERS */
 export interface DeviceAssistTuning {
   selfSteerStrength: number;
   dampingStrength: number;
   speedSensitivity: number;
-  /** Offset of the front tyres' grip target from 95 % of their peak slip (negative = a safer margin) */
+  /** Offset of the front tyres' grip target from 85 % of their peak slip (negative = a safer margin, capped at 88 %) */
   slipLimitMargin: number;
   /** Most road-wheel angle the self-steer turns to by itself (deg; at most the car's lock) */
   maxSelfSteerAngleDeg: number;
@@ -166,7 +175,7 @@ const SLIDERS: { readonly [K in keyof DeviceAssistTuning]: Omit<AssistSliderSpec
     get label() { return tx("game.steeringAssist.slipLimitMargin"); },
     get hint() { return tx("game.steeringAssist.slipLimitMarginHint"); },
     min: -0.25,
-    max: 0.25,
+    max: 0.03,
     step: 0.01,
     default: 0,
     format: (v) => `${v > 0 ? "+" : ""}${Math.round(v * 100)} %`,
@@ -224,12 +233,12 @@ export const ASSIST_PRESETS: readonly AssistPresetInfo[] = [
   {
     id: "loose",
     get label() { return tx("game.steeringAssist.presetLoose"); },
-    tuning: { selfSteerStrength: 0.3, dampingStrength: 0.3, speedSensitivity: 0.25, slipLimitMargin: 0.05, maxSelfSteerAngleDeg: 8 },
+    tuning: { selfSteerStrength: 0.3, dampingStrength: 0.3, speedSensitivity: 0.25, slipLimitMargin: 0.03, maxSelfSteerAngleDeg: 8 },
   },
   {
     id: "drift",
     get label() { return tx("game.steeringAssist.presetDrift"); },
-    tuning: { selfSteerStrength: 0.45, dampingStrength: 0.65, speedSensitivity: 0.2, slipLimitMargin: 0.05, maxSelfSteerAngleDeg: 30 },
+    tuning: { selfSteerStrength: 0.45, dampingStrength: 0.65, speedSensitivity: 0.2, slipLimitMargin: 0.03, maxSelfSteerAngleDeg: 30 },
   },
   {
     id: "calm",
@@ -273,7 +282,10 @@ export function deviceAssistTuning(tuning: DeviceAssistTuning, device: SteeringD
     maxSelfSteerAngleDeg,
     maxDynamicLimitReduction: 3 * s + 3.5,
     countersteerResponse: (1 - s) * 0.2 + 0.1,
-    targetSlip: 0.95 - (s - 0.5) * 0.04 + slipLimitMargin,
+    targetSlip: Math.max(
+      MIN_ASSIST_TARGET_SLIP,
+      Math.min(MAX_ASSIST_TARGET_SLIP, BASE_ASSIST_TARGET_SLIP - (s - 0.5) * 0.04 + slipLimitMargin)
+    ),
   };
 }
 
@@ -574,8 +586,8 @@ export class SteeringAssist {
     const rawSelfSteer = selfSteerDeg(rearAngle, active, lockDeg) / lockDeg + damping;
     const selfSteer = clamp(this.selfSteer.get(rawSelfSteer, dt), -2, 2) * selfSteerStrength;
 
-    // Steering limit that keeps the front tyres just under their peak slip angle
-    const targetSlipDeg = peakDeg * active.targetSlip;
+    // Steering limit that keeps the front tyres conservatively under their peak slip angle
+    const targetSlipDeg = peakDeg * clamp(active.targetSlip, MIN_ASSIST_TARGET_SLIP, MAX_ASSIST_TARGET_SLIP);
     const maxLimitReduction = lerp(targetSlipDeg * 0.4, targetSlipDeg * 0.75, clamp01(active.maxDynamicLimitReduction / 10));
     const angleSubLimit = lerp(maxLimitReduction, maxLimitReduction * 0.9, car.brake);
     // Front axle travel angle *away* from the steering direction (outward = positive)

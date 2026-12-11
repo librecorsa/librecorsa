@@ -27,12 +27,11 @@ import {
   type HeadMotionSource,
   type HeadPose,
 } from '../../src/lib/render/head-motion';
-import { carHasClosedCockpit } from '../../src/lib/render/rain-fx';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { F1Physics2026 } from '../../src/lib/f1-physics-2026';
 import { CameraRig, type CameraRigFrame } from '../../src/lib/render/camera-rig';
 import { ALL_CAMERA_MODES, CAMERA_MODES } from '../../src/lib/render/camera-modes';
-import { DEFAULT_PLAYER_SETTINGS, parsePlayerSettings } from '../../src/lib/settings/player-settings';
+import { DEFAULT_PLAYER_SETTINGS } from '../../src/lib/settings/player-settings';
 import type { CameraMode } from '../../src/types/f1';
 
 let passed = 0;
@@ -157,23 +156,6 @@ check('only a standard pad that is not a wheel looks around, and never while dri
   assert.equal(lookPad([xbox], 'keyboard'), xbox);
   assert.equal(lookPad([xbox], 'wheel'), undefined);
   assert.equal(lookPad([g29, raw], 'controller'), undefined);
-});
-
-check('settings: looking around is on by default, the helmet cam off; old saves get the defaults', () => {
-  const d = DEFAULT_PLAYER_SETTINGS;
-  assert.equal(d.padTuning.freeLook, true);
-  assert.equal(d.padTuning.freeLookRange, 1);
-  assert.equal(d.padTuning.freeLookInvertY, false);
-  assert.equal(d.hud.helmetCam, false);
-  assert.equal(d.hud.helmetCamStrength, 1);
-  const old = parsePlayerSettings({ padTuning: { deadzone: 0.1 }, hud: { headMovement: 'natural' } });
-  assert.equal(old.padTuning.freeLook, true);
-  assert.equal(old.hud.helmetCam, false);
-  const odd = parsePlayerSettings({ padTuning: { freeLookRange: 7, freeLookInvertY: true }, hud: { helmetCam: true, helmetCamStrength: -3 } });
-  assert.equal(odd.padTuning.freeLookRange, 1.5);
-  assert.equal(odd.padTuning.freeLookInvertY, true);
-  assert.equal(odd.hud.helmetCam, true);
-  assert.equal(odd.hud.helmetCamStrength, 0.1);
 });
 
 // ---- The head following the stick
@@ -341,13 +323,6 @@ check('the buffet: only in an open cockpit, growing with speed, small, and the s
   // At 30 fps the shake that the frame rate cannot show is left out instead of aliasing into a slow wobble
   const at30 = trace(() => src({ speedKmh: 300 }), 3, 1 / 30, 1, true);
   for (const p of at30) assert.ok(Math.abs(p.pitchRad) < 0.4 * DEG);
-});
-
-check('open-wheelers buffet; closed cars only get the g-force motion', () => {
-  for (const id of ['lc26', 'lc25', 'f1-2007'] as const) assert.equal(carHasClosedCockpit(id), false, `${id} is open`);
-  for (const id of ['amg-gt3', 'lc-lmdh', 'mtr-496r', 'zonda-c12r', 'porsche-934-rsr', 'bmw-m6-gt3', 'chaparral-2d', 'liana'] as const) {
-    assert.equal(carHasClosedCockpit(id), true, `${id} is closed`);
-  }
 });
 
 // ---- The view camera

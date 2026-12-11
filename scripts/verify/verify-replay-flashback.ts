@@ -1104,4 +1104,55 @@ check('sanitizeReplayTelemetry + applyReplayCarTelemetry clear stale kerb/slip/s
   assert.equal(eng.isInitialized, false, 'resync() is safe before AudioContext init');
 });
 
+check('ReplayBuffer player damage timeline reflects damage only at/after crash timestamp and sanitizeReplayTelemetry clears stale terminal damage', () => {
+  const track = getActiveTrackData(1200);
+  const car = new F12026CarSim(track);
+  const terminalDmg = {
+    front: 0.9,
+    rear: 0.2,
+    left: 0.4,
+    right: 0.3,
+    suspension: [0.8, 0.7, 0.1, 0.1] as [number, number, number, number],
+    punctured: [true, false, false, false] as [boolean, boolean, boolean, boolean],
+    overall: 0.92,
+    terminal: true,
+  };
+  const dirty = {
+    ...car.telemetry,
+    practiceDamage: terminalDmg,
+    offTrack: true,
+    race: {
+      phase: 'finished' as const,
+      lightsOn: 0,
+      position: 5,
+      fieldSize: 10,
+      lap: 3,
+      standings: [],
+      damage: terminalDmg,
+      yellow: true,
+      doubleYellow: true,
+    },
+  };
+  const clean = sanitizeReplayTelemetry(dirty);
+  assert.equal(clean.practiceDamage, undefined, 'sanitizeReplayTelemetry clears stale practiceDamage');
+  assert.equal(clean.race?.damage, undefined, 'sanitizeReplayTelemetry clears stale race.damage');
+  assert.equal(clean.race?.yellow, false, 'sanitizeReplayTelemetry clears stale race.yellow');
+  assert.equal(clean.offTrack, false, 'sanitizeReplayTelemetry clears stale offTrack');
+
+  const buf = new ReplayBuffer({ maxSeconds: 30, hz: 10 });
+  for (let i = 0; i < 40; i++) {
+    const t = i * 0.1;
+    buf.push(t, [{ id: 'player', x: t * 10, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, speedKmh: 120, steer: 0, throttle: 0.5, brake: 0, gear: 3, rpm: 6000 }]);
+    buf.pushPlayerDamage(t, t >= 2.5 ? terminalDmg : undefined);
+  }
+  assert.equal(buf.playerDamageAt(0.5), undefined, 'undamaged before crash timestamp');
+  assert.equal(buf.playerDamageAt(2.4), undefined, 'still undamaged right before crash');
+  assert.equal(buf.playerDamageAt(2.5)?.terminal, true, 'terminal damage appears at crash timestamp');
+  assert.equal(buf.playerDamageAt(3.8)?.terminal, true, 'terminal damage persists after crash');
+  buf.truncateAfter(2.0);
+  assert.equal(buf.playerDamageAt(3.8), undefined, 'flashback before crash drops future terminal damage');
+  buf.clear();
+  assert.equal(buf.playerDamageAt(3.8), undefined, 'clear drops damage timeline');
+});
+
 console.log(`\n${passed} checks passed`);

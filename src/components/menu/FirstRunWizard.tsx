@@ -206,21 +206,21 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
                           aria-current={current ? "step" : undefined}
                           onClick={() => setStepIndex(i)}
                           className={cx(
-                            "flex min-h-10 w-full cursor-pointer items-center gap-3 rounded-lc-row border-0 border-s-2 px-3 text-start transition-colors",
+                            "flex min-h-10 w-full cursor-pointer items-center gap-3 rounded-lc-row px-3 text-start transition-colors",
                             current
-                              ? "border-lc-volt bg-lc-volt/8"
+                              ? "bg-lc-line text-lc-chalk inset-ring inset-ring-white/15"
                               : done
-                                ? "border-lc-fog/50 bg-transparent hover:bg-white/4"
-                                : "border-lc-line bg-transparent hover:bg-white/4",
+                                ? "bg-transparent text-lc-fog hover:bg-white/4"
+                                : "bg-transparent text-lc-slate hover:bg-white/4",
                           )}
                         >
                           <span
                             className={cx(
-                              "lc-mono w-5 shrink-0 text-[12px] font-bold",
-                              current ? "text-lc-volt" : done ? "text-lc-fog" : "text-lc-dim",
+                              "lc-mono flex w-4 shrink-0 items-center justify-center text-[12px] font-bold",
+                              current ? "text-lc-chalk" : done ? "text-lc-fog" : "text-lc-dim",
                             )}
                           >
-                            {done ? <Icon name="check" size="xs" label={tx("stepDone")} /> : `0${i + 1}`}
+                            {done ? <Icon name="check" size="xs" label={tx("stepDone")} /> : i + 1}
                           </span>
                           <span className={cx("lc-title text-[14px] leading-tight", current ? "text-lc-chalk" : done ? "text-lc-fog" : "text-lc-slate")}>
                             {stepTitle(s)}

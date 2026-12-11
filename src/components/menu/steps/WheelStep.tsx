@@ -64,7 +64,7 @@ import { CAPTURE_TIMEOUT_S, useButtonCapture } from "./button-capture";
 import { Hint, StatusPill, TrackMeter } from "./setup-ui";
 import { WheelSupportLine } from "@/components/support/WheelSupportLine";
 
-type CalTarget = "steer" | "throttle" | "brake" | "clutch";
+type CalTarget = "steer" | "throttle" | "brake" | "clutch" | "handbrake";
 type PedalTarget = Exclude<CalTarget, "steer">;
 
 const STEER_DETECT = 0.12;
@@ -228,12 +228,21 @@ const AxisCalibrator: React.FC<{
 /** Cars that share a steering lock in the wheel setup: a class in words (`group`, translated) or by its name */
 const STEER_LOCK_CLASSES = [
   { group: "formula", models: ["lc26", "lc25", "f12026-car"] },
-  // The two GT3s turn through different locks
+  // The GT cars turn through different locks
   { name: "GT3", models: ["amg-gt3"] },
   { name: "BMW M6 GT3", models: ["bmw-m6-gt3"] },
+  { name: "Mazda MX-5 NE GT4", models: ["mx5-gt4"] },
+  { name: "Aston Martin V8 Vantage GTE", models: ["aston-vantage-gte"] },
+  { name: "Porsche 911 RSR", models: ["porsche-911-rsr"] },
+  { name: "Ferrari 488 GTE Evo", models: ["ferrari-488-gte"] },
+  { name: "Nissan GT-R NISMO GT1", models: ["nissan-gtr-gt1"] },
   // The prototypes turn through different locks
   { group: "prototypes", models: ["mtr-496r"] },
   { name: "Pagani Zonda C12R", models: ["zonda-c12r"] },
+  { name: "Ligier JS P4", models: ["ligier-jsp4"] },
+  { name: "Audi R8 Hypercar", models: ["audi-r8-hit"] },
+  { name: "Oreca 07", models: ["oreca-07"] },
+  { name: "Vanwall Vandervell 680", models: ["vanwall-680"] },
   { group: "lmdh", models: ["lc-lmdh"] },
   // The classic class's cars turn through different locks
   { name: "JGTC GT500", models: ["nissan-r33-jgtc"] },
@@ -241,9 +250,11 @@ const STEER_LOCK_CLASSES = [
   { group: "group4", models: ["bmw-m1-procar"] },
   { name: "Chaparral 2D", models: ["chaparral-2d", "chaparral-2d-67"] },
   { name: "Porsche 934", models: ["porsche-934-rsr"] },
+  { name: "Chevrolet Copa Montana", models: ["copa-montana"] },
   // The two road cars turn through different locks
   { name: "Suzuki Liana", models: ["liana"] },
   { name: "VW Scirocco", models: ["vw-scirocco-gtx"] },
+  { name: "CAT04", models: ["cat04"] },
 ] as const;
 
 
@@ -390,7 +401,7 @@ function FfbBridgeStatus({ status }: { status: FfbStatus }) {
     case "busy":
       return (
         <StatusLine tone="warn" state={tx("busy")}>
-          {tx("busyLine", { path: `${tc("ffb")} → ${tf("connection")} → ${tf("browserConnection")}` })}
+          {tx("busyLine", { path: `${tc("ffb")} › ${tf("connection")} › ${tf("browserConnection")}` })}
         </StatusLine>
       );
     case "noWheel":
@@ -716,8 +727,8 @@ export function WheelSetup({ first }: { first?: boolean }) {
         setMode(m.all ? { kind: "calibrating", target: "brake", all: true } : IDLE);
         return;
       }
-      // The clutch is not part of Calibrate all: a pedal set may have none
-      bindWheel(target === "clutch" ? { clutch: b } : { brake: b });
+      // The clutch and the handbrake are not part of Calibrate all: a pedal set may have neither
+      bindWheel(target === "clutch" ? { clutch: b } : target === "handbrake" ? { handbrake: b } : { brake: b });
       setMode(IDLE);
     },
     [bindWheel, setMode],
@@ -751,8 +762,8 @@ export function WheelSetup({ first }: { first?: boolean }) {
   }, [setMode]);
   // A button box's D-pad or joystick the browser reports as an axis binds too; the steering and the pedals never do
   const boundAxes = useMemo(
-    () => [w.steer, w.throttle, w.brake, w.clutch].filter((b): b is AxisBinding | PedalBinding => Boolean(b)),
-    [w.steer, w.throttle, w.brake, w.clutch],
+    () => [w.steer, w.throttle, w.brake, w.clutch, w.handbrake].filter((b): b is AxisBinding | PedalBinding => Boolean(b)),
+    [w.steer, w.throttle, w.brake, w.clutch, w.handbrake],
   );
   const captureAxes = useMemo(
     () => ({ exclude: (padId: string, axis: number) => boundAxes.some((b) => b.padId === padId && b.axis === axis) }),
@@ -768,10 +779,11 @@ export function WheelSetup({ first }: { first?: boolean }) {
         target !== "throttle" ? w.throttle : null,
         target !== "brake" ? w.brake : null,
         target !== "clutch" ? w.clutch : null,
+        target !== "handbrake" ? w.handbrake : null,
       ]
         .filter((b): b is AxisBinding | PedalBinding => Boolean(b))
         .map((b) => ({ padId: b.padId, axis: b.axis })),
-    [w.steer, w.throttle, w.brake, w.clutch],
+    [w.steer, w.throttle, w.brake, w.clutch, w.handbrake],
   );
   const exclude = React.useMemo(() => (calibrating ? excludeFor(calibrating) : []), [calibrating, excludeFor]);
 
@@ -779,6 +791,7 @@ export function WheelSetup({ first }: { first?: boolean }) {
   const throttle = livePedal(pads, w.throttle);
   const brake = livePedal(pads, w.brake, w.brakeGamma);
   const clutch = livePedal(pads, w.clutch);
+  const handbrake = livePedal(pads, w.handbrake);
 
   const calRow = (
     target: CalTarget,
@@ -905,6 +918,22 @@ export function WheelSetup({ first }: { first?: boolean }) {
             unboundHint: tp("clutchOptional"),
             extra: w.clutch ? (
               <Button size="sm" variant="ghost" disabled={calibrating !== null || capturing !== null} onClick={() => setWheel({ clutch: null })}>
+                {tp("remove")}
+              </Button>
+            ) : null,
+          },
+        )}
+        {/* A handbrake on an axis (a USB handbrake); one on a button binds under Buttons */}
+        {calRow(
+          "handbrake",
+          tp("handbrake"),
+          w.handbrake,
+          handbrake !== null ? <TrackMeter compact label={tp("handbrakeMeter")} value={handbrake} color="var(--lc-sem-brake)" /> : null,
+          false,
+          {
+            unboundHint: tp("handbrakeOptional"),
+            extra: w.handbrake ? (
+              <Button size="sm" variant="ghost" disabled={calibrating !== null || capturing !== null} onClick={() => setWheel({ handbrake: null })}>
                 {tp("remove")}
               </Button>
             ) : null,

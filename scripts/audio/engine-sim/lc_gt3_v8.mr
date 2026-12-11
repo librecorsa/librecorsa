@@ -1,0 +1,494 @@
+// LC-GT3: LibreCorsa's own 5.4 L naturally aspirated flat-plane V8 (bore 94 mm, stroke 97.3 mm, 8000 rpm), for
+// Engine Simulator (https://github.com/ange-yaghi/engine-sim). Its own displacement, valve timing, intake, exhaust,
+// rotating mass and drivetrain; the node layout follows Engine Simulator's flat-plane V8 example script.
+// Race build (8 Dec 2026): race piston, pin and rod masses, a light flat-plane crank with a small carbon clutch, long
+// race cams, individual throttles, equal-length primaries and a race silencer, the torque curve calibrated on the
+// car's physics (LcGt3Config.ts). Every number's source is in docs/cars/lc-gt3.md ("Engine script"): [sourced] from
+// published engine data or engineering texts, [calibrated] set so the dynamometer torque and the free idle match the
+// physics, [design] our own choice.
+// Engine Simulator and its example scripts: Copyright 2022 AngeTheGreat (Ange Yaghi), MIT licence.
+// Render it to loops with engine-sim-unity-audio (https://github.com/Vangardo/engine-sim-unity-audio, MIT), then
+// scripts/audio/import_engine_sim_bank.py (docs/cars/lc-gt3.md).
+
+import "engine_sim.mr"
+
+units units()
+constants constants()
+impulse_response_library ir_lib()
+label cycle(2 * 360 * units.deg)
+
+private node wires {
+    output wire1: ignition_wire();
+    output wire2: ignition_wire();
+    output wire3: ignition_wire();
+    output wire4: ignition_wire();
+    output wire5: ignition_wire();
+    output wire6: ignition_wire();
+    output wire7: ignition_wire();
+    output wire8: ignition_wire();
+}
+
+private node lc_gt3_head {
+    input intake_camshaft;
+    input exhaust_camshaft;
+    input chamber_volume: 59 * units.cc; // 12.5:1 compression on 675 cc a cylinder [sourced]
+    input intake_runner_volume: 150 * units.cc;
+    input intake_runner_cross_section_area: 2.2 * units.inch * 2.2 * units.inch;
+    input exhaust_runner_volume: 50 * units.cc;
+    input exhaust_runner_cross_section_area: 1.75 * units.inch * 1.75 * units.inch;
+
+    input flow_attenuation: 1.0;
+    input lift_scale: 1.0;
+    input flip_display: false;
+    alias output __out: head;
+
+    function intake_flow(50 * units.thou)
+    intake_flow
+        .add_flow_sample(0 * lift_scale, 0 * flow_attenuation)
+        .add_flow_sample(50 * lift_scale, 58 * flow_attenuation)
+        .add_flow_sample(100 * lift_scale, 103 * flow_attenuation)
+        .add_flow_sample(150 * lift_scale, 156 * flow_attenuation)
+        .add_flow_sample(200 * lift_scale, 214 * flow_attenuation)
+        .add_flow_sample(250 * lift_scale, 249 * flow_attenuation)
+        .add_flow_sample(300 * lift_scale, 268 * flow_attenuation)
+        .add_flow_sample(350 * lift_scale, 280 * flow_attenuation)
+        .add_flow_sample(400 * lift_scale, 280 * flow_attenuation)
+        .add_flow_sample(450 * lift_scale, 281 * flow_attenuation)
+        .add_flow_sample(500 * lift_scale, 282 * flow_attenuation)
+        .add_flow_sample(550 * lift_scale, 282 * flow_attenuation)
+        .add_flow_sample(600 * lift_scale, 282 * flow_attenuation)
+
+    function exhaust_flow(50 * units.thou)
+    exhaust_flow
+        .add_flow_sample(0 * lift_scale, 0 * flow_attenuation)
+        .add_flow_sample(50 * lift_scale, 37 * flow_attenuation)
+        .add_flow_sample(100 * lift_scale, 72 * flow_attenuation)
+        .add_flow_sample(150 * lift_scale, 113 * flow_attenuation)
+        .add_flow_sample(200 * lift_scale, 160 * flow_attenuation)
+        .add_flow_sample(250 * lift_scale, 196 * flow_attenuation)
+        .add_flow_sample(300 * lift_scale, 222 * flow_attenuation)
+        .add_flow_sample(350 * lift_scale, 235 * flow_attenuation)
+        .add_flow_sample(400 * lift_scale, 245 * flow_attenuation)
+        .add_flow_sample(450 * lift_scale, 246 * flow_attenuation)
+        .add_flow_sample(500 * lift_scale, 247 * flow_attenuation)
+        .add_flow_sample(550 * lift_scale, 247 * flow_attenuation)
+        .add_flow_sample(600 * lift_scale, 247 * flow_attenuation)
+
+    generic_cylinder_head head(
+        chamber_volume: chamber_volume,
+        intake_runner_volume: intake_runner_volume,
+        intake_runner_cross_section_area: intake_runner_cross_section_area,
+        exhaust_runner_volume: exhaust_runner_volume,
+        exhaust_runner_cross_section_area: exhaust_runner_cross_section_area,
+
+        intake_port_flow: intake_flow,
+        exhaust_port_flow: exhaust_flow,
+        valvetrain: standard_valvetrain(
+            intake_camshaft: intake_camshaft,
+            exhaust_camshaft: exhaust_camshaft
+        ),
+        flip_display: flip_display
+    )
+}
+
+private node lc_gt3_camshaft {
+    input lobe_profile;
+    input intake_lobe_profile: lobe_profile;
+    input exhaust_lobe_profile: lobe_profile;
+    input lobe_separation: 114 * units.deg;
+    input intake_lobe_center: lobe_separation;
+    input exhaust_lobe_center: lobe_separation;  
+    input advance: 0 * units.deg; 
+    input base_radius: 0.5 * units.inch;
+
+    output intake_cam_0: _intake_cam_0;
+    output exhaust_cam_0: _exhaust_cam_0;
+
+    output intake_cam_1: _intake_cam_1;
+    output exhaust_cam_1: _exhaust_cam_1;
+
+    camshaft_parameters params (
+        advance: advance,
+        base_radius: base_radius
+    )
+
+    camshaft _intake_cam_0(params, lobe_profile: intake_lobe_profile)
+    camshaft _exhaust_cam_0(params, lobe_profile: exhaust_lobe_profile)
+    camshaft _intake_cam_1(params, lobe_profile: intake_lobe_profile)
+    camshaft _exhaust_cam_1(params, lobe_profile: exhaust_lobe_profile)
+
+    label rot(90 * units.deg)
+    label rot360(360 * units.deg)
+
+    // 1 5 3 7 4 8 2 6
+    _exhaust_cam_0
+        .add_lobe(rot360 - exhaust_lobe_center + 0 * rot) // 1
+        .add_lobe(rot360 - exhaust_lobe_center + 6 * rot) // 2
+        .add_lobe(rot360 - exhaust_lobe_center + 2 * rot) // 3
+        .add_lobe(rot360 - exhaust_lobe_center + 4 * rot) // 4
+    _intake_cam_0
+        .add_lobe(rot360 + intake_lobe_center + 0 * rot) // 1
+        .add_lobe(rot360 + intake_lobe_center + 6 * rot) // 2
+        .add_lobe(rot360 + intake_lobe_center + 2 * rot) // 3
+        .add_lobe(rot360 + intake_lobe_center + 4 * rot) // 4
+
+    _exhaust_cam_1
+        .add_lobe(rot360 - exhaust_lobe_center + 1 * rot) // 5
+        .add_lobe(rot360 - exhaust_lobe_center + 7 * rot) // 6
+        .add_lobe(rot360 - exhaust_lobe_center + 3 * rot) // 7
+        .add_lobe(rot360 - exhaust_lobe_center + 5 * rot) // 8
+    _intake_cam_1
+        .add_lobe(rot360 + intake_lobe_center + 1 * rot) // 5
+        .add_lobe(rot360 + intake_lobe_center + 7 * rot) // 6
+        .add_lobe(rot360 + intake_lobe_center + 3 * rot) // 7
+        .add_lobe(rot360 + intake_lobe_center + 5 * rot) // 8
+}
+
+private node turbulence_to_flame_speed_ratio {
+    alias output __out:
+        function(5.0)
+            .add_sample(0.0, 3.0)
+            .add_sample(5.0, 1.5 * 5.0)
+            .add_sample(10.0, 1.75 * 10.0)
+            .add_sample(15.0, 2.0 * 15.0)
+            .add_sample(20.0, 2.0 * 20.0)
+            .add_sample(25.0, 2.0 * 25.0)
+            .add_sample(30.0, 2.0 * 30.0)
+            .add_sample(35.0, 2.0 * 35.0)
+            .add_sample(40.0, 2.0 * 40.0)
+            .add_sample(45.0, 2.0 * 45.0);
+}
+
+public node lc_gt3_v8 {
+    alias output __out: engine;
+
+    engine engine(
+        name: "LC-GT3 5.4 V8",
+        starter_torque: 200 * units.lb_ft,
+        starter_speed: 200 * units.rpm,
+        redline: 8000 * units.rpm,
+        throttle_gamma: 2.0,
+        fuel: fuel(
+            // [calibrated] with the spark curve: the dynamometer torque on the physics' crank curve (the
+            // balance of performance's air restrictors are in it), within 5 % from 1900 to 8000 rpm
+            max_burning_efficiency: 0.76,
+            // [calibrated] each combustion's efficiency drawn from 0..0.9 of its best where the charge is slow and
+            // diluted (idle, low revs, the overrun), up from the default 0.3..0.6: the same mean, so the same torque,
+            // but the uneven burns of long race cams at idle (cycle-to-cycle energy spread 6 -> 15 %, the idle
+            // wandering about +-60 rpm free) instead of one steady note (docs/cars/lc-gt3.md, "Idle")
+            burning_efficiency_randomness: 1.0,
+            low_efficiency_attenuation: 0.9,
+            turbulence_to_flame_speed_ratio: turbulence_to_flame_speed_ratio()
+        ),
+        // [calibrated] the synthesizer's air noise and timing jitter, down from 1.0 and 0.5: at those the loops were a
+        // tone under a flat 2-8 kHz hiss
+        hf_gain: 0.01,
+        noise: 0.2,
+        jitter: 0.05,
+        simulation_frequency: 10000
+    )
+
+    wires wires()
+
+    label stroke(97.3 * units.mm)
+    label bore(94 * units.mm)
+    label rod_length(156 * units.mm) // rod/stroke 1.60 [sourced range]
+    label rod_mass(480 * units.g) // forged race rod, between a titanium 145 mm rod and a steel H-beam [sourced range]
+    label compression_height(31 * units.mm) // [sourced range]
+    label crank_mass(16.5 * units.kg) // flat-plane race crank [sourced range]
+    label flywheel_mass(2.3 * units.kg) // 140 mm multi-plate carbon clutch [sourced]
+    label flywheel_radius(90 * units.mm)
+
+    // Crank and damper, flywheel and clutch, cams and gear train: with the pistons and rods, about the physics' 0.118
+    // kg m2 for the engine [calibrated on LcGt3Config.ts; sourced ranges]
+    label crank_moment(0.06 * units.kg * units.m * units.m)
+    label flywheel_moment(0.035 * units.kg * units.m * units.m)
+    label other_moment(0.01 * units.kg * units.m * units.m)
+
+    label v_angle(90 * units.deg)
+    crankshaft c0(
+        throw: stroke / 2,
+        flywheel_mass: flywheel_mass,
+        mass: crank_mass,
+        friction_torque: 30 * units.Nm,
+        moment_of_inertia:
+            crank_moment + flywheel_moment + other_moment,
+        position_x: 0.0,
+        position_y: 0.0,
+        tdc: 90 * units.deg + (v_angle / 2.0)
+    )
+
+    // 1 5 3 7 4 8 2 6
+    rod_journal rj0(angle: 0 * units.deg)
+    rod_journal rj1(angle: 180 * units.deg)
+    rod_journal rj2(angle: 180 * units.deg)
+    rod_journal rj3(angle: 0 * units.deg)
+    c0
+        .add_rod_journal(rj0)
+        .add_rod_journal(rj1)
+        .add_rod_journal(rj2)
+        .add_rod_journal(rj3)
+
+    // Forged 94 mm race piston with its pin and rings, about 500 g [sourced]
+    piston_parameters piston_params(
+        mass: 500 * units.g,
+        compression_height: compression_height,
+        wrist_pin_position: 0.0,
+        displacement: 0.0
+    )
+
+    connecting_rod_parameters cr_params(
+        mass: rod_mass,
+        moment_of_inertia: rod_moment_of_inertia(
+            mass: rod_mass,
+            length: rod_length
+        ),
+        center_of_mass: 0.0,
+        length: rod_length
+    )
+
+    // One throttle to each cylinder (individual throttle bodies) opening onto the airbox: Engine Simulator puts a
+    // volume behind each throttle (here the runner behind the butterfly) and none in front of it, so the airbox is
+    // the open air. The idle opening sets the free idle near the physics' 1900 rpm [calibrated]
+    intake_parameters itb(
+        plenum_volume: 0.35 * units.L,
+        plenum_cross_section_area: 19.6 * units.cm2,
+        intake_flow_rate: k_carb(350),
+        runner_flow_rate: k_carb(400),
+        runner_length: 120 * units.mm,
+        idle_flow_rate: k_carb(0.0),
+        idle_throttle_plate_position: 0.9957,
+        velocity_decay: 0.5
+    )
+
+    // Equal-length 760 mm primaries of about 50 mm into a four-into-one collector on each bank [sourced]; quick
+    // primary and collector flows give the sharp exhaust pulses of a race header [calibrated by ear and spectrum]
+    exhaust_system_parameters es_params(
+        outlet_flow_rate: k_carb(2500),
+        primary_tube_length: 760 * units.mm,
+        primary_flow_rate: k_carb(3000),
+        velocity_decay: 0.5
+    )
+
+    // Engine Simulator's own race-silencer impulse responses (MIT). The two banks' pipes differ, as a car's do (one
+    // routed further round the gearbox, its silencer a different can, heard from one side): the far bank 4.4 dB
+    // quieter through 400 mm more pipe. A flat-plane's banks each fire every 180 degrees, so their 2nd and 6th orders
+    // cancel when the two are alike and only the 4th's family is left, one narrow note; with the banks apart the 2nd
+    // comes back to 4 dB under the 4th on full load and 12 at idle (it was 19 and 28) [design; preferred in blind
+    // tests, docs/cars/lc-gt3.md "Banks"]
+    exhaust_system exhaust0(
+        es_params,
+        audio_volume: 0.2,
+        length: 1500 * units.mm,
+        impulse_response: ir_lib.minimal_muffling_01
+
+    )
+    exhaust_system exhaust1(
+        es_params,
+        audio_volume: 0.12,
+        length: 1900 * units.mm,
+        impulse_response: ir_lib.minimal_muffling_02
+    )
+
+    cylinder_bank_parameters bank_params(
+        bore: bore,
+        deck_height: stroke / 2 + rod_length + compression_height
+    )
+
+    label spacing(5 * units.inch)
+
+    // Each cylinder's exhaust pulse at its own level (`sound_attenuation`, the sound only: the torque is the same to the
+    // newton-metre). Alike, the flat-plane's two banks give the 2nd and 4th orders alone; a real engine's cylinders
+    // never sound alike (runner and merge positions, the burn), and these differences bring its half and 1st orders
+    // back under them, the low end the blind tests missed [design, blind-tested 8 Dec 2026]
+    cylinder_bank b0(bank_params, angle: v_angle / 2.0)
+    cylinder_bank b1(bank_params, angle: -v_angle / 2.0)
+    b0
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj0,
+            intake: intake(itb),
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire1,
+            sound_attenuation: 1.0,
+            primary_length: 0 * units.mm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj1,
+            intake: intake(itb),
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire2,
+            sound_attenuation: 0.68,
+            primary_length: 6 * units.mm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj2,
+            intake: intake(itb),
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire3,
+            sound_attenuation: 1.3,
+            primary_length: 3 * units.mm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj3,
+            intake: intake(itb),
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire4,
+            sound_attenuation: 0.8,
+            primary_length: 9 * units.mm
+        )
+        .set_cylinder_head(
+            lc_gt3_head(
+                intake_camshaft: camshaft.intake_cam_0,
+                exhaust_camshaft: camshaft.exhaust_cam_0,
+                flip_display: true,
+                flow_attenuation: 1.0)
+        )
+    b1
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj0,
+            intake: intake(itb),
+            exhaust_system: exhaust1,
+            ignition_wire: wires.wire5,
+            sound_attenuation: 1.25,
+            primary_length: 4 * units.mm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj1,
+            intake: intake(itb),
+            exhaust_system: exhaust1,
+            ignition_wire: wires.wire6,
+            sound_attenuation: 0.72,
+            primary_length: 1 * units.mm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj2,
+            intake: intake(itb),
+            exhaust_system: exhaust1,
+            ignition_wire: wires.wire7,
+            sound_attenuation: 0.6,
+            primary_length: 8 * units.mm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj3,
+            intake: intake(itb),
+            exhaust_system: exhaust1,
+            ignition_wire: wires.wire8,
+            sound_attenuation: 1.1,
+            primary_length: 5 * units.mm
+        )
+        .set_cylinder_head(
+            lc_gt3_head(
+                intake_camshaft: camshaft.intake_cam_1,
+                exhaust_camshaft: camshaft.exhaust_cam_1,
+                flow_attenuation: 1.0)
+        )
+
+    engine
+        .add_cylinder_bank(b0)
+        .add_cylinder_bank(b1)
+
+    engine.add_crankshaft(c0)
+
+    // Long race cams, 14.0 / 13.2 mm lift, centres 110 / 112 degrees [sourced ranges; duration calibrated with
+    // the spark curve to put peak torque at 6500 rpm]
+    harmonic_cam_lobe intake_lobe(
+        duration_at_50_thou: 276 * units.deg,
+        gamma: 0.9,
+        lift: 550 * units.thou,
+        steps: 256
+    )
+
+    harmonic_cam_lobe exhaust_lobe(
+        duration_at_50_thou: 268 * units.deg,
+        gamma: 0.9,
+        lift: 520 * units.thou,
+        steps: 256
+    )
+
+    lc_gt3_camshaft camshaft(
+        lobe_profile: "N/A",
+
+        intake_lobe_profile: intake_lobe,
+        exhaust_lobe_profile: exhaust_lobe,
+        intake_lobe_center: 110 * units.deg,
+        exhaust_lobe_center: 112 * units.deg,
+        base_radius: 1.0 * units.inch
+    )
+
+    // Spark advance: knock-limited low down at full load, 28-30 degrees at high revs [sourced ranges, calibrated]
+    function timing_curve(1000 * units.rpm)
+    timing_curve
+        .add_sample(0000 * units.rpm, 14 * units.deg)
+        .add_sample(1000 * units.rpm, 14 * units.deg)
+        .add_sample(2000 * units.rpm, 14 * units.deg)
+        .add_sample(3000 * units.rpm, 14 * units.deg)
+        .add_sample(4000 * units.rpm, 17 * units.deg)
+        .add_sample(5000 * units.rpm, 24 * units.deg)
+        .add_sample(6000 * units.rpm, 28 * units.deg)
+        .add_sample(7000 * units.rpm, 30 * units.deg)
+        .add_sample(8000 * units.rpm, 30 * units.deg)
+
+    // The game's limiter is at 8000 rpm in the player; 8300 here leaves the 8000 rpm loop clear of it
+    ignition_module ignition_module(
+        timing_curve: timing_curve,
+        rev_limit: 8300 * units.rpm,
+        limiter_duration: 0.04)
+    ignition_module
+            .connect_wire(wires.wire1,  0 * 90 * units.deg)
+            .connect_wire(wires.wire5,  1 * 90 * units.deg)
+            .connect_wire(wires.wire3,  2 * 90 * units.deg)
+            .connect_wire(wires.wire7,  3 * 90 * units.deg)
+            .connect_wire(wires.wire4,  4 * 90 * units.deg)
+            .connect_wire(wires.wire8,  5 * 90 * units.deg)
+            .connect_wire(wires.wire2,  6 * 90 * units.deg)
+            .connect_wire(wires.wire6,  7 * 90 * units.deg)
+
+    engine.add_ignition_module(ignition_module)
+}
+
+private node lc_gt3_vehicle {
+    alias output __out:
+        vehicle(
+            mass: 1365 * units.kg,
+            drag_coefficient: 0.45,
+            cross_sectional_area: (78 * units.inch) * (46 * units.inch),
+            diff_ratio: 3.7,
+            tire_radius: 13.9 * units.inch,
+            rolling_resistance: 200 * units.N
+        );
+}
+
+private node lc_gt3_transmission {
+    alias output __out:
+        transmission(
+            max_clutch_torque: 600 * units.lb_ft
+        )
+        .add_gear(2.49)
+        .add_gear(1.94)
+        .add_gear(1.515)
+        .add_gear(1.238)
+        .add_gear(1.08)
+        .add_gear(0.955);
+}
+
+public node main {
+    set_engine(lc_gt3_v8())
+    set_vehicle(lc_gt3_vehicle())
+    set_transmission(lc_gt3_transmission())
+}

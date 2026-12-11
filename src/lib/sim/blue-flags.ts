@@ -65,6 +65,7 @@ interface TrackedLapper {
 export class BlueFlagJudge {
   private readonly tracked = new Map<string, TrackedLapper>();
   private current: BlueFlagActive | null = null;
+  /** The lappers seen this tick, and the calls made: kept and refilled, never built again (this runs every tick) */
   private readonly seenBuf = new Set<string>();
   private readonly eventsBuf: BlueFlagEvent[] = [];
 
@@ -87,6 +88,7 @@ export class BlueFlagJudge {
     cars: readonly BlueFlagCar[],
     active: boolean
   ): BlueFlagEvent[] {
+    // (the calls are read straight back by the caller and never kept: the next tick writes over them)
     const events = this.eventsBuf;
     events.length = 0;
     if (!active || trackLengthM <= 0) {
@@ -96,11 +98,10 @@ export class BlueFlagJudge {
     }
     const seen = this.seenBuf;
     seen.clear();
-    let closestBehindM = Infinity;
+    let closestBehindM = 0;
     let closestEntry: TrackedLapper | null = null;
 
-    for (let i = 0; i < cars.length; i++) {
-      const c = cars[i];
+    for (const c of cars) {
       if (c.exempt || c.distM - playerDistM < 0.5 * trackLengthM) continue;
       const existing = this.tracked.get(c.code);
       const speed = Math.max(5, c.speedMs);
@@ -142,10 +143,9 @@ export class BlueFlagJudge {
       }
     }
 
-    if (this.tracked.size > 0) {
-      for (const code of this.tracked.keys()) {
-        if (!seen.has(code)) this.tracked.delete(code);
-      }
+    // (deleting as the keys are walked is safe: a key already passed stays passed, and one deleted ahead is skipped)
+    for (const code of this.tracked.keys()) {
+      if (!seen.has(code)) this.tracked.delete(code);
     }
 
     this.current = closestEntry

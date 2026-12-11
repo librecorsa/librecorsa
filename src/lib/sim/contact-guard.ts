@@ -167,6 +167,24 @@ export class PairGuard {
   }
 }
 
+/**
+ * The end of the opening lap's ghost with `ghost_lap1` (a room's race), and for a room's AI cars with `protected` too:
+ * two cars still inside each other when it ends would turn solid at once and be thrown apart, so each pair turns solid
+ * only once it is first seen clear (CLEAR_DIST_M), as `PairGuard` does for a new pair. Called only while the pair's
+ * collisions are on; keyed by whatever names the pair
+ */
+export class ClearHold {
+  private readonly clear = new Set<string>();
+
+  /** True while the pair `key` with centres at (ax, az) and (bx, bz) has not yet been seen clear */
+  blocks(key: string, ax: number, az: number, bx: number, bz: number): boolean {
+    if (this.clear.has(key)) return false;
+    if (Math.hypot(bx - ax, bz - az) <= CLEAR_DIST_M) return true;
+    this.clear.add(key);
+    return false;
+  }
+}
+
 /** One race's fair-play state for the player's car: its own hazard state and a guard per other car */
 export class ContactGuard {
   readonly self = new HazardState();

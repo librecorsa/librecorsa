@@ -54,6 +54,21 @@ func fakeModTool(args []string) int {
 		fmt.Println("OK    " + filepath.Base(args[1]) + " (1 files) in " + args[1])
 		return 0
 	}
+	if len(args) == 2 && args[0] == "test" {
+		// A package's test: its findings as `mod-tool test` says them, failed when its folder's name says so
+		name := filepath.Base(args[1])
+		fmt.Println("==> Checking the package as the game loads it")
+		fmt.Println("==> Driving GT X (mod:" + name + "/gt-x)")
+		fmt.Println("result: GT X drives sanely: 0–100 km/h in 3.8 s, 282 km/h flat out")
+		fmt.Println("warning: GT X: its engine plays 16 dB louder than the game's cars")
+		if strings.Contains(name, "failing") {
+			fmt.Println("problem: Ring: no AI car laps it cleanly, on its plan or its own driver")
+			fmt.Fprintln(os.Stderr, "failed: "+name+": 1 problem, the first: Ring: no AI car laps it cleanly, on its plan or its own driver")
+			return 1
+		}
+		fmt.Println("done: " + name + " passes: 1 car tested, as the game's own ports are")
+		return 0
+	}
 	if len(args) < 5 || args[0] != "import" || args[3] != "--out" {
 		fmt.Println("usage: import <kind> <source> --out <mods>, got", args)
 		return 2
@@ -576,7 +591,7 @@ func TestConvertFromAnArchive(t *testing.T) {
 		Folders  []importEntry `json:"folders"`
 	}
 	json.Unmarshal(call(s, http.MethodGet, importsPath, "").Body.Bytes(), &list)
-	if !slices.Equal(list.Features, []string{"items", "upload", "lines"}) {
+	if !slices.Equal(list.Features, []string{"items", "upload", "lines", "test"}) {
 		t.Errorf("features %v", list.Features)
 	}
 	var entry *importEntry
@@ -934,6 +949,57 @@ func TestProgramEnvIsItsOwn(t *testing.T) {
 		if !strings.Contains(env, want) {
 			t.Errorf("no %s", want)
 		}
+	}
+	if strings.Contains(env, "LIBRECORSA_SITE=") {
+		t.Error("a site passed on before the launcher has one")
+	}
+	// The launcher's own address, for the hosted files a conversion reads through the site's mirror
+	js.site = "http://127.0.0.1:4321"
+	if env := strings.Join(js.programEnv(), "\n"); !strings.Contains(env, "LIBRECORSA_SITE=http://127.0.0.1:4321") {
+		t.Error("the launcher's address isn't passed on")
+	}
+}
+
+// A package's test runs the mod tool's checks on it and carries its findings, its problems and its last word
+func TestTestPackage(t *testing.T) {
+	s, base := convertFixture(t)
+	mods := filepath.Join(base, "mods")
+	writeFiles(t, mods, map[string]string{
+		"tests.good/mod.json":    `{"format":1,"id":"tests.good"}`,
+		"tests.failing/mod.json": `{"format":1,"id":"tests.failing"}`,
+		"tests.empty/readme.txt": "no mod.json",
+	})
+	if w := call(s, http.MethodGet, importsPath, ""); !strings.Contains(w.Body.String(), `"test"`) {
+		t.Errorf("the features don't list test: %s", w.Body.String())
+	}
+	for _, c := range []struct {
+		body string
+		code int
+		err  string
+	}{
+		{`{"package":"../escape"}`, http.StatusBadRequest, "bad-package"},
+		{`{"package":"tests.missing"}`, http.StatusBadRequest, "bad-package"},
+		{`{"package":"tests.empty"}`, http.StatusBadRequest, "bad-package"},
+		{`{"package":"tests.good","extra":1}`, http.StatusBadRequest, ""},
+	} {
+		if w := call(s, http.MethodPost, testPath, c.body); w.Code != c.code || (c.err != "" && !strings.Contains(w.Body.String(), c.err)) {
+			t.Errorf("%s: %d %s", c.body, w.Code, w.Body.String())
+		}
+	}
+	if w := call(s, http.MethodPost, testPath, `{"package":"tests.good"}`); w.Code != http.StatusAccepted {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	job := waitJob(t, s)
+	if job.Type != "test" || job.Package != "tests.good" || job.State != jobDone || len(job.Results) != 1 || !strings.Contains(job.Results[0], "drives sanely") ||
+		len(job.Warnings) != 1 || !strings.Contains(job.Summary, "tests.good passes") || len(job.Steps) < 2 {
+		t.Errorf("good: %+v", job)
+	}
+	if w := call(s, http.MethodPost, testPath, `{"package":"tests.failing"}`); w.Code != http.StatusAccepted {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	job = waitJob(t, s)
+	if job.State != jobFailed || len(job.Problems) != 1 || !strings.Contains(job.Reason, "no AI car laps it cleanly") {
+		t.Errorf("failing: %+v", job)
 	}
 }
 

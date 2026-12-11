@@ -41,8 +41,10 @@ import { driverLabel, fuelLapsLeft, sessionBestLapMs } from "../third-party-data
 import { revLights, useDisplayLap, useFuelPerLap, useStartFuel } from "./third-party-parts";
 import { AeroBadge, anchor, formatOnce, gearLabel, HUD_GLASS, HUD_LBL, InvalidTag, MiniMap, raceNeighbours, type HudDesignProps } from "./hud-style-parts";
 import { TopDownCar, arcPath, carClassCode, fastestLap, onFinalLap, polar, useErsState, useGearHint, type ErsState } from "./game-style-parts";
+import { isOpenWheelCode } from "@/components/ui/badges/class-colors";
 import { usePitGap } from "../pit-clock";
 
+import { raceClockText } from "@/components/hud/race-clock";
 /**
  * F1-Like: the race screen laid out the way a Formula game lays it out, in LibreCorsa's visual language.
  * Top-left five-row relative running order with top accent rule and race-state strip; top-right three-sector timing
@@ -212,7 +214,14 @@ const Tower: React.FC<{ t: CarTelemetry; w: Words; lapInvalid: boolean }> = ({ t
 
   const me = race.standings.find((e) => e.isPlayer);
   const fastest = fastestLap(t);
-  const progress = race.totalLaps ? Math.min(1, Math.max(0, (race.lap - 1 + t.trackProgress) / race.totalLaps)) : null;
+  // (a timed race: its time gone, until the time is up and it has its lap count)
+  const clock = raceClockText(race);
+  const progress =
+    clock !== null && race.timeLimitS && race.timeLeftS !== undefined
+      ? Math.min(1, Math.max(0, 1 - race.timeLeftS / race.timeLimitS))
+      : race.totalLaps
+        ? Math.min(1, Math.max(0, (race.lap - 1 + t.trackProgress) / race.totalLaps))
+        : null;
   const caution = Boolean(race.vsc || race.yellow);
 
   return (
@@ -223,7 +232,7 @@ const Tower: React.FC<{ t: CarTelemetry; w: Words; lapInvalid: boolean }> = ({ t
       {/* Centred lap header + race progress hairline */}
       <div className="relative flex h-9.5 items-center justify-center px-3">
         <span className="lc-disp text-[17px] leading-none tracking-[0.04em] text-lc-chalk">
-          {race.totalLaps ? w.lapOf(lap, race.totalLaps) : w.lap(lap)}
+          {clock ?? (race.totalLaps ? w.lapOf(lap, race.totalLaps) : w.lap(lap))}
         </span>
         {progress !== null ? (
           <span aria-hidden className="absolute inset-x-0 bottom-0 h-[2px] bg-white/8">
@@ -788,7 +797,7 @@ const TYRE_R = 22;
 const CarStatus: React.FC<{ t: CarTelemetry; compound: TireCompound; w: Words }> = ({ t, compound, w }) => {
   const damage = t.race?.damage ?? t.practiceDamage;
   const overall = damage ? Math.round(damage.overall * 100) : 0;
-  const openWheel = carClassCode(t) === "openWheel";
+  const openWheel = isOpenWheelCode(carClassCode(t));
   const label = t.tireWearPct
     .map((wear, i) => w.tyre(w.corners[i], Math.round(100 - wear), Math.round(t.tireTempsC[i])))
     .join(", ");

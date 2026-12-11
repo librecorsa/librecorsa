@@ -1,16 +1,32 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { t as tr } from "@/i18n/runtime";
-import { LibreCorsaSimulator } from "@/components/LibreCorsaSimulator";
 import { RenderProfiler } from "@/components/dev/RenderProfiler";
-import { activateTrack, getTrackInfo, loadStoredTrackId, startTrackId, TRACKS } from "@/lib/track-registry";
 import { HOSTED_ORIGIN } from "@/lib/hosted-content";
-import { CARS } from "@/lib/cars/car-registry";
 import { registerAssetCache } from "@/lib/service-worker";
-import { loadMods } from "@/lib/mods/mod-loader";
 import { watchForUpdates } from "@/lib/build-update";
 import { useLiveHeartbeat } from "@/lib/net/live-heartbeat";
+import { noteUsageRecovery } from "@/lib/net/usage-render";
+
+let simulatorModule: Promise<{ default: typeof import("@/components/LibreCorsaSimulator").LibreCorsaSimulator }> | null = null;
+/** Starts fetching the simulator chunk once; called in parallel with mod/track boot so it is ready when trackId lands */
+const loadSimulator = () =>
+  (simulatorModule ??= import("@/components/LibreCorsaSimulator").then((m) => ({ default: m.LibreCorsaSimulator })));
+const LibreCorsaSimulator = lazy(loadSimulator);
+
+let bootModules: Promise<{
+  tracks: typeof import("@/lib/track-registry");
+  cars: typeof import("@/lib/cars/car-registry");
+  mods: typeof import("@/lib/mods/mod-loader");
+}> | null = null;
+/** Loads the heavy track/car/mod registries in parallel with the simulator so TrackGate's initial JS stays tiny */
+const loadBootModules = () =>
+  (bootModules ??= Promise.all([
+    import("@/lib/track-registry"),
+    import("@/lib/cars/car-registry"),
+    import("@/lib/mods/mod-loader"),
+  ]).then(([tracks, cars, mods]) => ({ tracks, cars, mods })));
 import { Button, Toast } from "@/components/ui";
 import {
   beginTrackLoad,
@@ -148,6 +164,7 @@ function readCrashedTrackLoadOnce(store: Store): TrackLoadGuard | null {
   if (!crashedLoadChecked) {
     crashedLoadChecked = true;
     crashedLoadResult = takeCrashedTrackLoad(store, Date.now());
+    if (crashedLoadResult) noteUsageRecovery("oom");
   }
   return crashedLoadResult;
 }
@@ -185,8 +202,10 @@ export const TrackGate: React.FC = () => {
     const req = ++requestRef.current;
     // A new pick replaces the last one's notice
     setError(null);
+    const { tracks } = await loadBootModules();
+    if (req !== requestRef.current) return;
     try {
-      const info = await activateTrack(id, opts);
+      const info = await tracks.activateTrack(id, opts);
       if (req !== requestRef.current) return;
       if (info.id !== trackIdRef.current) beginTrackLoad(browserStore(), info.id, Date.now());
       trackIdRef.current = info.id;
@@ -197,15 +216,15 @@ export const TrackGate: React.FC = () => {
       if (current !== null) {
         // A failed load never replaces the active circuit: the one in use stays, as it is
         console.warn(`Track switch failed, staying on ${current}:`, err);
-        setError(tr("game.trackGate.loadFailedStaying", { circuit: getTrackInfo(current).name }));
+        setError(tr("game.trackGate.loadFailedStaying", { circuit: tracks.getTrackInfo(current).name }));
         return;
       }
       // The first load has nothing to stay on: the default circuit, fetched as every circuit is
-      const fallback = startTrackId();
+      const fallback = tracks.startTrackId();
       console.warn(`Track load failed, opening ${fallback ?? "no circuit"}:`, err);
       try {
         if (!fallback || fallback === id) throw err;
-        await activateTrack(fallback);
+        await tracks.activateTrack(fallback);
       } catch (fallbackErr) {
         if (req !== requestRef.current) return;
         // Offline, or the circuits' host is down: nothing to mount until one loads
@@ -216,14 +235,14 @@ export const TrackGate: React.FC = () => {
       if (req !== requestRef.current) return;
       trackIdRef.current = fallback;
       setTrackId(fallback);
-      setError(tr("game.trackGate.loadFailedDefault", { circuit: getTrackInfo(fallback).name }));
+      setError(tr("game.trackGate.loadFailedDefault", { circuit: tracks.getTrackInfo(fallback).name }));
     }
   }, []);
 
   /** The first circuit again, after it failed to load */
   const retryFirst = useCallback(() => {
     setNoCircuit(null);
-    void select(loadStoredTrackId());
+    void loadBootModules().then(({ tracks }) => select(tracks.loadStoredTrackId()));
   }, [select]);
 
   useEffect(() => {
@@ -235,6 +254,7 @@ export const TrackGate: React.FC = () => {
       setUnsupported(support.blocking);
       return;
     }
+    void loadSimulator();
     registerAssetCache();
     // Before the simulator reads the settings
     const store = browserStore();
@@ -251,43 +271,46 @@ export const TrackGate: React.FC = () => {
       setStartAdvice(advice);
     }
     // The installed mod packages' circuits and cars join the lists first: a stored choice may name one of them
-    void loadMods()
-      .catch((err) => console.error("Mod loading failed:", err))
-      .then(() => {
-        // A copy of the repository without the hosted circuits and cars, and no mod package with one of its own
-        if (TRACKS.length === 0) {
-          setNoCircuit("none");
-          return;
-        }
-        if (CARS.length === 0) {
-          setNoCircuit("noCars");
-          return;
-        }
-        const stored = loadStoredTrackId();
-        const crashed = readCrashedTrackLoadOnce(store);
-        const fallback = startTrackId();
-        if (crashed && crashed.id === stored) {
-          if (fallback && fallback !== crashed.id) {
-            console.warn(`[track] previous load of ${crashed.id} did not finish; falling back to ${fallback}`);
-            setStartNotices((prev) => [
-              ...new Set([
-                ...prev,
-                tr("game.trackGate.loadCrashedDefault", {
-                  failed: getTrackInfo(crashed.id).name,
-                  circuit: getTrackInfo(fallback).name,
-                }),
-              ]),
-            ]);
-            return select(fallback);
+    void loadBootModules().then(({ tracks, cars, mods }) =>
+      mods
+        .loadMods()
+        .catch((err) => console.error("Mod loading failed:", err))
+        .then(() => {
+          // A copy of the repository without the hosted circuits and cars, and no mod package with one of its own
+          if (tracks.TRACKS.length === 0) {
+            setNoCircuit("none");
+            return;
           }
-          const saved = loadPlayerSettings();
-          if (saved.graphics.quality !== "low") {
-            savePlayerSettings({ ...saved, graphics: { ...saved.graphics, quality: "low" } });
-            setStartNotices((prev) => [...new Set([...prev, tr("game.trackGate.loadCrashedLow")])]);
+          if (cars.CARS.length === 0) {
+            setNoCircuit("noCars");
+            return;
           }
-        }
-        return select(stored);
-      });
+          const stored = tracks.loadStoredTrackId();
+          const crashed = readCrashedTrackLoadOnce(store);
+          const fallback = tracks.startTrackId();
+          if (crashed && crashed.id === stored) {
+            if (fallback && fallback !== crashed.id) {
+              console.warn(`[track] previous load of ${crashed.id} did not finish; falling back to ${fallback}`);
+              setStartNotices((prev) => [
+                ...new Set([
+                  ...prev,
+                  tr("game.trackGate.loadCrashedDefault", {
+                    failed: tracks.getTrackInfo(crashed.id).name,
+                    circuit: tracks.getTrackInfo(fallback).name,
+                  }),
+                ]),
+              ]);
+              return select(fallback);
+            }
+            const saved = loadPlayerSettings();
+            if (saved.graphics.quality !== "low") {
+              savePlayerSettings({ ...saved, graphics: { ...saved.graphics, quality: "low" } });
+              setStartNotices((prev) => [...new Set([...prev, tr("game.trackGate.loadCrashedLow")])]);
+            }
+          }
+          return select(stored);
+        }),
+    );
   }, [select]);
 
   // Clear the in-flight load marker on clean reload / tab close so only unexpected OS kills trigger crash recovery
@@ -363,7 +386,9 @@ export const TrackGate: React.FC = () => {
   return (
     <>
       <RenderProfiler id="sim">
-        <LibreCorsaSimulator key={`${trackId}:${mount}`} trackId={trackId} onSelectTrack={select} onRestart={restart} />
+        <Suspense fallback={null}>
+          <LibreCorsaSimulator key={`${trackId}:${mount}`} trackId={trackId} onSelectTrack={select} onRestart={restart} />
+        </Suspense>
       </RenderProfiler>
       {/* Over the menus: a failed circuit load is said wherever the player is */}
       <div

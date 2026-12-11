@@ -225,7 +225,14 @@ export const ModCatalogue: React.FC<ModCatalogueProps> = ({ installed, claim, bl
                   {e.preview ? (
                     // A picture from the catalogue's host: decorative, the name says what it is
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={e.preview} alt="" loading="lazy" decoding="async" className="h-10 w-16 shrink-0 rounded-lc-row bg-lc-well object-cover" />
+                    <img
+                      src={e.preview}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      crossOrigin={typeof window !== "undefined" && window.crossOriginIsolated ? "anonymous" : undefined}
+                      className="h-10 w-16 shrink-0 rounded-lc-row bg-lc-well object-cover"
+                    />
                   ) : null}
                   <span className="flex min-w-0 flex-1 flex-col">
                     {/* A long name is cut short, never its version */}

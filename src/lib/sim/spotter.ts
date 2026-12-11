@@ -64,6 +64,8 @@ export class SpotterEngine {
   private readonly loading = new Set<string>();
   private readonly retryAfterMs = new Map<string, number>();
   private activeSource: AudioBufferSourceNode | null = null;
+  /** The radio's click before that call: a call cut while it waits for its moment (a delayed `say`) takes it along */
+  private activeSquelch: AudioBufferSourceNode | null = null;
 
   update(
     nowMs: number,
@@ -127,7 +129,8 @@ export class SpotterEngine {
 
   /**
    * Says a call that is not about the cars alongside (a blue flag), `delayS` from now, cutting the call in progress;
-   * the side calls go on from where they were. Nothing is said with the spotter off, or before its clips have loaded
+   * the side calls go on from where they were, and one made before it starts (or a reset) takes its place, its radio
+   * click too. Nothing is said with the spotter off, or before its clips have loaded
    */
   say(key: SpotterClipKey, config: SpotterConfig, out: SpotterOutput, delayS = 0): void {
     if (!config.enabled) return;
@@ -183,12 +186,15 @@ export class SpotterEngine {
   }
 
   private stopActive(): void {
-    try {
-      this.activeSource?.stop();
-    } catch {
-      // Already over
+    for (const src of [this.activeSource, this.activeSquelch]) {
+      try {
+        src?.stop();
+      } catch {
+        // Already over
+      }
     }
     this.activeSource = null;
+    this.activeSquelch = null;
   }
 
   /** Says the clip, cutting the one before; a clip still loading is skipped (the next change of side is called) */
@@ -207,7 +213,7 @@ export class SpotterEngine {
     const at = ctx.currentTime + Math.max(0, delayS);
     if (config.radioFilter) {
       gain.connect(radio.input);
-      playSquelch(ctx, radio.gain, vol, at);
+      this.activeSquelch = playSquelch(ctx, radio.gain, vol, at);
     } else {
       gain.connect(radio.gain);
     }
@@ -243,8 +249,8 @@ function buildRadioChain(ctx: AudioContext, output: AudioNode): { input: AudioNo
   return { input: hp, gain };
 }
 
-/** The click of the radio opening: 32 ms of fading noise, at context time `at` */
-function playSquelch(ctx: AudioContext, dest: AudioNode, volume: number, at: number): void {
+/** The click of the radio opening: 32 ms of fading noise, at context time `at`; returns its source */
+function playSquelch(ctx: AudioContext, dest: AudioNode, volume: number, at: number): AudioBufferSourceNode {
   const len = Math.floor(ctx.sampleRate * 0.032);
   const buf = ctx.createBuffer(1, len, ctx.sampleRate);
   const ch = buf.getChannelData(0);
@@ -257,4 +263,5 @@ function playSquelch(ctx: AudioContext, dest: AudioNode, volume: number, at: num
   g.connect(dest);
   src.onended = () => g.disconnect();
   src.start(at);
+  return src;
 }

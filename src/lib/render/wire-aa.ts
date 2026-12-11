@@ -32,7 +32,16 @@ export function wireAaRequested(): boolean {
 const pixelAngle = { value: 0.001 };
 const _size = new THREE.Vector2();
 
-const done = new WeakSet<THREE.Material>();
+/** Each wire material patched, with the radius it took */
+const done = new WeakMap<THREE.Material, number>();
+
+/** The pixel's size for the view about to draw a wire (the main view, a mirror, the reflection probe) */
+function pixelForView(renderer: THREE.WebGLRenderer, _scene: THREE.Scene, camera: THREE.Camera): void {
+  const target = renderer.getRenderTarget();
+  const h = target ? target.height : renderer.getDrawingBufferSize(_size).y;
+  const p11 = camera.projectionMatrix.elements[5];
+  if (h > 0 && p11 > 0) pixelAngle.value = 2 / (p11 * h);
+}
 
 /** The median shortest and longest world-space edges of the mesh's triangles (at most 4000 sampled) */
 function edgeMedians(mesh: THREE.Mesh): { shortM: number; longM: number } | null {
@@ -82,12 +91,19 @@ const VERTEX_GROW = /* glsl */ `
 export function applyWireAa(mesh: THREE.Mesh): number | null {
   if (!wireAaRequested() || !mesh.isMesh || (mesh as THREE.InstancedMesh).isInstancedMesh || Array.isArray(mesh.material)) return null;
   const mat = mesh.material as THREE.MeshStandardMaterial;
-  if (!mat.isMeshStandardMaterial || !WIRE_RE.test(mat.name ?? "") || mat.alphaTest > 0 || done.has(mat)) return null;
+  if (!mat.isMeshStandardMaterial || !WIRE_RE.test(mat.name ?? "") || mat.alphaTest > 0) return null;
+  // Another mesh drawing with a wire's material draws as that wire (the patch is the material's): it sets the pixel's
+  // size for its own views too, or it read whichever view a wire drew in last
+  const taken = done.get(mat);
+  if (taken !== undefined) {
+    mesh.onBeforeRender = pixelForView;
+    return taken;
+  }
   if (!mesh.geometry.getAttribute("normal")) return null;
   const m = edgeMedians(mesh);
   if (!m || !(m.shortM < THIN_M) || !(m.longM > LONG_M)) return null;
-  done.add(mat);
   const radius = { value: Math.max(0.002, m.shortM * RADIUS_PER_EDGE) };
+  done.set(mat, radius.value);
   mat.transparent = true;
   mat.depthWrite = true;
   chainShaderPatch(mat, "wire-aa-v1", (shader) => {
@@ -111,12 +127,6 @@ export function applyWireAa(mesh: THREE.Mesh): number | null {
     );
   });
   applyNodePatch("wire-aa", mat, { pixel: pixelAngle, radius, minPx: MIN_PX });
-  // The pixel's size for the view about to draw it (the main view, a mirror, the reflection probe)
-  mesh.onBeforeRender = (renderer, _scene, camera) => {
-    const target = renderer.getRenderTarget();
-    const h = target ? target.height : renderer.getDrawingBufferSize(_size).y;
-    const p11 = camera.projectionMatrix.elements[5];
-    if (h > 0 && p11 > 0) pixelAngle.value = 2 / (p11 * h);
-  };
+  mesh.onBeforeRender = pixelForView;
   return radius.value;
 }

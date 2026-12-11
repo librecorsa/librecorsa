@@ -14,7 +14,8 @@ import { challengeAt, challengeById } from '../../src/lib/net/weekly-challenge';
 import { dryWindscreen, stepWindscreenWipers, type WindscreenWetState } from '../../src/lib/render/rain-fx';
 import { enterRaceConditions, scheduledRaceRules, withTrialRules, type RaceEntryTarget } from '../../src/lib/sim/race-entry';
 import { presetAidLevels, withRaceAids } from '../../src/lib/sim/race-aids';
-import { VEHICLE_MODELS } from '../../src/lib/cars/vehicle-models';
+import { carTyreCompounds, switchedCarCompound, VEHICLE_MODELS } from '../../src/lib/cars/vehicle-models';
+import { LONG_RACE_PAIRS } from '../../src/lib/net/race-rotation';
 import { createFlatTestTrack } from '../lib/flat-track';
 import { DEFAULT_PLAYER_SETTINGS, type PlayerSettings } from '../../src/lib/settings/player-settings';
 import { SIM_REALISM_FLAGS } from '../../src/lib/sim/sim-realism';
@@ -93,6 +94,30 @@ function main(): void {
     const { car, changes, target } = carOn('medium');
     const put = enterRaceConditions(target(env), dryRace, SIM_REALISM_FLAGS.standard);
     check('dry practice into a dry race: the car keeps its own slick', put === null && car.tireCompound === 'medium' && changes.length === 0);
+  }
+
+  // ---- The hourly long race (#413): its stops are free, and a harder tyre may save one, so the Races card tells the
+  // driver so. The tyre picked in the garage reaches the grid: the race's dry entry leaves a slick on, and the switch
+  // into the race's car (LibreCorsaSimulator's startMpRace, after the entry) carries it over. Only a car left on its own
+  // softest starts the next on that one's softest
+  {
+    const env = new TrackEnvironment(track, dryRace);
+    const { car, changes, target } = carOn('hard');
+    const put = enterRaceConditions(target(env), dryRace, SIM_REALISM_FLAGS.full);
+    check('the long race: a hard tyre picked in the garage stays on through the race\'s entry', put === null && car.tireCompound === 'hard' && changes.length === 0);
+    const froms: VehicleModelId[] = ['lc25', 'lc26', 'f1-2007', 'amg-gt3', 'nissan-r33-jgtc'];
+    const lost: string[] = [];
+    for (const pair of LONG_RACE_PAIRS) {
+      const to = carTyreCompounds(pair.vehicle);
+      if (!to.includes('hard')) lost.push(`${pair.vehicle} has no hard`);
+      for (const from of froms) {
+        const kept = switchedCarCompound('hard', carTyreCompounds(from), to);
+        if (kept !== 'hard') lost.push(`${from} -> ${pair.vehicle}: ${kept}`);
+      }
+    }
+    check('the long race: the hard carries over the switch into every pool car, which all have one', lost.length === 0, lost.join(', '));
+    const soft = switchedCarCompound('supersoft', carTyreCompounds('f1-2007'), carTyreCompounds('lc26'));
+    check('…a car left on its own softest starts the race\'s car on that one\'s softest (the card\'s warning)', soft === 'soft', soft);
   }
 
   // ---- Same conditions still start over: a drying track's line, swept by practice, is the race's start again

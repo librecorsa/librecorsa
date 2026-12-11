@@ -38,6 +38,7 @@ import {
 } from "../third-party-data";
 import { anchor, formatOnce, gearLabel, type HudDesignProps } from "./hud-style-parts";
 import { revLights, useDisplayLap, useFuelPerLap } from "./third-party-parts";
+import { raceClockText } from "../race-clock";
 import palette from "./h2h.module.css";
 
 /** The Head to Head layout's words in the current language, resolved once per language */
@@ -222,8 +223,10 @@ const CARD = "h-13 border-(--tp-border) bg-(--tp-card-a) xl:h-16";
 /** The best and last lap columns: narrower below 1280 px, where the stack must leave the top centre clear */
 const COLS = "grid-cols-[minmax(0,1fr)_5rem_5rem] xl:grid-cols-[minmax(0,1fr)_7.75rem_7.75rem]";
 
-/** The race: the car ahead, the player's band between its gaps, the car behind */
+/** The race: a timed race's time left, the car ahead, the player's band between its gaps, the car behind */
 const RaceStack: React.FC<{ t: CarTelemetry; w: H2hWords }> = ({ t, w }) => {
+  const tc = useTranslations("hud.raceClock");
+  const clock = t.race ? raceClockText(t.race) : null;
   const standings = t.race?.standings ?? [];
   const i = standings.findIndex((e) => e.isPlayer);
   const me = i >= 0 ? standings[i] : null;
@@ -244,6 +247,12 @@ const RaceStack: React.FC<{ t: CarTelemetry; w: H2hWords }> = ({ t, w }) => {
   const behindKey = "b:" + (behind ? behind.driverCode + (behind.name ?? "") : "");
   return (
     <>
+      {clock !== null ? (
+        <div className="flex h-8 items-center justify-between border-b border-(--tp-border) bg-(--tp-bg-a) px-2.5 xl:h-10 xl:px-3.5">
+          <Caption>{tc("timeLeft")}</Caption>
+          <span className="text-[14px] leading-none font-bold tabular-nums text-(--tp-white) xl:text-[20px]">{clock}</span>
+        </div>
+      ) : null}
       <div className={`${CARD} border-b`}>
         {ahead ? (
           <DriverInfo key={aheadKey} name={shortName(ahead)} place={`P${i}`} bestMs={ahead.bestLapMs} lastMs={ahead.lastLapMs} w={w} />

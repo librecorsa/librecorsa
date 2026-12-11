@@ -16,17 +16,15 @@ import type { CarTelemetry, TireCompound } from "@/types/f1";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { TEMPERATURE_LABEL, temperatureIn } from "@/lib/settings/units";
 import {
-  CLASSIC_CAR_IDS,
   HUD_GAIN,
   HUD_LOSS,
   HUD_SHIFT,
   HUD_SLATE,
   NO_TIME,
-  PROTO_CAR_IDS,
-  ROAD_CAR_IDS,
   formatDeltaFit,
   formatGap,
   formatLapClock,
+  hudClassCode,
   formatLapTime,
   lapClockMs,
   formatSpeed,
@@ -37,6 +35,7 @@ import {
   playerOutWord,
 } from "../hud-format";
 import { aeroReadout } from "../aero-label";
+import { isOpenWheelCode } from "@/components/ui/badges/class-colors";
 import { ersButtons } from "../ers-buttons";
 import { ProximityRadar } from "../ProximityRadar";
 import { anchor, formatOnce, gearLabel, MiniMap, type HudDesignProps } from "./hud-style-parts";
@@ -45,6 +44,7 @@ import { HaloCluster } from "./grand-prix-halo";
 import { useDisplayLap } from "./third-party-parts";
 import { usePitGap } from "../pit-clock";
 
+import { raceClockText } from "@/components/hud/race-clock";
 const EDGE = "clamp(14px,2.2cqw,24px)";
 const TOUCH_TOP = 68;
 
@@ -110,15 +110,6 @@ function tyreWearColor(wearPct: number): string {
   if (wearPct < 35) return "#22c55e";
   if (wearPct < 65) return "#eab308";
   return "#ef4444";
-}
-
-function carClassOf(carId: string | undefined): "openWheel" | "gt3" | "road" | "proto" | "classic" {
-  if (!carId) return "openWheel";
-  if (carId.includes("gt3")) return "gt3";
-  if (ROAD_CAR_IDS.has(carId)) return "road";
-  if (PROTO_CAR_IDS.has(carId)) return "proto";
-  if (CLASSIC_CAR_IDS.has(carId)) return "classic";
-  return "openWheel";
 }
 
 function sessionLabel(t: CarTelemetry, w: GrandPrixWords): string {
@@ -407,8 +398,8 @@ const TyreWearCard: React.FC<{
     { label: "RR", wear: Math.round(tireWearPct[3]), x: 162, y: 74 },
   ];
   return (
-    <div className={`${palette.plate} w-[210px] overflow-hidden rounded-[4px] border-t-2 border-t-[#e10600]`}>
-      <svg viewBox="0 0 196 98" className="block w-full bg-[rgb(7_9_14/0.9)]" aria-hidden>
+    <div className={`${palette.plate} w-[210px] overflow-hidden rounded-lc-nub border-t-2 border-t-lc-crimson`}>
+      <svg viewBox="0 0 196 98" className="block w-full bg-lc-void/90" aria-hidden>
         {/* Top-down simplified open-wheel car silhouette */}
         <path
           d="M 86 14 L 110 14 L 112 22 L 104 24 L 106 44 L 116 54 L 114 78 L 106 86 L 90 86 L 82 78 L 80 54 L 90 44 L 92 24 L 84 22 Z"
@@ -453,8 +444,8 @@ const TyreWearCard: React.FC<{
         </text>
       </svg>
       {hasErs ? (
-        <div className="flex items-center justify-between border-t border-white/10 bg-[rgb(16_20_28/0.95)] px-2.5 py-1 text-[10px] font-extrabold tracking-[0.08em]">
-          <span className={overtakeOn || boostOn ? "text-[#facc15]" : "text-slate-400"}>
+        <div className="flex items-center justify-between border-t border-white/10 bg-lc-carbon/95 px-2.5 py-1 text-[10px] font-extrabold tracking-[0.08em]">
+          <span className={overtakeOn || boostOn ? "text-lc-caution" : "text-lc-slate"}>
             {overtakeOn ? w.ersOvertake : boostOn ? w.boost : w.ersDeploy}
           </span>
           <span className={palette.mono}>ERS {Math.round(ers)}%</span>
@@ -489,11 +480,13 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
   const pitGap = usePitGap();
   const race = t.race;
   const channels = t.f12026;
-  const isFormulaCar = carClassOf(channels?.carId) === "openWheel";
+  const isFormulaCar = isOpenWheelCode(hudClassCode(channels?.carId));
   const isHaloMode = cameraMode === "tv_pod" && isFormulaCar;
 
   const lap = useDisplayLap(t);
   const totalLaps = race?.totalLaps;
+  // A timed race's time left, where the lap of the race goes
+  const clock = raceClockText(race);
   const me = race?.standings.find((e) => e.isPlayer);
   const myPos = race?.position ?? 1;
   const driverCode = me?.driverCode ?? w.youCode;
@@ -540,8 +533,8 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
                   <span className={palette.tvBrandSlash} />
                   GP
                 </span>
-                <span className="text-[10px] font-bold tracking-[0.12em] text-slate-400">
-                  {w.towerLap(lap, totalLaps ?? 0)}
+                <span className="text-[10px] font-bold tracking-[0.12em] text-lc-slate">
+                  {clock ?? w.towerLap(lap, totalLaps ?? 0)}
                 </span>
               </div>
               <div className={palette.tvSessionBar}>{sess}</div>
@@ -586,7 +579,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
                   {t.lastLapTimeMs ? (
                     <li className={palette.tvRow}>
                       <span className={palette.tvPos}>L</span>
-                      <span className="h-3.5 rounded-full bg-slate-600" />
+                      <span className="h-3.5 rounded-full bg-lc-dim" />
                       <span className={palette.tvCode}>{w.towerLast}</span>
                       <span className={palette.tvGap}>{formatLapTime(t.lastLapTimeMs)}</span>
                       <span className={palette.tvTyre} />
@@ -614,17 +607,17 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
               <span className="flex min-w-0 items-center gap-1.5">
                 <span className={palette.driverCardName}>{driverName}</span>
                 {hasFastestLap ? (
-                  <span className="rounded-[2px] bg-[#a855f7] px-1 text-[9px] font-black tracking-wider text-white">
+                  <span className="rounded-lc-nub bg-lc-best px-1 text-[9px] font-black tracking-wider text-lc-chalk">
                     {w.fastestLap}
                   </span>
                 ) : null}
                 {me?.penaltyS ? (
-                  <span className="rounded-[2px] bg-[#eab308] px-1 text-[9px] font-black text-black">
+                  <span className="rounded-lc-nub bg-lc-caution px-1 text-[9px] font-black text-lc-void">
                     +{Math.round(me.penaltyS)}s
                   </span>
                 ) : null}
                 {me?.finished ? (
-                  <span className="rounded-[2px] bg-white/90 px-1 text-[9px] font-black text-black">
+                  <span className="rounded-lc-nub bg-lc-chalk/90 px-1 text-[9px] font-black text-lc-void">
                     {w.finished}
                   </span>
                 ) : null}
@@ -671,7 +664,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
         {/* Top-right: Larger track layout (always top-right) + weather/extra if present */}
         <div className="absolute flex flex-col items-end gap-2" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
           {/* On the layout's plate, so the line reads over a bright sky or grandstand */}
-          <div className={`${palette.plate} h-[156px] w-[206px] rounded-[4px] p-2`}>
+          <div className={`${palette.plate} h-[156px] w-[206px] rounded-lc-nub p-2`}>
             <MiniMap map={map} t={t} sectors stroke={24} className="size-full" />
           </div>
           {rightExtra}
@@ -720,8 +713,8 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
             <span className={palette.stdSessionTitle}>{sess}</span>
           </div>
           <div className={palette.stdLapStrip}>
-            <span>{w.stripLap(lap, totalLaps ?? 0)}</span>
-            <span className="text-slate-400">{race ? `P${myPos}` : ""}</span>
+            <span>{clock ?? w.stripLap(lap, totalLaps ?? 0)}</span>
+            <span className="text-lc-slate">{race ? `P${myPos}` : ""}</span>
           </div>
           <div>
             {race?.standings.length ? (
@@ -737,7 +730,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
                       : `+${formatGap(e.intervalS ?? e.gapToLeaderS - st[i - 1].gapToLeaderS, true)}`);
                 return (
                   <div key={`${i}-${e.driverCode}`} className={`${palette.stdRow} ${e.isPlayer ? palette.tvRowPlayer : ""}`}>
-                    <span className="text-slate-400">{i + 1}</span>
+                    <span className="text-lc-slate">{i + 1}</span>
                     <span className="truncate">{e.driverCode}</span>
                     <span className="font-black" style={{ color: cMeta.color }}>
                       {cMeta.letter}
@@ -749,7 +742,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
             ) : (
               <>
                 <div className={`${palette.stdRow} ${palette.tvRowPlayer}`}>
-                  <span className="text-slate-400">1</span>
+                  <span className="text-lc-slate">1</span>
                   <span className="truncate">{driverName}</span>
                   <span className="font-black" style={{ color: comp.color }}>
                     {comp.letter}
@@ -757,8 +750,8 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
                   <span className={palette.mono}>{formatLapTime(t.bestLapTimeMs)}</span>
                 </div>
                 <div className={palette.stdRow}>
-                  <span className="text-slate-400">2</span>
-                  <span className="truncate text-slate-300">{w.lastLap}</span>
+                  <span className="text-lc-slate">2</span>
+                  <span className="truncate text-lc-fog">{w.lastLap}</span>
                   <span className="font-black" style={{ color: comp.color }}>
                     {comp.letter}
                   </span>
@@ -778,7 +771,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
         style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}
       >
         {/* On the layout's plate, so the line reads over a bright sky or grandstand */}
-        <div className={`${palette.plate} h-[156px] w-[206px] rounded-[4px] p-2`}>
+        <div className={`${palette.plate} h-[156px] w-[206px] rounded-lc-nub p-2`}>
           <MiniMap map={map} t={t} sectors stroke={24} className="size-full" />
         </div>
         {rightExtra}
@@ -806,7 +799,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
               ))}
             </div>
             <div className={palette.stdTimeRow}>
-              <span className={palette.stdPosCounter}>{totalLaps ? `${lap}/${totalLaps}` : `L${lap}`}</span>
+              <span className={palette.stdPosCounter}>{clock ?? (totalLaps ? `${lap}/${totalLaps}` : `L${lap}`)}</span>
               <span className={palette.stdLapClock} style={{ color: lapInvalid ? HUD_LOSS : "#f8fafc" }}>
                 {formatLapClock(t)}
               </span>
@@ -820,7 +813,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
                   left: 0,
                 }}
               />
-              <span className="relative z-10 text-slate-300">{w.delta}</span>
+              <span className="relative z-10 text-lc-fog">{w.delta}</span>
               <span className={`${palette.mono} relative z-10`} style={{ color: deltaColor }}>
                 {deltaS === null ? NO_TIME : formatDeltaFit(deltaS)}
               </span>
@@ -864,16 +857,16 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
           {mfd ?? (
             <div className={`${palette.plate} ${palette.stdAidCard}`}>
               <div className={palette.stdAidRow}>
-                <span className="text-slate-400">{w.brakeBias}</span>
+                <span className="text-lc-slate">{w.brakeBias}</span>
                 <span className={palette.mono}>{(t.liveTuner?.brakeBiasPct ?? 56).toFixed(1)}%</span>
               </div>
               {/* One row a dial: "TC / ABS 10 / 6" read as a fraction (#21) */}
               <div className={palette.stdAidRow}>
-                <span className="text-slate-400">TC</span>
+                <span className="text-lc-slate">TC</span>
                 <span className={palette.mono}>{t.liveTuner?.tcLevel ?? 0}</span>
               </div>
               <div className={palette.stdAidRow}>
-                <span className="text-slate-400">ABS</span>
+                <span className="text-lc-slate">ABS</span>
                 <span className={palette.mono}>{t.liveTuner?.absLevel ?? 0}</span>
               </div>
             </div>

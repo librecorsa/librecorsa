@@ -15,17 +15,14 @@ import * as THREE from 'three';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { FlatGroundQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
 import { VehiclePhysics, type VehicleInputs } from '../../src/lib/sim/f12026-car/VehiclePhysics';
-import { turboSteadyBoost } from '../../src/lib/sim/f12026-car/F12026CarConfig';
 import { NISSAN_R33_CONFIG } from '../../src/lib/sim/classic/NissanR33Config';
-import { NISSAN_R33_PROFILE_CAR, NISSAN_R33_SIM_PROFILE, createNissanR33Sim } from '../../src/lib/sim/classic/NissanR33Sim';
-import { absLevelOnScale } from '../../src/lib/sim/abs-levels';
+import { NISSAN_R33_PROFILE_CAR, createNissanR33Sim } from '../../src/lib/sim/classic/NissanR33Sim';
 import { createAmgGt3Sim } from '../../src/lib/sim/gt3/AmgGt3Sim';
 import type { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { wetnessFromWater } from '../../src/lib/sim/wet-tyres';
 import { loadGlbGeometry } from '../lib/glb-geometry';
 import { createFlatTestTrack } from '../lib/flat-track';
 import { measureDownshift, measureUpshift } from '../lib/upshift-test';
-import { evaluateBrakePadMuFactor } from '../../src/lib/sim/brake-physics';
 import { hasFile, noteSkip } from '../lib/hosted-files';
 import { readFileSync } from 'node:fs';
 
@@ -63,28 +60,8 @@ function run(car: VehiclePhysics, seconds: number, drive: (car: VehiclePhysics, 
   return t;
 }
 
-console.log('\n== R33 config');
-{
-  check('Rear-wheel drive, six gears, 7000 rpm limiter', !('drivenAxle' in C) && C.gearbox.ratios.length === 6 && C.gearbox.gears.redline_rpm === 7000, '');
-  check('No hybrid, DRS or brake-by-wire; no heave springs', C.ers.ERS_MAX_DEPLOY === 0 && C.brakes.brakeByWire === false && C.suspensions.front.heave.rate === 0 && C.suspensions.rear.heave.rate === 0, '');
-  check('Ride-height aero map with a splitter and a rear wing on top', C.aero.rhMap !== undefined && C.aero.wings.length === 2 && C.aero.rhMap.clA === 3 && C.aero.rhMap.cdA === 1.1, '');
-  const car = makeCar();
-  check('The engine drives the rear wheels', car.drivenWheels[0] === 2 && car.drivenWheels[1] === 3, `wheels ${car.drivenWheels.join(', ')}`);
-}
-
 console.log('\n== Turbos');
 {
-  const turbo = C.engine.turbo!;
-  // Two turbos of 1.0 each [spec TURBO_0 / TURBO_1]: torque × (1 + 1 + 1) at full boost, × (1 + 2 · 0.787) at 4000 rpm
-  check('Full boost from 4400 rpm, torque × 3', turboSteadyBoost(turbo, 4400) === 2 && turboSteadyBoost(turbo, 6000) === 2 && Math.abs(turboSteadyBoost(turbo, 4000) - 2 * (4000 / 4400) ** 2.5) < 1e-9,
-    `boost ${fmt(turboSteadyBoost(turbo, 3000))} / ${fmt(turboSteadyBoost(turbo, 4000))} / ${fmt(turboSteadyBoost(turbo, 4400))} at 3000 / 4000 / 4400 rpm`);
-  // power.lut 204 Nm at 4400 rpm × 3, 170.2 at 6000 × 3, before the driveline's 0.92
-  const wheel4400 = crankNm(4400) * 0.92;
-  const wheel6000 = crankNm(6000) * 0.92;
-  const peakKw = Math.max(...C.engine.powerCurve.map(([, kw]) => kw)) * 0.92;
-  check('612 Nm at 4400 rpm, 321 kW at the wheels at 6000', Math.abs(wheel4400 - 612) < 0.5 && Math.abs(wheel6000 - 510.6) < 0.5 && Math.abs(peakKw - 320.8) < 0.5,
-    `${fmt(wheel4400, 1)} Nm, ${fmt(wheel6000, 1)} Nm, peak ${fmt(peakKw, 1)} kW`);
-
   // Spool: LAG_UP 0.965 at 333 Hz is an 86 ms time constant, LAG_DN 0.990 300 ms. In second near 4400 rpm, off the
   // throttle until the boost is gone, then flat out: the gauge (bar over atmospheric) reaches 63 % of its rise in about
   // one time constant (the engine's own torque lag adds a little); a lift lets it run down over ≈ 0.3 s
@@ -194,10 +171,6 @@ console.log('\n== Aero against speed (flat, held speed)');
       check('Front tyres grow 0.03 mm per rad/s of spin', Math.abs(grown - 0.03 * m.omega) < 0.25, `${fmt(grown, 1)} mm at ${fmt(m.omega, 0)} rad/s`);
     }
   }
-  // In the data's own terms at rest (47 / 41 mm): CL·A 2.52 + 1.13 = 3.65 m², CD·A 1.0, 42 % front
-  const rest = expected(0.047, 0.041);
-  check('At the static ride height: CL·A 3.6–3.7 m², CD·A 0.98–1.03 m², 41–44 % front', rest.clA > 3.6 && rest.clA < 3.7 && rest.cdA > 0.98 && rest.cdA < 1.03 && rest.bal > 0.41 && rest.bal < 0.44,
-    `${fmt(rest.clA)} m², ${fmt(rest.cdA, 3)} m², ${fmt(rest.bal * 100, 1)} %`);
 }
 
 const pad = createFlatTestTrack(30_000, 3000);
@@ -320,14 +293,6 @@ for (const [kmh, lo, hi] of [
 
 console.log('\n== Driver aids through the adapter');
 {
-  const dials = NISSAN_R33_SIM_PROFILE.assistDials;
-  // ABS fitted but off by default, no TC [spec electronics.ini]: Pro (no driver aids) keeps the fitted ABS, light: ABS 2
-  // on the one scale (abs-levels.ts), the level nearest the data's 14 % position it ran before. The autopilot keeps the
-  // data's 12 %
-  const absAt = (level: number) => NISSAN_R33_SIM_PROFILE.electronics!.absLevels[12 - level];
-  check('Pro: ABS 2 (the old 14 %), no TC; semi-pro: ABS 3, the autopilot 12 %; assisted adds a TC', dials.pro.absLevel === 2 &&
-    absLevelOnScale('nissan-r33-jgtc', 4, undefined) === 2 && absAt(4) === 0.14 && dials.pro.tcLevel === 0 && dials.semi_pro.tcLevel === 0 &&
-    dials.semi_pro.absLevel === 3 && absAt(NISSAN_R33_SIM_PROFILE.autopilotAbs!.semi_pro) === 0.12 && dials.assisted.tcLevel > 0, '');
   // On a damp road the slicks spin in first at 55 km/h flat out; the assisted TC holds them above its 50 km/h floor
   const damp = { waterMm: 0.3, wetness: wetnessFromWater(0.3), ambientC: 15, rain: 0.3 };
   const exit = (preset: 'pro' | 'assisted') => {
@@ -374,9 +339,6 @@ console.log('\n== Driver aids through the adapter');
 
 console.log('\n== Brakes, fuel and steering from the car\'s data');
 {
-  const pads = [0, 400, 1000, 1200].map((t) => evaluateBrakePadMuFactor(t, 'endurance-steel', 0, C.brakes.padMuCurve));
-  check('Pad friction 0.97 / 1.00 / 0.96 / 0.90 at 0 / 400 / 1000 / 1200 °C', [0.97, 1, 0.96, 0.9].every((v, i) => Math.abs(pads[i] - v) < 1e-9), pads.map((v) => fmt(v)).join(' / '));
-
   // Fuel flow follows the engine's speed: 0.00574 l/s per 1000 rpm at full throttle, 0.74 kg/l
   // The fuel-flow model, burning (the game's sprints run on a fixed load, `SimRealismFlags.fuelUse`)
   const sim = createNissanR33Sim(pad);

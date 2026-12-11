@@ -24,9 +24,9 @@ export const GRID_SLOTS: Readonly<Record<string, number>> = {
 /**
  * The cars a circuit's grid holds before it runs into a corner, where that is fewer than its slots: the road turns less
  * than 20 degrees from the pole to the last of them (the rule RACE_PAIRS is held to, race-rotation.ts), measured at the
- * grid's own slots in the hosted track files (1 Dec 2026). A car on a slot further back would start in the corner.
- * Not listed: the grid is straight to its last slot (Jeddah's file was not measured). Scheduled races only
- * (`raceSeatsOn`): a private room's friends pick their circuit and race its whole grid.
+ * grid's own slots in the hosted track files (1 Dec 2026; all 46 again 10 Dec, Jeddah, Qiddiya and Daytona's two
+ * layouts among them). A car on a slot further back would start in the corner. Not listed: the grid is straight to its
+ * last slot. Scheduled races only (`raceSeatsOn`): a private room's friends pick their circuit and race its whole grid.
  */
 export const STRAIGHT_GRID_CARS: Readonly<Record<string, number>> = {
   // A hill climb (the climbs don't race, but a room may line up there)

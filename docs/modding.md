@@ -1,19 +1,19 @@
 # Making mods
 
-Mod packages let you add new circuits, cars, liveries, and physics variants to LibreCorsa without modifying the game's source code. Mods are played in the **LibreCorsa desktop app** (the offline launcher, [launcher/README.md](../launcher/README.md)): drop an unpacked package into `Documents/LibreCorsa/mods/`, or import a `.zip` or folder in the game's **Mods** panel (or get one there from a [catalogue](#sharing-packages-through-a-catalogue)). The game on librecorsa.org takes no mods: like other sims, mods are files on the player's own computer. When you make mods in a clone, the dev server (`npm run dev`) has the Mods panel too.
+Mod packages add new circuits, cars, liveries, and physics variants to LibreCorsa without modifying the source code. Play them in the **LibreCorsa desktop app** (the offline launcher, [launcher/README.md](../launcher/README.md)): drop an unpacked package into `Documents/LibreCorsa/mods/`, import a `.zip` or folder in the **Mods** panel, or install one from a [catalogue](#sharing-packages-through-a-catalogue). The web version on librecorsa.org does not load mods, as mod files stay local on your computer. When developing in a clone, the dev server (`npm run dev`) also exposes the **Mods** panel.
 
-> **Data only, never code:** Because LibreCorsa's browser origin stores your driver identity key and saved data, mod packages are strictly data-only. Scripts, custom shaders, and HTML are never accepted or executed.
+> **Data only, never code:** Because LibreCorsa's browser origin stores your driver identity key and saved data, mod packages are data-only. Scripts, custom shaders, and HTML are rejected and never executed.
 
 ## How mods behave in-game and online
 
-- **Leaderboards and weekly challenges:** Laps driven on a mod circuit or in a mod car stay strictly local and are never submitted to online lap boards or the weekly challenge. A mod livery applied to a built-in car only changes textures, so those laps post normally.
-- **Local bests and ghosts:** Mod circuits save personal bests and ghosts normally. Mod cars keep lap times for the current session only, because they share their base vehicle model's ID, they start fresh each session and never overwrite the base car's saved bests.
-- **Private multiplayer rooms:** Hosts can run mod circuits; the room advertises the package ID and its content hash. Guests who do not have the exact matching version cannot ready up and sit out the race.
-- **Car visibility online:** Remote clients render cars strictly by built-in vehicle model ID. In scheduled open races, any mod car is swapped for its base built-in car. In private rooms (including qualifying), any mod car with custom physics is likewise swapped for its base car. Weekly challenges always run in the built-in car.
+- **Leaderboards and weekly challenges:** Laps driven on a mod circuit or in a mod car stay local and are never submitted to online lap boards or the weekly challenge. A mod livery on a built-in car only changes textures, so those laps submit normally.
+- **Local bests and ghosts:** Mod circuits and mod cars save personal bests, latest laps and ghosts normally, and **Lap times** lists a mod car's laps under its own name. A mod car shares its base vehicle model's ID, so its laps are saved under the mod car's own ID (package and car) and never replace, or get in the way of, the base car's saved bests and ghosts. Laps a mod car set in older versions, which saved them under the base car, are moved out of the base car's place when found on one of the game's own circuits and listed as "(mod car)" after the base car's name. On a mod circuit those older laps can't be told apart from the base car's, so they stay where they are.
+- **Private multiplayer rooms:** Hosts can run mod circuits. The room advertises the package ID and content hash; guests without the exact matching version cannot ready up and sit out the race.
+- **Car visibility online:** Remote clients render cars by built-in vehicle model ID. In scheduled open races, any mod car is swapped for its base built-in car. In private rooms (including qualifying), any mod car with custom physics is also swapped for its base car. Weekly challenges always use the built-in car.
 
 ### Recovering from a broken mod
 
-If a corrupted or heavy package prevents the game from starting, launch with `?mods=off` (for example, `/play?mods=off`). Installed packages still appear in the **Mods** panel without loading their content, allowing you to disable or remove the faulty package and click the panel's restart button to reload with mods enabled.
+If a corrupted or oversized package prevents the game from starting, launch with `?mods=off` (for example, `/play?mods=off`). Installed packages still appear in the **Mods** panel without loading their content, so you can disable or remove the faulty package and click the panel's restart button to reload with mods enabled.
 
 ## Package layout and limits
 
@@ -40,9 +40,9 @@ Package constraints enforced by the importer:
 - **Case sensitivity:** No two files may differ only in letter casing (to prevent collisions on Windows and macOS).
 - **No symlinks:** Symbolic links are not followed; include actual files inside the package.
 - **Size limits:** Up to `20,000` files and `2 GB` uncompressed per package (whether imported as a `.zip` or a folder).
-- **A zip, not 7z or RAR:** the Mods panel's **Import .zip** reads `.zip` archives (deflated or stored, not zip64). A 7z or RAR archive, whatever its name, is told apart and refused with what it is.
+- **ZIP archives only (not 7z or RAR):** The Mods panel's **Import .zip** reads standard `.zip` archives (deflated or stored, not zip64). A 7z or RAR archive is detected by its contents regardless of filename and rejected with a message naming its actual format.
 
-**Import .zip** takes mod packages only. A zip of another game's circuit or car (an Assetto Corsa download with `content/cars/…`, say) has no `mod.json`: the panel says what it holds instead and points to the launcher's converter, and under the launcher it offers to put the file in the import folder. See [Importing mods from other games](importing-mods.md).
+**Import .zip** accepts LibreCorsa mod packages only. If you select a zip of another game's circuit or car (such as an Assetto Corsa download containing `content/cars/…`) with no `mod.json`, the panel identifies what it contains and points you to the launcher's converter (and in the desktop app, offers to copy the file into the import folder). See [Importing mods from other games](importing-mods.md).
 
 ## `mod.json` reference
 
@@ -97,40 +97,40 @@ Package constraints enforced by the importer:
 
 ### Core fields
 
-- **`id`:** Uses the format `author.name`, containing only lowercase letters, digits, `-`, and `_`, with each segment starting with a letter or digit (`author` max 16 characters, `name` max 24 characters). This also serves as the folder name in `mods/`. Never change a package's `id` across releases: LibreCorsa treats a changed ID as a completely separate package.
-- **`version`:** Freeform string up to 32 characters (e.g., `1.0.0` or `2024-rc2`). Displayed in the Mods panel and in multiplayer rooms when a guest has a version mismatch.
-- **Internal item IDs (`tracks`, `cars`, `skins`):** Lowercase letters, digits, `-`, and `_`, starting with a letter or digit, up to 16 characters. At runtime, LibreCorsa namespaces every entry as `mod:<package>/<id>`, preventing collisions with built-in content or other mods.
+- **`id`:** Uses the format `author.name`, with lowercase letters, digits, `-`, and `_`, each segment starting with a letter or digit (`author` max 16 characters, `name` max 24 characters). This is also the folder name in `mods/`. Never change a package's `id` across releases: LibreCorsa treats a different ID as a separate package.
+- **`version`:** Freeform string up to 32 characters (for example, `1.0.0` or `2024-rc2`). Shown in the **Mods** panel and in multiplayer rooms when a guest has a version mismatch.
+- **Internal item IDs (`tracks`, `cars`, `skins`):** Lowercase letters, digits, `-`, and `_`, starting with a letter or digit, up to 16 characters. At runtime, LibreCorsa namespaces each entry as `mod:<package>/<id>` to prevent collisions with built-in content or other mods.
 - **`credit`:** Requires `author` and `license`; `url`, `authorUrl`, `licenseUrl`, and `note` are optional. All URLs must use `https://`. Credits appear on each circuit and car (and in the main credits list for circuits). Individual circuits or cars can override `credit` when created by a different author.
 
 ### Circuits (`tracks`)
 
-Point `data` at a `track_data.json` built by the track pipeline (see [Porting circuits](PORTING-TRACKS.md)). Inside `track_data.json`, both `metadata.mesh.url` and `metadata.mesh.scenery` must use package-relative `.glb` paths (such as `"monza/monza.glb"`) rather than `/tracks/…` URLs. External URLs, built-in site paths, cross-package references, or `.gltf` files (which can reference external resources) are rejected.
+Point `data` at a `track_data.json` built by the track pipeline (see [Porting circuits](PORTING-TRACKS.md)). Inside `track_data.json`, both `metadata.mesh.url` and `metadata.mesh.scenery` must use package-relative `.glb` paths (such as `"monza/monza.glb"`) rather than `/tracks/…` URLs. External URLs, built-in site paths, cross-package references, and `.gltf` files (which can reference external resources) are rejected.
 
 All other circuit data (surfaces, kerbs, DRS zones, racing lines, AI plans, and pit lanes) works identically to built-in circuits. Optional manifest fields include `type` (`permanent`, `street`, `oval`, or `hillclimb`) and `defaultTimeOfDay` (`dawn`, `morning`, `noon`, `afternoon`, `golden_hour`, `dusk`, or `night`).
 
 ### Liveries for built-in cars (`skins`)
 
-A livery is either a painted picture projected onto the car (`atlas`) or a set of texture files swapped onto the model's materials. Which one depends on the car:
+A livery is either a painted atlas image projected onto the car (`atlas`) or a set of texture files swapped onto the model's materials, depending on the car:
 
-- **Painted picture (`atlas`, 5 cars):** `lc26` (LC26 Prototype), `lc25` (LC25 Prototype), `amg-gt3` (Mercedes-AMG GT3 Evo), `bmw-m4-gt3` (BMW M4 GT3 Evo), and `lc-lmdh` (LC-LMDH). [Painting liveries](LIVERIES.md) has each car's 2048 × 2048 guide and overlay templates and how to paint one.
-- **Texture files:** `mtr-496r`, `nissan-r33-jgtc`, `nissan-r32-jtcc`, `bmw-m1-procar`, `vw-scirocco-gtx`, `chaparral-2d`, `chaparral-2d-67`, and `porsche-934-rsr` (plus `liana`, `amg-gt3`, `bmw-m4-gt3`, and `lc-lmdh` for older manifests, though those models have no texture slots to swap, so a texture-file livery leaves them in their factory paint).
+- **Painted atlas (`atlas`, 5 cars):** `lc26` (LC26 Prototype), `lc25` (LC25 Prototype), `amg-gt3` (Mercedes-AMG GT3 Evo), `bmw-m4-gt3` (BMW M4 GT3 Evo), and `lc-lmdh` (LC-LMDH). See [Painting liveries](LIVERIES.md) for each car's 2048 × 2048 guide and overlay templates.
+- **Texture files:** `mtr-496r`, `nissan-r33-jgtc`, `nissan-r32-jtcc`, `bmw-m1-procar`, `vw-scirocco-gtx`, `chaparral-2d`, `chaparral-2d-67`, and `porsche-934-rsr` (plus `liana`, `amg-gt3`, `bmw-m4-gt3`, and `lc-lmdh` for older manifests, though those models have no swappable texture slots, so a texture-file livery leaves them in factory paint).
 
-For both kinds:
+For both types:
 
 - Each entry requires `car`, `id`, `name`, and a `swatch` array of 2 or 3 `"#rrggbb"` hex colours shown in the livery picker.
-- Its files live in `skins/<id>/` by default (or a custom `dir` path), with an optional `thumb.webp` there for a livery picker preview.
+- Files live in `skins/<id>/` by default (or a custom `dir` path), with an optional `thumb.webp` for the livery picker preview.
 
-For a painted picture:
+For a painted atlas:
 
-- `atlas` names the picture inside the livery's folder (`.png`, `.webp`, `.jpg`, or `.jpeg`), painted on the car's template. It must be square, from 1024 to 4096 pixels; `check` warns if it isn't 2048 × 2048, the size the game is made for. `atlas` can't be combined with `files`, and the F1 cars take only this kind.
-- `finish` (optional) is the paint's finish: `gloss` (the default), `satin`, `matte`, `metallic`, or `chrome`.
-- `layout` (optional, `lc26` and `lc25` only) says which template the picture was painted on: `views` (the default, flat views of the car) or `unfolded` (the body as one unfolded area). [Painting liveries](LIVERIES.md#the-unfolded-body-lc26-and-lc25) explains the difference.
-- An F1 livery shows up in that car's livery picker under Installed mods; a livery made for `lc26` doesn't appear on `lc25`, or the other way round.
+- `atlas` names the image inside the livery folder (`.png`, `.webp`, `.jpg`, or `.jpeg`), painted on the car's template. It must be square, from 1024 to 4096 pixels; `check` warns if it is not the target 2048 × 2048 resolution. `atlas` cannot be combined with `files`, and the F1 cars accept atlas liveries only.
+- `finish` (optional) sets the paint finish: `gloss` (default), `satin`, `matte`, `metallic`, or `chrome`.
+- `layout` (optional, `lc26` and `lc25` only) specifies which template was used: `views` (default, flat views of the car) or `unfolded` (the body as one unfolded area). See [Painting liveries](LIVERIES.md#the-unfolded-body-lc26-and-lc25) for the difference.
+- An F1 livery appears in that car's livery picker under **Installed mods**. A livery made for `lc26` does not appear on `lc25`, and vice versa.
 
 For texture files:
 
-- The files must use the model's exact texture filenames from `public/cars/<car>/skins/<skin>/`.
-- Use `files` when overriding only a subset of textures (every listed file must exist in the folder; omitted slots keep the model's default textures), and `variant` to select a body variant on cars that support them (such as `"sebring"` on `chaparral-2d` and `chaparral-2d-67`).
+- Files must match the model's exact texture filenames in `public/cars/<car>/skins/<skin>/`.
+- Use `files` to override only a subset of textures (every listed file must exist in the folder; omitted slots keep the model's default textures), and `variant` to select a body variant on cars that support them (such as `"sebring"` on `chaparral-2d` and `chaparral-2d-67`).
 
 ### Cars (`cars`)
 
@@ -138,9 +138,23 @@ A mod car pairs a custom 3D body and audio bank with one of LibreCorsa's built-i
 
 - **`model`:** Path to a GLB matching LibreCorsa's car rig. `scripts/cars/port_ac_car.py` generates compatible models (see [Porting cars](PORTING-CARS.md)).
 - **`bodyPlan`:** Optional barrier-height outline polygon so wall collisions match your custom bodywork instead of the base car's shape. Generate one with `scripts/cars/measure-car-plans.ts`.
-- **`sound`:** Either a package-local audio bank with its recorded rev limiter (`{ "dir": "cars/gt-x/audio", "limiterRpm": 7500 }`) or a reference to any built-in car's audio, including `lc26` (`{ "car": "amg-gt3" }`). In either case, the sound bank automatically scales to the car's active rev limiter.
-- **`skins`:** The first entry describes the default paint baked into the GLB; subsequent entries are file-based liveries stored in `<model folder>/skins/<id>/` by default.
-- **`classId`:** One of `f1`, `gt3`, `proto`, `classic`, or `road`. Together with `year`, this controls menu placement and, for `f1` cars, determines whether DRS or 2026 Overtake Mode rules apply.
+- **`sound`:** Either a package-local audio bank with its recorded rev limiter (`{ "dir": "cars/gt-x/audio", "limiterRpm": 7500 }`) or a reference to any built-in car's audio, including `lc26` (`{ "car": "amg-gt3" }`). In either case, the sound bank scales automatically to the car's active rev limiter.
+- **`skins`:** Up to 128 per car. The first entry describes the default paint baked into the GLB; subsequent entries are file-based liveries stored in `<model folder>/skins/<id>/` by default. The Assetto Corsa importer converts up to 128 of a car's skin folders and lists the rest as left out.
+- **`classId`:** One of the game's car classes: `f1` (open-wheel), `gt3` (GT), `hypercar` (Hypercar), `proto` (Prototypes), `stock` (Stock Car), `classic`, `road`, or `fs` (Formula Student), plus any class the game adds later. The list follows the game's own, so `npm run mod -- check` always names the current classes. Together with `year`, this controls menu placement and, for `f1` cars, determines whether DRS or 2026 Overtake Mode rules apply.
+  - Online rooms judge a car's class by its base vehicle model, not by `classId`, because other players see the base car. A car whose class differs from its base's is listed under its own class in the room's car list, but it races as its base. A room for its own class then turns it away. Pick a base of the car's own class to keep the two together:
+
+    | Class | Base |
+    | --- | --- |
+    | Open-wheel | `f12026-car` |
+    | GT | `amg-gt3` |
+    | Hypercar | `lc-lmdh` |
+    | Prototypes | `mtr-496r` |
+    | Stock Car | `copa-montana` |
+    | Classic | `bmw-m1-procar` |
+    | Road | `vw-scirocco-gtx` |
+    | Formula Student | `cat04` |
+
+    `npm run mod -- test` warns when the two differ.
 
 #### Custom sound bank format
 
@@ -184,7 +198,7 @@ cars/gt-x/audio/
     - `blowoff`: played on throttle lift when gauge boost exceeds `0.8` bar.
     - `backfire_int`, `backfire_ext`, `pop_ext`: played on throttle lifts, downshift blips, and coasting crackles above `lift.popMinRpm` / `lift.crackleMinRpm` (`pop_ext` falls back to `backfire_ext` if omitted).
   - `mgu`: `{ "file", "channels", "rms", "baseRpm", "fullKw", "gain" }` for hybrid / electric motor whine.
-  - `granular`: an engine recorded as rev sweeps, played cycle by cycle at the car's revs instead of crossfading the `engine` loops: `{ "tracks": [{ "file", "layer": "on" | "off", "source", "samples", "grains" }], "mix": { "int": { "<source>": gain }, "ext": { … } }, "trigger"?, "window"? }`. Each track is one mono sweep; `grains` lists the sample (at `sampleRate`) where each engine cycle (two crank turns) starts, one more entry than there are cycles; `source` names its microphone and `mix` sets each microphone's level per view. The player's car plays the sweeps where the browser has an AudioWorklet (a secure page); the other cars, and a browser without one, play the `engine` loops, which the bank still needs. `scripts/audio/port_ego_bdl.py` builds both from an EGO `.bdl` bundle.
+  - `granular`: an engine recorded as rev sweeps and played cycle by cycle at live RPM instead of crossfading `engine` loops: `{ "tracks": [{ "file", "layer": "on" | "off", "source", "samples", "grains" }], "mix": { "int": { "<source>": gain }, "ext": { … } }, "trigger"?, "window"? }`. Each track is a mono sweep; `grains` lists the sample index (at `sampleRate`) where each engine cycle (two crank revolutions) starts, with one extra entry marking the end of the final cycle; `source` names the microphone and `mix` sets each microphone's gain per camera view. The player's car uses granular playback when the browser supports `AudioWorklet` (secure contexts); AI and remote cars, and browsers without `AudioWorklet`, fall back to the `engine` loops, which remain required. `scripts/audio/port_ego_bdl.py` generates both from an EGO `.bdl` bundle.
   - Raw ambient / assist loops: `skid` (`{ "int"?, "ext"? }`), `tractionControl`, `wind`, `tyreRolling`, and `bodywork` (`{ "file", "channels", "rms" }`). Any omitted loop leaves LibreCorsa's built-in procedural layer active.
   - Mixing & shift tuning: `shift` (`{ "style": "sequential" | "manual", "clutchS"?, "cutS"? }`), `lift` (`{ "popMinRpm", "crackleMinRpm", "downshiftPopChance"? }`), `limiterRetriggerS`, `loadFilter` (`{ "coastHz", "loadHz", "tauS"? }`), and `viewTone` (`{ "int"?, "ext"? }` with `peakHz`, `peakDb`, `peakQ`, `shelfHz`, `shelfDb`).
 
@@ -231,8 +245,8 @@ Minimal `manifest.json` example:
 }
 ```
 
-- **How `limiterRpm` scales pitch:** `sound.limiterRpm` in `mod.json` (valid from `1000` to `25000`) records the top rev limiter of the audio bank itself. At runtime (`src/lib/sim/CarAudio.ts`), LibreCorsa scales the live engine RPM by `sound.limiterRpm / physicsLimiterRpm` before feeding it to the bank, where `physicsLimiterRpm` is your car's active physics redline (`config.gearbox.gears.redline_rpm`, or the base model's limiter). That ensures the recording sweeps its full RPM grid and hits its `limiter` one-shot right at the physics rev limiter, even if the bank was recorded for a different redline. The same scaling applies when borrowing a built-in car's sound with `{ "car": "<id>" }`.
-- **Converting FMOD banks:** In a clone of the repository, `scripts/audio/port_ac_bank.py` decodes Assetto Corsa FMOD `.bank` (FSB5) files directly into this folder layout and `manifest.json` format.
+- **How `limiterRpm` scales pitch:** `sound.limiterRpm` in `mod.json` (valid from `1000` to `25000`) records the audio bank's own top rev limiter. At runtime (`src/lib/sim/CarAudio.ts`), LibreCorsa scales live engine RPM by `sound.limiterRpm / physicsLimiterRpm` before feeding it to the bank, where `physicsLimiterRpm` is the car's active physics redline (`config.gearbox.gears.redline_rpm`, or the base model's limiter). This ensures the recording sweeps its full RPM grid and triggers its `limiter` one-shot right at the physics rev limiter, even if the bank was recorded for a different redline. The same scaling applies when borrowing a built-in car's sound with `{ "car": "<id>" }`.
+- **Converting FMOD banks:** In a repository clone, `scripts/audio/port_ac_bank.py` decodes Assetto Corsa FMOD `.bank` (FSB5) files directly into this folder layout and `manifest.json` format.
 
 ### Custom physics patches
 
@@ -260,43 +274,44 @@ The patch file contains only the fields you want to override from the base model
 The patched profile runs in the exact same 500 Hz simulation worker as built-in cars, matching the structure of `*_SIM_PROFILE` and `*Config.ts` under `src/lib/sim/*/`. Patches are validated against strict safety invariants (`src/lib/mods/mod-physics.ts`):
 
 - **Existing keys and types only:** Every patched key must already exist in the base profile and keep the same value type (numbers stay numbers, arrays stay arrays, objects merge recursively).
-- **Positive divisor guardrails:** Any parameter the simulation divides by must remain strictly greater than `0` when the base value is positive, including masses, inertias (the engine's too), wheelbase, track widths, centre-of-gravity height, wheel radius and width, gear ratios, redline, shift points, steering lock, a tyre's peak slip ratio (`slip_ratio_limit`), a turbo's spool times and reference rpm, and fuel work constants (`brakeThermalEfficiency`, `lowerHeatingValueMJPerKg`). Other fields may be `0` (to disable a component) or negative (such as positions or camber angles).
+- **Positive divisor guardrails:** Any parameter the simulation divides by must remain strictly greater than `0` when the base value is positive, including masses, inertias (the engine's too), wheelbase, track widths, centre-of-gravity height, wheel radius and width, gear ratios, redline, shift points, steering lock, a tyre's peak slip ratio (`slip_ratio_limit`), a turbo's spool times and reference rpm, fuel work constants (`brakeThermalEfficiency`, `lowerHeatingValueMJPerKg`), and the wheel's full force (`ffbReferenceNm`). Other fields may be `0` (to disable a component) or negative (such as positions or camber angles).
 - **Structured tables and arrays:** Curve tables must keep `[x, y]` pairs with strictly increasing `x`; suspension coordinates stay `[x, y, z]`; two-value ranges stay length 2. You may change the number of gear ratios (`ratios`), hybrid dial steps (`deployStepsKw`, `regenStepsKw`), or ride-height map breakpoints (`frontRh`, `rearRh`, strictly increasing), provided the map's `cl`, `cd`, and `balance` grids resize to match (`rearRh.length` rows × `frontRh.length` columns).
 - **Element-wise list validation:** List items are checked position-by-position against the base list (for example, rear wing against rear wing). A list that is empty on the base car (such as aero wings on a road car) cannot be populated by a patch.
 - **Physical sanity checks:** `frontWeightFraction` must stay between `0` and `1`, and `totalMassKg` must exceed the combined unsprung mass of all four wheels (`2 × unsprungMassFront + 2 × unsprungMassRear`).
-- **Reserved and optional fields:** `id`, `model`, and `bodyPlan` are managed by the simulator (put custom collision outlines in `mod.json`). Optional top-level profile fields (`steerRatio`, `fuelFlowKgS`, `fuelLPerS1000Rpm`, `setupPressureRefC`, `understeerRadPerMs2`, `aiMaxKerbRiseM`) may be added even if absent on the base model, and must be strictly positive when set. A whole `speedProfile`, the AI's and the HUD's plan of the car (`massKg`, `downforceCoef`, `dragCoef`, `rearDownforceShare`, `rearWeightFraction`, `muLat`, `muLong`, `maxBrakeForceN`, `maxDrivePowerW`, `vMaxMs`, and optionally `muLoadExp`), may be added on `f12026-car`, the one base without one: without it, the AI and the HUD plan the car on the circuit's own braking guide, which is made for the 2026 car's corner speeds. Its shares stay within `0..1` and the rest above `0`. An electric axle, `config.eAxle: { "torqueLut": [[wheelRpm, Nm], …] }`, may be added on any base: a motor on the axle the engine doesn't drive (a hybrid's electric front axle, such as the 918 Spyder's), its torque on that axle at full throttle against the axle's wheel speed, shared evenly by the two wheels, in the forward gears, eased off as its wheels spin. Its points keep rising rpm, and both values stay `0` or more; a `0` cuts it out (the 918's lets go at 265 km/h). An optional `"vectoring"` (0–1) gives it torque vectoring: it splits the axle's torque between its wheels by the load on them, evenly at `0`, in proportion to each wheel's share of the axle's load at `1`. In a corner the loaded outside wheel drives harder, which turns the car in. With both of its wheels off the ground the axle doesn't drive. The Assetto Corsa importer fills it from `[FRONT_MOTORS] FRONT_TORQUE_VECTORING_BIAS`. Without `config.electricDrive` (below) it never runs flat. (An axle's own battery, `"battery": { "dischargeS", "engineChargeW" }`, from cars converted before the shared battery, still loads; `config.electricDrive` replaces it.)
-- **Optional objects, field by field:** An optional value that is an object (a turbo, a tyre compound's `wear`, a second bump stop `hardStop`) may be added whole to a base without it. A base that has the object takes the patch's values field by field, including an optional field its own object leaves out: `throttleInBoostLaw` on a base's turbo without it, `loadScaled` and `loadRefN` on a base's tyre wear without them. Each is checked as the whole object's check checks it.
-- **Hybrid and electric drive:** `config.electricDrive: { "modes": [ … ], "defaultMode": i, "deployPerLapJ"?: J, "electricOnly"?: true, "regenMaxG"?: g, "accounting"?: { … } }` may be added on any base. It gives the car a hybrid's or an electric car's own drive, in place of the base's hybrid rules (its deploy and harvest settings and dials). Its motors share one battery of `config.ers.ERS_MAX_CHARGE` joules, which starts full:
-  - the motor at the gearbox: `config.ers.torqueLut` (engine rpm → Nm), with `ERS_MAX_DEPLOY` its peak power and `coastLut` (rpm → Nm) its drag off the throttle, which charges the battery;
-  - the electric axle, if `config.eAxle` is set (above).
+- **Reserved and optional fields:** `id`, `model`, and `bodyPlan` are managed by the simulator (put custom collision outlines in `mod.json`). Optional top-level profile fields (`steerRatio`, `fuelFlowKgS`, `fuelLPerS1000Rpm`, `setupPressureRefC`, `understeerRadPerMs2`, `aiMaxKerbRiseM`) may be added even when absent on the base model, and must be strictly positive when set. A complete `speedProfile` (used by the AI and HUD to model the car: `massKg`, `downforceCoef`, `dragCoef`, `rearDownforceShare`, `rearWeightFraction`, `muLat`, `muLong`, `maxBrakeForceN`, `maxDrivePowerW`, `vMaxMs`, and optional `muLoadExp`) may be added on `f12026-car`, the only base without one. Without it, the AI and HUD use the circuit's braking guide calibrated for 2026 F1 cornering speeds. Share fields must stay in `0..1`, and all other fields must stay above `0`.
+- **Electric axle (`config.eAxle`):** May be added on any base as `config.eAxle: { "torqueLut": [[wheelRpm, Nm], …] }`. This drives the non-engine axle (such as a hybrid's electric front axle on a 918 Spyder) in forward gears according to full-throttle axle torque versus wheel RPM, easing off under wheelspin. Table points must keep strictly increasing RPM with both values `>= 0`; a `0` entry cuts drive (the 918's disconnects at 265 km/h). An optional `"vectoring"` field (`0`–`1`) splits torque between the wheels by vertical load: evenly at `0`, or in proportion to each wheel's share of axle load at `1`, driving the loaded outside wheel harder to aid turn-in. If both wheels leave the ground, the axle stops driving. The Assetto Corsa importer reads this from `[FRONT_MOTORS] FRONT_TORQUE_VECTORING_BIAS`. Without `config.electricDrive` (below), the axle never depletes. (Legacy per-axle `"battery": { "dischargeS", "engineChargeW" }` fields from earlier conversions still load, but `config.electricDrive` supersedes them.)
+- **Optional objects, field by field:** An optional object (such as a turbo, a tyre compound's `wear`, or a second bump stop `hardStop`) may be added whole to a base that lacks it. On a base that already defines the object, patches merge field by field, including optional fields the base omits (such as `throttleInBoostLaw` on a turbo, or `loadScaled` and `loadRefN` on tyre wear). Each field passes the same validation rules as a complete object.
+- **Hybrid and electric drive:** `config.electricDrive: { "modes": [ … ], "defaultMode": i, "deployPerLapJ"?: J, "electricOnly"?: true, "regenMaxG"?: g, "accounting"?: { … } }` may be added on any base. It replaces the base model's hybrid rules (deploy and harvest settings and dials) with the car's own hybrid or electric drivetrain. Its motors share one battery of `config.ers.ERS_MAX_CHARGE` joules, starting full:
+  - the gearbox motor: `config.ers.torqueLut` (engine RPM → Nm), with `ERS_MAX_DEPLOY` as peak power and `coastLut` (RPM → Nm) as off-throttle regen drag;
+  - the electric axle, if `config.eAxle` is configured (above).
 
-  Each of the 1–8 modes has a `name` (1–40 characters, shown on the HUD's ERS dial, which cycles them) and, for each motor it drives, a delivery control: `crank` for the motor at the gearbox, `axle` for the electric axle. A control is 1–16 stages, each `{ "input", "combine": "add" | "mult", "lut": [[x, y], …], "min", "max", "filterS"? }` with `min` ≤ `max`. In turn, each stage reads its table at its input, adds the result to the value so far or multiplies it, holds it between `min` and `max`, and smooths it over `filterS` seconds. The final value, held to 0–1, is the share of the motor's table it delivers. The inputs are `none` (always 0, for a stage of one value), `throttle`, `brake`, `gear`, `speedKmh`, `rpm`, `slipRatioMax`, `slipRatioAvg`, `latG`, `steer`, `oversteer`, `frontSlipAngleMax`, `frontSlipAngleAvg`, `rearSlipAngleMax`, `rearSlipAngleAvg` and `rearSpeedRatio`. A motor that a mode gives no control doesn't drive in it.
+  Each of the 1–8 modes has a `name` (1–40 characters, shown on the HUD ERS dial that cycles through them) and, for each motor it drives, a delivery controller: `crank` for the gearbox motor and `axle` for the electric axle. A controller has 1–16 stages, each `{ "input", "combine": "add" | "mult", "lut": [[x, y], …], "min", "max", "filterS"? }` with `min` ≤ `max`. In sequence, each stage evaluates its lookup table at `input`, adds it to or multiplies it with the running value, clamps the result between `min` and `max`, and smooths it over `filterS` seconds. The final value, clamped to `0`–`1`, sets the fraction of the motor's torque table delivered. Supported inputs are `none` (always `0`, for a constant stage), `throttle`, `brake`, `gear`, `speedKmh`, `rpm`, `slipRatioMax`, `slipRatioAvg`, `latG`, `steer`, `oversteer`, `frontSlipAngleMax`, `frontSlipAngleAvg`, `rearSlipAngleMax`, `rearSlipAngleAvg`, and `rearSpeedRatio`. Any motor omitted from a mode does not drive in that mode.
 
-  - **Holding the charge:** `engineChargeW` (W, optional) makes a mode hold its charge, as a road hybrid's sporting mode does. Below `holdCharge` (0–1, 0.8 by default), at part throttle off the brakes, the engine charges the battery through the motor at the gearbox, up to that power, before the motor deploys. It also charges where the mode leaves the motor idle at part throttle. The engine makes up the load, so the car is no slower for it. The motors ease off below the hold charge, to nothing 0.5 below it. A mode without `engineChargeW` spends the battery.
-  - **Braking:** in every mode, braking fills the battery. The motors take the brakes' work, blended with the brakes so braking is unchanged, up to `regenMaxG` g of deceleration (0.5 by default, at most 2) and within their power. 90 % of what they take comes back.
-  - **Running out:** the motors fade out over the battery's last 2 %. `deployPerLapJ` rations what the battery gives a lap, as for a race hybrid.
-  - **Kept as Assetto Corsa keeps it:** `accounting: { "crankDischargeS", "axleDischargeS"?, "chargePerJ", "recovery"?, "brakeRearCorrectionNm"?, "heatChargePerS"?, "buttonOverride"?, "brakeChargeOnly"?, "aiButton"? }` keeps the battery as a share of full, as the game does (`ERS_MAX_CHARGE` is then only its size on the HUD), in place of the braking and running-out rules above:
-    - Full delivery from the motor at the gearbox empties it in `crankDischargeS` seconds, from the electric axle in `axleDischargeS`, part delivery in proportion. Both controls run in every mode. The motors stop with it empty or the lap's ration spent, with the pit limiter on, on the rev limiter, and in neutral or reverse; the motor at the gearbox also with the clutch out. A pit stop fills it.
-    - Braking and the engine's overrun fill it, short of full and in gear: `chargePerJ` of full for each joule of half the four brakes' work and of the overrun's work through the gearbox, times `recovery` (0–1, 0.5 by default). `heatChargePerS` adds the turbo's charge a second at full boost, not while the push button is held.
-    - `brakeRearCorrectionNm` eases each rear brake by that × `recovery` × the gear's ratio in the forward gears; a car with one has hydraulic brakes, not the motors blended into them.
-    - The coast drag brakes the engine short of full, without charging it.
-    - `buttonOverride`: the push button (the boost button), held, asks both motors for all.
-    - `brakeChargeOnly` (a KERS): braking alone fills it, in any gear, while the driven wheels turn.
-    - `aiButton`: the AI holds the push button where the next braking is over 100 m away, below the top two gears.
-    - `regenMaxG` doesn't apply; `engineChargeW` still does.
-  - **Electric cars:** `electricOnly` makes an electric car. The engine never runs, and the motor at the gearbox drives the car alone in every gear. Put the motor's torque in `engine.powerCurve` too, for the rev range and the AI's plan.
+  - **Holding charge:** `engineChargeW` (W, optional) lets a mode hold battery charge, like a road hybrid's sport mode. Below `holdCharge` (`0`–`1`, default `0.8`), at part throttle and off the brakes, the engine charges the battery through the gearbox motor up to `engineChargeW` before the motor deploys; it also charges wherever the mode leaves the motor idle at part throttle. The engine compensates for the extra load so performance is unchanged. Below `holdCharge`, motor output tapers off, reaching zero `0.5` below the threshold. Modes without `engineChargeW` spend the battery.
+  - **Braking:** In every mode, braking recharges the battery. The motors absorb braking work, blended seamlessly with the friction brakes so total deceleration is unchanged, up to `regenMaxG` g (default `0.5`, max `2`) within motor power limits. Recovery efficiency is 90%.
+  - **Depletion:** Motors fade out over the final 2% of battery charge. `deployPerLapJ` caps energy deployment per lap, as on race hybrids.
+  - **Assetto Corsa battery accounting:** `accounting: { "crankDischargeS", "axleDischargeS"?, "chargePerJ", "recovery"?, "brakeRearCorrectionNm"?, "heatChargePerS"?, "buttonOverride"?, "brakeChargeOnly"?, "aiButton"? }` tracks the battery as a fraction of full charge, matching Assetto Corsa (`ERS_MAX_CHARGE` then only sets the HUD scale), replacing the braking and depletion rules above:
+    - Full delivery from the gearbox motor drains the battery in `crankDischargeS` seconds, and from the electric axle in `axleDischargeS` seconds, with partial delivery scaling proportionally. Both controllers run in every mode. The motors cut out when the battery is empty or the lap ration is spent, when the pit limiter or rev limiter is active, and in neutral or reverse (the gearbox motor also cuts out with the clutch disengaged). Pit stops recharge the battery to full.
+    - Braking and engine overrun recharge the battery while below full and in gear: `chargePerJ` of full charge per joule of half the four brakes' work plus overrun work through the gearbox, multiplied by `recovery` (`0`–`1`, default `0.5`). `heatChargePerS` adds turbo heat recovery per second at full boost, except while the boost button is held.
+    - `brakeRearCorrectionNm` reduces each rear brake by that value × `recovery` × the current forward gear ratio. Cars using this have hydraulic rear brakes rather than motor-blended braking.
+    - Coast drag slows the engine when below full charge without adding charge.
+    - `buttonOverride`: holding the boost button commands full output from both motors.
+    - `brakeChargeOnly` (for KERS): only braking charges the battery, in any gear while the driven wheels rotate.
+    - `aiButton`: the AI holds the boost button whenever the next braking zone is more than 100 m away and the car is below its top two gears.
+    - `regenMaxG` does not apply when `accounting` is set; `engineChargeW` still does.
+  - **Electric cars:** `electricOnly` turns the vehicle into a pure EV. The combustion engine never runs, and the gearbox motor drives the car alone in every gear. Include the motor's torque in `engine.powerCurve` as well so the rev range and AI speed model stay accurate.
 
-  The Assetto Corsa importer fills it from `ers.ini` and its controllers:
-  - `[KINETIC]` and `[FRONT_MOTORS]` `TORQUE_CURVE` give the motors; `COAST_CURVE` gives the drag.
-  - Each motor's `DISCHARGE_TIME` (how long full delivery empties the battery), `CHARGE_K`, `BRAKE_REAR_CORRECTION`, `HEAT_CHARGE_K` (a turbo car's) and `HAS_BUTTON_OVERRIDE` give the battery's `accounting`; with no `DISCHARGE_TIME`, it never runs flat.
-  - `MAX_KJ_PER_LAP` gives the ration.
-  - Each `ctrl_ers_<n>.ini` / `ctrl_ers_front_<n>.ini` is a mode, and `DEFAULT_CONTROLLER` is the one the car starts in.
-  - A road hybrid's modes with no `DISCHARGE_TIME` (a battery that never runs flat) hold the charge at the motor's peak power, except those named for spending it (hot lap, qualifying, attack, push, boost). One with a `DISCHARGE_TIME` is charged only as the game charges it.
+  The Assetto Corsa importer populates this from `ers.ini` and its controller files:
+  - `[KINETIC]` and `[FRONT_MOTORS]` `TORQUE_CURVE` define the motors; `COAST_CURVE` defines overrun drag.
+  - Each motor's `DISCHARGE_TIME` (seconds to drain the battery at full delivery), plus `CHARGE_K`, `BRAKE_REAR_CORRECTION`, `HEAT_CHARGE_K` (for turbocharged cars), and `HAS_BUTTON_OVERRIDE` populate `accounting`. Without a `DISCHARGE_TIME`, the battery never runs flat.
+  - `MAX_KJ_PER_LAP` sets the per-lap energy ration.
+  - Each `ctrl_ers_<n>.ini` / `ctrl_ers_front_<n>.ini` becomes a mode, with `DEFAULT_CONTROLLER` selecting the starting mode.
+  - Road hybrid modes without `DISCHARGE_TIME` (an unlimited battery) hold charge at the motor's peak power, except modes named for spending charge (hot lap, qualifying, attack, push, boost). Cars with `DISCHARGE_TIME` charge only via Assetto Corsa's rules.
 
-  On an F1 base, `ers.ini` gives the base's own rules' ERS instead. A KERS (`kers.ini [KERS]`, the game's 2009–2013 F1 cars' and the LaFerrari's) gives the car's own drive on any base, the F1 bases' included:
-  - `TORQUE_CURVE` gives a motor at the gearbox (one at the wheels, `ATTACH=WHEELS`, isn't carried), with no drag off the throttle.
-  - One mode, `KERS`: its `CONTROLLER`'s delivery, none with the brake pedal past 0.01; with no controller, the push button alone (the AI presses it too). From `VERSION` 3, `HAS_BUTTON_OVERRIDE` lets the button override a controller, and `MAX_KJ_PER_LAP` gives the ration.
-  - `DISCHARGE_TIME` empties it; braking alone fills it, at `CHARGE_K` ÷ (`brakes.ini MAX_TORQUE` × `BRAKE_LEVEL`) of full for each joule of half the brakes' work.
+  On an F1 base, `ers.ini` configures the base model's built-in ERS rules instead. A KERS (`kers.ini [KERS]`, used by 2009–2013 F1 cars and the LaFerrari) always configures `electricDrive` on any base, including F1 bases:
+  - `TORQUE_CURVE` defines a gearbox motor with no off-throttle drag (`ATTACH=WHEELS` is not supported).
+  - It creates a single `KERS` mode driven by `CONTROLLER`, disabled whenever brake pedal input exceeds `0.01`. Without a controller, only the boost button deploys it (the AI presses it too). From `VERSION` 3, `HAS_BUTTON_OVERRIDE` lets the button override a controller, and `MAX_KJ_PER_LAP` sets the lap ration.
+  - `DISCHARGE_TIME` controls drain; braking alone recharges it at `CHARGE_K` ÷ (`brakes.ini MAX_TORQUE` × `BRAKE_LEVEL`) of full charge per joule of half the brakes' work.
 
 If a patch violates any rule, contains a typo, or uses the wrong type, that car is skipped (the rest of the package still loads) and the **Mods** panel pinpoints the failing field path. Updating `gearbox.gears.redline_rpm` automatically adjusts audio pitch scaling and the shift warning beep. Garage setup ranges, AI profiles, and HUD layouts remain inherited from the base model.
 
@@ -309,9 +324,9 @@ Every patch overrides fields on `CarSimProfile` (`profile.*`, defined in `src/li
 | Section | Commonly tuned fields | Units / notes |
 | :--- | :--- | :--- |
 | `profile` (top level) | `hasErs`, `hasDrs`, `turbo`, `coldPsiRange`, `frontCamberRange`, `rearCamberRange`, `tcMinSpeedMs`, `aeroPackagesDeg`, `braking` (`lowG`, `aeroG`, `refMs`), `padLateralMu`, `electronics` (`absLevels`, `tcLevels`, `absDefault`, `tcDefault`, `absRateHz`, `tcRateHz`, `tcMinSpeedKmh`), plus optional `steerRatio`, `fuelFlowKgS`, `fuelLPerS1000Rpm`, `setupPressureRefC`, `understeerRadPerMs2`, `aiMaxKerbRiseM` | Ranges are `[min, max]` (psi or deg); `aeroPackagesDeg` holds `[front, rear]` deg offsets per preset (`low_downforce`, `balanced`, `high_downforce`); `turbo: true` enables boost telemetry on the HUD |
-| `profile.config.chassis` | `totalMassKg`, `frontWeightFraction`, `wheelbase`, `trackWidthFront`, `trackWidthRear`, `cgHeight`, `inertia` (`pitch`, `roll`, `yaw`), `unsprungMassFront`, `unsprungMassRear`, `wheelInertiaFront`, `wheelInertiaRear`, `maxRoadWheelDeg` | Mass in kg (dry car + driver), distances in m, inertias in kg·m², lock in deg; `totalMassKg` must exceed `2 × (unsprungMassFront + unsprungMassRear)` |
+| `profile.config.chassis` | `totalMassKg`, `frontWeightFraction`, `wheelbase`, `trackWidthFront`, `trackWidthRear`, `cgHeight`, `inertia` (`pitch`, `roll`, `yaw`), `unsprungMassFront`, `unsprungMassRear`, `wheelInertiaFront`, `wheelInertiaRear`, `maxRoadWheelDeg`, `ffbReferenceNm` | Mass in kg (dry car + driver), distances in m, inertias in kg·m², lock in deg; `totalMassKg` must exceed `2 × (unsprungMassFront + unsprungMassRear)`. `ffbReferenceNm` is the rack torque (Nm) a wheel's full force stands for: it may be set on any base (most have none and take 600 Nm) and must stay above 0. It changes only the wheel's force, which the game's cars are fitted to so that a lap of RISE Motordrome's 98th-percentile force sits at 0.6 of full; the car importers fit it that way |
 | `profile.config.engine` | `powerCurve`, `coastCurve`, `throttleResponseCurve`, `idleRpm`, `inertia`, `limiterCutS`, optional `torqueResponseS` (`rise`, `fall`), `outputPowerCap.curve`, `ramAirGainPerKPa`, `airDensitySensitivity` | `powerCurve`: `[[rpm, kW], …]` steady-state crank power (strictly rising RPM); `coastCurve`: `[[rpm, Nm], …]` overrun braking magnitude; `throttleResponseCurve`: `[[pedal, plate], …]` on `0..1`; `inertia` in kg·m²; times in s |
-| `profile.config.engine.turbo` | `maxBoost`, `referenceRpm`, `gamma`, `spoolUpS`, `spoolRefRpm`, `spoolDownS`, `displayMaxBoostBar`, `throttleInBoostLaw` | On a base that defines `engine.turbo` (e.g. `porsche-934-rsr`, `nissan-r33-jgtc`, `nissan-r32-jtcc`, `lc-lmdh`, `f12026-car`), field by field, `throttleInBoostLaw` included where the base's turbo leaves it out; on any other base, a whole turbo (all but `throttleInBoostLaw`, which is optional). Torque scales with `1 + boost`; `spoolUpS`, `spoolDownS` (s) and `referenceRpm`, `spoolRefRpm` (rpm) must stay `> 0` |
+| `profile.config.engine.turbo` | `maxBoost`, `referenceRpm`, `gamma`, `spoolUpS`, `spoolRefRpm`, `spoolDownS`, `displayMaxBoostBar`, `throttleInBoostLaw` | On bases that define `engine.turbo` (e.g. `porsche-934-rsr`, `nissan-r33-jgtc`, `nissan-r32-jtcc`, `lc-lmdh`, `f12026-car`), overrides merge field by field (including `throttleInBoostLaw` even if the base omits it). On other bases, provide a full turbo object (all fields except optional `throttleInBoostLaw`). Torque scales with `1 + boost`; `spoolUpS`, `spoolDownS` (s), `referenceRpm`, and `spoolRefRpm` (rpm) must stay `> 0` |
 | `profile.config.gearbox` | `ratios`, `reverse`, `finalDrive`, `efficiency`, `shiftTimeS`, `downshiftTimeS`, `shiftTorqueFraction`, `upshiftCutS`, `upshiftNeutralS`, `gears` (`redline_rpm`, `upshift_rpm`, `downshift_rpm`, `brake_downshift_rpm`) | `ratios` is the forward gear list (variable length, all `> 0`); `efficiency` is `0..1`; shift durations in s; RPM values `> 0` |
 | `profile.config.brakes` | `maxTorqueNm`, `front_bias`, `ebbStep`, `brakeByWire`, `discMaterial`, `handbrakeTorqueNm` | `maxTorqueNm` is total brake torque (Nm) before the `front_bias` (`0..1`) split; `discMaterial` is `"carbon-ceramic"`, `"endurance-carbon"`, or `"endurance-steel"` |
 | `profile.config.tyreCompounds.<compound>` | `front` / `rear` (`width`, `radius`, `rimRadius`, `verticalRateScale`), `modelData` (`Dy0`, `Dx0`, `lsExpY`, `lsExpX`, `Fz0`, `friction_limit_angle`, `slip_ratio_limit`, `rollingResistance`, `verticalDamping`), `thermalData` (`thermalPerformanceCurve`, `optimalTempC`), `pressureData` (`optimalPsi`, `coldRefC`, `pressureSpringCurve`), `camberData` (`camberGain`, `dcamber0`, `dcamber1`), `rearOverride` | Replace `<compound>` with a key present on the base car (for example `PhysicsTyreCompound_GT3_Soft` or `PhysicsTyreCompound_Road_Street`, matched by `compoundSlots`). Lengths in m, `Fz0` in N, angles in deg, temperatures in °C, pressures in psi |
@@ -332,6 +347,9 @@ The repository includes a CLI tool (`scripts/mods/mod-tool.ts`) that runs the ex
 # Validate a package folder and print its multiplayer content hash
 npm run mod -- check path/to/jdoe.monza-66
 
+# Drive what it holds, with the checks the game's own cars and circuits get (reads only)
+npm run mod -- test path/to/jdoe.monza-66
+
 # Validate and write a compatible .zip archive (deflate, non-zip64)
 npm run mod -- pack path/to/jdoe.monza-66 [out.zip]
 
@@ -341,7 +359,7 @@ npm run mod -- from-circuit <built-id> [--id <circuit-id>] [--package <author.na
 # Package a converted car from a CarPackageOptions JSON spec
 npm run mod -- from-car path/to/spec.json
 
-# Will an Assetto Corsa car or track folder convert, and what is read, guessed or left out? Reads only, in seconds
+# Check whether an Assetto Corsa car or track folder will convert and see what is read, guessed, or left out (read-only, takes seconds)
 npm run mod -- inspect path/to/assettocorsa/content/cars/<car> [--lap]
 
 # List the importers, or run one (Speed Dreams, Assetto Corsa, Blender)
@@ -352,11 +370,27 @@ npm run mod -- import sd-track --fetch brno
 npm run mod -- catalogue path/to/zips [--base-url <url>]
 ```
 
-Every command ends with a `done: <what it did>` or `failed: <why>` line, and exits non-zero when it fails, so a script or a long log shows the outcome at the bottom.
+Every command ends with a `done: <what it did>` or `failed: <why>` line and exits non-zero on failure, making outcomes easy to read in scripts and logs.
 
-Converting content from another game, in the launcher or with `npm run mod -- import`, has a guide of its own: [Importing mods from other games](importing-mods.md).
+For converting content from other games in the launcher or via `npm run mod -- import`, see [Importing mods from other games](importing-mods.md).
 
-`check` verifies `mod.json`, confirms every referenced file exists (models, track data, physics patches, livery textures), ensures `track_data.json` contains no external paths, validates physics patches, and rejects forbidden paths, symlinks, casing clashes, or file types. Any standard zip utility also works for packing as long as `mod.json` sits at the archive root (or inside a single top-level directory) with no duplicate filenames.
+`check` verifies `mod.json`, confirms every referenced file exists (models, track data, physics patches, livery textures), ensures `track_data.json` contains no external paths, validates physics patches, and rejects forbidden paths, symlinks, casing clashes, or disallowed file types. Any standard zip utility also works for packing as long as `mod.json` sits at the archive root (or inside a single top-level directory) with no duplicate filenames.
+
+`test` runs `check`, then drives what the package holds with the checks the game's own cars and circuits get, and reports each result in plain words:
+
+- **Each car with its own physics file** is driven as the importers drive a converted car:
+  - from rest to its top speed on a flat test pad, with the wheel held straight;
+  - braked to a stop;
+  - two laps of RISE Motordrome on the autopilot (in a clone with the circuit's files, `npm run fetch-dev-content`).
+
+  A car on a base's physics as they are has nothing of its own to drive.
+- **Each car's own sound bank** has its engine's level at full throttle near its limiter compared with the game's cars, which sit at about −13.5 dB rms (−16.5 to −10.5). Game banks are played at the levels baked into their files, so a bank more than a few dB off is heard that much louder or quieter than the rest of the field.
+- **Each circuit** gets a flying AI lap in the LC26, the F1 Teams car and the AMG GT3, on the plan the game drives them on. A car whose lap isn't clean is driven again on its own driver, the careful way the game's AI takes a circuit where it has no checked plan.
+- **It also warns** when a car's class differs from its base's (see `classId` above).
+
+It changes nothing in the package. A car that doesn't drive sanely, or a circuit no AI car laps cleanly, fails the command; a sound level well off the game's is a warning.
+
+In the desktop app, each package in your mods folder has a **Test** button in the **Mods** panel. It runs the same test with the launcher's converter tools and shows what it found below, under **Convert from another game**. A package imported into the browser's own storage isn't a folder the tools can read: put it in the mods folder to test it. In a clone's dev server, run the command above.
 
 ## Testing locally in a git clone
 
@@ -366,32 +400,32 @@ Because `npm run dev` does not run the production service worker, packages impor
 npm run mod -- index
 ```
 
-This writes `public/mods/_index.json` so the dev server discovers your package immediately (`npm run mod -- import` and `from-circuit` refresh this index automatically when writing to `public/mods/`). Re-run `npm run mod -- index` after editing files so the content hash updates. A production build (`npm run build`, served from `out/` on `localhost`) and the offline launcher run the service worker and support full in-browser imports through the **Mods** panel. The live site takes no mods at all.
+This writes `public/mods/_index.json` so the dev server discovers your package immediately (`npm run mod -- import` and `from-circuit` refresh this index automatically when writing to `public/mods/`). Re-run `npm run mod -- index` after editing files so the content hash updates. A production build (`npm run build`, served from `out/` on `localhost`) and the offline launcher run the service worker and support full in-browser imports through the **Mods** panel. The live site does not load mods.
 
 ## Sharing packages through a catalogue
 
-A catalogue is a list of packed packages that the game's **Mods** panel offers to download. Each one shows its name, version, author, licence, size and what it adds, with a **Get** button. Get downloads the zip with a progress bar (Cancel stops it), checks it against the catalogue, and installs it as an import would. A package already installed with the same content shows **Installed**; one installed with other content shows **Update**, with the version the player has. One download runs at a time.
+A catalogue is a list of packed mod packages that the **Mods** panel offers for download. Each entry displays its name, version, author, licence, size, and contents alongside a **Get** button. Clicking **Get** downloads the zip with a progress bar (which **Cancel** stops), verifies it against the catalogue, and installs it like a local import. Packages already installed with matching content show **Installed**; those with different content show **Update** along with your installed version. Downloads run one at a time.
 
 ### For modders
 
-Pack your package (`npm run mod -- pack`) and give the zip to whoever hosts the catalogue. A picture of it with the zip's name (`jdoe.monza-66.webp`, `.png` or `.jpg`) is shown beside it. Once a zip is listed, don't change it without writing the catalogue again: the game refuses a download whose size or SHA-256 differs from what the catalogue states.
+Pack your mod with `npm run mod -- pack` and send the zip to the catalogue host. A preview image matching the zip's filename (`jdoe.monza-66.webp`, `.png`, or `.jpg`) displays beside the entry. Never replace a listed zip without regenerating the catalogue: the game rejects any download whose size or SHA-256 differs from the catalogue entry.
 
 ### For hosts
 
 Put the zips in one folder and run:
 
-```
+```bash
 npm run mod -- catalogue <folder of zips> [--base-url <url>] [--out <file>]
 ```
 
-It reads each zip with the game's own zip reader, unpacks it into a temporary folder, checks it as `npm run mod -- check` does, and lists it with the zip's size and SHA-256 and the package's content hash. It writes `catalogue.json` in the folder (or `--out`), and nothing at all if any zip fails, a second zip holds a package already listed, the game would drop an entry, or a package's credit (or a circuit's or car's) carries the importers' "For personal use only" note. Links are `--base-url` followed by the file name. Without `--base-url` they are just the file names, so the catalogue must sit beside the zips.
+This validates each zip with the game's own zip reader and `npm run mod -- check` rules, then records its byte size, SHA-256, and package content hash in `catalogue.json` inside the folder (or at `--out`). It writes nothing if any zip fails validation, two zips contain the same package ID, an entry would be dropped by the game, or any credit (package, circuit, or car) carries an importer's "For personal use only" note. Download links are built from `--base-url` plus the filename; without `--base-url`, links are bare filenames and `catalogue.json` must sit beside the zips.
 
-The game reads catalogues from two places, only when the Mods panel opens, and gives each 6 seconds:
+The game fetches catalogues from two locations whenever the **Mods** panel opens, with a 6-second timeout each:
 
-1. **This copy's own**, `/mods/_catalogue/catalogue.json` (under the site's base path). The launcher serves its `mods/_catalogue/` folder there (only `catalogue.json`, zips and preview pictures, no subfolders). A clone's dev server serves `public/mods/_catalogue/`. A copy of the game on the web takes no mods, so it reads no catalogue at all.
-2. **The one the build names**: set `NEXT_PUBLIC_MOD_CATALOGUE_URL` at build time to an `https://` address or a path on the site.
+1. **Local catalogue:** `/mods/_catalogue/catalogue.json` (under the site's base path). The launcher serves its `mods/_catalogue/` folder here (only `catalogue.json`, zips, and preview images; no subfolders), and the dev server serves `public/mods/_catalogue/`. The web version on librecorsa.org does not load mods or read catalogues.
+2. **Build-configured catalogue:** Set `NEXT_PUBLIC_MOD_CATALOGUE_URL` at build time to an `https://` URL or site-relative path.
 
-If neither answers, or a catalogue lists nothing, the panel shows nothing about catalogues. If the one the build names can't be reached (the player is offline), the panel says so and offers **Try again**. A package listed in both is taken from this copy's own.
+If neither source responds or both are empty, the panel hides the catalogue section. If the build-configured catalogue is unreachable (for example, while offline), the panel says so and offers **Try again**. If a package appears in both catalogues, the local entry takes precedence.
 
 ```json
 {
@@ -416,26 +450,26 @@ If neither answers, or a catalogue lists nothing, the panel shows nothing about 
 }
 ```
 
-- **`format`** must be `1`; the game refuses any other whole. **`packages`** holds at most 500 entries, and the file at most 1 MB (counted in UTF-8 bytes).
-- **`id`**, **`name`** (80 characters), **`version`** (32), **`author`** (80), **`license`** (120): as in the package's `mod.json`. **`description`** (1000) and **`licenseUrl`** (`https://`) are optional.
-- **`url`**: the zip. **`preview`** (optional): a picture. A relative link is read against the catalogue's own address. Either must lead to an `https://` address or to the game's own site (the launcher's `http://127.0.0.1`), with no user name or password in it. A redirect is held to the same rule: a catalogue or a zip that a redirect takes anywhere else (plain `http://` on another host) is refused.
-- **`bytes`** and **`sha256`**: the zip's exact size (at most 2 GB) and its SHA-256 in lowercase hex. **`hash`**: the package's content hash, the one online rooms compare. The game installs a download only when all three match, and when the zip holds that package id.
-- **`circuits`**, **`cars`**, **`liveries`** (optional): how many of each it adds, shown in the list.
+- **`format`:** Must be `1` (any other value rejects the entire catalogue). **`packages`** holds up to 500 entries, and the file size limit is 1 MB (UTF-8 bytes).
+- **`id`**, **`name`** (80 characters), **`version`** (32), **`author`** (80), **`license`** (120): Match the package's `mod.json`. **`description`** (1000) and **`licenseUrl`** (`https://`) are optional.
+- **`url`** (the zip) and optional **`preview`** (preview image): Relative links resolve against the catalogue's URL. Both must point to an `https://` address or the game's own origin (such as the launcher's `http://127.0.0.1`), with no embedded credentials. Redirects follow the same rule: any redirect to plain `http://` on another host is rejected.
+- **`bytes`** and **`sha256`:** The zip's exact byte size (up to 2 GB) and lowercase hex SHA-256. **`hash`:** The package's content hash (used by online rooms to verify matching versions). The game installs a download only when all three match and the zip contains the declared package `id`.
+- **`circuits`**, **`cars`**, **`liveries`** (optional): Counts of each content type, shown in the catalogue list.
 
-An entry that breaks a rule is dropped, and the browser's console says why; the rest are listed. So is a second entry for the same id. Keys not listed here are ignored.
+Invalid entries and duplicate IDs are dropped (with reasons logged to the browser console), while valid entries still appear. Unrecognised keys are ignored.
 
-Serving it:
+Hosting requirements:
 
-- A catalogue on another host than the game's must send `Access-Control-Allow-Origin` (`*`, or the game's origin) with the catalogue and the zips, since the game reads them with `fetch`. Serve them over `https://`.
-- Serve each zip as it is. A compressed transfer is fine, as the size is counted after it is undone.
-- The game's service worker leaves `/mods/_catalogue/` alone and never keeps a zip; the page asks the browser not to keep one either. The catalogue is checked with the server each time the panel opens.
-- To update a package, replace its zip and write the catalogue again. Players who have the old content see **Update**.
+- Cross-origin catalogues must serve `Access-Control-Allow-Origin` (`*` or the game's origin) on both `catalogue.json` and the zip files over `https://`, as the game fetches them via `fetch`.
+- Serve each zip unmodified. HTTP transport compression is fine, since byte size is verified after decoding.
+- The service worker does not cache `/mods/_catalogue/` or downloaded zips, and the client requests fresh copies so the catalogue updates each time the panel opens.
+- To update a package, replace the zip and regenerate `catalogue.json`. Players with the older version will see **Update**.
 
-A catalogue lists data packages only: as with any package, nothing in one ever runs. Whoever hosts a catalogue chooses what it offers, so list only packages whose licence lets you share them.
+Catalogues distribute data packages only; nothing in a package is ever executed. Catalogue hosts are responsible for listing only packages whose licences permit redistribution.
 
 ## Current limitations
 
-Mod packages cannot currently:
+Mod packages cannot:
 
 - Add physics features outside what LibreCorsa's vehicle simulation already models (patches tune existing parameters rather than adding new physics subsystems).
 - Define custom garage setup ranges, AI behaviour tables, or custom HUD layouts (inherited from the base car).

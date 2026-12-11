@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/icons";
 import { Toggle } from "@/components/ui/Toggle";
 import { bmcPopupOpen, subscribeBmcPopup } from "@/lib/bmc";
-import { getOrCreateDriverKey } from "@/lib/net/driver-key";
 import { fetchSupporterCode, setSupporterCredit, type SupporterCode } from "@/lib/support-goal";
 import { countSupportPress } from "@/lib/support-press";
 import { useStoreBuild } from "@/lib/use-store-build";
@@ -17,6 +16,7 @@ let codeRead: Promise<SupporterCode | null> | null = null;
 function readCode(): Promise<SupporterCode | null> {
   codeRead ??= (async () => {
     try {
+      const { getOrCreateDriverKey } = await import("@/lib/net/driver-key");
       const code = await fetchSupporterCode(getOrCreateDriverKey());
       if (!code) codeRead = null;
       return code;
@@ -100,19 +100,17 @@ export function BmcCodePanel() {
     if (saving) return;
     setSaving(true);
     setCredit(next);
-    let key: string;
-    try {
-      key = getOrCreateDriverKey();
-    } catch {
-      setCredit(!next);
-      setSaving(false);
-      return;
-    }
-    void setSupporterCredit(key, next).then((said) => {
-      setCredit(said ?? !next);
-      setSaving(false);
-      if (said !== null) codeRead = Promise.resolve({ ...code, credit: said });
-    });
+    void import("@/lib/net/driver-key")
+      .then(({ getOrCreateDriverKey }) => setSupporterCredit(getOrCreateDriverKey(), next))
+      .then((said) => {
+        setCredit(said ?? !next);
+        setSaving(false);
+        if (said !== null) codeRead = Promise.resolve({ ...code, credit: said });
+      })
+      .catch(() => {
+        setCredit(!next);
+        setSaving(false);
+      });
   };
 
   return createPortal(

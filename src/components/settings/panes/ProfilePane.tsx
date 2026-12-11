@@ -12,6 +12,7 @@ import { CARS } from "@/lib/cars/car-registry";
 import { averageFinish, loadDriverStats, mostDriven, type DriverStats } from "@/lib/sim/driver-stats";
 import { TRACKS } from "@/lib/track-registry";
 import { SteamShortcut } from "@/components/launcher/SteamShortcut";
+import { DataFolder } from "@/components/launcher/DataFolder";
 import { useDesktopApp } from "@/components/launcher/FromWebsite";
 import { isProfileFile } from "@/lib/net/profile-file";
 import { anonymousUsage, autoUpload, telemetryOut } from "../defs";
@@ -401,6 +402,7 @@ export function DataTab() {
         <PortRow />
       </SettingsCard>
       <SteamShortcut />
+      <DataFolder />
       <SettingsCard title={tx("reset")}>
         <SettingRow label={tx("resetAll")} hint={tx("resetAllHint")}>
           <Button size="sm" variant="danger" onClick={() => setAsking("reset")}>

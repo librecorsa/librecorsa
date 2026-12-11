@@ -9,7 +9,6 @@
     "raceLap": "Lap {lap}",
     "raceLapOfTotal": "Lap {lap}/{total}",
     "raceLaps": "{laps} lap",
-    "best": "Terbaik",
     "tyres": "Ban",
     "tyre": "{corner}: {temp}, sisa tapak {tread}%"
   },
@@ -139,7 +138,9 @@
   "raceVision": {
     "classField": "Semua",
     "classRoad": "Jalan",
+    "classHypercar": "Hypercar",
     "classProto": "Proto",
+    "classStock": "Stock",
     "classClassic": "Klasik",
     "classFormula": "Formula",
     "standings": "Klasemen",

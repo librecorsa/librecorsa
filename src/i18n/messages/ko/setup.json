@@ -14,6 +14,8 @@
     "controllerDetail": "조향 보조가 적용된 표준 게임패드",
     "wheel": "휠",
     "wheelDetail": "1:1 보정 레이싱 휠 및 페달",
+    "tiltAuto": "기울기, 자동 페달",
+    "tiltAutoDetail": "기울여 조향합니다. 차량이 대신 가속과 제동을 합니다",
     "touch": "터치",
     "touchDetail": "화면 조향 및 페달",
     "tilt": "기울기",
@@ -51,12 +53,16 @@
     "descriptionStick": "오른쪽 스틱 위 스로틀, 아래 브레이크, 왼쪽 스틱 조향",
     "descriptionTriggers": "오른쪽 트리거 스로틀, 왼쪽 트리거 브레이크, 왼쪽 스틱 조향",
     "descriptionCustom": "왼쪽 스틱 조향",
+    "descriptionStickRight": "왼쪽 스틱 위 스로틀, 아래 브레이크, 오른쪽 스틱 조향",
+    "descriptionTriggersRight": "오른쪽 트리거 스로틀, 왼쪽 트리거 브레이크, 오른쪽 스틱 조향",
+    "descriptionCustomRight": "오른쪽 스틱 조향",
     "noGearUp": "기어 업에 할당된 버튼이 없어 수동 변속기를 변속할 수 없습니다. 아래에서 레이아웃을 선택하거나 직접 지정하십시오",
     "noGearDown": "기어 다운에 할당된 버튼이 없어 수동 변속기를 변속할 수 없습니다. 아래에서 레이아웃을 선택하거나 직접 지정하십시오",
     "noGears": "기어 업과 기어 다운에 할당된 버튼이 없어 수동 변속기를 변속할 수 없습니다. 아래에서 레이아웃을 선택하거나 직접 지정하십시오",
     "layout": "버튼 레이아웃",
     "customLayout": "사용자 지정 레이아웃",
     "layoutStickPedals": "오른쪽 스틱 페달, {up} / {down} 변속",
+    "layoutLeftStickPedals": "왼쪽 스틱 페달, {up} / {down} 변속",
     "layoutTriggerPedals": "{up} / {down} 변속, {boost} 부스트",
     "stickClick": "{button}은(는) 여전히 {action} 기능을 수행합니다. 스틱을 강하게 밀면 눌릴 수 있습니다",
     "pedals": "페달",
@@ -64,6 +70,7 @@
     "triggersDetail": "{throttle} 스로틀, {brake} 브레이크",
     "rightStick": "오른쪽 스틱",
     "rightStickDetail": "위 스로틀, 아래 브레이크 · {throttle} 및 {brake} 자유 할당 가능",
+    "leftStick": "왼쪽 스틱",
     "pressFor": "{action}에 할당할 버튼을 누르십시오",
     "boundAria": "{action}: {button}. 변경",
     "unboundAria": "{action}: 미지정. 변경",
@@ -79,6 +86,7 @@
     "remove": "제거",
     "refused": "{button}은(는) {pedal, select, throttle {스로틀} brake {브레이크} other {클러치}}입니다. 다른 버튼을 누르십시오",
     "refusedTriggers": "{button}은(는) {pedal, select, throttle {스로틀} brake {브레이크} other {클러치}}입니다. 다른 버튼을 누르거나 페달을 오른쪽 스틱으로 옮기십시오",
+    "refusedTriggersLeft": "{button}은(는) {pedal, select, throttle {스로틀} brake {브레이크} other {클러치}}입니다. 다른 버튼을 누르거나 페달을 왼쪽 스틱으로 옮기십시오",
     "capturing": "컨트롤러 버튼을 누르십시오. Esc로 취소하며 {seconds}초 후 중단됩니다",
     "hint": "슬롯을 누른 뒤 원하는 버튼을 누르십시오. 기어 업과 기어 다운을 동시에 누르면 중립이 됩니다.",
     "buttonMap": "버튼 배치도",
@@ -216,6 +224,10 @@
     "recentreHint": "주행 중 터치패드 버튼(길게 눌러 조향 일시 정지)",
     "recentreButton": "중심 재설정"
   },
+  "phoneTilt": {
+    "title": "휴대폰 기울기",
+    "description": "컨트롤러로 주행하는 동안 휴대폰의 모션 센서로 조향하며, 기울기 설정은 터치 컨트롤과 같습니다."
+  },
   "calibration": {
     "steer": {
       "rest": "휠을 정면으로 맞춘 뒤 계속을 누르십시오.",
@@ -232,6 +244,10 @@
     "clutch": {
       "rest": "클러치에서 발을 뗀 뒤 계속을 누르십시오.",
       "act": "클러치를 끝까지 밟았다가 놓으십시오."
+    },
+    "handbrake": {
+      "rest": "핸드브레이크를 놓은 뒤 계속을 누르십시오.",
+      "act": "핸드브레이크를 끝까지 당겼다가 놓으십시오."
     },
     "continue": "계속",
     "save": "저장",
@@ -285,6 +301,9 @@
     "clutch": "클러치",
     "clutchMeter": "클러치",
     "clutchOptional": "선택형 클러치 페달",
+    "handbrake": "핸드브레이크",
+    "handbrakeMeter": "핸드브레이크",
+    "handbrakeOptional": "축에 연결하는 선택형 핸드브레이크. 핸드브레이크 버튼은 버튼에서 지정합니다",
     "remove": "제거"
   },
   "wheelButtons": {

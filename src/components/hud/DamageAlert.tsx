@@ -7,6 +7,7 @@ import type { CarClassCode } from "@/components/ui/badges/class-colors";
 import { Icon } from "@/components/ui/icons/Icon";
 import { HUD_LBL } from "./hud-format";
 import { formatDamageAlert } from "./damage-words";
+import { usePhoneLayout } from "./styles/PhoneHud";
 import { SkinBanner, skinCss, SkinTag, useHudSkin } from "./styles/third-party-skin";
 
 /** How long a damage alert stays up (ms) */
@@ -48,6 +49,7 @@ export function useDamageAlert(damage: PlayerDamageStatus | undefined, runId: nu
  */
 export const DamageAlert: React.FC<{ event: DamageAlertEvent | null; carClass: CarClassCode }> = ({ event, carClass }) => {
   const skin = useHudSkin();
+  const phone = usePhoneLayout();
   if (!event) return null;
   const copy = formatDamageAlert(event, carClass);
   const critical = event.severity === "critical";
@@ -73,18 +75,20 @@ export const DamageAlert: React.FC<{ event: DamageAlertEvent | null; carClass: C
       key={event.seq}
       role="alert"
       data-damage-alert={event.kind}
-      className={`lc-np-in relative inline-flex min-h-11 items-stretch bg-lc-void/92 text-lc-chalk shadow-lc-pop ${critical ? "lc-alert" : ""}`}
+      className={`lc-np-in relative inline-flex items-stretch bg-lc-void/92 text-lc-chalk shadow-lc-pop ${phone ? "min-h-8 rounded-lc-row overflow-hidden" : "min-h-11"} ${critical ? "lc-alert" : ""}`}
     >
       <span
-        className={`lc-mono flex shrink-0 items-center gap-1.5 px-2.5 text-[11px] leading-none font-extrabold tracking-[0.12em] whitespace-nowrap uppercase ${
+        className={`lc-mono flex shrink-0 items-center font-extrabold tracking-[0.12em] whitespace-nowrap uppercase ${
+          phone ? "gap-1 px-2 text-[10px] leading-none" : "gap-1.5 px-2.5 text-[11px] leading-none"
+        } ${
           critical ? "bg-lc-loss text-lc-chalk" : "bg-lc-caution text-lc-void"
         }`}
       >
-        <Icon name={copy.icon} size="xs" className="size-3.5" />
+        <Icon name={copy.icon} size="xs" className={phone ? "size-3" : "size-3.5"} />
         {copy.badge}
       </span>
-      <span className="flex min-w-0 flex-col justify-center gap-1 border-y border-e border-white/10 py-1.5 ps-3 pe-4">
-        <span className="lc-disp text-[16px] leading-none tracking-[0.04em] whitespace-nowrap uppercase">{copy.text}</span>
+      <span className={`flex min-w-0 flex-col justify-center border-y border-e border-white/10 ${phone ? "gap-0.5 py-1 ps-2.5 pe-3" : "gap-1 py-1.5 ps-3 pe-4"}`}>
+        <span className={`lc-disp leading-none tracking-[0.04em] whitespace-nowrap uppercase ${phone ? "text-[12px]" : "text-[16px]"}`}>{copy.text}</span>
         <span className={`${HUD_LBL} text-lc-fog`}>{copy.detail}</span>
       </span>
     </div>

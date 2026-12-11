@@ -62,7 +62,7 @@ node --max-old-space-size=12288 scripts/cars/port_qvist_f1.mjs path/to/f1_2026_c
 
 # Assetto Corsa Car Porter (`port_ac_car.py`)
 
-`scripts/cars/port_ac_car.py` converts an Assetto Corsa car (its main `.kn5` plus one skin) into the same `CAR` / `BODY` / `STEER` / `WHEEL_xx` layout. Each car has a preset in `PRESETS`: its material table, the nodes and materials it leaves out, the skin files that override the kn5's, how its tyre meshes and spinning parts are named, and its windscreen. The Suzuki Liana 1.6 (`liana`) and the MTRacing 496R (`mtr-496r`) have hand-written material tables; gregsediting's Nissans (`nissan-r33-jgtc`, `nissan-r32-jtcc`) and Pfalzdriver's BMW M1 Procar (`bmw-m1-procar`), Volkswagen Scirocco GTX 16V (`vw-scirocco-gtx`) and Porsche 934 Turbo RSR (`porsche-934-rsr`) are `auto` presets (below); vityaz's BMW M6 GT3 (`bmw-m6-gt3`) has no preset at all and takes the automatic one the porter works out from the car (`auto_preset`), plus its `AUTO_EXTRAS` (shift lights a script drives, which `digital_instruments.ini` doesn't list); Exzzeria's Pagani Zonda C12R (`zonda-c12r`) takes the automatic one alone. The kn5 reader, the hierarchy split and the paint bake are generic AC.
+`scripts/cars/port_ac_car.py` converts an Assetto Corsa car (its main `.kn5` plus one skin) into the same `CAR` / `BODY` / `STEER` / `WHEEL_xx` layout. Each car has a preset in `PRESETS`: its material table, the nodes and materials it leaves out, the skin files that override the kn5's, how its tyre meshes and spinning parts are named, and its windscreen. The Suzuki Liana 1.6 (`liana`) and the MTRacing 496R (`mtr-496r`) have hand-written material tables; gregsediting's Nissans (`nissan-r33-jgtc`, `nissan-r32-jtcc`) and Pfalzdriver's BMW M1 Procar (`bmw-m1-procar`), Volkswagen Scirocco GTX 16V (`vw-scirocco-gtx`) and Porsche 934 Turbo RSR (`porsche-934-rsr`) are `auto` presets (below); vityaz's BMW M6 GT3 (`bmw-m6-gt3`) has no preset at all and takes the automatic one the porter works out from the car (`auto_preset`), plus its `AUTO_EXTRAS` (shift lights a script drives, which `digital_instruments.ini` doesn't list); iballobar13's Mazda MX-5 NE GT4 (`mx5-gt4`) takes the automatic one too, plus its `AUTO_EXTRAS` (the rear wing posed at its setup default, which no clip sets), and so does iballobar13's Audi R8 Hypercar (`audi-r8-hit`: its rear wing posed at its setup default, the Low Drag kit's parts left out), and Yezhrod's Nissan GT-R NISMO GT1 (`nissan-gtr-gt1`: a livery's own `txMaps` marks no chrome, `maps_alpha_no_metal`); Yezhrod's Oreca 07 (`oreca-07`) takes it with a `skin_ids` entry (the one livery folder whose name isn't ASCII keeps its umlaut, `Mühlner` → `muehlner`); Exzzeria's Pagani Zonda C12R (`zonda-c12r`), iballobar13's Chevrolet Copa Montana (`copa-montana`) and Ligier JS P4 (`ligier-jsp4`) and Yezhrod's Vanwall Vandervell 680 (`vanwall-680`), Porsche 911 RSR (`porsche-911-rsr`) and Ferrari 488 GTE Evo (`ferrari-488-gte`) take the automatic one alone, and iballobar13's ETSEIB Motorsport CAT04 (`cat04`) the automatic one with `skin_flats`; Yezhrod's Aston Martin V8 Vantage GTE (`aston-vantage-gte`) takes the automatic one plus its `AUTO_EXTRAS` (its 2017 #97 livery by default, the low-detail cockpit, the belts-on node and the add-on inner windscreen layer left out). The kn5 reader, the hierarchy split and the paint bake are generic AC.
 
 ```bash
 uv run --python 3.14 --no-project --with numpy --with pillow \
@@ -101,6 +101,18 @@ livery replaces (`skin_textures`); every other material comes from its AC shader
 - **Palettes**: flat-coloured opaque parts with no map share one material per class and finish, drawn from a small
   palette texture (8 px cells, unfiltered) with each part's UVs on its colour's cell.
 - **Paint atlas**: another part drawn from the paint's own atlas (a banner, a weatherstrip) takes the paint's texture.
+- **Recoloured plain parts** (`skin_flats`, in a car's `AUTO_EXTRAS`): a flat map a livery replaces stays a small
+  texture, baked as AC shades it, so the livery's file can swap it (the CAT04's CAT01 livery turns its orange hubs black
+  and its rims white). Without it such a part is one palette colour, which no livery file reaches.
+- **Coverage masks** (`maps_alpha_coverage`, in a car's `AUTO_EXTRAS`): the car's txMaps alpha is 1 on the UV islands and
+  0 between them, which marks no chrome. Read as chrome (`metal_mask`), a small bake smears the edges onto the body as
+  white streaks (the CAT04's black livery) and turns dark rims silver, and a 16 px paint is baked at the map's full size
+  (the MX-5's body at 1292x2048). On for iballobar13's four cars, whose txMaps alphas are 0 or 1 and nothing between,
+  but for the Copa Montana's grille badge: a graded alpha still marks chrome (the badge's txMaps is its icon).
+- **No chrome in a txMaps** (`maps_alpha_no_metal`, in a car's `AUTO_EXTRAS`): the txMaps textures it names mark no
+  chrome, graded or not. The GT-R GT1's two Sumo Power liveries bring their own `Car_Body_Map.dds`, its alpha in steps
+  of 0.15, 0.5 and 0.76, which baked their black rear pale lilac; the mod's previews show it black. The car's other
+  txMaps (its cockpit's, its small parts') still mark their metal.
 
 A damage shader's normal map (`ksPerPixelMultiMap_damage_dirt` with a `DAMAGE` texture in `txNormal`) is the car's dents,
 which AC fades in with damage: it is left out, so the paint is smooth.
@@ -149,9 +161,57 @@ uv run ... port_ac_car.py <...>/bm_bmw_m6_gt3 public/cars/bmw-m6-gt3/model/bmw-m
 ```
 
 ```bash
+# the MX-5 GT4: the automatic preset with part_poses (its rear wing) and maps_alpha_coverage; its kn5 is named after
+# its folder
+uv run ... port_ac_car.py <...>/ib13_mazda_mx5_ne_gt4 public/cars/mx5-gt4/model/mx5-gt4.glb \
+  --skins-out public/cars/mx5-gt4/skins
+```
+
+```bash
 # the Zonda C12R: no preset; its kn5 is mesh.kn5
 uv run ... port_ac_car.py <...>/exzzeria_pagani_zonda_c12r public/cars/zonda-c12r/model/zonda-c12r.glb \
   --kn5 mesh.kn5 --skins-out public/cars/zonda-c12r/skins
+```
+
+```bash
+# the Copa Montana: the automatic preset with maps_alpha_coverage; its kn5 is named after its folder
+uv run ... port_ac_car.py <...>/ib13_copa_montana public/cars/copa-montana/model/copa-montana.glb \
+  --skins-out public/cars/copa-montana/skins
+# the Ligier JS P4: the automatic preset with maps_alpha_coverage
+uv run ... port_ac_car.py <...>/ib13_ligier_jsp4 public/cars/ligier-jsp4/model/ligier-jsp4.glb \
+  --skins-out public/cars/ligier-jsp4/skins
+# the Audi R8 Hypercar: the automatic preset with its AUTO_EXTRAS (the rear wing at its default angle, the Low Drag
+# kit's wing and the brake-duct blanks left out, maps_alpha_coverage)
+uv run ... port_ac_car.py <...>/audi_r8_hit public/cars/audi-r8-hit/model/audi-r8-hit.glb \
+  --skins-out public/cars/audi-r8-hit/skins
+# the Oreca 07 (the pack's 2022 car; its kn5 is oreca07-2022.kn5): the automatic preset with its AUTO_EXTRAS (a
+# skin_ids entry for its one livery folder whose name isn't ASCII), all 70 skins as liveries
+uv run ... port_ac_car.py <...>/yzd_oreca_07_2022 public/cars/oreca-07/model/oreca-07.glb \
+  --skins-out public/cars/oreca-07/skins
+# the Vanwall Vandervell 680: the automatic preset alone (the driver its data names is not in the mod: none is ported)
+uv run ... port_ac_car.py <...>/yzd_vanwall_vandervell_680 public/cars/vanwall-680/model/vanwall-680.glb \
+  --skins-out public/cars/vanwall-680/skins
+# the Aston Martin V8 Vantage GTE: the automatic preset with its AUTO_EXTRAS; --skins-only takes its 13 liveries and
+# leaves out the mod's "generated" placeholder skin
+uv run ... port_ac_car.py <...>/Yzd_Aston_Martin_V8_Vantage_GTE public/cars/aston-vantage-gte/model/aston-vantage-gte.glb \
+  --skins-out public/cars/aston-vantage-gte/skins --skins-only 97_AMR_2017,95_AMR_2017,98_AMR_2017,98_AMR_2018,98_AMR_2019,2016_WEC_Aston_Martin_Racing_97_Nurburgring,95_AMR,97_AMR,98_AMR_AM,90_CU_AM,92_AutemoRacing,99_BEECH_AM,ShowCar
+# the 911 RSR: the automatic preset alone; its Le Mans liveries take their own body parts from their skin folders
+uv run ... port_ac_car.py <...>/yzd_porsche_911_rsr_gte_2018 public/cars/porsche-911-rsr/model/porsche-911-rsr.glb \
+  --skins-out public/cars/porsche-911-rsr/skins
+# the Ferrari 488 GTE Evo: the automatic preset alone; --kn5 picks the main model over its LODs, and the pack's Le Mans
+# version (a folder of its own) is left alone
+uv run ... port_ac_car.py <...>/yzd_ferrari_488_gte_evo public/cars/ferrari-488-gte/model/ferrari-488-gte.glb \
+  --kn5 ferrari_488_gte.kn5 --skins-out public/cars/ferrari-488-gte/skins
+# the Nissan GT-R NISMO GT1: the automatic preset with its AUTO_EXTRAS (the Sumo Power liveries' Car_Body_Map.dds
+# alpha read as no chrome); --kn5 names the car's kn5 beside its collider.kn5. The pack's 2009, 2011 and endurance cars
+# are left alone
+uv run ... port_ac_car.py <...>/Yzd_Nissan_GTR_R35_GT1 public/cars/nissan-gtr-gt1/model/nissan-gtr-gt1.glb \
+  --kn5 nissan_gtr_gt1.kn5 --skins-out public/cars/nissan-gtr-gt1/skins
+# the CAT04: the automatic preset with skin_flats (its CAT01 livery recolours plain parts) and maps_alpha_coverage; its
+# spare _BKP kn5 is left alone, and so are the two skin folders that repeat these liveries with another driver's suit
+uv run ... port_ac_car.py <...>/etseibmotorsport_cat04 public/cars/cat04/model/cat04.glb \
+  --skins-out public/cars/cat04/skins \
+  --skins-only 54_black_cat04_etseibmotorsport,54_racing_cat04_etseibmotorsport,57_cat01_etseibmotorsport
 ```
 
 ```bash

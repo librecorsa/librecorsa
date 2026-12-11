@@ -177,7 +177,8 @@
       "notFaster": "Pas plus rapide que votre meilleur tour",
       "refused": "Le classement en ligne a refusé ce tour",
       "trialLimits": "Ce tour a dépassé les limites de piste",
-      "trialWall": "Ce tour a été supprimé après un contact avec le mur",
+      "trialWall": "Ce tour a été supprimé après un contact avec la barrière",
+      "wallHit": "Ce tour a heurté un mur violemment, il ne figure donc pas dans les classements en ligne",
       "trialAutopilot": "Le pilote automatique a conduit une partie de ce tour"
     }
   },
@@ -276,12 +277,18 @@
     "f1": "Formule monoplace",
     "f1Detail": "Monoplaces · DRS / aéro active",
     "gt3Detail": "Roues carénées · ABS / TC",
+    "hypercar": "Hypercar",
+    "hypercarDetail": "Catégorie reine de l'endurance · fort appui · TC",
     "proto": "Prototypes",
     "protoDetail": "Roues carénées · fort appui · TC",
+    "stock": "Stock-car",
+    "stockDetail": "Châssis tubulaire · V8 · slicks",
     "classic": "GT et tourisme classiques",
     "classicDetail": "Prototypes sport, Groupe 4, Groupe A et JGTC · 1966–1998",
     "road": "Voitures de route",
-    "roadDetail": "Homologuées route · pneus de route"
+    "roadDetail": "Homologuées route · pneus de route",
+    "fs": "Formula Student",
+    "fsDetail": "Monoplaces d'étudiants · moteurs de moto"
   },
   "circuitQuality": {
     "originalBadge": "ORIGINAL",
@@ -344,6 +351,7 @@
     "throttleHalf": "Demi-accélération (maintenir)",
     "brakeHalf": "Demi-frein (maintenir)",
     "clutch": "Embrayage (maintenir)",
+    "handbrake": "Frein à main (maintenir)",
     "replay": "Replay instantané",
     "mfdPage": "Page MFD suivante",
     "mfd": "Ouvrir / fermer le MFD",
@@ -354,6 +362,8 @@
     "headlightFlash": "Appels de phares (maintenir)",
     "pitLimiter": "Limiteur de vitesse",
     "tearOff": "Film détachable de la visière",
+    "extraA": "Commande auxiliaire A",
+    "extraB": "Commande auxiliaire B",
     "driveMode": "Mode de conduite suivant (hybride / électrique)",
     "mpsPresetCycle": "Préréglage MPS suivant (réglages en direct)",
     "mpsPreset1": "Préréglage MPS 1 (Qualif)",
@@ -365,6 +375,7 @@
     "shiftUp": "Rapport supérieur",
     "shiftDown": "Rapport inférieur",
     "neutral": "Point mort",
+    "handbrake": "Frein à main (maintenir)",
     "boost": "Boost",
     "overtake": "Dépassement",
     "aero": "Aéro active X / Z",
@@ -387,6 +398,8 @@
     "headlightFlash": "Appels de phares (maintenir)",
     "pitLimiter": "Limiteur de vitesse",
     "tearOff": "Film détachable de la visière",
+    "extraA": "Commande auxiliaire A",
+    "extraB": "Commande auxiliaire B",
     "driveMode": "Mode de conduite suivant (hybride / électrique)",
     "mpsPresetCycle": "Préréglage MPS suivant (réglages en direct)",
     "mpsPreset1": "Préréglage MPS 1 (Qualif)",
@@ -573,7 +586,19 @@
     "engineMapRace": "2 · Course",
     "engineMapSmooth": "3 · Souple",
     "engineMapLean": "4 · Pauvre",
-    "engineMapSave": "5 · Économie"
+    "engineMapSave": "5 · Économie",
+    "frontCaster": "Chasse avant",
+    "frontSplitter": "Lame avant",
+    "diffMidCorner": "Diff. mi-virage",
+    "diffPower": "Diff. accélération",
+    "diffCoast": "Diff. décélération",
+    "finalDrive": "Rapport final",
+    "rearSprocket": "Couronne arrière",
+    "turboBoost": "Pression turbo",
+    "awdCentreLock": "Répartition 4x4",
+    "frontTorsionBar": "Barre torsion AV",
+    "frontTrackWidth": "Voie avant",
+    "rearTrackWidth": "Voie arrière"
   },
   "setupGroups": {
     "fuel": "Carburant",
@@ -599,7 +624,13 @@
     "dampersShort": "Amort.",
     "brakesShort": "Freins",
     "tyresShort": "Pneus",
-    "aeroShort": "Aéro"
+    "aeroShort": "Aéro",
+    "chassis": "Châssis",
+    "chassisShort": "Châs.",
+    "drivetrain": "Transmission",
+    "drivetrainShort": "Trans.",
+    "brakesAero": "Freins & Aéro",
+    "brakesAeroShort": "Freins"
   },
   "setupFx": {
     "frontWing": {
@@ -781,6 +812,50 @@
     "fuel": {
       "more": "Relais plus long, plus lourd et plus lent",
       "less": "Plus léger et plus rapide, relais plus court"
+    },
+    "casterFront": {
+      "more": "Rappel plus ferme, plus de carrossage braqué",
+      "less": "Direction plus légère, entrée plus calme"
+    },
+    "diffMid": {
+      "more": "Plus stable en milieu de virage, moins de rotation",
+      "less": "Pivote mieux au point de corde"
+    },
+    "diffPower": {
+      "more": "Blocage plus fort en charge, peut survirer",
+      "less": "Sorties douces, la roue intérieure patine"
+    },
+    "diffCoast": {
+      "more": "Stable au freinage et lever, moins incisif",
+      "less": "Inscrit plus vite, arrière plus mobile"
+    },
+    "finalDrive": {
+      "more": "Rapports courts : meilleures relances, pointe réduite",
+      "less": "Rapports longs : meilleure pointe, relances douces"
+    },
+    "rearSprocket": {
+      "more": "Plus de dents : meilleures sorties, rupteur plus tôt",
+      "less": "Moins de dents : meilleure pointe, moins de reprise"
+    },
+    "turboBoost": {
+      "more": "Plus de pression et puissance, arrivée brutale",
+      "less": "Moins de pression, puissance plus douce"
+    },
+    "awdCentreLock": {
+      "more": "Plus de couple à l'avant en charge, tire droit",
+      "less": "Propulsion plus marquée, pivote mieux en sortie"
+    },
+    "frontTorsionBar": {
+      "more": "Châssis rigide : délestage arrière interne plus vif",
+      "less": "Plus de souplesse, calme sur piste adhérente"
+    },
+    "frontTrackWidth": {
+      "more": "Avant large : meilleur appui et mordant en entrée",
+      "less": "Avant étroit : entrée plus douce et calme"
+    },
+    "rearTrackWidth": {
+      "more": "Arrière large : libère l'intérieur, plus de rotation",
+      "less": "Arrière étroit : plus de grip et motricité"
     }
   },
   "padFeel": {
@@ -821,13 +896,12 @@
     "secondsGained": "{seconds} s gagnées",
     "lapDeleted": "Tour annulé",
     "wallDeleted": "Contact avec le mur · tour annulé",
-    "rodeWallBeforeLine": "A longé le mur avant la ligne",
+    "touchedBarrierBeforeLine": "A touché la barrière avant la ligne",
     "limitsDeleted": "Limites de piste · tour annulé",
     "offBeforeLine": "Sorti avant la ligne",
     "nextLapToo": "Tour suivant aussi",
     "offTrack": "Hors de la piste",
     "touchedBarrier": "A touché la barrière",
-    "rodeWall": "A longé le mur",
     "positionHandedBack": "Position rendue",
     "advantageGivenBack": "Avantage rendu",
     "noFurtherAction": "Pas de suite donnée",
@@ -837,8 +911,8 @@
     "limitsGained": "Limites de piste · {seconds} s gagnées",
     "limitsCutMetres": "Limites de piste · {metres} m coupés",
     "limitsMajorCut": "Limites de piste · coupure importante",
-    "why": "{reason, select, illegal_overtake {Dépassement illégal · position non rendue} corner_cut {Virage coupé} not_lifted {Pas de lever de pied} other {Temps gagné}}",
-    "limitsWhy": "Limites de piste · {reason, select, illegal_overtake {dépassement illégal · position non rendue} corner_cut {virage coupé} not_lifted {pas de lever de pied} other {temps gagné}}",
+    "why": "{reason, select, illegal_overtake {Dépassement illégal · position non rendue} corner_cut {Virage coupé} not_lifted {Pas de lever de pied} wall_contact {A touché la barrière · tour annulé} other {Temps gagné}}",
+    "limitsWhy": "Limites de piste · {reason, select, illegal_overtake {dépassement illégal · position non rendue} corner_cut {virage coupé} not_lifted {pas de lever de pied} wall_contact {a touché la barrière} other {temps gagné}}",
     "warningCount": "Limites de piste · avertissement {count}/{max}",
     "points": "{points} pts",
     "strikes": "{count, plural, one {# avertissement} other {# avertissements}}",
@@ -872,6 +946,13 @@
     "reasonContact": "Contacts répétés",
     "ghosted": "Mode fantôme pendant {seconds} s",
     "ghostedDetail": "Vous traversez les autres voitures d’ici là",
+    "ghostedForRace": "Mode fantôme jusqu’à la fin de la course",
+    "ghostedRace": "Mode fantôme pour cette course",
+    "probationDetail": "Les {races} premières courses en ligne d’un nouveau pilote se font en mode fantôme",
+    "safetyGhostDetail": "Note de sécurité trop basse : des courses propres la font remonter",
+    "openingLapGhost": "Tour 1 : pas de contact",
+    "openingLapGhostDetail": "Les voitures se traversent jusqu’au tour 2",
+    "openingLapGhostDetailKm": "Les voitures se traversent sur les {km} premiers km",
     "disqualified": "Disqualifié",
     "carDisqualified": "{car} disqualifié",
     "reasonIncidentLimit": "Trop de collisions",
@@ -889,7 +970,49 @@
     "reasonWeaving": "Plus d’un changement de direction",
     "blueFlagWarning": "Avertissement drapeau bleu",
     "letThrough": "Laissez passer {car}",
-    "reasonBlueFlag": "Drapeau bleu ignoré"
+    "reasonBlueFlag": "Drapeau bleu ignoré",
+    "reasonRaceDirector": "Décision du directeur de course",
+    "reasonFcy": "Excès de vitesse sous Full Course Yellow",
+    "reasonVsc": "Trop rapide sous voiture de sécurité virtuelle",
+    "reasonRedFlag": "Excès de vitesse sous drapeau rouge",
+    "reasonNeutralPass": "Dépassement sous Full Course Yellow ou voiture de sécurité",
+    "reasonUnserved": "Pénalité non purgée à temps",
+    "carWarning": "{car} · avertissement",
+    "yourDriveThrough": "Pénalité de passage par les stands",
+    "carDriveThrough": "{car} · passage par les stands",
+    "yourStopGo": "Stop-and-go de {seconds} s",
+    "carStopGo": "{car} · stop-and-go de {seconds} s",
+    "serveWithin": "À purger dans la voie des stands sous {laps} tours",
+    "penaltyServed": "Pénalité purgée",
+    "carPenaltyServed": "{car} · pénalité purgée",
+    "penaltyRescinded": "Pénalité annulée",
+    "carPenaltyRescinded": "{car} · pénalité annulée",
+    "directorMessage": "Directeur de course",
+    "directorMessageTo": "Directeur de course à {car}",
+    "carSentToPits": "{car} renvoyé aux stands",
+    "rejoined": "De retour en course",
+    "rejoinedDetail": "Depuis votre stand, au tour {lap}",
+    "noRejoin": "Votre voiture est hors de cette course",
+    "noRejoinDetail": "Vous la regardez à la place"
+  },
+  "raceFlags": {
+    "fcy": "Full Course Yellow",
+    "fcyDetail": "Ralentir à {kmh} km/h · dépassements interdits",
+    "vsc": "Voiture de sécurité virtuelle",
+    "vscDetail": "Gardez un delta positif · dépassements interdits",
+    "red": "Drapeau rouge",
+    "redDetail": "Course arrêtée · ralentissez et regagnez la voie des stands",
+    "chequered": "Drapeau à damier",
+    "chequeredDetail": "La course se termine après le tour {laps}",
+    "green": "Drapeau vert",
+    "fcyEnding": "Fin du Full Course Yellow",
+    "vscEnding": "Fin de la voiture de sécurité virtuelle",
+    "redEnding": "Reprise de la course",
+    "greenIn": "Vert dans {seconds} s",
+    "fcySpeeding": "Excès de vitesse sous Full Course Yellow",
+    "vscDelta": "Delta de la voiture de sécurité virtuelle",
+    "redSpeeding": "Excès de vitesse sous drapeau rouge",
+    "passNotGivenBack": "Place non rendue à {car}"
   },
   "connection": {
     "raceClosed": "Cette course va bientôt démarrer. Vous êtes à temps pour la suivante.",
@@ -928,7 +1051,11 @@
     "racesOff": "Les courses programmées ne sont pas disponibles pour le moment.",
     "raceLost": "Connexion à la course perdue.",
     "ready": "Prêt. Les onglets de ce navigateur se trouvent entre eux ; les autres appareils rejoignent avec un code de salon.",
-    "kickedByHost": "L’hôte vous a retiré du salon."
+    "kickedByHost": "L’hôte vous a retiré du salon.",
+    "passwordUnsupported": "Les mots de passe de salon nécessitent l’adresse sécurisée (https) du jeu. Ouvrez-le depuis celle-ci, ou jouez sans mot de passe.",
+    "passwordNeedsServer": "Les mots de passe de salon nécessitent le serveur du salon, indisponible pour le moment. Réessayez plus tard, ou jouez sans mot de passe.",
+    "roomPasswordNeeded": "Le salon {code} est protégé par un mot de passe. Saisissez-le puis appuyez sur Rejoindre.",
+    "roomPasswordWrong": "Ce mot de passe est incorrect pour le salon {code}."
   },
   "downloads": {
     "windowsZipNote": "Décompressez-le dans un dossier où vous avez les droits d’écriture (pas dans Program Files) et lancez LibreCorsa.exe dans le dossier LibreCorsa. Tant que sa signature de code via SignPath Foundation n’est pas approuvée, SmartScreen peut le bloquer : cliquez sur Informations complémentaires, puis sur Exécuter quand même.",
@@ -982,6 +1109,7 @@
   },
   "simulator": {
     "formulaTeamCars": "Voitures d’écuries de Formule",
+    "unnamedModCar": "{car} (voiture mod)",
     "lapNoLongerSaved": "Ce tour n’est plus enregistré ici",
     "nameNotChanged": "Le nom n’a pas pu être modifié",
     "madeUpNameTaken": "{taken} appartient déjà à un autre pilote : vos tours sont désormais envoyés sous le nom {name}. Vous pouvez le changer à tout moment dans les Paramètres.",
@@ -1043,6 +1171,8 @@
     "weakGpu": "Qualité graphique réglée sur Basse avec la Qualité automatique pour cette carte graphique. Vous pouvez la changer dans les Paramètres.",
     "loadFailedStaying": "Échec du chargement du circuit. Reste sur {circuit}.",
     "loadFailedDefault": "Échec du chargement du circuit. {circuit} chargé.",
+    "loadCrashedDefault": "{failed} n’a pas pu finir de charger. {circuit} a été ouvert à la place.",
+    "loadCrashedLow": "Qualité graphique réglée sur Basse après l’arrêt inattendu du dernier chargement.",
     "noCircuitsTitle": "Aucun circuit dans cette copie",
     "noCircuits": "Les circuits du jeu sont hébergés sur librecorsa.org et cette copie ne les contient pas. Jouez plutôt sur le site.",
     "playOnSite": "Jouer sur librecorsa.org",

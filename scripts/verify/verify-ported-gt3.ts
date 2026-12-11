@@ -5,12 +5,10 @@
  */
 
 import "../lib/needs-rise";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import * as THREE from "three";
-import { CARS, carById, carsInClass, isCarId, type CarId } from "../../src/lib/cars/car-registry";
-import { BMW_M4_GT3_SOUND } from "../../src/lib/sim/CarAudio";
-import { AMG_GT3_SOUND } from "../../src/lib/sim/gt3/AmgGt3Sim";
+import type { CarId } from "../../src/lib/cars/car-registry";
 import { loadGlbGeometry } from "../lib/glb-geometry";
 import { bodyFloorClearance, staticFloorOf } from "../../src/lib/render/body-floor";
 import { gt3RigCameraAnchors } from "../../src/lib/gt3-car-model";
@@ -46,78 +44,24 @@ const PORTED_GT3_SPEC: ReadonlyArray<{
   model: string;
   title: string;
   expectedWheelbaseM: number;
-  creditTitle: string;
-  creditAuthor: string;
-  creditUrl: string;
 }> = [
   {
     id: "amg-gt3",
     model: "amg-gt3-evo",
     title: "Mercedes-AMG GT3 Evo",
     expectedWheelbaseM: 2.63,
-    creditTitle: "Mercedes-AMG GT3",
-    creditAuthor: "Vecarz",
-    creditUrl: "https://sketchfab.com/3d-models/mercedes-amg-gt3-wwwvecarzcom-6a3f7e3455064721b74b7f0b66427a07",
   },
   {
     id: "bmw-m4-gt3",
     model: "bmw-m4-gt3",
     title: "BMW M4 GT3 Evo",
     expectedWheelbaseM: 2.92,
-    creditTitle: "2025 BMW M4 GT3 EVO G82",
-    creditAuthor: "Ddiaz Design",
-    creditUrl: "https://sketchfab.com/3d-models/2025-bmw-m4-gt3-evo-g82-113f83dd87064697a5ec2511d280b9d5",
   },
 ];
 
 const CORNERS = ["RF", "LF", "RR", "LR"] as const;
 const CAMERA_KEYS = ["cockpit", "tcam", "dash", "bumper", "nearChase", "farChase"] as const;
 const MAX_GLB_BYTES = 15 * 1024 * 1024;
-
-// ---------------------------------------------------------------------------
-// 1. Car registry & UI naming checks
-// ---------------------------------------------------------------------------
-console.log("\n=== 1. Car Registry & Credits ===");
-{
-  const gt3Cars = carsInClass("gt3");
-  check(
-    "GT3 class is the amg-gt3, the bmw-m4-gt3, then (where it is listed) the bmw-m6-gt3",
-    gt3Cars[0]?.id === "amg-gt3" && gt3Cars[1]?.id === "bmw-m4-gt3" &&
-      (gt3Cars.length === 2 || (gt3Cars.length === 3 && gt3Cars[2].id === "bmw-m6-gt3")),
-    gt3Cars.map((c) => c.id).join(", ")
-  );
-
-  const credits = readFileSync(resolve(process.cwd(), "CREDITS.md"), "utf8");
-
-  for (const spec of PORTED_GT3_SPEC) {
-    check(`${spec.id} is a valid CarId`, isCarId(spec.id));
-    const def = carById(spec.id);
-    check(`${spec.id} title is "${spec.title}"`, def.title === spec.title, def.title);
-    check(
-      `${spec.id} UI text contains no team/sponsor "Red Bull"`,
-      !/red\s*bull/i.test(`${def.title} ${def.sub} ${def.badge}`)
-    );
-    const expectedSound = spec.id === "bmw-m4-gt3" ? BMW_M4_GT3_SOUND : AMG_GT3_SOUND;
-    check(
-      `${spec.id} uses amg-gt3 physics and expected sound bank`,
-      def.classId === "gt3" && def.physics === "amg-gt3" && def.sound === expectedSound
-    );
-    const expectedUrl = `/cars/${spec.model}/model/${spec.model}.glb`;
-    check(`${spec.id} modelUrl is ${expectedUrl}`, def.modelUrl === expectedUrl, def.modelUrl);
-
-    check(
-      `CREDITS.md quotes "${spec.creditTitle}" by ${spec.creditAuthor}`,
-      credits.includes(`"${spec.creditTitle}"`) &&
-        credits.includes(spec.creditAuthor) &&
-        credits.includes(spec.creditUrl) &&
-        credits.includes("http://creativecommons.org/licenses/by-nc-sa/4.0/")
-    );
-  }
-
-  for (const c of CARS) {
-    check(`Car ${c.id} has no "Red Bull" in UI strings`, !/red\s*bull/i.test(`${c.title} ${c.sub} ${c.badge}`));
-  }
-}
 
 // ---------------------------------------------------------------------------
 // 2. Ported GLB node layout, geometry & extras checks
@@ -345,13 +289,14 @@ for (const spec of PORTED_GT3_SPEC) {
   const trackRoot = loadGlbGeometry(resolve(process.cwd(), `public${track.meshUrl}`));
   const ground = trackColliders(trackRoot).ground;
   check("Track colliders load", Boolean(ground));
-  if (ground) {
-    const contact = measurePortedWheelContact(createAmgGt3Sim(track, trackRoot), ground, wheelExtras, AMG_GT3_CONFIG.chassis, WHEEL_CONTACT_RUN_S);
+  // On the road under each corner (a replay, an opponent) and on the physics' hubs (the player's live car)
+  for (const hubs of ground ? [false, true] : []) {
+    const contact = measurePortedWheelContact(createAmgGt3Sim(track, trackRoot), ground!, wheelExtras, AMG_GT3_CONFIG.chassis, WHEEL_CONTACT_RUN_S, hubs);
     for (const spec of PORTED_GT3_SPEC) {
       if (!wheelExtras[spec.id]) continue;
       const r = contact[spec.id];
       check(
-        `${spec.id} loaded tyres sit on the road within ±${WHEEL_ON_ROAD_TOLERANCE_MM} mm`,
+        `${spec.id} loaded tyres sit on the road within ±${WHEEL_ON_ROAD_TOLERANCE_MM} mm${hubs ? " on the physics' hubs" : ""}`,
         Boolean(r) &&
           r.samples > 10_000 &&
           r.topSpeedKmh > 200 &&

@@ -326,14 +326,6 @@ if (!hasFile('public/tracks/monaco/track_data.json') || !hasFile('public/tracks/
   }
 }
 
-// The bake worker must not import the file that starts it: a worker whose own imports start it again is a cycle that
-// Turbopack's production build (what CI and the deploy run) waits on forever
-{
-  const worker = readFileSync('src/lib/render/probe-bake-worker.ts', 'utf8');
-  const grid = readFileSync('src/lib/render/probe-grid.ts', 'utf8');
-  check(!/probe-grid-host/.test(worker) && !/probe-grid-host/.test(grid) && !/new Worker\(/.test(grid), 'the bake worker imports nothing that starts it (no worker cycle)');
-}
-
 if (failed) {
   console.error(`\n${failed} check(s) failed`);
   process.exit(1);

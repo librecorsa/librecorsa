@@ -13,6 +13,7 @@
  *   their controller's glyphs (or the keys).
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Trend } from "@/components/ui/icons";
 import type { CarTelemetry, LiveTunerPatch, LiveTunerState, PitStrategyState, TireCompound } from "@/types/f1";
 import type { LapDeltaTracker } from "@/lib/sim/lap-delta";
 import { HUD_TOGGLE_EVENT } from "@/lib/input/bindings";
@@ -51,6 +52,8 @@ import { useUnits } from "@/lib/settings/ui-prefs";
 import { formatGap, formatTemp } from "./hud-format";
 import { computeRelatives, fuelStrategy, useLapHistory } from "./mfd-data";
 import { useHudModeRef } from "./hud-mode";
+import { useLiveTelemetry } from "./hot-hud";
+import type { HotTelemetrySource } from "./hot-hud-writer";
 import { SkinButton, SkinPanel, useHudSkin } from "./styles/third-party-skin";
 import { mfdLook, MFD_BODY_H, MFD_W, type MfdLook } from "./mfd/look";
 import { useMfdText, type MfdText } from "./mfd/text";
@@ -156,10 +159,16 @@ export interface MultiPageMfdProps {
   radarSheet?: boolean;
   /** Told whether the Radar sheet is on screen (open, on it), so the layout's own radar can step aside meanwhile */
   onRadarShown?: (shown: boolean) => void;
+  /**
+   * The telemetry store, where the HUD runs the hot writer (hot-hud.tsx): the layer around this panel then renders
+   * only on a structural change, so the panel follows the car itself. Everything it shows moves, so it renders on
+   * every commit as it always did -- only its own subtree now, instead of the whole HUD's.
+   */
+  source?: HotTelemetrySource | null;
 }
 
 export const MultiPageMfd: React.FC<MultiPageMfdProps> = ({
-  telemetry: t,
+  telemetry,
   onChangeTuner,
   tracker,
   trackLengthM,
@@ -170,7 +179,9 @@ export const MultiPageMfd: React.FC<MultiPageMfdProps> = ({
   onChangePitStrategy,
   radarSheet = false,
   onRadarShown,
+  source,
 }) => {
+  const t = useLiveTelemetry(source, telemetry);
   const skin = useHudSkin();
   const look = mfdLook(skin !== null);
   const text = useMfdText();
@@ -546,9 +557,7 @@ const SheetPicker: React.FC<{ sheets: readonly MfdSheet[]; sheet: MfdSheet; look
   onSheet,
 }) => (
   <div className="flex h-6.5 shrink-0 items-center gap-1" role="tablist" aria-label={text.tabs.info}>
-    <span aria-hidden className={`w-3 text-[9px] ${look.dim}`}>
-      ◀
-    </span>
+    <Icon name="previous" size="xs" className={`size-3 ${look.dim}`} />
     {sheets.map((s) => (
       <button
         key={s}
@@ -563,9 +572,7 @@ const SheetPicker: React.FC<{ sheets: readonly MfdSheet[]; sheet: MfdSheet; look
         {text.sheets[s]}
       </button>
     ))}
-    <span aria-hidden className={`w-3 text-end text-[9px] ${look.dim}`}>
-      ▶
-    </span>
+    <Icon name="next" size="xs" className={`size-3 ${look.dim}`} />
   </div>
 );
 
@@ -652,8 +659,8 @@ const PillSummary: React.FC<{
     const behind = rows[i + 1];
     return (
       <span className={cls}>
-        {ahead ? <span>▲ {ahead.code} {formatGap(ahead.gapS)}</span> : null}
-        {behind ? <span>▼ {behind.code} {formatGap(behind.gapS)}</span> : null}
+        {ahead ? <span className="inline-flex items-center gap-1"><Trend direction="up" />{ahead.code} {formatGap(ahead.gapS)}</span> : null}
+        {behind ? <span className="inline-flex items-center gap-1"><Trend direction="down" />{behind.code} {formatGap(behind.gapS)}</span> : null}
         {!ahead && !behind ? <span className={look.dim}>{text.rel.clear}</span> : null}
       </span>
     );

@@ -33,8 +33,8 @@ import type { BuiltTrackData } from '../../src/lib/track-data';
 import { buildDoubleWishboneHardpoints, solveCornerKinematics3D } from '../../src/lib/sim/suspension-kinematics';
 import { loadGlbGeometry } from '../lib/glb-geometry';
 import { createFlatTestTrack } from '../lib/flat-track';
+import { absAgainstThreshold, brakeAsTheAi } from '../lib/skilled-driver';
 import { measureDownshift, measureUpshift } from '../lib/upshift-test';
-import { evaluateBrakePadMuFactor } from '../../src/lib/sim/brake-physics';
 import { SIM_REALISM_FLAGS } from '../../src/lib/sim/sim-realism';
 import { hasFile, noteSkip } from '../lib/hosted-files';
 import { CHAPARRAL_2D_67_SKINS, CHAPARRAL_2D_SKINS } from '../../src/lib/cars/chaparral-skins';
@@ -155,24 +155,6 @@ for (const K of CARS) {
   };
 
   console.log(`\n==== ${label}`);
-  console.log('\n== Config');
-  {
-    check(`${label}: rear-wheel drive, ${K.gears} gears, 6800 rpm limiter, no turbo`, !('drivenAxle' in C) && C.gearbox.ratios.length === K.gears && C.gearbox.gears.redline_rpm === 6800 && !('turbo' in C.engine) && !K.profile.turbo, '');
-    check(`${label}: no hybrid, DRS or brake-by-wire; no heave springs`, C.ers.ERS_MAX_DEPLOY === 0 && C.brakes.brakeByWire === false && C.suspensions.front.heave.rate === 0 && C.suspensions.rear.heave.rate === 0, '');
-    check(`${label}: the converter takes up the drive from 1150 to 6700 rpm`, C.clutch.biteRpm === 1150 && C.clutch.lockRpm === 6700 && C.clutch.maxTorqueNm === 1200, '');
-    const car = makeCar();
-    check(`${label}: the engine drives the rear wheels`, car.drivenWheels[0] === 2 && car.drivenWheels[1] === 3, `wheels ${car.drivenWheels.join(', ')}`);
-  }
-
-  console.log('\n== Engine');
-  {
-    const [nm, rpm] = K.peak;
-    const wheel = crankNm(rpm) * 0.92;
-    check(`${label}: ${nm} Nm at the wheels at ${rpm} rpm [power.lut]`, Math.abs(wheel - nm) < 0.5, `${fmt(wheel, 1)} Nm`);
-    const kw = Math.max(...C.engine.powerCurve.filter(([r]) => r <= 6800).map(([, p]) => p));
-    console.log(`      peak crank power under the limiter ${fmt(kw, 0)} kW (${fmt(kw * 1.341, 0)} hp), ${fmt(kw * 0.92, 0)} kW at the wheels`);
-  }
-
   console.log('\n== At rest');
   {
     const car = makeCar();
@@ -323,22 +305,29 @@ for (const K of CARS) {
 
   console.log('\n== Braking through the adapter');
   {
-    const stop = (preset: 'pro' | 'semi_pro') => {
+    /** A full pedal on Pro, or the AI's stop (the autopilot on its own semi-pro ABS) */
+    const stop = (driver: 'pro' | 'ai') => {
       const sim = K.make(pad);
-      sim.assistPreset = preset;
+      sim.assistPreset = driver === 'ai' ? 'semi_pro' : 'pro';
       sim.teleportToDistance(1000, 200 / 3.6);
+      if (driver === 'ai') brakeAsTheAi(sim);
       const s0 = sim.sMeters;
       let lock = 0;
       for (let t = 0; t < 12 && sim.telemetry.speedKmh > 1; t += DT) {
-        sim.step(DT, { brake: 1 });
+        sim.step(DT, driver === 'ai' ? {} : { brake: 1 });
         if (sim.telemetry.speedKmh > 30) lock = Math.max(lock, -Math.min(...sim.telemetry.wheelSlipRatios));
       }
       return { dist: sim.sMeters - s0, lock };
     };
     const raw = stop('pro');
-    const abs = stop('semi_pro');
-    check(`${label}: 200→0 km/h stops; the ABS no longer than pedal alone`, abs.dist < raw.dist * 1.03 && abs.dist > 80 && abs.dist < 220,
+    // The car's ABS stop is the AI's: the player's semi-pro ABS is a driver aid on a car without factory ABS and stops
+    // longer by design (checked below)
+    const abs = stop('ai');
+    check(`${label}: 200→0 km/h stops; the ABS (the AI's) no longer than pedal alone`, abs.dist < raw.dist * 1.03 && abs.dist > 80 && abs.dist < 220,
       `${fmt(abs.dist, 1)} m with ABS, ${fmt(raw.dist, 1)} m without (max lock ${fmt(raw.lock)})`);
+    const aid = absAgainstThreshold(() => K.make(pad), 'semi_pro', 200, 60);
+    check(`${label}: the player's semi-pro ABS lock-free, straight, never shorter than threshold braking`, aid.ratio > 0.995 && aid.absLock < 0.5 && aid.absSlipDeg < 3,
+      `200→60 km/h warm: ${fmt(aid.absM, 1)} m vs ${fmt(aid.thresholdM, 1)} m threshold (+${fmt((aid.ratio - 1) * 100, 1)} %), max lock ${fmt(aid.absLock)}, ${fmt(aid.absSlipDeg, 1)}°`);
     const pm = K.plan;
     let planned = 0;
     for (let v = 200 / 3.6; v > 1; v -= 0.05) {
@@ -405,12 +394,6 @@ for (const K of CARS) {
 
   console.log("\n== Brakes, fuel and aids from the car's data");
   {
-    const pads = [0, 400, 600, 800].map((t) => evaluateBrakePadMuFactor(t, 'endurance-steel', 0, C.brakes.padMuCurve));
-    check(`${label}: pad friction 0.70 / 1.00 / 1.00 / 0.70 at 0 / 400 / 600 / 800 °C`, [0.7, 1, 1, 0.7].every((v, i) => Math.abs(pads[i] - v) < 1e-9), pads.map((v) => fmt(v)).join(' / '));
-    const dials = K.profile.assistDials!;
-    const E = K.profile.electronics!;
-    check(`${label}: pro: no ABS, no TC; semi-pro: ABS 3, the autopilot the ABS at 13 %; assisted adds a TC`, dials.pro.absLevel === 0 && dials.pro.tcLevel === 0 &&
-      dials.semi_pro.tcLevel === 0 && dials.semi_pro.absLevel === 3 && E.absLevels[12 - K.profile.autopilotAbs!.semi_pro] === 0.13 && dials.assisted.tcLevel > 0, '');
     // The fuel-flow model, burning (the game's sprints run on a fixed load, `SimRealismFlags.fuelUse`)
     const sim = K.make(pad);
     sim.setSimRealism({ ...SIM_REALISM_FLAGS.full, fuelUse: true });

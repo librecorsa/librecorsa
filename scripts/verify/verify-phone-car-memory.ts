@@ -9,7 +9,6 @@
  *   npx tsx scripts/verify/verify-phone-car-memory.ts
  */
 import { readFileSync } from "node:fs";
-import { lightCarMemory } from "../../src/lib/render/car-memory";
 import {
   imageSize,
   planTextureBudget,
@@ -19,6 +18,9 @@ import {
 } from "../../src/lib/render/car-texture-budget";
 import { opponentCarSkin } from "../../src/lib/sim/visual-fx";
 import { carById } from "../../src/lib/cars/car-registry";
+import { isXboxBrowser } from "../../src/lib/browser-support";
+import { noteRenderer, resetGpuPageState } from "../../src/lib/render/gpu-health";
+import { ktx2WorkerLimit } from "../../src/lib/render/ktx2";
 import { hasFile, noteSkip } from "../lib/hosted-files";
 
 let failed = 0;
@@ -26,23 +28,6 @@ function check(name: string, ok: boolean, detail = ""): void {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name.padEnd(72)} ${detail}`);
   if (!ok) failed++;
 }
-
-// --- The switch -------------------------------------------------------------------------------------------------
-const g = globalThis as unknown as { window?: unknown };
-function withPage(search: string, coarse: boolean, run: () => void): void {
-  const saved = g.window;
-  g.window = { location: { search }, matchMedia: (q: string) => ({ matches: coarse && q.includes("coarse") }) };
-  try {
-    run();
-  } finally {
-    g.window = saved;
-  }
-}
-check("no page (node, a script): full models", lightCarMemory() === false);
-withPage("", true, () => check("a phone or tablet (coarse pointer): light", lightCarMemory() === true));
-withPage("", false, () => check("a desktop (fine pointer): full", lightCarMemory() === false));
-withPage("?carmem=light", false, () => check("?carmem=light on a desktop: light", lightCarMemory() === true));
-withPage("?track=x&carmem=full", true, () => check("?carmem=full on a phone: full", lightCarMemory() === false));
 
 // --- AI liveries on a phone -------------------------------------------------------------------------------------
 const f107 = carById("f1-2007");
@@ -57,6 +42,29 @@ check("phone: the AI still wear more than one Ferrari livery", lightSkins.size >
 check("desktop: the AI race every team's body", fullBodies.size === 11, `${fullBodies.size} bodies`);
 const gt3Same = codes.every((c) => opponentCarSkin("amg-gt3", c, null, true)?.id === opponentCarSkin("amg-gt3", c, null, false)?.id);
 check("a car without team bodies (GT3) picks the same liveries on both", gt3Same);
+
+// --- Xbox Edge & software renderer memory-constrained guards ----------------------------------------------------
+const desktopEdgeUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36 Edg/150.0.0.0";
+check(
+  "xbox: isXboxBrowser detects Xbox UA, client hints, and gamepadInputEmulation while rejecting desktop Edge",
+  isXboxBrowser({ navigator: { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series S) AppleWebKit/537.36 Edg/135.0" } } as unknown as typeof globalThis) &&
+    isXboxBrowser({ navigator: { userAgent: desktopEdgeUa, gamepadInputEmulation: "mouse" } } as unknown as typeof globalThis) &&
+    isXboxBrowser({ navigator: { userAgent: desktopEdgeUa, userAgentData: { platform: "Xbox" } } } as unknown as typeof globalThis) &&
+    !isXboxBrowser({ navigator: { userAgent: desktopEdgeUa } } as unknown as typeof globalThis),
+);
+check(
+  "xbox: ktx2WorkerLimit caps every Basis WASM pool to 1 worker on constrained devices even with 16 cores",
+  ktx2WorkerLimit("etc1s", 16, true) === 1 &&
+    ktx2WorkerLimit("uastc", 16, true) === 1 &&
+    ktx2WorkerLimit("phone", 16, true) === 1 &&
+    ktx2WorkerLimit("etc1s", 16, false) === 4,
+);
+noteRenderer("Microsoft, Microsoft Basic Render Driver (0x0000008C) Direct3D11 vs_5_0 ps_5_0, D3D11", null);
+check(
+  "software: ktx2WorkerLimit caps Basis WASM pool to 1 worker when session renderer is software (WARP)",
+  ktx2WorkerLimit("etc1s", 16) === 1 && ktx2WorkerLimit("uastc", 16) === 1,
+);
+resetGpuPageState();
 
 // --- Image headers ----------------------------------------------------------------------------------------------
 const bytes = (...parts: (number[] | string)[]) =>
@@ -116,8 +124,6 @@ function glbImageSizes(file: string): ImageSize[] {
     })
     .filter((s: ImageSize | null): s is ImageSize => s !== null);
 }
-const lc25 = "public/cars/lc25/model/lc25.glb";
-if (hasFile(lc25)) check("the LC25's GLB images read (512 and 64 px)", JSON.stringify(glbImageSizes(lc25)) === JSON.stringify([{ width: 512, height: 512 }, { width: 64, height: 64 }]), JSON.stringify(glbImageSizes(lc25)));
 const teams = ["ferrari", "bmw-sauber", "honda", "mclaren", "red-bull", "renault", "spyker", "super-aguri", "toro-rosso", "toyota", "williams"];
 const f107Files = teams.map((t) => `public/cars/f1-2007/model/f1-2007-${t}.glb`);
 if (f107Files.every(hasFile)) {

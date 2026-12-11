@@ -33,7 +33,10 @@ export const WAKE_LIFE_S = 2.2;
 /** A wheel lays a new segment every this many metres it runs through a puddle, or this many seconds' running at speed */
 const WAKE_SPACING_M = 3;
 const WAKE_SPACING_S = 0.12;
-/** A segment longer than this (a wheel that left the water and came back) starts afresh */
+/**
+ * A segment longer than this (a wheel that left the water and came back) starts afresh; at speed, half as long again
+ * as the spacing (from 75 m/s the spacing alone is 9 m, and a frame's run past it took every segment over)
+ */
 const WAKE_MAX_SEGMENT_M = 9;
 
 /**
@@ -88,9 +91,10 @@ export class PuddleWakes {
     }
     const prev = this.last.get(id);
     const len = prev ? Math.hypot(x - prev.x, z - prev.z) : 0;
-    if (prev && len < Math.max(WAKE_SPACING_M, speedMs * WAKE_SPACING_S)) return;
+    const spacing = Math.max(WAKE_SPACING_M, speedMs * WAKE_SPACING_S);
+    if (prev && len < spacing) return;
     const dir = wakeUniforms.uWakeDirs.value[this.next];
-    if (prev && len <= WAKE_MAX_SEGMENT_M) dir.set((x - prev.x) / len, (z - prev.z) / len, len, speedMs);
+    if (prev && len <= Math.max(WAKE_MAX_SEGMENT_M, 1.5 * spacing)) dir.set((x - prev.x) / len, (z - prev.z) / len, len, speedMs);
     else dir.set(0, 1, 0, speedMs);
     if (prev) {
       prev.x = x;

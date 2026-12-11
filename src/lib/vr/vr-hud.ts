@@ -4,6 +4,7 @@ import type { SpeedUnit } from "@/lib/settings/interface-settings";
 import { SPEED_LABEL, speedIn } from "@/lib/settings/units";
 import type { CarTelemetry } from "@/types/f1";
 
+import { raceClockLabel } from "@/lib/sim/race-length";
 /**
  * The HUD in the headset. The page's HUD is HTML and a headset shows none of it. Sims and the WebXR cockpit games
  * looked at keep the HUD in the car rather than on the head, and few things on it, so it is three small plates bolted
@@ -77,6 +78,8 @@ export const gearLabel = (gear: number): string => (gear < 0 ? "R" : gear === 0 
 function lapLabel(t: CarTelemetry, pointToPoint: boolean): string {
   const race = t.race;
   const total = race?.totalLaps;
+  // A timed race: its time left, until the time is up and it has its lap count (race-length.ts)
+  if (race && race.timeLeftS !== undefined && total === undefined) return raceClockLabel(race.timeLeftS);
   if (race && total) return tx("game.vr.lapOf", { lap: Math.max(1, Math.min(race.lap, total)), total });
   if (!race && t.outLap) return tx("game.vr.outLap");
   const lap = Math.max(1, race ? race.lap : t.lapCount);

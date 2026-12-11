@@ -35,6 +35,8 @@ export interface ControlInputs {
   clutch?: number; // Optional manual clutch [0..1]
   /** False when the active input device has no clutch bound; forces auto-clutch fallback so manual clutch cannot soft-lock */
   clutchBound?: boolean;
+  /** Handbrake [0..1] on the rear wheels of a car that has one (`BrakesData.handbrakeTorqueNm`); a car without one ignores it */
+  handbrake?: number;
   manualOverride: boolean;
   /** One-frame press: use the Overtake earned in a race, or stop using it (a 2026 F1 car) */
   overtake?: boolean;
@@ -291,6 +293,8 @@ export interface PeerTelemetrySummary {
 }
 
 export interface RaceStandingEntry {
+  /** A multiplayer race: the car's peer id (a spectator follows it, a race director calls it) */
+  peerId?: string;
   driverCode: string;
   teamColorHex: string;
   isPlayer: boolean;
@@ -348,6 +352,8 @@ export type DnfReason =
 /** One line of the final classification */
 export interface RaceResultEntry {
   position: number;
+  /** The racer's id: a multiplayer peer id (results-export.ts ties its laps and race control calls to it) */
+  id?: string;
   driverCode: string;
   name: string;
   teamColorHex: string;
@@ -405,8 +411,12 @@ export interface RaceStatus {
   rollingFormation?: RollingFormationStatus;
   /** The qualifying classification the race lined up in (AI race with qualifying): code, player, best clean lap (ms) */
   qualifying?: { code: string; isPlayer: boolean; lapMs: number | null }[];
-  /** Race length (laps) */
+  /** Race length (laps). A timed race (`timeLimitS`): absent until its time is up, then its lap count */
   totalLaps?: number;
+  /** A race run for a time (s from lights out, race-length.ts); absent: a race over laps */
+  timeLimitS?: number;
+  /** A timed race's time left (s): the whole time before the lights, 0 once it is up (`totalLaps` says the laps then) */
+  timeLeftS?: number;
   /** Final classification once the player has finished */
   results?: RaceResultEntry[];
   /** True once the classification no longer changes */
@@ -429,6 +439,11 @@ export interface RaceStatus {
   splits?: RaceSplits;
   /** Race control's live messages, newest first (AI race) */
   raceControl?: RaceControlFeedMessage[];
+  /**
+   * AI race: every call race control made on the player so far, with the player's lap it happened on (a penalty's
+   * reason, or `contact_warning`): career scoring's clean laps and incidents. Absent while there are none
+   */
+  playerCalls?: { lap: number; reason: string }[];
   /** The player is coming up on a yellow flag */
   yellow?: boolean;
   /** … and it is a double yellow (a car stopped on the road, or more than one incident) */
@@ -441,6 +456,34 @@ export interface RaceStatus {
   lappedAhead?: string;
   /** Virtual Safety Car state when deployed or ending */
   vsc?: { phase: 'deployed' | 'ending'; deltaS: number; graceS: number; speedKmh: number };
+  /**
+   * A private room's race: the flag its race director showed over the whole race (race-flags.ts), as the player's car
+   * is under it. Absent under green (shown a few seconds after a green)
+   */
+  raceFlag?: {
+    kind: 'green' | 'fcy' | 'vsc' | 'red' | 'chequered';
+    /** Green is called: it comes in `greenInS` (s), the rules hold until then */
+    ending?: boolean;
+    greenInS?: number;
+    /** Full-course yellow or red flag: the speed limit (km/h) */
+    limitKmh?: number;
+    /** Early chequered flag: the race's laps now */
+    laps?: number;
+    /** Virtual safety car: the live delta (s; negative: too fast) */
+    deltaS?: number;
+    /** The speed to hold here (km/h) */
+    targetKmh?: number;
+    /** Time left before speeding counts (s) */
+    graceS?: number;
+    /** Too fast now */
+    speeding?: boolean;
+  };
+  /** A drive-through or stop-go the race director gave the player, still to serve (the first, and how many more) */
+  toServe?: { kind: 'drive_through' | 'stop_go'; seconds?: number; lapsLeft: number; more?: number };
+  /** Watching the race, not in it (a spectator, or a room's host running it from outside): no player in the field */
+  spectating?: boolean;
+  /** A multiplayer race: the race time now (s from lights out) */
+  raceTimeS?: number;
   /** A place the player owes back after passing under yellow: to whom, and the time left to give it back */
   giveBack?: { code: string; double: boolean; remainingS: number; progress: number };
   /** The player's car damage (absent: none, or damage off) */
@@ -509,6 +552,53 @@ export interface TyreSetup {
 
 /** The control a manual start's cue names as the clutch */
 export type StartClutchControl = { pad: number } | { key: string } | { name: string };
+
+/**
+ * The plank's probe points against the road over a window of physics time (`CarTelemetry.plankContact`). Points are
+ * in the rig frame (origin on the road under the CG, +X left, +Y up, +Z forward, pitching and rolling with the body):
+ * two (the plank's front and rear) or four (the skid block's corners: front-left, front-right, rear-left, rear-right).
+ * Per point arrays always hold four entries; those past `count` stay empty.
+ */
+export interface PlankContactTelemetry {
+  count: number;
+  /** x, y, z of each point (m), as last probed */
+  points: number[];
+  /** Half the skid's width (m), across which a contact at a point spreads */
+  halfWidthM: number;
+  /** The highest normal force the road put on each point (N) */
+  peakN: number[];
+  /** Friction work done sliding each point over the road (J: friction force × slide speed × time) */
+  workJ: number[];
+  /** Time each point was pressed into the road (s) */
+  contactS: number[];
+  /** The closest each point came to the road (m; negative: pressed into it). PLANK_FAR_M when no road was found */
+  minClearanceM: number[];
+  /** The physics time the window spans (s) */
+  spanS: number;
+  /**
+   * The plank itself, probed along its outline over the same window (a car whose config names one:
+   * `AeroData.plankOutline`). Read-only: geometry against the road and its texture, never a force
+   */
+  outline?: PlankOutlineTelemetry;
+}
+
+/**
+ * Points along the plank's outline against the road over a window (`PlankContactTelemetry.outline`): the plank's ends
+ * and edges and the skids round its holes, each probed once a physics step against the road with its texture. Points
+ * in the rig frame, as `PlankContactTelemetry.points`. Per point arrays always hold `PLANK_OUTLINE_MAX` entries; those
+ * past `count` stay empty.
+ */
+export interface PlankOutlineTelemetry {
+  count: number;
+  /** x, y, z of each point (m), as last probed */
+  points: number[];
+  /** 1 where the point is on a metal skid (they spark), 0 on the plank's own material (it wears, it does not spark) */
+  skid: number[];
+  /** The closest each point came to the road, its texture included (m; negative: below it). PLANK_FAR_M when no road */
+  minClearanceM: number[];
+  /** Time each point was at or below the road (s) */
+  contactS: number[];
+}
 
 export interface CarTelemetry {
   /** The last car-to-car contact this car took in a race: its closing speed (m/s), counted up per contact */
@@ -615,6 +705,12 @@ export interface CarTelemetry {
    */
   wheelKerbHit?: [number, number, number, number];
   kerbHitHz?: [number, number];
+  /**
+   * The plank (or the skid block's corners) against the road since it was last drained (plank-contact.ts): a window
+   * that adds up across steps and across the worker's sends, drained by its one reader, the floor sparks. From the
+   * physics, read-only
+   */
+  plankContact?: PlankContactTelemetry;
   wheelRideHeightsMm: [number, number, number, number]; // FL, FR, RL, RR dynamic ride height (mm)
   suspensionTravelMm: [number, number, number, number]; // FL, FR, RL, RR suspension compression (mm)
   suspensionVelocityMs: [number, number, number, number]; // FL, FR, RL, RR shock velocity (m/s, + = compressing), from the last physics step
@@ -938,8 +1034,8 @@ export type LiveTunerPatch = Partial<
 
 /**
  * Player car: the LC26 model (F1Physics2026), the 6-DOF f12026-car, or the Mercedes-AMG GT3, the Suzuki Liana, the
- * MTRacing 496R, the LC-LMDH, the Pagani Zonda C12R, the classic Nissans, the BMW M1 Procar, the VW Scirocco, the two
- * Chaparral 2Ds and the others on the same vehicle model
+ * MTRacing 496R, the LC-LMDH, the Pagani Zonda C12R, the Ligier JS P4, the classic Nissans, the BMW M1 Procar, the VW
+ * Scirocco, the two Chaparral 2Ds, the Mazda MX-5 NE GT4 and the others on the same vehicle model
  */
 export type VehicleModelId =
   | "lc26"
@@ -956,9 +1052,21 @@ export type VehicleModelId =
   | "chaparral-2d"
   | "chaparral-2d-67"
   | "porsche-934-rsr"
+  | "copa-montana"
   | "f1-2007"
+  | "cat04"
   | "bmw-m6-gt3"
+  | "mx5-gt4"
+  | "aston-vantage-gte"
+  | "porsche-911-rsr"
+  | "ferrari-488-gte"
+  | "nissan-gtr-gt1"
+  | "lc-gt3"
   | "zonda-c12r"
+  | "ligier-jsp4"
+  | "audi-r8-hit"
+  | "oreca-07"
+  | "vanwall-680"
   | "ka100";
 
 /** Typed as a Record over VehicleModelId so adding a car fails to compile until it is listed here */
@@ -977,9 +1085,21 @@ const VEHICLE_MODEL_ID_SET: Record<VehicleModelId, true> = {
   "chaparral-2d": true,
   "chaparral-2d-67": true,
   "porsche-934-rsr": true,
+  "copa-montana": true,
   "f1-2007": true,
+  cat04: true,
   "bmw-m6-gt3": true,
+  "mx5-gt4": true,
+  "aston-vantage-gte": true,
+  "porsche-911-rsr": true,
+  "ferrari-488-gte": true,
+  "nissan-gtr-gt1": true,
+  "lc-gt3": true,
   "zonda-c12r": true,
+  "ligier-jsp4": true,
+  "audi-r8-hit": true,
+  "oreca-07": true,
+  "vanwall-680": true,
   ka100: true,
 };
 
@@ -1062,6 +1182,12 @@ export interface F12026Channels {
   wallContactS: number;
   /** Last barrier impact: into-wall speed, when, and where on the car (m, + left / + forward) */
   wallImpact: { speedMs: number; atMs: number; localX?: number; localZ?: number } | null;
+  /**
+   * Hard barrier hits (an impact at or over `HARD_WALL_HIT_MS` into the wall, wall-hit.ts) since the car was last placed
+   * (a placement zeroes it, otherwise it only grows): the lap recorder keeps a lap with one off the online boards, from
+   * its rise between frames, however few of them it sees
+   */
+  wallHardHits: number;
 }
 
 export type TelemetryData = CarTelemetry;

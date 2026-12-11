@@ -3,6 +3,7 @@ import { rendererName } from "./gpu-health";
 import { installMrtGuard, watchEmptyOutputs } from "./mrt-guard";
 import { countContext, countDevice } from "./gpu-counters";
 import { compileIdle } from "./compile-queue";
+import { isStandaloneHeadset } from "../vr/headset";
 
 /**
  * The renderer a session asked for in the address:
@@ -27,7 +28,8 @@ export function rendererOverride(search: string = typeof window !== "undefined" 
 
 /**
  * The renderer a session starts on: the address's override when it names one; else WebGPU for the Ultra preset on a
- * desktop (phones and tablets never run Ultra) whose WebGPU hasn't failed recently (gpu-health.ts); else WebGL.
+ * desktop (phones, tablets and standalone VR headsets never run Ultra) whose WebGPU hasn't failed recently
+ * (gpu-health.ts); else WebGL.
  */
 export function rendererFor(
   quality: string,
@@ -257,8 +259,14 @@ interface BackendLike {
  */
 export async function prepareWebGPURenderer(
   request: Exclude<RendererRequest, "webgl">,
-  options: { reversedDepthBuffer: boolean; timeoutMs?: number; hdr?: boolean }
+  options: { reversedDepthBuffer: boolean; timeoutMs?: number; hdr?: boolean; allowStandaloneHeadset?: boolean }
 ): Promise<PreparedRenderer | null> {
+  // Standalone VR headsets (Meta Quest, Pico, Wolvic) stay on WebGL for WebXR eye buffers and phone-class GPU paths
+  // unless explicitly forced via `?renderer=webgpu` (developer override) or `allowStandaloneHeadset`.
+  if (request === "webgpu" && isStandaloneHeadset() && !options.allowStandaloneHeadset && rendererOverride() !== "webgpu") {
+    console.warn("[gpu] WebGPU skipped on standalone VR headset (WebXR requires WebGL): WebGL instead");
+    return null;
+  }
   if (request === "webgpu" && (typeof navigator === "undefined" || !("gpu" in navigator) || !navigator.gpu)) {
     console.warn("[gpu] WebGPU asked for, but this browser has none: WebGL instead");
     return null;

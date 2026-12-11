@@ -6,6 +6,11 @@
  *
  * Decided from the drawn frames' average interval, with a band between the two cadences: a frame rate at the edge
  * (45 fps) would otherwise flip between them, an uneven mirror that reads as a stutter of its own.
+ *
+ * Automatic quality's mirrors rung (adaptive-quality.ts `mirrors`, setHalfRate) holds them to every second drawn frame
+ * at any frame rate: a 30-40 fps machine whose frames the CPU holds spends 4-10 ms of each on the HUD mirror (it draws
+ * the scene again; measured 5 Dec 2026), so the every-frame cadence there is the slow frames' own cost. 15-20 Hz in
+ * the mirror for it.
  */
 
 /** Average drawn-frame interval (ms) above which the mirrors render every frame: under about 42.5 fps */

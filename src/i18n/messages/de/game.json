@@ -177,7 +177,8 @@
       "notFaster": "Nicht schneller als deine beste Runde",
       "refused": "Die Online-Bestenliste hat diese Runde abgelehnt",
       "trialLimits": "Diese Runde hat die Streckenlimits verletzt",
-      "trialWall": "Diese Runde wurde wegen Mauerkontakt gestrichen",
+      "trialWall": "Diese Runde wurde wegen Bandenberührung gestrichen",
+      "wallHit": "Diese Runde hatte einen harten Mauerkontakt und bleibt außerhalb der Online-Bestenlisten",
       "trialAutopilot": "Der Autopilot ist einen Teil dieser Runde gefahren"
     }
   },
@@ -276,12 +277,18 @@
     "f1": "Formel",
     "f1Detail": "Einsitzer · DRS / aktive Aero",
     "gt3Detail": "Geschlossene Räder · ABS / TC",
+    "hypercar": "Hypercar",
+    "hypercarDetail": "Topklasse der Langstrecke · hoher Abtrieb · TC",
     "proto": "Prototypen",
     "protoDetail": "Geschlossene Räder · hoher Abtrieb · TC",
+    "stock": "Stock Car",
+    "stockDetail": "Gitterrohrrahmen · V8 · Slicks",
     "classic": "Klassische GT & Tourenwagen",
     "classicDetail": "Sportprototypen, Group 4, Group A und JGTC · 1966–1998",
     "road": "Straßenautos",
-    "roadDetail": "Straßenzulassung · Straßenreifen"
+    "roadDetail": "Straßenzulassung · Straßenreifen",
+    "fs": "Formula Student",
+    "fsDetail": "Von Studierenden gebaute Monoposti · Motorradmotoren"
   },
   "circuitQuality": {
     "originalBadge": "ORIGINAL",
@@ -344,6 +351,7 @@
     "throttleHalf": "Halbgas (halten)",
     "brakeHalf": "Halbe Bremse (halten)",
     "clutch": "Kupplung (halten)",
+    "handbrake": "Handbremse (halten)",
     "replay": "Sofort-Replay",
     "mfdPage": "Nächste MFD-Seite",
     "mfd": "MFD öffnen / schließen",
@@ -354,6 +362,8 @@
     "headlightFlash": "Lichthupe (halten)",
     "pitLimiter": "Boxenlimiter",
     "tearOff": "Visier-Abreißfolie",
+    "extraA": "Zusatzschalter A",
+    "extraB": "Zusatzschalter B",
     "driveMode": "Nächster Fahrmodus (Hybrid / Elektro)",
     "mpsPresetCycle": "Nächste MPS-Voreinstellung (Live-Abstimmung)",
     "mpsPreset1": "MPS-Voreinstellung 1 (Quali)",
@@ -365,6 +375,7 @@
     "shiftUp": "Hochschalten",
     "shiftDown": "Runterschalten",
     "neutral": "Leerlauf",
+    "handbrake": "Handbremse (halten)",
     "boost": "Boost",
     "overtake": "Überholen",
     "aero": "Aktive Aero X / Z",
@@ -387,6 +398,8 @@
     "headlightFlash": "Lichthupe (halten)",
     "pitLimiter": "Boxenlimiter",
     "tearOff": "Visier-Abreißfolie",
+    "extraA": "Zusatzschalter A",
+    "extraB": "Zusatzschalter B",
     "driveMode": "Nächster Fahrmodus (Hybrid / Elektro)",
     "mpsPresetCycle": "Nächste MPS-Voreinstellung (Live-Abstimmung)",
     "mpsPreset1": "MPS-Voreinstellung 1 (Quali)",
@@ -573,7 +586,19 @@
     "engineMapRace": "2 · Rennen",
     "engineMapSmooth": "3 · Sanft",
     "engineMapLean": "4 · Mager",
-    "engineMapSave": "5 · Sparen"
+    "engineMapSave": "5 · Sparen",
+    "frontCaster": "Nachlauf vorne",
+    "frontSplitter": "Frontsplitter",
+    "diffMidCorner": "Diff Kurvenmitte",
+    "diffPower": "Diff Zugstufe",
+    "diffCoast": "Diff Schub",
+    "finalDrive": "Achsübersetzung",
+    "rearSprocket": "Kettenrad hinten",
+    "turboBoost": "Ladedruck",
+    "awdCentreLock": "Allrad-Sperre",
+    "frontTorsionBar": "Drehstab vorne",
+    "frontTrackWidth": "Spurweite vorne",
+    "rearTrackWidth": "Spurweite hinten"
   },
   "setupGroups": {
     "fuel": "Kraftstoff",
@@ -599,7 +624,13 @@
     "dampersShort": "Dämpfer",
     "brakesShort": "Bremsen",
     "tyresShort": "Reifen",
-    "aeroShort": "Aero"
+    "aeroShort": "Aero",
+    "chassis": "Chassis",
+    "chassisShort": "Chassis",
+    "drivetrain": "Antrieb",
+    "drivetrainShort": "Antr.",
+    "brakesAero": "Bremsen & Aero",
+    "brakesAeroShort": "Brems."
   },
   "setupFx": {
     "frontWing": {
@@ -781,6 +812,50 @@
     "fuel": {
       "more": "Längerer Stint, schwerer und langsamer",
       "less": "Leichter und schneller, kürzerer Stint"
+    },
+    "casterFront": {
+      "more": "Stärkere Rückstellung, mehr Lenksturz und Jacking",
+      "less": "Leichtere Lenkung, ruhigerer Einlenkpunkt"
+    },
+    "diffMid": {
+      "more": "Stabiler in der Kurvenmitte, weniger Rotation",
+      "less": "Dreht am Scheitelpunkt agiler ein"
+    },
+    "diffPower": {
+      "more": "Stärkere Sperre unter Last, kann schieben oder ausbrechen",
+      "less": "Sanfterer Ausgang, Innenrad kann durchdrehen"
+    },
+    "diffCoast": {
+      "more": "Stabil beim Bremsen und Lupfen, lenkt träger ein",
+      "less": "Lenkt spitzer ein, nervöseres Heck"
+    },
+    "finalDrive": {
+      "more": "Kürzer übersetzt: schnellerer Antritt, weniger Spitze",
+      "less": "Länger übersetzt: höhere Spitze, trägerer Antritt"
+    },
+    "rearSprocket": {
+      "more": "Mehr Zähne: besserer Kurvenausgang, früher im Begrenzer",
+      "less": "Weniger Zähne: höhere Spitze, weniger Durchzug"
+    },
+    "turboBoost": {
+      "more": "Mehr Ladedruck und Leistung, spitzerer Turbo-Schub",
+      "less": "Weniger Ladedruck, ruhigere Leistungsabgabe"
+    },
+    "awdCentreLock": {
+      "more": "Mehr Moment auf die Vorderachse unter Last, zieht gerade",
+      "less": "Heckbetonter Antrieb, dreht am Ausgang freier"
+    },
+    "frontTorsionBar": {
+      "more": "Steiferer Rahmen: schnelleres Innenrad-Anheben, direkter",
+      "less": "Mehr Rahmenflex, ruhiger bei viel Grip"
+    },
+    "frontTrackWidth": {
+      "more": "Breiter vorne: stärkeres Jacking und Einlenk-Grip",
+      "less": "Schmaler vorne: sanfteres, ruhigeres Einlenken"
+    },
+    "rearTrackWidth": {
+      "more": "Breiter hinten: entlastet Innenrad, mehr Rotation",
+      "less": "Schmaler hinten: mehr Heckgrip und Traktion"
     }
   },
   "padFeel": {
@@ -821,13 +896,12 @@
     "secondsGained": "{seconds} s gewonnen",
     "lapDeleted": "Runde gestrichen",
     "wallDeleted": "Wandkontakt · Runde gestrichen",
-    "rodeWallBeforeLine": "Vor der Linie an der Wand entlanggefahren",
+    "touchedBarrierBeforeLine": "Vor der Linie die Bande berührt",
     "limitsDeleted": "Streckenlimits · Runde gestrichen",
     "offBeforeLine": "Vor der Linie neben der Strecke",
     "nextLapToo": "Nächste Runde auch",
     "offTrack": "Neben der Strecke",
     "touchedBarrier": "Bande berührt",
-    "rodeWall": "An der Wand entlanggefahren",
     "positionHandedBack": "Position zurückgegeben",
     "advantageGivenBack": "Vorteil zurückgegeben",
     "noFurtherAction": "Keine weitere Maßnahme",
@@ -837,8 +911,8 @@
     "limitsGained": "Streckenlimits · {seconds} s gewonnen",
     "limitsCutMetres": "Streckenlimits · {metres} m abgekürzt",
     "limitsMajorCut": "Streckenlimits · große Abkürzung",
-    "why": "{reason, select, illegal_overtake {Illegales Überholen · Position nicht zurückgegeben} corner_cut {Kurve abgekürzt} not_lifted {Nicht gelupft} other {Zeit gewonnen}}",
-    "limitsWhy": "Streckenlimits · {reason, select, illegal_overtake {illegales Überholen · Position nicht zurückgegeben} corner_cut {Kurve abgekürzt} not_lifted {nicht gelupft} other {Zeit gewonnen}}",
+    "why": "{reason, select, illegal_overtake {Illegales Überholen · Position nicht zurückgegeben} corner_cut {Kurve abgekürzt} not_lifted {Nicht gelupft} wall_contact {Bande berührt · Runde gestrichen} other {Zeit gewonnen}}",
+    "limitsWhy": "Streckenlimits · {reason, select, illegal_overtake {illegales Überholen · Position nicht zurückgegeben} corner_cut {Kurve abgekürzt} not_lifted {nicht gelupft} wall_contact {Bande berührt} other {Zeit gewonnen}}",
     "warningCount": "Streckenlimits · Verwarnung {count}/{max}",
     "points": "{points} Pkt.",
     "strikes": "{count, plural, one {# Verstoß} other {# Verstöße}}",
@@ -872,6 +946,13 @@
     "reasonContact": "Wiederholter Kontakt",
     "ghosted": "Für {seconds} s als Ghost",
     "ghostedDetail": "Bis dahin fährst du durch andere Autos hindurch",
+    "ghostedForRace": "Für den Rest des Rennens als Ghost",
+    "ghostedRace": "In diesem Rennen als Ghost",
+    "probationDetail": "Die ersten {races} Online-Rennen eines neuen Fahrers laufen als Ghost",
+    "safetyGhostDetail": "Sicherheitswertung zu niedrig: saubere Rennen bringen sie zurück",
+    "openingLapGhost": "Runde 1: kein Kontakt",
+    "openingLapGhostDetail": "Bis Runde 2 fahren die Autos durcheinander hindurch",
+    "openingLapGhostDetailKm": "Auf den ersten {km} km fahren die Autos durcheinander hindurch",
     "disqualified": "Disqualifiziert",
     "carDisqualified": "{car} disqualifiziert",
     "reasonIncidentLimit": "Zu viele Kollisionen",
@@ -889,7 +970,49 @@
     "reasonWeaving": "Mehr als ein Richtungswechsel",
     "blueFlagWarning": "Blaue-Flagge-Verwarnung",
     "letThrough": "{car} durchlassen",
-    "reasonBlueFlag": "Blaue Flagge ignoriert"
+    "reasonBlueFlag": "Blaue Flagge ignoriert",
+    "reasonRaceDirector": "Entscheidung des Rennleiters",
+    "reasonFcy": "Zu schnell unter Full Course Yellow",
+    "reasonVsc": "Zu schnell unter dem virtuellen Safety Car",
+    "reasonRedFlag": "Zu schnell unter roter Flagge",
+    "reasonNeutralPass": "Überholen unter Full Course Yellow oder Safety Car",
+    "reasonUnserved": "Strafe nicht rechtzeitig angetreten",
+    "carWarning": "{car} · Verwarnung",
+    "yourDriveThrough": "Durchfahrtsstrafe",
+    "carDriveThrough": "{car} · Durchfahrtsstrafe",
+    "yourStopGo": "{seconds} s Stop-and-Go-Strafe",
+    "carStopGo": "{car} · {seconds} s Stop-and-Go",
+    "serveWithin": "Innerhalb von {laps} Runden in der Boxengasse antreten",
+    "penaltyServed": "Strafe angetreten",
+    "carPenaltyServed": "{car} · Strafe angetreten",
+    "penaltyRescinded": "Strafe zurückgenommen",
+    "carPenaltyRescinded": "{car} · Strafe zurückgenommen",
+    "directorMessage": "Rennleiter",
+    "directorMessageTo": "Rennleiter an {car}",
+    "carSentToPits": "{car} in die Box geschickt",
+    "rejoined": "Wieder im Rennen",
+    "rejoinedDetail": "Aus der Box, in Runde {lap}",
+    "noRejoin": "Dein Auto ist aus diesem Rennen",
+    "noRejoinDetail": "Du schaust stattdessen zu"
+  },
+  "raceFlags": {
+    "fcy": "Full Course Yellow",
+    "fcyDetail": "Auf {kmh} km/h verlangsamen · Überholverbot",
+    "vsc": "Virtuelles Safety Car",
+    "vscDetail": "Delta positiv halten · Überholverbot",
+    "red": "Rote Flagge",
+    "redDetail": "Rennen unterbrochen · langsamer werden und zurück in die Boxengasse",
+    "chequered": "Zielflagge",
+    "chequeredDetail": "Das Rennen endet nach Runde {laps}",
+    "green": "Grüne Flagge",
+    "fcyEnding": "Full Course Yellow endet",
+    "vscEnding": "Virtuelles Safety Car endet",
+    "redEnding": "Rennen wird fortgesetzt",
+    "greenIn": "Grün in {seconds} s",
+    "fcySpeeding": "Zu schnell unter Full Course Yellow",
+    "vscDelta": "Delta des virtuellen Safety Cars",
+    "redSpeeding": "Zu schnell unter roter Flagge",
+    "passNotGivenBack": "Platz nicht an {car} zurückgegeben"
   },
   "connection": {
     "raceClosed": "Das Rennen startet gleich. Du bist rechtzeitig für das nächste.",
@@ -928,7 +1051,11 @@
     "racesOff": "Geplante Rennen laufen gerade nicht.",
     "raceLost": "Verbindung zum Rennen verloren.",
     "ready": "Bereit. Tabs in diesem Browser finden sich selbst; andere Geräte treten mit einem Raumcode bei.",
-    "kickedByHost": "Der Host hat dich aus dem Raum entfernt."
+    "kickedByHost": "Der Host hat dich aus dem Raum entfernt.",
+    "passwordUnsupported": "Für Raumpasswörter wird die sichere Adresse (https) des Spiels benötigt. Öffne es dort oder spiele ohne Passwort.",
+    "passwordNeedsServer": "Für Raumpasswörter wird der Raumserver benötigt, der gerade nicht erreichbar ist. Versuche es später erneut oder spiele ohne Passwort.",
+    "roomPasswordNeeded": "Raum {code} hat ein Passwort. Gib es ein und drücke Beitreten.",
+    "roomPasswordWrong": "Das Passwort für Raum {code} ist falsch."
   },
   "downloads": {
     "windowsZipNote": "Entpacke es an einem Ort, an dem du schreiben darfst (nicht Program Files), und starte LibreCorsa.exe im Ordner LibreCorsa. Bis die Codesignierung über SignPath Foundation genehmigt ist, kann SmartScreen es anhalten: Klicke auf „Weitere Informationen“ und dann auf „Trotzdem ausführen“.",
@@ -982,6 +1109,7 @@
   },
   "simulator": {
     "formulaTeamCars": "Formel-Teamautos",
+    "unnamedModCar": "{car} (Mod-Auto)",
     "lapNoLongerSaved": "Diese Runde ist hier nicht mehr gespeichert",
     "nameNotChanged": "Der Name konnte nicht geändert werden",
     "madeUpNameTaken": "{taken} gehört schon einem anderen Fahrer, deshalb gehen deine Runden jetzt als {name} hoch. Du kannst den Namen jederzeit in den Einstellungen ändern.",
@@ -1043,6 +1171,8 @@
     "weakGpu": "Grafik für diese Grafikkarte auf Niedrig mit Automatischer Qualität gesetzt. Du kannst das in den Einstellungen ändern.",
     "loadFailedStaying": "Laden der Strecke fehlgeschlagen. {circuit} bleibt geladen.",
     "loadFailedDefault": "Laden der Strecke fehlgeschlagen. {circuit} geladen.",
+    "loadCrashedDefault": "{failed} konnte nicht fertig geladen werden. Stattdessen wurde {circuit} geöffnet.",
+    "loadCrashedLow": "Grafik auf Niedrig gesetzt, nachdem das letzte Laden unerwartet abgebrochen wurde.",
     "noCircuitsTitle": "Keine Strecken in dieser Kopie",
     "noCircuits": "Die Strecken des Spiels liegen auf librecorsa.org, und diese Kopie enthält sie nicht. Spiel stattdessen auf der Website.",
     "playOnSite": "Auf librecorsa.org spielen",

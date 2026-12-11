@@ -71,6 +71,7 @@ import { revLights, useFuelPerLap, useLapHistory, useSessionClock } from "./thir
 import palette from "./irdashies.module.css";
 import { usePitGap } from "../pit-clock";
 
+import { raceClockText } from "@/components/hud/race-clock";
 /** A short window (a landscape tablet or a small laptop window): the standings and the lap history show fewer rows */
 const SHORT_QUERY = "(max-height: 600px)";
 function subscribeShort(onChange: () => void) {
@@ -201,7 +202,8 @@ const Standings: React.FC<{ t: CarTelemetry; lengthM: number; gaps: "interval" |
     <section aria-label={w.standings} className="w-[244px] lg:w-[330px] rounded-md bg-(--tp-panel) p-1.5 text-(--tp-text)">
       <div className={BAR}>
         <span className="font-semibold text-(--tp-text)">{w.race}</span>
-        <span>{formatClock(clock)}</span>
+        {/* (a timed race: the time left) */}
+        <span>{raceClockText(race) ?? formatClock(clock)}</span>
         <span>{race.totalLaps ? w.lapShortOfTotal(race.lap, race.totalLaps) : w.lapShort(race.lap)}</span>
         <span>
           {race.position} / {race.standings.length}

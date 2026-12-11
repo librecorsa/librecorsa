@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useFormatter, useTranslations } from "use-intl/react";
 import {
   RACE_LENGTHS,
+  seriesAvailable,
   seriesById,
   seriesContent,
   type CareerContent,
@@ -14,17 +15,17 @@ import {
   MAX_ATTEMPTS,
   mulliganBonus,
   nextRound,
-  objectiveProgress,
   promotionPlaces,
-  raceMultiplierParts,
   seasonStandings,
   type CareerRun,
-  type RaceSettings,
+  type RaceSettingsPatch,
   type SeasonRecord,
   type SeasonScoreParts,
   type SeasonState,
 } from "@/lib/career/career-state";
-import type { CareerSummary } from "./career-screen-types";
+import type { CareerKeepRacing, CareerSummary } from "./career-screen-types";
+import { keepRacingTarget } from "./career-view";
+import { KeepRacingLinks } from "./KeepRacingLinks";
 import { useFocusNav, focusOnHover } from "@/components/menu/useFocusNav";
 import { Button, Card, MediaTile, Modal, Well, cx } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
@@ -34,402 +35,17 @@ import { CHOSEN_TILE, CURSOR_TILE, IDLE_TILE, MOTION } from "@/components/ui/sty
 import {
   CareerCircuitOutline,
   MultiplierBadge,
-  ObjectiveRow,
   RaceSettingsFields,
   SeriesCarThumb,
   StandingsTable,
   StatTile,
-  aiLevelLabel,
   carTitle,
-  damageLevelLabel,
   driverDisplay,
+  format_or,
   raceLengthLabel,
   seriesName,
   trackLabel,
 } from "./career-ui";
-
-// ---- Helpers for round & season snapshots
-
-/** Reconstructs a season snapshot up to `roundIndex` (inclusive) for objective & multiplier context. */
-function resolveSeasonContext(
-  summary: Extract<CareerSummary, { kind: "race" }>,
-  run: CareerRun | undefined,
-  seasonOverride?: SeasonState,
-): SeasonState | null {
-  if (seasonOverride && seasonOverride.seriesId === summary.seriesId) return seasonOverride;
-  if (run?.season && run.season.seriesId === summary.seriesId && run.season.started) {
-    return run.season;
-  }
-  // If the final round just ended the season, reconstruct from the latest archived record for that series
-  if (run) {
-    for (let i = run.history.length - 1; i >= 0; i--) {
-      const rec = run.history[i];
-      if (rec.seriesId === summary.seriesId && rec.archive) {
-        return {
-          seriesId: rec.seriesId,
-          attempt: rec.attempt,
-          started: true,
-          settings: {
-            length: "medium",
-            circuits: rec.archive.circuits,
-            mulligans: 0,
-            car: rec.car,
-          },
-          race: rec.archive.race,
-          grid: rec.archive.standings.filter((r) => r.who !== "me").map((r) => r.who),
-          rounds: rec.archive.rounds,
-          mulligansUsed: rec.mulligansUsed,
-          objectives: rec.archive.objectives.map((o) => ({ kind: o.kind, target: o.target })),
-          carried: [],
-        };
-      }
-    }
-  }
-  return null;
-}
-
-function seasonUpToRound(season: SeasonState, upToInclusive: number, totalRounds: number): SeasonState {
-  const len = Math.max(totalRounds, season.rounds.length);
-  const rounds = Array.from({ length: len }, (_, i) => (i <= upToInclusive ? (season.rounds[i] ?? null) : null));
-  return { ...season, rounds };
-}
-
-// ---- Race Summary Modal (live post-race debrief & read-only schedule round review)
-
-export const RaceSummaryModal: React.FC<{
-  summary: Extract<CareerSummary, { kind: "race" }>;
-  run: CareerRun | undefined;
-  playerName: string;
-  playerCode: string;
-  onContinue: () => void;
-  readOnly?: boolean;
-  seasonOverride?: SeasonState;
-}> = ({ summary, run, playerName, playerCode, onContinue, readOnly, seasonOverride }) => {
-  const tx = useTranslations("menu.career");
-  const format = useFormatter();
-  const series = seriesById(summary.seriesId);
-  const track = trackLabel(summary.result.trackId);
-  const { result, parts } = summary;
-  const rivals = run?.rivals ?? [];
-
-  const seasonCtx = useMemo(
-    () => resolveSeasonContext(summary, run, seasonOverride),
-    [summary, run, seasonOverride],
-  );
-
-  const currSeason = useMemo(
-    () => (seasonCtx ? seasonUpToRound(seasonCtx, summary.roundIndex, summary.rounds) : null),
-    [seasonCtx, summary.roundIndex, summary.rounds],
-  );
-  const prevSeason = useMemo(
-    () => (seasonCtx ? seasonUpToRound(seasonCtx, summary.roundIndex - 1, summary.rounds) : null),
-    [seasonCtx, summary.roundIndex, summary.rounds],
-  );
-
-  // Championship position and promotion gap after this round
-  const myAfterIdx = summary.after.findIndex((r) => r.who === "me");
-  const myAfterPlace = myAfterIdx >= 0 ? myAfterIdx + 1 : summary.after.length;
-  const myAfterRow = myAfterIdx >= 0 ? summary.after[myAfterIdx] : undefined;
-  const onPace = myAfterPlace <= summary.promotion;
-
-  let cutNote = "";
-  if (myAfterRow) {
-    if (onPace) {
-      const firstOut = summary.after[summary.promotion];
-      if (firstOut) {
-        const margin = myAfterRow.points - firstOut.points;
-        cutNote = margin > 0 ? tx("promotionSafeMargin", { points: margin }) : tx("promotionTied", { place: summary.promotion });
-      } else {
-        cutNote = tx("promotionOnPace");
-      }
-    } else {
-      const cutDriver = summary.after[summary.promotion - 1];
-      if (cutDriver) {
-        const deficit = cutDriver.points - myAfterRow.points;
-        cutNote = deficit > 0 ? tx("promotionPointsNeeded", { points: deficit, place: summary.promotion }) : tx("promotionTied", { place: summary.promotion });
-      } else {
-        cutNote = tx("promotionAtRisk");
-      }
-    }
-  }
-
-  // Round points per driver for Standings Battle
-  const roundPoints = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const line of result.lines) map.set(line.who, line.points);
-    return map;
-  }, [result.lines]);
-
-  // Race podium (P1-P3) plus the player if they finished outside P3
-  const sortedLines = useMemo(
-    () => [...result.lines].sort((a, b) => a.position - b.position),
-    [result.lines],
-  );
-  const podiumLines = sortedLines.slice(0, 3);
-  const playerOutsidePodium =
-    podiumLines.every((l) => l.who !== "me") ? sortedLines.find((l) => l.who === "me") : undefined;
-
-  const multParts = seasonCtx ? raceMultiplierParts(seasonCtx.race) : null;
-
-  const breakdownRows: { label: string; value: number }[] = [
-    { label: tx("scoreFinish"), value: parts.finish },
-    { label: tx("scoreGrid"), value: parts.grid },
-    { label: tx("scoreLed"), value: parts.led },
-    { label: tx("scoreCompleted"), value: parts.completed },
-    { label: tx("scoreClean"), value: parts.clean },
-    { label: tx("scorePodium"), value: parts.podium },
-  ];
-
-  return (
-    <Modal
-      open
-      onClose={onContinue}
-      size="lg"
-      title={track.name}
-      subtitle={
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="info" size="sm">
-            {tx("roundOf", { round: summary.roundIndex + 1, total: summary.rounds })}
-          </Badge>
-          {series ? <span className="lc-hint">{seriesName(series, tx)}</span> : null}
-          {track.layout ? <span className="lc-hint">{track.layout}</span> : null}
-          {result.fastestLap ? (
-            <Badge tone="best" size="sm" icon="lapTimes">
-              {tx("raceSummaryFastestLap")}
-            </Badge>
-          ) : null}
-          {result.lapsLed > 0 ? (
-            <Badge tone="neutral" size="sm">
-              {tx("raceSummaryLapsLed", { count: result.lapsLed })}
-            </Badge>
-          ) : null}
-        </div>
-      }
-      footer={
-        <div className="flex items-center justify-end gap-3">
-          <Button variant="primary" size="md" onClick={onContinue} data-nav-default="">
-            {readOnly ? tx("close") : tx("continue")}
-          </Button>
-        </div>
-      }
-    >
-      {/* 4-tile KPI strip */}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-        <StatTile
-          label={tx("raceSummaryFinish")}
-          value={result.dnf ? tx("raceSummaryDnf") : `P${result.position}`}
-          sub={tx("raceSummaryStarted", { grid: result.grid })}
-        />
-        <StatTile
-          label={tx("raceSummaryChampionship")}
-          value={`P${myAfterPlace}`}
-          sub={cutNote || (onPace ? tx("promotionOnPace") : tx("promotionAtRisk"))}
-        />
-        <StatTile
-          label={tx("raceSummaryPoints")}
-          value={tx("schedulePoints", { points: result.points })}
-          sub={myAfterRow ? tx("raceSummarySeasonPoints", { points: format.number(myAfterRow.points) }) : undefined}
-        />
-        <StatTile
-          label={tx("scoreTotal")}
-          value={`+${format.number(parts.score)}`}
-          // The season's race scores so far: the career total only grows when a season ends
-          sub={currSeason ? tx("raceSummarySeasonTotal", { score: format.number(currSeason.rounds.reduce((a, r) => a + (r?.score ?? 0), 0)) }) : undefined}
-        />
-      </div>
-
-      {/* Race podium strip */}
-      {podiumLines.length > 0 ? (
-        <Well className="flex flex-col gap-2 px-3.5 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="lc-lbl">{tx("raceSummaryPodiumTitle")}</span>
-            {playerOutsidePodium ? (
-              <span className="lc-lbl">{tx("raceSummaryYourFinish")}</span>
-            ) : null}
-          </div>
-          <div
-            className={cx(
-              "grid grid-cols-1 gap-2",
-              playerOutsidePodium ? "sm:grid-cols-4" : "sm:grid-cols-3",
-            )}
-          >
-            {podiumLines.map((line) => {
-              const d = driverDisplay(rivals, line.who, playerName, playerCode);
-              return (
-                <div
-                  key={line.who}
-                  className={cx(
-                    "flex min-w-0 items-center justify-between gap-2 rounded-lc-nub border px-2.5 py-1.5",
-                    d.isPlayer
-                      ? "border-lc-volt/60 bg-lc-volt text-lc-void"
-                      : "border-lc-line bg-lc-carbon/90 text-lc-chalk",
-                  )}
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <PositionBadge
-                      position={line.position}
-                      player={d.isPlayer}
-                      size="sm"
-                      variant={d.isPlayer ? "solid" : undefined}
-                      className={d.isPlayer ? "bg-lc-void! text-lc-volt!" : undefined}
-                    />
-                    <span className="min-w-0 truncate text-[13px] font-semibold">{d.name}</span>
-                  </div>
-                  <span className={cx("lc-mono shrink-0 text-[12px] font-bold", d.isPlayer ? "text-lc-void" : "text-lc-fog")}>
-                    <bdi>+{line.points}</bdi>
-                  </span>
-                </div>
-              );
-            })}
-            {playerOutsidePodium ? (
-              <div className="flex min-w-0 items-center justify-between gap-2 rounded-lc-nub border border-lc-volt/60 bg-lc-volt px-2.5 py-1.5 text-lc-void">
-                <div className="flex min-w-0 items-center gap-2">
-                  {playerOutsidePodium.dnf ? (
-                    <Badge tone="bad" variant="solid" size="sm">
-                      {tx("raceSummaryDnf")}
-                    </Badge>
-                  ) : (
-                    <PositionBadge
-                      position={playerOutsidePodium.position}
-                      player
-                      size="sm"
-                      variant="solid"
-                      className="bg-lc-void! text-lc-volt!"
-                    />
-                  )}
-                  <span className="min-w-0 truncate text-[13px] font-semibold">{playerName}</span>
-                </div>
-                <span className="lc-mono shrink-0 text-[12px] font-bold">
-                  <bdi>+{playerOutsidePodium.points}</bdi>
-                </span>
-              </div>
-            ) : null}
-          </div>
-        </Well>
-      ) : null}
-
-      {/* Two balanced debrief columns */}
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-        {/* Left: Standings Battle + Itemised Race Score */}
-        <div className="flex min-w-0 flex-col gap-4">
-          <Card title={tx("standingsAfterTitle")}>
-            <StandingsTable
-              rows={summary.after}
-              before={summary.roundIndex > 0 ? summary.before : undefined}
-              roundPoints={roundPoints}
-              promotion={summary.promotion}
-              rivals={rivals}
-              playerName={playerName}
-              playerCode={playerCode}
-              compact
-              showWins={false}
-            />
-          </Card>
-
-          <Card title={tx("raceScoreTitle")}>
-            <div className="flex flex-col gap-1.5">
-              {breakdownRows.map((item) => (
-                <div key={item.label} className="flex items-center justify-between gap-2 py-0.5 text-[14px]">
-                  <span className="text-lc-fog">{item.label}</span>
-                  <span className="lc-data text-lc-chalk">{format.number(item.value)}</span>
-                </div>
-              ))}
-              <div className="my-1 border-t border-lc-line" />
-              <div className="flex items-center justify-between gap-2 text-[14px]">
-                <span className="text-lc-slate">{tx("scoreSubtotal", { mult: parts.mult })}</span>
-                <span className="lc-data text-lc-fog">
-                  <bdi>
-                    {format.number(parts.total)} × {parts.mult}
-                  </bdi>
-                </span>
-              </div>
-              {multParts && seasonCtx ? (
-                <span className="lc-hint">
-                  {tx("raceSummaryMultiplierBreakdown", {
-                    ai: aiLevelLabel(seasonCtx.race.aiLevel, tx),
-                    aiPts: multParts.ai,
-                    damage: damageLevelLabel(seasonCtx.race.damage, tx),
-                    damagePts: multParts.damage,
-                    length: raceLengthLabel(seasonCtx.race.raceLength, tx),
-                    lengthPts: multParts.length,
-                    total: multParts.total,
-                  })}
-                </span>
-              ) : null}
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <span className="lc-row-label">{tx("scoreTotal")}</span>
-                <span className="lc-data text-[18px] text-lc-volt">{format.number(parts.score)}</span>
-              </div>
-            </div>
-          </Card>
-        </div>
-
-        {/* Right: Promotion Fight + Bonus Objectives */}
-        <div className="flex min-w-0 flex-col gap-4">
-          <Card
-            title={tx("promotionTitle")}
-            action={
-              <Badge tone={onPace ? "good" : "warn"} size="sm" icon={onPace ? "success" : "warning"}>
-                {onPace ? tx("promotionOnPace") : tx("promotionAtRisk")}
-              </Badge>
-            }
-          >
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <PositionBadge position={myAfterPlace} player size="md" />
-                <div className="flex flex-col gap-0.5">
-                  <span className="lc-row-label">{tx("promotionTarget", { place: summary.promotion })}</span>
-                  {cutNote ? <span className="lc-hint">{cutNote}</span> : null}
-                </div>
-              </div>
-            </div>
-            {seasonCtx ? (
-              <div className="flex items-center justify-between gap-2 pt-2">
-                <span className="lc-hint">{tx("attemptBadge", { attempt: seasonCtx.attempt, max: MAX_ATTEMPTS })}</span>
-                <div className="flex items-center gap-1.5" aria-hidden>
-                  {Array.from({ length: MAX_ATTEMPTS }, (_, i) => {
-                    const n = i + 1;
-                    const used = n < seasonCtx.attempt;
-                    const current = n === seasonCtx.attempt;
-                    return (
-                      <span
-                        key={n}
-                        className={cx(
-                          "h-2 w-5 rounded-full border",
-                          used
-                            ? "border-lc-loss/60 bg-lc-loss"
-                            : current
-                              ? "border-lc-chalk bg-lc-chalk"
-                              : "border-lc-keyline bg-lc-titanium",
-                        )}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-            ) : null}
-          </Card>
-
-          {currSeason && currSeason.objectives.length > 0 ? (
-            <Card title={tx("objectivesTitle")} bodyClassName="flex flex-col gap-2">
-              {currSeason.objectives.map((obj) => {
-                const afterProg = objectiveProgress(obj, currSeason);
-                const beforeProg = prevSeason ? objectiveProgress(obj, prevSeason) : null;
-                const delta =
-                  beforeProg && !beforeProg.done && afterProg.done
-                    ? "done"
-                    : beforeProg && !beforeProg.failed && afterProg.failed
-                      ? "failed"
-                      : null;
-                return <ObjectiveRow key={obj.kind} objective={obj} season={currSeason} delta={delta} />;
-              })}
-            </Card>
-          ) : null}
-        </div>
-      </div>
-    </Modal>
-  );
-};
 
 // ---- Season Summary Modal (live season end & archived History season drill-down)
 
@@ -445,6 +61,10 @@ const SeasonDebriefModal: React.FC<{
   playerCode: string;
   seasonNumber?: number;
   isArchive?: boolean;
+  /** Where a promotion led (the series' names): the choices it opened, or the series raced next */
+  promotedTo?: readonly CareerSeries[];
+  content?: CareerContent;
+  onKeepRacing?: (target: CareerKeepRacing) => void;
   onContinue: () => void;
 }> = ({
   record,
@@ -456,6 +76,9 @@ const SeasonDebriefModal: React.FC<{
   playerCode,
   seasonNumber,
   isArchive,
+  promotedTo,
+  content,
+  onKeepRacing,
   onContinue,
 }) => {
   const tx = useTranslations("menu.career");
@@ -487,12 +110,13 @@ const SeasonDebriefModal: React.FC<{
       });
     }
     if (outcome === "promoted") {
-      const nextTier = (series?.tier ?? 0) + 2;
-      return tx("seasonHeroPromoted", {
-        place: record.position,
-        series: seriesLabel,
-        tier: nextTier,
-      });
+      return promotedTo?.length
+        ? tx("seasonHeroPromotedTo", {
+            place: record.position,
+            series: seriesLabel,
+            next: format_or(promotedTo.map((s) => seriesName(s, tx)), tx),
+          })
+        : tx("seasonHeroPromotedPlain", { place: record.position, series: seriesLabel });
     }
     if (outcome === "over") {
       return tx("seasonHeroOver", {
@@ -538,6 +162,9 @@ const SeasonDebriefModal: React.FC<{
 
   const promoCut = series && archive ? promotionPlaces(series, archive.race.gridSize) : (series?.promoteTop ?? 3);
 
+  const keepRacing =
+    run && content && onKeepRacing ? keepRacingTarget(run, content, record) : null;
+
   return (
     <Modal
       open
@@ -554,12 +181,19 @@ const SeasonDebriefModal: React.FC<{
               {tx("seasonNumber", { season: seasonNumber })}
             </Badge>
           ) : null}
-          <span className="lc-hint">{tx("attemptBadge", { attempt: record.attempt, max: MAX_ATTEMPTS })}</span>
           <span className="lc-hint">{carTitle(record.car)}</span>
         </div>
       }
       footer={
-        <div className="flex items-center justify-end gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {keepRacing ? (
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <span className="lc-hint">{tx("keepRacingTitle")}</span>
+              <KeepRacingLinks target={keepRacing} onKeepRacing={onKeepRacing} bare />
+            </span>
+          ) : (
+            <span />
+          )}
           <Button variant="primary" size="md" onClick={onContinue} data-nav-default="">
             {isArchive ? tx("close") : tx("continue")}
           </Button>
@@ -572,21 +206,38 @@ const SeasonDebriefModal: React.FC<{
           <div className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-lc-nub border border-lc-line bg-lc-carbon p-1.5 sm:w-40">
             <SeriesCarThumb carId={record.car} />
           </div>
-          <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex min-w-0 flex-col gap-2">
             <p className="lc-body m-0 text-lc-chalk">{heroLine}</p>
-            <span className="lc-hint">
-              {tx("roundsCount", { count: record.rounds })} · {tx("historyMulligans", { count: record.mulligansUsed })}
-            </span>
+            {promotedDrivers.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="lc-hint me-1">{tx("promotedAlongsideTitle")}</span>
+                {promotedDrivers.map((d) => (
+                  <span
+                    key={d.who}
+                    title={d.number !== null ? `#${d.number} ${d.code}` : d.code}
+                    className="inline-flex items-center gap-1.5 rounded-lc-row border border-lc-line bg-lc-carbon px-2 py-0.5 text-[12px] font-semibold text-lc-fog"
+                  >
+                    <span
+                      aria-hidden
+                      className="h-3 w-1 shrink-0 rounded-full bg-lc-slate"
+                      style={d.color ? { backgroundColor: d.color } : undefined}
+                    />
+                    {d.rank !== null ? <span className="lc-mono text-[11px] text-lc-slate">P{d.rank}</span> : null}
+                    {d.name}
+                  </span>
+                ))}
+              </div>
+            ) : null}
           </div>
         </div>
         <div className="flex shrink-0 flex-col items-start gap-0.5 sm:items-end">
-          <span className="lc-lbl">{tx("seasonScoreTotal")}</span>
-          <span className="lc-data text-[26px] leading-none text-lc-volt">{format.number(record.score)}</span>
+          <span className="lc-hint">{tx("seasonScoreTotal")}</span>
+          <span className="lc-data text-[26px] leading-none text-lc-chalk">{format.number(record.score)}</span>
         </div>
       </Well>
 
       {/* Compact KPI row */}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-3 gap-2.5 lg:grid-cols-6">
         <StatTile label={tx("colPos")} value={`P${record.position}`} />
         <StatTile label={tx("colPoints")} value={format.number(record.points)} />
         <StatTile label={tx("statWins")} value={record.wins} />
@@ -599,11 +250,11 @@ const SeasonDebriefModal: React.FC<{
       {archive && archive.rounds.length > 0 ? (
         <Card title={tx("seasonRacesTitle")}>
           <div className="flex flex-col gap-1">
-            <div className="grid grid-cols-[3.5rem_minmax(0,1fr)_5.5rem_3rem_4.25rem] items-center gap-2 px-2.5 pb-1 text-lc-slate phone:grid-cols-[3.25rem_minmax(0,1fr)_4.5rem_2.75rem_3.75rem]">
+            <div className="grid grid-cols-[3.5rem_minmax(0,1fr)_5.5rem_3rem_4.25rem] items-center gap-2 px-2.5 pb-1 text-lc-slate phone:grid-cols-[2.25rem_minmax(0,1fr)_4.75rem_3.75rem]">
               <span className="lc-lbl">{tx("seasonColRound")}</span>
               <span className="lc-lbl">{tx("seasonColCircuit")}</span>
-              <span className="lc-lbl text-center">{tx("seasonColGridFinish")}</span>
-              <span className="lc-lbl text-end">{tx("colPoints")}</span>
+              <span className="lc-lbl text-center whitespace-nowrap">{tx("seasonColGridFinish")}</span>
+              <span className="lc-lbl text-end phone:hidden">{tx("colPoints")}</span>
               <span className="lc-lbl text-end">{tx("seasonColScore")}</span>
             </div>
             {archive.circuits.map((trackId, idx) => {
@@ -613,7 +264,7 @@ const SeasonDebriefModal: React.FC<{
                 <div
                   key={`${trackId}-${idx}`}
                   className={cx(
-                    "grid grid-cols-[3.5rem_minmax(0,1fr)_5.5rem_3rem_4.25rem] items-center gap-2 rounded-lc-row px-2.5 py-1.5 phone:grid-cols-[3.25rem_minmax(0,1fr)_4.5rem_2.75rem_3.75rem]",
+                    "grid grid-cols-[3.5rem_minmax(0,1fr)_5.5rem_3rem_4.25rem] items-center gap-2 rounded-lc-row px-2.5 py-1.5 phone:grid-cols-[2.25rem_minmax(0,1fr)_4.75rem_3.75rem]",
                     idx % 2 === 0 ? "bg-lc-well/80" : "bg-transparent",
                   )}
                 >
@@ -638,7 +289,7 @@ const SeasonDebriefModal: React.FC<{
                       <span className="lc-mono text-[12px] text-lc-slate">{tx("unranked")}</span>
                     )}
                   </div>
-                  <span className="lc-data text-end text-[13px] text-lc-fog">
+                  <span className="lc-data text-end text-[13px] text-lc-fog phone:hidden">
                     {r ? <bdi>+{r.points}</bdi> : tx("unranked")}
                   </span>
                   <span className="lc-data text-end text-[13px] text-lc-chalk">
@@ -651,12 +302,26 @@ const SeasonDebriefModal: React.FC<{
         </Card>
       ) : null}
 
-      {/* Objectives + Score breakdown */}
+      {/* Final standings | objectives + score breakdown */}
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+        {archive && archive.standings.length > 0 ? (
+          <Card title={tx("seasonFinalStandingsTitle")}>
+            <StandingsTable
+              rows={archive.standings}
+              promotion={promoCut}
+              rivals={rivals}
+              playerName={playerName}
+              playerCode={playerCode}
+              compact
+              showWins
+            />
+          </Card>
+        ) : null}
+
         <div className="flex min-w-0 flex-col gap-4">
           <Card title={tx("seasonObjectivesTitle")}>
             {archive && archive.objectives.length > 0 ? (
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-1.5">
                 {archive.objectives.map((obj) => (
                   <Well key={obj.kind} className="flex items-center justify-between gap-2 px-3 py-2">
                     <span className={cx("min-w-0 text-[13px] font-medium", obj.done ? "text-lc-chalk" : "text-lc-slate")}>
@@ -685,45 +350,16 @@ const SeasonDebriefModal: React.FC<{
             )}
           </Card>
 
-          {promotedDrivers.length > 0 ? (
-            <Card title={tx("promotedAlongsideTitle")} description={tx("promotedAlongsideDesc")}>
-              <div className="flex flex-col gap-1.5">
-                {promotedDrivers.map((d) => (
-                  <Well key={d.who} className="flex items-center justify-between gap-2.5 px-3 py-2">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span
-                        aria-hidden
-                        className="h-4 w-1 shrink-0 rounded-full bg-lc-slate"
-                        style={d.color ? { backgroundColor: d.color } : undefined}
-                      />
-                      {d.rank !== null ? <PositionBadge position={d.rank} size="sm" /> : null}
-                      <span className="min-w-0 truncate text-[14px] font-semibold text-lc-chalk">{d.name}</span>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {d.number !== null ? (
-                        <span className="lc-mono text-[12px] text-lc-slate">#{d.number}</span>
-                      ) : null}
-                      <span className="lc-mono text-[12px] font-bold text-lc-fog">{d.code}</span>
-                    </div>
-                  </Well>
-                ))}
-              </div>
-            </Card>
-          ) : null}
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-4">
           {parts ? (
             <Card title={tx("seasonScoreTitle")}>
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-1">
                 {scoreLines.map((line) => (
-                  <div key={line.label} className="flex items-center justify-between gap-2 py-0.5 text-[14px]">
+                  <div key={line.label} className="flex items-center justify-between gap-2 py-0.5 text-[13px]">
                     <span className="text-lc-fog">{line.label}</span>
                     <span className="lc-data text-lc-chalk">{format.number(line.value)}</span>
                   </div>
                 ))}
-                <div className="my-1 border-t border-lc-line" />
-                <div className="flex items-center justify-between gap-2 text-[14px]">
+                <div className="flex items-center justify-between gap-2 border-t border-lc-line pt-1.5 text-[13px]">
                   <span className="text-lc-slate">{tx("seasonScoreMult")}</span>
                   <span className="lc-data text-lc-fog">
                     <bdi>× {parts.mult}</bdi>
@@ -731,35 +367,13 @@ const SeasonDebriefModal: React.FC<{
                 </div>
                 <div className="flex items-center justify-between gap-2 pt-1">
                   <span className="lc-row-label">{tx("seasonScoreTotal")}</span>
-                  <span className="lc-data text-[20px] text-lc-volt">{format.number(parts.score)}</span>
+                  <span className="lc-data text-[20px] text-lc-chalk">{format.number(parts.score)}</span>
                 </div>
               </div>
             </Card>
-          ) : (
-            <Card title={tx("seasonScoreTitle")}>
-              <div className="flex items-center justify-between gap-2">
-                <span className="lc-row-label">{tx("seasonScoreTotal")}</span>
-                <span className="lc-data text-[20px] text-lc-volt">{format.number(record.score)}</span>
-              </div>
-            </Card>
-          )}
+          ) : null}
         </div>
       </div>
-
-      {/* Final standings (when archived) */}
-      {archive && archive.standings.length > 0 ? (
-        <Card title={tx("seasonFinalStandingsTitle")}>
-          <StandingsTable
-            rows={archive.standings}
-            promotion={promoCut}
-            rivals={rivals}
-            playerName={playerName}
-            playerCode={playerCode}
-            compact
-            showWins
-          />
-        </Card>
-      ) : null}
     </Modal>
   );
 };
@@ -767,10 +381,12 @@ const SeasonDebriefModal: React.FC<{
 export const SeasonSummaryModal: React.FC<{
   summary: Extract<CareerSummary, { kind: "season" }>;
   run: CareerRun | undefined;
+  content?: CareerContent;
   playerName: string;
   playerCode: string;
   onContinue: () => void;
-}> = ({ summary, run, playerName, playerCode, onContinue }) => (
+  onKeepRacing?: (target: CareerKeepRacing) => void;
+}> = ({ summary, run, content, playerName, playerCode, onContinue, onKeepRacing }) => (
   <SeasonDebriefModal
     record={summary.end.record}
     outcome={summary.end.outcome}
@@ -779,6 +395,9 @@ export const SeasonSummaryModal: React.FC<{
     run={run}
     playerName={playerName}
     playerCode={playerCode}
+    promotedTo={(run?.choices ?? []).map((id) => seriesById(id)).filter((x): x is CareerSeries => Boolean(x))}
+    content={content}
+    onKeepRacing={onKeepRacing}
     onContinue={onContinue}
   />
 );
@@ -792,6 +411,9 @@ export const SeasonArchiveModal: React.FC<{
   onClose: () => void;
 }> = ({ record, seasonNumber, run, playerName, playerCode, onClose }) => {
   const series = seriesById(record.seriesId);
+  // The series raced next (the season after this one), or the one under way
+  const nextId = run.history[seasonNumber]?.seriesId ?? (seasonNumber === run.history.length ? run.season?.seriesId : undefined);
+  const next = record.promoted && nextId ? seriesById(nextId) : undefined;
   const outcome: SeasonOutcomeKind = record.promoted
     ? series?.final
       ? "complete"
@@ -811,6 +433,7 @@ export const SeasonArchiveModal: React.FC<{
       playerCode={playerCode}
       seasonNumber={seasonNumber}
       isArchive
+      promotedTo={next ? [next] : undefined}
       onContinue={onClose}
     />
   );
@@ -850,37 +473,44 @@ export const StartSeasonConfirmModal: React.FC<{
     >
       <p className="lc-body m-0">{tx("startSeasonLocksTitle")}</p>
 
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        <Well className="flex items-center gap-3 p-3 sm:col-span-2">
-          <div className="relative aspect-video w-24 shrink-0 overflow-hidden rounded-lc-nub bg-lc-carbon p-1">
-            <SeriesCarThumb carId={season.settings.car} />
-          </div>
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="lc-lbl">{tx("car")}</span>
-            <span className="lc-row-label truncate">{carTitle(season.settings.car)}</span>
-          </div>
-        </Well>
-
-        <Well className="flex min-w-0 flex-col gap-1 px-3 py-2.5 sm:col-span-2">
-          <span className="lc-lbl">{tx("statRounds")}</span>
-          <span className="lc-data text-[18px] leading-tight text-lc-chalk">
-            {tx("roundsCount", { count: season.settings.circuits.length })}
-          </span>
-          <span className="lc-hint">
-            {season.settings.circuits.map((id) => trackLabel(id).name).join(", ")}
-          </span>
-        </Well>
-        <StatTile
-          label={tx("statPromotion")}
-          value={tx("topN", { place: promo })}
-          sub={tx("carsCount", { count: season.race.gridSize })}
-        />
-        <StatTile
-          label={tx("mulligans")}
-          value={season.settings.mulligans}
-          sub={bonus > 0 ? tx("mulliganBonusBadge", { bonus: format.number(bonus) }) : tx("mulliganBonusNone")}
-        />
+      <div className="flex items-center gap-3">
+        <div className="relative aspect-video w-24 shrink-0 overflow-hidden rounded-lc-nub border border-lc-line bg-lc-well p-1">
+          <SeriesCarThumb carId={season.settings.car} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="lc-hint">{tx("car")}</span>
+          <span className="lc-row-label truncate">{carTitle(season.settings.car)}</span>
+        </div>
       </div>
+
+      <dl className="m-0 flex flex-col divide-y divide-lc-line border-y border-lc-line">
+        <div className="flex flex-col gap-0.5 py-2.5">
+          <div className="flex items-baseline justify-between gap-4">
+            <dt className="lc-field-label">{tx("statRounds")}</dt>
+            <dd className="lc-data m-0 text-[15px] text-lc-chalk">
+              {tx("roundsCount", { count: season.settings.circuits.length })}
+            </dd>
+          </div>
+          <dd className="lc-hint m-0">
+            {season.settings.circuits.map((id) => trackLabel(id).name).join(", ")}
+          </dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-4 py-2.5">
+          <dt className="lc-field-label">{tx("statPromotion")}</dt>
+          <dd className="lc-data m-0 text-[15px] text-lc-chalk">
+            {tx("topN", { place: promo })} · <span className="lc-hint font-normal">{tx("carsCount", { count: season.race.gridSize })}</span>
+          </dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-4 py-2.5">
+          <dt className="lc-field-label">{tx("mulligans")}</dt>
+          <dd className="lc-data m-0 text-[15px] text-lc-chalk">
+            {season.settings.mulligans} ·{" "}
+            <span className="lc-hint font-normal">
+              {bonus > 0 ? tx("mulliganBonusBadge", { bonus: format.number(bonus) }) : tx("mulliganBonusNone")}
+            </span>
+          </dd>
+        </div>
+      </dl>
 
       <p className="lc-hint m-0">{tx("startSeasonNote")}</p>
     </Modal>
@@ -924,31 +554,27 @@ export const ObjectivesRevealModal: React.FC<{
     >
       <p className="lc-body m-0">{tx("objectivesRevealDesc")}</p>
 
-      <Well className="flex items-center justify-between gap-3 border-lc-gain/40 px-4 py-3">
-        <div className="flex items-center gap-2.5">
-          <Icon name="race" size="md" className="text-lc-gain" />
-          <div className="flex flex-col gap-0.5">
-            <span className="lc-lbl">{tx("statPromotion")}</span>
-            <span className="lc-row-label">{tx("promotionTarget", { place: promo })}</span>
+      <ul className="m-0 flex list-none flex-col divide-y divide-lc-line border-y border-lc-line p-0">
+        <li className="flex items-center justify-between gap-3 py-3">
+          <div className="flex items-center gap-2.5">
+            <Icon name="race" size="md" className="text-lc-gain" />
+            <div className="flex flex-col gap-0.5">
+              <span className="lc-hint">{tx("statPromotion")}</span>
+              <span className="lc-row-label">{tx("promotionTarget", { place: promo })}</span>
+            </div>
           </div>
-        </div>
-        <Badge tone="good" size="md">
-          {tx("topN", { place: promo })}
-        </Badge>
-      </Well>
-
-      <div className="flex flex-col gap-2">
+        </li>
         {season.objectives.map((obj) => (
-          <Well key={obj.kind} className="flex items-center justify-between gap-3 px-4 py-3">
+          <li key={obj.kind} className="flex items-center justify-between gap-3 py-3">
             <span className="text-[14px] font-medium text-lc-chalk">
               {tx(`objective.${obj.kind}`, { target: obj.target })}
             </span>
-            <Badge tone="info" size="sm">
+            <span className="lc-data shrink-0 text-[13px] text-lc-info">
               {tx("objectivesRevealBonus", { points: format.number(2000) })}
-            </Badge>
-          </Well>
+            </span>
+          </li>
         ))}
-      </div>
+      </ul>
     </Modal>
   );
 };
@@ -986,12 +612,14 @@ export const SwitchSeriesModal: React.FC<{
           const sc = seriesContent(series, content);
           const carId = sc.cars[0] ?? series.cars[0];
           const isCurrent = series.id === currentSeriesId;
+          const available = seriesAvailable(series, content);
           const leadTrackId = sc.calendar[0] ?? series.calendar[0];
           return (
             <MediaTile
               key={series.id}
               chosen={isCurrent}
-              navDefault={!isCurrent}
+              disabled={!available && !isCurrent}
+              navDefault={!isCurrent && available}
               media={
                 <span className="relative block size-full">
                   <SeriesCarThumb carId={carId} />
@@ -1016,6 +644,10 @@ export const SwitchSeriesModal: React.FC<{
                   <Badge tone="info" variant="solid" size="sm">
                     {tx("ladderCurrent")}
                   </Badge>
+                ) : !available ? (
+                  <Badge tone="neutral" variant="solid" size="sm" icon="time">
+                    {tx("notInThisVersion")}
+                  </Badge>
                 ) : (
                   <Badge tone="neutral" variant="solid" size="sm">
                     {tx("ladderOpen")}
@@ -1023,6 +655,7 @@ export const SwitchSeriesModal: React.FC<{
                 )
               }
               onSelect={() => {
+                if (!available) return;
                 if (!isCurrent) onSelect(series.id);
                 onClose();
               }}
@@ -1242,11 +875,11 @@ export const CircuitPickerModal: React.FC<{
 export const RaceSettingsModal: React.FC<{
   open: boolean;
   series: CareerSeries;
-  race: RaceSettings;
+  season: SeasonState;
   warnQualifyingOff?: boolean;
-  onChange: (patch: Partial<RaceSettings>) => void;
+  onChange: (patch: RaceSettingsPatch) => void;
   onClose: () => void;
-}> = ({ open, series, race, warnQualifyingOff, onChange, onClose }) => {
+}> = ({ open, series, season, warnQualifyingOff, onChange, onClose }) => {
   const tx = useTranslations("menu.career");
   return (
     <Modal
@@ -1254,7 +887,7 @@ export const RaceSettingsModal: React.FC<{
       onClose={onClose}
       size="md"
       title={tx("raceSettingsModalTitle")}
-      headerAction={<MultiplierBadge race={race} />}
+      headerAction={<MultiplierBadge season={season} series={series} />}
       footer={
         <div className="flex justify-end">
           <Button variant="primary" size="md" onClick={onClose} data-nav-default="">
@@ -1265,7 +898,7 @@ export const RaceSettingsModal: React.FC<{
     >
       <RaceSettingsFields
         series={series}
-        race={race}
+        season={season}
         started
         warnQualifyingOff={warnQualifyingOff}
         onChange={onChange}
@@ -1350,8 +983,19 @@ export const SeriesDetailContent: React.FC<{
     .filter((s): s is CareerSeries => Boolean(s))
     .map((s) => seriesName(s, tx));
 
+  const unavailable = !seriesAvailable(series, content);
+
   return (
     <div className="flex min-w-0 flex-col gap-3.5">
+      {unavailable ? (
+        <Well role="note" className="flex items-start gap-2.5 px-3.5 py-3">
+          <Icon name="time" size="sm" className="mt-0.5 shrink-0 text-lc-slate" />
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-[14px] font-semibold text-lc-chalk">{tx("notInThisVersion")}</span>
+            <span className="lc-hint">{tx("seriesUnavailableBody")}</span>
+          </span>
+        </Well>
+      ) : null}
       {/* Live season status when inspecting current series */}
       {liveSeason && liveStats ? (
         <Card
@@ -1475,8 +1119,9 @@ export const SeriesDetailContent: React.FC<{
       </div>
 
       <Card title={tx("seriesDetailCars")}>
-        <div className={cx("grid grid-cols-1 gap-2.5", !compact && series.cars.length > 1 ? "sm:grid-cols-2" : undefined)}>
-          {series.cars.map((carId) => (
+        {resolved.cars.length === 0 ? <p className="lc-hint m-0">{tx("unavailableSeries")}</p> : null}
+        <div className={cx("grid grid-cols-1 gap-2.5", !compact && resolved.cars.length > 1 ? "sm:grid-cols-2" : undefined)}>
+          {resolved.cars.map((carId) => (
             <Well key={carId} className="flex items-center gap-3 p-2.5">
               <div className="relative aspect-video w-24 shrink-0 overflow-hidden rounded-lc-nub bg-lc-carbon">
                 <SeriesCarThumb carId={carId} />

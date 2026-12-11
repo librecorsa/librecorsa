@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { CarTelemetry, PlayerDamageStatus, RaceStandingEntry } from "@/types/f1";
 import type { CarClassCode } from "@/components/ui/badges/class-colors";
-import { CLASSIC_CAR_IDS, HUD_CAUTION, HUD_LOSS, PROTO_CAR_IDS, ROAD_CAR_IDS, lapMark, tyreHeatColor, type LapMark } from "../hud-format";
+import { HUD_CAUTION, HUD_LOSS, hudClassCode, lapMark, tyreHeatColor, type LapMark } from "../hud-format";
 import { sessionBestLapMs } from "../third-party-data";
 import { finalLapState } from "@/lib/broadcast/final-lap";
 
@@ -221,12 +221,7 @@ export function useErsState(t: CarTelemetry, holdMs = 220): ErsState {
 
 /** The player's car class, as the class tags name it */
 export function carClassCode(t: Pick<CarTelemetry, "f12026">): CarClassCode {
-  const id = t.f12026?.carId ?? "";
-  if (id === "amg-gt3" || id.includes("gt3")) return "gt3";
-  if (ROAD_CAR_IDS.has(id)) return "road";
-  if (PROTO_CAR_IDS.has(id)) return "proto";
-  if (CLASSIC_CAR_IDS.has(id)) return "classic";
-  return "openWheel";
+  return hudClassCode(t.f12026?.carId);
 }
 
 /** Who holds the race's fastest lap, and the time; null before anyone has one */

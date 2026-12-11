@@ -15,6 +15,9 @@
   "input": {
     "drivenWith": "Conducida con: {input, select, keyboard {teclado} controller {gamepad} wheel {volante} other {pantalla táctil}}"
   },
+  "flags": {
+    "damage": "Conducida con daños del auto activados"
+  },
   "conditions": {
     "full": "Total",
     "fullTitle": "Realismo total: modelo completo de desgaste, agarre térmico y lluvia",
@@ -53,7 +56,9 @@
     "filtersOn": "Filtros · {count} en uso",
     "noAssists": "Sin ayudas",
     "fullRealism": "Realismo total",
+    "realismBoard": "Clasificación de realismo",
     "wetLaps": "Vueltas en mojado",
+    "damageLaps": "Con daños",
     "fastestOnBoard": "Más rápido de esta clasificación",
     "loading": "Cargando tiempos en línea…",
     "loadFailed": "No se pudieron cargar los tiempos en línea.",

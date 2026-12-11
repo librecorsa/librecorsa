@@ -9,7 +9,6 @@
     "raceLap": "Vòng {lap}",
     "raceLapOfTotal": "Vòng {lap}/{total}",
     "raceLaps": "{laps} vòng",
-    "best": "Tốt nhất",
     "tyres": "Lốp",
     "tyre": "{corner}: {temp}, gai lốp còn {tread}%"
   },
@@ -139,7 +138,9 @@
   "raceVision": {
     "classField": "Đoàn đua",
     "classRoad": "Phố",
+    "classHypercar": "Hypercar",
     "classProto": "Proto",
+    "classStock": "Stock",
     "classClassic": "Cổ điển",
     "classFormula": "Công thức",
     "standings": "Bảng xếp hạng",

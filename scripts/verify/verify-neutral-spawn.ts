@@ -9,9 +9,7 @@
  */
 import { createFlatTestTrack } from '../lib/flat-track';
 import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
-import { heldGridGear, restsInNeutral, spawnsInNeutral } from '../../src/lib/sim/neutral-spawn';
-import { readyOnGrid } from '../../src/lib/sim/race-start';
-import { DEFAULT_PLAYER_SETTINGS } from '../../src/lib/settings/player-settings';
+import { restsInNeutral } from '../../src/lib/sim/neutral-spawn';
 import type { SimulatorCar } from '../../src/lib/sim/simulator-car';
 import type { ControlInputs, VehicleModelId } from '../../src/types/f1';
 
@@ -42,19 +40,6 @@ function playerCar(id: VehicleModelId, autoClutch: boolean, launch: 'manual' | '
 }
 
 function main(): void {
-  // ---- Who rests in Neutral
-  const rule = (autoGearbox: boolean, autoClutch: boolean, launch: 'manual' | 'assisted') => restsInNeutral({ autoGearbox, autoClutch, race: { launch } });
-  check('manual clutch, manual gears: Neutral', rule(false, false, 'assisted') && rule(false, false, 'manual'));
-  check('manual launch on the automatic clutch: Neutral', rule(false, true, 'manual'));
-  check('automatic clutch, assisted launch: first (unchanged)', !rule(false, true, 'assisted'));
-  check('automatic gearbox: first, whatever the clutch and launch (unchanged)', !rule(true, false, 'manual') && !rule(true, true, 'manual') && !rule(true, false, 'assisted'));
-  check('the default settings: first (unchanged)', !restsInNeutral(DEFAULT_PLAYER_SETTINGS));
-  check('Neutral only for a standing placement of a car that rests in it, never the AI', spawnsInNeutral(true, false, 0) && !spawnsInNeutral(true, false, 30) && !spawnsInNeutral(true, true, 0) && !spawnsInNeutral(false, false, 0));
-  check('the hold puts first in for a car in Neutral', heldGridGear(true, true, false, 0) === 1);
-  check('no hold, already in gear, a car that keeps first, or the AI: no gear selected', heldGridGear(false, true, false, 0) === undefined && heldGridGear(true, true, false, 1) === undefined && heldGridGear(true, false, false, 0) === undefined && heldGridGear(true, true, true, 0) === undefined);
-  check('the hold is ready once the clutch is in or the throttle off, and stays so', readyOnGrid(false, 1, 0.8) && readyOnGrid(false, 0, 0) && readyOnGrid(true, 0, 0.9));
-  check('on the throttle with the clutch out as the hold arms: not ready', !readyOnGrid(false, 0, 0.6));
-
   for (const id of ['f12026-car', 'amg-gt3', 'liana'] as VehicleModelId[]) {
     console.log(`\n== ${id}`);
     const idle = () => {

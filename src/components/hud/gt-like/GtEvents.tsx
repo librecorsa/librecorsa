@@ -196,23 +196,37 @@ const CarPicture: React.FC<{ id: CarId | null; title: string }> = React.memo(({ 
 });
 CarPicture.displayName = "CarPicture";
 
-export const GtOvertakeCard: React.FC<{ t: CarTelemetry; lapLengthM: number; carId?: CarId; w: GtWords }> = ({ t, lapLengthM, carId, w }) => {
+/**
+ * The overtake card up now, if any: the passes followed while `on` (the card switched on) in a race. Called by the
+ * layout itself, so it knows when the card is drawn (a crowded corner gives way to it); switched off or out of a race
+ * it starts over, as a card mounted afresh would
+ */
+export function useOvertakeCard(t: CarTelemetry, lapLengthM: number, on: boolean): OvertakeEvent | null {
   const detector = useRef<OvertakeDetector | null>(null);
   const queue = useRef<OvertakeQueue | null>(null);
   const seen = useRef<CarTelemetry | null>(null);
+  const race = t.race;
+  if (!on || !race) {
+    detector.current = null;
+    queue.current = null;
+    seen.current = null;
+    return null;
+  }
   detector.current ??= new OvertakeDetector();
   queue.current ??= new OvertakeQueue();
-  const race = t.race;
   const now = performance.now();
   // Once per telemetry frame (a second render of the same frame passes no new cars)
-  if (seen.current !== t && race) {
+  if (seen.current !== t) {
     seen.current = t;
     const racing = race.phase === "racing" && !race.rollingFormation;
     const passed = detector.current.update({ run: t.runId ?? 0, racing, standings: race.standings, lapLengthM });
     if (passed.length) queue.current.push(passed, now);
   }
-  const e: OvertakeEvent | null = race ? queue.current.current(now) : null;
-  if (!e) return null;
+  return queue.current.current(now);
+}
+
+/** The overtake card for the pass `e` (useOvertakeCard's) */
+export const GtOvertakeCard: React.FC<{ e: OvertakeEvent; carId?: CarId; w: GtWords }> = ({ e, carId, w }) => {
   const car = carFor(e.vehicle, carId);
   const driver = driverLabel({ isPlayer: false, name: e.name, driverCode: e.code });
   return (

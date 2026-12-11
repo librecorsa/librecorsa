@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { anyCarById, OPEN_CAR_IDS, type CarClassId, type CarId } from "@/lib/cars/car-registry";
+import { anyCarById, OPEN_CAR_IDS, OPEN_WHEEL_CLASSES, type CarClassId, type CarId } from "@/lib/cars/car-registry";
 import type { GraphicsQuality } from "@/lib/settings/player-settings";
 import { DETAIL_LAYER } from "@/lib/render/layers";
 import type { EffectsGpu, FxUniforms } from "@/lib/render/effects-gpu";
@@ -78,7 +78,18 @@ interface CabinProfile {
   roofFrontAheadOfEyeM: number;
 }
 
-const CABIN_CLASS_PROFILES: Readonly<Record<Exclude<CarClassId, "f1">, CabinProfile>> = {
+/** A closed prototype's cabin, the Hypercars' and the other prototypes' */
+const PROTOTYPE_CABIN: CabinProfile = {
+  defaultEye: [0.22, 0.82, -0.25],
+  halfWidthM: 0.68,
+  floorBelowEyeM: 0.72,
+  roofAboveEyeM: 0.28,
+  rearBehindEyeM: 0.76,
+  frontAheadOfEyeM: 0.88,
+  roofFrontAheadOfEyeM: 0.38,
+};
+
+const CABIN_CLASS_PROFILES: Readonly<Record<Exclude<CarClassId, "f1" | "fs">, CabinProfile>> = {
   gt3: {
     defaultEye: [0.4, 0.95, -0.58],
     halfWidthM: 0.78,
@@ -88,14 +99,18 @@ const CABIN_CLASS_PROFILES: Readonly<Record<Exclude<CarClassId, "f1">, CabinProf
     frontAheadOfEyeM: 0.96,
     roofFrontAheadOfEyeM: 0.48,
   },
-  proto: {
-    defaultEye: [0.22, 0.82, -0.25],
-    halfWidthM: 0.68,
-    floorBelowEyeM: 0.72,
-    roofAboveEyeM: 0.28,
-    rearBehindEyeM: 0.76,
-    frontAheadOfEyeM: 0.88,
-    roofFrontAheadOfEyeM: 0.38,
+  // The Hypercars were prototypes until their class was split off; both keep the one cabin
+  hypercar: PROTOTYPE_CABIN,
+  proto: PROTOTYPE_CABIN,
+  // A stock car's cabin: a road body's glasshouse over a seat set back and low [est]
+  stock: {
+    defaultEye: [0.36, 0.98, -0.52],
+    halfWidthM: 0.76,
+    floorBelowEyeM: 0.88,
+    roofAboveEyeM: 0.36,
+    rearBehindEyeM: 0.90,
+    frontAheadOfEyeM: 1.0,
+    roofFrontAheadOfEyeM: 0.50,
   },
   classic: {
     defaultEye: [0.35, 0.92, -0.48],
@@ -137,11 +152,11 @@ const CABIN_CAR_OVERRIDES: Partial<Record<CarId, Partial<CabinProfile>>> = {
   },
 };
 
-/** Whether a car has an enclosed cockpit (open-cockpit F1 single-seaters return false) */
+/** Whether a car has an enclosed cockpit (the open-wheel classes' single-seaters return false) */
 export function carHasClosedCockpit(carId: CarId): boolean {
   if (OPEN_CAR_IDS.has(carId)) return false;
   const cls = anyCarById(carId)?.classId;
-  return cls !== undefined ? cls !== "f1" : carId !== "lc26";
+  return cls !== undefined ? !OPEN_WHEEL_CLASSES.has(cls) : carId !== "lc26";
 }
 
 /**
@@ -154,7 +169,7 @@ export function cockpitRainVolumeFor(
 ): CockpitRainVolume | null {
   if (!carHasClosedCockpit(carId)) return null;
   const cls = anyCarById(carId)?.classId;
-  const base = CABIN_CLASS_PROFILES[cls && cls !== "f1" ? cls : "gt3"];
+  const base = CABIN_CLASS_PROFILES[cls && cls !== "f1" && cls !== "fs" ? cls : "gt3"];
   const ov = CABIN_CAR_OVERRIDES[carId];
   const p = ov ? { ...base, ...ov } : base;
 

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef } from "react";
 import { Icon } from "./icons/Icon";
-import { focusOnHover } from "@/components/menu/useFocusNav";
+import { focusOnHover } from "@/components/menu/focus-hover";
 import { useRowControl, type ControlA11yProps } from "./SettingRow";
 import { cx, MOTION } from "./styles";
 

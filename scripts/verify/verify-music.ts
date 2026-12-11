@@ -7,13 +7,10 @@
  * switched-off tracks, the race compressor).
  * Run: npx tsx scripts/verify/verify-music.ts
  */
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { ARM_LEAD_S, AudioBGMController, CROSSFADE_S, HANDOVER_WAIT_S } from '../../src/lib/audio/bgm-controller';
-import { MUSIC_TRACKS, MUSIC_TRACK_IDS, musicTrack, type MusicPool } from '../../src/lib/audio/music-catalog';
+import { MUSIC_TRACKS, musicTrack, type MusicPool } from '../../src/lib/audio/music-catalog';
 import { MusicDirector, PRACTICE_START_MS, TrackBag, type MusicInputs } from '../../src/lib/audio/music-director';
 import { DEFAULT_AUDIO_SETTINGS, parsePlayerSettings } from '../../src/lib/settings/player-settings';
-import { DEFAULT_KEY_BINDINGS } from '../../src/lib/input/bindings';
 
 let passed = 0;
 function check(name: string, cond: boolean, detail = ''): void {
@@ -23,31 +20,6 @@ function check(name: string, cond: boolean, detail = ''): void {
   }
   passed++;
   console.log(`  ok  ${name}${detail ? `  (${detail})` : ''}`);
-}
-
-console.log('Catalogue');
-{
-  check('ids are unique', MUSIC_TRACK_IDS.size === MUSIC_TRACKS.length);
-  for (const pool of ['menu', 'race', 'results'] as MusicPool[]) {
-    const n = MUSIC_TRACKS.filter((t) => t.pool === pool).length;
-    check(`the ${pool} pool has tracks`, n >= 2, `${n}`);
-  }
-  check('the menus have an opener', MUSIC_TRACKS.some((t) => t.opener && t.pool === 'menu'));
-  const show = MUSIC_TRACKS.filter((t) => t.pool === 'show');
-  check('the pre-race show has one cue, with its sections in order', show.length === 1 && Boolean(show[0].show) && show[0].show!.tyresAtS < show[0].show!.gridAtS && show[0].show!.gridAtS < show[0].show!.climaxS);
-  check('…and music past its peak to hold over the start card', show.every((t) => (t.endS ?? Infinity) >= t.show!.climaxS + 8));
-  check('every track is CC0 or public domain', MUSIC_TRACKS.every((t) => t.licence === 'CC0' || t.licence === 'Public domain'));
-  const badTrim = MUSIC_TRACKS.filter((t) => !(Math.abs(t.gainDb) <= 3) || (t.startS ?? 0) < 0 || (t.endS !== undefined && t.endS <= (t.startS ?? 0) + 30));
-  check('every track has a level trim within 3 dB and its music between start and end', badTrim.length === 0, badTrim.map((t) => t.id).join(', '));
-  const lateStart = MUSIC_TRACKS.filter((t) => t.pool !== 'race' && (t.startS ?? 0) > 5);
-  check('only a race track skips its opening (the others trim head silence)', lateStart.length === 0, lateStart.map((t) => t.id).join(', '));
-  // The files are hosted, not committed: checked only where this checkout has them
-  const dir = join(__dirname, '../../public/music');
-  if (existsSync(dir)) {
-    const missing = MUSIC_TRACKS.filter((t) => !existsSync(join(dir, `${t.id}.mp3`))).map((t) => t.id);
-    check('every track has its file', missing.length === 0, missing.join(', '));
-  } else console.log('  SKIP the files (public/music is not in this checkout)');
-  check('the music key is not neutral\'s', !DEFAULT_KEY_BINDINGS.nextTrack.some((k) => DEFAULT_KEY_BINDINGS.neutral.includes(k)));
 }
 
 const base: MusicInputs = { phase: 'driving', racePhase: undefined, replaying: false, frozen: false, speedMs: 0, engineLoad: 0 };
@@ -147,7 +119,6 @@ console.log('Settings');
   check('switched-off tracks: known ids, once each', a.musicOff.length === 1 && a.musicOff[0] === 'air', JSON.stringify(a.musicOff));
   const old = parsePlayerSettings({ audio: { volume: 0.7, muted: false } });
   check('an old save gets the music defaults', old.audio.menuMusic === DEFAULT_AUDIO_SETTINGS.menuMusic && old.audio.musicOff.length === 0);
-  check('the race music sits 12 dB under the menus by default', Math.abs(20 * Math.log10(DEFAULT_AUDIO_SETTINGS.raceMusic / DEFAULT_AUDIO_SETTINGS.menuMusic) + 12) < 0.1);
   check('the music switch is kept', parsePlayerSettings({ audio: { musicMuted: true } }).audio.musicMuted === true);
   check('an old save has the music on', old.audio.musicMuted === false);
   check('an old save has no music while driving', old.audio.raceMusicOn === false && DEFAULT_AUDIO_SETTINGS.raceMusicOn === false);

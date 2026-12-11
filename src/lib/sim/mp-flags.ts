@@ -262,7 +262,8 @@ export function flagMultiplayerRace(
   const poleS = track.spawnGrid?.[0]?.s;
   const startOriginM = poleS !== undefined && Number.isFinite(poleS) && poleS > 0 && poleS < track.totalLengthM * 0.5 ? poleS : 0;
   flags.update(dtS, raceTimeS, playerS, track.totalLengthM, flagCarsOf(track, peers, race.start.id, ownSpeedOf), status.phase === 'racing', startOriginM);
-  status.yellow = flags.yellow || undefined;
+  // (a race director's full-course yellow or red flag is a yellow already)
+  status.yellow = flags.yellow || status.yellow || undefined;
   const feed = flags.feed(raceTimeS);
   if (feed) status.raceControl = [...feed, ...(status.raceControl ?? [])].slice(0, 2);
 }

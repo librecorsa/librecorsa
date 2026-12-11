@@ -13,6 +13,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl/react";
 import type { VehicleModelId } from "@/types/f1";
+import type { SimRealism } from "@/lib/sim/sim-realism";
 import { boardChoiceOf, boardChoices, revisionOnBoard, type LeaderboardEntry } from "@/lib/sim/lap-types";
 import {
   ALL_CARS,
@@ -173,6 +174,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
   className = "",
 }) => {
   const tx = useTranslations("board.online");
+  const tc = useTranslations("board.conditions");
   /** "312 drivers" */
   const driversLine = (n: number) => tx("drivers", { count: n, drivers: formatCount(n) });
   /** "1,204 laps · 312 drivers" */
@@ -186,8 +188,13 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
   const [applyingKey, setApplyingKey] = useState<string | null>(null);
   const [profileDriver, setProfileDriver] = useState<string | null>(null);
   const [scopeChosen, setScope] = useState<Scope>("mine");
+  // Open boards default to Full realism; Casual and Standard have their own separate leaderboards
+  const [realism, setRealism] = useState<SimRealism>("full");
   useEffect(() => {
-    if (scopeOverride) setScope(scopeOverride.scope);
+    if (scopeOverride) {
+      setScope(scopeOverride.scope);
+      setRealism("full");
+    }
   }, [scopeOverride]);
   const scope: Scope = myCar ? scopeChosen : "all";
   // Without a car being driven, the car picked from the list (every car's board until one is)
@@ -229,8 +236,8 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
     first?.focus({ preventScroll: false, focusVisible: true } as FocusOptions);
   }, [filtersOpen]);
   const noAssists = !event && filterPrefs.noAssists;
-  const fullRealism = !event && filterPrefs.fullRealism;
   const wetOnly = !event && filterPrefs.wetOnly;
+  const damageOnly = !event && filterPrefs.damageOnly;
 
   // The board read: the caller's pick, else the one picked here, else the one laps go on now; a pick is held by its id
   // and found again on each circuit. A challenge week that ended with no laps on the current board but laps on an older
@@ -252,10 +259,10 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
   };
   /** The car's revision on that board */
   const physics = car === ALL_CARS ? 0 : revisionOnBoard(version, car);
-  const filtersOn = [noAssists, fullRealism, wetOnly].filter(Boolean).length;
+  const filtersOn = [noAssists, wetOnly, damageOnly].filter(Boolean).length;
 
-  // The board shown: another circuit, car, week, filter or board starts on its first page again
-  const base = `${circuit}|${car}|${physics}|${version}|${eventId}|${noAssists}|${fullRealism}|${wetOnly}`;
+  // The board shown: another circuit, car, week, realism board, filter or physics board starts on its first page again
+  const base = `${circuit}|${car}|${physics}|${version}|${eventId}|${event ? "" : realism}|${noAssists}|${wetOnly}|${damageOnly}`;
   const [paging, setPaging] = useState({ base, page: 1 });
   const page = paging.base === base ? paging.page : 1;
   const [reload, setReload] = useState(0);
@@ -270,9 +277,10 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
   useEffect(() => {
     let live = true;
     const filter: BoardFilter = {};
+    if (!event) filter.realism = realism;
     if (noAssists) filter.assists = "pro";
-    if (fullRealism) filter.realism = "full";
     if (wetOnly) filter.surface = "wet";
+    if (damageOnly) filter.damage = true;
     void fetchBoardPage(circuit, car, {
       filter,
       physics: car === ALL_CARS ? undefined : physics,
@@ -315,12 +323,12 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
    * The circuit's totals: its laps and its board's drivers, with no filter (read again when a lap went up). A
    * challenge week has no totals of its own: its line is the page's count of drivers.
    */
-  const totalsOf = event ? "" : `${circuit}|${car}|${physics}|${version}`;
+  const totalsOf = event ? "" : `${circuit}|${car}|${physics}|${version}|${realism}`;
   const [totals, setTotals] = useState<{ of: string; totals: CircuitTotals | null } | null>(null);
   useEffect(() => {
     if (!totalsOf) return;
     let live = true;
-    void fetchCircuitTotals(circuit, car, car === ALL_CARS ? undefined : physics, version)
+    void fetchCircuitTotals(circuit, car, car === ALL_CARS ? undefined : physics, version, realism)
       .catch(() => null)
       .then((t) => {
         if (live) setTotals((prev) => ({ of: totalsOf, totals: t ?? (prev?.of === totalsOf ? prev.totals : null) }));
@@ -363,7 +371,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
   });
 
   const clearFilters = () => {
-    updateFilterPref({ noAssists: false, fullRealism: false, wetOnly: false });
+    updateFilterPref({ noAssists: false, wetOnly: false, damageOnly: false });
   };
 
   const ghostsHere = Boolean(onRaceGhost) && circuit === ghostCircuit;
@@ -390,6 +398,9 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
       code: e.code,
       title: e.name,
       input: e.conditions?.input,
+      damage: e.conditions?.damage,
+      // A challenge's laps were all driven to its assists
+      assists: event ? undefined : e.conditions?.assists,
       badges: badgesFor(fetchedBadges, e.name),
       tag: tag ? (
         <Badge tone={{ color: tag.color }} size="sm" className="max-w-[9rem] truncate">
@@ -428,7 +439,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
     : car === ALL_CARS
       ? tx("allCars")
       : (myCar?.label ?? carPicker?.cars.find((c) => c.id === car)?.label ?? car);
-  const boardName = `${carName} · ${circuitName}${event ? ` · ${event.id}` : ""}${older ? ` · ${versionName}` : ""}`;
+  const boardName = `${carName} · ${circuitName}${event ? ` · ${event.id}` : realism !== "full" ? ` · ${tc(realism)}` : ""}${older ? ` · ${versionName}` : ""}`;
   const badgeContext: BadgeContext = car === ALL_CARS ? { scope: "all" } : { scope: "vehicle", vehicle: car };
   const pageBadges = rows.flatMap((r) => r.badges ?? []);
   const visiblePageBadges = filterBadgesForContext(pageBadges, badgeContext);
@@ -437,6 +448,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
     : !event
       ? (trackId, vehicle) => {
           onCircuitChange(trackId);
+          setRealism("full");
           if (carPicker) carPicker.onChange(vehicle);
           else if (myCar) setScope(vehicle === myCar.vehicle ? "mine" : "all");
         }
@@ -506,30 +518,42 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
         </div>
       </div>
 
-      {/* Filters button and badge key */}
+      {/* Realism leaderboard switcher (Full default · Standard · Casual), filters button and badge key */}
       {event && visiblePageBadges.length === 0 ? null : (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           {event ? null : (
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={
-                <Icon
-                  name="expand"
-                  className={`transition-transform duration-200 ease-lc motion-reduce:transition-none ${filtersOpen ? "rotate-180" : ""}`}
-                />
-              }
-              aria-expanded={filtersOpen}
-              aria-controls={filtersOpen ? filtersId : undefined}
-              className="-ms-2"
-              onClick={(e) => {
-                // A click from Enter or a pad's A has no pointer behind it (detail 0)
-                filtersMoveIn.current = !filtersOpen && e.detail === 0;
-                setFiltersOpen(!filtersOpen);
-              }}
-            >
-              {filtersOn ? tx("filtersOn", { count: String(filtersOn) }) : tx("filters")}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Segmented
+                aria-label={tx("realismBoard")}
+                size="sm"
+                value={realism}
+                onChange={(next) => setRealism(next as SimRealism)}
+                options={[
+                  { id: "full", label: tc("full") },
+                  { id: "standard", label: tc("standard") },
+                  { id: "casual", label: tc("casual") },
+                ]}
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={
+                  <Icon
+                    name="expand"
+                    className={`transition-transform duration-200 ease-lc motion-reduce:transition-none ${filtersOpen ? "rotate-180" : ""}`}
+                  />
+                }
+                aria-expanded={filtersOpen}
+                aria-controls={filtersOpen ? filtersId : undefined}
+                onClick={(e) => {
+                  // A click from Enter or a pad's A has no pointer behind it (detail 0)
+                  filtersMoveIn.current = !filtersOpen && e.detail === 0;
+                  setFiltersOpen(!filtersOpen);
+                }}
+              >
+                {filtersOn ? tx("filtersOn", { count: String(filtersOn) }) : tx("filters")}
+              </Button>
+            </div>
           )}
           <BadgeLegend badges={pageBadges} context={badgeContext} />
         </div>
@@ -539,11 +563,11 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
           <SettingRow label={tx("noAssists")}>
             <Toggle checked={noAssists} onChange={(v) => updateFilterPref({ noAssists: v })} />
           </SettingRow>
-          <SettingRow label={tx("fullRealism")}>
-            <Toggle checked={fullRealism} onChange={(v) => updateFilterPref({ fullRealism: v })} />
-          </SettingRow>
           <SettingRow label={tx("wetLaps")}>
             <Toggle checked={wetOnly} onChange={(v) => updateFilterPref({ wetOnly: v })} />
+          </SettingRow>
+          <SettingRow label={tx("damageLaps")}>
+            <Toggle checked={damageOnly} onChange={(v) => updateFilterPref({ damageOnly: v })} />
           </SettingRow>
         </div>
       ) : null}
@@ -606,6 +630,8 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
                     code: me.entry.code,
                     title: me.entry.name,
                     input: me.entry.conditions?.input,
+                    damage: me.entry.conditions?.damage,
+                    assists: event ? undefined : me.entry.conditions?.assists,
                     badges: badgesFor(fetchedBadges, me.entry.name),
                     detail: new Date(me.entry.recordedAt).toLocaleDateString(),
                     lapMs: me.entry.lapTimeMs,

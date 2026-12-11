@@ -71,6 +71,8 @@ export function touchOtherPlayers(
         guardOther.brake = p.brake;
         guardBlocked = guard.blocks(p.peerId, f.guardSelf, guardOther, p.hazard === true);
         guardRammed = guard.rammed(p.peerId);
+      } else if (race.clearHold && collisionsActiveWithPeer && !finished) {
+        guardBlocked = race.clearHold.blocks(p.peerId, f.guardSelf.x, f.guardSelf.z, p.position.x, p.position.z);
       }
       raceSnap = { sameRace, phase: frame.phase, collisionsActiveWithPeer, finished, guardBlocked, guardRammed };
     }

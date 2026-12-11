@@ -62,6 +62,7 @@ import { bestLapForCircuit } from "@/lib/sim/ghost-store";
 import { useBestLapSummaries } from "@/lib/sim/use-best-laps";
 import { TIME_OF_DAY_LABELS, WEATHER_LABELS } from "@/lib/sim/weather";
 import { LibreCorsaLogo } from "@/components/ui/LibreCorsaLogo";
+import { PoweredByLibreCorsa } from "@/components/ui/PoweredByLibreCorsa";
 import { AI_SKILL_DEFAULT, aiSkillLabel } from "@/lib/sim/ai-tuning";
 import { DOCS_URL, REPO_URL, SUBREDDIT_NAME, SUBREDDIT_URL, TAKEDOWN_URL } from "@/lib/site";
 import { HOSTED_CONTENT, carListed } from "@/lib/hosted-content";
@@ -134,6 +135,11 @@ let resumeAt: { panel: TitlePanel | null; focus: string; trackId: string; at: nu
 const peekResume = (trackId: string) =>
   resumeAt && resumeAt.trackId === trackId && Date.now() - resumeAt.at < 10 * 60_000 ? resumeAt : null;
 
+/** The career's keep racing link to an AI race on another circuit: the menu opens the race setup once that circuit loads */
+export function resumeTitleOnRace(trackId: string): void {
+  resumeAt = { panel: "race", focus: "race", trackId, at: Date.now() };
+}
+
 export interface TitleMenuProps extends PauseMenuProps {
   firstRun: boolean;
   onDrive: () => void;
@@ -141,6 +147,11 @@ export interface TitleMenuProps extends PauseMenuProps {
   onRaceAi: () => void;
   onControls: () => void;
   initialPanel?: TitlePanel | null;
+  /**
+   * A panel asked for while the menu is up (the career's keep racing links): the race setup, or the lap board on a
+   * circuit and car. A new `seq` opens it again
+   */
+  openRequest?: { panel: "race" | "leaderboard"; board?: { trackId: string; vehicle: VehicleModelId }; seq: number } | null;
   /** Active circuit id */
   trackId?: string;
   /** Switches circuit (reloads the scene); settles when the load fails or lands */
@@ -162,6 +173,9 @@ export interface TitleMenuProps extends PauseMenuProps {
   onShowroomCamera?: (state: ShowroomState | null) => void;
   /** The player turned, tilted or zoomed the showroom's camera */
   onShowroomNudge?: (yaw: number, pitch: number, zoom: number) => void;
+  /** The car's doors, bonnet and boot for the showroom's viewer (drive-session `carPanels` / `setCarPanels`) */
+  showroomPanels?: { readonly available: boolean; readonly open: boolean };
+  onShowroomPanels?: (open: boolean) => void;
   /**
    * The car rule of the room or scheduled race the player is in. A scheduled race's lobby is not passed as `lobby`
    * (it shows on the Races card, not as a room), so the car browser takes its rule from here
@@ -627,12 +641,110 @@ const Credits: React.FC = () => {
               {tx("dashBy", { name: "Ignacio Prieto" })}
             </CreditRow>
           ) : null}
+          {carListed("mx5-gt4") ? (
+            <CreditRow title="Mazda MX-5 NE GT4">
+              {tx("m6Work", { car: "Mazda MX-5 NE GT4", author: "iballobar13" })} (
+              {out("https://www.overtake.gg/members/iballobar13.1550202/")("OverTake")})
+              {SEP}
+              {tx("usedWithPermission")}
+            </CreditRow>
+          ) : null}
           {carListed("zonda-c12r") ? (
             <CreditRow title="Pagani Zonda C12R">
               {tx("m6Work", { car: "Pagani Zonda C12R", author: "Exzzeria" })} (
               {out("https://www.overtake.gg/members/e-x-z-z-e-r-i-a.5856289/")("OverTake")})
               {SEP}
               {tx("usedWithPermission")}
+            </CreditRow>
+          ) : null}
+          {carListed("copa-montana") ? (
+            <CreditRow title="Chevrolet Copa Montana">
+              {tx("m6Work", { car: "Chevrolet Copa Montana", author: "iballobar13" })} (
+              {out("https://www.overtake.gg/members/iballobar13.1550202/")("OverTake")})
+              {SEP}
+              {tx("usedWithPermission")}
+            </CreditRow>
+          ) : null}
+          {carListed("ligier-jsp4") ? (
+            <CreditRow title="Ligier JS P4">
+              {tx("m6Work", { car: "Ligier JS P4", author: "iballobar13" })} (
+              {out("https://www.overtake.gg/members/iballobar13.1550202/")("OverTake")})
+              {SEP}
+              {tx("usedWithPermission")}
+            </CreditRow>
+          ) : null}
+          {carListed("audi-r8-hit") ? (
+            <CreditRow title="Audi R8 Hypercar">
+              {tx("m6Work", { car: "Audi R8 Hypercar", author: "iballobar13" })} (
+              {out("https://www.overtake.gg/members/iballobar13.1550202/")("OverTake")})
+              {SEP}
+              {tx("usedWithPermission")}
+            </CreditRow>
+          ) : null}
+          {carListed("oreca-07") ? (
+            <CreditRow title="Oreca 07">
+              {tx("m6Work", { car: "Oreca 07", author: "Yezhrod" })}
+              {store ? null : <> ({out("https://www.patreon.com/cw/yezhrod")("Patreon")})</>}
+              {SEP}
+              {tx("withPermissionThen", {
+                more: tx("orecaMore", { model: "F302", parts: "Sovers & A_D_M", rework: "Yezhrod", data: "Mach77 & Kallig", tyres: "MrBeam" }),
+              })}
+            </CreditRow>
+          ) : null}
+          {carListed("vanwall-680") ? (
+            <CreditRow title="Vanwall Vandervell 680">
+              {tx("m6Work", { car: "Vanwall Vandervell 680", author: "Yezhrod" })}
+              {store ? null : <> ({out("https://www.patreon.com/cw/yezhrod")("Patreon")})</>}
+              {SEP}
+              {tx("withPermissionThen", { more: tx("engineDataBy", { name: "MrBeam" }) })}
+            </CreditRow>
+          ) : null}
+          {carListed("aston-vantage-gte") ? (
+            <CreditRow title="Aston Martin V8 Vantage GTE">
+              {tx("workSoundDataAnimations", {
+                car: "Aston Martin V8 Vantage GTE",
+                author: "Yezhrod",
+                by1: "Mach77",
+                by2: "Kallig",
+                animations: "MrDK",
+              })}
+              {store ? null : <> ({out("https://www.patreon.com/cw/yezhrod")("Patreon")})</>}
+              {SEP}
+              {tx("usedWithPermission")}
+            </CreditRow>
+          ) : null}
+          {carListed("porsche-911-rsr") ? (
+            <CreditRow title="Porsche 911 RSR">
+              {tx("m6Work", { car: "Porsche 911 RSR", author: "Yezhrod" })}
+              {store ? null : <> ({out("https://www.patreon.com/cw/yezhrod")("Patreon")})</>}
+              {SEP}
+              {tx("usedWithPermission")}
+            </CreditRow>
+          ) : null}
+          {carListed("ferrari-488-gte") ? (
+            <CreditRow title="Ferrari 488 GTE Evo">
+              {tx("workDataSoundLiveries", { car: "Ferrari 488 GTE Evo", author: "Yezhrod", data: "Kallig", sound: "CorsaMode", liveries: "RaevnXIII" })}
+              {store ? null : <> ({out("https://www.patreon.com/cw/yezhrod")("Patreon")})</>}
+              {SEP}
+              {tx("usedWithPermission")}
+            </CreditRow>
+          ) : null}
+          {carListed("nissan-gtr-gt1") ? (
+            <CreditRow title="Nissan GT-R NISMO GT1">
+              {tx("reworkWork", { car: "Nissan GT-R NISMO GT1", author: "Yezhrod" })}
+              {store ? null : <> ({out("https://www.patreon.com/cw/yezhrod")("Patreon")})</>}
+              {SEP}
+              {tx("usedWithPermission")}
+            </CreditRow>
+          ) : null}
+          {carListed("cat04") ? (
+            <CreditRow title="ETSEIB Motorsport CAT04">
+              {tx("m6Work", { car: "ETSEIB Motorsport CAT04", author: "iballobar13" })} (
+              {out("https://www.overtake.gg/members/iballobar13.1550202/")("OverTake")})
+              {SEP}
+              {tx("usedWithPermission")}
+              {SEP}
+              {tx("gearboxBy", { name: "iballobar13" })}
             </CreditRow>
           ) : null}
           {carListed("liana") ? (
@@ -700,6 +812,7 @@ const Credits: React.FC = () => {
       </div>
 
       <p className="lc-hint m-0 max-w-[620px] border-t border-lc-line pt-3.5">{tx("builtWith")}</p>
+      <PoweredByLibreCorsa />
     </div>
   );
 };
@@ -833,6 +946,23 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     // Mount only: where the menu came back to
   }, []);
 
+  // The career's keep racing links. Each request opens its panel once: a request made before this mount (the menu
+  // remounted while it was still set) is not replayed
+  const openRequest = props.openRequest;
+  const seenRequest = useRef(openRequest?.seq ?? 0);
+  useEffect(() => {
+    if (!openRequest || openRequest.seq === seenRequest.current) return;
+    seenRequest.current = openRequest.seq;
+    const board = openRequest.board;
+    if (board) setLeaderboardJump((prev) => ({ trackId: board.trackId, vehicle: board.vehicle, seq: (prev?.seq ?? 0) + 1 }));
+    // Plain state updates (no flushSync inside an effect); the rail's entry takes the focus after the commit
+    returnToRef.current = null;
+    setShowroomOpen(false);
+    setPanel(openRequest.panel);
+    const id = openRequest.panel;
+    requestAnimationFrame(() => keepFocus(id));
+  }, [openRequest?.seq]);
+
   /** Remembers where to come back to, just before something unmounts the menu */
   const resumeHere = (focus: string, panelAfter: TitlePanel | null, forTrack = trackId) => {
     resumeAt = { panel: panelAfter, focus, trackId: forTrack, at: Date.now() };
@@ -915,9 +1045,17 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   // only (another car's never stands in), a lap on the current physics before an older one. Live: a best saved or
   // deleted, here or in another tab, shows at once
   const bestLaps = useBestLapSummaries();
+  // A mod car's are its own laps, never its vehicle model's own car's (nor the other way round)
+  const pbModCar = vehicle.mod ? props.carId : null;
   const pb = useMemo(
-    () => bestLapForCircuit(bestLaps.filter((s) => s.vehicle === props.vehicleModel), trackId, props.vehicleModel),
-    [bestLaps, trackId, props.vehicleModel],
+    () =>
+      bestLapForCircuit(
+        bestLaps.filter((s) => s.vehicle === props.vehicleModel && (s.modCar ?? null) === pbModCar),
+        trackId,
+        props.vehicleModel,
+        pbModCar,
+      ),
+    [bestLaps, trackId, props.vehicleModel, pbModCar],
   );
   // The mod packages switched on (read once, as the game started with them)
   const modCount = useMemo(() => modsState().packages.filter((p) => p.enabled && p.manifest).length, []);
@@ -1277,6 +1415,8 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
         onClose={closeShowroom}
         onCamera={props.onShowroomCamera}
         onNudge={props.onShowroomNudge}
+        panels={props.showroomPanels}
+        onPanels={props.onShowroomPanels}
       />
     );
   }
@@ -1393,6 +1533,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                     <CircuitBrowser
                       trackId={trackId}
                       vehicleModel={props.vehicleModel}
+                      modCar={pbModCar}
                       driverName={props.profile?.name ?? props.leaderboardPanel?.driverName}
                       boardVersion={props.leaderboardPanel?.boardVersion}
                       onSelect={

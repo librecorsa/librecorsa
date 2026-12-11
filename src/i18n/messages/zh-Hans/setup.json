@@ -14,6 +14,8 @@
     "controllerDetail": "标准控制器搭配转向辅助",
     "wheel": "方向盘",
     "wheelDetail": "1:1 校准方向盘与踏板",
+    "tiltAuto": "倾斜，自动踏板",
+    "tiltAutoDetail": "倾斜转向。车辆会自动为你加速与刹车",
     "touch": "触控",
     "touchDetail": "屏幕触控转向与踏板",
     "tilt": "倾斜",
@@ -51,12 +53,16 @@
     "descriptionStick": "右摇杆上推油门、下推刹车，左摇杆转向",
     "descriptionTriggers": "右扳机油门、左扳机刹车，左摇杆转向",
     "descriptionCustom": "左摇杆转向",
+    "descriptionStickRight": "左摇杆上推油门、下推刹车，右摇杆转向",
+    "descriptionTriggersRight": "右扳机油门、左扳机刹车，右摇杆转向",
+    "descriptionCustomRight": "右摇杆转向",
     "noGearUp": "「升档」尚未绑定按钮，手动变速箱将无法换档。请选择默认配置或在下方设置",
     "noGearDown": "「降档」尚未绑定按钮，手动变速箱将无法换档。请选择默认配置或在下方设置",
     "noGears": "「升档」与「降档」皆未绑定按钮，手动变速箱将无法换档。请选择默认配置或在下方设置",
     "layout": "按键配置",
     "customLayout": "自定义配置",
     "layoutStickPedals": "右摇杆控制踏板，{up}／{down} 换档",
+    "layoutLeftStickPedals": "左摇杆控制踏板，{up}／{down} 换档",
     "layoutTriggerPedals": "{up}／{down} 换档，{boost} 加速助推",
     "stickClick": "{button} 仍对应「{action}」：用力推动摇杆时可能会误触",
     "pedals": "踏板",
@@ -64,6 +70,7 @@
     "triggersDetail": "{throttle} 油门，{brake} 刹车",
     "rightStick": "右摇杆",
     "rightStickDetail": "上推油门、下推刹车；{throttle} 与 {brake} 可自由绑定",
+    "leftStick": "左摇杆",
     "pressFor": "请按下要指派给「{action}」的按钮",
     "boundAria": "{action}：{button}。变更",
     "unboundAria": "{action}：未设置。变更",
@@ -79,6 +86,7 @@
     "remove": "移除",
     "refused": "{button} 已用于{pedal, select, throttle {油门} brake {刹车} other {离合器}}，请按其他按钮",
     "refusedTriggers": "{button} 已用于{pedal, select, throttle {油门} brake {刹车} other {离合器}}，请按其他按钮，或将踏板移至右摇杆",
+    "refusedTriggersLeft": "{button} 已用于{pedal, select, throttle {油门} brake {刹车} other {离合器}}，请按其他按钮，或将踏板移至左摇杆",
     "capturing": "请按下控制器按钮。按 Esc 取消；{seconds} s 后自动停止",
     "hint": "点选任一栏位再按下想绑定的按钮。同时按下升档与降档可切入空档。",
     "buttonMap": "按键配置图",
@@ -216,6 +224,10 @@
     "recentreHint": "驾驶时按触控板键（长按可暂停陀螺仪转向）",
     "recentreButton": "重新置中"
   },
+  "phoneTilt": {
+    "title": "手机倾斜",
+    "description": "以控制器驾驶时由手机的动态感测器转向，倾斜设置与触控操作相同。"
+  },
   "calibration": {
     "steer": {
       "rest": "请将方向盘保持正中央，然后按「继续」。",
@@ -232,6 +244,10 @@
     "clutch": {
       "rest": "请将脚移开离合器踏板，然后按「继续」。",
       "act": "请将离合器踩到底，然后完全放开。"
+    },
+    "handbrake": {
+      "rest": "请松开手刹，然后按「继续」。",
+      "act": "请将手刹拉到底，然后完全放开。"
     },
     "continue": "继续",
     "save": "储存",
@@ -266,7 +282,7 @@
     "steerLockHint": "盘面转到多少度即打满转向。采用实车角度最为拟真",
     "steerLockReal": "{deg}°，实车角度",
     "lockClass": {
-      "formula": "方程序赛车",
+      "formula": "方程式赛车",
       "prototypes": "原型赛车",
       "lmdh": "LMDh 原型车",
       "groupA": "Group A 房车",
@@ -285,6 +301,9 @@
     "clutch": "离合器",
     "clutchMeter": "离合器",
     "clutchOptional": "选用离合器踏板",
+    "handbrake": "手刹",
+    "handbrakeMeter": "手刹",
+    "handbrakeOptional": "选用的轴向手刹。手刹按钮请在「按键」中设置",
     "remove": "移除"
   },
   "wheelButtons": {

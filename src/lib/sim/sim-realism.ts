@@ -5,7 +5,8 @@
  *  - Standard: tyre wear on, softened tyre-temperature grip effects, wet weather at 3/4
  *  - Full:     the complete model (the default, and what every verify suite tests), with cold starts from the garage
  *
- * The races are sprints: every car carries a fixed fuel load as ballast and burns none, at every level.
+ * The races are sprints: every car carries a fixed fuel load as ballast and burns none, at every level. The race rule
+ * Fuel use burns a race's fuel whatever the level (race-fuel.ts).
  */
 import { text as t } from "@/lib/text";
 

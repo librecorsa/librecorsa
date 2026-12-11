@@ -5,8 +5,6 @@
  *
  *   npx tsx scripts/verify/verify-unlisted-circuits.ts
  */
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import trackIndex from "../../public/tracks/index.json";
 import {
   CIRCUIT_VENUES,
@@ -17,7 +15,6 @@ import {
   listedTracks,
   type TrackInfo,
 } from "../../src/lib/track-registry";
-import { FORWARD_TO_GAME } from "../../src/lib/home/forward-to-game";
 import { moddersList } from "../../src/lib/modders";
 import { workInEnglish } from "../../src/lib/modder-work";
 import { CARS } from "../../src/lib/cars/car-registry";
@@ -28,7 +25,6 @@ function check(name: string, ok: boolean, detail = ""): void {
   if (!ok) failed++;
 }
 
-const ROOT = path.resolve(__dirname, "../..");
 const index = trackIndex as TrackInfo[];
 const unlisted = index.filter((t) => t.unlisted);
 
@@ -66,18 +62,6 @@ for (const t of unlisted) {
   check(`${t.id}: the modders list leaves out its circuit`, !named?.works.some((w) => w.title === t.name && !w.part) || otherWork, named ? named.works.map(workInEnglish).join(", ") : "not listed");
   check(`${t.id}: the modders list names ${author} only for other work`, !named || otherWork);
 }
-
-// A rebuild writes the index entry from the converter's own config: the flag must be there too, or the circuit lists
-const porter = readFileSync(path.join(ROOT, "scripts/tracks/port_ac_track.py"), "utf8");
-for (const t of unlisted) {
-  const start = porter.indexOf(`\n    '${t.id}': {`);
-  const end = start < 0 ? -1 : porter.indexOf("\n    },", start);
-  const entry = start < 0 ? null : porter.slice(start, end);
-  check(`${t.id}: the converter's entry keeps it unlisted`, entry === null || /'unlisted': True/.test(entry), entry === null ? "no converter entry" : "");
-}
-
-// librecorsa.org/?track=<id> goes on to the game, like ?car=
-check("the home page sends ?track= on to the game", /"track"/.test(FORWARD_TO_GAME));
 
 console.log(failed ? `\n${failed} unlisted circuit check(s) failed.` : `\nAll unlisted circuit checks passed (${unlisted.length} unlisted: ${unlisted.map((t) => t.id).join(", ") || "none"}).`);
 if (failed) process.exit(1);

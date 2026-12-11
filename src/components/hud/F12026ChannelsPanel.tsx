@@ -5,7 +5,7 @@ import { useTranslations } from "use-intl/react";
 import type { F12026Channels } from "@/types/f1";
 import { Badge } from "@/components/ui/Badge";
 import { ClassTag } from "@/components/ui/badges/ClassTag";
-import { CLASSIC_CAR_IDS, HUD_CAUTION, HUD_GLASS, HUD_LBL, HUD_LOSS, HUD_SLATE, PROTO_CAR_IDS, HUD_WELL, ROAD_CAR_IDS } from "./hud-format";
+import { HUD_CAUTION, HUD_GLASS, HUD_LBL, HUD_LOSS, HUD_SLATE, HUD_WELL, hudClassCode } from "./hud-format";
 import type { AeroReadout } from "./aero-label";
 
 const WHEELS = ["LF", "RF", "LR", "RR"] as const;
@@ -92,20 +92,7 @@ export const F12026ChannelsPanel: React.FC<{
       <div className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-2">
           <span className={`${HUD_LBL} truncate text-lc-chalk`}>{lbl.title}</span>
-          <ClassTag
-            carClass={
-              c.carId === "amg-gt3" || c.carId === "bmw-m6-gt3"
-                ? "gt3"
-                : ROAD_CAR_IDS.has(c.carId)
-                  ? "road"
-                  : PROTO_CAR_IDS.has(c.carId)
-                    ? "proto"
-                    : CLASSIC_CAR_IDS.has(c.carId)
-                      ? "classic"
-                      : "openWheel"
-            }
-            size="hud"
-          />
+          <ClassTag carClass={hudClassCode(c.carId)} size="hud" />
         </span>
         <Badge size="hud">{c.performanceMode}</Badge>
       </div>

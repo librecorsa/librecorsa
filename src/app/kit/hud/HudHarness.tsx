@@ -29,7 +29,7 @@ import { HeadToHeadHud } from "@/components/hud/styles/HeadToHeadHud";
 import { RetroHud } from "@/components/hud/styles/RetroHud";
 import { BlocksHud } from "@/components/hud/styles/BlocksHud";
 import { GrandPrixHud } from "@/components/hud/styles/GrandPrixHud";
-import { PhoneHud, usePhoneLayout } from "@/components/hud/styles/PhoneHud";
+import { PHONE_HUD_NOTICES, PhoneHud, usePhoneLayout } from "@/components/hud/styles/PhoneHud";
 import { anchor, buildHudMap, revRangeOf, setActiveHudParts, type HudDesignProps, type HudStyleOptions } from "@/components/hud/styles/hud-style-parts";
 import { BladeHud, BLADE_STYLE } from "@/components/hud/styles/BladeHud";
 import { TracksideHud, TRACKSIDE_STYLE } from "@/components/hud/styles/TracksideHud";
@@ -51,7 +51,7 @@ import { RaceIncidentFeed } from "@/components/hud/RaceIncidentFeed";
 import { PitStopOverlay } from "@/components/hud/PitStopOverlay";
 import type { LapSummaryData } from "@/lib/sim/lap-types";
 import { TouchControls, type TouchCarState } from "@/components/hud/TouchControls";
-import { TOUCH_LAYOUTS, TOUCH_SIZE_MAX, TOUCH_SIZE_MIN, type TouchLayout } from "@/lib/settings/player-settings";
+import { TOUCH_LAYOUTS, TOUCH_OPACITY_MIN, TOUCH_SIZE_MAX, TOUCH_SIZE_MIN, type TouchLayout } from "@/lib/settings/player-settings";
 import { parseTouchParts, type TouchLayoutParts, type TouchParts } from "@/lib/settings/touch-parts";
 
 /** The layouts this page draws, with the options the in-race HUD gives each */
@@ -118,6 +118,12 @@ interface HarnessQuery {
   limits: boolean;
   /** The pit pill boxing on the way in, the entry 250 m ahead on the left (`pit=approach`) */
   pit: "approach" | null;
+  /** The running lap cut for track limits (`invalid=1`) */
+  invalid: boolean;
+  /** No lap to compare the running one with yet (`delta=none`) */
+  noDelta: boolean;
+  /** DRS / X-mode open (`aero=open`) */
+  aeroOpen: boolean;
 }
 
 const LAP_KINDS = ["delta", "pb", "invalid", "waiting"] as const;
@@ -156,8 +162,9 @@ const TRIAL_UPLOADS: Record<TrialUploadState["state"], TrialUploadState> = {
  * `touch=1` puts the touch controls over the layout with every driving button a car can show: `car=plain` drops the
  * ERS and active-aero buttons, `gearbox=auto` the shift buttons, `lamps=0` the headlamp. `touchLayout=buttons` and
  * `tilt=1` pick the style; `tsize`, `tinset` and `tlift` are Settings > Controls > Touch's size, distance from edge and
- * height. `tparts=` takes the layout editor's touch placements as saved (touch-parts.ts), or `moved` for a quick
- * check (the pedals and steering bigger and higher, the driving buttons further in).
+ * height, `topacity` their opacity. `tparts=` takes the layout editor's touch placements (and hidden driving buttons) as
+ * saved (touch-parts.ts), or `moved` for a quick check (the pedals and steering bigger and higher, the driving buttons
+ * further in).
  */
 interface TouchQuery {
   layout: TouchLayout;
@@ -170,6 +177,7 @@ interface TouchQuery {
   size: number;
   inset: number;
   lift: number;
+  opacity: number;
   parts: TouchParts;
 }
 
@@ -212,6 +220,7 @@ function readTouch(q: URLSearchParams): TouchQuery | null {
     size: unit(q.get("tsize"), TOUCH_SIZE_MIN, TOUCH_SIZE_MAX, 1),
     inset: unit(q.get("tinset"), 0, 1, 0),
     lift: unit(q.get("tlift"), 0, 1, 0),
+    opacity: unit(q.get("topacity"), TOUCH_OPACITY_MIN, 1, 1),
     parts: readTouchParts(q.get("tparts")),
   };
 }
@@ -287,6 +296,9 @@ function readQuery(): HarnessQuery {
     limits: q.get("limits") === "1",
     flag: q.get("flag") === "blue" || q.get("flag") === "blueWarn" || q.get("flag") === "lapped" ? (q.get("flag") as HarnessQuery["flag"]) : null,
     pit: q.get("pit") === "approach" ? "approach" : null,
+    invalid: q.get("invalid") === "1",
+    noDelta: q.get("delta") === "none",
+    aeroOpen: q.get("aero") === "open",
     gt: readGtLike(q.get("gt")),
     tp: readTinyPedal(q.get("tp")),
   };
@@ -339,6 +351,7 @@ function readGtLike(raw: string | null): GtLikeSettings {
  * `lap=delta|pb|invalid|waiting` draws the post-lap toast (on a phone held sideways, the chip under the timing pod) and
  * `limits=1` race control's banner calling the lap deleted, `flag=blue|blueWarn|lapped` the blue flag (large for its
  * first seconds), after its warning, or a lapped car ahead, `pit=approach` the pit pill after a Box call on the way in.
+ * `invalid=1` cuts the running lap for track limits, and `delta=none` draws the HUD before there is a lap to compare with; `aero=open` opens DRS / X-mode.
  * `chrome=0` drops the page's own switcher, for screenshots; `?previews=1`
  * shows every layout's picker picture instead.
  */
@@ -398,7 +411,8 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
     return () => window.clearInterval(id);
   }, [fixture]);
   const t = useMemo(() => {
-    const now = step < before.length ? before[step] : fixture.t;
+    const frame = step < before.length ? before[step] : fixture.t;
+    const now = query.aeroOpen ? { ...frame, activeAeroMode: "X_MODE" as const } : frame;
     let withPit = now.pit && strategy ? { ...now, pit: { ...now.pit, strategy } } : now;
     if (ownCalls && query.limits && withPit.trackLimits) {
       withPit = { ...withPit, trackLimits: { ...withPit.trackLimits, message: { kind: "lap_invalid", text: "Track limits · lap deleted", detail: "Turn 4", atMs: 0 } } };
@@ -413,7 +427,7 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
       ...withPit,
       race: query.flag === "lapped" ? { ...race, lappedAhead: "RUB" } : { ...race, blueFlag: "MUS", blueFlagWarn: query.flag === "blueWarn" || undefined },
     };
-  }, [fixture.t, before, step, strategy, query.flag, query.limits, query.pit, ownCalls, ownPit]);
+  }, [fixture.t, before, step, strategy, query.flag, query.limits, query.pit, query.aeroOpen, ownCalls, ownPit]);
   const onChangePitStrategy = (patch: Partial<PitStrategyState>) =>
     setStrategy((s) => (fixture.t.pit ? { ...(s ?? fixture.t.pit.strategy), ...patch } : s));
   const { tracker } = useLapDeltaTracker(fixture.t, track.totalLengthM);
@@ -475,7 +489,7 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
         <HudRunProvider t={t}>
           <Style
             t={t}
-            deltaS={fixture.deltaS}
+            deltaS={query.noDelta ? null : fixture.deltaS}
             map={map}
             compound={fixture.compound}
             revRange={revRangeOf(fixture.t)}
@@ -483,7 +497,7 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
             trackCode="RWA"
             mfd={phone || query.touch ? undefined : mfd}
             ffb={query.ffb ? <FfbMeter force={0.34} clipping={false} peak={0.78} /> : null}
-            lapInvalid={false}
+            lapInvalid={query.invalid}
             towerGaps="interval"
             mapMode={query.map}
             weather={query.scenario === "lights" ? null : fixture.weather}
@@ -501,7 +515,11 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
           />
         </HudRunProvider>
         {/* The top centre's race notices, where the in-race HUD stacks them under the layout's own group */}
-        <div data-touch-ignore="" className="absolute left-1/2 w-max -translate-x-1/2" style={{ top: phone ? 96 : 16 + Math.round((style.options.topClearanceFor?.(undefined) ?? style.options.topClearance ?? 0) * zoom * query.size) }}>
+        <div
+          data-touch-ignore=""
+          className={`absolute left-1/2 w-max -translate-x-1/2 ${phone ? PHONE_HUD_NOTICES : ""}`}
+          style={phone ? undefined : { top: 16 + Math.round((style.options.topClearanceFor?.(undefined) ?? style.options.topClearance ?? 0) * zoom * query.size) }}
+        >
           <div className="flex flex-col items-center gap-2" style={anchor(zoom * query.size, "top center")}>
             {/* An online race's grid phase draws the lights' countdown and the launch tip, as the in-race HUD does */}
             {query.scenario === "grid" ? <StartLights race={t.race} ownLightsS={gtRing ? WAIT_TICKS : undefined} /> : null}
@@ -557,6 +575,7 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
           size={query.touch.size}
           inset={query.touch.inset}
           lift={query.touch.lift}
+          opacity={query.touch.opacity}
           hudLayout={query.style}
           hudScale={zoom * query.size}
           phoneHud={phone}

@@ -33,6 +33,7 @@ export type KeyAction =
   | "throttleHalf"
   | "brakeHalf"
   | "clutch"
+  | "handbrake"
   | "replay"
   | "mfdPage"
   | "mfd"
@@ -43,6 +44,8 @@ export type KeyAction =
   | "headlightFlash"
   | "pitLimiter"
   | "tearOff"
+  | "extraA"
+  | "extraB"
   | "driveMode"
   | "mpsPresetCycle"
   | "mpsPreset1"
@@ -58,6 +61,7 @@ export type PadAction =
   | "shiftUp"
   | "shiftDown"
   | "neutral"
+  | "handbrake"
   | "camera"
   | "freeCamera"
   | "tvCamera"
@@ -77,6 +81,8 @@ export type PadAction =
   | "headlightFlash"
   | "pitLimiter"
   | "tearOff"
+  | "extraA"
+  | "extraB"
   | "driveMode"
   | "mpsPresetCycle"
   | "mpsPreset1"
@@ -114,6 +120,8 @@ export const KEY_ACTIONS: readonly { id: KeyAction; label: string }[] = [
   { id: "throttleHalf", get label() { return t("game.keyActions.throttleHalf"); } },
   { id: "brakeHalf", get label() { return t("game.keyActions.brakeHalf"); } },
   { id: "clutch", get label() { return t("game.keyActions.clutch"); } },
+  // Held: the rear wheels' handbrake, on the cars that have one; on any other car it does nothing
+  { id: "handbrake", get label() { return t("game.keyActions.handbrake"); } },
   { id: "replay", get label() { return t("game.keyActions.replay"); } },
   { id: "mfdPage", get label() { return t("game.keyActions.mfdPage"); } },
   { id: "mfd", get label() { return t("game.keyActions.mfd"); } },
@@ -125,6 +133,9 @@ export const KEY_ACTIONS: readonly { id: KeyAction; label: string }[] = [
   { id: "headlightFlash", get label() { return t("game.keyActions.headlightFlash"); } },
   { id: "pitLimiter", get label() { return t("game.keyActions.pitLimiter"); } },
   { id: "tearOff", get label() { return t("game.keyActions.tearOff"); } },
+  // The car's own extras (extra-switches.ts): the LC-GT3's doors and bonnet, another car's lamps
+  { id: "extraA", get label() { return t("game.keyActions.extraA"); } },
+  { id: "extraB", get label() { return t("game.keyActions.extraB"); } },
   { id: "driveMode", get label() { return t("game.keyActions.driveMode"); } },
   { id: "mpsPresetCycle", get label() { return t("game.keyActions.mpsPresetCycle"); } },
   { id: "mpsPreset1", get label() { return t("game.keyActions.mpsPreset1"); } },
@@ -137,6 +148,8 @@ export const PAD_ACTIONS: readonly { id: PadAction; label: string }[] = [
   { id: "shiftUp", get label() { return t("game.padActions.shiftUp"); } },
   { id: "shiftDown", get label() { return t("game.padActions.shiftDown"); } },
   { id: "neutral", get label() { return t("game.padActions.neutral"); } },
+  // Held: the rear wheels' handbrake, on the cars that have one
+  { id: "handbrake", get label() { return t("game.padActions.handbrake"); } },
   { id: "boost", get label() { return t("game.padActions.boost"); } },
   { id: "overtake", get label() { return t("game.padActions.overtake"); } },
   { id: "aero", get label() { return t("game.padActions.aero"); } },
@@ -161,6 +174,8 @@ export const PAD_ACTIONS: readonly { id: PadAction; label: string }[] = [
   { id: "headlightFlash", get label() { return t("game.padActions.headlightFlash"); } },
   { id: "pitLimiter", get label() { return t("game.padActions.pitLimiter"); } },
   { id: "tearOff", get label() { return t("game.padActions.tearOff"); } },
+  { id: "extraA", get label() { return t("game.padActions.extraA"); } },
+  { id: "extraB", get label() { return t("game.padActions.extraB"); } },
   // A hybrid's or an electric car's modes (its own, as its maker named them), in turn
   { id: "driveMode", get label() { return t("game.padActions.driveMode"); } },
   { id: "mpsPresetCycle", get label() { return t("game.padActions.mpsPresetCycle"); } },
@@ -200,6 +215,8 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   brakeHalf: ["KeyG"],
   // No key: the clutch is the car's own until a player wants it
   clutch: [],
+  // Space is the boost, and every letter has a job: Tab, under the left hand beside the WASD keys, free while driving
+  handbrake: ["Tab"],
   replay: ["KeyT"],
   mfdPage: ["Insert", "KeyI"],
   mfd: ["KeyO"],
@@ -215,6 +232,9 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   pitLimiter: ["Backslash"],
   // A visor tear-off (open cars, from the driver's eye): the dot, free while driving
   tearOff: ["Period"],
+  // The car's extra switches (a door, the bonnet, lamps): every letter has a job, so the number row's first two
+  extraA: ["Digit1"],
+  extraB: ["Digit2"],
   // A hybrid's or an electric car's next mode: every letter has a job, so the key beside L
   driveMode: ["Semicolon"],
   // Unbound by default: ready for custom hotkeys, button boxes or rotary MPS switches
@@ -244,6 +264,8 @@ export const BUMPER_SHIFT_BUTTONS: PadButtonBindings = {
   shiftUp: 5, // RB
   // Gear up and gear down pressed together are neutral too, on every layout
   neutral: null,
+  // Every button has a job already: a player can give the handbrake one
+  handbrake: null,
   racingLine: null,
   restart: 8, // View
   flyingLap: null,
@@ -261,6 +283,8 @@ export const BUMPER_SHIFT_BUTTONS: PadButtonBindings = {
   headlightFlash: null,
   pitLimiter: null,
   tearOff: null,
+  extraA: null,
+  extraB: null,
   driveMode: null,
   mpsPresetCycle: null,
   mpsPreset1: null,
@@ -281,6 +305,7 @@ export const GT_STYLE_BUTTONS: PadButtonBindings = {
   shiftDown: 2, // X (□)
   // Gear up and gear down pressed together are neutral too, on every layout
   neutral: null,
+  handbrake: null,
   boost: 11, // RS (R3)
   // Every button has a job: bind one, or let the assist use it (GT7 has one nitro / overtake button)
   overtake: null,
@@ -302,6 +327,8 @@ export const GT_STYLE_BUTTONS: PadButtonBindings = {
   headlightFlash: null,
   pitLimiter: null,
   tearOff: null,
+  extraA: null,
+  extraB: null,
   driveMode: null,
   mpsPresetCycle: null,
   mpsPreset1: null,
@@ -377,6 +404,48 @@ export const PAD_PEDAL_SETS: Record<PadPedalSet, Pick<PadPedalSources, "throttle
 export const PAD_PEDAL_SET_IDS = Object.keys(PAD_PEDAL_SETS) as PadPedalSet[];
 export const DEFAULT_PAD_PEDAL_SOURCES: PadPedalSources = { ...PAD_PEDAL_SETS.triggers, clutch: null };
 
+/**
+ * The stick that steers a standard-mapping controller (#342): the left by default, or the right. Gyro and phone tilt
+ * steer on their own; this only says which stick steers when a stick does
+ */
+export type PadSteerStick = "left" | "right";
+export const PAD_STEER_STICKS: readonly PadSteerStick[] = ["left", "right"];
+export const DEFAULT_PAD_STEER_STICK: PadSteerStick = "left";
+/** The x axis of the stick that steers (standard mapping: 0 the left stick's, 2 the right's) */
+export const padSteerAxis = (stick: PadSteerStick | undefined): number => (stick === "right" ? 2 : 0);
+/** Whether a standard-mapping axis is on the stick that steers */
+export const onSteerStick = (axis: number, stick: PadSteerStick | undefined): boolean =>
+  stick === "right" ? axis === 2 || axis === 3 : axis === 0 || axis === 1;
+/** The same axis on the other stick (0 ↔ 2, 1 ↔ 3) */
+const otherStickAxis = (axis: number) => (axis < 2 ? axis + 2 : axis - 2);
+
+/**
+ * A ready-made set's throttle and brake with `steer` steering: the stick pedals go on the stick that doesn't steer
+ * (the right stick's vertical axis by default, the left's while the right stick steers)
+ */
+export function pedalSetSources(set: PadPedalSet, steer: PadSteerStick = DEFAULT_PAD_STEER_STICK): Pick<PadPedalSources, "throttle" | "brake"> {
+  const s = PAD_PEDAL_SETS[set];
+  if (steer !== "right") return s;
+  const move = (src: PadPedalSource | null) =>
+    src?.kind === "axis" && onSteerStick(src.axis, steer) ? { ...src, axis: otherStickAxis(src.axis) } : src;
+  return { throttle: move(s.throttle), brake: move(s.brake) };
+}
+
+/**
+ * `sources` with no pedal on the stick that steers: a pedal on a stick axis there moves to the same axis of the other
+ * stick. A stick can't steer and work a pedal, so moving the steering to the right stick takes the stick pedals to the
+ * left one (and back)
+ */
+export function pedalsOffSteerStick(sources: PadPedalSources, steer: PadSteerStick | undefined): PadPedalSources {
+  if (!PAD_PEDALS.some((p) => sources[p]?.kind === "axis" && onSteerStick((sources[p] as { axis: number }).axis, steer))) return sources;
+  const out = { ...sources };
+  for (const p of PAD_PEDALS) {
+    const s = out[p];
+    if (s?.kind === "axis" && onSteerStick(s.axis, steer)) out[p] = { ...s, axis: otherStickAxis(s.axis) };
+  }
+  return out;
+}
+
 export const samePedalSource = (a: PadPedalSource | null, b: PadPedalSource | null): boolean =>
   a === null || b === null
     ? a === b
@@ -384,19 +453,21 @@ export const samePedalSource = (a: PadPedalSource | null, b: PadPedalSource | nu
       ? b.kind === "button" && a.button === b.button
       : b.kind === "axis" && a.axis === b.axis && a.sign === b.sign;
 
-/** The ready-made set the throttle and brake are on (other pedals are not part of a set), or null */
-export function matchPedalSet(sources: PadPedalSources): PadPedalSet | null {
+/** The ready-made set the throttle and brake are on (other pedals are not part of a set), or null; `steer`: the stick that steers */
+export function matchPedalSet(sources: PadPedalSources, steer: PadSteerStick = DEFAULT_PAD_STEER_STICK): PadPedalSet | null {
   return (
-    PAD_PEDAL_SET_IDS.find((id) =>
-      (Object.keys(PAD_PEDAL_SETS[id]) as (keyof (typeof PAD_PEDAL_SETS)[PadPedalSet])[]).every((p) =>
-        samePedalSource(sources[p], PAD_PEDAL_SETS[id][p]),
-      ),
-    ) ?? null
+    PAD_PEDAL_SET_IDS.find((id) => {
+      const set = pedalSetSources(id, steer);
+      return samePedalSource(sources.throttle, set.throttle) && samePedalSource(sources.brake, set.brake);
+    }) ?? null
   );
 }
 
-/** `sources` with a ready-made set's throttle and brake; any other pedal keeps its own */
-export const withPedalSet = (sources: PadPedalSources, set: PadPedalSet): PadPedalSources => ({ ...sources, ...PAD_PEDAL_SETS[set] });
+/** `sources` with a ready-made set's throttle and brake (its stick pedals off the stick that steers); any other pedal keeps its own */
+export const withPedalSet = (sources: PadPedalSources, set: PadPedalSet, steer: PadSteerStick = DEFAULT_PAD_STEER_STICK): PadPedalSources => ({
+  ...sources,
+  ...pedalSetSources(set, steer),
+});
 
 /** The pedal a button drives, if any: a button that is a pedal can do nothing else */
 export const pedalOnButton = (sources: PadPedalSources, button: number): PadPedal | null =>
@@ -489,6 +560,7 @@ export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet
       shiftUp: 7, // RT (R2)
       shiftDown: 6, // LT (L2)
       neutral: null,
+      handbrake: null,
       boost: 0, // A (✕)
       overtake: null,
       camera: 5, // RB (R1)
@@ -509,6 +581,8 @@ export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet
       headlightFlash: null,
       pitLimiter: null,
       tearOff: null,
+      extraA: null,
+      extraB: null,
       driveMode: null,
       mpsPresetCycle: null,
       mpsPreset1: null,
@@ -529,6 +603,7 @@ export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet
       shiftUp: 0, // A (✕)
       shiftDown: 2, // X (□)
       neutral: null,
+      handbrake: null,
       boost: 1, // B (○)
       overtake: 4, // LB (L1)
       aero: 3, // Y (△)
@@ -549,6 +624,8 @@ export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet
       headlightFlash: null,
       pitLimiter: null,
       tearOff: null,
+      extraA: null,
+      extraB: null,
       driveMode: null,
       mpsPresetCycle: null,
       mpsPreset1: null,
@@ -568,6 +645,7 @@ export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet
       shiftUp: 1, // B (○)
       shiftDown: 2, // X (□)
       neutral: null,
+      handbrake: null,
       boost: 0, // A (✕)
       overtake: null,
       camera: 5, // RB (R1)
@@ -588,6 +666,8 @@ export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet
       headlightFlash: null,
       pitLimiter: null,
       tearOff: null,
+      extraA: null,
+      extraB: null,
       driveMode: null,
       mpsPresetCycle: null,
       mpsPreset1: null,
@@ -615,8 +695,12 @@ export const RETIRED_FORMULA_STYLE_BUTTONS: PadButtonBindings = {
 };
 
 /** The ready-made layout these bindings and pedals are, or null once the player has rebound a button or moved the pedals */
-export function matchPadLayout(bindings: PadButtonBindings, sources: PadPedalSources = DEFAULT_PAD_PEDAL_SOURCES): PadLayout | null {
-  const set = matchPedalSet(sources);
+export function matchPadLayout(
+  bindings: PadButtonBindings,
+  sources: PadPedalSources = DEFAULT_PAD_PEDAL_SOURCES,
+  steer: PadSteerStick = DEFAULT_PAD_STEER_STICK,
+): PadLayout | null {
+  const set = matchPedalSet(sources, steer);
   return (
     PAD_LAYOUT_IDS.find(
       (id) =>

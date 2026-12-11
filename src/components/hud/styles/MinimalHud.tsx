@@ -13,6 +13,7 @@ import { CORNER_EDGE, DEEP, EDGE, HARD, LBL, PLATE, useBladeFit, useBladeWords, 
 import { flagState } from "./BladeOrder";
 import { ledStyle } from "./BladeHud";
 
+import { raceClockText } from "@/components/hud/race-clock";
 /**
  * Minimal: the least a driver needs, on one small plate at the bottom centre. Rev lights along its top; the speed, the
  * volt gear and the delta to the best lap; under them the running lap's clock, the race position (the best lap outside
@@ -66,12 +67,14 @@ const Cluster: React.FC<{
   const side = known ? Math.min(1, Math.abs(deltaS)) : 0;
   const race = t.race;
   const racing = race && race.phase !== "lights";
+  // A timed race: its time left instead, on the grid too
   const counter = race
-    ? racing
-      ? w.lap(displayLap)
-      : race.totalLaps
-        ? w.raceLaps(race.totalLaps)
-        : null
+    ? (raceClockText(race) ??
+      (racing
+        ? w.lap(displayLap)
+        : race.totalLaps
+          ? w.raceLaps(race.totalLaps)
+          : null))
     : t.outLap
       ? w.outLap
       : (getActivePointToPoint() ? w.run : w.lap)(displayLap);

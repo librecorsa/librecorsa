@@ -14,6 +14,7 @@ import {
   LOGO_COLORS,
   LOGO_SLANT_DEG,
   MASK_COLORS,
+  POWERED_BY_BADGE,
   SMALL_EMBLEM_BELOW_PX,
   WORDMARK,
   WORDMARK_TONES,
@@ -23,7 +24,7 @@ import {
   type MonoEmblem,
   type Paint,
 } from "../../../src/components/ui/logo/geometry";
-import { TAGLINE_OUTLINE } from "./tagline-outline";
+import { POWERED_BY_OUTLINE, TAGLINE_OUTLINE } from "./tagline-outline";
 
 const n = (v: number) => String(Math.round(v * 1000) / 1000);
 const paint = (p: Paint | undefined, ns: string) =>
@@ -178,4 +179,71 @@ export function fullLockup(tone: LogoTone): { inner: string; viewBox: string; wi
   const width = Math.ceil(Math.max(tagRight, wordRight) + 6);
   const emblem = emblemMarkup(tone === "mono" ? "mono" : "color", "full", `lc${tone.replace("-", "")}`);
   return { inner: emblem + wordmark + bars + tagline, viewBox: `0 0 ${width} 128`, width, height: 128 };
+}
+
+/** Board colours per tone; mono draws an outline in the current text colour */
+const BADGE_TONES: Record<LogoTone, { top?: string; bottom?: string; edge: string; edgeOpacity?: number; label: string }> = {
+  "on-dark": { top: LOGO_COLORS.badgeTop, bottom: LOGO_COLORS.badgeBottom, edge: LOGO_COLORS.badgeEdge, label: LOGO_COLORS.slate },
+  "on-light": { top: "#FFFFFF", bottom: LOGO_COLORS.chalk, edge: LOGO_COLORS.slate, edgeOpacity: 0.45, label: LOGO_COLORS.slate },
+  mono: { edge: "currentColor", label: "currentColor" },
+};
+
+/**
+ * The "Powered by LibreCorsa" badge (POWERED_BY_BADGE): the emblem, a "POWERED BY" label and the wordmark on a
+ * number board shaped like the emblem's badge. Returns the markup and its view box, in CSS px at the natural size.
+ */
+export function poweredByBadge(tone: LogoTone): { inner: string; viewBox: string; width: number; height: number } {
+  const B = POWERED_BY_BADGE;
+  const H = B.height;
+  const ns = `lcpb${tone.replace("-", "")}`;
+  const t = BADGE_TONES[tone];
+
+  // text column: the label's capitals and the wordmark's, centred on the board together
+  const x0 = B.pad + B.mark + B.gap;
+  const ls = B.label.size / POWERED_BY_OUTLINE.em;
+  const ws = B.word / WORDMARK.em;
+  const labelCap = POWERED_BY_OUTLINE.capHeight * ls;
+  const wordCap = WORDMARK.capHeight * ws;
+  const capTop = (H - (labelCap + B.rowGap + wordCap)) / 2;
+  const labelTop = capTop - (POWERED_BY_OUTLINE.baseline - POWERED_BY_OUTLINE.capHeight) * ls;
+  const wordTop = capTop + labelCap + B.rowGap - (WORDMARK.baseline - WORDMARK.capHeight) * ws;
+  const label = `<path transform="translate(${n(x0)} ${n(labelTop)}) scale(${n(ls)})" d="${POWERED_BY_OUTLINE.d}" fill="${t.label}"/>`;
+  const fills = WORDMARK_TONES[tone];
+  const wordmark =
+    `<g transform="translate(${n(x0)} ${n(wordTop)}) scale(${n(ws)})">` +
+    `<path d="${WORDMARK.libre}" fill="${fills.libre}"/><path d="${WORDMARK.corsa}" fill="${fills.corsa}"/></g>`;
+
+  const labelRight = x0 + (POWERED_BY_OUTLINE.width - B.label.tracking * POWERED_BY_OUTLINE.em) * ls;
+  const wordRight = x0 + (WORDMARK.width + WORDMARK.overhang) * ws;
+  const W = Math.ceil(Math.max(labelRight, wordRight) + B.pad + 2);
+
+  // the board, its edge inside the view box
+  const e = B.edgeWidth / 2;
+  const [l, r, top, bot, c, rad] = [e, W - e, e, H - e, B.chamfer, B.radius];
+  const board = `M${n(l + c)} ${n(top)}H${n(r - rad)}Q${n(r)} ${n(top)} ${n(r)} ${n(top + rad)}V${n(bot - c)}L${n(r - c)} ${n(bot)}H${n(l + rad)}Q${n(l)} ${n(bot)} ${n(l)} ${n(bot - rad)}V${n(top + c)}Z`;
+  // volt along the bottom-right chamfer, as on the emblem: inset from the edge, short of both ends
+  const k = 0.18;
+  const inset = 1.6 / Math.SQRT2;
+  const [ax, ay, bx, by] = [r - c, bot, r, bot - c];
+  const accent = `M${n(ax + (bx - ax) * k - inset)} ${n(ay + (by - ay) * k - inset)}L${n(bx - (bx - ax) * k - inset)} ${n(by - (by - ay) * k - inset)}`;
+  const accentColor = tone === "mono" ? "currentColor" : LOGO_COLORS.volt;
+  const defs =
+    t.top && t.bottom
+      ? `<defs><linearGradient id="${ns}-board" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${t.top}"/><stop offset="1" stop-color="${t.bottom}"/></linearGradient></defs>`
+      : "";
+  const boardMarkup =
+    defs +
+    (t.top ? `<path d="${board}" fill="url(#${ns}-board)"/>` : "") +
+    `<path${attrs({ d: board, stroke: t.edge, "stroke-width": B.edgeWidth, "stroke-opacity": t.edgeOpacity })}/>` +
+    `<path d="${accent}" stroke="${accentColor}" stroke-width="1.75" stroke-linecap="round"/>`;
+
+  // the emblem's tight box (5 to 123) scaled to the mark size and centred on the board's height
+  const es = B.mark / 118;
+  const emblem = `<g transform="translate(${n(B.pad - 5 * es)} ${n((H - B.mark) / 2 - 5 * es)}) scale(${n(es)})">${emblemMarkup(
+    tone === "mono" ? "mono" : "color",
+    B.mark < SMALL_EMBLEM_BELOW_PX ? "small" : "full",
+    ns,
+  )}</g>`;
+
+  return { inner: boardMarkup + emblem + label + wordmark, viewBox: `0 0 ${W} ${H}`, width: W, height: H };
 }

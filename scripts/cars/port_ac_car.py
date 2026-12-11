@@ -768,6 +768,46 @@ AUTO_EXTRAS = {
                            for i in range(8)],
                   'blinkRpm': 6500, 'blinkHz': 4},
     ),
+    # iballobar13's Mazda MX-5 NE GT4: the rear wing (and its moving bolts) at the setup's default angle, 40 of 0-70,
+    # where the kn5 has it at 0 (setup.ini WING_2, aero.ini WING_2 ANGLE, wing_animations.ini ANIMATION_0). Its txMaps
+    # alphas are UV coverage, 0 or 1 and nothing between, as on the Copa Montana and the JS P4: read as chrome they
+    # baked the body's 16 px paint at 1292x2048 and turned parts of the seat, belts and interior trim to chrome
+    'ib13_mazda_mx5_ne_gt4': dict(
+        part_poses={'REAR_WING': ('Rear_Wing.ksanim', 57), 'GEO_Bolts_RW_Move': ('Rear_Wing.ksanim', 57)},
+        maps_alpha_coverage=True,
+    ),
+    'ib13_copa_montana': dict(maps_alpha_coverage=True),
+    'ib13_ligier_jsp4': dict(maps_alpha_coverage=True),
+    # iballobar13's Audi R8 Hypercar in the High Downforce kit its physics runs (setup.ini WING_0 at 0, aero.ini
+    # MAP_0): the rear element at its default 42 of 0-60 (aero.ini WING_5 ANGLE, wing_animations.ini ANIMATION_2),
+    # where the kn5 has it at 0. The Low Drag kit's wing and the brake-duct blanks its kit and duct animations show only
+    # away from their defaults (scale 0 at frame 0) are left out; the kn5 has them all in place. The front element has no
+    # animation bound and stays as the kn5 has it
+    'audi_r8_hit': dict(
+        part_poses={'GEO_REGULAR_REAR_WING_ADJ': ('rear_element.ksanim', 69),
+                    'GEO_REGULAR_DRS_MECH_MOVILE': ('rear_element.ksanim', 69)},
+        skip_nodes=('COCKPIT_LR', 'CINTURE_ON', 'GEO_LM_REAR_WING',
+                    'GEO_DUCTS_B_FL', 'GEO_DUCTS_B_RF', 'GEO_DUCTS_B_LR', 'GEO_DUCTS_B_RR'),
+        maps_alpha_coverage=True,
+    ),
+    # Yezhrod's Aston Martin V8 Vantage GTE in its 2017 #97 livery. The extension's inner windscreen layer
+    # (window_int.kn5, inserted as LOD_A_GLASS_INTERIOR) is only a scratched film on the inside of the glass the main kn5
+    # already draws, so it is left out with the low-detail cockpit and the belts-on node
+    'Yzd_Aston_Martin_V8_Vantage_GTE': dict(
+        default_skin='97_AMR_2017',
+        skip_nodes=('COCKPIT_LR', 'CINTURE_ON', 'LOD_A_GLASS_INTERIOR'),
+    ),
+    # Yezhrod's Nissan GT-R NISMO GT1: the two Sumo Power liveries bring a txMaps of their own (Car_Body_Map.dds, 512
+    # px) whose alpha comes in three steps, 0.15, 0.5 and 0.76, lowest over the black rear. It marks no chrome: the
+    # mod's previews show that rear black. Read as chrome it baked the rear pale lilac, the reflection mask in the
+    # black's hue. The kn5's own specular maps (the cockpit's, the small parts') still mark their metal
+    'Yzd_Nissan_GTR_R35_GT1': dict(maps_alpha_no_metal=('Car_Body_Map.dds',)),
+    # iballobar13's CAT04: the CAT01 livery recolours the flat-coloured hubs (Orange_Metal.dds) and rims
+    # (Rim_Detail.dds) as well as the bodywork. Its Skin_MAP's alpha is 1 on the UV islands and 0 off them, which
+    # marks no chrome
+    'etseibmotorsport_cat04': dict(skin_flats=True, maps_alpha_coverage=True),
+    # Yezhrod's Oreca 07 (2022): the one livery folder whose name is not ASCII keeps its umlaut in its id
+    'yzd_oreca_07_2022': dict(skin_ids={'2022 #21 M\u00fchlner Motorsport ELMS': '2022_21_muehlner_motorsport_elms'}),
 }
 # The car folders the presets were written for
 PRESET_BY_FOLDER = {'suzuki_liana': 'liana', 'mt_mtr_496r': 'mtr-496r',
@@ -1069,6 +1109,11 @@ def diffuse_dimming(props):
 
 # A txMaps alpha varying this much carries a mask (`metal_mask`)
 METAL_MASK_STD = 0.05
+# A diffuse under this many pixels across is a placeholder (`baked_image`)
+PLACEHOLDER_PX = 64
+# A coverage mask is 0 or 1: past this share of its pixels between 0.05 and 0.95 (island edges come to a few %), an
+# alpha is graded and still marks chrome under `maps_alpha_coverage`
+COVERAGE_GRADED_SHARE = 0.10
 
 
 def metal_mask(m, src, size=None):
@@ -1076,17 +1121,36 @@ def metal_mask(m, src, size=None):
     txMaps carry an alpha of 1 all over; a modder who paints one in (the F1 2007 McLaren's skins: about 0.27 on the
     chrome silver, 0.95 on the red and black) marks chrome with its low values: in the mod's renders those pixels
     mirror their surroundings tinted by their own colour, as a metal does (inferred from the renders). A flat alpha,
-    1, or a 0 the exporter never wrote, marks nothing"""
+    1, or a 0 the exporter never wrote, marks nothing. Nor does one a car's `maps_alpha_coverage` names a coverage mask
+    (mark_maps_alpha_coverage): 1 on the UV islands and 0 between them, which a small bake would smear onto the body. A
+    graded alpha on such a car is still read as chrome (the Copa Montana's grille badge, whose txMaps is its icon at
+    0.55: its gold). Nor does the alpha of a txMaps a car's `maps_alpha_no_metal` names, graded or not"""
     t = m['maps'].get('txMaps')
-    if 'MultiMap' not in m['shader'] or t not in src:
+    if 'MultiMap' not in m['shader'] or t not in src or m.get('maps_alpha_no_metal'):
         return None
     a = decode(src[t]).getchannel('A')
+    if m.get('maps_alpha_coverage'):
+        full = np.asarray(a, np.float32) / 255.0
+        if np.mean((full > 0.05) & (full < 0.95)) < COVERAGE_GRADED_SHARE:
+            return None
     if size is not None and a.size != tuple(size):
         a = a.resize(tuple(size), Image.BILINEAR)
     a = np.asarray(a, np.float32) / 255.0
     if a.std() < METAL_MASK_STD:
         return None
     return 1.0 - a
+
+
+def mark_maps_alpha_coverage(materials, preset):
+    """With `maps_alpha_coverage` (a car's AUTO_EXTRAS), every material's txMaps alpha that is 0 or 1 is read as where
+    the exporter drew the UV islands, not as chrome (metal_mask); the materials on a txMaps `maps_alpha_no_metal` names
+    (any case) read none from its alpha"""
+    no_metal = {t.lower() for t in preset.get('maps_alpha_no_metal', ())}
+    for m in materials:
+        if preset.get('maps_alpha_coverage'):
+            m['maps_alpha_coverage'] = True
+        if (m['maps'].get('txMaps') or '').lower() in no_metal:
+            m['maps_alpha_no_metal'] = True
 
 
 def baked_image(key, src, mats, limit):
@@ -1103,6 +1167,14 @@ def baked_image(key, src, mats, limit):
     if mean and max(diffuse.size) > limit:
         k = limit / max(diffuse.size)
         diffuse = resize_straight(diffuse, (round(diffuse.width * k), round(diffuse.height * k)))
+    elif mean and max(diffuse.size) < PLACEHOLDER_PX and m['maps'].get('txMaps') in src \
+            and metal_mask(m, src) is not None:
+        # A placeholder diffuse (a skin that shows the detail alone: a bare carbon skin's 16 px of white with no alpha)
+        # is baked at its txMaps' size, up to `limit`: at its own size the metal mask's edges smear over all of it. With
+        # no mask (a flat alpha, or a car's `maps_alpha_coverage`) the bake is one colour, and stays small
+        size = decode(src[m['maps']['txMaps']]).size
+        k = min(1.0, limit / max(size))
+        diffuse = resize_straight(diffuse, (round(size[0] * k), round(size[1] * k)), Image.BICUBIC)
     im = bake_multimap(diffuse, detail, m['props'].get('detailUVMultiplier', 1.0), flat=mean)
     metal = metal_mask(m, src, im.size)
     if metal is None:
@@ -1311,6 +1383,25 @@ def auto_spec(m, stats, preset, by_name=None):
         alpha = d['alpha'] / 255.0
     else:
         tex = diff
+    # A map a livery replaces. `skin_flats` (a car whose liveries recolour plain parts, as the CAT04's CAT01 livery turns
+    # its orange hubs black and its rims white): a flat map kept as a small texture, baked as AC shades it, so the
+    # livery's own file can swap it; otherwise it would be one colour in the model, which no livery file reaches
+    if preset.get('skin_flats'):
+        if tex is None and d is not None and not glass:
+            skins = {n.lower() for n in preset.get('skin_textures', ())}
+            if t is not None and ((diff or '').lower() in skins or (det or '').lower() in skins):
+                tex, colour = 'bakemean:' + name, None
+                spec.pop('detail', None)
+            elif (diff or '').lower() in skins:
+                tex, colour = diff, None
+    elif tex is None and diff and diff.lower() in {n.lower() for n in preset.get('skin_textures', ())} \
+            and name not in preset.get('paint', ()):
+        # Any other car: a map a livery replaces stays a map where the default skin's is one flat colour (iballobar13's
+        # rear wing, carbon until a livery paints it, and race numbers the default skin leaves clear): each livery's file
+        # goes in its place
+        spec.pop('detail', None)
+        tex = multimap_bake_key(m, stats) if t is not None else diff
+        colour, alpha = None, 1.0
 
     if glass:
         mode = 'BLEND'
@@ -1345,6 +1436,14 @@ def auto_spec(m, stats, preset, by_name=None):
 
     paint_of = next((p for p in preset.get('paint', ()) if p != name and diff and
                      (by_name.get(p) or {}).get('maps', {}).get('txDiffuse') == diff), None) if by_name else None
+    # A multimap whose own detail is another texture than the paint's takes its colour from that detail, not from the
+    # paint's: the Zonda C12R's accents (#0044CC) and carbon draw on the paint's AO atlas with details of their own, and
+    # in the paint's bake (#001133) they were near black
+    if paint_of and det:
+        pm = by_name[paint_of]
+        own_det = pm['maps'].get('txDetail') if 'MultiMap' in pm['shader'] and pm['props'].get('useDetail', 0) >= 0.5 else None
+        if own_det and det.lower() != own_det.lower():
+            paint_of = None
     if paint_of and not glass:
         # Another part drawn from the paint's own atlas (a banner, a weatherstrip, a wishbone): the paint's texture, so a
         # livery changes one file for both. The atlas's alpha is the multimap mask, not transparency
@@ -3740,6 +3839,7 @@ def main():
         title = str(ui.get('name') or '').strip() or None
         preset = auto_preset(a.car_dir, loaded, data, kn5_name, title=title)
         preset.update(AUTO_EXTRAS.get(os.path.basename(os.path.normpath(a.car_dir)), {}))
+        mark_maps_alpha_coverage(loaded[1], preset)
         # Material/shader replacements from both extension/ext_config.ini and the selected skin's ext_config.ini
         target_skin = a.skin or preset['default_skin']
         full_cfg = ac_ext_config.load_car_ext_config(a.car_dir, target_skin)
@@ -3780,6 +3880,7 @@ def main():
             # The model read afresh for the skins: the first copy let go before, so a large one isn't held twice
             loaded = None
             textures, materials, kn5_nodes = read_kn5(kn5)
+            mark_maps_alpha_coverage(materials, preset)
             if preset.get('part_nodes'):
                 add_model_replacements(a.car_dir, os.path.basename(kn5), textures, materials, kn5_nodes,
                                        mirror_names={n for _, n in read_mirrors(read_car_data(a.car_dir))})

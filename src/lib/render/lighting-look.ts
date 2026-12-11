@@ -39,6 +39,14 @@ export const AO = {
   /** Fades out between these view distances (m): far scenery is covered by the haze and the AO can't resolve it */
   fadeStartM: 40,
   fadeEndM: 110,
+  /**
+   * Near-field attenuation inside the cockpit (m): enclosed cabin walls sit 0.3-1.2 m from the driver's eye, where a
+   * full outdoor world radius (1.0-2.4 m) crushes the dashboard and wheel to black. Ramps from `nearFloor` up to 1.0
+   * outside the cabin so exterior car and track occlusion stays at full strength.
+   */
+  nearStartM: 0.4,
+  nearEndM: 1.8,
+  nearFloor: 0.25,
   /** HDR luminance where pixels start and finish keeping their light (lamps, glints, the sky seen in glass) */
   keepLumStart: 2.5,
   keepLumEnd: 8,

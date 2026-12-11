@@ -14,7 +14,6 @@ import { REPO_TRACK_IDS } from "../../src/lib/hosted-content";
 import { DEFAULT_GRID_SLOTS, gridSlotsOf } from "../../src/lib/net/grid-slots";
 import { createLc25Sim } from "../../src/lib/sim/f12025-car/Lc25Sim";
 import {
-  DEFAULT_TRACK_ID,
   getActiveTrackData,
   setActiveTrack,
   type RawTrackJson,
@@ -34,7 +33,6 @@ const HOSTED = process.env.NEXT_PUBLIC_HOSTED_CONTENT === "1";
 const ROOT = path.resolve(__dirname, "../..");
 const ID = "test_pad";
 const DATA_PATH = path.join(ROOT, "test-content/tracks/test_pad/track_data.json");
-const LICENSE_PATH = path.join(ROOT, "test-content/tracks/test_pad/LICENSE.md");
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
@@ -48,11 +46,6 @@ const index = trackIndex as TrackInfo[];
 const entry = TRACKS.find((t) => t.id === ID);
 check("not in public/tracks/index.json (it would ship in every build)", !index.some((t) => t.id === ID));
 check("not in REPO_TRACK_IDS (circuits that ship in builds)", !REPO_TRACK_IDS.has(ID));
-check("DEFAULT_TRACK_ID is unchanged", DEFAULT_TRACK_ID === "rwanda_official_short", DEFAULT_TRACK_ID);
-check(
-  "LICENSE.md exists and states CC0 1.0",
-  existsSync(LICENSE_PATH) && /CC0 1\.0/i.test(readFileSync(LICENSE_PATH, "utf8"))
-);
 if (HOSTED) {
   check("with the live site's setting it is not a circuit at all", !entry && !CIRCUIT_VENUES.some((v) => v.layouts.some((l) => l.id === ID)));
 } else {

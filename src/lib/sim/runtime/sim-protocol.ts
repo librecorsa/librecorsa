@@ -70,6 +70,7 @@ export const CAR_CALLABLE = [
   "setTrackEvolutionSample",
   "setWeatherSample",
   "setSimRealism",
+  "setRaceFuel",
   "setEnergySession",
   "activateBoostOverride",
   "applyRigidBodyCollision",
@@ -79,6 +80,8 @@ export type CarCallable = (typeof CAR_CALLABLE)[number];
 /** An AI race's setup, as `startAiRace` gives it to the field */
 export interface RaceStartSetup {
   laps: number;
+  /** A timed race's time (min, `AiRace.raceMinutes`); absent: a race over `laps` */
+  raceMinutes?: number;
   gridOrder: AiGridOrder;
   playerGrid: PlayerGridSlot;
   damage: DamageLevel;
@@ -96,6 +99,8 @@ export interface RaceStartSetup {
   qualifying?: QualifyingGridInput;
   /** Pit stops every car has to make (`AiRace.pitStopsRequired`) */
   pitStops?: number;
+  /** Fuel use (`AiRace.fuelUse`); absent: off */
+  fuelUse?: boolean;
 }
 
 /**
@@ -140,15 +145,30 @@ export interface RaceRosterEntry {
   vehicle?: VehicleModelId;
 }
 
+/** WebHID-specific wheel options forwarded alongside FFB shape settings when WebHID plays in the worker */
+export interface FfbHidOptions {
+  rotationDeg?: number;
+  ffbFriction?: number;
+  ffbInertia?: number;
+  revLeds?: boolean;
+}
+
+/** Inline FFB frame metadata coalesced onto an `inputs` command (1 message per frame instead of 2) */
+export interface InlineFfbFrame {
+  active: boolean;
+  rimDeg: number | null;
+  dtS: number;
+}
+
 /**
  * A wheel's force feedback in the worker (`worker-ffb.ts`). The page decides the route and reads the wheel; the worker
- * works the force out on the car it steps and sends it to the bridge on a socket of its own (`connect`), so a page
- * stall leaves no gap in it. The page's own messages for the bridge (a zero force in the menus, the direction test,
- * telemetry) go on that socket too (`send`)
+ * works the force out on the car it steps and sends it to the bridge on a socket of its own (`connect`) or straight to
+ * a paired WebHID wheel (`hidConnect`), so a page stall leaves no gap in it. The page's own messages for the bridge
+ * (a zero force in the menus, the direction test, telemetry) go on that socket too (`send`)
  */
 export type FfbCommand =
-  /** What the force is worked out with: settings changed, another car. `drive`: the force goes to the bridge */
-  | { type: "ffb"; op: "config"; settings: FfbShapeSettings; vehicle?: string; carLockDeg: number; drive: boolean }
+  /** What the force is worked out with: settings changed, another car. `drive`: the force goes to the worker's output */
+  | { type: "ffb"; op: "config"; settings: FfbShapeSettings; vehicle?: string; carLockDeg: number; drive: boolean; hidOpts?: FfbHidOptions }
   /**
    * Before a driving frame's controls: the rim as the page read it, and the time since the force feedback's last frame
    * (s, as the page's own client counts it). `active`: the frame drives with the wheel (its force is played)
@@ -156,10 +176,26 @@ export type FfbCommand =
   | { type: "ffb"; op: "frame"; active: boolean; rimDeg: number | null; dtS: number }
   /** Zero the wheel now and forget the driving state (a pause, a hidden tab, a reset) */
   | { type: "ffb"; op: "stop" }
+  /** Page unload / emergency kill: send immediate zero force + Stop All / disable motors on the worker's WebHID wheel */
+  | { type: "ffb"; op: "emergencyStop" }
   /** Take the bridge over on the worker's own socket (on), or let go of it */
   | { type: "ffb"; op: "connect"; on: boolean }
   /** A message of the page's for the bridge, on the worker's socket */
-  | { type: "ffb"; op: "send"; msg: object };
+  | { type: "ffb"; op: "send"; msg: object }
+  /** Take over an already-paired WebHID wheel in the worker via `self.navigator.hid.getDevices()` */
+  | {
+      type: "ffb";
+      op: "hidConnect";
+      vendorId?: number;
+      productId?: number;
+      productName?: string | null;
+      rotationDeg?: number;
+      wantedConditions?: { friction?: boolean; inertia?: boolean };
+    }
+  /** Release the worker-side WebHID wheel cleanly (settings off, session end, or handback) */
+  | { type: "ffb"; op: "hidDisconnect" }
+  /** Play the direction test on the worker-owned WebHID wheel */
+  | { type: "ffb"; op: "hidTest"; invert: boolean };
 
 /** The worker's bridge socket, as the page's client keeps its own (`wheel-ffb.ts` FfbStatus) */
 export interface WorkerFfbStatus {
@@ -194,9 +230,10 @@ export type SimCommand =
   | { type: "ping"; id: number }
   /**
    * Memory the page shares with the worker (`sim-shared.ts`), where the page is cross-origin isolated: sent first, or
-   * never. The worker writes the lockstep frames it has handled there as well as in its messages
+   * never. The worker writes the lockstep frames it has handled there; with `zeroCopy: true`, hot-path `CarState`,
+   * 500 Hz FFB samples, and AI field poses also ride through the `SharedArrayBuffer` (`sabState`) without cloning.
    */
-  | { type: "shared"; words: Int32Array }
+  | { type: "shared"; words: Int32Array; zeroCopy?: boolean }
   /**
    * The car to simulate, and with the first one the circuit; answered with `ready`. A later `init` replaces the car
    * (a car change). `car` numbers the cars: the events about one carry its number
@@ -228,7 +265,13 @@ export type SimCommand =
    * and whose presses these controls carry, as one frame at a lower rate would. `rc`: the race control the page
    * answers for the car this frame (an online race's); absent, the car's own
    */
-  | { type: "inputs"; inputs: Partial<ControlInputs>; frame?: { dtS: number; wallMs: number; folded?: number }; rc?: PageRaceControl }
+  | {
+      type: "inputs";
+      inputs: Partial<ControlInputs>;
+      frame?: { dtS: number; wallMs: number; folded?: number };
+      rc?: PageRaceControl;
+      ffbFrame?: InlineFfbFrame;
+    }
   /** Stop the clock (pause, a menu, the replay) until the next `inputs` */
   | { type: "hold" }
   /** `?perf=1`: time the simulation's work and send a `perf` event about once a second (or stop) */
@@ -269,6 +312,23 @@ export type SimEvent =
       frames: number;
     }
   /**
+   * Zero-copy SAB notification (`shared.zeroCopy: true`): `CarState`, `ffbMeter`, and 500 Hz `ffb` samples were written
+   * into `SharedSimMemory` without structured cloning. Carries only lightweight metadata plus occasional `telemetry` or
+   * AI `field` slot notification (`slot >= 0` lives in SAB; `poses` is only present as a Transferable fallback when
+   * `count > MAX_SAB_AI_CARS`).
+   */
+  | {
+      type: "sabState";
+      car: number;
+      epoch: number;
+      wallMs: number;
+      leadS: number;
+      frames: number;
+      telemetry?: Partial<CarTelemetry>;
+      field?: { race: number; epoch?: number; ageS: number; slot: number; seq: number; count: number; poses?: Float64Array };
+      hasMeter?: boolean;
+    }
+  /**
    * A lockstep frame was handled and sent no state of its own (the car ran on through all of its time while it was
    * late): the count of frames handled, as a state carries it. Not sent where memory is shared (`sim-shared.ts`)
    */
@@ -300,11 +360,17 @@ export type SimEvent =
    */
   | { type: "ffb"; status: WorkerFfbStatus; opened: boolean }
   | { type: "ffb"; out: object }
+  /** Worker WebHID wheel ready (or released/disconnected) */
+  | { type: "ffb"; hidReady: boolean; device?: string | null; hasDamper?: boolean; hasRevLeds?: boolean }
+  /** Worker cannot open WebHID (missing `navigator.hid`, no matching device, or `open()` failed): page reopens it */
+  | { type: "ffb"; hidFallback: true; reason?: string }
   | { type: "error"; message: string };
 
 /** What an event moves to the page rather than copies (`postMessage`'s transfer list): an AI race's pose array */
 export function eventTransfer(event: SimEvent): ArrayBuffer[] | null {
-  return event.type === "state" && event.field ? [event.field.poses.buffer as ArrayBuffer] : null;
+  if (event.type === "state" && event.field) return [event.field.poses.buffer as ArrayBuffer];
+  if (event.type === "sabState" && event.field?.poses) return [event.field.poses.buffer as ArrayBuffer];
+  return null;
 }
 
 /** What a command moves to the worker rather than copies: the pose arrays it hands back */

@@ -98,9 +98,9 @@ async function main() {
   await tick();
   const ws = FakeWebSocket.last!;
   check(
-    'the socket goes to the next race, as this car, with a secret, its version and the schedule it follows',
-    /\/api\/races\/next\?peer=peer_\w+&token=[a-f0-9]{36}&v=\d+&sched=\d+$/.test(ws.url) &&
-      ws.url.endsWith(`&v=${PROTOCOL_VERSION}&sched=${RACE_SCHEDULE_VERSION}`) &&
+    'the socket goes to the next race, as this car, with a secret, its version, the schedule it follows and that it knows timed races, with its pit crew',
+    /\/api\/races\/next\?peer=peer_\w+&token=[a-f0-9]{36}&v=\d+&sched=\d+&timed=1&pits=1$/.test(ws.url) &&
+      ws.url.endsWith(`&v=${PROTOCOL_VERSION}&sched=${RACE_SCHEDULE_VERSION}&timed=1&pits=1`) &&
       ws.binaryType === 'arraybuffer',
     ws.url.replace(/token=[a-f0-9]*/, 'token=…')
   );

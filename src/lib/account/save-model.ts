@@ -132,6 +132,8 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   [SYNC_STATE_KEY]: "device",
   [RELOAD_MARK_KEY]: "device",
   // Rebuilt from IndexedDB, or fetched from the boards
+  "librecorsa.bestLapSummaries.v2": "rebuilt",
+  // The index before it named mod cars: removed when v2 is written
   "librecorsa.bestLapSummaries.v1": "rebuilt",
   "librecorsa.bestLapsUpdatedAt": "rebuilt",
   "lc.boardBest": "rebuilt",
@@ -323,14 +325,15 @@ const fieldHash = (field: string, value: unknown) => hashValue(accountShare(fiel
 
 /**
  * Members an account settings field gained after player accounts went live, with their defaults (Nov 2026: the
- * spotter's, and the AI races' pit stops). A device whose last sync came before one of them agreed on the field
- * without it, and the first save of the newer build stores the default: that is no choice of the player's, so it must
- * not outweigh what another device chose for the field. A new member of an account field goes here too: the verify
- * suite checks every member against the fields as they were then, and these defaults against the settings' own.
+ * spotter's, and the AI races' pit stops; Dec 2026: the AI race's length, laps or time, and its Fuel use rule). A device
+ * whose last sync came before one of them agreed on the field without it, and the first save of the newer build stores
+ * the default: that is no choice of the player's, so it must not outweigh what another device chose for the field. A new
+ * member of an account field goes here too: the verify suite checks every member against the fields as they were then,
+ * and these defaults against the settings' own.
  */
 export const LATER_ACCOUNT_MEMBERS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   audio: { spotter: false, spotterVoice: "jim", spotterRadio: true },
-  race: { pitStops: 0 },
+  race: { pitStops: 0, length: "laps", minutes: 15, fuelUse: false },
   profile: { anonymousUsage: true },
 };
 

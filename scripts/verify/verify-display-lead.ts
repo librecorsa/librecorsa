@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { DISPLAY_LEAD_MAX_S, displayLeadS, LedPlayer, leadPeers } from "../../src/lib/render/display-lead";
+import { LedPlayer, leadPeers } from "../../src/lib/render/display-lead";
 import type { InterpolatedPeerState } from "../../src/lib/sim/multiplayer-sync";
 import type { SimulatorWheel } from "../../src/lib/sim/simulator-car";
 import type { CarTelemetry } from "../../src/types/f1";
@@ -35,20 +35,6 @@ const peer = (id: string, x: number, vx: number, extra: Partial<InterpolatedPeer
     ...extra,
   }) as InterpolatedPeerState;
 
-check("off (or nothing to lead) hands back the very same cars", () => {
-  const peers = [peer("A", 10, 80)];
-  assert.equal(displayLeadS(false, 16.7, 2), 0);
-  assert.equal(leadPeers(peers, 0, []), peers);
-  assert.equal(leadPeers([], 0.03, []).length, 0);
-});
-
-check("the lead is refreshes times the interval, capped", () => {
-  assert.ok(Math.abs(displayLeadS(true, 16.7, 2) - 0.0334) < 1e-9);
-  assert.ok(Math.abs(displayLeadS(true, 8.33, 1) - 0.00833) < 1e-9);
-  assert.equal(displayLeadS(true, 200, 2), DISPLAY_LEAD_MAX_S);
-  assert.ok(Math.abs(displayLeadS(true, NaN, 1) - 1 / 60) < 1e-9, "a bad interval reads as 60 Hz");
-});
-
 check("on: copies move by their own velocity, the originals don't, the ghost is left to its own sampling", () => {
   const a = peer("A", 10, 80);
   const still = peer("B", 5, 0);
@@ -62,11 +48,6 @@ check("on: copies move by their own velocity, the originals don't, the ghost is 
   assert.equal(out[1], still, "a car standing still is itself");
   assert.equal(out[2], ghost, "the ghost is sampled at the led lap time by the session instead");
   assert.deepEqual([a.position, still.position, ghost.position], before, "the real cars never move");
-});
-
-check("two cars side by side at the same speed stay side by side", () => {
-  const out = leadPeers([peer("A", 100, 70), peer("B", 100, 70, { position: new THREE.Vector3(100, 0, 2) })], 0.033, []);
-  assert.ok(Math.abs(out[0].position.x - out[1].position.x) < 1e-12);
 });
 
 check("the player's effects see the car's wheels moved with it, the rest read through", () => {

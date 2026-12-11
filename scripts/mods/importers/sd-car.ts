@@ -54,14 +54,11 @@ import { modSimProfile, MOD_PHYSICS_FORMAT } from "../../../src/lib/mods/mod-phy
 import { VEHICLE_MODELS } from "../../../src/lib/cars/vehicle-models";
 import type { CarSimProfile } from "../../../src/lib/sim/f12026-car/F12026CarSim";
 import type { VehicleModelId } from "../../../src/types/f1";
-import type { ModCarClass, ModCredit } from "../../../src/lib/mods/mod-manifest";
+import { MOD_CAR_CLASSES, type ModCredit } from "../../../src/lib/mods/mod-manifest";
+import { classOption, classSoundCar } from "../lib/car-classes";
+import { ffbWords, fitFfbReference, withFfbReference } from "../lib/ffb-fit";
 import { getActiveTrackData } from "../../../src/lib/track-data";
 import { loadGlbGeometry } from "../../lib/glb-geometry";
-
-const CLASSES: ModCarClass[] = ["f1", "gt3", "proto", "classic", "road"];
-
-/** The game's car whose sound a class borrows when the car has no sample of its own */
-const SOUND_BY_CLASS: Record<ModCarClass, string> = { f1: "lc26", gt3: "amg-gt3", proto: "mtr-496r", classic: "porsche-934-rsr", road: "vw-scirocco-gtx" };
 
 /** The game's shared folders: in the Speed Dreams install the car sits in (`cars/models/<car>`), then in the cache */
 function sharedDirs(carDir: string): { objects: string[]; textures: string[]; sound: string[] } {
@@ -297,7 +294,8 @@ const importer: Importer & { convert(argv: string[], work: string): Promise<stri
   --fetch <car>            download the car (its folder's name, e.g. ls2-cavallo-360r) at its pinned revision first
   --base <model>           the vehicle model to build its physics on (default: the closest to the car)
   --id <id>                the car's id in the package (default: its folder's name)
-  --class <class>          f1, gt3, proto, classic or road (default: by its Speed Dreams category)
+  --class <class>          the game's class it joins: ${MOD_CAR_CLASSES.join(", ")} (default: by its Speed Dreams
+                           category)
   --year <year>            its year in the menus (default: by its category)
   --category <file>        its category's XML, when it isn't beside the car (…/cars/categories/<category>.xml)
   --personal               convert a car whose licence doesn't let it be shared; the package says so
@@ -334,7 +332,7 @@ ${PACKAGE_USAGE}
     const xml = join(carDir, `${car}.xml`);
     if (!existsSync(xml)) throw new Error(`${carDir}: no ${car}.xml (the folder must keep the car's own name)`);
     if (values.base && !PHYSICS_BASES.includes(values.base as VehicleModelId)) throw new Error(`--base must be one of ${PHYSICS_BASES.join(", ")}`);
-    if (values.class && !CLASSES.includes(values.class as ModCarClass)) throw new Error(`--class must be one of ${CLASSES.join(", ")}`);
+    const chosenClass = classOption(values.class);
     if (values.year !== undefined && !/^\d{4}$/.test(values.year)) throw new Error(`--year must be a year (1890 to 2100), not "${values.year}"`);
 
     // ---- 1. Parameters: the car over its category
@@ -378,7 +376,7 @@ ${PACKAGE_USAGE}
 
     // ---- 3. Physics
     const phys = sdCarPhysics(params, { base: values.base as VehicleModelId | undefined });
-    const classId = (values.class as ModCarClass | undefined) ?? phys.classId;
+    const classId = chosenClass ?? phys.classId;
     const year = values.year ? Number(values.year) : phys.year;
     if (!(year >= 1890 && year <= 2100)) throw new Error(`--year must be a year (1890 to 2100), not ${year}`);
     const baseProfile = VEHICLE_MODELS[phys.base].simProfile!;
@@ -391,8 +389,8 @@ ${PACKAGE_USAGE}
     profileOf(phys.patch);
     const targets = sdAeroTargets(phys.car);
     const fit = fitAero(baseProfile, phys.patch, targets, profileOf);
-    const patch = withAero(phys.patch, fit.aero);
-    const profile = profileOf(patch);
+    let patch = withAero(phys.patch, fit.aero);
+    let profile = profileOf(patch);
     console.log(`      physics: ${phys.base} (${phys.reason}); ${phys.rows.length} values from the XML, ${phys.leftOut.length} left at the base's`);
 
     const expected = expectedTopSpeed(phys.car, targets.drag);
@@ -407,6 +405,13 @@ ${PACKAGE_USAGE}
       if (!values["skip-drive-check"]) throw new Error(`${msg} (--skip-drive-check packages it anyway)`);
       console.log(`      ${msg}`);
     }
+    // Its full force at the wheel, fitted on a lap of RISE as the game's own ports' are (lib/ffb-fit.ts)
+    const ffb = await fitFfbReference(profile);
+    if (!("why" in ffb)) {
+      patch = withFfbReference(patch, ffb.referenceNm);
+      profile = profileOf(patch);
+    }
+    console.log(ffbWords(ffb));
 
     // ---- 4. Model, liveries, picture; sound
     const paramsJson = join(work, "params.json");
@@ -462,14 +467,14 @@ ${PACKAGE_USAGE}
         samplePath = undefined;
       }
     }
-    let sound: { dir: string; limiterRpm: number } | { car: string } = { car: SOUND_BY_CLASS[classId] };
+    let sound: { dir: string; limiterRpm: number } | { car: string } = { car: classSoundCar(classId) };
     let soundNote = "";
     const rpmScale = params.num("Sound", "rpm scale") ?? 1;
     // The bank's Ogg loops are encoded with ffmpeg, from PATH (`ffmpeg -version` runs on every platform)
     const ffmpeg = spawnSync("ffmpeg", ["-version"], { stdio: "ignore" }).status === 0 ? "ffmpeg" : null;
-    if (!samplePath) soundNote = `the game's ${SOUND_BY_CLASS[classId]} (${sampleLeftOut ? `${sampleLeftOut} can't be shared` : `the engine sample ${sample} was not found`})`;
-    else if (!ffmpeg) soundNote = `the game's ${SOUND_BY_CLASS[classId]} (ffmpeg isn't installed, so its engine sample ${sample} couldn't be converted)`;
-    else if (!(rpmScale > 0)) soundNote = `the game's ${SOUND_BY_CLASS[classId]} (Sound/rpm scale is ${rpmScale}, so its engine sample has no pitch)`;
+    if (!samplePath) soundNote = `the game's ${classSoundCar(classId)} (${sampleLeftOut ? `${sampleLeftOut} can't be shared` : `the engine sample ${sample} was not found`})`;
+    else if (!ffmpeg) soundNote = `the game's ${classSoundCar(classId)} (ffmpeg isn't installed, so its engine sample ${sample} couldn't be converted)`;
+    else if (!(rpmScale > 0)) soundNote = `the game's ${classSoundCar(classId)} (Sound/rpm scale is ${rpmScale}, so its engine sample has no pitch)`;
     else {
       const audio = join(work, "audio");
       try {
@@ -481,7 +486,7 @@ ${PACKAGE_USAGE}
         sound = { dir: audio, limiterRpm: phys.car.engine.limiterRpm };
         soundNote = `its own engine sample (${sample}), resampled to Speed Dreams' pitch at each rpm of the bank (rpm scale ${rpmScale}: the sample's own pitch at ${Math.round(5729.58 / rpmScale)} rpm), at Speed Dreams' loudness on and off throttle`;
       } catch (err) {
-        soundNote = `the game's ${SOUND_BY_CLASS[classId]} (its engine sample ${sample} couldn't be converted: ${(err as Error).message})`;
+        soundNote = `the game's ${classSoundCar(classId)} (its engine sample ${sample} couldn't be converted: ${(err as Error).message})`;
       }
     }
 
@@ -542,7 +547,7 @@ ${PACKAGE_USAGE}
           `${credit.license}${lic.fromList ? " (from Speed Dreams' official asset list: the car's folder has no licence file)" : ""}${terms.personal ? `. ${terms.note}: ${held.problems.join("; ")}` : ""}`,
           ...sharedParts.map((p) => `${p.what}: ${p.reading.licences.join(", ") || "no licence"} (${p.from})`),
         ].join("; "),
-        leftOutLiveries: [...leftOutLiveries, ...(sampleLeftOut ? [`${sampleLeftOut}: the game's ${SOUND_BY_CLASS[classId]} sound instead`] : [])],
+        leftOutLiveries: [...leftOutLiveries, ...(sampleLeftOut ? [`${sampleLeftOut}: the game's ${classSoundCar(classId)} sound instead`] : [])],
       })
     );
     extraFiles.push({ from: conversion, to: `cars/${pkgCarId}/CONVERSION.md` });

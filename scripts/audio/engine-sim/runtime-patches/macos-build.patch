@@ -1,0 +1,452 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index cba7f73..7d031f5 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -4,13 +4,21 @@ project(EngineSimUnityAudio LANGUAGES CXX)
+ set(CMAKE_CXX_STANDARD 17)
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)
+ 
++# macOS/Linux (local): MSVC-only keywords used by the vendored sources, and Homebrew flex/bison in place of
++# the bundled winflexbison
++if(NOT MSVC)
++    add_compile_definitions("__forceinline=inline __attribute__((always_inline))")
++endif()
++
+ set(ENGINE_SIM_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/engine-sim-runtime")
+ set(PIRANHA_ROOT "${ENGINE_SIM_ROOT}/dependencies/submodules/piranha")
+ set(SCS_ROOT "${ENGINE_SIM_ROOT}/dependencies/submodules/simple-2d-constraint-solver")
+ set(WINFLEXBISON_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/winflexbison-full")
+ 
+-set(FLEX_EXECUTABLE "${WINFLEXBISON_ROOT}/win_flex.exe" CACHE FILEPATH "win_flex executable")
+-set(BISON_EXECUTABLE "${WINFLEXBISON_ROOT}/win_bison.exe" CACHE FILEPATH "win_bison executable")
++if(WIN32)
++    set(FLEX_EXECUTABLE "${WINFLEXBISON_ROOT}/win_flex.exe" CACHE FILEPATH "win_flex executable")
++    set(BISON_EXECUTABLE "${WINFLEXBISON_ROOT}/win_bison.exe" CACHE FILEPATH "win_bison executable")
++endif()
+ find_package(FLEX REQUIRED)
+ find_package(BISON REQUIRED)
+ 
+@@ -35,6 +43,12 @@ add_library(engine_audio_piranha STATIC
+     ${PIRANHA_SOURCES}
+     ${FLEX_piranha_lexer_OUTPUTS}
+     ${BISON_piranha_parser_OUTPUTS})
++if(NOT WIN32)
++    # The scanner must be compiled against the FlexLexer.h of the flex that generated it (the bundled header is
++    # an older flex's: a mismatched class layout builds but breaks at run time)
++    get_filename_component(FLEX_BIN_DIR "${FLEX_EXECUTABLE}" DIRECTORY)
++    target_include_directories(engine_audio_piranha BEFORE PUBLIC "${FLEX_BIN_DIR}/../include")
++endif()
+ target_include_directories(engine_audio_piranha PUBLIC
+     "${CMAKE_CURRENT_BINARY_DIR}/generated"
+     "${PIRANHA_ROOT}/include"
+diff --git a/ThirdParty/engine-sim-runtime/dependencies/submodules/piranha/include/memory_management.h b/ThirdParty/engine-sim-runtime/dependencies/submodules/piranha/include/memory_management.h
+index 7550061..ba05769 100644
+--- a/ThirdParty/engine-sim-runtime/dependencies/submodules/piranha/include/memory_management.h
++++ b/ThirdParty/engine-sim-runtime/dependencies/submodules/piranha/include/memory_management.h
+@@ -2,16 +2,17 @@
+ #define PIRANHA_MEMORY_MANAGEMENT_H
+ 
+ #include <assert.h>
++#include <stdint.h>
+ 
+ namespace piranha {
+ 
+-    typedef unsigned __int64 mem_size;
++    typedef uint64_t mem_size;
+ 
+     constexpr mem_size KB = 1000;
+     constexpr mem_size MB = 1000 * KB;
+     constexpr mem_size GB = 1000 * MB;
+ 
+-#define CHECK_ALIGNMENT(pointer, required) assert((((unsigned __int64)((char *)(pointer))) % (required)) == 0)
++#define CHECK_ALIGNMENT(pointer, required) assert((((uint64_t)((char *)(pointer))) % (required)) == 0)
+ 
+ } /* namespace piranha */
+ 
+diff --git a/ThirdParty/engine-sim-runtime/dependencies/submodules/piranha/src/standard_allocator.cpp b/ThirdParty/engine-sim-runtime/dependencies/submodules/piranha/src/standard_allocator.cpp
+index ca8841a..84cf081 100644
+--- a/ThirdParty/engine-sim-runtime/dependencies/submodules/piranha/src/standard_allocator.cpp
++++ b/ThirdParty/engine-sim-runtime/dependencies/submodules/piranha/src/standard_allocator.cpp
+@@ -1,6 +1,10 @@
+ #include "../include/standard_allocator.h"
+ 
++#ifdef _MSC_VER
+ #include <malloc.h>
++#else
++#include <cstdlib>
++#endif
+ 
+ piranha::StandardAllocator *piranha::StandardAllocator::s_global = nullptr;
+ 
+diff --git a/ThirdParty/engine-sim-runtime/dependencies/submodules/simple-2d-constraint-solver/include/sparse_matrix.h b/ThirdParty/engine-sim-runtime/dependencies/submodules/simple-2d-constraint-solver/include/sparse_matrix.h
+index c8875c6..63af590 100644
+--- a/ThirdParty/engine-sim-runtime/dependencies/submodules/simple-2d-constraint-solver/include/sparse_matrix.h
++++ b/ThirdParty/engine-sim-runtime/dependencies/submodules/simple-2d-constraint-solver/include/sparse_matrix.h
+@@ -5,8 +5,9 @@
+ #include <stdint.h>
+ #include <string.h>
+ 
++#include "matrix.h"
++
+ namespace atg_scs {
+-    class Matrix;
+ 
+     template <int T_Stride = 3, int T_Entries = 2>
+     class SparseMatrix {
+diff --git a/ThirdParty/engine-sim-runtime/include/constants.h b/ThirdParty/engine-sim-runtime/include/constants.h
+index 8b39b44..0c81b9f 100644
+--- a/ThirdParty/engine-sim-runtime/include/constants.h
++++ b/ThirdParty/engine-sim-runtime/include/constants.h
+@@ -3,10 +3,10 @@
+ 
+ namespace constants {
+ 
+-    extern constexpr double pi = 3.14159265359;
+-    extern constexpr double R = 8.31446261815324;
+-    extern constexpr double root_2 = 1.41421356237309504880168872420969807856967187537694807317667973799;
+-    extern constexpr double e = 2.71828182845904523536028747135266249775724709369995;
++    inline constexpr double pi = 3.14159265359;
++    inline constexpr double R = 8.31446261815324;
++    inline constexpr double root_2 = 1.41421356237309504880168872420969807856967187537694807317667973799;
++    inline constexpr double e = 2.71828182845904523536028747135266249775724709369995;
+ 
+ } /* namespace Constants */
+ 
+diff --git a/ThirdParty/engine-sim-runtime/include/gas_system.h b/ThirdParty/engine-sim-runtime/include/gas_system.h
+index 29f674d..220d639 100644
+--- a/ThirdParty/engine-sim-runtime/include/gas_system.h
++++ b/ThirdParty/engine-sim-runtime/include/gas_system.h
+@@ -10,9 +10,12 @@
+ class GasSystem {
+     public:
+         struct Mix {
+-            double p_fuel = 0.0;
+-            double p_inert = 1.0;
+-            double p_o2 = 0.0;
++            // A constructor in place of default member initializers: clang needs them complete for the `= {}`
++            // default arguments below, inside the enclosing class
++            Mix() : p_fuel(0.0), p_inert(1.0), p_o2(0.0) {}
++            double p_fuel;
++            double p_inert;
++            double p_o2;
+         };
+ 
+         struct State {
+diff --git a/ThirdParty/engine-sim-runtime/include/ring_buffer.h b/ThirdParty/engine-sim-runtime/include/ring_buffer.h
+index f2a5f60..1f45af9 100644
+--- a/ThirdParty/engine-sim-runtime/include/ring_buffer.h
++++ b/ThirdParty/engine-sim-runtime/include/ring_buffer.h
+@@ -46,7 +46,7 @@ public:
+     }
+ 
+     inline void overwrite(T_Data data, size_t index) {
+-        if (start + index < m_capacity) {
++        if (m_start + index < m_capacity) {
+             m_buffer[m_start + index] = data;
+         }
+         else {
+diff --git a/ThirdParty/engine-sim-runtime/include/units.h b/ThirdParty/engine-sim-runtime/include/units.h
+index 291e3ca..6b35182 100644
+--- a/ThirdParty/engine-sim-runtime/include/units.h
++++ b/ThirdParty/engine-sim-runtime/include/units.h
+@@ -5,93 +5,93 @@
+ 
+ namespace units {
+     // Force
+-    extern constexpr double N = 1.0;
++    inline constexpr double N = 1.0;
+ 
+-    extern constexpr double lbf = N * 4.44822;
++    inline constexpr double lbf = N * 4.44822;
+ 
+     // Mass
+-    extern constexpr double kg = 1.0;
+-    extern constexpr double g = kg / 1000.0;
++    inline constexpr double kg = 1.0;
++    inline constexpr double g = kg / 1000.0;
+ 
+-    extern constexpr double lb = 0.45359237 * kg;
++    inline constexpr double lb = 0.45359237 * kg;
+ 
+     // Distance
+-    extern constexpr double m = 1.0;
+-    extern constexpr double cm = m / 100.0;
+-    extern constexpr double mm = m / 1000.0;
+-    extern constexpr double km = m * 1000.0;
++    inline constexpr double m = 1.0;
++    inline constexpr double cm = m / 100.0;
++    inline constexpr double mm = m / 1000.0;
++    inline constexpr double km = m * 1000.0;
+ 
+-    extern constexpr double inch = cm * 2.54;
+-    extern constexpr double foot = inch * 12.0;
+-    extern constexpr double thou = inch / 1000.0;
+-    extern constexpr double mile = m * 1609.344;
++    inline constexpr double inch = cm * 2.54;
++    inline constexpr double foot = inch * 12.0;
++    inline constexpr double thou = inch / 1000.0;
++    inline constexpr double mile = m * 1609.344;
+ 
+     // Time
+-    extern constexpr double sec = 1.0;
+-    extern constexpr double minute = 60 * sec;
+-    extern constexpr double hour = 60 * minute;
++    inline constexpr double sec = 1.0;
++    inline constexpr double minute = 60 * sec;
++    inline constexpr double hour = 60 * minute;
+ 
+     // Torque
+-    extern constexpr double Nm = N * m;
+-    extern constexpr double ft_lb = foot * lbf;
++    inline constexpr double Nm = N * m;
++    inline constexpr double ft_lb = foot * lbf;
+ 
+     // Power
+-    extern constexpr double W = Nm / sec;
+-    extern constexpr double kW = W * 1000.0;
+-    extern constexpr double hp = 745.699872 * W;
++    inline constexpr double W = Nm / sec;
++    inline constexpr double kW = W * 1000.0;
++    inline constexpr double hp = 745.699872 * W;
+ 
+     // Volume
+-    extern constexpr double m3 = 1.0;
+-    extern constexpr double cc = cm * cm * cm;
+-    extern constexpr double mL = cc;
+-    extern constexpr double L = mL * 1000.0;
+-    extern constexpr double cubic_feet = foot * foot * foot;
+-    extern constexpr double cubic_inches = inch * inch * inch;
+-    extern constexpr double gal = 3.785411784 * L;
++    inline constexpr double m3 = 1.0;
++    inline constexpr double cc = cm * cm * cm;
++    inline constexpr double mL = cc;
++    inline constexpr double L = mL * 1000.0;
++    inline constexpr double cubic_feet = foot * foot * foot;
++    inline constexpr double cubic_inches = inch * inch * inch;
++    inline constexpr double gal = 3.785411784 * L;
+ 
+     // Molecular
+-    extern constexpr double mol = 1.0;
+-    extern constexpr double kmol = mol / 1000.0;
+-    extern constexpr double mmol = mol / 1000000.0;
+-    extern constexpr double lbmol = mol * 453.59237;
++    inline constexpr double mol = 1.0;
++    inline constexpr double kmol = mol / 1000.0;
++    inline constexpr double mmol = mol / 1000000.0;
++    inline constexpr double lbmol = mol * 453.59237;
+ 
+     // Flow-rate (moles)
+-    extern constexpr double mol_per_sec = mol / sec;
+-    extern constexpr double scfm = 0.002641 * lbmol / minute;
++    inline constexpr double mol_per_sec = mol / sec;
++    inline constexpr double scfm = 0.002641 * lbmol / minute;
+ 
+     // Area
+-    extern constexpr double m2 = 1.0;
+-    extern constexpr double cm2 = cm * cm;
++    inline constexpr double m2 = 1.0;
++    inline constexpr double cm2 = cm * cm;
+ 
+     // Pressure
+-    extern constexpr double Pa = 1.0;
+-    extern constexpr double kPa = Pa * 1000.0;
+-    extern constexpr double MPa = Pa * 1000000.0;
+-    extern constexpr double atm = 101.325 * kPa;
++    inline constexpr double Pa = 1.0;
++    inline constexpr double kPa = Pa * 1000.0;
++    inline constexpr double MPa = Pa * 1000000.0;
++    inline constexpr double atm = 101.325 * kPa;
+ 
+-    extern constexpr double mbar = Pa * 100.0;
+-    extern constexpr double bar = mbar * 1000.0;
++    inline constexpr double mbar = Pa * 100.0;
++    inline constexpr double bar = mbar * 1000.0;
+ 
+-    extern constexpr double psi = lbf / (inch * inch);
+-    extern constexpr double psig = psi;
+-    extern constexpr double inHg = Pa * 3386.3886666666713;
+-    extern constexpr double inH2O = inHg * 0.0734824;
++    inline constexpr double psi = lbf / (inch * inch);
++    inline constexpr double psig = psi;
++    inline constexpr double inHg = Pa * 3386.3886666666713;
++    inline constexpr double inH2O = inHg * 0.0734824;
+ 
+     // Temperature
+-    extern constexpr double K = 1.0;
+-    extern constexpr double K0 = 273.15;
+-    extern constexpr double C = K;
+-    extern constexpr double F = (5.0 / 9.0) * K;
+-    extern constexpr double F0 = -459.67;
++    inline constexpr double K = 1.0;
++    inline constexpr double K0 = 273.15;
++    inline constexpr double C = K;
++    inline constexpr double F = (5.0 / 9.0) * K;
++    inline constexpr double F0 = -459.67;
+ 
+     // Energy
+-    extern constexpr double J = 1.0;
+-    extern constexpr double kJ = J * 1000;
+-    extern constexpr double MJ = J * 1000000;
++    inline constexpr double J = 1.0;
++    inline constexpr double kJ = J * 1000;
++    inline constexpr double MJ = J * 1000000;
+ 
+     // Angles
+-    extern constexpr double rad = 1.0;
+-    extern constexpr double deg = rad * (constants::pi / 180);
++    inline constexpr double rad = 1.0;
++    inline constexpr double deg = rad * (constants::pi / 180);
+ 
+     // Conversions
+     inline constexpr double distance(double v, double unit) {
+diff --git a/ThirdParty/engine-sim-runtime/scripting/include/object_reference_node.h b/ThirdParty/engine-sim-runtime/scripting/include/object_reference_node.h
+index 800d912..7e71757 100644
+--- a/ThirdParty/engine-sim-runtime/scripting/include/object_reference_node.h
++++ b/ThirdParty/engine-sim-runtime/scripting/include/object_reference_node.h
+@@ -18,9 +18,9 @@ namespace es_script {
+             /* void */
+         }
+ 
+-        template <typename Type>
++        template <typename T_Override>
+         void overrideType() {
+-            m_output.overrideType(LookupChannelType<Type>());
++            m_output.overrideType(LookupChannelType<T_Override>());
+         }
+ 
+     protected:
+diff --git a/ThirdParty/engine-sim-runtime/src/connecting_rod.cpp b/ThirdParty/engine-sim-runtime/src/connecting_rod.cpp
+index 7474bcd..2a8102c 100644
+--- a/ThirdParty/engine-sim-runtime/src/connecting_rod.cpp
++++ b/ThirdParty/engine-sim-runtime/src/connecting_rod.cpp
+@@ -1,4 +1,4 @@
+-#include "..\include\connecting_rod.h"
++#include "../include/connecting_rod.h"
+ #include "../include/connecting_rod.h"
+ 
+ #include <cmath>
+diff --git a/ThirdParty/engine-sim-runtime/src/engine.cpp b/ThirdParty/engine-sim-runtime/src/engine.cpp
+index 15e326d..f19e3fd 100644
+--- a/ThirdParty/engine-sim-runtime/src/engine.cpp
++++ b/ThirdParty/engine-sim-runtime/src/engine.cpp
+@@ -1,4 +1,4 @@
+-#include "..\include\engine.h"
++#include "../include/engine.h"
+ #include "../include/engine.h"
+ 
+ #include "../include/constants.h"
+diff --git a/ThirdParty/engine-sim-runtime/src/synthesizer.cpp b/ThirdParty/engine-sim-runtime/src/synthesizer.cpp
+index a69dc3e..b37fdbd 100644
+--- a/ThirdParty/engine-sim-runtime/src/synthesizer.cpp
++++ b/ThirdParty/engine-sim-runtime/src/synthesizer.cpp
+@@ -342,4 +342,8 @@ Synthesizer::AudioParameters Synthesizer::getAudioParameters() {
+ void Synthesizer::setAudioParameters(const AudioParameters &params) {
+     std::lock_guard<std::mutex> lock(m_lock0);
+     m_audioParameters = params;
++    // The leveler's gain limits were read only at initialize(): set later (the headless tools pin both at 1 to turn
++    // the leveler off), they never reached it
++    m_levelingFilter.p_maxLevel = params.levelerMaxGain;
++    m_levelingFilter.p_minLevel = params.levelerMinGain;
+ }
+diff --git a/src/engine_generator.cpp b/src/engine_generator.cpp
+index 9dd1d41..157caa1 100644
+--- a/src/engine_generator.cpp
++++ b/src/engine_generator.cpp
+@@ -16,6 +16,9 @@
+ #include "wav_io.h"
+ 
+ #include <algorithm>
++#ifndef _WIN32
++#include <unistd.h>
++#endif
+ #include <cmath>
+ #include <cstdlib>
+ #include <fstream>
+@@ -27,6 +30,16 @@
+ 
+ namespace fs = std::filesystem;
+ 
++// One wrapper script per process, so several renders can run side by side in one runtime folder
++static std::string wrapperName() {
++#ifdef _WIN32
++    return "engine_audio_main.mr";
++#else
++    return "engine_audio_main_" + std::to_string(getpid()) + ".mr";
++#endif
++}
++
++
+ namespace {
+ 
+ struct GeneratedState {
+@@ -35,6 +48,7 @@ struct GeneratedState {
+     std::string relativePath;
+     SeamlessLoop loop;
+     double measuredRpm = 0.0;
++    double torqueNm = 0.0;
+ };
+ 
+ std::vector<std::string> split(const std::string &value, char delimiter) {
+@@ -143,7 +157,8 @@ public:
+         bool starter,
+         bool dyno,
+         double dynoRpm,
+-        std::vector<double> *rpmTrace = nullptr)
++        std::vector<double> *rpmTrace = nullptr,
++        std::vector<double> *torqueTrace = nullptr)
+     {
+         m_engine->setSpeedControl(std::clamp(throttle, 0.0, 1.0));
+         m_engine->getIgnitionModule()->m_enabled = ignition;
+@@ -167,6 +182,8 @@ public:
+                 static_cast<int>(frame.size()), frame.data());
+             result.insert(result.end(), frame.begin(), frame.begin() + read);
+             if (rpmTrace != nullptr) rpmTrace->push_back(m_engine->getRpm());
++            // The torque the dyno holds the crank against (N m): the engine's brake torque at this speed and load
++            if (torqueTrace != nullptr) torqueTrace->push_back(m_simulator.getFilteredDynoTorque());
+         }
+         return result;
+     }
+@@ -259,6 +276,7 @@ void writeMetadata(
+             << ", \"load\": " << state.load
+             << ", \"clip\": \"" << state.relativePath
+             << "\", \"measuredRpm\": " << state.measuredRpm
++            << ", \"torqueNm\": " << state.torqueNm
+             << ", \"loopScore\": " << state.loop.score
+             << ", \"seamError\": " << state.loop.seamError << " }";
+         output << (index + 1 < states.size() ? ",\n" : "\n");
+@@ -326,7 +344,7 @@ int runGenerator(const GeneratorOptions &sourceOptions) {
+     if (!options.output.empty()) options.output = fs::absolute(options.output);
+     fs::current_path(options.runtimeRoot);
+ 
+-    const fs::path wrapper = options.runtimeRoot / "engine_audio_main.mr";
++    const fs::path wrapper = options.runtimeRoot / wrapperName();
+     {
+         std::ofstream output(wrapper, std::ios::trunc);
+         output << "import \"engine_sim.mr\"\n";
+@@ -345,6 +363,8 @@ int runGenerator(const GeneratorOptions &sourceOptions) {
+     }
+     const es_script::Compiler::Output compiled = compiler.execute();
+     compiler.destroy();
++    std::error_code removeError;
++    fs::remove(wrapper, removeError);
+     Engine *engine = compiled.engine;
+     if (engine == nullptr) throw std::runtime_error("Preset did not create an engine");
+ 
+@@ -420,13 +440,15 @@ int runGenerator(const GeneratorOptions &sourceOptions) {
+         for (const double load : options.loads) {
+             std::cout << "CAPTURE rpm=" << rpm << " load=" << load << "\n";
+             session.render(options.stabilizeSeconds, load, true, false, true, rpm);
+-            std::vector<double> trace;
++            std::vector<double> trace, torque;
+             std::vector<int16_t> stable = session.render(
+-                options.captureSeconds, load, true, false, true, rpm, &trace);
++                options.captureSeconds, load, true, false, true, rpm, &trace, &torque);
+             GeneratedState state;
+             state.rpm = rpm;
+             state.load = load;
+             state.measuredRpm = median(trace);
++            state.torqueNm = median(torque);
++            std::cout << "  measured rpm=" << state.measuredRpm << " torque_nm=" << state.torqueNm << "\n";
+             state.loop = buildSeamlessLoop(stable, options.sampleRate, state.measuredRpm);
+             const int loadPercent = static_cast<int>(std::lround(load * 100));
+             std::ostringstream relative;

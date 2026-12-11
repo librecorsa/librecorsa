@@ -15,6 +15,9 @@
   "input": {
     "drivenWith": "Dirigido com: {input, select, keyboard {Teclado} controller {Controle} wheel {Volante} other {Tela de toque}}"
   },
+  "flags": {
+    "damage": "Feita com danos do carro ligados"
+  },
   "conditions": {
     "full": "Total",
     "fullTitle": "Realismo total: modelo completo de desgaste dos pneus, aderência térmica e chuva",
@@ -53,7 +56,9 @@
     "filtersOn": "Filtros · {count} em uso",
     "noAssists": "Sem assistências",
     "fullRealism": "Realismo total",
+    "realismBoard": "Ranking de realismo",
     "wetLaps": "Voltas na chuva",
+    "damageLaps": "Com danos",
     "fastestOnBoard": "Mais rápido neste ranking",
     "loading": "Carregando tempos online…",
     "loadFailed": "Não foi possível carregar os tempos online.",

@@ -1,0 +1,117 @@
+diff --git a/ThirdParty/engine-sim-runtime/src/piston_engine_simulator.cpp b/ThirdParty/engine-sim-runtime/src/piston_engine_simulator.cpp
+index 32be860..c44577d 100644
+--- a/ThirdParty/engine-sim-runtime/src/piston_engine_simulator.cpp
++++ b/ThirdParty/engine-sim-runtime/src/piston_engine_simulator.cpp
+@@ -7,6 +7,24 @@
+ #include <assert.h>
+ #include <chrono>
+ #include <set>
++#include <cstdlib>
++#include <string>
++
++namespace {
++    // ENGINE_AUDIO_SOURCE: what the synthesizer hears. Unset or "exhaust": each cylinder's exhaust runner (stock).
++    // "intake": each cylinder's intake runner and manifold (the induction, heard at the airbox). "block": each
++    // cylinder's own pressure (the combustion the block, the mounts and the firewall carry). The simulation is the same
++    // whichever it is, so takes with each line up sample for sample
++    int audioSource() {
++        static const int source = [] {
++            const char *env = std::getenv("ENGINE_AUDIO_SOURCE");
++            if (env == nullptr) return 0;
++            const std::string v(env);
++            return v == "intake" ? 1 : (v == "block" ? 2 : 0);
++        }();
++        return source;
++    }
++}
+ 
+ PistonEngineSimulator::PistonEngineSimulator() {
+     m_engine = nullptr;
+@@ -390,11 +408,25 @@ void PistonEngineSimulator::writeToSynthesizer() {
+             head->getHeaderPrimaryLength(piston->getCylinderIndex())
+             + exhaust->getLength();
+ 
+-        double exhaustFlow =
+-            attenuation_3 * 1600 * (
+-                1.0 * (chamber->m_exhaustRunnerAndPrimary.pressure() - units::pressure(1.0, units::atm))
+-                + 0.1 * chamber->m_exhaustRunnerAndPrimary.dynamicPressure(1.0, 0.0)
+-                + 0.1 * chamber->m_exhaustRunnerAndPrimary.dynamicPressure(-1.0, 0.0));
++        double exhaustFlow;
++        if (audioSource() == 1) {
++            exhaustFlow =
++                attenuation_3 * 1600 * (
++                    1.0 * (chamber->m_intakeRunnerAndManifold.pressure() - units::pressure(1.0, units::atm))
++                    + 0.1 * chamber->m_intakeRunnerAndManifold.dynamicPressure(1.0, 0.0)
++                    + 0.1 * chamber->m_intakeRunnerAndManifold.dynamicPressure(-1.0, 0.0));
++        }
++        else if (audioSource() == 2) {
++            exhaustFlow =
++                attenuation_3 * 1600 * 0.002 * (chamber->m_system.pressure() - units::pressure(1.0, units::atm));
++        }
++        else {
++            exhaustFlow =
++                attenuation_3 * 1600 * (
++                    1.0 * (chamber->m_exhaustRunnerAndPrimary.pressure() - units::pressure(1.0, units::atm))
++                    + 0.1 * chamber->m_exhaustRunnerAndPrimary.dynamicPressure(1.0, 0.0)
++                    + 0.1 * chamber->m_exhaustRunnerAndPrimary.dynamicPressure(-1.0, 0.0));
++        }
+ 
+         const double delayedExhaustPulse =
+             m_delayFilters[i].fast_f(exhaustFlow);
+diff --git a/src/loop_builder.cpp b/src/loop_builder.cpp
+index 1bff130..8ef101e 100644
+--- a/src/loop_builder.cpp
++++ b/src/loop_builder.cpp
+@@ -9,6 +9,8 @@
+ #include <cmath>
+ #include <cstdlib>
+ #include <limits>
++#include <cstdio>
++#include <stdexcept>
+ #include <cstdlib>
+ #include <stdexcept>
+ #include <cstdlib>
+@@ -102,7 +104,28 @@ SeamlessLoop buildSeamlessLoop(
+     double bestError = std::numeric_limits<double>::max();
+     int bestStart = margin;
+     int bestEnd = margin + baseLength;
+-    for (int start = margin; start < startLimit; start += 32) {
++    // ENGINE_AUDIO_LOOP_LOG: append each loop's window (start, end) to that file, one line a loop, in render order.
++    // ENGINE_AUDIO_LOOP_REPLAY: cut each loop at the window on the same line of that file instead of searching (so a
++    // take of another source cuts where the first one did)
++    static int loopIndex = 0;
++    const int thisLoop = loopIndex++;
++    bool replayed = false;
++    if (const char *replay = std::getenv("ENGINE_AUDIO_LOOP_REPLAY")) {
++        FILE *f = std::fopen(replay, "r");
++        if (f == nullptr) throw std::runtime_error("ENGINE_AUDIO_LOOP_REPLAY: cannot open the file");
++        int a = 0, b = 0, line = 0;
++        while (std::fscanf(f, "%d %d", &a, &b) == 2) {
++            if (line++ == thisLoop) { replayed = true; break; }
++        }
++        std::fclose(f);
++        if (!replayed || b > static_cast<int>(source.size())) {
++            throw std::runtime_error("ENGINE_AUDIO_LOOP_REPLAY: no window for this loop");
++        }
++        bestStart = a;
++        bestEnd = b;
++        bestError = candidateError(source, a, b, window);
++    }
++    for (int start = margin; !replayed && start < startLimit; start += 32) {
+         for (int adjustment = -12; adjustment <= 12; ++adjustment) {
+             const int end = start + baseLength + adjustment;
+             if (end + window >= static_cast<int>(source.size())) continue;
+@@ -115,6 +138,13 @@ SeamlessLoop buildSeamlessLoop(
+         }
+     }
+ 
++    if (const char *log = std::getenv("ENGINE_AUDIO_LOOP_LOG")) {
++        if (FILE *f = std::fopen(log, "a")) {
++            std::fprintf(f, "%d %d\n", bestStart, bestEnd);
++            std::fclose(f);
++        }
++    }
++
+     SeamlessLoop result;
+     result.sourceStart = bestStart;
+     result.sourceEnd = bestEnd;

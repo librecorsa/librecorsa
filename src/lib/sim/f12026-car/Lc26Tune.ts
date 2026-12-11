@@ -7,7 +7,9 @@
  * 15 kg and dampers a tenth of critical in bump. A 2026 car carries its downforce on the third springs and their
  * packers and rolls on soft corner springs and the bars, on wheels of some 30 kg. What that changes on the road:
  *
- *  - the floor stays in its working height to 300 km/h (CL·A 4.7 there, was 4.2; 5.2 at 250, was 4.7)
+ *  - the floor holds the car's CL·A at 5.0 to 5.5 from 150 to 300 km/h (was 5.2 at 250 and 4.7 at 300, the data's
+ *    floor stalling under 33 mm) and runs its plank within a few mm of the road at speed (`FLOOR_HEIGHT_CL`,
+ *    `RIDE_HEIGHT`)
  *  - the body rolls 0.28°/g (was 0.18) and a single wheel meets a kerb on half the spring
  *  - the wheels hop at 20 Hz (was 33), where the dampers can hold them
  *  - grip falls away with load above 4 kN, so the bars, the springs and the wing level move the balance
@@ -43,8 +45,9 @@ const WHEEL_RATE = { front: 110_000, rear: 75_000 };
 const HEAVE_RATE = { front: 200_000, rear: 230_000 };
 /**
  * The third springs' packers: 3 and 4 mm away at rest, so from about 150 km/h the axles ride on them and only the
- * tyres give. The floor then sinks 12 mm between 150 and 300 km/h, not 19, and stays on the flat of its curve
- * [tuned: CL·A at 250 and 300 km/h; a lap of Rwanda never under 15 mm at the front axle, was 10]
+ * tyres give, two thirds of the floor's sink from 150 to 300 km/h. Their gaps and rates set the platform, the springs
+ * under them barely: third springs at a 2026 reference's 293 / 360 kN/m, or soft enough for the axles to total it,
+ * move the floor at 250 and 300 km/h by 1 mm or less [tuned: ride heights against speed, on flat ground]
  */
 const PACKER = { gap: { front: 0.003, rear: 0.004 }, rate: 800_000 };
 /**
@@ -54,8 +57,21 @@ const PACKER = { gap: { front: 0.003, rear: 0.004 }, rate: 800_000 };
  * the data's car's 8.5°]
  */
 const BAR = { front: 58_000, rear: 25_000 };
-/** The rear rides 2 mm higher at rest, which centres the floor's height band on 150 to 300 km/h [tuned] */
-const RIDE_HEIGHT = { front: LC26_CHASSIS.front.staticRideHeight, rear: LC26_CHASSIS.rear.staticRideHeight + 0.002 };
+/**
+ * Static heights at the axles, on the floor's plane: low at the front and raked, as 2026 cars run (a reference's:
+ * about 30 and 80 mm). At 300 km/h on flat ground the plank's leading edge runs within 1 mm of the road, its tail 34 mm
+ * off it; on a lap it touches at speed, over bumps and dips and into the stops from top speed, a strike at a time, and
+ * the car runs on its tyres. The garage's ride heights trade the floor's last few per cent of lift against the plank on
+ * the road: over a lap of the Red Bull Ring after the first, 0.05 s on it at these heights, 2.5 s 5 mm lower and 43 s
+ * at the lowest, where it costs 0.8 s. With the battery held level the lap is quickest at these heights there and at
+ * Sebring (5 mm lower: 0.04 and 0.13 s slower); with it as run, 5 mm lower is 0.08 to 0.28 s quicker at all five
+ * circuits measured. A hot lap's first, on a full store and some 35 km/h faster at the end of the straights, has more
+ * of it on the road at these heights: 1.2 s at the Red Bull Ring, 0.8 s at Sebring, 2.9 s at Rwanda (0.05, 0.2 and
+ * 1.4 s on the laps after); the lower heights were measured on the laps after the first only [ref; tuned: the plank's
+ * contact over laps of the Red Bull Ring, Sebring and Rwanda, and the lap time against the garage's heights there;
+ * measured again with the 2026 drag at the Red Bull Ring, Sebring, Las Vegas, Monaco and Rwanda]
+ */
+const RIDE_HEIGHT = { front: 0.024, rear: 0.073 };
 
 /**
  * Corner dampers from damping ratios: against a wheel's rate in roll (its spring and the bar), `zeta` of critical in
@@ -82,6 +98,55 @@ const axle = (a: 'front' | 'rear'): Partial<Lc26AxleSuspension> => ({
   damper: cornerDamper(a, 0.4),
   staticRideHeight: RIDE_HEIGHT[a],
 });
+
+// ---------------------------------------------------------------------------
+// Floor
+// ---------------------------------------------------------------------------
+
+/**
+ * The floor's lift against the mean of the axles' heights (m), in place of the data's, which peaks at 33 mm and stalls
+ * under it: half its lift gone at 20 mm, all of it at the road. A 2026 floor keeps its lift down to the plank. With the
+ * front wing and the diffuser as the data has them, the car's CL·A against its front and rear heights follows a 2026
+ * car's ride-height map, re-derived here: within 1.3 % rms and 3.1 % at worst over 0 to 32 mm at the front and 9 to
+ * 90 mm at the rear, highest with the front 4 to 8 mm off the road, 94 % of that with both axles on it [ref; tuned:
+ * the map's shape at 1.02 times its level, for CL·A 5.0 or more from 150 to 250 km/h]
+ */
+const FLOOR_HEIGHT_CL: LutPoints = [
+  [0, 0.901],
+  [0.005, 0.875],
+  [0.01, 0.87],
+  [0.015, 0.845],
+  [0.02, 0.826],
+  [0.025, 0.799],
+  [0.03, 0.77],
+  [0.035, 0.747],
+  [0.04, 0.722],
+  [0.045, 0.693],
+  [0.05, 0.655],
+  [0.055, 0.601],
+  [0.06, 0.526],
+  [0.07, 0.336],
+  [0.1, 0.3],
+];
+/**
+ * ... and against the rake (degrees, the rear up), 1 at 0.5°: a nose-up car loses its floor, a raked one gains [ref, as
+ * above]
+ */
+const FLOOR_RAKE_CL: LutPoints = [
+  [-0.7, 0.212],
+  [-0.5, 0.476],
+  [-0.3, 0.678],
+  [-0.1, 0.807],
+  [0.1, 0.892],
+  [0.3, 0.949],
+  [0.5, 1],
+  [0.7, 1.044],
+  [0.9, 1.089],
+  [1.1, 1.129],
+  [1.3, 1.157],
+  [1.5, 1.176],
+  [1.7, 1.211],
+];
 
 // ---------------------------------------------------------------------------
 // Tyres
@@ -206,7 +271,15 @@ export const LC26_TUNE: Lc26Overrides = {
   // 5 % where the deployment starts, in every gear alike (eighth harvested up to 15 %); the rear axle is never held
   // back by more than the data's 900 Nm, which is 0.33 g under 125 km/h [ref: recovery on a lift in every gear, easing
   // off with the pedal; data: the axle's ceiling; tuned: lift-off deceleration at 60 to 280 km/h in each gear]
-  ers: { liftThrottle: 0.05, liftHarvestEveryGear: { maxAxleTorqueNm: LC26_ERS.coastHarvestMaxAxleTorqueNm } },
+  //
+  // A hot lap's run-up is the out-lap's end: it deploys as any lap does and the lap starts with the store full. Left to
+  // itself it spent 2.5 MJ of the 4 from 925 m out at the Red Bull Ring, the lap starting at 43 to 48 % [ref: a
+  // qualifying lap begins with the store charged on the out-lap; measured, hot lap 1 at grip 1 with the store filled at
+  // the line, against the motor idled to it: Red Bull Ring 69.08 s against 69.23 in practice and 69.18 against 69.41 in
+  // a time trial, Sebring 93.71 against 94.11, Las Vegas 105.85 against 106.03, Monaco 77.83 against 77.95, Rwanda
+  // 105.82 against 106.23; it crosses at its own pace (298 km/h at the Red Bull Ring, idled 259), where idled it was 34
+  // to 52 km/h under it]
+  ers: { liftThrottle: 0.05, liftHarvestEveryGear: { maxAxleTorqueNm: LC26_ERS.coastHarvestMaxAxleTorqueNm }, runUp: 'fill' },
   // The fuel cell is behind the driver: 0.15 m behind the centre of gravity of the car without fuel and 0.2 m above
   // it [ref]. With the fuel at that centre the weight split never moved with the load; from here a full 110 kg tank
   // takes 0.6 point off the front axle's share (45.65 % empty, 45.42 % with 40 kg, 45.07 % full) and the car gets it
@@ -224,6 +297,19 @@ export const LC26_TUNE: Lc26Overrides = {
   // drag and the line of action drops to 0.15 m: at 300 km/h the front axle carries 144 N more and the rear as much
   // less, 45.4 % of the load on the front (was 44.8 %) [measured on flat ground]
   dragAtElements: true,
+  floor: { heightCl: FLOOR_HEIGHT_CL, rakeCl: FLOOR_RAKE_CL },
+  // The plank pressed into the road at its own ends, where the floor sparks see it: on this raked car the axle line's
+  // floor sits 5 mm under the plank's leading edge at speed, and held the car up where the plank itself was clear
+  plankAtRulesSpan: true,
+  // Lift square to the airflow, as the drag is along it. Along the body's up axis, the low raked platform's 0.7°
+  // nose-down pitch at 300 km/h tipped 285 N of the downforce back against the car's travel (66 N at the old heights),
+  // drag its CD·A never held: 0.067 m² more, 2 to 4 km/h off the top speed [measured on flat ground at 300 km/h]
+  liftNormalToAir: true,
+  // Less drag from the bodywork (0.5 in the data) and from the rear wing's flap (1.7), the flap's lift kept: at 300 km/h
+  // on flat ground CD·A 1.50 m² with the flaps shut and 1.09 open (were 1.655 and 1.141), in the range a 2026 car's
+  // reference aero gives, 1.46 to 1.52 and 1.05 to 1.12. The bodywork alone could not meet both: its cut is the same
+  // shut and open, and the flap shed 0.40 m² where a reference sheds about 0.30 [ref; tuned: CD·A shut and open]
+  elementCdGain: { BODY: 0.44, DRS: 1.27 },
 };
 
 export const LC26_TUNED_CONFIG = buildLc26Config(LC26_TUNE);

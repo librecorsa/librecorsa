@@ -9,7 +9,6 @@
     "raceLap": "랩 {lap}",
     "raceLapOfTotal": "랩 {lap}/{total}",
     "raceLaps": "{laps}랩",
-    "best": "최고",
     "tyres": "타이어",
     "tyre": "{corner}: {temp}, 트레드 잔량 {tread}%"
   },
@@ -139,7 +138,9 @@
   "raceVision": {
     "classField": "전체",
     "classRoad": "로드",
+    "classHypercar": "하이퍼카",
     "classProto": "프로토",
+    "classStock": "스톡카",
     "classClassic": "클래식",
     "classFormula": "포뮬러",
     "standings": "순위표",

@@ -2,6 +2,8 @@
  * The modder's tool for mod packages (docs/modding.md, docs/importing-mods.md):
  *
  *   npm run mod -- check <folder>              checks a package as the game will: its mod.json, paths, every file it names
+ *   npm run mod -- test <folder>               drives what it holds as the game's own ports are checked: its cars on a
+ *                                              pad and RISE, their sound's level, an AI lap of each circuit (test-package.ts)
  *   npm run mod -- pack <folder> [out.zip]     checks it, then zips it the way the game's importer reads it
  *   npm run mod -- inspect <folder> [--lap]    whether an Assetto Corsa car or circuit folder will convert, and what
  *                                              the import would read, guess or leave out; reads only (inspect.ts)
@@ -65,6 +67,8 @@ async function reindex(packageDir: string): Promise<void> {
 /** Each command's usage */
 const USAGE: Record<string, string> = {
   check: "npm run mod -- check <folder>",
+  test: `npm run mod -- test <folder>             (drives its cars on a flat pad and RISE, checks their sound's level against the
+                                           game's cars, laps each circuit with the AI; changes nothing)`,
   pack: "npm run mod -- pack <folder> [out.zip]",
   inspect: `npm run mod -- inspect <folder> [--lap]   (an Assetto Corsa car or circuit folder: will it convert? Reads only;
                                            --lap: a car's two laps of RISE too, as the import drives them)`,
@@ -158,6 +162,13 @@ async function main(): Promise<Ended> {
     if (!c.ok) return failed(checkFailure(basename(folder), c.problems));
     console.log(`      content hash ${await hashFolder(folder, c.files)}`);
     return succeeded(`${c.id} is a package the game loads (${count(c.files.length, "file")})`);
+  }
+
+  if (command === "test" && args[0] && !args[0].startsWith("-")) {
+    // Loaded here: it brings the car simulation and the AI, which the other commands don't need
+    const { testPackage } = await import("./test-package");
+    const r = await testPackage(args);
+    return r.ok ? succeeded(r.summary) : failed(r.summary);
   }
 
   if (command === "inspect" && args[0] && !args[0].startsWith("-")) {

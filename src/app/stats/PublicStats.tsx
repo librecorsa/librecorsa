@@ -157,8 +157,8 @@ export function PublicStats() {
     <SitePage wide className="motion-safe:scroll-smooth">
       <SiteIntro title="Stats">
         <p className={LEAD}>
-          Public driving, lap board and open race numbers from librecorsa.org. Counted from anonymous daily totals with no
-          player tracking, updated hourly.{" "}
+          Public driving, leaderboard, and open-race stats from librecorsa.org. Built from anonymous daily totals with
+          no player tracking, updated hourly.{" "}
           <Link href="/privacy#online" className={TEXT_LINK}>
             How they’re counted
           </Link>
@@ -182,8 +182,8 @@ export function PublicStats() {
         <Card>
           <p className={NOTE}>
             {hasOnline
-              ? "The stats can’t be read right now. Try again in a moment."
-              : "This copy of LibreCorsa has no online side, so there are no numbers to show."}
+              ? "Stats are temporarily unavailable. Please try again shortly."
+              : "Online services aren’t enabled in this build, so no stats are available."}
           </p>
         </Card>
       ) : (
@@ -330,32 +330,52 @@ function StatsBody({
             <Tile label="Countries" value={count(allTime.countries)} note={`${count(totals.countries)} in the last ${stats.days} days`} />
           )}
         </Tiles>
-        <Tiles>
-          <Tile label={`Hours (${stats.days} days)`} value={hours(totals.minutes)} note={`${count(totals.sessions)} driving sessions`} />
-          <Tile
-            label={totals.lapsCounted ? `Laps (${stats.days} days)` : `Sessions (${stats.days} days)`}
-            value={totals.lapsCounted ? count(totals.laps) : count(totals.sessions)}
-            note={totals.lapsCounted ? `${count(totals.sessions)} driving sessions` : "Stretches of driving"}
-          />
-          <Tile label={`Countries (${stats.days} days)`} value={count(totals.countries)} note="Where driving came from" />
+        <dl className="m-0 grid grid-cols-2 gap-x-6 gap-y-4 border-y border-lc-line py-4 lg:grid-cols-4">
+          <div className="flex flex-col gap-0.5">
+            <dt className="lc-hint">{`Hours (${stats.days} days)`}</dt>
+            <dd className="lc-data m-0 text-[22px] leading-tight text-lc-chalk">{hours(totals.minutes)}</dd>
+            <dd className="lc-hint m-0">{`${count(totals.sessions)} driving sessions`}</dd>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <dt className="lc-hint">{totals.lapsCounted ? `Laps (${stats.days} days)` : `Sessions (${stats.days} days)`}</dt>
+            <dd className="lc-data m-0 text-[22px] leading-tight text-lc-chalk">
+              {totals.lapsCounted ? count(totals.laps) : count(totals.sessions)}
+            </dd>
+            <dd className="lc-hint m-0">{totals.lapsCounted ? `${count(totals.sessions)} driving sessions` : "Stretches of driving"}</dd>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <dt className="lc-hint">{`Countries (${stats.days} days)`}</dt>
+            <dd className="lc-data m-0 text-[22px] leading-tight text-lc-chalk">{count(totals.countries)}</dd>
+            <dd className="lc-hint m-0">Where driving came from</dd>
+          </div>
           {races ? (
-            <Tile
-              label={`Open races (${stats.days} days)`}
-              value={count(races.count)}
-              note={races.count > 0 ? `${count(races.cars)} entries · peak grid ${races.fieldMax}` : "Scheduled multiplayer races"}
-            />
+            <div className="flex flex-col gap-0.5">
+              <dt className="lc-hint">{`Open races (${stats.days} days)`}</dt>
+              <dd className="lc-data m-0 text-[22px] leading-tight text-lc-chalk">{count(races.count)}</dd>
+              <dd className="lc-hint m-0">
+                {races.count > 0 ? `${count(races.cars)} entries · peak grid ${races.fieldMax}` : "Scheduled multiplayer races"}
+              </dd>
+            </div>
           ) : boards ? (
-            <Tile label={`Board times (${stats.days} days)`} value={count(boards.lapsInRange)} note={`${count(boards.lapsTotal)} standing all time`} />
+            <div className="flex flex-col gap-0.5">
+              <dt className="lc-hint">{`Board times (${stats.days} days)`}</dt>
+              <dd className="lc-data m-0 text-[22px] leading-tight text-lc-chalk">{count(boards.lapsInRange)}</dd>
+              <dd className="lc-hint m-0">{`${count(boards.lapsTotal)} standing all time`}</dd>
+            </div>
           ) : (
-            <Tile label="Drivers" value={allTime.drivers !== null ? count(allTime.drivers) : "–"} note="All time" />
+            <div className="flex flex-col gap-0.5">
+              <dt className="lc-hint">Drivers</dt>
+              <dd className="lc-data m-0 text-[22px] leading-tight text-lc-chalk">{allTime.drivers !== null ? count(allTime.drivers) : "–"}</dd>
+              <dd className="lc-hint m-0">All time</dd>
+            </div>
           )}
-        </Tiles>
+        </dl>
       </Section>
 
       <Section
         id="activity"
         title="Daily activity"
-        intro="Each row is on its own scale over the last 30 days. Point at a day, tap it or use the arrow keys for its numbers. Today is still counting."
+        intro="Each row uses its own scale over the last 30 days. Hover, tap, or use arrow keys to inspect a day. Today is still in progress."
       >
         <Card>
           <TrendChart days={days} rows={trendRows} partialLast label={`Daily activity, ${dayLabel(stats.from)} to ${dayLabel(stats.to)}`} />
@@ -368,7 +388,7 @@ function StatsBody({
       <Section
         id="driving"
         title="Circuits & cars"
-        intro={`Where and in what people drove over the last ${stats.days} days. Only active circuits, cars and countries with at least 10 sessions are listed.`}
+        intro={`Top circuits, cars, and countries over the last ${stats.days} days (minimum 10 sessions).`}
       >
         <div className="grid gap-4 md:grid-cols-2">
           <Card title="Most-driven circuits" aside="Hours · laps">
@@ -390,7 +410,7 @@ function StatsBody({
         <Section
           id="setup"
           title="How people play"
-          intro={`Share of driving hours over the last ${stats.days} days. Each category is counted on its own and never combined with another or with a country.`}
+          intro={`Share of driving hours over the last ${stats.days} days. Each dimension is counted independently and never cross-referenced.`}
         >
           <div className="grid gap-4 md:grid-cols-2">
             <Card title="Input" aside="Share of hours driven">
@@ -465,7 +485,7 @@ function StatsBody({
       ) : null}
 
       <p className="lc-hint m-0 border-t border-lc-line pt-6 text-[13px]">
-        These numbers are updated hourly from anonymous daily totals and public lap boards; no player is tracked across sessions.{" "}
+        Updated hourly from anonymous daily totals and public leaderboards, with no cross-session tracking.{" "}
         <Link href="/privacy#online" className={TEXT_LINK}>
           Read the privacy policy
         </Link>

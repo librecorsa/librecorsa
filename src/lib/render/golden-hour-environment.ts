@@ -246,6 +246,8 @@ export interface GoldenHourEnvironment {
   update(carWorldPos: THREE.Vector3, camera: THREE.Camera): void;
   /** How much a low sun glares into the camera's view, 0..1, eased (sun-glare.ts): for the post chain's bloom */
   readonly sunGlare: number;
+  /** The view's own exposure on top of the conditions' (a closed cabin's lift, camera-modes.ts cabinExposureFor); 1 outside */
+  setViewExposure(scale: number): void;
   /** Time of day and weather: moves the sun and sets sky, fill, fog and exposure (cheap; re-bakes the environment only on a visible change) */
   setConditions(conditions: SkyConditions): void;
   /** Ultra's long shadows (the plan's `cascades`; WebGPU): four cascades while the sun is low */
@@ -1024,9 +1026,11 @@ export function createGoldenHourEnvironment(
   let sunGlare = 0;
   let sunGlareAtMs: number | null = null;
   let baseExposure = renderer.toneMappingExposure;
+  /** The view's own exposure (setViewExposure) */
+  let viewExposure = 1;
   const viewDir = new THREE.Vector3();
   const applyExposure = () => {
-    renderer.toneMappingExposure = baseExposure * sunGlareExposureScale(sunGlare);
+    renderer.toneMappingExposure = baseExposure * sunGlareExposureScale(sunGlare) * viewExposure;
   };
 
   // --- Sky (visible dome) ---------------------------------------------------
@@ -1353,6 +1357,11 @@ export function createGoldenHourEnvironment(
     },
     get sunGlare(): number {
       return sunGlare;
+    },
+    setViewExposure(scale: number): void {
+      if (disposed || !Number.isFinite(scale) || scale <= 0 || scale === viewExposure) return;
+      viewExposure = scale;
+      applyExposure();
     },
 
     setConditions,
@@ -2044,6 +2053,9 @@ export function createPostFx(
   opts?: { multisampling?: number; depthPrepass?: DepthPrepass | null }
 ): PostFx {
   const prepass = opts?.depthPrepass ?? null;
+  // When the caller explicitly disables MSAA (phones, tablets, standalone VR, Xbox Edge), keep MSAA off across preset
+  // switches too so switching to High never allocates a 4x MSAA HalfFloat renderbuffer in tight memory containers.
+  const noMsaa = opts?.multisampling === 0;
   // Shared by every chain: the sharpening and edge glow follow the settings, the contrast the night
   let sharpnessNow = 0;
   let contrastNow = GRADE_CONTRAST;
@@ -2059,7 +2071,7 @@ export function createPostFx(
   let quality: { samples: number; bloom: boolean; aa: boolean } = {
     samples: opts?.multisampling ?? 4,
     bloom: true,
-    aa: POST_LOOK.postAntiAlias("high", (opts?.multisampling ?? 4) > 0, mobileClassGpu()),
+    aa: POST_LOOK.postAntiAlias("high", (opts?.multisampling ?? 4) > 0, mobileClassGpu() || noMsaa),
   };
   /** The bloom's threshold (setSunGlare): BLOOM_THRESHOLD, higher facing a low sun */
   let bloomThresholdNow = BLOOM_THRESHOLD;
@@ -2446,7 +2458,7 @@ export function createPostFx(
     },
 
     setQuality(q: "low" | "medium" | "high", msaa = true, bloom = q === "high" && msaa): void {
-      const touch = mobileClassGpu();
+      const touch = mobileClassGpu() || noMsaa;
       quality = { samples: POST_LOOK.postSamples(q, msaa, touch), bloom: bloom && q === "high", aa: POST_LOOK.postAntiAlias(q, msaa, touch) };
       for (const chain of chains()) {
         applyQuality(chain);

@@ -79,6 +79,14 @@ interface Investigation {
   victimSpun: boolean;
   victimDamage: number;
   victimRetired: boolean;
+  /** The player's lap when the contact happened */
+  playerLap: number;
+}
+
+/** A call race control made on the player's driving: its reason, and the player's lap it happened on */
+export interface PlayerCall {
+  lap: number;
+  reason: PenaltyReason | 'contact_warning';
 }
 
 /** How long after a contact its consequences are looked at (s) */
@@ -105,6 +113,13 @@ export class RaceIncidents {
   /** Collisions the player caused (penalised) and warnings for contact */
   public playerCollisions = 0;
   public playerContactWarnings = 0;
+  /**
+   * Every call on the player in the race, by lap (the career's clean laps and incidents, career/round-tally.ts): the
+   * penalties in the ledger under the player's code, and the warnings for contact. Read only; nothing is judged on it
+   */
+  public readonly playerCalls: PlayerCall[] = [];
+  /** The player's lap now (the field sets it each frame): the lap a call is put on */
+  public playerLap = 1;
   private readonly open: Investigation[] = [];
   private readonly pairAt = new Map<string, number>();
   private nextId = 1;
@@ -124,6 +139,8 @@ export class RaceIncidents {
     this.cautionUntilS.clear();
     this.playerCollisions = 0;
     this.playerContactWarnings = 0;
+    this.playerCalls.length = 0;
+    this.playerLap = 1;
     this.open.length = 0;
     this.pairAt.clear();
     this.yellowShown = 0;
@@ -139,6 +156,7 @@ export class RaceIncidents {
   /** A time penalty from a call made outside the contact judging (a pass under yellow), with its message */
   public penalise(atS: number, code: string, seconds: number, reason: PenaltyReason, detail: string, player: boolean): void {
     this.ledger.add(code, { kind: 'time_penalty', reason, seconds, atS, label: detail });
+    if (code === this.playerCode) this.playerCalls.push({ lap: this.playerLap, reason });
     this.post(atS, 'penalty', player ? `${seconds} s time penalty` : `${this.labelOf(code)} · ${seconds} s penalty`, detail, player);
   }
 
@@ -233,6 +251,7 @@ export class RaceIncidents {
       victimSpun: false,
       victimDamage: 0,
       victimRetired: false,
+      playerLap: this.playerLap,
     });
     if (playerInvolved && c.impactMs > 3) {
       const other = c.aIsPlayer ? c.b : c.a;
@@ -249,8 +268,10 @@ export class RaceIncidents {
     if (o.at && consequence) {
       const penalty = o.victimRetired ? COLLISION_RETIRED_PENALTY_S : COLLISION_PENALTY_S;
       this.ledger.add(o.at, { kind: 'time_penalty', reason: 'collision', seconds: penalty, atS: raceTimeS, label: 'Causing a collision' });
-      if (o.atIsPlayer) this.playerCollisions++;
-      else this.cautionUntilS.set(o.at, raceTimeS + AT_FAULT_COOLDOWN_S);
+      if (o.atIsPlayer) {
+        this.playerCollisions++;
+        this.playerCalls.push({ lap: o.playerLap, reason: 'collision' });
+      } else this.cautionUntilS.set(o.at, raceTimeS + AT_FAULT_COOLDOWN_S);
       this.post(
         raceTimeS,
         'penalty',
@@ -264,6 +285,7 @@ export class RaceIncidents {
       if (!o.atIsPlayer) this.cautionUntilS.set(o.at, raceTimeS + AT_FAULT_COOLDOWN_S / 2);
       if (o.atIsPlayer && o.impactMs > 3) {
         this.playerContactWarnings++;
+        this.playerCalls.push({ lap: o.playerLap, reason: 'contact_warning' });
         this.post(raceTimeS, 'warning', 'Warning', `Contact with ${this.labelOf(o.victim ?? '')} · ${o.reason.toLowerCase()}`, true);
       } else if (o.victimIsPlayer && o.impactMs > 3) {
         // An AI driver's fault against the player is named on the player's feed (contacts between AI cars are not)

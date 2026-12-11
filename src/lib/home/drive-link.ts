@@ -27,6 +27,16 @@ function takeMark(param: string): boolean {
   }
 }
 
+/** Whether the address carries the Drive mark (non-destructive peek, before `takeDriveLink` strips it) */
+export function hasDriveLink(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return new URL(window.location.href).searchParams.has(DRIVE_PARAM);
+  } catch {
+    return false;
+  }
+}
+
 /** Whether this page was opened by a Drive link */
 export const takeDriveLink = (): boolean => takeMark(DRIVE_PARAM);
 /** Whether this page was opened by the Career tile */

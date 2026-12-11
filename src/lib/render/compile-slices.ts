@@ -45,6 +45,11 @@ export interface SlicedCompileOptions {
    * (the loading's pipelinesBesideLinks waits for them all at once, drawing what is linked meanwhile)
    */
   wait?: boolean;
+  /**
+   * Slice the compile across frames even when parallel compile is available (e.g. background circuit warm-up while
+   * rendering the showroom), so compiling hundreds of materials never causes a frame hitch.
+   */
+  sliced?: boolean;
 }
 
 type Drawable = THREE.Mesh | THREE.Points | THREE.Line | THREE.Sprite;
@@ -475,6 +480,11 @@ async function compileUnits(
   if (sceneless) {
     lightsScene.fog = null;
     lightsScene.environment = null;
+  } else {
+    // Snapshot fog and environment synchronously so sliced async turns keep the state captured at call time
+    // (e.g. ShowroomGarage.begin() restores scene.fog/environment before later frames run)
+    lightsScene.fog = scene.fog;
+    lightsScene.environment = scene.environment;
   }
   // The objects' own materials (not their children's) as compile's "scene"; it holds no lights
   let objs: Drawable[] = [];
@@ -502,6 +512,36 @@ async function compileUnits(
     }
   };
   if (hasParallelCompile(renderer)) {
+    if (opts.sliced) {
+      // Background trickle compile: kick off a few materials per frame within `budgetMs` so showroom frames stay smooth,
+      // letting ANGLE's worker threads link them off the main thread.
+      let i = 0;
+      const programs = new Set<Program>();
+      while (i < units.length) {
+        if (opts.stop?.()) return;
+        const t0 = performance.now();
+        do {
+          const u = units[i++];
+          if (!current(u)) continue;
+          objs = [u.obj];
+          try {
+            compileNow();
+            const p = props.get(u.material).currentProgram;
+            if (p) programs.add(p);
+          } catch (err) {
+            console.warn("[gpu] a material failed to compile ahead (its first draw will)", err);
+          }
+        } while (i < units.length && performance.now() - t0 < budgetMs);
+        opts.progress?.(i, units.length);
+        if (i < units.length) await afterPaint();
+      }
+      if (opts.wait === false) return;
+      while (programs.size > 0 && !opts.stop?.()) {
+        for (const p of programs) if (p.isReady()) programs.delete(p);
+        if (programs.size > 0) await new Promise((r) => setTimeout(r, 16));
+      }
+      return;
+    }
     // Linked off the main thread: all at once, then waited for (as compileAsync does)
     objs = units.filter(current).map((u) => u.obj);
     compileNow();

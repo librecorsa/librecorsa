@@ -28,6 +28,7 @@ import { EnduranceMap } from "./EnduranceMap";
 import { EndurancePages } from "./EndurancePages";
 import { EnduranceDial } from "./EnduranceDial";
 
+import { raceClockText } from "@/components/hud/race-clock";
 /**
  * Endurance: the race read the way a long-distance racing sim lays it out, in hard plates. Top left the running order
  * (position on the team colour, gap, last lap, the player's row volt) with the numbered-dot map under it; top right a
@@ -159,7 +160,8 @@ const Order: React.FC<{ t: CarTelemetry; gaps: "interval" | "leader"; w: Enduran
         <span className="lc-disp min-w-0 truncate text-[18px] leading-none text-lc-chalk">{w.race}</span>
         <span className="lc-data text-[14px] leading-none text-lc-chalk uppercase">{race.totalLaps ? w.lapOf(Math.max(1, race.lap), race.totalLaps) : w.lap(Math.max(1, race.lap))}</span>
         <FlagState t={t} race={race} w={w} />
-        <span className="lc-data text-[14px] leading-none text-lc-fog">{formatClock(clock)}</span>
+        {/* (a timed race: the time left) */}
+        <span className="lc-data text-[14px] leading-none text-lc-fog">{raceClockText(race) ?? formatClock(clock)}</span>
       </div>
       <ol>
         {shown.map((e) => {

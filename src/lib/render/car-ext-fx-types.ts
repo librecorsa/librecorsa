@@ -486,6 +486,8 @@ export interface CarExtFxFrameContext {
   dtS: number;
   nowS: number;
   headlightsOn: boolean;
+  /** The lamps lit with no beam (the showroom): lenses glow as with `headlightsOn`, but no flare sprite shows */
+  lensesLit?: boolean;
   highBeamOn: boolean;
   sunElevationDeg: number;
   rainIntensity: number;

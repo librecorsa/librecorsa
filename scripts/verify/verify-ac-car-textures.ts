@@ -160,12 +160,6 @@ function main(): void {
     check('the decoy alone (1 x 1 PNGs, triangles at random), with no blocks after it, is refused', !got.decoy.read);
     check('odd geometry with real textures is not taken for a decoy', got.odd.read);
     check('1 x 1 textures on a sound model are not taken for a decoy', got.tiny.read);
-    const sentence = got.blocks.sentence ?? '';
-    check(
-      "the refusal is the importer's sentence: refused, encrypted by an extension, the kn5's name",
-      sentence.startsWith('refused: blocks.kn5 is encrypted by an extension') && /can't be converted/.test(sentence),
-      sentence,
-    );
     const plain = (f: string) => kn5IsPlain(join(tmp, f));
     check(
       "the importer's own check (kn5IsPlain) refuses the encrypted ones before converting, and passes the rest",

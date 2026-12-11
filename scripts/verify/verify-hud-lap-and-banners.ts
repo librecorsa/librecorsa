@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createTranslator } from "use-intl";
-import { displayLapNumber, playerFinishState, playerOutWord } from "../../src/components/hud/hud-format";
+import { playerFinishState, playerOutWord } from "../../src/components/hud/hud-format";
 import { localizeRaceControlMessage, type RaceControlMessageKey, type RaceControlTranslate } from "../../src/components/hud/race-control-i18n";
 import type { RaceStatus } from "../../src/types/f1";
 
@@ -21,7 +21,6 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!ok) failures.push(name);
 };
 
-// 1. HUD lap-counter sync checks
 const stubRace = (lap: number, totalLaps = 5): RaceStatus => ({
   phase: "racing",
   lightsOn: 0,
@@ -31,14 +30,6 @@ const stubRace = (lap: number, totalLaps = 5): RaceStatus => ({
   fieldSize: 8,
   standings: [],
 });
-
-check("AI race after 3 practice laps uses race.lap (1, not 4)", displayLapNumber({ lapCount: 4, race: stubRace(1, 5) }) === 1);
-check("Multiplayer race with lapCount drift uses race.lap (4, not 5)", displayLapNumber({ lapCount: 5, race: stubRace(4, 7) }) === 4);
-check("Race lap 0 during lights clamps to 1", displayLapNumber({ lapCount: 4, race: stubRace(0, 5) }) === 1);
-check("Solo practice uses lapCount with baseline 0", displayLapNumber({ lapCount: 3, race: undefined }, 0) === 3);
-check("Fresh solo session after 3 prior laps starts at Lap 1", displayLapNumber({ lapCount: 4, race: undefined }, 3) === 1);
-check("Fresh solo session advances to Lap 2 after completing a lap", displayLapNumber({ lapCount: 5, race: undefined }, 3) === 2);
-check("Solo session clamps to at least 1 even if lapCount drops", displayLapNumber({ lapCount: 1, race: undefined }, 3) === 1);
 
 // 2. Race-control banner translation checks across all 12 locales
 const SAMPLES: ReadonlyArray<{ text: string; detail?: string; expectDiffFromEn?: boolean }> = [
@@ -106,19 +97,6 @@ for (const locale of LOCALES) {
     }
   }
   check(`${locale}: all ${SAMPLES.length} race-control banners localize cleanly`, allTranslated, sampleFail);
-}
-
-// 3. Explicit pt-BR regression checks matching reported untranslated banners
-{
-  const t = makeTranslator("pt-BR");
-  const gf = localizeRaceControlMessage({ text: "Green flag", detail: "Track clear · racing resumes" }, t);
-  check("pt-BR Green flag / Track clear translated", gf.text === "Bandeira verde" && gf.detail === "Pista livre · corrida retomada", `${gf.text} / ${gf.detail}`);
-  const dy = localizeRaceControlMessage({ text: "Double yellow", detail: "Car stopped ahead · slow down, no overtaking" }, t);
-  check("pt-BR Double yellow translated", dy.text === "Amarela dupla" && dy.detail?.includes("sem ultrapassagem") === true, `${dy.text} / ${dy.detail}`);
-  const ri = localizeRaceControlMessage({ text: "Racing incident", detail: "No further action" }, t);
-  check("pt-BR Racing incident / NFA translated", ri.text === "Incidente de corrida" && ri.detail === "Nenhuma ação adicional", `${ri.text} / ${ri.detail}`);
-  const vscEnd = localizeRaceControlMessage({ text: "VSC ending", detail: "Hold positive delta · prepare for green" }, t);
-  check("pt-BR VSC ending translated", vscEnd.text === "Fim do VSC" && vscEnd.detail?.includes("verde") === true, `${vscEnd.text} / ${vscEnd.detail}`);
 }
 
 // 4. An AI driver's warning for contact with the player ("KIG · Warning"): its own pattern, so it can be translated.

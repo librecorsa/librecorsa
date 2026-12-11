@@ -128,6 +128,8 @@ import {
 import { FULL_REALISM, realismThermalGrip, type SimRealismFlags } from '../sim-realism';
 import { surfaceDragN } from '../track-surfaces';
 import { createKerbHitState, kerbHitLevel, stepKerbHit, type KerbHitState } from '../kerb-hits';
+import { newPlankOutline, PLANK_FAR_M, PLANK_OUTLINE_MAX } from '../plank-contact';
+import type { PlankContactTelemetry } from '@/types/f1';
 import {
   dryOverheatSensitivityForCompound,
   evaluateDryOverheatGrip,
@@ -151,6 +153,7 @@ import {
   type ElectricDriveMode,
   lutPeakPowerW,
   type ExponentialPlankData,
+  type PlankOutlineData,
   F12026_CAR_CONFIG,
   type PerformanceModeData,
   type PerformanceModeName,
@@ -266,6 +269,17 @@ const AI_KICKDOWN_AFTER_DOWNSHIFT_S = 0.5;
  * paddle puts in the gear that fits the road speed
  */
 const STANDSTILL_MS = 2;
+/**
+ * A motorcycle's gearbox (`GearBoxData.pattern` 'motorcycle'): under this road speed (m/s, 5 km/h) a press finds
+ * neutral without the clutch, and the brake takes a down press from neutral to reverse
+ */
+const MOTO_WALKING_MS = 5 / 3.6;
+/** ...the brake pedal past this, at walking pace, takes a down press from neutral to reverse */
+const MOTO_REVERSE_BRAKE = 0.1;
+/** ...the clutch pedal past this counts as pulled: up from first or down from second finds neutral at any speed */
+const MOTO_CLUTCH_PULLED = 0.5;
+/** ...after a shift among reverse, neutral, first and second, a press waits this long (s) before it is made */
+const MOTO_LOCKOUT_S = 0.25;
 /** Probe start above the suspension hardpoint (m) */
 const GROUND_PROBE_UP_M = 0.6;
 /**
@@ -279,6 +293,10 @@ const TREAD_HALF_WIDTH_SHARE = 0.42;
 const ROAD_ATTITUDE_PROBE_UP_M = 1.5;
 /** Placement: steepest grade or camber the car is seated on (rad, ≈34°: Daytona's 31° turn banking) */
 const ROAD_ATTITUDE_MAX_RAD = 0.6;
+/** A car on the rail: the share of its cornering force its tyres drag back (`railPowerShare`) */
+const RAIL_SCRUB_SHARE = 0.06;
+/** Engine speed (share of the redline) a car on the rail in top gear counts as on its limiter (`railPowerShare`) */
+const RAIL_LIMITER_SHARE = 0.97;
 /** Steepest slope a contact patch's plane may take (rise over run): the grade or camber a car is seated on */
 const CONTACT_MAX_SLOPE = Math.tan(ROAD_ATTITUDE_MAX_RAD);
 /**
@@ -422,6 +440,8 @@ const PLANK_DAMP = 20_000;
 const PLANK_FRICTION = 0.35;
 /** The plank looks for its ground at most this far above itself (m): deeper than this it is meeting a step face, not riding on a surface */
 const PLANK_PROBE_UP_M = 0.05;
+/** The road texture under a point of the plank's outline, as a contact this long each way feels it (m) [est: a skid's half-length] */
+const PLANK_OUTLINE_TEXTURE_HALF_LENGTH_M = 0.05;
 /** The motor's largest share of the drive the spark-first cut reckons with (the rest is always the engine's) */
 const SPARK_FIRST_MAX_MOTOR_SHARE = 0.25;
 
@@ -937,12 +957,12 @@ function tyreLayers(th: TyresThermalPatchData): TyreLayers {
   };
 }
 
-/** Main spring in series with a helper that goes coil-bound after `helper_range` */
+/** Main spring in series with a helper that goes coil-bound after `helper_range`; or a progressive one (`progressiveRate`) */
 export function springForce(deflection: number, s: SuspensionSettingUnits): number {
   if (deflection <= 0) return 0;
   const km = s.wheel_rate;
   const kh = s.helper_rate;
-  if (kh <= 0 || s.helper_range <= 0) return km * deflection;
+  if (kh <= 0 || s.helper_range <= 0) return s.progressiveRate ? (km + s.progressiveRate * deflection) * deflection : km * deflection;
   const ks = (km * kh) / (km + kh);
   const bound = (s.helper_range * kh) / ks;
   return deflection <= bound ? ks * deflection : ks * bound + km * (deflection - bound);
@@ -953,7 +973,8 @@ export function springDeflectionFor(force: number, s: SuspensionSettingUnits): n
   if (force <= 0) return 0;
   const km = s.wheel_rate;
   const kh = s.helper_rate;
-  if (kh <= 0 || s.helper_range <= 0) return force / km;
+  // (k + p·x)·x = F: the positive root, written so it stays exact as p → 0
+  if (kh <= 0 || s.helper_range <= 0) return s.progressiveRate ? (2 * force) / (km + Math.sqrt(km * km + 4 * s.progressiveRate * force)) : force / km;
   const ks = (km * kh) / (km + kh);
   const bound = (s.helper_range * kh) / ks;
   return force <= ks * bound ? force / ks : bound + (force - ks * bound) / km;
@@ -1136,6 +1157,7 @@ export function createTyreRuntime(compound: TyresCompoundData, rear = false): Ty
         camberData: { ...compound.camberData, ...o.camberData },
         pressureData: { ...compound.pressureData, ...o.pressureData },
         thermalData: o.thermalData ? { ...compound.thermalData, ...o.thermalData } : compound.thermalData,
+        wear: o.wear ?? compound.wear,
       }
     : compound;
   const model = data.modelData;
@@ -1187,11 +1209,15 @@ export function createTyreRuntime(compound: TyresCompoundData, rear = false): Ty
  * lost `WEAR_CLIFF_MIN_LOSS` of its best grip, the curve onward loses grip `WEAR_CLIFF_RATE_RATIO` times as fast as it
  * did on average from its best to there (the steady wear gives way), and at least `WEAR_CLIFF_MIN_LOSS` more is still
  * to lose (a cliff, not the last percent of a long, gentle tread). A curve with no such point wears gradually to its
- * end, and gives the stop call worn tyres always had, at `WEAR_NO_CLIFF_SHARE`
+ * end, and gives the stop call worn tyres always had, at `WEAR_NO_CLIFF_SHARE`. Either way the call comes no later than
+ * where the tread has lost `WEAR_STOP_MAX_LOSS` of its best grip: a short-lived tyre that loses its grip steadily (the
+ * Audi R8 Hypercar's qualifier, 20 % gone by a third of its tread) has no cliff, and at 70 % it has a quarter of its
+ * grip left
  */
 const WEAR_CLIFF_RATE_RATIO = 3;
 const WEAR_CLIFF_MIN_LOSS = 0.03;
 const WEAR_NO_CLIFF_SHARE = 0.7;
+const WEAR_STOP_MAX_LOSS = 0.2;
 
 /**
  * The share of its tread a band has worn where the compound's grip cliff starts (see `WEAR_CLIFF_RATE_RATIO`): `curve`
@@ -1205,6 +1231,25 @@ export function wearCliffShare(curve?: ReadonlyArray<readonly [number, number]>)
   } else {
     for (let i = 0; i <= 100; i++) pts.push([i / 100, wearGripMultiplier(i / 100)]);
   }
+  return Math.min(gripCliffShare(pts), gripLossShare(pts, WEAR_STOP_MAX_LOSS));
+}
+
+/** Where a grip-against-wear curve (shares of tread and of grip) first falls `loss` below its best so far; 1: never */
+function gripLossShare(pts: ReadonlyArray<readonly [number, number]>, loss: number): number {
+  let best = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x, g] = pts[i];
+    const floor = best * (1 - loss);
+    if (i > 0 && g < floor) {
+      const [x0, g0] = pts[i - 1];
+      return x0 + ((g0 - floor) / Math.max(1e-9, g0 - g)) * (x - x0);
+    }
+    best = Math.max(best, g);
+  }
+  return 1;
+}
+
+function gripCliffShare(pts: ReadonlyArray<readonly [number, number]>): number {
   let best = 0;
   let bestAt = 0;
   for (let i = 0; i + 1 < pts.length; i++) {
@@ -1394,10 +1439,14 @@ const _kpGeo = { kpiRad: 0, casterRad: 0, scrubRadiusM: 0, casterTrailM: 0 };
 const _flatSpot = createFlatSpotSample();
 const _p = new THREE.Vector3();
 const _plankHit = createGroundHit();
+const _railRoadHit = createGroundHit();
 const _plankXs = new Float64Array(4);
 const _plankYs = new Float64Array(4);
 const _plankZs = new Float64Array(4);
 const _plankHits = [createGroundHit(), createGroundHit(), createGroundHit(), createGroundHit()];
+/** The plank outline's read-only probe (`probePlankOutline`): its own scratch, shared with nothing the forces use */
+const _outlineHit = createGroundHit();
+const _outlineP = new THREE.Vector3();
 const _wallHit = createWallHit();
 const _wallEndHit = createWallEndHit();
 const _pFrom = new THREE.Vector3();
@@ -1414,6 +1463,8 @@ const _qi = new THREE.Quaternion();
 const _w2 = new THREE.Vector3();
 const _rxd = new THREE.Vector3();
 const _air = new THREE.Vector3();
+/** The direction the aero lift acts against (`AeroData.liftNormalToAir`): the body's up axis, or square to the air */
+const _liftUp = new THREE.Vector3();
 const _nFront = new THREE.Vector3();
 const _nRear = new THREE.Vector3();
 
@@ -1460,12 +1511,26 @@ export const AI_LITE_LEVERS = {
    */
   plankProbeOncePerStep: true,
   /**
-   * Substeps per outer step of an AI car the field marks far from the player (`aiFarDetail`), against the near AI
-   * car's 2 (2 keeps every AI car at the near detail)
+   * Substeps per outer step of an AI car the field marks far from the player (`aiFarDetail` / Tier 2), against the near
+   * AI car's 2 (2 keeps every AI car at the near detail)
    */
   farSubsteps: 1,
-  /** How far (m along the lap) from the player an AI car turns far (`setAiPlayerGap`), turning near again 50 m closer */
+  /** How far (m along the lap) from the player an AI car turns Tier 2 (`setAiPlayerGap`), turning Tier 1 again 50 m closer */
   farDistanceM: 300,
+  /** Distance from the player (m along the lap) beyond which an eligible isolated AI car may demote to Tier 3 rail */
+  railDistanceM: 600,
+  /** Distance from the player (m along the lap) inside which a Tier 3 AI car immediately promotes back to <= Tier 2 */
+  railExitDistanceM: 500,
+  /** Continuous seconds an AI car must stay eligible before demoting into Tier 3 kinematic rail */
+  railDwellS: 1.5,
+  /** Nearest active on-road AI car distance (m along the lap) inside which a car immediately promotes to <= Tier 2 */
+  battlePromoteM: 60,
+  /** Outer-step autopilot decimation divisor in Tier 2 (2 = 250 Hz autopilot on 500 Hz outer steps) */
+  tier2AutopilotDiv: 2,
+  /** Enables Tier 3 plan-guided kinematic rail simulation for distant isolated AI cars */
+  tier3Kinematic: true,
+  /** Pace calibration factor applied to ideal `plan.vExpected` on Tier 3 rail to match real rigid-body lap times */
+  railPaceFactor: 0.992,
 };
 /** How far (m) a rear wheel's compression or loaded radius may move before an AI car's cached rear solve is redone */
 const REAR_KIN_CACHE_M = 0.0005;
@@ -1480,16 +1545,30 @@ export class VehiclePhysics {
    * - 2 substeps (1 kHz) instead of 4 (2 kHz), skipping unused FFB subframe buffering
    */
   public aiLitePhysics = false;
-  /** An AI-lite car far from the player (`setAiPlayerGap`): stepped at `AI_LITE_LEVERS.farSubsteps` */
+  /** Explicit 3-tier AI physics LOD: 1 = near (2 substeps), 2 = mid (1 substep), 3 = far kinematic rail */
+  public aiLodTier: 1 | 2 | 3 = 1;
+  /** An AI-lite car far from the player (`setAiPlayerGap` / Tier >= 2): stepped at `AI_LITE_LEVERS.farSubsteps` */
   public aiFarDetail = false;
   /** Optional per-circuit road roughness and concrete slab bump profile (`src/lib/sim/road-texture.ts`) */
   public roadProfile: CircuitRoadProfile | null = null;
+
+  /** Sets the explicit 3-tier AI physics LOD (`1`: near, `2`: mid, `3`: far rail); player cars always stay Tier 1 */
+  public setAiLodTier(tier: 1 | 2 | 3): void {
+    if (!this.aiLitePhysics) {
+      this.aiLodTier = 1;
+      this.aiFarDetail = false;
+      return;
+    }
+    this.aiLodTier = tier;
+    this.aiFarDetail = tier >= 2;
+  }
 
   /** An AI-lite car's distance from the player along the lap (m, the field's each tick): far or near, with hysteresis */
   public setAiPlayerGap(gapM: number): void {
     if (!this.aiLitePhysics) return;
     const far = AI_LITE_LEVERS.farDistanceM;
     this.aiFarDetail = this.aiFarDetail ? gapM > far - 50 : gapM > far;
+    this.aiLodTier = this.aiFarDetail ? 2 : 1;
   }
   /** Counter for decimating slow-varying AI physics work (thermal 125 Hz, collider ground re-probe 250 Hz) */
   private aiStepTick = 0;
@@ -1552,6 +1631,8 @@ export class VehiclePhysics {
   /** Garage: static toe per axle (rad, + = toe-in), engine braking and brake duct cooling relative to the baseline */
   public staticToeRad = { front: 0, rear: 0 };
   public engineBrakingScale = 1;
+  /** Wastegate boost pressure cap multiplier (1 = baseline maxBoost, e.g. 0.7 = 70% wastegate pressure) */
+  public turboWastegateScale = 1;
   public brakeDuctScale = { front: 1, rear: 1 };
   /**
    * The garage's cooling openings in steps from their baseline (brake ducts at step 3, the radiator's tape), for their
@@ -1753,6 +1834,14 @@ export class VehiclePhysics {
    * tick from the lap progress, so the car is the same whatever the frame rate. Null: no braking zone known
    */
   public ersBrakeAheadAt: ((s: number) => number) | null = null;
+  /**
+   * A hot lap's run-up as the out-lap's end (the adapter's, `ERSData.runUp`): from this lap distance (m) to the line,
+   * ending at the very step that crosses the line, the motor idles and the control is released ('idle'), or the store
+   * is filled at that step ('fill'); null: no run-up
+   */
+  public ersRunUpFromM: number | null = null;
+  /** A run-up that ends with the store full ('fill'): armed on it, spent at the line, dropped by a placement */
+  private ersRunUpFillArmed = false;
   /** Lap progress from `locateProgress` (NaN without it) */
   public trackProgress = Number.NaN;
   /** The wake of the cars around and the aero damage together (car-damage.ts `withDamage`) */
@@ -1784,7 +1873,11 @@ export class VehiclePhysics {
 
   private ground: GroundQuery;
   private readonly axles: [AxleRuntime, AxleRuntime];
-  private readonly frontSuspHardpoints: DoubleWishboneHardpoints;
+  private frontSuspHardpoints: DoubleWishboneHardpoints;
+  private readonly frontSuspHardpointsBase: DoubleWishboneHardpoints;
+  private readonly frontKinOptions: { geometry: 'f1' | 'gt3'; staticCasterTrailM: number; rockerProgressivityPerM?: number; isStrut: boolean };
+  private readonly baseTrackWidthFrontM: number;
+  private readonly baseTrackWidthRearM: number;
   private readonly rearSuspHardpoints: DoubleWishboneHardpoints;
   /** Wishbone kinematics solved in place each sub-step */
   private readonly frontKin = createAxleKinematicsState();
@@ -1792,10 +1885,29 @@ export class VehiclePhysics {
   /** The rear compressions and loaded radii (L, R) `rearKin` was solved at, for the AI-lite rear cache */
   private readonly rearKinKey = new Float64Array([NaN, NaN, NaN, NaN]);
   /**
-   * The plank's ground at each end (front, rear) from the outer step's first substep, for the AI-lite plank's later
-   * substeps: [found (0/1), x, z, height, nx, ny, nz] per end
+   * The plank's ground at each end (front, rear) or four corners (`applyWearingPlank`) from the outer step's first
+   * substep, for the AI-lite plank's later substeps: [found (0/1), x, z, height, nx, ny, nz] per point
    */
-  private readonly plankGroundRef = new Float64Array(14);
+  private readonly plankGroundRef = new Float64Array(28);
+  /**
+   * The plank's contact since `takePlankContact` last read it, per probe point (the plank's front and rear, or the
+   * skid block's four corners): kept for the floor sparks only. The physics never reads any of it back
+   */
+  private readonly plankLog = {
+    peakN: new Float64Array(4),
+    workJ: new Float64Array(4),
+    contactS: new Float64Array(4),
+    minClearM: new Float64Array(4).fill(PLANK_FAR_M),
+    spanS: 0,
+  };
+  /**
+   * The plank's outline (`AeroData.plankOutline`) against the road since `takePlankContact` last read it, per point:
+   * the least clearance and the time at or below the road. Kept for the floor sparks only; nothing reads it back
+   */
+  private readonly outlineLog = {
+    minClearM: new Float64Array(PLANK_OUTLINE_MAX).fill(PLANK_FAR_M),
+    contactS: new Float64Array(PLANK_OUTLINE_MAX),
+  };
   private readonly wings: WingRuntime[];
   private tyres: [TyreRuntime, TyreRuntime];
   private readonly tyreByCompound = new Map<PhysicsTyreCompound, [TyreRuntime, TyreRuntime]>();
@@ -1890,6 +2002,8 @@ export class VehiclePhysics {
   private shiftTimer = 0;
   /** A paddle press that came while a shift was still under way: it is made once that shift is done */
   private pendingShift: -1 | 0 | 1 = 0;
+  /** A motorcycle gearbox's wait after a shift among R, N, 1 and 2 (s, `MOTO_LOCKOUT_S`): a press in it is kept */
+  private patternLockS = 0;
   /** The driver's last paddle shift with the auto box on, the auto box's schedule and its reading of the car */
   private readonly manualShift = new ManualShiftOverride();
   private readonly autoShiftSchedule: AutoShiftSchedule;
@@ -1932,8 +2046,10 @@ export class VehiclePhysics {
   /** The front axle's steering lifts the body (`AxleSuspensionData.steerJacking`) */
   private readonly frontSteerJacking: boolean;
   /** Torsion stiffness (Nm/rad), damping (Nms/rad), front roll-inertia share and twist limit (rad); stiffness 0 = rigid */
-  private readonly torsionK: number;
-  private readonly torsionC: number;
+  private torsionK: number;
+  private torsionC: number;
+  private readonly baseTorsionK: number;
+  private readonly baseTorsionC: number;
   private readonly torsionFrontShare: number;
   private readonly torsionMaxRad: number;
   /** Roll moments about the CG (body +Z) the front and rear corners put on the body this sub-step (Nm) */
@@ -2038,8 +2154,10 @@ export class VehiclePhysics {
     this.inertiaBody = this.dryInertiaBody.clone();
     this.frontSteerJacking = cfg.suspensions.front.steerJacking === true;
     const tor = ch.chassisTorsion;
-    this.torsionK = tor ? tor.torsionalStiffnessNmPerDeg * RAD2DEG : 0;
-    this.torsionC = tor ? tor.torsionalDampingNmsPerDeg * RAD2DEG : 0;
+    this.baseTorsionK = tor ? tor.torsionalStiffnessNmPerDeg * RAD2DEG : 0;
+    this.baseTorsionC = tor ? tor.torsionalDampingNmsPerDeg * RAD2DEG : 0;
+    this.torsionK = this.baseTorsionK;
+    this.torsionC = this.baseTorsionC;
     this.torsionFrontShare = clamp(tor?.frontRollInertiaShare ?? 0.46, 0.2, 0.8);
     this.torsionMaxRad = (tor?.maxTwistDeg ?? 2.5) * DEG2RAD;
     // A car with its own drive modes runs them, not a prototype base's dials
@@ -2130,11 +2248,15 @@ export class VehiclePhysics {
       geometry: susp.front.actuation === 'pull_rod' ? ('f1' as const) : ('gt3' as const),
       staticCasterTrailM: this.ffbMechanicalTrailM,
     };
-    this.frontSuspHardpoints = buildDoubleWishboneHardpoints(susp.front.hardpoints, true, susp.front.actuation, {
+    this.frontKinOptions = {
       ...kinOptions,
       rockerProgressivityPerM: susp.front.rockerProgressivityPerM,
       isStrut: susp.front.type === 'SuspensionType_Strut',
-    });
+    };
+    this.frontSuspHardpointsBase = buildDoubleWishboneHardpoints(susp.front.hardpoints, true, susp.front.actuation, this.frontKinOptions);
+    this.frontSuspHardpoints = this.frontSuspHardpointsBase;
+    this.baseTrackWidthFrontM = ch.trackWidthFront;
+    this.baseTrackWidthRearM = ch.trackWidthRear;
     this.rearSuspHardpoints = buildDoubleWishboneHardpoints(susp.rear.hardpoints, false, susp.rear.actuation, {
       ...kinOptions,
       rockerProgressivityPerM: susp.rear.rockerProgressivityPerM,
@@ -2640,13 +2762,13 @@ export class VehiclePhysics {
   }
 
   /**
-   * Front brake bias including the performance mode's and the driver's EBB offsets, within 30–80 % front or the car's
+   * Front brake bias including the performance mode's and the driver's EBB offsets, within 30–88 % front or the car's
    * own bias where that lies outside it (a kart's brake is on its rear axle alone)
    */
   public get brakeBias(): number {
     const br = this.config.brakes;
     const steps = this.config.performanceModes[this.performanceMode].ebbOffset + this.ebbUser;
-    return clamp(br.front_bias + br.ebbStep * steps, Math.min(0.3, br.front_bias), Math.max(0.8, br.front_bias));
+    return clamp(br.front_bias + br.ebbStep * steps, Math.min(0.3, br.front_bias), Math.max(0.88, br.front_bias));
   }
 
   /**
@@ -2655,7 +2777,7 @@ export class VehiclePhysics {
    */
   public set brakeBias(val: number) {
     const br = this.config.brakes;
-    const want = clamp(val, Math.min(0.3, br.front_bias), Math.max(0.8, br.front_bias));
+    const want = clamp(val, Math.min(0.3, br.front_bias), Math.max(0.88, br.front_bias));
     this.ebbUser = (want - br.front_bias) / br.ebbStep - this.config.performanceModes[this.performanceMode].ebbOffset;
   }
 
@@ -2715,6 +2837,325 @@ export class VehiclePhysics {
     this.kinLift = null;
   }
 
+  /**
+   * Zero-collider Tier 3 kinematic rail step: updates chassis pose, velocity, yaw rate, wheel omegas, gear, engine
+   * speed, telemetry, and calibrated lightweight tyre wear / thermal equilibrium / ERS energy without calling
+   * `ground.query` or `roadAttitude`.
+   */
+  public driveTrackRail(
+    x: number,
+    y: number,
+    z: number,
+    yawRad: number,
+    gradeRad: number,
+    bankRad: number,
+    speedMs: number,
+    yawRateRadS: number,
+    steerRad: number,
+    throttle: number,
+    brake: number,
+    dt: number
+  ): void {
+    const stepDt = Math.max(0, dt);
+    const v = Math.max(0, speedMs);
+    const prevSpeed = this.velocity.length();
+    const clampedGrade = clamp(gradeRad, -ROAD_ATTITUDE_MAX_RAD, ROAD_ATTITUDE_MAX_RAD);
+    const clampedBank = clamp(bankRad, -ROAD_ATTITUDE_MAX_RAD, ROAD_ATTITUDE_MAX_RAD);
+    const pitch = Math.asin(this.staticPitchSin());
+    this.quaternion.setFromEuler(_kinEuler.set(pitch - clampedGrade, yawRad, clampedBank, 'YXZ'));
+    const cgLift = this.config.chassis.cgHeight + this.rideHeightOffsetM;
+    this.position.set(x, y + cgLift, z);
+    this.updateBasis();
+
+    this.prevVelocity.copy(this.velocity);
+    const cg = Math.cos(clampedGrade);
+    const sg = Math.sin(clampedGrade);
+    this.velocity.set(Math.sin(yawRad) * v * cg, v * sg, Math.cos(yawRad) * v * cg);
+    this.angularVelocity.set(0, yawRateRadS, 0);
+    this.wallPrevCg.copy(this.position);
+    this.wallPrevQuat.copy(this.quaternion);
+    this.wallContactStep = false;
+    this.wallImpactStep = 0;
+    this.wallContactNow = false;
+    this.timeAccumulator = 0;
+    this.lastStepTimeS = stepDt;
+    this.lastInputs = {
+      throttle: clamp(throttle, 0, 1),
+      brake: clamp(brake, 0, 1),
+      steer: clamp(-steerRad / Math.max(1e-3, this.maxSteerRad), -1, 1),
+    };
+
+    // Approximate aerodynamic vertical load & lateral/longitudinal work for realistic tyre wear & load telemetry
+    const qDyn = 0.5 * this.airDensity * v * v;
+    let aeroCl = 0;
+    let aeroFrontCl = 0;
+    let aeroCd = 0;
+    for (const wing of this.wings) {
+      const a = wing.spec.area;
+      const cl = wing.aoaCl.evaluate(wing.spec.angleDeg) * a;
+      aeroCl += cl;
+      if (wing.spec.positionZ > 0) aeroFrontCl += cl;
+      aeroCd += wing.aoaCd.evaluate(wing.spec.angleDeg) * a;
+    }
+    this.aeroDownN = Math.max(0, qDyn * aeroCl);
+    this.aeroFrontN = Math.max(0, qDyn * aeroFrontCl);
+    this.aeroDragN = Math.max(0, qDyn * aeroCd);
+    const frontAeroCornerN = 0.5 * this.aeroFrontN;
+    const rearAeroCornerN = 0.5 * Math.max(0, this.aeroDownN - this.aeroFrontN);
+
+    const sinGrade = Math.sin(clampedGrade);
+    const sinBank = Math.sin(clampedBank);
+    const axMs2 = stepDt > 1e-5 ? (v - prevSpeed) / stepDt : 0;
+    const ayMs2 = Math.abs(v * yawRateRadS);
+    const gWork = Math.hypot(axMs2, ayMs2);
+
+    for (let i = 0; i < 4; i++) {
+      const w = this.wheels[i];
+      const ai = w.isFront ? 0 : 1;
+      const rt = this.tyres[ai];
+      const td = rt.data;
+      const R0 = (w.isFront ? td.front : td.rear).radius;
+      const fz = this.staticCornerLoad(w.isFront) + (w.isFront ? frontAeroCornerN : rearAeroCornerN);
+      const defl = clamp(fz / Math.max(1e4, this.tyreVerticalRate(w)), 0, 0.045);
+      const wheelGroundY = y + w.hardpoint.z * sinGrade + w.hardpoint.x * sinBank;
+
+      w.hardpointWorld.copy(w.hardpoint).applyQuaternion(this.quaternion).add(this.position);
+      w.hardpointVel.copy(this.velocity);
+      w.grounded = true;
+      w.ground.height = wheelGroundY;
+      w.ground.nx = _ey.x;
+      w.ground.ny = Math.max(0.2, _ey.y);
+      w.ground.nz = _ey.z;
+      w.ground.surface = 'road';
+      w.ground.grip = 1;
+      w.ground.props = _railRoadHit.props;
+      w.contactY = wheelGroundY;
+      w.loadedRadius = Math.max(MIN_ROLLING_RADIUS_M, R0 - defl);
+      w.rollingRadius = Math.max(MIN_ROLLING_RADIUS_M, R0 - defl / 3);
+      w.deflection = defl;
+      w.hubY = wheelGroundY + w.loadedRadius;
+      w.hubVy = 0;
+      w.compression = 0;
+      w.compressionVel = 0;
+      w.fz = fz;
+      w.omega = v / w.rollingRadius;
+      w.rotationRad = (w.rotationRad + w.omega * stepDt) % (Math.PI * 2);
+      w.steerRad = w.isFront ? steerRad : 0;
+      w.vx = v;
+      w.vy = 0;
+      w.slipRatio = 0;
+      w.slipAngleRad = 0;
+      w.tanSlipAngle = 0;
+      w.combinedSlip = 0;
+      w.slipVelX = 0;
+      w.circleFraction = clamp(gWork / Math.max(12, G * 2.5), 0, 1);
+      w.fx = 0;
+      w.fy = 0;
+      w.mz = 0;
+      w.driveTorqueNm = 0;
+      w.brakeFrictionTorqueNm = 0;
+      w.brakeTorqueNm = 0;
+
+      // Calibrated lightweight tyre wear & thermal equilibrium (no 6-node PDE, no collider)
+      if (stepDt > 0) {
+        const traits = td.wetTraits ?? SLICK_TRAITS;
+        const wWetness = this.wheelWetness(i);
+        const [peakLo, peakHi] = rt.peakWindowC;
+        const midPeakC = 0.5 * (peakLo + peakHi);
+        const workShare = clamp(gWork / Math.max(12, G * 3.0), 0, 1.2);
+        const targetCoreC = clamp(midPeakC - 4 + 10 * workShare - 22 * wWetness, this.trackTempC, peakHi + 10);
+        const targetSurfC = clamp(targetCoreC + 5 * workShare - 6 * wWetness, this.trackTempC, peakHi + 16);
+        const alphaCore = Math.min(1, stepDt / 16);
+        const alphaSurf = Math.min(1, stepDt / 5);
+        for (let b = 0; b < 3; b++) {
+          w.bandTempsC[b] += (targetSurfC - w.bandTempsC[b]) * alphaSurf;
+          w.bandCarcassTempsC[b] += (targetCoreC - w.bandCarcassTempsC[b]) * alphaCore;
+          w.bandCoreTempsC[b] += (targetCoreC - 3 - w.bandCoreTempsC[b]) * alphaCore;
+          w.bandFlashC[b] *= Math.max(0, 1 - stepDt * 6);
+        }
+        w.surfaceTempC = (w.bandTempsC[0] + w.bandTempsC[1] + w.bandTempsC[2]) / 3;
+        w.coreTempC = (w.bandCarcassTempsC[0] + w.bandCarcassTempsC[1] + w.bandCarcassTempsC[2]) / 3;
+        w.flashTempC = 0;
+        w.gasTempC += (w.coreTempC - 6 - w.gasTempC) * alphaCore;
+        w.rimTempC += (w.coreTempC - 10 - w.rimTempC) * alphaCore;
+        w.pressurePsi = tyreGaugePressureOfGas(w.coldPressurePsi, td.pressureData.coldRefC, w.gasTempC, rt.rimGas.carcassVolumeStretchPerPsi);
+
+        // Wear calibrated to Archard sliding work along the driven curvature & longitudinal accel
+        const approxSlipSpeed = v * (0.018 + 0.11 * workShare * workShare);
+        const loadRatio = td.wear?.loadScaled ? fz / Math.max(100, td.wear.loadRefN ?? rt.fz0) : 1;
+        const wearRate = rt.wearCurve
+          ? (approxSlipSpeed * loadRatio) / (1000 * rt.wearOutKm)
+          : fz * approxSlipSpeed * 1.1e-8 + fz * v * 2.5e-10;
+        const wearScaled = wearRate * stepDt * this.realism.tyreWearScale * wetWearScale(traits, wWetness);
+        const gripSurfShare = rt.brush ? GRIP_TEMP_SURFACE_SHARE : 1;
+        let wearDelta = 0;
+        for (let b = 0; b < 3; b++) {
+          const tStarC = w.bandCarcassTempsC[b] + gripSurfShare * (w.bandTempsC[b] - w.bandCarcassTempsC[b]);
+          const d = wearScaled * wearTemperatureFactor(tStarC, midPeakC);
+          const bw = Math.min(1, w.bandWear[b] + d);
+          w.bandWear[b] = bw;
+          w.bandWearGrip[b] = rt.wearCurve ? rt.wearCurve.evaluate(bw * rt.wearOutKm) : wearGripMultiplier(bw);
+          wearDelta += d / 3;
+        }
+        w.wear = (w.bandWear[0] + w.bandWear[1] + w.bandWear[2]) / 3;
+        for (let sIdx = 0; sIdx < w.circumferentialWear.length; sIdx++) {
+          w.circumferentialWear[sIdx] = Math.min(1, w.circumferentialWear[sIdx] + wearDelta);
+          w.circumferentialTempsC[sIdx] += (w.surfaceTempC - w.circumferentialTempsC[sIdx]) * Math.min(1, stepDt * 3.5);
+        }
+
+        // Smooth brake disc equilibrium
+        const discTargetC = this.ambientC + 260 + 380 * clamp(brake, 0, 1) * clamp(v / 55, 0, 1);
+        const alphaDisc = Math.min(1, stepDt / (brake > 0.1 ? 1.8 : 8));
+        w.brakeDisc.surfaceTempC += (discTargetC - w.brakeDisc.surfaceTempC) * alphaDisc;
+        w.brakeDisc.coreTempC += (discTargetC - 30 - w.brakeDisc.coreTempC) * Math.min(1, stepDt / 6);
+      }
+    }
+
+    // Gear, engine speed, and power estimate for fuel burn
+    this.gear = this.gearForSpeed(Math.max(1, v));
+    const idleOmega = this.config.engine.idleRpm * RPM2RADS;
+    const redlineRpm = Math.max(this.config.engine.idleRpm + 500, this.config.gearbox.gears.redline_rpm);
+    const maxOmega = redlineRpm * RPM2RADS;
+    this.engineOmega = clamp(Math.max(idleOmega, this.drivenOmega() * this.totalRatio()), idleOmega, maxOmega);
+    const rpmFrac = clamp(this.rpm / redlineRpm, 0, 1);
+    this.iceMechanicalPowerW = clamp(throttle, 0, 1) * this.peakEnginePowerW * (0.35 + 0.65 * rpmFrac);
+    this.driveshaftPowerW = this.iceMechanicalPowerW;
+
+    // Calibrated lightweight ERS energy cycle
+    const ers = this.config.ers;
+    this.mgukTorque = 0;
+    if (stepDt > 0 && ers.ERS_MAX_CHARGE > 0) {
+      const mode = this.config.performanceModes[this.performanceMode];
+      const rules2026 = ers.regulations === 'f1-2026';
+      if (throttle > 0.45 && v > 15 && this.ersEnergyJ > 0) {
+        const deployFrac = Math.max(0.25, mode?.deployFraction ?? 0.6);
+        const pDeployW = ers.ERS_MAX_DEPLOY * deployFrac * clamp(throttle, 0, 1);
+        const capLapJ = !rules2026 && ers.deployPerLapJ > 0 && Number.isFinite(ers.deployPerLapJ)
+          ? Math.max(0, ers.deployPerLapJ - this.lapDeployJ)
+          : Infinity;
+        const dJ = Math.min(this.ersEnergyJ, capLapJ, (pDeployW * stepDt) / Math.max(0.5, ers.deployEfficiency));
+        if (dJ > 0) {
+          this.ersEnergyJ -= dJ;
+          this.lapDeployJ += dJ;
+          this.mgukTorque = pDeployW / Math.max(100, this.engineOmega);
+        }
+      } else if (brake > 0.15 && v > 10 && this.ersEnergyJ < ers.ERS_MAX_CHARGE) {
+        const pHarvestW = ers.maxHarvestW * clamp(brake, 0, 1);
+        const capLapJ = Math.max(0, this.ersRechargeLimitJ() - this.lapHarvestJ);
+        const hJ = Math.min(ers.ERS_MAX_CHARGE - this.ersEnergyJ, capLapJ, pHarvestW * stepDt * Math.max(0.5, ers.harvestEfficiency));
+        if (hJ > 0) {
+          this.ersEnergyJ += hJ;
+          this.lapHarvestJ += hJ;
+          this.mgukTorque = -pHarvestW / Math.max(100, this.engineOmega);
+        }
+      }
+      this.ersEnergyJ = clamp(this.ersEnergyJ, 0, ers.ERS_MAX_CHARGE);
+    }
+
+    this.updateOutputs(stepDt);
+  }
+
+  /**
+   * The share of the engine's power a car on the rail needs at its last step (`driveTrackRail`): the air's drag, the
+   * tyres' rolling and cornering scrub, the climb and the change of speed at `speedMs`, against the power the rail's
+   * own model gives at this engine speed (as its `iceMechanicalPowerW` reads it). For the fuel a Tier 3 car burns
+   * (race-fuel.ts `railFuelThrottle`); 0 standing still. All of it on the limiter in top gear: a car geared short of
+   * the top speed its drag allows (a kart, a Formula Student car) runs its straights flat out against the limiter
+   */
+  public railPowerShare(speedMs: number, accelMs2: number, latAccelMs2: number, gradeSin: number): number {
+    const v = Math.max(0, speedMs);
+    if (v < 0.5) return 0;
+    const redlineRpm = Math.max(this.config.engine.idleRpm + 500, this.config.gearbox.gears.redline_rpm);
+    if (this.gear >= this.config.gearbox.ratios.length && this.rpm >= RAIL_LIMITER_SHARE * redlineRpm) return 1;
+    const m = this.totalMassKg;
+    const tyre = this.tyres[1].data.modelData;
+    const rolling = (tyre.rollingResistance + (tyre.rollingResistanceSpeedSq ?? 0) * v * v) * m * G;
+    // A tyre cornering at a slip angle drags back about that angle's share of its side force (≈ 0.06 rad at the limit)
+    const scrub = RAIL_SCRUB_SHARE * m * Math.abs(latAccelMs2);
+    const needW = (this.aeroDragN + rolling + scrub + m * G * gradeSin + m * accelMs2) * v;
+    const availW = this.railEnginePowerW(1);
+    return availW > 0 ? clamp(needW / availW, 0, 1) : 0;
+  }
+
+  /** The engine's power on the rail at `throttle` and the engine speed of its last step (the rail's power model, W) */
+  public railEnginePowerW(throttle: number): number {
+    const redlineRpm = Math.max(this.config.engine.idleRpm + 500, this.config.gearbox.gears.redline_rpm);
+    return clamp(throttle, 0, 1) * this.peakEnginePowerW * (0.35 + 0.65 * clamp(this.rpm / redlineRpm, 0, 1));
+  }
+
+  /**
+   * Seamless handover from Tier 3 kinematic rail back to rigid-body physics without calling `reset()` or
+   * `settleSuspension()` or invalidating the lap: seats hubs at static loaded radius over current ground/height,
+   * syncs wheel omegas and yaw rate, and clears stale ground refs / probe elapsed time so the very next substep
+   * probes fresh ground (`doProbe = true`).
+   */
+  public resumeRigidFromRail(yawRateRadS: number): void {
+    this.updateBasis();
+    const speed = this.velocity.length();
+    const upY = Math.max(0.3, _ey.y);
+    let dy = 0;
+    for (const w of this.wheels) {
+      w.hardpointWorld.copy(w.hardpoint).applyQuaternion(this.quaternion).add(this.position);
+      const found = this.queryContactPatch(w);
+      w.grounded = found;
+      const gy = found ? w.ground.height : Number.isFinite(w.contactY) ? w.contactY : this.position.y - this.config.chassis.cgHeight;
+      const tyre = this.tyres[w.isFront ? 0 : 1];
+      const R0 = (w.isFront ? tyre.data.front : tyre.data.rear).radius;
+      const fz0 = this.staticCornerLoad(w.isFront);
+      const defl = clamp(fz0 / Math.max(1e4, this.tyreVerticalRate(w)), 0, 0.045);
+      const ny = found ? Math.max(0.3, w.ground.ny) : 1;
+      w.contactY = gy;
+      w.loadedRadius = Math.max(MIN_ROLLING_RADIUS_M, R0 - defl);
+      w.rollingRadius = Math.max(MIN_ROLLING_RADIUS_M, R0 - defl / 3);
+      w.deflection = defl;
+      w.fz = fz0;
+      w.hubY = gy + w.loadedRadius / ny;
+      w.hubVy = 0;
+      w.omega = speed / w.rollingRadius;
+      w.compression = 0;
+      w.compressionVel = 0;
+      w.slipRatio = 0;
+      w.slipAngleRad = 0;
+      w.tanSlipAngle = 0;
+      w.combinedSlip = 0;
+      w.complianceRad = 0;
+      w.camberComplianceRad = 0;
+      w.rearToeComplianceRad = 0;
+      w.twistRad = 0;
+      w.twistSteerRad = Number.NaN;
+      // Clear stale tangent-plane references so the very next substep probes fresh ground
+      w.groundRefX = 0;
+      w.groundRefY = 0;
+      w.groundRefZ = 0;
+      const strutScale = roadNormalStrutScale(found, w.ground, _ey, upY);
+      dy += w.hubY + w.staticHubDist / strutScale - w.hardpointWorld.y;
+    }
+    this.position.y += dy / 4;
+    for (const w of this.wheels) {
+      w.hardpointWorld.copy(w.hardpoint).applyQuaternion(this.quaternion).add(this.position);
+    }
+
+    this.angularVelocity.set(0, Number.isFinite(yawRateRadS) ? yawRateRadS : 0, 0);
+    this.force.set(0, 0, 0);
+    this.torque.set(0, 0, 0);
+    this.prevVelocity.copy(this.velocity);
+    this.wallPrevCg.copy(this.position);
+    this.wallPrevQuat.copy(this.quaternion);
+    this.wallContactStep = false;
+    this.wallImpactStep = 0;
+    this.wallContactNow = false;
+    this.hubPrevAngVelSet = false;
+    this.rearKinKey.fill(NaN);
+    this.plankGroundRef.fill(0);
+    this.probeElapsedS = 0;
+    // Force even tick so `(tick & 1) === 0` -> `doProbe = true` on the very next rigid-body substep
+    this.aiStepTick &= ~1;
+    this.timeAccumulator = 0;
+    this.lastCmdSteerRad = Number.NaN;
+    this.cmdSteerRateRadS = 0;
+    this.updateOutputs(0);
+  }
+
   public reset(x: number, z: number, yawRad: number, speedMs = 0, keepTyres = false): void {
     const ch = this.config.chassis;
     const aero = this.config.aero;
@@ -2735,6 +3176,7 @@ export class VehiclePhysics {
     this.gear = 1;
     this.shiftTimer = 0;
     this.pendingShift = 0;
+    this.patternLockS = 0;
     this.manualShift.clear();
     this.sinceUpshiftS = Infinity;
     this.sinceDownshiftS = Infinity;
@@ -2758,6 +3200,7 @@ export class VehiclePhysics {
     this.drsArmedZones.clear();
     this.lastDrsZoneId = null;
     this.trackProgress = Number.NaN;
+    this.ersRunUpFillArmed = false;
     this.wallContactNow = false;
     this.mapAeroFrontN = 0;
     this.mapAeroRearN = 0;
@@ -2877,9 +3320,9 @@ export class VehiclePhysics {
         w.slipRatio = 0;
         w.tanSlipAngle = 0;
       }
-      // A rolling start is a car already driving: its turbo spooled for the road rpm, as on the throttle
+      // A rolling start is a car already driving: its turbo spooled for the road rpm, capped by the wastegate setting
       const turbo = this.config.engine.turbo;
-      this.turboBoost = turbo ? turboSteadyBoost(turbo, this.rpm) : 0;
+      this.turboBoost = turbo ? Math.min(turbo.maxBoost * clamp(this.turboWastegateScale, 0.4, 1), turboSteadyBoost(turbo, this.rpm)) : 0;
     }
     this.prevVelocity.copy(this.velocity);
     this.rearKinKey.fill(NaN);
@@ -3252,6 +3695,58 @@ export class VehiclePhysics {
   }
 
   /**
+   * Adjusts front kingpin caster angle by `deltaDeg` from the car's baseline hardpoints: shifts the upper ball joint
+   * (and upper wishbone pivots so arm length and anti-dive stay intact) along Z, updating dynamic camber gain under
+   * steer, mechanical caster trail (FFB self-centering), and kart steer jacking (`steerHubDropM`).
+   */
+  public setFrontCasterDeltaDeg(deltaDeg: number): void {
+    if (!Number.isFinite(deltaDeg) || Math.abs(deltaDeg) < 1e-6) {
+      this.frontSuspHardpoints = this.frontSuspHardpointsBase;
+      return;
+    }
+    const b = this.frontSuspHardpointsBase;
+    const dy = Math.max(0.05, b.tyreTop[1] - b.tyreBottom[1]);
+    const kz0 = b.tyreTop[2] - b.tyreBottom[2];
+    const caster0 = Math.atan2(-kz0, dy);
+    const caster1 = clamp(caster0 + deltaDeg * DEG2RAD, -10 * DEG2RAD, 30 * DEG2RAD);
+    const dz = -dy * Math.tan(caster1) - kz0;
+    const raw: readonly (readonly [number, number, number])[] = [
+      [b.carTopFront[0], b.carTopFront[1], b.carTopFront[2] + dz],
+      [b.carTopRear[0], b.carTopRear[1], b.carTopRear[2] + dz],
+      b.carBottomFront,
+      b.carBottomRear,
+      [b.tyreTop[0], b.tyreTop[1], b.tyreTop[2] + dz],
+      b.tyreBottom,
+      b.carSteer,
+      b.tyreSteer,
+    ];
+    this.frontSuspHardpoints = buildDoubleWishboneHardpoints(raw, true, b.actuation, this.frontKinOptions);
+  }
+
+  /**
+   * Adjusts total front and rear track width from baseline (m, + = wider via hub spacers / axle hub position).
+   * Moves the wheel contact/hardpoint lateral moment arm, changing lateral load transfer and kart inside-rear lift.
+   */
+  public setTrackWidthDeltaM(frontDeltaM: number, rearDeltaM: number): void {
+    const tf = Math.max(0.4, this.baseTrackWidthFrontM + (Number.isFinite(frontDeltaM) ? frontDeltaM : 0));
+    const tr = Math.max(0.4, this.baseTrackWidthRearM + (Number.isFinite(rearDeltaM) ? rearDeltaM : 0));
+    this.config.chassis.trackWidthFront = tf;
+    this.config.chassis.trackWidthRear = tr;
+    this.wheels[0].hardpoint.x = tf * 0.5;
+    this.wheels[1].hardpoint.x = -tf * 0.5;
+    this.wheels[2].hardpoint.x = tr * 0.5;
+    this.wheels[3].hardpoint.x = -tr * 0.5;
+  }
+
+  /** Scales chassis torsional stiffness (Nm/rad) and keeps its damping ratio constant (e.g. kart front torsion bar) */
+  public setChassisTorsionScale(scale: number): void {
+    if (this.baseTorsionK <= 0) return;
+    const s = clamp(Number.isFinite(scale) ? scale : 1, 0.25, 2.5);
+    this.torsionK = this.baseTorsionK * s;
+    this.torsionC = this.baseTorsionC * Math.sqrt(s);
+  }
+
+  /**
    * Static hub distances and spring preloads, on flat ground at the target ride heights. A heave element in contact at
    * static (`gap` 0) is a preloaded coilover in parallel with the corner springs: from a common free ride height every
    * element is compressed alike, so it carries its rate's share of the weight and the corner springs the rest (the
@@ -3351,8 +3846,8 @@ export class VehiclePhysics {
   }
 
   private handleEdges(inp: VehicleInputs): void {
-    if (inp.shiftUp && !this.prevInputs.shiftUp) this.paddleShift(1);
-    if (inp.shiftDown && !this.prevInputs.shiftDown) this.paddleShift(-1);
+    if (inp.shiftUp && !this.prevInputs.shiftUp) this.paddleShift(1, inp);
+    if (inp.shiftDown && !this.prevInputs.shiftDown) this.paddleShift(-1, inp);
     // After the paddles: both pressed at once (the usual way to ask for neutral) end in neutral, whatever they did first
     if (inp.neutral && !this.prevInputs.neutral) this.selectNeutral();
     if (inp.selectGear && inp.selectGear !== this.prevInputs.selectGear) this.selectGear(inp.selectGear);
@@ -3374,12 +3869,32 @@ export class VehiclePhysics {
   }
 
   /** The driver's paddle: shifts now, or once the shift under way is done (one press is kept), as the auto box waits */
-  private paddleShift(dir: -1 | 1): void {
-    if (this.shiftTimer > 0) {
+  private paddleShift(dir: -1 | 1, inp: VehicleInputs): void {
+    if (this.shiftTimer > 0 || this.patternLockS > 0) {
       this.pendingShift = dir;
       return;
     }
+    // A motorcycle's drum by hand; with the auto box on, the paddles nudge it through the gears as on every car
+    if (this.config.gearbox.pattern === 'motorcycle' && !this.autoShift) {
+      this.motorcycleShift(dir, inp);
+      return;
+    }
     if (this.requestShift(this.gear + dir)) this.manualShift.shifted(dir, this.gear);
+  }
+
+  /** A press on a motorcycle's drum (`GearBoxData.pattern` 'motorcycle'): neutral sits between first and second */
+  private motorcycleShift(dir: -1 | 1, inp: VehicleInputs): void {
+    const from = this.gear;
+    const walking = this.velocity.length() < MOTO_WALKING_MS;
+    const clutchPulled = (inp.clutch ?? 0) > MOTO_CLUTCH_PULLED;
+    let target: number;
+    if (from === 0) target = dir > 0 ? 2 : walking && inp.brake > MOTO_REVERSE_BRAKE ? -1 : 1;
+    else if (from < 0) target = dir > 0 ? 0 : from;
+    else if (from === 1) target = dir > 0 ? (clutchPulled || walking ? 0 : 2) : 1;
+    else if (from === 2 && dir < 0) target = clutchPulled || walking ? 0 : 1;
+    else target = from + dir;
+    if (target === from) return;
+    if (this.requestShift(target, true) && Math.max(from, this.gear) <= 2) this.patternLockS = MOTO_LOCKOUT_S;
   }
 
   /** Takes the gear out at any speed: a shift waiting behind the one under way is dropped */
@@ -3399,7 +3914,12 @@ export class VehiclePhysics {
     this.requestShift(gear);
   }
 
-  private requestShift(target: number): boolean {
+  /**
+   * `drum`: the gear a motorcycle's drum steps to (`motorcycleShift`), taken as it is: neutral may come out of first or
+   * second on the move, and a gear out of neutral on the move is the one pressed for, refused if it would over-rev as a
+   * downshift is
+   */
+  private requestShift(target: number, drum = false): boolean {
     const gb = this.config.gearbox;
     // Out of neutral on the move, either paddle (or the auto box) puts in the gear that fits the road speed, the ECU
     // matching the revs to it: first gear at speed would throw the engine far past its limit. At a standstill, up is
@@ -3407,15 +3927,15 @@ export class VehiclePhysics {
     if (this.gear === 0) this.updateBasis();
     const forwardMs = this.gear === 0 ? this.velocity.dot(_ez) : 0;
     const fromNeutralMoving = forwardMs > STANDSTILL_MS;
-    if (fromNeutralMoving) target = this.gearForSpeed(forwardMs);
+    if (fromNeutralMoving && !drum) target = this.gearForSpeed(forwardMs);
     const g = clamp(target, -1, gb.ratios.length);
     if (g === this.gear) return false;
     // R, N, 1, 2…: neutral sits between first and reverse, as on a race car's sequential box (and in the sims). Down
     // from first is neutral and down again reverse, up from reverse neutral and up again first. First comes out only
     // near a standstill: on the move the N key, or both paddles at once, is the way to neutral
-    if (g === 0 && this.gear > 0 && this.velocity.length() > STANDSTILL_MS) return false;
-    // Over-rev protection on downshifts (seamless boxes refuse the shift)
-    if (g > 0 && g < this.gear) {
+    if (g === 0 && this.gear > 0 && !drum && this.velocity.length() > STANDSTILL_MS) return false;
+    // Over-rev protection on downshifts (seamless boxes refuse the shift), and on a drum's gear out of neutral on the move
+    if (g > 0 && (g < this.gear || (drum && fromNeutralMoving))) {
       this.updateBasis();
       const margin = gb.downshift?.overRevRpm ?? -200;
       if (this.roadRpm(g) > gb.gears.redline_rpm + margin) return false;
@@ -3550,7 +4070,19 @@ export class VehiclePhysics {
       p = this.locateProgress(this.position.x, this.position.z);
       const prev = this.trackProgress;
       if (Number.isFinite(prev) && Number.isFinite(p)) {
-        if (prev > 0.9 && p < 0.1) this.resetLapEnergy(true);
+        const wrapped = prev > 0.9 && p < 0.1;
+        // A hot lap's run-up that ends with the store full (`ERSData.runUp` 'fill'): the out-lap's charge, outside any
+        // lap's recharge, at this lap wrap. Armed on the run-up's stretch, so it holds when the adapter's line, a
+        // frame-timed one, lands a step before this one and ends the run-up (`ersRunUpFromM` null): the same step at
+        // any frame rate. Past the line the stretch is behind the car, so the next wrap finds it spent
+        if (this.ers2026 && this.config.ers.runUp === 'fill') {
+          if (this.ersRunUpFromM !== null && p * this.lapLengthM >= this.ersRunUpFromM) this.ersRunUpFillArmed = true;
+          if (wrapped && this.ersRunUpFillArmed) {
+            this.ersEnergyJ = this.config.ers.ERS_MAX_CHARGE;
+            this.ersRunUpFillArmed = false;
+          }
+        }
+        if (wrapped) this.resetLapEnergy(true);
         // Detection points crossed going forward this step (a jump of more than 5 % of a lap is a teleport)
         let d = p - prev;
         if (d > 0.5) d -= 1;
@@ -3658,10 +4190,10 @@ export class VehiclePhysics {
     this.wallContactStep = false;
     this.wallImpactStep = 0;
     this.updateDrs(inp, dt);
-    if (this.pendingShift !== 0 && this.shiftTimer <= 0) {
+    if (this.pendingShift !== 0 && this.shiftTimer <= 0 && this.patternLockS <= 0) {
       const dir = this.pendingShift;
       this.pendingShift = 0;
-      this.paddleShift(dir);
+      this.paddleShift(dir, inp);
     }
     this.autoShiftFor(inp.throttle, inp.brake);
     this.prevVelocity.copy(this.velocity);
@@ -3679,6 +4211,9 @@ export class VehiclePhysics {
       this.substep(h, inp, doProbe, doProbe ? this.probeElapsedS : h, k === 0);
       if (doProbe) this.probeElapsedS = 0;
     }
+    // The plank's outline against the road, for the floor sparks alone (the AI's lighter cars throw none)
+    const outline = this.config.aero.plankOutline;
+    if (outline && !this.aiLitePhysics) this.probePlankOutline(outline, dt);
     this.iceMechanicalPowerW = this.stepPowerSamples > 0 ? this.stepIcePowerSumW / this.stepPowerSamples : 0;
     this.driveshaftPowerW = this.stepPowerSamples > 0 ? this.stepShaftPowerSumW / this.stepPowerSamples : 0;
     this.stepIcePowerSumW = 0;
@@ -3686,6 +4221,7 @@ export class VehiclePhysics {
     this.stepPowerSamples = 0;
     if (this.coolantModel) this.stepCoolant(dt);
     this.shiftTimer = Math.max(0, this.shiftTimer - dt);
+    this.patternLockS = Math.max(0, this.patternLockS - dt);
     this.manualShift.tick(dt);
     this.sinceUpshiftS += dt;
     this.sinceDownshiftS += dt;
@@ -3697,8 +4233,9 @@ export class VehiclePhysics {
     if (turbo && this.turbocharged) {
       const mguH = this.config.ers.mguH;
       const mode = this.config.performanceModes[this.performanceMode];
-      // No exhaust while the engine is off: the rotor runs down
-      const baseTarget = this.electricOnly ? 0 : turboBoostAsked(turbo, this.rpm, Math.max(this.icePlate, this.iceArbPlate));
+      // No exhaust while the engine is off: the rotor runs down; wastegate cap scales the max boost ceiling
+      const wgCap = turbo.maxBoost * clamp(this.turboWastegateScale, 0.4, 1);
+      const baseTarget = this.electricOnly ? 0 : Math.min(wgCap, turboBoostAsked(turbo, this.rpm, Math.max(this.icePlate, this.iceArbPlate)));
       if (mguH && !this.electricDrive && this.ersEnergyJ > 0 && mode.deployFraction > 0) {
         const rpmReady = smoothstep(this.rpm, this.config.engine.idleRpm + 500, 7500);
         const liftFloor = turboSteadyBoost(turbo, this.rpm) * mguH.liftFloorBoostFraction * rpmReady;
@@ -3980,7 +4517,7 @@ export class VehiclePhysics {
       const R = this.wheels[ai * 2 + 1];
       const kinAxle = ai === 0 ? frontKin : rearKin;
       const bs = s.bumpStop;
-      const freeTravel = bs.range - (bs.packerGap ?? 0);
+      const freeTravel = Math.max(0.002, bs.range - (bs.packerGap ?? 0));
       // The bump rubber's damping is held to what the hub's explicit step follows (1 − c·h / m ≥ 0.65)
       const rubberDampMax = (0.35 * axle.unsprungMass) / h;
       for (let side = 0; side < 2; side++) {
@@ -4839,6 +5376,11 @@ export class VehiclePhysics {
       if (gb.upshiftNeutralS !== undefined && this.sinceUpshiftS < gb.upshiftNeutralS) engage = 0;
       // Running electric the motor turns with the gearbox, no clutch between them to slip
       else if (this.electricOnly) engage = 1;
+      // The control unit's clutch on an up-shift: let out over its release, slipping the engine's excess away
+      const uc = gb.upshiftClutch;
+      if (uc && !this.electricOnly && this.sinceUpshiftS < uc.homeS) {
+        engage = Math.min(engage, clamp((this.sinceUpshiftS - uc.releaseS) / Math.max(1e-6, uc.homeS - uc.releaseS), 0, 1));
+      }
     }
 
     // ---- manual-clutch stall & starter / bump-start recovery
@@ -4936,14 +5478,17 @@ export class VehiclePhysics {
     // Share of the curve's torque the lag costs
     let lagShare = 0;
     if (turbo && this.turbocharged) {
+      const wgCap = turbo.maxBoost * clamp(this.turboWastegateScale, 0.4, 1);
       if (turbo.throttleInBoostLaw) {
         const full = 1 + turboSteadyBoost(turbo, rpm);
-        const asked = turboBoostAsked(turbo, rpm, plate);
+        const asked = Math.min(wgCap, turboBoostAsked(turbo, rpm, plate));
         boostShare = (1 + Math.min(this.turboBoost, asked)) / full;
         lagShare = Math.max(0, asked - this.turboBoost) / full;
       } else {
-        boostShare = Math.min(1, (1 + this.turboBoost) / (1 + turboSteadyBoost(turbo, rpm) * plate));
-        lagShare = 1 - boostShare;
+        const fullSteady = turboSteadyBoost(turbo, rpm);
+        const target = Math.min(wgCap, fullSteady * plate);
+        boostShare = Math.min(1, (1 + Math.min(this.turboBoost, target)) / (1 + fullSteady * plate));
+        lagShare = Math.max(0, target - this.turboBoost) / (1 + fullSteady * plate);
       }
     }
     // Thin air (altitude, heat) costs the engine a share of what it costs the wings
@@ -5063,6 +5608,14 @@ export class VehiclePhysics {
         pK = -mode.topGearClipHarvestW;
       } else if (inp.throttle > 0.05 && inp.throttle < 0.9 && mode.partThrottleHarvestW > 0 && !(this.ers2026 && this.ersBoost && !this.ersLowGrip)) {
         pK = -mode.partThrottleHarvestW;
+      } else if (
+        this.ers2026 &&
+        this.config.ers.runUp === 'idle' &&
+        this.ersRunUpFromM !== null &&
+        Number.isFinite(this.trackProgress) &&
+        this.trackProgress * this.lapLengthM >= this.ersRunUpFromM
+      ) {
+        // A hot lap's run-up (`ersRunUpFromM`): nothing deployed or superclipped, the control released
       } else if (this.ers2026 && inp.throttle > 0.05) {
         // The 2026 F1 rules (ers-2026.ts): the ERS-K's power against road speed, the control unit's cuts flat out at
         // the rules' rates, and superclipping. The traction maps (the mode's low-speed delivery, the gear's) under it
@@ -5355,8 +5908,10 @@ export class VehiclePhysics {
       let limited = underShaftLimit(tIce, tK, capNm, motorGivesWay);
       tIce = limited[0];
       tK = limited[1];
-      // The split's torques without the cut, under the same limit
-      limited = underShaftLimit(tIceUncut, tKUncut, capNm, motorGivesWay);
+      // The split's torques without the cut, under the same limit, the engine giving way: the motor's share the traction
+      // control reckons with is its whole deployment even where it gives way, since it fills back whatever the cut takes
+      // off the engine under the limit (the cut would otherwise fall short of what the traction control asked for)
+      limited = underShaftLimit(tIceUncut, tKUncut, capNm, false);
       tIceUncut = limited[0];
       tKUncut = limited[1];
     }
@@ -5877,6 +6432,14 @@ export class VehiclePhysics {
     const q = 0.5 * this.airDensity * vF * vF;
     const speed = air.length();
     const alpha = convectiveAeroLagAlpha(h, L, speed);
+    // Lift square to the flow (`liftNormalToAir`): the body's up axis less its part along the air's direction
+    _liftUp.copy(_ey);
+    if (aero.liftNormalToAir && speed > 1) {
+      _liftUp.addScaledVector(air, -_ey.dot(air) / (speed * speed));
+      const len = _liftUp.length();
+      if (len > 1e-6) _liftUp.multiplyScalar(1 / len);
+      else _liftUp.copy(_ey);
+    }
     const floorRollMult = evaluateRollAeroFactor(roadRelativeRollRad(_ex, _nFront, _nRear));
     // Air slip angle in the body frame, as the map-aero path reads it
     const yawDeg = Math.abs(vF) > 1 ? Math.abs(Math.atan2(air.dot(_ex), Math.abs(vF))) * RAD2DEG : 0;
@@ -5922,7 +6485,7 @@ export class VehiclePhysics {
       if (perElement) dragMoment += dragArea * (s.dragY ?? bodyY);
       down += fd;
       front += fd * ((s.positionZ + b) / L);
-      _f.copy(_ey).multiplyScalar(-fd);
+      _f.copy(_liftUp).multiplyScalar(-fd);
       _p.set(0, this.floorOffsetY, s.positionZ).applyQuaternion(this.quaternion).add(this.position);
       this.addForceAt(_f, _p);
     }
@@ -5938,7 +6501,7 @@ export class VehiclePhysics {
       const z = axle === 0 ? a : -b;
       down += fd;
       if (axle === 0) front += fd;
-      _f.copy(_ey).multiplyScalar(-fd);
+      _f.copy(_liftUp).multiplyScalar(-fd);
       _p.set(0, this.floorOffsetY, z).applyQuaternion(this.quaternion).add(this.position);
       this.addForceAt(_f, _p);
     }
@@ -6038,8 +6601,9 @@ export class VehiclePhysics {
 
   /** Skid-block contact at the front and rear of the plank (floor reference plane) */
   private applyPlankContact(h: number, firstOfStep = true): void {
+    this.plankLog.spanS += h;
     if (this.config.aero.plankPhysics) {
-      this.applyWearingPlank(h, this.config.aero.plankPhysics);
+      this.applyWearingPlank(h, this.config.aero.plankPhysics, firstOfStep);
       return;
     }
     const pl = this.config.aero.plank;
@@ -6074,6 +6638,7 @@ export class VehiclePhysics {
         if (!found) continue;
       }
       const pen = _plankHit.height - _p.y;
+      this.logPlankClearance(axle, -pen);
       if (pen <= 0) continue;
       _n.set(_plankHit.nx, _plankHit.ny, _plankHit.nz);
       _r.subVectors(_p, this.position);
@@ -6085,6 +6650,98 @@ export class VehiclePhysics {
       const vt = _v.length();
       if (vt > 1e-3) _f.addScaledVector(_v, (-PLANK_FRICTION * fn * Math.min(1, vt / 0.5)) / vt);
       this.addForceAt(_f, _p);
+      this.logPlankContact(axle, fn, vt > 1e-3 ? PLANK_FRICTION * fn * Math.min(1, vt / 0.5) * vt * h : 0, h);
+    }
+  }
+
+  /**
+   * The plank's outline against the road at the step's end: each point's clearance over the road and its texture (as
+   * the tyres feel it, over a skid's length), probed from just above it as the plank's own contact is. Read-only: its
+   * own scratch, a stateless ground query, and a log nothing in the physics reads
+   */
+  private probePlankOutline(o: PlankOutlineData, dt: number): void {
+    const log = this.outlineLog;
+    const n = Math.min(o.points.length, PLANK_OUTLINE_MAX);
+    for (let k = 0; k < n; k++) {
+      const pt = o.points[k];
+      _outlineP.set(pt.x, o.y, pt.z).applyQuaternion(this.quaternion).add(this.position);
+      if (!this.ground.query(_outlineP.x, _outlineP.z, _outlineP.y + PLANK_PROBE_UP_M, _outlineHit)) continue;
+      if (_outlineHit.height > _outlineP.y + PLANK_PROBE_UP_M) continue;
+      const profile = _outlineHit.surface === 'pitlane' ? null : this.roadProfile;
+      const textureM = roadTextureHeightM(_outlineP.x, _outlineP.z, PLANK_OUTLINE_TEXTURE_HALF_LENGTH_M, undefined, profile);
+      const clearM = _outlineP.y - (_outlineHit.height + textureM);
+      if (clearM < log.minClearM[k]) log.minClearM[k] = clearM;
+      if (clearM <= 0) log.contactS[k] += dt;
+    }
+  }
+
+  /** The plank's log (`plankLog`): how near point `k` came to the road this substep (m) */
+  private logPlankClearance(k: number, clearanceM: number): void {
+    const log = this.plankLog.minClearM;
+    if (clearanceM < log[k]) log[k] = clearanceM;
+  }
+
+  /** The plank's log (`plankLog`): point `k` pressed into the road with `fn` (N) for `h` (s), sliding `workJ` (J) off */
+  private logPlankContact(k: number, fn: number, workJ: number, h: number): void {
+    if (!(fn > 0)) return;
+    const log = this.plankLog;
+    if (fn > log.peakN[k]) log.peakN[k] = fn;
+    log.workJ[k] += workJ;
+    log.contactS[k] += h;
+  }
+
+  /**
+   * Adds the plank's contact since the last call into `into` (plank-contact.ts) and starts the next window. Its points
+   * go in the rig frame, `rigUpM` (the CG's height over the rig's origin) above the body frame. Read-only: the physics
+   * never reads any of it back
+   */
+  public takePlankContact(into: PlankContactTelemetry, rigUpM: number): void {
+    const pl = this.config.aero.plank;
+    const y = (pl ? pl.y : this.floorOffsetY) + rigUpM;
+    const frontZ = pl ? pl.frontZ : this.cgToFrontM;
+    const rearZ = pl ? pl.rearZ : -this.cgToRearM;
+    // The skid block's corners (applyWearingPlank: front-left, front-right, rear-left, rear-right), else the plank's ends
+    const corners = !!this.config.aero.plankPhysics;
+    const n = corners ? 4 : 2;
+    const pts = into.points;
+    for (let k = 0; k < n; k++) {
+      pts[3 * k] = corners ? (k % 2 === 0 ? PLANK_HALF_WIDTH_M : -PLANK_HALF_WIDTH_M) : 0;
+      pts[3 * k + 1] = corners ? y + 0.001 * this.plankWearMm[k] : y;
+      pts[3 * k + 2] = (corners ? k < 2 : k === 0) ? frontZ : rearZ;
+    }
+    into.count = n;
+    into.halfWidthM = PLANK_HALF_WIDTH_M;
+    const log = this.plankLog;
+    for (let k = 0; k < 4; k++) {
+      into.peakN[k] = Math.max(into.peakN[k], log.peakN[k]);
+      into.workJ[k] += log.workJ[k];
+      into.contactS[k] += log.contactS[k];
+      into.minClearanceM[k] = Math.min(into.minClearanceM[k], log.minClearM[k]);
+      log.peakN[k] = 0;
+      log.workJ[k] = 0;
+      log.contactS[k] = 0;
+      log.minClearM[k] = PLANK_FAR_M;
+    }
+    into.spanS += log.spanS;
+    log.spanS = 0;
+    const o = this.config.aero.plankOutline;
+    if (!o) return;
+    const out = (into.outline ??= newPlankOutline());
+    const ol = this.outlineLog;
+    const m = Math.min(o.points.length, PLANK_OUTLINE_MAX);
+    out.count = m;
+    for (let k = 0; k < m; k++) {
+      const pt = o.points[k];
+      out.points[3 * k] = pt.x;
+      out.points[3 * k + 1] = o.y + rigUpM;
+      out.points[3 * k + 2] = pt.z;
+      out.skid[k] = pt.skid ? 1 : 0;
+    }
+    for (let k = 0; k < PLANK_OUTLINE_MAX; k++) {
+      out.minClearanceM[k] = Math.min(out.minClearanceM[k], ol.minClearM[k]);
+      out.contactS[k] += ol.contactS[k];
+      ol.minClearM[k] = PLANK_FAR_M;
+      ol.contactS[k] = 0;
     }
   }
 
@@ -6092,7 +6749,7 @@ export class VehiclePhysics {
    * A skid block at the four corners of the plank (`ExponentialPlankData`): stiffening exponentially as it is pressed in,
    * its sliding work wearing it down, so a car that bottoms lap after lap rides on a thinner skid
    */
-  private applyWearingPlank(h: number, pp: ExponentialPlankData): void {
+  private applyWearingPlank(h: number, pp: ExponentialPlankData, firstOfStep = true): void {
     const pl = this.config.aero.plank;
     const y = pl ? pl.y : this.floorOffsetY;
     const halfW = PLANK_HALF_WIDTH_M;
@@ -6112,13 +6769,45 @@ export class VehiclePhysics {
       if (_p.y > maxPy) maxPy = _p.y;
     }
 
+    const lite = this.aiLitePhysics && AI_LITE_LEVERS.plankProbeOncePerStep;
+    const ref = this.plankGroundRef;
     let foundMask = 0;
-    if (this.ground.queryMany) {
-      foundMask = this.ground.queryMany(_plankXs, _plankZs, 4, maxPy + PLANK_PROBE_UP_M, _plankHits, 4);
-    } else {
+    if (lite && !firstOfStep) {
       for (let k = 0; k < 4; k++) {
-        if (this.ground.query(_plankXs[k], _plankZs[k], _plankYs[k] + PLANK_PROBE_UP_M, _plankHits[k])) {
-          foundMask |= 1 << k;
+        const r = k * 7;
+        if (ref[r] === 0) continue;
+        foundMask |= 1 << k;
+        const ny = Math.max(0.2, ref[r + 5]);
+        const hit = _plankHits[k];
+        hit.height = ref[r + 3] - (ref[r + 4] * (_plankXs[k] - ref[r + 1]) + ref[r + 6] * (_plankZs[k] - ref[r + 2])) / ny;
+        hit.nx = ref[r + 4];
+        hit.ny = ref[r + 5];
+        hit.nz = ref[r + 6];
+      }
+    } else {
+      if (this.ground.queryMany) {
+        foundMask = this.ground.queryMany(_plankXs, _plankZs, 4, maxPy + PLANK_PROBE_UP_M, _plankHits, 4);
+      } else {
+        for (let k = 0; k < 4; k++) {
+          if (this.ground.query(_plankXs[k], _plankZs[k], _plankYs[k] + PLANK_PROBE_UP_M, _plankHits[k])) {
+            foundMask |= 1 << k;
+          }
+        }
+      }
+      if (lite) {
+        for (let k = 0; k < 4; k++) {
+          const r = k * 7;
+          const found = ((foundMask >> k) & 1) !== 0;
+          ref[r] = found ? 1 : 0;
+          if (found) {
+            const hit = _plankHits[k];
+            ref[r + 1] = _plankXs[k];
+            ref[r + 2] = _plankZs[k];
+            ref[r + 3] = hit.height;
+            ref[r + 4] = hit.nx;
+            ref[r + 5] = hit.ny;
+            ref[r + 6] = hit.nz;
+          }
         }
       }
     }
@@ -6129,6 +6818,7 @@ export class VehiclePhysics {
       const py = _plankYs[k];
       if (hit.height > py + PLANK_PROBE_UP_M) continue;
       const pen = hit.height - py;
+      this.logPlankClearance(k, -pen);
       if (pen <= 0) continue;
       _p.set(_plankXs[k], py, _plankZs[k]);
       _n.set(hit.nx, hit.ny, hit.nz);
@@ -6147,6 +6837,7 @@ export class VehiclePhysics {
         this.plankWearMm[k] = Math.min(pp.initialWearMarginMm, this.plankWearMm[k] + pp.wearMmPerMJ * pp.frictionMu * fn * vt * h * 1e-6);
       }
       this.addForceAt(_f, _p);
+      this.logPlankContact(k, fn, vt > 1e-3 ? pp.frictionMu * fn * Math.min(1, vt / 0.5) * vt * h : 0, h);
     }
   }
 

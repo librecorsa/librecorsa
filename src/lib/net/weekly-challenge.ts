@@ -1,8 +1,8 @@
 /**
  * The weekly challenge: one circuit and car for everyone, with the assists and realism fixed, a dry track at full
- * grip, one tyre per car and the lowest fuel load, from Monday 00:00 UTC to the next. It has its own online board (the lap also counts on the open one). Every
- * hour's first scheduled race is on the week's circuit and car (race-rotation.ts), except in a week whose circuit is for
- * time trials only: its `race` says where.
+ * grip, one tyre per car and the lowest fuel load, from Monday 00:00 UTC to the next. It has its own online board (the lap also counts on the open one). The
+ * scheduled race at half past every hour is on the week's circuit and car (race-rotation.ts; the race on the hour is the
+ * hourly long race), except in a week whose circuit is for time trials only: its `race` says where.
  *
  * Everything here follows from the clock alone, so the game and the server (cloudflare/api) agree on the week
  * without asking each other. No three.js, no DOM: the Worker imports this file.
@@ -23,7 +23,7 @@ export interface ChallengeRules {
   car?: string;
   assists: AssistPreset;
   realism: SimRealism;
-  /** The week's own scheduled race (every hour's first, race-rotation.ts): its circuit and car (the schedule sets its laps) */
+  /** The week's own scheduled race (half past every hour, race-rotation.ts): its circuit and car (the schedule sets its laps) */
   race: { trackId: string; vehicle: VehicleModelId; car?: string; laps: number };
 }
 
@@ -115,7 +115,9 @@ export function isPermanentChallengeId(id: string): boolean {
 /**
  * The circuits, with the 2026 prototype's ideal lap there (s, from the game's speed planner). Only the project's own
  * circuit and circuits used with their author's permission: none converted from a Sketchfab model
- * (`quality: "sketchfab"` in public/tracks/index.json), and no hill climb (a week's races need a lap).
+ * (`quality: "sketchfab"` in public/tracks/index.json), and no hill climb (a week's races need a lap). Daytona, Sebring,
+ * Jeddah, Road America and Las Vegas: the LC26's plan lap there (`planLapS`, scripts/ai/check-lines.ts on the hosted
+ * track files, 10 Dec 2026).
  */
 const LAP_S = {
   rwanda_official_short: 91,
@@ -136,18 +138,31 @@ const LAP_S = {
   barbagallo: 43,
   watkins_glen: 85,
   watkins_glen_short: 55,
+  daytona: 84,
+  sebring: 93,
+  jeddah: 97,
+  road_america: 96,
+  las_vegas: 104,
 } as const;
 type Circuit = keyof typeof LAP_S;
 /** Dunsfold is for time trials only: that week's races are here, in the 2026 prototype */
 const HOME: Circuit = "rwanda_official";
-/** The cars, with their lap time as a multiple of the prototype's */
+/**
+ * The cars, with their lap time as a multiple of the prototype's. The Audi R8 Hypercar's, the JS P4's, the LC25's and the
+ * Copa Montana's: the median of their laps over the LC26's plan lap on six circuits each (the plan's lap, or the own
+ * driver's where the car races on it; check-lines.ts on the hosted track files, 10 Dec 2026)
+ */
 const PACE = {
   lc26: 1,
+  lc25: 0.96,
   "lc-lmdh": 1.15,
+  "audi-r8-hit": 1.17,
   "amg-gt3": 1.2,
   "mtr-496r": 1.22,
   "nissan-r33-jgtc": 1.3,
   "nissan-r32-jtcc": 1.4,
+  "ligier-jsp4": 1.41,
+  "copa-montana": 1.56,
   liana: 1.9,
 } as const satisfies Partial<Record<VehicleModelId, number>>;
 type Car = keyof typeof PACE;
@@ -170,12 +185,22 @@ const weekRules = (week: number): Pick<ChallengeRules, "assists" | "realism"> =>
   week % 4 === 3 ? { assists: "pro", realism: "full" } : { assists: "semi_pro", realism: "standard" };
 
 /**
- * The weeks, in order, then round again: the first entry is the week of 9 November 2026, the last the week of
- * 4 October 2027. Written out by hand, a circuit with a car that belongs there, and where a real race weekend at a
- * circuit falls in one of these weeks, that week is on it in the nearest car. The dates only hold for this first time
- * round: write the next list before this one starts again.
+ * The weeks, in order, then round again from 2027-W01 (`REPEAT_FROM`): the first entry is the week of 9 November 2026,
+ * the last the week of 27 December 2027. Written out by hand, a circuit with a car that belongs there, and where a real
+ * race weekend at a circuit falls in one of these weeks, that week is on it in the nearest car. The dates hold for 2027:
+ * write the next list before this one goes round again (Monday 3 January 2028).
  *
- * Dunsfold is not raced on, so in its weeks the races are at RISE Motordrome's Grand Prix layout in the prototype.
+ * The weeks up to 18 January 2027 (2027-W03) stay as first written, so no running or announced board changes under its
+ * drivers (scripts/verify/verify-weekly-challenge.ts holds them to a frozen copy). From 25 January 2027 (2027-W04) the
+ * weeks follow the 2027 calendars as published by 10 December 2026: IMSA's (the Rolex 24 at Daytona, the 12 Hours of
+ * Sebring, the Six Hours of the Glen, Road America and VIR), F1's (Monaco, Austria, Türkiye, Las Vegas), the WEC's
+ * (Le Mans), DTM's (the Red Bull Ring, Oschersleben, the Norisring, the Sachsenring), SUPER GT's (Okayama), GT World
+ * Challenge Asia's (Chang), Formula E's (Jeddah) and NASCAR's (the Glen's short course). Where two fall in one week, the
+ * week takes one: F1's Saudi round (19-21 Mar) shares Sebring's week, so Jeddah's is Formula E's in April; Okayama's
+ * Japan Cup and Wanneroo's Supercars (both 6-8 Aug) share Road America's.
+ *
+ * Dunsfold is not raced on, so in its week (the first, 2026-W46) the races are at RISE Motordrome's Grand Prix layout in
+ * the prototype. From 2027 the weeks have no Dunsfold week: only the permanent Middle Gear trial is driven there.
  */
 const WEEKS: readonly (readonly [circuit: Circuit | "dunsfold", vehicle: Car, car?: string])[] = [
   ["dunsfold", "liana"], // 9 Nov 2026
@@ -189,18 +214,18 @@ const WEEKS: readonly (readonly [circuit: Circuit | "dunsfold", vehicle: Car, ca
   ["oschersleben", "nissan-r33-jgtc"], // 4 Jan 2027
   ["rwanda_official_short", "lc26"], // 11 Jan
   ["vir", "lc-lmdh"], // 18 Jan
-  ["sachsenring", "mtr-496r"], // 25 Jan
+  ["daytona", "lc-lmdh"], // 25 Jan: the Rolex 24 at Daytona, 28-31 Jan
   ["okayama_piper", "liana"], // 1 Feb
   ["istanbul_park", "amg-gt3"], // 8 Feb
   ["barbagallo", "nissan-r32-jtcc"], // 15 Feb
   ["spielberg", "lc-lmdh"], // 22 Feb
   ["chang", "lc26"], // 1 Mar
   ["norisring", "nissan-r33-jgtc"], // 8 Mar
-  ["spielberg_south", "liana"], // 15 Mar
+  ["sebring", "audi-r8-hit"], // 15 Mar: the 12 Hours of Sebring, 17-20 Mar
   ["rwanda_official", "mtr-496r"], // 22 Mar
   ["okayama", "nissan-r33-jgtc"], // 29 Mar: the GT season opens here on 3-4 Apr
   ["istanbul_park", "lc-lmdh"], // 5 Apr
-  ["dunsfold", "liana"], // 12 Apr
+  ["jeddah", "lc26"], // 12 Apr: Formula E's Jeddah round, 16-17 Apr
   ["spielberg", "amg-gt3"], // 19 Apr: GT3 race weekend, 23-25 Apr
   ["chang", "amg-gt3", "bmw-m4-gt3"], // 26 Apr: GT3 race weekend, 1-2 May
   ["oschersleben", "amg-gt3"], // 3 May: GT3 race weekend, 7-9 May
@@ -216,16 +241,28 @@ const WEEKS: readonly (readonly [circuit: Circuit | "dunsfold", vehicle: Car, ca
   ["okayama_piper", "nissan-r32-jtcc"], // 12 Jul
   ["chang", "nissan-r33-jgtc"], // 19 Jul
   ["rwanda_official", "lc-lmdh"], // 26 Jul
-  ["okayama", "amg-gt3"], // 2 Aug: GT3 race weekend, 7-8 Aug
+  ["road_america", "ligier-jsp4"], // 2 Aug: the sports car endurance race, 5-8 Aug
   ["grobnik", "mtr-496r"], // 9 Aug
   ["vir", "amg-gt3"], // 16 Aug: GT race weekend, 20-22 Aug
   ["spielberg_south", "nissan-r32-jtcc"], // 23 Aug
   ["oschersleben", "mtr-496r"], // 30 Aug
   ["rwanda_official_short", "amg-gt3"], // 6 Sep
-  ["watkins_glen_short", "nissan-r33-jgtc"], // 13 Sep: NASCAR's Cup race on the short course, 17-19 Sep
+  ["watkins_glen_short", "copa-montana"], // 13 Sep: NASCAR's Cup race on the short course, 17-19 Sep, in the stock car
   ["sachsenring", "amg-gt3"], // 20 Sep: GT3 race weekend, 24-26 Sep
   ["istanbul_park", "lc26"], // 27 Sep: the grand prix, 1-3 Oct
   ["le_mans_82", "mtr-496r"], // 4 Oct
+  ["jeddah", "lc25"], // 11 Oct
+  ["okayama", "amg-gt3", "bmw-m4-gt3"], // 18 Oct
+  ["sachsenring", "mtr-496r"], // 25 Oct
+  ["daytona", "amg-gt3", "bmw-m4-gt3"], // 1 Nov
+  ["spielberg_south", "liana"], // 8 Nov
+  ["las_vegas", "lc25"], // 15 Nov: the grand prix, 18-20 Nov
+  ["grobnik", "nissan-r33-jgtc"], // 22 Nov
+  ["watkins_glen", "lc26"], // 29 Nov
+  ["vir", "lc26"], // 6 Dec
+  ["rwanda_official_short", "nissan-r32-jtcc"], // 13 Dec
+  ["le_mans_82", "amg-gt3"], // 20 Dec
+  ["barbagallo", "lc26"], // 27 Dec
 ];
 export const CHALLENGE_ROTATION: readonly ChallengeRules[] = WEEKS.map(([trackId, vehicle, car], week) => {
   const body = car === undefined ? {} : { car };
@@ -242,6 +279,19 @@ const FIRST_MONDAY_MS = -3 * DAY_MS;
 const weekIndex = (nowMs: number): number => Math.floor((nowMs - FIRST_MONDAY_MS) / WEEK_MS);
 /** The week the rotation's first entry ran: Monday 9 November 2026 */
 const ROTATION_FIRST_WEEK = weekIndex(Date.UTC(2026, 10, 9));
+/**
+ * Once the list has run out it goes round again from its entry for 2027-W01 (Monday 4 January 2027): the 52 weeks from
+ * there are a year, so their race weekends fall within a day or two of the real ones again, and the weeks of 2026
+ * (Dunsfold's among them) never come back. A multiple of four weeks, so every fourth week stays the one without assists
+ */
+const REPEAT_FROM = 8;
+
+/** The list's entry for week `index` (weeks since the Monday before the epoch) */
+function entryAt(index: number): number {
+  const n = CHALLENGE_ROTATION.length;
+  const i = index - ROTATION_FIRST_WEEK;
+  return i < n ? ((i % n) + n) % n : REPEAT_FROM + ((i - REPEAT_FROM) % (n - REPEAT_FROM));
+}
 
 /** ISO 8601 week of the week starting on `mondayMs`, "2026-W46" (a week belongs to the year of its Thursday) */
 export function isoWeekId(mondayMs: number): string {
@@ -255,8 +305,7 @@ export function isoWeekId(mondayMs: number): string {
 export function challengeAt(nowMs: number): WeeklyChallenge {
   const index = weekIndex(nowMs);
   const startsMs = FIRST_MONDAY_MS + index * WEEK_MS;
-  const n = CHALLENGE_ROTATION.length;
-  const rules = CHALLENGE_ROTATION[(((index - ROTATION_FIRST_WEEK) % n) + n) % n];
+  const rules = CHALLENGE_ROTATION[entryAt(index)];
   const fixed = startsMs >= WEEKLY_FIXED_SETUP_FROM_MS ? { fixedSetup: true as const, timeOfDay: weekTimeOfDayAt(startsMs) } : {};
   return { ...rules, id: isoWeekId(startsMs), startsMs, endsMs: startsMs + WEEK_MS, ...fixed };
 }
@@ -318,11 +367,28 @@ const CHALLENGE_TYRES: Readonly<Record<VehicleModelId, { compound: TireCompound;
   lc25: { compound: "soft", tyres: "soft" },
   "f12026-car": { compound: "soft", tyres: "soft" },
   "amg-gt3": { compound: "soft", tyres: "soft" },
+  "lc-gt3": { compound: "soft", tyres: "soft" },
   // Its one dry compound fills the soft, medium and hard slots
   "bmw-m6-gt3": { compound: "soft", tyres: "slicks" },
+  // Its one dry compound fills the soft, medium and hard slots
+  "mx5-gt4": { compound: "soft", tyres: "slicks" },
+  // Its soft slick, the softest of the three dry compounds it carries
+  "aston-vantage-gte": { compound: "soft", tyres: "soft" },
+  "porsche-911-rsr": { compound: "soft", tyres: "slicks" },
+  // Its one dry compound fills the soft, medium and hard slots
+  "ferrari-488-gte": { compound: "soft", tyres: "slicks" },
+  "nissan-gtr-gt1": { compound: "soft", tyres: "slicks" },
   "mtr-496r": { compound: "soft", tyres: "soft" },
   // Its one dry compound fills the soft, medium and hard slots
   "zonda-c12r": { compound: "soft", tyres: "slicks" },
+  // Its one dry compound fills the soft, medium and hard slots
+  "ligier-jsp4": { compound: "soft", tyres: "slicks" },
+  // Its Qualy compound fills the soft slot
+  "audi-r8-hit": { compound: "soft", tyres: "soft" },
+  // Its one dry compound fills the soft, medium and hard slots
+  "oreca-07": { compound: "soft", tyres: "slicks" },
+  // Its one dry compound fills the soft, medium and hard slots
+  "vanwall-680": { compound: "soft", tyres: "slicks" },
   "lc-lmdh": { compound: "soft", tyres: "soft" },
   liana: { compound: "soft", tyres: "street" },
   "nissan-r33-jgtc": { compound: "soft", tyres: "soft" },
@@ -335,8 +401,12 @@ const CHALLENGE_TYRES: Readonly<Record<VehicleModelId, { compound: TireCompound;
   "chaparral-2d-67": { compound: "soft", tyres: "slicks" },
   // The slicks, the mod's default set (the Group 4 tyres are its hard)
   "porsche-934-rsr": { compound: "soft", tyres: "slicks" },
+  // Its one dry compound fills the soft, medium and hard slots
+  "copa-montana": { compound: "soft", tyres: "slicks" },
   // The data's own default, its softest: the super soft
   "f1-2007": { compound: "supersoft", tyres: "superSoft" },
+  // Its one slick fills the soft, medium and hard slots
+  cat04: { compound: "soft", tyres: "slicks" },
   // Its one slick fills every slot; a preview kart runs no challenge (`OFF_BOARD_VEHICLES`), this only completes the map
   ka100: { compound: "soft", tyres: "slicks" },
 };

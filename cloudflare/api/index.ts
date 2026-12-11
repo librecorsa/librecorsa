@@ -31,6 +31,8 @@
  *   POST/DELETE /api/admin/supporters[/<name>]          the Supporter badge given by hand (support.ts, admin key)
  *   GET /api/admin/support        the Donate presses per place (support.ts, admin key)
  *   /api/auth/*, /api/account/*   optional player accounts: sign-in, devices, the cloud save (accounts/)
+ *   POST /api/careers, GET /api/careers, GET /api/careers/<id>   the career board, behind ONLINE_CAREERS (career-board.ts)
+ *   DELETE /api/admin/careers/<name>[/<id>]            a driver's careers off the career board (career-board.ts)
  * Every feature is optional: with its binding missing or its switch off (wrangler.jsonc `vars`), the config says
  * so and the game falls back to what works without a server.
  *
@@ -47,12 +49,12 @@ import { MAX_RACE_SPLITS, PAIR_HEADER, raceObjectName, SPILL_HEADER, SPILL_STATU
 import { PROTOCOL_VERSION } from "../../src/lib/net/wire";
 import { publicPair } from "./race";
 import { challengeProblem } from "../../src/lib/net/weekly-challenge";
-import { boardDeps, driverNameKey, ghostOf, listLaps, lookupDriver, renameDriver, submitLap } from "./board";
+import { boardDeps, driverNameKey, ghostOf, listLaps, lookupDriver, pruneLapPosts, renameDriver, submitLap } from "./board";
 import { driverRecord, listRaceResults } from "./results";
 import { driverProfile } from "./profile";
 import { ROOM_CODE_RE } from "./room";
 import { adminBanDriver, adminClearDriverLaps, adminDeleteLap, adminGrantAward, adminKeyMatches, adminLiftBan, adminListAwards, adminListBans, adminRevokeAward, adminStats, statsDays } from "./admin";
-import { hallOfFame, listBadges, parseCreatorKeyHashes } from "./awards";
+import { hallOfFame, listBadges, parseBadgeNames, parseCreatorKeyHashes } from "./awards";
 import { adminIncident, adminListIncidents, adminReviewIncident } from "./steward-log";
 import { adminListReports, adminReport, adminResolveReport, submitReport } from "./reports";
 import { analyticsConfigured, cloudflareStats } from "./analytics";
@@ -61,6 +63,7 @@ import { recordUsage, rollUpUsage } from "./usage";
 import { adminLinkSupporter, adminSupportReach, handleWebhook, recordSupportPress, setSupporterCredit, supporterCode, supporterCredits, supportProgress } from "./support";
 import { circuitStats, driversToDate, popularRanks, publicStats, siteTotals } from "./stats";
 import { accountProviders, accountsOn, handleAccounts, isAccountsPath, type AccountsDeps } from "./accounts";
+import { adminClearDriverCareers, adminDeleteCareer, careerDetail, listCareers, submitCareer } from "./career-board";
 import type { AccountProvider } from "../../src/lib/account/api-types";
 import type { DurableObjectNamespace, Env, RateLimit } from "./types";
 
@@ -88,6 +91,8 @@ export function onlineConfig(env: Env): {
   /** Player accounts, and the ways in offered (src/lib/account/api-types.ts AccountsConfig) */
   accounts: boolean;
   accountProviders: AccountProvider[];
+  /** The career board (career-board.ts): its own switch, on the lap boards' names and database */
+  careerBoard: boolean;
 } {
   return {
     rooms: on(env.ONLINE_ROOMS) && Boolean(env.ROOMS),
@@ -99,6 +104,7 @@ export function onlineConfig(env: Env): {
     live: on(env.ONLINE_LIVE) && Boolean(env.PRESENCE),
     accounts: accountsOn(env),
     accountProviders: accountProviders(env),
+    careerBoard: on(env.ONLINE_CAREERS) && on(env.ONLINE_BOARD) && Boolean(env.BOARD_DB),
   };
 }
 
@@ -139,16 +145,34 @@ function allowedOrigin(request: Request, url: URL, env: Env): string | null {
  * How long the answers anyone may share are kept, in the browser and in Workers caching at the edge (seconds): the
  * home page and the title screen read them on every view, and none of them is about the one asking
  */
-export const SHARED_ANSWER_S = { board: 30, circuit: 60, stats: 30, hallOfFame: 60, badges: 60, profile: 60, popular: 21_600, totals: 3600, publicStats: 3600, supportProgress: 300, supportCredits: 600 } as const;
+export const SHARED_ANSWER_S = {
+  careers: 30,
+  career: 60,
+  board: 60,
+  circuit: 120,
+  stats: 30,
+  hallOfFame: 120,
+  badges: 120,
+  profile: 60,
+  record: 60,
+  raceResults: 60,
+  raceWaiting: 10,
+  ghost: 86_400,
+  popular: 21_600,
+  totals: 3600,
+  publicStats: 3600,
+  supportProgress: 300,
+  supportCredits: 600,
+} as const;
 
-function headersFor(origin: string | null, sharedForS = 0): Record<string, string> {
+function headersFor(origin: string | null, sharedForS = 0, edgeSharedForS = sharedForS): Record<string, string> {
   const headers: Record<string, string> = {
     "Cache-Control": sharedForS > 0 ? `public, max-age=${sharedForS}` : "no-store",
     Vary: "Origin",
     // Raw answers stay out of search results, though other sites link to them (a guide site's lap tables do)
     "X-Robots-Tag": "noindex",
   };
-  if (sharedForS > 0) headers["Cloudflare-CDN-Cache-Control"] = `public, max-age=${sharedForS}`;
+  if (edgeSharedForS > 0) headers["Cloudflare-CDN-Cache-Control"] = `public, max-age=${edgeSharedForS}`;
   if (origin) {
     headers["Access-Control-Allow-Origin"] = origin;
     headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS";
@@ -164,8 +188,8 @@ export interface SharedEdgeCache {
   put(request: Request, response: Response): Promise<void>;
 }
 
-/** Concurrent cold-cache reads for the same canonical stats key coalesce into one D1 batch per isolate */
-const sharedInFlight = new Map<string, Promise<string>>();
+/** Concurrent cold-cache reads for the same canonical key coalesce into one D1/DO read per isolate */
+const sharedInFlight = new Map<string, Promise<{ status: number; text: string }>>();
 
 function defaultEdgeCache(): SharedEdgeCache | undefined {
   if (typeof caches === "undefined") return undefined;
@@ -173,16 +197,18 @@ function defaultEdgeCache(): SharedEdgeCache | undefined {
 }
 
 /**
- * Serve a parameterless shared JSON answer through Cloudflare's Cache API (`caches.default`) and in-isolate
- * single-flight coalescing. Keyed on a canonical internal URL so client headers (`Cache-Control: no-cache`,
- * `Pragma: no-cache`, cookies, etc.) cannot bust the cache or amplify D1 reads.
+ * Serve a shared JSON answer through Cloudflare's Cache API (`caches.default`) and in-isolate single-flight
+ * coalescing. Only 200 responses are cached (errors stay `no-store`). Keyed on a canonical internal URL so client
+ * headers (`Cache-Control: no-cache`, `Pragma: no-cache`, cookies, Origin variations, junk query params) cannot bust
+ * the cache or amplify D1/DO reads.
  */
-async function cachedSharedJson(
+async function cachedSharedAnswer(
   cacheKey: string,
   sharedForS: number,
   origin: string | null,
-  compute: () => Promise<unknown>,
+  compute: () => Promise<{ status: number; body: unknown }>,
   edgeCache: SharedEdgeCache | undefined = defaultEdgeCache(),
+  responseSharedForS = sharedForS,
 ): Promise<Response> {
   const keyReq = new Request(cacheKey, { method: "GET" });
   if (edgeCache) {
@@ -192,7 +218,7 @@ async function cachedSharedJson(
         const text = await hit.text();
         return new Response(text, {
           status: 200,
-          headers: { ...headersFor(origin, sharedForS), "Content-Type": "application/json; charset=utf-8" },
+          headers: { ...headersFor(origin, responseSharedForS, sharedForS), "Content-Type": "application/json; charset=utf-8" },
         });
       }
     } catch {
@@ -202,9 +228,9 @@ async function cachedSharedJson(
   let pending = sharedInFlight.get(cacheKey);
   if (!pending) {
     pending = compute()
-      .then(async (body) => {
-        const text = JSON.stringify(body);
-        if (edgeCache) {
+      .then(async (answer) => {
+        const text = JSON.stringify(answer.body);
+        if (answer.status === 200 && edgeCache) {
           try {
             await edgeCache.put(
               keyReq,
@@ -220,18 +246,41 @@ async function cachedSharedJson(
             // Best-effort cache write
           }
         }
-        return text;
+        return { status: answer.status, text };
       })
       .finally(() => {
         sharedInFlight.delete(cacheKey);
       });
     sharedInFlight.set(cacheKey, pending);
   }
-  const text = await pending;
-  return new Response(text, {
-    status: 200,
-    headers: { ...headersFor(origin, sharedForS), "Content-Type": "application/json; charset=utf-8" },
+  const done = await pending;
+  const browserS = done.status === 200 ? responseSharedForS : 0;
+  const edgeS = done.status === 200 ? sharedForS : 0;
+  return new Response(done.text, {
+    status: done.status,
+    headers: { ...headersFor(origin, browserS, edgeS), "Content-Type": "application/json; charset=utf-8" },
   });
+}
+
+async function cachedSharedJson(
+  cacheKey: string,
+  sharedForS: number,
+  origin: string | null,
+  compute: () => Promise<unknown>,
+  edgeCache: SharedEdgeCache | undefined = defaultEdgeCache(),
+): Promise<Response> {
+  return cachedSharedAnswer(cacheKey, sharedForS, origin, async () => ({ status: 200, body: await compute() }), edgeCache);
+}
+
+/** Canonical cache key from an explicit allowlist of query parameters (prevents cache-busting via junk query params) */
+function canonicalKey(prefix: string, q: URLSearchParams, allowed: readonly string[]): string {
+  const out = new URLSearchParams();
+  for (const name of allowed) {
+    const v = q.get(name);
+    if (v !== null && v !== "") out.set(name, v);
+  }
+  const qs = out.toString();
+  return qs ? `https://stats-cache.internal${prefix}?${qs}` : `https://stats-cache.internal${prefix}`;
 }
 
 /** A JSON answer; `sharedForS` lets a successful one be kept for that long (an error never is) */
@@ -252,10 +301,13 @@ const tooMany = (origin: string | null): Response => json({ ok: false, error: "T
  */
 const busy = (origin: string | null): Response => json({ ok: false, error: "Busy" }, 503, origin);
 
-/** True when this address is past `limit` (a Workers rate-limit binding); without the binding nothing is limited */
-async function overLimit(limit: RateLimit | undefined, request: Request): Promise<boolean> {
+/**
+ * True when this address is past `limit` (a Workers rate-limit binding); without the binding nothing is limited.
+ * `prefix` counts the address apart on a shared binding (the career board's sends on BOARD_LIMIT, as reports do)
+ */
+async function overLimit(limit: RateLimit | undefined, request: Request, prefix = ""): Promise<boolean> {
   if (!limit) return false;
-  const { success } = await limit.limit({ key: request.headers.get("CF-Connecting-IP") ?? "unknown" });
+  const { success } = await limit.limit({ key: `${prefix}${request.headers.get("CF-Connecting-IP") ?? "unknown"}` });
   return !success;
 }
 
@@ -348,15 +400,27 @@ export async function routeRaceSocket(races: DurableObjectNamespace, request: Re
 }
 
 /**
- * The Worker's cron (wrangler.jsonc `triggers`, every ten minutes): the usage reports waiting are added into the
- * totals (usage.ts `rollUpUsage`). Nothing to do without the database
+ * The Worker's hourly cron (wrangler.jsonc `triggers`): rolls up waiting usage reports into `usage_extra` (usage.ts)
+ * and prunes expired `lap_posts` and aged `steward_incidents` off the request hot paths. Nothing to do without D1.
  */
-export async function handleScheduled(env: Env): Promise<void> {
+const INCIDENT_RETENTION_MS = 60 * 86_400_000;
+
+export async function handleScheduled(env: Env, nowMs = Date.now()): Promise<void> {
   if (!env.BOARD_DB) return;
   try {
     await rollUpUsage(env.BOARD_DB);
   } catch (err) {
     console.error("usage roll-up", err);
+  }
+  try {
+    await pruneLapPosts(env.BOARD_DB, nowMs);
+  } catch (err) {
+    if (!/no such table/i.test(String(err))) console.error("lap_posts prune", err);
+  }
+  try {
+    await env.BOARD_DB.prepare("DELETE FROM steward_incidents WHERE created_ms < ?").bind(nowMs - INCIDENT_RETENTION_MS).run();
+  } catch (err) {
+    if (!/no such table/i.test(String(err))) console.error("steward_incidents prune", err);
   }
 }
 
@@ -381,7 +445,12 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
 
   const config = onlineConfig(env);
 
-  if (path === "/api/config" && request.method === "GET") return json(config, 200, origin);
+  if (path === "/api/config" && request.method === "GET") {
+    return new Response(JSON.stringify(config), {
+      status: 200,
+      headers: { ...headersFor(origin, 0, 60), "Content-Type": "application/json; charset=utf-8" },
+    });
+  }
 
   const room = /^\/api\/rooms\/([^/]+)$/.exec(path);
   if (room && request.method === "GET") {
@@ -395,10 +464,26 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
     return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(request);
   }
 
-  // Who is waiting for the next race, for the Races card of anyone not in it yet: a read of its server, no socket
+  // Who is waiting for the next race, for the Races card of anyone not in it yet: edge-cached briefly per slot so
+  // hundreds of polling tabs wake the RaceServer DO at most once per SHARED_ANSWER_S.raceWaiting, with live `now`
+  // stamped per response so every client's countdown offset stays exact
   if (path === "/api/races/waiting" && request.method === "GET") {
     if (!config.races || !env.RACES) return json({ ok: false, error: "Scheduled races are off" }, 404, origin);
-    return json({ ok: true, ...(await raceWaiting(env.RACES, config.raceSlotS, url, Date.now())) }, 200, origin);
+    const nowMs = Date.now();
+    const slot = nextRaceSlot(nowMs, config.raceSlotS);
+    const cacheKey = `https://stats-cache.internal/api/races/waiting?s=${config.raceSlotS}&i=${slot.index}`;
+    const res = await cachedSharedJson(
+      cacheKey,
+      SHARED_ANSWER_S.raceWaiting,
+      origin,
+      async () => {
+        const waiting = await raceWaiting(env.RACES!, config.raceSlotS, url, Date.now());
+        return { ok: true, ...waiting };
+      },
+      inject.statsCache,
+    );
+    const body = (await res.json()) as Record<string, unknown>;
+    return json({ ...body, now: Date.now() }, 200, origin);
   }
 
   const race = /^\/api\/races\/(next|\d{1,12})$/.exec(path);
@@ -425,9 +510,19 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
   // The open races' results (results.ts), on the lap boards' database
   if ((path === "/api/races/results" || path === "/api/drivers/record") && request.method === "GET") {
     if (!config.races || !env.BOARD_DB) return json({ ok: false, error: "Race results are off" }, 404, origin);
+    const db = env.BOARD_DB;
     try {
-      const answer = path === "/api/races/results" ? await listRaceResults(env.BOARD_DB, url) : await driverRecord(env.BOARD_DB, url);
-      return json(answer.body, answer.status, origin);
+      if (path === "/api/races/results") {
+        const week = url.searchParams.get("week") ?? "";
+        const cacheKey = `https://stats-cache.internal/api/races/results?week=${encodeURIComponent(week)}`;
+        // Edge-cached for SHARED_ANSWER_S.raceResults (matching D1's WEEK_RESULTS_MS); browser stays no-store so a
+        // player refreshing right after a race doesn't stick on their local browser cache
+        return await cachedSharedAnswer(cacheKey, SHARED_ANSWER_S.raceResults, origin, () => listRaceResults(db, url), inject.statsCache, 0);
+      }
+      const nameKey = driverNameKey((url.searchParams.get("name") ?? "").slice(0, 64));
+      if (!nameKey) return json({ ok: false, error: "name is required" }, 400, origin);
+      const cacheKey = `https://stats-cache.internal/api/drivers/record?name=${encodeURIComponent(nameKey)}`;
+      return await cachedSharedAnswer(cacheKey, SHARED_ANSWER_S.record, origin, () => driverRecord(db, url), inject.statsCache, 0);
     } catch (err) {
       console.error("race results", err);
       return json({ ok: false, error: "The race results had a problem. Try again in a moment" }, 500, origin);
@@ -440,9 +535,21 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
     if (await overLimit(env.PROFILE_LIMIT, request)) {
       return json({ ok: false, error: "Too many profile requests, try again shortly" }, 429, origin);
     }
+    const db = env.BOARD_DB;
+    const rawName = url.searchParams.get("name") ?? "";
+    const nameKey = rawName.length <= 64 ? driverNameKey(rawName) : "";
+    if (!nameKey) {
+      try {
+        const answer = await driverProfile(db, url);
+        return json(answer.body, answer.status, origin, SHARED_ANSWER_S.profile);
+      } catch (err) {
+        console.error("driver profile", err);
+        return json({ ok: false, error: "The driver profile could not be read" }, 500, origin);
+      }
+    }
     try {
-      const answer = await driverProfile(env.BOARD_DB, url);
-      return json(answer.body, answer.status, origin, SHARED_ANSWER_S.profile);
+      const cacheKey = `https://stats-cache.internal/api/drivers/profile?name=${encodeURIComponent(nameKey)}`;
+      return await cachedSharedAnswer(cacheKey, SHARED_ANSWER_S.profile, origin, () => driverProfile(db, url), inject.statsCache);
     } catch (err) {
       console.error("driver profile", err);
       return json({ ok: false, error: "The driver profile could not be read" }, 500, origin);
@@ -452,9 +559,15 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
   // The weekly challenge's Hall of Fame and driver badges (awards.ts), on the lap boards' database
   if (path === "/api/hall-of-fame" && request.method === "GET") {
     if (!config.board || !env.BOARD_DB) return json({ ok: false, error: "The lap boards are off" }, 404, origin);
+    const db = env.BOARD_DB;
     try {
-      const answer = await hallOfFame(env.BOARD_DB, Date.now());
-      return json(answer.body, answer.status, origin, SHARED_ANSWER_S.hallOfFame);
+      return await cachedSharedAnswer(
+        "https://stats-cache.internal/api/hall-of-fame",
+        SHARED_ANSWER_S.hallOfFame,
+        origin,
+        () => hallOfFame(db, Date.now()),
+        inject.statsCache,
+      );
     } catch (err) {
       console.error("hall of fame", err);
       return json({ ok: false, error: "The Hall of Fame could not be read" }, 500, origin);
@@ -465,9 +578,21 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
     if (await overLimit(env.BADGES_LIMIT, request)) {
       return json({ ok: false, error: "Too many badge requests, try again shortly" }, 429, origin);
     }
+    const db = env.BOARD_DB;
+    const keys = parseBadgeNames(url.searchParams.get("names"));
+    if (keys === null) {
+      const answer = await listBadges(db, url, Date.now(), parseCreatorKeyHashes(env.CREATOR_KEY_HASH));
+      return json(answer.body, answer.status, origin);
+    }
     try {
-      const answer = await listBadges(env.BOARD_DB, url, Date.now(), parseCreatorKeyHashes(env.CREATOR_KEY_HASH));
-      return json(answer.body, answer.status, origin, SHARED_ANSWER_S.badges);
+      const cacheKey = `https://stats-cache.internal/api/badges?names=${encodeURIComponent(keys.join(","))}`;
+      return await cachedSharedAnswer(
+        cacheKey,
+        SHARED_ANSWER_S.badges,
+        origin,
+        () => listBadges(db, url, Date.now(), parseCreatorKeyHashes(env.CREATOR_KEY_HASH)),
+        inject.statsCache,
+      );
     } catch (err) {
       console.error("badges", err);
       return json({ ok: false, error: "The badges could not be read" }, 500, origin);
@@ -478,9 +603,10 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
   if (path === "/api/stats/circuit" && request.method === "GET") {
     if (!config.board || !env.BOARD_DB) return json({ ok: false, error: "The lap boards are off" }, 404, origin);
     if (await overLimit(env.STATS_LIMIT, request)) return tooMany(origin);
+    const db = env.BOARD_DB;
     try {
-      const answer = await circuitStats(env.BOARD_DB, url);
-      return json(answer.body, answer.status, origin, SHARED_ANSWER_S.circuit);
+      const cacheKey = canonicalKey("/api/stats/circuit", url.searchParams, ["track", "vehicle", "physics", "version", "realism"]);
+      return await cachedSharedAnswer(cacheKey, SHARED_ANSWER_S.circuit, origin, () => circuitStats(db, url), inject.statsCache);
     } catch (err) {
       console.error("circuit stats", err);
       return json({ ok: false, error: "The totals could not be read" }, 500, origin);
@@ -493,11 +619,19 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
     if (!boardOn && !liveOn) return json({ ok: false, error: "The lap boards and the live count are off" }, 404, origin);
     if (await overLimit(env.STATS_LIMIT, request)) return tooMany(origin);
     try {
-      const [drivers, live] = await Promise.all([
-        boardOn && env.BOARD_DB ? driversToDate(env.BOARD_DB) : null,
-        liveOn && env.PRESENCE ? liveCount(env.PRESENCE, url) : null,
-      ]);
-      return json({ ok: true, drivers, live }, 200, origin, SHARED_ANSWER_S.stats);
+      return await cachedSharedJson(
+        `https://stats-cache.internal/api/stats?b=${boardOn ? 1 : 0}&l=${liveOn ? 1 : 0}`,
+        SHARED_ANSWER_S.stats,
+        origin,
+        async () => {
+          const [drivers, live] = await Promise.all([
+            boardOn && env.BOARD_DB ? driversToDate(env.BOARD_DB) : null,
+            liveOn && env.PRESENCE ? liveCount(env.PRESENCE, url) : null,
+          ]);
+          return { ok: true, drivers, live };
+        },
+        inject.statsCache,
+      );
     } catch (err) {
       console.error("stats", err);
       return json({ ok: false, error: "The totals could not be read" }, 500, origin);
@@ -704,19 +838,77 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
         return json(answer.body, answer.status, origin);
       }
       if (path === "/api/laps" && request.method === "GET") {
+        // A page without a name is the same for everyone (home page, board browser): serve through Cloudflare's Cache
+        // API and single-flight coalescing. One with a name says where that driver stands and must show a new lap at once.
+        if (!url.searchParams.has("name")) {
+          const cacheKey = canonicalKey("/api/laps", url.searchParams, [
+            "track",
+            "vehicle",
+            "physics",
+            "version",
+            "event",
+            "assists",
+            "realism",
+            "surface",
+            "damage",
+            "limit",
+            "offset",
+          ]);
+          return await cachedSharedAnswer(cacheKey, SHARED_ANSWER_S.board, origin, () => listLaps(deps, url), inject.statsCache);
+        }
         const answer = await listLaps(deps, url);
-        // A page without a name is the same for everyone (the home page's); one with a name says where that driver
-        // stands and must show their new lap at once
-        return json(answer.body, answer.status, origin, url.searchParams.has("name") ? 0 : SHARED_ANSWER_S.board);
+        return json(answer.body, answer.status, origin, 0);
       }
       if (request.method === "GET") {
         const ghost = await ghostOf(deps, path.slice("/api/laps/".length));
         if (ghost === null) return json({ ok: false, error: "Not found" }, 404, origin);
-        return new Response(ghost, { headers: { ...headersFor(origin), "Content-Type": "application/json; charset=utf-8" } });
+        // Lap ghosts have immutable random UUIDs (a faster lap gets a new UUID), so popular ghosts cache at the edge
+        return new Response(ghost, { headers: { ...headersFor(origin, SHARED_ANSWER_S.ghost), "Content-Type": "application/json; charset=utf-8" } });
       }
     } catch (err) {
       console.error("lap board", err);
       return json({ ok: false, error: "The lap board had a problem. Try again in a moment" }, 500, origin);
+    }
+  }
+
+  // The career board (career-board.ts): careers sent at a season's end, a discipline's board, one career's seasons.
+  // Off (404) unless ONLINE_CAREERS and the lap boards are on
+  if (path === "/api/careers" || path.startsWith("/api/careers/")) {
+    if (!config.careerBoard || !env.BOARD_DB) return json({ ok: false, code: "off", error: "The career board is off" }, 404, origin);
+    const db = env.BOARD_DB;
+    try {
+      if (path === "/api/careers" && request.method === "POST") {
+        // Counted apart from lap uploads on the same binding, before the hourly count on the database
+        if (await overLimit(env.BOARD_LIMIT, request, "career:")) {
+          console.warn(JSON.stringify({ event: "career_refused", status: 429, code: "limited" }));
+          return json({ ok: false, code: "limited", error: "Too many careers sent, try again later" }, 429, origin);
+        }
+        const answer = await submitCareer({ db, ghosts: env.GHOSTS, now: Date.now }, request);
+        return json(answer.body, answer.status, origin);
+      }
+      if (request.method === "GET") {
+        if (await overLimit(env.PROFILE_LIMIT, request, "career:")) return json({ ok: false, code: "limited", error: "Too many requests, try again shortly" }, 429, origin);
+        if (path === "/api/careers") {
+          // A page without a name is the same for everyone: served through the Cache API like the lap board's. One
+          // with a name says where that driver stands now
+          if (!url.searchParams.has("name")) {
+            const cacheKey = canonicalKey("/api/careers", url.searchParams, ["discipline", "limit", "offset"]);
+            return await cachedSharedAnswer(cacheKey, SHARED_ANSWER_S.careers, origin, () => listCareers(db, url), inject.statsCache);
+          }
+          const answer = await listCareers(db, url);
+          return json(answer.body, answer.status, origin, 0);
+        }
+        const id = /^\/api\/careers\/([^/]+)$/.exec(path);
+        if (id) {
+          // One career's seasons, the same for everyone who opens it
+          const cacheKey = canonicalKey(`/api/careers/${encodeURIComponent(id[1])}`, url.searchParams, ["name"]);
+          return await cachedSharedAnswer(cacheKey, SHARED_ANSWER_S.career, origin, () => careerDetail(db, url, id[1]), inject.statsCache);
+        }
+      }
+      return json({ ok: false, code: "notFound", error: "Not found" }, 404, origin);
+    } catch (err) {
+      console.error("career board", err instanceof Error ? err.message : "error");
+      return json({ ok: false, code: "busy", error: "The career board had a problem. Try again in a moment" }, 500, origin);
     }
   }
 
@@ -865,6 +1057,23 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
         return json(answer.body, answer.status, origin);
       } catch (err) {
         console.error("admin supporter failed:", err instanceof Error ? err.message : "error");
+        return notFound(origin);
+      }
+    }
+    // The career board: one career of a driver's, or all of them (career-board.ts)
+    const careerDelete = /^\/api\/admin\/careers\/([^/]+)(?:\/([A-Za-z0-9_-]{1,48}))?$/.exec(path);
+    if (careerDelete && request.method === "DELETE" && env.BOARD_DB) {
+      let name: string;
+      try {
+        name = decodeURIComponent(careerDelete[1]);
+      } catch {
+        return json({ ok: false, error: "Invalid driver name" }, 400, origin);
+      }
+      try {
+        const answer = careerDelete[2] ? await adminDeleteCareer(env.BOARD_DB, name, careerDelete[2]) : await adminClearDriverCareers(env.BOARD_DB, name);
+        return json(answer.body, answer.status, origin);
+      } catch (err) {
+        console.error("admin career delete failed:", err instanceof Error ? err.message : "error");
         return notFound(origin);
       }
     }

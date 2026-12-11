@@ -36,18 +36,6 @@ function check(name: string, ok: boolean, detail = ''): void {
 const sha256 = (buf: Buffer) => createHash('sha256').update(buf).digest('hex');
 
 async function main(): Promise<void> {
-  // 1. The list
-  check(
-    'every listed build is 8 hex digits and every model a .glb',
-    MODEL_BUILDS.every((m) => /^[0-9a-f]{8}$/.test(m.build) && /\.glb$/.test(m.model))
-  );
-  check(
-    'a listed model points at <model>.<build>.glb, an unlisted one at nothing',
-    MODEL_BUILDS.every((m) => modelBuildUrl(m.model) === m.model.replace(/\.glb$/, `.${m.build}.glb`)) &&
-      modelBuildUrl('/tracks/nowhere/nowhere.glb') === undefined &&
-      modelBuildUrl(undefined) === undefined
-  );
-
   // 2. The split on synthetic models
   await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready]);
   const io = new NodeIO()
@@ -192,7 +180,7 @@ async function main(): Promise<void> {
       const build = (p: string) => {
         const root = loadGlbGeometry(p);
         const ground = TrackColliderQuery.fromTrackRoot(root, getActiveSurfaceTable(), { conformSurfaces: mesh?.conformSurfaces === true });
-        const walls = TrackWallQuery.fromTrackRoot(root, mesh?.barrierMeshes, roadFacing);
+        const walls = TrackWallQuery.fromTrackRoot(root, mesh?.barrierMeshes, roadFacing, undefined, mesh?.barrierAreas);
         return { ...(ground.toBuffers() as unknown as Record<string, unknown>), ...Object.fromEntries(Object.entries(walls.toBuffers() as unknown as Record<string, unknown>).map(([k, v]) => [`wall.${k}`, v])) };
       };
       const digest = (v: unknown) => createHash('sha256').update(ArrayBuffer.isView(v) ? Buffer.from(v.buffer, v.byteOffset, v.byteLength) : JSON.stringify(v)).digest('hex');

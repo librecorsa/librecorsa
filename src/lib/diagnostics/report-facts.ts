@@ -82,6 +82,7 @@ function settingsLine(s: PlayerSettings): string {
     `racing line ${s.racingLine ? "on" : "off"}`,
     g.fpsCap ? `${g.fpsCap} fps cap` : "no fps cap",
     g.autoQuality ? `auto quality on (lowest ${Math.round(g.autoQualityMinScale * 100)}%)` : "auto quality off",
+    `max visible cars ${g.maxVisibleCars === 0 ? "all" : g.maxVisibleCars}`,
     `HUD ${hudLayout(s.hud.preset).label}`,
   ];
   if (s.device === "wheel") parts.push(`force feedback ${s.wheel.ffbEnabled ? (s.wheel.hidFfb ? "WebHID" : "bridge") : "off"}`);

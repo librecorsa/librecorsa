@@ -11,6 +11,12 @@ game's online side (`cloudflare/api`). Every part of it is optional and has its 
 | Usage counter (`api/usage.ts`) | Nothing they see: minutes driven per day, circuit, car, mode and country, and on their own input, screen, weather, assists and build, for the owner | D1 (`librecorsa-board`, tables `usage_daily`, `usage_extra` and `usage_reports`), added up by the Worker's cron | `ONLINE_USAGE` |
 | Live count (`api/presence.ts`) | "LIVE · 23 driving now" on the title screen | One Durable Object that counts the tabs' connections pinged in the last minute | `ONLINE_LIVE` |
 | Player accounts (`api/accounts/`) | Optional sign-in with Discord, Google, Steam or a passkey: names kept on the account (they never lapse), a save the account's devices share, link codes for the desktop app | D1 (`librecorsa-accounts`, plus `drivers.account_id` and `account_keys` on `librecorsa-board`) and R2 (`librecorsa-ghosts`, under `accounts/ghosts/`) | `ONLINE_ACCOUNTS` |
+| Career board (`api/career-board.ts`) | Careers ranked by career score, one board per discipline, with each career's seasons and rounds | D1 (`librecorsa-board`, tables `career_board`, `career_board_detail`, `career_board_counts`, `career_posts`, migration `0025_career_board.sql`) | `ONLINE_CAREERS` (with `ONLINE_BOARD`; off by default) |
+
+The hosted cars and circuits are for this site's own pages: `cloudflare/proxy-guard.js` refuses them (403) to another
+site's proxy (a `vercel.json` rewrite to librecorsa.org and the like) and to other sites' pages, in the Worker and in a
+WAF custom rule that runs ahead of the Worker's cache (`npm run proxy-guard-waf -- --apply`, with a token that has Zone
+WAF Edit). Details in `docs/HOSTED-CONTENT.md`.
 
 The game asks `GET /api/config` at run time, so a switch set to `"off"` (then `npx wrangler deploy`, or a push to
 main) takes effect without a new build of the game, which falls back by itself: room codes go through the public
@@ -40,6 +46,17 @@ no account.
   an account to 400 ghosts and a save to 1 MB, and a ghost no save points at goes an hour later. One R2 write per new
   best lap, against a million free a month. Set `ONLINE_ACCOUNTS` to `"off"` to stop it: every account route answers
   404, and the game keeps a driver key per device as before.
+- **Career board**: one send per season end and the board's reads, all D1. Measured on careers raced through the
+  career code: a career's drill-down is about 600 to 700 bytes a short season (some 170 bytes a round), so a full
+  16-round season is about 2.7 KB, and the longest career a ladder allows (road: 18 seasons, 162 rounds) about 30 KB.
+  At 10,000 careers that is roughly 3.5 MB of rows and indexes and 30 to 100 MB of drill-downs (300 MB if every
+  career were the longest), inside the plan's 5 GB. Assuming a season a week per career: about 43,000 sends a month
+  of 14 queries and a few rows written each (well inside 50 million writes), and a send's place counts the careers
+  above it, at most 10,000 index rows. Ten board views a career a month with the player's own row (5 queries, the
+  count above reading up to 10,000 rows) are about a billion rows read, inside the 25 billion included; a page read
+  without a name is cached for 30 seconds. Expected cost past the plan at 10,000 careers: nothing. Set
+  `ONLINE_CAREERS` to `"off"` to stop it: its routes answer 404 without touching the database and the game neither
+  sends nor shows the board.
 - **Race server**: the one part that works the whole time a race runs (about a cent per 8-car race hour). Set
   `ONLINE_RACES` to `"off"` to stop it: the Open races card leaves the Multiplayer panel, and rooms, the boards and
   the weekly challenge carry on. (The Weekly challenge panel needs `ONLINE_BOARD`; the races run without it, with the
@@ -147,6 +164,20 @@ Discord, Google and Steam played by a stand-in and a software passkey (`verify-a
 - The boards check laps for plausibility (`api/lap-check.ts`) but can't prove them: friendly, not a referee.
 - Lap uploads and name changes: 20 a minute per address (`BOARD_LIMIT`, before anything reaches the database), then
   30 an hour (counted in D1, `lap_posts`).
+- The career board (`api/career-board.ts`, `api/career-check.ts`): the game sends a career's whole history at each
+  season end (`src/lib/career/board-payload.ts`, `board-client.ts`); only seasons scored on version 2 count, so a
+  career raced only on version 1 never goes up and a mixed one is ranked by its version 2 seasons. The Worker works
+  the career out again with the game's own scoring code, imported from `src/lib/career/` (score-v2, career-state,
+  ladder: one formula), and refuses any round, multiplier, objective, standing, season score or ladder step the
+  formula can't produce. A career is one row per player (the account, else the driver key's hash) and is replaced
+  only when its season count or score grew. Sends: 20 a minute per address on `BOARD_LIMIT` under their own key, then
+  12 an hour (`career_posts`), and 256 KB a body. Names are claimed and proven as lap uploads prove them, the ban list
+  is honoured, a ban takes the driver's careers off, and `DELETE /api/admin/careers/<name>[/<id>]` (the admin key)
+  removes them by hand. What it can't know is that the races happened: a forged career of rounds the formula allows
+  (a win from pole, every lap led and clean, at the Expert level) is taken, so a season's score is bounded, not
+  proven. Rounds per season are bounded by the series' calendar and laps a race by 3 to 60, not by each circuit's
+  own lap count. Pages: `GET /api/careers?discipline=road&offset=&limit=` (1 to 50) and `name=` for the driver's own
+  row; `GET /api/careers/<id>?name=` for a career's seasons and rounds.
 - Driver names are claimed with a driver key kept in the browser; the board stores only its SHA-256. A name the
   filter refuses (`src/lib/net/name-filter.ts`) can't be claimed, and races as "Driver" on the race server.
 - The usage counter: when a stretch of driving of half a minute or more ends (back to the menu, another circuit, car

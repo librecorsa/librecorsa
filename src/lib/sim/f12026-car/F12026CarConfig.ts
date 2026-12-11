@@ -267,11 +267,30 @@ export interface TurboData {
    */
   throttleInBoostLaw?: boolean;
   /**
+   * With `throttleInBoostLaw`: the throttle plate as the boost law reads it, [plate, share] (a turbo that makes no
+   * boost under part of its travel, Assetto Corsa's EXT_GAS_CURVE). The torque still follows the plate itself. Unset:
+   * the plate
+   */
+  gasCurve?: LutPoints;
+  /**
    * Anti-lag: with a forward gear in, the engine over `minRpm` and the throttle plate under `belowPlate`, the rotor is held
    * at no less than `boost` (in `maxBoost`'s units), so it has that much made when the throttle opens again. It adds no
    * torque while the throttle stays shut (the torque follows the boost the plate asks for). Unset: no anti-lag
    */
   antiLag?: { boost: number; belowPlate: number; minRpm: number };
+}
+
+/** A table read at `x`, linear between its points and held at its ends */
+function lerpPoints(t: LutPoints, x: number): number {
+  if (x <= t[0][0]) return t[0][1];
+  for (let i = 1; i < t.length; i++) {
+    if (x <= t[i][0]) {
+      const [x0, y0] = t[i - 1];
+      const [x1, y1] = t[i];
+      return x1 === x0 ? y1 : y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+    }
+  }
+  return t[t.length - 1][1];
 }
 
 /** Full-load steady-state boost of `turbo` at `rpm` */
@@ -282,7 +301,8 @@ export function turboSteadyBoost(turbo: TurboData, rpm: number): number {
 /** The steady-state boost `turbo` asks for at `rpm` with the throttle plate at `plate` (0..1) */
 export function turboBoostAsked(turbo: TurboData, rpm: number, plate: number): number {
   if (!turbo.throttleInBoostLaw) return turboSteadyBoost(turbo, rpm) * plate;
-  return turbo.maxBoost * Math.min(1, Math.max(0, (plate * rpm) / turbo.referenceRpm)) ** turbo.gamma;
+  const gas = turbo.gasCurve ? lerpPoints(turbo.gasCurve, plate) : plate;
+  return turbo.maxBoost * Math.min(1, Math.max(0, (gas * rpm) / turbo.referenceRpm)) ** turbo.gamma;
 }
 
 /**
@@ -348,6 +368,14 @@ export interface ERSData {
    * - Absent: the mode tables as they stand.
    */
   regulations?: 'f1-2026' | 'f1-2025';
+  /**
+   * Under `regulations: 'f1-2026'`, a hot lap's run-up (`F12026CarSim.resetToStartGrid`) as the out-lap's end. 'idle':
+   * the motor idle and the management released to the line, so the lap starts with the store as full as the out-lap
+   * left it. 'fill': the run-up deploys as any lap does and the store is full at the step that crosses the line, as the
+   * out-lap's charge leaves it; the top-up counts against no lap's recharge. Absent: the run-up deploys as any lap does
+   * and the lap starts with what it left
+   */
+  runUp?: 'idle' | 'fill';
   /** Coaxial exhaust-turbine Motor Generator Unit – Heat (`regulations: 'f1-2025'`) */
   mguH?: MguHData;
   /** Standing-start MGU-K deploy lockout speed (km/h, FIA 2025 Art. 5.3.2: 100 km/h); absent: no lockout */
@@ -416,6 +444,12 @@ export interface GearBoxData {
    */
   upshiftNeutralS?: number;
   /**
+   * The control unit works the clutch on an up-shift, as it does on a down-shift (`downshift`): out from the paddle,
+   * starting home at `releaseS` and fully home at `homeS` (s from the paddle), its capacity rising linearly between, so
+   * the engine's excess over the new gear slips away instead of shoving the driven wheels. Unset: the clutch stays home
+   */
+  upshiftClutch?: { releaseS: number; homeS: number };
+  /**
    * The up-shift cut (`upshiftCutS`) is the driver's foot off the pedal, a road car's: the throttle shuts as well as the
    * spark, so the engine slows on its overrun drag through the change. Without it, a race car's ignition cut: the
    * throttle stays open and only the spark goes
@@ -443,6 +477,15 @@ export interface GearBoxData {
     /** A down-shift may land this far above the limiter (rpm); unset, it is refused from 200 rpm under it */
     overRevRpm?: number;
   };
+  /**
+   * The order the driver's paddles step through the gears by hand. Absent: a race car's sequential box, R-N-1-2…, first
+   * out to neutral only near a standstill. 'motorcycle': a motorcycle's drum, neutral between first and second. From
+   * neutral up is second and down first (down with the brake on at a standstill: reverse); from first up is second, or
+   * neutral with the clutch pulled or at walking pace, and down stays in first; from second down is first, or neutral
+   * with the clutch pulled or at walking pace; from reverse up is neutral. The automatic box, the AI and the touch
+   * Drive / Reverse buttons go between first and second directly, as on every other car
+   */
+  pattern?: 'motorcycle';
   efficiency: number;
   gears: {
     redline_rpm: number;
@@ -881,6 +924,12 @@ export interface SuspensionSettingUnits {
   helper_rate: number;
   /** Helper travel before it goes coil-bound (m) */
   helper_range: number;
+  /**
+   * Extra rate per metre of the spring's own compression (N/m², at the wheel), as the heave element's: force =
+   * (wheel_rate + this · x) · x, x its compression from free length (its static preload plus the travel from static
+   * ride). A garage spring change scales `wheel_rate` only. Absent: linear. Not read with a helper spring
+   */
+  progressiveRate?: number;
 }
 
 /** Third (heave) element on the axle */
@@ -1025,6 +1074,13 @@ export interface AeroData {
    */
   dragCentreY?: number;
   wings: WingData[];
+  /**
+   * The wings' and the body's lift act square to the air's flow past the car, in the plane of the flow and the body's
+   * up axis, as a wind tunnel's lift does. Absent: along the body's up axis, so a car pitched nose-down at speed tips
+   * part of its downforce back against its travel, drag its CD·A does not hold (`applyAero`'s path; a ride-height map
+   * acts at the axles as before)
+   */
+  liftNormalToAir?: boolean;
   /** `AeroSettingsUnits.front_target_height` / `rear_target_height`: static floor heights (m) */
   front_target_height: number;
   rear_target_height: number;
@@ -1039,6 +1095,12 @@ export interface AeroData {
    * The skid block's contact and wear (`ExponentialPlankData`). Absent: a stiff linear contact that never wears
    */
   plankPhysics?: ExponentialPlankData;
+  /**
+   * The plank's outline, probed against the road and its texture once a physics step for the floor sparks
+   * (`PlankContactTelemetry.outline`). Read-only: the plank's force still comes from `plank` (or the floor plane at the
+   * axles), so the physics is the same with or without it. Absent: no outline in the telemetry
+   */
+  plankOutline?: PlankOutlineData;
   /**
    * What the garage's brake ducts and radiator opening cost in drag and downforce (`AeroCoolingCouplingData`). Absent:
    * they change the cooling alone
@@ -1107,6 +1169,16 @@ export interface AeroWakeCarSensitivity {
   frontLiftWakeMult: number;
   /** On the rear's (underbody and diffuser) downforce loss: a ground-effect car loses more in dirty air */
   diffuserDraftLiftMult: number;
+}
+
+/**
+ * The plank's outline in the body frame (m: x left, z forward, from the CG), for the read-only probe of
+ * `AeroData.plankOutline`: its underside's height and the points along it, each on a metal skid or on the plank's own
+ * material. At most `PLANK_OUTLINE_MAX` (plank-contact.ts) points
+ */
+export interface PlankOutlineData {
+  y: number;
+  points: ReadonlyArray<{ x: number; z: number; skid: boolean }>;
 }
 
 /**
@@ -1505,6 +1577,8 @@ export interface TyresCompoundData {
     pressureData?: Partial<TyresPressureData>;
     /** The rear's own heat values (at the front tyre's size: the rear's capacities and conductances scale with it) */
     thermalData?: Partial<TyresThermalPatchData>;
+    /** The rear's own wear (its data's rear WEAR_CURVE), in place of the compound's */
+    wear?: TyresCompoundData['wear'];
   };
 }
 
@@ -1538,6 +1612,11 @@ export interface CarPhysicsConfig {
    */
   tyreCompounds: Partial<Record<PhysicsTyreCompound, TyresCompoundData>>;
   compoundSlots: Record<BaseCompoundSlot, PhysicsTyreCompound> & { supersoft?: PhysicsTyreCompound };
+  /**
+   * A slot whose compound is a qualifying tyre, a lap or two of grip (the Audi R8 Hypercar's): an AI car starts a race
+   * on the next slot instead, and never fits it at a stop. Absent: none
+   */
+  qualifyingSlot?: CompoundSlot;
   /** A prototype's own hybrid controls in place of the performance modes (`EnduranceHybridDialsData`) */
   hybridDials?: EnduranceHybridDialsData;
   /**

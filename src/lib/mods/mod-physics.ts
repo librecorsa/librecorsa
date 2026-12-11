@@ -137,6 +137,9 @@ const OPTIONAL_PATHS: ReadonlyMap<string, { ok: (v: unknown) => boolean; what: s
   ],
   ["profile.config.engine.airDensitySensitivity", { ok: atLeast0, what: "a share of 0 or more" }],
   ["profile.config.chassis.fuelTank", { ok: shaped({ y: finiteNumber, z: finiteNumber }), what: "{ y, z } (m from the CG)" }],
+  // The rack torque the wheel's full force stands for (VehiclePhysics FFB_REFERENCE_NM, 600, where a base has none):
+  // a car's own, fitted to its steering's loads, as the game's ports have theirs
+  ["profile.config.chassis.ffbReferenceNm", { ok: positive, what: "a torque above 0 (Nm)" }],
   ["profile.config.suspensions.*.bumpStop.hardStop", { ok: shaped({ range: atLeast0, rate: atLeast0 }), what: "{ range, rate }, 0 or more" }],
   ["profile.config.suspensions.*.rockerProgressivityPerM", { ok: (v) => finiteNumber(v) && Math.abs(v as number) <= 20, what: "a number from -20 to 20 (per m)" }],
   ["profile.config.tyreCompounds.*.front.radiusGrowthPerRadS", { ok: atLeast0, what: "a growth of 0 or more (m per rad/s)" }],
@@ -298,6 +301,8 @@ const POSITIVE_KEYS: ReadonlySet<string> = new Set([
   "lowerHeatingValueMJPerKg",
   // The battery's charge divides by what it holds
   "ERS_MAX_CHARGE",
+  // The wheel's force divides by what its full force stands for
+  "ffbReferenceNm",
 ]);
 const mustStayPositive = (path: string): boolean => POSITIVE_KEYS.has(keyOf(path)) || /\.inertia\./.test(path) || /[Mm]ass(Kg)?$/.test(keyOf(path));
 

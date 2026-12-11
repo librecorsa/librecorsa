@@ -9,7 +9,7 @@
  * MIT License — see CREDITS.md.
  */
 
-import { brakeSlipMargin, throttleSlipAllowance } from "@/lib/sim/tyre-slip";
+import { keyboardBrakeSlipMargin, keyboardThrottleSlipAllowance } from "@/lib/sim/tyre-slip";
 
 /** How long a key's throttle and brake take to come all the way back up once it is let go (s) */
 export const KEY_THROTTLE_FALL_S = 0.1;
@@ -26,17 +26,22 @@ export function rampKeyPedal(value: number, target: number, dtS: number, riseS: 
 
 /** How far ahead the slip is extrapolated from its rate of change (s) */
 const SLIP_LOOKAHEAD_S = 0.045;
-/** Pedal scale rate (per s) per unit of slip below the peak; past the peak it drops three times as fast */
-const SCALE_RATE = 10;
+/**
+ * Asymmetric pedal scale rates (per s, per unit of slip from the target): cuts quickly when slip climbs past the
+ * conservative threshold so lock-ups and spins are prevented smoothly, and recovers much more slowly so a held key
+ * cannot ride the tyre peak like a closed-loop ABS/TC or out-brake/out-accelerate skilled analogue modulation.
+ */
+const SCALE_RISE_RATE = 3;
+const SCALE_DROP_RATE = 28;
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const clamp01 = (v: number) => clamp(v, 0, 1);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /**
- * One key's pedal scale, held in [min, 1]: while the key is down it rises with the extrapolated slip under 1 and falls
- * (3× as fast) above it. It only follows the tyres while the key is down: let go, it holds while the key's pedal falls
- * back (a scale back at 1 would push the falling pedal up again) and is 1 again once the pedal is fully released.
+ * One key's pedal scale, held in [min, 1]: while the key is down it recovers slowly when extrapolated slip is under 1
+ * and cuts rapidly above it. It only follows the tyres while the key is down: let go, it holds while the key's pedal
+ * falls back (a scale back at 1 would push the falling pedal up again) and is 1 again once the pedal is fully released.
  */
 class SlipLimitedPedal {
   scale = 1;
@@ -51,8 +56,8 @@ class SlipLimitedPedal {
     const rate = Number.isFinite(this.prevSlip) && dt > 0 ? (slip - this.prevSlip) / dt : 0;
     this.prevSlip = slip;
     const ahead = clamp(slip + SLIP_LOOKAHEAD_S * rate, 0, 2);
-    const drive = ahead < 1 ? 1 - ahead : 3 * (1 - ahead);
-    this.scale = clamp(this.scale + dt * SCALE_RATE * drive, minScale, 1);
+    const delta = ahead < 1 ? SCALE_RISE_RATE * (1 - ahead) : SCALE_DROP_RATE * (1 - ahead);
+    this.scale = clamp(this.scale + dt * delta, minScale, 1);
     return this.scale;
   }
 
@@ -68,8 +73,8 @@ export class KeyboardPedalAssist {
 
   /**
    * Scale for the brake key's pedal (`pedal`, 0..1, the key `held`) from the four tyres' load-weighted normalised slip:
-   * down to 0.5 at `strength` 0 … 0.1 at 1 (default 0.5, which also backs off earlier). 1 when `active` is false (the
-   * car's ABS is on, or the help is switched off).
+   * backs off conservatively ahead of peak slip (`keyboardBrakeSlipMargin`), down to 0.5 at `strength` 0 … 0.1 at 1
+   * (default 0.5). 1 when `active` is false (the car's ABS is on, or the help is switched off).
    */
   brakeScale(held: boolean, pedal: number, totalNdSlip: number, dt: number, active: boolean, strength = 0.5): number {
     if (!active) {
@@ -77,13 +82,14 @@ export class KeyboardPedalAssist {
       return 1;
     }
     const s = clamp01(strength);
-    return this.brake.update(held, pedal, totalNdSlip + brakeSlipMargin(s), lerp(0.5, 0.1, s), dt);
+    return this.brake.update(held, pedal, totalNdSlip + keyboardBrakeSlipMargin(s), lerp(0.5, 0.1, s), dt);
   }
 
   /**
-   * Scale for the throttle key's pedal (`pedal`, 0..1, the key `held`) from the driven tyres' normalised slip: down to
-   * 0.6 slow … 0.8 past 160 km/h at the default `strength` 0.5 (±0.125 for 0 / 1, at most 0.9). 1 when `active` is
-   * false (the car's traction control is on, or the help is switched off).
+   * Scale for the throttle key's pedal (`pedal`, 0..1, the key `held`) from the driven tyres' normalised slip: backs
+   * off conservatively (`keyboardThrottleSlipAllowance`), down to 0.48 slow … 0.72 past 160 km/h at the default
+   * `strength` 0.5 (±0.125 for 0 / 1, at most 0.85). 1 when `active` is false (the car's traction control is on, or
+   * the help is switched off).
    */
   throttleScale(
     held: boolean,
@@ -100,8 +106,8 @@ export class KeyboardPedalAssist {
     }
     const s = clamp01(strength);
     const kmh = speedMs * 3.6;
-    const minScale = Math.min(0.9, lerp(0.6, 0.8, clamp01((kmh - 40) / 120)) - (s - 0.5) * 0.25);
-    return this.throttle.update(held, pedal, drivenNdSlip - throttleSlipAllowance(kmh, s), minScale, dt);
+    const minScale = Math.min(0.85, lerp(0.48, 0.72, clamp01((kmh - 40) / 120)) - (s - 0.5) * 0.25);
+    return this.throttle.update(held, pedal, drivenNdSlip - keyboardThrottleSlipAllowance(kmh, s), minScale, dt);
   }
 
   reset(): void {

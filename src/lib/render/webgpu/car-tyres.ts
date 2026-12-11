@@ -13,8 +13,10 @@ import {
   float,
   fwidth,
   length,
+  log,
   materialRoughness,
   max,
+  min,
   mix,
   normalGeometry,
   normalLocal,
@@ -22,6 +24,7 @@ import {
   pow,
   select,
   smoothstep,
+  sqrt,
   step,
   texture,
   uniform,
@@ -31,12 +34,13 @@ import {
 } from "three/tsl";
 import { registerNodePatch } from "../node-patches";
 import { TYRE_LOOK } from "../tyre-look";
+import { PATCH_EDGE_SOFTNESS_M, SIDEWALL_BOW_SHARE, SIDEWALL_SOFTNESS_SHARE, SQUASH_CAP_SHARE } from "../tyre-shape";
 import { hookStep } from "./material-hooks";
 import { placeholderTexture } from "./placeholder";
 import type { F, V2, V3, V4 } from "./world-noise";
 
 /*
- * The car tyres on WebGPU: the contact-patch deformation (tyre-deformation.ts DEFORM_GLSL) and the tyre's printed
+ * The car tyres on WebGPU: the tyre's deformation (tyre-deformation.ts DEFORM_GLSL, tyre-shape.ts) and its printed
  * surfaces, the 2025 wrap (tyre-wrap.ts), the Pirelli sidewall (pirelli-sidewall.ts) and the GT sidewall
  * (gt-tyre-sidewall.ts), the same maths as their GLSL.
  *
@@ -111,6 +115,12 @@ function safeNormalize(v: V3, fallback: V3): V3 {
   return select(l2.greaterThan(1e-12), v.mul(l2.inverseSqrt()), fallback) as unknown as V3;
 }
 
+/** tyreSoftplus: about max(x, 0), eased over about k */
+function softplus(x: F, k: F): F {
+  return max(x, 0.0).add(log(float(1.0).add(exp(abs(x).negate().div(k)))).mul(k)) as unknown as F;
+}
+
+// The maths of tyre-shape.ts deformTyreVertex, step for step (the GLSL's tyreDeform)
 registerNodePatch("tyre-deform", (material, ...args) => {
   const u = args[0] as Uniforms;
   deformUniforms.set(material, u);
@@ -118,11 +128,11 @@ registerNodePatch("tyre-deform", (material, ...args) => {
   const v4 = (name: string) => perObject(deformUniforms, name, new THREE.Vector4(), "vec4") as unknown as V4;
   const v3 = (name: string) => perObject(deformUniforms, name, new THREE.Vector3(), "vec3") as unknown as V3;
   const spin = f("uSpinAngle");
-  const d = f("uDeflection");
-  const R = f("uUnloadedRadius");
-  const halfWidth = f("uHalfWidth");
+  const squash = f("uDeflection");
+  const profile = v3("uTyreProfile");
   const plane = v4("uRoadPlane");
-  const shear = v3("uShear");
+  const lean = v3("uLean");
+  const windup = f("uWindup");
   const patch = v3("uPatch");
 
   const pos = positionGeometry as unknown as V3;
@@ -132,34 +142,67 @@ registerNodePatch("tyre-deform", (material, ...args) => {
   // Carrier (non-spinning wheel) frame: Rx(theta) * local
   const p0 = vec3(pos.x, c.mul(pos.y).sub(s.mul(pos.z)), s.mul(pos.y).add(c.mul(pos.z)));
   const n0 = vec3(nrm.x, c.mul(nrm.y).sub(s.mul(nrm.z)), s.mul(nrm.y).add(c.mul(nrm.z)));
+  const bead = profile.x;
+  const shoulder = profile.y;
+  const H = max(profile.z.sub(bead), 1e-3).toVar();
+  const contact = patch.z;
   const roadN = plane.xyz.toVar();
-  const r = max(length(p0.yz), 1e-6);
+  const r0 = max(length(p0.yz), 1e-6).toVar();
+  // Up the section: 0 at the bead (it never moves), 1 on the crown
+  const t = clamp(r0.sub(bead).div(H), 0.0, 1.0).toVar();
+  const side = select(pos.x.greaterThanEqual(0.0), float(1.0), float(-1.0));
+  // Wind-up: the tread band turned about the axle against the rim
+  const a = windup.mul(t);
+  const ca = a.cos().toVar();
+  const sa = a.sin().toVar();
+  const p1 = vec3(p0.x, ca.mul(p0.y).sub(sa.mul(p0.z)), sa.mul(p0.y).add(ca.mul(p0.z)));
+  const n1 = vec3(n0.x, ca.mul(n0.y).sub(sa.mul(n0.z)), sa.mul(n0.y).add(ca.mul(n0.z))).toVar();
+  // Patch weight
   const down = roadN.yz.negate().div(max(length(roadN.yz), 1e-6));
-  const ang = acos(clamp(dot(p0.yz, down).div(r), -1.0, 1.0));
+  const ang = acos(clamp(dot(p1.yz, down).div(r0), -1.0, 1.0));
   const past = max(ang.sub(patch.x), 0.0).div(patch.y);
   const w = exp(past.mul(past).negate()).toVar();
-  const shoulder = smoothstep(0.55, 0.95, abs(p0.x).div(halfWidth));
-  const bead = smoothstep(R.mul(0.66), R.mul(0.8), r);
-  const tread = smoothstep(R.mul(0.6), R.mul(0.85), r);
-  // Carcass shear
-  const p1 = p0.add(shear.mul(w.mul(tread))).toVar();
-  // Contact-patch flattening along the road normal
-  const across = roadProfile(p1.x, v4("uAcrossNeg"), v4("uAcrossPos"), v4("uAcrossEnds")).toVar();
-  const along = roadProfile(p1.z, v4("uAlongNeg"), v4("uAlongPos"), v4("uAlongEnds")).toVar();
-  const height = dot(roadN, p1).sub(plane.w).sub(across.x).sub(along.x);
-  const below = max(height.negate(), 0.0).mul(patch.z).toVar();
-  const p2 = p1.add(roadN.mul(below));
-  // Sidewall bulge
-  const axle = safeNormalize(vec3(1.0, 0.0, 0.0).sub(roadN.mul(roadN.x)), vec3(1.0, 0.0, 0.0));
-  const bulge = d.mul(0.8).mul(w).mul(shoulder).mul(bead);
-  const p3 = p2.add(axle.mul(select(p2.x.greaterThanEqual(0.0), bulge, bulge.negate()))).toVar();
-  // Normals toward the road's across the flattened patch
-  const flatAmt = clamp(below.div(max(d, 0.003)), 0.0, 1.0);
+  // Lean
+  const p2 = p1.add(lean.mul(t.mul(w))).toVar();
+  // The road along the vertex's ray from the axle
+  const r = max(length(p2.yz), 1e-6).toVar();
+  const dir = p2.yz.div(r).toVar();
+  const cosRay = max(dot(roadN.yz, dir).negate(), 0.05).toVar();
+  const across = roadProfile(p2.x, v4("uAcrossNeg"), v4("uAcrossPos"), v4("uAcrossEnds")).toVar();
+  const hx = roadN.x.mul(p2.x).sub(plane.w).sub(across.x).toVar();
+  // (the profile along the tread where the ray meets the plane)
+  const along = roadProfile(hx.div(cosRay).mul(dir.y), v4("uAlongNeg"), v4("uAlongPos"), v4("uAlongEnds")).toVar();
+  const reach = hx.sub(along.x).div(cosRay).toVar();
+  // Radial squash: the tread down to the shoulder onto the road, the sidewall about the bead once the road reaches it
+  const top = max(r, shoulder);
+  const soft = float(PATCH_EDGE_SOFTNESS_M).add(max(shoulder.sub(r), 0.0).mul(SIDEWALL_SOFTNESS_SHARE));
+  const over = min(softplus(top.sub(reach), soft as unknown as F), H.mul(SQUASH_CAP_SHARE)).mul(contact);
+  const scale = float(1.0).sub(over.div(max(top.sub(bead), 1e-3))).toVar();
+  const onTread = r.greaterThanEqual(shoulder);
+  const flatAmt = select(
+    onTread,
+    contact.div(float(1.0).add(exp(clamp(r.sub(reach).negate().div(PATCH_EDGE_SOFTNESS_M), -30.0, 30.0)))),
+    float(0.0)
+  ).toVar() as unknown as F;
+  // Sidewall bow along the axle, from the patch's squash (falling off past its edge)
+  const chord = H.sub(min(squash.mul(w), H.mul(SQUASH_CAP_SHARE)));
+  const bowM = sqrt(max(chord.mul(0.375).mul(H.sub(chord)), 0.0)).mul(SIDEWALL_BOW_SHARE).toVar();
+  const keep = float(1.0).sub(flatAmt).toVar();
+  const bow = side.mul(bowM).mul(4.0).mul(t).mul(float(1.0).sub(t)).mul(keep);
+  const p3 = vec3(p2.x.add(bow), dir.mul(bead.add(r.sub(bead).mul(scale)))).toVar();
+  // Anything still under the road is lifted onto it
+  const height = dot(roadN, p3).sub(plane.w).sub(across.x).sub(along.x);
+  const p4 = p3.add(roadN.mul(max(height.negate(), 0.0).mul(contact))).toVar();
+  // Normals: the sidewall's remap shortens it radially and its bow tilts it; the flattened tread faces the road
+  const sideScale = select(onTread, float(1.0), max(scale, 0.2)).toVar();
+  const slope = side.mul(bowM).mul(4.0).mul(float(1.0).sub(t.mul(2.0))).mul(keep).div(H.mul(sideScale));
+  const dr = dot(n1.yz, dir).mul(float(1.0).div(sideScale).sub(1.0)).sub(n1.x.mul(slope));
+  const n2 = safeNormalize(vec3(n1.x, n1.yz.add(dir.mul(dr))), nrm);
   const surfN = safeNormalize(vec3(across.y, 0.0, along.y).sub(roadN), roadN.negate());
-  const n1 = safeNormalize(mix(n0, surfN, flatAmt), surfN);
+  const n3 = safeNormalize(mix(n2, surfN, flatAmt), surfN);
   // Back to mesh-local space: Rx(-theta)
-  const outPos = vec3(p3.x, c.mul(p3.y).add(s.mul(p3.z)), s.negate().mul(p3.y).add(c.mul(p3.z)));
-  const outNrm = safeNormalize(vec3(n1.x, c.mul(n1.y).add(s.mul(n1.z)), s.negate().mul(n1.y).add(c.mul(n1.z))), nrm);
+  const outPos = vec3(p4.x, c.mul(p4.y).add(s.mul(p4.z)), s.negate().mul(p4.y).add(c.mul(p4.z)));
+  const outNrm = safeNormalize(vec3(n3.x, c.mul(n3.y).add(s.mul(n3.z)), s.negate().mul(n3.y).add(c.mul(n3.z))), nrm);
 
   const m = material as unknown as { positionNode: THREE.Node | null };
   m.positionNode = outPos;

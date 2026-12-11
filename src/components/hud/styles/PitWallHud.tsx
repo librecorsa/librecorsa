@@ -31,6 +31,7 @@ import { onFinalLap } from "./game-style-parts";
 import { PitWallDetail } from "./PitWallPages";
 import { BOX, COLS, EDGE, GapTrend, HAIR, HEAD, LBL, NONE, NUM, NUMB, TAG, lbl, formatRpm, useLapStartBests, usePitWallFit, usePitWallWords, type PitWallFit, type PitWallWords } from "./PitWallParts";
 
+import { raceClockText } from "@/components/hud/race-clock";
 /**
  * Pit wall: the race read off tables, as a timing screen shows it. No gauges and no map.
  * Top left the lap timing box (position, lap, flag; current, last, best and optimal lap; the sectors against the best;
@@ -157,7 +158,7 @@ const LapTiming: React.FC<{ t: CarTelemetry; lapInvalid: boolean; fit: PitWallFi
               stays left to right, so 4 / 5 never turns into 5 / 4 */}
           {race ? <span dir="auto" className="self-start">{w.ofField(race.fieldSize)}</span> : null}
           <span className="uppercase">
-            {race?.totalLaps ? w.lapOf(lapNo, race.totalLaps) : !race && getActivePointToPoint() ? w.run(lapNo) : w.lap(lapNo)}
+            {raceClockText(race) ?? (race?.totalLaps ? w.lapOf(lapNo, race.totalLaps) : !race && getActivePointToPoint() ? w.run(lapNo) : w.lap(lapNo))}
           </span>
         </div>
         {flag ? (

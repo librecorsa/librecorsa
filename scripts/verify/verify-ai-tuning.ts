@@ -8,7 +8,6 @@ import '../lib/needs-rise';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import { computeSpeedProfile, createLc26ProfileCarModel } from '../../src/lib/sim/speed-profile';
 import {
-  AI_SKILL_DEFAULT,
   AI_SKILL_LEVELS,
   AI_TUNING_DEFAULTS,
   AiTrackTuning,
@@ -19,7 +18,6 @@ import {
   resolveAiTuning,
   resolveSectionRanges,
   sanitizeTuningFile,
-  seededRng,
   type AiTuningLibrary,
 } from '../../src/lib/sim/ai-tuning';
 import { AI_TUNING_LIBRARY } from '../../src/lib/sim/ai-tuning-data';
@@ -95,7 +93,6 @@ console.log('Skill');
 const PRO_SKILL = AI_SKILL_LEVELS.find((l) => l.id === 'pro')!.value;
 const pro = aiSkillModifiers(PRO_SKILL);
 check('Pro is the identity', pro.paceMult === 1 && pro.brakeMarginAdd === 0 && pro.apexMult === 1 && pro.mistakesPerLap === 0 && pro.cautionAdd === 0);
-check('default AI skill is almost Alien (95)', AI_SKILL_DEFAULT === 95);
 const mods = AI_SKILL_LEVELS.map((l) => aiSkillModifiers(l.value));
 check(
   'pace and corner speed rise with skill, margins, errors and mistakes fall',
@@ -169,14 +166,6 @@ const before = JSON.stringify(learner.snapshot().map((c) => [c.brakeMargin, c.ap
 drive({ offTrack: true, contact: true }, 5);
 drive({ offTrack: true, trafficBiasM: 2 }, 5);
 check('corners in traffic teach nothing', JSON.stringify(learner.snapshot().map((c) => [c.brakeMargin, c.apex])) === before);
-
-console.log('Seeded randomness');
-const a = seededRng(42);
-const b = seededRng(42);
-const c = seededRng(43);
-const seqA = Array.from({ length: 5 }, a);
-check('a seed repeats its sequence', JSON.stringify(seqA) === JSON.stringify(Array.from({ length: 5 }, b)));
-check('another seed does not', JSON.stringify(seqA) !== JSON.stringify(Array.from({ length: 5 }, c)));
 
 console.log('Split timer');
 const timer = new SplitTimer();

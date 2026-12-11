@@ -15,6 +15,9 @@
   "input": {
     "drivenWith": "Gefahren mit: {input, select, keyboard {Tastatur} controller {Controller} wheel {Lenkrad} other {Touchscreen}}"
   },
+  "flags": {
+    "damage": "Mit aktiviertem Autoschaden gefahren"
+  },
   "conditions": {
     "full": "Voll",
     "fullTitle": "Voller Realismus – komplettes Modell für Reifenverschleiß, thermischen Grip und Nässe",
@@ -53,7 +56,9 @@
     "filtersOn": "Filter · {count} an",
     "noAssists": "Keine Fahrhilfen",
     "fullRealism": "Voller Realismus",
+    "realismBoard": "Realismus-Bestenliste",
     "wetLaps": "Nasse Runden",
+    "damageLaps": "Schaden an",
     "fastestOnBoard": "Schnellste dieser Liste",
     "loading": "Online-Zeiten werden geladen…",
     "loadFailed": "Online-Zeiten konnten nicht geladen werden.",

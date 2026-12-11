@@ -28,8 +28,8 @@ export function PlayerNumbers() {
   }, []);
 
   // A copy of the game without an online side (a clone, a fork) has no totals to read
-  if (totals === null && !onlineUrl("/stats/totals")) return <p className="lc-hint m-0 text-[14px]">This copy of the game has no online side, so there are no numbers to show.</p>;
-  if (totals === null) return <p className="lc-hint m-0 text-[14px]">The numbers can’t be read right now. Try again in a moment.</p>;
+  if (totals === null && !onlineUrl("/stats/totals")) return <p className="lc-hint m-0 text-[14px]">Online services aren’t enabled in this build, so no stats are available.</p>;
+  if (totals === null) return <p className="lc-hint m-0 text-[14px]">Stats are temporarily unavailable. Please try again shortly.</p>;
 
   const tiles: [string, string][] = totals
     ? [
@@ -59,8 +59,8 @@ export function PlayerNumbers() {
       </dl>
       <p className="lc-hint m-0 text-[13px]">
         {totals
-          ? `Hours, laps and countries are counted since ${day(totals.since)} from anonymous daily totals; drivers are every name with a lap on the boards. Updated hourly. `
-          : "Reading the totals… "}
+          ? `Hours, laps, and countries come from anonymous daily totals since ${day(totals.since)}; drivers counts every name on the leaderboards. Updated hourly. `
+          : "Loading totals… "}
         <Link href="/stats" className={TEXT_LINK}>
           Full stats
         </Link>

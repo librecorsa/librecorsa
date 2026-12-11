@@ -12,11 +12,22 @@ the mod's texture names, `name@kn5` for a second texture of the same name). A so
 larger and, scaled down to the image's size, matches it (PSNR >= --min-psnr): a texture the porter baked or recoloured
 (multilayer ground, skins, the drifting objects' atlas) keeps its live image. Sources are encoded as the porter would
 with --max-tex (WebP, colour and alpha resized apart). Images keep their indices.
+
+For one circuit's own textures at a larger size in the model it ships (Riverside's road, barriers and ground at 2048,
+where the porter's 1024 cap left the asphalt at 15 texels a metre):
+
+    ... hires_track_textures.py <live.glb> <out.glb> --src <mod folder> --circuit <id> --max-tex 2048 --only '<regex>'
+
+`--circuit` reads the textures as the porter reads that circuit's (its models in order, a name two models give
+different textures taken as `name@model`, its `texturePatches` painted on the larger originals) and bakes its
+multilayer ground (`bakeMultilayerMasks`, the `<material>__baked.png` images) again at --max-tex. `--only` takes the
+images whose names match and leaves the others as they are.
 """
 import argparse
 import io
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -66,6 +77,33 @@ def read_glb(path):
     return j, b, bin_off
 
 
+def circuit_pool(tid, src, max_tex, wanted):
+    """A circuit's textures as port_ac_track.py reads them: its models in order (merge_kn5_assets: a name two models
+    give different textures is `name@model` in the second), `texturePatches` painted on, and the multilayer ground it
+    bakes (`<material>__baked.png`, of the images in `wanted`) baked again with `max_tex` in place of its 1024 cap.
+    name -> [(None, bytes)]"""
+    cfg = dict(port_ac_track.AC_TRACKS[tid], base_dir=src)
+    tex_pool, materials, seen = {}, [], {}
+    for kf in port_ac_track.get_kn5_list(cfg):
+        t_dict, mats, _ = port_ac_track.read_kn5_full(os.path.join(src, kf))
+        port_ac_track.merge_kn5_assets(t_dict, mats, kf, tex_pool, materials, seen)
+    port_ac_track.apply_texture_patches(cfg, tex_pool)
+    if cfg.get('bakeMultilayerMasks'):
+        cap, port_ac_track.MAX_TEX = port_ac_track.MAX_TEX, max_tex
+        cache = {}
+        try:
+            for m in materials:
+                key = f"{m['name']}__baked.png"
+                if key not in wanted or key in tex_pool:
+                    continue
+                png = port_ac_track.bake_multilayer(m, tex_pool, cache, gain=float(cfg.get('multilayerGain', 2.0)))
+                if png is not None:
+                    tex_pool[key] = png
+        finally:
+            port_ac_track.MAX_TEX = cap
+    return {name: [(None, raw)] for name, raw in tex_pool.items()}
+
+
 def psnr(a, b):
     mse = float(np.mean((a.astype(np.float32) - b.astype(np.float32)) ** 2))
     return 99.0 if mse <= 1e-9 else 10 * np.log10(255.0 ** 2 / mse)
@@ -79,24 +117,31 @@ def main():
     ap.add_argument('--max-tex', type=int, default=4096)
     ap.add_argument('--min-psnr', type=float, default=30.0, help='how closely a source must match the live image (dB)')
     ap.add_argument('--report', help='write a JSON report here')
+    ap.add_argument('--circuit', help='an AC_TRACKS id: its textures as the porter reads them, its multilayer ground baked again')
+    ap.add_argument('--only', help='a regular expression: only the images whose names match')
     args = ap.parse_args()
-
-    pool = {}
-    for root, _, files in os.walk(args.src):
-        for f in sorted(files):
-            if f.lower().endswith('.kn5'):
-                stem = os.path.splitext(f)[0].replace(' ', '_')
-                for name, raw in kn5_textures(os.path.join(root, f)).items():
-                    pool.setdefault(name, []).append((stem, raw))
-    print(f'{sum(len(v) for v in pool.values())} textures in {args.src}')
+    only = re.compile(args.only) if args.only else None
 
     j, glb, bin_off = read_glb(args.live_glb)
     images = j.get('images', [])
+    pool = {}
+    if args.circuit:
+        pool = circuit_pool(args.circuit, args.src, args.max_tex, {im.get('name', '') for im in images})
+    else:
+        for root, _, files in os.walk(args.src):
+            for f in sorted(files):
+                if f.lower().endswith('.kn5'):
+                    stem = os.path.splitext(f)[0].replace(' ', '_')
+                    for name, raw in kn5_textures(os.path.join(root, f)).items():
+                        pool.setdefault(name, []).append((stem, raw))
+    print(f'{sum(len(v) for v in pool.values())} textures in {args.src}')
     report = []
     pairs = []
     tmp = tempfile.mkdtemp(prefix='lc-hires-')
     for i, im in enumerate(images):
         name = im.get('name', '')
+        if only and not only.search(name):
+            continue
         base, _, stem = name.partition('@')
         cands = pool.get(name, [])
         if stem:

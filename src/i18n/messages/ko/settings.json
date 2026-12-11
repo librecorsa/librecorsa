@@ -328,7 +328,8 @@
     "freeLook": {
       "label": "오른쪽 스틱으로 둘러보기",
       "hint": "차량 내부 시점에서 고개를 돌립니다. 놓으면 정면을 봅니다",
-      "offStickPedals": "오른쪽 스틱이 페달로 사용 중입니다"
+      "offStickPedals": "오른쪽 스틱이 페달로 사용 중입니다",
+      "offSteerStick": "오른쪽 스틱이 조향으로 사용 중입니다"
     },
     "freeLookRange": {
       "label": "둘러보기 범위",
@@ -336,6 +337,15 @@
     },
     "freeLookInvertY": {
       "label": "상하 반전"
+    },
+    "steerStick": {
+      "label": "조향 스틱",
+      "hintRight": "오른쪽 스틱으로 조향하는 동안 둘러보기 기능은 꺼집니다",
+      "hintRightPedals": "스틱 페달이 왼쪽 스틱으로 이동했습니다. 오른쪽 스틱으로 조향하는 동안 둘러보기 기능은 꺼집니다",
+      "options": {
+        "left": "왼쪽 스틱",
+        "right": "오른쪽 스틱"
+      }
     },
     "steerDeadzone": {
       "label": "중앙 데드존"
@@ -361,7 +371,38 @@
       "off": "터치 조작이 꺼져 있습니다",
       "options": {
         "sliders": "슬라이더",
+        "wheel": "휠",
         "buttons": "버튼"
+      }
+    },
+    "touchPreset": {
+      "label": "조작 방식",
+      "options": {
+        "tiltAuto": "기울기, 자동 페달",
+        "tilt": "기울기와 페달",
+        "sliders": "슬라이더",
+        "wheel": "휠",
+        "buttons": "버튼"
+      },
+      "details": {
+        "tiltAuto": "기울여 조향합니다. 차량이 코너에 맞춰 가속과 제동을 자동으로 하며, 브레이크를 눌러 더 감속할 수 있습니다",
+        "tilt": "기울여 조향하며 브레이크와 스로틀 페달을 사용합니다",
+        "sliders": "드래그로 조향하며 브레이크와 스로틀 페달을 사용합니다",
+        "wheel": "화면의 스티어링 휠을 돌려 조향하며 브레이크와 스로틀 페달을 사용합니다",
+        "buttons": "좌우, 브레이크, 스로틀 버튼과 조향 보조를 사용합니다"
+      }
+    },
+    "touchAutoThrottle": {
+      "label": "자동 가속",
+      "hint": "차량이 스스로 가속합니다. 브레이크를 밟으면 가속이 멈춥니다"
+    },
+    "touchAutoBrake": {
+      "label": "자동 브레이크",
+      "hint": "차량이 코너에 맞춰 스스로 제동합니다. 낮음은 가볍고 늦게, 높음은 완전히 제동합니다",
+      "options": {
+        "off": "꺼짐",
+        "low": "낮음",
+        "high": "높음"
       }
     },
     "tiltSteer": {
@@ -372,6 +413,10 @@
       "hint": "풀 록에 도달하기 위해 화면을 양쪽으로 기울이는 각도",
       "off": "기울여 조향 필요"
     },
+    "tiltLinearity": {
+      "label": "기울기 곡선",
+      "hint": "값이 높을수록 설정한 기울기 범위에서 풀 록을 유지하면서도 직진 부근의 미세 조향이 정밀해집니다"
+    },
     "tiltDeadZoneDeg": {
       "label": "기울기 데드존",
       "hint": "차량이 조향을 시작하기 전까지 기울여야 하는 각도입니다. 살짝 기울여도 반응이 없으면 낮추십시오."
@@ -379,6 +424,16 @@
     "tiltInvert": {
       "label": "기울기 반전",
       "hint": "왼쪽과 오른쪽을 바꿉니다"
+    },
+    "phoneTilt": {
+      "label": "휴대폰 기울여 조향",
+      "hint": "Razer Kishi, Backbone 같은 컨트롤러에 끼운 휴대폰용: 컨트롤러를 기울여 조향합니다. 페달과 버튼은 컨트롤러에 그대로 있고 왼쪽 스틱은 더 이상 조향하지 않습니다"
+    },
+    "touchSteerSensitivity": {
+      "label": "조향 감도",
+      "hint": "값이 높을수록 슬라이더나 휠에서 엄지를 덜 움직여도 풀 록에 도달합니다",
+      "offTilt": "터치 조향을 조절하려면 기울여 조향을 끄십시오",
+      "offButtons": "슬라이더 또는 휠 방식에 적용됩니다"
     },
     "touchSize": {
       "label": "크기",
@@ -391,6 +446,10 @@
     "touchLift": {
       "label": "높이",
       "hint": "조작 버튼을 화면 위쪽으로 올림"
+    },
+    "touchOpacity": {
+      "label": "불투명도",
+      "hint": "낮출수록 조작 버튼 너머로 트랙이 더 잘 보입니다. 조작 방식은 그대로 유지됩니다"
     },
     "ffbEnabled": {
       "label": "포스 피드백"
@@ -497,7 +556,7 @@
       "hint": "제한 없음은 화면 주사율을 따릅니다. 30 fps는 모바일 발열을 줄입니다",
       "options": {
         "full": "제한 없음",
-        "fps30": "30 fps"
+        "fps": "{fps} fps"
       }
     },
     "autoQuality": {
@@ -515,6 +574,10 @@
     "driverBody": {
       "label": "드라이버 신체 표시",
       "hint": "차량 안에서 보는 시점에 적용됩니다. 외부 시점, 리플레이, 트랙사이드 TV에서는 드라이버가 항상 표시됩니다."
+    },
+    "carMirrors": {
+      "label": "미러",
+      "hint": "차량 자체 미러입니다. 끄면 일반 유리로 그려져 렌더링 패스를 절약하므로 스마트폰에서 도움이 됩니다. HUD 미러는 별도 설정이 있습니다"
     },
     "hudScale": {
       "label": "크기"
@@ -803,6 +866,16 @@
       "hint": "Chrome에서 프레임을 더 빨리 화면에 보냅니다. 티어링이 생길 수 있습니다. 다음 서킷을 불러올 때 적용됩니다.",
       "offUltra": "울트라에서는 사용할 수 없음"
     },
+    "maxVisibleCars": {
+      "label": "최대 표시 차량 수",
+      "hint": "카메라와 가장 가까운 차량만 그립니다. 나머지 차량도 계속 레이스를 진행하며 내 주변 차량은 항상 표시됩니다. 수를 줄이면 대규모 레이스에서 저사양 기기에 도움이 됩니다.",
+      "options": {
+        "autoAll": "자동 (전체)",
+        "autoCount": "자동 ({count})",
+        "all": "전체",
+        "count": "{count}대"
+      }
+    },
     "gamepadEvents": {
       "label": "컨트롤러 입력 이벤트",
       "hint": "Chrome에 입력 이벤트가 있으면(플래그나 체험판) 그것으로 컨트롤러를 읽습니다. 값은 같고 때로 더 최신입니다."
@@ -952,6 +1025,135 @@
         "label": "피트 레인 패널",
         "hint": "피트 레인에서만 표시됩니다."
       }
+    },
+    "tinyPedal": {
+      "list": {
+        "label": "레이스 목록",
+        "hint": "트랙 주변 차량(상대 거리), 레이스 순위(순위표), 둘 다 위아래로 표시하거나 모두 끕니다.",
+        "options": {
+          "relative": "상대 거리",
+          "standings": "순위표",
+          "both": "둘 다",
+          "off": "꺼짐"
+        }
+      },
+      "radarSize": {
+        "label": "레이더 크기",
+        "hint": "화면 중앙에 표시되는 TinyPedal 동심원 근접 레이더의 지름입니다.",
+        "options": {
+          "small": "작게",
+          "medium": "보통",
+          "large": "크게"
+        }
+      },
+      "session": {
+        "label": "세션 바",
+        "hint": "세션 모드, 시계, 랩 수, 순위 및 트랙 리밋 경고 횟수."
+      },
+      "timing": {
+        "label": "연습 타이밍 및 섹터",
+        "hint": "세션, 베스트, 이전 및 현재 랩 타임, 섹터 구간 기록 및 랩 이력."
+      },
+      "deltabest": {
+        "label": "베스트 델타 바",
+        "hint": "실시간 델타 바와 예상 랩 타임."
+      },
+      "flag": {
+        "label": "깃발 바",
+        "hint": "피트 리미터, 깃발, VSC, 연료 부족 및 완주 알림."
+      },
+      "gear": {
+        "label": "기어, 속도 및 RPM 바",
+        "hint": "기어, 속도, 변속 경고, RPM 및 배터리 바."
+      },
+      "rpmLed": {
+        "label": "RPM 시프트 LED",
+        "hint": "기어 및 페달 위의 시프트 라이트 바."
+      },
+      "trailing": {
+        "label": "실시간 텔레메트리 그래프",
+        "hint": "페달, FFB, 휠 잠김 및 슬립의 실시간 5초 궤적."
+      },
+      "pedal": {
+        "label": "페달 및 FFB 바",
+        "hint": "원본 및 필터링 수치가 함께 표시되는 FFB, 클러치, 브레이크, 스로틀 바."
+      },
+      "steeringWheel": {
+        "label": "스티어링 휠",
+        "hint": "페달 옆에서 회전하는 스티어링 휠."
+      },
+      "onboard": {
+        "label": "차량 전자 장비",
+        "hint": "TC, ABS, 브레이크 바이어스, 마이그레이션, 엔진 맵, ERS 및 액티브 에어로."
+      },
+      "fuel": {
+        "label": "연료 계산기",
+        "hint": "잔여 연료, 랩당 소모량, 예상 주행 가능 랩 및 피트 여유량."
+      },
+      "tyreTemp": {
+        "label": "타이어 온도 (I/M/O)",
+        "hint": "내측, 중앙, 외측 타이어 온도 및 컴파운드."
+      },
+      "tyreWear": {
+        "label": "타이어 마모",
+        "hint": "각 바퀴의 잔여 타이어 트레드."
+      },
+      "brakeTemp": {
+        "label": "브레이크 온도",
+        "hint": "각 바퀴의 브레이크 디스크 온도."
+      },
+      "trackMap": {
+        "label": "트랙 맵",
+        "hint": "출발선, 내 차량, 선두 차량 및 주회 지연 차량이 표시되는 서킷 지도."
+      },
+      "weather": {
+        "label": "날씨 바",
+        "hint": "기온 및 노면 온도, 강수, 노면 습도, 시계 및 헤드라이트."
+      },
+      "radar": {
+        "label": "근접 레이더",
+        "hint": "주변 차량 및 병주 겹침 경고."
+      },
+      "damage": {
+        "label": "차량 손상 도식",
+        "hint": "차체, 서스펜션 및 펑크 상태(손상 시 표시)."
+      },
+      "frictionCircle": {
+        "label": "마찰원 및 G-포스",
+        "hint": "최대 그립과 실시간 횡·종방향 G가 표시되는 G-포스 그래프."
+      },
+      "tyrePressure": {
+        "label": "타이어 공기압",
+        "hint": "실시간 타이어 공기압 및 목표치와의 편차."
+      },
+      "brakePressure": {
+        "label": "브레이크 압력",
+        "hint": "ABS 해제가 반영된 각 바퀴별 브레이크 압력."
+      },
+      "electricMotor": {
+        "label": "전기 모터 및 배터리",
+        "hint": "배터리 잔량, 모터 방출 및 회생, 총 출력 및 ERS 모드."
+      },
+      "steeringMeter": {
+        "label": "조향각 미터",
+        "hint": "전륜 각도(도)가 표시되는 조향 바."
+      },
+      "wheelTelemetry": {
+        "label": "휠 하중 및 슬립",
+        "hint": "각 바퀴의 수직 하중 비율 및 슬립각."
+      },
+      "suspension": {
+        "label": "차고 및 레이크",
+        "hint": "밀리미터 단위 차고와 공력 레이크."
+      },
+      "pitEstimate": {
+        "label": "피트 스톱 예상",
+        "hint": "피트 인 호출, 예상 피트 스톱 시간 및 다음 타이어 컴파운드."
+      },
+      "navigation": {
+        "label": "코너 안내",
+        "hint": "현재 섹터, 코너 번호 및 이름, 노면 경사도."
+      }
     }
   },
   "driving": {
@@ -990,6 +1192,10 @@
       "edit": "이동 및 크기 조절",
       "editHint": "실제 화면에서 페달, 조향, 주행 버튼을 원하는 위치로 드래그합니다.",
       "editButton": "레이아웃 편집"
+    },
+    "drivingHelp": {
+      "title": "주행 보조",
+      "resetWhat": "주행 보조"
     }
   },
   "display": {
@@ -1025,8 +1231,8 @@
     },
     "hud": {
       "title": "HUD 표시 항목",
-      "gtLikeTitle": "GT-Like 레이아웃",
-      "gtLikeDescription": "GT-Like 레이아웃에 표시할 항목입니다. 끈 항목은 표시되지 않습니다."
+      "gtLikeTitle": "GT 스타일 레이아웃",
+      "gtLikeDescription": "GT 스타일 레이아웃에 표시할 항목입니다. 끈 항목은 표시되지 않습니다."
     },
     "camera": {
       "title": "카메라",
@@ -1070,6 +1276,12 @@
     },
     "gtSim": {
       "title": "ACC 스타일 요소"
+    },
+    "tinyPedal": {
+      "title": "TinyPedal 위젯",
+      "description": "각 핵심 TinyPedal 바를 개별적으로 켜고 끄거나, 레이스 목록과 레이더 표시 방식을 선택합니다.",
+      "extraTitle": "TinyPedal · 텔레메트리 및 섀시",
+      "extraDescription": "G-포스, 타이어 공기압, 휠 하중, 서스펜션, 하이브리드 출력, 피트 스톱용 선택형 엔지니어링 위젯입니다."
     }
   },
   "audio": {
@@ -1162,7 +1374,35 @@
       "saveAll": "모두 저장",
       "loadAllTitle": "이 저장 파일을 불러오시겠습니까?",
       "loadAllConfirm": "불러오고 다시 시작",
-      "loadAllBody": "여기의 설정, 셋업, 리버리, 커리어, 레이스 기록을 파일의 내용과 드라이버 키로 바꾼 뒤 게임을 다시 시작합니다. 랩과 고스트는 유지됩니다."
+      "loadAllBody": "여기의 설정, 셋업, 리버리, 커리어, 레이스 기록을 파일의 내용과 드라이버 키로 바꾼 뒤 게임을 다시 시작합니다. 랩과 고스트는 유지됩니다.",
+      "dataFolder": "데이터 폴더",
+      "dataFolderLabel": "LibreCorsa 데이터 저장 위치",
+      "dataFolderHint": "{dir} ({size}). 저장 데이터, 설정 및 다운로드한 서킷과 차량이 이곳에 보관됩니다.",
+      "dataFolderOpen": "열기",
+      "dataFolderChange": "변경",
+      "dataFolderFixed": "{dir}. LibreCorsa 실행 시 --data 옵션으로 지정되었으므로 그곳에서 변경하십시오.",
+      "dataFolderLastError": "이전 변경 사항이 적용되지 않았습니다: {error}",
+      "dataFolderFailed": "실행하지 못했습니다: {error}",
+      "dataFolderRestarting": "LibreCorsa가 지금 게임을 닫고 폴더를 변경한 뒤 다시 엽니다. 데이터가 많으면 몇 분 정도 걸릴 수 있습니다.",
+      "dataFolderProfileHint": "브라우저가 게임 저장 데이터를 자체 폴더({dir})에 보관합니다. 이 데이터는 데이터 폴더와 함께 이동하지 않습니다.",
+      "dataFolderPath": "폴더",
+      "dataFolderPathHint": "D:\\Games와 같이 폴더의 전체 경로를 입력하십시오. 그 안에 LibreCorsa 폴더가 생성됩니다.",
+      "dataFolderCheck": "확인",
+      "dataFolderNew": "새 데이터 폴더",
+      "dataFolderMoveHint": "이동 시 {size}를 새 위치로 복사한 뒤 {dir}에서 삭제합니다. 변환기 도구는 다음에 변환할 때 다시 다운로드됩니다.",
+      "dataFolderMove": "내 데이터 이동",
+      "dataFolderFresh": "여기서 새로 시작",
+      "dataFolderUseThere": "해당 위치의 데이터 사용",
+      "dataFolderCancel": "취소",
+      "dataProblemNotAbsolute": "D:\\Games와 같이 폴더의 전체 경로를 입력하십시오.",
+      "dataProblemSame": "데이터가 이미 이 폴더에 있습니다.",
+      "dataProblemNested": "현재 데이터가 있는 폴더({dir}) 바깥의 폴더를 선택하십시오.",
+      "dataProblemLauncher": "LibreCorsa 또는 시스템이 자체 용도로 사용하는 폴더입니다. 다른 폴더를 선택하십시오.",
+      "dataProblemNotFolder": "같은 이름의 파일이 있습니다. 다른 폴더를 선택하십시오.",
+      "dataProblemNotWritable": "그 폴더에는 기록할 수 없습니다. 다른 폴더를 선택하거나 권한을 확인해 주십시오.",
+      "dataProblemHasData": "해당 폴더에는 이미 LibreCorsa 데이터가 있습니다. 그대로 사용하거나, 내 데이터를 옮길 빈 폴더를 선택하십시오.",
+      "dataProblemNotEmpty": "해당 폴더에 파일이 들어 있습니다. 데이터를 이동하려면 비어 있거나 새로 만든 폴더여야 하지만, 여기서 새로 시작할 수는 있습니다.",
+      "dataProblemNoSpace": "해당 드라이브의 남은 공간은 {free}이며, 내 데이터 크기는 {need}입니다."
     }
   },
   "hudPicker": {

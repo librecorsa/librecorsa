@@ -106,10 +106,10 @@ for (const [name, cfg] of cars) {
       `${s.padEnd(8)} | ${b1.dist.toFixed(1).padStart(6)} / ${b1.g.toFixed(2)}  | ${b2.dist.toFixed(1).padStart(6)} / ${b2.g.toFixed(2)}  | ${c1.toFixed(2).padStart(10)} | ${c2.toFixed(2).padStart(10)} | ${l.toFixed(2).padStart(8)}`
     );
   }
-  check(`${name}: on paved run-off it stops within 15 % of the road's distance from 100 and 200 km/h`,
+  check(`${name}: on paved run-off it stops within 15 % of the road's distance from 100 km/h and 20 % from 200`,
     r.runoff.b1.dist < r.road.b1.dist * 1.15 && r.runoff.b2.dist < r.road.b2.dist * 1.2, `${f(r.runoff.b1.dist, 1)} vs ${f(r.road.b1.dist, 1)} m, ${f(r.runoff.b2.dist, 1)} vs ${f(r.road.b2.dist, 1)} m`);
   check(`${name}: and corners at over 85 % of the road's lateral g`, r.runoff.l > 0.85 * r.road.l, `${f(r.runoff.l)} vs ${f(r.road.l)} g`);
-  check(`${name}: gravel and grass corner at under 60 % of the road's`, r.gravel.l < 0.6 * r.road.l && r.grass.l < 0.65 * r.road.l, `${f(r.gravel.l)} / ${f(r.grass.l)} g`);
+  check(`${name}: gravel corners at under 60 % of the road's, grass under 65 %`, r.gravel.l < 0.6 * r.road.l && r.grass.l < 0.65 * r.road.l, `${f(r.gravel.l)} / ${f(r.grass.l)} g`);
   check(`${name}: coasting into gravel at 100 km/h slows at 0.4-0.7 g`, r.gravel.c1 > 0.4 && r.gravel.c1 < 0.7, `${f(r.gravel.c1)} g`);
   check(`${name}: at 200 km/h it skims, about 0.6 g at most with the air's drag`, r.gravel.c2 > 0.3 && r.gravel.c2 < 0.75, `${f(r.gravel.c2)} g`);
   check(`${name}: braking hard in gravel stops at up to about 0.9 g from 100 km/h`, r.gravel.b1.g > 0.5 && r.gravel.b1.g < 1.0, `${f(r.gravel.b1.g)} g, ${f(r.gravel.b1.dist, 1)} m`);

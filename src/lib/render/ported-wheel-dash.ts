@@ -9,6 +9,7 @@ import {
   type LiveWheelScreen,
 } from "./gt3-dash-display";
 import { LazyDashScreen } from "./simhub-dash/lazy-screen";
+import { cabinBacklight } from "./cabin-backlight";
 
 /** One shift light: its node under `STEER`, the rpm it comes on at and its colour (0..1 RGB) */
 interface RevLed {
@@ -37,7 +38,7 @@ function nodeByGlbName(root: THREE.Object3D, name: string): THREE.Object3D | und
   return found ?? root.getObjectByName(name);
 }
 
-/** How bright a lit LED glows over its bulb texture */
+/** How bright a lit LED glows over its bulb texture in daylight (dimmed at night with the cabin's screens) */
 const LED_INTENSITY = 2.4;
 
 /**
@@ -179,7 +180,8 @@ export class PortedWheelDash {
     this.bodyDash?.update(t, nowMs, extra);
     const rpm = Number.isFinite(t.rpm) ? t.rpm : 0;
     const blinkOff = rpm >= this.blinkRpm && Math.floor((nowMs / 1000) * this.blinkHz * 2) % 2 === 1;
-    for (const { led, mat } of this.leds) mat.emissiveIntensity = rpm >= led.rpm && !blinkOff ? LED_INTENSITY : 0;
+    const glow = LED_INTENSITY * cabinBacklight();
+    for (const { led, mat } of this.leds) mat.emissiveIntensity = rpm >= led.rpm && !blinkOff ? glow : 0;
   }
 
   dispose(): void {

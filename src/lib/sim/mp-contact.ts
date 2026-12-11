@@ -8,7 +8,7 @@
  *  - Pitlane driving (local or remote car on `pitlane` surface)
  *  - Paused / in-menu / AFK stationary cars
  *  - Heavy lag / packet loss / desync (`stale`, `desync`, or `!contactReady`)
- *  - Race grid hold, post-finish cooldown, optional `ghost_lap1`, and open-race `protected` launch / `ContactGuard`
+ *  - Race grid hold, post-finish cooldown, the opening lap (`ghost_lap1`, and open-race `protected`, then `ContactGuard`)
  *
  * No three.js and no DOM: imported by `drive-session.ts`, `race-session.ts`, `multiplayer-sync.ts`, and headless tests.
  */
@@ -16,8 +16,22 @@ import type { CollisionMode } from "@/lib/net/wire";
 
 /** Local spawn / reset / teleport protection duration (ms) */
 export const MP_SPAWN_GHOST_MS = 3000;
-/** Brief launch spawn-protection window after lights out in open (`protected`) races (s) */
-export const MP_PROTECTED_LAUNCH_GHOST_S = 3.0;
+/**
+ * The opening lap's ghost (`ghost_lap1`, and an open race's `protected`) ends at the line, or this far into a lap
+ * longer than it (m): a whole ghosted lap of Le Mans would be half of its two-lap race
+ */
+export const OPENING_LAP_GHOST_MAX_M = 6000;
+
+/** The collision rules that ghost the opening lap: a room's `ghost_lap1` and an open race's `protected` */
+export const ghostsOpeningLap = (mode: CollisionMode): boolean => mode === "ghost_lap1" || mode === "protected";
+
+/**
+ * A car at race distance `distM` (negative on the grid, 0 at the line) on a lap of `lapLengthM` is still in the
+ * opening lap's ghost: short of the line that starts its second lap, or of OPENING_LAP_GHOST_MAX_M on a longer lap.
+ * Every client works it out from the distances the cars send (wire.ts `race.dist`), so all of them agree
+ */
+export const inOpeningLapGhost = (distM: number, lapLengthM: number): boolean => distM < Math.min(lapLengthM, OPENING_LAP_GHOST_MAX_M);
+
 /** Stationary with no driver input for this long -> AFK ghost (s) */
 export const MP_AFK_GHOST_S = 8.0;
 /** Speed below which a car with no inputs counts toward AFK ghosting (m/s, ~5.4 km/h) */

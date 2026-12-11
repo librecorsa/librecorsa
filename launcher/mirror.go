@@ -11,8 +11,6 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -130,12 +128,6 @@ func resolveSite(value string, given, clone bool) (string, error) {
 		value = defaultSite
 	}
 	return parseSite(value)
-}
-
-// defaultSiteCacheDir is where the site's files are kept: beside the browser profile and the converter's tools
-func defaultSiteCacheDir() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(profileRoot(runtime.GOOS, home), "LibreCorsa", "site")
 }
 
 func (m *mirror) wasChecked(name string) bool {

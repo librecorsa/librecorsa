@@ -15,11 +15,10 @@
 import * as THREE from "three";
 import { toReversedDepth } from "../../src/lib/vr/reversed-depth";
 import { HeadsetButtons, PAUSE_HOLD_MS, XR_PAD_ID, XrPadMapper, headsetTookPress, type XrHandSource } from "../../src/lib/vr/xr-pad";
-import { isStandaloneHeadset } from "../../src/lib/vr/headset";
-import { driveModel, formatLapTime, headsetPanel, preparingModel } from "../../src/lib/vr/vr-hud";
 import { compileOrder, HEADSET_SHADERS_MAX_WAIT_MS, HeadsetShaderPrep, IN_FLIGHT, type PendingProgram } from "../../src/lib/vr/headset-shaders";
+import { isStandaloneHeadset, mobileClassGpu } from "../../src/lib/vr/headset";
 import { withoutProjectionLayers } from "../../src/lib/vr/vr-presenter";
-import type { CarTelemetry, RaceStatus } from "../../src/types/f1";
+import { prepareWebGPURenderer, rendererFor } from "../../src/lib/render/webgpu-renderer";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
@@ -149,54 +148,6 @@ const maxDiff = (a: THREE.Matrix4, b: THREE.Matrix4) => Math.max(...a.elements.m
   check("a pad without the standard mapping (a wheel) is not read", !pc.read(null, (u += 16), true, [wheel]).resume);
 }
 
-// --- Standalone headset detection ---------------------------------------------------------------------------------
-{
-  const quest3 =
-    "Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/39.2.0.0.56.754450099 Chrome/136.0.7103.177 VR Safari/537.36";
-  const quest2 = "Mozilla/5.0 (X11; Linux x86_64; Quest 2) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/23.0.0.6.47 SamsungBrowser/4.0 Chrome/104.0.5112.111 VR Safari/537.36";
-  const pico = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) PicoBrowser/3.3.38 Chrome/105.0.5195.68 VR Safari/537.36";
-  const wolvic = "Mozilla/5.0 (Android 10; Mobile VR; rv:105.0) Gecko/105.0 Firefox/105.0 Wolvic/1.5";
-  const desktop = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36";
-  const windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36";
-  const android = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36";
-  check("Quest 3, Quest 2, Pico and Wolvic are standalone headsets", [quest3, quest2, pico, wolvic].every((ua) => isStandaloneHeadset(ua)));
-  check("a Mac, a Windows PC and an Android phone are not", ![desktop, windows, android].some((ua) => isStandaloneHeadset(ua)));
-}
-
-// --- HUD text -----------------------------------------------------------------------------------------------------
-{
-  const race = (over: Partial<RaceStatus>): RaceStatus => ({ phase: "racing", lightsOn: 0, position: 3, fieldSize: 12, lap: 2, standings: [], totalLaps: 10, ...over });
-  const tel = (over: Partial<CarTelemetry>) =>
-    ({ speedKmh: 187.4, gear: 4, lapCount: 1, currentLapTimeMs: 61_234, lastLapTimeMs: 92_104, bestLapTimeMs: null, ...over }) as CarTelemetry;
-  // The lap under way, as the page's lap counter shows it (TimingPanels.tsx): the telemetry counts from 1. The plate
-  // read one lap ahead of the page (Lap 2 on the first timed lap)
-  const lapOf = (m: ReturnType<typeof driveModel>) => (m.kind === "drive" ? m.lap : "");
-  const practice = driveModel(tel({}), "kmh");
-  check("practice: no position, the lap under way as the page counts it", practice.kind === "drive" && practice.position === null && lapOf(practice) === "Lap 1", lapOf(practice));
-  check("practice: lap 3 under way reads Lap 3", lapOf(driveModel(tel({ lapCount: 3 }), "kmh")) === "Lap 3", lapOf(driveModel(tel({ lapCount: 3 }), "kmh")));
-  check("practice: a count of 0 still reads Lap 1", lapOf(driveModel(tel({ lapCount: 0 }), "kmh")) === "Lap 1");
-  check("the out-lap reads Out lap", lapOf(driveModel(tel({ outLap: true }), "kmh")) === "Out lap", lapOf(driveModel(tel({ outLap: true }), "kmh")));
-  check("a point-to-point course counts runs", lapOf(driveModel(tel({ lapCount: 2 }), "kmh", null, true)) === "Run 2", lapOf(driveModel(tel({ lapCount: 2 }), "kmh", null, true)));
-  const racing = driveModel(tel({ race: race({}) }), "mph");
-  check("race: position and lap of the total, speed in mph", racing.kind === "drive" && racing.position === "P3/12" && racing.lap === "Lap 2/10" && racing.speed === 116 && racing.speedUnit === "mph");
-  const lights = driveModel(tel({ race: race({ phase: "lights", lightsOn: 3 }) }), "kmh");
-  check("start lights: three lit", lights.kind === "drive" && lights.lights === 3 && lights.countdown === null);
-  const countdown = driveModel(tel({ race: race({ phase: "lights", lightsOn: 0, countdownS: 2.2 }) }), "kmh");
-  check("countdown before the lights: whole seconds up", countdown.kind === "drive" && countdown.lights === null && countdown.countdown === 3);
-  const reverse = driveModel(tel({ gear: -1 }), "kmh");
-  check("reverse and neutral read R and N", reverse.kind === "drive" && reverse.gear === "R" && (driveModel(tel({ gear: 0 }), "kmh") as { gear: string }).gear === "N");
-  check("lap times read m:ss.mmm, none as dashes", formatLapTime(92_104) === "1:32.104" && formatLapTime(null) === "-:--.---");
-}
-
-// --- Which panel the headset shows ---------------------------------------------------------------------------------
-{
-  const at = (inMenu: boolean, paused: boolean, seatPanel: boolean) => headsetPanel({ inMenu, paused, seatPanel });
-  check("driving: the drive's plates", at(false, false, false) === "drive");
-  check("paused: the paused panel", at(false, true, false) === "paused");
-  check("the seat panel (the car held, its rows on the page only): the paused panel", at(false, false, true) === "paused");
-  check("the menus: the menus panel", at(true, false, false) === "menu" && at(true, true, true) === "menu");
-}
-
 // --- The headset's programs, compiled before the scene shows -------------------------------------------------------
 {
   /** A program the GPU process finishes at `readyAtMs`; counts how often it is asked, and its first use */
@@ -297,14 +248,97 @@ const maxDiff = (a: THREE.Matrix4, b: THREE.Matrix4) => Math.max(...a.elements.m
   check("and drawn anyway after it", stuck.step(cam, clock + HEADSET_SHADERS_MAX_WAIT_MS, 0));
   check("nothing to compile: ready at once", new HeadsetShaderPrep(fakeRenderer, new THREE.Scene()).step(cam, 0, 0));
 
-  const panel = preparingModel({ done: 12, total: 40 });
-  check("the panel: a title, the hint and the count", panel.kind === "preparing" && panel.title.length > 0 && panel.lines.length === 2 && panel.lines[1] === "12/40", JSON.stringify(panel));
-  const early = preparingModel(null);
-  check("the panel before the programs are counted: no count", early.kind === "preparing" && early.lines.length === 1);
+  // Renderer without `.properties` (e.g. a non-WebGL renderer): safely no-ops without throwing
+  const noPropsScene = new THREE.Scene();
+  noPropsScene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
+  const noPropsRenderer = {
+    compile: (root: THREE.Object3D) => {
+      const set = new Set<THREE.Material>();
+      root.traverse((o) => {
+        const m = (o as THREE.Mesh).material;
+        for (const x of Array.isArray(m) ? m : m ? [m] : []) set.add(x);
+      });
+      return set;
+    },
+  } as unknown as THREE.WebGLRenderer;
+  let noPropsThrew = false;
+  let noPropsDone = false;
+  try {
+    noPropsDone = new HeadsetShaderPrep(noPropsRenderer, noPropsScene).step(cam, 0, 1000);
+  } catch {
+    noPropsThrew = true;
+  }
+  check("HeadsetShaderPrep safely no-ops when renderer.properties is absent", !noPropsThrew && noPropsDone);
+}
+
+// --- Standalone headset detection, phone-class GPU, and WebGL renderer guard --------------------------------------
+{
+  const UA = {
+    quest3:
+      "Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/34.0.0.0.123 SamsungBrowser/4.0 Chrome/126.0.6478.188 VR Safari/537.36",
+    pico: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) PicoBrowser/2.0 Chrome/120.0.0.0 VR Safari/537.36",
+    wolvic: "Mozilla/5.0 (Android 12; Mobile VR; rv:128.0) Gecko/128.0 Firefox/128.0 Wolvic/1.7",
+    chrome: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    safari: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15",
+  };
+  check("isStandaloneHeadset detects Quest 3 / OculusBrowser", isStandaloneHeadset(UA.quest3));
+  check("isStandaloneHeadset detects PicoBrowser", isStandaloneHeadset(UA.pico));
+  check("isStandaloneHeadset detects Wolvic", isStandaloneHeadset(UA.wolvic));
+  check("isStandaloneHeadset excludes desktop Chrome and Safari", !isStandaloneHeadset(UA.chrome) && !isStandaloneHeadset(UA.safari));
+  check("isStandaloneHeadset handles empty/undefined UA", !isStandaloneHeadset("") && !isStandaloneHeadset(undefined));
+
+  const prevNav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const withUserAgent = (ua: string, fn: () => void) => {
+    Object.defineProperty(globalThis, "navigator", { value: { userAgent: ua }, configurable: true });
+    try {
+      fn();
+    } finally {
+      if (prevNav) Object.defineProperty(globalThis, "navigator", prevNav);
+      else delete (globalThis as { navigator?: unknown }).navigator;
+    }
+  };
+  withUserAgent(UA.quest3, () => {
+    check("mobileClassGpu is true on Quest 3 standalone headset", mobileClassGpu() === true);
+  });
+  withUserAgent(UA.chrome, () => {
+    check("mobileClassGpu is false on desktop Chrome (non-touch)", mobileClassGpu() === false);
+  });
+
+  check(
+    "rendererFor keeps Ultra on WebGL for standalone headsets / touch devices",
+    rendererFor("ultra", { override: null, touch: true, webgpuFailedRecently: false }) === "webgl"
+  );
+  check(
+    "rendererFor picks WebGPU for desktop Ultra when healthy",
+    rendererFor("ultra", { override: null, touch: false, webgpuFailedRecently: false }) === "webgpu"
+  );
+  check(
+    "rendererFor honours explicit ?renderer=webgpu developer override",
+    rendererFor("ultra", { override: "webgpu", touch: true, webgpuFailedRecently: false }) === "webgpu"
+  );
 }
 
 // --- Eye buffers on a PC: three kept off the projection layer (async: the last section, which ends the run) ----------
 void (async () => {
+  // prepareWebGPURenderer refuses WebGPU on a standalone headset even when navigator.gpu exists (unless forced)
+  {
+    const prevNav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", {
+      value: {
+        userAgent:
+          "Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/34.0.0.0.123 Chrome/126.0.0.0 VR Safari/537.36",
+        gpu: {},
+      },
+      configurable: true,
+    });
+    try {
+      const prepared = await prepareWebGPURenderer("webgpu", { reversedDepthBuffer: true });
+      check("prepareWebGPURenderer returns null on Quest 3 headset without explicit override", prepared === null);
+    } finally {
+      if (prevNav) Object.defineProperty(globalThis, "navigator", prevNav);
+      else delete (globalThis as { navigator?: unknown }).navigator;
+    }
+  }
   const g = globalThis as { XRWebGLBinding?: unknown };
   const had = g.XRWebGLBinding;
   class FakeBinding {

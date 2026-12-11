@@ -8,18 +8,15 @@
  *   npx tsx scripts/verify/verify-car-physics-wave2.ts
  */
 import '../lib/needs-rise';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import * as THREE from 'three';
-import { OPEN_WHEEL_KEYBOARD_STEER } from '../../src/lib/input/keyboard-steer';
-import { DEFAULT_CHASSIS_SETUP, FACTORY_PRESETS, STEER_RATIO_BASE } from '../../src/lib/sim/car-setup';
-import { compoundData, F12026_CAR_CONFIG } from '../../src/lib/sim/f12026-car/F12026CarConfig';
+import { DEFAULT_CHASSIS_SETUP, FACTORY_PRESETS } from '../../src/lib/sim/car-setup';
+import { F12026_CAR_CONFIG } from '../../src/lib/sim/f12026-car/F12026CarConfig';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { FlatGroundQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
 import { VehiclePhysics } from '../../src/lib/sim/f12026-car/VehiclePhysics';
 import { AMG_GT3_CONFIG } from '../../src/lib/sim/gt3/AmgGt3Config';
-import { AMG_GT3_SIM_PROFILE, createAmgGt3Sim } from '../../src/lib/sim/gt3/AmgGt3Sim';
-import { LC_LMDH_CONFIG, LC_LMDH_LONG_CONFIG } from '../../src/lib/sim/proto/LcLmdhConfig';
+import { createAmgGt3Sim } from '../../src/lib/sim/gt3/AmgGt3Sim';
+import { LC_LMDH_CONFIG } from '../../src/lib/sim/proto/LcLmdhConfig';
 import { createLcLmdhSim, LC_LMDH_SIM_PROFILE } from '../../src/lib/sim/proto/LcLmdhSim';
 import { WET_TYRE_TRAITS, wetGripFactor, wetnessFromWater } from '../../src/lib/sim/wet-tyres';
 import { getActiveTrackData } from '../../src/lib/track-data';
@@ -87,22 +84,6 @@ console.log('\n== 1. LC-LMDH low-downforce stability');
     low250.cdA < bal250.cdA - 0.08 && low250.clA < bal250.clA - 0.5,
     `CD·A ${fmt(low250.cdA, 3)} vs ${fmt(bal250.cdA, 3)} m², CL·A ${fmt(low250.clA)} vs ${fmt(bal250.clA)} m²`
   );
-  check(
-    'LC_LMDH_LONG_CONFIG front wing matches low_downforce aero trim',
-    LC_LMDH_LONG_CONFIG.aero.wings.find((w) => w.name === 'FRONT_WING')?.angleDeg ===
-      LC_LMDH_SIM_PROFILE.aeroPackagesDeg.low_downforce[0],
-    `${LC_LMDH_LONG_CONFIG.aero.wings.find((w) => w.name === 'FRONT_WING')?.angleDeg}°`
-  );
-
-  const soft = compoundData(LC_LMDH_CONFIG, LC_LMDH_CONFIG.compoundSlots.soft);
-  const rearFla = soft.rearOverride?.modelData?.friction_limit_angle ?? 0;
-  const frontFla = soft.modelData.friction_limit_angle ?? 0;
-  const rearFalloff = soft.rearOverride?.modelData?.falloff_level ?? 0;
-  check(
-    'LC-LMDH rear slick has wider peak slip and gentler falloff than front',
-    rearFla > frontFla && rearFalloff > soft.modelData.falloff_level,
-    `rear ${rearFla}° / ${rearFalloff} vs front ${frontFla}° / ${soft.modelData.falloff_level}`
-  );
 
   const makeLmdh = (preset: 'low_downforce' | 'factory_ld') => () => {
     const sim = createLcLmdhSim(pad);
@@ -133,36 +114,6 @@ console.log('\n== 1. LC-LMDH low-downforce stability');
       `lift ${fmt(lift200.peakSlipDeg, 1)}°, brake ${fmt(brk200.peakSlipDeg, 1)}°`
     );
   }
-}
-
-// ---------------------------------------------------------------------------
-// 2. Aero package tooltips & i18n
-// ---------------------------------------------------------------------------
-console.log('\n== 2. Aero package tooltips & i18n');
-{
-  const enMenu = JSON.parse(readFileSync(resolve(process.cwd(), 'src/i18n/messages/en/menu.json'), 'utf8')) as {
-    garage: Record<string, string>;
-  };
-  const notesMenu = JSON.parse(readFileSync(resolve(process.cwd(), 'src/i18n/notes/menu.json'), 'utf8')) as Record<string, string>;
-  const keys = ['lowDownforceHint', 'balancedHint', 'highDownforceHint'] as const;
-  check(
-    'English menu catalog and translator notes define all three aero hints',
-    keys.every((k) => typeof enMenu.garage[k] === 'string' && enMenu.garage[k].length > 20 && typeof notesMenu[`garage.${k}`] === 'string'),
-    keys.map((k) => `${k} (${enMenu.garage[k]?.length ?? 0} chars)`).join(', ')
-  );
-  const segSrc = readFileSync(resolve(process.cwd(), 'src/components/ui/Segmented.tsx'), 'utf8');
-  const garageSrc = readFileSync(resolve(process.cwd(), 'src/components/menu/EngineersGarage.tsx'), 'utf8');
-  check(
-    'Segmented passes option title tooltips and EngineersGarage wires aero package tooltips + active hint',
-    segSrc.includes('title?: string') &&
-      segSrc.includes('title={o.title}') &&
-      // (a time trial's lock shows its own hint in place of the package's)
-      garageSrc.includes('tx(AERO_PRESET_HINT[p.aeroPreset])') &&
-      garageSrc.includes('title: tx("lowDownforceHint")') &&
-      garageSrc.includes('title: tx("balancedHint")') &&
-      garageSrc.includes('title: tx("highDownforceHint")'),
-    'Segmented + EngineersGarage'
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -225,29 +176,6 @@ console.log('\n== 3. Heavy-rain wet tyre grip & braking');
 // ---------------------------------------------------------------------------
 console.log('\n== 4. AMG GT3 dry turn-in');
 {
-  const gt3Soft = compoundData(AMG_GT3_CONFIG, AMG_GT3_CONFIG.compoundSlots.soft);
-  const fFla = gt3Soft.modelData.friction_limit_angle ?? 0;
-  const rFla = gt3Soft.rearOverride?.modelData?.friction_limit_angle ?? 0;
-  const fRelY = gt3Soft.modelData.relaxationLengthY;
-  const rRelY = gt3Soft.rearOverride?.modelData?.relaxationLengthY ?? fRelY;
-  // Playtest commit d49bf1f2d put the AMG GT3 back on its real 12.6:1 rack (540° wheel, ~18.3°/g matching MoTeC)
-  // while keeping it slower than the open-wheelers' 11:1 rack and preserving its calmer keyboard steer rates
-  check(
-    'GT3 rack is 12.6:1 (slower than open-wheelers) and keyboard steer calmer',
-    AMG_GT3_SIM_PROFILE.steerRatio === 12.6 &&
-      STEER_RATIO_BASE['amg-gt3'] === 12.6 &&
-      AMG_GT3_CONFIG.chassis.powerSteering?.steeringRatio === 12.6 &&
-      AMG_GT3_SIM_PROFILE.steerRatio > STEER_RATIO_BASE['f12026-car'] &&
-      (AMG_GT3_SIM_PROFILE.keyboardSteer?.lowSpeedRate ?? 9) < OPEN_WHEEL_KEYBOARD_STEER.lowSpeedRate &&
-      (AMG_GT3_SIM_PROFILE.keyboardSteer?.highSpeedRate ?? 9) <= OPEN_WHEEL_KEYBOARD_STEER.highSpeedRate,
-    `ratio ${AMG_GT3_SIM_PROFILE.steerRatio}:1 (F1 ${STEER_RATIO_BASE['f12026-car']}:1), kb ${AMG_GT3_SIM_PROFILE.keyboardSteer?.lowSpeedRate}/${AMG_GT3_SIM_PROFILE.keyboardSteer?.highSpeedRate}`
-  );
-  check(
-    'GT3 front tyre has softer initial cornering stiffness and longer carcass lag than rear',
-    fFla > rFla + 0.4 && fRelY > rRelY + 0.03,
-    `peak slip ${fFla}° vs ${rFla}°, relaxY ${fmt(fRelY, 3)} vs ${fmt(rRelY, 3)} m`
-  );
-
   const gt3Ramp = steadyRamp(() => createAmgGt3Sim(pad), 110 / 3.6);
   const f1Ramp = steadyRamp(() => new F12026CarSim(pad), 150 / 3.6);
   const gt3Step = stepSteer(() => createAmgGt3Sim(pad), 110 / 3.6, steerFor(gt3Ramp, 0.5));

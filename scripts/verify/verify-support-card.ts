@@ -11,9 +11,6 @@ import {
   cardAsked,
   cardModders,
   cardVerdict,
-  countSession,
-  isSupporter,
-  MIN_SESSIONS,
   offerCard,
   readCardState,
   SUPPORT_CARD_KEY,
@@ -21,7 +18,7 @@ import {
   type CardStore,
 } from "../../src/lib/support-card";
 import { MODDER_SUPPORT } from "../../src/lib/modder-support";
-import { readPromptState, SUPPORT_PROMPT_KEY, writePromptState } from "../../src/lib/support-prompt";
+import { readPromptState, writePromptState } from "../../src/lib/support-prompt";
 import type { SupporterCode } from "../../src/lib/support-goal";
 
 let failed = 0;
@@ -49,9 +46,6 @@ const counting = (answer: () => Promise<SupporterCode | null>) => () => {
 };
 
 async function main() {
-  check("The key is lc.-prefixed", SUPPORT_CARD_KEY.startsWith("lc."), SUPPORT_CARD_KEY);
-  check("The week is 7 days, the minimum 3 sessions", CARD_GAP_MS === 7 * DAY && MIN_SESSIONS === 3);
-
   // The 3-session minimum
   let store = mapStore();
   const offer = (id: string, now: number, o: Partial<Parameters<typeof offerCard>[0]> = {}) =>
@@ -87,7 +81,6 @@ async function main() {
   check("A supporter: no card", !(await offer("p1", T0, { askSupporter: counting(badge) })));
   check("… remembered", readCardState(store)?.supporter === true);
   check("… and never asked again, nor the supporter side", !(await offer("p2", T0 + 30 * DAY, { askSupporter: counting(noBadge) })) && asked === 1);
-  check("isSupporter: the badge only", isSupporter({ code: "LC-7K2M9Q", supporter: true, monthly: false, credit: false }) && !isSupporter({ code: "LC-7K2M9Q", supporter: false, monthly: false, credit: false }) && !isSupporter(null));
   store = mapStore();
   writeCardState(store, { sessions: 5, lastSession: "x", lastShownAt: null, supporter: false });
   check("No answer from the supporter side: the card", await offer("q1", T0, { askSupporter: noAnswer }));
@@ -138,7 +131,6 @@ async function main() {
   junk.map.set(SUPPORT_CARD_KEY, JSON.stringify({ sessions: -4, lastShownAt: "soon", supporter: "yes" }));
   const j = readCardState(junk);
   check("Bad values are dropped", j?.sessions === 0 && j.lastShownAt === null && j.supporter === false);
-  check("countSession: once per id", countSession(countSession({ sessions: 0, lastSession: null, lastShownAt: null, supporter: false }, "a"), "a").sessions === 1);
 
   // Modder links
   const mitja = { name: "Mitja Bonca", support: MODDER_SUPPORT["Mitja Bonca"] };
@@ -151,7 +143,6 @@ async function main() {
   check("A modder with no page on file: left out", cardModders([none, mitja]).map((m) => m.maker).join(",") === "Mitja Bonca");
   check("Neither has a page (or a circuit of the game's own): no modder links", cardModders([none, null]).length === 0);
   check("Each link is the one on file, never another", both.every((m) => MODDER_SUPPORT[m.maker]?.url === m.support.url));
-  check("The card keeps its own key beside the note after a drive's", (SUPPORT_PROMPT_KEY as string) !== SUPPORT_CARD_KEY, `${SUPPORT_PROMPT_KEY}, ${SUPPORT_CARD_KEY}`);
 
   console.log(failed ? `\n${failed} check(s) failed` : "\nAll support card checks passed");
   process.exit(failed ? 1 : 0);

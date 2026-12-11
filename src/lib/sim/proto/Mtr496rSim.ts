@@ -16,6 +16,8 @@ export const MTR_496R_SOUND: CarSoundSource = {
   id: 'mtr-496r',
   assetDir: '/cars/mtr-496r/audio/',
   limiterRpm: MTR_496R_CONFIG.gearbox.gears.redline_rpm,
+  // Its traction control's sound only where the real car's TC works, from 50 km/h [spec electronics.ini MIN_SPEED_KMH]
+  tcSoundMinKmh: E.tcMinSpeedKmh,
 };
 
 const C = MTR_496R_CONFIG;

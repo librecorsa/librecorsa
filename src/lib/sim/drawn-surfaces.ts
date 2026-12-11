@@ -58,8 +58,9 @@ export interface DrawnSurfaceRule {
   from?: readonly TrackSurfaceKind[];
   /**
    * Where it applies: lap stretches [from, to] (m) on a side (-1 left, +1 right); lap bands [from, to, side, near,
-   * far], a stretch's side from `near` to `far` m off the centre line; areas, world outlines (x, z pairs) less any
-   * `except` outline over them; past the drawn road's edge where the lap's track data reaches past it
+   * far], a stretch's side from `near` to `far` m off the centre line; lap profiles, a side's strip with linearly
+   * interpolated `[s, near, far]` stations along a curved kerb, white line or barrier; areas, world outlines (x, z
+   * pairs) less any `except` outline over them; past the drawn road's edge where the lap's track data reaches past it
    * (`pastDrawnEdge`: each of the circuit's stretches in drawn-road-edges.ts, on its side, from the drawn edge out to
    * `beyondM` past the track data's width, wherever the edge lies inside that width); or anywhere between the lap's
    * barriers (each side's barrier distance at that point of the lap, `wallLeftM` / `wallRightM`)
@@ -67,6 +68,7 @@ export interface DrawnSurfaceRule {
   within:
     | { stretches: readonly (readonly [number, number, -1 | 1])[] }
     | { bands: readonly (readonly [number, number, -1 | 1, number, number])[] }
+    | { profiles: readonly { side: -1 | 1; stations: readonly (readonly [number, number, number])[] }[] }
     | { areas: readonly (readonly number[])[]; except?: readonly (readonly number[])[] }
     | { pastDrawnEdge: { beyondM: number } }
     | "barriers";
@@ -290,10 +292,12 @@ export const DRAWN_SURFACE_RULES: Readonly<Record<string, readonly DrawnSurfaceR
       note: "the grass past the runway's and taxiways' drawn edges (Bentley to Bacharach, the taxiway into Bentley, Bacharach's exit)",
     },
   ],
-  // Las Vegas Strip Circuit: fast_lane.ai ran narrower than the concrete walls on four walled straights (T12 Treasure
-  // Island, the Strip, and Harmon Ave before pit entry); keep the asphalt between the walls legal without touching
-  // corner kerbs, escape roads, or pit entry (s = 5788). Behind the T5 and T14 (HUD T10) apex kerbs, the wide
-  // intersection apron past the kerbs is off-track runoff so cars cannot cut inside the apex kerbs.
+  // Las Vegas Strip Circuit: fast_lane.ai ran narrower than the painted white lines, inside kerbs, and concrete walls
+  // around Turn 1 (Harbor Island inside kerb gap, neon-chevron inner edge, and Turn 2 white line), Turn 4 onto Koval
+  // Lane, Turn 5 entry, Sands Ave & Turn 10 (Sands Sweep), Turn 11-12 (Treasure Island white lines), Turn 14 (HUD T10
+  // outside white line), the Strip, Harmon Ave, and Turn 17 (Top Golf outside wall). Behind the Turn 5 and Turn 14
+  // (HUD T10) inside apex kerbs and white lines, the intersection aprons are off-track runoff so cars cannot cut inside
+  // the apexes without encroaching on the entry or exit racing surface inside the white lines.
   las_vegas: [
     {
       materials: "roadMaterials",
@@ -301,29 +305,129 @@ export const DRAWN_SURFACE_RULES: Readonly<Record<string, readonly DrawnSurfaceR
       from: OFF_ROAD,
       within: {
         bands: [
+          [274, 288, 1, 4.4, 5.2],
+          [652, 680, -1, 4.4, 5.6],
+          [1464, 1488, -1, 3.8, 6.3],
+          [1464, 1484, 1, 3.8, 6.3],
+          [2455, 2515, -1, 5.5, 8.5],
+          [2455, 2515, 1, 5.5, 8.7],
           [2940, 3140, -1, 4.0, 7.3],
-          [2940, 3140, 1, 4.0, 7.6],
+          [2940, 3000, 1, 4.0, 7.6],
+          [3000, 3045, 1, 4.0, 8.8],
+          [3045, 3120, 1, 4.0, 7.6],
           [3420, 3700, 1, 3.5, 7.6],
           [4200, 5020, -1, 3.5, 8.7],
           [4200, 5020, 1, 3.5, 8.7],
           [5400, 5775, -1, 3.5, 8.5],
-          [5400, 5950, 1, 3.5, 8.5],
+          [5400, 5930, 1, 3.5, 8.5],
         ],
       },
-      note: "the walled Strip and Harmon Avenue straights out to the white lines and concrete barriers",
+      note: "the walled straights and kerb gaps out to the white lines and concrete barriers",
+    },
+    {
+      materials: "roadMaterials",
+      surface: "road",
+      from: OFF_ROAD,
+      within: {
+        profiles: [
+          // Turn 1 (Harbor Island) inside: bridge gap before apex kerb (226-240), follow inner edge of neon chevron
+          // apron (240-275), white track-edge line (280-312), and left edge line to pit merge (312-332)
+          {
+            side: -1,
+            stations: [
+              [226, 6.5, 8.5], [230, 6.5, 8.7], [235, 6.5, 9.0], [240, 5.8, 9.0],
+              [245, 5.5, 9.1], [250, 5.5, 8.9], [255, 5.5, 8.6], [260, 5.5, 8.2],
+              [265, 5.2, 7.8], [270, 4.8, 7.8], [275, 4.2, 8.1], [280, 4.0, 8.4],
+              [285, 4.0, 8.5], [290, 4.0, 8.6], [295, 4.0, 8.6], [300, 4.0, 8.5],
+              [305, 4.0, 8.4], [310, 4.0, 8.25], [315, 4.2, 8.0], [320, 4.4, 7.75],
+              [325, 4.6, 7.5], [330, 4.8, 7.3], [332, 4.8, 7.2],
+            ],
+          },
+          // Turn 3/4 exit inside (walled street onto Koval Lane)
+          {
+            side: 1,
+            stations: [
+              [602, 5.5, 9.1], [610, 5.5, 9.5], [625, 5.5, 9.6], [640, 5.0, 9.9],
+              [650, 4.5, 9.7], [660, 4.4, 8.7], [670, 4.4, 7.95], [680, 4.5, 7.8],
+              [690, 5.0, 7.45], [702, 5.2, 7.25],
+            ],
+          },
+          // Turn 10 (Sands Sweep) inside (walled right-hander)
+          {
+            side: 1,
+            stations: [
+              [2720, 5.5, 8.3], [2730, 5.5, 8.9], [2740, 5.5, 9.6], [2750, 5.5, 9.7],
+              [2760, 5.5, 9.3], [2775, 5.5, 9.2], [2790, 5.5, 9.3], [2800, 5.5, 9.1],
+              [2810, 5.5, 8.8],
+            ],
+          },
+          // Turn 12 (Treasure Island) outside out to the continuous white line
+          {
+            side: 1,
+            stations: [
+              [3118, 4.5, 7.4], [3125, 5.0, 7.8], [3130, 5.5, 8.4], [3135, 5.5, 9.2],
+              [3140, 5.0, 10.3], [3145, 5.0, 10.7], [3150, 5.5, 10.1], [3155, 6.0, 8.9],
+              [3160, 6.2, 7.8], [3165, 5.8, 6.6], [3172, 5.5, 5.9],
+            ],
+          },
+          // Turn 12 (Treasure Island) inside exit out to the continuous white line
+          {
+            side: -1,
+            stations: [
+              [3153, 5.8, 6.8], [3158, 6.0, 8.2], [3162, 6.0, 8.5], [3168, 5.6, 8.4],
+              [3174, 5.6, 8.2], [3180, 5.6, 7.9], [3186, 5.6, 7.45], [3190, 5.6, 6.8],
+            ],
+          },
+          // Turn 14 (HUD T10, City Center) outside out to the continuous white line
+          {
+            side: 1,
+            stations: [
+              [5074, 6.0, 8.7], [5080, 6.0, 9.4], [5085, 6.0, 10.3], [5090, 6.0, 11.4],
+              [5095, 6.0, 12.6], [5100, 5.8, 13.0], [5105, 5.8, 12.6], [5110, 5.8, 10.7],
+              [5115, 5.8, 9.0], [5120, 5.8, 8.2], [5125, 5.8, 7.5], [5132, 5.8, 6.6],
+            ],
+          },
+          // Turn 17 (Top Golf) outside out to the concrete wall
+          {
+            side: 1,
+            stations: [
+              [5925, 5.0, 9.0], [5933, 5.0, 9.4], [5940, 5.0, 9.6], [5950, 5.0, 10.4],
+              [5960, 5.0, 11.2], [5970, 5.0, 11.55], [5980, 4.8, 11.05], [5990, 4.5, 10.75],
+              [6000, 4.2, 10.55], [6010, 4.2, 10.0], [6020, 5.0, 10.45], [6030, 6.5, 10.7],
+              [6040, 6.8, 9.6],
+            ],
+          },
+        ],
+      },
+      note: "the racing asphalt out to the white lines, kerbs, and inside walls at Turns 1, 4, 10, 12, 14, and 17",
     },
     {
       materials: null,
       surface: "runoff",
-      from: ON_TRACK,
+      from: ["road"],
       overRoadCollider: true,
       within: {
-        bands: [
-          [5075, 5120, -1, 3.6, 14.0],
-          [1495, 1525, 1, 3.6, 8.0],
+        profiles: [
+          // Turn 5 (Caesars Forum) intersection apron strictly behind the inside apex kerb
+          {
+            side: 1,
+            stations: [
+              [1498, 5.0, 8.8], [1502, 3.6, 8.5], [1506, 3.4, 7.8], [1510, 3.1, 7.0],
+              [1514, 3.55, 6.3], [1518, 4.3, 6.0], [1522, 5.2, 5.8],
+            ],
+          },
+          // Turn 14 (HUD T10, City Center) intersection apron strictly behind the inside white line and apex kerb
+          {
+            side: -1,
+            stations: [
+              [5078, 7.2, 14.5], [5082, 7.1, 14.5], [5086, 6.2, 14.5], [5090, 5.0, 14.5],
+              [5094, 3.6, 14.5], [5098, 3.25, 14.5], [5103, 3.45, 14.5], [5107, 3.75, 14.5],
+              [5111, 4.25, 14.5], [5115, 4.9, 14.5], [5120, 5.5, 14.5], [5126, 6.0, 14.5],
+            ],
+          },
         ],
       },
-      note: "the intersection apron past the inside apex kerbs at Turn 5 and Turn 14 (City Center)",
+      note: "the intersection aprons behind the inside apex kerbs and white lines at Turn 5 and Turn 14 (City Center)",
     },
   ],
 };
@@ -702,6 +806,7 @@ export function applyDrawnSurfaceRules(
     const barriers = within === "barriers";
     const stretches = !barriers && "stretches" in within ? within.stretches : null;
     const bands = !barriers && "bands" in within ? within.bands : null;
+    const profiles = !barriers && "profiles" in within ? within.profiles : null;
     const areas = !barriers && "areas" in within ? within.areas.map(areaMask) : null;
     const except = !barriers && "areas" in within ? (within.except ?? []).map(areaMask) : [];
     const pastEdge = !barriers && "pastDrawnEdge" in within ? within.pastDrawnEdge : null;
@@ -710,11 +815,12 @@ export function applyDrawnSurfaceRules(
     const lapLen = (s0: number, s1: number) => (((s1 - s0) % track.totalLengthM) + track.totalLengthM) % track.totalLengthM;
 
     // Where the rule applies: within its stretches (judged once per drawn face, by its middle), or within its bands,
-    // past the drawn edge, in its areas or between the barriers (judged per point, from a strip of the lap or the
-    // areas' grids)
+    // profiles, past the drawn edge, in its areas or between the barriers (judged per point, from a strip of the lap
+    // or the areas' grids)
+    const profileSpans = profiles?.filter((p) => p.stations.length >= 2).map((p) => [p.stations[0][0], p.stations[p.stations.length - 1][0]] as const);
     const stretchBoxes = areas
       ? areas.map(maskBox)
-      : (stretches ?? bands ?? edgeStretches.map((st) => [st.from, st.to] as const)).map(([s0, s1]) => {
+      : (stretches ?? bands ?? profileSpans ?? edgeStretches.map((st) => [st.from, st.to] as const)).map(([s0, s1]) => {
           const bx = new THREE.Box3();
           for (let d = 0; d <= lapLen(s0, s1); d += 5) bx.expandByPoint(track.getSampleAtDistance(s0 + d).position);
           return bx.expandByScalar(40);
@@ -729,8 +835,8 @@ export function applyDrawnSurfaceRules(
       const side = p.lateralOffset >= 0 ? 1 : -1;
       return stretches.some(([s0, s1, sd]) => sd === side && (s0 <= s1 ? p.s >= s0 && p.s <= s1 : p.s >= s0 || p.s <= s1));
     };
-    // Between the barriers: the strip from each sample's left barrier to its right one; a band: its side's strip from
-    // `near` to `far` along its stretch, a metre at a time. As triangles on an XZ grid
+    // Between the barriers: the strip from each sample's left barrier to its right one; a band or profile: its side's
+    // strip from `near` to `far` along its stretch, a metre at a time. As triangles on an XZ grid
     const strip: number[] = [];
     for (const [s0, s1, side, near, far] of bands ?? []) {
       let prev: number[] | null = null;
@@ -742,6 +848,24 @@ export function applyDrawnSurfaceRules(
         const e = [q.position.x + bx * near, q.position.z + bz * near, q.position.x + bx * far, q.position.z + bz * far];
         if (prev) strip.push(prev[0], prev[1], prev[2], prev[3], e[2], e[3], prev[0], prev[1], e[2], e[3], e[0], e[1]);
         prev = e;
+      }
+    }
+    for (const { side, stations } of profiles ?? []) {
+      let prev: number[] | null = null;
+      for (let i = 0; i + 1 < stations.length; i++) {
+        const [s0, n0, f0] = stations[i], [s1, n1, f1] = stations[i + 1];
+        const len = lapLen(s0, s1);
+        const steps = Math.max(1, Math.ceil(len));
+        for (let k = i === 0 ? 0 : 1; k <= steps; k++) {
+          const u = k / steps;
+          const q = track.getSampleAtDistance(s0 + len * u);
+          const bl = Math.hypot(q.binormal.x, q.binormal.z) || 1;
+          const bx = (side * q.binormal.x) / bl, bz = (side * q.binormal.z) / bl;
+          const near = n0 + (n1 - n0) * u, far = f0 + (f1 - f0) * u;
+          const e = [q.position.x + bx * near, q.position.z + bz * near, q.position.x + bx * far, q.position.z + bz * far];
+          if (prev) strip.push(prev[0], prev[1], prev[2], prev[3], e[2], e[3], prev[0], prev[1], e[2], e[3], e[0], e[1]);
+          prev = e;
+        }
       }
     }
     // Past the drawn edge: each stretch's side from the edge (m off the centre line on that side, less than zero where

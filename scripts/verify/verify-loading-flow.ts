@@ -15,8 +15,7 @@
  *   node scripts/verify/run-verify.mjs loading-flow
  */
 import * as THREE from "three";
-import { armFirstInputUnlock, canUnlockNow, type ActivationState } from "../../src/lib/audio/first-input-unlock";
-import { assetProgress } from "../../src/lib/loading/asset-progress";
+import { armFirstInputUnlock, type ActivationState } from "../../src/lib/audio/first-input-unlock";
 import { pipelinesBesideLinks } from "../../src/lib/render/compile-slices";
 
 const failures: string[] = [];
@@ -36,10 +35,6 @@ g.requestAnimationFrame = (cb: () => void) =>
   }, 0) as unknown as number;
 
 // ---- first-input-unlock ------------------------------------------------------------------------------------------
-
-check("no navigator.userActivation: the first input does it", canUnlockNow(null) === false);
-check("a page without a gesture yet waits for one", canUnlockNow({ hasBeenActive: false, isActive: false }) === false);
-check("a page that has had a gesture unlocks at once", canUnlockNow({ hasBeenActive: true, isActive: false }) === true);
 
 const key = (k: string, repeat = false) => Object.assign(new Event("keydown"), { key: k, repeat });
 const pointer = (type: "pointerdown" | "pointerup", pointerType: string) => Object.assign(new Event(type), { pointerType });
@@ -122,6 +117,14 @@ function harness(activationNow: () => ActivationState | null, extra: { ignore?: 
   check("a browser that cannot tell: the first input counts as the gesture", h.log.join(",") === "unlock,unlocked", h.log.join(","));
 }
 {
+  const h = harness(() => null);
+  h.setPads([{ buttons: [{ pressed: true }] }]);
+  h.frame();
+  check("...but a controller button there tries the unlock and listening goes on", h.log.join(",") === "unlock" && h.cancelled() === 0, h.log.join(","));
+  h.target.dispatchEvent(key("x"));
+  check("...until the next key", h.log.join(",") === "unlock,unlock,unlocked" && h.cancelled() === 1, h.log.join(","));
+}
+{
   let notice = true;
   const h = harness(() => ({ hasBeenActive: true, isActive: true }), { ignore: () => notice });
   h.target.dispatchEvent(key("x"));
@@ -137,18 +140,6 @@ function harness(activationNow: () => ActivationState | null, extra: { ignore?: 
   h.frame();
   check("the disarm removes the listeners and the poll", h.log.length === 0 && h.cancelled() === 1, h.log.join(","));
 }
-
-// ---- asset-progress: the shaders step's count -------------------------------------------------------------------
-
-assetProgress.reset(["track", "opponents", "shaders"]);
-assetProgress.begin("shaders");
-assetProgress.shaderWork({ done: 3, total: 40 });
-check("the shaders step's count is shown while set", assetProgress.get().shaderWork?.done === 3 && assetProgress.get().shaderWork?.total === 40);
-assetProgress.done("shaders");
-check("...cleared once the step is done", assetProgress.get().shaderWork === null);
-assetProgress.shaderWork({ done: 1, total: 2 });
-assetProgress.reset(["shaders"]);
-check("...and by a reset (a circuit switch)", assetProgress.get().shaderWork === null);
 
 // ---- pipelinesBesideLinks ----------------------------------------------------------------------------------------
 

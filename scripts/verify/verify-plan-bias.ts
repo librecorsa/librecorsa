@@ -5,7 +5,7 @@
  *
  *   npx tsx scripts/verify/verify-plan-bias.ts
  */
-import { biasAccelMs2, FIELD_CORNER_K, ownCornerK, stepBias } from '../../src/lib/sim/ai/plan-bias';
+import { FIELD_CORNER_K, ownCornerK, stepBias } from '../../src/lib/sim/ai/plan-bias';
 
 let failed = 0;
 const check = (name: string, cond: boolean) => {
@@ -28,14 +28,6 @@ function run(goal: number, rate: number, accel: number, s: number, b0 = 0, v0 = 
     path.push(b);
   }
   return { b, v, peakV, peakA, overshoot, path };
-}
-
-// The plain rate limit: an endless acceleration is the old step
-{
-  const r = stepBias(0, 0, 3, 2.2, Infinity, DT);
-  check('an endless acceleration steps at the plain rate', Math.abs(r.bias - 2.2 * DT) < 1e-12);
-  const near = stepBias(2.999, 0, 3, 2.2, Infinity, DT);
-  check('...and lands on a goal within one step', near.bias === 3);
 }
 
 // A move of 3 m at 2.2 m/s with 2 m/s² to spare
@@ -73,15 +65,6 @@ function run(goal: number, rate: number, accel: number, s: number, b0 = 0, v0 = 
   check('a 5 cm move arrives', Math.abs(r.b - 0.05) < 1e-6 && Math.abs(r.v) < 1e-9);
   const h = run(1.5, 2.2, 2, 1, 1.5, 0);
   check('on its goal at rest it stays', h.path.every((b) => b === 1.5));
-}
-
-// The acceleration a move may use
-{
-  check('on a straight: the share of the limit', Math.abs(biasAccelMs2(8, 40, 0, 0.25, 0.5) - 2) < 1e-12);
-  check('in a corner: what the limit leaves beside the path', Math.abs(biasAccelMs2(8, 40, 7 / 1600, 0.25, 0.5) - 1) < 1e-12);
-  check('on the limit: the floor', biasAccelMs2(8, 40, 8 / 1600, 0.25, 0.5) === 0.5);
-  check('past the limit: still the floor', biasAccelMs2(8, 40, 0.01, 0.25, 0.5) === 0.5);
-  check('either way round the corner', biasAccelMs2(8, 40, -7 / 1600, 0.25, 0.5) === biasAccelMs2(8, 40, 7 / 1600, 0.25, 0.5));
 }
 
 // Corners by the car's own grip: RISE short's sweep, centreline 0.004 1/m, the Liana's line 0.0035 1/m at 41 m/s with

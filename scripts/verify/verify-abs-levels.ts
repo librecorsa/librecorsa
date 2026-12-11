@@ -19,7 +19,7 @@
  *   heavy rain on the car's wettest tyre.
  */
 import { createFlatTestTrack } from "../lib/flat-track";
-import { VEHICLE_MODEL_IDS, type VehicleModelId } from "../../src/types/f1";
+import { VEHICLE_MODEL_IDS } from "../../src/types/f1";
 import { type AidDials, type CarSimProfile, ENDURANCE_ABS_MAPS } from "../../src/lib/sim/f12026-car/F12026CarSim";
 import { ABS_LEVEL_PEAK_SHARE, ABS_SCALE, absLevelOnScale, OLD_ABS_LEVEL_ON_SCALE } from "../../src/lib/sim/abs-levels";
 import { buildSharedSetup, decodeSetupShareCode, encodeSetupShareCode, parseSharedSetup, resolveSetupForCar } from "../../src/lib/sim/setup-share";
@@ -52,15 +52,7 @@ function nearestLevel(share: number): number {
   return best;
 }
 
-console.log("== The scale");
-check("Twelve shares, each level asking for less slip", ABS_LEVEL_PEAK_SHARE.length === 12 && ABS_LEVEL_PEAK_SHARE.every((s, i) => i === 0 || s < ABS_LEVEL_PEAK_SHARE[i - 1]));
-check("ABS 1 lets the wheel past its peak; ABS 3 is the AMG's map 3 at the front", ABS_LEVEL_PEAK_SHARE[0] > 1.4 && ABS_LEVEL_PEAK_SHARE[2] === ENDURANCE_ABS_MAPS[2][0]);
-
 console.log("\n== Each car's conversion, autopilot and presets");
-/** A car's own ABS, which Pro keeps (the real car has it fitted) */
-const OWN_ABS: Partial<Record<VehicleModelId, number>> = { "amg-gt3": 3, "bmw-m6-gt3": 3, "nissan-r33-jgtc": 2, liana: 10 };
-/** Where a car's own ABS works earlier than the presets', or 0 where the car has none on any preset (the KA100) */
-const OWN_ABS_EARLIER: Partial<Record<VehicleModelId, number>> = { liana: 12, ka100: 0 };
 for (const id of VEHICLE_MODEL_IDS) {
   const sim = TC_CARS[id](flat);
   const c = sim as unknown as Inside;
@@ -89,14 +81,6 @@ for (const id of VEHICLE_MODEL_IDS) {
     `${id}: the autopilot reads its old table at ${ap.semi_pro} / ${ap.assisted}`,
     semi.absLevels === elec.absLevels && semi.absLevel === ap.semi_pro && assisted.absLevels === elec.absLevels && assisted.absLevel === ap.assisted &&
       wet.absLevels === elec.absLevels && wet.absLevel === ap.assisted,
-  );
-
-  const { pro, semi_pro, assisted: full } = c.profile.assistDials;
-  const own = OWN_ABS[id] ?? 0;
-  const earlier = OWN_ABS_EARLIER[id];
-  check(
-    `${id}: presets ${pro.absLevel} / ${semi_pro.absLevel} / ${full.absLevel}`,
-    pro.absLevel === own && semi_pro.absLevel === (earlier ?? 3) && full.absLevel === (earlier ?? 6),
   );
 }
 

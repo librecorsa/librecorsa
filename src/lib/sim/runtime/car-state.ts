@@ -10,6 +10,7 @@ import type { ActiveAeroMode, CarTelemetry, SurfaceType } from "@/types/f1";
 import type { SimulatorCar, SimulatorWheel, TyreVisualState } from "../simulator-car";
 import type { SteeringSource } from "../steering-assist";
 import type { TrackSurfaceKind } from "../track-surfaces";
+import { mergePlankContact } from "../plank-contact";
 
 export interface WheelState {
   x: number;
@@ -85,13 +86,24 @@ function copyTyre(from: TyreVisualState, to: TyreVisualState): void {
   to.carcassDeflectionXM = from.carcassDeflectionXM;
   to.carcassDeflectionYM = from.carcassDeflectionYM;
   to.onRoad = from.onRoad;
-  const c = from.contactInCar;
-  if (!c) to.contactInCar = undefined;
-  else if (to.contactInCar) {
-    to.contactInCar.x = c.x;
-    to.contactInCar.y = c.y;
-    to.contactInCar.z = c.z;
-  } else to.contactInCar = { x: c.x, y: c.y, z: c.z };
+  to.contactInCar = copyPoint(from.contactInCar, to.contactInCar);
+  to.hubInCar = copyPoint(from.hubInCar, to.hubInCar);
+  to.hubRateInCarMs = from.hubRateInCarMs;
+  to.spinRad = from.spinRad;
+  to.spinVelRadS = from.spinVelRadS;
+}
+
+/** `from` into `to` (made once, then reused); absent when `from` is */
+function copyPoint(
+  from: { x: number; y: number; z: number } | undefined,
+  to: { x: number; y: number; z: number } | undefined
+): { x: number; y: number; z: number } | undefined {
+  if (!from) return undefined;
+  if (!to) return { x: from.x, y: from.y, z: from.z };
+  to.x = from.x;
+  to.y = from.y;
+  to.z = from.z;
+  return to;
 }
 
 /** Writes the car's moving state into `out` (reused from tick to tick: nothing is allocated once it is shaped) */
@@ -186,6 +198,8 @@ export class CarStateView {
   private readonly statePosition = new THREE.Vector3();
   private readonly stateQuaternion = new THREE.Quaternion();
   private readonly stateWheels = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  /** The tyres' hub heights as the last state gave them (`TyreVisualState.hubInCar`; NaN without one) */
+  private readonly stateHubY = [NaN, NaN, NaN, NaN];
 
   /** `telemetry` starts as a copy of the car's own, so every field the HUD reads is there before the first update */
   constructor(readonly telemetry: CarTelemetry) {
@@ -231,7 +245,10 @@ export class CarStateView {
       o.spinVel = w.spinVel;
     }
     if (state.tyres) {
-      for (let i = 0; i < 4; i++) copyTyre(state.tyres[i], this.tyres[i]);
+      for (let i = 0; i < 4; i++) {
+        copyTyre(state.tyres[i], this.tyres[i]);
+        this.stateHubY[i] = this.tyres[i].hubInCar?.y ?? NaN;
+      }
       this.tyreVisuals = this.tyres;
     } else this.tyreVisuals = undefined;
   }
@@ -239,8 +256,9 @@ export class CarStateView {
   /**
    * Carries the pose forward by `leadS` to the time the frame is drawn for: the state is usually from a tick a few
    * milliseconds before it, and from a little after it (a negative lead, carried back) when the frame's code runs late.
-   * The position and the wheels move with the car's velocity, the heading turns with its yaw rate. Always from the
-   * state as it arrived, so calling it again (a frame with no newer state) does not add up.
+   * The position and the wheels move with the car's velocity, the heading turns with its yaw rate, and the tyres' hubs
+   * move against the car by their own rate (`TyreVisualState.hubRateInCarMs`). Always from the state as it arrived, so
+   * calling it again (a frame with no newer state) does not add up.
    */
   carryForward(leadS: number): void {
     const v = this.worldVelocity;
@@ -255,6 +273,8 @@ export class CarStateView {
       o.x = from.x + v.x * leadS;
       o.y = from.y + v.y * leadS;
       o.z = from.z + v.z * leadS;
+      const hub = this.tyres[i].hubInCar;
+      if (hub && !Number.isNaN(this.stateHubY[i])) hub.y = this.stateHubY[i] + (this.tyres[i].hubRateInCarMs ?? 0) * leadS;
     }
   }
 
@@ -267,7 +287,13 @@ export class CarStateView {
     this.telemetryPose.quaternion.copy(this.stateQuaternion);
     const mine = this.telemetry as unknown as Record<string, unknown>;
     const kept = PAGE_OWNED_TELEMETRY.map((key) => mine[key]);
+    const plank = this.telemetry.plankContact;
     Object.assign(this.telemetry, telemetry);
     PAGE_OWNED_TELEMETRY.forEach((key, i) => (mine[key] = kept[i]));
+    // The plank's contact adds to what the page has not read yet, rather than replacing it (plank-contact.ts)
+    if (plank && telemetry.plankContact) {
+      mergePlankContact(plank, telemetry.plankContact);
+      this.telemetry.plankContact = plank;
+    }
   }
 }

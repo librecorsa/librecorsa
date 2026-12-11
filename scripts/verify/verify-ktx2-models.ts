@@ -276,7 +276,7 @@ for (const entry of KTX2_MODELS) {
     const build = (p: string) => {
       const root = loadGlbGeometry(p);
       const ground = TrackColliderQuery.fromTrackRoot(root, getActiveSurfaceTable(), { conformSurfaces: mesh?.conformSurfaces === true });
-      const walls = TrackWallQuery.fromTrackRoot(root, mesh?.barrierMeshes, roadFacing);
+      const walls = TrackWallQuery.fromTrackRoot(root, mesh?.barrierMeshes, roadFacing, undefined, mesh?.barrierAreas);
       return { ...(ground.toBuffers() as unknown as Record<string, unknown>), ...Object.fromEntries(Object.entries(walls.toBuffers() as unknown as Record<string, unknown>).map(([k, v]) => [`wall.${k}`, v])) };
     };
     const digest = (v: unknown) => createHash('sha256').update(ArrayBuffer.isView(v) ? Buffer.from(v.buffer, v.byteOffset, v.byteLength) : JSON.stringify(v)).digest('hex');

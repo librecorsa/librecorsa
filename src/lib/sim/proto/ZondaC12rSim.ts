@@ -62,11 +62,10 @@ export const ZONDA_C12R_SIM_PROFILE: CarSimProfile = {
   hasErs: false,
   hasDrs: false,
   turbo: false,
-  // The setup offers no pressures or camber [spec setup.ini, empty]: a slick's pressures about the data's 19 psi static
-  // [est], the camber the data's −1° at both ends [spec STATIC_CAMBER]
+  // Double-wishbone silhouette racer: slick cold pressures around the 19 psi static, race camber around the −1° default
   coldPsiRange: [15, 30],
-  frontCamberRange: [-1, -1],
-  rearCamberRange: [-1, -1],
+  frontCamberRange: [-4, -0.5],
+  rearCamberRange: [-3, 0],
   // 270° of rim lock each way on a 15:1 rack [spec car.ini STEER_LOCK, STEER_RATIO]
   steerRatio: 15,
   tcMinSpeedMs: E.tcMinSpeedKmh / 3.6,

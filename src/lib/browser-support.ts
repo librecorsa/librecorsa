@@ -12,7 +12,8 @@
  *
  * The rest it does without, in a lesser way (each said in one line): Web Workers (the physics run on the page; the
  * model and texture decoders on the page too), Web Audio (no sound), storage (nothing kept past the visit) and the
- * Gamepad API (keyboard, mouse or touch only). SharedArrayBuffer and cross-origin isolation are not used anywhere.
+ * Gamepad API (keyboard, mouse or touch only). SharedArrayBuffer / cross-origin isolation is optional: enabled on
+ * /play (Cloudflare, the offline launcher, and next dev) when supported, with postMessage fallbacks where absent.
  *
  * The user agent only picks the words: on an Xbox the controller drives Edge's cursor until the page is given it, and
  * an Edge tab on a console has less memory than a PC's, so the first start there is on Medium graphics.
@@ -27,19 +28,41 @@ export const BLOCKING_FEATURES: readonly BrowserFeature[] = ["webgl2", "wasm"];
 export const DEGRADED_FEATURES: readonly BrowserFeature[] = ["worker", "audio", "storage", "gamepad"];
 
 /** What was found in this browser: each feature present or not, and its user agent */
-export type BrowserEnv = Record<BrowserFeature, boolean> & { userAgent: string };
+export type BrowserEnv = Record<BrowserFeature, boolean> & { userAgent: string; xbox?: boolean };
 
 export interface BrowserSupport {
   /** Missing, and the game can't start without them */
   blocking: BrowserFeature[];
   /** Missing, and the game starts without them */
   degraded: BrowserFeature[];
-  /** Edge (or any browser) on an Xbox console, from its user agent */
+  /** Edge (or any browser) on an Xbox console, from its user agent or Xbox-specific navigator hints */
   xbox: boolean;
 }
 
-/** An Xbox console's browser: its user agent carries "Xbox" ("…; Xbox; Xbox Series X)" on Edge) */
+/** An Xbox console's browser: older Edge builds carry "Xbox" ("…; Xbox; Xbox Series X)" on Edge) */
 export const isXboxAgent = (userAgent: string): boolean => /\bXbox\b/i.test(userAgent);
+
+/**
+ * Whether this page runs in an Xbox console browser (tight ~1 GB UWP RAM/VRAM container).
+ * Modern Chromium Edge on Xbox (e.g. Edge 150) sends a reduced desktop Windows 10 User-Agent with no "Xbox" token,
+ * so we also check User-Agent Client Hints and Microsoft's Xbox-specific `navigator.gamepadInputEmulation` property.
+ */
+export function isXboxBrowser(g: typeof globalThis = globalThis): boolean {
+  const nav = (
+    g as {
+      navigator?: {
+        userAgent?: unknown;
+        userAgentData?: { platform?: unknown; model?: unknown };
+        gamepadInputEmulation?: unknown;
+      };
+    }
+  ).navigator;
+  if (!nav) return false;
+  if (typeof nav.userAgent === "string" && isXboxAgent(nav.userAgent)) return true;
+  if (typeof nav.userAgentData?.platform === "string" && isXboxAgent(nav.userAgentData.platform)) return true;
+  if (typeof nav.userAgentData?.model === "string" && isXboxAgent(nav.userAgentData.model)) return true;
+  return typeof nav.gamepadInputEmulation === "string";
+}
 
 /**
  * Asks the console's browser to hand the page the controller instead of moving its cursor with it: the opt-out from
@@ -63,7 +86,7 @@ export function assessBrowser(env: BrowserEnv): BrowserSupport {
   return {
     blocking: BLOCKING_FEATURES.filter((f) => !env[f]),
     degraded: DEGRADED_FEATURES.filter((f) => !env[f]),
-    xbox: isXboxAgent(env.userAgent),
+    xbox: env.xbox ?? isXboxAgent(env.userAgent),
   };
 }
 
@@ -107,5 +130,6 @@ export function readBrowserEnv(g: typeof globalThis = globalThis): BrowserEnv {
     storage: hasStorage(g),
     gamepad: typeof nav?.getGamepads === "function",
     userAgent: typeof nav?.userAgent === "string" ? nav.userAgent : "",
+    xbox: isXboxBrowser(g),
   };
 }

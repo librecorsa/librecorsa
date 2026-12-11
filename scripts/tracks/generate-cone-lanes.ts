@@ -136,7 +136,8 @@ for (const layout of LAYOUTS) {
     samples.push({ s, x: q.position.x, z: q.position.z, bx: q.binormal.x / bl, bz: q.binormal.z / bl });
   }
   const root = loadGlbGeometry(files.path, files.shared);
-  const walls = TrackWallQuery.fromTrackRoot(root, getActiveTrackMetadata().mesh?.barrierMeshes, roadFacing);
+  const mesh = getActiveTrackMetadata().mesh;
+  const walls = TrackWallQuery.fromTrackRoot(root, mesh?.barrierMeshes, roadFacing, undefined, mesh?.barrierAreas);
   const placed: Cone[] = cones(root, layout).map((c) => {
     let best = samples[0], bd = Infinity;
     for (const p of samples) {

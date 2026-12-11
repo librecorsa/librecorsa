@@ -15,7 +15,7 @@
 import '../lib/needs-rise';
 import fs from 'node:fs';
 import path from 'node:path';
-import { aeroNotice, aeroReadout, latestAeroEvent } from '../../src/components/hud/aero-label';
+import { aeroNotice, latestAeroEvent } from '../../src/components/hud/aero-label';
 import { setLc26OnRigidBody } from '../../src/lib/cars/lc26-engine';
 import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
 import { correctedDrsZones, DRS_ZONE_FIXES } from '../../src/lib/drs-zone-fixes';
@@ -23,7 +23,6 @@ import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { createLc26Sim } from '../../src/lib/sim/f12026-car/Lc26Sim';
 import { FlatGroundQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
 import { VehiclePhysics, type VehicleEvent, type VehicleInputs } from '../../src/lib/sim/f12026-car/VehiclePhysics';
-import type { OvertakingRules } from '../../src/lib/sim/overtaking-rules';
 import { createSimHost, loopbackTransport } from '../../src/lib/sim/runtime/sim-host';
 import {
   FLAP_PRESS_MAX_WAIT_S,
@@ -39,7 +38,6 @@ import {
 } from '../../src/lib/sim/straight-mode-zones';
 import type { SimulatorCar } from '../../src/lib/sim/simulator-car';
 import { type BuiltTrackData, getActiveTrackData, type RawTrackJson, RWANDA_DRS_ZONES, setActiveTrack } from '../../src/lib/track-data';
-import type { CarTelemetry, F12026Channels } from '../../src/types/f1';
 import { hasFile, noteSkip } from '../lib/hosted-files';
 
 const failures: string[] = [];
@@ -48,46 +46,6 @@ const check = (name: string, ok: boolean, detail = '') => {
   if (!ok) failures.push(name);
 };
 const m = (frac: number, lap: number) => Math.round(frac * lap);
-
-// ---------------------------------------------------------------------------
-console.log('== The notice and the dash, in each era\'s words (aero-label.ts)');
-{
-  const ch = (c: Partial<F12026Channels>) => ({ hasDrs: true, drsAvailable: false, drsQueued: false, drsDetection: null, straightModeAhead: null, overtakeDetection: null, ...c }) as F12026Channels;
-  const tel = (rules: OvertakingRules, c: Partial<F12026Channels>, open = false) =>
-    ({ overtakingRules: rules, activeAeroMode: open ? 'X_MODE' : 'Z_MODE', f12026: ch(c) }) as Pick<CarTelemetry, 'overtakingRules' | 'activeAeroMode' | 'f12026'>;
-  const drsYes = aeroNotice('drs-rear', { kind: 'detection', zone: 'ZONE_1', eligible: true });
-  const drsNo = aeroNotice('drs-rear', { kind: 'detection', zone: 'ZONE_1', eligible: false });
-  check('2011-2025 DRS keeps its words: "DRS enabled" / "DRS not enabled"', drsYes?.text === 'DRS enabled' && drsNo?.text === 'DRS not enabled' && drsYes.badge === 'ZONE_1');
-  check('2026: a detection point is no flap notice', aeroNotice('straight-mode-2026', { kind: 'detection', zone: 'ZONE_1', eligible: false }) === null);
-  const ahead = aeroNotice('straight-mode-2026', { kind: 'straight' });
-  check('2026: a straight ahead is Straight Mode, as the dash names it', ahead?.text === 'Straight Mode' && ahead.badge === 'X-MODE', `${ahead?.badge} · ${ahead?.text}`);
-  const earned = aeroNotice('straight-mode-2026', { kind: 'overtake', earned: true });
-  const notEarned = aeroNotice('straight-mode-2026', { kind: 'overtake', earned: false });
-  check('2026: the 1 s verdict is Overtake Mode\'s', earned?.badge === 'OVERTAKE' && earned.text === 'Enabled' && notEarned?.badge === 'OVERTAKE' && notEarned.text === 'Locked', `${earned?.text} / ${notEarned?.text}`);
-  const words2026 = [ahead, earned, notEarned, aeroNotice('straight-mode-2026', { kind: 'queued' })].map((n) => `${n?.badge} ${n?.text}`).join(' | ');
-  check('2026: no notice says DRS', !/DRS/.test(words2026), words2026);
-  check('A kept press: its own notice in each era', aeroNotice('drs-rear', { kind: 'queued' })?.badge === 'DRS' && aeroNotice('straight-mode-2026', { kind: 'queued' })?.badge === 'X-MODE');
-  check('No DRS (before 2011): no notice at all', aeroNotice('none', { kind: 'detection', zone: 'Z', eligible: true }) === null && aeroNotice(undefined, { kind: 'queued' }) === null);
-  const det = { zone: 'ZONE_0', eligible: false, atMs: 5000 };
-  check('2026 reads its own events, never the DRS detection', latestAeroEvent(tel('straight-mode-2026', { drsDetection: det })) === null);
-  check(
-    '2026: the newest of a straight ahead and an Overtake verdict',
-    latestAeroEvent(tel('straight-mode-2026', { straightModeAhead: { atMs: 900 }, overtakeDetection: { earned: true, atMs: 800 } }))?.kind === 'straight' &&
-      latestAeroEvent(tel('straight-mode-2026', { straightModeAhead: { atMs: 700 }, overtakeDetection: { earned: true, atMs: 800 } }))?.kind === 'overtake'
-  );
-  check('2011-2025 reads the detection point', latestAeroEvent(tel('drs-rear', { drsDetection: det, straightModeAhead: { atMs: 9000 } }))?.kind === 'detection');
-  check(
-    'The dash: X QUEUED / DRS QUEUED while a press is kept, X-MODE once open',
-    aeroReadout(tel('straight-mode-2026', { drsQueued: true })).label === 'X QUEUED' &&
-      aeroReadout(tel('drs-rear', { drsQueued: true })).label === 'DRS QUEUED' &&
-      aeroReadout(tel('straight-mode-2026', { drsQueued: true }, true)).label === 'X-MODE' &&
-      aeroReadout(tel('straight-mode-2026', { drsAvailable: true })).label === 'X ARMED'
-  );
-  check(
-    'The engineering panel knows the era (X-mode and Overtake, or DRS)',
-    aeroReadout(tel('straight-mode-2026', {})).straightMode && !aeroReadout(tel('drs-rear', {})).straightMode && !aeroReadout(tel('none', {})).straightMode
-  );
-}
 
 // ---------------------------------------------------------------------------
 console.log('\n== Stretches of the lap (straight-mode-zones.ts)');

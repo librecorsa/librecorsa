@@ -15,6 +15,7 @@ import {
   mirror,
   mousePedals,
   mouseSteer,
+  phoneTilt,
   quality,
   raceMusic,
   raceMusicOn,
@@ -32,7 +33,8 @@ import { steeringFeel } from "@/components/menu/steps/ControllerStep";
 import { CAMERA_MODES, DEFAULT_DRIVING_CAMERA, DRIVING_CAMERA_MODES } from "@/lib/render/camera-modes";
 import { isNudgeView } from "@/lib/settings/camera-nudges";
 import { HUD_LAYOUTS, type HudPreset } from "@/lib/settings/hud-layouts";
-import { captureTiltZero } from "@/lib/input/touch-input";
+import { captureTiltZero, isTouchDevice } from "@/lib/input/touch-input";
+import { parseTiltZero } from "@/lib/input/tilt-steer";
 import { fullscreenAvailable, keyboardLockSupported, toggleFullscreen, useFullscreen } from "@/lib/fullscreen";
 import type { NowPlaying } from "@/lib/audio/bgm-controller";
 import { notePauseUse } from "@/lib/net/use-usage-counter";
@@ -67,6 +69,8 @@ const ROWS = {
   touchPreset: counted(touchPreset, "touch_layout"),
   touchLayout: counted(touchLayout, "touch_layout"),
   tiltSteer: counted(tiltSteer, "tilt_steer"),
+  // The controller's phone tilt is tilt steering too, counted with it
+  phoneTilt: counted(phoneTilt, "tilt_steer"),
   touchAutoThrottle: counted(touchAutoThrottle, "auto_accelerate"),
   touchAutoBrake: counted(touchAutoBrake, "auto_brake"),
   // The preset as a list that changes once, on A / Enter / click (a row that changed as the cursor moved would
@@ -125,6 +129,14 @@ export const QuickSettings: React.FC<QuickSettingsProps> = (p) => {
   const sx = useTranslations("settings.screen");
   const { settings } = p.env;
   const input: QuickInput = settings.device === "keyboard" && p.touchInput ? "touch" : settings.device;
+  // The controller's phone tilt on a touch screen: Recentre tilt under whichever input card is up, unless the touch card
+  // has it already
+  const [touchScreen] = useState(isTouchDevice);
+  const padTiltRecentre = touchScreen && settings.padTuning.phoneTilt && !(input === "touch" && p.onCalibrateTilt);
+  const savePadTiltZero = useCallback(
+    (zeroDeg: number) => p.env.update((s) => ({ ...s, touch: { ...s.touch, tiltZeroDeg: parseTiltZero(zeroDeg) } })),
+    [p.env],
+  );
 
   const link = (category: SettingsCategory, tab: string, label: string, icon: IconName = "settings") =>
     p.onOpenSettings ? (
@@ -202,6 +214,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = (p) => {
           <div className="flex min-w-0 flex-col gap-3">
             <Card title={device.title} action={device.links}>
               {device.rows}
+              {padTiltRecentre ? <RecentreTilt onCalibrate={savePadTiltZero} /> : null}
             </Card>
             <Card title={sx("categories.audio")} action={link("audio", "main", tx("audioSettings"), "audio")}>
               <Fields rows={[ROWS.masterVolume, ROWS.raceMusicOn, ROWS.raceMusic]} />
@@ -332,10 +345,13 @@ const HudLayoutRow: React.FC = () => {
 const ControllerRows: React.FC = () => {
   const fx = useTranslations("setup.steeringFeel");
   const feel = useMemo(() => counted(asKind(steeringFeel(fx("feel")) as ChoiceDef, "segmented"), "steering_feel"), [fx]);
+  // Phone tilt only where there is a phone to tilt
+  const [touchScreen] = useState(isTouchDevice);
   return (
     <>
       <SettingField def={feel} />
       <SettingField def={ROWS.vibration} />
+      {touchScreen ? <SettingField def={ROWS.phoneTilt} /> : null}
     </>
   );
 };

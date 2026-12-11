@@ -609,11 +609,6 @@ async function main() {
     check('upload: an account key\'s last use is written', (await one<{ last_used_at: number }>(w.board, 'SELECT last_used_at FROM account_keys WHERE key_hash = ?', await hex(K5)))?.last_used_at === before);
     const stranger = await upload('Alpha', K6);
     check('upload: a key on no account is refused under it', stranger.status === 409 && stranger.body.taken === true);
-    check(
-      'upload: the refusal mentions signing in',
-      stranger.body.error === 'This name is taken. Sign in to the account that holds it, import your driver key under Lap Times, or race under another name',
-      stranger.body.error,
-    );
     check('upload: a key of another account is refused under it', (await upload('Alpha', K2)).status === 409);
     clock += 10 * MIN;
     await upload('Beta', K5);

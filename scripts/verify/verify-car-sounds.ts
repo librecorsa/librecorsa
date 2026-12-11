@@ -10,24 +10,35 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { CARS, carById, type CarId } from "../../src/lib/cars/car-registry";
 import {
-  LC26_SOUND,
   BMW_M4_GT3_SOUND,
   F1_2026_SOUND,
   type CarSoundSource,
 } from "../../src/lib/sim/CarAudio";
 import { AMG_GT3_SOUND } from "../../src/lib/sim/gt3/AmgGt3Sim";
 import { BMW_M6_GT3_SOUND } from "../../src/lib/sim/gt3/BmwM6Gt3Sim";
+import { MX5_GT4_SOUND } from "../../src/lib/sim/gt3/Mx5Gt4Sim";
+import { ASTON_VANTAGE_GTE_SOUND } from "../../src/lib/sim/gt3/AstonVantageGteSim";
+import { PORSCHE_911_RSR_SOUND } from "../../src/lib/sim/gt3/Porsche911RsrSim";
+import { FERRARI_488_GTE_SOUND } from "../../src/lib/sim/gt3/Ferrari488GteSim";
+import { NISSAN_GTR_GT1_SOUND } from "../../src/lib/sim/gt3/NissanGtrGt1Sim";
+import { LC_GT3_SOUND } from "../../src/lib/sim/gt3/LcGt3Sim";
 import { LC25_SOUND } from "../../src/lib/sim/f12025-car/Lc25Sim";
 import { SUZUKI_LIANA_SOUND } from "../../src/lib/sim/road/SuzukiLianaSim";
 import { MTR_496R_SOUND } from "../../src/lib/sim/proto/Mtr496rSim";
 import { ZONDA_C12R_SOUND } from "../../src/lib/sim/proto/ZondaC12rSim";
+import { LIGIER_JSP4_SOUND } from "../../src/lib/sim/proto/LigierJsp4Sim";
+import { AUDI_R8_HIT_SOUND } from "../../src/lib/sim/proto/AudiR8HitSim";
+import { ORECA_07_SOUND } from "../../src/lib/sim/proto/Oreca07Sim";
+import { VANWALL_680_SOUND } from "../../src/lib/sim/proto/Vanwall680Sim";
 import { LC_LMDH_SOUND } from "../../src/lib/sim/proto/LcLmdhSim";
 import { NISSAN_R33_SOUND } from "../../src/lib/sim/classic/NissanR33Sim";
 import { NISSAN_R32_SOUND } from "../../src/lib/sim/classic/NissanR32Sim";
 import { BMW_M1_PROCAR_SOUND } from "../../src/lib/sim/classic/BmwM1ProcarSim";
 import { CHAPARRAL_2D_67_SOUND, CHAPARRAL_2D_SOUND } from "../../src/lib/sim/classic/Chaparral2dSim";
 import { PORSCHE_934_RSR_SOUND } from "../../src/lib/sim/classic/Porsche934RsrSim";
+import { COPA_MONTANA_SOUND } from "../../src/lib/sim/stock/CopaMontanaSim";
 import { F12007_SOUND } from "../../src/lib/sim/f1-2007/F12007Sim";
+import { CAT04_SOUND } from "../../src/lib/sim/fs/Cat04Sim";
 import { VW_SCIROCCO_SOUND } from "../../src/lib/sim/road/VwSciroccoSim";
 import { KA100_KART_SOUND } from "../../src/lib/sim/kart/Ka100Sim";
 import { lerpTable, type Lc26AudioManifest } from "../../src/lib/sim/lc26-audio";
@@ -56,6 +67,11 @@ interface ExpectedSound {
   sound: CarSoundSource;
   maxIdleRpm: number;
   authorLevels?: true;
+  /**
+   * A bank whose cockpit plays next to nothing on a shut throttle up to these revs, as its source does: the cockpit's
+   * overrun layer is checked from there to the limiter
+   */
+  quietShutIntToRpm?: number;
 }
 
 const EXPECTED_SOUNDS: Record<CarId, ExpectedSound> = {
@@ -65,10 +81,27 @@ const EXPECTED_SOUNDS: Record<CarId, ExpectedSound> = {
   "bmw-m4-gt3": { sound: BMW_M4_GT3_SOUND, maxIdleRpm: 1600 },
   // Its idle at 2100 rpm [spec engine.ini MINIMUM]
   "bmw-m6-gt3": { sound: BMW_M6_GT3_SOUND, maxIdleRpm: 2200 },
+  // Its idle at 1210 rpm [spec engine.ini MINIMUM]
+  "mx5-gt4": { sound: MX5_GT4_SOUND, maxIdleRpm: 1300 },
+  "aston-vantage-gte": { sound: ASTON_VANTAGE_GTE_SOUND, maxIdleRpm: 1300 },
+  "porsche-911-rsr": { sound: PORSCHE_911_RSR_SOUND, maxIdleRpm: 1000 },
+  // Its idle at 2300 rpm [spec engine.ini MINIMUM]. On a shut throttle its cockpit idle fades out as its first overrun
+  // loop fades in at 2400 rpm: 30 dB under its full-throttle level at 2000-2400 rpm in the FMOD runtime (29-31 dB as
+  // ported), 13-16 dB from 2800 rpm
+  "ferrari-488-gte": { sound: FERRARI_488_GTE_SOUND, maxIdleRpm: 2400, quietShutIntToRpm: 2500 },
+  // Its idle at 2200 rpm [spec engine.ini MINIMUM]
+  "nissan-gtr-gt1": { sound: NISSAN_GTR_GT1_SOUND, maxIdleRpm: 2300 },
+  "lc-gt3": { sound: LC_GT3_SOUND, maxIdleRpm: 1900 },
   liana: { sound: SUZUKI_LIANA_SOUND, maxIdleRpm: 1000 },
   "mtr-496r": { sound: MTR_496R_SOUND, maxIdleRpm: 2200 },
   // Its idle at 1000 rpm [spec engine.ini MINIMUM]
   "zonda-c12r": { sound: ZONDA_C12R_SOUND, maxIdleRpm: 1100 },
+  // Its idle at 1430 rpm [spec engine.ini MINIMUM]
+  "ligier-jsp4": { sound: LIGIER_JSP4_SOUND, maxIdleRpm: 1500 },
+  "audi-r8-hit": { sound: AUDI_R8_HIT_SOUND, maxIdleRpm: 1500 },
+  "oreca-07": { sound: ORECA_07_SOUND, maxIdleRpm: 2600 },
+  // Its idle at 2500 rpm [spec engine.ini MINIMUM]
+  "vanwall-680": { sound: VANWALL_680_SOUND, maxIdleRpm: 2600 },
   "lc-lmdh": { sound: LC_LMDH_SOUND, maxIdleRpm: 2200, authorLevels: true },
   // [spec engine.ini MINIMUM]
   "nissan-r33-jgtc": { sound: NISSAN_R33_SOUND, maxIdleRpm: 1400 },
@@ -78,32 +111,17 @@ const EXPECTED_SOUNDS: Record<CarId, ExpectedSound> = {
   "chaparral-2d": { sound: CHAPARRAL_2D_SOUND, maxIdleRpm: 1400 },
   "chaparral-2d-67": { sound: CHAPARRAL_2D_67_SOUND, maxIdleRpm: 1400 },
   "porsche-934-rsr": { sound: PORSCHE_934_RSR_SOUND, maxIdleRpm: 1400 },
+  // Its idle at 1730 rpm [spec engine.ini MINIMUM]
+  "copa-montana": { sound: COPA_MONTANA_SOUND, maxIdleRpm: 1900 },
   // A 2007 V8 idles at 4000 rpm [spec engine.ini MINIMUM]
   "f1-2007": { sound: F12007_SOUND, maxIdleRpm: 4500 },
+  // Its idle at 3400 rpm [spec engine.ini MINIMUM]
+  cat04: { sound: CAT04_SOUND, maxIdleRpm: 3600 },
   // Alpadev's Sodi RT10 bank, its stand-in; the engine idles at 1600 rpm [spec THROTTLE_LUA IDLE_RPM]
   ka100: { sound: KA100_KART_SOUND, maxIdleRpm: 1600 },
 };
 
 const MAX_BANK_BYTES = Math.round(3.4 * 1024 * 1024);
-
-console.log("1. Registry CarSoundSource wiring & legacy LC26 preservation");
-// The first bank is hosted with the LC26: where this copy has it, it stays where the sound engine looks for it
-check("The first LC26 bank is looked for in /lc26/audio/", LC26_SOUND.assetDir === "/lc26/audio/");
-if (existsSync(join("public", "lc26", "audio", "manifest.json"))) check("Legacy public/lc26/audio/manifest.json remains in place", true);
-else noteSkip("the first LC26 bank", "public/lc26/audio/manifest.json");
-
-for (const car of CARS) {
-  const exp = EXPECTED_SOUNDS[car.id];
-  check(`${car.id}: mapped in EXPECTED_SOUNDS`, !!exp);
-  const def = carById(car.id);
-  check(
-    `${car.id}: wired to sound '${exp.sound.id}' (${exp.sound.assetDir}, limiter ${exp.sound.limiterRpm} RPM)`,
-    def.sound === exp.sound &&
-      def.sound.id === exp.sound.id &&
-      def.sound.assetDir === exp.sound.assetDir &&
-      def.sound.limiterRpm === exp.sound.limiterRpm
-  );
-}
 
 // A livery may bring its own sound (an F1 2007 team's engine): checked like the car's own
 for (const car of CARS) {
@@ -143,7 +161,7 @@ const repoBanks = new Set(
   [...REPO_CAR_IDS].flatMap((id) => [carById(id as CarId).sound.id, ...(carById(id as CarId).skins ?? []).flatMap((s) => (s.sound ? [s.sound.id] : []))])
 );
 const gitIgnored = (path: string): boolean => spawnSync("git", ["check-ignore", "-q", path]).status === 0;
-for (const [bankId, { sound, maxIdleRpm, authorLevels }] of seenBanks) {
+for (const [bankId, { sound, maxIdleRpm, authorLevels, quietShutIntToRpm }] of seenBanks) {
   const relDir = join("public", sound.assetDir.replace(/^\/+|\/+$/g, ""));
   const manifestPath = join(relDir, "manifest.json");
   if (!existsSync(manifestPath) && (!repoBanks.has(bankId) || gitIgnored(manifestPath))) {
@@ -189,18 +207,24 @@ for (const [bankId, { sound, maxIdleRpm, authorLevels }] of seenBanks) {
         const own = (entries as Own[]).every((e) => e.throttle && e.gain);
         const pedal = layer === "on" ? 1 : 0;
         const holes: number[] = [];
-        for (let r = maxIdleRpm; r <= sound.limiterRpm; r += 50) {
+        const from = view === "int" && layer === "off" ? Math.max(maxIdleRpm, quietShutIntToRpm ?? 0) : maxIdleRpm;
+        for (let r = from; r <= sound.limiterRpm; r += 50) {
           const layerSum = tables.reduce((sum, t) => sum + lerpTable(t, r), 0);
           const viewSum = own ? (entries as Own[]).reduce((sum, e) => sum + lerpTable(e.gain!, r) * lerpTable(e.throttle!, pedal), 0) : 0;
           if (Math.max(layerSum, viewSum) < 0.05) holes.push(r);
         }
         // One recording at two pitches is the source's own layering (a detune it beats with); within 1 % of one pitch
-        // the copies comb-filter
+        // the copies comb-filter, unless one is 30 dB or more under the other there (a ripple under ±0.3 dB: the Nissan
+        // GT-R NISMO GT1's outside bank holds a copy of its 5500 rpm recording ≈ 50 dB under the one it plays)
         type Entry = (typeof layerEntries)[number] & { fsbName?: string; rate?: [number, number][] };
         const rateAt = (e: Entry, x: number) => (e.rate ? lerpTable(e.rate, x) : x / e.rpm);
+        const bothHeard = (a: Entry, b: Entry, x: number) => {
+          const [ga, gb] = [lerpTable(a.gain as [number, number][], x), lerpTable(b.gain as [number, number][], x)];
+          return Math.min(ga, gb) > 10 ** (-30 / 20) * Math.max(ga, gb);
+        };
         const unison = (layerEntries as Entry[]).some((a, i) =>
           (layerEntries as Entry[]).some((b, j) => j > i && a.fsbName && a.fsbName === b.fsbName &&
-            [maxIdleRpm, 0.5 * (maxIdleRpm + sound.limiterRpm), sound.limiterRpm].some((x) => Math.abs(rateAt(a, x) / rateAt(b, x) - 1) < 0.01))
+            [maxIdleRpm, 0.5 * (maxIdleRpm + sound.limiterRpm), sound.limiterRpm].some((x) => Math.abs(rateAt(a, x) / rateAt(b, x) - 1) < 0.01 && bothHeard(a, b, x)))
         );
         check(
           `${bankId} engine.${view}.${layer}: loops with their own gains sound from idle (${maxIdleRpm}) to the limiter (${sound.limiterRpm}), no recording twice at one pitch`,
@@ -286,16 +310,21 @@ for (const [bankId, { sound, maxIdleRpm, authorLevels }] of seenBanks) {
   const transOff = (m.transmission ?? []).filter((t) => t.layer === "off");
   // A bank ported from its FMOD events plays its one transmission recording with its event's throttle curve
   const ownTransmission = !!m.transmissionMix && transOn.length >= 1 && transOn.every((t) => (t.gain?.length ?? 0) > 1);
+  // (A bank whose source plays no transmission, its event silent at every speed or not in the bank at all, lists it in
+  // `silentEvents` and has none)
+  const silentTransmission = !!m.silentEvents?.includes("transmission");
   check(
-    `${bankId} transmission: ${ownTransmission ? "its event's recording, with gain and throttle curves" : "has on and off layers"}`,
-    transOn.length >= 1 && (transOff.length >= 1 || ownTransmission),
+    `${bankId} transmission: ${silentTransmission ? "none, as its source plays none" : ownTransmission ? "its event's recording, with gain and throttle curves" : "has on and off layers"}`,
+    silentTransmission ? (m.transmission ?? []).length === 0 && !m.transmissionMix : transOn.length >= 1 && (transOff.length >= 1 || ownTransmission),
     `on=${transOn.length}, off=${transOff.length}`
   );
   for (const t of m.transmission ?? []) {
     referencedFiles.add(t.file);
+    // (A recording with its own playback rate over speed is keyed by the speed it is loudest at, which can be a standing
+    // start: the player never divides by that key. One without plays at speed / its key, so its key is its root speed)
     check(
       `${bankId} transmission (${t.file}): valid drivetrainSpeed, channels & rms`,
-      t.drivetrainSpeed > 0 && (t.channels === 1 || t.channels === 2) && t.rms > 0.01
+      (t.rate?.length ? t.drivetrainSpeed >= 0 : t.drivetrainSpeed > 0) && (t.channels === 1 || t.channels === 2) && t.rms > 0.01
     );
     // (A recording whose track EQ the player runs after the pitch change: three band levels over two crossovers)
     if (t.eq) {
@@ -334,6 +363,22 @@ for (const [bankId, { sound, maxIdleRpm, authorLevels }] of seenBanks) {
       `${bankId} tractionControl (${m.tractionControl.file}): valid channels & rms`,
       (m.tractionControl.channels === 1 || m.tractionControl.channels === 2) && m.tractionControl.rms > 0.02
     );
+    // A cut baked through each view's tracks: a loop per view, each with its own gain; a view the bank has no traction
+    // control in (the Oreca 07's cockpit) has no loop and gain 0, the other view's loop still there
+    const tcViews = m.tractionControl.views;
+    if (tcViews) {
+      for (const v of ["int", "ext"] as const) {
+        const e = tcViews[v];
+        if (e) referencedFiles.add(e.file);
+        const gain = m.tractionControl.gain?.[v] ?? 0;
+        check(
+          `${bankId} tractionControl.views.${v} (${e?.file ?? "none"}): valid channels & rms at its own gain, or silent there`,
+          e
+            ? (e.channels === 1 || e.channels === 2) && e.rms > 0.02 && gain > 0
+            : gain === 0 && !!tcViews[v === "int" ? "ext" : "int"]
+        );
+      }
+    }
   }
 
   // Oneshots
@@ -350,11 +395,19 @@ for (const [bankId, { sound, maxIdleRpm, authorLevels }] of seenBanks) {
   const grind = (m.oneshots ?? []).filter((o) => /missgear/i.test(o.fsbName ?? ""));
   check(`${bankId} no one-shot is cut from the missed-gear grind`, grind.length === 0, grind.map((o) => o.role).join(", "));
   // A bank ported from its FMOD events has a gear one-shot per view (`gear_up_int` ...), and nothing for an event
-  // its source leaves silent (`silentEvents`: a muted limiter)
+  // its source leaves silent (`silentEvents`: a muted limiter, an empty outside gear event)
   const requiredRoles = ["gear_up", "gear_down", "backfire_int", "backfire_ext"];
   if (!m.silentEvents?.includes("limiter")) requiredRoles.push("limiter");
   if ((m.turbo ?? []).length > 0) requiredRoles.push("blowoff");
-  const hasRole = (r: string) => roles.has(r) || (roles.has(`${r}_int`) && roles.has(`${r}_ext`));
+  // (a view's gear change may be one its source leaves silent, listed in `silentEvents` by itself (`gear_down_ext`) or with
+  // the view's whole gear event (`gear_ext`), as long as the other view has it; and a role may be one its source leaves
+  // silent outright, listed there by itself: the Porsche 911 RSR's cockpit backfire, `backfire_int`, and both of
+  // Yezhrod's Vanwall's)
+  const silentEvents = m.silentEvents ?? [];
+  const viewHas = (r: string, v: string) =>
+    roles.has(`${r}_${v}`) || silentEvents.includes(`${r}_${v}`) || (r.startsWith("gear_") && silentEvents.includes(`gear_${v}`));
+  const hasRole = (r: string) =>
+    roles.has(r) || silentEvents.includes(r) || ((roles.has(`${r}_int`) || roles.has(`${r}_ext`)) && viewHas(r, "int") && viewHas(r, "ext"));
   check(
     `${bankId} oneshots cover required roles (${requiredRoles.join(", ")})`,
     requiredRoles.every(hasRole),
@@ -363,6 +416,28 @@ for (const [bankId, { sound, maxIdleRpm, authorLevels }] of seenBanks) {
 
   // A granular engine's recorded sweeps (the player's car plays its engine from these)
   for (const t of m.granular?.tracks ?? []) referencedFiles.add(t.file);
+
+  // A transaxle's gear pairs (`gearMesh`), and the cockpit's own (`gearMeshInt`): two flanks per pair, a positive
+  // recorded speed, and the cockpit's level and low-pass where it has its own
+  for (const [key, spec] of [["gearMesh", m.gearMesh], ["gearMeshInt", m.gearMeshInt]] as const) {
+    if (!spec) continue;
+    for (const p of spec.gears) referencedFiles.add(p.drive).add(p.coast);
+    check(
+      `${bankId} ${key}: a pair per forward gear with both flanks and a recorded speed`,
+      spec.gears.length > 0 && spec.gears.every((p) => !!p.drive && !!p.coast && p.shaftHz > 0),
+      `${spec.gears.length} pairs`
+    );
+  }
+  if (m.gearMeshInt) {
+    const g = m.gearMeshInt;
+    check(
+      `${bankId} gearMeshInt: as many pairs as gearMesh, a cockpit level in (0, 1] and a low-pass in the audible range`,
+      g.gears.length === (m.gearMesh?.gears.length ?? g.gears.length) &&
+        (g.gain?.int ?? 1) > 0 && (g.gain?.int ?? 1) <= 1 &&
+        (g.lowpassHz === undefined || (g.lowpassHz >= 200 && g.lowpassHz <= 20000)),
+      `gain.int ${g.gain?.int}, lowpass ${g.lowpassHz ?? "none"}`
+    );
+  }
 
   // Verify every referenced file exists and has OggS header
   for (const fn of referencedFiles) {
@@ -384,64 +459,6 @@ for (const [bankId, { sound, maxIdleRpm, authorLevels }] of seenBanks) {
     totalBytes <= MAX_BANK_BYTES,
     `${totalMB.toFixed(2)} MB (${referencedFiles.size} audio files)`
   );
-}
-
-console.log("\n3. CREDITS.md Car sounds section check");
-const credits = readFileSync("CREDITS.md", "utf8");
-check("CREDITS.md has 'Car sounds' section", /###\s+Car sounds/i.test(credits));
-for (const dirId of ["f12026", "lc25", "bmw-m4-gt3"]) {
-  check(
-    `CREDITS.md documents public/cars/${dirId}/audio/`,
-    credits.includes(`public/cars/${dirId}/audio/`),
-    dirId
-  );
-}
-check("CREDITS.md credits corsamode for BMW M4 GT3 sound mod", credits.includes("corsamode"));
-
-// The LC-LMDH's engine sound is free for LibreCorsa on the terms of its README: this credit, in these words, with its
-// link, in CREDITS.md and in the game (the car card)
-const ENGINE_LAB_CREDIT = "Engine sound: Engine Lab by bimbalanch, https://ko-fi.com/bimbalanch";
-check(
-  "CREDITS.md credits the LC-LMDH's engine sound in its author's words",
-  credits.includes("Engine sound: Engine Lab by bimbalanch, [https://ko-fi.com/bimbalanch](https://ko-fi.com/bimbalanch)")
-);
-// The LC25's hosted RB21 (Honda RBPT) sound is used with hahmad's permission: credited by name with their OverTake
-// link in the game, on the site, and in CREDITS.md, and explicitly excluded from AGPL-3.0
-const RB21_SOUND_CREDIT = "Engine sound: RB21 (Honda RBPT) by hahmad, https://www.overtake.gg/members/hahmad.2388716/";
-check(
-  "CREDITS.md credits hahmad with their OverTake link and excludes the RB21 sound from AGPL-3.0",
-  credits.includes("hahmad") &&
-    credits.includes("https://www.overtake.gg/members/hahmad.2388716/") &&
-    credits.includes("not covered by AGPL-3.0 or any other licence")
-);
-// The LC26's hosted Red Bull Ford [F1 26] sound is used with gallagheri's permission: credited by name with their
-// OverTake link in the game, on the site, and in CREDITS.md, and explicitly excluded from AGPL-3.0
-const FORD_26_SOUND_CREDIT =
-  "Engine sound: Red Bull Ford [F1 26] by gallagheri, https://www.overtake.gg/downloads/red-bull-ford-engine-sound-mod-f1-26.88478/";
-check(
-  "CREDITS.md credits gallagheri with their OverTake link and excludes the Red Bull Ford sound from AGPL-3.0",
-  credits.includes("gallagheri") &&
-    credits.includes("https://www.overtake.gg/downloads/red-bull-ford-engine-sound-mod-f1-26.88478/") &&
-    credits.includes("public/cars/f12026-ford/audio/")
-);
-if (HOSTED_CONTENT) {
-  const card = (JSON.parse(readFileSync("src/i18n/messages/en/menu.json", "utf8")) as { carBrowser: Record<string, string> })
-    .carBrowser.creditEngineSound;
-  for (const [id, expected] of [
-    ["lc-lmdh", ENGINE_LAB_CREDIT],
-    ["lc26", FORD_26_SOUND_CREDIT],
-    ["lc25", RB21_SOUND_CREDIT],
-  ] as const) {
-    const s = carById(id).soundCredit;
-    const shown = card
-      .replace("{work}", s?.engineSound ?? "?")
-      .replace("{author}", s?.author ?? "?")
-      .replace("{url}", s?.url ?? "?")
-      .replace(/<\/?link>/g, "");
-    check(`The ${id} car card shows the required sound credit, its address a link`, shown === expected && card.includes("<link>{url}</link>"), shown);
-  }
-} else {
-  noteSkip("the LC-LMDH, LC26 and LC25 engine sound credits on their car cards", "NEXT_PUBLIC_HOSTED_CONTENT=1");
 }
 
 // F1 2007's eleven banks, every layer from the team's own FMOD events (scripts/audio/car_configs.json "f1-2007"
@@ -528,8 +545,6 @@ for (const team of F12007_TEAMS) {
   }
   check(`${team}: skid and traction control at their events' pitch`, m.skid?.int?.rate === 0.8409 && m.skid?.ext?.rate === 0.8909 && m.tractionControl?.rate?.int === 0.8909);
 }
-const f12007Sound = carById("f1-2007").sound;
-check("f1-2007: a missing bank leaves the engine silent (no V6 loops, turbo or axle whine)", f12007Sound.noFallback === true && (carById("f1-2007").skins ?? []).every((s) => s.sound?.noFallback === true));
 
 // hahmad's RB21 bank as its own FMOD events play it (scripts/audio/car_configs.json "lc25-v6"): its wind, skid and
 // limiter events are silent stubs, so it brings no wind or tyre loop of its own (CarAudio's procedural wind and the

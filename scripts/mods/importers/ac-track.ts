@@ -22,6 +22,7 @@ import { localIdFrom, packageCredit, type SourceCredit } from "../lib/manifest-f
 import { importTarget, LINE_OPTIONS, LINE_USAGE, lineArgs, PACKAGE_USAGE, parseImportArgs, type Importer } from "../lib/importer";
 import { report } from "../lib/package-check";
 import { BUILT_TRACKS_DIR, runPython } from "../lib/toolchain";
+import { aiCheckWords, checkAiLines, circuitDefaultsNote, withCircuitDefaults, writeCircuitSettings } from "../lib/circuit-build";
 
 const PORTER = "scripts/tracks/port_ac_track.py";
 
@@ -32,6 +33,8 @@ export interface AutoEntry {
   name: string;
   layout: string;
   description?: string;
+  /** "street", "hillclimb" or "oval" from the mod's tags; absent for a permanent circuit */
+  type?: string;
   credit: SourceCredit;
   _auto: {
     layouts: string[];
@@ -295,13 +298,20 @@ ${PACKAGE_USAGE}`,
     const resultsFile = join(tmp, "results.json");
     let results: LayoutResult[] = [];
     try {
+      // The modder's settings over the defaults every mod circuit is built with (lib/circuit-build.ts): an oval's when
+      // the mod's tags make any layout one
+      const ownSettings = values.settings ? (JSON.parse(readFileSync(resolve(values.settings), "utf8")) as Record<string, unknown>) : undefined;
+      const oval = circuits.some((c) => c.entry.type === "oval");
+      const buildSettings = writeCircuitSettings(join(tmp, "settings.json"), ownSettings, { oval });
+      console.log(circuitDefaultsNote(withCircuitDefaults(ownSettings, { oval })));
       try {
         runPython(PORTER, [
           circuits.map((c) => c.builtId).join(","),
           "--src",
           read.src,
           ...circuits.map((c) => `--layout=${c.layout}`),
-          ...(values.settings ? ["--settings", resolve(values.settings)] : []),
+          "--settings",
+          buildSettings,
           "--no-register",
           "--results",
           resultsFile,
@@ -315,7 +325,22 @@ ${PACKAGE_USAGE}`,
       rmSync(tmp, { recursive: true, force: true });
     }
 
-    // 3. Packaged: each circuit built, with the mod's statements always and the licence's text when it may be shared
+    // 3. The AI's plans checked on each circuit built, as the game's own circuits' are (a point-to-point run has no
+    // flying lap), its own step before the packaging
+    if (!values["no-ai-check"]) {
+      for (const c of circuits) {
+        if (!results.find((r) => r.id === c.builtId)?.ok) continue;
+        try {
+          if (readCircuitEntry(join(BUILT_TRACKS_DIR, c.builtId), c.builtId).type === "hillclimb") continue;
+        } catch {
+          continue;
+        }
+        const checks = checkAiLines(c.builtId, undefined, circuits.length > 1 ? c.key : undefined);
+        if (checks) for (const line of aiCheckWords(checks)) console.log(line);
+      }
+    }
+
+    // 4. Packaged: each circuit built, with the mod's statements always and the licence's text when it may be shared
     console.log("==> Packaging");
     const packaged: { c: (typeof circuits)[number]; built: CircuitEntry; contentId: string }[] = [];
     const failed: { key: string; why: string }[] = unread.map((r) => ({ key: keyOf(r.layout), why: r.error ?? "" }));

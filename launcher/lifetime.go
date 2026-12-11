@@ -88,6 +88,13 @@ func (l *lifetime) watch(b *browserProcess) {
 	l.browser = b
 }
 
+// watched is the browser the launcher lives with (nil: none)
+func (l *lifetime) watched() *browserProcess {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.browser
+}
+
 // browserPID is the watched browser's (0 when none), for a launcher that takes over after an update
 func (l *lifetime) browserPID() int {
 	l.mu.Lock()

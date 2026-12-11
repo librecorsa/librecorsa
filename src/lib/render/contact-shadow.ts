@@ -56,6 +56,8 @@ const FOOTPRINT: Record<ShadowKind, [number, number]> = {
   proto: [5.4, 2.4],
   lmdh: [5.9, 2.6],
   classic: [5.3, 2.5],
+  // A Formula Student car: 1.5 m wheelbase, about 2.8 m long and 1.3 m wide over its tyres
+  fs: [3.2, 1.6],
   // A sprint kart: 1.05 m wheelbase, about 1.7 m long and 1.3 m wide over its rear tyres
   kart: [2.0, 1.5],
 };

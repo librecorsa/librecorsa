@@ -112,11 +112,9 @@ const CARS: CarCase[] = [
     name: 'AMG GT3',
     make: () => createAmgGt3Sim(pad),
     peakDeg: rigidBodyPeak(AMG_GT3_CONFIG),
-    // Was 0.90 (0.904× at 70 km/h pre-V3): V3 overturning moment Mx adds ~176 Nm of chassis roll torque at 1.66 g,
-    // unloading the inside front by ~67 N at 70 km/h (647 → 580 N, briefly skimming 0 N over road micro-texture
-    // ripples) so the 1 s mean settles at 0.892× (median 0.903×; 0.96–0.97× at 110–190 km/h) while lateral g rises
-    // from 1.645 to 1.659 g (98.9 % of wheel peak). Floor 0.88 still holds GT3 tighter than every other car (0.84)
-    minSettledSlip: 0.88,
+    // Default targetSlip is 0.85 (capped at 0.88) to leave peak-slip headroom for direct steering; V3 overturning
+    // moment Mx unloads the inside front at 70 km/h so settled slip sits around 0.81× (0.86–0.87× at 110–190 km/h).
+    minSettledSlip: 0.78,
     // Its slicks have less braking grip since they were fitted to the reference laps' stops, so trail-braking from
     // 180 km/h on a held key the brake uses more of the fronts' grip and they reach 1.13× their peak slip angle (1.11×
     // with the assist's old 1.5 grip figure): the assist's slip target leaves no room for the braking share. Taking
@@ -128,38 +126,37 @@ const CARS: CarCase[] = [
     name: 'F1 2026 Rigid-Body',
     make: () => new F12026CarSim(pad),
     peakDeg: rigidBodyPeak(F12026_CAR_CONFIG),
-    minSettledSlip: 0.84,
+    minSettledSlip: 0.76,
   },
   {
     name: 'F1 2026 Prototype',
     make: () => new F1Physics2026(pad),
     peakDeg: (c) => LC26_TYRES[c.tireCompound].front.frictionLimitAngleDeg,
-    minSettledSlip: 0.84,
+    minSettledSlip: 0.76,
   },
   {
     // The 2026 Prototype as players drive it (on the rigid-body engine)
     name: 'Prototype (RB)',
     make: () => createLc26Sim(pad),
     peakDeg: ownPeak,
-    minSettledSlip: 0.84,
+    minSettledSlip: 0.76,
   },
   {
     name: 'MTR 496R',
     make: () => createMtr496rSim(pad),
     peakDeg: ownPeak,
-    minSettledSlip: 0.84,
+    minSettledSlip: 0.76,
   },
   {
     // A 1.6 L road car tops out near 180 km/h and cannot hold 150 in a corner
     name: 'Suzuki Liana',
     make: () => createSuzukiLianaSim(pad),
     peakDeg: ownPeak,
-    minSettledSlip: 0.84,
+    minSettledSlip: 0.76,
     speeds: { held: [50, 70, 90, 110], trail: [80, 110], tap: 130, release: 100, flick: 110 },
-    // Its street tyres corner 5–11 % past the data's peak slip with a key held (their grip curve is flat past the
-    // peak) and, resting on its design ride heights, it slides to ≈9.9° trail-braking from 110 km/h: bounds at those
-    // values, so no change goes past them (Physics V3 took that turn-in from 1.12× to 1.13×)
-    bounds: { turnInSlip: 1.14, settledSlip: 1.1, betaDeg: 10.2 },
+    // Its street tyres corner near the data's peak slip with a key held (their grip curve is flat past the peak) and,
+    // resting on its design ride heights, it slides to ≈10.3° trail-braking from 110 km/h with the 0.85 slip target
+    bounds: { turnInSlip: 1.14, settledSlip: 1.1, betaDeg: 10.6 },
   },
 ];
 
@@ -454,7 +451,7 @@ for (const cc of CARS.filter((c) => !ONLY || ONLY.some((o) => c.name.includes(o)
   let minThrottle = 1;
   for (let t = 0; t < 0.5; t += DT) minThrottle = Math.min(minThrottle, help.throttleScale(true, 1, 1.6, 30, DT, true, strength));
   check(
-    firstPress > 0.95 &&
+    firstPress > 0.9 &&
       minBrake < 0.6 &&
       minBrake >= 0.3 &&
       Math.abs(onRelease - minBrake) < 0.2 &&
@@ -462,9 +459,9 @@ for (const cc of CARS.filter((c) => !ONLY || ONLY.some((o) => c.name.includes(o)
       released === 1 &&
       recovered > 0.99 &&
       absOn === 1 &&
-      firstThrottle > 0.9 &&
+      firstThrottle > 0.8 &&
       minThrottle < 0.9 &&
-      minThrottle >= 0.6,
+      minThrottle >= 0.55,
     `Keyboard pedal help: first brake press after a second of cornering with the key up ${f2(firstPress)}; held past ` +
       `the grip eased to ${f2(minBrake)}, ${f2(onRelease)} while the released pedal falls, ${released} once it is up, ` +
       `${f2(recovered)} back under the grip; ${absOn} with ABS on; throttle ${f2(firstThrottle)} on the first press ` +

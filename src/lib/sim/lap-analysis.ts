@@ -1,4 +1,4 @@
-import { isCurrentLapPhysics, LAP_SAMPLE_STRIDE, type LapRecording, type LapSample } from "./lap-types";
+import { isCurrentLapPhysics, LAP_SAMPLE_STRIDE, lapModCar, type LapRecording, type LapSample } from "./lap-types";
 import type { TurnMetadata, VehicleModelId } from "@/types/f1";
 
 export interface SessionLapEntry {
@@ -150,19 +150,21 @@ export function resolveSectorSplits(
 }
 
 /**
- * Picks this car's fastest saved personal best on `trackId` — never another car's lap.
+ * Picks this car's fastest saved personal best on `trackId` — never another car's lap. The car is `vehicle`'s own, or
+ * the mod car `modCar` on it (lap-types.ts `lapModCar`): a mod car shares its vehicle model's id, never its bests.
  * Prefers the current physics revision before falling back to an older revision of the same car.
  */
 export function selectCarBestLap(
   laps: readonly LapRecording[],
   trackId: string,
   vehicle: VehicleModelId,
+  modCar: string | null = null,
 ): LapRecording | null {
   let currentBest: LapRecording | null = null;
   let legacyBest: LapRecording | null = null;
   for (let i = 0; i < laps.length; i++) {
     const lap = laps[i];
-    if (lap.trackId !== trackId || lap.vehicle !== vehicle || lap.data.length < LAP_SAMPLE_STRIDE) continue;
+    if (lap.trackId !== trackId || lap.vehicle !== vehicle || lapModCar(lap) !== modCar || lap.data.length < LAP_SAMPLE_STRIDE) continue;
     const isCurrent =
       lap.conditions !== undefined && isCurrentLapPhysics(vehicle, lap.conditions.physicsVersion, trackId);
     if (isCurrent) {

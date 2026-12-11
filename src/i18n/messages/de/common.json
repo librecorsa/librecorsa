@@ -108,10 +108,13 @@
   },
   "carClass": {
     "openWheel": "Formel",
-    "gt3": "GT3",
+    "gt3": "GT",
+    "hypercar": "Hypercar",
     "proto": "Proto",
+    "stock": "Stock Car",
     "classic": "Klassiker",
-    "road": "Straße"
+    "road": "Straße",
+    "formulaStudent": "Formula Student"
   },
   "session": {
     "practice": "Training",

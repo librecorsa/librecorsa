@@ -52,6 +52,15 @@ interface EngineEntry extends LoopEntry {
 }
 interface TurboEntry extends LoopEntry {
   boost: number;
+  /**
+   * The loop's gain over the boost (bar, on `Lc26AudioManifest.turboMix`'s axis; a bank ported from its FMOD events): its
+   * event's own curve, every such loop sounding at once, with `turboMix` for the view
+   */
+  gain?: [number, number][];
+  /** With `gain`, its playback rate over the boost, [bar, rate] */
+  rate?: [number, number][];
+  /** With `gain`, its own gain over the throttle, [throttle, gain] */
+  throttle?: [number, number][];
 }
 interface TransmissionEntry extends LoopEntry {
   drivetrainSpeed: number;
@@ -123,6 +132,11 @@ interface TractionLoopEntry extends RawLoopEntry {
   rate?: Partial<Record<Lc26View, number>>;
   /** Gain over the time since the cut ended (s), from its event's `decay` curve */
   release?: [number, number][];
+  /**
+   * A loop per view, the recording through that view's tracks' effects (their EQ and reverb), each at the view's
+   * `gain` and `rate`, in place of `file` (which is then the outside's, for a player without them)
+   */
+  views?: Partial<Record<Lc26View, RawLoopEntry>>;
 }
 /**
  * An ambient loop (wind, tyres rolling, bodywork). With `gain`, its event's own curves: the gain and playback rate over
@@ -201,6 +215,8 @@ export interface GranularSpec {
   trigger?: number;
   /** How near (fraction) a cycle crossed into must have been recorded to the revs */
   window?: number;
+  /** Every head turns with the crank, silent layers' too (`GranularOptions.lockstep`); off when absent */
+  lockstep?: boolean;
 }
 
 export interface Lc26AudioManifest {
@@ -216,10 +232,20 @@ export interface Lc26AudioManifest {
    * engine scale), and the highest road speed the event's parameter reaches (km/h)
    */
   transmissionMix?: { throttleGain: [number, number][]; view: Record<Lc26View, number>; maxSpeed?: number };
+  /**
+   * With turbo loops that carry a `gain` table: their level per view (the view's engine scale), the top of the event's
+   * boost parameter (the boost gauge, bar, is clamped to it) and its blow-off: the view's `blowoff_<view>` one-shot when
+   * the boost falls under `bovBelow`, at the throttle's gain on it (`bovThrottle`)
+   */
+  turboMix?: { view: Record<Lc26View, number>; maxBoost: number; bovBelow?: number; bovThrottle?: [number, number][] };
   oneshots: OneshotEntry[];
   /** The source's backfire (see `BackfireSpec`); a bank with one has no `lift` pops */
   backfire?: BackfireSpec;
-  /** The source's events this bank leaves silent (its limiter, a turbo the car has not got): nothing plays for them */
+  /**
+   * The source's events this bank leaves silent (its limiter, a turbo the car has not got), and a view's gear change its
+   * gear event plays nothing for (`gear_down_ext`): nothing plays for them. `wind`: the car has no wind at all, the bank's
+   * nor CarAudio's procedural one (`silencesWind`)
+   */
   silentEvents?: string[];
   /** Per view, the one-shots on its engine event's rpm sheet (see `RpmShotEntry`), played on the view's bus */
   rpmShots?: Partial<Record<Lc26View, RpmShotEntry[]>>;
@@ -282,6 +308,24 @@ export interface Lc26AudioManifest {
   /** Electric machine whine: pitch from its speed, level from the power it puts in or takes out */
   mgu?: MguSpec;
   /**
+   * Straight-cut gear whine: the loaded gear pair's mesh, pitched by the input shaft (the engine's speed) times the
+   * teeth of that gear's input-shaft gear, so each gear has its own note that saws with the revs. The `transmission`
+   * loops stay the final drive's, on the driveshafts
+   */
+  gearWhine?: GearWhineSpec;
+  /**
+   * The straight-cut pairs as layers of their own, in place of `gearWhine`'s one loop: each forward pair's mesh on its
+   * drive flank and on its coast flank, locked to the engine's speed and the gear, the flanks blended (and the level
+   * set) by the driveshafts' torque where the physics gives it and by the pedal where it does not
+   */
+  gearMesh?: GearMeshSpec;
+  /**
+   * The cockpit's own transaxle: its pairs, level, resonances and low-pass are the ones heard in the cockpit, and
+   * `gearMesh` then plays outside only (each at its view's share while the views crossfade; this one's `gain.int` is
+   * its level). Without it `gearMesh` plays in both views at its per-view `gain`
+   */
+  gearMeshInt?: GearMeshSpec;
+  /**
    * Engine low-pass set by load alone, from `coastHz` on the overrun to `loadHz` at full load, the load smoothed
    * over `tauS` (default 0.025 s). Without it the filter follows revs and load as in any other bank
    */
@@ -300,6 +344,79 @@ export interface DrivelineSpec {
   floor?: number;
   /** Level per view (default 1): the whine is a cockpit sound more than a trackside one */
   gain?: Partial<Record<Lc26View, number>>;
+}
+
+export interface GearWhineSpec extends RawLoopEntry {
+  /** Mesh frequency at which the loop plays at its recorded pitch (Hz) */
+  baseHz: number;
+  /** Teeth of the input-shaft gear of each forward pair, 1st first */
+  teeth: number[];
+  /** Level with no load on the gears, 0..1 (default 0.2), where the physics gives no driveshaft torque */
+  floor?: number;
+  /** Level per view (default 1) */
+  gain?: Partial<Record<Lc26View, number>>;
+}
+
+export interface GearMeshSpec {
+  /**
+   * Per forward gear, 1st first: the pair's mesh on each flank, recorded with the input shaft at `shaftHz` (rev/s; a
+   * box with a reduction ahead of its pairs gives the engine's speed at which the recording plays as it is).
+   * `ratio` (optional): the gearbox input shaft's turns per driveshaft turn in that gear (the pair's ratio times the
+   * final drive). With it, the input shaft is never taken faster than the driveshafts allow, with a margin for other
+   * gear sets: while the clutch slips on a launch the pair turns with the road speed, not the engine
+   */
+  gears: { drive: string; coast: string; shaftHz: number; ratio?: number }[];
+  /**
+   * Optional: the mesh's level by the input shaft's speed, `dbPerDoubling` dB per doubling up to `refHz` (rev/s;
+   * default the pair's `shaftHz`), never above the recorded level. Without it the level does not depend on speed
+   */
+  speedLevel?: { dbPerDoubling: number; refHz?: number };
+  /** Level with no load on the gears, 0..1 (default 0.2), where the physics gives no driveshaft torque */
+  floor?: number;
+  /** Level per view (default 1) */
+  gain?: Partial<Record<Lc26View, number>>;
+  /** Fixed resonances it is heard through (the case, the chassis, the cabin): peaks after the mesh voices */
+  resonances?: { hz: number; db: number; q?: number }[];
+  /** Optional: a fixed two-pole low-pass (Hz) after the resonances, the path from the case to the listener */
+  lowpassHz?: number;
+}
+
+/**
+ * Playback rate, level and drive-flank share of a `gearMesh` pair: the gear's pair at the engine's speed, at `load`
+ * (0..1), the flanks crossed over by `onness`; silent in neutral and reverse, and in a gear the spec has no pair for
+ */
+export function gearMeshMix(
+  spec: Pick<GearMeshSpec, 'gears' | 'gain' | 'speedLevel'>,
+  rpm: number,
+  gear: number,
+  load: number,
+  onness: number,
+  viewMix: number,
+  driveshaftRadS?: number
+): { pair: number; rate: number; drive: number; coast: number } {
+  const pair = Number.isInteger(gear) && gear >= 1 && gear <= spec.gears.length ? gear - 1 : -1;
+  if (pair < 0 || !Number.isFinite(rpm) || rpm <= 0) return { pair: -1, rate: 1, drive: 0, coast: 0 };
+  const viewGain = (spec.gain?.ext ?? 1) * (1 - viewMix) + (spec.gain?.int ?? 1) * viewMix;
+  let level = viewGain * clamp01(Number.isFinite(load) ? load : 0);
+  const on = clamp01(Number.isFinite(onness) ? onness : 0);
+  const recHz = Math.max(1, spec.gears[pair].shaftHz);
+  // The input shaft: the engine's speed with the clutch home, the driveshafts' (with a 15 % margin) while it slips
+  let shaftHz = rpm / 60;
+  const ratio = spec.gears[pair].ratio;
+  if (ratio !== undefined && ratio > 0 && driveshaftRadS !== undefined && Number.isFinite(driveshaftRadS)) {
+    shaftHz = Math.min(shaftHz, (Math.abs(driveshaftRadS) * ratio * 1.15) / (2 * Math.PI));
+  }
+  const sl = spec.speedLevel;
+  if (sl && Number.isFinite(sl.dbPerDoubling)) {
+    const ref = Math.max(1, sl.refHz ?? recHz);
+    level *= Math.min(1, Math.pow(Math.max(1e-6, shaftHz) / ref, sl.dbPerDoubling / (20 * Math.log10(2))));
+  }
+  return {
+    pair,
+    rate: Math.min(4, Math.max(0.25, shaftHz / recHz)),
+    drive: level * Math.sin(on * Math.PI * 0.5),
+    coast: level * Math.cos(on * Math.PI * 0.5),
+  };
 }
 
 export interface MguSpec extends RawLoopEntry {
@@ -398,6 +515,27 @@ export function drivelineMix(
     axisKmh: Math.abs(Number.isFinite(shaftRadS) ? shaftRadS : 0) * spec.kmhPerRadS,
     onness: clamp01(0.5 + torque / (0.2 * Math.max(1, spec.torqueRefNm))),
     level: floor + (1 - floor) * Math.sqrt(clamp01(Math.abs(torque) / ref)),
+  };
+}
+
+/**
+ * Playback rate and level of the gear whine: the mesh of the pair in gear at the engine's speed, at `load` (0..1, the
+ * driveline's level); silent in neutral and reverse, and in a gear the spec has no teeth for
+ */
+export function gearWhineMix(
+  spec: Pick<GearWhineSpec, 'baseHz' | 'teeth' | 'gain'>,
+  rpm: number,
+  gear: number,
+  load: number,
+  viewMix: number
+): { rate: number; gain: number } {
+  const teeth = Number.isInteger(gear) && gear >= 1 ? spec.teeth[gear - 1] : undefined;
+  if (!teeth || !Number.isFinite(rpm) || rpm <= 0) return { rate: 1, gain: 0 };
+  const viewGain = (spec.gain?.ext ?? 1) * (1 - viewMix) + (spec.gain?.int ?? 1) * viewMix;
+  const meshHz = (rpm / 60) * teeth;
+  return {
+    rate: Math.min(4, Math.max(0.25, meshHz / Math.max(1, spec.baseHz))),
+    gain: viewGain * clamp01(Number.isFinite(load) ? load : 0),
   };
 }
 
@@ -752,6 +890,8 @@ export class Lc26SoundBank {
   };
   private turboOn: LoopGrid | null = null;
   private turboOff: LoopGrid | null = null;
+  /** The boost (on `turboMix`'s axis) the last update heard: its blow-off fires as the boost falls through `bovBelow` */
+  private prevTurboBoost = 0;
   private transOn: LoopGrid | null = null;
   private transOff: LoopGrid | null = null;
   private readonly oneshots = new Map<string, AudioBuffer[]>();
@@ -759,6 +899,8 @@ export class Lc26SoundBank {
   private readonly popTuning: SoundBankPopTuning;
   private skidVoices: Partial<Record<Lc26View, LoopVoice>> = {};
   private tcVoice: LoopVoice | null = null;
+  /** The traction control's loop per view (`TractionLoopEntry.views`) */
+  private tcViewVoices: Partial<Record<Lc26View, LoopVoice>> = {};
   private windVoice: LoopVoice | null = null;
   /** The car's scale on the bank's own wind (`setWindGain`) */
   private windGain = 1;
@@ -777,6 +919,11 @@ export class Lc26SoundBank {
   /** Time since a `throttleCut` up-shift (s): the throttle is shut on every frame within `shift.cutS` of it */
   private cutT = Infinity;
   private mguVoice: LoopVoice | null = null;
+  private gearWhineVoice: LoopVoice | null = null;
+  /** A `gearMesh` bank's pairs, 1st first: each flank's voice */
+  private meshVoices: { drive: LoopVoice; coast: LoopVoice }[] = [];
+  /** A `gearMeshInt` bank's cockpit pairs, the same way */
+  private meshVoicesInt: { drive: LoopVoice; coast: LoopVoice }[] = [];
   /** The engine played from its recorded sweeps (a `granular` bank, where the browser can), in place of its loops */
   private granular: GranularEngineNode | null = null;
   private readonly toneNodes: AudioNode[] = [];
@@ -875,7 +1022,14 @@ export class Lc26SoundBank {
       };
       this.engine[view] = { on: grid('on'), off: grid('off') };
     }
-    this.turboOn = new LoopGrid(ctx, this.bus, manifest.turbo.filter((e) => e.layer === 'on').map((e) => e.boost));
+    const turboOn = manifest.turbo.filter((e) => e.layer === 'on');
+    this.turboOn = new LoopGrid(
+      ctx,
+      this.bus,
+      turboOn.map((e) => e.boost),
+      turboOn.map((e) => e.gain),
+      turboOn.map((e) => (e.throttle || e.rate ? { throttle: e.throttle, rate: e.rate } : undefined))
+    );
     this.turboOff = new LoopGrid(ctx, this.bus, manifest.turbo.filter((e) => e.layer === 'off').map((e) => e.boost));
     const transOn = manifest.transmission.filter((e) => e.layer === 'on');
     this.transOn = new LoopGrid(
@@ -906,7 +1060,14 @@ export class Lc26SoundBank {
       this.skidVoices[view] = voice;
       rawLoops.push({ file: entry.file, voice });
     }
-    if (manifest.tractionControl) {
+    const tcViews = manifest.tractionControl?.views;
+    if (tcViews?.int && tcViews.ext) {
+      for (const view of ['ext', 'int'] as Lc26View[]) {
+        const voice = new LoopVoice(ctx, this.bus, 0);
+        this.tcViewVoices[view] = voice;
+        rawLoops.push({ file: tcViews[view]!.file, voice });
+      }
+    } else if (manifest.tractionControl) {
       this.tcVoice = new LoopVoice(ctx, this.bus, 0);
       rawLoops.push({ file: manifest.tractionControl.file, voice: this.tcVoice });
     }
@@ -926,6 +1087,45 @@ export class Lc26SoundBank {
     if (manifest.mgu?.file && manifest.mgu.baseRpm > 0 && manifest.mgu.fullKw > 0) {
       this.mguVoice = new LoopVoice(ctx, this.bus, 0);
       rawLoops.push({ file: manifest.mgu.file, voice: this.mguVoice });
+    }
+    if (manifest.gearWhine?.file && manifest.gearWhine.baseHz > 0 && manifest.gearWhine.teeth?.length) {
+      this.gearWhineVoice = new LoopVoice(ctx, this.bus, 0);
+      rawLoops.push({ file: manifest.gearWhine.file, voice: this.gearWhineVoice });
+    }
+    // The pairs' voices through the case's and the cabin's fixed resonances (and the spec's low-pass, where it has one);
+    // a `gearMeshInt` bank's cockpit pairs through their own
+    const meshSpecs: [GearMeshSpec | undefined, { drive: LoopVoice; coast: LoopVoice }[]][] = [
+      [manifest.gearMesh, this.meshVoices],
+      [manifest.gearMeshInt, this.meshVoicesInt],
+    ];
+    for (const [spec, voices] of meshSpecs) {
+      if (!spec?.gears?.length) continue;
+      let into: AudioNode = this.bus;
+      if (spec.lowpassHz !== undefined && spec.lowpassHz > 0) {
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = spec.lowpassHz;
+        // (a low-pass's Q is in dB: -3.01 dB is the two-pole Butterworth's 0.707)
+        lp.Q.value = -3.0103;
+        lp.connect(into);
+        this.toneNodes.push(lp);
+        into = lp;
+      }
+      for (const r of [...(spec.resonances ?? [])].reverse()) {
+        const peak = ctx.createBiquadFilter();
+        peak.type = 'peaking';
+        peak.frequency.value = r.hz;
+        peak.Q.value = r.q ?? 1;
+        peak.gain.value = r.db;
+        peak.connect(into);
+        this.toneNodes.push(peak);
+        into = peak;
+      }
+      for (const pair of spec.gears) {
+        const v = { drive: new LoopVoice(ctx, into, 0), coast: new LoopVoice(ctx, into, 0) };
+        voices.push(v);
+        rawLoops.push({ file: pair.drive, voice: v.drive }, { file: pair.coast, voice: v.coast });
+      }
     }
     // Per-view tone stage, between the view's bus and the shared engine filter
     for (const view of ['ext', 'int'] as Lc26View[]) {
@@ -1067,7 +1267,11 @@ export class Lc26SoundBank {
         })
       );
       if (this.disposed) return false;
-      const options = { trigger: spec.trigger ?? DEFAULT_GRANULAR_OPTIONS.trigger, window: spec.window ?? DEFAULT_GRANULAR_OPTIONS.window };
+      const options = {
+        trigger: spec.trigger ?? DEFAULT_GRANULAR_OPTIONS.trigger,
+        window: spec.window ?? DEFAULT_GRANULAR_OPTIONS.window,
+        ...(spec.lockstep ? { lockstep: true } : {}),
+      };
       this.granular = await GranularEngineNode.create(ctx, tracks, options, this.viewBus.ext, this.viewBus.int);
       return true;
     } catch (e) {
@@ -1084,6 +1288,11 @@ export class Lc26SoundBank {
   /** The bank brings its own wind (CarAudio then mutes its procedural wind) */
   public get hasWind(): boolean {
     return !!this.windVoice?.buffer;
+  }
+
+  /** The car has no wind at all (`silentEvents` lists it): CarAudio mutes its procedural wind as well */
+  public get silencesWind(): boolean {
+    return !!this.manifest?.silentEvents?.includes('wind');
   }
 
   /** The bank brings its own tyre rolling noise (CarAudio then eases its road roar) */
@@ -1375,9 +1584,22 @@ export class Lc26SoundBank {
     // Turbo (`boost` = gauge bar; pitched subtly with boost so spool rises naturally)
     const onnessExt = lerpTable(m.throttleCurve.ext, effThrottle);
     const boost = Math.max(0, inp.boostBarGauge);
-    const boostFade = engineAlive * Math.min(1, boost / 0.25) * (0.35 + 0.65 * Math.min(1, boost / 2.2));
-    this.turboOn?.update(boost, boostFade * Math.sin(onnessExt * Math.PI * 0.5), false, now, dt, tau);
-    this.turboOff?.update(boost, boostFade * Math.cos(onnessExt * Math.PI * 0.5), false, now, dt, tau);
+    const turboMix = m.turboMix;
+    if (turboMix && m.turbo.some((e) => e.gain)) {
+      // The source's turbo recording(s): each one's gain and rate over its event's boost parameter, at the view's level
+      const x = Math.min(turboMix.maxBoost, boost);
+      this.turboOn?.update(x, engineAlive * this.perView(turboMix.view), false, now, dt, tau, 0.02, 1, effThrottle);
+      // Its blow-off: as the boost falls into the low end of the event's boost sheet
+      if (turboMix.bovBelow !== undefined && this.prevTurboBoost >= turboMix.bovBelow && x < turboMix.bovBelow && engineAlive > 0) {
+        const g = turboMix.bovThrottle ? lerpTable(turboMix.bovThrottle, effThrottle) : 1;
+        if (g > 1e-3) this.playOneshot(`blowoff_${inp.view}`, g);
+      }
+      this.prevTurboBoost = x;
+    } else {
+      const boostFade = engineAlive * Math.min(1, boost / 0.25) * (0.35 + 0.65 * Math.min(1, boost / 2.2));
+      this.turboOn?.update(boost, boostFade * Math.sin(onnessExt * Math.PI * 0.5), false, now, dt, tau);
+      this.turboOff?.update(boost, boostFade * Math.cos(onnessExt * Math.PI * 0.5), false, now, dt, tau);
+    }
 
     // Transmission whine (`drivetrain_speed`; taken as road speed in km/h, clamped to its 0..300 range). A bank with
     // a `driveline` section, on physics that gives the driveshafts, takes the speed, the on/off blend and the level
@@ -1406,6 +1628,40 @@ export class Lc26SoundBank {
     } else {
       this.transOn?.update(dsAxis, transLevel * Math.sin(transOnness * Math.PI * 0.5), true, now, dt, tau);
       this.transOff?.update(dsAxis, transLevel * Math.cos(transOnness * Math.PI * 0.5), true, now, dt, tau);
+    }
+
+    // Gear whine: the loaded pair at the engine's speed, levelled by the driveshafts' torque where the physics gives it
+    // and by the pedal where it does not
+    if (this.gearWhineVoice && m.gearWhine) {
+      const floor = clamp01(m.gearWhine.floor ?? 0.2);
+      const load = drive ? drive.level : floor + (1 - floor) * effThrottle;
+      const whine = gearWhineMix(m.gearWhine, inp.rpm, inp.gear, load * dsFade, this.viewMix);
+      this.gearWhineVoice.set(whine.gain, whine.rate, now, dt, 0.03, 0.015);
+    }
+    // The transaxle's pairs: `gearMesh` in both views at its per-view gain, or outside only where the bank has the
+    // cockpit's own (`gearMeshInt`), which then plays in the cockpit at its `gain.int`
+    const meshes: [GearMeshSpec | undefined, { drive: LoopVoice; coast: LoopVoice }[], GearMeshSpec['gain']][] = [
+      [m.gearMesh, this.meshVoices, this.meshVoicesInt.length ? { ext: m.gearMesh?.gain?.ext ?? 1, int: 0 } : m.gearMesh?.gain],
+      [m.gearMeshInt, this.meshVoicesInt, { ext: 0, int: m.gearMeshInt?.gain?.int ?? 1 }],
+    ];
+    for (const [spec, voices, gain] of meshes) {
+      if (!spec || !voices.length) continue;
+      const floor = clamp01(spec.floor ?? 0.2);
+      const load = drive ? drive.level : floor + (1 - floor) * effThrottle;
+      const mesh = gearMeshMix(
+        { gears: spec.gears, speedLevel: spec.speedLevel, gain },
+        inp.rpm,
+        inp.gear,
+        load * dsFade,
+        drive ? drive.onness : onnessExt,
+        this.viewMix,
+        inp.driveshaftRadS
+      );
+      for (let i = 0; i < voices.length; i++) {
+        const on = i === mesh.pair;
+        voices[i].drive.set(on ? mesh.drive : 0, mesh.rate, now, dt, 0.03, 0.015);
+        voices[i].coast.set(on ? mesh.coast : 0, mesh.rate, now, dt, 0.03, 0.015);
+      }
     }
 
     // Electric machine whine: silent unless the physics reports its power
@@ -1479,7 +1735,14 @@ export class Lc26SoundBank {
       // The events' level and pitch per view, and their release after the cut (their `decay` curve)
       this.tcOffS = inp.tcActive ? 0 : this.tcOffS + dt;
       this.tcLevel = inp.tcActive ? this.tcLevel + (1 - this.tcLevel) * Math.min(1, dt / 0.03) : Math.min(this.tcLevel, lerpTable(tcBank.release, this.tcOffS));
-      this.tcVoice?.set(this.tcLevel * this.perView(tcBank.gain), this.perView(tcBank.rate ?? { ext: 1, int: 1 }), now, dt, 0.01);
+      if (this.tcViewVoices.ext) {
+        // Each view's own loop at its level, crossfaded as the views are
+        for (const view of ['ext', 'int'] as Lc26View[]) {
+          this.tcViewVoices[view]?.set(this.tcLevel * this.perView({ [view]: tcBank.gain[view] ?? 0 }), tcBank.rate?.[view] ?? 1, now, dt, 0.01);
+        }
+      } else {
+        this.tcVoice?.set(this.tcLevel * this.perView(tcBank.gain), this.perView(tcBank.rate ?? { ext: 1, int: 1 }), now, dt, 0.01);
+      }
     } else {
       this.tcLevel += ((inp.tcActive ? 1 : 0) - this.tcLevel) * Math.min(1, dt / (inp.tcActive ? 0.03 : 0.12));
       this.tcVoice?.set(this.tcLevel * 0.35, 1, now, dt, 0.03);
@@ -1514,10 +1777,11 @@ export class Lc26SoundBank {
       this.bodyworkVoice?.set(0.5 * clamp01(inp.bodywork ?? 0) * this.viewMix, 1, now, dt, 0.05);
     }
 
-    // Rev limiter bounce (interior limiter recording), retriggered while held on the limiter
+    // Rev limiter bounce, retriggered while held on the limiter: a bank's own limiter event per view at its level
+    // (`limiter_<view>`), else the interior limiter recording
     this.limiterCooldown = Math.max(0, this.limiterCooldown - dt);
     if (rpm >= inp.limiterRpm - 60 && thr > 0.9 && this.limiterCooldown === 0) {
-      this.playOneshot('limiter', inp.view === 'int' ? 0.3 : 0.18);
+      if (!this.playOneshot(`limiter_${inp.view}`, 1)) this.playOneshot('limiter', inp.view === 'int' ? 0.3 : 0.18);
       this.limiterCooldown = m.limiterRetriggerS ?? 0.9;
     }
   }
@@ -1567,10 +1831,16 @@ export class Lc26SoundBank {
     this.transOff?.stopAll();
     for (const v of Object.values(this.skidVoices)) v?.stop();
     this.tcVoice?.stop();
+    for (const v of Object.values(this.tcViewVoices)) v?.stop();
     this.windVoice?.stop();
     this.rollingVoice?.stop();
     this.bodyworkVoice?.stop();
     this.mguVoice?.stop();
+    this.gearWhineVoice?.stop();
+    for (const v of [...this.meshVoices, ...this.meshVoicesInt]) {
+      v.drive.stop();
+      v.coast.stop();
+    }
     this.granular?.dispose();
     this.granular = null;
     for (const n of this.toneNodes) n.disconnect();
@@ -1648,9 +1918,10 @@ export function prefetchSoundBank(assetDir: string): void {
         ...(m.turbo ?? []).map((e) => e.file),
         ...(m.oneshots ?? []).map((e) => e.file),
         ...Object.values(m.skid ?? {}).filter(Boolean).map((e) => (e as { file: string }).file),
-        ...(m.tractionControl ? [m.tractionControl.file] : []),
+        ...(m.tractionControl ? [m.tractionControl.file, ...Object.values(m.tractionControl.views ?? {}).map((e) => e!.file)] : []),
         ...[m.wind, m.tyreRolling, m.bodywork].filter((e): e is RawLoopEntry => !!e).map((e) => e.file),
         ...(m.mgu?.file ? [m.mgu.file] : []),
+        ...(m.gearWhine?.file ? [m.gearWhine.file] : []),
         ...(m.granular?.tracks ?? []).map((t) => t.file),
       ]);
       for (const f of files) {

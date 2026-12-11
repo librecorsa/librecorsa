@@ -15,11 +15,12 @@ import { FlatGroundQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery
 import { VehiclePhysics } from '../../src/lib/sim/f12026-car/VehiclePhysics';
 import { createLc26Sim, LC26_SIM_PROFILE, lc26TunedProfileCar } from '../../src/lib/sim/f12026-car/Lc26Sim';
 import { plannedDownforceCoef, plannedMu } from '../../src/lib/sim/speed-profile';
-import { LC26_TUNED_CONFIG } from '../../src/lib/sim/f12026-car/Lc26Tune';
-import { LC26_CAR_CONFIG } from '../../src/lib/sim/f12026-car/Lc26Config';
+import { LC26_TUNE, LC26_TUNED_CONFIG } from '../../src/lib/sim/f12026-car/Lc26Tune';
+import { buildLc26Config, LC26_CAR_CONFIG } from '../../src/lib/sim/f12026-car/Lc26Config';
 import { LC26_AI_REFERENCE } from '../../src/lib/sim/lc26-data';
 import { createFlatTestTrack } from '../lib/flat-track';
 import { measureLc26, LC26_TUNED } from '../lib/lc26-measure';
+import { drainPlankContact } from '../../src/lib/sim/plank-contact';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -403,7 +404,9 @@ console.log('\n== Carbon brakes, by their temperature');
   };
   const [cold, start, hot] = [100, 250, 450].map(stop);
   const row = (x: { m: number; peak: number }) => `${f(x.m, 1)} m, ${f(x.peak)} g`;
-  check('300–100 km/h on discs at 450 °C peaks at 5.0 to 5.6 g', between(hot.peak, 5.0, 5.6), row(hot));
+  // 4.8 g (was 5.0) since the 2026 drag of 8 Dec 2026 (CdA 1.50 m² with the flaps shut, was 1.655): at 300 km/h it
+  // takes 660 N off the stop, 0.08 g of the peak (5.03 g over 85.0 m before, 4.95 g over 87.2 m after) [measured]
+  check('300–100 km/h on discs at 450 °C peaks at 4.8 to 5.6 g', between(hot.peak, 4.8, 5.6), row(hot));
   check('... at the 250 °C the car starts with, 6 to 12 % under that', between(1 - start.peak / hot.peak, 0.06, 0.12), row(start));
   check('... and at 100 °C 15 to 25 % under it, over 4 to 9 m more road', between(1 - cold.peak / hot.peak, 0.15, 0.25) && between(cold.m - hot.m, 4, 9), row(cold));
 }
@@ -459,33 +462,50 @@ console.log('\n== Ride heights and downforce against speed');
   const at = (kmh: number) => {
     const sim = fresh(kmh);
     const v = kmh / 3.6;
-    const acc = { front: 0, rear: 0, cla: 0 };
+    const acc = { front: 0, rear: 0, cla: 0, load: 0, plankN: 0 };
     let n = 0;
+    // The plank's closest point to the road (its outline, the road's texture under it) and the force it takes
+    let plankClearMm = Infinity;
     for (let t = 0; t < 5; t += H) {
       sim.step(H, { throttle: THREE.MathUtils.clamp(0.5 + 0.6 * (v - sim.vxMs), 0, 1) });
+      const pc = sim.telemetry.plankContact;
       if (t > 3) {
         const tl = sim.telemetry;
         acc.front += (tl.wheelRideHeightsMm[0] + tl.wheelRideHeightsMm[1]) / 2;
         acc.rear += (tl.wheelRideHeightsMm[2] + tl.wheelRideHeightsMm[3]) / 2;
         acc.cla += tl.downforceN / (0.5 * tl.airDensityKgM3 * sim.vxMs * sim.vxMs);
+        acc.load += tl.downforceN + sim.vehicle.totalMassKg * 9.81;
+        if (pc) {
+          for (let k = 0; k < (pc.outline?.count ?? 0); k++) plankClearMm = Math.min(plankClearMm, 1000 * pc.outline!.minClearanceM[k]);
+          for (let k = 0; k < pc.count; k++) acc.plankN += pc.peakN[k];
+        }
         n++;
       }
+      if (pc) drainPlankContact(pc);
     }
-    return { front: acc.front / n, rear: acc.rear / n, cla: acc.cla / n };
+    return { front: acc.front / n, rear: acc.rear / n, cla: acc.cla / n, plankClearMm, plankShare: acc.plankN / acc.load };
   };
   const p = [150, 200, 250, 300].map((kmh) => ({ kmh, ...at(kmh) }));
   const row = p.map((x) => `${x.kmh}: ${f(x.front, 0)} / ${f(x.rear, 0)} mm, CL·A ${f(x.cla)}`).join('   ');
   console.log(`INFO  ${row}`);
   check('CL·A 5.0 or more from 150 to 250 km/h', p.slice(0, 3).every((x) => x.cla >= 5.0), p.slice(0, 3).map((x) => f(x.cla)).join(' / '));
   check('... and at 300 km/h still 88 % of its value at 200', p[3].cla >= 0.88 * p[1].cla, `${f(p[3].cla)} against ${f(p[1].cla)}`);
-  check('At 300 km/h the front axle rides 18 mm or more off the road', p[3].front >= 18, `${f(p[3].front, 1)} mm`);
+  // A 2026 floor works down to the plank, and the car runs it close to the road at speed: there it rides on its tyres,
+  // the plank within a few mm of the road and touching it only where the road or the car's pitch brings it down
+  check(
+    'At 300 km/h the plank runs within 8 mm of the road, the car on its tyres (under 2 % of the load on the plank)',
+    p[3].plankClearMm <= 8 && p[3].plankShare < 0.02,
+    `${f(p[3].plankClearMm, 1)} mm, ${f(100 * p[3].plankShare, 1)} %`
+  );
 }
 
 console.log('\n== Where the drag acts');
 {
   // Held at 300 km/h on flat ground, the flaps shut and then open: the front axle's load with every element's drag at
-  // its own height, against the same car with all the drag at the one height the elements give at rest
-  const lumped = { ...C, aero: { ...C.aero, dragCentreY: LC26_CAR_CONFIG.aero.dragCentreY, wings: C.aero.wings.map((w) => ({ ...w, dragY: undefined })) } } as typeof C;
+  // its own height, against the same car with all the drag at the one height the elements give at rest. That height
+  // is the tuned car's own, with its element drag gains (`elementCdGain`): 0.226 m, where the data's car has 0.250 m
+  const atRest = buildLc26Config({ ...LC26_TUNE, dragAtElements: false }).aero.dragCentreY;
+  const lumped = { ...C, aero: { ...C.aero, dragCentreY: atRest, wings: C.aero.wings.map((w) => ({ ...w, dragY: undefined })) } } as typeof C;
   const frontAxle = (config: typeof C, open: boolean) => {
     const car = new VehiclePhysics({ ground: new FlatGroundQuery(0), config, airDensity: 1.225 });
     const v = 300 / 3.6;
@@ -511,6 +531,55 @@ console.log('\n== Where the drag acts');
   check('Flaps open: the drag acts lower, and the front axle carries 100 to 200 N more', own.flaps > 0.99 && between(open, 100, 200), `${f(open, 0)} N`);
 }
 
+console.log('\n== The run-up\'s top-up at the line');
+{
+  // Straight down a flat lap of 2 km from 1.5 km out, the run-up marked as the adapter marks it (`ersRunUpFromM`) until
+  // its own line: a frame-timed one, which can land a few steps after the physics' lap wrap or a step before it. Either
+  // way the store must be full past the first line and left alone at the second. The physics finds its wrap a step
+  // after the car crosses (it reads the lap's progress before it moves), so each crossing's store is the most in the
+  // four steps after it
+  const L = 2000;
+  const run = (adapterLagSteps: number) => {
+    const car = new VehiclePhysics({
+      ground: new FlatGroundQuery(0),
+      config: C,
+      airDensity: 1.225,
+      locateProgress: (_x, z) => (((z % L) + L) % L) / L,
+      lapLengthM: L,
+    });
+    car.reset(0, 1500, 0, 250 / 3.6);
+    car.ersEnergyJ = 0.5 * C.ers.ERS_MAX_CHARGE;
+    const dt = VehiclePhysics.FIXED_DT;
+    const pct = () => (100 * car.ersEnergyJ) / C.ers.ERS_MAX_CHARGE;
+    let crossStep = -1;
+    let adapterSawLine = false;
+    const cross: { before: number; after: number }[] = [];
+    for (let i = 0; i < 40 / dt && (cross.length < 2 || i - crossStep <= 4); i++) {
+      // The adapter's line: `adapterLagSteps` after the car crosses, or (negative) within two steps before it
+      const lineAhead = Math.floor((car.position.z + 2 * car.speedMs * dt) / L) > Math.floor(car.position.z / L);
+      if (adapterLagSteps < 0 && cross.length === 0 && lineAhead) adapterSawLine = true;
+      if (adapterLagSteps > 0 && cross.length > 0 && i - crossStep >= adapterLagSteps) adapterSawLine = true;
+      car.ersRunUpFromM = adapterSawLine ? null : 1500;
+      const before = pct();
+      const z0 = car.position.z;
+      car.step(dt, { throttle: 1, brake: 0, steer: 0 });
+      if (Math.floor(car.position.z / L) > Math.floor(z0 / L)) {
+        crossStep = i;
+        cross.push({ before, after: pct() });
+      } else if (cross.length > 0 && i - crossStep <= 4) cross[cross.length - 1].after = Math.max(cross[cross.length - 1].after, pct());
+    }
+    return cross;
+  };
+  for (const lag of [4, -1]) {
+    const cross = run(lag);
+    check(
+      `The adapter's line ${lag > 0 ? `${lag} steps after` : 'a step before'} the car crosses: full past the first line, the second left alone`,
+      cross.length === 2 && cross[0].after >= 99.9 && cross[1].before < 90 && cross[1].after - cross[1].before < 1,
+      cross.map((x) => `${f(x.before, 1)} → ${f(x.after, 1)} %`).join(', ')
+    );
+  }
+}
+
 console.log('\n== Laps of Rwanda (autopilot)');
 {
   const track = getActiveTrackData();
@@ -522,7 +591,12 @@ console.log('\n== Laps of Rwanda (autopilot)');
   let last = lap0;
   let maxSlipDeg = 0;
   let pastEdgeM = 0;
-  let minFront = Infinity;
+  // The plank's outline on the road (plank-contact.ts): its strikes, the longest, and its time on the road, on level
+  // road and in the compressions (where the road's vertical curve at the car's speed pushes up 0.3 g or more [est]);
+  // in a compression, the least the road still pushed as a strike ended
+  const COMPRESSION_G = 0.3;
+  const strikes = { level: { n: 0, onS: 0, longestS: 0 }, dip: { n: 0, onS: 0, longestS: 0, endG: Infinity } };
+  const plank = { runS: 0, runOnS: 0, peakG: 0, lapsS: 0 };
   let lapS = NaN;
   let grain = 0;
   let blister = 0;
@@ -534,9 +608,26 @@ console.log('\n== Laps of Rwanda (autopilot)');
   // The discs each time the pedal goes down on the last lap: the coolest and hottest front and rear (°C)
   const discC = { front: [Infinity, 0], rear: [Infinity, 0] };
   let offPedalS = 9;
+  // The store (%) across each crossing of the line, the frame before and the most in the three after (the run-up's
+  // top-up lands at the physics' own lap wrap, within a step of the timer's line). Found by the lap distance's wrap:
+  // the hot lap is lap 1 from its placement, so the lap count moves first at the end of the timed lap
+  const lineSoc: { before: number; after: number }[] = [];
+  let socBefore = sim.telemetry.ersBatteryPercent;
+  let prevS = sim.sMeters;
+  let sinceLine = Infinity;
   const LAPS = 4;
   for (let t = 0; t < 600 && sim.telemetry.lapCount < lap0 + LAPS + 1; t += 1 / 60) {
     sim.step(1 / 60, {});
+    const soc = sim.telemetry.ersBatteryPercent;
+    if (sim.sMeters < prevS - track.totalLengthM / 2) {
+      lineSoc.push({ before: socBefore, after: soc });
+      sinceLine = 0;
+    } else if (sinceLine < 3) {
+      lineSoc[lineSoc.length - 1].after = Math.max(lineSoc[lineSoc.length - 1].after, soc);
+      sinceLine++;
+    }
+    socBefore = soc;
+    prevS = sim.sMeters;
     const onPedal = sim.vehicle.telemetry.brake > 0.3;
     if (onPedal && offPedalS > 1 && sim.telemetry.lapCount === lap0 + LAPS) {
       const W = sim.vehicle.wheels;
@@ -552,8 +643,26 @@ console.log('\n== Laps of Rwanda (autopilot)');
     if (sim.telemetry.lapCount >= lap0 + 1) {
       maxSlipDeg = Math.max(maxSlipDeg, (Math.abs(Math.atan2(sim.vyMs, Math.max(5, Math.abs(sim.vxMs)))) * 180) / Math.PI);
       pastEdgeM = Math.max(pastEdgeM, Math.abs(sim.lateralOffsetM) - track.getSampleAtDistance(sim.sMeters).width / 2);
-      minFront = Math.min(minFront, sim.telemetry.wheelRideHeightsMm[0], sim.telemetry.wheelRideHeightsMm[1]);
+      const o = sim.telemetry.plankContact?.outline;
+      let on = 0;
+      for (let k = 0; k < (o?.count ?? 0); k++) on = Math.max(on, o!.contactS[k]);
+      const roadG = (track.getSampleAtDistance(sim.sMeters).verticalCurvature * sim.vxMs * sim.vxMs) / 9.81;
+      if (on > 0) {
+        plank.runS += 1 / 60;
+        plank.runOnS += on;
+        plank.peakG = Math.max(plank.peakG, roadG);
+      } else if (plank.runS > 0) {
+        const where = plank.peakG >= COMPRESSION_G ? strikes.dip : strikes.level;
+        where.n++;
+        where.onS += plank.runOnS;
+        where.longestS = Math.max(where.longestS, plank.runS);
+        if (where === strikes.dip) strikes.dip.endG = Math.min(strikes.dip.endG, roadG);
+        plank.runS = plank.runOnS = plank.peakG = 0;
+      }
+      plank.lapsS += 1 / 60;
     }
+    const pc = sim.telemetry.plankContact;
+    if (pc) drainPlankContact(pc);
     sim.vehicle.wheels.forEach((w, i) => {
       grain = Math.max(grain, w.grainLevel);
       blister = Math.max(blister, w.blisterLevel);
@@ -573,8 +682,38 @@ console.log('\n== Laps of Rwanda (autopilot)');
   }
   const done = sim.telemetry.lapCount >= lap0 + LAPS + 1;
   console.log(`INFO  flying lap ${f(lapS)} s`);
+  // A hot lap's run-up is the out-lap's end (`ERSData.runUp` 'fill'): the timed lap starts with the store full, and only
+  // that lap; a crossing after it leaves the store as the lap left it
+  const later = lineSoc.slice(1);
+  check(
+    'The hot lap starts with the store full, and no later crossing of the line tops it up',
+    lineSoc.length > 1 && lineSoc[0].after >= 99.5 && later.every((x) => x.after - x.before < 2),
+    `${f(lineSoc[0]?.before ?? NaN, 1)} → ${f(lineSoc[0]?.after ?? NaN, 1)} % at the first, then ${later.map((x) => `${f(x.before, 1)} → ${f(x.after, 1)}`).join(', ')} %`
+  );
   check('Four flying laps on the road, under 8° of body slip', done && pastEdgeM < 0.2 && maxSlipDeg < 8, `CG ${f(Math.max(0, pastEdgeM))} m past the edge, ${f(maxSlipDeg, 1)}° of slip`);
-  check('The front axle never under 10 mm off the road', minFront >= 10, `${f(minFront, 1)} mm`);
+  // The plank close to the road: it touches over the kerbs, the bumps and under the brakes, a strike at a time, and
+  // the car never runs on it on level road. Since the 2026 drag of 8 Dec 2026 the car takes the compression before
+  // the last climb (s ≈ 2750–2820 m: −8 % into +10 %, 0.8 g of road at 284 km/h) faster, at 283 to 285 km/h where it
+  // took 255 to 277, and rides the plank through its bottom for up to 0.5 s a lap; before the drag change its strikes
+  // there were 67 ms at most [measured]. A
+  // ground-effect car bottoms out through a compression; what it must not do is stay down once the road eases, so
+  // the strikes there end while the road still pushes, and the time down stays small. Under 3 % of it (was 2 %) since
+  // the own driver trail-brakes (11 Dec 2026): braking on a part pedal, it leaves the MGU-K more to harvest (7.24 MJ a
+  // lap where it was 6.49), so it runs the back straight's compressions (s ≈ 1900–2150) at 309 km/h where it ran 298,
+  // and its cooler rears (20.4 psi over lap 4 where they were 21.2, the discs below) sit lower: 2.35 % down in all where
+  // it was 1.21 %, the longest strike 733 ms where it was 500, each still over while the road pushes 0.32 g [measured]
+  const pct = (s: number) => `${f((100 * s) / Math.max(1e-9, plank.lapsS), 2)} %`;
+  const { level, dip } = strikes;
+  check(
+    `On level road the plank meets it in short strikes: none over 0.25 s, under 0.5 % of the time on the road`,
+    level.longestS <= 0.25 && level.onS < 0.005 * plank.lapsS,
+    `${level.n} strikes, the longest ${f(1000 * level.longestS, 0)} ms, ${pct(level.onS)}`
+  );
+  check(
+    `In the compressions (${COMPRESSION_G} g of road or more) it touches in ${LAPS} laps, each strike under 0.75 s and over before the road eases to ${COMPRESSION_G} g, under 3 % of the time in all`,
+    dip.n > 0 && dip.longestS < 0.75 && dip.endG >= COMPRESSION_G && level.onS + dip.onS < 0.03 * plank.lapsS,
+    `${dip.n} strikes, the longest ${f(1000 * dip.longestS, 0)} ms, the road at ${f(dip.endG)} g as one ends, ${pct(dip.onS)}`
+  );
   const soft = C.tyreCompounds.PhysicsTyreCompound_F1_Soft;
   const [lo, hi] = soft.thermalData.optimalTempC;
   const optF = soft.pressureData.optimalPsi;
@@ -582,11 +721,15 @@ console.log('\n== Laps of Rwanda (autopilot)');
   check(`Carcasses within 5 °C of the ${lo}–${hi} °C window over lap ${LAPS}`, lapCoreC.every((c) => c >= lo - 5 && c <= hi + 5), lapCoreC.map((c) => f(c, 0)).join(' / '));
   check(`Pressures within 1.5 psi of ${optF} / ${optR}`, lapPsi.every((p, i) => Math.abs(p - (i < 2 ? optF : optR)) <= 1.5), lapPsi.map((p) => f(p, 1)).join(' / '));
   check('No graining or blistering', grain < 0.1 && blister === 0, `grain ${f(grain)}, blister ${f(blister)}`);
-  // At 200 °C the pads have 80 % of their grip; the rear discs, which the MGU-K leaves little to do, are the test
+  // At 200 °C the pads have 80 % of their grip; the rear discs, which the MGU-K leaves little to do, are the test. The
+  // rears at 150 °C or more (75 % of the pads' grip) since the own driver trail-brakes (11 Dec 2026): it holds the pedal
+  // at 0.6 to 0.9 into a corner where it pumped it to the floor (1.0 → 0.3 → 1.0), and on a part pedal the MGU-K takes
+  // most of the rear axle's braking. The rears read 156 to 175 °C on its laps where they read 306 to 337, the fronts
+  // 242 to 344; the AI field's plan driver, which always set its pedal so, leaves them at 183 to 198 °C [measured]
   check(
-    `Every disc at 200 to 600 °C when the pedal goes down over lap ${LAPS}`,
+    `Every disc at 200 to 600 °C when the pedal goes down over lap ${LAPS}, the rears from 150 °C`,
     // Infinity: the pedal was never sampled on that lap, which is no pass
-    [discC.front, discC.rear].every(([coolest, hottest]) => Number.isFinite(coolest) && coolest >= 200 && hottest <= 600),
+    [discC.front, discC.rear].every(([coolest, hottest], i) => Number.isFinite(coolest) && coolest >= (i === 0 ? 200 : 150) && hottest <= 600),
     `front ${f(discC.front[0], 0)} to ${f(discC.front[1], 0)} °C, rear ${f(discC.rear[0], 0)} to ${f(discC.rear[1], 0)} °C`
   );
 }

@@ -5,7 +5,8 @@
  * feels. It steers by pursuit on the racing line with an integral trim, countersteers body slip, eases the lock
  * when the wheel goes light (fronts well past their peak slip angle), comes off the brake when a tyre locks, and
  * plans its braking points at 80 % of the car's deceleration, towards the target speeds the game shows for the car. Each lap must finish without a spin and without the
- * car's centre leaving the asphalt by more than 0.5 m.
+ * car's centre leaving the asphalt by more than 0.5 m, and on the rigid-body cars without a hard barrier hit (wall-hit.ts:
+ * one keeps a lap off the online boards).
  *
  * Usage: npx tsx scripts/verify/verify-driver-laps.ts [pace list, default 1] (pace = fraction of the circuit's speed profile)
  * DBG=<s> prints a trace of the 120 m from s.
@@ -44,6 +45,8 @@ interface LapResult {
   maxSlipDeg: number;
   spins: number;
   maxBeyondEdgeM: number;
+  /** Hard barrier hits over the lap (the rigid-body cars' `wallHardHits`; 0 on the LC26's older engine, which counts none) */
+  hardHits: number;
   notes: string[];
 }
 
@@ -123,7 +126,7 @@ function driveLap(car: 'lc26' | 'lc26-rigid' | 'f12026', preset: DriverAssistPre
     if (off > maxOff) maxOff = off;
     if (off > 1 && !notes.some((n) => n.startsWith('off'))) notes.push(`off at s ${s.toFixed(0)} (${(v * 3.6).toFixed(0)} km/h)`);
   }
-  return { finished: dist >= L, timeS: t, maxSlipDeg: maxSlip, spins, maxBeyondEdgeM: Math.max(0, maxOff), notes };
+  return { finished: dist >= L, timeS: t, maxSlipDeg: maxSlip, spins, maxBeyondEdgeM: Math.max(0, maxOff), hardHits: c.telemetry.f12026?.wallHardHits ?? 0, notes };
 }
 
 const paces = (process.argv[2] ?? '1').split(',').map(Number);
@@ -132,12 +135,12 @@ for (const car of ['lc26', 'lc26-rigid', 'f12026'] as const) {
   for (const preset of ['assisted', 'semi_pro', 'pro'] as const) {
     for (const pace of paces) {
       const r = driveLap(car, preset, pace);
-      const ok = r.finished && r.spins === 0 && r.maxBeyondEdgeM <= 0.5;
+      const ok = r.finished && r.spins === 0 && r.maxBeyondEdgeM <= 0.5 && r.hardHits === 0;
       if (!ok) failed++;
       console.log(
         `${ok ? 'PASS' : 'FAIL'}  ${car === 'lc26' ? 'LC26' : car === 'lc26-rigid' ? 'LC26 (rigid-body)' : 'f12026-car'} ${preset} pace ${pace}: ` +
           `${r.finished ? `lap ${r.timeS.toFixed(2)} s` : 'did not finish'}, max body slip ${r.maxSlipDeg.toFixed(1)}°, ` +
-          `${r.spins} spins, centre ${r.maxBeyondEdgeM.toFixed(1)} m past the edge ${r.notes.slice(0, 2).join('; ')}`
+          `${r.spins} spins, centre ${r.maxBeyondEdgeM.toFixed(1)} m past the edge, ${r.hardHits} hard barrier hits ${r.notes.slice(0, 2).join('; ')}`
       );
     }
   }

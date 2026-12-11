@@ -26,7 +26,8 @@ export const PodiumBoard: React.FC<{
   trackName: string;
   /** Seconds the board has been up (its countdown rail) */
   timeS: () => number;
-  onClose: () => void;
+  /** Absent: it only shows (a league's broadcast feed) */
+  onClose?: () => void;
 }> = ({ race, context, trackName, timeS, onClose }) => {
   const tx = useTranslations("hud.podiumBoard");
   const txShow = useTranslations("hud.preRace");
@@ -40,7 +41,7 @@ export const PodiumBoard: React.FC<{
 
   return (
     <div
-      className="lc-ui-zoom pointer-events-auto fixed inset-0 z-(--z-lc-results) cursor-pointer overflow-hidden bg-linear-to-b from-lc-void/70 via-lc-void/30 via-40% to-lc-void/90 text-lc-chalk select-none"
+      className={`lc-ui-zoom ${onClose ? "pointer-events-auto cursor-pointer" : "pointer-events-none"} fixed inset-0 z-(--z-lc-results) overflow-hidden bg-linear-to-b from-lc-void/70 via-lc-void/30 via-40% to-lc-void/90 text-lc-chalk select-none`}
       role="dialog"
       aria-label={tx("label")}
       // On the click, not the press: the table must not appear under a finger still down and take the tap
@@ -75,21 +76,23 @@ export const PodiumBoard: React.FC<{
         ) : null}
       </div>
 
-      <div className="absolute right-[max(1rem,env(safe-area-inset-right))] bottom-[max(0.85rem,env(safe-area-inset-bottom))] z-20 flex items-center gap-2 sm:right-10">
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onClose();
-          }}
-          className="inline-flex h-10 items-center gap-2 rounded-full bg-lc-volt px-4 text-[13px] font-bold text-lc-void shadow-lc-pop transition-colors duration-200 ease-lc hover:bg-lc-volt-hi sm:h-9"
-        >
-          {tx("continue")}
-          <KeyCap tone="ink" className="hidden sm:inline-flex">
-            {tx("keyEsc")}
-          </KeyCap>
-        </button>
-      </div>
+      {onClose ? (
+        <div className="absolute right-[max(1rem,env(safe-area-inset-right))] bottom-[max(0.85rem,env(safe-area-inset-bottom))] z-20 flex items-center gap-2 sm:right-10">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-lc-volt px-4 text-[13px] font-bold text-lc-void shadow-lc-pop transition-colors duration-200 ease-lc hover:bg-lc-volt-hi sm:h-9"
+          >
+            {tx("continue")}
+            <KeyCap tone="ink" className="hidden sm:inline-flex">
+              {tx("keyEsc")}
+            </KeyCap>
+          </button>
+        </div>
+      ) : null}
       <BoardCountdown timeS={timeS} />
     </div>
   );

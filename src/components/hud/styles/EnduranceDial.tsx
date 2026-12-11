@@ -10,6 +10,7 @@ import { fuelLapsLeft } from "../third-party-data";
 import { useFuelPerLap, useStartFuel } from "./third-party-parts";
 import { gearLabel } from "./hud-style-parts";
 import { TopDownCar, arcPath, carClassCode } from "./game-style-parts";
+import { isOpenWheelCode } from "@/components/ui/badges/class-colors";
 import { HAIR, LBL, PLATE, type EnduranceWords, type ErsModeCode } from "./EnduranceWords";
 
 /**
@@ -110,7 +111,7 @@ const CarCondition: React.FC<{ t: CarTelemetry; w: EnduranceWords }> = ({ t, w }
   return (
     <div role="group" aria-label={`${w.car}: ${line.text}`} className="absolute top-[48px] left-0 flex h-[168px] w-[140px] flex-col items-center justify-between pt-2 pb-2.5">
       <svg viewBox="0 0 100 144" width={96} height={138} aria-hidden>
-        <TopDownCar openWheel={carClassCode(t) === "openWheel"} damage={damage} t={t} showWheels />
+        <TopDownCar openWheel={isOpenWheelCode(carClassCode(t))} damage={damage} t={t} showWheels />
       </svg>
       <span className={`lc-mono max-w-full truncate px-1 text-[10px] leading-none font-extrabold tracking-[0.12em] uppercase ${line.cls}`}>{line.text}</span>
     </div>

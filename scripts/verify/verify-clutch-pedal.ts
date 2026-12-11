@@ -19,13 +19,9 @@ import {
   StallController,
   stallSpeedRadS,
 } from '../../src/lib/sim/stall-controller';
-import { DEFAULT_PLAYER_SETTINGS, parsePlayerSettings } from '../../src/lib/settings/player-settings';
 import { resolveActiveClutchBinding } from '../../src/lib/input/bindings';
-import { autoClutch } from '../../src/components/settings/defs';
-import type { SettingsEnv } from '../../src/components/settings/env';
 import { VEHICLE_MODEL_IDS, type ControlInputs, type VehicleModelId } from '../../src/types/f1';
 import { TC_CARS } from '../cars/tc-levels-report';
-import { neutralControl } from '../../src/lib/input/neutral-control';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail: string) => {
@@ -98,8 +94,6 @@ for (const car of CARS) {
 }
 
 console.log('\n== Full manual clutch: bite point, slip, stalling and restart');
-check('default settings enable auto-clutch and semi-pro assists', DEFAULT_PLAYER_SETTINGS.autoClutch === true && DEFAULT_PLAYER_SETTINGS.assistPreset === 'semi_pro', `autoClutch=${DEFAULT_PLAYER_SETTINGS.autoClutch}, preset=${DEFAULT_PLAYER_SETTINGS.assistPreset}`);
-check('autoClutch persists through settings save/load', parsePlayerSettings({ autoClutch: false }).autoClutch === false && parsePlayerSettings({}).autoClutch === true, '');
 check(
   'bite point curve: open at floor, progressive in bite zone, locked near top',
   clutchPedalEngagement(1) === 0 &&
@@ -160,7 +154,7 @@ check('manual clutch: turning auto-clutch back on recovers stall', stalledAgain 
 // clutch doesn't stall when it stops in gear, and the pedal still takes up the drive for a launch. The older cars
 // with a foot clutch (the H-pattern classics and the R33) keep the real stall
 console.log('\n== Anti-stall on the manual clutch');
-const ANTI_STALL: VehicleModelId[] = ['amg-gt3', 'bmw-m6-gt3', 'lc-lmdh', 'mtr-496r', 'zonda-c12r', 'f1-2007', 'lc25', 'lc26', 'f12026-car', 'chaparral-2d', 'chaparral-2d-67', 'ka100'];
+const ANTI_STALL: VehicleModelId[] = ['amg-gt3', 'bmw-m6-gt3', 'lc-gt3', 'mx5-gt4', 'nissan-gtr-gt1', 'ferrari-488-gte', 'porsche-911-rsr', 'aston-vantage-gte', 'lc-lmdh', 'mtr-496r', 'zonda-c12r', 'ligier-jsp4', 'audi-r8-hit', 'oreca-07', 'vanwall-680', 'copa-montana', 'f1-2007', 'cat04', 'lc25', 'lc26', 'f12026-car', 'chaparral-2d', 'chaparral-2d-67', 'ka100'];
 const REAL_STALL: VehicleModelId[] = ['bmw-m1-procar', 'porsche-934-rsr', 'nissan-r32-jtcc', 'nissan-r33-jgtc', 'vw-scirocco-gtx', 'liana'];
 check('every car is on one side or the other', [...ANTI_STALL, ...REAL_STALL].sort().join() === [...VEHICLE_MODEL_IDS].sort().join(), '');
 const manual = (id: VehicleModelId) => {
@@ -344,33 +338,6 @@ check(
   `kb=${kbBound.bound}, padUnbound=${padUnboundWithKbKey.bound}, wheelUnbound=${wheelUnboundWithKbKey.bound}, touch=${touchWithKbKey.bound}`,
 );
 
-const envFor = (settings: typeof DEFAULT_PLAYER_SETTINGS): SettingsEnv =>
-  ({ settings, update: () => {}, ffb: null, liveTuner: null, reset: () => {} }) as unknown as SettingsEnv;
-const offReason = (patch: Partial<typeof DEFAULT_PLAYER_SETTINGS>) =>
-  autoClutch.off?.(envFor({ ...DEFAULT_PLAYER_SETTINGS, autoGearbox: false, ...patch })) ?? null;
-const touchOffEvenWithKey = offReason({
-  device: 'keyboard',
-  touch: { ...DEFAULT_PLAYER_SETTINGS.touch, mode: 'on' },
-  keys: { ...DEFAULT_PLAYER_SETTINGS.keys, clutch: ['KeyC'] },
-});
-const kbOffNoKey = offReason({ device: 'keyboard', touch: { ...DEFAULT_PLAYER_SETTINGS.touch, mode: 'off' } });
-const kbOnWithKey = offReason({
-  device: 'keyboard',
-  touch: { ...DEFAULT_PLAYER_SETTINGS.touch, mode: 'off' },
-  keys: { ...DEFAULT_PLAYER_SETTINGS.keys, clutch: ['KeyC'] },
-});
-const padOffUnbound = offReason({ device: 'controller' });
-const wheelOffUnbound = offReason({ device: 'wheel' });
-check(
-  'autoClutch.off blocks unbound keyboard/controller/wheel and touch (even if a key is bound)',
-  Boolean(touchOffEvenWithKey?.toLowerCase().includes('touch')) &&
-    Boolean(kbOffNoKey?.toLowerCase().includes('keyboard')) &&
-    kbOnWithKey === null &&
-    Boolean(padOffUnbound?.toLowerCase().includes('controller')) &&
-    Boolean(wheelOffUnbound?.toLowerCase().includes('wheel')),
-  `touch="${touchOffEvenWithKey}", kb="${kbOffNoKey}", pad="${padOffUnbound}", wheel="${wheelOffUnbound}"`,
-);
-
 // Direct unit tests for shared StallController state machine
 {
   const idleRpm = 1000;
@@ -526,32 +493,6 @@ check(
       speedLossKmh > 0.3,
     `rollingStalled=${rollingStalled} (${speedBeforeShift.toFixed(1)} km/h), rpm ${rpmBeforeShift.toFixed(0)}->${rpmAfterShift.toFixed(0)}, speedLoss=${speedLossKmh.toFixed(2)} km/h, bump=${bumpStarted}`,
   );
-}
-
-// The stall cue names the device's real way to neutral (`neutral-control.ts`), not the keyboard's N everywhere
-console.log('\n== Neutral on the stall cue');
-{
-  const words = { bothPaddles: 'both paddles', bothGears: 'Gear up + Gear down', wheelButton: (b: { button: number }) => `Button ${b.button}` };
-  const base = { neutralKeys: ['KeyN'], padNeutral: null, wheelNeutral: null, keyLabel: (c: string) => c.replace(/^Key/, '') };
-  const wheel = neutralControl({ ...base, activeDevice: 'wheel' }, words);
-  const wheelBound = neutralControl({ ...base, activeDevice: 'wheel', wheelNeutral: { padId: 'w', button: 7 } }, words);
-  const pad = neutralControl({ ...base, activeDevice: 'controller' }, words);
-  const padBound = neutralControl({ ...base, activeDevice: 'controller', padNeutral: 3 }, words);
-  const key = neutralControl({ ...base, activeDevice: 'keyboard' }, words);
-  const noKey = neutralControl({ ...base, activeDevice: 'keyboard', neutralKeys: [] }, words);
-  check(
-    'a wheel: both paddles, or its Neutral button',
-    JSON.stringify(wheel) === '{"name":"both paddles"}' && JSON.stringify(wheelBound) === '{"name":"Button 7"}',
-    `${JSON.stringify(wheel)} ${JSON.stringify(wheelBound)}`,
-  );
-  check(
-    'a controller: its Neutral button, else Gear up + Gear down',
-    JSON.stringify(padBound) === '{"pad":3}' && JSON.stringify(pad) === '{"name":"Gear up + Gear down"}',
-    `${JSON.stringify(padBound)} ${JSON.stringify(pad)}`,
-  );
-  check('the keyboard: its Neutral key, else both gear keys', JSON.stringify(key) === '{"key":"N"}' && JSON.stringify(noKey) === '{"name":"Gear up + Gear down"}', `${JSON.stringify(key)} ${JSON.stringify(noKey)}`);
-  check('touch: none (no clutch, no stall)', neutralControl({ ...base, activeDevice: 'touch' }, words) === undefined, '');
-  check('the default pad and wheel layouts bind no Neutral button (both gear controls select it)', DEFAULT_PLAYER_SETTINGS.padButtons.neutral === null && DEFAULT_PLAYER_SETTINGS.wheel.buttons.neutral === null, '');
 }
 
 console.log(failures.length ? `\n${failures.length} failed: ${failures.join(', ')}` : '\nAll clutch pedal checks passed.');

@@ -9,7 +9,6 @@
     "raceLap": "第 {lap} 圈",
     "raceLapOfTotal": "第 {lap}/{total} 圈",
     "raceLaps": "{laps} 圈",
-    "best": "最佳",
     "tyres": "轮胎",
     "tyre": "{corner}：{temp}，剩余胎纹 {tread}%"
   },
@@ -139,9 +138,11 @@
   "raceVision": {
     "classField": "全场",
     "classRoad": "市售车",
+    "classHypercar": "Hypercar",
     "classProto": "原型车",
+    "classStock": "Stock",
     "classClassic": "经典",
-    "classFormula": "方程序",
+    "classFormula": "方程式",
     "standings": "场上排名",
     "laps": "圈数",
     "race": "正赛",

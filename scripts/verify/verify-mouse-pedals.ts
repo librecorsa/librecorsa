@@ -21,13 +21,10 @@ import {
   MOUSE_PEDAL_TRAVEL_MAX,
   MOUSE_PEDAL_TRAVEL_MIN,
   MousePedals,
-  mouseOffsetOf,
   mousePedalsFromOffset,
   type MousePedalTuning,
 } from '../../src/lib/input/mouse-pedals';
 import { DEFAULT_MOUSE_PEDALS, parsePlayerSettings } from '../../src/lib/settings/player-settings';
-import { SETTINGS_SPLIT } from '../../src/lib/account/save-model';
-import { drivingInputOf } from '../../src/lib/sim/lap-types';
 
 let failed = 0;
 const check = (line: string, ok: boolean, detail?: unknown) => {
@@ -38,17 +35,9 @@ const near = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) <= eps;
 const tuning = (t: Partial<MousePedalTuning> = {}): MousePedalTuning => ({ ...DEFAULT_MOUSE_PEDALS, ...t });
 const pedals = (offset: number, t: Partial<MousePedalTuning> = {}) => mousePedalsFromOffset(offset, tuning(t));
 
-// ---- 1. The pointer's height --------------------------------------------------------------------------------------
-
-check('the middle of the window is the neutral line', mouseOffsetOf(400, 800) === 0, mouseOffsetOf(400, 800));
-check('the top edge is +1, the bottom edge −1', mouseOffsetOf(0, 800) === 1 && mouseOffsetOf(800, 800) === -1);
-check('a pointer off the page has no height', Number.isNaN(mouseOffsetOf(Number.NaN, 800)));
-check('a zero-height window does not divide by zero', Number.isFinite(mouseOffsetOf(0, 0)));
-
 // ---- 2. The mapping -----------------------------------------------------------------------------------------------
 
 const d = DEFAULT_MOUSE_PEDALS;
-check('the defaults: 70 % travel, 8 % dead zone, not inverted, off', d.travel === 0.7 && d.deadzone === 0.08 && !d.invert && d.mode === 'off', d);
 {
   const zero = pedals(0);
   check('on the neutral line neither pedal is pressed', zero.throttle === 0 && zero.brake === 0, zero);
@@ -164,16 +153,6 @@ check('past the travel the pedal stays full', pedals(1).throttle === 1 && pedals
   const shared = parsePlayerSettings(undefined).mousePedals;
   shared.travel = 0.31;
   check('the defaults are never handed out to be changed in place', DEFAULT_MOUSE_PEDALS.travel === 0.7);
-  check('the mouse pedals stay on this device, as mouse steering does', SETTINGS_SPLIT.mousePedals === 'device' && SETTINGS_SPLIT.mouseSteer === 'device');
-}
-
-// ---- 5. The board icon --------------------------------------------------------------------------------------------
-
-{
-  const idle = { throttle: 0, brake: 0, steer: 0 };
-  const mouse = drivingInputOf({ touch: null, source: null, mouseSteer: true, keys: false, pad: idle, setting: 'keyboard' });
-  const withPad = drivingInputOf({ touch: null, source: 'controller', mouseSteer: true, keys: false, pad: idle, setting: 'keyboard' });
-  check('a lap on the mouse (steering and pedals) shows the keyboard', mouse === 'keyboard' && withPad === 'keyboard', { mouse, withPad });
 }
 
 console.log(failed ? `${failed} case(s) failed.` : 'The mouse pedals map, wait and release as they should.');

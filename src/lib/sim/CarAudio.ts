@@ -68,6 +68,12 @@ export interface CarSoundSource {
    * F1 2007's event curves put it level with the engine at 300 km/h in the cockpit
    */
   windGain?: number;
+  /**
+   * Under this road speed (km/h) the bank's traction-control cut stays silent. The source car's traction control is off
+   * there (its data's minimum speed), so its event never sounded; ours cuts from a standstill and reads the driveline's
+   * wobble as the clutch bites near idle as wheelspin, which played the cut in short loud bursts
+   */
+  tcSoundMinKmh?: number;
 }
 
 /** How long a `noFallback` car waits before fetching its missing bank again (s) */
@@ -990,7 +996,7 @@ export class CarAudioEngine {
           skid: bankSkid ? 0.55 * Math.sqrt(squeal.amp) : 0,
           skidAmount: bankSkid ? Math.sqrt(squeal.amp) : 0,
           skidRate: 0.85 + 0.25 * squeal.pitch,
-          tcActive: telemetry.f12026?.tcActive ?? false,
+          tcActive: (telemetry.f12026?.tcActive ?? false) && telemetry.speedKmh >= (this.sound.tcSoundMinKmh ?? 0),
           bodywork: this.bodyworkLevel(telemetry, legacyDt),
           // Engine off on its own or running electric: the banks mute the engine and keep the motor and driveline
           stalled: telemetry.engineStalled === true || telemetry.iceOff === true,
@@ -1108,8 +1114,8 @@ export class CarAudioEngine {
     }
 
     if (this.windFilter && this.windGain) {
-      // aero.a = min(u2 * 0.0001 + 0.1, 1.0) * 0.6; silent when the bank plays its own wind
-      const aeroGain = lc26?.hasWind ? 0 : THREE.MathUtils.clamp(u2 * 0.000012, 0, 0.075);
+      // aero.a = min(u2 * 0.0001 + 0.1, 1.0) * 0.6; silent when the bank plays its own wind, or the car has none
+      const aeroGain = lc26?.hasWind || lc26?.silencesWind ? 0 : THREE.MathUtils.clamp(u2 * 0.000012, 0, 0.075);
       const aeroCutoff = 260 + speedMs * 14;
       this.windFilter.frequency.setTargetAtTime(aeroCutoff, now, 0.04);
       this.windGain.gain.setTargetAtTime(aeroGain, now, 0.04);

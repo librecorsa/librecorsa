@@ -15,6 +15,9 @@
   "input": {
     "drivenWith": "Kullanılan kontrol: {input, select, keyboard {Klavye} controller {Kontrolcü} wheel {Direksiyon} other {Dokunmatik ekran}}"
   },
+  "flags": {
+    "damage": "Araç hasarı açıkken atıldı"
+  },
   "conditions": {
     "full": "Tam",
     "fullTitle": "Tam gerçekçilik: tam lastik aşınması, ısıl yol tutuşu ve ıslak hava modeli",
@@ -53,7 +56,9 @@
     "filtersOn": "Filtreler · {count} açık",
     "noAssists": "Desteksiz",
     "fullRealism": "Tam gerçekçilik",
+    "realismBoard": "Gerçekçilik tablosu",
     "wetLaps": "Islak turlar",
+    "damageLaps": "Hasar açık",
     "fastestOnBoard": "Bu tablodaki en hızlı",
     "loading": "Çevrimiçi süreler yükleniyor…",
     "loadFailed": "Çevrimiçi süreler yüklenemedi.",

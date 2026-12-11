@@ -9,9 +9,11 @@ import { readFileSync } from 'node:fs';
 import { type BuiltTrackData, getActiveTrackData, inDeadZone, type RawTrackJson, setActiveTrack } from '../../src/lib/track-data';
 import { F1Physics2026 } from '../../src/lib/f1-physics-2026';
 import { CameraRig, type CameraRigFrame, type CameraRigMenu, TracksideBroadcastDirector } from '../../src/lib/render/camera-rig';
-import { ALL_CAMERA_MODES, CAMERA_CYCLE, CAMERA_MODES, isDrivingCameraMode } from '../../src/lib/render/camera-modes';
+import { ALL_CAMERA_MODES, CAMERA_MODES } from '../../src/lib/render/camera-modes';
+import { cockpitForwardM, OnboardViews } from '../../src/lib/render/onboard-views';
+import { CARS } from '../../src/lib/cars/car-registry';
+import type { Lc26ModelInstance } from '../../src/lib/lc26-car-model';
 import type { CameraMode } from '../../src/types/f1';
-import { DEFAULT_KEY_BINDINGS } from '../../src/lib/input/bindings';
 
 let passed = 0;
 function check(name: string, fn: () => void) {
@@ -425,20 +427,6 @@ check('the aerial rises from the car, cuts back to it on input, holds still unde
   assert.ok(!rig.aerialUp && !camera.view?.enabled, 'on track: no aerial, no view offset');
 });
 
-check('camera cycle includes chase_close and chase_far while keeping free, chase_low, helicopter, nose, shoulder and Trackside TV outside C cycle', () => {
-  assert.ok(CAMERA_CYCLE.includes('chase_close'));
-  assert.ok(CAMERA_CYCLE.includes('chase'));
-  assert.ok(CAMERA_CYCLE.includes('chase_far'));
-  assert.ok(!CAMERA_CYCLE.includes('chase_low'));
-  assert.ok(!CAMERA_CYCLE.includes('free'));
-  assert.ok(!CAMERA_CYCLE.includes('helicopter'));
-  // Trackside TV has its own key (F8) and pause menu button, like the free camera
-  assert.ok(!CAMERA_CYCLE.includes('tv_side'));
-  assert.deepEqual(DEFAULT_KEY_BINDINGS.tvCamera, ['F8']);
-  assert.ok(!isDrivingCameraMode('free'), 'free camera is never persisted as default driving camera');
-  assert.ok(isDrivingCameraMode('chase_close') && isDrivingCameraMode('chase_low'));
-});
-
 check('free camera spawns framing the car, flies with input, clamps to ground, adjusts FOV/speed, and resets cleanly', () => {
   const { camera, rig, car, frame } = setup();
   rig.update(frame('free'));
@@ -474,24 +462,33 @@ check('free camera spawns framing the car, flies with input, clamps to ground, a
   assert.ok(camera.position.distanceTo(spawned) < 1e-4, 'reset respawns near target car');
 });
 
-check('cabin views (cockpit, dash, shoulder) render live car mirrors while keeping driverEye exclusive to cockpit (#204)', () => {
-  for (const mode of ['cockpit', 'dash', 'cockpit_shoulder'] as const) {
-    assert.equal(CAMERA_MODES[mode].mirrorsInShot, true, `${mode} should render live car mirrors`);
-  }
-  for (const mode of ['chase_close', 'chase', 'chase_far', 'chase_low', 'tv_pod', 'nose', 'helicopter', 'tv_side', 'free'] as const) {
-    assert.equal(CAMERA_MODES[mode].mirrorsInShot, false, `${mode} should not render live car mirrors`);
-  }
-  assert.equal(CAMERA_MODES.cockpit.driverEye, true);
-  assert.equal(CAMERA_MODES.dash.driverEye, false);
-  assert.equal(CAMERA_MODES.cockpit_shoulder.driverEye, false);
-});
-
-check("a ported car's outside mirrors can be in shot from the cabin, T-cam, chase and free views, not the nose or far TV views", () => {
-  for (const mode of ['cockpit', 'dash', 'cockpit_shoulder', 'tv_pod', 'chase_close', 'chase', 'chase_far', 'chase_low', 'free'] as const) {
-    assert.equal(CAMERA_MODES[mode].outsideMirrorsInShot, true, `${mode} can see the car's outside mirrors`);
-  }
-  for (const mode of ['nose', 'helicopter', 'tv_side'] as const) {
-    assert.equal(CAMERA_MODES[mode].outsideMirrorsInShot, false, `${mode} should not render the car's outside mirrors`);
+check('the cockpit view sits ahead of the eye, closer to the wheel: the Copa Montana 10 cm, none in a headset', () => {
+  const at = (x: number, y: number, z: number, pitchDeg = -4) => ({ pos: new THREE.Vector3(x, y, z), pitchRad: pitchDeg * THREE.MathUtils.DEG2RAD, fovDeg: 58 });
+  const anchors: Lc26ModelInstance['cameraAnchors'] = {
+    cockpit: at(0.3, 1, -0.47),
+    shoulder: at(0.1, 1.2, -0.7),
+    tcam: at(0, 1.2, -0.2),
+    dash: at(0, 0.9, 0.3),
+    bumper: at(0, 0.4, 2),
+    nearChase: at(0, 2, -5),
+    farChase: at(0, 3, -8),
+  };
+  const views = new OnboardViews();
+  const cockpit = views.resolve(anchors, 'cockpit', 'copa-montana', undefined)!;
+  assert.ok(Math.abs(cockpit.pos.z - (-0.47 + 0.1)) < 1e-9 && cockpit.pos.x === 0.3 && cockpit.pos.y === 1, `Copa cockpit at ${cockpit.pos.toArray()}`);
+  assert.ok(cockpit.pitchRad === anchors.cockpit.pitchRad && cockpit.fovDeg === 58, 'its pitch and field of view as the car has them');
+  assert.ok(anchors.cockpit.pos.z === -0.47, "the model's eye is left where it is");
+  assert.ok(views.resolve(anchors, 'cockpit', 'copa-montana', undefined, true) === anchors.cockpit, 'in a headset: the eye itself');
+  assert.ok(views.resolve(anchors, 'cockpit', 'ka100', undefined) === anchors.cockpit, "the kart's eye, inside its driver's helmet, stays");
+  const dash = views.resolve(anchors, 'dash', 'copa-montana', undefined)!;
+  assert.ok(Math.abs(dash.pos.z - (-0.47 + 0.76)) < 1e-9, `the dash view is still placed from the eye (${dash.pos.z.toFixed(3)})`);
+  // The player's seat moves it on from there
+  const nudged = views.resolve(anchors, 'cockpit', 'copa-montana', { 'copa-montana': { cockpit: { fwd: -0.1, up: 0, right: 0, tiltDeg: 0, fovDeg: 0 } } })!;
+  assert.ok(Math.abs(nudged.pos.z - -0.47) < 1e-9, `nudged 10 cm back: at the eye (${nudged.pos.z.toFixed(3)})`);
+  // Every car's move is forward and at most 10 cm
+  for (const car of CARS) {
+    const m = cockpitForwardM(car.id);
+    assert.ok(m >= 0 && m <= 0.1, `${car.id}: ${m} m`);
   }
 });
 

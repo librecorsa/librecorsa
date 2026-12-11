@@ -138,6 +138,7 @@ function useBannerView(t: CarTelemetry): BannerView {
       race?.totalLaps,
       race?.lap,
       race?.yellow,
+      race?.raceFlag?.kind,
       race?.doubleYellow,
       race?.blueFlag,
       race?.blueFlagWarn,

@@ -135,6 +135,63 @@ for (const hz of [144, 165, 240]) {
   check("A 30 Hz system cap under the 30 fps cap: every frame draws (not 15 fps)", drawn.length === 300, String(drawn.length));
 }
 
+// --- Higher caps (60, 90, 120 fps): exact divisors, non-multiples, and screens at or below the cap ---
+for (const [cap, hz, every, amp] of [
+  [60, 60, 1, 1.5],
+  [60, 120, 2, 1],
+  [60, 240, 4, 0.5],
+  [90, 90, 1, 1.5],
+  [120, 120, 1, 1],
+  [120, 240, 2, 1],
+] as const) {
+  const p = new FramePacer(cap);
+  const drawn = run(p, hz, 10, amp);
+  const iv = intervals(drawn);
+  const fps = fpsOf(drawn);
+  const period = 1000 / hz;
+  check(`${cap} fps cap on ${hz} Hz with ±${amp} ms jitter: ${cap} fps`, Math.abs(fps - cap) < 0.4, fps.toFixed(2));
+  check(
+    `${cap} fps cap on ${hz} Hz: every ${every === 1 ? "" : `${every}th `}frame draws`,
+    iv.every((v) => Math.abs(v - every * period) < amp * 2 + 0.2),
+    range(iv)
+  );
+}
+for (const [cap, hz] of [
+  [60, 144],
+  [60, 165],
+  [60, 240],
+  [90, 120],
+  [90, 144],
+  [90, 165],
+  [90, 240],
+  [120, 144],
+  [120, 165],
+] as const) {
+  const p = new FramePacer(cap);
+  const drawn = run(p, hz, 20, 1);
+  const fps = fpsOf(drawn);
+  check(`${cap} fps cap on ${hz} Hz with ±1 ms jitter: averages ${cap} fps`, Math.abs(fps - cap) < 1.2, fps.toFixed(2));
+}
+for (const [cap, hz] of [
+  [60, 30],
+  [90, 60],
+  [120, 60],
+  [120, 90],
+] as const) {
+  const p = new FramePacer(cap);
+  const drawn = run(p, hz, 5, 1.5);
+  check(`${cap} fps cap on slower ${hz} Hz screen: every frame draws`, drawn.length === hz * 5, `${drawn.length}/${hz * 5}`);
+}
+{
+  // A missed vsync at 120 Hz under the 60 fps cap: no back-to-back catch-up frame
+  const p = new FramePacer(60);
+  const times: number[] = [];
+  for (let i = 0; i < 240; i++) if (i !== 60) times.push(1000 + i * (1000 / 120));
+  const drawn = times.filter((t) => p.shouldDraw(t));
+  const iv = intervals(drawn);
+  check("60 fps cap missed vsync at 120 Hz: no two frames drawn a vsync apart", iv.every((v) => v > 15), range(iv));
+}
+
 // --- The car as drawn under the cap: the worker's 250 Hz states carried forward to each drawn frame ---
 {
   // A 120 Hz page sending controls every frame and drawing every fourth; the worker on its own clock, waking every

@@ -1,5 +1,5 @@
 import { onlineUrl } from "@/lib/net/online-config";
-import { loadPlayerSettings } from "@/lib/settings/player-settings";
+import { readAnonymousUsage } from "@/lib/settings/interface-settings";
 import type { SupportPlacement, SupportPressKind } from "@/lib/support-placements";
 
 /**
@@ -10,7 +10,7 @@ import type { SupportPlacement, SupportPressKind } from "@/lib/support-placement
  */
 export function countSupportPress(placement: SupportPlacement, kind: SupportPressKind): void {
   try {
-    if (!loadPlayerSettings().profile.anonymousUsage) return;
+    if (!readAnonymousUsage()) return;
     const url = onlineUrl("/support/press");
     if (!url) return;
     // Plain text: no preflight, and a beacon may carry it to the API's own address

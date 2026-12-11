@@ -108,10 +108,13 @@
   },
   "carClass": {
     "openWheel": "Xe công thức",
-    "gt3": "GT3",
+    "gt3": "GT",
+    "hypercar": "Hypercar",
     "proto": "Nguyên mẫu",
+    "stock": "Stock Car",
     "classic": "Cổ điển",
-    "road": "Xe đường phố"
+    "road": "Xe đường phố",
+    "formulaStudent": "Formula Student"
   },
   "session": {
     "practice": "Luyện tập",

@@ -28,6 +28,24 @@ const devFetched: NextConfig["rewrites"] = async () => ({
   ],
 });
 
+// Matches public/_headers so `npm run dev` runs /play with crossOriginIsolated === true
+const devHeaders: NextConfig["headers"] = async () => [
+  {
+    source: "/play",
+    headers: [
+      { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+      { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },
+    ],
+  },
+  {
+    source: "/_next/static/:path*",
+    headers: [
+      { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },
+      { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
+    ],
+  },
+];
+
 // The key the hosted models are sealed with (docs/HOSTED-CONTENT.md; CI's secret, or .env.local): the bundle gets it
 // masked (src/lib/sealed-content.ts reads it), never as written. Without it the game can't open hosted models
 const contentSeal = maskContentKeys(process.env.LIBRECORSA_CONTENT_KEY);
@@ -67,7 +85,7 @@ const nextConfig = (phase: string): NextConfig => ({
         assetPrefix: `${basePath}/`,
       }
     : {}),
-  ...(phase === PHASE_DEVELOPMENT_SERVER ? { rewrites: devFetched } : {}),
+  ...(phase === PHASE_DEVELOPMENT_SERVER ? { rewrites: devFetched, headers: devHeaders } : {}),
 });
 
 export default nextConfig;

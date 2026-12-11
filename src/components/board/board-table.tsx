@@ -15,8 +15,9 @@ import { Icon } from "@/components/ui/icons/Icon";
 import { formatLapTime, formatSectorTime } from "@/components/hud/hud-format";
 import { fetchBadges, type BadgeContext, type DriverBadge } from "@/lib/net/awards";
 import type { LapInput } from "@/lib/sim/lap-types";
-import type { VehicleModelId } from "@/types/f1";
+import type { AssistPreset, VehicleModelId } from "@/types/f1";
 import { InputIcon } from "./InputIcon";
+import { LapFlagIcons } from "./LapFlagIcons";
 import { driverNameKey, formatCount } from "@/lib/net/board-client";
 
 export interface BoardRow {
@@ -28,6 +29,10 @@ export interface BoardRow {
   code?: string;
   /** What the lap was driven with: an icon after the name */
   input?: LapInput;
+  /** Car damage was on for the whole lap: an icon after the input's */
+  damage?: boolean;
+  /** The assists the lap really used: an icon after the input's for Semi-Pro and Assisted (none for Pro) */
+  assists?: AssistPreset;
   /** Beside the title: the car a lap was driven in, on a board of every car */
   tag?: React.ReactNode;
   /** Prominent condition pills (realism, assists, wet) on the row's second line */
@@ -210,6 +215,7 @@ export const BoardTable: React.FC<{
                       </span>
                     )}
                     <InputIcon input={r.input} className="text-lc-fog" />
+                    <LapFlagIcons damage={r.damage} assists={r.assists} className="text-lc-fog" />
                     {showBadges ? (
                       <DriverBadges
                         badges={badgesOf(r)}

@@ -109,6 +109,10 @@ const MODELS: [string, VehicleModelId, boolean][] = [
   ['AMG GT3', 'amg-gt3', false],
   ['MTR 496R', 'mtr-496r', false],
   ['Pagani Zonda C12R', 'zonda-c12r', false],
+  ['Ligier JS P4', 'ligier-jsp4', false],
+  ['Audi R8 Hypercar', 'audi-r8-hit', false],
+  ['Oreca 07', 'oreca-07', false],
+  ['Vanwall Vandervell 680', 'vanwall-680', false],
   ['LC-LMDH', 'lc-lmdh', false],
   ['Nissan R33 JGTC', 'nissan-r33-jgtc', false],
   ['Nissan R32 JTCC', 'nissan-r32-jtcc', false],
@@ -117,8 +121,15 @@ const MODELS: [string, VehicleModelId, boolean][] = [
   ['Chaparral 2D', 'chaparral-2d', false],
   ['Chaparral 2D 1967', 'chaparral-2d-67', false],
   ['Porsche 934 Turbo RSR', 'porsche-934-rsr', false],
+  ['Chevrolet Copa Montana', 'copa-montana', false],
   ['F1 2007', 'f1-2007', false],
+  ['ETSEIB Motorsport CAT04', 'cat04', false],
   ['BMW M6 GT3', 'bmw-m6-gt3', false],
+  ['Mazda MX-5 NE GT4', 'mx5-gt4', false],
+  ['Aston Martin V8 Vantage GTE', 'aston-vantage-gte', false],
+  ['Porsche 911 RSR', 'porsche-911-rsr', false],
+  ['Ferrari 488 GTE Evo', 'ferrari-488-gte', false],
+  ['Nissan GT-R NISMO GT1', 'nissan-gtr-gt1', false],
   ['KA100 Kart', 'ka100', false],
   ['Liana', 'liana', false],
 ];
@@ -322,8 +333,8 @@ for (const [name, vehicle] of [['f12026-car', 'f12026-car'], ['LC26 as it ships'
     const there = sim.telemetry.f12026?.wallContactS ?? 0;
     const here = r.car.telemetry.f12026?.wallContactS ?? 0;
     check(`${name}: barrier contact, summed in the simulation, reaches the game`, there > 0 && Math.abs(here - there) < 0.02, `${there.toFixed(3)} s there, ${here.toFixed(3)} s here`);
-    // A restart puts the car somewhere else: the sum starts again on both cars, so race control, judging a hill climb's
-    // touch from what the game reads, sees no contact while the hand-over settles
+    // A restart puts the car somewhere else: the sum starts again on both cars, so race control, judging any touch from
+    // what the game reads, sees no contact while the hand-over settles
     const control = new TrackLimitsMonitor();
     control.reset('practice');
     const judge = (n: number) => {
@@ -331,7 +342,7 @@ for (const [name, vehicle] of [['f12026-car', 'f12026-car'], ['LC26 as it ships'
       for (let f = 0; f < n; f++) {
         const t = r.car.telemetry;
         seen.push(t.f12026?.wallContactS ?? 0);
-        const ev = control.update({ nowMs: f * 16, dtS: FRAME_S, lapCount: t.lapCount, distM: r.car.sMeters, offTrack: false, throttle: 0.4, brake: 0, lateralM: 0, curvature: 0, deltaS: null, active: true, wallContactS: t.f12026?.wallContactS, wallRule: 'touch' });
+        const ev = control.update({ nowMs: f * 16, dtS: FRAME_S, lapCount: t.lapCount, distM: r.car.sMeters, offTrack: false, throttle: 0.4, brake: 0, lateralM: 0, curvature: 0, deltaS: null, active: true, wallContactS: t.f12026?.wallContactS, wallRule: 'lap' });
         if (ev) return { ev, seen };
         frame(r, { throttle: 0.4 });
       }
@@ -341,6 +352,19 @@ for (const [name, vehicle] of [['f12026-car', 'f12026-car'], ['LC26 as it ships'
     r.car.teleportToDistance(400, 20, 0);
     const after = judge(30);
     check(`${name}: after a restart the game's contact sum starts again, and no touch is judged`, after.ev === null && Math.max(...after.seen) < 1e-9, `${after.seen.slice(0, 6).map((v) => v.toFixed(3)).join(' ')} …`);
+    // A hard barrier hit, counted in the simulation, reaches the game with the lap count (the lap recorder keeps a lap
+    // with one off the online boards, wall-hit.ts); a restart zeroes the count on both cars
+    r.car.teleportToDistance(225, 40, -6);
+    const hardHits = () => sim.telemetry.f12026?.wallHardHits ?? 0;
+    for (let f = 0; f < 120 && hardHits() === 0; f++) frame(r, { throttle: 1, analogSteer: -1 });
+    // Braked to a stop, so the count settles and its last telemetry has crossed
+    for (let f = 0; f < 90; f++) frame(r, { throttle: 0, brake: 1 });
+    const hitThere = hardHits();
+    const hitHere = r.car.telemetry.f12026?.wallHardHits ?? 0;
+    check(`${name}: a hard barrier hit, counted in the simulation, reaches the game`, hitThere >= 1 && hitHere === hitThere && r.car.telemetry.lapCount === sim.telemetry.lapCount, `${hitThere} there, ${hitHere} here`);
+    r.car.teleportToDistance(400, 20, 0);
+    for (let f = 0; f < 6; f++) frame(r, { throttle: 0.4 });
+    check(`${name}: and a restart zeroes the count on both cars`, hardHits() === 0 && (r.car.telemetry.f12026?.wallHardHits ?? -1) === 0, `${hardHits()} there, ${r.car.telemetry.f12026?.wallHardHits} here`);
   }
 
   if (vehicle === 'lc26') {

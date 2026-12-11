@@ -4,8 +4,10 @@
  * importer, and the pattern the others follow: convert into public/tracks/<working id> with --no-register, package,
  * remove the working copy.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import { aiCheckWords, checkAiLines, circuitDefaultsNote, writeCircuitSettings } from "../lib/circuit-build";
 import { packageCircuit } from "../lib/circuit-package";
 import { localIdFrom, packageCredit, type SourceCredit } from "../lib/manifest-file";
 import { importTarget, LINE_OPTIONS, LINE_USAGE, lineArgs, PACKAGE_USAGE, parseImportArgs, workingTrackId, type Importer } from "../lib/importer";
@@ -25,7 +27,7 @@ ${PACKAGE_USAGE}`,
     if (!glb || !existsSync(glb)) throw new Error("name the circuit's .glb (Blender: File > Export > glTF 2.0, .glb)");
     const settingsPath = resolve(values.settings ?? glb.replace(/\.glb$/i, ".json"));
     if (!existsSync(settingsPath)) throw new Error(`${settingsPath}: no settings file (name, layout, country, city, credit…)`);
-    const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as { name?: string; credit?: SourceCredit; description?: string };
+    const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as { name?: string; credit?: SourceCredit; description?: string } & Record<string, unknown>;
     const credit = packageCredit(settings.credit ?? {});
     const localId = localIdFrom(values.id ?? basename(glb, ".glb"));
     const { info, packageDir } = importTarget(values, {
@@ -36,7 +38,17 @@ ${PACKAGE_USAGE}`,
     });
 
     const builtId = workingTrackId(info.id, localId);
-    runPython("scripts/tracks/build_blender_track.py", [builtId, "--glb", glb, "--settings", settingsPath, "--no-register", ...lineArgs(values)]);
+    // The modder's settings over the defaults every mod circuit is built with (lib/circuit-build.ts)
+    const work = mkdtempSync(join(tmpdir(), "blender-track-"));
+    try {
+      const built = writeCircuitSettings(join(work, `${localId}.json`), settings);
+      console.log(circuitDefaultsNote(JSON.parse(readFileSync(built, "utf8")) as Record<string, unknown>));
+      runPython("scripts/tracks/build_blender_track.py", [builtId, "--glb", glb, "--settings", built, "--no-register", ...lineArgs(values)]);
+      const checks = values["no-ai-check"] ? null : checkAiLines(builtId, work);
+      if (checks) for (const line of aiCheckWords(checks)) console.log(line);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
     const out = packageCircuit({ builtId, packageDir, info, localId, removeBuild: !values["keep-build"] });
     report(packageDir, out.checked);
     if (out.skipped.length) console.log(`      left out (the track data doesn't name them): ${out.skipped.join(", ")}`);

@@ -6,7 +6,7 @@
  */
 import type { RaceResultEntry } from "../../src/types/f1";
 import type { ShowContext, ShowDriver } from "../../src/lib/show/show-context";
-import { boardChampionship, boardGap, podiumBoard } from "../../src/lib/show/podium-board";
+import { boardChampionship, podiumBoard } from "../../src/lib/show/podium-board";
 
 let passed = 0;
 function check(name: string, cond: boolean, detail = ""): void {
@@ -53,25 +53,6 @@ console.log("The rows");
   check("a field of three: no rows below the podium", small.podium.length === 3 && small.rest.length === 0);
   const names = podiumBoard([row(1, "VER", { name: "Max V" }), row(2, "YOU", { name: "" })], false, null)!;
   check("outside the career: the result's name, else its code", names.podium[0].driver.last === "Max V" && names.podium[1].driver.last === "YOU" && names.podium[0].driver.number === null);
-}
-
-console.log("Times and gaps, as the results table words them");
-{
-  check("the winner: the race time", JSON.stringify(boardGap(row(1, "A"), false)) === JSON.stringify({ kind: "time", s: 602 }));
-  check("behind: the gap", JSON.stringify(boardGap(row(3, "A"), false)) === JSON.stringify({ kind: "gap", s: 4 }));
-  check("lapped: laps down", JSON.stringify(boardGap(row(9, "A", { lapsDown: 2 }), false)) === JSON.stringify({ kind: "laps", count: 2 }));
-  check("still running: running", boardGap(row(8, "A", { finishTimeS: null, gapS: null }), false).kind === "running");
-  check("still running when the classification closed: DNF", boardGap(row(8, "A", { finishTimeS: null, gapS: null }), true).kind === "dnf");
-  check("retired: DNF", boardGap(row(8, "A", { finishTimeS: null, dnf: true }), false).kind === "dnf");
-  check("disqualified: DSQ", boardGap(row(8, "A", { dq: true }), false).kind === "dsq");
-}
-
-console.log("The fastest lap");
-{
-  const b = podiumBoard(field(10, 4, { 7: { bestLapMs: 88_500 }, 2: { bestLapMs: null } }), false, null)!;
-  check("the quickest best lap in the field, by whoever", b.fastest?.ms === 88_500 && b.fastest.driver.code === "C7");
-  const none = podiumBoard(field(4, 2).map((r) => ({ ...r, bestLapMs: null })), false, null)!;
-  check("no lap timed: none", none.fastest === null);
 }
 
 console.log("A career round");

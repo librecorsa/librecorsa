@@ -50,6 +50,8 @@ const TOOLS = [
   "scripts/ai/optimize-lines.ts",
   // The optimiser's worker threads each load this by its file (scripts/ai/lib/line-workers.ts)
   "scripts/ai/lib/line-worker.ts",
+  // The AI's plans checked on a built circuit (scripts/mods/lib/circuit-build.ts checkAiLines)
+  "scripts/ai/check-lines.ts",
   "scripts/lib/decode-meshopt-glb.mjs",
   "scripts/tracks/compress-track-glb.mjs",
   "scripts/cars/compress-car-glb.mjs",

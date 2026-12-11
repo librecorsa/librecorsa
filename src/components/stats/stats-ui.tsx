@@ -38,6 +38,7 @@ const SETTING_NAMES: Record<string, string> = {
   desktop: "Desktop",
   tablet: "Tablet",
   phone: "Phone",
+  vr: "VR headset",
   dry: "Dry",
   wet: "Wet",
   pro: "Pro (no assists)",
@@ -67,8 +68,30 @@ const SETTING_NAMES: Record<string, string> = {
   lt1: "Under 1 a minute",
   "1_5": "1-5 a minute",
   "5_up": "Over 5 a minute",
-  own: "Own 30 fps cap",
+  own: "Own fps cap",
   system30: "System 30 fps",
+  mild: "Stepped down",
+  floor: "Hit floor",
+  oom: "Track load OOM",
+  gl_lost: "WebGL context lost",
+  webgpu_fail: "WebGPU failure",
+  nominal: "Nominal",
+  fair: "Fair",
+  serious: "Serious (hot)",
+  critical: "Critical (throttling)",
+  lt4: "Under 4 GB",
+  "4": "4 GB",
+  "8_up": "8 GB+",
+  le4: "4 cores or fewer",
+  "5_8": "5-8 cores",
+  "9_up": "9+ cores",
+  web: "Browser tab",
+  pwa: "Installed web app",
+  launcher: "Desktop app",
+  android: "Android app",
+  chromium: "Chromium (Chrome/Edge)",
+  safari: "Safari / WebKit",
+  firefox: "Firefox",
   apple: "Apple",
   nvidia: "NVIDIA",
   amd: "AMD",
@@ -145,12 +168,7 @@ export function Tile({ label, value, note, trend, live }: { label: string; value
   return (
     <KitCard bodyClassName="gap-1.5" className="justify-between">
       <p className="lc-data m-0 flex items-center gap-2.5 text-[30px] leading-none text-lc-chalk" aria-live={live ? "polite" : undefined}>
-        {live ? (
-          <span aria-hidden className="relative inline-flex size-2.5">
-            <span className="lc-ping absolute inset-0 rounded-full bg-lc-gain motion-reduce:hidden" />
-            <span className="relative size-2.5 rounded-full bg-lc-gain" />
-          </span>
-        ) : null}
+        {live ? <span aria-hidden className="inline-block size-2 shrink-0 rounded-full bg-lc-gain" /> : null}
         {value}
       </p>
       <p className="lc-row-label m-0 pt-1 text-[14px]">{label}</p>

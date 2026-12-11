@@ -432,6 +432,7 @@ async function main() {
   await sw.get("/tracks/h/h.glb", { client: "q3" });
   check("A kept file without a record gets one, sized from its headers", tight.record("/tracks/g/g.glb")?.size === 300 * KB, JSON.stringify(tight.record("/tracks/g/g.glb")));
 
+  await immutableChecks();
   await modChecks();
   await shellChecks();
 
@@ -445,6 +446,38 @@ async function main() {
 const enc = (text: string) => new TextEncoder().encode(text);
 const host = (site: Site, p: string, text: string, etag: string) => site.files.set(p, { body: enc(text), etag, headers: { "Content-Type": "text/html" } });
 const textOf = (r: { body?: Uint8Array }) => (r.body ? new TextDecoder().decode(r.body) : "");
+
+/** Content-hashed circuit GLBs: served cache-first across pages and worker restarts with zero network round-trips */
+async function immutableChecks(): Promise<void> {
+  const site = new Site();
+  const box = new FakeStorage();
+  const KTX2 = "/tracks/monaco/monaco.ktx2.60cb8a7b.glb";
+  const HIRES = "/tracks/grobnik/grobnik.ktx2-4k.a6bcc00d.glb";
+  const SHARED = "/tracks/vir/vir.shared.1de325a9.glb";
+  const REBUILT = "/tracks/las_vegas/las_vegas.25c79e3f.glb";
+  const PLAIN = "/tracks/spa/spa.glb";
+  site.put(KTX2, 200 * KB, 70);
+  // Even without ETag/Last-Modified, a content-hashed GLB is still kept and served cache-first
+  site.put(HIRES, 180 * KB, 71, { etag: undefined, lastModified: undefined });
+  site.put(SHARED, 150 * KB, 72);
+  site.put(REBUILT, 120 * KB, 73);
+  site.put(PLAIN, 100 * KB, 74);
+
+  let sw = startWorker(site, box);
+  for (const p of [KTX2, HIRES, SHARED, REBUILT, PLAIN]) await sw.get(p, { client: "imm-1" });
+
+  // A new page and a fresh worker (cold memory): all four hashed GLBs hit cache with 0 requests; plain GLB still 304s
+  sw = startWorker(site, box);
+  const mark = site.log.length;
+  for (const p of [KTX2, HIRES, SHARED, REBUILT]) {
+    const r = await sw.get(p, { client: "imm-2" });
+    check(`Hashed GLB ${path.basename(p)} serves cache-first with zero network requests`, same(r.body, site.files.get(p)!.body) && site.since(mark).requests === 0);
+  }
+  const plainMark = site.log.length;
+  const pr = await sw.get(PLAIN, { client: "imm-2" });
+  const ps = site.since(plainMark);
+  check("Unhashed GLB still revalidates with If-None-Match (304)", same(pr.body, site.files.get(PLAIN)!.body) && ps.requests === 1 && ps.statuses[0] === 304);
+}
 
 /** Imported mod packages: their own cache, never swept; only in a copy on this computer (the launcher, a dev server) */
 async function modChecks(): Promise<void> {

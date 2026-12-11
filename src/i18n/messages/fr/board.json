@@ -15,6 +15,9 @@
   "input": {
     "drivenWith": "Conduit avec : {input, select, keyboard {clavier} controller {manette} wheel {volant} other {écran tactile}}"
   },
+  "flags": {
+    "damage": "Effectué avec les dégâts activés"
+  },
   "conditions": {
     "full": "Complet",
     "fullTitle": "Réalisme complet: modèle intégral d’usure, d’adhérence thermique et de pluie",
@@ -53,7 +56,9 @@
     "filtersOn": "Filtres · {count} actif(s)",
     "noAssists": "Sans aides",
     "fullRealism": "Réalisme complet",
+    "realismBoard": "Classement par réalisme",
     "wetLaps": "Tours sur piste mouillée",
+    "damageLaps": "Dégâts actifs",
     "fastestOnBoard": "Le plus rapide de ce classement",
     "loading": "Chargement des temps en ligne…",
     "loadFailed": "Impossible de charger les temps en ligne.",

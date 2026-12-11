@@ -273,25 +273,30 @@ export class VirtualMirror {
     const r = this.renderer;
     const toneMapping = r.toneMapping;
     const outputColorSpace = r.outputColorSpace;
-    return Promise.all([
+    const jobs: Promise<unknown>[] = [
       // `root`: only that part of the scene (its lights and environment from the scene)
       root
         ? precompile(r, root, this.cam, this.rt, hooks, "precompile off-screen views (part)", this.scene as THREE.Scene)
         : precompile(r, this.scene, this.cam, this.rt, hooks, "precompile off-screen views"),
-      precompile(r, this.quadScene, this.quadCam, null, {
-        prepare: () => {
-          r.toneMapping = THREE.NoToneMapping;
-          r.outputColorSpace = THREE.ColorManagement.workingColorSpace;
-        },
-        restore: () => {
-          r.toneMapping = toneMapping;
-          r.outputColorSpace = outputColorSpace;
-        },
-        // (a job that lets the frames draw keeps them drawing: a holding one waiting behind it holds the picture)
-        hold: hooks?.hold,
-        skip: hooks?.skip,
-      }, "precompile HUD mirror"),
-    ]).then(() => undefined);
+    ];
+    if (!root) {
+      jobs.push(
+        precompile(r, this.quadScene, this.quadCam, null, {
+          prepare: () => {
+            r.toneMapping = THREE.NoToneMapping;
+            r.outputColorSpace = THREE.ColorManagement.workingColorSpace;
+          },
+          restore: () => {
+            r.toneMapping = toneMapping;
+            r.outputColorSpace = outputColorSpace;
+          },
+          // (a job that lets the frames draw keeps them drawing: a holding one waiting behind it holds the picture)
+          hold: hooks?.hold,
+          skip: hooks?.skip,
+        }, "precompile HUD mirror")
+      );
+    }
+    return Promise.all(jobs).then(() => undefined);
   }
 
   dispose(): void {

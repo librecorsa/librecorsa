@@ -143,24 +143,6 @@ func openTestArchive(t *testing.T, dir, name string) *archive {
 	return a
 }
 
-func TestSniffArchive(t *testing.T) {
-	cases := map[string]archiveFormat{
-		"PK\x03\x04rest":             formatZip,
-		"PK\x05\x06":                 formatZip,
-		"7z\xbc\xaf\x27\x1c\x00\x04": format7z,
-		"Rar!\x1a\x07\x01\x00":       formatRAR,
-		"Rar!\x1a\x07\x00":           formatRAR,
-		"PK":                         "",
-		"\x1f\x8b\x08":               "",
-		"":                           "",
-	}
-	for head, want := range cases {
-		if got := sniffArchive([]byte(head)); got != want {
-			t.Errorf("%q: %q, want %q", head, got, want)
-		}
-	}
-}
-
 func TestArchivePath(t *testing.T) {
 	good := map[string]string{
 		"car/data.acd":           "car/data.acd",

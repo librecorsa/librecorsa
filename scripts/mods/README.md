@@ -6,7 +6,9 @@ into them. Players and modders start at [docs/modding.md](../../docs/modding.md)
 the tools.
 
 ```
-mod-tool.ts          npm run mod -- …: check, pack, index, catalogue, import, from-circuit, from-car
+mod-tool.ts          npm run mod -- …: check, test, pack, index, catalogue, import, inspect, from-circuit, from-car
+test-package.ts      npm run mod -- test: a package's cars driven, their sound's level, an AI lap of each circuit
+inspect.ts           npm run mod -- inspect: whether an Assetto Corsa car or circuit will convert, read only
 lib/
   package-check.ts   a package folder checked as the game's importer checks it, and its content hash
   zip-writer.ts      the zip `pack` writes (what src/lib/mods/zip-reader.ts reads)
@@ -18,6 +20,13 @@ lib/
   package-paths.ts   the ids and paths the packagers write and copy, checked before anything is written or deleted
   aero-fit.ts        a converted car's aero scaled until, driven, it makes the source's downforce and drag
   car-sanity.ts      a converted car driven headless: flat out on a straight, braking, a lap on the autopilot
+  car-classes.ts     the game's car classes for the importers: each class's base model and borrowed sound, from the
+                     game's own table, so a class the game gains needs nothing here
+  ffb-fit.ts         a converted car's full force at the wheel, fitted on its autopilot lap of RISE as the game's are
+  circuit-build.ts   what every mod circuit is built with (1 m physics rows, an oval's banking), and the AI's plans
+                     checked on a built circuit (scripts/ai/check-lines.ts), said in plain words
+  ai-laps.ts         a package circuit's AI laps driven in this process (check-lines.ts reads only public/tracks/)
+  sound-level.ts     a sound bank's engine level at full throttle against the game's cars
   importer.ts        what an importer is, and the options every importer takes
   licences.ts        the one licence reader: a source's statements read whole, what may be shared, what a package carries
   sd-fetch.ts        Speed Dreams' circuits, cars and shared data, fetched once into scripts/mods/.cache/speed-dreams/ and
@@ -92,4 +101,11 @@ converts, calls a packager, and returns the package's folder. `npm run mod -- im
 - Give it a suite (`scripts/verify/verify-<name>.ts`) that runs on a small sample, skipped when the sample isn't there.
 - A source it downloads (`--fetch`) goes in `scripts/mods/.cache/<source>/`, which git ignores, at a pinned revision.
 - A car with physics of its own: match its aero with `fitAero` and drive it with `driveSanity` before packaging it, so
-  a conversion that spins, crawls or can't stop is caught here rather than by a player.
+  a conversion that spins, crawls or can't stop is caught here rather than by a player. Then fit its full force at the
+  wheel with `fitFfbReference` (lib/ffb-fit.ts) and put it in the patch with `withFfbReference`.
+- A car's class: one of the game's (`MOD_CAR_CLASSES`, src/lib/mods/mod-manifest.ts), never a list of the importer's
+  own; `classOption` checks a `--class`, `classBase` and `classSoundCar` give a class's base model and fallback sound.
+- A circuit: build it with `writeCircuitSettings` (the source's settings over the defaults every mod circuit gets),
+  then check the AI's plans on the build with `checkAiLines` before packaging it, as `importers/ac-track.ts` does.
+- A script an import runs (`runTsx`) goes in launcher/converter/build.mjs `TOOLS` too, or the launcher's converter
+  hasn't got it.

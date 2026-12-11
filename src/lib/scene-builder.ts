@@ -62,6 +62,8 @@ export interface BuiltCircuitScene {
   seatRacingLine: (ground: GroundQuery) => void;
   /** Start gantry: null = idle (green), 0..5 = number of red lights lit */
   setStartLights: (redCount: number | null) => void;
+  /** Starts downloading the circuit GLB when `buildCircuitScene` was called with `deferModel: true` (idempotent) */
+  startModelLoad: () => void;
   /**
    * The authored track root once the GLB is in the scene (Track_Collider_* nodes included, hidden), e.g. for
    * `TrackColliderQuery.fromTrackRoot`. Never settles when the GLB cannot load (headless or fallback track).
@@ -259,6 +261,27 @@ function colliderDebugMaterial(name: string): THREE.MeshBasicMaterial | null {
 let trackLoadGen = 0;
 class SupersededLoad extends Error {}
 
+/** Yields one macrotask between heavy CPU post-parse stages so the showroom stays smooth while a circuit loads */
+const yieldCpuSlice = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** Max main-thread time (ms) spent in one chunk of the post-parse circuit mesh setup before yielding */
+const TRACK_SETUP_SLICE_MS = 8;
+
+/**
+ * True when every `Track_Model` node under `root` already carries `userData[flag] === true` (pre-baked at build time,
+ * e.g. `roadFitted` / `seamsFilled`). Checks every `Track_Model` so a venue split with one unbaked half still runs.
+ */
+export function isTrackModelsBaked(root: THREE.Object3D, flag: "roadFitted" | "seamsFilled"): boolean {
+  let found = false;
+  let allBaked = true;
+  root.traverse((o) => {
+    if (o.name !== "Track_Model") return;
+    found = true;
+    if (o.userData?.[flag] !== true) allBaked = false;
+  });
+  return found && allBaked;
+}
+
 function loadTrackGlb(
   /** The circuit GLB; none on a synthetic test track, which keeps the procedural stand-in */
   url: string | undefined,
@@ -361,19 +384,39 @@ function loadTrackGlb(
   // The transcoder's workers are freed once the circuit's textures are in
   const loaded = ktx2 ? chosen.finally(releaseKtx2Loader) : chosen;
   loaded
-    .then((root) => {
+    .then(async (root) => {
+      if (!current()) throw new SupersededLoad();
       root.name = "CircuitTrack";
       const box = new THREE.Box3();
       const size = new THREE.Vector3();
       root.updateMatrixWorld(true);
       const colliders = trackColliders(root);
+      await yieldCpuSlice();
+      if (!current()) throw new SupersededLoad();
       if (colliders.conformSurfaces && colliders.ground) {
-        fitVisualRoad(root, colliders.ground, roadMaterials);
+        if (!isTrackModelsBaked(root, "roadFitted")) {
+          fitVisualRoad(root, colliders.ground, roadMaterials);
+          await yieldCpuSlice();
+          if (!current()) throw new SupersededLoad();
+        }
         // The mod's gaps between the asphalt and the terrain beside it, fitted with their heights kept, open onto the
         // sky's ground: filled with the terrain's own surface (seam-fill.ts)
-        fillRoadSeams(root, roadMaterials, { lap });
+        if (!isTrackModelsBaked(root, "seamsFilled")) {
+          fillRoadSeams(root, roadMaterials, { lap });
+          await yieldCpuSlice();
+          if (!current()) throw new SupersededLoad();
+        }
       }
-      root.traverse((obj) => {
+      const nodes: THREE.Object3D[] = [];
+      root.traverse((obj) => nodes.push(obj));
+      let sliceStart = performance.now();
+      for (let idx = 0; idx < nodes.length; idx++) {
+        if (idx > 0 && performance.now() - sliceStart >= TRACK_SETUP_SLICE_MS) {
+          await yieldCpuSlice();
+          if (!current()) throw new SupersededLoad();
+          sliceStart = performance.now();
+        }
+        const obj = nodes[idx];
         // Exported node extras land on the node; the mesh child inherits nothing, so walk up.
         let node: THREE.Object3D | null = obj;
         let topName = obj.name;
@@ -393,19 +436,19 @@ function loadTrackGlb(
           } else {
             obj.visible = false;
           }
-          return;
+          continue;
         }
-        if (!(obj instanceof THREE.Mesh)) return;
+        if (!(obj instanceof THREE.Mesh)) continue;
         if (topName === "Track_Model" && isCutMaterialMesh(obj, cutMaterialNames)) {
           obj.visible = false;
-          return;
+          continue;
         }
-        if (topName === "Track_Model" && cutBoxes.length) cutSceneryBoxes(obj, cutBoxes);
+        if (topName === "Track_Model" && cutBoxes.length && !inheritedTag(obj, "sceneryCut", root)) cutSceneryBoxes(obj, cutBoxes);
         // The scans show their own kerbs: the generated red / white overlay older builds drew over them stays hidden
         // (its physics twin, Track_Surface_Kerb, is a collider and unaffected)
         if (topName === "Track_Kerbs_Visual") {
           obj.visible = false;
-          return;
+          continue;
         }
 
         const receiveOnly = SHADOW_RECEIVE_ONLY.has(topName) || isDecal;
@@ -502,7 +545,7 @@ function loadTrackGlb(
         if (!isDecal) applyWireAa(obj);
         // The harbour, ponds and pools: Ultra draws them as moving water (circuit-water.ts; WebGPU only)
         if (!isDecal && !Array.isArray(obj.material) && isCircuitWater(obj.material.name)) registerCircuitWater(obj);
-      });
+      }
       return sceneryLoad.then((files) => {
         if (!current()) throw new SupersededLoad();
         // Before onLoaded, so the camera occlusion pass and the shader warm-up see them
@@ -864,7 +907,8 @@ function pushQuadUpward(
 
 /** Builds the scene of the active circuit: a procedural stand-in at once, the circuit's own model once it loads */
 export function buildCircuitScene(
-  track: BuiltTrackData
+  track: BuiltTrackData,
+  options?: { /** Wait for `startModelLoad()` before fetching the circuit GLB so the car GLB gets bandwidth first */ deferModel?: boolean }
 ): BuiltCircuitScene {
   // The last circuit's water meshes (Ultra's moving water) go with it
   resetCircuitWater();
@@ -1601,30 +1645,36 @@ export function buildCircuitScene(
     applySemaphoreMaterials(redCount);
   };
 
-  // Asynchronously load the circuit's own model (browser only)
+  // Asynchronously load the circuit's own model (browser only), optionally deferred until the car GLB settles
   let resolveTrackRoot: (root: THREE.Object3D) => void = () => {};
   const trackRoot = new Promise<THREE.Object3D>((resolve) => (resolveTrackRoot = resolve));
-  loadTrackGlb(
-    track.meshUrl,
-    glbGroup,
-    fallbackGroup,
-    (root) => {
-      attachStartLightsToGantry(root);
-      collectGrooves(root);
-      drifting = attachDriftingObjects(root);
-      resolveTrackRoot(root);
-    },
-    sheenMask,
-    track.sceneryUrls ?? [],
-    track.roadMaterials ?? [],
-    track.sceneryCuts ?? [],
-    track.sceneryCutMaterials ?? [],
-    venueModelFiles(track.id),
-    // The road edges a driver sees: across the track and 15 m beyond its sides (the run-off's own asphalt, the pit exit)
-    samples.map((p) => ({ x: p.position.x, z: p.position.z, reach: p.width / 2 + 15 })),
-    track.noShadowMeshes ?? [],
-    track.noShadowMaterials ?? []
-  );
+  let modelLoadStarted = false;
+  const startModelLoad = () => {
+    if (modelLoadStarted) return;
+    modelLoadStarted = true;
+    loadTrackGlb(
+      track.meshUrl,
+      glbGroup,
+      fallbackGroup,
+      (root) => {
+        attachStartLightsToGantry(root);
+        collectGrooves(root);
+        drifting = attachDriftingObjects(root);
+        resolveTrackRoot(root);
+      },
+      sheenMask,
+      track.sceneryUrls ?? [],
+      track.roadMaterials ?? [],
+      track.sceneryCuts ?? [],
+      track.sceneryCutMaterials ?? [],
+      venueModelFiles(track.id),
+      // The road edges a driver sees: across the track and 15 m beyond its sides (the run-off's own asphalt, the pit exit)
+      samples.map((p) => ({ x: p.position.x, z: p.position.z, reach: p.width / 2 + 15 })),
+      track.noShadowMeshes ?? [],
+      track.noShadowMaterials ?? []
+    );
+  };
+  if (!options?.deferModel) startModelLoad();
 
   // The procedural stand-in is placed once
   freezeStaticTransforms(fallbackGroup);
@@ -1640,6 +1690,7 @@ export function buildCircuitScene(
     setGrooveRubber,
     updateDynamicRacingLine,
     setStartLights,
+    startModelLoad,
     trackRoot,
   };
 }

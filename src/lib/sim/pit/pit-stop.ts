@@ -3,18 +3,18 @@
  * circuit's real lane, pit-lane.ts).
  *
  * - The car is in the lane when its physics says so (`CarTelemetry.pitLane`): only after turning in at the entry, off the
- *   racing surface. In the speed-limit zone (from the pit entry line, or the start of the entry road at Chang and
- *   Okayama, to the pit exit line, pit-lane.ts `PIT_LIMIT_LINES`) the limiter comes on by itself and cannot be switched
- *   off, and it comes off at the exit line, one the driver switched on before the entry line too; elsewhere the driver
- *   switches it with the Pit limiter key (as in iRacing, it holds the car at the limit, cutting the throttle and braking
- *   it down).
+ *   racing surface. In the speed-limit zone (from the pit entry line to the pit exit line, pit-lane.ts
+ *   `PIT_LIMIT_LINES`) the limiter comes on by itself and cannot be switched off, and it comes off at the exit line,
+ *   one the driver switched on before the entry line too; elsewhere the driver switches it with the Pit limiter key (as
+ *   in iRacing, it holds the car at the limit, cutting the throttle and braking it down).
  * - Over the limit by more than `SPEEDING_MARGIN_KMH` for `SPEEDING_S` in the zone is one speeding call per visit
  *   (+5 s, race control's ledger).
  * - Stopped in the player's own box (`boxIndex`), the crew fits the chosen compound (fresh tyres) and repairs the damage
  *   when asked; the controls are held for the stop and given back when the crew is done.
- * - Stops made count towards the race's required stops (`stopsRequired`, career and long races).
+ * - Stops made count towards the race's required stops (`stopsRequired`, career and long races, a room's rule).
  *
- * Fuel is not part of a stop: fuel use is off at every realism level (sim-realism.ts).
+ * Fuel is not part of a stop: no fuel goes in during a race. With the race rule Fuel use on, every car starts with
+ * the whole distance's fuel (race-fuel.ts); off, every car carries a fixed load and burns none (sim-realism.ts).
  */
 import { TIRE_COMPOUNDS, type ControlInputs, type PitPhase, type PitStrategyState, type PitTelemetry, type TireCompound } from "@/types/f1";
 import { PIT_LIMIT_KMH_DEFAULT, type PitLaneModel } from "./pit-lane";
@@ -96,7 +96,7 @@ export class PitStopManager {
   stopsRequired = 0;
   /** Open-wheel mandatory two-dry-compound rule active for this race */
   twoDryCompoundsRequired = false;
-  /** Pit stops are part of this session (an AI race or practice; not online) */
+  /** Pit stops are part of this session (an AI race, practice or a private room's race; not an open race) */
   enabled = true;
 
   constructor(
@@ -145,6 +145,11 @@ export class PitStopManager {
   /** Releases a manually engaged pit limiter (e.g. automatically at rolling-start green flag), leaving an active in-lane auto limiter intact */
   releaseManualLimiter(): void {
     this.manualLimiter = false;
+  }
+
+  /** Back in a room's race after a reload: the stops its host had counted for the car */
+  resumeStops(made: number): void {
+    this.stopsMade = Math.max(this.stopsMade, Math.max(0, Math.floor(made)));
   }
 
   /** A new run (restart, new race): the stops, calls and limiter start again; the crew's plan is kept */

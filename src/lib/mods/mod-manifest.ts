@@ -11,6 +11,7 @@
  * answered by public/sw.js), from `public/mods/<package>/` in a clone of the repository, or from the launcher's
  * `mods/` folder.
  */
+import { VEHICLE_CLASS_IDS, type VehicleClassId } from "../cars/vehicle-class";
 
 /** The manifest format this build reads */
 export const MOD_FORMAT_VERSION = 1;
@@ -42,11 +43,18 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 export type ModDirection = "clockwise" | "anticlockwise";
 export type ModCircuitType = "permanent" | "street" | "oval" | "hillclimb";
-export type ModCarClass = "f1" | "gt3" | "proto" | "classic" | "road";
+/**
+ * A mod car's class: any of the game's own (vehicle-class.ts), so a class the game gains is one a mod car may join, with
+ * nothing here to add. verify-mods checks the list against the car registry's
+ */
+export type ModCarClass = VehicleClassId;
 export type ModLiveryFinish = "gloss" | "satin" | "matte" | "metallic" | "chrome";
 const DIRECTIONS: readonly ModDirection[] = ["clockwise", "anticlockwise"];
 const CIRCUIT_TYPES: readonly ModCircuitType[] = ["permanent", "street", "oval", "hillclimb"];
-const CAR_CLASSES: readonly ModCarClass[] = ["f1", "gt3", "proto", "classic", "road"];
+/** The liveries a mod car may have: the paint its model is made in and 127 more (a GTE pack's 80 fit) */
+export const MAX_CAR_LIVERIES = 128;
+/** The classes a mod car may name: the game's */
+export const MOD_CAR_CLASSES: readonly ModCarClass[] = VEHICLE_CLASS_IDS;
 const LIVERY_FINISHES: readonly ModLiveryFinish[] = ["gloss", "satin", "matte", "metallic", "chrome"];
 
 /** How an F1 car's painted atlas is laid out (docs/LIVERIES.md): six flat views, or the body unfolded into one area */
@@ -442,12 +450,12 @@ export function validateModManifest(
       title: str(p, `${where}.title`, v.title, { max: 80 }) ?? "",
       sub: str(p, `${where}.sub`, v.sub, { max: 120 }) ?? "",
       badge: str(p, `${where}.badge`, v.badge, { max: 16 }) ?? "",
-      classId: oneOf(p, `${where}.classId`, v.classId, CAR_CLASSES) ?? "road",
+      classId: oneOf(p, `${where}.classId`, v.classId, MOD_CAR_CLASSES) ?? "road",
       year: num(p, `${where}.year`, v.year, 1890, 2100, { integer: true }) ?? 2000,
       physics,
       model: path(p, `${where}.model`, v.model, /\.glb$/i) ?? "",
       bodyPlan,
-      skins: list(p, `${where}.skins`, v.skins, 64, (s, w) => {
+      skins: list(p, `${where}.skins`, v.skins, MAX_CAR_LIVERIES, (s, w) => {
         const parsed = skin(p, w, s, carSkinIds);
         if (parsed?.atlas) p.add(`${w}.atlas`, "atlas liveries are only supported for built-in cars");
         return parsed;

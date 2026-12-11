@@ -26,7 +26,8 @@ import type { CarTelemetry, RaceStandingEntry } from "@/types/f1";
 import { Icon } from "@/components/ui/icons/Icon";
 import { tokenColor } from "@/components/ui/token-color";
 import { useUnits } from "@/lib/settings/ui-prefs";
-import { aidsActive, CLASSIC_CAR_IDS, formatDeltaFit, formatGap, formatLapTime, formatSpeed, formatTemp, HUD_BEST, HUD_CAUTION, HUD_GAIN, HUD_INFO, HUD_LOSS, HUD_SHIFT, HUD_SLATE, NO_TIME, PROTO_CAR_IDS, ROAD_CAR_IDS, sessionWord, speedUnit } from "../hud-format";
+import { aidsActive, formatDeltaFit, formatGap, formatLapTime, formatSpeed, formatTemp, HUD_BEST, HUD_CAUTION, HUD_GAIN, HUD_INFO, HUD_LOSS, HUD_SHIFT, HUD_SLATE, hudClassCode, NO_TIME, sessionWord, speedUnit } from "../hud-format";
+import type { CarClassCode } from "@/components/ui/badges/class-colors";
 import { aeroReadout } from "../aero-label";
 import { useHudModeRef } from "../hud-mode";
 import { type WeatherHudState } from "../WeatherBadge";
@@ -52,20 +53,29 @@ import { anchor, formatOnce, gearLabel, type HudDesignProps } from "./hud-style-
 import palette from "./racevision.module.css";
 import { usePitGap } from "../pit-clock";
 
+import { raceClockText } from "@/components/hud/race-clock";
 /** A lap time as the source prints it: minutes padded to two digits ("01:23.312"), dashes without one */
 const lapTime = (ms: number | null | undefined) => {
   const s = formatLapTime(ms);
   return s.startsWith("-") ? "--:--.---" : /^\d:/.test(s) ? `0${s}` : s;
 };
 
+type RaceVisionClass = "gt3" | "road" | "hypercar" | "proto" | "stock" | "classic" | "formula";
+/** The class pill's word for each class tag: both single-seater classes read "Formula" */
+const RACE_VISION_CLASS: Readonly<Record<CarClassCode, RaceVisionClass>> = {
+  openWheel: "formula",
+  gt3: "gt3",
+  hypercar: "hypercar",
+  proto: "proto",
+  stock: "stock",
+  classic: "classic",
+  road: "road",
+  formulaStudent: "formula",
+};
+
 /** The car's class for the standings' class pill, from the car profile the channels report */
-function carClass(carId: string | undefined): "field" | "gt3" | "road" | "proto" | "classic" | "formula" {
-  if (!carId) return "field";
-  if (carId.includes("gt3")) return "gt3";
-  if (ROAD_CAR_IDS.has(carId)) return "road";
-  if (PROTO_CAR_IDS.has(carId)) return "proto";
-  if (CLASSIC_CAR_IDS.has(carId)) return "classic";
-  return "formula";
+function carClass(carId: string | undefined): "field" | RaceVisionClass {
+  return carId ? RACE_VISION_CLASS[hudClassCode(carId)] : "field";
 }
 
 /** The RaceVision layout's words in the current language, resolved once per language */
@@ -73,12 +83,14 @@ function useRaceVisionWords() {
   const tx = useTranslations("hudStyles.raceVision");
   return useMemo(
     () => ({
-      /** The class pill: GT3 is the class's own name */
+      /** The class pill: GT is the class's own name */
       carClass: {
         field: tx("classField"),
-        gt3: "GT3",
+        gt3: "GT",
         road: tx("classRoad"),
+        hypercar: tx("classHypercar"),
         proto: tx("classProto"),
+        stock: tx("classStock"),
         classic: tx("classClassic"),
         formula: tx("classFormula"),
       },
@@ -225,9 +237,10 @@ const Standings: React.FC<{
           <span className="ps-2">{race?.totalLaps ? w.lapShortOfTotal(lap, race.totalLaps) : w.lapShort(lap)}</span>
         </span>
         {/* The session's running time, where the source shows its clock */}
-        <span className="inline-flex shrink-0 items-center gap-1" aria-label={w.sessionTime(formatClock(clock))}>
+        {/* (a timed race: the time left) */}
+        <span className="inline-flex shrink-0 items-center gap-1" aria-label={w.sessionTime(raceClockText(race) ?? formatClock(clock))}>
           <Icon name="time" size="xs" />
-          {formatClock(clock)}
+          {raceClockText(race) ?? formatClock(clock)}
         </span>
       </div>
       <div className="flex items-center justify-between">
@@ -291,7 +304,7 @@ const Relative: React.FC<{ t: CarTelemetry; lengthM: number }> = ({ t, lengthM }
   return (
     <section aria-label={w.relative} className={`${PANEL} flex w-[340px] flex-col gap-1.5 py-2`}>
       <div className="flex items-center justify-between px-2.5 font-black">
-        <span>{race.totalLaps ? w.lapShortOfTotal(race.lap, race.totalLaps) : w.lapShort(race.lap)}</span>
+        <span>{raceClockText(race) ?? (race.totalLaps ? w.lapShortOfTotal(race.lap, race.totalLaps) : w.lapShort(race.lap))}</span>
         <span>
           P{race.position}/{race.standings.length}
         </span>

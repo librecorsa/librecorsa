@@ -9,6 +9,8 @@
  *   3. The memory cap: a full online grid (16 cars) for longer than the 20-minute window, players coming and going
  *      under new ids, and the column cap (`maxCars`).
  *   4. The gear and rpm a remote player's packets leave out (`nominalGearRpm`).
+ *   5. The last online race's replay (#335): the window an online race gets on a desktop and on a phone (its memory
+ *      with a full grid measured), and when the race's replay is kept, opened from the lobby, and dropped.
  *
  * Run: npx tsx scripts/verify/verify-online-replay.ts
  */
@@ -19,12 +21,21 @@ import { getActiveTrackData } from '../../src/lib/track-data';
 import { recordDrives, seeded, SimClient, SimNet, newSample, type CarSample } from '../lib/netcode-bench';
 import type { InterpolatedPeerState, NetworkVehiclePacket } from '../../src/lib/sim/multiplayer-sync';
 import {
+  backToLobbyAfterKeptReplay,
+  canOpenKeptReplay,
   canOpenReplay,
+  dropsKeptReplay,
+  keepsOnlineReplay,
   ONLINE_REPLAY_TAIL_S,
+  ONLINE_REPLAY_WINDOW_S,
   recordsReplayFrame,
+  REPLAY_WINDOW_S,
   ReplayBuffer,
+  replayWindowS,
+  type KeptReplayOpenGate,
   type ReplayOpenGate,
 } from '../../src/lib/sim/replay-buffer';
+import { MAX_CARS } from '../../src/lib/net/grid-slots';
 import { nominalGearRpm } from '../../src/lib/sim/opponent-audio';
 import { steerNormOf } from '../../src/lib/sim/car-pose';
 import type { ReplayCarState } from '../../src/lib/sim/lap-types';
@@ -465,5 +476,84 @@ check('a GT engine (limiter under 9500 rpm) has six gears', () => {
   assert.equal(g, 6);
   assert.equal(nominalGearRpm(10, 7500, Number.NaN).gear >= 1, true);
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+console.log('5. The last online race, kept');
+{
+  check('an online race gets its whole length on a desktop, 20 minutes on a phone; offline keeps 20 minutes', () => {
+    assert.equal(replayWindowS({ online: true, phoneClass: false }), ONLINE_REPLAY_WINDOW_S);
+    assert.equal(replayWindowS({ online: true, phoneClass: true }), REPLAY_WINDOW_S);
+    assert.equal(replayWindowS({ online: false, phoneClass: false }), REPLAY_WINDOW_S);
+    assert.equal(replayWindowS({ online: false, phoneClass: true }), REPLAY_WINDOW_S);
+    assert.equal(REPLAY_WINDOW_S, 1200);
+    // The longest race planned (45 minutes), a minute on the grid and its last lap, and the tail after the flag
+    assert.ok(ONLINE_REPLAY_WINDOW_S >= 45 * 60 + 60 + 120 + 180, `${ONLINE_REPLAY_WINDOW_S} s`);
+    assert.equal(new ReplayBuffer({ maxSeconds: ONLINE_REPLAY_WINDOW_S }).maxSeconds, ONLINE_REPLAY_WINDOW_S);
+  });
+
+  check(`a full online grid (${MAX_CARS} cars) for the online window: memory per minute and in all`, () => {
+    const ids = ['player', ...Array.from({ length: MAX_CARS - 1 }, (_, i) => `peer-${i}`)];
+    const minutes = (buf: ReplayBuffer) => buf.durationS / 60;
+    // A desktop: the whole hour
+    const desk = new ReplayBuffer({ maxSeconds: ONLINE_REPLAY_WINDOW_S, hz: REPLAY_HZ });
+    for (let f = 0; f <= ONLINE_REPLAY_WINDOW_S * REPLAY_HZ; f++) desk.push(f / REPLAY_HZ, ids.map((id, k) => carAt(id, f / REPLAY_HZ, k)));
+    assert.equal(desk.windowFull, false, 'an hour fits the desktop window');
+    const perMin = desk.byteLength / minutes(desk) / 1e6;
+    console.log(`      ${MAX_CARS} cars at ${REPLAY_HZ} Hz: ${perMin.toFixed(2)} MB a minute, ${(desk.byteLength / 1e6).toFixed(1)} MB for ${minutes(desk).toFixed(0)} min`);
+    assert.ok(desk.byteLength <= boundBytes(ONLINE_REPLAY_WINDOW_S * REPLAY_HZ + 1, MAX_CARS), `${(desk.byteLength / 1e6).toFixed(1)} MB`);
+    assert.ok(desk.byteLength / 1e6 < 125, 'a full grid for an hour stays under 125 MB');
+    // Every column the buffer allows (players leaving and coming back under new ids)
+    const cols = 32;
+    console.log(`      at the ${cols}-column cap: ${(((8 + cols * 17 * 4) * REPLAY_HZ * 60) / 1e6).toFixed(2)} MB a minute, ${(((8 + cols * 17 * 4) * REPLAY_HZ * ONLINE_REPLAY_WINDOW_S) / 1e6).toFixed(0)} MB for the hour`);
+    // A phone: 20 minutes, then the last 20
+    const phone = new ReplayBuffer({ maxSeconds: replayWindowS({ online: true, phoneClass: true }), hz: REPLAY_HZ });
+    for (let f = 0; f <= 25 * 60 * REPLAY_HZ; f++) phone.push(f / REPLAY_HZ, ids.map((id, k) => carAt(id, f / REPLAY_HZ, k)));
+    assert.equal(phone.windowFull, true, 'a 25-minute race on a phone is its last 20');
+    near(phone.durationS, REPLAY_WINDOW_S, 1e-6, 'phone window');
+    console.log(`      a phone: ${(phone.byteLength / 1e6).toFixed(1)} MB for the last ${minutes(phone).toFixed(0)} min`);
+    phone.clear();
+    assert.equal(phone.windowFull, false, 'cleared');
+  });
+
+  check('the race is kept when its run ends with a second or more recorded; offline runs are not', () => {
+    assert.equal(keepsOnlineReplay({ onlineRace: true, recordedS: 600 }), true);
+    assert.equal(keepsOnlineReplay({ onlineRace: true, recordedS: 0.5 }), false);
+    assert.equal(keepsOnlineReplay({ onlineRace: false, recordedS: 600 }), false);
+  });
+
+  check('it opens on track outside an online race, in the car raced; never in the menus or an online race', () => {
+    const lobby: KeptReplayOpenGate = { onTrack: true, inOnlineRace: false, sameCar: true, recordedS: 600 };
+    assert.equal(canOpenKeptReplay(lobby), true);
+    assert.equal(canOpenKeptReplay({ ...lobby, onTrack: false }), false);
+    assert.equal(canOpenKeptReplay({ ...lobby, inOnlineRace: true }), false);
+    assert.equal(canOpenKeptReplay({ ...lobby, sameCar: false }), false);
+    assert.equal(canOpenKeptReplay({ ...lobby, recordedS: 0 }), false);
+  });
+
+  check('the next online race drops it; practice and an AI race do not', () => {
+    assert.equal(dropsKeptReplay('mp'), true);
+    assert.equal(dropsKeptReplay('practice'), false);
+    assert.equal(dropsKeptReplay('ai'), false);
+  });
+
+  check('closing it goes back to the lobby only from the practice it opened in: a race that started is never left', () => {
+    assert.equal(backToLobbyAfterKeptReplay({ openedFromLobby: true, raceKind: 'practice' }), true);
+    assert.equal(backToLobbyAfterKeptReplay({ openedFromLobby: true, raceKind: 'mp' }), false);
+    assert.equal(backToLobbyAfterKeptReplay({ openedFromLobby: false, raceKind: 'practice' }), false);
+  });
+
+  check('a kept race replay plays back unchanged while a new recording fills beside it', () => {
+    const race = new ReplayBuffer({ maxSeconds: ONLINE_REPLAY_WINDOW_S, hz: REPLAY_HZ });
+    const ids = ['player', 'peer-a', 'peer-b'];
+    for (let f = 0; f <= 120 * REPLAY_HZ; f++) race.push(f / REPLAY_HZ, ids.map((id, k) => carAt(id, f / REPLAY_HZ, k)));
+    const before = race.frameAt(60)!;
+    // The run records on into a new buffer (drive-session keepOnlineReplay): the kept one is never written again
+    const next = new ReplayBuffer({ maxSeconds: REPLAY_WINDOW_S, hz: REPLAY_HZ });
+    for (let f = 0; f <= 30 * REPLAY_HZ; f++) next.push(f / REPLAY_HZ, [carAt('player', f / REPLAY_HZ + 1000, 9)]);
+    assert.deepEqual(race.frameAt(60), before);
+    assert.deepEqual([...race.carIds()], ['player', 'peer-a', 'peer-b']);
+    near(race.durationS, 120, 1e-6, 'kept length');
+  });
+}
 
 console.log(`\nAll ${passed} online replay checks passed.`);

@@ -20,9 +20,13 @@
  *
  * Only POSTs from the old origin are accepted, and only the game's own keys are imported.
  *
+ * The hosted cars and circuits are for this site's own pages: a copy elsewhere that proxies them or loads them from its
+ * pages gets a 403 (cloudflare/proxy-guard.js, which a WAF rule on the zone repeats ahead of the cache).
+ *
  * /api is the game's online side (cloudflare/api): room codes, connection servers and the lap boards.
  */
 import { handleApi, handleScheduled } from "./api/index.ts";
+import { isHostedKey, PROXY_VARY, proxyRefusal, refusedResponse } from "./proxy-guard.js";
 
 // Durable Object classes (wrangler.jsonc binds them)
 export { PresenceCounter, RaceServer, RoomServer } from "./api/index.ts";
@@ -39,7 +43,9 @@ export default {
     if (url.pathname === "/__migrate") return migrate(request);
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) return handleApi(request, env, url);
     if (request.method === "GET" || request.method === "HEAD") {
-      const large = await fromBucket(request, env, url);
+      const key = bucketKey(url);
+      if (key && isHostedKey(key) && proxyRefusal(request.headers)) return refusedResponse();
+      const large = key && (await fromBucket(request, env, key));
       if (large) return large;
     }
     return notFound(env, url);
@@ -59,16 +65,19 @@ async function notFound(env, url) {
   return new Response(page.body, { status: 404, headers });
 }
 
-/** A file CI moved to R2, with ETag revalidation and byte ranges; null when the bucket has no such file */
-async function fromBucket(request, env, url) {
+/** The R2 key a path names (the decoded path without its leading slashes), or null for none */
+function bucketKey(url) {
   let key;
   try {
     key = decodeURIComponent(url.pathname).replace(/^\/+/, "");
   } catch {
     return null;
   }
-  if (!key || key.endsWith("/")) return null;
+  return !key || key.endsWith("/") ? null : key;
+}
 
+/** A file CI moved to R2, with ETag revalidation and byte ranges; null when the bucket has no such file */
+async function fromBucket(request, env, key) {
   const object =
     request.method === "HEAD"
       ? await env.LARGE_ASSETS.head(key)
@@ -87,6 +96,11 @@ async function fromBucket(request, env, url) {
   // A compression rule sends the GLBs brotli-encoded with no Content-Length, and the bytes the game counts are the
   // decoded ones, which add up to this
   headers.set("X-File-Size", String(object.size));
+  // Matches launcher/server.go: R2 assets are same-origin only and safe under /play's COEP: require-corp
+  headers.set("Cross-Origin-Resource-Policy", "same-origin");
+  // The headers a proxy adds (cloudflare/proxy-guard.js). A player's request has none of them, so every player shares
+  // one cached copy, while a proxied request never matches it and reaches the check above instead of the edge cache
+  headers.set("Vary", PROXY_VARY);
 
   if (request.method === "HEAD") {
     headers.set("Content-Length", String(object.size));

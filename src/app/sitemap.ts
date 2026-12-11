@@ -3,8 +3,8 @@ import { SITE_URL } from "@/lib/site";
 
 export const dynamic = "force-static";
 
-// The home page, the game, the car and circuit lists, the download, stats, press, about, support, privacy, terms and
-// account pages; the build date stands in for when they last changed
+// The home page, the game, the car and circuit lists, the download, stats, league standings, press, about, support,
+// privacy, terms and account pages; the build date stands in for when they last changed
 export default function sitemap(): MetadataRoute.Sitemap {
   const now = new Date();
   return [
@@ -14,6 +14,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${SITE_URL}/cars`, lastModified: now, changeFrequency: "weekly", priority: 0.8 },
     { url: `${SITE_URL}/download`, lastModified: now, changeFrequency: "weekly", priority: 0.7 },
     { url: `${SITE_URL}/stats`, lastModified: now, changeFrequency: "daily", priority: 0.6 },
+    { url: `${SITE_URL}/leagues`, lastModified: now, changeFrequency: "monthly", priority: 0.4 },
     { url: `${SITE_URL}/press`, lastModified: now, changeFrequency: "weekly", priority: 0.5 },
     { url: `${SITE_URL}/about`, lastModified: now, changeFrequency: "monthly", priority: 0.4 },
     { url: `${SITE_URL}/support`, lastModified: now, changeFrequency: "monthly", priority: 0.3 },

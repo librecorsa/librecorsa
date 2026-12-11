@@ -1,8 +1,7 @@
 /**
- * GPU tyre deformation for the car models' tyre meshes: contact-patch flattening against the road, sidewall bulge and
- * carcass shear (lateral and fore-aft wind-up), driven by the physics' per-corner tyre state (`TyreVisualState`) and
- * the road under the tyre (`TyreRoad`, written each frame by the corner rig, `corner-rig.ts`). No texture fetches in
- * the vertex shader; the per-wheel cost is a few dozen ALU ops per vertex.
+ * GPU tyre deformation for the car models' tyre meshes, driven by the physics' per-corner tyre state
+ * (`TyreVisualState`) and the road under the tyre (`TyreRoad`, written each frame by the corner rig, `corner-rig.ts`).
+ * No texture fetches in the vertex shader; the per-wheel cost is a few dozen ALU ops per vertex.
  *
  * Frames. The tyre spins about its local X (the axle): world = Rx(θ) · local, θ = the spin angle (the spin group's
  * rotation.x). The vertex shader first undoes the spin (carrier = Rx(θ) · local, the wheel node's frame: steered,
@@ -10,23 +9,15 @@
  * then maps back with Rx(−θ). The spin group re-applies Rx(θ), so the deformed vertices land in the wheel frame and
  * the tread texture still rolls.
  *
- * Deformation in the carrier frame, with d = δ · gain the visual deflection:
- *  - road: the plane n · p = w under the hub (n its normal in the carrier frame, so body roll and pitch, crown,
- *    banking, kerb slopes and the wheel's own camber all come from the relative orientation), plus a piecewise-linear
- *    profile e(x) + e(z) above that plane through road samples across and along the tread, with a knot either side
- *    of a kerb's edge where the rig found one (`TyreRoadProfile`).
- *  - patch weight w: 1 across the contact patch (angle from the contact direction below its half-angle
- *    acos((R − d) / R), the patch's half-length √(2Rd − d²)), falling off as a Gaussian of the arc past its edge over
- *    about a relaxation length (PATCH_FALLOFF_M), as the carcass deflection does outside the patch.
- *  - carcass shear: the tread around the patch moves with the tyre model's carcass deflection relative to the rim
- *    (`TyreVisualState.carcassDeflectionXM / YM`): sideways in the direction of the lateral force, fore-aft in the
- *    direction of the longitudinal force (behind the hub under braking, ahead under traction).
- *  - flattening: tread vertices below the road under them are lifted onto it along n, their normals blended toward
- *    the road's, so the patch comes out flat (and follows a kerb's step across or along it) with a crisp tread edge.
- *  - sidewall bulge: shoulders are pushed outward along the axle (on the road plane) by 0.8 · d · w, off the bead.
+ * The shape is `tyre-shape.ts` (`deformTyreVertex`, the same maths in plain numbers, which the suites run on the real
+ * meshes; webgpu/car-tyres.ts is the WebGPU copy): the bead stays on the rim, the tread the road reaches is moved in
+ * along its ray onto the road (the plane under the hub plus a piecewise-linear profile across and along the tread, with
+ * a knot either side of a kerb's edge where the rig found one, `TyreRoadProfile`), the sidewall shortens about the bead
+ * once the road reaches the shoulder and bows out along the axle, the lateral carcass deflection leans the section and
+ * the fore-aft one winds the tread band up against the rim.
  *
- * `gain` (default 1.4) exaggerates the squeeze and shear so they read at chase-camera distance. The same exaggerated
- * deflection is `axleDropM`: the rig puts the hub (R − d) from the road, so the flat patch lands on it.
+ * The squash is never exaggerated: it is how far the road reaches into the tyre. `gain` (default 1.4) exaggerates the
+ * carcass deflections (lean, wind-up) so they read at chase-camera distance.
  */
 import * as THREE from 'three';
 import { markMovesVertices } from './depth-prepass';
@@ -39,6 +30,7 @@ import { applyNodePatch } from './node-patches';
 import { markPerCarCopy } from './car-pool-source';
 import { subdivideTyreTread } from './tyre-subdivide';
 import { leverOn } from './shader-levers';
+import { PATCH_EDGE_SOFTNESS_M, SIDEWALL_BOW_SHARE, SIDEWALL_SOFTNESS_SHARE, SQUASH_CAP_SHARE, tyreProfileRadii } from './tyre-shape';
 import {
   createTyreLookUniforms,
   followFieldTyreLook,
@@ -49,14 +41,24 @@ import {
   type TyreLook,
 } from './tyre-look';
 
-/** Default visual exaggeration of the radial deflection and the carcass shear */
+/** Default visual exaggeration of the carcass deflections (lean and wind-up) */
 const DEFAULT_GAIN = 1.4;
-/** Carcass shear limit (m): the visual shear eases into it (tanh), so a sliding tyre does not tear off its rim */
+/** Carcass deflection limit (m): the drawn one eases into it (tanh), so a sliding tyre does not tear off its rim */
 const SHEAR_LIMIT_M = 0.025;
-/** Without carcass states (a replayed or remote car): the lateral force (N) that gives the full shear */
+/** Without carcass states (a replayed or remote car): the lateral force (N) that gives the full lean */
 const SHEAR_FORCE_SCALE_N = 12000;
-/** Arc past the patch edge (m) over which the shear and bulge fall off: about the tyres' relaxation length */
+/** Arc past the patch edge (m) over which the lean and the sidewall's bow fall off: about the tyres' relaxation length */
 const PATCH_FALLOFF_M = 0.12;
+/** The drawn squash is eased toward the new one with this time constant (s): a 30 Hz low-pass */
+const SQUASH_FILTER_TAU_S = 1 / (2 * Math.PI * 30);
+/** A squash this long (s) since the last one, or from an earlier time, is taken as it is */
+const SQUASH_FILTER_GAP_S = 0.25;
+
+/** A number as a GLSL float literal */
+function glslFloat(x: number): string {
+  const s = String(x);
+  return /[.e]/.test(s) ? s : `${s}.0`;
+}
 
 /**
  * The road's height e above the plane under the hub (m, along its normal) along one carrier axis t (x across the
@@ -81,7 +83,7 @@ export interface TyreRoad {
   /** The road's profile above that plane across the tread (carrier x) and along it (carrier z) */
   across: TyreRoadProfile;
   along: TyreRoadProfile;
-  /** The wheel's +left and forward along the road, in the carrier frame (unit): the carcass shear's axes */
+  /** The wheel's +left and forward along the road, in the carrier frame (unit): the carcass deflections' axes */
   left: THREE.Vector3;
   forward: THREE.Vector3;
   /** 1 while the tyre stands on the road (it flattens against it), 0 in the air */
@@ -95,14 +97,26 @@ export interface TyreDeformationHandle {
   readonly halfWidthM: number;
   /** The road under the tyre, in its carrier frame (`corner-rig.ts` writes it each frame before `update`) */
   readonly road: TyreRoad;
-  /** Visual radial deflection (m) the tyre takes under this state: what `update` sets `axleDropM` to */
+  /**
+   * The radial deflection (m) the tyre is drawn with under this state when the rig seats it on the road: the
+   * physics' own, never exaggerated (a deeper squash than the hub's drop sinks the tyre into the road)
+   */
   deflectionOf(state: TyreVisualState): number;
+  /**
+   * The drawn squash (m) for a tyre reaching `overlapM` into the road under its hub: never below 0, nor past
+   * SQUASH_CAP_SHARE of its section's height
+   */
+  squashOf(overlapM: number): number;
   /**
    * Writes the uniforms for this frame from the tyre state and `road`. Allocation-free.
    * `spinAngleRad` is the spin group's rotation.x (= the physics wheelRotationRad for this corner). The sidewall
-   * bulge takes its side from the vertex's own x, so the corner's side is not needed.
+   * bow takes its side from the vertex's own x, so the corner's side is not needed. `squashM`: the patch's squash
+   * (the geometric overlap of a wheel on its physics hub, `squashOf`); absent, `deflectionOf(state)`. It sizes the
+   * patch and the sidewall's bow (the tread itself meets the road wherever the road reaches it), eased by a 30 Hz
+   * low-pass over `timeS` (s, the frame's time: a second call at the same time keeps the frame's value); without a
+   * time it is taken as it is.
    */
-  update(state: TyreVisualState, spinAngleRad: number): void;
+  update(state: TyreVisualState, spinAngleRad: number, squashM?: number, timeS?: number): void;
   /**
    * The tyre's wear and heat as it looks (tyre-look.ts), from its car's own state. Until a car sets one, the tyre
    * shows the field's estimate
@@ -120,7 +134,7 @@ export interface TyreDeformationOptions {
   unloadedRadiusM: number;
   /** Half the tread width (m): the sidewall faces sit at |x| ≈ halfWidthM */
   halfWidthM: number;
-  /** Visual exaggeration of the radial deflection and carcass shear (default 1.4) */
+  /** Visual exaggeration of the carcass deflections (default 1.4); the squash is always drawn as it is */
   gain?: number;
   /** Draw the Pirelli sidewall (pirelli-sidewall.ts) over the model's own, in this compound's colours */
   pirelliSidewall?: TireCompound;
@@ -145,8 +159,7 @@ type UniformMap = Record<string, THREE.IUniform>;
 const DEFORM_GLSL = /* glsl */ `
 uniform float uSpinAngle;
 uniform float uDeflection;
-uniform float uUnloadedRadius;
-uniform float uHalfWidth;
+uniform vec3 uTyreProfile;
 uniform vec4 uRoadPlane;
 uniform vec4 uAcrossNeg;
 uniform vec4 uAcrossPos;
@@ -154,7 +167,8 @@ uniform vec4 uAcrossEnds;
 uniform vec4 uAlongNeg;
 uniform vec4 uAlongPos;
 uniform vec4 uAlongEnds;
-uniform vec3 uShear;
+uniform vec3 uLean;
+uniform float uWindup;
 uniform vec3 uPatch;
 
 // Safe unit vector: keeps fallback when v collapses to zero, avoiding NaN normals
@@ -192,6 +206,12 @@ vec2 tyreRoadProfile(float t, vec4 neg, vec4 pos, vec4 ends) {
   return res;
 }
 
+// softplus with scale k: about max(x, 0), eased over about k
+float tyreSoftplus(float x, float k) {
+  return max(x, 0.0) + k * log(1.0 + exp(-abs(x) / k));
+}
+
+// The maths of tyre-shape.ts deformTyreVertex, step for step
 void tyreDeform(in vec3 pos, in vec3 nrm, out vec3 outPos, out vec3 outNrm) {
   float c = cos(uSpinAngle);
   float s = sin(uSpinAngle);
@@ -199,38 +219,68 @@ void tyreDeform(in vec3 pos, in vec3 nrm, out vec3 outPos, out vec3 outNrm) {
   vec3 p = vec3(pos.x, c * pos.y - s * pos.z, s * pos.y + c * pos.z);
   vec3 n = vec3(nrm.x, c * nrm.y - s * nrm.z, s * nrm.y + c * nrm.z);
 
-  float R = uUnloadedRadius;
-  float d = uDeflection;
+  float bead = uTyreProfile.x;
+  float shoulder = uTyreProfile.y;
+  float H = max(uTyreProfile.z - bead, 1e-3);
+  float contact = uPatch.z;
   vec3 roadN = uRoadPlane.xyz;
-  float r = max(length(p.yz), 1e-6);
-  // Angle from the contact direction (toward the road, in the wheel's plane); the clamp keeps acos defined
-  vec2 down = -roadN.yz / max(length(roadN.yz), 1e-6);
-  float ang = acos(clamp(dot(p.yz, down) / r, -1.0, 1.0));
+  float r0 = max(length(p.yz), 1e-6);
+  // Up the section: 0 at the bead (it never moves), 1 on the crown
+  float t = clamp((r0 - bead) / H, 0.0, 1.0);
+  float side = pos.x >= 0.0 ? 1.0 : -1.0;
+
+  // Wind-up: the tread band turned about the axle against the rim
+  float a = uWindup * t;
+  float ca = cos(a);
+  float sa = sin(a);
+  p.yz = vec2(ca * p.y - sa * p.z, sa * p.y + ca * p.z);
+  n.yz = vec2(ca * n.y - sa * n.z, sa * n.y + ca * n.z);
+
   // Patch weight: 1 across the contact patch (uPatch.x its half-angle), a Gaussian of the angle past its edge
+  vec2 down = -roadN.yz / max(length(roadN.yz), 1e-6);
+  float ang = acos(clamp(dot(p.yz, down) / r0, -1.0, 1.0));
   float past = max(ang - uPatch.x, 0.0) / uPatch.y;
   float w = exp(-past * past);
-  float shoulder = smoothstep(0.55, 0.95, abs(p.x) / uHalfWidth);
-  float bead = smoothstep(0.66 * R, 0.8 * R, r);
-  float tread = smoothstep(0.6 * R, 0.85 * R, r);
 
-  // Carcass shear: the tread around the patch moves with the carcass deflection relative to the rim
-  p += uShear * (w * tread);
+  // Lean: the section leans with the lateral carcass deflection around the patch
+  p += uLean * (t * w);
 
-  // Contact-patch flattening (on the road only): tread below the road under it (the plane plus the profile across
-  // and along the tread) is lifted onto it along the road normal, so the patch comes out flat and follows a kerb
+  // The road along the vertex's ray from the axle: the plane plus the profile across and along the tread
+  float r = max(length(p.yz), 1e-6);
+  vec2 dir = p.yz / r;
+  float cosRay = max(-dot(roadN.yz, dir), 0.05);
   vec2 across = tyreRoadProfile(p.x, uAcrossNeg, uAcrossPos, uAcrossEnds);
-  vec2 along = tyreRoadProfile(p.z, uAlongNeg, uAlongPos, uAlongEnds);
+  float hx = roadN.x * p.x - uRoadPlane.w - across.x;
+  // (the profile along the tread where the ray meets the plane)
+  vec2 along = tyreRoadProfile(hx / cosRay * dir.y, uAlongNeg, uAlongPos, uAlongEnds);
+  float reach = (hx - along.x) / cosRay;
+
+  // Radial squash: the tread down to the shoulder onto the road, the sidewall about the bead once the road reaches it
+  float top = max(r, shoulder);
+  float soft = ${glslFloat(PATCH_EDGE_SOFTNESS_M)} + ${glslFloat(SIDEWALL_SOFTNESS_SHARE)} * max(shoulder - r, 0.0);
+  float over = min(tyreSoftplus(top - reach, soft), ${glslFloat(SQUASH_CAP_SHARE)} * H) * contact;
+  float scale = 1.0 - over / max(top - bead, 1e-3);
+  p.yz = dir * (bead + (r - bead) * scale);
+  // How much of it was flattened onto the road: a tread vertex the road reached
+  float flatAmt = r >= shoulder
+    ? contact / (1.0 + exp(clamp(-(r - reach) / ${glslFloat(PATCH_EDGE_SOFTNESS_M)}, -30.0, 30.0)))
+    : 0.0;
+
+  // Sidewall bow along the axle, from the patch's squash (falling off past its edge)
+  float chord = H - min(uDeflection * w, ${glslFloat(SQUASH_CAP_SHARE)} * H);
+  float bowM = ${glslFloat(SIDEWALL_BOW_SHARE)} * sqrt(max(0.375 * chord * (H - chord), 0.0));
+  float keep = 1.0 - flatAmt;
+  p.x += side * bowM * 4.0 * t * (1.0 - t) * keep;
+
+  // Anything still under the road is lifted onto it
   float height = dot(roadN, p) - uRoadPlane.w - across.x - along.x;
-  float below = max(-height, 0.0) * uPatch.z;
-  p += roadN * below;
+  p += roadN * (max(-height, 0.0) * contact);
 
-  // Sidewall bulge: outward along the axle (on the road plane), at the shoulders of the patch
-  vec3 axle = tyreSafeNormalize(vec3(1.0, 0.0, 0.0) - roadN * roadN.x, vec3(1.0, 0.0, 0.0));
-  float bulge = 0.8 * d * w * shoulder * bead;
-  p += axle * ((p.x >= 0.0) ? bulge : -bulge);
-
-  // Normals: blend toward the tyre's outward (road-facing, downward) normal across the flattened patch
-  float flatAmt = clamp(below / max(d, 0.003), 0.0, 1.0);
+  // Normals: the sidewall's remap shortens it radially and its bow tilts it; the flattened tread faces the road
+  float sideScale = r >= shoulder ? 1.0 : max(scale, 0.2);
+  float slope = side * bowM * 4.0 * (1.0 - 2.0 * t) * keep / (H * sideScale);
+  n.yz += dir * (dot(n.yz, dir) * (1.0 / sideScale - 1.0) - n.x * slope);
+  n = tyreSafeNormalize(n, nrm);
   vec3 surfN = tyreSafeNormalize(vec3(across.y, 0.0, along.y) - roadN, -roadN);
   n = tyreSafeNormalize(mix(n, surfN, flatAmt), surfN);
 
@@ -296,6 +346,10 @@ export function installTyreDeformation(
   const gain = opts.gain ?? DEFAULT_GAIN;
   const unloaded = opts.unloadedRadiusM;
   const halfWidth = opts.halfWidthM;
+  // The section the shape works on, from the model's own tyre (the subdivided tread keeps its radii)
+  const radii = tyreProfileRadii(originalGeometry, unloaded);
+  const outer = radii.outerM;
+  const profile = new THREE.Vector3(radii.beadM, radii.shoulderM, outer);
 
   const road: TyreRoad = {
     plane: new THREE.Vector4(0, 1, 0, -unloaded),
@@ -305,13 +359,12 @@ export function installTyreDeformation(
     forward: new THREE.Vector3(0, 0, 1),
     contact: 0,
   };
-  const shear = new THREE.Vector3();
-  const patch = new THREE.Vector3(0, PATCH_FALLOFF_M / unloaded, 0);
+  const lean = new THREE.Vector3();
+  const patch = new THREE.Vector3(0, PATCH_FALLOFF_M / outer, 0);
   const uniforms: UniformMap = {
     uSpinAngle: { value: 0 },
     uDeflection: { value: 0 },
-    uUnloadedRadius: { value: unloaded },
-    uHalfWidth: { value: halfWidth },
+    uTyreProfile: { value: profile },
     uRoadPlane: { value: road.plane },
     uAcrossNeg: { value: road.across.neg },
     uAcrossPos: { value: road.across.pos },
@@ -319,7 +372,8 @@ export function installTyreDeformation(
     uAlongNeg: { value: road.along.neg },
     uAlongPos: { value: road.along.pos },
     uAlongEnds: { value: road.along.ends },
-    uShear: { value: shear },
+    uLean: { value: lean },
+    uWindup: { value: 0 },
     uPatch: { value: patch },
   };
 
@@ -399,9 +453,21 @@ export function installTyreDeformation(
   distance.customProgramCacheKey = () => 'lc26-tyre-deform-distance';
   mesh.customDistanceMaterial = distance;
 
-  const deflectionOf = (state: TyreVisualState) =>
-    // Physical deflection exaggerated, never past half the radius (a wild load spike would fold the tyre)
-    Math.min(Math.max(0, state.verticalDeflectionM) * gain, 0.5 * unloaded);
+  // Never past SQUASH_CAP_SHARE of the section (a wild load spike would fold the tyre)
+  const squashCap = SQUASH_CAP_SHARE * (profile.z - profile.x);
+  const squashOf = (overlapM: number) => Math.min(Math.max(0, overlapM), squashCap);
+  const deflectionOf = (state: TyreVisualState) => squashOf(state.verticalDeflectionM);
+  // The drawn squash and its time (the 30 Hz low-pass)
+  let heldSquash = 0;
+  let heldAtS = Number.NaN;
+  const filtered = (squash: number, timeS: number | undefined) => {
+    const dt = timeS === undefined ? Number.NaN : timeS - heldAtS;
+    if (dt === 0) return heldSquash;
+    if (!(dt > 0 && dt <= SQUASH_FILTER_GAP_S)) heldSquash = squash;
+    else heldSquash += (squash - heldSquash) * (1 - Math.exp(-dt / SQUASH_FILTER_TAU_S));
+    heldAtS = timeS ?? Number.NaN;
+    return heldSquash;
+  };
 
   const handle: TyreDeformationHandle = {
     material,
@@ -410,16 +476,17 @@ export function installTyreDeformation(
     road,
     axleDropM: 0,
     deflectionOf,
-    update(state, spinAngleRad) {
-      const visual = deflectionOf(state);
+    squashOf,
+    update(state, spinAngleRad, squashM, timeS) {
+      const visual = filtered(squashM ?? deflectionOf(state), timeS);
       uniforms.uSpinAngle.value = spinAngleRad;
       uniforms.uDeflection.value = visual;
       // Contact-patch half-angle acos((R − d) / R): its half-length is √(2Rd − d²)
-      patch.x = Math.acos(THREE.MathUtils.clamp((unloaded - visual) / unloaded, -1, 1));
+      patch.x = Math.acos(THREE.MathUtils.clamp((outer - visual) / outer, -1, 1));
       patch.z = road.contact;
-      // Carcass shear in the wheel frame: the tread follows the force on the tyre, opposite the slip states' sign
-      // for the lateral one (deflection y + while the contact slides left, Fy −), with it for the longitudinal one
-      // (x + while driving, Fx +: the patch winds up ahead of the hub; under braking it trails behind)
+      // Carcass deflections in the wheel frame: the tread follows the force on the tyre, opposite the slip states'
+      // sign for the lateral one (deflection y + while the contact slides left, Fy −), with it for the longitudinal
+      // one (x + while driving, Fx +: the patch winds up ahead of the hub; under braking it trails behind)
       let leftM: number;
       let forwardM: number;
       if (state.carcassDeflectionYM !== undefined) {
@@ -429,7 +496,11 @@ export function installTyreDeformation(
         leftM = THREE.MathUtils.clamp(state.lateralForceN / SHEAR_FORCE_SCALE_N, -SHEAR_LIMIT_M, SHEAR_LIMIT_M);
         forwardM = 0;
       }
-      shear.copy(road.left).multiplyScalar(leftM).addScaledVector(road.forward, forwardM);
+      // The section leans along the road's left; the tread band turns about the axle so its bottom moves forward
+      // along the road by forwardM (the tangent of a turn about +x at the contact direction d is (0, −d.z, d.y))
+      lean.copy(road.left).multiplyScalar(leftM);
+      const nyz = Math.hypot(road.plane.y, road.plane.z) || 1;
+      uniforms.uWindup.value = (forwardM * (road.forward.y * (road.plane.z / nyz) - road.forward.z * (road.plane.y / nyz))) / outer;
       handle.axleDropM = visual;
     },
     setLook(l) {

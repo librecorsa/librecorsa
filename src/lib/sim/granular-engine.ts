@@ -31,6 +31,12 @@ export interface GranularOptions {
   trigger: number;
   /** How near (fraction) a cycle crossed into must have been recorded to the revs */
   window: number;
+  /**
+   * Every head turns with the crank all the time, a silent layer's too, so the on-load and overrun sweeps stay at the
+   * same point of the turn and a blend of them is one engine changing load (a bank whose sweeps were cut at the same
+   * crank angle). Off: a silent layer's head waits where it was
+   */
+  lockstep?: boolean;
 }
 
 export const DEFAULT_GRANULAR_OPTIONS: GranularOptions = { trigger: 0.03, window: 0.012 };
@@ -185,6 +191,18 @@ class SweepPlayer {
       this.rho = this.alike(this.a, j);
     }
   }
+  /** On by one sample at rpm r without reading it (a silent head in lockstep) */
+  advance(r) {
+    if (this.a < 0) {
+      this.a = this.pick(r, -1);
+      this.phase = 0;
+    }
+    this.phase += r / (120 * this.sr);
+    if (this.phase >= 1) {
+      this.phase -= 1;
+      this.next(r);
+    }
+  }
   /** One sample at rpm r */
   sample(r) {
     if (this.a < 0) {
@@ -227,6 +245,7 @@ class GranularEngine extends AudioWorkletProcessor {
       ext: t.ext,
       int: t.int,
     }));
+    this.lockstep = !!o.options.lockstep;
     this.alive = true;
     this.port.onmessage = (e) => {
       if (e.data === "stop") this.alive = false;
@@ -242,8 +261,12 @@ class GranularEngine extends AudioWorkletProcessor {
     for (const t of this.tracks) {
       const we = t.on ? p.onExt : p.offExt;
       const wi = t.on ? p.onInt : p.offInt;
-      // A layer silent in both views through the whole block is not played (its head waits where it was)
-      if (we.length === 1 && wi.length === 1 && we[0] * t.ext < 1e-6 && wi[0] * t.int < 1e-6) continue;
+      // A layer silent in both views through the whole block is not played (its head waits where it was, or in
+      // lockstep turns on with the others unread)
+      if (we.length === 1 && wi.length === 1 && we[0] * t.ext < 1e-6 && wi[0] * t.int < 1e-6) {
+        if (this.lockstep) for (let k = 0; k < n; k++) t.player.advance(rpm.length > 1 ? rpm[k] : rpm[0]);
+        continue;
+      }
       for (let k = 0; k < n; k++) {
         const y = t.player.sample(rpm.length > 1 ? rpm[k] : rpm[0]);
         ext[k] += y * t.ext * (we.length > 1 ? we[k] : we[0]);

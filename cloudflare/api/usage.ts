@@ -22,8 +22,10 @@ import type { D1Database } from "./types";
 type Answer = { status: number; body: unknown };
 const fail = (error: string, status = 400): Answer => ({ status, body: { ok: false, error } });
 
-/** A report is a few short fields and the pause menu's uses: anything longer is not one */
-const MAX_BODY_BYTES = 2048;
+/** A report (or a batch of up to MAX_USAGE_BATCH reports) is a few short fields: anything longer is refused */
+const MAX_BODY_BYTES = 16 * 1024;
+const MAX_SINGLE_BODY_BYTES = 2048;
+export const MAX_USAGE_BATCH = 16;
 
 export interface UsageDeps {
   db: D1Database;
@@ -39,6 +41,29 @@ export function requestCountry(request: Request): string {
   return typeof country === "string" && /^[A-Z]{2}$/.test(country) ? country : "XX";
 }
 
+interface ParsedUsageItem {
+  trackId: string;
+  vehicle: string;
+  mode: string;
+  counted: number;
+  laps: number;
+  extras: [string, string][];
+}
+
+function parseUsageItem(raw: unknown): ParsedUsageItem | Answer {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return fail("Not an object");
+  const fields = raw as Record<string, unknown>;
+  const { trackId, vehicle, mode, minutes } = fields;
+  if (typeof trackId !== "string" || !TRACK_ID_RE.test(trackId)) return fail("Invalid trackId");
+  if (!isVehicleModelId(vehicle)) return fail("Invalid vehicle");
+  if (!isUsageMode(mode)) return fail("Invalid mode");
+  if (typeof minutes !== "number" || !Number.isFinite(minutes) || minutes < MIN_USAGE_MINUTES) return fail("Invalid minutes");
+  const counted = Math.round(Math.min(minutes, MAX_USAGE_MINUTES) * 10) / 10;
+  const laps = usageLapsOf(fields.laps, minutes);
+  const extras: [string, string][] = [...Object.entries(usageExtrasOf(fields)), ...pauseUsesOf(fields.pause).map((use): [string, string] => ["pause", use])];
+  return { trackId, vehicle, mode, counted, laps, extras };
+}
+
 export async function recordUsage(deps: UsageDeps, request: Request): Promise<Answer> {
   if (Number(request.headers.get("Content-Length") ?? 0) > MAX_BODY_BYTES) return fail("Too large", 413);
   // Sent as plain text so the browser needs no preflight; read as JSON whatever its type says
@@ -50,51 +75,99 @@ export async function recordUsage(deps: UsageDeps, request: Request): Promise<An
   } catch {
     return fail("Not JSON");
   }
-  if (typeof raw !== "object" || raw === null) return fail("Not an object");
-  const fields = raw as Record<string, unknown>;
-  const { trackId, vehicle, mode, minutes } = fields;
-  if (typeof trackId !== "string" || !TRACK_ID_RE.test(trackId)) return fail("Invalid trackId");
-  if (!isVehicleModelId(vehicle)) return fail("Invalid vehicle");
-  if (!isUsageMode(mode)) return fail("Invalid mode");
-  if (typeof minutes !== "number" || !Number.isFinite(minutes) || minutes < MIN_USAGE_MINUTES) return fail("Invalid minutes");
-  const counted = Math.round(Math.min(minutes, MAX_USAGE_MINUTES) * 10) / 10;
-  const laps = usageLapsOf(fields.laps, minutes);
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return fail("Not an object");
+  const root = raw as Record<string, unknown>;
+  const isBatch = Array.isArray(root.batch);
+  if (!isBatch && text.length > MAX_SINGLE_BODY_BYTES) return fail("Too large", 413);
+  const rawItems: unknown[] = isBatch ? (root.batch as unknown[]) : [raw];
+  if (rawItems.length === 0 || rawItems.length > MAX_USAGE_BATCH) return fail("Invalid batch");
+
+  const items: ParsedUsageItem[] = [];
+  for (const entry of rawItems) {
+    const parsed = parseUsageItem(entry);
+    if ("status" in parsed) return parsed;
+    items.push(parsed);
+  }
+
   const day = utcDay(deps.now());
   const country = requestCountry(request);
 
-  try {
-    await deps.db
-      .prepare(
-        "INSERT INTO usage_daily (day, track_id, vehicle, mode, country, sessions, minutes, laps) VALUES (?, ?, ?, ?, ?, 1, ?, ?) ON CONFLICT (day, track_id, vehicle, mode, country) DO UPDATE SET sessions = sessions + 1, minutes = minutes + excluded.minutes, laps = laps + excluded.laps",
-      )
-      .bind(day, trackId, vehicle, mode, country, counted, laps)
-      .run();
-  } catch {
-    // Before migration 0006 there is no laps column: the session and its minutes still count
-    await deps.db
-      .prepare(
-        "INSERT INTO usage_daily (day, track_id, vehicle, mode, country, sessions, minutes) VALUES (?, ?, ?, ?, ?, 1, ?) ON CONFLICT (day, track_id, vehicle, mode, country) DO UPDATE SET sessions = sessions + 1, minutes = minutes + excluded.minutes",
-      )
-      .bind(day, trackId, vehicle, mode, country, counted)
-      .run();
+  // Coalesce identical (trackId, vehicle, mode) stretches from a batched report into one D1 row write per bucket
+  const dailyBuckets = new Map<string, { trackId: string; vehicle: string; mode: string; sessions: number; minutes: number; laps: number }>();
+  for (const item of items) {
+    const k = `${item.trackId}|${item.vehicle}|${item.mode}`;
+    const b = dailyBuckets.get(k);
+    if (b) {
+      b.sessions += 1;
+      b.minutes = Math.round((b.minutes + item.counted) * 10) / 10;
+      b.laps += item.laps;
+    } else {
+      dailyBuckets.set(k, { trackId: item.trackId, vehicle: item.vehicle, mode: item.mode, sessions: 1, minutes: item.counted, laps: item.laps });
+    }
   }
 
-  // The extras: one row waiting to be added up (migration 0018), else each added to its own row as before; before
-  // migration 0004 there is no table for them and the report still counts
-  const extras: [string, string][] = [...Object.entries(usageExtrasOf(fields)), ...pauseUsesOf(fields.pause).map((use): [string, string] => ["pause", use])];
-  if (extras.length > 0) {
+  const buckets = [...dailyBuckets.values()];
+  try {
+    await deps.db.batch(
+      buckets.map((b) =>
+        deps.db
+          .prepare(
+            "INSERT INTO usage_daily (day, track_id, vehicle, mode, country, sessions, minutes, laps) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (day, track_id, vehicle, mode, country) DO UPDATE SET sessions = sessions + excluded.sessions, minutes = minutes + excluded.minutes, laps = laps + excluded.laps",
+          )
+          .bind(day, b.trackId, b.vehicle, b.mode, country, b.sessions, b.minutes, b.laps),
+      ),
+    );
+  } catch {
+    // Before migration 0006 there is no laps column: the session and its minutes still count
+    await deps.db.batch(
+      buckets.map((b) =>
+        deps.db
+          .prepare(
+            "INSERT INTO usage_daily (day, track_id, vehicle, mode, country, sessions, minutes) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (day, track_id, vehicle, mode, country) DO UPDATE SET sessions = sessions + excluded.sessions, minutes = minutes + excluded.minutes",
+          )
+          .bind(day, b.trackId, b.vehicle, b.mode, country, b.sessions, b.minutes),
+      ),
+    );
+  }
+
+  // The extras: coalesce all stretches in this request into ONE usage_reports row (migration 0018), rolled up by the
+  // hourly cron. Single-stretch reports write compact 2-tuples [name, value]; multi-stretch batches write pre-aggregated
+  // 4-tuples [name, value, sessions, minutes] so even a 16-stretch batch writes 1 row instead of 16.
+  const extraItems = items.filter((i) => i.extras.length > 0);
+  if (extraItems.length > 0) {
+    const extraBuckets = new Map<string, { name: string; value: string; sessions: number; minutes: number }>();
+    for (const item of extraItems) {
+      for (const [name, value] of item.extras) {
+        const k = `${name}\0${value}`;
+        const b = extraBuckets.get(k);
+        if (b) {
+          b.sessions += 1;
+          b.minutes = Math.round((b.minutes + item.counted) * 10) / 10;
+        } else {
+          extraBuckets.set(k, { name, value, sessions: 1, minutes: item.counted });
+        }
+      }
+    }
+    const payload =
+      extraItems.length === 1
+        ? extraItems[0].extras
+        : [...extraBuckets.values()].map((b) => [b.name, b.value, b.sessions, b.minutes]);
+    const rowMinutes = extraItems.length === 1 ? extraItems[0].counted : 0;
     try {
-      await deps.db.prepare("INSERT INTO usage_reports (day, minutes, extras) VALUES (?, ?, ?)").bind(day, counted, JSON.stringify(extras)).run();
+      await deps.db
+        .prepare("INSERT INTO usage_reports (day, minutes, extras) VALUES (?, ?, ?)")
+        .bind(day, rowMinutes, JSON.stringify(payload))
+        .run();
     } catch (err) {
       if (!missingReports(err)) console.error("usage extras", err);
       try {
         await deps.db.batch(
-          extras.map(([name, value]) =>
+          [...extraBuckets.values()].map((b) =>
             deps.db
               .prepare(
-                "INSERT INTO usage_extra (day, name, value, sessions, minutes) VALUES (?, ?, ?, 1, ?) ON CONFLICT (day, name, value) DO UPDATE SET sessions = sessions + 1, minutes = minutes + excluded.minutes",
+                "INSERT INTO usage_extra (day, name, value, sessions, minutes) VALUES (?, ?, ?, ?, ?) ON CONFLICT (day, name, value) DO UPDATE SET sessions = sessions + excluded.sessions, minutes = minutes + excluded.minutes",
               )
-              .bind(day, name, value, counted),
+              .bind(day, b.name, b.value, b.sessions, b.minutes),
           ),
         );
       } catch {
@@ -129,7 +202,7 @@ export async function rollUpUsageTo(db: D1Database, top: number): Promise<number
   const [, gone] = await db.batch([
     db
       .prepare(
-        "INSERT INTO usage_extra (day, name, value, sessions, minutes) SELECT r.day, json_extract(e.value, '$[0]'), json_extract(e.value, '$[1]'), COUNT(*), SUM(r.minutes) FROM usage_reports r, json_each(r.extras) e WHERE r.id <= ? GROUP BY 1, 2, 3 ON CONFLICT (day, name, value) DO UPDATE SET sessions = sessions + excluded.sessions, minutes = minutes + excluded.minutes",
+        "INSERT INTO usage_extra (day, name, value, sessions, minutes) SELECT r.day, json_extract(e.value, '$[0]'), json_extract(e.value, '$[1]'), SUM(COALESCE(json_extract(e.value, '$[2]'), 1)), SUM(COALESCE(json_extract(e.value, '$[3]'), r.minutes)) FROM usage_reports r, json_each(r.extras) e WHERE r.id <= ? GROUP BY 1, 2, 3 ON CONFLICT (day, name, value) DO UPDATE SET sessions = sessions + excluded.sessions, minutes = minutes + excluded.minutes",
       )
       .bind(top),
     db.prepare("DELETE FROM usage_reports WHERE id <= ?").bind(top),

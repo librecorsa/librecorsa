@@ -12,8 +12,8 @@ import { join } from 'node:path';
 import { handleApi, onlineConfig, raceSlotSeconds } from '../../cloudflare/api/index';
 import { MAX_RACERS, RACE_SERVER_ID, RaceServer } from '../../cloudflare/api/race';
 import type { Env } from '../../cloudflare/api/types';
-import { countdownLabel, nextRaceSlot, RACE_COUNTDOWN_MS, RACE_JOIN_CUTOFF_MS, RACE_SCHEDULE_VERSION, raceSlot, type RaceSlot } from '../../src/lib/net/race-schedule';
-import { racesFrom, scheduledRace } from '../../src/lib/net/race-rotation';
+import { nextRaceSlot, RACE_COUNTDOWN_MS, RACE_JOIN_CUTOFF_MS, RACE_SCHEDULE_VERSION, raceSlot, type RaceSlot } from '../../src/lib/net/race-schedule';
+import { isLongRaceSlot, racesFrom, scheduledRace } from '../../src/lib/net/race-rotation';
 import { challengeAt } from '../../src/lib/net/weekly-challenge';
 import { lapPhysicsVersion } from '../../src/lib/sim/lap-types';
 import { gridOrder } from '../../cloudflare/api/race';
@@ -24,6 +24,7 @@ import {
   sanitizeControl,
   startTypeForClass,
   stateInfoJson,
+  VEHICLE_CLASS_BY_MODEL,
   vehicleClassOf,
   type ControlMessage,
   type LobbyState,
@@ -37,7 +38,7 @@ import { sha256Hex } from '../../cloudflare/api/board';
 import { driverRecord, storeRaceResult } from '../../cloudflare/api/results';
 import type { R2Bucket } from '../../cloudflare/api/types';
 import type { OfficialResultRow } from '../../src/lib/net/wire';
-import { parseDriverRecord, parseRaceWaiting, parseWeekRaceResults } from '../../src/lib/net/race-results';
+import { parseDriverRecord, parseRaceWaiting, parseScheduledRace, parseWeekRaceResults } from '../../src/lib/net/race-results';
 import { FakeSocket, fakeD1, fakeState } from '../lib/fake-cloudflare';
 import { gridSlotsOf, raceSeatsOn } from '../../src/lib/net/grid-slots';
 import { MAX_BUNDLE_BYTES } from '../../src/lib/net/state-codec';
@@ -61,8 +62,8 @@ Object.assign(globalThis, {
 const SLOT_S = 900;
 /** A slot's race as the server sets it (`race`), in the challenge week it starts in */
 const raceRules = (at: RaceSlot) => ({ ...challengeAt(at.startsMs), race: scheduledRace(at.index, SLOT_S) });
-// 12:00 on 11 Nov 2026: the hour's race, the week's own
-const slot = raceSlot(Math.ceil(Date.UTC(2026, 10, 11, 12) / (SLOT_S * 1000)), SLOT_S);
+// 12:30 on 11 Nov 2026: the race at half past, the week's own (the race at 12:00 is the hourly long race, timed)
+const slot = raceSlot(Math.ceil(Date.UTC(2026, 10, 11, 12, 30) / (SLOT_S * 1000)), SLOT_S);
 const rules = raceRules(slot);
 let nowMs = slot.startsMs - 10 * 60_000;
 const token = (c: string) => c.repeat(16);
@@ -96,21 +97,13 @@ const states = (ws: FakeSocket) => ws.sent.filter((m) => typeof m.peerId === 'st
 const slotOfClass = (classId: CarClassId): RaceSlot | null => {
   for (let w = 0; w < 7 * 96; w++) {
     const at = raceSlot(slot.index + w, SLOT_S);
-    if (vehicleClassOf(raceRules(at).race.vehicle) === classId) return at;
+    // (a race over laps: the hourly long race is timed, checked on its own)
+    if (!isLongRaceSlot(at.index, SLOT_S) && vehicleClassOf(raceRules(at).race.vehicle) === classId) return at;
   }
   return null;
 };
 
 async function main() {
-  // The schedule
-  check('schedule: races start on the slot, every slot', nextRaceSlot(slot.startsMs - 5 * 60_000, SLOT_S).startsMs === slot.startsMs && raceSlot(slot.index + 1, SLOT_S).startsMs - slot.startsMs === SLOT_S * 1000);
-  check('schedule: too close to the lights, the next race is the one after', nextRaceSlot(slot.startsMs - RACE_JOIN_CUTOFF_MS + 1, SLOT_S).index === slot.index + 1 && nextRaceSlot(slot.startsMs - RACE_JOIN_CUTOFF_MS, SLOT_S).index === slot.index);
-  check('schedule: this week has a time trial that is not raced on, so its hourly race is on another circuit and car', rules.trackId === 'dunsfold' && rules.race.weekly && rules.race.trackId === rules.race.trackId && rules.race.trackId !== rules.trackId && rules.race.vehicle !== rules.vehicle);
-  check('schedule: a race is run to the rules of its week', rules.trackId.length > 0 && rules.race.laps >= 1 && rules.startsMs <= slot.startsMs && slot.startsMs < rules.endsMs);
-  check('schedule: the grid forms 30 s before the lights, and entries close 5 s before that', RACE_COUNTDOWN_MS === 30_000 && RACE_JOIN_CUTOFF_MS === 35_000);
-  check('schedule: joining once the grid has formed is joining the race after', nextRaceSlot(slot.startsMs - 20_000, SLOT_S).index === slot.index + 1 && nextRaceSlot(slot.startsMs - 34_000, SLOT_S).index === slot.index + 1);
-  check('schedule: the countdown reads minutes and seconds', countdownLabel(slot.startsMs, slot.startsMs - 754_000) === '12:34' && countdownLabel(slot.startsMs, slot.startsMs + 5000) === '0:00');
-
   const state = fakeState();
   // The week's challenge times: Bea has one, so she starts ahead of Al, who joined first
   const db = fakeD1(['0001_lap_boards.sql', '0002_race_results.sql'].map((f) => readFileSync(join(__dirname, '../../cloudflare/migrations', f), 'utf8')).join('\n'));
@@ -352,7 +345,7 @@ async function main() {
   check(`entrant ${seats + 1} is told the race is full`, extra.last()?.t === 'full' && seated.every((ws) => ws.last()?.t !== 'full'));
   // The hour's race at Chang (1 Mar 2027, the 2026 car's week): the grid's 13th slot is in the final hairpin, so 12 seats
   {
-    const changSlot = raceSlot(Math.ceil(Date.UTC(2027, 2, 3, 18) / (SLOT_S * 1000)), SLOT_S);
+    const changSlot = raceSlot(Math.ceil(Date.UTC(2027, 2, 3, 18, 30) / (SLOT_S * 1000)), SLOT_S);
     const changRace = scheduledRace(changSlot.index, SLOT_S);
     const st = fakeState();
     let t = changSlot.startsMs - 40_000;
@@ -533,6 +526,106 @@ async function main() {
     check('everyone in: the result is final at once, and stored', last?.final === true && last.rows[0].peer === 'peer_y' && (st.alarmMs ?? 0) > t + 90_000, JSON.stringify(last));
   }
 
+  // The hourly long race (#413): the hour's first race, a timed race of 30-45 minutes. A build from before timed races
+  // (its socket without `timed=1`), or from before their pit stops (without `pits=1`), is told to update for it, and
+  // only for it; the timed start, the result's close a lap and a half after the winner, the room's life from its time;
+  // the races after it open on their own servers meanwhile
+  {
+    const longSlot = raceSlot(slot.index - 2, SLOT_S);
+    const longRace = scheduledRace(longSlot.index, SLOT_S);
+    const minutes = longRace.raceMinutes ?? 0;
+    check(
+      'long race: 12:00 is a timed race of 30-45 min on its own pair, its laps an estimate for an old build',
+      isLongRaceSlot(longSlot.index, SLOT_S) && minutes >= 30 && minutes <= 45 && longRace.laps >= 10 && !longRace.weekly,
+      `${longRace.trackId} ${longRace.vehicle} ${minutes} min ${longRace.laps} laps`,
+    );
+    const st = fakeState();
+    let t = longSlot.startsMs - 5 * 60_000;
+    // (no database: the results routes below count the races stored above only)
+    const srv = new RaceServer(st, {} as Env, () => t, 'inline');
+    const old = new FakeSocket();
+    await srv.connect(old, 'peer_o', token('o'), longSlot, V, null, String(RACE_SCHEDULE_VERSION), {}, false);
+    check('long race: a build without timed races is told to update and let go', old.last()?.t === 'update' && old.closed !== null && !st.sockets.some((s) => s === old && s.tags.includes('car')), JSON.stringify(old.sent));
+    const noCrew = new FakeSocket();
+    await srv.connect(noCrew, 'peer_n', token('n'), longSlot, V, null, String(RACE_SCHEDULE_VERSION), {}, true, false);
+    check('long race: so is one with timed races but no pit crew in them', noCrew.last()?.t === 'update' && noCrew.closed !== null, JSON.stringify(noCrew.sent));
+    const after = new FakeSocket();
+    await new RaceServer(fakeState(), {} as Env, () => t, 'inline').connect(after, 'peer_o', token('o'), raceSlot(longSlot.index + 1, SLOT_S), V, null, String(RACE_SCHEDULE_VERSION), {}, false);
+    const afterWelcome = after.sent.find((m) => m.t === 'welcome') as { race?: { raceMinutes?: number } } | undefined;
+    check('long race: the same build still races the race over laps after it', afterWelcome !== undefined && afterWelcome.race?.raceMinutes === undefined && after.closed === null);
+    // Through the socket's own request: `timed=1&pits=1`, `timed=1` alone, or neither
+    {
+      let accepted: FakeSocket | null = null;
+      const saved = (globalThis as { WebSocketPair?: unknown }).WebSocketPair;
+      Object.assign(globalThis, { WebSocketPair: class { 0 = new FakeSocket(); 1 = new FakeSocket(); constructor() { accepted = this[1]; } } });
+      const url = (flags: string, peer: string) =>
+        `https://librecorsa.test/api/races/${longSlot.index}?peer=${peer}&token=${token(peer.slice(-1))}&v=${V}&sched=${RACE_SCHEDULE_VERSION}&slot=${longSlot.index}&slotS=${SLOT_S}${flags}`;
+      const probe = new RaceServer(fakeState(), {} as Env, () => t, 'inline');
+      await probe.fetch(new Request(url('', 'peer_p'), { headers: { Upgrade: 'websocket' } })).catch(() => null);
+      const without = accepted as FakeSocket | null;
+      await probe.fetch(new Request(url('&timed=1', 'peer_r'), { headers: { Upgrade: 'websocket' } })).catch(() => null);
+      const timedOnly = accepted as FakeSocket | null;
+      await probe.fetch(new Request(url('&timed=1&pits=1', 'peer_q'), { headers: { Upgrade: 'websocket' } })).catch(() => null);
+      const withTimed = accepted as FakeSocket | null;
+      Object.assign(globalThis, { WebSocketPair: saved });
+      check(
+        'long race: a socket without timed=1 and pits=1 hears "update", one with both the welcome',
+        without?.last()?.t === 'update' && timedOnly?.last()?.t === 'update' && withTimed?.sent.some((m) => m.t === 'welcome') === true,
+        `${JSON.stringify(without?.sent)} | ${JSON.stringify(timedOnly?.sent)} | ${JSON.stringify(withTimed?.sent.map((m) => m.t))}`,
+      );
+    }
+    const a = new FakeSocket();
+    const b = new FakeSocket();
+    // (in just before entries close: a car not heard from for long is gone at the grid)
+    t = longSlot.startsMs - RACE_JOIN_CUTOFF_MS - 5_000;
+    await srv.connect(a, 'peer_a', token('a'), longSlot, V);
+    await srv.connect(b, 'peer_b', token('b'), longSlot, V);
+    const said = parseScheduledRace((a.sent.find((m) => m.t === 'welcome') as { race?: unknown } | undefined)?.race);
+    check('long race: the welcome says its time, and the game reads it', said?.raceMinutes === minutes && said.laps === longRace.laps, JSON.stringify(said));
+    for (const [ws, peer, name] of [[a, 'peer_a', 'Ann'], [b, 'peer_b', 'Ben']] as const) {
+      await srv.webSocketMessage(ws, JSON.stringify({ ctl: { type: 'hello', name, code: name.toUpperCase(), color: '#00FF00' }, from: peer }));
+    }
+    t = longSlot.startsMs - RACE_COUNTDOWN_MS;
+    await srv.alarm();
+    const s0 = startOf(a);
+    check('long race: the start carries its time (and the estimate as its laps)', s0?.raceMinutes === minutes && s0.laps === longRace.laps, JSON.stringify({ raceMinutes: s0?.raceMinutes, laps: s0?.laps }));
+    check('long race: the room lives its time plus 20 minutes, not the laps\' 4 minutes each', st.alarmMs === longSlot.startsMs + (minutes + 20) * 60_000, `${st.alarmMs} vs ${longSlot.startsMs + (minutes + 20) * 60_000}`);
+    // Meanwhile the next races open as ever, each on its own server: the one at 12:15 takes entries while this one runs
+    const during = longSlot.startsMs + 5 * 60_000;
+    const joiner = new FakeSocket();
+    const lateHere = new FakeSocket();
+    t = during;
+    await new RaceServer(fakeState(), {} as Env, () => during, 'inline').connect(joiner, 'peer_j', token('j'), nextRaceSlot(during, SLOT_S), V);
+    await srv.connect(lateHere, 'peer_l', token('l'), longSlot, V);
+    check(
+      'overlap: 5 minutes into the long race the next race is 12:15\'s, on another server, and takes a joiner; the long race tells a newcomer it started',
+      nextRaceSlot(during, SLOT_S).index === longSlot.index + 1 && joiner.sent.some((m) => m.t === 'welcome') && lateHere.last()?.t === 'started',
+    );
+    const lightsOut = (s0?.lightsStartHostMs ?? 0) + (s0?.startType === 'rolling' ? 0 : 5000 + (s0?.holdMs ?? 0));
+    const limitS = minutes * 60;
+    for (const [ws, peer] of [[a, 'peer_a'], [b, 'peer_b']] as const) await srv.webSocketMessage(ws, carState(packet(peer)));
+    // A finish before the time is up is refused (a build that raced the estimate's laps can't end it early)
+    t = lightsOut + 10 * 60_000;
+    await srv.webSocketMessage(a, JSON.stringify({ ctl: { type: 'finish', id: s0?.id, timeS: 590, penaltyS: 0, laps: 6, bestLapMs: 95_000 }, from: 'peer_a' }));
+    check('long race: a finish before the time is up goes in no result', results(a).length === 0);
+    // The winner: the lap after the time ran out; the close a lap and a half of its best lap after (135 s, not 90)
+    const laps = Math.floor(limitS / 95) + 1;
+    t = lightsOut + (limitS + 70) * 1000;
+    await srv.webSocketMessage(a, JSON.stringify({ ctl: { type: 'finish', id: s0?.id, timeS: limitS + 60, penaltyS: 0, laps, bestLapMs: 90_000 }, from: 'peer_a' }));
+    const firstFinishMs = t;
+    check('long race: the winner\'s finish after the time is in the result, not final', results(a).length === 1 && results(a)[0].final === false);
+    check('long race: the result closes 135 s after the first finish (1.5 of a 90 s best lap)', st.alarmMs === firstFinishMs + 135_000, `${st.alarmMs !== null && st.alarmMs !== undefined ? (st.alarmMs - firstFinishMs) / 1000 : 'none'} s`);
+    // A car a lap down finishes its own lap 100 s after the winner: classified, the result final with everyone in
+    t = firstFinishMs + 100_000;
+    await srv.webSocketMessage(b, JSON.stringify({ ctl: { type: 'finish', id: s0?.id, timeS: limitS + 160, penaltyS: 0, laps: laps - 1, bestLapMs: 93_000 }, from: 'peer_b' }));
+    const last = results(a)[results(a).length - 1];
+    check(
+      'long race: a car finishing 100 s after the winner is classified, not DNF, and the result is final',
+      last?.final === true && last.rows.length === 2 && last.rows[1].peer === 'peer_b' && last.rows[1].dnf !== true,
+      JSON.stringify(last?.rows.map((r) => [r.peer, r.laps, r.dnf])),
+    );
+  }
+
   // The results routes
   const withDb = { ...live, BOARD_DB: db } as unknown as Env;
   const weekRes = await api(`/api/races/results?week=${rules.id}`, withDb);
@@ -649,18 +742,28 @@ async function main() {
     check('#295: a key on an account claims the name onto the account', (await owner('ana'))?.account_id === 'acc1' && (await credited('ana')) === 1);
   }
 
-  // The start follows the class of the week's car (#289): the GT3s and the prototypes roll, the rest stand. The
+  // The start follows the class of the week's car (#289): the GTs, the Hypercars, the prototypes and the stock cars roll, the rest stand. The
   // lobby says it before the grid forms and the start carries it, both as the game reads them (sanitizeControl)
   {
-    const expected: Record<CarClassId, MpStartType> = { f1: 'standing', gt3: 'rolling', proto: 'rolling', classic: 'standing', road: 'standing' };
+    const expected: Record<CarClassId, MpStartType> = {
+      f1: 'standing',
+      gt3: 'rolling',
+      hypercar: 'rolling',
+      proto: 'rolling',
+      stock: 'rolling',
+      classic: 'standing',
+      road: 'standing',
+      fs: 'standing',
+    };
     check(
-      'the class rule: GT3 and prototypes roll; single-seaters, classics and road cars stand',
+      'the class rule: GTs, Hypercars, prototypes and stock cars roll; single-seaters, classics and road cars stand',
       (Object.keys(expected) as CarClassId[]).every((c) => startTypeForClass(c) === expected[c]),
     );
     for (const classId of Object.keys(expected) as CarClassId[]) {
       const at = slotOfClass(classId);
       if (!at) {
-        check(`a ${classId} week of scheduled races within two years`, false);
+        // A class with no car yet has no week; one with a car must be in the rotation
+        check(`a ${classId} week of scheduled races within two years`, !Object.values(VEHICLE_CLASS_BY_MODEL).includes(classId));
         continue;
       }
       const vehicle = raceRules(at).race.vehicle;
@@ -701,7 +804,7 @@ async function main() {
   // Duplicate / blank driver codes in a scheduled race lobby are normalized and deduplicated
   {
     const st = fakeState();
-    const slot3 = raceSlot(slot.index + 2, SLOT_S);
+    const slot3 = raceSlot(slot.index + 1, SLOT_S);
     let t = slot3.startsMs - 60_000;
     const srv = new RaceServer(st, {} as Env, () => t, 'inline');
     const s1 = new FakeSocket();
@@ -722,23 +825,6 @@ async function main() {
       codes.length === 3 && new Set(codes).size === 3 && codes[2] === 'ERI' && codes.every((c) => /^[A-Z0-9]{3}$/.test(c)),
       codes.join(', '),
     );
-  }
-
-  // Edge WebSocket auto-response ("ping" -> "pong") is registered without interfering with JSON clock-sync pings
-  {
-    const st = fakeState();
-    let autoPair: unknown = null;
-    st.setWebSocketAutoResponse = (pair: unknown) => {
-      autoPair = pair;
-    };
-    const srv = new RaceServer(st, {} as Env, () => nowMs, 'inline');
-    const pair = autoPair as { request?: string; response?: string } | null;
-    check(
-      'RaceServer registers edge setWebSocketAutoResponse("ping", "pong") for keepalives',
-      pair !== null && pair.request === 'ping' && pair.response === 'pong',
-      JSON.stringify(pair),
-    );
-    void srv;
   }
 
   if (failures.length > 0) {

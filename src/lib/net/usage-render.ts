@@ -61,13 +61,19 @@ export const SYSTEM_HOLD_MIN_MS = 26;
 export const SYSTEM_HOLD_MAX_MS = 40;
 
 /**
- * What holds the frames drawn now: the player's own cap (`capFps`, Settings > Display > Frame rate) before anything
- * else; else the browser or the system, when the fastest interval it has allowed the page since the loading screen
- * (`displayIntervalMs`, once `measured`) is about 30 fps; else none
+ * What holds the frames drawn now: the browser or system near 30 fps (once `measured`) when the player's own cap isn't
+ * at least as low; else the player's own cap (`capFps`, Settings > Display > Frame rate); else none
  */
 export function frameHoldOf(capFps: number, displayIntervalMs: number, measured: boolean): FrameHold {
+  if (
+    measured &&
+    displayIntervalMs >= SYSTEM_HOLD_MIN_MS &&
+    displayIntervalMs <= SYSTEM_HOLD_MAX_MS &&
+    (capFps === 0 || 1000 / capFps < displayIntervalMs - 2)
+  ) {
+    return "system30";
+  }
   if (capFps > 0) return "own";
-  if (measured && displayIntervalMs >= SYSTEM_HOLD_MIN_MS && displayIntervalMs <= SYSTEM_HOLD_MAX_MS) return "system30";
   return "none";
 }
 
@@ -83,9 +89,48 @@ export function holdBucket(f: Pick<StretchFrames, "ms" | "ownMs" | "system30Ms">
   return "none";
 }
 
-/** The frame-rate band with the kind of screen: the one crossed field (usage-modes.ts fps_device); undefined without either */
+/** The frame-rate band with the kind of screen (`fps_device`); undefined without either */
 export function usageFpsDeviceOf(fps: UsageExtras["fps"], device: UsageExtras["device"]): UsageExtras["fps_device"] {
   return fps && device ? (`${device}_${fps}` as Extra<"fps_device">) : undefined;
+}
+
+/** The frame-rate band with the graphics preset (`fps_quality`); undefined without either */
+export function usageFpsQualityOf(fps: UsageExtras["fps"], quality: UsageExtras["quality"]): UsageExtras["fps_quality"] {
+  return fps && quality ? (`${quality}_${fps}` as Extra<"fps_quality">) : undefined;
+}
+
+/** Highest Automatic quality step reached relative to its ladder floor */
+export function autoStepBucket(maxLevel: number, floor: number): Extra<"auto_step"> | undefined {
+  if (!(floor > 0) || !Number.isFinite(maxLevel) || maxLevel < 0) return undefined;
+  if (maxLevel === 0) return "none";
+  return maxLevel >= floor ? "floor" : "mild";
+}
+
+/** Coarse browser RAM band from navigator.deviceMemory (GB); undefined when hidden */
+export function ramBand(gb: number | null | undefined): Extra<"ram"> | undefined {
+  if (typeof gb !== "number" || !Number.isFinite(gb) || gb <= 0) return undefined;
+  return gb < 4 ? "lt4" : gb < 8 ? "4" : "8_up";
+}
+
+/** Coarse logical CPU core band from navigator.hardwareConcurrency */
+export function coresBand(cores: number | null | undefined): Extra<"cores"> | undefined {
+  if (typeof cores !== "number" || !Number.isFinite(cores) || cores <= 0) return undefined;
+  return cores <= 4 ? "le4" : cores <= 8 ? "5_8" : "9_up";
+}
+
+/** App distribution channel from what the page can observe */
+export function usageChannelOf(o: {
+  appleApp?: boolean;
+  storeBuild?: boolean;
+  installed?: boolean;
+  userAgent?: string;
+  hostname?: string;
+}): Extra<"channel"> {
+  if (o.appleApp || (o.userAgent && /LibreCorsaApp\//.test(o.userAgent))) return "apple";
+  if (o.storeBuild) return "android";
+  const local = o.hostname === "127.0.0.1" || o.hostname === "localhost" || o.hostname === "[::1]";
+  if ((o.userAgent && /Electron\//.test(o.userAgent)) || (local && o.installed)) return "launcher";
+  return o.installed ? "pwa" : "web";
 }
 
 /** The GPU's maker from a renderer string or a WebGPU adapter's vendor; undefined when the browser hides it */
@@ -133,22 +178,73 @@ export function usageRenderNow(): Pick<UsageExtras, "renderer" | "quality" | "gp
   };
 }
 
+/** Stretch-scoped hardware telemetry accumulated while driving, read and reset at stretch end */
+const PRESSURE_RANK: Record<Extra<"pressure">, number> = { nominal: 0, fair: 1, serious: 2, critical: 3 };
+let stretchAutoMax = -1;
+let stretchAutoFloor = 0;
+let stretchPressure: Extra<"pressure"> | undefined;
+let pendingRecovery: Extra<"recovery"> | undefined;
+
+/** Notes the active Automatic quality level and ladder floor during a driving stretch */
+export function noteUsageAutoStep(level: number, floor: number): void {
+  if (!(floor > 0) || !Number.isFinite(level) || level < 0) return;
+  if (level > stretchAutoMax) stretchAutoMax = level;
+  if (floor > stretchAutoFloor) stretchAutoFloor = floor;
+}
+
+/** Notes the Compute Pressure CPU state observed during warm driving (keeps the worst state of the stretch) */
+export function noteUsagePressure(state: Extra<"pressure"> | null | undefined): void {
+  if (!state || !(state in PRESSURE_RANK)) return;
+  if (!stretchPressure || PRESSURE_RANK[state] > PRESSURE_RANK[stretchPressure]) stretchPressure = state;
+}
+
+/** Notes a one-shot recovery event (OOM track-load crash, visible WebGL context loss, WebGPU init/device failure) */
+export function noteUsageRecovery(kind: Extra<"recovery">): void {
+  pendingRecovery = kind;
+}
+
+/**
+ * Returns and resets stretch-scoped hardware extras (`auto_step`, `pressure`, and one-shot `recovery`).
+ * `consumeRecovery`: true when a stretch is actually sent, false when a short stretch is discarded so the recovery
+ * stays queued until the player completes a reportable stretch.
+ */
+export function takeUsageStretchExtras(consumeRecovery = true): Pick<UsageExtras, "auto_step" | "pressure" | "recovery"> {
+  const autoStep = stretchAutoMax >= 0 ? autoStepBucket(stretchAutoMax, stretchAutoFloor) : undefined;
+  const pressure = stretchPressure;
+  const recovery = consumeRecovery ? pendingRecovery : undefined;
+  stretchAutoMax = -1;
+  stretchAutoFloor = 0;
+  stretchPressure = undefined;
+  if (consumeRecovery) pendingRecovery = undefined;
+  return {
+    ...(autoStep ? { auto_step: autoStep } : {}),
+    ...(pressure ? { pressure } : {}),
+    ...(recovery ? { recovery } : {}),
+  };
+}
+
 /**
  * The frame extras of a stretch from its drawn driving frames (frame-stats.ts takeStretchFrames): frames, their ms,
- * those over 50 ms, the stutters and what held them; with the kind of screen (`device`), the frame-rate band crossed
- * with it
+ * those over 50 ms, the stutters and what held them; with the kind of screen (`device`) and preset (`quality`), the
+ * frame-rate band crossed with each
  */
-export function usageFramesOf(f: StretchFrames, device?: UsageExtras["device"]): Pick<UsageExtras, "fps" | "hitches" | "stutter" | "hold" | "fps_device"> {
+export function usageFramesOf(
+  f: StretchFrames,
+  device?: UsageExtras["device"],
+  quality?: UsageExtras["quality"],
+): Pick<UsageExtras, "fps" | "hitches" | "stutter" | "hold" | "fps_device" | "fps_quality"> {
   const fps = fpsBucket(f.frames, f.ms);
   const hitches = hitchBucket(f.long, f.ms);
   const stutter = hitchBucket(f.stutter, f.ms);
   const hold = holdBucket(f);
   const fpsDevice = usageFpsDeviceOf(fps, device);
+  const fpsQuality = usageFpsQualityOf(fps, quality);
   return {
     ...(fps ? { fps } : {}),
     ...(hitches ? { hitches } : {}),
     ...(stutter ? { stutter } : {}),
     ...(hold ? { hold } : {}),
     ...(fpsDevice ? { fps_device: fpsDevice } : {}),
+    ...(fpsQuality ? { fps_quality: fpsQuality } : {}),
   };
 }

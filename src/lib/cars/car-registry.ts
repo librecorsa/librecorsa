@@ -5,25 +5,39 @@ import { BMW_M4_GT3_SOUND, F1_2026_SOUND, type CarSoundSource } from "@/lib/sim/
 import { LC25_SOUND } from "@/lib/sim/f12025-car/Lc25Sim";
 import { AMG_GT3_SOUND } from "@/lib/sim/gt3/AmgGt3Sim";
 import { BMW_M6_GT3_SOUND } from "@/lib/sim/gt3/BmwM6Gt3Sim";
+import { MX5_GT4_SOUND } from "@/lib/sim/gt3/Mx5Gt4Sim";
+import { ASTON_VANTAGE_GTE_SOUND } from "@/lib/sim/gt3/AstonVantageGteSim";
+import { PORSCHE_911_RSR_SOUND } from "@/lib/sim/gt3/Porsche911RsrSim";
+import { FERRARI_488_GTE_SOUND } from "@/lib/sim/gt3/Ferrari488GteSim";
+import { NISSAN_GTR_GT1_SOUND } from "@/lib/sim/gt3/NissanGtrGt1Sim";
+import { LC_GT3_SOUND } from "@/lib/sim/gt3/LcGt3Sim";
 import { SUZUKI_LIANA_SOUND } from "@/lib/sim/road/SuzukiLianaSim";
 import { MTR_496R_SOUND } from "@/lib/sim/proto/Mtr496rSim";
 import { ZONDA_C12R_SOUND } from "@/lib/sim/proto/ZondaC12rSim";
+import { LIGIER_JSP4_SOUND } from "@/lib/sim/proto/LigierJsp4Sim";
+import { AUDI_R8_HIT_SOUND } from "@/lib/sim/proto/AudiR8HitSim";
+import { ORECA_07_SOUND } from "@/lib/sim/proto/Oreca07Sim";
+import { VANWALL_680_SOUND } from "@/lib/sim/proto/Vanwall680Sim";
 import { LC_LMDH_SOUND } from "@/lib/sim/proto/LcLmdhSim";
 import { NISSAN_R33_SOUND } from "@/lib/sim/classic/NissanR33Sim";
 import { NISSAN_R32_SOUND } from "@/lib/sim/classic/NissanR32Sim";
 import { BMW_M1_PROCAR_SOUND } from "@/lib/sim/classic/BmwM1ProcarSim";
 import { PORSCHE_934_RSR_SOUND } from "@/lib/sim/classic/Porsche934RsrSim";
+import { COPA_MONTANA_SOUND } from "@/lib/sim/stock/CopaMontanaSim";
 import { VW_SCIROCCO_SOUND } from "@/lib/sim/road/VwSciroccoSim";
 import { CHAPARRAL_2D_67_SOUND, CHAPARRAL_2D_SOUND } from "@/lib/sim/classic/Chaparral2dSim";
 import { F12007_SOUND } from "@/lib/sim/f1-2007/F12007Sim";
+import { CAT04_SOUND } from "@/lib/sim/fs/Cat04Sim";
 import { KA100_KART_SOUND } from "@/lib/sim/kart/Ka100Sim";
 import { NISSAN_R32_SKINS, NISSAN_R33_SKINS } from "./classic-skins";
 import { BMW_M1_PROCAR_SKINS, PORSCHE_934_RSR_SKINS, VW_SCIROCCO_SKINS } from "./pfalzdriver-skins";
 import { CHAPARRAL_2D_67_SKINS, CHAPARRAL_2D_SKINS } from "./chaparral-skins";
 import { F1_2007_SKINS, f12007BodyUrl } from "./f1-2007-skins";
-import { AMG_GT3_SKINS, BMW_M4_GT3_SKINS, BMW_M6_GT3_SKINS } from "./gt3-skins";
+import { AMG_GT3_SKINS, BMW_M4_GT3_SKINS, BMW_M6_GT3_SKINS, PORSCHE_911_RSR_SKINS, FERRARI_488_GTE_SKINS } from "./gt3-skins";
+import { ORECA_07_SKINS } from "./oreca-07-skins";
 import { LC_LMDH_SKINS } from "./lmdh-skins";
 import { LIANA_SKINS } from "./liana-skins";
+import { LC_GT3_SKINS } from "./lc-gt3-skins";
 import type { PortedSkin } from "@/lib/car-builder-2026";
 import { overtakingRulesForSeason, type OvertakingRules } from "@/lib/sim/overtaking-rules";
 import { carListed, HOSTED_CONTENT } from "@/lib/hosted-content";
@@ -48,8 +62,18 @@ export type BuiltInCarId =
   | "amg-gt3"
   | "bmw-m4-gt3"
   | "bmw-m6-gt3"
+  | "mx5-gt4"
+  | "aston-vantage-gte"
+  | "porsche-911-rsr"
+  | "ferrari-488-gte"
+  | "nissan-gtr-gt1"
+  | "lc-gt3"
   | "mtr-496r"
   | "zonda-c12r"
+  | "ligier-jsp4"
+  | "audi-r8-hit"
+  | "oreca-07"
+  | "vanwall-680"
   | "lc-lmdh"
   | "liana"
   | "nissan-r33-jgtc"
@@ -59,14 +83,16 @@ export type BuiltInCarId =
   | "chaparral-2d"
   | "chaparral-2d-67"
   | "porsche-934-rsr"
+  | "copa-montana"
   | "f1-2007"
+  | "cat04"
   | "ka100";
 
 /**
  * The kinds of car, one menu category each; a car's year groups it within its class. Class ids live only in code
  * and the menus' state (saved choices are `CarId`s, an online room's rule is `CarClassRule`), so they can be renamed.
  */
-export type CarClassId = "f1" | "gt3" | "proto" | "classic" | "road";
+export type CarClassId = "f1" | "gt3" | "hypercar" | "proto" | "stock" | "classic" | "road" | "fs";
 
 export interface CarClass {
   id: CarClassId;
@@ -130,7 +156,7 @@ export const CAR_QUALITY_META: Record<CarQuality, CarQualityMeta> = {
 };
 
 /** A physics note in game.physicsCheck (`physicsCheckNote`) */
-type PhysicsCheckKey = "amgGt3" | "lc26" | "lc25" | "f12026" | "lmdh" | "liana" | "modRelease" | "modReleaseTeams" | "kart";
+type PhysicsCheckKey = "amgGt3" | "lcGt3" | "lc26" | "lc25" | "f12026" | "lmdh" | "liana" | "modRelease" | "modReleaseTeams" | "kart";
 
 /**
  * How far each vehicle model has been checked, shown with a car's grade: its note in game.physicsCheck. Keyed by the
@@ -139,13 +165,23 @@ type PhysicsCheckKey = "amgGt3" | "lc26" | "lc25" | "f12026" | "lmdh" | "liana" 
  */
 const PHYSICS_CHECK_KEY: Record<VehicleModelId, PhysicsCheckKey> = {
   "amg-gt3": "amgGt3",
+  "lc-gt3": "lcGt3",
   "bmw-m6-gt3": "modRelease",
+  "mx5-gt4": "modRelease",
+  "aston-vantage-gte": "modRelease",
+  "porsche-911-rsr": "modRelease",
+  "ferrari-488-gte": "modRelease",
+  "nissan-gtr-gt1": "modRelease",
   lc26: "lc26",
   lc25: "lc25",
   "f12026-car": "f12026",
   liana: "liana",
   "mtr-496r": "modRelease",
   "zonda-c12r": "modRelease",
+  "ligier-jsp4": "modRelease",
+  "audi-r8-hit": "modRelease",
+  "oreca-07": "modRelease",
+  "vanwall-680": "modRelease",
   "lc-lmdh": "lmdh",
   "nissan-r33-jgtc": "modRelease",
   "nissan-r32-jtcc": "modRelease",
@@ -154,7 +190,9 @@ const PHYSICS_CHECK_KEY: Record<VehicleModelId, PhysicsCheckKey> = {
   "chaparral-2d": "modRelease",
   "chaparral-2d-67": "modRelease",
   "porsche-934-rsr": "modRelease",
+  "copa-montana": "modRelease",
   "f1-2007": "modReleaseTeams",
+  cat04: "modRelease",
   ka100: "kart",
 };
 
@@ -336,6 +374,204 @@ const ZONDA_C12R_SKINS: readonly CarSkin[] = [
   },
 ];
 
+/**
+ * The MX-5's seven liveries, from iballobar13's mod's own skins [scripts/cars/port_ac_car.py --skins-out skins.json]: the
+ * GLB's own silver first, which changes nothing
+ */
+const MX5_GT4_SKINS: readonly CarSkin[] = [
+  { id: "00_silver", name: "Silver", swatch: ["#888888", "#585858"], files: [] },
+  { id: "00_soul_red_metallic", name: "Soul Red Metallic", swatch: ["#880808", "#180808"], files: ["body.jpg"] },
+  { id: "56_mazdaspeed", name: "#56 Mazdaspeed", swatch: ["#f8f8f8", "#0888f8"], files: ["body.jpg", "numplate.png", "rw.jpg"] },
+  { id: "5_nerol", name: "#5 Nerol", swatch: ["#f8e808", "#780808"], files: ["body.jpg", "numplate.png", "rw.jpg"] },
+  { id: "67_mazdaspeed", name: "#67 Mazdaspeed", swatch: ["#f8f8f8", "#080868"], files: ["body.jpg", "numplate.png", "rw.jpg"] },
+  { id: "70_mazdaspeed", name: "#70 Mazdaspeed", swatch: ["#780808", "#f8f8f8"], files: ["body.jpg", "numplate.png", "rw.jpg"] },
+  { id: "77_katayama", name: "#77 Katayama", swatch: ["#f8d808", "#08a858"], files: ["body.jpg", "numplate.png", "rw.jpg"] },
+];
+
+/**
+ * The Vantage's 13 liveries, from Yezhrod's mod's own skins [scripts/cars/port_ac_car.py --skins-out skins.json]: the
+ * GLB's own 2017 #97 first, which changes nothing. Its "generated" placeholder, a plain white body, is left out
+ */
+const ASTON_VANTAGE_GTE_SKINS: readonly CarSkin[] = [
+  { id: "97_amr_2017", name: "2017 AMR #97", swatch: ["#283838", "#d8e8e8"], files: [] },
+  { id: "95_amr_2017", name: "2017 AMR #95", swatch: ["#283838", "#d8e8e8"], files: ["int_plate.jpg", "sidelightnumber.png", "vehicle_exterior_mm_ext.jpg"] },
+  { id: "98_amr_2017", name: "2017 AMR #98", swatch: ["#283838", "#d8e8e8"], files: ["int_plate.jpg", "sidelightnumber.png", "vehicle_exterior_mm_ext.jpg"] },
+  { id: "98_amr_2018", name: "2018 AMR #98", swatch: ["#283838", "#d8e8e8"], files: ["int_plate.jpg", "sidelightnumber.png", "vehicle_exterior_mm_ext.jpg"] },
+  { id: "98_amr_2019", name: "2019 AMR #98", swatch: ["#283838", "#d8e8e8"], files: ["int_plate.jpg", "sidelightnumber.png", "vehicle_exterior_mm_ext.jpg"] },
+  {
+    id: "2016_wec_aston_martin_racing_97_nurburgring",
+    name: "2016 WEC Aston Martin Racing #97 (Nürburgring)",
+    swatch: ["#181818", "#98a898"],
+    files: [
+      "2017_astonmartin_gte_sw_ptc.png",
+      "badge.jpg",
+      "ext_alloy_tow.jpg",
+      "int_plate.jpg",
+      "sidelightnumber.png",
+      "tyre_d.jpg",
+      "vehicle_exterior_mm_ext.jpg",
+      "vehicle_interior_mm_sw.jpg",
+    ],
+  },
+  { id: "95_amr", name: "AMR #95", swatch: ["#181818", "#484848"], files: ["int_plate.jpg", "sidelightnumber.png", "vehicle_exterior_mm_ext.jpg"] },
+  { id: "97_amr", name: "AMR #97", swatch: ["#181818", "#484848"], files: ["int_plate.jpg", "sidelightnumber.png", "vehicle_exterior_mm_ext.jpg"] },
+  { id: "98_amr_am", name: "AMR #98 Am", swatch: ["#181818", "#484848"], files: ["int_plate.jpg", "sidelightnumber.png", "tyre_d.jpg", "vehicle_exterior_mm_ext.jpg"] },
+  { id: "90_cu_am", name: "TF Sport #90", swatch: ["#082868", "#181818"], files: ["int_plate.jpg", "sidelightnumber.png", "vehicle_exterior_mm_ext.jpg"] },
+  {
+    id: "92_autemoracing",
+    name: "Autemo Racing #92",
+    swatch: ["#181818", "#585858"],
+    files: [
+      "alloy_int_misc.jpg",
+      "badge.jpg",
+      "bouton1.jpg",
+      "bouton2.jpg",
+      "bouton3.jpg",
+      "bouton4.jpg",
+      "bouton5.jpg",
+      "ext_alloy.jpg",
+      "ext_alloy_tow.jpg",
+      "ext_misc1.jpg",
+      "int_plate.jpg",
+      "interiorao.jpg",
+      "interiorao_alloy1.jpg",
+      "interiorao_alloy2.jpg",
+      "rims.jpg",
+      "sidelightnumber.png",
+      "vehicle_exterior_mm_ext.jpg",
+    ],
+  },
+  { id: "99_beech_am", name: "Beechdean AMR #99", swatch: ["#181818", "#d8d8d8"], files: ["int_plate.jpg", "sidelightnumber.png", "vehicle_exterior_mm_ext.jpg"] },
+  { id: "showcar", name: "Show Car", swatch: ["#182828", "#888888"], files: ["int_plate.jpg", "sidelightnumber.png", "vehicle_exterior_mm_ext.jpg"] },
+];
+
+/**
+ * The GT-R's eight liveries, from Yezhrod's mod's own skins for the 2010 car [scripts/cars/port_ac_car.py --skins-out
+ * skins.json]: the GLB's own #22 JR Motorsports first, which changes nothing. The pack's endurance 2010 car repeats these
+ * cars; its 2009 and 2011 cars wear other seasons' and are left out
+ */
+const NISSAN_GTR_GT1_SKINS: readonly CarSkin[] = [
+  { id: "22_jr_motorsports", name: "#22 JR Motorsports", swatch: ["#181818", "#f8f8f8"], files: [] },
+  { id: "23_jr_motorsports", name: "#23 JR Motorsports", swatch: ["#181818", "#d82818"], files: ["nis_r35_gt1_paint.jpg"] },
+  {
+    id: "22_sumo_power_gt",
+    name: "#22 Sumo Power GT",
+    swatch: ["#888888", "#383838"],
+    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tire_michelin_gt3_diffuse_00.jpg", "tread.jpg"],
+  },
+  {
+    id: "23_sumo_power_gt",
+    name: "#23 Sumo Power GT",
+    swatch: ["#888888", "#383838"],
+    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tire_michelin_gt3_diffuse_00.jpg", "tread.jpg"],
+  },
+  { id: "3_swiss_racing_team", name: "#3 Swiss Racing Team", swatch: ["#181818", "#e8d8d8"], files: ["nis_r35_gt1_paint.jpg", "tire_michelin_gt3_diffuse_00.jpg", "tread.jpg"] },
+  {
+    id: "4_swiss_racing_team",
+    name: "#4 Swiss Racing Team",
+    swatch: ["#181818", "#484848"],
+    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tire_michelin_gt3_diffuse_00.jpg", "tread.jpg"],
+  },
+  { id: "test_car", name: "Test Car", swatch: ["#f8f8f8", "#686868"], files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg"] },
+  {
+    id: "white_base",
+    name: "White Base",
+    swatch: ["#f8f8f8", "#686868"],
+    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tire_michelin_gt3_diffuse_00.jpg", "tread.jpg"],
+  },
+];
+
+/**
+ * The Copa Montana's 23 liveries, from iballobar13's mod's own skins in race-number order [scripts/cars/port_ac_car.py
+ * --skins-out skins.json]: the GLB's own #01 first, which changes nothing. Each is named by its number and its team
+ */
+const COPA_MONTANA_SKINS: readonly CarSkin[] = [
+  { id: "01", name: "#01 Gramacho Costa", swatch: ["#f8f8f8", "#f87808"], files: [] },
+  { id: "4", name: "#4 AMD Racing", swatch: ["#e81828", "#380808"], files: ["banner.png", "body_paint.jpg", "carbon.jpg", "rims.jpg"] },
+  { id: "6", name: "#6 Nascar Motorsport", swatch: ["#f8f8f8", "#3888e8"], files: ["banner.png", "body_paint.jpg", "rims.jpg"] },
+  { id: "07", name: "#07 Max Power Racing", swatch: ["#f8f808", "#1868a8"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
+  { id: "08", name: "#08 Gramacho Costa", swatch: ["#f8f8f8", "#f87808"], files: ["banner.png", "body_paint.jpg"] },
+  { id: "9", name: "#9 Hot Car Racing", swatch: ["#f8f8f8", "#2878e8"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
+  { id: "11", name: "#11 Petropolis Motorsport", swatch: ["#f8f8f8", "#58b888"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
+  { id: "14", name: "#14 Motortech Competições", swatch: ["#f8f8f8", "#181818"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
+  { id: "18", name: "#18 M4t Motorsport", swatch: ["#0808f8", "#f8f8f8"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
+  { id: "21", name: "#21 A.M.G. Motorsport", swatch: ["#f8f808", "#081838"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
+  { id: "22", name: "#22 Scuderia 111", swatch: ["#f8f8f8", "#f80808"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
+  { id: "28", name: "#28 Carlos Alves Competições", swatch: ["#f8f8f8", "#181818"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
+  { id: "29", name: "#29 A.M.G. Motorsport", swatch: ["#2868c8", "#f8f808"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
+  { id: "33", name: "#33 M4t Motorsport", swatch: ["#f8f8f8", "#181818"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
+  { id: "38", name: "#38 M4t Motorsport", swatch: ["#0808f8", "#f8f8f8"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
+  { id: "43", name: "#43 Petrópolis Motor", swatch: ["#f8f8f8", "#48f808"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
+  { id: "54", name: "#54 Max Power Racing", swatch: ["#1868a8", "#f8f808"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
+  { id: "60", name: "#60 Bazzo Racing", swatch: ["#f8f8f8", "#e84818"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
+  { id: "72", name: "#72 A Jardim Motorsport", swatch: ["#f8f8f8", "#b8b8b8"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
+  { id: "73", name: "#73 Scuderia 111", swatch: ["#f8f8f8", "#f80808"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
+  { id: "89", name: "#89 Max Power Racing", swatch: ["#1868a8", "#f8f808"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
+  { id: "90", name: "#90 W2 Racing", swatch: ["#f8f8f8", "#484848"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
+  { id: "98", name: "#98 Carlos Alves Competições", swatch: ["#f8f8f8", "#a8a8a8"], files: ["banner.png", "body_paint.jpg", "carbon.jpg", "rims.jpg"] },
+];
+
+/**
+ * The JS P4's fifteen liveries, from iballobar13's mod's own skins [scripts/cars/port_ac_car.py --skins-out skins.json]:
+ * the GLB's own #1 Team Virage first, which changes nothing
+ */
+const LIGIER_JSP4_SKINS: readonly CarSkin[] = [
+  { id: "1_-_team_virage", name: "#1 Team Virage", swatch: ["#f8f8f8", "#484848"], files: [] },
+  { id: "4_-_hp_racing_by_monza_garage", name: "#4 HP Racing by Monza Garage", swatch: ["#f8f8f8", "#181818"], files: ["body_paint.jpg", "numplate.png"] },
+  { id: "7_-_lr_motorsport", name: "#7 LR Motorsport", swatch: ["#f8f8f8", "#181818"], files: ["body_paint.jpg", "numplate.png"] },
+  { id: "11_-_monza_garage", name: "#11 Monza Garage", swatch: ["#f8f8f8", "#181818"], files: ["body_paint.jpg", "numplate.png"] },
+  { id: "16_-_pegasus_racing", name: "#16 Pegasus Racing", swatch: ["#f8f8f8", "#0898d8"], files: ["body_paint.jpg", "numplate.png"] },
+  { id: "16_-_sylvain", name: "#16 Sylvain", swatch: ["#f8f8f8", "#386868"], files: ["body_paint.jpg", "numplate.png"] },
+  { id: "17_-_pegasus_racing", name: "#17 Pegasus Racing", swatch: ["#f8f8f8", "#0898d8"], files: ["body_paint.jpg", "numplate.png"] },
+  { id: "43_-_ettiene_moustache", name: "#43 Ettiene Moustache", swatch: ["#f8f8f8", "#78d8b8"], files: ["body_paint.jpg", "ext_carbon.jpg", "numplate.png"] },
+  { id: "48_-_team_virage", name: "#48 Team Virage", swatch: ["#f8f8f8", "#484848"], files: ["body_paint.jpg", "numplate.png"] },
+  { id: "50_-_les_deux_arbres", name: "#50 Les Deux Arbres", swatch: ["#f8f8f8", "#181818"], files: ["body_paint.jpg", "ext_carbon.jpg", "numplate.png"] },
+  { id: "60_-_team_virage", name: "#60 Team Virage", swatch: ["#f8f8f8", "#484848"], files: ["body_paint.jpg", "numplate.png"] },
+  { id: "64_-_depielo", name: "#64 Depielo", swatch: ["#08c8f8", "#f8f8f8"], files: ["body_paint.jpg", "ext_carbon.jpg", "numplate.png"] },
+  { id: "75_-_rlr_motorsport", name: "#75 RLR Motorsport", swatch: ["#f8f8f8", "#181818"], files: ["body_paint.jpg", "ext_carbon.jpg", "numplate.png"] },
+  { id: "94_-_lebouseuh", name: "#94 LeBouseuh", swatch: ["#f8f8f8", "#f8f808"], files: ["body_paint.jpg", "ext_carbon.jpg", "numplate.png"] },
+  { id: "bare_carbon", name: "Bare Carbon", swatch: ["#f8f8f8", "#181818"], files: ["body_paint.jpg", "numplate.png"] },
+];
+
+/**
+ * The R8's four liveries, from iballobar13's mod's own skins [scripts/cars/port_ac_car.py --skins-out skins.json]:
+ * the GLB's own #2 first, which changes nothing. The mod names none of them; these name each by its folder
+ */
+const AUDI_R8_HIT_SKINS: readonly CarSkin[] = [
+  { id: "02", name: "#2", swatch: ["#f8f8f8", "#383838"], files: [] },
+  { id: "05", name: "#5", swatch: ["#f8f8f8", "#f80808"], files: ["body_paint.jpg", "ext_labels.png", "rim.jpg"] },
+  { id: "test_black", name: "Black", swatch: ["#101010", "#101010"], files: ["body_paint.jpg", "ext_labels.png", "rim.jpg"] },
+  { id: "test_white", name: "White", swatch: ["#f8f8f8", "#f8f8f8"], files: ["body_paint.jpg", "ext_labels.png", "rim.jpg"] },
+];
+
+/**
+ * The 680's five liveries, its 2023 WEC rounds, from Yezhrod's mod's own skins [scripts/cars/port_ac_car.py --skins-out
+ * skins.json]: the GLB's own Sebring first, which changes nothing
+ */
+const VANWALL_680_SKINS: readonly CarSkin[] = [
+  { id: "wec_4_rd1_sebring", name: "#4 Sebring 1000 Kilometres", swatch: ["#081818", "#88d818"], files: [] },
+  { id: "wec_4_rd2_portimao", name: "#4 Portimao 6 Hours", swatch: ["#081818", "#88d818"], files: ["car_chassis.jpg"] },
+  { id: "wec_4_rd3_spa", name: "#4 Spa-Francorchamps 6 Hours", swatch: ["#081818", "#88d818"], files: ["car_chassis.jpg"] },
+  { id: "wec_4_rd4_lm", name: "#4 Le Mans 24 Hours", swatch: ["#081818", "#88d818"], files: ["car_chassis.jpg", "scg_wheel_diffuse.jpg"] },
+  { id: "wec_4_rd5_monza", name: "#4 Monza 6 Hours", swatch: ["#081818", "#88d818"], files: ["car_chassis.jpg"] },
+];
+
+/**
+ * The CAT04's three liveries, from iballobar13's mod's own skins [scripts/cars/port_ac_car.py --skins-out skins.json]:
+ * the GLB's own black #00 first, which changes nothing. The mod's two other folders repeat these two with another
+ * driver's suit and are left out
+ */
+const CAT04_SKINS: readonly CarSkin[] = [
+  { id: "54_black_cat04_etseibmotorsport", name: "#00 Black", swatch: ["#181818", "#181818"], files: [] },
+  { id: "54_racing_cat04_etseibmotorsport", name: "#54 Racing", swatch: ["#f8f8f8", "#f88808"], files: ["bodywork.jpg"] },
+  {
+    id: "57_cat01_etseibmotorsport",
+    name: "#57 CAT01 Hommage",
+    swatch: ["#f88808", "#f8f8f8"],
+    files: ["bodywork.jpg", "cockpit_belt.jpg", "orange_metal.jpg", "rim.jpg"],
+  },
+];
+
 export interface CarDefinition {
   id: CarId;
   classId: CarClassId;
@@ -394,11 +630,19 @@ export interface CarDefinition {
 
 export const CAR_CLASSES: readonly CarClass[] = [
   { id: "f1", get title() { return t("game.carClass.f1"); }, get sub() { return t("game.carClass.f1Detail"); }, color: "#CCFF00" },
-  { id: "gt3", title: "GT3", get sub() { return t("game.carClass.gt3Detail"); }, color: "#00E5FF" },
+  // GT: the GT3s and the GT4s race in one class, under the id `gt3` (saved choices and online rooms keep it)
+  { id: "gt3", title: "GT", get sub() { return t("game.carClass.gt3Detail"); }, color: "#00E5FF" },
+  // Hypercar: the top class of prototypes (LMDh and LMH); the other prototypes stay Prototypes, under `proto`
+  { id: "hypercar", get title() { return t("game.carClass.hypercar"); }, get sub() { return t("game.carClass.hypercarDetail"); }, color: "#4DA6FF" },
   { id: "proto", get title() { return t("game.carClass.proto"); }, get sub() { return t("game.carClass.protoDetail"); }, color: "#B388FF" },
+  { id: "stock", get title() { return t("game.carClass.stock"); }, get sub() { return t("game.carClass.stockDetail"); }, color: "#FF2A3C" },
   { id: "classic", get title() { return t("game.carClass.classic"); }, get sub() { return t("game.carClass.classicDetail"); }, color: "#FFD23F" },
   { id: "road", get title() { return t("game.carClass.road"); }, get sub() { return t("game.carClass.roadDetail"); }, color: "#FF8A3D" },
+  { id: "fs", get title() { return t("game.carClass.fs"); }, get sub() { return t("game.carClass.fsDetail"); }, color: "#00E676" },
 ];
+
+/** The classes whose cars are open-cockpit single-seaters: no cabin, no windscreen, wings and a floor */
+export const OPEN_WHEEL_CLASSES: ReadonlySet<CarClassId> = new Set<CarClassId>(["f1", "fs"]);
 
 /** GT, prototype and classic racing tyre sidewall packs (gt-tyre-sidewall.ts, CREDITS.md) */
 const SAGATRON_GT_TYRES = { author: "sagatron918", url: "https://www.paypal.me/SagarNaikB" };
@@ -471,6 +715,32 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     sound: F12007_SOUND,
   },
   {
+    id: "cat04",
+    classId: "fs",
+    title: "ETSEIB Motorsport CAT04",
+    // The data names no engine [spec ui_car.json, engine.ini]: its power and its motorcycle's gearbox
+    sub: "2011 · 82 bhp · motorcycle gearbox",
+    badge: "CAT04",
+    quality: "own",
+    // iballobar13's car, model, liveries, sound, physics and gearbox, used with the author's permission (CREDITS.md).
+    // The author has no page for it: the credit links their profile
+    credit: {
+      title: "ETSEIB Motorsport CAT04",
+      author: "iballobar13",
+      url: "https://www.overtake.gg/members/iballobar13.1550202/",
+      authorUrl: "https://www.overtake.gg/members/iballobar13.1550202/",
+      license: "Used with the author's permission",
+      licenseUrl: "https://www.overtake.gg/members/iballobar13.1550202/",
+      note: "Its motorcycle gearbox, neutral between first and second, is iballobar13's Motorcycle Sequential Gearbox.",
+    },
+    physics: "cat04",
+    // Its last season [spec ui_car.json: restored in 2026, 15 years after its last competition]
+    year: 2011,
+    modelUrl: "/cars/cat04/model/cat04.glb",
+    skins: CAT04_SKINS,
+    sound: CAT04_SOUND,
+  },
+  {
     id: "amg-gt3",
     classId: "gt3",
     title: "Mercedes-AMG GT3 Evo",
@@ -540,6 +810,150 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     sound: BMW_M6_GT3_SOUND,
   },
   {
+    id: "mx5-gt4",
+    classId: "gt3",
+    title: "Mazda MX-5 NE GT4",
+    sub: "2027 · 2.0 L turbo four · GT4",
+    badge: "MX-5 GT4",
+    quality: "own",
+    // iballobar13's mod: model, liveries, sound and physics, used with the author's permission (CREDITS.md)
+    credit: {
+      title: "Mazda MX-5 NE GT4",
+      author: "iballobar13",
+      url: "https://www.overtake.gg/downloads/mazda-mx-5-ne-gt4-rallygt.87402/",
+      authorUrl: "https://www.overtake.gg/members/iballobar13.1550202/",
+      license: "Used with the author's permission",
+      licenseUrl: "https://www.overtake.gg/downloads/mazda-mx-5-ne-gt4-rallygt.87402/",
+    },
+    physics: "mx5-gt4",
+    // The mod's year [spec ui_car.json]
+    year: 2027,
+    modelUrl: "/cars/mx5-gt4/model/mx5-gt4.glb",
+    skins: MX5_GT4_SKINS,
+    sound: MX5_GT4_SOUND,
+  },
+  {
+    id: "aston-vantage-gte",
+    classId: "gt3",
+    title: "Aston Martin V8 Vantage GTE",
+    // A naturally aspirated V8 in the front driving the rears [spec ui_car.json, engine.ini (no turbo), drivetrain.ini]
+    sub: "2017 · V8 · rear-wheel drive",
+    badge: "GTE",
+    quality: "own",
+    // Yezhrod's car: model and car by Yezhrod, sound and data by Mach77 and Kallig, animations by MrDK; used with the
+    // author's permission (CREDITS.md, issue #436)
+    credit: {
+      title: "Aston Martin V8 Vantage GTE",
+      author: "Yezhrod",
+      url: "https://www.patreon.com/cw/yezhrod",
+      authorUrl: "https://www.patreon.com/cw/yezhrod",
+      license: "Used with the author's permission",
+      licenseUrl: "https://github.com/librecorsa/librecorsa/issues/436",
+    },
+    physics: "aston-vantage-gte",
+    // The mod's year [spec ui_car.json]
+    year: 2017,
+    modelUrl: "/cars/aston-vantage-gte/model/aston-vantage-gte.glb",
+    skins: ASTON_VANTAGE_GTE_SKINS,
+    sound: ASTON_VANTAGE_GTE_SOUND,
+  },
+  {
+    id: "porsche-911-rsr",
+    classId: "gt3",
+    title: "Porsche 911 RSR",
+    sub: "2018 · 4.0 L flat-six · rear-wheel drive",
+    badge: "RSR",
+    quality: "own",
+    // Yezhrod's Assetto Corsa car: model, liveries, sound and physics, used with the author's permission (issue #436,
+    // CREDITS.md)
+    credit: {
+      title: "Porsche 911 RSR GTE 2018",
+      author: "Yezhrod",
+      url: "https://www.patreon.com/cw/yezhrod",
+      authorUrl: "https://www.patreon.com/cw/yezhrod",
+      license: "Used with the author's permission",
+      licenseUrl: "https://github.com/librecorsa/librecorsa/issues/436",
+    },
+    physics: "porsche-911-rsr",
+    year: 2018,
+    modelUrl: "/cars/porsche-911-rsr/model/porsche-911-rsr.glb",
+    skins: PORSCHE_911_RSR_SKINS,
+    sound: PORSCHE_911_RSR_SOUND,
+  },
+  {
+    id: "ferrari-488-gte",
+    classId: "gt3",
+    title: "Ferrari 488 GTE Evo",
+    // [spec ui_car.json]: the 2018 car on its twin-turbo 3.9 L V8
+    sub: "2018 · 3.9 L twin-turbo V8 · rear-wheel drive",
+    badge: "GTE",
+    quality: "own",
+    // Yezhrod's mod: model and car by Yezhrod, data by Kallig, sound by CorsaMode, liveries by RaevnXIII, used with the
+    // author's permission (issue #436, CREDITS.md)
+    credit: {
+      title: "Ferrari 488 GTE Evo",
+      author: "Yezhrod",
+      url: "https://www.patreon.com/cw/yezhrod",
+      authorUrl: "https://www.patreon.com/cw/yezhrod",
+      note: "Model and car by Yezhrod, data by Kallig, sound by CorsaMode, liveries by RaevnXIII, as the mod credits them.",
+      license: "Used with the author's permission",
+      licenseUrl: "https://github.com/librecorsa/librecorsa/issues/436",
+    },
+    physics: "ferrari-488-gte",
+    // The mod's year [spec ui_car.json]
+    year: 2018,
+    modelUrl: "/cars/ferrari-488-gte/model/ferrari-488-gte.glb",
+    skins: FERRARI_488_GTE_SKINS,
+    sound: FERRARI_488_GTE_SOUND,
+  },
+  {
+    id: "nissan-gtr-gt1",
+    classId: "gt3",
+    title: "Nissan GT-R NISMO GT1",
+    // A 5,552 cc naturally aspirated V8 [spec ui_car.json, engine.ini]
+    sub: "2010 · 5.6 L V8 · rear-wheel drive",
+    badge: "GT1",
+    quality: "own",
+    // Yezhrod's car and model rework, liveries, sound and physics, used with the author's permission (issue #436,
+    // CREDITS.md)
+    credit: {
+      title: "Nissan GT-R NISMO GT1 (R35) 2010",
+      author: "Yezhrod",
+      url: "https://www.patreon.com/cw/yezhrod",
+      license: "Used with the author's permission",
+      licenseUrl: "https://github.com/librecorsa/librecorsa/issues/436",
+    },
+    physics: "nissan-gtr-gt1",
+    // The mod's year [spec ui_car.json]
+    year: 2010,
+    modelUrl: "/cars/nissan-gtr-gt1/model/nissan-gtr-gt1.glb",
+    skins: NISSAN_GTR_GT1_SKINS,
+    sound: NISSAN_GTR_GT1_SOUND,
+  },
+  {
+    id: "lc-gt3",
+    classId: "gt3",
+    title: "LC-GT3",
+    sub: "GT3 · 5.4 L V8 · front-engine, rear-wheel drive",
+    badge: "LC-GT3",
+    quality: "own",
+    // LibreCorsa's own design, body and sound made for the game (docs/cars/lc-gt3.md)
+    credit: {
+      title: "LC-GT3",
+      author: "LibreCorsa",
+      url: "https://github.com/librecorsa/librecorsa",
+      license: "AGPL-3.0",
+      licenseUrl: "https://github.com/librecorsa/librecorsa/blob/main/LICENSE",
+    },
+    physics: "lc-gt3",
+    year: 2026,
+    modelUrl: "/cars/lc-gt3/model/lc-gt3.glb",
+    skins: LC_GT3_SKINS,
+    sound: LC_GT3_SOUND,
+    // Until its body, sound and liveries are in: reached only by ?car=lc-gt3
+    preview: true,
+  },
+  {
     id: "mtr-496r",
     classId: "proto",
     title: "MTRacing 496R",
@@ -585,8 +999,100 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     sound: ZONDA_C12R_SOUND,
   },
   {
-    id: "lc-lmdh",
+    id: "ligier-jsp4",
     classId: "proto",
+    title: "Ligier JS P4",
+    // The data names no engine, only its 385 hp [spec ui_car.json]
+    sub: "2022 · 385 hp · rear-wheel drive",
+    badge: "JS P4",
+    quality: "own",
+    // iballobar13's car, model, liveries, sound and physics, used with the author's permission (CREDITS.md)
+    credit: {
+      title: "Ligier JS P4",
+      author: "iballobar13",
+      url: "https://www.overtake.gg/downloads/ligier-jsp4.75467/",
+      authorUrl: "https://www.overtake.gg/members/iballobar13.1550202/",
+      license: "Used with the author's permission",
+      licenseUrl: "https://www.overtake.gg/downloads/ligier-jsp4.75467/",
+    },
+    physics: "ligier-jsp4",
+    year: 2022,
+    modelUrl: "/cars/ligier-jsp4/model/ligier-jsp4.glb",
+    skins: LIGIER_JSP4_SKINS,
+    sound: LIGIER_JSP4_SOUND,
+  },
+  {
+    id: "audi-r8-hit",
+    classId: "hypercar",
+    title: "Audi R8 Hypercar",
+    // A 2.1 L single-turbo five with a hybrid motor on its gearbox [spec ui_car.json, engine.ini, ers.ini]
+    sub: "2025 · 2.1 L turbo five · hybrid · rear-wheel drive",
+    badge: "R8 HIT",
+    quality: "own",
+    // iballobar13's car, model, liveries, sound and physics, used with the author's permission (CREDITS.md)
+    credit: {
+      title: "Audi R8 Hypercar",
+      author: "iballobar13",
+      url: "https://www.overtake.gg/downloads/audi-r8-hypercar.72950/",
+      authorUrl: "https://www.overtake.gg/members/iballobar13.1550202/",
+      license: "Used with the author's permission",
+      licenseUrl: "https://www.overtake.gg/downloads/audi-r8-hypercar.72950/",
+    },
+    physics: "audi-r8-hit",
+    year: 2025,
+    modelUrl: "/cars/audi-r8-hit/model/audi-r8-hit.glb",
+    skins: AUDI_R8_HIT_SKINS,
+    sound: AUDI_R8_HIT_SOUND,
+  },
+  {
+    id: "oreca-07",
+    classId: "proto",
+    title: "Oreca 07",
+    // Its 2022 spec: a naturally aspirated Gibson GK-428 V8 [spec ui_car.json, drivetrain.ini TRACTION_TYPE RWD]
+    sub: "2022 · Gibson V8 · rear-wheel drive",
+    badge: "LMP2",
+    quality: "own",
+    // Yezhrod's car, model, liveries, sound and physics, used with the author's permission (CREDITS.md, issue #436)
+    credit: {
+      title: "Oreca 07",
+      author: "Yezhrod",
+      url: "https://www.patreon.com/cw/yezhrod",
+      authorUrl: "https://www.patreon.com/cw/yezhrod",
+      license: "Used with the author's permission",
+      licenseUrl: "https://github.com/librecorsa/librecorsa/issues/436",
+    },
+    physics: "oreca-07",
+    year: 2022,
+    modelUrl: "/cars/oreca-07/model/oreca-07.glb",
+    skins: ORECA_07_SKINS,
+    sound: ORECA_07_SOUND,
+  },
+  {
+    id: "vanwall-680",
+    classId: "hypercar",
+    title: "Vanwall Vandervell 680",
+    // The data names no engine, only its 680 hp [spec ui_car.json]
+    sub: "2023 · 680 hp · rear-wheel drive",
+    badge: "680",
+    quality: "own",
+    // Yezhrod's car, model, liveries, sound and physics, used with the author's permission (issue #436, CREDITS.md)
+    credit: {
+      title: "Vanwall Vandervell 680",
+      author: "Yezhrod",
+      url: "https://www.patreon.com/cw/yezhrod",
+      authorUrl: "https://www.patreon.com/cw/yezhrod",
+      license: "Used with the author's permission",
+      licenseUrl: "https://github.com/librecorsa/librecorsa/issues/436",
+    },
+    physics: "vanwall-680",
+    year: 2023,
+    modelUrl: "/cars/vanwall-680/model/vanwall-680.glb",
+    skins: VANWALL_680_SKINS,
+    sound: VANWALL_680_SOUND,
+  },
+  {
+    id: "lc-lmdh",
+    classId: "hypercar",
     title: "LC-LMDH",
     sub: "LMDh prototype · twin-turbo V8 hybrid · rear-wheel drive",
     badge: "LC-LMDH",
@@ -738,6 +1244,29 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     modelUrl: "/cars/porsche-934-rsr/model/porsche-934-rsr.glb",
     skins: PORSCHE_934_RSR_SKINS,
     sound: PORSCHE_934_RSR_SOUND,
+  },
+  {
+    id: "copa-montana",
+    classId: "stock",
+    title: "Chevrolet Copa Montana",
+    // The data names no displacement [spec ui_car.json, engine.ini], so the card doesn't either
+    sub: "2010 · V8 · rear-wheel drive",
+    badge: "Montana",
+    quality: "own",
+    // iballobar13's Assetto Corsa car, model, liveries, sound and physics, used with the author's permission (CREDITS.md)
+    credit: {
+      title: "Chevrolet Copa Montana",
+      author: "iballobar13",
+      url: "https://www.overtake.gg/downloads/chevrolet-copa-montana.79018/",
+      authorUrl: "https://www.overtake.gg/members/iballobar13.1550202/",
+      license: "Used with the author's permission",
+      licenseUrl: "https://www.overtake.gg/downloads/chevrolet-copa-montana.79018/",
+    },
+    physics: "copa-montana",
+    year: 2010,
+    modelUrl: "/cars/copa-montana/model/copa-montana.glb",
+    skins: COPA_MONTANA_SKINS,
+    sound: COPA_MONTANA_SOUND,
   },
   // A preview, reached only by its link (`?car=ka100`): no class of its own yet, no online board (lap-types.ts
   // OFF_BOARD_VEHICLES), no liveries (its body's licence allows no changes to it), and the Liana's engine sound as a

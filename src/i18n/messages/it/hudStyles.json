@@ -9,7 +9,6 @@
     "raceLap": "Giro {lap}",
     "raceLapOfTotal": "Giro {lap}/{total}",
     "raceLaps": "{laps} giri",
-    "best": "Migl.",
     "tyres": "Gomme",
     "tyre": "{corner}: {temp}, {tread}% di battistrada residuo"
   },
@@ -139,7 +138,9 @@
   "raceVision": {
     "classField": "Tutti",
     "classRoad": "Stradali",
+    "classHypercar": "Hypercar",
     "classProto": "Proto",
+    "classStock": "Stock",
     "classClassic": "Classiche",
     "classFormula": "Formula",
     "standings": "Classifica",

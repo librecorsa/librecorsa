@@ -177,7 +177,8 @@
       "notFaster": "Tidak lebih cepat dari lap terbaikmu",
       "refused": "Papan daring menolak lap ini",
       "trialLimits": "Lap ini melanggar batas trek",
-      "trialWall": "Lap ini dihapus karena menabrak dinding",
+      "trialWall": "Lap ini dihapus karena menyentuh pembatas",
+      "wallHit": "Lap ini menabrak dinding dengan keras, jadi tidak masuk ke papan waktu daring",
       "trialAutopilot": "Autopilot mengemudikan sebagian lap ini"
     }
   },
@@ -276,12 +277,18 @@
     "f1": "Formula Open-Wheel",
     "f1Detail": "Single-seater · DRS / aero aktif",
     "gt3Detail": "Roda tertutup · ABS / TC",
+    "hypercar": "Hypercar",
+    "hypercarDetail": "Kelas teratas balap ketahanan · downforce tinggi · TC",
     "proto": "Prototipe",
     "protoDetail": "Roda tertutup · downforce tinggi · TC",
+    "stock": "Stock Car",
+    "stockDetail": "Rangka pipa · V8 · ban slick",
     "classic": "GT & Touring Klasik",
     "classicDetail": "Prototipe sport, Group 4, Group A, dan JGTC · 1966–1998",
     "road": "Mobil jalan raya",
-    "roadDetail": "Legal di jalan raya · ban jalan raya"
+    "roadDetail": "Legal di jalan raya · ban jalan raya",
+    "fs": "Formula Student",
+    "fsDetail": "Mobil kursi tunggal buatan mahasiswa · mesin motor"
   },
   "circuitQuality": {
     "originalBadge": "Orisinal",
@@ -344,6 +351,7 @@
     "throttleHalf": "Setengah gas (tahan)",
     "brakeHalf": "Setengah rem (tahan)",
     "clutch": "Kopling (tahan)",
+    "handbrake": "Rem tangan (tahan)",
     "replay": "Tayangan ulang instan",
     "mfdPage": "Halaman MFD berikutnya",
     "mfd": "Buka / tutup MFD",
@@ -354,6 +362,8 @@
     "headlightFlash": "Kedipkan lampu depan (tahan)",
     "pitLimiter": "Pit limiter",
     "tearOff": "Lepas lapisan visor",
+    "extraA": "Sakelar ekstra A",
+    "extraB": "Sakelar ekstra B",
     "driveMode": "Mode berkendara berikutnya (hibrida / listrik)",
     "mpsPresetCycle": "Preset MPS berikutnya (setelan langsung)",
     "mpsPreset1": "Preset MPS 1 (Kualifikasi)",
@@ -365,6 +375,7 @@
     "shiftUp": "Naik gigi",
     "shiftDown": "Turun gigi",
     "neutral": "Netral",
+    "handbrake": "Rem tangan (tahan)",
     "boost": "Boost",
     "overtake": "Overtake",
     "aero": "Aero aktif X / Z",
@@ -387,6 +398,8 @@
     "headlightFlash": "Kedipkan lampu depan (tahan)",
     "pitLimiter": "Pit limiter",
     "tearOff": "Lepas lapisan visor",
+    "extraA": "Sakelar ekstra A",
+    "extraB": "Sakelar ekstra B",
     "driveMode": "Mode berkendara berikutnya (hibrida / listrik)",
     "mpsPresetCycle": "Preset MPS berikutnya (setelan langsung)",
     "mpsPreset1": "Preset MPS 1 (Kualifikasi)",
@@ -573,7 +586,19 @@
     "engineMapRace": "2 · Balap",
     "engineMapSmooth": "3 · Halus",
     "engineMapLean": "4 · Irit",
-    "engineMapSave": "5 · Hemat"
+    "engineMapSave": "5 · Hemat",
+    "frontCaster": "Kaster depan",
+    "frontSplitter": "Splitter depan",
+    "diffMidCorner": "Diff tengah tikungan",
+    "diffPower": "Diff akselerasi",
+    "diffCoast": "Diff deselerasi",
+    "finalDrive": "Final gear",
+    "rearSprocket": "Gir belakang",
+    "turboBoost": "Tekanan turbo",
+    "awdCentreLock": "Distribusi torsi AWD",
+    "frontTorsionBar": "Torsion bar depan",
+    "frontTrackWidth": "Lebar trek depan",
+    "rearTrackWidth": "Lebar trek belakang"
   },
   "setupGroups": {
     "fuel": "Bahan bakar",
@@ -599,7 +624,13 @@
     "dampersShort": "Damper",
     "brakesShort": "Rem",
     "tyresShort": "Ban",
-    "aeroShort": "Aero"
+    "aeroShort": "Aero",
+    "chassis": "Sasis",
+    "chassisShort": "Sasis",
+    "drivetrain": "Penggerak",
+    "drivetrainShort": "Gigi",
+    "brakesAero": "Rem & Aero",
+    "brakesAeroShort": "Rem"
   },
   "setupFx": {
     "frontWing": {
@@ -781,6 +812,50 @@
     "fuel": {
       "more": "Stint lebih panjang, lebih berat dan lambat",
       "less": "Lebih ringan dan cepat, stint lebih pendek"
+    },
+    "casterFront": {
+      "more": "Setir lebih mantap kembali, camber belok lebih besar",
+      "less": "Setir lebih ringan, masuk tikungan tenang"
+    },
+    "diffMid": {
+      "more": "Lebih stabil di tengah tikungan, rotasi berkurang",
+      "less": "Mobil lebih mudah berotasi di apeks"
+    },
+    "diffPower": {
+      "more": "Kunci lebih kuat saat gas, bisa understeer atau liar",
+      "less": "Keluar lebih halus, roda dalam bisa selip"
+    },
+    "diffCoast": {
+      "more": "Stabil saat mengerem, agak berat masuk tikungan",
+      "less": "Masuk tikungan lebih tajam, belakang lebih bebas"
+    },
+    "finalDrive": {
+      "more": "Gigi pendek: akselerasi cepat, top speed turun",
+      "less": "Gigi panjang: top speed tinggi, tarikan lambat"
+    },
+    "rearSprocket": {
+      "more": "Lebih banyak gigi: keluar tikungan cepat, limiter cepat",
+      "less": "Lebih sedikit gigi: top speed tinggi, tarikan lembut"
+    },
+    "turboBoost": {
+      "more": "Boost dan tenaga lebih besar, lonjakan turbo tajam",
+      "less": "Boost lebih rendah, tenaga lebih halus"
+    },
+    "awdCentreLock": {
+      "more": "Lebih banyak torsi ke depan saat gas, menarik lurus",
+      "less": "Lebih dominan belakang, rotasi keluar lebih bebas"
+    },
+    "frontTorsionBar": {
+      "more": "Rangka kaku: roda belakang dalam cepat terangkat",
+      "less": "Rangka lebih lentur, tenang di trek lengket"
+    },
+    "frontTrackWidth": {
+      "more": "Depan lebar: jacking dan gigitan masuk lebih kuat",
+      "less": "Depan sempit: masuk tikungan lebih halus"
+    },
+    "rearTrackWidth": {
+      "more": "Belakang lebar: melepas roda dalam, rotasi lebih besar",
+      "less": "Belakang sempit: grip belakang dan traksi lebih besar"
     }
   },
   "padFeel": {
@@ -821,13 +896,12 @@
     "secondsGained": "Keuntungan {seconds} s",
     "lapDeleted": "Lap dibatalkan",
     "wallDeleted": "Menyentuh dinding · lap dibatalkan",
-    "rodeWallBeforeLine": "Menempel dinding sebelum garis finis",
+    "touchedBarrierBeforeLine": "Menyentuh pembatas sebelum garis finis",
     "limitsDeleted": "Batas trek · lap dibatalkan",
     "offBeforeLine": "Keluar trek sebelum garis finis",
     "nextLapToo": "Lap berikutnya juga",
     "offTrack": "Keluar trek",
     "touchedBarrier": "Menyentuh pembatas",
-    "rodeWall": "Menempel dinding",
     "positionHandedBack": "Posisi dikembalikan",
     "advantageGivenBack": "Keuntungan dikembalikan",
     "noFurtherAction": "Tidak ada tindakan lanjutan",
@@ -837,8 +911,8 @@
     "limitsGained": "Batas trek · keuntungan {seconds} s",
     "limitsCutMetres": "Batas trek · memotong {metres} m",
     "limitsMajorCut": "Batas trek · pemotongan besar",
-    "why": "{reason, select, illegal_overtake {Salipan ilegal · posisi belum dikembalikan} corner_cut {Memotong tikungan} not_lifted {Tidak melepas gas} other {Mendapat keuntungan waktu}}",
-    "limitsWhy": "Batas trek · {reason, select, illegal_overtake {salipan ilegal · posisi belum dikembalikan} corner_cut {memotong tikungan} not_lifted {tidak melepas gas} other {mendapat keuntungan waktu}}",
+    "why": "{reason, select, illegal_overtake {Salipan ilegal · posisi belum dikembalikan} corner_cut {Memotong tikungan} not_lifted {Tidak melepas gas} wall_contact {Menyentuh pembatas · lap dibatalkan} other {Mendapat keuntungan waktu}}",
+    "limitsWhy": "Batas trek · {reason, select, illegal_overtake {salipan ilegal · posisi belum dikembalikan} corner_cut {memotong tikungan} not_lifted {tidak melepas gas} wall_contact {menyentuh pembatas} other {mendapat keuntungan waktu}}",
     "warningCount": "Batas trek · peringatan {count}/{max}",
     "points": "{points} poin",
     "strikes": "{count, plural, other {# pelanggaran}}",
@@ -872,6 +946,13 @@
     "reasonContact": "Kontak berulang",
     "ghosted": "Mode ghost selama {seconds} dtk",
     "ghostedDetail": "Kamu menembus mobil lain hingga saat itu",
+    "ghostedForRace": "Mode ghost sampai balapan selesai",
+    "ghostedRace": "Mode ghost di balapan ini",
+    "probationDetail": "{races} balapan online pertama pembalap baru memakai mode ghost",
+    "safetyGhostDetail": "Skor keselamatan terlalu rendah: balapan bersih menaikkannya kembali",
+    "openingLapGhost": "Lap 1: tanpa kontak",
+    "openingLapGhostDetail": "Mobil saling menembus hingga lap 2",
+    "openingLapGhostDetailKm": "Mobil saling menembus selama {km} km pertama",
     "disqualified": "Didiskualifikasi",
     "carDisqualified": "{car} didiskualifikasi",
     "reasonIncidentLimit": "Terlalu banyak tabrakan",
@@ -889,7 +970,49 @@
     "reasonWeaving": "Lebih dari satu kali berpindah arah",
     "blueFlagWarning": "Peringatan bendera biru",
     "letThrough": "Biarkan {car} lewat",
-    "reasonBlueFlag": "Mengabaikan bendera biru"
+    "reasonBlueFlag": "Mengabaikan bendera biru",
+    "reasonRaceDirector": "Keputusan direktur balap",
+    "reasonFcy": "Terlalu kencang saat Full Course Yellow",
+    "reasonVsc": "Terlalu cepat saat Virtual Safety Car",
+    "reasonRedFlag": "Terlalu kencang saat bendera merah",
+    "reasonNeutralPass": "Menyalip saat Full Course Yellow atau safety car",
+    "reasonUnserved": "Penalti tidak dijalani tepat waktu",
+    "carWarning": "{car} · peringatan",
+    "yourDriveThrough": "Penalti drive-through",
+    "carDriveThrough": "{car} · drive-through",
+    "yourStopGo": "Penalti stop-go {seconds} dtk",
+    "carStopGo": "{car} · stop-go {seconds} dtk",
+    "serveWithin": "Jalani di pit lane dalam {laps} lap",
+    "penaltyServed": "Penalti sudah dijalani",
+    "carPenaltyServed": "{car} · penalti sudah dijalani",
+    "penaltyRescinded": "Penalti dibatalkan",
+    "carPenaltyRescinded": "{car} · penalti dibatalkan",
+    "directorMessage": "Direktur balap",
+    "directorMessageTo": "Direktur balap untuk {car}",
+    "carSentToPits": "{car} dikirim ke pit",
+    "rejoined": "Kembali ke balapan",
+    "rejoinedDetail": "Dari pit box, di lap {lap}",
+    "noRejoin": "Mobilmu sudah keluar dari balapan ini",
+    "noRejoinDetail": "Kamu menontonnya saja"
+  },
+  "raceFlags": {
+    "fcy": "Full Course Yellow",
+    "fcyDetail": "Pelankan ke {kmh} km/h · dilarang menyalip",
+    "vsc": "Virtual Safety Car",
+    "vscDetail": "Jaga delta tetap positif · dilarang menyalip",
+    "red": "Bendera merah",
+    "redDetail": "Balapan dihentikan · pelankan dan kembali ke pit lane",
+    "chequered": "Bendera finis",
+    "chequeredDetail": "Balapan berakhir setelah lap {laps}",
+    "green": "Bendera hijau",
+    "fcyEnding": "Full Course Yellow berakhir",
+    "vscEnding": "Virtual Safety Car berakhir",
+    "redEnding": "Balapan dilanjutkan",
+    "greenIn": "Hijau dalam {seconds} dtk",
+    "fcySpeeding": "Terlalu kencang saat Full Course Yellow",
+    "vscDelta": "Delta Virtual Safety Car",
+    "redSpeeding": "Terlalu kencang saat bendera merah",
+    "passNotGivenBack": "Posisi tidak dikembalikan ke {car}"
   },
   "connection": {
     "raceClosed": "Balapan itu segera dimulai. Kamu tepat waktu untuk balapan berikutnya.",
@@ -928,7 +1051,11 @@
     "racesOff": "Balapan terjadwal sedang tidak berlangsung saat ini.",
     "raceLost": "Koneksi ke balapan terputus.",
     "ready": "Siap. Tab di browser ini saling menemukan otomatis; perangkat lain bergabung dengan kode ruang.",
-    "kickedByHost": "Host mengeluarkanmu dari ruang."
+    "kickedByHost": "Host mengeluarkanmu dari ruang.",
+    "passwordUnsupported": "Kata sandi ruang memerlukan alamat aman (https) game ini. Buka dari sana, atau main tanpa kata sandi.",
+    "passwordNeedsServer": "Kata sandi ruang memerlukan server ruang, yang sedang tidak tersedia saat ini. Coba lagi nanti, atau main tanpa kata sandi.",
+    "roomPasswordNeeded": "Ruang {code} memakai kata sandi. Masukkan lalu tekan Gabung.",
+    "roomPasswordWrong": "Kata sandi untuk ruang {code} salah."
   },
   "downloads": {
     "windowsZipNote": "Ekstrak di mana saja yang bisa ditulis (bukan Program Files), lalu jalankan LibreCorsa.exe di dalam folder LibreCorsa. Sebelum penandatanganan kode lewat SignPath Foundation disetujui, SmartScreen mungkin menghentikannya: klik Info selengkapnya, lalu Tetap jalankan.",
@@ -982,6 +1109,7 @@
   },
   "simulator": {
     "formulaTeamCars": "Mobil tim Formula",
+    "unnamedModCar": "{car} (mobil mod)",
     "lapNoLongerSaved": "Lap ini tidak lagi tersimpan di sini",
     "nameNotChanged": "Nama tidak dapat diubah",
     "madeUpNameTaken": "{taken} sudah dipakai pembalap lain, jadi lap kamu sekarang diunggah sebagai {name}. Kamu bisa menggantinya kapan saja di Pengaturan.",
@@ -1043,6 +1171,8 @@
     "weakGpu": "Grafis diatur ke Rendah dengan Kualitas otomatis untuk kartu grafis ini. Kamu bisa mengubahnya di Pengaturan.",
     "loadFailedStaying": "Gagal memuat sirkuit. Tetap di {circuit}.",
     "loadFailedDefault": "Gagal memuat sirkuit. Memuat {circuit}.",
+    "loadCrashedDefault": "{failed} gagal selesai dimuat. Membuka {circuit} sebagai gantinya.",
+    "loadCrashedLow": "Grafis diatur ke Rendah setelah pemuatan terakhir berhenti mendadak.",
     "noCircuitsTitle": "Tidak ada sirkuit di salinan ini",
     "noCircuits": "Sirkuit game ini di-hosting di librecorsa.org, dan salinan ini tidak menyertakannya. Mainkan di situsnya saja.",
     "playOnSite": "Main di librecorsa.org",

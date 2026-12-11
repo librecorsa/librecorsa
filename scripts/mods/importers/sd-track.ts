@@ -17,7 +17,7 @@
  * at the archive the database pins and the database names its author. Anything else is refused, unless --personal
  * converts it, marked for personal use only.
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { packageCircuit } from "../lib/circuit-package";
@@ -41,6 +41,7 @@ import { localIdFrom, packageCredit, packageIdFrom, type SourceCredit } from "..
 import { report } from "../lib/package-check";
 import { circuitCatalogue, fetchSdCircuit, fetchSdTextures, readSdSource, sdBaseData, type CatalogueEntry, type CircuitSource } from "../lib/sd-fetch";
 import { runPython } from "../lib/toolchain";
+import { aiCheckWords, checkAiLines, circuitDefaultsNote, withCircuitDefaults, writeCircuitSettings } from "../lib/circuit-build";
 
 export type { CircuitSource } from "../lib/sd-fetch";
 
@@ -227,10 +228,14 @@ ${PACKAGE_USAGE}
       settings.credit = licence.credit;
       if (values.country) settings.country = values.country;
       if (values.city) settings.city = values.city;
-      writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
+      // The extractor's settings over the defaults every mod circuit is built with (lib/circuit-build.ts)
+      writeCircuitSettings(settingsPath, settings);
+      console.log(circuitDefaultsNote(withCircuitDefaults(settings)));
 
       const builtId = workingTrackId(info.id, localId);
       runPython("scripts/tracks/build_blender_track.py", [builtId, "--glb", glb, "--settings", settingsPath, "--no-register", ...lineArgs(values)]);
+      const checks = values["no-ai-check"] ? null : checkAiLines(builtId, work);
+      if (checks) for (const line of aiCheckWords(checks)) console.log(line);
       const out = packageCircuit({
         builtId,
         packageDir,

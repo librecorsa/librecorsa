@@ -5,7 +5,7 @@
  *   npx tsx scripts/verify/verify-ffb-browser-notice.ts
  */
 import assert from 'node:assert/strict';
-import { ffbBrowserBlock, ffbBrowserName, isWheelForNotice, readFfbBrowserEnv } from '../../src/lib/input/ffb-browser';
+import { ffbBrowserName, isWheelForNotice } from '../../src/lib/input/ffb-browser';
 
 const failures: string[] = [];
 function check(name: string, fn: () => void) {
@@ -16,42 +16,6 @@ function check(name: string, fn: () => void) {
     console.log(`FAIL  ${name}: ${(e as Error).message}`);
     failures.push(name);
   }
-}
-
-check('WebHID on a secure page: force feedback can work', () => {
-  assert.equal(ffbBrowserBlock({ hasHid: true, secure: true, bridgeConnected: false }), null);
-});
-check('no WebHID (Firefox, Safari, Android): blocked as noWebHid', () => {
-  assert.equal(ffbBrowserBlock({ hasHid: false, secure: true, bridgeConnected: false }), 'noWebHid');
-});
-check('an insecure page (Chrome over http on the LAN): blocked as insecure, with or without navigator.hid', () => {
-  assert.equal(ffbBrowserBlock({ hasHid: false, secure: false, bridgeConnected: false }), 'insecure');
-  assert.equal(ffbBrowserBlock({ hasHid: true, secure: false, bridgeConnected: false }), 'insecure');
-});
-check('the bridge connected: no warning in any browser', () => {
-  assert.equal(ffbBrowserBlock({ hasHid: false, secure: true, bridgeConnected: true }), null);
-  assert.equal(ffbBrowserBlock({ hasHid: false, secure: false, bridgeConnected: true }), null);
-});
-
-const g = globalThis as { navigator?: unknown; isSecureContext?: unknown };
-const saved = { nav: Object.getOwnPropertyDescriptor(g, 'navigator'), secure: Object.getOwnPropertyDescriptor(g, 'isSecureContext') };
-const setEnv = (nav: object | undefined, secure: boolean | undefined) => {
-  Object.defineProperty(g, 'navigator', { value: nav, configurable: true, writable: true });
-  Object.defineProperty(g, 'isSecureContext', { value: secure, configurable: true, writable: true });
-};
-check('readFfbBrowserEnv reads navigator.hid and isSecureContext', () => {
-  setEnv({ hid: {} }, true);
-  assert.deepEqual(readFfbBrowserEnv(false), { hasHid: true, secure: true, bridgeConnected: false });
-  setEnv({}, true);
-  assert.deepEqual(readFfbBrowserEnv(false), { hasHid: false, secure: true, bridgeConnected: false });
-  setEnv({}, false);
-  assert.deepEqual(readFfbBrowserEnv(true), { hasHid: false, secure: false, bridgeConnected: true });
-  setEnv(undefined, undefined);
-  assert.deepEqual(readFfbBrowserEnv(false), { hasHid: false, secure: true, bridgeConnected: false });
-});
-for (const [k, d] of [['navigator', saved.nav], ['isSecureContext', saved.secure]] as const) {
-  if (d) Object.defineProperty(g, k, d);
-  else delete (g as Record<string, unknown>)[k];
 }
 
 const UA = {

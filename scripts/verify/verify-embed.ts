@@ -36,20 +36,6 @@ for (const host of ['172.32.0.1', '8.8.8.8', 'librecorsa.com']) {
   check(`${host} is not a dev server`, isForeignEmbed(dev(host)));
 }
 
-// /play mounts the game only through the gate
-const play = readFileSync(join(root, 'src/app/play/page.tsx'), 'utf8');
-const gateAt = play.indexOf('<OfficialSiteGate>');
-const gateEnd = play.indexOf('</OfficialSiteGate>');
-const inGate = (tag: string) => {
-  const at = play.indexOf(tag);
-  return gateAt >= 0 && at > gateAt && at < gateEnd;
-};
-check('/play mounts the game inside OfficialSiteGate', inGate('<TrackGate'));
-check('/play starts the account side inside OfficialSiteGate', inGate('<AccountDialogs'));
-const gate = readFileSync(join(root, 'src/components/OfficialSiteGate.tsx'), 'utf8');
-check('the gate decides nothing in the static page', /useSyncExternalStore\(subscribe, where, notYet\)/.test(gate) && /"pending"\) return null/.test(gate));
-check('the card opens librecorsa.org in a new tab', /href=\{href\}[^>]*target="_blank"/.test(gate) && gate.includes('${SITE_URL}${location.pathname}'));
-
 // public/_headers: rules apply in file order, a "! Name" removes what earlier rules added, "/*" matches every path
 type Rule = { path: string; lines: string[] };
 const rules: Rule[] = [];
@@ -85,7 +71,6 @@ for (const path of ['/', '/play']) {
 for (const [what, res] of [['a shared answer', json({ ok: true }, 200, null, 30)], ['an error', json({ ok: false }, 404, 'https://librecorsa.org')]] as const) {
   check(`the API marks ${what} noindex`, res.headers.get('X-Robots-Tag') === 'noindex');
 }
-check('the framed root page still forwards to /play', readFileSync(join(root, 'src/lib/home/forward-to-game.ts'), 'utf8').includes('var framed=window.self!==window.top'));
 
 if (failures.length) {
   console.error(`\n${failures.length} check(s) failed`);

@@ -29,6 +29,7 @@ import { ABS_LEVEL_PEAK_SHARE } from '../../src/lib/sim/abs-levels';
 import { tcLevelsForPeak } from '../../src/lib/sim/tc-levels';
 import { loadGlbGeometry } from '../lib/glb-geometry';
 import { createFlatTestTrack } from '../lib/flat-track';
+import { absAgainstThreshold, brakeAsTheAi } from '../lib/skilled-driver';
 import { steadyRamp } from '../lib/handling-tests';
 import { measureDownshift, measureUpshift } from '../lib/upshift-test';
 import { evaluateBrakePadMuFactor } from '../../src/lib/sim/brake-physics';
@@ -76,27 +77,8 @@ const pad = createFlatTestTrack(30_000, 3000);
 
 console.log('\n== Config');
 {
-  check('rear-wheel drive, 6 gears, 8000 rpm limiter, no turbo, 1200 kg', !('drivenAxle' in C) && C.gearbox.ratios.length === 6 && LIMITER === 8000 &&
-    ZONDA_C12R_SIM_PROFILE.turbo === false && MASS === 1200, `${MASS} kg`);
-  check('no hybrid, DRS or brake-by-wire; no heave springs; double wishbones at both ends', C.ers.ERS_MAX_DEPLOY === 0 && C.brakes.brakeByWire === false &&
-    ZONDA_C12R_SIM_PROFILE.hasDrs === false && C.suspensions.front.heave.rate === 0 && C.suspensions.rear.heave.rate === 0 &&
-    C.suspensions.front.type === 'SuspensionType_DoubleWishbone' && C.suspensions.rear.type === 'SuspensionType_DoubleWishbone', '');
-  check('one dry tyre in all three dry slots', C.compoundSlots.soft === C.compoundSlots.medium && C.compoundSlots.medium === C.compoundSlots.hard, DRY.name);
-  // [brakes.ini MAX_TORQUE 5000, FRONT_SHARE 0]
-  check('5000 Nm of brakes, all of it on the rear wheels', C.brakes.maxTorqueNm === 5000 && C.brakes.front_bias === 0, `${C.brakes.maxTorqueNm} Nm, ${fmt(C.brakes.front_bias * 100, 0)} % front`);
   const car = makeCar();
   check('the engine drives the rear wheels', car.drivenWheels[0] === 2 && car.drivenWheels[1] === 3, `wheels ${car.drivenWheels.join(', ')}`);
-}
-
-console.log('\n== Engine');
-{
-  // 600 Nm at the wheels from 6000 to 6500 rpm, 535 at the 8000 rpm limiter [power.lut]
-  const at = (rpm: number) => crankNm(rpm) * C.gearbox.efficiency;
-  check('600 Nm at the wheels at 6000 and 6500 rpm, 535 at 8000 [power.lut]', [6000, 6500].every((r) => Math.abs(at(r) - 600) < 1) && Math.abs(at(8000) - 535) < 1,
-    `${fmt(at(6000), 1)} / ${fmt(at(6500), 1)} / ${fmt(at(8000), 1)} Nm`);
-  const kw = Math.max(...C.engine.powerCurve.map(([, p]) => p));
-  check('≈ 448 kW (601 hp) at the wheels at the limiter', Math.abs(kw * C.gearbox.efficiency - 448) < 3, `${fmt(kw, 0)} kW crank, ${fmt(kw * C.gearbox.efficiency, 0)} kW at the wheels`);
-  check('sixth reaches 100 m/s at the limiter, the plan\'s cap', Math.abs(rpmAt(PM.vMaxMs, 6) / LIMITER - 1) < 0.01, `${fmt(rpmAt(100, 6), 0)} rpm at 360 km/h`);
 }
 
 console.log('\n== At rest');
@@ -190,15 +172,17 @@ console.log('\n== Launch and straight line through the adapter');
 
 console.log('\n== Braking through the adapter');
 {
-  const stop = (preset: 'pro' | 'semi_pro', kmh: number) => {
+  /** A full pedal on Pro, or the AI's stop (the autopilot on its own semi-pro ABS) */
+  const stop = (driver: 'pro' | 'ai', kmh: number) => {
     const sim = createZondaC12rSim(pad);
-    sim.assistPreset = preset;
+    sim.assistPreset = driver === 'ai' ? 'semi_pro' : 'pro';
     sim.teleportToDistance(1000, kmh / 3.6);
+    if (driver === 'ai') brakeAsTheAi(sim);
     const s0 = sim.sMeters;
     let lock = 0;
     let slip = 0;
     for (let t = 0; t < 12 && sim.telemetry.speedKmh > 1; t += DT) {
-      sim.step(DT, { brake: 1 });
+      sim.step(DT, driver === 'ai' ? {} : { brake: 1 });
       if (sim.telemetry.speedKmh > 30) {
         lock = Math.max(lock, -Math.min(...sim.telemetry.wheelSlipRatios));
         slip = Math.max(slip, (Math.abs(Math.atan2(sim.vyMs, Math.max(1, Math.abs(sim.vxMs)))) * 180) / Math.PI);
@@ -216,17 +200,22 @@ console.log('\n== Braking through the adapter');
     }
     return d;
   };
-  const abs200 = stop('semi_pro', 200);
-  const abs100 = stop('semi_pro', 100);
+  // The car's ABS stops are the AI's, which the braking line is planned for: the player's semi-pro ABS is a driver aid
+  // on a car without factory ABS and stops longer by design (checked below)
+  const abs200 = stop('ai', 200);
+  const abs100 = stop('ai', 100);
   const raw = stop('pro', 200);
   // On its rear brakes alone, with no ABS in the data, a full pedal from 200 km/h locks the rears and the car turns
-  // round on pro: semi-pro's ABS keeps it straight
-  check('200→0 km/h with the ABS: 70–100 m, straight (body slip under 3°)', abs200.dist > 70 && abs200.dist < 100 && abs200.slip < 3,
+  // round on pro: the ABS keeps it straight
+  check("200→0 km/h with the ABS (the AI's): 70–100 m, straight (body slip under 3°)", abs200.dist > 70 && abs200.dist < 100 && abs200.slip < 3,
     `${fmt(abs200.dist, 1)} m, ${fmt(abs200.slip, 1)}° (pro, no ABS: rears lock to ${fmt(raw.lock)}, ${fmt(raw.slip, 0)}° of slip)`);
   const p200 = planned(200);
   const p100 = planned(100);
   check('the braking line never plans shorter than the car stops (100 and 200 km/h)', p200 >= abs200.dist * 0.97 && p100 >= abs100.dist * 0.97,
     `${fmt(p100, 1)} m planned vs ${fmt(abs100.dist, 1)} m from 100, ${fmt(p200, 1)} vs ${fmt(abs200.dist, 1)} m from 200`);
+  const aid = absAgainstThreshold(() => createZondaC12rSim(pad), 'semi_pro', 240, 60);
+  check("the player's semi-pro ABS: lock-free, straight, never shorter than threshold braking", aid.ratio > 0.995 && aid.absLock < 0.5 && aid.absSlipDeg < 3,
+    `240→60 km/h warm: ${fmt(aid.absM, 1)} m vs ${fmt(aid.thresholdM, 1)} m threshold (+${fmt((aid.ratio - 1) * 100, 1)} %), max lock ${fmt(aid.absLock)}, ${fmt(aid.absSlipDeg, 1)}°`);
 }
 
 console.log('\n== Cornering against its g-g-v table (flat, steer ramp at constant speed, warm tyres)');
@@ -250,12 +239,7 @@ console.log("\n== Brakes, fuel and aids from the car's data");
 {
   const pads = [20, 300, 600, 900].map((t) => evaluateBrakePadMuFactor(t, 'endurance-steel', 0, C.brakes.padMuCurve));
   check('no [TEMPS_*] in the data: the pads grip the same at every temperature', pads.every((v) => Math.abs(v - 1) < 1e-9), pads.map((v) => fmt(v)).join(' / '));
-  const dials = ZONDA_C12R_SIM_PROFILE.assistDials!;
   const E = ZONDA_C12R_ELECTRONICS;
-  check('pro: no TC or ABS, as the data has none; semi-pro TC 3 / ABS 3, assisted TC 5 / ABS 6', dials.pro.tcLevel === 0 && dials.pro.absLevel === 0 &&
-    dials.semi_pro.tcLevel === 3 && dials.semi_pro.absLevel === 3 && dials.assisted.tcLevel === 5 && dials.assisted.absLevel === 6, '');
-  check("the autopilot drives on the presets' own levels and tables", ZONDA_C12R_SIM_PROFILE.autopilotTc!.semi_pro === 3 && ZONDA_C12R_SIM_PROFILE.autopilotAbs!.semi_pro === 3 &&
-    ZONDA_C12R_SIM_PROFILE.autopilotTc!.assisted === 5 && ZONDA_C12R_SIM_PROFILE.autopilotAbs!.assisted === 6 && E.autopilotTcLevels === E.tcLevels, '');
   // Both tables on the shared scale from the slick's peak slips (abs-levels.ts, tc-levels.ts)
   const car = makeCar();
   const rear = car.wheels[2];

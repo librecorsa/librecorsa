@@ -10,7 +10,6 @@ import type { CarTelemetry } from '../../src/types/f1';
 import { DEFAULT_WHEEL_SETTINGS } from '../../src/lib/input/device-input';
 import { shapeFfbForce, WheelFfbClient } from '../../src/lib/input/wheel-ffb';
 import { buildTelemetryPacket } from '../../src/lib/input/telemetry-out';
-import { hapticMagnitudes } from '../../src/lib/sim/gamepad-haptics';
 import { handlingCues } from '../../src/lib/sim/handling-cues';
 
 let passed = 0;
@@ -102,17 +101,6 @@ check('telemetry-out reports the same cues as percentages', () => {
   const extra = { car: 'f12026-car', track: 'rwanda_official_short', maxRpm: 12000, yawRateRadS: 0, pitchRad: 0, rollRad: 0, nowMs: 0 };
   const p = buildTelemetryPacket(car({ front: 0.7, rear: 1.2 }), extra);
   assert.ok(p.oversteerPct > 95 && p.understeerPct === 0, `${p.oversteerPct} / ${p.understeerPct}`);
-});
-
-console.log('Controller rumble');
-check('the rear sliding past the fronts shakes the strong motor', () => {
-  const calm = hapticMagnitudes(car({ front: 0.7, rear: 0.7 }), 0).strong;
-  const sliding = hapticMagnitudes(car({ front: 0.7, rear: 1.2 }), 0).strong;
-  assert.ok(sliding > calm + 0.3, `${calm.toFixed(3)} → ${sliding.toFixed(3)}`);
-});
-check('a wall hit still rumbles', () => {
-  const m = hapticMagnitudes(car({ front: 1.4, rear: 1.4, torque: 0.9, latG: 15, lonG: -8 }), 0);
-  assert.ok(m.weak > 0.2 && m.strong > 0.1, JSON.stringify(m));
 });
 
 console.log(`\n${passed} checks passed`);

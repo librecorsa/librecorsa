@@ -37,7 +37,7 @@ function castSide(m: THREE.Material): THREE.Side {
 /** Whether three's shadow pass draws this material with its shared depth material (no state of its own) */
 function plainDepth(m: THREE.Material): boolean {
   const s = m as THREE.MeshStandardMaterial;
-  if (!m.visible) return false;
+  if (!m.visible || m.transparent) return false;
   if (m.alphaToCoverage) return false;
   if ((s.alphaMap || s.map) && m.alphaTest > 0) return false;
   if (s.displacementMap && s.displacementScale !== 0) return false;
@@ -98,10 +98,10 @@ export function installShadowTwin(body: THREE.Object3D, options: ShadowTwinOptio
       const drawEnd = Math.min(total, g.drawRange.start + g.drawRange.count);
       const ranges: Part["ranges"] = [];
       if (Array.isArray(mesh.material)) {
-        // Every group drawn (or none can be: a multi-material mesh without groups draws nothing)
+        // Every opaque group drawn; transparent glass groups are omitted so sunlight reaches the cockpit
         for (const group of g.groups) {
           const m = mesh.material[group.materialIndex ?? 0];
-          if (!m) continue;
+          if (!m || m.transparent) continue;
           const start = Math.max(drawStart, group.start);
           const end = Math.min(drawEnd, group.start + group.count);
           if (end <= start) continue;

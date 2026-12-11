@@ -1398,6 +1398,7 @@ export function trackColliders(root: THREE.Object3D): TrackColliders {
     let ground = root.getObjectByName('Track_Collider_Road')
       ? TrackColliderQuery.fromTrackRoot(root, getActiveSurfaceTable(), {
           conformSurfaces,
+          scanRunoff: mesh?.scanRunoff === true,
           // Where the circuit's drawn surfaces say what its physics got wrong (drawn-surfaces.ts)
           prepare: (r) => applyDrawnSurfaceRules(r, track, mesh?.roadMaterials, undefined, getActiveSurfaceTable()),
         })
@@ -1406,7 +1407,7 @@ export function trackColliders(root: THREE.Object3D): TrackColliders {
       if (edges) root.add(edges);
       const lane = pitLaneWallExcluder(track.pitLane);
       const exclude = unseen && lane ? (ax: number, az: number, bx: number, bz: number) => lane(ax, az, bx, bz) || unseen(ax, az, bx, bz) : lane;
-      const built = TrackWallQuery.fromTrackRoot(root, mesh?.barrierMeshes, roadFacing, exclude);
+      const built = TrackWallQuery.fromTrackRoot(root, mesh?.barrierMeshes, roadFacing, exclude, mesh?.barrierAreas);
       if (edges) root.remove(edges);
       return built;
     };

@@ -11,6 +11,8 @@ import { predictedLap } from "../gt-sim-data";
 import { useDisplayLap, useSessionClock } from "./third-party-parts";
 import { DEEP, LBL, LBL_TYPE, PLATE, Rule, SLANT_RIGHT, TAG, VAL, type GtSimWords } from "./GtSimParts";
 
+import { raceClockText } from "@/components/hud/race-clock";
+import { useTranslations } from "use-intl/react";
 /**
  * The ACC-Like layout's timing (top left) and its session bar (top centre), laid out as a GT3 sim's race screen:
  * position over the field, the running lap with its live delta box, best, last and predicted laps and the lap count
@@ -36,6 +38,9 @@ export const TimingPlate: React.FC<{ t: CarTelemetry; deltaS: number | null; lap
   // A lap race counts down the laps left (the one under way among them), anything else the laps done
   const lapsLeft = race?.totalLaps ? Math.max(0, race.totalLaps - lap + 1) : null;
   const lapsDone = Math.max(0, lap - 1);
+  // A timed race counts down its time until the time is up (then its laps, as a race over laps)
+  const clock = raceClockText(race);
+  const tc = useTranslations("hud.raceClock");
   return (
     <section aria-label={w.timing} className={`w-[340px] text-lc-chalk ${PLATE}`}>
       {/* Head: position over the field, and the laps */}
@@ -51,8 +56,8 @@ export const TimingPlate: React.FC<{ t: CarTelemetry; deltaS: number | null; lap
           </div>
         ) : null}
         <div className="flex flex-1 items-center justify-between gap-2 px-3">
-          <span className={LBL}>{lapsLeft !== null ? w.lapsLeft : w.laps}</span>
-          <span className={`${VAL} text-[17px]`}>{lapsLeft ?? lapsDone}</span>
+          <span className={LBL}>{clock !== null ? tc("timeLeft") : lapsLeft !== null ? w.lapsLeft : w.laps}</span>
+          <span className={`${VAL} text-[17px]`}>{clock ?? lapsLeft ?? lapsDone}</span>
         </div>
       </div>
       {/* The running lap and its delta box */}
@@ -132,7 +137,7 @@ export const SessionBar: React.FC<{ t: CarTelemetry; weather: WeatherHudState | 
       <span className={BAR_CELL}>
         <Rule />
         {race ? (
-          <b className={`${VAL} text-[15px]`}>{race.totalLaps ? w.lapOf(lap, race.totalLaps) : w.lap(lap)}</b>
+          <b className={`${VAL} text-[15px]`}>{raceClockText(race) ?? (race.totalLaps ? w.lapOf(lap, race.totalLaps) : w.lap(lap))}</b>
         ) : q ? (
           <>
             <Icon name="time" size="xs" className="size-3.5 text-lc-slate" />

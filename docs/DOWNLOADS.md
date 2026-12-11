@@ -1,33 +1,35 @@
 # Desktop and Android apps
 
-LibreCorsa runs directly in your browser with nothing to install, and also offers optional desktop and Android apps.
+LibreCorsa runs in your browser with nothing to install, with optional desktop and Android apps:
 
-- **The desktop app** for Windows, macOS, and Linux. It runs a lightweight local server on `127.0.0.1` that mirrors `librecorsa.org` while caching every page, car, and circuit it loads, so you play the live game when online and your cached copy when offline. It opens the game in a dedicated Chromium app window (so WebHID wheels, pedals, and DualSense controllers work out of the box), loads mod packages from `Documents/LibreCorsa/mods/`, converts circuits and cars from other games inside the in-game Mods panel, and updates itself from signed releases.
-- **The Android app**, which opens the live site full-screen as a Trusted Web Activity (TWA) with no browser bar (requires Android 7 or later and Chrome).
+- **Desktop app (Windows, macOS, Linux):** runs a local server on `127.0.0.1` that mirrors `librecorsa.org` and caches every page, car, and circuit you load, giving you the live game online and your cached copy offline. It launches in a dedicated Chromium app window (so WebHID wheels, pedals, and DualSense controllers work out of the box), loads mods from `Documents/LibreCorsa/mods/`, converts circuits and cars from other games in the **Mods** panel, and updates itself from signed releases.
+- **Android app:** opens the live site full screen as a Trusted Web Activity (TWA) without a browser bar (requires Android 7 or later and Chrome).
+
+See [System requirements](PERFORMANCE.md#system-requirements) for minimum and recommended desktop, mobile, and VR hardware specs (64-bit OS, WebGL2 with hardware acceleration, 8 GB RAM minimum / 16 GB recommended on desktop, 4 GB minimum / 6 to 8 GB recommended on mobile, plus disk space for cached circuits and the optional ~770 MB mod converter toolchain).
 
 ## Installing and running
 
-- **Windows:** Download `LibreCorsa-<version>-win-x64.zip`, extract the `LibreCorsa/` folder somewhere writable (for example inside your user folder), and open `LibreCorsa.exe`. On every start it adds (or moves along) a Start menu shortcut, `LibreCorsa.lnk`, so Windows search finds it.
-- **macOS:** Download `LibreCorsa-<version>-mac-arm64.dmg` (Apple Silicon) or `mac-x64.dmg` (Intel) and drag `LibreCorsa.app` into **Applications** (or another writable folder) before launching.
-- **Linux:** Download `LibreCorsa-<version>-linux-x64.tar.gz`, unpack it, and run `./LibreCorsa/librecorsa`. On first start it adds an application menu entry (`org.librecorsa.LibreCorsa.desktop`) for itself.
-- **Android:** Download and install `LibreCorsa-<version>-android.apk` (see [Verifying the Android signing certificate](#verifying-the-android-signing-certificate)).
-- **Game launchers:** The desktop app carries the cover, wide cover, background, logo and icon game launchers ask for in its `art/` folder (`LibreCorsa/art/` on Windows and Linux, `LibreCorsa.app/Contents/Resources/art/` on macOS); they are also on the [press page](https://librecorsa.org/press#launcher-art).
-  - **Steam:** in the game, open **Settings > Profile and data > Data** and press **Add to Steam**. It adds LibreCorsa to your Steam library as a non-Steam game, with that art, for every Steam account on the computer. Quit Steam first (Steam rewrites its library when it closes); on a Steam Deck, do it in Desktop Mode. Pressing it again puts the art back, or points the shortcut at the folder you moved LibreCorsa to.
-  - **Playnite:** on Windows, **Add Game > Scan Automatically** (installed programs) lists LibreCorsa from its Start menu shortcut. Take the cover and background from `art/`.
-  - **Heroic and Lutris:** add `LibreCorsa.exe` (or `librecorsa` on Linux) as a game, and the cover from `art/`.
-  - **Full screen:** start it with `--fullscreen` (in Steam: the game's **Properties > Launch options**) for Playnite's full-screen mode or Steam Big Picture.
+- **Windows:** download `LibreCorsa-<version>-win-x64.zip`, extract the `LibreCorsa/` folder to a writable location (such as your user folder), and run `LibreCorsa.exe`. Each launch creates or updates a `LibreCorsa.lnk` Start menu shortcut so Windows Search finds it.
+- **macOS:** download `LibreCorsa-<version>-mac-arm64.dmg` (Apple Silicon) or `mac-x64.dmg` (Intel) and drag `LibreCorsa.app` into **Applications** (or another writable folder) before launching.
+- **Linux:** download `LibreCorsa-<version>-linux-x64.tar.gz`, extract it, and run `./LibreCorsa/librecorsa`. First launch registers an application menu entry (`org.librecorsa.LibreCorsa.desktop`).
+- **Android:** download and install `LibreCorsa-<version>-android.apk` (see [Verifying the Android signing certificate](#verifying-the-android-signing-certificate)).
+- **Game launchers:** artwork for launchers (cover, wide cover, background, logo, and icon) ships in `art/` (`LibreCorsa/art/` on Windows and Linux; `LibreCorsa.app/Contents/Resources/art/` on macOS) and on the [press page](https://librecorsa.org/press#launcher-art).
+  - **Steam:** in the game, open **Settings > Profile and data > Data** and click **Add to Steam**. This adds LibreCorsa as a non-Steam game with artwork for every Steam account on the machine. Quit Steam first (Steam overwrites its library on exit); on a Steam Deck, run this in Desktop Mode. Clicking it again restores missing artwork or updates the shortcut if you moved LibreCorsa.
+  - **Playnite:** on Windows, **Add Game > Scan Automatically** (installed programs) detects LibreCorsa from its Start menu shortcut. Pick the cover and background from `art/`.
+  - **Heroic and Lutris:** add `LibreCorsa.exe` (or `librecorsa` on Linux) as a game and set the cover from `art/`.
+  - **Full screen:** pass `--fullscreen` (in Steam: **Properties > Launch options**) for Playnite full-screen mode or Steam Big Picture.
 
-When opened, the desktop app looks for **Chrome**, **Edge**, **Brave**, or **Chromium** and launches the game in its own `--app` window (no tabs or address bar) using an isolated browser profile. Closing the game window shuts the launcher down automatically (it waits for any active mod conversion, download, or update to finish first). Launching the app again while it is already running simply opens the game in the running instance.
+On launch, the desktop app looks for **Chrome**, **Edge**, **Brave**, or **Chromium** and opens the game in a dedicated `--app` window (no tabs or address bar) using an isolated browser profile. Closing the game window shuts down the launcher once any active mod conversion, download, or update finishes. Starting the app while it is already running reopens the game in that instance.
 
 ## Where the desktop app stores its files
 
 ### Your mods and import folders (`Documents/LibreCorsa`)
 
-On first launch, the desktop app creates two folders in your system **Documents** folder (following Windows' Known Folder / OneDrive path, Linux's `XDG_DOCUMENTS_DIR`, or `~/Documents`), both openable directly via **Open folder** in the in-game **Mods** panel:
+On first launch, the desktop app creates two folders inside your **Documents** folder (following Windows Known Folder / OneDrive, Linux `XDG_DOCUMENTS_DIR`, or `~/Documents`), both accessible via **Open folder** in the **Mods** panel:
 
-- **`Documents/LibreCorsa/mods/`**: Drop unpacked mod packages here, one `<author>.<name>` folder with its `mod.json` inside (reload the game after adding or editing a package). See [Making mods](modding.md).
-- **`Documents/LibreCorsa/mods/_catalogue/`**: Optional local catalogue folder holding `catalogue.json`, `.zip` mod packages, and `.webp` / `.png` / `.jpg` previews for one-click installation from the Mods panel.
-- **`Documents/LibreCorsa/import/`**: Copy unzipped circuit or car folders from other games here to convert them into LibreCorsa mod packages from the Mods panel.
+- **`Documents/LibreCorsa/mods/`**: unpacked mod packages, one `<author>.<name>` folder per mod containing its `mod.json` (reload after adding or editing). See [Making mods](modding.md).
+- **`Documents/LibreCorsa/mods/_catalogue/`**: optional local catalogue holding `catalogue.json`, `.zip` mod packages, and `.webp` / `.png` / `.jpg` previews for one-click installs in the Mods panel.
+- **`Documents/LibreCorsa/import/`**: unzipped circuit or car folders from other games ready to convert from the Mods panel.
 
 ### App data, cache, and logs
 
@@ -41,25 +43,32 @@ Everything else lives in your per-user application data folder:
 
 Inside that folder:
 
-- **`browser/`**: Dedicated Chromium profile storing your local saves (personal bests, settings, setups, career saves, and driver identity key). If Linux uses a Snap or Flatpak Chromium browser, the profile lives inside that browser's sandbox directory instead (`~/snap/<name>/common/LibreCorsa` or `~/.var/app/<id>/config/LibreCorsa`).
-- **`site/`**: Cached mirror of pages, cars, and circuits fetched from `librecorsa.org`. Deleting this folder frees disk space without touching your saves; files simply re-download when loaded again.
-- **`toolchain/`**: Isolated `uv`, Node.js, and Python 3.14 tools downloaded on first use of the mod converter (about `770 MB` unpacked on macOS). Deleting this folder removes the converter toolchain cleanly.
-- **`update/`**: Staged self-updates waiting to be installed on restart.
-- **`launcher.log`**: Diagnostic log written by the desktop app (rotates to `launcher.log.1` past `1 MB`).
+- **`browser/`**: isolated Chromium profile storing local saves (personal bests, settings, setups, career saves, and driver identity key). With Snap or Flatpak Chromium on Linux, the profile lives inside the browser's sandbox directory instead (`~/snap/<name>/common/LibreCorsa` or `~/.var/app/<id>/config/LibreCorsa`).
+- **`site/`**: cached mirror of pages, cars, and circuits fetched from `librecorsa.org`. Deleting it frees disk space without affecting saves; assets re-download on next load.
+- **`toolchain/`**: isolated `uv`, Node.js, and Python 3.14 tools downloaded on first use of the mod converter (about `770 MB` unpacked on macOS). Deleting it removes the converter toolchain cleanly.
+- **`update/`**: staged self-updates waiting to apply on restart.
+- **`launcher.log`**: diagnostic log written by the desktop app (rotates to `launcher.log.1` at `1 MB`).
+- **`data-folder.json`**: records the custom location of `browser/`, `site/`, and `toolchain/` when moved to another folder.
+
+### Keeping the data on another drive
+
+`browser/`, `site/`, and `toolchain/` grow as you play because every circuit and car you load is cached. To move them to another drive, open **Settings > Profile and data > Data** in the desktop app, click **Change** under **Data folder**, and pick a target directory (a `LibreCorsa` subfolder is created inside it). Choose **Move my data** (requires an empty or new folder; copies everything before removing the original) or **Start fresh there**. The game closes, moves the files, and reopens. The converter toolchain is re-downloaded on next use rather than moved. Updates, `launcher.log`, and `data-folder.json` stay in the default app data folder above.
+
+The `--data <folder>` flag overrides the Settings location for a single launch. If the configured drive is disconnected, the launcher reports an error and refuses to start rather than opening an empty profile.
 
 ## Playing offline
 
-- **Online mirroring with offline fallback:** Every page, car, and circuit served from `librecorsa.org` is streamed to the browser and cached atomically in `site/`. When you are offline, or if `librecorsa.org` fails to respond within 6 seconds, the desktop app seamlessly serves cached copies (or the bundled static export beside the app for files never fetched).
-- **Load hosted content once online:** Most cars and circuits are hosted on `librecorsa.org` rather than bundled inside the installer, so load any circuit or car you want to drive offline at least once while connected.
-- **Force offline mode:** Run the launcher from a terminal with `--offline` to skip all network checks immediately.
-- **Accounts in the desktop app:** Because third-party sign-in redirects and passkeys belong to `librecorsa.org`, signing in to an optional account from the desktop app uses a one-time link code: on a browser signed in to `librecorsa.org`, open **Settings > Profile and data > Account > Show a code for another device**, then enter that code under **Use a code from another device** in the desktop app (codes work once and expire after 10 minutes).
+- **Online mirroring with offline fallback:** every page, car, and circuit fetched from `librecorsa.org` is streamed to the browser and cached atomically in `site/`. When offline, or if `librecorsa.org` fails to respond within 6 seconds, the app serves cached copies (falling back to the bundled static export for files never fetched).
+- **Load hosted content once online:** most cars and circuits are hosted on `librecorsa.org` rather than bundled in the installer, so load any circuit or car you want offline at least once while connected.
+- **Force offline mode:** launch from a terminal with `--offline` to skip network checks immediately.
+- **Accounts in the desktop app:** because third-party sign-in redirects and passkeys are bound to `librecorsa.org`, desktop sign-in uses a one-time link code. In a browser signed in to `librecorsa.org`, open **Settings > Profile and data > Account > Show a code for another device**, then enter it under **Use a code from another device** in the desktop app (codes work once and expire after 10 minutes).
 
 ## Built-in mod importer and converter
 
-You can convert circuits and cars from other games directly inside the desktop app's **Mods** panel without installing Python or Node yourself:
+Convert circuits and cars from other games inside the desktop app's **Mods** panel without installing Python or Node:
 
 1. Unzip the source circuit or car into a folder inside `Documents/LibreCorsa/import/`.
-2. Open the in-game **Mods** panel; LibreCorsa detects each folder's format automatically:
+2. Open the in-game **Mods** panel; each folder's format is detected automatically:
 
 | Format | Recognised by |
 | :-- | :-- |
@@ -69,16 +78,16 @@ You can convert circuits and cars from other games directly inside the desktop a
 | **Speed Dreams car (`sd-car`)** | An `.xml` file with `<section name="Car">` plus an `.acc` or `.ac` model |
 | **Blender track (`blender-track`)** | A `.glb` model beside a `.json` settings file of the same name |
 
-3. Click **Convert**. The first time you convert a mod, the panel lists the exact downloads and sizes (`uv`, Node.js, and Python 3.14 plus converter packages) and waits for your confirmation. `uv` and Node.js are downloaded over HTTPS, verified against pinned SHA-256 hashes (re-verified before every run), and installed strictly inside `toolchain/` without modifying your system `PATH` or registry.
-4. Converted packages are validated automatically and placed in `Documents/LibreCorsa/mods/`; restart when prompted to load them. See [Importing mods from other games](importing-mods.md) for format details and licensing rules.
+3. Click **Convert**. On first use, the panel lists the exact downloads and sizes (`uv`, Node.js, and Python 3.14 plus converter packages) and waits for confirmation. `uv` and Node.js are fetched over HTTPS, verified against pinned SHA-256 hashes (re-verified before every run), and installed strictly inside `toolchain/` without modifying your system `PATH` or registry.
+4. Converted packages are validated automatically and written to `Documents/LibreCorsa/mods/`. Restart when prompted to load them. See [Importing mods from other games](importing-mods.md) for format details and licensing rules.
 
 ## Troubleshooting the desktop app
 
-- **Port `47826` already in use:** The desktop app always serves on `http://127.0.0.1:47826` because browser saves are tied to the exact origin and port. If another program is holding port `47826`, the app reports an error instead of silently moving to a new empty save origin. You can start it on a different port with `--port <number>` (note that a different port uses a separate save origin).
-- **No Chromium browser found:** If none of Chrome, Edge, Brave, or Chromium is installed, the launcher falls back to your system's default browser. The game runs normally, but WebHID steering wheel force feedback and DualSense adaptive triggers require a Chromium-based browser.
-- **Self-update shows a download link instead of updating:** The app can only replace itself in a writable folder (such as `/Applications` as an administrator on macOS, or an extracted user folder on Windows/Linux). Running `LibreCorsa.app` straight from a mounted `.dmg` or quarantine location disables in-place updates and shows a release link instead.
-- **Windows force-feedback bridge:** Wheels that need the local Windows FFB bridge (`scripts/ffb-bridge`) still run the bridge separately alongside the desktop app (see [Controls, controllers, and wheels](CONTROLS.md)).
-- **Inspecting logs and CLI flags:** Check `launcher.log` in your app data folder if the launcher fails to start. Useful command-line flags include `--offline`, `--no-browser` (serve only and print a one-time session URL), `--no-update`, `--port <n>`, and `--version`.
+- **Port `47826` already in use:** the desktop app always serves on `http://127.0.0.1:47826` because browser saves are bound to the exact origin and port. If another process holds port `47826`, the app reports an error instead of silently opening an empty save origin. Pass `--port <number>` to use another port (each port has a separate save origin).
+- **No Chromium browser found:** if Chrome, Edge, Brave, or Chromium is not installed, the launcher falls back to your default browser. The game runs normally, though WebHID wheel force feedback and DualSense adaptive triggers require a Chromium browser.
+- **Self-update shows a download link instead of updating:** in-place updates require a writable install folder (such as `/Applications` with administrator permissions on macOS, or an extracted user folder on Windows/Linux). Running `LibreCorsa.app` straight from a mounted `.dmg` or quarantine path disables self-updates and links to the release instead.
+- **Windows force-feedback bridge:** wheels requiring the local Windows FFB bridge (`scripts/ffb-bridge`) still run the bridge separately alongside the desktop app (see [Controls, controllers, and wheels](CONTROLS.md)).
+- **Inspecting logs and CLI flags:** check `launcher.log` in your app data folder if startup fails. Useful flags: `--offline`, `--no-browser` (serve only and print a one-time session URL), `--no-update`, `--port <n>`, `--data <folder>` (override where saves, cached assets, and converter tools live), and `--version`.
 
 ## Official sources
 
@@ -87,7 +96,7 @@ Official builds are published in only two places:
 - [librecorsa.org/download](https://librecorsa.org/download)
 - [GitHub Releases](https://github.com/librecorsa/librecorsa/releases) (where the download page links point)
 
-Each app has its own releases: `launcher-v<version>` for the desktop app, which are the repository's latest release, and `android-v<version>` for the Android app. The desktop app updates itself from the same GitHub Releases. Builds hosted anywhere else are unofficial, even if they carry the LibreCorsa name and logo.
+Each app uses its own release tags: `launcher-v<version>` for the desktop app (marked as the repository's latest release) and `android-v<version>` for the Android app. The desktop app updates itself from those same GitHub Releases. Builds hosted anywhere else are unofficial, even if they carry the LibreCorsa name and logo.
 
 ## App IDs
 
@@ -95,15 +104,15 @@ Each app has its own releases: `launcher-v<version>` for the desktop app, which 
 | :-- | :-- |
 | macOS | `org.librecorsa.launcher` (`LibreCorsa.app`) |
 | Windows | `LibreCorsa.exe`, product name LibreCorsa in its version information |
-| Linux | `org.librecorsa.LibreCorsa.desktop` (the app menu entry the app adds for itself) |
+| Linux | `org.librecorsa.LibreCorsa.desktop` (application menu entry added on first launch) |
 | Android | `org.librecorsa.app` |
 | Browser install (PWA) | `https://librecorsa.org/play` (web app manifest `id`) |
 
-Before the desktop app, an earlier one (built with Electron) opened librecorsa.org on Windows, macOS and Linux, as `org.librecorsa.desktop`. Copies already installed keep working but get no more updates; its last version points to the new app.
+An earlier Electron-based desktop app (`org.librecorsa.desktop`) opened `librecorsa.org` on Windows, macOS, and Linux. Existing installations keep working without further updates; its final version links to the current desktop app.
 
 ## Verifying file checksums
 
-Every asset on a GitHub release lists its SHA-256 checksum alongside the download. Compare it against your local file:
+Every GitHub Release asset lists its SHA-256 checksum alongside the download. Verify your local file against it:
 
 ```sh
 # macOS and Linux
@@ -117,7 +126,7 @@ shasum -a 256 LibreCorsa-<version>-android.apk
 Get-FileHash .\LibreCorsa-<version>-win-x64.zip
 ```
 
-Every file also comes with a signed build provenance attestation: a record of the workflow and tag that built it. Check one with the [GitHub CLI](https://cli.github.com/):
+Every release asset also includes a signed build provenance attestation recording the workflow and tag that produced it. Verify one with the [GitHub CLI](https://cli.github.com/):
 
 ```sh
 gh attestation verify LibreCorsa-<version>-win-x64.zip -R librecorsa/librecorsa
@@ -125,13 +134,13 @@ gh attestation verify LibreCorsa-<version>-win-x64.zip -R librecorsa/librecorsa
 
 ## How the desktop app updates itself
 
-Each desktop release carries `launcher-latest.json`, which lists the release's version and, for each platform, its archive (`LibreCorsa-<version>-win-x64.zip`, `-mac-arm64.zip`, `-mac-x64.zip`, `-linux-x64.tar.gz`) with its size and SHA-256, and `launcher-latest.json.sig`, the list's Ed25519 signature. The app fetches both from the latest release when it starts and every few hours, and installs an update only when:
+Each desktop release includes `launcher-latest.json` (the release version plus each platform archive's filename, size, and SHA-256: `LibreCorsa-<version>-win-x64.zip`, `-mac-arm64.zip`, `-mac-x64.zip`, `-linux-x64.tar.gz`) and its Ed25519 signature, `launcher-latest.json.sig`. The app checks the latest release on startup and every few hours, installing an update only when:
 
-- the signature matches the public key built into the app;
-- the version is newer than its own (never a downgrade);
-- the archive comes from this repository's releases over HTTPS, with the size and SHA-256 the list gives.
+- the signature matches the public key embedded in the app;
+- the version is newer than the installed one (never a downgrade);
+- the archive downloads over HTTPS from this repository's releases and matches the listed size and SHA-256.
 
-It unpacks the update into a staging folder, checks that the new version runs, and puts it in place at the next start, or when you press **Restart to update** on the title screen. If anything fails, it keeps the version it has.
+Updates unpack into a staging folder, verify that the new binary runs, and apply on the next start (or when you click **Restart to update** on the title screen). If any check fails, the installed version stays untouched.
 
 ## Verifying the Android signing certificate
 
@@ -141,7 +150,7 @@ Every official Android APK is signed with the same release key. Its certificate'
 E0:C1:29:35:79:69:C0:83:B6:C6:19:EF:28:F7:11:1B:B6:3E:6B:91:05:FA:91:31:89:57:37:57:58:6C:FE:29
 ```
 
-The exact same fingerprint is published at [librecorsa.org/.well-known/assetlinks.json](https://librecorsa.org/.well-known/assetlinks.json), which Chrome validates before granting full-screen Trusted Web Activity (TWA) mode. You can verify any downloaded APK yourself using `apksigner` from the Android SDK Build-Tools:
+The same fingerprint is published at [librecorsa.org/.well-known/assetlinks.json](https://librecorsa.org/.well-known/assetlinks.json), which Chrome validates before granting full-screen Trusted Web Activity (TWA) mode. Verify any downloaded APK with `apksigner` from the Android SDK Build-Tools:
 
 ```sh
 apksigner verify --print-certs LibreCorsa-<version>-android.apk
@@ -153,13 +162,13 @@ The output should match the same digest in lowercase without colons:
 Signer #1 certificate SHA-256 digest: e0c129357969c083b6c619ef28f7111bb63e6b9105fa913189573757586cfe29
 ```
 
-> `keytool -printcert -jarfile` will not work on this APK, because it uses modern APK Signature Schemes rather than legacy JAR signing.
+> `keytool -printcert -jarfile` does not work on this APK because it uses modern APK Signature Schemes rather than legacy JAR signing.
 
 Android also enforces signature consistency on upgrades and refuses to install an APK signed with a different key over an existing installation.
 
 ## Windows and macOS security warnings
 
-From 0.4.0 the macOS app is notarised by Apple; Windows signing is still being set up:
+From 0.4.0, the macOS app is notarised by Apple; Windows code signing is still pending:
 
-- **Windows:** signing `LibreCorsa.exe` and its force feedback helper through the [SignPath Foundation](https://signpath.org) waits on SignPath's release certificate. Until it is in place, SmartScreen shows an unrecognized-app warning on first launch: click **More info**, then **Run anyway**.
-- **macOS:** the app and its disk image are signed with a Developer ID and notarised by Apple, so Gatekeeper opens them without a warning. Version 0.3.0 and older weren't: open **System Settings > Privacy & Security**, scroll down, and click **Open Anyway** next to LibreCorsa.
+- **Windows:** code signing for `LibreCorsa.exe` and its force-feedback helper via the [SignPath Foundation](https://signpath.org) awaits SignPath's release certificate. Until then, SmartScreen shows an unrecognized-app warning on first launch: click **More info**, then **Run anyway**.
+- **macOS:** the app and `.dmg` are signed with a Developer ID and notarised by Apple, so Gatekeeper opens them without warning. For 0.3.0 and older, open **System Settings > Privacy & Security**, scroll down, and click **Open Anyway** next to LibreCorsa.

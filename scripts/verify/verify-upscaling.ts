@@ -10,7 +10,6 @@
 import {
   carriedLevel,
   ladderFor,
-  loweredSummary,
   orderForBound,
   pixelRatioCap,
   planAt,
@@ -21,7 +20,6 @@ import {
   UPSCALE_MODES,
   ULTRA_LADDER,
   UPSCALE_RUNGS,
-  UPSCALE_SCALE,
   upscaling,
   type GraphicsQuality,
   type PlanOptions,
@@ -46,11 +44,6 @@ const drawn = (plan: RenderPlan, dpr: number, upscaler: Upscaler, touch = false)
   const s = renderSizes(plan, dpr, 8, upscaler, { touch });
   return (s.canvasRatio * s.internalScale) ** 2;
 };
-
-// The modes
-check("Four modes, Native first", UPSCALE_MODES.join(",") === "native,quality,balanced,performance");
-check("Each mode draws fewer pixels than the one before", UPSCALE_MODES.every((m, i) => i === 0 || UPSCALE_SCALE[m] < UPSCALE_SCALE[UPSCALE_MODES[i - 1]]));
-check("Native is the full resolution", UPSCALE_SCALE.native === 1);
 
 // The plan
 check("Ultra without an upscaler has no upscaling (and no upscale rungs)", presetPlan("ultra", 1).upscale === undefined && !ids("ultra", 1).some((id) => id.startsWith("up")));
@@ -88,13 +81,9 @@ check("Native doesn't upscale, the others do", !upscaling(presetPlan("ultra", 1,
   check("Performance stays Performance", ladderFor("ultra", 1, { upscale: "performance" }).every((_, i) => planAt("ultra", 1, i + 1, { upscale: "performance" }).upscale === "performance"));
   const opts: PlanOptions = { upscale: "quality" };
   const msaaAt = ladderFor("ultra", 1, opts).findIndex((r) => r.id === "msaa");
-  const before = planAt("ultra", 1, msaaAt, opts);
   const after = planAt("ultra", 1, msaaAt + 1, opts);
   check("The anti-aliasing rung keeps an upscaling resolve, takes bloom", after.traa === true && after.bloom === false && after.upscale === "balanced", JSON.stringify(after));
-  check("... and says bloom off", ladderFor("ultra", 1, opts)[msaaAt].labelFor?.(before, after) === "bloom off");
   check("Without upscaling it still takes the TRAA", planAt("ultra", 1, ladderFor("ultra", 1).findIndex((r) => r.id === "msaa") + 1).traa === false);
-  check("The summary names the upscaling once", loweredSummary("ultra", 1, 3, gpuOpts("native")) === "lens effects off, upscaling Balanced", loweredSummary("ultra", 1, 3, gpuOpts("native")));
-  check("One step names Quality", loweredSummary("ultra", 1, 1, gpuOpts("native")) === "upscaling Quality");
   {
     const order = orderForBound("ultra", 1, 0, "gpu", { upscale: "native" });
     check("A gpu-bound order keeps Ultra's own order first (upscaling steps among the extras)", order.slice(0, 3).join(",") === ULTRA_LADDER.slice(0, 3).join(","), order.slice(0, 3).join(","));

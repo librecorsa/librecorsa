@@ -1,24 +1,31 @@
 /**
  * Rain water on the windscreen and visor (src/lib/render/windscreen-water.ts): the drop simulation, the wiper, the
- * fine-bead wetness grid, finding a car model's windscreen glass, its side windows and its own parked wiper, and the
- * wiper timing in rain-fx.ts.
+ * fine-bead wetness grid, finding a car model's windscreen glass, its side windows and its own parked wiper, sweeping
+ * that wiper over a curved windscreen, and the wiper timing in rain-fx.ts.
  *
  *   node scripts/verify/run-verify.mjs windscreen-water
  */
 import * as THREE from "three";
 import {
+  carHasOwnWiper,
   ChassisMotion,
   DropletField,
   findModelWiper,
   findSideGlass,
   findWindscreenGlass,
+  GlassHeights,
   glassDrying,
   mirrorWiper,
+  ModelWiperRig,
   WetnessGrid,
   WINDSCREEN_DROP_BUDGET,
+  wiperArcDeg,
   wiperBladeDeg,
   wiperSpecFor,
+  wiperStrokeStartDeg,
+  wiperTurns,
   type DropForces,
+  type WiperSpec,
   type WiperSweep,
 } from "../../src/lib/render/windscreen-water";
 import { stepWindscreenWipers, type WindscreenWetState } from "../../src/lib/render/rain-fx";
@@ -100,6 +107,42 @@ console.log("\n== Wiper");
     Math.abs(wiperBladeDeg(spec, 0) - spec.parkDeg) < 1e-9 &&
       Math.abs(wiperBladeDeg(spec, 0.5) - (spec.parkDeg + spec.sweepDeg)) < 1e-9 &&
       Math.abs(wiperBladeDeg(m, 0.25) - (180 - wiperBladeDeg(spec, 0.25))) < 1e-9
+  );
+
+  // A blade parked standing up the middle swings out to one side, back through park and out to the other: a stroke
+  // starts at park or at whichever end it last turned round at, and the arc it can wipe spans both sides
+  const centred: WiperSpec = { pivots: [[0.5, -0.05]], inner: 0.2, outer: 0.8, parkDeg: 90, sweepDeg: 50, centred: true };
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+  check(
+    "a centred blade reaches one end at 0.25, passes park at 0.5 and reaches the other end at 0.75",
+    near(wiperBladeDeg(centred, 0), 90) &&
+      near(wiperBladeDeg(centred, 0.25), 140) &&
+      near(wiperBladeDeg(centred, 0.5), 90) &&
+      near(wiperBladeDeg(centred, 0.75), 40) &&
+      wiperTurns(centred).join() === "0.25,0.75" &&
+      wiperTurns(spec).join() === "0.5"
+  );
+  check(
+    "each of its strokes starts where the last one turned round",
+    near(wiperStrokeStartDeg(centred, 0.1), 90) &&
+      near(wiperStrokeStartDeg(centred, 0.3), 140) &&
+      near(wiperStrokeStartDeg(centred, 0.7), 140) &&
+      near(wiperStrokeStartDeg(centred, 0.8), 40) &&
+      near(wiperStrokeStartDeg(spec, 0.2), spec.parkDeg) &&
+      near(wiperStrokeStartDeg(spec, 0.7), spec.parkDeg + spec.sweepDeg)
+  );
+  let outside = 0;
+  for (const s of [centred, mirrorWiper(centred), spec, m]) {
+    const [from, span] = wiperArcDeg(s);
+    for (let k = 0; k <= 100; k++) {
+      const off = (wiperBladeDeg(s, k / 100) - from) / span;
+      if (off < -1e-9 || off > 1 + 1e-9) outside++;
+    }
+  }
+  check(
+    "the arc it can wipe holds every angle the blade takes, centred or not, mirrored or not",
+    outside === 0 && near(wiperArcDeg(centred)[0], 40) && near(wiperArcDeg(centred)[1], 100),
+    `${outside} angles outside`
   );
 
   // A wet windscreen 1.4 × 0.8 m, one blade from the bottom middle sweeping 150° from the right
@@ -311,7 +354,241 @@ console.log("\n== Finding the windscreen");
       wipers.map((x) => `${x.mesh === blade ? "blade" : x.mesh === aerial ? "aerial" : "vent"} ${x.triangles.size}`).join(", ") || "none"
     );
     chassis.remove(blade, aerial, vent);
+
+    // An arm with a cover over it in short sections, between the rod's two ends (a section's middle is more than 3 cm
+    // from either), and a sticker on the glass under it reaching off to one side, all in one mesh; and, in another, a
+    // strip lying across the screen that the parked blade passes over
+    const baked = (a: THREE.Vector3, b: THREE.Vector3, thick: number) => {
+      const r = rod(a, b, thick);
+      r.updateMatrix();
+      return r.geometry.clone().applyMatrix4(r.matrix);
+    };
+    const armFrom = at(pivot.u + Math.cos(rad) * 0.06, pivot.v + Math.sin(rad) * 0.06, 0.03);
+    const armTo = at(pivot.u + Math.cos(rad) * 0.5, pivot.v + Math.sin(rad) * 0.5, 0.03);
+    const armAlong = armTo.clone().sub(armFrom).normalize();
+    const coverLift = found.axisN.clone().multiplyScalar(0.01);
+    const parts: THREE.BufferGeometry[] = [baked(armFrom, armTo, 0.012)];
+    for (const k of [0.4, 0.5, 0.6]) {
+      const mid = armFrom.clone().lerp(armTo, k).add(coverLift);
+      parts.push(baked(mid.clone().addScaledVector(armAlong, -0.02), mid.clone().addScaledVector(armAlong, 0.02), 0.008));
+    }
+    const armSide = found.axisN.clone().cross(armAlong).normalize();
+    const sticker = armFrom.clone().lerp(armTo, 0.5).addScaledVector(found.axisN, -0.03);
+    const stickerGeometry = new THREE.BufferGeometry().setFromPoints([
+      sticker.clone().addScaledVector(armAlong, -0.02).addScaledVector(armSide, -0.01),
+      sticker.clone().addScaledVector(armAlong, 0.02).addScaledVector(armSide, -0.01),
+      sticker.clone().addScaledVector(armAlong, 0.02).addScaledVector(armSide, 0.05),
+      sticker.clone().addScaledVector(armAlong, -0.02).addScaledVector(armSide, 0.05),
+    ]);
+    stickerGeometry.setIndex([0, 1, 2, 0, 2, 3]);
+    parts.push(stickerGeometry);
+    // One geometry of them all
+    const positions: number[] = [];
+    const indices: number[] = [];
+    for (const g of parts) {
+      const base = positions.length / 3;
+      positions.push(...(g.getAttribute("position").array as Float32Array));
+      for (const i of g.index!.array) indices.push(base + i);
+    }
+    const armGeometry = new THREE.BufferGeometry();
+    armGeometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    armGeometry.setIndex(indices);
+    const arm = new THREE.Mesh(armGeometry, new THREE.MeshStandardMaterial({ name: "carbon" }));
+    const strip = rod(
+      at(pivot.u + Math.cos(rad) * 0.3 + armSide.dot(found.axisU) * 0.12, pivot.v + Math.sin(rad) * 0.3 + armSide.dot(found.axisV) * 0.12, 0.02),
+      at(pivot.u + Math.cos(rad) * 0.3 - armSide.dot(found.axisU) * 0.12, pivot.v + Math.sin(rad) * 0.3 - armSide.dot(found.axisV) * 0.12, 0.02),
+      0.006
+    );
+    chassis.add(arm, strip);
+    const withCover = findModelWiper(chassis, found, spec);
+    check(
+      "the arm's cover goes with it; a sticker under it and a strip across the screen do not",
+      withCover.length === 1 && withCover[0].mesh === arm && withCover[0].triangles.size === 4 * 12,
+      withCover.map((x) => `${x.mesh === arm ? "arm" : "strip"} ${x.triangles.size}`).join(", ") || "none"
+    );
+    chassis.remove(arm, strip);
   }
+}
+
+console.log("\n== A model's own wiper, swept");
+{
+  check(
+    "the LMDh, 496R, Vantage GTE and Oreca 07 sweep their models' own wipers; a car without one does not",
+    carHasOwnWiper("lc-lmdh") &&
+      carHasOwnWiper("mtr-496r") &&
+      carHasOwnWiper("aston-vantage-gte") &&
+      carHasOwnWiper("oreca-07") &&
+      !carHasOwnWiper("amg-gt3")
+  );
+  // The Vantage GTE's and the Oreca's blades stand up the middle of the screen and swing out to each side, never
+  // below the line through their pivot
+  for (const id of ["aston-vantage-gte", "oreca-07"] as const) {
+    const s = wiperSpecFor(id)!;
+    const ends = [wiperBladeDeg(s, 0.25), wiperBladeDeg(s, 0.75)].sort((a, b) => a - b);
+    check(
+      `the ${id} wiper parks upright in the middle and swings to both sides`,
+      s.centred === true &&
+        Math.abs(s.pivots[0][0] - 0.5) < 0.03 &&
+        Math.abs(s.parkDeg - 90) < 2 &&
+        ends[0] > 0 &&
+        ends[1] < 180 &&
+        ends[0] < s.parkDeg - 40 &&
+        ends[1] > s.parkDeg + 40,
+      `${ends[0].toFixed(1)}° ← ${s.parkDeg}° → ${ends[1].toFixed(1)}°`
+    );
+  }
+  // The 496R's blade stands up the middle of its screen; its driver sits on the left, so it sweeps over that way (the
+  // glass frame's 0° is towards the car's left)
+  const mtr = mirrorWiper(wiperSpecFor("mtr-496r")!);
+  check(
+    "the 496R's wiper parks standing up the middle and sweeps over to its driver's side",
+    mtr.parkDeg === 90 && mtr.sweepDeg < 0 && mtr.parkDeg + mtr.sweepDeg > 0 && Math.abs(mtr.pivots[0][0] - 0.5) < 1e-9,
+    `${mtr.parkDeg}° → ${mtr.parkDeg + mtr.sweepDeg}°`
+  );
+
+  // A windscreen curving back towards its sides (as a prototype's does), raked about 58°
+  const chassis = new THREE.Group();
+  const eye = new THREE.Vector3(0.35, 0.95, -0.5);
+  const bend = 0.3;
+  const screenGeometry = new THREE.PlaneGeometry(1.3, 0.8, 26, 16);
+  const sp = screenGeometry.getAttribute("position") as THREE.BufferAttribute;
+  for (let i = 0; i < sp.count; i++) sp.setZ(i, -bend * sp.getX(i) ** 2);
+  screenGeometry.computeVertexNormals();
+  const screen = new THREE.Mesh(
+    screenGeometry,
+    new THREE.MeshStandardMaterial({ name: "window_glass", transparent: true, opacity: 0.3, side: THREE.DoubleSide })
+  );
+  screen.position.set(0, 1.0, 0.3);
+  screen.rotation.x = -THREE.MathUtils.degToRad(58);
+  chassis.add(screen);
+  chassis.updateWorldMatrix(true, true);
+  const glass = findWindscreenGlass(chassis, eye);
+  if (!glass) check("the curved windscreen is found", false);
+  else {
+    // The glass's surface under a point of its frame, by a ray along its normal
+    const ray = new THREE.Raycaster();
+    const surface = (uAt: number, vAt: number): number => {
+      // Past its edges (the pivot sits just below its foot): as at the edge, as the heights hold it
+      const u = THREE.MathUtils.clamp(uAt, glass.uMin + 0.002, glass.uMax - 0.002);
+      const v = THREE.MathUtils.clamp(vAt, glass.vMin + 0.002, glass.vMax - 0.002);
+      const from = glass.origin.clone().addScaledVector(glass.axisU, u).addScaledVector(glass.axisV, v).addScaledVector(glass.axisN, 1);
+      ray.set(from, glass.axisN.clone().negate());
+      const hit = ray.intersectObject(screen, false)[0];
+      return hit ? 1 - hit.distance : NaN;
+    };
+    const heights = new GlassHeights(glass, chassis);
+    let worst = 0;
+    const w = glass.uMax - glass.uMin;
+    const h = glass.vMax - glass.vMin;
+    for (const su of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+      for (const sv of [0.15, 0.5, 0.85]) {
+        const u = glass.uMin + su * w;
+        const v = glass.vMin + sv * h;
+        worst = Math.max(worst, Math.abs(heights.at(u, v) - surface(u, v)));
+      }
+    }
+    const sag = surface(glass.uMin + 0.5 * w, glass.vMin + 0.5 * h) - surface(glass.uMin + 0.05 * w, glass.vMin + 0.5 * h);
+    check("the glass's height over its plane follows its curve", sag > 0.08 && worst < 0.006, `sag ${(sag * 100).toFixed(1)} cm, worst ${(worst * 1000).toFixed(1)} mm off`);
+
+    // The LMDh's own wiper: a strip lying 12 mm over the curved glass along where its spec parks, in a mesh with other
+    // parts of the body (a piece of the cowl well below the glass)
+    const spec = wiperSpecFor("lc-lmdh")!;
+    const pivotU = glass.uMin + spec.pivots[0][0] * w;
+    const pivotV = glass.vMin + spec.pivots[0][1] * h;
+    const lift = 0.012;
+    const park = THREE.MathUtils.degToRad(spec.parkDeg);
+    const onGlass = (t: number, across: number, up = lift) => {
+      const u = pivotU + Math.cos(park) * t - Math.sin(park) * across;
+      const v = pivotV + Math.sin(park) * t + Math.cos(park) * across;
+      return glass.origin.clone().addScaledVector(glass.axisU, u).addScaledVector(glass.axisV, v).addScaledVector(glass.axisN, surface(u, v) + up);
+    };
+    const pts: THREE.Vector3[] = [];
+    const tris: number[] = [];
+    const segs = 20;
+    for (let k = 0; k <= segs; k++) {
+      const t = 0.05 + ((spec.outer * h - 0.05) * k) / segs;
+      pts.push(onGlass(t, -0.006), onGlass(t, 0.006));
+      if (k > 0) {
+        const a = 2 * (k - 1);
+        tris.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    const cowl = pts.length;
+    const low = glass.origin.clone().addScaledVector(glass.axisV, glass.vMin - 0.3).addScaledVector(glass.axisN, -0.2);
+    pts.push(low, low.clone().addScaledVector(glass.axisU, 0.4), low.clone().addScaledVector(glass.axisV, -0.2));
+    tris.push(cowl, cowl + 1, cowl + 2);
+    const bodyGeometry = new THREE.BufferGeometry().setFromPoints(pts);
+    bodyGeometry.setIndex(tris);
+    bodyGeometry.computeVertexNormals();
+    const body = new THREE.Mesh(bodyGeometry, new THREE.MeshStandardMaterial({ name: "carbon" }));
+    chassis.add(body);
+    const found = findModelWiper(chassis, glass, spec, heights);
+    check(
+      "the strip lying over the curved glass is its wiper; the cowl below is not",
+      found.length === 1 && found[0].mesh === body && found[0].triangles.size === 2 * segs,
+      found.map((x) => `${x.mesh === body ? "body" : "other"} ${x.triangles.size}`).join(", ") || "none"
+    );
+    const parked = bodyGeometry.getAttribute("position").array.slice();
+    const rig = new ModelWiperRig(chassis, glass, spec, found, heights);
+    const blade = rig.blades[0];
+    check(
+      "the wiper leaves its mesh for one of its own beside it",
+      rig.blades.length === 1 && rig.intact && blade?.parent === chassis && body.geometry.index!.count === 3 && blade.geometry.index!.count === 6 * segs
+    );
+    // Swept to the far end: each point turned about the pivot by the sweep, as far from it, still 12 mm over the glass
+    rig.setAngle(spec.parkDeg + spec.sweepDeg);
+    chassis.updateWorldMatrix(true, true);
+    const bp = blade.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const toChassis = new THREE.Matrix4().copy(chassis.matrixWorld).invert().multiply(blade.matrixWorld);
+    let liftErr = 0;
+    let turnErr = 0;
+    let reachErr = 0;
+    const q = new THREE.Vector3();
+    const p0 = new THREE.Vector3();
+    for (let i = 0; i < bp.count; i++) {
+      q.fromBufferAttribute(bp, i).applyMatrix4(toChassis).sub(glass.origin);
+      const u = q.dot(glass.axisU);
+      const v = q.dot(glass.axisV);
+      liftErr = Math.max(liftErr, Math.abs(q.dot(glass.axisN) - surface(u, v) - lift));
+      // The same point parked (the blade's vertices are the strip's, in order)
+      p0.set(parked[i * 3], parked[i * 3 + 1], parked[i * 3 + 2]).sub(glass.origin);
+      const du0 = p0.dot(glass.axisU) - pivotU;
+      const dv0 = p0.dot(glass.axisV) - pivotV;
+      const du1 = u - pivotU;
+      const dv1 = v - pivotV;
+      reachErr = Math.max(reachErr, Math.abs(Math.hypot(du1, dv1) - Math.hypot(du0, dv0)));
+      if (Math.hypot(du0, dv0) > 0.2) {
+        const turned = THREE.MathUtils.radToDeg(Math.atan2(du0 * dv1 - dv0 * du1, du0 * du1 + dv0 * dv1));
+        turnErr = Math.max(turnErr, Math.abs(turned - spec.sweepDeg));
+      }
+    }
+    check(
+      "swept across, the blade turns about its pivot and rides the curve of the glass",
+      liftErr < 0.006 && turnErr < 0.5 && reachErr < 1e-4,
+      `${(liftErr * 1000).toFixed(1)} mm off its height over the glass, ${turnErr.toFixed(2)}° off the sweep`
+    );
+    rig.setAngle(spec.parkDeg);
+    let back = 0;
+    for (let i = 0; i < bp.count; i++) {
+      q.fromBufferAttribute(bp, i).applyMatrix4(toChassis);
+      back = Math.max(back, q.distanceTo(p0.set(parked[i * 3], parked[i * 3 + 1], parked[i * 3 + 2])));
+    }
+    check("back at park the blade is where the model parked it", back < 1e-5, `${(back * 1000).toFixed(4)} mm`);
+    rig.release();
+    check(
+      "let go, the mesh has its own geometry back and the wiper's mesh is gone",
+      body.geometry === bodyGeometry && blade.parent === null && !rig.intact
+    );
+  }
+}
+
+{
+  const f = new DropletField(10, 1, 1);
+  f.add(0.5, 0.5, 0.0015);
+  f.step(1 / 60, 0, 1, { ax: 0, ay: -0.5, airMs: 0 }, null);
+  const resting = !f.anyRunning(0.02);
+  for (let i = 0; i < 5; i++) f.step(1 / 60, 0, 1, { ax: 0, ay: 0, airMs: 40 }, null);
+  check("a bead held by the glass is not running; blown by the air at speed it is", resting && f.anyRunning(0.02));
 }
 
 console.log("\n== Wiper timing");

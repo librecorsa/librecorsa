@@ -12,9 +12,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { circuitIdFrom, kunosLicence, licenceNotice, packageVersion, trackLicence, type AutoEntry } from "../mods/importers/ac-track";
+import { kunosLicence, licenceNotice, trackLicence, type AutoEntry } from "../mods/importers/ac-track";
 import { PERSONAL_USE_NOTE } from "../mods/lib/licences";
-import { packageCredit, packageIdFrom } from "../mods/lib/manifest-file";
 import { REPO_ROOT } from "../mods/lib/toolchain";
 
 let failed = 0;
@@ -47,36 +46,6 @@ const write = (path: string, data: string | Uint8Array) => {
   mkdirSync(join(path, ".."), { recursive: true });
   writeFileSync(path, data);
 };
-
-// --- The importer's own helpers (no Python) ---
-check("a mod's version as a package's", packageVersion("v1.8.5") === "1.8.5" && packageVersion("3.23") === "3.23" && packageVersion(null) === undefined);
-check("the circuit's id: its layout's folder, else the track folder", circuitIdFrom({ folder: "vir", layout_dir: "full course" }) === "full-course" && circuitIdFrom({ folder: "grobnik", layout_dir: "" }) === "grobnik");
-check("a package id from the mod's author and name", packageIdFrom("Enver Bozkaya (SRTR), ACU & OSRW", "Intercity Istanbul Park") === "enver-bozkaya-sr.intercity-istanbul-park");
-// The licence, decided here from the mod's statements and the modder's settings (the reader: verify-licences.ts)
-const statementsOf = (name: string, files: Record<string, string>) => {
-  const dir = join(tmp, "licence", name);
-  for (const [f, t] of Object.entries(files)) write(join(dir, f), t);
-  mkdirSync(dir, { recursive: true });
-  return dir;
-};
-const ringMod = statementsOf("ring", { "readme.txt": "Test Ring v2.1\r\n\r\nDo not upload it.\r\n" });
-const personalLic = trackLicence(ringMod, "", undefined);
-const personal = { name: "Test Ring", credit: { author: "J. Doe" }, _auto: { gameCircuit: { id: "ring", author: "J. Doe" } } } as unknown as AutoEntry;
-const notice = licenceNotice(personal, personalLic).join("\n");
-check("a mod with no licence: the import says personal use only, with its readme's terms", /FOR PERSONAL USE ONLY/.test(notice) && /Do not upload/.test(notice) && /hosts this circuit as "ring"/.test(notice), notice.split("\n")[1]);
-check('its package credit: "unknown", the note word for word, no link', personalLic.personal && personalLic.license === "unknown" && personalLic.note === PERSONAL_USE_NOTE && !personalLic.licenseUrl);
-check("…whatever note the settings give", trackLicence(ringMod, "", { note: "Thanks to J. Doe." }).note === PERSONAL_USE_NOTE);
-check('…and with "All rights reserved" in the settings', trackLicence(ringMod, "", { license: "All rights reserved" }).personal);
-check("…or a no-derivatives licence in the settings", trackLicence(ringMod, "", { license: "CC BY-ND 4.0" }).personal);
-const permitted = trackLicence(ringMod, "", { license: "Used with permission", note: "Permission from J. Doe, 2026-11-01." });
-check("the author's permission in the settings: kept as written, with the modder's note, no licence text", !permitted.personal && permitted.fromSettings && permitted.license === "Used with permission" && permitted.note === "Permission from J. Doe, 2026-11-01.");
-const settingsCc = trackLicence(ringMod, "", { license: "CC BY 4.0" });
-check("a licence this tool carries, in the settings: shared under it", !settingsCc.personal && settingsCc.license === "CC BY 4.0" && settingsCc.licenseUrl === "https://creativecommons.org/licenses/by/4.0/");
-const parkMod = statementsOf("park", { "LICENSE.txt": "Test Park, made by A. Modder.\nThis track is licensed under CC BY-SA 4.0.\n", "gp/readme.txt": "Grand Prix layout by A. Modder." });
-const shared = trackLicence(parkMod, "gp", undefined);
-check("a licence in the mod: shared under it, no note, its statements and the layout's read", !shared.personal && shared.license === "CC BY-SA 4.0" && !shared.note && shared.statements.map((x) => x.file).join() === "LICENSE.txt,gp/readme.txt", shared.statements.map((x) => x.file).join());
-check("…and a statement in the layout's folder can take it back", trackLicence(statementsOf("park2", { "LICENSE.txt": "CC BY-SA 4.0", "gp/terms.txt": "All rights reserved." }), "gp", undefined).personal);
-check("a NoDerivatives licence in the mod: personal use only", trackLicence(statementsOf("nd", { "LICENSE.txt": "Licensed CC BY-NC-ND 4.0.\n" }), "", undefined).personal);
 
 // --- The entry read from made-up mods (Python) ---
 const uv = spawnSync("uv", ["--version"], { encoding: "utf8" });

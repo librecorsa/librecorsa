@@ -13,8 +13,8 @@ import { BAND_COLOR, DEEP, LBL, LBL_TYPE, PLATE, TAG, VAL, type GtSimWords } fro
 
 /**
  * The ACC-Like layout's tyres (beside the cluster), laid out as a GT3 sim's race screen: the four tyres as seen from
- * above, each with its tread's three bands (outer, middle, inner, left to right as seen from behind) in cold blue, ok
- * green or hot orange and red, the brake disc's bar on the inside of the wheel, the wear (per band where the
+ * above, each with its tread's three bands (left to right as seen from behind, as the telemetry lists them) in cold
+ * blue, ok green or hot orange and red, the brake disc's bar on the inside of the wheel, the wear (per band where the
  * telemetry carries it), the temperature and the hot pressure; the compound and whether it is a wet-weather tyre on
  * top.
  */
@@ -60,8 +60,8 @@ const Tyre: React.FC<{ t: CarTelemetry; i: number; flat: boolean; w: GtSimWords 
         </span>
         {brakeBar}
       </span>
-      {/* Wear: each band's tread left, or the most worn band's alone */}
-      <span aria-hidden className={`flex gap-[2px] ${left ? "" : "flex-row-reverse pl-[11px]"}`}>
+      {/* Wear: each band's tread left (under its band, in the same order on every tyre), or the most worn band's alone */}
+      <span aria-hidden className={`flex gap-[2px] ${left ? "" : "pl-[11px]"}`}>
         {perBand ? (
           BAND_INDEX.map((b) => (
             <span key={b} className="relative block h-[3px] w-[15px] bg-lc-titanium">

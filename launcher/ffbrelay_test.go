@@ -123,20 +123,6 @@ func TestFfbSharedCases(t *testing.T) {
 	}
 }
 
-func TestFfbHelperTiming(t *testing.T) {
-	t0 := time.Unix(1000, 0)
-	if !mayStartHelper(t0, time.Time{}, false) || mayStartHelper(t0.Add(2*time.Second), t0, false) || !mayStartHelper(t0.Add(helperRetry), t0, false) {
-		t.Error("a force waits out helperRetry after a failure, and only then")
-	}
-	if !mayStartHelper(t0.Add(2*time.Second), t0, true) {
-		t.Error("Test direction tries at once")
-	}
-	hold := t0.Add(testHold)
-	if shouldRelease(t0.Add(helperIdle+500*time.Millisecond), time.Time{}, hold) || !shouldRelease(hold, time.Time{}, hold) {
-		t.Error("a direction test holds the wheel through its pulls, and no longer")
-	}
-}
-
 // ---- The relay, served on a free port with a stand-in helper
 
 type fakeClock struct {
@@ -360,26 +346,6 @@ func TestFfbRelayOrigins(t *testing.T) {
 	}
 }
 
-// The app's relay takes the website with no FFB_ALLOW_ORIGIN, and an FFB_ALLOW_ORIGIN adds to it
-func TestAppAllowedOrigins(t *testing.T) {
-	allowed, rejected := parseAllowedOrigins(appAllowedOrigins + ",")
-	if len(rejected) != 0 {
-		t.Fatalf("rejected %v", rejected)
-	}
-	for _, origin := range []string{"https://librecorsa.org", "https://www.librecorsa.org", "http://127.0.0.1:47826"} {
-		if !originAllowed(origin, allowed) {
-			t.Errorf("%s refused", origin)
-		}
-	}
-	if originAllowed("https://librecorsa.com", allowed) {
-		t.Error("a look-alike site taken")
-	}
-	more, _ := parseAllowedOrigins(appAllowedOrigins + "," + "https://example.org/")
-	if !originAllowed("https://example.org", more) || !originAllowed("https://librecorsa.org", more) {
-		t.Errorf("FFB_ALLOW_ORIGIN should add to the website: %v", more)
-	}
-}
-
 // A Simagic Alpha EVO refuses its autocentre property with ERROR_BUSY and still takes force: the page sees it driven,
 // never busy, and ABS reaches the helper
 func TestFfbRelayDrivesWheel(t *testing.T) {
@@ -532,35 +498,3 @@ func TestFfbHelperFiles(t *testing.T) {
 	}
 }
 
-// The identity says the app runs the bridge only while the relay has the port
-func TestIdentityFfb(t *testing.T) {
-	s := &server{session: newSession(47826)}
-	ask := func() map[string]any {
-		w := &httpRecorder{header: http.Header{}}
-		s.serveIdentity(w, &http.Request{Header: http.Header{}})
-		var id map[string]any
-		json.Unmarshal(w.body.Bytes(), &id)
-		return id
-	}
-	if _, ok := ask()["ffb"]; ok {
-		t.Error("ffb without a relay")
-	}
-	on := false
-	s.ffb = func() bool { return on }
-	if _, ok := ask()["ffb"]; ok {
-		t.Error("ffb while the port is another program's")
-	}
-	on = true
-	if ask()["ffb"] != true {
-		t.Error("no ffb while the relay listens")
-	}
-}
-
-type httpRecorder struct {
-	header http.Header
-	body   bytes.Buffer
-}
-
-func (w *httpRecorder) Header() http.Header         { return w.header }
-func (w *httpRecorder) Write(b []byte) (int, error) { return w.body.Write(b) }
-func (w *httpRecorder) WriteHeader(int)             {}

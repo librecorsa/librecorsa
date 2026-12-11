@@ -53,7 +53,10 @@ export function ReportDriverDialog({
     setState({ kind: "idle" });
     setText("");
     setWhen(LAST_MINUTE);
-    setAccused((cur) => (drivers.some((d) => d.code === cur) ? cur : (drivers[0]?.code ?? "")));
+  }, [open]);
+  // The results can fill in while the form is open (the others finishing): the driver picked stays while listed
+  useEffect(() => {
+    if (open) setAccused((cur) => (drivers.some((d) => d.code === cur) ? cur : (drivers[0]?.code ?? "")));
   }, [open, drivers]);
 
   // The contacts with the driver picked, newest first

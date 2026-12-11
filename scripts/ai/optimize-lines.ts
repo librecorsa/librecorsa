@@ -190,7 +190,8 @@ const run: RunSpec | undefined = p2p ? { finishI: Math.min(t.n - 1, Math.round(p
 if (p2p) for (let i = 0; i < t.n; i++) if (inDeadZone(p2p, i * t.ds)) bounds.lo[i] = bounds.hi[i] = 0;
 const param = new LineParam(t, 6);
 // The barriers each side, found by stepping out from the centreline, and the car's own barrier probes
-const wallQ = root ? TrackWallQuery.fromTrackRoot(root, getActiveTrackMetadata().mesh?.barrierMeshes, roadFacing) : null;
+const meshMeta = getActiveTrackMetadata().mesh;
+const wallQ = root ? TrackWallQuery.fromTrackRoot(root, meshMeta?.barrierMeshes, roadFacing, undefined, meshMeta?.barrierAreas) : null;
 const walls: WallClearance | undefined = wallQ && wallQ.segmentCount > 0 ? (() => {
   const ids = new Int32Array(8);
   const scan = (i: number, side: number) => {
@@ -400,7 +401,7 @@ async function main() {
     // Include all closed-wheel classes (GT3, Prototype, Classic, Road) when seeding the closed-wheel ('gt3') line
     const vehicles =
       line === 'gt3'
-        ? ['lc-lmdh', 'amg-gt3', 'bmw-m6-gt3', 'mtr-496r', 'zonda-c12r', 'bmw-m1-procar', 'porsche-934-rsr', 'nissan-r33-jgtc', 'nissan-r32-jtcc', 'chaparral-2d', 'chaparral-2d-67', 'vw-scirocco-gtx', 'liana']
+        ? ['lc-lmdh', 'amg-gt3', 'bmw-m6-gt3', 'mx5-gt4', 'nissan-gtr-gt1', 'ferrari-488-gte', 'porsche-911-rsr', 'aston-vantage-gte', 'mtr-496r', 'zonda-c12r', 'ligier-jsp4', 'audi-r8-hit', 'oreca-07', 'vanwall-680', 'bmw-m1-procar', 'porsche-934-rsr', 'copa-montana', 'nissan-r33-jgtc', 'nissan-r32-jtcc', 'chaparral-2d', 'chaparral-2d-67', 'vw-scirocco-gtx', 'liana']
         : ['lc26', 'f12026-car'];
     // Corner segments from the current line's own lap (the first judge's), for stitching
     const segs = cornerSegments(oldLaps[0].v, cornerMinima(oldLaps[0].v, t.ds));

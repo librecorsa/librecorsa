@@ -110,6 +110,7 @@ import {
 import { DEFAULT_TINYPEDAL_HUD, TINYPEDAL_RADAR_PX } from "@/lib/settings/tinypedal-hud";
 import palette from "./tinypedal.module.css";
 
+import { raceClockText } from "@/components/hud/race-clock";
 /** Clearances exported for F1TelemetryHud and HudHarness */
 export const TINYPEDAL_STYLE: HudStyleOptions = {
   bottomClearance: 164,
@@ -202,7 +203,8 @@ const SessionBar: React.FC<{ t: CarTelemetry }> = ({ t }) => {
         {race ? w.race : sessionWord(t)}
       </span>
       <span className="flex h-6 items-center bg-(--tpd-session-time) px-2 text-(--tpd-ink)">
-        {formatClock(clock)}
+        {/* (a timed race: the time left) */}
+        {raceClockText(race) ?? formatClock(clock)}
       </span>
       <span className="flex h-6 items-center bg-(--tpd-session-laps) px-2 text-(--tpd-ink)">
         {race?.totalLaps ? w.lapShortOfTotal(race.lap, race.totalLaps) : w.lapShort(lap)}

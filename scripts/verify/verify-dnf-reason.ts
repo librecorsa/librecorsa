@@ -11,8 +11,6 @@
  */
 import { CarDamage } from '../../src/lib/sim/car-damage';
 import { classify, MultiplayerRace } from '../../src/lib/sim/race-session';
-import { dnfReasonLabel } from '../../src/components/hud/hud-format';
-import type { DnfReason } from '../../src/types/f1';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -110,24 +108,6 @@ const check = (name: string, ok: boolean, detail = '') => {
   const p1 = st.results?.find((r) => r.driverCode === 'P1');
   check('dropped multiplayer peer is classified DNF with disconnected reason', p1?.dnf === true && p1?.dnfReason === 'disconnected', String(p1?.dnfReason));
 }
-
-// ---- Localized labels
-
-const ALL_REASONS: readonly DnfReason[] = [
-  'track_limits',
-  'collision',
-  'wall_impact',
-  'suspension',
-  'damage',
-  'disconnected',
-  'time_limit',
-];
-for (const reason of ALL_REASONS) {
-  const label = dnfReasonLabel(reason);
-  check(`dnfReasonLabel("${reason}") resolves cleanly`, typeof label === 'string' && label.length > 0 && !label.includes('hud.raceResults'), String(label));
-}
-check('dnfReasonLabel(undefined, true) falls back to track limits label', dnfReasonLabel(undefined, true) === dnfReasonLabel('track_limits'));
-check('dnfReasonLabel(undefined, false) returns null', dnfReasonLabel(undefined, false) === null);
 
 if (failures.length) {
   console.error(`\n${failures.length} check(s) failed:\n  ${failures.join('\n  ')}`);

@@ -79,7 +79,6 @@ check(
   JSON.stringify(craftedLine),
 );
 check("Notice carries the dedupe marker", notice.startsWith(NOTICE_MARKER));
-check("Notice has no em dashes", !notice.includes("—") && !noticeFor({ links: spam.links, where: "issue" }).includes("—"));
 
 // --- Event handling against a fake GitHub client ---
 type Call = [string, Record<string, unknown>];

@@ -9,7 +9,6 @@
     "raceLap": "Tour {lap}",
     "raceLapOfTotal": "Tour {lap}/{total}",
     "raceLaps": "{laps} tours",
-    "best": "Meil.",
     "tyres": "Pneus",
     "tyre": "{corner} : {temp}, {tread} % de gomme restante"
   },
@@ -139,7 +138,9 @@
   "raceVision": {
     "classField": "Plateau",
     "classRoad": "Route",
+    "classHypercar": "Hypercar",
     "classProto": "Proto",
+    "classStock": "Stock",
     "classClassic": "Classique",
     "classFormula": "Formule",
     "standings": "Classement",

@@ -55,6 +55,12 @@ export interface GpuParticleSpawn {
   rise: number;
   /** Restitution off the ground (0: passes through, soft puffs) */
   bounce: number;
+  /**
+   * Glow streaks only. 1: drawn as the trail it leaves over a moment of its motion, seen from the moving camera
+   * (`setCameraVelocity`), so its length on screen is the true projection and one flying at the lens is a dot (the
+   * floor sparks). 0: stretched along its motion against `setViewVelocity` (the exhaust flames)
+   */
+  trail: number;
   /** Particles this spawn expands to on the GPU (1..8) */
   count: number;
   /** Their spread round the spawn: position (m), velocity (m/s) and size (share) */
@@ -93,8 +99,10 @@ export interface GpuParticlesGpu {
   /** A ground glow slot (0..GROUND_GLOWS-1) */
   setGroundGlow(slot: number, g: GpuGroundGlow): void;
   readonly groundGlows: number;
-  /** The camera's velocity (m/s): the glowing streaks stretch along their motion as it sees them */
+  /** The player's car's velocity (m/s): the exhaust flames' streaks stretch along their motion against it */
   setViewVelocity(x: number, y: number, z: number): void;
+  /** The camera's own velocity (m/s): the trails (`GpuParticleSpawn.trail`) are their motion as it sees them */
+  setCameraVelocity(x: number, y: number, z: number): void;
   /** The air the puffs drift with (m/s) */
   setWind(x: number, z: number): void;
   /** Uploads the frame's spawns and moves every particle (once a frame, before the scene is drawn) */
@@ -122,7 +130,7 @@ export interface GpuParticleSink {
 export function newSpawn(): GpuParticleSpawn {
   return {
     x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: 0, life: 1, size0: 0.3, size1: 1, alpha: 0.5, spin: 0, spinRate: 0,
-    glow: 0, glowFade: 1, r: 1, g: 1, b: 1, solidLight: 1, drag: 2, gravity: 0, rise: 0, bounce: 0, count: 1, posJitter: 0, velJitter: 0,
-    sizeJitter: 0,
+    glow: 0, glowFade: 1, r: 1, g: 1, b: 1, solidLight: 1, drag: 2, gravity: 0, rise: 0, bounce: 0, trail: 0, count: 1, posJitter: 0,
+    velJitter: 0, sizeJitter: 0,
   };
 }

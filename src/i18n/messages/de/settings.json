@@ -328,7 +328,8 @@
     "freeLook": {
       "label": "Umsehen mit rechtem Stick",
       "hint": "Dreht deinen Kopf in den Innenansichten; loslassen, um nach vorn zu sehen",
-      "offStickPedals": "Der rechte Stick bedient die Pedale"
+      "offStickPedals": "Der rechte Stick bedient die Pedale",
+      "offSteerStick": "Der rechte Stick lenkt"
     },
     "freeLookRange": {
       "label": "Blickweite",
@@ -336,6 +337,15 @@
     },
     "freeLookInvertY": {
       "label": "Blick hoch/runter umkehren"
+    },
+    "steerStick": {
+      "label": "Lenken mit",
+      "hintRight": "Umsehen mit dem rechten Stick ist aus, solange er lenkt",
+      "hintRightPedals": "Die Stick-Pedale wurden auf den linken Stick verschoben. Umsehen mit dem rechten Stick ist aus, solange er lenkt",
+      "options": {
+        "left": "Linker Stick",
+        "right": "Rechter Stick"
+      }
     },
     "steerDeadzone": {
       "label": "Mitten-Totzone"
@@ -361,7 +371,38 @@
       "off": "Touch-Steuerung ist aus",
       "options": {
         "sliders": "Schieberegler",
+        "wheel": "Lenkrad",
         "buttons": "Tasten"
+      }
+    },
+    "touchPreset": {
+      "label": "Steuerungsstil",
+      "options": {
+        "tiltAuto": "Neigung, Auto-Pedale",
+        "tilt": "Neigung und Pedale",
+        "sliders": "Schieberegler",
+        "wheel": "Lenkrad",
+        "buttons": "Tasten"
+      },
+      "details": {
+        "tiltAuto": "Neigen zum Lenken. Das Auto gibt selbst Gas und bremst vor Kurven; tippe auf die Bremse, um stärker zu bremsen",
+        "tilt": "Neigen zum Lenken, mit Brems- und Gaspedal",
+        "sliders": "Ziehen zum Lenken, mit Brems- und Gaspedal",
+        "wheel": "Bildschirm-Lenkrad drehen, mit Brems- und Gaspedal",
+        "buttons": "Tasten für links, rechts, Bremse und Gas, mit Lenkhilfe"
+      }
+    },
+    "touchAutoThrottle": {
+      "label": "Auto-Gas",
+      "hint": "Das Auto gibt von selbst Gas. Jedes Bremsen nimmt das Gas weg"
+    },
+    "touchAutoBrake": {
+      "label": "Auto-Bremse",
+      "hint": "Das Auto bremst vor Kurven von selbst. Niedrig bremst leicht und spät, Hoch bremst vollständig",
+      "options": {
+        "off": "Aus",
+        "low": "Niedrig",
+        "high": "Hoch"
       }
     },
     "tiltSteer": {
@@ -372,6 +413,10 @@
       "hint": "Wie weit du den Bildschirm je Seite für vollen Einschlag neigst",
       "off": "Benötigt Neigen zum Lenken"
     },
+    "tiltLinearity": {
+      "label": "Neigungskurve",
+      "hint": "Höhere Werte machen die Lenkung um die Mitte feiner und behalten den vollen Einschlag am Ende deines Neigungsbereichs bei"
+    },
     "tiltDeadZoneDeg": {
       "label": "Neigungs-Totzone",
       "hint": "Wie weit du neigst, bevor das Auto lenkt. Verringere den Wert, wenn kleine Neigungen nichts bewirken."
@@ -379,6 +424,16 @@
     "tiltInvert": {
       "label": "Neigung umkehren",
       "hint": "Vertauscht links und rechts"
+    },
+    "phoneTilt": {
+      "label": "Mit Smartphone-Neigung lenken",
+      "hint": "Für ein Smartphone in einem Controller wie Razer Kishi oder Backbone: Neige den Controller zum Lenken. Pedale und Tasten bleiben am Controller, der linke Stick lenkt nicht mehr"
+    },
+    "touchSteerSensitivity": {
+      "label": "Lenkempfindlichkeit",
+      "hint": "Höhere Werte erreichen den vollen Einschlag mit weniger Daumenweg auf dem Schieberegler oder Lenkrad",
+      "offTilt": "Schalte „Neigen zum Lenken“ aus, um die Touch-Lenkung anzupassen",
+      "offButtons": "Gilt für den Stil „Schieberegler“ oder „Lenkrad“"
     },
     "touchSize": {
       "label": "Größe",
@@ -391,6 +446,10 @@
     "touchLift": {
       "label": "Höhe",
       "hint": "Hebt die Steuerung auf dem Bildschirm an"
+    },
+    "touchOpacity": {
+      "label": "Deckkraft",
+      "hint": "Niedrigere Werte lassen mehr von der Strecke durch die Steuerung sehen. Sie funktioniert unverändert weiter"
     },
     "ffbEnabled": {
       "label": "Force Feedback"
@@ -497,7 +556,7 @@
       "hint": "Unbegrenzt folgt der Bildwiederholrate deines Bildschirms. 30 fps verringert die Wärmeentwicklung am Handy",
       "options": {
         "full": "Unbegrenzt",
-        "fps30": "30 fps"
+        "fps": "{fps} fps"
       }
     },
     "autoQuality": {
@@ -515,6 +574,10 @@
     "driverBody": {
       "label": "Fahrerkörper",
       "hint": "In den Ansichten aus dem Auto. Von außen, im Replay und im Trackside-TV ist der Fahrer immer zu sehen."
+    },
+    "carMirrors": {
+      "label": "Spiegel",
+      "hint": "Die eigenen Spiegel des Autos. Aus zeichnet sie als einfaches Glas und spart einen Renderdurchgang, was auf Smartphones hilft. Der HUD-Spiegel hat eine eigene Einstellung"
     },
     "hudScale": {
       "label": "Größe"
@@ -803,6 +866,16 @@
       "hint": "Schickt Bilder in Chrome früher an den Bildschirm. Kann zu Tearing führen. Wirkt ab dem Laden der nächsten Strecke.",
       "offUltra": "Auf Ultra nicht verfügbar"
     },
+    "maxVisibleCars": {
+      "label": "Max. sichtbare Autos",
+      "hint": "Nur die Autos nächst der Kamera werden gezeichnet. Die anderen fahren weiter, und die Autos um dich herum werden immer gezeichnet. Weniger hilft langsameren Geräten bei großen Rennen.",
+      "options": {
+        "autoAll": "Auto (alle)",
+        "autoCount": "Auto ({count})",
+        "all": "Alle",
+        "count": "{count} Autos"
+      }
+    },
     "gamepadEvents": {
       "label": "Controller-Eingabeereignisse",
       "hint": "Liest Controller über Chromes Eingabeereignisse, wo vorhanden (hinter einem Flag oder Test). Gleiche Werte, manchmal aktueller."
@@ -952,6 +1025,135 @@
         "label": "Boxengassen-Anzeige",
         "hint": "Nur in der Boxengasse."
       }
+    },
+    "tinyPedal": {
+      "list": {
+        "label": "Rennliste",
+        "hint": "Zeigt Autos um dich herum auf der Strecke (Relativ), die Rennreihenfolge (Wertung), beides übereinander oder keines.",
+        "options": {
+          "relative": "Relativ",
+          "standings": "Wertung",
+          "both": "Beides",
+          "off": "Aus"
+        }
+      },
+      "radarSize": {
+        "label": "Radargröße",
+        "hint": "Durchmesser des konzentrischen TinyPedal-Näherungsradars in der Bildschirmmitte.",
+        "options": {
+          "small": "Klein",
+          "medium": "Mittel",
+          "large": "Groß"
+        }
+      },
+      "session": {
+        "label": "Sessionleiste",
+        "hint": "Session-Modus, Uhr, Rundenzahl, Position und Streckenlimit-Verstöße."
+      },
+      "timing": {
+        "label": "Trainingszeiten & Sektoren",
+        "hint": "Session-, beste, letzte und aktuelle Rundenzeit, Sektorzeiten und Rundenverlauf."
+      },
+      "deltabest": {
+        "label": "Deltabest-Leiste",
+        "hint": "Live-Deltabalken und geschätzte Rundenzeit."
+      },
+      "flag": {
+        "label": "Flaggenleiste",
+        "hint": "Boxenlimiter, Flaggen, VSC, wenig Kraftstoff und Ziel-Hinweise."
+      },
+      "gear": {
+        "label": "Gang, Tempo & Drehzahl-Leiste",
+        "hint": "Gang, Tempo, Schaltwarnung, Drehzahl- und Batteriebalken."
+      },
+      "rpmLed": {
+        "label": "Drehzahl-Schalt-LEDs",
+        "hint": "Schaltlichtleiste über Gang und Pedalen."
+      },
+      "trailing": {
+        "label": "Telemetrie-Verlaufsgrafik",
+        "hint": "Live-5-Sekunden-Spur für Pedale, FFB, Radblockieren und Schlupf."
+      },
+      "pedal": {
+        "label": "Pedal- & FFB-Balken",
+        "hint": "FFB-, Kupplungs-, Brems- und Gasbalken mit Roh- und gefilterten Werten."
+      },
+      "steeringWheel": {
+        "label": "Lenkrad",
+        "hint": "Drehendes Lenkrad neben den Pedalen."
+      },
+      "onboard": {
+        "label": "Bordelektronik",
+        "hint": "TC, ABS, Bremsbalance, Verlagerung, Motor-Map, ERS und aktive Aerodynamik."
+      },
+      "fuel": {
+        "label": "Kraftstoffrechner",
+        "hint": "Restkraftstoff, Verbrauch pro Runde, geschätzte Runden und Boxen-Reserve."
+      },
+      "tyreTemp": {
+        "label": "Reifentemperaturen (I/M/A)",
+        "hint": "Innere, mittlere und äußere Reifentemperaturen mit Mischung."
+      },
+      "tyreWear": {
+        "label": "Reifenverschleiß",
+        "hint": "Restprofil für jedes Rad."
+      },
+      "brakeTemp": {
+        "label": "Bremstemperaturen",
+        "hint": "Bremsscheibentemperaturen für jedes Rad."
+      },
+      "trackMap": {
+        "label": "Streckenkarte",
+        "hint": "Streckenkarte mit Startlinie, deinem Auto, dem Führenden und überrundeten Autos."
+      },
+      "weather": {
+        "label": "Wetterleiste",
+        "hint": "Luft- und Streckentemperatur, Regen, Nässe, Uhr und Scheinwerfer."
+      },
+      "radar": {
+        "label": "Näherungsradar",
+        "hint": "Autos in der Nähe und Warnungen bei Überlappung Seite an Seite."
+      },
+      "damage": {
+        "label": "Schadensdiagramm",
+        "hint": "Karosserie, Aufhängung und Reifenschäden (nur bei Schaden sichtbar)."
+      },
+      "frictionCircle": {
+        "label": "Kamm’scher Kreis & G-Kraft",
+        "hint": "G-Kraft-Diagramm mit Spitzen-Grip sowie Live-Quer- und Längs-G."
+      },
+      "tyrePressure": {
+        "label": "Reifendrücke",
+        "hint": "Live-Reifendrücke und Abweichung vom Zielwert."
+      },
+      "brakePressure": {
+        "label": "Bremsdruck",
+        "hint": "Bremsdruck pro Rad mit ABS-Entlastung."
+      },
+      "electricMotor": {
+        "label": "Elektromotor & Batterie",
+        "hint": "Batterieladung, Motor-Einsatz und Rekuperation, Gesamtleistung und ERS-Modus."
+      },
+      "steeringMeter": {
+        "label": "Lenkwinkelanzeige",
+        "hint": "Lenkbalken mit Vorderradwinkel in Grad."
+      },
+      "wheelTelemetry": {
+        "label": "Radlast & Schlupf",
+        "hint": "Vertikaler Lastanteil und Schlupfwinkel pro Rad."
+      },
+      "suspension": {
+        "label": "Fahrhöhe & Rake",
+        "hint": "Fahrhöhe in Millimetern und aerodynamischer Rake."
+      },
+      "pitEstimate": {
+        "label": "Boxenstopp-Schätzung",
+        "hint": "Boxenruf, geschätzte Boxenstopp-Zeit und nächste Reifenmischung."
+      },
+      "navigation": {
+        "label": "Kurvennavigation",
+        "hint": "Aktueller Sektor, Kurvennummer und -name sowie Streckenneigung."
+      }
     }
   },
   "driving": {
@@ -990,6 +1192,10 @@
       "edit": "Verschieben und Größe ändern",
       "editHint": "Zieh Pedale, Lenkung und Fahrtasten direkt auf dem Bildschirm an jede beliebige Stelle.",
       "editButton": "Layout bearbeiten"
+    },
+    "drivingHelp": {
+      "title": "Fahrhilfe",
+      "resetWhat": "die Fahrhilfe"
     }
   },
   "display": {
@@ -1070,6 +1276,12 @@
     },
     "gtSim": {
       "title": "ACC-Like-Elemente"
+    },
+    "tinyPedal": {
+      "title": "TinyPedal-Widgets",
+      "description": "Schalte jede zentrale TinyPedal-Leiste einzeln um oder wähle, wie Rennliste und Radar angezeigt werden.",
+      "extraTitle": "TinyPedal · Telemetrie & Fahrwerk",
+      "extraDescription": "Optionale Technik-Widgets für G-Kraft, Reifendrücke, Radlast, Fahrwerk, Hybridleistung und Boxenstopps."
     }
   },
   "audio": {
@@ -1162,7 +1374,35 @@
       "saveAll": "Alles speichern",
       "loadAllTitle": "Diesen Spielstand laden?",
       "loadAllConfirm": "Laden und neu starten",
-      "loadAllBody": "Ersetzt die Einstellungen, Setups, Lackierungen, Karrieren und den Rennverlauf hier durch die aus der Datei, dazu den Fahrerschlüssel, und startet das Spiel neu. Runden und Ghosts bleiben."
+      "loadAllBody": "Ersetzt die Einstellungen, Setups, Lackierungen, Karrieren und den Rennverlauf hier durch die aus der Datei, dazu den Fahrerschlüssel, und startet das Spiel neu. Runden und Ghosts bleiben.",
+      "dataFolder": "Datenordner",
+      "dataFolderLabel": "Wo LibreCorsa seine Daten speichert",
+      "dataFolderHint": "{dir} ({size}). Deine Spielstände, Einstellungen sowie heruntergeladene Strecken und Autos liegen hier.",
+      "dataFolderOpen": "Öffnen",
+      "dataFolderChange": "Ändern",
+      "dataFolderFixed": "{dir}. Über --data beim Start von LibreCorsa festgelegt, ändere es also dort.",
+      "dataFolderLastError": "Die letzte Änderung hat nicht geklappt: {error}",
+      "dataFolderFailed": "Das hat nicht geklappt: {error}",
+      "dataFolderRestarting": "LibreCorsa schließt das Spiel jetzt, ändert den Ordner und öffnet das Spiel wieder. Das Verschieben vieler Daten kann einige Minuten dauern.",
+      "dataFolderProfileHint": "Dein Browser speichert die Spielstände in seinem eigenen Ordner, {dir}. Sie werden nicht mit dem Datenordner verschoben.",
+      "dataFolderPath": "Ordner",
+      "dataFolderPathHint": "Gib den vollständigen Pfad eines Ordners ein, zum Beispiel D:\\Games. Darin wird ein Ordner namens LibreCorsa erstellt.",
+      "dataFolderCheck": "Prüfen",
+      "dataFolderNew": "Neuer Datenordner",
+      "dataFolderMoveHint": "Beim Verschieben werden {size} dorthin kopiert und danach aus {dir} entfernt. Die Werkzeuge des Konverters werden beim nächsten Konvertieren erneut heruntergeladen.",
+      "dataFolderMove": "Meine Daten verschieben",
+      "dataFolderFresh": "Dort neu beginnen",
+      "dataFolderUseThere": "Daten dort verwenden",
+      "dataFolderCancel": "Abbrechen",
+      "dataProblemNotAbsolute": "Gib den vollständigen Pfad des Ordners an, zum Beispiel D:\\Games.",
+      "dataProblemSame": "Deine Daten liegen bereits in diesem Ordner.",
+      "dataProblemNested": "Wähle einen Ordner außerhalb des aktuellen Datenordners ({dir}).",
+      "dataProblemLauncher": "LibreCorsa oder das System nutzt diesen Ordner selbst. Wähle einen anderen.",
+      "dataProblemNotFolder": "Es gibt bereits eine Datei mit diesem Namen. Wähle einen anderen Ordner.",
+      "dataProblemNotWritable": "Ich kann nicht in diesen Ordner schreiben. Wähle einen anderen oder prüfe die Berechtigungen.",
+      "dataProblemHasData": "In diesem Ordner liegen bereits LibreCorsa-Daten. Verwende sie wie sie sind oder wähle einen leeren Ordner, um deine dorthin zu verschieben.",
+      "dataProblemNotEmpty": "In diesem Ordner liegen bereits Dateien. Deine Daten können nur in einen leeren oder neuen Ordner verschoben werden, aber du kannst dort neu beginnen.",
+      "dataProblemNoSpace": "Auf diesem Laufwerk sind {free} frei, deine Daten brauchen aber {need}."
     }
   },
   "hudPicker": {

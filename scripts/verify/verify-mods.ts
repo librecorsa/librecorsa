@@ -12,6 +12,8 @@ import {
   isModContentId,
   isSafeModPath,
   manifestFiles,
+  MAX_CAR_LIVERIES,
+  MOD_CAR_CLASSES,
   modContentId,
   modFileUrl,
   packageHash,
@@ -24,7 +26,8 @@ import { crc32, readZip, ZipError, isArchiveJunk } from "../../src/lib/mods/zip-
 import { packageFileProblems, packageRoot } from "../../src/lib/mods/mod-store";
 import { modTrackInfos } from "../../src/lib/mods/mod-loader";
 import { modDefinitions, registerModContent } from "../../src/lib/mods/mod-content";
-import { CARS, carById, portedSkinFor, carSkinThumbUrl, carThumbUrl, type CarId } from "../../src/lib/cars/car-registry";
+import { CAR_CLASSES, CARS, carById, portedSkinFor, carSkinThumbUrl, carThumbUrl, type CarId } from "../../src/lib/cars/car-registry";
+import { VEHICLE_CLASS_IDS } from "../../src/lib/cars/vehicle-class";
 import { CIRCUIT_VENUES, LISTED_TRACKS, registerModTracks, TRACKS, getTrackInfo } from "../../src/lib/track-registry";
 import { roomModRefOf, roomTrackStatus } from "../../src/lib/mods/room-content";
 import { modSimProfile } from "../../src/lib/mods/mod-physics";
@@ -99,6 +102,33 @@ const baseManifest = (): Record<string, unknown> => ({
   bad((m) => ((m.skins as Record<string, unknown>[])[0].car = "no-such-car"), /skins\[0\]\.car/, "a livery for a car the game hasn't got is refused");
   bad((m) => ((m.skins as Record<string, unknown>[])[0].swatch = ["red", "blue"]), /swatch/, "a swatch that isn't #rrggbb is refused");
   bad((m) => ((m.cars as Record<string, unknown>[])[0].physics = "warp-drive"), /physics/, "a car on a vehicle model the game hasn't got is refused");
+  bad((m) => ((m.cars as Record<string, unknown>[])[0].classId = "kart"), /classId/, "a class the game hasn't got is refused");
+  // The mod format's classes are the game's own: a class the registry gains, a mod car may join (the Hypercar class)
+  const registryClasses = CAR_CLASSES.map((c) => c.id as string).sort();
+  check(
+    "a mod car's classes are the car registry's and the vehicle classes', no more and no fewer",
+    [...MOD_CAR_CLASSES].sort().join() === registryClasses.join() && [...VEHICLE_CLASS_IDS].sort().join() === registryClasses.join(),
+    `${MOD_CAR_CLASSES.join(", ")} / ${registryClasses.join(", ")}`,
+  );
+  const everyClass = MOD_CAR_CLASSES.map((classId) => {
+    const m = baseManifest();
+    (m.cars as Record<string, unknown>[])[0].classId = classId;
+    return { classId, r: validateModManifest(m, known) };
+  });
+  check("a mod car may name every one of the game's classes", everyClass.every((x) => x.r.ok), everyClass.filter((x) => !x.r.ok).map((x) => x.classId).join(", "));
+  // Liveries: a mod car takes up to MAX_CAR_LIVERIES (128), the paint its model is made in first
+  const liveried = (n: number) => {
+    const m = baseManifest();
+    (m.cars as Record<string, unknown>[])[0].skins = Array.from({ length: n }, (_, i) => ({ id: `l${i}`, name: `Livery ${i}`, swatch: ["#111111", "#eeeeee"] }));
+    return validateModManifest(m, known);
+  };
+  const atMost = liveried(MAX_CAR_LIVERIES);
+  const past = liveried(MAX_CAR_LIVERIES + 1);
+  check(
+    `a mod car takes ${MAX_CAR_LIVERIES} liveries, and not one more`,
+    MAX_CAR_LIVERIES === 128 && atMost.ok && atMost.manifest.cars?.[0].skins?.length === 128 && !past.ok && past.errors.some((e) => /skins: may hold at most 128/.test(e)),
+    past.ok ? "129 passed" : past.errors[0],
+  );
   bad((m) => ((m.cars as Record<string, unknown>[])[0].sound = { dir: "x" }), /limiterRpm/, "a sound bank without its limiter is refused");
   bad((m) => (m.credit = { author: "x", license: "y", url: "javascript:alert(1)" }), /credit\.url/, "a credit link that isn't https is refused");
   bad((m) => (m.credit = { author: "x", license: "y", url: "https://:443/x" }), /credit\.url/, "a link with no host is refused");
@@ -382,6 +412,13 @@ function physicsChecks(): void {
   refused({ config: { chassis: { frontWeightFraction: 1.5 } } }, /between 0 and 1/, "the weight split stays between the axles");
   refused({ config: { chassis: { unsprungMassFront: 500, unsprungMassRear: 500 } } }, /unsprung/, "the wheels can't outweigh the car");
   refused({ fuelLPerS1000Rpm: -1 }, /above 0/, "an optional rate the base leaves out must be above zero");
+  // The wheel's full force: the AMG GT3 has none of its own (the game's 600 Nm), a fitted car brings its own
+  const ffb = modSimProfile(base, { format: 1, profile: { config: { chassis: { ffbReferenceNm: 720 } } } }, "x");
+  check("a car's own full force at the wheel is taken on a base without one", base.config.chassis.ffbReferenceNm === undefined && ffb.ok && ffb.profile.config.chassis.ffbReferenceNm === 720);
+  refused({ config: { chassis: { ffbReferenceNm: 0 } } }, /ffbReferenceNm: must be a torque above 0/, "... never 0 (the wheel's force divides by it)");
+  const m1 = VEHICLE_MODELS["bmw-m1-procar"].simProfile!;
+  const m1Zero = modSimProfile(m1, { format: 1, profile: { config: { chassis: { ffbReferenceNm: 0 } } } }, "x");
+  check("... nor on a base that has its own", (m1.config.chassis.ffbReferenceNm ?? 0) > 0 && !m1Zero.ok && m1Zero.errors.some((e) => /ffbReferenceNm: must stay above 0/.test(e)), m1Zero.ok ? "accepted" : m1Zero.errors.join("; "));
   // The AI's plan of the car, on the base that plans without one (the 2026 F1 car drives the circuit's own guide)
   const f26Base = VEHICLE_MODELS["f12026-car"].simProfile!;
   const f26Plan = { massKg: 650, downforceCoef: 0.29, dragCoef: 0.43, rearDownforceShare: 0.64, rearWeightFraction: 0.62, muLat: 1.39, muLong: 1.41, maxBrakeForceN: 10900, maxDrivePowerW: 285000, vMaxMs: 87.5 };

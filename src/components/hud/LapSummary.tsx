@@ -16,6 +16,7 @@ import { Icon } from "@/components/ui/icons";
 import {
   HUD_CAUTION,
   HUD_GAIN,
+  HUD_GLASS_FLAT,
   LAP_MARK_COLOR,
   formatLapTime,
   formatSectorTime,
@@ -79,39 +80,101 @@ interface LapSummaryProps {
 const LIFT_GAP = 10;
 
 /**
+ * Runs `measure` now, and again whenever the page could have moved what it reads: the window resized, one of the
+ * elements it measures (the ones `selectors` name, and `own`: the caller's own box) changed size, or one of the
+ * named ones appeared or left. Measuring asks the browser for a layout, which it has
+ * to work out there and then, so it never runs more than once a frame and never on a frame where nothing moved (the
+ * toast used to measure two and a half times a second whether or not anything had, for as long as it was up).
+ * Returns the teardown.
+ */
+function watchLayout(selectors: readonly string[], measure: () => void, own?: () => Element | null): () => void {
+  let stopped = false;
+  let frame = 0;
+  const watched = new Set<Element>();
+  const schedule = () => {
+    if (stopped || frame) return;
+    frame = window.requestAnimationFrame(() => {
+      frame = 0;
+      if (!stopped) run();
+    });
+  };
+  const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+  const run = () => {
+    measure();
+    if (!resize) return;
+    // Watch what is on the page now: a panel opening or closing is what moves the answer most of the time
+    const here = new Set<Element>();
+    const mine = own?.();
+    if (mine) here.add(mine);
+    for (const selector of selectors) for (const el of document.querySelectorAll(selector)) here.add(el);
+    for (const el of watched) {
+      if (here.has(el)) continue;
+      resize.unobserve(el);
+      watched.delete(el);
+    }
+    for (const el of here) {
+      if (watched.has(el)) continue;
+      resize.observe(el);
+      watched.add(el);
+    }
+  };
+  /** An element added or taken away is one of the ones measured, or holds one */
+  const matters = (nodes: NodeList) => {
+    for (const node of nodes) {
+      if (!(node instanceof Element)) continue;
+      for (const selector of selectors) if (node.matches(selector) || node.querySelector(selector)) return true;
+    }
+    return false;
+  };
+  const added =
+    typeof MutationObserver === "undefined"
+      ? null
+      : new MutationObserver((records) => {
+          for (const r of records) if (matters(r.addedNodes) || matters(r.removedNodes)) return schedule();
+        });
+  added?.observe(document.body, { childList: true, subtree: true });
+  window.addEventListener("resize", schedule);
+  run();
+  return () => {
+    stopped = true;
+    if (frame) window.cancelAnimationFrame(frame);
+    resize?.disconnect();
+    added?.disconnect();
+    window.removeEventListener("resize", schedule);
+  };
+}
+
+/**
  * Bottom offset (px) that puts the toast above every HUD block under it, the elements marked
  * `data-hud-avoid` (the Live Tuner MFD, a speed cluster, a style's pod), re-checked while it is up
  * since the MFD opens and closes. Null on touch screens, where the toast sits at the top instead.
  */
 function useLiftOverHud(boxRef: React.RefObject<HTMLDivElement | null>): number | null {
   const [lift, setLift] = useState<number | null>(null);
-  useEffect(() => {
-    const measure = () => {
-      const box = boxRef.current;
-      if (!box || window.matchMedia("(pointer: coarse)").matches) {
-        setLift(null);
-        return;
-      }
-      const { left, right } = box.getBoundingClientRect();
-      const vh = window.innerHeight;
-      let clear = 16;
-      for (const el of document.querySelectorAll<HTMLElement>("[data-hud-avoid]")) {
-        const r = el.getBoundingClientRect();
-        if (r.width === 0 || r.height === 0 || r.right <= left || r.left >= right) continue;
-        clear = Math.max(clear, vh - r.top + LIFT_GAP);
-      }
-      // Never push the toast off the top of a short window
-      const next = Math.round(Math.min(clear, vh * 0.6));
-      setLift((prev) => (prev === next ? prev : next));
-    };
-    measure();
-    const id = window.setInterval(measure, 400);
-    window.addEventListener("resize", measure);
-    return () => {
-      window.clearInterval(id);
-      window.removeEventListener("resize", measure);
-    };
-  }, [boxRef]);
+  useEffect(
+    () =>
+      watchLayout(["[data-hud-avoid]"], () => {
+        const box = boxRef.current;
+        if (!box || window.matchMedia("(pointer: coarse)").matches) {
+          setLift(null);
+          return;
+        }
+        const { left, right } = box.getBoundingClientRect();
+        const vh = window.innerHeight;
+        let clear = 16;
+        for (const el of document.querySelectorAll<HTMLElement>("[data-hud-avoid]")) {
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0 || r.right <= left || r.left >= right) continue;
+          clear = Math.max(clear, vh - r.top + LIFT_GAP);
+        }
+        // Never push the toast off the top of a short window
+        const next = Math.round(Math.min(clear, vh * 0.6));
+        setLift((prev) => (prev === next ? prev : next));
+      },
+      // The toast's own width decides which blocks are under it, and it changes when the full card opens
+      () => boxRef.current),
+    [boxRef]
+  );
   return lift;
 }
 
@@ -151,6 +214,9 @@ function measureChipSlot(): ChipSlot | null | undefined {
   return { top, right: Math.round(window.innerWidth - pod.right), width: Math.round(pod.width), overControl };
 }
 
+/** What the chip's place is measured from: it is looked at again when any of them changes size or comes and goes */
+const CHIP_SLOT_PARTS = ["[data-phone-timing]", "[data-lap-chip]", "[data-touch-controls] .pointer-events-auto"] as const;
+
 /**
  * On a phone held sideways the toast shrinks into a chip under the Phone HUD's timing pod, off the road ahead
  * (#334): its place, re-checked while it is up as the HUD's size or the touch layout may change. Null on a tablet, a
@@ -165,7 +231,7 @@ function useChipSlot(): ChipSlot | null {
       setSlot(null);
       return;
     }
-    const measure = () => {
+    return watchLayout(CHIP_SLOT_PARTS, () => {
       const next = measureChipSlot();
       setSlot((prev) =>
         next === undefined ||
@@ -173,14 +239,7 @@ function useChipSlot(): ChipSlot | null {
           ? prev
           : next
       );
-    };
-    measure();
-    const id = window.setInterval(measure, 400);
-    window.addEventListener("resize", measure);
-    return () => {
-      window.clearInterval(id);
-      window.removeEventListener("resize", measure);
-    };
+    });
   }, [phone]);
   return slot;
 }
@@ -430,7 +489,9 @@ const LapToast: React.FC<{ summary: LapSummaryData; onOpen: () => void; onClose:
     );
   }
   return (
-    <div className="ms-auto flex w-fit max-w-full items-center gap-2 rounded-lc-row border border-white/10 bg-lc-void/84 py-1.5 pe-1.5 ps-3.5 text-lc-chalk shadow-lc-pop backdrop-blur-[8px] in-data-[phone-hud]:backdrop-blur-none pointer-coarse:mx-auto">
+    <div
+      className={`ms-auto flex w-fit max-w-full items-center gap-2 rounded-lc-row border border-white/10 bg-lc-void/84 py-1.5 pe-1.5 ps-3.5 text-lc-chalk shadow-lc-pop backdrop-blur-[8px] in-data-[phone-hud]:backdrop-blur-none pointer-coarse:mx-auto ${HUD_GLASS_FLAT}`}
+    >
       <button
         type="button"
         onClick={onOpen}
@@ -551,7 +612,7 @@ const ToastNote: React.FC<{ text: string; end?: boolean }> = ({ text, end = fals
   return (
     <p
       role="status"
-      className={`mt-1.5 ms-auto flex w-fit max-w-full items-center gap-1.5 rounded-lc-row border border-white/10 bg-lc-void/84 px-3 py-1 text-[12px] leading-snug font-medium text-lc-amber shadow-lc-pop backdrop-blur-[8px] in-data-[phone-hud]:backdrop-blur-none ${centre}`}
+      className={`mt-1.5 ms-auto flex w-fit max-w-full items-center gap-1.5 rounded-lc-row border border-white/10 bg-lc-void/84 px-3 py-1 text-[12px] leading-snug font-medium text-lc-amber shadow-lc-pop backdrop-blur-[8px] in-data-[phone-hud]:backdrop-blur-none ${HUD_GLASS_FLAT} ${centre}`}
     >
       <Icon name="offline" size="xs" className="shrink-0" />
       {text}
@@ -606,7 +667,7 @@ const SignInNote: React.FC<{ place: "toast" | "card"; end?: boolean; tappable?: 
   return place === "toast" ? (
     <p
       role="status"
-      className={`mt-1.5 ms-auto w-fit max-w-full rounded-lc-row border border-white/10 bg-lc-void/84 py-1 ps-3 pe-1.5 font-medium text-lc-chalk shadow-lc-pop backdrop-blur-[8px] in-data-[phone-hud]:backdrop-blur-none ${centre} ${row}`}
+      className={`mt-1.5 ms-auto w-fit max-w-full rounded-lc-row border border-white/10 bg-lc-void/84 py-1 ps-3 pe-1.5 font-medium text-lc-chalk shadow-lc-pop backdrop-blur-[8px] in-data-[phone-hud]:backdrop-blur-none ${HUD_GLASS_FLAT} ${centre} ${row}`}
     >
       <Icon name="profile" size="xs" className="shrink-0" />
       {text}

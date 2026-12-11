@@ -10,6 +10,7 @@ import type { WeatherHudState } from "@/components/hud/WeatherBadge";
 import { inDeadZone, type BuiltTrackData, type PointToPointDef } from "@/lib/track-data";
 import { hudPartHidden, hudPartOfOrigin, type HudLayoutParts } from "@/lib/settings/hud-parts";
 import type { OwnNotices } from "@/lib/settings/hud-layouts";
+import { localMapTransform, localMapViewBox } from "./local-map";
 import type { HudSettings } from "@/lib/settings/player-settings";
 import { Badge, type BadgeSize } from "@/components/ui/Badge";
 import { CHOSEN_PILL, cx, DISABLED, HOVER_PILL, MOTION, PRESSED_PILL } from "@/components/ui/styles";
@@ -315,6 +316,38 @@ export function mapHeading(map: HudMap, progress: number): number {
   return Math.atan2(by - ay, bx - ax);
 }
 
+/**
+ * The circuit itself: the same drawing wherever the car is, so React leaves its paths alone from frame to frame (the
+ * zoomed map slides the whole group instead of drawing them again)
+ */
+const MapOutline: React.FC<{ map: HudMap; sectors: boolean; currentSector: number | undefined; sw: number; k: number; outline: string }> = React.memo(
+  function MapOutline({ map, sectors, currentSector, sw, k, outline }) {
+    const [sx, sy] = mapPoint(map, 0);
+    return (
+      <>
+        <path d={map.path} fill="none" stroke="var(--color-lc-void)" strokeOpacity={0.6} strokeWidth={sw + 16 * k} strokeLinejoin="round" />
+        {sectors ? (
+          map.sectorPaths.map((d, i) => (
+            <path
+              key={i}
+              d={d}
+              fill="none"
+              stroke={SECTOR_COLORS[i]}
+              strokeOpacity={i + 1 === currentSector ? 1 : 0.45}
+              strokeWidth={sw}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+          ))
+        ) : (
+          <path d={map.path} fill="none" stroke={outline} strokeOpacity={0.85} strokeWidth={sw} strokeLinejoin="round" />
+        )}
+        <rect x={sx - 6 * k} y={sy - 26 * k} width={12 * k} height={52 * k} fill="var(--color-lc-chalk)" />
+      </>
+    );
+  }
+);
+
 /** Circuit outline with the car and, in a race, the field placed by their track position */
 export const MiniMap: React.FC<{
   map: HudMap;
@@ -329,7 +362,6 @@ export const MiniMap: React.FC<{
   local?: boolean;
 }> = ({ map, t, className, sectors = false, stroke = 22, outline = "var(--color-lc-chalk)", rivals = true, local = false }) => {
   const [cx, cy] = mapPoint(map, t.trackProgress);
-  const [sx, sy] = mapPoint(map, 0);
   const pad = 60;
   const lapS = (t.bestLapTimeMs ?? t.lastLapTimeMs ?? 95_000) / 1000;
   const me = t.race?.standings.find((s) => s.isPlayer);
@@ -340,8 +372,11 @@ export const MiniMap: React.FC<{
   // Sizes are drawn for the full map; the zoomed one scales them so they read the same on screen
   const k = local ? (2 * r) / fullW : 1;
   const sw = local ? Math.max(stroke * k, 13 * map.unitsPerM) : stroke;
-  const viewBox = local ? `${cx - r} ${cy - r} ${2 * r} ${2 * r}` : `${-pad} ${-pad} ${fullW} ${map.h + pad * 2}`;
+  // Neither viewBox moves with the car: the zoomed one is the window on the origin, and the circuit is slid under it
+  const viewBox = local ? localMapViewBox(r) : `${-pad} ${-pad} ${fullW} ${map.h + pad * 2}`;
   const rot = local ? -90 - (mapHeading(map, t.trackProgress) * 180) / Math.PI : 0;
+  // Where the car is drawn: the middle of the zoomed map, its place on the full one
+  const [px, py] = local ? [0, 0] : [cx, cy];
   const spots =
     rivals && t.race && me
       ? t.race.standings
@@ -357,51 +392,34 @@ export const MiniMap: React.FC<{
       {local ? (
         <defs>
           <clipPath id={clipId}>
-            <circle cx={cx} cy={cy} r={r * 0.98} />
+            <circle cx={0} cy={0} r={r * 0.98} />
           </clipPath>
         </defs>
       ) : null}
       <g clipPath={local ? `url(#${clipId})` : undefined}>
-        <g transform={local ? `rotate(${rot.toFixed(2)} ${cx} ${cy})` : undefined}>
-          <path d={map.path} fill="none" stroke="var(--color-lc-void)" strokeOpacity={0.6} strokeWidth={sw + 16 * k} strokeLinejoin="round" />
-          {sectors ? (
-            map.sectorPaths.map((d, i) => (
-              <path
-                key={i}
-                d={d}
-                fill="none"
-                stroke={SECTOR_COLORS[i]}
-                strokeOpacity={i + 1 === t.currentSector ? 1 : 0.45}
-                strokeWidth={sw}
-                strokeLinejoin="round"
-                strokeLinecap="round"
-              />
-            ))
-          ) : (
-            <path d={map.path} fill="none" stroke={outline} strokeOpacity={0.85} strokeWidth={sw} strokeLinejoin="round" />
-          )}
-          <rect x={sx - 6 * k} y={sy - 26 * k} width={12 * k} height={52 * k} fill="var(--color-lc-chalk)" />
+        <g transform={local ? localMapTransform(rot, cx, cy) : undefined}>
+          <MapOutline map={map} sectors={sectors} currentSector={t.currentSector} sw={sw} k={k} outline={outline} />
           {spots.map((e) => {
             const [x, y] = mapPoint(map, e.p);
             return <circle key={e.key} cx={x} cy={y} r={20 * k} fill={e.color} stroke="var(--color-lc-void)" strokeWidth={7 * k} />;
           })}
         </g>
       </g>
-      {local ? <circle cx={cx} cy={cy} r={r * 0.98} fill="none" stroke="var(--color-lc-chalk)" strokeOpacity={0.12} strokeWidth={4 * k} /> : null}
-      <circle cx={cx} cy={cy} r={46 * k} fill={HUD_VOLT} opacity={0.22} />
+      {local ? <circle cx={0} cy={0} r={r * 0.98} fill="none" stroke="var(--color-lc-chalk)" strokeOpacity={0.12} strokeWidth={4 * k} /> : null}
+      <circle cx={px} cy={py} r={46 * k} fill={HUD_VOLT} opacity={0.22} />
       {/* A chalk ring keeps the player's volt dot apart from sector 2's volt line */}
-      {local ? null : <circle cx={cx} cy={cy} r={36} fill="none" stroke="var(--color-lc-chalk)" strokeWidth={6} />}
+      {local ? null : <circle cx={px} cy={py} r={36} fill="none" stroke="var(--color-lc-chalk)" strokeWidth={6} />}
       {local ? (
         // Heading-up: the car is an arrow pointing up the screen
         <path
-          d={`M ${cx} ${cy - 34 * k} L ${cx + 22 * k} ${cy + 24 * k} L ${cx} ${cy + 12 * k} L ${cx - 22 * k} ${cy + 24 * k} Z`}
+          d={`M 0 ${-34 * k} L ${22 * k} ${24 * k} L 0 ${12 * k} L ${-22 * k} ${24 * k} Z`}
           fill={HUD_VOLT}
           stroke="var(--color-lc-void)"
           strokeWidth={6 * k}
           strokeLinejoin="round"
         />
       ) : (
-        <circle cx={cx} cy={cy} r={26} fill={HUD_VOLT} stroke="var(--color-lc-void)" strokeWidth={8} />
+        <circle cx={px} cy={py} r={26} fill={HUD_VOLT} stroke="var(--color-lc-void)" strokeWidth={8} />
       )}
     </svg>
   );

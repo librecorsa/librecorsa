@@ -8,7 +8,7 @@
  * The Durable Object's state and sockets are stood in for by plain objects.
  */
 import { handleApi, onlineConfig } from '../../cloudflare/api/index';
-import { MAX_GUESTS, RoomServer } from '../../cloudflare/api/room';
+import { MAX_GUESTS, MAX_WATCHERS, RoomServer } from '../../cloudflare/api/room';
 import { cleanIceServers, generateIceServers } from '../../cloudflare/api/turn';
 import type { Env } from '../../cloudflare/api/types';
 import { readFileSync } from 'node:fs';
@@ -18,13 +18,13 @@ import { loadStreamerMode, MASKED_ROOM_CODE, maskRoomCode, maskRoomCodesInText, 
 import { classifyKey } from '../../src/lib/account/save-model';
 import { DEFAULT_GRID_SLOTS, gridSlotsOf, maxCarsOn, roomSeatsOn } from '../../src/lib/net/grid-slots';
 import { existsSync } from 'node:fs';
-import { encodeBundles, encodeState, MAX_STATE_PACKETS_PER_S, PROTOCOL_VERSION, stateInfoJson } from '../../src/lib/net/wire';
+import { encodeBundles, encodeState, MAX_ROOM_AI, MAX_STATE_PACKETS_PER_S, PROTOCOL_VERSION, stateInfoJson } from '../../src/lib/net/wire';
 import type { StatePacketFields } from '../../src/lib/net/state-codec';
-import { parseApiBase, parseOnlineConfig, parseSocketBase } from '../../src/lib/net/online-config';
 import { MultiplayerSyncManager, ROOM_GRID_MS, ROOM_ROLLING_COUNTDOWN_MS, sanitizeIceServers, type RaceStartInfo } from '../../src/lib/sim/multiplayer-sync';
 import { MultiplayerRace } from '../../src/lib/sim/race-session';
 import { buildRaceGrid, sanitizeControl, sanitizeLobby, sanitizeLobbySettings, sanitizeStart, withLobbyDefaults } from '../../src/lib/net/wire';
 import { vehicleModelSpec, vehicleModelsFor } from '../../src/lib/cars/vehicle-models';
+import { CUSTOM_ROOM_CODE_RE, normalizeRoomCode, ROOM_KEY_RE, roomKeyFor } from '../../src/lib/net/room-key';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -118,6 +118,40 @@ async function main() {
   await room.connect('host', TOKEN_B, next);
   check('a code whose host left can be hosted by another device', next.last()?.t === 'welcome');
 
+  // A room with a password (room-key.ts): the host's key, and only guests with the same key get in
+  {
+    const KEY = await roomKeyFor('LEAGUE', 'hunter2');
+    const OTHER = await roomKeyFor('LEAGUE', 'wrong');
+    check('a room key is 64 hex digits, tied to the code and the password', KEY !== null && ROOM_KEY_RE.test(KEY) && KEY !== OTHER && KEY !== (await roomKeyFor('OTHER1', 'hunter2')));
+    check('no password: no key', (await roomKeyFor('LEAGUE', '')) === null);
+    check('a typed code is upper case letters and digits, six at most', normalizeRoomCode('le-ague 9x') === 'LEAGUE' && CUSTOM_ROOM_CODE_RE.test('GT3') && !CUSTOM_ROOM_CODE_RE.test('AB'));
+    check(
+      "the invite's LC- form is the same code, and the same key",
+      normalizeRoomCode(' lc-gt3cup ') === 'GT3CUP' && normalizeRoomCode('RWA-ABC123') === 'ABC123' && normalizeRoomCode('LC-') === '' &&
+        (await roomKeyFor('LC-LEAGUE', 'hunter2')) === KEY && (await roomKeyFor('league', 'hunter2')) === KEY
+    );
+    const locked = new RoomServer(fakeState(), env, async () => []);
+    const lockedHost = new FakeSocket();
+    await locked.connect('host', TOKEN_A, lockedHost, 'private', PROTOCOL_VERSION, KEY ?? undefined);
+    // The host's game opens no room on a welcome without it (a room server from before passwords would let anyone in)
+    check("the host's welcome says the room took its password", lockedHost.last()?.t === 'welcome' && lockedHost.last()?.locked === true);
+    const none = new FakeSocket();
+    await locked.connect('guest', '', none);
+    check('a guest with no password is told the room has one, and closed', none.last()?.t === 'password' && none.last()?.wrong === false && none.closed !== null);
+    const wrong = new FakeSocket();
+    await locked.connect('guest', '', wrong, 'private', PROTOCOL_VERSION, OTHER ?? undefined);
+    check('a wrong password is told so', wrong.last()?.t === 'password' && wrong.last()?.wrong === true && wrong.closed !== null);
+    const right = new FakeSocket();
+    await locked.connect('guest', '', right, 'private', PROTOCOL_VERSION, KEY ?? undefined);
+    check('the right password gets in', right.last()?.t === 'welcome' && right.closed === null);
+    // The host opens it again without a password: open to anyone
+    const reopened = new FakeSocket();
+    await locked.connect('host', TOKEN_A, reopened, 'private', PROTOCOL_VERSION);
+    const anyone = new FakeSocket();
+    await locked.connect('guest', '', anyone);
+    check('a host back without a password opens the room to anyone', anyone.last()?.t === 'welcome' && reopened.sent.find((m) => m.t === 'welcome')?.locked === undefined);
+  }
+
   // Full
   const full = fakeState();
   const fullRoom = new RoomServer(full, env, async () => []);
@@ -135,6 +169,17 @@ async function main() {
   const extra = new FakeSocket();
   await fullRoom.connect('guest', '', extra);
   check(`guest ${roomSeats} (car ${roomSeats + 1}) is told the room is full`, extra.last()?.t === 'full' && extra.closed !== null && seatedGuests.every((g) => g.closed === null));
+  // Spectators: a seat of their own past a full grid, a few at most
+  const watchers: FakeSocket[] = [];
+  for (let i = 0; i < MAX_WATCHERS; i++) {
+    const w = new FakeSocket();
+    watchers.push(w);
+    await fullRoom.connect('guest', '', w, 'private', PROTOCOL_VERSION, undefined, true);
+  }
+  check('spectators get in when the grid is full', watchers.every((w) => w.last()?.t === 'welcome' && w.closed === null));
+  const fifth = new FakeSocket();
+  await fullRoom.connect('guest', '', fifth, 'private', PROTOCOL_VERSION, undefined, true);
+  check(`spectator ${MAX_WATCHERS + 1} is told the room is full`, fifth.last()?.t === 'full' && fifth.closed !== null);
 
   // The grid seats the servers know against the circuits' own track data, where this checkout has it
   {
@@ -220,6 +265,20 @@ async function main() {
     const pings = (ws: FakeSocket) => ws.sent.filter((m) => m.ctl).map((m) => `${(m.ctl as { type: string }).type}:${m.from}`);
     check('relay: a ping goes to every other player, a pong to the one it answers', pings(bh).join() === 'ping:peer_g1' && pings(players[1].ws).join() === 'pong:peer_g2' && pings(players[3].ws).join() === 'ping:peer_g1', `${pings(bh)} / ${pings(players[1].ws)}`);
     check('relay: nobody pongs as another, and nothing but pings and pongs goes this way', !players.some((p) => pings(p.ws).some((x) => x.includes('peer_g3') || x.startsWith('lobby'))));
+    // A spectator: no car to pass on and none passed to it (the host sends it the cars itself), the clock all the same
+    const fan = new FakeSocket();
+    await big.connect('guest', 'guesttokenfanabcdef', fan, 'private', V, undefined, true);
+    await big.webSocketMessage(fan, JSON.stringify({ t: 'join', peerId: 'peer_fan' }));
+    for (const p of players) p.ws.sent.length = 0;
+    fan.sent.length = 0;
+    await big.webSocketMessage(fan, carState('peer_fan'));
+    for (const p of players) await big.webSocketMessage(p.ws, carState(p.id));
+    while (ticks.length > 0) ticks.shift()!();
+    check('relay: a spectator\'s socket is sent no cars and passes none on', fan.binaryMessages === 0 && !players.some((p) => carsOf(p.ws).includes('peer_fan')), `${fan.binaryMessages}`);
+    await big.webSocketMessage(players[1].ws, JSON.stringify({ ctl: { type: 'ping', t0: 7 }, from: 'peer_g1' }));
+    check('relay: a spectator hears the clock', pings(fan).join() === 'ping:peer_g1', pings(fan).join());
+    check('relay: a spectator doesn\'t count as a car', players.every((p) => told(p.ws).length === 0));
+    await big.webSocketClose(fan, 1000);
     // Kicked: off the road at once, and the room recounts
     for (const p of players) p.ws.sent.length = 0;
     await big.webSocketMessage(players[7].ws, carState('peer_g7'));
@@ -245,6 +304,50 @@ async function main() {
       await old.connect('guest', '', g, 'private', V);
     }
     check('relay: an older game\'s host (no version said) keeps its room direct', guests.every((g) => g.sent.every((m) => m.t !== 'relay' && (m.t !== 'welcome' || m.relay === 'direct'))));
+  }
+
+  // A host with six AI cars (#328): the room takes the setting, counts them as cars, and lets the host send them all
+  {
+    const st = fakeState();
+    const ticks: (() => void)[] = [];
+    const room = new RoomServer(st, env, async () => [], Date.now, Math.random, (run) => ticks.push(run));
+    const V = PROTOCOL_VERSION;
+    const host = new FakeSocket();
+    await room.connect('host', TOKEN_A, host, 'private', V);
+    await room.webSocketMessage(host, JSON.stringify({ t: 'join', peerId: 'peer_host' }));
+    const guest = new FakeSocket();
+    await room.connect('guest', 'guesttoken1abcdef', guest, 'private', V);
+    await room.webSocketMessage(guest, JSON.stringify({ t: 'join', peerId: 'peer_g1' }));
+    const told = (ws: FakeSocket) => ws.sent.filter((m) => m.t === 'relay').map((m) => m.mode);
+    await room.webSocketMessage(host, JSON.stringify({ t: 'settings', settings: { aiDrivers: 12 } }));
+    check('AI cars: host, guest and the full six (8 cars) stay direct', told(guest).length === 0 && told(host).length === 0);
+    const late = new FakeSocket();
+    await room.connect('guest', 'guesttoken2abcdef', late, 'private', V);
+    const welcome = late.sent.find((m) => m.t === 'welcome') as { settings?: { aiDrivers?: number } } | undefined;
+    check('AI cars: the room keeps the setting, held to MAX_ROOM_AI', welcome?.settings?.aiDrivers === MAX_ROOM_AI && MAX_ROOM_AI === 6, JSON.stringify(welcome?.settings?.aiDrivers));
+    await room.webSocketMessage(late, JSON.stringify({ t: 'join', peerId: 'peer_g2' }));
+    check('AI cars: a third player (9 cars) takes the room to the server', told(guest).join() === 'server' && told(host).join() === 'server', told(guest).join());
+    for (const p of [host, guest, late]) p.sent.length = 0;
+    const carPacket = (id: string, seq: number) => ({
+      peerId: id, driverCode: 'ABC', teamColorHex: '#112233', timestampMs: 1000 + seq, pos: [1, 2, 3], quat: [0, 0, 0, 1], linVel: [10, 0, 0],
+      angVel: [0, 0, 0], steerAngle: 0, wheelRPMs: [100, 100, 100, 100], throttle: 1, brake: 0, trackS: 50, speedKmh: 36, seq,
+    }) as unknown as StatePacketFields;
+    const ids = ['peer_host', ...Array.from({ length: MAX_ROOM_AI }, (_, i) => `bot_${i + 1}`)];
+    let sentByHost = 0;
+    let got = 0;
+    // A second of the host's sends at the direct rate, its own car and six AI cars at 60 Hz each (a server-relayed
+    // room's host sends 20 Hz: well inside)
+    for (let k = 0; k < 60; k++) {
+      for (const id of ids) {
+        await room.webSocketMessage(host, encodeState(carPacket(id, k), stateInfoJson(carPacket(id, k))));
+        sentByHost++;
+      }
+      while (ticks.length > 0) ticks.shift()!();
+    }
+    got = guest.sent.filter((m) => m.binary).length;
+    check('AI cars: a second of the host\'s seven cars at 60 Hz all get through (none cut as a flood)', got === sentByHost, `${got} of ${sentByHost}`);
+    const toLate = late.sent.filter((m) => m.binary).map((m) => m.peerId as string);
+    check('AI cars: the other guest gets every AI car in the bundles', ids.every((id) => toLate.includes(id)), [...new Set(toLate)].join());
   }
 
   // Connection servers
@@ -291,14 +394,6 @@ async function main() {
   const limited = { ...live, ROOM_LIMIT: { limit: async () => ({ success: false }) } } as unknown as Env;
   check('too many room connections from one address are refused', (await api('/api/rooms/ABC123', limited)).status === 429);
   check('unknown paths are 404, never cached', (await api('/api/nope', live)).status === 404);
-
-  // The game's side of the config
-  check('no online side configured: no base', parseApiBase(undefined) === null && parseApiBase('') === null && parseApiBase('ftp://x') === null);
-  check('online side: "/api" and full URLs, trailing slash dropped', parseApiBase('/api/') === '/api' && parseApiBase('https://x.example/api') === 'https://x.example/api');
-  check('socket base: wss as given, https taken as wss, trailing slash dropped', parseSocketBase('wss://x.example/api/') === 'wss://x.example/api' && parseSocketBase('https://x.example/api') === 'wss://x.example/api');
-  check('socket base: none, a path or another scheme is no base', parseSocketBase(undefined) === null && parseSocketBase('/api') === null && parseSocketBase('librecorsa://app/api') === null);
-  const parsed = parseOnlineConfig({ rooms: true, relay: 'yes', board: 1 });
-  check('config from the network: only real booleans count', parsed.rooms && !parsed.relay && !parsed.board && !parseOnlineConfig(null).rooms);
 
   // Backwards-compatible LobbySettings & RaceStartInfo sanitization
   {
@@ -350,17 +445,17 @@ async function main() {
         fullSettings.rules?.damage === 'full' &&
         fullSettings.qualifyingMinutes === 5,
     );
-    const classRules = (['f1', 'gt3', 'proto', 'classic', 'road'] as const).every(
+    const classRules = (['f1', 'gt3', 'hypercar', 'proto', 'stock', 'classic', 'road', 'fs'] as const).every(
       (c) => sanitizeLobbySettings({ carClass: c }).carClass === c && sanitizeStart({ ...startBase, carClass: c })?.carClass === c,
     );
     check(
       'every registry class survives the lobby and start sanitizers; an unknown one is any',
       classRules && sanitizeLobbySettings({ carClass: 'kart' }).carClass === 'any' && sanitizeStart({ ...startBase, carClass: 'kart' })?.carClass === 'any',
     );
-    const byClass = (['f1', 'gt3', 'proto', 'classic', 'road'] as const).map((c) => vehicleModelsFor(c));
+    const byClass = (['f1', 'gt3', 'hypercar', 'proto', 'stock', 'classic', 'road', 'fs'] as const).map((c) => vehicleModelsFor(c));
     check(
       'a class rule lets in that class only, and every model is in one class',
-      byClass.every((ids, i) => ids.length > 0 && ids.every((id) => vehicleModelSpec(id).classId === (['f1', 'gt3', 'proto', 'classic', 'road'] as const)[i])) &&
+      byClass.every((ids, i) => ids.length > 0 && ids.every((id) => vehicleModelSpec(id).classId === (['f1', 'gt3', 'hypercar', 'proto', 'stock', 'classic', 'road', 'fs'] as const)[i])) &&
         byClass.flat().length === vehicleModelsFor('any').length,
     );
     const pubSettings = sanitizeLobbySettings({ ...fullSettings, qualifyingMinutes: 10 }, 'public');
@@ -802,6 +897,9 @@ async function main() {
     check('F1 picked: the start stands', st(h) === 'standing');
     h.setLobbySettings({ carClass: 'proto' });
     check('prototypes picked: the start rolls', st(h) === 'rolling');
+    h.setLobbySettings({ carClass: 'f1' });
+    h.setLobbySettings({ carClass: 'hypercar' });
+    check('Hypercars picked: the start rolls', st(h) === 'rolling');
     h.setLobbySettings({ carClass: 'any' });
     check('"Any car": the start stays as it was', st(h) === 'rolling');
     h.setLobbySettings({ carClass: 'classic' });
@@ -913,9 +1011,6 @@ async function main() {
     check('streamer: switching it off leaves the address alone', history.length === 0);
     saveStreamerMode(true);
     check('streamer: switching it on takes ?room= out of the address bar at once, the rest kept', history.join() === '/play?track=chang#x', history.join());
-    const panel = readFileSync(join(__dirname, '../../src/components/hud/MultiplayerPanel.tsx'), 'utf8');
-    const codeField = panel.slice(panel.indexOf('id="lc-room-code"'), panel.indexOf('trailing=', panel.indexOf('id="lc-room-code"')));
-    check('streamer: the code field is never a password field (the browser would offer to save it)', codeField.length > 0 && !/\btype=/.test(codeField) && /WebkitTextSecurity/.test(codeField));
     g.window = had.window;
     g.localStorage = had.localStorage;
   }

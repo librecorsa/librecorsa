@@ -6,7 +6,7 @@ import { Button, ConfirmDialog, EmptyState, Toggle, Well, cx } from "@/component
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/icons/Icon";
 import { LauncherImports } from "@/components/menu/LauncherImports";
-import { launcherHas, launcherPresence, openLauncherFolder, putInImportFolder, readImports, type LauncherPresence } from "@/lib/mods/launcher-imports";
+import { launcherHas, launcherPresence, openLauncherFolder, putInImportFolder, readImports, type LauncherJob, type LauncherPresence } from "@/lib/mods/launcher-imports";
 import { DOCS_URL } from "@/lib/site";
 import { modDefinitions } from "@/lib/mods/mod-content";
 import { modsState, modsSwitchedOff, readPackages, type LoadedPackage } from "@/lib/mods/mod-loader";
@@ -101,6 +101,19 @@ export const ModsPanel: React.FC = () => {
       if (mounted.current) setLauncher(p);
     });
   }, []);
+  // A package in the launcher's mods folder can be tested there (a launcher with "test"): its cars driven and its
+  // circuits lapped by the mod tool, the result shown with the converter's below
+  const [testable, setTestable] = useState(false);
+  const [testReq, setTestReq] = useState<{ packageId: string; nonce: number } | null>(null);
+  const [launcherJob, setLauncherJob] = useState<LauncherJob | null>(null);
+  useEffect(() => {
+    if (launcher !== "session") return;
+    void readImports()
+      .then((s) => mounted.current && setTestable(launcherHas(s, "test") && s.converter.available))
+      .catch(() => {});
+  }, [launcher]);
+  const jobRunning = launcherJob?.state === "running";
+  const testPackage = (p: LoadedPackage) => setTestReq((r) => ({ packageId: p.id, nonce: (r?.nonce ?? 0) + 1 }));
   const openFolder = async () => {
     try {
       await openLauncherFolder("mods");
@@ -391,6 +404,19 @@ export const ModsPanel: React.FC = () => {
                 {p.manifest ? (
                   <Toggle checked={p.enabled} onChange={(on) => toggle(p, on)} aria-label={tx("use", { name: p.name })} />
                 ) : null}
+                {testable && p.source === "folder" && p.manifest ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={<Icon name="play" />}
+                    aria-label={tx("testNamed", { name: p.name })}
+                    loading={jobRunning && launcherJob?.type === "test" && launcherJob.package === p.id}
+                    disabled={jobRunning}
+                    onClick={() => testPackage(p)}
+                  >
+                    {tx("test")}
+                  </Button>
+                ) : null}
                 {p.source === "browser" ? (
                   <Button
                     size="sm"
@@ -422,11 +448,17 @@ export const ModsPanel: React.FC = () => {
           </Button>
         </div>
       ) : packages.some((p) => p.source === "folder") ? (
-        <p className="lc-hint m-0">{tx("folderNote")}</p>
+        <>
+          <p className="lc-hint m-0">{tx("folderNote")}</p>
+          {/* A clone's dev server has no launcher to run the tools: the command that tests a package there */}
+          <p className="lc-hint m-0">
+            {tx.rich("testCommand", { command: "npm run mod -- test public/mods/<id>", code: (chunks) => <code className="lc-mono text-[12px] text-lc-chalk">{chunks}</code> })}
+          </p>
+        </>
       ) : null}
 
       <ModCatalogue installed={packages} claim={claim} blocked={held} onInstalled={packageAdded} />
-      <LauncherImports onConverted={packageAdded} onRestart={restart} refreshSignal={importSignal} />
+      <LauncherImports onConverted={packageAdded} onRestart={restart} refreshSignal={importSignal} test={testReq} onJob={setLauncherJob} />
 
       <ConfirmDialog
         open={removing !== null}

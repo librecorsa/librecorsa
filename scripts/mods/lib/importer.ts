@@ -42,12 +42,15 @@ export const PACKAGE_USAGE = `${PACKAGE_ONLY_USAGE}
 export const LINE_OPTIONS = {
   "best-lines": { type: "boolean" },
   "no-line-opt": { type: "boolean" },
+  "no-ai-check": { type: "boolean" },
 } as const satisfies ParseArgsConfig["options"];
 
 /** Those options, as a circuit importer's `--help` lists them */
 export const LINE_USAGE = `  --best-lines             the full racing-line optimiser, as the game's own circuits get: the AI a second or two a lap
                            quicker, the import about three times as long (half an hour or more for a long circuit)
-  --no-line-opt            no racing-line optimiser: the AI drives the minimum-curvature line, clearly slower`;
+  --no-line-opt            no racing-line optimiser: the AI drives the minimum-curvature line, clearly slower
+  --no-ai-check            don't check the AI's drive plans with a flying lap per car (about a minute a layout): every
+                           car then drives its own careful way round`;
 
 /**
  * What a circuit builder (build_blender_track.py, port_ac_track.py) is given for the racing lines: by default a light

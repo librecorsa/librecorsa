@@ -2,7 +2,9 @@
  * The live mirrors' cadence (src/lib/render/mirror-clock.ts, #186): every second drawn frame at 60 fps and up (30 Hz at
  * 60, 60 at 120, 72 at 144, so fast screens keep what they had), every drawn frame under about 45 fps (the 30 fps cap
  * and a 30-40 fps machine on Low), never under about 22 Hz between, no flipping between the two cadences at a frame rate
- * on the edge with the browser's timestamp jitter, and a GC hitch at 60 fps not switching it.
+ * on the edge with the browser's timestamp jitter, and a GC hitch at 60 fps not switching it. Automatic quality's mirrors
+ * rung (`setHalfRate`): every second drawn frame at any frame rate, at once when it is taken, and the usual cadence
+ * again within a second when it comes back.
  *
  *   npx tsx scripts/verify/verify-mirror-clock.ts
  */
@@ -108,19 +110,25 @@ for (const fps of [42, 43, 44, 45, 47, 49, 50]) {
   check("60 -> 38 fps: switches to every frame within a second, once", c.rendersEveryFrame === false && slow.switches === 0 && Math.abs(slow.hz - 38) < 0.6, `38 fps: ${fmt(slow)}`);
   check("38 -> 60 fps: back to every second frame within a second, once", back.switches === 0 && Math.abs(back.hz - 30) < 0.6, `60 fps: ${fmt(back)}`);
 }
-// Low's old rule for reference: every fourth frame at 35 fps was under 9 Hz
-check("old Low cadence at 35 fps was under 10 Hz (the report's video: 7-10 Hz)", 35 / 4 < 10, `${(35 / 4).toFixed(1)} Hz`);
-// Auto-quality `mirrors` rung (setHalfRate(true)): stays at every second frame even below 42.5 fps, breaking the mirror CPU feedback loop
-{
+// Auto-quality `mirrors` rung (setHalfRate(true)): every second drawn frame at any frame rate, slow ones included,
+// breaking the mirror CPU feedback loop under 42.5 fps
+for (const fps of [24, 30, 35, 40, 45, 60, 120]) {
   const c = new MirrorClock();
   c.setHalfRate(true);
-  for (const fps of [24, 30, 35, 40]) {
-    const r = run(c, fps, 10);
-    check(`halfRate at ${fps} fps: stays every second frame (${(fps / 2).toFixed(0)} Hz)`, Math.abs(r.hz - fps / 2) < 0.6 && !c.rendersEveryFrame && r.switches === 0, fmt(r));
-  }
+  const r = run(c, fps, 12);
+  check(`halfRate at ${fps} fps: every second frame (${(fps / 2).toFixed(1)} Hz)`, Math.abs(r.hz - fps / 2) < 0.6 && !c.rendersEveryFrame && r.switches === 0, fmt(r));
+}
+// Taken mid-race at 35 fps: every second frame from the next frame; back off: every frame again within a second
+{
+  const c = new MirrorClock();
+  run(c, 35, 4);
+  const was = c.rendersEveryFrame;
+  c.setHalfRate(true);
+  const seq = Array.from({ length: 8 }, () => (c.tick(1000 / 35) ? 1 : 0)).join("");
+  check("halfRate taken at 35 fps: every second frame from the next frame", was && !c.rendersEveryFrame && /^(10){4}$|^(01){4}$/.test(seq), seq);
   c.setHalfRate(false);
-  const restored = run(c, 30, 6, 1, 1);
-  check("halfRate off: restores every-frame cadence at 30 fps", Math.abs(restored.hz - 30) < 0.6 && c.rendersEveryFrame, fmt(restored));
+  const back = run(c, 35, 4, 1, 1);
+  check("halfRate off at 35 fps: every drawn frame again within a second", c.rendersEveryFrame && Math.abs(back.hz - 35) < 0.6, fmt(back));
 }
 
 if (failed) {

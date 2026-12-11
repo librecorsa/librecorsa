@@ -29,6 +29,12 @@ import { FarModel, farModelKey, isLampLens, lampOf, lensLevel } from "./car-far-
  *
  * A rig mesh the pool draws keeps its visibility (LOD, hidden parts, a hidden car still read it) and drops out of every
  * camera by an empty layer mask; `release` gives it back its layers.
+ *
+ * A frame draws the scene several times over (the view and its see-through pass, the mirrors, a face of the
+ * reflection probe, each screen of three, each eye of a headset). The cars are read once a frame (`begin` and `add`);
+ * each render then fills the instances with the cars its own camera sees (`draw`), and one that comes out with the
+ * same cars at the same point of their far-level handover as the render before it keeps the buffers that one wrote,
+ * so the same ~660 instances are not packed and uploaded again for every pass.
  */
 
 /** How often a car is walked for meshes it added (a late model load) */
@@ -153,8 +159,9 @@ class Bucket {
   private readonly geometry: THREE.BufferGeometry;
   private data: THREE.InstancedInterleavedBuffer;
   private readonly stride: number;
-  private readonly min = new THREE.Vector3();
-  private readonly max = new THREE.Vector3();
+  /** How far its instances reach (begin empties it; a bucket made part-way through a fill starts empty too, not at the origin) */
+  private readonly min = new THREE.Vector3(Infinity, Infinity, Infinity);
+  private readonly max = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
   private readonly radius: number;
 
   constructor(
@@ -458,6 +465,22 @@ export class OpponentCarPool {
   private farStartPx = FAR_START_PX;
   private farFullPx = FAR_FULL_PX;
   private farFrame = 0;
+  /**
+   * How the buckets stand: bumped whenever one is made, replaced or dropped, so a render that found the buffers
+   * already right (`sameAsLast`) never keeps instances the buckets no longer hold
+   */
+  private structure = 0;
+  /** This render's cars, in the frame's order, and where each is between its parts and its far level */
+  private readonly passCars: CarParts[] = [];
+  private readonly passFade: number[] = [];
+  /** What the last render of this frame wrote: the same again needs no writing (begin forgets it) */
+  private readonly lastCars: CarParts[] = [];
+  private readonly lastFade: number[] = [];
+  private lastCount = -1;
+  private lastAll = false;
+  private lastStructure = -1;
+  /** Renders that wrote the instance buffers, and renders that kept the ones before them (checks, `?carFarLog`) */
+  readonly fills = { written: 0, kept: 0 };
 
   /**
    * When a car hands over to its far level: it starts below `startPx` (its length on the render target) and is wholly
@@ -563,6 +586,12 @@ export class OpponentCarPool {
   /** Starts a frame's cars (their world matrices current) */
   begin(): void {
     this.frameCars.length = 0;
+    // Every car has moved: the next render writes its buffers, and this frame's cars are let go of here
+    this.lastCount = -1;
+    this.lastCars.length = 0;
+    this.lastFade.length = 0;
+    this.passCars.length = 0;
+    this.passFade.length = 0;
     this.farFrame++;
     if (this.sheet) {
       this.sheet.tick();
@@ -672,6 +701,7 @@ export class OpponentCarPool {
           if (old) {
             old.dispose();
             this.farBuckets.delete(m);
+            this.structure++;
             this.farBucket(m, old.layers);
           }
           if (FAR_LOG) console.info(`[pool] far level ${m.id}: ${m.stats.srcTris} -> ${m.stats.tris} triangles, ${m.stats.verts} vertices, bake ${m.stats.bakeMs.toFixed(1)} ms`);
@@ -710,17 +740,23 @@ export class OpponentCarPool {
     if (!b) {
       b = new Bucket(this.group, model.geometry, material, "far", layers, false, true, 0);
       this.farBuckets.set(model, b);
+      this.structure++;
     }
     return b;
   }
 
   /**
    * Fills the instances for one render with this frame's cars that `camera` can see (beside it and nearer than its
-   * far plane): a car out of a mirror's or a reflection face's view adds no draw there. `all`: every car, seen or not
+   * far plane): a car out of a mirror's or a reflection face's view adds no draw there. `all`: every car, seen or not.
+   *
+   * A frame draws the scene several times (the view and its see-through pass, the mirrors, a reflection face, each
+   * screen of three, each eye), and the cars stand still through all of them: a render that comes out with the same
+   * cars at the same point of their handover as the render before it in this frame keeps the instances that one
+   * wrote, pushing nothing and marking nothing for upload (`sameAsLast`). What a render writes depends on its camera
+   * only through which cars it sees and how far onto their far level they are, so two that agree on those draw the
+   * same picture.
    */
   draw(camera: THREE.Camera, all = false, heightPx = 0): void {
-    for (const b of this.buckets.values()) b.begin();
-    for (const b of this.farBuckets.values()) b.begin();
     const persp = (camera as THREE.PerspectiveCamera).isPerspectiveCamera ? (camera as THREE.PerspectiveCamera) : null;
     _proj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.group.matrixWorld);
     _frustum.setFromProjectionMatrix(_proj, camera.coordinateSystem);
@@ -730,35 +766,80 @@ export class OpponentCarPool {
     // (a cube camera's fov is -90: three flips its faces)
     const pxPerM = persp && heightPx > 0 ? (heightPx / (2 * Math.tan(THREE.MathUtils.degToRad(Math.abs(persp.fov)) / 2))) * Math.abs(persp.zoom || 1) : 0;
     const span = Math.max(1, this.farStartPx - this.farFullPx);
+    const cars = this.passCars;
+    const fades = this.passFade;
+    let n = 0;
     for (const car of this.frameCars) {
       if (!all && !seen(car.center, car.radius, far)) continue;
       let fade = 0;
       // The warm-up draws every car's far level too (its placeholder until baked): its programs are built then
       if (all) fade = car.far && !car.far.failed ? 1 : 0;
-      else if (car.far && car.farRow >= 0 && car.far.ready) {
-        if (pxPerM > 0) {
-          const px = (car.far.size * pxPerM) / Math.max(0.1, car.center.distanceTo(_camPos));
-          fade = THREE.MathUtils.clamp((this.farStartPx - px) / span, 0, 1);
-        }
+      else if (car.far && car.farRow >= 0 && car.far.ready && pxPerM > 0) {
+        const px = (car.far.size * pxPerM) / Math.max(0.1, car.center.distanceTo(_camPos));
+        fade = THREE.MathUtils.clamp((this.farStartPx - px) / span, 0, 1);
       }
-      if (fade < 1 || all) for (let i = 0; i < car.count; i++) car.buckets[i].push(car.matrices, i * 16, car, car.owns[i], i * EXTRA);
-      if (fade > 0) this.farBucket(car.far!, car.layers).push(car.rootMatrix, 0, car, null, fade);
+      cars[n] = car;
+      fades[n] = fade;
+      n++;
     }
-    if (this.warm) this.drawWarm();
-    for (const b of this.buckets.values()) b.end();
-    for (const b of this.farBuckets.values()) b.end();
+    const kept = this.sameAsLast(n, all);
+    if (kept) this.fills.kept++;
+    else {
+      this.fills.written++;
+      for (const b of this.buckets.values()) b.begin();
+      for (const b of this.farBuckets.values()) b.begin();
+      for (let i = 0; i < n; i++) {
+        const car = cars[i];
+        const fade = fades[i];
+        if (fade < 1 || all) for (let k = 0; k < car.count; k++) car.buckets[k].push(car.matrices, k * 16, car, car.owns[k], k * EXTRA);
+        if (fade > 0) this.farBucket(car.far!, car.layers).push(car.rootMatrix, 0, car, null, fade);
+      }
+      if (this.warm) this.drawWarm();
+      for (const b of this.buckets.values()) b.end();
+      for (const b of this.farBuckets.values()) b.end();
+      this.remember(n, all);
+    }
     if (FAR_LOG) {
       let parts = 0;
       let farN = 0;
       for (const b of this.buckets.values()) parts += b.count ? 1 : 0;
       for (const b of this.farBuckets.values()) farN += b.count;
-      this.lastDraws.push({ h: heightPx, pxPerM: +pxPerM.toFixed(1), partDraws: parts, farCars: farN, cars: this.frameCars.length });
+      this.lastDraws.push({ h: heightPx, pxPerM: +pxPerM.toFixed(1), partDraws: parts, farCars: farN, cars: this.frameCars.length, kept });
       if (this.lastDraws.length > 24) this.lastDraws.shift();
     }
   }
 
+  /**
+   * Whether the buffers already hold what this render wants: the same cars in the same order, each at the same point
+   * of its handover, the same `all`, and the same buckets as the fill that wrote them. The warm-up's parked rigs are
+   * read from their own meshes every render, so a frame that holds them always writes
+   */
+  private sameAsLast(n: number, all: boolean): boolean {
+    if (this.warm || this.lastCount !== n || this.lastAll !== all || this.lastStructure !== this.structure) return false;
+    for (let i = 0; i < n; i++) if (this.lastCars[i] !== this.passCars[i] || this.lastFade[i] !== this.passFade[i]) return false;
+    return true;
+  }
+
+  /** Keeps what this fill wrote, for the renders of this frame that follow it */
+  private remember(n: number, all: boolean): void {
+    if (this.warm) {
+      this.lastCount = -1;
+      return;
+    }
+    for (let i = 0; i < n; i++) {
+      this.lastCars[i] = this.passCars[i];
+      this.lastFade[i] = this.passFade[i];
+    }
+    this.lastCars.length = n;
+    this.lastFade.length = n;
+    this.lastCount = n;
+    this.lastAll = all;
+    // Read after the fill: it may have made a far level's draw of its own
+    this.lastStructure = this.structure;
+  }
+
   /** `?carFarLog`: the last renders' sizes and what they drew (checks) */
-  readonly lastDraws: { h: number; pxPerM: number; partDraws: number; farCars: number; cars: number }[] = [];
+  readonly lastDraws: { h: number; pxPerM: number; partDraws: number; farCars: number; cars: number; kept: boolean }[] = [];
 
   /** The car at `root` draws its own meshes again (it came close, became a ghost, left the field) */
   release(root: THREE.Object3D): void {
@@ -779,6 +860,12 @@ export class OpponentCarPool {
     this.buckets.clear();
     for (const b of this.farBuckets.values()) b.dispose();
     this.farBuckets.clear();
+    this.structure++;
+    this.lastCount = -1;
+    this.lastCars.length = 0;
+    this.lastFade.length = 0;
+    this.passCars.length = 0;
+    this.passFade.length = 0;
     for (const m of this.farModels.values()) m.dispose();
     this.farModels.clear();
     for (const m of this.shared.values()) m.dispose();
@@ -787,8 +874,11 @@ export class OpponentCarPool {
     this.sheet = null;
   }
 
-  /** Live instanced draws and the instances in them (debugging, tests) */
-  stats(): { draws: number; instances: number } {
+  /**
+   * Live instanced draws and the instances in them, and how many renders have packed the buffers against how many
+   * found them already right (debugging, tests, the perf harness)
+   */
+  stats(): { draws: number; instances: number; written: number; kept: number } {
     let draws = 0;
     let instances = 0;
     for (const b of [...this.buckets.values(), ...this.farBuckets.values()]) {
@@ -797,7 +887,7 @@ export class OpponentCarPool {
         instances += b.mesh.count;
       }
     }
-    return { draws, instances };
+    return { draws, instances, written: this.fills.written, kept: this.fills.kept };
   }
 
   private restore(p: Part): void {
@@ -902,6 +992,7 @@ export class OpponentCarPool {
     if (!bucket) {
       bucket = new Bucket(this.group, mesh.geometry, Array.isArray(mesh.material) ? shared : shared[0], vary, p.mask, mesh.castShadow, mesh.receiveShadow, mesh.renderOrder);
       this.buckets.set(key, bucket);
+      this.structure++;
     }
     p.bucket = bucket;
     p.geometry = mesh.geometry;

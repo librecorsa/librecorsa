@@ -37,6 +37,8 @@ export interface BoardFilter {
   assists?: AssistPreset;
   realism?: SimRealism;
   surface?: "dry" | "wet";
+  /** Only laps driven with car damage on the whole lap: a lap that does not say (older laps, older games) is left out */
+  damage?: true;
 }
 
 /** One page of a board as fetched */
@@ -112,6 +114,7 @@ export function parseBoardEntry(
   if (filter.assists && conditions.assists !== filter.assists) return null;
   if (filter.realism && conditions.realism !== filter.realism) return null;
   if (filter.surface && conditions.surface !== filter.surface) return null;
+  if (filter.damage && conditions.damage !== true) return null;
 
   const entry: LeaderboardEntry = {
     name,
@@ -226,6 +229,9 @@ export async function fetchBoardPage(
   const base = onlineUrl("/laps");
   if (!base || !(await getOnlineConfig()).board) return null;
   const filter = opts.filter ?? {};
+  // Open boards default to Full realism so Casual and Standard keep their own leaderboards;
+  // event boards (challenges) already lock realism to the challenge's rules.
+  const effectiveFilter: BoardFilter = !opts.event && !filter.realism ? { ...filter, realism: "full" } : filter;
   // A mod circuit has no board (its laps never go up): empty, without asking
   if (trackId.startsWith("mod:")) return { entries: [], offset: 0, total: 0, me: null, near: null, physics: [] };
   const version = opts.version ?? currentBoardBase(trackId);
@@ -239,16 +245,17 @@ export async function fetchBoardPage(
   query.set("limit", String(limit));
   const offset = Math.max(0, Math.floor(opts.offset ?? 0));
   if (offset > 0) query.set("offset", String(offset));
-  if (filter.assists) query.set("assists", filter.assists);
-  if (filter.realism) query.set("realism", filter.realism);
-  if (filter.surface) query.set("surface", filter.surface);
+  if (effectiveFilter.assists) query.set("assists", effectiveFilter.assists);
+  if (effectiveFilter.realism) query.set("realism", effectiveFilter.realism);
+  if (effectiveFilter.surface) query.set("surface", effectiveFilter.surface);
+  if (effectiveFilter.damage) query.set("damage", "1");
   if (opts.event) query.set("event", opts.event);
   const name = opts.name?.trim().slice(0, MAX_NAME_LENGTH);
   if (name) query.set("name", name);
   if (name && opts.near) query.set("near", String(Math.min(5, Math.max(1, Math.floor(opts.near)))));
   const res = await requestJson(`${base}?${query.toString()}`, { method: "GET" }, !name);
   if (!res || res.status < 200 || res.status >= 300) return null;
-  return parseBoardPage(res.body, trackId, car, physics, filter, limit, version);
+  return parseBoardPage(res.body, trackId, car, physics, effectiveFilter, limit, version);
 }
 
 /** A circuit's laps and drivers */
@@ -261,15 +268,22 @@ export interface CircuitTotals {
 
 /**
  * A circuit's totals, for one car (on `physics`) or every car (on the board of base revision `version`, the one laps go
- * on now by default); null without an online board or when unreadable
+ * on now by default), on the given `realism` leaderboard (`"full"` by default); null without an online board or when unreadable
  */
-export async function fetchCircuitTotals(trackId: string, car: BoardCar, physics?: number, version: number = currentBoardBase(trackId)): Promise<CircuitTotals | null> {
+export async function fetchCircuitTotals(
+  trackId: string,
+  car: BoardCar,
+  physics?: number,
+  version: number = currentBoardBase(trackId),
+  realism: SimRealism = "full",
+): Promise<CircuitTotals | null> {
   const base = onlineUrl("/stats/circuit");
   if (!base || !(await getOnlineConfig()).board) return null;
   if (trackId.startsWith("mod:")) return { laps: 0, drivers: 0 };
   const query = new URLSearchParams({ track: trackId, vehicle: car });
   if (car !== ALL_CARS && physics !== undefined) query.set("physics", String(physics));
   else if (car === ALL_CARS && version !== currentBoardBase(trackId)) query.set("version", String(version));
+  if (realism !== "full") query.set("realism", realism);
   const res = await requestJson(`${base}?${query.toString()}`, { method: "GET" }, true);
   if (!res || res.status !== 200 || !isRecord(res.body) || res.body.ok !== true) return null;
   const laps = count(res.body.laps);
@@ -624,26 +638,27 @@ export function pinOwnRow<R extends { rank: number; mine?: boolean; gapBefore?: 
 /** Browser storage key for the player's saved online leaderboard filter toggles */
 export const BOARD_FILTER_PREFS_KEY = "librecorsa.boardFilters";
 
-/** Saved toggle state for OnlineBoard filters (unfiltered by default) */
+/** Saved toggle state for OnlineBoard filters (unfiltered by default; realism is a top-level board switcher) */
 export interface BoardFilterPrefs {
   noAssists: boolean;
-  fullRealism: boolean;
   wetOnly: boolean;
+  /** Only laps driven with car damage on */
+  damageOnly: boolean;
 }
 
 export const DEFAULT_BOARD_FILTER_PREFS: Readonly<BoardFilterPrefs> = {
   noAssists: false,
-  fullRealism: false,
   wetOnly: false,
+  damageOnly: false,
 };
 
-/** Validates a raw stored filter object; malformed or missing fields fall back to off */
+/** Validates a raw stored filter object; malformed, missing, or legacy fields fall back cleanly */
 export function parseBoardFilterPrefs(raw: unknown): BoardFilterPrefs {
   if (!isRecord(raw)) return { ...DEFAULT_BOARD_FILTER_PREFS };
   return {
     noAssists: raw.noAssists === true,
-    fullRealism: raw.fullRealism === true,
     wetOnly: raw.wetOnly === true,
+    damageOnly: raw.damageOnly === true,
   };
 }
 
@@ -663,15 +678,15 @@ export function loadBoardFilterPrefs(): BoardFilterPrefs {
 export function saveBoardFilterPrefs(prefs: BoardFilterPrefs): void {
   try {
     if (typeof window === "undefined" || !window.localStorage) return;
-    if (!prefs.noAssists && !prefs.fullRealism && !prefs.wetOnly) {
+    if (!prefs.noAssists && !prefs.wetOnly && !prefs.damageOnly) {
       window.localStorage.removeItem(BOARD_FILTER_PREFS_KEY);
     } else {
       window.localStorage.setItem(
         BOARD_FILTER_PREFS_KEY,
         JSON.stringify({
           noAssists: prefs.noAssists,
-          fullRealism: prefs.fullRealism,
           wetOnly: prefs.wetOnly,
+          damageOnly: prefs.damageOnly,
         }),
       );
     }

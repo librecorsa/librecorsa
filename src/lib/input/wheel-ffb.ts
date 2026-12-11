@@ -20,7 +20,8 @@
  * worker that cannot open it leaves the socket with the page, which then sends what the worker works out.
  */
 import type { CarTelemetry } from "@/types/f1";
-import type { FfbCommand, SimEvent, WorkerFfbMeter } from "@/lib/sim/runtime/sim-protocol";
+import type { FfbCommand, FfbHidOptions, InlineFfbFrame, SimEvent, WorkerFfbMeter } from "@/lib/sim/runtime/sim-protocol";
+import type { SharedSimMemory } from "@/lib/sim/runtime/sim-shared";
 import {
   CAR_WHEEL_LOCK_DEG,
   carWheelLockDeg,
@@ -46,7 +47,7 @@ import {
   unapplyFfbCurve,
   unapplyFfbKnee,
 } from "./ffb-shaper";
-import { WebHidFfb } from "./webhid-ffb";
+import { WebHidFfb, type HidDeviceLike, type WebHidFfbStatus } from "./webhid-ffb";
 
 export { FFB_BRIDGE_PORT };
 const RECONNECT_MS = 5000;
@@ -159,6 +160,8 @@ export interface FfbWorkerLink {
   post(command: FfbCommand): void;
   /** Calls `listener` with every event from the worker; returns the unsubscribe */
   listen(listener: (event: SimEvent) => void): () => void;
+  /** Zero-copy shared memory when SAB hot path is active (for reading `ffbMeter` without cloning) */
+  readonly sharedMemory?: SharedSimMemory | null;
 }
 
 /** `WebSocket.OPEN`, readable where there is no WebSocket */
@@ -240,6 +243,15 @@ export class WheelFfbClient {
   private unlistenWorker: (() => void) | null = null;
   private owner: "page" | "worker" = "page";
   private workerBlocked = false;
+  /** Worker-side WebHID ownership: mirrors bridge handover, falling back cleanly to the page on `hidFallback` */
+  private hidLinked: WebHidFfb | null = null;
+  private hidOwner: "page" | "worker" = "page";
+  private hidWorkerBlocked = false;
+  private hidWorkerDevice: string | null = null;
+  private hidWorkerStatusCache: WebHidFfbStatus | null = null;
+  private hidHandingOver = false;
+  private lastRotationDeg: number | undefined = undefined;
+  private lastWantedConditions = { friction: false, inertia: false };
   /** What the worker was last told to work the force out with (`config`), as a key */
   private workerConfigKey = "";
   private workerConfigOf: WheelSettings | null = null;
@@ -250,6 +262,41 @@ export class WheelFfbClient {
   status: FfbStatus = { connection: "off", device: null, error: null };
   /** Force sent this frame (+ = right; |v| > 1 is clipped by the bridge) */
   force = 0;
+
+  /** True ONLY when WebHID FFB is actively playing on the page rather than handed off to the worker */
+  get hidOnPage(): boolean {
+    return this.hidFfbOn && this.hidSink !== null && this.hidOwner === "page";
+  }
+
+  /** Cached UI status reported via `webHidFfb.getStatus()` while the worker owns the WebHID device */
+  hidWorkerStatus(): WebHidFfbStatus | null {
+    return this.hidOwner === "worker" ? this.hidWorkerStatusCache : null;
+  }
+
+  /** Called by `linkHidSink` whenever the page-side `WebHidFfb` driver's status changes */
+  onHidLinkedState(hid: WebHidFfb): void {
+    this.hidLinked = hid;
+    if (this.hidOwner === "worker") {
+      // During handover we called `hid.dispose()` on the page: keep page sink clear while the worker drives WebHID.
+      if (this.hidHandingOver) return;
+      // If the user explicitly paired a new wheel on the page while the worker owns WebHID, hand the new one over.
+      if (hid.status.state === "ready" && this.worker && !this.hidWorkerBlocked && this.hidFfbOn) {
+        void this.handOverHid(hid);
+      }
+      return;
+    }
+    const ready = hid.status.state === "ready";
+    this.hidDriver = ready ? hid : null;
+    this.hidSink = ready ? (f) => hid.setForce(-f) : null;
+    if (ready && this.worker && !this.hidWorkerBlocked && this.hidFfbOn) {
+      void this.handOverHid(hid);
+    }
+  }
+
+  /** Clears the `linkHidSink` reference when unlinked */
+  onHidUnlinked(hid: WebHidFfb): void {
+    if (this.hidLinked === hid) this.hidLinked = null;
+  }
 
   /**
    * Every frame, menus included: keeps the bridge connection while FFB is on and sends the force (zero outside the
@@ -266,7 +313,15 @@ export class WheelFfbClient {
     workerDrove = false
   ): void {
     this.hidFfbOn = wheelSettings.hidFfb;
-    const useHid = this.usesHid();
+    this.lastRotationDeg = wheelSettings.rotationDeg;
+    this.lastWantedConditions = { friction: wheelSettings.ffbFriction > 0, inertia: wheelSettings.ffbInertia > 0 };
+    if ((!wheelSettings.hidFfb || !wheelSettings.ffbEnabled) && this.hidOwner === "worker") {
+      this.worker?.post({ type: "ffb", op: "hidDisconnect" });
+      this.releaseHidFromWorker(false);
+    }
+    const useHidOnPage = this.usesHid();
+    const useHidInWorker = this.hidFfbOn && this.hidOwner === "worker";
+    const useHid = useHidOnPage || useHidInWorker;
     this.bridgeDrives = !useHid && wheelSettings.ffbEnabled;
     // The bridge also carries telemetry out; with WebHID force feedback it is only needed for that
     this.keepConnection((wheelSettings.ffbEnabled && !useHid) || wheelSettings.telemetryOut, nowMs);
@@ -278,9 +333,9 @@ export class WheelFfbClient {
     }
     const dtS = this.lastUpdateMs > 0 ? Math.min(0.1, Math.max(0, (nowMs - this.lastUpdateMs) / 1000)) : 0;
     this.lastUpdateMs = nowMs;
-    const activeHid = this.hidDriver;
-    const hwDamper = useHid && activeHid !== null && activeHid.hasHardwareDamper();
-    const hwLeds = useHid && activeHid !== null && activeHid.hasRevLeds();
+    const activeHid = useHidOnPage ? this.hidDriver : null;
+    const hwDamper = useHidOnPage && activeHid !== null && activeHid.hasHardwareDamper();
+    const hwLeds = useHidOnPage && activeHid !== null && activeHid.hasRevLeds();
     let force = 0;
     let kerb = 0;
     let kerbHz = KERB_BUZZ_HZ;
@@ -293,8 +348,8 @@ export class WheelFfbClient {
     let subframes: number[] | undefined;
     /** The physics' part of the force this frame (`FfbShaped.shaped`), for the meter's clipping: 0 with none */
     let shapedNow = 0;
-    // The worker worked this frame's force out and sent it to the bridge: the meter shows the latest it reported
-    const workerShaped = workerDrove && this.worker !== null && this.bridgeDrives;
+    // The worker worked this frame's force out and sent it (bridge or worker-side WebHID): the meter shows the latest it reported
+    const workerShaped = workerDrove && this.worker !== null && (this.bridgeDrives || useHidInWorker);
     if (workerShaped) {
       this.resetDriving();
       const m = this.workerMeter;
@@ -322,7 +377,7 @@ export class WheelFfbClient {
         vehicle,
       });
       if (hwDamper) activeHid.setDamper(wheel.ffbDamping * (0.4 + 0.6 * out.gyroFactor));
-      if (useHid && activeHid !== null) {
+      if (useHidOnPage && activeHid !== null) {
         if (activeHid.hasHardwareCondition("friction")) activeHid.setCondition("friction", wheel.ffbFriction);
         if (activeHid.hasHardwareCondition("inertia")) activeHid.setCondition("inertia", wheel.ffbInertia);
       }
@@ -336,7 +391,7 @@ export class WheelFfbClient {
       ({ force, kerb, kerbHz, abs, rough, slide, shift, downforceMult, collisionGuard, subframes } = out);
     } else {
       if (hwDamper) activeHid.setDamper(0);
-      if (useHid && activeHid !== null) {
+      if (useHidOnPage && activeHid !== null) {
         if (activeHid.hasHardwareCondition("friction")) activeHid.setCondition("friction", 0);
         if (activeHid.hasHardwareCondition("inertia")) activeHid.setCondition("inertia", 0);
       }
@@ -354,7 +409,11 @@ export class WheelFfbClient {
       downforceMult,
       collisionGuard,
     };
-    if (useHid) {
+    if (useHidInWorker) {
+      this.hidStopPlayer();
+      return;
+    }
+    if (useHidOnPage) {
       if (this.hidTest) return;
       this.hidPlay(subframes, force, driving && wheel.ffbEnabled, kerb, kerbHz, abs, rough, slide, shift);
       return;
@@ -367,23 +426,38 @@ export class WheelFfbClient {
   }
 
   /**
-   * Before a driving frame's step, with the simulation worker attached: what the worker works this frame's force out
-   * with (the settings when they changed, the rim as read now, the time since the last frame as `update` counts it).
-   * `driving` as for `update`. The worker uses it only when it steps the car in lockstep; sent every frame regardless
+   * Computes this frame's worker FFB payload and posts any changed `config` message without posting a separate
+   * `ffb.frame` message, so the caller can coalesce `InlineFfbFrame` directly onto `inputs` (1 message per frame).
    */
-  beforeStep(wheelSettings: WheelSettings, pads: readonly PadLike[], nowMs: number, driving: boolean, vehicle?: string): void {
+  prepareStep(
+    wheelSettings: WheelSettings,
+    pads: readonly PadLike[],
+    nowMs: number,
+    driving: boolean,
+    vehicle?: string
+  ): InlineFfbFrame | null {
     const link = this.worker;
-    if (!link) return;
-    const drive = wheelSettings.ffbEnabled && !(wheelSettings.hidFfb && this.hidSink !== null);
+    if (!link) return null;
+    const drive = wheelSettings.ffbEnabled && !(wheelSettings.hidFfb && this.hidSink !== null && this.hidOwner === "page");
     const carLockDeg = carWheelLockDeg(vehicle, wheelSettings.steerLockPerCar);
-    if (wheelSettings !== this.workerConfigOf || !this.workerConfigKey.startsWith(`${drive}|${vehicle}|${carLockDeg}|`)) {
+    const hidOpts: FfbHidOptions | undefined =
+      this.hidOwner === "worker"
+        ? {
+            rotationDeg: wheelSettings.rotationDeg,
+            ffbFriction: wheelSettings.ffbFriction,
+            ffbInertia: wheelSettings.ffbInertia,
+            revLeds: wheelSettings.revLeds,
+          }
+        : undefined;
+    const prefix = `${drive}|${vehicle}|${carLockDeg}|${this.hidOwner}|`;
+    if (wheelSettings !== this.workerConfigOf || !this.workerConfigKey.startsWith(prefix)) {
       this.workerConfigOf = wheelSettings;
       const wheel = { ...wheelSettings, ...ffbStrengthFor(wheelSettings, vehicle) };
       const settings = Object.fromEntries(FFB_SHAPE_KEYS.map((k) => [k, wheel[k]])) as FfbShapeSettings;
-      const key = `${drive}|${vehicle}|${carLockDeg}|${JSON.stringify(settings)}`;
+      const key = `${prefix}${JSON.stringify(settings)}|${hidOpts ? JSON.stringify(hidOpts) : ""}`;
       if (key !== this.workerConfigKey) {
         this.workerConfigKey = key;
-        link.post({ type: "ffb", op: "config", settings, vehicle, carLockDeg, drive });
+        link.post({ type: "ffb", op: "config", settings, vehicle, carLockDeg, drive, ...(hidOpts ? { hidOpts } : {}) });
       }
     }
     const steerPad = wheelSettings.steer ? findPad(pads, wheelSettings.steer.padId) : undefined;
@@ -392,12 +466,22 @@ export class WheelFfbClient {
         ? wheelRimAngleDeg(steerPad.axes[wheelSettings.steer.axis] ?? wheelSettings.steer.center, wheelSettings.steer, wheelSettings.rotationDeg)
         : null;
     const dtS = this.lastUpdateMs > 0 ? Math.min(0.1, Math.max(0, (nowMs - this.lastUpdateMs) / 1000)) : 0;
-    link.post({ type: "ffb", op: "frame", active: driving, rimDeg, dtS });
+    return { active: driving, rimDeg, dtS };
   }
 
   /**
-   * The session's simulation worker (null: none, or it is gone). While one is attached, the bridge connection the page
-   * makes is handed to it once open
+   * Before a driving frame's step, with the simulation worker attached: what the worker works this frame's force out
+   * with (the settings when they changed, the rim as read now, the time since the last frame as `update` counts it).
+   * `driving` as for `update`. The worker uses it only when it steps the car in lockstep; sent every frame regardless
+   */
+  beforeStep(wheelSettings: WheelSettings, pads: readonly PadLike[], nowMs: number, driving: boolean, vehicle?: string): void {
+    const f = this.prepareStep(wheelSettings, pads, nowMs, driving, vehicle);
+    if (f && this.worker) this.worker.post({ type: "ffb", op: "frame", ...f });
+  }
+
+  /**
+   * The session's simulation worker (null: none, or it is gone). While one is attached, the bridge connection and
+   * paired WebHID wheel the page opens are handed to it once ready.
    */
   attachWorker(link: FfbWorkerLink | null): void {
     if (this.worker === link) return;
@@ -407,8 +491,13 @@ export class WheelFfbClient {
       this.worker?.post({ type: "ffb", op: "connect", on: false });
       this.releaseFromWorker(false);
     }
+    if (this.hidOwner === "worker") {
+      this.worker?.post({ type: "ffb", op: "hidDisconnect" });
+      this.releaseHidFromWorker(true);
+    }
     this.worker = link;
     this.workerBlocked = false;
+    this.hidWorkerBlocked = false;
     this.workerConfigKey = "";
     this.workerConfigOf = null;
     this.workerMeter = null;
@@ -417,19 +506,41 @@ export class WheelFfbClient {
     // Already connected from the page: the worker takes it now
     const ws = this.ws;
     if (ws && ws.readyState === SOCKET_OPEN) this.handOver(ws);
+    if (this.hidLinked && this.hidLinked.status.state === "ready" && this.hidFfbOn) {
+      void this.handOverHid(this.hidLinked);
+    }
   }
 
   private onWorkerEvent(event: SimEvent): void {
     if (event.type === "state") {
       if (event.ffbMeter) this.workerMeter = event.ffbMeter;
+    } else if (event.type === "sabState") {
+      if (event.hasMeter && this.worker?.sharedMemory) {
+        const m = this.worker.sharedMemory.readFfbMeter();
+        if (m) this.workerMeter = m;
+      }
     } else if (event.type === "error") {
-      // The worker failed: the page keeps the bridge from here on (the session's car is the page's again)
+      // The worker failed: the page keeps the bridge and WebHID from here on (the session's car is the page's again)
       this.workerBlocked = true;
+      this.hidWorkerBlocked = true;
       if (this.owner === "worker") this.releaseFromWorker(true);
+      if (this.hidOwner === "worker") this.releaseHidFromWorker(true);
     } else if (event.type === "ffb") {
       if ("out" in event) {
         // The worker's force, while the page's socket is the open one
         if (this.owner === "page") this.pageSend(event.out);
+        return;
+      }
+      if ("hidFallback" in event) {
+        this.hidWorkerBlocked = true;
+        this.releaseHidFromWorker(true);
+        return;
+      }
+      if ("hidReady" in event) {
+        if (event.hidReady && this.hidOwner === "worker") {
+          this.hidWorkerDevice = event.device ?? this.hidWorkerDevice;
+          this.hidWorkerStatusCache = { state: "ready", device: this.hidWorkerDevice, message: null };
+        }
         return;
       }
       if (this.owner !== "worker") return;
@@ -447,6 +558,52 @@ export class WheelFfbClient {
         if (!event.opened) this.workerBlocked = true;
         this.releaseFromWorker(!event.opened);
       }
+    }
+  }
+
+  /** Hands the page's already-paired WebHID device to the worker: closes page handle first, then asks worker to open */
+  private async handOverHid(hid: WebHidFfb): Promise<void> {
+    if (!this.worker || this.hidWorkerBlocked || this.hidHandingOver) return;
+    const rawDev = (hid as unknown as { device?: HidDeviceLike | null }).device ?? null;
+    const vendorId = rawDev?.vendorId ?? hid.lastVendorId() ?? undefined;
+    const productId = rawDev?.productId ?? undefined;
+    const productName = rawDev?.productName ?? hid.status.device ?? null;
+    const deviceLabel = hid.status.device ?? productName;
+    this.hidHandingOver = true;
+    this.hidOwner = "worker";
+    this.hidWorkerDevice = deviceLabel;
+    this.hidWorkerStatusCache = { state: "ready", device: deviceLabel, message: null };
+    this.hidStopPlayer();
+    this.cancelHidTest();
+    this.hidDriver = null;
+    this.hidSink = null;
+    try {
+      await hid.dispose();
+    } finally {
+      this.hidHandingOver = false;
+    }
+    if (!this.worker || this.hidOwner !== "worker") return;
+    this.workerConfigKey = "";
+    this.worker.post({
+      type: "ffb",
+      op: "hidConnect",
+      vendorId,
+      productId,
+      productName,
+      ...(this.lastRotationDeg !== undefined ? { rotationDeg: this.lastRotationDeg } : {}),
+      wantedConditions: { ...this.lastWantedConditions },
+    });
+  }
+
+  /** Releases worker WebHID ownership and optionally reopens the granted device on the page */
+  private releaseHidFromWorker(reopenOnPage: boolean): void {
+    if (this.hidOwner !== "worker") return;
+    this.hidOwner = "page";
+    this.hidWorkerDevice = null;
+    this.hidWorkerStatusCache = null;
+    this.workerConfigKey = "";
+    if (reopenOnPage && this.hidLinked && this.hidFfbOn) {
+      void this.hidLinked.reconnect();
     }
   }
 
@@ -630,6 +787,10 @@ export class WheelFfbClient {
    * Through the WebHID wheel while it is the force output, otherwise the bridge's; false when neither is connected.
    */
   test(invert: boolean): boolean {
+    if (this.hidFfbOn && this.hidOwner === "worker" && this.worker) {
+      this.worker.post({ type: "ffb", op: "hidTest", invert });
+      return true;
+    }
     const sink = this.usesHid() ? this.hidSink : null;
     if (!sink) return this.send({ t: "test", inv: invert });
     this.cancelHidTest();
@@ -649,9 +810,9 @@ export class WheelFfbClient {
     return true;
   }
 
-  /** The route update() and test() share: the WebHID wheel while WebHID FFB is on and its driver is ready */
+  /** The route update() and test() share: the page-side WebHID wheel while WebHID FFB is on and its driver is ready */
   private usesHid(): boolean {
-    return this.hidFfbOn && this.hidSink !== null;
+    return this.hidFfbOn && this.hidSink !== null && this.hidOwner === "page";
   }
 
   private cancelHidTest(): void {
@@ -785,11 +946,16 @@ linkHidSink(wheelFfb, webHidFfb);
  * + = right, a PID magnitude along +X is + = left (the direction a force comes from), so the sign flips here.
  */
 export function linkHidSink(client: WheelFfbClient, hid: WebHidFfb): () => void {
+  const rawGetStatus = hid.getStatus;
+  hid.getStatus = () => client.hidWorkerStatus() ?? rawGetStatus();
   const sync = () => {
-    const ready = hid.status.state === "ready";
-    client.hidDriver = ready ? hid : null;
-    client.hidSink = ready ? (f) => hid.setForce(-f) : null;
+    client.onHidLinkedState(hid);
   };
   sync();
-  return hid.subscribe(sync);
+  const unsub = hid.subscribe(sync);
+  return () => {
+    unsub();
+    hid.getStatus = rawGetStatus;
+    client.onHidUnlinked(hid);
+  };
 }

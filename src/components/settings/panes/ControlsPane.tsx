@@ -23,6 +23,7 @@ import {
   touchLayout,
   touchLift,
   touchMode,
+  touchOpacity,
   touchPreset,
   touchSize,
   touchSteerSensitivity,
@@ -73,7 +74,7 @@ export function TouchTab() {
   const env = useSettingsEnv();
   const tx = useTranslations("settings.controls");
   const { touch } = env.settings;
-  // The meter and Recentre only where tilt can steer: a touch screen, with Tilt to steer on
+  // The meter and Recentre only where tilt can steer: a touch screen, with Tilt to steer (or the controller's phone tilt) on
   const [touchScreen] = useState(isTouchDevice);
   // The live editor frames the touch controls only where they are up on this device
   const shown = touch.mode === "on" || (touch.mode === "auto" && touchScreen);
@@ -93,11 +94,11 @@ export function TouchTab() {
           reset: () => env.update((s) => ({ ...s, touch: { ...s.touch, tiltZeroDeg: null } })),
         }}
       >
-        {touchScreen && touch.tiltSteer ? <TiltCalibration /> : null}
+        {touchScreen && (touch.tiltSteer || env.settings.padTuning.phoneTilt) ? <TiltCalibration /> : null}
       </SettingsCard>
       <SettingsCard
         title={tx("touchPlacement.title")}
-        rows={[touchSize, touchInset, touchLift]}
+        rows={[touchSize, touchInset, touchLift, touchOpacity]}
         extraReset={{
           changed: touchPartsMoved(touch.parts),
           reset: () => env.update((s) => ({ ...s, touch: { ...s.touch, parts: {} } })),

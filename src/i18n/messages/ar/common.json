@@ -108,10 +108,13 @@
   },
   "carClass": {
     "openWheel": "عجلات مكشوفة",
-    "gt3": "GT3",
+    "gt3": "GT",
+    "hypercar": "هايبركار",
     "proto": "نماذج أولية",
+    "stock": "ستوك كار",
     "classic": "كلاسيكية",
-    "road": "طرقية"
+    "road": "طرقية",
+    "formulaStudent": "فورمولا ستيودنت"
   },
   "session": {
     "practice": "تدريب",

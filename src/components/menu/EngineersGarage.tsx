@@ -50,7 +50,14 @@ import { FACTORY_LIVERY_NOTE, carById, carClass, carTakesLivery, type CarId } fr
 import { carTyreCompounds, vehicleModelSpec } from "@/lib/cars/vehicle-models";
 
 /** Short tab names (message keys) for the pages whose full name would push the strip onto a second row, by page id */
-const TAB_NAME = { aero: "tabAero", geometry: "tabGeometry", mechanical: "tabMechanical" } as const;
+const TAB_NAME = {
+  aero: "tabAero",
+  geometry: "tabGeometry",
+  mechanical: "tabMechanical",
+  chassis: "tabChassis",
+  drivetrain: "tabDrivetrain",
+  brakesAero: "tabBrakesAero",
+} as const;
 
 /** The `phone:` variant's query: phones either way up */
 const PHONE_QUERY = "(max-width: 40rem), (max-height: 32rem)";
@@ -83,6 +90,7 @@ const DIAL_NAMES = {
   absLevel: "dialAbs",
   brakeBiasPct: "dialBias",
   diffEntry: "dialDiffEntry",
+  diffMid: "dialDiffMid",
   diffExit: "dialDiffExit",
   engineMap: "dialEngineMap",
 } as const;
@@ -171,7 +179,10 @@ export const EngineersGarage: React.FC<
   }
 > = (p) => {
   const tx = useTranslations("menu.garage");
-  const sheet = useMemo(() => setupSheet(p.vehicleModel, TYRE_SETUP_LIMITS[p.vehicleModel], p.defaultTyreSetup), [p.vehicleModel, p.defaultTyreSetup]);
+  const sheet = useMemo(
+    () => setupSheet(p.vehicleModel, TYRE_SETUP_LIMITS[p.vehicleModel], p.defaultTyreSetup, p.assistPreset),
+    [p.vehicleModel, p.defaultTyreSetup, p.assistPreset],
+  );
   const [tabId, setTab] = useState(sheet[0].id);
   const group: SetupGroup = sheet.find((g) => g.id === tabId) ?? sheet[0];
   const chassis = p.chassisSetup ?? DEFAULT_CHASSIS_SETUP;
@@ -363,6 +374,7 @@ export const EngineersGarage: React.FC<
       p.aeroPreset,
       currentTuner,
       chassis.fuelDeltaKg,
+      p.assistPreset,
     );
     const rawLabel = (shared.name || `Imported (${carBoardTag(shared.vehicle).label})`).slice(0, 32);
     // Avoid overwriting an existing user preset on name collision when saving an imported setup
@@ -528,6 +540,15 @@ export const EngineersGarage: React.FC<
       // packages are all one has no choice to show
       const profile = vehicleModelSpec(car.physics).simProfile;
       if (profile && hasOneAeroPackage(profile.aeroPackagesDeg)) return null;
+      const pkg = profile?.aeroPackagesDeg;
+      const hasLow = !pkg || pkg.low_downforce[0] !== pkg.balanced[0] || pkg.low_downforce[1] !== pkg.balanced[1];
+      const hasHigh = !pkg || pkg.high_downforce[0] !== pkg.balanced[0] || pkg.high_downforce[1] !== pkg.balanced[1];
+      const activePreset: AeroSetupPreset =
+        p.aeroPreset === "low_downforce" && !hasLow
+          ? "balanced"
+          : p.aeroPreset === "high_downforce" && !hasHigh
+            ? "balanced"
+            : p.aeroPreset;
       let effect: string | null = null;
       if (profile) {
         const click = WING_CLICK_DEG[car.physics];
@@ -538,30 +559,33 @@ export const EngineersGarage: React.FC<
           return `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)} kg`;
         };
         const speed = `${Math.round(speedIn(AERO_PACKAGE_QUOTE_KMH, units.speed))} ${SPEED_LABEL[units.speed]}`;
-        if (p.aeroPreset === "balanced") {
-          effect = tx("aeroPackageRange", { speed, low: kg(at("low_downforce").downforceN), high: kg(at("high_downforce").downforceN) });
+        if (activePreset === "balanced") {
+          effect = hasLow && hasHigh
+            ? tx("aeroPackageRange", { speed, low: kg(at("low_downforce").downforceN), high: kg(at("high_downforce").downforceN) })
+            : null;
         } else {
-          const e = at(p.aeroPreset);
+          const e = at(activePreset);
           effect = tx("aeroPackageVsBalanced", { speed, downforce: kg(e.downforceN), drag: kg(e.dragN) });
         }
       }
+      const aeroOptions: { id: AeroSetupPreset; label: string; title: string }[] = [
+        ...(hasLow ? [{ id: "low_downforce" as const, label: tx("lowDownforce"), title: tx("lowDownforceHint") }] : []),
+        { id: "balanced", label: tx("balanced"), title: tx("balancedHint") },
+        ...(hasHigh ? [{ id: "high_downforce" as const, label: tx("highDownforce"), title: tx("highDownforceHint") }] : []),
+      ];
       return (
         <SettingRow
           key={x}
           label={tx("aeroPackage")}
-          hint={lock?.aero ? lock.hint : [tx(AERO_PRESET_HINT[p.aeroPreset]), effect].filter(Boolean).join(" ")}
+          hint={lock?.aero ? lock.hint : [tx(AERO_PRESET_HINT[activePreset]), effect].filter(Boolean).join(" ")}
           disabled={Boolean(lock?.aero)}
           stacked
         >
           <Segmented<AeroSetupPreset>
             fill
-            value={p.aeroPreset}
+            value={activePreset}
             onChange={p.onChangeAeroPreset}
-            options={[
-              { id: "low_downforce", label: tx("lowDownforce"), title: tx("lowDownforceHint") },
-              { id: "balanced", label: tx("balanced"), title: tx("balancedHint") },
-              { id: "high_downforce", label: tx("highDownforce"), title: tx("highDownforceHint") },
-            ]}
+            options={aeroOptions}
           />
         </SettingRow>
       );

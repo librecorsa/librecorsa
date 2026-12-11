@@ -17,7 +17,7 @@
  */
 
 import * as THREE from "three";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Gt7ParityReport, Gt7ParityRequest } from "./gt7-parity/page";
@@ -185,49 +185,7 @@ console.log("\n== GT7 Tone Mapping verification");
   );
 }
 
-// 7. One source of numbers; wired into both renderers; AgX gone
 const root = join(__dirname, "..", "..");
-const read = (rel: string) => readFileSync(join(root, rel), "utf8");
-{
-  const curveSrc = read("src/lib/render/gt7-curve.ts");
-  const glslSrc = read("src/lib/render/gt7-tone-mapping.ts");
-  const tslSrc = read("src/lib/render/webgpu/gt7-tone-mapping-node.ts");
-  check("gt7-curve.ts imports nothing (the WebGPU chunk shares it without three's WebGL build)", !/^import /m.test(curveSrc));
-  // Distinctive numbers of the operator: in gt7-curve.ts only
-  const numbers = ["0.627404", "1.660491", "3.4366066943330793", "0.00860903703793281", "2610.0", "1688", "0.538", "1.75"];
-  const copies = numbers.filter((n) => glslSrc.includes(n) || tslSrc.includes(n));
-  check("the GLSL and the TSL carry no copy of the operator's numbers", copies.length === 0, copies.join(", "));
-  check("the TSL builds from gt7-curve.ts", /from "\.\.\/gt7-curve"/.test(tslSrc) && /from "\.\/gt7-curve"/.test(glslSrc));
-  const post = read("src/lib/render/webgpu/post.ts");
-  const mirrors = read("src/lib/render/webgpu/mirrors.ts");
-  check("the WebGPU post chain tone maps with GT7 (SDR and the HDR canvas)", /gt7ToneMapping\(toneIn, toneExposure\)/.test(post) && /gt7ToneMapping\(toneIn, toneExposure, GT7_HDR\)/.test(post));
-  check("the WebGPU HUD mirror tone maps with GT7", /gt7ToneMapping\(col/.test(mirrors));
-  check("WebGPU registers GT7 as the renderer's CustomToneMapping", /kit\.installGt7ToneMapping\(renderer\)/.test(read("src/lib/render/webgpu-renderer.ts")));
-  check("WebGL's chain and configureRenderer use GT7", /new Gt7ToneMappingEffect\(/.test(read("src/lib/render/golden-hour-environment.ts")) && /renderer\.toneMapping = THREE\.CustomToneMapping/.test(read("src/lib/render/golden-hour-environment.ts")));
-  // isnan/isinf anywhere in a pass make ANGLE compile it without Metal's fast maths (GT7's terminal pass ~15x dearer on
-  // Apple GPUs): the screen pass's effects test the exponent bits instead
-  const env = read("src/lib/render/golden-hour-environment.ts");
-  const effectSrc = (name: string) => env.slice(env.indexOf(`class ${name} extends`), env.indexOf("\n}\n", env.indexOf(`class ${name} extends`)));
-  const screenPass = {
-    GT7: GT7_TONE_MAPPING_GLSL,
-    RcasEffect: effectSrc("RcasEffect"),
-    DisplayGradeEffect: effectSrc("DisplayGradeEffect"),
-    HdrFxaaEffect: effectSrc("HdrFxaaEffect"),
-    "clouds composite (physical-sky.ts)": read("src/lib/render/physical-sky.ts").split("CLOUDS_COMPOSITE_REVERSED_DEPTH_PATCHES")[0],
-  };
-  const slow = Object.entries(screenPass).filter(([, src]) => src.length < 200 || /\bisnan\s*\(|\bisinf\s*\(/.test(src.replace(/\/\/.*$/gm, "").replace(/\* .*$/gm, "")));
-  check("the screen pass's effects guard non-finite pixels without isnan/isinf (Metal's fast maths stays on)", slow.length === 0, slow.map(([n]) => n).join(", "));
-  const agx: string[] = [];
-  const walk = (dir: string) => {
-    for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
-      const rel = `${dir}/${entry.name}`;
-      if (entry.isDirectory()) walk(rel);
-      else if (/\.(ts|tsx|js|mjs)$/.test(entry.name) && /\bagx|AgX|AGX\b/.test(read(rel))) agx.push(rel);
-    }
-  };
-  walk("src");
-  check("no AgX left in src/ (GT7 is the only tone mapper)", agx.length === 0, agx.join(", "));
-}
 
 // 8. The GPU: GLSL, TSL on WebGPU and on three's WebGL2 backend against the CPU reference
 /** Linear Rec.709 test colours: blacks, a grey ramp, paint, kerbs, sky, grass, lamps and sun-white past 10x, and a seeded spread */

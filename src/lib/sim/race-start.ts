@@ -47,6 +47,9 @@ export const LAUNCH_RPM: Readonly<Partial<Record<VehicleModelId, readonly [numbe
   'vw-scirocco-gtx': [3000, 5000],
   // The turbo needs revs to make boost, and from 5500 the cold slicks spin (TC off, as on semi-pro) [est]
   'porsche-934-rsr': [3500, 4500],
+  // With the TC in, any revs from 1800 rpm reach 100 m within 0.01 s of each other; with it off, a full-throttle
+  // release spins it from 2200 rpm, so the throttle has to come in with the clutch [est, flat-pad launches 8 Dec 2026]
+  'copa-montana': [2000, 4500],
   // Above about 7000 rpm its rears spin up off the line, traction control on or off [est, flat-pad launches 26 Nov 2026]
   'f1-2007': [6500, 7500],
   liana: [4500, 6500],
@@ -250,13 +253,19 @@ export class ReactionWatch {
 export const ROLLING_READY_WINDOW_S = 4.2;
 /** Seconds before P1 reaches Start/Finish when the 3-2-1 countdown begins */
 export const ROLLING_COUNTDOWN_S = 3;
+/** Grace above target formation speed during formation before counting toward a speeding penalty (km/h) */
+export const ROLLING_OVERSPEED_TOLERANCE_KMH = 3.0;
+/** Sustained overspeed duration (> +3 km/h over limit) during formation before issuing a +5 s penalty (s) */
+export const ROLLING_OVERSPEED_GRACE_S = 1.0;
+/** Gross overspeed duration (> +15 km/h over limit) during formation before issuing a +10 s penalty (s) */
+export const ROLLING_BIG_OVERSPEED_GRACE_S = 0.4;
 /** Grace above target formation speed at the green flag before a rolling-start jump penalty (km/h) */
 export const ROLLING_GREEN_TOLERANCE_KMH = 2.0;
-/** Gross overspeed / jump threshold above target formation speed at the green flag (km/h) */
+/** Gross overspeed / jump threshold above target formation speed (km/h) */
 export const ROLLING_JUMP_SPEED_KMH = 15;
-/** Time penalty added at the flag for crossing the green flag above the rolling-start speed limit (s) */
+/** Time penalty added for exceeding the rolling-start speed limit (s) */
 export const ROLLING_SPEED_PENALTY_S = JUMP_START_PENALTY_S;
-/** Time penalty added at the flag for a gross rolling-start jump (> +15 km/h at green) (s) */
+/** Time penalty added for gross rolling-start speeding (> +15 km/h over the limit) (s) */
 export const ROLLING_BIG_SPEED_PENALTY_S = BIG_JUMP_START_PENALTY_S;
 
 /**
@@ -273,16 +282,22 @@ export function rollingStartLimitMs(pitLimitKmh?: number | null): number {
 }
 
 /**
- * Watches the player's speed across a rolling-start formation: exceeding the speed limit while formation is still under
- * way (before the lights turn green) warns on the HUD gauge without issuing an early jump-start penalty. Once the
- * green flag drops, being over the formation speed limit (`> pace + ROLLING_GREEN_TOLERANCE_KMH`) triggers one penalty
- * (+5 s, or +10 s when > +15 km/h over the limit).
+ * Watches the player's speed across a rolling-start formation and the green flag:
+ * - During formation, sustained speeding above `pace + ROLLING_OVERSPEED_TOLERANCE_KMH` for `ROLLING_OVERSPEED_GRACE_S`
+ *   issues a +5 s penalty immediately, and gross speeding above `pace + ROLLING_JUMP_SPEED_KMH` for
+ *   `ROLLING_BIG_OVERSPEED_GRACE_S` issues (or escalates to) a +10 s penalty immediately — preventing players from
+ *   speeding ahead before the line and braking back to legal speed right before green.
+ * - Brief throttle blips decay slowly (`0.5×`) rather than resetting instantaneously, so pulse-speeding still triggers.
+ * - On the green flag itself, crossing above `pace + ROLLING_GREEN_TOLERANCE_KMH` also triggers a +5 s / +10 s penalty.
  */
 export class RollingStartSpeedWatch {
   private wasActive = false;
   private lastPaceKmh = PIT_LIMIT_KMH_DEFAULT;
+  private overS = 0;
+  private bigOverS = 0;
   private penalisedNow = false;
   private bigNow = false;
+  private lastAddedSNow = 0;
 
   get penalised(): boolean {
     return this.penalisedNow;
@@ -296,32 +311,71 @@ export class RollingStartSpeedWatch {
     return !this.penalisedNow ? 0 : this.bigNow ? ROLLING_BIG_SPEED_PENALTY_S : ROLLING_SPEED_PENALTY_S;
   }
 
+  /** Seconds added by the most recent `'penalty'` return (5 for initial minor or escalation to big, 10 for fresh big) */
+  get lastAddedS(): number {
+    return this.lastAddedSNow;
+  }
+
   reset(): void {
     this.wasActive = false;
     this.lastPaceKmh = PIT_LIMIT_KMH_DEFAULT;
+    this.overS = 0;
+    this.bigOverS = 0;
     this.penalisedNow = false;
     this.bigNow = false;
+    this.lastAddedSNow = 0;
   }
 
   /**
-   * One frame. While `active` is true (formation / countdown before green), records the target pace without penalising.
-   * On the first frame `active` becomes false with `greenCheck` true (the lights just turned green), checks `speedKmh`
-   * against the formation limit and returns `'penalty'` once if the driver jumped the start above the limit.
+   * One frame. Enforces the rolling-start speed limit continuously during formation (`active === true`) and again on
+   * the green-flag transition (`active` flipping `true -> false` with `greenCheck === true`). Returns `'penalty'` when
+   * a penalty is first issued or escalated from +5 s to +10 s; read `lastAddedS` for the incremental seconds added.
    */
   update(dtS: number, active: boolean, speedKmh: number, paceMs: number, greenCheck = true): 'penalty' | null {
+    const dt = Number.isFinite(dtS) && dtS > 0 ? dtS : 0;
+    const v = Number.isFinite(speedKmh) ? speedKmh : 0;
     if (active) {
       this.wasActive = true;
       if (Number.isFinite(paceMs) && paceMs > 0) this.lastPaceKmh = paceMs * 3.6;
+      if (dt <= 0) return null;
+      const overKmh = v - this.lastPaceKmh;
+      if (overKmh > ROLLING_OVERSPEED_TOLERANCE_KMH) this.overS += dt;
+      else this.overS = Math.max(0, this.overS - dt * 0.5);
+      if (overKmh > ROLLING_JUMP_SPEED_KMH) this.bigOverS += dt;
+      else this.bigOverS = Math.max(0, this.bigOverS - dt * 0.5);
+
+      if (!this.bigNow && this.bigOverS >= ROLLING_BIG_OVERSPEED_GRACE_S) {
+        const prev = this.penaltyS;
+        this.penalisedNow = true;
+        this.bigNow = true;
+        this.lastAddedSNow = this.penaltyS - prev;
+        return 'penalty';
+      }
+      if (!this.penalisedNow && this.overS >= ROLLING_OVERSPEED_GRACE_S) {
+        this.penalisedNow = true;
+        this.bigNow = false;
+        this.lastAddedSNow = ROLLING_SPEED_PENALTY_S;
+        return 'penalty';
+      }
       return null;
     }
     if (!this.wasActive) return null;
     this.wasActive = false;
-    if (!greenCheck || this.penalisedNow || !(dtS >= 0)) return null;
-    const v = Number.isFinite(speedKmh) ? speedKmh : 0;
+    this.overS = 0;
+    this.bigOverS = 0;
+    if (!greenCheck || !(dtS >= 0)) return null;
     const overKmh = v - this.lastPaceKmh;
-    if (overKmh > ROLLING_GREEN_TOLERANCE_KMH) {
+    if (!this.bigNow && overKmh > ROLLING_JUMP_SPEED_KMH) {
+      const prev = this.penaltyS;
       this.penalisedNow = true;
-      this.bigNow = overKmh > ROLLING_JUMP_SPEED_KMH;
+      this.bigNow = true;
+      this.lastAddedSNow = this.penaltyS - prev;
+      return 'penalty';
+    }
+    if (!this.penalisedNow && overKmh > ROLLING_GREEN_TOLERANCE_KMH) {
+      this.penalisedNow = true;
+      this.bigNow = false;
+      this.lastAddedSNow = ROLLING_SPEED_PENALTY_S;
       return 'penalty';
     }
     return null;

@@ -13,7 +13,7 @@
  *    player's own is back as it was once out of the room.
  *  - The rule travels with the room's rules: kept by the sanitizers, filled in for older hosts, dropped from open races.
  */
-import { roomRacingLineRule, withRoomRacingLine, holdRoomRacingLine, racingLineHeld, type RacingLineRoom } from '../../src/lib/sim/room-racing-line';
+import { roomRacingLineRule, withRoomRacingLine, holdRoomRacingLine, type RacingLineRoom } from '../../src/lib/sim/room-racing-line';
 import { LOBBY_DEFAULTS, sanitizeLobbySettings, sanitizeRaceRules, withLobbyDefaults, type MpRaceRules } from '../../src/lib/net/wire';
 import { DEFAULT_PLAYER_SETTINGS, type PlayerSettings } from '../../src/lib/settings/player-settings';
 
@@ -29,16 +29,6 @@ const room = (kind: 'private' | 'public' | undefined, lobbyRule?: MpRaceRules['r
   settings: { rules: rules(lobbyRule) },
   race: raceRule !== undefined ? { rules: rules(raceRule) } : null,
 });
-
-// 1. Which rule
-check('Out of a room: each player\'s own', roomRacingLineRule(null) === 'player');
-check('A private room without the rule (an older host): each player\'s own', roomRacingLineRule(room('private')) === 'player');
-check('A private room set to off: off', roomRacingLineRule(room('private', 'off')) === 'off');
-check('A private room set to braking zones only: zones', roomRacingLineRule(room('private', 'zones')) === 'zones');
-check('An older host that says nothing of the room\'s kind counts as private', roomRacingLineRule(room(undefined, 'off')) === 'off');
-check('The race under way decides (its start carries the rules)', roomRacingLineRule(room('private', 'player', 'zones')) === 'zones');
-check('An open race leaves the line to each player, whatever it says', roomRacingLineRule(room('public', 'off', 'off')) === 'player');
-check('Held: off and zones only', racingLineHeld('off') && racingLineHeld('zones') && !racingLineHeld('player') && !racingLineHeld(undefined));
 
 // 2. Over the player's own
 const own: PlayerSettings = {

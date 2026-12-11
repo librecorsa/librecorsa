@@ -2,7 +2,7 @@
 
 LibreCorsa's code is free to use, change and share under its licence (AGPL-3.0-or-later; code released before 15 November 2026 under MIT). The name and the logos are not covered by that licence. They tell players which game is the official one, so this page sets out how others may use them.
 
-*Last updated 30 November 2026.*
+*Last updated 7 December 2026.*
 
 ## What this covers
 
@@ -19,6 +19,7 @@ These are trademarks of Alp Yalay. Neither the code's licence nor the assets' li
 - **Sharing the official game unchanged.** You can share official releases, unchanged, under the name, free of charge. Official releases are the ones from [GitHub Releases](https://github.com/librecorsa/librecorsa/releases) or [librecorsa.org](https://librecorsa.org).
 - **Working on the code.** A fork made to change the code, test it or send pull requests can keep the name, as long as it isn't offered to players as a game.
 - **Saying where your project comes from.** A renamed fork can say in plain text that it is "based on LibreCorsa" or "a fork of LibreCorsa".
+- **Showing "Powered by LibreCorsa".** Every copy keeps this notice in its About or Credits screen ([additional terms](ADDITIONAL-TERMS.md)), as the plain text or as the badge in [`public/branding/`](public/branding/) (`powered-by-librecorsa*.svg`). Use the badge unchanged and next to your own name, not in its place. You can also put it in your site's footer.
 
 ## Needs my written permission
 
@@ -34,8 +35,8 @@ These are trademarks of Alp Yalay. Neither the code's licence nor the assets' li
 Before you publish or host your version for players:
 
 1. **Rename it.** Pick a name that can't be mistaken for LibreCorsa.
-2. **Replace the name and logos.** Replace the logos and icons in [`public/branding/`](public/branding/), and the name in [`src/lib/site.ts`](src/lib/site.ts) (`SITE_NAME`), the web manifest, the desktop app and the Android app ([`android/app/build.gradle`](android/app/build.gradle): `applicationId` and the app names).
-3. **Keep the notices.** Keep the copyright notices, licences and credits. The AGPL and the asset licences require them, and renaming doesn't remove them.
+2. **Replace the name and logos.** Replace the logos and icons in [`public/branding/`](public/branding/), and the name in [`src/lib/site.ts`](src/lib/site.ts) (`SITE_NAME`), the web manifest, the desktop app and the Android app ([`android/app/build.gradle`](android/app/build.gradle): `applicationId` and the app names). Leave the "Powered by LibreCorsa" badge and the notice that shows it ([`src/components/ui/PoweredByLibreCorsa.tsx`](src/components/ui/PoweredByLibreCorsa.tsx)) as they are.
+3. **Keep the notices.** Keep the copyright notices, licences, credits and the "Powered by LibreCorsa" notice. The AGPL, its [additional terms](ADDITIONAL-TERMS.md) and the asset licences require them, and renaming doesn't remove them.
 
 The cars, circuits and sounds served only from librecorsa.org, RISE Motordrome and the LC26 Prototype among them, are not in the repository and are not covered by its licence; see [CREDITS.md](CREDITS.md). A copy of the repository has no circuit of its own: bring your own, under your own name.
 

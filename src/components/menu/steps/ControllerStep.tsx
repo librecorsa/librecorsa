@@ -13,6 +13,7 @@ import {
   PAD_LAYOUTS,
   PAD_THROTTLE_BUTTON,
   padButtonLabel,
+  padSteerAxis,
   pedalOnButton,
   pedalSourceText,
   pedalStickClicks,
@@ -34,6 +35,7 @@ import {
   controllerFineTuning,
   freeLookRows,
   gamepadEvents,
+  steerStick,
   triggerRumble,
   triggerSlip,
   vibration,
@@ -48,6 +50,7 @@ import { PadMap } from "./PadMap";
 import { Hint, StatusPill, TrackMeter } from "./setup-ui";
 import { DualSenseCard, testDualSenseRumble } from "./DualSenseCard";
 import { GyroSteeringCard, useGyroLive } from "./GyroSteeringCard";
+import { PhoneTiltCard } from "./PhoneTiltCard";
 import { combineStickAndGyro } from "@/lib/input/gyro-steer";
 import { gyroSource, isGyroPadId } from "@/lib/input/gyro-source";
 
@@ -83,7 +86,7 @@ export function InputCheckCard() {
   // With gyro steering on, the steer bar is the stick and the tilt together, as the car gets them
   const d = settings.dualSense;
   const gyro = useGyroLive(Boolean(pad && isGyroPadId(pad.id)) && d.gyroSteer && gyroSource.connected(), d.gyroLockDeg, d.gyroSensitivity, pad?.id);
-  const steer = combineStickAndGyro(pad?.axes[0] ?? 0, gyro?.steer);
+  const steer = combineStickAndGyro(pad?.axes[padSteerAxis(settings.padTuning.steerStick)] ?? 0, gyro?.steer);
   return (
     <SettingsCard title={tx("title")} description={pad ? undefined : tx("noController")}>
       {pad ? (
@@ -135,7 +138,7 @@ export function SteeringFeelCard({ first }: { first?: boolean }) {
   const tx = useTranslations("setup.steeringFeel");
   const feel = useMemo(() => steeringFeel(tx("feel")), [tx]);
   return (
-    <SettingsCard title={tx("title")} rows={[feel, vibration]} first={first}>
+    <SettingsCard title={tx("title")} rows={[feel, steerStick, vibration]} first={first}>
       <SettingRow label={tx("testVibration")} hint={tx("testVibrationHint")}>
         <Button size="sm" variant="secondary" onClick={() => testRumble(settings.dualSense)}>
           {tx("test")}
@@ -161,7 +164,10 @@ export function ControllerButtonsCard() {
   const [gearRefused, setGearRefused] = useState<number | null>(null);
   const [showMap, setShowMap] = useState(false);
   const sources = settings.padTuning.pedalSources;
-  const pedalSet = matchPedalSet(sources);
+  // The stick pedals are on the stick that doesn't steer (#342)
+  const steer = settings.padTuning.steerStick;
+  const steerRight = steer === "right";
+  const pedalSet = matchPedalSet(sources, steer);
 
   const capture = React.useCallback((action: PadAction | "clutch" | null) => {
     setRefused(null);
@@ -214,21 +220,24 @@ export function ControllerButtonsCard() {
     columns: 3,
     hint: () =>
       gearHint ??
-      (matchPadLayout(settings.padButtons, sources) === null ? tx("customLayout") : undefined),
+      (matchPadLayout(settings.padButtons, sources, steer) === null ? tx("customLayout") : undefined),
     options: PAD_LAYOUT_IDS.map((id) => {
       const { buttons: b, pedals: p } = PAD_LAYOUTS[id];
       const gears = { up: name(b.shiftUp), down: name(b.shiftDown) };
       return {
         id,
         label: PAD_LAYOUTS[id].label,
-        detail: p === "stick" ? tx("layoutStickPedals", gears) : tx("layoutTriggerPedals", { ...gears, boost: name(b.boost) }),
+        detail:
+          p === "stick"
+            ? tx(steerRight ? "layoutLeftStickPedals" : "layoutStickPedals", gears)
+            : tx("layoutTriggerPedals", { ...gears, boost: name(b.boost) }),
       };
     }),
-    read: (env) => matchPadLayout(env.settings.padButtons, env.settings.padTuning.pedalSources) ?? "custom",
+    read: (env) => matchPadLayout(env.settings.padButtons, env.settings.padTuning.pedalSources, env.settings.padTuning.steerStick) ?? "custom",
     write: (env, id) => {
       const picked = PAD_LAYOUTS[id as PadLayout];
       env.update((s) => {
-        const pedalSources = withPedalSet(s.padTuning.pedalSources, picked.pedals);
+        const pedalSources = withPedalSet(s.padTuning.pedalSources, picked.pedals, s.padTuning.steerStick);
         // Another pedal on a button the layout uses (a clutch) keeps it: the action there lets go
         return { ...s, padButtons: freePedalButtons({ ...picked.buttons }, pedalSources), padTuning: { ...s.padTuning, pedalSources } };
       });
@@ -249,13 +258,17 @@ export function ControllerButtonsCard() {
     hint: () => clickHint ?? undefined,
     options: [
       { id: "triggers", label: tx("triggers"), detail: tx("triggersDetail", { throttle: name(PAD_THROTTLE_BUTTON), brake: name(PAD_BRAKE_BUTTON) }) },
-      { id: "stick", label: tx("rightStick"), detail: tx("rightStickDetail", { throttle: name(PAD_THROTTLE_BUTTON), brake: name(PAD_BRAKE_BUTTON) }) },
+      {
+        id: "stick",
+        label: steerRight ? tx("leftStick") : tx("rightStick"),
+        detail: tx("rightStickDetail", { throttle: name(PAD_THROTTLE_BUTTON), brake: name(PAD_BRAKE_BUTTON) }),
+      },
     ],
-    read: (env) => matchPedalSet(env.settings.padTuning.pedalSources) ?? "custom",
+    read: (env) => matchPedalSet(env.settings.padTuning.pedalSources, env.settings.padTuning.steerStick) ?? "custom",
     // Back on the triggers, whatever was bound to them lets go: RT would shift up every time it was pressed
     write: (env, id) =>
       env.update((s) => {
-        const pedalSources = withPedalSet(s.padTuning.pedalSources, id as PadPedalSet);
+        const pedalSources = withPedalSet(s.padTuning.pedalSources, id as PadPedalSet, s.padTuning.steerStick);
         return { ...s, padButtons: freePedalButtons(s.padButtons, pedalSources), padTuning: { ...s.padTuning, pedalSources } };
       }),
     initial: () => matchPedalSet(DEFAULT_PLAYER_SETTINGS.padTuning.pedalSources) ?? "triggers",
@@ -266,10 +279,10 @@ export function ControllerButtonsCard() {
       title={tx("title")}
       description={
         pedalSet === "stick"
-          ? tx("descriptionStick")
+          ? tx(steerRight ? "descriptionStickRight" : "descriptionStick")
           : pedalSet === "triggers"
-            ? tx("descriptionTriggers")
-            : tx("descriptionCustom")
+            ? tx(steerRight ? "descriptionTriggersRight" : "descriptionTriggers")
+            : tx(steerRight ? "descriptionCustomRight" : "descriptionCustom")
       }
       rows={[layout, pedalRow]}
     >
@@ -348,7 +361,7 @@ export function ControllerButtonsCard() {
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
         {capturing && refused !== null && refusedPedal ? (
           <StatusPill tone="live">
-            {tx(pedalSet === "triggers" ? "refusedTriggers" : "refused", { button: name(refused), pedal: refusedPedal })}
+            {tx(pedalSet === "triggers" ? (steerRight ? "refusedTriggersLeft" : "refusedTriggers") : "refused", { button: name(refused), pedal: refusedPedal })}
           </StatusPill>
         ) : capturing && gearRefused !== null ? (
           <StatusPill tone="live">{tx("gearForNeutral", { button: name(gearRefused) })}</StatusPill>
@@ -363,7 +376,7 @@ export function ControllerButtonsCard() {
       </div>
       {showMap ? (
         <div className="rounded-lc-row border border-lc-line bg-lc-well p-3">
-          <PadMap family={shownFamily} bindings={settings.padButtons} pedalSources={sources} pad={pad} />
+          <PadMap family={shownFamily} bindings={settings.padButtons} pedalSources={sources} steerStick={steer} pad={pad} />
         </div>
       ) : null}
     </SettingsCard>
@@ -378,7 +391,7 @@ export function ControllerFineTuningCard() {
   return (
     <SettingsCard title={tx("title")} rows={[...controllerFineTuning, triggerRumble, triggerSlip, gamepadEvents]}>
       <div className="grid gap-3 pt-2 sm:grid-cols-2">
-        <StickCurve deadzone={t.deadzone} outerDeadzone={t.outerDeadzone} linearity={t.linearity} />
+        <StickCurve deadzone={t.deadzone} outerDeadzone={t.outerDeadzone} linearity={t.linearity} axis={padSteerAxis(t.steerStick)} />
         <PedalCurveBars tuning={t} throttleGamma={t.throttleGamma} brakeGamma={t.brakeGamma} />
       </div>
     </SettingsCard>
@@ -399,6 +412,7 @@ export function ControllerSetup() {
       <InputCheckCard />
       <DualSenseCard />
       <GyroSteeringCard />
+      <PhoneTiltCard />
       <ControllerButtonsCard />
       <FreeLookCard />
       <ControllerFineTuningCard />

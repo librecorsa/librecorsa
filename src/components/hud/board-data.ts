@@ -1,5 +1,18 @@
 import { driverNameKey, type BoardPage } from "@/lib/net/board-client";
 import type { LeaderboardEntry } from "@/lib/sim/lap-types";
+import type { SimRealism } from "@/lib/sim/sim-realism";
+
+/**
+ * A lap ended (`lap`), or its upload came back with the lap's new place (`result`): the game sends these on `window`,
+ * and an open-at-lap-end board opens on them
+ */
+export const BOARD_LAP_EVENT = "lc:board-lap";
+export type BoardLapDetail = { kind: "lap" } | { kind: "result"; rank: number; total: number | null; realism?: SimRealism };
+
+/** Sends a lap's end, or its upload's answer, to the lap board */
+export function signalBoardLap(detail: BoardLapDetail): void {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<BoardLapDetail>(BOARD_LAP_EVENT, { detail }));
+}
 
 /** Top places fetched: the top three before a gap, or a plain top when the player is in it */
 export const TOP = 7;

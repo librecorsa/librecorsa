@@ -6,7 +6,7 @@
  * unavailable (SSR, private windows, blocked site data).
  */
 import { foldVehicleModelId, isVehicleModelId, type VehicleModelId } from "@/types/f1";
-import { lapPhysicsVersion } from "@/lib/sim/lap-types";
+import { isLapModCarId, lapModCar, lapPhysicsVersion } from "@/lib/sim/lap-types";
 
 const DB_NAME = "bugesera-laps";
 const DB_VERSION = 2;
@@ -14,7 +14,9 @@ export const STORE_NAME = "bestLaps";
 export const LATEST_STORE_NAME = "latestLaps";
 const BROADCAST_CHANNEL = "librecorsa-best-laps";
 const STORAGE_PING_KEY = "librecorsa.bestLapsUpdatedAt";
-const SUMMARY_INDEX_KEY = "librecorsa.bestLapSummaries.v1";
+// v2: entries name their mod car (`BestLapSummary.modCar`); a v1 index is dropped and built again
+const SUMMARY_INDEX_KEY = "librecorsa.bestLapSummaries.v2";
+const OLD_SUMMARY_INDEX_KEYS = ["librecorsa.bestLapSummaries.v1"];
 
 function readSummaryIndex(): Record<string, BestLapSummary> | null {
   if (typeof window === "undefined") return null;
@@ -37,6 +39,7 @@ function readSummaryIndex(): Record<string, BestLapSummary> | null {
 function writeSummaryIndex(index: Record<string, BestLapSummary>): void {
   if (typeof window === "undefined") return;
   try {
+    for (const old of OLD_SUMMARY_INDEX_KEYS) localStorage.removeItem(old);
     localStorage.setItem(SUMMARY_INDEX_KEY, JSON.stringify(index));
   } catch {
     // Storage full or unavailable: remove any previous index so future reads rebuild cleanly from IndexedDB
@@ -92,7 +95,7 @@ function summaryMapsEqual(a: Record<string, BestLapSummary>, b: Record<string, B
   for (const k of aKeys) {
     const x = a[k];
     const y = b[k];
-    if (!y || x.lapTimeMs !== y.lapTimeMs || x.vehicle !== y.vehicle || x.physicsVersion !== y.physicsVersion) return false;
+    if (!y || x.lapTimeMs !== y.lapTimeMs || x.vehicle !== y.vehicle || x.physicsVersion !== y.physicsVersion || x.modCar !== y.modCar) return false;
   }
   return true;
 }
@@ -125,6 +128,8 @@ function scheduleIdleReconcile(initialIndex: Record<string, BestLapSummary>): vo
 export interface BestLapSummary {
   trackId: string;
   vehicle: VehicleModelId;
+  /** The mod car it was driven in (lap-types.ts `lapModCar`): never one of `vehicle`'s own cars' laps */
+  modCar?: string;
   lapTimeMs: number;
   physicsVersion?: number;
   recordedAt: number;
@@ -247,9 +252,16 @@ export function extractBestLapSummary(raw: unknown): BestLapSummary | null {
   const rawPv = typeof r.physicsVersion === "number" ? r.physicsVersion : cond?.physicsVersion;
   const pv = typeof rawPv === "number" && Number.isFinite(rawPv) ? rawPv : undefined;
   const recordedAt = typeof r.recordedAt === "number" && Number.isFinite(r.recordedAt) ? r.recordedAt : 0;
+  // As validateLapRecording reads it: a lap that names its mod car is a mod lap
+  const modCar = lapModCar({
+    trackId: r.trackId,
+    mod: r.mod === true || isLapModCarId(r.modCar) ? true : undefined,
+    modCar: isLapModCarId(r.modCar) ? r.modCar : undefined,
+  });
   return {
     trackId: r.trackId,
     vehicle,
+    ...(modCar ? { modCar } : {}),
     lapTimeMs: r.lapTimeMs,
     ...(pv !== undefined ? { physicsVersion: pv } : {}),
     recordedAt,
@@ -280,11 +292,14 @@ export async function listBestLapSummaries(): Promise<readonly BestLapSummary[]>
  *   2. Current physics revision + any car (fallback, flagged `forCurrentCar: false` so UI shows its car tag)
  *   3. Older physics revision + currently selected car
  *   4. Older physics revision + any car
+ * The selected car is `preferredVehicle`'s own, or the mod car `preferredModCar` on it. A mod car's laps are never
+ * another car's fallback: the tag names a car by its vehicle model, which would name the model's own car
  */
 export function bestLapForCircuit(
   summaries: readonly BestLapSummary[],
   trackId: string,
   preferredVehicle?: VehicleModelId | null,
+  preferredModCar: string | null = null,
 ): CircuitBestLap | null {
   let curSame: BestLapSummary | null = null;
   let curAny: BestLapSummary | null = null;
@@ -295,13 +310,14 @@ export function bestLapForCircuit(
     const s = summaries[i];
     if (s.trackId !== trackId) continue;
     const isCurrentPhysics = s.physicsVersion !== undefined && s.physicsVersion === lapPhysicsVersion(s.vehicle, trackId);
-    const sameCar = preferredVehicle != null && s.vehicle === preferredVehicle;
+    const sameCar = preferredVehicle != null && s.vehicle === preferredVehicle && (s.modCar ?? null) === preferredModCar;
+    const anyCar = s.modCar === undefined;
     if (isCurrentPhysics) {
       if (sameCar && (!curSame || s.lapTimeMs < curSame.lapTimeMs)) curSame = s;
-      if (!curAny || s.lapTimeMs < curAny.lapTimeMs) curAny = s;
+      if (anyCar && (!curAny || s.lapTimeMs < curAny.lapTimeMs)) curAny = s;
     } else {
       if (sameCar && (!oldSame || s.lapTimeMs < oldSame.lapTimeMs)) oldSame = s;
-      if (!oldAny || s.lapTimeMs < oldAny.lapTimeMs) oldAny = s;
+      if (anyCar && (!oldAny || s.lapTimeMs < oldAny.lapTimeMs)) oldAny = s;
     }
   }
 
@@ -312,14 +328,17 @@ export function bestLapForCircuit(
   return null;
 }
 
-/** Fastest personal best per vehicle for a circuit (current physics preferred per car), fastest first */
+/**
+ * Fastest personal best per vehicle for a circuit (current physics preferred per car), fastest first: the game's own
+ * cars' (a mod car's laps would be named after its vehicle model's own car)
+ */
 export function bestLapsByVehicleForCircuit(
   summaries: readonly BestLapSummary[],
   trackId: string,
 ): { vehicle: VehicleModelId; lapTimeMs: number; legacyPhysics: boolean }[] {
   const byVehicle = new Map<VehicleModelId, { lapTimeMs: number; legacyPhysics: boolean }>();
   for (const s of summaries) {
-    if (s.trackId !== trackId) continue;
+    if (s.trackId !== trackId || s.modCar !== undefined) continue;
     const legacy = s.physicsVersion === undefined || s.physicsVersion !== lapPhysicsVersion(s.vehicle, trackId);
     const prev = byVehicle.get(s.vehicle);
     if (!prev || (prev.legacyPhysics && !legacy) || (prev.legacyPhysics === legacy && s.lapTimeMs < prev.lapTimeMs)) {

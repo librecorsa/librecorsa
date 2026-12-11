@@ -15,6 +15,9 @@
   "input": {
     "drivenWith": "Guidato con: {input, select, keyboard {tastiera} controller {controller} wheel {volante} other {touchscreen}}"
   },
+  "flags": {
+    "damage": "Fatto con i danni auto attivi"
+  },
   "conditions": {
     "full": "Completo",
     "fullTitle": "Realismo completo: modello completo di usura gomme, aderenza termica e bagnato",
@@ -53,7 +56,9 @@
     "filtersOn": "Filtri · {count} attivi",
     "noAssists": "Senza aiuti",
     "fullRealism": "Realismo completo",
+    "realismBoard": "Classifica per realismo",
     "wetLaps": "Giri sul bagnato",
+    "damageLaps": "Danni attivi",
     "fastestOnBoard": "Il più veloce in questa classifica",
     "loading": "Caricamento dei tempi online…",
     "loadFailed": "Impossibile caricare i tempi online.",

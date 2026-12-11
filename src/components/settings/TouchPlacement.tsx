@@ -8,18 +8,21 @@ import { usePhoneLayout } from "@/components/hud/styles/PhoneHud";
 import { hudPanelsKey, rememberedHudPanels, useTouchFrame } from "@/components/hud/touch-frame";
 import {
   TOUCH_CHROME,
-  fitTouchLayout,
+  fitTouchLayouts,
   phoneHudKeepOuts,
   placeTouchParts,
+  touchButtonItems,
   touchButtonSlots,
   touchClusters,
   touchMetrics,
+  touchStackCollides,
+  touchStackKeepsTop,
   type Box,
   type PlacedItem,
   type TouchMetrics,
 } from "@/lib/input/touch-layout";
 import { showsPhoneHud } from "@/lib/settings/hud-layouts";
-import { touchOrientation, touchPartsMoved } from "@/lib/settings/touch-parts";
+import { TOUCH_BUTTON_IDS, isTouchButtonId, touchHiddenButtons, touchOrientation, touchPartsMoved } from "@/lib/settings/touch-parts";
 import { useUiZoom } from "@/lib/ui-zoom";
 import { useSettingsEnv } from "./env";
 import { pct } from "./fields";
@@ -35,18 +38,14 @@ function halves(b: Box, gap: number): [Box, Box] {
   ];
 }
 
-/** The driving buttons' circles in their row's box, filled from the cluster's side and wrapped upwards */
+/** The left cluster's driving buttons' circles in their row's box, filled from the cluster's side */
 function buttonDots(item: PlacedItem, n: number, m: TouchMetrics): { cx: number; cy: number; r: number }[] {
   const d = m.button * item.scale;
   const gap = m.buttonGap * item.scale;
-  const perRow = item.side === "right" ? Math.min(n, m.rowMax) : n;
   const out: { cx: number; cy: number; r: number }[] = [];
-  for (let i = 0; i < n; i++) {
-    const col = i % perRow;
-    const row = Math.floor(i / perRow);
+  for (let col = 0; col < n; col++) {
     const x = item.side === "right" ? item.box.x + item.box.w - d - col * (d + gap) : item.box.x + col * (d + gap);
-    const y = item.box.y + item.box.h - d - row * (d + gap);
-    out.push({ cx: x + d / 2, cy: y + d / 2, r: d / 2 });
+    out.push({ cx: x + d / 2, cy: item.box.y + item.box.h - d / 2, r: d / 2 });
   }
   return out;
 }
@@ -73,7 +72,7 @@ export function TouchPlacement() {
   const view = useMemo(() => {
     const m = touchMetrics(screen.width, screen.height);
     const slots = touchButtonSlots({ autoGearbox, hasErs: true, hasAero: true, headlights: true }, tilt);
-    const clusters = touchClusters(m, { layout: touch.layout, tilt, tiltNote: false, slots });
+    const flat = touchClusters(m, { layout: touch.layout, tilt, tiltNote: false, slots });
     // The Phone HUD is what the touch controls drive under, but a third-party layout on a tablet keeps its own: its
     // panels are the ones the overlay saw on this screen with this layout (from the pause menu), if it has
     const hudScale = hud.scale * zoom;
@@ -82,24 +81,36 @@ export function TouchPlacement() {
       ...(phoneHud ? phoneHudKeepOuts(screen.width, screen.height, screen.safe, hudScale) : []),
       ...rememberedHudPanels(hudPanelsKey(screen, hud.preset, hudScale)),
     ];
-    const fitted = fitTouchLayout({
+    const input = {
       width: screen.width,
       height: screen.height,
       safe: screen.safe,
-      clusters,
+      clusters: flat,
       keepOuts: [TOUCH_CHROME, ...panels],
       size: touch.size,
       inset: touch.inset,
       lift: touch.lift,
-    });
+    };
+    // Overtake and the headlamp over the other buttons where that row fits, as the overlay does
+    const stacked = touchClusters(m, { layout: touch.layout, tilt, tiltNote: false, slots, stack: true });
+    const fits = fitTouchLayouts(input, stacked);
     // The busiest car is already the widest it can be
     const orientation = touchOrientation(screen.width, screen.height);
-    const fit = placeTouchParts(fitted, { clusters, widest: clusters, frame: fitted.frame }, touch.parts[orientation]);
-    return { m, slots, panels, fit, placed: touchPartsMoved(touch.parts, orientation) };
+    const parts = touch.parts[orientation];
+    const flatFit = placeTouchParts(fits.flat, { clusters: flat, widest: flat, frame: fits.flat.frame }, parts);
+    const stackedFit = fits.stacked ? placeTouchParts(fits.stacked, { clusters: stacked, widest: stacked, frame: fits.flat.frame }, parts) : null;
+    const stack = Boolean(stackedFit && touchStackKeepsTop(stacked, parts) && !touchStackCollides(flatFit, stackedFit, input.keepOuts));
+    const fit = stack && stackedFit ? stackedFit : flatFit;
+    // Each driving button: in its row, or where the player placed it on its own; one they hid is not drawn, and the
+    // rest of its row closes up, as the overlay draws it (with tilt, reverse / drive is the left thumb's row)
+    const hidden = touchHiddenButtons(touch.parts, orientation);
+    const rowButtons = touchButtonItems(fit, stack ? stacked : flat, new Set(TOUCH_BUTTON_IDS.filter((id) => !hidden.has(id))));
+    const shownItems = fit.items.filter((it) => !(isTouchButtonId(it.id) && hidden.has(it.id)) && !(it.id === "buttons" && it.side === "left" && hidden.has("reverse")));
+    return { m, slots, panels, fit, items: [...shownItems, ...rowButtons], placed: touchPartsMoved(touch.parts, orientation) };
   }, [screen, autoGearbox, tilt, touch.layout, touch.size, touch.inset, touch.lift, touch.parts, hud.preset, hud.scale, zoom, phoneSized]);
 
   if (screen.width <= 0 || screen.height <= 0) return null;
-  const { m, slots, panels, fit, placed } = view;
+  const { m, slots, panels, fit, items, placed } = view;
   const unit = Math.max(screen.width, screen.height) / 100;
   const buttons = touch.layout === "buttons";
   const corner = (b: Box) => Math.min(b.w, b.h) * (buttons ? 0.18 : 0.2);
@@ -137,14 +148,16 @@ export function TouchPlacement() {
             rx={TOUCH_CHROME.h / 2}
             className="fill-lc-titanium"
           />
-          {fit.items.map((it, i) => {
+          {/* The controls at the player's opacity, over the panels and the overlay's own buttons */}
+          <g opacity={touch.opacity < 1 ? touch.opacity : undefined}>
+          {items.map((it, i) => {
             const key = `${it.side}-${it.id}-${i}`;
             if (it.id === "centre") {
               // Tilt steering's readout along the bottom edge
               const w = m.meterW;
               return <rect key={key} x={it.box.x + (it.box.w - w) / 2} y={it.box.y + it.box.h - 8} width={w} height={4} rx={2} className="fill-lc-chalk/40" />;
             }
-            if (it.id === "shiftUp" || it.id === "shiftDown") {
+            if (it.id === "shiftUp" || it.id === "shiftDown" || isTouchButtonId(it.id)) {
               const r = (it.box.w / 2) * 0.94;
               return (
                 <circle
@@ -157,8 +170,9 @@ export function TouchPlacement() {
                 />
               );
             }
-            if (it.id === "buttons") {
-              return buttonDots(it, it.side === "left" ? slots.left : slots.right, m).map((d, j) => (
+            // The right cluster's row is drawn button by button, above
+            if (it.id === "buttons" && it.side === "left") {
+              return buttonDots(it, slots.left, m).map((d, j) => (
                 <circle key={`${key}-${j}`} cx={d.cx} cy={d.cy} r={d.r * 0.94} className="fill-lc-chalk/10 stroke-lc-chalk/60" strokeWidth={unit * 0.25} />
               ));
             }
@@ -217,6 +231,7 @@ export function TouchPlacement() {
             }
             return null;
           })}
+          </g>
         </g>
       </svg>
       {fit.sizeCapped ? <p className="text-[13px] text-lc-slate tabular-nums">{tx("fits", { size: pct(fit.scale) })}</p> : null}

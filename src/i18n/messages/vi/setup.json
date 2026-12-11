@@ -14,6 +14,8 @@
     "controllerDetail": "Tay cầm tiêu chuẩn có hỗ trợ đánh lái",
     "wheel": "Vô lăng",
     "wheelDetail": "Vô lăng và bàn đạp hiệu chỉnh tỉ lệ 1:1",
+    "tiltAuto": "Nghiêng máy, bàn đạp tự động",
+    "tiltAutoDetail": "Nghiêng máy để lái. Xe tự tăng tốc và phanh thay bạn",
     "touch": "Cảm ứng",
     "touchDetail": "Đánh lái và bàn đạp trên màn hình",
     "tilt": "Nghiêng máy",
@@ -51,12 +53,16 @@
     "descriptionStick": "Cần phải đẩy lên là ga, kéo xuống là phanh, cần trái để lái",
     "descriptionTriggers": "Cò phải là ga, cò trái là phanh, cần trái để lái",
     "descriptionCustom": "Cần trái để lái",
+    "descriptionStickRight": "Cần trái đẩy lên là ga, kéo xuống là phanh, cần phải để lái",
+    "descriptionTriggersRight": "Cò phải là ga, cò trái là phanh, cần phải để lái",
+    "descriptionCustomRight": "Cần phải để lái",
     "noGearUp": "Lên số chưa được gán nút nên hộp số sàn không thể sang số. Hãy chọn một bố cục hoặc gán bên dưới",
     "noGearDown": "Về số chưa được gán nút nên hộp số sàn không thể sang số. Hãy chọn một bố cục hoặc gán bên dưới",
     "noGears": "Lên số và Về số chưa được gán nút nên hộp số sàn không thể sang số. Hãy chọn một bố cục hoặc gán bên dưới",
     "layout": "Bố cục nút bấm",
     "customLayout": "Bố cục tùy chỉnh",
     "layoutStickPedals": "Bàn đạp cần phải, chuyển số {up} / {down}",
+    "layoutLeftStickPedals": "Bàn đạp cần trái, chuyển số {up} / {down}",
     "layoutTriggerPedals": "Chuyển số {up} / {down}, tăng lực {boost}",
     "stickClick": "{button} vẫn kích hoạt {action}: đẩy mạnh cần gạt có thể vô tình bấm trúng",
     "pedals": "Bàn đạp",
@@ -64,6 +70,7 @@
     "triggersDetail": "{throttle} ga, {brake} phanh",
     "rightStick": "Cần phải",
     "rightStickDetail": "Lên là ga, xuống là phanh; {throttle} và {brake} có thể gán tự do",
+    "leftStick": "Cần trái",
     "pressFor": "Nhấn một nút cho {action}",
     "boundAria": "{action}: {button}. Thay đổi",
     "unboundAria": "{action}: chưa gán. Thay đổi",
@@ -79,6 +86,7 @@
     "remove": "Gỡ bỏ",
     "refused": "{button} đang là {pedal, select, throttle {chân ga} brake {phanh} other {côn}}. Hãy nhấn nút khác",
     "refusedTriggers": "{button} đang là {pedal, select, throttle {chân ga} brake {phanh} other {côn}}. Hãy nhấn nút khác, hoặc chuyển bàn đạp sang cần phải",
+    "refusedTriggersLeft": "{button} đang là {pedal, select, throttle {chân ga} brake {phanh} other {côn}}. Hãy nhấn nút khác, hoặc chuyển bàn đạp sang cần trái",
     "capturing": "Nhấn một nút tay cầm. Esc để hủy; tự dừng sau {seconds} s",
     "hint": "Chọn một ô, rồi nhấn nút bạn muốn. Nhấn đồng thời Lên số và Về số để về số N.",
     "buttonMap": "Sơ đồ nút",
@@ -216,6 +224,10 @@
     "recentreHint": "Nút bàn di cảm ứng khi đang lái (giữ để tạm dừng đánh lái)",
     "recentreButton": "Căn lại tâm"
   },
+  "phoneTilt": {
+    "title": "Nghiêng điện thoại",
+    "description": "Cảm biến chuyển động của điện thoại đánh lái khi bạn chơi bằng tay cầm, với cùng thiết lập nghiêng như điều khiển cảm ứng."
+  },
   "calibration": {
     "steer": {
       "rest": "Giữ thẳng vô lăng về phía trước, rồi nhấn Tiếp tục.",
@@ -232,6 +244,10 @@
     "clutch": {
       "rest": "Nhấc chân khỏi bàn đạp côn, rồi nhấn Tiếp tục.",
       "act": "Đạp hết chân côn xuống sàn, rồi thả ra."
+    },
+    "handbrake": {
+      "rest": "Nhả phanh tay, rồi nhấn Tiếp tục.",
+      "act": "Kéo hết phanh tay, rồi thả ra."
     },
     "continue": "Tiếp tục",
     "save": "Lưu",
@@ -285,6 +301,9 @@
     "clutch": "Côn",
     "clutchMeter": "Côn",
     "clutchOptional": "Bàn đạp côn tùy chọn",
+    "handbrake": "Phanh tay",
+    "handbrakeMeter": "Phanh tay",
+    "handbrakeOptional": "Phanh tay tùy chọn trên một trục. Nút phanh tay được gán trong Nút bấm",
     "remove": "Gỡ bỏ"
   },
   "wheelButtons": {

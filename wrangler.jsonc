@@ -51,6 +51,9 @@
   //   ONLINE_ACCOUNTS  optional player accounts: sign in with Discord, Google, Steam or a passkey, names kept on the
   //                 account, saves synced between devices (off: the driver key on each device, as before). Discord and
   //                 Google show only once their secrets are set (DISCORD_CLIENT_ID/SECRET, GOOGLE_CLIENT_ID/SECRET)
+  //   ONLINE_CAREERS  the career board: careers' scores per discipline, sent at each season's end under the lap boards'
+  //                 driver names (cloudflare/api/career-board.ts, needs D1 0024 and ONLINE_BOARD on). Off: no board in the
+  //                 career hub, nothing sent
   // ANALYTICS_*: where Cloudflare's own numbers on the /admin page come from (cloudflare/api/analytics.ts), read with
   // the secret CF_ANALYTICS_TOKEN (npx wrangler secret put CF_ANALYTICS_TOKEN). ANALYTICS_ZONE_ID is librecorsa.org's
   // zone, for the site's traffic per day (the zone id on the domain's overview page in the dashboard)
@@ -61,12 +64,16 @@
     "ONLINE_USAGE": "on",
     "ONLINE_LIVE": "on",
     "ONLINE_ACCOUNTS": "on",
+    "ONLINE_CAREERS": "off",
     // Online race control in the open races (cloudflare/api/race.ts): "log" judges and logs incidents for review in
     // /admin and applies nothing; "enforce" applies its penalties, ghosts, pit trips and removals; "off" runs none.
-    // SAFETY_GHOSTS "on" (with STEWARD_MODE "enforce") races a driver under the safety rating's ghost line as a ghost.
+    // SAFETY_GHOSTS "on" (with STEWARD_MODE "enforce") races a driver under the safety rating's ghost line as a ghost
+    // until they climb back over a line that rises each time (needs D1 0019). SAFETY_PROBATION "on" races a new driver's
+    // first three open races (or a driver who never proved a key) as a ghost.
     // BLUE_FLAGS "on": race control warns, then gives 5 s to, a lapped car holding up the car lapping it, in "log" too
-    "STEWARD_MODE": "log",
-    "SAFETY_GHOSTS": "off",
+    "STEWARD_MODE": "enforce",
+    "SAFETY_GHOSTS": "on",
+    "SAFETY_PROBATION": "off",
     "BLUE_FLAGS": "off",
     "ANALYTICS_ACCOUNT_ID": "e8e4c67fe1996448b0e6ab6238f31867",
     "ANALYTICS_D1_ID": "25f4a169-a3fe-454b-995f-eb0509f4f56f",
@@ -104,8 +111,9 @@
     // Public stats reads per address per minute (/api/stats, /api/stats/circuit, /api/stats/popular, /api/stats/totals, /api/stats/public)
     { "name": "STATS_LIMIT", "namespace_id": "1010", "simple": { "limit": 30, "period": 60 } }
   ],
-  // Every ten minutes the usage reports waiting are added into the day's totals (cloudflare/api/usage.ts rollUpUsage)
-  "triggers": { "crons": ["*/10 * * * *"] },
+  // Every hour the usage reports waiting are added into the day's totals (usage.ts rollUpUsage) and expired
+  // maintenance rows (lap_posts, old steward_incidents) are pruned off the hot path
+  "triggers": { "crons": ["0 * * * *"] },
   // Workers caching: the circuit GLBs from R2 are kept at the edge, tiered, with byte ranges served from the cache
   "cache": { "enabled": true },
   // Workers Logs: what the code logs (refused laps, errors) is kept; the log Cloudflare writes for every request is not.

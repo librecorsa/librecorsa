@@ -24,6 +24,7 @@ import {
   projectionDepth,
   reference,
   screenCoordinate,
+  mix,
   smoothstep,
   sqrt,
   step,
@@ -102,9 +103,10 @@ const SUNRAYS = { scale: 0.25, samples: 24, reach: 0.9, g: 0.7, strength: 0.6, o
 /**
  * A headlight's beam in the air: the bright core of its cone (`innerRad`..`outerRad`, narrower than the light it puts on
  * the road), out to `reachM`, falling off by the inverse square from the beam's own strength at `matchM` (the beams'
- * softer fall-off on the road would light the air to their full reach, and sample badly)
+ * softer fall-off on the road would light the air to their full reach, and sample badly); a dipped beam's cut-off in the
+ * air, as sines of the angle over its axis: dark from `cutOver` up, full from `cutUnder` down
  */
-const BEAM_AIR = { outerRad: 0.3, innerRad: 0.1, reachM: 40, matchM: 10 } as const;
+const BEAM_AIR = { outerRad: 0.3, innerRad: 0.1, reachM: 40, matchM: 10, cutOver: 0.03, cutUnder: -0.012 } as const;
 
 /** The flash on the open sky: its colour (linear, times the flash's level and gain) and how it gathers toward the strike */
 const FLASH = { color: [0.75, 0.82, 1] as const, gain: 1.5, toward: 6 } as const;
@@ -228,8 +230,8 @@ export function createAtmosphere(air: AirUniforms, opts: { reversedDepth: boolea
   const tmp = new THREE.Vector3();
   const camFwd = new THREE.Vector3();
   const score = new Float64Array(K);
-  type Pick = { x: number; y: number; z: number; range: number; dx: number; dy: number; dz: number; cosOuter: number; r: number; g: number; b: number; cosInner: number; decay: number };
-  const picks: Pick[] = Array.from({ length: K }, () => ({ x: 0, y: 0, z: 0, range: 0, dx: 0, dy: 0, dz: 1, cosOuter: 0, r: 0, g: 0, b: 0, cosInner: 1, decay: 2 }));
+  type Pick = { x: number; y: number; z: number; range: number; dx: number; dy: number; dz: number; cosOuter: number; r: number; g: number; b: number; cosInner: number; decay: number; flat: number };
+  const picks: Pick[] = Array.from({ length: K }, () => ({ x: 0, y: 0, z: 0, range: 0, dx: 0, dy: 0, dz: 1, cosOuter: 0, r: 0, g: 0, b: 0, cosInner: 1, decay: 2, flat: 0 }));
   const beamOuterCos = Math.cos(BEAM_AIR.outerRad);
   const beamInnerCos = Math.cos(BEAM_AIR.innerRad);
   const BEAM_RGB = new THREE.Color(0xf6f9ff);
@@ -303,6 +305,9 @@ export function createAtmosphere(air: AirUniforms, opts: { reversedDepth: boolea
               const lc = lightCol.element(i).toVar();
               const cosInner = ld.w.toVar();
               const cosOuter = lightOuter.element(i).x.toVar();
+              // a dipped headlight's beam is flat: lit up to its cut-off just above the axis, dark over it (the cone alone
+              // sent a shaft up into the sky, most of all seen from in front of the car)
+              const flat = lightOuter.element(i).y.toVar();
               // the part of the ray inside the spot's cone (its forward half): the samples go there only, so a narrow
               // beam is never a scatter of single bright pixels
               const co = cp.sub(lp.xyz).toVar();
@@ -358,11 +363,15 @@ export function createAtmosphere(air: AirUniforms, opts: { reversedDepth: boolea
                   const dl = max(length(l), VOLUMETRIC.minDistM).toVar();
                   const toLight = l.div(dl).toVar();
                   const cone = smoothstep(cosOuter, cosInner, dot(toLight.negate(), ld.xyz));
+                  // how far over the beam's axis the sample sits (the sine of the angle, the world's up as the profile has it)
+                  const over = toLight.y.negate().sub(ld.y);
+                  // (lit under `cutUnder`, dark over `cutOver`: WGSL's smoothstep wants its edges in rising order)
+                  const cut = mix(float(1), float(1).sub(smoothstep(BEAM_AIR.cutUnder, BEAM_AIR.cutOver, over)), flat);
                   const q = dl.div(lp.w);
                   const fall = clamp(float(1).sub(q.mul(q).mul(q).mul(q)), 0.0, 1.0);
                   // the inverse square cancels against the samples' density (every light falls off so in the air)
                   const trans = exp(beamAir.mul(t).negate());
-                  acc.addAssign(lc.xyz.mul(cone.mul(fall).mul(fall).mul(trans).mul(phaseHG(dot(toLight, rd), VOLUMETRIC.g))));
+                  acc.addAssign(lc.xyz.mul(cone.mul(cut).mul(fall).mul(fall).mul(trans).mul(phaseHG(dot(toLight, rd), VOLUMETRIC.g))));
                 }
                 sum.addAssign(acc.mul(tb.sub(ta).div(dist.mul(volSamples))));
               });
@@ -570,6 +579,7 @@ export function createAtmosphere(air: AirUniforms, opts: { reversedDepth: boolea
               g: v.color.g * k,
               b: v.color.b * k,
               decay: 2,
+              flat: 0,
             });
           });
         }
@@ -605,6 +615,7 @@ export function createAtmosphere(air: AirUniforms, opts: { reversedDepth: boolea
             g: BEAM_RGB.g * k,
             b: BEAM_RGB.b * k,
             decay: 2,
+            flat: b.lowBeam ? 1 : 0,
           })
         );
       }
@@ -617,7 +628,7 @@ export function createAtmosphere(air: AirUniforms, opts: { reversedDepth: boolea
         posArr[i].set(p.x, p.y, p.z, p.range);
         dirArr[i].set(p.dx, p.dy, p.dz, p.cosInner);
         colArr[i].set(p.r, p.g, p.b, p.decay);
-        outerArr[i].set(p.cosOuter, 0, 0, 0);
+        outerArr[i].set(p.cosOuter, p.flat, 0, 0);
       }
       lightCount.value = count;
     },

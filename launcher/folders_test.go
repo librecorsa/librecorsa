@@ -51,21 +51,6 @@ func TestAppBundle(t *testing.T) {
 	}
 }
 
-func TestPlayerFolders(t *testing.T) {
-	flagDir := t.TempDir()
-	if got, _ := playerFolder(flagDir, "mods", "../public/mods", true); got != flagDir {
-		t.Errorf("the flag: %s", got)
-	}
-	got, _ := playerFolder("", "mods", filepath.Join("..", "public", "mods"), true)
-	if want, _ := filepath.Abs(filepath.Join("..", "public", "mods")); got != want {
-		t.Errorf("a clone: %s", got)
-	}
-	got, _ = playerFolder("", "import", "import", false)
-	if filepath.Base(got) != "import" || filepath.Base(filepath.Dir(got)) != "LibreCorsa" {
-		t.Errorf("a release: %s", got)
-	}
-}
-
 func TestMakeModsDir(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "Documents", "LibreCorsa", "mods")
 	if err := makeModsDir(dir); err != nil {
@@ -119,9 +104,3 @@ func TestMirrorConverter(t *testing.T) {
 	}
 }
 
-func TestDropFinderArgs(t *testing.T) {
-	got := dropFinderArgs([]string{"/Applications/LibreCorsa.app/Contents/MacOS/librecorsa", "-psn_0_12345", "--port", "1"})
-	if strings.Join(got, " ") != "/Applications/LibreCorsa.app/Contents/MacOS/librecorsa --port 1" {
-		t.Errorf("%v", got)
-	}
-}

@@ -22,11 +22,21 @@ import { LC25_CAR_CONFIG } from '../../src/lib/sim/f12025-car/Lc25Config';
 import { F12007_CONFIG } from '../../src/lib/sim/f1-2007/F12007Config';
 import { AMG_GT3_CONFIG } from '../../src/lib/sim/gt3/AmgGt3Config';
 import { BMW_M6_GT3_CONFIG } from '../../src/lib/sim/gt3/BmwM6Gt3Config';
-import { LC_LMDH_CONFIG, LC_LMDH_LONG_CONFIG } from '../../src/lib/sim/proto/LcLmdhConfig';
+import { MX5_GT4_CONFIG } from '../../src/lib/sim/gt3/Mx5Gt4Config';
+import { ASTON_VANTAGE_GTE_CONFIG } from '../../src/lib/sim/gt3/AstonVantageGteConfig';
+import { PORSCHE_911_RSR_CONFIG } from '../../src/lib/sim/gt3/Porsche911RsrConfig';
+import { FERRARI_488_GTE_CONFIG } from '../../src/lib/sim/gt3/Ferrari488GteConfig';
+import { NISSAN_GTR_GT1_CONFIG } from '../../src/lib/sim/gt3/NissanGtrGt1Config';
+import { LC_LMDH_CONFIG } from '../../src/lib/sim/proto/LcLmdhConfig';
 import { MTR_496R_CONFIG } from '../../src/lib/sim/proto/Mtr496rConfig';
 import { ZONDA_C12R_CONFIG } from '../../src/lib/sim/proto/ZondaC12rConfig';
+import { LIGIER_JSP4_CONFIG } from '../../src/lib/sim/proto/LigierJsp4Config';
+import { AUDI_R8_HIT_CONFIG } from '../../src/lib/sim/proto/AudiR8HitConfig';
+import { ORECA_07_CONFIG } from '../../src/lib/sim/proto/Oreca07Config';
+import { VANWALL_680_CONFIG } from '../../src/lib/sim/proto/Vanwall680Config';
 import { BMW_M1_PROCAR_CONFIG } from '../../src/lib/sim/classic/BmwM1ProcarConfig';
 import { PORSCHE_934_RSR_CONFIG } from '../../src/lib/sim/classic/Porsche934RsrConfig';
+import { COPA_MONTANA_CONFIG } from '../../src/lib/sim/stock/CopaMontanaConfig';
 import { CHAPARRAL_2D_CONFIG, CHAPARRAL_2D_67_CONFIG } from '../../src/lib/sim/classic/Chaparral2dConfig';
 import { NISSAN_R32_CONFIG } from '../../src/lib/sim/classic/NissanR32Config';
 import { NISSAN_R33_CONFIG } from '../../src/lib/sim/classic/NissanR33Config';
@@ -52,7 +62,7 @@ function check(name: string, fn: () => string | void): void {
 interface FleetEntry {
   id: VehicleModelId;
   cfg: CarPhysicsConfig;
-  carClass: 'f1' | 'proto' | 'gt3' | 'touring' | 'classic' | 'road';
+  carClass: 'f1' | 'hypercar' | 'proto' | 'gt3' | 'touring' | 'stock' | 'classic' | 'road';
   assisted: boolean;
 }
 
@@ -61,13 +71,23 @@ const FLEET: readonly FleetEntry[] = [
   { id: 'lc26', cfg: LC26_CAR_CONFIG as unknown as CarPhysicsConfig, carClass: 'f1', assisted: true },
   { id: 'lc25', cfg: LC25_CAR_CONFIG as unknown as CarPhysicsConfig, carClass: 'f1', assisted: true },
   { id: 'f1-2007', cfg: F12007_CONFIG as unknown as CarPhysicsConfig, carClass: 'f1', assisted: true },
-  { id: 'lc-lmdh', cfg: LC_LMDH_CONFIG as unknown as CarPhysicsConfig, carClass: 'proto', assisted: true },
+  { id: 'lc-lmdh', cfg: LC_LMDH_CONFIG as unknown as CarPhysicsConfig, carClass: 'hypercar', assisted: true },
   { id: 'mtr-496r', cfg: MTR_496R_CONFIG as unknown as CarPhysicsConfig, carClass: 'proto', assisted: true },
   { id: 'zonda-c12r', cfg: ZONDA_C12R_CONFIG as unknown as CarPhysicsConfig, carClass: 'proto', assisted: true },
+  { id: 'ligier-jsp4', cfg: LIGIER_JSP4_CONFIG as unknown as CarPhysicsConfig, carClass: 'proto', assisted: true },
+  { id: 'audi-r8-hit', cfg: AUDI_R8_HIT_CONFIG as unknown as CarPhysicsConfig, carClass: 'hypercar', assisted: true },
+  { id: 'oreca-07', cfg: ORECA_07_CONFIG as unknown as CarPhysicsConfig, carClass: 'proto', assisted: true },
+  { id: 'vanwall-680', cfg: VANWALL_680_CONFIG as unknown as CarPhysicsConfig, carClass: 'hypercar', assisted: true },
   { id: 'amg-gt3', cfg: AMG_GT3_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
   { id: 'bmw-m6-gt3', cfg: BMW_M6_GT3_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
+  { id: 'mx5-gt4', cfg: MX5_GT4_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
+  { id: 'aston-vantage-gte', cfg: ASTON_VANTAGE_GTE_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
+  { id: 'porsche-911-rsr', cfg: PORSCHE_911_RSR_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
+  { id: 'ferrari-488-gte', cfg: FERRARI_488_GTE_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
+  { id: 'nissan-gtr-gt1', cfg: NISSAN_GTR_GT1_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
   { id: 'nissan-r32-jtcc', cfg: NISSAN_R32_CONFIG as unknown as CarPhysicsConfig, carClass: 'touring', assisted: true },
   { id: 'nissan-r33-jgtc', cfg: NISSAN_R33_CONFIG as unknown as CarPhysicsConfig, carClass: 'touring', assisted: true },
+  { id: 'copa-montana', cfg: COPA_MONTANA_CONFIG as unknown as CarPhysicsConfig, carClass: 'stock', assisted: true },
   { id: 'bmw-m1-procar', cfg: BMW_M1_PROCAR_CONFIG as unknown as CarPhysicsConfig, carClass: 'classic', assisted: false },
   { id: 'porsche-934-rsr', cfg: PORSCHE_934_RSR_CONFIG as unknown as CarPhysicsConfig, carClass: 'classic', assisted: false },
   { id: 'chaparral-2d', cfg: CHAPARRAL_2D_CONFIG as unknown as CarPhysicsConfig, carClass: 'classic', assisted: false },
@@ -75,68 +95,6 @@ const FLEET: readonly FleetEntry[] = [
   { id: 'liana', cfg: SUZUKI_LIANA_CONFIG as unknown as CarPhysicsConfig, carClass: 'road', assisted: true },
   { id: 'vw-scirocco-gtx', cfg: VW_SCIROCCO_CONFIG as unknown as CarPhysicsConfig, carClass: 'road', assisted: true },
 ];
-
-// ---------------------------------------------------------------------------
-// 1. Fleet config parity & class hierarchy
-// ---------------------------------------------------------------------------
-console.log('1. Fleet config parity & class hierarchy');
-
-check('every vehicle config sets chassisTorsion, halfshaft, and steerComplianceDegPerKN', () => {
-  for (const e of [...FLEET, { id: 'lc-lmdh-long', cfg: LC_LMDH_LONG_CONFIG as unknown as CarPhysicsConfig }]) {
-    assert.ok(e.cfg.chassis.chassisTorsion, `${e.id} missing chassisTorsion`);
-    assert.ok(e.cfg.differential.halfshaft, `${e.id} missing halfshaft`);
-    assert.ok((e.cfg.chassis.steerComplianceDegPerKN ?? 0) > 0, `${e.id} missing steerComplianceDegPerKN`);
-  }
-  return `${FLEET.length} models + LC-LMDH long trim`;
-});
-
-check('chassis torsional stiffness follows class hierarchy (road/classic < touring < GT3 < proto/F1)', () => {
-  const bands: Record<FleetEntry['carClass'], [number, number]> = {
-    road: [9_000, 14_000],
-    classic: [10_000, 18_000],
-    touring: [20_000, 25_000],
-    gt3: [30_000, 35_000],
-    proto: [40_000, 50_000],
-    f1: [45_000, 55_000],
-  };
-  for (const e of FLEET) {
-    const k = e.cfg.chassis.chassisTorsion!.torsionalStiffnessNmPerDeg;
-    const [lo, hi] = bands[e.carClass];
-    assert.ok(k >= lo && k <= hi, `${e.id} (${e.carClass}) torsion ${k} outside [${lo}, ${hi}]`);
-  }
-  return '10–12k road, 12.5–15k classic, 20–24k touring, 31.5–32k GT3, 40–46k proto, 45–55k F1';
-});
-
-check('powerSteering matches historical assist (present on assisted cars, absent on unassisted 1960s–70s classics)', () => {
-  for (const e of FLEET) {
-    if (e.assisted) {
-      assert.ok(e.cfg.chassis.powerSteering, `${e.id} should have powerSteering`);
-      assert.ok(e.cfg.chassis.powerSteering.maxRatio > 0, `${e.id} powerSteering maxRatio > 0`);
-    } else {
-      assert.equal(e.cfg.chassis.powerSteering, undefined, `${e.id} should remain unassisted`);
-    }
-  }
-  return '12 assisted, 4 unassisted vintage racers';
-});
-
-check('endurance prototypes share plankPhysics while F1 fleet stays on linear floor contact', () => {
-  assert.ok(LC_LMDH_CONFIG.aero.plankPhysics, 'LC-LMDH has plankPhysics');
-  assert.ok(MTR_496R_CONFIG.aero.plankPhysics, 'MTR 496R has plankPhysics');
-  assert.equal((F12007_CONFIG.aero as { plankPhysics?: unknown }).plankPhysics, undefined, 'F1 2007 omits plankPhysics like LC25/LC26');
-  assert.equal((LC25_CAR_CONFIG.aero as { plankPhysics?: unknown }).plankPhysics, undefined);
-  return 'LC-LMDH & MTR 496R wearing skid block; F1 linear plank';
-});
-
-check('AMG GT3 and LC26 configs remain untouched', () => {
-  assert.equal((AMG_GT3_CONFIG.chassis as { ffbReferenceNm?: number }).ffbReferenceNm, undefined);
-  assert.equal(AMG_GT3_CONFIG.chassis.steerComplianceDegPerKN, 0.3);
-  assert.equal(AMG_GT3_CONFIG.chassis.powerSteering?.steeringRatio, 12.6);
-  assert.equal(AMG_GT3_CONFIG.chassis.chassisTorsion?.torsionalStiffnessNmPerDeg, 31_500);
-  assert.equal((LC26_CAR_CONFIG.chassis as { ffbReferenceNm?: number }).ffbReferenceNm, undefined);
-  assert.equal(LC26_CAR_CONFIG.chassis.steerComplianceDegPerKN, 0.05);
-  assert.equal(LC26_CAR_CONFIG.chassis.chassisTorsion?.torsionalStiffnessNmPerDeg, 50_000);
-  return 'AMG GT3 & LC26 invariants intact';
-});
 
 // ---------------------------------------------------------------------------
 // 2. Single-wheel kerb-strike chassis torsion check

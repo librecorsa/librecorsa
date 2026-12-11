@@ -9,6 +9,7 @@
 import trackIndex from "../../public/tracks/index.json";
 import { checkAwardInput, grantAward, listAwards, revokeAward, type AdminAward } from "./awards";
 import { deleteDriverLaps, deleteLaps, driverNameKey } from "./board";
+import { deleteBannedCareers } from "./career-board";
 import { rollUpUsage, utcDay } from "./usage";
 import type { D1Database, R2Bucket } from "./types";
 
@@ -114,8 +115,18 @@ export interface AdminStats {
     stutter?: UsageGroup[];
     hold?: UsageGroup[];
     fps_device?: UsageGroup[];
+    fps_quality?: UsageGroup[];
+    auto_step?: UsageGroup[];
+    pressure?: UsageGroup[];
+    recovery?: UsageGroup[];
+    ram?: UsageGroup[];
+    cores?: UsageGroup[];
+    channel?: UsageGroup[];
+    engine?: UsageGroup[];
     gpu?: UsageGroup[];
   } | null;
+  /** Daily hardware & stability counts from `usage_extra` over the range (for deploy before/after trends); null before migration 0004 */
+  hardwarePerDay?: { day: string; name: string; value: string; sessions: number }[] | null;
   /**
    * The builds sessions ran on, per day, and the day each build was first reported (over all time, so a build from
    * before the range keeps its real age) with its sessions that day and that day's sessions on any build; null before
@@ -294,6 +305,12 @@ export async function adminStats(deps: AdminDeps, url: URL): Promise<Answer> {
       ),
     ),
     () => orNull(() =>
+      all<{ day: string; name: string; value: string; sessions: number }>(
+        "SELECT day, name, value, sessions FROM usage_extra WHERE day >= ? AND name IN ('fps_device', 'renderer', 'stutter', 'hitches', 'hold', 'auto_step', 'recovery') ORDER BY day, name, value",
+        from,
+      ),
+    ),
+    () => orNull(() =>
       inTurn([
         () => all<{ day: string; build: string; sessions: number; minutes: number }>(
           "SELECT day, value AS build, sessions, minutes FROM usage_extra WHERE name = 'build' AND day >= ? ORDER BY day, sessions DESC",
@@ -372,7 +389,7 @@ export async function adminStats(deps: AdminDeps, url: URL): Promise<Answer> {
     ]),
   );
 
-  const [sums, perDay, countries, circuitDays, byCar, byMode, byCountry, circuitModes, extraRows, buildRows] = await usage();
+  const [sums, perDay, countries, circuitDays, byCar, byMode, byCountry, circuitModes, extraRows, hwDayRows, buildRows] = await usage();
   const [names, namesPerDay, lapsPerDay, lapKinds, everyBoard, topDrivers, challenges] = await board();
   const raceRows = await races();
   const [liveNow, accountNumbers] = await Promise.all([live, accounts]);
@@ -469,8 +486,19 @@ export async function adminStats(deps: AdminDeps, url: URL): Promise<Answer> {
           stutter: extra("stutter"),
           hold: extra("hold"),
           fps_device: extra("fps_device"),
+          fps_quality: extra("fps_quality"),
+          auto_step: extra("auto_step"),
+          pressure: extra("pressure"),
+          recovery: extra("recovery"),
+          ram: extra("ram"),
+          cores: extra("cores"),
+          channel: extra("channel"),
+          engine: extra("engine"),
           gpu: extra("gpu"),
         }
+      : null,
+    hardwarePerDay: hwDayRows
+      ? hwDayRows.map((r) => ({ day: String(r.day), name: String(r.name), value: String(r.value), sessions: num(r.sessions) }))
       : null,
     builds: buildRows
       ? {
@@ -630,6 +658,8 @@ export async function adminBanDriver(db: D1Database, ghosts: R2Bucket | undefine
     .bind(nameKey, keyHash, accountId, reason, nowMs)
     .run();
   const deleted = await deleteDriverLaps({ db, ghosts }, nameKey);
+  // Their careers off the career board too (under the name, and any their key or account sent under another)
+  await deleteBannedCareers(db, nameKey, keyHash, accountId);
   return { status: 200, body: { ok: true, nameKey, key: keyHash !== null, account: accountId !== null, deleted } };
 }
 

@@ -4,7 +4,7 @@
  * room in different places, so moving the pedals in landscape leaves portrait alone.
  *
  * A part is one cluster the editor frames: the steering, the pedals (or, with tilt steering, the brake and the
- * throttle) and the round driving buttons over them. It is placed from its bottom corner on its side of the screen
+ * throttle), the shift buttons and the row of round driving buttons over them, or one of those buttons on its own. It is placed from its bottom corner on its side of the screen
  * (bottom left for the left thumb's controls, bottom right for the right's): `x` and `y` move that corner from where
  * the controls sit at 100 %, at the edges and at the bottom (% of the safe frame: x right, y down), and `scale` is its
  * size against 100 %. A placed cluster no longer follows Size, Distance from edge and Height, which still move the
@@ -13,8 +13,17 @@
  * Saved with the touch settings, on this device only (save-model.ts).
  */
 
+/**
+ * The right thumb's round driving buttons, each of which the editor can also move on its own: active aero, Boost,
+ * Overtake, an automatic gearbox's reverse / drive (with tilt steering that one is the left thumb's `gearButtons`) and
+ * the headlamp. One left in its row goes with the row (`buttons`); one placed on its own leaves it, and the rest close up.
+ */
+export const TOUCH_BUTTON_IDS = ["aero", "boost", "overtake", "reverse", "headlights"] as const;
+export type TouchButtonId = (typeof TOUCH_BUTTON_IDS)[number];
+export const isTouchButtonId = (v: unknown): v is TouchButtonId => typeof v === "string" && (TOUCH_BUTTON_IDS as readonly string[]).includes(v);
+
 /** The clusters the editor moves: the left thumb's and the right's, for sliders, buttons, wheel and tilt steering */
-export const TOUCH_PART_IDS = ["steer", "pedals", "buttons", "brake", "throttle", "gearButtons", "shiftUp", "shiftDown"] as const;
+export const TOUCH_PART_IDS = ["steer", "pedals", "buttons", "brake", "throttle", "gearButtons", "shiftUp", "shiftDown", ...TOUCH_BUTTON_IDS] as const;
 export type TouchPartId = (typeof TOUCH_PART_IDS)[number];
 export const isTouchPartId = (v: unknown): v is TouchPartId => typeof v === "string" && (TOUCH_PART_IDS as readonly string[]).includes(v);
 
@@ -35,6 +44,49 @@ export interface TouchParts {
   portrait?: TouchLayoutParts;
   /** Orientations saved after shiftUp/shiftDown became independent parts; absent for pre-split orientations */
   split?: Partial<Record<TouchOrientation, true>>;
+  /**
+   * The driving buttons the player hid in the layout editor, per orientation (#414): not drawn, and the rest of their
+   * row closes up as for a button that is not up. Their actions still work from the keyboard, a controller or a wheel.
+   * Kept apart from the placements: a button's part means it was moved out of its row, which hiding does not.
+   */
+  hidden?: Partial<Record<TouchOrientation, TouchButtonId[]>>;
+}
+
+/**
+ * The driving button a part hides, or null for a part the car cannot drive without: only the round driving buttons can
+ * be hidden, never the steering, the pedals (or the brake and throttle) or the shift buttons. With tilt steering an
+ * automatic gearbox's reverse / drive is the left thumb's row (`gearButtons`), which holds nothing else.
+ */
+export const touchHideIdOf = (id: TouchPartId): TouchButtonId | null => (isTouchButtonId(id) ? id : id === "gearButtons" ? "reverse" : null);
+
+/** One orientation's hidden driving buttons, in TOUCH_BUTTON_IDS order; anything else is dropped */
+export function cleanTouchHidden(raw: unknown): TouchButtonId[] {
+  if (!Array.isArray(raw)) return [];
+  return TOUCH_BUTTON_IDS.filter((id) => raw.includes(id));
+}
+
+/** The driving buttons hidden in this orientation */
+export const touchHiddenButtons = (parts: TouchParts | undefined, orientation: TouchOrientation): ReadonlySet<TouchButtonId> =>
+  new Set(parts?.hidden?.[orientation] ?? []);
+
+/** `parts` with one driving button hidden or shown again in one orientation; the placements are left as they are */
+export function withTouchButtonHidden(parts: TouchParts | undefined, orientation: TouchOrientation, id: TouchButtonId, hidden: boolean): TouchParts {
+  const now = new Set(parts?.hidden?.[orientation] ?? []);
+  if (hidden) now.add(id);
+  else now.delete(id);
+  return withTouchHidden(parts, orientation, [...now]);
+}
+
+/** `parts` with one orientation's hidden driving buttons replaced (empty: every one shows again) */
+export function withTouchHidden(parts: TouchParts | undefined, orientation: TouchOrientation, ids: readonly TouchButtonId[]): TouchParts {
+  const kept = cleanTouchHidden(ids);
+  const out: TouchParts = { ...parts };
+  const hidden: Partial<Record<TouchOrientation, TouchButtonId[]>> = { ...parts?.hidden };
+  if (kept.length) hidden[orientation] = kept;
+  else delete hidden[orientation];
+  if (Object.keys(hidden).length) out.hidden = hidden;
+  else delete out.hidden;
+  return out;
 }
 
 /** The orientation a window of this size keeps its parts under */
@@ -95,6 +147,14 @@ export function parseTouchParts(raw: unknown): TouchParts {
     }
     if (Object.keys(split).length) out.split = split;
   }
+  if (r.hidden && typeof r.hidden === "object") {
+    const hidden: Partial<Record<TouchOrientation, TouchButtonId[]>> = {};
+    for (const o of TOUCH_ORIENTATIONS) {
+      const ids = cleanTouchHidden((r.hidden as Record<string, unknown>)[o]);
+      if (ids.length) hidden[o] = ids;
+    }
+    if (Object.keys(hidden).length) out.hidden = hidden;
+  }
   return out;
 }
 
@@ -120,6 +180,8 @@ export function withTouchLayoutParts(
   return out;
 }
 
-/** Any cluster placed in the editor, in this orientation or (without one) in either */
-export const touchPartsMoved = (parts: TouchParts | undefined, orientation?: TouchOrientation): boolean =>
-  orientation ? Object.keys(parts?.[orientation] ?? {}).length > 0 : TOUCH_ORIENTATIONS.some((o) => Object.keys(parts?.[o] ?? {}).length > 0);
+/** Any cluster placed or driving button hidden in the editor, in this orientation or (without one) in either */
+export const touchPartsMoved = (parts: TouchParts | undefined, orientation?: TouchOrientation): boolean => {
+  const changed = (o: TouchOrientation) => Object.keys(parts?.[o] ?? {}).length > 0 || (parts?.hidden?.[o]?.length ?? 0) > 0;
+  return orientation ? changed(orientation) : TOUCH_ORIENTATIONS.some(changed);
+};

@@ -494,12 +494,14 @@ async function main() {
   await ready;
   const layouts = opts.layouts.map(({ id, file }) => new Layout(id, file));
   const ref = layouts[0];
-  // Drawn barriers the cars hit (track data `mesh.barrierMeshes`) are physics: they stay in each layout's file
+  // Drawn barriers the cars hit (track data `mesh.barrierMeshes`, and `mesh.barrierAreas`' meshes) are physics: they
+  // stay in each layout's file
   const keepNames = [
     ...new Set(
       layouts.flatMap((l) => {
         const td = path.join("public/tracks", l.id, "track_data.json");
-        return existsSync(td) ? (JSON.parse(readFileSync(td, "utf8")).metadata?.mesh?.barrierMeshes ?? []) : [];
+        const mesh = existsSync(td) ? JSON.parse(readFileSync(td, "utf8")).metadata?.mesh : undefined;
+        return [...(mesh?.barrierMeshes ?? []), ...(mesh?.barrierAreas ?? []).flatMap((a) => a.meshes)];
       })
     ),
   ];

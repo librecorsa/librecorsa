@@ -106,6 +106,13 @@ export function applyCircuitWaterNodes(mat: THREE.Material): void {
  * Returns false (and changes nothing) when the geometry does not look like a set of trees.
  */
 export function prepareTreeGeometry(geometry: THREE.BufferGeometry, part: "trunk" | "canopy"): boolean {
+  // Pre-baked at build time (glTF custom attribute `_SCENERY_AO` loads as `_scenery_ao` in three)
+  if (geometry.getAttribute("sceneryAo")) return true;
+  const bakedAo = geometry.getAttribute("_scenery_ao");
+  if (bakedAo) {
+    geometry.setAttribute("sceneryAo", bakedAo);
+    return true;
+  }
   const pos = geometry.getAttribute("position");
   if (!pos || pos.count < 3) return false;
   const count = pos.count;
@@ -162,12 +169,18 @@ export function prepareTreeGeometry(geometry: THREE.BufferGeometry, part: "trunk
   const verts = new Int32Array(n);
   for (let i = 0; i < count; i++) {
     const k = comp[i] * 3;
-    const p = [pos.getX(i), pos.getY(i), pos.getZ(i)];
-    for (let a = 0; a < 3; a++) {
-      min[k + a] = Math.min(min[k + a], p[a]);
-      max[k + a] = Math.max(max[k + a], p[a]);
-      sum[k + a] += p[a];
-    }
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    if (x < min[k]) min[k] = x;
+    if (x > max[k]) max[k] = x;
+    if (y < min[k + 1]) min[k + 1] = y;
+    if (y > max[k + 1]) max[k + 1] = y;
+    if (z < min[k + 2]) min[k + 2] = z;
+    if (z > max[k + 2]) max[k + 2] = z;
+    sum[k] += x;
+    sum[k + 1] += y;
+    sum[k + 2] += z;
     verts[comp[i]]++;
   }
 

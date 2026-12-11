@@ -15,6 +15,8 @@
  *    rolling (a downshift mashed into a hairpin never drops out of gear); at a standstill down is neutral and down
  *    again reverse, up is neutral and up again first, and two quick presses down land in reverse. The LC26's classic
  *    engine has no neutral: first and reverse sit side by side.
+ * 8. A motorcycle's drum (`GearBoxData.pattern` 'motorcycle'): neutral between first and second by hand, the auto box
+ *    stepping between them directly.
  *
  * Usage: npx tsx scripts/verify/verify-gearbox.ts
  */
@@ -34,6 +36,9 @@ import type { SimulatorCar } from '../../src/lib/sim/simulator-car';
 import { LC26_DRIVETRAIN, LC26_ENGINE } from '../../src/lib/sim/lc26-data';
 import type { ControlInputs } from '../../src/types/f1';
 import { createFlatTestTrack } from '../lib/flat-track';
+import { VehiclePhysics } from '../../src/lib/sim/f12026-car/VehiclePhysics';
+import { FlatGroundQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
+import type { CarPhysicsConfig } from '../../src/lib/sim/f12026-car/F12026CarConfig';
 
 const DT = 1 / 120;
 const pad = createFlatTestTrack(30_000, 3000);
@@ -377,6 +382,104 @@ for (const m of MODELS) {
         `at a standstill ${walk.map(([dir], i) => `${label(dir)} → ${landed[i]}`).join(', ')}; two quick downs → ${doubleTap}`
     );
   }
+}
+
+// ---- 8. A motorcycle's drum (`GearBoxData.pattern` 'motorcycle') -----------------------------------------------------
+// Neutral between first and second, on VehiclePhysics with the AMG's data: by hand, from neutral up is second and down
+// first (down with the brake on at a standstill: reverse); from first up is second, or neutral with the clutch pulled or
+// at walking pace, and down stays in first; from second down is first, or neutral the same way; from reverse up is
+// neutral. A gear out of neutral on the move is the one pressed for, refused where it would over-rev; after a shift
+// among R, N, 1 and 2 a press waits 0.25 s. With the auto box on, first and second sit side by side.
+{
+  const MOTO = { ...AMG_GT3_CONFIG, gearbox: { ...AMG_GT3_CONFIG.gearbox, pattern: 'motorcycle' as const } } as unknown as CarPhysicsConfig;
+  const flat = new FlatGroundQuery(0);
+  const FINE = 1 / 240;
+  const make = (kmh: number, gear: 'neutral' | 'keep' = 'keep') => {
+    const v = new VehiclePhysics({ ground: flat, config: MOTO, airDensity: 1.225 });
+    v.autoShift = false;
+    v.reset(0, 0, 0, kmh / 3.6);
+    if (gear === 'neutral') {
+      v.step(FINE, { throttle: 0, brake: 0, steer: 0, neutral: true });
+      // Past the change into neutral
+      for (let i = 0; i < 48; i++) v.step(FINE, { throttle: 0, brake: 0, steer: 0 });
+    }
+    return v;
+  };
+  /** One press, then 0.4 s for the shift and the lock-out to pass; the car held at its speed by a frozen clock */
+  const press = (v: VehiclePhysics, dir: 1 | -1, o: { brake?: number; clutch?: number } = {}) => {
+    const base = { throttle: 0, brake: o.brake ?? 0, steer: 0, clutch: o.clutch };
+    v.step(FINE, { ...base, shiftUp: dir > 0, shiftDown: dir < 0 });
+    for (let i = 0; i < 96; i++) v.step(FINE, base);
+    return v.gear;
+  };
+  // At a standstill: N up 2, down N (walking pace), down 1, down 1, up N, down + brake R, down R, up N
+  const s = make(0, 'neutral');
+  const walk: [1 | -1, { brake?: number }, number][] = [
+    [1, {}, 2],
+    [-1, {}, 0],
+    [-1, {}, 1],
+    [-1, {}, 1],
+    [1, {}, 0],
+    [-1, { brake: 1 }, -1],
+    [-1, { brake: 1 }, -1],
+    [1, {}, 0],
+  ];
+  const landed = walk.map(([dir, o]) => press(s, dir, o));
+  const label = (g: number) => (g < 0 ? 'R' : g === 0 ? 'N' : String(g));
+  check(
+    walk.every(([, , g], i) => landed[i] === g),
+    `motorcycle drum at a standstill, from N: ${walk.map(([dir, o], i) => `${dir > 0 ? 'up' : 'down'}${o.brake ? '+brake' : ''} → ${label(landed[i])}`).join(', ')}`
+  );
+  // On the move (40 km/h): second down is first, first up second, second down with the clutch pulled N, N down first
+  const m = make(40);
+  const fromGear = m.gear;
+  const moving = [press(m, 1), press(m, -1), press(m, 1), press(m, -1, { clutch: 1 }), press(m, -1)];
+  check(
+    fromGear === 1 && moving.join() === '2,1,2,0,1',
+    `motorcycle drum at 40 km/h from ${label(fromGear)}: up, down, up, down+clutch, down → ${moving.map(label).join(', ')}`
+  );
+  // At 125 km/h in neutral: first would over-rev, so down is refused; up gives the second pressed for, not the road's gear
+  const fast = make(125, 'neutral');
+  const fastDown = press(fast, -1);
+  const fastUp = press(fast, 1);
+  // From first at 40 km/h, up with the clutch pulled is neutral
+  const clutchUp = make(40);
+  const clutchUpGear = press(clutchUp, 1, { clutch: 1 });
+  check(
+    fastDown === 0 && fastUp === 2 && clutchUpGear === 0,
+    `motorcycle drum: at 125 km/h in N down → ${label(fastDown)} (first refused), up → ${label(fastUp)}; up from first with the clutch at 40 km/h → ${label(clutchUpGear)}`
+  );
+  // Two presses up two frames apart from N at a standstill: second at once, third once the lock-out has passed
+  const lock = make(0, 'neutral');
+  let secondAt = Infinity;
+  let thirdAt = Infinity;
+  for (let i = 0, t = 0; t < 0.6; i++, t += FINE) {
+    lock.step(FINE, { throttle: 0, brake: 0, steer: 0, shiftUp: i === 0 || i === 2 });
+    if (lock.gear === 2 && secondAt === Infinity) secondAt = t;
+    if (lock.gear === 3 && thirdAt === Infinity) thirdAt = t;
+  }
+  check(
+    secondAt < 0.01 && thirdAt - secondAt >= 0.25 - 2 * FINE && thirdAt < 0.3,
+    `motorcycle drum: two quick presses up from N → 2nd after ${Math.round(secondAt * 1000)} ms, 3rd ${Math.round((thirdAt - secondAt) * 1000)} ms later (the 250 ms lock-out)`
+  );
+  // The auto box on, from N at a standstill: flat out and then the brakes to a stop, it steps between first and second
+  // directly and never stops in N
+  const auto = make(0, 'neutral');
+  auto.autoShift = true;
+  const gears: number[] = [auto.gear];
+  const drive = (s: number, throttle: number, brake: number) => {
+    for (let t = 0; t < s; t += 1 / 120) {
+      auto.step(1 / 120, { throttle, brake, steer: 0 });
+      if (auto.gear !== gears[gears.length - 1]) gears.push(auto.gear);
+    }
+  };
+  drive(8, 1, 0);
+  drive(8, 0, 1);
+  const afterStart = gears.slice(1);
+  check(
+    gears[0] === 0 && afterStart.length >= 4 && !afterStart.includes(0) && afterStart.includes(2) && afterStart[afterStart.length - 1] === 1,
+    `motorcycle drum with the auto box, flat out from N then braking to a stop: ${gears.map(label).join(' → ')}`
+  );
 }
 
 console.log(failed ? `${failed} case(s) failed.` : 'The auto box honours the driver and never fights the engine.');

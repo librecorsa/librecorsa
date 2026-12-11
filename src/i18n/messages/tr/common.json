@@ -108,10 +108,13 @@
   },
   "carClass": {
     "openWheel": "Açık tekerlekli",
-    "gt3": "GT3",
+    "gt3": "GT",
+    "hypercar": "Hypercar",
     "proto": "Prototip",
+    "stock": "Stock Car",
     "classic": "Klasik",
-    "road": "Yol"
+    "road": "Yol",
+    "formulaStudent": "Formula Student"
   },
   "session": {
     "practice": "Antrenman",

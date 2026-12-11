@@ -2,7 +2,8 @@
  * Checks the spotter's calls without a browser (src/lib/sim/spotter.ts): which side a car alongside is called on, in
  * the player's car frame; three wide and the clears; "still there" once; nothing below walking pace, with the spotter
  * off or for a ghost; that time away (a pause, a hidden tab) never counts as time alongside; a blue flag said between
- * the side calls without upsetting them; and every voice has every clip:
+ * the side calls without upsetting them, and cut with its radio click when one comes before it starts; and every voice
+ * has every clip:
  *   npx tsx scripts/verify/verify-spotter.ts
  */
 import assert from "node:assert/strict";
@@ -136,6 +137,48 @@ check("a blue flag is said between the side calls, which go on as before; nothin
   a.run(1000, [peer(2, 0)]);
   a.run(500, []);
   assert.deepEqual(a.calls, ["car_left", "blue_flag", "clear_left"]);
+});
+
+check("a delayed call cut before its moment (a side call, a reset) takes its radio click along", () => {
+  // A Web Audio stand-in that records each source: the clip or the radio's click, and whether it was stopped
+  const CLIP = { clip: true };
+  const sources: { clip: boolean; at: number; stopped: boolean }[] = [];
+  const node = () => ({ connect() {}, disconnect() {} });
+  const param = () => ({ value: 0 });
+  const ctx = {
+    currentTime: 10,
+    state: "running",
+    sampleRate: 24_000,
+    createGain: () => ({ ...node(), gain: param() }),
+    createBiquadFilter: () => ({ ...node(), type: "", frequency: param(), Q: param(), gain: param() }),
+    createBuffer: (_channels: number, len: number) => ({ getChannelData: () => new Float32Array(len) }),
+    createBufferSource: () => {
+      const rec = { clip: false, at: -1, stopped: false };
+      sources.push(rec);
+      return {
+        ...node(),
+        buffer: null as unknown,
+        onended: null as unknown,
+        start(at: number) {
+          rec.clip = this.buffer === CLIP;
+          rec.at = at;
+        },
+        stop() {
+          rec.stopped = true;
+        },
+      };
+    },
+  };
+  const s = new SpotterEngine();
+  // Every clip loaded
+  Object.defineProperty(s, "buffers", { value: { get: () => CLIP, has: () => true, set() {}, clear() {}, delete() {} } });
+  const out = { context: ctx, output: node() } as unknown as Parameters<SpotterEngine["say"]>[2];
+  s.say("blue_flag", ON, out, 0.4);
+  assert.deepEqual(sources.map((r) => [r.clip, r.at]), [[true, 10.4], [false, 10.4]], "the blue flag and its click, 0.4 s on");
+  (s as unknown as { play: (k: SpotterClipKey, c: SpotterConfig) => void }).play("car_left", ON);
+  assert.deepEqual(sources.map((r) => r.stopped), [true, true, false, false], "a side call in the delay cuts the blue flag and its click");
+  s.reset();
+  assert.deepEqual(sources.map((r) => r.stopped), [true, true, true, true], "a reset cuts the call and its click");
 });
 
 check("every voice has every clip, 24 kHz mono 16-bit", () => {

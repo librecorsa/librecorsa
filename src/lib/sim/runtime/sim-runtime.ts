@@ -13,7 +13,7 @@
  * It knows nothing of threads or timers: `sim-worker.ts` feeds it messages and wall-clock time, and the headless
  * checks drive it directly (`scripts/verify/verify-sim-runtime.ts`). Nothing here may touch the page (window, storage, DOM).
  */
-import type { ControlInputs } from "@/types/f1";
+import type { CarTelemetry, ControlInputs } from "@/types/f1";
 import { setLc26OnRigidBody } from "@/lib/cars/lc26-engine";
 import { setLinearRackTrail } from "../f12026-car/steering-torque";
 import { createVehicleSim } from "@/lib/cars/vehicle-models";
@@ -24,11 +24,12 @@ import { trackRootFromColliderData } from "../track-colliders";
 import { AiOpponentField, aiDriversFor, type AiDriverDef } from "../ai-opponents";
 import type { OvertakingRaceControl } from "../overtaking-rules";
 import { TrackEnvironment } from "../track-environment";
+import { copyPlankContact, drainPlankContact } from "../plank-contact";
 import { blankCarState, captureCarState, PAGE_OWNED_TELEMETRY } from "./car-state";
 import { FIELD_POSE_STRIDE, packFieldPoses } from "./field-frame";
 import { CAR_CALLABLE, CAR_SETTABLE, SIM_TICK_S, type PageRaceControl, type RaceCommand, type SimCommand, type SimEvent } from "./sim-protocol";
-import { SHARED_FRAMES } from "./sim-shared";
-import { WorkerFfb, type OpenFfbSocket } from "./worker-ffb";
+import { attachSharedSimMemory, SHARED_FRAMES, type SharedFieldMeta, type SharedSimMemory } from "./sim-shared";
+import { WorkerFfb, type OpenFfbSocket, type WorkerFfbOptions } from "./worker-ffb";
 
 /** A stall longer than this is not caught up (s) */
 const MAX_CATCH_UP_S = 0.25;
@@ -133,13 +134,18 @@ export class SimRuntime {
   private framesHandled = 0;
   private statesReported = 0;
   private shared: Int32Array | null = null;
+  private sharedMem: SharedSimMemory | null = null;
+  private zeroCopy = false;
+  private readonly wallNowMs: () => number;
 
   /** `openFfbSocket`: how the worker opens the force-feedback bridge (none: never) */
   constructor(
     private readonly emit: (event: SimEvent) => void,
-    openFfbSocket: OpenFfbSocket | null = null
+    openFfbSocket: OpenFfbSocket | null = null,
+    opts: { wallNowMs?: () => number; ffb?: WorkerFfbOptions } = {}
   ) {
-    this.wheelFfb = new WorkerFfb(emit, openFfbSocket);
+    this.wallNowMs = opts.wallNowMs ?? (() => 0);
+    this.wheelFfb = new WorkerFfb(emit, openFfbSocket, opts.ffb);
     const rc = this.pageRc;
     this.pageRaceControl = {
       get racing() {
@@ -195,6 +201,8 @@ export class SimRuntime {
         return;
       case "shared":
         this.shared = command.words;
+        this.sharedMem = attachSharedSimMemory(command.words.buffer);
+        this.zeroCopy = command.zeroCopy === true && this.sharedMem !== null;
         Atomics.store(this.shared, SHARED_FRAMES, this.framesHandled);
         return;
       case "init": {
@@ -217,6 +225,8 @@ export class SimRuntime {
         this.accumulatorS = 0;
         this.coastS = 0;
         this.coasting = false;
+        this.ffb = [];
+        this.sharedMem?.discardFfbSamples();
         this.emit({ type: "ready", car: command.car });
         return;
       }
@@ -237,10 +247,12 @@ export class SimRuntime {
         method?.apply(this.car, command.args);
         if (command.epoch !== undefined) {
           this.epoch = command.epoch;
-          // The car stands where it was put: the page sees it there before the next tick
+          // The car stands where it was put: drop any pre-reset FFB samples so they cannot blip after Flashback/reset
           this.accumulatorS = 0;
           this.coastS = 0;
           this.coasting = false;
+          this.ffb = [];
+          this.sharedMem?.discardFfbSamples();
           this.report(true);
         }
         return;
@@ -259,13 +271,23 @@ export class SimRuntime {
         if (i.selectGear === -1 || i.selectGear === 1) this.pressed.selectGear = i.selectGear;
         this.driving = true;
         this.applyPageRaceControl(command.rc);
+        if (command.ffbFrame) {
+          this.wheelFfb.handle({
+            type: "ffb",
+            op: "frame",
+            active: command.ffbFrame.active,
+            rimDeg: command.ffbFrame.rimDeg,
+            dtS: command.ffbFrame.dtS,
+          });
+        }
         if (command.frame) {
           // Counted before the step, so the frame's state carries its own count
           this.framesHandled++;
           const states = this.statesReported;
           try {
-            // Frames the page held back: the force is worked out over their time too, as the page's would at that rate
-            if (command.frame.folded) this.wheelFfb.foldFrames(command.frame.folded);
+            // Frames the page held back: the force is worked out over their time too, as the page's would at that rate.
+            // When `command.ffbFrame` was coalesced inline, its `dtS` already includes the held frames' times.
+            if (command.frame.folded && !command.ffbFrame) this.wheelFfb.foldFrames(command.frame.folded);
             this.stepFrame(command.frame.dtS, command.frame.wallMs);
           } finally {
             if (this.shared) Atomics.store(this.shared, SHARED_FRAMES, this.framesHandled);
@@ -333,7 +355,9 @@ export class SimRuntime {
         env.applyWeatherSync(command.weather);
         const setup = command.setup;
         field.raceLaps = setup.laps;
+        field.raceMinutes = setup.raceMinutes;
         field.pitStopsRequired = setup.pitStops ?? 0;
+        field.fuelUse = setup.fuelUse === true;
         field.gridOrder = setup.gridOrder;
         field.playerGrid = setup.playerGrid;
         field.damageLevel = setup.damage;
@@ -438,6 +462,8 @@ export class SimRuntime {
       this.car.raceControl = race.ownRaceControl;
       this.car.gridHold = false;
       this.car.inRace = false;
+      // The race's fuel goes with it: the garage's load back in, burning none
+      this.car.setRaceFuel?.(null);
       this.car.speedLimiterMs = undefined;
       this.car.aiSpeedCapMs = Infinity;
       this.car.aiLineBiasM = 0;
@@ -582,7 +608,10 @@ export class SimRuntime {
     if (stepped) {
       car.step(dtS, inputs);
       const samples = car.telemetry.ffbSubframeSamples;
-      if (samples) for (const s of samples) this.ffb.push(s);
+      if (samples && samples.length > 0) {
+        if (this.zeroCopy && this.sharedMem) this.sharedMem.pushFfbSamples(samples);
+        else for (const s of samples) this.ffb.push(s);
+      }
     }
     this.wheelFfb.afterStep(car.telemetry, dtS, stepped, pageDt);
     if (race) {
@@ -622,7 +651,10 @@ export class SimRuntime {
       if (!frozen || onGrid) {
         car.step(SIM_TICK_S, inputs);
         const samples = car.telemetry.ffbSubframeSamples;
-        if (samples) for (const s of samples) this.ffb.push(s);
+        if (samples && samples.length > 0) {
+          if (this.zeroCopy && this.sharedMem) this.sharedMem.pushFfbSamples(samples);
+          else for (const s of samples) this.ffb.push(s);
+        }
       }
       if (race && ++race.tick === FIELD_TICKS) {
         race.tick = 0;
@@ -677,19 +709,83 @@ export class SimRuntime {
   private report(withTelemetry: boolean, wallMs = 0, leadS = this.accumulatorS): void {
     const car = this.car;
     if (!car) return;
+    const stampMs = wallMs !== 0 ? wallMs : this.wallNowMs();
+    const captured = captureCarState(car, this.state);
+    const meter = this.wheelFfb.takeMeter();
+    const race = this.race;
+    let telemetry: Partial<CarTelemetry> | undefined;
+    if (withTelemetry || this.statesSent++ % TELEMETRY_EVERY_STATES === 0) {
+      const copy: Record<string, unknown> = { ...car.telemetry };
+      for (const key of PAGE_OWNED_TELEMETRY) delete copy[key];
+      // The plank's contact goes as a copy and the car's window starts over: every step since the last send is in it
+      const plank = car.telemetry.plankContact;
+      if (plank) {
+        copy.plankContact = copyPlankContact(plank);
+        drainPlankContact(plank);
+      }
+      telemetry = copy;
+    }
+
+    if (this.zeroCopy && this.sharedMem) {
+      let fieldEvent: Extract<SimEvent, { type: "sabState" }>["field"] | undefined;
+      let fieldMeta: SharedFieldMeta | null = null;
+      if (race?.fresh) {
+        race.fresh = false;
+        const slots = race.field.aiSlots();
+        const ageS = race.tick * SIM_TICK_S;
+        const sabSlot = this.sharedMem.writeFieldPoses(slots);
+        if (sabSlot >= 0) {
+          const fieldSeq = this.sharedMem.fieldSeq();
+          fieldMeta = { race: race.id, epoch: race.epoch, ageS, slot: sabSlot, count: slots.length };
+          fieldEvent = { race: race.id, epoch: race.epoch, ageS, slot: sabSlot, seq: fieldSeq, count: slots.length };
+        } else {
+          // Fallback for > MAX_SAB_AI_CARS: Transferable Float64Array
+          const need = slots.length * FIELD_POSE_STRIDE;
+          let into: Float64Array | null = null;
+          while (into === null && this.posePool.length > 0) {
+            const a = this.posePool.pop()!;
+            if (a.length === need) into = a;
+          }
+          fieldEvent = { race: race.id, epoch: race.epoch, ageS, slot: -1, seq: 0, count: slots.length, poses: packFieldPoses(slots, into) };
+        }
+      }
+      const ct = car.telemetry;
+      this.sharedMem.writeCarState(this.carNumber, this.epoch, stampMs, leadS, this.framesHandled, captured, meter, fieldMeta, {
+        lapCount: ct.lapCount,
+        currentLapMs: ct.currentLapTimeMs,
+        lastLapMs: ct.lastLapTimeMs,
+        bestLapMs: ct.bestLapTimeMs,
+        lapInvalid: Boolean(ct.lapInvalid),
+        pitLane: Boolean(ct.pitLane),
+        outLap: ct.outLap,
+      });
+      const event: Extract<SimEvent, { type: "sabState" }> = {
+        type: "sabState",
+        car: this.carNumber,
+        epoch: this.epoch,
+        wallMs: stampMs,
+        leadS,
+        frames: this.framesHandled,
+      };
+      if (telemetry) event.telemetry = telemetry;
+      if (fieldEvent) event.field = fieldEvent;
+      if (meter) event.hasMeter = true;
+      this.statesReported++;
+      this.emit(event);
+      return;
+    }
+
     const event: Extract<SimEvent, { type: "state" }> = {
       type: "state",
       car: this.carNumber,
       epoch: this.epoch,
-      wallMs,
+      wallMs: stampMs,
       leadS,
-      state: captureCarState(car, this.state),
+      state: captured,
       ffb: this.ffb,
       frames: this.framesHandled,
     };
-    const meter = this.wheelFfb.takeMeter();
     if (meter) event.ffbMeter = meter;
-    const race = this.race;
     if (race?.fresh) {
       race.fresh = false;
       const slots = race.field.aiSlots();
@@ -702,11 +798,7 @@ export class SimRuntime {
       }
       event.field = { race: race.id, epoch: race.epoch, ageS: race.tick * SIM_TICK_S, poses: packFieldPoses(slots, into) };
     }
-    if (withTelemetry || this.statesSent++ % TELEMETRY_EVERY_STATES === 0) {
-      const telemetry: Record<string, unknown> = { ...car.telemetry };
-      for (const key of PAGE_OWNED_TELEMETRY) delete telemetry[key];
-      event.telemetry = telemetry;
-    }
+    if (telemetry) event.telemetry = telemetry;
     this.statesReported++;
     this.emit(event);
     this.ffb = [];

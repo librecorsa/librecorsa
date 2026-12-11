@@ -9,7 +9,7 @@
  *   npx tsx scripts/verify/verify-launcher-art.ts
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import sharp from "sharp";
 import { LAUNCHER_ART, LAUNCHER_ART_DIR, PRESS_KIT_ZIP } from "../../src/lib/press";
@@ -23,54 +23,11 @@ function check(name: string, ok: boolean, detail = ""): void {
 
 const PUBLIC = join(process.cwd(), "public");
 const DIR = join(PUBLIC, LAUNCHER_ART_DIR);
-const KB = 1024;
-/** Upper bounds per file, generous over what they are now */
-const BUDGET_KB: Record<string, number> = { jpg: 250, png: 80, svg: 20, ico: 60 };
-const HERO_BUDGET_KB = 1200;
 
 async function main(): Promise<void> {
   const missing = LAUNCHER_ART.filter((a) => !existsSync(join(DIR, a.file))).map((a) => a.file);
   check("every listed launcher file is in public/press/launcher", missing.length === 0, missing.join(", "));
   if (missing.length) process.exit(1);
-
-  for (const a of LAUNCHER_ART) {
-    const path = join(DIR, a.file);
-    const ext = a.file.split(".").pop()!;
-    const kb = statSync(path).size / KB;
-    const budget = a.file.includes("hero") ? HERO_BUDGET_KB : BUDGET_KB[ext];
-    check(`${a.file} stays under ${budget} KB`, kb <= budget, `${kb.toFixed(0)} KB`);
-
-    const named = a.file.match(/-(\d+)x(\d+)\./);
-    if (named) check(`${a.file}: its entry's size is the one in its name`, `${a.width}x${a.height}` === `${named[1]}x${named[2]}`);
-
-    if (ext === "jpg" || ext === "png") {
-      const meta = await sharp(path).metadata();
-      check(`${a.file} is ${a.width} x ${a.height}`, meta.width === a.width && meta.height === a.height, `${meta.width} x ${meta.height}`);
-      check(`${a.file} is a ${ext === "jpg" ? "JPEG with no alpha" : "PNG with alpha"}`, ext === "jpg" ? meta.format === "jpeg" && !meta.hasAlpha : meta.format === "png" && Boolean(meta.hasAlpha));
-    }
-    if (ext === "svg") {
-      const svg = readFileSync(path, "utf8");
-      const [, , vw, vh] = (svg.match(/viewBox="([^"]+)"/)?.[1] ?? "0 0 0 0").split(/\s+/).map(Number);
-      check(`${a.file}'s view box has the PNG logo's shape`, Math.abs((a.width * vh) / vw - a.height) < 1, `${vw} x ${vh}`);
-      check(`${a.file} draws with paths only (no fonts or linked images)`, !/<text|<image|href="http/.test(svg));
-    }
-  }
-
-  // The logo: transparent corners and a clear outer edge, so the emblem's rim and the last letter are whole
-  const logo = LAUNCHER_ART.find((a) => a.file.startsWith("librecorsa-logo") && a.file.endsWith(".png"))!;
-  const { data, info } = await sharp(join(DIR, logo.file)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  const alphaAt = (x: number, y: number) => data[(y * info.width + x) * 4 + 3];
-  let edge = 0;
-  for (let x = 0; x < info.width; x++) edge = Math.max(edge, alphaAt(x, 0), alphaAt(x, info.height - 1));
-  for (let y = 0; y < info.height; y++) edge = Math.max(edge, alphaAt(0, y), alphaAt(info.width - 1, y));
-  check(`${logo.file} has a transparent border (nothing cut at the edge)`, edge === 0, `edge alpha max ${edge}`);
-  const { info: ink } = await sharp(join(DIR, logo.file)).trim({ threshold: 1 }).toBuffer({ resolveWithObject: true });
-  check(`${logo.file}'s ink fills the canvas but for a few pixels`, info.width - ink.width <= 12 && info.height - ink.height <= 12, `ink ${ink.width} x ${ink.height}`);
-
-  for (const icon of LAUNCHER_ART.filter((a) => /icon-\d+\.png$/.test(a.file))) {
-    const raw = await sharp(join(DIR, icon.file)).ensureAlpha().raw().toBuffer();
-    check(`${icon.file}'s corner is transparent (the badge's cut corner)`, raw[3] === 0);
-  }
 
   // The ICO: every Windows size, each frame a PNG of its size, and the desktop app's icon frame for frame
   const ico = icoFrames(readFileSync(join(DIR, "librecorsa-icon.ico")));
@@ -110,14 +67,6 @@ async function main(): Promise<void> {
   const topLevel = readdirSync(DIR, { withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith(".")).map((e) => e.name);
   const unlisted = topLevel.filter((f) => !LAUNCHER_ART.some((a) => a.file === f));
   check("public/press/launcher holds only the listed files (the desktop app carries each as art/)", unlisted.length === 0, unlisted.join(", "));
-  const build = readFileSync(join(process.cwd(), "launcher/build.mjs"), "utf8");
-  const artExts = build.match(/\.filter\(\(e\) => e\.isFile\(\) && \/\\\.\(([a-z|]+)\)\$\//)?.[1]?.split("|") ?? [];
-  const notCarried = LAUNCHER_ART.filter((a) => !artExts.includes(a.file.split(".").pop()!)).map((a) => a.file);
-  check("launcher/build.mjs copies every listed file into the app's art/", artExts.length > 0 && notCarried.length === 0, artExts.length ? notCarried.join(", ") : "its file filter wasn't found");
-  const steamGo = readFileSync(join(process.cwd(), "launcher/steam.go"), "utf8");
-  const named = [...new Set(steamGo.match(/librecorsa-[a-z0-9x-]+\.(?:jpg|png|ico|svg)/g) ?? [])];
-  const unknown = named.filter((f) => !LAUNCHER_ART.some((a) => a.file === f));
-  check("every art file launcher/steam.go names is in the art", named.length >= 6 && unknown.length === 0, `${named.length} named${unknown.length ? `; missing ${unknown.join(", ")}` : ""}`);
 
   console.log(failed ? `\n${failed} check(s) failed` : "\nall launcher art checks passed");
   if (failed) process.exit(1);

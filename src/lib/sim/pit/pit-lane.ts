@@ -176,27 +176,29 @@ const PIT_BOX_STRIP_OVERRIDES: Readonly<Record<string, PitBoxStripOverride>> = {
  *   Qiddiya's runs between its two white lines across the lane, 35 m before its PIT gantry and 23 m before its PIT OUT
  *   gantry. Road America's runs between the wide yellow lines across its lane, 260 m before the first box and 29 m
  *   after the last. Sebring's runs between the start of its pit surface / entry chevrons and the end of its pit wall.
- *   Valencia's runs between the mod's own pit-in and pit-out gates, which take in its ten stalls.
- * - `kmh`: the number on the circuit's own pit signs or road markings (Barbagallo, Grobnik, Okayama, Qiddiya,
- *   Sachsenring, the Red Bull Ring), else the mod's own pit limit (Valencia), else the limit its main series races to
- *   there today (F1 80 at Istanbul, Las Vegas and Jeddah, 60 at Monaco; DTM 40 at the Norisring and 50 at
- *   Oschersleben; SRO 50 at Chang; IMSA 60 at VIR, Watkins Glen, Road America and Sebring; WEC 60 at Le Mans; the
- *   clubs' 40 at Willow Springs), and 60 where there is none (a closed or private venue).
- * - `fromEntryRoad`: the limit starts where the lane leaves the road (the generic zone's start), not at `start`, and
- *   still ends at `end`. Chang's and Okayama's entry lines lie 280-350 m down their entry roads, and a car ran that far
- *   into the pits with no limiter. The boxes still stand between `start` and `end`.
+ *   Valencia's runs between the mod's own pit-in and pit-out gates, which take in its ten stalls, and Daytona's
+ *   between its mod's, 64 m before the first of its 44 stalls and 6 m after the last (the same gates on the oval,
+ *   whose lane runs on along the apron to Turn 2). Chang's and Okayama's entry lines lie 280-350 m down their entry
+ *   roads, each with the circuit's round limit board beside it (Okayama's 2 m before its line) and an end-of-limit
+ *   board at the exit line: the limit starts at the board, not where the lane leaves the road.
+ * - `kmh`: the number on the circuit's own pit signs or road markings (Barbagallo, Chang, Grobnik, Okayama, Qiddiya,
+ *   Sachsenring, the Red Bull Ring), else the mod's own pit limit (Valencia, Daytona), else the limit its main series
+ *   races to there today (F1 80 at Istanbul, Las Vegas and Jeddah, 60 at Monaco; DTM 40 at the Norisring and 50 at
+ *   Oschersleben; IMSA 60 at VIR, Watkins Glen, Road America and Sebring; WEC 60 at Le Mans; the clubs' 40 at Willow
+ *   Springs), and 60 where there is none (a closed or private venue).
  */
 export interface PitLimitLines {
   readonly kmh: number;
   readonly start?: readonly [number, number];
   readonly end?: readonly [number, number];
-  readonly fromEntryRoad?: boolean;
 }
 
 export const PIT_LIMIT_LINES: Readonly<Record<string, PitLimitLines>> = {
   barbagallo: { kmh: 40, start: [-358.9, 101.7], end: [-351.9, -128.1] },
   bridgehampton: { kmh: 60, start: [318, 181.1], end: [134.3, 335.1] },
-  chang: { kmh: 50, start: [-615.1, 150], end: [-421.1, -211.9], fromEntryRoad: true },
+  chang: { kmh: 80, start: [-615.1, 150], end: [-421.1, -211.9] },
+  daytona: { kmh: 80, start: [-203.8, -422], end: [-474.2, -47.8] },
+  daytona_oval: { kmh: 80, start: [-203.8, -422], end: [-474.2, -47.8] },
   grobnik: { kmh: 80, start: [201.7, -22.6], end: [-134.2, 15.5] },
   istanbul_park: { kmh: 80, start: [-437.4, 598.5], end: [-40.9, 507] },
   jeddah: { kmh: 80, start: [160.7, 833.6], end: [21.1, 423.2] },
@@ -204,9 +206,9 @@ export const PIT_LIMIT_LINES: Readonly<Record<string, PitLimitLines>> = {
   le_mans_82: { kmh: 60, start: [-1364.2, -1299.6], end: [-1356.3, -1722.5] },
   monaco: { kmh: 60, start: [-204.9, 470.5], end: [-332.9, 201.4] },
   norisring: { kmh: 40, start: [-334.4, 64.8], end: [82, 72.4] },
-  okayama: { kmh: 80, start: [441.8, 206.5], end: [136.7, 230.8], fromEntryRoad: true },
-  okayama_drift: { kmh: 80, start: [203.3, 82], end: [-101.8, 106.3], fromEntryRoad: true },
-  okayama_piper: { kmh: 80, start: [203.2, 81.9], end: [-101.9, 106.2], fromEntryRoad: true },
+  okayama: { kmh: 80, start: [441.8, 206.5], end: [136.7, 230.8] },
+  okayama_drift: { kmh: 80, start: [203.3, 82], end: [-101.8, 106.3] },
+  okayama_piper: { kmh: 80, start: [203.2, 81.9], end: [-101.9, 106.2] },
   oschersleben: { kmh: 50, start: [-299.1, -63.5], end: [25.9, -64.5] },
   qiddiya: { kmh: 80, start: [-161.7, -57.5], end: [469.2, 127.6] },
   riverside: { kmh: 60, start: [-325, 471.4], end: [-262.5, 176.3] },
@@ -475,18 +477,15 @@ export class PitLaneModel {
     let limitKmh =
       Number.isFinite(data.limitKmh) && data.limitKmh! >= 30 && data.limitKmh! <= 120 ? data.limitKmh! : PIT_LIMIT_KMH_DEFAULT;
     const shape = { px, py, pz, cum, n };
-    // The circuit's own pit lines and signs, where known: the lines placed on this copy of the lane. The boxes stand
-    // between the lines, also where the limit starts at the entry road
+    // The circuit's own pit lines and signs, where known: the lines placed on this copy of the lane
     const lines = trackId ? PIT_LIMIT_LINES[trackId] : undefined;
-    let boxesFromM = limitStartM;
     if (lines?.start && lines.end) {
       const a = projectPolyline(shape, lines.start[0], lines.start[1], 0, n - 1);
       const b = projectPolyline(shape, lines.end[0], lines.end[1], 0, n - 1);
       const startM = Math.max(leaveM, a.laneM);
       const endM = Math.min(rejoinM, b.laneM);
       if (a.distM < LIMIT_LINE_MAX_DIST_M && b.distM < LIMIT_LINE_MAX_DIST_M && endM - startM >= MIN_LANE_M / 2) {
-        if (!lines.fromEntryRoad) limitStartM = startM;
-        boxesFromM = startM;
+        limitStartM = startM;
         limitEndM = endM;
       }
     }
@@ -497,13 +496,13 @@ export class PitLaneModel {
       for (const b of data.boxes!) {
         if (!Array.isArray(b) || b.length < 4 || !b.every(Number.isFinite)) continue;
         const pr = projectPolyline(shape, b[0], b[2], 0, n - 1);
-        if (pr.laneM < boxesFromM || pr.laneM > limitEndM) continue;
+        if (pr.laneM < limitStartM || pr.laneM > limitEndM) continue;
         boxes.push({ index: 0, x: b[0], y: b[1], z: b[2], yawRad: b[3], laneM: pr.laneM, offsetM: pr.offsetM });
       }
       boxes.sort((a, b) => a.laneM - b.laneM);
     }
     if (boxes.length < 4) {
-      boxes = layOutBoxes(shape, boxesFromM, limitEndM, side, pitboxes, trackId ? PIT_BOX_STRIP_OVERRIDES[trackId] : undefined);
+      boxes = layOutBoxes(shape, limitStartM, limitEndM, side, pitboxes, trackId ? PIT_BOX_STRIP_OVERRIDES[trackId] : undefined);
     }
     boxes.forEach((b, i) => (b.index = i));
     return new PitLaneModel({

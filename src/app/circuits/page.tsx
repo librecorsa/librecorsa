@@ -16,7 +16,7 @@ const isHillClimb = (v: CircuitVenue) => v.layouts.every((t) => circuitType(t) =
 const CIRCUITS = CIRCUIT_VENUES.filter((v) => !isHillClimb(v));
 const HILL_CLIMBS = CIRCUIT_VENUES.filter(isHillClimb);
 const LAYOUTS = CIRCUITS.reduce((n, v) => n + v.layouts.length, 0);
-const DESCRIPTION = `All ${CIRCUITS.length} circuits (${LAYOUTS} layouts) and ${HILL_CLIMBS.length} hill climbs in ${SITE_NAME}, the free racing sim that runs in your browser, with lengths, turns and who made each one.`;
+const DESCRIPTION = `All ${CIRCUITS.length} circuits (${LAYOUTS} layouts) and ${HILL_CLIMBS.length} hill climbs in ${SITE_NAME}, the free browser racing sim, with lengths, turns, and creator credits.`;
 
 export const metadata: Metadata = {
   title: "Circuits",
@@ -95,10 +95,10 @@ function Venue({ v }: { v: CircuitVenue }) {
 export default function CircuitsPage() {
   return (
     <SitePage>
-      <SiteIntro title={`Every circuit in ${SITE_NAME}`}>
+      <SiteIntro title={`Circuits in ${SITE_NAME}`}>
         <p className={LEAD}>
-          {CIRCUITS.length} circuits with {LAYOUTS} layouts, and {HILL_CLIMBS.length} hill climbs, all free to drive in your
-          browser. Each one lists its layouts and who made it.
+          {CIRCUITS.length} circuits ({LAYOUTS} layouts) and {HILL_CLIMBS.length} hill climbs, free to drive in your
+          browser. Every listing includes layout details and creator credits.
         </p>
         <p className={READ}>
           <a href="#circuits" className={TEXT_LINK}>
@@ -121,7 +121,7 @@ export default function CircuitsPage() {
 
       {HILL_CLIMBS.length ? (
         <SiteSection id="hill-climbs" title="Hill climbs">
-          <p className={READ}>A road from a start line to a finish line somewhere else, driven as one timed run.</p>
+          <p className={READ}>Point-to-point timed runs from start line to finish.</p>
           <ul className="m-0 flex list-none flex-col p-0">
             {HILL_CLIMBS.map((v) => (
               <Venue key={v.id} v={v} />

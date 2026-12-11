@@ -16,6 +16,7 @@
 import type { AssistPreset, LiveTunerPatch, LiveTunerState, VehicleModelId } from "@/types/f1";
 import { TC_SCALE, tcLevelOnScale } from "./tc-levels";
 import { ABS_SCALE, absLevelOnScale } from "./abs-levels";
+import { clampAidsForPreset } from "./effective-assists";
 import { FULL_WETS_MM, lowGripCall } from "./wet-tyres";
 
 /** The aid dials the player sets and the preset puts on a car */
@@ -58,7 +59,8 @@ export function parseSavedAids(vehicle: VehicleModelId, raw: unknown): SavedAids
       levels[dial] =
         dial === "tcLevel" ? tcLevelOnScale(vehicle, v, r.tcScale) : dial === "absLevel" ? absLevelOnScale(vehicle, v, r.absScale ?? ABS_SCALE) : v;
     }
-    if (Object.keys(levels).length > 0) out.presets[preset] = levels;
+    const clamped = clampAidsForPreset(vehicle, preset, levels);
+    if (Object.keys(clamped).length > 0) out.presets[preset] = clamped;
   }
   return out;
 }
@@ -96,7 +98,8 @@ export function saveAidLevels(vehicle: VehicleModelId, preset: AssistPreset, lev
     const v = dialLevel(dial, levels[dial]);
     if (v !== undefined) next[dial] = v;
   }
-  writeSaved(vehicle, { tcScale: TC_SCALE, absScale: ABS_SCALE, presets: { ...saved.presets, [preset]: next } });
+  const clamped = clampAidsForPreset(vehicle, preset, next);
+  writeSaved(vehicle, { tcScale: TC_SCALE, absScale: ABS_SCALE, presets: { ...saved.presets, [preset]: clamped } });
 }
 
 /** Drops what was saved for `vehicle` on `preset`: the car takes that preset's own levels (the player chose it) */
@@ -184,12 +187,15 @@ export class PlayerAidLevels {
   /** The car was put on a preset (assigned just now, which puts the preset's levels on): the saved ones go on top */
   onPreset(car: AidCar): void {
     this.preset = car.assistPreset;
-    this.presetTc = car.getLiveTunerState?.()?.tcLevel ?? 0;
+    const state = car.getLiveTunerState?.();
+    this.presetTc = state?.tcLevel ?? 0;
     this.wetTc = 0;
     this.lastCheckMs = -Infinity;
     const saved = this.vehicle ? loadAidLevels(this.vehicle, this.preset) : null;
-    this.ownTc = saved?.tcLevel !== undefined;
-    if (saved) car.setLiveTuner?.(saved);
+    const clamped =
+      saved && this.vehicle ? clampAidsForPreset(this.vehicle, this.preset, saved, { absAllowed: state?.absAllowed }) : saved;
+    this.ownTc = clamped?.tcLevel !== undefined;
+    if (clamped) car.setLiveTuner?.(clamped);
   }
 
   /** The player changed the car's dials (`patch`, already on the car): the aid levels they touched are kept */

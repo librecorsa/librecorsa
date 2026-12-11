@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { lazy, Suspense, useRef } from "react";
 import { useTranslations } from "use-intl/react";
-import { focusables, useFocusNav } from "@/components/menu/useFocusNav";
 import { Button } from "@/components/ui/Button";
 import { LibreCorsaLogo } from "@/components/ui/LibreCorsaLogo";
+
+const SiteNoticeNav = lazy(() => import("./SiteNoticeNav").then((m) => ({ default: m.SiteNoticeNav })));
 
 /**
  * A page that only has something to say (not found, an error): the logo, a title, one line, and the way home. A
@@ -14,19 +15,14 @@ import { LibreCorsaLogo } from "@/components/ui/LibreCorsaLogo";
 export function SiteNotice({ notice }: { notice: "notFound" | "error" }) {
   const tx = useTranslations("home.notice");
   const rootRef = useRef<HTMLElement | null>(null);
-  useFocusNav(rootRef, {
-    onStart: () => {
-      const root = rootRef.current;
-      if (root) focusables(root)[0]?.click();
-    },
-    // Nothing is focused until a controller or the keys are used
-    autoFocus: false,
-  });
   return (
     <main
       ref={rootRef}
       className="flex h-dvh flex-col items-center justify-center gap-10 overflow-y-auto bg-lc-void px-[max(1.5rem,env(safe-area-inset-left))] py-[max(2rem,env(safe-area-inset-top))] text-center text-lc-chalk phone:gap-6"
     >
+      <Suspense fallback={null}>
+        <SiteNoticeNav rootRef={rootRef} />
+      </Suspense>
       <LibreCorsaLogo variant="compact" size="md" />
       <div className="flex max-w-[36rem] flex-col items-center gap-4">
         <h1 className="lc-h1 text-balance">{tx(`${notice}.title`)}</h1>

@@ -10,7 +10,7 @@ import type { IconName } from "./icons/registry";
 /** What the badge means */
 export type BadgeTone = "neutral" | "player" | "info" | "good" | "best" | "warn" | "bad";
 /** Token colours a data table may use (never volt, which belongs to the player and the cursor) */
-export type PaletteColor = "crimson" | "amber" | "lemon" | "green" | "cyan" | "purple" | "pink" | "chalk" | "slate";
+export type PaletteColor = "crimson" | "amber" | "lemon" | "green" | "cyan" | "azure" | "purple" | "pink" | "chalk" | "slate";
 export type BadgeToneProp = BadgeTone | { color: PaletteColor };
 export type BadgeVariant = "solid" | "soft" | "outline";
 export type BadgeSize = "lg" | "md" | "sm" | "hud";
@@ -86,6 +86,13 @@ const SWATCH: Record<Swatch, Record<BadgeVariant | "dot" | "inkDot", string>> = 
     soft: "bg-lc-cyan/12 text-lc-cyan",
     outline: "border-lc-cyan text-lc-cyan",
     dot: "bg-lc-cyan",
+    inkDot: "bg-lc-void",
+  },
+  azure: {
+    solid: "bg-lc-azure text-lc-void",
+    soft: "bg-lc-azure/12 text-lc-azure",
+    outline: "border-lc-azure text-lc-azure",
+    dot: "bg-lc-azure",
     inkDot: "bg-lc-void",
   },
   green: {

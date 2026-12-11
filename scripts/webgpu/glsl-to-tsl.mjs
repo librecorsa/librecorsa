@@ -49,7 +49,7 @@ function cleanUp(glsl) {
   }
   const text = out.join("\n");
   // A function definition: a type, a name, a parameter list and a body
-  if (/^\s*\w+\s+\w+\s*\([^;{}]*\)\s*\{/m.test(text)) return text;
+  if (/^\s*(?!else\b)\w+\s+\w+\s*\([^;{}]*\)\s*\{/m.test(text)) return text;
   const isDecl = (line) => /^\s*(uniform|varying|attribute|const|precision)\b/.test(line);
   const decls = out.filter(isDecl);
   let body = out.filter((line) => !isDecl(line));

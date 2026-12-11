@@ -81,6 +81,7 @@ import {
 } from "./racing-line-parts";
 import { PagedBox } from "./racing-line-pages";
 
+import { raceClockText } from "@/components/hud/race-clock";
 /**
  * Racing line: hard plates with one 45 degree cut and the logo's 12 degree slant. Top left the position tile with the
  * lap and the flag over the cars round the player; top centre the delta strip with the predicted lap; top right the
@@ -167,11 +168,12 @@ const RaceHead: React.FC<{ t: CarTelemetry; w: Words }> = ({ t, w }) => {
         {race ? <span className={`lc-mono text-[13px] font-bold whitespace-nowrap text-lc-slate ${UNSLANT}`}>{w.fieldOf(race.fieldSize)}</span> : null}
         <span className={`lc-mono text-[13px] font-bold whitespace-nowrap text-lc-slate uppercase ${UNSLANT}`}>
           {race ? (
-            race.totalLaps ? (
+            (raceClockText(race) ??
+            (race.totalLaps ? (
               w.lapOf(Math.max(1, race.lap), race.totalLaps)
             ) : (
               w.lap(Math.max(1, race.lap))
-            )
+            )))
           ) : t.outLap ? (
             <b className="text-[17px] font-bold text-lc-chalk">{w.outLap}</b>
           ) : getActivePointToPoint() ? (

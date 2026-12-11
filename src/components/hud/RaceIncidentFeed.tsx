@@ -11,6 +11,7 @@ import { FlagIcon } from "@/components/ui/badges/FlagIcon";
 import { PenaltyBadge } from "@/components/ui/badges/PenaltyBadge";
 import { HUD_GLASS, HUD_LBL } from "./hud-format";
 import { localizeRaceControlMessage, type RaceControlTranslate } from "./race-control-i18n";
+import { usePhoneLayout } from "./styles/PhoneHud";
 import { SkinBanner, skinCss, skinRootClass, SkinTag, type SkinTone, useHudSkin } from "./styles/third-party-skin";
 
 type Kind = RaceControlFeedMessage["kind"];
@@ -108,6 +109,7 @@ export const RaceIncidentFeed: React.FC<{
   vsc?: RaceStatus["vsc"];
 }> = ({ messages, yellow, doubleYellow, blueFlag, blueFlagWarn, lappedAhead, vsc }) => {
   const skin = useHudSkin();
+  const phone = usePhoneLayout();
   const latest = messages?.[0];
   // The feed re-renders every frame: its words are resolved once per language (the blue flag's once per car)
   const callWords = useCallWords();
@@ -176,14 +178,16 @@ export const RaceIncidentFeed: React.FC<{
     return (
       <div
         role={danger ? "alert" : "status"}
-        className={`relative mt-1 inline-flex h-9 items-center gap-2.5 rounded-lc-row pe-3.5 ps-1.5 text-lc-chalk inset-ring ${
+        className={`relative mt-1 inline-flex items-center rounded-lc-row text-lc-chalk inset-ring ${
+          phone ? "h-7 gap-1.5 pe-2.5 ps-1" : "h-9 gap-2.5 pe-3.5 ps-1.5"
+        } ${
           danger ? "inset-ring-lc-loss/80 lc-alert" : "inset-ring-lc-caution/70"
         } ${HUD_GLASS}`}
       >
         <FlagBadge flag="doubleYellow" variant="solid" size="sm">
           {tagText}
         </FlagBadge>
-        <span className={`lc-data text-[16px] font-bold whitespace-nowrap ${neg ? "text-lc-loss" : "text-lc-gain"}`}>{deltaText}</span>
+        <span className={`lc-data font-bold whitespace-nowrap ${phone ? "text-[13px]" : "text-[16px]"} ${neg ? "text-lc-loss" : "text-lc-gain"}`}>{deltaText}</span>
         <span className={`${HUD_LBL} whitespace-nowrap text-lc-fog`}>{cue}</span>
       </div>
     );
@@ -209,15 +213,18 @@ export const RaceIncidentFeed: React.FC<{
         </SkinBanner>
       );
     }
+    const bigNow = big && !phone;
     return (
       <div
         role={blue && blueFlagWarn ? "alert" : "status"}
-        className={`relative mt-1 inline-flex items-center rounded-lc-row text-lc-chalk inset-ring ${big ? "h-12 gap-3 pe-5 ps-2" : "h-8 gap-2 pe-3 ps-1.5"} ${
+        className={`relative mt-1 inline-flex items-center rounded-lc-row text-lc-chalk inset-ring ${
+          bigNow ? "h-12 gap-3 pe-5 ps-2" : phone ? "h-7 gap-1.5 pe-2.5 ps-1" : "h-8 gap-2 pe-3 ps-1.5"
+        } ${
           blue ? (blueFlagWarn ? "inset-ring-lc-caution/80 lc-alert" : big ? "inset-ring-2 inset-ring-lc-info" : "inset-ring-lc-info/60") : RING.yellow
         } ${HUD_GLASS}`}
       >
-        <FlagBadge flag={flag} variant="solid" size={big ? "lg" : "sm"} />
-        <span className={`lc-disp whitespace-nowrap ${big ? "text-[20px]" : "text-[13px]"}`}>{words}</span>
+        <FlagBadge flag={flag} variant="solid" size={bigNow ? "lg" : "sm"} />
+        <span className={`lc-disp whitespace-nowrap ${bigNow ? "text-[20px]" : phone ? "text-[12px]" : "text-[13px]"}`}>{words}</span>
       </div>
     );
   };
@@ -245,11 +252,11 @@ export const RaceIncidentFeed: React.FC<{
       );
     }
     return (
-      <div role="status" className={`relative mt-1 inline-flex h-8 items-center gap-2 rounded-lc-row pe-3 ps-1.5 text-lc-chalk inset-ring inset-ring-white/7 ${HUD_GLASS}`}>
+      <div role="status" className={`relative mt-1 inline-flex items-center rounded-lc-row text-lc-chalk inset-ring inset-ring-white/7 ${phone ? "h-7 gap-1.5 pe-2.5 ps-1" : "h-8 gap-2 pe-3 ps-1.5"} ${HUD_GLASS}`}>
         <Badge tone="info" variant="soft" size="sm" icon="overtake">
           {L.lappedAhead}
         </Badge>
-        <span className="lc-data text-[14px] font-bold whitespace-nowrap">{lappedAhead}</span>
+        <span className={`lc-data font-bold whitespace-nowrap ${phone ? "text-[12px]" : "text-[14px]"}`}>{lappedAhead}</span>
       </div>
     );
   }
@@ -289,13 +296,15 @@ export const RaceIncidentFeed: React.FC<{
       <div
         key={latest.id}
         role={urgent ? "alert" : "status"}
-        className={`relative mt-1 inline-flex min-h-9 items-center gap-2 rounded-lc-row py-1 pe-3.5 ps-1.5 text-lc-chalk inset-ring ${RING[latest.kind]} ${
+        className={`relative mt-1 inline-flex items-center rounded-lc-row text-lc-chalk inset-ring ${
+          phone ? "min-h-7 gap-1.5 py-0.5 pe-2.5 ps-1" : "min-h-9 gap-2 py-1 pe-3.5 ps-1.5"
+        } ${RING[latest.kind]} ${
           bad ? "lc-alert" : ""
         } ${HUD_GLASS}`}
       >
         <CallBadge kind={latest.kind} text={latest.text} />
         <span className="flex min-w-0 flex-col leading-tight">
-          <span className="lc-disp text-[14px] whitespace-nowrap sm:text-[15px]">{localized.text}</span>
+          <span className={`lc-disp whitespace-nowrap ${phone ? "text-[12px]" : "text-[14px] sm:text-[15px]"}`}>{localized.text}</span>
           {localized.detail ? <span className={`${HUD_LBL} text-lc-fog`}>{localized.detail}</span> : null}
         </span>
       </div>

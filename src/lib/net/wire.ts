@@ -19,6 +19,8 @@ import {
 import type { RulePresetId, TrackLimitsChoice } from '../sim/race-rules';
 import type { DamageLevel } from '../sim/car-damage';
 import type { CarClassId } from '../cars/car-registry';
+import { isRaceMinutes, TIMED_RACE_MAX_LAPS } from '../sim/race-length';
+import { entryFields } from './entry-list';
 
 // The car state packet travels in binary (state-codec.ts); everything else is JSON
 export {
@@ -43,8 +45,26 @@ export const MIN_QUALIFYING_LAP_MS = 10_000;
  * ids it lists in its lobby (`LobbyState.ai`). No guest may speak or send state under one
  */
 export const ROOM_AI_ID_PREFIX = 'bot_';
-/** AI cars a room may run at most (each one is simulated on its host's machine) */
-export const MAX_ROOM_AI = 2;
+/**
+ * AI cars a room may run at most (#328). Each one is simulated on its host's page, on the thread that also draws and
+ * runs the netcode: about 0.5 ms a car a frame on a desktop, so six is about 3 ms of a 60 fps frame. The room server
+ * counts them as cars (cloudflare/api/room.ts): six with the host and one guest make DIRECT_MAX_CARS (8), so the
+ * commonest room, two friends and the AI, stays on direct links at 60 Hz; a third player takes it through the server
+ * (20 Hz bundles). The players take the grid's places first: the AI cars only fill the seats left (`roomAiCount`)
+ */
+export const MAX_ROOM_AI = 6;
+/** AI cars a phone-class host runs at most (a phone's frame time and heat; a car costs it two or three times a desktop's) */
+export const ROOM_AI_PHONE_CAP = 2;
+/** The most AI cars this device runs as a room's host */
+export const roomAiCapFor = (phoneClass: boolean): number => (phoneClass ? ROOM_AI_PHONE_CAP : MAX_ROOM_AI);
+/**
+ * The AI cars a build from before #328 takes in a lobby and a grid: one whose hello says `ai` without `aiMax` drops
+ * any past these, so a host never runs more while such a build is in its room
+ */
+export const LEGACY_ROOM_AI = 2;
+/** The most AI cars a member's build races, from its hello: `aiMax`, else 2 for `ai` alone, else none */
+export const helloRoomAiLimit = (hello: { ai?: true; aiMax?: number }): number =>
+  hello.aiMax !== undefined ? hello.aiMax : hello.ai ? LEGACY_ROOM_AI : 0;
 const ROOM_AI_ID_RE = /^bot_[A-Za-z0-9]{1,8}$/;
 /** A reserved AI driver id (the host's word that a car is AI is its lobby's list: `roomAiIds`) */
 export const isRoomAiId = (id: unknown): boolean => typeof id === 'string' && id.startsWith(ROOM_AI_ID_PREFIX);
@@ -147,6 +167,12 @@ export interface PeerRaceProgress {
   pen?: number;
   /** Tyre compound: super soft (on a car that has one) / soft / medium / hard / intermediate / wet */
   cmp?: TireCompound;
+  /**
+   * A timed race (race-length.ts): the laps this car had completed when the time ran out, by its own clock, sent once
+   * the time is up. Every screen takes the race's lap count from the most of these (absent from older clients, and in
+   * a race over laps)
+   */
+  tu?: number;
 }
 
 /**
@@ -189,7 +215,14 @@ export interface MpRaceRules {
   stewards?: boolean;
   /** A private room's racing line rule; default (and always in an open race) 'player', each player's own choice */
   racingLine?: MpRacingLineRule;
+  /**
+   * Pit stops each car has to make (MP_PIT_STOPS), a private room's; absent: none. Its host judges them
+   * (mandatory-stops.ts); a stop missed by the flag is time on the car
+   */
+  pitStops?: number;
 }
+/** The mandatory pit stops a private room's host can ask for */
+export const MP_PIT_STOPS = [0, 1, 2] as const;
 /** A private room (a code friends share) or a public one (a scheduled or quick race anyone may enter) */
 export type RoomKind = 'private' | 'public';
 
@@ -202,7 +235,13 @@ const ROOM_PHASES: readonly RoomPhase[] = ['lobby', 'qualifying', 'racing'];
 
 export interface LobbySettings {
   trackId: string;
+  /** The race's laps; with `raceMinutes`, an estimate of them (what a build from before timed races runs) */
   laps: number;
+  /**
+   * A timed race's time (min, race-length.ts): private rooms only, and only once every member's build knows timed
+   * races (hello `timed`). Absent: a race over `laps`
+   */
+  raceMinutes?: number;
   collisions: CollisionMode;
   carClass: CarClassRule;
   /** Everyone drives this car (a scheduled race's); absent: any car the class allows */
@@ -225,7 +264,16 @@ export interface LobbySettings {
   aiDrivers?: number;
   /** Their skill (0-100, the AI races' scale); absent: the room's default (src/lib/sim/room-ai.ts) */
   aiSkill?: number;
+  /**
+   * Spectators who are not race directors see the room this many seconds late (WATCH_DELAYS_S), so a stream or a
+   * friend on the phone can't tell a driver what is coming. Private rooms only; absent: live
+   */
+  watchDelayS?: WatchDelayS;
 }
+
+/** The spectator delays a room's host can pick (s); 0 is live */
+export const WATCH_DELAYS_S = [0, 15, 30, 60] as const;
+export type WatchDelayS = (typeof WATCH_DELAYS_S)[number];
 
 /** A mod package as a room names it: enough to tell a guest what to install, and whether theirs is the same */
 export interface RoomModRef {
@@ -308,7 +356,60 @@ export interface LobbyPlayer {
   isHost: boolean;
   /** Safety rating (0-100, src/lib/net/safety-rating.ts): the race server's lobby only, for a driver it knows */
   sr?: number;
+  /** Watching, not driving: never on a grid (a private room's spectator, or its host running the race from outside) */
+  spectator?: true;
+  /** The host made this member a race director: its calls and flags go through the host (a host always is one) */
+  director?: true;
+  /** A private room's entry list (entry-list.ts), as its host gave it: the car's number (1-3 digits) and the team */
+  number?: string;
+  team?: string;
 }
+
+/** Race control's flag over the whole race (race-flags.ts): green, a full-course yellow, a virtual safety car, red, chequered */
+export type RaceFlagKind = 'green' | 'fcy' | 'vsc' | 'red' | 'chequered';
+export const RACE_FLAG_KINDS: readonly RaceFlagKind[] = ['green', 'fcy', 'vsc', 'red', 'chequered'];
+/** A full-course yellow's speed limits a race director picks from (km/h) */
+export const FCY_LIMITS_KMH = [60, 80, 100] as const;
+
+/** The flag a private room's race director last showed, as the host's lobby carries it to everyone */
+export interface RaceFlagState {
+  /** The race it is for */
+  id: string;
+  kind: RaceFlagKind;
+  /** Its number in the race, from 1: a later flag has a higher one */
+  n: number;
+  /** Race time it was shown (s) */
+  atS: number;
+  /** A full-course yellow's speed limit (km/h) */
+  limitKmh?: number;
+  /** The chequered flag: the race's laps from now on (the leader finishes the lap it is on) */
+  laps?: number;
+  /** A full-course yellow, a virtual safety car or a red flag ending: green at this race time (s), its rules until then */
+  greenAtS?: number;
+}
+
+/** A flag a race director asks the room's host to show */
+export type RaceFlagRequest = { kind: 'green' } | { kind: 'fcy'; limitKmh: number } | { kind: 'vsc' } | { kind: 'red' } | { kind: 'chequered' };
+
+/** The longest race control message a race director sends (characters) */
+export const DIRECTOR_MESSAGE_MAX = 80;
+/** Stop-go lengths a race director gives (s) */
+export const STOP_GO_SECONDS = [10, 20, 30] as const;
+
+/** What a private room's race director calls by hand (race-session.ts `directorCall`) */
+export type DirectorAction =
+  | { kind: 'warning' }
+  | { kind: 'time_penalty'; seconds: number }
+  /** Through the pit lane at the limiter within DRIVE_THROUGH_LAPS laps */
+  | { kind: 'drive_through' }
+  /** Stopped in the pit lane for `seconds`, within the same laps */
+  | { kind: 'stop_go'; seconds: number }
+  | { kind: 'pits' }
+  | { kind: 'dq' }
+  /** Takes back call `n` (a time penalty, a drive-through or a stop-go), or all of the car's when absent */
+  | { kind: 'clear'; n?: number }
+  /** A message to the driver (to everyone: `peer` is the host's own id with `all`) */
+  | { kind: 'message'; text: string; all?: true };
 
 export interface LobbyState {
   hostId: string;
@@ -331,6 +432,8 @@ export interface LobbyState {
   split?: number;
   /** How many cars a scheduled race's split seats (absent from older servers and from rooms) */
   seats?: number;
+  /** A private room's race: the flag its race director showed last (absent: green, as every race starts) */
+  raceFlag?: RaceFlagState;
 }
 
 /** One AI driver a private room's host runs, as its lobby lists it */
@@ -354,7 +457,10 @@ export interface RaceStartInfo {
   lightsStartHostMs: number;
   /** Hold after the fifth light before lights out (ms) */
   holdMs: number;
+  /** The race's laps; with `raceMinutes`, an estimate of them (never a finish line, race-length.ts `lapsToRun`) */
   laps: number;
+  /** A timed race's time (min) from lights out; absent: a race over `laps` */
+  raceMinutes?: number;
   collisions: CollisionMode;
   carClass: CarClassRule;
   trackId: string;
@@ -372,8 +478,10 @@ export interface RaceStartInfo {
   rules?: MpRaceRules;
   /** The qualifying classification the grid was drawn from, quickest first */
   qualifying?: QualifyingTime[];
-  /** Cars every other car passes through for the whole race (a safety rating under the ghost line) */
+  /** Cars every other car passes through for the whole race (on the safety ghost, or on probation) */
   ghostedPeers?: string[];
+  /** Of `ghostedPeers`, the new drivers on probation (safety-rating.ts); the others are on the safety ghost */
+  probationPeers?: string[];
 }
 
 /** One car in the official result (src/lib/net/official-result.ts) */
@@ -407,14 +515,74 @@ export type StewardCallKind =
   /** Taken out of the race (auto-moderation's last step) */
   | 'removed'
   /** Raced as a ghost for a while (the car at fault after a collision) */
-  | 'ghost';
+  | 'ghost'
+  /** Through the pit lane within `withinLaps` laps (penalty-serving.ts); not served, a DQ */
+  | 'drive_through'
+  /** Stopped in the pit lane for `seconds`, within `withinLaps` laps */
+  | 'stop_go'
+  /** The drive-through or stop-go numbered `clears` was served */
+  | 'served'
+  /** The race director took back the call numbered `clears` (all of the car's penalties when absent) */
+  | 'cleared'
+  /** The race director's words to the driver (`text`), or to everyone (`all`) */
+  | 'message';
 /**
- * Why race control called. `blue_flag`: holding up a car lapping it (blue-flag-rule.ts); a build from before it drops
- * such a call (`sanitizeControl`), and its penalty still reaches it in the result
+ * Why race control called. `blue_flag`: holding up a car lapping it (blue-flag-rule.ts). `race_director`: a private
+ * room's race director gave the call by hand (race-session.ts `directorCall`). `fcy`, `vsc`: too fast under a
+ * full-course yellow or a virtual safety car (race-flags.ts). `unserved`: a drive-through or stop-go not served in time.
+ * `mandatory_stop`: the room's required pit stops not made by the flag (mandatory-stops.ts).
+ * A build from before any of them drops such a call (`sanitizeControl`), and its penalty still reaches it in the result
  */
-export type StewardReason = 'collision' | 'punt' | 'contact' | 'wrong_way' | 'blocking' | 'weaving' | 'brake_test' | 'incident_limit' | 'blue_flag';
-export const STEWARD_CALL_KINDS: readonly StewardCallKind[] = ['investigation', 'nfa', 'warning', 'time_penalty', 'dq', 'pits', 'removed', 'ghost'];
-export const STEWARD_REASONS: readonly StewardReason[] = ['collision', 'punt', 'contact', 'wrong_way', 'blocking', 'weaving', 'brake_test', 'incident_limit', 'blue_flag'];
+export type StewardReason =
+  | 'collision'
+  | 'punt'
+  | 'contact'
+  | 'wrong_way'
+  | 'blocking'
+  | 'weaving'
+  | 'brake_test'
+  | 'incident_limit'
+  | 'blue_flag'
+  | 'race_director'
+  | 'fcy'
+  | 'vsc'
+  | 'red_flag'
+  | 'neutral_pass'
+  | 'unserved'
+  | 'mandatory_stop';
+export const STEWARD_CALL_KINDS: readonly StewardCallKind[] = [
+  'investigation',
+  'nfa',
+  'warning',
+  'time_penalty',
+  'dq',
+  'pits',
+  'removed',
+  'ghost',
+  'drive_through',
+  'stop_go',
+  'served',
+  'cleared',
+  'message',
+];
+export const STEWARD_REASONS: readonly StewardReason[] = [
+  'collision',
+  'punt',
+  'contact',
+  'wrong_way',
+  'blocking',
+  'weaving',
+  'brake_test',
+  'incident_limit',
+  'blue_flag',
+  'race_director',
+  'fcy',
+  'vsc',
+  'red_flag',
+  'neutral_pass',
+  'unserved',
+  'mandatory_stop',
+];
 
 /** One race control call, about one car */
 export interface StewardCall {
@@ -436,14 +604,38 @@ export interface StewardCall {
   inS?: number;
   /** Race time of the call (s) */
   atS: number;
+  /** A drive-through or stop-go: the laps the car has to serve it in */
+  withinLaps?: number;
+  /** `served` or `cleared`: the number of the call it settles (absent on `cleared`: all of the car's penalties) */
+  clears?: number;
+  /** `message`: the race director's words */
+  text?: string;
+  /** `message`: to every driver, not only `peer` (then the host's own id) */
+  all?: true;
 }
 
 export type ControlMessage =
   /**
    * `proto`, `sim`: the sender's protocol version and physics revision (absent from older clients). `ai`: the sender
-   * knows a room's AI drivers (`LobbyState.ai`); absent from builds before them
+   * knows a room's AI drivers (`LobbyState.ai`); absent from builds before them. `aiMax`: the most AI drivers its build
+   * takes (MAX_ROOM_AI); absent from builds before #328, which take LEGACY_ROOM_AI (`helloRoomAiLimit`). `timed`: the
+   * sender knows timed races (`LobbySettings.raceMinutes`, race-length.ts); absent from builds before them
    */
-  | { type: 'hello'; name: string; code: string; color: string; vehicle?: VehicleModelId; trackId?: string; proto?: number; sim?: number; ai?: true }
+  | {
+      type: 'hello';
+      name: string;
+      code: string;
+      color: string;
+      vehicle?: VehicleModelId;
+      trackId?: string;
+      proto?: number;
+      sim?: number;
+      ai?: true;
+      aiMax?: number;
+      timed?: true;
+      /** Joins to watch, not to drive: a spectator, never on a grid */
+      watch?: true;
+    }
   /** A room's host to a guest on another version of the game, or in a disallowed car class */
   | { type: 'refuse'; reason: 'version' }
   | { type: 'refuse'; reason: 'car_class'; carClass?: CarClassRule; vehicle?: VehicleModelId }
@@ -471,8 +663,78 @@ export type ControlMessage =
    * judges it from both cars' own states. `t`: the host's clock at the touch (ms); `closing`: closing speed (m/s)
    */
   | { type: 'contact'; id: string; other: string; t: number; closing: number }
-  /** A race control call, only ever from the race server or the room's host */
-  | { type: 'steward'; id: string; call: StewardCall };
+  /**
+   * A race control call, only ever from the race server or the room's host. `replay`: one made earlier, sent again to a
+   * player who came into the race after it (a reload, a late spectator): for the log, never shown as news
+   */
+  | { type: 'steward'; id: string; call: StewardCall; replay?: true }
+  /** A race director who is not the room's host calls a car in race `id`: to the host, which makes the call */
+  | { type: 'director'; id: string; peer: string; action: DirectorAction }
+  /** A race director who is not the room's host asks for a flag over race `id`: to the host, which shows it */
+  | { type: 'race_flag'; id: string; flag: RaceFlagRequest }
+  /**
+   * A car's own judging under race `id`'s flag number `n` (race-flags.ts): it went too fast under a full-course yellow,
+   * a virtual safety car or a red flag, or kept a place it took under a yellow or safety car. To the host, which makes
+   * it race control's penalty (one the race director can take back)
+   */
+  | { type: 'flag_penalty'; id: string; n: number; why: FlagPenaltyWhy }
+  /**
+   * A player's game took up room race `id` after its start (its page was reloaded): to the host, which answers a car
+   * on the race's grid with `resume`, and sends race control's calls so far again (`replay`)
+   */
+  | { type: 'rejoin'; id: string }
+  /** The host's answer to `rejoin`: where the car had got to, or no `car` when it can't come back */
+  | { type: 'resume'; id: string; car?: RejoinRecord };
+
+/** What a car's own judging under a race director's flag found */
+export type FlagPenaltyWhy = 'fcy' | 'vsc' | 'red' | 'pass';
+
+/**
+ * A car back in a room's race after its page was reloaded, as the host last had it: race distance (m), each lap's time
+ * (ms; null where it never reached the host), its best lap, its own time penalties (s), the laps it has left to serve
+ * each drive-through or stop-go, by call number, and the pit stops it has made (absent from older hosts: none)
+ */
+export interface RejoinRecord {
+  dist: number;
+  laps: (number | null)[];
+  best: number | null;
+  pen: number;
+  serve: { n: number; laps: number }[];
+  stops?: number;
+}
+
+/** The most laps a rejoin record carries */
+const REJOIN_MAX_LAPS = 500;
+const FLAG_PENALTY_WHYS: readonly FlagPenaltyWhy[] = ['fcy', 'vsc', 'red', 'pass'];
+
+function sanitizeRejoinRecord(v: unknown): RejoinRecord | null {
+  if (!v || typeof v !== 'object') return null;
+  const r = v as Record<string, unknown>;
+  const dist = finite(r.dist, -1e4, 1e7);
+  const pen = finite(r.pen, 0, 1e4);
+  if (dist === null || pen === null || !Array.isArray(r.laps) || r.laps.length > REJOIN_MAX_LAPS || !Array.isArray(r.serve) || r.serve.length > 20) return null;
+  const laps: (number | null)[] = [];
+  for (const l of r.laps) {
+    if (l === null) laps.push(null);
+    else {
+      const ms = finite(l, 0, 1e7);
+      if (ms === null) return null;
+      laps.push(Math.round(ms));
+    }
+  }
+  const best = r.best === null ? null : finite(r.best, 0, 1e7);
+  if (best === null && r.best !== null) return null;
+  const serve: { n: number; laps: number }[] = [];
+  for (const e of r.serve) {
+    const o = e && typeof e === 'object' ? (e as Record<string, unknown>) : {};
+    const n = finite(o.n, 1, 1e7);
+    const left = finite(o.laps, 0, 100);
+    if (n === null || left === null || !Number.isInteger(n) || !Number.isInteger(left)) return null;
+    serve.push({ n, laps: left });
+  }
+  const stops = finite(r.stops, 0, 10);
+  return { dist, laps, best: best === null ? null : Math.round(best), pen, serve, ...(stops ? { stops: Math.round(stops) } : {}) };
+}
 
 export interface ControlEnvelope {
   ctl: ControlMessage;
@@ -609,7 +871,7 @@ const COLLISION_MODES: readonly CollisionMode[] = ['on', 'ghost_lap1', 'off', 'p
 const version = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 1e6 ? v : undefined);
 // Every class id, kept by the compiler: a class added to the registry fails here until it is listed (no value import:
 // the Worker loads this file without the car registry)
-const CAR_CLASS_RULE_IDS: Record<CarClassRule, true> = { any: true, f1: true, gt3: true, proto: true, classic: true, road: true };
+const CAR_CLASS_RULE_IDS: Record<CarClassRule, true> = { any: true, f1: true, gt3: true, hypercar: true, proto: true, stock: true, classic: true, road: true, fs: true };
 const CAR_CLASSES = Object.keys(CAR_CLASS_RULE_IDS) as readonly CarClassRule[];
 
 /**
@@ -621,11 +883,21 @@ export const VEHICLE_CLASS_BY_MODEL: Readonly<Record<VehicleModelId, CarClassId>
   lc25: 'f1',
   'f12026-car': 'f1',
   'amg-gt3': 'gt3',
+  'lc-gt3': 'gt3',
   'bmw-m6-gt3': 'gt3',
+  'mx5-gt4': 'gt3',
+  'aston-vantage-gte': 'gt3',
+  'porsche-911-rsr': 'gt3',
+  'ferrari-488-gte': 'gt3',
+  'nissan-gtr-gt1': 'gt3',
   liana: 'road',
   'mtr-496r': 'proto',
   'zonda-c12r': 'proto',
-  'lc-lmdh': 'proto',
+  'ligier-jsp4': 'proto',
+  'audi-r8-hit': 'hypercar',
+  'oreca-07': 'proto',
+  'vanwall-680': 'hypercar',
+  'lc-lmdh': 'hypercar',
   'nissan-r33-jgtc': 'classic',
   'nissan-r32-jtcc': 'classic',
   'bmw-m1-procar': 'classic',
@@ -633,7 +905,9 @@ export const VEHICLE_CLASS_BY_MODEL: Readonly<Record<VehicleModelId, CarClassId>
   'chaparral-2d': 'classic',
   'chaparral-2d-67': 'classic',
   'porsche-934-rsr': 'classic',
+  'copa-montana': 'stock',
   'f1-2007': 'f1',
+  cat04: 'fs',
   ka100: 'road',
 };
 
@@ -643,10 +917,10 @@ export function vehicleClassOf(vehicle: VehicleModelId): CarClassId {
 }
 
 /**
- * Which classes start rolling online, as their series do: the GT3s and the sports prototypes. The single-seaters, the
- * classics and the road cars stand. Kept by the compiler: a class added to the registry fails here until it is listed
+ * Which classes start rolling online, as their series do: the GTs, the Hypercars, the sports prototypes and the stock cars. The
+ * single-seaters, the classics and the road cars stand. Kept by the compiler: a class added to the registry fails here until it is listed
  */
-const ROLLING_START_BY_CLASS: Readonly<Record<CarClassId, boolean>> = { f1: false, gt3: true, proto: true, classic: false, road: false };
+const ROLLING_START_BY_CLASS: Readonly<Record<CarClassId, boolean>> = { f1: false, gt3: true, hypercar: true, proto: true, stock: true, classic: false, road: false, fs: false };
 
 /**
  * How a car class's online races start. A scheduled race starts this way for its car (cloudflare/api/race.ts), and a
@@ -699,6 +973,7 @@ export function sanitizeRace(v: unknown): PeerRaceProgress | undefined {
     last: finite(r.last, 0, 1e7),
     pen: finite(r.pen, 0, 600) ?? undefined,
     cmp: PEER_COMPOUNDS.includes(r.cmp as TireCompound) ? (r.cmp as TireCompound) : undefined,
+    ...(typeof r.tu === 'number' && Number.isInteger(r.tu) && r.tu >= 0 && r.tu <= TIMED_RACE_MAX_LAPS ? { tu: r.tu } : {}),
   };
 }
 
@@ -729,6 +1004,7 @@ export function sanitizeRaceRules(v: unknown): MpRaceRules | undefined {
   const out: MpRaceRules = { preset, trackLimits, penalties, damage, stewards: r.stewards === true };
   // Absent from older hosts, and kept out where it is not valid: each player's own racing line
   if (MP_RACING_LINE_RULES.includes(r.racingLine as MpRacingLineRule)) out.racingLine = r.racingLine as MpRacingLineRule;
+  if (r.pitStops !== 0 && (MP_PIT_STOPS as readonly unknown[]).includes(r.pitStops)) out.pitStops = r.pitStops as number;
   return out;
 }
 
@@ -742,8 +1018,11 @@ export function sanitizeLobbySettings(v: unknown, roomKind?: RoomKind): LobbySet
   const manualStart = typeof st.manualStart === 'boolean' ? st.manualStart : undefined;
   const gridOrder = asGridOrder(st.gridOrder);
   const rules = sanitizeRaceRules(st.rules);
-  // An open race leaves the racing line to each player
-  if (rules && roomKind === 'public') delete rules.racingLine;
+  // An open race leaves the racing line to each player, and has no pit crew
+  if (rules && roomKind === 'public') {
+    delete rules.racingLine;
+    delete rules.pitStops;
+  }
   const rawQuali = asQualifyingMinutes(st.qualifyingMinutes);
   const qualifyingMinutes: MpQualifyingMinutes | undefined = roomKind === 'public' ? 0 : rawQuali;
   // AI drivers run on a private room's host only: an open race has none
@@ -768,6 +1047,9 @@ export function sanitizeLobbySettings(v: unknown, roomKind?: RoomKind): LobbySet
   if (qualifyingMinutes !== undefined) out.qualifyingMinutes = qualifyingMinutes;
   if (aiDrivers !== undefined) out.aiDrivers = aiDrivers;
   if (aiSkill !== undefined) out.aiSkill = aiSkill;
+  if (roomKind !== 'public' && WATCH_DELAYS_S.includes(st.watchDelayS as WatchDelayS) && st.watchDelayS !== 0) out.watchDelayS = st.watchDelayS as WatchDelayS;
+  // A timed race is a private room's choice: an open race's length is its server's (the start says it)
+  if (roomKind !== 'public' && isRaceMinutes(st.raceMinutes)) out.raceMinutes = st.raceMinutes;
   // Only the package the circuit comes from: a reference left from the room's last mod circuit (settings are merged
   // over the old ones) or one naming another package says nothing about this circuit
   const trackMod = asModRef(st.trackMod);
@@ -906,7 +1188,7 @@ function sanitizeGrid(v: unknown[]): string[] {
 function sanitizeRoomAi(v: unknown): RoomAiDriver[] | undefined {
   if (!Array.isArray(v)) return undefined;
   const out: RoomAiDriver[] = [];
-  for (const item of v.slice(0, 8)) {
+  for (const item of v.slice(0, MAX_ROOM_AI + 6)) {
     if (out.length >= MAX_ROOM_AI) break;
     if (!item || typeof item !== 'object') continue;
     const a = item as Record<string, unknown>;
@@ -961,8 +1243,11 @@ export function sanitizeStart(v: unknown): RaceStartInfo | null {
   if (gridOrder !== undefined) out.gridOrder = gridOrder;
   if (rules !== undefined) out.rules = rules;
   if (qualifying !== undefined) out.qualifying = qualifying;
+  if (isRaceMinutes(s.raceMinutes)) out.raceMinutes = s.raceMinutes;
   const ghostedPeers = sanitizePeerIdList(s.ghostedPeers);
   if (ghostedPeers !== undefined) out.ghostedPeers = ghostedPeers;
+  const probationPeers = sanitizePeerIdList(s.probationPeers)?.filter((p) => ghostedPeers?.includes(p));
+  if (probationPeers !== undefined && probationPeers.length > 0) out.probationPeers = probationPeers;
   return out;
 }
 
@@ -996,6 +1281,9 @@ export function sanitizeLobby(v: unknown): LobbyState | null {
             ready: q.ready === true,
             isHost: q.isHost === true,
             ...(finite(q.sr, 0, 100) !== null ? { sr: Math.round((q.sr as number) * 10) / 10 } : {}),
+            ...(q.spectator === true ? { spectator: true as const } : {}),
+            ...(q.director === true ? { director: true as const } : {}),
+            ...entryFields({ number: q.number as string, team: q.team as string }),
           },
         ];
       });
@@ -1010,6 +1298,8 @@ export function sanitizeLobby(v: unknown): LobbyState | null {
   if (split !== null) out.split = Math.round(split);
   const seats = finite(l.seats, 1, 64);
   if (seats !== null) out.seats = Math.round(seats);
+  const raceFlag = roomKind === 'public' ? undefined : sanitizeRaceFlag(l.raceFlag);
+  if (raceFlag) out.raceFlag = raceFlag;
   // AI drivers are a private room's: their codes after the players', none the same as a player's
   const ai = roomKind === 'public' ? undefined : sanitizeRoomAi(l.ai);
   if (ai) {
@@ -1154,7 +1444,89 @@ function sanitizeStewardCall(v: unknown): StewardCall | null {
   if (c.next === 'pits' || c.next === 'removed') out.next = c.next;
   const inS = finite(c.inS, 0, 600);
   if (inS !== null) out.inS = inS;
+  const withinLaps = finite(c.withinLaps, 1, 20);
+  if (withinLaps !== null) out.withinLaps = Math.round(withinLaps);
+  const clears = finite(c.clears, 1, 1e6);
+  if (clears !== null && Number.isInteger(clears)) out.clears = clears;
+  if (typeof c.text === 'string') {
+    const text = cleanMessage(c.text);
+    if (text) out.text = text;
+  }
+  if (c.all === true) out.all = true;
+  // A message with nothing to say is no message
+  if (out.kind === 'message' && !out.text) return null;
   return out;
+}
+
+/** A race director's words: control characters out, spaces collapsed, cut to DIRECTOR_MESSAGE_MAX */
+export function cleanMessage(v: string): string {
+  return v
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, DIRECTOR_MESSAGE_MAX);
+}
+
+function sanitizeRaceFlag(v: unknown): RaceFlagState | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const f = v as Record<string, unknown>;
+  const n = finite(f.n, 1, 1e4);
+  const atS = finite(f.atS, -60, 1e6);
+  if (typeof f.id !== 'string' || !RACE_FLAG_KINDS.includes(f.kind as RaceFlagKind) || n === null || atS === null) return undefined;
+  const out: RaceFlagState = { id: f.id.slice(0, 32), kind: f.kind as RaceFlagKind, n: Math.round(n), atS };
+  if (out.kind === 'fcy') out.limitKmh = Math.round(clampNum(f.limitKmh, 30, 200, FCY_LIMITS_KMH[1]));
+  const laps = finite(f.laps, 1, 999);
+  if (out.kind === 'chequered' && laps !== null) out.laps = Math.round(laps);
+  const greenAtS = finite(f.greenAtS, -60, 1e6);
+  if ((out.kind === 'fcy' || out.kind === 'vsc' || out.kind === 'red') && greenAtS !== null) out.greenAtS = greenAtS;
+  return out;
+}
+
+/** A race director's call from the network; null when it is not one */
+export function sanitizeDirectorAction(v: unknown): DirectorAction | null {
+  if (!v || typeof v !== 'object') return null;
+  const a = v as Record<string, unknown>;
+  switch (a.kind) {
+    case 'warning':
+    case 'drive_through':
+    case 'pits':
+    case 'dq':
+      return { kind: a.kind };
+    case 'time_penalty':
+    case 'stop_go': {
+      // Held to what the race director's dialog offers: 300 s added, a minute stood still
+      if (typeof a.seconds !== 'number' || !Number.isFinite(a.seconds)) return null;
+      return { kind: a.kind, seconds: Math.round(clampNum(a.seconds, 1, a.kind === 'stop_go' ? 60 : 300, 1)) };
+    }
+    case 'clear': {
+      const n = finite(a.n, 1, 1e6);
+      return n !== null && Number.isInteger(n) ? { kind: 'clear', n } : { kind: 'clear' };
+    }
+    case 'message': {
+      const text = typeof a.text === 'string' ? cleanMessage(a.text) : '';
+      return text ? { kind: 'message', text, ...(a.all === true ? { all: true as const } : {}) } : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** A flag a race director asks for, from the network; null when it is not one */
+export function sanitizeRaceFlagRequest(v: unknown): RaceFlagRequest | null {
+  if (!v || typeof v !== 'object') return null;
+  const f = v as Record<string, unknown>;
+  switch (f.kind) {
+    case 'green':
+    case 'vsc':
+    case 'red':
+    case 'chequered':
+      return { kind: f.kind };
+    case 'fcy': {
+      return { kind: 'fcy', limitKmh: Math.round(clampNum(f.limitKmh, 30, 200, FCY_LIMITS_KMH[1])) };
+    }
+    default:
+      return null;
+  }
 }
 
 /** Peer ids from the network, deduplicated (null when none is left) */
@@ -1187,6 +1559,9 @@ export function sanitizeControl(v: unknown): ControlMessage | null {
         proto: version(m.proto),
         sim: version(m.sim),
         ...(m.ai === true ? { ai: true as const } : {}),
+        ...(typeof m.aiMax === 'number' && Number.isFinite(m.aiMax) ? { aiMax: Math.max(0, Math.min(64, Math.floor(m.aiMax))) } : {}),
+        ...(m.timed === true ? { timed: true as const } : {}),
+        ...(m.watch === true ? { watch: true as const } : {}),
       };
     }
     case 'refuse':
@@ -1257,7 +1632,29 @@ export function sanitizeControl(v: unknown): ControlMessage | null {
     }
     case 'steward': {
       const call = sanitizeStewardCall(m.call);
-      return typeof m.id === 'string' && call ? { type: 'steward', id: m.id.slice(0, 32), call } : null;
+      return typeof m.id === 'string' && call ? { type: 'steward', id: m.id.slice(0, 32), call, ...(m.replay === true ? { replay: true as const } : {}) } : null;
+    }
+    case 'director': {
+      const action = sanitizeDirectorAction(m.action);
+      if (typeof m.id !== 'string' || typeof m.peer !== 'string' || !PEER_ID_RE.test(m.peer) || !action) return null;
+      return { type: 'director', id: m.id.slice(0, 32), peer: m.peer, action };
+    }
+    case 'race_flag': {
+      const flag = sanitizeRaceFlagRequest(m.flag);
+      return typeof m.id === 'string' && flag ? { type: 'race_flag', id: m.id.slice(0, 32), flag } : null;
+    }
+    case 'flag_penalty': {
+      const n = finite(m.n, 1, 1e4);
+      if (typeof m.id !== 'string' || n === null || !Number.isInteger(n) || !FLAG_PENALTY_WHYS.includes(m.why as FlagPenaltyWhy)) return null;
+      return { type: 'flag_penalty', id: m.id.slice(0, 32), n, why: m.why as FlagPenaltyWhy };
+    }
+    case 'rejoin':
+      return typeof m.id === 'string' ? { type: 'rejoin', id: m.id.slice(0, 32) } : null;
+    case 'resume': {
+      if (typeof m.id !== 'string') return null;
+      if (m.car === undefined) return { type: 'resume', id: m.id.slice(0, 32) };
+      const car = sanitizeRejoinRecord(m.car);
+      return car ? { type: 'resume', id: m.id.slice(0, 32), car } : null;
     }
     default:
       return null;

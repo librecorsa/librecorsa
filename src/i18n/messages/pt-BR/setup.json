@@ -14,6 +14,8 @@
     "controllerDetail": "Gamepad padrão com assistência de direção",
     "wheel": "Volante",
     "wheelDetail": "Volante e pedais calibrados 1:1",
+    "tiltAuto": "Inclinação, pedais auto",
+    "tiltAutoDetail": "Incline para esterçar. O carro acelera e freia por você",
     "touch": "Toque",
     "touchDetail": "Direção e pedais na tela",
     "tilt": "Inclinação",
@@ -51,12 +53,16 @@
     "descriptionStick": "Analógico direito para cima acelera, para baixo freia, esquerdo esterça",
     "descriptionTriggers": "Gatilho direito acelera, esquerdo freia, analógico esquerdo esterça",
     "descriptionCustom": "Analógico esquerdo esterça",
+    "descriptionStickRight": "Analógico esquerdo para cima acelera, para baixo freia, direito esterça",
+    "descriptionTriggersRight": "Gatilho direito acelera, esquerdo freia, analógico direito esterça",
+    "descriptionCustomRight": "Analógico direito esterça",
     "noGearUp": "Subir marcha não tem botão, então o câmbio manual não troca. Escolha um layout ou atribua abaixo",
     "noGearDown": "Reduzir marcha não tem botão, então o câmbio manual não troca. Escolha um layout ou atribua abaixo",
     "noGears": "Subir marcha e reduzir marcha não têm botão, então o câmbio manual não troca. Escolha um layout ou atribua abaixo",
     "layout": "Layout de botões",
     "customLayout": "Layout personalizado",
     "layoutStickPedals": "Pedais no analógico direito, marchas {up} / {down}",
+    "layoutLeftStickPedals": "Pedais no analógico esquerdo, marchas {up} / {down}",
     "layoutTriggerPedals": "Marchas {up} / {down}, boost {boost}",
     "stickClick": "{button} ainda faz {action}: um empurrão firme no analógico pode pressioná-lo",
     "pedals": "Pedais",
@@ -64,6 +70,7 @@
     "triggersDetail": "Acelerador {throttle}, freio {brake}",
     "rightStick": "Analógico direito",
     "rightStickDetail": "Para cima acelera, para baixo freia; {throttle} e {brake} livres para atribuir",
+    "leftStick": "Analógico esquerdo",
     "pressFor": "Pressione um botão para {action}",
     "boundAria": "{action}: {button}. Alterar",
     "unboundAria": "{action}: não definido. Alterar",
@@ -79,6 +86,7 @@
     "remove": "Remover",
     "refused": "{button} é {pedal, select, throttle {o acelerador} brake {o freio} other {a embreagem}}. Pressione outro botão",
     "refusedTriggers": "{button} é {pedal, select, throttle {o acelerador} brake {o freio} other {a embreagem}}. Pressione outro botão ou mova os pedais para o analógico direito",
+    "refusedTriggersLeft": "{button} é {pedal, select, throttle {o acelerador} brake {o freio} other {a embreagem}}. Pressione outro botão ou mova os pedais para o analógico esquerdo",
     "capturing": "Pressione um botão do controle. Esc cancela; para após {seconds} s",
     "hint": "Toque num espaço e depois no botão desejado. Subir e reduzir marcha juntos selecionam o ponto morto.",
     "buttonMap": "Mapa de botões",
@@ -216,6 +224,10 @@
     "recentreHint": "Botão do touchpad ao dirigir (segure para pausar a direção)",
     "recentreButton": "Recentralizar"
   },
+  "phoneTilt": {
+    "title": "Inclinação do celular",
+    "description": "O sensor de movimento do celular esterça enquanto você dirige com o controle, com as mesmas configurações de inclinação dos controles de toque."
+  },
   "calibration": {
     "steer": {
       "rest": "Segure o volante reto e pressione Continuar.",
@@ -232,6 +244,10 @@
     "clutch": {
       "rest": "Tire o pé da embreagem e pressione Continuar.",
       "act": "Pise fundo na embreagem e depois solte."
+    },
+    "handbrake": {
+      "rest": "Solte o freio de mão e pressione Continuar.",
+      "act": "Puxe o freio de mão até o fim e depois solte."
     },
     "continue": "Continuar",
     "save": "Salvar",
@@ -285,6 +301,9 @@
     "clutch": "Embreagem",
     "clutchMeter": "Embreagem",
     "clutchOptional": "Pedal de embreagem opcional",
+    "handbrake": "Freio de mão",
+    "handbrakeMeter": "Freio de mão",
+    "handbrakeOptional": "Freio de mão opcional em um eixo. Um botão de freio de mão se define em Botões",
     "remove": "Remover"
   },
   "wheelButtons": {

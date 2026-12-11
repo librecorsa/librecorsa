@@ -160,3 +160,95 @@ export function parseTiltZero(v: unknown): number | null {
   if (!isFiniteNum(v)) return null;
   return Math.max(-TILT_ZERO_MAX_DEG, Math.min(TILT_ZERO_MAX_DEG, v));
 }
+
+/** Readings straight ahead is averaged over when it is taken from the tilt (about 65 ms of them) */
+export const TILT_ZERO_SAMPLES = 4;
+
+/** What a {@link TiltTracker} steers with: the touch tilt's settings */
+export interface TiltTrackerTuning extends Omit<TiltSteerOptions, "zeroDeg"> {
+  /** Tilt for full lock (degrees) */
+  rangeDeg: number;
+  /** The straight ahead saved by Recentre; null takes it from the first readings */
+  savedZeroDeg: number | null;
+}
+
+/**
+ * Tilt steering from a stream of sensor readings, without the touch controls: the steps their tilt listener takes on
+ * each reading (TouchControls.tsx), held here so the controller's phone tilt runs with the overlay off. Straight ahead
+ * is the saved one, else the average of the first {@link TILT_ZERO_SAMPLES} readings after a start (and again after
+ * the screen turns between portrait and landscape); the tilt is smoothed between readings ({@link smoothTiltDeg}).
+ * Once a reading has come the latest one keeps steering: a browser may send none while the device holds still
+ * (Chrome sends only a change), which is no reason to hand the steering elsewhere.
+ */
+export class TiltTracker {
+  private smoothedDeg: number | null = null;
+  private lastReadingMs: number | null = null;
+  /** Straight ahead taken from the readings, steered from while none is saved */
+  private autoZeroDeg: number | null = null;
+  private needsZero = true;
+  private zeroSamples: number[] = [];
+  private lastPortrait: boolean | null = null;
+
+  /** A reading has come since the tracker was made or {@link forget} */
+  heard(): boolean {
+    return this.smoothedDeg !== null;
+  }
+
+  /**
+   * A drive starts or resumes: straight ahead is taken again from the next readings, and until they come it is how the
+   * device is held now
+   */
+  restart(): void {
+    this.needsZero = true;
+    this.zeroSamples.length = 0;
+    this.autoZeroDeg = this.smoothedDeg;
+  }
+
+  /** Back to before the first reading (the listener let go) */
+  forget(): void {
+    this.smoothedDeg = null;
+    this.lastReadingMs = null;
+    this.autoZeroDeg = null;
+    this.needsZero = true;
+    this.zeroSamples.length = 0;
+    this.lastPortrait = null;
+  }
+
+  /** One sensor reading (the event's beta and gamma) at `nowMs`, with the screen turned `frameAngleDeg` (sensorFrameAngle) */
+  reading(beta: number | null, gamma: number | null, frameAngleDeg: number, nowMs: number): void {
+    const deg = screenTiltDeg(beta, gamma, frameAngleDeg);
+    if (deg === null) return;
+    // Portrait reads its tilt on another axis than landscape: the smoothing and straight ahead start over on a switch
+    const portrait = ((Math.round(frameAngleDeg / 90) % 2) + 2) % 2 === 0;
+    if (this.lastPortrait !== null && this.lastPortrait !== portrait) {
+      this.smoothedDeg = null;
+      this.autoZeroDeg = null;
+      this.needsZero = true;
+      this.zeroSamples.length = 0;
+    }
+    this.lastPortrait = portrait;
+    if (this.needsZero) {
+      // Averaged over the first few readings, so the jolt of the tap or button that started the drive isn't kept
+      this.zeroSamples.push(deg);
+      this.autoZeroDeg = averageTiltDeg(this.zeroSamples) ?? deg;
+      if (this.zeroSamples.length >= TILT_ZERO_SAMPLES) {
+        this.needsZero = false;
+        this.zeroSamples.length = 0;
+      }
+    }
+    const dtSec = this.lastReadingMs === null ? 0 : (nowMs - this.lastReadingMs) / 1000;
+    this.lastReadingMs = nowMs;
+    this.smoothedDeg = smoothTiltDeg(this.smoothedDeg, deg, dtSec);
+  }
+
+  /** Steering −1..1 from the latest tilt (tiltSteerValue), from the saved straight ahead or the one taken; null before any reading */
+  steer(t: TiltTrackerTuning): number | null {
+    if (this.smoothedDeg === null) return null;
+    return tiltSteerValue(this.smoothedDeg, t.rangeDeg, {
+      zeroDeg: t.savedZeroDeg ?? this.autoZeroDeg ?? this.smoothedDeg,
+      invert: t.invert,
+      deadZoneDeg: t.deadZoneDeg,
+      linearity: t.linearity,
+    });
+  }
+}

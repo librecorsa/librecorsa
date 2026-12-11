@@ -32,15 +32,15 @@ export function usageLapsOf(raw: unknown, minutes: number): number {
 
 /**
  * Extra fields a report may carry, each optional (older builds send none). Each one is added up on its own, per day:
- * never crossed with the circuit or the country, so together they can't single a player out. One field is two extras
- * counted together, and only that one: `fps_device`, the frame-rate band with the kind of screen (18 values, both
- * already sent on their own). Nothing else is crossed.
+ * never crossed with the circuit or the country, so together they can't single a player out. Two fields cross the
+ * frame-rate band with one other coarse field: `fps_device` (screen kind) and `fps_quality` (graphics preset).
+ * Nothing else is crossed.
  */
 export const USAGE_EXTRAS = {
   /** What the car is driven with: the input setting, or touch when the on-screen controls drive a keyboard setting */
   input: ["keyboard", "controller", "wheel", "touch"],
-  /** The kind of screen: a fine pointer is a desktop; a coarse one a phone or a tablet by its short side */
-  device: ["desktop", "tablet", "phone"],
+  /** The kind of screen: a fine pointer is a desktop; a coarse one a phone or a tablet by its short side; standalone VR headsets are `vr` */
+  device: ["desktop", "tablet", "phone", "vr"],
   /** Water on the racing line when the stretch ended */
   weather: ["dry", "wet"],
   /** The assist preset */
@@ -71,14 +71,39 @@ export const USAGE_EXTRAS = {
    */
   hold: ["none", "own", "system30"],
   /**
-   * The frame-rate band together with the kind of screen, `<device>_<fps>` (usage-render.ts usageFpsDeviceOf): the
-   * one crossed field. Left out when either is
+   * The frame-rate band together with the kind of screen, `<device>_<fps>` (usage-render.ts usageFpsDeviceOf).
+   * Left out when either is
    */
   fps_device: [
     "desktop_lt30", "desktop_30_45", "desktop_45_60", "desktop_60_90", "desktop_90_144", "desktop_144_up",
     "tablet_lt30", "tablet_30_45", "tablet_45_60", "tablet_60_90", "tablet_90_144", "tablet_144_up",
     "phone_lt30", "phone_30_45", "phone_45_60", "phone_60_90", "phone_90_144", "phone_144_up",
+    "vr_lt30", "vr_30_45", "vr_45_60", "vr_60_90", "vr_90_144", "vr_144_up",
   ],
+  /**
+   * The frame-rate band together with the graphics preset, `<quality>_<fps>` (usage-render.ts usageFpsQualityOf).
+   * Left out when either is
+   */
+  fps_quality: [
+    "low_lt30", "low_30_45", "low_45_60", "low_60_90", "low_90_144", "low_144_up",
+    "medium_lt30", "medium_30_45", "medium_45_60", "medium_60_90", "medium_90_144", "medium_144_up",
+    "high_lt30", "high_30_45", "high_45_60", "high_60_90", "high_90_144", "high_144_up",
+    "ultra_lt30", "ultra_30_45", "ultra_45_60", "ultra_60_90", "ultra_90_144", "ultra_144_up",
+  ],
+  /** Highest Automatic quality step reached during the stretch: none, partway down (mild), or hit its floor */
+  auto_step: ["none", "mild", "floor"],
+  /** Worst Compute Pressure CPU state seen during the stretch (Chromium only; omitted where unavailable) */
+  pressure: ["nominal", "fair", "serious", "critical"],
+  /** One-shot recovery noted before or during this stretch: track-load OOM kill, WebGL context loss, or WebGPU failure */
+  recovery: ["oom", "gl_lost", "webgpu_fail"],
+  /** Coarse browser-reported RAM band from navigator.deviceMemory (omitted where hidden, e.g. Safari/Firefox) */
+  ram: ["lt4", "4", "8_up"],
+  /** Coarse logical CPU core band from navigator.hardwareConcurrency */
+  cores: ["le4", "5_8", "9_up"],
+  /** Where the game is running: browser tab, installed web app, desktop launcher, Android app, or Apple App Store app */
+  channel: ["web", "pwa", "launcher", "android", "apple"],
+  /** Browser engine family */
+  engine: ["chromium", "safari", "firefox", "other"],
   /** The GPU's maker only (usage-render.ts gpuClass), never its model or the renderer string */
   gpu: ["apple", "nvidia", "amd", "intel", "qualcomm", "arm", "imagination", "software", "other"],
 } as const;

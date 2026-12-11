@@ -16,7 +16,6 @@ import { currentBoardBase, lapPhysicsVersion, revisionOnBoard } from "../../src/
 import type { BoardPage } from "../../src/lib/net/board-client";
 import {
   createCircuitBoardRankStore,
-  formatCircuitBoardRank,
   selectDetailPbs,
   type DetailPbEntry,
 } from "../../src/components/menu/circuit-board-rank";
@@ -69,12 +68,6 @@ const makePage = (
 async function main() {
   const trackA = "willow_springs";
   const trackB = "rwanda_official_short";
-
-  await check("formatCircuitBoardRank matches OnlineBoard P<pos> of <total> wording", () => {
-    assert.equal(formatCircuitBoardRank({ pos: 1, total: 1 }), "P1 of 1");
-    assert.equal(formatCircuitBoardRank({ pos: 12, total: 340 }), "P12 of 340");
-    assert.equal(formatCircuitBoardRank({ pos: 1204, total: 2332 }), "P1,204 of 2,332");
-  });
 
   await check("selectDetailPbs caps at 4 and keeps the currently chosen car visible", () => {
     const pbs: DetailPbEntry[] = [

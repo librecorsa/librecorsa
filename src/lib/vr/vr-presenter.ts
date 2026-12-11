@@ -243,7 +243,11 @@ export class VrPresenter {
     // origin, for every draw after. Kept as three set them for the frame
     eyes.matrixWorldAutoUpdate = false;
     for (const eye of eyes.cameras) eye.matrixWorldAutoUpdate = false;
-    if (this.renderer.state.buffers.depth.getReversed()) reverseXrDepth(eyes, this.camera.far);
+    const reversedDepth =
+      (this.renderer as { reversedDepthBuffer?: boolean }).reversedDepthBuffer ??
+      this.renderer.state?.buffers.depth.getReversed() ??
+      false;
+    if (reversedDepth) reverseXrDepth(eyes, this.camera.far);
     // The composer turns the renderer's own clear off (it clears its targets itself): the eye buffers keep last frame's
     // depth otherwise, and under the reversed depth buffer nothing passes the test against it
     const autoClear = this.renderer.autoClear;

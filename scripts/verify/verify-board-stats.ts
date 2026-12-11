@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { handleApi, onlineConfig, SHARED_ANSWER_S } from '../../cloudflare/api/index';
 import { IDLE_CLOSE_MS, LIVE_PING, LIVE_PING_MS, LIVE_WINDOW_MS, MAX_SOCKETS, PresenceCounter } from '../../cloudflare/api/presence';
-import { formatCount, parseBoardPage, parsePopular, parsePublicStats, parseSiteTotals } from '../../src/lib/net/board-client';
+import { formatCount, parseBoardFilterPrefs, parseBoardPage, parsePopular, parsePublicStats, parseSiteTotals } from '../../src/lib/net/board-client';
 import { HEARTBEAT_MS, nextHeartbeatInMs, PING, PING_MS, reconnectInMs, REOPEN_MAX_MS, RETRY_MAX_MS, startLiveCount, type LiveSocket } from '../../src/lib/net/live-heartbeat';
 import { towerLines } from '../../src/components/hud/board-data';
 import { ALL_CARS, currentPhysicsByCar, driverNameKey, listLaps, renameDriver, sha256Hex, type BoardDeps } from '../../cloudflare/api/board';
@@ -54,14 +54,14 @@ type ListAnswer = {
 
 let seq = 0;
 /** A stored lap, straight into the table: the listing is checked here, not the upload (verify-leaderboard.ts does that) */
-async function lap(db: D1Database, o: { name: string; vehicle: VehicleModelId; ms: number; physics?: number; assists?: string; event?: string; track?: string; created?: number }) {
+async function lap(db: D1Database, o: { name: string; vehicle: VehicleModelId; ms: number; physics?: number; assists?: string; realism?: string; event?: string; track?: string; created?: number }) {
   seq++;
   const id = `00000000-0000-4000-8000-${String(seq).padStart(12, '0')}`;
   await db
     .prepare(
       'INSERT INTO laps (id, track_id, vehicle, physics, event, assists, realism, surface, compound, name_key, driver_name, driver_code, lap_time_ms, s1_ms, s2_ms, s3_ms, recorded_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     )
-    .bind(id, o.track ?? TRACK, o.vehicle, o.physics ?? lapPhysicsVersion(o.vehicle, o.track ?? TRACK), o.event ?? '', o.assists ?? 'pro', 'full', 'dry', 'soft', driverNameKey(o.name), o.name, o.name.slice(0, 3).toUpperCase(), o.ms, o.ms / 3, o.ms / 3, o.ms / 3, NOW, o.created ?? NOW + seq)
+    .bind(id, o.track ?? TRACK, o.vehicle, o.physics ?? lapPhysicsVersion(o.vehicle, o.track ?? TRACK), o.event ?? '', o.assists ?? 'pro', o.realism ?? 'full', 'dry', 'soft', driverNameKey(o.name), o.name, o.name.slice(0, 3).toUpperCase(), o.ms, o.ms / 3, o.ms / 3, o.ms / 3, NOW, o.created ?? NOW + seq)
     .run();
   return id;
 }
@@ -199,6 +199,28 @@ async function main(): Promise<void> {
     check('totals: before migration 0006, the stored laps', (await circuitTotals(oldDb, TRACK, ALL_CARS)).laps === 0);
     const dunsfold = await circuitTotals(db, 'dunsfold', 'liana');
     check('totals: another circuit has its own', dunsfold.laps === 1 && dunsfold.drivers === 1);
+    // Per-realism totals: default counts full-realism drivers only; casual/standard/all selectable via realism param
+    const rDb = fakeD1(FULL);
+    await lap(rDb, { name: 'FullOne', vehicle: 'lc26', ms: 90_000, realism: 'full' });
+    await lap(rDb, { name: 'FullTwo', vehicle: 'lc26', ms: 91_000, realism: 'full' });
+    await lap(rDb, { name: 'CasualOne', vehicle: 'lc26', ms: 88_000, realism: 'casual' });
+    await lap(rDb, { name: 'StdOne', vehicle: 'lc26', ms: 89_000, realism: 'standard' });
+    const rEnv = { ...env, BOARD_DB: rDb } as Env;
+    const tFull = (await (await api(`/api/stats/circuit?track=${TRACK}&vehicle=lc26`, rEnv)).json()) as { drivers: number };
+    const tCasual = (await (await api(`/api/stats/circuit?track=${TRACK}&vehicle=lc26&realism=casual`, rEnv)).json()) as { drivers: number };
+    const tStd = (await (await api(`/api/stats/circuit?track=${TRACK}&vehicle=lc26&realism=standard`, rEnv)).json()) as { drivers: number };
+    const tAll = (await (await api(`/api/stats/circuit?track=${TRACK}&vehicle=lc26&realism=all`, rEnv)).json()) as { drivers: number };
+    const tBad = await api(`/api/stats/circuit?track=${TRACK}&vehicle=lc26&realism=arcade`, rEnv);
+    check(
+      'totals: circuit stats default to full realism drivers and separate casual/standard/all',
+      tFull.drivers === 2 && tCasual.drivers === 1 && tStd.drivers === 1 && tAll.drivers === 4 && tBad.status === 400,
+      `full=${tFull.drivers}, casual=${tCasual.drivers}, std=${tStd.drivers}, all=${tAll.drivers}, bad=${tBad.status}`,
+    );
+    check(
+      'client: parseBoardFilterPrefs keeps noAssists/wetOnly/damageOnly and ignores legacy fullRealism cleanly',
+      JSON.stringify(parseBoardFilterPrefs({ noAssists: true, fullRealism: true, wetOnly: false })) === JSON.stringify({ noAssists: true, wetOnly: false, damageOnly: false }) &&
+        JSON.stringify(parseBoardFilterPrefs(null)) === JSON.stringify({ noAssists: false, wetOnly: false, damageOnly: false }),
+    );
   }
 
   // 6. Drivers to date ------------------------------------------------------------------------------------------------

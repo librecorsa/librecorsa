@@ -6,6 +6,7 @@ import { ShadowHold } from "./shadow-hold";
 import { ProbeReach } from "./probe-reach";
 import type { NodeSkyKit } from "./golden-hour-environment";
 import { darkenForOffscreen } from "./offscreen-lights";
+import { probeEnvIntensityFor } from "./probe-env-gain";
 
 /**
  * Live reflections for the cars: a cube camera that rides above the player's car and films the world around it (track,
@@ -245,6 +246,11 @@ export class CarReflectionProbe {
     this.roots.delete(root);
   }
 
+  /** The tracked roots whose materials receive the probe's reflection map (the player car and opponents/FX) */
+  trackedRoots(): readonly THREE.Object3D[] {
+    return [...this.roots];
+  }
+
   /**
    * Per frame, before the main render: moves the probe over `carPos`, draws the next face (with `hide` hidden) and,
    * after a full turn, re-filters the map. `envIntensity` matches the sky's environment intensity. `nowMs` (the frame's
@@ -428,7 +434,7 @@ export class CarReflectionProbe {
             if (tex) this.assigned.add(std);
             else this.assigned.delete(std);
           }
-          if (tex) std.envMapIntensity = intensity;
+          if (tex) std.envMapIntensity = probeEnvIntensityFor(std, intensity);
         }
       });
     }

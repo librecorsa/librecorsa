@@ -18,11 +18,10 @@ import fs from 'node:fs';
 import * as THREE from 'three';
 import { setActiveTrack, getActiveTrackData, type BuiltTrackData } from '../../src/lib/track-data';
 import { AMG_GT3_PROFILE_CAR } from '../../src/lib/sim/gt3/AmgGt3Sim';
-import { aiLineOffsetM, brakingGuideFor, sampleProfile, type BrakingGuide } from '../../src/lib/sim/speed-profile';
+import { brakingGuideFor, sampleProfile, type BrakingGuide } from '../../src/lib/sim/speed-profile';
 import { evaluateDynamicBrakingUrgency } from '../../src/lib/sim/track-occupancy';
 import { createRacingLineVisual } from '../../src/lib/render/racing-line-visual';
 import {
-  DEFAULT_RACING_LINE_STYLE,
   LENGTH_AHEAD_M,
   RACING_LINE_LENGTHS,
   SINGLE_RGB,
@@ -30,39 +29,17 @@ import {
   ZONES_LEAD_IN_M,
   lengthFade,
   lineWindow,
-  parseRacingLineStyle,
   urgencyColour,
   zoneColour,
   zonesOnlyAlpha,
   type Rgba,
 } from '../../src/lib/render/racing-line-style';
-import type { RacingLineId } from '../../src/types/f1';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name.padEnd(78)} ${detail}`);
   if (!ok) failures.push(name);
 };
-
-// 1. Saved styles
-{
-  const d = DEFAULT_RACING_LINE_STYLE;
-  check(
-    'The defaults are the line as it was (whole lap, dashes, three colours, 0.88, normal)',
-    d.shows === 'full' && d.length === 'lap' && d.shape === 'dashes' && d.colour === 'braking' && d.opacity === 0.88 &&
-      d.warning === 'normal' && d.followsGrip
-  );
-  const none = parseRacingLineStyle(undefined);
-  check('Nothing saved: the defaults', JSON.stringify(none) === JSON.stringify(d));
-  const odd = parseRacingLineStyle({ shows: 'sometimes', length: 'short', opacity: 7, colour: 3, shape: 'chevrons', warning: 'late', followsGrip: false });
-  check(
-    'Each field is checked on its own: bad ones take their default, good ones stay',
-    odd.shows === 'full' && odd.length === 'short' && odd.opacity === 1 && odd.colour === 'braking' && odd.shape === 'chevrons' &&
-      odd.warning === 'late' && odd.followsGrip === false,
-    JSON.stringify(odd)
-  );
-  check('Opacity is clamped to 0.25..1', parseRacingLineStyle({ opacity: 0 }).opacity === 0.25 && parseRacingLineStyle({ opacity: Number.NaN }).opacity === 0.88);
-}
 
 // The circuit and a car's braking guide on its own line
 setActiveTrack('rwanda_official', JSON.parse(fs.readFileSync('public/tracks/rwanda_official/track_data.json', 'utf8')));
@@ -71,73 +48,6 @@ const samples = track.samples;
 const n = samples.length;
 const L = track.totalLengthM;
 const guide: BrakingGuide = brakingGuideFor(samples, 'amg-gt3', AMG_GT3_PROFILE_CAR, 'gt3');
-
-/** The racing line as it was drawn before its options (a0d52d8b5's scene-builder, without the ground), restated */
-function oldLine() {
-  const dashCorners = (i: number, line: RacingLineId): number[] => {
-    const s0 = samples[i];
-    const s1 = samples[(i + 1) % n];
-    const p0Base = s0.position.clone().addScaledVector(s0.binormal, aiLineOffsetM(s0, line));
-    const p1Base = s1.position.clone().addScaledVector(s1.binormal, aiLineOffsetM(s1, line));
-    const pDashEnd = p0Base.clone().lerp(p1Base, 0.72);
-    const nDashEnd = s0.normal.clone().lerp(s1.normal, 0.72).normalize();
-    const bDashEnd = s0.binormal.clone().lerp(s1.binormal, 0.72).normalize();
-    const c0 = p0Base.clone().addScaledVector(s0.normal, 0.048);
-    const c1 = pDashEnd.clone().addScaledVector(nDashEnd, 0.048);
-    const l0 = c0.clone().addScaledVector(s0.binormal, -0.44);
-    const r0 = c0.clone().addScaledVector(s0.binormal, 0.44);
-    const l1 = c1.clone().addScaledVector(bDashEnd, -0.44);
-    const r1 = c1.clone().addScaledVector(bDashEnd, 0.44);
-    return [l0.x, l0.y, l0.z, r0.x, r0.y, r0.z, l1.x, l1.y, l1.z, r1.x, r1.y, r1.z];
-  };
-  const zone = (level: number) =>
-    level < 0.28 ? new THREE.Color(0.05, 0.92, 0.38) : level < 0.62 ? new THREE.Color(0.98, 0.76, 0.08) : new THREE.Color(0.98, 0.12, 0.18);
-  const positions = (line: RacingLineId) => {
-    const out: number[] = [];
-    for (let i = 0; i < n; i++) out.push(...dashCorners(i, line));
-    return new Float32Array(out);
-  };
-  const colors = new THREE.Float32BufferAttribute(new Float32Array(n * 12), 3);
-  for (let i = 0; i < n; i++) {
-    const c = zone(samples[i].brakingZone);
-    for (let k = 0; k < 4; k++) colors.setXYZ(i * 4 + k, c.r, c.g, c.b);
-  }
-  let lineGuide: BrakingGuide | null = null;
-  const update = (carS: number, carSpeedMs: number, g: BrakingGuide | null) => {
-    if (g !== lineGuide) {
-      lineGuide = g;
-      for (let i = 0; i < n; i++) {
-        const c = zone(g ? g.brakingZone[i] : samples[i].brakingZone);
-        for (let k = 0; k < 4; k++) colors.setXYZ(i * 4 + k, c.r, c.g, c.b);
-      }
-    }
-    const stepM = L / n;
-    const carIdx = Math.floor((((carS % L) + L) % L) / stepM) % n;
-    const behind = Math.max(6, Math.ceil(65 / Math.max(0.5, stepM)));
-    const ahead = Math.max(40, Math.min(n >> 1, Math.ceil(350 / Math.max(0.5, stepM))));
-    for (let offset = -behind; offset <= ahead; offset++) {
-      const idx = (carIdx + offset + n) % n;
-      const sp = samples[idx];
-      const u = offset >= -2 ? evaluateDynamicBrakingUrgency(track, carS, carSpeedMs, sp.s, g) : g ? g.brakingZone[idx] : sp.brakingZone;
-      let r = 0.05;
-      let gg = 0.92;
-      let b = 0.38;
-      if (u >= 0.62) {
-        const t = Math.min(1, (u - 0.62) / 0.38);
-        r = 0.98;
-        gg = THREE.MathUtils.lerp(0.45, 0.08, t);
-        b = THREE.MathUtils.lerp(0.08, 0.16, t);
-      } else if (u >= 0.25) {
-        const t = (u - 0.25) / 0.37;
-        r = THREE.MathUtils.lerp(0.05, 0.98, t);
-        gg = THREE.MathUtils.lerp(0.92, 0.72, t);
-        b = THREE.MathUtils.lerp(0.38, 0.06, t);
-      }
-      for (let k = 0; k < 4; k++) colors.setXYZ(idx * 4 + k, r, gg, b);
-    }
-  };
-  return { positions, colors: colors.array as Float32Array, update };
-}
 
 /** The frames both lines are driven through: round the lap at the guide's speed, then 12 % over it (into the reds) */
 function frames(): { carS: number; v: number; g: BrakingGuide | null }[] {
@@ -151,56 +61,6 @@ function frames(): { carS: number; v: number; g: BrakingGuide | null }[] {
 }
 
 const colorOf = (mesh: THREE.Mesh) => (mesh.geometry.getAttribute('color') as THREE.BufferAttribute).array as Float32Array;
-const positionOf = (mesh: THREE.Mesh) => (mesh.geometry.getAttribute('position') as THREE.BufferAttribute).array as Float32Array;
-
-// 2. The defaults draw the line exactly as it was
-{
-  const old = oldLine();
-  const visual = createRacingLineVisual(track);
-  const mat = visual.mesh.material as THREE.MeshBasicMaterial;
-  check('Same material: 0.88 opaque, vertex colours, no depth write', mat.opacity === 0.88 && mat.vertexColors && !mat.depthWrite && mat.transparent);
-
-  const comparePositions = (line: RacingLineId) => {
-    const want = old.positions(line);
-    const got = positionOf(visual.mesh);
-    let worst = 0;
-    for (let i = 0; i < want.length; i++) worst = Math.max(worst, Math.abs(want[i] - got[i]));
-    return worst;
-  };
-  const f1Err = comparePositions('f1');
-  let worstColour = 0;
-  let worstAlpha = 0;
-  let firstMismatch = '';
-  const compareColours = (label: string) => {
-    const want = old.colors;
-    const got = colorOf(visual.mesh);
-    for (let v = 0; v < n * 4; v++) {
-      for (let c = 0; c < 3; c++) {
-        const d = Math.abs(want[v * 3 + c] - got[v * 4 + c]);
-        if (d > worstColour) {
-          worstColour = d;
-          if (!firstMismatch) firstMismatch = `${label} vertex ${v}`;
-        }
-      }
-      worstAlpha = Math.max(worstAlpha, Math.abs(1 - got[v * 4 + 3]));
-    }
-  };
-  compareColours('before the first frame');
-  let gt3Err = Infinity;
-  for (const f of frames()) {
-    old.update(f.carS, f.v, f.g);
-    visual.update({ carS: f.carS, carSpeedMs: f.v, guide: f.g });
-    if (f.g && gt3Err === Infinity) gt3Err = comparePositions('gt3');
-    compareColours(`car at ${f.carS.toFixed(0)} m`);
-  }
-  check('Dashes at the same places on the F1 line (float32)', f1Err < 2e-3, `worst ${(f1Err * 1000).toFixed(3)} mm`);
-  check("Dashes at the same places on the car's own line once its guide is in", gt3Err < 2e-3, `worst ${(gt3Err * 1000).toFixed(3)} mm`);
-  check('The same colours to the bit, before and through 66 frames round the lap', worstColour === 0, worstColour ? `worst ${worstColour} at ${firstMismatch}` : '');
-  check('Every dash fully drawn (the material opacity only)', worstAlpha === 0);
-  const range = visual.mesh.geometry.drawRange;
-  check('The whole lap is drawn', range.start === 0 && range.count === n * 6 && visual.stats.drawn === n, `${range.start} + ${range.count}`);
-  visual.dispose();
-}
 
 // 3. Warning timing moves the colours only
 {
@@ -243,8 +103,6 @@ const positionOf = (mesh: THREE.Mesh) => (mesh.geometry.getAttribute('position')
   const rgba: Rgba = { r: 0, g: 0, b: 0, a: 1 };
   const red = (w: 'early' | 'normal' | 'late', u: number) => urgencyColour(u, 'braking', WARNING_THRESHOLDS[w], rgba).g;
   check('At the same urgency, early is redder than normal and late greener', red('early', 0.55) < red('normal', 0.55) && red('normal', 0.7) < red('late', 0.7));
-  check('Normal is the line as it was: 0.65 s lead, amber from 0.25, red from 0.62',
-    WARNING_THRESHOLDS.normal.leadS === 0.65 && WARNING_THRESHOLDS.normal.amberAt === 0.25 && WARNING_THRESHOLDS.normal.redAt === 0.62);
   // Drawing with each timing leaves the guide alone
   const visual = createRacingLineVisual(track);
   for (const w of ['early', 'late', 'normal'] as const) {

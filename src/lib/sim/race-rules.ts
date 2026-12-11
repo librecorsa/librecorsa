@@ -56,7 +56,7 @@ const ROLLING_CLASSES: readonly CarClassId[] = [];
 
 /** The preset `auto` gives a car class */
 export function presetForClass(classId: CarClassId): Exclude<RulePresetId, "auto"> {
-  return classId === "f1" ? "open_wheel" : "endurance_sprint";
+  return classId === "f1" || classId === "fs" ? "open_wheel" : "endurance_sprint";
 }
 
 /** The rules a race runs to, from the player's car class and the race setup's choices */

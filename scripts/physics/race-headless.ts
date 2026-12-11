@@ -2,8 +2,9 @@
  * Headless AI race for tuning: the full-physics AI field on a circuit, faster than real time and without rendering,
  * then a results table (laps, gaps, incidents, position changes) and what each car learnt.
  *
- *   npx tsx scripts/physics/race-headless.ts [--track rwanda_official_short] [--car lc26|f12026-car|amg-gt3|liana|mtr-496r|zonda-c12r|lc-lmdh|
- *     nissan-r33-jgtc|nissan-r32-jtcc|bmw-m1-procar|vw-scirocco-gtx|chaparral-2d|chaparral-2d-67|porsche-934-rsr|f1-2007|bmw-m6-gt3] [--laps 5] [--cars 5]
+ *   npx tsx scripts/physics/race-headless.ts [--track rwanda_official_short] [--car lc26|f12026-car|amg-gt3|liana|mtr-496r|zonda-c12r|ligier-jsp4|audi-r8-hit|oreca-07|vanwall-680|
+ *     lc-lmdh|nissan-r33-jgtc|nissan-r32-jtcc|bmw-m1-procar|vw-scirocco-gtx|chaparral-2d|chaparral-2d-67|porsche-934-rsr|copa-montana|f1-2007|
+ *     bmw-m6-gt3|lc-gt3|mx5-gt4|aston-vantage-gte|porsche-911-rsr|ferrari-488-gte|nissan-gtr-gt1|cat04] [--laps 5] [--cars 5]
  *       [--skill 70] [--seed 1] [--no-learn] [--laps-table] [--sweep skill | learn | <param>=v1,v2,...]
  *       [--weather clear|overcast|light_rain|heavy_rain|drying|dynamic] [--lc26-engine rigid|classic]
  *   npm run race:headless -- --track suzuka --car amg-gt3 --sweep skill
@@ -23,6 +24,10 @@ import { createAmgGt3Sim } from '../../src/lib/sim/gt3/AmgGt3Sim';
 import { createSuzukiLianaSim } from '../../src/lib/sim/road/SuzukiLianaSim';
 import { createMtr496rSim } from '../../src/lib/sim/proto/Mtr496rSim';
 import { createZondaC12rSim } from '../../src/lib/sim/proto/ZondaC12rSim';
+import { createLigierJsp4Sim } from '../../src/lib/sim/proto/LigierJsp4Sim';
+import { createAudiR8HitSim } from '../../src/lib/sim/proto/AudiR8HitSim';
+import { createOreca07Sim } from '../../src/lib/sim/proto/Oreca07Sim';
+import { createVanwall680Sim } from '../../src/lib/sim/proto/Vanwall680Sim';
 import { AI_DRIVERS, AiOpponentField, type AiDriverDef, type AiFieldReport } from '../../src/lib/sim/ai-opponents';
 import { AI_PARAM_RANGES, AI_SKILL_LEVELS, aiSkillLabel, type AiTuningLibrary, type AiTuningParams } from '../../src/lib/sim/ai-tuning';
 import { AI_TUNING_LIBRARY } from '../../src/lib/sim/ai-tuning-data';
@@ -41,6 +46,10 @@ const CAR_KINDS = [
   'liana',
   'mtr-496r',
   'zonda-c12r',
+  'ligier-jsp4',
+  'audi-r8-hit',
+  'oreca-07',
+  'vanwall-680',
   'lc-lmdh',
   'nissan-r33-jgtc',
   'nissan-r32-jtcc',
@@ -49,9 +58,17 @@ const CAR_KINDS = [
   'chaparral-2d',
   'chaparral-2d-67',
   'porsche-934-rsr',
+  'copa-montana',
   'f1-2007',
   'bmw-m6-gt3',
+  'mx5-gt4',
+  'aston-vantage-gte',
+  'porsche-911-rsr',
+  'ferrari-488-gte',
+  'nissan-gtr-gt1',
+  'lc-gt3',
   'ka100',
+  'cat04',
 ] as const;
 type CarKind = (typeof CAR_KINDS)[number];
 
@@ -97,6 +114,10 @@ function makeTemplate(): SimulatorCar {
   if (carKind === 'liana') return createSuzukiLianaSim(track, root);
   if (carKind === 'mtr-496r') return createMtr496rSim(track, root);
   if (carKind === 'zonda-c12r') return createZondaC12rSim(track, root);
+  if (carKind === 'ligier-jsp4') return createLigierJsp4Sim(track, root);
+  if (carKind === 'audi-r8-hit') return createAudiR8HitSim(track, root);
+  if (carKind === 'oreca-07') return createOreca07Sim(track, root);
+  if (carKind === 'vanwall-680') return createVanwall680Sim(track, root);
   if (carKind === 'f12026-car') return new F12026CarSim(track, root);
   if (carKind !== 'lc26') return vehicleModelSpec(carKind).createSim(track, root);
   return vehicleModelSpec('lc26').createSim(track, root);

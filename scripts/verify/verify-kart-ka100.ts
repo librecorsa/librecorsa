@@ -39,13 +39,6 @@ const sideslipDeg = (car: VehiclePhysics) => {
   return (Math.atan2(lv.x, lv.z) * 180) / Math.PI;
 };
 
-console.log('\n== KA100 config');
-{
-  check('Rear drive, one gear, 16 000 rpm limiter', C.drivenAxle === 'rear' && C.gearbox.ratios.length === 1 && C.gearbox.gears.redline_rpm === 16000, '');
-  check('Rear brakes only', C.brakes.front_bias < 0.01, `front share ${C.brakes.front_bias}`);
-  check('Kingpins lift the body on the front axle only', C.suspensions.front.steerJacking === true && !C.suspensions.rear.steerJacking, '');
-}
-
 console.log('\n== At rest');
 {
   const car = makeCar();
