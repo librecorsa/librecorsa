@@ -392,9 +392,145 @@ def test_recentre_wide_road():
     assert abs(w_ref[wide_sel].mean() - 24.0) < 0.6, w_ref[wide_sel].mean()
 
 
+def _pack_kn5_str(s):
+    b = s.encode('utf-8')
+    return struct.pack('<i', len(b)) + b
+
+
+def _make_minimal_kn5(textures_raw, mat_name='MAT_A', shader='ksPerPixel'):
+    """Build a minimal valid KN5 v6 binary with arbitrary raw texture section bytes, 1 material, and 1 transform node."""
+    buf = bytearray(b'sc6969')
+    buf += struct.pack('<ii', 6, 0)  # version 6 + unknown int
+    buf += textures_raw
+    # 1 material: name, shader, blend=0, alpha_tested=0, int=0, 0 props, 0 maps
+    buf += struct.pack('<i', 1)
+    buf += _pack_kn5_str(mat_name) + _pack_kn5_str(shader)
+    buf += struct.pack('<BBi', 0, 0, 0)
+    buf += struct.pack('<ii', 0, 0)
+    # 1 transform node (kind=1): name, 0 children, active=1, 4x4 identity float32 matrix
+    buf += struct.pack('<i', 1) + _pack_kn5_str('ROOT') + struct.pack('<iB', 0, 1)
+    buf += np.eye(4, dtype=np.float32).tobytes()
+    return bytes(buf)
+
+
+def test_read_kn5_full_empty_texture_record():
+    """read_kn5_full skips a 4-byte zero texture record when followed by a valid texture record or material header."""
+    import port_ac_track as pat
+    from PIL import Image
+
+    png_buf = io.BytesIO()
+    Image.new('RGBA', (2, 2), (10, 20, 30, 255)).save(png_buf, 'PNG')
+    png_bytes = png_buf.getvalue()
+
+    # Case 1: count=2, first entry is 4 zero bytes, second is a valid texture record
+    tex_sec_1 = (
+        struct.pack('<i', 2)
+        + b'\x00\x00\x00\x00'
+        + struct.pack('<i', 1) + _pack_kn5_str('a.png') + struct.pack('<i', len(png_bytes)) + png_bytes
+    )
+    # Case 2: count=1, single entry is 4 zero bytes followed directly by material section
+    tex_sec_2 = struct.pack('<i', 1) + b'\x00\x00\x00\x00'
+
+    with tempfile.TemporaryDirectory() as tmp:
+        p1 = os.path.join(tmp, 'empty_then_tex.kn5')
+        p2 = os.path.join(tmp, 'empty_then_mat.kn5')
+        open(p1, 'wb').write(_make_minimal_kn5(tex_sec_1))
+        open(p2, 'wb').write(_make_minimal_kn5(tex_sec_2))
+
+        t1, m1, n1 = pat.read_kn5_full(p1)
+        assert list(t1.keys()) == ['a.png'] and t1['a.png'] == png_bytes, list(t1.keys())
+        assert len(m1) == 1 and m1[0]['name'] == 'MAT_A' and len(n1) == 1
+
+        t2, m2, n2 = pat.read_kn5_full(p2)
+        assert t2 == {}, t2
+        assert len(m2) == 1 and m2[0]['name'] == 'MAT_A' and len(n2) == 1
+
+
+def _make_dds_header(w, h, pfflags, fourcc=b'\x00\x00\x00\x00', bitcount=0, masks=(0, 0, 0, 0)):
+    hdr = bytearray(128)
+    hdr[0:4] = b'DDS '
+    struct.pack_into('<III', hdr, 4, 124, 0x1007, h)
+    struct.pack_into('<I', hdr, 16, w)
+    struct.pack_into('<II', hdr, 76, 32, pfflags)
+    if isinstance(fourcc, int):
+        struct.pack_into('<I', hdr, 84, fourcc)
+    else:
+        hdr[84:88] = fourcc
+    struct.pack_into('<IIIII', hdr, 88, bitcount, *masks)
+    return bytes(hdr)
+
+
+def test_decode_dds_and_png_fallbacks():
+    """decode_rgba, encode_webp_tex, and mod_texture_webp handle uncompressed RGB DDS, wide float DDS, DX10
+    BGRA/BGRX DDS, and PNGs with corrupt ancillary chunks, while keeping mid-grey fallback for corrupt bytes."""
+    import port_ac_track as pat
+    from PIL import Image
+
+    # 1. Uncompressed A8R8G8B8 DDS (2x2)
+    dds_rgb_hdr = _make_dds_header(2, 2, 0x41, bitcount=32, masks=(0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000))
+    # Pixel in little-endian BGRA byte order for A8R8G8B8: R=200, G=100, B=50, A=128
+    px_argb = struct.pack('<I', (128 << 24) | (200 << 16) | (100 << 8) | 50) * 4
+    im_rgb = pat.decode_rgba(dds_rgb_hdr + px_argb)
+    assert im_rgb.size == (2, 2) and im_rgb.getpixel((0, 0)) == (200, 100, 50, 128), im_rgb.getpixel((0, 0))
+
+    # 2. Wide float DX10 DDS (DXGI format 2: R32G32B32A32_FLOAT)
+    dds_dx10_hdr = _make_dds_header(2, 2, 0x4, fourcc=b'DX10') + struct.pack('<IIIII', 2, 3, 0, 1, 0)
+    px_f32 = np.tile(np.array([1.0, 0.5, 0.0, 0.5], dtype='<f4'), (2, 2, 1)).tobytes()
+    im_wide = pat.decode_rgba(dds_dx10_hdr + px_f32)
+    assert im_wide.size == (2, 2) and im_wide.getpixel((0, 0))[0] == 255 and im_wide.getpixel((0, 0))[2] == 0
+
+    # 3. DX10 BGRA (87) and BGRX (88)
+    dds_bgra = _make_dds_header(2, 2, 0x4, fourcc=b'DX10') + struct.pack('<IIIII', 87, 3, 0, 1, 0) + bytes([10, 20, 30, 40]) * 4
+    im_bgra = pat.decode_rgba(dds_bgra)
+    assert im_bgra.getpixel((0, 0)) == (30, 20, 10, 40), im_bgra.getpixel((0, 0))
+    dds_bgrx = _make_dds_header(2, 2, 0x4, fourcc=b'DX10') + struct.pack('<IIIII', 88, 3, 0, 1, 0) + bytes([10, 20, 30, 40]) * 4
+    im_bgrx = pat.decode_rgba(dds_bgrx)
+    assert im_bgrx.getpixel((0, 0)) == (30, 20, 10, 255), im_bgrx.getpixel((0, 0))
+
+    # 4. PNG with corrupt iCCP chunk (bad zlib/CRC) rejected by Pillow, decoded by _decode_png_bare
+    base_buf = io.BytesIO()
+    Image.new('RGBA', (2, 2), (40, 80, 120, 255)).save(base_buf, 'PNG')
+    raw_png = base_buf.getvalue()
+    # Inject a corrupt iCCP chunk right after IHDR (8 + 25 = 33 bytes)
+    bad_iccp_data = b'bad\x00\x00\x78\x9c\xff\xff\xff\xff'
+    bad_iccp = struct.pack('>I4s', len(bad_iccp_data), b'iCCP') + bad_iccp_data + b'\x00\x00\x00\x00'
+    corrupt_iccp_png = raw_png[:33] + bad_iccp + raw_png[33:]
+    im_bare = pat.decode_rgba(corrupt_iccp_png)
+    assert im_bare.size == (2, 2) and im_bare.getpixel((0, 0)) == (40, 80, 120, 255), im_bare.getpixel((0, 0))
+
+    # 5. encode_webp_tex and mod_texture_webp succeed on fallback inputs
+    for sample in (dds_rgb_hdr + px_argb, dds_dx10_hdr + px_f32, dds_bgra, corrupt_iccp_png):
+        webp, problem = pat.mod_texture_webp(sample, True, 256)
+        assert problem is None and len(webp) > 0, (problem, len(webp))
+
+    # 6. Truly corrupt bytes still fail decode_rgba and produce 4x4 mid-grey WebP in mod_texture_webp
+    raised = False
+    try:
+        pat.decode_rgba(b'definitely-not-an-image')
+    except Exception:
+        raised = True
+    assert raised, 'expected decode_rgba to raise on corrupt bytes'
+    grey_webp, problem = pat.mod_texture_webp(b'definitely-not-an-image', False, 256)
+    assert problem is not None, 'expected problem string for corrupt texture'
+    grey_im = Image.open(io.BytesIO(grey_webp)).convert('RGB')
+    assert grey_im.size == (4, 4) and grey_im.getpixel((0, 0)) == (128, 128, 128), (grey_im.size, grey_im.getpixel((0, 0)))
+
+
+def test_alpha_test_shader_regex():
+    """_is_at_shader matches Kunos and CSP alpha-test shaders and excludes ksWater and ksPerPixelFlat."""
+    import port_ac_track as pat
+
+    for sh in ('ksPerPixelAT', 'ksPerPixelAT_NM', 'stPerPixelAT', 'nePerPixelAT_NM',
+               'ksPerPixelMultiMap_AT', 'ksPerPixelMultiMap_AT_NMDetail'):
+        assert pat._is_at_shader(sh), f'expected alpha-test match for {sh}'
+    for sh in ('ksWater', 'ksPerPixelFlat', 'ksPerPixel', 'ksPerPixelMultiMap', 'smWaterSurface', ''):
+        assert not pat._is_at_shader(sh), f'unexpected alpha-test match for {sh}'
+
+
 TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, test_turn_names_over_the_start_line,
          test_carry_previous_lines, test_road_profile_height, test_subdivide_twisted_road, test_upsample_rows,
-         test_recentre_wide_road]
+         test_recentre_wide_road, test_read_kn5_full_empty_texture_record, test_decode_dds_and_png_fallbacks,
+         test_alpha_test_shader_regex]
 
 if __name__ == '__main__':
     failed = 0
