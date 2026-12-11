@@ -655,11 +655,11 @@ function FeedbackGroup({ onToast }: { onToast: (message: string, tone: ToastTone
         <Sheet className="grid gap-3 lg:grid-cols-2">
           <Card title="Toasts">
             <div className="flex flex-col items-start gap-2 py-1">
-              <Toast tone="good">Setup saved to this car</Toast>
-              <Toast tone="info">Ghost loaded: 1:42.318</Toast>
-              <Toast tone="warn">Connection is slow: 240 ms</Toast>
-              <Toast tone="bad">The lobby closed</Toast>
-              <Toast tone="neutral" action={<Button variant="ghost" size="sm">Undo</Button>}>
+              <Toast tone="good" onDismiss={() => {}}>Setup saved to this car</Toast>
+              <Toast tone="info" onDismiss={() => {}}>Ghost loaded: 1:42.318</Toast>
+              <Toast tone="warn" onDismiss={() => {}}>Connection is slow: 240 ms</Toast>
+              <Toast tone="bad" onDismiss={() => {}}>The lobby closed</Toast>
+              <Toast tone="neutral" action={<Button variant="ghost" size="sm">Undo</Button>} onDismiss={() => {}}>
                 Livery changed
               </Toast>
             </div>
@@ -1433,7 +1433,7 @@ function SettingsDemo({ onToast }: { onToast: (message: string, tone: ToastTone)
 
 /** The core control set: type roles, every control in every state, and a settings screen built from them */
 export function CoreSection() {
-  const { toasts, show } = useToasts();
+  const { toasts, show, dismiss, pause, resume } = useToasts();
   const toast = (message: string, tone: ToastTone) => show(message, { tone });
   return (
     <div className="flex flex-col gap-16">
@@ -1452,7 +1452,7 @@ export function CoreSection() {
       >
         <SettingsDemo onToast={toast} />
       </Group>
-      <ToastRegion toasts={toasts} />
+      <ToastRegion toasts={toasts} onDismiss={dismiss} onPause={pause} onResume={resume} />
     </div>
   );
 }

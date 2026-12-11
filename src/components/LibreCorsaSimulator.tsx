@@ -2585,7 +2585,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
 
   // Ultra fell back to WebGL (WebGPU wouldn't start, or its device was lost): told once per failure, once the circuit
   // is on screen so the loading screen doesn't hide it
-  const { toasts: gpuToasts, show: showGpuToast } = useToasts(8000);
+  const { toasts: gpuToasts, show: showGpuToast, dismiss: dismissGpuToast, pause: pauseGpuToast, resume: resumeGpuToast } = useToasts();
   /**
    * The browser is why it runs slowly (browser-advice.ts): said once per device, in the title menu or the pause menu,
    * never while driving. Drawing on the CPU is said over the loading screen already: that load alone can take many
@@ -4533,7 +4533,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       {broadcast ? null : (
         <>
           <NowPlayingToast nowPlaying={nowPlaying} />
-          <ToastRegion toasts={gpuToasts} />
+          <ToastRegion toasts={gpuToasts} onDismiss={dismissGpuToast} onPause={pauseGpuToast} onResume={resumeGpuToast} />
           {raceQueue.prompt}
         </>
       )}

@@ -144,6 +144,9 @@
   "dialog": {
     "close": "Close"
   },
+  "toast": {
+    "dismiss": "Dismiss notification"
+  },
   "modderWork": {
     "physics": "{title} (physics)",
     "tyres": "{title} (tyres)",

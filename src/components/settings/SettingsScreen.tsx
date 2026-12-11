@@ -11,7 +11,7 @@ import {
   Segmented,
   SettingsDetailProvider,
   Tabs,
-  Toast,
+  ToastRegion,
   useToasts,
 } from "@/components/ui";
 import { Icon, type IconName } from "@/components/ui/icons";
@@ -179,7 +179,7 @@ export function SettingsScreen({ env, initialCategory = "driving", initialTab, o
   useEffect(() => {
     hasAdvancedRef.current = hasAdvanced;
   }, [hasAdvanced]);
-  const { toasts, show: showToast, dismiss: dismissToast } = useToasts(2600);
+  const { toasts, show: showToast, dismiss: dismissToast, pause: pauseToast, resume: resumeToast } = useToasts();
   const noticeRef = useRef<number | null>(null);
 
   const setDetail = useCallback(
@@ -339,9 +339,10 @@ export function SettingsScreen({ env, initialCategory = "driving", initialTab, o
         return;
       }
       if (e.key !== "Escape" || isMenuNavSuspended()) return;
+      const target = e.target as Element | null;
+      if (target?.closest("[data-toast]")) return;
       e.preventDefault();
       e.stopPropagation();
-      const target = e.target as Element | null;
       if (isTextEntry(target)) {
         // Out of the field, onto the next control in the pane
         const list = focusables(rootRef.current ?? document.body);
@@ -495,13 +496,13 @@ export function SettingsScreen({ env, initialCategory = "driving", initialTab, o
           </AdvancedPresenceProvider>
           {/* The screen scrolls as a whole and blurs what is behind it, so a fixed toast region would scroll with it:
               this one sticks to the bottom of the scroll box instead. Always mounted, so the first notice is read out */}
-          <div aria-live="polite" className="pointer-events-none sticky bottom-16 z-10 flex h-0 flex-col items-center justify-end gap-2 phone:bottom-4">
-            {toasts.map((t) => (
-              <Toast key={t.id} tone={t.tone} icon={t.icon}>
-                {t.message}
-              </Toast>
-            ))}
-          </div>
+          <ToastRegion
+            position="sticky"
+            toasts={toasts}
+            onDismiss={dismissToast}
+            onPause={pauseToast}
+            onResume={resumeToast}
+          />
         </SettingsDetailProvider>
       </SettingsEnvProvider>
     </div>

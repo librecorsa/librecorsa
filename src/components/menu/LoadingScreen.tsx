@@ -8,7 +8,7 @@ import { formatMegabytes, useAssetProgress, type AssetTask, type ShaderWork } fr
 import { keyLabel } from "@/lib/input/bindings";
 import { useKeyLayout } from "@/lib/input/use-key-layout";
 import { LibreCorsaLogo } from "@/components/ui/LibreCorsaLogo";
-import { Meter } from "@/components/ui";
+import { IconButton, Meter, prefersReducedMotion } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { DISTANCE_LABEL, distanceIn } from "@/lib/settings/units";
@@ -172,6 +172,7 @@ export const LoadingScreen: React.FC<{
     // Re-run when the layout is read (its identity changes): the key names follow it; and with the language
   }, [layout, cameraKey, freeCameraKey, tvCameraKey, lineKey, tx]);
   const [tip, setTip] = useState(0);
+  const [tipsPaused, setTipsPaused] = useState(() => prefersReducedMotion());
   const [leaving, setLeaving] = useState(false);
   const leavingRef = useRef(false);
   // The fade's end; cleared only on unmount (the listeners' effect can re-run mid-fade and must not drop it)
@@ -238,9 +239,15 @@ export const LoadingScreen: React.FC<{
 
   useEffect(() => {
     setTip(Math.floor(Math.random() * tips.length));
+    // Pick an initial random tip once on mount so pausing/resuming or key-layout updates keep the current tip
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (tipsPaused || tips.length <= 1) return;
     const id = window.setInterval(() => setTip((t) => (t + 1) % tips.length), 5200);
     return () => window.clearInterval(id);
-  }, [tips]);
+  }, [tipsPaused, tips.length]);
 
   // Leaving: once only, and the screen always goes, whatever the start does
   const start = useCallback(() => {
@@ -348,10 +355,34 @@ export const LoadingScreen: React.FC<{
               {progress.hint === "slowShaders" && !ready ? <p className="m-0 text-[13px] leading-snug text-lc-fog">{tx("slowShaders")}</p> : null}
             </div>
 
-            <div className="min-h-[60px]">
-              <p key={tip} className="lc-body m-0 max-w-[60ch] text-[15px] sm:text-base">
+            <div className="flex min-h-[60px] items-start justify-between gap-3">
+              <p key={tip} className="lc-body m-0 min-w-0 flex-1 max-w-[60ch] text-[15px] sm:text-base">
                 {tips[tip % tips.length]}
               </p>
+              <div className="flex shrink-0 items-center gap-1">
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  aria-label={tx("previousTip")}
+                  icon={<Icon name="previous" />}
+                  onClick={() => setTip((t) => (t - 1 + tips.length) % tips.length)}
+                />
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  aria-pressed={tipsPaused}
+                  aria-label={tipsPaused ? tx("resumeTips") : tx("pauseTips")}
+                  icon={<Icon name={tipsPaused ? "play" : "pause"} />}
+                  onClick={() => setTipsPaused((p) => !p)}
+                />
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  aria-label={tx("nextTip")}
+                  icon={<Icon name="next" />}
+                  onClick={() => setTip((t) => (t + 1) % tips.length)}
+                />
+              </div>
             </div>
 
             <MakersLines trackId={trackInfo.id} trackName={trackInfo.name} carId={carId} />
