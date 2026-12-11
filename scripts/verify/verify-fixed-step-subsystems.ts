@@ -143,8 +143,9 @@ const FPS_LIST = [30, 60, 120, 240] as const;
   );
   check('remote contacts: passThrough flag updates every render frame', passThroughUpdatedEveryFrame);
 
-  // Direct resolvePlayerVsRemoteCar also stays invariant across 30–240 fps
-  const directHits: number[] = [];
+  // Direct resolvePlayerVsRemoteCar also keeps impulses invariant across 30–240 fps
+  const directImpulses: number[] = [];
+  const directDvLat: number[] = [];
   for (const fps of FPS_LIST) {
     const dt = 1 / fps;
     const frames = Math.round(0.1 * fps);
@@ -152,11 +153,27 @@ const FPS_LIST = [30, 60, 120, 240] as const;
     player.teleportToDistance(300, 50, -0.82);
     const remoteCar = new F1Physics2026(pad);
     remoteCar.teleportToDistance(300, 50, 0.82);
-    let hits = 0;
+    let impulses = 0;
+    let sumDvLat = 0;
+    const origApply = player.applyRigidBodyCollision.bind(player);
+    player.applyRigidBodyCollision = (px, pz, vx, vz, yaw) => {
+      const q = player.worldQuaternion;
+      const fx = 2 * (q.x * q.z + q.w * q.y);
+      const fz = 1 - 2 * (q.x * q.x + q.y * q.y);
+      const fl = Math.hypot(fx, fz) || 1;
+      const dv = Math.abs((vx * fz - vz * fx) / fl);
+      if (Math.hypot(vx, vz) > 1e-9 || Math.abs(yaw) > 1e-9) {
+        impulses++;
+        sumDvLat += dv;
+      }
+      origApply(px, pz, vx, vz, yaw);
+    };
     for (let i = 0; i < frames; i++) {
       player.step(dt, {});
       remoteCar.step(dt, {});
       const q = remoteCar.worldQuaternion;
+      const dir = player.worldPosition.clone().sub(remoteCar.worldPosition).setY(0).normalize();
+      const fwd = new THREE.Vector3(0, 0, 50).applyQuaternion(q);
       const peer: InterpolatedPeerState = {
         peerId: 'direct1',
         driverCode: 'RMT',
@@ -164,7 +181,7 @@ const FPS_LIST = [30, 60, 120, 240] as const;
         vehicle: 'lc26',
         position: remoteCar.worldPosition.clone(),
         quaternion: q.clone(),
-        linearVelocity: new THREE.Vector3(0, 0, 50).applyQuaternion(q),
+        linearVelocity: fwd.addScaledVector(dir, 2.5),
         yawRateRadS: 0,
         steerAngle: 0,
         wheelRPMs: [0, 0, 0, 0],
@@ -175,15 +192,19 @@ const FPS_LIST = [30, 60, 120, 240] as const;
         isAiPeer: false,
         contactReady: true,
       };
-      if (resolvePlayerVsRemoteCar(player, peer, dt)) hits++;
+      resolvePlayerVsRemoteCar(player, peer, dt);
     }
-    directHits.push(hits);
+    directImpulses.push(impulses);
+    directDvLat.push(sumDvLat);
     resetOnlineContacts(player);
   }
+  const maxDirectDv = Math.max(...directDvLat);
+  const minDirectDv = Math.min(...directDvLat);
+  const directSpreadPct = maxDirectDv > 0 ? ((maxDirectDv - minDirectDv) / maxDirectDv) * 100 : 100;
   check(
-    'direct resolvePlayerVsRemoteCar 100 ms rub: identical hits across 30–240 fps',
-    directHits.every((h) => h === directHits[0] && h > 0),
-    `hits=[${directHits.join(', ')}]`
+    'direct resolvePlayerVsRemoteCar 100 ms rub: identical impulses across 30–240 fps',
+    directImpulses.every((h) => h === directImpulses[0] && h > 0) && directSpreadPct <= 5,
+    `impulses=[${directImpulses.join(', ')}], dvLat=[${directDvLat.map((v) => v.toFixed(3)).join(', ')}] m/s (spread ${directSpreadPct.toFixed(2)}%)`
   );
 }
 

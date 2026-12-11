@@ -1252,6 +1252,7 @@ interface RemotePeerContactState {
 }
 
 const _remoteContactStates = new WeakMap<SimulatorCar, Map<string, RemotePeerContactState>>();
+const _zeroVel: readonly [number, number] = [0, 0];
 
 /** Clears accumulated remote contact ticks and per-peer recoil holds for `player` (reset, teleport, Flashback) */
 export function resetRemoteCarContacts(player: SimulatorCar): void {
@@ -1301,11 +1302,15 @@ export function resolvePlayerVsRemoteCarTick(
   // The remote box is a prediction, good to about a decimetre: an overlap within the slop is not contact. This,
   // not a tight broad phase, is what keeps prediction error from turning grazes into phantom hits
   if (!hit.collided || hit.penetrationM <= REMOTE_CONTACT_SLOP_M) return 'none';
-  if (!allowImpulse) return 'held';
   // This car's half of the overlap, paced on the fixed contact tick so it never snaps the car sideways
   const sep = Math.min(Math.max(0, 0.5 * hit.penetrationM - REMOTE_SLOP_M), REMOTE_SEP_RATE_MS * Math.max(0, dtS));
   _sep[0] = -hit.nx * sep;
   _sep[1] = -hit.nz * sep;
+  if (!allowImpulse) {
+    // Still separate smoothly during the recoil hold without stacking velocity/yaw impulses
+    if (sep > 0) applyObbDeltas(player, _sep, _zeroVel, 0);
+    return 'held';
+  }
   applyObbDeltas(player, _sep, hit.velDeltaA, hit.yawDeltaA);
   return 'impulse';
 }
@@ -1314,8 +1319,8 @@ export function resolvePlayerVsRemoteCarTick(
  * Contact between the player and another human's car (multiplayer). Each client resolves only its own car against
  * the other's state predicted to the present (`MultiplayerSyncManager.predictPeer`); both sides do the same, so the
  * pair separates and exchanges momentum as the field's contacts do. `dt` is the frame time (s), accumulated onto a
- * fixed 125 Hz (8 ms) contact clock with a per-peer recoil hold so impulses and hit counts stay frame-rate invariant.
- * Returns true when an impulse contact occurred on this frame.
+ * fixed 125 Hz (8 ms) contact clock with a per-peer recoil hold so impulses stay frame-rate invariant while separation
+ * continues smoothly. Returns true when the cars touched on this frame.
  */
 export function resolvePlayerVsRemoteCar(player: SimulatorCar, remote: InterpolatedPeerState, dt = 1 / 60): boolean {
   if (!player.applyRigidBodyCollision || remote.contactReady === false || !(dt > 0)) return false;
@@ -1331,7 +1336,7 @@ export function resolvePlayerVsRemoteCar(player: SimulatorCar, remote: Interpola
     perPeer.set(peerKey, state);
   }
   state.accS = Math.min(state.accS + dt, REMOTE_CONTACT_MAX_CATCH_UP_S);
-  let hit = false;
+  let touched = false;
   while (state.accS + 1e-9 >= REMOTE_CONTACT_TICK_S) {
     state.accS = Math.max(0, state.accS - REMOTE_CONTACT_TICK_S);
     const allowImpulse = state.holdS <= 1e-9;
@@ -1339,10 +1344,12 @@ export function resolvePlayerVsRemoteCar(player: SimulatorCar, remote: Interpola
     const res = resolvePlayerVsRemoteCarTick(player, remote, REMOTE_CONTACT_TICK_S, allowImpulse);
     if (res === 'impulse') {
       state.holdS = REMOTE_IMPULSE_HOLD_S;
-      hit = true;
+      touched = true;
+    } else if (res === 'held') {
+      touched = true;
     }
   }
-  return hit;
+  return touched;
 }
 
 const emptyStats = (): AiCarStats => ({
@@ -2624,6 +2631,8 @@ export class AiOpponentField implements AiRace {
       this.updateAccumulatorS = Math.max(0, this.updateAccumulatorS - REMOTE_CONTACT_TICK_S);
       this.updateFixedStep(REMOTE_CONTACT_TICK_S);
     }
+    // Always sync drawn peer poses to the current render frame time (including 0-step frames at 120/240 Hz)
+    for (const car of this.cars) this.syncPeer(car);
   }
 
   /** One fixed 8 ms (125 Hz) step of the AI field, matching FIELD_TICKS * SIM_TICK_S in SimRuntime.advance. */
@@ -5667,9 +5676,10 @@ export class AiOpponentField implements AiRace {
     const sim = car.sim;
     const p = car.peer;
     p.linearVelocity.set(sim.vyMs, 0, sim.vxMs).applyQuaternion(sim.worldQuaternion);
-    // Drawn at the frame's time, as the player's car is: the fixed-step physics leaves up to 2 ms unstepped each frame,
-    // and the last whole step drawn as is lurched every few frames (#65). A field in the worker steps whole steps: none
-    p.position.copy(sim.worldPosition).addScaledVector(sim.worldVelocity ?? p.linearVelocity, sim.renderLeadS ?? 0);
+    // Drawn at the frame's time, as the player's car is: the fixed-step physics leaves up to 2 ms unstepped and the
+    // 125 Hz field accumulator leaves up to 8 ms unstepped each frame (#65). A field in the worker steps whole 8 ms steps.
+    const leadS = (sim.renderLeadS ?? 0) + (this.phase === 'racing' ? this.updateAccumulatorS : 0);
+    p.position.copy(sim.worldPosition).addScaledVector(sim.worldVelocity ?? p.linearVelocity, leadS);
     p.quaternion.copy(sim.worldQuaternion);
     // The rig seats the wheels on the road under each corner, as the player's: the body keeps its heave
     if (sim.tyreVisuals) {
