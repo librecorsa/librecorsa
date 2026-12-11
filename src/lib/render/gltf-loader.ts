@@ -1,5 +1,7 @@
+import { LoaderUtils } from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder as ThreeMeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { takePrefetchedGlb } from "@/lib/render/glb-prefetch";
 import { activeKtx2Loader, ktx2ReleaseTexels, ktx2TextureCheck } from "@/lib/render/ktx2";
 import { isSealed, openSealed } from "@/lib/sealed-content";
 
@@ -95,11 +97,63 @@ export const MeshoptDecoder: typeof ThreeMeshoptDecoder = {
 };
 
 /**
- * A GLTFLoader that opens sealed files first (sealed-content.ts): the hosted cars and circuits are sealed on R2. The
- * download is still three's (with its progress and the X-File-Size it reads); the file is opened when it is parsed, so
- * `load`, `loadAsync`, `parse` and `parseAsync` all take sealed and plain files alike.
+ * A GLTFLoader that opens sealed files first (sealed-content.ts): the hosted cars and circuits are sealed on R2. When
+ * a matching URL was prefetched ahead of mount (`glb-prefetch.ts`), `load` hands off that in-flight or completed
+ * `ArrayBuffer` (preserving `X-File-Size` / `Content-Length` progress events) and parses it through `parse` so sealed
+ * opening runs identically; cache misses fall back to three's standard `FileLoader`.
  */
 class SealedGltfLoader extends GLTFLoader {
+  override load(
+    url: string,
+    onLoad: (gltf: GLTF) => void,
+    onProgress?: (event: ProgressEvent) => void,
+    onError?: (err: unknown) => void
+  ): void {
+    const requestUrl = this.path !== "" ? `${this.path}${url}` : url;
+    const prefetched = takePrefetchedGlb(requestUrl, onProgress);
+    if (!prefetched) {
+      super.load(url, onLoad, onProgress, onError);
+      return;
+    }
+
+    let resourcePath: string;
+    if (this.resourcePath !== "") {
+      resourcePath = this.resourcePath;
+    } else if (this.path !== "") {
+      const relativeUrl = LoaderUtils.extractUrlBase(url);
+      resourcePath = LoaderUtils.resolveURL(relativeUrl, this.path);
+    } else {
+      resourcePath = LoaderUtils.extractUrlBase(url);
+    }
+
+    this.manager.itemStart(url);
+    const handleError = (err: unknown) => {
+      if (onError) onError(err);
+      else console.error(err);
+      this.manager.itemError(url);
+      this.manager.itemEnd(url);
+    };
+
+    prefetched.then(
+      (data) => {
+        try {
+          this.parse(
+            data,
+            resourcePath,
+            (gltf) => {
+              onLoad(gltf);
+              this.manager.itemEnd(url);
+            },
+            handleError
+          );
+        } catch (err) {
+          handleError(err);
+        }
+      },
+      handleError
+    );
+  }
+
   override parse(data: ArrayBuffer | string, path: string, onLoad: (gltf: GLTF) => void, onError?: (event: ErrorEvent) => void): void {
     if (typeof data === "string" || !isSealed(data)) {
       super.parse(data, path, onLoad, onError);

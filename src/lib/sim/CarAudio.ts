@@ -183,7 +183,7 @@ interface SampleLayerDef {
   isOverrun?: boolean;
 }
 
-const F1_SAMPLE_LAYERS: SampleLayerDef[] = [
+export const F1_SAMPLE_LAYERS: SampleLayerDef[] = [
   {
     id: 'low',
     url: '/audio/f1_real_v6_low.wav',
@@ -740,15 +740,30 @@ export class CarAudioEngine {
     const gen = this.sampleGen;
 
     try {
-      const loaded: ActiveSampleNode[] = [];
-      for (const def of F1_SAMPLE_LAYERS) {
-        const res = await fetch(withBasePath(def.url));
-        if (!res.ok) continue;
+      const decoded = await Promise.all(
+        F1_SAMPLE_LAYERS.map(async (def) => {
+          try {
+            const res = await fetch(withBasePath(def.url));
+            if (!res.ok || gen !== this.sampleGen) return null;
+            const ab = await res.arrayBuffer();
+            if (gen !== this.sampleGen) return null;
+            const audioBuffer = await ctx.decodeAudioData(ab);
+            return { def, audioBuffer };
+          } catch {
+            return null;
+          }
+        })
+      );
+      if (gen !== this.sampleGen) {
+        // Disposed meanwhile: do not start nodes on a closed context
+        return;
+      }
 
-        const ab = await res.arrayBuffer();
-        const audioBuffer = await ctx.decodeAudioData(ab);
+      const loaded: ActiveSampleNode[] = [];
+      for (const item of decoded) {
+        if (!item) continue;
         const source = ctx.createBufferSource();
-        source.buffer = audioBuffer;
+        source.buffer = item.audioBuffer;
         source.loop = true;
 
         const gain = ctx.createGain();
@@ -756,18 +771,7 @@ export class CarAudioEngine {
         source.connect(gain);
         gain.connect(destination);
         source.start(0, 0);
-        loaded.push({ def, source, gain });
-      }
-      if (gen !== this.sampleGen) {
-        // Disposed meanwhile: these nodes belong to a closed context
-        for (const l of loaded) {
-          try {
-            l.source.stop();
-          } catch {
-            // Ignore
-          }
-        }
-        return;
+        loaded.push({ def: item.def, source, gain });
       }
       if (loaded.length > 0) {
         this.sampleNodes = loaded;

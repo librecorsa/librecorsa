@@ -1891,9 +1891,14 @@ function rememberPrefetch(url: string, response: Promise<Response>): void {
   }
 }
 
+/** Max concurrent low-priority sound bank prefetch requests */
+const SOUND_PREFETCH_CONCURRENCY = 5;
+
 /**
- * Starts downloading a car's sound bank (manifest and every file) at low priority while the loading screen is up, so
- * the sound is there as soon as the audio unlocks on the first key press. Decoding still waits for the AudioContext.
+ * Starts downloading a car's sound bank (manifest and needed files) at low priority after primary 3D assets settle,
+ * so the sound is ready as soon as audio unlocks on the first key press. Decoding still waits for the AudioContext.
+ * When granular AudioWorklet sweeps are supported and present in the manifest, the 40 unused engine loop `.ogg` files
+ * are skipped and remaining files are fetched through a bounded concurrency pool.
  */
 export function prefetchSoundBank(assetDir: string): void {
   if (typeof window === 'undefined') return;
@@ -1907,13 +1912,15 @@ export function prefetchSoundBank(assetDir: string): void {
   const forget = () => prefetchedBanks.delete(manifestUrl);
   void manifest
     .then((r) => (r.ok ? (r.json() as Promise<Lc26AudioManifest>) : null))
-    .then((m) => {
+    .then(async (m) => {
       if (!m) {
         forget();
         return;
       }
+      const useGranular = Boolean(m.granular?.tracks?.length) && granularSupported();
       const files = new Set<string>([
-        ...Object.values(m.engine ?? {}).flat().map((e) => e.file),
+        ...(m.granular?.tracks ?? []).map((t) => t.file),
+        ...(useGranular ? [] : Object.values(m.engine ?? {}).flat().map((e) => e.file)),
         ...(m.transmission ?? []).map((e) => e.file),
         ...(m.turbo ?? []).map((e) => e.file),
         ...(m.oneshots ?? []).map((e) => e.file),
@@ -1922,12 +1929,21 @@ export function prefetchSoundBank(assetDir: string): void {
         ...[m.wind, m.tyreRolling, m.bodywork].filter((e): e is RawLoopEntry => !!e).map((e) => e.file),
         ...(m.mgu?.file ? [m.mgu.file] : []),
         ...(m.gearWhine?.file ? [m.gearWhine.file] : []),
-        ...(m.granular?.tracks ?? []).map((t) => t.file),
       ]);
-      for (const f of files) {
-        const url = withBasePath(assetDir + f);
-        if (!prefetched.has(url)) rememberPrefetch(url, fetch(url, init));
-      }
+      const queue = [...files].map((f) => withBasePath(assetDir + f)).filter((url) => !prefetched.has(url));
+      let next = 0;
+      const worker = async () => {
+        while (next < queue.length) {
+          const url = queue[next++];
+          if (prefetched.has(url)) continue;
+          const res = fetch(url, init);
+          rememberPrefetch(url, res);
+          await res
+            .then((r) => (r.ok && typeof r.clone === 'function' ? r.clone().arrayBuffer() : undefined))
+            .catch(() => {});
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(SOUND_PREFETCH_CONCURRENCY, queue.length) }, worker));
     })
     .catch(forget);
 }

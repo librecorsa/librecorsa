@@ -18,15 +18,17 @@ const LibreCorsaSimulator = lazy(loadSimulator);
 let bootModules: Promise<{
   tracks: typeof import("@/lib/track-registry");
   cars: typeof import("@/lib/cars/car-registry");
-  mods: typeof import("@/lib/mods/mod-loader");
+  carChoice: typeof import("@/lib/settings/car-choice");
 }> | null = null;
-/** Loads the heavy track/car/mod registries in parallel with the simulator so TrackGate's initial JS stays tiny */
+/** Loads the heavy track/car registries in parallel with the simulator so TrackGate's initial JS stays tiny */
 const loadBootModules = () =>
   (bootModules ??= Promise.all([
     import("@/lib/track-registry"),
     import("@/lib/cars/car-registry"),
-    import("@/lib/mods/mod-loader"),
-  ]).then(([tracks, cars, mods]) => ({ tracks, cars, mods })));
+    import("@/lib/settings/car-choice"),
+  ]).then(([tracks, cars, carChoice]) => ({ tracks, cars, carChoice })));
+import { modsAvailableOn } from "@/lib/mods/mod-manifest";
+import { prefetchGlbs, resolveStartupGlbUrls, type PrefetchBatch } from "@/lib/render/glb-prefetch";
 import { Button, Toast } from "@/components/ui";
 import {
   beginTrackLoad,
@@ -198,46 +200,109 @@ export const TrackGate: React.FC = () => {
 
   // Only the latest pick counts: a slower load of a circuit picked earlier must not land after it
   const requestRef = useRef(0);
-  const select = useCallback(async (id: string, opts?: { remember?: boolean }) => {
-    const req = ++requestRef.current;
-    // A new pick replaces the last one's notice
-    setError(null);
-    const { tracks } = await loadBootModules();
-    if (req !== requestRef.current) return;
-    try {
-      const info = await tracks.activateTrack(id, opts);
-      if (req !== requestRef.current) return;
-      if (info.id !== trackIdRef.current) beginTrackLoad(browserStore(), info.id, Date.now());
-      trackIdRef.current = info.id;
-      setTrackId(info.id);
-    } catch (err) {
-      if (req !== requestRef.current) return;
-      const current = trackIdRef.current;
-      if (current !== null) {
-        // A failed load never replaces the active circuit: the one in use stays, as it is
-        console.warn(`Track switch failed, staying on ${current}:`, err);
-        setError(tr("game.trackGate.loadFailedStaying", { circuit: tracks.getTrackInfo(current).name }));
-        return;
+  const prefetchRef = useRef<PrefetchBatch | null>(null);
+  const startPrefetchFor = useCallback(
+    (
+      id: string,
+      cars: typeof import("@/lib/cars/car-registry"),
+      carChoice: typeof import("@/lib/settings/car-choice"),
+      includeCar: boolean
+    ): PrefetchBatch => {
+      const search = new URLSearchParams(window.location.search);
+      const ktx2Param = search.get("ktx2");
+      const wantsKtx2 = ktx2Param !== "off";
+      const desktopKtx2 =
+        ktx2Param === "bc" ||
+        ktx2Param === "bc7" ||
+        ktx2Param === "bc-only" ||
+        ((ktx2Param === null || !["on", "etc", "astc"].includes(ktx2Param)) && !mobileClassGpu());
+      const resParam = search.get("ktx2res");
+      const quality = loadPlayerSettings().graphics.quality;
+      const wantsHires =
+        wantsKtx2 &&
+        desktopKtx2 &&
+        (resParam === "4k" || (resParam !== "2k" && (quality === "high" || quality === "ultra")));
+      let carModelUrl: string | undefined;
+      if (includeCar && cars.CARS.length > 0) {
+        const chosen = cars.carById(carChoice.loadCarChoice());
+        carModelUrl = chosen.modelUrl ?? (chosen.physics === "lc25" ? "/cars/lc25/model/lc25.glb" : "/cars/f12026/model/f12026.glb");
       }
-      // The first load has nothing to stay on: the default circuit, fetched as every circuit is
-      const fallback = tracks.startTrackId();
-      console.warn(`Track load failed, opening ${fallback ?? "no circuit"}:`, err);
+      const urls = resolveStartupGlbUrls({ trackId: id, carModelUrl, wantsKtx2, wantsHires });
+      const batch = prefetchGlbs(urls);
+      // Cancel any unconsumed prefetches from an earlier selection that are not reused by this one
+      prefetchRef.current?.cancel(new Set(batch.urls));
+      prefetchRef.current = batch;
+      return batch;
+    },
+    []
+  );
+  const select = useCallback(
+    async (id: string, opts?: { remember?: boolean }) => {
+      const req = ++requestRef.current;
+      // A new pick replaces the last one's notice
+      setError(null);
+      const { tracks, cars, carChoice } = await loadBootModules();
+      if (req !== requestRef.current) return;
+      const includeCar = trackIdRef.current === null;
+      const batch = startPrefetchFor(id, cars, carChoice, includeCar);
       try {
-        if (!fallback || fallback === id) throw err;
-        await tracks.activateTrack(fallback);
-      } catch (fallbackErr) {
-        if (req !== requestRef.current) return;
-        // Offline, or the circuits' host is down: nothing to mount until one loads
-        console.error("Default circuit fallback failed:", fallbackErr);
-        setNoCircuit("failed");
-        return;
+        const info = await tracks.activateTrack(id, opts);
+        if (req !== requestRef.current) {
+          batch.cancel(new Set(prefetchRef.current?.urls ?? []));
+          return;
+        }
+        if (info.id !== trackIdRef.current) beginTrackLoad(browserStore(), info.id, Date.now());
+        trackIdRef.current = info.id;
+        setTrackId(info.id);
+      } catch (err) {
+        if (req !== requestRef.current) {
+          batch.cancel(new Set(prefetchRef.current?.urls ?? []));
+          return;
+        }
+        const current = trackIdRef.current;
+        if (current !== null) {
+          batch.cancel();
+          if (prefetchRef.current === batch) prefetchRef.current = null;
+          // A failed load never replaces the active circuit: the one in use stays, as it is
+          console.warn(`Track switch failed, staying on ${current}:`, err);
+          setError(tr("game.trackGate.loadFailedStaying", { circuit: tracks.getTrackInfo(current).name }));
+          return;
+        }
+        // The first load has nothing to stay on: the default circuit, fetched as every circuit is
+        const fallback = tracks.startTrackId();
+        console.warn(`Track load failed, opening ${fallback ?? "no circuit"}:`, err);
+        let fallbackBatch: PrefetchBatch | null = null;
+        try {
+          if (!fallback || fallback === id) {
+            batch.cancel();
+            if (prefetchRef.current === batch) prefetchRef.current = null;
+            throw err;
+          }
+          fallbackBatch = startPrefetchFor(fallback, cars, carChoice, true);
+          await tracks.activateTrack(fallback);
+        } catch (fallbackErr) {
+          if (req !== requestRef.current) {
+            fallbackBatch?.cancel(new Set(prefetchRef.current?.urls ?? []));
+            return;
+          }
+          fallbackBatch?.cancel();
+          if (fallbackBatch && prefetchRef.current === fallbackBatch) prefetchRef.current = null;
+          // Offline, or the circuits' host is down: nothing to mount until one loads
+          console.error("Default circuit fallback failed:", fallbackErr);
+          setNoCircuit("failed");
+          return;
+        }
+        if (req !== requestRef.current) {
+          fallbackBatch?.cancel(new Set(prefetchRef.current?.urls ?? []));
+          return;
+        }
+        trackIdRef.current = fallback;
+        setTrackId(fallback);
+        setError(tr("game.trackGate.loadFailedDefault", { circuit: tracks.getTrackInfo(fallback).name }));
       }
-      if (req !== requestRef.current) return;
-      trackIdRef.current = fallback;
-      setTrackId(fallback);
-      setError(tr("game.trackGate.loadFailedDefault", { circuit: tracks.getTrackInfo(fallback).name }));
-    }
-  }, []);
+    },
+    [startPrefetchFor]
+  );
 
   /** The first circuit again, after it failed to load */
   const retryFirst = useCallback(() => {
@@ -270,47 +335,52 @@ export const TrackGate: React.FC = () => {
       markAdviceSaid(store, advice.kind, Date.now());
       setStartAdvice(advice);
     }
-    // The installed mod packages' circuits and cars join the lists first: a stored choice may name one of them
-    void loadBootModules().then(({ tracks, cars, mods }) =>
-      mods
-        .loadMods()
-        .catch((err) => console.error("Mod loading failed:", err))
-        .then(() => {
-          // A copy of the repository without the hosted circuits and cars, and no mod package with one of its own
-          if (tracks.TRACKS.length === 0) {
-            setNoCircuit("none");
-            return;
-          }
-          if (cars.CARS.length === 0) {
-            setNoCircuit("noCars");
-            return;
-          }
-          const stored = tracks.loadStoredTrackId();
-          const crashed = readCrashedTrackLoadOnce(store);
-          const fallback = tracks.startTrackId();
-          if (crashed && crashed.id === stored) {
-            if (fallback && fallback !== crashed.id) {
-              console.warn(`[track] previous load of ${crashed.id} did not finish; falling back to ${fallback}`);
-              setStartNotices((prev) => [
-                ...new Set([
-                  ...prev,
-                  tr("game.trackGate.loadCrashedDefault", {
-                    failed: tracks.getTrackInfo(crashed.id).name,
-                    circuit: tracks.getTrackInfo(fallback).name,
-                  }),
-                ]),
-              ]);
-              return select(fallback);
-            }
-            const saved = loadPlayerSettings();
-            if (saved.graphics.quality !== "low") {
-              savePlayerSettings({ ...saved, graphics: { ...saved.graphics, quality: "low" } });
-              setStartNotices((prev) => [...new Set([...prev, tr("game.trackGate.loadCrashedLow")])]);
-            }
-          }
-          return select(stored);
-        }),
-    );
+    // On local/launcher hosts, installed mod packages join the lists first so a stored mod choice resolves.
+    // On web hosts (`modsAvailableOn === false`), skip mod-loader completely and activate the target circuit at once.
+    const wantMods = modsAvailableOn(window.location.hostname);
+    void loadBootModules().then(async ({ tracks, cars }) => {
+      if (wantMods) {
+        try {
+          const mods = await import("@/lib/mods/mod-loader");
+          await mods.loadMods();
+        } catch (err) {
+          console.error("Mod loading failed:", err);
+        }
+      }
+      // A copy of the repository without the hosted circuits and cars, and no mod package with one of its own
+      if (tracks.TRACKS.length === 0) {
+        setNoCircuit("none");
+        return;
+      }
+      if (cars.CARS.length === 0) {
+        setNoCircuit("noCars");
+        return;
+      }
+      const stored = tracks.loadStoredTrackId();
+      const crashed = readCrashedTrackLoadOnce(store);
+      const fallback = tracks.startTrackId();
+      if (crashed && crashed.id === stored) {
+        if (fallback && fallback !== crashed.id) {
+          console.warn(`[track] previous load of ${crashed.id} did not finish; falling back to ${fallback}`);
+          setStartNotices((prev) => [
+            ...new Set([
+              ...prev,
+              tr("game.trackGate.loadCrashedDefault", {
+                failed: tracks.getTrackInfo(crashed.id).name,
+                circuit: tracks.getTrackInfo(fallback).name,
+              }),
+            ]),
+          ]);
+          return select(fallback);
+        }
+        const saved = loadPlayerSettings();
+        if (saved.graphics.quality !== "low") {
+          savePlayerSettings({ ...saved, graphics: { ...saved.graphics, quality: "low" } });
+          setStartNotices((prev) => [...new Set([...prev, tr("game.trackGate.loadCrashedLow")])]);
+        }
+      }
+      return select(stored);
+    });
   }, [select]);
 
   // Clear the in-flight load marker on clean reload / tab close so only unexpected OS kills trigger crash recovery

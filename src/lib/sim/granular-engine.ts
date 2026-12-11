@@ -283,9 +283,18 @@ registerProcessor("lc-granular-engine", GranularEngine);
 /** The processor module added to each context once */
 const modules = new WeakMap<BaseAudioContext, Promise<void>>();
 
-/** The context can run the granular engine (an AudioWorklet: a secure page, a browser from 2021 on) */
-export function granularSupported(ctx: BaseAudioContext): boolean {
-  return typeof AudioWorkletNode !== 'undefined' && !!(ctx as { audioWorklet?: unknown }).audioWorklet;
+/** The context (or current browser environment when omitted) can run the granular engine (an AudioWorklet: a secure page, a browser from 2021 on) */
+export function granularSupported(ctx?: BaseAudioContext): boolean {
+  if (typeof AudioWorkletNode === 'undefined') return false;
+  if (ctx) return !!(ctx as { audioWorklet?: unknown }).audioWorklet;
+  if (typeof isSecureContext === 'boolean' && !isSecureContext) return false;
+  const proto =
+    typeof BaseAudioContext !== 'undefined'
+      ? BaseAudioContext.prototype
+      : typeof AudioContext !== 'undefined'
+        ? AudioContext.prototype
+        : undefined;
+  return !!proto && 'audioWorklet' in proto;
 }
 
 function addModule(ctx: BaseAudioContext): Promise<void> {

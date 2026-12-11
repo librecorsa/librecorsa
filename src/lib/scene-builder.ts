@@ -10,6 +10,7 @@ import {
 } from "@/lib/render/asphalt-sheen";
 import type { RunoffStyle, TrackSamplePoint } from "@/types/f1";
 import { createGltfLoader } from "@/lib/render/gltf-loader";
+import { clearPrefetchedGlbs } from "@/lib/render/glb-prefetch";
 import { acquireKtx2Loader, ktx2HiresWanted, ktx2Ready, releaseKtx2Loader } from "@/lib/render/ktx2";
 import { ktx2HiresModelUrl, ktx2ModelUrl } from "@/lib/ktx2-models";
 import { modelBuildUrl } from "@/lib/model-builds";
@@ -565,11 +566,13 @@ function loadTrackGlb(
       // The sun's cached static shadows: the circuit's own model replaces its stand-in
       bumpStaticShadows();
       assetProgress.done("track");
+      clearPrefetchedGlbs();
     })
     .catch((err) => {
       if (err instanceof SupersededLoad || !current()) return;
       console.warn("Using fallback procedural track geometry:", err);
       assetProgress.fail("track");
+      clearPrefetchedGlbs();
     });
 }
 

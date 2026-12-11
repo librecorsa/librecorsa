@@ -95,6 +95,28 @@ function desktopWay(mode: Ktx2Mode): boolean {
 const isConstrainedKtx2Device = (): boolean => isXboxBrowser() || deviceGpuClass() === "software";
 
 /**
+ * Lightweight pre-renderer check for startup prefetching: true unless `?ktx2=off` or a previous probe failed.
+ * Does not create a WebGL context; `acquireKtx2Loader()` still performs the authoritative GPU format check.
+ */
+export function ktx2LikelyActive(): boolean {
+  const mode = ktx2Mode();
+  return mode !== "off" && !transcoderFailed;
+}
+
+/**
+ * Lightweight pre-renderer check for whether startup prefetching should prefer a circuit's 4K desktop KTX2 model.
+ */
+export function ktx2LikelyHires(hiresQuality: boolean): boolean {
+  const mode = ktx2Mode();
+  if (mode === "off" || transcoderFailed || !desktopWay(mode)) return false;
+  if (typeof window === "undefined") return false;
+  const res = new URLSearchParams(window.location.search).get("ktx2res");
+  if (res === "4k") return true;
+  if (res === "2k" || isConstrainedKtx2Device()) return false;
+  return hiresQuality;
+}
+
+/**
  * Whether a circuit load should try its 4K desktop textures first (ktx2-models.ts `hires`): the desktops' way on
  * High or Ultra, or `?ktx2res=4k`; `?ktx2res=2k` keeps the standard set
  */
@@ -153,15 +175,28 @@ export function ktx2WorkerLimit(
   return n <= 8 ? 1 : 2;
 }
 
+/** Internal KTX2Loader fields accessed to share one fetched Basis transcoder across child pools */
+interface Ktx2LoaderInternals {
+  transcoderPending: Promise<void> | null;
+  workerSourceURL: string;
+  transcoderBinary: ArrayBuffer | null;
+  workerConfig: KTX2LoaderWorkerConfig;
+  workerPool: {
+    setWorkerCreator: (creator: () => Worker) => void;
+    dispose: () => void;
+  };
+}
+
 /**
  * The desktops' KTX2 loader: sends each texture to one of up to three transcoders, each set up for one target
  * (KTX2Loader picks a texture's format from its file's set of GPU formats alone): ETC1S to BC1/BC3 (BC7 under
  * `?ktx2=bc7` or without S3TC), UASTC to BC7 (BC3 without BPTC), and a texture whose sizes BC can't take to
- * ETC2/ASTC (WebGL) or plain RGBA. A transcoder starts with its first texture; the ETC1S one at once (init, the probe).
- * three warns about several active KTX2 loaders when a second one starts; that is these, and expected.
+ * ETC2/ASTC (WebGL) or plain RGBA. The primary ETC1S pool fetches `basis_transcoder.js` and `basis_transcoder.wasm`
+ * once; secondary pools (`uastc`, `any`) reuse that fetched worker script URL and WASM binary without re-downloading.
  */
-class DesktopKtx2Loader extends KTX2Loader {
+export class DesktopKtx2Loader extends KTX2Loader {
   private readonly children = new Map<DesktopTarget, KTX2Loader>();
+  private disposed = false;
 
   constructor(
     private readonly device: KTX2LoaderWorkerConfig,
@@ -189,6 +224,35 @@ class DesktopKtx2Loader extends KTX2Loader {
             : { ...none, etc2Supported: d.etc2Supported, astcSupported: d.astcSupported };
     next = new KTX2Loader().setTranscoderPath(this.transcoderPath).setWorkerLimit(ktx2WorkerLimit(key));
     next.workerConfig = config;
+    if (key !== "etc1s") {
+      // Reuse the primary pool's fetched Basis JS + WASM payload instead of downloading both files again per pool
+      const secondary = next as unknown as Ktx2LoaderInternals;
+      next.init = () => {
+        if (!secondary.transcoderPending) {
+          const primary = this.child("etc1s");
+          secondary.transcoderPending = primary.init().then(() => {
+            const src = primary as unknown as Ktx2LoaderInternals;
+            const workerSourceURL = src.workerSourceURL;
+            const transcoderBinary = src.transcoderBinary;
+            if (!workerSourceURL || !transcoderBinary) {
+              throw new Error("KTX2 shared transcoder did not initialize");
+            }
+            secondary.workerPool.setWorkerCreator(() => {
+              const worker = new Worker(workerSourceURL);
+              const binaryCopy = transcoderBinary.slice(0);
+              worker.postMessage({ type: "init", config: secondary.workerConfig, transcoderBinary: binaryCopy }, [binaryCopy]);
+              return worker;
+            });
+          });
+        }
+        return secondary.transcoderPending;
+      };
+      // Only dispose this pool's workers; the primary pool owns revoking the shared workerSourceURL
+      next.dispose = () => {
+        secondary.workerPool.dispose();
+        return next!;
+      };
+    }
     this.children.set(key, next);
     return next;
   }
@@ -198,13 +262,19 @@ class DesktopKtx2Loader extends KTX2Loader {
   }
 
   override dispose(): this {
-    for (const c of this.children.values()) c.dispose();
+    this.disposed = true;
+    const primary = this.children.get("etc1s");
+    for (const [key, c] of this.children) {
+      if (key !== "etc1s") c.dispose();
+    }
+    primary?.dispose();
     this.children.clear();
     return this;
   }
 
   /** KTX2Loader.parse hands every texture's bytes to this (three's own, undocumented, hook) */
   _createTexture(buffer: ArrayBuffer): Promise<THREE.Texture> {
+    if (this.disposed) return Promise.reject(new Error("KTX2 loader disposed"));
     const h = ktx2Header(buffer);
     const target: DesktopTarget = !h || (h.vkFormat === 0 && !bcFriendlySize(h.width, h.height, h.levels, this.webgpu)) ? "any" : h.etc1s ? "etc1s" : "uastc";
     const create = (this.child(target) as unknown as { _createTexture: CreateTexture })._createTexture;
@@ -246,7 +316,10 @@ export function acquireKtx2Loader(): KTX2Loader | null {
   if (!loader) {
     const next = desktopWay(mode) ? desktopLoader(mode) : phoneLoader(mode);
     if (!next) return null;
-    ready = next.init().then(() => probe(next));
+    ready = next.init().then(() => {
+      if (loader !== next) throw new Error("KTX2 loader released before probe");
+      return probe(next);
+    });
     ready.catch((err) => {
       // A loader released before its probe answered was disposed, not broken
       if (loader !== next) return;

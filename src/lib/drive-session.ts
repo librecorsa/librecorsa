@@ -1858,8 +1858,6 @@ export class DriveSession {
     };
     // A circuit switch remounts this component: its track and warm-up load again (the car models stay cached)
     assetProgress.reset(["track", "opponents", "shaders"]);
-    // The engine sound downloads alongside (decoded once the first key press unlocks audio)
-    prefetchSoundBank(soundFor(carIdNow).assetDir);
     /** The authored track once the GLB is loaded: the f12026-car drives on its Track_Collider_* meshes */
     let trackRoot: THREE.Object3D | null = null;
 
@@ -6289,12 +6287,18 @@ export class DriveSession {
     const shaderSpan = (from: number, to: number) => (done: number, total: number) => {
       if (total > 0) shaderBar(from + ((to - from) * done) / total);
     };
+    let initialSoundPrefetched = false;
     const checkAssets = () => {
       if (disposed) return;
       const tasks = assetProgress.get().tasks;
       if (tasks.filter((t) => t.id === "car").every(settledTask)) {
         triggerTrackLoad();
         if (!menuWarmupStarted) startMenuWarmup();
+      }
+      // Defer sound bank prefetch until primary track and car GLBs have settled so .ogg fetches never contend with 3D loads
+      if (!initialSoundPrefetched && tasks.filter((t) => t.id === "track" || t.id === "car").every(settledTask)) {
+        initialSoundPrefetched = true;
+        prefetchSoundBank(soundFor(carIdNow).assetDir);
       }
       if (warmupStarted) return;
       const settled = tasks.filter((t) => t.id !== "shaders").every(settledTask);

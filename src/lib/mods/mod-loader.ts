@@ -93,24 +93,50 @@ async function readFolderJson(id: string, path = "mod.json"): Promise<unknown> {
 const readPackageJson = (p: Pick<LoadedPackage, "id" | "source">, path?: string): Promise<unknown> =>
   p.source === "browser" ? readInstalledJson(p.id, path) : readFolderJson(p.id, path);
 
+/** Max concurrent package manifest / car physics reads so local mod startup overlaps I/O without flooding */
+const MOD_READ_CONCURRENCY = 6;
+
+async function mapConcurrent<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i], i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
 /**
  * The own physics of a package's cars that have a physics file, by car id. A file that can't be read or is refused
  * leaves its car out, and says why in the package's problems
  */
 async function readCarProfiles(p: LoadedPackage & { manifest: ModManifest }): Promise<Map<string, CarSimProfile>> {
   const out = new Map<string, CarSimProfile>();
-  for (const c of p.manifest.cars ?? []) {
-    if (typeof c.physics === "string") continue;
+  const carsWithFiles = (p.manifest.cars ?? []).filter((c) => typeof c.physics !== "string");
+  const results = await mapConcurrent(carsWithFiles, MOD_READ_CONCURRENCY, async (c) => {
+    const physicsFile = (c.physics as { file: string }).file;
     let file: unknown;
     try {
-      file = await readPackageJson(p, c.physics.file);
+      file = await readPackageJson(p, physicsFile);
     } catch (err) {
-      p.errors = [...(p.errors ?? []), `${c.physics.file}: ${err instanceof Error ? err.message : String(err)}`];
-      continue;
+      return { id: c.id, ok: false as const, errors: [`${physicsFile}: ${err instanceof Error ? err.message : String(err)}`] };
     }
     const result = modCarProfile(p.manifest, c, file, p.hash);
-    if (result.ok) out.set(c.id, result.profile);
-    else p.errors = [...(p.errors ?? []), ...result.errors];
+    return result.ok
+      ? { id: c.id, ok: true as const, profile: result.profile }
+      : { id: c.id, ok: false as const, errors: result.errors };
+  });
+  for (const r of results) {
+    if (r.ok) out.set(r.id, r.profile);
+    else p.errors = [...(p.errors ?? []), ...r.errors];
   }
   return out;
 }
@@ -165,16 +191,17 @@ async function readAll(): Promise<ReadPackage[]> {
   ]);
   const off = disabledPackages();
   const known = modDefinitions();
-  const packages: ReadPackage[] = [];
   const seen = new Set<string>();
   const entries = [
     ...local.map((p) => ({ id: p.id, hash: p.hash, bytes: p.bytes, name: p.name, version: p.version, source: "browser" as const })),
     ...folder.map((p) => ({ id: p.id, hash: p.hash, bytes: undefined, name: p.id, version: "", source: "folder" as const })),
     ...devFolder.map((p) => ({ id: p.id, hash: p.hash, bytes: undefined, name: p.id, version: "", source: "folder" as const })),
-  ];
-  for (const e of entries) {
-    if (seen.has(e.id)) continue;
+  ].filter((e) => {
+    if (seen.has(e.id)) return false;
     seen.add(e.id);
+    return true;
+  });
+  return mapConcurrent(entries, MOD_READ_CONCURRENCY, async (e): Promise<ReadPackage> => {
     const pkg: LoadedPackage = { id: e.id, name: e.name, version: e.version, source: e.source, enabled: !off.has(e.id), hash: e.hash, bytes: e.bytes };
     try {
       const raw = await readPackageJson(e);
@@ -190,9 +217,8 @@ async function readAll(): Promise<ReadPackage[]> {
       pkg.errors = [err instanceof Error ? err.message : String(err)];
     }
     const profiles = pkg.manifest ? await readCarProfiles(pkg as LoadedPackage & { manifest: ModManifest }) : new Map<string, CarSimProfile>();
-    packages.push({ pkg, profiles });
-  }
-  return packages;
+    return { pkg, profiles };
+  });
 }
 
 async function load(): Promise<ModsState> {
