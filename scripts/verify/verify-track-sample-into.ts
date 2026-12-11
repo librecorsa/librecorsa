@@ -10,7 +10,14 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { createTrackSampleBuffer, getActiveTrackData, setActiveTrack, type RawTrackJson, type TrackProjectionResult } from '../../src/lib/track-data';
+import {
+  createTrackSampleBuffer,
+  getActiveTrackData,
+  setActiveTrack,
+  type RawTrackJson,
+  type TrackLocationResult,
+  type TrackProjectionResult,
+} from '../../src/lib/track-data';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -60,8 +67,8 @@ for (const id of ids) {
   setActiveTrack(id, JSON.parse(readFileSync(path, 'utf8')) as RawTrackJson);
   const track = getActiveTrackData(1200);
   const L = track.totalLengthM;
-  if (!track.getSampleAtDistanceInto || !track.projectWorldToTrackInto) {
-    check(`${id}: the circuit offers both allocation-free lookups`, false);
+  if (!track.getSampleAtDistanceInto || !track.projectWorldToTrackInto || !track.locateWorldPointInto) {
+    check(`${id}: the circuit offers all allocation-free lookups`, false);
     continue;
   }
   // Distances round the lap, past both ends of it, exactly on samples and between them
@@ -106,6 +113,28 @@ for (const id of ids) {
     }
   }
   check(`${id}: projectWorldToTrackInto matches projectWorldToTrack (1500 points)`, firstProjDiff === null, firstProjDiff ?? '');
+
+  // Continuous world-point locator, compared bit for bit against the allocating variant
+  const loc: TrackLocationResult = { i0: 0, i1: 0, t: 0, s: 0, lateralH: 0 };
+  let firstLocDiff: string | null = null;
+  for (let i = 0; i < 1500 && !firstLocDiff; i++) {
+    const s = rnd() * L;
+    const smp = track.getSampleAtDistance(s);
+    const off = (rnd() - 0.5) * smp.width * 1.6;
+    const x = smp.position.x + smp.binormal.x * off;
+    const z = smp.position.z + smp.binormal.z * off;
+    const hint = rnd() < 0.5 ? undefined : (s + (rnd() - 0.5) * 40 + L) % L;
+    const want = track.locateWorldPoint(x, z, hint);
+    const got = track.locateWorldPointInto(x, z, loc, hint);
+    for (const k of ['i0', 'i1', 't', 's', 'lateralH'] as const) {
+      const d = differs(want[k], got[k], `loc ${i} ${k}`);
+      if (d) {
+        firstLocDiff = d;
+        break;
+      }
+    }
+  }
+  check(`${id}: locateWorldPointInto matches locateWorldPoint (1500 points)`, firstLocDiff === null, firstLocDiff ?? '');
 }
 
 console.log(failures.length ? `\n${failures.length} FAILED` : '\nALL PASS');

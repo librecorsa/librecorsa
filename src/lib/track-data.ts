@@ -187,7 +187,23 @@ export interface BuiltTrackData {
     worldX: number,
     worldZ: number,
     hintS?: number
-  ) => { i0: number; i1: number; t: number; s: number; lateralH: number };
+  ) => TrackLocationResult;
+  /** Allocation-free variant of `locateWorldPoint` writing into a caller-owned result object. */
+  locateWorldPointInto?: (
+    worldX: number,
+    worldZ: number,
+    out: TrackLocationResult,
+    hintS?: number
+  ) => TrackLocationResult;
+}
+
+/** Reusable target for `BuiltTrackData.locateWorldPointInto` */
+export interface TrackLocationResult {
+  i0: number;
+  i1: number;
+  t: number;
+  s: number;
+  lateralH: number;
 }
 
 /** Reusable target for `BuiltTrackData.projectWorldToTrackInto` */
@@ -2239,9 +2255,9 @@ export function getActiveTrackData(numSamples = GAME_TRACK_SAMPLES): BuiltTrackD
   const locateWorldPointInto = (
     worldX: number,
     worldZ: number,
-    out: { i0: number; i1: number; t: number; s: number; lateralH: number },
+    out: TrackLocationResult,
     hintS?: number
-  ): void => {
+  ): TrackLocationResult => {
     const n = NUM_SAMPLES;
     let bestIdx = 0;
     let bestDistSq = Infinity;
@@ -2249,8 +2265,9 @@ export function getActiveTrackData(numSamples = GAME_TRACK_SAMPLES): BuiltTrackD
     if (hintS !== undefined && Number.isFinite(hintS)) {
       const wrappedHint = ((hintS % totalLength) + totalLength) % totalLength;
       const centerIdx = Math.floor((wrappedHint / totalLength) * n) % n;
-      const searchRadius = 40;
-      for (let offset = -searchRadius; offset <= searchRadius; offset++) {
+      const tightRadius = 3;
+      let bestOffset = 0;
+      for (let offset = -tightRadius; offset <= tightRadius; offset++) {
         let idx = centerIdx + offset;
         if (idx < 0) idx += n;
         else if (idx >= n) idx -= n;
@@ -2260,6 +2277,23 @@ export function getActiveTrackData(numSamples = GAME_TRACK_SAMPLES): BuiltTrackD
         if (dSq < bestDistSq) {
           bestDistSq = dSq;
           bestIdx = idx;
+          bestOffset = offset;
+        }
+      }
+      if (bestDistSq > 225 || bestOffset === -tightRadius || bestOffset === tightRadius) {
+        const searchRadius = 40;
+        for (let offset = -searchRadius; offset <= searchRadius; offset++) {
+          if (offset >= -tightRadius && offset <= tightRadius) continue;
+          let idx = centerIdx + offset;
+          if (idx < 0) idx += n;
+          else if (idx >= n) idx -= n;
+          const dx = worldX - samplePosX[idx];
+          const dz = worldZ - samplePosZ[idx];
+          const dSq = dx * dx + dz * dz;
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestIdx = idx;
+          }
         }
       }
     }
@@ -2319,6 +2353,7 @@ export function getActiveTrackData(numSamples = GAME_TRACK_SAMPLES): BuiltTrackD
     out.t = _segChosen.t;
     out.lateralH = _segChosen.lateralH;
     out.s = s;
+    return out;
   };
 
   const locateWorldPointFn = (worldX: number, worldZ: number, hintS?: number) => {
@@ -2394,6 +2429,7 @@ export function getActiveTrackData(numSamples = GAME_TRACK_SAMPLES): BuiltTrackD
     projectWorldToTrack: projectWorldToTrackFn,
     projectWorldToTrackInto,
     locateWorldPoint: locateWorldPointFn,
+    locateWorldPointInto,
   };
   const built = cachedBuiltTrack;
   const pitData = (activeRaw as { pitLane?: PitLaneData }).pitLane;

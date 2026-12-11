@@ -52,6 +52,7 @@ import {
   planCheckFor,
   racingLineFor,
   RWANDA_DRS_ZONES,
+  type TrackLocationResult,
   type TrackProjectionResult,
 } from '@/lib/track-data';
 import { SteeringAssist, type SteeringAssistCarState } from '../steering-assist';
@@ -1656,7 +1657,7 @@ const _apSample: TrackSamplePoint = createTrackSampleBuffer();
 /** The autopilot's braking look-ahead (`autopilot`), read at once */
 const _apLookSample: TrackSamplePoint = createTrackSampleBuffer();
 /** Where the physics is on the lap (`locateProgress`): only its distance is read */
-const _progressProj: TrackProjectionResult = { sample: createTrackSampleBuffer(), s: 0, lateralOffset: 0, distSq: 0 };
+const _progressLoc: TrackLocationResult = { i0: 0, i1: 0, t: 0, s: 0, lateralH: 0 };
 const _offTrackProbeHit = createGroundHit();
 const _treadEdges = new Float64Array(4);
 const _planSpeedOut = { v: 0, pedalFF: 0 };
@@ -2094,6 +2095,10 @@ export class F12026CarSim implements SimulatorCar {
   private walls: WallQuery | null = null;
   private progressHintS: number | undefined;
   private poseHintS: number | undefined;
+  /** Per-tick world XZ → track distance cache written by `autopilot` and reused by `locateProgress` */
+  private tickProjX = Number.NaN;
+  private tickProjZ = Number.NaN;
+  private tickProjS = 0;
   /** This car against the circuit's pit lane (pit/pit-lane.ts); null on a circuit without one */
   private pitTracker: PitLaneTracker | null | undefined;
   /**
@@ -2257,9 +2262,13 @@ export class F12026CarSim implements SimulatorCar {
       // 2026 Straight Mode opens on every straight; the zones in the circuit's data are only some of them
       straightZones: profile.hasDrs ? straightModeWindows(track) : [],
       locateProgress: (x, z) => {
-        const p = track.projectWorldToTrackInto
-          ? track.projectWorldToTrackInto(x, z, _progressProj, this.progressHintS)
-          : track.projectWorldToTrack(x, z, this.progressHintS);
+        if (x === this.tickProjX && z === this.tickProjZ) {
+          this.progressHintS = this.tickProjS;
+          return this.tickProjS / L;
+        }
+        const p = track.locateWorldPointInto
+          ? track.locateWorldPointInto(x, z, _progressLoc, this.progressHintS)
+          : track.locateWorldPoint(x, z, this.progressHintS);
         this.progressHintS = p.s;
         return p.s / L;
       },
@@ -2456,6 +2465,7 @@ export class F12026CarSim implements SimulatorCar {
     this.vehicle.position.x += (t.x / tl) * ds;
     this.vehicle.position.z += (t.z / tl) * ds;
     this.poseHintS = wrap(value, L);
+    this.invalidateTickProjection();
     this.syncPose();
   }
 
@@ -2470,6 +2480,7 @@ export class F12026CarSim implements SimulatorCar {
     const bl = Math.hypot(b.x, b.z) || 1;
     this.vehicle.position.x += (b.x / bl) * dl;
     this.vehicle.position.z += (b.z / bl) * dl;
+    this.invalidateTickProjection();
     this.syncPose();
   }
 
@@ -3070,6 +3081,7 @@ export class F12026CarSim implements SimulatorCar {
     v.velocity.z += velDeltaZ;
     // World angular velocity: + about +Y is counter-clockwise from above, the delta's convention
     v.angularVelocity.y += yawRateDeltaRadS;
+    this.invalidateTickProjection();
     this.syncPose();
   }
 
@@ -4010,6 +4022,10 @@ export class F12026CarSim implements SimulatorCar {
     const p = this.track.projectWorldToTrackInto
       ? this.track.projectWorldToTrackInto(v.position.x, v.position.z, _simProj, this.poseHintS)
       : this.track.projectWorldToTrack(v.position.x, v.position.z, this.poseHintS);
+    this.poseHintS = p.s;
+    this.tickProjX = v.position.x;
+    this.tickProjZ = v.position.z;
+    this.tickProjS = p.s;
     _ex.set(1, 0, 0).applyQuaternion(v.quaternion);
     _ez.set(0, 0, 1).applyQuaternion(v.quaternion);
     const beta = Math.atan2(v.velocity.dot(_ex), Math.max(1, v.velocity.dot(_ez)));
@@ -4849,6 +4865,11 @@ export class F12026CarSim implements SimulatorCar {
     };
   }
 
+  private invalidateTickProjection(): void {
+    this.tickProjX = Number.NaN;
+    this.tickProjZ = Number.NaN;
+  }
+
   /** At track distance `s`, `lateral` m right of the centreline, heading along the track (`keepTyres`: the set it has) */
   private placeAt(s: number, lateral: number, speedMs: number, keepTyres = false): void {
     const sample = this.track.getSampleAtDistance(s);
@@ -4857,6 +4878,7 @@ export class F12026CarSim implements SimulatorCar {
     const x = sample.position.x + (b.x / bl) * lateral;
     const z = sample.position.z + (b.z / bl) * lateral;
     this.progressHintS = this.poseHintS = s;
+    this.invalidateTickProjection();
     this.resetVehicle(x, z, Math.atan2(sample.tangent.x, sample.tangent.z), speedMs, keepTyres);
   }
 
@@ -4865,6 +4887,7 @@ export class F12026CarSim implements SimulatorCar {
    * compound's optimal pressure, so the driver's cold pressures are set again right after it
    */
   private resetVehicle(x: number, z: number, yawRad: number, speedMs = 0, keepTyres = false): void {
+    this.invalidateTickProjection();
     this.vehicle.reset(x, z, yawRad, speedMs, keepTyres);
     // The corner the own driver is in was only partly seen (`ownLearnObserve`)
     this.ownLearnPlaced = true;
@@ -5132,6 +5155,7 @@ export class F12026CarSim implements SimulatorCar {
     this.s = nextS;
     this.poseHintS = nextS;
     this.progressHintS = nextS;
+    this.invalidateTickProjection();
     this.simTimeMs += steppedS * 1000;
     this.stuckS = 0;
     this.lastAxMs2 = accelMs2;
@@ -5467,6 +5491,7 @@ export class F12026CarSim implements SimulatorCar {
     this.pitDriven = true;
     tr.place(laneM, offsetM);
     this.vehicle.driveKinematic(x, z, yawRad, speedMs);
+    this.invalidateTickProjection();
     this.syncPose();
     // Its speed as driven (no step runs the telemetry meanwhile): standing in the box reads 0, as a room's host judges stops by it
     this.telemetry.speedKmh = Math.max(0, speedMs) * 3.6;
