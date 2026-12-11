@@ -65,6 +65,10 @@ const WATCHDOG_MS = 300;
 const BT_INPUT_FRESH_MS = 300;
 const BATTERY_EMIT_MS = 5000;
 const FEATURE_READ_TIMEOUT_MS = 600;
+/** Longest a single HID output report may stay in flight before releasing the write lock (ms) */
+const WRITE_TIMEOUT_MS = 250;
+/** Consecutive Bluetooth HD-haptics write errors before surfacing a status message */
+const BT_HAPTICS_ERROR_THRESHOLD = 3;
 /** Motion older than this no longer steers (ms): the pad went quiet, or fell back to its short Bluetooth report */
 const MOTION_FRESH_MS = 300;
 const UNSUPPORTED = "Adaptive triggers and haptics need Chrome or Edge (WebHID) on https or localhost";
@@ -75,9 +79,15 @@ function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+class TimeoutError extends Error {
+  constructor() {
+    super("timed out");
+  }
+}
+
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error("timed out")), ms);
+    const t = setTimeout(() => reject(new TimeoutError()), ms);
     p.then(
       (v) => {
         clearTimeout(t);
@@ -120,8 +130,10 @@ export class DualSenseHid {
   private lightbarSetupPending = false;
   private btHapticsInitPending = false;
   private writing = false;
+  private writeGen = 0;
   private dirty = false;
   private lastWriteMs = -Infinity;
+  private btHapticsFailures = 0;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null;
   private watchdog: ReturnType<typeof setTimeout> | null = null;
@@ -131,6 +143,8 @@ export class DualSenseHid {
   private batteryEmitMs = -Infinity;
   private listening = false;
   private opening: Promise<void> | null = null;
+  private openingDevice: HidDeviceLike | null = null;
+  private openGen = 0;
   private imuCalibration: ImuCalibration = NOMINAL_IMU_CALIBRATION;
   /** The pad's lean, tracked from every input report while something wants the motion (gyro steering) */
   private readonly tilt = new PadTilt();
@@ -193,14 +207,27 @@ export class DualSenseHid {
   sendBtHaptics(seq: number, samples: Uint8Array): boolean {
     const device = this.device;
     if (!device || this.transport !== "bluetooth" || this.btHapticsLength === null || this.writing) return false;
+    const t = nowMs();
+    if (t - this.lastWriteMs < MIN_WRITE_GAP_MS) return false;
     const { reportId, data } = buildBtHapticsReport(seq, samples, this.btHapticsLength);
+    const gen = ++this.writeGen;
     this.writing = true;
-    device
-      .sendReport(reportId, data)
-      .catch(() => {
-        // Transient BT haptics drop: the 0x31 path owns device error reporting
-      })
+    this.lastWriteMs = t;
+    withTimeout(device.sendReport(reportId, data), WRITE_TIMEOUT_MS)
+      .then(
+        () => {
+          if (gen === this.writeGen && this.device === device) this.btHapticsFailures = 0;
+        },
+        (e: unknown) => {
+          if (gen !== this.writeGen || this.device !== device) return;
+          this.btHapticsFailures++;
+          if ((e instanceof TimeoutError || this.btHapticsFailures >= BT_HAPTICS_ERROR_THRESHOLD) && this.status.state === "connected") {
+            this.setStatus({ message: `Write failed: ${errorMessage(e)}` });
+          }
+        }
+      )
       .finally(() => {
+        if (gen !== this.writeGen) return;
         this.writing = false;
         if (this.dirty) this.flush();
       });
@@ -257,9 +284,17 @@ export class DualSenseHid {
     if (this.listening) return;
     this.listening = true;
     hid.addEventListener("connect", ({ device }) => {
-      if (!this.device && isDualSenseIds(device.vendorId, device.productId)) void this.open(device);
+      if (!this.device && !this.openingDevice && isDualSenseIds(device.vendorId, device.productId)) void this.open(device);
     });
     hid.addEventListener("disconnect", ({ device }) => {
+      if (device === this.openingDevice) {
+        this.openGen++;
+        this.openingDevice = null;
+        this.opening = null;
+        if (this.device === device) this.drop();
+        this.setStatus({ state: "idle", transport: null, btHapticsSupported: false, name: null, battery: null, message: "DualSense disconnected" });
+        return;
+      }
       if (device !== this.device) return;
       this.drop();
       this.setStatus({ state: "idle", transport: null, btHapticsSupported: false, name: null, battery: null, message: "DualSense disconnected" });
@@ -271,34 +306,63 @@ export class DualSenseHid {
   }
 
   private open(device: HidDeviceLike): Promise<void> {
-    if (this.opening) return this.opening;
-    this.opening = this.doOpen(device).finally(() => {
-      this.opening = null;
+    if (this.opening && this.openingDevice === device) return this.opening;
+    const gen = ++this.openGen;
+    this.openingDevice = device;
+    const p = this.doOpen(device, gen).finally(() => {
+      if (this.openGen === gen) {
+        this.opening = null;
+        this.openingDevice = null;
+      }
     });
-    return this.opening;
+    this.opening = p;
+    return p;
   }
 
-  private async doOpen(device: HidDeviceLike): Promise<void> {
+  private async doOpen(device: HidDeviceLike, gen: number): Promise<void> {
+    const aborted = () => gen !== this.openGen;
+    const closeIfOpened = async () => {
+      if (device.opened) await device.close().catch(() => {});
+    };
+    const prev = this.device;
+    if (prev && prev !== device) {
+      this.drop();
+      await prev.close().catch(() => {});
+      if (aborted()) return;
+    } else if (prev === device) {
+      this.drop();
+    } else {
+      this.resetTransientState();
+    }
     const name = device.productId === DUALSENSE_EDGE_PRODUCT_ID ? "DualSense Edge" : "DualSense";
     this.setStatus({ state: "connecting", name, message: null });
     try {
       if (!device.opened) await device.open();
     } catch (e) {
+      if (aborted()) return;
       this.setStatus({ state: "error", name, message: `Could not open the ${name}: ${errorMessage(e)}` });
+      return;
+    }
+    if (aborted()) {
+      await closeIfOpened();
       return;
     }
     const btLength = outputReportLength(device.collections, DS_BT_OUTPUT_REPORT_ID);
     const usbLength = outputReportLength(device.collections, DS_USB_OUTPUT_REPORT_ID);
-    this.transport = btLength !== null ? "bluetooth" : "usb";
-    this.reportLength = (btLength ?? usbLength) ?? undefined;
-    this.btHapticsLength = this.transport === "bluetooth" ? outputReportLength(device.collections, DS_BT_HAPTICS_REPORT_ID) : null;
+    const transport: DualSenseTransport = btLength !== null ? "bluetooth" : "usb";
+    const reportLength = (btLength ?? usbLength) ?? undefined;
+    const btHapticsLength = transport === "bluetooth" ? outputReportLength(device.collections, DS_BT_HAPTICS_REPORT_ID) : null;
     let featureVersion: number | null = null;
     try {
       featureVersion = parseFeatureVersion(await withTimeout(device.receiveFeatureReport(DS_FIRMWARE_FEATURE_REPORT_ID), FEATURE_READ_TIMEOUT_MS));
     } catch {
       // Unknown firmware: the revised rumble, which every pad updated since 2021 has
     }
-    this.vibrationV2 = usesVibrationV2(device.productId, featureVersion);
+    if (aborted()) {
+      await closeIfOpened();
+      return;
+    }
+    const vibrationV2 = usesVibrationV2(device.productId, featureVersion);
     // The gyro and accelerometer scales; over Bluetooth, reading this report also turns on the full input report
     let calibration: ImuCalibration | null = null;
     try {
@@ -306,6 +370,15 @@ export class DualSenseHid {
     } catch {
       // Nominal scales: within a few percent of a real pad's
     }
+    if (aborted()) {
+      await closeIfOpened();
+      return;
+    }
+    this.resetTransientState();
+    this.transport = transport;
+    this.reportLength = reportLength;
+    this.btHapticsLength = btHapticsLength;
+    this.vibrationV2 = vibrationV2;
     this.imuCalibration = calibration ?? NOMINAL_IMU_CALIBRATION;
     this.tilt.reset();
     this.clock.reset();
@@ -324,6 +397,21 @@ export class DualSenseHid {
     this.flush();
   }
 
+  private resetTransientState() {
+    this.writeGen++;
+    this.writing = false;
+    this.dirty = false;
+    this.lastWriteMs = -Infinity;
+    this.btHapticsFailures = 0;
+    this.test = null;
+    if (this.watchdog !== null) clearTimeout(this.watchdog);
+    this.watchdog = null;
+    if (this.testTimer !== null) clearTimeout(this.testTimer);
+    this.testTimer = null;
+    if (this.flushTimer !== null) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+  }
+
   private drop() {
     this.device?.removeEventListener?.("inputreport", this.onInput);
     this.device = null;
@@ -337,8 +425,7 @@ export class DualSenseHid {
     this.motionMs = -Infinity;
     if (this.keepaliveTimer !== null) clearInterval(this.keepaliveTimer);
     this.keepaliveTimer = null;
-    if (this.flushTimer !== null) clearTimeout(this.flushTimer);
-    this.flushTimer = null;
+    this.resetTransientState();
   }
 
   private readonly onInput = (e: HidInputReportEventLike) => {
@@ -520,6 +607,7 @@ export class DualSenseHid {
     if (!force && !hadBtHapticsInit && sameBytes(this.sentBlock, block) && t - this.lastWriteMs < KEEPALIVE_MS * 0.9) return;
     const { reportId, data } = buildOutputReport(block, this.transport, this.seq, this.reportLength);
     this.seq = (this.seq + 1) & 0x0f;
+    const gen = ++this.writeGen;
     this.writing = true;
     this.dirty = false;
     this.lastWriteMs = t;
@@ -529,9 +617,9 @@ export class DualSenseHid {
     const hadSetup = this.lightbarSetupPending;
     this.lightbarSetupPending = false;
     this.btHapticsInitPending = false;
-    device
-      .sendReport(reportId, data)
+    withTimeout(device.sendReport(reportId, data), WRITE_TIMEOUT_MS)
       .catch((e: unknown) => {
+        if (gen !== this.writeGen || this.device !== device) return;
         if (hadSetup) this.lightbarSetupPending = true;
         if (hadBtHapticsInit) this.btHapticsInitPending = true;
         this.sentRumble = rumbleBefore;
@@ -539,6 +627,7 @@ export class DualSenseHid {
         if (this.status.state === "connected") this.setStatus({ message: `Write failed: ${errorMessage(e)}` });
       })
       .finally(() => {
+        if (gen !== this.writeGen) return;
         this.writing = false;
         if (this.dirty) this.flush();
       });

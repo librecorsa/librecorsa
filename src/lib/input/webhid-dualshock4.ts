@@ -18,6 +18,7 @@ import {
   DS4_PRODUCT_IDS,
   DS4_SENSOR_TICKS_PER_S,
   DS4_USB_CALIBRATION_REPORT_ID,
+  DS4_USB_INPUT_REPORT_ID,
   isDualShock4Ids,
   parseDs4Calibration,
   parseDs4Controls,
@@ -34,6 +35,10 @@ export interface DualShock4Status {
 
 const FILTERS = DS4_PRODUCT_IDS.map((productId) => ({ vendorId: SONY_VENDOR_ID, productId }));
 const FEATURE_READ_TIMEOUT_MS = 600;
+/** How many times Bluetooth feature report 0x05 is tried during open before giving up */
+const BT_CALIBRATION_ATTEMPTS = 3;
+/** Minimum interval between runtime 0x05 retries if short Bluetooth 0x01 reports arrive later (ms) */
+const BT_SHORT_REPORT_RETRY_MS = 1000;
 /** Motion older than this no longer steers (ms) */
 const MOTION_FRESH_MS = 300;
 /** Bluetooth input older than this no longer stands in for the Gamepad API pad (ms) */
@@ -49,9 +54,15 @@ function browserHid(): HidApiLike | null {
 const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+class TimeoutError extends Error {
+  constructor() {
+    super("timed out");
+  }
+}
+
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error("timed out")), ms);
+    const t = setTimeout(() => reject(new TimeoutError()), ms);
     p.then(
       (v) => {
         clearTimeout(t);
@@ -81,6 +92,10 @@ export class DualShock4Hid {
   private padCache: { controls: Ds4Controls; pad: PadLike } | null = null;
   private listening = false;
   private opening: Promise<void> | null = null;
+  private openingDevice: HidDeviceLike | null = null;
+  private openGen = 0;
+  private lastBtRetryMs = -Infinity;
+  private btRetryInFlight = false;
 
   /** `hidApi` is the browser's WebHID by default; the verify suite hands it a fake */
   constructor(private readonly hidApi: () => HidApiLike | null = browserHid) {}
@@ -152,9 +167,17 @@ export class DualShock4Hid {
     if (this.listening) return;
     this.listening = true;
     hid.addEventListener("connect", ({ device }) => {
-      if (!this.device && isDualShock4Ids(device.vendorId, device.productId)) void this.open(device);
+      if (!this.device && !this.openingDevice && isDualShock4Ids(device.vendorId, device.productId)) void this.open(device);
     });
     hid.addEventListener("disconnect", ({ device }) => {
+      if (device === this.openingDevice) {
+        this.openGen++;
+        this.openingDevice = null;
+        this.opening = null;
+        if (this.device === device) this.drop();
+        this.setStatus({ state: "idle", transport: null, message: "DualShock 4 disconnected" });
+        return;
+      }
       if (device !== this.device) return;
       this.drop();
       this.setStatus({ state: "idle", transport: null, message: "DualShock 4 disconnected" });
@@ -162,37 +185,108 @@ export class DualShock4Hid {
   }
 
   private open(device: HidDeviceLike): Promise<void> {
-    if (this.opening) return this.opening;
-    this.opening = this.doOpen(device).finally(() => {
-      this.opening = null;
+    if (this.opening && this.openingDevice === device) return this.opening;
+    const gen = ++this.openGen;
+    this.openingDevice = device;
+    const p = this.doOpen(device, gen).finally(() => {
+      if (this.openGen === gen) {
+        this.opening = null;
+        this.openingDevice = null;
+      }
     });
-    return this.opening;
+    this.opening = p;
+    return p;
   }
 
-  private async doOpen(device: HidDeviceLike): Promise<void> {
+  private async doOpen(device: HidDeviceLike, gen: number): Promise<void> {
+    const aborted = () => gen !== this.openGen;
+    const closeIfOpened = async () => {
+      if (device.opened) await device.close().catch(() => {});
+    };
+    const prev = this.device;
+    if (prev && prev !== device) {
+      this.drop();
+      await prev.close().catch(() => {});
+      if (aborted()) return;
+    } else if (prev === device) {
+      this.drop();
+    }
     this.setStatus({ state: "connecting", message: null });
     try {
       if (!device.opened) await device.open();
     } catch (e) {
+      if (aborted()) return;
       this.setStatus({ state: "error", message: `Could not open the DualShock 4: ${errorMessage(e)}` });
+      return;
+    }
+    if (aborted()) {
+      await closeIfOpened();
       return;
     }
     // Only the Bluetooth descriptor lists output report 0x11; the wireless adapter is a USB pad
     const bluetooth = device.productId !== DS4_ADAPTER_PRODUCT_ID && outputReportLength(device.collections, DS4_BT_OUTPUT_REPORT_ID) !== null;
-    this.transport = bluetooth ? "bluetooth" : "usb";
+    const transport: DualSenseTransport = bluetooth ? "bluetooth" : "usb";
     // The calibration; over Bluetooth this read also turns on the full report. The other transport's report is
     // tried too, in case the descriptor misled
-    const ids = bluetooth ? [DS4_BT_CALIBRATION_REPORT_ID, DS4_USB_CALIBRATION_REPORT_ID] : [DS4_USB_CALIBRATION_REPORT_ID, DS4_BT_CALIBRATION_REPORT_ID];
     let calibration: ImuCalibration | null = null;
-    for (const id of ids) {
-      try {
-        calibration = parseDs4Calibration(id, await withTimeout(device.receiveFeatureReport(id), FEATURE_READ_TIMEOUT_MS));
-      } catch {
-        calibration = null;
+    if (bluetooth) {
+      let bt0x05Answered = false;
+      let bt0x05Timeouts = 0;
+      for (let attempt = 0; attempt < BT_CALIBRATION_ATTEMPTS; attempt++) {
+        try {
+          const view = await withTimeout(device.receiveFeatureReport(DS4_BT_CALIBRATION_REPORT_ID), FEATURE_READ_TIMEOUT_MS);
+          if (aborted()) {
+            await closeIfOpened();
+            return;
+          }
+          bt0x05Answered = true;
+          calibration = parseDs4Calibration(DS4_BT_CALIBRATION_REPORT_ID, view);
+          break;
+        } catch (e) {
+          if (aborted()) {
+            await closeIfOpened();
+            return;
+          }
+          if (e instanceof TimeoutError) bt0x05Timeouts++;
+          calibration = null;
+        }
       }
-      if (calibration) break;
+      if (!bt0x05Answered && bt0x05Timeouts === BT_CALIBRATION_ATTEMPTS) {
+        await closeIfOpened();
+        if (aborted()) return;
+        this.setStatus({ state: "error", transport: null, message: "DualShock 4 Bluetooth initialization timed out (feature report 0x05)" });
+        return;
+      }
+      if (!calibration) {
+        try {
+          calibration = parseDs4Calibration(
+            DS4_USB_CALIBRATION_REPORT_ID,
+            await withTimeout(device.receiveFeatureReport(DS4_USB_CALIBRATION_REPORT_ID), FEATURE_READ_TIMEOUT_MS)
+          );
+        } catch {
+          calibration = null;
+        }
+        if (aborted()) {
+          await closeIfOpened();
+          return;
+        }
+      }
+    } else {
+      for (const id of [DS4_USB_CALIBRATION_REPORT_ID, DS4_BT_CALIBRATION_REPORT_ID]) {
+        try {
+          calibration = parseDs4Calibration(id, await withTimeout(device.receiveFeatureReport(id), FEATURE_READ_TIMEOUT_MS));
+        } catch {
+          calibration = null;
+        }
+        if (aborted()) {
+          await closeIfOpened();
+          return;
+        }
+        if (calibration) break;
+      }
     }
     // Nominal scales when the pad has none (some licensed and clone pads): within a few percent of a real one's
+    this.transport = transport;
     this.calibration = calibration ?? NOMINAL_IMU_CALIBRATION;
     this.device = device;
     this.tilt.reset();
@@ -200,6 +294,8 @@ export class DualShock4Hid {
     this.motionMs = -Infinity;
     this.controls = null;
     this.padCache = null;
+    this.lastBtRetryMs = -Infinity;
+    this.btRetryInFlight = false;
     device.addEventListener?.("inputreport", this.onInput);
     this.setStatus({ state: "connected", transport: this.transport, message: null });
   }
@@ -210,9 +306,32 @@ export class DualShock4Hid {
     this.transport = null;
     this.controls = null;
     this.padCache = null;
+    this.lastBtRetryMs = -Infinity;
+    this.btRetryInFlight = false;
     this.tilt.reset();
     this.clock.reset();
     this.motionMs = -Infinity;
+  }
+
+  private retryBluetoothFeatureReport(t: number) {
+    const device = this.device;
+    if (!device || this.transport !== "bluetooth" || this.btRetryInFlight || t - this.lastBtRetryMs < BT_SHORT_REPORT_RETRY_MS) return;
+    this.btRetryInFlight = true;
+    this.lastBtRetryMs = t;
+    void withTimeout(device.receiveFeatureReport(DS4_BT_CALIBRATION_REPORT_ID), FEATURE_READ_TIMEOUT_MS)
+      .then(
+        (view) => {
+          if (this.device !== device) return;
+          const cal = parseDs4Calibration(DS4_BT_CALIBRATION_REPORT_ID, view);
+          if (cal) this.calibration = cal;
+        },
+        () => {
+          // Rate-limited retry will try again if short 0x01 reports keep arriving
+        }
+      )
+      .finally(() => {
+        if (this.device === device) this.btRetryInFlight = false;
+      });
   }
 
   private readonly onInput = (e: HidInputReportEventLike) => {
@@ -230,6 +349,8 @@ export class DualShock4Hid {
       if (controls) {
         this.controls = controls;
         this.controlsMs = t;
+      } else if (e.reportId === DS4_USB_INPUT_REPORT_ID) {
+        this.retryBluetoothFeatureReport(t);
       }
     }
   };
