@@ -1640,6 +1640,9 @@ export class SimVisualFxManager {
         if (!entry.spare) this.group.add(other.root);
         this.carPool.release(entry.rig.root);
         entry.pooled = false;
+        // Three walks invisible subtrees on every render. Keep the spare out of that walk;
+        // poseOpponent sets lcCulled from the current visibility before this rig is drawn again.
+        entry.rig.root.userData.lcCulled = true;
         entry.rig.root.visible = false;
         entry.spare = entry.rig;
         entry.rig = other;

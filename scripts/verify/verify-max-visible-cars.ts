@@ -269,6 +269,26 @@ const drawnOf = (cars: VisibleCarSlot[]) => cars.map((c, i) => (c.drawn ? i : -1
   step();
   check('a limit of 0 (All): every car drawn and updated', [...inside.opponentCars.values()].every((e) => e.vis.drawn && e.rig.root.visible && e.rig.root.userData.lcCulled === false));
   check('... and drawnOnly hands back the same list', fx.drawnOnly(peers, []) === peers);
+  // Online peers switch between solid and ghost at pit entry, on a stale link and on return.
+  const peer = peers[0];
+  peer.isAiPeer = false;
+  const solid = entries[0].rig.root;
+  const solidMatrix = solid.matrixWorld.clone();
+  peer.passThrough = true;
+  step();
+  const ghost = entries[0].rig.root;
+  solid.position.x += 10;
+  fx.group.updateMatrixWorld(true);
+  check('the spare solid rig skips even a forced scene walk', solid !== ghost && !solid.visible && solid.matrixWorld.equals(solidMatrix));
+  const ghostMatrix = ghost.matrixWorld.clone();
+  peer.position.x += 15;
+  peer.passThrough = false;
+  step();
+  ghost.position.x += 5;
+  fx.group.updateMatrixWorld(true);
+  check('the spare ghost skips the walk and the original solid rig resumes at the live pose',
+    entries[0].rig.root === solid && solid.visible && !ghost.visible && ghost.matrixWorld.equals(ghostMatrix)
+    && new THREE.Vector3().setFromMatrixPosition(solid.matrixWorld).distanceTo(peer.position) < 1e-6);
 }
 
 if (failed > 0) {
