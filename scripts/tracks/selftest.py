@@ -392,9 +392,115 @@ def test_recentre_wide_road():
     assert abs(w_ref[wide_sel].mean() - 24.0) < 0.6, w_ref[wide_sel].mean()
 
 
+def test_blender_load_settings_allowlist():
+    """build_blender_track.load_settings keeps documented user-facing settings and strips internal repository-only
+    keys such as physicsPatches, simplifyMaterials, and splitChunksM"""
+    import build_blender_track as bbt
+
+    with tempfile.TemporaryDirectory() as tmp:
+        settings_path = os.path.join(tmp, 'mod.json')
+        with open(settings_path, 'w', encoding='utf-8') as f:
+            json.dump({
+                'name': 'Test Mod Circuit',
+                'layout': 'GP',
+                'country': 'Testland',
+                'city': 'Testville',
+                'baseAltitudeM': 150,
+                'pitboxes': 22,
+                'description': 'A test circuit.',
+                'credit': {'author': 'Modder', 'license': 'CC BY 4.0'},
+                'defaultTimeOfDay': 'night',
+                'nightLighting': {'lampSpacingM': 40},
+                'gridBoxes': [[[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]]],
+                'pitBoxes': [[0, 0, 0]],
+                'fixedWidthM': 12.0,
+                'minWidthM': 8.0,
+                'wallCapM': 18.0,
+                'clip': 3000.0,
+                'lineMarginM': 0.5,
+                'colliderRowsPerSample': 5,
+                'physicsPatches': ['/etc/passwd', '../outside.json'],
+                'simplifyMaterials': [['.*', 0.5]],
+                'splitChunksM': 500,
+                'unknownKey': 'ignored',
+            }, f)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            cfg = bbt.load_settings('test_mod', settings_path)
+        assert cfg['name'] == 'Test Mod Circuit'
+        assert cfg['defaultTimeOfDay'] == 'night'
+        assert cfg['fixedWidthM'] == 12.0
+        assert cfg['minWidthM'] == 8.0
+        assert cfg['wallCapM'] == 18.0
+        assert cfg['clip'] == 3000.0
+        assert cfg['lineMarginM'] == 0.5
+        assert cfg['colliderRowsPerSample'] == 5
+        for forbidden in ('physicsPatches', 'simplifyMaterials', 'splitChunksM', 'unknownKey'):
+            assert forbidden not in cfg, f'{forbidden} must not be merged into cfg'
+        out = buf.getvalue()
+        for forbidden in ('physicsPatches', 'simplifyMaterials', 'splitChunksM', 'unknownKey'):
+            assert forbidden in out, f'ignored key {forbidden} should be logged: {out!r}'
+
+        p2p_path = os.path.join(tmp, 'p2p.json')
+        with open(p2p_path, 'w', encoding='utf-8') as f:
+            json.dump({'name': 'Hillclimb', 'pointToPoint': True}, f)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                bbt.load_settings('hillclimb', p2p_path)
+            raise AssertionError('pointToPoint should raise SystemExit')
+        except SystemExit:
+            pass
+
+
+def test_physics_patch_path_containment():
+    """port_ac_track.apply_physics_patch only opens relative paths canonically contained inside scripts/tracks/patches/
+    and raises ValueError without leaking host paths for absolute paths, .. traversals, symlinks outside, and bad types"""
+    import port_ac_track as pat
+
+    with tempfile.TemporaryDirectory() as tmp:
+        patches_dir = os.path.join(tmp, 'scripts', 'tracks', 'patches')
+        os.makedirs(patches_dir, exist_ok=True)
+        valid_patch = os.path.join(patches_dir, 'valid.json')
+        with open(valid_patch, 'w', encoding='utf-8') as f:
+            json.dump({'nodes': {}}, f)
+        outside_file = os.path.join(tmp, 'outside.json')
+        with open(outside_file, 'w', encoding='utf-8') as f:
+            json.dump({'nodes': {}}, f)
+        escape_link = os.path.join(patches_dir, 'escape.json')
+        os.symlink(outside_file, escape_link)
+
+        saved_root = pat.ROOT
+        pat.ROOT = tmp
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                pat.apply_physics_patch([], 'scripts/tracks/patches/valid.json')
+
+            bad_inputs = [
+                '/etc/passwd',
+                outside_file,
+                valid_patch,
+                '../outside.json',
+                'scripts/tracks/patches/../../../outside.json',
+                'scripts/tracks/patches/escape.json',
+                'scripts/tracks/patches',
+                '',
+                None,
+                123,
+                ['scripts/tracks/patches/valid.json'],
+            ]
+            for bad in bad_inputs:
+                try:
+                    pat.apply_physics_patch([], bad)
+                    raise AssertionError(f'expected ValueError for {bad!r}')
+                except ValueError as exc:
+                    assert tmp not in str(exc), f'error message leaked host path: {exc!r}'
+        finally:
+            pat.ROOT = saved_root
+
+
 TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, test_turn_names_over_the_start_line,
          test_carry_previous_lines, test_road_profile_height, test_subdivide_twisted_road, test_upsample_rows,
-         test_recentre_wide_road]
+         test_recentre_wide_road, test_blender_load_settings_allowlist, test_physics_patch_path_containment]
 
 if __name__ == '__main__':
     failed = 0

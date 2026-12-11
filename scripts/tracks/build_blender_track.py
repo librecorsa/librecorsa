@@ -59,6 +59,24 @@ SIDE_ROAD_SPAN_M = 250
 # No mod folder: the data/ parsers find nothing here and fall back to their defaults
 NO_DIR = os.path.join(os.devnull, 'none')
 DEFAULTS = {'layout': 'Circuit', 'country': '', 'city': '', 'baseAltitudeM': 0, 'pitboxes': 20, 'description': ''}
+# User-facing settings accepted from external Blender circuit JSON files; internal repository-only keys
+# (such as physicsPatches, simplifyMaterials, splitChunksM, remeasureEdgesAt) are intentionally excluded.
+ALLOWED_SETTINGS = frozenset({
+    # Metadata
+    'name', 'layout', 'country', 'city', 'baseAltitudeM', 'pitboxes', 'description', 'credit', 'type',
+    'defaultTimeOfDay', 'unlisted',
+    # Blender builder options
+    'nightLighting', 'gridBoxes', 'pitBoxes', 'fixedWidthM', 'sideRoadWidths', 'edgeLines', 'clip', 'lineMarginM',
+    # Safe geometry / physics / converter options read by port_ac_track.build_from_sources
+    'minWidthM', 'maxWidthM', 'maxWidthRatio', 'minHalfWidthM', 'laneMinWidthM',
+    'wallCapM', 'wallMinGapM', 'openWalls', 'openWallsAt', 'closeBranches', 'bankedWalls',
+    'sampleSpacingM', 'colliderRowsPerSample', 'crestMinRadiusM', 'profileSmoothSamples', 'roadTwistM',
+    'maxCrossfall', 'roadResidualM', 'modRoadSurface', 'modRoadSmooth', 'scanRunoff', 'scanKerbs',
+    'cornerKerbs', 'modelledKerbs', 'kerbMaxRiseM', 'kerbOuterRampM',
+    'pavedOffLap', 'pavingEdges', 'fillGround', 'validRunoff', 'offroadOverRoad',
+    'recentre', 'refineEdges', 'refinePasses', 'refineMedianSamples', 'refineSmoothSamples',
+    'refineShiftSmoothSamples', 'turns_override', 'turnSplitAtM',
+})
 
 
 def find_node(j, name):
@@ -274,7 +292,18 @@ def model_sources(cfg, path):
 def load_settings(tid, path):
     cfg = dict(DEFAULTS)
     if path and os.path.exists(path):
-        cfg.update(json.load(open(path, encoding='utf-8')))
+        with open(path, encoding='utf-8') as f:
+            raw = json.load(f)
+        if not isinstance(raw, dict):
+            raise SystemExit(f'{path}: settings file must contain a JSON object')
+        if raw.get('pointToPoint'):
+            raise SystemExit('pointToPoint: a model in Blender can only be a closed circuit for now')
+        ignored = sorted(k for k in raw if k not in ALLOWED_SETTINGS)
+        if ignored:
+            log(f"  ignoring unsupported settings keys: {', '.join(ignored)}")
+        for k, v in raw.items():
+            if k in ALLOWED_SETTINGS:
+                cfg[k] = v
     else:
         log(f'  no settings file at {path}: using defaults')
     cfg.setdefault('name', tid.replace('_', ' ').title())
@@ -284,8 +313,6 @@ def load_settings(tid, path):
               'licenseUrl': None}
     credit.update(cfg.get('credit') or {})
     cfg['credit'] = credit
-    if cfg.get('pointToPoint'):
-        raise SystemExit('pointToPoint: a model in Blender can only be a closed circuit for now')
     return cfg
 
 
