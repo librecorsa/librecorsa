@@ -69,6 +69,11 @@ const (
 	maxNestedArchive = 16 << 30
 	// maxRARDictionary bounds the memory a RAR file's decoder may ask for (RAR 7 allows far more than any mod needs)
 	maxRARDictionary = 1 << 30
+	// maxSolidRARSniffEntries, maxSolidRARSniffBytes and maxSolidRARSniffTotalBytes bound sequential reads when
+	// sniffing headers (e.g. Speed Dreams XMLs) inside solid RAR archives so large solid archives never stall scanning.
+	maxSolidRARSniffEntries    = 64
+	maxSolidRARSniffBytes      = 8 << 20
+	maxSolidRARSniffTotalBytes = 16 << 20
 )
 
 var (
@@ -108,6 +113,8 @@ type archive struct {
 	// rarFS and rarName open the RAR file again for a pass through it
 	rarFS   fs.FS
 	rarName string
+	// solidSniffBytes tracks cumulative decompressed bytes scanned during solid RAR header sniffing
+	solidSniffBytes int64
 }
 
 // openArchive opens name in root as the archive format says, and reads its directory
@@ -283,7 +290,8 @@ func portablePath(p string) bool {
 	return true
 }
 
-// readHead reads up to n bytes of a file entry (nil when it can't be read cheaply: a file of a solid RAR, a link)
+// readHead reads up to n bytes of a file entry (nil when it can't be read cheaply: a link, or a solid RAR entry past
+// the sequential sniff budget)
 func (a *archive) readHead(e archiveMember, n int64) []byte {
 	if e.dir || e.link || e.skipped || a.encrypted {
 		return nil
@@ -297,6 +305,9 @@ func (a *archive) readHead(e archiveMember, n int64) []byte {
 		rc, err = a.sz.File[e.index].Open()
 	case formatRAR:
 		rc, err = a.rar[e.index].Open()
+		if err != nil {
+			return a.readHeadSolidRAR(e, n)
+		}
 	}
 	if err != nil {
 		return nil
@@ -304,6 +315,54 @@ func (a *archive) readHead(e archiveMember, n int64) []byte {
 	defer rc.Close()
 	b, _ := io.ReadAll(io.LimitReader(rc, n))
 	return b
+}
+
+// readHeadSolidRAR performs a bounded sequential read to fetch up to n bytes of a file inside a solid RAR archive.
+func (a *archive) readHeadSolidRAR(e archiveMember, n int64) []byte {
+	if e.index < 0 || e.index >= len(a.rar) || e.index >= maxSolidRARSniffEntries {
+		return nil
+	}
+	var priorBytes int64
+	for i := 0; i < e.index; i++ {
+		f := a.rar[i]
+		if f.IsDir {
+			continue
+		}
+		if f.UnKnownSize || f.UnPackedSize < 0 {
+			return nil
+		}
+		priorBytes += f.UnPackedSize
+		if priorBytes > maxSolidRARSniffBytes || a.solidSniffBytes+priorBytes > maxSolidRARSniffTotalBytes {
+			return nil
+		}
+	}
+	rr, err := rardecode.OpenReader(a.rarName, rardecode.FileSystem(a.rarFS), rardecode.MaxDictionarySize(maxRARDictionary))
+	if err != nil {
+		return nil
+	}
+	defer rr.Close()
+	var scanned int64
+	for i := 0; i <= e.index; i++ {
+		hdr, err := rr.Next()
+		if err != nil {
+			return nil
+		}
+		if i == e.index {
+			b, _ := io.ReadAll(io.LimitReader(rr, n))
+			a.solidSniffBytes += scanned + int64(len(b))
+			return b
+		}
+		if !hdr.IsDir {
+			if hdr.UnKnownSize || hdr.UnPackedSize < 0 {
+				return nil
+			}
+			scanned += hdr.UnPackedSize
+			if scanned > maxSolidRARSniffBytes || a.solidSniffBytes+scanned > maxSolidRARSniffTotalBytes {
+				return nil
+			}
+		}
+	}
+	return nil
 }
 
 // unpackLimit is what the archive may unpack to in all
@@ -435,6 +494,7 @@ type unpackWriter struct {
 	progress func(written int64)
 	skip     func(what string)
 	buf      []byte
+	seen     map[string]string
 }
 
 func newUnpackWriter(limit int64, progress func(int64), skip func(string)) *unpackWriter {
@@ -444,12 +504,23 @@ func newUnpackWriter(limit int64, progress func(int64), skip func(string)) *unpa
 	if skip == nil {
 		skip = func(string) {}
 	}
-	return &unpackWriter{limit: limit, progress: progress, skip: skip, buf: make([]byte, 1<<20)}
+	return &unpackWriter{limit: limit, progress: progress, skip: skip, buf: make([]byte, 1<<20), seen: map[string]string{}}
 }
 
-// file writes r into dest at rel, a new file (an archive that names one file twice, or two names that are one on this
-// computer's file system, fails here rather than one replacing the other)
+// file writes r into dest at rel, using deterministic first-entry resolution when an archive contains duplicate or
+// case-colliding paths (leaving out subsequent duplicates with a warning rather than aborting).
 func (w *unpackWriter) file(ctx context.Context, dest *os.Root, rel string, r io.Reader) error {
+	lower := strings.ToLower(rel)
+	if w.seen != nil {
+		if prev, dup := w.seen[lower]; dup {
+			if prev == rel {
+				w.skip(fmt.Sprintf("a duplicate entry (%s)", rel))
+			} else {
+				w.skip(fmt.Sprintf("a duplicate entry (%s, same name as %s)", rel, prev))
+			}
+			return nil
+		}
+	}
 	w.files++
 	if w.files > maxImportEntries {
 		return fmt.Errorf("%w: more than %d files", errArchiveTooBig, maxImportEntries)
@@ -462,9 +533,16 @@ func (w *unpackWriter) file(ctx context.Context, dest *os.Root, rel string, r io
 	out, err := dest.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		if errors.Is(err, fs.ErrExist) {
-			return fmt.Errorf("%s is in it twice (or under two names this computer takes as one)", rel)
+			if w.seen != nil {
+				w.seen[lower] = rel
+			}
+			w.skip(fmt.Sprintf("a duplicate entry (%s)", rel))
+			return nil
 		}
 		return fmt.Errorf("%s: %w (%v)", rel, errUnpackWrite, err)
+	}
+	if w.seen != nil {
+		w.seen[lower] = rel
 	}
 	left := w.limit - w.written
 	src := &ctxReader{ctx: ctx, r: io.LimitReader(r, left+1)}

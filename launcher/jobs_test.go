@@ -116,3 +116,128 @@ func TestConvertedCreditIsText(t *testing.T) {
 		t.Errorf("a credit from no object: %+v %+v", p.Content[1].Credit, p.Content[2].Credit)
 	}
 }
+
+func TestStageItemACCarSiblingsAndArchiveJunk(t *testing.T) {
+	base := t.TempDir()
+	importDir := filepath.Join(base, "import")
+	writeFiles(t, importDir, map[string]string{
+		"pack/content/cars/base_car/data.acd":             "acd",
+		"pack/content/cars/base_car/base_car.kn5":         "kn5-base",
+		"pack/content/cars/base_car/sfx/base_car.bank":    "bank",
+		"pack/content/cars/base_car/ui/badge.png":         "badge",
+		"pack/content/cars/variant_lods/data/car.ini":     "[HEADER]",
+		"pack/content/cars/variant_lods/data/lods.ini":    "[LOD_0]\nFILE=../base_car/base_car.kn5\n",
+		"pack/content/cars/variant_parent/data.acd":       "acd",
+		"pack/content/cars/variant_parent/ui/ui_car.json": `{"parent":"base_car"}`,
+		"pack/content/cars/unrelated_car/data.acd":        "acd",
+		"pack/content/cars/unrelated_car/other.kn5":       "kn5-other",
+	})
+	js := newJobs(importDir, t.TempDir(), nil, newToolchain(t.TempDir(), "linux", "amd64"))
+
+	// 1. Folder staging: lods.ini variant co-stages base_car, not unrelated_car
+	j1 := &job{log: newRingLog(64)}
+	stagedLods, cleanup1, err := js.stageItem(context.Background(), j1, "pack", importItem{
+		Path: "content/cars/variant_lods",
+		Name: "variant_lods",
+		Kind: kindACCar,
+	})
+	if err != nil {
+		t.Fatalf("stage variant_lods from folder: %v", err)
+	}
+	stageRoot1 := filepath.Dir(stagedLods)
+	if b, err := os.ReadFile(filepath.Join(stageRoot1, "base_car", "base_car.kn5")); err != nil || string(b) != "kn5-base" {
+		t.Errorf("co-staged base_car.kn5 = %q (%v)", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(stageRoot1, "unrelated_car")); err == nil {
+		t.Error("unrelated_car was co-staged")
+	}
+	cleanup1()
+
+	// 2. Folder staging: ui_car.json parent variant co-stages base_car sound bank & badge
+	j2 := &job{log: newRingLog(64)}
+	stagedParent, cleanup2, err := js.stageItem(context.Background(), j2, "pack", importItem{
+		Path: "content/cars/variant_parent",
+		Name: "variant_parent",
+		Kind: kindACCar,
+	})
+	if err != nil {
+		t.Fatalf("stage variant_parent from folder: %v", err)
+	}
+	stageRoot2 := filepath.Dir(stagedParent)
+	if _, err := os.Stat(filepath.Join(stageRoot2, "base_car", "sfx", "base_car.bank")); err != nil {
+		t.Errorf("co-staged parent sound bank missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(stageRoot2, "base_car", "ui", "badge.png")); err != nil {
+		t.Errorf("co-staged parent badge missing: %v", err)
+	}
+	cleanup2()
+
+	// 3. Archive staging: co-stages sibling, excludes __MACOSX/.DS_Store/Thumbs.db, resolves duplicates with warnings
+	writeFile(t, importDir, "pack.zip", zipFiles(t,
+		zipFile{name: "content/cars/base_car/data.acd", content: "acd"},
+		zipFile{name: "content/cars/base_car/base_car.kn5", content: "kn5-zip"},
+		zipFile{name: "content/cars/base_car/.DS_Store", content: "junk"},
+		zipFile{name: "content/cars/variant_lods/data/car.ini", content: "[HEADER]-first"},
+		zipFile{name: "content/cars/variant_lods/data/car.ini", content: "[HEADER]-second"},
+		zipFile{name: "content/cars/variant_lods/data/lods.ini", content: "[LOD_0]\nFILE=../base_car/base_car.kn5\n"},
+		zipFile{name: "content/cars/variant_lods/Skin.dds", content: "upper"},
+		zipFile{name: "content/cars/variant_lods/skin.dds", content: "lower"},
+		zipFile{name: "content/cars/variant_lods/__MACOSX/._car.ini", content: "macjunk"},
+		zipFile{name: "content/cars/variant_lods/.DS_Store", content: "dsjunk"},
+		zipFile{name: "content/cars/variant_lods/Thumbs.db", content: "winjunk"},
+		zipFile{name: "content/cars/unrelated_car/data.acd", content: "acd"},
+		zipFile{name: "content/cars/unrelated_car/other.kn5", content: "kn5-other"},
+	))
+	j3 := &job{log: newRingLog(64)}
+	stagedZip, cleanup3, err := js.stageItem(context.Background(), j3, "pack.zip", importItem{
+		Path:      "content/cars/variant_lods",
+		Name:      "variant_lods",
+		Kind:      kindACCar,
+		InArchive: true,
+	})
+	if err != nil {
+		t.Fatalf("stage variant_lods from zip: %v", err)
+	}
+	defer cleanup3()
+	stageRoot3 := filepath.Dir(stagedZip)
+	if b, err := os.ReadFile(filepath.Join(stageRoot3, "base_car", "base_car.kn5")); err != nil || string(b) != "kn5-zip" {
+		t.Errorf("zip co-staged base_car.kn5 = %q (%v)", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(stageRoot3, "unrelated_car")); err == nil {
+		t.Error("unrelated_car was co-staged from zip")
+	}
+	for _, junk := range []string{
+		filepath.Join(stagedZip, "__MACOSX", "._car.ini"),
+		filepath.Join(stagedZip, ".DS_Store"),
+		filepath.Join(stagedZip, "Thumbs.db"),
+		filepath.Join(stageRoot3, "base_car", ".DS_Store"),
+	} {
+		if _, err := os.Stat(junk); err == nil {
+			t.Errorf("archive junk %s was written to disk", junk)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(stagedZip, "data", "car.ini")); string(b) != "[HEADER]-first" {
+		t.Errorf("car.ini = %q, want first entry", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(stagedZip, "Skin.dds")); string(b) != "upper" {
+		t.Errorf("Skin.dds = %q, want first entry", b)
+	}
+	if len(j3.status.Warnings) < 2 {
+		t.Errorf("warnings = %v, want duplicate and case-collision warnings", j3.status.Warnings)
+	}
+
+	// 4. Symlink inside referenced sibling is rejected
+	if err := os.Symlink(filepath.Join(importDir, "pack", "content", "cars", "unrelated_car", "other.kn5"), filepath.Join(importDir, "pack", "content", "cars", "base_car", "evil.kn5")); err == nil {
+		j4 := &job{log: newRingLog(64)}
+		if _, cleanup4, err := js.stageItem(context.Background(), j4, "pack", importItem{
+			Path: "content/cars/variant_lods",
+			Name: "variant_lods",
+			Kind: kindACCar,
+		}); !errors.Is(err, errLinkInImport) {
+			if cleanup4 != nil {
+				cleanup4()
+			}
+			t.Errorf("symlink in sibling: got %v, want errLinkInImport", err)
+		}
+	}
+}

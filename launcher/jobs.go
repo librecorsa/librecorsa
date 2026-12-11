@@ -748,7 +748,7 @@ func (js *jobs) stageItem(ctx context.Context, j *job, name string, it importIte
 	if !validImportName(folder) {
 		folder = "item"
 	}
-	st := &stager{ctx: ctx, dest: dest, folder: folder}
+	st := &stager{ctx: ctx, dest: dest, folder: folder, kind: it.Kind}
 	st.w = newUnpackWriter(maxUnpackBytes, func(n int64) {
 		js.update(j, func(s *jobStatus) { s.Done = n - st.base })
 	}, func(what string) {
@@ -817,6 +817,7 @@ type stager struct {
 	ctx    context.Context
 	dest   *os.Root
 	folder string
+	kind   string
 	w      *unpackWriter
 	// total starts a copy or an unpacking of n bytes, for the progress bar; base is what was written before it
 	total func(n int64)
@@ -895,7 +896,56 @@ func (st *stager) fromDir(sub *os.Root, segs []string) error {
 		from = "."
 	}
 	st.total(treeSize(sub, from))
-	return copyTreeInto(st.ctx, sub, from, st.dest, st.folder, st.w)
+	if err := copyTreeInto(st.ctx, sub, from, st.dest, st.folder, st.w); err != nil {
+		return err
+	}
+	if st.kind == kindACCar && len(segs) > 0 {
+		parentDir := strings.Join(segs[:len(segs)-1], "/")
+		if err := st.stageSiblingsFromDir(sub, parentDir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// stageSiblingsFromDir co-stages only the sibling car folders referenced by the staged AC car's lods.ini or
+// ui_car.json parent, staying inside sub's os.Root containment and counting all bytes/files against st.w.
+func (st *stager) stageSiblingsFromDir(sub *os.Root, parentDir string) error {
+	refs := acCarSiblingRefs(rootTree{st.dest}, st.folder)
+	if len(refs) == 0 {
+		return nil
+	}
+	entries := (rootTree{sub}).list(parentDir)
+	for _, ref := range refs {
+		if strings.EqualFold(ref, st.folder) {
+			continue
+		}
+		actual := ""
+		for _, e := range entries {
+			if strings.EqualFold(e.name, ref) && validImportName(e.name) {
+				actual = e.name
+				break
+			}
+		}
+		if actual == "" || strings.EqualFold(actual, st.folder) {
+			continue
+		}
+		sibPath := joinItemPath(parentDir, actual)
+		info, err := sub.Lstat(sibPath)
+		if err != nil {
+			continue
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%s %w", sibPath, errLinkInImport)
+		}
+		if !info.IsDir() {
+			continue
+		}
+		if err := copyTreeInto(st.ctx, sub, sibPath, st.dest, actual, st.w); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // dirTexts notes the text files of a folder on the way down
@@ -955,6 +1005,20 @@ func (st *stager) fromArchive(a *archive, segs []string) error {
 		return st.fromArchive(inner, segs[i+1:])
 	}
 	prefix := strings.Join(segs, "/")
+	if err := st.unpackArchiveFolder(a, prefix, st.folder, true); err != nil {
+		return err
+	}
+	if st.kind == kindACCar && len(segs) > 0 {
+		parentDir := strings.Join(segs[:len(segs)-1], "/")
+		if err := st.stageSiblingsFromArchive(a, tree, parentDir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// unpackArchiveFolder unpacks non-junk entries under prefix from a into destFolder inside st.dest.
+func (st *stager) unpackArchiveFolder(a *archive, prefix, destFolder string, updateTotal bool) error {
 	under := func(p string) (string, bool) {
 		if prefix == "" {
 			return p, true
@@ -962,23 +1026,54 @@ func (st *stager) fromArchive(a *archive, segs []string) error {
 		rest, ok := strings.CutPrefix(p, prefix+"/")
 		return rest, ok
 	}
-	var total int64
-	for _, e := range a.entries {
-		if _, ok := under(e.path); ok && !e.dir && e.size > 0 {
-			total += e.size
+	if updateTotal {
+		var total int64
+		for _, e := range a.entries {
+			if rest, ok := under(e.path); ok && !e.dir && !isArchiveJunk(rest) && e.size > 0 {
+				total += e.size
+			}
 		}
+		st.total(total)
 	}
-	st.total(total)
-	if err := st.dest.MkdirAll(st.folder, 0o700); err != nil {
+	if err := st.dest.MkdirAll(destFolder, 0o700); err != nil {
 		return err
 	}
 	return a.unpack(st.ctx, st.dest, func(e archiveMember) (string, bool) {
 		rest, ok := under(e.path)
-		if !ok {
+		if !ok || isArchiveJunk(rest) {
 			return "", false
 		}
-		return st.folder + "/" + rest, true
+		return destFolder + "/" + rest, true
 	}, st.w)
+}
+
+// stageSiblingsFromArchive co-stages only the sibling car folders referenced by the staged AC car's lods.ini or
+// ui_car.json parent from the same archive.
+func (st *stager) stageSiblingsFromArchive(a *archive, tree *archiveTree, parentDir string) error {
+	refs := acCarSiblingRefs(rootTree{st.dest}, st.folder)
+	if len(refs) == 0 {
+		return nil
+	}
+	entries := tree.list(parentDir)
+	for _, ref := range refs {
+		if strings.EqualFold(ref, st.folder) {
+			continue
+		}
+		actual := ""
+		for _, e := range entries {
+			if e.dir && strings.EqualFold(e.name, ref) && validImportName(e.name) {
+				actual = e.name
+				break
+			}
+		}
+		if actual == "" || strings.EqualFold(actual, st.folder) {
+			continue
+		}
+		if err := st.unpackArchiveFolder(a, joinItemPath(parentDir, actual), actual, false); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // treeSize adds up the sizes of the regular files under a folder of root (for the progress bar; nothing is opened)
