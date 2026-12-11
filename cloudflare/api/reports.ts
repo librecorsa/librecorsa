@@ -233,7 +233,7 @@ async function accusedIdentity(db: D1Database, row: ReportRaw): Promise<string |
   const owner = await db.prepare("SELECT key_hash FROM drivers WHERE name_key = ?").bind(nameKey).first<{ key_hash: string }>();
   if (!owner?.key_hash) return null;
   const accounts = await accountsOfKeys(db, [owner.key_hash]).catch(() => undefined);
-  const account = accounts?.get(owner.key_hash);
+  const account = accounts?.get(owner.key_hash)?.accountId;
   return account ? `account:${account}` : `key:${owner.key_hash}`;
 }
 

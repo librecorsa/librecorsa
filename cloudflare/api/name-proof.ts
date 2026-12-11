@@ -36,17 +36,17 @@ export async function accountOfKey(db: D1Database, keyHash: string): Promise<Key
 }
 
 /** The accounts of these driver keys (SHA-256), by key; undefined on a database without accounts */
-export async function accountsOfKeys(db: D1Database, keyHashes: readonly string[]): Promise<Map<string, string> | undefined> {
-  const out = new Map<string, string>();
+export async function accountsOfKeys(db: D1Database, keyHashes: readonly string[]): Promise<Map<string, KeyAccount> | undefined> {
+  const out = new Map<string, KeyAccount>();
   const unique = [...new Set(keyHashes)];
   try {
     for (let i = 0; i < unique.length; i += 50) {
       const chunk = unique.slice(i, i + 50);
       const rows = await db
-        .prepare(`SELECT key_hash, account_id FROM account_keys WHERE key_hash IN (${chunk.map(() => "?").join(",")})`)
+        .prepare(`SELECT key_hash, account_id, last_used_at FROM account_keys WHERE key_hash IN (${chunk.map(() => "?").join(",")})`)
         .bind(...chunk)
-        .all<{ key_hash: string; account_id: string }>();
-      for (const r of rows.results) out.set(r.key_hash, r.account_id);
+        .all<{ key_hash: string; account_id: string; last_used_at: number | null }>();
+      for (const r of rows.results) out.set(r.key_hash, { accountId: r.account_id, lastUsedAt: r.last_used_at });
     }
     return out;
   } catch (err) {

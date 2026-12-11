@@ -16,8 +16,8 @@
  */
 import type { OfficialResultRow } from "../../src/lib/net/wire";
 import { nameProblem } from "../../src/lib/net/name-filter";
-import { claimName, driverNameKey, EVENT_ID_RE, isBanned } from "./board";
-import { accountOfKey, accountsOfKeys, keyProvesName, type NameOwner } from "./name-proof";
+import { CLAIM_LAPSES_MS, deleteLaps, driverNameKey, EVENT_ID_RE } from "./board";
+import { accountsOfKeys, KEY_USE_REFRESH_MS, keyProvesName, missingAccountsSchema, type KeyAccount, type NameOwner } from "./name-proof";
 import { forgetSharedRow, sharedRows } from "./shared-answers";
 import type { D1Database, D1PreparedStatement, R2Bucket } from "./types";
 
@@ -46,25 +46,70 @@ export interface RaceEntrant {
 }
 
 /**
+ * Resolves the claim key of each entrant whose driver key owns the name it raced under, along with the account
+ * records (`KeyAccount`) of all entrants' keys so `claimRaceNames` can reuse them without extra D1 round-trips.
+ */
+async function provenNameKeysWithAccounts(
+  db: D1Database,
+  entrants: Record<string, RaceEntrant>,
+): Promise<{ proven: Map<string, string>; keyAccounts: Map<string, KeyAccount> | undefined }> {
+  const out = new Map<string, string>();
+  const claimed = Object.entries(entrants).filter((entry): entry is [string, RaceEntrant & { keyHash: string }] => entry[1].keyHash !== undefined);
+  if (claimed.length === 0) return { proven: out, keyAccounts: undefined };
+  const keys = [...new Set(claimed.map(([, e]) => driverNameKey(e.name)))];
+  const keyHashes = [...new Set(claimed.map(([, e]) => e.keyHash))];
+  let keyAccounts: Map<string, KeyAccount> | undefined;
+  let ownerRows: (NameOwner & { name_key: string })[];
+  if (keyHashes.length <= 50) {
+    try {
+      const [accRes, ownerRes] = await db.batch([
+        db
+          .prepare(`SELECT key_hash, account_id, last_used_at FROM account_keys WHERE key_hash IN (${keyHashes.map(() => "?").join(",")})`)
+          .bind(...keyHashes),
+        db
+          .prepare(`SELECT name_key, key_hash, account_id FROM drivers WHERE name_key IN (${keys.map(() => "?").join(",")})`)
+          .bind(...keys),
+      ]);
+      keyAccounts = new Map(
+        (accRes.results as { key_hash: string; account_id: string; last_used_at: number | null }[]).map((r) => [
+          r.key_hash,
+          { accountId: r.account_id, lastUsedAt: r.last_used_at },
+        ]),
+      );
+      ownerRows = ownerRes.results as unknown as (NameOwner & { name_key: string })[];
+    } catch (err) {
+      if (!missingAccountsSchema(err)) throw err;
+      keyAccounts = undefined;
+      ownerRows = (
+        await db
+          .prepare(`SELECT name_key, key_hash FROM drivers WHERE name_key IN (${keys.map(() => "?").join(",")})`)
+          .bind(...keys)
+          .all<NameOwner & { name_key: string }>()
+      ).results;
+    }
+  } else {
+    keyAccounts = await accountsOfKeys(db, keyHashes);
+    ownerRows = (
+      await db
+        .prepare(`SELECT name_key, key_hash${keyAccounts ? ", account_id" : ""} FROM drivers WHERE name_key IN (${keys.map(() => "?").join(",")})`)
+        .bind(...keys)
+        .all<NameOwner & { name_key: string }>()
+    ).results;
+  }
+  const ownerOf = new Map(ownerRows.map((r) => [r.name_key, r]));
+  for (const [peer, e] of claimed) {
+    const key = driverNameKey(e.name);
+    if (keyProvesName(ownerOf.get(key), e.keyHash, keyAccounts?.get(e.keyHash)?.accountId)) out.set(peer, key);
+  }
+  return { proven: out, keyAccounts };
+}
+
+/**
  * The claim key of each entrant whose driver key owns the name it raced under: the key that claimed it, or a key on
  * the name's player account (name-proof.ts)
  */
 export async function provenNameKeys(db: D1Database, entrants: Record<string, RaceEntrant>): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  const claimed = Object.entries(entrants).filter((entry): entry is [string, RaceEntrant & { keyHash: string }] => entry[1].keyHash !== undefined);
-  if (claimed.length === 0) return out;
-  const keys = [...new Set(claimed.map(([, e]) => driverNameKey(e.name)))];
-  const keyAccounts = await accountsOfKeys(db, claimed.map(([, e]) => e.keyHash));
-  const owners = await db
-    .prepare(`SELECT name_key, key_hash${keyAccounts ? ", account_id" : ""} FROM drivers WHERE name_key IN (${keys.map(() => "?").join(",")})`)
-    .bind(...keys)
-    .all<NameOwner & { name_key: string }>();
-  const ownerOf = new Map(owners.results.map((r) => [r.name_key, r]));
-  for (const [peer, e] of claimed) {
-    const key = driverNameKey(e.name);
-    if (keyProvesName(ownerOf.get(key), e.keyHash, keyAccounts?.get(e.keyHash))) out.set(peer, key);
-  }
-  return out;
+  return (await provenNameKeysWithAccounts(db, entrants)).proven;
 }
 
 /** The race server's stand-in name for a car without one of its own or with a refused one (race.ts): many people, so never claimed */
@@ -78,6 +123,8 @@ const STAND_IN_NAME_KEY = "driver";
  * a grid of idle cars from taking names. A name another car in the race proved (`held`) is in use, lapsed or not, so
  * nobody takes it here. Cars are taken in finishing order, so two cars under one free name resolve the same way every
  * time. A claim that fails leaves the car unproven; the result is stored all the same.
+ *
+ * Returns `UPDATE account_keys SET last_used_at` statements to fold into `storeRaceResult`'s final `db.batch`.
  */
 async function claimRaceNames(
   db: D1Database,
@@ -86,20 +133,124 @@ async function claimRaceNames(
   entrants: Record<string, RaceEntrant>,
   proven: Map<string, string>,
   held: ReadonlySet<string>,
+  keyAccounts: Map<string, KeyAccount> | undefined,
   nowMs: number,
-): Promise<void> {
+): Promise<D1PreparedStatement[]> {
+  interface Candidate {
+    peer: string;
+    nameKey: string;
+    keyHash: string;
+    account: KeyAccount | null | undefined;
+  }
+  const eligible: Candidate[] = [];
   for (const r of [...rows].sort((a, b) => a.position - b.position)) {
     const e = entrants[r.peer];
     if (r.dnf || r.dq || proven.has(r.peer) || !e?.keyHash) continue;
     const nameKey = driverNameKey(e.name);
     if (!nameKey || nameKey === STAND_IN_NAME_KEY || held.has(nameKey) || nameProblem(e.name)) continue;
+    const account = keyAccounts === undefined ? undefined : (keyAccounts.get(e.keyHash) ?? null);
+    eligible.push({ peer: r.peer, nameKey, keyHash: e.keyHash, account });
+  }
+  if (eligible.length === 0) return [];
+
+  try {
+    // 1. Check driver_bans for all candidate keys, names, and accounts in one query (graceful fallback without migration 0012)
+    const bannedKeys = new Set<string>();
+    const bannedNames = new Set<string>();
+    const bannedAccounts = new Set<string>();
     try {
-      const account = await accountOfKey(db, e.keyHash);
-      if (await isBanned(db, e.keyHash, [nameKey], account?.accountId)) continue;
-      if (await claimName({ db, ghosts }, nameKey, e.keyHash, account, nowMs)) proven.set(r.peer, nameKey);
-    } catch (err) {
-      console.error("race name claim", err);
+      const checkKeys = [...new Set(eligible.map((c) => c.keyHash))];
+      const checkNames = [...new Set(eligible.map((c) => c.nameKey))];
+      const checkAccounts = [...new Set(eligible.map((c) => c.account?.accountId).filter((id): id is string => Boolean(id)))];
+      const conds = [
+        `key_hash IN (${checkKeys.map(() => "?").join(",")})`,
+        `name_key IN (${checkNames.map(() => "?").join(",")})`,
+        ...(checkAccounts.length > 0 ? [`account_id IN (${checkAccounts.map(() => "?").join(",")})`] : []),
+      ];
+      const bans = await db
+        .prepare(`SELECT name_key, key_hash, account_id FROM driver_bans WHERE ${conds.join(" OR ")}`)
+        .bind(...checkKeys, ...checkNames, ...checkAccounts)
+        .all<{ name_key: string | null; key_hash: string | null; account_id: string | null }>();
+      for (const b of bans.results) {
+        if (b.key_hash) bannedKeys.add(b.key_hash);
+        if (b.name_key) bannedNames.add(b.name_key);
+        if (b.account_id) bannedAccounts.add(b.account_id);
+      }
+    } catch {
+      // No driver_bans table yet (pre-migration 0012): nobody is barred
     }
+
+    const allowed = eligible.filter(
+      (c) => !bannedKeys.has(c.keyHash) && !bannedNames.has(c.nameKey) && !(c.account?.accountId && bannedAccounts.has(c.account.accountId)),
+    );
+    if (allowed.length === 0) return [];
+
+    // Deduplicate candidate nameKeys in finishing order so the highest-finishing eligible car wins any free name
+    const seenNames = new Set<string>();
+    const candidates: Candidate[] = [];
+    for (const c of allowed) {
+      if (seenNames.has(c.nameKey)) continue;
+      seenNames.add(c.nameKey);
+      candidates.push(c);
+    }
+
+    // 2. Batch lapsed-claim delete, claim inserts, owner reads, and leftover lap reads into one D1 round-trip
+    const accounts = keyAccounts !== undefined;
+    const candidateNames = candidates.map((c) => c.nameKey);
+    const marks = candidateNames.map(() => "?").join(",");
+    const stmts: D1PreparedStatement[] = [
+      db
+        .prepare(`DELETE FROM drivers WHERE name_key IN (${marks}) AND last_seen < ?${accounts ? " AND account_id IS NULL" : ""}`)
+        .bind(...candidateNames, nowMs - CLAIM_LAPSES_MS),
+    ];
+    for (const c of candidates) {
+      stmts.push(
+        accounts
+          ? db
+              .prepare("INSERT INTO drivers (name_key, key_hash, claimed_at, last_seen, account_id) VALUES (?, ?, ?, ?, ?) ON CONFLICT (name_key) DO NOTHING")
+              .bind(c.nameKey, c.keyHash, nowMs, nowMs, c.account?.accountId ?? null)
+          : db
+              .prepare("INSERT INTO drivers (name_key, key_hash, claimed_at, last_seen) VALUES (?, ?, ?, ?) ON CONFLICT (name_key) DO NOTHING")
+              .bind(c.nameKey, c.keyHash, nowMs, nowMs),
+      );
+    }
+    stmts.push(
+      db.prepare(`SELECT name_key, key_hash${accounts ? ", account_id" : ""} FROM drivers WHERE name_key IN (${marks})`).bind(...candidateNames),
+      db.prepare(`SELECT id, name_key FROM laps WHERE name_key IN (${marks})`).bind(...candidateNames),
+    );
+    const results = await db.batch(stmts);
+    const ownerRows = results[1 + candidates.length].results as unknown as (NameOwner & { name_key: string })[];
+    const ownerOf = new Map(ownerRows.map((r) => [r.name_key, r]));
+    const newlyClaimedNames = new Set<string>();
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      if (results[1 + i].meta?.changes === 1 && keyProvesName(ownerOf.get(c.nameKey), c.keyHash, c.account?.accountId)) {
+        newlyClaimedNames.add(c.nameKey);
+      }
+    }
+
+    const accountKeyUpdates: D1PreparedStatement[] = [];
+    const refreshedKeys = new Set<string>();
+    for (const c of allowed) {
+      if (!keyProvesName(ownerOf.get(c.nameKey), c.keyHash, c.account?.accountId)) continue;
+      proven.set(c.peer, c.nameKey);
+      if (c.account && !refreshedKeys.has(c.keyHash) && (c.account.lastUsedAt === null || nowMs - c.account.lastUsedAt >= KEY_USE_REFRESH_MS)) {
+        refreshedKeys.add(c.keyHash);
+        accountKeyUpdates.push(db.prepare("UPDATE account_keys SET last_used_at = ? WHERE key_hash = ?").bind(nowMs, c.keyHash));
+        c.account.lastUsedAt = nowMs;
+      }
+    }
+
+    // 3. Delete any laps (and R2 ghosts) left behind under freshly claimed lapsed names
+    if (newlyClaimedNames.size > 0) {
+      const lapRows = results[2 + candidates.length].results as { id: string; name_key: string }[];
+      const lapsedLapIds = lapRows.filter((r) => newlyClaimedNames.has(r.name_key)).map((r) => r.id);
+      if (lapsedLapIds.length > 0) await deleteLaps({ db, ghosts }, lapsedLapIds);
+    }
+    return accountKeyUpdates;
+  } catch (err) {
+    console.error("race name claim", err);
+    return [];
   }
 }
 
@@ -115,9 +266,9 @@ export async function storeRaceResult(
   entrants: Record<string, RaceEntrant>,
   ghosts?: R2Bucket,
 ): Promise<void> {
-  const proven = await provenNameKeys(db, entrants);
+  const { proven, keyAccounts } = await provenNameKeysWithAccounts(db, entrants);
   const held = new Set(proven.values());
-  await claimRaceNames(db, ghosts, rows, entrants, proven, held, race.finishedMs);
+  const accountKeyUpdates = await claimRaceNames(db, ghosts, rows, entrants, proven, held, keyAccounts, race.finishedMs);
   const writes: D1PreparedStatement[] = [
     db
       .prepare("INSERT OR IGNORE INTO races (id, week, kind, track_id, vehicle, laps, finished_ms) VALUES (?, ?, ?, ?, ?, ?, ?)")
@@ -136,6 +287,7 @@ export async function storeRaceResult(
   for (const nameKey of held) {
     writes.push(db.prepare("UPDATE drivers SET last_seen = ? WHERE name_key = ? AND last_seen < ?").bind(race.finishedMs, nameKey, race.finishedMs));
   }
+  writes.push(...accountKeyUpdates);
   await db.batch(writes);
   // The week's results show the new race at once
   await forgetSharedRow(db, weekResultsKey(race.week));
@@ -225,7 +377,7 @@ async function safetyOfName(db: D1Database, nameKey: string): Promise<{ sr: numb
     if (!owner?.key_hash) return null;
     const account = owner.key_hash.startsWith("account:")
       ? owner.key_hash.slice("account:".length)
-      : (await accountsOfKeys(db, [owner.key_hash]).catch(() => undefined))?.get(owner.key_hash);
+      : (await accountsOfKeys(db, [owner.key_hash]).catch(() => undefined))?.get(owner.key_hash)?.accountId;
     const identity = account ? `account:${account}` : `key:${owner.key_hash}`;
     const r = await db.prepare("SELECT sr, races FROM safety_ratings WHERE identity = ?").bind(identity).first<{ sr: number; races: number }>();
     return r && r.races > 0 ? { sr: Math.round(r.sr * 10) / 10, races: r.races } : null;

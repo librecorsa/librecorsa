@@ -46,14 +46,14 @@ import { checkLap, TRACK_ID_RE, type CheckedLap } from "./lap-check";
 import { invalidateAutoWeeklyAwards, invalidateAutoWeeklyAwardsForDriver, moveDriverAwards } from "./awards";
 import { accountOfKey, KEY_USE_REFRESH_MS, keyProvesName, type KeyAccount, type NameOwner } from "./name-proof";
 import { forgetSharedRows } from "./shared-answers";
-import type { D1Database, D1Result, Env, R2Bucket } from "./types";
+import type { D1Database, D1PreparedStatement, D1Result, Env, R2Bucket } from "./types";
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024 + 4096;
 /** A session on a new circuit sets a personal best every few laps, and each one is uploaded */
 const MAX_POSTS_PER_HOUR = 30;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
-const CLAIM_LAPSES_MS = 183 * 24 * 3600 * 1000;
+export const CLAIM_LAPSES_MS = 183 * 24 * 3600 * 1000;
 const DRIVER_KEY_RE = /^[A-Za-z0-9_-]{32,128}$/;
 const LAP_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const EVENT_ID_RE = /^\d{4}-W\d{2}$/;
@@ -216,20 +216,20 @@ export function missingKeptOrder(err: unknown): boolean {
   return /no such table: board_(best|counts)(_realism)?/i.test(err instanceof Error ? err.message : String(err));
 }
 
-async function keptPlaceOf(
+function keptPlaceStatements(
   db: D1Database,
   board: [string, string, number, string],
   nameKey: string,
   lapTimeMs: number,
   realism?: SimRealism,
-): Promise<{ rank: number; total: number }> {
+): [D1PreparedStatement, D1PreparedStatement] {
   const bestTable = realism ? "board_best_realism" : "board_best";
   const countTable = realism ? "board_counts_realism" : "board_counts";
   const cond = realism
     ? "track_id = ? AND vehicle = ? AND physics = ? AND event = ? AND realism = ?"
     : "track_id = ? AND vehicle = ? AND physics = ? AND event = ?";
   const key = realism ? [...board, realism] : board;
-  const [ahead, counted] = await db.batch([
+  return [
     db
       .prepare(
         `SELECT COUNT(*) AS n FROM ${bestTable} WHERE ${cond} AND lap_time_ms < ` +
@@ -237,11 +237,23 @@ async function keptPlaceOf(
       )
       .bind(...key, ...key, nameKey, lapTimeMs),
     db.prepare(`SELECT drivers FROM ${countTable} WHERE ${cond}`).bind(...key),
-  ]);
-  return {
-    rank: 1 + ((ahead.results[0] as { n: number } | undefined)?.n ?? 0),
-    total: (counted.results[0] as { drivers: number } | undefined)?.drivers ?? 0,
-  };
+  ];
+}
+
+const keptPlaceFromResults = (ahead: D1Result, counted: D1Result): { rank: number; total: number } => ({
+  rank: 1 + ((ahead.results[0] as { n: number } | undefined)?.n ?? 0),
+  total: (counted.results[0] as { drivers: number } | undefined)?.drivers ?? 0,
+});
+
+async function keptPlaceOf(
+  db: D1Database,
+  board: [string, string, number, string],
+  nameKey: string,
+  lapTimeMs: number,
+  realism?: SimRealism,
+): Promise<{ rank: number; total: number }> {
+  const [ahead, counted] = await db.batch(keptPlaceStatements(db, board, nameKey, lapTimeMs, realism));
+  return keptPlaceFromResults(ahead, counted);
 }
 
 /**
@@ -278,66 +290,106 @@ export async function boardPlace(
 const placeOf = (deps: BoardDeps, rec: CheckedLap, event: string, nameKey: string, realism?: SimRealism) =>
   boardPlace(deps.db, [rec.trackId, rec.vehicle, rec.conditions.physicsVersion, event], nameKey, rec.lapTimeMs, realism);
 
+/** This driver's place on the open board (within their realism) and optional event board, in one D1 batch when kept order exists */
+async function placesOf(
+  deps: BoardDeps,
+  rec: CheckedLap,
+  event: string,
+  nameKey: string,
+): Promise<{ open: { rank: number; total: number }; event?: { rank: number; total: number } }> {
+  const openBoard: [string, string, number, string] = [rec.trackId, rec.vehicle, rec.conditions.physicsVersion, ""];
+  const eventBoard: [string, string, number, string] | null = event ? [rec.trackId, rec.vehicle, rec.conditions.physicsVersion, event] : null;
+  try {
+    const stmts = [
+      ...keptPlaceStatements(deps.db, openBoard, nameKey, rec.lapTimeMs, rec.conditions.realism),
+      ...(eventBoard ? keptPlaceStatements(deps.db, eventBoard, nameKey, rec.lapTimeMs) : []),
+    ];
+    const results = await deps.db.batch(stmts);
+    return {
+      open: keptPlaceFromResults(results[0], results[1]),
+      ...(eventBoard ? { event: keptPlaceFromResults(results[2], results[3]) } : {}),
+    };
+  } catch (err) {
+    if (!missingKeptOrder(err)) console.error("board place from the kept order", err instanceof Error ? err.message : "error");
+  }
+  const [open, ev] = await Promise.all([
+    placeOf(deps, rec, "", nameKey, rec.conditions.realism),
+    event ? placeOf(deps, rec, event, nameKey) : Promise.resolve(undefined),
+  ]);
+  return { open, ...(ev ? { event: ev } : {}) };
+}
+
 /** A driver's row of one class on one board (one at most: index laps_driver_class), after the circuit, car, revision and event */
 const LAP_CLASS_WHERE = "track_id = ? AND vehicle = ? AND physics = ? AND event = ? AND assists = ? AND realism = ? AND surface = ? AND name_key = ?";
 
 /**
- * Stores `rec` as this driver's lap of its class on one board, unless they already have one as fast there. Two uploads
- * of the same driver's at once (a queue of laps going up again while a new best is sent) both pass the first look; the
- * write itself keeps the faster, so neither fails on the class's one row and the slower never replaces the faster
+ * Stores `rec` as this driver's lap of its class on one or two boards (open, and optionally an event board): serializes
+ * the ghost once, writes the R2 ghost objects in parallel, and executes all `DELETE ... RETURNING id` and
+ * `INSERT ... WHERE NOT EXISTS ... RETURNING id` statements in one D1 batch. Returns which boards stored a lap and
+ * every stale or replaced ghost id to delete from R2.
  */
-async function storeLap(deps: BoardDeps, rec: CheckedLap, event: string, nameKey: string): Promise<boolean> {
+async function storeLaps(
+  deps: BoardDeps,
+  rec: CheckedLap,
+  targets: readonly { event: string; cls: readonly (string | number)[] }[],
+  nameKey: string,
+): Promise<{ stored: Map<string, boolean>; stale: string[] }> {
   const c = rec.conditions;
-  const cls = [rec.trackId, rec.vehicle, c.physicsVersion, event, c.assists, c.realism, c.surface, nameKey];
-  // Not faster than the lap there: no ghost to write
-  const prev = await deps.db.prepare(`SELECT lap_time_ms FROM laps WHERE ${LAP_CLASS_WHERE}`).bind(...cls).first<{ lap_time_ms: number }>();
-  if (prev && prev.lap_time_ms <= rec.lapTimeMs) return false;
+  const payload = JSON.stringify(rec);
+  const items = targets.map((t) => ({ ...t, id: crypto.randomUUID() }));
+  // The ghosts (and optional sanitized setup) before the rows that point at them, written concurrently
+  await Promise.all(items.map((item) => deps.ghosts.put(ghostKey(item.id), payload, { httpMetadata: { contentType: "application/json" } })));
 
-  const id = crypto.randomUUID();
-  // The ghost (and optional sanitized setup) before the row that points at it
-  await deps.ghosts.put(ghostKey(id), JSON.stringify(rec), { httpMetadata: { contentType: "application/json" } });
-  const baseValues = [
-    id,
-    rec.trackId,
-    rec.vehicle,
-    c.physicsVersion,
-    event,
-    c.assists,
-    c.realism,
-    c.surface,
-    c.compound,
-    c.input ?? null,
-    nameKey,
-    rec.driverName,
-    rec.driverCode,
-    rec.lapTimeMs,
-    rec.sectorTimesMs[0],
-    rec.sectorTimesMs[1],
-    rec.sectorTimesMs[2],
-    rec.recordedAt,
-    deps.now(),
-  ];
+  const nowMs = deps.now();
   const columns =
     "id, track_id, vehicle, physics, event, assists, realism, surface, compound, input, name_key, driver_name, driver_code, lap_time_ms, s1_ms, s2_ms, s3_ms, recorded_at, created_at";
   /**
-   * One transaction: the driver's slower lap of the class goes, then this one goes in only if no lap as fast is left
-   * (one sent at the same moment may have gone in since the look above). The ids of the lap it replaced, and whether it
-   * went in
+   * One transaction: the driver's slower lap of each class goes, then this one goes in only if no lap as fast is left
+   * (one sent at the same moment may have gone in since the pre-check read).
    */
-  const runInsert = async (withSetup: boolean, withDamage: boolean): Promise<{ replaced: string[]; stored: boolean }> => {
-    const values = [...baseValues, ...(withSetup ? [rec.setup ? 1 : 0] : []), ...(withDamage ? [damageColumn(c)] : [])];
-    const [gone, added] = await deps.db.batch([
-      deps.db.prepare(`DELETE FROM laps WHERE ${LAP_CLASS_WHERE} AND lap_time_ms > ? RETURNING id`).bind(...cls, rec.lapTimeMs),
-      deps.db
-        .prepare(
-          `INSERT INTO laps (${columns}${withSetup ? ", has_setup" : ""}${withDamage ? ", damage" : ""}) SELECT ${values.map(() => "?").join(", ")} ` +
-            `WHERE NOT EXISTS (SELECT 1 FROM laps WHERE ${LAP_CLASS_WHERE}) RETURNING id`,
-        )
-        .bind(...values, ...cls),
-    ]);
-    return { replaced: (gone.results as { id: string }[]).map((r) => r.id), stored: added.results.length > 0 };
+  const runInsert = async (withSetup: boolean, withDamage: boolean): Promise<{ replaced: string[]; stored: boolean }[]> => {
+    const stmts: D1PreparedStatement[] = [];
+    for (const item of items) {
+      const baseValues = [
+        item.id,
+        rec.trackId,
+        rec.vehicle,
+        c.physicsVersion,
+        item.event,
+        c.assists,
+        c.realism,
+        c.surface,
+        c.compound,
+        c.input ?? null,
+        nameKey,
+        rec.driverName,
+        rec.driverCode,
+        rec.lapTimeMs,
+        rec.sectorTimesMs[0],
+        rec.sectorTimesMs[1],
+        rec.sectorTimesMs[2],
+        rec.recordedAt,
+        nowMs,
+      ];
+      const values = [...baseValues, ...(withSetup ? [rec.setup ? 1 : 0] : []), ...(withDamage ? [damageColumn(c)] : [])];
+      stmts.push(
+        deps.db.prepare(`DELETE FROM laps WHERE ${LAP_CLASS_WHERE} AND lap_time_ms > ? RETURNING id`).bind(...item.cls, rec.lapTimeMs),
+        deps.db
+          .prepare(
+            `INSERT INTO laps (${columns}${withSetup ? ", has_setup" : ""}${withDamage ? ", damage" : ""}) SELECT ${values.map(() => "?").join(", ")} ` +
+              `WHERE NOT EXISTS (SELECT 1 FROM laps WHERE ${LAP_CLASS_WHERE}) RETURNING id`,
+          )
+          .bind(...values, ...item.cls),
+      );
+    }
+    const results = await deps.db.batch(stmts);
+    return items.map((_, i) => ({
+      replaced: (results[i * 2].results as { id: string }[]).map((r) => r.id),
+      stored: results[i * 2 + 1].results.length > 0,
+    }));
   };
-  let written: { replaced: string[]; stored: boolean };
+
+  let written: { replaced: string[]; stored: boolean }[];
   // Rolling-deploy compatibility: a schema without `has_setup` (pre-0009) or `damage` (pre-0022) takes the lap without them
   let withSetup = true;
   let withDamage = true;
@@ -351,10 +403,15 @@ async function storeLap(deps: BoardDeps, rec: CheckedLap, event: string, nameKey
       else throw err;
     }
   }
-  // The ghost of the lap that is no longer on the board: the one it replaced, or its own when a faster one beat it there
-  const stale = written.stored ? written.replaced : [id];
-  if (stale.length > 0) await deps.ghosts.delete(stale.map(ghostKey));
-  return written.stored;
+  const stored = new Map<string, boolean>();
+  const stale: string[] = [];
+  for (let i = 0; i < items.length; i++) {
+    stored.set(items[i].event, written[i].stored);
+    // The ghost of the lap that is no longer on the board: the one it replaced, or its own when a faster one beat it there
+    if (written[i].stored) stale.push(...written[i].replaced);
+    else stale.push(items[i].id);
+  }
+  return { stored, stale };
 }
 
 /** Counts one upload or rename from the request's address this hour (hashed); true once past the hourly limit */
@@ -382,6 +439,56 @@ export async function pruneLapPosts(db: D1Database, nowMs = Date.now()): Promise
  * without accounts, where everything runs as it did before them. Uploads and open race results (results.ts) claim
  * through here; the caller checks the name filter and driver_bans first.
  */
+async function claimNameResult(
+  deps: { db: D1Database; ghosts?: R2Bucket },
+  nameKey: string,
+  keyHash: string,
+  account: KeyAccount | null | undefined,
+  nowMs: number,
+): Promise<{ ok: boolean; fresh: boolean }> {
+  const accounts = account !== undefined;
+  const accountId = account?.accountId ?? null;
+  const refreshKeyUse = Boolean(account && (account.lastUsedAt === null || nowMs - account.lastUsedAt >= KEY_USE_REFRESH_MS));
+  const stmts: D1PreparedStatement[] = [
+    deps.db
+      .prepare(`DELETE FROM drivers WHERE name_key = ? AND last_seen < ?${accounts ? " AND account_id IS NULL" : ""}`)
+      .bind(nameKey, nowMs - CLAIM_LAPSES_MS),
+    accounts
+      ? deps.db
+          .prepare("INSERT INTO drivers (name_key, key_hash, claimed_at, last_seen, account_id) VALUES (?, ?, ?, ?, ?) ON CONFLICT (name_key) DO NOTHING")
+          .bind(nameKey, keyHash, nowMs, nowMs, accountId)
+      : deps.db
+          .prepare("INSERT INTO drivers (name_key, key_hash, claimed_at, last_seen) VALUES (?, ?, ?, ?) ON CONFLICT (name_key) DO NOTHING")
+          .bind(nameKey, keyHash, nowMs, nowMs),
+    // Refresh last_seen (and adopt onto the key's account) only when this key or its account holds the name
+    accountId
+      ? deps.db
+          .prepare("UPDATE drivers SET last_seen = ?, account_id = COALESCE(account_id, ?) WHERE name_key = ? AND (key_hash = ? OR account_id = ?)")
+          .bind(nowMs, accountId, nameKey, keyHash, accountId)
+      : deps.db.prepare("UPDATE drivers SET last_seen = ? WHERE name_key = ? AND key_hash = ?").bind(nowMs, nameKey, keyHash),
+    deps.db.prepare(`SELECT key_hash${accounts ? ", account_id" : ""} FROM drivers WHERE name_key = ?`).bind(nameKey),
+    deps.db.prepare("SELECT id FROM laps WHERE name_key = ?").bind(nameKey),
+  ];
+  // The account page shows when each of its keys last posted; written at most once an hour, only if the claim succeeded
+  if (refreshKeyUse && accountId) {
+    stmts.push(
+      deps.db
+        .prepare("UPDATE account_keys SET last_used_at = ? WHERE key_hash = ? AND EXISTS (SELECT 1 FROM drivers WHERE name_key = ? AND (key_hash = ? OR account_id = ?))")
+        .bind(nowMs, keyHash, nameKey, keyHash, accountId),
+    );
+  }
+  const results = await deps.db.batch(stmts);
+  const owner = results[3].results[0] as unknown as NameOwner | undefined;
+  if (!keyProvesName(owner, keyHash, accountId)) return { ok: false, fresh: false };
+  if (refreshKeyUse && account) account.lastUsedAt = nowMs;
+  const fresh = results[1].meta?.changes === 1;
+  if (fresh) {
+    const left = (results[4].results as { id: string }[]).map((r) => r.id);
+    if (left.length > 0) await deleteLaps(deps, left);
+  }
+  return { ok: true, fresh };
+}
+
 export async function claimName(
   deps: { db: D1Database; ghosts?: R2Bucket },
   nameKey: string,
@@ -389,41 +496,7 @@ export async function claimName(
   account: KeyAccount | null | undefined,
   nowMs: number,
 ): Promise<boolean> {
-  const accounts = account !== undefined;
-  const accountId = account?.accountId ?? null;
-  await deps.db
-    .prepare(`DELETE FROM drivers WHERE name_key = ? AND last_seen < ?${accounts ? " AND account_id IS NULL" : ""}`)
-    .bind(nameKey, nowMs - CLAIM_LAPSES_MS)
-    .run();
-  const claim = accounts
-    ? await deps.db
-        .prepare("INSERT INTO drivers (name_key, key_hash, claimed_at, last_seen, account_id) VALUES (?, ?, ?, ?, ?) ON CONFLICT (name_key) DO NOTHING")
-        .bind(nameKey, keyHash, nowMs, nowMs, accountId)
-        .run()
-    : await deps.db
-        .prepare("INSERT INTO drivers (name_key, key_hash, claimed_at, last_seen) VALUES (?, ?, ?, ?) ON CONFLICT (name_key) DO NOTHING")
-        .bind(nameKey, keyHash, nowMs, nowMs)
-        .run();
-  const owner = await deps.db
-    .prepare(`SELECT key_hash${accounts ? ", account_id" : ""} FROM drivers WHERE name_key = ?`)
-    .bind(nameKey)
-    .first<NameOwner>();
-  if (!keyProvesName(owner, keyHash, accountId)) return false;
-  if (claim.meta.changes === 1) {
-    const left = await deps.db.prepare("SELECT id FROM laps WHERE name_key = ?").bind(nameKey).all<{ id: string }>();
-    await deleteLaps(deps, left.results.map((r) => r.id));
-  } else if (accountId) {
-    // A name its own key still holds outside the account (claimed before the key joined) joins it now
-    await deps.db.prepare("UPDATE drivers SET last_seen = ?, account_id = COALESCE(account_id, ?) WHERE name_key = ?").bind(nowMs, accountId, nameKey).run();
-  } else {
-    await deps.db.prepare("UPDATE drivers SET last_seen = ? WHERE name_key = ?").bind(nowMs, nameKey).run();
-  }
-  // The account page shows when each of its keys last posted; written at most once an hour
-  if (account && (account.lastUsedAt === null || nowMs - account.lastUsedAt >= KEY_USE_REFRESH_MS)) {
-    await deps.db.prepare("UPDATE account_keys SET last_used_at = ? WHERE key_hash = ?").bind(nowMs, keyHash).run();
-    account.lastUsedAt = nowMs;
-  }
-  return true;
+  return (await claimNameResult(deps, nameKey, keyHash, account, nowMs)).ok;
 }
 
 /** The answer to a barred driver's upload or rename (`isBanned`) */
@@ -501,27 +574,79 @@ async function takeLap(deps: BoardDeps, request: Request, seen: LapSeen): Promis
   }
   const keyHash = await sha256Hex(body.driverKey);
   const nameKey = driverNameKey(rec.driverName);
-  const account = await accountOfKey(deps.db, keyHash);
-  if (await isBanned(deps.db, keyHash, [nameKey], account?.accountId)) return fail(BANNED, 403);
-  if (!(await claimName(deps, nameKey, keyHash, account, nowMs))) return { status: 409, body: { ok: false, error: NAME_TAKEN, taken: true } };
+  const c = rec.conditions;
+  const openCls = [rec.trackId, rec.vehicle, c.physicsVersion, "", c.assists, c.realism, c.surface, nameKey];
+  const eventCls = event ? [rec.trackId, rec.vehicle, c.physicsVersion, event, c.assists, c.realism, c.surface, nameKey] : null;
 
-  // A challenge lap also counts on the open board
-  const onOpen = await storeLap(deps, rec, "", nameKey);
-  const onEvent = event ? await storeLap(deps, rec, event, nameKey) : false;
-  if (!onOpen && !onEvent) {
+  // Read account, ban status, and existing class best lap(s) in one D1 batch; fall back cleanly on pre-0011/0012 schemas
+  let account: KeyAccount | null | undefined;
+  let banned = false;
+  let prevOpen: { lap_time_ms: number } | null = null;
+  let prevEvent: { lap_time_ms: number } | null = null;
+  try {
+    const preStmts: D1PreparedStatement[] = [
+      deps.db.prepare("SELECT account_id, last_used_at FROM account_keys WHERE key_hash = ?").bind(keyHash),
+      deps.db
+        .prepare(
+          "SELECT 1 AS hit FROM driver_bans WHERE key_hash = ? OR name_key = ? OR account_id = (SELECT account_id FROM account_keys WHERE key_hash = ?) LIMIT 1",
+        )
+        .bind(keyHash, nameKey, keyHash),
+      deps.db.prepare(`SELECT lap_time_ms FROM laps WHERE ${LAP_CLASS_WHERE}`).bind(...openCls),
+    ];
+    if (eventCls) preStmts.push(deps.db.prepare(`SELECT lap_time_ms FROM laps WHERE ${LAP_CLASS_WHERE}`).bind(...eventCls));
+    const pre = await deps.db.batch(preStmts);
+    const accRow = pre[0].results[0] as { account_id: string; last_used_at: number | null } | undefined;
+    account = accRow ? { accountId: accRow.account_id, lastUsedAt: accRow.last_used_at } : null;
+    banned = pre[1].results.length > 0;
+    prevOpen = (pre[2].results[0] as { lap_time_ms: number } | undefined) ?? null;
+    prevEvent = eventCls ? ((pre[3].results[0] as { lap_time_ms: number } | undefined) ?? null) : null;
+  } catch {
+    account = await accountOfKey(deps.db, keyHash);
+    banned = await isBanned(deps.db, keyHash, [nameKey], account?.accountId);
+    const prevStmts = [deps.db.prepare(`SELECT lap_time_ms FROM laps WHERE ${LAP_CLASS_WHERE}`).bind(...openCls)];
+    if (eventCls) prevStmts.push(deps.db.prepare(`SELECT lap_time_ms FROM laps WHERE ${LAP_CLASS_WHERE}`).bind(...eventCls));
+    const prevRes = await deps.db.batch(prevStmts);
+    prevOpen = (prevRes[0].results[0] as { lap_time_ms: number } | undefined) ?? null;
+    prevEvent = eventCls ? ((prevRes[1].results[0] as { lap_time_ms: number } | undefined) ?? null) : null;
+  }
+  if (banned) return fail(BANNED, 403);
+  const claimed = await claimNameResult(deps, nameKey, keyHash, account, nowMs);
+  if (!claimed.ok) return { status: 409, body: { ok: false, error: NAME_TAKEN, taken: true } };
+  // A fresh claim cleared any laps left behind by a lapsed owner
+  if (claimed.fresh) {
+    prevOpen = null;
+    prevEvent = null;
+  }
+
+  // A challenge lap also counts on the open board; write only the board(s) where this lap beats the stored class best
+  const targets: { event: string; cls: readonly (string | number)[] }[] = [];
+  if (!(prevOpen && prevOpen.lap_time_ms <= rec.lapTimeMs)) targets.push({ event: "", cls: openCls });
+  if (eventCls && !(prevEvent && prevEvent.lap_time_ms <= rec.lapTimeMs)) targets.push({ event, cls: eventCls });
+  if (targets.length === 0) {
     if (eventError) return fail(eventError, 409);
     // The board has this driver's faster lap already: the game posts a new best by itself and keeps quiet about this
     return { status: 409, body: { ok: false, error: "Not faster than your best lap", notFaster: true } };
   }
 
-  // On open boards, rank the driver within their own realism leaderboard (full / standard / casual).
-  const place = await placeOf(deps, rec, "", nameKey, rec.conditions.realism);
-  const answer: Record<string, unknown> = { ok: true, rank: place.rank, total: place.total };
+  const { stored, stale } = await storeLaps(deps, rec, targets, nameKey);
+  const onOpen = stored.get("") === true;
+  const onEvent = event ? stored.get(event) === true : false;
+  if (!onOpen && !onEvent) {
+    if (stale.length > 0) await deps.ghosts.delete(stale.map(ghostKey));
+    if (eventError) return fail(eventError, 409);
+    return { status: 409, body: { ok: false, error: "Not faster than your best lap", notFaster: true } };
+  }
+
+  // Delete stale/replaced ghosts in parallel with fetching the driver's updated open (and optional event) board rank(s)
+  const [, places] = await Promise.all([
+    stale.length > 0 ? deps.ghosts.delete(stale.map(ghostKey)) : Promise.resolve(),
+    placesOf(deps, rec, event, nameKey),
+  ]);
+  const answer: Record<string, unknown> = { ok: true, rank: places.open.rank, total: places.open.total };
   if (eventError) answer.eventError = eventError;
-  if (event) {
-    const eventPlace = await placeOf(deps, rec, event, nameKey);
-    answer.eventRank = eventPlace.rank;
-    answer.eventTotal = eventPlace.total;
+  if (event && places.event) {
+    answer.eventRank = places.event.rank;
+    answer.eventTotal = places.event.total;
   }
   return { status: 200, body: answer };
 }

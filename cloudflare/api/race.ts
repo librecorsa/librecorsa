@@ -808,7 +808,7 @@ export class RaceServer {
     const db: D1Database | undefined = this.env.BOARD_DB;
     if (!db) return false;
     try {
-      const account = (await accountsOfKeys(db, [keyHash]).catch(() => undefined))?.get(keyHash);
+      const account = (await accountsOfKeys(db, [keyHash]).catch(() => undefined))?.get(keyHash)?.accountId;
       const row = account
         ? await db.prepare("SELECT 1 AS x FROM driver_bans WHERE key_hash = ? OR account_id = ? LIMIT 1").bind(keyHash, account).first()
         : await db.prepare("SELECT 1 AS x FROM driver_bans WHERE key_hash = ? LIMIT 1").bind(keyHash).first();
@@ -962,7 +962,7 @@ export class RaceServer {
   /** Who a driver key is for the safety rating: its player account, else the key itself */
   private async safetyIdentities(db: D1Database, keyHashes: string[]): Promise<Map<string, string>> {
     const accounts = await accountsOfKeys(db, keyHashes).catch(() => undefined);
-    return new Map(keyHashes.map((k) => [k, accounts?.get(k) ? `account:${accounts.get(k)}` : `key:${k}`]));
+    return new Map(keyHashes.map((k) => [k, accounts?.get(k)?.accountId ? `account:${accounts.get(k)!.accountId}` : `key:${k}`]));
   }
 
   /** A driver key's standing; undefined for a driver race control has not rated yet, or without the table */
