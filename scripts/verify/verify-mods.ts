@@ -462,8 +462,11 @@ function physicsChecks(): void {
   const liana = VEHICLE_MODELS.liana.simProfile!;
   if (liana.config.aero.wings.length === 0) {
     const r = modSimProfile(liana, { format: 1, profile: { config: { aero: { wings: [{ angleDeg: 3 }] } } } }, "x");
-    check("a list the base has empty can't be filled (nothing to check it against)", !r.ok && r.errors.some((e) => /empty in the base/.test(e)));
+    check("a partial wing can't fill an empty wings list (must be a complete WingData)", !r.ok && r.errors.some((e) => /must be a wing/.test(e)), r.ok ? "accepted" : r.errors.join("; "));
   }
+  const emptyListBase = { ...liana, config: { ...liana.config, gearbox: { ...liana.config.gearbox, ratios: [] } } };
+  const emptyListRes = modSimProfile(emptyListBase, { format: 1, profile: { config: { gearbox: { ratios: [3.5] } } } }, "x");
+  check("a list the base has empty can't be filled (nothing to check it against)", !emptyListRes.ok && emptyListRes.errors.some((e) => /empty in the base/.test(e)), emptyListRes.ok ? "accepted" : emptyListRes.errors.join("; "));
   const plan: [number, number][] = [[0, 2], [0.9, 1.8], [0.9, -2], [0, -2.2]];
   const planned = createVehicleSim("liana", getActiveTrackData(1200), null, plan) as unknown as { profile?: { bodyPlan?: unknown } };
   check("another body's outline reaches any vehicle model, not only the GT3", planned.profile?.bodyPlan === plan);
