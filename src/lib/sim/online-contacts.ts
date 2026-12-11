@@ -8,7 +8,13 @@
  * headless checks run it as both do (`verify-online-sim-worker.ts`).
  */
 import type { CollisionMode } from "@/lib/net/wire";
-import { resolvePlayerVsRemoteCar } from "./ai-opponents";
+import {
+  REMOTE_CONTACT_MAX_CATCH_UP_S,
+  REMOTE_CONTACT_TICK_S,
+  REMOTE_IMPULSE_HOLD_S,
+  resetRemoteCarContacts,
+  resolvePlayerVsRemoteCarTick,
+} from "./ai-opponents";
 import type { ContactGuard, GuardBody } from "./contact-guard";
 import { evaluatePeerContact } from "./mp-contact";
 import type { InterpolatedPeerState } from "./multiplayer-sync";
@@ -38,11 +44,34 @@ export interface OnlineContactFrame {
 
 const guardOther: GuardBody = { x: 0, z: 0, vx: 0, vz: 0 };
 
+interface OnlineContactClock {
+  accS: number;
+  peerHoldS: Map<string, number>;
+}
+
+const heldProxyTarget = new WeakMap<SimulatorCar, SimulatorCar>();
+const contactClocks = new WeakMap<SimulatorCar, OnlineContactClock>();
+
+function unwrapCar(car: SimulatorCar): SimulatorCar {
+  return heldProxyTarget.get(car) ?? car;
+}
+
+/** Clears the fixed-step contact accumulator and per-peer recoil holds for `car` (session reset, teleport, Flashback) */
+export function resetOnlineContacts(car: SimulatorCar): void {
+  const target = unwrapCar(car);
+  contactClocks.delete(target);
+  resetRemoteCarContacts(target);
+  if (target !== car) {
+    contactClocks.delete(car);
+    resetRemoteCarContacts(car);
+  }
+}
+
 /**
  * Judges the car against each other player's car in `peers` (a room's AI cars are the host's field's: passed over),
- * marks each one the car passes through (`passThrough`, drawn see-through), and resolves the car's half of each
- * contact by the rules, in order. `onHit`: each contact, with the closing speed against the car's velocity before any of
- * this frame's contacts (`carVelocity`). Returns the number of contacts
+ * marks each one the car passes through (`passThrough`, drawn see-through) every render frame, and resolves the car's
+ * half of each solid contact on a fixed 125 Hz (8 ms) contact clock with a per-peer recoil hold so impulses, separation,
+ * and `onHit` callbacks stay frame-rate invariant. Returns the number of impulse contacts fired this frame.
  */
 export function touchOtherPlayers(
   car: SimulatorCar,
@@ -52,7 +81,7 @@ export function touchOtherPlayers(
   onHit?: (peer: InterpolatedPeerState, closingMs: number) => void
 ): number {
   const { race, frame, guard } = f;
-  let hits = 0;
+  const solidPeers: InterpolatedPeerState[] = [];
   for (const p of peers) {
     if (p.isAiPeer) continue;
     const peerInPitlane = f.inPitlane(p.position.x, p.position.z, p.position.y);
@@ -91,10 +120,36 @@ export function touchOtherPlayers(
       race: raceSnap,
     });
     p.passThrough = verdict.passThrough;
-    if (!f.driving || !verdict.solid) continue;
-    if (!resolvePlayerVsRemoteCar(car, p, f.dtS)) continue;
-    hits++;
-    onHit?.(p, Math.hypot(carVelocity.x - p.linearVelocity.x, carVelocity.z - p.linearVelocity.z));
+    if (f.driving && verdict.solid) solidPeers.push(p);
+  }
+
+  const key = unwrapCar(car);
+  let clock = contactClocks.get(key);
+  if (!f.driving || !(f.dtS > 0)) {
+    if (clock) clock.accS = 0;
+    return 0;
+  }
+  if (!clock) {
+    clock = { accS: 0, peerHoldS: new Map() };
+    contactClocks.set(key, clock);
+  }
+  clock.accS = Math.min(clock.accS + f.dtS, REMOTE_CONTACT_MAX_CATCH_UP_S);
+  let hits = 0;
+  while (clock.accS + 1e-9 >= REMOTE_CONTACT_TICK_S) {
+    clock.accS = Math.max(0, clock.accS - REMOTE_CONTACT_TICK_S);
+    for (const [peerId, holdS] of clock.peerHoldS) {
+      const next = holdS - REMOTE_CONTACT_TICK_S;
+      if (next <= 1e-9) clock.peerHoldS.delete(peerId);
+      else clock.peerHoldS.set(peerId, next);
+    }
+    for (const p of solidPeers) {
+      const allowImpulse = !clock.peerHoldS.has(p.peerId);
+      const res = resolvePlayerVsRemoteCarTick(car, p, REMOTE_CONTACT_TICK_S, allowImpulse);
+      if (res !== "impulse") continue;
+      clock.peerHoldS.set(p.peerId, REMOTE_IMPULSE_HOLD_S);
+      hits++;
+      onHit?.(p, Math.hypot(carVelocity.x - p.linearVelocity.x, carVelocity.z - p.linearVelocity.z));
+    }
   }
   return hits;
 }
@@ -145,7 +200,7 @@ function holdingPushes(car: SimulatorCar, pushes: number[]): SimulatorCar {
   };
   type Method = (...args: unknown[]) => unknown;
   const bound = new Map<PropertyKey, { method: Method; bound: Method }>();
-  return new Proxy(car, {
+  const proxy = new Proxy(car, {
     get(target, key) {
       if (key === "applyRigidBodyCollision") return target.applyRigidBodyCollision ? hold : undefined;
       const value: unknown = Reflect.get(target, key);
@@ -162,4 +217,6 @@ function holdingPushes(car: SimulatorCar, pushes: number[]): SimulatorCar {
       return Reflect.set(target, key, value);
     },
   });
+  heldProxyTarget.set(proxy, car);
+  return proxy;
 }

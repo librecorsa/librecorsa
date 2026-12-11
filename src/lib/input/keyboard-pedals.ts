@@ -15,17 +15,38 @@ import { keyboardBrakeSlipMargin, keyboardThrottleSlipAllowance } from "@/lib/si
 export const KEY_THROTTLE_FALL_S = 0.1;
 export const KEY_BRAKE_FALL_S = 0.08;
 
+/** Fixed substep for keyboard pedal ramp and slip-limited scale integration (s, 250 Hz) */
+const PEDAL_STEP_S = 0.004;
+/** Maximum frame dt caught up in one call to prevent spiral-of-death after a tab switch or stall (s) */
+const PEDAL_MAX_CATCH_UP_S = 0.1;
+
 /**
  * One frame of a pedal worked by a key (or a touch or mouse button): towards `target` (0..1), a full travel taking
  * `riseS` on the way down and `fallS` on the way back up
  */
 export function rampKeyPedal(value: number, target: number, dtS: number, riseS: number, fallS: number): number {
-  const step = dtS / (target > value ? riseS : fallS);
-  return value + Math.max(-step, Math.min(step, target - value));
+  if (!(dtS > 0)) return value;
+  let rem = Math.min(dtS, PEDAL_MAX_CATCH_UP_S);
+  let v = value;
+  while (rem > 0) {
+    const h = rem > PEDAL_STEP_S ? PEDAL_STEP_S : rem;
+    rem -= h;
+    const step = h / (target > v ? riseS : fallS);
+    v += Math.max(-step, Math.min(step, target - v));
+    if (v === target) break;
+  }
+  return v;
 }
 
 /** How far ahead the slip is extrapolated from its rate of change (s) */
 const SLIP_LOOKAHEAD_S = 0.045;
+/**
+ * Fixed low-pass time constant for the slip derivative (s) and symmetric rate cap (1/s), evaluated on fixed 250 Hz
+ * substeps so 30–240 fps frames compute the slip rate over the same bounded window without single-frame Euler spikes.
+ */
+const SLIP_DERIV_TAU_S = 0.012;
+const SLIP_DERIV_ALPHA = 1 - Math.exp(-PEDAL_STEP_S / SLIP_DERIV_TAU_S);
+const SLIP_RATE_CAP = 8;
 /**
  * Asymmetric pedal scale rates (per s, per unit of slip from the target): cuts quickly when slip climbs past the
  * conservative threshold so lock-ups and spins are prevented smoothly, and recovers much more slowly so a held key
@@ -46,24 +67,47 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 class SlipLimitedPedal {
   scale = 1;
   private prevSlip = Number.NaN;
+  private accS = 0;
+  private filtRate = 0;
 
   update(held: boolean, pedal: number, slip: number, minScale: number, dt: number): number {
     if (!held) {
       this.prevSlip = Number.NaN;
+      this.accS = 0;
+      this.filtRate = 0;
       if (pedal <= 0) this.scale = 1;
       return this.scale;
     }
-    const rate = Number.isFinite(this.prevSlip) && dt > 0 ? (slip - this.prevSlip) / dt : 0;
+    if (!(dt > 0)) return this.scale;
+    const clampedDt = Math.min(dt, PEDAL_MAX_CATCH_UP_S);
+    this.accS = Math.min(this.accS + clampedDt, PEDAL_MAX_CATCH_UP_S);
+    const ticks = Math.floor((this.accS + 1e-9) / PEDAL_STEP_S);
+    if (ticks <= 0) {
+      if (!Number.isFinite(this.prevSlip)) this.prevSlip = slip;
+      return this.scale;
+    }
+    const startSlip = Number.isFinite(this.prevSlip) ? this.prevSlip : slip;
+    const rawRate = Number.isFinite(this.prevSlip) ? clamp((slip - this.prevSlip) / (ticks * PEDAL_STEP_S), -SLIP_RATE_CAP, SLIP_RATE_CAP) : 0;
+    for (let i = 1; i <= ticks; i++) {
+      this.accS = Math.max(0, this.accS - PEDAL_STEP_S);
+      const s = lerp(startSlip, slip, i / ticks);
+      this.filtRate += (rawRate - this.filtRate) * SLIP_DERIV_ALPHA;
+      const ahead = clamp(s + SLIP_LOOKAHEAD_S * this.filtRate, 0, 2);
+      if (ahead < 1) {
+        this.scale = clamp(this.scale + PEDAL_STEP_S * SCALE_RISE_RATE * (1 - ahead), minScale, 1);
+      } else {
+        this.scale = clamp(this.scale * Math.exp(-PEDAL_STEP_S * SCALE_DROP_RATE * (ahead - 1)), minScale, 1);
+      }
+    }
     this.prevSlip = slip;
-    const ahead = clamp(slip + SLIP_LOOKAHEAD_S * rate, 0, 2);
-    const delta = ahead < 1 ? SCALE_RISE_RATE * (1 - ahead) : SCALE_DROP_RATE * (1 - ahead);
-    this.scale = clamp(this.scale + dt * delta, minScale, 1);
     return this.scale;
   }
 
   reset(): void {
     this.scale = 1;
     this.prevSlip = Number.NaN;
+    this.accS = 0;
+    this.filtRate = 0;
   }
 }
 
