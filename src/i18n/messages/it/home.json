@@ -41,18 +41,14 @@
     "classYear": "{class}, {year}",
     "footer": "{venue}, {car}",
     "driveTile": {
-      "label": "Guida: {venue}, {layout}, con {car}",
       "title": "Guida",
       "detail": "{venue}, {layout}. {car}."
     },
     "circuitTile": {
-      "label": "Cambia circuito: {venue}, {layout}",
       "more": "Cambia circuito",
-      "map": "Mappa di {venue}, {layout}",
       "onLine": "sulla traiettoria ideale"
     },
     "carTile": {
-      "label": "Cambia auto: {car}",
       "more": "Cambia auto"
     },
     "includedWithPermission": "Incluso con il permesso di {author}",
@@ -66,12 +62,12 @@
     "careerTile": {
       "title": "Carriera",
       "hint": "Dalle corse club al Grand Prix",
-      "label": "Carriera: apri il gioco nella modalità carriera, dalle corse club al Grand Prix"
+      "description": "Apri il gioco nella modalità carriera, dalle corse club al Grand Prix"
     },
     "donateTile": {
       "title": "Dona",
       "hint": "Per tenere LibreCorsa gratuito e i server accesi",
-      "label": "Dona: sostieni LibreCorsa con il modulo di Buy Me a Coffee, che si apre sopra questa pagina"
+      "description": "Sostieni LibreCorsa con il modulo di Buy Me a Coffee, che si apre sopra questa pagina"
     },
     "whatsNew": {
       "intro": "Note di rilascio e ultimi aggiornamenti.",
@@ -197,18 +193,15 @@
     "emptyPastWeek": "Nessun tempo registrato per questa settimana."
   },
   "layoutPicker": {
-    "chosen": "Configurazione di {venue}: {layout} ({index} di {count})",
-    "closed": "{venue}: {count, plural, one {# configurazione} other {# configurazioni}}",
     "count": "{count, plural, one {# configurazione} other {# configurazioni}}",
-    "list": "Configurazioni di {venue}"
+    "list": "Configurazioni di {venue}",
+    "context": "per {venue}"
   },
   "liveryPicker": {
     "custom": "Vernice personalizzata",
-    "chosen": "Livrea {car}: {livery} ({index} di {count})",
-    "chosenCustom": "Livrea {car}: Vernice personalizzata ({count, plural, one {# preset} other {# preset}})",
-    "closed": "{car}: {count, plural, one {# livrea} other {# livree}}",
     "count": "{count, plural, one {# livrea} other {# livree}}",
-    "list": "Livree {car}"
+    "list": "Livree {car}",
+    "context": "per {car}"
   },
   "downloads": {
     "introApps": "Un’app desktop per Windows, macOS e Linux che funziona anche offline e accetta le mod, e un’app per Android. Online entrambe usano il gioco live, quindi gli aggiornamenti arrivano senza reinstallare.",

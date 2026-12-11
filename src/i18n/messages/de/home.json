@@ -41,18 +41,14 @@
     "classYear": "{class}, {year}",
     "footer": "{venue}, {car}",
     "driveTile": {
-      "label": "Fahren: {venue}, {layout}, im {car}",
       "title": "Fahren",
       "detail": "{venue}, {layout}. {car}."
     },
     "circuitTile": {
-      "label": "Strecke wechseln: {venue}, {layout}",
       "more": "Strecke wechseln",
-      "map": "Karte von {venue}, {layout}",
       "onLine": "auf der Ideallinie"
     },
     "carTile": {
-      "label": "Auto wechseln: {car}",
       "more": "Auto wechseln"
     },
     "includedWithPermission": "Mit Erlaubnis von {author} enthalten",
@@ -66,12 +62,12 @@
     "careerTile": {
       "title": "Karriere",
       "hint": "Vom Clubsport bis zum Grand Prix",
-      "label": "Karriere: öffnet das Spiel im Karrieremodus, vom Clubsport bis zum Grand Prix"
+      "description": "Öffnet das Spiel im Karrieremodus, vom Clubsport bis zum Grand Prix"
     },
     "donateTile": {
       "title": "Spenden",
       "hint": "Damit LibreCorsa kostenlos bleibt und die Server laufen",
-      "label": "Spenden: LibreCorsa über das Spendenformular von Buy Me a Coffee unterstützen, das sich über dieser Seite öffnet"
+      "description": "LibreCorsa über das Spendenformular von Buy Me a Coffee unterstützen, das sich über dieser Seite öffnet"
     },
     "whatsNew": {
       "intro": "Patch Notes und aktuelle Updates.",
@@ -197,18 +193,15 @@
     "emptyPastWeek": "Für diese Woche wurden keine Zeiten erfasst."
   },
   "layoutPicker": {
-    "chosen": "{venue} Streckenvariante: {layout} ({index} von {count})",
-    "closed": "{venue}: {count, plural, one {# Streckenvariante} other {# Streckenvarianten}}",
     "count": "{count, plural, one {# Streckenvariante} other {# Streckenvarianten}}",
-    "list": "Streckenvarianten von {venue}"
+    "list": "Streckenvarianten von {venue}",
+    "context": "für {venue}"
   },
   "liveryPicker": {
     "custom": "Eigene Lackierung",
-    "chosen": "{car} Lackierung: {livery} ({index} von {count})",
-    "chosenCustom": "{car} Lackierung: Eigene Lackierung ({count, plural, one {# Vorlage} other {# Vorlagen}})",
-    "closed": "{car}: {count, plural, one {# Lackierung} other {# Lackierungen}}",
     "count": "{count, plural, one {# Lackierung} other {# Lackierungen}}",
-    "list": "Lackierungen von {car}"
+    "list": "Lackierungen von {car}",
+    "context": "für {car}"
   },
   "downloads": {
     "introApps": "Eine Desktop-App für Windows, macOS und Linux, die auch offline läuft und Mods aufnimmt, und eine App für Android. Online spielen beide das Live-Spiel, Updates kommen also ohne Neuinstallation an.",

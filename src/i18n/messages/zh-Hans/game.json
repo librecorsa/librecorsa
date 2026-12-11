@@ -493,7 +493,6 @@
   "support": {
     "donatePayPal": "通过 PayPal 赞助",
     "supportOn": "在 {site} 支持作者",
-    "donateToVia": "通过 {site} 赞助 {maker}",
     "supportOnSite": "在 {site} 支持 {maker}",
     "donateTo": "赞助 {maker}",
     "supportMaker": "支持 {maker}",
@@ -504,7 +503,10 @@
       "copy": "复制",
       "copied": "已复制",
       "credit": "在制作人员名单中具名感谢我"
-    }
+    },
+    "forMaker": "（{maker}）",
+    "viaSite": "（通过 {site}）",
+    "onSite": "（在 {site}）"
   },
   "setupSheet": {
     "tcSlip": "TC 滑移",

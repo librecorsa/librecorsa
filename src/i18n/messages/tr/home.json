@@ -41,18 +41,14 @@
     "classYear": "{class}, {year}",
     "footer": "{venue}, {car}",
     "driveTile": {
-      "label": "Sür: {venue}, {layout}, araç: {car}",
       "title": "Sür",
       "detail": "{venue}, {layout}. {car}."
     },
     "circuitTile": {
-      "label": "Pist değiştir: {venue}, {layout}",
       "more": "Pist değiştir",
-      "map": "{venue}, {layout} haritası",
       "onLine": "yarış çizgisinde"
     },
     "carTile": {
-      "label": "Araç değiştir: {car}",
       "more": "Araç değiştir"
     },
     "includedWithPermission": "{author} izniyle eklendi",
@@ -66,12 +62,12 @@
     "careerTile": {
       "title": "Kariyer",
       "hint": "Kulüp yarışlarından Grand Prix’ye yüksel",
-      "label": "Kariyer: oyunu kariyer modunda açar, kulüp yarışlarından Grand Prix’ye"
+      "description": "Oyunu kariyer modunda açar, kulüp yarışlarından Grand Prix’ye"
     },
     "donateTile": {
       "title": "Bağış yap",
       "hint": "LibreCorsa ücretsiz kalsın, sunucular çalışsın",
-      "label": "Bağış yap: LibreCorsa’yı, bu sayfanın üzerinde açılan Buy Me a Coffee bağış formuyla destekle"
+      "description": "LibreCorsa’yı, bu sayfanın üzerinde açılan Buy Me a Coffee bağış formuyla destekle"
     },
     "whatsNew": {
       "intro": "Yama notları ve son güncellemeler.",
@@ -197,18 +193,15 @@
     "emptyPastWeek": "Bu hafta için kayıtlı süre yok."
   },
   "layoutPicker": {
-    "chosen": "{venue} düzeni: {layout} ({index} / {count})",
-    "closed": "{venue}: {count, plural, one {# düzen} other {# düzen}}",
     "count": "{count, plural, one {# düzen} other {# düzen}}",
-    "list": "{venue} düzenleri"
+    "list": "{venue} düzenleri",
+    "context": "({venue})"
   },
   "liveryPicker": {
     "custom": "Özel Boya",
-    "chosen": "{car} kaplaması: {livery} ({index} / {count})",
-    "chosenCustom": "{car} kaplaması: Özel Boya ({count, plural, one {# hazır kaplama} other {# hazır kaplama}})",
-    "closed": "{car}: {count, plural, one {# kaplama} other {# kaplama}}",
     "count": "{count, plural, one {# kaplama} other {# kaplama}}",
-    "list": "{car} kaplamaları"
+    "list": "{car} kaplamaları",
+    "context": "({car})"
   },
   "downloads": {
     "introApps": "Windows, macOS ve Linux için çevrimdışı da çalışan ve mod alan bir masaüstü uygulaması ile Android için bir uygulama. Çevrimiçiyken ikisi de canlı oyunu çalıştırır; güncellemeler yeniden kurmaya gerek kalmadan gelir.",

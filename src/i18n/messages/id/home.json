@@ -41,18 +41,14 @@
     "classYear": "{class}, {year}",
     "footer": "{venue}, {car}",
     "driveTile": {
-      "label": "Mengemudi: {venue}, {layout}, dengan {car}",
       "title": "Mengemudi",
       "detail": "{venue}, {layout}. {car}."
     },
     "circuitTile": {
-      "label": "Ganti sirkuit: {venue}, {layout}",
       "more": "Ganti sirkuit",
-      "map": "Peta {venue}, {layout}",
       "onLine": "di racing line"
     },
     "carTile": {
-      "label": "Ganti mobil: {car}",
       "more": "Ganti mobil"
     },
     "includedWithPermission": "Disertakan dengan izin dari {author}",
@@ -66,12 +62,12 @@
     "careerTile": {
       "title": "Karier",
       "hint": "Naik dari balap klub hingga Grand Prix",
-      "label": "Karier: buka game di mode karier, dari balap klub hingga Grand Prix"
+      "description": "Buka game di mode karier, dari balap klub hingga Grand Prix"
     },
     "donateTile": {
       "title": "Donasi",
       "hint": "Agar LibreCorsa tetap gratis dan servernya tetap jalan",
-      "label": "Donasi: dukung LibreCorsa lewat formulir tip Buy Me a Coffee, yang terbuka di atas halaman ini"
+      "description": "Dukung LibreCorsa lewat formulir tip Buy Me a Coffee, yang terbuka di atas halaman ini"
     },
     "whatsNew": {
       "intro": "Catatan patch dan pembaruan terbaru.",
@@ -197,18 +193,15 @@
     "emptyPastWeek": "Tidak ada waktu yang tercatat untuk minggu ini."
   },
   "layoutPicker": {
-    "chosen": "Tata letak {venue}: {layout} ({index} dari {count})",
-    "closed": "{venue}: {count, plural, other {# tata letak}}",
     "count": "{count, plural, other {# tata letak}}",
-    "list": "Tata letak {venue}"
+    "list": "Tata letak {venue}",
+    "context": "untuk {venue}"
   },
   "liveryPicker": {
     "custom": "Cat Kustom",
-    "chosen": "Livery {car}: {livery} ({index} dari {count})",
-    "chosenCustom": "Livery {car}: Cat Kustom ({count, plural, other {# preset}})",
-    "closed": "{car}: {count, plural, other {# livery}}",
     "count": "{count, plural, other {# livery}}",
-    "list": "Livery {car}"
+    "list": "Livery {car}",
+    "context": "untuk {car}"
   },
   "downloads": {
     "introApps": "Aplikasi desktop untuk Windows, macOS, dan Linux yang bisa dimainkan offline dan mendukung mod, serta aplikasi untuk Android. Saat daring, keduanya menjalankan game versi live sehingga pembaruan datang tanpa perlu memasang ulang.",

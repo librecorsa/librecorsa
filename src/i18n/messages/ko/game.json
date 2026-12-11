@@ -493,7 +493,6 @@
   "support": {
     "donatePayPal": "PayPal로 후원하기",
     "supportOn": "{site}에서 후원하기",
-    "donateToVia": "{site}로 {maker} 후원하기",
     "supportOnSite": "{site}에서 {maker} 후원하기",
     "donateTo": "{maker} 후원하기",
     "supportMaker": "{maker} 지원하기",
@@ -504,7 +503,10 @@
       "copy": "복사",
       "copied": "복사됨",
       "credit": "크레딧에 내 이름으로 감사 표시하기"
-    }
+    },
+    "forMaker": "({maker})",
+    "viaSite": "({site})",
+    "onSite": "({site})"
   },
   "setupSheet": {
     "tcSlip": "TC 슬립",

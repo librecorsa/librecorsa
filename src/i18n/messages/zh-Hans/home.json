@@ -41,18 +41,14 @@
     "classYear": "{class}，{year}",
     "footer": "{venue}，{car}",
     "driveTile": {
-      "label": "开始驾驶：{venue}（{layout}），驾驶 {car}",
       "title": "开始驾驶",
       "detail": "{venue}，{layout}。{car}。"
     },
     "circuitTile": {
-      "label": "更换赛道：{venue}，{layout}",
       "more": "更换赛道",
-      "map": "{venue}（{layout}）赛道地图",
       "onLine": "理想赛车线车速"
     },
     "carTile": {
-      "label": "更换车辆：{car}",
       "more": "更换车辆"
     },
     "includedWithPermission": "经 {author} 授权收录",
@@ -66,12 +62,12 @@
     "careerTile": {
       "title": "生涯模式",
       "hint": "从俱乐部赛一路挑战到大奖赛",
-      "label": "生涯模式：以生涯模式打开游戏，从俱乐部赛一路挑战到大奖赛"
+      "description": "以生涯模式打开游戏，从俱乐部赛一路挑战到大奖赛"
     },
     "donateTile": {
       "title": "赞助",
       "hint": "让 LibreCorsa 保持免费、服务器持续运作",
-      "label": "赞助：通过在本页上方打开的 Buy Me a Coffee 赞助表单支持 LibreCorsa"
+      "description": "通过在本页上方打开的 Buy Me a Coffee 赞助表单支持 LibreCorsa"
     },
     "whatsNew": {
       "intro": "更新日志与近期变动。",
@@ -197,18 +193,15 @@
     "emptyPastWeek": "该周没有圈速纪录。"
   },
   "layoutPicker": {
-    "chosen": "{venue} 赛道布局：{layout}（第 {index}／{count} 项）",
-    "closed": "{venue}：{count, plural, other {# 种布局}}",
     "count": "{count, plural, other {# 种布局}}",
-    "list": "{venue} 赛道布局列表"
+    "list": "{venue} 赛道布局列表",
+    "context": "（{venue}）"
   },
   "liveryPicker": {
     "custom": "自定义涂装",
-    "chosen": "{car} 涂装：{livery}（第 {index}／{count} 项）",
-    "chosenCustom": "{car} 涂装：自定义涂装（{count, plural, other {# 款默认}}）",
-    "closed": "{car}：{count, plural, other {# 款涂装}}",
     "count": "{count, plural, other {# 款涂装}}",
-    "list": "{car} 涂装列表"
+    "list": "{car} 涂装列表",
+    "context": "（{car}）"
   },
   "downloads": {
     "introApps": "提供适用于 Windows、macOS 与 Linux 的桌面应用程序（支持离线游玩与模组），以及 Android 应用程序。连接时两者皆直接执行线上最新版本，无需重新安装即可获得更新。",

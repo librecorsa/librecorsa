@@ -493,7 +493,6 @@
   "support": {
     "donatePayPal": "Donasi via PayPal",
     "supportOn": "Dukung di {site}",
-    "donateToVia": "Donasi ke {maker} via {site}",
     "supportOnSite": "Dukung {maker} di {site}",
     "donateTo": "Donasi ke {maker}",
     "supportMaker": "Dukung {maker}",
@@ -504,7 +503,10 @@
       "copy": "Salin",
       "copied": "Disalin",
       "credit": "Sebut namaku di daftar terima kasih pada kredit"
-    }
+    },
+    "forMaker": "untuk {maker}",
+    "viaSite": "via {site}",
+    "onSite": "di {site}"
   },
   "setupSheet": {
     "tcSlip": "TC slip",

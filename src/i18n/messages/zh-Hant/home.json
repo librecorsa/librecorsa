@@ -41,18 +41,14 @@
     "classYear": "{class}，{year}",
     "footer": "{venue}，{car}",
     "driveTile": {
-      "label": "開始駕駛：{venue}（{layout}），駕駛 {car}",
       "title": "開始駕駛",
       "detail": "{venue}，{layout}。{car}。"
     },
     "circuitTile": {
-      "label": "更換賽道：{venue}，{layout}",
       "more": "更換賽道",
-      "map": "{venue}（{layout}）賽道地圖",
       "onLine": "理想行車線車速"
     },
     "carTile": {
-      "label": "更換車輛：{car}",
       "more": "更換車輛"
     },
     "includedWithPermission": "經 {author} 授權收錄",
@@ -66,12 +62,12 @@
     "careerTile": {
       "title": "生涯模式",
       "hint": "從俱樂部賽一路挑戰到大獎賽",
-      "label": "生涯模式：以生涯模式開啟遊戲，從俱樂部賽一路挑戰到大獎賽"
+      "description": "以生涯模式開啟遊戲，從俱樂部賽一路挑戰到大獎賽"
     },
     "donateTile": {
       "title": "贊助",
       "hint": "讓 LibreCorsa 保持免費、伺服器持續運作",
-      "label": "贊助：透過在本頁上方開啟的 Buy Me a Coffee 贊助表單支持 LibreCorsa"
+      "description": "透過在本頁上方開啟的 Buy Me a Coffee 贊助表單支持 LibreCorsa"
     },
     "whatsNew": {
       "intro": "更新日誌與近期變動。",
@@ -197,18 +193,15 @@
     "emptyPastWeek": "該週沒有圈速紀錄。"
   },
   "layoutPicker": {
-    "chosen": "{venue} 賽道佈局：{layout}（第 {index}／{count} 項）",
-    "closed": "{venue}：{count, plural, other {# 種佈局}}",
     "count": "{count, plural, other {# 種佈局}}",
-    "list": "{venue} 賽道佈局列表"
+    "list": "{venue} 賽道佈局列表",
+    "context": "（{venue}）"
   },
   "liveryPicker": {
     "custom": "自訂塗裝",
-    "chosen": "{car} 塗裝：{livery}（第 {index}／{count} 項）",
-    "chosenCustom": "{car} 塗裝：自訂塗裝（{count, plural, other {# 款預設}}）",
-    "closed": "{car}：{count, plural, other {# 款塗裝}}",
     "count": "{count, plural, other {# 款塗裝}}",
-    "list": "{car} 塗裝列表"
+    "list": "{car} 塗裝列表",
+    "context": "（{car}）"
   },
   "downloads": {
     "introApps": "提供適用於 Windows、macOS 與 Linux 的桌面應用程式（支援離線遊玩與模組），以及 Android 應用程式。連線時兩者皆直接執行線上最新版本，無需重新安裝即可獲得更新。",

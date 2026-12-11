@@ -22,7 +22,7 @@ const READOUT_MS = 90;
  */
 export const LapMap: React.FC<{
   outline: LapOutline;
-  label: string;
+  label?: string;
   className?: string;
   speedRef?: React.RefObject<HTMLElement | null>;
 }> = ({ outline: o, label, className, speedRef }) => {
@@ -86,8 +86,7 @@ export const LapMap: React.FC<{
       viewBox={`${-PAD} ${-PAD} ${o.w + PAD * 2} ${o.h + PAD * 2}`}
       preserveAspectRatio="xMidYMid meet"
       className={className}
-      role="img"
-      aria-label={label}
+      {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
     >
       <path d={o.d} fill="none" stroke="var(--color-lc-titanium)" strokeWidth={36} strokeLinejoin="round" />
       <path ref={lineRef} d={o.d} fill="none" stroke="var(--color-lc-fog)" strokeWidth={6} strokeLinejoin="round" />

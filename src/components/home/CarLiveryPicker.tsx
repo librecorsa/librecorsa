@@ -7,6 +7,7 @@ import { focusOnHover, useFocusNav } from "@/components/menu/useFocusNav";
 import { Icon } from "@/components/ui/icons/Icon";
 import { CHOSEN_PILL, CURSOR_PILL, cx, HOVER_PILL, MOTION, PRESSED_PILL, uiZoomOf } from "@/components/ui/styles";
 import type { HomeLivery } from "./home-data";
+import { PickerTriggerContext } from "./home-ui";
 
 export interface CarLiveryPickerProps {
   carTitle: string;
@@ -192,13 +193,6 @@ export const CarLiveryPicker: React.FC<CarLiveryPickerProps> = ({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        aria-label={
-          chosen && hasCurrent
-            ? isCustom
-              ? tx("chosenCustom", { car: carTitle, count })
-              : tx("chosen", { car: carTitle, livery: current.name, index: String(currentIndex + 1), count: String(count) })
-            : tx("closed", { car: carTitle, count })
-        }
         // Spatial arrows/D-pad skip unselected cars' pills so browsing stays one press per card; Tab, click and tap always work
         data-nav-skip={chosen ? undefined : ""}
         onPointerEnter={focusOnHover}
@@ -246,6 +240,7 @@ export const CarLiveryPicker: React.FC<CarLiveryPickerProps> = ({
             <span className="min-w-0 truncate">{tx("count", { count })}</span>
           </>
         )}
+        <PickerTriggerContext context={tx("context", { car: carTitle })} />
         <Icon
           name="expand"
           size="xs"

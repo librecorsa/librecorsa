@@ -7,7 +7,7 @@ import { focusOnHover, useFocusNav } from "@/components/menu/useFocusNav";
 import { Icon } from "@/components/ui/icons/Icon";
 import { CHOSEN_PILL, CURSOR_PILL, cx, HOVER_PILL, MOTION, PRESSED_PILL, uiZoomOf } from "@/components/ui/styles";
 import type { HomeLayout } from "./home-data";
-import { OutlineThumb } from "./home-ui";
+import { OutlineThumb, PickerTriggerContext } from "./home-ui";
 
 export interface LayoutBestLap {
   text: string;
@@ -164,11 +164,6 @@ export const VenueLayoutPicker: React.FC<VenueLayoutPickerProps> = ({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        aria-label={
-          chosen
-            ? tx("chosen", { venue: venueName, layout: current.layout, index: String(currentIndex + 1), count: String(layouts.length) })
-            : tx("closed", { venue: venueName, count: layouts.length })
-        }
         // Spatial arrows/D-pad skip unselected venues' pills so browsing stays one press per card; Tab, click and tap always work
         data-nav-skip={chosen ? undefined : ""}
         onPointerEnter={focusOnHover}
@@ -207,6 +202,7 @@ export const VenueLayoutPicker: React.FC<VenueLayoutPickerProps> = ({
         ) : (
           <span className="min-w-0 truncate">{tx("count", { count: layouts.length })}</span>
         )}
+        <PickerTriggerContext context={tx("context", { venue: venueName })} />
         <Icon
           name="expand"
           size="xs"

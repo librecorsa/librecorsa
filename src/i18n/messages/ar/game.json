@@ -493,7 +493,6 @@
   "support": {
     "donatePayPal": "تبرّع عبر PayPal",
     "supportOn": "ادعم عبر {site}",
-    "donateToVia": "تبرّع لصالح {maker} عبر {site}",
     "supportOnSite": "ادعم {maker} عبر {site}",
     "donateTo": "تبرّع لصالح {maker}",
     "supportMaker": "ادعم {maker}",
@@ -504,7 +503,10 @@
       "copy": "نسخ",
       "copied": "تم النسخ",
       "credit": "اذكر اسمي في الشكر ضمن قائمة المساهمين"
-    }
+    },
+    "forMaker": "لصالح {maker}",
+    "viaSite": "عبر {site}",
+    "onSite": "عبر {site}"
   },
   "setupSheet": {
     "tcSlip": "انزلاق TC",

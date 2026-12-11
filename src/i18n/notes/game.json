@@ -263,8 +263,7 @@
   "steeringAssist.presetDetail": "What a steering assist preset does, lower case, one line. Each {…} is a value such as '50 %'; {grip} is a number; {cap}: '25°' or 'full lock'.",
   "support.donatePayPal": "Button to a modder's PayPal donation page. Keep PayPal.",
   "support.supportOn": "Button to a modder's support page. {site}: Patreon, Ko-fi, Streamlabs… (not translated).",
-  "support.donateToVia": "Screen-reader name of the donation button. {maker}: the modder's name. {site}: PayPal.",
-  "support.supportOnSite": "Screen-reader name of the support button. {maker}: the modder's name. {site}: Patreon, Ko-fi…",
+  "support.supportOnSite": "Modder support link in the post-drive support card. {maker}: the modder's name. {site}: PayPal, Patreon, Ko-fi…",
   "support.donateTo": "Donation button where several stand together. {maker}: the modder's name.",
   "support.supportMaker": "Support button where several stand together. {maker}: the modder's name.",
   "setupGroups.aerodynamics": "Garage setup page title (F1 cars): wings and aero settings.",
@@ -668,5 +667,8 @@
   "connection.passwordUnsupported": "Error when hosting or joining a private room with a password on a page this browser can't hash passwords on (an insecure http address).",
   "connection.passwordNeedsServer": "Error when hosting or joining a private room with a password while the room server (which checks passwords) can't be used.",
   "connection.roomPasswordNeeded": "Shown when joining a private room that has a password without giving one. {code}: the room code.",
-  "connection.roomPasswordWrong": "Shown when the password typed for a private room is wrong. {code}: the room code."
+  "connection.roomPasswordWrong": "Shown when the password typed for a private room is wrong. {code}: the room code.",
+  "support.forMaker": "Trailing screen-reader context appended after a modder support button's visible label when the maker is not named on the button. {maker}: the modder's name.",
+  "support.viaSite": "Trailing screen-reader context appended after a named PayPal donation button. {site}: PayPal (not translated).",
+  "support.onSite": "Trailing screen-reader context appended after a named modder support button. {site}: Patreon, Ko-fi, Streamlabs… (not translated)."
 }

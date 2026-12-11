@@ -41,18 +41,14 @@
     "classYear": "{class}, {year}",
     "footer": "{venue}, {car}",
     "driveTile": {
-      "label": "Drive: {venue}, {layout}, in the {car}",
       "title": "Drive",
       "detail": "{venue}, {layout}. {car}."
     },
     "circuitTile": {
-      "label": "Change circuit: {venue}, {layout}",
       "more": "Change circuit",
-      "map": "Map of {venue}, {layout}",
       "onLine": "on the racing line"
     },
     "carTile": {
-      "label": "Change car: {car}",
       "more": "Change car"
     },
     "includedWithPermission": "Included with the permission of {author}",
@@ -66,12 +62,12 @@
     "careerTile": {
       "title": "Career",
       "hint": "Climb from club racing to Grand Prix",
-      "label": "Career: start career mode and climb from club racing to Grand Prix"
+      "description": "Start career mode and climb from club racing to Grand Prix"
     },
     "donateTile": {
       "title": "Donate",
       "hint": "Keep LibreCorsa free and servers running",
-      "label": "Donate: support LibreCorsa via Buy Me a Coffee"
+      "description": "Support LibreCorsa via Buy Me a Coffee"
     },
     "whatsNew": {
       "intro": "Patch notes and recent updates.",
@@ -197,18 +193,15 @@
     "emptyPastWeek": "No times recorded for this week."
   },
   "layoutPicker": {
-    "chosen": "{venue} layout: {layout} ({index} of {count})",
-    "closed": "{venue}: {count, plural, one {# layout} other {# layouts}}",
     "count": "{count, plural, one {# layout} other {# layouts}}",
-    "list": "{venue} layouts"
+    "list": "{venue} layouts",
+    "context": "for {venue}"
   },
   "liveryPicker": {
     "custom": "Custom Paint",
-    "chosen": "{car} livery: {livery} ({index} of {count})",
-    "chosenCustom": "{car} livery: Custom Paint ({count, plural, one {# preset} other {# presets}})",
-    "closed": "{car}: {count, plural, one {# livery} other {# liveries}}",
     "count": "{count, plural, one {# livery} other {# liveries}}",
-    "list": "{car} liveries"
+    "list": "{car} liveries",
+    "context": "for {car}"
   },
   "downloads": {
     "introApps": "Download the desktop app (Windows, macOS, Linux) for offline play and mod support, or the Android app for fullscreen racing. When online, both run the live game so updates arrive automatically.",

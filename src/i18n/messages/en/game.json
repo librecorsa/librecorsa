@@ -494,7 +494,6 @@
   "support": {
     "donatePayPal": "Donate via PayPal",
     "supportOn": "Support on {site}",
-    "donateToVia": "Donate to {maker} via {site}",
     "supportOnSite": "Support {maker} on {site}",
     "donateTo": "Donate to {maker}",
     "supportMaker": "Support {maker}",
@@ -505,7 +504,10 @@
       "copy": "Copy",
       "copied": "Copied",
       "credit": "Thank me by name in the credits"
-    }
+    },
+    "forMaker": "for {maker}",
+    "viaSite": "via {site}",
+    "onSite": "on {site}"
   },
   "setupSheet": {
     "tcSlip": "TC slip",

@@ -82,3 +82,8 @@ export const CarQualityTag: React.FC<{ car: HomeCar; text: HomeQualityTexts; siz
   const { badge, description } = carQualityText(car, text);
   return <QualityBadge label={badge} tone={CAR_QUALITY_TONE[car.quality]} description={description} size={size} className={className} />;
 };
+
+/** Trailing screen-reader context for picker triggers so the accessible name starts verbatim with the visible pill text (WCAG G208) */
+export const PickerTriggerContext: React.FC<{ context: string }> = ({ context }) => (
+  <span className="sr-only">{` ${context}`}</span>
+);

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "use-intl/react";
 import { currentInputMode, useInputMode } from "@/components/menu/input-mode";
 import { focusables, focusOnHover, useBackHandler, useFocusNav } from "@/components/menu/useFocusNav";
@@ -150,6 +150,8 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
   const td = useTranslations("home.downloads");
   const tm = useTranslations("menu.title");
   const tc = useTranslations("common");
+  const careerDescId = useId();
+  const donateDescId = useId();
   const [tab, setTab] = useState<Tab>("home");
   const [layoutId, setLayoutId] = useState(data.defaultTrackId);
   const [carId, setCarId] = useState(data.defaultCarId);
@@ -450,7 +452,6 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                   onClick={() => rememberPicks(picks)}
                   onPointerEnter={focusOnHover}
                   data-nav-default
-                  aria-label={tx("driveTile.label", { venue: venue.name, layout: layout.layout, car: car.title })}
                   className={`${TILE} flex min-h-[300px] lg:col-span-7 lg:row-span-2`}
                 >
                   <VenueHero venueId={venue.id} hero={venue.hero} />
@@ -469,7 +470,6 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                   type="button"
                   onClick={() => go("circuits")}
                   onPointerEnter={focusOnHover}
-                  aria-label={tx("circuitTile.label", { venue: venue.name, layout: layout.layout })}
                   className={`${TILE} flex min-h-[230px] cursor-pointer p-6 lg:col-span-5`}
                 >
                   <span className="relative z-10 flex max-w-[52%] flex-col items-start gap-2">
@@ -489,19 +489,19 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                     </span>
                   </span>
                   {layout.outline ? (
-                    // The map hugs its drawing (its viewBox's shape), so the speed sits right under the lap it follows
-                    <span className="absolute inset-y-3 end-3 flex w-[50%] flex-col items-center justify-center gap-2">
+                    // The map hugs its drawing (its viewBox's shape), so the speed sits right under the lap it follows.
+                    // Hidden from assistive tech so the animated map and 90 ms speed readout don't pollute the button name.
+                    <span aria-hidden="true" className="absolute inset-y-3 end-3 flex w-[50%] flex-col items-center justify-center gap-2">
                       <LapMap
                         key={layout.id}
                         outline={layout.outline}
                         speedRef={speedRef}
-                        label={tx("circuitTile.map", { venue: venue.name, layout: layout.layout })}
                         className="block h-auto min-h-0 w-full shrink"
                       />
                       {/* The racing line's speed where the dot is (the dot laps at 4x, so not its speed on screen);
                           parked on the start line under reduced motion. Only the number changes: LapMap writes it */}
                       {layout.outline.kmh.length ? (
-                        <span className="flex shrink-0 flex-wrap items-baseline justify-center gap-x-1.5 text-center text-[12px] font-medium text-lc-slate">
+                        <span aria-hidden="true" className="flex shrink-0 flex-wrap items-baseline justify-center gap-x-1.5 text-center text-[12px] font-medium text-lc-slate">
                           <span className="flex items-baseline gap-1">
                             <span ref={speedRef} className="lc-data inline-block min-w-[3ch] text-end text-[20px] leading-none text-lc-chalk">
                               {Math.round(speedIn(layout.outline.kmh[0], units.speed))}
@@ -519,7 +519,6 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                   type="button"
                   onClick={() => go("cars")}
                   onPointerEnter={focusOnHover}
-                  aria-label={tx("carTile.label", { car: car.title })}
                   className={`${TILE} flex min-h-[230px] cursor-pointer flex-col gap-3 p-5 lg:col-span-3`}
                 >
                   <span className="flex min-h-0 flex-1 items-center justify-center">
@@ -595,7 +594,7 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                 <a
                   href={CAREER_HREF}
                   onPointerEnter={focusOnHover}
-                  aria-label={tx("careerTile.label")}
+                  aria-describedby={careerDescId}
                   className={cx(TILE, "flex shrink-0 flex-col justify-center gap-1.5 p-5 lg:gap-1 lg:py-4")}
                 >
                   <span className="flex items-center gap-2">
@@ -604,27 +603,35 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                   </span>
                   <span className="lc-hint text-[13px] leading-snug lg:[@media(max-height:60rem)]:hidden">{tx("careerTile.hint")}</span>
                 </a>
+                <span id={careerDescId} className="sr-only">
+                  {tx("careerTile.description")}
+                </span>
                 {storeBuild ? null : (
-                  <a
-                    href={data.supportUrl}
-                    onPointerEnter={focusOnHover}
-                    // A press opens Buy Me a Coffee's tip popup over the home page (src/lib/bmc.ts); a middle or
-                    // modified click still opens the support page, with the modders and the Supporter badge
-                    onClick={(e) => {
-                      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                      e.preventDefault();
-                      countSupportPress("home-tile", "once");
-                      openBmcPopup(tx("donateTile.hint"));
-                    }}
-                    aria-label={tx("donateTile.label")}
-                    className={cx(TILE, "flex shrink-0 flex-col justify-center gap-1.5 p-5 lg:gap-1 lg:py-4")}
-                  >
-                    <span className="flex items-center gap-2">
-                      <Icon name="support" className="shrink-0 text-lc-volt" />
-                      <span className={TILE_TITLE}>{tx("donateTile.title")}</span>
+                  <>
+                    <a
+                      href={data.supportUrl}
+                      onPointerEnter={focusOnHover}
+                      // A press opens Buy Me a Coffee's tip popup over the home page (src/lib/bmc.ts); a middle or
+                      // modified click still opens the support page, with the modders and the Supporter badge
+                      onClick={(e) => {
+                        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                        e.preventDefault();
+                        countSupportPress("home-tile", "once");
+                        openBmcPopup(tx("donateTile.hint"));
+                      }}
+                      aria-describedby={donateDescId}
+                      className={cx(TILE, "flex shrink-0 flex-col justify-center gap-1.5 p-5 lg:gap-1 lg:py-4")}
+                    >
+                      <span className="flex items-center gap-2">
+                        <Icon name="support" className="shrink-0 text-lc-volt" />
+                        <span className={TILE_TITLE}>{tx("donateTile.title")}</span>
+                      </span>
+                      <span className="lc-hint text-[13px] leading-snug lg:[@media(max-height:60rem)]:hidden">{tx("donateTile.hint")}</span>
+                    </a>
+                    <span id={donateDescId} className="sr-only">
+                      {tx("donateTile.description")}
                     </span>
-                    <span className="lc-hint text-[13px] leading-snug lg:[@media(max-height:60rem)]:hidden">{tx("donateTile.hint")}</span>
-                  </a>
+                  </>
                 )}
                 </div>
               </div>

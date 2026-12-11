@@ -41,18 +41,14 @@
     "classYear": "{class}, {year}",
     "footer": "{venue}, {car}",
     "driveTile": {
-      "label": "주행: {venue}, {layout}, {car} 탑승",
       "title": "주행",
       "detail": "{venue}, {layout}. {car}."
     },
     "circuitTile": {
-      "label": "서킷 변경: {venue}, {layout}",
       "more": "서킷 변경",
-      "map": "{venue}, {layout} 지도",
       "onLine": "레이싱 라인 기준"
     },
     "carTile": {
-      "label": "차량 변경: {car}",
       "more": "차량 변경"
     },
     "includedWithPermission": "{author}의 허가를 받아 수록",
@@ -66,12 +62,12 @@
     "careerTile": {
       "title": "커리어",
       "hint": "클럽 레이스에서 그랑프리까지",
-      "label": "커리어: 클럽 레이스에서 그랑프리까지, 게임을 커리어 모드로 엽니다"
+      "description": "클럽 레이스에서 그랑프리까지, 게임을 커리어 모드로 엽니다"
     },
     "donateTile": {
       "title": "후원하기",
       "hint": "LibreCorsa를 무료로 유지하고 서버를 계속 운영할 수 있도록",
-      "label": "후원하기: 이 페이지 위에 열리는 Buy Me a Coffee 후원 양식으로 LibreCorsa를 후원하세요"
+      "description": "이 페이지 위에 열리는 Buy Me a Coffee 후원 양식으로 LibreCorsa를 후원하세요"
     },
     "whatsNew": {
       "intro": "패치 노트 및 최근 업데이트입니다.",
@@ -197,18 +193,15 @@
     "emptyPastWeek": "이 주간에는 기록된 타임이 없습니다."
   },
   "layoutPicker": {
-    "chosen": "{venue} 레이아웃: {layout} ({count}개 중 {index}번째)",
-    "closed": "{venue}: {count, plural, other {레이아웃 #개}}",
     "count": "{count, plural, other {레이아웃 #개}}",
-    "list": "{venue} 레이아웃"
+    "list": "{venue} 레이아웃",
+    "context": "({venue})"
   },
   "liveryPicker": {
     "custom": "커스텀 도장",
-    "chosen": "{car} 리버리: {livery} ({count}개 중 {index}번째)",
-    "chosenCustom": "{car} 리버리: 커스텀 도장 ({count, plural, other {프리셋 #개}})",
-    "closed": "{car}: {count, plural, other {리버리 #개}}",
     "count": "{count, plural, other {리버리 #개}}",
-    "list": "{car} 리버리"
+    "list": "{car} 리버리",
+    "context": "({car})"
   },
   "downloads": {
     "introApps": "오프라인 플레이와 모드를 지원하는 Windows, macOS 및 Linux용 데스크톱 앱과 Android용 앱을 제공합니다. 온라인 상태에서는 두 앱 모두 실시간 게임을 실행하므로 다시 설치하지 않아도 업데이트가 적용됩니다.",

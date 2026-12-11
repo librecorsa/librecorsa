@@ -493,7 +493,6 @@
   "support": {
     "donatePayPal": "Ủng hộ qua PayPal",
     "supportOn": "Ủng hộ trên {site}",
-    "donateToVia": "Ủng hộ {maker} qua {site}",
     "supportOnSite": "Ủng hộ {maker} trên {site}",
     "donateTo": "Ủng hộ {maker}",
     "supportMaker": "Ủng hộ {maker}",
@@ -504,7 +503,10 @@
       "copy": "Sao chép",
       "copied": "Đã sao chép",
       "credit": "Cảm ơn tôi bằng tên trong phần ghi công"
-    }
+    },
+    "forMaker": "cho {maker}",
+    "viaSite": "qua {site}",
+    "onSite": "trên {site}"
   },
   "setupSheet": {
     "tcSlip": "Độ trượt TC",

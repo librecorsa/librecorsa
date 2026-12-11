@@ -41,18 +41,14 @@
     "classYear": "{class}, {year}",
     "footer": "{venue}, {car}",
     "driveTile": {
-      "label": "Lái xe: {venue}, {layout}, trên chiếc {car}",
       "title": "Lái xe",
       "detail": "{venue}, {layout}. {car}."
     },
     "circuitTile": {
-      "label": "Đổi đường đua: {venue}, {layout}",
       "more": "Đổi đường đua",
-      "map": "Bản đồ {venue}, {layout}",
       "onLine": "trên đường chạy lý tưởng"
     },
     "carTile": {
-      "label": "Đổi xe: {car}",
       "more": "Đổi xe"
     },
     "includedWithPermission": "Được đưa vào với sự cho phép của {author}",
@@ -66,12 +62,12 @@
     "careerTile": {
       "title": "Sự nghiệp",
       "hint": "Leo từ đua câu lạc bộ lên Grand Prix",
-      "label": "Sự nghiệp: mở game ở chế độ sự nghiệp, từ đua câu lạc bộ đến Grand Prix"
+      "description": "Mở game ở chế độ sự nghiệp, từ đua câu lạc bộ đến Grand Prix"
     },
     "donateTile": {
       "title": "Ủng hộ",
       "hint": "Giữ LibreCorsa miễn phí và máy chủ luôn chạy",
-      "label": "Ủng hộ: ủng hộ LibreCorsa qua biểu mẫu Buy Me a Coffee, mở ngay trên trang này"
+      "description": "Ủng hộ LibreCorsa qua biểu mẫu Buy Me a Coffee, mở ngay trên trang này"
     },
     "whatsNew": {
       "intro": "Ghi chú bản vá và các cập nhật gần đây.",
@@ -197,18 +193,15 @@
     "emptyPastWeek": "Không có thành tích nào được ghi nhận cho tuần này."
   },
   "layoutPicker": {
-    "chosen": "Bố cục {venue}: {layout} ({index} trên {count})",
-    "closed": "{venue}: {count, plural, other {# bố cục}}",
     "count": "{count, plural, other {# bố cục}}",
-    "list": "Các bố cục {venue}"
+    "list": "Các bố cục {venue}",
+    "context": "cho {venue}"
   },
   "liveryPicker": {
     "custom": "Sơn tùy chỉnh",
-    "chosen": "Màu sơn {car}: {livery} ({index} trên {count})",
-    "chosenCustom": "Màu sơn {car}: Sơn tùy chỉnh ({count, plural, other {# mẫu có sẵn}})",
-    "closed": "{car}: {count, plural, other {# màu sơn}}",
     "count": "{count, plural, other {# màu sơn}}",
-    "list": "Các màu sơn {car}"
+    "list": "Các màu sơn {car}",
+    "context": "cho {car}"
   },
   "downloads": {
     "introApps": "Ứng dụng máy tính cho Windows, macOS và Linux hỗ trợ chơi ngoại tuyến lẫn cài mod, cùng một ứng dụng cho Android. Khi trực tuyến, cả hai đều chạy bản trực tiếp nên bản cập nhật đến ngay mà không cần cài lại.",

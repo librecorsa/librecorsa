@@ -41,18 +41,14 @@
     "classYear": "{class}, {year}",
     "footer": "{venue}, {car}",
     "driveTile": {
-      "label": "Dirigir: {venue}, {layout}, com o {car}",
       "title": "Dirigir",
       "detail": "{venue}, {layout}. {car}."
     },
     "circuitTile": {
-      "label": "Trocar circuito: {venue}, {layout}",
       "more": "Trocar circuito",
-      "map": "Mapa de {venue}, {layout}",
       "onLine": "na linha ideal"
     },
     "carTile": {
-      "label": "Trocar carro: {car}",
       "more": "Trocar carro"
     },
     "includedWithPermission": "Incluído com a permissão de {author}",
@@ -66,12 +62,12 @@
     "careerTile": {
       "title": "Carreira",
       "hint": "Suba das corridas de clube ao Grand Prix",
-      "label": "Carreira: abre o jogo no modo carreira, das corridas de clube ao Grand Prix"
+      "description": "Abre o jogo no modo carreira, das corridas de clube ao Grand Prix"
     },
     "donateTile": {
       "title": "Doar",
       "hint": "Para manter o LibreCorsa gratuito e os servidores no ar",
-      "label": "Doar: apoie o LibreCorsa pelo formulário de gorjeta do Buy Me a Coffee, que abre sobre esta página"
+      "description": "Apoie o LibreCorsa pelo formulário de gorjeta do Buy Me a Coffee, que abre sobre esta página"
     },
     "whatsNew": {
       "intro": "Notas de atualização e mudanças recentes.",
@@ -197,18 +193,15 @@
     "emptyPastWeek": "Nenhum tempo registrado nesta semana."
   },
   "layoutPicker": {
-    "chosen": "Layout de {venue}: {layout} ({index} de {count})",
-    "closed": "{venue}: {count, plural, one {# layout} other {# layouts}}",
     "count": "{count, plural, one {# layout} other {# layouts}}",
-    "list": "Layouts de {venue}"
+    "list": "Layouts de {venue}",
+    "context": "para {venue}"
   },
   "liveryPicker": {
     "custom": "Pintura personalizada",
-    "chosen": "Pintura do {car}: {livery} ({index} de {count})",
-    "chosenCustom": "Pintura do {car}: Pintura personalizada ({count, plural, one {# predefinição} other {# predefinições}})",
-    "closed": "{car}: {count, plural, one {# pintura} other {# pinturas}}",
     "count": "{count, plural, one {# pintura} other {# pinturas}}",
-    "list": "Pinturas do {car}"
+    "list": "Pinturas do {car}",
+    "context": "para {car}"
   },
   "downloads": {
     "introApps": "Um app de desktop para Windows, macOS e Linux que também roda offline e aceita mods, e um app para Android. Online, os dois rodam o jogo ao vivo, então as atualizações chegam sem reinstalar.",

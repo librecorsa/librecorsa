@@ -290,7 +290,6 @@ export default function PressPage() {
           <a
             href={withBasePath(TRAILER_URL)}
             className={`${CARD_LINK} relative block self-start overflow-hidden`}
-            aria-label="Watch the trailer (40 seconds, MP4)"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img

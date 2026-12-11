@@ -493,7 +493,6 @@
   "support": {
     "donatePayPal": "PayPal ile bağış yap",
     "supportOn": "{site} üzerinden destekle",
-    "donateToVia": "{maker} için {site} üzerinden bağış yap",
     "supportOnSite": "{maker} için {site} üzerinden destek ol",
     "donateTo": "{maker} için bağış yap",
     "supportMaker": "{maker} için destek ol",
@@ -504,7 +503,10 @@
       "copy": "Kopyala",
       "copied": "Kopyalandı",
       "credit": "Jenerikte adımla teşekkür et"
-    }
+    },
+    "forMaker": "({maker})",
+    "viaSite": "({site})",
+    "onSite": "({site})"
   },
   "setupSheet": {
     "tcSlip": "TC patinaj",

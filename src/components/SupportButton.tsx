@@ -36,6 +36,8 @@ export function SupportButton({
   const t = useTranslations("game.support");
   if (!support || store) return null;
   const payPal = support.via === "PayPal";
+  const visibleLabel = named ? (payPal ? t("donateTo", { maker }) : t("supportMaker", { maker })) : supportLabel(support);
+  const trailingContext = named ? (payPal ? t("viaSite", { site: support.via }) : t("onSite", { site: support.via })) : t("forMaker", { maker });
   return (
     <Button
       href={support.url}
@@ -45,12 +47,12 @@ export function SupportButton({
       variant={variant}
       size={size}
       icon={<Icon name="support" />}
-      aria-label={payPal ? t("donateToVia", { maker, site: support.via }) : t("supportOnSite", { maker, site: support.via })}
       onPointerEnter={focusOnHover}
       onClick={onOpen}
       className={className}
     >
-      {named ? (payPal ? t("donateTo", { maker }) : t("supportMaker", { maker })) : supportLabel(support)}
+      {visibleLabel}
+      <span className="sr-only">{` ${trailingContext}`}</span>
     </Button>
   );
 }

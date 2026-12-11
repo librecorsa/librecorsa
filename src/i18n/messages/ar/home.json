@@ -41,18 +41,14 @@
     "classYear": "{class}، {year}",
     "footer": "{venue}، {car}",
     "driveTile": {
-      "label": "القيادة: {venue}، {layout}، بسيارة {car}",
       "title": "القيادة",
       "detail": "{venue}، {layout}. {car}."
     },
     "circuitTile": {
-      "label": "تغيير الحلبة: {venue}، {layout}",
       "more": "تغيير الحلبة",
-      "map": "خريطة {venue}، {layout}",
       "onLine": "على خط السباق"
     },
     "carTile": {
-      "label": "تغيير السيارة: {car}",
       "more": "تغيير السيارة"
     },
     "includedWithPermission": "مُضمّن بإذن من {author}",
@@ -66,12 +62,12 @@
     "careerTile": {
       "title": "المسيرة المهنية",
       "hint": "اصعد من سباقات الأندية إلى الجائزة الكبرى",
-      "label": "المسيرة المهنية: افتح اللعبة على وضع المسيرة المهنية، من سباقات الأندية إلى الجائزة الكبرى"
+      "description": "افتح اللعبة على وضع المسيرة المهنية، من سباقات الأندية إلى الجائزة الكبرى"
     },
     "donateTile": {
       "title": "تبرّع",
       "hint": "لتبقى LibreCorsa مجانية وتبقى خوادمها تعمل",
-      "label": "تبرّع: ادعم LibreCorsa عبر نموذج التبرع من Buy Me a Coffee، الذي يُفتح فوق هذه الصفحة"
+      "description": "ادعم LibreCorsa عبر نموذج التبرع من Buy Me a Coffee، الذي يُفتح فوق هذه الصفحة"
     },
     "whatsNew": {
       "intro": "ملاحظات الإصدارات وآخر التحديثات.",
@@ -197,18 +193,15 @@
     "emptyPastWeek": "لم تُسجّل أي أزمنة لهذا الأسبوع."
   },
   "layoutPicker": {
-    "chosen": "مسار {venue}: {layout} ({index} من {count})",
-    "closed": "{venue}: {count, plural, zero {لا مسارات} one {مسار واحد} two {مساران} few {# مسارات} many {# مسارًا} other {# مسار}}",
     "count": "{count, plural, zero {لا مسارات} one {مسار واحد} two {مساران} few {# مسارات} many {# مسارًا} other {# مسار}}",
-    "list": "مسارات {venue}"
+    "list": "مسارات {venue}",
+    "context": "لحلبة {venue}"
   },
   "liveryPicker": {
     "custom": "طلاء مخصص",
-    "chosen": "طلاء {car}: {livery} ({index} من {count})",
-    "chosenCustom": "طلاء {car}: طلاء مخصص ({count, plural, zero {لا طلاءات جاهزة} one {طلاء جاهز واحد} two {طلاءان جاهزان} few {# طلاءات جاهزة} many {# طلاءً جاهزًا} other {# طلاء جاهز}})",
-    "closed": "{car}: {count, plural, zero {لا طلاءات} one {طلاء واحد} two {طلاءان} few {# طلاءات} many {# طلاءً} other {# طلاء}}",
     "count": "{count, plural, zero {لا طلاءات} one {طلاء واحد} two {طلاءان} few {# طلاءات} many {# طلاءً} other {# طلاء}}",
-    "list": "طلاءات {car}"
+    "list": "طلاءات {car}",
+    "context": "لسيارة {car}"
   },
   "downloads": {
     "introApps": "تطبيق لسطح المكتب على Windows وmacOS وLinux يعمل دون اتصال أيضًا ويقبل المودات، وتطبيق لنظام Android. عند الاتصال يشغّل التطبيقان اللعبة الحية، فتصل التحديثات دون إعادة التثبيت.",

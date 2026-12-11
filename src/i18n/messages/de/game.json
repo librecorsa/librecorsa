@@ -493,7 +493,6 @@
   "support": {
     "donatePayPal": "Per PayPal spenden",
     "supportOn": "Auf {site} unterstützen",
-    "donateToVia": "An {maker} über {site} spenden",
     "supportOnSite": "{maker} auf {site} unterstützen",
     "donateTo": "An {maker} spenden",
     "supportMaker": "{maker} unterstützen",
@@ -504,7 +503,10 @@
       "copy": "Kopieren",
       "copied": "Kopiert",
       "credit": "Mich in den Credits namentlich danken"
-    }
+    },
+    "forMaker": "für {maker}",
+    "viaSite": "über {site}",
+    "onSite": "auf {site}"
   },
   "setupSheet": {
     "tcSlip": "TC-Schlupf",

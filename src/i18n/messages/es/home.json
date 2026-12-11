@@ -41,18 +41,14 @@
     "classYear": "{class}, {year}",
     "footer": "{venue}, {car}",
     "driveTile": {
-      "label": "Conducir: {venue}, {layout}, con {car}",
       "title": "Conducir",
       "detail": "{venue}, {layout}. {car}."
     },
     "circuitTile": {
-      "label": "Cambiar circuito: {venue}, {layout}",
       "more": "Cambiar circuito",
-      "map": "Mapa de {venue}, {layout}",
       "onLine": "en la línea de carrera"
     },
     "carTile": {
-      "label": "Cambiar auto: {car}",
       "more": "Cambiar auto"
     },
     "includedWithPermission": "Incluido con permiso de {author}",
@@ -66,12 +62,12 @@
     "careerTile": {
       "title": "Trayectoria",
       "hint": "Asciende de las carreras de club al Grand Prix",
-      "label": "Trayectoria: abre el juego en el modo trayectoria, de las carreras de club al Grand Prix"
+      "description": "Abre el juego en el modo trayectoria, de las carreras de club al Grand Prix"
     },
     "donateTile": {
       "title": "Donar",
       "hint": "Para que LibreCorsa siga gratis y sus servidores en marcha",
-      "label": "Donar: apoya a LibreCorsa con el formulario de propinas de Buy Me a Coffee, que se abre sobre esta página"
+      "description": "Apoya a LibreCorsa con el formulario de propinas de Buy Me a Coffee, que se abre sobre esta página"
     },
     "whatsNew": {
       "intro": "Notas de versión y actualizaciones recientes.",
@@ -197,18 +193,15 @@
     "emptyPastWeek": "No hay tiempos registrados para esta semana."
   },
   "layoutPicker": {
-    "chosen": "Trazado de {venue}: {layout} ({index} de {count})",
-    "closed": "{venue}: {count, plural, one {# trazado} other {# trazados}}",
     "count": "{count, plural, one {# trazado} other {# trazados}}",
-    "list": "Trazados de {venue}"
+    "list": "Trazados de {venue}",
+    "context": "para {venue}"
   },
   "liveryPicker": {
     "custom": "Pintura personalizada",
-    "chosen": "Librea de {car}: {livery} ({index} de {count})",
-    "chosenCustom": "Librea de {car}: pintura personalizada ({count, plural, one {# preajuste} other {# preajustes}})",
-    "closed": "{car}: {count, plural, one {# librea} other {# libreas}}",
     "count": "{count, plural, one {# librea} other {# libreas}}",
-    "list": "Libreas de {car}"
+    "list": "Libreas de {car}",
+    "context": "para {car}"
   },
   "downloads": {
     "introApps": "Una aplicación de escritorio para Windows, macOS y Linux que también funciona sin conexión y admite mods, y una aplicación para Android. Con conexión, ambas usan el juego en vivo, así que las actualizaciones llegan sin reinstalar.",
