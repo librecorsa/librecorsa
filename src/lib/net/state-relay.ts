@@ -41,6 +41,11 @@ export class StateRelay<S> {
     this.pending.delete(peerId);
   }
 
+  /** Drops all buffered car states without sending them */
+  clear(): void {
+    this.pending.clear();
+  }
+
   /**
    * Sends each receiver the tick's cars it should get, in as few bundles as fit, then starts the next tick empty.
    * `include` says whether a car (by who sent it) goes to a receiver; by default every car but the receiver's own.

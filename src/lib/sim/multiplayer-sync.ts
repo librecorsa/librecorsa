@@ -387,6 +387,8 @@ interface WebRtcPeerEntry {
   viaTurn?: boolean;
   /** Host: last clock ms a state bundle was sent over this TURN-relayed peer */
   lastTurnSendMs?: number;
+  /** Pending DISCONNECT_GRACE_MS timer while this connection sits in `disconnected` */
+  graceTimer?: ReturnType<typeof setTimeout> | null;
 }
 
 /** Who a car state the host passes on came from: a guest's connection, the host itself (its car, its AI cars), or the room server */
@@ -409,6 +411,12 @@ const WATCH_QUEUE_MAX = 6000;
 const HOST_SILENT_MS = 8000;
 /** How long a WebRTC connection may sit in `disconnected` (often a brief ICE blip) before the peer is dropped */
 const DISCONNECT_GRACE_MS = 5000;
+/** Maximum per-peer RTT entries retained (matches rttSamples cap) */
+const MAX_RTT_ENTRIES = 64;
+/** How long a lapsed member is remembered for silent reconnect before eviction (ms) */
+const LAPSED_MEMBER_TTL_MS = 10 * 60 * 1000;
+/** Maximum lapsed member records retained on a host */
+const LAPSED_MEMBER_MAX = 64;
 
 const STATE_CHANNEL = 'f1-telemetry';
 const CONTROL_CHANNEL = 'f1-control';
@@ -722,7 +730,7 @@ export class MultiplayerSyncManager {
   /** Host: when each member was last heard from (any message or state packet; performance.now ms) */
   private memberSeenMs = new Map<string, number>();
   /** Host: members dropped for silence, kept so their next packet puts them back (a guest only says hello once) */
-  private lapsedMembers = new Map<string, LobbyPlayer>();
+  private lapsedMembers = new Map<string, { member: LobbyPlayer; lapsedAtMs: number }>();
   /** Host: its private room's entry list (entry-list.ts), read when first needed */
   private entryListStore: EntryList | null = null;
   private lobbySettings: LobbySettings = withLobbyDefaults({ trackId: DEFAULT_TRACK_ID, laps: 5, collisions: 'ghost_lap1', carClass: 'any' });
@@ -1077,8 +1085,12 @@ export class MultiplayerSyncManager {
         } else if (msg.t === 'signal' && typeof msg.from === 'string' && /^[a-f0-9]{12}$/.test(msg.from)) {
           const remoteId = `${ROOM_GUEST_PREFIX}${msg.from}`;
           if (msg.data?.sdp) {
-            const answer = await this.answerOffer(remoteId, msg.data.sdp, remoteId);
-            if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'signal', to: msg.from, data: { sdp: answer } }));
+            const { entry, sdp: answer } = await this.answerOffer(remoteId, msg.data.sdp, remoteId);
+            if (this.signalingWs !== ws || ws.readyState !== WebSocket.OPEN || this.rtcPeers.get(remoteId) !== entry) {
+              this.dropPeerEntry(entry);
+              return;
+            }
+            ws.send(JSON.stringify({ t: 'signal', to: msg.from, data: { sdp: answer } }));
           } else if (msg.data?.candidate) {
             const entry = this.rtcPeers.get(remoteId);
             if (entry) await entry.pc.addIceCandidate(new RTCIceCandidate(msg.data.candidate));
@@ -1226,21 +1238,33 @@ export class MultiplayerSyncManager {
   }
 
   /** Guest: makes the connection to the host with both channels and returns the offer to send it */
-  private async offerToHost(hostRemoteId: string, connId: string): Promise<RTCSessionDescription | null> {
+  private async offerToHost(
+    hostRemoteId: string,
+    connId: string
+  ): Promise<{ entry: WebRtcPeerEntry; sdp: RTCSessionDescription | null }> {
+    this.dropUnansweredPeer(hostRemoteId);
     const pc = this.createPeerConnection(hostRemoteId, connId);
-    const dc = pc.createDataChannel(STATE_CHANNEL, {
-      ordered: false,
-      maxRetransmits: 0,
-    });
-    const ctl = pc.createDataChannel(CONTROL_CHANNEL, { ordered: true });
-    const entry: WebRtcPeerEntry = { remoteId: hostRemoteId, pc, dc, ctl };
+    const entry: WebRtcPeerEntry = { remoteId: hostRemoteId, pc, dc: null, ctl: null };
     this.rtcPeers.set(hostRemoteId, entry);
-    this.bindDataChannel(hostRemoteId, dc);
-    this.bindControlChannel(entry, ctl);
 
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    return pc.localDescription;
+    try {
+      const dc = pc.createDataChannel(STATE_CHANNEL, {
+        ordered: false,
+        maxRetransmits: 0,
+      });
+      const ctl = pc.createDataChannel(CONTROL_CHANNEL, { ordered: true });
+      entry.dc = dc;
+      entry.ctl = ctl;
+      this.bindDataChannel(hostRemoteId, dc);
+      this.bindControlChannel(entry, ctl);
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      return { entry, sdp: pc.localDescription };
+    } catch (err) {
+      this.dropPeerEntry(entry);
+      throw err;
+    }
   }
 
   /**
@@ -1319,8 +1343,11 @@ export class MultiplayerSyncManager {
             attempt = 0;
             return;
           }
-          const sdp = await this.offerToHost(ROOM_HOST_ID, ROOM_HOST_ID);
-          if (this.signalingWs !== ws) return;
+          const { entry, sdp } = await this.offerToHost(ROOM_HOST_ID, ROOM_HOST_ID);
+          if (this.signalingWs !== ws || ws.readyState !== WebSocket.OPEN || this.rtcPeers.get(ROOM_HOST_ID) !== entry) {
+            this.dropPeerEntry(entry);
+            return;
+          }
           ws.send(JSON.stringify({ t: 'signal', data: { sdp } }));
           this.joinTimer = setTimeout(() => {
             this.joinTimer = null;
@@ -1417,8 +1444,11 @@ export class MultiplayerSyncManager {
       try {
         const msg = JSON.parse(ev.data);
         if (msg.type === 'OPEN') {
-          const sdp = await this.offerToHost(hostBrokerId, connId);
-          if (this.signalingWs !== ws) return;
+          const { entry, sdp } = await this.offerToHost(hostBrokerId, connId);
+          if (this.signalingWs !== ws || ws.readyState !== WebSocket.OPEN || this.rtcPeers.get(hostBrokerId) !== entry) {
+            this.dropPeerEntry(entry);
+            return;
+          }
 
           ws.send(
             JSON.stringify({
@@ -1498,21 +1528,48 @@ export class MultiplayerSyncManager {
     this.joinTimer = null;
   }
 
-  /** Guest: closes the connection it offered to a host that never answered */
-  private dropUnansweredPeer(remoteId: string): void {
-    const entry = this.rtcPeers.get(remoteId);
-    if (!entry) return;
-    this.rtcPeers.delete(remoteId);
+  /** Centralized teardown for a single WebRTC peer entry */
+  private teardownPeerEntry(entry: WebRtcPeerEntry): void {
+    if (entry.graceTimer != null) {
+      clearTimeout(entry.graceTimer);
+      entry.graceTimer = null;
+    }
+    this.watchQueues.delete(entry);
+    // Silenced first: closing on purpose must not trigger a second loss report
     entry.pc.onconnectionstatechange = null;
     if (entry.dc) entry.dc.onclose = null;
     if (entry.ctl) entry.ctl.onclose = null;
     try {
       entry.dc?.close();
+    } catch {
+      // Ignore close error
+    }
+    try {
       entry.ctl?.close();
+    } catch {
+      // Ignore close error
+    }
+    try {
       entry.pc.close();
     } catch {
       // Ignore close error
     }
+  }
+
+  /** Removes a specific peer entry from rtcPeers (if still current) and tears it down */
+  private dropPeerEntry(entry: WebRtcPeerEntry): void {
+    if (this.rtcPeers.get(entry.remoteId) === entry) this.rtcPeers.delete(entry.remoteId);
+    if (this.manualPendingPc === entry.pc) this.manualPendingPc = null;
+    this.teardownPeerEntry(entry);
+  }
+
+  /** Guest: closes the connection it offered to a host that never answered */
+  private dropUnansweredPeer(remoteId: string): void {
+    const entry = this.rtcPeers.get(remoteId);
+    if (!entry) return;
+    this.rtcPeers.delete(remoteId);
+    if (this.manualPendingPc === entry.pc) this.manualPendingPc = null;
+    this.teardownPeerEntry(entry);
   }
 
   /** Host: takes a guest's offer and returns the answer to send back */
@@ -1520,16 +1577,22 @@ export class MultiplayerSyncManager {
     remoteId: string,
     sdp: RTCSessionDescriptionInit,
     connectionId: string
-  ): Promise<RTCSessionDescription | null> {
+  ): Promise<{ entry: WebRtcPeerEntry; sdp: RTCSessionDescription | null }> {
+    this.dropUnansweredPeer(remoteId);
     const pc = this.createPeerConnection(remoteId, connectionId);
     const entry: WebRtcPeerEntry = { remoteId, pc, dc: null };
     this.rtcPeers.set(remoteId, entry);
     pc.ondatachannel = (ev) => this.acceptChannel(entry, ev.channel);
 
-    await pc.setRemoteDescription(new RTCSessionDescription(sdp));
-    const answer = await pc.createAnswer();
-    await pc.setLocalDescription(answer);
-    return pc.localDescription;
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      return { entry, sdp: pc.localDescription };
+    } catch (err) {
+      this.dropPeerEntry(entry);
+      throw err;
+    }
   }
 
   private async handleBrokerOffer(
@@ -1537,21 +1600,24 @@ export class MultiplayerSyncManager {
     sdp: RTCSessionDescriptionInit,
     connectionId: string
   ): Promise<void> {
-    const localDescription = await this.answerOffer(remoteId, sdp, connectionId);
+    const ws = this.signalingWs;
+    const { entry, sdp: localDescription } = await this.answerOffer(remoteId, sdp, connectionId);
 
-    if (this.signalingWs && this.signalingWs.readyState === WebSocket.OPEN) {
-      this.signalingWs.send(
-        JSON.stringify({
-          type: 'ANSWER',
-          dst: remoteId,
-          payload: {
-            sdp: localDescription,
-            type: 'data',
-            connectionId,
-          },
-        })
-      );
+    if (!ws || this.signalingWs !== ws || ws.readyState !== WebSocket.OPEN || this.rtcPeers.get(remoteId) !== entry) {
+      this.dropPeerEntry(entry);
+      return;
     }
+    ws.send(
+      JSON.stringify({
+        type: 'ANSWER',
+        dst: remoteId,
+        payload: {
+          sdp: localDescription,
+          type: 'data',
+          connectionId,
+        },
+      })
+    );
   }
 
   private createPeerConnection(
@@ -1585,13 +1651,7 @@ export class MultiplayerSyncManager {
 
     // `disconnected` is often a short ICE blip that recovers by itself (same pc, same channels): give it a grace
     // period before giving up on the peer, rather than dropping it on the first wobble
-    let graceTimer: ReturnType<typeof setTimeout> | null = null;
-    const clearGrace = () => {
-      if (graceTimer !== null) clearTimeout(graceTimer);
-      graceTimer = null;
-    };
     const lose = () => {
-      clearGrace();
       const entry = this.rtcPeers.get(remoteId);
       if (!entry || entry.pc !== pc) return;
       const neverOpened = !entry.dc || entry.dc.readyState !== 'open';
@@ -1599,15 +1659,20 @@ export class MultiplayerSyncManager {
     };
     pc.onconnectionstatechange = () => {
       const state = pc.connectionState;
+      const entry = this.rtcPeers.get(remoteId);
+      if (!entry || entry.pc !== pc) return;
       if (state === 'connected') {
-        clearGrace();
-        const entry = this.rtcPeers.get(remoteId);
-        if (entry && entry.pc === pc) void this.probeTurnRelay(entry);
-      } else if (state === 'failed' || state === 'closed') lose();
-      else if (state === 'disconnected' && graceTimer === null) {
-        graceTimer = setTimeout(() => {
-          graceTimer = null;
-          if (pc.connectionState === 'disconnected') lose();
+        if (entry.graceTimer != null) {
+          clearTimeout(entry.graceTimer);
+          entry.graceTimer = null;
+        }
+        void this.probeTurnRelay(entry);
+      } else if (state === 'failed' || state === 'closed') {
+        lose();
+      } else if (state === 'disconnected' && entry.graceTimer == null) {
+        entry.graceTimer = setTimeout(() => {
+          entry.graceTimer = null;
+          if (this.rtcPeers.get(remoteId) === entry && pc.connectionState === 'disconnected') lose();
         }, DISCONNECT_GRACE_MS);
       }
     };
@@ -1656,20 +1721,13 @@ export class MultiplayerSyncManager {
     if (this.rtcPeers.get(entry.remoteId) !== entry) return;
     this.rtcPeers.delete(entry.remoteId);
     if (this.manualPendingPc === entry.pc) this.manualPendingPc = null;
-    // Silenced first: the closes below must not report the loss a second time
-    entry.pc.onconnectionstatechange = null;
-    if (entry.dc) entry.dc.onclose = null;
-    if (entry.ctl) entry.ctl.onclose = null;
-    try {
-      entry.dc?.close();
-      entry.ctl?.close();
-      entry.pc.close();
-    } catch {
-      // Ignore close error
-    }
+    this.teardownPeerEntry(entry);
     // Remembered (a kick has dropped it already): the same driver back, from a reloaded page too, is a race director
     // and ready again, and finds its car in a race under way
-    if (entry.gamePeerId) this.lapseMember(entry.gamePeerId);
+    if (entry.gamePeerId) {
+      this.rtts.delete(entry.gamePeerId);
+      this.lapseMember(entry.gamePeerId);
+    }
     this.emitPeersStatus(strictNat);
   }
 
@@ -2198,12 +2256,25 @@ export class MultiplayerSyncManager {
     }
   }
 
-  private becomeHost(): void {
-    // A guest turning host drops the race it followed: that race ran on the old host's clock and is not its to run
-    // (or to advertise and abort). A host hosting again (another manual offer) keeps its race
-    const dropped = this.isHost ? null : this.activeRace;
-    const droppedQuali = this.isHost ? null : this.activeQualifying;
-    if (!this.isHost) {
+  private becomeHost(keepSession = false): void {
+    // A guest turning host, or a host starting a fresh room, closes prior connections and clears host state;
+    // adding another guest in an active manual_sdp host session keeps active guests and any running race intact.
+    const dropped = keepSession ? null : this.activeRace;
+    const droppedQuali = keepSession ? null : this.activeQualifying;
+    if (!keepSession) {
+      this.closePeers();
+      this.setRoomRelay('direct');
+      this.members.clear();
+      this.memberSeenMs.clear();
+      this.lapsedMembers.clear();
+      this.rejoinAnsweredMs.clear();
+      this.aiLimits.clear();
+      this.timedAware.clear();
+      this.botSends.clear();
+      this.watchQueues.clear();
+      this.p2pRelay.clear();
+      this.rtts.clear();
+      this.rttSamples.clear();
       this.activeRace = null;
       this.activeQualifying = null;
       this.qualifyingLaps.clear();
@@ -2247,6 +2318,10 @@ export class MultiplayerSyncManager {
     this.aiLimits.clear();
     this.timedAware.clear();
     this.botSends.clear();
+    this.watchQueues.clear();
+    this.p2pRelay.clear();
+    this.rtts.clear();
+    this.rttSamples.clear();
     this.clockOffsetMs = 0;
     this.bestClockRttMs = Infinity;
     this.setLobby(null);
@@ -2268,8 +2343,8 @@ export class MultiplayerSyncManager {
   public hostLocal(): void {
     // A room left on the broker would keep retrying and write its own status over this one
     this.closeSignaling();
-    this.emitStatus({ mode: 'local', state: 'connected', statusText: tx('game.connection.hostingTabs') });
     this.becomeHost();
+    this.emitStatus({ mode: 'local', state: 'connected', statusText: tx('game.connection.hostingTabs') });
   }
 
   /**
@@ -2808,14 +2883,33 @@ export class MultiplayerSyncManager {
   private dropMember(peerId: string): void {
     this.lapsedMembers.delete(peerId);
     this.memberSeenMs.delete(peerId);
+    this.rtts.delete(peerId);
     if (this.members.delete(peerId)) this.broadcastLobby();
+  }
+
+  /** Host: evicts expired or excess lapsed member records */
+  private pruneLapsedMembers(nowMs: number): void {
+    for (const [id, entry] of this.lapsedMembers) {
+      if (nowMs - entry.lapsedAtMs > LAPSED_MEMBER_TTL_MS) {
+        this.lapsedMembers.delete(id);
+      }
+    }
+    while (this.lapsedMembers.size > LAPSED_MEMBER_MAX) {
+      const oldest = this.lapsedMembers.keys().next().value;
+      if (oldest === undefined) break;
+      this.lapsedMembers.delete(oldest);
+    }
   }
 
   /** Host: a member silent too long leaves the lobby, remembered so that its next message or packet brings it back */
   private lapseMember(peerId: string): void {
     const member = this.members.get(peerId);
     this.dropMember(peerId);
-    if (member) this.lapsedMembers.set(peerId, member);
+    if (member) {
+      const now = this.clock();
+      this.lapsedMembers.set(peerId, { member, lapsedAtMs: now });
+      this.pruneLapsedMembers(now);
+    }
   }
 
   /** Host: a guest was heard from (any control message or state packet): it stays in the lobby, or is back in it */
@@ -2828,7 +2922,8 @@ export class MultiplayerSyncManager {
     const lapsed = this.lapsedMembers.get(peerId);
     if (!lapsed) return;
     this.lapsedMembers.delete(peerId);
-    this.members.set(peerId, lapsed);
+    if (nowMs - lapsed.lapsedAtMs > LAPSED_MEMBER_TTL_MS) return;
+    this.members.set(peerId, lapsed.member);
     this.memberSeenMs.set(peerId, nowMs);
     this.broadcastLobby();
   }
@@ -2924,8 +3019,10 @@ export class MultiplayerSyncManager {
           }
           // A spectator's car is none of the room's business: it never races it
           const vehicleOk = msg.watch === true || isVehicleAllowed(msg.vehicle, this.lobbySettings, { allowUnspecified: true });
-          const was = this.members.get(from) ?? this.lapsedMembers.get(from);
+          const now = this.clock();
+          const lapsed = this.lapsedMembers.get(from);
           this.lapsedMembers.delete(from);
+          const was = this.members.get(from) ?? (lapsed && now - lapsed.lapsedAtMs <= LAPSED_MEMBER_TTL_MS ? lapsed.member : undefined);
           this.members.set(from, {
             peerId: from,
             name: msg.name,
@@ -2978,7 +3075,7 @@ export class MultiplayerSyncManager {
         const t1 = this.clock();
         const rtt = Math.max(0, t1 - msg.t0);
         const prev = this.rtts.get(from);
-        this.rtts.set(from, prev === undefined ? rtt : prev + (rtt - prev) * 0.25);
+        this.recordRtt(from, prev === undefined ? rtt : prev + (rtt - prev) * 0.25);
         this.addRttSample(from, rtt, t1);
         // Clock sync against the host (NTP-style, keeping the lowest-latency measurement; slowly forgets it)
         if (!this.isHost && from === this.hostId) {
@@ -3205,6 +3302,7 @@ export class MultiplayerSyncManager {
       for (const [id, seen] of this.memberSeenMs) {
         if (nowMs - seen > 8000) this.lapseMember(id);
       }
+      if (this.lapsedMembers.size > 0) this.pruneLapsedMembers(nowMs);
       // Private-room qualifying timer expiration: transition automatically to the sorted race grid
       if (
         this.activeQualifying?.endsAtHostMs !== undefined &&
@@ -3259,8 +3357,7 @@ export class MultiplayerSyncManager {
   private closeRaceServer(): void {
     if (this.raceRetry !== null) clearTimeout(this.raceRetry);
     this.raceRetry = null;
-    if (this.raceKeepaliveTimer !== null) clearInterval(this.raceKeepaliveTimer);
-    this.raceKeepaliveTimer = null;
+    this.clearRaceKeepaliveTimer();
     this.stationarySinceMs = null;
     this.clearRaceWelcomeTimer();
     this.serverInbox.clear();
@@ -3291,6 +3388,11 @@ export class MultiplayerSyncManager {
   private clearRaceWelcomeTimer(): void {
     if (this.raceWelcomeTimer !== null) clearTimeout(this.raceWelcomeTimer);
     this.raceWelcomeTimer = null;
+  }
+
+  private clearRaceKeepaliveTimer(): void {
+    if (this.raceKeepaliveTimer !== null) clearInterval(this.raceKeepaliveTimer);
+    this.raceKeepaliveTimer = null;
   }
 
   /**
@@ -3327,7 +3429,7 @@ export class MultiplayerSyncManager {
       }
       this.raceWs = ws;
       ws.binaryType = 'arraybuffer';
-      if (this.raceKeepaliveTimer !== null) clearInterval(this.raceKeepaliveTimer);
+      this.clearRaceKeepaliveTimer();
       this.raceKeepaliveTimer = setInterval(() => {
         if (this.raceWs === ws && ws.readyState === WebSocket.OPEN) {
           try {
@@ -3343,6 +3445,7 @@ export class MultiplayerSyncManager {
       this.raceWelcomeTimer = setTimeout(() => {
         this.raceWelcomeTimer = null;
         if (this.raceWs !== ws || welcomed) return;
+        this.clearRaceKeepaliveTimer();
         this.raceWs = null;
         ws.onmessage = null;
         ws.onclose = null;
@@ -3401,6 +3504,7 @@ export class MultiplayerSyncManager {
         if (this.raceWs !== ws) return; // Closed on purpose
         this.raceWs = null;
         this.clearRaceWelcomeTimer();
+        this.clearRaceKeepaliveTimer();
         // Lost during the race (or its lobby): get back in, a few times. Never got in at all: say so
         const index = this.raceIndex;
         if (welcomed && index !== null && attempt < RACE_RECONNECT_MS.length) {
@@ -3427,34 +3531,43 @@ export class MultiplayerSyncManager {
       return '';
     }
     const remoteId = `manual_${Math.random().toString(36).slice(2, 7)}`;
+    const keepSession = this.isHost && this.status.mode === 'manual_sdp';
     // A room left on the broker would keep retrying and write its own status over this mode's
     this.closeSignaling();
-    this.becomeHost();
+    this.becomeHost(keepSession);
     // A new offer replaces one still waiting for its answer: close that one rather than leave it in rtcPeers forever
     if (this.manualPendingPc) this.closeManualPeer(this.manualPendingPc);
+    this.dropUnansweredPeer(remoteId);
     // The same failure and grace handling as a room's connections (there is no broker here to send candidates to)
     const pc = this.createPeerConnection(remoteId, remoteId);
     this.manualPendingPc = pc;
-
-    const dc = pc.createDataChannel(STATE_CHANNEL, {
-      ordered: false,
-      maxRetransmits: 0,
-    });
-    const ctl = pc.createDataChannel(CONTROL_CHANNEL, { ordered: true });
-    const entry: WebRtcPeerEntry = { remoteId, pc, dc, ctl };
+    const entry: WebRtcPeerEntry = { remoteId, pc, dc: null, ctl: null };
     this.rtcPeers.set(remoteId, entry);
-    this.bindDataChannel(remoteId, dc);
-    this.bindControlChannel(entry, ctl);
 
-    this.emitStatus({
-      mode: 'manual_sdp',
-      state: 'signaling',
-      statusText: tx('game.connection.makingOffer'),
-    });
+    try {
+      const dc = pc.createDataChannel(STATE_CHANNEL, {
+        ordered: false,
+        maxRetransmits: 0,
+      });
+      const ctl = pc.createDataChannel(CONTROL_CHANNEL, { ordered: true });
+      entry.dc = dc;
+      entry.ctl = ctl;
+      this.bindDataChannel(remoteId, dc);
+      this.bindControlChannel(entry, ctl);
 
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    await this.waitForIceGathering(pc, 1800);
+      this.emitStatus({
+        mode: 'manual_sdp',
+        state: 'signaling',
+        statusText: tx('game.connection.makingOffer'),
+      });
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await this.waitForIceGathering(pc, 1800);
+    } catch (err) {
+      this.closeManualPeer(pc);
+      throw err;
+    }
 
     const token = btoa(JSON.stringify(pc.localDescription));
     this.emitStatus({
@@ -3604,6 +3717,16 @@ export class MultiplayerSyncManager {
     let best: number | null = null;
     for (const s of samples) if (s.atMs > now - RTT_WINDOW_MS && (best === null || s.rttMs < best)) best = s.rttMs;
     return best;
+  }
+
+  private recordRtt(peerId: string, rttMs: number): void {
+    if (this.rtts.has(peerId)) {
+      this.rtts.delete(peerId);
+    } else if (this.rtts.size >= MAX_RTT_ENTRIES) {
+      const oldest = this.rtts.keys().next().value;
+      if (oldest !== undefined) this.rtts.delete(oldest);
+    }
+    this.rtts.set(peerId, rttMs);
   }
 
   private addRttSample(peerId: string, rttMs: number, atMs: number): void {
@@ -4065,7 +4188,7 @@ export class MultiplayerSyncManager {
    */
   public setPeerRttMs(peerId: string, rttMs: number): void {
     if (!Number.isFinite(rttMs) || rttMs < 0) return;
-    this.rtts.set(peerId, rttMs);
+    this.recordRtt(peerId, rttMs);
     this.rttSamples.set(peerId, [{ atMs: Infinity, rttMs }]);
   }
 
@@ -4304,21 +4427,21 @@ export class MultiplayerSyncManager {
 
   /** Closes one manual-SDP connection and forgets its entry */
   private closeManualPeer(pc: RTCPeerConnection): void {
-    // Silenced first: closing on purpose is not a lost player
-    pc.onconnectionstatechange = null;
+    if (this.manualPendingPc === pc) this.manualPendingPc = null;
+    let found = false;
     for (const [id, entry] of this.rtcPeers) {
       if (entry.pc !== pc) continue;
       this.rtcPeers.delete(id);
-      if (entry.dc) entry.dc.onclose = null;
-      if (entry.ctl) entry.ctl.onclose = null;
-      entry.dc?.close();
-      entry.ctl?.close();
+      this.teardownPeerEntry(entry);
+      found = true;
     }
-    if (this.manualPendingPc === pc) this.manualPendingPc = null;
-    try {
-      pc.close();
-    } catch {
-      // Ignore close error
+    if (!found) {
+      pc.onconnectionstatechange = null;
+      try {
+        pc.close();
+      } catch {
+        // Ignore close error
+      }
     }
   }
 
@@ -4326,24 +4449,29 @@ export class MultiplayerSyncManager {
     const entries = [...this.rtcPeers.values()];
     this.rtcPeers.clear();
     for (const entry of entries) {
-      // Silenced first: a late close event must not report the new connection's status as lost
-      entry.pc.onconnectionstatechange = null;
-      if (entry.dc) entry.dc.onclose = null;
-      if (entry.ctl) entry.ctl.onclose = null;
-      try {
-        entry.dc?.close();
-        entry.ctl?.close();
-        entry.pc.close();
-      } catch {
-        // Ignore close error
-      }
+      this.teardownPeerEntry(entry);
     }
+    this.watchQueues.clear();
+    this.p2pRelay.clear();
     this.manualPendingPc = null;
   }
 
   public dispose(): void {
     this.closeSignaling();
     this.closePeers();
+    this.p2pRelay.clear();
+    this.watchQueues.clear();
+    this.rtts.clear();
+    this.rttSamples.clear();
+    this.lapsedMembers.clear();
+    this.members.clear();
+    this.memberSeenMs.clear();
+    this.rejoinAnsweredMs.clear();
+    this.aiLimits.clear();
+    this.timedAware.clear();
+    this.botSends.clear();
+    this.qualifyingLaps.clear();
+    this.peers.clear();
     if (this.channel) {
       this.channel.close();
       this.channel = null;
