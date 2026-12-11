@@ -2300,20 +2300,57 @@ def default_compound(data):
     return cp[sec].get('SHORT_NAME', '').strip() or None
 
 
-def extension_texture(car_dir, ref):
-    """The bytes of an extension texture reference (`cars\\pack.zip::file.dds` under the game's extension/textures, or a loose
-    file there), or None"""
+def extension_texture(car_dir, ref, ac_root=None):
+    """The bytes of an extension texture reference (`cars\\pack.zip::file.dds` under `car_dir/extension/textures` or an
+    explicitly supplied `ac_root/extension/textures`, or a loose file there), or None"""
     import zipfile
-    root = os.path.normpath(os.path.join(car_dir, '..', '..', '..', 'extension', 'textures'))
-    path, _, member = ref.replace('\\', '/').partition('::')
-    full = os.path.join(root, path)
-    if not os.path.isfile(full):
+    if not ref or not isinstance(ref, str) or '\x00' in ref:
         return None
-    if not member:
-        return open(full, 'rb').read()
-    with zipfile.ZipFile(full) as z:
-        name = next((n for n in z.namelist() if n.lower() == member.lower()), None)
-        return z.read(name) if name else None
+    raw = ref.strip().strip('"\'').strip()
+    if not raw or '\x00' in raw:
+        return None
+    path_part, sep, member = raw.partition('::')
+    if sep:
+        member_parts = ac_ext_config._clean_rel_parts(member)
+        if not member_parts:
+            return None
+        member_norm = '/'.join(member_parts).lower()
+    else:
+        member_norm = None
+
+    search_roots = []
+    if car_dir:
+        search_roots.append((car_dir, os.path.join(car_dir, 'extension', 'textures')))
+        search_roots.append((car_dir, os.path.join(car_dir, 'extension')))
+    if ac_root:
+        real_ac = os.path.realpath(ac_root)
+        ac_tex_root = os.path.join(ac_root, 'extension', 'textures')
+        real_ac_tex = os.path.realpath(ac_tex_root)
+        if os.path.isdir(real_ac_tex) and ac_ext_config._is_within_root(real_ac, real_ac_tex, allow_equal=False):
+            search_roots.append((real_ac_tex, real_ac_tex))
+
+    full = None
+    for allowed_root, base_dir in search_roots:
+        full = ac_ext_config.resolve_contained_file(allowed_root, path_part, base_dir=base_dir)
+        if full:
+            break
+    if not full:
+        return None
+    if not sep:
+        try:
+            with open(full, 'rb') as f:
+                return f.read()
+        except OSError:
+            return None
+    try:
+        with zipfile.ZipFile(full) as z:
+            for n in z.namelist():
+                n_parts = ac_ext_config._clean_rel_parts(n)
+                if n_parts and '/'.join(n_parts).lower() == member_norm:
+                    return z.read(n)
+    except (OSError, zipfile.BadZipFile):
+        return None
+    return None
 
 
 def apply_extension_tyres(car_dir, data, textures, materials, nodes, cfg=None):
