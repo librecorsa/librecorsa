@@ -7,6 +7,7 @@
  *
  *   npx tsx scripts/verify/verify-hud-layouts.ts
  */
+import { registerEnglishForTests } from '../lib/intl';
 import {
   BUILT_IN_HUD_LAYOUTS,
   DEFAULT_HUD_PRESET,
@@ -39,6 +40,8 @@ import {
 import { cornerBeside } from '../../src/components/hud/styles/corner-beside';
 import { seatKeyLabel } from '../../src/components/hud/SeatPrompt';
 import { keyLabel } from '../../src/lib/input/bindings';
+
+registerEnglishForTests();
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {

@@ -8,9 +8,12 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createTranslator } from "use-intl";
+import { registerEnglishForTests } from "../lib/intl";
 import { playerFinishState, playerOutWord } from "../../src/components/hud/hud-format";
 import { localizeRaceControlMessage, type RaceControlMessageKey, type RaceControlTranslate } from "../../src/components/hud/race-control-i18n";
 import type { RaceStatus } from "../../src/types/f1";
+
+registerEnglishForTests();
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const LOCALES = ["en", "ar", "de", "es", "fr", "id", "it", "ko", "pt-BR", "tr", "vi", "zh-Hant"] as const;

@@ -77,7 +77,24 @@ const STATIC_ROUTE_SERVER_FORBIDDEN = new Set([
 
 function isUseClientModule(filePath: string): boolean {
   const head = readFileSync(filePath, "utf8").slice(0, 256);
-  return /^\s*(?:\/\*[\s\S]*?\*\/\s*|\/\/[^\n]*\n\s*)*["']use client["']/.test(head);
+  let i = 0;
+  while (i < head.length) {
+    const ch = head[i];
+    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
+      i++;
+    } else if (ch === "/" && head[i + 1] === "/") {
+      const nl = head.indexOf("\n", i + 2);
+      if (nl === -1) return false;
+      i = nl + 1;
+    } else if (ch === "/" && head[i + 1] === "*") {
+      const end = head.indexOf("*/", i + 2);
+      if (end === -1) return false;
+      i = end + 2;
+    } else {
+      break;
+    }
+  }
+  return head.startsWith('"use client"', i) || head.startsWith("'use client'", i);
 }
 
 function resolveLocalImport(fromFile: string, specifier: string): string | null {

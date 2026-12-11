@@ -3,6 +3,7 @@
  *   npx tsx scripts/verify/verify-input.ts
  */
 import assert from 'node:assert/strict';
+import { registerEnglishForTests } from '../lib/intl';
 import { ScreenWakeLock, shouldHoldWakeLock, type WakeLockSentinelLike } from '../../src/lib/screen-wake-lock';
 import { FlashTimer, HeadlightButton, LIGHTS_HOLD_MS, MIN_FLASH_MS } from '../../src/lib/input/headlight-button';
 import {
@@ -177,6 +178,8 @@ import {
   installedFrom,
   isAppleTouchAgent,
 } from '../../src/lib/install-app';
+
+registerEnglishForTests();
 
 let passed = 0;
 function check(name: string, fn: () => void) {

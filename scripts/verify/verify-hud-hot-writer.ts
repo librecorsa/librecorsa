@@ -715,14 +715,14 @@ check("the radar renders on every commit with a car beside it, and never on an e
 section("Blade and the Phone HUD, drawn");
 
 async function drawnLayouts(): Promise<void> {
-  const { I18nProvider } = await import("../../src/i18n/I18nProvider");
+  const { PlayI18nProvider } = await import("../../src/i18n/PlayI18nProvider");
   const { BladeHud } = await import("../../src/components/hud/styles/BladeHud");
   const { PhoneHud } = await import("../../src/components/hud/styles/PhoneHud");
 
   const draw = (Hud: React.FC<never>, props: Record<string, unknown>, layer: HotLayer | null): string => {
     const hud = React.createElement(Hud as React.FC<Record<string, unknown>>, props);
     const inner = layer ? React.createElement(HotHudProvider, { value: layer }, hud) : hud;
-    return renderToStaticMarkup(React.createElement(I18nProvider, null, inner));
+    return renderToStaticMarkup(React.createElement(PlayI18nProvider, null, inner));
   };
 
   const A = tele();

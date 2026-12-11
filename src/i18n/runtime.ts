@@ -142,6 +142,7 @@ export function registerEnglishMessages(
   partial: PartialMessages,
   options?: { fullNamespaces?: readonly MessageNamespace[]; notify?: boolean },
 ): void {
+  if (!partial || typeof partial !== "object") return;
   if (options?.fullNamespaces) {
     for (const ns of options.fullNamespaces) fullEnglishNamespaces.add(ns);
   }
