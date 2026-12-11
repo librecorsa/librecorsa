@@ -344,6 +344,11 @@ interface PeerSnapshotBuffer {
   gapMins: { sec: number; gapMs: number }[];
   /** Newest sender timestamp accepted (ms, the sender's clock): older packets arrived out of order */
   lastSenderTimestampMs: number;
+  /**
+   * Candidate sender clock restart (e.g. a guest tab reload keeping peerId in sessionStorage):
+   * consecutive strictly increasing timestamps on a lower timeline within CLOCK_RESTART_WINDOW_MS.
+   */
+  clockRestart: { lastTs: number; count: number; firstArrivalMs: number } | null;
   renderedState: InterpolatedPeerState;
   /** Present-time prediction (human peers): the blended-out correction, the newest snapshot used, the last frame */
   predict: {
@@ -501,6 +506,8 @@ const TIMING_SLEW_MS_PER_S = 5;
 const TIMING_SNAP_MS = 40;
 /** A mapping this far (ms) from the last is a clock step: the snapshots stamped on the old one are dropped */
 const CLOCK_OFFSET_SNAP_MS = 250;
+/** Arrival window (ms) within which consecutive increasing lower-timeline packets confirm a sender clock restart */
+const CLOCK_RESTART_WINDOW_MS = 1000;
 /**
  * Remote players are drawn and collided where they are now: the newest packet carried forward by its age, with its
  * acceleration up to `PREDICT_ACCEL_MAX_S` and constant velocity up to `PREDICT_MAX_S` (s). Past it the packets are
@@ -1831,6 +1838,12 @@ export class MultiplayerSyncManager {
         const taken = this.peers.get(pkt.peerId)?.lastSenderTimestampMs ?? -Infinity;
         const merged = pkt.timestampMs > waiting.pkt.timestampMs && waiting.pkt.timestampMs > taken ? 1 : 0;
         this.serverInbox.set(pkt.peerId, { pkt, atMs: this.clock(), merged: waiting.merged + merged });
+      } else if (
+        waiting.pkt.timestampMs - pkt.timestampMs > CLOCK_OFFSET_SNAP_MS &&
+        (pkt.seq ?? 0) < (waiting.pkt.seq ?? 0)
+      ) {
+        // Single-frame reload overlap: a reloaded guest's clock and seq restarted near 0 under the same peerId
+        this.serverInbox.set(pkt.peerId, { pkt, atMs: this.clock(), merged: 0 });
       }
       if (passOn) this.p2pRelay.put('server', pkt, decoded.info !== undefined);
     }
@@ -3662,6 +3675,7 @@ export class MultiplayerSyncManager {
         mapHadRtt: false,
         gapMins: [],
         lastSenderTimestampMs: -Infinity,
+        clockRestart: null,
         renderedState: {
           peerId: pkt.peerId,
           driverCode: pkt.driverCode,
@@ -3693,13 +3707,35 @@ export class MultiplayerSyncManager {
       this.peers.set(pkt.peerId, buffer);
     }
 
-    const prevSenderTs = buffer.lastSenderTimestampMs;
+    let prevSenderTs = buffer.lastSenderTimestampMs;
     let syncedTimestampMs = now;
     if (Number.isFinite(pkt.timestampMs)) {
-      // Drop out-of-order packets: judged on the sender's own clock, which the mapping cannot reorder. However old: a
-      // stall delivers what it held all at once and in any order, and the sender's clock never restarts under the same
-      // id (a reloaded page is a new peer)
-      if (pkt.timestampMs <= buffer.lastSenderTimestampMs) return;
+      // Drop out-of-order packets: judged on the sender's own clock, which the mapping cannot reorder. However, a
+      // reloaded guest keeps its peerId in sessionStorage while performance.now() and seq restart near 0; confirm a
+      // restart after consecutive strictly increasing packets on the new timeline within CLOCK_RESTART_WINDOW_MS.
+      if (pkt.timestampMs <= buffer.lastSenderTimestampMs) {
+        const seqReset =
+          typeof pkt.seq === 'number' && Number.isFinite(pkt.seq) && buffer.lastSeq >= 0 && pkt.seq < buffer.lastSeq;
+        const backJump = buffer.lastSenderTimestampMs - pkt.timestampMs > CLOCK_OFFSET_SNAP_MS;
+        if (!backJump && !seqReset) {
+          buffer.clockRestart = null;
+          return;
+        }
+        let cand = buffer.clockRestart;
+        if (cand && now - cand.firstArrivalMs <= CLOCK_RESTART_WINDOW_MS && pkt.timestampMs > cand.lastTs) {
+          cand.lastTs = pkt.timestampMs;
+          cand.count += 1;
+        } else {
+          cand = { lastTs: pkt.timestampMs, count: 1, firstArrivalMs: now };
+          buffer.clockRestart = cand;
+        }
+        const requiredCount = seqReset ? 2 : 3;
+        if (cand.count < requiredCount) return;
+        this.resetPeerBufferForClockRestart(buffer, now);
+        prevSenderTs = -Infinity;
+      } else {
+        buffer.clockRestart = null;
+      }
       buffer.lastSenderTimestampMs = pkt.timestampMs;
       if (this.timingOracle) buffer.mapMs = this.timingOracle(pkt.peerId, pkt.timestampMs) - pkt.timestampMs;
       else this.updateTiming(buffer, pkt, now);
@@ -3771,6 +3807,32 @@ export class MultiplayerSyncManager {
     if (buffer.snapshots.length > 12) {
       buffer.snapshots.shift();
     }
+  }
+
+  /**
+   * Re-anchors a peer's snapshot buffer after a confirmed sender clock restart (e.g. a guest reloading its tab while
+   * keeping its peerId in sessionStorage). Clears stale timing, sequence, and prediction state so the car reappears
+   * immediately with clean contact grace instead of waiting for the 5 s silence eviction timer.
+   */
+  private resetPeerBufferForClockRestart(buffer: PeerSnapshotBuffer, now: number): void {
+    buffer.snapshots.length = 0;
+    buffer.mapMs = null;
+    buffer.mapAtMs = now;
+    buffer.mapHadRtt = false;
+    buffer.gapMins.length = 0;
+    buffer.lastSenderTimestampMs = -Infinity;
+    buffer.lastSeq = -1;
+    buffer.seqWindow = { received: 0, expected: 0, startMs: now };
+    buffer.lossPct = 0;
+    buffer.hasArrivalSample = false;
+    buffer.jitterMs = 0;
+    buffer.clockRestart = null;
+    buffer.predict.primed = false;
+    buffer.predict.hidden = false;
+    buffer.predict.overStall = false;
+    buffer.predict.newestTs = -Infinity;
+    buffer.predict.corrPos.set(0, 0, 0);
+    buffer.predict.corrQuat.identity();
   }
 
   /**
