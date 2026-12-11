@@ -19,10 +19,10 @@ import { modSimProfile } from '../../src/lib/mods/mod-physics';
 import { AC_PHYSICS_HZ } from '../../src/lib/sim/ac-physics-rate';
 import { lutPeakPowerW, turboSteadyBoost } from '../../src/lib/sim/f12026-car/F12026CarConfig';
 import type { VehicleModelId } from '../../src/types/f1';
-import { findKn5, kn5IsPlain, kunosContent, kunosSound, parseLooseJson, parseUiCar, readLicence } from '../cars/ac-car-info';
+import { findKn5, kn5IsPlain, kunosContent, kunosSound, parseLooseJson, parseUiCar, readLicence, readUiCar } from '../cars/ac-car-info';
 import { creditLicence, isShareable, licenceTextFiles, PERSONAL_USE_NOTE } from '../mods/lib/licences';
 import { acPhysicsPatch, chooseBaseModel, driveCheck, valueAt, type AcCarFacts } from '../cars/ac-physics-patch';
-import { lutAt, modDir } from '../lib/mod-data';
+import { lutAt, ModData, modDir, readCarDataWithReason } from '../lib/mod-data';
 import importer from '../mods/importers/ac-car';
 
 let failed = 0;
@@ -352,6 +352,65 @@ print(json.dumps(out))
       JSON.stringify(got?.data),
     );
 
+    // Hardened Python car parsers: truncated data.acd, BOM/lowercase/commented headers, locked checks, loose JSON & skins
+    const pyHard = String.raw`
+import json, os, struct, sys
+from PIL import Image
+sys.path.insert(0, 'scripts/cars')
+import port_ac_car as p
+
+root = sys.argv[1]
+car = os.path.join(root, 'hard_car')
+os.makedirs(car, exist_ok=True)
+key = [ord(c) for c in p.acd_key('hard_car')]
+def acd_entry(name, raw_bytes):
+    return struct.pack('<i', len(name)) + name.encode('latin1') + struct.pack('<i', len(raw_bytes)) + b''.join(
+        struct.pack('<i', (b + key[i % len(key)]) & 0xFF) for i, b in enumerate(raw_bytes)
+    )
+
+full = acd_entry('car.ini', b'\xef\xbb\xbf[basic] // comment\nTOTALMASS=1050\n')
+trunc_results = []
+for cut in (2, 6, len(full) - 3):
+    tp = os.path.join(car, f'trunc_{cut}.acd')
+    open(tp, 'wb').write(full[:cut])
+    trunc_results.append(p.read_acd(tp, car) == {})
+
+ok_acd = os.path.join(car, 'data.acd')
+open(ok_acd, 'wb').write(full)
+decoded = p.read_acd(ok_acd, car)
+sealed_line = '; ' + 'A' * 72 + '\n'
+reads_ok = p.acd_reads(decoded)
+reads_sealed = p.acd_reads({'car.ini': '\xef\xbb\xbf' + sealed_line})
+reads_cm = p.acd_reads({'car.ini': '[PIT_STOP]\nTYRE_CHANGE_TIME_SEC=5\n', 'cm_decrypt_key.bin': 'x'})
+
+u16 = os.path.join(car, 'u16.json')
+open(u16, 'wb').write('\ufeff// lead comment\n{"name": "Nürburgring", "url": "https://example.org/a", // inline\n}'.encode('utf-16'))
+cp1252 = os.path.join(car, 'cp1252.json')
+open(cp1252, 'wb').write('// cp1252\n{"name": "Nürburgring", "url": "https://example.org/b",}'.encode('cp1252'))
+
+skin_dir = os.path.join(car, 'skins', '01_red')
+os.makedirs(skin_dir, exist_ok=True)
+Image.new('RGB', (8, 8), (220, 20, 20)).save(os.path.join(skin_dir, 'paint.png'))
+open(os.path.join(skin_dir, 'ui_skin.json'), 'wb').write('// skin comment\n{"skinname": "Nürburgring Red", "number": "7",}\n'.encode('cp1252'))
+raw_png = open(os.path.join(skin_dir, 'paint.png'), 'rb').read()
+preset = {'generated': True, 'paint': ['body'], 'skin_textures': ['paint.png']}
+listing = p.export_auto_skins(car, preset, {'paint.png': raw_png}, [{'name': 'body', 'maps': {'txDiffuse': 'paint.png'}}], {'body': ('paint.jpg', 'paint.png')}, os.path.join(car, 'out'), 64, 80, '01_red')
+
+print(json.dumps({
+    'trunc': trunc_results,
+    'reads': [reads_ok, reads_sealed, reads_cm],
+    'u16': p.read_loose_json(u16),
+    'cp1252': p.read_loose_json(cp1252),
+    'skin': listing[0] if listing else None,
+}))
+`;
+    const hr = spawnSync('uv', ['run', '--python', '3.14', '--no-project', '--with', 'numpy', '--with', 'pillow', 'python', '-P', '-c', pyHard, tmp], { encoding: 'utf8' });
+    const hg = hr.status === 0 ? (JSON.parse(hr.stdout.trim().split('\n').at(-1) ?? '{}') as { trunc: boolean[]; reads: boolean[]; u16: Record<string, string>; cp1252: Record<string, string>; skin: { name: string; number: string } | null }) : null;
+    check('port_ac_car.read_acd: truncated archives return {} instead of raising struct.error', !!hg && hg.trunc.length === 3 && hg.trunc.every(Boolean), hr.status === 0 ? JSON.stringify(hg?.trunc) : hr.stderr.slice(-400));
+    check('port_ac_car.acd_reads: accepts BOM + lowercase/commented headers, still rejects sealed and CM-locked', JSON.stringify(hg?.reads) === '[true,false,false]', JSON.stringify(hg?.reads));
+    check('port_ac_car.read_loose_json: decodes UTF-16 & CP1252, strips // comments without altering URLs', hg?.u16?.name === 'Nürburgring' && hg?.u16?.url === 'https://example.org/a' && hg?.cp1252?.name === 'Nürburgring' && hg?.cp1252?.url === 'https://example.org/b', JSON.stringify([hg?.u16, hg?.cp1252]));
+    check('port_ac_car.export_auto_skins: reads loose ui_skin.json (CP1252, // comment, trailing comma)', hg?.skin?.name === 'Nürburgring Red' && hg?.skin?.number === '7', JSON.stringify(hg?.skin));
+
     // A real FADPCM bank, where AC_CARS_DIR holds one: the decode against the encoder's own bookkeeping (each frame's
     // header names the two samples before it). A faithful decode lands within the codec's rounding of them (well under
     // 1 % of the signal); a wrong predictor table or nibble order misses them by 1 % to 100 %
@@ -446,6 +505,110 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
     check('its description as plain text', ui.description === 'A line\nand another\nwith a break', JSON.stringify(ui.description));
     const broken = parseLooseJson('{ "name": "Half a file", "year": 1975, "tags": ["x" ');
     check('a file that is not JSON at all: its "key": value pairs', broken.name === 'Half a file' && broken.year === 1975);
+
+    const commented = parseUiCar([
+      '// header comment',
+      '{',
+      '  "name": "Commented Car", // inline comment',
+      '  "url": "https://example.org/cars//demo", // keep URL intact',
+      '}',
+    ].join('\n'));
+    check('parseLooseJson strips // comments while keeping URLs in string literals', commented.name === 'Commented Car' && commented.url === 'https://example.org/cars//demo', JSON.stringify(commented));
+
+    // readUiCar encoding fallbacks: UTF-16 LE BOM, UTF-16 BE BOM, Windows-1252
+    const u16leDir = join(tmp, 'ui_u16le');
+    mkdirSync(join(u16leDir, 'ui'), { recursive: true });
+    writeFileSync(join(u16leDir, 'ui', 'ui_car.json'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('{"name":"Nürburgring LE","url":"https://example.org/le"}', 'utf16le')]));
+    const u16beDir = join(tmp, 'ui_u16be');
+    mkdirSync(join(u16beDir, 'ui'), { recursive: true });
+    const leBytes = Buffer.from('{"name":"Nürburgring BE"}', 'utf16le');
+    const beBytes = Buffer.alloc(leBytes.length);
+    for (let i = 0; i < leBytes.length; i += 2) {
+      beBytes[i] = leBytes[i + 1];
+      beBytes[i + 1] = leBytes[i];
+    }
+    writeFileSync(join(u16beDir, 'ui', 'ui_car.json'), Buffer.concat([Buffer.from([0xfe, 0xff]), beBytes]));
+    const cp1252Dir = join(tmp, 'ui_cp1252');
+    mkdirSync(join(cp1252Dir, 'ui'), { recursive: true });
+    writeFileSync(join(cp1252Dir, 'ui', 'ui_car.json'), Buffer.from('{"name":"N\xfcrburgring 1252","brand":"Ruf"}', 'latin1'));
+    check('readUiCar decodes UTF-16 LE, UTF-16 BE, and Windows-1252', readUiCar(u16leDir).name === 'Nürburgring LE' && readUiCar(u16leDir).url === 'https://example.org/le' && readUiCar(u16beDir).name === 'Nürburgring BE' && readUiCar(cp1252Dir).name === 'Nürburgring 1252');
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------------
+  console.log('\n== ModData: UTF-8 BOM, truncated data.acd, lowercase/commented headers, locked checks');
+  {
+    const bomUnpacked = join(tmp, 'bom_unpacked');
+    mkdirSync(join(bomUnpacked, 'data'), { recursive: true });
+    writeFileSync(join(bomUnpacked, 'data', 'car.ini'), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('[HEADER]\nVERSION=2\n[BASIC]\nTOTALMASS=1120\n', 'latin1')]));
+    writeFileSync(join(bomUnpacked, 'data', 'tyres.ini'), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('[HEADER]\nVERSION=10\n', 'latin1')]));
+    const modUnpacked = new ModData(bomUnpacked);
+    check('ModData strips UTF-8 BOM in unpacked data/ so [HEADER] is kept', modUnpacked.text('car.ini', 'HEADER', 'VERSION') === '2' && modUnpacked.num('car.ini', 'BASIC', 'TOTALMASS') === 1120 && modUnpacked.text('tyres.ini', 'HEADER', 'VERSION') === '10');
+
+    // Helper to pack a data.acd with AC's key algorithm
+    const packAcd = (folderName: string, entries: [string, Buffer][]): Buffer => {
+      const i32 = (x: number) => x | 0;
+      const cdiv = (a: number, b: number) => Math.trunc(a / b);
+      const s = [...folderName.toLowerCase()].map((c) => c.charCodeAt(0));
+      const n = s.length;
+      const k = [i32(s.reduce((a, b) => a + b, 0)), 0, 0, -125, 66, 101, 171, 171];
+      for (let i = 0; i < n - 1; i += 2) k[1] = i32(Math.imul(s[i], k[1]) - s[i + 1]);
+      for (let i = 1; i < n - 3; i += 3) k[2] = i32(-27 - s[i - 1] + cdiv(Math.imul(s[i], k[2]), s[i + 1] + 27));
+      for (let i = 1; i < n; i++) k[3] = i32(k[3] - s[i]);
+      for (let i = 1; i < n - 4; i += 4) k[4] = i32(Math.imul(s[i - 1] + 15, Math.imul(s[i] + 15, k[4])) + 22);
+      for (let i = 0; i < n - 2; i += 2) k[5] = i32(k[5] - s[i]);
+      for (let i = 0; i < n - 2; i += 2) k[6] = k[6] - cdiv(k[6], s[i]) * s[i];
+      for (let i = 0; i < n - 1; i++) k[7] = i32(cdiv(k[7], s[i]) + s[i + 1]);
+      const key = [...k.map((v) => String(v & 0xff)).join('-')].map((c) => c.charCodeAt(0));
+      const chunks: Buffer[] = [];
+      for (const [name, raw] of entries) {
+        const nameBuf = Buffer.from(name, 'latin1');
+        const head = Buffer.alloc(4);
+        head.writeInt32LE(nameBuf.length, 0);
+        const lenBuf = Buffer.alloc(4);
+        lenBuf.writeInt32LE(raw.length, 0);
+        const body = Buffer.alloc(raw.length * 4);
+        for (let i = 0; i < raw.length; i++) body.writeInt32LE((raw[i] + key[i % key.length]) & 0xff, i * 4);
+        chunks.push(head, nameBuf, lenBuf, body);
+      }
+      return Buffer.concat(chunks);
+    };
+
+    const bomPacked = join(tmp, 'bom_packed');
+    mkdirSync(bomPacked, { recursive: true });
+    const packedBytes = packAcd('bom_packed', [
+      ['car.ini', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('[header] ; version\nVERSION=2\n[basic] // comment\nTOTALMASS=980\n', 'latin1')])],
+    ]);
+    writeFileSync(join(bomPacked, 'data.acd'), packedBytes);
+    const modPacked = new ModData(bomPacked);
+    check('ModData reads packed data.acd with BOM, lowercase and commented headers', modPacked.missing === null && modPacked.text('car.ini', 'HEADER', 'VERSION') === '2' && modPacked.num('car.ini', 'BASIC', 'TOTALMASS') === 980, String(modPacked.missing));
+
+    // Truncated data.acd: does not crash, reports missing without unpacked data/, falls back to data/ when present
+    const truncDir = join(tmp, 'trunc_packed');
+    mkdirSync(truncDir, { recursive: true });
+    writeFileSync(join(truncDir, 'data.acd'), packedBytes.subarray(0, packedBytes.length - 5));
+    const truncOnly = readCarDataWithReason(truncDir);
+    check('truncated data.acd without data/ returns missing cleanly without throwing', truncOnly.files.size === 0 && truncOnly.missing !== null);
+    write(join(truncDir, 'data', 'car.ini'), '[BASIC]\nTOTALMASS=1234\n');
+    const truncFallback = new ModData(truncDir);
+    check('truncated data.acd with unpacked data/ falls back to unpacked data/', truncFallback.missing === null && truncFallback.num('car.ini', 'BASIC', 'TOTALMASS') === 1234);
+
+    // Locked data.acd checks remain intact
+    const sealedDir = join(tmp, 'sealed_packed');
+    mkdirSync(sealedDir, { recursive: true });
+    writeFileSync(join(sealedDir, 'data.acd'), packAcd('sealed_packed', [
+      ['car.ini', Buffer.from(`; ${'A'.repeat(72)}\n`, 'latin1')],
+    ]));
+    const sealedRead = readCarDataWithReason(sealedDir);
+    check('sealed data.acd is still rejected as locked', sealedRead.locked === true && sealedRead.missing !== null);
+
+    const cmDir = join(tmp, 'cm_locked');
+    mkdirSync(cmDir, { recursive: true });
+    writeFileSync(join(cmDir, 'data.acd'), packAcd('cm_locked', [
+      ['car.ini', Buffer.from('[PIT_STOP]\nTYRE_CHANGE_TIME_SEC=5\n', 'latin1')],
+      ['cm_decrypt_key.bin', Buffer.from('secret', 'latin1')],
+    ]));
+    const cmRead = readCarDataWithReason(cmDir);
+    check('Content Manager cm_decrypt_key data.acd without [BASIC] is still rejected as locked', cmRead.locked === true && cmRead.missing !== null);
   }
 
   // ---------------------------------------------------------------------------------------------------------------------

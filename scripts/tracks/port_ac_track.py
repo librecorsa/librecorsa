@@ -1880,7 +1880,7 @@ def parse_ac_ini(path):
 
 def get_kn5_list(cfg):
     base = cfg['base_dir']
-    if cfg.get('kn5_files'):
+    if cfg.get('kn5_files') is not None:
         return cfg['kn5_files']
     ini_path = os.path.join(base, cfg['models_ini'])
     cp = parse_ac_ini(ini_path)
