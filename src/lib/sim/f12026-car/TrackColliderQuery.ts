@@ -112,6 +112,8 @@ export interface GroundHit {
 
 /** Anything that can answer "what is under this XZ point, at or below probeY" */
 export interface GroundQuery {
+  /** False when this point's grid cell contains no pitlane triangle. A possible hit still needs query(), including its height test. */
+  mayHavePitlaneAt?(x: number, z: number): boolean;
   query(x: number, z: number, probeY: number, out: GroundHit): boolean;
   /** The ground with the kerbs left out (the circuit's colliders only): what a kerb stands on */
   queryBase?(x: number, z: number, probeY: number, out: GroundHit): boolean;
@@ -1288,6 +1290,28 @@ export class TrackColliderQuery implements GroundQuery {
     this.cellTris = split.items;
     this.cellSplit = split.cellSplit;
     this.cellSplitK = split.cellSplitK;
+  }
+
+  // A room asks about each driver's pit surface every frame. Most visited cells never contain it.
+  // Only visited cells are indexed, including the finer cells of dense meshes and restored worker colliders.
+  private readonly pitCells = new Map<number, boolean>();
+  private hasPitSurface?: boolean;
+
+  mayHavePitlaneAt(x: number, z: number): boolean {
+    this.hasPitSurface ??= this.layers.some((layer) => layer.surface === 'pitlane');
+    if (!this.hasPitSurface) return false;
+    const cell = this.cellAt(x, z);
+    if (cell < 0) return false;
+    const cached = this.pitCells.get(cell);
+    if (cached !== undefined) return cached;
+    for (let i = this.cellStart[cell]; i < this.cellStart[cell + 1]; i++) {
+      if (this.layers[this.triLayer[this.cellTris[i]]].surface === 'pitlane') {
+        this.pitCells.set(cell, true);
+        return true;
+      }
+    }
+    this.pitCells.set(cell, false);
+    return false;
   }
 
   /**
