@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useEffect, useId, useRef } from "react";
+import React, { useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useTranslations } from "use-intl/react";
-import { Button, Sheet } from "@/components/ui";
+import { Button, Sheet, useDialogFocusTrap } from "@/components/ui";
 import { Icon } from "@/components/ui/icons/Icon";
 import { useFocusNav } from "./useFocusNav";
 
@@ -46,22 +46,7 @@ export function GpuLostNotice({ kind, canLower, onLower, onRetry, onReloadPage }
   const lower = kind === "lost" && canLower;
 
   useFocusNav(sheetRef, { enabled: true, keyboardBack: false, autoFocus: false });
-
-  useEffect(() => {
-    const raf = requestAnimationFrame(() =>
-      sheetRef.current?.querySelector<HTMLElement>("[data-nav-default]")?.focus({ preventScroll: true }),
-    );
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener("keydown", onKey, true);
-    };
-  }, [kind]);
+  useDialogFocusTrap(sheetRef, { enabled: true, escape: "block", focusKey: kind, restoreFocus: false });
 
   if (typeof document === "undefined") return null;
   return createPortal(

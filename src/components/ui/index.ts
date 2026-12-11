@@ -30,6 +30,7 @@ export { Card, CardTitle, Sheet, Well, type CardProps } from "./Surface";
 export { Disclosure, type DisclosureProps } from "./Disclosure";
 export { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog";
 export { Modal, type ModalProps } from "./Modal";
+export { useDialogFocusTrap, type DialogFocusTrapOptions } from "./useDialogFocusTrap";
 export { Toast, ToastRegion, useToasts, type ToastItem, type ToastProps, type ToastTone } from "./Toast";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export { Skeleton, SkeletonText, type SkeletonProps } from "./Skeleton";

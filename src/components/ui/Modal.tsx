@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useEffect, useId, useRef } from "react";
+import React, { useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useTranslations } from "use-intl/react";
 import { useFocusNav } from "@/components/menu/useFocusNav";
 import { IconButton } from "./Button";
 import { Icon } from "./icons/Icon";
 import { cx } from "./styles";
+import { useDialogFocusTrap } from "./useDialogFocusTrap";
 
 export interface ModalProps {
   open: boolean;
@@ -27,9 +28,6 @@ export interface ModalProps {
   size?: "md" | "lg";
   children: React.ReactNode;
 }
-
-const FOCUSABLE =
-  'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * Larger frosted modal sheet for detail pages (e.g. driver profiles). Mirrors ConfirmDialog's portal, z-layer,
@@ -54,70 +52,9 @@ export function Modal({
   const closeLatest = useRef(onClose);
   closeLatest.current = onClose;
   const dismiss = () => closeLatest.current();
-  // What had the focus as the modal opened, read while it renders: by its effect a field inside it may have taken the
-  // focus already (autoFocus), and the focus goes back to the opener on close, not to a field that is gone
-  const openerRef = useRef<HTMLElement | null>(null);
-  const wasOpen = useRef(false);
-  if (open && !wasOpen.current && typeof document !== "undefined") openerRef.current = document.activeElement as HTMLElement | null;
-  wasOpen.current = open;
 
   useFocusNav(sheetRef, { enabled: open, onBack: dismiss, autoFocus: false });
-
-  useEffect(() => {
-    if (!open) return;
-    const before = openerRef.current ?? (document.activeElement as HTMLElement | null);
-    const around: HTMLElement[] = [];
-    for (let el = before?.parentElement ?? null; el && el !== document.body; el = el.parentElement) {
-      around.push(el);
-      if (el.hasAttribute("data-nav-zone")) break;
-    }
-    const raf = requestAnimationFrame(() => {
-      // A field that took focus as it mounted (autoFocus: the driver-name prompt) keeps it
-      if (sheetRef.current?.contains(document.activeElement)) return;
-      const target =
-        sheetRef.current?.querySelector<HTMLElement>("[data-nav-default]") ??
-        sheetRef.current?.querySelector<HTMLElement>("[data-modal-close]");
-      target?.focus({ preventScroll: true });
-    });
-    const onKey = (e: KeyboardEvent) => {
-      // Leave Escape/Tab to a nested dialog portalled above this modal (such as the Fastest Lap popover)
-      const dialogs = document.querySelectorAll('[role="dialog"], [role="alertdialog"]');
-      if (dialogs.length > 0 && dialogs[dialogs.length - 1] !== sheetRef.current) return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        dismiss();
-        return;
-      }
-      if (e.key !== "Tab") return;
-      e.stopImmediatePropagation();
-      const items = Array.from(sheetRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
-      if (!items.length) return;
-      const i = items.indexOf(document.activeElement as HTMLElement);
-      const next = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : i === items.length - 1 ? 0 : i + 1;
-      e.preventDefault();
-      items[next].focus();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener("keydown", onKey, true);
-      if (before?.isConnected && !(before as HTMLButtonElement).disabled) {
-        before.focus({ preventScroll: true });
-        return;
-      }
-      for (const box of around) {
-        if (!box.isConnected) continue;
-        const next = box.querySelector<HTMLElement>(
-          'button:not([disabled]):not([data-card-reset]), input:not([disabled]):is([type="checkbox"], [type="radio"], [type="range"]), select:not([disabled])',
-        );
-        if (next) {
-          next.focus({ preventScroll: true });
-          return;
-        }
-      }
-    };
-  }, [open]);
+  useDialogFocusTrap(sheetRef, { enabled: open, onEscape: dismiss });
 
   if (!open || typeof document === "undefined") return null;
   return createPortal(

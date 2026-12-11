@@ -26,6 +26,7 @@ import { IconButton } from "./Button";
 import { Icon } from "./icons/Icon";
 import type { IconName } from "./icons/registry";
 import { cx, uiZoomOf } from "./styles";
+import { useDialogFocusTrap } from "./useDialogFocusTrap";
 
 /*
  * The words come from the language runtime (`t`, re-rendered by useI18nState) rather than the provider, so the badges
@@ -164,6 +165,14 @@ const RecordPopover: React.FC<RecordPopoverProps> = ({
   const hasOtherRecords = Boolean(context && context.scope !== "all" && allBoards.length > scopedBoards.length);
   const [showAll, setShowAll] = useState(false);
   const [place, setPlace] = useState<PopoverPlace | null>(null);
+  const restoreOnCloseRef = useRef(true);
+  const close = useCallback(
+    (refocus = false) => {
+      restoreOnCloseRef.current = refocus;
+      onClose(refocus);
+    },
+    [onClose],
+  );
 
   const shownBoards = showAll || !context || context.scope === "all" ? allBoards : scopedBoards;
   const groups = groupBoardsByVehicle(shownBoards);
@@ -201,30 +210,28 @@ const RecordPopover: React.FC<RecordPopoverProps> = ({
     measure();
   }, [measure]);
 
+  useDialogFocusTrap(popRef, {
+    enabled: Boolean(place),
+    onEscape: () => close(true),
+    restoreFocus: () => restoreOnCloseRef.current,
+    returnFocusTo: anchor,
+  });
+
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
       const target = e.target as Node;
       if (popRef.current?.contains(target) || anchor?.contains(target)) return;
-      onClose(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        onClose(true);
-      }
+      close(false);
     };
     window.addEventListener("pointerdown", onDown, true);
-    window.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, true);
     return () => {
       window.removeEventListener("pointerdown", onDown, true);
-      window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
     };
-  }, [anchor, measure, onClose]);
+  }, [anchor, measure, close]);
 
   if (!place || typeof document === "undefined") return null;
 
@@ -267,7 +274,8 @@ const RecordPopover: React.FC<RecordPopoverProps> = ({
           variant="ghost"
           icon={<Icon name="close" />}
           aria-label={t("board.driverBadges.close")}
-          onClick={() => onClose(true)}
+          data-modal-close=""
+          onClick={() => close(true)}
           className="-mt-1 -me-1 shrink-0"
         />
       </div>
@@ -277,6 +285,7 @@ const RecordPopover: React.FC<RecordPopoverProps> = ({
         <div className="flex items-center gap-1 rounded-lc-nub border border-white/8 bg-lc-void/60 p-0.5 text-[11px]">
           <button
             type="button"
+            aria-pressed={!showAll}
             onClick={() => setShowAll(false)}
             className={cx(
               "flex-1 cursor-pointer rounded-lc-nub px-2 py-1 font-semibold transition-colors",
@@ -287,6 +296,7 @@ const RecordPopover: React.FC<RecordPopoverProps> = ({
           </button>
           <button
             type="button"
+            aria-pressed={showAll}
             onClick={() => setShowAll(true)}
             className={cx(
               "flex-1 cursor-pointer rounded-lc-nub px-2 py-1 font-semibold transition-colors",
@@ -349,7 +359,7 @@ const RecordPopover: React.FC<RecordPopoverProps> = ({
                           type="button"
                           onClick={() => {
                             onOpenBoard?.(b.trackId, b.vehicle as VehicleModelId);
-                            onClose(false);
+                            close(false);
                           }}
                           className="group flex w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-start transition-colors hover:bg-white/[0.06] focus-visible:bg-lc-volt focus-visible:text-lc-void focus-visible:outline-none group-focus-visible:[&_span]:text-lc-void"
                         >
@@ -490,7 +500,7 @@ export const DriverBadges: React.FC<DriverBadgesProps> = ({
   className = "",
 }) => {
   useI18nState();
-  const [openAnchor, setOpenAnchor] = useState<HTMLElement | null>(null);
+  const [openPopover, setOpenPopover] = useState<{ anchor: HTMLElement; key: string } | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
 
   const visible = filterBadgesForContext(badges, context);
@@ -499,7 +509,7 @@ export const DriverBadges: React.FC<DriverBadgesProps> = ({
   const manualCount = rawRecord ? Math.max(0, rawRecord.count - allBoards.length) : 0;
 
   const closePopover = useCallback((refocus = false) => {
-    setOpenAnchor(null);
+    setOpenPopover(null);
     if (refocus) openerRef.current?.focus({ preventScroll: true });
   }, []);
 
@@ -511,7 +521,7 @@ export const DriverBadges: React.FC<DriverBadgesProps> = ({
         ? `v:${context.vehicle}`
         : `c:${context.classId}`;
   useEffect(() => {
-    setOpenAnchor(null);
+    setOpenPopover(null);
   }, [contextKey]);
 
   if (visible.length === 0) return null;
@@ -540,7 +550,7 @@ export const DriverBadges: React.FC<DriverBadgesProps> = ({
               </Badge>
             );
             if (!canOpenPopover) return <React.Fragment key={p.key}>{badgeEl}</React.Fragment>;
-            const isOpen = openAnchor !== null;
+            const isOpen = openPopover?.key === p.key;
             return (
               <button
                 key={p.key}
@@ -552,11 +562,11 @@ export const DriverBadges: React.FC<DriverBadgesProps> = ({
                 onClick={(e) => {
                   e.stopPropagation();
                   const btn = e.currentTarget;
-                  if (openAnchor === btn) {
-                    setOpenAnchor(null);
+                  if (openPopover?.key === p.key) {
+                    setOpenPopover(null);
                   } else {
                     openerRef.current = btn;
-                    setOpenAnchor(btn);
+                    setOpenPopover({ anchor: btn, key: p.key });
                   }
                 }}
                 className="group/fl inline-flex cursor-pointer appearance-none rounded-lc-nub border-0 bg-transparent p-0 focus-visible:ring-2 focus-visible:ring-lc-volt focus-visible:outline-none active:scale-[0.97]"
@@ -592,9 +602,10 @@ export const DriverBadges: React.FC<DriverBadgesProps> = ({
           </Badge>
         );
       })}
-      {openAnchor && canOpenPopover ? (
+      {openPopover && canOpenPopover ? (
         <RecordPopover
-          anchor={openAnchor}
+          key={openPopover.key}
+          anchor={openPopover.anchor}
           driverName={driverName}
           scopedBoards={scopedBoards}
           allBoards={allBoards}

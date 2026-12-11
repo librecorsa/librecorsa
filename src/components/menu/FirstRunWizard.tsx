@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "use-intl/react";
 import { useFocusNav } from "./useFocusNav";
 import { isMenuNavSuspended } from "./useMenuNav";
@@ -16,7 +16,7 @@ import { usePhoneLayout } from "@/components/hud/styles/PhoneHud";
 import type { SetupStepProps } from "./steps/types";
 import { isTouchDevice } from "@/lib/input/touch-input";
 import { LibreCorsaLogo } from "@/components/ui/LibreCorsaLogo";
-import { Button, SettingsDetailProvider } from "@/components/ui";
+import { Button, SettingsDetailProvider, useDialogFocusTrap } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { KeyCap, PadGlyph, PromptBar } from "@/components/ui/prompts";
 import { cx } from "@/components/ui/styles";
@@ -87,6 +87,7 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const nextBtnRef = useRef<HTMLButtonElement | null>(null);
+  const titleId = useId();
   const [enterAdvances, setEnterAdvances] = useState(true);
   /** The player chose a device on the first step: auto-detect must not override it when they come back to it */
   const devicePickedRef = useRef(mode === "again");
@@ -153,6 +154,12 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
 
   // B / Esc back, Menu next, LB / RB (Q / E) step back / next; Enter advances on confirmed choices or Next
   useFocusNav(rootRef, { onBack: back, onStart: next, onPrevTab: prevStep, onNextTab: nextStep, autoFocus: false });
+  useDialogFocusTrap(rootRef, {
+    enabled: true,
+    escape: "ignore",
+    initialFocus: false,
+    restoreFocus: mode === "again",
+  });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // useFocusNav runs first and marks the keys it handled; like it, this stays out of a capture or calibration
@@ -183,6 +190,9 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
   return (
     <div
       ref={rootRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
       className="lc-menu-screen lc-ui-zoom pointer-events-auto fixed inset-0 z-(--z-lc-menu) flex bg-lc-void/88 backdrop-blur-md"
     >
       <SettingsEnvProvider value={env}>
@@ -235,7 +245,7 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
                   <span className="not-compact:hidden pointer-coarse:short:hidden">
                     <LibreCorsaLogo variant="compact" size="sm" className="hidden sm:inline-flex" />
                   </span>
-                  <h1 className="lc-h1 mt-3 short:mt-1 pointer-coarse:short:mt-0">{title}</h1>
+                  <h1 id={titleId} className="lc-h1 mt-3 short:mt-1 pointer-coarse:short:mt-0">{title}</h1>
 
                   {/* Progress (phones and short windows, where the step rail is hidden) */}
                   <div className="mt-3 flex items-center gap-1.5 not-compact:hidden short:mt-2" aria-hidden>

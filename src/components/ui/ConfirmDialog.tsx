@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useEffect, useId, useRef } from "react";
+import React, { useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useTranslations } from "use-intl/react";
 import { useFocusNav } from "@/components/menu/useFocusNav";
 import { Button } from "./Button";
 import { cx } from "./styles";
+import { useDialogFocusTrap } from "./useDialogFocusTrap";
 
 export interface ConfirmDialogProps {
   open: boolean;
@@ -71,62 +72,7 @@ export function ConfirmDialog({
   };
 
   useFocusNav(sheetRef, { enabled: open, onBack: dismiss, autoFocus: false });
-
-  useEffect(() => {
-    if (!open) return;
-    const before = document.activeElement as HTMLElement | null;
-    // The boxes round the opener, nearest first, up to its screen part (a nav zone): where the focus goes if the opener
-    // is gone when the dialog closes. Never further out, where it would land on some other screen's control
-    const around: HTMLElement[] = [];
-    for (let el = before?.parentElement ?? null; el && el !== document.body; el = el.parentElement) {
-      around.push(el);
-      if (el.hasAttribute("data-nav-zone")) break;
-    }
-    // The safe choice takes the focus first; in an info dialog, the acknowledgement
-    const raf = requestAnimationFrame(() =>
-      sheetRef.current?.querySelector<HTMLElement>("[data-nav-default]")?.focus({ preventScroll: true }),
-    );
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        dismiss();
-        return;
-      }
-      if (e.key !== "Tab") return;
-      // Ours alone: a screen's own Tab trap below (Settings) must not move the focus out from under the dialog
-      e.stopImmediatePropagation();
-      // Keep Tab inside the dialog
-      const items = Array.from(sheetRef.current?.querySelectorAll<HTMLElement>("button:not([disabled])") ?? []);
-      if (!items.length) return;
-      const i = items.indexOf(document.activeElement as HTMLElement);
-      const next = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : i === items.length - 1 ? 0 : i + 1;
-      e.preventDefault();
-      items[next].focus();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener("keydown", onKey, true);
-      // Back to where the player was. An opener that went away (a card's Reset once nothing is left to reset) or turned
-      // disabled hands the focus to the first control still in the nearest box round it, never to the page
-      if (before?.isConnected && !(before as HTMLButtonElement).disabled) {
-        before.focus({ preventScroll: true });
-        return;
-      }
-      for (const box of around) {
-        if (!box.isConnected) continue;
-        const next = box.querySelector<HTMLElement>(
-          // Not a text field: focusing one would raise a touch screen's keyboard
-          'button:not([disabled]):not([data-card-reset]), input:not([disabled]):is([type="checkbox"], [type="radio"], [type="range"]), select:not([disabled])',
-        );
-        if (next) {
-          next.focus({ preventScroll: true });
-          return;
-        }
-      }
-    };
-  }, [open]);
+  useDialogFocusTrap(sheetRef, { enabled: open, onEscape: dismiss });
 
   if (!open || typeof document === "undefined") return null;
   return createPortal(
