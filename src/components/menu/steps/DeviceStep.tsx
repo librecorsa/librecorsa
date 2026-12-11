@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useTranslations } from "use-intl/react";
 import { t } from "@/i18n/runtime";
 import type { InputDevice } from "@/lib/input/device-input";
-import { isLikelyWheel, padDisplayName } from "@/lib/input/device-input";
+import { isControllerPad, isLikelyWheel, padDisplayName } from "@/lib/input/device-input";
 import { requestTiltPermission } from "@/lib/input/touch-input";
 import { Button, OptionTile, OptionTileGroup } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
@@ -71,8 +71,14 @@ const TOUCH_CHOICES: readonly DeviceChoice[] = [
 ];
 
 /** The device a connected pad or wheel suggests */
-export const detectedDevice = (pads: readonly Gamepad[] | readonly { id: string; axes: readonly number[] }[]): InputDevice | null =>
-  pads.length ? ((pads as readonly Gamepad[]).some(isLikelyWheel) ? "wheel" : "controller") : null;
+export const detectedDevice = (
+  pads: readonly Gamepad[] | readonly { id: string; mapping?: string; axes?: readonly number[] }[],
+): InputDevice | null => {
+  if (pads.length === 0) return null;
+  if (pads.some((p) => isLikelyWheel({ id: p.id, mapping: p.mapping ?? "" }))) return "wheel";
+  if (pads.some((p) => isControllerPad({ id: p.id, mapping: p.mapping ?? "" }))) return "controller";
+  return null;
+};
 
 /** The device tiles: picking one is the choice, the cursor passing over them changes nothing */
 export function DeviceTiles({
@@ -132,15 +138,16 @@ export function ConnectedDevicesCard() {
       {pads.length > 0 ? (
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {pads.map((p) => {
-            // Only a standard-layout pad has a known button map
-            const mappable = p.mapping === "standard" && !isLikelyWheel(p);
+            const wheel = isLikelyWheel(p);
+            // Only a standard-layout controller has a known button map
+            const mappable = p.mapping === "standard" && isControllerPad(p);
             const open = mappable && mapFor === p.id;
             return (
               <li key={`${p.index}-${p.id}`} className="flex flex-col gap-3 rounded-lc-row border border-lc-line bg-lc-well px-3.5 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                   <span className="flex min-w-0 items-center gap-2.5">
                     <Badge tone="good" dot size="sm">
-                      {isLikelyWheel(p) ? tx("wheel") : tx("controller")}
+                      {wheel ? tx("wheel") : tx("controller")}
                     </Badge>
                     <span className="lc-row-label truncate" title={padDisplayName(p.id)}>{padDisplayName(p.id)}</span>
                   </span>

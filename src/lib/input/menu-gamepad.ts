@@ -46,8 +46,12 @@ const LOGITECH_VENDOR_ID = 0x046d;
 const LOGITECH_HIDPP_PRODUCT_IDS: readonly number[] = [0xc262, 0xc26e];
 
 export const WHEEL_ID =
-  /wheel|pxn|v99|fanatec|moza|simucube|simagic|thrustmaster|logitech g(2|9)|g29|g920|g923|g pro|t300|t150|t248|tmx|csl|podium|clubsport|asetek|cammus|accuforce|vrs/i;
-export const NOT_A_WHEEL_BASE = /pedal|srp|sr-p|handbrake|shifter|hgp|sequential/i;
+  /\bwheel\b|pxn[\s-]*(?:v\d+|vd\d+)|\bv99\b|moza\s+(?:r\d{1,2}\b|direct\s*drive)|simucube|simagic\s+(?:alpha|m10|evo)|thrustmaster\s+(?:tx\b|t\d{2,3}\b|t-?gt|ts-?(?:pc|xw)|tmx)|logitech\s+(?:g\s*(?:25|27|29|920|923|pro)|driving\s*force|rs50|momo)|\b(?:g25|g27|g29|g920|g923|rs50|t80h?|t128|t150|t248|t300(?:rs)?|t500(?:rs)?|t598|t818|tmx|t-?gt|ts-?pc|ts-?xw)\b|\bcsl\s+(?:dd|elite)\b|\bpodium\s+dd\d?\b|\bclubsport\s+dd\b|\bcsr\s+elite\b|\bgt\s+dd\s+pro\b|fanatec\s+(?:dd\b|gt\s+dd)|asetek\s+(?:invicta|forte|la\s+prima|tony\s+kanaan)|cammus\s+(?:c5|c12)|conspit\s+ares|accuforce|openffboard|vrs\s+(?:directforce|dfp)|velocityone\s+race/i;
+/** Non-wheel-base accessories other than pedals (flight gear, shifters, handbrakes, button boxes, hubs, dashes) */
+export const NON_PEDAL_NON_WHEEL_BASE =
+  /handbrake|shifter|gear\s*shift|hgp|sequential|flight|hotas|joystick|\bstick\b|throttle|rudder|yoke|quadrant|button\s*box|\bdash\b|e-?stop|\bhub\b|adapter|\bstalks?\b|\bswitches?\b|\bt\.?16000|\btwcs\b|\bwarthog\b|\bab[69]\b/i;
+export const NOT_A_WHEEL_BASE =
+  /pedal|srp|sr-p|handbrake|shifter|gear\s*shift|hgp|sequential|flight|hotas|joystick|\bstick\b|throttle|rudder|yoke|quadrant|button\s*box|\bdash\b|e-?stop|\bhub\b|adapter|\bstalks?\b|\bswitches?\b|\bt\.?16000|\btwcs\b|\bwarthog\b|\bab[69]\b/i;
 
 /** USB ids in a Gamepad.id: Chrome appends "(… Vendor: 046d Product: c29a)", Firefox starts with "046d-c29a-" */
 export function padUsbIds(id: string): { vendorId: number; productId: number } | null {

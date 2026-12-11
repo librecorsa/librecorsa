@@ -54,6 +54,7 @@ import {
 } from '../../src/lib/input/bindings';
 import {
   anyButtonOrHatDown,
+  areBoundWheelDevicesPresent,
   autoConfigureWheel,
   buttonBindingDown,
   CAR_WHEEL_LOCK_DEG,
@@ -90,6 +91,7 @@ import {
   browserSplitsHats,
   browserLaysOutPads,
   connectedPads,
+  isControllerPad,
   isLikelyWheel,
   withBrowserLayout,
   setSplitHatsForTests,
@@ -109,6 +111,7 @@ import {
   unapplyFfbKnee,
 } from '../../src/lib/input/ffb-shaper';
 import { wheelTypePatch } from '../../src/lib/input/wheel-setup';
+import { detectedDevice } from '../../src/components/menu/steps/DeviceStep';
 import { KNOWN_DEVICES, MOZA_DEVICES, MOZA_DPAD_BUTTONS, MOZA_PADDLE_BUTTONS } from '../../src/lib/input/wheel-devices';
 import {
   DIRECTION_TEST_S,
@@ -983,6 +986,125 @@ check('an unplugged wheel is reported once (the game pauses), not silently hande
   assert.equal(r2.read([pad('DD base', '', [0.1])], pedalled, 1 / 60).wheelLost, true, 'pedals unplugged');
 });
 
+check('deterministic device routing: controller, keyboard, wheel, and non-steering peripheral isolation', () => {
+  const wheelId = 'MOZA R9 Base (Vendor: 346e Product: 0002)';
+  const pedalsId = 'MOZA SRP pedals (Vendor: 346e Product: 0003)';
+  const clutchId = 'Heusinkveld Sim Pedals Sprint (Vendor: 10c4 Product: 8b02)';
+  const xboxId = 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)';
+  const wheel = {
+    ...DEFAULT_WHEEL_SETTINGS,
+    steer: { padId: wheelId, axis: 0, center: 0, invert: false },
+    throttle: { padId: pedalsId, axis: 3, idle: -1, full: 1 },
+    brake: { padId: pedalsId, axis: 4, idle: -1, full: 1 },
+    clutch: { padId: clutchId, axis: 2, idle: -1, full: 1 },
+    handbrake: { padId: 'USB Handbrake', axis: 0, idle: -1, full: 1 },
+    buttons: { ...DEFAULT_WHEEL_SETTINGS.buttons, shiftUp: { padId: wheelId, button: 13 } },
+  };
+  const wheelPad = pad(wheelId, '', [0.7, 0], [13]);
+  const pedalsPad = pad(pedalsId, '', [0, 0, 0, 1, 1, -1]);
+  const clutchPad = pad(clutchId, '', [0, 0, 1]);
+  const handbrakePad = pad('USB Handbrake', '', [1]);
+  const xboxPad = pad(xboxId, 'standard', [-0.4, 0], [0], { 7: 0.6, 6: 0.2 });
+  const allPads = [wheelPad, pedalsPad, clutchPad, handbrakePad, xboxPad];
+
+  // 1. device === 'controller': routes strictly from standard controller with zero wheel/pedal interference
+  const ctrlReader = new DeviceInputReader();
+  const ctrlFrame = ctrlReader.read(allPads, { device: 'controller', wheel, padButtons: BUMPER_SHIFT_BUTTONS }, 1 / 60);
+  assert.equal(ctrlFrame.source, 'controller');
+  near(ctrlFrame.padSteer!, -0.4);
+  assert.equal(ctrlFrame.analogSteer, undefined);
+  near(ctrlFrame.throttle, 0.6);
+  near(ctrlFrame.brake, 0.2);
+  assert.equal(ctrlFrame.clutch, 0);
+  assert.ok(ctrlFrame.boostHeld);
+  assert.ok(!ctrlFrame.pressed.has('shiftUp'), 'wheel paddle must not fire in controller mode');
+  assert.equal(ctrlFrame.wheelLost, undefined);
+
+  // 2. device === 'keyboard': neutral DeviceFrame with source: null even with calibrated wheel & controller connected
+  const kbReader = new DeviceInputReader();
+  const kbFrame = kbReader.read(allPads, { device: 'keyboard', wheel, padButtons: BUMPER_SHIFT_BUTTONS }, 1 / 60);
+  assert.equal(kbFrame.source, null);
+  assert.equal(kbFrame.analogSteer, undefined);
+  assert.equal(kbFrame.padSteer, undefined);
+  assert.equal(kbFrame.throttle, 0);
+  assert.equal(kbFrame.brake, 0);
+  assert.equal(kbFrame.clutch, 0);
+  assert.equal(kbFrame.handbrake, 0);
+  assert.equal(kbFrame.boostHeld, false);
+  assert.equal(kbFrame.pressed.size, 0);
+  assert.equal(kbFrame.wheelLost, undefined);
+
+  // 3. Only standalone pedals, vJoy, or flight stick connected: never falls back to pads[0] for legacy steering
+  const nonSteeringPads = [
+    pad('Heusinkveld Sim Pedals Sprint', '', [0.8, 0.5, 0]),
+    pad('vJoy Device', '', [0.9, 0]),
+    pad('Thrustmaster T.16000M Joystick', '', [0.7, 0]),
+    pad('Thrustmaster TWCS Throttle', '', [0.6, 0]),
+  ];
+  for (const p of nonSteeringPads) {
+    for (const device of [undefined, 'controller', 'wheel'] as const) {
+      const f = new DeviceInputReader().read([p], { device, wheel: DEFAULT_WHEEL_SETTINGS, padButtons: DEFAULT_PAD_BUTTONS }, 1 / 60);
+      assert.equal(f.source, null, `${p.id} must not steer in device=${String(device)} mode`);
+      assert.equal(f.analogSteer, undefined);
+      assert.equal(f.padSteer, undefined);
+    }
+  }
+
+  // 4. Unlisted Thrustmaster, Moza, and Fanatec non-wheel accessories are rejected by isLikelyWheel and autoConfigureWheel
+  const nonWheelAccessories = [
+    'Thrustmaster T.16000M',
+    'Thrustmaster T.16000M Joystick',
+    'Thrustmaster TWCS Throttle',
+    'Thrustmaster T.Flight Hotas X',
+    'Thrustmaster T.Flight Rudder Pedals',
+    'Thrustmaster Warthog Joystick',
+    'Thrustmaster eSwap Pro Controller',
+    'Thrustmaster Button Box',
+    'Thrustmaster USB Accessory',
+    'MOZA AB9 Flight Stick',
+    'MOZA MTP Throttle',
+    'MOZA MRP Rudder',
+    'MOZA Button Box',
+    'MOZA Stalks',
+    'MOZA USB Accessory',
+    'FANATEC Button Box',
+    'FANATEC ClubSport USB Adapter',
+    'FANATEC ClubSport Shifter SQ',
+    'FANATEC USB Accessory',
+    'vJoy Device',
+  ];
+  for (const id of nonWheelAccessories) {
+    const p = pad(id, '', [0, 0, 0]);
+    assert.equal(isLikelyWheel(p), false, `isLikelyWheel must be false for ${id}`);
+    assert.equal(autoConfigureWheel([p], DEFAULT_WHEEL_SETTINGS), null, `autoConfigureWheel must be null for ${id}`);
+  }
+
+  // 5. Desktop non-standard gamepads: not flagged as wheels, detected as controller, use settings.padButtons (not WHEEL_FALLBACK_BUTTONS)
+  const desktopNonStd = pad('054c-0ce6-DualSense Wireless Controller', '', [0.25, 0], [12]);
+  assert.equal(isLikelyWheel(desktopNonStd), false);
+  assert.equal(isControllerPad(desktopNonStd), true);
+  assert.equal(detectedDevice([desktopNonStd]), 'controller');
+  assert.equal(detectedDevice([pad('Heusinkveld Sim Pedals Sprint', '', [0, 0, 0])]), null, 'pedals alone are neither wheel nor controller');
+  assert.equal(detectedDevice([wheelPad]), 'wheel');
+  const nsFrame = new DeviceInputReader().read(
+    [desktopNonStd, pedalsPad],
+    { device: 'controller', wheel, padButtons: DEFAULT_PAD_BUTTONS },
+    1 / 60,
+  );
+  assert.equal(nsFrame.source, 'legacy');
+  assert.ok(nsFrame.pressed.has('mfdUp'), 'non-standard gamepad uses settings.padButtons (D-pad 12 = mfdUp), not WHEEL_FALLBACK_BUTTONS');
+  assert.equal(nsFrame.throttle, 0, 'wheel pedals do not interfere with non-standard gamepad in controller mode');
+
+  // 6. Shared areBoundWheelDevicesPresent and wheelLost on standalone clutch disconnect
+  const rigWithClutch = [wheelPad, pedalsPad, clutchPad];
+  const rigWithoutClutch = [wheelPad, pedalsPad];
+  assert.equal(areBoundWheelDevicesPresent(rigWithClutch, wheel), true);
+  assert.equal(areBoundWheelDevicesPresent(rigWithoutClutch, wheel), false, 'missing standalone clutch pedal makes bound wheel incomplete');
+  const clutchReader = new DeviceInputReader();
+  assert.equal(clutchReader.read(rigWithClutch, { device: 'wheel', wheel, padButtons: DEFAULT_PAD_BUTTONS }, 1 / 60).wheelLost, undefined);
+  assert.equal(clutchReader.read(rigWithoutClutch, { device: 'wheel', wheel, padButtons: DEFAULT_PAD_BUTTONS }, 1 / 60).wheelLost, true, 'unplugging bound standalone clutch triggers wheelLost');
+});
+
 check('wheel shift paddles (e.g. Moza R3 buttons 12/13) never adjust TC / MFD dials, and MFD controls can be rebound and unbound', () => {
   const mozaR3Id = 'MOZA R3 Base (Vendor: 346e Product: 0005)';
   const mozaPad = (pressed: number[] = [], mapping = ''): PadLike => ({
@@ -1502,9 +1624,9 @@ check('Android: a controller Chrome lays out without the standard mapping (a han
   assert.equal(browserLaysOutPads('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'), false);
   assert.equal(browserLaysOutPads('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'), false);
   assert.equal(browserLaysOutPads('Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36 Edg/142.0.0.0'), false);
-  // A handheld's built-in pad, laid out with the triggers at 6 and 7 but no mapping: as reported it was a wheel
+  // A handheld's built-in pad, laid out with the triggers at 6 and 7 but no mapping: never flagged as a wheel, and Android lays it out as standard
   const odin = pad('Odin Controller', '', [0.3, 0, 0, 0], [0], { 7: 0.6, 6: 0.2 });
-  assert.equal(isLikelyWheel(odin), true, 'as reported');
+  assert.equal(isLikelyWheel(odin), false, 'a non-standard controller is not a wheel');
   const laid = withBrowserLayout(odin, true);
   assert.equal(laid.mapping, 'standard');
   assert.equal(laid.id, odin.id);
