@@ -7987,7 +7987,12 @@ export class DriveSession {
         if (physics.aiPaceScale !== undefined) {
           const base = autopilotPace;
           if (base.car !== physics) autopilotPace = { car: physics, pace: physics.aiPaceScale };
-          physics.aiPaceScale = autopilotPace.pace * (physics.aiAutopilot ? trackEnv.weatherPaceScale(physics) : 1) * coolDown.paceScale;
+          const autopilotWeatherPace = !physics.aiAutopilot
+            ? 1
+            : !physics.aiPlan && typeof physics.aiPlanGrip === "function"
+              ? trackEnv.weatherPaceMargin(physics)
+              : trackEnv.weatherPaceScale(physics);
+          physics.aiPaceScale = autopilotPace.pace * autopilotWeatherPace * coolDown.paceScale;
         }
         startupMonitor?.begin();
         const simStartMs = sessionPerf ? performance.now() : 0;
