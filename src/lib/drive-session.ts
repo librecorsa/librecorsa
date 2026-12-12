@@ -5921,8 +5921,11 @@ export class DriveSession {
       props: DEFAULT_SURFACE_TABLE.road,
       source: "",
     };
-    const isInPitlaneAt = (x: number, z: number, y: number): boolean =>
-      Boolean(physics.groundQuery?.query(x, z, y + 0.5, pitProbeHit) && pitProbeHit.surface === "pitlane");
+    const isInPitlaneAt = (x: number, z: number, y: number): boolean => {
+      const ground = physics.groundQuery;
+      if (!ground || ground.mayHavePitlaneAt?.(x, z) === false) return false;
+      return ground.query(x, z, y + 0.5, pitProbeHit) && pitProbeHit.surface === "pitlane";
+    };
     const radarInvQ = new THREE.Quaternion();
     // Audio cue edges: DRS available / open last frame, shift beep armed for this gear, rolling-start 3-2-1-GREEN
     const spotter = new SpotterEngine();
