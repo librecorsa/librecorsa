@@ -86,11 +86,25 @@ var toolchainPins = map[string]platformPins{
 			"d931c649850ffa7155b8ceffb400dc916ef325866e509cc52ae36e33e8fbb9a9", 150348872),
 		PythonApprox: 162 * mb,
 	},
+	"linux/arm64": {
+		UV: uvPin("aarch64-unknown-linux-gnu", "tar.gz", "0797542018e541a9288855df555c8077eed06f7a47d206362030480e8ecc9f3d", 16120245,
+			"6109e47a75f2380d1cc90b00a6ee82b7b5792ddf66588625ec168545ae17512e", 32432520),
+		Node: nodePin("linux-arm64", "tar.gz", "80a330b35415382878df18d41afbd106ea89bfb3be0087d6608e289a14c5cc7d", 62600078,
+			"de21e5b6e081aa16f86413aeba8c77fac44670cb6fe2748cc7c00329e6e6aa3a", 150330040),
+		PythonApprox: 162 * mb,
+	},
 	"windows/amd64": {
 		UV: uvPin("x86_64-pc-windows-msvc", "zip", "edd61f7f5728a56cc62455386661860bdfc7bab65872f39b0c25bdcc1d8e1beb", 15567875,
 			"7e6349bc24cfc7249f892c41298e4371826a19008c3cbcfe13eacd08ac398470", 32581424),
 		Node: nodePin("win-x64", "zip", "e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7", 41166246,
 			"f5109dc868ec38703ad8f305e0aceece717cb60d4889873f434017af4e96cccb", 100089160),
+		PythonApprox: 138 * mb,
+	},
+	"windows/arm64": {
+		UV: uvPin("aarch64-pc-windows-msvc", "zip", "72eed595983a4d7d22d79f21065b0f4479cc7e5c7a89104bb410c8f47559a878", 15747415,
+			"4514fb99c05235f1e98ff38dbfd59ecbc57fdb8a1922b5af20e09a227f51fb13", 31244592),
+		Node: nodePin("win-arm64", "zip", "181ebe431b90787113a9e4fc80d38ce86d37888a353a0386de44d2872e48cb97", 37036542,
+			"00edc356a01d7fe586beebe7519bb1acdff9dd62064ce4cf12ff1ed4a8d1810e", 88396104),
 		PythonApprox: 138 * mb,
 	},
 }
@@ -174,7 +188,9 @@ func (t *toolchain) nodePath() string {
 
 // stateFile records what the last complete setup installed, so a newer launcher (other pins) or converter (other
 // packages) sets up again
-func (t *toolchain) stateFile() string { return filepath.Join(t.dir, "toolchain.json") }
+func (t *toolchain) stateFile() string  { return filepath.Join(t.dir, "toolchain.json") }
+func (t *toolchain) pythonDir() string  { return filepath.Join(t.dir, "python") }
+func (t *toolchain) uvCacheDir() string { return filepath.Join(t.dir, "uv-cache") }
 
 type toolchainState struct {
 	UV       string `json:"uv"`
@@ -198,7 +214,54 @@ func (t *toolchain) ready(conv *converterInfo) bool {
 	if err != nil || json.Unmarshal(b, &have) != nil || have != t.wanted(conv) {
 		return false
 	}
+	if !t.hasManagedPython() || !nonEmptyDir(t.uvCacheDir()) {
+		return false
+	}
 	return t.checkProgram(t.pins.UV, true) == nil && t.checkProgram(t.pins.Node, true) == nil
+}
+
+// hasManagedPython reports whether python/ exists and holds at least one uv-managed Python binary.
+// Uses fast filesystem stats (no subprocesses) so status polling stays cheap.
+func (t *toolchain) hasManagedPython() bool {
+	entries, err := os.ReadDir(t.pythonDir())
+	if err != nil || len(entries) == 0 {
+		return false
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if strings.HasPrefix(name, ".") || !e.IsDir() {
+			continue
+		}
+		base := filepath.Join(t.pythonDir(), name)
+		for _, rel := range []string{filepath.Join("bin", "python3"), filepath.Join("bin", "python"), "python.exe"} {
+			if info, err := os.Stat(filepath.Join(base, rel)); err == nil && info.Mode().IsRegular() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// nonEmptyDir reports whether dir exists as a directory with at least one entry (O(1) via Readdirnames(1)).
+func nonEmptyDir(dir string) bool {
+	f, err := os.Open(dir)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	names, err := f.Readdirnames(1)
+	return err == nil && len(names) > 0
+}
+
+// clearPythonState removes toolchain.json, python/, and uv-cache/ so a repair reinstall starts clean.
+func (t *toolchain) clearPythonState() error {
+	if err := os.Remove(t.stateFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.RemoveAll(t.pythonDir()); err != nil {
+		return err
+	}
+	return os.RemoveAll(t.uvCacheDir())
 }
 
 // errProgramChanged is a downloaded program that isn't the pinned one any more (changed, replaced or linked)
@@ -583,9 +646,9 @@ func (t *toolchain) makeDir() error {
 // files of the player's, only the Pythons it installed itself, and the packages PyPI had on the pinned date
 func (t *toolchain) uvEnv() []string {
 	return []string{
-		"UV_CACHE_DIR=" + filepath.Join(t.dir, "uv-cache"),
-		"UV_PYTHON_INSTALL_DIR=" + filepath.Join(t.dir, "python"),
-		"UV_PYTHON_BIN_DIR=" + filepath.Join(t.dir, "python", "bin"),
+		"UV_CACHE_DIR=" + t.uvCacheDir(),
+		"UV_PYTHON_INSTALL_DIR=" + t.pythonDir(),
+		"UV_PYTHON_BIN_DIR=" + filepath.Join(t.pythonDir(), "bin"),
 		"UV_TOOL_DIR=" + filepath.Join(t.dir, "uv-tools"),
 		"UV_NO_CONFIG=1",
 		"UV_PYTHON_PREFERENCE=only-managed",
