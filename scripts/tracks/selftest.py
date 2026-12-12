@@ -557,10 +557,56 @@ def test_optimise_lines_validation_and_no_shell():
             pass
 
 
+def test_physics_patch_path_containment():
+    """port_ac_track.apply_physics_patch only opens relative paths canonically contained inside scripts/tracks/patches/
+    and raises ValueError without leaking host paths for absolute paths, .. traversals, symlinks outside, and bad types"""
+    import port_ac_track as pat
+
+    with tempfile.TemporaryDirectory() as tmp:
+        patches_dir = os.path.join(tmp, 'scripts', 'tracks', 'patches')
+        os.makedirs(patches_dir, exist_ok=True)
+        valid_patch = os.path.join(patches_dir, 'valid.json')
+        with open(valid_patch, 'w', encoding='utf-8') as f:
+            json.dump({'nodes': {}}, f)
+        outside_file = os.path.join(tmp, 'outside.json')
+        with open(outside_file, 'w', encoding='utf-8') as f:
+            json.dump({'nodes': {}}, f)
+        escape_link = os.path.join(patches_dir, 'escape.json')
+        os.symlink(outside_file, escape_link)
+
+        saved_root = pat.ROOT
+        pat.ROOT = tmp
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                pat.apply_physics_patch([], 'scripts/tracks/patches/valid.json')
+
+            bad_inputs = [
+                '/etc/passwd',
+                outside_file,
+                valid_patch,
+                '../outside.json',
+                'scripts/tracks/patches/../../../outside.json',
+                'scripts/tracks/patches/escape.json',
+                'scripts/tracks/patches',
+                '',
+                None,
+                123,
+                ['scripts/tracks/patches/valid.json'],
+            ]
+            for bad in bad_inputs:
+                try:
+                    pat.apply_physics_patch([], bad)
+                    raise AssertionError(f'expected ValueError for {bad!r}')
+                except ValueError as exc:
+                    assert tmp not in str(exc), f'error message leaked host path: {exc!r}'
+        finally:
+            pat.ROOT = saved_root
+
+
 TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, test_turn_names_over_the_start_line,
          test_carry_previous_lines, test_road_profile_height, test_subdivide_twisted_road, test_upsample_rows,
          test_recentre_wide_road, test_ac_mod_entry_ini_and_models, test_ac_mod_entry_zip_aip_lane,
-         test_optimise_lines_validation_and_no_shell]
+         test_optimise_lines_validation_and_no_shell, test_physics_patch_path_containment]
 
 if __name__ == '__main__':
     failed = 0

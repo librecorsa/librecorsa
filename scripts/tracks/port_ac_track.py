@@ -4271,12 +4271,31 @@ PATCH_NEAR_NODES = ('Track_Surface_Grass',)
 PATCH_NEAR_M = 0.02
 
 
+def resolve_physics_patch_path(rel):
+    """Resolve a relative physics patch path and verify it stays strictly inside scripts/tracks/patches/."""
+    if not isinstance(rel, str) or not rel or '\x00' in rel:
+        raise ValueError('physics patch path must be a non-empty relative path string')
+    if os.path.isabs(rel):
+        raise ValueError('physics patch path must be a relative path')
+    patches_dir = os.path.realpath(os.path.join(ROOT, 'scripts', 'tracks', 'patches'))
+    target = os.path.realpath(os.path.join(ROOT, rel))
+    try:
+        common = os.path.commonpath([patches_dir, target])
+    except ValueError as exc:
+        raise ValueError('physics patch path must stay inside scripts/tracks/patches/') from exc
+    if common != patches_dir or target == patches_dir:
+        raise ValueError('physics patch path must stay inside scripts/tracks/patches/')
+    return target
+
+
 def apply_physics_patch(extra, path, skip=()):
     """A table of physics vertex heights made by a fix to a built GLB (scripts/tracks/patches/*.json: per physics node,
     each vertex's exact float32 position, its new height and how many copies it has), laid into this build's physics
     meshes. Refuses a build that does not hold each vertex exactly as often as the table says: the table was made for
     one build of one mod, and on any other ground it would move the wrong vertices."""
-    with open(path, encoding='utf-8') as f:
+    target = resolve_physics_patch_path(path)
+    label = os.path.basename(target)
+    with open(target, encoding='utf-8') as f:
         patch = json.load(f)
     moved = []
     for name, entries in patch['nodes'].items():
@@ -4284,7 +4303,7 @@ def apply_physics_patch(extra, path, skip=()):
             continue
         at = [i for i, e in enumerate(extra) if e[0] == name]
         if len(at) != 1:
-            raise RuntimeError(f'{os.path.basename(path)}: {len(at)} {name} meshes in this build, expected one')
+            raise RuntimeError(f'{label}: {len(at)} {name} meshes in this build, expected one')
         i = at[0]
         P = np.asarray(extra[i][1], np.float32).copy()
         index, by_xz = {}, {}
@@ -4299,7 +4318,7 @@ def apply_physics_patch(extra, path, skip=()):
                 todo.append((e, hits))
                 claimed.update(hits)
             elif hits or name not in PATCH_NEAR_NODES:
-                raise RuntimeError(f'{os.path.basename(path)}: {name} vertex ({e["x"]}, {e["y"]}, {e["z"]}) found '
+                raise RuntimeError(f'{label}: {name} vertex ({e["x"]}, {e["y"]}, {e["z"]}) found '
                                    f'{len(hits)} times, expected {e["count"]}: not the build this patch was made for')
             else:
                 todo.append((e, None))
@@ -4310,7 +4329,7 @@ def apply_physics_patch(extra, path, skip=()):
                 cand = [k for k in by_xz.get((np.float32(e['x']), np.float32(e['z'])), [])
                         if k not in claimed and abs(float(P[k, 1]) - e['y']) <= PATCH_NEAR_M]
                 if len(cand) != e['count']:
-                    raise RuntimeError(f'{os.path.basename(path)}: {name} vertex ({e["x"]}, {e["y"]}, {e["z"]}) found '
+                    raise RuntimeError(f'{label}: {name} vertex ({e["x"]}, {e["y"]}, {e["z"]}) found '
                                        f'{len(cand)} times within {PATCH_NEAR_M} m, expected {e["count"]}')
                 claimed.update(cand)
                 hits = cand
@@ -4320,7 +4339,7 @@ def apply_physics_patch(extra, path, skip=()):
             P[hits, 1] = np.float32(e['newY'])
         extra[i] = (extra[i][0], P, *extra[i][2:])
         moved.append(f'{name} {len(entries)}' + (f' ({near} matched within {PATCH_NEAR_M * 100:.0f} cm)' if near else ''))
-    log(f'  physics patch {os.path.basename(path)}: ' + ', '.join(moved) + (f' (left out: {", ".join(skip)})' if skip else ''))
+    log(f'  physics patch {label}: ' + ', '.join(moved) + (f' (left out: {", ".join(skip)})' if skip else ''))
 
 
 def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, width, ds, off, extra, visual_items, cfg=None):
@@ -6752,10 +6771,16 @@ def build_from_sources(tid, cfg, args, src):
         )
         if cfg.get('offroadOverRoad'):
             extra = offroad_over_road(extra, soup, road_set, off, xz, rgt2, width, ds)
-        for rel in cfg.get('physicsPatches', ()):
+        patches = cfg.get('physicsPatches', ())
+        if patches is None:
+            patches = ()
+        if not isinstance(patches, (list, tuple)):
+            raise ValueError('physicsPatches must be a list or tuple of relative paths')
+        for rel in patches:
             # Before the kerbs: modelled kerbs are seated on the patched road and run-off. Their own table entries
             # are left out, as the kerb is built afresh
-            apply_physics_patch(extra, os.path.join(ROOT, rel),
+            resolve_physics_patch_path(rel)
+            apply_physics_patch(extra, rel,
                                 skip=('Track_Surface_Kerb',) if modelled_kerbs else ())
         if modelled_kerbs:
             if not build_modelled_kerb_mesh(phys_tris['kerb'], phys_tris['road'], xz, tan2, rgt2, width, ds, off, extra,
