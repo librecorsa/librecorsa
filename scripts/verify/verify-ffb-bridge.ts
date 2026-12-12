@@ -15,6 +15,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createSocket } from "node:dgram";
 import { request } from "node:http";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -25,15 +26,22 @@ import {
   HELPER_IDLE_MS,
   HELPER_RETRY_MS,
   helperLineOf,
+  httpStatusOf,
   isOptionalPropertyNote,
   mayStartHelper,
   normaliseOrigin,
   originAllowed,
   parseAllowedOrigins,
+  parseBridgePort,
+  parseTelemetryHost,
   shouldRelease,
+  TEL_MAX_BYTES,
+  telemetryPayloadOf,
   TEST_HOLD_MS,
   WHEEL_BUSY_HR,
   WHEEL_BUSY_MESSAGE,
+  type BridgeHost,
+  type BridgeHttpStatus,
 } from "../ffb-bridge/bridge-core";
 import { canTestDirection, type FfbStatus, WheelFfbClient } from "../../src/lib/input/wheel-ffb";
 import { DEFAULT_WHEEL_SETTINGS } from "../../src/lib/input/device-input";
@@ -59,8 +67,40 @@ const freePort = () =>
     });
   });
 
+/** HTTP GET / on the bridge: returns parsed JSON body */
+const getHttpStatus = (port: number) =>
+  new Promise<Record<string, unknown>>((done, fail) => {
+    const req = request({ host: "127.0.0.1", port, path: "/", method: "GET" }, (res) => {
+      let raw = "";
+      res.setEncoding("utf8");
+      res.on("data", (c) => (raw += c));
+      res.on("end", () => {
+        try {
+          done(JSON.parse(raw) as Record<string, unknown>);
+        } catch (e) {
+          fail(e);
+        }
+      });
+    });
+    req.on("error", fail);
+    req.end();
+  });
+
+/** Builds a masked client text frame (RFC 6455) */
+const maskedFrame = (text: string): Buffer => {
+  const payload = Buffer.from(text, "utf8");
+  const head =
+    payload.length < 126
+      ? Buffer.from([0x81, 0x80 | payload.length])
+      : Buffer.from([0x81, 0x80 | 126, payload.length >> 8, payload.length & 0xff]);
+  const mask = Buffer.from([1, 2, 3, 4]);
+  const masked = Buffer.alloc(payload.length);
+  for (let i = 0; i < payload.length; i++) masked[i] = payload[i] ^ mask[i & 3];
+  return Buffer.concat([head, mask, masked]);
+};
+
 /** A WebSocket handshake from `origin`: the status code, and the first text frame's JSON when it upgraded */
-const handshake = (port: number, origin: string) =>
+const handshake = (port: number, origin: string, extra?: Buffer) =>
   new Promise<{ status: number; first: Record<string, unknown> | null }>((done, fail) => {
     const req = request({
       host: "127.0.0.1",
@@ -68,6 +108,7 @@ const handshake = (port: number, origin: string) =>
       headers: { Connection: "Upgrade", Upgrade: "websocket", Origin: origin, "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Version": "13" },
     });
     req.on("upgrade", (_res, socket, head: Buffer) => {
+      if (extra) socket.write(extra);
       // The first frame may come in the same packet as the 101 answer: Node hands it over as `head` then
       let buf = head;
       const frame = () => {
@@ -76,8 +117,12 @@ const handshake = (port: number, origin: string) =>
         const off = len === 126 ? 4 : 2;
         const n = len === 126 ? (buf.length >= 4 ? buf.readUInt16BE(2) : Infinity) : len;
         if (buf.length < off + n) return false;
-        socket.destroy();
-        done({ status: 101, first: JSON.parse(buf.subarray(off, off + n).toString("utf8")) });
+        const finish = () => {
+          socket.destroy();
+          done({ status: 101, first: JSON.parse(buf.subarray(off, off + n).toString("utf8")) });
+        };
+        if (extra) setTimeout(finish, 80);
+        else finish();
         return true;
       };
       if (frame()) return;
@@ -105,6 +150,10 @@ await check("the cases the desktop app's relay is tested on too (scripts/ffb-bri
     codes: { status: Status; code: string; busyWording?: boolean }[];
     notes: { line: string; optional: boolean }[];
     lines: { msg: unknown; line: string | null }[];
+    telemetryHosts: { raw: string; host: string; rejected: boolean }[];
+    bridgePorts: { raw: string; want: number }[];
+    telemetryPayloads: { port: unknown; d: unknown; valid: boolean }[];
+    httpStatus: { host: BridgeHost; port: number; status: Status; want: BridgeHttpStatus }[];
   };
   for (const c of cases.origins) assert.equal(normaliseOrigin(c.raw), c.want, `origin ${c.raw}`);
   for (const c of cases.allowList) assert.deepEqual(parseAllowedOrigins(c.raw), { origins: c.origins, rejected: c.rejected }, c.raw);
@@ -116,6 +165,21 @@ await check("the cases the desktop app's relay is tested on too (scripts/ffb-bri
   }
   for (const c of cases.notes) assert.equal(isOptionalPropertyNote(c.line), c.optional, c.line);
   for (const c of cases.lines) assert.equal(helperLineOf(c.msg), c.line, JSON.stringify(c.msg));
+  for (const c of cases.telemetryHosts) {
+    assert.deepEqual(parseTelemetryHost(c.raw), { host: c.host, rejected: c.rejected }, `telemetryHost ${c.raw}`);
+  }
+  for (const c of cases.bridgePorts) {
+    assert.equal(parseBridgePort(c.raw), c.want, `bridgePort ${c.raw}`);
+  }
+  for (const c of cases.telemetryPayloads) {
+    const got = telemetryPayloadOf(c.port, c.d);
+    assert.equal(got !== null, c.valid, `telemetryPayload port=${String(c.port)} d=${JSON.stringify(c.d)}`);
+  }
+  // Oversized payload (> 8 KiB) is rejected
+  assert.equal(telemetryPayloadOf(20777, { pad: "x".repeat(TEL_MAX_BYTES) }), null);
+  for (const c of cases.httpStatus) {
+    assert.deepEqual(httpStatusOf(c.host, c.port, c.status), c.want, `httpStatus ${c.host}:${c.port}`);
+  }
 });
 
 await check("origins: trailing slash, case, quotes, spaces and a bare host all read as the browser's Origin", () => {
@@ -392,11 +456,41 @@ if (process.platform === "win32") {
       const started = Date.now();
       while (!log.includes("Pages it takes") && Date.now() - started < 20_000) await new Promise((r) => setTimeout(r, 50));
       assert.ok(log.includes("Pages it takes: pages on this PC (localhost, 127.0.0.1), https://librecorsa.org."), log);
-      const site = await handshake(port, "https://librecorsa.org");
-      assert.equal(site.status, 101);
-      assert.equal(site.first?.type, "status");
-      assert.equal(site.first?.code, "telemetryOnly");
-      assert.equal(site.first?.host, "node");
+      const httpJson = await getHttpStatus(port);
+      assert.equal(httpJson.bridge, "librecorsa-ffb");
+      assert.equal(httpJson.host, "node");
+      assert.equal(httpJson.port, port);
+      assert.equal(httpJson.code, "telemetryOnly");
+      assert.equal(httpJson.ok, false);
+      const udp1 = createSocket("udp4");
+      const udp2 = createSocket("udp4");
+      try {
+        await new Promise<void>((r) => udp1.bind(0, "127.0.0.1", r));
+        await new Promise<void>((r) => udp2.bind(0, "127.0.0.1", r));
+        const p1 = udp1.address().port;
+        const p2 = udp2.address().port;
+        const got1: string[] = [];
+        const got2: string[] = [];
+        udp1.on("message", (m) => got1.push(m.toString("utf8")));
+        udp2.on("message", (m) => got2.push(m.toString("utf8")));
+        const frames = Buffer.concat([
+          maskedFrame(JSON.stringify({ t: "tel", port: p1, d: [1] })),
+          maskedFrame(JSON.stringify({ t: "tel", port: p1, d: { v: 1, speedKmh: 120 } })),
+          maskedFrame(JSON.stringify({ t: "tel", port: p2, d: { v: 1, speedKmh: 140 } })),
+        ]);
+        const site = await handshake(port, "https://librecorsa.org", frames);
+        assert.equal(site.status, 101);
+        assert.equal(site.first?.type, "status");
+        assert.equal(site.first?.code, "telemetryOnly");
+        assert.equal(site.first?.host, "node");
+        assert.deepEqual(got1, [JSON.stringify({ v: 1, speedKmh: 120 })], "array payload rejected, object delivered");
+        assert.deepEqual(got2, [JSON.stringify({ v: 1, speedKmh: 140 })], "second port delivered");
+        assert.ok(log.includes(`Telemetry → udp://127.0.0.1:${p1}`), log);
+        assert.ok(log.includes(`Telemetry → udp://127.0.0.1:${p2}`), "port change logged");
+      } finally {
+        udp1.close();
+        udp2.close();
+      }
       const other = await handshake(port, "https://evil.example");
       assert.equal(other.status, 403);
       await new Promise((r) => setTimeout(r, 100));

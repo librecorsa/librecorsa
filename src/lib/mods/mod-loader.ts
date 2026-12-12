@@ -40,10 +40,15 @@ let state: ModsState = { packages: [] };
 /** The packages read at the last load (empty before one) */
 export const modsState = (): ModsState => state;
 
-interface FolderEntry {
+export interface FolderEntry {
   id: string;
   hash?: string;
 }
+
+export type FolderIndexResult =
+  | { status: "ok"; entries: FolderEntry[] }
+  | { status: "missing" }
+  | { status: "error"; reason: "timeout" | "network" | "http"; error?: unknown };
 
 /** How long the start waits for a folder of packages to answer before going on without it */
 const FOLDER_INDEX_TIMEOUT_MS = 1500;
@@ -63,24 +68,43 @@ export const modsSwitchedOff = (): boolean => {
 /** Dev-only index of repository test fixtures served outside `public/` (`next.config.ts` in `next dev` only) */
 const DEV_FOLDER_INDEX_PATH = "/mods/_dev.json";
 
-async function readFolderIndex(indexPath = FOLDER_INDEX_PATH): Promise<FolderEntry[]> {
-  if (!modsAvailable()) return [];
+export async function readFolderIndex(indexPath = FOLDER_INDEX_PATH): Promise<FolderIndexResult> {
+  if (!modsAvailable()) return { status: "missing" };
   const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), FOLDER_INDEX_TIMEOUT_MS);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    abort.abort();
+  }, FOLDER_INDEX_TIMEOUT_MS);
   try {
     const res = await fetch(withBasePath(indexPath), { cache: "no-cache", signal: abort.signal });
-    if (!res.ok) return [];
+    if (res.status === 404) return { status: "missing" };
+    if (!res.ok) return { status: "error", reason: "http", error: new Error(`HTTP ${res.status}`) };
     const index = (await res.json()) as { packages?: unknown };
-    if (!Array.isArray(index.packages)) return [];
-    return index.packages
+    if (!Array.isArray(index.packages)) return { status: "ok", entries: [] };
+    const entries = index.packages
       .filter((p): p is FolderEntry => !!p && isModPackageId((p as FolderEntry).id))
       .map((p) => ({ id: p.id, hash: isSha256Hex(p.hash) ? p.hash : undefined }));
-  } catch {
-    // No folder of packages beside this copy of the game, or none that answered in time
-    return [];
+    return { status: "ok", entries };
+  } catch (err) {
+    const isAbort = timedOut || (err instanceof Error && err.name === "AbortError");
+    return { status: "error", reason: isAbort ? "timeout" : "network", error: err };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function readFolderIndexWithRetry(indexPath = FOLDER_INDEX_PATH): Promise<{ entries: FolderEntry[]; failed: boolean }> {
+  let res = await readFolderIndex(indexPath);
+  if (res.status === "error") {
+    console.warn(`Folder mod index (${indexPath}) failed (${res.reason}); retrying:`, res.error);
+    res = await readFolderIndex(indexPath);
+    if (res.status === "error") {
+      console.warn(`Folder mod index (${indexPath}) failed after retry (${res.reason}):`, res.error);
+      return { entries: [], failed: true };
+    }
+  }
+  return { entries: res.status === "ok" ? res.entries : [], failed: false };
 }
 
 async function readFolderJson(id: string, path = "mod.json"): Promise<unknown> {
@@ -154,15 +178,19 @@ interface ReadPackage {
  * game: the Mods panel's list
  */
 export async function readPackages(): Promise<LoadedPackage[]> {
-  return (await readAll()).map((r) => r.pkg);
+  return (await readAll()).packages.map((r) => r.pkg);
 }
 
-async function readAll(): Promise<ReadPackage[]> {
-  const [local, folder, devFolder] = await Promise.all([
+async function readAll(): Promise<{ packages: ReadPackage[]; folderFailed: boolean }> {
+  const [local, folderRes, devFolderRes] = await Promise.all([
     modsStorageAvailable() ? readInstalled() : Promise.resolve([]),
-    readFolderIndex(),
-    process.env.NODE_ENV === "development" ? readFolderIndex(DEV_FOLDER_INDEX_PATH) : Promise.resolve([]),
+    readFolderIndexWithRetry(),
+    process.env.NODE_ENV === "development"
+      ? readFolderIndex(DEV_FOLDER_INDEX_PATH)
+      : Promise.resolve<FolderIndexResult>({ status: "missing" }),
   ]);
+  const folder = folderRes.entries;
+  const devFolder = devFolderRes.status === "ok" ? devFolderRes.entries : [];
   const off = disabledPackages();
   const known = modDefinitions();
   const packages: ReadPackage[] = [];
@@ -192,16 +220,16 @@ async function readAll(): Promise<ReadPackage[]> {
     const profiles = pkg.manifest ? await readCarProfiles(pkg as LoadedPackage & { manifest: ModManifest }) : new Map<string, CarSimProfile>();
     packages.push({ pkg, profiles });
   }
-  return packages;
+  return { packages, folderFailed: folderRes.failed };
 }
 
-async function load(): Promise<ModsState> {
-  const read = await readAll();
+async function load(): Promise<{ state: ModsState; folderFailed: boolean }> {
+  const { packages: read, folderFailed } = await readAll();
   const packages = read.map((r) => r.pkg);
   if (modsSwitchedOff()) {
     // Listed (the panel can switch one off or remove it), nothing added
     state = { packages };
-    return state;
+    return { state, folderFailed };
   }
   const tracks: TrackInfo[] = [];
   const content = [];
@@ -214,19 +242,40 @@ async function load(): Promise<ModsState> {
   registerModTracks(tracks);
   registerModContent(content);
   state = { packages };
-  return state;
+  return { state, folderFailed };
 }
 
 /**
  * Reads the installed packages and adds what they hold, once per page (later calls get the same answer). It never
- * rejects: a package that can't be read is listed with its problem, and the game starts without it.
+ * rejects: a package that can't be read is listed with its problem, and the game starts without it. On a transient
+ * folder-index timeout or network error, it retries once and leaves the cache clear if it still fails so later calls
+ * can recover.
  */
 export function loadMods(): Promise<ModsState> {
   // On the web nothing is read: not the browser's storage, not a folder
   if (!modsAvailable()) return Promise.resolve(state);
-  loading ??= load().catch((err) => {
-    console.warn("Mods could not be read:", err);
-    return state;
-  });
+  if (!loading) {
+    const attempt = load()
+      .then(({ state: next, folderFailed }) => {
+        if (folderFailed && loading === attempt) {
+          loading = null;
+        }
+        return next;
+      })
+      .catch((err) => {
+        console.warn("Mods could not be read:", err);
+        if (loading === attempt) {
+          loading = null;
+        }
+        return state;
+      });
+    loading = attempt;
+  }
   return loading;
+}
+
+/** Resets cached loader state for automated verification scripts */
+export function resetModsLoaderForTest(): void {
+  loading = null;
+  state = { packages: [] };
 }

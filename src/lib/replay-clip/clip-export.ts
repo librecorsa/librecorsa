@@ -31,6 +31,15 @@ const WEBM_AUDIO_CODEC = { opus: "A_OPUS", aac: "A_AAC" } as const;
 
 const asError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)));
 
+function safeClose(resource: { close(): void; state?: string } | null | undefined): void {
+  if (!resource || resource.state === "closed") return;
+  try {
+    resource.close();
+  } catch {
+    // Closed already
+  }
+}
+
 /** A sound track's encoded chunks, in order */
 export interface ClipSoundTrack {
   audio: ClipAudio;
@@ -63,31 +72,43 @@ export async function measureEncoderDelay(audio: ClipAudio): Promise<number> {
     const encoded: { chunk: EncodedAudioChunk; meta?: EncodedAudioChunkMetadata }[] = [];
     let failed = false;
     const encoder = new AudioEncoder({ output: (chunk, meta) => encoded.push(meta ? { chunk, meta } : { chunk }), error: () => (failed = true) });
-    encoder.configure(clipAudioEncoderConfig(audio));
-    const planar = new Float32Array(n * 2);
-    planar.set(source, 0);
-    planar.set(source, n);
-    const pcm = new AudioData({ format: "f32-planar", sampleRate: rate, numberOfFrames: n, numberOfChannels: 2, timestamp: 0, data: planar });
-    encoder.encode(pcm);
-    pcm.close();
-    await encoder.flush();
-    encoder.close();
+    try {
+      encoder.configure(clipAudioEncoderConfig(audio));
+      const planar = new Float32Array(n * 2);
+      planar.set(source, 0);
+      planar.set(source, n);
+      const pcm = new AudioData({ format: "f32-planar", sampleRate: rate, numberOfFrames: n, numberOfChannels: 2, timestamp: 0, data: planar });
+      try {
+        encoder.encode(pcm);
+      } finally {
+        safeClose(pcm);
+      }
+      await encoder.flush();
+    } finally {
+      safeClose(encoder);
+    }
     if (failed || !encoded.length) return 0;
     const decoded: Float32Array[] = [];
     const decoder = new AudioDecoder({
       output: (data) => {
-        const out = new Float32Array(data.numberOfFrames);
-        data.copyTo(out, { planeIndex: 0, format: "f32-planar" });
-        decoded.push(out);
-        data.close();
+        try {
+          const out = new Float32Array(data.numberOfFrames);
+          data.copyTo(out, { planeIndex: 0, format: "f32-planar" });
+          decoded.push(out);
+        } finally {
+          safeClose(data);
+        }
       },
       error: () => (failed = true),
     });
-    const config = encoded.find((e) => e.meta?.decoderConfig)?.meta?.decoderConfig;
-    decoder.configure(config ?? { codec: audio.codec, sampleRate: rate, numberOfChannels: 2 });
-    for (const { chunk } of encoded) decoder.decode(chunk);
-    await decoder.flush();
-    decoder.close();
+    try {
+      const config = encoded.find((e) => e.meta?.decoderConfig)?.meta?.decoderConfig;
+      decoder.configure(config ?? { codec: audio.codec, sampleRate: rate, numberOfChannels: 2 });
+      for (const { chunk } of encoded) decoder.decode(chunk);
+      await decoder.flush();
+    } finally {
+      safeClose(decoder);
+    }
     if (failed) return 0;
     const out = new Float32Array(decoded.reduce((sum, d) => sum + d.length, 0));
     let at = 0;
@@ -146,7 +167,12 @@ export class ClipSoundEncoder {
         this.failure ??= asError(err);
       },
     });
-    this.encoder.configure(clipAudioEncoderConfig(audio));
+    try {
+      this.encoder.configure(clipAudioEncoderConfig(audio));
+    } catch (err) {
+      safeClose(this.encoder);
+      throw err;
+    }
   }
 
   get error(): Error | null {
@@ -193,21 +219,20 @@ export class ClipSoundEncoder {
   /** Every sample given: the encoded track */
   async finish(): Promise<ClipSoundTrack> {
     if (this.closed) throw new Error("sound closed");
-    await this.encoder.flush();
-    if (this.failure) throw this.failure;
-    this.closed = true;
-    this.encoder.close();
-    return { audio: this.audio, chunks: this.chunks };
+    try {
+      await this.encoder.flush();
+      if (this.failure) throw this.failure;
+      return { audio: this.audio, chunks: this.chunks };
+    } finally {
+      this.closed = true;
+      safeClose(this.encoder);
+    }
   }
 
   cancel(): void {
     if (this.closed) return;
     this.closed = true;
-    try {
-      this.encoder.close();
-    } catch {
-      // Closed already
-    }
+    safeClose(this.encoder);
   }
 }
 
@@ -382,12 +407,17 @@ export class ClipEncoder {
         this.failure ??= asError(err);
       },
     });
-    this.encoder.configure(clipEncoderConfig(format));
-    this.canvas = new OffscreenCanvas(width, height);
-    const ctx = this.canvas.getContext("2d", { alpha: false });
-    if (!ctx) throw new Error("no 2D canvas for the clip");
-    this.ctx = ctx;
-    this.ctx.imageSmoothingQuality = "high";
+    try {
+      this.encoder.configure(clipEncoderConfig(format));
+      this.canvas = new OffscreenCanvas(width, height);
+      const ctx = this.canvas.getContext("2d", { alpha: false });
+      if (!ctx) throw new Error("no 2D canvas for the clip");
+      this.ctx = ctx;
+      this.ctx.imageSmoothingQuality = "high";
+    } catch (err) {
+      safeClose(this.encoder);
+      throw err;
+    }
   }
 
   /** A piece of the file, written after the ones before it */
@@ -447,10 +477,13 @@ export class ClipEncoder {
   /** Every frame given: the file */
   async finish(): Promise<File> {
     if (this.closed) throw new Error("clip closed");
-    await this.encoder.flush();
-    if (this.failure) throw this.failure;
-    this.closed = true;
-    this.encoder.close();
+    try {
+      await this.encoder.flush();
+      if (this.failure) throw this.failure;
+    } finally {
+      this.closed = true;
+      safeClose(this.encoder);
+    }
     this.addSound();
     const bytes = this.mux.finalize();
     const { format, output } = this;
@@ -466,11 +499,7 @@ export class ClipEncoder {
   cancel(): void {
     if (this.closed) return;
     this.closed = true;
-    try {
-      this.encoder.close();
-    } catch {
-      // Closed already (an error closes it)
-    }
+    safeClose(this.encoder);
   }
 }
 

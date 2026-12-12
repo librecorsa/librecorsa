@@ -61,5 +61,83 @@
     { "msg": { "t": "tel", "port": 20777, "d": {} }, "line": null },
     { "msg": "F 1", "line": null },
     { "msg": null, "line": null }
+  ],
+  "telemetryHosts": [
+    { "raw": "", "host": "127.0.0.1", "rejected": false },
+    { "raw": "  127.0.0.1  ", "host": "127.0.0.1", "rejected": false },
+    { "raw": "192.168.1.30", "host": "192.168.1.30", "rejected": false },
+    { "raw": "10.0.0.2", "host": "10.0.0.2", "rejected": false },
+    { "raw": "172.16.0.1", "host": "172.16.0.1", "rejected": false },
+    { "raw": "172.31.255.254", "host": "172.31.255.254", "rejected": false },
+    { "raw": "172.15.0.1", "host": "127.0.0.1", "rejected": true },
+    { "raw": "172.32.0.1", "host": "127.0.0.1", "rejected": true },
+    { "raw": "192.168.001.010", "host": "127.0.0.1", "rejected": true },
+    { "raw": "10.00.0.1", "host": "127.0.0.1", "rejected": true },
+    { "raw": "127.0.0.01", "host": "127.0.0.1", "rejected": true },
+    { "raw": "8.8.8.8", "host": "127.0.0.1", "rejected": true },
+    { "raw": "example.com", "host": "127.0.0.1", "rejected": true },
+    { "raw": "192.168.1.300", "host": "127.0.0.1", "rejected": true }
+  ],
+  "bridgePorts": [
+    { "raw": "", "want": 18500 },
+    { "raw": "18500", "want": 18500 },
+    { "raw": " 19000 ", "want": 19000 },
+    { "raw": "1", "want": 1 },
+    { "raw": "65535", "want": 65535 },
+    { "raw": "0", "want": 18500 },
+    { "raw": "-1", "want": 18500 },
+    { "raw": "65536", "want": 18500 },
+    { "raw": "18500.5", "want": 18500 },
+    { "raw": "abc", "want": 18500 },
+    { "raw": "18500px", "want": 18500 }
+  ],
+  "telemetryPayloads": [
+    { "port": 20777, "d": { "v": 1, "speedKmh": 120 }, "valid": true },
+    { "port": 1024, "d": {}, "valid": true },
+    { "port": 65535, "d": {}, "valid": true },
+    { "port": 1023, "d": {}, "valid": false },
+    { "port": 65536, "d": {}, "valid": false },
+    { "port": 20777.5, "d": {}, "valid": false },
+    { "port": "20777", "d": {}, "valid": false },
+    { "port": 20777, "d": [1], "valid": false },
+    { "port": 20777, "d": null, "valid": false },
+    { "port": 20777, "d": "hello", "valid": false },
+    { "port": 20777, "d": 42, "valid": false },
+    { "port": 20777, "d": true, "valid": false }
+  ],
+  "httpStatus": [
+    {
+      "host": "launcher",
+      "port": 18500,
+      "status": { "ok": false, "device": null, "axes": 0, "error": null },
+      "want": { "bridge": "librecorsa-ffb", "host": "launcher", "port": 18500, "ok": false, "device": null, "axes": 0, "error": null, "code": "waiting" }
+    },
+    {
+      "host": "node",
+      "port": 19000,
+      "status": { "ok": false, "device": null, "axes": 0, "error": "Telemetry only: no force feedback through the bridge" },
+      "want": { "bridge": "librecorsa-ffb", "host": "node", "port": 19000, "ok": false, "device": null, "axes": 0, "error": "Telemetry only: no force feedback through the bridge", "code": "telemetryOnly" }
+    },
+    {
+      "host": "launcher",
+      "port": 18500,
+      "status": { "ok": true, "device": "SIMAGIC Alpha EVO Wheelbase", "axes": 1, "error": null },
+      "want": { "bridge": "librecorsa-ffb", "host": "launcher", "port": 18500, "ok": true, "device": "SIMAGIC Alpha EVO Wheelbase", "axes": 1, "error": null, "code": "driving" }
+    },
+    {
+      "host": "node",
+      "port": 18500,
+      "status": { "ok": false, "device": "X", "axes": 0, "error": "No device took a force-feedback effect (X: Acquire failed (0x800700AA))." },
+      "want": {
+        "bridge": "librecorsa-ffb",
+        "host": "node",
+        "port": 18500,
+        "ok": false,
+        "device": "X",
+        "axes": 0,
+        "error": "The wheel is busy: another program holds its force feedback (another sim, the wheel's own software, or a browser tab driving it under Force feedback → Connection → Browser connection). Close it; the bridge tries again by itself",
+        "code": "busy"
+      }
+    }
   ]
 }

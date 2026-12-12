@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/binary"
@@ -14,8 +13,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -42,12 +39,15 @@ type ffbRelay struct {
 	// helperCmd makes the helper's command; nil: telemetry only (not Windows, or no helper to run)
 	helperCmd func() (*exec.Cmd, error)
 	// noHelper is the status while there is no helper to run (telemetry only, or why it is missing)
-	noHelper *helperStatus
-	telHost  string
-	now      func() time.Time
-	logf     func(format string, args ...any)
+	noHelper  *helperStatus
+	telHost   string
+	telIP     net.IP
+	now       func() time.Time
+	logf      func(format string, args ...any)
+	listenUDP func() (*net.UDPConn, error)
 
 	mu       sync.Mutex
+	port     int
 	status   helperStatus
 	client   *wsConn
 	helper   *helperRun
@@ -59,10 +59,12 @@ type ffbRelay struct {
 	testAfterRelease string
 	closed           bool
 
-	tel      *net.UDPConn
-	telTok   float64
-	telLast  time.Time
-	telNoted bool
+	tel               *net.UDPConn
+	telTok            float64
+	telLast           time.Time
+	telPort           int
+	telOpenErrLogged  bool
+	telWriteErrLogged bool
 
 	listening atomic.Bool
 	ln        net.Listener
@@ -141,9 +143,11 @@ func newFfbRelay(allowRaw, telHostRaw string, helperCmd func() (*exec.Cmd, error
 	for _, bad := range rejected {
 		logf("FFB_ALLOW_ORIGIN: %q is not a web address (such as https://librecorsa.org); left out.", bad)
 	}
+	host := telemetryHost(telHostRaw, logf)
 	r := &ffbRelay{
 		allowed: allowed, helperCmd: helperCmd, noHelper: noHelper, now: time.Now, logf: logf,
-		telHost: telemetryHost(telHostRaw, logf), telTok: telRatePerS, stopTick: make(chan struct{}),
+		telHost: host, telIP: net.ParseIP(host), port: ffbPort, telTok: telRatePerS, stopTick: make(chan struct{}),
+		listenUDP: func() (*net.UDPConn, error) { return net.ListenUDP("udp4", nil) },
 	}
 	r.status = r.idleStatus()
 	return r
@@ -192,6 +196,9 @@ func (r *ffbRelay) serve(ln net.Listener) {
 		return
 	}
 	r.ln = ln
+	if ta, ok := ln.Addr().(*net.TCPAddr); ok {
+		r.port = ta.Port
+	}
 	r.srv = &http.Server{Handler: r, ReadHeaderTimeout: 10 * time.Second}
 	srv := r.srv
 	r.mu.Unlock()
@@ -220,8 +227,9 @@ func (r *ffbRelay) close() {
 		return
 	}
 	r.closed = true
-	srv, client, h := r.srv, r.client, r.helper
+	srv, client, h, tel := r.srv, r.client, r.helper, r.tel
 	r.client = nil
+	r.tel = nil
 	close(r.stopTick)
 	r.mu.Unlock()
 	if srv != nil {
@@ -237,8 +245,8 @@ func (r *ffbRelay) close() {
 		case <-time.After(2 * time.Second):
 		}
 	}
-	if r.tel != nil {
-		r.tel.Close()
+	if tel != nil {
+		tel.Close()
 	}
 }
 
@@ -247,7 +255,7 @@ func (r *ffbRelay) close() {
 func (r *ffbRelay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if !strings.EqualFold(req.Header.Get("Upgrade"), "websocket") {
 		r.mu.Lock()
-		body := map[string]any{"bridge": "librecorsa-ffb", "host": "launcher", "status": statusForPage(r.status)}
+		body := httpStatusOf("launcher", r.port, r.status)
 		r.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(body)
@@ -644,46 +652,22 @@ func (w logWriter) Write(p []byte) (int, error) {
 
 // ---- Telemetry out: one page packet → one UDP datagram
 
-const (
-	telMaxBytes = 8 * 1024
-	telRatePerS = 120
-)
-
-var privateIPv4 = regexp.MustCompile(`^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$`)
-
 // telemetryHost is where telemetry goes: 127.0.0.1, or a private LAN IPv4 from FFB_TELEMETRY_HOST
 func telemetryHost(raw string, logf func(string, ...any)) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return "127.0.0.1"
+	host, rejected := parseTelemetryHost(raw)
+	if rejected {
+		logf("FFB_TELEMETRY_HOST=%s is not a private LAN IPv4 address (10.x, 172.16-31.x, 192.168.x); telemetry stays on 127.0.0.1.", strings.TrimSpace(raw))
 	}
-	if m := privateIPv4.FindStringSubmatch(raw); m != nil {
-		n := make([]int, 4)
-		ok := true
-		for i := range n {
-			n[i], _ = strconv.Atoi(m[i+1])
-			ok = ok && n[i] <= 255
-		}
-		a, b := n[0], n[1]
-		if ok && (a == 10 || a == 127 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168)) {
-			return raw
-		}
-	}
-	logf("FFB_TELEMETRY_HOST=%s is not a private LAN IPv4 address (10.x, 172.16-31.x, 192.168.x); telemetry stays on 127.0.0.1.", raw)
-	return "127.0.0.1"
+	return host
 }
 
 func (r *ffbRelay) sendTelemetry(c *wsConn, port any, d json.RawMessage) {
-	p, ok := port.(float64)
-	if !ok || p != float64(int(p)) || p < 1024 || p > 65535 {
-		return
-	}
-	body := bytes.TrimSpace(d)
-	if len(body) == 0 || body[0] != '{' || len(body) > telMaxBytes {
+	p, body, ok := telemetryPayloadOf(port, d)
+	if !ok {
 		return
 	}
 	r.mu.Lock()
-	if r.client != c {
+	if r.closed || r.client != c {
 		r.mu.Unlock()
 		return
 	}
@@ -698,20 +682,41 @@ func (r *ffbRelay) sendTelemetry(c *wsConn, port any, d json.RawMessage) {
 	}
 	r.telTok--
 	if r.tel == nil {
-		conn, err := net.ListenUDP("udp4", nil)
+		conn, err := r.listenUDP()
 		if err != nil {
+			logErr := !r.telOpenErrLogged
+			r.telOpenErrLogged = true
 			r.mu.Unlock()
+			if logErr {
+				r.logf("Telemetry socket: %v", err)
+			}
 			return
 		}
 		r.tel = conn
+		r.telOpenErrLogged = false
 	}
 	conn := r.tel
-	if !r.telNoted {
-		r.telNoted = true
-		r.logf("Telemetry → udp://%s:%d", r.telHost, int(p))
+	portChanged := r.telPort != p
+	if portChanged {
+		r.telPort = p
 	}
+	ip := r.telIP
+	host := r.telHost
 	r.mu.Unlock()
-	conn.WriteToUDP(body, &net.UDPAddr{IP: net.ParseIP(r.telHost), Port: int(p)})
+	if portChanged {
+		r.logf("Telemetry → udp://%s:%d", host, p)
+	}
+	if _, err := conn.WriteToUDP(body, &net.UDPAddr{IP: ip, Port: p}); err != nil {
+		r.mu.Lock()
+		logErr := !r.closed && !r.telWriteErrLogged
+		if logErr {
+			r.telWriteErrLogged = true
+		}
+		r.mu.Unlock()
+		if logErr {
+			r.logf("Telemetry send to udp://%s:%d failed: %v", host, p, err)
+		}
+	}
 }
 
 // ---- A minimal WebSocket connection (RFC 6455): text frames in, text frames out
@@ -795,7 +800,9 @@ const appAllowedOrigins = "https://librecorsa.org,https://www.librecorsa.org"
 func startFfbRelay(exeDir string, clone bool) *ffbRelay {
 	logf := func(format string, args ...any) { fmt.Printf("ffb: "+format+"\n", args...) }
 	helperCmd, noHelper := ffbHelperFor(exeDir, clone, logf)
+	port := parseBridgePort(os.Getenv("FFB_PORT"))
 	r := newFfbRelay(appAllowedOrigins+","+os.Getenv("FFB_ALLOW_ORIGIN"), os.Getenv("FFB_TELEMETRY_HOST"), helperCmd, noHelper, logf)
-	go r.listen(fmt.Sprintf("127.0.0.1:%d", ffbPort), 10, time.Second)
+	r.port = port
+	go r.listen(fmt.Sprintf("127.0.0.1:%d", port), 10, time.Second)
 	return r
 }

@@ -5,11 +5,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -87,6 +89,26 @@ func TestFfbSharedCases(t *testing.T) {
 			Msg  any     `json:"msg"`
 			Line *string `json:"line"`
 		} `json:"lines"`
+		TelemetryHosts []struct {
+			Raw      string `json:"raw"`
+			Host     string `json:"host"`
+			Rejected bool   `json:"rejected"`
+		} `json:"telemetryHosts"`
+		BridgePorts []struct {
+			Raw  string `json:"raw"`
+			Want int    `json:"want"`
+		} `json:"bridgePorts"`
+		TelemetryPayloads []struct {
+			Port  any             `json:"port"`
+			D     json.RawMessage `json:"d"`
+			Valid bool            `json:"valid"`
+		} `json:"telemetryPayloads"`
+		HTTPStatus []struct {
+			Host   string           `json:"host"`
+			Port   int              `json:"port"`
+			Status helperStatus     `json:"status"`
+			Want   bridgeHTTPStatus `json:"want"`
+		} `json:"httpStatus"`
 	}
 	if err := json.Unmarshal(b, &cases); err != nil {
 		t.Fatal(err)
@@ -131,6 +153,34 @@ func TestFfbSharedCases(t *testing.T) {
 		got, ok := helperLineOf(c.Msg)
 		if (c.Line == nil) == ok || (ok && got != *c.Line) {
 			t.Errorf("helperLineOf(%v) = %q, %v", c.Msg, got, ok)
+		}
+	}
+	for _, c := range cases.TelemetryHosts {
+		host, rejected := parseTelemetryHost(c.Raw)
+		if host != c.Host || rejected != c.Rejected {
+			t.Errorf("parseTelemetryHost(%q) = (%q, %v), want (%q, %v)", c.Raw, host, rejected, c.Host, c.Rejected)
+		}
+	}
+	for _, c := range cases.BridgePorts {
+		if got := parseBridgePort(c.Raw); got != c.Want {
+			t.Errorf("parseBridgePort(%q) = %d, want %d", c.Raw, got, c.Want)
+		}
+	}
+	for _, c := range cases.TelemetryPayloads {
+		_, _, ok := telemetryPayloadOf(c.Port, c.D)
+		if ok != c.Valid {
+			t.Errorf("telemetryPayloadOf(%v, %s) = %v, want %v", c.Port, string(c.D), ok, c.Valid)
+		}
+	}
+	// Oversized payload (> 8 KiB) is rejected
+	oversize := json.RawMessage(`{"pad":"` + strings.Repeat("x", telMaxBytes) + `"}`)
+	if _, _, ok := telemetryPayloadOf(float64(20777), oversize); ok {
+		t.Error("oversized telemetry payload should be rejected")
+	}
+	for _, c := range cases.HTTPStatus {
+		got := httpStatusOf(c.Host, c.Port, c.Status)
+		if !reflect.DeepEqual(got, c.Want) {
+			t.Errorf("httpStatusOf(%q, %d, %+v) = %+v, want %+v", c.Host, c.Port, c.Status, got, c.Want)
 		}
 	}
 }
@@ -548,10 +598,170 @@ func TestFfbRelayTelemetry(t *testing.T) {
 
 func TestTelemetryHost(t *testing.T) {
 	quiet := func(string, ...any) {}
-	for raw, want := range map[string]string{"": "127.0.0.1", "192.168.1.30": "192.168.1.30", "10.0.0.2": "10.0.0.2", "172.20.0.1": "172.20.0.1", "8.8.8.8": "127.0.0.1", "example.com": "127.0.0.1", "192.168.1.300": "127.0.0.1"} {
+	for raw, want := range map[string]string{
+		"":                "127.0.0.1",
+		"192.168.1.30":    "192.168.1.30",
+		"10.0.0.2":        "10.0.0.2",
+		"172.20.0.1":      "172.20.0.1",
+		"192.168.001.010": "127.0.0.1",
+		"10.00.0.1":       "127.0.0.1",
+		"8.8.8.8":         "127.0.0.1",
+		"example.com":     "127.0.0.1",
+		"192.168.1.300":   "127.0.0.1",
+	} {
 		if got := telemetryHost(raw, quiet); got != want {
-			t.Errorf("telemetryHost(%q) = %q", raw, got)
+			t.Errorf("telemetryHost(%q) = %q, want %q", raw, got, want)
 		}
+	}
+}
+
+func TestFfbRelayTelemetryCloseRace(t *testing.T) {
+	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udp.Close()
+	port := float64(udp.LocalAddr().(*net.UDPAddr).Port)
+	if port < 1024 {
+		t.Skip("no unprivileged UDP port")
+	}
+	log := &logBook{}
+	r := newFfbRelay("", "", nil, &helperStatus{Error: strPtr(telemetryOnlyMessage)}, log.logf)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 100 {
+				r.sendTelemetry(nil, port, json.RawMessage(`{"v":1,"speedKmh":120}`))
+			}
+		}()
+	}
+	time.Sleep(time.Millisecond)
+	r.close()
+	wg.Wait()
+	// Sending after close must be a safe no-op and must not reopen r.tel
+	r.sendTelemetry(nil, port, json.RawMessage(`{"v":1,"speedKmh":130}`))
+	r.mu.Lock()
+	tel := r.tel
+	r.mu.Unlock()
+	if tel != nil {
+		t.Error("sendTelemetry reopened UDP socket after close")
+	}
+}
+
+func TestFfbRelayTelemetryErrorsAndPortLog(t *testing.T) {
+	// 1. ListenUDP failure logged once (not flooded)
+	log := &logBook{}
+	r := newFfbRelay("", "192.168.001.010", nil, nil, log.logf)
+	if r.telHost != "127.0.0.1" || r.telIP == nil || !r.telIP.Equal(net.IPv4(127, 0, 0, 1)) {
+		t.Fatalf("pre-parsed telIP = %v (%q), want 127.0.0.1", r.telIP, r.telHost)
+	}
+	r.listenUDP = func() (*net.UDPConn, error) {
+		return nil, errors.New("udp open failed")
+	}
+	for range 5 {
+		r.sendTelemetry(nil, float64(20777), json.RawMessage(`{"v":1}`))
+	}
+	openErrs := 0
+	log.mu.Lock()
+	for _, l := range log.lines {
+		if strings.Contains(l, "Telemetry socket: udp open failed") {
+			openErrs++
+		}
+	}
+	log.mu.Unlock()
+	if openErrs != 1 {
+		t.Errorf("open errors logged %d times, want 1", openErrs)
+	}
+
+	// 2. Port change logged on initial send and each port change; WriteToUDP failure logged once
+	log2 := &logBook{}
+	r2 := newFfbRelay("", "", nil, nil, log2.logf)
+	defer r2.close()
+	r2.sendTelemetry(nil, float64(20777), json.RawMessage(`{"v":1}`))
+	r2.sendTelemetry(nil, float64(20777), json.RawMessage(`{"v":1}`))
+	r2.sendTelemetry(nil, float64(20778), json.RawMessage(`{"v":1}`))
+	r2.sendTelemetry(nil, float64(20778), json.RawMessage(`{"v":1}`))
+	p1Count, p2Count := 0, 0
+	log2.mu.Lock()
+	for _, l := range log2.lines {
+		if strings.Contains(l, "Telemetry → udp://127.0.0.1:20777") {
+			p1Count++
+		}
+		if strings.Contains(l, "Telemetry → udp://127.0.0.1:20778") {
+			p2Count++
+		}
+	}
+	log2.mu.Unlock()
+	if p1Count != 1 || p2Count != 1 {
+		t.Errorf("port logs: 20777=%d, 20778=%d, want 1 each", p1Count, p2Count)
+	}
+
+	// Close underlying UDPConn without closing relay to trigger WriteToUDP failure
+	r2.mu.Lock()
+	r2.tel.Close()
+	r2.mu.Unlock()
+	for range 5 {
+		r2.sendTelemetry(nil, float64(20778), json.RawMessage(`{"v":1}`))
+	}
+	writeErrs := 0
+	log2.mu.Lock()
+	for _, l := range log2.lines {
+		if strings.Contains(l, "Telemetry send to udp://127.0.0.1:20778 failed:") {
+			writeErrs++
+		}
+	}
+	log2.mu.Unlock()
+	if writeErrs != 1 {
+		t.Errorf("write errors logged %d times, want 1", writeErrs)
+	}
+}
+
+func TestFfbRelayHTTPStatusAndPort(t *testing.T) {
+	rig := newRelayRig(t, "", "")
+	res, err := http.Get("http://" + rig.addr + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var got bridgeHTTPStatus
+	if err := json.NewDecoder(res.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	_, portStr, _ := net.SplitHostPort(rig.addr)
+	var wantPort int
+	fmt.Sscanf(portStr, "%d", &wantPort)
+	if got.Bridge != "librecorsa-ffb" || got.Host != "launcher" || got.Port != wantPort || got.Code != "telemetryOnly" || got.OK {
+		t.Errorf("HTTP GET / = %+v, want bridge=librecorsa-ffb host=launcher port=%d code=telemetryOnly", got, wantPort)
+	}
+
+	// Honor FFB_PORT when valid, fall back to 18500 when invalid
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	freePort := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	t.Setenv("FFB_PORT", fmt.Sprintf("%d", freePort))
+	r := startFfbRelay(t.TempDir(), false)
+	defer r.close()
+	for deadline := time.Now().Add(3 * time.Second); !r.running() && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	}
+	if !r.running() {
+		t.Fatalf("startFfbRelay did not bind FFB_PORT=%d", freePort)
+	}
+	res2, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/", freePort))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res2.Body.Close()
+	var got2 bridgeHTTPStatus
+	if err := json.NewDecoder(res2.Body).Decode(&got2); err != nil {
+		t.Fatal(err)
+	}
+	if got2.Port != freePort || got2.Host != "launcher" || got2.Bridge != "librecorsa-ffb" {
+		t.Errorf("FFB_PORT HTTP status = %+v, want port %d", got2, freePort)
 	}
 }
 

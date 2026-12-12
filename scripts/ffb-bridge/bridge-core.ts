@@ -167,3 +167,67 @@ export const mayStartHelper = (nowMs: number, failedAtMs: number, test: boolean)
 /** Whether a running helper should let go of the wheel: no force for HELPER_IDLE_MS and no direction test in hand */
 export const shouldRelease = (nowMs: number, lastForceMs: number, testHoldUntilMs: number): boolean =>
   nowMs - lastForceMs >= HELPER_IDLE_MS && nowMs >= testHoldUntilMs;
+
+// ---- Shared relay contracts (port, telemetry host/payload, HTTP status)
+
+export const TEL_MAX_BYTES = 8 * 1024;
+export const TEL_RATE_PER_S = 120;
+
+export type BridgeHost = "node" | "launcher";
+
+/** JSON body HTTP GET / returns: identical schema across the Node bridge and desktop launcher relay */
+export interface BridgeHttpStatus extends BridgeStatus {
+  bridge: "librecorsa-ffb";
+  host: BridgeHost;
+  port: number;
+}
+
+/** Builds the unified HTTP GET / status payload for either relay */
+export function httpStatusOf(host: BridgeHost, port: number, s: HelperStatus): BridgeHttpStatus {
+  return { bridge: "librecorsa-ffb", host, port, ...bridgeStatus(s) };
+}
+
+/** Parses FFB_PORT (strict decimal integer in 1..65535), falling back to BRIDGE_PORT (18500) when unset or invalid */
+export function parseBridgePort(raw: string | undefined): number {
+  const s = (raw ?? "").trim();
+  if (!/^\d+$/.test(s)) return BRIDGE_PORT;
+  const p = Number(s);
+  return p >= 1 && p <= 65535 ? p : BRIDGE_PORT;
+}
+
+const STRICT_IPV4 = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/;
+
+/**
+ * Parses FFB_TELEMETRY_HOST: 127.0.0.1 when empty, or a canonical private LAN IPv4 address (10.x, 127.x, 172.16-31.x,
+ * 192.168.x) without leading-zero octets; anything else is rejected and falls back to 127.0.0.1.
+ */
+export function parseTelemetryHost(raw: string | undefined): { host: string; rejected: boolean } {
+  const s = (raw ?? "").trim();
+  if (!s) return { host: "127.0.0.1", rejected: false };
+  const m = STRICT_IPV4.exec(s);
+  if (m) {
+    const [a, b, c, d] = m.slice(1).map(Number);
+    const priv = a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+    if (priv && a <= 255 && b <= 255 && c <= 255 && d <= 255) {
+      return { host: s, rejected: false };
+    }
+  }
+  return { host: "127.0.0.1", rejected: true };
+}
+
+/** Reports whether `port` is a valid unprivileged UDP telemetry port (integer 1024..65535) */
+export function validTelemetryPort(port: unknown): port is number {
+  return typeof port === "number" && Number.isInteger(port) && port >= 1024 && port <= 65535;
+}
+
+/**
+ * Validates a telemetry message's destination port and JSON object payload (rejecting arrays, null, and primitives)
+ * within TEL_MAX_BYTES, returning the serialised UTF-8 payload buffer or null.
+ */
+export function telemetryPayloadOf(port: unknown, d: unknown): { port: number; body: Buffer } | null {
+  if (!validTelemetryPort(port)) return null;
+  if (typeof d !== "object" || d === null || Array.isArray(d)) return null;
+  const body = Buffer.from(JSON.stringify(d), "utf8");
+  if (body.length > TEL_MAX_BYTES) return null;
+  return { port, body };
+}
