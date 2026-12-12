@@ -665,6 +665,7 @@ export class ForceWriter {
   private timer: unknown = null;
   private writeTimer: unknown = null;
   private resolveOnKill: (() => void) | null = null;
+  private resolveTimedOut: (() => void) | null = null;
   private failures = 0;
   private dead = false;
   private readonly force: ChannelState;
@@ -698,6 +699,9 @@ export class ForceWriter {
   /** Stops writing and waits for the write in flight (bounded by WRITE_TIMEOUT_MS); nothing is sent afterwards */
   async close(): Promise<void> {
     this.stopScheduling();
+    const resolve = this.resolveTimedOut;
+    this.resolveTimedOut = null;
+    resolve?.();
     await this.current;
   }
 
@@ -710,6 +714,7 @@ export class ForceWriter {
     }
     const resolve = this.resolveOnKill;
     this.resolveOnKill = null;
+    this.resolveTimedOut = null;
     resolve?.();
   }
 
@@ -795,45 +800,57 @@ export class ForceWriter {
           timer = null;
         }
       };
-      const onKill = () => {
+      const clearHooks = () => {
+        if (this.resolveOnKill === finish) this.resolveOnKill = null;
+        if (this.resolveTimedOut === finish) this.resolveTimedOut = null;
+      };
+      const finish = () => {
         clearWriteTimer();
+        clearHooks();
         if (settled) return;
         settled = true;
         resolve();
       };
-      this.resolveOnKill = onKill;
-      const clearKillHook = () => {
-        if (this.resolveOnKill === onKill) this.resolveOnKill = null;
+      this.resolveOnKill = finish;
+      const armWriteTimer = () => {
+        timer = this.deps.setTimer(() => {
+          if (this.writeTimer === timer) this.writeTimer = null;
+          timer = null;
+          if (settled) return;
+          if (this.dead) {
+            // Settle cleanly on kill()/close() so a hung sendReport never blocks shutdown forever
+            finish();
+            return;
+          }
+          // Count the stall as one failure (main needs MAX_WRITE_FAILURES in a row to end FFB), while keeping
+          // `this.current` pending until the stalled sendReport settles so pump() never overlaps another write.
+          // Re-arm the timer so a permanently hung sendReport still reaches MAX_WRITE_FAILURES after 3 intervals.
+          timedOut = true;
+          this.failures++;
+          c.lastRaw = null; // resend the next value whatever it is
+          const fatal = this.failures >= MAX_WRITE_FAILURES;
+          if (fatal) this.dead = true;
+          this.resolveTimedOut = finish;
+          this.onFail?.(`HID output report timed out after ${WRITE_TIMEOUT_MS} ms`, fatal);
+          if (this.dead) finish();
+          else if (!settled) armWriteTimer();
+        }, WRITE_TIMEOUT_MS);
+        this.writeTimer = timer;
       };
-      timer = this.deps.setTimer(() => {
-        if (this.writeTimer === timer) this.writeTimer = null;
-        timer = null;
-        clearKillHook();
-        if (settled) return;
-        settled = true;
-        if (this.dead) {
-          // Settle cleanly on kill()/close() so a hung sendReport never blocks shutdown forever
-          resolve();
-          return;
-        }
-        timedOut = true;
-        reject(new Error(`HID output report timed out after ${WRITE_TIMEOUT_MS} ms`));
-      }, WRITE_TIMEOUT_MS);
-      this.writeTimer = timer;
+      armWriteTimer();
       c.send(raw).then(
         () => {
-          clearWriteTimer();
-          clearKillHook();
-          if (!settled) {
-            settled = true;
-            resolve();
-          }
+          finish();
         },
         (e: unknown) => {
           clearWriteTimer();
-          clearKillHook();
-          if (!settled) {
-            settled = true;
+          clearHooks();
+          if (settled) return;
+          settled = true;
+          if (timedOut) {
+            // Already counted as a failure when WRITE_TIMEOUT_MS elapsed; settle without double-counting.
+            resolve();
+          } else {
             reject(e);
           }
         }
@@ -842,17 +859,10 @@ export class ForceWriter {
     this.current = write
       .then(
         () => {
-          this.failures = 0;
+          if (!timedOut) this.failures = 0;
         },
         (e: unknown) => {
           if (this.dead) return;
-          if (timedOut) {
-            // The timed-out sendReport promise is still pending in the browser/OS: mark dead so pump() never
-            // overlaps a second sendReport on top of a stalled write.
-            this.dead = true;
-            this.onFail?.(errorMessage(e), true);
-            return;
-          }
           this.failures++;
           c.lastRaw = null; // resend the next value whatever it is
           const fatal = this.failures >= MAX_WRITE_FAILURES;

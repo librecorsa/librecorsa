@@ -3226,37 +3226,112 @@ async function main() {
     assert.equal(clock2.timers.length, 0, "kill() cleared writeTimer with no leaked timers");
   });
 
-  await check("ForceWriter write timeout marks writer dead and never overlaps two concurrent sendReport() calls", async () => {
+  await check("ForceWriter write timeout counts as one failure, keeps current pending until settled, and needs 3 in a row to be fatal", async () => {
     const clock = new FakeClock();
     const forceField: PidFieldLayout = { bitOffset: 0, bitSize: 16, min: -10000, max: 10000, signed: true };
     let inFlight = 0;
     let maxInFlight = 0;
-    let totalCalls = 0;
+    const sent: number[] = [];
+    const pendingResolvers: Array<{ resolve: () => void; reject: (e: Error) => void }> = [];
+    let holdWrites = true;
     const failures: { message: string; fatal: boolean }[] = [];
     const writer = new ForceWriter(
       forceField,
-      () => {
-        totalCalls++;
+      (raw) => {
+        sent.push(raw);
         inFlight++;
         maxInFlight = Math.max(maxInFlight, inFlight);
-        return new Promise<void>(() => {}); // never settles
+        if (!holdWrites) {
+          inFlight--;
+          return Promise.resolve();
+        }
+        return new Promise<void>((resolve, reject) => {
+          pendingResolvers.push({
+            resolve: () => {
+              inFlight--;
+              resolve();
+            },
+            reject: (e) => {
+              inFlight--;
+              reject(e);
+            },
+          });
+        });
       },
       clock.deps,
       (message, fatal) => failures.push({ message, fatal })
     );
+
+    // 1. Single slow write times out: non-fatal (1/3), keeps current pending so no overlapping sendReport starts
     writer.setForce(0.25);
-    writer.setForce(0.75); // queued behind the hung write
-    assert.equal(totalCalls, 1);
+    writer.setForce(0.75); // queued behind the slow write
+    assert.equal(sent.length, 1);
     clock.advance(WRITE_TIMEOUT_MS);
     await settle();
-    writer.setForce(-0.5, true);
+    writer.setForce(-0.5, true); // replaces queued value, still must not overlap in-flight write
     clock.advance(50);
     await settle();
-    assert.equal(totalCalls, 1, "no second sendReport() started while timed-out write is still pending");
+    assert.equal(sent.length, 1, "no second sendReport() started while timed-out write is still pending");
     assert.equal(maxInFlight, 1, "at most one sendReport() in flight");
     assert.equal(failures.length, 1, "reported failure once");
-    assert.equal(failures[0]?.fatal, true, "write timeout immediately marks writer fatal");
+    assert.equal(failures[0]?.fatal, false, "single write timeout is non-fatal");
     assert.match(failures[0]?.message ?? "", /timed out/i);
+
+    // When the slow write finally resolves, pump() resumes with the latest queued value and recovers on a timely write
+    holdWrites = false;
+    pendingResolvers.shift()!.resolve();
+    await settle();
+    assert.equal(sent.length, 2, "queued value sent once the stalled write settled");
+    assert.equal(sent[1], -5000);
+    assert.equal(maxInFlight, 1, "still never overlapped");
+
+    // 2. A timed-out write that later rejects counts as 1 failure (not 2), and 3 consecutive timeouts are fatal
+    holdWrites = true;
+    failures.length = 0;
+    clock.advance(5);
+    writer.setForce(0.1);
+    await flush();
+    clock.advance(WRITE_TIMEOUT_MS);
+    await settle();
+    assert.equal(failures.length, 1);
+    assert.equal(failures[0]?.fatal, false, "timeout #1 after recovery is non-fatal");
+    pendingResolvers.shift()!.reject(new Error("late error"));
+    await settle();
+    assert.equal(failures.length, 1, "late rejection of already-timed-out write does not double-count");
+
+    clock.advance(5);
+    writer.setForce(0.2);
+    await flush();
+    clock.advance(WRITE_TIMEOUT_MS);
+    await settle();
+    assert.equal(failures.length, 2);
+    assert.equal(failures[1]?.fatal, false, "timeout #2 in a row is still non-fatal");
+    pendingResolvers.shift()!.resolve();
+    await settle();
+
+    clock.advance(5);
+    writer.setForce(0.3);
+    await flush();
+    clock.advance(WRITE_TIMEOUT_MS);
+    await settle();
+    assert.equal(failures.length, 3);
+    assert.equal(failures[2]?.fatal, true, "3rd consecutive timeout is fatal");
+
+    // Writer is now dead and close() resolves immediately even though write #3 never settled
+    const countAfterFatal = sent.length;
+    writer.setForce(0.9, true);
+    clock.advance(50);
+    await settle();
+    assert.equal(sent.length, countAfterFatal, "no writes after fatal 3rd timeout");
+    await writer.close();
+
+    // 3. close() called AFTER a non-fatal timeout on a permanently hung write resolves immediately without hanging
+    const clock3 = new FakeClock();
+    const writer3 = new ForceWriter(forceField, () => new Promise<void>(() => {}), clock3.deps);
+    writer3.setForce(0.4);
+    clock3.advance(WRITE_TIMEOUT_MS);
+    await settle();
+    await writer3.close();
   });
 
   await check("setupPidDevice, setupLogitechClassicDevice, and setupThrustmasterDevice fail cleanly on stalled open() or sendReport()", async () => {
@@ -3607,15 +3682,16 @@ async function main() {
           });
         };
       });
-    // Trigger fatal write timeout in worker driver -> onStatus("error") -> releaseHidDriver() -> hidFallback
-    workerDev.hold = true;
-    (workerFfb2 as unknown as { hidDriver: WebHidFfb }).hidDriver.setForce(0.5);
-    await flush();
-    clock.advance(WRITE_TIMEOUT_MS);
-    await settle();
-    // Release held teardown sendReports so dispose() reaches workerDev.close()
-    workerDev.hold = false;
-    workerDev.release();
+    // Trigger 3 consecutive write failures in worker driver -> onStatus("error") -> releaseHidDriver() -> hidFallback
+    workerDev.failSends = true;
+    const workerDriver = (workerFfb2 as unknown as { hidDriver: WebHidFfb }).hidDriver;
+    for (let i = 1; i <= 3; i++) {
+      workerDriver.setForce(i / 5);
+      await flush();
+      clock.advance(5);
+      await flush();
+    }
+    workerDev.failSends = false;
     await settle();
     assert.ok(events.includes("worker:close-start"), "worker started closing on hidFallback");
     assert.ok(!events.includes("worker:hidFallback"), "hidFallback NOT emitted before worker close() finishes");

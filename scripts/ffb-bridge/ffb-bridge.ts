@@ -184,8 +184,7 @@ if (args.includes("--list") || args.includes("--info")) {
 }
 
 /** Windows drives any DirectInput wheel; macOS a Logitech RS50 / G PRO (FfbHelperMac.c); elsewhere telemetry only */
-const TEST_HELPER_SCRIPT = process.env.FFB_TEST_HELPER_SCRIPT?.trim() || "";
-const forceCapable = isWindows || isMac || Boolean(TEST_HELPER_SCRIPT);
+const forceCapable = isWindows || isMac;
 const telemetryOnly = args.includes("--telemetry-only") || !forceCapable;
 if (!forceCapable) console.log("Force feedback through the bridge needs Windows, or macOS with a Logitech RS50 / G PRO; relaying telemetry only.");
 
@@ -197,7 +196,7 @@ function helperArgs(): string[] {
 }
 
 // Built now, so a build error shows at start rather than at the first force
-if (!telemetryOnly && !TEST_HELPER_SCRIPT) ensureHelper();
+if (!telemetryOnly) ensureHelper();
 
 /** Before the page sends force (or after the wheel was let go): the browser shows "waiting for the wheel" */
 const WAITING: HelperStatus = { ok: false, device: null, axes: 0, error: null };
@@ -254,9 +253,7 @@ function helperExited(h: ChildProcessWithoutNullStreams, why: string) {
 /** Opens the wheel: the helper starts on the first force (or direction test) the page sends, never before */
 function startHelper(test: boolean) {
   if (helper || telemetryOnly || shuttingDown || !mayStartHelper(Date.now(), helperFailedAtMs, test)) return;
-  const h = TEST_HELPER_SCRIPT
-    ? spawn(process.execPath, [TEST_HELPER_SCRIPT], { windowsHide: true })
-    : spawn(HELPER_EXE, helperArgs(), { windowsHide: true });
+  const h = spawn(HELPER_EXE, helperArgs(), { windowsHide: true });
   helper = h;
   setStatus({ ok: false, device: null, axes: 0, error: "Opening the wheel" });
   // A force write that lands after the helper died but before its "exit" raises EPIPE here; "exit" handles the rest
