@@ -1,6 +1,4 @@
 import * as THREE from "three";
-import { lightCarMemory } from "@/lib/render/car-memory";
-import { clearTextureCache, evictTextureLru } from "@/lib/render/dispose-tree";
 import { liveryAtlasSize } from "@/lib/render/livery-atlas-size";
 import type { LiveryFinish } from "@/types/f1";
 
@@ -976,8 +974,6 @@ export function renderLianaLiveryToContext(
   ctx.restore();
 }
 
-const MAX_CACHED_LIANA_ATLASES_FULL = 18;
-const MAX_CACHED_LIANA_ATLASES_LIGHT = 4;
 const lianaAtlasCache = new Map<string, THREE.CanvasTexture>();
 
 export function getLianaLiveryAtlasTexture(id: string): THREE.CanvasTexture | null {
@@ -986,11 +982,7 @@ export function getLianaLiveryAtlasTexture(id: string): THREE.CanvasTexture | nu
   const size = liveryAtlasSize(LIANA_ATLAS_SIZE);
   const key = `${id}@${size}`;
   const hit = lianaAtlasCache.get(key);
-  if (hit) {
-    lianaAtlasCache.delete(key);
-    lianaAtlasCache.set(key, hit);
-    return hit;
-  }
+  if (hit) return hit;
 
   const canvas = document.createElement("canvas");
   if (!canvas || typeof canvas.getContext !== "function") return null;
@@ -1011,10 +1003,10 @@ export function getLianaLiveryAtlasTexture(id: string): THREE.CanvasTexture | nu
   tex.needsUpdate = true;
 
   lianaAtlasCache.set(key, tex);
-  evictTextureLru(lianaAtlasCache, lightCarMemory() ? MAX_CACHED_LIANA_ATLASES_LIGHT : MAX_CACHED_LIANA_ATLASES_FULL);
   return tex;
 }
 
 export function clearLianaLiveryCache(): void {
-  clearTextureCache(lianaAtlasCache);
+  for (const tex of lianaAtlasCache.values()) tex.dispose();
+  lianaAtlasCache.clear();
 }

@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { clearTextureCache, disposeTexture, evictTextureLru } from "@/lib/render/dispose-tree";
 import { liveryAtlasSize } from "@/lib/render/livery-atlas-size";
 import type { F1AtlasCarId, F1AtlasLayout, LiveryConfig, LiveryFinish, LiveryPatternId, LiveryVisualSpec } from "@/types/f1";
 import { withBasePath } from "@/lib/base-path";
@@ -3278,7 +3277,13 @@ export function loadF1ImageAtlasTexture(
         }
         configureF1AtlasTexture(tex, `f1_livery_atlas_img_${url}`);
         imageAtlasCache.set(key, tex);
-        evictTextureLru(imageAtlasCache, MAX_CACHED_ATLASES);
+        while (imageAtlasCache.size > MAX_CACHED_ATLASES) {
+          const oldest = imageAtlasCache.keys().next().value;
+          if (oldest === undefined) break;
+          const stale = imageAtlasCache.get(oldest);
+          imageAtlasCache.delete(oldest);
+          stale?.dispose();
+        }
         resolve(tex);
       };
       if (typeof img.decode === "function") img.decode().then(finalize, finalize);
@@ -3301,7 +3306,8 @@ export function waitForF1ImageAtlases(): Promise<void> {
 
 /** Disposes and clears cached painted F1 image atlases */
 export function clearF1ImageAtlasCache(): void {
-  clearTextureCache(imageAtlasCache);
+  for (const tex of imageAtlasCache.values()) tex.dispose();
+  imageAtlasCache.clear();
   warnedFailedImageAtlases.clear();
 }
 
@@ -3331,11 +3337,17 @@ export function getF1LiveryAtlasTexture(livery: LiveryConfig): THREE.CanvasTextu
   configureF1AtlasTexture(tex, `f1_livery_atlas_${livery.id}`);
 
   if (isCustom) {
-    disposeTexture(customAtlasSlot?.tex);
+    customAtlasSlot?.tex.dispose();
     customAtlasSlot = { key, tex };
   } else {
     atlasCache.set(key, tex);
-    evictTextureLru(atlasCache, MAX_CACHED_ATLASES);
+    while (atlasCache.size > MAX_CACHED_ATLASES) {
+      const oldest = atlasCache.keys().next().value;
+      if (oldest === undefined) break;
+      const stale = atlasCache.get(oldest);
+      atlasCache.delete(oldest);
+      stale?.dispose();
+    }
   }
   return tex;
 }
