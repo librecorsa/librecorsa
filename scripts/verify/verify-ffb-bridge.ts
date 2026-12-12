@@ -356,12 +356,13 @@ await check("a car held still sends one zero cutoff on transition and keeps the 
   c.dispose();
 });
 
-await check("a stop (session change, reset, teleport, pause) sends { t: 'z' }, keeps zero stream while FFB is on, and stops when FFB is off (#5)", () => {
+await check("a stop (session change, reset, teleport, pause) sends { t: 'z' } + zero force, keeps zero stream while FFB is on, and stops when FFB is off (#5)", () => {
   const { c, sent } = client();
   let ms = 1000;
   for (let i = 0; i < 30; i++, ms += 16) c.update(carAt({ torque: -0.7, abs: true }), ffbWheel, [], ms, true);
+  const beforeStop = sent.length;
   c.stop();
-  assert.deepEqual(sent.at(-1), { t: "z" });
+  assert.deepEqual(sent.slice(beforeStop), [{ t: "z" }, { t: "f", f: 0, k: 0, a: 0 }]);
   assert.equal(c.force, 0);
   const afterStop = sent.length;
   // Subsequent inactive frames with FFB enabled keep the zero stream so the helper stays alive across pauses
@@ -369,17 +370,17 @@ await check("a stop (session change, reset, teleport, pause) sends { t: 'z' }, k
   const whilePaused = sent.slice(afterStop);
   assert.equal(whilePaused.length, 10, "zero stream kept alive while paused with FFB enabled");
   assert.ok(whilePaused.every((p) => p.t === "f" && p.f === 0 && p.k === 0 && p.a === 0), "all pause packets are zero force");
-  // Disabling FFB emits one { t: "z" } and stops streaming so the relay releases the wheel
+  // Disabling FFB emits { t: "z" } followed by one zero-force packet (older launcher compatibility) and stops streaming
   const beforeDisable = sent.length;
   for (let i = 0; i < 5; i++, ms += 16) c.update(carAt({ torque: -0.7, speedKmh: 0 }), { ...ffbWheel, ffbEnabled: false }, [], ms, false);
-  assert.deepEqual(sent.slice(beforeDisable), [{ t: "z" }]);
+  assert.deepEqual(sent.slice(beforeDisable), [{ t: "z" }, { t: "f", f: 0, k: 0, a: 0 }]);
   // The car is placed elsewhere, straight and still: its first frame's force is its own, with no filter tail
   c.update(carAt({ torque: 0, speedKmh: 0 }), ffbWheel, [], ms + 16, true);
   assert.equal(sent.at(-1)!.f, 0);
   c.dispose();
 });
 
-await check("WorkerFfb emits { t: 'z' } once on transitions and keeps zero stream while inactive, stopping on !drive", () => {
+await check("WorkerFfb emits { t: 'z' } + zero force on one-shot stops and keeps zero stream while inactive, stopping on !drive", () => {
   const out: object[] = [];
   const wf = new WorkerFfb((ev) => {
     if (ev.type === "ffb" && "out" in ev) out.push(ev.out);
@@ -400,7 +401,7 @@ await check("WorkerFfb emits { t: 'z' } once on transitions and keeps zero strea
   assert.equal(out.length, 6);
   assert.ok(out.slice(1).every((p) => JSON.stringify(p) === JSON.stringify({ t: "f", f: 0, k: 0, a: 0 })));
 
-  // Resume driving, then stop -> emits { t: "z" } once; further inactive steps stream zero force without extra { t: "z" }
+  // Resume driving, then stop -> emits { t: "z" } + zero force once; further inactive steps stream zero force without extra { t: "z" }
   out.length = 0;
   wf.handle({ type: "ffb", op: "frame", active: true, rimDeg: 0, dtS: 0.016 });
   wf.afterStep(carAt({ torque: 0.5 }), 0.016, true, true);
@@ -408,19 +409,19 @@ await check("WorkerFfb emits { t: 'z' } once on transitions and keeps zero strea
   wf.handle({ type: "ffb", op: "stop" });
   for (let i = 0; i < 5; i++) wf.afterStep(carAt({ torque: 0.5 }), 0.016, true, true);
   assert.deepEqual(out[0], { t: "z" });
-  assert.equal(out.length, 6);
+  assert.equal(out.length, 7);
   assert.ok(out.slice(1).every((p) => JSON.stringify(p) === JSON.stringify({ t: "f", f: 0, k: 0, a: 0 })));
 
-  // emergencyStop -> emits { t: "z" } once
+  // emergencyStop -> emits { t: "z" } followed by one zero-force packet
   out.length = 0;
   wf.handle({ type: "ffb", op: "emergencyStop" });
-  assert.deepEqual(out, [{ t: "z" }]);
+  assert.deepEqual(out, [{ t: "z" }, { t: "f", f: 0, k: 0, a: 0 }]);
 
-  // !drive transition -> emits { t: "z" } once and stops streaming
+  // !drive transition -> emits { t: "z" } followed by one zero-force packet and stops streaming
   out.length = 0;
   setDrive(false);
   wf.afterStep(carAt({ torque: 0.5 }), 0.016, false, true);
-  assert.deepEqual(out, [{ t: "z" }]);
+  assert.deepEqual(out, [{ t: "z" }, { t: "f", f: 0, k: 0, a: 0 }]);
   wf.dispose();
 });
 
@@ -436,6 +437,21 @@ await check("on the WebHID wheel a stop zeroes it there and opens nothing on the
   assert.equal(sent.length, before, "a zero force to the bridge would open the wheel there");
   c.update(carAt({ torque: 0.6, speedKmh: 0 }), hidWheel, [], ms, false);
   assert.equal(hidOut.at(-1), 0, "held still");
+  c.dispose();
+});
+
+await check("giving up the bridge to WebHID sends { t: 'z' } + zero force once and stops streaming to the bridge", () => {
+  const { c, sent, hidOut } = client(true);
+  let ms = 1000;
+  // Drive on the bridge first (hidFfb off)
+  for (let i = 0; i < 5; i++, ms += 16) c.update(carAt({ torque: 0.5 }), ffbWheel, [], ms, true);
+  assert.ok(sent.length === 5 && sent.every((p) => p.t === "f"));
+  // Switch to WebHID: bridgeDrives turns false, sends one-shot { t: "z" } + zero force, then stops streaming to bridge
+  const beforeSwitch = sent.length;
+  const hidWheel = { ...ffbWheel, hidFfb: true };
+  for (let i = 0; i < 5; i++, ms += 16) c.update(carAt({ torque: 0.5 }), hidWheel, [], ms, true);
+  assert.deepEqual(sent.slice(beforeSwitch), [{ t: "z" }, { t: "f", f: 0, k: 0, a: 0 }]);
+  assert.ok(hidOut.length > 0, "WebHID took over force output");
   c.dispose();
 });
 

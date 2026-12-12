@@ -83,13 +83,14 @@ static class FfbHelper
     const int DIERR_OTHERAPPHASPRIO = unchecked((int)0x80070005);
     const int DIERR_NOTACQUIRED = unchecked((int)0x8007000C);
     const int DIERR_INPUTLOST = unchecked((int)0x8007001E);
-    const int DIERR_UNPLUGGED = unchecked((int)0x8007048F);
+    const int DIERR_UNPLUGGED = unchecked((int)0x80040209);
+    const int HRESULT_DEVICE_NOT_CONNECTED = unchecked((int)0x8007048F);
     const int DIERR_DEVICENOTREG = unchecked((int)0x80040154);
     const uint WS_POPUP = 0x80000000;
 
     static bool IsUnpluggedHr(int hr)
     {
-        return hr == DIERR_UNPLUGGED || hr == DIERR_DEVICENOTREG;
+        return hr == DIERR_UNPLUGGED || hr == HRESULT_DEVICE_NOT_CONNECTED || hr == DIERR_DEVICENOTREG;
     }
 
     static readonly Guid IID_IDirectInput8W = new Guid("BF798031-483A-4DA2-AA99-5D64ED369700");

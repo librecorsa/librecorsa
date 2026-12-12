@@ -47,6 +47,7 @@ import {
   unapplyFfbCurve,
   unapplyFfbKnee,
   ZERO_CUTOFF_PACKET,
+  ZERO_FORCE_PACKET,
 } from "./ffb-shaper";
 import { WebHidFfb, type HidDeviceLike, type WebHidFfbStatus } from "./webhid-ffb";
 
@@ -328,8 +329,14 @@ export class WheelFfbClient {
     const useHidInWorker = this.hidFfbOn && this.hidOwner === "worker";
     const useHid = useHidOnPage || useHidInWorker;
     this.bridgeDrives = !useHid && wheelSettings.ffbEnabled;
+    // Send the one-shot zero cutoff (and zero-force fallback for older launchers) before keepConnection can close the socket
+    if (!this.bridgeDrives && this.bridgeActive) {
+      this.bridgeActive = false;
+      this.bridgeDriving = false;
+      this.sendBridgeStop();
+    }
     // The bridge also carries telemetry out; with WebHID force feedback it is only needed for that
-    this.keepConnection((wheelSettings.ffbEnabled && !useHid) || wheelSettings.telemetryOut, nowMs);
+    this.keepConnection(this.bridgeDrives || wheelSettings.telemetryOut, nowMs);
     const wheel: WheelSettings = { ...wheelSettings, ...ffbStrengthFor(wheelSettings, vehicle) };
     if (wheel.ffbDownforceComp !== this.meterDownforceComp) {
       this.meterDownforceComp = wheel.ffbDownforceComp;
@@ -415,38 +422,20 @@ export class WheelFfbClient {
       collisionGuard,
     };
     if (useHidInWorker) {
-      if (this.bridgeActive) {
-        this.bridgeActive = false;
-        this.bridgeDriving = false;
-        this.send(ZERO_CUTOFF_PACKET);
-      }
       this.hidStopPlayer();
       return;
     }
     if (useHidOnPage) {
-      if (this.bridgeActive) {
-        this.bridgeActive = false;
-        this.bridgeDriving = false;
-        this.send(ZERO_CUTOFF_PACKET);
-      }
       if (this.hidTest) return;
       this.hidPlay(subframes, force, driving && wheel.ffbEnabled, kerb, kerbHz, abs, rough, slide, shift);
       return;
     }
     this.hidStopPlayer();
-    // Forces go to the bridge only while force feedback is on: the bridge opens the wheel when they arrive and lets it
+    // Forces go to the bridge only while bridgeDrives is on: the bridge opens the wheel when they arrive and lets it
     // go once they stop, so a bridge kept for telemetry, or a wheel WebHID drives, is never held twice
-    if (workerShaped) {
+    if (!this.bridgeDrives || workerShaped) {
       this.bridgeActive = false;
       this.bridgeDriving = false;
-      return;
-    }
-    if (!wheelSettings.ffbEnabled) {
-      if (this.bridgeActive) {
-        this.bridgeActive = false;
-        this.bridgeDriving = false;
-        this.send(ZERO_CUTOFF_PACKET);
-      }
       return;
     }
     if (!driving) {
@@ -781,8 +770,14 @@ export class WheelFfbClient {
     if (this.bridgeDrives) {
       this.bridgeActive = false;
       this.bridgeDriving = false;
-      this.send(ZERO_CUTOFF_PACKET);
+      this.sendBridgeStop();
     }
+  }
+
+  /** One-shot bridge stop: sends { t: "z" } followed by one zero-force packet so older launchers also zero immediately */
+  private sendBridgeStop(): void {
+    this.send(ZERO_CUTOFF_PACKET);
+    this.send(ZERO_FORCE_PACKET);
   }
 
   /** Forwards a telemetry packet to the bridge, which sends it as one UDP datagram to 127.0.0.1:<port> */

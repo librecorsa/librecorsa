@@ -259,6 +259,7 @@ export class WorkerFfb {
           } else {
             this.bridgeDriving = false;
             this.output(ZERO_CUTOFF_PACKET);
+            this.output(ZERO_FORCE_PACKET);
           }
         }
         this.drive = command.drive;
@@ -282,7 +283,10 @@ export class WorkerFfb {
         this.hidStopPlayer();
         this.stopHidOnce();
         this.bridgeDriving = false;
-        if (this.drive && !this.hidActive) this.output(ZERO_CUTOFF_PACKET);
+        if (this.drive && !this.hidActive) {
+          this.output(ZERO_CUTOFF_PACKET);
+          this.output(ZERO_FORCE_PACKET);
+        }
         return;
       case "emergencyStop":
         this.stopped = true;
@@ -292,7 +296,10 @@ export class WorkerFfb {
         this.hidStopped = true;
         this.hidDriver?.emergencyStop();
         this.bridgeDriving = false;
-        if (this.drive && !this.hidActive) this.output(ZERO_CUTOFF_PACKET);
+        if (this.drive && !this.hidActive) {
+          this.output(ZERO_CUTOFF_PACKET);
+          this.output(ZERO_FORCE_PACKET);
+        }
         return;
       case "connect":
         this.connect(command.on);
