@@ -18,20 +18,12 @@ import { meanTyreLook, setFieldTyreLook, tyreLooksFromTelemetry, type TyreLook }
 import { F1AudioEngine2026 } from "@/lib/f1-audio-2026";
 import { setHudCueSink } from "@/lib/audio/hud-cues";
 import { createF1Car2026, type F1CarRig2026, type PortedSkin, type SimCarRig } from "@/lib/car-builder-2026";
-import { clearLc26TemplateCache, LC25_MODEL_URL, LC26_MODEL_URL } from "@/lib/lc26-car-model";
-import { clearGt3TemplateCache, createGt3CarRig, gt3RigCameraAnchors } from "@/lib/gt3-car-model";
+import { LC25_MODEL_URL, LC26_MODEL_URL } from "@/lib/lc26-car-model";
+import { createGt3CarRig, gt3RigCameraAnchors } from "@/lib/gt3-car-model";
 import { disposeTree } from "@/lib/render/dispose-tree";
-import { clearF1ImageAtlasCache } from "@/lib/render/f1-livery-painter";
-import { clearAllProceduralLiveryCaches } from "@/lib/render/ported-procedural-livery";
 import { setKtx2Renderer } from "@/lib/render/ktx2";
 import { Gt3DashDisplay, gt3MirrorPatches } from "@/lib/render/gt3-dash-display";
-import {
-  clearPortedTemplateCache,
-  clearSkinTextureCache,
-  createPortedCarRig,
-  lcLmdhCameraAnchors,
-  placeholderBody,
-} from "@/lib/ported-car-model";
+import { createPortedCarRig, lcLmdhCameraAnchors, placeholderBody } from "@/lib/ported-car-model";
 import { defaultGtTyreBrand, resolveGtTyreBrand } from "@/lib/render/gt-tyre-sidewall";
 import { drawnPlankOf, staticFloorOf } from "@/lib/render/body-floor";
 import { FloorSparks } from "@/lib/render/floor-sparks";
@@ -10803,17 +10795,9 @@ export class DriveSession {
       gt3Dash?.dispose();
       portedDash?.dispose();
       dropHeadlights(carHeadlights);
-      carRig.dispose();
-      disposeTree(carRig.root);
       visualFx.disposeHeadlights();
       visualFx.disposeFxPool();
       visualFx.spray.dispose();
-      void clearSkinTextureCache();
-      clearAllProceduralLiveryCaches();
-      clearF1ImageAtlasCache();
-      void clearPortedTemplateCache();
-      void clearLc26TemplateCache();
-      void clearGt3TemplateCache();
       trackState.dispose();
       setCornerRigContext(null);
       setCornerRigRenderer(false);
