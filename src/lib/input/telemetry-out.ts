@@ -190,51 +190,28 @@ export function buildTelemetryPacket(t: CarTelemetry, extra: TelemetryOutExtra):
 }
 
 /**
- * Neutral rest packet sent once when leaving active driving (pause, menu, replay, spectating, wheel disconnect, or grid
- * hold) so motion rigs and bass shakers return to rest instead of holding the last live corner's forces.
+ * Rest packet sent once when leaving active driving (pause, menu, replay, spectating, wheel disconnect, or grid hold):
+ * the last live packet with only its motion and haptic channels at rest, so motion rigs and bass shakers settle instead
+ * of holding the last corner's forces while dashboards keep showing the car as it was (no 0 fuel or lap 0 on a pause).
+ * - At rest: speed, rpm (bass shakers play it as engine vibration), g-forces (gVert 1 g, level ground), yaw rate,
+ *   pitch, roll, wheel slip, steering torque (ffb), the kerb / ABS / TC effect flags and the over/understeer cues
+ * - As last sent: everything else (gear, fuel, lap, lap times, position, track position, tyre and brake temperatures,
+ *   pressures, wear, suspension travel, surfaces, off-track, ERS, DRS, aero mode, pedal and steering inputs)
  */
-export function buildNeutralTelemetryPacket(
-  extra: Pick<TelemetryOutExtra, "car" | "track" | "maxRpm" | "nowMs">
-): TelemetryOutPacket {
+export function buildNeutralTelemetryPacket(last: TelemetryOutPacket, nowMs: number): TelemetryOutPacket {
   return {
-    v: 1,
-    car: extra.car,
-    track: extra.track,
-    t: round(extra.nowMs, 0),
+    ...last,
+    t: round(nowMs, 0),
     speedKmh: 0,
     rpm: 0,
-    maxRpm: round(extra.maxRpm, 0),
-    gear: 0,
-    throttle: 0,
-    brake: 0,
-    steer: 0,
-    clutch: 0,
     gLat: 0,
     gLon: 0,
     gVert: 1,
     yawRate: 0,
     pitch: 0,
     roll: 0,
-    ersPct: 0,
-    boost: false,
-    drs: false,
-    aeroMode: "",
-    fuelKg: 0,
-    tyreTempC: [0, 0, 0, 0],
-    tyrePsi: [0, 0, 0, 0],
-    tyreWearPct: [0, 0, 0, 0],
-    brakeTempC: [0, 0, 0, 0],
     wheelSlip: [0, 0, 0, 0],
-    suspTravelMm: [0, 0, 0, 0],
-    surface: ["", "", "", ""],
-    lap: 0,
-    lapTimeMs: 0,
-    lastLapMs: 0,
-    bestLapMs: 0,
-    position: 0,
-    trackPos: 0,
     kerb: false,
-    offTrack: false,
     abs: false,
     tc: false,
     ffb: 0,

@@ -166,34 +166,70 @@ check('normalised channels are clamped to their range', () => {
   assert.equal(p.trackPos, 1);
   assert.equal(p.ffb, 1);
 });
-check('neutral rest packet reports v: 1, gVert: 1, and zero forces/inputs/RPM/flags', () => {
-  const p = onWire(buildNeutralTelemetryPacket({ car: 'f12026-car', track: 'rwanda_2026', maxRpm: 12000, nowMs: 42000.4 }));
-  assert.equal(p.v, 1);
+check('rest packet: motion and haptic channels at rest, everything else as last sent', () => {
+  // A live packet mid-corner with every motion channel non-zero (roll and the slip cues included)
+  const cornering = tel({
+    ...(full as unknown as Record<string, unknown>),
+    f12026: { CHANGED_DRS_OPEN: true, absActive: true, tcActive: true },
+    wheelSlipRatios: [0.05, 0.04, 0.2, 0.18],
+    lateralG: 2.5,
+    // The rears past their peak while the fronts hold: an oversteer cue on the live packet
+    tireSlipRatio: [0.7, 0.7, 1.3, 1.3],
+    wheelLoadsN: [4000, 4000, 4000, 4000],
+  });
+  const live = buildTelemetryPacket(cornering, { ...extra, rollRad: 0.031 });
+  const liveWire = onWire(live);
+  assert.notEqual(liveWire.roll, 0);
+  assert.equal(liveWire.abs, true);
+  assert.ok(liveWire.oversteerPct > 0, `oversteerPct ${liveWire.oversteerPct}`);
+  const p = onWire(buildNeutralTelemetryPacket(live, 42000.4));
+  assert.deepEqual(p, {
+    ...liveWire,
+    t: 42000,
+    speedKmh: 0,
+    rpm: 0,
+    gLat: 0,
+    gLon: 0,
+    gVert: 1,
+    yawRate: 0,
+    pitch: 0,
+    roll: 0,
+    wheelSlip: [0, 0, 0, 0],
+    kerb: false,
+    abs: false,
+    tc: false,
+    ffb: 0,
+    oversteerPct: 0,
+    understeerPct: 0,
+  });
+  assert.deepEqual(onWire(live), liveWire, 'the live packet is left as it was');
+});
+check('fuel, gear and lap survive a pause while the motion channels are zero', () => {
+  const p = onWire(buildNeutralTelemetryPacket(buildTelemetryPacket(full, extra), 50000));
+  // What a dashboard shows keeps its live value: no 0 fuel, neutral gear or lap 0 on every pause
+  assert.equal(p.fuelKg, 84.6);
+  assert.equal(p.gear, 7);
+  assert.equal(p.lap, 3);
+  assert.equal(p.lapTimeMs, 61235);
+  assert.equal(p.lastLapMs, 90111);
+  assert.equal(p.position, 4);
+  assert.deepEqual(p.tyreTempC, [98.4, 100, 101.2, 97]);
+  assert.deepEqual(p.brakeTempC, [612, 610, 300.5, 301]);
   assert.equal(p.car, 'f12026-car');
-  assert.equal(p.track, 'rwanda_2026');
-  assert.equal(p.t, 42000);
   assert.equal(p.maxRpm, 12000);
-  assert.equal(p.gVert, 1);
+  // What a motion rig or bass shaker plays is at rest
   assert.equal(p.speedKmh, 0);
   assert.equal(p.rpm, 0);
-  assert.equal(p.gear, 0);
-  assert.equal(p.throttle, 0);
-  assert.equal(p.brake, 0);
-  assert.equal(p.steer, 0);
-  assert.equal(p.clutch, 0);
   assert.equal(p.gLat, 0);
   assert.equal(p.gLon, 0);
+  assert.equal(p.gVert, 1, 'rest is 1 g, not 0 g, which a rig would play as a drop');
   assert.equal(p.yawRate, 0);
   assert.equal(p.pitch, 0);
   assert.equal(p.roll, 0);
   assert.deepEqual(p.wheelSlip, [0, 0, 0, 0]);
   assert.equal(p.ffb, 0);
   assert.equal(p.kerb, false);
-  assert.equal(p.offTrack, false);
-  assert.equal(p.abs, false);
   assert.equal(p.tc, false);
-  assert.equal(p.oversteerPct, 0);
-  assert.equal(p.understeerPct, 0);
 });
 check('scheduler emits exactly one neutral packet on pause/non-driving transition and suppresses packets until driving resumes', () => {
   const s = new TelemetryOutScheduler(60);
