@@ -532,31 +532,20 @@ func solidRarOf(t *testing.T, files ...zipFile) []byte {
 	return out.Bytes()
 }
 
-func TestUnpackDuplicatesAndCaseCollisions(t *testing.T) {
+func TestUnpackRejectsDuplicates(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "dups.zip", zipFiles(t,
 		zipFile{name: "car/data/car.ini", content: "first"},
 		zipFile{name: "car/data/car.ini", content: "second"},
-		zipFile{name: "car/Skin.dds", content: "upper"},
-		zipFile{name: "car/skin.dds", content: "lower"},
 	))
 	a := openTestArchive(t, dir, "dups.zip")
 	dest := t.TempDir()
 	root, _ := os.OpenRoot(dest)
 	defer root.Close()
-	var skipped []string
-	w := newUnpackWriter(a.unpackLimit(), nil, func(what string) { skipped = append(skipped, what) })
-	if err := a.unpack(context.Background(), root, func(e archiveMember) (string, bool) { return e.path, true }, w); err != nil {
-		t.Fatalf("unpack with duplicates failed: %v", err)
-	}
-	if b, err := os.ReadFile(filepath.Join(dest, "car", "data", "car.ini")); err != nil || string(b) != "first" {
-		t.Errorf("car.ini = %q (%v), want %q", b, err, "first")
-	}
-	if b, err := os.ReadFile(filepath.Join(dest, "car", "Skin.dds")); err != nil || string(b) != "upper" {
-		t.Errorf("Skin.dds = %q (%v), want %q", b, err, "upper")
-	}
-	if len(skipped) != 2 {
-		t.Errorf("skipped = %v, want 2 duplicate warnings", skipped)
+	w := newUnpackWriter(a.unpackLimit(), nil, nil)
+	err := a.unpack(context.Background(), root, func(e archiveMember) (string, bool) { return e.path, true }, w)
+	if err == nil || !strings.Contains(err.Error(), "is in it twice") {
+		t.Fatalf("unpack with duplicate entry = %v, want duplicate error", err)
 	}
 }
 

@@ -494,7 +494,6 @@ type unpackWriter struct {
 	progress func(written int64)
 	skip     func(what string)
 	buf      []byte
-	seen     map[string]string
 }
 
 func newUnpackWriter(limit int64, progress func(int64), skip func(string)) *unpackWriter {
@@ -504,23 +503,12 @@ func newUnpackWriter(limit int64, progress func(int64), skip func(string)) *unpa
 	if skip == nil {
 		skip = func(string) {}
 	}
-	return &unpackWriter{limit: limit, progress: progress, skip: skip, buf: make([]byte, 1<<20), seen: map[string]string{}}
+	return &unpackWriter{limit: limit, progress: progress, skip: skip, buf: make([]byte, 1<<20)}
 }
 
-// file writes r into dest at rel, using deterministic first-entry resolution when an archive contains duplicate or
-// case-colliding paths (leaving out subsequent duplicates with a warning rather than aborting).
+// file writes r into dest at rel, a new file (an archive that names one file twice, or two names that are one on this
+// computer's file system, fails here rather than one replacing the other)
 func (w *unpackWriter) file(ctx context.Context, dest *os.Root, rel string, r io.Reader) error {
-	lower := strings.ToLower(rel)
-	if w.seen != nil {
-		if prev, dup := w.seen[lower]; dup {
-			if prev == rel {
-				w.skip(fmt.Sprintf("a duplicate entry (%s)", rel))
-			} else {
-				w.skip(fmt.Sprintf("a duplicate entry (%s, same name as %s)", rel, prev))
-			}
-			return nil
-		}
-	}
 	w.files++
 	if w.files > maxImportEntries {
 		return fmt.Errorf("%w: more than %d files", errArchiveTooBig, maxImportEntries)
@@ -533,16 +521,9 @@ func (w *unpackWriter) file(ctx context.Context, dest *os.Root, rel string, r io
 	out, err := dest.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		if errors.Is(err, fs.ErrExist) {
-			if w.seen != nil {
-				w.seen[lower] = rel
-			}
-			w.skip(fmt.Sprintf("a duplicate entry (%s)", rel))
-			return nil
+			return fmt.Errorf("%s is in it twice (or under two names this computer takes as one)", rel)
 		}
 		return fmt.Errorf("%s: %w (%v)", rel, errUnpackWrite, err)
-	}
-	if w.seen != nil {
-		w.seen[lower] = rel
 	}
 	left := w.limit - w.written
 	src := &ctxReader{ctx: ctx, r: io.LimitReader(r, left+1)}

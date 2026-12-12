@@ -67,7 +67,7 @@ ${PACKAGE_USAGE}`,
       return packageDir;
     } finally {
       rmSync(work, { recursive: true, force: true });
-      if (!succeeded) removeWorkingTrackBuild(builtId);
+      if (!succeeded && !values["keep-build"]) removeWorkingTrackBuild(builtId);
     }
   },
 };

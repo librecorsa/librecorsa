@@ -293,6 +293,24 @@ print(json.dumps({"bad_ok": bad_ok, "winding_ok": winding_ok, "chain_ok": chain_
   const afterTracks = new Set(existsSync(BUILT_TRACKS_DIR) ? readdirSync(BUILT_TRACKS_DIR) : []);
   const leaked = [...afterTracks].filter((d) => !beforeTracks.has(d));
   check("forced failure in build_blender_track.py throws and leaks no folder in public/tracks/", failedAsExpected && leaked.length === 0, leaked.join(", "));
+
+  // 4. --keep-build preserves the working build in public/tracks/ even when packaging fails
+  const blockedOut = join(tmp, "not-a-directory");
+  writeFileSync(blockedOut, "file");
+  let keepBuildFailed = false;
+  let keptDirs: string[] = [];
+  try {
+    try {
+      await blenderTrack.run([synthGlb, "--out", blockedOut, "--id", "keep_build_fail", "--keep-build", "--no-ai-check", "--no-line-opt"]);
+    } catch {
+      keepBuildFailed = true;
+    }
+    const afterKeep = new Set(existsSync(BUILT_TRACKS_DIR) ? readdirSync(BUILT_TRACKS_DIR) : []);
+    keptDirs = [...afterKeep].filter((d) => !beforeTracks.has(d));
+    check("--keep-build preserves public/tracks/<builtId> on failure", keepBuildFailed && keptDirs.length === 1, keptDirs.join(", "));
+  } finally {
+    for (const d of keptDirs) removeWorkingTrackBuild(d);
+  }
 }
 
 main()

@@ -172,16 +172,13 @@ func TestStageItemACCarSiblingsAndArchiveJunk(t *testing.T) {
 	}
 	cleanup2()
 
-	// 3. Archive staging: co-stages sibling, excludes __MACOSX/.DS_Store/Thumbs.db, resolves duplicates with warnings
+	// 3. Archive staging: co-stages sibling and excludes __MACOSX/.DS_Store/Thumbs.db
 	writeFile(t, importDir, "pack.zip", zipFiles(t,
 		zipFile{name: "content/cars/base_car/data.acd", content: "acd"},
 		zipFile{name: "content/cars/base_car/base_car.kn5", content: "kn5-zip"},
 		zipFile{name: "content/cars/base_car/.DS_Store", content: "junk"},
-		zipFile{name: "content/cars/variant_lods/data/car.ini", content: "[HEADER]-first"},
-		zipFile{name: "content/cars/variant_lods/data/car.ini", content: "[HEADER]-second"},
+		zipFile{name: "content/cars/variant_lods/data/car.ini", content: "[HEADER]"},
 		zipFile{name: "content/cars/variant_lods/data/lods.ini", content: "[LOD_0]\nFILE=../base_car/base_car.kn5\n"},
-		zipFile{name: "content/cars/variant_lods/Skin.dds", content: "upper"},
-		zipFile{name: "content/cars/variant_lods/skin.dds", content: "lower"},
 		zipFile{name: "content/cars/variant_lods/__MACOSX/._car.ini", content: "macjunk"},
 		zipFile{name: "content/cars/variant_lods/.DS_Store", content: "dsjunk"},
 		zipFile{name: "content/cars/variant_lods/Thumbs.db", content: "winjunk"},
@@ -216,14 +213,8 @@ func TestStageItemACCarSiblingsAndArchiveJunk(t *testing.T) {
 			t.Errorf("archive junk %s was written to disk", junk)
 		}
 	}
-	if b, _ := os.ReadFile(filepath.Join(stagedZip, "data", "car.ini")); string(b) != "[HEADER]-first" {
-		t.Errorf("car.ini = %q, want first entry", b)
-	}
-	if b, _ := os.ReadFile(filepath.Join(stagedZip, "Skin.dds")); string(b) != "upper" {
-		t.Errorf("Skin.dds = %q, want first entry", b)
-	}
-	if len(j3.status.Warnings) < 2 {
-		t.Errorf("warnings = %v, want duplicate and case-collision warnings", j3.status.Warnings)
+	if b, _ := os.ReadFile(filepath.Join(stagedZip, "data", "car.ini")); string(b) != "[HEADER]" {
+		t.Errorf("car.ini = %q, want [HEADER]", b)
 	}
 
 	// 4. Symlink inside referenced sibling is rejected
