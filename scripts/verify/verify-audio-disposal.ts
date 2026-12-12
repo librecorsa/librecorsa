@@ -1,5 +1,5 @@
 /**
- * Verification suite for explicit audio disposal hooks and bounded opponent bank caching across all six subsystems:
+ * Verification suite for explicit audio disposal hooks across the audio subsystems:
  *   1. Lc26SoundBank.dispose() (grids, voices, viewBus, active playOneshot tracking)
  *   2. OpponentVoice.dispose() (frontOnGrid/frontOffGrid); OpponentAudio keeps each session's banks (no mid-race refetch)
  *   3. ContactAcousticsRig.dispose() (all 6 continuous sources and intermediate nodes)
