@@ -44,14 +44,20 @@ function escapeControlChars(text: string): string {
   return out;
 }
 
+/** Strip `//` line comments outside double-quoted JSON strings (preserving URLs like `https://...`) */
+function stripJsonComments(text: string): string {
+  return text.replace(/"(?:[^"\\]|\\.)*"|\/\/[^\r\n]*/g, (m) => (m[0] === '"' ? m : ''));
+}
+
 /**
- * A JSON object as mods write it: a byte-order mark, raw line breaks in strings and trailing commas are let pass; past
- * those, its `"key": "text"` and `"key": number` pairs are read one by one. {} when nothing can be read
+ * A JSON object as mods write it: a byte-order mark, `//` comments, raw line breaks in strings and trailing commas are
+ * let pass; past those, its `"key": "text"` and `"key": number` pairs are read one by one. {} when nothing can be read
  */
 export function parseLooseJson(text: string): Record<string, unknown> {
-  const t = text.replace(/^﻿/, '');
-  const fixed = escapeControlChars(t);
-  for (const attempt of [t, fixed, fixed.replace(/,(\s*[}\]])/g, '$1')]) {
+  const t = text.replace(/^\uFEFF/, '');
+  const noComments = stripJsonComments(t);
+  const fixed = escapeControlChars(noComments);
+  for (const attempt of [t, noComments, fixed, fixed.replace(/,(\s*[}\]])/g, '$1')]) {
     try {
       const v: unknown = JSON.parse(attempt);
       if (v && typeof v === 'object' && !Array.isArray(v)) return v as Record<string, unknown>;
@@ -60,8 +66,8 @@ export function parseLooseJson(text: string): Record<string, unknown> {
     }
   }
   const out: Record<string, unknown> = {};
-  for (const m of t.matchAll(/"(\w+)"\s*:\s*"((?:[^"\\]|\\.)*)"/g)) out[m[1]] ??= m[2];
-  for (const m of t.matchAll(/"(\w+)"\s*:\s*(-?\d+(?:\.\d+)?)/g)) out[m[1]] ??= Number(m[2]);
+  for (const m of noComments.matchAll(/"(\w+)"\s*:\s*"((?:[^"\\]|\\.)*)"/g)) out[m[1]] ??= m[2];
+  for (const m of noComments.matchAll(/"(\w+)"\s*:\s*(-?\d+(?:\.\d+)?)/g)) out[m[1]] ??= Number(m[2]);
   return out;
 }
 
@@ -105,9 +111,20 @@ export function parseUiCar(text: string): UiCar {
   };
 }
 
+/** Decode a mod text file with UTF-16 BOM detection, UTF-8, and Windows-1252 fallback */
+function decodeModText(raw: Buffer): string {
+  if (raw.length >= 2 && raw[0] === 0xff && raw[1] === 0xfe) return new TextDecoder('utf-16le').decode(raw.subarray(2));
+  if (raw.length >= 2 && raw[0] === 0xfe && raw[1] === 0xff) return new TextDecoder('utf-16be').decode(raw.subarray(2));
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(raw);
+  } catch {
+    return new TextDecoder('windows-1252').decode(raw);
+  }
+}
+
 export function readUiCar(carDir: string): UiCar {
   const path = join(carDir, 'ui', 'ui_car.json');
-  return parseUiCar(existsSync(path) ? readFileSync(path, 'utf8') : '{}');
+  return parseUiCar(existsSync(path) ? decodeModText(readFileSync(path)) : '{}');
 }
 
 /**

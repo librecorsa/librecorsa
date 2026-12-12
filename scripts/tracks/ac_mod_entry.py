@@ -25,12 +25,15 @@ by key.
 Only the standard library: the mod tools and their checks read entries without the porter's packages.
 """
 import configparser
+import io
 import json
 import math
 import os
 import re
 import struct
 import unicodedata
+import zipfile
+import zlib
 
 # The porter's own default (port_ac_track.build_from_sources): a mod that doesn't say how many pit boxes it has
 DEFAULT_PITBOXES = 24
@@ -69,9 +72,10 @@ def read_ini(path):
     """An Assetto Corsa INI file as port_ac_track.parse_ac_ini reads it (a byte-order mark, a line before the first
     section), or an empty one"""
     cp = configparser.ConfigParser(strict=False, inline_comment_prefixes=(';', '//'), interpolation=None)
-    cp.optionxform = str
+    cp.optionxform = str.upper
     if os.path.exists(path):
-        txt = open(path, 'r', encoding='utf-8-sig', errors='replace').read()
+        with open(path, 'rb') as fh:
+            txt = decode_text(fh.read())
         head = re.search(r'^\s*\[', txt, re.M)
         try:
             cp.read_string(txt[head.start():] if head else '')
@@ -414,8 +418,9 @@ def models(src, layout):
     placed = []
     ini = None
     for name in ([f'models_{layout}.ini'] if layout else []) + ['models.ini']:
-        if os.path.exists(os.path.join(src, name)):
-            ini = name
+        hit = on_disk(src, name)
+        if hit and os.path.isfile(os.path.join(src, hit)):
+            ini = hit
             break
     if ini:
         cp = read_ini(os.path.join(src, ini))
@@ -424,11 +429,12 @@ def models(src, layout):
             f = cp[sec].get('FILE', '').strip()
             if not f.lower().endswith('.kn5'):
                 continue
-            if sec.startswith('DYNAMIC_OBJECT_'):
+            sec_upper = sec.upper()
+            if sec_upper.startswith('DYNAMIC_OBJECT_'):
                 if f'{f}: a moving object, left out' not in notes:
                     notes.append(f'{f}: a moving object, left out')
                 continue
-            if not sec.startswith('MODEL_'):
+            if not sec_upper.startswith('MODEL_'):
                 continue
             inside = model_path(src, f)
             if inside is None:
@@ -460,13 +466,13 @@ def models(src, layout):
         # named after the track folder gone with most of the others, a few add-ons (marshals, cones) left. No road
         main = os.path.basename(os.path.normpath(src)).lower() + '.kn5'
         if missing and ((out and all(re.search(r'(^|/)extension/', f, re.I) for f in out))
-                        or (any(os.path.basename(f).lower() == main for f in missing) and len(missing) > len(out))):
+                        or (any(os.path.basename(f).lower() == main for f in missing) and len(missing) > len(out) + len(placed))):
             raise EntryError(missing_refusal(src, ini, missing))
-        if out:
+        if out or placed:
             return out, ini, notes, placed
         notes.append(f'{ini} names no model the converter can use')
-    own = os.path.basename(os.path.normpath(src)) + '.kn5'
-    if os.path.exists(os.path.join(src, own)):
+    own = on_disk(src, os.path.basename(os.path.normpath(src)) + '.kn5')
+    if own and os.path.isfile(os.path.join(src, own)):
         return [own], None, notes, []
     every = sorted((f for f in os.listdir(src) if f.lower().endswith('.kn5')), key=str.lower)
     if not every:
@@ -974,7 +980,7 @@ def auto_entry(tid, src, layout=None, settings=None, classify=lambda name: None)
         raise EntryError(f'refused: {locked}. An encrypted model can\'t be converted.')
     kunos = kunos_circuit(src, ui, kn5)
     cfg['models_ini'] = None
-    cfg['kn5_files'] = note('kn5_files', kn5, ini or ('the folder\'s own model' if kn5 == [folder + '.kn5'] else 'every model in the folder'))
+    cfg['kn5_files'] = note('kn5_files', kn5, ini or ('the folder\'s own model' if len(kn5) == 1 and kn5[0].lower() == folder.lower() + '.kn5' else 'every model in the folder'))
     # The models the INI moves or turns, drawn (and driven, where they are physics surfaces) where the game puts them
     if placed:
         cfg['kn5Placements'] = placed
@@ -1129,13 +1135,20 @@ def lane_shape(src, lay):
         return None
     path = os.path.join(src, lay, lanes[0]) if lay else os.path.join(src, lanes[0])
     try:
-        data = open(path, 'rb').read()
+        with open(path, 'rb') as fh:
+            data = fh.read()
+        if data[:2] == b'PK':
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                name = next((n for n in z.namelist() if n.lower().endswith('.ai')), None)
+                if name is None:
+                    return None
+                data = z.read(name)
         _, n, _, _ = struct.unpack_from('<4i', data, 0)
         if n < 20 or len(data) < 16 + n * 20:
             return None
         step = max(1, n // 512)
         pts = [struct.unpack_from('<3f', data, 16 + i * 20) for i in range(0, n, step)]
-    except (OSError, struct.error):
+    except (OSError, struct.error, zipfile.BadZipFile, zlib.error, RuntimeError, EOFError):
         return None
     xz = [(p[0], p[2]) for p in pts]
     if not all(math.isfinite(v) for p in xz for v in p):
