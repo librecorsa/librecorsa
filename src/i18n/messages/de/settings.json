@@ -342,6 +342,7 @@
       "label": "Lenken mit",
       "hintRight": "Umsehen mit dem rechten Stick ist aus, solange er lenkt",
       "hintRightPedals": "Die Stick-Pedale wurden auf den linken Stick verschoben. Umsehen mit dem rechten Stick ist aus, solange er lenkt",
+      "hintPhoneTilt": "Smartphone-Neigung ist an, beide Sticks sind frei für Pedale",
       "options": {
         "left": "Linker Stick",
         "right": "Rechter Stick"

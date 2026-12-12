@@ -100,9 +100,9 @@ export interface CornerKinematicsState {
    * the kingpin's ground offset from the hardpoints, held within 8–42 mm (not the raw geometric offset)
    */
   scrubRadiusM: number;
-  /** Kingpin axis's ground point inboard of the contact patch centre (m): the hardpoints' own scrub radius */
+  /** Kingpin axis's ground point inboard of the unsteered contact patch centre at current bump (m): the hardpoints' own scrub radius */
   kingpinScrubM: number;
-  /** Kingpin axis's ground point ahead of the contact patch centre (m): the hardpoints' own mechanical trail */
+  /** Kingpin axis's ground point ahead of the unsteered contact patch centre at current bump (m): the hardpoints' own mechanical trail */
   kingpinTrailM: number;
   /** Instantaneous pushrod/pullrod rocker motion ratio (normalized to 1.0 at static ride height) */
   motionRatioNorm: number;
@@ -792,14 +792,28 @@ export function solveCornerKinematics3D(
   // 9-10. Rigid-body upright pose & velocities per unit bump
   let uprightCamberRad: number;
   let wheelSteerRad: number;
-  let kingpinScrubM: number;
-  let kingpinTrailM: number;
   let tieRodLeverageNorm: number;
   let contactInboardPerBump: number;
   let contactForwardPerBump: number;
   let hubInboardPerBump: number;
   let hubForwardPerBump: number;
   let steerHubDropM = 0;
+
+  // Unsteered (zero-rack) kingpin ground offsets at current bump and loaded radius: `kingpinMomentNm` swings the wheel
+  // from this unsteered pose by `steerRad` about the kingpin axis, so computing these from the steered contact patch
+  // would rotate KPI/caster trail and scrub a second time.
+  const wX0 = d[o0 + 28] + (d[o1 + 28] - d[o0 + 28]) * t;
+  const wY0 = d[o0 + 29] + (d[o1 + 29] - d[o0 + 29]) * t;
+  const wZ0 = d[o0 + 30] + (d[o1 + 30] - d[o0 + 30]) * t;
+  const gUnitX0 = d[o0 + 31] + (d[o1 + 31] - d[o0 + 31]) * t;
+  const gUnitY0 = d[o0 + 32] + (d[o1 + 32] - d[o0 + 32]) * t;
+  const gUnitZ0 = d[o0 + 33] + (d[o1 + 33] - d[o0 + 33]) * t;
+  const cpX0 = wX0 + radius * gUnitX0;
+  const cpY0 = wY0 + radius * gUnitY0;
+  const cpZ0 = wZ0 + radius * gUnitZ0;
+  const sKp0 = (cpY0 - botY) * invKy;
+  const kingpinScrubM = botX + sKp0 * kx - cpX0;
+  const kingpinTrailM = botZ + sKp0 * kz - cpZ0;
 
   const levScale = hp.tieRodLeverageScale ?? hp.rackTravelPerSteerRad;
 
@@ -809,20 +823,6 @@ export function solveCornerKinematics3D(
     uprightCamberRad = d[o0 + 26] + (d[o1 + 26] - d[o0 + 26]) * t;
     const toeIn0 = d[o0 + 27] + (d[o1 + 27] - d[o0 + 27]) * t;
     wheelSteerRad = isLeft ? -toeIn0 : toeIn0;
-
-    const wX0 = d[o0 + 28] + (d[o1 + 28] - d[o0 + 28]) * t;
-    const wY0 = d[o0 + 29] + (d[o1 + 29] - d[o0 + 29]) * t;
-    const wZ0 = d[o0 + 30] + (d[o1 + 30] - d[o0 + 30]) * t;
-    const gUnitX0 = d[o0 + 31] + (d[o1 + 31] - d[o0 + 31]) * t;
-    const gUnitY0 = d[o0 + 32] + (d[o1 + 32] - d[o0 + 32]) * t;
-    const gUnitZ0 = d[o0 + 33] + (d[o1 + 33] - d[o0 + 33]) * t;
-
-    const cpX = wX0 + radius * gUnitX0;
-    const cpY = wY0 + radius * gUnitY0;
-    const cpZ = wZ0 + radius * gUnitZ0;
-    const sKp = (cpY - botY) * invKy;
-    kingpinScrubM = botX + sKp * kx - cpX;
-    kingpinTrailM = botZ + sKp * kz - cpZ;
 
     hubInboardPerBump = d[o0 + 34] + (d[o1 + 34] - d[o0 + 34]) * t;
     hubForwardPerBump = d[o0 + 35] + (d[o1 + 35] - d[o0 + 35]) * t;
@@ -891,11 +891,9 @@ export function solveCornerKinematics3D(
     rotateCosSin(axisAx, axisAy, axisAz, k1x, k1y, k1z, psiCos, psiSin, _spin);
     rotateCosSin(hubAx, hubAy, hubAz, k1x, k1y, k1z, psiCos, psiSin, _hub);
 
-    const wX = botX + _hub[0];
     const wY = botY + _hub[1];
-    const wZ = botZ + _hub[2];
     // The straight wheel's centre at this travel (the zero-steer closure in the LUT) against the turned one's
-    steerHubDropM = d[o0 + 29] + (d[o1 + 29] - d[o0 + 29]) * t - wY;
+    steerHubDropM = wY0 - wY;
     const aX = _spin[0];
     const aY = _spin[1];
     const aZ = _spin[2];
@@ -907,12 +905,6 @@ export function solveCornerKinematics3D(
     const rcX = radius * aY * aX * invGLen;
     const rcY = radius * (aY * aY - 1) * invGLen;
     const rcZ = radius * aY * aZ * invGLen;
-    const cpX = wX + rcX;
-    const cpY = wY + rcY;
-    const cpZ = wZ + rcZ;
-    const sKp = (cpY - botY) * invKy;
-    kingpinScrubM = botX + sKp * kx - cpX;
-    kingpinTrailM = botZ + sKp * kz - cpZ;
 
     const rsX = _armS[0];
     const rsY = _armS[1];

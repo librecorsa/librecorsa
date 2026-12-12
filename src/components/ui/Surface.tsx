@@ -29,6 +29,8 @@ export function CardTitle({
 export interface CardProps extends Omit<DivProps, "title"> {
   /** Plain heading (renders `CardTitle`) */
   title?: React.ReactNode;
+  /** Heading level for `CardTitle` (defaults to `h3`; keeps `lc-h3` typography) */
+  titleAs?: "h2" | "h3" | "h4";
   /** Right of the title: a reset button, a status badge */
   action?: React.ReactNode;
   /** One line under the title */
@@ -42,7 +44,7 @@ export interface CardProps extends Omit<DivProps, "title"> {
  * inside a card is a `Well`. Rows go in as children; they sit 4 px apart and bleed 8 px into the padding, so a
  * row's label lines up with the title.
  */
-export function Card({ title, action, description, bodyClassName, className, children, ...rest }: CardProps) {
+export function Card({ title, titleAs = "h3", action, description, bodyClassName, className, children, ...rest }: CardProps) {
   const titleId = useId();
   return (
     <section
@@ -56,7 +58,7 @@ export function Card({ title, action, description, bodyClassName, className, chi
       {title || action ? (
         <div className="flex min-h-8 items-center justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-1">
-            {title ? <CardTitle id={titleId}>{title}</CardTitle> : null}
+            {title ? <CardTitle as={titleAs} id={titleId}>{title}</CardTitle> : null}
             {description ? <p className="lc-hint m-0">{description}</p> : null}
           </div>
           {action ? <div className="flex shrink-0 items-center gap-2">{action}</div> : null}

@@ -342,6 +342,7 @@
       "label": "Sterza con",
       "hintRight": "Lo sguardo con lo stick destro è disattivato mentre sterza",
       "hintRightPedals": "I pedali sullo stick sono passati allo stick sinistro. Lo sguardo con lo stick destro è disattivato mentre sterza",
+      "hintPhoneTilt": "L’inclinazione del telefono è attiva; entrambi gli stick sono liberi per i pedali",
       "options": {
         "left": "Stick sinistro",
         "right": "Stick destro"

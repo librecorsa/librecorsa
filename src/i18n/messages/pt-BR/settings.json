@@ -342,6 +342,7 @@
       "label": "Esterçar com",
       "hintRight": "Olhar ao redor com o analógico direito fica desligado enquanto ele esterça",
       "hintRightPedals": "Os pedais do analógico foram movidos para o analógico esquerdo. Olhar ao redor com o analógico direito fica desligado enquanto ele esterça",
+      "hintPhoneTilt": "A inclinação do celular está ativa; os dois analógicos ficam livres para os pedais",
       "options": {
         "left": "Analógico esquerdo",
         "right": "Analógico direito"

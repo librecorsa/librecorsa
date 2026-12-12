@@ -288,12 +288,21 @@ function Columns({
 }
 
 /** "Show as a table": the same numbers as the chart above it */
-export function TableView({ head, rows }: { head: string[]; rows: { key: string; cells: ReactNode[] }[] }) {
+export function TableView({
+  head,
+  rows,
+  caption,
+}: {
+  head: string[];
+  rows: { key: string; cells: ReactNode[] }[];
+  caption?: string;
+}) {
   return (
     <details className="text-[13px] text-lc-slate">
       <summary className="inline-flex min-h-9 cursor-pointer items-center rounded-lc-nub select-none hover:text-lc-chalk pointer-coarse:min-h-11">Show as a table</summary>
       <div className="mt-2 overflow-x-auto">
         <table className="w-full min-w-[280px] text-start">
+          {caption ? <caption className="sr-only">{caption}</caption> : null}
           <thead>
             <tr>
               {head.map((h, i) => (
@@ -306,11 +315,17 @@ export function TableView({ head, rows }: { head: string[]; rows: { key: string;
           <tbody className="lc-mono text-lc-fog">
             {rows.map((r) => (
               <tr key={r.key} className="border-t border-lc-titanium">
-                {r.cells.map((c, i) => (
-                  <td key={i} className={cx("py-1 pe-3 font-normal whitespace-nowrap last:pe-0", i > 0 && "text-end")}>
-                    {c}
-                  </td>
-                ))}
+                {r.cells.map((c, i) =>
+                  i === 0 ? (
+                    <th key={i} scope="row" className="py-1 pe-3 text-start font-normal whitespace-nowrap last:pe-0">
+                      {c}
+                    </th>
+                  ) : (
+                    <td key={i} className="py-1 pe-3 text-end font-normal whitespace-nowrap last:pe-0">
+                      {c}
+                    </td>
+                  ),
+                )}
               </tr>
             ))}
           </tbody>
@@ -360,7 +375,7 @@ export function BarChart({ bars, label, unit, height = 140, partialLast }: { bar
         <Columns values={bars.map((b) => b.value)} max={max} at={shown} partialLast={partialLast} height={height} onAt={(i) => cursor.set(i)} />
         <Axis labels={bars.map((b) => b.label)} />
       </div>
-      <TableView head={["Day", unit]} rows={bars.map((b, i) => ({ key: `${b.label}-${i}`, cells: [b.label, b.readout.split(": ").pop()] }))} />
+      <TableView caption={label} head={["Day", unit]} rows={bars.map((b, i) => ({ key: `${b.label}-${i}`, cells: [b.label, b.readout.split(": ").pop()] }))} />
     </div>
   );
 }
@@ -425,7 +440,7 @@ export function TrendChart({ days, rows, partialLast, label }: { days: string[];
           <Axis labels={days.map(dayLabel)} />
         </div>
       </div>
-      <TableView head={["Day", ...rows.map((r) => r.name)]} rows={days.map((d, i) => ({ key: d, cells: [dayName(i), ...rows.map((r) => r.format(r.values[i]))] }))} />
+      <TableView caption={label} head={["Day", ...rows.map((r) => r.name)]} rows={days.map((d, i) => ({ key: d, cells: [dayName(i), ...rows.map((r) => r.format(r.values[i]))] }))} />
     </div>
   );
 }
@@ -474,11 +489,22 @@ export function ShareList({ rows, total, unit, empty = "Nothing in this range." 
 }
 
 /** A small table: a header row and rows of cells, the first column a name and the rest numbers */
-export function NumberTable({ head, rows, empty = "Nothing in this range." }: { head?: string[]; rows: { key: string; cells: ReactNode[]; title?: string }[]; empty?: string }) {
+export function NumberTable({
+  head,
+  rows,
+  caption,
+  empty = "Nothing in this range.",
+}: {
+  head?: string[];
+  rows: { key: string; cells: ReactNode[]; title?: string }[];
+  caption?: string;
+  empty?: string;
+}) {
   if (!rows.length) return <p className={NOTE}>{empty}</p>;
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[280px] text-start text-[14px]">
+        {caption ? <caption className="sr-only">{caption}</caption> : null}
         {head ? (
           <thead>
             <tr>
@@ -493,16 +519,26 @@ export function NumberTable({ head, rows, empty = "Nothing in this range." }: { 
         <tbody>
           {rows.map((r) => (
             <tr key={r.key} className="border-t border-lc-titanium first:border-t-0">
-              {r.cells.map((c, i) => (
-                <td
-                  key={i}
-                  title={i === 0 ? (r.title ?? (typeof c === "string" ? c : undefined)) : undefined}
-                  // The name takes the room the numbers leave, and is cut short before any number is pushed out
-                  className={cx("py-2", i > 0 ? "lc-data ps-3 text-end whitespace-nowrap text-lc-chalk" : "w-full max-w-0 truncate pe-3 text-lc-fog")}
-                >
-                  {c}
-                </td>
-              ))}
+              {r.cells.map((c, i) =>
+                i === 0 ? (
+                  <th
+                    key={i}
+                    scope="row"
+                    title={r.title ?? (typeof c === "string" ? c : undefined)}
+                    // The name takes the room the numbers leave, and is cut short before any number is pushed out
+                    className="w-full max-w-0 truncate py-2 pe-3 text-start font-normal text-lc-fog"
+                  >
+                    {c}
+                  </th>
+                ) : (
+                  <td
+                    key={i}
+                    className="lc-data py-2 ps-3 text-end whitespace-nowrap text-lc-chalk"
+                  >
+                    {c}
+                  </td>
+                ),
+              )}
             </tr>
           ))}
         </tbody>

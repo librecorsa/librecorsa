@@ -15,6 +15,7 @@ import {
 } from '../../src/lib/input/mfd-input';
 import { HELD_KEYS, heldActionsOf, PhysicalKeys } from '../../src/lib/input/held-keys';
 import {
+  activePadSteerStick,
   buildKeyLookup,
   clearKey,
   clearPadButton,
@@ -43,6 +44,8 @@ import {
   pedalStickClicks,
   pressPedalText,
   rebindKey,
+  rebindPadPedal,
+  syncPedalsForSteerStick,
   withPedalSet,
   WHEEL_FALLBACK_BUTTONS,
   type PadPedalSources,
@@ -63,6 +66,7 @@ import {
   hatAxesOf,
   isHatRestValue,
   newlyPressedButton,
+  newlyPressedPadPedal,
   PAD_TRIGGER_PRESS,
   PAD_TRIGGER_RELEASE,
   padTriggerDown,
@@ -650,6 +654,132 @@ check('steer with the right stick: the stick pedals go to the left stick, and ba
   const saved = parsePlayerSettings({ padTuning: { steerStick: 'right', pedalSources: STICK_SOURCES } }).padTuning;
   assert.equal(saved.steerStick, 'right');
   assert.deepEqual(saved.pedalSources, moved);
+});
+check('split-stick pedals with tilt steering survive save/load and settings changes; stick steering (gyro too) still moves them', () => {
+  const splitDown: PadPedalSources = {
+    throttle: { kind: 'axis', axis: 3, sign: -1 },
+    brake: { kind: 'axis', axis: 1, sign: 1 },
+    clutch: null,
+  };
+  const splitBothUp: PadPedalSources = {
+    throttle: { kind: 'axis', axis: 3, sign: -1 },
+    brake: { kind: 'axis', axis: 1, sign: -1 },
+    clutch: null,
+  };
+  assert.equal(activePadSteerStick('left', { phoneTilt: true }), null);
+  assert.equal(activePadSteerStick('right', { phoneTilt: true }), null);
+  assert.equal(activePadSteerStick('left', { phoneTilt: false }), 'left');
+  assert.equal(activePadSteerStick('right', { phoneTilt: false }), 'right');
+  assert.equal(activePadSteerStick(undefined), 'left');
+
+  // Phone tilt on: split-stick pedals survive a save/load round trip regardless of steerStick
+  for (const steerStick of ['left', 'right'] as const) {
+    const raw = JSON.parse(
+      JSON.stringify({
+        ...DEFAULT_PLAYER_SETTINGS,
+        padTuning: { ...DEFAULT_PAD_TUNING, phoneTilt: true, steerStick, pedalSources: splitDown },
+      }),
+    );
+    const loaded = parsePlayerSettings(raw);
+    assert.equal(loaded.padTuning.phoneTilt, true);
+    assert.equal(loaded.padTuning.steerStick, steerStick);
+    assert.deepEqual(loaded.padTuning.pedalSources, splitDown, `phoneTilt + ${steerStick} keeps split sticks`);
+    assert.equal(
+      syncPedalsForSteerStick(splitDown, steerStick, { phoneTilt: true }),
+      splitDown,
+      `switching steerStick to ${steerStick} under phoneTilt leaves pedals untouched`,
+    );
+  }
+
+  // Gyro steering adds to the steering stick (combineStickAndGyro), so it doesn't free it: a pedal there still moves off
+  const gyroRaw = JSON.parse(
+    JSON.stringify({
+      ...DEFAULT_PLAYER_SETTINGS,
+      dualSense: { ...DEFAULT_PLAYER_SETTINGS.dualSense, gyroSteer: true },
+      padTuning: { ...DEFAULT_PAD_TUNING, steerStick: 'right', pedalSources: splitDown },
+    }),
+  );
+  const gyroLoaded = parsePlayerSettings(gyroRaw);
+  assert.ok(
+    !Object.values(gyroLoaded.padTuning.pedalSources).some((src) => src?.kind === 'axis' && (src.axis === 2 || src.axis === 3)),
+    'gyro steering with the right stick steering keeps no pedal on the right stick',
+  );
+
+  // Reading split-stick pedals drives throttle from right stick and brake from left stick
+  const reader = new DeviceInputReader();
+  const splitSettings = {
+    wheel: DEFAULT_WHEEL_SETTINGS,
+    padButtons: DEFAULT_PAD_BUTTONS,
+    padTuning: { pedalSources: splitDown, stickPedalDeadzone: 0.1, steerStick: 'left' as const },
+  };
+  const f = reader.read([pad('Razer Kishi V3', 'standard', [0.8, 1, 0, -1])], splitSettings, 1 / 60, undefined, undefined, () => 0.25);
+  near(f.analogSteer!, 0.25);
+  assert.equal(f.padSteer, undefined);
+  near(f.throttle, 1);
+  near(f.brake, 1);
+
+  // With stick steering active (no tilt), moving to left-stick steering still moves left-stick brake off the left stick
+  const movedLeft = syncPedalsForSteerStick(splitDown, 'left', { phoneTilt: false });
+  assert.deepEqual(movedLeft, STICK_SOURCES, 'left-stick steering moves left-stick brake onto right stick down');
+  // When both throttle and brake were pushed up on their own sticks, moving brake off left stick flips its sign so they never collide
+  const movedNoClash = syncPedalsForSteerStick(splitBothUp, 'left', { phoneTilt: false });
+  assert.deepEqual(movedNoClash, STICK_SOURCES, 'no collision onto throttle half-axis');
+});
+check('rebindPadPedal & newlyPressedPadPedal: separate throttle/brake mapping, stick protection, swaps and capture', () => {
+  const rightUp = { kind: 'axis' as const, axis: 3, sign: -1 as const };
+  const leftDown = { kind: 'axis' as const, axis: 1, sign: 1 as const };
+  const lb = { kind: 'button' as const, button: 4 };
+
+  // With phone tilt (steerStick null), either stick can be bound separately
+  const r1 = rebindPadPedal(DEFAULT_PAD_PEDAL_SOURCES, DEFAULT_PAD_BUTTONS, 'throttle', rightUp, null);
+  assert.equal(r1.kind, 'bound');
+  const r2 = rebindPadPedal(r1.pedalSources, r1.padButtons, 'brake', leftDown, null);
+  assert.equal(r2.kind, 'bound');
+  assert.deepEqual(r2.pedalSources, { throttle: rightUp, brake: leftDown, clutch: null });
+
+  // With a stick steering, binding a pedal onto that stick is refused
+  assert.deepEqual(rebindPadPedal(DEFAULT_PAD_PEDAL_SOURCES, DEFAULT_PAD_BUTTONS, 'brake', leftDown, 'left'), { kind: 'steerStick', stick: 'left' });
+  assert.deepEqual(rebindPadPedal(DEFAULT_PAD_PEDAL_SOURCES, DEFAULT_PAD_BUTTONS, 'throttle', rightUp, 'right'), { kind: 'steerStick', stick: 'right' });
+  // Binding onto the non-steering stick is allowed
+  assert.equal(rebindPadPedal(DEFAULT_PAD_PEDAL_SOURCES, DEFAULT_PAD_BUTTONS, 'throttle', rightUp, 'left').kind, 'bound');
+
+  // Binding throttle to brake's source swaps them; binding clutch to throttle is refused; binding brake to clutch clears clutch
+  const swapped = rebindPadPedal(DEFAULT_PAD_PEDAL_SOURCES, DEFAULT_PAD_BUTTONS, 'throttle', DEFAULT_PAD_PEDAL_SOURCES.brake!, 'left');
+  assert.equal(swapped.kind, 'bound');
+  assert.deepEqual(swapped.pedalSources.throttle, DEFAULT_PAD_PEDAL_SOURCES.brake);
+  assert.deepEqual(swapped.pedalSources.brake, DEFAULT_PAD_PEDAL_SOURCES.throttle);
+  assert.deepEqual(rebindPadPedal(DEFAULT_PAD_PEDAL_SOURCES, DEFAULT_PAD_BUTTONS, 'clutch', DEFAULT_PAD_PEDAL_SOURCES.throttle!, 'left'), {
+    kind: 'pedal',
+    pedal: 'throttle',
+  });
+  const withClutch = rebindPadPedal(DEFAULT_PAD_PEDAL_SOURCES, DEFAULT_PAD_BUTTONS, 'clutch', lb, 'left');
+  assert.equal(withClutch.kind, 'bound');
+  assert.equal(withClutch.padButtons.hud, null, 'LB freed from HUD');
+  const tookClutch = rebindPadPedal(withClutch.pedalSources, withClutch.padButtons, 'brake', lb, 'left');
+  assert.equal(tookClutch.kind, 'bound');
+  assert.equal(tookClutch.pedalSources.clutch, null, 'clutch cleared when brake took LB');
+
+  // Capture helper: detects stick pushes (picking dominant axis) and buttons, ignores drift and already-held axes
+  const restPad = pad('Kishi', 'standard', [0.05, -0.04, 0.02, 0.03]);
+  const base = snapshotButtons([restPad]);
+  assert.equal(newlyPressedPadPedal(base, base, [pad('Kishi', 'standard', [0.2, -0.3, 0.1, 0.2])]), null, 'small deflection ignored');
+  assert.deepEqual(
+    newlyPressedPadPedal(base, base, [pad('Kishi', 'standard', [0.05, -0.04, 0.15, -0.78])]),
+    rightUp,
+    'captures right stick up',
+  );
+  assert.deepEqual(
+    newlyPressedPadPedal(base, base, [pad('Kishi', 'standard', [0.1, 0.82, 0, 0])]),
+    leftDown,
+    'captures left stick down',
+  );
+  const heldPrev = snapshotButtons([pad('Kishi', 'standard', [0, 0.85, 0, 0])]);
+  assert.equal(newlyPressedPadPedal(base, heldPrev, [pad('Kishi', 'standard', [0, 0.9, 0, 0])]), null, 'already-held stick does not re-fire');
+  assert.deepEqual(
+    newlyPressedPadPedal(base, base, [pad('Kishi', 'standard', [0, 0, 0, 0], [7])]),
+    { kind: 'button', button: 7 },
+    'captures button / trigger press',
+  );
 });
 const LB_CLUTCH: PadPedalSources = { ...DEFAULT_PAD_PEDAL_SOURCES, clutch: { kind: 'button', button: 4 } };
 check('clutch on a controller: none by default, its own button when given one, kept by a layout, never on a pedal', () => {

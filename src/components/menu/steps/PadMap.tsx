@@ -54,7 +54,7 @@ const btn = (button: number, fixed?: string): Row => ({
  * Each side's rows, top to bottom: a button that is a pedal says so, a stick axis with pedals on it gets its own row,
  * and the stick that steers says so on its side
  */
-const rows = (sources: PadPedalSources, steer: PadSteerStick | undefined): { left: Row[]; right: Row[] } => {
+const rows = (sources: PadPedalSources, steer: PadSteerStick | null | undefined): { left: Row[]; right: Row[] } => {
   const button = (b: number) => {
     const pedal = pedalOnButton(sources, b);
     return pedal ? btn(b, PAD_PEDAL_LABELS[pedal]) : btn(b);
@@ -86,7 +86,7 @@ const rows = (sources: PadPedalSources, steer: PadSteerStick | undefined): { lef
       button(PAD_BRAKE_BUTTON),
       button(4),
       button(8),
-      ...(steer === "right" ? [] : [{ key: "steer", buttons: [], glyph: "ls" as const, action: () => t("setup.padMap.steer") }]),
+      ...(steer === "right" || steer === null ? [] : [{ key: "steer", buttons: [], glyph: "ls" as const, action: () => t("setup.padMap.steer") }]),
       ...axisRow(0),
       ...axisRow(1),
       button(10),
@@ -283,8 +283,8 @@ export const PadMap: React.FC<{
   family: PadFamily;
   bindings: PadButtonBindings;
   pedalSources: PadPedalSources;
-  /** The stick that steers; absent: the left */
-  steerStick?: PadSteerStick;
+  /** The stick that steers; null when phone tilt steers; absent: the left */
+  steerStick?: PadSteerStick | null;
   pad?: PadState | null;
 }> = ({ family, bindings, pedalSources, steerStick, pad }) => {
   const tx = useTranslations("setup.padMap");
@@ -294,7 +294,7 @@ export const PadMap: React.FC<{
   const pickedButtons = new Set([...left, ...right].find((r) => r.key === picked)?.buttons ?? []);
   const look = (b: number): Look => (pressed(b) ? "pressed" : pickedButtons.has(b) ? "picked" : "rest");
   const steerX = steerStick === "right" ? 2 : 0;
-  const steerMoved = Math.hypot(pad?.axes[steerX] ?? 0, pad?.axes[steerX + 1] ?? 0) > 0.2;
+  const steerMoved = steerStick !== null && Math.hypot(pad?.axes[steerX] ?? 0, pad?.axes[steerX + 1] ?? 0) > 0.2;
 
   const list = (rows: Row[], className: string) => (
     <ul className={`flex flex-col gap-1 ${className}`}>

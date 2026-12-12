@@ -642,6 +642,12 @@ export interface WheelState {
   mzRack: number;
   /** Moment of the patch twisted against the road about the contact normal (Nm): the parking torque */
   mzTwist: number;
+  /**
+   * The patch-twist moment the steering rack feels (Nm): identical to `mzTwist` at standstill, with the parked-rim
+   * viscous hysteresis damping (`PATCH_TWIST_DAMPING_S`) faded out once rolling (`LOW_SPEED_FADE_MS`) so high-speed
+   * braking/compliance transients do not inject viscous spikes into FFB. It reaches the rack only, never the car
+   */
+  mzTwistRack: number;
   /** Front wheel's gyroscopic torque about its steering axis (N·m), added to the rack (0 on the rears) */
   gyroSteerNm: number;
   /**
@@ -2307,6 +2313,7 @@ export class VehiclePhysics {
         mz: 0,
         mzRack: 0,
         mzTwist: 0,
+        mzTwistRack: 0,
         gyroSteerNm: 0,
         twistRad: 0,
         twistSteerRad: Number.NaN,
@@ -3381,6 +3388,7 @@ export class VehiclePhysics {
       w.mz = 0;
       w.mzRack = 0;
       w.mzTwist = 0;
+      w.mzTwistRack = 0;
       w.gyroSteerNm = 0;
       w.twistRad = 0;
       w.twistSteerRad = Number.NaN;
@@ -4876,6 +4884,13 @@ export class VehiclePhysics {
         const twistRate = psiRate - (absVx / Math.max(1e-3, w.patchHalfLengthM)) * w.twistRad;
         const mTwistMax = kTwist * maxTwist;
         w.mzTwist = -clamp(kTwist * (w.twistRad + PATCH_TWIST_DAMPING_S * twistRate), -mTwistMax, mTwistMax);
+        // Parked hysteresis damping (`PATCH_TWIST_DAMPING_S`) settles a stationary rim, but fades out once rolling
+        // (`LOW_SPEED_FADE_MS`) so high-speed braking / compliance snaps do not spike the steering wheel; the car body
+        // keeps `w.mzTwist` untouched so handling and lap times are bit-identical
+        w.mzTwistRack =
+          fade > 0
+            ? -clamp(kTwist * (w.twistRad + fade * PATCH_TWIST_DAMPING_S * twistRate), -mTwistMax, mTwistMax)
+            : -clamp(kTwist * w.twistRad, -mTwistMax, mTwistMax);
       } else {
         w.combinedSlip = 0;
         w.circleFraction = 0;
@@ -4884,6 +4899,7 @@ export class VehiclePhysics {
         w.mz = 0;
         w.mzRack = 0;
         w.mzTwist = 0;
+        w.mzTwistRack = 0;
         w.twistRad = 0;
         w.mx = 0;
       }
@@ -4904,7 +4920,7 @@ export class VehiclePhysics {
         _kpGeo.scrubRadiusM = kin.kingpinScrubM;
         _kpGeo.casterTrailM = kin.kingpinTrailM;
         const tyreKingpinNm = kingpinMomentNm(
-          _ex, _ey, _ez, _n, _fw, _lw, w.isLeft ? -1 : 1, w.steerRad, w.loadedRadius, _kpGeo, fx, fy, fz, w.mzRack + w.mzTwist, w.mx
+          _ex, _ey, _ez, _n, _fw, _lw, w.isLeft ? -1 : 1, w.steerRad, w.loadedRadius, _kpGeo, fx, fy, fz, w.mzRack + w.mzTwistRack, w.mx
         );
         w.gyroSteerNm = this.wheelGyroSteerNm(w, _fw);
         // A kerb's hit pushes the patch back at the scrub radius (KERB_STRIKE_FX_PER_N)

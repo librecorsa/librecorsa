@@ -3,6 +3,7 @@
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import { PAGES } from "./pages.mjs";
+import rehypeScrollableTables from "./src/plugins/rehype-scrollable-tables.mjs";
 
 const page = ({ slug }) => slug;
 const groups = [...new Set(PAGES.flatMap((p) => (p.group ? [p.group] : [])))];
@@ -10,6 +11,7 @@ const groups = [...new Set(PAGES.flatMap((p) => (p.group ? [p.group] : [])))];
 export default defineConfig({
   site: "https://docs.librecorsa.org",
   integrations: [
+    rehypeScrollableTables(),
     starlight({
       title: "LibreCorsa docs",
       description:
@@ -33,11 +35,15 @@ export default defineConfig({
       social: [{ icon: "github", label: "Source on GitHub", href: "https://github.com/librecorsa/librecorsa" }],
       sidebar: [
         { label: "Play LibreCorsa", link: "https://librecorsa.org/play" },
+        { label: "Support LibreCorsa", link: "https://librecorsa.org/support" },
         { label: "Overview", link: "/" },
         ...PAGES.filter((p) => p.slug && !p.group).map(page),
         ...groups.map((label) => ({ label, items: PAGES.filter((p) => p.group === label).map(page) })),
       ],
       customCss: ["@fontsource-variable/geist", "@fontsource-variable/geist-mono", "./src/styles/theme.css"],
+      components: {
+        Search: "./src/components/Search.astro",
+      },
       lastUpdated: false,
       credits: false,
     }),

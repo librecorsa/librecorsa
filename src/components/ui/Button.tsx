@@ -150,7 +150,7 @@ export function Button(props: ButtonProps) {
   const inner = (
     <>
       {prompt ? <span className="inline-flex shrink-0 items-center pointer-coarse:hidden">{prompt}</span> : null}
-      <span className={cx("inline-flex min-w-0 items-center gap-2.5", loading ? "invisible" : undefined)}>
+      <span className={cx("inline-flex min-w-0 items-center gap-2.5", loading ? "opacity-0" : undefined)}>
         {icon ? <span className="inline-flex shrink-0" aria-hidden>{icon}</span> : null}
         <span className={cx("lc-title truncate pe-0.5 leading-none", s.label)}>{children}</span>
       </span>

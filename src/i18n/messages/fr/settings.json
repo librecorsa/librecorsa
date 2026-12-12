@@ -342,6 +342,7 @@
       "label": "Diriger avec",
       "hintRight": "Le regard au stick droit est désactivé tant qu’il dirige",
       "hintRightPedals": "Les pédales au stick ont été déplacées sur le stick gauche. Le regard au stick droit est désactivé tant qu’il dirige",
+      "hintPhoneTilt": "L’inclinaison du téléphone est active ; les deux sticks sont libres pour les pédales",
       "options": {
         "left": "Stick gauche",
         "right": "Stick droit"

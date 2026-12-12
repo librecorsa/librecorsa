@@ -1250,3 +1250,51 @@ export function newlyPressedAxis(
   }
   return null;
 }
+
+/** Stick deflection required to capture a stick direction as a controller pedal source */
+export const PAD_PEDAL_AXIS_CAPTURE = 0.6;
+/** Stick deflection below which a stick axis counts as released after pedal capture */
+export const PAD_PEDAL_AXIS_RELEASE = 0.3;
+
+/**
+ * First button press or stick-direction push (axes 0..3) on a standard-mapping controller since `prev`.
+ * Used to map Throttle, Brake, or Clutch individually in controller settings.
+ */
+export function newlyPressedPadPedal(
+  baseline: ButtonSnapshot,
+  prev: ButtonSnapshot,
+  pads: readonly PadLike[],
+): PadPedalSource | null {
+  for (const pad of pads) {
+    if (pad.mapping !== "standard") continue;
+    const before = prev.get(pad.id);
+    const prevButtons = before?.buttons ?? [];
+    for (let i = 0; i < pad.buttons.length; i++) {
+      const b = pad.buttons[i];
+      if ((b.pressed || b.value > 0.5) && !prevButtons[i]) return { kind: "button", button: i };
+    }
+    const baseAxes = baseline.get(pad.id)?.axes ?? [];
+    const prevAxes = before?.axes ?? [];
+    let bestAxis = -1;
+    let bestMag = 0;
+    let bestSign: -1 | 1 = 1;
+    const stickAxes = Math.min(4, pad.axes.length);
+    for (let axis = 0; axis < stickAxes; axis++) {
+      const v = pad.axes[axis];
+      if (typeof v !== "number" || !Number.isFinite(v)) continue;
+      const mag = Math.abs(v);
+      const rest = baseAxes[axis] ?? 0;
+      const last = prevAxes[axis] ?? 0;
+      if (mag < PAD_PEDAL_AXIS_CAPTURE) continue;
+      // Ignore an axis already held past the threshold on the previous frame (or stuck off centre at start)
+      if (Math.abs(last) >= PAD_PEDAL_AXIS_CAPTURE || Math.abs(v - rest) < 0.4) continue;
+      if (mag > bestMag) {
+        bestMag = mag;
+        bestAxis = axis;
+        bestSign = v < 0 ? -1 : 1;
+      }
+    }
+    if (bestAxis >= 0) return { kind: "axis", axis: bestAxis, sign: bestSign };
+  }
+  return null;
+}

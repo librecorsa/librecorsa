@@ -391,10 +391,6 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
         </Button>
       </div>
       <div ref={rootRef} className="flex h-dvh flex-col bg-lc-void text-lc-chalk">
-        {/* Read by screen readers and search engines */}
-        <h1 className="sr-only">{tx("heading")}</h1>
-        <p className="sr-only">{SITE_DESCRIPTION}</p>
-
         <header className={`flex shrink-0 flex-wrap items-center gap-x-3 gap-y-3 pt-[max(1rem,env(safe-area-inset-top))] pb-4 sm:gap-x-6 ${GUTTER}`}>
           <LibreCorsaLogo variant="compact" size="sm" />
           {/* A pointer click picks a tab without leaving the cursor's volt on it (Drive keeps the one volt fill); keys
@@ -433,6 +429,9 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
         </header>
 
         <main className="flex min-h-0 flex-1 flex-col">
+          {/* Read by screen readers and search engines */}
+          <h1 className="sr-only">{tx("heading")}</h1>
+          <p className="sr-only">{SITE_DESCRIPTION}</p>
           {/* pt-2: room for the cursor's ring round the top row, which the scrolling box would clip */}
           <div
             ref={panelRef}
@@ -623,7 +622,7 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                       <Icon name="support" className="shrink-0 text-lc-volt" />
                       <span className={TILE_TITLE}>{tx("donateTile.title")}</span>
                     </span>
-                    <span className="lc-hint text-[13px] leading-snug lg:[@media(max-height:60rem)]:hidden">{tx("donateTile.hint")}</span>
+                    <span className="lc-hint text-[13px] leading-snug lg:[@media(max-height:60rem)]:line-clamp-1">{tx("donateTile.hint")}</span>
                   </a>
                 )}
                 </div>
@@ -1134,9 +1133,16 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                 [tm("privacy"), withBasePath("/privacy"), false, ""],
                 [tm("terms"), withBasePath("/terms"), false, ""],
                 [tm("press"), withBasePath("/press"), false, ""],
+                ...(storeBuild ? [] : ([[tx("about.links.support"), data.supportUrl, false, ""]] as const)),
               ] as const
             ).map(([label, href, external, hideBelow]) => (
-              <a key={href} href={href} {...(external ? { target: "_blank", rel: "noopener" } : {})} className={cx(BAR_LINK, hideBelow)}>
+              <a
+                key={href}
+                href={href}
+                onClick={href === data.supportUrl ? () => countSupportPress("footer", "page") : undefined}
+                {...(external ? { target: "_blank", rel: "noopener" } : {})}
+                className={cx(BAR_LINK, hideBelow)}
+              >
                 {label}
                 {external ? <span className="sr-only"> {tc("newTab")}</span> : null}
               </a>

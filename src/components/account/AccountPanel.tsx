@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl/react";
-import { Button, Card, ConfirmDialog, SettingRow } from "@/components/ui";
+import { Button, Card, ConfirmDialog, LiveRegion, SettingRow } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/icons";
 import { accountActions, useAccountState, type AccountState } from "@/lib/account/account-store";
@@ -66,23 +66,39 @@ export function AccountPanel({ where }: { where: AccountWhere }) {
   /** What the last thing done here said once the account went (deleted) */
   const [note, setNote] = useState<"deleted" | "deletedLaps" | null>(null);
   if (state.phase === "off") return null;
-  if (state.phase === "loading") return <Quiet>{tx("checking")}</Quiet>;
-  if (state.phase === "signed-out") return <SignedOut where={where} state={state} note={note ? tx(note) : null} />;
-  if (!state.account) return <Quiet>{tx("checking")}</Quiet>;
+  const shownNote = state.phase === "signed-out" && note ? tx(note) : null;
   return (
-    <SignedIn
-      where={where}
-      state={state}
-      account={state.account}
-      onDeleted={(removedLaps) => setNote(removedLaps ? "deletedLaps" : "deleted")}
-    />
+    <>
+      <LiveRegion politeness="polite" className={shownNote ? undefined : "-mb-3"}>
+        {shownNote ? (
+          <p className="lc-body m-0 flex items-center gap-2 px-1 text-lc-chalk">
+            <Icon name="success" size="md" className="text-lc-gain" />
+            {shownNote}
+          </p>
+        ) : null}
+      </LiveRegion>
+      {state.phase === "loading" ? (
+        <Quiet>{tx("checking")}</Quiet>
+      ) : state.phase === "signed-out" ? (
+        <SignedOut where={where} state={state} />
+      ) : !state.account ? (
+        <Quiet>{tx("checking")}</Quiet>
+      ) : (
+        <SignedIn
+          where={where}
+          state={state}
+          account={state.account}
+          onDeleted={(removedLaps) => setNote(removedLaps ? "deletedLaps" : "deleted")}
+        />
+      )}
+    </>
   );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Signed out
 
-function SignedOut({ where, state, note }: { where: AccountWhere; state: AccountState; note: string | null }) {
+function SignedOut({ where, state }: { where: AccountWhere; state: AccountState }) {
   const tx = useTranslations("settings.account.signedOut");
   const desktop = useInDesktopApp();
   const launcher = useInLauncher();
@@ -123,15 +139,10 @@ function SignedOut({ where, state, note }: { where: AccountWhere; state: Account
 
   return (
     <>
-      {note ? (
-        <p className="lc-body m-0 flex items-center gap-2 px-1 text-lc-chalk">
-          <Icon name="success" size="md" className="text-lc-gain" />
-          {note}
-        </p>
-      ) : null}
       {/* On /account the page's own heading already says Account */}
       <Card
         title={where === "page" ? tx("titlePage") : tx("title")}
+        titleAs={where === "page" ? "h2" : "h3"}
         description={tx("description")}
       >
         {codeFirst ? codeRow : null}
@@ -280,6 +291,7 @@ function SignedIn({
       {/* Named by its driver name, the way other players know it; no label line above it */}
       <Card
         title={account.driverName ?? tx("signedIn.yourAccount")}
+        titleAs={where === "page" ? "h2" : "h3"}
         description={signedInWith ? tx("signedIn.signedInWith", { ways: signedInWith }) : undefined}
       >
         {firstSyncWaiting ? (
@@ -312,6 +324,7 @@ function SignedIn({
 
       <Card
         title={tx("names.title")}
+        titleAs={where === "page" ? "h2" : "h3"}
         description={tx("names.description")}
       >
         {account.names.length ? (
@@ -338,7 +351,7 @@ function SignedIn({
         ) : null}
       </Card>
 
-      <Card title={tx("ways.title")} description={tx("ways.description")}>
+      <Card title={tx("ways.title")} titleAs={where === "page" ? "h2" : "h3"} description={tx("ways.description")}>
         {offered.map((p) => {
           const id = account.identities.find((i) => i.provider === p);
           return (
@@ -394,7 +407,7 @@ function SignedIn({
         <ErrorLine error={ways.error} className="pt-1" />
       </Card>
 
-      <Card title={tx("devices.title")} description={tx("devices.description")}>
+      <Card title={tx("devices.title")} titleAs={where === "page" ? "h2" : "h3"} description={tx("devices.description")}>
         {account.sessions.map((s) => (
           <SettingRow
             key={s.id}
@@ -418,6 +431,7 @@ function SignedIn({
 
       <Card
         title={tx("keys.title")}
+        titleAs={where === "page" ? "h2" : "h3"}
         description={tx("keys.description")}
       >
         {account.keys.length ? (
@@ -452,7 +466,7 @@ function SignedIn({
         <ErrorLine error={keys.error} className="pt-1" />
       </Card>
 
-      <Card title={tx("delete.title")}>
+      <Card title={tx("delete.title")} titleAs={where === "page" ? "h2" : "h3"}>
         <SettingRow label={tx("delete.label")} hint={tx("delete.hint")}>
           <Button size="sm" variant="danger" icon={<Icon name="delete" />} onClick={() => setDeleting(true)}>
             {tx("delete.button")}

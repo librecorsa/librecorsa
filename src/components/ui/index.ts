@@ -31,6 +31,8 @@ export { Disclosure, type DisclosureProps } from "./Disclosure";
 export { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog";
 export { Modal, type ModalProps } from "./Modal";
 export { Toast, ToastRegion, useToasts, type ToastItem, type ToastProps, type ToastTone } from "./Toast";
+export { LiveRegion, type LivePoliteness, type LiveRegionProps } from "./LiveRegion";
+export { StatusBanner, type StatusBannerProps, type StatusBannerTone } from "./StatusBanner";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export { Skeleton, SkeletonText, type SkeletonProps } from "./Skeleton";
 export { Meter, type MeterProps } from "./Meter";

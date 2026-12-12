@@ -342,6 +342,7 @@
       "label": "Direksiyon analoğu",
       "hintRight": "Sağ analog direksiyonu yönlendirirken etrafa bakma kapalıdır",
       "hintRightPedals": "Analog pedallar sol analoğa taşındı. Sağ analog direksiyonu yönlendirirken etrafa bakma kapalıdır",
+      "hintPhoneTilt": "Telefon eğimi açık; iki analog da pedallar için boşta",
       "options": {
         "left": "Sol analog",
         "right": "Sağ analog"

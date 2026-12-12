@@ -1,4 +1,4 @@
-import { keyLabel, PAD_PEDALS, PAD_STEER_STICKS, pedalsOffSteerStick, pedalsOnTriggers, type PadSteerStick } from "@/lib/input/bindings";
+import { keyLabel, PAD_PEDALS, PAD_STEER_STICKS, pedalsOnTriggers, syncPedalsForSteerStick, type PadSteerStick } from "@/lib/input/bindings";
 import { PAD_SENSITIVITY } from "@/lib/input/device-input";
 import { FREE_LOOK_RANGE_MAX, FREE_LOOK_RANGE_MIN, rightStickBusy } from "@/lib/input/free-look";
 import { ffbCurveFromSlider, ffbCurveSliderValue } from "@/lib/input/ffb-shaper";
@@ -581,22 +581,26 @@ export const needsTriggerPedals = (env: SettingsEnv) =>
 const onStick = (env: SettingsEnv) => PAD_PEDALS.some((p) => env.settings.padTuning.pedalSources[p]?.kind === "axis");
 
 /**
- * The stick that steers (#342). The stick pedals never share it: moving the steering onto the stick they are on takes
- * them to the other stick (`pedalsOffSteerStick`), so "Stick pedals" always means the stick that doesn't steer
+ * The stick that steers (#342). While a stick steers, stick pedals never share it: moving the steering onto the stick
+ * they are on takes them to the other stick (`syncPedalsForSteerStick`). While phone tilt steers instead, pedals stay
+ * where the player mapped them on either stick (gyro steering only adds to the stick, so it keeps the rule).
  */
 export const steerStick = choice("segmented", {
   id: "steerStick",
   get label() { return rt("steerStick.label"); },
   hint: (env) =>
-    env.settings.padTuning.steerStick === "right"
-      ? rt(onStick(env) ? "steerStick.hintRightPedals" : "steerStick.hintRight")
-      : undefined,
+    env.settings.padTuning.phoneTilt
+      ? rt("steerStick.hintPhoneTilt")
+      : env.settings.padTuning.steerStick === "right"
+        ? rt(onStick(env) ? "steerStick.hintRightPedals" : "steerStick.hintRight")
+        : undefined,
   options: () => PAD_STEER_STICKS.map((id) => ({ id, label: rt(`steerStick.options.${id}`) })),
   read: (env) => env.settings.padTuning.steerStick,
   write: (env, id) =>
     env.update((s) => {
       const stick = id as PadSteerStick;
-      return { ...s, padTuning: { ...s.padTuning, steerStick: stick, pedalSources: pedalsOffSteerStick(s.padTuning.pedalSources, stick) } };
+      const pedalSources = syncPedalsForSteerStick(s.padTuning.pedalSources, stick, { phoneTilt: s.padTuning.phoneTilt });
+      return { ...s, padTuning: { ...s.padTuning, steerStick: stick, pedalSources } };
     }),
   initial: () => DEFAULT_PLAYER_SETTINGS.padTuning.steerStick,
 });
@@ -690,9 +694,9 @@ export const triggerSlip = toggle({
 
 // ---- Controls > Controller > Look around
 
-/** The right stick steers, or a pedal is on it (the stick pedals, a clutch on it): the stick can't also turn the head */
+/** The right stick steers (when phone tilt is off), or a pedal is on it (the stick pedals, a clutch on it): the stick can't also turn the head */
 const rightStickTaken = (env: SettingsEnv) =>
-  env.settings.padTuning.steerStick === "right"
+  !env.settings.padTuning.phoneTilt && env.settings.padTuning.steerStick === "right"
     ? rt("freeLook.offSteerStick")
     : rightStickBusy(env.settings.padTuning.pedalSources)
       ? rt("freeLook.offStickPedals")
@@ -919,10 +923,16 @@ export const phoneTilt = toggle({
   hint: () => rt("phoneTilt.hint"),
   off: noTouch,
   ...phoneTiltLens,
-  // As Tilt to steer: iOS shows its motion prompt only to a request made inside a tap, and this switch's tap is one
+  // As Tilt to steer: iOS shows its motion prompt only to a request made inside a tap, and this switch's tap is one.
+  // Switching it off hands steering back to the stick, so any pedal on that stick moves to the other one.
   write: (env, on) => {
     if (on) void requestTiltPermission();
-    phoneTiltLens.write(env, on);
+    env.update((s) => {
+      const pedalSources = on
+        ? s.padTuning.pedalSources
+        : syncPedalsForSteerStick(s.padTuning.pedalSources, s.padTuning.steerStick, { phoneTilt: false });
+      return { ...s, padTuning: { ...s.padTuning, phoneTilt: on, pedalSources } };
+    });
   },
 });
 

@@ -1881,8 +1881,14 @@ def parse_ac_ini(path):
 def get_kn5_list(cfg):
     base = cfg['base_dir']
     if cfg.get('kn5_files'):
-        return cfg['kn5_files']
-    ini_path = os.path.join(base, cfg['models_ini'])
+        out = []
+        for f in cfg['kn5_files']:
+            rel = ac_mod_entry.track_path(base, f)
+            if rel is None:
+                raise ac_mod_entry.EntryError(f'kn5_files: {f!r} is outside the track folder')
+            out.append(rel)
+        return out
+    ini_path = ac_mod_entry.resolve_track_path(base, cfg['models_ini'], 'models_ini')
     cp = parse_ac_ini(ini_path)
     out = []
     for sec in cp.sections():
@@ -1937,9 +1943,13 @@ def get_kn5_transforms(cfg):
     base = cfg['base_dir']
     candidates = []
     if cfg.get('models_ini'):
+        ac_mod_entry.resolve_track_path(base, cfg['models_ini'], 'models_ini')
         candidates.append(cfg['models_ini'])
     if cfg.get('layout_dir'):
-        candidates.append(f"models_{cfg['layout_dir']}.ini")
+        lay_rel = ac_mod_entry.track_path(base, cfg['layout_dir'], allow_empty=True)
+        if lay_rel is None:
+            raise ac_mod_entry.EntryError(f"layout_dir: {cfg['layout_dir']!r} is outside the track folder")
+        candidates.append(f'models_{lay_rel}.ini')
     candidates.append('models.ini')
     # A mod's models INI places its models itself (`kn5Placements`): read here, a model it moves would move the copy
     # it also draws where it was modelled
@@ -1947,7 +1957,7 @@ def get_kn5_transforms(cfg):
         candidates = []
     out = {}
     for rel in candidates:
-        ini_path = os.path.join(base, rel)
+        ini_path = ac_mod_entry.resolve_track_path(base, rel, 'models_ini')
         if not os.path.exists(ini_path):
             continue
         cp = parse_ac_ini(ini_path)
@@ -2038,9 +2048,11 @@ def extra_model_items(cfg, tex_pool, materials, seen_mat_names):
     mod's models (the props of a layout dressed for an event), never physics. Each mesh is tagged with its file
     (`fromModel`), which keeps it in nodes of its own"""
     items = []
+    base = cfg['base_dir']
     for spec in cfg.get('extraModels', ()):
         kf = spec['kn5']
-        t_dict, mats, nodes = read_kn5_full(os.path.join(cfg['base_dir'], kf))
+        kpath = ac_mod_entry.resolve_track_path(base, kf, 'extraModels')
+        t_dict, mats, nodes = read_kn5_full(kpath)
         moff = merge_kn5_assets(t_dict, mats, kf, tex_pool, materials, seen_mat_names)
         n_items = n_tris = 0
         for nd in nodes:
@@ -2095,14 +2107,25 @@ def drifting_object_items(cfg, tex_pool, materials, seen_mat_names):
     balloons in their own liveries) become one mesh over an atlas of their diffuse textures, one draw call. Their ksFlags
     meshes (a balloon's burner flame, a few cm across) are left out, and they cast no shadow"""
     base = cfg['base_dir']
-    cp = parse_ac_ini(os.path.join(base, cfg['driftingObjects']))
+    ini_path = ac_mod_entry.resolve_track_path(base, cfg['driftingObjects'], 'driftingObjects')
+    cp = parse_ac_ini(ini_path)
     secs = sorted((s for s in cp.sections() if re.match(r'^DYNAMIC_OBJECT_\d+$', s)), key=lambda s: int(s.rsplit('_', 1)[1]))
     kn5_cache = {}
     objects = []
     for sec in secs:
         c = cp[sec]
-        f = c.get('FILE', '').strip()
-        if not f or float(c.get('PROBABILITY', '100')) <= 0 or not os.path.exists(os.path.join(base, f)):
+        raw_f = c.get('FILE', '').strip()
+        if not raw_f:
+            continue
+        f = ac_mod_entry.track_path(base, raw_f)
+        if f is None:
+            log(f'  {sec}: {raw_f} is outside the track folder, left out')
+            continue
+        disk_f = ac_mod_entry.on_disk(base, f)
+        if disk_f is not None:
+            f = disk_f
+        fpath = ac_mod_entry.resolve_track_path(base, f, f'driftingObjects.{sec}')
+        if float(c.get('PROBABILITY', '100')) <= 0 or not os.path.exists(fpath):
             continue
 
         def vec(key):
@@ -2114,7 +2137,7 @@ def drifting_object_items(cfg, tex_pool, materials, seen_mat_names):
         if not (pos_random and vel_random):
             log(f'  {sec}: POS_MODE/VEL_MODE other than RANDOM, drawn still at RND_POS_CENTER')
         if f not in kn5_cache:
-            t_dict, mats, nodes = read_kn5_full(os.path.join(base, f))
+            t_dict, mats, nodes = read_kn5_full(fpath)
             meshes = []
             for nd in nodes:
                 m = nd['mesh']
@@ -2566,7 +2589,9 @@ def p2p_loop(cfg, base, lane_xz, lane_w, lane_y, R, road, T_road):
     (AC_AB_FINISH_*), traced on along the road raster where the AI lane stops short, and a dead stretch round the
     course (dead_leg) closes it. Returns the course's marks and the loop's points, widths and heights"""
     # A mod's gates were found in its models, or set near its lane's ends (mod_lane_course)
-    mk = cfg['_gates'] if cfg.get('_gates') is not None else read_ac_markers(os.path.join(base, cfg['markersKn5']))
+    mk = cfg['_gates'] if cfg.get('_gates') is not None else read_ac_markers(
+        ac_mod_entry.resolve_track_path(base, cfg['markersKn5'], 'markersKn5')
+    )
 
     def gate(name):
         return 0.5 * (mk[name + '_L'] + mk[name + '_R'])[[0, 2]]
@@ -3416,7 +3441,7 @@ def write_ac_glb(visual_items, tex_pool, materials, grooves, scale, off, extra_m
             else:
                 etex = emap
                 if etex not in tex_pool and base_dir:
-                    fpath = os.path.join(base_dir, etex)
+                    fpath = ac_mod_entry.resolve_track_path(base_dir, etex, 'nightEmissiveMaterials.emissiveMap')
                     if os.path.isfile(fpath):
                         tex_pool[etex] = open(fpath, 'rb').read()
                     else:
@@ -4853,7 +4878,7 @@ def mod_p2p_loop(cfg, base, lane_xz, lane_w, lane_y, R, road, T_road):
 def build_ac_track(tid, cfg, args):
     base = cfg['base_dir']
     layout_sub = cfg['layout_dir']
-    layout_path = os.path.join(base, layout_sub) if layout_sub else base
+    layout_path = ac_mod_entry.resolve_track_path(base, layout_sub, 'layout_dir', allow_empty=True)
     data_dir = os.path.join(layout_path, 'data')
     kn5_files = get_kn5_list(cfg)
     if '_auto' not in cfg:
@@ -4883,13 +4908,16 @@ def build_ac_track(tid, cfg, args):
     # INI places it, and driven where it is a physics surface, as the game drives it
     placed = {}
     for pl in cfg.get('kn5Placements', ()):
-        placed.setdefault(pl['file'], []).append(ac_model_matrix(pl['position'], pl['rotation']))
+        rel = ac_mod_entry.track_path(base, pl['file'])
+        if rel is None:
+            raise ac_mod_entry.EntryError(f"kn5Placements: {pl['file']!r} is outside the track folder")
+        placed.setdefault(rel, []).append(ac_model_matrix(pl['position'], pl['rotation']))
     placed_phys = {}
     # A mod's AC_* markers (start and finish gates, the grid), wherever in its models they are: its course is decided
     # from them and its lane (mod_lane_course)
     markers = {}
     for kf in kn5_files + [f for f in placed if f not in kn5_files]:
-        kpath = os.path.join(base, kf)
+        kpath = ac_mod_entry.resolve_track_path(base, kf, 'kn5_files')
         t_dict, mats, nodes = read_kn5_full(kpath)
         m_ini = kn5_transforms.get(kf.lower())
         if m_ini is not None:
@@ -5061,13 +5089,17 @@ def build_ac_track(tid, cfg, args):
 
     # `skinDir`: the mod's active track skin replaces KN5 textures by file name (case-insensitive, as AC reads it)
     if cfg.get('skinDir'):
-        skin_dir = os.path.join(base, cfg['skinDir'])
+        skin_rel = ac_mod_entry.track_path(base, cfg['skinDir'])
+        if skin_rel is None:
+            raise ac_mod_entry.EntryError(f"skinDir: {cfg['skinDir']!r} is outside the track folder")
+        skin_dir = os.path.join(base, skin_rel)
         by_lower = {k.lower(): k for k in tex_pool}
         n_skin = 0
         for fn in sorted(os.listdir(skin_dir)):
             key = by_lower.get(fn.lower())
             if key and fn.lower().endswith(('.dds', '.png', '.jpg')):
-                tex_pool[key] = open(os.path.join(skin_dir, fn), 'rb').read()
+                skin_file = ac_mod_entry.resolve_track_path(base, f'{skin_rel}/{fn}', 'skinDir')
+                tex_pool[key] = open(skin_file, 'rb').read()
                 n_skin += 1
         log(f'  skin {cfg["skinDir"]}: {n_skin} textures replaced')
 
@@ -6593,9 +6625,11 @@ def build_from_sources(tid, cfg, args, src):
     ac_slots = None
     if cfg.get('useAcStartGrid') and base and not p2p:
         mk_grid = {}
-        kn5_candidates = ([cfg['markersKn5']] if cfg.get('markersKn5') else []) + list(cfg.get('kn5_files') or [])
-        for kn5_name in kn5_candidates:
-            kn5_path = os.path.join(base, kn5_name)
+        kn5_candidates = ([('markersKn5', cfg['markersKn5'])] if cfg.get('markersKn5') else []) + [
+            ('kn5_files', f) for f in (cfg.get('kn5_files') or [])
+        ]
+        for label, kn5_name in kn5_candidates:
+            kn5_path = ac_mod_entry.resolve_track_path(base, kn5_name, label)
             if os.path.exists(kn5_path):
                 mk_grid.update(read_ac_markers(kn5_path))
                 if 'AC_START_0' in mk_grid:
@@ -6937,7 +6971,7 @@ def apply_lane_line(tid, cfg):
     wR = np.array([p.get('wR', p['w'] / 2) for p in S])
     b = np.array([p['b'] for p in S])
     rgt = cl.rights(cl.tangents(xz))
-    layout_path = os.path.join(cfg['base_dir'], cfg['layout_dir']) if cfg['layout_dir'] else cfg['base_dir']
+    layout_path = ac_mod_entry.resolve_track_path(cfg['base_dir'], cfg['layout_dir'], 'layout_dir', allow_empty=True)
     pts_ai, _ = read_ai_lane(os.path.join(layout_path, 'ai', 'fast_lane.ai'))
     xz_ai = np.stack([pts_ai['x'], pts_ai['z']], 1).astype(float)
     _, ia = cKDTree(xz_ai).query(xz)
@@ -6984,7 +7018,7 @@ def apply_street_hairpin_margin(tid, cfg):
         if pts_ai is None or cfg.get('_lane') == 'traced':
             return
     else:
-        layout_path = os.path.join(cfg['base_dir'], cfg['layout_dir']) if cfg['layout_dir'] else cfg['base_dir']
+        layout_path = ac_mod_entry.resolve_track_path(cfg['base_dir'], cfg['layout_dir'], 'layout_dir', allow_empty=True)
         pts_ai, _ = read_ai_lane(os.path.join(layout_path, 'ai', 'fast_lane.ai'))
     xz_ai = np.stack([pts_ai['x'], pts_ai['z']], 1).astype(float)
     _, ia = cKDTree(xz_ai).query(xz)

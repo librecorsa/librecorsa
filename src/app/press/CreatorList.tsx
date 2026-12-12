@@ -104,20 +104,23 @@ export function CreatorList({ creators }: { creators: Creator[] }) {
                       <span className={ROW_TITLE}>{videos[0].title}</span>
                       <Meta videos={videos} platform={false} />
                       <span className="flex flex-wrap gap-x-4 pt-0.5">
-                        {videos.map((v) => (
-                          <span key={v.url} className="inline-flex items-baseline gap-1.5 text-[13px]">
-                            <a
-                              href={v.url}
-                              target="_blank"
-                              rel="noopener"
-                              className={`inline-flex items-center rounded-lc-nub pointer-coarse:min-h-11 ${TEXT_LINK}`}
-                            >
-                              {v.stream ? `${v.platform} stream` : v.platform}
-                              <span className="sr-only"> (opens in a new tab)</span>
-                            </a>
-                            {v.views ? <span className="lc-hint text-[12px]">{compactCount(v.views)}</span> : null}
-                          </span>
-                        ))}
+                        {videos.map((v) => {
+                          const platformLabel = v.stream ? `${v.platform} stream` : v.platform;
+                          return (
+                            <span key={v.url} className="inline-flex items-baseline gap-1.5 text-[13px]">
+                              <a
+                                href={v.url}
+                                target="_blank"
+                                rel="noopener"
+                                aria-label={`${platformLabel}: ${videos[0].title} (opens in a new tab)`}
+                                className={`inline-flex items-center rounded-lc-nub pointer-coarse:min-h-11 ${TEXT_LINK}`}
+                              >
+                                {platformLabel}
+                              </a>
+                              {v.views ? <span className="lc-hint text-[12px]">{compactCount(v.views)}</span> : null}
+                            </span>
+                          );
+                        })}
                       </span>
                     </li>
                   ),

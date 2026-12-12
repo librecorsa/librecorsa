@@ -33,6 +33,7 @@ import {
   RESERVED_CODES,
   DEFAULT_PAD_STEER_STICK,
   PAD_STEER_STICKS,
+  activePadSteerStick,
   pedalsOffSteerStick,
   type KeyBindings,
   type PadButtonBindings,
@@ -1142,18 +1143,19 @@ function parsePedalSource(v: unknown): PadPedalSource | null | undefined {
 
 /**
  * Each pedal's saved source; a missing or broken one takes its default. A pedal with a source by default (the throttle,
- * the brake) cannot be saved off the controller: null there takes the default too. With the right stick steering
- * (#342) no pedal stays on it: one there moves to the left stick (`pedalsOffSteerStick`); with the left steering the
- * sources load as saved
+ * the brake) cannot be saved off the controller: null there takes the default too. While a stick steers on the right
+ * (#342) no pedal stays on it: one there moves to the left stick (`pedalsOffSteerStick`); while phone tilt steers (no
+ * stick owns steering), or with the left steering, the sources load as saved
  */
-function parsePedalSources(v: unknown, steerStick: PadSteerStick): PadPedalSources {
+function parsePedalSources(v: unknown, steerStick: PadSteerStick, opts?: { phoneTilt?: boolean }): PadPedalSources {
   let out = { ...DEFAULT_PAD_PEDAL_SOURCES };
   if (!isObj(v)) return out;
   for (const p of PAD_PEDALS) {
     const source = parsePedalSource(v[p]);
     if (source !== undefined && (source !== null || DEFAULT_PAD_PEDAL_SOURCES[p] === null)) out[p] = source;
   }
-  if (steerStick === "right") out = pedalsOffSteerStick(out, steerStick);
+  const active = activePadSteerStick(steerStick, opts);
+  if (active === "right") out = pedalsOffSteerStick(out, active);
   // A clutch on the throttle's or the brake's own source would open the clutch with every press of that pedal
   if (out.clutch && (samePedalSource(out.clutch, out.throttle) || samePedalSource(out.clutch, out.brake))) out.clutch = null;
   return out;
@@ -1163,6 +1165,7 @@ function parsePadTuning(v: unknown): PadTuning {
   const d = DEFAULT_PAD_TUNING;
   if (!isObj(v)) return structuredClone(d);
   const steerStick = oneOf(v.steerStick, PAD_STEER_STICKS, d.steerStick);
+  const phoneTilt = bool(v.phoneTilt, d.phoneTilt);
   return {
     steeringRate: num(v.steeringRate, 0.1, 1.5, d.steeringRate),
     deadzone: num(v.deadzone, 0, 0.3, d.deadzone),
@@ -1171,14 +1174,14 @@ function parsePadTuning(v: unknown): PadTuning {
     throttleGamma: num(v.throttleGamma, 0.5, 3, d.throttleGamma),
     brakeGamma: num(v.brakeGamma, 0.5, 3, d.brakeGamma),
     // Saves from before pedal sources have none: the triggers, as they drove
-    pedalSources: parsePedalSources(v.pedalSources, steerStick),
+    pedalSources: parsePedalSources(v.pedalSources, steerStick, { phoneTilt }),
     stickPedalDeadzone: num(v.stickPedalDeadzone, 0, 0.3, d.stickPedalDeadzone),
     triggerRumble: bool(v.triggerRumble, d.triggerRumble),
     triggerSlipAlwaysOn: bool(v.triggerSlipAlwaysOn, d.triggerSlipAlwaysOn),
     freeLook: bool(v.freeLook, d.freeLook),
     freeLookRange: num(v.freeLookRange, FREE_LOOK_RANGE_MIN, FREE_LOOK_RANGE_MAX, d.freeLookRange),
     freeLookInvertY: bool(v.freeLookInvertY, d.freeLookInvertY),
-    phoneTilt: bool(v.phoneTilt, d.phoneTilt),
+    phoneTilt,
     steerStick,
     ...sanitizeAssistTuning(v),
   };

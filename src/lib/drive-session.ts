@@ -7987,7 +7987,12 @@ export class DriveSession {
         if (physics.aiPaceScale !== undefined) {
           const base = autopilotPace;
           if (base.car !== physics) autopilotPace = { car: physics, pace: physics.aiPaceScale };
-          physics.aiPaceScale = autopilotPace.pace * (physics.aiAutopilot ? trackEnv.weatherPaceScale(physics) : 1) * coolDown.paceScale;
+          const autopilotWeatherPace = !physics.aiAutopilot
+            ? 1
+            : !physics.aiPlan && typeof physics.aiPlanGrip === "function"
+              ? trackEnv.weatherPaceMargin(physics)
+              : trackEnv.weatherPaceScale(physics);
+          physics.aiPaceScale = autopilotPace.pace * autopilotWeatherPace * coolDown.paceScale;
         }
         startupMonitor?.begin();
         const simStartMs = sessionPerf ? performance.now() : 0;
@@ -9645,13 +9650,13 @@ export class DriveSession {
           const pad = lookPad(pads, settingsNow.device);
           if (pad) {
             const b = freeLookBusy;
-            const steer = settingsNow.padTuning.steerStick;
+            const steer = settingsNow.padTuning.phoneTilt ? "tilt" : settingsNow.padTuning.steerStick;
             if (b.sources !== settingsNow.padTuning.pedalSources || b.wheel !== settingsNow.wheel || b.padId !== pad.id || b.steer !== steer) {
               b.sources = settingsNow.padTuning.pedalSources;
               b.wheel = settingsNow.wheel;
               b.padId = pad.id;
               b.steer = steer;
-              // The right stick steering (#342) is busy too
+              // The right stick steering (#342) is busy too (when phone tilt is not steering)
               b.busy = steer === "right" || rightStickBusy(settingsNow.padTuning.pedalSources, settingsNow.wheel, pad.id);
             }
             if (!b.busy) {

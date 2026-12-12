@@ -83,8 +83,12 @@ export const metadata: Metadata = {
   },
   twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESCRIPTION },
   // The deployed build's commit (src/lib/build-id.ts), read from the page by the usage counter and the update check
-  // rather than built into the game's script, so a deploy doesn't change the game's cached files
-  ...(BUILD_ID ? { other: { "lc-build": BUILD_ID } } : {}),
+  // rather than built into the game's script, so a deploy doesn't change the game's cached files.
+  // Also carries the static FoundPlay listing verification meta tag (zero JS / cookies / tracking).
+  other: {
+    ...(BUILD_ID ? { "lc-build": BUILD_ID } : {}),
+    "foundplay-verify": "foundplay-verify-60258591c2f56076",
+  },
   // Metadata URLs don't get a base path on their own
   // The SVG emblem draws its small version under 32 px; the PNG and ICO frames are for browsers without SVG icons
   icons: {

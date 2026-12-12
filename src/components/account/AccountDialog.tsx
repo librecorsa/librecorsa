@@ -3,6 +3,7 @@
 import React, { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { focusables, focusOnHover, useFocusNav } from "@/components/menu/useFocusNav";
+import { LiveRegion } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { accountWords } from "@/lib/account/account-words";
 import { cx, CURSOR_ROW, MOTION } from "@/components/ui/styles";
@@ -172,7 +173,7 @@ export function AccountDialog({
             {children}
           </div>
         </div>
-        <ErrorLine error={error} />
+        <ErrorLine error={error} emptyClassName="-mt-4 phone:-mt-3" />
         <div
           className={cx(
             "flex gap-2.5 pt-1",
@@ -192,16 +193,25 @@ export function AccountDialog({
 }
 
 /** What went wrong, in the loss colour with its icon; always in the page so a new one is read out */
-export function ErrorLine({ error, className }: { error?: string | null; className?: string }) {
+export function ErrorLine({
+  error,
+  className,
+  emptyClassName = "-mt-1",
+}: {
+  error?: string | null;
+  className?: string;
+  /** Margin collapse applied when empty to cancel the parent column's gap (defaults to Card's `gap-1`) */
+  emptyClassName?: string;
+}) {
   return (
-    <div aria-live="polite" className={cx(error ? undefined : "hidden", className)}>
+    <LiveRegion politeness="assertive" className={error ? className : emptyClassName}>
       {error ? (
         <p className="m-0 flex items-start gap-1.5 text-[13px] leading-[1.4] font-medium text-lc-loss">
           <Icon name="error" size="sm" className="mt-px" />
           <span>{accountWords(error)}</span>
         </p>
       ) : null}
-    </div>
+    </LiveRegion>
   );
 }
 

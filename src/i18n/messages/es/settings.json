@@ -342,6 +342,7 @@
       "label": "Girar con",
       "hintRight": "Mirar alrededor con el stick derecho se desactiva mientras controla la dirección",
       "hintRightPedals": "Los pedales del stick pasaron al stick izquierdo. Mirar alrededor con el stick derecho se desactiva mientras controla la dirección",
+      "hintPhoneTilt": "La inclinación del teléfono está activa; ambos sticks quedan libres para los pedales",
       "options": {
         "left": "Stick izquierdo",
         "right": "Stick derecho"

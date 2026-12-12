@@ -342,6 +342,7 @@
       "label": "Belok dengan",
       "hintRight": "Melihat sekitar dengan stik kanan nonaktif selama dipakai untuk belok",
       "hintRightPedals": "Pedal stik dipindahkan ke stik kiri. Melihat sekitar dengan stik kanan nonaktif selama dipakai untuk belok",
+      "hintPhoneTilt": "Kemiringan ponsel aktif; kedua stik bebas untuk pedal",
       "options": {
         "left": "Stik kiri",
         "right": "Stik kanan"

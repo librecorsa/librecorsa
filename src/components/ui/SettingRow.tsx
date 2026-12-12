@@ -4,6 +4,7 @@ import React, { createContext, useContext, useEffect, useId } from "react";
 import { useTranslations } from "use-intl/react";
 import { IconButton } from "./Button";
 import { Icon } from "./icons/Icon";
+import { LiveRegion, type LivePoliteness } from "./LiveRegion";
 import { cx } from "./styles";
 
 /**
@@ -86,6 +87,8 @@ export interface SettingRowProps {
   label: React.ReactNode;
   /** One line under the label */
   hint?: React.ReactNode;
+  /** Announces dynamic hint updates via a persistent live region; leave unset for static hints */
+  hintLive?: LivePoliteness;
   /** The control: Toggle, Slider, Segmented, Stepper, Select, a Button */
   children: React.ReactNode;
   /** Hidden in Simple mode (`SettingsDetailProvider`) */
@@ -119,6 +122,7 @@ export interface SettingRowProps {
 export function SettingRow({
   label,
   hint,
+  hintLive,
   children,
   advanced,
   disabled = false,
@@ -169,7 +173,16 @@ export function SettingRow({
               </span>
             ) : null}
           </span>
-          {shownHint ? (
+          {hintLive ? (
+            <LiveRegion
+              as="span"
+              politeness={hintLive}
+              id={hintId}
+              className={cx("lc-hint", disabled && disabledReason ? "text-lc-fog" : undefined, shownHint ? undefined : "-mt-0.5")}
+            >
+              {shownHint}
+            </LiveRegion>
+          ) : shownHint ? (
             <span id={hintId} className={cx("lc-hint", disabled && disabledReason ? "text-lc-fog" : undefined)}>
               {shownHint}
             </span>

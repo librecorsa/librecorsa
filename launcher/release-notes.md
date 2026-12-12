@@ -1,20 +1,14 @@
 LibreCorsa as a desktop app: the game runs from this computer, with no network needed, opens in its own window, and converts circuits and cars from other games into mods. Built by GitHub Actions from this tag's source (`.github/workflows/release-launcher.yml`).
 
-## What's new in 0.4.0
-- Converting got a lot more dependable. Put a car or circuit download in Documents/LibreCorsa/import as it is (.zip, .7z or .rar, packs of several, archives inside archives) and press Convert. The Mods panel shows each step and says plainly why something didn't convert.
-- From my testing on one big library, 637 of 645 cars and 239 of 259 circuits convert now. Before, 305 of those cars did.
-- Hybrid and electric cars keep their own battery and motors. Cars with locked data still convert, on the closest base. Every car keeps its own engine sound.
-- A car that spins on its test lap is tried on another base, and a brake balance that spins it is moved forward. The import says when it does either.
-- LibreCorsa fits your game launcher now. The app carries an `art` folder with the cover, wide cover, background, logo and icon that Playnite, Steam, Heroic and Lutris ask for.
-- **Add to Steam** (Settings > Profile and data > Data) puts LibreCorsa in your Steam library as a non-Steam game, art and all. Quit Steam first: it rewrites its library when it closes.
-- On Windows, LibreCorsa puts itself in the Start menu, so Windows search finds it and Playnite's scan for installed programs lists it with its icon.
-- `--fullscreen` opens the game full screen, for Playnite's full-screen mode or Steam Big Picture. In Steam, add it under the game's Properties > Launch options.
-- The game keeps running at full speed when another window covers it, such as your wheel's software: the picture and force feedback no longer stop, and the simulation keeps its share of the CPU. On laptops with two GPUs, Windows and macOS draw it all on the faster one.
-- The app runs the force feedback bridge itself: on Windows a wheel gets force feedback with no Node.js and no terminal. Playing on librecorsa.org in your usual browser, you get force feedback from the app running beside it too.
-- Your settings, setups, liveries, careers, race history and driver key come over from the website: press **Save all** under Settings > Profile and data > Data on librecorsa.org, then load the file in the app's first setup (or with **Load** on the same tab). Signing in to your account with a code brings them too.
-- In the app, the game's page and its simulation share memory, so the physics and force feedback keep time better when the page is busy.
-- `--uncapped-fps` draws frames as fast as your GPU can instead of once per screen refresh. It's off by default, because it can tear and makes the GPU run hot.
-- The new Ultra graphics preset runs on WebGPU. Windows and macOS have it in Chrome already. On Linux, start the app with `--webgpu` to switch it on. It's off by default there, because Chrome leaves WebGPU off on Linux for some GPUs and drivers that misbehave with it.
+## What's new in 0.5.0
+- **Choose where your data lives.** Settings > Profile and data > Data > **Data folder** moves your saves, the game's downloaded circuits and cars, and the converter's tools to another folder or drive. You can also start fresh there, or use data that's already there. The app restarts to move it, and if a move gets cut short, nothing is lost. `--data <folder>` picks the folder for one start, handy for a portable install.
+- **Test** in the Mods panel runs the checks I run on my own ports on a converted mod: it drives each car, compares its sound's level with the game's cars, and laps each circuit with the AI. It only reads the mod and changes nothing.
+- Converted cars join the class of their kind, on that class's base model and sound. At Pro they race with the traction control and ABS their own data gives them, set from their tyres.
+- A converted car's force feedback is fitted on a lap of RISE, so the wheel feels like it does in the game's own cars.
+- Converted circuits get the game's finer 1 m physics rows, so the road follows the model through corners and over kerbs, and ovals keep their banking. Every circuit import checks that the AI can drive it before it's packed.
+- A mod car can carry up to 128 liveries.
+- Car conversion fixes: an animated part no longer moves the whole car, a texture mask no longer turns a part chrome, and a livery that replaces one of the car's maps keeps it.
+- On Windows, the game no longer stalls when an overlay or another window covers it, or when it sits on a second monitor.
 
 ## Downloads
 - **macOS (Apple Silicon):** `LibreCorsa-*-mac-arm64.dmg` (or the `.zip`)
@@ -32,7 +26,7 @@ LibreCorsa as a desktop app: the game runs from this computer, with no network n
 The game opens in Chrome, Edge, Brave or Chromium when one is installed (wheels, pedals and pads need one), else in your default browser. Closing the game's window quits the app.
 
 ## Your files
-Mods and the circuits and cars to convert are in **Documents/LibreCorsa** (`mods/`, `import/`); the Mods panel's **Open folder** buttons take you there. Saves live in the app's own browser profile and stay through updates.
+Mods and the circuits and cars to convert are in **Documents/LibreCorsa** (`mods/`, `import/`); the Mods panel's **Open folder** buttons take you there. Saves live in the app's own browser profile and stay through updates. The profile, the game's downloaded files and the converter's tools are the app's data folder, which you can move under Settings > Profile and data > Data.
 
 ## Updates
 The app checks this repository's releases every few hours when online, downloads a newer one in the background, and offers **Restart to update** on the title screen (or installs it the next time it starts). If an update can't be installed, the app keeps its version.

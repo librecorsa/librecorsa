@@ -1,6 +1,10 @@
-# UDP telemetry and the local bridge
+# Telemetry, UDP bridge, and lap files
 
-LibreCorsa streams 60 Hz vehicle telemetry as compact JSON UDP datagrams for external dashboards, SimHub plugins, bass shakers, and motion rigs. Because browsers cannot open raw UDP sockets, telemetry goes through the Node.js bridge (`scripts/ffb-bridge/ffb-bridge.ts`), the same bridge that drives DirectInput force-feedback wheels on Windows.
+LibreCorsa exposes telemetry in two ways: live 60 Hz UDP JSON packets via the local bridge (for dashboards, SimHub plugins, bass shakers, and motion rigs), and exported `.json` lap/ghost files (for offline analysis and external tools).
+
+## UDP telemetry and the local bridge
+
+Because browsers cannot open raw UDP sockets, live telemetry goes through the Node.js bridge (`scripts/ffb-bridge/ffb-bridge.ts`), the same bridge that drives DirectInput force-feedback wheels on Windows.
 
 UDP telemetry relay works on **Windows, macOS, and Linux**, with or without a racing wheel connected.
 
@@ -133,4 +137,73 @@ while True:
     data, _ = sock.recvfrom(8192)
     pkt = json.loads(data)
     print(f"{pkt['car']} | {pkt['speedKmh']:5.1f} km/h | G{pkt['gear']} | {pkt['rpm']:5.0f} rpm | gLat={pkt['gLat']:+.2f}")
+```
+
+## Exported lap files
+
+You can export any recorded lap as a `.json` file using **Save ghost file** on the lap summary card or **Export my best** in the pause menu's **Lap times** tab. Files are named `ghost-<trackId>-<vehicle>-<m.ss.mmm>.json` and use the `LapRecording` schema (`version: 1`) defined in `src/lib/sim/lap-types.ts` and validated by `validateLapRecording` in `src/lib/sim/lap-recorder.ts`.
+
+### Top-level fields (`LapRecording`, `version: 1`)
+
+| Field | Type | Meaning |
+| :-- | :-- | :-- |
+| `version` | `1` | Lap file schema version |
+| `trackId` | `string` | Circuit ID (e.g., `"monza"`, or `"mod:<package>/<circuit>"` for a mod circuit) |
+| `vehicle` | `string` | Vehicle model ID (e.g., `"lc26"`, `"amg-gt3"`) |
+| `driverName`, `driverCode` | `string` | Driver display name and three-letter code (`A–Z`) |
+| `lapTimeMs` | `number` | Total lap time (`ms`) |
+| `sectorTimesMs` | `number[3]` | Sector 1, 2, and 3 split times (`ms`) |
+| `recordedAt` | `number` | Unix timestamp when the lap finished (epoch `ms`) |
+| `sampleHz` | `number` | Sample rate (`Hz`, default `20`) |
+| `data` | `number[]` | Flattened sample array — **14 numbers per sample** (see below) |
+| `conditions` | `object` *(optional)* | Driving rules and environment: `assists` (`"pro"`, `"semi_pro"`, `"assisted"`), `compound` (`"supersoft"`, `"soft"`, `"medium"`, `"hard"`, `"intermediate"`, `"wet"`), `surface` (`"dry"` or `"wet"`), `realism` (`"casual"`, `"standard"`, `"full"`), `physicsVersion` (integer revision), plus optional `input` (`"keyboard"`, `"controller"`, `"wheel"`, `"touch"`), `fixedSetup` (`true`), and `damage` (`boolean`) |
+| `trackGeometry`, `trackLengthM` | `string`, `number` *(optional)* | 8-character hex geometry fingerprint and lap length (`m`), used internally to align ghosts if a circuit is updated |
+| `setup` | `object` *(optional)* | Car setup snapshot (`SharedCarSetup`, `v: 1`) with `vehicle` and optional `name`, `chassis` (non-default offsets), `tyre`, `compound`, `aero`, `tuner`, `tcScale`, and `absScale` |
+| `mod`, `modCar`, `wallHit` | *(optional)* | Local flags: `mod: true` when driven with mod content, `modCar` (`"mod:<package>/<car>"`) for a mod car's ID, and `wallHit: true` when the lap had hard barrier contact |
+
+### Sample layout (`data`, 14 numbers per sample)
+
+To keep files small, samples are stored in a single flat array (`LAP_SAMPLE_STRIDE = 14` values per sample, `len(data) / 14` samples total). Sample `i` starts at offset `o = i * 14`:
+
+| Offset | Field | Unit / convention |
+| :-- | :-- | :-- |
+| `o + 0` | `t` | Time since lap start (`s`) |
+| `o + 1` | `s` | Distance along the track (`m`) |
+| `o + 2` | `x` | World X position (`m`) |
+| `o + 3` | `y` | World Y position (`m`, up) |
+| `o + 4` | `z` | World Z position (`m`) |
+| `o + 5` | `qx` | World orientation quaternion X |
+| `o + 6` | `qy` | World orientation quaternion Y |
+| `o + 7` | `qz` | World orientation quaternion Z |
+| `o + 8` | `qw` | World orientation quaternion W |
+| `o + 9` | `speedKmh` | Ground speed (`km/h`) |
+| `o + 10` | `throttle` | Throttle position (`0..1`) |
+| `o + 11` | `brake` | Brake position (`0..1`) |
+| `o + 12` | `steer` | Steering input (`-1..1`, `+` = right) |
+| `o + 13` | `gear` | `-1` = Reverse, `0` = Neutral, `1..8` = forward gears |
+
+### Reading an exported lap in Python
+
+```python
+import json
+
+FIELDS = (
+    "t", "s", "x", "y", "z",
+    "qx", "qy", "qz", "qw",
+    "speedKmh", "throttle", "brake", "steer", "gear",
+)
+STRIDE = len(FIELDS)
+
+with open("ghost-monza-lc26-1.23.456.json", encoding="utf-8") as f:
+    lap = json.load(f)
+
+data = lap["data"]
+samples = [
+    dict(zip(FIELDS, data[i : i + STRIDE]))
+    for i in range(0, len(data), STRIDE)
+]
+
+print(f"{lap['driverName']} | {lap['trackId']} | {lap['vehicle']} | {lap['lapTimeMs'] / 1000:.3f}s ({len(samples)} samples)")
+for s in samples[:5]:
+    print(f"t={s['t']:6.2f}s  s={s['s']:6.1f}m  {s['speedKmh']:5.1f} km/h  G{int(s['gear'])}  thr={s['throttle']:.2f}  brk={s['brake']:.2f}")
 ```

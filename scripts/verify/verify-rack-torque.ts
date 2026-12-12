@@ -14,8 +14,11 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { VehiclePhysics, flatSpotThumpNm } from '../../src/lib/sim/f12026-car/VehiclePhysics';
 import { FlatGroundQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
-import { F12026_CAR_CONFIG } from '../../src/lib/sim/f12026-car/F12026CarConfig';
+import { F12026_CAR_CONFIG, type CarPhysicsConfig } from '../../src/lib/sim/f12026-car/F12026CarConfig';
 import { AMG_GT3_CONFIG } from '../../src/lib/sim/gt3/AmgGt3Config';
+import { PORSCHE_934_RSR_CONFIG } from '../../src/lib/sim/classic/Porsche934RsrConfig';
+import { VW_SCIROCCO_CONFIG } from '../../src/lib/sim/road/VwSciroccoConfig';
+import { buildDoubleWishboneHardpoints, solveCornerKinematics3D } from '../../src/lib/sim/suspension-kinematics';
 import {
   brushTrailShare,
   contactHalfLengthM,
@@ -376,7 +379,7 @@ for (const [name, config] of CARS) {
         const [L, R] = c.wheels;
         rim.push(s[s.length - 1] as number);
         loads.push([
-          L.fx, R.fx, L.fy, R.fy, L.fz, R.fz, L.mzRack + L.mzTwist, R.mzRack + R.mzTwist, L.mx, R.mx, L.gyroSteerNm, R.gyroSteerNm,
+          L.fx, R.fx, L.fy, R.fy, L.fz, R.fz, L.mzRack + L.mzTwistRack, R.mzRack + R.mzTwistRack, L.mx, R.mx, L.gyroSteerNm, R.gyroSteerNm,
           L.kerbHit.hitN, R.kerbHit.hitN,
         ]);
         dLoad.push(L.fz - R.fz);
@@ -403,6 +406,62 @@ check('the F1 gives way to lateral force too, far less than the bushed GT3', () 
   const perKn = (Math.abs(w.complianceRad) / D2R / Math.abs(w.fy)) * 1000;
   assert.ok(Math.abs(perKn - f1) < 0.01, `${perKn}`);
   return `${(Math.abs(w.complianceRad) / D2R).toFixed(2)}° at ${(Math.abs(w.fy) / 1000).toFixed(1)} kN`;
+});
+
+console.log('Steered kingpin geometry & rolling twist damping');
+check('kingpinTrailM and kingpinScrubM stay unsteered at fixed bump so kingpinMomentNm does not rotate them twice', () => {
+  for (const cfg of [AMG_GT3_CONFIG, PORSCHE_934_RSR_CONFIG, VW_SCIROCCO_CONFIG] as unknown as CarPhysicsConfig[]) {
+    const f = cfg.suspensions.front;
+    const hp = buildDoubleWishboneHardpoints(f.hardpoints, true, f.actuation, {
+      geometry: f.actuation === 'pull_rod' ? 'f1' : 'gt3',
+      staticCasterTrailM: cfg.chassis.ffbMechanicalTrailM ?? 0.012,
+      rockerProgressivityPerM: f.rockerProgressivityPerM,
+      isStrut: f.type === 'SuspensionType_Strut',
+    });
+    const R = cfg.tyreCompounds[cfg.compoundSlots.soft]!.front.radius;
+    const k0 = solveCornerKinematics3D(hp, 0.015, 0, true, R);
+    const kS = solveCornerKinematics3D(hp, 0.015, -12 * D2R, true, R);
+    assert.ok(Math.abs(kS.kingpinTrailM - k0.kingpinTrailM) < 1e-12, `${cfg.screenName} trail changed with steer`);
+    assert.ok(Math.abs(kS.kingpinScrubM - k0.kingpinScrubM) < 1e-12, `${cfg.screenName} scrub changed with steer`);
+  }
+  // Outside wheel Fy lever arm on Porsche 934 at 180° rim (10.7° road wheel) stays clearly positive (> 12 mm)
+  const p = PORSCHE_934_RSR_CONFIG;
+  const pHp = buildDoubleWishboneHardpoints(p.suspensions.front.hardpoints, true, p.suspensions.front.actuation, {
+    geometry: 'gt3',
+    staticCasterTrailM: p.chassis.ffbMechanicalTrailM ?? 0.012,
+    rockerProgressivityPerM: p.suspensions.front.rockerProgressivityPerM,
+    isStrut: true,
+  });
+  const R = p.tyreCompounds[p.compoundSlots.soft]!.front.radius;
+  const k = solveCornerKinematics3D(pHp, 0, -10.7 * D2R, true, R);
+  const ex = new THREE.Vector3(1, 0, 0);
+  const ey = new THREE.Vector3(0, 1, 0);
+  const ez = new THREE.Vector3(0, 0, 1);
+  const st = k.wheelSteerRad;
+  const fw = new THREE.Vector3(Math.sin(st), 0, Math.cos(st));
+  const lw = new THREE.Vector3(Math.cos(st), 0, -Math.sin(st));
+  const armMm = kingpinMomentNm(
+    ex, ey, ez, ey, fw, lw, -1, st, R,
+    { kpiRad: k.kpiRad, casterRad: k.casterRad, scrubRadiusM: k.kingpinScrubM, casterTrailM: k.kingpinTrailM },
+    0, -1000, 0, 0, 0
+  );
+  assert.ok(armMm > 12, `934 outside Fy arm at 180° rim: ${armMm.toFixed(1)} mm`);
+  return `934 outside Fy arm @180° rim = ${armMm.toFixed(1)} mm`;
+});
+check('parked twist hysteresis damping fades out once rolling, eliminating high-speed viscous spikes on the rack', () => {
+  const c = new VehiclePhysics({ ground: flat, config: PORSCHE_934_RSR_CONFIG as never, airDensity: 1.225 });
+  c.reset(0, 0, 0, 150 / 3.6);
+  for (let i = 0; i < 10; i++) c.step(DT, { throttle: 0.2, brake: 0, steer: 0 });
+  c.takeFfbSubframeSamples();
+  // First 2 ms (500 Hz) subframe of a fast human flick (450°/s at the 1080° rim) at 150 km/h:
+  // parked hysteresis damping (`PATCH_TWIST_DAMPING_S * twistRate`) would spike `mzTwist`, while `mzTwistRack` stays clean
+  const h500 = 1 / 500;
+  c.step(h500, { throttle: 0.2, brake: 0, steer: (450 / 540) * h500 });
+  const maxTwistRack = Math.max(Math.abs(c.wheels[0].mzTwistRack), Math.abs(c.wheels[1].mzTwistRack));
+  const maxTwistBody = Math.max(Math.abs(c.wheels[0].mzTwist), Math.abs(c.wheels[1].mzTwist));
+  assert.ok(maxTwistRack < 5, `rack twist spike at 150 km/h: ${maxTwistRack.toFixed(1)} Nm`);
+  assert.ok(maxTwistBody > 12 && maxTwistBody > 5 * maxTwistRack, `body mzTwist preserved (${maxTwistBody.toFixed(1)} vs rack ${maxTwistRack.toFixed(2)} Nm)`);
+  return `150 km/h 450°/s flick (2 ms): rack ${maxTwistRack.toFixed(2)} Nm vs un-faded ${maxTwistBody.toFixed(1)} Nm`;
 });
 
 console.log(`\n${passed} checks passed`);

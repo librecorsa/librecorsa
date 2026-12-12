@@ -342,6 +342,7 @@
       "label": "Đánh lái bằng",
       "hintRight": "Nhìn quanh bằng cần phải sẽ tắt khi cần này dùng để lái",
       "hintRightPedals": "Bàn đạp trên cần đã chuyển sang cần trái. Nhìn quanh bằng cần phải sẽ tắt khi cần này dùng để lái",
+      "hintPhoneTilt": "Đang lái bằng nghiêng điện thoại; cả hai cần đều dùng được cho bàn đạp",
       "options": {
         "left": "Cần trái",
         "right": "Cần phải"
