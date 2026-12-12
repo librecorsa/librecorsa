@@ -30,7 +30,9 @@ import {
 } from '../../src/lib/input/gyro-steer';
 import { DeviceInputReader, DEFAULT_WHEEL_SETTINGS, type PadLike } from '../../src/lib/input/device-input';
 import {
+  DS4_BT_CALIBRATION_REPORT_ID,
   DS4_SENSOR_TICKS_PER_S,
+  DS4_USB_CALIBRATION_REPORT_ID,
   isDualShock4PadId,
   parseDs4Calibration,
   parseDs4Controls,
@@ -649,6 +651,7 @@ function fakeApi(device: FakeDevice): { api: HidApiLike; unplug(): void } {
 }
 
 async function driverChecks() {
+  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
   {
     // The DualSense on Bluetooth: the captured run through the driver, the frame loop asking for the motion every frame,
     // reads exactly as the tracker fed the same reports directly
@@ -678,6 +681,209 @@ async function driverChecks() {
     console.log('  ok  DualSense driver: every report reaches the tracker, read as the tracker reads it alone');
   }
   {
+    // DualSense stalled sendReport() recovery and write generation guard
+    const device = fakeDevice(0x0ce6, 0x31, 77, { 0x05: hex(CALIBRATION_0x05) });
+    const resolvers: (() => void)[] = [];
+    let sentCount = 0;
+    device.sendReport = () => {
+      sentCount++;
+      if (sentCount === 1 || sentCount === 3) {
+        return new Promise<void>((resolve) => {
+          resolvers.push(resolve);
+        });
+      }
+      return Promise.resolve();
+    };
+    const { api, unplug } = fakeApi(device);
+    const driver = new DualSenseHid(() => api);
+    await driver.connect();
+    assert.equal(sentCount, 1, 'initial flush in flight');
+    driver.setOutput({ playerLeds: 1 });
+    await sleep(290);
+    assert.ok(driver.getStatus().message?.includes('timed out'), 'timed out write reported');
+    assert.equal(sentCount, 2, 'dirty output flushed after timeout recovery');
+    await sleep(15);
+    // Start write #3 (which hangs), then settle the stale write #1: write #3 must stay locked
+    driver.setOutput({ playerLeds: 2 });
+    assert.equal(sentCount, 3, 'third write started');
+    resolvers[0]?.();
+    await sleep(15);
+    driver.setOutput({ playerLeds: 3 });
+    assert.equal(sentCount, 3, 'stale write settlement did not clear newer write lock');
+    resolvers[1]?.();
+    await sleep(15);
+    assert.equal(sentCount, 4, 'queued dirty write flushed once active write settled');
+    unplug();
+    passed++;
+    console.log('  ok  DualSense driver: stalled sendReport times out, recovers, and ignores stale settlements');
+  }
+  {
+    // DualSense sendBtHaptics() drops a block only while a write is in flight, leaves the 0x31 keepalive alone, and
+    // reports repeated/timeout failures
+    const device = fakeDevice(0x0ce6, 0x31, 77, { 0x05: hex(CALIBRATION_0x05) });
+    device.collections = [
+      {
+        outputReports: [
+          { reportId: 0x31, items: [{ reportSize: 8, reportCount: 77 }] },
+          { reportId: 0x32, items: [{ reportSize: 8, reportCount: 141 }] },
+        ],
+      },
+    ] as unknown as HidDeviceLike['collections'];
+    let mode: 'ok' | 'fail' | 'hang' = 'ok';
+    const sentIds: number[] = [];
+    device.sendReport = (id: number) => {
+      sentIds.push(id);
+      if (mode === 'fail') return Promise.reject(new Error('bt io error'));
+      if (mode === 'hang') return new Promise<void>(() => {});
+      return Promise.resolve();
+    };
+    const { api, unplug } = fakeApi(device);
+    const driver = new DualSenseHid(() => api);
+    await driver.connect();
+    assert.equal(driver.supportsBtHaptics(), true);
+    await sleep(15);
+    const samples = new Uint8Array(64);
+    assert.equal(driver.sendBtHaptics(0, samples), true, 'first BT haptics block sent');
+    assert.equal(driver.sendBtHaptics(1, samples), false, 'block dropped while the previous write is still in flight');
+    await sleep(0);
+    assert.equal(driver.sendBtHaptics(1, samples), true, 'next block sent as soon as the previous write settled');
+    await sleep(0);
+    // A 0x31 write (the driver's per-frame setOutput) does not hold off the next haptics block
+    const before0x31 = sentIds.length;
+    driver.setOutput({ playerLeds: 1 });
+    assert.equal(sentIds.length, before0x31 + 1, '0x31 output report sent');
+    assert.equal(sentIds[sentIds.length - 1], 0x31);
+    await sleep(0);
+    assert.equal(driver.sendBtHaptics(2, samples), true, 'haptics block right after a settled 0x31 write is sent');
+    // Repeated failures surface a status message on the 3rd consecutive failure
+    mode = 'fail';
+    for (let i = 0; i < 3; i++) {
+      await sleep(15);
+      assert.equal(driver.sendBtHaptics(i + 2, samples), true);
+      await sleep(0);
+      if (i < 2) assert.equal(driver.getStatus().message, null, 'transient single/double drop stays quiet');
+    }
+    assert.ok(driver.getStatus().message?.includes('bt io error'), 'repeated BT haptics failures surfaced');
+    // Timeout recovers and surfaces status
+    mode = 'ok';
+    await sleep(15);
+    assert.equal(driver.sendBtHaptics(10, samples), true);
+    await sleep(0);
+    mode = 'hang';
+    await sleep(15);
+    assert.equal(driver.sendBtHaptics(11, samples), true);
+    await sleep(300);
+    assert.ok(driver.getStatus().message?.includes('timed out'), 'BT haptics timeout surfaced');
+    mode = 'ok';
+    await sleep(15);
+    assert.equal(driver.sendBtHaptics(12, samples), true, 'write lock recovered after BT haptics timeout');
+    // Streaming haptics (one block every ~10 ms) must not starve the 1 s 0x31 keepalive
+    const streamStart = sentIds.length;
+    const streamT0 = performance.now();
+    let seq = 13;
+    while (performance.now() - streamT0 < 1300) {
+      await sleep(10);
+      driver.sendBtHaptics(seq++ & 0x0f, samples);
+    }
+    const streamed = sentIds.slice(streamStart);
+    assert.ok(streamed.filter((id) => id === 0x32).length > 20, 'haptics blocks streamed');
+    assert.ok(streamed.includes(0x31), '0x31 keepalive still fires while haptics stream');
+    unplug();
+    passed++;
+    console.log('  ok  DualSense driver: sendBtHaptics drops only on an in-flight write, keeps the keepalive, reports repeated/timeout failures');
+  }
+  {
+    // DualSense drop() cleans up writing, dirty, test, watchdog, and testTimer
+    const d1 = fakeDevice(0x0ce6, 0x31, 77, { 0x05: hex(CALIBRATION_0x05) });
+    d1.sendReport = () => new Promise<void>(() => {});
+    const d2 = fakeDevice(0x0ce6, 0x31, 77, { 0x05: hex(CALIBRATION_0x05) });
+    let d2Writes = 0;
+    d2.sendReport = async () => {
+      d2Writes++;
+    };
+    let current = d1;
+    const off: ((e: { device: HidDeviceLike }) => void)[] = [];
+    const api: HidApiLike = {
+      requestDevice: async () => [current],
+      getDevices: async () => [current],
+      addEventListener: (type, fn) => {
+        if (type === 'disconnect') off.push(fn);
+      },
+      removeEventListener: () => {},
+    };
+    const driver = new DualSenseHid(() => api);
+    await driver.connect();
+    driver.setOutput({ rumble: { low: 0.7, high: 0 } });
+    driver.playTest([{ output: { rumble: { low: 0.9, high: 0 } }, ms: 30 }]);
+    off.forEach((fn) => fn({ device: d1 }));
+    // Reconnect a healthy pad right away: must not be stuck on d1's writing lock or d1's testTimer
+    current = d2;
+    await driver.connect();
+    assert.equal(driver.connected(), true);
+    assert.equal(d2Writes, 1, 'fresh pad writes immediately after drop()');
+    await sleep(50);
+    assert.equal(d2Writes, 1, 'old playTest timer was cleared by drop()');
+    off.forEach((fn) => fn({ device: d2 }));
+    passed++;
+    console.log('  ok  DualSense driver: drop() resets writing/dirty/test state and clears watchdog and testTimer');
+  }
+  {
+    // DualSense open-time disconnect aborts doOpen() and closes handle; reopening closes prior handle
+    const d1 = fakeDevice(0x0ce6, 0x31, 77, { 0x05: hex(CALIBRATION_0x05) });
+    let d1Closed = 0;
+    d1.close = async () => {
+      d1Closed++;
+      d1.opened = false;
+    };
+    let releaseFeature!: () => void;
+    d1.receiveFeatureReport = (id: number) => {
+      d1.featureReads.push(id);
+      if (id === 0x05) {
+        return new Promise<DataView>((resolve) => {
+          releaseFeature = () => resolve(view(hex(CALIBRATION_0x05)));
+        });
+      }
+      return Promise.reject(new Error(`no feature ${id}`));
+    };
+    const d2 = fakeDevice(0x0ce6, 0x31, 77, { 0x05: hex(CALIBRATION_0x05) });
+    let d2Closed = 0;
+    d2.close = async () => {
+      d2Closed++;
+      d2.opened = false;
+    };
+    const d3 = fakeDevice(0x0ce6, 0x31, 77, { 0x05: hex(CALIBRATION_0x05) });
+    let current = d1;
+    const off: ((e: { device: HidDeviceLike }) => void)[] = [];
+    const api: HidApiLike = {
+      requestDevice: async () => [current],
+      getDevices: async () => [current],
+      addEventListener: (type, fn) => {
+        if (type === 'disconnect') off.push(fn);
+      },
+      removeEventListener: () => {},
+    };
+    const driver = new DualSenseHid(() => api);
+    const opening = driver.connect();
+    await sleep(10);
+    off.forEach((fn) => fn({ device: d1 }));
+    releaseFeature();
+    await opening;
+    assert.equal(driver.connected(), false, 'disconnect during doOpen prevents connected state');
+    assert.equal(driver.getStatus().state, 'idle');
+    assert.equal(d1Closed, 1, 'aborted DualSense handle closed');
+    // Connect d2, then reopen with d3: d2 must be closed before d3 opens
+    current = d2;
+    await driver.connect();
+    assert.equal(driver.connected(), true);
+    current = d3;
+    await driver.connect();
+    assert.equal(d2Closed, 1, 'prior DualSense handle closed before opening replacement');
+    assert.equal(driver.connected(), true);
+    off.forEach((fn) => fn({ device: d3 }));
+    passed++;
+    console.log('  ok  DualSense driver: disconnect during doOpen aborts and closes handle; reopen closes prior handle');
+  }
+  {
     // The DualShock 4 on Bluetooth: the Bluetooth calibration read first, the lean follows a turn, the stand-in pad
     const btCal = ds4CalibrationReport(true);
     const device = fakeDevice(0x09cc, 0x11, 77, { 0x05: btCal });
@@ -698,11 +904,121 @@ async function driverChecks() {
     near(driver.gyroSteerDeg()!, 20, 0.5, 'lean');
     const pad = driver.bluetoothPad();
     assert.ok(pad && pad.id.includes('09cc') && pad.buttons[0]?.pressed, 'stand-in pad with Cross held');
+    // Short Bluetooth 0x01 reports trigger a rate-limited 0x05 retry
+    const readsBefore = device.featureReads.length;
+    device.send(0x01, new Uint8Array(9));
+    device.send(0x01, new Uint8Array(9));
+    await sleep(10);
+    assert.equal(device.featureReads.length, readsBefore + 1, 'short 0x01 triggers one rate-limited 0x05 retry');
+    assert.equal(device.featureReads[device.featureReads.length - 1], 0x05);
     unplug();
     assert.equal(driver.connected(), false);
     assert.equal(driver.bluetoothPad(), null);
     passed++;
-    console.log('  ok  DualShock 4 driver: Bluetooth calibration, the lean through a turn, the stand-in pad, unplugged');
+    console.log('  ok  DualShock 4 driver: Bluetooth calibration, lean, stand-in pad, short-0x01 retry, unplugged');
+  }
+  {
+    // DualShock 4 Bluetooth 0x05 retries on timeout, still connects with default calibration if all 3 time out, and
+    // keeps clone fallback
+    const btCal = ds4CalibrationReport(true);
+    // Case A: first 0x05 times out, second succeeds
+    const retryDev = fakeDevice(0x09cc, 0x11, 77, {});
+    let attempts = 0;
+    retryDev.receiveFeatureReport = (id: number) => {
+      retryDev.featureReads.push(id);
+      attempts++;
+      if (id === 0x05 && attempts === 1) return new Promise<DataView>(() => {});
+      if (id === 0x05) return Promise.resolve(view(btCal));
+      return Promise.reject(new Error(`no feature ${id}`));
+    };
+    const retryApi = fakeApi(retryDev);
+    const retryDriver = new DualShock4Hid(() => retryApi.api);
+    await retryDriver.connect();
+    assert.equal(retryDriver.connected(), true, 'DS4 connects when 2nd 0x05 attempt succeeds');
+    assert.deepEqual(retryDev.featureReads, [0x05, 0x05]);
+    retryApi.unplug();
+
+    // Case B: all 3 0x05 reads time out -> still connects, with the nominal calibration, handle kept open
+    const timeoutDev = fakeDevice(0x09cc, 0x11, 77, {});
+    let timeoutClosed = 0;
+    timeoutDev.close = async () => {
+      timeoutClosed++;
+      timeoutDev.opened = false;
+    };
+    timeoutDev.receiveFeatureReport = (id: number) => {
+      timeoutDev.featureReads.push(id);
+      return new Promise<DataView>(() => {});
+    };
+    const timeoutApi = fakeApi(timeoutDev);
+    const timeoutDriver = new DualShock4Hid(() => timeoutApi.api);
+    await timeoutDriver.connect();
+    assert.equal(timeoutDriver.connected(), true, 'DS4 still connects after 3 0x05 timeouts');
+    assert.equal(timeoutDriver.getStatus().state, 'connected');
+    assert.equal(timeoutDriver.getStatus().transport, 'bluetooth');
+    assert.equal(timeoutClosed, 0, 'DS4 handle left open');
+    assert.deepEqual(
+      timeoutDev.featureReads,
+      [DS4_BT_CALIBRATION_REPORT_ID, DS4_BT_CALIBRATION_REPORT_ID, DS4_BT_CALIBRATION_REPORT_ID, DS4_USB_CALIBRATION_REPORT_ID],
+      'three 0x05 tries, then the USB calibration report, then the nominal scales'
+    );
+    timeoutApi.unplug();
+
+    // Case C: clone pad answers 0x05 with non-calibration bytes -> preserves nominal calibration fallback
+    const cloneDev = fakeDevice(0x09cc, 0x11, 77, { 0x05: new Uint8Array(41) });
+    const cloneApi = fakeApi(cloneDev);
+    const cloneDriver = new DualShock4Hid(() => cloneApi.api);
+    await cloneDriver.connect();
+    assert.equal(cloneDriver.connected(), true, 'clone DS4 with non-calibration 0x05 still connects with nominal fallback');
+    cloneApi.unplug();
+
+    // Case D: disconnect during doOpen aborts and closes handle; reopening closes prior handle
+    const d1 = fakeDevice(0x09cc, 0x11, 77, { 0x05: btCal });
+    let d1Closed = 0;
+    d1.close = async () => {
+      d1Closed++;
+      d1.opened = false;
+    };
+    let releaseDs4!: () => void;
+    d1.receiveFeatureReport = (id: number) => {
+      d1.featureReads.push(id);
+      return new Promise<DataView>((resolve) => {
+        releaseDs4 = () => resolve(view(btCal));
+      });
+    };
+    const d2 = fakeDevice(0x09cc, 0x11, 77, { 0x05: btCal });
+    let d2Closed = 0;
+    d2.close = async () => {
+      d2Closed++;
+      d2.opened = false;
+    };
+    const d3 = fakeDevice(0x09cc, 0x11, 77, { 0x05: btCal });
+    let current = d1;
+    const off: ((e: { device: HidDeviceLike }) => void)[] = [];
+    const api: HidApiLike = {
+      requestDevice: async () => [current],
+      getDevices: async () => [current],
+      addEventListener: (type, fn) => {
+        if (type === 'disconnect') off.push(fn);
+      },
+      removeEventListener: () => {},
+    };
+    const ds4Driver = new DualShock4Hid(() => api);
+    const opening = ds4Driver.connect();
+    await sleep(10);
+    off.forEach((fn) => fn({ device: d1 }));
+    releaseDs4();
+    await opening;
+    assert.equal(ds4Driver.connected(), false, 'DS4 disconnect during doOpen aborts');
+    assert.equal(ds4Driver.getStatus().state, 'idle');
+    assert.equal(d1Closed, 1, 'aborted DS4 handle closed');
+    current = d2;
+    await ds4Driver.connect();
+    current = d3;
+    await ds4Driver.connect();
+    assert.equal(d2Closed, 1, 'prior DS4 handle closed on reopen');
+    off.forEach((fn) => fn({ device: d3 }));
+    passed++;
+    console.log('  ok  DualShock 4 driver: Bluetooth 0x05 retries, default calibration after timeouts, clone fallback, and open/disconnect races');
   }
 }
 

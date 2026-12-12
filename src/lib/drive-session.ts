@@ -184,7 +184,15 @@ import { KEY_BRAKE_FALL_S, KEY_THROTTLE_FALL_S, KeyboardPedalAssist, rampKeyPeda
 import { MousePedals, mouseOffsetOf } from "@/lib/input/mouse-pedals";
 import { EXTRA_SWITCH_SLOT, panelsOpen, pressExtraSwitch, setPanels, shutPanelsWhenMoving } from "@/lib/input/extra-switches";
 import { MouseButtons, mouseButtonUse } from "@/lib/input/mouse-buttons";
-import { HELD_KEYS, heldActionsOf, isHeldKeyAction, PhysicalKeys, type HeldKeyAction } from "@/lib/input/held-keys";
+import {
+  HELD_KEYS,
+  heldActionsOf,
+  isHeldKeyAction,
+  isTextInputTarget,
+  keyUpRelease,
+  PhysicalKeys,
+  type HeldKeyAction,
+} from "@/lib/input/held-keys";
 import { shapeStick } from "@/lib/input/stick-shape";
 import { combineStickAndGyro, gyroSteerValue } from "@/lib/input/gyro-steer";
 import { gyroSource } from "@/lib/input/gyro-source";
@@ -4348,6 +4356,12 @@ export class DriveSession {
     const boundAltsHeld = new Set<string>();
     /** The camera key's hold timer (a hold opens the seat panel) and the pad camera button's press time */
     let cameraKeyHold: number | null = null;
+    const clearCameraKeyState = () => {
+      cameraNudgeCodes.clear();
+      boundAltsHeld.clear();
+      if (cameraKeyHold !== null) window.clearTimeout(cameraKeyHold);
+      cameraKeyHold = null;
+    };
     let padCameraHeldSinceMs: number | null = null;
     /** The controller's headlight button (a tap flashes, a hold switches the lights) and the flash's least length */
     const headlightButton = new HeadlightButton();
@@ -4501,13 +4515,7 @@ export class DriveSession {
     window.addEventListener("contextmenu", onFreeCamContextMenu);
 
     const onKeyDown = (e: KeyboardEvent) => {
-      const isRangeInput = e.target instanceof HTMLInputElement && e.target.type === "range";
-      if (
-        (!isRangeInput && e.target instanceof HTMLInputElement) ||
-        e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement ||
-        (e.target instanceof HTMLElement && e.target.isContentEditable)
-      ) {
+      if (isTextInputTarget(e.target)) {
         return;
       }
       // Every key down is noted, the ones the screens below take too: a driving key held as they close drives at once
@@ -4841,23 +4849,22 @@ export class DriveSession {
 
     const onKeyUp = (e: KeyboardEvent) => {
       physicalKeys.keyUp(e.code);
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
-      ) {
+      const effect = keyUpRelease(e.code, e.target, keyLookup);
+      if (effect.releaseAll) {
+        releaseHeldKeys();
+        clearCameraKeyState();
         return;
       }
       cameraNudgeCodes.delete(e.code);
       boundAltsHeld.delete(e.code);
       freeCamKeys.delete(e.code);
-      const action = keyLookup.get(e.code);
-      if (action === "camera" && cameraKeyHold !== null) {
+      if (effect.clearCameraHold && cameraKeyHold !== null) {
         window.clearTimeout(cameraKeyHold);
         cameraKeyHold = null;
-        if (!this.snapshot.paused && !this.snapshot.seatPanel) cycleCamera();
+        if (effect.allowCameraCycle && !this.snapshot.paused && !this.snapshot.seatPanel) cycleCamera();
       }
-      if (action === "shiftUp") heldKeys.gearUpHeld = false;
-      if (action && isHeldKeyAction(action)) heldKeys[HELD_KEYS[action]] = false;
+      if (effect.clearGearUpHeld) heldKeys.gearUpHeld = false;
+      if (effect.heldFlag) heldKeys[effect.heldFlag] = false;
     };
 
     window.addEventListener("mousemove", onMouseMove);
@@ -4916,6 +4923,7 @@ export class DriveSession {
       releaseHeldKeys();
       clearTouchInputs();
       physicalKeys.clear();
+      clearCameraKeyState();
       // The first frames back are no measure of the frame rate
       governor.interrupt();
     };
@@ -4938,10 +4946,7 @@ export class DriveSession {
       clearTouchInputs();
       physicalKeys.clear();
       // Their keyups go to another window: the keys would stay swallowed, and a held camera key would open the panel
-      cameraNudgeCodes.clear();
-      boundAltsHeld.clear();
-      if (cameraKeyHold !== null) window.clearTimeout(cameraKeyHold);
-      cameraKeyHold = null;
+      clearCameraKeyState();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("pagehide", onPageHide);
@@ -10791,6 +10796,7 @@ export class DriveSession {
     );
 
     this.teardown = () => {
+      if (disposed) return;
       endClipNow?.(false);
       disposed = true;
       for (const cancel of pendingIdle) cancel();
@@ -10869,9 +10875,14 @@ export class DriveSession {
       gt3Dash?.dispose();
       portedDash?.dispose();
       dropHeadlights(carHeadlights);
-      visualFx.disposeHeadlights();
-      visualFx.disposeFxPool();
-      visualFx.spray.dispose();
+      reflectionProbe.untrack(carRig.root);
+      carRig.dispose();
+      disposeTree(carRig.root);
+      carRig.root.removeFromParent();
+      visualFx.dispose();
+      if ((window as unknown as { __lcVisualFx?: unknown }).__lcVisualFx === visualFx) {
+        delete (window as unknown as { __lcVisualFx?: unknown }).__lcVisualFx;
+      }
       trackState.dispose();
       setCornerRigContext(null);
       setCornerRigRenderer(false);
@@ -10919,6 +10930,8 @@ export class DriveSession {
       pitGuide.dispose();
       floorSparks.dispose();
       ultraParticles?.dispose();
+      builtCircuit.dispose();
+      scene.clear();
       setKtx2Renderer(null);
       // WebGPU: the renderer is kept for the next session with its device and pipelines (webgpu-renderer.ts), or
       // disposed when its device was lost; WebGL's context goes with the session, as always
