@@ -96,16 +96,19 @@ def main() -> None:
     ap.add_argument("--limiter", type=float, required=True, help="Engine/revs limiter (rpm)")
     ap.add_argument("--idle", type=float, required=True, help="Engine/tickover (rpm)")
     ap.add_argument("--source", default="Speed Dreams")
-    ap.add_argument("--ffmpeg", default=shutil.which("ffmpeg") or FFMPEG_DEFAULT, help="ffmpeg (default: the one on PATH)")
+    ap.add_argument("--ffmpeg", default=shutil.which("ffmpeg") or FFMPEG_DEFAULT,
+                    help="ffmpeg (default: the one on PATH; 'none': built-in soundfile codec)")
     a = ap.parse_args()
     for what, v, ok in (("--rpm-scale", a.rpm_scale, a.rpm_scale > 0), ("--limiter", a.limiter, a.limiter > 0),
                         ("--idle", a.idle, a.idle >= 0)):
         if not (math.isfinite(v) and ok):
             raise SystemExit(f"{what} {v}: it must be a finite number, {'0 or more' if what == '--idle' else 'more than 0'}")
-    try:
-        subprocess.run([a.ffmpeg, "-version"], check=True, capture_output=True)
-    except (OSError, subprocess.CalledProcessError) as e:
-        raise SystemExit(f"ffmpeg ({a.ffmpeg}) doesn't run ({e}): install it, or name it with --ffmpeg")
+    ffmpeg = None if a.ffmpeg.strip().lower() in ("", "none") else a.ffmpeg
+    if ffmpeg is not None:
+        try:
+            subprocess.run([ffmpeg, "-version"], check=True, capture_output=True)
+        except (OSError, subprocess.CalledProcessError) as e:
+            raise SystemExit(f"ffmpeg ({ffmpeg}) doesn't run ({e}): install it, or name it with --ffmpeg")
 
     x = read_wav(a.wav)
     if rms(x) < 1e-4:
@@ -127,14 +130,14 @@ def main() -> None:
             target = TOP_RMS * math.exp(1.3 * (lp - 1.0)) / g_top
             z = level_signal(y[:, None], target)
             name = f"engine_ext_{layer}_{rpm}.ogg"
-            ch = encode_ogg(a.ffmpeg, z, a.out / name, force_mono=True)
+            ch = encode_ogg(ffmpeg, z, a.out / name, force_mono=True)
             entries.append({"file": name, "layer": layer, "rpm": rpm, "channels": ch, "rms": round(target, 4)})
             if layer == "on":
                 top_on = z
     oneshots = []
     if top_on is not None:
         lim_shot = derive_limiter_from_high_rpm(top_on)
-        encode_ogg(a.ffmpeg, lim_shot, a.out / "oneshot_limiter.ogg", force_mono=True)
+        encode_ogg(ffmpeg, lim_shot, a.out / "oneshot_limiter.ogg", force_mono=True)
         oneshots.append({"file": "oneshot_limiter.ogg", "role": "limiter", "channels": 1, "seconds": round(len(lim_shot) / RATE, 3),
                          "peak": round(float(np.max(np.abs(lim_shot))), 3)})
     manifest = {

@@ -392,6 +392,85 @@ def test_recentre_wide_road():
     assert abs(w_ref[wide_sel].mean() - 24.0) < 0.6, w_ref[wide_sel].mean()
 
 
+def test_ac_mod_entry_ini_and_models():
+    """ac_mod_entry reads CP1252 and lowercase-key INIs, resolves case-mismatched models INIs and folder KN5s, and
+    keeps transformed-only placements when no untransformed model is listed"""
+    import ac_mod_entry as ame
+
+    with tempfile.TemporaryDirectory() as root:
+        src = os.path.join(root, 'mytrack')
+        os.makedirs(os.path.join(src, 'data'))
+        with open(os.path.join(src, 'MyTrack.KN5'), 'wb') as f:
+            f.write(b'sc6969')
+        with open(os.path.join(src, 'Extra.KN5'), 'wb') as f:
+            f.write(b'sc6969')
+
+        # No models INI: <folder>.kn5 resolves case-insensitively via on_disk
+        kn5, ini, _, placed = ame.models(src, '')
+        assert kn5 == ['MyTrack.KN5'] and ini is None and placed == [], (kn5, ini, placed)
+
+        # Case-mismatched MODELS_GP.INI with CP1252 comment and lowercase keys
+        ini_bytes = '; Nürburgring\n[model_0]\nfile=mytrack.kn5\nposition=0,0,0\nrotation=0,0,0\n'.encode('cp1252')
+        with open(os.path.join(src, 'MODELS_GP.INI'), 'wb') as f:
+            f.write(ini_bytes)
+        kn5, ini, _, placed = ame.models(src, 'gp')
+        assert kn5 == ['MyTrack.KN5'] and ini == 'MODELS_GP.INI' and placed == [], (kn5, ini, placed)
+
+        # Transformed-only placements: out is empty, placed is non-empty and must be returned
+        placed_ini = '[MODEL_0]\nfile=extra.kn5\nposition=10,2,5\nrotation=0,90,0\n'.encode('cp1252')
+        with open(os.path.join(src, 'MODELS_PLACED.INI'), 'wb') as f:
+            f.write(placed_ini)
+        kn5, ini, _, placed = ame.models(src, 'placed')
+        assert kn5 == [] and ini == 'MODELS_PLACED.INI', (kn5, ini, placed)
+        assert placed == [{'file': 'Extra.KN5', 'position': [10.0, 2.0, 5.0], 'rotation': [0.0, 90.0, 0.0]}], placed
+
+        # CP1252 surfaces.ini with lowercase keys for surface_overrides and surface_keys
+        surf_bytes = (
+            '; Nürburgring surfaces\n'
+            '[SURFACE_0]\nkey=shldr\nfriction=0.96\nis_valid_track=1\nis_pitlane=0\n'
+            '[SURFACE_1]\nkey=pitbox\nfriction=0.95\nis_valid_track=1\nis_pitlane=1\n'
+        ).encode('cp1252')
+        with open(os.path.join(src, 'data', 'surfaces.ini'), 'wb') as f:
+            f.write(surf_bytes)
+        overrides, _, _ = ame.surface_overrides(os.path.join(src, 'data'), lambda _: None)
+        by_key = {rx: kind for rx, kind in overrides}
+        assert any('SHLDR' in rx and kind == 'road' for rx, kind in by_key.items()), overrides
+        assert any('PITBOX' in rx and kind == 'pit' for rx, kind in by_key.items()), overrides
+        keys = ame.surface_keys(os.path.join(src, 'data'))
+        assert keys == [['SHLDR', True, False], ['PITBOX', True, True]], keys
+
+
+def test_ac_mod_entry_zip_aip_lane():
+    """lane_shape extracts .ai data from ZIP-wrapped .aip lanes and returns None on malformed ZIPs"""
+    import zipfile
+    import ac_mod_entry as ame
+
+    n = 24
+    raw_ai = bytearray(struct.pack('<4i', 7, n, 0, 0))
+    for i in range(n):
+        ang = 2 * np.pi * i / n
+        raw_ai += struct.pack('<4fi', float(50 * np.cos(ang)), 0.0, float(50 * np.sin(ang)), float(i * 10), i)
+
+    with tempfile.TemporaryDirectory() as src:
+        ai_dir = os.path.join(src, 'ai')
+        os.makedirs(ai_dir)
+        aip = os.path.join(ai_dir, 'fast_lane.aip')
+        with zipfile.ZipFile(aip, 'w') as z:
+            z.writestr('fast_lane.ai', bytes(raw_ai))
+        got = ame.lane_shape(src, '')
+        assert got is not None and len(got[0]) == n and got[1] > 250.0, got
+
+        # Valid ZIP with no .ai entry -> None
+        with zipfile.ZipFile(aip, 'w') as z:
+            z.writestr('readme.txt', b'no lane here')
+        assert ame.lane_shape(src, '') is None
+
+        # Malformed ZIP -> None
+        with open(aip, 'wb') as f:
+            f.write(b'PK\x03\x04corrupted_zip_payload')
+        assert ame.lane_shape(src, '') is None
+
+
 def test_optimise_lines_validation_and_no_shell():
     """optimise_lines validates track_id and edge_m (rejecting strings, booleans, non-finite and negative values)
     and invokes subprocess.Popen with an argument list and shell=False; load_settings rejects bad lineMarginM early"""
@@ -478,9 +557,56 @@ def test_optimise_lines_validation_and_no_shell():
             pass
 
 
+def test_physics_patch_path_containment():
+    """port_ac_track.apply_physics_patch only opens relative paths canonically contained inside scripts/tracks/patches/
+    and raises ValueError without leaking host paths for absolute paths, .. traversals, symlinks outside, and bad types"""
+    import port_ac_track as pat
+
+    with tempfile.TemporaryDirectory() as tmp:
+        patches_dir = os.path.join(tmp, 'scripts', 'tracks', 'patches')
+        os.makedirs(patches_dir, exist_ok=True)
+        valid_patch = os.path.join(patches_dir, 'valid.json')
+        with open(valid_patch, 'w', encoding='utf-8') as f:
+            json.dump({'nodes': {}}, f)
+        outside_file = os.path.join(tmp, 'outside.json')
+        with open(outside_file, 'w', encoding='utf-8') as f:
+            json.dump({'nodes': {}}, f)
+        escape_link = os.path.join(patches_dir, 'escape.json')
+        os.symlink(outside_file, escape_link)
+
+        saved_root = pat.ROOT
+        pat.ROOT = tmp
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                pat.apply_physics_patch([], 'scripts/tracks/patches/valid.json')
+
+            bad_inputs = [
+                '/etc/passwd',
+                outside_file,
+                valid_patch,
+                '../outside.json',
+                'scripts/tracks/patches/../../../outside.json',
+                'scripts/tracks/patches/escape.json',
+                'scripts/tracks/patches',
+                '',
+                None,
+                123,
+                ['scripts/tracks/patches/valid.json'],
+            ]
+            for bad in bad_inputs:
+                try:
+                    pat.apply_physics_patch([], bad)
+                    raise AssertionError(f'expected ValueError for {bad!r}')
+                except ValueError as exc:
+                    assert tmp not in str(exc), f'error message leaked host path: {exc!r}'
+        finally:
+            pat.ROOT = saved_root
+
+
 TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, test_turn_names_over_the_start_line,
          test_carry_previous_lines, test_road_profile_height, test_subdivide_twisted_road, test_upsample_rows,
-         test_recentre_wide_road, test_optimise_lines_validation_and_no_shell]
+         test_recentre_wide_road, test_ac_mod_entry_ini_and_models, test_ac_mod_entry_zip_aip_lane,
+         test_optimise_lines_validation_and_no_shell, test_physics_patch_path_containment]
 
 if __name__ == '__main__':
     failed = 0
