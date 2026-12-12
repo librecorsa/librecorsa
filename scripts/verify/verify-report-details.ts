@@ -6,6 +6,8 @@
  *
  *   npx tsx scripts/verify/verify-report-details.ts
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { feedbackIssueUrl, type FeedbackForm } from "../../src/components/menu/RequestPanel";
 import { noteCaughtError, pageTranslated, translationCrash } from "../../src/lib/diagnostics/caught-error";
 import { describeArg, errorLog, errorLogCopy, errorLogText, logLine } from "../../src/lib/diagnostics/error-log";
@@ -166,6 +168,10 @@ try {
   threw = true;
 }
 check("Anything thrown is kept without throwing again", !threw && errorLog().some((e) => e.text === "Error screen: Error"));
+// The screen itself (a page, so read rather than rendered): it logs what it caught, and picks the message with the helper
+const errorScreen = readFileSync(join(import.meta.dirname, "../../src/app/play/error.tsx"), "utf8");
+check("The error screen logs what it caught in an effect", /useEffect\(\(\) => noteCaughtError\(error, pageTranslated\(\)\), \[error\]\)/.test(errorScreen));
+check("The error screen gives the translation's message when it applies", /translationCrash\(error, translated\) \? t\("translated"\) : t\("body"\)/.test(errorScreen));
 
 console.log(failed ? `\n${failed} report detail check(s) failed.` : "\nAll report detail checks passed.");
 process.exit(failed ? 1 : 0);
