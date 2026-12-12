@@ -1,11 +1,12 @@
 /**
- * verify-hardware-safety.ts: verifies the unified hardware safety coordinator,
+ * verify-hardware-safety.ts: verifies the unified hardware safety coordinator, WheelFfbClient worker detach/handoff,
  * DualSense emergency release while writing, and DualSense audio/Bluetooth haptics watchdogs + lifecycle cutoffs.
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { HardwareSafetyCoordinator } from "../../src/lib/input/hardware-safety";
+import { WheelFfbClient } from "../../src/lib/input/wheel-ffb";
 import { DualSenseHid } from "../../src/lib/input/webhid-dualsense";
 import {
   AUDIO_HAPTICS_WATCHDOG_MS,
@@ -225,6 +226,73 @@ async function main() {
     assert.deepEqual(calls, ["dualSense.stop", "audio.silence", "bt.silence"]);
   });
 
+  console.log("WheelFfbClient attachWorker");
+
+  await check("attachWorker(null) releases worker WebHID ownership, reconnects on page, and hands off to the next worker", async () => {
+    const client = new WheelFfbClient();
+    const posted1: unknown[] = [];
+    let unlistenCalls = 0;
+    let reconnectCalls = 0;
+    let disposeCalls = 0;
+    const fakeHid: {
+      status: { state: string; device: string | null; message: string | null };
+      device: { vendorId: number; productId: number; productName: string };
+      lastVendorId: () => number;
+      reconnect: () => Promise<null>;
+      dispose: () => Promise<void>;
+    } = {
+      status: { state: "idle", device: "Test Wheel", message: null },
+      device: { vendorId: 0x046d, productId: 0xc24f, productName: "Test Wheel" },
+      lastVendorId: () => 0x046d,
+      reconnect: () => {
+        reconnectCalls++;
+        fakeHid.status = { state: "ready", device: "Test Wheel", message: null };
+        return Promise.resolve(null);
+      },
+      dispose: () => {
+        disposeCalls++;
+        fakeHid.status = { state: "idle", device: null, message: null };
+        return Promise.resolve();
+      },
+    };
+    const raw = client as unknown as Record<string, unknown>;
+    raw.hidLinked = fakeHid;
+    raw.hidFfbOn = true;
+    raw.hidOwner = "worker";
+    raw.unlistenWorker = () => {
+      unlistenCalls++;
+    };
+    raw.worker = {
+      post: (cmd: unknown) => posted1.push(cmd),
+      listen: () => () => {},
+    };
+
+    // Detaching the worker must disconnect worker HID and reconnect on the page so the next session receives the wheel
+    client.attachWorker(null);
+    assert.equal(unlistenCalls, 1, "attachWorker(null) must unsubscribe from previous worker");
+    assert.deepEqual(posted1, [{ type: "ffb", op: "hidDisconnect" }]);
+    assert.equal(raw.hidOwner, "page", "attachWorker(null) must return WebHID ownership to the page");
+    assert.equal(reconnectCalls, 1, "attachWorker(null) must reopen WebHID on the page for the next session");
+
+    // Attaching a new session's worker hands the reopened wheel over cleanly
+    const posted2: unknown[] = [];
+    let listened2 = 0;
+    client.attachWorker({
+      post: (cmd: unknown) => posted2.push(cmd),
+      listen: () => {
+        listened2++;
+        return () => {};
+      },
+    });
+    await Promise.resolve();
+    assert.equal(listened2, 1, "attachWorker(next) must subscribe to the new worker");
+    assert.equal(disposeCalls, 1, "attachWorker(next) must close the page handle before handing off");
+    assert.equal(raw.hidOwner, "worker", "attachWorker(next) must hand WebHID ownership to the new worker");
+    assert.equal(posted2.length, 1, "attachWorker(next) must post hidConnect to the new worker");
+    assert.equal((posted2[0] as { type: string; op: string }).type, "ffb");
+    assert.equal((posted2[0] as { type: string; op: string }).op, "hidConnect");
+  });
+
   console.log("DualSenseHid emergency release");
 
   await check("release() sends zero-output HID report immediately even when writing is true and clears timers", () => {
@@ -362,6 +430,30 @@ async function main() {
       assert.equal(env.docListenerCount(), 0, "stop() must remove visibilitychange listener");
       assert.equal(env.winListenerCount(), 0, "stop() must remove pagehide listener");
     });
+  });
+
+  await check("audio and BT haptics skip lifecycle listener calls when window/document lack addEventListener/removeEventListener", async () => {
+    const g = globalThis as Record<string, unknown>;
+    const prevDoc = g.document;
+    const prevWin = g.window;
+    g.document = {};
+    g.window = {};
+    try {
+      const audio = new DualSenseAudioHaptics();
+      const rawAudio = audio as unknown as Record<string, unknown>;
+      rawAudio.node = { port: { postMessage: () => {} }, disconnect: () => {} };
+      assert.doesNotThrow(() => audio.update({ ...ACTIVE_HAPTICS }));
+      await audio.stop();
+
+      const bt = new DualSenseBtHaptics();
+      assert.doesNotThrow(() => bt.update({ ...ACTIVE_HAPTICS }));
+      assert.doesNotThrow(() => bt.stop());
+    } finally {
+      if (prevDoc === undefined) delete g.document;
+      else g.document = prevDoc;
+      if (prevWin === undefined) delete g.window;
+      else g.window = prevWin;
+    }
   });
 
   console.log("App lifecycle wiring");
