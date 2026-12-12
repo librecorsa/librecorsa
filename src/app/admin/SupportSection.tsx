@@ -20,6 +20,9 @@ const PLACES: Record<string, string> = {
   "waiting-room": "Online race waiting room",
   "wheel-settings": "Wheel settings (once)",
   "code-panel": "Code beside the popup",
+  footer: "Home footer",
+  downloads: "Downloads",
+  "whats-new": "What’s new",
 };
 const KINDS: Record<string, string> = { once: "Tip", monthly: "Monthly", page: "Support page", copy: "Code copied" };
 

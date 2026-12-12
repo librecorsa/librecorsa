@@ -195,17 +195,6 @@ export class AudioBGMController {
   current: NowPlaying | null = null;
   /** Each track as last announced: picked up again, it is the same announcement (the toast does not show it twice) */
   private readonly announced = new Map<string, NowPlaying>();
-  private pageExitAttached = false;
-  private readonly onPageHide = (): void => {
-    this.dispose();
-  };
-
-  /** Registers a page-level `pagehide` listener so leaving the page disposes the singleton cleanly */
-  attachPageExit(): void {
-    if (this.pageExitAttached || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
-    this.pageExitAttached = true;
-    window.addEventListener("pagehide", this.onPageHide);
-  }
 
   /** Calls `listener` with each track started; returns the unsubscribe */
   subscribe(listener: (now: NowPlaying | null) => void): () => void {
@@ -483,7 +472,7 @@ export class AudioBGMController {
     };
   }
 
-  /** Stops for good (page exit or hot reload in development); idempotent */
+  /** Stops for good (a hot reload in development replaces the module); idempotent. Nothing calls it on page exit */
   dispose(): void {
     const disconnect = (node: AudioNode | null | undefined) => {
       try {
@@ -493,10 +482,6 @@ export class AudioBGMController {
       }
     };
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onVisibility);
-    if (this.pageExitAttached && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-      window.removeEventListener("pagehide", this.onPageHide);
-    }
-    this.pageExitAttached = false;
     this.dropHandover();
     for (const deck of this.decks) {
       this.claim(deck);
@@ -1005,10 +990,5 @@ export class AudioBGMController {
 /** The page's music player (kept on globalThis, so a hot reload in development hands over instead of doubling it) */
 export function sharedMusic(): AudioBGMController {
   const g = globalThis as unknown as { __lcMusic?: AudioBGMController };
-  if (!g.__lcMusic) {
-    const music = new AudioBGMController();
-    music.attachPageExit();
-    g.__lcMusic = music;
-  }
-  return g.__lcMusic;
+  return (g.__lcMusic ??= new AudioBGMController());
 }

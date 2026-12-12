@@ -1,12 +1,12 @@
 /**
  * Verification suite for explicit audio disposal hooks and bounded opponent bank caching across all six subsystems:
  *   1. Lc26SoundBank.dispose() (grids, voices, viewBus, active playOneshot tracking)
- *   2. OpponentVoice.dispose() (frontOnGrid/frontOffGrid) and OpponentAudio LRU bank cache + reset() pruning
+ *   2. OpponentVoice.dispose() (frontOnGrid/frontOffGrid); OpponentAudio keeps each session's banks (no mid-race refetch)
  *   3. ContactAcousticsRig.dispose() (all 6 continuous sources and intermediate nodes)
  *   4. CarAudioEngine.dispose() (continuous nodes, sampleNodes, ContactAcousticsRig, safe ctx.close, loadRealSamples abort)
  *   5. SpotterEngine context switch and dispose() (4-node radio chain disconnect, active speech/squelch stop, buffer clear)
- *   6. DualSenseAudioHaptics generation cancellation across await boundaries + DualSenseDriver.dispose() vs stop()
- *   7. AudioBGMController.dispose() and page-level pagehide cleanup on sharedMusic()
+ *   6. DualSenseAudioHaptics start cancellation across await boundaries; DualSenseDriver.stop() keeps the shared context
+ *   7. sharedMusic() left alone on pagehide (bfcache); an explicit AudioBGMController.dispose() cleans up
  *
  * Run with: npx tsx scripts/verify/verify-audio-disposal.ts
  */
@@ -264,7 +264,7 @@ function unstoppedSources(ctx: MockAudioContext): MockSource[] {
 // ---------------------------------------------------------------------------------------------------------------
 
 async function main(): Promise<void> {
-  console.log("Audio disposal and bounded bank cache");
+  console.log("Audio disposal");
 
   await check("Lc26SoundBank.dispose() disposes all grids/voices, disconnects viewBus, and stops/disconnects active oneshots", async () => {
     const ctx = new MockAudioContext();
@@ -341,13 +341,15 @@ async function main(): Promise<void> {
     }
   });
 
-  await check("OpponentVoice.dispose() disposes frontOnGrid/frontOffGrid and OpponentAudio bounds LRU cache + prunes on reset()", async () => {
+  await check("OpponentVoice.dispose() disposes frontOnGrid/frontOffGrid; OpponentAudio keeps every bank of the session", async () => {
     const ctx = new MockAudioContext();
     const out = ctx.createGain();
     const origFetch = globalThis.fetch;
+    const manifestFetches = new Map<string, number>();
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith("manifest.json")) {
+        manifestFetches.set(url, (manifestFetches.get(url) ?? 0) + 1);
         return {
           ok: true,
           json: async () => ({
@@ -369,7 +371,7 @@ async function main(): Promise<void> {
     }) as typeof fetch;
 
     try {
-      const opp = new OpponentAudio(2);
+      const opp = new OpponentAudio();
       const cam = new THREE.PerspectiveCamera();
       const makePeer = (id: string, x: number): InterpolatedPeerState =>
         ({
@@ -386,8 +388,8 @@ async function main(): Promise<void> {
       const soundFor = (p: InterpolatedPeerState): CarSoundSource =>
         ({ id: p.peerId, assetDir: `/audio/${p.peerId}/`, limiterRpm: 8000 }) as unknown as CarSoundSource;
 
-      // 1. Load 3 banks one by one with maxCachedBanks = 2: unbound LRU bank is evicted
-      for (const id of ["carA", "carB", "carC"]) {
+      // 1. Load 3 banks one by one, one car heard at a time: every bank stays (the roster bounds the session's map)
+      const hearOne = (id: string) =>
         opp.update({
           context: ctx as unknown as AudioContext,
           output: out as unknown as AudioNode,
@@ -398,10 +400,16 @@ async function main(): Promise<void> {
           soundFor,
           dt: 0.016,
         });
-      }
-      assert.equal(opp.footprint.banks, 2, "LRU cache bounded to maxCachedBanks = 2 when only 1 voice is active");
+      for (const id of ["carA", "carB", "carC"]) hearOne(id);
+      assert.equal(opp.footprint.banks, 3, "every bank loaded this session is kept");
+      await new Promise((r) => setTimeout(r, 25));
+      // Hearing the first car again reuses its decoded bank: no second fetch mid-race
+      hearOne("carA");
+      await new Promise((r) => setTimeout(r, 25));
+      assert.equal(opp.footprint.banks, 3);
+      assert.equal(manifestFetches.get("/audio/carA/manifest.json"), 1, "carA's bank is fetched once, not again after other cars");
 
-      // 2. Activate 3 peers simultaneously with 3 unique banks: bound banks are NOT evicted while active
+      // 2. Activate 3 peers simultaneously with 3 more banks
       opp.update({
         context: ctx as unknown as AudioContext,
         output: out as unknown as AudioNode,
@@ -424,11 +432,12 @@ async function main(): Promise<void> {
         soundFor,
         dt: 0.016,
       });
-      assert.equal(opp.footprint.banks, 3, "all 3 bound banks kept while active");
+      assert.equal(opp.footprint.banks, 6, "all 6 banks kept while 3 are bound");
 
-      // 3. reset() frees voices and prunes excess unbound banks back down to maxCachedBanks = 2
+      // 3. reset() frees the voices; the decoded banks are kept for the next race
       opp.reset();
-      assert.equal(opp.footprint.banks, 2, "reset() prunes excess unbound banks down to limit");
+      assert.equal(opp.footprint.banks, 6, "reset() keeps the decoded banks");
+      assert.equal(opp.footprint.busy, 0, "reset() frees every voice");
 
       // 4. dispose() tears down every voice including frontOnGrid & frontOffGrid
       opp.dispose();
@@ -690,7 +699,7 @@ async function main(): Promise<void> {
     }
   });
 
-  await check("DualSenseDriver.dispose() calls dualSenseAudioHaptics.stop() while stop() remains quiet-only", () => {
+  await check("DualSenseDriver.stop() (session teardown) silences HD haptics without closing the page-wide context", () => {
     const h = dualSenseAudioHaptics as unknown as Record<string, unknown>;
     const bt = dualSenseBtHaptics as unknown as Record<string, unknown>;
     const hid = dualSenseHid as unknown as Record<string, unknown>;
@@ -716,12 +725,13 @@ async function main(): Promise<void> {
       const driver = new DualSenseDriver();
       driver.stop();
       assert.equal(silences, 1, "stop() silences audio haptics");
-      assert.equal(stops, 0, "stop() does not close audio haptics context");
+      assert.equal(stops, 0, "stop() does not close the shared audio haptics context");
       assert.equal(btStops, 0, "stop() does not stop bt haptics");
-
-      driver.dispose();
-      assert.equal(stops, 1, "dispose() calls dualSenseAudioHaptics.stop()");
-      assert.equal(btStops, 1, "dispose() stops running bt haptics");
+      assert.equal(
+        (driver as unknown as { dispose?: unknown }).dispose,
+        undefined,
+        "no dispose(): the next session reuses the page's HD-haptics context"
+      );
     } finally {
       h.silence = orig.silence;
       h.stop = orig.stop;
@@ -732,7 +742,7 @@ async function main(): Promise<void> {
     }
   });
 
-  await check("pagehide disposes sharedMusic(), removes visibilitychange listener, disconnects all BGM nodes, closes AudioContext, and releases singleton", () => {
+  await check("sharedMusic() survives pagehide (bfcache); an explicit dispose() removes listeners, disconnects BGM nodes, closes AudioContext, releases singleton", () => {
     const g = globalThis as unknown as Record<string, unknown>;
     const prevWin = g.window;
     const prevDoc = g.document;
@@ -807,20 +817,26 @@ async function main(): Promise<void> {
       assert.ok(bgmCtx, "BGM AudioContext created");
       const ctx = bgmCtx as MockAudioContext;
       assert.equal(docListeners.get("visibilitychange")?.size, 1, "visibilitychange listener registered");
-      assert.equal(winListeners.get("pagehide")?.size, 1, "pagehide listener registered");
       assert.ok(liveConnectedNodes(ctx).length >= 17, "deck + master BGM nodes connected");
 
-      // Simulate pagehide event
+      // Leaving the page (possibly into the back-forward cache) does not tear the player down: a restored page keeps
+      // the one player and its now-playing subscribers
+      assert.equal(winListeners.get("pagehide")?.size ?? 0, 0, "no pagehide listener registered");
       for (const fn of [...(winListeners.get("pagehide") ?? [])]) fn();
+      assert.equal(sharedMusic(), music, "sharedMusic() still returns the same player after pagehide");
+      assert.equal(g.__lcMusic, music);
+      assert.equal(ctx.closedCount, 0, "BGM AudioContext left open");
 
+      // An explicit dispose() still cleans up everything
+      music.dispose();
       assert.equal(docListeners.get("visibilitychange")?.size ?? 0, 0, "visibilitychange listener removed");
-      assert.equal(winListeners.get("pagehide")?.size ?? 0, 0, "pagehide listener removed");
       assert.equal(liveConnectedNodes(ctx).length, 0, `all BGM nodes disconnected (remaining: ${liveConnectedNodes(ctx).length})`);
       assert.equal(ctx.closedCount, 1, "BGM AudioContext closed");
       assert.equal(g.__lcMusic, undefined, "sharedMusic singleton reference released");
 
       // Idempotent second dispose
       music.dispose();
+      assert.equal(ctx.closedCount, 1, "second dispose() does not close again");
       // Subsequent sharedMusic() returns a fresh instance
       const next = sharedMusic();
       assert.notEqual(next, music, "sharedMusic() creates a fresh instance after dispose");

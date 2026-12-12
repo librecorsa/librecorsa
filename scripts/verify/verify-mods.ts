@@ -24,7 +24,7 @@ import {
 import { resolveModTrackUrls } from "../../src/lib/mods/mod-urls";
 import { crc32, readZip, ZipError, isArchiveJunk } from "../../src/lib/mods/zip-reader";
 import { packageFileProblems, packageRoot } from "../../src/lib/mods/mod-store";
-import { modTrackInfos } from "../../src/lib/mods/mod-loader";
+import { loadMods, modTrackInfos, readFolderIndex, resetModsLoaderForTest } from "../../src/lib/mods/mod-loader";
 import { modDefinitions, registerModContent } from "../../src/lib/mods/mod-content";
 import { CAR_CLASSES, CARS, carById, portedSkinFor, carSkinThumbUrl, carThumbUrl, type CarId } from "../../src/lib/cars/car-registry";
 import { VEHICLE_CLASS_IDS } from "../../src/lib/cars/vehicle-class";
@@ -497,11 +497,149 @@ function physicsChecks(): void {
   void car;
 }
 
+async function folderIndexRetryChecks(): Promise<void> {
+  const g = globalThis as Record<string, unknown>;
+  const prevWindow = g.window;
+  const prevFetch = globalThis.fetch;
+  const prevWarn = console.warn;
+  const warnings: unknown[][] = [];
+
+  try {
+    g.window = { location: { hostname: "127.0.0.1", search: "" } };
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+
+    // 1. HTTP 404 is reported as "missing", not an error
+    globalThis.fetch = (async () => new Response("not found", { status: 404 })) as typeof fetch;
+    const missing = await readFolderIndex();
+    check("readFolderIndex reports HTTP 404 as missing", missing.status === "missing", JSON.stringify(missing));
+
+    // 2. AbortError is reported as timeout error
+    globalThis.fetch = (async () => {
+      const err = new Error("The operation was aborted");
+      err.name = "AbortError";
+      throw err;
+    }) as typeof fetch;
+    const timedOut = await readFolderIndex();
+    check(
+      "readFolderIndex reports AbortError as timeout error",
+      timedOut.status === "error" && timedOut.reason === "timeout",
+      JSON.stringify(timedOut),
+    );
+
+    // 3. Network error is reported as network error
+    globalThis.fetch = (async () => {
+      throw new TypeError("fetch failed");
+    }) as typeof fetch;
+    const netErr = await readFolderIndex();
+    check(
+      "readFolderIndex reports network failure separately from 404",
+      netErr.status === "error" && netErr.reason === "network",
+      JSON.stringify(netErr),
+    );
+
+    // 4. loadMods logs a warning, retries once on transient timeout, and loads packages when retry succeeds
+    resetModsLoaderForTest();
+    warnings.length = 0;
+    let indexCalls = 0;
+    const manifest = baseManifest();
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/mods/_index.json")) {
+        indexCalls++;
+        if (indexCalls === 1) {
+          const err = new Error("aborted");
+          err.name = "AbortError";
+          throw err;
+        }
+        return new Response(JSON.stringify({ format: 1, packages: [{ id: "jdoe.test-pack" }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.endsWith("/mods/jdoe.test-pack/mod.json")) {
+        return new Response(JSON.stringify(manifest), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+    const recoveredOnRetry = await loadMods();
+    check(
+      "loadMods warns and retries once on transient folder-index timeout",
+      indexCalls === 2 && warnings.length >= 1 && recoveredOnRetry.packages.some((p) => p.id === "jdoe.test-pack"),
+      `calls=${indexCalls}, warnings=${warnings.length}, pkgs=${recoveredOnRetry.packages.length}`,
+    );
+
+    // 5. loadMods clears failed cached promise when both attempts fail, allowing a later call to recover
+    resetModsLoaderForTest();
+    warnings.length = 0;
+    let phase2Calls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/mods/_index.json")) {
+        phase2Calls++;
+        if (phase2Calls <= 2) {
+          throw new TypeError("connection refused");
+        }
+        return new Response(JSON.stringify({ format: 1, packages: [{ id: "jdoe.test-pack" }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.endsWith("/mods/jdoe.test-pack/mod.json")) {
+        return new Response(JSON.stringify(manifest), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+    const failedFirst = await loadMods();
+    const recoveredLater = await loadMods();
+    check(
+      "loadMods does not permanently cache an empty folder list after transient failure",
+      failedFirst.packages.length === 0 &&
+        phase2Calls === 3 &&
+        warnings.length >= 2 &&
+        recoveredLater.packages.some((p) => p.id === "jdoe.test-pack"),
+      `calls=${phase2Calls}, warnings=${warnings.length}, later=${recoveredLater.packages.length}`,
+    );
+
+    // 6. HTTP 404 (no mods folder) does not warn, does not retry, and memoizes cleanly
+    resetModsLoaderForTest();
+    warnings.length = 0;
+    let missingCalls = 0;
+    globalThis.fetch = (async () => {
+      missingCalls++;
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+    await loadMods();
+    await loadMods();
+    check(
+      "loadMods memoizes HTTP 404 without retrying or warning",
+      missingCalls === 1 && warnings.length === 0,
+      `calls=${missingCalls}, warnings=${warnings.length}`,
+    );
+  } finally {
+    resetModsLoaderForTest();
+    registerModTracks([]);
+    registerModContent([]);
+    console.warn = prevWarn;
+    globalThis.fetch = prevFetch;
+    if (prevWindow === undefined) delete g.window;
+    else g.window = prevWindow;
+  }
+}
+
 void (async () => {
   await zipChecks();
   await rootAndHash();
   registryChecks();
   physicsChecks();
+  await folderIndexRetryChecks();
   if (failed) {
     console.log(`\n${failed} check(s) failed`);
     process.exit(1);

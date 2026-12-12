@@ -30,8 +30,6 @@ import { LoopGrid, LoopVoice, exhaustPopEvents, lerpTable, shiftBlipLevel, type 
 
 /** Voices in the pool: the nearest cars get one, the rest are not heard */
 export const OPPONENT_VOICES = 8;
-/** Maximum number of decoded opponent sound banks kept in the LRU cache */
-export const MAX_CACHED_OPPONENT_BANKS = 12;
 /** The nearest voices pan with HRTF; the rest use the cheaper equal-power panner and play the on-load grid only */
 export const HRTF_VOICES = 4;
 /** Beyond this distance (m) a car is not heard at all */
@@ -213,9 +211,6 @@ class OpponentVoice {
   public sound: CarSoundSource | null = null;
   public rank = OPPONENT_VOICES;
   private bank: SharedBank | null = null;
-  public get currentBank(): SharedBank | null {
-    return this.bank;
-  }
   /** Whether the grids were built from the bank after it finished loading (built before that, they are empty) */
   private boundReady = false;
   private onGrid: LoopGrid | null = null;
@@ -645,12 +640,7 @@ export class OpponentAudio {
   private limiter: DynamicsCompressorNode | null = null;
   private voices: OpponentVoice[] = [];
   private banks = new Map<string, SharedBank>();
-  private readonly maxCachedBanks: number;
   private interiorMix = 0;
-
-  constructor(maxCachedBanks = MAX_CACHED_OPPONENT_BANKS) {
-    this.maxCachedBanks = Math.max(1, Math.floor(maxCachedBanks));
-  }
 
   // Listener state
   private readonly listenerPos = new THREE.Vector3();
@@ -816,58 +806,38 @@ export class OpponentAudio {
   /** The shared bank of `assetDir`: loaded on first use, and loaded again once a failed load's retry time is up */
   private bankFor(assetDir: string): SharedBank {
     let bank = this.banks.get(assetDir);
-    if (bank) {
-      // Refresh LRU recency: most-recently-used banks sit at the end of the Map
-      this.banks.delete(assetDir);
+    if (bank?.state === 'failed' && this.ctx && this.ctx.currentTime >= bank.retryAtS) {
+      // The same object, so the voices bound to it rebuild their grids when it becomes ready
+      bank.state = 'loading';
+      void loadSharedBank(this.ctx, assetDir, bank);
+    }
+    if (!bank) {
+      bank = {
+        state: 'loading',
+        retryAtS: 0,
+        onKeys: [],
+        onBuffers: [],
+        offKeys: [],
+        offBuffers: [],
+        onGains: [],
+        offGains: [],
+        onOwn: [],
+        offOwn: [],
+        skid: null,
+        throttleCurve: [],
+        throttleGain: null,
+        rpmMin: 3000,
+        rpmMax: 16000,
+        shift: null,
+        gearUp: [],
+        gearDown: [],
+        backfire: null,
+        front: null,
+      };
       this.banks.set(assetDir, bank);
-      if (bank.state === 'failed' && this.ctx && this.ctx.currentTime >= bank.retryAtS) {
-        // The same object, so the voices bound to it rebuild their grids when it becomes ready
-        bank.state = 'loading';
-        void loadSharedBank(this.ctx, assetDir, bank);
-      }
-      return bank;
+      if (this.ctx) void loadSharedBank(this.ctx, assetDir, bank);
     }
-    bank = {
-      state: 'loading',
-      retryAtS: 0,
-      onKeys: [],
-      onBuffers: [],
-      offKeys: [],
-      offBuffers: [],
-      onGains: [],
-      offGains: [],
-      onOwn: [],
-      offOwn: [],
-      skid: null,
-      throttleCurve: [],
-      throttleGain: null,
-      rpmMin: 3000,
-      rpmMax: 16000,
-      shift: null,
-      gearUp: [],
-      gearDown: [],
-      backfire: null,
-      front: null,
-    };
-    this.banks.set(assetDir, bank);
-    this.evictBanks(bank);
-    if (this.ctx) void loadSharedBank(this.ctx, assetDir, bank);
     return bank;
-  }
-
-  /** Evicts least-recently-used unbound banks until the cache is within `maxCachedBanks` */
-  private evictBanks(keep?: SharedBank): void {
-    if (this.banks.size <= this.maxCachedBanks) return;
-    const bound = new Set<SharedBank>();
-    if (keep) bound.add(keep);
-    for (const v of this.voices) {
-      if (v.peerId !== null && v.currentBank) bound.add(v.currentBank);
-    }
-    for (const [key, bank] of this.banks) {
-      if (this.banks.size <= this.maxCachedBanks) break;
-      if (bound.has(bank)) continue;
-      this.banks.delete(key);
-    }
   }
 
   /** (Re)builds the graph on a new audio context; the old one's nodes and decoded banks are dropped */
@@ -928,12 +898,11 @@ export class OpponentAudio {
     this.cand.fill(null);
   }
 
-  /** Frees every voice at once (track switch, leaving a lobby); prunes excess unbound banks from the cache */
+  /** Frees every voice at once (track switch, leaving a lobby); the decoded banks are kept for the next race */
   public reset(): void {
     for (const v of this.voices) v.assign(null);
     this.hasListener = false;
     this.cand.fill(null);
-    this.evictBanks();
   }
 
   public dispose(): void {
