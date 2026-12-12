@@ -1751,6 +1751,31 @@ class _Reader:
         return bytes(self.take(self.i32())).decode('utf-8', 'replace')
 
 
+def _kn5_texture_record_at(b, o):
+    """Whether a kn5 texture record (flag, name length, name, size, bytes) plausibly starts at `o`."""
+    if o + 8 > len(b):
+        return False
+    flag, n = struct.unpack_from('<ii', b, o)
+    if flag not in (0, 1) or not 0 < n <= 1024 or o + 12 + n > len(b):
+        return False
+    name = bytes(b[o + 8:o + 8 + n])
+    size = struct.unpack_from('<i', b, o + 8 + n)[0]
+    return all(32 <= c < 127 or c >= 128 for c in name) and 0 < size <= len(b) - (o + 12 + n)
+
+
+def _kn5_materials_at(b, o):
+    """Whether the material section plausibly starts at `o`: where an empty texture record is the section's last."""
+    if o + 8 > len(b):
+        return False
+    n, k = struct.unpack_from('<ii', b, o)
+    if n == 0:
+        return True
+    if not 0 < n < 100000 or not 0 < k <= 1024 or o + 12 + k > len(b):
+        return False
+    k2 = struct.unpack_from('<i', b, o + 8 + k)[0]
+    return 0 < k2 <= 256 and o + 12 + k + k2 <= len(b)
+
+
 def read_kn5_full(path):
     """Reads a KN5 file including mesh `renderable` flag and ancestor `active` state."""
     r = _Reader(open(path, 'rb').read())
@@ -1761,6 +1786,11 @@ def read_kn5_full(path):
         r.i32()
     textures = {}
     for _ in range(r.i32()):
+        # An empty record some exporters write first: four zero bytes, counted as one of the textures
+        if not _kn5_texture_record_at(r.b, r.o) and r.b[r.o:r.o + 4] == bytes(4) and (
+                _kn5_texture_record_at(r.b, r.o + 4) or _kn5_materials_at(r.b, r.o + 4)):
+            r.take(4)
+            continue
         r.i32()
         tname = r.str()
         textures[tname] = bytes(r.take(r.i32()))
@@ -2768,9 +2798,175 @@ def pit_lane_from_points(p3, xz, off, L, ds):
     }
 
 
-def decode_rgba(raw_bytes):
-    im = Image.open(io.BytesIO(raw_bytes))
+# DDS formats Pillow can't read whose blocks are another's: DXT2 and DXT4 are DXT3 and DXT5 with the colour
+# premultiplied by alpha
+DDS_AS = {b'DXT2': b'DXT3', b'DXT4': b'DXT5'}
+# DX10 DDS formats Pillow doesn't decode, as one it does with the same bytes: sRGB and typeless variants of BC1/2/3/7
+# and 8-bit RGBA
+_DXGI_SAME_BYTES = {72: 71, 73: 71, 75: 74, 76: 74, 78: 77, 79: 77, 99: 98, 27: 28, 29: 28}
+# Uncompressed DDS formats of 16 and 32 bits a channel, floating point or not, that Pillow doesn't read
+_DDS_WIDE_D3D = {
+    36: ('<u2', 4, (0, 1, 2, 3)),    # A16B16G16R16
+    111: ('<f2', 1, (0, 0, 0, -1)),  # R16F
+    112: ('<f2', 2, (0, 1, -1, -1)),  # G16R16F
+    113: ('<f2', 4, (0, 1, 2, 3)),   # A16B16G16R16F
+    114: ('<f4', 1, (0, 0, 0, -1)),  # R32F
+    115: ('<f4', 2, (0, 1, -1, -1)),  # G32R32F
+    116: ('<f4', 4, (0, 1, 2, 3)),   # A32B32G32R32F
+}
+_DDS_WIDE_DXGI = {
+    2: ('<f4', 4, (0, 1, 2, 3)),     # R32G32B32A32_FLOAT
+    6: ('<f4', 3, (0, 1, 2, -1)),    # R32G32B32_FLOAT
+    10: ('<f2', 4, (0, 1, 2, 3)),    # R16G16B16A16_FLOAT
+    11: ('<u2', 4, (0, 1, 2, 3)),    # R16G16B16A16_UNORM
+    16: ('<f4', 2, (0, 1, -1, -1)),  # R32G32_FLOAT
+    34: ('<f2', 2, (0, 1, -1, -1)),  # R16G16_FLOAT
+    35: ('<u2', 2, (0, 1, -1, -1)),  # R16G16_UNORM
+    41: ('<f4', 1, (0, 0, 0, -1)),   # R32_FLOAT
+    54: ('<f2', 1, (0, 0, 0, -1)),   # R16_FLOAT
+    56: ('<u2', 1, (0, 0, 0, -1)),   # R16_UNORM
+}
+
+
+def _decode_dds_wide(raw):
+    """A DDS of 16 or 32 bits a channel (`_DDS_WIDE_D3D`, `_DDS_WIDE_DXGI`) as 8-bit RGBA (its largest image), else
+    None. A channel the format lacks is 0 (G, B) or opaque (A); a one-channel map is grey."""
+    if raw[:4] != b'DDS ' or len(raw) < 128:
+        return None
+    pfflags, fourcc = struct.unpack_from('<II', raw, 80)
+    if not pfflags & 0x4:  # DDPF_FOURCC
+        return None
+    if raw[84:88] == b'DX10':
+        if len(raw) < 148:
+            return None
+        spec, start = _DDS_WIDE_DXGI.get(struct.unpack_from('<I', raw, 128)[0]), 148
+    else:
+        spec, start = _DDS_WIDE_D3D.get(fourcc), 128
+    if spec is None:
+        return None
+    kind, nch, order = spec
+    h, w = struct.unpack_from('<II', raw, 12)
+    size = np.dtype(kind).itemsize
+    if not w or not h or len(raw) < start + w * h * nch * size:
+        return None
+    px = np.frombuffer(raw, kind, w * h * nch, start).reshape(h, w, nch)
+    out = np.zeros((h, w, 4), np.uint8)
+    out[..., 3] = 255
+    rows = max(1, (1 << 22) // max(1, w * nch))
+    for y in range(0, h, rows):
+        part = px[y:y + rows].astype(np.float32)
+        if kind == '<u2':
+            part /= 65535.0
+        part = np.nan_to_num(part, nan=0.0, posinf=1.0, neginf=0.0)
+        part = (np.clip(part, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
+        for c, src in enumerate(order):
+            if src >= 0:
+                out[y:y + rows, :, c] = part[..., src]
+    return Image.fromarray(out, 'RGBA')
+
+
+def _decode_dds_fallback(raw):
+    """A DDS Pillow can't open: wide 16/32-bit, DXT2/DXT4, DX10 sRGB/typeless BCn/RGBA, or 8-bit BGRA/BGRX."""
+    wide = _decode_dds_wide(raw)
+    if wide is not None:
+        return wide
+    if raw[:4] != b'DDS ' or len(raw) < 128:
+        return None
+    if raw[84:88] in DDS_AS:
+        im = Image.open(io.BytesIO(raw[:84] + DDS_AS[raw[84:88]] + raw[88:]))
+        im.load()
+        return im
+    if len(raw) < 148 or raw[84:88] != b'DX10':
+        return None
+    fmt = struct.unpack_from('<I', raw, 128)[0]
+    if fmt in _DXGI_SAME_BYTES:
+        im = Image.open(io.BytesIO(raw[:128] + struct.pack('<I', _DXGI_SAME_BYTES[fmt]) + raw[132:]))
+        im.load()
+        return im
+    if fmt in (87, 88, 90, 91, 92, 93):
+        h, w = struct.unpack_from('<II', raw, 12)
+        if not w or not h or len(raw) < 148 + w * h * 4:
+            return None
+        px = np.frombuffer(raw, np.uint8, w * h * 4, 148).reshape(h, w, 4)[..., [2, 1, 0, 3]].copy()
+        if fmt in (88, 92, 93):
+            px[..., 3] = 255
+        return Image.fromarray(px, 'RGBA')
+    return None
+
+
+def _decode_dds_rgb(raw):
+    """An uncompressed DDS (A8R8G8B8, X8R8G8B8, R5G6B5 ...) decoded with numpy, or None for any other file."""
+    if raw[:4] != b'DDS ' or len(raw) < 128 or struct.unpack_from('<I', raw, 4)[0] != 124:
+        return None
+    pfflags, _, bitcount = struct.unpack_from('<III', raw, 80)
+    if not pfflags & 0x40:  # DDPF_RGB
+        return None
+    h, w = struct.unpack_from('<II', raw, 12)
+    masks = struct.unpack_from(f'<{4 if pfflags & 0x1 else 3}I', raw, 92)  # DDPF_ALPHAPIXELS
+    nbytes = bitcount // 8
+    if nbytes not in (1, 2, 3, 4) or not w or not h or len(raw) < 128 + w * h * nbytes:
+        return None
+    px = np.frombuffer(raw, np.uint8, w * h * nbytes, 128).reshape(-1, nbytes)
+    shifts = []
+    for mask in masks:
+        shift = 0
+        if mask:
+            while mask >> (shift + 1) << (shift + 1) == mask:
+                shift += 1
+        shifts.append(shift)
+    out = np.zeros((len(px), len(masks)), np.uint8)
+    for start in range(0, len(px), 1 << 20):
+        part = px[start:start + (1 << 20)]
+        value = np.zeros(len(part), np.uint32)
+        for i in range(nbytes):
+            value |= part[:, i].astype(np.uint32) << np.uint32(8 * i)
+        for c, (mask, shift) in enumerate(zip(masks, shifts)):
+            top = mask >> shift
+            if top:
+                out[start:start + len(part), c] = (
+                    ((value & np.uint32(mask)) >> np.uint32(shift)).astype(np.float64) / top * 255
+                ).astype(np.uint8)
+    return Image.fromarray(out.reshape(h, w, len(masks)), 'RGBA' if len(masks) == 4 else 'RGB')
+
+
+def _decode_png_bare(raw):
+    """A PNG Pillow rejects over an ancillary chunk (such as a corrupt iCCP checksum), read with only critical
+    chunks and tRNS; None for any other file."""
+    if raw[:8] != b'\x89PNG\r\n\x1a\n':
+        return None
+    keep, p = [raw[:8]], 8
+    while p + 12 <= len(raw):
+        ln, typ = struct.unpack_from('>I4s', raw, p)
+        if typ[:1].isupper() or typ == b'tRNS':
+            keep.append(raw[p:p + 12 + ln])
+        p += 12 + ln
+        if typ == b'IEND':
+            break
+    im = Image.open(io.BytesIO(b''.join(keep)))
     im.load()
+    return im
+
+
+def decode_rgba(raw_bytes):
+    try:
+        im = _decode_dds_rgb(raw_bytes)
+        if im is None:
+            im = Image.open(io.BytesIO(raw_bytes))
+            im.load()
+    except MemoryError:
+        raise
+    except Exception as err:
+        im = None
+        try:
+            im = _decode_dds_fallback(raw_bytes)
+            if im is None:
+                im = _decode_png_bare(raw_bytes)
+        except MemoryError:
+            raise
+        except Exception:
+            im = None
+        if im is None:
+            raise err
     return im.convert('RGBA')
 
 
@@ -2902,12 +3098,18 @@ def ac_alpha_masked(mat, sh, cfg):
     return False
 
 
+_AT_SHADER_RE = re.compile(r'(?:(?:ks|st|ne)PerPixel|_)AT(?:_|$)', re.I)
+
+
+def _is_at_shader(shader):
+    """Whether `shader` is a Kunos or CSP alpha-test shader (excluding opaque shaders like `ksWater` and
+    `ksPerPixelFlat` that merely contain the substring `at`)."""
+    return bool(_AT_SHADER_RE.search(shader or ''))
+
+
 def encode_webp_tex(raw_bytes, keep_alpha, max_tex=MAX_TEX):
-    im = Image.open(io.BytesIO(raw_bytes))
-    im.load()
-    if keep_alpha:
-        im = im.convert('RGBA')
-    else:
+    im = decode_rgba(raw_bytes)
+    if not keep_alpha:
         im = im.convert('RGB')
     w, h = im.size
     k = max(w, h) / max_tex
@@ -2930,15 +3132,12 @@ def encode_webp_tex(raw_bytes, keep_alpha, max_tex=MAX_TEX):
 # A mod's import (mod_main): the WebP made of each of its textures, by the texture's bytes, so that its layouts, which
 # mostly draw the same models, encode each texture once. None for the game's own circuits
 MOD_WEBP_CACHE = None
-# DDS formats Pillow can't read whose blocks are another's: DXT2 and DXT4 are DXT3 and DXT5 with the colour
-# premultiplied by alpha
-DDS_AS = {b'DXT2': b'DXT3', b'DXT4': b'DXT5'}
 
 
 def mod_texture_webp(raw, keep_alpha, max_tex):
-    """A mod's texture as WebP (`encode_webp_tex`), once per import (MOD_WEBP_CACHE). A DDS in a format Pillow can't
-    read is read as the format its blocks are (DDS_AS); one that still can't be read is drawn mid grey rather than
-    stored as it is, which the game can't decode. Returns (bytes, what went wrong or None)"""
+    """A mod's texture as WebP (`encode_webp_tex`), once per import (MOD_WEBP_CACHE). Uncommon DDS/PNG formats are
+    handled via `decode_rgba`; one that still can't be read is drawn mid grey rather than stored as it is, which the
+    game can't decode. Returns (bytes, what went wrong or None)"""
     key = (hashlib.sha1(raw).digest(), keep_alpha, max_tex)
     if MOD_WEBP_CACHE is not None and key in MOD_WEBP_CACHE:
         return MOD_WEBP_CACHE[key]
@@ -2947,17 +3146,9 @@ def mod_texture_webp(raw, keep_alpha, max_tex):
         webp = encode_webp_tex(raw, keep_alpha, max_tex)
     except Exception as e:
         problem = str(e)
-        webp = None
-        if raw[:4] == b'DDS ' and raw[84:88] in DDS_AS:
-            try:
-                webp = encode_webp_tex(raw[:84] + DDS_AS[raw[84:88]] + raw[88:], keep_alpha, max_tex)
-                problem = None
-            except Exception:
-                webp = None
-        if webp is None:
-            out = io.BytesIO()
-            Image.new('RGB', (4, 4), (128, 128, 128)).convert('RGBA' if keep_alpha else 'RGB').save(out, 'WEBP', quality=82)
-            webp = out.getvalue()
+        out = io.BytesIO()
+        Image.new('RGB', (4, 4), (128, 128, 128)).convert('RGBA' if keep_alpha else 'RGB').save(out, 'WEBP', quality=82)
+        webp = out.getvalue()
     if MOD_WEBP_CACHE is not None:
         MOD_WEBP_CACHE[key] = (webp, problem)
     return webp, problem
@@ -3521,7 +3712,7 @@ def write_ac_glb(visual_items, tex_pool, materials, grooves, scale, off, extra_m
         needs_alpha = (old_mi not in auto_opaque_mats) and (
             m['alpha_tested']
             or m['blend'] in (1, 2)
-            or 'at' in sh
+            or _is_at_shader(m['shader'])
             or 'alpha' in sh
             or 'tree' in sh
             or 'grass' in sh
