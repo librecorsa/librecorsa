@@ -3731,9 +3731,11 @@ export class MultiplayerSyncManager {
         const seqReset =
           hasSeq && buffer.lastSeq >= 0 && pkt.seq! < buffer.lastSeq && pkt.seq! <= CLOCK_RESTART_MAX_SEQ;
         const backJump = buffer.lastSenderTimestampMs - pkt.timestampMs > CLOCK_OFFSET_SNAP_MS;
-        // When sequence numbers are present on both old and new packets, a real reload always resets seq near 0;
-        // a high seq on a lower timestamp is an out-of-order / stall packet, never a clock restart.
-        const eligible = hasSeq && buffer.lastSeq >= 0 ? seqReset : backJump;
+        // A restart always steps the sender's clock back past the snap threshold: anything nearer is a reordered packet
+        // on the unordered, unretransmitted state channel (a session shorter than that catches up on its own). With
+        // seq on both old and new packets, a real reload also resets seq near 0: a high seq on a lower timestamp is an
+        // out-of-order / stall packet, never a clock restart.
+        const eligible = backJump && (seqReset || !hasSeq || buffer.lastSeq < 0);
         if (!eligible) {
           buffer.clockRestart = null;
           return;

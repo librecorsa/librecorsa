@@ -1,7 +1,7 @@
 /**
  * Headless verification that a guest who reloads their browser tab while keeping the same peerId
  * (`keepGuestPeerId` in sessionStorage) re-anchors immediately instead of suffering a 5-second blackout,
- * while isolated out-of-order UDP packets remain rejected.
+ * while out-of-order UDP packets (isolated, reordered early in a session, or a stall burst) remain rejected.
  *
  *   npx tsx scripts/verify/verify-multiplayer-guest-reload.ts
  */
@@ -19,6 +19,12 @@ type Internals = {
   peers: Map<
     string,
     {
+      snapshots: NetworkVehiclePacket[];
+      mapMs: number | null;
+      mapAtMs: number;
+      gapMins: { sec: number; gapMs: number }[];
+      seqWindow: { received: number; expected: number; startMs: number };
+      hasArrivalSample: boolean;
       lossPct: number;
       jitterMs: number;
       lastSenderTimestampMs: number;
@@ -30,7 +36,7 @@ type Internals = {
         firstArrivalMs: number;
         lastArrivalMs: number;
       } | null;
-      predict: { primed: boolean; graceUntilMs: number };
+      predict: { primed: boolean; graceUntilMs: number; newestTs: number };
     }
   >;
   serverInbox: Map<string, { pkt: NetworkVehiclePacket; atMs: number; merged: number }>;
@@ -241,33 +247,86 @@ for (const transport of ['ingestPacket', 'takeServerStates'] as const) {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Short-session reload (< CLOCK_OFFSET_SNAP_MS) recovers via seq reset
+// 4. Two reordered packets early in a session (seq <= CLOCK_RESTART_MAX_SEQ, ordinary timestamps) are no restart:
+//    the state channel is unordered with maxRetransmits 0, so this happens in a sender's first ~2 s at 60 Hz
 // ---------------------------------------------------------------------------
 {
-  console.log('== Short-session reload (< 250 ms) recovers via seq reset');
-  let clock = 1000;
+  console.log('== Two reordered early-session packets (no clock restart) do not re-anchor');
+  // (A session shorter than CLOCK_OFFSET_SNAP_MS that reloads is not re-anchored: its new clock passes the old within
+  // that time and the packets are taken again on their own)
+  let clock = 2000;
   const m = new MultiplayerSyncManager({ clock: () => clock });
   const inner = m as unknown as Internals;
-  m.setPeerRttMs(GUEST_ID, 40);
+  m.setPeerRttMs(GUEST_ID, 60);
 
-  for (let i = 0; i < 10; i++) {
-    clock = 1000 + i * 16;
-    m.ingestPacket(makePacket({ timestampMs: 10 + i * 16, seq: i, x: 10 + i }), false, clock);
+  // A 60 Hz sender 0.7 s into its session: its clock and seq start near 0, a 30 ms trip with a few ms of jitter
+  const sendTs = (s: number) => 20 + s * FRAME_MS;
+  const arrival = (s: number) => 2000 + sendTs(s) + 30 + ((s * 7) % 5);
+  const pktOf = (s: number) => makePacket({ timestampMs: sendTs(s), seq: s, x: 10 + (sendTs(s) / 1000) * 40 });
+  for (let s = 0; s <= 39; s++) {
+    clock = arrival(s);
+    m.ingestPacket(pktOf(s), false, clock);
     m.update(clock, LOCAL_PACKET);
   }
-  // lastSenderTimestampMs is 154 (< 250 ms), lastSeq is 9
-  clock += 50;
-  m.ingestPacket(makePacket({ timestampMs: 16, seq: 0, x: 500 }), false, clock);
-  m.update(clock, LOCAL_PACKET);
-  clock += 16;
-  m.ingestPacket(makePacket({ timestampMs: 32, seq: 1, x: 501 }), false, clock);
+  // seq 40 and 41 are held up in the network: seq 42 arrives first, then 40 and 41 follow 12 ms apart (strictly
+  // increasing, spaced past CLOCK_RESTART_MIN_STEP_MS, but only 17-33 ms behind on the sender's clock)
+  clock = arrival(42);
+  m.ingestPacket(pktOf(42), false, clock);
   m.update(clock, LOCAL_PACKET);
 
-  const buf = inner.peers.get(GUEST_ID);
+  const buf = inner.peers.get(GUEST_ID)!;
+  const bufferOf = () =>
+    JSON.stringify({
+      snapshots: buf.snapshots.map((p) => [p.timestampMs, p.seq]),
+      lastSenderTs: buf.lastSenderTimestampMs,
+      lastSeq: buf.lastSeq,
+      primed: buf.predict.primed,
+      newestTs: buf.predict.newestTs,
+    });
+  const statsOf = () =>
+    JSON.stringify({
+      seqWindow: buf.seqWindow,
+      lossPct: buf.lossPct,
+      jitterMs: buf.jitterMs,
+      hasArrivalSample: buf.hasArrivalSample,
+    });
+  const clockOf = () => JSON.stringify({ mapMs: buf.mapMs, mapAtMs: buf.mapAtMs, gapMins: buf.gapMins });
+  const before = { buffer: bufferOf(), stats: statsOf(), clock: clockOf() };
   check(
-    'short-session reload (< CLOCK_OFFSET_SNAP_MS) re-anchors via seq reset',
-    buf !== undefined && buf.lastSenderTimestampMs === 32 && buf.lastSeq === 1,
-    `lastSenderTs=${buf?.lastSenderTimestampMs}, lastSeq=${buf?.lastSeq}`
+    'reorder test is meaningful: buffer primed, jitter measured, clock mapped',
+    buf.predict.primed && buf.snapshots.length > 0 && buf.jitterMs > 0 && buf.mapMs !== null && buf.lastSeq === 42,
+    `primed=${buf.predict.primed}, snapshots=${buf.snapshots.length}, jitterMs=${buf.jitterMs.toFixed(2)}, mapMs=${buf.mapMs}`
+  );
+
+  clock += 12;
+  m.ingestPacket(pktOf(40), false, clock);
+  clock += 12;
+  m.ingestPacket(pktOf(41), false, clock);
+
+  check(
+    'two reordered early-session packets leave the snapshot buffer and prediction untouched',
+    bufferOf() === before.buffer && buf.clockRestart === null,
+    `lastSenderTs=${buf.lastSenderTimestampMs.toFixed(1)}, lastSeq=${buf.lastSeq}, snapshots=${buf.snapshots.length}, primed=${buf.predict.primed}, clockRestart=${JSON.stringify(buf.clockRestart)}`
+  );
+  check(
+    'two reordered early-session packets leave the loss and jitter stats untouched',
+    statsOf() === before.stats,
+    `before=${before.stats}, after=${statsOf()}`
+  );
+  check(
+    'two reordered early-session packets leave the clock offset untouched',
+    clockOf() === before.clock,
+    `mapMs before=${JSON.parse(before.clock).mapMs}, after=${buf.mapMs}`
+  );
+
+  // The stream carries on as normal with the next in-order packet
+  clock = arrival(43);
+  m.ingestPacket(pktOf(43), false, clock);
+  const st = m.update(clock, LOCAL_PACKET).find((s) => s.peerId === GUEST_ID);
+  check(
+    'next in-order packet is accepted and the car stays live and contact-ready',
+    buf.lastSeq === 43 && buf.lastSenderTimestampMs === sendTs(43) && st !== undefined && !st.stale && st.contactReady,
+    `lastSeq=${buf.lastSeq}, stale=${st?.stale}, contactReady=${st?.contactReady}`
   );
   m.dispose();
 }
