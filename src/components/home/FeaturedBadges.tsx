@@ -6,7 +6,7 @@ import { withBasePath } from "@/lib/base-path";
 
 /*
  * The sites that featured LibreCorsa, as the badges they hand out (their dark versions, in their own colours). Plain
- * links; the pictures are served from this site, so opening About asks nothing of either site.
+ * links; the pictures are served from this site, so opening About asks nothing of any of them.
  */
 
 // ui-allow: arbitrary-radius matches the third-party Product Hunt / Three.js Resources 250x54 badge spec
@@ -50,6 +50,23 @@ export const FeaturedBadges: React.FC<{ className?: string }> = ({ className }) 
         <img
           src={withBasePath("/press/featured/product-hunt-dark.svg")}
           alt="LibreCorsa - Free, open-source 500 Hz racing sim in a browser tab | Product Hunt"
+          width={250}
+          height={54}
+          loading="lazy"
+        />
+        <span className="sr-only">{tc("newTab")}</span>
+      </a>
+      <a
+        href="https://foundplay.io/games/librecorsa?utm_source=badge"
+        target="_blank"
+        rel="noopener noreferrer"
+        onPointerEnter={focusOnHover}
+        className={BADGE}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={withBasePath("/press/featured/foundplay-dark.png")}
+          alt="Featured on Foundplay"
           width={250}
           height={54}
           loading="lazy"
