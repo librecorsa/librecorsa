@@ -428,8 +428,6 @@ const ALBEDO_MRT = "lcAlbedo";
 const screenBlend = (dst: THREE.Node<"vec3">, src: THREE.Node<"vec3">): THREE.Node<"vec3"> =>
   dst.add(src).sub(min(dst.mul(src), vec3(1.0))) as unknown as THREE.Node<"vec3">;
 
-/** A procedural lens dirt (soft smudges and specks, denser at the edges), made once */
-let dirtTexture: THREE.CanvasTexture | null = null;
 /** three's lensDirt (examples/jsm/tsl/display/lensDirt.js) on a light computed in place instead of a texture of it */
 const lensDirtAt = (light: N, dirtTexture: Tex, intensity: number): N =>
   Fn(() => {
@@ -439,8 +437,8 @@ const lensDirtAt = (light: N, dirtTexture: Tex, intensity: number): N =>
     return vec4((dirtTexture as unknown as { sample(uv: unknown): N }).sample(dirtUV).rgb.mul(light.rgb).mul(intensity), 1);
   })() as unknown as N;
 
-function lensDirtTexture(): THREE.CanvasTexture {
-  if (dirtTexture) return dirtTexture;
+/** A procedural lens dirt (soft smudges and specks, denser at the edges), created per post-processing instance */
+function createLensDirtTexture(): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = 512;
   c.height = 288;
@@ -463,9 +461,9 @@ function lensDirtTexture(): THREE.CanvasTexture {
     ctx.fillStyle = g;
     ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
   }
-  dirtTexture = new THREE.CanvasTexture(c);
-  dirtTexture.colorSpace = THREE.NoColorSpace;
-  return dirtTexture;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.NoColorSpace;
+  return tex;
 }
 
 /**
@@ -626,6 +624,8 @@ export function createWebGPUPostFx(
   // Ultra's light in the air (atmosphere.ts): built with its rungs, each part switched on while it has something to
   // draw (a lit lamp or beam, a low sun in view, a storm's flash)
   const atmo = createAtmosphere({ sunDir, sunColor, fogDensity, fogHeightM, fogGroundY }, { reversedDepth: renderer.reversedDepthBuffer === true });
+  let dirtTexture: THREE.CanvasTexture | null = null;
+  const lensDirtTexture = (): THREE.CanvasTexture => (dirtTexture ??= createLensDirtTexture());
   let lamplit = false;
   let lowSun = false;
   let stormy = false;
@@ -2115,6 +2115,9 @@ export function createWebGPUPostFx(
       // The passes are their owners' to dispose (as the WebGL composer's scene passes are the session's)
       scenePasses.length = 0;
       for (const chain of chains()) disposeChain(chain);
+      atmo.dispose();
+      dirtTexture?.dispose();
+      dirtTexture = null;
       sides = [];
       views = null;
     },

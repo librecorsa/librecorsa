@@ -1880,7 +1880,7 @@ def parse_ac_ini(path):
 
 def get_kn5_list(cfg):
     base = cfg['base_dir']
-    if cfg.get('kn5_files'):
+    if cfg.get('kn5_files') is not None:
         out = []
         for f in cfg['kn5_files']:
             rel = ac_mod_entry.track_path(base, f)

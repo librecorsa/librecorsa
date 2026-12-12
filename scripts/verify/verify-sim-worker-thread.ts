@@ -20,6 +20,7 @@ import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
 import { createSimHost, loopbackTransport, type SimTransport } from '../../src/lib/sim/runtime/sim-host';
 import { commandTransfer, type SimEvent } from '../../src/lib/sim/runtime/sim-protocol';
 import { createSharedWords, wakeWorker } from '../../src/lib/sim/runtime/sim-shared';
+import { startSimWorker } from '../../src/lib/sim/runtime/worker-sim-host';
 import type { SimulatorCar } from '../../src/lib/sim/simulator-car';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import type { ControlInputs, VehicleModelId } from '../../src/types/f1';
@@ -264,6 +265,41 @@ async function main(): Promise<void> {
     p50(shared.answerMs) < p50(messages.answerMs) + 0.5,
     `answered in ${p50(shared.answerMs).toFixed(2)} ms sharing memory, ${p50(messages.answerMs).toFixed(2)} ms over messages (p50)`
   );
+
+  // startSimWorker().dispose() rejects pending ping() promises instead of leaving them unsettled
+  {
+    const g = globalThis as { Worker?: unknown };
+    const prevWorker = g.Worker;
+    let terminated = 0;
+    g.Worker = class {
+      onmessage: ((ev: MessageEvent) => void) | null = null;
+      onerror: ((ev: ErrorEvent) => void) | null = null;
+      postMessage() {}
+      terminate() {
+        terminated++;
+      }
+    };
+    try {
+      const transport = startSimWorker({ startTimeoutMs: 60_000 });
+      const p1 = transport.ping();
+      const p2 = transport.ping();
+      transport.dispose();
+      const [r1, r2, r3] = await Promise.allSettled([p1, p2, transport.ping()]);
+      const rejectedClosed = (r: PromiseSettledResult<number>) => r.status === 'rejected' && r.reason === 'The simulation worker was closed';
+      check(
+        'startSimWorker().dispose() rejects pending and post-dispose ping() promises',
+        rejectedClosed(r1) && rejectedClosed(r2) && rejectedClosed(r3),
+        `r1=${r1.status} r2=${r2.status} r3=${r3.status}`
+      );
+      // Let DISPOSE_STOP_WAIT_MS finish so the fake worker terminates cleanly before exit
+      await sleep(300);
+      check('startSimWorker().dispose() terminates unresponsive worker after stop wait', terminated === 1, `terminated=${terminated}`);
+    } finally {
+      if (prevWorker === undefined) delete g.Worker;
+      else g.Worker = prevWorker;
+    }
+  }
+
   if (failures.length > 0) {
     console.error(`\n${failures.length} worker-thread check(s) failed:\n  ${failures.join('\n  ')}`);
     process.exit(1);

@@ -3,9 +3,11 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -205,5 +207,272 @@ func TestModsServeOnlyPackageFileTypes(t *testing.T) {
 	}
 	if w := get(s, "/mods/acme.ring/notes.md"); w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/markdown") {
 		t.Errorf("notes.md: %d %q", w.Code, w.Header().Get("Content-Type"))
+	}
+}
+
+func readModsIndex(t *testing.T, m *modsFolder) index {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodGet, "/mods/_index.json", nil)
+	w := httptest.NewRecorder()
+	m.serveIndex(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("_index.json: %d", w.Code)
+	}
+	var idx index
+	if err := json.Unmarshal(w.Body.Bytes(), &idx); err != nil {
+		t.Fatal(err)
+	}
+	return idx
+}
+
+func TestModsPersistentHashCacheRepeatLaunch(t *testing.T) {
+	base := t.TempDir()
+	modsDir := filepath.Join(base, "mods")
+	cfgDir := filepath.Join(base, "config")
+	cachePath := modHashesCachePath(cfgDir)
+	writeFiles(t, modsDir, map[string]string{
+		"acme.ring/mod.json":       `{"a":1}`,
+		"acme.ring/ring/track.glb": "glb-bytes",
+	})
+
+	// First launch: computes hash and persists cache in launcher config folder, never in mods folder
+	m1, err := openModsFolder(modsDir, cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m1.startWarm()
+	idx1 := readModsIndex(t, m1)
+	if len(idx1.Packages) != 1 || idx1.Packages[0].Hash != vectorPackage {
+		t.Fatalf("first launch index = %+v, want %s", idx1, vectorPackage)
+	}
+	if err := m1.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(cachePath); err != nil {
+		t.Fatalf("expected disk hash cache at %s: %v", cachePath, err)
+	}
+	if entries, err := os.ReadDir(modsDir); err != nil || len(entries) != 1 || entries[0].Name() != "acme.ring" {
+		t.Fatalf("mods folder was modified: %v %v", entries, err)
+	}
+
+	// Second launch: unchanged packages answer /mods/_index.json without invoking hashFile
+	m2, err := openModsFolder(modsDir, cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m2.Close()
+	var hashCalls atomic.Int32
+	m2.hashFileFn = func(pkg *os.Root, name string) (string, error) {
+		hashCalls.Add(1)
+		return hashFile(pkg, name)
+	}
+	m2.startWarm()
+	idx2 := readModsIndex(t, m2)
+	if len(idx2.Packages) != 1 || idx2.Packages[0].Hash != vectorPackage {
+		t.Fatalf("second launch index = %+v, want %s", idx2, vectorPackage)
+	}
+	if err := m2.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if n := hashCalls.Load(); n != 0 {
+		t.Errorf("hashFile called %d times on unchanged repeat launch, want 0", n)
+	}
+}
+
+func TestModsPersistentHashCacheInvalidationAndPruning(t *testing.T) {
+	base := t.TempDir()
+	modsDir := filepath.Join(base, "mods")
+	cachePath := filepath.Join(base, "config", modHashesCacheFile)
+	writeFiles(t, modsDir, map[string]string{
+		"acme.ring/mod.json":       `{"a":1}`,
+		"acme.ring/ring/track.glb": "glb-bytes",
+		"acme.old/mod.json":        `{"a":2}`,
+	})
+
+	m1, err := openModsFolder(modsDir, cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx1 := readModsIndex(t, m1)
+	if len(idx1.Packages) != 2 {
+		t.Fatalf("initial packages = %+v", idx1)
+	}
+	m1.Close()
+
+	// Remove acme.old and add a file to acme.ring
+	if err := os.RemoveAll(filepath.Join(modsDir, "acme.old")); err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, filepath.Join(modsDir, "acme.ring"), map[string]string{"extra.txt": "added"})
+
+	m2, err := openModsFolder(modsDir, cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx2 := readModsIndex(t, m2)
+	if len(idx2.Packages) != 1 || idx2.Packages[0].ID != "acme.ring" {
+		t.Fatalf("after edit/removal index = %+v", idx2)
+	}
+	if idx2.Packages[0].Hash == "" || idx2.Packages[0].Hash == vectorPackage {
+		t.Errorf("expected fresh hash after adding file, got %q", idx2.Packages[0].Hash)
+	}
+	m2.Close()
+
+	// Verify removed package was pruned from the persisted cache file
+	b, err := os.ReadFile(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dc diskHashCache
+	if err := json.Unmarshal(b, &dc); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := dc.Packages["acme.old"]; exists {
+		t.Errorf("removed package acme.old still present in disk cache: %+v", dc.Packages)
+	}
+	if dc.Packages["acme.ring"].Hash != idx2.Packages[0].Hash {
+		t.Errorf("persisted hash = %q, want %q", dc.Packages["acme.ring"].Hash, idx2.Packages[0].Hash)
+	}
+}
+
+func TestModsCorruptAndDeletedDiskCacheRecovery(t *testing.T) {
+	base := t.TempDir()
+	modsDir := filepath.Join(base, "mods")
+	cachePath := filepath.Join(base, "config", modHashesCacheFile)
+	writeFiles(t, modsDir, map[string]string{
+		"acme.ring/mod.json":       `{"a":1}`,
+		"acme.ring/ring/track.glb": "glb-bytes",
+	})
+
+	cases := []struct {
+		name    string
+		prepare func()
+	}{
+		{"corrupt json", func() {
+			os.MkdirAll(filepath.Dir(cachePath), 0o755)
+			os.WriteFile(cachePath, []byte("{corrupt"), 0o644)
+		}},
+		{"unsupported format", func() {
+			os.MkdirAll(filepath.Dir(cachePath), 0o755)
+			os.WriteFile(cachePath, []byte(`{"format":99,"packages":{"acme.ring":{"stamp":"bad","hash":"bad"}}}`), 0o644)
+		}},
+		{"deleted cache", func() {
+			os.Remove(cachePath)
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.prepare()
+			m, err := openModsFolder(modsDir, cachePath)
+			if err != nil {
+				t.Fatalf("openModsFolder failed: %v", err)
+			}
+			idx := readModsIndex(t, m)
+			if len(idx.Packages) != 1 || idx.Packages[0].Hash != vectorPackage {
+				t.Errorf("index = %+v, want %s", idx, vectorPackage)
+			}
+			m.Close()
+		})
+	}
+}
+
+func TestModsServeIndexWaitBudgetAndBackgroundCompletion(t *testing.T) {
+	base := t.TempDir()
+	modsDir := filepath.Join(base, "mods")
+	cachePath := filepath.Join(base, "config", modHashesCacheFile)
+	writeFiles(t, modsDir, map[string]string{
+		"acme.ring/mod.json":       `{"a":1}`,
+		"acme.ring/ring/track.glb": "glb-bytes",
+	})
+
+	m, err := openModsFolder(modsDir, cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+
+	release := make(chan struct{})
+	m.indexWaitBudget = 50 * time.Millisecond
+	m.hashFileFn = func(pkg *os.Root, name string) (string, error) {
+		select {
+		case <-release:
+		case <-m.ctx.Done():
+			return "", m.ctx.Err()
+		}
+		return hashFile(pkg, name)
+	}
+	m.startWarm()
+
+	started := time.Now()
+	idx1 := readModsIndex(t, m)
+	elapsed := time.Since(started)
+	if elapsed >= 1500*time.Millisecond {
+		t.Errorf("serveIndex took %v, want < 1500ms", elapsed)
+	}
+	if len(idx1.Packages) != 1 || idx1.Packages[0].ID != "acme.ring" || idx1.Packages[0].Hash != "" {
+		t.Fatalf("while warming, index = %+v, want acme.ring without hash", idx1)
+	}
+
+	// Allow background hashing to finish, then verify next /mods/_index.json includes the hash
+	close(release)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		idx2 := readModsIndex(t, m)
+		if len(idx2.Packages) == 1 && idx2.Packages[0].Hash == vectorPackage {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for background hash; last index = %+v", idx2)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestModsBackgroundHashWorkerCap(t *testing.T) {
+	base := t.TempDir()
+	modsDir := filepath.Join(base, "mods")
+	cachePath := filepath.Join(base, "config", modHashesCacheFile)
+	files := map[string]string{}
+	for _, id := range []string{"acme.p1", "acme.p2", "acme.p3", "acme.p4", "acme.p5", "acme.p6"} {
+		files[id+"/mod.json"] = `{"a":1}`
+		files[id+"/data.bin"] = id
+	}
+	writeFiles(t, modsDir, files)
+
+	m, err := openModsFolder(modsDir, cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+
+	const workerCap = 2
+	m.maxWorkers = workerCap
+	m.indexWaitBudget = 2 * time.Second
+	var active, maxObserved atomic.Int32
+	m.hashFileFn = func(pkg *os.Root, name string) (string, error) {
+		cur := active.Add(1)
+		for {
+			prev := maxObserved.Load()
+			if cur <= prev || maxObserved.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		time.Sleep(15 * time.Millisecond)
+		active.Add(-1)
+		return hashFile(pkg, name)
+	}
+	m.startWarm()
+
+	idx := readModsIndex(t, m)
+	if len(idx.Packages) != 6 {
+		t.Fatalf("packages = %d, want 6", len(idx.Packages))
+	}
+	for _, p := range idx.Packages {
+		if !isHexSHA256(p.Hash) {
+			t.Errorf("package %s hash = %q, want valid SHA-256", p.ID, p.Hash)
+		}
+	}
+	if obs := maxObserved.Load(); obs > workerCap {
+		t.Errorf("max concurrent hashFile calls = %d, want <= %d", obs, workerCap)
 	}
 }
