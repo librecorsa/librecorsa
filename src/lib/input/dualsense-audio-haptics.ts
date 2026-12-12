@@ -193,6 +193,7 @@ export class DualSenseAudioHaptics {
   private node: AudioWorkletNode | null = null;
   private last: HapticParams = { ...SILENT_HAPTICS };
   private starting: Promise<boolean> | null = null;
+  private startGen = 0;
 
   readonly subscribe = (fn: () => void): (() => void) => {
     this.listeners.add(fn);
@@ -247,13 +248,15 @@ export class DualSenseAudioHaptics {
   start(ask: boolean): Promise<boolean> {
     if (this.running()) return Promise.resolve(true);
     if (this.starting) return this.starting;
-    this.starting = this.doStart(ask).finally(() => {
-      this.starting = null;
+    const p = this.doStart(ask).finally(() => {
+      if (this.starting === p) this.starting = null;
     });
-    return this.starting;
+    this.starting = p;
+    return p;
   }
 
   private async doStart(ask: boolean): Promise<boolean> {
+    const gen = ++this.startGen;
     if (!this.supported()) {
       this.setStatus("unsupported", "HD haptics need Chrome or Edge 110 or later");
       return false;
@@ -263,9 +266,11 @@ export class DualSenseAudioHaptics {
     try {
       deviceId = await this.findDevice(ask);
     } catch (e) {
+      if (gen !== this.startGen) return false;
       this.setStatus("error", e instanceof Error ? e.message : String(e));
       return false;
     }
+    if (gen !== this.startGen) return false;
     if (!deviceId) {
       this.setStatus(
         ask ? "error" : "off",
@@ -274,9 +279,14 @@ export class DualSenseAudioHaptics {
       return false;
     }
     let ctx: SinkAudioContext | null = null;
+    let node: AudioWorkletNode | null = null;
     try {
       ctx = new AudioContext({ latencyHint: "interactive", sampleRate: 48000 }) as SinkAudioContext;
       await ctx.setSinkId?.(deviceId);
+      if (gen !== this.startGen) {
+        void ctx.close().catch(() => {});
+        return false;
+      }
       const dest = ctx.destination;
       if (dest.maxChannelCount < 4) {
         void ctx.close();
@@ -292,7 +302,11 @@ export class DualSenseAudioHaptics {
       } finally {
         URL.revokeObjectURL(url);
       }
-      const node = new AudioWorkletNode(ctx, "dualsense-haptics", {
+      if (gen !== this.startGen) {
+        void ctx.close().catch(() => {});
+        return false;
+      }
+      node = new AudioWorkletNode(ctx, "dualsense-haptics", {
         numberOfInputs: 0,
         numberOfOutputs: 1,
         outputChannelCount: [4],
@@ -302,13 +316,20 @@ export class DualSenseAudioHaptics {
       });
       node.connect(dest);
       if (ctx.state === "suspended") await ctx.resume().catch(() => {});
+      if (gen !== this.startGen) {
+        node.disconnect();
+        void ctx.close().catch(() => {});
+        return false;
+      }
       this.ctx = ctx;
       this.node = node;
       this.last = { ...SILENT_HAPTICS };
       this.setStatus("on");
       return true;
     } catch (e) {
+      node?.disconnect();
       if (ctx) void ctx.close().catch(() => {});
+      if (gen !== this.startGen) return false;
       this.setStatus("error", e instanceof Error ? e.message : String(e));
       return false;
     }
@@ -342,6 +363,8 @@ export class DualSenseAudioHaptics {
   }
 
   async stop(): Promise<void> {
+    this.startGen++;
+    this.starting = null;
     const ctx = this.ctx;
     this.node?.disconnect();
     this.node = null;
