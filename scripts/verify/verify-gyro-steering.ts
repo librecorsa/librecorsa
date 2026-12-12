@@ -30,7 +30,9 @@ import {
 } from '../../src/lib/input/gyro-steer';
 import { DeviceInputReader, DEFAULT_WHEEL_SETTINGS, type PadLike } from '../../src/lib/input/device-input';
 import {
+  DS4_BT_CALIBRATION_REPORT_ID,
   DS4_SENSOR_TICKS_PER_S,
+  DS4_USB_CALIBRATION_REPORT_ID,
   isDualShock4PadId,
   parseDs4Calibration,
   parseDs4Controls,
@@ -716,7 +718,8 @@ async function driverChecks() {
     console.log('  ok  DualSense driver: stalled sendReport times out, recovers, and ignores stale settlements');
   }
   {
-    // DualSense sendBtHaptics() enforces MIN_WRITE_GAP_MS, updates lastWriteMs, and reports repeated/timeout failures
+    // DualSense sendBtHaptics() drops a block only while a write is in flight, leaves the 0x31 keepalive alone, and
+    // reports repeated/timeout failures
     const device = fakeDevice(0x0ce6, 0x31, 77, { 0x05: hex(CALIBRATION_0x05) });
     device.collections = [
       {
@@ -741,8 +744,17 @@ async function driverChecks() {
     await sleep(15);
     const samples = new Uint8Array(64);
     assert.equal(driver.sendBtHaptics(0, samples), true, 'first BT haptics block sent');
+    assert.equal(driver.sendBtHaptics(1, samples), false, 'block dropped while the previous write is still in flight');
     await sleep(0);
-    assert.equal(driver.sendBtHaptics(1, samples), false, 'immediate second block rejected by MIN_WRITE_GAP_MS');
+    assert.equal(driver.sendBtHaptics(1, samples), true, 'next block sent as soon as the previous write settled');
+    await sleep(0);
+    // A 0x31 write (the driver's per-frame setOutput) does not hold off the next haptics block
+    const before0x31 = sentIds.length;
+    driver.setOutput({ playerLeds: 1 });
+    assert.equal(sentIds.length, before0x31 + 1, '0x31 output report sent');
+    assert.equal(sentIds[sentIds.length - 1], 0x31);
+    await sleep(0);
+    assert.equal(driver.sendBtHaptics(2, samples), true, 'haptics block right after a settled 0x31 write is sent');
     // Repeated failures surface a status message on the 3rd consecutive failure
     mode = 'fail';
     for (let i = 0; i < 3; i++) {
@@ -765,9 +777,20 @@ async function driverChecks() {
     mode = 'ok';
     await sleep(15);
     assert.equal(driver.sendBtHaptics(12, samples), true, 'write lock recovered after BT haptics timeout');
+    // Streaming haptics (one block every ~10 ms) must not starve the 1 s 0x31 keepalive
+    const streamStart = sentIds.length;
+    const streamT0 = performance.now();
+    let seq = 13;
+    while (performance.now() - streamT0 < 1300) {
+      await sleep(10);
+      driver.sendBtHaptics(seq++ & 0x0f, samples);
+    }
+    const streamed = sentIds.slice(streamStart);
+    assert.ok(streamed.filter((id) => id === 0x32).length > 20, 'haptics blocks streamed');
+    assert.ok(streamed.includes(0x31), '0x31 keepalive still fires while haptics stream');
     unplug();
     passed++;
-    console.log('  ok  DualSense driver: sendBtHaptics enforces MIN_WRITE_GAP_MS and reports repeated/timeout failures');
+    console.log('  ok  DualSense driver: sendBtHaptics drops only on an in-flight write, keeps the keepalive, reports repeated/timeout failures');
   }
   {
     // DualSense drop() cleans up writing, dirty, test, watchdog, and testTimer
@@ -895,7 +918,8 @@ async function driverChecks() {
     console.log('  ok  DualShock 4 driver: Bluetooth calibration, lean, stand-in pad, short-0x01 retry, unplugged');
   }
   {
-    // DualShock 4 Bluetooth 0x05 retries on timeout, errors and closes if all 3 time out, and keeps clone fallback
+    // DualShock 4 Bluetooth 0x05 retries on timeout, still connects with default calibration if all 3 time out, and
+    // keeps clone fallback
     const btCal = ds4CalibrationReport(true);
     // Case A: first 0x05 times out, second succeeds
     const retryDev = fakeDevice(0x09cc, 0x11, 77, {});
@@ -914,7 +938,7 @@ async function driverChecks() {
     assert.deepEqual(retryDev.featureReads, [0x05, 0x05]);
     retryApi.unplug();
 
-    // Case B: all 3 0x05 reads time out -> closes handle and sets state to error
+    // Case B: all 3 0x05 reads time out -> still connects, with the nominal calibration, handle kept open
     const timeoutDev = fakeDevice(0x09cc, 0x11, 77, {});
     let timeoutClosed = 0;
     timeoutDev.close = async () => {
@@ -928,10 +952,16 @@ async function driverChecks() {
     const timeoutApi = fakeApi(timeoutDev);
     const timeoutDriver = new DualShock4Hid(() => timeoutApi.api);
     await timeoutDriver.connect();
-    assert.equal(timeoutDriver.connected(), false, 'DS4 does not report connected after 3 0x05 timeouts');
-    assert.equal(timeoutDriver.getStatus().state, 'error');
-    assert.equal(timeoutClosed, 1, 'timed-out DS4 handle closed');
-    assert.deepEqual(timeoutDev.featureReads, [0x05, 0x05, 0x05]);
+    assert.equal(timeoutDriver.connected(), true, 'DS4 still connects after 3 0x05 timeouts');
+    assert.equal(timeoutDriver.getStatus().state, 'connected');
+    assert.equal(timeoutDriver.getStatus().transport, 'bluetooth');
+    assert.equal(timeoutClosed, 0, 'DS4 handle left open');
+    assert.deepEqual(
+      timeoutDev.featureReads,
+      [DS4_BT_CALIBRATION_REPORT_ID, DS4_BT_CALIBRATION_REPORT_ID, DS4_BT_CALIBRATION_REPORT_ID, DS4_USB_CALIBRATION_REPORT_ID],
+      'three 0x05 tries, then the USB calibration report, then the nominal scales'
+    );
+    timeoutApi.unplug();
 
     // Case C: clone pad answers 0x05 with non-calibration bytes -> preserves nominal calibration fallback
     const cloneDev = fakeDevice(0x09cc, 0x11, 77, { 0x05: new Uint8Array(41) });
@@ -988,7 +1018,7 @@ async function driverChecks() {
     assert.equal(d2Closed, 1, 'prior DS4 handle closed on reopen');
     off.forEach((fn) => fn({ device: d3 }));
     passed++;
-    console.log('  ok  DualShock 4 driver: Bluetooth 0x05 retries, timeout error/close, clone fallback, and open/disconnect races');
+    console.log('  ok  DualShock 4 driver: Bluetooth 0x05 retries, default calibration after timeouts, clone fallback, and open/disconnect races');
   }
 }
 

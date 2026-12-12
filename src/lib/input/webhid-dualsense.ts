@@ -207,12 +207,9 @@ export class DualSenseHid {
   sendBtHaptics(seq: number, samples: Uint8Array): boolean {
     const device = this.device;
     if (!device || this.transport !== "bluetooth" || this.btHapticsLength === null || this.writing) return false;
-    const t = nowMs();
-    if (t - this.lastWriteMs < MIN_WRITE_GAP_MS) return false;
     const { reportId, data } = buildBtHapticsReport(seq, samples, this.btHapticsLength);
     const gen = ++this.writeGen;
     this.writing = true;
-    this.lastWriteMs = t;
     withTimeout(device.sendReport(reportId, data), WRITE_TIMEOUT_MS)
       .then(
         () => {

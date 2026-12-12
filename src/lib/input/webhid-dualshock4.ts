@@ -54,15 +54,9 @@ function browserHid(): HidApiLike | null {
 const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-class TimeoutError extends Error {
-  constructor() {
-    super("timed out");
-  }
-}
-
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new TimeoutError()), ms);
+    const t = setTimeout(() => reject(new Error("timed out")), ms);
     p.then(
       (v) => {
         clearTimeout(t);
@@ -230,8 +224,6 @@ export class DualShock4Hid {
     // tried too, in case the descriptor misled
     let calibration: ImuCalibration | null = null;
     if (bluetooth) {
-      let bt0x05Answered = false;
-      let bt0x05Timeouts = 0;
       for (let attempt = 0; attempt < BT_CALIBRATION_ATTEMPTS; attempt++) {
         try {
           const view = await withTimeout(device.receiveFeatureReport(DS4_BT_CALIBRATION_REPORT_ID), FEATURE_READ_TIMEOUT_MS);
@@ -239,24 +231,17 @@ export class DualShock4Hid {
             await closeIfOpened();
             return;
           }
-          bt0x05Answered = true;
           calibration = parseDs4Calibration(DS4_BT_CALIBRATION_REPORT_ID, view);
           break;
-        } catch (e) {
+        } catch {
           if (aborted()) {
             await closeIfOpened();
             return;
           }
-          if (e instanceof TimeoutError) bt0x05Timeouts++;
           calibration = null;
         }
       }
-      if (!bt0x05Answered && bt0x05Timeouts === BT_CALIBRATION_ATTEMPTS) {
-        await closeIfOpened();
-        if (aborted()) return;
-        this.setStatus({ state: "error", transport: null, message: "DualShock 4 Bluetooth initialization timed out (feature report 0x05)" });
-        return;
-      }
+      // A pad that never answers 0x05 still connects, with the USB report's calibration or the nominal scales
       if (!calibration) {
         try {
           calibration = parseDs4Calibration(
