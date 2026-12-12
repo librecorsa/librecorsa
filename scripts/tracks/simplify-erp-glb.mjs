@@ -1,9 +1,8 @@
 /**
  * Simplifies the GLB scripts/tracks/extract_erp_track.py writes from an F1 25 track mod, in place: identical vertices
  * welded, then each heavy mesh simplified by meshoptimizer (QEM, with an error in metres), more or less by what it is
- * (its name). All physics surfaces (Road, Kerb, PitLane, Runoff, Gravel, Grass, Wall — matching SURFACE_RE in
- * build_blender_track.py), the track's own lines (Track_*) and the painted lines on the road (the extractor's
- * LINE_KEYS) are left exact, and so is any mesh under 1200 triangles.
+ * (its name). The road, the kerbs, the pit lane, the track's own lines and the painted lines on the road (the
+ * extractor's LINE_KEYS) are left exact, and so is any mesh under 1200 triangles.
  *
  *   node scripts/tracks/simplify-erp-glb.mjs <track.glb>
  *
@@ -26,9 +25,6 @@ const doc = await io.read(glbPath);
 // Weld identical vertices (position + normal + UV + color match in gltf-transform weld, preserving seams).
 await doc.transform(weld());
 
-// Match SURFACE_RE in scripts/tracks/build_blender_track.py so every physics surface mesh stays exact.
-const SURFACE_RE = /^(road|kerb|runoff|gravel|grass|wall|pitlane)(?=$|[._\- 0-9])/i;
-
 let beforeTris = 0;
 let afterTris = 0;
 for (const mesh of doc.getRoot().listMeshes()) {
@@ -41,9 +37,9 @@ for (const mesh of doc.getRoot().listMeshes()) {
   }
   beforeTris += mTris;
 
-  // All physics surfaces (SURFACE_RE), Track_* splines, and painted road lines (LINE_KEYS) must stay exact
-  const isExact = SURFACE_RE.test(name) || name.startsWith("Track_") ||
-    /v12s_line_white|_line_1(_|$)/i.test(name);
+  // The road's painted lines (LINE_KEYS) lie a few mm over the asphalt: any simplification lifts or drops them
+  const isExact = name.startsWith("Road") || name.startsWith("Kerb") || name.startsWith("PitLane") || name.startsWith("Track_") ||
+    /v12s_line_white|_line_1(_|$)/.test(name);
   if (isExact || mTris < 1200) {
     afterTris += mTris;
     continue;
@@ -76,6 +72,15 @@ for (const mesh of doc.getRoot().listMeshes()) {
       ratio = 0.34;
       errorM = 0.30;
     }
+  } else if (name.startsWith("Grass") || name.startsWith("Gravel")) {
+    ratio = 0.25;
+    // Ground beside the road: its edges meet the kerbs and run-off, which a coarse error turned into jagged teeth
+    errorM = 0.05;
+    flags = ["ErrorAbsolute", "LockBorder"];
+  } else if (name.startsWith("Runoff") || name.startsWith("Wall")) {
+    ratio = 0.28;
+    errorM = 0.05;
+    flags = ["ErrorAbsolute", "LockBorder"];
   }
 
   for (const prim of mesh.listPrimitives()) {

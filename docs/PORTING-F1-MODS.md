@@ -47,7 +47,7 @@ uv run --python 3.14 --no-project --with-requirements scripts/tracks/requirement
 | `--scenery-max-dist` | `200` | Excludes small scenery props farther than this distance (m) from the track |
 | `--tiny-scenery-min-tris` | `120` | Merges small, flat-coloured props under this triangle count into vertex colours |
 | `--skip-fence02` | On | Drops one unusually dense Qiddiya fence mesh |
-| `--simplify` | On | Simplifies scenery with UV and normal preservation while keeping all physics surfaces (road, kerbs, pit lane, run-off, gravel, grass, walls), `Track_*` splines, and painted lines untouched |
+| `--simplify` | On | Simplifies scenery with UV and normal preservation while keeping road, kerbs, pit lane, and painted lines untouched |
 
 The extractor outputs an uncompressed `.glb` and matching settings `.json`. If the circuit ID already exists in `public/tracks/index.json`, the script copies its `credit` block; update `index.json` first if needed.
 

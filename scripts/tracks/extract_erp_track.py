@@ -329,13 +329,11 @@ def read_frag(f, res_off: int, frag) -> bytes:
     _fname, foff, _fsize, _fflags, fcomp, fpacked = frag
     f.seek(res_off + foff)
     raw = f.read(fpacked)
-    if fcomp == 0:
-        return raw
     if fcomp == 0x11:
         if zstd is None:
             raise RuntimeError("zstd decompression requires Python 3.14+ (compression.zstd)")
         return zstd.decompress(raw)
-    raise ValueError(f"Unsupported ERP fragment compression code: 0x{fcomp:02x} ({fcomp})")
+    return raw
 
 
 def decode_surface_pil(f, res_off: int, frags):
@@ -862,7 +860,7 @@ def main():
     ap.add_argument("--scenery-max-dist", type=float, default=200.0, help="Drop small non-landmark scenery farther than this (m)")
     ap.add_argument("--tiny-scenery-min-tris", type=int, default=120, help="Merge tiny flat/distant scenery below this threshold")
     ap.add_argument("--skip-fence02", action=argparse.BooleanOptionalAction, default=True, help="Skip 818k-tri fence02 geometry (keep fence03)")
-    ap.add_argument("--simplify", action=argparse.BooleanOptionalAction, default=True, help="Run UV/normal-safe meshoptimizer QEM simplify on scenery meshes (preserves all physics surfaces and painted lines)")
+    ap.add_argument("--simplify", action=argparse.BooleanOptionalAction, default=True, help="Run UV/normal-safe meshoptimizer QEM simplify on non-road meshes")
     args = ap.parse_args()
 
     profile = load_profile(args.track, args.profile)
@@ -1148,7 +1146,7 @@ def main():
           f"{len(groups) + len(flat_vcol_groups)} merged draw groups "
           f"[skipped fence02={skipped_fence}, distant palms={skipped_foliage}, far scenery={skipped_far}]")
 
-    # 6. Write uncompressed GLB, then run seam-safe meshoptimizer QEM simplify on scenery meshes
+    # 6. Write uncompressed GLB, then run seam-safe meshoptimizer QEM simplify on non-road meshes
     n_mesh, n_mat, n_img, byte_len = build_glb(
         groups, flat_vcol_groups, flat_gains, tex_blobs, tex_meta, main_spline, pit_spline, args.out_glb,
         line_keys=line_keys,

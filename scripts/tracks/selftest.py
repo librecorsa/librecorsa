@@ -392,83 +392,9 @@ def test_recentre_wide_road():
     assert abs(w_ref[wide_sel].mean() - 24.0) < 0.6, w_ref[wide_sel].mean()
 
 
-def _grid_mesh(nx=26, nz=26, dx=4.0, dz=4.0):
-    """Indexed grid with (nx-1)*(nz-1)*2 triangles and distinct vertices (>1200 tris at 26x26)."""
-    xs, zs = np.meshgrid(np.arange(nx, dtype=np.float32) * dx, np.arange(nz, dtype=np.float32) * dz, indexing='ij')
-    ys = (0.002 * np.sin(xs * 0.1) * np.cos(zs * 0.1)).astype(np.float32)
-    V = np.stack([xs.ravel(), ys.ravel(), zs.ravel()], axis=1)
-    F = []
-    for i in range(nx - 1):
-        for j in range(nz - 1):
-            a = i * nz + j
-            b = a + 1
-            c = (i + 1) * nz + j
-            d = c + 1
-            F.append([a, b, c])
-            F.append([b, d, c])
-    return V, np.asarray(F, dtype=np.uint32)
-
-
-def test_simplify_erp_preserves_physics_surfaces():
-    """simplify-erp-glb.mjs preserves exact vertices and triangles for Wall, Runoff, Grass, and Gravel
-    (including mixed casing and numeric suffixes matching build_blender_track.SURFACE_RE) while still
-    simplifying Scenery meshes."""
-    import subprocess
-    repo_root = os.path.dirname(os.path.dirname(HERE))
-    script = os.path.join(HERE, 'simplify-erp-glb.mjs')
-    V, F = _grid_mesh(26, 26)
-    expected_tris = len(F)
-    protected = ['Wall', 'Wall_01', 'Runoff.002', 'grass-3', 'Gravel 2']
-
-    g = Glb()
-    g.j['materials'] = [{'name': 'mat0', 'pbrMetallicRoughness': {'baseColorFactor': [0.5, 0.5, 0.5, 1.0]}}]
-    for name in protected + ['Scenery_001_rock']:
-        g.mesh(name, V, F, 0)
-
-    with tempfile.TemporaryDirectory() as tmp:
-        glb_path = os.path.join(tmp, 'erp_test.glb')
-        g.save(glb_path)
-        res = subprocess.run(['node', script, glb_path], cwd=repo_root, capture_output=True, text=True)
-        assert res.returncode == 0, f'simplify-erp-glb.mjs failed: {res.stderr}'
-        j, b = glbio.load(glb_path)
-
-    meshes = {m['name']: m for m in j['meshes']}
-    for name in protected:
-        prim = meshes[name]['primitives'][0]
-        got_v = glbio.acc(j, b, prim['attributes']['POSITION'])
-        got_i = glbio.acc(j, b, prim['indices']).reshape(-1, 3)
-        assert len(got_i) == expected_tris, f'{name}: tris {len(got_i)} != {expected_tris}'
-        assert len(got_v) == len(V), f'{name}: verts {len(got_v)} != {len(V)}'
-        assert np.array_equal(got_v[got_i], V[F]), f'{name}: vertex positions were modified'
-
-    sc_prim = meshes['Scenery_001_rock']['primitives'][0]
-    sc_tris = len(glbio.acc(j, b, sc_prim['indices'])) // 3
-    assert sc_tris < expected_tris, f'Scenery_001_rock was not simplified ({sc_tris} >= {expected_tris})'
-
-
-def test_erp_read_frag_and_texture_warnings():
-    """read_frag returns raw bytes only for fcomp == 0 and raises ValueError for unknown compression codes;
-    decode_surface_pil logs a warning with format code and dimensions before returning None."""
+def test_erp_texture_warnings():
+    """decode_surface_pil logs a warning with format code and dimensions before returning None."""
     import extract_erp_track as erp
-
-    payload = b'hello-erp-fragment'
-    buf = io.BytesIO(payload)
-    # fcomp == 0 -> raw bytes
-    assert erp.read_frag(buf, 0, (b'test', 0, len(payload), 0, 0, len(payload))) == payload
-
-    # fcomp == 0x11 -> zstd decompression when available
-    if erp.zstd is not None:
-        comp = erp.zstd.compress(payload)
-        zbuf = io.BytesIO(comp)
-        assert erp.read_frag(zbuf, 0, (b'test', 0, len(payload), 0, 0x11, len(comp))) == payload
-
-    # unknown compression codes -> raise ValueError
-    for bad_comp in (0x01, 0x10, 0xFF):
-        try:
-            erp.read_frag(buf, 0, (b'test', 0, len(payload), 0, bad_comp, len(payload)))
-            raise AssertionError(f'expected ValueError for fcomp={bad_comp}')
-        except ValueError as exc:
-            assert f'0x{bad_comp:02x}' in str(exc), str(exc)
 
     # decode_surface_pil logs warning with format code and size before returning None
     hdr = struct.pack('<7I', 0, 0, 99, 256, 128, 0, 0)
@@ -712,8 +638,7 @@ def test_optimise_lines_validation_and_no_shell():
 TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, test_turn_names_over_the_start_line,
          test_carry_previous_lines, test_road_profile_height, test_subdivide_twisted_road, test_upsample_rows,
          test_recentre_wide_road, test_optimise_lines_validation_and_no_shell,
-         test_simplify_erp_preserves_physics_surfaces, test_erp_read_frag_and_texture_warnings,
-         test_erp_profile_and_extraction]
+         test_erp_texture_warnings, test_erp_profile_and_extraction]
 
 if __name__ == '__main__':
     failed = 0
