@@ -429,6 +429,7 @@ function StatsBody({
               {boards.challenges.length > 0 ? (
                 <Card title="Weekly challenges" aside="Newest first">
                   <NumberTable
+                    caption="Weekly challenges"
                     head={["Week", "Times", "Drivers"]}
                     rows={boards.challenges.map((c) => ({ key: c.event, cells: [weekLabel(c.event), count(c.laps), count(c.drivers)] }))}
                     empty="No challenge times yet."

@@ -22,7 +22,8 @@ import {
   type DeviceInputSettings,
   type PadLike,
 } from '../../src/lib/input/device-input';
-import { DEFAULT_PAD_BUTTONS, PAD_BRAKE_BUTTON, PAD_PEDAL_SETS, PAD_THROTTLE_BUTTON } from '../../src/lib/input/bindings';
+import { DEFAULT_PAD_BUTTONS, PAD_BRAKE_BUTTON, PAD_PEDAL_SETS, PAD_THROTTLE_BUTTON, type PadPedalSources } from '../../src/lib/input/bindings';
+import { DEFAULT_PAD_TUNING, DEFAULT_PLAYER_SETTINGS, parsePlayerSettings } from '../../src/lib/settings/player-settings';
 import {
   TILT_DEAD_ZONE_DEFAULT_DEG,
   TILT_LINEARITY_DEFAULT,
@@ -55,12 +56,12 @@ const near = (a: number | null | undefined, b: number, tol = 1e-9, what = '') =>
 // ---- A controller as the Gamepad API gives it
 
 const KISHI_ID = 'Razer Kishi V3 (STANDARD GAMEPAD Vendor: 1532 Product: 0727)';
-function pad(o: { stickX?: number; rightY?: number; rt?: number; lt?: number; pressed?: number[]; mapping?: string; id?: string } = {}): PadLike {
+function pad(o: { stickX?: number; leftY?: number; rightY?: number; rt?: number; lt?: number; pressed?: number[]; mapping?: string; id?: string } = {}): PadLike {
   const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
   buttons[PAD_THROTTLE_BUTTON] = { pressed: (o.rt ?? 0) > 0.1, value: o.rt ?? 0 };
   buttons[PAD_BRAKE_BUTTON] = { pressed: (o.lt ?? 0) > 0.1, value: o.lt ?? 0 };
   for (const b of o.pressed ?? []) buttons[b] = { pressed: true, value: 1 };
-  return { id: o.id ?? KISHI_ID, index: 0, mapping: o.mapping ?? 'standard', axes: [o.stickX ?? 0, 0, 0, o.rightY ?? 0], buttons };
+  return { id: o.id ?? KISHI_ID, index: 0, mapping: o.mapping ?? 'standard', axes: [o.stickX ?? 0, o.leftY ?? 0, 0, o.rightY ?? 0], buttons };
 }
 const settings: DeviceInputSettings = { wheel: DEFAULT_WHEEL_SETTINGS, padButtons: DEFAULT_PAD_BUTTONS };
 const stickPedals: DeviceInputSettings = {
@@ -113,6 +114,32 @@ async function main() {
     near(on.throttle, off.throttle);
     assert.ok(on.throttle > 0.8, `${on.throttle}`);
     near(on.analogSteer, 0.1);
+  });
+  await check('on: split-stick pedals (throttle right stick, brake left stick) survive save/load and drive independently', () => {
+    const split: PadPedalSources = {
+      throttle: { kind: 'axis', axis: 3, sign: -1 },
+      brake: { kind: 'axis', axis: 1, sign: 1 },
+      clutch: null,
+    };
+    for (const steerStick of ['left', 'right'] as const) {
+      const loaded = parsePlayerSettings(
+        JSON.parse(
+          JSON.stringify({
+            ...DEFAULT_PLAYER_SETTINGS,
+            padTuning: { ...DEFAULT_PAD_TUNING, phoneTilt: true, steerStick, pedalSources: split },
+          }),
+        ),
+      );
+      assert.deepEqual(loaded.padTuning.pedalSources, split, `round trip with steerStick=${steerStick}`);
+      const frame = read(
+        pad({ stickX: -0.5, leftY: 0.9, rightY: -0.8 }),
+        { wheel: loaded.wheel, padButtons: loaded.padButtons, padTuning: loaded.padTuning },
+        () => 0.35,
+      );
+      near(frame.analogSteer, 0.35);
+      assert.equal(frame.padSteer, undefined);
+      assert.ok(frame.throttle > 0.7 && frame.brake > 0.8, `throttle=${frame.throttle} brake=${frame.brake}`);
+    }
   });
   await check('a wheel, or a device without the standard layout, is never asked for phone tilt', () => {
     let asked = 0;

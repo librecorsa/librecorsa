@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "use-intl/react";
 import { LEAD, SiteIntro, TEXT_LINK } from "@/components/home/SitePage";
+import { LiveRegion } from "@/components/ui";
 import { accountActions, useAccountState } from "@/lib/account/account-store";
 import { AccountNotice } from "./AccountDialogs";
 import { AccountPanel } from "./AccountPanel";
@@ -32,13 +33,14 @@ export function AccountPageBody() {
 
   return (
     <div className="flex w-full max-w-[760px] flex-col gap-3">
-      {phase === "off" ? (
-        <p className="lc-body m-0 text-[16px] text-lc-slate">
-          {settled ? tx("unavailable") : tx("checking")}
-        </p>
-      ) : (
-        <AccountPanel where="page" />
-      )}
+      <LiveRegion politeness="polite" className={phase === "off" ? undefined : "-mb-3"}>
+        {phase === "off" ? (
+          <p className="lc-body m-0 text-[16px] text-lc-slate">
+            {settled ? tx("unavailable") : tx("checking")}
+          </p>
+        ) : null}
+      </LiveRegion>
+      {phase !== "off" ? <AccountPanel where="page" /> : null}
       <AccountNotice />
     </div>
   );

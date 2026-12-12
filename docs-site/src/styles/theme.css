@@ -31,3 +31,17 @@
   --sl-color-accent: #4a6300;
   --sl-color-accent-high: #2f4000;
 }
+
+.sl-markdown-content .lc-table-scroll {
+  overflow-x: auto;
+}
+
+.sl-markdown-content .lc-table-scroll > table {
+  display: table;
+  overflow: visible;
+}
+
+.sl-markdown-content .lc-table-scroll:focus-visible {
+  outline: 2px solid var(--sl-color-accent-high);
+  outline-offset: 2px;
+}

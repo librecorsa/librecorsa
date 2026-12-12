@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "use-intl/react";
-import { Button, ConfirmDialog, EmptyState, Toggle, Well, cx } from "@/components/ui";
+import { Button, ConfirmDialog, EmptyState, StatusBanner, Toggle, Well, cx } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/icons/Icon";
 import { LauncherImports } from "@/components/menu/LauncherImports";
@@ -363,23 +363,18 @@ export const ModsPanel: React.FC = () => {
         </Well>
       ) : null}
 
-      {modsSwitchedOff() && !changed ? (
-        <Well className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
-          <span className="lc-body m-0 text-lc-caution">{tx("switchedOff")}</span>
+      <StatusBanner
+        tone={changed ? "info" : "warn"}
+        politeness="polite"
+        emptyClassName="-mt-4"
+        action={
           <Button size="sm" variant="secondary" onClick={restart}>
             {tx("restart")}
           </Button>
-        </Well>
-      ) : null}
-
-      {changed ? (
-        <Well className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
-          <span className="lc-body m-0">{tx("restartNeeded")}</span>
-          <Button size="sm" variant="secondary" onClick={restart}>
-            {tx("restart")}
-          </Button>
-        </Well>
-      ) : null}
+        }
+      >
+        {changed ? tx("restartNeeded") : modsSwitchedOff() ? tx("switchedOff") : null}
+      </StatusBanner>
 
       {packages.length === 0 ? (
         <EmptyState icon={<Icon name="mods" />}>{tx("empty")}</EmptyState>

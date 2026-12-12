@@ -8,7 +8,7 @@ import { formatMegabytes, useAssetProgress, type AssetTask, type ShaderWork } fr
 import { keyLabel } from "@/lib/input/bindings";
 import { useKeyLayout } from "@/lib/input/use-key-layout";
 import { LibreCorsaLogo } from "@/components/ui/LibreCorsaLogo";
-import { Meter } from "@/components/ui";
+import { LiveRegion, Meter } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { DISTANCE_LABEL, distanceIn } from "@/lib/settings/units";
@@ -335,17 +335,23 @@ export const LoadingScreen: React.FC<{
                 detail={preparing ? shaderDetail(tx, progress.shaderWork) : undefined}
                 stacked
               />
-              {progress.anyFailed ? (
-                <p className="m-0 flex items-start gap-2 text-[13px] leading-snug text-lc-caution">
-                  <Icon name="warning" className="mt-px" />
-                  {/* A build that can't open the sealed hosted models at all (no key, an older build) says so; one damaged file doesn't */}
-                  {sealedContentProblem() && sealedContentProblem() !== "damaged" ? tx("contentLocked") : tx("assetsFailed")}
-                </p>
-              ) : null}
+              <LiveRegion politeness="assertive" className={progress.anyFailed ? undefined : "-mt-2.5"}>
+                {progress.anyFailed ? (
+                  <p className="m-0 flex items-start gap-2 text-[13px] leading-snug text-lc-caution">
+                    <Icon name="warning" className="mt-px" />
+                    {/* A build that can't open the sealed hosted models at all (no key, an older build) says so; one damaged file doesn't */}
+                    {sealedContentProblem() && sealedContentProblem() !== "damaged" ? tx("contentLocked") : tx("assetsFailed")}
+                  </p>
+                ) : null}
+              </LiveRegion>
               {/* The graphics being prepared for this GPU, past a moment: what the wait is, and that it is shorter next time */}
-              {graphicsNote && preparing ? <p className="m-0 text-[13px] leading-snug text-lc-fog">{tx("preparingGraphicsNote")}</p> : null}
+              <LiveRegion politeness="polite" className={graphicsNote && preparing ? undefined : "-mt-2.5"}>
+                {graphicsNote && preparing ? <p className="m-0 text-[13px] leading-snug text-lc-fog">{tx("preparingGraphicsNote")}</p> : null}
+              </LiveRegion>
               {/* The shaders step running long without parallel compile (Firefox): said once, quietly */}
-              {progress.hint === "slowShaders" && !ready ? <p className="m-0 text-[13px] leading-snug text-lc-fog">{tx("slowShaders")}</p> : null}
+              <LiveRegion politeness="polite" className={progress.hint === "slowShaders" && !ready ? undefined : "-mt-2.5"}>
+                {progress.hint === "slowShaders" && !ready ? <p className="m-0 text-[13px] leading-snug text-lc-fog">{tx("slowShaders")}</p> : null}
+              </LiveRegion>
             </div>
 
             <div className="min-h-[60px]">

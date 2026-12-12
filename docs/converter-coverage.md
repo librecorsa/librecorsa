@@ -4,7 +4,7 @@ Conversion coverage for the Assetto Corsa importers, measured on one player's li
 
 ## At a glance
 
-| | Folders | Convert | Don't |
+| Category | Folders | Convert | Don't |
 |---|---|---|---|
 | Cars | 645 | **637 (99%)** | 6 are not cars, 1 has no model, 1 has wheels merged into its body |
 | Circuits | 259 | **239 (92%)** | 17 are add-ons or updates for separately installed circuits, 2 are region maps too large to build, 1 has no AI lane and no closed road loop |

@@ -179,7 +179,7 @@ Invalid laps display **Invalid: track limits** or **Invalid: touched a barrier**
 
 ### Ghosts, setups, and lap telemetry
 
-- **Racing ghosts:** Toggle your personal best ghost in Settings, or click **Race ghost** on any row of an open or time-trial board for your loaded circuit to load that driver's lap onto the track. You can also export and import `.json` ghost files from the lap summary card or pause menu (**Lap times**).
+- **Racing ghosts:** Toggle your personal best ghost in Settings, or click **Race ghost** on any row of an open or time-trial board for your loaded circuit to load that driver's lap onto the track. You can also export and import `.json` ghost files from the lap summary card or pause menu (**Lap times**) — see [Exported lap files](TELEMETRY.md#exported-lap-files) for the JSON schema.
 - **Applying setups:** Every uploaded lap embeds its car setup (minus setup name and fuel load). Click **Apply setup** on any row for your current car to load that setup into your Garage (disabled on fixed-setup trials).
 - **Driver profiles and telemetry analysis:** Click any driver on a board to open their **Driver Profile** (best laps, rankings, and cross-circuit ratings), and use **Lap telemetry analysis** to compare speed, pedal traces, and sector splits against another lap.
 

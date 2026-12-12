@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { useTranslations } from "use-intl/react";
 import {
+  activePadSteerStick,
   clearPadButton,
   freePedalButtons,
   matchPadLayout,
@@ -11,6 +12,7 @@ import {
   PAD_BRAKE_BUTTON,
   PAD_LAYOUT_IDS,
   PAD_LAYOUTS,
+  PAD_PEDAL_LABELS,
   PAD_THROTTLE_BUTTON,
   padButtonLabel,
   padSteerAxis,
@@ -18,10 +20,14 @@ import {
   pedalSourceText,
   pedalStickClicks,
   rebindPadButton,
+  rebindPadPedal,
   withPedalSet,
   type PadAction,
   type PadLayout,
+  type PadPedal,
   type PadPedalSet,
+  type PadPedalSource,
+  type RebindPadPedalResult,
 } from "@/lib/input/bindings";
 import { padButtonIsGearForNeutral } from "@/lib/input/wheel-setup";
 import { connectedPads, PAD_SENSITIVITY, padDisplayName, padPedals, type PadSensitivity } from "@/lib/input/device-input";
@@ -43,7 +49,7 @@ import {
 import { DEFAULT_PLAYER_SETTINGS, type DualSenseSettings } from "@/lib/settings/player-settings";
 import { dualSenseHid } from "@/lib/input/webhid-dualsense";
 import { useGamepads } from "../useMenuNav";
-import { CAPTURE_TIMEOUT_S, useButtonCapture } from "./button-capture";
+import { CAPTURE_TIMEOUT_S, useButtonCapture, usePedalCapture } from "./button-capture";
 import { padButtonName, padFamilyOf, useInputMode } from "../input-mode";
 import { PedalCurveBars, StickCurve } from "./TuningSlider";
 import { PadMap } from "./PadMap";
@@ -148,7 +154,9 @@ export function SteeringFeelCard({ first }: { first?: boolean }) {
   );
 }
 
-/** Button layout and the action on every button: press a slot, then the controller button */
+type CaptureTarget = { kind: "action"; action: PadAction } | { kind: "pedal"; pedal: PadPedal } | null;
+
+/** Button layout and the action on every button: press a slot, then the controller button or stick */
 export function ControllerButtonsCard() {
   const { settings, update } = useSettingsEnv();
   const tx = useTranslations("setup.padButtons");
@@ -156,59 +164,83 @@ export function ControllerButtonsCard() {
   const { family } = useInputMode();
   const pad = pads.find((p) => p.mapping === "standard") ?? null;
   const shownFamily = pad ? padFamilyOf(pad.id) : family;
-  /** The action, or the clutch pedal, waiting for a button */
-  const [capturing, setCapturing] = useState<PadAction | "clutch" | null>(null);
-  /** A pedal's button pressed while capturing: it stays that pedal, and the capture keeps listening */
+  /** The action or pedal waiting for an input */
+  const [capturing, setCapturing] = useState<CaptureTarget>(null);
+  /** A pedal's button pressed while capturing a button action: it stays that pedal, and the capture keeps listening */
   const [refused, setRefused] = useState<number | null>(null);
   /** A gear button pressed while binding Neutral: it stays on its gear (both together are Neutral already) */
   const [gearRefused, setGearRefused] = useState<number | null>(null);
+  /** A stick or button refused while capturing a pedal (steering stick, or throttle/brake when binding clutch) */
+  const [pedalRefused, setPedalRefused] = useState<Exclude<RebindPadPedalResult, { kind: "bound" }> | null>(null);
   const [showMap, setShowMap] = useState(false);
   const sources = settings.padTuning.pedalSources;
-  // The stick pedals are on the stick that doesn't steer (#342)
+  // The stick pedals are on the stick that doesn't steer (#342); with phone tilt steering, both sticks are free
   const steer = settings.padTuning.steerStick;
+  const phoneTiltOn = settings.padTuning.phoneTilt;
+  const activeSteer = activePadSteerStick(steer, { phoneTilt: phoneTiltOn });
   const steerRight = steer === "right";
   const pedalSet = matchPedalSet(sources, steer);
 
-  const capture = React.useCallback((action: PadAction | "clutch" | null) => {
+  const capture = React.useCallback((target: CaptureTarget) => {
     setRefused(null);
     setGearRefused(null);
-    setCapturing(action);
+    setPedalRefused(null);
+    setCapturing(target);
   }, []);
-  const onButton = React.useCallback(
+  const onActionButton = React.useCallback(
     (button: number) => {
-      if (!capturing) return;
+      if (capturing?.kind !== "action") return;
       const pedal = pedalOnButton(sources, button);
-      if (capturing === "clutch") {
-        // The clutch takes any button but the throttle's and the brake's; an action on it lets go of it
-        if (pedal === "throttle" || pedal === "brake") {
-          setRefused(button);
-          return;
-        }
-        update((s) => {
-          const pedalSources = { ...s.padTuning.pedalSources, clutch: { kind: "button" as const, button } };
-          return { ...s, padButtons: freePedalButtons(s.padButtons, pedalSources), padTuning: { ...s.padTuning, pedalSources } };
-        });
-        capture(null);
-        return;
-      }
       if (pedal !== null) {
         setRefused(button);
         return;
       }
-      if (padButtonIsGearForNeutral(capturing, button, settings.padButtons)) {
+      if (padButtonIsGearForNeutral(capturing.action, button, settings.padButtons)) {
         setGearRefused(button);
         return;
       }
-      update((s) => ({ ...s, padButtons: rebindPadButton(s.padButtons, capturing, button) }));
+      update((s) => ({ ...s, padButtons: rebindPadButton(s.padButtons, capturing.action, button) }));
       capture(null);
     },
     [capturing, sources, update, capture, settings.padButtons],
   );
+  const onPedalSource = React.useCallback(
+    (source: PadPedalSource) => {
+      if (capturing?.kind !== "pedal") return;
+      const pedal = capturing.pedal;
+      const result = rebindPadPedal(sources, settings.padButtons, pedal, source, activeSteer);
+      if (result.kind !== "bound") {
+        setPedalRefused(result);
+        return;
+      }
+      update((s) => {
+        const again = rebindPadPedal(
+          s.padTuning.pedalSources,
+          s.padButtons,
+          pedal,
+          source,
+          activePadSteerStick(s.padTuning.steerStick, { phoneTilt: s.padTuning.phoneTilt }),
+        );
+        return again.kind === "bound"
+          ? { ...s, padButtons: again.padButtons, padTuning: { ...s.padTuning, pedalSources: again.pedalSources } }
+          : s;
+      });
+      capture(null);
+    },
+    [capturing, sources, settings.padButtons, activeSteer, update, capture],
+  );
   const refusedPedal = refused === null ? null : pedalOnButton(sources, refused);
   const onCancel = React.useCallback(() => capture(null), [capture]);
-  useButtonCapture(capturing, (b) => onButton(b.button), onCancel, { standardOnly: true });
+  useButtonCapture(capturing?.kind === "action" ? capturing.action : null, (b) => onActionButton(b.button), onCancel, { standardOnly: true });
+  usePedalCapture(capturing?.kind === "pedal" ? capturing.pedal : null, onPedalSource, onCancel);
 
   const name = (button: number | null) => padButtonName(button, shownFamily);
+  const pedalChipLabel = (source: PadPedalSource | null): string => {
+    if (!source) return tx("add");
+    if (source.kind === "button") return source.button < GLYPH.length ? name(source.button) : padButtonLabel(source.button);
+    const label = pedalSourceText(source);
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  };
   // Gears with no button (the pedals moved back onto the triggers they shifted on, say): the manual box can't shift
   const noGearUp = settings.padButtons.shiftUp === null;
   const noGearDown = settings.padButtons.shiftDown === null;
@@ -278,17 +310,87 @@ export function ControllerButtonsCard() {
     <SettingsCard
       title={tx("title")}
       description={
-        pedalSet === "stick"
-          ? tx(steerRight ? "descriptionStickRight" : "descriptionStick")
-          : pedalSet === "triggers"
-            ? tx(steerRight ? "descriptionTriggersRight" : "descriptionTriggers")
-            : tx(steerRight ? "descriptionCustomRight" : "descriptionCustom")
+        phoneTiltOn
+          ? tx("descriptionPhoneTilt")
+          : pedalSet === "stick"
+            ? tx(steerRight ? "descriptionStickRight" : "descriptionStick")
+            : pedalSet === "triggers"
+              ? tx(steerRight ? "descriptionTriggersRight" : "descriptionTriggers")
+              : tx(steerRight ? "descriptionCustomRight" : "descriptionCustom")
       }
       rows={[layout, pedalRow]}
     >
+      <div className="mb-1 flex flex-col gap-1 border-b border-lc-line pb-2">
+        {(["throttle", "brake"] as const).map((pedal) => {
+          const listening = capturing?.kind === "pedal" && capturing.pedal === pedal;
+          const sourceText = pedalChipLabel(sources[pedal]);
+          return (
+            <SettingRow key={pedal} label={PAD_PEDAL_LABELS[pedal]} className={listening ? "bg-lc-volt/6" : undefined}>
+              <Button
+                size="sm"
+                variant={listening ? "primary" : "secondary"}
+                className="min-w-28"
+                aria-label={
+                  listening
+                    ? tx("pressForPedal", { pedal: PAD_PEDAL_LABELS[pedal] })
+                    : tx("pedalAria", { pedal: PAD_PEDAL_LABELS[pedal], source: sourceText })
+                }
+                onClick={() => capture(listening ? null : { kind: "pedal", pedal })}
+              >
+                {listening ? tx("moveOrPress") : sourceText}
+              </Button>
+            </SettingRow>
+          );
+        })}
+        <SettingRow
+          label={tx("clutch")}
+          hint={sources.clutch ? tx("clutchHintSet") : tx("clutchHintUnset")}
+          className={capturing?.kind === "pedal" && capturing.pedal === "clutch" ? "bg-lc-volt/6" : undefined}
+        >
+          <Button
+            size="sm"
+            variant={capturing?.kind === "pedal" && capturing.pedal === "clutch" ? "primary" : "secondary"}
+            className="min-w-28"
+            aria-label={
+              capturing?.kind === "pedal" && capturing.pedal === "clutch"
+                ? tx("pressForClutch")
+                : sources.clutch
+                  ? tx("clutchAria", { source: pedalChipLabel(sources.clutch) })
+                  : tx("clutchUnsetAria")
+            }
+            onClick={() => capture(capturing?.kind === "pedal" && capturing.pedal === "clutch" ? null : { kind: "pedal", pedal: "clutch" })}
+          >
+            {capturing?.kind === "pedal" && capturing.pedal === "clutch"
+              ? tx("moveOrPress")
+              : pedalChipLabel(sources.clutch)}
+          </Button>
+          {sources.clutch && !(capturing?.kind === "pedal" && capturing.pedal === "clutch") ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => update((s) => ({ ...s, padTuning: { ...s.padTuning, pedalSources: { ...s.padTuning.pedalSources, clutch: null } } }))}
+            >
+              {tx("remove")}
+            </Button>
+          ) : null}
+        </SettingRow>
+        {capturing?.kind === "pedal" ? (
+          <div className="pt-1">
+            {pedalRefused?.kind === "steerStick" ? (
+              <StatusPill tone="live">
+                {tx(pedalRefused.stick === "right" ? "refusedSteerRight" : "refusedSteerLeft")}
+              </StatusPill>
+            ) : pedalRefused?.kind === "pedal" ? (
+              <StatusPill tone="live">{tx("refusedPedal", { pedal: pedalRefused.pedal })}</StatusPill>
+            ) : (
+              <StatusPill tone="live">{tx("capturingPedal", { seconds: CAPTURE_TIMEOUT_S })}</StatusPill>
+            )}
+          </div>
+        ) : null}
+      </div>
       <div className="grid gap-x-8 gap-y-1 xl:grid-cols-2">
       {PAD_ACTIONS.map(({ id, label }) => {
-        const listening = capturing === id;
+        const listening = capturing?.kind === "action" && capturing.action === id;
         const button = settings.padButtons[id];
         const bound = button !== null && button !== undefined;
         const buttonText = bound ? (button < GLYPH.length ? name(button) : padButtonLabel(button)) : null;
@@ -305,7 +407,7 @@ export function ControllerButtonsCard() {
                     ? tx("boundAria", { action: label, button: name(button) })
                     : tx("unboundAria", { action: label })
               }
-              onClick={() => capture(listening ? null : id)}
+              onClick={() => capture(listening ? null : { kind: "action", action: id })}
             >
               {listening ? tx("pressButton") : buttonText ?? tx("add")}
             </Button>
@@ -322,50 +424,14 @@ export function ControllerButtonsCard() {
         );
       })}
       </div>
-      <SettingRow
-        label={tx("clutch")}
-        hint={sources.clutch ? tx("clutchHintSet") : tx("clutchHintUnset")}
-        className={capturing === "clutch" ? "bg-lc-volt/6" : undefined}
-      >
-        <Button
-          size="sm"
-          variant={capturing === "clutch" ? "primary" : "secondary"}
-          className="min-w-28"
-          aria-label={
-            capturing === "clutch"
-              ? tx("pressForClutch")
-              : sources.clutch
-                ? tx("clutchAria", { source: pedalSourceText(sources.clutch) })
-                : tx("clutchUnsetAria")
-          }
-          onClick={() => capture(capturing === "clutch" ? null : "clutch")}
-        >
-          {capturing === "clutch"
-            ? tx("pressButton")
-            : sources.clutch
-              ? sources.clutch.kind === "button"
-                ? name(sources.clutch.button)
-                : pedalSourceText(sources.clutch)
-              : tx("add")}
-        </Button>
-        {sources.clutch && capturing !== "clutch" ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => update((s) => ({ ...s, padTuning: { ...s.padTuning, pedalSources: { ...s.padTuning.pedalSources, clutch: null } } }))}
-          >
-            {tx("remove")}
-          </Button>
-        ) : null}
-      </SettingRow>
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-        {capturing && refused !== null && refusedPedal ? (
+        {capturing?.kind === "action" && refused !== null && refusedPedal ? (
           <StatusPill tone="live">
             {tx(pedalSet === "triggers" ? (steerRight ? "refusedTriggersLeft" : "refusedTriggers") : "refused", { button: name(refused), pedal: refusedPedal })}
           </StatusPill>
-        ) : capturing && gearRefused !== null ? (
+        ) : capturing?.kind === "action" && gearRefused !== null ? (
           <StatusPill tone="live">{tx("gearForNeutral", { button: name(gearRefused) })}</StatusPill>
-        ) : capturing ? (
+        ) : capturing?.kind === "action" ? (
           <StatusPill tone="live">{tx("capturing", { seconds: CAPTURE_TIMEOUT_S })}</StatusPill>
         ) : (
           <Hint>{tx("hint")}</Hint>
@@ -376,7 +442,7 @@ export function ControllerButtonsCard() {
       </div>
       {showMap ? (
         <div className="rounded-lc-row border border-lc-line bg-lc-well p-3">
-          <PadMap family={shownFamily} bindings={settings.padButtons} pedalSources={sources} steerStick={steer} pad={pad} />
+          <PadMap family={shownFamily} bindings={settings.padButtons} pedalSources={sources} steerStick={phoneTiltOn ? null : steer} pad={pad} />
         </div>
       ) : null}
     </SettingsCard>

@@ -342,6 +342,7 @@
       "label": "Steer with",
       "hintRight": "Right-stick look is disabled while it steers",
       "hintRightPedals": "Stick pedals move to the left stick, and right-stick look is disabled while it steers",
+      "hintPhoneTilt": "Phone tilt is active; both sticks are free for pedals",
       "options": {
         "left": "Left stick",
         "right": "Right stick"

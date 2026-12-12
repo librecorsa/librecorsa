@@ -432,18 +432,87 @@ export function pedalSetSources(set: PadPedalSet, steer: PadSteerStick = DEFAULT
 }
 
 /**
- * `sources` with no pedal on the stick that steers: a pedal on a stick axis there moves to the same axis of the other
- * stick. A stick can't steer and work a pedal, so moving the steering to the right stick takes the stick pedals to the
- * left one (and back)
+ * The stick that steers, or null while phone tilt steers instead (so both sticks stay free for pedals). Gyro steering
+ * doesn't free it: the gyro adds to the steering stick rather than replacing it (`combineStickAndGyro`).
  */
-export function pedalsOffSteerStick(sources: PadPedalSources, steer: PadSteerStick | undefined): PadPedalSources {
+export function activePadSteerStick(
+  steerStick: PadSteerStick | undefined,
+  opts?: { phoneTilt?: boolean },
+): PadSteerStick | null {
+  if (opts?.phoneTilt) return null;
+  return steerStick ?? DEFAULT_PAD_STEER_STICK;
+}
+
+/**
+ * `sources` with no pedal on the stick that steers: a pedal on a stick axis there moves to the same axis of the other
+ * stick (flipping to the opposite half if the other main pedal already sits on that half). A stick can't steer and
+ * work a pedal, so moving the steering to the right stick takes the stick pedals to the left one (and back). Passing
+ * `null` (when phone tilt steers instead of a stick) leaves `sources` untouched.
+ */
+export function pedalsOffSteerStick(sources: PadPedalSources, steer: PadSteerStick | null | undefined): PadPedalSources {
+  if (steer === null) return sources;
   if (!PAD_PEDALS.some((p) => sources[p]?.kind === "axis" && onSteerStick((sources[p] as { axis: number }).axis, steer))) return sources;
   const out = { ...sources };
   for (const p of PAD_PEDALS) {
     const s = out[p];
-    if (s?.kind === "axis" && onSteerStick(s.axis, steer)) out[p] = { ...s, axis: otherStickAxis(s.axis) };
+    if (s?.kind !== "axis" || !onSteerStick(s.axis, steer)) continue;
+    const moved: PadPedalSource = { ...s, axis: otherStickAxis(s.axis) };
+    if (p === "clutch") {
+      out.clutch = moved;
+      continue;
+    }
+    const other = p === "throttle" ? out.brake : out.throttle;
+    out[p] = samePedalSource(moved, other) ? { ...moved, sign: (moved.sign === -1 ? 1 : -1) as -1 | 1 } : moved;
   }
+  if (out.clutch && (samePedalSource(out.clutch, out.throttle) || samePedalSource(out.clutch, out.brake))) out.clutch = null;
   return out;
+}
+
+/**
+ * Keeps pedal axes off the steering stick whenever a stick steers; while phone tilt steers, pedals on either stick stay
+ * where the player mapped them.
+ */
+export function syncPedalsForSteerStick(
+  sources: PadPedalSources,
+  steerStick: PadSteerStick | undefined,
+  opts?: { phoneTilt?: boolean },
+): PadPedalSources {
+  return pedalsOffSteerStick(sources, activePadSteerStick(steerStick, opts));
+}
+
+export type RebindPadPedalResult =
+  | { kind: "bound"; pedalSources: PadPedalSources; padButtons: PadButtonBindings }
+  | { kind: "steerStick"; stick: PadSteerStick }
+  | { kind: "pedal"; pedal: "throttle" | "brake" };
+
+/**
+ * Maps one controller pedal (`throttle`, `brake`, or `clutch`) to a stick half-axis or button.
+ * While a stick steers (`steerStick !== null`), axes on that steering stick are refused. Binding throttle to brake's
+ * source (or vice versa) swaps them; binding either to clutch's source clears clutch; binding clutch to throttle or
+ * brake is refused. Any button action on a newly assigned pedal button is unbound.
+ */
+export function rebindPadPedal(
+  sources: PadPedalSources,
+  bindings: PadButtonBindings,
+  pedal: PadPedal,
+  source: PadPedalSource,
+  steerStick: PadSteerStick | null,
+): RebindPadPedalResult {
+  if (source.kind === "axis" && steerStick !== null && onSteerStick(source.axis, steerStick)) {
+    return { kind: "steerStick", stick: steerStick };
+  }
+  if (pedal === "clutch") {
+    if (samePedalSource(source, sources.throttle)) return { kind: "pedal", pedal: "throttle" };
+    if (samePedalSource(source, sources.brake)) return { kind: "pedal", pedal: "brake" };
+  }
+  const next: PadPedalSources = { ...sources };
+  if (pedal === "throttle" || pedal === "brake") {
+    const other = pedal === "throttle" ? "brake" : "throttle";
+    if (samePedalSource(source, sources[other])) next[other] = sources[pedal];
+    if (samePedalSource(source, sources.clutch)) next.clutch = null;
+  }
+  next[pedal] = source;
+  return { kind: "bound", pedalSources: next, padButtons: freePedalButtons(bindings, next) };
 }
 
 export const samePedalSource = (a: PadPedalSource | null, b: PadPedalSource | null): boolean =>

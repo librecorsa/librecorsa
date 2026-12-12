@@ -6,10 +6,13 @@ import {
   connectedPads,
   newlyPressedAxis,
   newlyPressedButton,
+  newlyPressedPadPedal,
+  PAD_PEDAL_AXIS_RELEASE,
   snapshotButtons,
   type ButtonBinding,
   type PadLike,
 } from "@/lib/input/device-input";
+import type { PadPedalSource } from "@/lib/input/bindings";
 import { suspendMenuNav } from "../useMenuNav";
 
 /** Longest the menus stay suspended after a capture waiting for every button to come up (a pad resting "pressed") */
@@ -88,4 +91,61 @@ export function useButtonCapture(
       wait();
     };
   }, [target, standardOnly]);
+}
+
+/**
+ * Waits for the next button press or stick push (axes 0..3) on a standard-mapping controller and reports it as a
+ * {@link PadPedalSource}. Mirrors {@link useButtonCapture} (suspends menu nav, Esc cancels, times out after
+ * CAPTURE_TIMEOUT_S) and also waits for deflected stick axes to return near centre before resuming menu navigation.
+ */
+export function usePedalCapture(
+  target: string | null,
+  onSource: (source: PadPedalSource) => void,
+  onCancel: () => void,
+): void {
+  const onSourceRef = useRef(onSource);
+  const onCancelRef = useRef(onCancel);
+  onSourceRef.current = onSource;
+  onCancelRef.current = onCancel;
+
+  useEffect(() => {
+    if (target === null) return;
+    const resume = suspendMenuNav();
+    const watched = (): PadLike[] => connectedPads().filter((p) => p.mapping === "standard");
+    const anyDown = () => {
+      const pads = watched();
+      if (anyButtonOrHatDown(snapshotButtons(pads))) return true;
+      return pads.some((p) => p.axes.slice(0, 4).some((v) => Math.abs(v) > PAD_PEDAL_AXIS_RELEASE));
+    };
+    let prev = snapshotButtons(watched());
+    const baseline = prev;
+    let raf = 0;
+    const poll = () => {
+      raf = requestAnimationFrame(poll);
+      const pads = watched();
+      const hit = newlyPressedPadPedal(baseline, prev, pads);
+      prev = snapshotButtons(pads);
+      if (hit) onSourceRef.current(hit);
+    };
+    raf = requestAnimationFrame(poll);
+    const timeout = window.setTimeout(() => onCancelRef.current(), CAPTURE_TIMEOUT_S * 1000);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== "Escape") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      onCancelRef.current();
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(timeout);
+      window.removeEventListener("keydown", onKey, { capture: true });
+      const until = performance.now() + RELEASE_WAIT_MAX_MS;
+      const wait = () => {
+        if (performance.now() < until && anyDown()) requestAnimationFrame(wait);
+        else resume();
+      };
+      wait();
+    };
+  }, [target]);
 }

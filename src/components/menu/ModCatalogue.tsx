@@ -2,7 +2,7 @@
 
 import React, { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "use-intl/react";
-import { Button, Meter, Well, cx } from "@/components/ui";
+import { Button, Meter, StatusBanner, Well, cx } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/icons/Icon";
 import { modDefinitions } from "@/lib/mods/mod-content";
@@ -178,10 +178,16 @@ export const ModCatalogue: React.FC<ModCatalogueProps> = ({ installed, claim, bl
         </p>
       ) : null}
       {listing && packages.length ? <p className="lc-hint m-0 max-w-[70ch]">{t("intro")}</p> : null}
-      {listing?.unreachable ? (
-        <Well className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
-          <span className="lc-body m-0 text-lc-caution">{t("unreachable")}</span>
-          <Button size="sm" variant="secondary" icon={<Icon name="refresh" />} disabled={job !== null}
+      <StatusBanner
+        tone="warn"
+        politeness="assertive"
+        emptyClassName="-mt-2"
+        action={
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<Icon name="refresh" />}
+            disabled={job !== null}
             onClick={() => {
               setListing(null);
               setAttempt((n) => n + 1);
@@ -189,8 +195,10 @@ export const ModCatalogue: React.FC<ModCatalogueProps> = ({ installed, claim, bl
           >
             {t("retry")}
           </Button>
-        </Well>
-      ) : null}
+        }
+      >
+        {listing?.unreachable ? t("unreachable") : null}
+      </StatusBanner>
 
       <p className="lc-hint m-0" role="status">
         {job ? t(job.phase === "downloading" ? "downloading" : "installing", { name: job.entry.name }) : ""}

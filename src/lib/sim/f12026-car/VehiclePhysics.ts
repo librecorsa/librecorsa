@@ -368,6 +368,8 @@ const TREAD_CONDITION_RATE = 1e-6;
 const GRAIN_WEAR_OFF_RATE = 5e-7;
 /** Rolling speed from which a brush tyre's camber thrust is in full (m/s) */
 const CAMBER_THRUST_FULL_MS = 3;
+/** Effective slip angle clamp strictly below ±π/2 (rad, ≈85.9°) so camber thrust cannot push Math.tan across its pole */
+const MAX_EFF_SLIP_ANGLE_RAD = 1.5;
 
 /**
  * Steering shake of a flat-spotted tyre (Nm): one thump per revolution, peaking as the most worn of its sectors comes
@@ -642,6 +644,12 @@ export interface WheelState {
   mzRack: number;
   /** Moment of the patch twisted against the road about the contact normal (Nm): the parking torque */
   mzTwist: number;
+  /**
+   * The patch-twist moment the steering rack feels (Nm): identical to `mzTwist` at standstill, with the parked-rim
+   * viscous hysteresis damping (`PATCH_TWIST_DAMPING_S`) faded out once rolling (`LOW_SPEED_FADE_MS`) so high-speed
+   * braking/compliance transients do not inject viscous spikes into FFB. It reaches the rack only, never the car
+   */
+  mzTwistRack: number;
   /** Front wheel's gyroscopic torque about its steering axis (N·m), added to the rack (0 on the rears) */
   gyroSteerNm: number;
   /**
@@ -2307,6 +2315,7 @@ export class VehiclePhysics {
         mz: 0,
         mzRack: 0,
         mzTwist: 0,
+        mzTwistRack: 0,
         gyroSteerNm: 0,
         twistRad: 0,
         twistSteerRad: Number.NaN,
@@ -3381,6 +3390,7 @@ export class VehiclePhysics {
       w.mz = 0;
       w.mzRack = 0;
       w.mzTwist = 0;
+      w.mzTwistRack = 0;
       w.gyroSteerNm = 0;
       w.twistRad = 0;
       w.twistSteerRad = Number.NaN;
@@ -3511,7 +3521,8 @@ export class VehiclePhysics {
   public step(dtSeconds: number, inputs: VehicleInputs): void {
     const inp = this.sanitizeInputs(inputs);
     this.handleEdges(inp);
-    this.timeAccumulator = Math.min(this.timeAccumulator + dtSeconds, 0.1);
+    const safeDt = Number.isFinite(dtSeconds) && dtSeconds > 0 ? dtSeconds : 0;
+    this.timeAccumulator = Math.min(this.timeAccumulator + safeDt, 0.1);
     // The steering input arrives once per call: spread its change over the fixed steps this call runs, the wheel's
     // real speed (a step that runs none carries the change on to the next)
     let fixedSteps = 0;
@@ -4780,7 +4791,8 @@ export class VehiclePhysics {
           // Camber thrust (toward the lean) as a shift of the slip angle. It comes with rolling: a leaning tyre that
           // stands still pushes nowhere, so the shift fades in over the first metres per second
           const camberShift = Math.sin(w.camberLeftRad) * cam.camberGain * Math.min(1, absVx / CAMBER_THRUST_FULL_MS);
-          const tanEff = Math.tan(Math.atan(w.tanSlipAngle) - camberShift);
+          const effSlipAngle = clamp(Math.atan(w.tanSlipAngle) - camberShift, -MAX_EFF_SLIP_ANGLE_RAD, MAX_EFF_SLIP_ANGLE_RAD);
+          const tanEff = Math.tan(effSlipAngle);
           brushForces(bt, w.slipRatio, tanEff, tanPeak, _brush);
           s = _brush.slipNorm;
           // A brush tyre loses grip with its sliding speed (with extra post-peak sensitivity once fully sliding)
@@ -4826,8 +4838,10 @@ export class VehiclePhysics {
         w.combinedSlip = s;
 
         // Low-speed contact damping (keeps a parked car from ringing on the carcass spring)
-        const invMaxX = 1 / (muX * fz);
-        const invMaxY = 1 / (muY * fz);
+        const maxX = muX * fz;
+        const maxY = muY * fz;
+        const invMaxX = maxX > 0 ? 1 / maxX : 0;
+        const invMaxY = maxY > 0 ? 1 / maxY : 0;
         const slipUse = Math.hypot(fx * invMaxX, fy * invMaxY);
         const fade = Math.max(0, 1 - absVx / LOW_SPEED_FADE_MS);
         let use = slipUse;
@@ -4876,6 +4890,13 @@ export class VehiclePhysics {
         const twistRate = psiRate - (absVx / Math.max(1e-3, w.patchHalfLengthM)) * w.twistRad;
         const mTwistMax = kTwist * maxTwist;
         w.mzTwist = -clamp(kTwist * (w.twistRad + PATCH_TWIST_DAMPING_S * twistRate), -mTwistMax, mTwistMax);
+        // Parked hysteresis damping (`PATCH_TWIST_DAMPING_S`) settles a stationary rim, but fades out once rolling
+        // (`LOW_SPEED_FADE_MS`) so high-speed braking / compliance snaps do not spike the steering wheel; the car body
+        // keeps `w.mzTwist` untouched so handling and lap times are bit-identical
+        w.mzTwistRack =
+          fade > 0
+            ? -clamp(kTwist * (w.twistRad + fade * PATCH_TWIST_DAMPING_S * twistRate), -mTwistMax, mTwistMax)
+            : -clamp(kTwist * w.twistRad, -mTwistMax, mTwistMax);
       } else {
         w.combinedSlip = 0;
         w.circleFraction = 0;
@@ -4884,6 +4905,7 @@ export class VehiclePhysics {
         w.mz = 0;
         w.mzRack = 0;
         w.mzTwist = 0;
+        w.mzTwistRack = 0;
         w.twistRad = 0;
         w.mx = 0;
       }
@@ -4904,7 +4926,7 @@ export class VehiclePhysics {
         _kpGeo.scrubRadiusM = kin.kingpinScrubM;
         _kpGeo.casterTrailM = kin.kingpinTrailM;
         const tyreKingpinNm = kingpinMomentNm(
-          _ex, _ey, _ez, _n, _fw, _lw, w.isLeft ? -1 : 1, w.steerRad, w.loadedRadius, _kpGeo, fx, fy, fz, w.mzRack + w.mzTwist, w.mx
+          _ex, _ey, _ez, _n, _fw, _lw, w.isLeft ? -1 : 1, w.steerRad, w.loadedRadius, _kpGeo, fx, fy, fz, w.mzRack + w.mzTwistRack, w.mx
         );
         w.gyroSteerNm = this.wheelGyroSteerNm(w, _fw);
         // A kerb's hit pushes the patch back at the scrub radius (KERB_STRIKE_FX_PER_N)

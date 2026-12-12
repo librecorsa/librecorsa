@@ -100,7 +100,7 @@ Phones and thin laptops often throttle after a few minutes as heat builds up. **
 ## Saved data
 
 - **Stored per browser:** Settings, lap history, ghosts, and car setups live in your current browser's storage. Separate browsers (and an iOS Home Screen install) do not share saves.
-- **Ghosts:** Export individual laps with **Save ghost file** on the lap summary card, or use **Export my best** and **Import ghost file** in the pause menu's **Lap times** tab.
+- **Ghosts:** Export individual laps with **Save ghost file** on the lap summary card, or use **Export my best** and **Import ghost file** in the pause menu's **Lap times** tab (see [Exported lap files](TELEMETRY.md#exported-lap-files) for the `.json` format).
 - **Driver identity key:** Signs your online leaderboard laps. Back it up or transfer it via **Settings > Profile and data > Data > Identity key** (**Save** / **Load**).
 - **Reset all settings:** `"Restores default controls, assists, display and audio"` while preserving your driver profile, setups, and lap times.
 - **Clear saved data:** `"Deletes local settings, driver key, laps, ghosts and setups"` and reloads the page.

@@ -88,11 +88,12 @@ export const RACE_MIN_SEATS = 12;
 
 /**
  * The pairs, chosen by hand so every circuit that races and every car is on the list (14 Dec 2026: 38 circuits, 27 cars,
- * 81 pairs), at most three pairs a circuit and the cars in fair shares. From RACE_PAIRS_FROM_MS a week deals 336 races
- * from it (48 a day between the long and the weekly races) in week-long decks, so every pair runs three times a week or
- * more: checked for every week of the challenge's rotation, and none short to 2030 (measured 10 Dec 2026). The day-long
- * decks before it held 66 at most (a 67th left a pair two runs short in a week, and the shuffle being a fresh one each
- * day, seven weeks of 2027 left one at two runs even so; these 81 on day-long decks would leave 40). Only pairs where:
+ * 80 pairs), at most three pairs a circuit, favouring modern racecars (GT3, GTE, GT1, GT4, Hypercar, Prototypes, F1 and
+ * Stock Car) over historical, older touring and road cars (each still represented). From RACE_PAIRS_FROM_MS a week deals
+ * 336 races from it (48 a day between the long and the weekly races) in week-long decks, so every pair runs three times
+ * a week or more: checked for every week of the challenge's rotation. The day-long decks before it held 66 at most (a
+ * 67th left a pair two runs short in a week, and the shuffle being a fresh one each day, seven weeks of 2027 left one at
+ * two runs even so; these 80 on day-long decks would leave 40). Only pairs where:
  * - the race fits: at least three laps at a good pace in RACE_TARGET_S (no Le Mans, no slow car on VIR's Grand Course);
  * - the AI races the car there cleanly, for the race against the AI a lone entrant gets: on its plan where the car has a
  *   passed plan check (track_data.json `aiPlans`, or `aiPlansByLine.gt3` for the cars that track plans their own way, as
@@ -105,10 +106,11 @@ export const RACE_MIN_SEATS = 12;
  * (scripts/ai/check-lines.ts --own on the hosted track files, 7 Dec 2026; the MX-5 GT4's, Copa Montana's, JS P4's and
  * CAT04's, 8 Dec; the Audi R8 Hypercar's at Sebring, 9 Dec; the LMDh's and the AMG's at Daytona and the Copa Montana's at
  * the Glen's short course, for NASCAR's week there, 10 Dec; the six GTE, GT1, LMP2 and Hypercar cars', the F1 2007's at
- * Las Vegas and the Copa Montana's on Daytona's oval, 10 Dec, for the list from RACE_PAIRS_FROM_MS).
+ * Las Vegas and the Copa Montana's on Daytona's oval, 10 Dec; the modern-racecar rebalance pairs, 11 Dec, all 0 barrier
+ * hits and 0 off-track frames, for the list from RACE_PAIRS_FROM_MS).
  */
 export const RACE_PAIRS: readonly RacePair[] = [
-  // GT: the AMG and the BMW M4 in turn, the M6 and the MX-5 GT4
+  // GT3: AMG, BMW M4 and BMW M6
   { trackId: "spielberg", vehicle: "amg-gt3", lapS: 89.4 },
   { trackId: "daytona", vehicle: "amg-gt3", car: "bmw-m4-gt3", lapS: 105.4, ownDriver: true },
   { trackId: "oschersleben", vehicle: "amg-gt3", lapS: 86.9 },
@@ -117,30 +119,46 @@ export const RACE_PAIRS: readonly RacePair[] = [
   { trackId: "okayama", vehicle: "amg-gt3", car: "bmw-m4-gt3", lapS: 89.4 },
   { trackId: "chang", vehicle: "amg-gt3", car: "bmw-m4-gt3", lapS: 95.8 },
   { trackId: "vir_grand_east", vehicle: "amg-gt3", lapS: 152.1 },
+  { trackId: "sachsenring", vehicle: "amg-gt3", lapS: 79.8 },
+  { trackId: "riverside", vehicle: "amg-gt3", car: "bmw-m4-gt3", lapS: 96.5 },
+  { trackId: "rwanda_official_short", vehicle: "amg-gt3", car: "bmw-m4-gt3", lapS: 110.4 },
+  { trackId: "norisring", vehicle: "amg-gt3", lapS: 52.0 },
   { trackId: "sachsenring", vehicle: "bmw-m6-gt3", lapS: 86.3, ownDriver: true },
   { trackId: "vir_grand_west", vehicle: "bmw-m6-gt3", lapS: 161.3, ownDriver: true },
+  { trackId: "spielberg", vehicle: "bmw-m6-gt3", lapS: 92.9, ownDriver: true },
+  { trackId: "bridgehampton", vehicle: "bmw-m6-gt3", lapS: 87.5, ownDriver: true },
+  // GT4: Mazda MX-5 GT4
   { trackId: "chang", vehicle: "mx5-gt4", lapS: 111.9, ownDriver: true },
-  // From RACE_PAIRS_FROM_MS: the GTE cars (the 911 RSR, the 488 and the Vantage) and the GT-R GT1
+  { trackId: "okayama_piper", vehicle: "mx5-gt4", lapS: 57.5, ownDriver: true },
+  { trackId: "watkins_glen_short", vehicle: "mx5-gt4", lapS: 82.9, ownDriver: true },
+  // GTE and GT1: 911 RSR, 488 GTE, Vantage GTE and GT-R GT1
   { trackId: "watkins_glen", vehicle: "porsche-911-rsr", lapS: 117.4, ownDriver: true },
   { trackId: "road_america", vehicle: "porsche-911-rsr", lapS: 133.4, ownDriver: true },
+  { trackId: "sebring", vehicle: "porsche-911-rsr", lapS: 123.6, ownDriver: true },
   { trackId: "istanbul_park", vehicle: "ferrari-488-gte", lapS: 119.0, ownDriver: true },
   { trackId: "grobnik", vehicle: "ferrari-488-gte", lapS: 87.6, ownDriver: true },
+  { trackId: "okayama", vehicle: "ferrari-488-gte", lapS: 90.1, ownDriver: true },
   { trackId: "oschersleben", vehicle: "aston-vantage-gte", lapS: 92.4, ownDriver: true },
   { trackId: "willow_springs", vehicle: "aston-vantage-gte", lapS: 79.8, ownDriver: true },
+  { trackId: "bridgehampton", vehicle: "aston-vantage-gte", lapS: 85.5, ownDriver: true },
   { trackId: "sachsenring", vehicle: "nissan-gtr-gt1", lapS: 91.9, ownDriver: true },
   { trackId: "barbagallo", vehicle: "nissan-gtr-gt1", lapS: 59.5, ownDriver: true },
-  // The Hypercars (the LMDh, the R8 Hypercar and, from RACE_PAIRS_FROM_MS, the Vanwall) and the prototypes (the MTR
-  // 496R, the JS P4 and, from RACE_PAIRS_FROM_MS, the Oreca 07)
+  { trackId: "willow_springs", vehicle: "nissan-gtr-gt1", lapS: 78.1, ownDriver: true },
+  { trackId: "riverside", vehicle: "nissan-gtr-gt1", lapS: 100.6, ownDriver: true },
+  // Hypercars (LMDh, R8 Hypercar, Vanwall) and prototypes (MTR 496R, JS P4, Oreca 07)
   { trackId: "istanbul_park", vehicle: "lc-lmdh", lapS: 106.2, ownDriver: true },
   { trackId: "road_america_moto", vehicle: "lc-lmdh", lapS: 120.3, ownDriver: true },
   { trackId: "daytona", vehicle: "lc-lmdh", lapS: 94.4, ownDriver: true },
   { trackId: "sebring", vehicle: "audi-r8-hit", lapS: 111.4, ownDriver: true },
+  { trackId: "road_america", vehicle: "audi-r8-hit", lapS: 109.2, ownDriver: true },
   { trackId: "valencia", vehicle: "mtr-496r", lapS: 122.4, ownDriver: true },
   { trackId: "vir_patriot_reverse", vehicle: "mtr-496r", lapS: 40.1 },
   { trackId: "jeddah", vehicle: "mtr-496r", lapS: 119.6, ownDriver: true },
   { trackId: "road_america", vehicle: "ligier-jsp4", lapS: 135.8, ownDriver: true },
+  { trackId: "barbagallo", vehicle: "ligier-jsp4", lapS: 57.3, ownDriver: true },
   { trackId: "daytona", vehicle: "oreca-07", lapS: 98.1, ownDriver: true },
   { trackId: "spielberg", vehicle: "oreca-07", lapS: 85.2, ownDriver: true },
+  { trackId: "watkins_glen", vehicle: "oreca-07", lapS: 100.8, ownDriver: true },
   { trackId: "sebring", vehicle: "vanwall-680", lapS: 114.6, ownDriver: true },
   { trackId: "rwanda_official", vehicle: "vanwall-680", lapS: 127.3, ownDriver: true },
   // Single-seaters: the 2026 prototype, the 2025 car and the 2007 grid
@@ -159,45 +177,27 @@ export const RACE_PAIRS: readonly RacePair[] = [
   { trackId: "monaco", vehicle: "f1-2007", lapS: 83.1, ownDriver: true },
   { trackId: "istanbul_park", vehicle: "f1-2007", lapS: 100.4, ownDriver: true },
   { trackId: "las_vegas", vehicle: "f1-2007", lapS: 108.5, ownDriver: true },
+  { trackId: "chang", vehicle: "f1-2007", lapS: 82.4, ownDriver: true },
   // The Formula Student CAT04 on a short, tight layout, as its author recommends
   { trackId: "sachsenring_short", vehicle: "cat04", lapS: 52.5, ownDriver: true },
-  // The cup cars and the road cars: the Coupé Cup's Scirocco, the Liana and the Zonda
-  { trackId: "norisring", vehicle: "vw-scirocco-gtx", lapS: 70.6 },
-  { trackId: "spielberg_south", vehicle: "vw-scirocco-gtx", lapS: 66.7 },
-  { trackId: "riverside_short", vehicle: "vw-scirocco-gtx", lapS: 103.9 },
-  { trackId: "sachsenring_short", vehicle: "vw-scirocco-gtx", lapS: 48.3, ownDriver: true },
-  { trackId: "barbagallo", vehicle: "liana", lapS: 82.3 },
-  { trackId: "okayama_piper", vehicle: "liana", lapS: 75.9 },
-  { trackId: "speedvegas", vehicle: "liana", lapS: 73.5, ownDriver: true },
-  { trackId: "vir_south", vehicle: "liana", lapS: 97.7, ownDriver: true },
+  // Track hypercar (Zonda C12R) and Stock Car (Copa Montana)
   { trackId: "speedvegas", vehicle: "zonda-c12r", lapS: 46.9, ownDriver: true },
   { trackId: "las_vegas", vehicle: "zonda-c12r", lapS: 121.0, ownDriver: true },
   { trackId: "monaco", vehicle: "zonda-c12r", lapS: 91.9, ownDriver: true },
-  // Stock Car: the Copa Montana, and from RACE_PAIRS_FROM_MS on Daytona's oval
   { trackId: "watkins_glen_short", vehicle: "copa-montana", lapS: 88.4, ownDriver: true },
   { trackId: "barbagallo", vehicle: "copa-montana", lapS: 63.9, ownDriver: true },
   { trackId: "daytona_oval", vehicle: "copa-montana", lapS: 61.7, ownDriver: true },
-  // Touring and GT racers of the 80s and 90s
+  // Road and cup cars (kept at one slot each so every car stays in rotation)
+  { trackId: "riverside_short", vehicle: "vw-scirocco-gtx", lapS: 103.9 },
+  { trackId: "vir_south", vehicle: "liana", lapS: 97.7, ownDriver: true },
+  // Historical and older touring / GT racers (kept to one or two slots each)
   { trackId: "okayama", vehicle: "nissan-r33-jgtc", lapS: 95.7 },
-  { trackId: "riverside", vehicle: "nissan-r33-jgtc", lapS: 100.8, ownDriver: true },
-  { trackId: "willow_springs", vehicle: "nissan-r33-jgtc", lapS: 78.2, ownDriver: true },
   { trackId: "grobnik", vehicle: "nissan-r33-jgtc", lapS: 89.9, ownDriver: true },
   { trackId: "vir_north", vehicle: "nissan-r32-jtcc", lapS: 96.1, ownDriver: true },
-  { trackId: "watkins_glen_short", vehicle: "nissan-r32-jtcc", lapS: 85.3, ownDriver: true },
   { trackId: "okayama_piper", vehicle: "nissan-r32-jtcc", lapS: 59.6 },
-  { trackId: "rwanda_official_short", vehicle: "nissan-r32-jtcc", lapS: 126.6 },
-  { trackId: "vir_south", vehicle: "bmw-m1-procar", lapS: 72.4, ownDriver: true },
-  { trackId: "okayama", vehicle: "bmw-m1-procar", lapS: 104.1 },
   { trackId: "norisring", vehicle: "bmw-m1-procar", lapS: 58.6, ownDriver: true },
-  // The classics: the 934 and the Chaparral 2Ds
-  { trackId: "spielberg", vehicle: "porsche-934-rsr", lapS: 108.4, ownDriver: true },
   { trackId: "watkins_glen", vehicle: "porsche-934-rsr", lapS: 139.1, ownDriver: true },
-  { trackId: "sebring", vehicle: "porsche-934-rsr", lapS: 156.7, ownDriver: true },
   { trackId: "riverside_nascar", vehicle: "chaparral-2d", lapS: 91.7 },
-  { trackId: "bridgehampton", vehicle: "chaparral-2d", lapS: 109.6, ownDriver: true },
-  { trackId: "sachsenring", vehicle: "chaparral-2d", lapS: 105.4, ownDriver: true },
-  { trackId: "road_america", vehicle: "chaparral-2d-67", lapS: 153.8, ownDriver: true },
-  { trackId: "watkins_glen_short", vehicle: "chaparral-2d-67", lapS: 89.4, ownDriver: true },
   { trackId: "spielberg_south", vehicle: "chaparral-2d-67", lapS: 60.6, ownDriver: true },
 ];
 
@@ -255,26 +255,78 @@ export const planKeyOf = (p: Pick<RacePair, "trackId" | "vehicle">): string => `
  * the Monday after the deploy then
  */
 export const RACE_PAIRS_FROM_MS = Date.UTC(2026, 11, 14);
-/** The pairs RACE_PAIRS gained on RACE_PAIRS_FROM_MS (`planKeyOf`) */
-const ADDED_FROM_2026_W51: ReadonlySet<string> = new Set([
-  "watkins_glen|porsche-911-rsr",
-  "road_america|porsche-911-rsr",
-  "istanbul_park|ferrari-488-gte",
-  "grobnik|ferrari-488-gte",
-  "oschersleben|aston-vantage-gte",
-  "willow_springs|aston-vantage-gte",
-  "sachsenring|nissan-gtr-gt1",
-  "barbagallo|nissan-gtr-gt1",
-  "daytona|oreca-07",
-  "spielberg|oreca-07",
-  "sebring|vanwall-680",
-  "rwanda_official|vanwall-680",
-  "jeddah|lc25",
-  "las_vegas|f1-2007",
-  "daytona_oval|copa-montana",
-]);
-/** The list the races were dealt from before RACE_PAIRS_FROM_MS, a day-long deck at a time: RACE_PAIRS, in its order, but the pairs added then */
-export const RACE_PAIRS_BEFORE_2026_W51: readonly RacePair[] = RACE_PAIRS.filter((p) => !ADDED_FROM_2026_W51.has(planKeyOf(p)));
+/**
+ * The list the races were dealt from before RACE_PAIRS_FROM_MS, a day-long deck at a time (66 pairs, frozen so the
+ * races before Monday 14 Dec 2026 stay identical to what players already see on the Races card)
+ */
+export const RACE_PAIRS_BEFORE_2026_W51: readonly RacePair[] = [
+  { trackId: "spielberg", vehicle: "amg-gt3", lapS: 89.4 },
+  { trackId: "daytona", vehicle: "amg-gt3", car: "bmw-m4-gt3", lapS: 105.4, ownDriver: true },
+  { trackId: "oschersleben", vehicle: "amg-gt3", lapS: 86.9 },
+  { trackId: "bridgehampton", vehicle: "amg-gt3", car: "bmw-m4-gt3", lapS: 82.6 },
+  { trackId: "vir", vehicle: "amg-gt3", lapS: 104.6 },
+  { trackId: "okayama", vehicle: "amg-gt3", car: "bmw-m4-gt3", lapS: 89.4 },
+  { trackId: "chang", vehicle: "amg-gt3", car: "bmw-m4-gt3", lapS: 95.8 },
+  { trackId: "vir_grand_east", vehicle: "amg-gt3", lapS: 152.1 },
+  { trackId: "sachsenring", vehicle: "bmw-m6-gt3", lapS: 86.3, ownDriver: true },
+  { trackId: "vir_grand_west", vehicle: "bmw-m6-gt3", lapS: 161.3, ownDriver: true },
+  { trackId: "chang", vehicle: "mx5-gt4", lapS: 111.9, ownDriver: true },
+  { trackId: "istanbul_park", vehicle: "lc-lmdh", lapS: 106.2, ownDriver: true },
+  { trackId: "road_america_moto", vehicle: "lc-lmdh", lapS: 120.3, ownDriver: true },
+  { trackId: "daytona", vehicle: "lc-lmdh", lapS: 94.4, ownDriver: true },
+  { trackId: "sebring", vehicle: "audi-r8-hit", lapS: 111.4, ownDriver: true },
+  { trackId: "valencia", vehicle: "mtr-496r", lapS: 122.4, ownDriver: true },
+  { trackId: "vir_patriot_reverse", vehicle: "mtr-496r", lapS: 40.1 },
+  { trackId: "jeddah", vehicle: "mtr-496r", lapS: 119.6, ownDriver: true },
+  { trackId: "road_america", vehicle: "ligier-jsp4", lapS: 135.8, ownDriver: true },
+  { trackId: "grobnik", vehicle: "lc26", lapS: 64.9 },
+  { trackId: "riverside", vehicle: "lc26", lapS: 77.7 },
+  { trackId: "rwanda_official_short", vehicle: "lc26", lapS: 93.3 },
+  { trackId: "willow_springs", vehicle: "lc26", lapS: 57.5 },
+  { trackId: "monaco", vehicle: "lc26", lapS: 78.4 },
+  { trackId: "qiddiya", vehicle: "lc26", lapS: 145.4, ownDriver: true },
+  { trackId: "rwanda_official", vehicle: "lc26", lapS: 107.9 },
+  { trackId: "las_vegas", vehicle: "lc25", lapS: 98.2, ownDriver: true },
+  { trackId: "valencia", vehicle: "lc25", lapS: 98.1, ownDriver: true },
+  { trackId: "oschersleben", vehicle: "lc25", lapS: 66.3, ownDriver: true },
+  { trackId: "jeddah", vehicle: "f1-2007", lapS: 106.1, ownDriver: true },
+  { trackId: "monaco", vehicle: "f1-2007", lapS: 83.1, ownDriver: true },
+  { trackId: "istanbul_park", vehicle: "f1-2007", lapS: 100.4, ownDriver: true },
+  { trackId: "sachsenring_short", vehicle: "cat04", lapS: 52.5, ownDriver: true },
+  { trackId: "norisring", vehicle: "vw-scirocco-gtx", lapS: 70.6 },
+  { trackId: "spielberg_south", vehicle: "vw-scirocco-gtx", lapS: 66.7 },
+  { trackId: "riverside_short", vehicle: "vw-scirocco-gtx", lapS: 103.9 },
+  { trackId: "sachsenring_short", vehicle: "vw-scirocco-gtx", lapS: 48.3, ownDriver: true },
+  { trackId: "barbagallo", vehicle: "liana", lapS: 82.3 },
+  { trackId: "okayama_piper", vehicle: "liana", lapS: 75.9 },
+  { trackId: "speedvegas", vehicle: "liana", lapS: 73.5, ownDriver: true },
+  { trackId: "vir_south", vehicle: "liana", lapS: 97.7, ownDriver: true },
+  { trackId: "speedvegas", vehicle: "zonda-c12r", lapS: 46.9, ownDriver: true },
+  { trackId: "las_vegas", vehicle: "zonda-c12r", lapS: 121.0, ownDriver: true },
+  { trackId: "monaco", vehicle: "zonda-c12r", lapS: 91.9, ownDriver: true },
+  { trackId: "watkins_glen_short", vehicle: "copa-montana", lapS: 88.4, ownDriver: true },
+  { trackId: "barbagallo", vehicle: "copa-montana", lapS: 63.9, ownDriver: true },
+  { trackId: "okayama", vehicle: "nissan-r33-jgtc", lapS: 95.7 },
+  { trackId: "riverside", vehicle: "nissan-r33-jgtc", lapS: 100.8, ownDriver: true },
+  { trackId: "willow_springs", vehicle: "nissan-r33-jgtc", lapS: 78.2, ownDriver: true },
+  { trackId: "grobnik", vehicle: "nissan-r33-jgtc", lapS: 89.9, ownDriver: true },
+  { trackId: "vir_north", vehicle: "nissan-r32-jtcc", lapS: 96.1, ownDriver: true },
+  { trackId: "watkins_glen_short", vehicle: "nissan-r32-jtcc", lapS: 85.3, ownDriver: true },
+  { trackId: "okayama_piper", vehicle: "nissan-r32-jtcc", lapS: 59.6 },
+  { trackId: "rwanda_official_short", vehicle: "nissan-r32-jtcc", lapS: 126.6 },
+  { trackId: "vir_south", vehicle: "bmw-m1-procar", lapS: 72.4, ownDriver: true },
+  { trackId: "okayama", vehicle: "bmw-m1-procar", lapS: 104.1 },
+  { trackId: "norisring", vehicle: "bmw-m1-procar", lapS: 58.6, ownDriver: true },
+  { trackId: "spielberg", vehicle: "porsche-934-rsr", lapS: 108.4, ownDriver: true },
+  { trackId: "watkins_glen", vehicle: "porsche-934-rsr", lapS: 139.1, ownDriver: true },
+  { trackId: "sebring", vehicle: "porsche-934-rsr", lapS: 156.7, ownDriver: true },
+  { trackId: "riverside_nascar", vehicle: "chaparral-2d", lapS: 91.7 },
+  { trackId: "bridgehampton", vehicle: "chaparral-2d", lapS: 109.6, ownDriver: true },
+  { trackId: "sachsenring", vehicle: "chaparral-2d", lapS: 105.4, ownDriver: true },
+  { trackId: "road_america", vehicle: "chaparral-2d-67", lapS: 153.8, ownDriver: true },
+  { trackId: "watkins_glen_short", vehicle: "chaparral-2d-67", lapS: 89.4, ownDriver: true },
+  { trackId: "spielberg_south", vehicle: "chaparral-2d-67", lapS: 60.6, ownDriver: true },
+];
 
 /** A list of the races' pairs and how long its decks deal: a UTC day, or a challenge week (Monday to Monday) */
 export interface RaceList {
@@ -296,27 +348,28 @@ export const LONG_RACE_MINUTES = [30, 35, 40, 45] as const;
 export const longRaceLapsFor = (minutes: number, lapS: number): number => timedRaceLapEstimate(minutes, lapS * DRIVER_PACE);
 
 /**
- * The pairs the hourly long race (#413) is run on, a pair of RACE_PAIRS each (the same AI checks): GT3s, the LMDh
- * (a Hypercar) and the MTR (a prototype), the JGTC car and single-seaters, on real circuits with a pit lane (no hill climb,
- * no kart track, no drift layout). The long race has free pit stops, as a private room's race has, and none required
- * (drive-session.ts; the 15-minute races have none): each driver starts on the tyre they pick (it runs on their own
- * setups) and stops for fresh ones when they like. A lone entrant races the AI instead, an AI race with the same free
- * stops (session-race-setup.ts `weeklyRaceTerms`). Each pair here was run as that race: 45 minutes, five AI cars on
- * the default tyres, free stops (scripts/ai/lib/stand-in-race.ts): every car finished, on the lap after the time, and
- * none out or a lap down. Each was also run 45 minutes with no stop on the car's hardest dry tyre, which says whether a
- * driver can save the stop. The nine from before the stops (8 Dec 2026): the most worn tyre of the field at most 0.76
- * of the way to its grip cliff at 45 minutes, no car out or a lap down. The four in the pool for the stops (10 Dec
- * 2026): the hardest tyre 0.8 of the way at Daytona in the LMDh, 0.89 at Riverside in the LC26, 0.96 there in the R33
- * and at its cliff by 45 minutes at Grobnik in the R33; with free stops every AI car stopped once, on two seeds each.
- * (Their places in the list set the deal: Daytona's, second, keeps every list pair at three races a week in the
- * schedule suite's weeks, and leaves one week of 2027 fewer with a pair at two.) A softer tyre may not last (the LC26's and the LMDh's softs reach the cliff past half
- * distance), so the Races card says a harder one can save the stop. Left out: VIR North in the R32 (with free stops a
- * car stayed out on its softs and fell a lap down; with none the hardest tyre is past its cliff), Daytona in the AMG
- * (with free stops four of five AI cars ran their tyres past the cliff and retired; it raced clean only with a stop
- * required), the Porsche 934 (a classic, not a long-race car; with free stops it races clean on its softs at
- * Spielberg, the Glen and Sebring, but on its hardest tyre the AI spun 36 to 129 times in 45 minutes), and AI races with
- * cars out or laps down, or off the road all race (Monaco, Oschersleben, Istanbul in the F1 2007, Sebring and Road
- * America in the LMDh, VIR and Watkins Glen in the AMG; Okayama and Spielberg in the AMG once the AI pits)
+ * The pairs the hourly long race (#413) is run on from RACE_PAIRS_FROM_MS, a pair of RACE_PAIRS each (the same AI
+ * checks): GT3s, the LMDh (a Hypercar), the MTR (a prototype), single-seaters, and one JGTC pair (Okayama), on real
+ * circuits with a pit lane (no hill climb, no kart track, no drift layout). The long race has free pit stops, as a
+ * private room's race has, and none required (drive-session.ts; the 15-minute races have none): each driver starts on
+ * the tyre they pick (it runs on their own setups) and stops for fresh ones when they like. A lone entrant races the
+ * AI instead, an AI race with the same free stops (session-race-setup.ts `weeklyRaceTerms`). Each pair here was run as
+ * that race: 45 minutes, five AI cars on the default tyres, free stops (scripts/ai/lib/stand-in-race.ts): every car
+ * finished, on the lap after the time, and none out or a lap down. Each was also run 45 minutes with no stop on the
+ * car's hardest dry tyre, which says whether a driver can save the stop. The nine from before the stops (8 Dec 2026):
+ * the most worn tyre of the field at most 0.76 of the way to its grip cliff at 45 minutes, no car out or a lap down.
+ * Daytona in the LMDh and Riverside in the LC26 (10 Dec 2026): hardest tyre 0.80 and 0.89 of the way to its cliff; with
+ * free stops every AI car stopped once, on two seeds each. Riverside and Grobnik in the R33 stay in the frozen pre-W51
+ * pool (`LONG_RACE_PAIRS_BEFORE_2026_W51`) and drop off from RACE_PAIRS_FROM_MS so the hourly long race favours modern
+ * GT3, Hypercar, prototype and single-seater cars (10 of 11 pairs) over older cars. A softer tyre may not last (the
+ * LC26's and the LMDh's softs reach the cliff past half distance), so the Races card says a harder one can save the
+ * stop. Left out: VIR North in the R32 (with free stops a car stayed out on its softs and fell a lap down; with none
+ * the hardest tyre is past its cliff), Daytona in the AMG (with free stops four of five AI cars ran their tyres past
+ * the cliff and retired; it raced clean only with a stop required), the Porsche 934 (a classic, not a long-race car;
+ * with free stops it races clean on its softs at Spielberg, the Glen and Sebring, but on its hardest tyre the AI spun
+ * 36 to 129 times in 45 minutes), and AI races with cars out or laps down, or off the road all race (Monaco,
+ * Oschersleben, Istanbul in the F1 2007, Sebring and Road America in the LMDh, VIR and Watkins Glen in the AMG; Okayama
+ * and Spielberg in the AMG once the AI pits)
  */
 export const LONG_RACE_PAIRS: readonly RacePair[] = [
   { trackId: "chang", vehicle: "amg-gt3", car: "bmw-m4-gt3", lapS: 95.8 },
@@ -330,9 +383,19 @@ export const LONG_RACE_PAIRS: readonly RacePair[] = [
   { trackId: "rwanda_official", vehicle: "lc26", lapS: 107.9 },
   { trackId: "valencia", vehicle: "lc25", lapS: 98.1, ownDriver: true },
   { trackId: "riverside", vehicle: "lc26", lapS: 77.7 },
+];
+
+/** The long-race pool used before RACE_PAIRS_FROM_MS (frozen so pre-W51 races stay unchanged) */
+export const LONG_RACE_PAIRS_BEFORE_2026_W51: readonly RacePair[] = [
+  ...LONG_RACE_PAIRS,
   { trackId: "riverside", vehicle: "nissan-r33-jgtc", lapS: 100.8, ownDriver: true },
   { trackId: "grobnik", vehicle: "nissan-r33-jgtc", lapS: 89.9, ownDriver: true },
 ];
+
+/** The long-race pool in force at `startsMs` (RACE_PAIRS_FROM_MS) */
+export function longRacePoolAt(startsMs: number): readonly RacePair[] {
+  return startsMs >= RACE_PAIRS_FROM_MS ? LONG_RACE_PAIRS : LONG_RACE_PAIRS_BEFORE_2026_W51;
+}
 
 /** The hour's first race: the previous slot started in an earlier hour (at :00 with 15-minute slots). The long race */
 export const isLongRaceSlot = (index: number, slotS: number): boolean =>
@@ -424,24 +487,25 @@ function longDealt(hour: number, pool: readonly RacePair[]): RacePair {
 }
 
 /**
- * The long race of slot `index` (an hour's first, `isLongRaceSlot`): its pair, the hours taking LONG_RACE_PAIRS in
+ * The long race of slot `index` (an hour's first, `isLongRaceSlot`): its pair, the hours taking the long-race pool in
  * shuffled decks one after another (every pair once a deck, none two hours running), and its time, drawn from
  * LONG_RACE_MINUTES for the hour. The week's own pair races at half past the hour: an hour dealt it takes the next
  * pair of its deck that is neither that nor the hour before's or after's. Worked out from the slot alone, so every
  * split and the look ahead agree
  */
-export function longRaceOf(index: number, slotS: number = DEFAULT_RACE_SLOT_S, pool: readonly RacePair[] = LONG_RACE_PAIRS): { pair: RacePair; minutes: number } {
+export function longRaceOf(index: number, slotS: number = DEFAULT_RACE_SLOT_S, pool?: readonly RacePair[]): { pair: RacePair; minutes: number } {
   const startsMs = index * slotS * 1000;
+  const activePool = pool ?? longRacePoolAt(startsMs);
   const hour = Math.floor(startsMs / HOUR_MS);
   const week = weeklyPair(startsMs);
   const isWeek = (p: RacePair) => p.trackId === week.trackId && p.vehicle === week.vehicle;
-  let pair = longDealt(hour, pool);
-  if (isWeek(pair) && pool.length >= 4) {
-    const deck = Math.floor(hour / pool.length);
-    const cards = longDeck(pool, deck);
-    const at = hour - deck * pool.length;
-    const before = longDealt(hour - 1, pool);
-    const after = longDealt(hour + 1, pool);
+  let pair = longDealt(hour, activePool);
+  if (isWeek(pair) && activePool.length >= 4) {
+    const deck = Math.floor(hour / activePool.length);
+    const cards = longDeck(activePool, deck);
+    const at = hour - deck * activePool.length;
+    const before = longDealt(hour - 1, activePool);
+    const after = longDealt(hour + 1, activePool);
     for (let k = 1; k < cards.length; k++) {
       const c = cards[(at + k) % cards.length];
       if (!isWeek(c) && c !== before && c !== after) {
@@ -465,6 +529,8 @@ const dealCaches = new WeakMap<readonly RacePair[], Map<string, Map<number, Race
 const DEAL_CACHE_SIZE = 6;
 /** A dealt pair is not dealt again within this many races, where another fits */
 const RECENT_RACES = 6;
+/** In week-long deals, the same car is avoided within this many consecutive slots when another pair fits */
+const RECENT_VEHICLES = 4;
 /** Mixed into a week-long deal's seed, so a week's decks are not the decks of the day it starts on */
 const WEEK_DEAL_SEED = 0x632be5ab;
 
@@ -503,11 +569,21 @@ function dealPairs(startsMs: number, slotS: number, pairs: readonly RacePair[], 
   let hand: RacePair[] = [];
   let prev: RacePair | null = null;
   const recent: RacePair[] = [];
+  const recentVehicles: VehicleModelId[] = [];
+  const pushVehicle = (v: VehicleModelId) => {
+    recentVehicles.push(v);
+    if (recentVehicles.length > RECENT_VEHICLES) recentVehicles.shift();
+  };
+  const tiers =
+    deal === "week"
+      ? ([[true, true, true], [true, true, false], [true, false, false], [false, false, false]] as const)
+      : ([[true, true, false], [true, false, false], [false, false, false]] as const);
   for (let index = first; index < end; index++) {
     const fixed = fixedPairOf(index, slotS, weekly);
     if (fixed || dealt.length === 0) {
       // (nothing to deal: the week's own pair stands in)
       prev = fixed ?? weeklyPair(index * slotMs);
+      pushVehicle(prev.vehicle);
       out.set(index, prev);
       continue;
     }
@@ -515,17 +591,20 @@ function dealPairs(startsMs: number, slotS: number, pairs: readonly RacePair[], 
     // deal's week may differ, but its first race is always a long one)
     const after = fixedPairOf(index + 1, slotS, weekly && index + 1 < end);
     // A pair dealt in the last few races is taken again only when nothing else fits (a fresh deck's first pairs may
-    // be the last deck's last)
-    const fits = (p: RacePair, ahead: boolean, fresh: boolean) =>
-      (prev === null || !pairsClash(p, prev)) && (!ahead || after === null || !pairsClash(p, after)) && (!fresh || !recent.includes(p));
+    // be the last deck's last); in week-long deals, the same car on another circuit is also spaced out where possible
+    const fits = (p: RacePair, ahead: boolean, fresh: boolean, freshVehicle: boolean) =>
+      (prev === null || !pairsClash(p, prev)) &&
+      (!ahead || after === null || !pairsClash(p, after)) &&
+      (!fresh || !recent.includes(p)) &&
+      (!freshVehicle || !recentVehicles.includes(p.vehicle));
     let pick = -1;
-    for (const [ahead, fresh] of [[true, true], [true, false], [false, false]] as const) {
-      pick = hand.findIndex((p) => fits(p, ahead, fresh));
+    for (const [ahead, fresh, freshVehicle] of tiers) {
+      pick = hand.findIndex((p) => fits(p, ahead, fresh, freshVehicle));
       // Topped up with the next deck when no pair left in this one fits; the race after is left out only when no pair
       // fits both (never, with these pairs: checked)
       if (pick < 0 && hand.length < dealt.length * 2) {
         hand = [...hand, ...deckOf(dealt, seed, deck++)];
-        pick = hand.findIndex((p) => fits(p, ahead, fresh));
+        pick = hand.findIndex((p) => fits(p, ahead, fresh, freshVehicle));
       }
       if (pick >= 0) break;
     }
@@ -534,6 +613,7 @@ function dealPairs(startsMs: number, slotS: number, pairs: readonly RacePair[], 
     hand.splice(pick, 1);
     recent.push(prev);
     if (recent.length > RECENT_RACES) recent.shift();
+    pushVehicle(prev.vehicle);
     out.set(index, prev);
   }
   cache.set(key, out);

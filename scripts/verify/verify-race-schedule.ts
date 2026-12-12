@@ -29,6 +29,7 @@ import {
   LONG_RACE_PAIRS,
   longRaceLapsFor,
   longRaceOf,
+  longRacePoolAt,
   pairsClash,
   planKeyOf,
   RACE_MIN_SEATS,
@@ -116,7 +117,7 @@ const races: ScheduledRace[] = racesFrom(firstIndex, (WEEKS * 7 * DAY_MS) / (S *
         (r) =>
           r.raceMinutes !== undefined &&
           (LONG_RACE_MINUTES as readonly number[]).includes(r.raceMinutes) &&
-          LONG_RACE_PAIRS.some((p) => pairKey(p) === pairKey(r) && p.lapS === r.lapS) &&
+          longRacePoolAt(r.startsMs).some((p) => pairKey(p) === pairKey(r) && p.lapS === r.lapS) &&
           r.laps === longRaceLapsFor(r.raceMinutes, r.lapS) &&
           r.laps <= TIMED_RACE_MAX_LAPS &&
           !r.weekly &&
@@ -135,11 +136,12 @@ const races: ScheduledRace[] = racesFrom(firstIndex, (WEEKS * 7 * DAY_MS) / (S *
   check('long: no pair two hours running', twice.length === 0, twice.slice(0, 3).map((r) => `${new Date(r.startsMs).toISOString().slice(0, 16)} ${pairKey(r)}`).join('; '));
   const onWeek = long.filter((r) => weeklyRaceRuns(r.startsMs) && planKeyOf(r) === planKeyOf(challengeAt(r.startsMs).race));
   check('long: never on the week\'s own pair, which races at half past', onWeek.length === 0, onWeek.slice(0, 3).map(pairKey).join());
+  const longAfterSwitch = long.filter((r) => r.startsMs >= RACE_PAIRS_FROM_MS);
   const longRuns = new Map<string, number>();
-  for (const r of long) longRuns.set(pairKey(r), (longRuns.get(pairKey(r)) ?? 0) + 1);
+  for (const r of longAfterSwitch) longRuns.set(pairKey(r), (longRuns.get(pairKey(r)) ?? 0) + 1);
   check(
     'long: every pair of the pool runs, in fair shares',
-    longRuns.size === LONG_RACE_PAIRS.length && Math.min(...longRuns.values()) >= (long.length / LONG_RACE_PAIRS.length) * 0.7,
+    longRuns.size === LONG_RACE_PAIRS.length && Math.min(...longRuns.values()) >= (longAfterSwitch.length / LONG_RACE_PAIRS.length) * 0.7,
     JSON.stringify(Object.fromEntries(longRuns)),
   );
   check(
@@ -214,7 +216,11 @@ const races: ScheduledRace[] = racesFrom(firstIndex, (WEEKS * 7 * DAY_MS) / (S *
   const spread = [...timesOfPair].map(([k, s]) => s.size / (runsOf.get(k) ?? 1));
   const narrowest = Math.min(...spread);
   // (two dealt races an hour since the long race: 48 clock times a day, half the old 72's spread is the floor)
-  check('shuffle: and each pair runs at a different clock time in half of its races or more', timesOfPair.size === RACE_PAIRS.length && narrowest >= 1 / 2, `narrowest ${(narrowest * 100).toFixed(0)} %`);
+  check(
+    'shuffle: and each pair runs at a different clock time in half of its races or more',
+    RACE_PAIRS.every((p) => timesOfPair.has(pairKey(p))) && narrowest >= 1 / 2,
+    `narrowest ${(narrowest * 100).toFixed(0)} %`,
+  );
   const dayOrder = (d: number) => dealt.filter((r) => Math.floor(r.startsMs / DAY_MS) === d).map(pairKey).join();
   const d0 = Math.floor(FROM / DAY_MS);
   check('shuffle: two days never run in the same order', new Set(Array.from({ length: 28 }, (_, i) => dayOrder(d0 + i))).size === 28);

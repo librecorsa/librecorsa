@@ -367,6 +367,7 @@ export function DataTab() {
           <SettingRow
             label={tx("identityKey")}
             hint={env.driverKey.notice ?? (inApp ? tx("identityKeyHintApp") : tx("identityKeyHint"))}
+            hintLive="polite"
             navDefault
           >
             <Button size="sm" variant="secondary" icon={<Icon name="download" />} onClick={env.driverKey.onExport} data-nav-default="">
