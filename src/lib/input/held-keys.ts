@@ -38,7 +38,80 @@ const SPENT_BY: Record<Exclude<KeyOwner, "drive">, ReadonlySet<string>> = {
 };
 
 const ALT_CODES: ReadonlySet<string> = new Set(["AltLeft", "AltRight"]);
-const META_CODES: ReadonlySet<string> = new Set(["MetaLeft", "MetaRight"]);
+export const META_CODES: ReadonlySet<string> = new Set(["MetaLeft", "MetaRight"]);
+export const isMetaKeyCode = (code: string): boolean => META_CODES.has(code);
+
+/** Structural subset of an element checked by isTextInputTarget (allows testing without DOM globals) */
+export interface TextInputTargetLike {
+  readonly tagName?: string;
+  readonly type?: string;
+  readonly isContentEditable?: boolean;
+}
+
+/**
+ * Whether an event target is a text-entry control that owns keyboard input.
+ * Range sliders (`<input type="range">`) are intentionally exempted so driving keys keep working while adjusting them.
+ */
+export function isTextInputTarget(target: EventTarget | TextInputTargetLike | null | undefined): boolean {
+  if (!target || typeof target !== "object") return false;
+  if (typeof HTMLInputElement !== "undefined" && target instanceof HTMLInputElement) {
+    return target.type !== "range";
+  }
+  if (
+    (typeof HTMLTextAreaElement !== "undefined" && target instanceof HTMLTextAreaElement) ||
+    (typeof HTMLSelectElement !== "undefined" && target instanceof HTMLSelectElement)
+  ) {
+    return true;
+  }
+  if (typeof HTMLElement !== "undefined" && target instanceof HTMLElement) {
+    return target.isContentEditable;
+  }
+  const el = target as TextInputTargetLike;
+  const tag = typeof el.tagName === "string" ? el.tagName.toUpperCase() : "";
+  if (tag === "INPUT") return el.type !== "range";
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  return el.isContentEditable === true;
+}
+
+/** What a keyup releases regardless of target, and whether a camera tap may cycle the view */
+export interface KeyUpReleaseEffect {
+  /** Meta key released: release all held driving and camera state (macOS Cmd shortcuts drop per-key keyups) */
+  readonly releaseAll: boolean;
+  /** Held control flag to clear, if any */
+  readonly heldFlag: (typeof HELD_KEYS)[HeldKeyAction] | null;
+  /** Whether to clear gearUpHeld */
+  readonly clearGearUpHeld: boolean;
+  /** Whether to clear any pending camera hold timer */
+  readonly clearCameraHold: boolean;
+  /** Whether a cancelled camera hold tap may cycle the camera (blocked on non-range text inputs) */
+  readonly allowCameraCycle: boolean;
+}
+
+/** Computes the release actions for a keyup event so held controls always release cleanly even if focus moved to an input */
+export function keyUpRelease(
+  code: string,
+  target: EventTarget | TextInputTargetLike | null | undefined,
+  lookup: ReadonlyMap<string, KeyAction>
+): KeyUpReleaseEffect {
+  if (isMetaKeyCode(code)) {
+    return {
+      releaseAll: true,
+      heldFlag: null,
+      clearGearUpHeld: false,
+      clearCameraHold: false,
+      allowCameraCycle: false,
+    };
+  }
+  const action = lookup.get(code);
+  const clearCameraHold = action === "camera";
+  return {
+    releaseAll: false,
+    heldFlag: action && isHeldKeyAction(action) ? HELD_KEYS[action] : null,
+    clearGearUpHeld: action === "shiftUp",
+    clearCameraHold,
+    allowCameraCycle: clearCameraHold && !isTextInputTarget(target),
+  };
+}
 
 /** The parts of a keydown the tracker reads */
 export interface KeyDownLike {

@@ -463,6 +463,9 @@ const JobResult: React.FC<{ tx: Tx; job: LauncherJob; onRestart: () => void; onD
 /** What to convert: an entry of the import folder, and one of its items (none: all of them) */
 type Target = { folder: string; item?: string; lines?: LineMode };
 
+/** What to run once the converter's tools finish installing */
+type PendingAction = { kind: "convert"; target: Target } | { kind: "test"; packageId: string };
+
 /** An entry's items, when the launcher lists them, beyond the entry being its one item itself */
 const shownItems = (f: ImportFolder): ImportItem[] => {
   const items = Array.isArray(f.items) ? f.items : [];
@@ -494,8 +497,8 @@ export const LauncherImports: React.FC<LauncherImportsProps> = ({ onConverted, o
   const [state, setState] = useState<ImportsState | null>(null);
   const [job, setJob] = useState<LauncherJob | null>(null);
   const [error, setError] = useState<string | null>(null);
-  /** The tools' download asked for: what to convert once they are in */
-  const [askTools, setAskTools] = useState<{ target: Target | null } | null>(null);
+  /** The tools' download or repair asked for: what to run once they are in */
+  const [askTools, setAskTools] = useState<{ action: PendingAction | null; repair?: boolean } | null>(null);
   const [cancelling, setCancelling] = useState(false);
   /** How long a circuit's conversion searches for the AI's racing lines (the player's last choice) */
   const [lineMode, setLineMode] = useState<LineMode>("quick");
@@ -506,8 +509,8 @@ export const LauncherImports: React.FC<LauncherImportsProps> = ({ onConverted, o
   /** The last job's result was put away */
   const [dismissed, setDismissed] = useState<number | null>(null);
   const mounted = useRef(true);
-  /** What to convert when the tools' download ends */
-  const after = useRef<Target | null>(null);
+  /** What to run when the tools' download ends */
+  const after = useRef<PendingAction | null>(null);
   /** Jobs already reported to the panel */
   const reported = useRef<Set<number>>(new Set());
   if (job?.state === "running") watchedJobs.add(job.id);
@@ -599,42 +602,61 @@ export const LauncherImports: React.FC<LauncherImportsProps> = ({ onConverted, o
       } catch (err) {
         if (!mounted.current) return;
         if (err instanceof LauncherError && err.code === "not-ready") {
-          setAskTools({ target });
+          setAskTools({ action: { kind: "convert", target } });
+          void refresh();
           return;
         }
         setError(refusal(tx, err));
       }
     },
-    [tx, begin],
+    [tx, begin, refresh],
+  );
+
+  const runTest = useCallback(
+    async (packageId: string) => {
+      setError(null);
+      setDismissed(null);
+      try {
+        await begin(() => startTest(packageId));
+      } catch (err) {
+        if (!mounted.current) return;
+        if (err instanceof LauncherError && err.code === "not-ready") {
+          setAskTools({ action: { kind: "test", packageId } });
+          void refresh();
+          return;
+        }
+        setError(refusal(tx, err));
+      }
+    },
+    [tx, begin, refresh],
   );
 
   // A package's test asked for from the panel's list: a job like a conversion, shown here
   const testNonce = test?.nonce;
   useEffect(() => {
     if (!test || testNonce === undefined) return;
-    setError(null);
-    setDismissed(null);
-    void begin(() => startTest(test.packageId)).catch((err) => {
-      if (mounted.current) setError(refusal(tx, err));
-    });
+    void runTest(test.packageId);
     // Each request once, by its nonce
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [testNonce]);
   useEffect(() => onJob?.(job), [job, onJob]);
 
-  // A job ended: the folder list again, the panel told of a new package, and a conversion that waited on the tools
+  // A job ended: the folder list again, the panel told of a new package, and any action that waited on the tools
   useEffect(() => {
     if (!job || job.state === "running" || reported.current.has(job.id) || !watchedJobs.has(job.id)) return;
     reported.current.add(job.id);
     setCancelling(false);
     void refresh();
     if (job.type === "convert" && job.packages?.length) onConverted?.();
-    if (job.type === "toolchain" && job.state === "done" && after.current) {
-      const target = after.current;
+    if (job.type === "toolchain") {
+      const pending = after.current;
       after.current = null;
-      void convert(target);
+      if (job.state === "done" && pending) {
+        if (pending.kind === "convert") void convert(pending.target);
+        else void runTest(pending.packageId);
+      }
     }
-  }, [job, refresh, onConverted, convert]);
+  }, [job, refresh, onConverted, convert, runTest]);
 
   if (presence === "none") return null;
   if (!present) {
@@ -662,19 +684,20 @@ export const LauncherImports: React.FC<LauncherImportsProps> = ({ onConverted, o
     if (startingRef.current) return;
     const sent: Target = { folder: target.folder, ...(itemized ? { item: target.item } : {}), ...(lineModes ? { lines: lineMode } : {}) };
     if (tools?.state === "missing") {
-      setAskTools({ target: sent });
+      setAskTools({ action: { kind: "convert", target: sent } });
       return;
     }
     void convert(sent);
   };
 
   const onDownload = async () => {
-    after.current = askTools?.target ?? null;
+    const repair = !!askTools?.repair;
+    after.current = askTools?.action ?? null;
     setAskTools(null);
     setError(null);
     setDismissed(null);
     try {
-      await begin(startToolchain);
+      await begin(() => startToolchain(repair ? { repair: true } : undefined));
     } catch (err) {
       after.current = null;
       if (mounted.current) setError(refusal(tx, err));
@@ -714,9 +737,22 @@ export const LauncherImports: React.FC<LauncherImportsProps> = ({ onConverted, o
         <h3 id="lc-launcher-imports" className="lc-h3 m-0">
           {tx("title")}
         </h3>
-        <Button size="sm" variant="ghost" icon={<Icon name="refresh" />} onClick={() => void refresh()}>
-          {tx("refresh")}
-        </Button>
+        <span className="flex flex-wrap items-center gap-2">
+          {tools?.state === "ready" && !running && state?.converter.available ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Icon name="garage" />}
+              disabled={starting}
+              onClick={() => setAskTools({ action: null, repair: true })}
+            >
+              {tx("repairTools")}
+            </Button>
+          ) : null}
+          <Button size="sm" variant="ghost" icon={<Icon name="refresh" />} onClick={() => void refresh()}>
+            {tx("refresh")}
+          </Button>
+        </span>
       </div>
       <p className="lc-body m-0 max-w-[70ch]">{itemized ? tx("introArchives") : tx("intro")}</p>
       {state ? (
@@ -745,9 +781,9 @@ export const LauncherImports: React.FC<LauncherImportsProps> = ({ onConverted, o
       {askTools && tools && !running ? (
         <Well className={cx("flex flex-col gap-2 px-3.5 py-3", TONE_HAIRLINE.info)} role="region" aria-labelledby="lc-tools-title">
           <p id="lc-tools-title" className="lc-body m-0 font-semibold text-lc-chalk">
-            {tx("toolsTitle")}
+            {askTools.repair ? tx("toolsRepairTitle") : tx("toolsTitle")}
           </p>
-          <p className="lc-body m-0">{tx("toolsBody", { size: mb(totalBytes) })}</p>
+          <p className="lc-body m-0">{askTools.repair ? tx("toolsRepairBody", { size: mb(totalBytes) }) : tx("toolsBody", { size: mb(totalBytes) })}</p>
           <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
             {(tools.downloads ?? []).map((d) => (
               <li key={d.name} className="lc-hint m-0">
@@ -766,7 +802,7 @@ export const LauncherImports: React.FC<LauncherImportsProps> = ({ onConverted, o
           <p className="lc-hint m-0 break-all">{tx("toolsWhere", { dir: tools.dir })}</p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="primary" icon={<Icon name="download" />} loading={starting} disabled={starting} onClick={() => void onDownload()}>
-              {tx("toolsDownload", { size: mb(totalBytes) })}
+              {askTools.repair ? tx("toolsRepairConfirm", { size: mb(totalBytes) }) : tx("toolsDownload", { size: mb(totalBytes) })}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setAskTools(null)}>
               {tx("notNow")}

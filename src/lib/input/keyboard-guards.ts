@@ -1,13 +1,15 @@
 /**
  * Shared keyboard shortcut eligibility guards and session-mode action allowlists.
  *
- * Keeps HUD/MFD shortcuts out of editable controls, browser modifier combos, and active modal
- * dialogs/popups, and keeps live session actions gated during GPU-loss notices, replays, and
- * spectator views while preserving bound Ctrl/Alt driving controls, non-modal notices, and
+ * Keeps HUD/MFD shortcuts out of editable controls, browser modifier combos (while allowing
+ * Ctrl when a ControlLeft/ControlRight key bound to a driving control is held), and active
+ * modal dialogs/popups, and keeps live session actions gated during GPU-loss notices, replays,
+ * and spectator views while preserving bound Ctrl/Alt driving controls, non-modal notices, and
  * range sliders.
  */
 
 import type { KeyAction } from "./bindings";
+import { isMetaKeyCode, isTextInputTarget } from "./held-keys";
 import type { MfdPress } from "./mfd-tabs";
 
 /**
@@ -17,6 +19,41 @@ import type { MfdPress } from "./mfd-tabs";
  */
 export const BLOCKING_OVERLAY_SELECTOR =
   '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], [role="listbox"], [role="menu"]';
+
+export const CTRL_CODES: ReadonlySet<string> = new Set(["ControlLeft", "ControlRight"]);
+export const isCtrlKeyCode = (code: string): boolean => CTRL_CODES.has(code);
+
+/**
+ * Tracks ControlLeft/ControlRight keys currently held that the player bound to a driving control,
+ * mirroring `boundAltsHeld` in drive-session.ts. While one is held, HUD/MFD shortcuts do not drop
+ * events solely because `e.ctrlKey` is true.
+ */
+export class BoundCtrlTracker {
+  private readonly heldCodes = new Set<string>();
+
+  keyDown(code: string, lookup: ReadonlyMap<string, KeyAction>): void {
+    if (isCtrlKeyCode(code) && lookup.has(code)) this.heldCodes.add(code);
+  }
+
+  keyUp(code: string): void {
+    if (isMetaKeyCode(code)) this.heldCodes.clear();
+    else this.heldCodes.delete(code);
+  }
+
+  syncBindings(lookup: ReadonlyMap<string, KeyAction>): void {
+    for (const code of this.heldCodes) {
+      if (!lookup.has(code)) this.heldCodes.delete(code);
+    }
+  }
+
+  clear(): void {
+    this.heldCodes.clear();
+  }
+
+  get held(): boolean {
+    return this.heldCodes.size > 0;
+  }
+}
 
 /** Minimal event shape read by the keyboard guards (works with DOM KeyboardEvent and unit-test mocks) */
 export interface KeyboardGuardEventLike {
@@ -32,38 +69,9 @@ export interface KeyboardGuardDocumentLike {
   querySelector(selectors: string): Element | null;
 }
 
-interface EditableTargetLike {
-  tagName?: string;
-  type?: string;
-  isContentEditable?: boolean;
-}
-
-/**
- * Returns true when `target` is an editable form control or contentEditable region:
- * `HTMLInputElement` (excluding `type="range"`), `HTMLTextAreaElement`, `HTMLSelectElement`,
- * or an element with `isContentEditable === true`.
- */
-export function isEditableTarget(target: EventTarget | null | undefined): boolean {
-  if (!target || typeof target !== "object") return false;
-
-  if (typeof HTMLInputElement !== "undefined" && target instanceof HTMLInputElement) {
-    return target.type !== "range";
-  }
-  if (typeof HTMLTextAreaElement !== "undefined" && target instanceof HTMLTextAreaElement) {
-    return true;
-  }
-  if (typeof HTMLSelectElement !== "undefined" && target instanceof HTMLSelectElement) {
-    return true;
-  }
-  if (typeof HTMLElement !== "undefined" && target instanceof HTMLElement && target.isContentEditable) {
-    return true;
-  }
-
-  const el = target as EditableTargetLike;
-  if (el.isContentEditable === true) return true;
-  const tag = typeof el.tagName === "string" ? el.tagName.toUpperCase() : "";
-  if (tag === "INPUT") return el.type !== "range";
-  return tag === "TEXTAREA" || tag === "SELECT";
+export interface KeyboardShortcutGuardOptions {
+  /** True when a ControlLeft/ControlRight key bound to a driving control is currently held */
+  boundCtrlHeld?: boolean;
 }
 
 function defaultDocument(): KeyboardGuardDocumentLike | null {
@@ -78,17 +86,20 @@ export function hasBlockingOverlay(doc: KeyboardGuardDocumentLike | null = defau
 
 /**
  * Shared eligibility guard for HUD/MFD keyboard shortcuts.
- * Rejects prevented events, Ctrl/Meta combos, editable controls, and active modal dialogs/popups.
+ * Rejects prevented events, Meta combos, unbound Ctrl combos (when `boundCtrlHeld` is not true),
+ * editable controls (`isTextInputTarget`), and active modal dialogs/popups.
  * Does not reject `altKey` so callers can handle Alt combos explicitly.
  */
 export function isKeyboardShortcutEligible(
   e: KeyboardGuardEventLike,
-  doc: KeyboardGuardDocumentLike | null = defaultDocument()
+  doc: KeyboardGuardDocumentLike | null = defaultDocument(),
+  options?: KeyboardShortcutGuardOptions
 ): boolean {
   if (e.defaultPrevented) return false;
-  if (e.ctrlKey || e.metaKey) return false;
-  if (isEditableTarget(e.target)) return false;
-  if (doc && isEditableTarget(doc.activeElement)) return false;
+  if (e.metaKey) return false;
+  if (e.ctrlKey && !options?.boundCtrlHeld) return false;
+  if (isTextInputTarget(e.target)) return false;
+  if (doc && isTextInputTarget(doc.activeElement)) return false;
   if (hasBlockingOverlay(doc)) return false;
   return true;
 }
@@ -112,6 +123,9 @@ export const WATCHING_ALLOWED_ACTIONS: ReadonlySet<KeyAction> = new Set([
   "mute",
   "hud",
   "board",
+  "mfd",
+  "mfdPage",
+  "gtSimList",
 ]);
 
 export interface SessionActionMode {
@@ -135,9 +149,10 @@ export function isSessionActionAllowed(action: KeyAction, mode: SessionActionMod
 export function resolveMfdKeyPress(
   e: KeyboardGuardEventLike & { key: string; altKey: boolean },
   hudMode: "live" | "results" | "hidden",
-  doc: KeyboardGuardDocumentLike | null = defaultDocument()
+  doc: KeyboardGuardDocumentLike | null = defaultDocument(),
+  options?: KeyboardShortcutGuardOptions
 ): MfdPress | null {
-  if (hudMode !== "live" || e.altKey || !isKeyboardShortcutEligible(e, doc)) return null;
+  if (hudMode !== "live" || e.altKey || !isKeyboardShortcutEligible(e, doc, options)) return null;
   if (e.key === "," || e.key === "<") return "left";
   if (e.key === "." || e.key === ">") return "right";
   if (e.key === "-" || e.key === "_") return "down";

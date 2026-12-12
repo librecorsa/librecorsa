@@ -250,6 +250,16 @@ export class ProbeGrid {
       }
       this.worker = worker;
       let settled = false;
+      const clearCancel = () => {
+        if (this.cancelBake === cancel) this.cancelBake = null;
+      };
+      const cancel = () => {
+        if (settled) return;
+        settled = true;
+        clearCancel();
+        reject(new Error("probe bake cancelled"));
+      };
+      this.cancelBake = cancel;
       const stop = () => {
         worker.terminate();
         if (this.worker === worker) this.worker = null;
@@ -265,27 +275,41 @@ export class ProbeGrid {
         }
         if (!followSun || reply.kind === "error") stop();
         if (reply.kind === "error") {
+          clearCancel();
           if (!settled) reject(new Error(reply.error));
           else console.warn("[probes] the sun's bounce re-bake failed: the bake's bounce stays", reply.error);
           settled = true;
           return;
         }
+        if (settled) return;
         settled = true;
+        clearCancel();
         this.land(reply, sunDir, followSun);
         resolve(reply.stats);
       };
       worker.onerror = (e) => {
         stop();
+        clearCancel();
         if (!settled) reject(new Error(e.message || "probe bake worker failed"));
         settled = true;
       };
       const transfer: Transferable[] = [job.tris.buffer, job.groundY.buffer, ...job.shapes.flatMap((sh) => [sh.tris.buffer, sh.matrices.buffer])];
       const request: ProbeWorkerRequest = { kind: "bake", job, keep: followSun };
-      worker.postMessage(request, transfer);
+      try {
+        worker.postMessage(request, transfer);
+      } catch (e) {
+        stop();
+        clearCancel();
+        if (!settled) {
+          settled = true;
+          reject(e);
+        }
+      }
     });
   }
 
   private worker: Worker | null = null;
+  private cancelBake: (() => void) | null = null;
   /** Where no worker could start: the bake's record, kept on this thread for the bounce's re-bakes (bakeSteps) */
   private localBaker: BounceBaker | null = null;
   /** A re-bake on this thread under way: its steps, and the sun it is for */
@@ -449,11 +473,14 @@ export class ProbeGrid {
 
   /** Cancels any in-flight bake or bounce worker without freeing the grid's textures (e.g. player switched to Low) */
   cancelWorker(): void {
+    const cancel = this.cancelBake;
+    this.cancelBake = null;
     this.worker?.terminate();
     this.worker = null;
     this.localResun = null;
     this.resun = null;
     this.resunFade = null;
+    cancel?.();
   }
 
   dispose(): void {

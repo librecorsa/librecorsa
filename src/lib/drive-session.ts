@@ -170,7 +170,7 @@ import { REPLAY_TRACE_MAX, REPLAY_TRACE_S, replayCarView, type ReplayCarView } f
 import { findHighlights, highlightWindows, MAX_HIGHLIGHTS, MAX_HIGHLIGHTS_PHONE, nextReelIndex, type ReplayHighlight } from "@/lib/sim/replay-highlights";
 import { drivingInputOf, LAP_SAMPLE_STRIDE, lapConditionsNow, type LapInput, type LapRecording, type LapSummaryData, type ReplayCarState, type ReplayFrame } from "@/lib/sim/lap-types";
 import { MIN_QUALIFYING_LAP_MS } from "@/lib/net/wire";
-import { buildTelemetryPacket } from "@/lib/input/telemetry-out";
+import { buildNeutralTelemetryPacket, buildTelemetryPacket, TelemetryOutScheduler, type TelemetryOutPacket } from "@/lib/input/telemetry-out";
 import { clearTouchInputs, touchInput } from "@/lib/input/touch-input";
 import { autoBrakeDemand, autoThrottleHeld } from "@/lib/input/touch-drive-assist";
 import { ScreenWakeLock } from "@/lib/screen-wake-lock";
@@ -184,7 +184,13 @@ import { KEY_BRAKE_FALL_S, KEY_THROTTLE_FALL_S, KeyboardPedalAssist, rampKeyPeda
 import { MousePedals, mouseOffsetOf } from "@/lib/input/mouse-pedals";
 import { EXTRA_SWITCH_SLOT, panelsOpen, pressExtraSwitch, setPanels, shutPanelsWhenMoving } from "@/lib/input/extra-switches";
 import { MouseButtons, mouseButtonUse } from "@/lib/input/mouse-buttons";
-import { HELD_KEYS, heldActionsOf, isHeldKeyAction, PhysicalKeys, type HeldKeyAction } from "@/lib/input/held-keys";
+import {
+  HELD_KEYS,
+  heldActionsOf,
+  keyUpRelease,
+  PhysicalKeys,
+  type HeldKeyAction,
+} from "@/lib/input/held-keys";
 import { shapeStick } from "@/lib/input/stick-shape";
 import { combineStickAndGyro, gyroSteerValue } from "@/lib/input/gyro-steer";
 import { gyroSource } from "@/lib/input/gyro-source";
@@ -216,7 +222,7 @@ import { cabinExposureFor, CAMERA_MODES, chaseOutsideMirrors, DEFAULT_DRIVING_CA
 import type { FreeCameraInput } from "@/lib/render/free-camera";
 import { createGroundHit } from "@/lib/sim/f12026-car/TrackColliderQuery";
 import { OnboardViews } from "@/lib/render/onboard-views";
-import { isNudgeView, NUDGE_FOV_STEP_DEG, nudgeStepForKey, stepNudge } from "@/lib/settings/camera-nudges";
+import { isNudgeView, NUDGE_FOV_STEP_DEG, stepNudge } from "@/lib/settings/camera-nudges";
 import { phoneHudDrawn } from "@/lib/settings/hud-layouts";
 import { loadTyreSetup } from "@/lib/sim/tyre-setup";
 import { assetProgress } from "@/lib/loading/asset-progress";
@@ -298,10 +304,7 @@ import {
   type KeyAction,
 } from "@/lib/input/bindings";
 import { carWheelLockDeg, connectedPads, DeviceInputReader, findPad } from "@/lib/input/device-input";
-import {
-  isEditableTarget,
-  isSessionActionAllowed,
-} from "@/lib/input/keyboard-guards";
+import { createSessionKeyDownHandler } from "@/lib/input/session-keydown";
 import { MenuIdleWatch } from "@/lib/input/menu-idle";
 import {
   lookPad,
@@ -654,12 +657,56 @@ const ownProfile = (car: CarId, vehicle: VehicleModelId) => {
 };
 /**
  * Runs `fn` when the browser is idle (Safari has no requestIdleCallback: a timer instead, `fallbackDelayMs` from now,
- * a frame by default)
+ * a frame by default). Returns a cancel function that clears the scheduled idle callback or timer.
  */
-const scheduleIdle = (fn: (deadline?: IdleDeadline) => void, fallbackDelayMs = 16) => {
-  if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(fn, { timeout: 500 });
-  else window.setTimeout(() => fn(), fallbackDelayMs);
+export const scheduleIdle = (
+  fn: (deadline?: IdleDeadline) => void,
+  fallbackDelayMs = 16,
+  timeoutMs: number | null = 500
+): (() => void) => {
+  if (typeof window.requestIdleCallback === "function") {
+    const id = timeoutMs === null ? window.requestIdleCallback(fn) : window.requestIdleCallback(fn, { timeout: timeoutMs });
+    return () => window.cancelIdleCallback?.(id);
+  }
+  const id = window.setTimeout(() => fn(), fallbackDelayMs);
+  return () => window.clearTimeout(id);
 };
+
+/**
+ * Polls a shader/asset compile for stalls up to `giveUpMs`, stopping early if `isDisposed()` becomes true or `stop()`
+ * is called on teardown/completion.
+ */
+export function createCompileWatchdog(
+  isDisposed: () => boolean,
+  getLastProgressMs: () => number,
+  giveUpMs: number,
+  pollMs = 1000
+): { promise: Promise<never>; stop: () => void } {
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    if (timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
+  };
+  const promise = new Promise<never>((_, reject) => {
+    timer = setInterval(() => {
+      if (stopped) return;
+      if (isDisposed()) {
+        stop();
+        reject(new Error("session disposed"));
+        return;
+      }
+      if (performance.now() - getLastProgressMs() > giveUpMs) {
+        stop();
+        reject(new Error(`stuck for ${giveUpMs} ms`));
+      }
+    }, pollMs);
+  });
+  return { promise, stop };
+}
 /** Safari's wait between the spare AI field's build steps (a few frames for the menus between two AI cars) */
 const AI_PREP_GAP_MS = 150;
 
@@ -1238,6 +1285,26 @@ export class DriveSession {
     } = host;
 
     let disposed = false;
+    const pendingIdle = new Set<() => void>();
+    const scheduleSessionIdle = (
+      fn: (deadline?: IdleDeadline) => void,
+      fallbackDelayMs = 16,
+      timeoutMs: number | null = 500
+    ): (() => void) => {
+      if (disposed) return () => {};
+      let cancel = () => {};
+      const wrapped = (deadline?: IdleDeadline) => {
+        pendingIdle.delete(cancel);
+        if (disposed) return;
+        fn(deadline);
+      };
+      cancel = scheduleIdle(wrapped, fallbackDelayMs, timeoutMs);
+      pendingIdle.add(cancel);
+      return () => {
+        pendingIdle.delete(cancel);
+        cancel();
+      };
+    };
     // High-frequency telemetry goes to HUD subscribers only; the top-level snapshot updates only on structural changes
     const setTelemetry = (telemetry: CarTelemetry) => this.publishTelemetry(telemetry);
     // The HUD commit's copies of the per-wheel arrays, in two sets filled in turn (hud-telemetry.ts)
@@ -1361,8 +1428,6 @@ export class DriveSession {
     let mouseClientY = Number.NaN;
     /** The mouse's buttons as the pedals or the shifts, with mouse steering (mouse-buttons.ts) */
     const mouseButtons = new MouseButtons();
-    /** Typed "/boost" so far */
-    let slashCommandBuffer = "";
     /** Transient camera override (e.g. Free camera); never persisted to saved settings */
     let cameraOverride: CameraMode | null = null;
     const freeCamKeys = new Set<string>();
@@ -2088,7 +2153,7 @@ export class DriveSession {
           physics.createAiPeerCar().resetToStartGrid(rolling, gridWarm.next, rolling ? cars : undefined, true);
           gridWarm.next++;
           aiPrepQueued = true;
-          scheduleIdle(run, AI_PREP_GAP_MS);
+          scheduleSessionIdle(run, AI_PREP_GAP_MS);
           return;
         }
         if (sparePeers?.physics !== physics) sparePeers = { physics, cars: [] };
@@ -2096,15 +2161,15 @@ export class DriveSession {
           sparePeers.cars.push(physics.createAiPeerCar());
           // A gap between the cars, for the menus to draw and take input (Safari has no idle callback to wait for)
           aiPrepQueued = true;
-          scheduleIdle(run, AI_PREP_GAP_MS);
+          scheduleSessionIdle(run, AI_PREP_GAP_MS);
           return;
         }
         aiFieldSpare = { field: buildAiField(physics), physics, opponents };
         // Then its grid slots
         aiPrepQueued = true;
-        scheduleIdle(run, AI_PREP_GAP_MS);
+        scheduleSessionIdle(run, AI_PREP_GAP_MS);
       };
-      scheduleIdle(run, AI_PREP_GAP_MS);
+      scheduleSessionIdle(run, AI_PREP_GAP_MS);
     };
     this.takeAiField = () => {
       const link = workerRaceLink();
@@ -2973,7 +3038,7 @@ export class DriveSession {
                   const start = () => {
                     if (disposed || myGen !== probeBakeGen || settings.graphics.quality === "low") return;
                     if (!skyConditionsSet) {
-                      scheduleIdle(start);
+                      scheduleSessionIdle(start);
                       return;
                     }
                     grid.bakeInWorker(job, env.sunLight.position.clone().normalize(), follow).then(report, (e) => {
@@ -2981,10 +3046,10 @@ export class DriveSession {
                       // No module worker here: the whole bake on this thread, in idle slices
                       console.warn("[probes] worker bake failed, baking on the main thread", e);
                       fallback = grid.bakeSteps([root], env.sunLight.position.clone().normalize(), groundAt, follow);
-                      scheduleIdle(slice);
+                      scheduleSessionIdle(slice);
                     });
                   };
-                  scheduleIdle(start);
+                  scheduleSessionIdle(start);
                   return;
                 }
               }
@@ -2994,10 +3059,9 @@ export class DriveSession {
               startupMonitor?.end("idle");
             }
           }
-          if (driving && typeof window.requestIdleCallback === "function") window.requestIdleCallback(slice);
-          else scheduleIdle(slice);
+          scheduleSessionIdle(slice, 16, driving ? null : 500);
         };
-        scheduleIdle(slice);
+        scheduleSessionIdle(slice);
       };
       restartProbeBake = () => bake(getTrackEnv().weather.conditions.timeScale > 0);
       restartProbeBake();
@@ -3094,10 +3158,9 @@ export class DriveSession {
             startupMonitor?.end("idle");
           }
         }
-        if (driving && typeof window.requestIdleCallback === "function") window.requestIdleCallback(occlusionSlice);
-        else scheduleIdle(occlusionSlice);
+        scheduleSessionIdle(occlusionSlice, 16, driving ? null : 500);
       };
-      scheduleIdle(occlusionSlice);
+      scheduleSessionIdle(occlusionSlice);
       const ground = trackColliders(root).ground;
       if (ground) builtCircuit.seatRacingLine(ground);
       seatPitBox();
@@ -3418,6 +3481,7 @@ export class DriveSession {
      * compileAsync; without (Firefox), in frame-sized pieces (compile-slices.ts). The sun's shadow takes its casters
      */
     let glCarCompile: Promise<void> | null = null;
+    let stopGlCarCompileWatchdog: (() => void) | null = null;
     /**
      * Shown once the drive is under way with the car's compile still going (Drive pressed meanwhile): the cover and the
      * pause, as the lights' compile has them, rather than a held picture with the car moving under it
@@ -3455,12 +3519,9 @@ export class DriveSession {
       });
       let programs = renderer.info.programs?.length ?? 0;
       // One that stops getting anywhere is given up on (the frames compile what is left)
-      let timer: ReturnType<typeof setInterval> | undefined;
-      const giveUp = new Promise<never>((_, reject) => {
-        timer = setInterval(() => {
-          if (performance.now() - lastProgressMs > RELIGHT_GIVE_UP_MS) reject(new Error(`stuck for ${RELIGHT_GIVE_UP_MS} ms`));
-        }, 1000);
-      });
+      stopGlCarCompileWatchdog?.();
+      const watchdog = createCompileWatchdog(() => disposed, () => lastProgressMs, RELIGHT_GIVE_UP_MS);
+      stopGlCarCompileWatchdog = watchdog.stop;
       const work = viewCompile()
         .then(() => (stop() ? undefined : compileShadowCasters(renderer, scene, all, { target, stop, only: root, progress: () => void (lastProgressMs = performance.now()) }, shadowDepthKeep)))
         .then(async () => {
@@ -3474,10 +3535,13 @@ export class DriveSession {
             if (++n % 4 === 0) await afterPaint();
           }
         });
-      glCarCompile = Promise.race([work, giveUp])
-        .catch((err) => console.warn("[gpu] the car's precompile failed (its first frames compile it)", err))
+      glCarCompile = Promise.race([work, watchdog.promise])
+        .catch((err) => {
+          if (!disposed) console.warn("[gpu] the car's precompile failed (its first frames compile it)", err);
+        })
         .finally(() => {
-          clearInterval(timer);
+          watchdog.stop();
+          if (stopGlCarCompileWatchdog === watchdog.stop) stopGlCarCompileWatchdog = null;
           glCarCompile = null;
           glCarCover = () => {};
           if (covered && !disposed) {
@@ -4184,11 +4248,12 @@ export class DriveSession {
       viewLayers: [OVERLAY_LAYER, DETAIL_LAYER],
       hudLayer: VR_HUD_LAYER,
       onPresenting: (on) => {
+        if (disposed) return;
         if (on) clearCameraOverride();
         env.setHeadsetSky(on);
         setVrState(on ? "on" : "off");
         // Back on the page: its size and the graphics' pixel ratio, which the headset held while it presented
-        if (!on && !disposed) {
+        if (!on) {
           onResize();
           this.applyGraphics();
         }
@@ -4288,6 +4353,12 @@ export class DriveSession {
     const boundAltsHeld = new Set<string>();
     /** The camera key's hold timer (a hold opens the seat panel) and the pad camera button's press time */
     let cameraKeyHold: number | null = null;
+    const clearCameraKeyState = () => {
+      cameraNudgeCodes.clear();
+      boundAltsHeld.clear();
+      if (cameraKeyHold !== null) window.clearTimeout(cameraKeyHold);
+      cameraKeyHold = null;
+    };
     let padCameraHeldSinceMs: number | null = null;
     /** The controller's headlight button (a tap flashes, a hold switches the lights) and the flash's least length */
     const headlightButton = new HeadlightButton();
@@ -4447,109 +4518,37 @@ export class DriveSession {
         : multiplayerSync.watching && multiplayerSync.lobby !== null && !multiplayerSync.inScheduledRace;
     };
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isEditableTarget(e.target)) {
-        return;
-      }
-      // Every key down is noted, the ones the screens below take too: a driving key held as they close drives at once
-      physicalKeys.keyDown(
-        e,
-        this.snapshot.seatPanel
-          ? "seatPanel"
-          : appPhaseNow !== "driving" || this.snapshot.paused || gpuLost || preRaceShow.playing
-            ? "menu"
-            : "drive"
-      );
-      // The loading screen, title menu and setup own the keyboard outside the car
-      if (appPhaseNow !== "driving") return;
-      // GPU-loss notice owns the screen: block all driving shortcuts while gpuLost is true
-      if (gpuLost) return;
-      this.unlockAudio();
-      // polish:B any key skips the podium shot (not a key held over the line) and does nothing else
-      if (podium.playing) {
-        if (!e.repeat) podium.skip();
-        return;
-      }
-      // The pre-race show: Enter starts; Space or Backspace move it on a graphic, twice quickly to the start card (on
-      // it, they start); Esc still pauses; nothing else drives under it
-      if (preRaceShow.playing && !this.snapshot.paused && !this.snapshot.seatPanel && e.code !== "Escape") {
-        if (e.ctrlKey || e.metaKey || e.altKey) return;
-        const start = e.code === "Enter" || e.code === "NumpadEnter";
-        const skip = e.code === "Space" || e.code === "Backspace";
-        if (start || skip) {
-          e.preventDefault();
-          if (!e.repeat) {
-            if (start) preRaceShow.startNow();
-            else preRaceShow.press();
-          }
-        }
-        return;
-      }
-      // The seat panel owns the keyboard while it is open (SeatPanel.tsx)
-      if (this.snapshot.seatPanel) return;
-      const code = e.code;
-
-      if (code === "Escape") {
-        e.preventDefault();
-        // A held Esc pauses once: its repeats would resume again, or unpause after closing a screen opened from pause
-        if (!e.repeat) this.togglePause();
-        return;
-      }
-      if (this.snapshot.paused) return;
-
-      // Free camera mode: capture flight keys, R to reset near car, and [ / ] for FOV while keeping global hotkeys working
-      if (isFreeCamInteractive()) {
-        // Honour a rebound freeCamera toggle key (e.g. Q, R, or Space) before capturing flight keys
-        if (keyLookup.get(code) === "freeCamera") {
-          e.preventDefault();
-          if (!e.repeat) this.toggleFreeCamera();
-          return;
-        }
-        if (code === "KeyR") {
-          e.preventDefault();
-          if (!e.repeat) cameraRig.freeCamera.reset();
-          return;
-        }
-        if (code === "BracketLeft" || code === "BracketRight") {
-          e.preventDefault();
-          cameraRig.freeCamera.adjustFov(code === "BracketLeft" ? -2 : 2);
-          return;
-        }
-        if (FREE_CAM_MOVE_CODES.has(code)) {
-          e.preventDefault();
-          freeCamKeys.add(code);
-          return;
-        }
-        // Alt is the slow-fly modifier in Free cam: never let Alt combos fall through to cockpit seat-nudge
-        if (e.altKey) {
-          e.preventDefault();
-          return;
-        }
-      }
-
-      // Alt + arrows, − / = (Page Up / Down) and [ / ] move the cockpit or dash view, saved for this car; Alt + 0 puts
-      // it back. Nothing else sees a key pressed with Alt (the arrows don't drive, Alt + ← / → don't leave the page),
-      // nor its repeats once Alt is let go before it. While an Alt key the player bound to a control is held, Alt is
-      // that control and nothing else: it and the keys pressed with it drive as bound
-      if ((code === "AltLeft" || code === "AltRight") && keyLookup.has(code)) boundAltsHeld.add(code);
-      const altNudges = e.altKey && boundAltsHeld.size === 0;
-      if (altNudges || cameraNudgeCodes.has(code)) {
-        e.preventDefault();
-        const step = altNudges ? nudgeStepForKey(code) : undefined;
-        if (step !== undefined) {
-          cameraNudgeCodes.add(code);
-          const view = settings.camera;
-          const car = carRigCar;
-          if (isNudgeView(view)) setSettings((prev) => ({ ...prev, cameraNudges: stepNudge(prev.cameraNudges, car, view, step) }));
-        }
-        return;
-      }
-
-      // [ / ] narrow / widen the onboard FOV live, unless the player bound those keys to a control
-      // In the cockpit and dash views they set this car's FOV for the view (the seat panel's FOV row); elsewhere the
-      // base FOV every car shares
-      if ((code === "BracketLeft" || code === "BracketRight") && !keyLookup.has(code)) {
-        const step = code === "BracketLeft" ? -1 : 1;
+    const onKeyDown = createSessionKeyDownHandler({
+      physicalKeys,
+      freeCamMoveCodes: FREE_CAM_MOVE_CODES,
+      freeCamKeys,
+      cameraNudgeCodes,
+      boundAltsHeld,
+      getSeatPanel: () => this.snapshot.seatPanel,
+      getAppPhase: () => appPhaseNow,
+      getPaused: () => this.snapshot.paused,
+      getGpuLost: () => gpuLost,
+      getPodiumPlaying: () => podium.playing,
+      getPreRacePlaying: () => preRaceShow.playing,
+      getFreeCamInteractive: isFreeCamInteractive,
+      getReplayActive: () => replay.active,
+      getCoolDownActive: () => coolDown.active,
+      getWatching: isWatching,
+      getKeyLookup: () => keyLookup,
+      unlockAudio: () => this.unlockAudio(),
+      skipPodium: () => podium.skip(),
+      preRaceStartNow: () => preRaceShow.startNow(),
+      preRacePress: () => preRaceShow.press(),
+      togglePause: () => this.togglePause(),
+      toggleFreeCamera: () => this.toggleFreeCamera(),
+      resetFreeCamera: () => cameraRig.freeCamera.reset(),
+      adjustFreeCameraFov: (deltaDeg) => cameraRig.freeCamera.adjustFov(deltaDeg),
+      applyCameraNudge: (step) => {
+        const view = settings.camera;
+        const car = carRigCar;
+        if (isNudgeView(view)) setSettings((prev) => ({ ...prev, cameraNudges: stepNudge(prev.cameraNudges, car, view, step) }));
+      },
+      adjustOnboardFov: (step) => {
         const view = settings.camera;
         const car = carRigCar;
         if (isNudgeView(view)) {
@@ -4566,71 +4565,25 @@ export class DriveSession {
             screens: trueFov ? { ...prev.screens, physicalFov: false } : prev.screens,
           };
         });
-        return;
-      }
-
-      const watching = isWatching();
-
-      // Support typing "/boost" anywhere to latch 350kW MGU-K + 425kW ICE Overboost ("/" starts it unless a control
-      // is bound to that key)
-      if (!replay.active && !watching && e.key && e.key.length === 1) {
-        if (e.key === "/" && !keyLookup.has(code)) {
-          slashCommandBuffer = "/";
-          return;
-        } else if (slashCommandBuffer.startsWith("/")) {
-          slashCommandBuffer = (
-            slashCommandBuffer + e.key.toLowerCase()
-          ).slice(-6);
-          if (slashCommandBuffer === "/boost") {
-            // Latches on (never off), and only when the car grants the override
-            if (physics.activateBoostOverride()) setLatch(true);
-            slashCommandBuffer = "";
-            return;
-          }
-          if ("/boost".startsWith(slashCommandBuffer)) {
-            return;
-          } else {
-            slashCommandBuffer = "";
-          }
-        }
-      }
-
-      const action = keyLookup.get(code);
-      if (!action) return;
-      if (!isSessionActionAllowed(action, { replayActive: replay.active, watching, gpuLost })) return;
-      // Prevent browser built-in shortcuts (F7 caret browsing; Space activating a focused HUD button or scrolling, Tab
-      // moving the focus, and arrows scrolling while actively driving — never intercepting ReplayBar, RaceResults, or
-      // open dialogs/menus)
-      const inOverlayNav =
-        e.target instanceof Element && e.target.closest('[role="dialog"], [role="listbox"], [role="menu"]') !== null;
-      if (
-        action === "freeCamera" ||
-        /^F\d+$/.test(code) ||
-        (!replay.active && !coolDown.active && !inOverlayNav && (code === "Space" || code === "Tab" || code.startsWith("Arrow")))
-      ) {
-        e.preventDefault();
-      }
-      // The camera key: a tap changes the view (on release), held it opens the seat panel (no seat panel during replay or watching)
-      if (action === "camera") {
-        if (replay.active || watching) {
-          if (!e.repeat) cycleCamera();
-          return;
-        }
-        if (!e.repeat && cameraKeyHold === null) {
+      },
+      activateSlashBoost: () => {
+        if (physics.activateBoostOverride()) setLatch(true);
+      },
+      cycleCamera,
+      startCameraHold: () => {
+        if (cameraKeyHold === null) {
           cameraKeyHold = window.setTimeout(() => {
             cameraKeyHold = null;
             this.openSeatPanel();
           }, SEAT_PANEL_HOLD_MS);
         }
-        return;
-      }
-      // Held controls ignore auto-repeat anyway; toggles must not flicker while a key is held
-      if (isHeldKeyAction(action)) return holdKey(action);
-      if (action === "shiftUp") heldKeys.gearUpHeld = true;
-      // Held controls ignore auto-repeat anyway; one-shot actions must not flicker while a key is held
-      if (e.repeat) return;
-      runAction(action);
-    };
+      },
+      holdKey: (action) => holdKey(action),
+      setGearUpHeld: () => {
+        heldKeys.gearUpHeld = true;
+      },
+      runAction: (action) => runAction(action),
+    });
     /** A held control's key is down */
     const holdKey = (action: HeldKeyAction) => {
       // During replay, driving keys (e.g. arrow keys used for timeline seek) must not steer or cancel autopilot
@@ -4787,23 +4740,22 @@ export class DriveSession {
 
     const onKeyUp = (e: KeyboardEvent) => {
       physicalKeys.keyUp(e.code);
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
-      ) {
+      const effect = keyUpRelease(e.code, e.target, keyLookup);
+      if (effect.releaseAll) {
+        releaseHeldKeys();
+        clearCameraKeyState();
         return;
       }
       cameraNudgeCodes.delete(e.code);
       boundAltsHeld.delete(e.code);
       freeCamKeys.delete(e.code);
-      const action = keyLookup.get(e.code);
-      if (action === "camera" && cameraKeyHold !== null) {
+      if (effect.clearCameraHold && cameraKeyHold !== null) {
         window.clearTimeout(cameraKeyHold);
         cameraKeyHold = null;
-        if (!this.snapshot.paused && !this.snapshot.seatPanel) cycleCamera();
+        if (effect.allowCameraCycle && !this.snapshot.paused && !this.snapshot.seatPanel) cycleCamera();
       }
-      if (action === "shiftUp") heldKeys.gearUpHeld = false;
-      if (action && isHeldKeyAction(action)) heldKeys[HELD_KEYS[action]] = false;
+      if (effect.clearGearUpHeld) heldKeys.gearUpHeld = false;
+      if (effect.heldFlag) heldKeys[effect.heldFlag] = false;
     };
 
     window.addEventListener("mousemove", onMouseMove);
@@ -4862,6 +4814,7 @@ export class DriveSession {
       releaseHeldKeys();
       clearTouchInputs();
       physicalKeys.clear();
+      clearCameraKeyState();
       // The first frames back are no measure of the frame rate
       governor.interrupt();
     };
@@ -4884,10 +4837,7 @@ export class DriveSession {
       clearTouchInputs();
       physicalKeys.clear();
       // Their keyups go to another window: the keys would stay swallowed, and a held camera key would open the panel
-      cameraNudgeCodes.clear();
-      boundAltsHeld.clear();
-      if (cameraKeyHold !== null) window.clearTimeout(cameraKeyHold);
-      cameraKeyHold = null;
+      clearCameraKeyState();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("pagehide", onPageHide);
@@ -4909,7 +4859,9 @@ export class DriveSession {
     /** `?perf=1`: the page's own simulation in this frame (ms) */
     let frameSimMs = 0;
     let lastHudSyncMs = 0;
-    let lastTelemetryOutMs = 0;
+    const telemetryOutScheduler = new TelemetryOutScheduler(TELEMETRY_OUT_HZ);
+    /** The last live telemetry packet sent: the rest packet on leaving the track is built from it */
+    let lastTelemetryOutPacket: TelemetryOutPacket | null = null;
     // Instant / full-race replay: session clock while driving, live pose saved while replaying, and camera target adapter
     let replayClockS = 0;
     let lastReplayPushS = -1;
@@ -6808,6 +6760,7 @@ export class DriveSession {
      * asynchronously and has the night's patches on from the start
      */
     let relighting: Promise<void> | null = null;
+    let stopRelightingWatchdog: (() => void) | null = null;
     /** A graphics switch's cover waited SKY_ARRIVAL_WAIT_MS for the physical sky in vain: later ones don't wait */
     let skyArrivalGivenUp = false;
     /**
@@ -6997,19 +6950,19 @@ export class DriveSession {
       })();
       // A compile that stops getting anywhere (a context lost meanwhile polls for ever) is given up on: the frames do
       // the rest. The pieces' compile counts from its last piece, the whole one from its start
-      let timer: ReturnType<typeof setInterval> | undefined;
-      const giveUp = new Promise<never>((_, reject) => {
-        timer = setInterval(() => {
-          if (performance.now() - lastProgressMs > RELIGHT_GIVE_UP_MS) reject(new Error(`stuck for ${RELIGHT_GIVE_UP_MS} ms`));
-        }, 1000);
-      });
-      relighting = Promise.race([compiled, giveUp])
+      stopRelightingWatchdog?.();
+      const watchdog = createCompileWatchdog(() => disposed, () => lastProgressMs, RELIGHT_GIVE_UP_MS);
+      stopRelightingWatchdog = watchdog.stop;
+      relighting = Promise.race([compiled, watchdog.promise])
         .then(
           () => console.info(`[gpu] ${what === "lights" ? "lights compiled for the new conditions" : "programs compiled for the new graphics"}: ${(performance.now() - t0).toFixed(0)} ms`),
-          (err) => console.warn(`[gpu] compiling for the new ${what} failed (the next frames will)`, err)
+          (err) => {
+            if (!disposed) console.warn(`[gpu] compiling for the new ${what} failed (the next frames will)`, err);
+          }
         )
         .finally(() => {
-          clearInterval(timer);
+          watchdog.stop();
+          if (stopRelightingWatchdog === watchdog.stop) stopRelightingWatchdog = null;
           relighting = null;
           if (disposed) return;
           this.publish({ [cover]: false });
@@ -7997,7 +7950,12 @@ export class DriveSession {
         if (physics.aiPaceScale !== undefined) {
           const base = autopilotPace;
           if (base.car !== physics) autopilotPace = { car: physics, pace: physics.aiPaceScale };
-          physics.aiPaceScale = autopilotPace.pace * (physics.aiAutopilot ? trackEnv.weatherPaceScale(physics) : 1) * coolDown.paceScale;
+          const autopilotWeatherPace = !physics.aiAutopilot
+            ? 1
+            : !physics.aiPlan && typeof physics.aiPlanGrip === "function"
+              ? trackEnv.weatherPaceMargin(physics)
+              : trackEnv.weatherPaceScale(physics);
+          physics.aiPaceScale = autopilotPace.pace * autopilotWeatherPace * coolDown.paceScale;
         }
         startupMonitor?.begin();
         const simStartMs = sessionPerf ? performance.now() : 0;
@@ -8622,21 +8580,23 @@ export class DriveSession {
         }
       }
 
-      // Telemetry out (UDP via the bridge) for dashboards and motion rigs
-      if (settingsNow.wheel.telemetryOut && nowMs - lastTelemetryOutMs >= 1000 / TELEMETRY_OUT_HZ) {
-        lastTelemetryOutMs = nowMs;
-        wheelFfb.sendTelemetry(
-          settingsNow.wheel.telemetryPort,
-          buildTelemetryPacket(physics.telemetry, {
-            car: vehicleNow,
-            track: trackId,
-            maxRpm: vehicleModelSpec(vehicleNow).telemetryMaxRpm,
-            yawRateRadS: physics.yawRateRadS,
-            pitchRad: physics.pitchRad,
-            rollRad: physics.rollRad,
-            nowMs,
-          })
-        );
+      // Telemetry out (UDP via the bridge) for dashboards and motion rigs: live packets only while driving and stepped;
+      // one rest packet when transitioning out of active driving so rigs and bass shakers return to rest: the last live
+      // packet with its motion and haptic channels zeroed, so dashboards keep the gear, fuel, lap and lap times
+      const telAction = telemetryOutScheduler.step(nowMs, settingsNow.wheel.telemetryOut, driving && carStepped);
+      if (telAction === "live") {
+        lastTelemetryOutPacket = buildTelemetryPacket(physics.telemetry, {
+          car: vehicleNow,
+          track: trackId,
+          maxRpm: vehicleModelSpec(vehicleNow).telemetryMaxRpm,
+          yawRateRadS: physics.yawRateRadS,
+          pitchRad: physics.pitchRad,
+          rollRad: physics.rollRad,
+          nowMs,
+        });
+        wheelFfb.sendTelemetry(settingsNow.wheel.telemetryPort, lastTelemetryOutPacket);
+      } else if (telAction === "neutral" && lastTelemetryOutPacket) {
+        wheelFfb.sendTelemetry(settingsNow.wheel.telemetryPort, buildNeutralTelemetryPacket(lastTelemetryOutPacket, nowMs));
       }
 
       // Update 3D Dashed Dynamic Braking Line colors (green/yellow/red) ahead of the car (Reference Image 4)
@@ -10569,9 +10529,7 @@ export class DriveSession {
             (postFx as WebGPUPostFx).oitPass() !== null
           ) {
             seeThroughQueued = seeThroughEpoch;
-            const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-            if (idle) idle(() => !disposed && prebuildSeeThrough(), { timeout: 1000 });
-            else window.setTimeout(() => !disposed && prebuildSeeThrough(), 0);
+            scheduleSessionIdle(() => prebuildSeeThrough(), 0, 1000);
           }
         }
       } else if (governorFed) {
@@ -10733,8 +10691,15 @@ export class DriveSession {
     );
 
     this.teardown = () => {
+      if (disposed) return;
       endClipNow?.(false);
       disposed = true;
+      for (const cancel of pendingIdle) cancel();
+      pendingIdle.clear();
+      stopGlCarCompileWatchdog?.();
+      stopGlCarCompileWatchdog = null;
+      stopRelightingWatchdog?.();
+      stopRelightingWatchdog = null;
       // The sheet's uploader holds this session's renderer
       if (liveryTileUploader) releaseLiveryTileUploader(liveryTileUploader);
       // Its opponents' jobs waiting while the player drove go now (each skips: the session is gone); the renderer is
@@ -10755,6 +10720,7 @@ export class DriveSession {
       haptics.stop();
       dualSense.stop();
       opponentAudio.dispose();
+      spotter.dispose();
       menuIdle.dispose();
       wheelFfb.dispose();
       wheelFfb.attachWorker(null);
@@ -10805,9 +10771,14 @@ export class DriveSession {
       gt3Dash?.dispose();
       portedDash?.dispose();
       dropHeadlights(carHeadlights);
-      visualFx.disposeHeadlights();
-      visualFx.disposeFxPool();
-      visualFx.spray.dispose();
+      reflectionProbe.untrack(carRig.root);
+      carRig.dispose();
+      disposeTree(carRig.root);
+      carRig.root.removeFromParent();
+      visualFx.dispose();
+      if ((window as unknown as { __lcVisualFx?: unknown }).__lcVisualFx === visualFx) {
+        delete (window as unknown as { __lcVisualFx?: unknown }).__lcVisualFx;
+      }
       trackState.dispose();
       setCornerRigContext(null);
       setCornerRigRenderer(false);
@@ -10832,6 +10803,13 @@ export class DriveSession {
       crowds?.dispose();
       flagPanels?.dispose();
       nightLights?.dispose();
+      for (const spot of darkSpots) {
+        forgetOffscreen(spot);
+        spot.removeFromParent();
+        spot.target.removeFromParent();
+        spot.dispose();
+      }
+      darkSpots.length = 0;
       headlightHost.removeFromParent();
       if (headlightSlot) {
         heldShadows.delete(headlightSlot.shadow);
@@ -10848,11 +10826,19 @@ export class DriveSession {
       pitGuide.dispose();
       floorSparks.dispose();
       ultraParticles?.dispose();
+      builtCircuit.dispose();
+      scene.clear();
       setKtx2Renderer(null);
       // WebGPU: the renderer is kept for the next session with its device and pipelines (webgpu-renderer.ts), or
       // disposed when its device was lost; WebGL's context goes with the session, as always
-      if (prepared) prepared.release();
-      else renderer.dispose();
+      if (prepared) {
+        prepared.release();
+      } else {
+        programsKept?.release();
+        renderer.dispose();
+        if (!gl?.isContextLost()) renderer.forceContextLoss();
+        renderer.domElement.remove();
+      }
       sessionPerf?.dispose();
       window.clearInterval(nameplateBadgeTimer);
       nameplateBadges.dispose();

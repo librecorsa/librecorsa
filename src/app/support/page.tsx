@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { READ, SitePage, SiteSection, TEXT_LINK } from "@/components/home/SitePage";
 import { SupportButton } from "@/components/SupportButton";
-import { DonateButton, ModderName, ModderPicture, MonthlyButton, OutsideStore, PlayLink, SupporterBadgeSection, SupporterThanks, SupportGoal } from "@/components/support/support-parts";
+import { DonateButton, ModderName, ModderPicture, ModdersDisclosure, MonthlyButton, OutsideStore, PlayLink, SupporterBadgeSection, SupporterThanks, SupportGoal } from "@/components/support/support-parts";
 import { CONTACT_EMAIL, SITE_NAME } from "@/lib/site";
 import { supportModders, worksLine, type ModderRole, type SupportModder } from "@/lib/support-page";
 
@@ -48,11 +48,6 @@ export default function SupportPage() {
           I’m Alp. I build LibreCorsa solo as a side project. It’s free for everyone, with no ads.
         </p>
         <OutsideStore>
-          <p className={READ}>
-            Running the servers for leaderboards, multiplayer races, accounts, and car and circuit downloads costs money
-            every month, especially as the player base grows. If you race regularly, monthly support is the best way to
-            keep it running.
-          </p>
           <SupportGoal />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-3 pt-1">
             <MonthlyButton placement="support-page" />
@@ -71,13 +66,6 @@ export default function SupportPage() {
             .
           </p>
         </OutsideStore>
-        <p className={READ}>
-          LibreCorsa also relies on the modders behind most of its circuits and cars. If you enjoy a track or car,
-          consider supporting its creator directly.{" "}
-          <a href="#modders" className={TEXT_LINK}>
-            They’re listed below.
-          </a>
-        </p>
         <p className="lc-body m-0 pt-2 text-[16px] text-lc-slate">Alp</p>
       </article>
 
@@ -88,26 +76,29 @@ export default function SupportPage() {
       <SupporterThanks />
 
       <SiteSection id="modders" title="The modders">
-        <OutsideStore>
-          <p className={READ}>Every button goes straight to the modder’s own page. Nothing passes through me.</p>
-        </OutsideStore>
-        <div className="flex flex-col gap-10 pt-2">
-          {GROUPS.map((g) => {
-            const list = modders.filter((m) => m.role === g.role);
-            return list.length ? (
-              <section key={g.role} aria-labelledby={`modders-${g.role}`} className="flex flex-col gap-3">
-                <h3 id={`modders-${g.role}`} className="lc-h3">
-                  {g.title}
-                </h3>
-                <ul className="m-0 flex list-none flex-col p-0">
-                  {list.map((m) => (
-                    <ModderRow key={m.name} m={m} />
-                  ))}
-                </ul>
-              </section>
-            ) : null;
-          })}
-        </div>
+        <p className={READ}>
+          LibreCorsa also relies on the community modders behind most of its circuits and cars. Every link below goes
+          straight to the modder’s own page—nothing passes through me.
+        </p>
+        <ModdersDisclosure count={modders.length}>
+          <div className="flex flex-col gap-10 pt-2">
+            {GROUPS.map((g) => {
+              const list = modders.filter((m) => m.role === g.role);
+              return list.length ? (
+                <section key={g.role} aria-labelledby={`modders-${g.role}`} className="flex flex-col gap-3">
+                  <h3 id={`modders-${g.role}`} className="lc-h3">
+                    {g.title}
+                  </h3>
+                  <ul className="m-0 flex list-none flex-col p-0">
+                    {list.map((m) => (
+                      <ModderRow key={m.name} m={m} />
+                    ))}
+                  </ul>
+                </section>
+              ) : null;
+            })}
+          </div>
+        </ModdersDisclosure>
       </SiteSection>
     </SitePage>
   );

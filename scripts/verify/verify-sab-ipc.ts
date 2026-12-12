@@ -423,6 +423,80 @@ async function testSyncSharedAndFfbCoalescing(): Promise<void> {
     host.dispose();
   });
 
+  await check("syncShared() locks telemetryPose to SAB and stale queued sabState never regresses lap time or tears pose (#510)", () => {
+    const track = getActiveTrackData(1200);
+    const sharedMemory = createSharedSimMemory(true)!;
+    const outbox: SimEvent[] = [];
+    const listeners = new Set<(e: SimEvent) => void>();
+    let wallMs = 1000;
+    const runtime = new SimRuntime(
+      (e) => {
+        const transfer = eventTransfer(e);
+        outbox.push(transfer ? structuredClone(e, { transfer }) : structuredClone(e));
+      },
+      null,
+      { wallNowMs: () => wallMs }
+    );
+    runtime.handle({ type: "shared", words: sharedMemory.words, zeroCopy: true });
+    const deliverAll = () => {
+      for (const e of outbox.splice(0)) for (const l of listeners) l(e);
+    };
+    const transport: SimTransport = {
+      shared: sharedMemory.words,
+      sharedMemory,
+      zeroCopy: true,
+      post: (cmd) => {
+        const transfer = commandTransfer(cmd);
+        runtime.handle(transfer ? structuredClone(cmd, { transfer }) : structuredClone(cmd));
+      },
+      listen: (l) => {
+        listeners.add(l);
+        return () => listeners.delete(l);
+      },
+      dispose: () => listeners.clear(),
+    };
+
+    const host = createSimHost(transport, () => wallMs);
+    host.lockstep = false;
+    const twin = vehicleModelSpec("lc26").createSim(track, null);
+    const car = host.adopt(twin, "lc26");
+    car.resetToStartGrid(true);
+    deliverAll();
+    host.endFrame(true);
+
+    // Kick the worker into driving (free-running keyboard in practice)
+    car.step(1 / 60, { throttle: 1 });
+    deliverAll();
+    host.endFrame(true);
+
+    // Worker advances 12 ticks (48 ms) while the main thread is stalled on a slow GPU frame
+    for (let i = 0; i < 12; i++) {
+      wallMs += 4;
+      runtime.advance(0.004);
+    }
+    const sim = runtime.simulatedCar!;
+    const latestLapMs = sim.telemetry.currentLapTimeMs;
+    const latestDistM = sim.telemetry.trackDistanceM;
+    const latestPos = sim.worldPosition.clone();
+
+    // Main thread pulls directly from SAB before queued `sabState` messages are delivered
+    assert.equal(host.syncShared(), true);
+    assert.equal(car.telemetry.currentLapTimeMs, latestLapMs, "syncShared updates currentLapTimeMs");
+    assert.equal(car.telemetry.trackDistanceM, latestDistM, "syncShared updates trackDistanceM");
+    assert.equal(car.telemetryPose!.position.distanceTo(latestPos), 0, "syncShared updates telemetryPose atomically with lap time");
+
+    // Now deliver ONLY the oldest queued `sabState` (carrying telemetry from 44–48 ms earlier!)
+    const staleWithTelemetry = outbox.find((e) => e.type === "sabState" && e.telemetry !== undefined);
+    assert.ok(staleWithTelemetry, "expected queued stale sabState with telemetry");
+    for (const l of listeners) l(staleWithTelemetry!);
+    assert.equal(car.telemetry.currentLapTimeMs, latestLapMs, "stale queued sabState must not regress currentLapTimeMs");
+    assert.equal(car.telemetry.trackDistanceM, latestDistM, "stale queued sabState must not regress trackDistanceM");
+    assert.equal(car.telemetryPose!.position.distanceTo(latestPos), 0, "stale queued sabState must keep telemetryPose locked to latest SAB");
+
+    deliverAll();
+    host.dispose();
+  });
+
   await check("inline ffbFrame coalescing posts 1 message per frame and matches standalone beforeStep bit-for-bit", () => {
     const track = getActiveTrackData(1200);
     const WHEEL: WheelSettings = {

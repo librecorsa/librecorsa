@@ -67,12 +67,14 @@ export async function withoutProjectionLayers<T>(setUp: () => Promise<T>): Promi
 export class VrPresenter {
   readonly rig = new THREE.Group();
   readonly camera = new THREE.PerspectiveCamera(70, 1, 0.05, 5500);
-  private readonly hud: VrHud;
+  private hud: VrHud | null = null;
   private readonly padMapper = new XrPadMapper();
   private session: XRSession | null = null;
   private baseSpace: XRReferenceSpace | null = null;
   private recenterPending = false;
   private requesting = false;
+  private disposed = false;
+  private endTimer: ReturnType<typeof setTimeout> | null = null;
   private pad: PadLike | null = null;
   private readonly buttons = new HeadsetButtons();
   /** When the headset first showed the scene (performance.now()): the HUD says how to pause for a while after */
@@ -99,9 +101,13 @@ export class VrPresenter {
     this.baseSpace = null;
     this.pad = null;
     this.shaders = null;
-    this.hud.visible = false;
+    if (this.hud) this.hud.visible = false;
+    if (this.disposed) return;
+    if (this.endTimer !== null) clearTimeout(this.endTimer);
     // After three's own handler of the same event, which gives the page its renderer state back
-    setTimeout(() => {
+    this.endTimer = setTimeout(() => {
+      this.endTimer = null;
+      if (this.disposed) return;
       this.options.onPresenting(false);
       this.options.onInterrupted();
     }, 0);
@@ -115,11 +121,17 @@ export class VrPresenter {
     this.camera.layers.enable(options.hudLayer);
     this.viewLayersMask = this.camera.layers.mask;
     this.rig.add(this.camera);
-    this.hud = new VrHud(options.hudLayer);
-    this.hud.visible = false;
-    this.rig.add(this.hud.root);
     // The frame loop places the rig first, then updates the headset camera from it and reverses its depth
     renderer.xr.cameraAutoUpdate = false;
+  }
+
+  private ensureHud(): VrHud {
+    if (!this.hud) {
+      this.hud = new VrHud(this.options.hudLayer);
+      this.hud.visible = false;
+      this.rig.add(this.hud.root);
+    }
+    return this.hud;
   }
 
   get presenting(): boolean {
@@ -132,6 +144,7 @@ export class VrPresenter {
 
   /** Asks the headset for a session (from a click: browsers refuse one without the player's gesture) */
   async enter(renderScale: number): Promise<VrUnavailable | null> {
+    if (this.disposed) return "refused";
     const xr = (navigator as Navigator & { xr?: XRSystem }).xr;
     if (!xr) return "unsupported";
     if (this.busy) return null;
@@ -139,6 +152,10 @@ export class VrPresenter {
     let session: XRSession | null = null;
     try {
       session = await xr.requestSession("immersive-vr");
+      if (this.disposed) {
+        void session.end().catch(() => {});
+        return "refused";
+      }
       const s = session;
       this.renderer.xr.setReferenceSpaceType("local");
       this.renderer.xr.setFramebufferScaleFactor(THREE.MathUtils.clamp(renderScale, 0.5, 1));
@@ -149,9 +166,14 @@ export class VrPresenter {
       } catch (reason) {
         // The eye buffers could not be set up (a projection layer refused, say): once more on an XRWebGLLayer, in the
         // same session (three adds its listeners once, and makes the context XR compatible once)
-        if (!this.options.standalone || this.renderer.xr.getSession() !== s) throw reason;
+        if (this.disposed || !this.options.standalone || this.renderer.xr.getSession() !== s) throw reason;
         console.warn("[vr] the headset's projection layer did not start: trying its WebGL layer", reason);
         await withoutProjectionLayers(setUp);
+      }
+      if (this.disposed) {
+        s.removeEventListener("end", this.onEnd);
+        void s.end().catch(() => {});
+        return "refused";
       }
       // Ended while it was being set up
       if (!this.renderer.xr.isPresenting) return "refused";
@@ -171,12 +193,16 @@ export class VrPresenter {
           void s.updateTargetFrameRate?.(STANDALONE_RATE_HZ).catch(() => {});
         }
       }
-      this.hud.visible = true;
+      const hud = this.ensureHud();
+      hud.visible = true;
       this.options.onPresenting(true);
       return null;
     } catch (reason) {
-      console.warn("[vr] the headset session did not start", reason);
-      if (session && !this.session) void session.end().catch(() => {});
+      if (!this.disposed) console.warn("[vr] the headset session did not start", reason);
+      if (session && !this.session) {
+        session.removeEventListener("end", this.onEnd);
+        void session.end().catch(() => {});
+      }
       return "refused";
     } finally {
       this.requesting = false;
@@ -233,7 +259,7 @@ export class VrPresenter {
     if (this.recenterPending) this.tryRecenter();
     const preparing = this.prepareShaders(scene, nowMs);
     const shaders = this.shaders;
-    this.hud.update(preparing ? preparingModel(shaders instanceof HeadsetShaderPrep ? shaders.progress : null) : hud, nowMs);
+    this.hud?.update(preparing ? preparingModel(shaders instanceof HeadsetShaderPrep ? shaders.progress : null) : hud, nowMs);
     // Until the scene's programs are ready the eyes see the panel alone (and nothing that casts a shadow)
     this.camera.layers.mask = preparing ? 1 << this.options.hudLayer : this.viewLayersMask;
     xr.updateCamera(this.camera);
@@ -302,8 +328,22 @@ export class VrPresenter {
   }
 
   dispose(): void {
-    this.exit();
+    this.disposed = true;
+    if (this.endTimer !== null) {
+      clearTimeout(this.endTimer);
+      this.endTimer = null;
+    }
+    const session = this.session;
+    session?.removeEventListener("end", this.onEnd);
+    session?.removeEventListener("visibilitychange", this.onVisibility);
+    this.baseSpace?.removeEventListener("reset", this.onReset);
+    this.session = null;
+    this.baseSpace = null;
+    this.pad = null;
+    this.shaders = null;
+    if (session) void session.end().catch(() => {});
     this.rig.removeFromParent();
-    this.hud.dispose();
+    this.hud?.dispose();
+    this.hud = null;
   }
 }

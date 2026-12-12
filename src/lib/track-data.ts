@@ -187,7 +187,29 @@ export interface BuiltTrackData {
     worldX: number,
     worldZ: number,
     hintS?: number
-  ) => { i0: number; i1: number; t: number; s: number; lateralH: number };
+  ) => TrackLocationResult;
+  /** Allocation-free variant of `locateWorldPoint` writing into a caller-owned result object. */
+  locateWorldPointInto?: (
+    worldX: number,
+    worldZ: number,
+    out: TrackLocationResult,
+    hintS?: number
+  ) => TrackLocationResult;
+  /**
+   * The sample a hinted `locateWorldPoint`/`locateWorldPointInto` centres its search window on, or -1 for a hint that
+   * is missing or not finite. A lookup depends on its hint only through this: two hints with the same centre locate
+   * every point bit for bit alike (what lets `F12026CarSim` reuse one tick's lookup for another hint).
+   */
+  locateHintCentre?: (hintS?: number) => number;
+}
+
+/** Reusable target for `BuiltTrackData.locateWorldPointInto` */
+export interface TrackLocationResult {
+  i0: number;
+  i1: number;
+  t: number;
+  s: number;
+  lateralH: number;
 }
 
 /** Reusable target for `BuiltTrackData.projectWorldToTrackInto` */
@@ -2233,15 +2255,26 @@ export function getActiveTrackData(numSamples = GAME_TRACK_SAMPLES): BuiltTrackD
   };
 
   /**
+   * The sample `locateWorldPointInto` centres its hinted window on, worked out exactly as it does there; -1 when the
+   * hint is missing or not finite (the whole-circuit search). Keep the two in step.
+   */
+  const locateHintCentre = (hintS?: number): number => {
+    if (hintS === undefined || !Number.isFinite(hintS)) return -1;
+    const n = NUM_SAMPLES;
+    const wrappedHint = ((hintS % totalLength) + totalLength) % totalLength;
+    return Math.floor((wrappedHint / totalLength) * n) % n;
+  };
+
+  /**
    * Locates a world XZ point on the track into `out` without allocating. Segment boundaries are
    * the lines through each sample along its own normal, so (s, lateral) varies continuously.
    */
   const locateWorldPointInto = (
     worldX: number,
     worldZ: number,
-    out: { i0: number; i1: number; t: number; s: number; lateralH: number },
+    out: TrackLocationResult,
     hintS?: number
-  ): void => {
+  ): TrackLocationResult => {
     const n = NUM_SAMPLES;
     let bestIdx = 0;
     let bestDistSq = Infinity;
@@ -2319,6 +2352,7 @@ export function getActiveTrackData(numSamples = GAME_TRACK_SAMPLES): BuiltTrackD
     out.t = _segChosen.t;
     out.lateralH = _segChosen.lateralH;
     out.s = s;
+    return out;
   };
 
   const locateWorldPointFn = (worldX: number, worldZ: number, hintS?: number) => {
@@ -2394,6 +2428,8 @@ export function getActiveTrackData(numSamples = GAME_TRACK_SAMPLES): BuiltTrackD
     projectWorldToTrack: projectWorldToTrackFn,
     projectWorldToTrackInto,
     locateWorldPoint: locateWorldPointFn,
+    locateWorldPointInto,
+    locateHintCentre,
   };
   const built = cachedBuiltTrack;
   const pitData = (activeRaw as { pitLane?: PitLaneData }).pitLane;
