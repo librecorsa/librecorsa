@@ -3203,7 +3203,8 @@ export class AiOpponentField implements AiRace {
         car.biasVelMs = 0;
         me.aiLineBiasM = car.biasM;
         this.refreshPlan(car);
-        const planned = me.aiPlan ? 1 : car.pace * weatherPace;
+        const ownWeatherPace = !me.aiPlan && typeof me.aiPlanGrip === 'function' ? this.environment.weatherPaceMargin(me) : weatherPace;
+        const planned = me.aiPlan ? 1 : car.pace * ownWeatherPace;
         me.aiPaceScale = Math.min(me.aiPlan ? 1.03 : 0.999, planned);
         me.aiSpeedCapMs = formationCap;
         me.aiTopSpeedOpen = false;
@@ -3985,6 +3986,14 @@ export class AiOpponentField implements AiRace {
         car.biasTargetM = biasTarget;
       }
       car.biasRateMs = biasRate;
+      // Never let a decaying traffic or start-lane bias push the car off the tarmac when the racing line sweeps toward it
+      if (car.control?.racing !== false) {
+        const clampedBias = clamp(car.biasM, Math.min(0, -half - line), Math.max(0, half - line));
+        if (clampedBias !== car.biasM) {
+          car.biasM = clampedBias;
+          car.biasVelMs = 0;
+        }
+      }
       // On its way to a stop: over to the pit side of the road before the turn-off
       const pitBias = this.pitSideBias(car, me, dt);
       if (pitBias !== null) {
@@ -4039,7 +4048,8 @@ export class AiOpponentField implements AiRace {
         weatherPace >= 0.999
           ? Math.sqrt(coldTyrePlanShare({ tyreGrip: me.aiTyreGrip?.() ?? 1, stintLaps: this.stintLapsOf(car) }))
           : 1;
-      const planned = me.aiPlan ? 1 : car.pace * weatherPace * coldDryPace * Math.sqrt(damagedGrip(car.damage));
+      const ownWeatherPace = !me.aiPlan && typeof me.aiPlanGrip === 'function' ? this.environment.weatherPaceMargin(me) : weatherPace;
+      const planned = me.aiPlan ? 1 : car.pace * ownWeatherPace * coldDryPace * Math.sqrt(damagedGrip(car.damage));
       // (a planned car's speed off the line is the planner's, from its path: no blanket slow-down per metre, but for a car
       // that tracks plans its own way, `planOffLinePace`)
       // Past the corner's reach for a car alongside: that line is tighter than the plan's, so a little slower

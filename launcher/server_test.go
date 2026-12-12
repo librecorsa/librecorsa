@@ -69,7 +69,7 @@ func fixture(t *testing.T) (s *server, base string) {
 	if err := os.Symlink("../../secret.txt", filepath.Join(mods, "acme.ring", "escape.glb")); err != nil {
 		t.Logf("no symlinks here: %v", err)
 	}
-	s, err := newServer(game, mods, testPort)
+	s, err := newServer(game, mods, filepath.Join(base, modHashesCacheFile), testPort)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -368,6 +368,8 @@ const TREAD_CONDITION_RATE = 1e-6;
 const GRAIN_WEAR_OFF_RATE = 5e-7;
 /** Rolling speed from which a brush tyre's camber thrust is in full (m/s) */
 const CAMBER_THRUST_FULL_MS = 3;
+/** Effective slip angle clamp strictly below ±π/2 (rad, ≈85.9°) so camber thrust cannot push Math.tan across its pole */
+const MAX_EFF_SLIP_ANGLE_RAD = 1.5;
 
 /**
  * Steering shake of a flat-spotted tyre (Nm): one thump per revolution, peaking as the most worn of its sectors comes
@@ -3519,7 +3521,8 @@ export class VehiclePhysics {
   public step(dtSeconds: number, inputs: VehicleInputs): void {
     const inp = this.sanitizeInputs(inputs);
     this.handleEdges(inp);
-    this.timeAccumulator = Math.min(this.timeAccumulator + dtSeconds, 0.1);
+    const safeDt = Number.isFinite(dtSeconds) && dtSeconds > 0 ? dtSeconds : 0;
+    this.timeAccumulator = Math.min(this.timeAccumulator + safeDt, 0.1);
     // The steering input arrives once per call: spread its change over the fixed steps this call runs, the wheel's
     // real speed (a step that runs none carries the change on to the next)
     let fixedSteps = 0;
@@ -4788,7 +4791,8 @@ export class VehiclePhysics {
           // Camber thrust (toward the lean) as a shift of the slip angle. It comes with rolling: a leaning tyre that
           // stands still pushes nowhere, so the shift fades in over the first metres per second
           const camberShift = Math.sin(w.camberLeftRad) * cam.camberGain * Math.min(1, absVx / CAMBER_THRUST_FULL_MS);
-          const tanEff = Math.tan(Math.atan(w.tanSlipAngle) - camberShift);
+          const effSlipAngle = clamp(Math.atan(w.tanSlipAngle) - camberShift, -MAX_EFF_SLIP_ANGLE_RAD, MAX_EFF_SLIP_ANGLE_RAD);
+          const tanEff = Math.tan(effSlipAngle);
           brushForces(bt, w.slipRatio, tanEff, tanPeak, _brush);
           s = _brush.slipNorm;
           // A brush tyre loses grip with its sliding speed (with extra post-peak sensitivity once fully sliding)
@@ -4834,8 +4838,10 @@ export class VehiclePhysics {
         w.combinedSlip = s;
 
         // Low-speed contact damping (keeps a parked car from ringing on the carcass spring)
-        const invMaxX = 1 / (muX * fz);
-        const invMaxY = 1 / (muY * fz);
+        const maxX = muX * fz;
+        const maxY = muY * fz;
+        const invMaxX = maxX > 0 ? 1 / maxX : 0;
+        const invMaxY = maxY > 0 ? 1 / maxY : 0;
         const slipUse = Math.hypot(fx * invMaxX, fy * invMaxY);
         const fade = Math.max(0, 1 - absVx / LOW_SPEED_FADE_MS);
         let use = slipUse;

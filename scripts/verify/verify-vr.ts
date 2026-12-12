@@ -17,7 +17,8 @@ import { toReversedDepth } from "../../src/lib/vr/reversed-depth";
 import { HeadsetButtons, PAUSE_HOLD_MS, XR_PAD_ID, XrPadMapper, headsetTookPress, type XrHandSource } from "../../src/lib/vr/xr-pad";
 import { compileOrder, HEADSET_SHADERS_MAX_WAIT_MS, HeadsetShaderPrep, IN_FLIGHT, type PendingProgram } from "../../src/lib/vr/headset-shaders";
 import { isStandaloneHeadset, mobileClassGpu } from "../../src/lib/vr/headset";
-import { withoutProjectionLayers } from "../../src/lib/vr/vr-presenter";
+import { VrPresenter, withoutProjectionLayers } from "../../src/lib/vr/vr-presenter";
+import { createCompileWatchdog, scheduleIdle } from "../../src/lib/drive-session";
 import { prepareWebGPURenderer, rendererFor } from "../../src/lib/render/webgpu-renderer";
 
 let failed = 0;
@@ -369,6 +370,250 @@ void (async () => {
   g.XRWebGLBinding = undefined;
   check("a browser without XRWebGLBinding: set up as is", (await withoutProjectionLayers(async () => 7)) === 7);
   g.XRWebGLBinding = had;
+
+  // --- VrPresenter teardown guards, lazy HUD allocation, and canvas zeroing ----------------------------------------
+  {
+    const prevNav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    const prevDoc = Object.getOwnPropertyDescriptor(globalThis, "document");
+    const canvases: { width: number; height: number; getContext(): unknown }[] = [];
+    const fakeDoc = {
+      body: {},
+      documentElement: { dir: "ltr" },
+      createElement: (tag: string) => {
+        if (tag !== "canvas") throw new Error(`unexpected tag ${tag}`);
+        const c = { width: 0, height: 0, getContext: () => ({}) };
+        canvases.push(c);
+        return c;
+      },
+    };
+    Object.defineProperty(globalThis, "document", { value: fakeDoc, configurable: true });
+    const makeFakeSession = () => {
+      const listeners = new Map<string, Set<() => void>>();
+      let ended = 0;
+      return {
+        get ended() {
+          return ended;
+        },
+        get listenerCount() {
+          let n = 0;
+          for (const set of listeners.values()) n += set.size;
+          return n;
+        },
+        addEventListener(type: string, fn: () => void) {
+          let set = listeners.get(type);
+          if (!set) listeners.set(type, (set = new Set()));
+          set.add(fn);
+        },
+        removeEventListener(type: string, fn: () => void) {
+          listeners.get(type)?.delete(fn);
+        },
+        dispatch(type: string) {
+          for (const fn of [...(listeners.get(type) ?? [])]) fn();
+        },
+        end: async () => {
+          ended++;
+        },
+      };
+    };
+    const makeFakeRenderer = (onSetSession: (s: unknown) => Promise<void>) => {
+      let current: unknown = null;
+      let presenting = false;
+      return {
+        xr: {
+          cameraAutoUpdate: true,
+          get isPresenting() {
+            return presenting;
+          },
+          setReferenceSpaceType() {},
+          setFramebufferScaleFactor() {},
+          setFoveation() {},
+          getSession: () => current,
+          getReferenceSpace: () => ({ addEventListener() {}, removeEventListener() {} }),
+          setSession: async (s: unknown) => {
+            current = s;
+            await onSetSession(s);
+            presenting = true;
+          },
+        },
+      } as unknown as THREE.WebGLRenderer;
+    };
+
+    try {
+      // 1. Lazy HUD: constructing VrPresenter allocates no canvases
+      canvases.length = 0;
+      const idlePresenter = new VrPresenter(makeFakeRenderer(async () => {}), {
+        standalone: false,
+        viewLayers: [1],
+        hudLayer: 2,
+        onPresenting() {},
+        onInterrupted() {},
+      });
+      check("VrPresenter constructor does not eagerly allocate VrHud canvases", canvases.length === 0 && idlePresenter.rig.children.length === 1);
+      idlePresenter.dispose();
+      check("VrPresenter.enter() after dispose() refuses immediately", (await idlePresenter.enter(1)) === "refused");
+
+      // 2. Dispose while requestSession() is pending
+      canvases.length = 0;
+      let resolveReq!: (s: ReturnType<typeof makeFakeSession>) => void;
+      const reqSession = makeFakeSession();
+      Object.defineProperty(globalThis, "navigator", {
+        value: { xr: { requestSession: () => new Promise<ReturnType<typeof makeFakeSession>>((r) => (resolveReq = r)) } },
+        configurable: true,
+      });
+      let presentedDuringReq = 0;
+      const p1 = new VrPresenter(makeFakeRenderer(async () => {}), {
+        standalone: false,
+        viewLayers: [1],
+        hudLayer: 2,
+        onPresenting: () => presentedDuringReq++,
+        onInterrupted() {},
+      });
+      const enter1 = p1.enter(1);
+      p1.dispose();
+      resolveReq(reqSession);
+      const res1 = await enter1;
+      check(
+        "dispose() during requestSession() ends session, skips HUD and onPresenting",
+        res1 === "refused" && reqSession.ended === 1 && presentedDuringReq === 0 && canvases.length === 0
+      );
+
+      // 3. Dispose while setSession() is pending
+      canvases.length = 0;
+      let resolveSet!: () => void;
+      const setSessionObj = makeFakeSession();
+      Object.defineProperty(globalThis, "navigator", {
+        value: { xr: { requestSession: async () => setSessionObj } },
+        configurable: true,
+      });
+      let presentedDuringSet = 0;
+      const p2 = new VrPresenter(
+        makeFakeRenderer(() => new Promise<void>((r) => (resolveSet = r))),
+        {
+          standalone: false,
+          viewLayers: [1],
+          hudLayer: 2,
+          onPresenting: () => presentedDuringSet++,
+          onInterrupted() {},
+        }
+      );
+      const enter2 = p2.enter(1);
+      await Promise.resolve();
+      p2.dispose();
+      resolveSet();
+      const res2 = await enter2;
+      check(
+        "dispose() during setSession() ends session, detaches end listener, skips HUD",
+        res2 === "refused" && setSessionObj.ended === 1 && setSessionObj.listenerCount === 0 && presentedDuringSet === 0 && canvases.length === 0
+      );
+
+      // 4. Successful entry allocates HUD lazily, dispose() zeros canvases and cancels pending onEnd timer
+      canvases.length = 0;
+      const okSession = makeFakeSession();
+      Object.defineProperty(globalThis, "navigator", {
+        value: { xr: { requestSession: async () => okSession } },
+        configurable: true,
+      });
+      const presentingEvents: boolean[] = [];
+      let interrupted = 0;
+      const p3 = new VrPresenter(makeFakeRenderer(async () => {}), {
+        standalone: false,
+        viewLayers: [1],
+        hudLayer: 2,
+        onPresenting: (on) => presentingEvents.push(on),
+        onInterrupted: () => interrupted++,
+      });
+      const res3 = await p3.enter(1);
+      check("first VR entry lazily allocates 4 HUD canvases", res3 === null && canvases.length === 4 && canvases.every((c) => c.width > 0 && c.height > 0));
+      okSession.dispatch("end");
+      p3.dispose();
+      await new Promise((r) => setTimeout(r, 20));
+      check(
+        "dispose() cancels pending onEnd timer and zeros every HUD canvas",
+        presentingEvents.length === 1 && presentingEvents[0] === true && interrupted === 0 && canvases.every((c) => c.width === 0 && c.height === 0)
+      );
+    } finally {
+      if (prevNav) Object.defineProperty(globalThis, "navigator", prevNav);
+      else delete (globalThis as { navigator?: unknown }).navigator;
+      if (prevDoc) Object.defineProperty(globalThis, "document", prevDoc);
+      else delete (globalThis as { document?: unknown }).document;
+    }
+  }
+
+  // --- DriveSession scheduleIdle cancellation and compile watchdog teardown ----------------------------------------
+  {
+    const prevWin = Object.getOwnPropertyDescriptor(globalThis, "window");
+    try {
+      // 1. scheduleIdle with requestIdleCallback / cancelIdleCallback
+      let nextIdleId = 1;
+      const idleMap = new Map<number, () => void>();
+      let cancelledIdleId = 0;
+      Object.defineProperty(globalThis, "window", {
+        value: {
+          requestIdleCallback: (fn: () => void) => {
+            const id = nextIdleId++;
+            idleMap.set(id, fn);
+            return id;
+          },
+          cancelIdleCallback: (id: number) => {
+            cancelledIdleId = id;
+            idleMap.delete(id);
+          },
+          setTimeout,
+          clearTimeout,
+        },
+        configurable: true,
+      });
+      let idleRan = false;
+      const cancelRic = scheduleIdle(() => {
+        idleRan = true;
+      });
+      cancelRic();
+      check("scheduleIdle cancels queued requestIdleCallback via cancelIdleCallback", cancelledIdleId === 1 && idleMap.size === 0 && !idleRan);
+
+      // 2. scheduleIdle fallback with setTimeout / clearTimeout
+      Object.defineProperty(globalThis, "window", {
+        value: { setTimeout, clearTimeout },
+        configurable: true,
+      });
+      let timerRan = false;
+      const cancelTimer = scheduleIdle(() => {
+        timerRan = true;
+      }, 15);
+      cancelTimer();
+      await new Promise((r) => setTimeout(r, 35));
+      check("scheduleIdle fallback cancels queued setTimeout via clearTimeout", !timerRan);
+
+      // 3. createCompileWatchdog rejects and clears interval when disposed
+      let isDisposed = false;
+      const wd1 = createCompileWatchdog(() => isDisposed, () => performance.now(), 45_000, 10);
+      isDisposed = true;
+      let wdErr = "";
+      try {
+        await wd1.promise;
+      } catch (e) {
+        wdErr = (e as Error).message;
+      }
+      check("createCompileWatchdog rejects immediately on next tick when disposed", wdErr === "session disposed");
+
+      // 4. createCompileWatchdog.stop() clears interval synchronously so it never fires
+      let pollCount = 0;
+      const wd2 = createCompileWatchdog(
+        () => {
+          pollCount++;
+          return false;
+        },
+        () => performance.now(),
+        45_000,
+        10
+      );
+      wd2.stop();
+      await new Promise((r) => setTimeout(r, 35));
+      check("createCompileWatchdog.stop() clears interval synchronously on teardown", pollCount === 0);
+    } finally {
+      if (prevWin) Object.defineProperty(globalThis, "window", prevWin);
+      else delete (globalThis as { window?: unknown }).window;
+    }
+  }
 
   console.log(failed === 0 ? "\nAll VR checks pass" : `\n${failed} VR check(s) FAILED`);
   process.exit(failed === 0 ? 0 : 1);
