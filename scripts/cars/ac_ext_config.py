@@ -724,20 +724,124 @@ def _parse_mixin_call(val: str) -> tuple[str, dict[str, str]]:
     return mixin_name, kwargs
 
 
-def _resolve_include_path(inc: str, cur_dir: str, car_dir: str) -> str | None:
-    rel = inc.strip().strip('"\'').replace('\\', '/')
-    if not rel:
+_DRIVE_PREFIX_RE = re.compile(r'^[A-Za-z]:')
+
+
+def _split_rel_parts(rel_path: str) -> list[str] | None:
+    """Split a relative path string into its parts (``..`` steps kept), or None if it can't be a relative path.
+
+    Rejects empty paths, null bytes, leading slashes/backslashes (including UNC paths) and Windows drive prefixes
+    (e.g. ``C:``). ``..`` is not rejected here: where it leads is checked on the resolved path (`resolve_contained_file`).
+    """
+    if not rel_path or not isinstance(rel_path, str):
         return None
-    candidates = [
-        os.path.join(cur_dir, rel),
-        os.path.join(car_dir, 'extension', rel),
-        os.path.join(car_dir, 'extension', 'config', rel),
-        os.path.normpath(os.path.join(car_dir, '..', '..', '..', 'extension', 'config', 'cars', rel)),
-        os.path.normpath(os.path.join(car_dir, '..', '..', '..', 'extension', 'config', rel)),
+    if '\x00' in rel_path:
+        return None
+    raw = rel_path.strip().strip('"\'').strip()
+    if not raw or '\x00' in raw:
+        return None
+    norm = raw.replace('\\', '/')
+    parts = norm.split('/')
+    if not parts or parts[0] == '' or _DRIVE_PREFIX_RE.match(parts[0]):
+        return None
+    cleaned = [p for p in parts if p not in ('', '.')]
+    if not cleaned:
+        return None
+    return cleaned
+
+
+def _clean_rel_parts(rel_path: str) -> list[str] | None:
+    """`_split_rel_parts`, also rejecting any ``..`` step: for names that are never resolved on disk (zip members)."""
+    parts = _split_rel_parts(rel_path)
+    if not parts or '..' in parts:
+        return None
+    return parts
+
+
+def _is_within_root(real_root: str, real_path: str, *, allow_equal: bool = False) -> bool:
+    """Return True iff canonical ``real_path`` is contained within canonical ``real_root``."""
+    try:
+        common = os.path.commonpath([real_root, real_path])
+    except ValueError:
+        return False
+    if common != real_root:
+        return False
+    return True if allow_equal else (real_path != real_root)
+
+
+# The folders of the `extension/` at the top of a mod archive (or of the game folder, for a car in content/cars) that
+# CSP configs include from and tyre textures (`cars\pack.zip::tread.dds`) are read from, in lookup order
+ARCHIVE_EXTENSION_SUBDIRS: tuple[tuple[str, ...], ...] = (('config', 'cars'), ('config',), ('textures',))
+
+
+def archive_extension_roots(car_dir: str | None) -> dict[str, str]:
+    """``{'config/cars': …, 'config': …, 'textures': …}``: the `extension/` folders of the archive (or game folder) the car
+    sits in, ``car_dir/../../../extension/…``, each a containment root of its own. One that is missing, or whose real
+    path leads out of that archive folder (a link), is left out."""
+    if not car_dir:
+        return {}
+    top = os.path.normpath(os.path.join(car_dir, '..', '..', '..'))
+    real_top = os.path.realpath(top)
+    roots: dict[str, str] = {}
+    for sub in ARCHIVE_EXTENSION_SUBDIRS:
+        root = os.path.join(top, 'extension', *sub)
+        real = os.path.realpath(root)
+        if os.path.isdir(real) and _is_within_root(real_top, real):
+            roots['/'.join(sub)] = root
+    return roots
+
+
+def allowed_roots(car_dir: str | None) -> list[str]:
+    """Every folder a file named by the car's configs may be read from: the car folder and its archive's `extension/`
+    folders (`archive_extension_roots`)."""
+    if not car_dir:
+        return []
+    return [car_dir, *archive_extension_roots(car_dir).values()]
+
+
+def resolve_contained_file(roots: str | list[str] | tuple[str, ...] | None, rel_path: str,
+                           base_dir: str | None = None) -> str | None:
+    """Resolve ``rel_path`` relative to ``base_dir`` (default: the first root), then accept it only if it is a regular
+    file whose canonical path lies strictly within one of ``roots`` (a folder or a list of them).
+
+    ``..`` steps are fine as long as the resolved file stays inside one of the roots; absolute paths, drives, UNC paths
+    and null bytes are refused. Returns the canonical file path, or ``None`` if invalid, missing, or outside every root.
+    """
+    root_list = [roots] if isinstance(roots, str) else [r for r in (roots or ()) if r]
+    if not root_list:
+        return None
+    parts = _split_rel_parts(rel_path)
+    if not parts:
+        return None
+    real_roots = [r for r in (os.path.realpath(d) for d in root_list) if os.path.isdir(r)]
+    if not real_roots:
+        return None
+    real_base = os.path.realpath(base_dir if base_dir is not None else root_list[0])
+    if not any(_is_within_root(r, real_base, allow_equal=True) for r in real_roots):
+        return None
+    real_candidate = os.path.realpath(os.path.join(real_base, *parts))
+    if not any(_is_within_root(r, real_candidate) for r in real_roots):
+        return None
+    if not os.path.isfile(real_candidate):
+        return None
+    return real_candidate
+
+
+def _resolve_include_path(inc: str, cur_dir: str, car_dir: str) -> str | None:
+    if not _split_rel_parts(inc):
+        return None
+    ext_roots = archive_extension_roots(car_dir)
+    roots = [car_dir, *ext_roots.values()]
+    bases = [
+        cur_dir,
+        os.path.join(car_dir, 'extension'),
+        os.path.join(car_dir, 'extension', 'config'),
+        *(ext_roots[k] for k in ('config/cars', 'config') if k in ext_roots),
     ]
-    for c in candidates:
-        if os.path.isfile(c):
-            return c
+    for base in bases:
+        found = resolve_contained_file(roots, inc, base_dir=base)
+        if found:
+            return found
     return None
 
 
@@ -927,12 +1031,12 @@ def load_car_ext_config(car_dir: str | None, skin: str | None = None) -> ExtConf
     if not car_dir:
         return ExtConfig(defaults=dict(BUILTIN_DEFAULTS))
     paths: list[tuple[str, bool]] = []
-    base = os.path.join(car_dir, 'extension', 'ext_config.ini')
-    if os.path.isfile(base):
+    base = resolve_contained_file(car_dir, 'extension/ext_config.ini')
+    if base:
         paths.append((base, False))
     if skin:
-        sp = os.path.join(car_dir, 'skins', skin, 'ext_config.ini')
-        if os.path.isfile(sp):
+        sp = resolve_contained_file(car_dir, f'skins/{skin}/ext_config.ini')
+        if sp:
             paths.append((sp, True))
     return load_ext_config_files(paths, car_dir)
 
@@ -987,15 +1091,18 @@ def _parse_model_replacement_section(sec: ExtSection, car_dir: str, kn5_name: st
     insert_path = None
     ins_name = sec.get('INSERT', '').strip()
     if ins_name:
-        ins_rel = ins_name.replace('\\', '/')
-        search = []
+        bases = []
         if skin:
-            search.append(os.path.join(car_dir, 'skins', skin, ins_rel))
+            bases.append(os.path.join(car_dir, 'skins', skin))
         if sec.source_dir:
-            search.append(os.path.join(sec.source_dir, ins_rel))
-        search.append(os.path.join(car_dir, 'extension', ins_rel))
-        search.append(os.path.join(car_dir, ins_rel))
-        insert_path = next((p for p in search if os.path.isfile(p)), None)
+            bases.append(sec.source_dir)
+        bases.append(os.path.join(car_dir, 'extension'))
+        bases.append(car_dir)
+        roots = allowed_roots(car_dir)
+        insert_path = next(
+            (p for b in bases if (p := resolve_contained_file(roots, ins_name, base_dir=b)) is not None),
+            None,
+        )
         # Never hide original meshes when the replacement KN5 they depend on is missing
         if insert_path is None:
             return None
@@ -1093,8 +1200,8 @@ def skin_model_replacements(car_dir: str, kn5_name: str, skin_folders_fn: Callab
     """Parse per-skin `[MODEL_REPLACEMENT_*]` sections using the full preprocessor."""
     out: dict[str, Any] = {}
     for skin in skin_folders_fn(car_dir):
-        path = os.path.join(car_dir, 'skins', skin, 'ext_config.ini')
-        if not os.path.isfile(path):
+        path = resolve_contained_file(car_dir, f'skins/{skin}/ext_config.ini')
+        if not path:
             continue
         cfg = load_ext_config_files([(path, True)], car_dir)
         hide: list[str] = []
@@ -1235,21 +1342,22 @@ def _load_ext_texture(car_dir: str | None, source_dir: str, ref: str,
                       ext_tex_fn: Callable[[str, str], bytes | None] | None = None) -> bytes | None:
     if not ref:
         return None
-    rel = ref.strip().strip('"\'').replace('\\', '/')
-    if not rel:
-        return None
-    candidates = []
-    if source_dir:
-        candidates.append(os.path.join(source_dir, rel))
-    if car_dir:
-        candidates.append(os.path.join(car_dir, 'extension', rel))
-        candidates.append(os.path.join(car_dir, rel))
-    for p in candidates:
-        if os.path.isfile(p):
-            try:
-                return open(p, 'rb').read()
-            except OSError:
-                pass
+    roots = allowed_roots(car_dir) if car_dir else [source_dir] if source_dir else []
+    if roots:
+        bases: list[str] = []
+        if source_dir:
+            bases.append(source_dir)
+        if car_dir:
+            bases.append(os.path.join(car_dir, 'extension'))
+            bases.append(car_dir)
+        for base in bases:
+            p = resolve_contained_file(roots, ref, base_dir=base)
+            if p:
+                try:
+                    with open(p, 'rb') as f:
+                        return f.read()
+                except OSError:
+                    pass
     if ext_tex_fn and car_dir:
         return ext_tex_fn(car_dir, ref)
     return None
@@ -2019,23 +2127,29 @@ def _parse_stock_wing_animations(data_lower: dict[str, str], car_dir: str | None
 
 
 def _find_ksanim(car_dir: str | None, fname: str) -> str | None:
-    if not car_dir or not fname:
+    parts = _split_rel_parts(fname)
+    if not car_dir or not parts:
         return None
-    rel = fname.strip().strip('"\'').replace('\\', '/')
-    for c in (
-        os.path.join(car_dir, 'animations', rel),
-        os.path.join(car_dir, 'extension', rel),
-        os.path.join(car_dir, rel),
+    roots = allowed_roots(car_dir)
+    for base in (
+        os.path.join(car_dir, 'animations'),
+        os.path.join(car_dir, 'extension'),
+        car_dir,
     ):
-        if os.path.isfile(c):
-            return c
+        found = resolve_contained_file(roots, fname, base_dir=base)
+        if found:
+            return found
     # Case-insensitive search in animations/
     anim_dir = os.path.join(car_dir, 'animations')
-    if os.path.isdir(anim_dir):
-        base_low = os.path.basename(rel).lower()
-        for f in os.listdir(anim_dir):
+    real_root = os.path.realpath(car_dir)
+    real_anim = os.path.realpath(anim_dir)
+    if os.path.isdir(real_anim) and _is_within_root(real_root, real_anim, allow_equal=False):
+        base_low = parts[-1].lower()
+        for f in os.listdir(real_anim):
             if f.lower() == base_low:
-                return os.path.join(anim_dir, f)
+                found = resolve_contained_file(car_dir, f, base_dir=real_anim)
+                if found:
+                    return found
     return None
 
 
@@ -2286,39 +2400,49 @@ def build_ext_fx(
         animations.append(entry)
 
     # 6. Auto-discover animations/car_wiper*.ksanim & animations/car_lights.ksanim
-    if car_dir and os.path.isdir(os.path.join(car_dir, 'animations')):
+    if car_dir:
         anim_dir = os.path.join(car_dir, 'animations')
-        anim_files = sorted(f for f in os.listdir(anim_dir) if f.lower().endswith('.ksanim'))
-        has_wiper_clip = any(a['kind'] == 'wiper' and a.get('clipName') for a in animations)
-        if not has_wiper_clip:
-            wiper_files = [f for f in anim_files if 'wiper' in f.lower()]
-            for wi, wf in enumerate(wiper_files):
-                cname = 'ext_wiper' if wi == 0 else f'ext_wiper_{wi}'
-                clip_paths[cname] = os.path.join(anim_dir, wf)
-                animations.append({
-                    'id': cname,
-                    'kind': 'wiper',
-                    'clipName': cname,
-                    'source': 'rain_light',
-                    'durationS': 1.2,
-                    'loop': True,
-                })
-                windscreen['has3dWiperClip'] = True
-                windscreen_touched = True
-        has_popup = any(a['kind'] == 'headlight_popup' for a in animations)
-        if not has_popup:
-            light_anim = next((f for f in anim_files if f.lower() == 'car_lights.ksanim'), None)
-            if light_anim:
-                cname = 'ext_anim_lights'
-                clip_paths[cname] = os.path.join(anim_dir, light_anim)
-                animations.append({
-                    'id': cname,
-                    'kind': 'headlight_popup',
-                    'clipName': cname,
-                    'source': 'headlights',
-                    'durationS': 0.8,
-                    'loop': False,
-                })
+        real_root = os.path.realpath(car_dir)
+        real_anim = os.path.realpath(anim_dir)
+        if os.path.isdir(real_anim) and _is_within_root(real_root, real_anim, allow_equal=False):
+            anim_files = sorted(
+                f for f in os.listdir(real_anim)
+                if f.lower().endswith('.ksanim') and resolve_contained_file(car_dir, f, base_dir=real_anim)
+            )
+            has_wiper_clip = any(a['kind'] == 'wiper' and a.get('clipName') for a in animations)
+            if not has_wiper_clip:
+                wiper_files = [f for f in anim_files if 'wiper' in f.lower()]
+                for wi, wf in enumerate(wiper_files):
+                    resolved_wf = resolve_contained_file(car_dir, wf, base_dir=real_anim)
+                    if not resolved_wf:
+                        continue
+                    cname = 'ext_wiper' if wi == 0 else f'ext_wiper_{wi}'
+                    clip_paths[cname] = resolved_wf
+                    animations.append({
+                        'id': cname,
+                        'kind': 'wiper',
+                        'clipName': cname,
+                        'source': 'rain_light',
+                        'durationS': 1.2,
+                        'loop': True,
+                    })
+                    windscreen['has3dWiperClip'] = True
+                    windscreen_touched = True
+            has_popup = any(a['kind'] == 'headlight_popup' for a in animations)
+            if not has_popup:
+                light_anim = next((f for f in anim_files if f.lower() == 'car_lights.ksanim'), None)
+                resolved_la = resolve_contained_file(car_dir, light_anim, base_dir=real_anim) if light_anim else None
+                if resolved_la:
+                    cname = 'ext_anim_lights'
+                    clip_paths[cname] = resolved_la
+                    animations.append({
+                        'id': cname,
+                        'kind': 'headlight_popup',
+                        'clipName': cname,
+                        'source': 'headlights',
+                        'durationS': 0.8,
+                        'loop': False,
+                    })
 
     # Finalize windscreen auto-detection when touched
     if windscreen_touched:

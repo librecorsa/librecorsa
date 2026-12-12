@@ -18,6 +18,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import base64
 import io
 import json
 import math
@@ -58,6 +59,23 @@ def resolve_bank_path(raw: str | Path, banks_root: Path = BANKS_ROOT) -> Path:
 FSB5_FADPCM = 16
 
 
+def _looks_like_fsb5_header(raw: bytes, idx: int) -> tuple[bool, int]:
+    """Return (True, declared_size) when raw[idx:] starts with a plausible FSB5 container header."""
+    if idx + 60 > len(raw):
+        return False, 0
+    version, num_samples, sh_size, nt_size, data_size, _mode = struct.unpack_from("<6I", raw, idx + 4)
+    if version not in (0, 1):
+        return False, 0
+    hdr_size = 64 if version == 0 else 60
+    if idx + hdr_size > len(raw):
+        return False, 0
+    if raw[idx + 28 : idx + 36] != b"\x00" * 8:
+        return False, 0
+    if num_samples > 65535 or sh_size < num_samples * 8:
+        return False, 0
+    return True, hdr_size + sh_size + nt_size + data_size
+
+
 def load_fsbs_from_bank(bank_path: str | Path) -> tuple[list[tuple[fsb5.FSB5, Any]], bytes]:
     """Load all FSB5 containers embedded in an FMOD .bank file and return [(fsb, sample), ...] plus raw bytes.
 
@@ -84,7 +102,14 @@ def load_fsbs_from_bank(bank_path: str | Path) -> tuple[list[tuple[fsb5.FSB5, An
             for s in f.samples:
                 items.append((f, s))
             counts.append(len(f.samples))
+            if f.raw_size > 4:
+                pos = idx + f.raw_size
         except Exception:
+            is_fsb, declared_size = _looks_like_fsb5_header(raw, idx)
+            if is_fsb:
+                counts.append(0)
+                if declared_size > 4 and idx + declared_size <= len(raw):
+                    pos = idx + declared_size
             continue
     if not items:
         raise ValueError(f"No valid FSB5 container found inside {bank_path}")
@@ -348,11 +373,224 @@ def _vorbis_modes(setup: bytes, channels: int) -> list[int]:
     return modes
 
 
+# Precomputed Vorbis setup headers for FMOD qualities 1..9 (libvorbisenc quality < 0.0, which libsndfile rejects).
+# Format: zlib-compressed sequence of <IHHH (crc32, short_block, long_block, setup_len) + setup_bytes.
+_VORBIS_LOW_Q_SETUPS_ZLIB_B64 = (
+    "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"
+)
+_VORBIS_LOW_Q_CACHE: dict[int, tuple[bytes, int, int]] | None = None
+
+
+def _low_q_vorbis_setups() -> dict[int, tuple[bytes, int, int]]:
+    global _VORBIS_LOW_Q_CACHE
+    if _VORBIS_LOW_Q_CACHE is None:
+        raw = zlib.decompress(base64.b64decode(_VORBIS_LOW_Q_SETUPS_ZLIB_B64))
+        table: dict[int, tuple[bytes, int, int]] = {}
+        pos = 0
+        while pos + 10 <= len(raw):
+            crc, short, long_, size = struct.unpack_from("<IHHH", raw, pos)
+            pos += 10
+            table[crc] = (raw[pos : pos + size], short, long_)
+            pos += size
+        _VORBIS_LOW_Q_CACHE = table
+    return _VORBIS_LOW_Q_CACHE
+
+
 def _vorbis_setup(crc: int) -> tuple[bytes, int, int, list[int]]:
-    """The setup header FMOD's CRC32 names, made by libsndfile's encoder at its quality, channels and rate"""
+    """The setup header FMOD's CRC32 names, made by libsndfile's encoder (or precomputed for qualities 1..9)"""
     if crc in _VORBIS_SETUPS:
         return _VORBIS_SETUPS[crc]
-    import soundfile
     from fsb5.vorbis_headers import lookup
 
     if crc not in lookup:
@@ -360,8 +598,19 @@ def _vorbis_setup(crc: int) -> tuple[bytes, int, int, list[int]]:
     quality, channels, rate = lookup[crc]
     # fsb5's mapping of FMOD's quality (1 to 100) to libvorbisenc's; libsndfile's compression level is 1 minus that
     vq = -0.1 + 1.1 * (quality - 1) / 99
-    if not 0.0 <= vq <= 1.0:
+    if vq < 0.0:
+        entry = _low_q_vorbis_setups().get(crc)
+        if entry is None:
+            raise ValueError(f"Vorbis quality {vq:.2f} (CRC32 {crc}), which libsndfile can't encode")
+        setup, short, long_ = entry
+        if (zlib.crc32(setup) & 0xFFFFFFFF) != crc:
+            raise ValueError(f"precomputed Vorbis setup CRC mismatch for CRC32 {crc}")
+        _VORBIS_SETUPS[crc] = (setup, short, long_, _vorbis_modes(setup, channels))
+        return _VORBIS_SETUPS[crc]
+    if vq > 1.0:
         raise ValueError(f"Vorbis quality {vq:.2f}, which libsndfile can't encode")
+    import soundfile
+
     buf = io.BytesIO()
     soundfile.write(buf, np.zeros((2048, channels), np.float32), rate, format="OGG", subtype="VORBIS", compression_level=1.0 - vq)
     packets = _ogg_packets(buf.getvalue())
@@ -446,28 +695,106 @@ def rebuild_vorbis(sample: Any) -> bytes:
     return bytes(out)
 
 
+_WAVE_SUBFORMAT_PCM = b"\x01\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
+_WAVE_SUBFORMAT_IEEE_FLOAT = b"\x03\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
+
+
+def _parse_wav_chunks(rebuilt: bytes) -> tuple[bytes | None, bytes | None]:
+    """Extract the first `fmt ` and `data` chunk payloads from a RIFF/WAVE buffer."""
+    if len(rebuilt) < 12 or rebuilt[:4] != b"RIFF" or rebuilt[8:12] != b"WAVE":
+        return None, None
+    fmt_chunk: bytes | None = None
+    data_chunk: bytes | None = None
+    pos = 12
+    while pos + 8 <= len(rebuilt):
+        cid = rebuilt[pos : pos + 4]
+        csize = struct.unpack_from("<I", rebuilt, pos + 4)[0]
+        cdata = rebuilt[pos + 8 : pos + 8 + csize]
+        if cid == b"fmt " and fmt_chunk is None:
+            fmt_chunk = cdata
+        elif cid == b"data" and data_chunk is None:
+            data_chunk = cdata
+        pos += 8 + csize + (csize & 1)
+    return fmt_chunk, data_chunk
+
+
+def _decode_pcm_bytes(pcm_bytes: bytes, audio_format: int, bits_per_sample: int, sample_name: str) -> np.ndarray:
+    """Decode uncompressed PCM or IEEE float WAV sample bytes into 1D float32 normalized to [-1, 1]."""
+    if audio_format == 1:
+        if bits_per_sample == 8:
+            return (np.frombuffer(pcm_bytes, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+        if bits_per_sample == 16:
+            n = len(pcm_bytes) // 2
+            return np.frombuffer(pcm_bytes[: n * 2], dtype="<i2").astype(np.float32) / 32768.0
+        if bits_per_sample == 24:
+            n = len(pcm_bytes) // 3
+            if n == 0:
+                return np.zeros(0, dtype=np.float32)
+            b = np.frombuffer(pcm_bytes[: n * 3], dtype=np.uint8).reshape(-1, 3)
+            i32 = b[:, 0].astype(np.int32) | (b[:, 1].astype(np.int32) << 8) | (b[:, 2].astype(np.int32) << 16)
+            i32 = np.where(i32 >= 0x800000, i32 - 0x1000000, i32)
+            return i32.astype(np.float32) / 8388608.0
+        if bits_per_sample == 32:
+            n = len(pcm_bytes) // 4
+            return np.frombuffer(pcm_bytes[: n * 4], dtype="<i4").astype(np.float32) / 2147483648.0
+    elif audio_format == 3:
+        if bits_per_sample == 32:
+            n = len(pcm_bytes) // 4
+            return np.frombuffer(pcm_bytes[: n * 4], dtype="<f4").copy()
+        if bits_per_sample == 64:
+            n = len(pcm_bytes) // 8
+            return np.frombuffer(pcm_bytes[: n * 8], dtype="<f8").astype(np.float32)
+    raise ValueError(f"Unsupported WAV format {audio_format} ({bits_per_sample}-bit) for {sample_name}")
+
+
 def decode_sample(
     fsb: fsb5.FSB5, sample: Any, target_sr: int = RATE, ffmpeg: str | None = FFMPEG_DEFAULT, raw_pcm16: bool = False
 ) -> tuple[np.ndarray, int]:
-    """Decode a single FSB5 subsound (PCM16 WAV or rebuilt Ogg Vorbis) to float32 (frames, channels) at target_sr.
+    """Decode a single FSB5 subsound (PCM WAV, FADPCM, or rebuilt Ogg Vorbis) to float32 (frames, channels) at target_sr.
 
     raw_pcm16 reads a PCM16 subsound's own bytes (frames x channels x 2) instead of fsb5's rebuilt WAV, whose data
     chunk holds only frames x 2 bytes: half of a stereo sample (opt-in per car, `rawPcm16`). With no ffmpeg (None), a
     Vorbis subsound is rebuilt and decoded by the built-in codec."""
     ch = int(sample.channels)
     sr = int(sample.frequency)
-    if int(fsb.header.mode) == FSB5_FADPCM:
+    mode = int(fsb.header.mode)
+    if mode == FSB5_FADPCM:
         x = decode_fadpcm(bytes(sample.data), ch, int(sample.samples))
         if sr != target_sr and len(x) > 0:
             g = np.gcd(sr, target_sr)
             x = signal.resample_poly(x, target_sr // g, sr // g, axis=0).astype(np.float32)
         return x, target_sr
-    if raw_pcm16 and int(fsb.header.mode) == 2:  # FSB5 PCM16
-        rebuilt = b"data" + struct.pack("<I", int(sample.samples) * ch * 2) + bytes(sample.data)
-    elif ffmpeg is None and int(fsb.header.mode) == 15:  # FSB5 Vorbis, the built-in codec
+    if raw_pcm16 and mode == 2:  # FSB5 PCM16
+        pcm_bytes = bytes(sample.data)[: int(sample.samples) * ch * 2]
+        arr = _decode_pcm_bytes(pcm_bytes, 1, 16, sample.name)
+        frames = len(arr) // ch
+        x = arr[: frames * ch].reshape(frames, ch)
+        if sr != target_sr and len(x) > 0:
+            g = np.gcd(sr, target_sr)
+            x = signal.resample_poly(x, target_sr // g, sr // g, axis=0).astype(np.float32)
+            sr = target_sr
+        return x, sr
+    if ffmpeg is None and mode == 15:  # FSB5 Vorbis, the built-in codec
         rebuilt = rebuild_vorbis(sample)
     else:
-        rebuilt = bytes(fsb.rebuild_sample(sample))
+        try:
+            rebuilt = bytes(fsb.rebuild_sample(sample))
+        except NotImplementedError:
+            if mode == 3:  # FSB5 PCM24 (not marked is_pcm in fsb5==1.0)
+                pcm_bytes = bytes(sample.data)[: int(sample.samples) * ch * 3]
+                arr = _decode_pcm_bytes(pcm_bytes, 1, 24, sample.name)
+            elif mode == 5:  # FSB5 PCMFLOAT (not marked is_pcm in fsb5==1.0)
+                pcm_bytes = bytes(sample.data)[: int(sample.samples) * ch * 4]
+                arr = _decode_pcm_bytes(pcm_bytes, 3, 32, sample.name)
+            else:
+                raise
+            frames = len(arr) // ch
+            x = arr[: frames * ch].reshape(frames, ch)
+            if sr != target_sr and len(x) > 0:
+                g = np.gcd(sr, target_sr)
+                x = signal.resample_poly(x, target_sr // g, sr // g, axis=0).astype(np.float32)
+                sr = target_sr
+            return x, sr
 
     if rebuilt[:4] == b"OggS" and ffmpeg is None:
         import soundfile
@@ -505,13 +832,24 @@ def decode_sample(
         frames = len(arr) // ch
         return arr[: frames * ch].reshape(frames, ch), target_sr
 
-    data_idx = rebuilt.find(b"data")
-    if data_idx < 0:
+    fmt_chunk, pcm_bytes = _parse_wav_chunks(rebuilt)
+    if fmt_chunk is None or len(fmt_chunk) < 16:
+        raise ValueError(f"Rebuilt WAV for {sample.name} missing fmt chunk")
+    if pcm_bytes is None:
         raise ValueError(f"Rebuilt WAV for {sample.name} missing data chunk")
-    data_size = struct.unpack("<I", rebuilt[data_idx + 4 : data_idx + 8])[0]
-    pcm_offset = data_idx + 8
-    pcm_bytes = rebuilt[pcm_offset : pcm_offset + data_size]
-    arr = np.frombuffer(pcm_bytes, dtype="<i2").astype(np.float32) / 32768.0
+    audio_format = struct.unpack_from("<H", fmt_chunk, 0)[0]
+    bits_per_sample = struct.unpack_from("<H", fmt_chunk, 14)[0]
+    if audio_format == 0xFFFE:
+        if len(fmt_chunk) < 40:
+            raise ValueError(f"Rebuilt extensible WAV for {sample.name} has truncated fmt chunk")
+        subformat = fmt_chunk[24:40]
+        if subformat == _WAVE_SUBFORMAT_PCM:
+            audio_format = 1
+        elif subformat == _WAVE_SUBFORMAT_IEEE_FLOAT:
+            audio_format = 3
+        else:
+            raise ValueError(f"Unsupported extensible WAV subformat for {sample.name}")
+    arr = _decode_pcm_bytes(pcm_bytes, audio_format, bits_per_sample, sample.name)
     frames = len(arr) // ch
     x = arr[: frames * ch].reshape(frames, ch)
     if sr != target_sr and len(x) > 0:
@@ -752,6 +1090,7 @@ class FmodEventTables:
         # Where each FSB5 container's recordings start in load_fsbs_from_bank's list (a WAV chunk names its container
         # and its index within it)
         counts = fsb5_container_counts(bank_path)
+        self._counts = list(counts)
         self._first = [int(sum(counts[:i])) for i in range(len(counts))]
         guids_txt = guids_txt_for(bank_path)
         if guids_txt is not None:
@@ -809,9 +1148,13 @@ class FmodEventTables:
             for d in ch.get("WAV ", []):
                 # Its container (u16 at 18) and its index in that container (u16 at 22): a bank with its recordings in
                 # two containers (PCM16 and Vorbis) numbers the second's from 0 again
-                container = struct.unpack_from("<H", d, 18)[0] if len(d) >= 20 else 0
-                first = self._first[container] if container < len(self._first) else 0
-                self.wav_index[d[:16]] = first + struct.unpack_from("<H", d, 22)[0]
+                if len(d) < 24:
+                    continue
+                container = struct.unpack_from("<H", d, 18)[0]
+                subsound = struct.unpack_from("<H", d, 22)[0]
+                if container >= len(self._counts) or subsound >= self._counts[container]:
+                    continue
+                self.wav_index[d[:16]] = self._first[container] + subsound
         elif t == "PARM":
             d = ch["PRMB"][0]
             n = struct.unpack_from("<H", d, 21)[0]
@@ -1529,14 +1872,12 @@ class LazyBank:
 
         if idx not in self._cache:
             fsb, s = self.items[idx]
-            if self.ffmpeg is None:
-                # The built-in codec's failures name the sample, so an automatic config can pick another
-                try:
-                    arr, _ = decode_sample(fsb, s, RATE, self.ffmpeg, self.raw_pcm16)
-                except Exception as err:
-                    raise SampleError(idx, s.name, f"{type(err).__name__}: {err}") from err
-            else:
+            try:
                 arr, _ = decode_sample(fsb, s, RATE, self.ffmpeg, self.raw_pcm16)
+            except SampleError:
+                raise
+            except Exception as err:
+                raise SampleError(idx, s.name, f"{type(err).__name__}: {err}") from err
             self._cache[idx] = arr
         return self.items[idx][1].name, self._cache[idx]
 
@@ -1544,10 +1885,17 @@ class LazyBank:
         """A looping recording whole, as FMOD loops it (from its first frame to its last, its subsound carrying no loop
         points of its own), at RATE: resampled as one period of a periodic signal, so its last frame runs into its first
         as it does in the bank (a plain resample fades both ends through the filter's zero padding: a dip at each wrap)"""
+        if not (0 <= idx < len(self.items)):
+            raise KeyError(f"Sample '{idx}' not found in {self.bank_path.name}")
         key = -1 - idx
         if key not in self._cache:
             fsb, s = self.items[idx]
-            x, sr = decode_sample(fsb, s, int(s.frequency), self.ffmpeg, self.raw_pcm16)
+            try:
+                x, sr = decode_sample(fsb, s, int(s.frequency), self.ffmpeg, self.raw_pcm16)
+            except SampleError:
+                raise
+            except Exception as err:
+                raise SampleError(idx, s.name, f"{type(err).__name__}: {err}") from err
             x = ensure_2d(x)
             if sr != RATE and len(x) > 0:
                 x = signal.resample(x.astype(np.float64), int(round(len(x) * RATE / sr)), axis=0)

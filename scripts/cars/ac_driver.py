@@ -183,6 +183,24 @@ def sample(track, u):
     return mat_of(slerp(q[k], q[k + 1], a), t[k] + a * (t[k + 1] - t[k]), s[k] + a * (s[k + 1] - s[k]))
 
 
+def _safe_child_path(base_dir, rel_name):
+    """Resolve a single filename directly inside `base_dir`, or None if invalid or escaping `base_dir`."""
+    if not isinstance(rel_name, str) or not rel_name or '\x00' in rel_name:
+        return None
+    if rel_name in ('.', '..') or '/' in rel_name or '\\' in rel_name:
+        return None
+    if os.path.isabs(rel_name) or re.match(r'^[A-Za-z]:', rel_name) or os.path.splitdrive(rel_name)[0]:
+        return None
+    real_base = os.path.realpath(base_dir)
+    real_target = os.path.realpath(os.path.join(real_base, rel_name))
+    try:
+        if os.path.commonpath([real_base, real_target]) != real_base or real_target == real_base:
+            return None
+    except ValueError:
+        return None
+    return real_target
+
+
 def stand_in_driver(drivers, name, street):
     """The installed driver model (content/driver/<model>.kn5) that sits in for one a car names and the player doesn't
     have: one whose name starts with it (rl_driver: rl_driver_1985), else Kunos's own, which every copy of AC has:
@@ -191,7 +209,12 @@ def stand_in_driver(drivers, name, street):
     when the folder has neither"""
     if not os.path.isdir(drivers):
         return None
-    have = {f[:-4].lower(): f[:-4] for f in os.listdir(drivers) if f.lower().endswith('.kn5')}
+    have = {}
+    for f in os.listdir(drivers):
+        if f.lower().endswith('.kn5'):
+            cand = _safe_child_path(drivers, f)
+            if cand and os.path.isfile(cand):
+                have[f[:-4].lower()] = f[:-4]
     # The low-detail and partial models beside the full ones (driver_B, driver_lod_b, driver_back) seat nobody
     full = sorted(k for k in have if not re.search(r'(_b|_lod_b|_back)$', k))
     low = (name or '').lower()
@@ -219,10 +242,11 @@ def driver_setup(pac, car_dir, data, quiet=False):
     name = cp.get('MODEL', 'NAME', fallback='').strip()
     content = os.path.dirname(os.path.dirname(os.path.normpath(os.path.abspath(car_dir))))
     drivers = os.path.join(content, 'driver')
-    kn5 = os.path.join(drivers, f'{name}.kn5')
+    knh = _safe_child_path(car_dir, 'driver_base_pos.knh')
+    kn5 = _safe_child_path(drivers, f'{name}.kn5') if name and name not in ('.', '..') else None
     # An extension's encrypted data: a driver3d.ini that reads as no ini at all hides which model it seats
     unread = not name and not cp.sections()
-    if not name or not os.path.isfile(kn5):
+    if not name or kn5 is None or not os.path.isfile(kn5):
         if not name and not unread:
             if not quiet:
                 print('  driver: driver3d.ini names no model, left out')
@@ -231,9 +255,10 @@ def driver_setup(pac, car_dir, data, quiet=False):
         # A road car (ui_car.json's class or tags: street, or a traffic car's) seats AC's road-car driver, without a HANS
         road = {'street', 'traffic', 'road'}
         street = str(ui.get('class') or '').strip().lower() in road or bool(road & {str(t).lower().lstrip('#') for t in ui.get('tags') or []})
-        stand_in = stand_in_driver(drivers, name, street)
-        posed = os.path.isfile(os.path.join(car_dir, 'driver_base_pos.knh'))
-        if stand_in is None or (unread and not posed):
+        stand_in = stand_in_driver(drivers, name if kn5 is not None else '', street)
+        posed = bool(knh and os.path.isfile(knh))
+        stand_in_kn5 = _safe_child_path(drivers, f'{stand_in}.kn5') if stand_in else None
+        if stand_in is None or stand_in_kn5 is None or not os.path.isfile(stand_in_kn5) or (unread and not posed):
             if not quiet:
                 print(f'  driver: {name}.kn5 not found under {drivers}, left out' if name else
                       '  driver: driver3d.ini can\'t be read (encrypted), left out')
@@ -243,10 +268,13 @@ def driver_setup(pac, car_dir, data, quiet=False):
             print(f"  driver: {f'{name}.kn5 is not installed under {drivers}' if name else 'driver3d.ini is encrypted'}: "
                   f"{stand_in} sits in for it ({f'''AC's{' road-car' if street else ''} driver''' if kunos else 'an installed driver of its name'})")
         name = stand_in
-        kn5 = os.path.join(drivers, f'{name}.kn5')
-    lod = os.path.join(drivers, f'{name}_B.kn5')
-    anim = os.path.join(car_dir, 'animations')
-    steer = cp.get('STEER_ANIMATION', 'NAME', fallback='steer.ksanim').strip()
+        kn5 = stand_in_kn5
+    lod = _safe_child_path(drivers, f'{name}_B.kn5')
+    anim = _safe_child_path(car_dir, 'animations')
+    steer_name = cp.get('STEER_ANIMATION', 'NAME', fallback='steer.ksanim').strip()
+    steer = _safe_child_path(anim, steer_name) if anim else None
+    shift_up = _safe_child_path(anim, 'shift_up.ksanim') if anim else None
+    shift_dw = _safe_child_path(anim, 'shift_dw.ksanim') if anim else None
     hide = []
     for sec in cp.sections():
         if sec.startswith('HIDE_OBJECT_') and cp.get(sec, 'NAME', fallback='').strip():
@@ -267,17 +295,17 @@ def driver_setup(pac, car_dir, data, quiet=False):
     return {
         'name': name,
         'kn5': kn5,
-        'lod': lod if os.path.isfile(lod) else None,
-        'knh': os.path.join(car_dir, 'driver_base_pos.knh'),
+        'lod': lod if lod and os.path.isfile(lod) else None,
+        'knh': knh,
         # The driver's place in the car: its origin (POSITION isn't read, as the docstring says)
         'position': np.zeros(3),
         # What driver3d.ini says all the same, for the log
         'iniPosition': pac.vec3(cp.get('MODEL', 'POSITION', fallback='0,0,0')),
-        'steer': os.path.join(anim, steer),
+        'steer': steer,
         # As AC reads it (`_atof`: a value may run on into a comment)
         'lock': pac._atof(cp.get('STEER_ANIMATION', 'LOCK', fallback='360')) or 360.0,
-        'shift_up': os.path.join(anim, 'shift_up.ksanim'),
-        'shift_dw': os.path.join(anim, 'shift_dw.ksanim'),
+        'shift_up': shift_up,
+        'shift_dw': shift_dw,
         'shift': shift,
         'hide': hide,
         'head': head,
@@ -475,8 +503,8 @@ def add_driver(pac, writer, pool, car_dir, data, shift, steer_frame, skin):
         if setup is None:
             return None
         drv = driver_materials(pac, car_dir, setup)
-        knh = read_knh(setup['knh']) if os.path.isfile(setup['knh']) else {}
-        clip = read_clip(setup['steer']) if os.path.isfile(setup['steer']) else None
+        knh = read_knh(setup['knh']) if setup['knh'] and os.path.isfile(setup['knh']) else {}
+        clip = read_clip(setup['steer']) if setup['steer'] and os.path.isfile(setup['steer']) else None
     except (OSError, ValueError, KeyError, IndexError, struct.error) as err:
         # A driver whose files don't read as AC's: the car without it
         print(f'  driver: not read ({err}); left out')
@@ -690,7 +718,7 @@ def add_driver(pac, writer, pool, car_dir, data, shift, steer_frame, skin):
         steer_info = {'clip': 'steer', 'lockDeg': setup['lock'], 'clipLockDeg': fit['clipLockDeg'],
                       'linearLockDeg': fit['linearLockDeg'], 'frames': frames, 'reversed': reverse, 'hands': fit['hands']}
     shift_info = None
-    if setup['shift'] and all(os.path.isfile(setup[k]) for k in ('shift_up', 'shift_dw')):
+    if setup['shift'] and all(setup[k] and os.path.isfile(setup[k]) for k in ('shift_up', 'shift_dw')):
         shift_info = {'blendMs': setup['shift']['BLEND_TIME'], 'positiveMs': setup['shift']['POSITIVE_TIME'],
                       'staticMs': setup['shift']['STATIC_TIME'], 'negativeMs': setup['shift']['NEGATIVE_TIME'],
                       'invertHands': bool(setup['shift']['INVERT_SHIFTING_HANDS'])}

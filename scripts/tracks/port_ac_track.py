@@ -1751,6 +1751,31 @@ class _Reader:
         return bytes(self.take(self.i32())).decode('utf-8', 'replace')
 
 
+def _kn5_texture_record_at(b, o):
+    """Whether a kn5 texture record (flag, name length, name, size, bytes) plausibly starts at `o`."""
+    if o + 8 > len(b):
+        return False
+    flag, n = struct.unpack_from('<ii', b, o)
+    if flag not in (0, 1) or not 0 < n <= 1024 or o + 12 + n > len(b):
+        return False
+    name = bytes(b[o + 8:o + 8 + n])
+    size = struct.unpack_from('<i', b, o + 8 + n)[0]
+    return all(32 <= c < 127 or c >= 128 for c in name) and 0 < size <= len(b) - (o + 12 + n)
+
+
+def _kn5_materials_at(b, o):
+    """Whether the material section plausibly starts at `o`: where an empty texture record is the section's last."""
+    if o + 8 > len(b):
+        return False
+    n, k = struct.unpack_from('<ii', b, o)
+    if n == 0:
+        return True
+    if not 0 < n < 100000 or not 0 < k <= 1024 or o + 12 + k > len(b):
+        return False
+    k2 = struct.unpack_from('<i', b, o + 8 + k)[0]
+    return 0 < k2 <= 256 and o + 12 + k + k2 <= len(b)
+
+
 def read_kn5_full(path):
     """Reads a KN5 file including mesh `renderable` flag and ancestor `active` state."""
     r = _Reader(open(path, 'rb').read())
@@ -1761,6 +1786,11 @@ def read_kn5_full(path):
         r.i32()
     textures = {}
     for _ in range(r.i32()):
+        # An empty record some exporters write first: four zero bytes, counted as one of the textures
+        if not _kn5_texture_record_at(r.b, r.o) and r.b[r.o:r.o + 4] == bytes(4) and (
+                _kn5_texture_record_at(r.b, r.o + 4) or _kn5_materials_at(r.b, r.o + 4)):
+            r.take(4)
+            continue
         r.i32()
         tname = r.str()
         textures[tname] = bytes(r.take(r.i32()))
@@ -1880,9 +1910,15 @@ def parse_ac_ini(path):
 
 def get_kn5_list(cfg):
     base = cfg['base_dir']
-    if cfg.get('kn5_files'):
-        return cfg['kn5_files']
-    ini_path = os.path.join(base, cfg['models_ini'])
+    if cfg.get('kn5_files') is not None:
+        out = []
+        for f in cfg['kn5_files']:
+            rel = ac_mod_entry.track_path(base, f)
+            if rel is None:
+                raise ac_mod_entry.EntryError(f'kn5_files: {f!r} is outside the track folder')
+            out.append(rel)
+        return out
+    ini_path = ac_mod_entry.resolve_track_path(base, cfg['models_ini'], 'models_ini')
     cp = parse_ac_ini(ini_path)
     out = []
     for sec in cp.sections():
@@ -1937,9 +1973,13 @@ def get_kn5_transforms(cfg):
     base = cfg['base_dir']
     candidates = []
     if cfg.get('models_ini'):
+        ac_mod_entry.resolve_track_path(base, cfg['models_ini'], 'models_ini')
         candidates.append(cfg['models_ini'])
     if cfg.get('layout_dir'):
-        candidates.append(f"models_{cfg['layout_dir']}.ini")
+        lay_rel = ac_mod_entry.track_path(base, cfg['layout_dir'], allow_empty=True)
+        if lay_rel is None:
+            raise ac_mod_entry.EntryError(f"layout_dir: {cfg['layout_dir']!r} is outside the track folder")
+        candidates.append(f'models_{lay_rel}.ini')
     candidates.append('models.ini')
     # A mod's models INI places its models itself (`kn5Placements`): read here, a model it moves would move the copy
     # it also draws where it was modelled
@@ -1947,7 +1987,7 @@ def get_kn5_transforms(cfg):
         candidates = []
     out = {}
     for rel in candidates:
-        ini_path = os.path.join(base, rel)
+        ini_path = ac_mod_entry.resolve_track_path(base, rel, 'models_ini')
         if not os.path.exists(ini_path):
             continue
         cp = parse_ac_ini(ini_path)
@@ -2038,9 +2078,11 @@ def extra_model_items(cfg, tex_pool, materials, seen_mat_names):
     mod's models (the props of a layout dressed for an event), never physics. Each mesh is tagged with its file
     (`fromModel`), which keeps it in nodes of its own"""
     items = []
+    base = cfg['base_dir']
     for spec in cfg.get('extraModels', ()):
         kf = spec['kn5']
-        t_dict, mats, nodes = read_kn5_full(os.path.join(cfg['base_dir'], kf))
+        kpath = ac_mod_entry.resolve_track_path(base, kf, 'extraModels')
+        t_dict, mats, nodes = read_kn5_full(kpath)
         moff = merge_kn5_assets(t_dict, mats, kf, tex_pool, materials, seen_mat_names)
         n_items = n_tris = 0
         for nd in nodes:
@@ -2095,14 +2137,25 @@ def drifting_object_items(cfg, tex_pool, materials, seen_mat_names):
     balloons in their own liveries) become one mesh over an atlas of their diffuse textures, one draw call. Their ksFlags
     meshes (a balloon's burner flame, a few cm across) are left out, and they cast no shadow"""
     base = cfg['base_dir']
-    cp = parse_ac_ini(os.path.join(base, cfg['driftingObjects']))
+    ini_path = ac_mod_entry.resolve_track_path(base, cfg['driftingObjects'], 'driftingObjects')
+    cp = parse_ac_ini(ini_path)
     secs = sorted((s for s in cp.sections() if re.match(r'^DYNAMIC_OBJECT_\d+$', s)), key=lambda s: int(s.rsplit('_', 1)[1]))
     kn5_cache = {}
     objects = []
     for sec in secs:
         c = cp[sec]
-        f = c.get('FILE', '').strip()
-        if not f or float(c.get('PROBABILITY', '100')) <= 0 or not os.path.exists(os.path.join(base, f)):
+        raw_f = c.get('FILE', '').strip()
+        if not raw_f:
+            continue
+        f = ac_mod_entry.track_path(base, raw_f)
+        if f is None:
+            log(f'  {sec}: {raw_f} is outside the track folder, left out')
+            continue
+        disk_f = ac_mod_entry.on_disk(base, f)
+        if disk_f is not None:
+            f = disk_f
+        fpath = ac_mod_entry.resolve_track_path(base, f, f'driftingObjects.{sec}')
+        if float(c.get('PROBABILITY', '100')) <= 0 or not os.path.exists(fpath):
             continue
 
         def vec(key):
@@ -2114,7 +2167,7 @@ def drifting_object_items(cfg, tex_pool, materials, seen_mat_names):
         if not (pos_random and vel_random):
             log(f'  {sec}: POS_MODE/VEL_MODE other than RANDOM, drawn still at RND_POS_CENTER')
         if f not in kn5_cache:
-            t_dict, mats, nodes = read_kn5_full(os.path.join(base, f))
+            t_dict, mats, nodes = read_kn5_full(fpath)
             meshes = []
             for nd in nodes:
                 m = nd['mesh']
@@ -2566,7 +2619,9 @@ def p2p_loop(cfg, base, lane_xz, lane_w, lane_y, R, road, T_road):
     (AC_AB_FINISH_*), traced on along the road raster where the AI lane stops short, and a dead stretch round the
     course (dead_leg) closes it. Returns the course's marks and the loop's points, widths and heights"""
     # A mod's gates were found in its models, or set near its lane's ends (mod_lane_course)
-    mk = cfg['_gates'] if cfg.get('_gates') is not None else read_ac_markers(os.path.join(base, cfg['markersKn5']))
+    mk = cfg['_gates'] if cfg.get('_gates') is not None else read_ac_markers(
+        ac_mod_entry.resolve_track_path(base, cfg['markersKn5'], 'markersKn5')
+    )
 
     def gate(name):
         return 0.5 * (mk[name + '_L'] + mk[name + '_R'])[[0, 2]]
@@ -2743,9 +2798,175 @@ def pit_lane_from_points(p3, xz, off, L, ds):
     }
 
 
-def decode_rgba(raw_bytes):
-    im = Image.open(io.BytesIO(raw_bytes))
+# DDS formats Pillow can't read whose blocks are another's: DXT2 and DXT4 are DXT3 and DXT5 with the colour
+# premultiplied by alpha
+DDS_AS = {b'DXT2': b'DXT3', b'DXT4': b'DXT5'}
+# DX10 DDS formats Pillow doesn't decode, as one it does with the same bytes: sRGB and typeless variants of BC1/2/3/7
+# and 8-bit RGBA
+_DXGI_SAME_BYTES = {72: 71, 73: 71, 75: 74, 76: 74, 78: 77, 79: 77, 99: 98, 27: 28, 29: 28}
+# Uncompressed DDS formats of 16 and 32 bits a channel, floating point or not, that Pillow doesn't read
+_DDS_WIDE_D3D = {
+    36: ('<u2', 4, (0, 1, 2, 3)),    # A16B16G16R16
+    111: ('<f2', 1, (0, 0, 0, -1)),  # R16F
+    112: ('<f2', 2, (0, 1, -1, -1)),  # G16R16F
+    113: ('<f2', 4, (0, 1, 2, 3)),   # A16B16G16R16F
+    114: ('<f4', 1, (0, 0, 0, -1)),  # R32F
+    115: ('<f4', 2, (0, 1, -1, -1)),  # G32R32F
+    116: ('<f4', 4, (0, 1, 2, 3)),   # A32B32G32R32F
+}
+_DDS_WIDE_DXGI = {
+    2: ('<f4', 4, (0, 1, 2, 3)),     # R32G32B32A32_FLOAT
+    6: ('<f4', 3, (0, 1, 2, -1)),    # R32G32B32_FLOAT
+    10: ('<f2', 4, (0, 1, 2, 3)),    # R16G16B16A16_FLOAT
+    11: ('<u2', 4, (0, 1, 2, 3)),    # R16G16B16A16_UNORM
+    16: ('<f4', 2, (0, 1, -1, -1)),  # R32G32_FLOAT
+    34: ('<f2', 2, (0, 1, -1, -1)),  # R16G16_FLOAT
+    35: ('<u2', 2, (0, 1, -1, -1)),  # R16G16_UNORM
+    41: ('<f4', 1, (0, 0, 0, -1)),   # R32_FLOAT
+    54: ('<f2', 1, (0, 0, 0, -1)),   # R16_FLOAT
+    56: ('<u2', 1, (0, 0, 0, -1)),   # R16_UNORM
+}
+
+
+def _decode_dds_wide(raw):
+    """A DDS of 16 or 32 bits a channel (`_DDS_WIDE_D3D`, `_DDS_WIDE_DXGI`) as 8-bit RGBA (its largest image), else
+    None. A channel the format lacks is 0 (G, B) or opaque (A); a one-channel map is grey."""
+    if raw[:4] != b'DDS ' or len(raw) < 128:
+        return None
+    pfflags, fourcc = struct.unpack_from('<II', raw, 80)
+    if not pfflags & 0x4:  # DDPF_FOURCC
+        return None
+    if raw[84:88] == b'DX10':
+        if len(raw) < 148:
+            return None
+        spec, start = _DDS_WIDE_DXGI.get(struct.unpack_from('<I', raw, 128)[0]), 148
+    else:
+        spec, start = _DDS_WIDE_D3D.get(fourcc), 128
+    if spec is None:
+        return None
+    kind, nch, order = spec
+    h, w = struct.unpack_from('<II', raw, 12)
+    size = np.dtype(kind).itemsize
+    if not w or not h or len(raw) < start + w * h * nch * size:
+        return None
+    px = np.frombuffer(raw, kind, w * h * nch, start).reshape(h, w, nch)
+    out = np.zeros((h, w, 4), np.uint8)
+    out[..., 3] = 255
+    rows = max(1, (1 << 22) // max(1, w * nch))
+    for y in range(0, h, rows):
+        part = px[y:y + rows].astype(np.float32)
+        if kind == '<u2':
+            part /= 65535.0
+        part = np.nan_to_num(part, nan=0.0, posinf=1.0, neginf=0.0)
+        part = (np.clip(part, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
+        for c, src in enumerate(order):
+            if src >= 0:
+                out[y:y + rows, :, c] = part[..., src]
+    return Image.fromarray(out, 'RGBA')
+
+
+def _decode_dds_fallback(raw):
+    """A DDS Pillow can't open: wide 16/32-bit, DXT2/DXT4, DX10 sRGB/typeless BCn/RGBA, or 8-bit BGRA/BGRX."""
+    wide = _decode_dds_wide(raw)
+    if wide is not None:
+        return wide
+    if raw[:4] != b'DDS ' or len(raw) < 128:
+        return None
+    if raw[84:88] in DDS_AS:
+        im = Image.open(io.BytesIO(raw[:84] + DDS_AS[raw[84:88]] + raw[88:]))
+        im.load()
+        return im
+    if len(raw) < 148 or raw[84:88] != b'DX10':
+        return None
+    fmt = struct.unpack_from('<I', raw, 128)[0]
+    if fmt in _DXGI_SAME_BYTES:
+        im = Image.open(io.BytesIO(raw[:128] + struct.pack('<I', _DXGI_SAME_BYTES[fmt]) + raw[132:]))
+        im.load()
+        return im
+    if fmt in (87, 88, 90, 91, 92, 93):
+        h, w = struct.unpack_from('<II', raw, 12)
+        if not w or not h or len(raw) < 148 + w * h * 4:
+            return None
+        px = np.frombuffer(raw, np.uint8, w * h * 4, 148).reshape(h, w, 4)[..., [2, 1, 0, 3]].copy()
+        if fmt in (88, 92, 93):
+            px[..., 3] = 255
+        return Image.fromarray(px, 'RGBA')
+    return None
+
+
+def _decode_dds_rgb(raw):
+    """An uncompressed DDS (A8R8G8B8, X8R8G8B8, R5G6B5 ...) decoded with numpy, or None for any other file."""
+    if raw[:4] != b'DDS ' or len(raw) < 128 or struct.unpack_from('<I', raw, 4)[0] != 124:
+        return None
+    pfflags, _, bitcount = struct.unpack_from('<III', raw, 80)
+    if not pfflags & 0x40:  # DDPF_RGB
+        return None
+    h, w = struct.unpack_from('<II', raw, 12)
+    masks = struct.unpack_from(f'<{4 if pfflags & 0x1 else 3}I', raw, 92)  # DDPF_ALPHAPIXELS
+    nbytes = bitcount // 8
+    if nbytes not in (1, 2, 3, 4) or not w or not h or len(raw) < 128 + w * h * nbytes:
+        return None
+    px = np.frombuffer(raw, np.uint8, w * h * nbytes, 128).reshape(-1, nbytes)
+    shifts = []
+    for mask in masks:
+        shift = 0
+        if mask:
+            while mask >> (shift + 1) << (shift + 1) == mask:
+                shift += 1
+        shifts.append(shift)
+    out = np.zeros((len(px), len(masks)), np.uint8)
+    for start in range(0, len(px), 1 << 20):
+        part = px[start:start + (1 << 20)]
+        value = np.zeros(len(part), np.uint32)
+        for i in range(nbytes):
+            value |= part[:, i].astype(np.uint32) << np.uint32(8 * i)
+        for c, (mask, shift) in enumerate(zip(masks, shifts)):
+            top = mask >> shift
+            if top:
+                out[start:start + len(part), c] = (
+                    ((value & np.uint32(mask)) >> np.uint32(shift)).astype(np.float64) / top * 255
+                ).astype(np.uint8)
+    return Image.fromarray(out.reshape(h, w, len(masks)), 'RGBA' if len(masks) == 4 else 'RGB')
+
+
+def _decode_png_bare(raw):
+    """A PNG Pillow rejects over an ancillary chunk (such as a corrupt iCCP checksum), read with only critical
+    chunks and tRNS; None for any other file."""
+    if raw[:8] != b'\x89PNG\r\n\x1a\n':
+        return None
+    keep, p = [raw[:8]], 8
+    while p + 12 <= len(raw):
+        ln, typ = struct.unpack_from('>I4s', raw, p)
+        if typ[:1].isupper() or typ == b'tRNS':
+            keep.append(raw[p:p + 12 + ln])
+        p += 12 + ln
+        if typ == b'IEND':
+            break
+    im = Image.open(io.BytesIO(b''.join(keep)))
     im.load()
+    return im
+
+
+def decode_rgba(raw_bytes):
+    try:
+        im = _decode_dds_rgb(raw_bytes)
+        if im is None:
+            im = Image.open(io.BytesIO(raw_bytes))
+            im.load()
+    except MemoryError:
+        raise
+    except Exception as err:
+        im = None
+        try:
+            im = _decode_dds_fallback(raw_bytes)
+            if im is None:
+                im = _decode_png_bare(raw_bytes)
+        except MemoryError:
+            raise
+        except Exception:
+            im = None
+        if im is None:
+            raise err
     return im.convert('RGBA')
 
 
@@ -2877,12 +3098,18 @@ def ac_alpha_masked(mat, sh, cfg):
     return False
 
 
+_AT_SHADER_RE = re.compile(r'(?:(?:ks|st|ne)PerPixel|_)AT(?:_|$)', re.I)
+
+
+def _is_at_shader(shader):
+    """Whether `shader` is a Kunos or CSP alpha-test shader (excluding opaque shaders like `ksWater` and
+    `ksPerPixelFlat` that merely contain the substring `at`)."""
+    return bool(_AT_SHADER_RE.search(shader or ''))
+
+
 def encode_webp_tex(raw_bytes, keep_alpha, max_tex=MAX_TEX):
-    im = Image.open(io.BytesIO(raw_bytes))
-    im.load()
-    if keep_alpha:
-        im = im.convert('RGBA')
-    else:
+    im = decode_rgba(raw_bytes)
+    if not keep_alpha:
         im = im.convert('RGB')
     w, h = im.size
     k = max(w, h) / max_tex
@@ -2905,15 +3132,12 @@ def encode_webp_tex(raw_bytes, keep_alpha, max_tex=MAX_TEX):
 # A mod's import (mod_main): the WebP made of each of its textures, by the texture's bytes, so that its layouts, which
 # mostly draw the same models, encode each texture once. None for the game's own circuits
 MOD_WEBP_CACHE = None
-# DDS formats Pillow can't read whose blocks are another's: DXT2 and DXT4 are DXT3 and DXT5 with the colour
-# premultiplied by alpha
-DDS_AS = {b'DXT2': b'DXT3', b'DXT4': b'DXT5'}
 
 
 def mod_texture_webp(raw, keep_alpha, max_tex):
-    """A mod's texture as WebP (`encode_webp_tex`), once per import (MOD_WEBP_CACHE). A DDS in a format Pillow can't
-    read is read as the format its blocks are (DDS_AS); one that still can't be read is drawn mid grey rather than
-    stored as it is, which the game can't decode. Returns (bytes, what went wrong or None)"""
+    """A mod's texture as WebP (`encode_webp_tex`), once per import (MOD_WEBP_CACHE). Uncommon DDS/PNG formats are
+    handled via `decode_rgba`; one that still can't be read is drawn mid grey rather than stored as it is, which the
+    game can't decode. Returns (bytes, what went wrong or None)"""
     key = (hashlib.sha1(raw).digest(), keep_alpha, max_tex)
     if MOD_WEBP_CACHE is not None and key in MOD_WEBP_CACHE:
         return MOD_WEBP_CACHE[key]
@@ -2922,17 +3146,9 @@ def mod_texture_webp(raw, keep_alpha, max_tex):
         webp = encode_webp_tex(raw, keep_alpha, max_tex)
     except Exception as e:
         problem = str(e)
-        webp = None
-        if raw[:4] == b'DDS ' and raw[84:88] in DDS_AS:
-            try:
-                webp = encode_webp_tex(raw[:84] + DDS_AS[raw[84:88]] + raw[88:], keep_alpha, max_tex)
-                problem = None
-            except Exception:
-                webp = None
-        if webp is None:
-            out = io.BytesIO()
-            Image.new('RGB', (4, 4), (128, 128, 128)).convert('RGBA' if keep_alpha else 'RGB').save(out, 'WEBP', quality=82)
-            webp = out.getvalue()
+        out = io.BytesIO()
+        Image.new('RGB', (4, 4), (128, 128, 128)).convert('RGBA' if keep_alpha else 'RGB').save(out, 'WEBP', quality=82)
+        webp = out.getvalue()
     if MOD_WEBP_CACHE is not None:
         MOD_WEBP_CACHE[key] = (webp, problem)
     return webp, problem
@@ -3416,7 +3632,7 @@ def write_ac_glb(visual_items, tex_pool, materials, grooves, scale, off, extra_m
             else:
                 etex = emap
                 if etex not in tex_pool and base_dir:
-                    fpath = os.path.join(base_dir, etex)
+                    fpath = ac_mod_entry.resolve_track_path(base_dir, etex, 'nightEmissiveMaterials.emissiveMap')
                     if os.path.isfile(fpath):
                         tex_pool[etex] = open(fpath, 'rb').read()
                     else:
@@ -3496,7 +3712,7 @@ def write_ac_glb(visual_items, tex_pool, materials, grooves, scale, off, extra_m
         needs_alpha = (old_mi not in auto_opaque_mats) and (
             m['alpha_tested']
             or m['blend'] in (1, 2)
-            or 'at' in sh
+            or _is_at_shader(m['shader'])
             or 'alpha' in sh
             or 'tree' in sh
             or 'grass' in sh
@@ -4246,12 +4462,31 @@ PATCH_NEAR_NODES = ('Track_Surface_Grass',)
 PATCH_NEAR_M = 0.02
 
 
+def resolve_physics_patch_path(rel):
+    """Resolve a relative physics patch path and verify it stays strictly inside scripts/tracks/patches/."""
+    if not isinstance(rel, str) or not rel or '\x00' in rel:
+        raise ValueError('physics patch path must be a non-empty relative path string')
+    if os.path.isabs(rel):
+        raise ValueError('physics patch path must be a relative path')
+    patches_dir = os.path.realpath(os.path.join(ROOT, 'scripts', 'tracks', 'patches'))
+    target = os.path.realpath(os.path.join(ROOT, rel))
+    try:
+        common = os.path.commonpath([patches_dir, target])
+    except ValueError as exc:
+        raise ValueError('physics patch path must stay inside scripts/tracks/patches/') from exc
+    if common != patches_dir or target == patches_dir:
+        raise ValueError('physics patch path must stay inside scripts/tracks/patches/')
+    return target
+
+
 def apply_physics_patch(extra, path, skip=()):
     """A table of physics vertex heights made by a fix to a built GLB (scripts/tracks/patches/*.json: per physics node,
     each vertex's exact float32 position, its new height and how many copies it has), laid into this build's physics
     meshes. Refuses a build that does not hold each vertex exactly as often as the table says: the table was made for
     one build of one mod, and on any other ground it would move the wrong vertices."""
-    with open(path, encoding='utf-8') as f:
+    target = resolve_physics_patch_path(path)
+    label = os.path.basename(target)
+    with open(target, encoding='utf-8') as f:
         patch = json.load(f)
     moved = []
     for name, entries in patch['nodes'].items():
@@ -4259,7 +4494,7 @@ def apply_physics_patch(extra, path, skip=()):
             continue
         at = [i for i, e in enumerate(extra) if e[0] == name]
         if len(at) != 1:
-            raise RuntimeError(f'{os.path.basename(path)}: {len(at)} {name} meshes in this build, expected one')
+            raise RuntimeError(f'{label}: {len(at)} {name} meshes in this build, expected one')
         i = at[0]
         P = np.asarray(extra[i][1], np.float32).copy()
         index, by_xz = {}, {}
@@ -4274,7 +4509,7 @@ def apply_physics_patch(extra, path, skip=()):
                 todo.append((e, hits))
                 claimed.update(hits)
             elif hits or name not in PATCH_NEAR_NODES:
-                raise RuntimeError(f'{os.path.basename(path)}: {name} vertex ({e["x"]}, {e["y"]}, {e["z"]}) found '
+                raise RuntimeError(f'{label}: {name} vertex ({e["x"]}, {e["y"]}, {e["z"]}) found '
                                    f'{len(hits)} times, expected {e["count"]}: not the build this patch was made for')
             else:
                 todo.append((e, None))
@@ -4285,7 +4520,7 @@ def apply_physics_patch(extra, path, skip=()):
                 cand = [k for k in by_xz.get((np.float32(e['x']), np.float32(e['z'])), [])
                         if k not in claimed and abs(float(P[k, 1]) - e['y']) <= PATCH_NEAR_M]
                 if len(cand) != e['count']:
-                    raise RuntimeError(f'{os.path.basename(path)}: {name} vertex ({e["x"]}, {e["y"]}, {e["z"]}) found '
+                    raise RuntimeError(f'{label}: {name} vertex ({e["x"]}, {e["y"]}, {e["z"]}) found '
                                        f'{len(cand)} times within {PATCH_NEAR_M} m, expected {e["count"]}')
                 claimed.update(cand)
                 hits = cand
@@ -4295,7 +4530,7 @@ def apply_physics_patch(extra, path, skip=()):
             P[hits, 1] = np.float32(e['newY'])
         extra[i] = (extra[i][0], P, *extra[i][2:])
         moved.append(f'{name} {len(entries)}' + (f' ({near} matched within {PATCH_NEAR_M * 100:.0f} cm)' if near else ''))
-    log(f'  physics patch {os.path.basename(path)}: ' + ', '.join(moved) + (f' (left out: {", ".join(skip)})' if skip else ''))
+    log(f'  physics patch {label}: ' + ', '.join(moved) + (f' (left out: {", ".join(skip)})' if skip else ''))
 
 
 def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, width, ds, off, extra, visual_items, cfg=None):
@@ -4834,7 +5069,7 @@ def mod_p2p_loop(cfg, base, lane_xz, lane_w, lane_y, R, road, T_road):
 def build_ac_track(tid, cfg, args):
     base = cfg['base_dir']
     layout_sub = cfg['layout_dir']
-    layout_path = os.path.join(base, layout_sub) if layout_sub else base
+    layout_path = ac_mod_entry.resolve_track_path(base, layout_sub, 'layout_dir', allow_empty=True)
     data_dir = os.path.join(layout_path, 'data')
     kn5_files = get_kn5_list(cfg)
     if '_auto' not in cfg:
@@ -4864,13 +5099,16 @@ def build_ac_track(tid, cfg, args):
     # INI places it, and driven where it is a physics surface, as the game drives it
     placed = {}
     for pl in cfg.get('kn5Placements', ()):
-        placed.setdefault(pl['file'], []).append(ac_model_matrix(pl['position'], pl['rotation']))
+        rel = ac_mod_entry.track_path(base, pl['file'])
+        if rel is None:
+            raise ac_mod_entry.EntryError(f"kn5Placements: {pl['file']!r} is outside the track folder")
+        placed.setdefault(rel, []).append(ac_model_matrix(pl['position'], pl['rotation']))
     placed_phys = {}
     # A mod's AC_* markers (start and finish gates, the grid), wherever in its models they are: its course is decided
     # from them and its lane (mod_lane_course)
     markers = {}
     for kf in kn5_files + [f for f in placed if f not in kn5_files]:
-        kpath = os.path.join(base, kf)
+        kpath = ac_mod_entry.resolve_track_path(base, kf, 'kn5_files')
         t_dict, mats, nodes = read_kn5_full(kpath)
         m_ini = kn5_transforms.get(kf.lower())
         if m_ini is not None:
@@ -5042,13 +5280,17 @@ def build_ac_track(tid, cfg, args):
 
     # `skinDir`: the mod's active track skin replaces KN5 textures by file name (case-insensitive, as AC reads it)
     if cfg.get('skinDir'):
-        skin_dir = os.path.join(base, cfg['skinDir'])
+        skin_rel = ac_mod_entry.track_path(base, cfg['skinDir'])
+        if skin_rel is None:
+            raise ac_mod_entry.EntryError(f"skinDir: {cfg['skinDir']!r} is outside the track folder")
+        skin_dir = os.path.join(base, skin_rel)
         by_lower = {k.lower(): k for k in tex_pool}
         n_skin = 0
         for fn in sorted(os.listdir(skin_dir)):
             key = by_lower.get(fn.lower())
             if key and fn.lower().endswith(('.dds', '.png', '.jpg')):
-                tex_pool[key] = open(os.path.join(skin_dir, fn), 'rb').read()
+                skin_file = ac_mod_entry.resolve_track_path(base, f'{skin_rel}/{fn}', 'skinDir')
+                tex_pool[key] = open(skin_file, 'rb').read()
                 n_skin += 1
         log(f'  skin {cfg["skinDir"]}: {n_skin} textures replaced')
 
@@ -6574,9 +6816,11 @@ def build_from_sources(tid, cfg, args, src):
     ac_slots = None
     if cfg.get('useAcStartGrid') and base and not p2p:
         mk_grid = {}
-        kn5_candidates = ([cfg['markersKn5']] if cfg.get('markersKn5') else []) + list(cfg.get('kn5_files') or [])
-        for kn5_name in kn5_candidates:
-            kn5_path = os.path.join(base, kn5_name)
+        kn5_candidates = ([('markersKn5', cfg['markersKn5'])] if cfg.get('markersKn5') else []) + [
+            ('kn5_files', f) for f in (cfg.get('kn5_files') or [])
+        ]
+        for label, kn5_name in kn5_candidates:
+            kn5_path = ac_mod_entry.resolve_track_path(base, kn5_name, label)
             if os.path.exists(kn5_path):
                 mk_grid.update(read_ac_markers(kn5_path))
                 if 'AC_START_0' in mk_grid:
@@ -6718,10 +6962,16 @@ def build_from_sources(tid, cfg, args, src):
         )
         if cfg.get('offroadOverRoad'):
             extra = offroad_over_road(extra, soup, road_set, off, xz, rgt2, width, ds)
-        for rel in cfg.get('physicsPatches', ()):
+        patches = cfg.get('physicsPatches', ())
+        if patches is None:
+            patches = ()
+        if not isinstance(patches, (list, tuple)):
+            raise ValueError('physicsPatches must be a list or tuple of relative paths')
+        for rel in patches:
             # Before the kerbs: modelled kerbs are seated on the patched road and run-off. Their own table entries
             # are left out, as the kerb is built afresh
-            apply_physics_patch(extra, os.path.join(ROOT, rel),
+            resolve_physics_patch_path(rel)
+            apply_physics_patch(extra, rel,
                                 skip=('Track_Surface_Kerb',) if modelled_kerbs else ())
         if modelled_kerbs:
             if not build_modelled_kerb_mesh(phys_tris['kerb'], phys_tris['road'], xz, tan2, rgt2, width, ds, off, extra,
@@ -6912,7 +7162,7 @@ def apply_lane_line(tid, cfg):
     wR = np.array([p.get('wR', p['w'] / 2) for p in S])
     b = np.array([p['b'] for p in S])
     rgt = cl.rights(cl.tangents(xz))
-    layout_path = os.path.join(cfg['base_dir'], cfg['layout_dir']) if cfg['layout_dir'] else cfg['base_dir']
+    layout_path = ac_mod_entry.resolve_track_path(cfg['base_dir'], cfg['layout_dir'], 'layout_dir', allow_empty=True)
     pts_ai, _ = read_ai_lane(os.path.join(layout_path, 'ai', 'fast_lane.ai'))
     xz_ai = np.stack([pts_ai['x'], pts_ai['z']], 1).astype(float)
     _, ia = cKDTree(xz_ai).query(xz)
@@ -6959,7 +7209,7 @@ def apply_street_hairpin_margin(tid, cfg):
         if pts_ai is None or cfg.get('_lane') == 'traced':
             return
     else:
-        layout_path = os.path.join(cfg['base_dir'], cfg['layout_dir']) if cfg['layout_dir'] else cfg['base_dir']
+        layout_path = ac_mod_entry.resolve_track_path(cfg['base_dir'], cfg['layout_dir'], 'layout_dir', allow_empty=True)
         pts_ai, _ = read_ai_lane(os.path.join(layout_path, 'ai', 'fast_lane.ai'))
     xz_ai = np.stack([pts_ai['x'], pts_ai['z']], 1).astype(float)
     _, ia = cKDTree(xz_ai).query(xz)

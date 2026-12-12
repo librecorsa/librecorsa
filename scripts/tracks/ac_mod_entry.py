@@ -25,12 +25,15 @@ by key.
 Only the standard library: the mod tools and their checks read entries without the porter's packages.
 """
 import configparser
+import io
 import json
 import math
 import os
 import re
 import struct
 import unicodedata
+import zipfile
+import zlib
 
 # The porter's own default (port_ac_track.build_from_sources): a mod that doesn't say how many pit boxes it has
 DEFAULT_PITBOXES = 24
@@ -69,9 +72,10 @@ def read_ini(path):
     """An Assetto Corsa INI file as port_ac_track.parse_ac_ini reads it (a byte-order mark, a line before the first
     section), or an empty one"""
     cp = configparser.ConfigParser(strict=False, inline_comment_prefixes=(';', '//'), interpolation=None)
-    cp.optionxform = str
+    cp.optionxform = str.upper
     if os.path.exists(path):
-        txt = open(path, 'r', encoding='utf-8-sig', errors='replace').read()
+        with open(path, 'rb') as fh:
+            txt = decode_text(fh.read())
         head = re.search(r'^\s*\[', txt, re.M)
         try:
             cp.read_string(txt[head.start():] if head else '')
@@ -328,20 +332,44 @@ def layout_list(src, found, names):
     return 'The layouts:\n' + '\n'.join(rows)
 
 
-def model_path(src, name):
-    """A model a models INI names (its FILE), as a path inside the track folder: '/' between its folders and no '.'
-    steps. None for one outside the folder (an absolute path, a drive, a '..' step, or a link that leads out of it),
-    which a mod has no reason to name and the converter never reads"""
-    parts = [p for p in name.strip().replace('\\', '/').split('/')]
-    if not name.strip() or parts[0] == '' or re.match(r'^[A-Za-z]:', parts[0]) or '..' in parts:
+def track_path(base, name, *, allow_empty=False):
+    """A path inside the track folder (`base`), normalised with '/' between its folders and no '.' steps. None for
+    anything outside `base` (non-strings, NUL bytes, empty unless `allow_empty`, an absolute path, a Windows drive, a
+    '..' step, or a link whose realpath leads out of it)."""
+    if not isinstance(name, str) or '\x00' in name:
+        return None
+    raw = name.strip()
+    if not raw:
+        return '' if allow_empty else None
+    parts = raw.replace('\\', '/').split('/')
+    if parts[0] == '' or re.match(r'^[A-Za-z]:', parts[0]) or '..' in parts:
         return None
     parts = [p for p in parts if p not in ('', '.')]
     if not parts:
         return None
-    root = os.path.realpath(src)
-    if os.path.commonpath([root, os.path.realpath(os.path.join(root, *parts))]) != root:
+    root = os.path.realpath(base)
+    target = os.path.realpath(os.path.join(root, *parts))
+    try:
+        if os.path.commonpath([root, target]) != root:
+            return None
+    except ValueError:
         return None
     return '/'.join(parts)
+
+
+def resolve_track_path(base, name, label='path', *, allow_empty=False):
+    """Resolves a track-relative path inside `base`, raising EntryError if it escapes the track folder."""
+    rel = track_path(base, name, allow_empty=allow_empty)
+    if rel is None:
+        raise EntryError(f'{label}: {name!r} is outside the track folder')
+    return os.path.join(base, rel) if rel else base
+
+
+def model_path(src, name):
+    """A model a models INI names (its FILE), as a path inside the track folder: '/' between its folders and no '.'
+    steps. None for one outside the folder (an absolute path, a drive, a '..' step, or a link that leads out of it),
+    which a mod has no reason to name and the converter never reads"""
+    return track_path(src, name)
 
 
 def on_disk(src, rel):
@@ -349,7 +377,7 @@ def on_disk(src, rel):
     INI's "Trees.KN5" opens trees.kn5, and some mods name their models in another case (93 in eight of the library's
     folders); on a disk that tells case apart the converter would miss them"""
     if os.path.exists(os.path.join(src, rel)):
-        return rel
+        return rel if track_path(src, rel) is not None else None
     d, out = src, []
     for part in rel.split('/'):
         try:
@@ -360,7 +388,8 @@ def on_disk(src, rel):
             return None
         out.append(hit)
         d = os.path.join(d, hit)
-    return '/'.join(out)
+    found = '/'.join(out)
+    return found if track_path(src, found) is not None else None
 
 
 def model_place(sec):
@@ -389,8 +418,9 @@ def models(src, layout):
     placed = []
     ini = None
     for name in ([f'models_{layout}.ini'] if layout else []) + ['models.ini']:
-        if os.path.exists(os.path.join(src, name)):
-            ini = name
+        hit = on_disk(src, name)
+        if hit and os.path.isfile(os.path.join(src, hit)):
+            ini = hit
             break
     if ini:
         cp = read_ini(os.path.join(src, ini))
@@ -399,11 +429,12 @@ def models(src, layout):
             f = cp[sec].get('FILE', '').strip()
             if not f.lower().endswith('.kn5'):
                 continue
-            if sec.startswith('DYNAMIC_OBJECT_'):
+            sec_upper = sec.upper()
+            if sec_upper.startswith('DYNAMIC_OBJECT_'):
                 if f'{f}: a moving object, left out' not in notes:
                     notes.append(f'{f}: a moving object, left out')
                 continue
-            if not sec.startswith('MODEL_'):
+            if not sec_upper.startswith('MODEL_'):
                 continue
             inside = model_path(src, f)
             if inside is None:
@@ -435,13 +466,13 @@ def models(src, layout):
         # named after the track folder gone with most of the others, a few add-ons (marshals, cones) left. No road
         main = os.path.basename(os.path.normpath(src)).lower() + '.kn5'
         if missing and ((out and all(re.search(r'(^|/)extension/', f, re.I) for f in out))
-                        or (any(os.path.basename(f).lower() == main for f in missing) and len(missing) > len(out))):
+                        or (any(os.path.basename(f).lower() == main for f in missing) and len(missing) > len(out) + len(placed))):
             raise EntryError(missing_refusal(src, ini, missing))
-        if out:
+        if out or placed:
             return out, ini, notes, placed
         notes.append(f'{ini} names no model the converter can use')
-    own = os.path.basename(os.path.normpath(src)) + '.kn5'
-    if os.path.exists(os.path.join(src, own)):
+    own = on_disk(src, os.path.basename(os.path.normpath(src)) + '.kn5')
+    if own and os.path.isfile(os.path.join(src, own)):
         return [own], None, notes, []
     every = sorted((f for f in os.listdir(src) if f.lower().endswith('.kn5')), key=str.lower)
     if not every:
@@ -874,6 +905,48 @@ def deep_merge(base, over):
     return out
 
 
+def validate_settings_paths(src, cfg):
+    """Validates every track-relative path field in `cfg` (including `--settings` overrides) against `src`."""
+    if 'layout_dir' in cfg:
+        resolve_track_path(src, cfg['layout_dir'], 'layout_dir', allow_empty=True)
+    for key in ('models_ini', 'driftingObjects', 'markersKn5', 'skinDir'):
+        val = cfg.get(key)
+        if val is not None and val is not False:
+            resolve_track_path(src, val, key)
+    kn5_files = cfg.get('kn5_files')
+    if kn5_files is not None:
+        if not isinstance(kn5_files, list):
+            raise EntryError('kn5_files: must be a list of paths inside the track folder')
+        for f in kn5_files:
+            resolve_track_path(src, f, 'kn5_files')
+    placements = cfg.get('kn5Placements')
+    if placements is not None:
+        if not isinstance(placements, list):
+            raise EntryError('kn5Placements: must be a list of placement objects')
+        for pl in placements:
+            if not isinstance(pl, dict):
+                raise EntryError(f'kn5Placements: invalid entry {pl!r}')
+            resolve_track_path(src, pl.get('file'), 'kn5Placements')
+    extra_models = cfg.get('extraModels')
+    if extra_models is not None:
+        if not isinstance(extra_models, list):
+            raise EntryError('extraModels: must be a list of model objects')
+        for spec in extra_models:
+            if not isinstance(spec, dict):
+                raise EntryError(f'extraModels: invalid entry {spec!r}')
+            resolve_track_path(src, spec.get('kn5'), 'extraModels')
+    emissive = cfg.get('nightEmissiveMaterials')
+    if isinstance(emissive, (list, tuple)):
+        for rule in emissive:
+            spec = rule if isinstance(rule, dict) else (
+                rule[1] if isinstance(rule, (list, tuple)) and len(rule) == 2 and isinstance(rule[1], dict) else None
+            )
+            if spec and 'emissiveMap' in spec:
+                emap = spec['emissiveMap']
+                if emap not in (None, False, '', 'diffuse', 'txEmissive'):
+                    resolve_track_path(src, emap, 'nightEmissiveMaterials.emissiveMap')
+
+
 def auto_entry(tid, src, layout=None, settings=None, classify=lambda name: None):
     """The AC_TRACKS entry of the mod in `src` (its track folder), read from the mod, with the overrides in `settings`
     (a JSON file) merged over it. `classify` is the porter's shared surface names (port_ac_track.classify_physics_node).
@@ -907,7 +980,7 @@ def auto_entry(tid, src, layout=None, settings=None, classify=lambda name: None)
         raise EntryError(f'refused: {locked}. An encrypted model can\'t be converted.')
     kunos = kunos_circuit(src, ui, kn5)
     cfg['models_ini'] = None
-    cfg['kn5_files'] = note('kn5_files', kn5, ini or ('the folder\'s own model' if kn5 == [folder + '.kn5'] else 'every model in the folder'))
+    cfg['kn5_files'] = note('kn5_files', kn5, ini or ('the folder\'s own model' if len(kn5) == 1 and kn5[0].lower() == folder.lower() + '.kn5' else 'every model in the folder'))
     # The models the INI moves or turns, drawn (and driven, where they are physics surfaces) where the game puts them
     if placed:
         cfg['kn5Placements'] = placed
@@ -1019,6 +1092,12 @@ def auto_entry(tid, src, layout=None, settings=None, classify=lambda name: None)
         if not isinstance(overrides_json, dict):
             raise EntryError(f'{settings}: not a JSON object of settings')
         cfg = deep_merge(cfg, {k: v for k, v in overrides_json.items() if not k.startswith('_')})
+    if cfg.get('lineMarginM') is not None:
+        lm = cfg['lineMarginM']
+        if isinstance(lm, bool) or not isinstance(lm, (int, float)) or not math.isfinite(lm) or lm < 0:
+            prefix = f'{settings}: ' if settings else ''
+            raise EntryError(f'{prefix}lineMarginM must be a finite non-negative number, got {lm!r}')
+    validate_settings_paths(src, cfg)
     own_credit = overrides_json.get('credit') if isinstance(overrides_json.get('credit'), dict) else {}
 
     cfg['base_dir'] = src
@@ -1056,13 +1135,20 @@ def lane_shape(src, lay):
         return None
     path = os.path.join(src, lay, lanes[0]) if lay else os.path.join(src, lanes[0])
     try:
-        data = open(path, 'rb').read()
+        with open(path, 'rb') as fh:
+            data = fh.read()
+        if data[:2] == b'PK':
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                name = next((n for n in z.namelist() if n.lower().endswith('.ai')), None)
+                if name is None:
+                    return None
+                data = z.read(name)
         _, n, _, _ = struct.unpack_from('<4i', data, 0)
         if n < 20 or len(data) < 16 + n * 20:
             return None
         step = max(1, n // 512)
         pts = [struct.unpack_from('<3f', data, 16 + i * 20) for i in range(0, n, step)]
-    except (OSError, struct.error):
+    except (OSError, struct.error, zipfile.BadZipFile, zlib.error, RuntimeError, EOFError):
         return None
     xz = [(p[0], p[2]) for p in pts]
     if not all(math.isfinite(v) for p in xz for v in p):

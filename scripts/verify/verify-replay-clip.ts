@@ -63,10 +63,213 @@ const a4 = cut(0, 10, [[0, 4], [4, 4]]);
 check('not complete until every sample has come', !a4.complete && a4.got.length === 8);
 
 void (async () => {
-  const { indexPast } = await import('../../src/lib/replay-clip/clip-export').catch(() => ({ indexPast: null }));
+  const { indexPast, measureEncoderDelay, ClipSoundEncoder, ClipEncoder } = await import('../../src/lib/replay-clip/clip-export');
   // The sound's chunks go into the file between the frames, each before the first frame not earlier than it
   const soundUs = [0, 21_333, 42_667, 64_000, 85_333];
   check('sound chunks laid in by time between the frames', indexPast !== null && indexPast(soundUs, 0, 0, (t) => t) === 1 && indexPast(soundUs, 1, 16_667, (t) => t) === 1 && indexPast(soundUs, 1, 33_333, (t) => t) === 2 && indexPast(soundUs, 2, 1e9, (t) => t) === 5);
+
+  // WebCodecs error-path cleanup checks (mocked encoders/decoders/data)
+  const g = globalThis as Record<string, unknown>;
+  const saved = {
+    AudioEncoder: g.AudioEncoder,
+    AudioDecoder: g.AudioDecoder,
+    AudioData: g.AudioData,
+    VideoEncoder: g.VideoEncoder,
+    OffscreenCanvas: g.OffscreenCanvas,
+  };
+  try {
+    const audio = clipAudioCandidate('mp4', 48000);
+    // 1. measureEncoderDelay closes AudioData and AudioEncoder when encode() throws
+    let audioDataClosed = 0;
+    let audioEncClosed = 0;
+    g.AudioData = class {
+      close() {
+        audioDataClosed++;
+      }
+    };
+    g.AudioEncoder = class {
+      state = 'unconfigured';
+      configure() {
+        this.state = 'configured';
+      }
+      encode() {
+        throw new Error('encode boom');
+      }
+      async flush() {}
+      close() {
+        if (this.state === 'closed') throw new DOMException('closed', 'InvalidStateError');
+        this.state = 'closed';
+        audioEncClosed++;
+      }
+    };
+    g.AudioDecoder = class {
+      state = 'unconfigured';
+      configure() {}
+      decode() {}
+      async flush() {}
+      close() {}
+    };
+    const d1 = await measureEncoderDelay(audio);
+    check('measureEncoderDelay closes AudioData and AudioEncoder on encode error', d1 === 0 && audioDataClosed === 1 && audioEncClosed === 1);
+
+    // 2. measureEncoderDelay closes decoded AudioData and AudioDecoder when output copyTo throws
+    let decDataClosed = 0;
+    let decClosed = 0;
+    g.AudioEncoder = class {
+      state = 'unconfigured';
+      private out: (c: unknown, m?: unknown) => void;
+      constructor(init: { output: (c: unknown, m?: unknown) => void }) {
+        this.out = init.output;
+      }
+      configure() {
+        this.state = 'configured';
+      }
+      encode() {
+        this.out({ timestamp: 0 });
+      }
+      async flush() {}
+      close() {
+        this.state = 'closed';
+      }
+    };
+    g.AudioDecoder = class {
+      state = 'unconfigured';
+      private out: (d: unknown) => void;
+      constructor(init: { output: (d: unknown) => void }) {
+        this.out = init.output;
+      }
+      configure() {
+        this.state = 'configured';
+      }
+      decode() {
+        this.out({
+          numberOfFrames: 16,
+          copyTo() {
+            throw new Error('copyTo boom');
+          },
+          close() {
+            decDataClosed++;
+          },
+        });
+      }
+      async flush() {}
+      close() {
+        if (this.state === 'closed') throw new DOMException('closed', 'InvalidStateError');
+        this.state = 'closed';
+        decClosed++;
+      }
+    };
+    const d2 = await measureEncoderDelay(audio);
+    check('measureEncoderDelay closes decoded AudioData and AudioDecoder on error', d2 === 0 && decDataClosed === 1 && decClosed === 1);
+
+    // 3. ClipSoundEncoder closes encoder on configure() failure and finish() flush failure (without InvalidStateError)
+    let soundClosed = 0;
+    g.AudioEncoder = class {
+      state = 'unconfigured';
+      configure() {
+        throw new Error('bad audio config');
+      }
+      close() {
+        this.state = 'closed';
+        soundClosed++;
+      }
+    };
+    let soundCtorThrew = false;
+    try {
+      new ClipSoundEncoder(audio);
+    } catch {
+      soundCtorThrew = true;
+    }
+    check('ClipSoundEncoder closes AudioEncoder when configure() throws', soundCtorThrew && soundClosed === 1);
+
+    soundClosed = 0;
+    g.AudioEncoder = class {
+      state = 'unconfigured';
+      configure() {
+        this.state = 'configured';
+      }
+      async flush() {
+        this.state = 'closed';
+        throw new Error('flush failed');
+      }
+      close() {
+        if (this.state === 'closed') throw new DOMException('already closed', 'InvalidStateError');
+        this.state = 'closed';
+        soundClosed++;
+      }
+    };
+    const se = new ClipSoundEncoder(audio);
+    let soundFlushErr = '';
+    try {
+      await se.finish();
+    } catch (e) {
+      soundFlushErr = (e as Error).message;
+    }
+    let soundSecondErr = '';
+    try {
+      await se.finish();
+    } catch (e) {
+      soundSecondErr = (e as Error).message;
+    }
+    check('ClipSoundEncoder.finish() marks closed and handles already-closed encoder', soundFlushErr === 'flush failed' && soundSecondErr === 'sound closed' && soundClosed === 0);
+
+    // 4. ClipEncoder closes VideoEncoder when 2D context is null and when finish() flush fails
+    let vidClosed = 0;
+    g.VideoEncoder = class {
+      state = 'unconfigured';
+      configure() {
+        this.state = 'configured';
+      }
+      async flush() {
+        throw new Error('video flush failed');
+      }
+      close() {
+        if (this.state === 'closed') throw new DOMException('already closed', 'InvalidStateError');
+        this.state = 'closed';
+        vidClosed++;
+      }
+    };
+    g.OffscreenCanvas = class {
+      getContext() {
+        return null;
+      }
+    };
+    const fmt = { container: 'mp4' as const, mux: 'avc' as const, codec: 'avc1.42001f', mime: 'video/mp4', ext: 'mp4', label: 'MP4', width: 1280, height: 720, fps: 30, bitrate: 5_000_000, audio: null };
+    let clipCtorThrew = false;
+    try {
+      new ClipEncoder(fmt, { kind: 'memory', name: 'test.mp4' }, 30, null);
+    } catch {
+      clipCtorThrew = true;
+    }
+    check('ClipEncoder closes VideoEncoder when 2D context creation fails', clipCtorThrew && vidClosed === 1);
+
+    vidClosed = 0;
+    g.OffscreenCanvas = class {
+      getContext() {
+        return { imageSmoothingQuality: 'low', drawImage() {} };
+      }
+    };
+    const ce = new ClipEncoder(fmt, { kind: 'memory', name: 'test.mp4' }, 30, null);
+    let clipFlushErr = '';
+    try {
+      await ce.finish();
+    } catch (e) {
+      clipFlushErr = (e as Error).message;
+    }
+    let clipSecondErr = '';
+    try {
+      await ce.finish();
+    } catch (e) {
+      clipSecondErr = (e as Error).message;
+    }
+    check('ClipEncoder.finish() closes VideoEncoder on flush error and marks closed', clipFlushErr === 'video flush failed' && clipSecondErr === 'clip closed' && vidClosed === 1);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete g[k];
+      else g[k] = v;
+    }
+  }
+
   if (failures.length) {
     console.error(`\n${failures.length} check(s) failed`);
     process.exit(1);

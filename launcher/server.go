@@ -39,17 +39,19 @@ type server struct {
 }
 
 // newServer serves the static export in gameDir and the packages in modsDir to requests for 127.0.0.1:port or
-// localhost:port. Both folders must exist.
-func newServer(gameDir, modsDir string, port int) (*server, error) {
+// localhost:port. Both folders must exist. cachePath is the launcher-owned file where package hashes are persisted
+// (empty disables disk persistence).
+func newServer(gameDir, modsDir, cachePath string, port int) (*server, error) {
 	game, err := os.OpenRoot(gameDir)
 	if err != nil {
 		return nil, fmt.Errorf("game folder: %w", err)
 	}
-	mods, err := openModsFolder(modsDir)
+	mods, err := openModsFolder(modsDir, cachePath)
 	if err != nil {
 		game.Close()
 		return nil, fmt.Errorf("mods folder: %w", err)
 	}
+	mods.startWarm()
 	return &server{game: game, mods: mods, port: port, session: newSession(port)}, nil
 }
 
