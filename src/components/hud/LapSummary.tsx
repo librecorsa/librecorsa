@@ -294,8 +294,13 @@ export const LapSummary: React.FC<LapSummaryProps> = (props) => {
   useEffect(() => {
     if (!expanded || hidden) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       // Esc in the card's name field closes the field, not the card
-      if (e.key === "Escape" && !(e.target instanceof HTMLInputElement)) setExpanded(false);
+      if (e.key === "Escape" && !(e.target instanceof HTMLInputElement)) {
+        e.preventDefault();
+        e.stopPropagation();
+        setExpanded(false);
+      }
     };
     // Capture: ahead of the shell's pause on the same press, which would otherwise hide the HUD (and drop this
     // listener) before it ran
