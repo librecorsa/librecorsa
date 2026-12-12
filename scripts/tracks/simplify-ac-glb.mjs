@@ -214,7 +214,31 @@ for (const mesh of doc.getRoot().listMeshes()) {
   }
 }
 
-await doc.transform(prune({ keepLeaves: true, keepAttributes: true, keepIndices: true }));
+// prune() drops every TEXCOORD_n a primitive's material doesn't sample, and renumbers the rest. A drawn kerb's
+// TEXCOORD_0 is the kerb ripple's u (TrackColliderQuery) whatever its material samples, so the protected meshes' set
+// waits under a name prune leaves alone and goes back after. Their normals and tangents may go: physics never reads them.
+const PARKED_UV = "_PHYSICS_TEXCOORD_0";
+const parkedUv = [];
+for (const mesh of protectedMeshes) {
+  for (const prim of mesh.listPrimitives()) {
+    const uv = prim.getAttribute("TEXCOORD_0");
+    if (!uv) continue;
+    prim.setAttribute(PARKED_UV, uv);
+    parkedUv.push([mesh, prim, uv]);
+  }
+}
+await doc.transform(prune({ keepLeaves: true }));
+for (const [mesh, prim, uv] of parkedUv) {
+  if (prim.isDisposed()) continue;
+  const now = prim.getAttribute("TEXCOORD_0");
+  if (now && now !== uv) {
+    // Its material samples only a later set, which prune moved onto TEXCOORD_0: physics would read that set instead
+    console.error(`simplify-ac-glb: prune renumbered the UV sets of protected mesh "${mesh.getName()}"; ${glbPath} left untouched`);
+    process.exit(1);
+  }
+  prim.setAttribute("TEXCOORD_0", uv);
+  prim.setAttribute(PARKED_UV, null);
+}
 await io.write(glbPath, doc);
 console.log(
   `meshopt simplify (${matchedPrims} prims, ${guardedPrims} normal-guarded): ${Math.round(beforeTris).toLocaleString()} -> ${Math.round(afterTris).toLocaleString()} tris`

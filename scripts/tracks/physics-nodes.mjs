@@ -81,8 +81,9 @@ function compareCyclicRotation(verts, rA, rB, stride) {
 }
 
 /**
- * Collects per-primitive world-space triangle topology and exact attributes (`POSITION`, `TEXCOORD_0`, `NORMAL`,
- * `TANGENT`) for every physics node, keyed by `<nodePath>[<primIndex>]`.
+ * Collects per-primitive world-space triangle topology and the exact attributes physics reads (`POSITION`, and
+ * `TEXCOORD_0` for the kerb ripple's u) for every physics node, keyed by `<nodePath>[<primIndex>]`. Normals and
+ * tangents are left out: TrackColliderQuery works its normals out from the positions and never reads them.
  *
  * Each triangle is canonicalized among its 3 cyclic vertex rotations `(v0, v1, v2)`, `(v1, v2, v0)`, `(v2, v0, v1)`
  * so winding flips are never masked, and triangles are sorted lexicographically so triangle reordering does not
@@ -102,18 +103,12 @@ export function collectPhysicsTriangles(doc, barrierNames = []) {
         const mode = prim.getMode();
         const posAcc = prim.getAttribute("POSITION");
         const uvAcc = prim.getAttribute("TEXCOORD_0");
-        const nrmAcc = prim.getAttribute("NORMAL");
-        const tanAcc = prim.getAttribute("TANGENT");
         const hasUv = Boolean(uvAcc);
-        const hasNormal = Boolean(nrmAcc);
-        const hasTangent = Boolean(tanAcc);
 
         if (mode !== 4 || !posAcc) {
           out.set(key, {
             mode,
             hasUv,
-            hasNormal,
-            hasTangent,
             triCount: 0,
             stride: 0,
             data: new Float64Array(0),
@@ -126,14 +121,12 @@ export function collectPhysicsTriangles(doc, barrierNames = []) {
         const idxArr = idxAcc ? idxAcc.getArray() : null;
         const count = idxArr ? idxArr.length : posAcc.getCount();
         const triCount = Math.floor(count / 3);
-        const stride = 3 + (hasUv ? 2 : 0) + (hasNormal ? 3 : 0) + (hasTangent ? 4 : 0);
+        const stride = 3 + (hasUv ? 2 : 0);
         const triStride = stride * 3;
         const data = new Float64Array(triCount * triStride);
         const verts = new Float64Array(triStride);
         const posEl = [0, 0, 0];
         const uvEl = [0, 0];
-        const nrmEl = [0, 0, 0];
-        const tanEl = [0, 0, 0, 0];
 
         for (let t = 0; t < triCount; t++) {
           for (let v = 0; v < 3; v++) {
@@ -148,19 +141,6 @@ export function collectPhysicsTriangles(doc, barrierNames = []) {
               uvAcc.getElement(vi, uvEl);
               verts[off++] = uvEl[0];
               verts[off++] = uvEl[1];
-            }
-            if (hasNormal) {
-              nrmAcc.getElement(vi, nrmEl);
-              verts[off++] = nrmEl[0];
-              verts[off++] = nrmEl[1];
-              verts[off++] = nrmEl[2];
-            }
-            if (hasTangent) {
-              tanAcc.getElement(vi, tanEl);
-              verts[off++] = tanEl[0];
-              verts[off++] = tanEl[1];
-              verts[off++] = tanEl[2];
-              verts[off++] = tanEl[3];
             }
           }
 
@@ -180,7 +160,7 @@ export function collectPhysicsTriangles(doc, barrierNames = []) {
         for (let t = 0; t < triCount; t++) order[t] = t;
         order.sort((a, b) => compareTuples(data, a * triStride, data, b * triStride, triStride));
 
-        out.set(key, { mode, hasUv, hasNormal, hasTangent, triCount, stride, data, order });
+        out.set(key, { mode, hasUv, triCount, stride, data, order });
       }
     }
 
@@ -204,7 +184,7 @@ export function collectPhysicsTriangles(doc, barrierNames = []) {
 
 /**
  * Verifies that every physics primitive has identical triangle topology (including winding order) and bit-exact
- * world-space positions, `TEXCOORD_0`, `NORMAL`, and `TANGENT` attributes.
+ * world-space positions and `TEXCOORD_0`.
  */
 export function comparePhysicsTriangles(before, after) {
   if (before.size !== after.size) {
@@ -230,15 +210,11 @@ export function comparePhysicsTriangles(before, after) {
         reason: `${key}: primitive mode changed (${bPrim.mode} -> ${aPrim.mode})`,
       };
     }
-    if (
-      bPrim.hasUv !== aPrim.hasUv ||
-      bPrim.hasNormal !== aPrim.hasNormal ||
-      bPrim.hasTangent !== aPrim.hasTangent
-    ) {
+    if (bPrim.hasUv !== aPrim.hasUv) {
       return {
         ok: false,
         maxError: Infinity,
-        reason: `${key}: physics attribute set changed`,
+        reason: `${key}: TEXCOORD_0 ${bPrim.hasUv ? "dropped" : "added"}`,
       };
     }
     if (bPrim.triCount !== aPrim.triCount) {

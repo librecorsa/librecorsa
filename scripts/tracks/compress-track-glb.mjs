@@ -6,8 +6,10 @@
  *
  * The visual scan is quantized (16-bit positions, 8-bit normals, 14-bit UVs). The physics meshes
  * (Track_Collider_* / Track_Surface_*, nodes with `collider` / `hidden` / `keepShape` / `surface` extras, and visual
- * barriers named in sibling track_data.json) keep their float positions, UVs, normals, tangents, and node transforms,
- * and the script re-reads its output and fails unless every triangle's winding and attributes are unchanged.
+ * barriers named in sibling track_data.json) keep their float positions, TEXCOORD_0 (the kerb ripple's u) and node
+ * transforms, and the script re-reads its output and fails unless every triangle's winding, positions and TEXCOORD_0
+ * are unchanged. Their normals and tangents are quantized and filtered like the scan's: physics never reads them
+ * (TrackColliderQuery works its normals out from the positions).
  * Already compressed files are skipped. The browser decodes with three's MeshoptDecoder (src/lib/gltf-loader.ts),
  * the Node scripts with scripts/lib/glb-geometry.ts. scripts/tracks/port_ac_track.py runs it on every GLB it writes;
  * run it yourself on one built with --no-compress or by scripts/tracks/build_track.py.
@@ -31,7 +33,7 @@ import {
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const PHYSICS_PREFIX = "_PHYSICS_";
-const PHYSICS_ATTRIBUTES = ["POSITION", "TEXCOORD_0", "NORMAL", "TANGENT"];
+const PHYSICS_ATTRIBUTES = ["POSITION", "TEXCOORD_0"];
 
 function trackFiles(args) {
   if (!args.includes("--all")) return args;
@@ -128,7 +130,7 @@ for (const file of files) {
   doc
     .createExtension(EXTMeshoptCompression)
     .setRequired(true)
-    .setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
+    .setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER });
   const glb = await io.writeBinary(doc);
 
   const check = await io.readBinary(glb);

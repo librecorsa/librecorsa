@@ -1,16 +1,17 @@
 /**
  * Verifies that track GLB simplification (scripts/tracks/simplify-ac-glb.mjs) and meshopt compression
- * (scripts/tracks/compress-track-glb.mjs) preserve exact positions, UVs, normals, tangents, and triangle winding
- * on every physics mesh: Track_Collider_*, Track_Surface_*, extras.surface, extras.collider/hidden/keepShape,
- * and visual barriers named in sibling track_data.json (exact names and _chunk<N> parts).
+ * (scripts/tracks/compress-track-glb.mjs) preserve exact positions, TEXCOORD_0 (the kerb ripple's u), indices and
+ * triangle winding on every physics mesh: Track_Collider_*, Track_Surface_*, extras.surface,
+ * extras.collider/hidden/keepShape, and visual barriers named in sibling track_data.json (exact names and _chunk<N>
+ * parts). Normals and tangents are not checked: physics works its normals out from the positions.
  *
- * Also checks winding/topology rejection in comparePhysicsTriangles and shared-accessor safety during
- * simplification and compression.
+ * Also checks winding/topology rejection in comparePhysicsTriangles, shared-accessor safety during
+ * simplification and compression, and that compression keeps meshopt's octahedral filter on the visual normals.
  *
  *   npx tsx scripts/verify/verify-track-compression.ts
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Document, NodeIO, type Accessor, type Material, type Mesh } from "@gltf-transform/core";
@@ -170,7 +171,8 @@ async function main(): Promise<void> {
   const tmp = mkdtempSync(join(tmpdir(), "track-compression-"));
   try {
     // -------------------------------------------------------------------------
-    // 1. extras.surface + barrier meshes + exact kerb UVs/normals/tangents
+    // 1. extras.surface + barrier meshes + exact kerb positions/UVs. Kerb_Mat samples no texture, so prune() in
+    //    simplify-ac-glb counts the kerb's TEXCOORD_0 as unused: physics reads it all the same
     // -------------------------------------------------------------------------
     const trackDir = join(tmp, "track_full");
     const glbPath = join(trackDir, "test_track.glb");
@@ -259,7 +261,7 @@ async function main(): Promise<void> {
     const afterComp1 = await io.read(glbPath);
     const diffAfterComp1 = comparePhysicsTriangles(beforePhysics1, collectPhysicsTriangles(afterComp1, barriers1));
     check(
-      "compress-track-glb preserves bit-exact positions, UVs, normals, tangents, and winding",
+      "compress-track-glb preserves bit-exact positions, TEXCOORD_0, indices, and winding",
       diffAfterComp1.ok,
       diffAfterComp1.reason || `${beforePhysics1.size} protected primitives bit-exact`,
     );
@@ -268,12 +270,23 @@ async function main(): Promise<void> {
     const FLOAT32 = 5126;
     const kerbPosType = componentTypeOfAttr(afterComp1, "Visual_Kerb_Surface", "POSITION");
     const kerbUvType = componentTypeOfAttr(afterComp1, "Visual_Kerb_Surface", "TEXCOORD_0");
-    const kerbNrmType = componentTypeOfAttr(afterComp1, "Visual_Kerb_Surface", "NORMAL");
-    const kerbTanType = componentTypeOfAttr(afterComp1, "Visual_Kerb_Surface", "TANGENT");
     check(
-      "extras.surface kerb keeps float32 POSITION, TEXCOORD_0, NORMAL, TANGENT",
-      kerbPosType === FLOAT32 && kerbUvType === FLOAT32 && kerbNrmType === FLOAT32 && kerbTanType === FLOAT32,
-      `types: pos=${kerbPosType} uv=${kerbUvType} nrm=${kerbNrmType} tan=${kerbTanType}`,
+      "extras.surface kerb keeps float32 POSITION and TEXCOORD_0",
+      kerbPosType === FLOAT32 && kerbUvType === FLOAT32,
+      `types: pos=${kerbPosType} uv=${kerbUvType}`,
+    );
+
+    // EncoderMethod.FILTER: the visual normals go out through meshopt's octahedral filter (QUANTIZE would store them
+    // unfiltered and bigger)
+    const glbBytes = readFileSync(glbPath);
+    const glbJson = JSON.parse(glbBytes.subarray(20, 20 + glbBytes.readUInt32LE(12)).toString("utf8")) as {
+      bufferViews?: { extensions?: { EXT_meshopt_compression?: { filter?: string } } }[];
+    };
+    const filters = (glbJson.bufferViews ?? []).map((v) => v.extensions?.EXT_meshopt_compression?.filter ?? "NONE");
+    check(
+      "compress-track-glb keeps meshopt's octahedral filter on visual normals",
+      filters.includes("OCTAHEDRAL"),
+      `bufferView filters: ${[...new Set(filters)].join(", ")}`,
     );
 
     const visualPosType = componentTypeOfAttr(afterComp1, "Visual_Grandstand_Fence", "POSITION");
@@ -304,14 +317,14 @@ async function main(): Promise<void> {
     check("standalone GLB physics surface stays bit-exact", standaloneDiff.ok, standaloneDiff.reason);
 
     // -------------------------------------------------------------------------
-    // 3. Winding flip, cyclic rotation, dropped face, UV/normal perturbation checks
+    // 3. Winding flip, cyclic rotation, dropped face, UV/position perturbation checks
     // -------------------------------------------------------------------------
-    const makeTriDoc = (indices: number[], uvMut = 0, nrmMut = 0): Document => {
+    const makeTriDoc = (indices: number[], uvMut = 0, posMut = 0): Document => {
       const d = new Document();
       const buf = d.createBuffer();
       const pos = new Float32Array([
         0, 0, 0,
-        1, 0, 0,
+        1, posMut, 0,
         0, 0, 1,
         1, 0, 1,
       ]);
@@ -321,17 +334,10 @@ async function main(): Promise<void> {
         0.1, 0.8,
         0.7, 0.8,
       ]);
-      const nrm = new Float32Array([
-        0, 1, 0,
-        nrmMut, 1, 0,
-        0, 1, 0,
-        0, 1, 0,
-      ]);
       const prim = d
         .createPrimitive()
         .setAttribute("POSITION", d.createAccessor().setType("VEC3").setArray(pos).setBuffer(buf))
         .setAttribute("TEXCOORD_0", d.createAccessor().setType("VEC2").setArray(uv).setBuffer(buf))
-        .setAttribute("NORMAL", d.createAccessor().setType("VEC3").setArray(nrm).setBuffer(buf))
         .setIndices(d.createAccessor().setType("SCALAR").setArray(new Uint16Array(indices)).setBuffer(buf));
       const mesh = d.createMesh("Kerb").addPrimitive(prim);
       const node = d.createNode("Kerb").setMesh(mesh).setExtras({ surface: "kerb" });
@@ -356,9 +362,35 @@ async function main(): Promise<void> {
     const uvDiff = comparePhysicsTriangles(refTris, collectPhysicsTriangles(makeTriDoc([0, 1, 2, 1, 3, 2], 1e-4, 0), []));
     check("comparePhysicsTriangles rejects altered TEXCOORD_0", !uvDiff.ok, uvDiff.reason);
 
-    // Altered NORMAL -> MUST FAIL
-    const nrmDiff = comparePhysicsTriangles(refTris, collectPhysicsTriangles(makeTriDoc([0, 1, 2, 1, 3, 2], 0, 1e-3), []));
-    check("comparePhysicsTriangles rejects altered NORMAL", !nrmDiff.ok, nrmDiff.reason);
+    // Vertex moved 0.1 mm -> MUST FAIL
+    const posDiff = comparePhysicsTriangles(refTris, collectPhysicsTriangles(makeTriDoc([0, 1, 2, 1, 3, 2], 0, 1e-4), []));
+    check("comparePhysicsTriangles rejects a moved vertex", !posDiff.ok, posDiff.reason);
+
+    // A kerb whose material samples only TEXCOORD_1: prune() would drop its TEXCOORD_0 and move TEXCOORD_1 there, so
+    // physics would read the other set. simplify-ac-glb must refuse and leave the file as it was
+    const uv1Path = join(tmp, "kerb_uv1.glb");
+    const docUv1 = new Document();
+    docUv1.createBuffer();
+    docUv1.createScene("Scene");
+    const uv1Tex = docUv1.createTexture("kerb_detail").setImage(new Uint8Array([1, 2, 3, 4])).setMimeType("image/png");
+    const uv1Mat = docUv1.createMaterial("Kerb_Uv1_Mat").setBaseColorTexture(uv1Tex);
+    uv1Mat.getBaseColorTextureInfo()?.setTexCoord(1);
+    const uv1Mesh = addMeshNode(docUv1, "Kerb_Uv1", buildGridGeometry(4, 4, 0, 0, 0), {
+      material: uv1Mat,
+      extras: { surface: "kerb" },
+    });
+    const uv1Set = buildGridGeometry(4, 4, 0, 0, 0, 40, 40, true).uvs;
+    uv1Mesh
+      .listPrimitives()[0]
+      .setAttribute("TEXCOORD_1", docUv1.createAccessor().setType("VEC2").setArray(uv1Set).setBuffer(docUv1.getRoot().listBuffers()[0]));
+    await io.write(uv1Path, docUv1);
+    const uv1Bytes = readFileSync(uv1Path);
+    const simpUv1 = runNode([simplifyScript, uv1Path, "[]"]);
+    check(
+      "simplify-ac-glb refuses to renumber a protected kerb's UV sets",
+      simpUv1.status === 1 && /renumbered/.test(simpUv1.stderr) && readFileSync(uv1Path).equals(uv1Bytes),
+      `exit ${simpUv1.status}: ${simpUv1.stderr.trim()}`,
+    );
 
     // -------------------------------------------------------------------------
     // 4. Shared-accessor simplification & compression safety
