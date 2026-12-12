@@ -26,13 +26,22 @@ export interface PadSnapshot {
   readonly buttons: readonly { readonly value: number; readonly pressed: boolean }[];
 }
 
+/** Maximum age (ms) of a cached raw gamepad snapshot without a newer event before falling back to polling */
+export const GAMEPAD_SNAPSHOT_TTL_MS = 250;
+
+/** Visibility event target (typically `document`) watched for tab hide events */
+export interface VisibilityTargetLike extends EventTarget {
+  readonly hidden?: boolean;
+}
+
 /** A polled pad: a Gamepad, or a stand-in (a WebHID pad) that has no timestamp */
 type PolledPad = PadLike & { readonly timestamp?: number };
 
 export class GamepadEventSource {
   private target: EventTarget | null = null;
-  /** The newest snapshot per pad slot (Gamepad.index) */
-  private readonly latest = new Map<number, PadSnapshot>();
+  private visibilityTarget: VisibilityTargetLike | null = null;
+  /** The newest snapshot per pad slot (Gamepad.index), along with its arrival time on `now()` */
+  private readonly latest = new Map<number, { snap: PadSnapshot; receivedAt: number }>();
   /**
    * Per slot: the polled timestamp at the last read, and whether an event came since. A poll that moved on with no event
    * in between means the events stopped (focus, a trial ending) while the pad still reports: the snapshot is dropped
@@ -41,12 +50,20 @@ export class GamepadEventSource {
   private readonly lastPoll = new Map<number, { polledAt: number | undefined; eventSince: boolean }>();
   /** Events received since attached (diagnostics: whether the browser has them at all) */
   events = 0;
+
+  constructor(
+    private readonly now: () => number = () => performance.now(),
+    private readonly ttlMs: number = GAMEPAD_SNAPSHOT_TTL_MS
+  ) {}
+
   private readonly onEvent = (e: Event) => {
     const pad = (e as Event & { gamepad?: PadSnapshot | null }).gamepad;
     if (!pad || typeof pad.index !== "number" || typeof pad.id !== "string" || !pad.axes || !pad.buttons) return;
     this.events++;
     const had = this.latest.get(pad.index);
-    if (!had || !(had.timestamp > pad.timestamp)) this.latest.set(pad.index, pad);
+    if (!had || !(had.snap.timestamp > pad.timestamp)) {
+      this.latest.set(pad.index, { snap: pad, receivedAt: this.now() });
+    }
     const seen = this.lastPoll.get(pad.index);
     if (seen) seen.eventSince = true;
   };
@@ -56,20 +73,48 @@ export class GamepadEventSource {
     this.latest.delete(index);
     this.lastPoll.delete(index);
   };
+  private readonly onBlur = () => {
+    this.clear();
+  };
+  private readonly onVisibilityChange = () => {
+    if (this.visibilityTarget?.hidden !== false) this.clear();
+  };
 
-  /** Listens on `target` (the window), or stops with null; the snapshots go with the old target */
-  attach(target: EventTarget | null): void {
-    if (target === this.target) return;
+  /** Drops every cached snapshot and poll history (on focus loss, hidden tab, or detach) */
+  clear(): void {
+    this.latest.clear();
+    this.lastPoll.clear();
+  }
+
+  /** Listens on `target` (the window) and `visibilityTarget` (default `document`), or stops with null */
+  attach(target: EventTarget | null, visibilityTarget?: VisibilityTargetLike | null): void {
+    const nextVisibility =
+      target === null
+        ? null
+        : visibilityTarget !== undefined
+          ? visibilityTarget
+          : typeof document !== "undefined"
+            ? document
+            : null;
+    if (target === this.target && nextVisibility === this.visibilityTarget) return;
     if (this.target) {
       for (const name of GAMEPAD_EVENT_NAMES) this.target.removeEventListener(name, this.onEvent);
       this.target.removeEventListener("gamepaddisconnected", this.onDisconnect);
+      this.target.removeEventListener("blur", this.onBlur);
     }
-    this.latest.clear();
-    this.lastPoll.clear();
+    if (this.visibilityTarget) {
+      this.visibilityTarget.removeEventListener("visibilitychange", this.onVisibilityChange);
+    }
+    this.clear();
     this.target = target;
+    this.visibilityTarget = nextVisibility;
     if (target) {
       for (const name of GAMEPAD_EVENT_NAMES) target.addEventListener(name, this.onEvent);
       target.addEventListener("gamepaddisconnected", this.onDisconnect);
+      target.addEventListener("blur", this.onBlur);
+    }
+    if (nextVisibility) {
+      nextVisibility.addEventListener("visibilitychange", this.onVisibilityChange);
     }
   }
 
@@ -78,8 +123,8 @@ export class GamepadEventSource {
   }
 
   /**
-   * `pad` with the axes and buttons of the newest event snapshot for its slot, where that is the same device and newer
-   * than the polled state; else `pad` itself (the same object)
+   * `pad` with the axes and buttons of the newest event snapshot for its slot, where that is the same device, fresh
+   * within `ttlMs`, and newer than the polled state; else `pad` itself (the same object)
    */
   freshest<P extends PolledPad>(pad: P): P {
     if (!this.target) return pad;
@@ -91,8 +136,14 @@ export class GamepadEventSource {
       seen.eventSince = false;
     } else this.lastPoll.set(pad.index, { polledAt: polledTs, eventSince: false });
     if (stalled) this.latest.delete(pad.index);
-    const snap = this.latest.get(pad.index);
-    if (!snap || snap.id !== pad.id) return pad;
+    const entry = this.latest.get(pad.index);
+    if (!entry) return pad;
+    if (this.now() - entry.receivedAt > this.ttlMs) {
+      this.latest.delete(pad.index);
+      return pad;
+    }
+    const { snap } = entry;
+    if (snap.id !== pad.id) return pad;
     const polledAt = polledTs ?? -Infinity;
     if (!(snap.timestamp > polledAt)) return pad;
     return {
