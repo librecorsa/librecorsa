@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"math"
 	"net/url"
 	"regexp"
@@ -240,4 +242,102 @@ func mayStartHelper(now, failedAt time.Time, test bool) bool {
 // shouldRelease: a running helper lets go of the wheel after helperIdle without force, unless a direction test holds it
 func shouldRelease(now, lastForce, testHoldUntil time.Time) bool {
 	return now.Sub(lastForce) >= helperIdle && !now.Before(testHoldUntil)
+}
+
+// ---- Shared relay contracts (port, telemetry host/payload, HTTP status)
+
+const (
+	telMaxBytes = 8 * 1024
+	telRatePerS = 120
+)
+
+// bridgeHTTPStatus is the JSON body HTTP GET / returns: identical shape across the desktop relay and Node bridge
+type bridgeHTTPStatus struct {
+	Bridge string  `json:"bridge"`
+	Host   string  `json:"host"`
+	Port   int     `json:"port"`
+	OK     bool    `json:"ok"`
+	Device *string `json:"device"`
+	Axes   int     `json:"axes"`
+	Error  *string `json:"error"`
+	Code   string  `json:"code"`
+}
+
+// httpStatusOf builds the unified HTTP GET / status payload for either relay
+func httpStatusOf(host string, port int, s helperStatus) bridgeHTTPStatus {
+	st := statusForPage(s)
+	return bridgeHTTPStatus{
+		Bridge: "librecorsa-ffb",
+		Host:   host,
+		Port:   port,
+		OK:     st.OK,
+		Device: st.Device,
+		Axes:   st.Axes,
+		Error:  st.Error,
+		Code:   st.Code,
+	}
+}
+
+// parseBridgePort reads FFB_PORT (strict decimal integer in 1..65535), falling back to ffbPort (18500) when unset or invalid
+func parseBridgePort(raw string) int {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ffbPort
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return ffbPort
+		}
+	}
+	p, err := strconv.Atoi(s)
+	if err != nil || p < 1 || p > 65535 {
+		return ffbPort
+	}
+	return p
+}
+
+var strictIPv4 = regexp.MustCompile(`^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$`)
+
+// parseTelemetryHost parses FFB_TELEMETRY_HOST: 127.0.0.1 when empty, or a canonical private LAN IPv4 address
+// (10.x, 127.x, 172.16-31.x, 192.168.x) without leading-zero octets; anything else is rejected and falls back to 127.0.0.1.
+func parseTelemetryHost(raw string) (host string, rejected bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "127.0.0.1", false
+	}
+	if m := strictIPv4.FindStringSubmatch(s); m != nil {
+		n := make([]int, 4)
+		ok := true
+		for i := range n {
+			n[i], _ = strconv.Atoi(m[i+1])
+			ok = ok && n[i] <= 255
+		}
+		a, b := n[0], n[1]
+		if ok && (a == 10 || a == 127 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168)) {
+			return s, false
+		}
+	}
+	return "127.0.0.1", true
+}
+
+// validTelemetryPort reports whether port is a valid unprivileged UDP telemetry port (integer 1024..65535)
+func validTelemetryPort(port any) (int, bool) {
+	p, ok := port.(float64)
+	if !ok || math.IsNaN(p) || math.IsInf(p, 0) || p < 1024 || p > 65535 || p != math.Trunc(p) {
+		return 0, false
+	}
+	return int(p), true
+}
+
+// telemetryPayloadOf validates a telemetry message's destination port and JSON object payload within telMaxBytes
+func telemetryPayloadOf(port any, d json.RawMessage) (int, []byte, bool) {
+	p, ok := validTelemetryPort(port)
+	if !ok {
+		return 0, nil, false
+	}
+	body := bytes.TrimSpace(d)
+	if len(body) == 0 || body[0] != '{' || len(body) > telMaxBytes || !json.Valid(body) {
+		return 0, nil, false
+	}
+	return p, body, true
 }
