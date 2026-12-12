@@ -13,7 +13,15 @@ import {
   MfdPageButton,
   MfdRepeatController,
 } from '../../src/lib/input/mfd-input';
-import { HELD_KEYS, heldActionsOf, PhysicalKeys } from '../../src/lib/input/held-keys';
+import {
+  HELD_KEYS,
+  heldActionsOf,
+  isMetaKeyCode,
+  isTextInputTarget,
+  keyUpRelease,
+  META_CODES,
+  PhysicalKeys,
+} from '../../src/lib/input/held-keys';
 import {
   activePadSteerStick,
   buildKeyLookup,
@@ -54,6 +62,7 @@ import {
 } from '../../src/lib/input/bindings';
 import {
   anyButtonOrHatDown,
+  areBoundWheelDevicesPresent,
   autoConfigureWheel,
   buttonBindingDown,
   CAR_WHEEL_LOCK_DEG,
@@ -381,6 +390,60 @@ check('#171 keys held as the pause menu closes: held controls hold again, menu p
   assert.deepEqual(resume(alt, buildKeyLookup({ ...DEFAULT_KEY_BINDINGS, clutch: ['AltLeft'] })).actions, ['clutch', 'throttle']);
   // Every held control is one HELD_KEYS knows, and every one of them is a key action
   for (const action of Object.keys(HELD_KEYS)) assert.ok(KEY_ACTIONS.some(({ id }) => id === action), action);
+});
+check('Meta keyup release helpers and symmetric keyup cleanup for range sliders and focused inputs', () => {
+  const lookup = buildKeyLookup(DEFAULT_KEY_BINDINGS);
+  assert.ok(META_CODES.has('MetaLeft') && META_CODES.has('MetaRight'));
+  assert.equal(isMetaKeyCode('MetaLeft'), true);
+  assert.equal(isMetaKeyCode('MetaRight'), true);
+  assert.equal(isMetaKeyCode('KeyW'), false);
+
+  const rangeSlider = { tagName: 'INPUT', type: 'range' };
+  const textInput = { tagName: 'INPUT', type: 'text' };
+  const textarea = { tagName: 'TEXTAREA' };
+  const select = { tagName: 'SELECT' };
+  const editable = { tagName: 'DIV', isContentEditable: true };
+  const canvas = { tagName: 'CANVAS', isContentEditable: false };
+
+  // Text-input predicate: range sliders are exempt (matching onKeyDown), text controls are guarded
+  assert.equal(isTextInputTarget(rangeSlider), false);
+  assert.equal(isTextInputTarget(canvas), false);
+  assert.equal(isTextInputTarget(null), false);
+  assert.equal(isTextInputTarget(textInput), true);
+  assert.equal(isTextInputTarget(textarea), true);
+  assert.equal(isTextInputTarget(select), true);
+  assert.equal(isTextInputTarget(editable), true);
+
+  // Meta keyup triggers full release regardless of focused target
+  for (const meta of ['MetaLeft', 'MetaRight']) {
+    for (const target of [canvas, rangeSlider, textInput, textarea]) {
+      assert.equal(keyUpRelease(meta, target, lookup).releaseAll, true, `${meta} releases all on ${target.tagName}`);
+    }
+  }
+
+  // Held driving keys and shiftUp release unconditionally on range sliders, text inputs, and textareas
+  for (const target of [canvas, rangeSlider, textInput, textarea]) {
+    const throttleUp = keyUpRelease('KeyW', target, lookup);
+    assert.equal(throttleUp.releaseAll, false);
+    assert.equal(throttleUp.heldFlag, 'up');
+    assert.equal(throttleUp.clearGearUpHeld, false);
+
+    const shiftUp = keyUpRelease('KeyE', target, lookup);
+    assert.equal(shiftUp.clearGearUpHeld, true);
+    assert.equal(shiftUp.heldFlag, null);
+  }
+
+  // Camera keyup always cancels a pending hold timer, but only cycles the camera outside non-range text inputs
+  for (const target of [canvas, rangeSlider]) {
+    const cam = keyUpRelease('KeyC', target, lookup);
+    assert.equal(cam.clearCameraHold, true);
+    assert.equal(cam.allowCameraCycle, true);
+  }
+  for (const target of [textInput, textarea, select, editable]) {
+    const cam = keyUpRelease('KeyC', target, lookup);
+    assert.equal(cam.clearCameraHold, true);
+    assert.equal(cam.allowCameraCycle, false);
+  }
 });
 check('the headlight button: a tap flashes, a hold switches the lights once, nothing in the menus', () => {
   // Frames 16 ms apart; `pressed` is the rising edge the device reader gives
@@ -981,6 +1044,23 @@ check('an unplugged wheel is reported once (the game pauses), not silently hande
   const r2 = new DeviceInputReader();
   assert.equal(r2.read([pad('DD base', '', [0.1]), pad('Pedals', '', [0, 1, 1])], pedalled, 1 / 60).wheelLost, undefined);
   assert.equal(r2.read([pad('DD base', '', [0.1])], pedalled, 1 / 60).wheelLost, true, 'pedals unplugged');
+
+  // Shared presence check covers steer, throttle, brake, and a standalone USB clutch pedal
+  const withClutch = {
+    ...pedalled.wheel,
+    clutch: { padId: 'Clutch', axis: 0, idle: -1, full: 1 },
+  };
+  const ddPad = pad('DD base', '', [0.1]);
+  const pedalsPad = pad('Pedals', '', [0, 1, 1]);
+  const clutchPad = pad('Clutch', '', [-1]);
+  assert.equal(areBoundWheelDevicesPresent([ddPad, pedalsPad, clutchPad], DEFAULT_WHEEL_SETTINGS), false, 'unbound steer');
+  assert.equal(areBoundWheelDevicesPresent([ddPad, pedalsPad, clutchPad], withClutch), true, 'all bound devices present');
+  assert.equal(areBoundWheelDevicesPresent([ddPad, pedalsPad], withClutch), false, 'missing standalone clutch');
+  assert.equal(areBoundWheelDevicesPresent([pedalsPad, clutchPad], withClutch), false, 'missing wheel base');
+  const r3 = new DeviceInputReader();
+  const clutchSettings = { wheel: withClutch, padButtons: BUMPER_SHIFT_BUTTONS };
+  assert.equal(r3.read([ddPad, pedalsPad, clutchPad], clutchSettings, 1 / 60).wheelLost, undefined);
+  assert.equal(r3.read([ddPad, pedalsPad], clutchSettings, 1 / 60).wheelLost, true, 'standalone clutch unplugged');
 });
 
 check('wheel shift paddles (e.g. Moza R3 buttons 12/13) never adjust TC / MFD dials, and MFD controls can be rebound and unbound', () => {

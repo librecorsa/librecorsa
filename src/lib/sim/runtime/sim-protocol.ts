@@ -321,6 +321,8 @@ export type SimEvent =
       type: "sabState";
       car: number;
       epoch: number;
+      /** Seqlock sequence number committed by `writeCarState` for this notification (used to ignore stale telemetry) */
+      seq?: number;
       wallMs: number;
       leadS: number;
       frames: number;

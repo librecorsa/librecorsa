@@ -42,17 +42,21 @@ import { createSocket, type Socket } from "node:dgram";
 import { dirname, join, resolve } from "node:path";
 import type { Duplex } from "node:stream";
 import {
-  BRIDGE_PORT,
   createBridgeController,
   describeAllowed,
+  httpStatusOf,
   isOptionalPropertyNote,
   normaliseOrigin,
   originAllowed,
   parseAllowedOrigins,
+  parseBridgePort,
+  parseTelemetryHost,
+  TEL_RATE_PER_S,
+  telemetryPayloadOf,
   type HelperStatus,
 } from "./bridge-core";
 
-const PORT = Number(process.env.FFB_PORT ?? BRIDGE_PORT);
+const PORT = parseBridgePort(process.env.FFB_PORT);
 const isWindows = process.platform === "win32";
 const isMac = process.platform === "darwin";
 const HELPER_SRC = resolve(process.cwd(), isMac ? "scripts/ffb-bridge/FfbHelperMac.c" : "scripts/ffb-bridge/FfbHelper.cs");
@@ -63,19 +67,13 @@ const ALLOW = parseAllowedOrigins(process.env.FFB_ALLOW_ORIGIN);
 for (const bad of ALLOW.rejected) console.warn(`FFB_ALLOW_ORIGIN: "${bad}" is not a web address (such as https://librecorsa.org); left out.`);
 
 /** Telemetry UDP destination: 127.0.0.1, or a private LAN IPv4 from FFB_TELEMETRY_HOST (anything else is ignored) */
-function telemetryHost(): string {
-  const raw = (process.env.FFB_TELEMETRY_HOST ?? "").trim();
-  if (!raw) return "127.0.0.1";
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(raw);
-  if (m) {
-    const [a, b, c, d] = m.slice(1).map(Number);
-    const priv = a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
-    if (priv && [a, b, c, d].every((n) => n <= 255)) return raw;
-  }
-  console.warn(`FFB_TELEMETRY_HOST=${raw} is not a private LAN IPv4 address (10.x, 172.16-31.x, 192.168.x); telemetry stays on 127.0.0.1.`);
-  return "127.0.0.1";
+const TEL_HOST_PARSED = parseTelemetryHost(process.env.FFB_TELEMETRY_HOST);
+if (TEL_HOST_PARSED.rejected) {
+  console.warn(
+    `FFB_TELEMETRY_HOST=${(process.env.FFB_TELEMETRY_HOST ?? "").trim()} is not a private LAN IPv4 address (10.x, 172.16-31.x, 192.168.x); telemetry stays on 127.0.0.1.`
+  );
 }
-const TELEMETRY_HOST = telemetryHost();
+const TELEMETRY_HOST = TEL_HOST_PARSED.host;
 
 function fail(message: string): never {
   console.error(message);
@@ -194,11 +192,10 @@ let client: Duplex | null = null;
 
 // ---- Telemetry out: one browser packet → one UDP datagram
 
-const TEL_MAX_BYTES = 8 * 1024;
-const TEL_RATE_PER_S = 120;
 let telSocket: Socket | null = null;
-let telLogged = false;
+let telLastPort = 0;
 let telErrLogged = false;
+let telWriteErrLogged = false;
 /** Token bucket: refills at TEL_RATE_PER_S, holds at most one second of datagrams */
 let telTokens = TEL_RATE_PER_S;
 let telLastMs = Date.now();
@@ -216,10 +213,8 @@ function telemetrySocket(): Socket {
 }
 
 function sendTelemetry(port: unknown, d: unknown) {
-  if (typeof port !== "number" || !Number.isInteger(port) || port < 1024 || port > 65535) return;
-  if (typeof d !== "object" || d === null) return;
-  const body = Buffer.from(JSON.stringify(d), "utf8");
-  if (body.length > TEL_MAX_BYTES) return;
+  const validated = telemetryPayloadOf(port, d);
+  if (validated === null) return;
 
   const now = Date.now();
   telTokens = Math.min(TEL_RATE_PER_S, telTokens + ((now - telLastMs) / 1000) * TEL_RATE_PER_S);
@@ -227,11 +222,16 @@ function sendTelemetry(port: unknown, d: unknown) {
   if (telTokens < 1) return;
   telTokens -= 1;
 
-  if (!telLogged) {
-    telLogged = true;
-    console.log(`Telemetry → udp://${TELEMETRY_HOST}:${port}`);
+  if (telLastPort !== validated.port) {
+    telLastPort = validated.port;
+    console.log(`Telemetry → udp://${TELEMETRY_HOST}:${validated.port}`);
   }
-  telemetrySocket().send(body, port, TELEMETRY_HOST);
+  telemetrySocket().send(validated.body, validated.port, TELEMETRY_HOST, (err) => {
+    if (err && !telWriteErrLogged) {
+      telWriteErrLogged = true;
+      console.warn(`Telemetry send to udp://${TELEMETRY_HOST}:${validated.port} failed: ${err.message}`);
+    }
+  });
 }
 
 const controller = createBridgeController({
@@ -296,7 +296,7 @@ if (!telemetryOnly) {
 
 const server = createServer((_req, res) => {
   res.writeHead(200, { "Content-Type": "application/json" });
-  res.end(JSON.stringify({ bridge: "librecorsa-ffb", port: PORT, ...controller.getStatus() }));
+  res.end(JSON.stringify(httpStatusOf("node", PORT, controller.getHelperStatus())));
 });
 
 server.on("upgrade", (req: IncomingMessage, socket: Duplex) => {

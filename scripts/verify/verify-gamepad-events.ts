@@ -7,7 +7,14 @@
  */
 import assert from "node:assert/strict";
 import { connectedPads, DEFAULT_WHEEL_SETTINGS, DeviceInputReader, type PadLike } from "../../src/lib/input/device-input";
-import { GAMEPAD_EVENT_NAMES, GamepadEventSource, gamepadEvents, type PadSnapshot } from "../../src/lib/input/gamepad-events";
+import {
+  GAMEPAD_EVENT_NAMES,
+  GAMEPAD_SNAPSHOT_TTL_MS,
+  GamepadEventSource,
+  gamepadEvents,
+  type PadSnapshot,
+  type VisibilityTargetLike,
+} from "../../src/lib/input/gamepad-events";
 import { DEFAULT_PLAYER_SETTINGS } from "../../src/lib/settings/player-settings";
 
 let passed = 0;
@@ -190,6 +197,86 @@ check("connectedPads: off, the browser's own pads; on, the merged ones", () => {
     if (had) Object.defineProperty(globalThis, "navigator", had);
     if (hadWindow) Object.defineProperty(globalThis, "window", hadWindow);
   }
+});
+
+check("clear, blur, and visibilitychange drop cached snapshots, and attach(null) removes listeners", () => {
+  const listeners = new Map<string, Set<EventListenerOrEventListenerObject>>();
+  const track = <T extends EventTarget>(et: T, prefix: string): T => {
+    const origAdd = et.addEventListener.bind(et);
+    const origRemove = et.removeEventListener.bind(et);
+    et.addEventListener = ((type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | AddEventListenerOptions) => {
+      if (fn) {
+        const key = `${prefix}:${type}`;
+        let set = listeners.get(key);
+        if (!set) listeners.set(key, (set = new Set()));
+        set.add(fn);
+      }
+      origAdd(type, fn, opts);
+    }) as typeof et.addEventListener;
+    et.removeEventListener = ((type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | EventListenerOptions) => {
+      if (fn) listeners.get(`${prefix}:${type}`)?.delete(fn);
+      origRemove(type, fn, opts);
+    }) as typeof et.removeEventListener;
+    return et;
+  };
+
+  const target = track(new EventTarget(), "win");
+  const doc = track(new EventTarget() as VisibilityTargetLike & { hidden: boolean }, "doc");
+  doc.hidden = false;
+  const src = new GamepadEventSource();
+  src.attach(target, doc);
+
+  const polled = report(10);
+  // Explicit clear()
+  target.dispatchEvent(padEvent(GAMEPAD_EVENT_NAMES[0], report(12)));
+  assert.notEqual(src.freshest(polled), polled);
+  src.clear();
+  assert.equal(src.freshest(polled), polled, "clear() drops cached snapshot");
+
+  // blur clears snapshot
+  target.dispatchEvent(padEvent(GAMEPAD_EVENT_NAMES[0], report(14)));
+  assert.notEqual(src.freshest(polled), polled);
+  target.dispatchEvent(new Event("blur"));
+  assert.equal(src.freshest(polled), polled, "blur drops cached snapshot");
+
+  // visibilitychange with hidden=false keeps snapshot; hidden=true drops it
+  target.dispatchEvent(padEvent(GAMEPAD_EVENT_NAMES[0], report(16)));
+  doc.hidden = false;
+  doc.dispatchEvent(new Event("visibilitychange"));
+  assert.notEqual(src.freshest(polled), polled, "visible visibilitychange keeps snapshot");
+  doc.hidden = true;
+  doc.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(src.freshest(polled), polled, "hidden visibilitychange drops snapshot");
+
+  // Detach removes blur, visibilitychange, and gamepad listeners
+  assert.equal(listeners.get("win:blur")?.size, 1);
+  assert.equal(listeners.get("doc:visibilitychange")?.size, 1);
+  src.attach(null);
+  for (const [key, set] of listeners) {
+    assert.equal(set.size, 0, `${key} listener leaked after attach(null)`);
+  }
+});
+
+check("stalled timestamps expire after GAMEPAD_SNAPSHOT_TTL_MS while idle pads stay fresh within TTL", () => {
+  let now = 1000;
+  const src = new GamepadEventSource(() => now);
+  const target = new EventTarget();
+  src.attach(target);
+  const still = report(50);
+
+  target.dispatchEvent(padEvent(GAMEPAD_EVENT_NAMES[0], report(51)));
+  assert.deepEqual((src.freshest(still) as PadLike).axes, report(51).axes, "immediate read uses snapshot");
+  now += GAMEPAD_SNAPSHOT_TTL_MS;
+  assert.deepEqual((src.freshest(still) as PadLike).axes, report(51).axes, "still fresh at exact TTL boundary");
+
+  now += 1;
+  assert.equal(src.freshest(still), still, "expired past TTL falls back to polled state");
+  assert.equal(src.freshest(still), still, "expired snapshot stays dropped");
+
+  // A new event refreshes the slot
+  target.dispatchEvent(padEvent(GAMEPAD_EVENT_NAMES[0], report(52)));
+  assert.deepEqual((src.freshest(still) as PadLike).axes, report(52).axes, "fresh event restores snapshot");
+  src.attach(null);
 });
 
 console.log(`${passed} gamepad event checks passed`);

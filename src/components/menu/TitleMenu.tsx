@@ -332,7 +332,6 @@ const SupportNote: React.FC<{ items: PromptItem[]; onClose?: () => void; onThank
       icon={<Icon name="support" />}
       onClick={() => {
         countSupportPress("note", "page");
-        onThanked?.(own.maker);
       }}
       className="self-start"
     >

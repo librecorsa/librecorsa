@@ -16,6 +16,10 @@ import { F1Physics2026 } from '../../src/lib/f1-physics-2026';
 import { LapRecorder } from '../../src/lib/sim/lap-recorder';
 import { lapPhysicsVersion, type LapRecording } from '../../src/lib/sim/lap-types';
 import { CarStateView, PAGE_OWNED_TELEMETRY, captureCarState, type CarState } from '../../src/lib/sim/runtime/car-state';
+import { createSimHost, type SimTransport } from '../../src/lib/sim/runtime/sim-host';
+import { commandTransfer, eventTransfer, SIM_TICK_S, type SimEvent } from '../../src/lib/sim/runtime/sim-protocol';
+import { SimRuntime } from '../../src/lib/sim/runtime/sim-runtime';
+import { createSharedSimMemory } from '../../src/lib/sim/runtime/sim-shared';
 import { checkLap } from '../../cloudflare/api/lap-check';
 
 const failures: string[] = [];
@@ -76,6 +80,110 @@ if (tickedLap && drawnLap) {
   const fromTicked = checkLap(tickedLap);
   check('recorded from the telemetry pose, the board takes it', fromTicked.ok, fromTicked.ok ? `${tickedLap.lapTimeMs} ms` : fromTicked.error);
   check('both recordings keep the same lap time', tickedLap.lapTimeMs === drawnLap.lapTimeMs, `${tickedLap.lapTimeMs} / ${drawnLap.lapTimeMs}`);
+}
+
+// Regression (#510): zero-copy SAB with a free-running 250 Hz worker and a slow (~35 fps, 20–52 ms) main thread.
+// `syncShared()` pulls newer SAB snapshots ahead of `onmessage`, and queued `sabState` messages with older telemetry
+// arrive mid-backlog; `telemetryPose` and lap telemetry must stay atomically locked to the same worker tick.
+{
+  const sharedMemory = createSharedSimMemory(true)!;
+  const outbox: SimEvent[] = [];
+  const listeners = new Set<(e: SimEvent) => void>();
+  let wallMs = 1000;
+  const runtime = new SimRuntime(
+    (e) => {
+      const transfer = eventTransfer(e);
+      outbox.push(transfer ? structuredClone(e, { transfer }) : structuredClone(e));
+    },
+    null,
+    { wallNowMs: () => wallMs }
+  );
+  runtime.handle({ type: 'shared', words: sharedMemory.words, zeroCopy: true });
+  const deliverAll = () => {
+    for (const e of outbox.splice(0)) for (const l of listeners) l(e);
+  };
+  const deliverOne = () => {
+    const e = outbox.shift();
+    if (e) for (const l of listeners) l(e);
+  };
+  const transport: SimTransport = {
+    shared: sharedMemory.words,
+    sharedMemory,
+    zeroCopy: true,
+    post: (cmd) => {
+      const transfer = commandTransfer(cmd);
+      runtime.handle(transfer ? structuredClone(cmd, { transfer }) : structuredClone(cmd));
+    },
+    listen: (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    dispose: () => listeners.clear(),
+  };
+
+  const host = createSimHost(transport, () => wallMs);
+  host.lockstep = false;
+  const twin = new F1Physics2026(track);
+  const remoteCar = host.adopt(twin, 'lc26');
+  remoteCar.aiAutopilot = true;
+  remoteCar.resetToStartGrid(true);
+  deliverAll();
+  host.endFrame(true);
+
+  const sabRecorder = recorder('SAB Stalled');
+  let sabLap: LapRecording | null = null;
+  let sabLaps = 0;
+  let maxPoseSkewM = 0;
+
+  for (let frame = 0; frame < 45 * 600 && sabLaps < 2; frame++) {
+    // Variable 20–52 ms main-thread frame (~35 fps with frequent >50 ms hitches)
+    const frameMs = 20 + Math.floor(random() * 33);
+    const wakes = Math.max(1, Math.round(frameMs / (SIM_TICK_S * 1000)));
+    for (let w = 0; w < wakes; w++) {
+      wallMs += SIM_TICK_S * 1000;
+      runtime.advance(SIM_TICK_S);
+    }
+    // Simulate Chrome delivering only part of the worker's queued `sabState` messages before rAF,
+    // leaving older queued `sabState` events arriving after `syncShared()` has already read a newer SAB snapshot
+    if (frame % 3 === 0) {
+      host.syncShared();
+      deliverOne();
+    } else if (frame % 3 === 1) {
+      deliverOne();
+      host.syncShared();
+    } else {
+      deliverAll();
+      host.syncShared();
+    }
+
+    remoteCar.step(frameMs / 1000, {});
+    const pose = remoteCar.telemetryPose!;
+    // Compare against the worker's actual position at the exact tick currently loaded in SAB
+    const simCar = runtime.simulatedCar!;
+    if (Math.abs(remoteCar.telemetry.currentLapTimeMs - simCar.telemetry.currentLapTimeMs) < 0.01) {
+      maxPoseSkewM = Math.max(maxPoseSkewM, pose.position.distanceTo(simCar.worldPosition));
+    }
+    const done = sabRecorder.update({
+      telemetry: remoteCar.telemetry,
+      position: pose.position,
+      quaternion: pose.quaternion,
+      conditions,
+      input: 'keyboard',
+    });
+    host.endFrame(true);
+    if (done) {
+      sabLaps++;
+      if (sabLaps === 2) sabLap = done.recording;
+    }
+  }
+  host.dispose();
+
+  check('SAB free-running flying lap completed under 20–52 ms frame stalls', sabLap !== null);
+  check('SAB telemetryPose stays locked to worker pose at matching lap time', maxPoseSkewM < 1e-6, `${maxPoseSkewM.toExponential(2)} m`);
+  if (sabLap) {
+    const sabChecked = checkLap(sabLap);
+    check('SAB stalled-frame lap passes online board plausibility (no >420 km/h)', sabChecked.ok, sabChecked.ok ? `${sabLap.lapTimeMs} ms` : sabChecked.error);
+  }
 }
 
 if (failures.length) {

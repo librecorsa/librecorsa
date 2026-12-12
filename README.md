@@ -26,6 +26,8 @@
   <a href="#development">Development</a>
   &nbsp;·&nbsp;
   <a href="CREDITS.md">Credits</a>
+  &nbsp;·&nbsp;
+  <a href="https://librecorsa.org/support">Support</a>
 </p>
 
 <p>
@@ -258,6 +260,10 @@ To add a car or circuit, see [Porting a car](docs/PORTING-CARS.md) and [Porting 
 After the first visit, the service worker (`public/sw.js`) caches the active build and downloaded assets for offline play. Every push to `main` runs typechecking and verification suites, builds `./out`, and deploys to Cloudflare at [librecorsa.org](https://librecorsa.org/) (`.github/workflows/deploy-pages.yml`). The documentation site at [docs.librecorsa.org](https://docs.librecorsa.org/) builds from `docs/` via `docs-site/`. See [Tools and checks](docs/ARCHITECTURE.md#tools-and-checks) for all workflows.
 
 ---
+
+## Support
+
+LibreCorsa is free, ad-free, and built solo. Voluntary tips and monthly support at **[librecorsa.org/support](https://librecorsa.org/support)** ([Buy Me a Coffee](https://buymeacoffee.com/alpyalayg)) help keep multiplayer, leaderboards, and car/circuit hosting running for everyone.
 
 ## Code signing policy
 

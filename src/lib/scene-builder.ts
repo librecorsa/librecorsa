@@ -33,6 +33,7 @@ import { freezeStaticTransforms, singlePassTransparency } from "@/lib/render/sta
 import { attachDriftingObjects, type DriftingObjects } from "@/lib/render/drifting-objects";
 import { loadVenueLayout } from "@/lib/render/venue-model";
 import { tieredAnisotropy } from "@/lib/render/texture-anisotropy";
+import { disposeTree } from "@/lib/render/dispose-tree";
 import { venueModelFiles, type VenueModelFiles, type VenuePair } from "@/lib/venue-models";
 
 /** Nodes of fences, nets and wire whose materials have generic names (a model's "Track_Fences_Safety_Mesh") */
@@ -69,6 +70,8 @@ export interface BuiltCircuitScene {
    * `TrackColliderQuery.fromTrackRoot`. Never settles when the GLB cannot load (headless or fallback track).
    */
   trackRoot: Promise<THREE.Object3D>;
+  /** Detaches `sceneGroup` and disposes its GPU resources; late-arriving track GLBs are disposed without attaching */
+  dispose: () => void;
 }
 
 // RISE Motordrome: one glTF exported from the Blender build (public/tracks/rwanda_official/rwanda_official.glb), with
@@ -304,7 +307,9 @@ function loadTrackGlb(
   /** Mesh/node names excluded from casting shadows (track data `noShadowMeshes`) */
   noShadowMeshes: readonly string[] = [],
   /** Material names excluded from casting shadows (track data `noShadowMaterials`) */
-  noShadowMaterials: readonly string[] = []
+  noShadowMaterials: readonly string[] = [],
+  /** Returns true once the owning `BuiltCircuitScene` has been disposed */
+  isDisposed: () => boolean = () => false
 ): void {
   const cutMaterialNames = new Set(cutMaterials);
   const roadMaterialNames = new Set(roadMaterials);
@@ -318,7 +323,7 @@ function loadTrackGlb(
   // A newer circuit load (the simulator remounted on another track) supersedes this one: its late result must not
   // mark the new track's progress done or register its scenery instances
   const gen = ++trackLoadGen;
-  const current = () => gen === trackLoadGen;
+  const current = () => gen === trackLoadGen && !isDisposed();
   resetSceneryInstances();
   const sceneryLoad = Promise.all(sceneryUrls.map(loadSceneryInstances));
 
@@ -385,26 +390,38 @@ function loadTrackGlb(
   const loaded = ktx2 ? chosen.finally(releaseKtx2Loader) : chosen;
   loaded
     .then(async (root) => {
-      if (!current()) throw new SupersededLoad();
+      if (!current()) {
+        disposeTree(root);
+        throw new SupersededLoad();
+      }
       root.name = "CircuitTrack";
       const box = new THREE.Box3();
       const size = new THREE.Vector3();
       root.updateMatrixWorld(true);
       const colliders = trackColliders(root);
       await yieldCpuSlice();
-      if (!current()) throw new SupersededLoad();
+      if (!current()) {
+        disposeTree(root);
+        throw new SupersededLoad();
+      }
       if (colliders.conformSurfaces && colliders.ground) {
         if (!isTrackModelsBaked(root, "roadFitted")) {
           fitVisualRoad(root, colliders.ground, roadMaterials);
           await yieldCpuSlice();
-          if (!current()) throw new SupersededLoad();
+          if (!current()) {
+            disposeTree(root);
+            throw new SupersededLoad();
+          }
         }
         // The mod's gaps between the asphalt and the terrain beside it, fitted with their heights kept, open onto the
         // sky's ground: filled with the terrain's own surface (seam-fill.ts)
         if (!isTrackModelsBaked(root, "seamsFilled")) {
           fillRoadSeams(root, roadMaterials, { lap });
           await yieldCpuSlice();
-          if (!current()) throw new SupersededLoad();
+          if (!current()) {
+            disposeTree(root);
+            throw new SupersededLoad();
+          }
         }
       }
       const nodes: THREE.Object3D[] = [];
@@ -413,7 +430,10 @@ function loadTrackGlb(
       for (let idx = 0; idx < nodes.length; idx++) {
         if (idx > 0 && performance.now() - sliceStart >= TRACK_SETUP_SLICE_MS) {
           await yieldCpuSlice();
-          if (!current()) throw new SupersededLoad();
+          if (!current()) {
+            disposeTree(root);
+            throw new SupersededLoad();
+          }
           sliceStart = performance.now();
         }
         const obj = nodes[idx];
@@ -547,14 +567,20 @@ function loadTrackGlb(
         if (!isDecal && !Array.isArray(obj.material) && isCircuitWater(obj.material.name)) registerCircuitWater(obj);
       }
       return sceneryLoad.then((files) => {
-        if (!current()) throw new SupersededLoad();
+        if (!current()) {
+          disposeTree(root);
+          throw new SupersededLoad();
+        }
         // Before onLoaded, so the camera occlusion pass and the shader warm-up see them
         for (const scenery of files) if (scenery) attachSceneryInstances(root, scenery);
         return root;
       });
     })
     .then((root) => {
-      if (!current()) return;
+      if (!current()) {
+        disposeTree(root);
+        return;
+      }
       glbGroup.add(root);
       onLoaded(root);
       // The circuit never moves: its transforms are fixed from here (static-scene.ts)
@@ -1646,17 +1672,23 @@ export function buildCircuitScene(
   };
 
   // Asynchronously load the circuit's own model (browser only), optionally deferred until the car GLB settles
+  let circuitDisposed = false;
   let resolveTrackRoot: (root: THREE.Object3D) => void = () => {};
   const trackRoot = new Promise<THREE.Object3D>((resolve) => (resolveTrackRoot = resolve));
   let modelLoadStarted = false;
   const startModelLoad = () => {
-    if (modelLoadStarted) return;
+    if (modelLoadStarted || circuitDisposed) return;
     modelLoadStarted = true;
     loadTrackGlb(
       track.meshUrl,
       glbGroup,
       fallbackGroup,
       (root) => {
+        if (circuitDisposed) {
+          root.removeFromParent();
+          disposeTree(root);
+          return;
+        }
         attachStartLightsToGantry(root);
         collectGrooves(root);
         drifting = attachDriftingObjects(root);
@@ -1671,10 +1703,19 @@ export function buildCircuitScene(
       // The road edges a driver sees: across the track and 15 m beyond its sides (the run-off's own asphalt, the pit exit)
       samples.map((p) => ({ x: p.position.x, z: p.position.z, reach: p.width / 2 + 15 })),
       track.noShadowMeshes ?? [],
-      track.noShadowMaterials ?? []
+      track.noShadowMaterials ?? [],
+      () => circuitDisposed
     );
   };
   if (!options?.deferModel) startModelLoad();
+
+  const dispose = () => {
+    if (circuitDisposed) return;
+    circuitDisposed = true;
+    drifting = null;
+    sceneGroup.removeFromParent();
+    disposeTree(sceneGroup);
+  };
 
   // The procedural stand-in is placed once
   freezeStaticTransforms(fallbackGroup);
@@ -1692,6 +1733,7 @@ export function buildCircuitScene(
     setStartLights,
     startModelLoad,
     trackRoot,
+    dispose,
   };
 }
 

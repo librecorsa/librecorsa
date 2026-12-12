@@ -85,6 +85,12 @@ const FACTS: [string, React.ReactNode][] = [
       {SUBREDDIT_NAME}
     </a>,
   ],
+  [
+    "Support",
+    <Link key="support" href="/support" translate="no" className={TEXT_LINK}>
+      librecorsa.org/support
+    </Link>,
+  ],
 ];
 
 /** A ZIP's size in MB, read when the page is built */

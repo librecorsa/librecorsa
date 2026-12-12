@@ -122,6 +122,7 @@ export function startSimWorker(opts: { startTimeoutMs?: number } = {}): WorkerTr
       startTimer = null;
       const pending = [...listeners];
       listeners.clear();
+      for (const w of waiting.values()) w.fail("The simulation worker was closed");
       waiting.clear();
       let notified = false;
       const notifyDisconnected = () => {

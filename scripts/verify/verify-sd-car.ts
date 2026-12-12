@@ -528,7 +528,7 @@ else {
   );
 }
 
-if (!hasUv || !hasFfmpeg) console.log("SKIP  the sound bank: uv or ffmpeg is not installed");
+if (!hasUv) console.log("SKIP  the sound bank: uv is not installed");
 else {
   // A 150 Hz tone: played by Speed Dreams at rpm_scale × rpm / 5729.6 times its own speed
   const rate = 22050;
@@ -551,21 +551,25 @@ else {
   const wf = join(tmp, "tone.wav");
   writeFileSync(wf, wav);
   const out = join(tmp, "audio");
-  const r = spawnSync("uv", ["run", "--python", "3.14", "--no-project", "--with", "numpy==2.4.3", "--with", "scipy==1.18.1", "--with", "fsb5", "python", "-P", "scripts/audio/port_sd_sound.py", wf, out, "--rpm-scale", "0.5", "--limiter", "9000", "--idle", "1000"], { encoding: "utf8" });
-  check("port_sd_sound.py writes a bank", r.status === 0 && existsSync(join(out, "manifest.json")), r.status === 0 ? "" : (r.stderr || r.stdout).trim().split("\n").slice(-3).join(" | "));
+  const r = spawnSync("uv", ["run", "--python", "3.14", "--no-project", "--with", "numpy==2.4.3", "--with", "scipy==1.18.1", "--with", "fsb5==1.0", "--with", "soundfile==0.14.0", "python", "-P", "scripts/audio/port_sd_sound.py", wf, out, "--rpm-scale", "0.5", "--limiter", "9000", "--idle", "1000", "--ffmpeg", "none"], { encoding: "utf8" });
+  check("port_sd_sound.py writes a bank without ffmpeg (--ffmpeg none)", r.status === 0 && existsSync(join(out, "manifest.json")), r.status === 0 ? "" : (r.stderr || r.stdout).trim().split("\n").slice(-3).join(" | "));
   if (r.status === 0) {
     const m = JSON.parse(readFileSync(join(out, "manifest.json"), "utf8"));
     const on = m.engine.ext.filter((e: any) => e.layer === "on");
     check("on and off loops from idle to the limiter, the same for cockpit and outside", on.length >= 4 && on[on.length - 1].rpm === 9000 && m.engine.int.length === m.engine.ext.length && m.engine.ext.some((e: any) => e.layer === "off"));
     // The loop at 9000 rpm must hold the tone at 150 × 0.5 × 9000 / 5729.6 Hz
     const top = join(out, on[on.length - 1].file);
-    const dec = spawnSync("ffmpeg", ["-v", "error", "-i", top, "-f", "f32le", "-ac", "1", "-ar", "48000", "-"], { maxBuffer: 64 << 20 });
-    const pcm = new Float32Array(dec.stdout.buffer, dec.stdout.byteOffset, Math.floor(dec.stdout.length / 4));
-    let crossings = 0;
-    for (let i = 1; i < pcm.length; i++) if (pcm[i - 1] < 0 && pcm[i] >= 0) crossings++;
-    const hz = crossings / (pcm.length / 48000);
-    const want = (150 * 0.5 * 9000) / ((600 * 30) / Math.PI);
-    check("each loop at Speed Dreams' pitch for its rpm", Math.abs(hz - want) / want < 0.02, `${hz.toFixed(1)} Hz, Speed Dreams ${want.toFixed(1)} Hz`);
+    if (hasFfmpeg) {
+      const dec = spawnSync("ffmpeg", ["-v", "error", "-i", top, "-f", "f32le", "-ac", "1", "-ar", "48000", "-"], { maxBuffer: 64 << 20 });
+      const pcm = new Float32Array(dec.stdout.buffer, dec.stdout.byteOffset, Math.floor(dec.stdout.length / 4));
+      let crossings = 0;
+      for (let i = 1; i < pcm.length; i++) if (pcm[i - 1] < 0 && pcm[i] >= 0) crossings++;
+      const hz = crossings / (pcm.length / 48000);
+      const want = (150 * 0.5 * 9000) / ((600 * 30) / Math.PI);
+      check("each loop at Speed Dreams' pitch for its rpm", Math.abs(hz - want) / want < 0.02, `${hz.toFixed(1)} Hz, Speed Dreams ${want.toFixed(1)} Hz`);
+    } else {
+      check("each loop is a valid Ogg file", readFileSync(top).subarray(0, 4).toString("ascii") === "OggS");
+    }
     const offTop = m.engine.ext.find((e: any) => e.layer === "off" && e.rpm === 9000);
     check("off throttle at Speed Dreams' quieter curve", offTop.rms < on[on.length - 1].rms && near(offTop.rms / on[on.length - 1].rms, Math.exp(1.3 * (0.25 - 1)) / 1, 0.02));
   }
@@ -577,11 +581,11 @@ else {
   header.writeUInt32LE(0, 40);
   writeFileSync(empty, header);
   const soundRun = (args: string[]) =>
-    spawnSync("uv", ["run", "--python", "3.14", "--no-project", "--with", "numpy==2.4.3", "--with", "scipy==1.18.1", "--with", "fsb5", "python", "-P", "scripts/audio/port_sd_sound.py", ...args], { encoding: "utf8" });
+    spawnSync("uv", ["run", "--python", "3.14", "--no-project", "--with", "numpy==2.4.3", "--with", "scipy==1.18.1", "--with", "fsb5==1.0", "--with", "soundfile==0.14.0", "python", "-P", "scripts/audio/port_sd_sound.py", ...args], { encoding: "utf8" });
   for (const [what, args] of [
-    ["an rpm scale of 0", [wf, join(tmp, "a0"), "--rpm-scale", "0", "--limiter", "9000", "--idle", "1000"]],
-    ["a limiter of 0", [wf, join(tmp, "a1"), "--rpm-scale", "0.5", "--limiter", "0", "--idle", "1000"]],
-    ["a sample with no frames", [empty, join(tmp, "a2"), "--rpm-scale", "0.5", "--limiter", "9000", "--idle", "1000"]],
+    ["an rpm scale of 0", [wf, join(tmp, "a0"), "--rpm-scale", "0", "--limiter", "9000", "--idle", "1000", "--ffmpeg", "none"]],
+    ["a limiter of 0", [wf, join(tmp, "a1"), "--rpm-scale", "0.5", "--limiter", "0", "--idle", "1000", "--ffmpeg", "none"]],
+    ["a sample with no frames", [empty, join(tmp, "a2"), "--rpm-scale", "0.5", "--limiter", "9000", "--idle", "1000", "--ffmpeg", "none"]],
     ["an ffmpeg that isn't there", [wf, join(tmp, "a3"), "--rpm-scale", "0.5", "--limiter", "9000", "--idle", "1000", "--ffmpeg", join(tmp, "no-ffmpeg")]],
   ] as const) {
     const r = soundRun([...args]);
