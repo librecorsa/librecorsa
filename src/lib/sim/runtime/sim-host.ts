@@ -360,6 +360,7 @@ export function loopbackTransport(
   opts: { shared?: boolean; zeroCopy?: boolean; ffb?: WorkerFfbOptions } = {}
 ): { transport: SimTransport; runtime: SimRuntime; advance(dtS: number): void; wallNowMs(): number } {
   const listeners = new Set<(event: SimEvent) => void>();
+  let disposeListeners = new Set<(event: SimEvent) => void>();
   let wallMs = 0;
   const runtime = new SimRuntime(
     (event) => {
@@ -367,6 +368,15 @@ export function loopbackTransport(
       const transfer = eventTransfer(event);
       const sent = transfer ? structuredClone(event, { transfer }) : structuredClone(event);
       for (const listener of listeners) listener(sent);
+      if (
+        disposeListeners.size > 0 &&
+        sent.type === "ffb" &&
+        (("hidDisconnected" in sent && sent.hidDisconnected) || "hidFallback" in sent)
+      ) {
+        const pending = [...disposeListeners];
+        disposeListeners.clear();
+        for (const listener of pending) listener(sent);
+      }
     },
     openFfbSocket,
     { wallNowMs: () => wallMs, ffb: opts.ffb }
@@ -392,9 +402,15 @@ export function loopbackTransport(
       },
       listen: (listener) => {
         listeners.add(listener);
-        return () => listeners.delete(listener);
+        return () => {
+          listeners.delete(listener);
+          disposeListeners.delete(listener);
+        };
       },
-      dispose: () => listeners.clear(),
+      dispose: () => {
+        disposeListeners = new Set(listeners);
+        listeners.clear();
+      },
       shared,
       sharedMemory,
       zeroCopy,

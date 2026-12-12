@@ -17,6 +17,7 @@ import {
   HOTPLUG_DELAY_MS,
   IDLE_ZERO_MS,
   isFatalHidStatus,
+  OPEN_IO_TIMEOUT_MS,
   PAIR_MESSAGE,
   ordinalUsage,
   parsePidLayout,
@@ -54,7 +55,9 @@ import { bridgeDrivesWheel, hidPlatform, isHidOpenRefusal, UDEV_RULE_FILE, udevC
 import { DEFAULT_WHEEL_SETTINGS } from "../../src/lib/input/device-input";
 import { linkHidSink, WheelFfbClient } from "../../src/lib/input/wheel-ffb";
 import { WorkerFfb } from "../../src/lib/sim/runtime/worker-ffb";
-import type { SimEvent } from "../../src/lib/sim/runtime/sim-protocol";
+import { createSimHost, loopbackTransport } from "../../src/lib/sim/runtime/sim-host";
+import { startSimWorker } from "../../src/lib/sim/runtime/worker-sim-host";
+import type { SimCommand, SimEvent } from "../../src/lib/sim/runtime/sim-protocol";
 import type { CarTelemetry } from "../../src/types/f1";
 
 let passed = 0;
@@ -3332,9 +3335,59 @@ async function main() {
     clock3.advance(WRITE_TIMEOUT_MS);
     await settle();
     await writer3.close();
+
+    // 4. Urgent zero (pause/blur/stop) queued during a stuck write is sent at WRITE_TIMEOUT_MS (1 s), not blocked for 3 s
+    const clock4 = new FakeClock();
+    const sent4: number[] = [];
+    const fail4: boolean[] = [];
+    const writer4 = new ForceWriter(
+      forceField,
+      (raw) => {
+        sent4.push(raw);
+        return sent4.length === 1 ? new Promise<void>(() => {}) : Promise.resolve();
+      },
+      clock4.deps,
+      (_msg, fatal) => fail4.push(fatal)
+    );
+    writer4.setForce(0.8);
+    await flush();
+    assert.deepEqual(sent4, [8000]);
+    // User pauses at 200 ms into the stuck write -> urgent zero queued
+    clock4.advance(200);
+    writer4.setForce(0, true);
+    await flush();
+    assert.deepEqual(sent4, [8000], "still waits until WRITE_TIMEOUT_MS before breaking overlap");
+    // At WRITE_TIMEOUT_MS (800 ms later), urgent zero immediately unblocks and reaches the wheel
+    clock4.advance(WRITE_TIMEOUT_MS - 200);
+    await settle();
+    assert.deepEqual(sent4, [8000, 0], "urgent zero reaches the wheel at 1 s instead of waiting 3 s");
+    assert.deepEqual(fail4, [false], "single timeout is still non-fatal and writer recovers on zero");
+    await writer4.close();
+
+    // 5. Urgent zero called AFTER WRITE_TIMEOUT_MS already elapsed unblocks immediately instead of waiting 2 more seconds
+    const clock5 = new FakeClock();
+    const sent5: number[] = [];
+    const writer5 = new ForceWriter(
+      forceField,
+      (raw) => {
+        sent5.push(raw);
+        return sent5.length === 1 ? new Promise<void>(() => {}) : Promise.resolve();
+      },
+      clock5.deps
+    );
+    writer5.setForce(0.6);
+    await flush();
+    clock5.advance(WRITE_TIMEOUT_MS);
+    await settle();
+    assert.deepEqual(sent5, [6000], "non-urgent stall does not overlap");
+    clock5.advance(200);
+    writer5.setForce(0, true);
+    await settle();
+    assert.deepEqual(sent5, [6000, 0], "urgent zero immediately unblocks an already-timed-out write");
+    await writer5.close();
   });
 
-  await check("setupPidDevice, setupLogitechClassicDevice, and setupThrustmasterDevice fail cleanly on stalled open() or sendReport()", async () => {
+  await check("setupPidDevice, setupLogitechClassicDevice, and setupThrustmasterDevice allow slow 3 s open() and fail cleanly on stalled open() or sendReport()", async () => {
     const g29Model = logitechClassicModel(0x046d, 0xc24f)!;
     const t300Model = thrustmasterModel(0x044f, 0xb66e)!;
     const makeLgDev = () => {
@@ -3347,7 +3400,27 @@ async function main() {
       return dev;
     };
 
-    // 1. Stalled open() for all three drivers
+    // 0. A wheel taking 3 s (> SETUP_IO_TIMEOUT_MS, < OPEN_IO_TIMEOUT_MS) to open() succeeds on the first try
+    {
+      const clock = new FakeClock();
+      const cols = pidCollections();
+      const dev = new FakeHidDevice(cols, asLayout(cols).blockLoad);
+      const origOpen = dev.open.bind(dev);
+      dev.open = () =>
+        new Promise<void>((resolve) => {
+          clock.deps.setTimer(() => void origOpen().then(resolve), 3000);
+        });
+      const pending = setupPidDevice(dev, { deps: clock.deps });
+      await flush();
+      clock.advance(SETUP_IO_TIMEOUT_MS);
+      await settle();
+      clock.advance(1000);
+      const res = await pending;
+      assert.equal(res.ok, true, "3 s slow open() succeeds within OPEN_IO_TIMEOUT_MS");
+      if (res.ok) await res.session.writer.close();
+    }
+
+    // 1. Stalled open() for all three drivers fails at OPEN_IO_TIMEOUT_MS
     for (const [label, run] of [
       [
         "PID open()",
@@ -3377,7 +3450,7 @@ async function main() {
       const clock = new FakeClock();
       const pending = run(clock);
       await flush();
-      clock.advance(SETUP_IO_TIMEOUT_MS);
+      clock.advance(OPEN_IO_TIMEOUT_MS);
       const res = await pending;
       assert.equal(res.ok, false, `${label} fails`);
       assert.equal(res.unsupported, false, `${label} is not unsupported`);
@@ -3709,6 +3782,98 @@ async function main() {
     await pageHid.dispose();
     workerFfb.dispose();
     workerFfb2.dispose();
+    client.dispose();
+  });
+
+  await check("session teardown (attachWorker(null) followed immediately by simHost.dispose()) delivers hidDisconnected without waiting 1.5 s", async () => {
+    const clock = new FakeClock();
+    const cols = pidCollections();
+    const pageDev = new FakeHidDevice(cols, asLayout(cols).blockLoad);
+    const workerDev = new FakeHidDevice(cols, asLayout(cols).blockLoad);
+    const pageHid = new WebHidFfb(fakeHid([pageDev], [pageDev]).api, clock.deps);
+    const client = new WheelFfbClient();
+    const unlink = linkHidSink(client, pageHid);
+    await pageHid.connect();
+
+    // 1. Loopback SimHost: attachWorker(null) immediately followed by simHost.dispose()
+    const loop = loopbackTransport(null, { ffb: { hid: fakeHid([workerDev], [workerDev]).api, hidDeps: clock.deps, now: clock.deps.now } });
+    const simHost = createSimHost(loop.transport, loop.wallNowMs);
+    client.attachWorker({
+      post: (cmd) => loop.transport.post(cmd),
+      listen: (l) => loop.transport.listen(l),
+    });
+    await settle();
+    assert.equal(workerDev.opened, true);
+    assert.equal(pageDev.opened, false);
+
+    let finishClose!: () => void;
+    const origClose = workerDev.close.bind(workerDev);
+    workerDev.close = () =>
+      new Promise<void>((resolve) => {
+        finishClose = () => void origClose().then(resolve);
+      });
+    const t0 = Date.now();
+    client.attachWorker(null);
+    simHost.dispose();
+    await settle();
+    assert.equal(pageDev.opened, false, "page waits for worker close() even after simHost.dispose()");
+    finishClose();
+    await settle();
+    assert.equal(pageDev.opened, true, "page reopens immediately once worker close() completes");
+    assert.ok(Date.now() - t0 < 500, `handoff completed without 1.5 s timeout (${Date.now() - t0} ms)`);
+
+    // 2. WorkerTransport (worker-sim-host.ts): attachWorker(null) immediately followed by simHost.dispose()
+    workerDev.close = origClose;
+    const g = globalThis as { Worker?: unknown };
+    const realWorker = g.Worker;
+    let terminated = false;
+    class MockSimWorker {
+      onmessage: ((e: MessageEvent<SimEvent>) => void) | null = null;
+      onerror: ((e: { message: string }) => void) | null = null;
+      postMessage(cmd: SimCommand): void {
+        if (cmd.type === "ping") {
+          queueMicrotask(() => this.onmessage?.({ data: { type: "pong", id: cmd.id } } as MessageEvent<SimEvent>));
+        } else if (cmd.type === "ffb" && cmd.op === "hidConnect") {
+          queueMicrotask(() =>
+            this.onmessage?.({ data: { type: "ffb", hidReady: true, device: "Fake DD Base" } } as MessageEvent<SimEvent>)
+          );
+        } else if (cmd.type === "ffb" && cmd.op === "hidDisconnect") {
+          setTimeout(() => {
+            this.onmessage?.({
+              data: { type: "ffb", hidReady: false, device: null, hidDisconnected: true },
+            } as MessageEvent<SimEvent>);
+          }, 5);
+        }
+      }
+      terminate(): void {
+        terminated = true;
+      }
+    }
+    g.Worker = MockSimWorker;
+    try {
+      const transport = startSimWorker({ startTimeoutMs: 500 });
+      const workerHost = createSimHost(transport);
+      client.attachWorker({
+        post: (cmd) => transport.post(cmd),
+        listen: (l) => transport.listen(l),
+      });
+      await settle();
+      assert.equal(pageDev.opened, false, "page handed off to MockSimWorker");
+
+      const t1 = Date.now();
+      client.attachWorker(null);
+      workerHost.dispose();
+      // Wait briefly for the 5 ms mock hidDisconnect + page reconnect microtasks
+      await new Promise((r) => setTimeout(r, 40));
+      assert.equal(terminated, true, "worker terminated after hidDisconnected and pong");
+      assert.equal(pageDev.opened, true, "page reopened immediately on worker-sim-host dispose()");
+      assert.ok(Date.now() - t1 < 500, `worker-sim-host handoff avoided 1.5 s delay (${Date.now() - t1} ms)`);
+    } finally {
+      g.Worker = realWorker;
+    }
+
+    unlink();
+    await pageHid.dispose();
     client.dispose();
   });
 

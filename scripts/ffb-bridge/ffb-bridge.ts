@@ -34,7 +34,7 @@
  * Telemetry: the sim's dashboard packets ({ t: "tel", port, d }) are relayed as UDP to 127.0.0.1:port; FFB_TELEMETRY_HOST
  * set to a LAN address (10.x, 172.16-31.x, 192.168.x) sends them to a tablet or PC on the same network instead.
  */
-import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
 import { createHash } from "node:crypto";
@@ -43,20 +43,12 @@ import { dirname, join, resolve } from "node:path";
 import type { Duplex } from "node:stream";
 import {
   BRIDGE_PORT,
-  bridgeStatus,
+  createBridgeController,
   describeAllowed,
-  HELPER_RETRY_MS,
-  helperLineOf,
   isOptionalPropertyNote,
-  isReleaseMessage,
-  mayStartHelper,
   normaliseOrigin,
   originAllowed,
   parseAllowedOrigins,
-  shouldRelease,
-  TELEMETRY_ONLY_MESSAGE,
-  TEST_HOLD_MS,
-  type BridgeStatus,
   type HelperStatus,
 } from "./bridge-core";
 
@@ -198,123 +190,7 @@ function helperArgs(): string[] {
 // Built now, so a build error shows at start rather than at the first force
 if (!telemetryOnly) ensureHelper();
 
-/** Before the page sends force (or after the wheel was let go): the browser shows "waiting for the wheel" */
-const WAITING: HelperStatus = { ok: false, device: null, axes: 0, error: null };
-let status: BridgeStatus = bridgeStatus(telemetryOnly ? { ok: false, device: null, axes: 0, error: TELEMETRY_ONLY_MESSAGE } : WAITING);
 let client: Duplex | null = null;
-let shuttingDown = false;
-/**
- * When the helper last failed to drive the wheel (none found, another program holds it, it refused the effect, it
- * crashed): the next force tries again once HELPER_RETRY_MS has passed, so closing the other program is enough
- */
-let helperFailedAtMs = -Infinity;
-let helper: ChildProcessWithoutNullStreams | null = null;
-/** The helper being stopped because the page stopped sending force: its exit lets go of the wheel, it is not a failure */
-let releasing: ChildProcessWithoutNullStreams | null = null;
-let lastForceMs = 0;
-/** A direction test holds the wheel until then, though the page sends no force on the setup screen */
-let testHoldUntilMs = 0;
-/** A direction test pressed while the helper was letting go of the wheel: played once it has, by a new helper */
-let testAfterRelease: string | null = null;
-
-function setStatus(next: HelperStatus) {
-  status = bridgeStatus(next);
-  client?.write(wsFrame(JSON.stringify({ type: "status", host: "node", ...status })));
-}
-
-/** The helper exited: let go of the wheel after an idle stop, or wait to try again after a failure */
-function helperExited(h: ChildProcessWithoutNullStreams, why: string) {
-  if (helper !== h) return;
-  helper = null;
-  if (shuttingDown) process.exit(0);
-  if (releasing === h) {
-    releasing = null;
-    setStatus(WAITING);
-    console.log("Let go of the wheel: no force from the page. It opens again with the next one.");
-    if (testAfterRelease !== null) {
-      const line = testAfterRelease;
-      testAfterRelease = null;
-      startHelper(true);
-      toHelper(line);
-    }
-    return;
-  }
-  helperFailedAtMs = Date.now();
-  // The helper's own reason when it gave one (busy, no wheel, refused): the game words it from its code
-  if (status.ok || !status.error || status.code === "opening") {
-    setStatus({ ok: false, device: null, axes: 0, error: "The bridge's wheel helper stopped" });
-  }
-  console.log(
-    `Force-feedback helper ${why}: no force feedback for now. Telemetry still goes out; the wheel is tried again ` +
-      `${HELPER_RETRY_MS / 1000} s from now if the game still sends force. Ctrl+C to stop.`
-  );
-}
-
-/** Opens the wheel: the helper starts on the first force (or direction test) the page sends, never before */
-function startHelper(test: boolean) {
-  if (helper || telemetryOnly || shuttingDown || !mayStartHelper(Date.now(), helperFailedAtMs, test)) return;
-  const h = spawn(HELPER_EXE, helperArgs(), { windowsHide: true });
-  helper = h;
-  setStatus({ ok: false, device: null, axes: 0, error: "Opening the wheel" });
-  // A force write that lands after the helper died but before its "exit" raises EPIPE here; "exit" handles the rest
-  h.stdin.on("error", () => {});
-  let helperOut = "";
-  h.stdout.setEncoding("utf8");
-  h.stdout.on("data", (chunk: string) => {
-    helperOut += chunk;
-    let nl: number;
-    while ((nl = helperOut.indexOf("\n")) >= 0) {
-      const line = helperOut.slice(0, nl).trim();
-      helperOut = helperOut.slice(nl + 1);
-      if (line.startsWith("STATUS ")) {
-        let next: HelperStatus;
-        try {
-          next = JSON.parse(line.slice(7)) as HelperStatus;
-        } catch {
-          continue;
-        }
-        setStatus(next);
-        console.log(status.ok ? `Wheel: ${status.device}` : `Wheel: ${status.error}`);
-      } else if (line.startsWith("LOG ")) {
-        const msg = line.slice(4);
-        // An optional property the wheel refused (its centring spring, its gain): the wheel still takes force. A note
-        // here only; the game shows the wheel as driven (some Simagic drivers answer the autocentre property with
-        // ERROR_BUSY although nothing else holds the wheel)
-        console.log(isOptionalPropertyNote(msg) ? `Note: ${msg}` : msg);
-      } else if (line) {
-        console.log(line);
-      }
-    }
-  });
-  h.stderr.pipe(process.stderr);
-  h.on("exit", (code) => helperExited(h, `exited (${code ?? "signal"})`));
-  h.on("error", (e) => helperExited(h, `failed to start (${e.message})`));
-}
-
-const toHelper = (line: string) => {
-  if (helper && helper.stdin.writable) helper.stdin.write(`${line}\n`);
-};
-
-/** Immediately tells the active helper to quit ("Q") so it lets go of DirectInput / the wheel */
-function releaseHelper() {
-  if (!helper || releasing === helper) return;
-  const h = helper;
-  releasing = h;
-  testHoldUntilMs = 0;
-  lastForceMs = 0;
-  toHelper("Q");
-  setTimeout(() => {
-    if (helper === h) h.kill();
-  }, 1000).unref();
-}
-
-// Lets go of the wheel once the page has sent no force for HELPER_IDLE_MS
-if (!telemetryOnly) {
-  setInterval(() => {
-    if (!helper || releasing === helper || !shouldRelease(Date.now(), lastForceMs, testHoldUntilMs)) return;
-    releaseHelper();
-  }, 500).unref();
-}
 
 // ---- Telemetry out: one browser packet → one UDP datagram
 
@@ -358,34 +234,69 @@ function sendTelemetry(port: unknown, d: unknown) {
   telemetrySocket().send(body, port, TELEMETRY_HOST);
 }
 
-/** One browser message → one helper line, or one telemetry datagram */
-function onMessage(text: string) {
-  let msg: { t?: string; port?: number; d?: unknown };
-  try {
-    msg = JSON.parse(text);
-  } catch {
-    return;
-  }
-  if (isReleaseMessage(msg)) {
-    releaseHelper();
-    return;
-  }
-  if (msg.t === "f") {
-    lastForceMs = Date.now();
-    startHelper(false);
-  } else if (msg.t === "test") {
-    testHoldUntilMs = Date.now() + TEST_HOLD_MS;
-    startHelper(true);
-  }
-  const line = helperLineOf(msg);
-  if (line !== null && msg.t === "test" && helper !== null && releasing === helper) testAfterRelease = line;
-  else if (line !== null) toHelper(line);
-  else if (msg.t === "tel") sendTelemetry(msg.port, msg.d);
+const controller = createBridgeController({
+  telemetryOnly,
+  onStatus: (next) => {
+    client?.write(wsFrame(JSON.stringify({ type: "status", host: "node", ...next })));
+  },
+  onTelemetry: sendTelemetry,
+  onLog: (msg) => console.log(msg),
+  onShutdownExit: () => process.exit(0),
+  spawnHelper: ({ onStatus, onExit }) => {
+    const h = spawn(HELPER_EXE, helperArgs(), { windowsHide: true });
+    // A force write that lands after the helper died but before its "exit" raises EPIPE here; "exit" handles the rest
+    h.stdin.on("error", () => {});
+    let helperOut = "";
+    h.stdout.setEncoding("utf8");
+    h.stdout.on("data", (chunk: string) => {
+      helperOut += chunk;
+      let nl: number;
+      while ((nl = helperOut.indexOf("\n")) >= 0) {
+        const line = helperOut.slice(0, nl).trim();
+        helperOut = helperOut.slice(nl + 1);
+        if (line.startsWith("STATUS ")) {
+          let next: HelperStatus;
+          try {
+            next = JSON.parse(line.slice(7)) as HelperStatus;
+          } catch {
+            continue;
+          }
+          onStatus(next);
+          const s = controller.getStatus();
+          console.log(s.ok ? `Wheel: ${s.device}` : `Wheel: ${s.error}`);
+        } else if (line.startsWith("LOG ")) {
+          const msg = line.slice(4);
+          // An optional property the wheel refused (its centring spring, its gain): the wheel still takes force. A note
+          // here only; the game shows the wheel as driven (some Simagic drivers answer the autocentre property with
+          // ERROR_BUSY although nothing else holds the wheel)
+          console.log(isOptionalPropertyNote(msg) ? `Note: ${msg}` : msg);
+        } else if (line) {
+          console.log(line);
+        }
+      }
+    });
+    h.stderr.pipe(process.stderr);
+    h.on("exit", (code) => onExit(`exited (${code ?? "signal"})`));
+    h.on("error", (e) => onExit(`failed to start (${e.message})`));
+    return {
+      writeLine: (line) => {
+        if (h.stdin.writable) h.stdin.write(`${line}\n`);
+      },
+      kill: () => {
+        h.kill();
+      },
+    };
+  },
+});
+
+// Lets go of the wheel once the page has sent no force for HELPER_IDLE_MS
+if (!telemetryOnly) {
+  setInterval(() => controller.onIdleTick(), 500).unref();
 }
 
 const server = createServer((_req, res) => {
   res.writeHead(200, { "Content-Type": "application/json" });
-  res.end(JSON.stringify({ bridge: "librecorsa-ffb", port: PORT, ...status }));
+  res.end(JSON.stringify({ bridge: "librecorsa-ffb", port: PORT, ...controller.getStatus() }));
 });
 
 server.on("upgrade", (req: IncomingMessage, socket: Duplex) => {
@@ -409,12 +320,12 @@ server.on("upgrade", (req: IncomingMessage, socket: Duplex) => {
   }
   client = socket;
   console.log(`Sim connected (${req.headers.origin}).`);
-  socket.write(wsFrame(JSON.stringify({ type: "status", host: "node", ...status })));
+  socket.write(wsFrame(JSON.stringify({ type: "status", host: "node", ...controller.getStatus() })));
 
   let pending: Buffer = Buffer.alloc(0);
   socket.on("data", (chunk: Buffer) => {
     pending = readFrames(Buffer.concat([pending, chunk]), (opcode, payload) => {
-      if (opcode === 0x1) onMessage(payload.toString("utf8"));
+      if (opcode === 0x1) controller.onMessage(payload.toString("utf8"));
       else if (opcode === 0x9) socket.write(Buffer.concat([Buffer.from([0x8a, payload.length]), payload]));
       else if (opcode === 0x8) socket.end(Buffer.from([0x88, 0]));
     });
@@ -422,7 +333,7 @@ server.on("upgrade", (req: IncomingMessage, socket: Duplex) => {
   const onGone = () => {
     if (client !== socket) return;
     client = null;
-    toHelper("Z");
+    controller.onClientGone();
     console.log("Sim disconnected.");
   };
   socket.on("close", onGone);
@@ -447,11 +358,6 @@ server.listen(PORT, "127.0.0.1", () => {
   console.log(`Pages it takes: ${describeAllowed(ALLOW.origins)}.`);
 });
 
-const shutdown = () => {
-  shuttingDown = true;
-  if (!helper) process.exit(0);
-  toHelper("Q");
-  setTimeout(() => process.exit(0), 600).unref();
-};
+const shutdown = () => controller.shutdown();
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);

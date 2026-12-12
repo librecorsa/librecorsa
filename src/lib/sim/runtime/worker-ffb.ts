@@ -170,6 +170,7 @@ export class WorkerFfb {
   private readonly now: () => number;
   private hidTimer: PacedTimer;
   private hidDriver: WebHidFfb | null = null;
+  private hidDisposing: Promise<void> | null = null;
   private hidReady = false;
   private hidReconfiguring = false;
   private hidStopped = false;
@@ -485,9 +486,13 @@ export class WorkerFfb {
     this.hidDriver = null;
     if (old) {
       old.onStatus = undefined;
-      return old.dispose().catch(() => {});
+      const p = old.dispose().catch(() => {});
+      this.hidDisposing = p.finally(() => {
+        if (this.hidDisposing === p) this.hidDisposing = null;
+      });
+      return this.hidDisposing;
     }
-    return Promise.resolve();
+    return this.hidDisposing ?? Promise.resolve();
   }
 
   /** Edge-triggered `stop()` on the worker WebHID driver so inactive steps do not spam USB reports every frame */

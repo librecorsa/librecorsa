@@ -30,6 +30,7 @@
 import {
   defaultFfbDeps,
   ForceWriter,
+  OPEN_IO_TIMEOUT_MS,
   withHidTimeout,
   type FfbDeps,
   type HidCollectionLike,
@@ -468,7 +469,7 @@ export async function setupLogitechHidppDevice(
   let initialRangeDeg: number | null = null;
   let rangeChanged = false;
   try {
-    if (!device.opened) await withHidTimeout(device.open(), deps, "HID device.open()");
+    if (!device.opened) await withHidTimeout(device.open(), deps, "HID device.open()", OPEN_IO_TIMEOUT_MS);
     link.open();
 
     let lookup: Uint8Array;

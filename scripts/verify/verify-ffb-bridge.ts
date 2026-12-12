@@ -22,6 +22,7 @@ import { resolve } from "node:path";
 import {
   bridgeStatus,
   codeOfStatus,
+  createBridgeController,
   HELPER_IDLE_MS,
   HELPER_RETRY_MS,
   helperLineOf,
@@ -35,6 +36,8 @@ import {
   TEST_HOLD_MS,
   WHEEL_BUSY_HR,
   WHEEL_BUSY_MESSAGE,
+  type BridgeStatus,
+  type HelperStatus,
 } from "../ffb-bridge/bridge-core";
 import { canTestDirection, type FfbStatus, WheelFfbClient } from "../../src/lib/input/wheel-ffb";
 import { DEFAULT_WHEEL_SETTINGS } from "../../src/lib/input/device-input";
@@ -190,6 +193,73 @@ await check("the page's messages become the helper's lines: force, kerb, ABS, th
   assert.equal(isReleaseMessage({ t: "release" }), true);
   assert.equal(isReleaseMessage({ t: "f", f: 0 }), false);
   assert.equal(isReleaseMessage(null), false);
+});
+
+await check("bridge controller: { t: 'release' } immediately sends Q, transitions to waiting, queues testAfterRelease, and kills hung helpers after 1 s", () => {
+  let clockMs = 10_000;
+  const timers: { at: number; fn: () => void }[] = [];
+  const statuses: BridgeStatus[] = [];
+  type FakeHelper = {
+    lines: string[];
+    killed: boolean;
+    onStatus: (next: HelperStatus) => void;
+    onExit: (why: string) => void;
+  };
+  const spawned: FakeHelper[] = [];
+  const ctrl = createBridgeController({
+    telemetryOnly: false,
+    now: () => clockMs,
+    setTimer: (fn, ms) => {
+      timers.push({ at: clockMs + ms, fn });
+      return timers.length;
+    },
+    onStatus: (s) => statuses.push(s),
+    spawnHelper: ({ onStatus, onExit }) => {
+      const h: FakeHelper = { lines: [], killed: false, onStatus, onExit };
+      spawned.push(h);
+      return {
+        writeLine: (line) => h.lines.push(line),
+        kill: () => {
+          h.killed = true;
+        },
+      };
+    },
+  });
+
+  // 1. Force message spawns helper and drives wheel
+  assert.equal(ctrl.getStatus().code, "waiting");
+  ctrl.onMessage(JSON.stringify({ t: "f", f: 0.4, k: 0, a: 0 }));
+  assert.equal(spawned.length, 1);
+  assert.equal(ctrl.getStatus().code, "opening");
+  assert.deepEqual(spawned[0]!.lines, ["F 0.4000 0.000 0.000"]);
+  spawned[0]!.onStatus({ ok: true, device: "Fake Wheel", axes: 1, error: null });
+  assert.equal(ctrl.getStatus().code, "driving");
+
+  // 2. Explicit { t: "release" } sends "Q" immediately (0 ms elapsed, well before HELPER_IDLE_MS)
+  ctrl.onMessage(JSON.stringify({ t: "release" }));
+  assert.deepEqual(spawned[0]!.lines, ["F 0.4000 0.000 0.000", "Q"]);
+  // Duplicate release while already releasing is a no-op
+  ctrl.onMessage(JSON.stringify({ t: "release" }));
+  assert.equal(spawned[0]!.lines.length, 2);
+
+  // 3. A direction test arriving mid-release replays on a fresh helper as soon as the old helper exits
+  ctrl.onMessage(JSON.stringify({ t: "test", inv: true }));
+  assert.equal(spawned.length, 1, "waits for releasing helper to exit before spawning test helper");
+  spawned[0]!.onExit("exited (0)");
+  assert.ok(statuses.some((s) => s.code === "waiting"), "status transitioned to waiting on release exit");
+  assert.equal(spawned.length, 2, "queued test spawned a fresh helper immediately after release");
+  assert.deepEqual(spawned[1]!.lines, ["T -1"]);
+
+  // 4. Hung helper that ignores "Q" is killed after the 1000 ms fallback timer
+  timers.length = 0;
+  ctrl.onMessage(JSON.stringify({ t: "release" }));
+  assert.deepEqual(spawned[1]!.lines, ["T -1", "Q"]);
+  assert.equal(spawned[1]!.killed, false);
+  clockMs += 1000;
+  for (const t of timers.splice(0)) if (t.at <= clockMs) t.fn();
+  assert.equal(spawned[1]!.killed, true, "hung helper killed after 1 s fallback");
+  spawned[1]!.onExit("exited (signal)");
+  assert.equal(ctrl.getStatus().code, "waiting");
 });
 
 await check("a direction test opens the wheel at once and holds it through the pulls; force waits out a failure", () => {

@@ -27,6 +27,7 @@ import {
   defaultFfbDeps,
   ForceWriter,
   HidTimeoutError,
+  OPEN_IO_TIMEOUT_MS,
   withHidTimeout,
   type FfbDeps,
   type HidCollectionLike,
@@ -284,7 +285,7 @@ export async function setupThrustmasterDevice(
     written++;
   };
   try {
-    if (!device.opened) await withHidTimeout(device.open(), deps, "HID device.open()");
+    if (!device.opened) await withHidTimeout(device.open(), deps, "HID device.open()", OPEN_IO_TIMEOUT_MS);
     opened = true;
     if (model.backend === "t248") for (const c of tmff2SetupBurst()) await write(c);
     await write(tmff2Gain(TMFF2_GAIN));

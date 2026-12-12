@@ -205,7 +205,9 @@ const MIN_WRITE_INTERVAL_MS = 2;
 const MAX_WRITE_FAILURES = 3;
 /** Maximum time a single in-flight sendReport may stay pending before counting as a write failure (ms) */
 export const WRITE_TIMEOUT_MS = 1000;
-/** Maximum time a single device.open() or setup HID report may stay pending before setup fails (ms) */
+/** Maximum time a single device.open() call may stay pending before setup fails (ms) */
+export const OPEN_IO_TIMEOUT_MS = 5000;
+/** Maximum time a single setup HID report may stay pending before setup fails (ms) */
 export const SETUP_IO_TIMEOUT_MS = 2000;
 /** An unchanged force is written again after this long (ms): covers a write the wheel dropped without an error */
 export const FORCE_KEEPALIVE_MS = 200;
@@ -752,8 +754,19 @@ export class ForceWriter {
         this.deps.clearTimer(this.timer);
         this.timer = null;
       }
+      // Safety: if the in-flight write has already timed out, unblock it so an urgent zero reaches the wheel immediately
+      if (c.zeroRaw !== undefined && raw === c.zeroRaw && this.resolveTimedOut !== null) {
+        const unblock = this.resolveTimedOut;
+        this.resolveTimedOut = null;
+        unblock();
+      }
     }
     this.pump();
+  }
+
+  /** Whether any channel has an urgent zero queued (pause/blur/stop safety cutoff) */
+  private hasUrgentZero(): boolean {
+    return this.channels.some((ch) => ch.pending !== null && ch.urgent && ch.zeroRaw !== undefined && ch.pending === ch.zeroRaw);
   }
 
   /** An urgent value first, else the next waiting stream after the one sent last, so a 500 Hz force cannot starve the rest */
@@ -832,7 +845,7 @@ export class ForceWriter {
           if (fatal) this.dead = true;
           this.resolveTimedOut = finish;
           this.onFail?.(`HID output report timed out after ${WRITE_TIMEOUT_MS} ms`, fatal);
-          if (this.dead) finish();
+          if (this.dead || this.hasUrgentZero()) finish();
           else if (!settled) armWriteTimer();
         }, WRITE_TIMEOUT_MS);
         this.writeTimer = timer;
@@ -1328,7 +1341,7 @@ function timedSetupDevice(device: HidDeviceLike, deps: FfbDeps): HidDeviceLike {
     get collections() {
       return device.collections;
     },
-    open: () => withHidTimeout(device.open(), deps, "HID device.open()"),
+    open: () => withHidTimeout(device.open(), deps, "HID device.open()", OPEN_IO_TIMEOUT_MS),
     close: () => withHidTimeout(device.close(), deps, "HID device.close()"),
     sendReport: (reportId, data) => withHidTimeout(device.sendReport(reportId, data), deps, `HID setup sendReport(0x${reportId.toString(16)})`),
     sendFeatureReport: (reportId, data) =>
@@ -1567,7 +1580,7 @@ export async function setupLogitechClassicDevice(
   const setupSend = (bytes: readonly number[]) => withHidTimeout(send(bytes), deps, `HID setup sendReport(0x${report.reportId.toString(16)})`);
   let springOff = false;
   try {
-    if (!device.opened) await withHidTimeout(device.open(), deps, "HID device.open()");
+    if (!device.opened) await withHidTimeout(device.open(), deps, "HID device.open()", OPEN_IO_TIMEOUT_MS);
     for (const r of lg4ffAutocenter(0)) await setupSend(r);
     springOff = true;
     const range = lg4ffRangeDeg(options.rotationDeg);
