@@ -527,10 +527,96 @@ def test_alpha_test_shader_regex():
         assert not pat._is_at_shader(sh), f'unexpected alpha-test match for {sh}'
 
 
+def test_optimise_lines_validation_and_no_shell():
+    """optimise_lines validates track_id and edge_m (rejecting strings, booleans, non-finite and negative values)
+    and invokes subprocess.Popen with an argument list and shell=False; load_settings rejects bad lineMarginM early"""
+    import subprocess
+    from unittest import mock
+    import build_blender_track as bbt
+
+    with tempfile.TemporaryDirectory() as tmp:
+        canary = os.path.join(tmp, 'canary')
+        for bad_edge in (f'0.5; touch {canary} #', '1.4', True, False, float('nan'), float('inf'), float('-inf'), -0.1, []):
+            try:
+                bt.optimise_lines('nonexistent_verify_track', bad_edge, light=True)
+                raise AssertionError(f'expected ValueError for edge_m={bad_edge!r}')
+            except ValueError:
+                pass
+        assert not os.path.exists(canary), 'canary file must not be created'
+
+        for bad_id in ('bad;id', '../track', 'Upper', '', 123, None):
+            try:
+                bt.optimise_lines(bad_id, 1.4, light=True)
+                raise AssertionError(f'expected ValueError for track_id={bad_id!r}')
+            except ValueError:
+                pass
+
+        calls = []
+
+        class FakeProc:
+            stdout = iter(['Wrote line\n'])
+            returncode = 0
+
+            def wait(self):
+                return 0
+
+        def fake_popen(cmd, **kwargs):
+            calls.append((cmd, kwargs))
+            return FakeProc()
+
+        with mock.patch.object(subprocess, 'Popen', side_effect=fake_popen):
+            with contextlib.redirect_stdout(io.StringIO()):
+                bt.optimise_lines('sample_track', 1.4, light=True)
+                bt.optimise_lines('sample_track', None, light=False)
+
+        assert len(calls) == 4, len(calls)
+        for cmd, kwargs in calls:
+            assert isinstance(cmd, list), f'expected list cmd, got {type(cmd)}'
+            assert kwargs.get('shell') is False, f'expected shell=False, got {kwargs.get("shell")!r}'
+        assert '--edge' in calls[0][0] and calls[0][0][calls[0][0].index('--edge') + 1] == '1.4', calls[0][0]
+        assert '--edge' not in calls[2][0], calls[2][0]
+
+        # load_settings rejects invalid lineMarginM and accepts valid numeric / null values
+        good_path = os.path.join(tmp, 'good.json')
+        with open(good_path, 'w', encoding='utf-8') as f:
+            json.dump({'name': 'Test', 'lineMarginM': 1.4}, f)
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert bbt.load_settings('test_track', good_path)['lineMarginM'] == 1.4
+
+        for bad_edge in ('0.5; id', True, -1.0):
+            bad_path = os.path.join(tmp, 'bad.json')
+            with open(bad_path, 'w', encoding='utf-8') as f:
+                json.dump({'name': 'Test', 'lineMarginM': bad_edge}, f)
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    bbt.load_settings('test_track', bad_path)
+                raise AssertionError(f'expected SystemExit for lineMarginM={bad_edge!r}')
+            except SystemExit:
+                pass
+
+        # ac_mod_entry.auto_entry rejects invalid lineMarginM in settings overrides
+        import ac_mod_entry as ame
+        mod_dir = os.path.join(tmp, 'ac_mod')
+        os.makedirs(os.path.join(mod_dir, 'ai'))
+        os.makedirs(os.path.join(mod_dir, 'ui'))
+        with open(os.path.join(mod_dir, 'ai', 'fast_lane.ai'), 'wb') as f:
+            f.write(b'\x00' * 16)
+        with open(os.path.join(mod_dir, 'track.kn5'), 'wb') as f:
+            f.write(b'sc6969')
+        with open(os.path.join(mod_dir, 'ui', 'ui_track.json'), 'w', encoding='utf-8') as f:
+            json.dump({'name': 'Test Ring'}, f)
+        assert ame.auto_entry('test_ring', mod_dir, settings=good_path)['lineMarginM'] == 1.4
+        try:
+            ame.auto_entry('test_ring', mod_dir, settings=bad_path)
+            raise AssertionError('expected EntryError for invalid lineMarginM')
+        except ame.EntryError:
+            pass
+
+
 TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, test_turn_names_over_the_start_line,
          test_carry_previous_lines, test_road_profile_height, test_subdivide_twisted_road, test_upsample_rows,
          test_recentre_wide_road, test_read_kn5_full_empty_texture_record, test_decode_dds_and_png_fallbacks,
-         test_alpha_test_shader_regex]
+         test_alpha_test_shader_regex, test_optimise_lines_validation_and_no_shell]
 
 if __name__ == '__main__':
     failed = 0

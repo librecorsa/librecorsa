@@ -148,6 +148,7 @@ type Draw = (ctx: CanvasRenderingContext2D, w: number, h: number, font: (weight:
 /** One plate: a canvas on a quad facing the eye, redrawn when its content changes */
 class Plate {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly texture: THREE.CanvasTexture;
   private readonly w: number;
@@ -157,6 +158,7 @@ class Plate {
 
   constructor(place: PlatePlace, layer: number, private readonly fontFamily: () => string) {
     const canvas = document.createElement("canvas");
+    this.canvas = canvas;
     this.w = canvas.width = Math.round(place.widthM * PX_PER_M);
     this.h = canvas.height = Math.round(place.heightM * PX_PER_M);
     this.ctx = canvas.getContext("2d")!;
@@ -217,6 +219,8 @@ class Plate {
     this.texture.dispose();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
+    this.canvas.width = 0;
+    this.canvas.height = 0;
   }
 }
 

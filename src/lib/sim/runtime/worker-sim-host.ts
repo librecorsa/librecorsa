@@ -121,6 +121,7 @@ export function startSimWorker(opts: { startTimeoutMs?: number } = {}): WorkerTr
       if (startTimer !== null) clearTimeout(startTimer);
       startTimer = null;
       listeners.clear();
+      for (const w of waiting.values()) w.fail("The simulation worker was closed");
       waiting.clear();
       // A second call while the first waits for the wheel stop leaves the ending to it
       if (closed) return;

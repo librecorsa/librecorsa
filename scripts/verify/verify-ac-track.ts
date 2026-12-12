@@ -199,6 +199,162 @@ IS_PITLANE=1
   );
   check("a hand-written entry's models INI: the folder's own models alone", porter.stdout.trim().split("\n").at(-1) === '["testtrav.kn5", "extension/heli.kn5", "sub/ok.kn5"]', porter.stdout.trim().split("\n").at(-1) ?? porter.stderr.slice(-200));
 
+  // --settings overrides and port_ac_track.py sinks: reject '..', absolute and symlinked paths outside the track folder
+  const outsideIni = join(tmp, "outside.ini");
+  const outsideTex = join(tmp, "outside.png");
+  const outsideDir = join(tmp, "outside_skin");
+  write(outsideIni, "[DYNAMIC_OBJECT_0]\nFILE=testtrav.kn5\n");
+  write(outsideTex, "png");
+  write(join(outsideDir, "a.dds"), "dds");
+  symlinkSync(outsideIni, join(trav, "linked.ini"));
+  symlinkSync(outsideTex, join(trav, "linked.png"));
+  symlinkSync(outsideDir, join(trav, "linked_skin"));
+  write(
+    join(trav, "drift_trav.ini"),
+    [
+      "[DYNAMIC_OBJECT_0]\nFILE=../outside.kn5\n",
+      `[DYNAMIC_OBJECT_1]\nFILE=${outside}\n`,
+      "[DYNAMIC_OBJECT_2]\nFILE=linked.kn5\n",
+      "[DYNAMIC_OBJECT_3]\nFILE=sub/ok.kn5\n",
+    ].join("\n"),
+  );
+
+  // Batch --settings containment checks in one Python process for speed
+  const settingsCheckScript = `
+import json, os, sys, tempfile
+sys.path.insert(0, 'scripts/tracks')
+import ac_mod_entry as e
+import port_ac_track as p
+
+trav, outside_kn5, outside_ini, outside_tex, outside_dir = sys.argv[1:6]
+failures = []
+
+def run_settings(label, payload, expect_ok):
+    fd, sp = tempfile.mkstemp(suffix='.json')
+    os.close(fd)
+    try:
+        with open(sp, 'w', encoding='utf-8') as f:
+            json.dump(payload, f)
+        try:
+            e.auto_entry('autotest_trav', trav, None, sp, p.classify_physics_node)
+            if not expect_ok:
+                failures.append(f'settings {label}: expected rejection, got ok')
+        except e.EntryError:
+            if expect_ok:
+                failures.append(f'settings {label}: expected ok, got EntryError')
+    finally:
+        os.remove(sp)
+
+bad_kn5 = ['../outside.kn5', outside_kn5, 'linked.kn5']
+bad_ini = ['../outside.ini', outside_ini, 'linked.ini']
+bad_tex = ['../outside.png', outside_tex, 'linked.png']
+bad_dir = ['../outside_skin', outside_dir, 'linked_skin']
+
+for v in bad_ini:
+    run_settings(f'models_ini={v}', {'models_ini': v}, False)
+    run_settings(f'driftingObjects={v}', {'driftingObjects': v}, False)
+for v in bad_kn5:
+    run_settings(f'extraModels={v}', {'extraModels': [{'kn5': v, 'nodes': '.*'}]}, False)
+    run_settings(f'markersKn5={v}', {'markersKn5': v}, False)
+    run_settings(f'kn5_files={v}', {'kn5_files': [v]}, False)
+    run_settings(f'kn5Placements={v}', {'kn5Placements': [{'file': v, 'position': [0, 0, 0], 'rotation': [0, 0, 0]}]}, False)
+for v in bad_tex:
+    run_settings(f'emissiveMap={v}', {'nightEmissiveMaterials': [{'match': '.*', 'emissiveMap': v}]}, False)
+for v in bad_dir:
+    run_settings(f'skinDir={v}', {'skinDir': v}, False)
+    run_settings(f'layout_dir={v}', {'layout_dir': v}, False)
+
+# Valid relative paths, empty layout_dir, and emissiveMap keywords remain accepted
+run_settings('valid_overrides', {
+    'layout_dir': '',
+    'models_ini': 'models.ini',
+    'kn5_files': ['testtrav.kn5', 'sub/ok.kn5'],
+    'extraModels': [{'kn5': 'sub/ok.kn5', 'nodes': '.*'}],
+    'driftingObjects': 'drift_trav.ini',
+    'markersKn5': 'testtrav.kn5',
+    'nightEmissiveMaterials': [
+        {'match': 'a', 'emissiveMap': None},
+        {'match': 'b', 'emissiveMap': False},
+        {'match': 'c', 'emissiveMap': ''},
+        {'match': 'd', 'emissiveMap': 'diffuse'},
+        {'match': 'e', 'emissiveMap': 'txEmissive'},
+        {'match': 'f', 'emissiveMap': 'sub/em.dds'},
+    ],
+}, True)
+
+# Direct port_ac_track.py sink checks
+def expect_reject(label, fn):
+    try:
+        fn()
+        failures.append(f'sink {label}: expected EntryError')
+    except e.EntryError:
+        pass
+
+for v in bad_ini:
+    expect_reject(f'get_kn5_list(models_ini={v})', lambda v=v: p.get_kn5_list({'base_dir': trav, 'models_ini': v}))
+    expect_reject(f'get_kn5_transforms(models_ini={v})', lambda v=v: p.get_kn5_transforms({'base_dir': trav, 'models_ini': v}))
+    expect_reject(f'drifting_object_items(ini={v})', lambda v=v: p.drifting_object_items({'base_dir': trav, 'driftingObjects': v}, {}, [], {}))
+for v in bad_kn5:
+    expect_reject(f'get_kn5_list(kn5_files={v})', lambda v=v: p.get_kn5_list({'base_dir': trav, 'kn5_files': [v]}))
+    expect_reject(f'extra_model_items({v})', lambda v=v: p.extra_model_items({'base_dir': trav, 'extraModels': [{'kn5': v, 'nodes': '.*'}]}, {}, [], {}))
+    expect_reject(f'p2p_loop(markersKn5={v})', lambda v=v: p.p2p_loop({'markersKn5': v}, trav, None, None, None, None, None, None))
+
+# drifting_object_items skips '../', absolute, and symlinked DYNAMIC_OBJECT_n FILE= entries
+seen_drift = []
+orig_read = p.read_kn5_full
+def fake_read(path):
+    seen_drift.append(os.path.relpath(path, trav).replace('\\\\', '/'))
+    return {}, [], []
+p.read_kn5_full = fake_read
+try:
+    p.drifting_object_items({'base_dir': trav, 'driftingObjects': 'drift_trav.ini'}, {}, [], {})
+finally:
+    p.read_kn5_full = orig_read
+if seen_drift != ['sub/ok.kn5']:
+    failures.append(f'drifting_object_items read {seen_drift}, expected [sub/ok.kn5]')
+
+# write_ac_glb rejects escaping emissiveMap but preserves keywords and existing tex_pool keys
+import numpy as np
+tri_item = {
+    'name': 'm', 'pos': np.zeros((3, 3), np.float32), 'nrm': np.tile([0, 1, 0], (3, 1)).astype(np.float32),
+    'uv': np.zeros((3, 2), np.float32), 'idx': np.array([0, 1, 2], np.uint32),
+    'mat': 0, 'transparent': False, 'physics': None, 'matName': 'sign',
+}
+mat = {'name': 'sign', 'shader': 'ksPerPixel', 'blend': 0, 'alpha_tested': False, 'maps': {'txDiffuse': 'diff.png'}, 'props': {}}
+for v in bad_tex:
+    expect_reject(f'write_ac_glb(emissiveMap={v})', lambda v=v: p.write_ac_glb(
+        [tri_item], {}, [mat], {}, 1.0, np.zeros(3), [], os.path.join(trav, 'out.glb'),
+        cfg={'base_dir': trav, 'nightEmissiveMaterials': [{'match': 'sign', 'emissiveMap': v}]},
+    ))
+
+# tex_pool key matching emissiveMap is preserved without filesystem lookup
+from PIL import Image
+import io
+buf = io.BytesIO()
+Image.new('RGBA', (4, 4), (255, 255, 255, 255)).save(buf, 'PNG')
+png_bytes = buf.getvalue()
+glb_out = os.path.join(trav, 'ok_emissive.glb')
+for emap in (None, False, '', 'diffuse', 'txEmissive', 'in_pool.png'):
+    p.write_ac_glb(
+        [tri_item], {'diff.png': png_bytes, 'in_pool.png': png_bytes}, [mat], {}, 1.0, np.zeros(3), [], glb_out,
+        cfg={'base_dir': trav, 'nightEmissiveMaterials': [{'match': 'sign', 'emissiveMap': emap}]},
+    )
+
+print(json.dumps(failures))
+`;
+  const travSinks = spawnSync(
+    "uv",
+    ["run", "--python", "3.14", "--no-project", "--with-requirements", "scripts/tracks/requirements.txt", "python", "-P", "-c",
+      settingsCheckScript, trav, outside, outsideIni, outsideTex, outsideDir],
+    { cwd: REPO_ROOT, encoding: "utf8" },
+  );
+  const sinkFailures: string[] = travSinks.status === 0 ? (JSON.parse(travSinks.stdout.trim().split("\n").at(-1) || "[]") as string[]) : [travSinks.stderr.slice(-400)];
+  check(
+    "--settings overrides and port_ac_track.py sinks reject escaping paths and driftingObjects FILE=",
+    travSinks.status === 0 && sinkFailures.length === 0,
+    sinkFailures.join("; "),
+  );
+
   // NoDerivatives: a conversion is an adaptation, so it can't be shared
   write(join(park, "LICENSE.txt"), "Licensed CC BY-NC-ND 4.0.\n");
   const { entry: nd } = entryOf("autotest_park", ["--src", park, "--layout", "gp"]);
