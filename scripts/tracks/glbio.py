@@ -8,12 +8,27 @@ NC={'SCALAR':1,'VEC2':2,'VEC3':3,'VEC4':4,'MAT4':16}
 
 def load(p):
     with open(p,'rb') as f: data=f.read()
+    if len(data)<12:
+        raise ValueError(f'{p}: truncated GLB header ({len(data)} bytes)')
+    magic, version, total_len = struct.unpack_from('<4sII', data, 0)
+    if magic!=b'glTF':
+        raise ValueError(f'{p}: not a GLB file (bad magic {magic!r})')
+    if version!=2:
+        raise ValueError(f'{p}: unsupported GLB version {version} (expected 2)')
+    if total_len<12 or total_len>len(data):
+        raise ValueError(f'{p}: invalid GLB length {total_len} for {len(data)}-byte file')
     off=12; j=None; b=None
-    while off < len(data):
+    while off < total_len:
+        if off+8 > total_len:
+            raise ValueError(f'{p}: truncated GLB chunk header at offset {off}')
         ln, typ = struct.unpack_from('<II', data, off); off+=8
+        if off+ln > total_len:
+            raise ValueError(f'{p}: GLB chunk at offset {off-8} overflows file ({ln} bytes)')
         chunk=data[off:off+ln]; off+=ln
         if typ==0x4E4F534A: j=json.loads(chunk)
         elif typ==0x004E4942: b=chunk
+    if j is None:
+        raise ValueError(f'{p}: missing GLB JSON chunk')
     return j,b
 
 def acc(j,b,i):
@@ -62,6 +77,7 @@ def prims(j,b):
     for ni,n in enumerate(j['nodes']):
         if 'mesh' not in n or ni not in W: continue
         M=W[ni]
+        flip=np.linalg.det(M[:3,:3])<0
         for pi,pr in enumerate(j['meshes'][n['mesh']]['primitives']):
             if pr.get('mode',4)!=4: continue
             p=Prim(); p.node=ni; p.name=n.get('name',''); p.mesh=n['mesh']; p.pi=pi
@@ -69,6 +85,8 @@ def prims(j,b):
             p.v=pos@M[:3,:3].T+M[:3,3]
             p.uv=acc(j,b,pr['attributes']['TEXCOORD_0']).astype(np.float64) if 'TEXCOORD_0' in pr['attributes'] else None
             p.f=acc(j,b,pr['indices']).reshape(-1,3).astype(np.int64) if 'indices' in pr else np.arange(len(pos)).reshape(-1,3)
+            if flip:
+                p.f=p.f[:,[0,2,1]]
             p.mat=pr.get('material',-1)
             out.append(p)
     return out

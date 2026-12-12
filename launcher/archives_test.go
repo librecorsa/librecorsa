@@ -469,3 +469,119 @@ func TestDescribeWhatIsNoCar(t *testing.T) {
 		t.Errorf("not listed: %v", want)
 	}
 }
+
+// solidRarOf writes a RAR 5 solid archive of stored files (enough for rardecode to mark entries solid and reject
+// random-access File.Open with ErrSolidOpen, exercising the bounded sequential readHead fallback).
+func solidRarOf(t *testing.T, files ...zipFile) []byte {
+	t.Helper()
+	vint := func(b []byte, v uint64) []byte {
+		for v >= 0x80 {
+			b = append(b, byte(v)|0x80)
+			v >>= 7
+		}
+		return append(b, byte(v))
+	}
+	var out bytes.Buffer
+	out.WriteString("Rar!\x1a\x07\x01\x00")
+	block := func(typ, flags uint64, fields []byte, dataSize int) {
+		var h []byte
+		h = vint(h, typ)
+		h = vint(h, flags)
+		if flags&2 != 0 {
+			h = vint(h, uint64(dataSize))
+		}
+		h = append(h, fields...)
+		sized := vint(nil, uint64(len(h)))
+		sized = append(sized, h...)
+		binary.Write(&out, binary.LittleEndian, crc32.ChecksumIEEE(sized))
+		out.Write(sized)
+	}
+	// Main archive header with arc5Solid (0x0004)
+	block(1, 0, vint(nil, 0x0004), 0)
+	for i, f := range files {
+		dir := strings.HasSuffix(f.name, "/")
+		name := strings.TrimSuffix(f.name, "/")
+		var fields []byte
+		fileFlags := uint64(0x0004)
+		if dir {
+			fileFlags = 0x0001
+		}
+		fields = vint(fields, fileFlags)
+		fields = vint(fields, uint64(len(f.content)))
+		fields = vint(fields, 0x20)
+		if !dir {
+			fields = binary.LittleEndian.AppendUint32(fields, crc32.ChecksumIEEE([]byte(f.content)))
+		}
+		// Mark entries after the first as solid (file5CompSolid = 0x40, method 0 = stored)
+		compFlags := uint64(0)
+		if !dir && i > 0 {
+			compFlags = 0x40
+		}
+		fields = vint(fields, compFlags)
+		fields = vint(fields, 0)
+		fields = vint(fields, uint64(len(name)))
+		fields = append(fields, name...)
+		if dir {
+			block(2, 0, fields, 0)
+			continue
+		}
+		block(2, 2, fields, len(f.content))
+		out.WriteString(f.content)
+	}
+	block(5, 0, vint(nil, 0), 0)
+	return out.Bytes()
+}
+
+func TestUnpackRejectsDuplicates(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "dups.zip", zipFiles(t,
+		zipFile{name: "car/data/car.ini", content: "first"},
+		zipFile{name: "car/data/car.ini", content: "second"},
+	))
+	a := openTestArchive(t, dir, "dups.zip")
+	dest := t.TempDir()
+	root, _ := os.OpenRoot(dest)
+	defer root.Close()
+	w := newUnpackWriter(a.unpackLimit(), nil, nil)
+	err := a.unpack(context.Background(), root, func(e archiveMember) (string, bool) { return e.path, true }, w)
+	if err == nil || !strings.Contains(err.Error(), "is in it twice") {
+		t.Fatalf("unpack with duplicate entry = %v, want duplicate error", err)
+	}
+}
+
+func TestSolidRARReadHeadAndSpeedDreams(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "sd_solid.rar", solidRarOf(t,
+		zipFile{name: "readme.txt", content: "speed dreams pack"},
+		zipFile{name: "oval/oval.ac", content: "AC3Db"},
+		zipFile{name: "oval/oval.xml", content: `<?xml version="1.0"?><params name="Oval" type="trackdef" mode="mw"></params>`},
+		zipFile{name: "boxer/boxer.acc", content: "AC3Db"},
+		zipFile{name: "boxer/boxer.xml", content: `<params name="Boxer"><section name="Car"><attnum name="mass" val="1100"/></section></params>`},
+	))
+	a := openTestArchive(t, dir, "sd_solid.rar")
+	// Confirm random-access Open fails on the solid XML entry so the sequential fallback is truly exercised
+	if rc, err := a.rar[2].Open(); err == nil {
+		rc.Close()
+		t.Fatalf("expected solid RAR entry 2 Open() to fail")
+	}
+	items, _ := findItems(newArchiveTree(a), "sd_solid")
+	got := map[string]string{}
+	for _, it := range items {
+		got[it.Name] = it.Kind
+	}
+	if got["oval"] != kindSDTrack || got["boxer"] != kindSDCar {
+		t.Errorf("solid RAR items = %+v, want oval=%s and boxer=%s", items, kindSDTrack, kindSDCar)
+	}
+
+	// Entry past maxSolidRARSniffEntries must not be scanned
+	var many []zipFile
+	for i := range maxSolidRARSniffEntries + 2 {
+		many = append(many, zipFile{name: "pad/" + strings.Repeat("a", 1) + "_" + string(rune('a'+i%26)) + string(rune('0'+i/26)) + ".txt", content: "x"})
+	}
+	many = append(many, zipFile{name: "late/late.xml", content: `<params name="Late" type="trackdef"/>`})
+	writeFile(t, dir, "late_solid.rar", solidRarOf(t, many...))
+	late := openTestArchive(t, dir, "late_solid.rar")
+	if head := late.readHead(late.entries[len(late.entries)-1], 1024); head != nil {
+		t.Errorf("expected nil head past maxSolidRARSniffEntries, got %q", head)
+	}
+}
