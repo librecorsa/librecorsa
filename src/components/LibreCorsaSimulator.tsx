@@ -2475,6 +2475,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     },
     [onRestart]
   );
+  const restartAfterGpuLossRef = useRef(restartAfterGpuLoss);
+  restartAfterGpuLossRef.current = restartAfterGpuLoss;
   // A lost WebGPU device outside the car needs no notice: the session rebuilds on WebGL High by itself (below)
   const webgpuLossInMenus = Boolean(gpuLost?.webgpu && phase !== "driving" && !rendererOverride());
   const gpuNoticeKind = webglRefused
@@ -2647,6 +2649,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           nameplatesRef,
           deferTrackModel: preferMenuAtStart,
           preferMenu: preferMenuAtStart,
+          onGpuRecoveryFailed: () => restartAfterGpuLossRef.current(false),
         });
       } catch (err) {
         // No WebGL for this page (switched off, or refused after a GPU reset): say so rather than the error screen

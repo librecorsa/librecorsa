@@ -77,8 +77,11 @@ export interface PreparedRenderer {
   gpuName: string | null;
   /** Of WATCHED_FEATURES, those the device has (empty on the WebGL2 backend) */
   features: string[];
-  /** Called once if the device goes (driver reset, GPU unplugged): the session treats it as a lost context */
-  onDeviceLost(listener: (message: string) => void): void;
+  /**
+   * Subscribes to device loss (driver reset, GPU unplugged): the session treats it as a lost context.
+   * Returns an idempotent unsubscribe callback.
+   */
+  onDeviceLost(listener: (message: string) => void): () => void;
   /** Resolves when the GPU has finished the work handed to it so far */
   queueDone(): Promise<void>;
   /** The WebGPU-only builders (src/lib/render/webgpu/), loaded with the renderer */
@@ -157,8 +160,39 @@ async function takeKept(key: string): Promise<PreparedRenderer | null> {
   return entry.prepared;
 }
 
+/**
+ * Three.js internal managers that `rendererState` resets on a reused WebGPURenderer between sessions.
+ * Checked strictly at creation time and during reset so Three.js upgrades fail fast instead of silently leaking.
+ */
+export const WEBGPU_REQUIRED_INTERNAL_MANAGERS = [
+  "lighting",
+  "_objects",
+  "_geometries",
+  "_attributes",
+  "_nodes",
+  "_bindings",
+  "_renderLists",
+  "_renderContexts",
+  "_textures",
+] as const;
+
+type RequiredInternalManager = (typeof WEBGPU_REQUIRED_INTERNAL_MANAGERS)[number];
+
+/** Validates that every required Three.js internal manager exists and exposes a callable `dispose` method */
+export function validateWebGPURendererInternals(renderer: Record<string, unknown>): void {
+  const missing: string[] = [];
+  for (const name of WEBGPU_REQUIRED_INTERNAL_MANAGERS) {
+    const manager = renderer[name] as { dispose?: unknown } | null | undefined;
+    if (!manager || typeof manager.dispose !== "function") missing.push(name);
+  }
+  if (missing.length > 0) {
+    throw new Error(`WebGPURenderer internal reset contract violated: missing callable dispose() on ${missing.join(", ")}`);
+  }
+}
+
 /** The renderer state a session may change, read when it is made and put back on release */
-function rendererState(renderer: Record<string, unknown> & { shadowMap: Record<string, unknown>; xr: { enabled: boolean }; info: { autoReset: boolean } }) {
+export function rendererState(renderer: Record<string, unknown> & { shadowMap: Record<string, unknown>; xr: { enabled: boolean }; info: { autoReset: boolean } }) {
+  validateWebGPURendererInternals(renderer);
   const keys = ["toneMapping", "toneMappingExposure", "outputColorSpace", "autoClear", "autoClearColor", "autoClearDepth", "autoClearStencil", "sortObjects", "localClippingEnabled", "lighting", "contextNode", "inspector"] as const;
   const own = Object.fromEntries(keys.map((k) => [k, renderer[k]]));
   const shadow = { enabled: renderer.shadowMap.enabled, type: renderer.shadowMap.type, autoUpdate: renderer.shadowMap.autoUpdate };
@@ -189,16 +223,8 @@ function rendererState(renderer: Record<string, unknown> & { shadowMap: Record<s
       setMRT(m: null): void;
       setClearColor(c: unknown, a: number): void;
       domElement: HTMLCanvasElement;
-      _objects?: { dispose(): void };
-      _geometries?: { dispose(): void };
-      _attributes?: { dispose(): void };
-      _bindings?: { dispose(): void };
-      _textures?: { dispose(): void };
-      _renderContexts?: { dispose(): void };
-      _renderLists?: { dispose(): void };
-      _nodes?: { dispose(): void };
-      lighting?: { dispose(): void };
-    };
+    } & Record<RequiredInternalManager, { dispose(): void }>;
+    validateWebGPURendererInternals(renderer);
     r.setAnimationLoop(null);
     r.setRenderTarget(null);
     r.setMRT(null);
@@ -215,19 +241,99 @@ function rendererState(renderer: Record<string, unknown> & { shadowMap: Record<s
     // every circuit driven (+0.4-0.8 GB of heap per switch) and its buffers and textures on the GPU. Anything a later
     // session draws again (a cached car model) is uploaded again, as on a new renderer. The node builds go too: one may
     // hold the last session's uniforms and textures, and three shares a build between every material with its key.
-    r.lighting?.dispose();
-    r._objects?.dispose();
-    r._geometries?.dispose();
-    r._attributes?.dispose();
-    r._nodes?.dispose();
-    r._bindings?.dispose();
-    r._renderLists?.dispose();
-    r._renderContexts?.dispose();
-    r._textures?.dispose();
+    for (const name of WEBGPU_REQUIRED_INTERNAL_MANAGERS) r[name].dispose();
     r.domElement.remove();
     r.domElement.style.cursor = "";
     r.domElement.style.touchAction = "";
   };
+}
+
+/**
+ * Manages a WebGPU renderer's device-loss subscriber set and reuse-vs-dispose release lifecycle.
+ * Exported for automated verification of subscriber unbinding and reset-failure disposal.
+ */
+export function createPreparedWebGPULifecycle(options: {
+  key: string;
+  renderer: Record<string, unknown> & { shadowMap: Record<string, unknown>; xr: { enabled: boolean }; info: { autoReset: boolean }; dispose(): void };
+  backend: Exclude<RendererRequest, "webgl">;
+  gpuName: string | null;
+  features: string[];
+  kit: import("./webgpu").WebGPUKit;
+  queueDone: () => Promise<void>;
+  getLostMessage: () => string | null;
+}): { prepared: PreparedRenderer; notifyDeviceLost: (message: string) => void } {
+  const { key, renderer, backend, gpuName, features, kit, queueDone, getLostMessage } = options;
+  const lostListeners = new Set<(message: string) => void>();
+  // Keeping it for the next session is a bonus: if its state can't be read or its internal managers don't match,
+  // log a clear warning and dispose it completely on release
+  let reset: (() => void) | null = null;
+  try {
+    reset = rendererState(renderer);
+  } catch (reason) {
+    console.warn("[gpu] WebGPU renderer internal reset check failed; renderer will be disposed on release:", reason);
+  }
+  let entry: KeptRenderer | null = null;
+  const prepared: PreparedRenderer = {
+    renderer: renderer as unknown as THREE.WebGLRenderer,
+    backend,
+    gpuName,
+    features,
+    onDeviceLost(listener) {
+      lostListeners.add(listener);
+      const lost = getLostMessage();
+      if (lost !== null) listener(lost);
+      return () => {
+        lostListeners.delete(listener);
+      };
+    },
+    kit,
+    queueDone,
+    release() {
+      lostListeners.clear();
+      const own = entry;
+      if (!own || kept !== own || !own.busy || getLostMessage() !== null || !reuseWanted()) {
+        if (own) dropKept(own);
+        else {
+          try {
+            renderer.dispose();
+          } catch {
+            // a lost device's renderer may refuse to go; nothing else holds it
+          }
+        }
+        return;
+      }
+      own.busy = false;
+      try {
+        own.reset();
+      } catch (reason) {
+        console.warn("[gpu] WebGPU renderer reset failed; dropping kept renderer and disposing completely:", reason);
+        dropKept(own);
+        return;
+      }
+      own.idleTimer = setTimeout(() => {
+        if (kept === own && !own.busy) dropKept(own);
+      }, KEPT_IDLE_MS);
+    },
+  };
+  // Kept for the next session, unless one is kept and in use already (then this one goes with its session)
+  if (reset && (!kept || !kept.busy)) {
+    if (kept) dropKept(kept);
+    entry = kept = {
+      key,
+      prepared,
+      busy: true,
+      lost: () => getLostMessage() !== null,
+      reset,
+      dispose: () => renderer.dispose(),
+      idleTimer: undefined,
+    };
+  }
+  const notifyDeviceLost = (message: string) => {
+    for (const listener of [...lostListeners]) listener(message);
+    // Kept with no session on it: it goes now (the next session makes a new device)
+    if (kept && kept.prepared.renderer === (renderer as unknown) && !kept.busy) dropKept(kept);
+  };
+  return { prepared, notifyDeviceLost };
 }
 
 /**
@@ -333,17 +439,15 @@ export async function prepareWebGPURenderer(
       : rendererName(backend.gl ?? null);
     const features = device ? WATCHED_FEATURES.filter((f) => device.features.has(f)) : [];
 
-    let lostListener: ((message: string) => void) | null = null;
     let lostMessage: string | null = null;
+    let notifyDeviceLost: ((message: string) => void) | null = null;
     // three's own handler first: it logs the loss and stops the renderer submitting to the dead device
     const threeOnDeviceLost = renderer.onDeviceLost.bind(renderer);
     renderer.onDeviceLost = (lost: { message?: string | null; reason?: string | null }) => {
       threeOnDeviceLost(lost as Parameters<typeof threeOnDeviceLost>[0]);
       lostMessage = lost?.message || lost?.reason || "device lost";
       console.warn(`[gpu] WebGPU device lost: ${lostMessage}`);
-      lostListener?.(lostMessage);
-      // Kept with no session on it: it goes now (the next session makes a new device)
-      if (kept && kept.prepared.renderer === (renderer as unknown) && !kept.busy) dropKept(kept);
+      notifyDeviceLost?.(lostMessage);
     };
 
     // Pipelines outlive their last user: a switch back to a sky, a car or a post chain seen before builds nothing
@@ -384,60 +488,18 @@ export async function prepareWebGPURenderer(
     installMrtGuard(renderer);
     watchEmptyOutputs(renderer);
     console.info(`[gpu] ${request === "webgpu" ? "WebGPU" : "WebGPURenderer on WebGL2"}: ${gpuName ?? "unnamed GPU"}${features.length ? ` (${features.join(", ")})` : ""}`);
-    // Keeping it for the next session is a bonus: if its state can't be read, it goes with its session as before
-    let reset: (() => void) | null = null;
-    try {
-      reset = rendererState(renderer as unknown as Parameters<typeof rendererState>[0]);
-    } catch (reason) {
-      console.warn("[gpu] the WebGPU renderer will not be kept between sessions:", reason);
-    }
-    let entry: KeptRenderer | null = null;
-    const prepared: PreparedRenderer = {
-      renderer: renderer as unknown as THREE.WebGLRenderer,
+    const lifecycle = createPreparedWebGPULifecycle({
+      key,
+      renderer: renderer as unknown as Parameters<typeof createPreparedWebGPULifecycle>[0]["renderer"],
       backend: request,
       gpuName,
       features,
-      onDeviceLost(listener) {
-        lostListener = listener;
-        if (lostMessage !== null) listener(lostMessage);
-      },
       kit,
       queueDone: () => (device ? device.queue.onSubmittedWorkDone() : new Promise((resolve) => setTimeout(resolve, 16))),
-      release() {
-        lostListener = null;
-        const own = entry;
-        if (!own || kept !== own || !own.busy || lostMessage !== null || !reuseWanted()) {
-          if (own) dropKept(own);
-          else renderer.dispose();
-          return;
-        }
-        own.busy = false;
-        try {
-          own.reset();
-        } catch (reason) {
-          console.warn("[gpu] the WebGPU renderer could not be kept:", reason);
-          dropKept(own);
-          return;
-        }
-        own.idleTimer = setTimeout(() => {
-          if (kept === own && !own.busy) dropKept(own);
-        }, KEPT_IDLE_MS);
-      },
-    };
-    // Kept for the next session, unless one is kept and in use already (then this one goes with its session)
-    if (reset && (!kept || !kept.busy)) {
-      if (kept) dropKept(kept);
-      entry = kept = {
-        key,
-        prepared,
-        busy: true,
-        lost: () => lostMessage !== null,
-        reset,
-        dispose: () => renderer.dispose(),
-        idleTimer: undefined,
-      };
-    }
-    return prepared;
+      getLostMessage: () => lostMessage,
+    });
+    notifyDeviceLost = lifecycle.notifyDeviceLost;
+    return lifecycle.prepared;
   } catch (reason) {
     console.warn(`[gpu] ${request} renderer unavailable, WebGL instead:`, reason);
     try {

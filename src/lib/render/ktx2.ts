@@ -5,6 +5,7 @@ import type { GLTFLoaderPlugin, GLTFParser } from "three/examples/jsm/loaders/GL
 import { withBasePath } from "@/lib/base-path";
 import { isXboxBrowser } from "@/lib/browser-support";
 import { deviceGpuClass } from "@/lib/render/gpu-health";
+import { isSealed, openSealed } from "@/lib/sealed-content";
 import { mobileClassGpu } from "@/lib/vr/headset";
 
 /**
@@ -311,36 +312,219 @@ export function ktx2TextureCheck(parser: GLTFParser): GLTFLoaderPlugin {
 
 const NO_TEXELS = new Uint8Array(0);
 
+/** Reference attached to a KTX2 texture whose CPU mipmaps are released after upload so WebGL2 restore can re-hydrate it */
+export interface Ktx2RehydrateRef {
+  url: string;
+  imageIndex: number;
+  bufferView?: number;
+  uri?: string;
+}
+
 /** Called by three once a texture is on the GPU: the texture lets go of its transcoded copy */
 function releaseTexels(texture: THREE.Texture): void {
   const t = texture as THREE.CompressedTexture;
   // New mip objects: a clone of this texture (another sampler) still holds the old ones until its own upload
   t.mipmaps = t.mipmaps.map((m) => ({ width: m.width, height: m.height, data: NO_TEXELS })) as typeof t.mipmaps;
+  t.userData.lcKtx2Released = true;
   t.onUpdate = null;
 }
 
 /**
- * Lets a model's KTX2 textures drop their transcoded data once the GPU has it. three keeps a compressed texture's mip
- * data in memory after the upload, which on a phone is the tab's own memory (Monaco: about 110 MB in the iOS
- * simulator's Safari) on top of the GPU's copy. Only a lost and restored WebGL context would need the data again; the
- * game doesn't restore a lost context, so such a texture would stay black until the circuit is loaded again.
+ * Lets a model's KTX2 textures drop their transcoded data once the GPU has it, while attaching a re-hydration
+ * reference (`userData.lcKtx2Source`) so a restored WebGL2 context can re-fetch and re-transcode them without keeping
+ * CPU mipmaps resident in steady state (Monaco: about 110 MB on mobile / constrained devices).
  */
-export function ktx2ReleaseTexels(): GLTFLoaderPlugin {
+export function ktx2ReleaseTexels(parser?: GLTFParser, getSourceUrl?: () => string | null): GLTFLoaderPlugin {
   return {
     name: "LC_ktx2_release_texels",
     afterRoot: async (result) => {
+      const sourceUrl = getSourceUrl?.() ?? null;
+      const json = parser?.json as
+        | {
+            images?: { bufferView?: number; uri?: string; mimeType?: string }[];
+            textures?: { extensions?: Record<string, { source?: number }> }[];
+          }
+        | undefined;
+      const associations = parser?.associations as Map<unknown, { textures?: number }> | undefined;
       for (const scene of result.scenes) {
         scene.traverse((o) => {
           const mesh = o as THREE.Mesh;
           if (!mesh.isMesh) return;
           for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+            if (!m) continue;
             for (const v of Object.values(m)) {
               const t = v as THREE.CompressedTexture | null;
-              if (t?.isCompressedTexture && t.userData.mimeType === "image/ktx2") t.onUpdate = releaseTexels;
+              if (!t?.isCompressedTexture || t.userData.mimeType !== "image/ktx2") continue;
+              if (!t.userData.lcKtx2Source && sourceUrl && json && associations) {
+                const assoc = associations.get(t);
+                const textureIndex = assoc?.textures;
+                const imageIndex =
+                  textureIndex !== undefined ? json.textures?.[textureIndex]?.extensions?.KHR_texture_basisu?.source : undefined;
+                const img = imageIndex !== undefined ? json.images?.[imageIndex] : undefined;
+                if (imageIndex !== undefined && img) {
+                  const ref: Ktx2RehydrateRef = {
+                    url: sourceUrl,
+                    imageIndex,
+                    ...(img.bufferView !== undefined ? { bufferView: img.bufferView } : {}),
+                    ...(img.uri !== undefined ? { uri: img.uri } : {}),
+                  };
+                  t.userData.lcKtx2Source = ref;
+                }
+              }
+              t.onUpdate = releaseTexels;
             }
           }
         });
       }
     },
   };
+}
+
+/** Parses a GLB 2.0 binary buffer into its JSON descriptor and binary chunk */
+function parseGlbChunks(buffer: ArrayBuffer): {
+  json: { bufferViews?: { byteOffset?: number; byteLength: number }[]; images?: { bufferView?: number; uri?: string }[] };
+  bin: Uint8Array;
+} {
+  if (buffer.byteLength < 20) throw new Error("KTX2 recovery: truncated GLB header");
+  const view = new DataView(buffer);
+  if (view.getUint32(0, true) !== 0x46546c67) throw new Error("KTX2 recovery: invalid GLB magic");
+  const totalLen = view.getUint32(8, true);
+  let offset = 12;
+  let json: { bufferViews?: { byteOffset?: number; byteLength: number }[]; images?: { bufferView?: number; uri?: string }[] } | null = null;
+  let bin: Uint8Array | null = null;
+  while (offset + 8 <= totalLen && offset + 8 <= buffer.byteLength) {
+    const chunkLen = view.getUint32(offset, true);
+    const chunkType = view.getUint32(offset + 4, true);
+    const start = offset + 8;
+    const end = start + chunkLen;
+    if (end > buffer.byteLength) throw new Error("KTX2 recovery: truncated GLB chunk");
+    if (chunkType === 0x4e4f534a) {
+      json = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, start, chunkLen)));
+    } else if (chunkType === 0x004e4942) {
+      bin = new Uint8Array(buffer, start, chunkLen);
+    }
+    offset = end;
+  }
+  if (!json) throw new Error("KTX2 recovery: GLB missing JSON chunk");
+  return { json, bin: bin ?? new Uint8Array(0) };
+}
+
+function needsKtx2Rehydrate(t: THREE.CompressedTexture): boolean {
+  if (t.userData.mimeType !== "image/ktx2") return false;
+  if (t.userData.lcKtx2Released === true) return true;
+  return Array.isArray(t.mipmaps) && t.mipmaps.some((m) => !m.data || m.data.byteLength === 0);
+}
+
+export interface RehydrateKtx2Options {
+  fetchBuffer?: (url: string) => Promise<ArrayBuffer>;
+  acquireLoader?: () => Pick<KTX2Loader, "parse"> | null;
+  waitReady?: () => Promise<void>;
+  releaseLoader?: () => void;
+}
+
+/**
+ * Re-fetches and re-transcodes KTX2 textures under `root` whose CPU mipmaps were released after their initial GPU
+ * upload. Acquires the KTX2 transcoder via `acquireKtx2Loader()` and always releases it via `releaseKtx2Loader()`.
+ * Returns the number of textures restored; throws if any affected texture cannot be re-hydrated.
+ */
+export async function rehydrateKtx2Textures(root: THREE.Object3D, options: RehydrateKtx2Options = {}): Promise<number> {
+  const affected = new Set<THREE.CompressedTexture>();
+  const collect = (v: unknown) => {
+    const t = v as THREE.CompressedTexture | null | undefined;
+    if (t?.isCompressedTexture && needsKtx2Rehydrate(t)) affected.add(t);
+  };
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      if (!m) continue;
+      for (const v of Object.values(m)) collect(v);
+      const uniforms = (m as THREE.ShaderMaterial).uniforms;
+      if (uniforms) {
+        for (const u of Object.values(uniforms)) collect((u as { value?: unknown } | null)?.value);
+      }
+    }
+  });
+  if (affected.size === 0) return 0;
+
+  // Group by GLB URL so each model file is fetched and unsealed at most once
+  const byUrl = new Map<string, Map<number, { ref: Ktx2RehydrateRef; textures: THREE.CompressedTexture[] }>>();
+  for (const tex of affected) {
+    const ref = tex.userData.lcKtx2Source as Ktx2RehydrateRef | undefined;
+    if (!ref || !ref.url) {
+      throw new Error(`KTX2 texture "${tex.name || tex.uuid}" has no re-hydration source reference`);
+    }
+    let images = byUrl.get(ref.url);
+    if (!images) {
+      images = new Map();
+      byUrl.set(ref.url, images);
+    }
+    let group = images.get(ref.imageIndex);
+    if (!group) {
+      group = { ref, textures: [] };
+      images.set(ref.imageIndex, group);
+    }
+    group.textures.push(tex);
+  }
+
+  const acquire = options.acquireLoader ?? acquireKtx2Loader;
+  const waitReady = options.waitReady ?? ktx2Ready;
+  const release = options.releaseLoader ?? releaseKtx2Loader;
+  const fetchBuf =
+    options.fetchBuffer ??
+    (async (url: string) => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`KTX2 recovery fetch failed (${res.status}) for ${url}`);
+      const raw = await res.arrayBuffer();
+      return isSealed(raw) ? openSealed(raw) : raw;
+    });
+
+  const ktx2Loader = acquire();
+  if (!ktx2Loader) throw new Error("KTX2 recovery unavailable: KTX2 loader could not be acquired");
+  try {
+    await waitReady();
+    const parseKtx2 = (bytes: ArrayBuffer) =>
+      new Promise<THREE.CompressedTexture>((resolve, reject) => {
+        ktx2Loader.parse(bytes, resolve, reject);
+      });
+
+    for (const [url, images] of byUrl) {
+      const glbBuffer = await fetchBuf(url);
+      const { json, bin } = parseGlbChunks(glbBuffer);
+      for (const { ref, textures } of images.values()) {
+        let ktx2Bytes: ArrayBuffer;
+        const bvIndex = ref.bufferView ?? json.images?.[ref.imageIndex]?.bufferView;
+        if (bvIndex !== undefined) {
+          const bv = json.bufferViews?.[bvIndex];
+          if (!bv) throw new Error(`KTX2 recovery: missing bufferView ${bvIndex} in ${url}`);
+          const byteOffset = bv.byteOffset ?? 0;
+          const slice = bin.subarray(byteOffset, byteOffset + bv.byteLength);
+          ktx2Bytes = slice.buffer.slice(slice.byteOffset, slice.byteOffset + slice.byteLength) as ArrayBuffer;
+        } else if (ref.uri) {
+          const resolved = new URL(ref.uri, url).toString();
+          ktx2Bytes = await fetchBuf(resolved);
+        } else {
+          throw new Error(`KTX2 recovery: image ${ref.imageIndex} in ${url} has neither bufferView nor uri`);
+        }
+
+        const fresh = await parseKtx2(ktx2Bytes);
+        try {
+          for (const target of textures) {
+            target.mipmaps = fresh.mipmaps.map((m) => ({ width: m.width, height: m.height, data: m.data })) as typeof target.mipmaps;
+            target.format = fresh.format;
+            target.type = fresh.type;
+            target.image = { width: fresh.image.width, height: fresh.image.height };
+            target.userData.lcKtx2Released = false;
+            target.onUpdate = releaseTexels;
+            target.needsUpdate = true;
+          }
+        } finally {
+          fresh.dispose();
+        }
+      }
+    }
+    return affected.size;
+  } finally {
+    release();
+  }
 }

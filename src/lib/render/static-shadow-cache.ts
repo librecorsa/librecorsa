@@ -157,6 +157,15 @@ export class StaticShadowCache {
     this.fits.invalidate();
   }
 
+  /** Drops dead framebuffer/renderbuffer handles after a WebGL2 context restore so they reallocate lazily */
+  resetContext(): void {
+    this.cacheFb = null;
+    this.cacheRb = null;
+    this.cacheW = 0;
+    this.cacheH = 0;
+    this.fits.invalidate();
+  }
+
   stats(): Record<string, unknown> {
     return { ...this.fits.stats(), ...this.counts };
   }

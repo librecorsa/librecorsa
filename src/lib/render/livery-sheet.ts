@@ -50,9 +50,15 @@ export type LiveryTileUploader = (tile: THREE.Texture, sheet: THREE.Texture, x: 
 
 let tileUploader: LiveryTileUploader | null = null;
 let tileCap = Infinity;
+const activeSheets = new Set<LiverySheet>();
 
 export function setLiveryTileUploader(uploader: LiveryTileUploader | null): void {
   tileUploader = uploader;
+}
+
+/** Marks every active livery sheet canvas texture for full re-upload after a WebGL2 context restore */
+export function markLiverySheetsForUpload(): void {
+  for (const sheet of activeSheets) sheet.markForFullUpload();
 }
 
 /** Lets go of `uploader` if it is still the one in use (a session's teardown: the next one may have set its own) */
@@ -84,6 +90,14 @@ export class LiverySheet {
     this.ctx = this.canvas.getContext("2d")!;
     this.texture = this.makeTexture();
     this.resize();
+    activeSheets.add(this);
+  }
+
+  /** Marks the full backing canvas for re-upload and drops any stale tile scratch texture */
+  markForFullUpload(): void {
+    this.tileTexture?.dispose();
+    this.tileTexture = null;
+    this.texture.needsUpdate = true;
   }
 
   /** Starts a frame (tiles used since stay theirs) */
@@ -131,6 +145,7 @@ export class LiverySheet {
 
   /** Drops every tile (a session's teardown) */
   dispose(): void {
+    activeSheets.delete(this);
     this.tiles.clear();
     this.byIndex.length = 0;
     this.texture.dispose();

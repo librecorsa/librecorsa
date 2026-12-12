@@ -280,6 +280,8 @@ export interface GoldenHourEnvironment {
   setHeadsetSky(on: boolean): void;
   /** The cloud types the physical sky shows now, lowest first (empty with the classic sky) */
   readonly cloudTypes: string[];
+  /** Rebuilds GPU-only sky LUTs, environment bakes, and sun shadow targets after a WebGL2 context restore */
+  restoreContext(): void;
   dispose(): void;
 }
 
@@ -897,8 +899,8 @@ class SkyBaker {
   private readonly groundFill = new THREE.HemisphereLight();
   private pmrem: THREE.PMREMGenerator | null;
   /** The bake scene filmed from the origin, as PMREMGenerator.fromScene would (same size, near and far) */
-  private readonly cubeTarget: THREE.WebGLCubeRenderTarget;
-  private readonly cubeCamera: THREE.CubeCamera;
+  private cubeTarget: THREE.WebGLCubeRenderTarget;
+  private cubeCamera: THREE.CubeCamera;
   /** The environment map: one target, filtered again in place by every bake */
   private target: THREE.WebGLCubeRenderTarget | null = null;
   private readonly clearColor = new THREE.Color();
@@ -906,7 +908,10 @@ class SkyBaker {
   /** The physical sky's sun-less quad, baked in place of the classic sky while it shows */
   private physicalSky: THREE.Object3D | null = null;
 
-  constructor(private readonly renderer: THREE.WebGLRenderer, nodeSky?: NodeSkyKit) {
+  constructor(
+    private readonly renderer: THREE.WebGLRenderer,
+    private readonly nodeSky?: NodeSkyKit
+  ) {
     this.sky = nodeSky?.createSky(NODE_SKY_LOOK) ?? new Sky();
     this.cubeTarget = nodeSky?.createCubeTarget(ENV_SIZE) ?? new THREE.WebGLCubeRenderTarget(ENV_SIZE, { type: THREE.HalfFloatType, generateMipmaps: false });
     this.cubeCamera = new THREE.CubeCamera(0.1, 1000, this.cubeTarget);
@@ -929,9 +934,29 @@ class SkyBaker {
     }
   }
 
-  setPhysicalSky(quad: THREE.Object3D): void {
+  setPhysicalSky(quad: THREE.Object3D | null): void {
+    if (this.physicalSky) this.scene.remove(this.physicalSky);
     this.physicalSky = quad;
-    this.scene.add(quad);
+    if (quad) this.scene.add(quad);
+  }
+
+  /** Rebuilds cube target and PMREM generator after a WebGL2 context restore */
+  restoreContext(): void {
+    this.target?.dispose();
+    this.target = null;
+    this.cubeTarget.dispose();
+    this.pmrem?.dispose();
+    this.cubeTarget = this.nodeSky?.createCubeTarget(ENV_SIZE) ?? new THREE.WebGLCubeRenderTarget(ENV_SIZE, { type: THREE.HalfFloatType, generateMipmaps: false });
+    this.cubeCamera = new THREE.CubeCamera(0.1, 1000, this.cubeTarget);
+    if (this.nodeSky) {
+      this.pmrem = this.nodeSky.createPmrem(this.renderer);
+    } else {
+      this.pmrem = new THREE.PMREMGenerator(this.renderer);
+      guardPmremSource(this.pmrem);
+      loopPmremGgx(this.pmrem);
+    }
+    this.sky.material.needsUpdate = true;
+    this.ground.material.needsUpdate = true;
   }
 
   /** Bakes the sky into the environment map and returns its texture: the same texture on every call */
@@ -1055,7 +1080,7 @@ export function createGoldenHourEnvironment(
   const skyLook = skyLookFor(GOLDEN_HOUR_SKY, {} as SkyLook);
   const skySunDir = sunDirection.clone();
   // The first bake, before the scene's lights exist: their starting values. Later bakes refresh this same texture
-  const envMap = baker?.bake(
+  let envMap = baker?.bake(
     skySunDir,
     sunDirection,
     skyLook,
@@ -1418,6 +1443,44 @@ export function createGoldenHourEnvironment(
       if (!physicalSkyHeld) return;
       physicalSkyHeld = false;
       setQuality(qualityNow, aerialAllowedNow);
+    },
+    restoreContext(): void {
+      if (disposed) return;
+      // Rebuild PMREM baker and environment map on the restored WebGL2 context.
+      if (baker) {
+        if (envMap && scene.environment === envMap) scene.environment = null;
+        baker.restoreContext();
+      }
+      // Rebuild physical sky LUTs / render targets from scratch if active.
+      if (physicalSky) {
+        scene.remove(physicalSky.mesh);
+        physicalSky.dispose();
+        physicalSky = null;
+        physicalSkyTookOver = false;
+        baker?.setPhysicalSky(null);
+        sky.visible = true;
+        if (!physicalSkyHeld && qualityNow !== "low") {
+          setQuality(qualityNow, aerialAllowedNow);
+        }
+      }
+      // Mark shadow maps and sky dome for fresh upload / re-render.
+      if (sunLight.shadow.map) {
+        sunLight.shadow.map.dispose();
+        sunLight.shadow.map = null;
+      }
+      if (sunLight.shadow.mapPass) {
+        sunLight.shadow.mapPass.dispose();
+        sunLight.shadow.mapPass = null;
+      }
+      sunLight.shadow.needsUpdate = true;
+      sky.material.needsUpdate = true;
+      if (baker) {
+        envMap = baker.bake(skySunDir, sunDirection, skyLook, sunLight, fillLight);
+        scene.environment = envMap;
+        baked = { ...current };
+        lastBakeMs = performance.now();
+        pendingBake = false;
+      }
     },
 
     dispose(): void {

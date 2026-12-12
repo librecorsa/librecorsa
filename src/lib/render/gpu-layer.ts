@@ -131,7 +131,13 @@ class WebGLGpuTimer implements GpuTimer {
   }
 
   beginFrame(): void {
-    if (this.gl.isContextLost()) return;
+    if (this.gl.isContextLost()) {
+      this.pending.length = 0;
+      this.free.length = 0;
+      this.frame = null;
+      this.open = null;
+      return;
+    }
     this.frame = [];
     this.open = null;
   }
@@ -158,6 +164,7 @@ class WebGLGpuTimer implements GpuTimer {
     const gl = this.gl;
     if (gl.isContextLost()) {
       this.pending.length = 0;
+      this.free.length = 0;
       return;
     }
     // The GPU's clock jumped (power state, another context): every result in flight is meaningless
@@ -258,11 +265,11 @@ export interface GpuLayer {
   /**
    * The context or the device is gone. WebGL hands the `webglcontextlost` event over (the listener calls
    * preventDefault, as the browser may give a context back only when asked to); a lost WebGPU device comes as an
-   * Event named "devicelost".
+   * Event named "devicelost". Returns an unsubscribe callback.
    */
-  onLost(listener: (event: Event) => void): void;
-  /** WebGL (or WebGPURenderer's WebGL2 backend) gave a context back; a lost WebGPU device does not return */
-  onRestored(listener: () => void): void;
+  onLost(listener: (event: Event) => void): () => void;
+  /** WebGL (or WebGPURenderer's WebGL2 backend) gave a context back; a lost WebGPU device does not return. Returns an unsubscribe callback. */
+  onRestored(listener: () => void): () => void;
   /** Around each animation frame (no-ops without a timer) */
   beginFrame(): void;
   endFrame(drawn: boolean): void;
@@ -286,7 +293,7 @@ export function createGpuLayer(renderer: THREE.WebGLRenderer, prepared: Prepared
   const timer = prepared ? prepared.kit.createGpuTimer(renderer, opts.timing) : opts.timing ? createWebGLGpuTimer(renderer) : null;
   const recent = new GpuTimeWindow();
   const frameListeners: ((frame: GpuFrameTime, nowMs: number) => void)[] = [];
-  const removers: (() => void)[] = [];
+  const removers = new Set<() => void>();
   let drainedAtMs = 0;
   const deliver = (frame: GpuFrameTime) => {
     recent.add(drainedAtMs, frame.totalMs);
@@ -304,12 +311,29 @@ export function createGpuLayer(renderer: THREE.WebGLRenderer, prepared: Prepared
     // The canvas events on every backend (WebGPURenderer's WebGL2 backend loses its context like WebGL does)
     onLost(listener) {
       canvas.addEventListener("webglcontextlost", listener);
-      removers.push(() => canvas.removeEventListener("webglcontextlost", listener));
-      prepared?.onDeviceLost(() => listener(new Event("devicelost")));
+      const offDeviceLost = prepared?.onDeviceLost(() => listener(new Event("devicelost")));
+      let active = true;
+      const remove = () => {
+        if (!active) return;
+        active = false;
+        removers.delete(remove);
+        canvas.removeEventListener("webglcontextlost", listener);
+        offDeviceLost?.();
+      };
+      removers.add(remove);
+      return remove;
     },
     onRestored(listener) {
       canvas.addEventListener("webglcontextrestored", listener);
-      removers.push(() => canvas.removeEventListener("webglcontextrestored", listener));
+      let active = true;
+      const remove = () => {
+        if (!active) return;
+        active = false;
+        removers.delete(remove);
+        canvas.removeEventListener("webglcontextrestored", listener);
+      };
+      removers.add(remove);
+      return remove;
     },
     beginFrame() {
       timer?.beginFrame();
@@ -325,7 +349,8 @@ export function createGpuLayer(renderer: THREE.WebGLRenderer, prepared: Prepared
     },
     recentGpuMs: (nowMs, windowMs) => (timer ? recent.median(nowMs, windowMs) : null),
     dispose() {
-      for (const r of removers.splice(0)) r();
+      for (const r of [...removers]) r();
+      removers.clear();
       frameListeners.length = 0;
       timer?.dispose();
     },

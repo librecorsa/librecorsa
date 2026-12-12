@@ -87,7 +87,7 @@ export interface VirtualMirrorGpu {
 export class VirtualMirror {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
-  private readonly rt: THREE.RenderTarget;
+  private rt: THREE.RenderTarget;
   private readonly cam: THREE.PerspectiveCamera;
   private readonly quadScene = new THREE.Scene();
   private readonly quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -297,6 +297,19 @@ export class VirtualMirror {
       );
     }
     return Promise.all(jobs).then(() => undefined);
+  }
+
+  /** Rebuilds the WebGL render target and marks the composite shader for recompile after context restore */
+  restoreContext(): void {
+    if (this.gpu) return;
+    const w = Math.max(160, Math.round(RT_W * this.resScale));
+    const h = Math.max(40, Math.round(RT_H * this.resScale));
+    this.rt.dispose();
+    this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 0, depthBuffer: true });
+    const mat = this.material as THREE.ShaderMaterial;
+    if (mat.uniforms?.map) mat.uniforms.map.value = this.rt.texture;
+    mat.needsUpdate = true;
+    this.renderNext = this.active;
   }
 
   dispose(): void {

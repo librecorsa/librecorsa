@@ -3002,6 +3002,46 @@ export class WindscreenWaterPass extends Pass {
     renderer.autoClear = autoClear;
   }
 
+  /** Rebuilds WebGL render targets and rebinds shader uniforms after a WebGL2 context restore */
+  restoreContext(): void {
+    if (this.gpu) return;
+    const rt = (w: number, h: number, hdr: boolean) =>
+      new THREE.WebGLRenderTarget(w, h, {
+        type: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType,
+        depthBuffer: !hdr,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+      });
+    const waterW = this.waterTarget.width;
+    const waterH = this.waterTarget.height;
+    const visorW = this.visorTarget.width;
+    const visorH = this.visorTarget.height;
+    const sceneW = this.sceneTarget.width;
+    const sceneH = this.sceneTarget.height;
+    this.waterTarget.dispose();
+    this.visorTarget.dispose();
+    this.sceneTarget.dispose();
+    this.waterTarget = rt(waterW, waterH, false);
+    this.visorTarget = rt(visorW, visorH, false);
+    this.sceneTarget = rt(sceneW, sceneH, true);
+    this.wetGrid.texture.needsUpdate = true;
+    const rebind = (mat: THREE.Material, waterTex: THREE.Texture) => {
+      const uniforms = this.uniformsOf.get(mat);
+      if (uniforms) {
+        if ("uScene" in uniforms) uniforms.uScene.value = this.sceneTarget.texture;
+        if ("uWater" in uniforms) uniforms.uWater.value = waterTex;
+      }
+      mat.needsUpdate = true;
+    };
+    for (const p of this.proxies) rebind(p.mesh.material, this.waterTarget.texture);
+    for (const p of this.sideProxies) rebind(p.mesh.material, this.waterTarget.texture);
+    rebind(this.visorMesh.material, this.visorTarget.texture);
+    this.copyMaterial.needsUpdate = true;
+    this.dropMaterial.needsUpdate = true;
+    this.visorDropMaterial.needsUpdate = true;
+    this.microMaterial.needsUpdate = true;
+  }
+
   override dispose(): void {
     this.dropProxies();
     this.copyMaterial.dispose();

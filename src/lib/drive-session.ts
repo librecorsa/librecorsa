@@ -21,7 +21,7 @@ import { createF1Car2026, type F1CarRig2026, type PortedSkin, type SimCarRig } f
 import { LC25_MODEL_URL, LC26_MODEL_URL } from "@/lib/lc26-car-model";
 import { createGt3CarRig, gt3RigCameraAnchors } from "@/lib/gt3-car-model";
 import { disposeTree } from "@/lib/render/dispose-tree";
-import { setKtx2Renderer } from "@/lib/render/ktx2";
+import { rehydrateKtx2Textures, setKtx2Renderer } from "@/lib/render/ktx2";
 import { Gt3DashDisplay, gt3MirrorPatches } from "@/lib/render/gt3-dash-display";
 import { createPortedCarRig, lcLmdhCameraAnchors, placeholderBody } from "@/lib/ported-car-model";
 import { defaultGtTyreBrand, resolveGtTyreBrand } from "@/lib/render/gt-tyre-sidewall";
@@ -201,7 +201,7 @@ import { setSceneryDensityScale, setSceneryReach, SHORT_SCENERY_DENSITY, SHORT_S
 import { setSurfaceDetailQuality, surfaceMotion, surfaceQuality } from "@/lib/render/surface-detail";
 import { setAnisotropyQuality } from "@/lib/render/texture-anisotropy";
 import { setTracksideWetness } from "@/lib/render/trackside-wet";
-import { createGradeLut } from "@/lib/render/grade-lut";
+import { createGradeLut, idleGradeLut } from "@/lib/render/grade-lut";
 import { applyNodePatch } from "@/lib/render/node-patches";
 import { prepareCarSurfaceNow, resetCarSurface, setCarSurfaceRain, updateCarSurface } from "@/lib/render/car-surface";
 import { circuitWaterCount, resetCircuitWater, setCircuitWater } from "@/lib/render/circuit-water";
@@ -248,7 +248,7 @@ import {
 import { adviceOpen, integratedGpu, laptopFromBattery, LOW_FPS, LowFpsWatch, markAdviceSaid, onWindows, readBattery, SLOW_SHADERS_MS, type BrowserAdvice } from "@/lib/render/browser-advice";
 import { biggestFirst, nextRunBytes, partsByNewKeys, runEnd as uploadRunEnd, textureBytes, texturesOf } from "@/lib/render/gpu-pace";
 import { setLiveryAtlasCap } from "@/lib/render/livery-atlas-size";
-import { releaseLiveryTileUploader, setLiveryTileCap, setLiveryTileUploader, type LiveryTileUploader } from "@/lib/render/livery-sheet";
+import { markLiverySheetsForUpload, releaseLiveryTileUploader, setLiveryTileCap, setLiveryTileUploader, type LiveryTileUploader } from "@/lib/render/livery-sheet";
 import { createGpuLayer } from "@/lib/render/gpu-layer";
 import { checkShaderErrorsWanted, countContext } from "@/lib/render/gpu-counters";
 import { retainWebGLPrograms } from "@/lib/render/program-retention";
@@ -983,6 +983,8 @@ export interface DriveSessionHost {
   deferTrackModel?: boolean;
   /** Heading for the menus/showroom rather than straight onto the track (fast/cached circuits won't hijack offerMenu) */
   preferMenu?: boolean;
+  /** Called if in-place WebGL2 context recovery fails (e.g. KTX2 re-hydration error) so the host can restart cleanly */
+  onGpuRecoveryFailed?: () => void;
 }
 
 /**
@@ -2336,6 +2338,10 @@ export class DriveSession {
      * library here rebuilds its own.
      */
     let gpuLost = false;
+    /** Monotonic epoch incremented on context loss, restore, and teardown to ignore stale async recovery completions */
+    let recoveryEpoch = 0;
+    /** Assigned once the render passes, scene, and applyGraphics are initialised */
+    let recoverWebGLContext: (() => Promise<void>) | null = null;
     /** When the page last came back into view (performance.now()): a suspended tab may only hear of its loss then */
     let shownAtMs = -Infinity;
     const onContextLost = (event: Event) => {
@@ -2343,6 +2349,7 @@ export class DriveSession {
       event.preventDefault();
       if (disposed || gpuLost) return;
       gpuLost = true;
+      recoveryEpoch++;
       // In a headset the notice (HTML) cannot be seen: back to the page, where it is
       void renderer.xr.getSession()?.end().catch(() => {});
       // Lost in the background (or heard of just after coming back): the browser reclaimed it, nothing to remember
@@ -2363,7 +2370,14 @@ export class DriveSession {
       this.publish({ gpuLost: { hidden, phase: appPhaseNow, ...(prepared ? { webgpu: true } : {}) } });
     };
     const onContextRestored = () => {
-      if (!disposed) console.info("[gpu] WebGL context restored; the circuit loads again on a new one when the player asks");
+      if (disposed || prepared || !gpuLost) return;
+      if (!recoverWebGLContext) {
+        console.warn("[gpu] WebGL context restored before session initialisation completed; restarting session");
+        host.onGpuRecoveryFailed?.();
+        return;
+      }
+      console.info("[gpu] WebGL context restored; rebuilding GPU resources in place");
+      void recoverWebGLContext();
     };
     /**
      * The GPU layer (gpu-layer.ts): the loss events, the loading's waits for the GPU, and the GPU timer for `?perf=1`
@@ -2487,9 +2501,9 @@ export class DriveSession {
     // The circuit and the player's car drawn depth-only first into High's multisampled scene buffer on an Apple GPU,
     // where ANGLE's multisampled draws shade every hidden layer (depth-prepass.ts; `?lever-prepass=off|on`,
     // shader-levers.ts). WebGL only
-    const depthPrepass =
+    let depthPrepass =
       !webgpuKit && !bare && !tightMemory && (leverOptIn("prepass") || (leverOn("prepass") && /apple/i.test(gpuName ?? ""))) ? createDepthPrepass(compilingDrawn) : null;
-    const postFx = webgpuKit
+    let postFx = webgpuKit
       ? webgpuKit.createPostFx(renderer, scene, camera, { look: POST_LOOK, touch: touchGraphics, multisampling: tightMemory ? 0 : undefined })
       : bare
       ? createBarePostFx(renderer, scene, camera)
@@ -2498,7 +2512,7 @@ export class DriveSession {
           depthPrepass,
         });
     // The colour grade's look for the weather, the time and the circuit (grade-lut.ts), baked as they change
-    const gradeLut = createGradeLut();
+    let gradeLut = createGradeLut();
     // The perf harness switches Ultra's extras on and off in one session through this
     if (profiling) Object.assign(window, { __lcPostFx: postFx, __lcGradeLut: gradeLut, __lcEnv: env });
     // Rain on the windscreen (closed cars) or the visor (open cars) in the onboard views, drawn on the frame's own glass
@@ -2512,7 +2526,7 @@ export class DriveSession {
     // Live reflections of the world on the cars (High / Medium); Low keeps the sky's
     markLoad("session: reflection probe, circuit, HUD", programCount());
     // (the owner's look option `?lever-probe4x=on`: High's faces filmed at 4x, as the view draws: shader-levers.ts)
-    const reflectionProbe = new CarReflectionProbe(renderer, scene, { mobile: tightMemory, gpu: webgpuKit?.nodeSky, msaaFaces: leverOptIn("probe4x") });
+    let reflectionProbe = new CarReflectionProbe(renderer, scene, { mobile: tightMemory, gpu: webgpuKit?.nodeSky, msaaFaces: leverOptIn("probe4x") });
     let reflectionProbeActive = true;
     if (profiling) Object.assign(window, { __lcProbe: reflectionProbe });
     // `?perf=1`: a report of the first 30 s on track (startup-monitor.ts), and a line every 10 s for the whole session
@@ -3862,6 +3876,157 @@ export class DriveSession {
       noteFrameGraphics(graphicsLine(g, lowered));
     };
     this.applyGraphics();
+    /**
+     * Marks surviving scene geometries, materials, and non-render-target textures for fresh upload after WebGL2
+     * context restoration. KTX2 textures whose CPU mipmaps were released after upload are left for
+     * `rehydrateKtx2Textures` so we never upload empty mip arrays.
+     */
+    const markSceneResourcesForUpload = (root: THREE.Object3D) => {
+      const seenGeometries = new Set<THREE.BufferGeometry>();
+      const seenMaterials = new Set<THREE.Material>();
+      const seenTextures = new Set<THREE.Texture>();
+      const markTexture = (value: unknown) => {
+        if (value instanceof THREE.Texture) {
+          if (seenTextures.has(value)) return;
+          seenTextures.add(value);
+          if (value.isRenderTargetTexture) return;
+          if (value.userData?.lcKtx2Released) return;
+          value.needsUpdate = true;
+          return;
+        }
+        if (Array.isArray(value)) {
+          for (const item of value) markTexture(item);
+        }
+      };
+      if (scene.background instanceof THREE.Texture) markTexture(scene.background);
+      if (scene.environment instanceof THREE.Texture) markTexture(scene.environment);
+      root.traverse((obj) => {
+        const meshLike = obj as { geometry?: unknown; material?: unknown };
+        if (meshLike.geometry instanceof THREE.BufferGeometry && !seenGeometries.has(meshLike.geometry)) {
+          const geom = meshLike.geometry;
+          seenGeometries.add(geom);
+          for (const attr of Object.values(geom.attributes) as Array<THREE.BufferAttribute | THREE.InterleavedBufferAttribute>) {
+            if (attr instanceof THREE.InterleavedBufferAttribute) {
+              attr.data.needsUpdate = true;
+            } else {
+              attr.needsUpdate = true;
+            }
+          }
+          if (geom.index) geom.index.needsUpdate = true;
+          for (const morphList of Object.values(geom.morphAttributes)) {
+            for (const attr of morphList) {
+              if (attr instanceof THREE.InterleavedBufferAttribute) {
+                attr.data.needsUpdate = true;
+              } else {
+                attr.needsUpdate = true;
+              }
+            }
+          }
+        }
+        if (obj instanceof THREE.InstancedMesh) {
+          obj.instanceMatrix.needsUpdate = true;
+          if (obj.instanceColor) obj.instanceColor.needsUpdate = true;
+        }
+        if (obj instanceof THREE.SkinnedMesh && obj.skeleton?.boneTexture) {
+          obj.skeleton.boneTexture.needsUpdate = true;
+        }
+        const mats = Array.isArray(meshLike.material) ? meshLike.material : meshLike.material ? [meshLike.material] : [];
+        for (const mat of mats) {
+          if (!(mat instanceof THREE.Material) || seenMaterials.has(mat)) continue;
+          seenMaterials.add(mat);
+          mat.needsUpdate = true;
+          for (const val of Object.values(mat as unknown as Record<string, unknown>)) {
+            markTexture(val);
+          }
+          if ("uniforms" in mat && mat.uniforms && typeof mat.uniforms === "object") {
+            for (const uniform of Object.values(mat.uniforms as Record<string, { value?: unknown }>)) {
+              if (uniform && "value" in uniform) markTexture(uniform.value);
+            }
+          }
+        }
+      });
+    };
+    recoverWebGLContext = async () => {
+      if (disposed || prepared || !gpuLost) return;
+      const epoch = ++recoveryEpoch;
+      try {
+        const gl = renderer.getContext();
+        if (gl.isContextLost()) return;
+        configureRenderer(renderer);
+        setKtx2Renderer(renderer, settings.graphics.quality === "high" || settings.graphics.quality === "ultra");
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        if (liveryTileUploader) setLiveryTileUploader(liveryTileUploader);
+        markLiverySheetsForUpload();
+
+        env.restoreContext();
+        shadowCache?.resetContext();
+
+        idleGradeLut().needsUpdate = true;
+        gradeLut.dispose();
+        gradeLut = createGradeLut();
+
+        if (depthPrepass) {
+          const wasEnabled = depthPrepass.enabled;
+          const wasWithCar = depthPrepass.withCar;
+          depthPrepass.dispose();
+          depthPrepass = createDepthPrepass(compilingDrawn);
+          depthPrepass.enabled = wasEnabled;
+          depthPrepass.withCar = wasWithCar;
+          depthPrepass.setRoot(builtCircuit.sceneGroup);
+          depthPrepass.setCar(carRig.root);
+        }
+
+        windscreenWater.restoreContext();
+
+        postFx.dispose();
+        postFx = bare
+          ? createBarePostFx(renderer, scene, camera)
+          : createPostFx(renderer, scene, camera, {
+              multisampling: tightMemory ? 0 : undefined,
+              depthPrepass,
+            });
+        postFx.addScenePass(windscreenWater);
+        postFx.setSpeedFx?.(0, 0, settings.cameraFeel.vignette > 0 || settings.cameraFeel.radialBlur > 0);
+        postFx.setGradeLut(gradeLut.texture, gradeLut.mix);
+        postFx.setSize(container.clientWidth, container.clientHeight);
+        screensNow = null;
+        layoutScreens(true);
+
+        const trackedRoots = [...reflectionProbe.trackedRoots()];
+        reflectionProbe.dispose();
+        reflectionProbe = new CarReflectionProbe(renderer, scene, { mobile: tightMemory, msaaFaces: leverOptIn("probe4x") });
+        for (const root of trackedRoots) reflectionProbe.track(root);
+        reflectionProbe.setSky(env.probeSky);
+        setWetRoadProbe(null, reflectionProbe.position, 0);
+
+        virtualMirror.restoreContext();
+        wingMirrors?.restoreContext();
+
+        this.applyGraphics();
+        if (profiling) {
+          Object.assign(window, {
+            __lcPostFx: postFx,
+            __lcGradeLut: gradeLut,
+            __lcEnv: env,
+            __lcProbe: reflectionProbe,
+          });
+        }
+
+        markSceneResourcesForUpload(scene);
+        await rehydrateKtx2Textures(scene);
+
+        if (disposed || epoch !== recoveryEpoch) return;
+        if (renderer.getContext().isContextLost()) return;
+        gpuLost = false;
+        this.publish({ gpuLost: null });
+        console.info("[gpu] WebGL context recovered in place");
+      } catch (err) {
+        console.warn("[gpu] WebGL context recovery failed; restarting session:", err);
+        if (!disposed && epoch === recoveryEpoch) {
+          host.onGpuRecoveryFailed?.();
+        }
+      }
+    };
     /** The governor's decision on a frame: take the step (and say so, quietly), or note that every step is taken */
     const onQualityEvent = (event: GovernorEvent, nowMs: number) => {
       const g = settings.graphics;
@@ -10725,6 +10890,7 @@ export class DriveSession {
     this.teardown = () => {
       endClipNow?.(false);
       disposed = true;
+      recoveryEpoch++;
       // The sheet's uploader holds this session's renderer
       if (liveryTileUploader) releaseLiveryTileUploader(liveryTileUploader);
       // Its opponents' jobs waiting while the player drove go now (each skips: the session is gone); the renderer is

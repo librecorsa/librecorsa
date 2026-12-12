@@ -197,7 +197,7 @@ export class WingMirrors {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly carModelRoot: THREE.Object3D;
-  private readonly rt: THREE.RenderTarget | null = null;
+  private rt: THREE.RenderTarget | null = null;
   private readonly screenTarget: (() => THREE.RenderTarget | null) | null;
   private readonly cam: THREE.PerspectiveCamera;
   private readonly slots: MirrorSlot[] = [];
@@ -419,6 +419,26 @@ export class WingMirrors {
       if (2 * (isl.radius / dist) * pxPerM >= MIN_GLASS_PX) return true;
     }
     return false;
+  }
+
+  /** Rebuilds the WebGL render target and rebinds live mirror surface materials after context restore */
+  restoreContext(): void {
+    if (this.disposed || !this.found || !this.rt || isWebGPURenderer(this.renderer)) return;
+    const w = this.rt.width;
+    const h = this.rt.height;
+    this.rt.dispose();
+    const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 0, depthBuffer: true });
+    this.rt = rt;
+    for (const s of this.slots) {
+      s.surface.map = rt.texture;
+      s.surface.needsUpdate = true;
+    }
+    for (const o of this.overlays) {
+      const m = o.material as THREE.MeshBasicMaterial;
+      m.map = rt.texture;
+      m.needsUpdate = true;
+    }
+    this.renderOnNextUpdate = this.surfaceActive;
   }
 
   dispose(): void {
