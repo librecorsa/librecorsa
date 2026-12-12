@@ -297,7 +297,7 @@ import {
   resolveActiveClutchBinding,
   type KeyAction,
 } from "@/lib/input/bindings";
-import { areBoundWheelDevicesPresent, carWheelLockDeg, connectedPads, DeviceInputReader, findPad } from "@/lib/input/device-input";
+import { areBoundWheelDevicesPresent, carWheelLockDeg, connectedPads, DeviceInputReader } from "@/lib/input/device-input";
 import { MenuIdleWatch } from "@/lib/input/menu-idle";
 import {
   lookPad,

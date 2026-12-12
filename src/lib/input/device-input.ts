@@ -46,7 +46,6 @@ import {
   hatAxesOf,
   isHatRestValue,
   isLogitechHidppPad,
-  NON_PEDAL_NON_WHEEL_BASE,
   NOT_A_WHEEL_BASE,
   padHatDirections,
   padUsbIds,
@@ -431,8 +430,6 @@ export const STICK_PEDAL_OUTER = 0.05;
 
 /** What the simulator needs from the device layer */
 export interface DeviceInputSettings {
-  /** Active input device selected by the player; omitted by legacy callers for wheel-then-controller fallback */
-  device?: InputDevice;
   wheel: WheelSettings;
   padButtons: PadButtonBindings;
   /** The controller's pedals; without it the triggers */
@@ -549,30 +546,9 @@ export const isWheelId = (id: string) => {
 
 registerWheelIdPredicate(isWheelId);
 
-/** Known gamepad vendor ids and names that must never be classified as a wheel base */
-const GAMEPAD_NAME = /\b(?:045e|054c|xinput|dualsense|dualshock|gamepad|controller|joy-?con|8bitdo)\b/i;
-
-/**
- * True only for a verified wheel base (by known USB ids or explicit wheel model name), excluding virtual pads,
- * flight gear, pedals, shifters, handbrakes, button boxes, and gamepads (even on non-standard mappings).
- */
+/** Sim wheels rarely report the standard mapping; names (or a listed Logitech's USB ids) give the rest away */
 export function isLikelyWheel(pad: Pick<PadLike, "id" | "mapping">): boolean {
-  if (isVirtualPad(pad.id)) return false;
-  const known = knownPad(pad.id);
-  if (known) return known.kind === "base";
-  if (GAMEPAD_NAME.test(pad.id)) return false;
-  return isWheelId(pad.id) && isWheelBaseId(pad.id);
-}
-
-/**
- * True when a pad is a usable controller (standard or non-standard gamepad) rather than a wheel base,
- * virtual joystick, flight peripheral, or standalone sim accessory (pedals, shifter, handbrake, button box).
- */
-export function isControllerPad(pad: Pick<PadLike, "id" | "mapping">): boolean {
-  if (isVirtualPad(pad.id) || isLikelyWheel(pad)) return false;
-  if (knownPad(pad.id) !== null) return false;
-  if (NOT_A_WHEEL_BASE.test(pad.id) && !GAMEPAD_NAME.test(pad.id)) return false;
-  return true;
+  return isWheelId(pad.id) || pad.mapping !== "standard";
 }
 
 /** The browser's own name for a pad, its vendor/product/mapping tags left out ("Xbox Wireless Controller (STANDARD GAMEPAD …)") */
@@ -713,39 +689,6 @@ export function areBoundWheelDevicesPresent(pads: readonly PadLike[], wheel: Whe
   );
 }
 
-/** Selects the best non-wheel, non-virtual controller pad (standard mapping first, then non-standard gamepads) */
-function selectControllerPad(pads: readonly PadLike[]): PadLike | undefined {
-  for (const p of pads) {
-    if (p.mapping === "standard" && isControllerPad(p)) return p;
-  }
-  for (const p of pads) {
-    if (isControllerPad(p)) return p;
-  }
-  return undefined;
-}
-
-/** Selects the first eligible uncalibrated wheel base */
-function selectWheelPad(pads: readonly PadLike[]): PadLike | undefined {
-  for (const p of pads) {
-    if (isLikelyWheel(p) && (p.axes.length > 0 || p.buttons.length > 0)) return p;
-  }
-  return undefined;
-}
-
-/** Backward-compatible selection when settings.device is omitted: standard controller, then wheel base, then non-standard controller */
-function selectDefaultPad(pads: readonly PadLike[]): PadLike | undefined {
-  for (const p of pads) {
-    if (p.mapping === "standard" && isControllerPad(p)) return p;
-  }
-  for (const p of pads) {
-    if (isLikelyWheel(p) && (p.axes.length > 0 || p.buttons.length > 0)) return p;
-  }
-  for (const p of pads) {
-    if (isControllerPad(p)) return p;
-  }
-  return undefined;
-}
-
 /** The devices a wheel binding names (the steering's, then any separate pedals'); null without a steering binding */
 function boundWheelDevices(wheel: WheelSettings): string | null {
   return wheel.steer
@@ -813,22 +756,18 @@ export class DeviceInputReader {
     pressed.clear();
     const frame: DeviceFrame = { throttle: 0, brake: 0, clutch: 0, handbrake: 0, boostHeld: false, pressed, source: null };
     const wheel = settings.wheel;
-    const mode = settings.device;
-    const watchWheel = mode === undefined || mode === "wheel";
-    const wheelPad = watchWheel && wheel.steer ? findPad(pads, wheel.steer.padId) : undefined;
+    const wheelPad = wheel.steer ? findPad(pads, wheel.steer.padId) : undefined;
     // Pedals on their own USB device count too: losing the brake or clutch pedal silently is worse than losing the wheel
-    const present = watchWheel && areBoundWheelDevicesPresent(pads, wheel);
+    const present = areBoundWheelDevicesPresent(pads, wheel);
     // Lost means the same bound devices were all connected last frame and one is gone now: clearing or rebinding the
     // steering (or the pedals) with everything plugged in is a settings change, not an unplug
-    const devices = watchWheel ? boundWheelDevices(wheel) : null;
+    const devices = boundWheelDevices(wheel);
     if (devices !== null && devices === this.wheelDevices && this.wheelPresent && !present) frame.wheelLost = true;
     this.wheelDevices = devices;
     this.wheelPresent = present;
     let source: string | null = null;
 
-    if (mode === "keyboard") {
-      // Keyboard mode skips all wheel and controller steering, pedal, and button polling
-    } else if (watchWheel && wheel.steer && wheelPad) {
+    if (wheel.steer && wheelPad) {
       frame.source = "wheel";
       source = "wheel";
       const target = wheelSteerValue(
@@ -855,14 +794,14 @@ export class DeviceInputReader {
         if (b && buttonBindingDown(findPad(pads, b.padId), b)) held.add(id);
       }
     } else {
-      const pad =
-        mode === "controller"
-          ? selectControllerPad(pads)
-          : mode === "wheel"
-            ? wheel.steer
-              ? undefined
-              : selectWheelPad(pads)
-            : selectDefaultPad(pads);
+      let controller: PadLike | undefined;
+      for (const p of pads) {
+        if (p.mapping === "standard") {
+          controller = p;
+          break;
+        }
+      }
+      const pad = controller ?? pads[0];
       if (pad) {
         const rawStickX = pad.axes[0] || 0;
         if (pad.mapping === "standard") {
@@ -885,19 +824,18 @@ export class DeviceInputReader {
           // 0.04 at the edge, and past the ramp the axis stays 1:1 (this path is often an uncalibrated wheel)
           const a = Math.abs(rawStickX);
           if (a > 0.04) frame.analogSteer = Math.sign(rawStickX) * (a >= 0.08 ? a : (a - 0.04) * 2);
-          const useWheelPedals = mode !== "controller";
-          const tPad = useWheelPedals && wheel.throttle ? findPad(pads, wheel.throttle.padId) : undefined;
-          const bPad = useWheelPedals && wheel.brake ? findPad(pads, wheel.brake.padId) : undefined;
+          const tPad = wheel.throttle ? findPad(pads, wheel.throttle.padId) : undefined;
+          const bPad = wheel.brake ? findPad(pads, wheel.brake.padId) : undefined;
           frame.throttle =
-            useWheelPedals && wheel.throttle && tPad
+            wheel.throttle && tPad
               ? pedalValue(tPad.axes[wheel.throttle.axis] ?? wheel.throttle.idle, wheel.throttle, 1)
               : (pad.buttons[PAD_THROTTLE_BUTTON]?.value ?? 0);
           frame.brake =
-            useWheelPedals && wheel.brake && bPad
+            wheel.brake && bPad
               ? pedalValue(bPad.axes[wheel.brake.axis] ?? wheel.brake.idle, wheel.brake, wheel.brakeGamma)
               : (pad.buttons[PAD_BRAKE_BUTTON]?.value ?? 0);
-          frame.clutch = useWheelPedals ? axisPedal(pads, wheel.clutch) : 0;
-          frame.wheelClutchConnected = useWheelPedals && Boolean(wheel.clutch && findPad(pads, wheel.clutch.padId));
+          frame.clutch = axisPedal(pads, wheel.clutch);
+          frame.wheelClutchConnected = Boolean(wheel.clutch && findPad(pads, wheel.clutch.padId));
         }
         // A wheel not set up yet shifts on bumpers and leaves MFD / TC dials unbound so wheel paddles never adjust TC
         const likelyWheel = isLikelyWheel(pad);
@@ -932,7 +870,7 @@ export class DeviceInputReader {
     this.triggersDown = triggersDown;
     frame.held = held;
     frame.boostHeld = held.has("boost");
-    frame.handbrake = mode === "keyboard" ? 0 : held.has("handbrake") ? 1 : axisPedal(pads, wheel.handbrake);
+    frame.handbrake = held.has("handbrake") ? 1 : axisPedal(pads, wheel.handbrake);
     return frame;
   }
 }
@@ -952,10 +890,7 @@ const LOGITECH_ID = /logitech|\b046d\b/i;
 export const isWheelBaseId = (id: string) => {
   const known = knownPad(id);
   if (known) return known.kind === "base";
-  if (NOT_A_WHEEL_BASE.test(id)) {
-    return /\bwheel\b/i.test(id) && /pedal/i.test(id) && !NON_PEDAL_NON_WHEEL_BASE.test(id);
-  }
-  return true;
+  return !NOT_A_WHEEL_BASE.test(id) || /\bwheel\b/i.test(id);
 };
 /** Virtual joysticks (vJoy / SimHub Control Mapper) mirror physical devices and should yield to real hardware */
 export const isVirtualPad = (padId: string): boolean => /vjoy|virtual joystick/i.test(padId);
@@ -977,7 +912,7 @@ export function inputWithWheel(device: InputDevice): InputDevice {
 
 export function autoConfigureWheel(pads: readonly PadLike[], current: WheelSettings): Partial<WheelSettings> | null {
   if (current.steer) return null;
-  const wheelPad = pads.find((p) => isLikelyWheel(p) && p.axes.length > 0);
+  const wheelPad = pads.find((p) => isWheelId(p.id) && isWheelBaseId(p.id) && !isVirtualPad(p.id) && p.axes.length > 0);
   if (!wheelPad) return null;
   const known = knownPad(wheelPad.id);
   const type: WheelType =
