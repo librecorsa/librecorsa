@@ -59,13 +59,13 @@ export class SpotterEngine {
 
   /** The context the buffers and the radio chain below belong to: another one (the audio restarted) starts them again */
   private ctx: AudioContext | null = null;
-  private radio: { input: AudioNode; gain: GainNode } | null = null;
+  private radio: RadioChain | null = null;
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly loading = new Set<string>();
   private readonly retryAfterMs = new Map<string, number>();
-  private activeSource: AudioBufferSourceNode | null = null;
+  private activeSource: ActiveClip | null = null;
   /** The radio's click before that call: a call cut while it waits for its moment (a delayed `say`) takes it along */
-  private activeSquelch: AudioBufferSourceNode | null = null;
+  private activeSquelch: ActiveClip | null = null;
 
   update(
     nowMs: number,
@@ -146,13 +146,29 @@ export class SpotterEngine {
     this.stopActive();
   }
 
+  /** Stops active speech/squelch, disconnects the 4-node radio chain, and clears cached buffers; idempotent */
+  dispose(): void {
+    this.reset();
+    this.disconnectRadio();
+    this.ctx = null;
+    this.buffers.clear();
+    this.loading.clear();
+    this.retryAfterMs.clear();
+  }
+
+  private disconnectRadio(): void {
+    if (!this.radio) return;
+    for (const node of this.radio.nodes) node.disconnect();
+    this.radio = null;
+  }
+
   /** Follows the car audio's context, and loads the voice's clips the first time it is heard */
   private attach(out: SpotterOutput, voice: SpotterVoiceId): void {
     const ctx = out.context;
     if (ctx !== this.ctx) {
       this.stopActive();
+      this.disconnectRadio();
       this.ctx = ctx;
-      this.radio = null;
       this.buffers.clear();
       this.loading.clear();
       this.retryAfterMs.clear();
@@ -186,12 +202,16 @@ export class SpotterEngine {
   }
 
   private stopActive(): void {
-    for (const src of [this.activeSource, this.activeSquelch]) {
+    for (const clip of [this.activeSource, this.activeSquelch]) {
+      if (!clip) continue;
+      clip.src.onended = null;
       try {
-        src?.stop();
+        clip.src.stop();
       } catch {
         // Already over
       }
+      clip.src.disconnect();
+      clip.gain.disconnect();
     }
     this.activeSource = null;
     this.activeSquelch = null;
@@ -217,17 +237,30 @@ export class SpotterEngine {
     } else {
       gain.connect(radio.gain);
     }
+    const clip: ActiveClip = { src, gain };
     src.onended = () => {
+      src.disconnect();
       gain.disconnect();
-      if (this.activeSource === src) this.activeSource = null;
+      if (this.activeSource === clip) this.activeSource = null;
     };
-    this.activeSource = src;
+    this.activeSource = clip;
     src.start(at);
   }
 }
 
+interface ActiveClip {
+  src: AudioBufferSourceNode;
+  gain: GainNode;
+}
+
+interface RadioChain {
+  input: AudioNode;
+  gain: GainNode;
+  nodes: AudioNode[];
+}
+
 /** A team radio: 360 Hz to 3.1 kHz, a presence peak at 1.45 kHz, into a gain on the master output */
-function buildRadioChain(ctx: AudioContext, output: AudioNode): { input: AudioNode; gain: GainNode } {
+function buildRadioChain(ctx: AudioContext, output: AudioNode): RadioChain {
   const hp = ctx.createBiquadFilter();
   hp.type = "highpass";
   hp.frequency.value = 360;
@@ -246,11 +279,11 @@ function buildRadioChain(ctx: AudioContext, output: AudioNode): { input: AudioNo
   lp.connect(peak);
   peak.connect(gain);
   gain.connect(output);
-  return { input: hp, gain };
+  return { input: hp, gain, nodes: [hp, lp, peak, gain] };
 }
 
-/** The click of the radio opening: 32 ms of fading noise, at context time `at`; returns its source */
-function playSquelch(ctx: AudioContext, dest: AudioNode, volume: number, at: number): AudioBufferSourceNode {
+/** The click of the radio opening: 32 ms of fading noise, at context time `at`; returns its source and gain */
+function playSquelch(ctx: AudioContext, dest: AudioNode, volume: number, at: number): ActiveClip {
   const len = Math.floor(ctx.sampleRate * 0.032);
   const buf = ctx.createBuffer(1, len, ctx.sampleRate);
   const ch = buf.getChannelData(0);
@@ -261,7 +294,10 @@ function playSquelch(ctx: AudioContext, dest: AudioNode, volume: number, at: num
   g.gain.value = volume * 0.35;
   src.connect(g);
   g.connect(dest);
-  src.onended = () => g.disconnect();
+  src.onended = () => {
+    src.disconnect();
+    g.disconnect();
+  };
   src.start(at);
-  return src;
+  return { src, gain: g };
 }

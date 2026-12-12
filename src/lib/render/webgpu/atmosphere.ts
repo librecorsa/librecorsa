@@ -172,6 +172,8 @@ export interface Atmosphere {
   readonly raysWanted: boolean;
   /** Whether the sun is low enough for rays wherever the camera looks (their stage is built ahead of the first view) */
   readonly raysPossible: boolean;
+  /** Releases GPU resources owned by the atmosphere helper */
+  dispose(): void;
 }
 
 export function createAtmosphere(air: AirUniforms, opts: { reversedDepth: boolean }): Atmosphere {
@@ -676,6 +678,11 @@ export function createAtmosphere(air: AirUniforms, opts: { reversedDepth: boolea
 
     get raysWanted() {
       return raysWanted;
+    },
+
+    dispose() {
+      idle?.dispose();
+      idle = null;
     },
   };
 }

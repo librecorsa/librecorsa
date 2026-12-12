@@ -19,6 +19,12 @@ export const SUPPORT_PLACEMENTS = [
   "wheel-settings",
   /** The Supporter code beside the tip popup */
   "code-panel",
+  /** The persistent footer link on the home page */
+  "footer",
+  /** The quiet support link in the Downloads tab and /download page */
+  "downloads",
+  /** The quiet support link in What's new */
+  "whats-new",
 ] as const;
 export type SupportPlacement = (typeof SUPPORT_PLACEMENTS)[number];
 

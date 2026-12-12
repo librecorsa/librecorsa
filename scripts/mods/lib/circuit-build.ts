@@ -33,7 +33,13 @@ export const OVAL_DEFAULTS: Readonly<Record<string, unknown>> = { maxCrossfall: 
 /** The settings a circuit builder is given: the defaults, with the source's and the modder's own over them */
 export function withCircuitDefaults(own: Readonly<Record<string, unknown>> | undefined, opts: { oval?: boolean } = {}): Record<string, unknown> {
   const oval = opts.oval || own?.type === "oval";
-  return { ...CIRCUIT_DEFAULTS, ...(oval ? OVAL_DEFAULTS : {}), ...(own ?? {}) };
+  const merged = { ...CIRCUIT_DEFAULTS, ...(oval ? OVAL_DEFAULTS : {}), ...(own ?? {}) };
+  if (merged.lineMarginM !== undefined && merged.lineMarginM !== null) {
+    if (typeof merged.lineMarginM !== "number" || !Number.isFinite(merged.lineMarginM) || merged.lineMarginM < 0) {
+      throw new Error(`lineMarginM must be a finite non-negative number, got ${JSON.stringify(merged.lineMarginM)}`);
+    }
+  }
+  return merged;
 }
 
 /** `withCircuitDefaults`, written to `file` for a builder's --settings; returns the file */

@@ -622,7 +622,7 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                       <Icon name="support" className="shrink-0 text-lc-volt" />
                       <span className={TILE_TITLE}>{tx("donateTile.title")}</span>
                     </span>
-                    <span className="lc-hint text-[13px] leading-snug lg:[@media(max-height:60rem)]:hidden">{tx("donateTile.hint")}</span>
+                    <span className="lc-hint text-[13px] leading-snug lg:[@media(max-height:60rem)]:line-clamp-1">{tx("donateTile.hint")}</span>
                   </a>
                 )}
                 </div>
@@ -1133,9 +1133,16 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                 [tm("privacy"), withBasePath("/privacy"), false, ""],
                 [tm("terms"), withBasePath("/terms"), false, ""],
                 [tm("press"), withBasePath("/press"), false, ""],
+                ...(storeBuild ? [] : ([[tx("about.links.support"), data.supportUrl, false, ""]] as const)),
               ] as const
             ).map(([label, href, external, hideBelow]) => (
-              <a key={href} href={href} {...(external ? { target: "_blank", rel: "noopener" } : {})} className={cx(BAR_LINK, hideBelow)}>
+              <a
+                key={href}
+                href={href}
+                onClick={href === data.supportUrl ? () => countSupportPress("footer", "page") : undefined}
+                {...(external ? { target: "_blank", rel: "noopener" } : {})}
+                className={cx(BAR_LINK, hideBelow)}
+              >
                 {label}
                 {external ? <span className="sr-only"> {tc("newTab")}</span> : null}
               </a>

@@ -19,6 +19,8 @@ import argparse
 import json
 import math
 import os
+import re
+import shutil
 import sys
 
 import numpy as np
@@ -1116,6 +1118,18 @@ def carry_lines(old_path, data):
 LIGHT_LINE_TIME_S = 300
 
 
+def validate_line_margin(value):
+    """Validate `lineMarginM` / `edge_m`: None, or a finite non-negative number (rejecting booleans and strings)."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f'lineMarginM must be a finite non-negative number, got {value!r}')
+    edge_val = float(value)
+    if not math.isfinite(edge_val) or edge_val < 0:
+        raise ValueError(f'lineMarginM must be a finite non-negative number, got {value!r}')
+    return edge_val
+
+
 def optimise_lines(track_id, edge_m=None, light=False):
     """Replace the geometric (minimum-curvature) line with each car class's lap-time line: the F1 line (`ro`) and
     the GT3's (`roGt3`), each judged on full physics laps (scripts/ai/optimize-lines.ts). `edge_m`: the car centre's
@@ -1129,7 +1143,10 @@ def optimise_lines(track_id, edge_m=None, light=False):
     cores itself."""
     import subprocess
     from collections import deque
-    edge = ['--edge', str(edge_m)] if edge_m is not None else []
+    if not isinstance(track_id, str) or not re.fullmatch(r'[a-z0-9_]+', track_id):
+        raise ValueError(f'track_id must match [a-z0-9_]+, got {track_id!r}')
+    edge_val = validate_line_margin(edge_m)
+    edge = ['--edge', f'{edge_val:g}'] if edge_val is not None else []
     # In the offline launcher's converter only the optimiser's bundle is there (launcher/converter/build.mjs), run by
     # the Node on PATH
     bundled = os.path.join(ROOT, 'scripts', 'ai', 'optimize-lines.mjs')
@@ -1142,10 +1159,11 @@ def optimise_lines(track_id, edge_m=None, light=False):
         if light:
             args += ['--iters', '1', '--time-limit', str(LIGHT_LINE_TIME_S)]
         if in_converter:
-            cmd, shell = ['node', bundled, *args], False
+            cmd = ['node', bundled, *args]
         else:
-            cmd, shell = 'npx tsx scripts/ai/optimize-lines.ts ' + ' '.join(args), True
-        p = subprocess.Popen(cmd, cwd=ROOT, shell=shell, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            npx = shutil.which('npx') or 'npx'
+            cmd = [npx, 'tsx', 'scripts/ai/optimize-lines.ts', *args]
+        p = subprocess.Popen(cmd, cwd=ROOT, shell=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                              encoding='utf-8', errors='replace')
         # The summary (the lap times and what was kept) once it is done, or the last lines said if it failed
         tail, last = [], deque(maxlen=8)

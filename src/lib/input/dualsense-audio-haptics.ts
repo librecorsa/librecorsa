@@ -215,6 +215,7 @@ export class DualSenseAudioHaptics {
   private node: AudioWorkletNode | null = null;
   private last: HapticParams = { ...SILENT_HAPTICS };
   private starting: Promise<boolean> | null = null;
+  private startGen = 0;
   private watchdog: ReturnType<typeof setTimeout> | null = null;
   private lifecycleBound = false;
   private readonly onVisibilityChange = () => {
@@ -277,13 +278,15 @@ export class DualSenseAudioHaptics {
   start(ask: boolean): Promise<boolean> {
     if (this.running()) return Promise.resolve(true);
     if (this.starting) return this.starting;
-    this.starting = this.doStart(ask).finally(() => {
-      this.starting = null;
+    const p = this.doStart(ask).finally(() => {
+      if (this.starting === p) this.starting = null;
     });
-    return this.starting;
+    this.starting = p;
+    return p;
   }
 
   private async doStart(ask: boolean): Promise<boolean> {
+    const gen = ++this.startGen;
     if (!this.supported()) {
       this.setStatus("unsupported", "HD haptics need Chrome or Edge 110 or later");
       return false;
@@ -293,9 +296,11 @@ export class DualSenseAudioHaptics {
     try {
       deviceId = await this.findDevice(ask);
     } catch (e) {
+      if (gen !== this.startGen) return false;
       this.setStatus("error", e instanceof Error ? e.message : String(e));
       return false;
     }
+    if (gen !== this.startGen) return false;
     if (!deviceId) {
       this.setStatus(
         ask ? "error" : "off",
@@ -304,12 +309,17 @@ export class DualSenseAudioHaptics {
       return false;
     }
     let ctx: SinkAudioContext | null = null;
+    let node: AudioWorkletNode | null = null;
     try {
       ctx = new AudioContext({ latencyHint: "interactive", sampleRate: 48000 }) as SinkAudioContext;
       await ctx.setSinkId?.(deviceId);
+      if (gen !== this.startGen) {
+        void ctx.close().catch(() => {});
+        return false;
+      }
       const dest = ctx.destination;
       if (dest.maxChannelCount < 4) {
-        void ctx.close();
+        void ctx.close().catch(() => {});
         this.setStatus("error", `The browser opened the DualSense with ${dest.maxChannelCount} channels; HD haptics need its 4`);
         return false;
       }
@@ -322,7 +332,11 @@ export class DualSenseAudioHaptics {
       } finally {
         URL.revokeObjectURL(url);
       }
-      const node = new AudioWorkletNode(ctx, "dualsense-haptics", {
+      if (gen !== this.startGen) {
+        void ctx.close().catch(() => {});
+        return false;
+      }
+      node = new AudioWorkletNode(ctx, "dualsense-haptics", {
         numberOfInputs: 0,
         numberOfOutputs: 1,
         outputChannelCount: [4],
@@ -332,6 +346,11 @@ export class DualSenseAudioHaptics {
       });
       node.connect(dest);
       if (ctx.state === "suspended") await ctx.resume().catch(() => {});
+      if (gen !== this.startGen) {
+        node.disconnect();
+        void ctx.close().catch(() => {});
+        return false;
+      }
       this.ctx = ctx;
       this.node = node;
       this.last = { ...SILENT_HAPTICS };
@@ -339,7 +358,9 @@ export class DualSenseAudioHaptics {
       this.setStatus("on");
       return true;
     } catch (e) {
+      node?.disconnect();
       if (ctx) void ctx.close().catch(() => {});
+      if (gen !== this.startGen) return false;
       this.setStatus("error", e instanceof Error ? e.message : String(e));
       return false;
     }
@@ -348,15 +369,23 @@ export class DualSenseAudioHaptics {
   private bindLifecycle(): void {
     if (this.lifecycleBound) return;
     this.lifecycleBound = true;
-    if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.onVisibilityChange);
-    if (typeof window !== "undefined") window.addEventListener("pagehide", this.onPageHide);
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("visibilitychange", this.onVisibilityChange);
+    }
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("pagehide", this.onPageHide);
+    }
   }
 
   private unbindLifecycle(): void {
     if (!this.lifecycleBound) return;
     this.lifecycleBound = false;
-    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onVisibilityChange);
-    if (typeof window !== "undefined") window.removeEventListener("pagehide", this.onPageHide);
+    if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+      document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    }
+    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      window.removeEventListener("pagehide", this.onPageHide);
+    }
   }
 
   private clearWatchdog(): void {
@@ -406,6 +435,8 @@ export class DualSenseAudioHaptics {
   }
 
   async stop(): Promise<void> {
+    this.startGen++;
+    this.starting = null;
     this.clearWatchdog();
     this.unbindLifecycle();
     const ctx = this.ctx;

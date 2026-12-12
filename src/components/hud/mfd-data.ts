@@ -31,6 +31,94 @@ function wrapDs(a: number, b: number, L: number): number {
   return d;
 }
 
+/** Signed time gap (s, + = ahead) from playerS to s given signed road distance ds */
+function gapOf(ds: number, playerS: number, s: number, L: number, speed: number, tracker: LapDeltaTracker | null): number {
+  const ref = tracker?.hasReference
+    ? ds >= 0
+      ? tracker.referenceGapS(playerS, s, L)
+      : tracker.referenceGapS(s, playerS, L)
+    : null;
+  const abs = ref !== null && ref >= 0 ? ref : Math.abs(ds) / speed;
+  return ds >= 0 ? abs : -abs;
+}
+
+/** Closest car ahead or behind for the folded MFD status pill */
+export interface NearestRelative {
+  code: string;
+  gapS: number;
+}
+
+/**
+ * Single-pass nearest-neighbor lookup for the folded MFD pill: finds only the closest car ahead (`dsM >= 0`) and
+ * behind (`dsM < 0`) without allocating or sorting full `RelativeRow` arrays.
+ */
+export function computeNearestRelatives(
+  t: CarTelemetry,
+  tracker: LapDeltaTracker | null,
+  L: number,
+): { ahead: NearestRelative | null; behind: NearestRelative | null } {
+  const playerS = t.trackDistanceM;
+  const standings = t.race?.standings;
+  let bestAheadDs = Infinity;
+  let bestAheadCode = "";
+  let bestAheadS = 0;
+  let bestBehindDs = -Infinity;
+  let bestBehindCode = "";
+  let bestBehindS = 0;
+
+  let hasTrackS = false;
+  if (standings) {
+    for (let i = 0; i < standings.length; i++) {
+      if (standings[i].trackS !== undefined) {
+        hasTrackS = true;
+        break;
+      }
+    }
+  }
+
+  if (standings && hasTrackS) {
+    for (let i = 0; i < standings.length; i++) {
+      const s = standings[i];
+      if (s.isPlayer || s.trackS === undefined) continue;
+      const dsM = wrapDs(playerS, s.trackS, L);
+      if (dsM >= 0) {
+        if (dsM < bestAheadDs) {
+          bestAheadDs = dsM;
+          bestAheadCode = s.driverCode;
+          bestAheadS = s.trackS;
+        }
+      } else if (dsM > bestBehindDs) {
+        bestBehindDs = dsM;
+        bestBehindCode = s.driverCode;
+        bestBehindS = s.trackS;
+      }
+    }
+  } else if (t.peers) {
+    const peers = t.peers;
+    for (let i = 0; i < peers.length; i++) {
+      const p = peers[i];
+      const dsM = wrapDs(playerS, p.trackDistanceM, L);
+      if (dsM >= 0) {
+        if (dsM < bestAheadDs) {
+          bestAheadDs = dsM;
+          bestAheadCode = p.driverCode;
+          bestAheadS = p.trackDistanceM;
+        }
+      } else if (dsM > bestBehindDs) {
+        bestBehindDs = dsM;
+        bestBehindCode = p.driverCode;
+        bestBehindS = p.trackDistanceM;
+      }
+    }
+  }
+
+  const speed = Math.max(15, t.speedMs);
+  return {
+    ahead: bestAheadDs < Infinity ? { code: bestAheadCode, gapS: gapOf(bestAheadDs, playerS, bestAheadS, L, speed, tracker) } : null,
+    behind: bestBehindDs > -Infinity ? { code: bestBehindCode, gapS: gapOf(bestBehindDs, playerS, bestBehindS, L, speed, tracker) } : null,
+  };
+}
+
 /**
  * On-track relative table: the cars nearest the player by road distance, `n` ahead and `n` behind, with the
  * time it takes to close the gap on the road and how many laps up or down each car is. The player goes by their
@@ -71,19 +159,10 @@ export function computeRelatives(
     }
   }
   const speed = Math.max(15, t.speedMs);
-  const gapOf = (ds: number, s: number): number => {
-    const ref = tracker?.hasReference
-      ? ds >= 0
-        ? tracker.referenceGapS(playerS, s, L)
-        : tracker.referenceGapS(s, playerS, L)
-      : null;
-    const abs = ref !== null && ref >= 0 ? ref : Math.abs(ds) / speed;
-    return ds >= 0 ? abs : -abs;
-  };
   const placed: RelativeRow[] = rows.map(({ base, s, race }) => {
     const dsM = wrapDs(playerS, s, L);
     const lapDiff = race !== undefined && me?.raceDistM !== undefined ? Math.round((race - me.raceDistM - dsM) / L) : 0;
-    return { ...base, dsM, gapS: gapOf(dsM, s), lapDiff };
+    return { ...base, dsM, gapS: gapOf(dsM, playerS, s, L, speed, tracker), lapDiff };
   });
   const ahead = placed.filter((r) => r.dsM >= 0).sort((a, b) => a.dsM - b.dsM).slice(0, n).reverse();
   const behind = placed.filter((r) => r.dsM < 0).sort((a, b) => b.dsM - a.dsM).slice(0, n);

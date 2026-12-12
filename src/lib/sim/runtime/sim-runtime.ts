@@ -750,19 +750,29 @@ export class SimRuntime {
         }
       }
       const ct = car.telemetry;
-      this.sharedMem.writeCarState(this.carNumber, this.epoch, stampMs, leadS, this.framesHandled, captured, meter, fieldMeta, {
+      const seq = this.sharedMem.writeCarState(this.carNumber, this.epoch, stampMs, leadS, this.framesHandled, captured, meter, fieldMeta, {
         lapCount: ct.lapCount,
         currentLapMs: ct.currentLapTimeMs,
         lastLapMs: ct.lastLapTimeMs,
         bestLapMs: ct.bestLapTimeMs,
-        lapInvalid: Boolean(ct.lapInvalid),
+        lapInvalid: ct.lapInvalid,
+        lastLapValid: ct.lastLapValid,
+        offTrack: ct.offTrack,
         pitLane: Boolean(ct.pitLane),
         outLap: ct.outLap,
+        trackDistanceM: ct.trackDistanceM,
+        speedKmh: ct.speedKmh,
+        sectorTimesMs: ct.sectorTimesMs,
+        throttle: ct.throttle,
+        brake: ct.brake,
+        steering: ct.steering,
+        gear: ct.gear,
       });
       const event: Extract<SimEvent, { type: "sabState" }> = {
         type: "sabState",
         car: this.carNumber,
         epoch: this.epoch,
+        seq,
         wallMs: stampMs,
         leadS,
         frames: this.framesHandled,

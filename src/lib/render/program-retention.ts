@@ -9,8 +9,8 @@ import type * as THREE from "three";
  * once, so its count never reaches zero. Up to `max` programs: past that new ones come and go as before (three keeps a
  * private map of them too, so a kept program is never let go here). They go with the context at the session's end.
  */
-export function retainWebGLPrograms(renderer: THREE.WebGLRenderer, max = 512): { tick(): void } {
-  const kept = new WeakSet<object>();
+export function retainWebGLPrograms(renderer: THREE.WebGLRenderer, max = 512): { tick(): void; release(): void } {
+  const kept = new Set<{ usedTimes: number }>();
   let count = 0;
   let seenLength = -1;
   return {
@@ -28,6 +28,14 @@ export function retainWebGLPrograms(renderer: THREE.WebGLRenderer, max = 512): {
         p.usedTimes++;
         if (++count >= max) return;
       }
+    },
+    release() {
+      for (const p of kept) {
+        if (p.usedTimes > 0) p.usedTimes--;
+      }
+      kept.clear();
+      count = 0;
+      seenLength = -1;
     },
   };
 }

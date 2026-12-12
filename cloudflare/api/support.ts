@@ -265,7 +265,10 @@ export async function supporterStatusOfKey(db: D1Database, keyHash: string): Pro
   return { supporter: (row?.n ?? 0) > 0, monthly: (row?.monthly ?? 0) === 1 };
 }
 
-/** POST /api/support/code: the driver key's code, made the first time it is asked for */
+/**
+ * POST /api/support/code: the driver key's code and standing. With `create: false` (used to check whether a player
+ * already wears the Supporter badge before showing the support card), it reads without minting a new code row.
+ */
 export async function supporterCode(deps: { db: D1Database; now: () => number; random?: (n: number) => Uint8Array }, request: Request): Promise<Answer> {
   if (Number(request.headers.get("Content-Length") ?? 0) > MAX_CODE_BODY_BYTES) return fail("Body is too large", 413);
   const text = await request.text();
@@ -277,21 +280,24 @@ export async function supporterCode(deps: { db: D1Database; now: () => number; r
     return fail("Body is not valid JSON");
   }
   const driverKey = isRecord(body) ? body.driverKey : undefined;
+  const create = !(isRecord(body) && body.create === false);
   if (typeof driverKey !== "string" || !DRIVER_KEY_RE.test(driverKey)) return fail("Missing driver key. Reload the game and try again");
   const keyHash = await sha256Hex(driverKey);
 
   let code = (await deps.db.prepare("SELECT code FROM supporter_codes WHERE key_hash = ?").bind(keyHash).first<{ code: string }>())?.code ?? null;
-  for (let tries = 0; !code && tries < 5; tries++) {
-    const next = newCode(deps.random);
-    const done = await deps.db
-      .prepare("INSERT OR IGNORE INTO supporter_codes (code, key_hash, created_at) VALUES (?, ?, ?)")
-      .bind(next, keyHash, deps.now())
-      .run();
-    if ((done.meta?.changes ?? 0) > 0) code = next;
-    // Taken by this key in a race with itself: read it back; else the code was someone else's, draw again
-    else code = (await deps.db.prepare("SELECT code FROM supporter_codes WHERE key_hash = ?").bind(keyHash).first<{ code: string }>())?.code ?? null;
+  if (create) {
+    for (let tries = 0; !code && tries < 5; tries++) {
+      const next = newCode(deps.random);
+      const done = await deps.db
+        .prepare("INSERT OR IGNORE INTO supporter_codes (code, key_hash, created_at) VALUES (?, ?, ?)")
+        .bind(next, keyHash, deps.now())
+        .run();
+      if ((done.meta?.changes ?? 0) > 0) code = next;
+      // Taken by this key in a race with itself: read it back; else the code was someone else's, draw again
+      else code = (await deps.db.prepare("SELECT code FROM supporter_codes WHERE key_hash = ?").bind(keyHash).first<{ code: string }>())?.code ?? null;
+    }
+    if (!code) return fail("Couldn't make a code. Try again in a moment", 500);
   }
-  if (!code) return fail("Couldn't make a code. Try again in a moment", 500);
   const [status, credit] = await Promise.all([supporterStatusOfKey(deps.db, keyHash), creditOfKey(deps.db, keyHash)]);
   return { status: 200, body: { ok: true, code, ...status, credit } };
 }

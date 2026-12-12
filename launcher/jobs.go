@@ -301,8 +301,9 @@ func (js *jobs) update(j *job, f func(s *jobStatus)) {
 	js.mu.Unlock()
 }
 
-// startToolchain downloads uv and Node, and has uv fetch Python and the converters' packages
-func (js *jobs) startToolchain() (*jobStatus, error) {
+// startToolchain downloads uv and Node, and has uv fetch Python and the converters' packages.
+// When repair is true, toolchain.json, python/, and uv-cache/ are cleared first for a clean reinstall.
+func (js *jobs) startToolchain(repair bool) (*jobStatus, error) {
 	if js.conv == nil {
 		return nil, errNoConverter
 	}
@@ -310,6 +311,12 @@ func (js *jobs) startToolchain() (*jobStatus, error) {
 		return nil, errUnsupported
 	}
 	return js.start("toolchain", "", "", func(ctx context.Context, j *job) error {
+		if repair {
+			j.log.add("Clearing existing Python installation and uv cache before reinstalling.")
+			if err := js.tc.clearPythonState(); err != nil {
+				return err
+			}
+		}
 		for _, p := range []pinnedFile{js.tc.pins.UV, js.tc.pins.Node} {
 			js.update(j, func(s *jobStatus) { s.Step, s.Done, s.Total = p.Name, 0, p.Size })
 			j.log.add(fmt.Sprintf("%s %s: %s (SHA-256 %s)", p.Name, p.Version, p.URL, p.SHA256))

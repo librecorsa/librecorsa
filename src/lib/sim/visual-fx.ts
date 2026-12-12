@@ -572,6 +572,7 @@ export class SimVisualFxManager {
   private readonly fieldGhosts: { rig: SimCarRig; builtFrame: number; madeFrame: number }[] = [];
   /** The ghost drawn unseen this frame where the player's car is (its programs made), parked again next frame */
   private warmingGhost: { rig: SimCarRig; mats: THREE.Material[] } | null = null;
+  private disposed = false;
 
   /** `gpu`: on a WebGPU session, the kit's node materials for the puffs and the spray (effects-gpu.ts) */
   constructor(gpu?: EffectsGpu) {
@@ -797,6 +798,34 @@ export class SimVisualFxManager {
   public disposeHeadlights(): void {
     for (const hl of this.rigHeadlights.values()) hl.dispose();
     this.rigHeadlights.clear();
+  }
+
+  /** Disposes every active and parked opponent rig, shared FX pools, spray, skidmarks, and puff particles on teardown */
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const entry of this.opponentCars.values()) this.dropOpponentRigs(entry);
+    this.opponentCars.clear();
+    const parked = new Set<SimCarRig>();
+    for (const rigs of this.pool.values()) for (const rig of rigs) parked.add(rig);
+    for (const g of this.fieldGhosts) parked.add(g.rig);
+    if (this.warmingGhost) parked.add(this.warmingGhost.rig);
+    for (const rig of parked) this.dropOpponentRigs({ rig });
+    this.pool.clear();
+    this.prewarms.clear();
+    this.disposeHeadlights();
+    this.disposeFxPool();
+    this.spray.dispose();
+    this.skidGeom.dispose();
+    if (Array.isArray(this.skidMesh.material)) {
+      for (const m of this.skidMesh.material) m.dispose();
+    } else {
+      this.skidMesh.material.dispose();
+    }
+    this.particleMesh.geometry.dispose();
+    this.particleMat.dispose();
+    this.group.removeFromParent();
+    this.group.clear();
   }
 
   /**
@@ -1399,6 +1428,7 @@ export class SimVisualFxManager {
    * loading screen's "opponents" task. Call `hidePrewarmed()` once the warm-up has drawn them.
    */
   public prewarm(vehicle: VehicleModelId | undefined): Promise<void> {
+    if (this.disposed) return Promise.resolve();
     const kind = rigKind(vehicle);
     let job = this.prewarms.get(kind);
     if (!job) {
@@ -1407,6 +1437,7 @@ export class SimVisualFxManager {
     }
     // Each call reports to the loading screen once the rigs are there, not before
     return job.then((built) => {
+      if (this.disposed) return;
       if (built) assetProgress.done('opponents');
       else assetProgress.fail('opponents');
     });
@@ -1428,6 +1459,7 @@ export class SimVisualFxManager {
             ]);
     return template
       .then(() => {
+        if (this.disposed) return false;
         // The rigs attach the cached template in their own `then`, registered before this one returns. One racing
         // rig per AI driver, in its livery, and one ghost
         const builds: { ghost: boolean; livery: LiveryConfig; skin: PortedSkin | null }[] = [
@@ -1444,13 +1476,15 @@ export class SimVisualFxManager {
           this.pool.set(key, [...(this.pool.get(key) ?? []), rig]);
         }
         // A task later the rigs have attached the cached models (each in its own promise callback)
-        return new Promise<void>((resolve) => setTimeout(resolve, 0));
+        return new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 0));
       })
-      .then(() => {
+      .then((built) => {
+        if (!built || this.disposed) return false;
         for (const rig of this.pool.get(poolKey(vehicle, true)) ?? []) ghostify(rig.root);
         return true;
       })
       .catch((err) => {
+        if (this.disposed) return false;
         console.warn('Opponent cars not pre-warmed', err);
         // Not built: the next prewarm() of this kind tries again
         this.prewarms.delete(kind);
@@ -1488,6 +1522,7 @@ export class SimVisualFxManager {
    * drawn once unseen (`stepFieldPrewarm`), so its programs are made before the lights.
    */
   public prewarmField(cars: readonly { vehicle?: VehicleModelId; code: string }[], ghosts: boolean): void {
+    if (this.disposed) return;
     const want = new Map<string, { vehicle: VehicleModelId | undefined; solid: PrewarmBuild[]; ghosts: number }>();
     for (const car of cars) {
       const kind = rigKind(car.vehicle);
@@ -1522,6 +1557,7 @@ export class SimVisualFxManager {
 
   /** One step of the field's prewarm a frame (prewarmField): an unseen ghost parked, a ghost's look, a draw or a build */
   private stepFieldPrewarm(): void {
+    if (this.disposed) return;
     const warm = this.warmingGhost;
     if (warm) {
       // Drawn once: back where the pool keeps it
@@ -1594,6 +1630,7 @@ export class SimVisualFxManager {
    * already handed out are left alone.
    */
   public renewPrewarmed(): Promise<void> {
+    if (this.disposed) return Promise.resolve();
     let renewed = 0;
     for (const rigs of this.pool.values()) {
       for (let i = 0; i < rigs.length; i++) {
@@ -1607,6 +1644,7 @@ export class SimVisualFxManager {
     if (!renewed) return Promise.resolve();
     // A task later the rigs have attached the cached models (each in its own promise callback)
     return new Promise<void>((resolve) => setTimeout(resolve, 0)).then(() => {
+      if (this.disposed) return;
       for (const rigs of this.pool.values()) for (const rig of rigs) if (this.prewarmBuilds.get(rig)?.ghost) ghostify(rig.root);
     });
   }

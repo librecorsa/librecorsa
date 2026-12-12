@@ -238,15 +238,23 @@ export class DualSenseBtHaptics {
   private bindLifecycle(): void {
     if (this.lifecycleBound) return;
     this.lifecycleBound = true;
-    if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.onVisibilityChange);
-    if (typeof window !== "undefined") window.addEventListener("pagehide", this.onPageHide);
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("visibilitychange", this.onVisibilityChange);
+    }
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("pagehide", this.onPageHide);
+    }
   }
 
   private unbindLifecycle(): void {
     if (!this.lifecycleBound) return;
     this.lifecycleBound = false;
-    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onVisibilityChange);
-    if (typeof window !== "undefined") window.removeEventListener("pagehide", this.onPageHide);
+    if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+      document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    }
+    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      window.removeEventListener("pagehide", this.onPageHide);
+    }
   }
 
   private clearWatchdog(): void {
