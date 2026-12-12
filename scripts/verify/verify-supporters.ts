@@ -21,7 +21,7 @@ import { driverNameKey, sha256Hex } from "../../cloudflare/api/board";
 import { CODE_ALPHABET, codeInText, monthStartMs, newCode, paymentOf, webhookSignature } from "../../cloudflare/api/support";
 import type { D1Database, Env } from "../../cloudflare/api/types";
 import { parseBadges, roomNameBadges, type DriverBadge } from "../../src/lib/net/awards";
-import { parseSupporterCode, parseSupportProgress, shownProgress, SUPPORT_GOAL_USD } from "../../src/lib/support-goal";
+import { parseSupporterCode, parseSupporterStatus, parseSupportProgress, shownProgress, SUPPORT_GOAL_USD } from "../../src/lib/support-goal";
 import { fakeD1, fakeR2 } from "../lib/fake-cloudflare";
 
 const failures: string[] = [];
@@ -198,9 +198,15 @@ async function main() {
 
   // Codes
   check("Codes are off without the secret", (await codeOf(off, KEY_A)).status === 404);
+  const checkOnlyC = await call(env, "/api/support/code", { method: "POST", body: JSON.stringify({ driverKey: KEY_C, create: false }), headers: { "Content-Type": "application/json" } });
+  const parsedC = parseSupporterStatus(await checkOnlyC.json());
+  const cRow = await db.prepare("SELECT code FROM supporter_codes WHERE key_hash = ?").bind(await sha256Hex(KEY_C)).first();
+  check("A read-only status check (create: false) mints no code row", checkOnlyC.status === 200 && parsedC?.code === null && parsedC.supporter === false && cRow === null);
   const a1 = await codeOf(env, KEY_A);
   const a2 = await codeOf(env, KEY_A);
   const b1 = await codeOf(env, KEY_B);
+  const checkOnlyA = await call(env, "/api/support/code", { method: "POST", body: JSON.stringify({ driverKey: KEY_A, create: false }), headers: { "Content-Type": "application/json" } });
+  check("Read-only check still returns an existing code", checkOnlyA.status === 200 && parseSupporterStatus(await checkOnlyA.json())?.code === a1.parsed?.code);
   check("A driver key gets a code, the same each time", a1.status === 200 && a1.parsed !== null && a1.parsed.code === a2.parsed?.code, a1.parsed?.code ?? "");
   check("Another key gets its own code", b1.parsed !== null && b1.parsed.code !== a1.parsed?.code);
   check("No badge before supporting", a1.parsed?.supporter === false && a1.parsed.monthly === false);

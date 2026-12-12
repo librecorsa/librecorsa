@@ -35,6 +35,7 @@ export default defineConfig({
       social: [{ icon: "github", label: "Source on GitHub", href: "https://github.com/librecorsa/librecorsa" }],
       sidebar: [
         { label: "Play LibreCorsa", link: "https://librecorsa.org/play" },
+        { label: "Support LibreCorsa", link: "https://librecorsa.org/support" },
         { label: "Overview", link: "/" },
         ...PAGES.filter((p) => p.slug && !p.group).map(page),
         ...groups.map((label) => ({ label, items: PAGES.filter((p) => p.group === label).map(page) })),

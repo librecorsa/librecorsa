@@ -286,6 +286,11 @@ def load_settings(tid, path):
     cfg['credit'] = credit
     if cfg.get('pointToPoint'):
         raise SystemExit('pointToPoint: a model in Blender can only be a closed circuit for now')
+    if cfg.get('lineMarginM') is not None:
+        try:
+            bt.validate_line_margin(cfg['lineMarginM'])
+        except ValueError as e:
+            raise SystemExit(str(e))
     return cfg
 
 
