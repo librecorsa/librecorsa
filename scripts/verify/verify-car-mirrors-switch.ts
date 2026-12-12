@@ -4,6 +4,8 @@
  *   - the switch stores a choice only where it differs from the preset's, so the player's choice stays put through
  *     preset changes and a Reset follows the preset again; old saves follow the preset
  *   - a disabled WingMirrors draws no rear view and puts the plain glass back; enabled it draws one
+ *   - the AMG GT3 Evo's mirrors are overlays on a placeholder material: with Mirrors off that material is dark glass,
+ *     not the export's near-white panel (#535)
  *   - the session gates the car mirrors' pass on the switch, the HUD mirror keeps its own setting, and the row is in
  *     Display > Graphics
  *
@@ -22,6 +24,8 @@ import {
   type GraphicsQuality,
 } from "../../src/lib/settings/player-settings";
 import { WingMirrors } from "../../src/lib/render/wing-mirrors";
+import { gt3MirrorPatches } from "../../src/lib/render/gt3-dash-display";
+import { cleanPortedCarMaterial } from "../../src/lib/render/ported-car-materials";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
@@ -105,6 +109,35 @@ mirrors.update(true, false, body);
 mirrors.update(true, false, body);
 check("switched off mid-drive: no more renders, plain glass again (not a frozen picture)", fake.renders() === afterOn && glassShown() === 2);
 mirrors.dispose();
+
+// ---- The AMG GT3 Evo: its live glass is an overlay, so Mirrors off shows the material underneath (#535)
+{
+  const evoScene = new THREE.Scene();
+  const evoBody = new THREE.Group();
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.05), new THREE.MeshStandardMaterial({ name: "MI_Mercedes_AMG_GT3_Evo_Cockpit_Screen" }));
+  // As the hosted GLB has it: near-white, the glTF default metallic 1, roughness 0.05
+  const exported = new THREE.MeshStandardMaterial({ name: "WorldGridMaterial", color: new THREE.Color(0.9, 0.92, 0.95), metalness: 1, roughness: 0.05 });
+  const base = cleanPortedCarMaterial(exported) as THREE.MeshStandardMaterial;
+  // One wing mirror's glass, inside its island's box and turned toward the driver
+  const glassGeo = new THREE.PlaneGeometry(0.12, 0.07);
+  glassGeo.rotateY(Math.PI + 0.45);
+  glassGeo.translate(0.94, 0.905, 0.02);
+  const evoGlass = new THREE.Mesh(glassGeo, base);
+  evoBody.add(screen, evoGlass);
+  evoScene.add(evoBody);
+  const patches = gt3MirrorPatches(evoBody);
+  const evoFake = fakeRenderer();
+  const evoMirrors = new WingMirrors(evoFake.renderer, evoScene, evoBody, { glassPatches: patches });
+  check("AMG GT3 Evo: the mirror glass is found as patches", patches.length > 0 && evoMirrors.found, `${patches.length} patch(es)`);
+  for (let i = 0; i < 6; i++) evoMirrors.update(true, false, evoBody);
+  check("AMG GT3 Evo, Mirrors off: no rear-view render", evoFake.renders() === 0, `${evoFake.renders()} render(s)`);
+  const brightest = Math.max(base.color.r, base.color.g, base.color.b);
+  check("... and the glass underneath is dark, not the export's white panel", brightest < 0.1 && base.metalness === 0, `colour ${brightest.toFixed(2)}, metalness ${base.metalness}`);
+  check("... still on the mesh (the live view is an overlay, not a swap)", evoGlass.material === base);
+  evoMirrors.update(true, true, evoBody);
+  check("AMG GT3 Evo, Mirrors on: the rear view renders", evoFake.renders() === 1, `${evoFake.renders()} render(s)`);
+  evoMirrors.dispose();
+}
 
 // ---- The session and the settings screen
 const root = join(__dirname, "..", "..");
