@@ -267,17 +267,20 @@ export function SupporterCodeBox({ className }: { className?: string }) {
           </span>
           <Toggle checked={done.credit} onChange={credit} hideState aria-labelledby="supporter-credit" />
         </div>
-      ) : state === "failed" ? (
+      ) : (
         <div className="flex flex-wrap items-center gap-3">
-          <Button size="md" variant="secondary" onClick={ask}>
-            Retry loading code
-          </Button>
-          <LiveRegion as="span" politeness="assertive" className="lc-hint">
-            Couldn’t load a code right now. Try again shortly.
+          {state === "failed" ? (
+            <Button size="md" variant="secondary" onClick={ask}>
+              Retry loading code
+            </Button>
+          ) : (
+            <span className="lc-hint">Loading your code…</span>
+          )}
+          {/* Mounted while loading too: a live region only announces text that changes after it is in the page */}
+          <LiveRegion as="span" politeness="assertive" visuallyHidden={state !== "failed"} className={state === "failed" ? "lc-hint" : undefined}>
+            {state === "failed" ? "Couldn’t load a code right now. Try again shortly." : ""}
           </LiveRegion>
         </div>
-      ) : (
-        <span className="lc-hint">Loading your code…</span>
       )}
       <p className="lc-hint m-0">Forgot to include your code? Email me your driver name and I’ll add the badge manually.</p>
     </div>
