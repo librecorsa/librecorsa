@@ -34,6 +34,17 @@ func TestMain(m *testing.M) {
 			os.Exit(fakeModTool(os.Args[2:]))
 		case os.Args[1] == "python" || os.Args[1] == "run":
 			fmt.Println("uv:", strings.Join(os.Args[1:], " "))
+			if os.Args[1] == "python" {
+				if dir := os.Getenv("UV_PYTHON_INSTALL_DIR"); dir != "" {
+					p := filepath.Join(dir, "cpython-3.14-test", "bin", "python3")
+					os.MkdirAll(filepath.Dir(p), 0o755)
+					os.WriteFile(p, []byte("py"), 0o755)
+				}
+			} else if dir := os.Getenv("UV_CACHE_DIR"); dir != "" {
+				p := filepath.Join(dir, "wheels", "cached")
+				os.MkdirAll(filepath.Dir(p), 0o755)
+				os.WriteFile(p, []byte("ok"), 0o644)
+			}
 			os.Exit(0)
 		}
 	}
@@ -216,6 +227,8 @@ func testToolchain(t *testing.T, dir string) *toolchain {
 	}
 	pinProgram(&tc.pins.UV, exe)
 	pinProgram(&tc.pins.Node, exe)
+	writeFiles(t, tc.pythonDir(), map[string]string{"cpython-3.14-test/bin/python3": "py"})
+	writeFiles(t, tc.uvCacheDir(), map[string]string{"wheels/cached": "ok"})
 	return tc
 }
 
@@ -877,6 +890,43 @@ func TestToolchainJob(t *testing.T) {
 	st := decode[statusAnswer](t, call(s, http.MethodGet, convertPath, ""))
 	if st.Toolchain.State != "ready" {
 		t.Errorf("toolchain %+v", st.Toolchain)
+	}
+}
+
+func TestToolchainRepair(t *testing.T) {
+	s, _ := convertFixture(t)
+	tc := s.imports.jobs.tc
+	// Unknown fields are still refused
+	if w := call(s, http.MethodPost, toolchainPath, `{"extra":true}`); w.Code != http.StatusBadRequest {
+		t.Errorf("unknown field: %d %s", w.Code, w.Body.String())
+	}
+	// Empty JSON object `{}` is accepted (backward-compatible normal install)
+	stalePy := filepath.Join(tc.pythonDir(), "stale.txt")
+	staleCache := filepath.Join(tc.uvCacheDir(), "stale.txt")
+	writeFiles(t, tc.pythonDir(), map[string]string{"stale.txt": "keep-on-normal"})
+	writeFiles(t, tc.uvCacheDir(), map[string]string{"stale.txt": "keep-on-normal"})
+	if w := call(s, http.MethodPost, toolchainPath, `{}`); w.Code != http.StatusAccepted {
+		t.Fatalf("empty object: %d %s", w.Code, w.Body.String())
+	}
+	if job := waitJob(t, s); job.State != jobDone {
+		t.Fatalf("normal job: %+v", job)
+	}
+	if _, err := os.Stat(stalePy); err != nil {
+		t.Errorf("normal install removed %s: %v", stalePy, err)
+	}
+	// `{"repair": true}` clears stale state in python/, uv-cache/, and toolchain.json before reinstalling
+	if w := call(s, http.MethodPost, toolchainPath, `{"repair":true}`); w.Code != http.StatusAccepted {
+		t.Fatalf("repair: %d %s", w.Code, w.Body.String())
+	}
+	job := waitJob(t, s)
+	if job.State != jobDone || !tc.ready(s.imports.jobs.conv) {
+		t.Fatalf("repair job: %+v", job)
+	}
+	if _, err := os.Stat(stalePy); !os.IsNotExist(err) {
+		t.Errorf("repair left stale python file: %v", err)
+	}
+	if _, err := os.Stat(staleCache); !os.IsNotExist(err) {
+		t.Errorf("repair left stale cache file: %v", err)
 	}
 }
 

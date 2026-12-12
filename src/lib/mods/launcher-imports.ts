@@ -295,7 +295,8 @@ export async function putInImportFolder(file: File): Promise<string> {
 export const startTest = async (packageId: string): Promise<LauncherJob> =>
   (await call<{ job: LauncherJob }>("POST", "/__launcher/test", { package: packageId })).job;
 
-export const startToolchain = async (): Promise<LauncherJob> => (await call<{ job: LauncherJob }>("POST", "/__launcher/toolchain")).job;
+export const startToolchain = async (options?: { repair?: boolean }): Promise<LauncherJob> =>
+  (await call<{ job: LauncherJob }>("POST", "/__launcher/toolchain", options?.repair ? { repair: true } : {})).job;
 
 export const cancelJob = async (): Promise<void> => {
   await call("POST", "/__launcher/convert/cancel");

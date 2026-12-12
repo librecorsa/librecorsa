@@ -188,3 +188,89 @@ export function buildTelemetryPacket(t: CarTelemetry, extra: TelemetryOutExtra):
     understeerPct: round(cues.understeer * 100, 1, 0, 100),
   };
 }
+
+/**
+ * Rest packet sent once when leaving active driving (pause, menu, replay, spectating, wheel disconnect, or grid hold):
+ * the last live packet with only its motion and haptic channels at rest, so motion rigs and bass shakers settle instead
+ * of holding the last corner's forces while dashboards keep showing the car as it was (no 0 fuel or lap 0 on a pause).
+ * - At rest: speed, rpm (bass shakers play it as engine vibration), g-forces (gVert 1 g, level ground), yaw rate,
+ *   pitch, roll, wheel slip, steering torque (ffb), the kerb / ABS / TC effect flags and the over/understeer cues
+ * - As last sent: everything else (gear, fuel, lap, lap times, position, track position, tyre and brake temperatures,
+ *   pressures, wear, suspension travel, surfaces, off-track, ERS, DRS, aero mode, pedal and steering inputs)
+ */
+export function buildNeutralTelemetryPacket(last: TelemetryOutPacket, nowMs: number): TelemetryOutPacket {
+  return {
+    ...last,
+    t: round(nowMs, 0),
+    speedKmh: 0,
+    rpm: 0,
+    gLat: 0,
+    gLon: 0,
+    gVert: 1,
+    yawRate: 0,
+    pitch: 0,
+    roll: 0,
+    wheelSlip: [0, 0, 0, 0],
+    kerb: false,
+    abs: false,
+    tc: false,
+    ffb: 0,
+    oversteerPct: 0,
+    understeerPct: 0,
+  };
+}
+
+export type TelemetryOutAction = "live" | "neutral" | "none";
+
+/**
+ * Phase-locked telemetry output scheduler:
+ * - Emits live packets only while `enabled && live`, capped at `hz` (60 Hz) while tolerating small early-frame jitter
+ *   (~16.3–17.0 ms on 60 Hz displays) so cadence does not drop to 30 Hz.
+ * - Emits exactly one `"neutral"` action when transitioning from active driving to non-driving, then `"none"` until
+ *   driving resumes, resetting phase cleanly after pauses or long frame stalls.
+ */
+export class TelemetryOutScheduler {
+  private readonly periodMs: number;
+  private readonly jitterMs: number;
+  private active = false;
+  private nextDueMs = -Infinity;
+
+  constructor(hz = 60) {
+    this.periodMs = 1000 / (hz > 0 ? hz : 60);
+    this.jitterMs = Math.min(2, this.periodMs * 0.15);
+  }
+
+  reset(): void {
+    this.active = false;
+    this.nextDueMs = -Infinity;
+  }
+
+  step(nowMs: number, enabled: boolean, live: boolean): TelemetryOutAction {
+    if (!enabled) {
+      this.reset();
+      return "none";
+    }
+    if (!live) {
+      this.nextDueMs = -Infinity;
+      if (this.active) {
+        this.active = false;
+        return "neutral";
+      }
+      return "none";
+    }
+    if (!Number.isFinite(this.nextDueMs) || nowMs < this.nextDueMs - this.periodMs * 2) {
+      this.active = true;
+      this.nextDueMs = nowMs + this.periodMs;
+      return "live";
+    }
+    if (nowMs < this.nextDueMs - this.jitterMs) {
+      return "none";
+    }
+    this.active = true;
+    this.nextDueMs += this.periodMs;
+    if (this.nextDueMs <= nowMs - this.jitterMs) {
+      this.nextDueMs = nowMs + this.periodMs;
+    }
+    return "live";
+  }
+}
