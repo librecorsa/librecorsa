@@ -1395,8 +1395,7 @@ export class DriveSession {
       kbInput.clutch = 0;
       kbInput.padClutch = 0;
       kbPedalAssist.reset();
-      // The mouse steering and pedals too: they wait for the pointer to come back to the middle, wherever it was left
-      mouseSteerValue = 0;
+      // The mouse pedals too: they wait for the pointer to come back to the middle, wherever it was left
       mousePedals.release();
       mouseButtons.release();
       freeCamKeys.clear();
@@ -4282,12 +4281,9 @@ export class DriveSession {
       mouseSteerValue = mouseSteerFromPointer(e.clientX, window.innerWidth, settings.mouseSteerTravel);
     };
 
-    // The pointer gone off the page: the game no longer sees where it is, so mouse steering and pedals lift until it is back
+    // The pointer gone off the page: the game no longer sees where it is, so the mouse pedals lift until it is back
     const onMouseOut = (e: MouseEvent) => {
-      if (e.relatedTarget === null) {
-        mouseClientY = Number.NaN;
-        mouseSteerValue = 0;
-      }
+      if (e.relatedTarget === null) mouseClientY = Number.NaN;
     };
 
     /** Keys pressed with Alt to move the camera, until they are let go */
