@@ -251,10 +251,19 @@ func TestPinsAreWellFormed(t *testing.T) {
 			t.Errorf("%s: no size for what uv fetches", platform)
 		}
 	}
-	// Every platform a release is built for (launcher/build.mjs)
-	for _, platform := range []string{"darwin/arm64", "darwin/amd64", "windows/amd64", "linux/amd64"} {
+	// Every platform a release is built for (launcher/build.mjs) plus ARM64 desktop targets
+	for _, platform := range []string{"darwin/arm64", "darwin/amd64", "windows/amd64", "windows/arm64", "linux/amd64", "linux/arm64"} {
 		if _, ok := toolchainPins[platform]; !ok {
 			t.Errorf("no pins for %s", platform)
+		}
+	}
+	for _, target := range [][2]string{{"linux", "arm64"}, {"windows", "arm64"}} {
+		tc := newToolchain(t.TempDir(), target[0], target[1])
+		if !tc.ok {
+			t.Errorf("%s/%s: expected ok == true", target[0], target[1])
+		}
+		if got := tc.info(nil).State; got != "missing" {
+			t.Errorf("%s/%s: state = %q, want missing", target[0], target[1], got)
 		}
 	}
 }
@@ -279,8 +288,44 @@ func TestToolchainReady(t *testing.T) {
 	if err := tc.markReady(conv); err != nil {
 		t.Fatal(err)
 	}
+	// toolchain.json alone is not enough when python/ or uv-cache/ is missing or empty
+	if tc.ready(conv) || tc.info(conv).State != "missing" {
+		t.Fatal("ready when python/ and uv-cache/ are missing")
+	}
+	os.MkdirAll(tc.pythonDir(), 0o700)
+	os.MkdirAll(tc.uvCacheDir(), 0o700)
+	if tc.ready(conv) {
+		t.Fatal("ready when python/ and uv-cache/ are empty")
+	}
+	// python/ has a subdir without a managed Python binary
+	writeFiles(t, tc.pythonDir(), map[string]string{"cpython-3.14-test/README": "no binary"})
+	writeFiles(t, tc.uvCacheDir(), map[string]string{"wheels/placeholder": "ok"})
+	if tc.ready(conv) {
+		t.Fatal("ready when python/ has no managed Python binary")
+	}
+	// Adding a managed Python binary makes it ready
+	writeFiles(t, tc.pythonDir(), map[string]string{"cpython-3.14-test/bin/python3": "py"})
+	if !tc.ready(conv) || tc.info(conv).State != "ready" {
+		t.Fatal("not ready after setting up python/ and uv-cache/")
+	}
+	// Deleting uv-cache/ flips state back to missing
+	if err := os.RemoveAll(tc.uvCacheDir()); err != nil {
+		t.Fatal(err)
+	}
+	if tc.ready(conv) || tc.info(conv).State != "missing" {
+		t.Fatal("still ready after deleting uv-cache/")
+	}
+	writeFiles(t, tc.uvCacheDir(), map[string]string{"wheels/placeholder": "ok"})
+	// Deleting python/ flips state back to missing; Windows python.exe layout also satisfies ready
+	if err := os.RemoveAll(tc.pythonDir()); err != nil {
+		t.Fatal(err)
+	}
+	if tc.ready(conv) || tc.info(conv).State != "missing" {
+		t.Fatal("still ready after deleting python/")
+	}
+	writeFiles(t, tc.pythonDir(), map[string]string{"cpython-3.14-win/python.exe": "py"})
 	if !tc.ready(conv) {
-		t.Fatal("not ready after setting up")
+		t.Fatal("not ready with Windows python.exe layout")
 	}
 	// A converter with other packages sets up again
 	conv.requirementsHash = "def"

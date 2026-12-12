@@ -346,33 +346,48 @@ def acd_reads(files):
     file locked by Content Manager's or an extension's protection (one encoded line in place of its values)"""
     lower = {k.lower(): v for k, v in files.items()}
     car = lower.get('car.ini')
-    if car is None or not re.search(r'^[ \t]*\[[A-Z0-9_]+\][ \t]*\r?$', car, re.M):
+    if car is None:
+        return False
+    car_clean = car.removeprefix('\ufeff').removeprefix('\xef\xbb\xbf')
+    if not re.search(r'^[ \t]*\[[A-Za-z0-9_]+\][ \t]*(?:(?:;|//).*)?\r?$', car_clean, re.M):
         return False
 
     def sealed(text):
+        text = text.removeprefix('\ufeff').removeprefix('\xef\xbb\xbf')
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
         return bool(lines) and all(re.match(r'^;\s*[\w$+/=-]{64,}$', ln) for ln in lines)
 
     if any(f in lower and sealed(lower[f]) for f in ('car.ini', 'engine.ini', 'drivetrain.ini', 'suspensions.ini', 'tyres.ini')):
         return False
-    return not (any(k.startswith('cm_decrypt_key') for k in lower) and not re.search(r'^\s*\[BASIC\]', car, re.M | re.I))
+    return not (any(k.startswith('cm_decrypt_key') for k in lower) and not re.search(r'^\s*\[BASIC\]', car_clean, re.M | re.I))
 
 
 def read_acd(acd, car_dir):
     """A data.acd's files, decoded with the key Assetto Corsa makes from the car folder's name"""
     key = [ord(c) for c in acd_key(os.path.basename(os.path.normpath(car_dir)))]
-    d = open(acd, 'rb').read()
+    with open(acd, 'rb') as fh:
+        d = fh.read()
     out, o = {}, 0
     while o < len(d):
+        if o + 4 > len(d):
+            return {}
         nl = struct.unpack_from('<i', d, o)[0]
         o += 4
         if nl < 0:  # versioned archives start with a header word
+            if o + 4 > len(d):
+                return {}
             o += 4
             continue
+        if o + nl > len(d):
+            return {}
         name = d[o:o + nl].decode('latin1')
         o += nl
+        if o + 4 > len(d):
+            return {}
         dl = struct.unpack_from('<i', d, o)[0]
         o += 4
+        if dl < 0 or o + dl * 4 > len(d):
+            return {}
         raw = np.frombuffer(d, np.uint8, dl * 4, o)[::4].astype(np.int32)
         o += dl * 4
         keys = np.resize(np.array(key, np.int32), dl)
@@ -1116,48 +1131,6 @@ PLACEHOLDER_PX = 64
 COVERAGE_GRADED_SHARE = 0.10
 
 
-def _is_multimap_shader(shader):
-    """Whether `shader` is a Kunos/CSP multimap or car paint shader (`*MultiMap*`, `smCarPaint*`)."""
-    sl = (shader or '').lower()
-    return 'multimap' in sl or sl.startswith('smcarpaint')
-
-
-def _is_windscreen_shader(shader):
-    """Whether `shader` is a Kunos/CSP windscreen or glass shader (`ksWindscreen*`, `smGlass*`)."""
-    sl = (shader or '').lower()
-    return sl.startswith('kswindscreen') or sl.startswith('smglass')
-
-
-def _is_tyre_shader(shader):
-    """Whether `shader` is a Kunos/CSP tyre shader (`ksTyres*`)."""
-    return (shader or '').lower().startswith('kstyres')
-
-
-def _ext_emissive_factor(m):
-    """Normalized glTF RGB `emissiveFactor` in [0, 1] from `m['ext_props']['ksEmissive']`, or None when zero/absent."""
-    val = (m.get('ext_props') or {}).get('ksEmissive')
-    if val is None:
-        return None
-    if isinstance(val, (int, float)):
-        rgb = [float(val)] * 3
-    elif isinstance(val, (list, tuple)) and len(val) >= 1:
-        if len(val) == 1:
-            rgb = [float(val[0])] * 3
-        elif len(val) == 2:
-            rgb = [float(val[0]), float(val[1]), 0.0]
-        else:
-            rgb = [float(val[0]), float(val[1]), float(val[2])]
-    else:
-        return None
-    rgb = [max(0.0, v) for v in rgb]
-    peak = max(rgb)
-    if peak <= 0.0:
-        return None
-    if peak > 1.0:
-        rgb = [v / peak for v in rgb]
-    return [round(v, 4) for v in rgb]
-
-
 def metal_mask(m, src, size=None):
     """The metal a multimap's txMaps alpha marks (1 - alpha, 0..1), at `size`, or None when it marks none. Most mods'
     txMaps carry an alpha of 1 all over; a modder who paints one in (the F1 2007 McLaren's skins: about 0.27 on the
@@ -1168,7 +1141,7 @@ def metal_mask(m, src, size=None):
     graded alpha on such a car is still read as chrome (the Copa Montana's grille badge, whose txMaps is its icon at
     0.55: its gold). Nor does the alpha of a txMaps a car's `maps_alpha_no_metal` names, graded or not"""
     t = m['maps'].get('txMaps')
-    if not _is_multimap_shader(m['shader']) or t not in src or m.get('maps_alpha_no_metal'):
+    if 'MultiMap' not in m['shader'] or t not in src or m.get('maps_alpha_no_metal'):
         return None
     a = decode(src[t]).getchannel('A')
     if m.get('maps_alpha_coverage'):
@@ -1346,7 +1319,7 @@ PALETTE_CELL = 8
 PALETTE_COLS = 16
 # Roughness steps a palette material is snapped to
 _ROUGH_BUCKETS = (0.2, 0.35, 0.5, 0.65, 0.8, 0.95)
-_AT_SHADER = re.compile(r'(?:(?:ks|st|ne)PerPixel|_)AT(?:_|$)')
+_AT_SHADER = re.compile(r'(?:ksPerPixel|_)AT(?:_|$)')
 # A damage shader's dents normal map by its name: damage_nm, dmg_nm, body_dmg_n, damamge_nm (a misspelling 2 cars ship)
 _DENTS = re.compile(r'dmg|dama?m?ge', re.I)
 _METALISH = re.compile(r'chrome|metal|alu|steel|titan|rim|hub|exhaust|bolt|screw|disc|disk|brake|calip|iron|gold|bronze',
@@ -1390,7 +1363,7 @@ def auto_spec(m, stats, preset, by_name=None):
     """The spec (as the MATERIALS tables write them) of kn5 material `m`, from its shader and values, plus its class"""
     name, shader, props, maps = m['name'], m['shader'], m['props'], m['maps']
     diff = maps.get('txDiffuse')
-    det = maps.get('txDetail') if _is_multimap_shader(shader) and props.get('useDetail', 0) >= 0.5 else None
+    det = maps.get('txDetail') if 'MultiMap' in shader and props.get('useDetail', 0) >= 0.5 else None
     d = stats(diff) if diff else None
     t = stats(det) if det else None
     words = ' '.join(x for x in (name, diff or '', det or '') if x)
@@ -1400,7 +1373,7 @@ def auto_spec(m, stats, preset, by_name=None):
     metal = 1.0 if fc >= 0.5 or (fmax >= 0.35 and _METALISH.search(words)) else 0.0
     scale = diffuse_dimming(props)
     blend = m['blend'] == 1
-    glass = _is_windscreen_shader(shader) or (blend and bool(_GLASSISH.search(words)))
+    glass = shader == 'ksWindscreen' or (blend and bool(_GLASSISH.search(words)))
     spec = dict(rough=round(rough, 2), metal=metal)
 
     colour, tex, alpha = None, None, 1.0
@@ -1471,7 +1444,7 @@ def auto_spec(m, stats, preset, by_name=None):
     # damage_nm, or dmg_nm as Kunos's own Giulia, Quattroporte and Cayenne have it (`_DENTS`)
     if nrm and 'damage' in shader.lower() and _DENTS.search(nrm):
         nrm = None
-    if nrm and not _is_windscreen_shader(shader):
+    if nrm and shader != 'ksWindscreen':
         n = stats(nrm)
         if n is not None and not n['flat']:
             spec['normal'] = nrm
@@ -1483,13 +1456,13 @@ def auto_spec(m, stats, preset, by_name=None):
     # in the paint's bake (#001133) they were near black
     if paint_of and det:
         pm = by_name[paint_of]
-        own_det = pm['maps'].get('txDetail') if _is_multimap_shader(pm['shader']) and pm['props'].get('useDetail', 0) >= 0.5 else None
+        own_det = pm['maps'].get('txDetail') if 'MultiMap' in pm['shader'] and pm['props'].get('useDetail', 0) >= 0.5 else None
         if own_det and det.lower() != own_det.lower():
             paint_of = None
     if paint_of and not glass:
         # Another part drawn from the paint's own atlas (a banner, a weatherstrip, a wishbone): the paint's texture, so a
         # livery changes one file for both. The atlas's alpha is the multimap mask, not transparency
-        paint_det = (by_name[paint_of]['maps'].get('txDetail') if _is_multimap_shader(by_name[paint_of]['shader']) else None)
+        paint_det = (by_name[paint_of]['maps'].get('txDetail') if 'MultiMap' in by_name[paint_of]['shader'] else None)
         spec.pop('detail', None)
         spec.update(tex=multimap_bake_key(by_name[paint_of], stats) if paint_det else diff, color=(255, 255, 255),
                     mode='OPAQUE', alpha=1.0)
@@ -1499,7 +1472,7 @@ def auto_spec(m, stats, preset, by_name=None):
         spec['tex'] = multimap_bake_key(m, stats) if det else diff
         spec.pop('detail', None)
         spec.update(color=(255, 255, 255), scale=1.0, mode='OPAQUE', alpha=1.0)
-    elif _is_tyre_shader(shader) or name in preset.get('tyre_class', ()):
+    elif shader == 'ksTyres' or name in preset.get('tyre_class', ()):
         # AC's tyre shader, or a tyre an automatic preset found by its name or shape
         cls = 'tyre'
     elif glass:
@@ -1673,7 +1646,7 @@ def stores_alpha(raw):
 def detail_drawn_once(m, src):
     """Whether multimap `m` draws its detail once over its own UVs (detailUVMultiplier 1): a livery, not a weave"""
     uvm = m['props'].get('detailUVMultiplier', 1.0) or 1.0
-    return (_is_multimap_shader(m['shader']) and m['props'].get('useDetail', 0) >= 0.5 and m['maps'].get('txDetail') in src
+    return ('MultiMap' in m['shader'] and m['props'].get('useDetail', 0) >= 0.5 and m['maps'].get('txDetail') in src
             and abs(uvm - 1.0) < 1e-3)
 
 
@@ -1683,7 +1656,7 @@ def finish_map(m, src, fin):
     by txMaps' B and the detail's alpha where the detail is drawn (the coat full at FULL_COAT_ALPHA), the highlight's
     exponent by txMaps' G"""
     maps, props = m['maps'], m['props']
-    if not _is_multimap_shader(m['shader']) or maps.get('txDiffuse') not in src:
+    if 'MultiMap' not in m['shader'] or maps.get('txDiffuse') not in src:
         return None, 1.0
     diffuse = decode(src[maps['txDiffuse']])
     side = min(FINISH_MAP_SIZE, max(diffuse.size))
@@ -1731,7 +1704,7 @@ def weave_map(m, src, fin):
     material's own roughness and the ones between rougher and duller"""
     maps, props = m['maps'], m['props']
     uvm = props.get('detailUVMultiplier', 1.0) or 1.0
-    if (not _is_multimap_shader(m['shader']) or props.get('useDetail', 0) < 0.5 or maps.get('txDetail') not in src
+    if ('MultiMap' not in m['shader'] or props.get('useDetail', 0) < 0.5 or maps.get('txDetail') not in src
             or abs(uvm - 1.0) < 1e-3):
         return None
     det = decode(src[maps['txDetail']])
@@ -1948,17 +1921,14 @@ def export_auto_skins(car_dir, preset, textures, materials, skin_files, out_dir,
             return [maps[s] for s in ('txDiffuse', 'txDetail', 'txMaps') if maps.get(s) in src]
         return [key]
 
-    def image(key, src, mats=by_name):
-        im = baked_image(key, src, mats, max_tex) if key.startswith(('bake:', 'bakemean:')) else decode(src[key])
+    def image(key, src):
+        im = baked_image(key, src, by_name, max_tex) if key.startswith(('bake:', 'bakemean:')) else decode(src[key])
         if max(im.size) > max_tex:
             k = max_tex / max(im.size)
             im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
         return im
 
     base = {**textures, **skin_overrides(car_dir, default_skin, textures, names)}
-    default_mats = [{**m, 'props': dict(m['props']), 'maps': dict(m['maps'])} for m in materials]
-    apply_skin_shader_replacements(car_dir, default_skin, default_mats)
-    default_by_name = {m['name']: m for m in default_mats}
     skins = sorted(d for d in os.listdir(os.path.join(car_dir, 'skins')) if os.path.isdir(os.path.join(car_dir, 'skins', d)))
     ids = unique_skin_ids(preset, skins)
     if only is not None:
@@ -1969,22 +1939,11 @@ def export_auto_skins(car_dir, preset, textures, materials, skin_files, out_dir,
     shown = 0
     for skin in skins:
         src = {**textures, **skin_overrides(car_dir, skin, textures, names)}
-        skin_mats = [{**m, 'props': dict(m['props']), 'maps': dict(m['maps'])} for m in materials]
-        apply_skin_shader_replacements(car_dir, skin, skin_mats)
-        skin_by_name = {m['name']: m for m in skin_mats}
         sid = ids[skin]
         own = []
         shows = preset.get('variant_files', {}).get(preset.get('skin_variants', {}).get(skin, 'base'))
-
-        def mat_changed(key):
-            if not key.startswith(('bake:', 'bakemean:')):
-                return False
-            mname = key.split(':', 1)[1]
-            return skin_by_name[mname]['props'] != default_by_name[mname]['props']
-
         changed = [(fname, key) for fname, key in files
-                   if not ((all(src[n] == base[n] for n in sources(key)) and not mat_changed(key))
-                           or (shows is not None and fname not in shows))]
+                   if not (all(src[n] == base[n] for n in sources(key)) or (shows is not None and fname not in shows))]
         if max_skins is not None and skin != default_skin and changed and shown >= max_skins:
             if left_out is not None:
                 left_out.append(skin)
@@ -1992,7 +1951,7 @@ def export_auto_skins(car_dir, preset, textures, materials, skin_files, out_dir,
         shown += bool(changed) or skin == default_skin
         os.makedirs(os.path.join(out_dir, sid), exist_ok=True)
         for fname, key in changed:
-            im = image(key, src, skin_by_name)
+            im = image(key, src)
             out = os.path.join(out_dir, sid, fname)
             if fname.endswith('.png'):
                 im.convert('RGBA').save(out, format='PNG', optimize=True)
@@ -2000,14 +1959,8 @@ def export_auto_skins(car_dir, preset, textures, materials, skin_files, out_dir,
                 im.convert('RGB').save(out, format='JPEG', quality=jpeg_quality, optimize=True)
             own.append(fname)
             written += 1
-        paint = image(next(k for f, k in files if f == paint_file), src, skin_by_name)
-        ui = {}
-        ui_path = os.path.join(car_dir, 'skins', skin, 'ui_skin.json')
-        if os.path.isfile(ui_path):
-            try:
-                ui = json.loads(open(ui_path, 'rb').read().decode('utf-8-sig', 'replace'))
-            except ValueError:
-                ui = {}
+        paint = image(next(k for f, k in files if f == paint_file), src)
+        ui = read_loose_json(os.path.join(car_dir, 'skins', skin, 'ui_skin.json'))
         entry = {'id': sid, 'name': str(ui.get('skinname', '')).strip(), 'number': str(ui.get('number', '')),
                  'swatch': paint_swatch(paint), 'files': own}
         if preset.get('generated'):
@@ -2573,13 +2526,33 @@ _BROKEN_GLASS = re.compile(r'damage.?glass|glass.?damage|broken.?glass', re.I)
 _BLUR = re.compile(r'blur', re.I)
 
 
+_JSON_STRING_OR_COMMENT = re.compile(r'"(?:[^"\\]|\\.)*"|//[^\r\n]*')
+
+
+def _decode_mod_text(raw):
+    """Decode mod text bytes: UTF-16 by BOM, UTF-8 (with or without BOM), else Windows-1252"""
+    if raw[:2] in (b'\xff\xfe', b'\xfe\xff'):
+        return raw.decode('utf-16', errors='replace')
+    try:
+        return raw.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        return raw.decode('cp1252', errors='replace')
+
+
+def _strip_json_comments(text):
+    """Strip // line comments outside double-quoted JSON strings (preserving URLs like https://...)"""
+    return _JSON_STRING_OR_COMMENT.sub(lambda m: m.group(0) if m.group(0).startswith('"') else '', text)
+
+
 def read_loose_json(path):
-    """A JSON file as mods write them: a byte-order mark, raw line breaks in strings and trailing commas are let pass
-    ({} when it still can't be read)"""
+    """A JSON file as mods write them: a byte-order mark, UTF-16/CP1252 encoding, // comments, raw line breaks in
+    strings and trailing commas are let pass ({} when it still can't be read)"""
     if not os.path.isfile(path):
         return {}
-    text = open(path, 'rb').read().decode('utf-8-sig', 'replace')
-    for attempt in (text, re.sub(r',\s*([}\]])', r'\1', text)):
+    with open(path, 'rb') as fh:
+        text = _decode_mod_text(fh.read()).removeprefix('\ufeff')
+    no_comments = _strip_json_comments(text)
+    for attempt in (text, no_comments, re.sub(r',\s*([}\]])', r'\1', no_comments)):
         try:
             out = json.loads(attempt, strict=False)
             return out if isinstance(out, dict) else {}
@@ -2798,7 +2771,7 @@ def detect_tyres(nodes, materials):
 
         def named(i):
             m = materials[nodes[i]['mesh']['mat']]
-            if _is_tyre_shader(m['shader']):
+            if m['shader'] == 'ksTyres':
                 return 'tyre shader'
             if _TYRE_WORD.search(m['name']) and not _NOT_TYRE.search(m['name']):
                 return 'material name'
@@ -2834,7 +2807,7 @@ def detect_tyres(nodes, materials):
         name = materials[nodes[i]['mesh']['mat']]['name']
         verts[name] = verts.get(name, 0) + len(nodes[i]['mesh']['pos'])
     by_mat = {m['name']: m for m in materials}
-    order = sorted(verts, key=lambda n: (not _is_tyre_shader(by_mat[n]['shader']), -verts[n], n))
+    order = sorted(verts, key=lambda n: (by_mat[n]['shader'] != 'ksTyres', -verts[n], n))
     return {'nodes': set(found), 'materials': tuple(order), 'how': how, 'shared': shared}
 
 
@@ -2847,7 +2820,7 @@ def detect_paint(nodes, materials, overrides, n_skins):
         if wheel_corner(nodes, i) or any(a.startswith('STEER_HR') for a in ancestors(nodes, i)):
             continue
         m = materials[nodes[i]['mesh']['mat']]
-        if m['blend'] == 1 or _is_tyre_shader(m['shader']):
+        if m['blend'] == 1 or m['shader'] == 'ksTyres':
             continue
         pos, _, _, tris = world_mesh(nodes[i])
         if not len(tris):
@@ -2868,7 +2841,7 @@ def detect_paint(nodes, materials, overrides, n_skins):
             s += 1.0
         if _NOT_PAINT.search(name) and not _PAINT_WORD.search(name):
             s -= 2.0
-        if _is_multimap_shader(by_name[name]['shader']):
+        if 'MultiMap' in by_name[name]['shader']:
             s += 0.5
         scores[name] = round(s, 3)
     return max(scores, key=lambda n: (scores[n], area[n])), scores
@@ -2910,7 +2883,7 @@ def detect_windscreen(nodes, materials, eyes):
         if wheel_corner(nodes, i):
             continue
         m = materials[nodes[i]['mesh']['mat']]
-        if _BROKEN_GLASS.search(m['name']) or not (_is_windscreen_shader(m['shader']) or _GLASSISH.search(m['name'])):
+        if _BROKEN_GLASS.search(m['name']) or not (m['shader'] == 'ksWindscreen' or _GLASSISH.search(m['name'])):
             continue
         pos, _, _, tris = world_mesh(nodes[i])
         if len(tris):
@@ -3402,10 +3375,6 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
         if spec.get('emissive') and 'baseColorTexture' in pbr:
             gm['emissiveTexture'] = {'index': pbr['baseColorTexture']['index']}
             gm['emissiveFactor'] = [float(spec['emissive'])] * 3
-        else:
-            ext_em = _ext_emissive_factor(src)
-            if ext_em is not None:
-                gm['emissiveFactor'] = ext_em
         if mode != 'OPAQUE':
             gm['alphaMode'] = mode
         if spec.get('double') or src.get('double_sided'):
@@ -3414,7 +3383,7 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
             # The finish from the AC material's own values (`apply_ac_finish`)
             apply_ac_finish(gm, src, cls, spec, pool, writer)
         ext_keep_mat = kn5_name in ext_preserved_mats or kn5_name.split('@')[0] in ext_preserved_mats
-        if spec.get('palette') and not ext_keep_mat and 'emissiveFactor' not in gm:
+        if spec.get('palette') and not ext_keep_mat:
             # One material per class and finish; its colour comes from the palette (UVs at the colour's cell)
             pkey = (cls, float(spec.get('metal', 0.0)), float(spec['rough']))
             linear = np.array(colour[:3])
@@ -3819,36 +3788,6 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
     return extras, skin_files
 
 
-def apply_kn5_extensions(car_dir, kn5_name, data, textures, materials, nodes, *,
-                         skin=None, apply_shaders=True, verbose=False):
-    """Apply extension base model replacements, extra shapes, tyres, and (when `apply_shaders`) shader replacements
-    to a loaded KN5 tuple. Returns `(cfg, ext_tyres_info, ext_material_fx)`."""
-    base_cfg = ac_ext_config.load_car_ext_config(car_dir, skin=None)
-    if base_cfg.sections:
-        base_rep = ac_ext_config.apply_base_model_replacements(
-            base_cfg, car_dir, os.path.basename(kn5_name), textures, materials, nodes, read_kn5, EncryptedKn5
-        )
-        extra_shapes = ac_ext_config.synthesize_extra_shapes(base_cfg, car_dir, textures, materials, nodes, extension_texture)
-        if verbose and (base_rep['hidden'] or base_rep['inserted'] or extra_shapes):
-            print(f"  extension model replacements: {base_rep['hidden']} hidden, inserted {base_rep['inserted']}, "
-                  f"extra shapes {extra_shapes}")
-    # The tyres as the mod's extension config draws them on the default compound, in one material
-    ext = apply_extension_tyres(car_dir, data, textures, materials, nodes, cfg=base_cfg)
-    merged = merge_tyre_textures(textures, materials, nodes)
-    if verbose and (ext['hidden'] or ext['textures'] or merged):
-        print(f"  extension tyres ({ext['compound']}): {len(ext['hidden'])} meshes hidden, textures {ext['textures']}, "
-              f"merged {merged}")
-    if not apply_shaders:
-        return base_cfg, ext, []
-    cfg = base_cfg if skin is None else ac_ext_config.load_car_ext_config(car_dir, skin)
-    ext_material_fx = ac_ext_config.apply_shader_replacements(
-        cfg, car_dir, textures, materials, nodes, extension_texture
-    ) if cfg.sections else []
-    if verbose and ext_material_fx:
-        print(f'  extension material FX: {len(ext_material_fx)} materials')
-    return cfg, ext, ext_material_fx
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('car_dir', nargs='?', help='the AC car folder (content/cars/<id>)')
@@ -3910,9 +3849,21 @@ def main():
         data = read_car_data(a.car_dir)
         kn5_name = a.kn5 or find_kn5(a.car_dir, data)
         loaded = read_kn5(os.path.join(a.car_dir, kn5_name))
-        _, ext, _ = apply_kn5_extensions(
-            a.car_dir, kn5_name, data, *loaded, apply_shaders=False, verbose=True
-        )
+        base_cfg = ac_ext_config.load_car_ext_config(a.car_dir, skin=None)
+        if base_cfg.sections:
+            base_rep = ac_ext_config.apply_base_model_replacements(
+                base_cfg, a.car_dir, os.path.basename(kn5_name), *loaded, read_kn5, EncryptedKn5
+            )
+            extra_shapes = ac_ext_config.synthesize_extra_shapes(base_cfg, a.car_dir, *loaded, extension_texture)
+            if base_rep['hidden'] or base_rep['inserted'] or extra_shapes:
+                print(f"  extension model replacements: {base_rep['hidden']} hidden, inserted {base_rep['inserted']}, "
+                      f"extra shapes {extra_shapes}")
+        # The tyres as the mod's extension config draws them on the default compound, in one material
+        ext = apply_extension_tyres(a.car_dir, data, *loaded, cfg=base_cfg)
+        merged = merge_tyre_textures(*loaded)
+        if ext['hidden'] or ext['textures'] or merged:
+            print(f"  extension tyres ({ext['compound']}): {len(ext['hidden'])} meshes hidden, textures {ext['textures']}, "
+                  f"merged {merged}")
         ui = read_loose_json(os.path.join(a.car_dir, 'ui', 'ui_car.json'))
         title = str(ui.get('name') or '').strip() or None
         preset = auto_preset(a.car_dir, loaded, data, kn5_name, title=title)
@@ -3958,11 +3909,6 @@ def main():
             # The model read afresh for the skins: the first copy let go before, so a large one isn't held twice
             loaded = None
             textures, materials, kn5_nodes = read_kn5(kn5)
-            if preset.get('auto'):
-                apply_kn5_extensions(
-                    a.car_dir, os.path.basename(kn5), data, textures, materials, kn5_nodes,
-                    skin=None, apply_shaders=True, verbose=False
-                )
             mark_maps_alpha_coverage(materials, preset)
             if preset.get('part_nodes'):
                 add_model_replacements(a.car_dir, os.path.basename(kn5), textures, materials, kn5_nodes,
