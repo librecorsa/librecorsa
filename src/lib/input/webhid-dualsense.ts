@@ -483,15 +483,26 @@ export class DualSenseHid {
   /** Everything back to rest, the player LEDs and mic LED off (leaving the car, closing the tab) */
   release(): void {
     this.desired = { ...this.desired, rumble: { low: 0, high: 0 }, leftTrigger: TRIGGER_OFF, rightTrigger: TRIGGER_OFF, playerLeds: 0, micLed: "off" };
-    if (this.watchdog !== null) clearTimeout(this.watchdog);
-    this.watchdog = null;
+    if (this.watchdog !== null) {
+      clearTimeout(this.watchdog);
+      this.watchdog = null;
+    }
+    if (this.flushTimer !== null) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
+    if (this.testTimer !== null) {
+      clearTimeout(this.testTimer);
+      this.testTimer = null;
+    }
+    this.test = null;
     this.flush(true);
   }
 
   private flush(force = false): void {
     const device = this.device;
     if (!device || !this.transport) return;
-    if (this.writing) {
+    if (this.writing && !force) {
       this.dirty = true;
       return;
     }
@@ -506,11 +517,15 @@ export class DualSenseHid {
       }
       return;
     }
+    if (this.flushTimer !== null) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
     const base = this.test && t < this.test.untilMs ? { ...this.desired, ...this.test.output } : this.desired;
     // The rumble emulation is claimed only while a motor runs, then released with one report at rest: its flags would
     // otherwise hold the actuators for it, ahead of the audio haptics
     const motors = base.rumble !== null && (base.rumble.low > 0 || base.rumble.high > 0);
-    const out = motors ? base : { ...base, rumble: this.sentRumble ? { low: 0, high: 0 } : null };
+    const out = motors ? base : { ...base, rumble: this.sentRumble || (force && base.rumble !== null) ? { low: 0, high: 0 } : null };
     const hadBtHapticsInit = this.btHapticsInitPending;
     const block = buildCommonBlock(out, {
       vibrationV2: this.vibrationV2,
@@ -529,19 +544,23 @@ export class DualSenseHid {
     const hadSetup = this.lightbarSetupPending;
     this.lightbarSetupPending = false;
     this.btHapticsInitPending = false;
-    device
-      .sendReport(reportId, data)
-      .catch((e: unknown) => {
-        if (hadSetup) this.lightbarSetupPending = true;
-        if (hadBtHapticsInit) this.btHapticsInitPending = true;
-        this.sentRumble = rumbleBefore;
-        this.sentBlock = null;
-        if (this.status.state === "connected") this.setStatus({ message: `Write failed: ${errorMessage(e)}` });
-      })
-      .finally(() => {
-        this.writing = false;
-        if (this.dirty) this.flush();
-      });
+    try {
+      device
+        .sendReport(reportId, data)
+        .catch((e: unknown) => {
+          if (hadSetup) this.lightbarSetupPending = true;
+          if (hadBtHapticsInit) this.btHapticsInitPending = true;
+          this.sentRumble = rumbleBefore;
+          this.sentBlock = null;
+          if (this.status.state === "connected") this.setStatus({ message: `Write failed: ${errorMessage(e)}` });
+        })
+        .finally(() => {
+          this.writing = false;
+          if (this.dirty) this.flush();
+        });
+    } catch {
+      this.writing = false;
+    }
   }
 }
 
