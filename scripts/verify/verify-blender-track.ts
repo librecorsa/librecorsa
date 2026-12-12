@@ -12,7 +12,7 @@
  *   npx tsx scripts/verify/verify-blender-track.ts
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import blenderTrack, { findBlenderSettings } from "../mods/importers/blender-track";
@@ -23,6 +23,10 @@ let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name.padEnd(84)} ${detail}`);
   if (!ok) failed++;
+}
+
+function sameFile(a: string, b: string): boolean {
+  return existsSync(a) && existsSync(b) && realpathSync.native(a) === realpathSync.native(b);
 }
 
 const tmp = mkdtempSync(join(tmpdir(), "verify-blender-track-"));
@@ -37,7 +41,7 @@ async function main(): Promise<void> {
     writeFileSync(glb, "glTF");
     writeFileSync(upperJson, "{}");
     const found = findBlenderSettings(glb);
-    check("findBlenderSettings resolves uppercase .JSON beside .glb", found === upperJson, found);
+    check("findBlenderSettings resolves uppercase .JSON beside .glb", sameFile(found, upperJson), found);
 
     const mixedDir = join(tmp, "settings-mixed");
     mkdirSync(mixedDir, { recursive: true });
@@ -46,7 +50,7 @@ async function main(): Promise<void> {
     writeFileSync(upperGlb, "glTF");
     writeFileSync(mixedJson, "{}");
     const foundMixed = findBlenderSettings(upperGlb);
-    check("findBlenderSettings matches stem and extension case-insensitively", foundMixed === mixedJson, foundMixed);
+    check("findBlenderSettings matches stem and extension case-insensitively", sameFile(foundMixed, mixedJson), foundMixed);
   }
 
   // --- removeWorkingTrackBuild guardrail ---
