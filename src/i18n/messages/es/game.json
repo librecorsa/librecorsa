@@ -1210,7 +1210,8 @@
   },
   "playError": {
     "title": "El simulador se detuvo",
-    "body": "WebGL o la física no pudieron iniciarse. Actualizar el navegador o el driver de gráficos, o activar la aceleración por hardware, suele solucionarlo.",
+    "body": "El juego se detuvo por un error inesperado. Pulsa Reiniciar simulador para volver; si se repite, envía un reporte con el texto del recuadro gris.",
+    "translated": "El traductor del navegador cambió la página y el juego no pudo seguir. Desactiva la traducción para librecorsa.org y recarga.",
     "detail": "Detalle del error",
     "restart": "Reiniciar simulador"
   },

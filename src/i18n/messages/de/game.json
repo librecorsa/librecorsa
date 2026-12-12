@@ -1210,7 +1210,8 @@
   },
   "playError": {
     "title": "Der Simulator wurde gestoppt",
-    "body": "WebGL oder die Physik konnte nicht gestartet werden. Meist hilft es, Browser oder Grafiktreiber zu aktualisieren oder die Hardwarebeschleunigung einzuschalten.",
+    "body": "Das Spiel wurde durch einen unerwarteten Fehler angehalten. Drücke „Simulator neu starten“, um zurückzukehren; passiert es wieder, sende eine Meldung mit dem Text aus dem grauen Kasten.",
+    "translated": "Die Übersetzung deines Browsers hat die Seite verändert, und das Spiel konnte nicht weiterlaufen. Schalte die Übersetzung für librecorsa.org aus und lade die Seite neu.",
     "detail": "Fehlerdetails",
     "restart": "Simulator neu starten"
   },

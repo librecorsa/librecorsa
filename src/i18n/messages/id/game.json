@@ -1210,7 +1210,8 @@
   },
   "playError": {
     "title": "Simulator berhenti",
-    "body": "WebGL atau mesin fisika gagal dimulai. Memperbarui browser atau driver grafis, atau mengaktifkan akselerasi perangkat keras, biasanya mengatasinya.",
+    "body": "Game berhenti karena kesalahan yang tidak terduga. Tekan “Mulai ulang simulator” untuk kembali; jika terjadi lagi, kirim laporan beserta teks di kotak abu-abu.",
+    "translated": "Terjemahan browser mengubah halaman sehingga game tidak bisa dilanjutkan. Matikan terjemahan untuk librecorsa.org, lalu muat ulang.",
     "detail": "Detail kesalahan",
     "restart": "Mulai ulang simulator"
   },

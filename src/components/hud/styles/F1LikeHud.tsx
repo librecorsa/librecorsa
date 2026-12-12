@@ -369,7 +369,7 @@ const TimingCard: React.FC<{ t: CarTelemetry; deltaS: number | null; lapInvalid:
             style={t.bestLapTimeMs && myBestIsSession ? { color: HUD_BEST } : undefined}
           >
             {t.bestLapTimeMs && myBestIsSession ? <Icon name="time" size="xs" className="size-3.5" /> : null}
-            {formatLapTime(t.bestLapTimeMs)}
+            <span>{formatLapTime(t.bestLapTimeMs)}</span>
           </span>
         </div>
 

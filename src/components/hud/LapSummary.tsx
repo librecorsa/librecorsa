@@ -318,6 +318,8 @@ export const LapSummary: React.FC<LapSummaryProps> = (props) => {
     <div
       key={s.lapNumber}
       ref={boxRef}
+      // Out of the browser's page translation, as the game is (src/app/play/page.tsx): the body it lands in isn't (#336)
+      translate="no"
       data-lap-chip={chip ? "" : undefined}
       inert={hidden}
       className={`lc-ui-zoom lc-panel-in fixed z-(--z-lc-toast) ${

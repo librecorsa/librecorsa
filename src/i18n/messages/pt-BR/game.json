@@ -1210,7 +1210,8 @@
   },
   "playError": {
     "title": "O simulador parou",
-    "body": "O WebGL ou a física não conseguiu iniciar. Atualizar o navegador ou o driver de vídeo, ou ativar a aceleração por hardware, costuma resolver.",
+    "body": "O jogo parou por causa de um erro inesperado. Toque em “Reiniciar simulador” para voltar; se acontecer de novo, envie um relatório com o texto da caixa cinza.",
+    "translated": "A tradução do navegador alterou a página e o jogo não conseguiu continuar. Desative a tradução para librecorsa.org e recarregue a página.",
     "detail": "Detalhe do erro",
     "restart": "Reiniciar simulador"
   },

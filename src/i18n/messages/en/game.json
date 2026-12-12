@@ -1211,7 +1211,8 @@
   },
   "playError": {
     "title": "Simulator stopped",
-    "body": "WebGL or the physics engine failed to start. Updating your browser or graphics driver, or enabling hardware acceleration, usually fixes this.",
+    "body": "The game stopped on an unexpected error. Press Restart to go back; if it happens again, send a report with the text in the grey box.",
+    "translated": "Your browser's translation changed the page and the game couldn't continue. Turn off translation for librecorsa.org and reload.",
     "detail": "Error detail",
     "restart": "Restart simulator"
   },

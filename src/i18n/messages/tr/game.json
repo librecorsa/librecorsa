@@ -1210,7 +1210,8 @@
   },
   "playError": {
     "title": "Simülatör durdu",
-    "body": "WebGL veya fizik motoru başlatılamadı. Tarayıcını veya ekran kartı sürücünü güncellemek ya da donanım hızlandırmayı açmak genellikle sorunu çözer.",
+    "body": "Oyun beklenmeyen bir hata yüzünden durdu. Geri dönmek için Simülatörü yeniden başlat’a bas; tekrar olursa gri kutudaki metinle bir rapor gönder.",
+    "translated": "Tarayıcının çevirisi sayfayı değiştirdi ve oyun devam edemedi. librecorsa.org için çeviriyi kapat ve sayfayı yenile.",
     "detail": "Hata ayrıntısı",
     "restart": "Simülatörü yeniden başlat"
   },

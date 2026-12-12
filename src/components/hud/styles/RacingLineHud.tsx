@@ -451,7 +451,7 @@ const TimingPlate: React.FC<{ t: CarTelemetry; deltaS: number | null; lapInvalid
             style={holdsBest ? { color: HUD_BEST } : undefined}
           >
             {holdsBest ? <Icon name="time" size="xs" label={w.sessionBest} className="size-3 self-center" /> : null}
-            {formatLapTime(t.bestLapTimeMs)}
+            <span>{formatLapTime(t.bestLapTimeMs)}</span>
           </span>
         </div>
       </div>

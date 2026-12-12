@@ -1210,7 +1210,8 @@
   },
   "playError": {
     "title": "Il simulatore si è fermato",
-    "body": "WebGL o la fisica non sono riusciti ad avviarsi. Di solito si risolve aggiornando il browser o il driver grafico, oppure attivando l’accelerazione hardware.",
+    "body": "Il gioco si è fermato per un errore imprevisto. Premi «Riavvia il simulatore» per tornare indietro; se succede di nuovo, invia una segnalazione con il testo del riquadro grigio.",
+    "translated": "La traduzione del browser ha modificato la pagina e il gioco non è riuscito a proseguire. Disattiva la traduzione per librecorsa.org e ricarica la pagina.",
     "detail": "Dettaglio dell’errore",
     "restart": "Riavvia il simulatore"
   },

@@ -67,7 +67,9 @@ export const TimingPlate: React.FC<{ t: CarTelemetry; deltaS: number | null; lap
           {lapInvalid ? (
             <span className={`${TAG} bg-lc-loss text-lc-chalk`}>
               <Icon name="trackLimits" size="xs" className="size-3" />
-              {w.invalid}
+              {/* Its own span: the out-lap tag reuses this one, and a bare text node beside the icon is one a browser's
+                  page translation swaps, which React then fails to remove (#336) */}
+              <span>{w.invalid}</span>
             </span>
           ) : t.outLap ? (
             <span className={`${TAG} bg-lc-titanium text-lc-fog`}>{w.outLap}</span>

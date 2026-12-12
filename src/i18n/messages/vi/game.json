@@ -1210,7 +1210,8 @@
   },
   "playError": {
     "title": "Trình mô phỏng đã dừng",
-    "body": "WebGL hoặc hệ thống vật lý không thể khởi động. Cập nhật trình duyệt, trình điều khiển đồ họa hoặc bật tăng tốc phần cứng thường sẽ khắc phục được.",
+    "body": "Game đã dừng do một lỗi không mong muốn. Nhấn “Khởi động lại trình mô phỏng” để quay lại; nếu lỗi lặp lại, hãy gửi báo cáo kèm nội dung trong ô màu xám.",
+    "translated": "Tính năng dịch của trình duyệt đã thay đổi trang nên game không thể tiếp tục. Hãy tắt dịch cho librecorsa.org rồi tải lại trang.",
     "detail": "Chi tiết lỗi",
     "restart": "Khởi động lại trình mô phỏng"
   },

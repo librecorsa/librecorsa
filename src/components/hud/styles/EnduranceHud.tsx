@@ -282,14 +282,14 @@ const Timing: React.FC<{
         <span className={LBL}>{w.last}</span>
         <span className={`${value} flex items-center gap-2 ${t.lastLapValid === false ? "text-lc-loss" : "text-lc-chalk"}`}>
           {t.lastLapValid === false && t.lastLapTimeMs ? <span className={`${TAG} bg-lc-loss text-lc-void`}>{w.lapCut}</span> : null}
-          {formatLapTime(t.lastLapTimeMs)}
+          <span>{formatLapTime(t.lastLapTimeMs)}</span>
         </span>
       </div>
       <div className={KV}>
         <span className={LBL}>{w.best}</span>
         <span className={`${value} flex items-center gap-1.5 ${t.bestLapTimeMs && bestIsSession ? "text-lc-best" : "text-lc-chalk"}`}>
           {t.bestLapTimeMs && bestIsSession ? <Icon name="time" size="xs" className="size-3.5" /> : null}
-          {formatLapTime(t.bestLapTimeMs)}
+          <span>{formatLapTime(t.bestLapTimeMs)}</span>
         </span>
       </div>
       <div className={`flex h-[46px] items-center justify-between gap-3 border-b px-3.5 ${HAIR}`}>

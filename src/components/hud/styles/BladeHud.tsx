@@ -105,20 +105,22 @@ const LapTiming: React.FC<{ t: CarTelemetry; w: Words }> = ({ t, w }) => {
         <HotEl fields={clockFields} />
         <span className="flex flex-col items-end gap-[7px] pb-px">
           <span className={TIME_LBL}>{w.lapTime}</span>
-          {/* Invalid, out-lap, or on for a personal best: a word that comes and goes, not a reading */}
+          {/* Invalid, out-lap, or on for a personal best: a word that comes and goes, not a reading. A word beside an
+              icon has a span of its own: React then never removes or inserts beside a bare text node, which a browser's
+              page translation swaps for its own (the game stopped at the line, #336) */}
           <HotSlot keys={(c) => [c.lapInvalid, Boolean(c.t.outLap), c.deltaS !== null && c.deltaS < 0]}>
             {(c) =>
               c.lapInvalid ? (
                 <span className={`${TIME_TYPE} inline-flex items-center gap-1 text-lc-loss`}>
                   <Icon name="trackLimits" size="xs" className="size-3" />
-                  {w.invalid}
+                  <span>{w.invalid}</span>
                 </span>
               ) : c.t.outLap && !c.t.race ? (
                 <span className={TIME_LBL}>{w.outLap}</span>
               ) : c.deltaS !== null && c.deltaS < 0 && !c.t.outLap ? (
                 <span dir="auto" className={`${TIME_TYPE} inline-flex items-center gap-1 text-lc-gain`}>
                   <Trend direction="up" size={9} />
-                  {w.onPb}
+                  <span>{w.onPb}</span>
                 </span>
               ) : (
                 <span className={TIME_LBL} aria-hidden>
@@ -134,7 +136,7 @@ const LapTiming: React.FC<{ t: CarTelemetry; w: Words }> = ({ t, w }) => {
           <span className={TIME_LBL}>{w.last}</span>
           <b className={`${TIME_VAL} inline-flex items-center gap-1 ${t.lastLapValid === false ? "text-lc-loss" : ""}`}>
             {t.lastLapValid === false && t.lastLapTimeMs ? <Icon name="trackLimits" size="xs" label={w.invalid} className="size-3" /> : null}
-            {formatLapTime(t.lastLapTimeMs)}
+            <span>{formatLapTime(t.lastLapTimeMs)}</span>
           </b>
         </div>
         <div className={TIME_CELL}>

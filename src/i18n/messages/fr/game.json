@@ -1210,7 +1210,8 @@
   },
   "playError": {
     "title": "Le simulateur s’est arrêté",
-    "body": "WebGL ou la physique n’a pas pu démarrer. Mettre à jour votre navigateur ou votre pilote graphique, ou activer l’accélération matérielle, règle généralement le problème.",
+    "body": "Le jeu s’est arrêté à cause d’une erreur inattendue. Appuyez sur « Relancer le simulateur » pour revenir ; si cela se reproduit, envoyez un rapport avec le texte de l’encadré gris.",
+    "translated": "La traduction de votre navigateur a modifié la page et le jeu n’a pas pu continuer. Désactivez la traduction pour librecorsa.org et rechargez la page.",
     "detail": "Détail de l’erreur",
     "restart": "Relancer le simulateur"
   },
