@@ -45,8 +45,8 @@ export const SHARED_FIELD_COUNT = 7;
 /** Control words at byte offset 0 (64 bytes, 8-byte aligned) */
 export const SHARED_WORDS = 16;
 
-/** Seqlock CarState + metadata + lap-telemetry flat Float64 count (1280 bytes) */
-export const SHARED_STATE_FLOATS = 160;
+/** Seqlock CarState + metadata + lap-telemetry flat Float64 count (1344 bytes) */
+export const SHARED_STATE_FLOATS = 168;
 /** SPSC FFB subframe ring capacity (power of two; 512 ms at 500 Hz) */
 export const FFB_RING_SIZE = 256;
 const FFB_RING_MASK = FFB_RING_SIZE - 1;
@@ -114,17 +114,31 @@ const WHEEL_STRIDE = 11;
 const OFF_WHEELS = 42; // 4 * 11 = 44 floats -> 42..85
 const TYRE_STRIDE = 16;
 const OFF_TYRES = OFF_WHEELS + 4 * WHEEL_STRIDE; // 4 * 16 = 64 floats -> 86..149
-// Lap-critical telemetry counters packed atomically alongside pose so syncShared() never wraps sMeters ahead of lapCount
+// Lap-critical telemetry counters packed atomically alongside pose so syncShared() never tears lap timing/pose/samples
 const OFF_HAS_LAP_TELEM = OFF_TYRES + 4 * TYRE_STRIDE; // 150
 const OFF_LAP_COUNT = OFF_HAS_LAP_TELEM + 1;
 const OFF_CURRENT_LAP_MS = OFF_HAS_LAP_TELEM + 2;
 const OFF_LAST_LAP_MS = OFF_HAS_LAP_TELEM + 3;
 const OFF_BEST_LAP_MS = OFF_HAS_LAP_TELEM + 4;
-const OFF_LAP_FLAGS = OFF_HAS_LAP_TELEM + 5; // 155, within SHARED_STATE_FLOATS
+const OFF_LAP_FLAGS = OFF_HAS_LAP_TELEM + 5; // 155
+const OFF_TRACK_DIST_M = OFF_HAS_LAP_TELEM + 6; // 156
+const OFF_SPEED_KMH = OFF_HAS_LAP_TELEM + 7; // 157
+const OFF_SECTOR_0_MS = OFF_HAS_LAP_TELEM + 8; // 158
+const OFF_SECTOR_1_MS = OFF_HAS_LAP_TELEM + 9; // 159
+const OFF_SECTOR_2_MS = OFF_HAS_LAP_TELEM + 10; // 160
+const OFF_THROTTLE = OFF_HAS_LAP_TELEM + 11; // 161
+const OFF_BRAKE = OFF_HAS_LAP_TELEM + 12; // 162
+const OFF_STEERING = OFF_HAS_LAP_TELEM + 13; // 163
+const OFF_GEAR = OFF_HAS_LAP_TELEM + 14; // 164, within SHARED_STATE_FLOATS (168)
 const LAP_FLAG_INVALID = 1;
 const LAP_FLAG_PIT_LANE = 2;
 const LAP_FLAG_HAS_OUT_LAP = 4;
 const LAP_FLAG_OUT_LAP = 8;
+const LAP_FLAG_HAS_INVALID = 16;
+const LAP_FLAG_HAS_LAST_LAP_VALID = 32;
+const LAP_FLAG_LAST_LAP_VALID = 64;
+const LAP_FLAG_OFF_TRACK = 128;
+const LAP_FLAG_HAS_RECORDER = 256;
 
 const TYRE_FLAG_ON_ROAD = 1;
 const TYRE_FLAG_CARCASS_X = 2;
@@ -194,9 +208,19 @@ export interface SharedLapTelemetry {
   currentLapMs: number;
   lastLapMs: number | null;
   bestLapMs: number | null;
-  lapInvalid: boolean;
+  lapInvalid: boolean | undefined;
+  lastLapValid?: boolean;
+  offTrack?: boolean;
   pitLane: boolean;
   outLap?: boolean;
+  /** Atomic lap-recorder sample channels from the same worker tick as the pose */
+  trackDistanceM?: number;
+  speedKmh?: number;
+  sectorTimesMs?: readonly [number, number, number];
+  throttle?: number;
+  brake?: number;
+  steering?: number;
+  gear?: number;
 }
 
 /** Metadata captured alongside a `CarState` inside the seqlock snapshot */
@@ -215,13 +239,23 @@ export interface SharedStateMeta {
   fieldSlot: number;
   fieldCount: number;
   hasLapTelemetry: boolean;
+  hasRecorderTelemetry: boolean;
   lapCount: number;
   currentLapMs: number;
   lastLapMs: number | null;
   bestLapMs: number | null;
-  lapInvalid: boolean;
+  lapInvalid: boolean | undefined;
+  lastLapValid: boolean | undefined;
+  offTrack: boolean;
   pitLane: boolean;
   outLap: boolean | undefined;
+  trackDistanceM: number;
+  speedKmh: number;
+  sectorTimesMs: [number, number, number];
+  throttle: number;
+  brake: number;
+  steering: number;
+  gear: number;
 }
 
 export function createSharedStateMeta(): SharedStateMeta {
@@ -240,13 +274,23 @@ export function createSharedStateMeta(): SharedStateMeta {
     fieldSlot: -1,
     fieldCount: 0,
     hasLapTelemetry: false,
+    hasRecorderTelemetry: false,
     lapCount: 0,
     currentLapMs: 0,
     lastLapMs: null,
     bestLapMs: null,
-    lapInvalid: false,
+    lapInvalid: undefined,
+    lastLapValid: undefined,
+    offTrack: false,
     pitLane: false,
     outLap: undefined,
+    trackDistanceM: 0,
+    speedKmh: 0,
+    sectorTimesMs: [0, 0, 0],
+    throttle: 0,
+    brake: 0,
+    steering: 0,
+    gear: 0,
   };
 }
 
@@ -460,11 +504,31 @@ export class SharedSimMemory {
       b[OFF_LAST_LAP_MS] = lapTelem.lastLapMs ?? -1;
       b[OFF_BEST_LAP_MS] = lapTelem.bestLapMs ?? -1;
       let lf = 0;
-      if (lapTelem.lapInvalid) lf |= LAP_FLAG_INVALID;
+      if (lapTelem.lapInvalid !== undefined) {
+        lf |= LAP_FLAG_HAS_INVALID;
+        if (lapTelem.lapInvalid) lf |= LAP_FLAG_INVALID;
+      }
+      if (lapTelem.lastLapValid !== undefined) {
+        lf |= LAP_FLAG_HAS_LAST_LAP_VALID;
+        if (lapTelem.lastLapValid) lf |= LAP_FLAG_LAST_LAP_VALID;
+      }
+      if (lapTelem.offTrack) lf |= LAP_FLAG_OFF_TRACK;
       if (lapTelem.pitLane) lf |= LAP_FLAG_PIT_LANE;
       if (lapTelem.outLap !== undefined) {
         lf |= LAP_FLAG_HAS_OUT_LAP;
         if (lapTelem.outLap) lf |= LAP_FLAG_OUT_LAP;
+      }
+      if (lapTelem.trackDistanceM !== undefined && lapTelem.speedKmh !== undefined && lapTelem.sectorTimesMs !== undefined) {
+        lf |= LAP_FLAG_HAS_RECORDER;
+        b[OFF_TRACK_DIST_M] = lapTelem.trackDistanceM;
+        b[OFF_SPEED_KMH] = lapTelem.speedKmh;
+        b[OFF_SECTOR_0_MS] = lapTelem.sectorTimesMs[0];
+        b[OFF_SECTOR_1_MS] = lapTelem.sectorTimesMs[1];
+        b[OFF_SECTOR_2_MS] = lapTelem.sectorTimesMs[2];
+        b[OFF_THROTTLE] = lapTelem.throttle ?? 0;
+        b[OFF_BRAKE] = lapTelem.brake ?? 0;
+        b[OFF_STEERING] = lapTelem.steering ?? 0;
+        b[OFF_GEAR] = lapTelem.gear ?? 0;
       }
       b[OFF_LAP_FLAGS] = lf;
     } else {
@@ -606,11 +670,28 @@ export class SharedSimMemory {
         outMeta.lastLapMs = lastMs >= 0 ? lastMs : null;
         outMeta.bestLapMs = bestMs >= 0 ? bestMs : null;
         const lf = b[OFF_LAP_FLAGS] | 0;
-        outMeta.lapInvalid = (lf & LAP_FLAG_INVALID) !== 0;
+        outMeta.lapInvalid = (lf & LAP_FLAG_HAS_INVALID) !== 0 ? (lf & LAP_FLAG_INVALID) !== 0 : undefined;
+        outMeta.lastLapValid = (lf & LAP_FLAG_HAS_LAST_LAP_VALID) !== 0 ? (lf & LAP_FLAG_LAST_LAP_VALID) !== 0 : undefined;
+        outMeta.offTrack = (lf & LAP_FLAG_OFF_TRACK) !== 0;
         outMeta.pitLane = (lf & LAP_FLAG_PIT_LANE) !== 0;
         outMeta.outLap = (lf & LAP_FLAG_HAS_OUT_LAP) !== 0 ? (lf & LAP_FLAG_OUT_LAP) !== 0 : undefined;
+        if ((lf & LAP_FLAG_HAS_RECORDER) !== 0) {
+          outMeta.hasRecorderTelemetry = true;
+          outMeta.trackDistanceM = b[OFF_TRACK_DIST_M];
+          outMeta.speedKmh = b[OFF_SPEED_KMH];
+          outMeta.sectorTimesMs[0] = b[OFF_SECTOR_0_MS];
+          outMeta.sectorTimesMs[1] = b[OFF_SECTOR_1_MS];
+          outMeta.sectorTimesMs[2] = b[OFF_SECTOR_2_MS];
+          outMeta.throttle = b[OFF_THROTTLE];
+          outMeta.brake = b[OFF_BRAKE];
+          outMeta.steering = b[OFF_STEERING];
+          outMeta.gear = b[OFF_GEAR];
+        } else {
+          outMeta.hasRecorderTelemetry = false;
+        }
       } else {
         outMeta.hasLapTelemetry = false;
+        outMeta.hasRecorderTelemetry = false;
       }
 
       const seq2 = Atomics.load(w, SHARED_STATE_SEQ);

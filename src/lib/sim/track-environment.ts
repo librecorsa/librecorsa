@@ -186,6 +186,27 @@ export class TrackEnvironment {
     return this.weatherSamples.get(sim) ?? null;
   }
 
+  /** Water depth (mm) under `sim`, or `offLineM` off the racing line where deeper */
+  private waterFor(sim: SimulatorCar, offLineM = 0): number {
+    const w = this.weather;
+    const sample = this.track.getSampleAtDistance(sim.sMeters);
+    const lineM = aiLineOffsetM(sample);
+    const under = w.waterAt(sim.sMeters, sim.lateralOffsetM, lineM);
+    return offLineM > 0 ? Math.max(under, w.waterAt(sim.sMeters, lineM + offLineM, lineM)) : under;
+  }
+
+  /**
+   * Residual wet pace margin (1 in the dry): the small extra margin for surface wetness and standing water applied on
+   * top of a car's own wet-adapted `aiPlanGrip()` speed profile when it drives without an active `aiPlan`.
+   */
+  public weatherPaceMargin(sim: SimulatorCar, offLineM = 0): number {
+    if (!(this.weather.waterMm > 0)) return 1;
+    const water = this.waterFor(sim, offLineM);
+    const wet = wetnessFromWater(water);
+    const standingMargin = water > 1.2 ? 0.05 * Math.min(1, (water - 1.2) / 1.4) : 0;
+    return 1 - 0.03 * wet - standingMargin;
+  }
+
   /**
    * Pace multiplier for an AI car in the conditions (1 in the dry on slicks): its tyres' grip on the water of the
    * racing line here relative to dry slicks, with a little extra margin as the road gets wet. Corner speed goes
@@ -196,10 +217,7 @@ export class TrackEnvironment {
   public weatherPaceScale(sim: SimulatorCar, offLineM = 0): number {
     const w = this.weather;
     if (!(w.waterMm > 0) && sim.tireCompound !== 'intermediate' && sim.tireCompound !== 'wet') return 1;
-    const sample = this.track.getSampleAtDistance(sim.sMeters);
-    const lineM = aiLineOffsetM(sample);
-    const under = w.waterAt(sim.sMeters, sim.lateralOffsetM, lineM);
-    const water = offLineM > 0 ? Math.max(under, w.waterAt(sim.sMeters, lineM + offLineM, lineM)) : under;
+    const water = this.waterFor(sim, offLineM);
     const traits = WET_TYRE_TRAITS[sim.tireCompound];
     const gripCorner = traits.dryGrip * wetGripFactor(traits, water, AI_PACE_REF_MS, this.realism.wetSeverity);
     // In standing water (> 1 mm), also account for high-speed aquaplaning into heavy braking zones
@@ -207,9 +225,6 @@ export class TrackEnvironment {
     const grip = Math.min(gripCorner, 0.5 * (gripCorner + gripFast));
     const wet = wetnessFromWater(water);
     const standingMargin = water > 1.2 ? 0.05 * Math.min(1, (water - 1.2) / 1.4) : 0;
-    // A car planning on its wet grip already corners and brakes for it
-    // (A car that has the method plans on its own wet grip, whatever it returns right now)
-    if (typeof sim.aiPlanGrip === 'function') return 1 - 0.03 * wet - standingMargin;
     return Math.min(1, Math.pow(Math.max(0.1, grip), 0.65) * (1 - 0.03 * wet - standingMargin));
   }
 
