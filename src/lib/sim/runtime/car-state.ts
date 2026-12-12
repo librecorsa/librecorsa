@@ -279,12 +279,24 @@ export class CarStateView {
   }
 
   /**
-   * Takes the worker's telemetry, leaving the fields the page fills in itself as they are. It comes with a state, applied
-   * just before: that state's pose is the telemetry's
+   * Locks `telemetryPose` to the pose of the state last applied by `apply()`, for zero-copy SAB reads where lap timing
+   * and pose are committed atomically in the same worker tick without waiting for a full `telemetry` message.
    */
-  applyTelemetry(telemetry: Partial<CarTelemetry>): void {
+  syncTelemetryPose(): void {
     this.telemetryPose.position.copy(this.statePosition);
     this.telemetryPose.quaternion.copy(this.stateQuaternion);
+  }
+
+  /**
+   * Takes the worker's telemetry, leaving the fields the page fills in itself as they are. It comes with a state, applied
+   * just before: that state's pose is the telemetry's unless `preservePose` is set (a queued `sabState` whose telemetry
+   * is from an earlier tick than the SAB snapshot already applied to `telemetryPose`).
+   */
+  applyTelemetry(telemetry: Partial<CarTelemetry>, preservePose = false): void {
+    if (!preservePose) {
+      this.telemetryPose.position.copy(this.statePosition);
+      this.telemetryPose.quaternion.copy(this.stateQuaternion);
+    }
     const mine = this.telemetry as unknown as Record<string, unknown>;
     const kept = PAGE_OWNED_TELEMETRY.map((key) => mine[key]);
     const plank = this.telemetry.plankContact;

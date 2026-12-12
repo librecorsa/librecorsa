@@ -46,33 +46,34 @@ const counting = (answer: () => Promise<SupporterCode | null>) => () => {
 };
 
 async function main() {
-  // The 3-session minimum
+  // The 2-session minimum
   let store = mapStore();
   const offer = (id: string, now: number, o: Partial<Parameters<typeof offerCard>[0]> = {}) =>
     offerCard({ store, sessionId: id, happy: true, now, storeBuild: false, askSupporter: noBadge, ...o });
   check("1st finished session: no card", !(await offer("s1", T0)));
-  check("2nd finished session: no card", !(await offer("s2", T0 + 1000)));
-  check("The same session seen again doesn't count twice", !(await offer("s2", T0 + 2000)) && readCardState(store)?.sessions === 2);
-  check("3rd finished session: the card", await offer("s3", T0 + 3000));
-  check("Counted in storage", readCardState(store)?.sessions === 3, store.map.get(SUPPORT_CARD_KEY) ?? "");
+  check("The same session seen again doesn't count twice", !(await offer("s1", T0 + 1000)) && readCardState(store)?.sessions === 1);
+  check("2nd finished session: the card", await offer("s2", T0 + 2000));
+  check("Counted in storage", readCardState(store)?.sessions === 2, store.map.get(SUPPORT_CARD_KEY) ?? "");
 
   // The 7-day gap
-  cardAsked(store, T0 + 3000);
-  check("Shown: the card's week starts", readCardState(store)?.lastShownAt === T0 + 3000);
-  check("Shown: the note after a drive's week starts with it", readPromptState(store).lastShownAt === T0 + 3000);
-  check("Inside the week: no card", !(await offer("s4", T0 + 3000 + CARD_GAP_MS - 1)));
-  check("After the week: the card again", await offer("s5", T0 + 3000 + CARD_GAP_MS));
-  cardAsked(store, T0 + 3000 + CARD_GAP_MS + 60_000);
-  check("\"Not now\" a minute later: the week counts from then", !(await offer("s6", T0 + 3000 + 2 * CARD_GAP_MS)));
-  check("… and asks again a week after it", await offer("s7", T0 + 3000 + 2 * CARD_GAP_MS + 60_000));
+  cardAsked(store, T0 + 2000);
+  check("Shown: the card's week starts", readCardState(store)?.lastShownAt === T0 + 2000);
+  check("Shown: the note after a drive's week starts with it", readPromptState(store).lastShownAt === T0 + 2000 && readPromptState(store).ownShownAt === T0 + 2000);
+  check("Inside the week: no card", !(await offer("s3", T0 + 2000 + CARD_GAP_MS - 1)));
+  check("After the week: the card again", await offer("s4", T0 + 2000 + CARD_GAP_MS));
+  cardAsked(store, T0 + 2000 + CARD_GAP_MS + 60_000);
+  check("\"Not now\" a minute later: the week counts from then", !(await offer("s5", T0 + 2000 + 2 * CARD_GAP_MS)));
+  check("… and asks again a week after it", await offer("s6", T0 + 2000 + 2 * CARD_GAP_MS + 60_000));
 
-  // The note after a drive's week keeps the card away, and the other way round (above)
+  // A modder-only note does not block the card, while a note with the game's own line does
   store = mapStore();
   writeCardState(store, { sessions: 5, lastSession: "x", lastShownAt: null, supporter: false });
-  writePromptState(store, { ...readPromptState(store), lastShownAt: T0 });
-  check("The note was shown 3 days ago: no card", !(await offer("n1", T0 + 3 * DAY)));
-  check("The note was shown 7 days ago: the card", await offer("n2", T0 + 7 * DAY));
-  check("A session that isn't a happy one is counted but shows nothing", !(await offer("n3", T0 + 8 * DAY, { happy: false })) && readCardState(store)?.sessions === 8);
+  writePromptState(store, { ...readPromptState(store), lastShownAt: T0, ownShownAt: null });
+  check("A modder-only note shown 1 day ago does not block the card", await offer("m1", T0 + DAY));
+  writePromptState(store, { ...readPromptState(store), lastShownAt: T0, ownShownAt: T0 });
+  check("The game's own note line shown 3 days ago: no card", !(await offer("n1", T0 + 3 * DAY)));
+  check("The game's own note line shown 7 days ago: the card", await offer("n2", T0 + 7 * DAY));
+  check("A session that isn't a happy one is counted but shows nothing", !(await offer("n3", T0 + 8 * DAY, { happy: false })) && readCardState(store)?.sessions === 9);
 
   // Supporters
   store = mapStore();
@@ -86,7 +87,7 @@ async function main() {
   check("No answer from the supporter side: the card", await offer("q1", T0, { askSupporter: noAnswer }));
   check("The supporter side failing: the card", await offer("q2", T0, { askSupporter: broken }));
   asked = 0;
-  writeCardState(store, { sessions: 1, lastSession: "x", lastShownAt: null, supporter: false });
+  writeCardState(store, { sessions: 0, lastSession: "x", lastShownAt: null, supporter: false });
   await offer("q3", T0, { askSupporter: counting(noBadge) });
   check("Too early: the supporter side isn't asked", asked === 0);
 

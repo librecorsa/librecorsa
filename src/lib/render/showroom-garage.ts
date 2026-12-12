@@ -51,6 +51,7 @@ function canvasTexture(size: number, draw: (g: CanvasRenderingContext2D, size: n
 export class ShowroomGarage {
   private readonly group = new THREE.Group();
   private built = false;
+  private envTarget: THREE.WebGLRenderTarget | null = null;
   private env: THREE.Texture | null = null;
   private readonly fog = new THREE.FogExp2(0x000000, 0.012);
   private readonly background = new THREE.Color();
@@ -151,7 +152,10 @@ export class ShowroomGarage {
     this.end();
     this.scene.remove(this.group);
     for (const d of this.disposables) d.dispose();
-    this.env?.dispose();
+    this.disposables.length = 0;
+    this.envTarget?.dispose();
+    this.envTarget = null;
+    this.env = null;
   }
 
   private keep<T extends { dispose(): void }>(d: T): T {
@@ -169,7 +173,9 @@ export class ShowroomGarage {
     // Studio light for the hall's own surfaces (the car takes the probe's film of the hall)
     const pmrem = this.createPmrem ? this.createPmrem(this.renderer) : new THREE.PMREMGenerator(this.renderer);
     const room = new RoomEnvironment();
-    this.env = pmrem.fromScene(room, 0.04).texture;
+    const envTarget = pmrem.fromScene(room, 0.04);
+    this.envTarget = envTarget;
+    this.env = envTarget.texture;
     room.dispose();
     pmrem.dispose();
 
