@@ -119,7 +119,7 @@ export class RoomAiDrivers {
     this.field.raceLaps = start.laps;
     this.field.raceMinutes = start.raceMinutes;
     // The room's mandatory stops: the AI cars plan them (none without a pit lane); the host judges every car's
-    this.field.pitStopsRequired = stopsRequiredFor(start.rules?.pitStops, start.laps, true);
+    this.field.pitStopsRequired = stopsRequiredFor(start.rules?.pitStops, start.laps, Boolean(setup.track.pitLane));
     this.field.startRoomRace({
       standing: start.startType !== 'rolling',
       fieldSize: start.grid.length,
@@ -191,6 +191,7 @@ export class RoomAiDrivers {
       const peer = car.state.peer;
       peer.race = this.progressOf(car);
       peer.hazard = car.ghost;
+      peer.inPit = car.state.inPit || this.inPit(car.state.sim);
       // Drawn see-through to the host while it and the host's car pass through each other (the opening lap's ghost, a
       // hazard), as each guest draws it by the same rules
       peer.passThrough = this.hostPairVerdict(car)?.passThrough ?? false;
@@ -289,7 +290,7 @@ export class RoomAiDrivers {
 
   private inPit(sim: SimulatorCar): boolean {
     const p = sim.worldPosition;
-    return this.setup.inPitlane(p.x, p.z, p.y);
+    return Boolean(sim.telemetry.pitLane) || this.setup.inPitlane(p.x, p.z, p.y);
   }
 
   /** An AI car no player's car touches now: in the pit lane, spun or stopped, retired */
@@ -317,7 +318,7 @@ export class RoomAiDrivers {
         throttle: p.throttle,
         brake: p.brake,
         distM: p.race.dist + (p.race.fin === null ? (p.aheadM ?? 0) : 0),
-        pitLane: this.setup.inPitlane(p.position.x, p.position.z, p.position.y),
+        pitLane: p.inPit === true || this.setup.inPitlane(p.position.x, p.position.z, p.position.y),
         slot: slot >= 0 ? slot : this.start.grid.length,
       });
     }
@@ -396,7 +397,7 @@ export class RoomAiDrivers {
           desync: p.desync,
           hazard: p.hazard,
           ghost: p.ghost,
-          inPitlane: this.setup.inPitlane(p.position.x, p.position.z, p.position.y),
+          inPitlane: p.inPit === true || this.setup.inPitlane(p.position.x, p.position.z, p.position.y),
         },
         race: {
           sameRace,

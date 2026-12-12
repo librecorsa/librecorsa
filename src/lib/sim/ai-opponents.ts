@@ -1927,7 +1927,7 @@ export class AiOpponentField implements AiRace {
       car.compoundsUsed.add(sim.tireCompound);
       car.stintStartLap = 0;
       car.lapStartTyreWear = 0;
-      car.pitLaps = [];
+      car.pitLaps = this.pitLane ? plannedStopLaps(this.raceLaps, this.pitStopsRequired, car.rng) : [];
       car.lastWallDamageMs = sim.telemetry.f12026?.wallImpact?.atMs ?? 0;
       car.craft.reset();
       if (car.control) {
@@ -1957,8 +1957,7 @@ export class AiOpponentField implements AiRace {
       this.syncPeer(car);
     }
     if (this.pitLane) {
-      let slot = 1;
-      for (const c of this.cars) if (!c.remote) c.pitBox = pitBoxIndex(this.pitLane, c.isPlayer ? 0 : slot++, this.cars.length);
+      for (const c of this.cars) if (!c.remote) c.pitBox = pitBoxIndex(this.pitLane, c.gridSlot, opts.fieldSize);
       this.environment.aiTyresByField = (sim) => this.callsTyres(sim);
     }
     this.weatherTyres.reset(this.seed + this.raceCount * 0x9e37);

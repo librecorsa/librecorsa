@@ -12,7 +12,7 @@
  *  5. Car-to-car collisions ON in practice, off on the opening lap of a race (ghost_lap1, protected) + Ghost toggle + safety guards
  *     (spawn protection with overlap latch, pitlane, paused/AFK, heavy lag/desync) + live physical OBB impulse test
  */
-import '../lib/needs-rise';
+import { skipSuiteWithout } from '../lib/hosted-files';
 import * as THREE from 'three';
 import { RaceServer, RACE_SERVER_ID } from '../../cloudflare/api/race';
 import { RoomServer } from '../../cloudflare/api/room';
@@ -39,7 +39,7 @@ import {
 } from '../../src/lib/net/wire';
 import type { StatePacketFields } from '../../src/lib/net/state-codec';
 import { carPhysicsVersion } from '../../src/lib/sim/lap-types';
-import { MultiplayerSyncManager } from '../../src/lib/sim/multiplayer-sync';
+import { MultiplayerSyncManager, type InterpolatedPeerState } from '../../src/lib/sim/multiplayer-sync';
 import {
   evaluatePeerContact,
   LocalContactSafety,
@@ -50,10 +50,14 @@ import {
 } from '../../src/lib/sim/mp-contact';
 import { MultiplayerRace } from '../../src/lib/sim/race-session';
 import { resolvePlayerVsRemoteCar } from '../../src/lib/sim/ai-opponents';
+import { RoomAiDrivers } from '../../src/lib/sim/room-ai';
+import { roomAiRoster } from '../../src/lib/sim/room-ai-roster';
+import { TrackEnvironment } from '../../src/lib/sim/track-environment';
+import { AI_PIT_TAKEOVER_BEFORE_M, pitBoxIndex } from '../../src/lib/sim/pit/ai-pit';
 import { touchOtherPlayers } from '../../src/lib/sim/online-contacts';
 import { F1Physics2026 } from '../../src/lib/f1-physics-2026';
 import { createLcLmdhSim } from '../../src/lib/sim/proto/LcLmdhSim';
-import { getActiveTrackData } from '../../src/lib/track-data';
+import { DEFAULT_TRACK_FILE, getActiveTrackData } from '../../src/lib/track-data';
 import type { VehicleModelId } from '../../src/types/f1';
 import { FakeSocket, fakeState } from '../lib/fake-cloudflare';
 
@@ -99,6 +103,7 @@ const toBinary = (p: NetworkVehiclePacket) =>
   encodeState(p as unknown as StatePacketFields, stateInfoJson(p as unknown as StatePacketFields));
 
 async function main() {
+  skipSuiteWithout(DEFAULT_TRACK_FILE);
   // ---------------------------------------------------------------------------
   // 1. Wire car-class parity & validation helpers
   // ---------------------------------------------------------------------------
@@ -589,6 +594,62 @@ async function main() {
 
     // Physical car-to-car collision resolution with two LC-LMDH cars (and F1 car) using resolvePlayerVsRemoteCar
     const track = getActiveTrackData(1200);
+    // Run the pit visit itself on the circuit's lane data. Skip the two long stretches of racing
+    // by placing the bot at the end of lap one, then at the pit turn-off on lap two.
+    if (track.pitLane) {
+      const lane = track.pitLane;
+      const roster = roomAiRoster(1, [], 'lc26');
+      const botId = roster[0].id;
+      const start: RaceStartInfo = {
+        ...startInfo, id: 'room-stop', trackId: track.id ?? 'rwanda_official', vehicle: 'lc26', carClass: 'any',
+        grid: ['guest', 'host', botId], rules: { preset: 'classic', trackLimits: 'off', pitStops: 1 },
+      };
+      const identity = { name: 'Host', code: 'HST', color: '#ffffff' };
+      const race = new MultiplayerRace(start, track.totalLengthM, 'host', identity, [], { pitLane: true });
+      race.collectResults(() => {});
+      race.runDirector(() => {});
+      race.setPresent(start.grid);
+      const drivers = new RoomAiDrivers({
+        start, roster, track, trackId: start.trackId, localPeerId: 'host', seed: 17, skill: 80,
+        hostCar: vehicleModelSpec('lc26').createSim(track, null), environment: new TrackEnvironment(track), inPitlane: () => false,
+      });
+      const bot = drivers.field.roomCars()[0];
+      let hostMs = lightsOut + 60_000;
+      function stepBot() {
+        hostMs += 1000 / 60;
+        const frame = race.frame(hostMs);
+        const peers = drivers.update({ dtS: 1 / 60, hostMs, frame, race, players: [], hostPaused: true, hostSafetyGhost: true });
+        race.ingestPeers(peers, frame.raceTimeS);
+        race.directorTick(hostMs);
+        return peers[0];
+      }
+      stepBot();
+      bot.clock.rewindTo(track.totalLengthM - 1, 60, track.totalLengthM - 1);
+      bot.sim.teleportToDistance(1, 30, 0);
+      stepBot();
+      const turn = lane.entryTrackS(AI_PIT_TAKEOVER_BEFORE_M) + 1;
+      bot.sim.teleportToDistance(turn, 30, 0);
+      bot.clock.rewindTo(turn, 61, track.totalLengthM + turn);
+      const box = lane.boxes[pitBoxIndex(lane, start.grid.indexOf(botId), start.grid.length)];
+      let stoppedAtBox = false;
+      let sawPit = false;
+      let exited = false;
+      let sameOnWire = true;
+      for (let i = 0; i < 90 * 60; i++) {
+        const peer = stepBot();
+        sameOnWire &&= Boolean(peer.inPit) === Boolean(drivers.packets()[0]?.pit);
+        if (peer.inPit) {
+          sawPit = true;
+          if (peer.speedKmh < 1 && Math.hypot(peer.position.x - box.x, peer.position.z - box.z) < 3) stoppedAtBox = true;
+        } else if (sawPit) {
+          exited = true;
+          break;
+        }
+      }
+      check('a room AI makes its required stop in the box assigned by the whole grid', stoppedAtBox && exited, JSON.stringify({sawPit,stoppedAtBox,exited,sameOnWire}));
+      check('host and guests see the same pit visit, and race control credits it on exit',
+        sameOnWire && race.rejoinRecord(botId)?.stops === 1);
+    }
     const playerLmdh = createLcLmdhSim(track, null);
     const remoteLmdh = createLcLmdhSim(track, null);
     playerLmdh.teleportToDistance(300, 45, 0);
@@ -674,10 +735,11 @@ async function main() {
       const me = createLcLmdhSim(track, null);
       const them = createLcLmdhSim(track, null);
       me.teleportToDistance(400, 40, 0);
-      const peerAtS = (s: number, atS: number) => {
+      const peerAtS = (s: number, atS: number, inPit = false) => {
         them.teleportToDistance(s, 40, 0);
-        const peer = {
+        const peer: InterpolatedPeerState = {
           peerId: 'other',
+          inPit,
           driverCode: 'OTH',
           teamColorHex: '#ff0000',
           vehicle: 'lc-lmdh',
@@ -693,11 +755,11 @@ async function main() {
           isAiPeer: false,
           contactReady: true,
           race: { id: 'room-lap1', dist: lapLen + 50 + (s - 400), fin: null, best: null },
-        } as never;
+        };
         roomRace.ingestPeers([peer], atS);
         return peer;
       };
-      const touch = (peer: never, atS: number) =>
+      const touch = (peer: InterpolatedPeerState, atS: number) =>
         touchOtherPlayers(
           me,
           [peer],
@@ -716,7 +778,9 @@ async function main() {
         );
       const overlapping = touch(peerAtS(403, 60), 60);
       const clear = touch(peerAtS(430, 61), 61);
-      const backIn = touch(peerAtS(403.5, 62), 62);
+      const inBox = peerAtS(403.5, 62, true);
+      check('a peer in its pit box passes through even on ordinary road material', touch(inBox, 62) === 0);
+      const backIn = touch(peerAtS(403.5, 63), 63);
       check(
         'room race (ghost_lap1): cars overlapping as the opening-lap ghost ends pass through until clear, then touch',
         roomRace.guard === null && roomRace.clearHold !== null && overlapping === 0 && clear === 0 && backIn === 1,

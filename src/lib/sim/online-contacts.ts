@@ -55,7 +55,7 @@ export function touchOtherPlayers(
   let hits = 0;
   for (const p of peers) {
     if (p.isAiPeer) continue;
-    const peerInPitlane = f.inPitlane(p.position.x, p.position.z, p.position.y);
+    const peerInPitlane = p.inPit === true || f.inPitlane(p.position.x, p.position.z, p.position.y);
     let raceSnap: Parameters<typeof evaluatePeerContact>[0]["race"] = null;
     if (race && frame) {
       const sameRace = p.race?.id === race.start.id;

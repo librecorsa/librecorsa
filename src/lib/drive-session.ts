@@ -4104,6 +4104,7 @@ export class DriveSession {
       if (!repair) return;
       physics.setDamageEffects?.(null);
       aiFieldOf(raceNow())?.repairPlayerDamage?.();
+      mpRaceOf(raceNow())?.damage?.reset();
       damageFeed.restart(physics.telemetry);
       practiceDamage.reset();
       practiceWreckS = 0;
@@ -4913,7 +4914,7 @@ export class DriveSession {
     const replayRowByCode = new Map<string, RaceStandingEntry>();
     /** Contacts, wall hits and best laps seen between recorded frames, written as the replay's events */
     const replayMoments = new ReplayMomentWatch();
-    const replaySaved = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
+    const replaySaved = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), inPit: false };
     /** What the others are sent while the replay plays: the car parked where it was left */
     const replayParkedVel = new THREE.Vector3();
     const replayPlayerVel = new THREE.Vector3();
@@ -5182,6 +5183,7 @@ export class DriveSession {
       if (!rp.active) {
         replaySaved.pos.copy(physics.worldPosition);
         replaySaved.quat.copy(physics.worldQuaternion);
+        replaySaved.inPit = Boolean(physics.telemetry.pitLane);
       }
       rp.active = true;
       rp.playing = opts.play ?? false;
@@ -8027,12 +8029,8 @@ export class DriveSession {
         }
         gridHeldLastFrame = gridHeld;
         startClutchIn = inputs.clutch ?? 0;
-        // The pit lane: limiter, speeding calls and the crew. Online in a private room's race, whose host judges its
-        // mandatory stops (mandatory-stops.ts), and in the hourly long race (a timed one), whose stops are free; the
-        // other open races, 15 minutes long, have no crew.
-        // The manual pit speed limiter works on track everywhere (including rolling-start formation and pitless tracks).
+        // Every circuit with a lane offers service. Only the race rules decide whether a stop is mandatory.
         if (pitStop.lane) {
-          pitStop.enabled = !mpRace || !multiplayerSync.inScheduledRace || mpRace.start.raceMinutes !== undefined;
           pitStop.stopsRequired = mpRace ? mpRace.pitStopsRequired : (aiField?.pitStopsRequired ?? 0);
           pitStop.twoDryCompoundsRequired = aiField && !mpRace ? requiresTwoDryCompounds(twoDryCompoundsRule, aiField.pitStopsRequired) : false;
           if (physics.telemetry.race?.phase === "racing") pitStop.noteCompound(physics.tireCompound);
@@ -8051,7 +8049,7 @@ export class DriveSession {
             speedMs: Math.abs(physics.vxMs),
             damage: dmg?.overall ?? physics.telemetry.practiceDamage?.overall ?? 0,
             punctures: dmg?.punctured?.filter(Boolean).length ?? 0,
-            canService: !coolDown.active && !aiField?.playerFrozen && physics.telemetry.race?.phase !== "finished",
+            canService: !coolDown.active && !mpFrozen && !watching && !aiField?.playerFrozen && physics.telemetry.race?.phase !== "finished",
           });
           if (step.speeding) {
             const detail = tx("game.pit.speeding", { limit: pitStop.limitKmh });
@@ -8064,7 +8062,7 @@ export class DriveSession {
             } else aiField?.penalisePlayer(5, "pit_speeding", detail);
           }
           if (step.serviced) servicePitStop(step.serviced.compound, step.serviced.repair);
-          physics.telemetry.pit = pitStop.enabled ? step.telemetry : undefined;
+          physics.telemetry.pit = step.telemetry;
           // At the flag: a required stop not made is time added (30 s each); open-wheel dry races also require two dry compounds
           const status = physics.telemetry.race;
           const missing = pitStop.stopsRequired - step.telemetry.stopsMade;
@@ -8515,10 +8513,9 @@ export class DriveSession {
           scene.add(pitBoxVisual.group);
           seatPitBox();
         }
-        // Wherever the player can stop: practice and an AI race (not online, where `enabled` is off)
-        pitBoxVisual?.update(t.pit, pitStop.enabled, nowMs / 1000);
+        pitBoxVisual?.update(t.pit, nowMs / 1000);
         pitGuide.update({
-          wanted: settingsNow.pitGuide && pitStop.enabled && appPhaseNow === "driving" && pitGuideWanted(t.pit),
+          wanted: settingsNow.pitGuide && appPhaseNow === "driving" && pitGuideWanted(t.pit),
           lane: pitStop.lane,
           box: pitStop.box,
           line: physics.brakingGuide?.line ?? "f1",
@@ -8649,7 +8646,11 @@ export class DriveSession {
       const liveVel = replaying ? replayParkedVel.set(0, 0, 0) : carVelocityWorld;
       // An open race's fair-play rule: this car judges itself a hazard and says so with its state
       const guard = mpRace && mpFrame?.phase === "racing" ? mpRace.guard : null;
-      const localInPitlane = isInPitlaneAt(livePos.x, livePos.z, livePos.y);
+      // The physics tracks the full lane, including boxes on ordinary road material. Keep the
+      // surface check for circuits that only mark their pits in the mesh.
+      const playerInPit = (pos: THREE.Vector3) =>
+        (replaying ? replaySaved.inPit : Boolean(physics.telemetry.pitLane)) || isInPitlaneAt(pos.x, pos.z, pos.y);
+      const localInPitlane = playerInPit(livePos);
       const pausedNow = this.snapshot.paused;
       // Judged on the car as the frame's step left it (`afterStep`: online, the worker's state of it in the next frame)
       afterStep(() => {
@@ -8680,7 +8681,7 @@ export class DriveSession {
           // Watching the replay the car is parked on track as when paused: the others pass through it
           paused: pausedNow || replaying,
           inMenu,
-          inPitlane: tailLater ? isInPitlaneAt(pos.x, pos.z, pos.y) : localInPitlane,
+          inPitlane: tailLater ? playerInPit(pos) : localInPitlane,
           speedMs: physics.telemetry.speedKmh / 3.6,
           hasInput: localHasInput,
           gridHeld: mpFrozen || gridHeldLastFrame,
@@ -8772,7 +8773,7 @@ export class DriveSession {
             : tailVelScratch.set(physics.vyMs, 0, physics.vxMs).applyQuaternion(physics.worldQuaternion);
         const seenPos = tailLater && !replaying ? pos : livePos;
         const seenVel = tailLater && !replaying ? vel : liveVel;
-        const inPitlane = tailLater ? isInPitlaneAt(seenPos.x, seenPos.z, seenPos.y) : localInPitlane;
+        const inPitlane = tailLater ? playerInPit(seenPos) : localInPitlane;
         // A state from past the frame (the worker ran the car on while the next frame was late), from before it (the
         // frame's own not here yet), or none since a placement: the others were drawn for the frame, so nothing touches
         // the car in it

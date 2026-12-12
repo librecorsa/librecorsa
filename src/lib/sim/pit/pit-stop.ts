@@ -96,8 +96,6 @@ export class PitStopManager {
   stopsRequired = 0;
   /** Open-wheel mandatory two-dry-compound rule active for this race */
   twoDryCompoundsRequired = false;
-  /** Pit stops are part of this session (an AI race, practice or a private room's race; not an open race) */
-  enabled = true;
 
   constructor(
     readonly lane: PitLaneModel | null,
@@ -177,7 +175,7 @@ export class PitStopManager {
     let speeding = false;
     let serviced: PitStepResult["serviced"] = null;
     if (this.releaseS > 0) this.releaseS = Math.max(0, this.releaseS - f.dtS);
-    const spot = this.enabled && lane ? f.lane ?? null : null;
+    const spot = lane ? f.lane ?? null : null;
     if (!spot) {
       if (this.wasInLane) {
         // Out of the lane: the visit is over
@@ -188,7 +186,7 @@ export class PitStopManager {
       this.autoLimiter = false;
       this.overS = 0;
       this.phase =
-        this.enabled && lane && this.strategy.boxRequested && lane.besideLap(f.trackS, APPROACH_M)
+        lane && this.strategy.boxRequested && lane.besideLap(f.trackS, APPROACH_M)
           ? "approach"
           : "track";
       return { telemetry: this.telemetry(null, speedKmh, f), speeding, serviced };
