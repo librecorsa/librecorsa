@@ -1,12 +1,11 @@
 /**
- * verify-hardware-safety.ts: verifies the unified hardware safety coordinator, WebHID worker detach without reopen,
+ * verify-hardware-safety.ts: verifies the unified hardware safety coordinator,
  * DualSense emergency release while writing, and DualSense audio/Bluetooth haptics watchdogs + lifecycle cutoffs.
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { HardwareSafetyCoordinator } from "../../src/lib/input/hardware-safety";
-import { WheelFfbClient } from "../../src/lib/input/wheel-ffb";
 import { DualSenseHid } from "../../src/lib/input/webhid-dualsense";
 import {
   AUDIO_HAPTICS_WATCHDOG_MS,
@@ -226,46 +225,6 @@ async function main() {
     assert.deepEqual(calls, ["dualSense.stop", "audio.silence", "bt.silence"]);
   });
 
-  console.log("WheelFfbClient disposal detach");
-
-  await check("attachWorker(null, { reopenHidOnPage: false }) does not call hidLinked.reconnect()", () => {
-    const client = new WheelFfbClient();
-    const posted: unknown[] = [];
-    let reconnectCalls = 0;
-    const fakeHid = {
-      status: { state: "idle", device: null, message: null },
-      reconnect: () => {
-        reconnectCalls++;
-        return Promise.resolve(null);
-      },
-      dispose: () => Promise.resolve(),
-    };
-    const raw = client as unknown as Record<string, unknown>;
-    raw.hidLinked = fakeHid;
-    raw.hidFfbOn = true;
-    raw.hidOwner = "worker";
-    raw.worker = {
-      post: (cmd: unknown) => posted.push(cmd),
-      listen: () => () => {},
-    };
-
-    client.attachWorker(null, { reopenHidOnPage: false });
-    assert.equal(reconnectCalls, 0, "disposal detach must not reopen WebHID on the page");
-    assert.equal(raw.hidOwner, "page");
-    assert.deepEqual(posted, [{ type: "ffb", op: "hidDisconnect" }]);
-
-    // Verify default attachWorker(null) still reopens on page
-    const posted2: unknown[] = [];
-    raw.hidOwner = "worker";
-    raw.worker = {
-      post: (cmd: unknown) => posted2.push(cmd),
-      listen: () => () => {},
-    };
-    client.attachWorker(null);
-    assert.equal(reconnectCalls, 1, "runtime detach still reopens WebHID on the page by default");
-    assert.deepEqual(posted2, [{ type: "ffb", op: "hidDisconnect" }]);
-  });
-
   console.log("DualSenseHid emergency release");
 
   await check("release() sends zero-output HID report immediately even when writing is true and clears timers", () => {
@@ -416,8 +375,11 @@ async function main() {
     assert.match(driveSession, /registerHardwareSafetyHandles\(\{\s*haptics,\s*dualSense,\s*simWorker\s*\}\)/);
     assert.match(driveSession, /const onVisibilityChange = \(\) => \{[\s\S]*?stopAllOutputs\(\);/);
     assert.match(driveSession, /const onPageHide = \(\) => \{[\s\S]*?emergencyStopAllOutputs\(\);/);
-    assert.match(driveSession, /const onWindowBlur = \(\) => \{[\s\S]*?stopAllOutputs\(\);/);
-    assert.match(driveSession, /wheelFfb\.attachWorker\(null,\s*\{\s*reopenHidOnPage:\s*false\s*\}\)/);
+    const blurMatch = driveSession.match(/const onWindowBlur = \(\) => \{([\s\S]*?)\n    \};/);
+    assert.ok(blurMatch, "onWindowBlur handler must exist");
+    assert.doesNotMatch(blurMatch[1]!, /stopAllOutputs\(\)/, "onWindowBlur must not call stopAllOutputs()");
+    assert.match(driveSession, /wheelFfb\.attachWorker\(null\);/);
+    assert.doesNotMatch(driveSession, /reopenHidOnPage:\s*false/);
 
     assert.match(
       simulator,

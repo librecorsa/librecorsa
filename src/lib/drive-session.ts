@@ -4867,9 +4867,8 @@ export class DriveSession {
     const onPageShow = (e: PageTransitionEvent) => {
       if (e.persisted) void webHidFfb.resume();
     };
-    // Keys held while focus leaves the window (Cmd-Tab, a system dialog) never get their keyup; cut all hardware outputs
+    // Keys held while focus leaves the window (Cmd-Tab, a system dialog) never get their keyup
     const onWindowBlur = () => {
-      stopAllOutputs();
       setCursorHidden(false);
       releaseHeldKeys();
       clearTouchInputs();
@@ -10749,7 +10748,7 @@ export class DriveSession {
       opponentAudio.dispose();
       menuIdle.dispose();
       wheelFfb.dispose();
-      wheelFfb.attachWorker(null, { reopenHidOnPage: false });
+      wheelFfb.attachWorker(null);
       simHost?.dispose();
       onlineTail = [];
       onlineTailOf = null;

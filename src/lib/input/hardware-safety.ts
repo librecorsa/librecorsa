@@ -3,7 +3,7 @@
  * force-feedback wheels (WebHID, bridge, simulation worker), Gamepad API rumble, and DualSense WebHID / USB audio /
  * Bluetooth HD haptics.
  *
- * - {@link stopAllOutputs} performs a soft stop (window blur, hidden tab, component unmount).
+ * - {@link stopAllOutputs} performs a soft stop (hidden tab, component unmount).
  * - {@link emergencyStopAllOutputs} performs a synchronous fire-and-forget stop (pagehide, crash boundary) where
  *   browsers may drop microtasks and pending promises.
  *
@@ -66,7 +66,7 @@ export class HardwareSafetyCoordinator {
     this.handles.delete(handles);
   }
 
-  /** Soft stop for focus loss, tab hide, or component unmount: zeros torque and silences all controller outputs */
+  /** Soft stop for hidden tab or component unmount: zeros torque and silences all controller outputs */
   stopAllOutputs(): void {
     for (const h of this.handles) {
       safeCall(() => h.haptics?.stop());
