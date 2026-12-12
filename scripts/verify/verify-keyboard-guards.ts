@@ -339,8 +339,18 @@ check("blocks every action when gpuLost is true", () => {
   }
 });
 
-check("replay allowlist permits camera, freeCamera, tvCamera, mute, replay, restart, and flyingLap", () => {
-  const expected = new Set<KeyAction>(["camera", "freeCamera", "tvCamera", "mute", "replay", "restart", "flyingLap"]);
+check("replay allowlist permits camera, freeCamera, tvCamera, racingLine, mute, nextTrack, replay, restart, and flyingLap", () => {
+  const expected = new Set<KeyAction>([
+    "camera",
+    "freeCamera",
+    "tvCamera",
+    "racingLine",
+    "mute",
+    "nextTrack",
+    "replay",
+    "restart",
+    "flyingLap",
+  ]);
   assert.deepEqual(REPLAY_ALLOWED_ACTIONS, expected);
   for (const action of allActions) {
     assert.equal(
@@ -351,12 +361,14 @@ check("replay allowlist permits camera, freeCamera, tvCamera, mute, replay, rest
   }
 });
 
-check("watching allowlist permits camera, freeCamera, tvCamera, mute, hud, board, mfd, mfdPage, and gtSimList", () => {
+check("watching allowlist permits camera, freeCamera, tvCamera, racingLine, mute, nextTrack, hud, board, mfd, mfdPage, and gtSimList", () => {
   const expected = new Set<KeyAction>([
     "camera",
     "freeCamera",
     "tvCamera",
+    "racingLine",
     "mute",
+    "nextTrack",
     "hud",
     "board",
     "mfd",
@@ -397,12 +409,14 @@ check("bound ControlLeft/ControlRight and driving keys pressed while Ctrl is hel
   assert.deepEqual(session.calls.actions, ["shiftUp", "shiftDown"]);
 });
 
-check("replay allows restart, flyingLap, and immediate camera cycle while blocking driving keys and keeping ReplayBar keys unprevented", () => {
+check("replay allows restart, flyingLap, racingLine, nextTrack, and immediate camera cycle while blocking driving keys and keeping ReplayBar keys unprevented", () => {
   const session = createTestSession();
   session.state.replayActive = true;
 
   session.dispatch({ code: "Backspace", key: "Backspace" });
   session.dispatch({ code: "KeyL", key: "l" });
+  session.dispatch({ code: "KeyR", key: "r" });
+  session.dispatch({ code: "KeyK", key: "k" });
   session.dispatch({ code: "KeyC", key: "c" });
 
   // Blocked driving/car actions during replay
@@ -412,14 +426,13 @@ check("replay allows restart, flyingLap, and immediate camera cycle while blocki
   session.dispatch({ code: "KeyW", key: "w" });
   session.dispatch({ code: "KeyN", key: "n" });
   session.dispatch({ code: "Period", key: "." });
-  session.dispatch({ code: "KeyK", key: "k" });
 
   // Slash command blocked during replay (note: 't' in "/boost" is KeyT = "replay", which is allowed in replay)
   const slashCodes = ["Slash", "KeyB", "KeyO", "KeyO", "KeyS", "KeyT"];
   const slashChars = ["/", "b", "o", "o", "s", "t"];
   for (let i = 0; i < slashChars.length; i++) session.dispatch({ code: slashCodes[i], key: slashChars[i] });
 
-  assert.deepEqual(session.calls.actions, ["restart", "flyingLap", "replay"]);
+  assert.deepEqual(session.calls.actions, ["restart", "flyingLap", "racingLine", "nextTrack", "replay"]);
   assert.equal(session.calls.cycleCamera, 1);
   assert.equal(session.calls.startCameraHold, 0);
   assert.deepEqual(session.calls.held, []);
@@ -472,13 +485,15 @@ check("spectator mode suppresses browser defaults on blocked Space/Tab/arrows an
   assert.equal(leftRes.prevented, true);
   assert.deepEqual(session.calls.held, []);
 
-  // Allowed spectator actions including mfd, mfdPage, gtSimList, hud, board, mute, tvCamera, freeCamera, camera
+  // Allowed spectator actions including mfd, mfdPage, gtSimList, hud, board, racingLine, mute, nextTrack, tvCamera, freeCamera, camera
   session.dispatch({ code: "KeyH", key: "h" });
   session.dispatch({ code: "KeyJ", key: "j" });
   session.dispatch({ code: "KeyO", key: "o" });
   session.dispatch({ code: "KeyI", key: "i" });
   session.dispatch({ code: "Quote", key: "'" });
+  session.dispatch({ code: "KeyR", key: "r" });
   session.dispatch({ code: "KeyM", key: "m" });
+  session.dispatch({ code: "KeyK", key: "k" });
   session.dispatch({ code: "F7", key: "F7" });
   session.dispatch({ code: "F8", key: "F8" });
   session.dispatch({ code: "KeyC", key: "c" });
@@ -494,7 +509,9 @@ check("spectator mode suppresses browser defaults on blocked Space/Tab/arrows an
     "mfd",
     "mfdPage",
     "gtSimList",
+    "racingLine",
     "mute",
+    "nextTrack",
     "freeCamera",
     "tvCamera",
     "mfd",
