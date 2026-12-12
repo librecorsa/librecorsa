@@ -2,6 +2,9 @@ import * as THREE from "three";
 import { placeholderMaterial } from "@/lib/render/placeholder-material";
 import { attachWheelBlur, disposeWheelBlur } from "@/lib/render/wheel-blur";
 import { createGltfLoader } from "@/lib/render/gltf-loader";
+import { carTextureBudget } from "@/lib/render/car-texture-budget";
+import { lightCarMemory } from "@/lib/render/car-memory";
+import { disposeTemplate } from "@/lib/render/dispose-tree";
 import { cleanGt3Material, sharpenCarMaps } from "@/lib/render/ported-car-materials";
 import { installBrakeGlow, type BrakeGlow } from "@/lib/render/brake-glow";
 import { assetProgress, type AssetTaskId } from "@/lib/loading/asset-progress";
@@ -68,6 +71,30 @@ interface Gt3Extras {
 
 let templatePromise: Promise<THREE.Group | null> | null = null;
 let cockpitPromise: Promise<THREE.Group | null> | null = null;
+let activeGt3Rigs = 0;
+
+/** Evicts and disposes the cached GT3 exterior template when no active GT3 rig is bound to it */
+export async function evictGt3Template(): Promise<void> {
+  if (activeGt3Rigs > 0 || !templatePromise) return;
+  const p = templatePromise;
+  templatePromise = null;
+  const scene = await p;
+  if (scene && activeGt3Rigs === 0) disposeTemplate(scene);
+}
+
+/** Evicts and disposes the cached GT3 cockpit template when no active GT3 rig is bound to it */
+export async function evictGt3Cockpit(): Promise<void> {
+  if (activeGt3Rigs > 0 || !cockpitPromise) return;
+  const p = cockpitPromise;
+  cockpitPromise = null;
+  const scene = await p;
+  if (scene && activeGt3Rigs === 0) disposeTemplate(scene);
+}
+
+/** Evicts and disposes both GT3 exterior and cockpit template caches when inactive */
+export async function clearGt3TemplateCache(): Promise<void> {
+  await Promise.all([evictGt3Template(), evictGt3Cockpit()]);
+}
 
 /** The ported cockpit (null when the file is absent: the source model's interior stays) */
 export function loadGt3Cockpit(): Promise<THREE.Group | null> {
@@ -78,7 +105,9 @@ export function loadGt3Cockpit(): Promise<THREE.Group | null> {
       try {
         const head = await fetch(url, { method: "HEAD" });
         if (!head.ok) return null;
-        const scene = (await createGltfLoader().loadAsync(url)).scene;
+        const loader = createGltfLoader();
+        if (lightCarMemory()) loader.register(carTextureBudget());
+        const scene = (await loader.loadAsync(url)).scene;
         scene.traverse((obj) => {
           const mesh = obj as THREE.Mesh;
           if (!mesh.isMesh) return;
@@ -164,7 +193,9 @@ export function loadGt3Template(task: AssetTaskId = "car"): Promise<THREE.Group 
       const url = withBasePath(MODEL_URL);
       assetProgress.begin(task);
       try {
-        const gltf = await createGltfLoader().loadAsync(url, (event) => assetProgress.progress(task, event));
+        const loader = createGltfLoader();
+        if (lightCarMemory()) loader.register(carTextureBudget());
+        const gltf = await loader.loadAsync(url, (event) => assetProgress.progress(task, event));
         const scene = gltf.scene;
         const extras = (scene.getObjectByName("GT3")?.userData ?? {}) as Gt3Extras;
         rebaseWheels(scene, extras);
@@ -311,6 +342,7 @@ export function createGt3CarRig(): SimCarRig {
   const corners: RigCorner[] = [];
   let compound: TireCompound = "medium";
   let disposed = false;
+  activeGt3Rigs++;
 
   // Cockpit parts driven from the telemetry (set once the cockpit model is attached)
   let steerPivot: THREE.Object3D | null = null;
@@ -321,6 +353,8 @@ export function createGt3CarRig(): SimCarRig {
     rpm: number;
   }
   const leds: Led[] = [];
+  let tcLedMat: THREE.MeshStandardMaterial | null = null;
+  let limiterMat: THREE.MeshStandardMaterial | null = null;
   let ledBlinkRpm = Infinity;
   const indicators: Partial<Record<"abs" | "tc" | "tcLed" | "limiter", THREE.Object3D>> = {};
   // Livery: asked for before the model loads, applied once it is in
@@ -421,6 +455,7 @@ export function createGt3CarRig(): SimCarRig {
         material.emissive.setRGB(1, 0.75, 0);
         material.emissiveIntensity = 3;
         tcLed.material = material;
+        tcLedMat = material;
         indicators.tcLed = tcLed;
       }
       for (const key of ["abs", "tc", "tcLed", "limiter"] as const) {
@@ -433,6 +468,7 @@ export function createGt3CarRig(): SimCarRig {
         material.emissive.setRGB(0.2, 0.4, 1);
         material.emissiveIntensity = 4;
         lim.material = material;
+        limiterMat = material;
       }
     }
     placeholder.removeFromParent();
@@ -488,12 +524,26 @@ export function createGt3CarRig(): SimCarRig {
     getLc26Body: () => null,
     updateFromTelemetry,
     dispose: () => {
+      if (disposed) return;
       disposed = true;
+      activeGt3Rigs = Math.max(0, activeGt3Rigs - 1);
+      for (const led of leds) led.material.dispose();
+      leds.length = 0;
+      tcLedMat?.dispose();
+      tcLedMat = null;
+      limiterMat?.dispose();
+      limiterMat = null;
       for (const c of corners) {
         c.tyre?.dispose();
         if (c.blur) disposeWheelBlur(c.blur);
       }
+      corners.length = 0;
       brakeGlow?.dispose();
+      brakeGlow = null;
+      if (placeholder.parent) {
+        placeholder.removeFromParent();
+        placeholder.geometry.dispose();
+      }
       root.removeFromParent();
     },
   };

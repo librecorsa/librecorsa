@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { withBasePath } from "@/lib/base-path";
+import { lightCarMemory } from "@/lib/render/car-memory";
+import { clearTextureCache, evictTextureLru, releaseTexture, retainTexture } from "@/lib/render/dispose-tree";
 import { chooseAtlasResolution, LIVERY_FINISH_PROFILES } from "@/lib/render/f1-livery-painter";
 import { PORTED_LIVERY_SHADERS, PORTED_PROJECTION, portedLiveryTaps } from "@/lib/render/livery-projection";
 import { applyNodePatch } from "@/lib/render/node-patches";
@@ -169,6 +171,7 @@ function resolveProceduralAtlas(id: string): ResolvedProceduralAtlas | null {
 }
 
 const MAX_CACHED_IMAGE_ATLASES = 12;
+const MAX_CACHED_IMAGE_ATLASES_LIGHT = 4;
 const portedImageAtlasCache = new Map<string, THREE.Texture>();
 const portedImageAtlasInflight = new Map<string, Promise<THREE.Texture | null>>();
 const warnedFailedPortedImageAtlases = new Set<string>();
@@ -253,13 +256,10 @@ export function loadPortedImageAtlasTexture(
         }
         configurePortedAtlasTexture(tex, `ported_livery_atlas_img_${url}`);
         portedImageAtlasCache.set(key, tex);
-        while (portedImageAtlasCache.size > MAX_CACHED_IMAGE_ATLASES) {
-          const oldest = portedImageAtlasCache.keys().next().value;
-          if (oldest === undefined) break;
-          const stale = portedImageAtlasCache.get(oldest);
-          portedImageAtlasCache.delete(oldest);
-          stale?.dispose();
-        }
+        evictTextureLru(
+          portedImageAtlasCache,
+          lightCarMemory() ? MAX_CACHED_IMAGE_ATLASES_LIGHT : MAX_CACHED_IMAGE_ATLASES
+        );
         resolve(tex);
       };
       if (typeof img.decode === "function") img.decode().then(finalize, finalize);
@@ -282,8 +282,7 @@ export function waitForPortedImageAtlases(): Promise<void> {
 
 /** Disposes and clears cached painted ported-car image atlases */
 export function clearPortedImageAtlasCache(): void {
-  for (const tex of portedImageAtlasCache.values()) tex.dispose();
-  portedImageAtlasCache.clear();
+  clearTextureCache(portedImageAtlasCache);
   warnedFailedPortedImageAtlases.clear();
 }
 
@@ -456,7 +455,17 @@ export function installPortedProceduralLivery(
     }
   };
 
+  let activeAtlas: THREE.Texture | null = null;
+  const setActiveAtlas = (next: THREE.Texture | null) => {
+    if (activeAtlas === next) return;
+    if (activeAtlas) releaseTexture(activeAtlas);
+    activeAtlas = next;
+    if (activeAtlas) retainTexture(activeAtlas);
+  };
+
   const disableAtlas = () => {
+    setActiveAtlas(null);
+    sharedUniforms.uProcAtlas.value = BLANK_ATLAS;
     sharedUniforms.uProcEnabled.value = 0.0;
     sharedUniforms.uProcCarbonStrength.value = 0.0;
     restoreOriginals();
@@ -464,6 +473,7 @@ export function installPortedProceduralLivery(
 
   const applyAtlas = (atlas: THREE.Texture, finishName: LiveryFinish, carbonExposure: number) => {
     const finish = LIVERY_FINISH_PROFILES[finishName] ?? LIVERY_FINISH_PROFILES.gloss;
+    setActiveAtlas(atlas);
     sharedUniforms.uProcAtlas.value = atlas;
     sharedUniforms.uProcEnabled.value = 1.0;
     sharedUniforms.uProcCarbonStrength.value = carbonExposure;
@@ -530,6 +540,7 @@ export function installPortedProceduralLivery(
     dispose: () => {
       disposed = true;
       loadSeq++;
+      setActiveAtlas(null);
       for (const s of surfaces) s.material.dispose();
     },
   };

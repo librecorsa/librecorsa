@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { lightCarMemory } from "@/lib/render/car-memory";
+import { clearTextureCache, evictTextureLru } from "@/lib/render/dispose-tree";
 import { liveryAtlasSize } from "@/lib/render/livery-atlas-size";
 import { LIVERY_FINISH_PROFILES } from "@/lib/render/f1-livery-painter";
 import { GT3_LIVERY_SHADERS, PORTED_PROJECTION } from "@/lib/render/livery-projection";
@@ -3211,6 +3213,7 @@ export function renderGt3LiveryToContext(
 // ---------------------------------------------------------------------------
 
 const MAX_CACHED_GT3_ATLASES = 18;
+const MAX_CACHED_GT3_ATLASES_LIGHT = 4;
 const gt3AtlasCache = new Map<string, THREE.CanvasTexture>();
 
 function chooseGt3AtlasResolution(): number {
@@ -3225,7 +3228,11 @@ export function getGt3LiveryAtlasTexture(id: string): THREE.CanvasTexture | null
   const size = chooseGt3AtlasResolution();
   const key = `${id}@${size}`;
   const hit = gt3AtlasCache.get(key);
-  if (hit) return hit;
+  if (hit) {
+    gt3AtlasCache.delete(key);
+    gt3AtlasCache.set(key, hit);
+    return hit;
+  }
 
   const canvas = document.createElement("canvas");
   if (!canvas || typeof canvas.getContext !== "function") return null;
@@ -3246,20 +3253,13 @@ export function getGt3LiveryAtlasTexture(id: string): THREE.CanvasTexture | null
   tex.needsUpdate = true;
 
   gt3AtlasCache.set(key, tex);
-  while (gt3AtlasCache.size > MAX_CACHED_GT3_ATLASES) {
-    const oldest = gt3AtlasCache.keys().next().value;
-    if (oldest === undefined) break;
-    const stale = gt3AtlasCache.get(oldest);
-    gt3AtlasCache.delete(oldest);
-    stale?.dispose();
-  }
+  evictTextureLru(gt3AtlasCache, lightCarMemory() ? MAX_CACHED_GT3_ATLASES_LIGHT : MAX_CACHED_GT3_ATLASES);
   return tex;
 }
 
 /** Disposes and clears cached procedural GT3 livery atlases (paired with `clearSkinTextureCache`) */
 export function clearGt3LiveryCache(): void {
-  for (const tex of gt3AtlasCache.values()) tex.dispose();
-  gt3AtlasCache.clear();
+  clearTextureCache(gt3AtlasCache);
 }
 
 // ---------------------------------------------------------------------------
