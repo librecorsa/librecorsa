@@ -6666,23 +6666,15 @@ export class VehiclePhysics {
     let front = q * (clA * balance + dClAFront * open + cool.clAFront);
     let rear = q * (clA * (1 - balance) + dClARear * open + cool.clARear);
     let cdA = map.cdA * cdMult + dCdA * open + cool.cdA;
-    const hMean = 0.5 * (this.rideFront + this.rideRear);
-    // The wings' angle-of-attack offsets (body pitch included), ground-height multipliers and DRS, split to the axles by their position
+    // The wings' angle-of-attack offsets (body pitch included), split to the axles by their position
     for (const wing of this.wings) {
       const s = wing.spec;
-      const rh = s.heightRef === 'front' ? this.rideFront : s.heightRef === 'rear' ? this.rideRear : hMean;
       const aoa = s.angleDeg + pitchDelta;
-      let cl = wing.aoaCl.evaluate(aoa) * wing.ghCl.evaluate(rh);
-      let cd = wing.aoaCd.evaluate(aoa) * wing.ghCd.evaluate(rh);
-      if (s.drs && !(flaps === 'rear' && s.name === 'FRONT_WING') && !(flaps === 'front' && s.name === 'REAR_WING')) {
-        cl *= 1 + (s.drs.clMult - 1) * open;
-        cd *= 1 + (s.drs.cdMult - 1) * open;
-      }
-      const fd = q * cl * s.area;
+      const fd = q * wing.aoaCl.evaluate(aoa) * s.area;
       const share = clamp((s.positionZ + b) / L, 0, 1);
       front += fd * share;
       rear += fd * (1 - share);
-      cdA += cd * s.area;
+      cdA += wing.aoaCd.evaluate(aoa) * s.area;
     }
     front *= wake.frontDownforceMultiplier;
     rear *= wake.rearDownforceMultiplier;

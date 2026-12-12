@@ -615,7 +615,7 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
     check('springs, bars, dampers and the hardpoints', v('config.suspensions.front.springs.wheel_rate') === 120000 && v('config.suspensions.rear.arb') === 30000 && JSON.stringify((v('config.suspensions.front.hardpoints') as number[][])[4]) === '[0.1,0.18,0]' && v('config.suspensions.dampers_controller.front.base.slow_rebound') === 6000);
     check('the tyres: sizes per axle, grip at FZ0 and its load law', v(`${soft}.front.width`) === 0.25 && v(`${soft}.rear.width`) === 0.28 && near(v(`${soft}.modelData.Dy0`), 1.4, 1e-5) && near(v(`${soft}.modelData.lsExpY`), 0.85, 1e-5));
     check("the rear's own grip, where the base keeps a rear value", near(v(`${soft}.rearOverride.modelData.Dy0`), 1.38, 1e-5));
-    check('dynamic aero elements (body + rear wing) emitted into config.aero.wings with their tables', v('config.aero.wings[0].area') === 1.4 && v('config.aero.wings[1].area') === 0.64 && v('config.aero.wings[1].angleDeg') === 8 && v('config.aero.drag') === 0);
+    check('the rear wing in the base\'s rear wing, with its tables; the body as constants', v('config.aero.wings[1].area') === 0.64 && v('config.aero.wings[1].angleDeg') === 8 && v('config.aero.wings[0].area') === 0 && near(v('config.aero.drag'), 1.4 * 0.32, 1e-5));
     check("the garage's pressures and front camber from setup.ini", JSON.stringify(v('coldPsiRange')) === '[20,34]' && JSON.stringify(v('frontCamberRange')) === '[-3,0]');
     check('the plank under the colliders', JSON.stringify(v('config.aero.plank')) === JSON.stringify({ y: -0.3, frontZ: 2, rearZ: -1.8 }), JSON.stringify(v('config.aero.plank')));
     const fwd = join(tmp, 'synthetic-fwd', 'data');
@@ -629,9 +629,9 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
         !liana.unmapped.some((u) => /\[FRONT\] TYPE=DWB hardpoints/.test(u.from)) &&
         valueAt(liana.file.profile, 'config.suspensions.rear.hardpoints') !== undefined,
     );
-    check('wings on a base without any: emitted into variable-length config.aero.wings', liana.profile.config.aero.wings.length === 2 && liana.profile.config.aero.wings[1].area === 0.64 && liana.profile.config.aero.drag === 0, String(liana.profile.config.aero.wings.length));
+    check('wings on a base without any: folded into the body\'s lift and drag', near(valueAt(liana.file.profile, 'config.aero.drag'), 1.4 * 0.32 + 0.64 * 0.106, 1e-4), String(valueAt(liana.file.profile, 'config.aero.drag')));
     const r33 = acPhysicsPatch(dataDir, { base: 'nissan-r33-jgtc' });
-    check("a base with a ride-height map: dynamic wings emitted, flat map grids", r33.profile.config.aero.wings.length === 2 && valueAt(r33.file.profile, 'config.aero.rhMap.cdA') === 0 && (valueAt(r33.file.profile, 'config.aero.rhMap.cl') as number[][]).every((row) => row.every((x) => x === 1)));
+    check("a base with a ride-height map: the body in the map's coefficients, flat grids", near(valueAt(r33.file.profile, 'config.aero.rhMap.cdA'), 1.4 * 0.32, 1e-5) && (valueAt(r33.file.profile, 'config.aero.rhMap.cl') as number[][]).every((row) => row.every((x) => x === 1)));
     check('a turbo on a base with one: its own boost law', valueAt(r33.file.profile, 'config.engine.turbo.maxBoost') === 0.8 && valueAt(r33.file.profile, 'turbo') === true);
     // A variant of the data folder: each file's text changed by its function
     const variant = (name: string, edits: Record<string, (text: string) => string>) => {
@@ -660,7 +660,7 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
     // Aero: wings alone, net lift, a wing of one value
     const wingsOnly = variant('wings', { 'aero.ini': (t) => t.slice(t.indexOf('[WING_1]')) });
     const m1Wings = acPhysicsPatch(wingsOnly, { base: 'bmw-m1-procar' }).profile.config.aero;
-    check("wings alone: the body makes no lift or drag of the base's", m1Wings.front_lift === 0 && m1Wings.rear_lift === 0 && m1Wings.drag === 0 && m1Wings.wings.length === 1 && m1Wings.wings[0].area === 0.64, `${m1Wings.front_lift} ${m1Wings.rear_lift} ${m1Wings.drag}`);
+    check("wings alone: the body makes no lift or drag of the base's", m1Wings.front_lift === 0 && m1Wings.rear_lift === 0 && m1Wings.drag === 0 && m1Wings.wings[1].area === 0.64, `${m1Wings.front_lift} ${m1Wings.rear_lift} ${m1Wings.drag}`);
     const r33Wings = acPhysicsPatch(wingsOnly, { base: 'nissan-r33-jgtc' }).profile.config.aero.rhMap!;
     check('... nor the ride-height map\'s', r33Wings.clA === 0 && r33Wings.cdA === 0, `${r33Wings.clA} ${r33Wings.cdA}`);
     const lift = variant('lift', {
@@ -688,14 +688,16 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
     write(join(mapDir, 'aero_map_setup.lut'), 'Low|0\nHigh|1\n');
     const f1Map = acPhysicsPatch(mapDir, { base: 'f12026-car' });
     const rh = f1Map.profile.config.aero.rhMap!;
+    const body = 1.4 * 0.1;
     check(
-      "an aero map: the one setup.ini picks, its heights and tables, with dynamic elements in wings",
-      near(rh.clA, 5, 1e-5) && JSON.stringify(rh.frontRh) === '[0.02,0.06]' && JSON.stringify(rh.rearRh) === '[0.03,0.08]' && near(rh.cl[1][1], 0.7, 1e-5) && near(rh.cdA, 0.9, 1e-5) && near(rh.cd[1][1], 0.9, 1e-5) && f1Map.profile.config.aero.wings.length === 2,
+      "an aero map: the one setup.ini picks, its heights and tables, the body's constant in them",
+      near(rh.clA, 5 + body, 1e-5) && JSON.stringify(rh.frontRh) === '[0.02,0.06]' && JSON.stringify(rh.rearRh) === '[0.03,0.08]' && near(rh.cl[1][1], (5 * 0.7 + body) / (5 + body), 1e-5) && near(rh.cdA, 0.9 + 1.4 * 0.32, 1e-5) && near(rh.cd[1][1], (0.9 * 0.9 + 1.4 * 0.32) / (0.9 + 1.4 * 0.32), 1e-5),
       `clA ${rh.clA}, cl ${JSON.stringify(rh.cl)}`,
     );
+    const bodyFront = body * 0.45;
     check(
       "... its balance with BALANCE_OFFSET, its yaw table and its force delay",
-      near(rh.balance[0][0], 0.42, 1e-5) && JSON.stringify(rh.yawCl) === '[[-10,0.9],[0,1],[10,0.9]]' && rh.frontDelayS === 0.04 && f1Map.mapped.some((x) => /MAP_1/.test(x.from)),
+      near(rh.balance[0][0], (5 * 0.8 * 0.42 + bodyFront) / (5 * 0.8 + body), 1e-5) && JSON.stringify(rh.yawCl) === '[[-10,0.9],[0,1],[10,0.9]]' && rh.frontDelayS === 0.04 && f1Map.mapped.some((x) => /MAP_1/.test(x.from)),
       `balance ${rh.balance[0][0]}`,
     );
     const m1Map = acPhysicsPatch(mapDir, { base: 'bmw-m1-procar' });
@@ -1228,7 +1230,7 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
     }
     const oneValue = variant('one', { 'aero.ini': (t) => t.replace('LUT_AOA_CL=(-5=0|0=0.3|10=0.8|15=0.9)', 'LUT_AOA_CL=(0=0.5)') });
     const one = acPhysicsPatch(oneValue, { base: 'bmw-m1-procar' });
-    check("a wing of one lift value: a constant in the body, not the base's wing left in its place", one.profile.config.aero.wings.length === 1 && near(one.profile.config.aero.rear_lift + one.profile.config.aero.front_lift, 0.64 * 0.5, 1e-4) && !one.unmapped.some((u) => /refused/.test(u.why)), one.unmapped.filter((u) => /refused/.test(u.why)).map((u) => u.why).join('; '));
+    check("a wing of one lift value: a constant in the body, not the base's wing left in its place", one.profile.config.aero.wings[1].area === 0 && near(one.profile.config.aero.rear_lift + one.profile.config.aero.front_lift, 1.4 * 0.1 + 0.64 * 0.5, 1e-4) && !one.unmapped.some((u) => /refused/.test(u.why)), one.unmapped.filter((u) => /refused/.test(u.why)).map((u) => u.why).join('; '));
 
     // Values the game's check passes that would break the simulation
     const edge = variant('edge', {

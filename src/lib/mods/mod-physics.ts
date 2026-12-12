@@ -120,49 +120,6 @@ const turboData = shaped(
   { maxBoost: atLeast0, referenceRpm: positive, gamma: finiteNumber, spoolUpS: positive, spoolRefRpm: positive, spoolDownS: positive, displayMaxBoostBar: atLeast0 },
   { throttleInBoostLaw: (x) => typeof x === "boolean" },
 );
-const wingDrs = shaped({ clMult: atLeast0, cdMult: atLeast0 });
-const WING_NAMES: ReadonlySet<string> = new Set(["FRONT_WING", "VENTURI_FLOOR", "REAR_WING"]);
-const WING_HEIGHT_REFS: ReadonlySet<string> = new Set(["front", "rear", "mean"]);
-const wingData = shaped(
-  {
-    name: (x) => typeof x === "string" && WING_NAMES.has(x),
-    area: atLeast0,
-    positionZ: finiteNumber,
-    angleDeg: finiteNumber,
-    heightRef: (x) => typeof x === "string" && WING_HEIGHT_REFS.has(x),
-    lutAOA_CL: curve(512),
-    lutAOA_CD: curve(512),
-    lutGH_CL_mult: curve(512),
-    lutGH_CD_mult: curve(512),
-  },
-  {
-    drs: wingDrs,
-    lutYaw_CL_mult: curve(512),
-    lutYaw_CD_mult: curve(512),
-    dragY: finiteNumber,
-  },
-);
-const STANDARD_COMPOUND_SLOTS: ReadonlySet<string> = new Set(["supersoft", "soft", "medium", "hard", "intermediate", "wet"]);
-const VALID_PHYSICS_TYRE_COMPOUNDS: ReadonlySet<string> = new Set([
-  "PhysicsTyreCompound_F1_SuperSoft",
-  "PhysicsTyreCompound_F1_Soft",
-  "PhysicsTyreCompound_F1_Medium",
-  "PhysicsTyreCompound_F1_Hard",
-  "PhysicsTyreCompound_F1_Intermediate",
-  "PhysicsTyreCompound_F1_Wet",
-  "PhysicsTyreCompound_GT3_Soft",
-  "PhysicsTyreCompound_GT3_Medium",
-  "PhysicsTyreCompound_GT3_Hard",
-  "PhysicsTyreCompound_GT3_Intermediate",
-  "PhysicsTyreCompound_GT3_Wet",
-  "PhysicsTyreCompound_Proto_Soft",
-  "PhysicsTyreCompound_Proto_Medium",
-  "PhysicsTyreCompound_Proto_Hard",
-  "PhysicsTyreCompound_Proto_Intermediate",
-  "PhysicsTyreCompound_Proto_Wet",
-  "PhysicsTyreCompound_Road_Street",
-  "PhysicsTyreCompound_Kart_Slick",
-]);
 const OPTIONAL_PATHS: ReadonlyMap<string, { ok: (v: unknown) => boolean; what: string }> = new Map([
   ["profile.config.clutch.launchRpm", { ok: positive, what: "an engine speed above 0 (rpm)" }],
   [
@@ -179,12 +136,6 @@ const OPTIONAL_PATHS: ReadonlyMap<string, { ok: (v: unknown) => boolean; what: s
       what: "1 to 8 extra turbos, each with maxBoost, referenceRpm, gamma, spoolUpS, spoolRefRpm, spoolDownS, displayMaxBoostBar (times and speeds above 0), and throttleInBoostLaw if it has one",
     },
   ],
-  ["profile.config.aero.sideForceSlopeArea", { ok: atLeast0, what: "a side-force slope area of 0 or more (m²/rad)" }],
-  ["profile.config.aero.sideForcePosZ", { ok: finiteNumber, what: "a longitudinal position from the CG (m)" }],
-  ["profile.config.aero.wings.*.drs", { ok: wingDrs, what: "{ clMult, cdMult } (0 or more)" }],
-  ["profile.config.aero.wings.*.lutYaw_CL_mult", { ok: curve(512), what: "[yaw deg, CL multiplier] points, yaw rising" }],
-  ["profile.config.aero.wings.*.lutYaw_CD_mult", { ok: curve(512), what: "[yaw deg, CD multiplier] points, yaw rising" }],
-  ["profile.config.aero.wings.*.dragY", { ok: finiteNumber, what: "a height above the CG (m)" }],
   [
     "profile.config.engine.torqueByGear",
     {
@@ -294,12 +245,9 @@ const OPTIONAL_PATHS: ReadonlyMap<string, { ok: (v: unknown) => boolean; what: s
     },
   ],
 ]);
-/** The path with the names a car chooses (its tyre compounds', its axles', its wings') as `*` */
+/** The path with the names a car chooses (its tyre compounds', its axles') as `*` */
 const optionalPathKey = (path: string): string =>
-  path
-    .replace(/^(profile\.config\.tyreCompounds)\.[^.]+/, "$1.*")
-    .replace(/^(profile\.config\.suspensions)\.[^.]+/, "$1.*")
-    .replace(/^(profile\.config\.aero\.wings)\[\d+\]/, "$1.*");
+  path.replace(/^(profile\.config\.tyreCompounds)\.[^.]+/, "$1.*").replace(/^(profile\.config\.suspensions)\.[^.]+/, "$1.*");
 
 /**
  * The optional value `key` of the object at `path`: one of its own (`OPTIONAL_PATHS`), or an optional field of an
@@ -382,29 +330,6 @@ const isRisingCurve = (v: readonly unknown[]): boolean =>
   v.every((row, i) => Array.isArray(row) && row.length === 2 && typeof row[0] === "number" && (i === 0 || row[0] > (v[i - 1] as number[])[0]));
 
 function mergeList(base: readonly unknown[], patch: readonly unknown[], path: string, problems: string[]): unknown {
-  if (path === "profile.config.aero.wings") {
-    if (patch.length > 64) {
-      problems.push(`${path}: must hold at most 64 wings`);
-      return base;
-    }
-    if (patch.length === 0) {
-      problems.push(`${path}: must hold 1 to 64 wings`);
-      return base;
-    }
-    return patch.map((item, i) => {
-      // Complete WingData replaces the entry cleanly (avoiding stale optional fields like base drs);
-      // partial objects on an existing base wing still merge field-by-field for format 1 compatibility
-      const isComplete = isRecord(item) && Object.hasOwn(item, "lutAOA_CL");
-      if (!isComplete && i < base.length) return mergeValue(base[i], item, `${path}[${i}]`, problems);
-      if (!wingData(item)) {
-        problems.push(
-          `${path}[${i}]: must be a wing (name, area, positionZ, angleDeg, heightRef, lutAOA_CL, lutAOA_CD, lutGH_CL_mult, lutGH_CD_mult, and optional drs / lutYaw / dragY)`,
-        );
-        return base[i] ?? base[0];
-      }
-      return item;
-    });
-  }
   if (patch.length === 0 || patch.length > 4096) {
     problems.push(`${path}: must hold 1 to 4096 values`);
     return base;
@@ -461,26 +386,10 @@ function mergeValue(base: unknown, patch: unknown, path: string, problems: strin
     // A tyre compound's rear values: each against the compound's own as the patch leaves it (an optional value it
     // gives the front included), the base's rear values kept where not given
     const compound = /^profile\.config\.tyreCompounds\.[^.]+$/.test(path);
-    const tyreCompoundsMap = path === "profile.config.tyreCompounds";
-    const compoundSlotsMap = path === "profile.config.compoundSlots";
-    const templateCompound = tyreCompoundsMap ? Object.values(base).find(isRecord) : undefined;
     for (const [key, value] of Object.entries(patch)) {
       if (key === "rearOverride" && compound) continue;
       // Its own keys only: `__proto__`, `constructor` and the like are no value of a profile
       if (!Object.hasOwn(base, key)) {
-        if (tyreCompoundsMap && (VALID_PHYSICS_TYRE_COMPOUNDS.has(key) || STANDARD_COMPOUND_SLOTS.has(key)) && templateCompound) {
-          const seeded = { ...templateCompound, tyre_compound: key };
-          out[key] = mergeValue(seeded, value, `${path}.${key}`, problems);
-          continue;
-        }
-        if (compoundSlotsMap && STANDARD_COMPOUND_SLOTS.has(key)) {
-          if (typeof value === "string" && (VALID_PHYSICS_TYRE_COMPOUNDS.has(value) || STANDARD_COMPOUND_SLOTS.has(value))) {
-            out[key] = value;
-          } else {
-            problems.push(`${path}.${key}: must be a standard tyre compound key`);
-          }
-          continue;
-        }
         const optional = optionalValue(path, key);
         if (!optional) problems.push(`${path}.${key}: the base model has no such value`);
         else if (!optional.ok(value)) problems.push(`${path}.${key}: must be ${optional.what}`);
@@ -555,16 +464,6 @@ function profileProblems(profile: Record<string, unknown>): string[] {
       if (rows === undefined) continue;
       if (!Array.isArray(rows) || rows.length !== map.rearRh.length || !rows.every((r) => Array.isArray(r) && r.length === (map.frontRh as unknown[]).length)) {
         problems.push(`profile.config.aero.rhMap.${grid}: must be ${map.rearRh.length} rows (rearRh) of ${map.frontRh.length} values (frontRh)`);
-      }
-    }
-  }
-  // Every compound slot must refer to an existing entry in tyreCompounds
-  const compounds = isRecord(config.tyreCompounds) ? config.tyreCompounds : null;
-  const slots = isRecord(config.compoundSlots) ? config.compoundSlots : null;
-  if (compounds && slots) {
-    for (const [slot, target] of Object.entries(slots)) {
-      if (typeof target !== "string" || !Object.hasOwn(compounds, target)) {
-        problems.push(`profile.config.compoundSlots.${slot}: refers to "${String(target)}", which is not in config.tyreCompounds`);
       }
     }
   }

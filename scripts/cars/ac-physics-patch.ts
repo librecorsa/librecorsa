@@ -28,9 +28,6 @@ import {
   type ElectricDriveData,
   type ElectricDriveMode,
   type TurboData,
-  type CompoundSlot,
-  type PhysicsTyreCompound,
-  type WingData,
   carCompoundSlots,
   compoundData,
   compoundForSlot,
@@ -122,10 +119,6 @@ const OPTIONAL_NESTED = [
   'config.engine.extraTurbos',
   'config.engine.torqueByGear',
   'config.engine.airDensitySensitivity',
-  'config.aero.sideForceSlopeArea',
-  'config.aero.sideForcePosZ',
-  'config.aero.wings',
-  'config.compoundSlots.supersoft',
   'config.chassis.fuelTank',
   'config.suspensions.*.bumpStop.hardStop',
   'config.suspensions.*.rockerProgressivityPerM',
@@ -144,35 +137,8 @@ const OPTIONAL_NESTED = [
   'speedProfile',
 ];
 
-const STANDARD_PHYSICS_COMPOUNDS: ReadonlySet<string> = new Set([
-  'PhysicsTyreCompound_F1_SuperSoft',
-  'PhysicsTyreCompound_F1_Soft',
-  'PhysicsTyreCompound_F1_Medium',
-  'PhysicsTyreCompound_F1_Hard',
-  'PhysicsTyreCompound_F1_Intermediate',
-  'PhysicsTyreCompound_F1_Wet',
-  'PhysicsTyreCompound_GT3_Soft',
-  'PhysicsTyreCompound_GT3_Medium',
-  'PhysicsTyreCompound_GT3_Hard',
-  'PhysicsTyreCompound_GT3_Intermediate',
-  'PhysicsTyreCompound_GT3_Wet',
-  'PhysicsTyreCompound_Proto_Soft',
-  'PhysicsTyreCompound_Proto_Medium',
-  'PhysicsTyreCompound_Proto_Hard',
-  'PhysicsTyreCompound_Proto_Intermediate',
-  'PhysicsTyreCompound_Proto_Wet',
-  'PhysicsTyreCompound_Road_Street',
-  'PhysicsTyreCompound_Kart_Slick',
-]);
-
 /** Whether `path` is an optional value (`OPTIONAL_NESTED`, or a rear tyre value of its own) the base can take */
 function optionalIn(base: CarSimProfile, path: string): boolean {
-  // Added standard tyre compound not present on the base: validate against the base's soft compound template
-  const addedCompound = /^config\.tyreCompounds\.([^.]+)\.(.+)$/.exec(path);
-  if (addedCompound && !Object.hasOwn(base.config.tyreCompounds, addedCompound[1]) && STANDARD_PHYSICS_COMPOUNDS.has(addedCompound[1])) {
-    const templatePath = `config.tyreCompounds.${base.config.compoundSlots.soft}.${addedCompound[2]}`;
-    return valueAt(base, templatePath) !== undefined || optionalIn(base, templatePath);
-  }
   const key = path.replace(/^(config\.tyreCompounds)\.[^.]+/, '$1.*').replace(/^(config\.suspensions)\.(front|rear)(?=\.)/, '$1.*');
   const hit = OPTIONAL_NESTED.find((p) => key === p || key.startsWith(`${p}.`));
   if (hit) {
@@ -3013,7 +2979,7 @@ export function acPhysicsValues(mod: ModData, base: CarSimProfile): Mapper {
   mapTyres(mod, m, base, compound);
 
   // ---- aero
-  const aeroResult = mapAero(mod, m, base, ride);
+  mapAero(mod, m, base, ride);
 
   // ---- electronics and the garage's ranges
   const el = (s: string, k: string) => mod.num('electronics.ini', s, k);
@@ -3100,11 +3066,11 @@ export function acPhysicsValues(mod: ModData, base: CarSimProfile): Mapper {
   }
   if (ed) mapElectricDrive(mod, m, ed);
   else if (base.hasErs && mod.has('ers.ini')) mapErs(mod, m, base);
-  // DRS: enabled when drs.ini maps valid flap multipliers onto emitted wings; otherwise off so the base's DRS stays shut
-  if (aeroResult.drsAttached.length > 0) {
-    m.set('hasDrs', true, `drs.ini (${aeroResult.drsAttached.join(', ')})`);
-  } else if (base.hasDrs) {
-    m.set('hasDrs', false, 'drs.ini (no DRS)');
+  // The base's DRS opens its own flaps, not the car's wings: off. A car's own (drs.ini names its wing) isn't carried
+  if (base.hasDrs) {
+    const drsWings = mod.sections('drs.ini').filter((sec) => /^WING_\d+$/.test(sec) && mod.sections('aero.ini').includes(sec));
+    m.set('hasDrs', false, drsWings.length ? 'drs.ini (its DRS isn\'t carried)' : 'drs.ini (no DRS)');
+    if (drsWings.length) m.skip(`drs.ini [${drsWings.join(', ')}]`, 'its DRS: not modelled, the flap stays shut (the base\'s DRS would open its own flaps)');
   }
   // Extended Lua physics scripts (`data/script.lua`, `extension/*.lua`): detected statically without executing Lua
   const scripts = detectAcPhysicsScripts(mod.dir, mod);
@@ -3476,24 +3442,6 @@ function mapOneCompound(
   return { frontDy0, peakTempC };
 }
 
-/** Picks a standard `PhysicsTyreCompound` key for `slot` matching the base's family where available */
-function standardCompoundKeyFor(slot: CompoundSlot, base: CarSimProfile): PhysicsTyreCompound {
-  if (slot === 'supersoft') return 'PhysicsTyreCompound_F1_SuperSoft';
-  const softKey = base.config.compoundSlots.soft;
-  const family = softKey.startsWith('PhysicsTyreCompound_F1_')
-    ? 'F1'
-    : softKey.startsWith('PhysicsTyreCompound_Proto_')
-      ? 'Proto'
-      : 'GT3';
-  const suffix = { soft: 'Soft', medium: 'Medium', hard: 'Hard', intermediate: 'Intermediate', wet: 'Wet' }[slot];
-  return `PhysicsTyreCompound_${family}_${suffix}` as PhysicsTyreCompound;
-}
-
-const SUPERSOFT_COMPOUND_WORD = /\bsuper\s*soft\b|\bultra\s*soft\b|\bhyper\s*soft\b|\bqual(i|y|ifying)\b|\(ss\)|\bss\b|\bus\b|\bhs\b/;
-const SOFT_COMPOUND_WORD = /\bsoft\b|\(s\)|^s\b|\bs$/;
-const MEDIUM_COMPOUND_WORD = /\bmedium\b|\bmed\b|\(m\)|^m\b|\bm$/;
-const HARD_COMPOUND_WORD = /\bhard\b|\(h\)|^h\b|\bh$/;
-
 function mapTyres(mod: ModData, m: Mapper, base: CarSimProfile, fallback: string): void {
   const { dry, wet } = baseCompounds(base);
   const rawVersion = (mod.text('tyres.ini', 'HEADER', 'VERSION') ?? '').trim();
@@ -3502,122 +3450,32 @@ function mapTyres(mod: ModData, m: Mapper, base: CarSimProfile, fallback: string
   const compounds = acCompounds(mod, extendedTyres);
   const v10 = extendedTyres || version >= 10;
   const usedSuffixes = new Set<string>();
-  const allocatedKeys = new Set<string>();
 
-  const dryPool = compounds.filter((c) => c.rainKind === null);
   let dryRefMu = NaN;
   let dryRefTempC = NaN;
-  const mappedDryKeys: Partial<Record<'supersoft' | 'soft' | 'medium' | 'hard', PhysicsTyreCompound>> = {};
-
-  if (dryPool.length <= 1) {
-    // Single dry compound: preserve exact base slot mapping
-    for (const { slot, key } of dry) {
-      const suffix = compoundFor(slot, compounds, fallback);
-      usedSuffixes.add(suffix);
-      allocatedKeys.add(key);
-      mappedDryKeys[slot as 'soft' | 'medium' | 'hard'] = key as PhysicsTyreCompound;
-      const mapped = mapOneCompound(mod, m, base, key, suffix, version, v10, extendedTyres);
-      if (!Number.isFinite(dryRefMu) && Number.isFinite(mapped.frontDy0)) dryRefMu = mapped.frontDy0;
-      if (!Number.isFinite(dryRefTempC) && Number.isFinite(mapped.peakTempC)) dryRefTempC = mapped.peakTempC;
-      // Apply extended wet traits on a street/all-season single-compound base if present on the compound itself
-      const ac = compounds.find((x) => x.suffix === suffix);
-      const c = `config.tyreCompounds.${key}`;
-      if (ac && m.owns(`${c}.wetTraits`)) {
-        if (Number.isFinite(ac.wetGrip) && ac.wetGrip > 0) m.set(`${c}.wetTraits.wetGrip`, Math.min(1, Math.max(0.2, ac.wetGrip)), `tyres.ini [FRONT${suffix}] WET_GRIP`);
-        if (Number.isFinite(ac.treadDepthMm) && ac.treadDepthMm > 0) m.set(`${c}.wetTraits.treadDepthMm`, Math.min(20, Math.max(0.2, ac.treadDepthMm)), `tyres.ini [FRONT${suffix}] TREAD_DEPTH`);
-      }
-    }
-  } else {
-    // Multiple dry compounds: populate up to 4 standard dry slots (supersoft, soft, medium, hard)
-    const wantSupersoft = dryPool.length >= 4 || dryPool.some((c) => SUPERSOFT_COMPOUND_WORD.test(c.name.trim()));
-    const drySlotOrder: readonly ('supersoft' | 'soft' | 'medium' | 'hard')[] = wantSupersoft
-      ? ['supersoft', 'soft', 'medium', 'hard']
-      : ['soft', 'medium', 'hard'];
-    const slotMatch: Record<'supersoft' | 'soft' | 'medium' | 'hard', RegExp> = {
-      supersoft: SUPERSOFT_COMPOUND_WORD,
-      soft: SOFT_COMPOUND_WORD,
-      medium: MEDIUM_COMPOUND_WORD,
-      hard: HARD_COMPOUND_WORD,
-    };
-    const assigned = new Map<'supersoft' | 'soft' | 'medium' | 'hard', AcCompound>();
-    const taken = new Set<string>();
-    // First pass: match explicitly named compounds (supersoft before soft so "super soft" doesn't match "soft")
-    for (const slot of drySlotOrder) {
-      const hit = dryPool.find((c) => !taken.has(c.suffix) && slotMatch[slot].test(c.name.trim()));
-      if (hit) {
-        assigned.set(slot, hit);
-        taken.add(hit.suffix);
-      }
-    }
-    // Second pass: assign remaining dry compounds by descending grip (softest → hardest) into open slots
-    const remaining = dryPool.filter((c) => !taken.has(c.suffix)).sort((a, b) => b.dryMuHint - a.dryMuHint);
-    for (const slot of drySlotOrder) {
-      if (!assigned.has(slot) && remaining.length > 0) {
-        const next = remaining.shift()!;
-        assigned.set(slot, next);
-        taken.add(next.suffix);
-      }
-    }
-    const baseSlots = base.config.compoundSlots;
-    for (const slot of drySlotOrder) {
-      const ac = assigned.get(slot);
-      if (!ac) continue;
-      usedSuffixes.add(ac.suffix);
-      const existingKey = baseSlots[slot];
-      const key: PhysicsTyreCompound =
-        existingKey && !allocatedKeys.has(existingKey) ? existingKey : standardCompoundKeyFor(slot, base);
-      allocatedKeys.add(key);
-      mappedDryKeys[slot] = key;
-      if (baseSlots[slot] !== key) {
-        m.set(`config.compoundSlots.${slot}`, key, `tyres.ini [FRONT${ac.suffix}/REAR${ac.suffix}] (${slot} compound slot)`);
-      }
-      const mapped = mapOneCompound(mod, m, base, key, ac.suffix, version, v10, extendedTyres);
-      const rawName = (mod.text('tyres.ini', `FRONT${ac.suffix}`, 'NAME') ?? '').trim();
-      const rawShort = (mod.text('tyres.ini', `FRONT${ac.suffix}`, 'SHORT_NAME') ?? '').trim();
-      const c = `config.tyreCompounds.${key}`;
-      if (rawName) m.quiet(`${c}.name`, rawName, `tyres.ini [FRONT${ac.suffix}] NAME`);
-      if (rawShort) m.quiet(`${c}.shortName`, rawShort, `tyres.ini [FRONT${ac.suffix}] SHORT_NAME`);
-      if (!Number.isFinite(dryRefMu) && Number.isFinite(mapped.frontDy0)) dryRefMu = mapped.frontDy0;
-      if (!Number.isFinite(dryRefTempC) && Number.isFinite(mapped.peakTempC)) dryRefTempC = mapped.peakTempC;
-      if (m.owns(`${c}.wetTraits`)) {
-        if (Number.isFinite(ac.wetGrip) && ac.wetGrip > 0) m.set(`${c}.wetTraits.wetGrip`, Math.min(1, Math.max(0.2, ac.wetGrip)), `tyres.ini [FRONT${ac.suffix}] WET_GRIP`);
-        if (Number.isFinite(ac.treadDepthMm) && ac.treadDepthMm > 0) m.set(`${c}.wetTraits.treadDepthMm`, Math.min(20, Math.max(0.2, ac.treadDepthMm)), `tyres.ini [FRONT${ac.suffix}] TREAD_DEPTH`);
-      }
-    }
-    // Ensure required base dry slots (soft, medium, hard) point to a mapped dry compound if fewer than 3 dry compounds existed
-    const fallbackDryKey = mappedDryKeys.soft ?? mappedDryKeys.medium ?? mappedDryKeys.hard ?? mappedDryKeys.supersoft;
-    if (fallbackDryKey) {
-      let lastKey: PhysicsTyreCompound = mappedDryKeys.soft ?? fallbackDryKey;
-      for (const slot of ['soft', 'medium', 'hard'] as const) {
-        if (mappedDryKeys[slot]) {
-          lastKey = mappedDryKeys[slot]!;
-        } else if (baseSlots[slot] !== lastKey) {
-          m.set(`config.compoundSlots.${slot}`, lastKey, `tyres.ini (${slot} shares ${lastKey})`);
-        }
-      }
+  for (const { slot, key } of dry) {
+    const suffix = compoundFor(slot, compounds, fallback);
+    usedSuffixes.add(suffix);
+    const mapped = mapOneCompound(mod, m, base, key, suffix, version, v10, extendedTyres);
+    if (!Number.isFinite(dryRefMu) && Number.isFinite(mapped.frontDy0)) dryRefMu = mapped.frontDy0;
+    if (!Number.isFinite(dryRefTempC) && Number.isFinite(mapped.peakTempC)) dryRefTempC = mapped.peakTempC;
+    // Apply extended wet traits on a street/all-season single-compound base if present on the compound itself
+    const ac = compounds.find((x) => x.suffix === suffix);
+    const c = `config.tyreCompounds.${key}`;
+    if (ac && m.owns(`${c}.wetTraits`)) {
+      if (Number.isFinite(ac.wetGrip) && ac.wetGrip > 0) m.set(`${c}.wetTraits.wetGrip`, Math.min(1, Math.max(0.2, ac.wetGrip)), `tyres.ini [FRONT${suffix}] WET_GRIP`);
+      if (Number.isFinite(ac.treadDepthMm) && ac.treadDepthMm > 0) m.set(`${c}.wetTraits.treadDepthMm`, Math.min(20, Math.max(0.2, ac.treadDepthMm)), `tyres.ini [FRONT${suffix}] TREAD_DEPTH`);
     }
   }
 
-  // Wet / intermediate compounds: map dedicated rain compounds onto intermediate / wet slots (allocating distinct keys
-  // even on single-compound bases), else keep the base's wet tyre at the car's sizes
-  const baseSlots = base.config.compoundSlots;
-  for (const slot of ['intermediate', 'wet'] as const) {
+  // Wet / intermediate compounds: map dedicated extended rain compounds when present, else keep the base's wet tyre at
+  // the car's sizes
+  for (const { slot, key } of wet) {
     const hit = wetCompoundFor(slot, compounds);
     if (hit) {
       usedSuffixes.add(hit.suffix);
-      const existingKey = baseSlots[slot];
-      const key: PhysicsTyreCompound =
-        existingKey && !allocatedKeys.has(existingKey) ? existingKey : standardCompoundKeyFor(slot, base);
-      allocatedKeys.add(key);
-      if (baseSlots[slot] !== key) {
-        m.set(`config.compoundSlots.${slot}`, key, `tyres.ini [FRONT${hit.suffix}/REAR${hit.suffix}] (${slot} rain compound slot)`);
-      }
       const mapped = mapOneCompound(mod, m, base, key, hit.suffix, version, v10, extendedTyres);
-      const rawName = (mod.text('tyres.ini', `FRONT${hit.suffix}`, 'NAME') ?? '').trim();
-      const rawShort = (mod.text('tyres.ini', `FRONT${hit.suffix}`, 'SHORT_NAME') ?? '').trim();
       const c = `config.tyreCompounds.${key}`;
-      if (rawName) m.quiet(`${c}.name`, rawName, `tyres.ini [FRONT${hit.suffix}] NAME`);
-      if (rawShort) m.quiet(`${c}.shortName`, rawShort, `tyres.ini [FRONT${hit.suffix}] SHORT_NAME`);
       const existing = valueAt(base, `${c}.wetTraits`) as WetTyreTraits | undefined;
       const baseTraits = existing ?? WET_TYRE_TRAITS[slot];
       const wetGrip = Number.isFinite(hit.wetGrip) && hit.wetGrip > 0 ? Math.min(1, Math.max(0.2, hit.wetGrip)) : baseTraits.wetGrip;
@@ -3657,16 +3515,13 @@ function mapTyres(mod: ModData, m: Mapper, base: CarSimProfile, fallback: string
       }
       continue;
     }
-    const baseWet = wet.find((w) => w.slot === slot);
-    if (baseWet && !allocatedKeys.has(baseWet.key)) {
-      for (const [ax, sec] of [['front', `FRONT${fallback}`], ['rear', `REAR${fallback}`]] as const) {
-        for (const [k, path] of [['WIDTH', 'width'], ['RADIUS', 'radius'], ['RIM_RADIUS', 'rimRadius']] as const) {
-          m.quiet(`config.tyreCompounds.${baseWet.key}.${ax}.${path}`, mod.num('tyres.ini', sec, k), `tyres.ini [${sec}] ${k} (the base's wet tyre, at the car's size)`);
-        }
+    for (const [ax, sec] of [['front', `FRONT${fallback}`], ['rear', `REAR${fallback}`]] as const) {
+      for (const [k, path] of [['WIDTH', 'width'], ['RADIUS', 'radius'], ['RIM_RADIUS', 'rimRadius']] as const) {
+        m.quiet(`config.tyreCompounds.${key}.${ax}.${path}`, mod.num('tyres.ini', sec, k), `tyres.ini [${sec}] ${k} (the base's wet tyre, at the car's size)`);
       }
     }
   }
-  for (const c of compounds) if (!usedSuffixes.has(c.suffix)) m.skip(`tyres.ini [FRONT${c.suffix}/REAR${c.suffix}] (${c.name.trim()})`, 'a compound beyond the six standard compound slots');
+  for (const c of compounds) if (!usedSuffixes.has(c.suffix)) m.skip(`tyres.ini [FRONT${c.suffix}/REAR${c.suffix}] (${c.name.trim()})`, 'a compound no slot of the base takes');
 }
 
 /** An axle's static corner load (N): an older tyre data version's reference load */
@@ -3678,96 +3533,53 @@ function ride0Load(mod: ModData, axle: 'FRONT' | 'REAR'): number {
   return (mod.num('car.ini', 'BASIC', 'TOTALMASS') * G * share) / 2;
 }
 
-/** Parses `drs.ini [WING_n]` flap multipliers keyed by target `aero.ini` section (`WING_k`) */
-function acDrsWings(mod: ModData): Map<string, { clMult: number; cdMult: number }> {
-  const out = new Map<string, { clMult: number; cdMult: number }>();
-  for (const sec of mod.sections('drs.ini').filter((s) => /^WING_\d+$/.test(s))) {
-    const wingIdx = mod.num('drs.ini', sec, 'WING');
-    const target = Number.isInteger(wingIdx) && wingIdx >= 0 ? `WING_${wingIdx}` : sec;
-    const eff = mod.num('drs.ini', sec, 'EFFECT');
-    const clRaw = mod.num('drs.ini', sec, 'CL_MULT');
-    const cdRaw = mod.num('drs.ini', sec, 'CD_MULT');
-    const clMult = Number.isFinite(clRaw) && clRaw >= 0 ? clRaw : Number.isFinite(eff) && eff >= 0 ? eff : NaN;
-    const cdMult = Number.isFinite(cdRaw) && cdRaw >= 0 ? cdRaw : Number.isFinite(eff) && eff >= 0 ? eff : NaN;
-    if (Number.isFinite(clMult) && Number.isFinite(cdMult) && (clMult !== 1 || cdMult !== 1)) {
-      out.set(target, { clMult, cdMult });
-    }
-  }
-  return out;
-}
-
 /**
- * Aero: all valid `aero.ini [WING_n]` elements with multi-point lift or ground-height tables (or DRS) are emitted as
- * dynamic `WingData` entries in `config.aero.wings`; purely static elements (and any AC ride-height map) go into the
- * body's constant lift/drag or `rhMap`. `[FIN_n]` sections are aggregated into `sideForceSlopeArea` and `sideForcePosZ`.
+ * Aero: the data's elements named as wings go in the base's wings ahead of and behind the CG, with their tables; the
+ * rest (the body, splitters, diffusers, a wing the base has no place for) is folded into the body's constant lift and
+ * drag at the static ride (the ride-height map's coefficients on a base with one). A wing of the base left over is
+ * switched off (no area)
  */
-function mapAero(mod: ModData, m: Mapper, base: CarSimProfile, ride: ReturnType<typeof staticRide>): { drsAttached: string[] } {
+function mapAero(mod: ModData, m: Mapper, base: CarSimProfile, ride: ReturnType<typeof staticRide>): void {
   const elements = aeroElements(mod);
-  const drsAttached: string[] = [];
   if (!elements.length) {
     m.skip('aero.ini', 'no aero elements');
-    return { drsAttached };
+    return;
   }
   const wings = base.config.aero.wings;
-  const drsMap = acDrsWings(mod);
-  const emitted: WingData[] = [];
-  const emittedFrom: string[] = [];
+  const slot = (name: string) => wings.findIndex((w) => w.name === name);
+  const used = new Set<number>();
   const folded: AeroElement[] = [];
   const pickup = { front: mod.num('car.ini', 'RIDE', 'PICKUP_FRONT_HEIGHT'), rear: mod.num('car.ini', 'RIDE', 'PICKUP_REAR_HEIGHT') };
-  const toCurve = (lut: [number, number][]): [number, number][] =>
-    lut.length >= 2 ? lut : lut.length === 1 ? [[-10, lut[0][1]], [10, lut[0][1]]] : FLAT.map(([x]) => [x, 0]);
   for (const e of elements) {
-    if (e.map) {
-      folded.push(e);
-      continue;
-    }
-    const clLut = rising(e.cl);
-    const cdLut = rising(e.cd);
-    const ghClLut = rising(e.ghCl);
-    const ghCdLut = rising(e.ghCd);
-    const hasCl = clLut.some(([, y]) => y !== 0);
-    const hasCd = cdLut.some(([, y]) => y !== 0);
-    const varies = (lut: [number, number][]): boolean => lut.length >= 2 && lut.some(([, y]) => y !== lut[0][1]);
-    const drs = drsMap.get(e.section);
-    const dynamic = (varies(clLut) && hasCl) || (varies(ghClLut) && hasCl) || (varies(ghCdLut) && hasCd) || (Boolean(drs) && (hasCl || hasCd));
-    if (!dynamic || emitted.length >= 64) {
-      folded.push(e);
-      continue;
-    }
     const z = e.position[2] ?? 0;
-    const name: WingData['name'] = z >= 0 ? 'FRONT_WING' : 'REAR_WING';
-    const heightRef: WingData['heightRef'] = z > 0.15 * ride.wheelbase ? 'front' : z < -0.15 * ride.wheelbase ? 'rear' : 'mean';
+    const want = /wing|spoiler|flap/i.test(e.name) && !/diff|floor|under|body/i.test(e.name) ? (z >= 0 ? 'FRONT_WING' : 'REAR_WING') : null;
+    const i = want ? slot(want) : -1;
+    // A wing slot takes a lift table the game can look up (two points or more); one of a single value is a constant
+    if (i < 0 || used.has(i) || rising(e.cl).length < 2) {
+      folded.push(e);
+      continue;
+    }
+    used.add(i);
+    const w = `config.aero.wings[${i}]`;
+    const from = `aero.ini [${e.section}] (${e.name})`;
+    const heightRef = wings[i].heightRef;
     const ref = heightRef === 'front' ? pickup.front : heightRef === 'rear' ? pickup.rear : 0.5 * (pickup.front + pickup.rear);
     // Ground-height tables against the pickup the element's axle reads: moved by the element's height below it
     const drop = Number.isFinite(ref) ? ref - (e.position[1] ?? 0) : 0;
-    const shift = (lut: Lut): [number, number][] => (lut.length >= 2 ? rising(lut.map(([x, y]) => [x + drop, y])) : FLAT.map(([x, y]) => [x, y]));
-    const wing: WingData = {
-      name,
-      area: e.area,
-      positionZ: z,
-      angleDeg: e.angle,
-      heightRef,
-      lutAOA_CL: toCurve(clLut),
-      lutAOA_CD: toCurve(cdLut),
-      lutGH_CL_mult: shift(ghClLut),
-      lutGH_CD_mult: shift(ghCdLut),
-    };
-    if (e.yawClGain > 0) wing.lutYaw_CL_mult = yawTable(e.yawClGain);
-    if (Number.isFinite(e.position[1])) wing.dragY = e.position[1];
-    if (drs) {
-      wing.drs = drs;
-      drsAttached.push(e.section);
-    }
-    emitted.push(wing);
-    emittedFrom.push(`[${e.section}] (${e.name})`);
+    const shift = (lut: Lut): Lut => (lut.length >= 2 ? rising(lut.map(([x, y]) => [x + drop, y])) : FLAT);
+    m.set(`${w}.area`, e.area, `${from} CHORD × SPAN`);
+    m.set(`${w}.positionZ`, z, `${from} POSITION z`);
+    m.set(`${w}.angleDeg`, e.angle, `${from} ANGLE`);
+    m.set(`${w}.lutAOA_CL`, rising(e.cl), `${from} LUT_AOA_CL × CL_GAIN`);
+    m.set(`${w}.lutAOA_CD`, e.cd.length >= 2 ? rising(e.cd) : FLAT.map(([x]) => [x, 0]), `${from} LUT_AOA_CD × CD_GAIN`);
+    m.set(`${w}.lutGH_CL_mult`, shift(e.ghCl), `${from} LUT_GH_CL (at the element's own height)`);
+    m.set(`${w}.lutGH_CD_mult`, shift(e.ghCd), `${from} LUT_GH_CD`);
+    if (m.has(`${w}.lutYaw_CL_mult`)) m.set(`${w}.lutYaw_CL_mult`, yawTable(e.yawClGain), `${from} YAW_CL_GAIN`);
+    if (m.has(`${w}.dragY`)) m.set(`${w}.dragY`, e.position[1] ?? 0, `${from} POSITION y`);
   }
-  if (emitted.length > 0) {
-    m.set('config.aero.wings', emitted, `aero.ini ${emittedFrom.join(', ')}`);
-  } else {
-    wings.forEach((w, i) => {
-      m.quiet(`config.aero.wings[${i}].area`, 0, `aero.ini (no dynamic wing element for the base's ${w.name})`);
-    });
-  }
+  wings.forEach((w, i) => {
+    if (!used.has(i)) m.quiet(`config.aero.wings[${i}].area`, 0, `aero.ini (no element for the base's ${w.name})`);
+  });
   // The folded elements, as constants at the static ride, split to the axles by their position
   let front = 0;
   let rear = 0;
@@ -3849,49 +3661,7 @@ function mapAero(mod: ModData, m: Mapper, base: CarSimProfile, ride: ReturnType<
   }
   for (const e of folded) if (e.ghCl.length >= 2 || e.cl.length >= 3) m.skip(`aero.ini [${e.section}] ${e.name}: its angle and ground-height tables`, 'read once at the static ride: the element no longer changes with pitch or ride height');
   if (acMap && !map) m.skip(`aero.ini [${acMap.section}]: its ride-height, yaw and roll tables`, `read once at the static ride (the base model has no ride-height map): its CL·A ${(acMap.clA).toFixed(2)} and its balance stay as they are there`);
-
-  // Yaw fins (`aero.ini [FIN_n]`): aggregate linearized small-angle side-force slope d(Cy·A)/dβ and longitudinal CoP
-  let finSlopeArea = 0;
-  let finWeightedZ = 0;
-  const finSections: string[] = [];
-  for (const s of mod.sections('aero.ini').filter((x) => /^FIN_\d+$/.test(x))) {
-    const area = mod.num('aero.ini', s, 'CHORD') * mod.num('aero.ini', s, 'SPAN');
-    const gain = mod.num('aero.ini', s, 'CL_GAIN');
-    const k = Number.isFinite(gain) ? gain : 1;
-    const cl = rising(mod.lutOf('aero.ini', s, 'LUT_AOA_CL')).map(([x, y]): [number, number] => [x, y * k]);
-    const pos = mod.vec('aero.ini', s, 'POSITION');
-    const z = Number.isFinite(pos[2]) ? pos[2] : 0;
-    if (!(area > 0) || cl.length < 2) {
-      m.skip(`aero.ini [${s}]`, 'a fin with no valid area or lift table');
-      continue;
-    }
-    const maxPosX = Math.max(0, cl[cl.length - 1][0]);
-    const maxNegX = Math.max(0, -cl[0][0]);
-    const dDeg = Math.min(6, maxPosX > 0 ? maxPosX : maxNegX);
-    if (!(dDeg > 0)) {
-      m.skip(`aero.ini [${s}]`, 'a fin with no yaw angle range');
-      continue;
-    }
-    const c0 = lutAt(cl, 0);
-    const dCy =
-      maxPosX > 0 && maxNegX > 0
-        ? 0.5 * (Math.abs(lutAt(cl, dDeg) - c0) + Math.abs(c0 - lutAt(cl, -dDeg)))
-        : maxPosX > 0
-          ? Math.abs(lutAt(cl, dDeg) - c0)
-          : Math.abs(c0 - lutAt(cl, -dDeg));
-    const slopeArea = (area * dCy) / ((dDeg * Math.PI) / 180);
-    if (slopeArea > 0 && Number.isFinite(slopeArea)) {
-      finSlopeArea += slopeArea;
-      finWeightedZ += slopeArea * z;
-      finSections.push(`[${s}]`);
-    }
-  }
-  if (finSlopeArea > 0) {
-    const finFrom = `aero.ini ${finSections.join(', ')} (linearized yaw fin slope and CoP)`;
-    m.set('config.aero.sideForceSlopeArea', finSlopeArea, finFrom);
-    m.set('config.aero.sideForcePosZ', finWeightedZ / finSlopeArea, finFrom);
-  }
-  return { drsAttached };
+  for (const s of mod.sections('aero.ini').filter((x) => /^FIN_\d+$/.test(x))) m.skip(`aero.ini [${s}]`, 'a fin (side force in yaw): not modelled');
 }
 
 /**
@@ -4051,12 +3821,9 @@ export function notCarriedLines(patch: Pick<AcPhysicsPatch, 'notCarried'>): stri
 function buildPatch(values: MappedValue[], base: CarSimProfile): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
   for (const v of values) setAt(patch, v.path, v.value);
-  // A patched list replaces the base's: when patching partial base wings, keep untouched base wings;
-  // when emitting full WingData entries, preserve the exact variable-length array
+  // A patched list replaces the base's: the wings the patch leaves alone are kept as the base's own
   const wings = valueAt(patch, 'config.aero.wings');
-  if (Array.isArray(wings) && !wings.some((w) => isObject(w) && Object.hasOwn(w, 'lutAOA_CL'))) {
-    while (wings.length < base.config.aero.wings.length) wings.push({});
-  }
+  if (Array.isArray(wings)) while (wings.length < base.config.aero.wings.length) wings.push({});
   return patch;
 }
 

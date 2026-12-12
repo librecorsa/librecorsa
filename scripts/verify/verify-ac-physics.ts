@@ -14,7 +14,6 @@ import { join } from 'node:path';
 import { VEHICLE_MODELS } from '../../src/lib/cars/vehicle-models';
 import type { VehicleModelId } from '../../src/types/f1';
 import { modSimProfile } from '../../src/lib/mods/mod-physics';
-import { carCompoundSlots, compoundData, compoundForSlot } from '../../src/lib/sim/f12026-car/F12026CarConfig';
 import { VehiclePhysics } from '../../src/lib/sim/f12026-car/VehiclePhysics';
 import { acPhysicsPatch, aidValuesFor, chooseBaseModel, chooseCarClass, drivablePhysics, tyrePeakSlips, driveCheck, fallbackBases, launchRpmFor, notCarriedLines, valueAt, type AcCarFacts, type DriveCheck } from '../cars/ac-physics-patch';
 import { isVehicleClassId } from '../../src/lib/cars/vehicle-class';
@@ -267,7 +266,7 @@ async function main(): Promise<void> {
   check('... a turbo without its lag refused', !edited((p) => (p.config.engine.turbo = { maxBoost: 1 })).ok);
   check('... a rear tyre value the front lacks refused', !edited((p) => { const c = Object.values(p.config.tyreCompounds as Record<string, any>)[0]; c.rearOverride = { modelData: { noSuchTerm: 1 } }; }).ok);
 
-  console.log('\n== Extended AC physics: dynamic aero, multi-turbo, yaw fins, DRS, and multi-compound');
+  console.log('\n== Multi-turbo (extraTurbos)');
   const flatGround: ConstructorParameters<typeof VehiclePhysics>[0]['ground'] = {
     query(_x, _z, _probeY, out) {
       out.height = 0;
@@ -279,84 +278,6 @@ async function main(): Promise<void> {
       return true;
     },
   };
-
-  // 1. Dynamic aero elements (splitter, diffuser, floor, rear wing) including on an empty-wings base (liana) and map-aero base (f12026-car)
-  const dynAeroIni = [
-    '[WING_0]\nNAME=BODY\nCHORD=1\nSPAN=1.4\nPOSITION=0,0.2,0\nLUT_AOA_CL=(0=0)\nLUT_AOA_CD=(0=0.3)\nCL_GAIN=0\nCD_GAIN=1\nANGLE=0',
-    '[WING_1]\nNAME=SPLITTER\nCHORD=0.5\nSPAN=1.8\nPOSITION=0,-0.25,1.6\nLUT_AOA_CL=(-5=0.1|0=0.4|5=0.7)\nLUT_AOA_CD=(-5=0.05|0=0.06|5=0.08)\nLUT_GH_CL=(0.02=1.4|0.08=1.0|0.20=0.6)\nLUT_GH_CD=(0.02=1.1|0.20=0.9)\nCL_GAIN=1\nCD_GAIN=1\nANGLE=2',
-    '[WING_2]\nNAME=DIFFUSER\nCHORD=0.8\nSPAN=1.6\nPOSITION=0,-0.22,-1.3\nLUT_AOA_CL=(-5=0.2|0=0.5|5=0.8)\nLUT_AOA_CD=(-5=0.04|0=0.05|5=0.07)\nLUT_GH_CL=(0.03=1.3|0.10=1.0|0.25=0.5)\nLUT_GH_CD=(0.03=1.05|0.25=0.95)\nCL_GAIN=1\nCD_GAIN=1\nANGLE=0',
-    '[WING_3]\nNAME=REAR_WING\nCHORD=0.4\nSPAN=1.7\nPOSITION=0,0.55,-1.5\nLUT_AOA_CL=(0=0.3|6=0.9|12=1.3)\nLUT_AOA_CD=(0=0.08|6=0.14|12=0.25)\nCL_GAIN=1\nCD_GAIN=1\nANGLE=6',
-  ].join('\n');
-  const dynOnLiana = acPhysicsPatch(variant('dyn-liana', { 'aero.ini': () => dynAeroIni }), { base: 'liana' });
-  const lianaWings = dynOnLiana.profile.config.aero.wings;
-  check(
-    'dynamic aero on empty-wings base (liana): splitter, diffuser & rear wing emitted with AOA & GH LUTs',
-    VEHICLE_MODELS['liana'].simProfile!.config.aero.wings.length === 0 &&
-      lianaWings.length === 3 &&
-      lianaWings.every((w) => w.lutAOA_CL.length >= 2 && w.lutGH_CL_mult.length >= 2) &&
-      !dynOnLiana.unmapped.some((u) => /ground-height tables/.test(u.from)) &&
-      modSimProfile(VEHICLE_MODELS['liana'].simProfile!, dynOnLiana.file, 'dyn-liana-check').ok,
-    `wings=${lianaWings.length}`,
-  );
-  // Malformed wing on empty-wings base refused
-  const badWingFile = structuredClone(dynOnLiana.file) as any;
-  badWingFile.profile.config.aero.wings[0].lutAOA_CL = [[5, 1], [2, 2]]; // non-rising
-  check('... malformed wing LUT on empty-wings base refused', !modSimProfile(VEHICLE_MODELS['liana'].simProfile!, badWingFile, 'bad-wing').ok);
-
-  // 2. Yaw fins ([FIN_n]) & DRS (drs.ini [WING_n]) on both wing-aero and map-aero bases
-  const finAndDrsAero = `${dynAeroIni}\n[FIN_0]\nNAME=SHARK_FIN\nCHORD=1.2\nSPAN=0.7\nPOSITION=0,0.4,-1.0\nLUT_AOA_CL=(-6=-0.67|0=0|6=0.67)\nCL_GAIN=1\n[FIN_1]\nNAME=ENDPLATE\nCHORD=0.4\nSPAN=0.4\nPOSITION=0,0.5,-1.5\nLUT_AOA_CL=(0=0|6=0.5)\nCL_GAIN=1\n`;
-  const drsIni = '[WING_0]\nWING=3\nEFFECT=0.55\n';
-  const finDrsM1 = acPhysicsPatch(variant('fin-drs-m1', { 'aero.ini': () => finAndDrsAero, 'drs.ini': () => drsIni }), { base: 'bmw-m1-procar' });
-  const expectedFinSlope0 = (1.2 * 0.7 * 0.67) / ((6 * Math.PI) / 180);
-  const expectedFinSlope1 = (0.4 * 0.4 * 0.5) / ((6 * Math.PI) / 180);
-  const expectedSlopeTotal = expectedFinSlope0 + expectedFinSlope1;
-  const expectedPosZ = (expectedFinSlope0 * -1.0 + expectedFinSlope1 * -1.5) / expectedSlopeTotal;
-  const drsWingM1 = finDrsM1.profile.config.aero.wings.find((w) => w.drs !== undefined);
-  check(
-    'yaw fins [FIN_n] aggregate linearized slope & CoP into sideForceSlopeArea and sideForcePosZ',
-    near(finDrsM1.profile.config.aero.sideForceSlopeArea, expectedSlopeTotal, 1e-4) &&
-      near(finDrsM1.profile.config.aero.sideForcePosZ, expectedPosZ, 1e-4) &&
-      !finDrsM1.unmapped.some((u) => /FIN_\d/.test(u.from)),
-    `slope=${finDrsM1.profile.config.aero.sideForceSlopeArea} posZ=${finDrsM1.profile.config.aero.sideForcePosZ}`,
-  );
-  check(
-    'drs.ini attaches drs multipliers to matching WingData and sets hasDrs=true',
-    finDrsM1.profile.hasDrs === true &&
-      !!drsWingM1 &&
-      near(drsWingM1.drs!.clMult, 0.55, 1e-4) &&
-      near(drsWingM1.drs!.cdMult, 0.55, 1e-4) &&
-      modSimProfile(VEHICLE_MODELS['bmw-m1-procar'].simProfile!, finDrsM1.file, 'fin-drs-m1-check').ok,
-    JSON.stringify(drsWingM1?.drs),
-  );
-  // Negative sideForceSlopeArea refused
-  const badFinFile = structuredClone(finDrsM1.file) as any;
-  badFinFile.profile.config.aero.sideForceSlopeArea = -1;
-  check('... negative sideForceSlopeArea refused', !modSimProfile(VEHICLE_MODELS['bmw-m1-procar'].simProfile!, badFinFile, 'bad-fin').ok);
-
-  // Map-aero base (f12026-car): verify ghCl, ghCd and drs evaluate at runtime inside applyMapAero
-  const finDrsMap = acPhysicsPatch(variant('fin-drs-map', { 'aero.ini': () => finAndDrsAero, 'drs.ini': () => drsIni }), { base: 'f12026-car' });
-  const simClosed = new VehiclePhysics({ config: finDrsMap.profile.config, ground: flatGround });
-  const simOpen = new VehiclePhysics({ config: finDrsMap.profile.config, ground: flatGround });
-  simClosed.reset(0, 0, 0, 60);
-  simOpen.reset(0, 0, 0, 60);
-  simOpen.drsFlaps = 'rear';
-  for (let i = 0; i < 60; i++) {
-    simClosed.step(1 / 500, { throttle: 1, brake: 0, steer: 0 });
-    simOpen.step(1 / 500, { throttle: 1, brake: 0, steer: 0, drs: i === 0 });
-  }
-  const telClosed = simClosed.telemetry;
-  const telOpen = simOpen.telemetry;
-  check(
-    'map-aero runtime evaluates wing ghCl/ghCd and drs: opening DRS reduces drag & downforce',
-    finDrsMap.profile.hasDrs === true &&
-      Number.isFinite(telOpen.dragN) &&
-      telOpen.drsOpen === true &&
-      telOpen.dragN < telClosed.dragN - 10 &&
-      telOpen.downforceN < telClosed.downforceN - 50,
-    `closed drag=${telClosed.dragN.toFixed(0)}N df=${telClosed.downforceN.toFixed(0)}N | open drag=${telOpen.dragN.toFixed(0)}N df=${telOpen.downforceN.toFixed(0)}N`,
-  );
-
-  // 3. Multi-turbo (extraTurbos) with independent spool rates and zero NaN states
   const twinTurboIni = (t: string) =>
     `${t}[TURBO_0]\nLAG_UP=0.96\nLAG_DN=0.98\nMAX_BOOST=0.8\nWASTEGATE=0.8\nREFERENCE_RPM=3000\nGAMMA=1.5\nDISPLAY_MAX_BOOST=0.8\n[TURBO_1]\nLAG_UP=0.995\nLAG_DN=0.99\nMAX_BOOST=1.0\nWASTEGATE=1.0\nREFERENCE_RPM=5000\nGAMMA=2.0\nDISPLAY_MAX_BOOST=1.0\n`;
   const twinTurbo = acPhysicsPatch(variant('twin-turbo', { 'engine.ini': twinTurboIni }), { base: 'bmw-m1-procar' });
@@ -376,7 +297,6 @@ async function main(): Promise<void> {
   badExtraTurbo.profile.config.engine.extraTurbos = [{ maxBoost: 1 }];
   check('... malformed extraTurbos refused', !modSimProfile(VEHICLE_MODELS['bmw-m1-procar'].simProfile!, badExtraTurbo, 'bad-tt').ok);
 
-  // Runtime check: twin-turbo spools independently with zero NaN and reaches higher boost bar than single turbo alone
   const ttSim = new VehiclePhysics({ config: twinTurbo.profile.config, ground: flatGround });
   ttSim.reset(0, 0, 0, 25);
   let ttNaN = false;
@@ -392,70 +312,8 @@ async function main(): Promise<void> {
     !ttNaN && maxBar > 1.85,
     `maxBoostBar=${maxBar.toFixed(2)}`,
   );
-
-  // 4. Multi-compound tyres (up to 6 standard CompoundSlot entries) on a single-compound base (vw-scirocco-gtx)
-  const makeCompoundBlock = (suffix: string, name: string, shortName: string, dy: number, rain = false) =>
-    ['FRONT', 'REAR']
-      .map(
-        (ax, i) =>
-          `[${ax}${suffix}]\nNAME=${name}\nSHORT_NAME=${shortName}\nWIDTH=${0.25 + 0.03 * i}\nRADIUS=0.31\nRIM_RADIUS=0.23\nANGULAR_INERTIA=1.2\nDAMP=500\nRATE=280000\nDY_REF=${dy}\nDX_REF=${dy + 0.05}\nFZ0=3000\nLS_EXPY=0.85\nLS_EXPX=0.88\nFLEX_GAIN=0.02\nFRICTION_LIMIT_ANGLE=8\nXMU=0.25\nPRESSURE_STATIC=24\nPRESSURE_SPRING_GAIN=4000\nPRESSURE_IDEAL=30\nCAMBER_GAIN=0.15\nDCAMBER_0=1.2\nDCAMBER_1=-12\nRELAXATION_LENGTH=0.08\nCX_MULT=1.05\nCOMBINED_FACTOR=2${rain ? '\nRAIN_TYRE=1\nWET_GRIP=0.85\nTREAD_DEPTH=6' : ''}\n[THERMAL_${ax}${suffix}]\nPERFORMANCE_CURVE=(0=0.8|60=0.95|85=1|100=1|130=0.9)`,
-      )
-      .join('\n');
-  const sixCompoundsIni = [
-    '[HEADER]\nVERSION=10\n[COMPOUND_DEFAULT]\nINDEX=0',
-    makeCompoundBlock('', 'SuperSoft', 'SS', 1.65),
-    makeCompoundBlock('_1', 'Soft', 'S', 1.55),
-    makeCompoundBlock('_2', 'Medium', 'M', 1.45),
-    makeCompoundBlock('_3', 'Hard', 'H', 1.35),
-    makeCompoundBlock('_4', 'Intermediate', 'I', 1.25, true),
-    makeCompoundBlock('_5', 'Wet', 'W', 1.15, true),
-  ].join('\n');
-  const multiComp = acPhysicsPatch(variant('six-compounds', { 'tyres.ini': () => sixCompoundsIni }), { base: 'vw-scirocco-gtx' });
-  const mcCfg = multiComp.profile.config;
-  const mcSlots = carCompoundSlots(mcCfg.compoundSlots);
-  const mcUniqueKeys = new Set(mcSlots.map((s) => compoundForSlot(mcCfg.compoundSlots, s)));
-  const mcDy = (s: (typeof mcSlots)[number]) => compoundData(mcCfg, compoundForSlot(mcCfg.compoundSlots, s)).modelData.Dy0;
-  check(
-    '6-compound car on single-compound base populates all 6 standard CompoundSlot entries with distinct grip',
-    mcSlots.length === 6 &&
-      mcUniqueKeys.size === 6 &&
-      near(mcDy('supersoft'), 1.65, 1e-3) &&
-      near(mcDy('soft'), 1.55, 1e-3) &&
-      near(mcDy('medium'), 1.45, 1e-3) &&
-      near(mcDy('hard'), 1.35, 1e-3) &&
-      near(mcDy('intermediate'), 1.25, 1e-3) &&
-      near(mcDy('wet'), 1.15, 1e-3) &&
-      modSimProfile(VEHICLE_MODELS['vw-scirocco-gtx'].simProfile!, multiComp.file, 'six-comp-check').ok,
-    `slots=${mcSlots.join(',')} unique=${mcUniqueKeys.size}`,
-  );
-  // Runtime compound switching across all 6 slots
-  const mcSim = new VehiclePhysics({ config: mcCfg, ground: flatGround });
-  let switchOk = true;
-  for (const s of mcSlots) {
-    try {
-      mcSim.setCompound(compoundForSlot(mcCfg.compoundSlots, s));
-    } catch {
-      switchOk = false;
-    }
-  }
-  check('... VehiclePhysics switches across all 6 compounds cleanly', switchOk);
-  // Invalid compoundSlots reference refused
-  const badCompFile = structuredClone(multiComp.file) as any;
-  badCompFile.profile.config.compoundSlots.supersoft = 'PhysicsTyreCompound_NotReal';
-  check('... invalid compoundSlots target refused', !modSimProfile(VEHICLE_MODELS['vw-scirocco-gtx'].simProfile!, badCompFile, 'bad-comp').ok);
-
-  // 5. Combined car passes driveCheck cleanly
-  const combined = acPhysicsPatch(
-    variant('combined-ext', {
-      'aero.ini': () => finAndDrsAero,
-      'drs.ini': () => drsIni,
-      'engine.ini': twinTurboIni,
-      'tyres.ini': () => sixCompoundsIni,
-    }),
-    { base: 'bmw-m1-procar' },
-  );
-  const combinedDrive = await driveCheck(combined.profile);
-  check('combined dynamic-aero + twin-turbo + fins + DRS + 6-compound car passes driveCheck', combinedDrive.ok, combinedDrive.problems.join('; '));
+  const ttDrive = await driveCheck(twinTurbo.profile);
+  check('twin-turbo car passes driveCheck', ttDrive.ok, ttDrive.problems.join('; '));
 
   console.log('\n== The not-carried list');
   const keys = plain.unmapped.map((u) => `${u.from} | ${u.why}`);
