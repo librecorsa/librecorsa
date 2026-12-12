@@ -55,7 +55,7 @@ import { carSkinFor, subscribeCarSkins } from "@/lib/cars/car-skins";
 import { trackGeometryKey } from "@/lib/sim/ghost-align";
 import type { GuardBody } from "@/lib/sim/contact-guard";
 import { LocalContactSafety, type LocalSafetyState } from "@/lib/sim/mp-contact";
-import { HeldContacts, resetOnlineContacts, touchOtherPlayers } from "@/lib/sim/online-contacts";
+import { HeldContacts, touchOtherPlayers } from "@/lib/sim/online-contacts";
 import type { GroundHit } from "@/lib/sim/f12026-car/TrackColliderQuery";
 import { DEFAULT_SURFACE_TABLE } from "@/lib/sim/track-surfaces";
 import { carPhysics } from "@/lib/cars/f1-mod-physics";
@@ -5297,7 +5297,6 @@ export class DriveSession {
       physics.aiAutopilot = false;
       // Release any held keys (e.g. F = Flashback & half throttle) so resuming driving has no throttle blip
       releaseHeldKeys();
-      resetOnlineContacts(physics);
       publishReplayUi();
       return true;
     };
@@ -5507,7 +5506,6 @@ export class DriveSession {
       kbInput.brake = 0;
       kbInput.clutch = 0;
       kbPedalAssist.reset();
-      resetOnlineContacts(physics);
       // A standing start or a restart goes out on the tyre the road calls for (unless the player picked one)
       if (reason === "session" || reason === "restart" || reason === "race") this.fitRecommendedTyre(false);
       pitStop.reset(physics.tireCompound);

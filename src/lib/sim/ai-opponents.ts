@@ -1235,49 +1235,21 @@ export function remoteContactBox(vehicle: VehicleModelId | undefined): ContactBo
   return box;
 }
 
-/** Fixed-step tick for remote multiplayer contacts (s, 125 Hz — matching FIELD_TICKS * SIM_TICK_S) */
-export const REMOTE_CONTACT_TICK_S = 0.008;
-/** Maximum frame dt caught up by remote contact resolution after a stall (s) */
-export const REMOTE_CONTACT_MAX_CATCH_UP_S = 0.05;
 /**
- * Per-peer impulse recoil hold (s, 5 fixed ticks = 40 ms, one 25 Hz packet interval): prevents a predicted remote
- * peer that has not yet sent its network recoil from stacking repeated full impulses across consecutive ticks, and
- * ensures at most one impulse per peer per 30 fps frame even behind HeldContacts.
+ * Contact between the player and another human's car (multiplayer). Each client resolves only its own car against
+ * the other's state predicted to the present (`MultiplayerSyncManager.predictPeer`); both sides do the same, so the
+ * pair separates and exchanges momentum as the field's contacts do. `dt` is the frame time (s), which paces the
+ * position correction. Returns true when the cars touched.
  */
-export const REMOTE_IMPULSE_HOLD_S = 0.04;
-
-interface RemotePeerContactState {
-  accS: number;
-  holdS: number;
-}
-
-const _remoteContactStates = new WeakMap<SimulatorCar, Map<string, RemotePeerContactState>>();
-const _zeroVel: readonly [number, number] = [0, 0];
-
-/** Clears accumulated remote contact ticks and per-peer recoil holds for `player` (reset, teleport, Flashback) */
-export function resetRemoteCarContacts(player: SimulatorCar): void {
-  _remoteContactStates.delete(player);
-}
-
-/**
- * Evaluates a single fixed-step contact tick between `player` and `remote`.
- * Returns `'impulse'` when a rigid-body impulse + separation was applied, `'held'` when overlapping during a
- * per-peer recoil hold (impulse gated off), or `'none'` when not in contact.
- */
-export function resolvePlayerVsRemoteCarTick(
-  player: SimulatorCar,
-  remote: InterpolatedPeerState,
-  dtS: number,
-  allowImpulse: boolean
-): 'impulse' | 'held' | 'none' {
-  if (!player.applyRigidBodyCollision || remote.contactReady === false) return 'none';
+export function resolvePlayerVsRemoteCar(player: SimulatorCar, remote: InterpolatedPeerState, dt = 1 / 60): boolean {
+  if (!player.applyRigidBodyCollision || remote.contactReady === false) return false;
   const dx = remote.position.x - player.worldPosition.x;
   const dz = remote.position.z - player.worldPosition.z;
   const dy = remote.position.y - player.worldPosition.y;
   // Broad phase: two boxes can only overlap with their centres of mass within both boxes' reach from them
   const remoteBox = remoteContactBox(remote.vehicle);
   const reach = contactBoxOf(player).reachM + remoteBox.reachM;
-  if (dx * dx + dz * dz > reach * reach || Math.abs(dy) > 2) return 'none';
+  if (dx * dx + dz * dz > reach * reach || Math.abs(dy) > 2) return false;
   fillObb(player, _obbA);
   const q = remote.quaternion;
   let fx = 2 * (q.x * q.z + q.w * q.y);
@@ -1301,55 +1273,13 @@ export function resolvePlayerVsRemoteCarTick(
   const hit = resolveCarToCarObbCollision(_obbA, _obbB, REMOTE_RESTITUTION);
   // The remote box is a prediction, good to about a decimetre: an overlap within the slop is not contact. This,
   // not a tight broad phase, is what keeps prediction error from turning grazes into phantom hits
-  if (!hit.collided || hit.penetrationM <= REMOTE_CONTACT_SLOP_M) return 'none';
-  // This car's half of the overlap, paced on the fixed contact tick so it never snaps the car sideways
-  const sep = Math.min(Math.max(0, 0.5 * hit.penetrationM - REMOTE_SLOP_M), REMOTE_SEP_RATE_MS * Math.max(0, dtS));
+  if (!hit.collided || hit.penetrationM <= REMOTE_CONTACT_SLOP_M) return false;
+  // This car's half of the overlap, paced so a few frames of it never snap the car sideways
+  const sep = Math.min(Math.max(0, 0.5 * hit.penetrationM - REMOTE_SLOP_M), REMOTE_SEP_RATE_MS * Math.max(0, dt));
   _sep[0] = -hit.nx * sep;
   _sep[1] = -hit.nz * sep;
-  if (!allowImpulse) {
-    // Still separate smoothly during the recoil hold without stacking velocity/yaw impulses
-    if (sep > 0) applyObbDeltas(player, _sep, _zeroVel, 0);
-    return 'held';
-  }
   applyObbDeltas(player, _sep, hit.velDeltaA, hit.yawDeltaA);
-  return 'impulse';
-}
-
-/**
- * Contact between the player and another human's car (multiplayer). Each client resolves only its own car against
- * the other's state predicted to the present (`MultiplayerSyncManager.predictPeer`); both sides do the same, so the
- * pair separates and exchanges momentum as the field's contacts do. `dt` is the frame time (s), accumulated onto a
- * fixed 125 Hz (8 ms) contact clock with a per-peer recoil hold so impulses stay frame-rate invariant while separation
- * continues smoothly. Returns true when the cars touched on this frame.
- */
-export function resolvePlayerVsRemoteCar(player: SimulatorCar, remote: InterpolatedPeerState, dt = 1 / 60): boolean {
-  if (!player.applyRigidBodyCollision || remote.contactReady === false || !(dt > 0)) return false;
-  let perPeer = _remoteContactStates.get(player);
-  if (!perPeer) {
-    perPeer = new Map();
-    _remoteContactStates.set(player, perPeer);
-  }
-  const peerKey = remote.peerId ?? '';
-  let state = perPeer.get(peerKey);
-  if (!state) {
-    state = { accS: 0, holdS: 0 };
-    perPeer.set(peerKey, state);
-  }
-  state.accS = Math.min(state.accS + dt, REMOTE_CONTACT_MAX_CATCH_UP_S);
-  let touched = false;
-  while (state.accS + 1e-9 >= REMOTE_CONTACT_TICK_S) {
-    state.accS = Math.max(0, state.accS - REMOTE_CONTACT_TICK_S);
-    const allowImpulse = state.holdS <= 1e-9;
-    if (state.holdS > 0) state.holdS = Math.max(0, state.holdS - REMOTE_CONTACT_TICK_S);
-    const res = resolvePlayerVsRemoteCarTick(player, remote, REMOTE_CONTACT_TICK_S, allowImpulse);
-    if (res === 'impulse') {
-      state.holdS = REMOTE_IMPULSE_HOLD_S;
-      touched = true;
-    } else if (res === 'held') {
-      touched = true;
-    }
-  }
-  return touched;
+  return true;
 }
 
 const emptyStats = (): AiCarStats => ({
@@ -1443,8 +1373,6 @@ export class AiOpponentField implements AiRace {
   private lightsTimerS = 0;
   private holdS = 0;
   private raceTimeS = 0;
-  /** Internal 125 Hz (8 ms) fixed-step accumulator so AI updates are bit-exact across 30–240 fps */
-  private updateAccumulatorS = 0;
   /** True during a rolling start's formation approach before the green flag drops */
   private rollingFormation = false;
   /** Formation speed (m/s) held by the AI field during a rolling start */
@@ -1941,7 +1869,6 @@ export class AiOpponentField implements AiRace {
    * room race put it, the road's state and weather as they are. The cars hold there until `roomGo`
    */
   public startRoomRace(opts: RoomFieldOptions): void {
-    this.updateAccumulatorS = 0;
     this.room = { ...opts, raceTimeS: 0, flagOut: false, finalLaps: null };
     // A timed room race: its laps estimated from the field's own pace, for the stints (the room race fixes the count)
     if (this.raceMinutes !== undefined && this.timeLimitS !== null) this.raceLaps = timedRaceLapEstimate(this.raceMinutes, this.estimatedLapS());
@@ -2069,7 +1996,6 @@ export class AiOpponentField implements AiRace {
    */
   public roomGo(rollingPaceMs: number | null): void {
     if (!this.room || this.phase !== 'lights') return;
-    this.updateAccumulatorS = 0;
     this.phase = 'racing';
     this.lightsOn = 0;
     if (rollingPaceMs !== null && rollingPaceMs > 5) {
@@ -2413,7 +2339,6 @@ export class AiOpponentField implements AiRace {
    * leader crosses Start/Finish (or accelerates in the final acceleration zone).
    */
   public startRace(standing: boolean): void {
-    this.updateAccumulatorS = 0;
     const L = this.track.totalLengthM;
     this.raceCount++;
     // A timed race: its laps estimated from the field's pace, for the pit plans and the stints (never a finish line)
@@ -2622,21 +2547,9 @@ export class AiOpponentField implements AiRace {
     if (player) player.gridSlot = playerSlot;
   }
 
-  /** Advances the start procedure and steps the AI cars on a fixed 125 Hz (8 ms) clock. Call after the player's physics step. */
+  /** Advances the start procedure and steps the AI cars. Call after the player's physics step. */
   public update(dt: number): void {
     if (!(dt > 0)) return;
-    this.incidents.length = 0;
-    this.updateAccumulatorS = Math.min(this.updateAccumulatorS + dt, REMOTE_CONTACT_MAX_CATCH_UP_S);
-    while (this.updateAccumulatorS + 1e-9 >= REMOTE_CONTACT_TICK_S) {
-      this.updateAccumulatorS = Math.max(0, this.updateAccumulatorS - REMOTE_CONTACT_TICK_S);
-      this.updateFixedStep(REMOTE_CONTACT_TICK_S);
-    }
-    // Always sync drawn peer poses to the current render frame time (including 0-step frames at 120/240 Hz)
-    for (const car of this.cars) this.syncPeer(car);
-  }
-
-  /** One fixed 8 ms (125 Hz) step of the AI field, matching FIELD_TICKS * SIM_TICK_S in SimRuntime.advance. */
-  private updateFixedStep(dt: number): void {
     this.runPlanJobs();
     // A room's grid holds until its race says go (`roomGo`)
     if (this.room && this.phase === 'lights') {
@@ -2665,7 +2578,7 @@ export class AiOpponentField implements AiRace {
     // A room's race runs on its own clock (never backwards); its rolling start goes green on the room's word
     if (this.room) this.raceTimeS = Math.max(this.raceTimeS, this.room.raceTimeS);
     else this.raceTimeS += dt;
-    const incStart = this.incidents.length;
+    this.incidents.length = 0;
     if (!this.room) this.updateRollingFormation(dt);
     if (this.ownsEnvironment) this.environment.update(dt, this.allSims);
     this.callWeatherStops();
@@ -2796,7 +2709,7 @@ export class AiOpponentField implements AiRace {
         sim.step(dt, out.inputs);
       }
     }
-    this.resolveContacts(dt);
+    this.resolveContacts();
     this.recoverStuckCars(dt);
     this.lapsNow = this.lapsToRunNow();
     for (const car of this.cars) {
@@ -2806,8 +2719,7 @@ export class AiOpponentField implements AiRace {
       if (!car.remote || !car.removed) this.trackDistance(car);
       this.syncPeer(car);
     }
-    for (let i = incStart; i < this.incidents.length; i++) {
-      const inc = this.incidents[i];
+    for (const inc of this.incidents) {
       if (inc.kind === 'spin' || inc.kind === 'retired') this.sessionCalm.noteIncident(1.0);
       else if (inc.kind === 'contact') this.sessionCalm.noteIncident(inc.impactMs >= 3.5 ? 0.75 : inc.impactMs >= 1.5 ? 0.3 : 0);
       else if (inc.kind === 'damage' && inc.source === 'wall') this.sessionCalm.noteIncident(0.6);
@@ -2817,8 +2729,7 @@ export class AiOpponentField implements AiRace {
       if (this.rollingFormation) this.updateRollingFormation(0);
       const me = this.playerCar;
       if (me) this.raceControl.playerLap = Math.max(1, Math.min(this.lapCap, Math.floor(me.distM / this.track.totalLengthM) + 1));
-      const tickIncidents = incStart === 0 ? this.incidents : this.incidents.slice(incStart);
-      this.raceControl.update(this.raceTimeS, tickIncidents, this.playerYellowLevel());
+      this.raceControl.update(this.raceTimeS, this.incidents, this.playerYellowLevel());
       this.judgeYellowPasses(dt);
       this.judgeBlueFlags(dt);
     }
@@ -5134,7 +5045,7 @@ export class AiOpponentField implements AiRace {
   // Contact: 3D OBB SAT rigid-body collision impulse (P7), with the rectangles in track coordinates as the fallback
   // (side-by-side overlap pushes the cars apart laterally; a nose-to-tail hit exchanges speed, restitution 0.2)
   // ---------------------------------------------------------------------------------------------
-  private resolveContacts(dt: number): void {
+  private resolveContacts(): void {
     const L = this.track.totalLengthM;
     for (let a = 0; a < this.cars.length; a++) {
       // (another player's car in a room's race: each side resolves its own half, room-ai.ts)
@@ -5189,9 +5100,8 @@ export class AiOpponentField implements AiRace {
           const push = (overLat / 2 + 0.02) * (dLat >= 0 ? 1 : -1);
           A.lateralOffsetM -= push;
           B.lateralOffsetM += push;
-          const damp = Math.pow(0.995, dt * 60);
-          A.vxMs *= damp;
-          B.vxMs *= damp;
+          A.vxMs *= 0.995;
+          B.vxMs *= 0.995;
         } else {
           const [back, front] = ds >= 0 ? [A, B] : [B, A];
           const closing = back.vxMs - front.vxMs;
@@ -5676,10 +5586,9 @@ export class AiOpponentField implements AiRace {
     const sim = car.sim;
     const p = car.peer;
     p.linearVelocity.set(sim.vyMs, 0, sim.vxMs).applyQuaternion(sim.worldQuaternion);
-    // Drawn at the frame's time, as the player's car is: the fixed-step physics leaves up to 2 ms unstepped and the
-    // 125 Hz field accumulator leaves up to 8 ms unstepped each frame (#65). A field in the worker steps whole 8 ms steps.
-    const leadS = (sim.renderLeadS ?? 0) + (this.phase === 'racing' ? this.updateAccumulatorS : 0);
-    p.position.copy(sim.worldPosition).addScaledVector(sim.worldVelocity ?? p.linearVelocity, leadS);
+    // Drawn at the frame's time, as the player's car is: the fixed-step physics leaves up to 2 ms unstepped each frame,
+    // and the last whole step drawn as is lurched every few frames (#65). A field in the worker steps whole steps: none
+    p.position.copy(sim.worldPosition).addScaledVector(sim.worldVelocity ?? p.linearVelocity, sim.renderLeadS ?? 0);
     p.quaternion.copy(sim.worldQuaternion);
     // The rig seats the wheels on the road under each corner, as the player's: the body keeps its heave
     if (sim.tyreVisuals) {
@@ -5769,7 +5678,6 @@ export class AiOpponentField implements AiRace {
    * the race clock, every car's `LapClock`, and yellow-flag pass orders cleanly, and invalidates the player's current lap.
    */
   public restoreField(poses: readonly FieldCarRestorePose[], rewindS: number): void {
-    this.updateAccumulatorS = 0;
     if (this.phase !== 'racing') return;
     const byId = new Map<string, FieldCarRestorePose>();
     for (const p of poses) byId.set(p.id, p);
