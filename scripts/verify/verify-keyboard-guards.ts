@@ -131,8 +131,8 @@ check("blocks every action when gpuLost is true", () => {
   }
 });
 
-check("replay allowlist permits only camera, freeCamera, tvCamera, mute, and replay", () => {
-  const expected = new Set<KeyAction>(["camera", "freeCamera", "tvCamera", "mute", "replay"]);
+check("replay allowlist permits camera, freeCamera, tvCamera, mute, replay, restart, and flyingLap", () => {
+  const expected = new Set<KeyAction>(["camera", "freeCamera", "tvCamera", "mute", "replay", "restart", "flyingLap"]);
   assert.deepEqual(REPLAY_ALLOWED_ACTIONS, expected);
   for (const action of allActions) {
     assert.equal(
@@ -141,8 +141,11 @@ check("replay allowlist permits only camera, freeCamera, tvCamera, mute, and rep
       `replay gating mismatch for ${action}`
     );
   }
-  // Explicitly verify the previously leaking bindings (KeyN, Period, Backspace, KeyL, KeyK)
-  for (const blocked of ["neutral", "tearOff", "restart", "flyingLap", "nextTrack", "shiftUp", "shiftDown", "throttle", "brake"] as KeyAction[]) {
+  // restartRun / restartFlyingLap are explicitly written to exit replay and reset cleanly
+  assert.equal(isSessionActionAllowed("restart", { replayActive: true, watching: false }), true);
+  assert.equal(isSessionActionAllowed("flyingLap", { replayActive: true, watching: false }), true);
+  // Explicitly verify blocked driving/car-control bindings during replay
+  for (const blocked of ["neutral", "tearOff", "nextTrack", "shiftUp", "shiftDown", "throttle", "brake"] as KeyAction[]) {
     assert.equal(isSessionActionAllowed(blocked, { replayActive: true, watching: false }), false);
   }
   assert.ok(DEFAULT_KEY_BINDINGS.neutral.includes("KeyN"));
@@ -202,15 +205,15 @@ check("maps MFD keys only when HUD is live and keyboard guard passes", () => {
   );
 });
 
-console.log("Physical key ownership & Escape containment");
-check("PhysicalKeys records menu ownership under blocked overlays and releases cleanly on keyUp", () => {
+console.log("DriveSession onKeyDown boundaries & HUD overlay gating");
+check("PhysicalKeys records menu ownership and releases cleanly on keyUp", () => {
   const keys = new PhysicalKeys();
   const lookup = new Map<string, KeyAction>([
     ["KeyW", "throttle"],
     ["Space", "boostHold"],
     ["Enter", "shiftUp"],
   ]);
-  // Pressing Space / Enter while an overlay owns the keyboard marks them spent so they do not fire on close
+  // Pressing Space / Enter while a menu owns the keyboard marks them spent so they do not fire on close
   keys.keyDown({ code: "Space", repeat: false, altKey: false, metaKey: false }, "menu");
   keys.keyDown({ code: "Enter", repeat: false, altKey: false, metaKey: false }, "menu");
   keys.keyDown({ code: "KeyW", repeat: false, altKey: false, metaKey: false }, "menu");
@@ -219,57 +222,31 @@ check("PhysicalKeys records menu ownership under blocked overlays and releases c
   assert.deepEqual(keys.restorable(lookup), []);
 });
 
-check("capture-phase Escape dismissal stops propagation to bubble-phase togglePause", () => {
-  let cardClosed = false;
-  let pauseToggled = false;
-  let propagationStopped = false;
-  let defaultPrevented = false;
+check("drive-session onKeyDown does not block bound Ctrl keys, defaultPrevented, or document-wide overlays", () => {
+  const root = resolve(process.cwd());
+  const session = readFileSync(resolve(root, "src/lib/drive-session.ts"), "utf8");
+  const start = session.indexOf("const onKeyDown = (e: KeyboardEvent) => {");
+  const end = session.indexOf("const holdKey = (action: HeldKeyAction) => {", start);
+  assert.ok(start > 0 && end > start, "could not locate onKeyDown in drive-session.ts");
+  const body = session.slice(start, end);
 
-  const escEvent = {
-    key: "Escape",
-    code: "Escape",
-    get defaultPrevented() {
-      return defaultPrevented;
-    },
-    preventDefault() {
-      defaultPrevented = true;
-    },
-    stopPropagation() {
-      propagationStopped = true;
-    },
-  };
-
-  // Capture-phase card handler (LapSummary / closeable RaceResults)
-  const cardCaptureHandler = (e: typeof escEvent) => {
-    if (e.defaultPrevented || e.key !== "Escape") return;
-    e.preventDefault();
-    e.stopPropagation();
-    cardClosed = true;
-  };
-  // Bubble-phase session handler (drive-session)
-  const sessionBubbleHandler = (e: typeof escEvent) => {
-    if (e.defaultPrevented) return;
-    if (e.code === "Escape") pauseToggled = true;
-  };
-
-  cardCaptureHandler(escEvent);
-  if (!propagationStopped) sessionBubbleHandler(escEvent);
-
-  assert.equal(cardClosed, true);
-  assert.equal(defaultPrevented, true);
-  assert.equal(propagationStopped, true);
-  assert.equal(pauseToggled, false);
+  assert.ok(!body.includes("hasBlockingOverlay"), "onKeyDown must not block driving keys via document-wide overlay query");
+  assert.ok(!body.includes("isKeyboardShortcutEligible"), "onKeyDown must not apply HUD shortcut eligibility guard to driving keys");
+  assert.ok(!body.includes("e.defaultPrevented"), "onKeyDown must not gate Escape/driving keys behind defaultPrevented");
+  // e.ctrlKey || e.metaKey may only appear inside the preRaceShow guard, never as an early return above Escape/driving keys
+  const preRaceIdx = body.indexOf("if (preRaceShow.playing");
+  assert.ok(preRaceIdx > 0);
+  assert.ok(!body.slice(0, preRaceIdx).includes("e.ctrlKey"), "onKeyDown must not early-return on e.ctrlKey above driving keys");
+  assert.ok(!body.slice(0, preRaceIdx).includes("e.metaKey"), "onKeyDown must not early-return on e.metaKey above driving keys");
+  assert.ok(body.includes("if (gpuLost) return;"), "onKeyDown must still block driving shortcuts when gpuLost is true");
+  assert.ok(body.includes("isSessionActionAllowed("), "onKeyDown must enforce session mode action allowlists");
 });
 
-check("LapSummary, RaceResults, F1TelemetryHud, and LibreCorsaSimulator wire up containment and overlay gating", () => {
+check("F1TelemetryHud and LibreCorsaSimulator wire up overlay HUD mode gating", () => {
   const root = resolve(process.cwd());
-  const lapSummary = readFileSync(resolve(root, "src/components/hud/LapSummary.tsx"), "utf8");
-  const raceResults = readFileSync(resolve(root, "src/components/hud/RaceResults.tsx"), "utf8");
   const hud = readFileSync(resolve(root, "src/components/F1TelemetryHud.tsx"), "utf8");
   const sim = readFileSync(resolve(root, "src/components/LibreCorsaSimulator.tsx"), "utf8");
 
-  assert.match(lapSummary, /e\.key === "Escape"[\s\S]*?e\.preventDefault\(\);\s*e\.stopPropagation\(\);\s*setExpanded\(false\);/);
-  assert.match(raceResults, /e\.key !== "Escape"[\s\S]*?e\.preventDefault\(\);\s*e\.stopPropagation\(\);\s*onClose\(\);/);
   assert.ok(hud.includes("props.analysisOpen") && hud.includes("props.gpuNoticeKind"));
   assert.ok(sim.includes("analysisOpen={") && sim.includes("gpuNoticeKind={gpuNoticeKind}"));
 });

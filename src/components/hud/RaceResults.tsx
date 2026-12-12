@@ -153,9 +153,7 @@ const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose,
     // Capture: ahead of the shell's own Esc (pause) on the same press. After it, React can commit the pause between the
     // two listeners and unmount the card first, so Esc only paused and the card came back on resume
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.key !== "Escape" || hudModeRef.current === "hidden") return;
-      e.preventDefault();
-      e.stopPropagation();
+      if (e.key !== "Escape" || hudModeRef.current === "hidden") return;
       onClose();
     };
     window.addEventListener("keydown", onKey, { capture: true });

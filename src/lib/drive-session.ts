@@ -299,9 +299,7 @@ import {
 } from "@/lib/input/bindings";
 import { carWheelLockDeg, connectedPads, DeviceInputReader, findPad } from "@/lib/input/device-input";
 import {
-  hasBlockingOverlay,
   isEditableTarget,
-  isKeyboardShortcutEligible,
   isSessionActionAllowed,
 } from "@/lib/input/keyboard-guards";
 import { MenuIdleWatch } from "@/lib/input/menu-idle";
@@ -4453,13 +4451,12 @@ export class DriveSession {
       if (isEditableTarget(e.target)) {
         return;
       }
-      const overlayBlocked = hasBlockingOverlay();
       // Every key down is noted, the ones the screens below take too: a driving key held as they close drives at once
       physicalKeys.keyDown(
         e,
         this.snapshot.seatPanel
           ? "seatPanel"
-          : appPhaseNow !== "driving" || this.snapshot.paused || gpuLost || preRaceShow.playing || overlayBlocked
+          : appPhaseNow !== "driving" || this.snapshot.paused || gpuLost || preRaceShow.playing
             ? "menu"
             : "drive"
       );
@@ -4467,17 +4464,16 @@ export class DriveSession {
       if (appPhaseNow !== "driving") return;
       // GPU-loss notice owns the screen: block all driving shortcuts while gpuLost is true
       if (gpuLost) return;
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey) return;
       this.unlockAudio();
       // polish:B any key skips the podium shot (not a key held over the line) and does nothing else
       if (podium.playing) {
-        if (!overlayBlocked && !e.repeat) podium.skip();
+        if (!e.repeat) podium.skip();
         return;
       }
       // The pre-race show: Enter starts; Space or Backspace move it on a graphic, twice quickly to the start card (on
       // it, they start); Esc still pauses; nothing else drives under it
       if (preRaceShow.playing && !this.snapshot.paused && !this.snapshot.seatPanel && e.code !== "Escape") {
-        if (overlayBlocked || e.altKey) return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
         const start = e.code === "Enter" || e.code === "NumpadEnter";
         const skip = e.code === "Space" || e.code === "Backspace";
         if (start || skip) {
@@ -4500,7 +4496,6 @@ export class DriveSession {
         return;
       }
       if (this.snapshot.paused) return;
-      if (!isKeyboardShortcutEligible(e)) return;
 
       // Free camera mode: capture flight keys, R to reset near car, and [ / ] for FOV while keeping global hotkeys working
       if (isFreeCamInteractive()) {

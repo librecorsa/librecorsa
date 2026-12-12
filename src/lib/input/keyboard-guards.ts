@@ -1,9 +1,10 @@
 /**
  * Shared keyboard shortcut eligibility guards and session-mode action allowlists.
  *
- * Keeps live driving and HUD/MFD shortcuts out of editable controls, browser modifier combos,
- * active modal dialogs/popups, GPU-loss notices, replays, and spectator views while preserving
- * non-modal notices (aria-modal="false"), range sliders, and rebound Alt controls / Alt nudges.
+ * Keeps HUD/MFD shortcuts out of editable controls, browser modifier combos, and active modal
+ * dialogs/popups, and keeps live session actions gated during GPU-loss notices, replays, and
+ * spectator views while preserving bound Ctrl/Alt driving controls, non-modal notices, and
+ * range sliders.
  */
 
 import type { KeyAction } from "./bindings";
@@ -76,9 +77,9 @@ export function hasBlockingOverlay(doc: KeyboardGuardDocumentLike | null = defau
 }
 
 /**
- * Shared eligibility guard for driving and HUD/MFD keyboard shortcuts.
+ * Shared eligibility guard for HUD/MFD keyboard shortcuts.
  * Rejects prevented events, Ctrl/Meta combos, editable controls, and active modal dialogs/popups.
- * Does not reject `altKey` so rebound Alt controls and Alt cockpit view nudges keep working.
+ * Does not reject `altKey` so callers can handle Alt combos explicitly.
  */
 export function isKeyboardShortcutEligible(
   e: KeyboardGuardEventLike,
@@ -92,13 +93,15 @@ export function isKeyboardShortcutEligible(
   return true;
 }
 
-/** Actions allowed while replay playback is active */
+/** Actions allowed while replay playback is active (restart/flyingLap exit replay and reset cleanly) */
 export const REPLAY_ALLOWED_ACTIONS: ReadonlySet<KeyAction> = new Set([
   "camera",
   "freeCamera",
   "tvCamera",
   "mute",
   "replay",
+  "restart",
+  "flyingLap",
 ]);
 
 /** Actions allowed while spectating (watching) a session */
