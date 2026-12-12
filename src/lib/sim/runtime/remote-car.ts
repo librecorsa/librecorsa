@@ -268,7 +268,10 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
   /** Preallocated scratch objects for zero-allocation SAB seqlock reads */
   const sabState = blankCarState();
   const sabMeta = createSharedStateMeta();
+  const sabSectors: [number, number, number] = [0, 0, 0];
   let lastSabSeq = 0;
+  /** Epoch whose SAB seqlock snapshot carried atomic lap/recorder telemetry (matched to `view.telemetryPose`) */
+  let sabLapEpoch = -1;
   /**
    * One-frame presses (paddles, neutral, the X-mode and Overtake buttons, Reverse/Drive) not sent yet: those of the frames
    * held back, and any a frame sent could not carry. A frame carries one of each kind, as each frame the page steps
@@ -312,6 +315,32 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
     twinFresh = false;
   };
 
+  /** Applies the atomic lap-timing and lap-recorder channels from the last SAB snapshot (`sabMeta`) onto `view.telemetry` */
+  const applySabLapTelemetry = (): void => {
+    if (!sabMeta.hasLapTelemetry) return;
+    const t = view.telemetry;
+    t.lapCount = sabMeta.lapCount;
+    t.currentLapTimeMs = sabMeta.currentLapMs;
+    t.lastLapTimeMs = sabMeta.lastLapMs;
+    t.bestLapTimeMs = sabMeta.bestLapMs;
+    t.lapInvalid = sabMeta.lapInvalid;
+    t.lastLapValid = sabMeta.lastLapValid;
+    t.offTrack = sabMeta.offTrack;
+    t.outLap = sabMeta.outLap;
+    if (sabMeta.hasRecorderTelemetry) {
+      t.trackDistanceM = sabMeta.trackDistanceM;
+      t.speedKmh = sabMeta.speedKmh;
+      sabSectors[0] = sabMeta.sectorTimesMs[0];
+      sabSectors[1] = sabMeta.sectorTimesMs[1];
+      sabSectors[2] = sabMeta.sectorTimesMs[2];
+      t.sectorTimesMs = sabSectors;
+      t.throttle = sabMeta.throttle;
+      t.brake = sabMeta.brake;
+      t.steering = sabMeta.steering;
+      t.gear = sabMeta.gear;
+    }
+  };
+
   /** Pulls the newest SAB seqlock snapshot and FFB ring samples directly into `view` without waiting for `onmessage` */
   const syncShared = (): boolean => {
     const mem = link.sharedMemory;
@@ -340,14 +369,12 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
     lastSabSeq = sabMeta.seq;
     view.apply(sabState);
     if (sabMeta.hasLapTelemetry) {
-      // Keep lap-critical counters in lockstep with pose so crossing S/F never wraps sMeters ahead of lapCount
-      const t = view.telemetry;
-      t.lapCount = sabMeta.lapCount;
-      t.currentLapTimeMs = sabMeta.currentLapMs;
-      t.lastLapTimeMs = sabMeta.lastLapMs;
-      t.bestLapTimeMs = sabMeta.bestLapMs;
-      t.lapInvalid = sabMeta.lapInvalid;
-      if (sabMeta.outLap !== undefined) t.outLap = sabMeta.outLap;
+      // Keep lap-critical & recorder channels AND `telemetryPose` atomically locked to this exact SAB snapshot
+      applySabLapTelemetry();
+      view.syncTelemetryPose();
+      sabLapEpoch = sabMeta.epoch;
+    } else if (sabLapEpoch === sabMeta.epoch) {
+      sabLapEpoch = -1;
     }
     stateEpoch = sabMeta.epoch;
     stateWallMs = sabMeta.wallMs;
@@ -654,7 +681,14 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
         }
       } else if (event.type === "sabState" && event.epoch === epoch) {
         syncShared();
-        if (event.telemetry) view.applyTelemetry(event.telemetry);
+        if (event.telemetry) {
+          // If SAB already holds an atomic lap-telemetry snapshot from a different tick (e.g. a queued `sabState`
+          // arriving after a slow main-thread frame while the worker moved ahead), apply non-SAB channels without
+          // regressing lap counters or tearing `telemetryPose` away from `currentLapTimeMs`.
+          const keepSabLap = stateEpoch === epoch && sabLapEpoch === epoch && (event.seq === undefined || event.seq !== lastSabSeq);
+          view.applyTelemetry(event.telemetry, keepSabLap);
+          if (keepSabLap) applySabLapTelemetry();
+        }
       } else if (event.type === "state" && event.epoch === epoch) {
         view.apply(event.state);
         if (event.telemetry) view.applyTelemetry(event.telemetry);
