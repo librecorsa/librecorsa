@@ -914,6 +914,8 @@ export class Lc26SoundBank {
   /** A bank's backfire (`BackfireSpec`): armed by the pedal at its trigger, and the ones still playing */
   private backfireArmed = false;
   private readonly backfiresPlaying: { gain: GainNode; level: number; view: Lc26View; endsAt: number }[] = [];
+  /** Active one-shot sources and gains from `playOneshot()`, stopped and disconnected on `dispose()` */
+  private readonly activeOneshots = new Set<{ src: AudioBufferSourceNode; gain: GainNode }>();
   /** Time into a `shift.blip` down-shift blip (s); < 0: none under way */
   private blipT = -1;
   /** Time since a `throttleCut` up-shift (s): the throttle is shut on every frame within `shift.cutS` of it */
@@ -1301,6 +1303,7 @@ export class Lc26SoundBank {
   }
 
   private playOneshot(role: string, gain: number, when = 0, rate = 1): GainNode | null {
+    if (this.disposed) return null;
     // A bank without separate exterior pops (the GT3's) uses its exterior backfires
     const list = this.oneshots.get(role) ?? (role === 'pop_ext' ? this.oneshots.get('backfire_ext') : undefined);
     if (!list || list.length === 0) return null;
@@ -1319,8 +1322,11 @@ export class Lc26SoundBank {
     g.gain.value = gain * (own?.gain ?? 1);
     src.connect(g);
     g.connect(this.bus);
+    const entry = { src, gain: g };
+    this.activeOneshots.add(entry);
     src.start(this.ctx.currentTime + when);
     src.onended = () => {
+      this.activeOneshots.delete(entry);
       src.disconnect();
       g.disconnect();
     };
@@ -1821,42 +1827,62 @@ export class Lc26SoundBank {
   }
 
   public dispose(): void {
+    this.ready = false;
+    this.disposed = true;
     for (const view of ['ext', 'int'] as Lc26View[]) {
-      this.engine[view].on?.stopAll();
-      this.engine[view].off?.stopAll();
+      this.engine[view].on?.dispose();
+      this.engine[view].off?.dispose();
     }
-    this.turboOn?.stopAll();
-    this.turboOff?.stopAll();
-    this.transOn?.stopAll();
-    this.transOff?.stopAll();
-    for (const v of Object.values(this.skidVoices)) v?.stop();
-    this.tcVoice?.stop();
-    for (const v of Object.values(this.tcViewVoices)) v?.stop();
-    this.windVoice?.stop();
-    this.rollingVoice?.stop();
-    this.bodyworkVoice?.stop();
-    this.mguVoice?.stop();
-    this.gearWhineVoice?.stop();
+    this.turboOn?.dispose();
+    this.turboOff?.dispose();
+    this.transOn?.dispose();
+    this.transOff?.dispose();
+    for (const v of Object.values(this.skidVoices)) v?.dispose();
+    this.tcVoice?.dispose();
+    for (const v of Object.values(this.tcViewVoices)) v?.dispose();
+    this.windVoice?.dispose();
+    this.rollingVoice?.dispose();
+    this.bodyworkVoice?.dispose();
+    this.mguVoice?.dispose();
+    this.gearWhineVoice?.dispose();
     for (const v of [...this.meshVoices, ...this.meshVoicesInt]) {
-      v.drive.stop();
-      v.coast.stop();
+      v.drive.dispose();
+      v.coast.dispose();
     }
     this.granular?.dispose();
     this.granular = null;
-    for (const n of this.toneNodes) n.disconnect();
+    for (const n of this.toneNodes.splice(0)) n.disconnect();
+    for (const entry of this.activeOneshots) {
+      entry.src.onended = null;
+      try {
+        entry.src.stop();
+      } catch {
+        // (already ended)
+      }
+      entry.src.disconnect();
+      entry.gain.disconnect();
+    }
+    this.activeOneshots.clear();
+    this.backfiresPlaying.length = 0;
     for (const p of this.rpmShotsPlaying.splice(0)) {
+      p.src.onended = null;
       try {
         p.src.stop();
       } catch {
         // (already ended)
       }
+      p.src.disconnect();
       p.gain.disconnect();
     }
+    this.oneshots.clear();
+    this.oneshotLevels.clear();
+    this.rpmShotBuffers.ext = undefined;
+    this.rpmShotBuffers.int = undefined;
+    this.viewBus.ext.disconnect();
+    this.viewBus.int.disconnect();
     this.engineFilter.disconnect();
     this.engineShelf.disconnect();
     this.bus.disconnect();
-    this.ready = false;
-    this.disposed = true;
   }
 }
 

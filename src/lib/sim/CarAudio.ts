@@ -283,6 +283,10 @@ export class CarAudioEngine {
   private windFilter: BiquadFilterNode | null = null;
   private windGain: GainNode | null = null;
 
+  /** All continuous sources and graph nodes built in `buildGraph()`, stopped and disconnected on `dispose()` */
+  private continuousSources: AudioScheduledSourceNode[] = [];
+  private graphNodes: AudioNode[] = [];
+
   private sampleNodes: ActiveSampleNode[] = [];
   private samplesLoaded = false;
   private isLoadingSamples = false;
@@ -293,6 +297,7 @@ export class CarAudioEngine {
 
   // Multi-grid sound bank (null until loaded; stays null when the assets are absent)
   private lc26: Lc26SoundBank | null = null;
+  private pendingLc26: Lc26SoundBank | null = null;
   private contactAcoustics: ContactAcousticsRig | null = null;
   private sound: CarSoundSource = LC26_SOUND;
   private bankDestination: AudioNode | null = null;
@@ -334,7 +339,10 @@ export class CarAudioEngine {
     try {
       this.buildGraph(ctx);
     } catch (err) {
-      // Half built: close this context, so the next init() starts clean instead of opening a second one beside it
+      // Half built: tear down partial nodes and close this context, so the next init() starts clean
+      this.teardownGraph();
+      this.contactAcoustics?.dispose();
+      this.contactAcoustics = null;
       try {
         void Promise.resolve(ctx.close()).catch(() => {});
       } catch {
@@ -362,6 +370,11 @@ export class CarAudioEngine {
 
   /** Builds the voices and buses on `ctx` (init() only takes the context once this has finished) */
   private buildGraph(ctx: AudioContext): void {
+    const sources: AudioScheduledSourceNode[] = [];
+    const nodes: AudioNode[] = [];
+    this.continuousSources = sources;
+    this.graphNodes = nodes;
+
     const compressor = ctx.createDynamicsCompressor();
     compressor.threshold.value = -8;
     compressor.knee.value = 12;
@@ -378,6 +391,7 @@ export class CarAudioEngine {
     userGain.connect(ctx.destination);
     this.masterGain = masterGain;
     this.userGain = userGain;
+    nodes.push(compressor, masterGain, userGain);
 
     // 1. Engine Exhaust Low-Pass Resonance Filter (`engine.lp` from `CarSoundData.cpp`)
     const engineExhaustFilter = ctx.createBiquadFilter();
@@ -391,6 +405,7 @@ export class CarAudioEngine {
     engineSampleBus.gain.value = 0.92;
     engineSampleBus.connect(engineExhaustFilter);
     this.engineSampleBus = engineSampleBus;
+    nodes.push(engineExhaustFilter, engineSampleBus);
 
     // Half the V6's firing frequency under the engine samples, low-passed
     const subOsc = ctx.createOscillator();
@@ -409,6 +424,8 @@ export class CarAudioEngine {
     this.subHarmonicOsc = subOsc;
     this.subHarmonicFilter = subFilter;
     this.subHarmonicGain = subGain;
+    sources.push(subOsc);
+    nodes.push(subOsc, subFilter, subGain);
 
     // 2. Turbocharger Spool (`turbo_ilag` in `CarSoundData.cpp`)
     const turboOsc = ctx.createOscillator();
@@ -426,6 +443,8 @@ export class CarAudioEngine {
     turboOsc.start();
     this.turboOsc = turboOsc;
     this.turboGain = turboGain;
+    sources.push(turboOsc);
+    nodes.push(turboOsc, turboFilter, turboGain);
 
     // 3. Transmission / Straight-Cut Gear Whine (`axle.a`, `axle.f` in `CarSoundData.cpp`)
     const axleOsc = ctx.createOscillator();
@@ -443,6 +462,8 @@ export class CarAudioEngine {
     axleOsc.start();
     this.axleOsc = axleOsc;
     this.axleGain = axleGain;
+    sources.push(axleOsc);
+    nodes.push(axleOsc, axleFilter, axleGain);
 
     // 4. Shared Pink/White Noise Buffer for Tire Scrub, Gravel, Aero Wind and the contact rig
     const noiseBuffer = this.createPinkNoiseBuffer(ctx, 2.5);
@@ -464,6 +485,8 @@ export class CarAudioEngine {
     this.tyreSquealOsc = squealOsc;
     this.tyreSquealFilter = squealFilter;
     this.tyreSquealGain = squealGain;
+    sources.push(squealOsc);
+    nodes.push(squealOsc, squealFilter, squealGain);
 
     const scrubSource = ctx.createBufferSource();
     scrubSource.buffer = noiseBuffer;
@@ -480,6 +503,8 @@ export class CarAudioEngine {
     scrubSource.start();
     this.tyreScrubFilter = scrubFilter;
     this.tyreScrubGain = scrubGain;
+    sources.push(scrubSource);
+    nodes.push(scrubSource, scrubFilter, scrubGain);
 
     // Kerb rumble: a low triangle at the ridge rate under the kerb roar, heard on headphones and larger speakers
     const kerbOsc = ctx.createOscillator();
@@ -497,6 +522,8 @@ export class CarAudioEngine {
     this.kerbOsc = kerbOsc;
     this.kerbFilter = kerbFilter;
     this.kerbGain = kerbGain;
+    sources.push(kerbOsc);
+    nodes.push(kerbOsc, kerbFilter, kerbGain);
 
     // Kerb roar: what a tyre rolling over a kerb sounds like, a rough low roar (at 120 km/h noise under ~700 Hz with a
     // little ~1.6 kHz rattle, all where laptop and phone speakers still reach) that never stops while a side is on the
@@ -521,6 +548,8 @@ export class CarAudioEngine {
     rattleMix.gain.value = 7.5;
     roar.connect(roarLow).connect(roarBed);
     roar.connect(roarRattle).connect(rattleMix);
+    sources.push(roar);
+    nodes.push(roar, roarLow, roarRattle, roarBed, rattleMix);
     const ridgeOsc: OscillatorNode[] = [];
     const swells: GainNode[] = [];
     const depths: GainNode[] = [];
@@ -546,10 +575,13 @@ export class CarAudioEngine {
         const panner = ctx.createStereoPanner();
         panner.pan.value = pan;
         level.connect(panner).connect(compressor);
+        nodes.push(panner);
       } else {
         level.connect(compressor);
       }
       osc.start();
+      sources.push(osc);
+      nodes.push(swell, osc, depth, level);
       ridgeOsc.push(osc);
       swells.push(swell);
       depths.push(depth);
@@ -580,6 +612,8 @@ export class CarAudioEngine {
     gravelSource.start();
     this.gravelFilter = gravelFilter;
     this.gravelGain = gravelGain;
+    sources.push(gravelSource);
+    nodes.push(gravelSource, gravelFilter, gravelGain);
 
     // Aerodynamic Wind Rush (`calculateAeroSound` in `CarSoundData.cpp`)
     const windSource = ctx.createBufferSource();
@@ -597,6 +631,8 @@ export class CarAudioEngine {
     windSource.start();
     this.windFilter = windFilter;
     this.windGain = windGain;
+    sources.push(windSource);
+    nodes.push(windSource, windFilter, windGain);
 
     this.contactAcoustics = new ContactAcousticsRig(ctx, compressor, noiseBuffer);
 
@@ -626,6 +662,8 @@ export class CarAudioEngine {
     if (!this.ctx) return;
     this.lc26?.dispose();
     this.lc26 = null;
+    this.pendingLc26?.dispose();
+    this.pendingLc26 = null;
     void this.loadEngineSounds(this.ctx);
   }
 
@@ -658,8 +696,11 @@ export class CarAudioEngine {
       this.sound.assetDir,
       this.sound.popTuning
     );
+    this.pendingLc26?.dispose();
+    this.pendingLc26 = bank;
     if (this.sound.windGain !== undefined) bank.setWindGain(this.sound.windGain);
     const ok = await bank.load(CAMERA_MODES[this.cameraMode].interiorAudio ? 'int' : 'ext');
+    if (this.pendingLc26 === bank) this.pendingLc26 = null;
     // A later car, or dispose() (a closed context): this load is not wanted any more
     if (loadId !== this.bankLoadId || this.ctx !== ctx) {
       bank.dispose();
@@ -738,15 +779,31 @@ export class CarAudioEngine {
     if (this.samplesLoaded || this.isLoadingSamples) return;
     this.isLoadingSamples = true;
     const gen = this.sampleGen;
+    const loaded: ActiveSampleNode[] = [];
+    const cleanupLoaded = () => {
+      for (const l of loaded) {
+        try {
+          l.source.stop();
+        } catch {
+          // Ignore
+        }
+        l.source.disconnect();
+        l.gain.disconnect();
+      }
+      loaded.length = 0;
+    };
 
     try {
-      const loaded: ActiveSampleNode[] = [];
       for (const def of F1_SAMPLE_LAYERS) {
+        if (gen !== this.sampleGen) break;
         const res = await fetch(withBasePath(def.url));
+        if (gen !== this.sampleGen) break;
         if (!res.ok) continue;
 
         const ab = await res.arrayBuffer();
+        if (gen !== this.sampleGen) break;
         const audioBuffer = await ctx.decodeAudioData(ab);
+        if (gen !== this.sampleGen) break;
         const source = ctx.createBufferSource();
         source.buffer = audioBuffer;
         source.loop = true;
@@ -759,14 +816,8 @@ export class CarAudioEngine {
         loaded.push({ def, source, gain });
       }
       if (gen !== this.sampleGen) {
-        // Disposed meanwhile: these nodes belong to a closed context
-        for (const l of loaded) {
-          try {
-            l.source.stop();
-          } catch {
-            // Ignore
-          }
-        }
+        // Disposed meanwhile: stop and disconnect every layer already started
+        cleanupLoaded();
         return;
       }
       if (loaded.length > 0) {
@@ -776,6 +827,7 @@ export class CarAudioEngine {
         if (this.engineVoice === 'synth') this.setEngineVoice('samples');
       }
     } catch {
+      cleanupLoaded();
       // Fallback to warm sub-harmonic synthesis if network sample load fails
     } finally {
       if (gen === this.sampleGen) this.isLoadingSamples = false;
@@ -1274,15 +1326,60 @@ export class CarAudioEngine {
     return { amp, pitch };
   }
 
+  private teardownGraph(): void {
+    for (const src of this.continuousSources.splice(0)) {
+      try {
+        src.stop();
+      } catch {
+        // Ignore (already stopped)
+      }
+    }
+    for (const node of this.graphNodes.splice(0)) {
+      node.disconnect();
+    }
+    this.masterGain = null;
+    this.userGain = null;
+    this.engineExhaustFilter = null;
+    this.engineSampleBus = null;
+    this.subHarmonicOsc = null;
+    this.subHarmonicFilter = null;
+    this.subHarmonicGain = null;
+    this.turboOsc = null;
+    this.turboGain = null;
+    this.axleOsc = null;
+    this.axleGain = null;
+    this.tyreSquealOsc = null;
+    this.tyreSquealFilter = null;
+    this.tyreSquealGain = null;
+    this.tyreScrubFilter = null;
+    this.tyreScrubGain = null;
+    this.kerbOsc = null;
+    this.kerbFilter = null;
+    this.kerbGain = null;
+    this.kerbRoarLow = null;
+    this.kerbRoarRattle = null;
+    this.kerbRidgeOsc = [];
+    this.kerbSwell = [];
+    this.kerbSwellDepth = [];
+    this.kerbRoarLevel = [];
+    this.gravelFilter = null;
+    this.gravelGain = null;
+    this.windFilter = null;
+    this.windGain = null;
+    this.bankDestination = null;
+    this.fallbackDestination = null;
+  }
+
   public dispose(): void {
-    for (const s of this.sampleNodes) {
+    for (const s of this.sampleNodes.splice(0)) {
       try {
         s.source.stop();
       } catch {
         // Ignore
       }
+      s.source.disconnect();
+      s.gain.disconnect();
     }
-    this.sampleNodes = [];
     // The next init() builds a new context: the loops have to be fetched and decoded into it again
     this.samplesLoaded = false;
     this.isLoadingSamples = false;
@@ -1290,15 +1387,23 @@ export class CarAudioEngine {
     // A bank load still in flight belongs to the closed context: it is dropped when it lands, not played or fallen
     // back from
     this.bankLoadId++;
-    this.setEngineVoice('loading');
     this.edgesStale = true;
-    // Closing the context below stops the rig's voices with everything else
+    this.contactAcoustics?.dispose();
     this.contactAcoustics = null;
     this.lc26?.dispose();
     this.lc26 = null;
-    if (this.ctx) {
-      void this.ctx.close();
-      this.ctx = null;
+    this.pendingLc26?.dispose();
+    this.pendingLc26 = null;
+    this.teardownGraph();
+    const ctx = this.ctx;
+    this.ctx = null;
+    this.engineVoice = 'loading';
+    if (ctx) {
+      try {
+        void Promise.resolve(ctx.close()).catch(() => {});
+      } catch {
+        // Ignore
+      }
     }
   }
 }
