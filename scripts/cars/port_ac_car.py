@@ -346,33 +346,48 @@ def acd_reads(files):
     file locked by Content Manager's or an extension's protection (one encoded line in place of its values)"""
     lower = {k.lower(): v for k, v in files.items()}
     car = lower.get('car.ini')
-    if car is None or not re.search(r'^[ \t]*\[[A-Z0-9_]+\][ \t]*\r?$', car, re.M):
+    if car is None:
+        return False
+    car_clean = car.removeprefix('\ufeff').removeprefix('\xef\xbb\xbf')
+    if not re.search(r'^[ \t]*\[[A-Za-z0-9_]+\][ \t]*(?:(?:;|//).*)?\r?$', car_clean, re.M):
         return False
 
     def sealed(text):
+        text = text.removeprefix('\ufeff').removeprefix('\xef\xbb\xbf')
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
         return bool(lines) and all(re.match(r'^;\s*[\w$+/=-]{64,}$', ln) for ln in lines)
 
     if any(f in lower and sealed(lower[f]) for f in ('car.ini', 'engine.ini', 'drivetrain.ini', 'suspensions.ini', 'tyres.ini')):
         return False
-    return not (any(k.startswith('cm_decrypt_key') for k in lower) and not re.search(r'^\s*\[BASIC\]', car, re.M | re.I))
+    return not (any(k.startswith('cm_decrypt_key') for k in lower) and not re.search(r'^\s*\[BASIC\]', car_clean, re.M | re.I))
 
 
 def read_acd(acd, car_dir):
     """A data.acd's files, decoded with the key Assetto Corsa makes from the car folder's name"""
     key = [ord(c) for c in acd_key(os.path.basename(os.path.normpath(car_dir)))]
-    d = open(acd, 'rb').read()
+    with open(acd, 'rb') as fh:
+        d = fh.read()
     out, o = {}, 0
     while o < len(d):
+        if o + 4 > len(d):
+            return {}
         nl = struct.unpack_from('<i', d, o)[0]
         o += 4
         if nl < 0:  # versioned archives start with a header word
+            if o + 4 > len(d):
+                return {}
             o += 4
             continue
+        if o + nl > len(d):
+            return {}
         name = d[o:o + nl].decode('latin1')
         o += nl
+        if o + 4 > len(d):
+            return {}
         dl = struct.unpack_from('<i', d, o)[0]
         o += 4
+        if dl < 0 or o + dl * 4 > len(d):
+            return {}
         raw = np.frombuffer(d, np.uint8, dl * 4, o)[::4].astype(np.int32)
         o += dl * 4
         keys = np.resize(np.array(key, np.int32), dl)
@@ -1945,13 +1960,7 @@ def export_auto_skins(car_dir, preset, textures, materials, skin_files, out_dir,
             own.append(fname)
             written += 1
         paint = image(next(k for f, k in files if f == paint_file), src)
-        ui = {}
-        ui_path = os.path.join(car_dir, 'skins', skin, 'ui_skin.json')
-        if os.path.isfile(ui_path):
-            try:
-                ui = json.loads(open(ui_path, 'rb').read().decode('utf-8-sig', 'replace'))
-            except ValueError:
-                ui = {}
+        ui = read_loose_json(os.path.join(car_dir, 'skins', skin, 'ui_skin.json'))
         entry = {'id': sid, 'name': str(ui.get('skinname', '')).strip(), 'number': str(ui.get('number', '')),
                  'swatch': paint_swatch(paint), 'files': own}
         if preset.get('generated'):
@@ -2517,13 +2526,33 @@ _BROKEN_GLASS = re.compile(r'damage.?glass|glass.?damage|broken.?glass', re.I)
 _BLUR = re.compile(r'blur', re.I)
 
 
+_JSON_STRING_OR_COMMENT = re.compile(r'"(?:[^"\\]|\\.)*"|//[^\r\n]*')
+
+
+def _decode_mod_text(raw):
+    """Decode mod text bytes: UTF-16 by BOM, UTF-8 (with or without BOM), else Windows-1252"""
+    if raw[:2] in (b'\xff\xfe', b'\xfe\xff'):
+        return raw.decode('utf-16', errors='replace')
+    try:
+        return raw.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        return raw.decode('cp1252', errors='replace')
+
+
+def _strip_json_comments(text):
+    """Strip // line comments outside double-quoted JSON strings (preserving URLs like https://...)"""
+    return _JSON_STRING_OR_COMMENT.sub(lambda m: m.group(0) if m.group(0).startswith('"') else '', text)
+
+
 def read_loose_json(path):
-    """A JSON file as mods write them: a byte-order mark, raw line breaks in strings and trailing commas are let pass
-    ({} when it still can't be read)"""
+    """A JSON file as mods write them: a byte-order mark, UTF-16/CP1252 encoding, // comments, raw line breaks in
+    strings and trailing commas are let pass ({} when it still can't be read)"""
     if not os.path.isfile(path):
         return {}
-    text = open(path, 'rb').read().decode('utf-8-sig', 'replace')
-    for attempt in (text, re.sub(r',\s*([}\]])', r'\1', text)):
+    with open(path, 'rb') as fh:
+        text = _decode_mod_text(fh.read()).removeprefix('\ufeff')
+    no_comments = _strip_json_comments(text)
+    for attempt in (text, no_comments, re.sub(r',\s*([}\]])', r'\1', no_comments)):
         try:
             out = json.loads(attempt, strict=False)
             return out if isinstance(out, dict) else {}

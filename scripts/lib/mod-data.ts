@@ -100,28 +100,35 @@ function packedDataKey(folderName: string): number[] {
   return [...k.map((v) => String(v & 0xff)).join('-')].map((c) => c.charCodeAt(0));
 }
 
+const stripBom = (text: string): string => text.replace(/^(?:\xef\xbb\xbf|\ufeff)/, '');
+
 /** The files of a packed `data.acd` ({name → text}); `folderName` is the car folder it shipped in */
 function readPackedData(path: string, folderName: string): Map<string, string> {
   const key = packedDataKey(folderName);
   const d = readFileSync(path);
   const out = new Map<string, string>();
   let o = 0;
-  while (o + 4 <= d.length) {
+  while (o < d.length) {
+    if (o + 4 > d.length) return new Map();
     const nameLen = d.readInt32LE(o);
     o += 4;
     // Versioned archives start with a header word
     if (nameLen < 0) {
+      if (o + 4 > d.length) return new Map();
       o += 4;
       continue;
     }
+    if (o + nameLen > d.length) return new Map();
     const name = d.toString('latin1', o, o + nameLen);
     o += nameLen;
+    if (o + 4 > d.length) return new Map();
     const len = d.readInt32LE(o);
     o += 4;
+    if (len < 0 || o + 4 * len > d.length) return new Map();
     let text = '';
     for (let i = 0; i < len; i++) text += String.fromCharCode((d[o + 4 * i] - key[i % key.length]) & 0xff);
     o += 4 * len;
-    out.set(name.toLowerCase(), text);
+    out.set(name.toLowerCase(), stripBom(text));
   }
   return out;
 }
@@ -130,7 +137,7 @@ function readPackedData(path: string, folderName: string): Map<string, string> {
  * Whether a decoded ini file reads as one: a section's head on a line of its own (`[BASIC]`). One decoded with the
  * wrong key is bytes, which never make one; its comments may be in any script
  */
-const readsAsIni = (text: string): boolean => /^[ \t]*\[[A-Z0-9_]+\][ \t]*\r?$/m.test(text);
+const readsAsIni = (text: string): boolean => /^[ \t]*\[[A-Za-z0-9_]+\][ \t]*(?:(?:;|\/\/).*)?\r?$/m.test(stripBom(text));
 
 /** A folder's files, none when it isn't there */
 const filesOf = (dir: string): string[] => (existsSync(dir) && statSync(dir).isDirectory() ? readdirSync(dir) : []);
@@ -138,7 +145,7 @@ const filesOf = (dir: string): string[] => (existsSync(dir) && statSync(dir).isD
 /** A folder's data files ({lower-case name → text}) */
 function readUnpacked(dir: string): Map<string, string> {
   const out = new Map<string, string>();
-  for (const f of filesOf(dir)) if (/\.(ini|lut|2dlut)$/i.test(f)) out.set(f.toLowerCase(), readFileSync(join(dir, f), 'latin1'));
+  for (const f of filesOf(dir)) if (/\.(ini|lut|2dlut)$/i.test(f)) out.set(f.toLowerCase(), stripBom(readFileSync(join(dir, f), 'latin1')));
   return out;
 }
 
