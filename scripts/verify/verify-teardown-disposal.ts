@@ -8,8 +8,8 @@
  *     and warmingGhost, clears headlights/FX pools/spray, and disposes skid and particle buffers/materials.
  *   - Tearing down SimVisualFxManager while prewarm() is in flight aborts rig creation without populating pool or
  *     leaking driver-figure entries or throwing errors.
- *   - DriveSession.teardown() unbinds onCarChild listeners from the carTreesWatched Set, disposes carRig, calls
- *     visualFx.dispose() and builtCircuit.dispose(), and clears the scene.
+ *   - DriveSession.teardown() disposes carRig, calls visualFx.dispose() and builtCircuit.dispose(), and clears the
+ *     scene.
  *
  *   npx tsx scripts/verify/verify-teardown-disposal.ts
  */
@@ -468,11 +468,9 @@ async function main() {
   // 5. DriveSession.teardown() contract checks
   {
     const src = readFileSync(join(process.cwd(), 'src/lib/drive-session.ts'), 'utf8');
-    check('drive-session uses iterable Set<THREE.Object3D> for carTreesWatched', src.includes('const carTreesWatched = new Set<THREE.Object3D>();'));
     const teardownIdx = src.indexOf('this.teardown = () => {');
     assert.ok(teardownIdx > 0, 'found this.teardown');
     const teardownBody = src.slice(teardownIdx, src.indexOf('private publish(', teardownIdx));
-    check('teardown unbinds onCarChild listeners and clears carTreesWatched', teardownBody.includes('obj.removeEventListener("childadded", onCarChild)') && teardownBody.includes('carTreesWatched.clear()'));
     check('teardown disposes player carRig and detaches carRig.root', teardownBody.includes('carRig.dispose()') && teardownBody.includes('disposeTree(carRig.root)') && teardownBody.includes('carRig.root.removeFromParent()'));
     check('teardown calls visualFx.dispose(), builtCircuit.dispose(), and scene.clear()', teardownBody.includes('visualFx.dispose()') && teardownBody.includes('builtCircuit.dispose()') && teardownBody.includes('scene.clear()'));
   }

@@ -2886,7 +2886,7 @@ export class DriveSession {
      * the grid is made, before the loading warm-up compiles them, and in the frame a car's tree gains a child (an
      * opponent, a model that swapped in), before it draws. A slow sweep catches a material swapped in place.
      */
-    const carTreesWatched = new Set<THREE.Object3D>();
+    const carTreesWatched = new WeakSet<THREE.Object3D>();
     let carTreesChanged = true;
     /** The warm-up's stand-in model box (compileForComposer), under a parked rig while it compiles */
     let warmPlaceholder: THREE.Mesh | null = null;
@@ -2894,12 +2894,6 @@ export class DriveSession {
     let settledCopies = -1;
     const onCarChild = () => {
       carTreesChanged = true;
-    };
-    const unwatchCarTree = (root: THREE.Object3D) => {
-      root.traverse((obj) => {
-        if (!carTreesWatched.delete(obj)) return;
-        obj.removeEventListener("childadded", onCarChild);
-      });
     };
     const patchCarsForProbes = (why: string) => {
       const grid = probeGrid;
@@ -3419,7 +3413,6 @@ export class DriveSession {
       portedDash = null;
       dropHeadlights(carHeadlights);
       reflectionProbe.untrack(carRig.root);
-      unwatchCarTree(carRig.root);
       carRig.dispose();
       // Free the old car's GPU memory: switching cars otherwise stacks every model's textures on the GPU
       disposeTree(carRig.root);
@@ -10877,8 +10870,6 @@ export class DriveSession {
       gt3Dash?.dispose();
       portedDash?.dispose();
       dropHeadlights(carHeadlights);
-      for (const obj of carTreesWatched) obj.removeEventListener("childadded", onCarChild);
-      carTreesWatched.clear();
       reflectionProbe.untrack(carRig.root);
       carRig.dispose();
       disposeTree(carRig.root);
