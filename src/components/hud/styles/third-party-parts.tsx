@@ -6,7 +6,6 @@ import { revLedBand, revLeds, type RevLedBand } from "@/lib/sim/rev-range";
 import { displayLapNumber, HUD_GREEN, HUD_RED, HUD_SHIFT, HUD_YELLOW } from "../hud-format";
 import { completedLap, type LapRecord } from "../third-party-data";
 import { useHudModeRef } from "../hud-mode";
-import type { HotTelemetrySource } from "../hot-hud-writer";
 
 /**
  * Hooks and small pieces the third-party HUD layouts share: the laps driven this run, the fuel used per lap, the
@@ -41,10 +40,75 @@ export function revLights(rpm: number, revRange: readonly [number, number], coun
 const LAPS_KEPT = 12;
 
 /**
+ * The laps completed this run, newest first. A restart (new run id) clears them; a lap is recorded when the lap
+ * counter steps up and the lap time arrives with it.
+ */
+function useLapRecords(t: CarTelemetry): LapRecord[] {
+  const runId = t.runId ?? 0;
+  const [laps, setLaps] = useState<LapRecord[]>([]);
+  const prev = useRef({ runId, lapCount: t.lapCount, completed: 0, sectors: [...t.sectorTimesMs] as [number, number, number] });
+  useEffect(() => {
+    const p = prev.current;
+    if (p.runId !== runId) {
+      prev.current = { runId, lapCount: t.lapCount, completed: 0, sectors: [...t.sectorTimesMs] as [number, number, number] };
+      setLaps([]);
+      return;
+    }
+    let completed = p.completed;
+    if (t.lapCount > p.lapCount && t.lastLapTimeMs && t.lastLapTimeMs > 0) {
+      completed += 1;
+      const rec = completedLap(completed, t.lastLapTimeMs, p.sectors, t.lastLapValid !== false);
+      setLaps((l) => [rec, ...l].slice(0, LAPS_KEPT));
+    }
+    prev.current = { runId, lapCount: t.lapCount, completed, sectors: [...t.sectorTimesMs] as [number, number, number] };
+  }, [runId, t.lapCount, t.lastLapTimeMs, t.lastLapValid, t.sectorTimesMs]);
+  return laps;
+}
+
+/**
+ * Fuel used per lap (kg), averaged over the last three full laps; null until a lap has been run from line to line.
+ * A restart or a refuel (the fuel going up) starts the count again.
+ */
+function useFuelUse(t: CarTelemetry): number | null {
+  const runId = t.runId ?? 0;
+  const [perLap, setPerLap] = useState<number | null>(null);
+  const state = useRef<{ runId: number; lapCount: number; startKg: number | null; used: number[]; lastKg: number }>({
+    runId,
+    lapCount: t.lapCount,
+    startKg: null,
+    used: [],
+    lastKg: t.fuelKg,
+  });
+  useEffect(() => {
+    const s = state.current;
+    if (s.runId !== runId || t.fuelKg > s.lastKg + 0.5) {
+      state.current = { runId, lapCount: t.lapCount, startKg: null, used: [], lastKg: t.fuelKg };
+      setPerLap(null);
+      return;
+    }
+    s.lastKg = t.fuelKg;
+    if (t.lapCount !== s.lapCount) {
+      // The first line crossing starts the count: the lap out of the grid or the pits is not a full lap
+      if (s.startKg !== null && t.lapCount === s.lapCount + 1) {
+        const used = s.startKg - t.fuelKg;
+        if (used > 0.01) {
+          s.used = [...s.used, used].slice(-3);
+          setPerLap(s.used.reduce((a, b) => a + b, 0) / s.used.length);
+        }
+      }
+      s.startKg = t.fuelKg;
+      s.lapCount = t.lapCount;
+    }
+  }, [runId, t.lapCount, t.fuelKg]);
+  return t.fuelKg > 0 ? perLap : null;
+}
+
+/**
  * Seconds on track this run, ticking once a second: a restart starts again from zero, and the clock stops while the
  * game is paused or in a replay (the HUD hidden), as the session's own time does
  */
-function useRunClock(runId: number): number {
+function useRunClock(t: CarTelemetry): number {
+  const runId = t.runId ?? 0;
   const mode = useHudModeRef();
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -57,6 +121,16 @@ function useRunClock(runId: number): number {
   return seconds;
 }
 
+/** Fuel on board when this run started (or at the last refuel) */
+function useRunStartFuel(t: CarTelemetry): number {
+  const runId = t.runId ?? 0;
+  const [start, setStart] = useState({ runId, kg: t.fuelKg });
+  useEffect(() => {
+    if (start.runId !== runId || t.fuelKg > start.kg) setStart({ runId, kg: t.fuelKg });
+  }, [runId, t.fuelKg, start]);
+  return start.runId === runId ? Math.max(start.kg, t.fuelKg) : t.fuelKg;
+}
+
 interface HudRun {
   laps: readonly LapRecord[];
   fuelPerLapKg: number | null;
@@ -67,148 +141,27 @@ interface HudRun {
 
 const HudRunContext = createContext<HudRun>({ laps: [], fuelPerLapKg: null, startFuelKg: 0, sessionS: 0, lapBase: 0 });
 
+/** Tracks the sim `lapCount` offset at the start of each session so solo sessions start at Lap 1 */
+function useSessionLapBase(t: CarTelemetry, sessionSeq: number): number {
+  const ref = useRef({ seq: sessionSeq, base: 0 });
+  if (ref.current.seq !== sessionSeq) {
+    ref.current = { seq: sessionSeq, base: Math.max(0, t.lapCount - 1) };
+  } else if (t.lapCount - 1 < ref.current.base) {
+    ref.current.base = Math.max(0, t.lapCount - 1);
+  }
+  return ref.current.base;
+}
+
 /**
  * Keeps the run's laps, fuel use, clock, and session lap baseline for every HUD layout and panel. Mounted by the HUD
  * above every style and kept while the HUD is hidden, so neither the HUD button nor a layout switch resets them.
- *
- * When `source` is provided, subscribes directly to the telemetry store and only updates React state when run-lifetime
- * values (completed laps, fuel average, start fuel, run id, or lap base) actually change.
  */
-export function HudRunProvider({
-  t,
-  source,
-  sessionSeq = 0,
-  children,
-}: {
-  t: CarTelemetry;
-  source?: HotTelemetrySource | null;
-  sessionSeq?: number;
-  children: React.ReactNode;
-}) {
-  const initial = source ? source.getSnapshot() : t;
-  const [runId, setRunId] = useState(() => initial.runId ?? 0);
-  const [laps, setLaps] = useState<LapRecord[]>([]);
-  const [fuelPerLapKg, setFuelPerLapKg] = useState<number | null>(null);
-  const [startFuelKg, setStartFuelKg] = useState(() => initial.fuelKg);
-  const [lapBase, setLapBase] = useState(() => Math.max(0, initial.lapCount - 1));
-
-  const trackerRef = useRef({
-    runId: initial.runId ?? 0,
-    lapCount: initial.lapCount,
-    completed: 0,
-    sectors: [initial.sectorTimesMs[0], initial.sectorTimesMs[1], initial.sectorTimesMs[2]] as [number, number, number],
-    fuelLapCount: initial.lapCount,
-    fuelStartKg: null as number | null,
-    fuelUsed: [] as number[],
-    lastKg: initial.fuelKg,
-    perLap: null as number | null,
-    hasFuel: initial.fuelKg > 0,
-    startFuel: initial.fuelKg,
-    sessionSeq,
-    lapBase: Math.max(0, initial.lapCount - 1),
-  });
-
-  // Synchronize sessionSeq changes synchronously so lapBase updates immediately on new sessions
-  if (trackerRef.current.sessionSeq !== sessionSeq) {
-    const snap = source ? source.getSnapshot() : t;
-    const nextBase = Math.max(0, snap.lapCount - 1);
-    trackerRef.current.sessionSeq = sessionSeq;
-    trackerRef.current.lapBase = nextBase;
-    if (nextBase !== lapBase) setLapBase(nextBase);
-  }
-
-  const processCommit = useRef((next: CarTelemetry) => {
-    const st = trackerRef.current;
-    const nextRunId = next.runId ?? 0;
-
-    // 1. Run id change: reset laps, fuel tracking, start fuel, and clock
-    if (st.runId !== nextRunId) {
-      st.runId = nextRunId;
-      st.lapCount = next.lapCount;
-      st.completed = 0;
-      st.sectors = [next.sectorTimesMs[0], next.sectorTimesMs[1], next.sectorTimesMs[2]];
-      st.fuelLapCount = next.lapCount;
-      st.fuelStartKg = null;
-      st.fuelUsed = [];
-      st.lastKg = next.fuelKg;
-      st.perLap = null;
-      st.hasFuel = next.fuelKg > 0;
-      st.startFuel = next.fuelKg;
-      setRunId(nextRunId);
-      setLaps([]);
-      setFuelPerLapKg(null);
-      setStartFuelKg(next.fuelKg);
-    } else {
-      // 2. Lap records (copy sector values, never retain rotating array reference)
-      if (next.lapCount > st.lapCount && next.lastLapTimeMs && next.lastLapTimeMs > 0) {
-        st.completed += 1;
-        const rec = completedLap(st.completed, next.lastLapTimeMs, st.sectors, next.lastLapValid !== false);
-        setLaps((prev) => [rec, ...prev].slice(0, LAPS_KEPT));
-      }
-      st.lapCount = next.lapCount;
-      st.sectors[0] = next.sectorTimesMs[0];
-      st.sectors[1] = next.sectorTimesMs[1];
-      st.sectors[2] = next.sectorTimesMs[2];
-
-      // 3. Fuel use per lap
-      if (next.fuelKg > st.lastKg + 0.5) {
-        st.fuelLapCount = next.lapCount;
-        st.fuelStartKg = null;
-        st.fuelUsed = [];
-        st.lastKg = next.fuelKg;
-        if (st.perLap !== null) {
-          st.perLap = null;
-          setFuelPerLapKg(null);
-        }
-      } else {
-        st.lastKg = next.fuelKg;
-        if (next.lapCount !== st.fuelLapCount) {
-          if (st.fuelStartKg !== null && next.lapCount === st.fuelLapCount + 1) {
-            const used = st.fuelStartKg - next.fuelKg;
-            if (used > 0.01) {
-              st.fuelUsed = [...st.fuelUsed, used].slice(-3);
-              st.perLap = st.fuelUsed.reduce((a, b) => a + b, 0) / st.fuelUsed.length;
-              setFuelPerLapKg(next.fuelKg > 0 ? st.perLap : null);
-            }
-          }
-          st.fuelStartKg = next.fuelKg;
-          st.fuelLapCount = next.lapCount;
-        }
-        const nowHasFuel = next.fuelKg > 0;
-        if (nowHasFuel !== st.hasFuel) {
-          st.hasFuel = nowHasFuel;
-          setFuelPerLapKg(nowHasFuel ? st.perLap : null);
-        }
-      }
-
-      // 4. Start fuel (only rises on refuel)
-      if (next.fuelKg > st.startFuel) {
-        st.startFuel = next.fuelKg;
-        setStartFuelKg(next.fuelKg);
-      }
-    }
-
-    // 5. Session lap baseline
-    if (next.lapCount - 1 < st.lapBase) {
-      st.lapBase = Math.max(0, next.lapCount - 1);
-      setLapBase(st.lapBase);
-    }
-  });
-
-  useEffect(() => {
-    if (!source) return;
-    processCommit.current(source.getSnapshot());
-    return source.subscribe(() => {
-      processCommit.current(source.getSnapshot());
-    });
-  }, [source]);
-
-  useEffect(() => {
-    if (source) return;
-    processCommit.current(t);
-  }, [source, t]);
-
-  const sessionS = useRunClock(runId);
+export function HudRunProvider({ t, sessionSeq = 0, children }: { t: CarTelemetry; sessionSeq?: number; children: React.ReactNode }) {
+  const laps = useLapRecords(t);
+  const fuelPerLapKg = useFuelUse(t);
+  const startFuelKg = useRunStartFuel(t);
+  const sessionS = useRunClock(t);
+  const lapBase = useSessionLapBase(t, sessionSeq);
   const value = useMemo(
     () => ({ laps, fuelPerLapKg, startFuelKg, sessionS, lapBase }),
     [laps, fuelPerLapKg, startFuelKg, sessionS, lapBase],

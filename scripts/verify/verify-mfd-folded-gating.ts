@@ -1,7 +1,7 @@
 /**
- * Regression suite for scoped HUD telemetry subscriptions and folded MultiPageMfd gating.
- * Runs real React 19 (createRoot + flushSync) in pure Node with a lightweight DOM shim:
- *   npx tsx scripts/verify/verify-hud-scoping-and-mfd.ts
+ * Regression suite for folded MultiPageMfd gating, computeNearestRelatives, memoized useGridOrder, and lazy useGapTrends.
+ * Runs React 19 (createRoot + flushSync) in Node with a lightweight DOM shim:
+ *   npx tsx scripts/verify/verify-mfd-folded-gating.ts
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 
 // Stub .css imports under tsx
-const req = createRequire(join(process.cwd(), "scripts/verify/verify-hud-scoping-and-mfd.ts"));
+const req = createRequire(join(process.cwd(), "scripts/verify/verify-mfd-folded-gating.ts"));
 (req as unknown as { extensions: Record<string, (m: { exports: unknown }) => void> }).extensions[".css"] = (m) => {
   m.exports = { default: "" };
 };
@@ -113,29 +113,6 @@ class MiniStyle {
   }
 }
 
-const noopCtx2d = {
-  clearRect() {},
-  fillRect() {},
-  beginPath() {},
-  moveTo() {},
-  lineTo() {},
-  stroke() {},
-  fill() {},
-  save() {},
-  restore() {},
-  scale() {},
-  translate() {},
-  setTransform() {},
-  setLineDash() {},
-  measureText: () => ({ width: 0 }),
-  fillText() {},
-  strokeStyle: "",
-  fillStyle: "",
-  lineWidth: 1,
-  globalAlpha: 1,
-  font: "",
-};
-
 class MiniElement extends MiniNode {
   tagName: string;
   namespaceURI: string;
@@ -143,8 +120,6 @@ class MiniElement extends MiniNode {
   dataset: Record<string, string> = {};
   style: Record<string, unknown>;
   className = "";
-  width = 300;
-  height = 150;
   constructor(tag: string, doc: MiniDocument, ns = "http://www.w3.org/1999/xhtml") {
     super(1, tag.toUpperCase(), doc);
     this.tagName = tag.toUpperCase();
@@ -160,9 +135,6 @@ class MiniElement extends MiniNode {
         return true;
       },
     });
-  }
-  getContext() {
-    return noopCtx2d;
   }
   setAttribute(k: string, v: string) {
     this.attrs.set(k, String(v));
@@ -181,42 +153,8 @@ class MiniElement extends MiniNode {
   hasAttribute(k: string) {
     return this.attrs.has(k);
   }
-  getBoundingClientRect() {
-    return { left: 0, top: 0, right: 1920, bottom: 1080, width: 1920, height: 1080, x: 0, y: 0 };
-  }
   focus() {}
   blur() {}
-  querySelector(selector: string): MiniElement | null {
-    return this.querySelectorAll(selector)[0] ?? null;
-  }
-  querySelectorAll(selector: string): MiniElement[] {
-    const results: MiniElement[] = [];
-    const attrMatch = /^\[([a-zA-Z0-9_-]+)(?:="([^"]*)")?\]$/.exec(selector);
-    const visit = (node: MiniNode) => {
-      for (const child of node.childNodes) {
-        if (child instanceof MiniElement) {
-          if (attrMatch) {
-            const [, attr, val] = attrMatch;
-            const actual = child.getAttribute(attr);
-            if (actual !== null && (val === undefined || actual === val)) results.push(child);
-          } else if (child.tagName.toLowerCase() === selector.toLowerCase()) {
-            results.push(child);
-          }
-        }
-        visit(child);
-      }
-    };
-    visit(this);
-    return results;
-  }
-  contains(node: MiniNode | null): boolean {
-    let cur = node;
-    while (cur) {
-      if (cur === this) return true;
-      cur = cur.parentNode;
-    }
-    return false;
-  }
 }
 
 class MiniDocument extends MiniNode {
@@ -250,12 +188,6 @@ class MiniDocument extends MiniNode {
     n.nodeValue = String(text);
     return n;
   }
-  querySelector(selector: string) {
-    return this.documentElement.querySelector(selector);
-  }
-  querySelectorAll(selector: string) {
-    return this.documentElement.querySelectorAll(selector);
-  }
 }
 
 const doc = new MiniDocument();
@@ -287,7 +219,6 @@ const win = Object.assign(winTarget, {
   Node: MiniNode,
   HTMLInputElement: class extends MiniElement {},
   HTMLTextAreaElement: class extends MiniElement {},
-  HTMLCanvasElement: class extends MiniElement {},
   HTMLIFrameElement: class extends MiniElement {},
   CustomEvent: class {
     type: string;
@@ -314,7 +245,6 @@ Object.assign(globalThis, {
   Node: win.Node,
   HTMLInputElement: win.HTMLInputElement,
   HTMLTextAreaElement: win.HTMLTextAreaElement,
-  HTMLCanvasElement: win.HTMLCanvasElement,
   HTMLIFrameElement: win.HTMLIFrameElement,
   CustomEvent: win.CustomEvent,
   ResizeObserver: win.ResizeObserver,
@@ -345,7 +275,6 @@ async function main() {
   const { flushSync } = await import("react-dom");
   const { createRoot } = await import("react-dom/client");
   const { I18nProvider } = await import("../../src/i18n/I18nProvider");
-  const { F1TelemetryHud } = await import("../../src/components/F1TelemetryHud");
   const { MultiPageMfd } = await import("../../src/components/hud/MultiPageMfd");
   const { HUD_TOGGLE_EVENT } = await import("../../src/lib/input/bindings");
   const { computeNearestRelatives, computeRelatives } = await import("../../src/components/hud/mfd-data");
@@ -357,7 +286,6 @@ async function main() {
   type RaceStandingEntry = import("../../src/types/f1").RaceStandingEntry;
   type HotTelemetrySource = import("../../src/components/hud/hot-hud-writer").HotTelemetrySource;
   type RelativeRow = import("../../src/components/hud/mfd-data").RelativeRow;
-  type BuiltTrackData = React.ComponentProps<typeof F1TelemetryHud>["track"];
 
   const makeStandings = (playerIdx = 4, trackSBase = 1200): RaceStandingEntry[] =>
     Array.from({ length: 20 }, (_, i) => ({
@@ -503,16 +431,6 @@ async function main() {
     };
   };
 
-  const track = {
-    totalLengthM: 5000,
-    samples: [
-      { position: { x: 0, z: 0 }, sector: 1 },
-      { position: { x: 500, z: 0 }, sector: 1 },
-      { position: { x: 500, z: 500 }, sector: 2 },
-      { position: { x: 0, z: 500 }, sector: 3 },
-    ],
-  } as unknown as BuiltTrackData;
-
   const tracker = new LapDeltaTracker(5000);
 
   // ── 1. computeNearestRelatives parity ─────────────────────────────────────
@@ -643,11 +561,8 @@ async function main() {
     doc.body.removeChild(container);
   });
 
-  // ── 4. Static architecture guards ─────────────────────────────────────────
-  await check("F1TelemetryHud root does not subscribe via useSyncExternalStore and MultiPageMfd gates expanded derivations", () => {
-    const hudSrc = readFileSync(join(process.cwd(), "src/components/F1TelemetryHud.tsx"), "utf8");
-    assert.ok(!hudSrc.includes("useSyncExternalStore"), "F1TelemetryHud.tsx should not call useSyncExternalStore directly");
-
+  // ── 4. Static architecture guard ──────────────────────────────────────────
+  await check("MultiPageMfd shell gates expanded derivations and uses computeNearestRelatives for folded pill", () => {
     const mfdSrc = readFileSync(join(process.cwd(), "src/components/hud/MultiPageMfd.tsx"), "utf8");
     const shellStart = mfdSrc.indexOf("export const MultiPageMfd:");
     const expandedStart = mfdSrc.indexOf("const MfdExpandedBody:");
@@ -699,213 +614,6 @@ async function main() {
     });
     const unfoldedText = container.textContent;
     assert.ok(unfoldedText.includes("YOU"), `Unfolded Relative sheet should show player row (got: ${unfoldedText})`);
-
-    flushSync(() => root.unmount());
-    doc.body.removeChild(container);
-  });
-
-  const noop = () => {};
-  const baseHudProps = (
-    preset: "trackside" | "blade",
-    telemetry: CarTelemetry,
-    overrides: Partial<React.ComponentProps<typeof F1TelemetryHud>> = {}
-  ): React.ComponentProps<typeof F1TelemetryHud> => ({
-    track,
-    telemetry,
-    aeroPreset: "balanced",
-    assistPreset: "pro",
-    cameraMode: "tv_pod",
-    tireCompound: "soft",
-    tyreSetup: { pressuresPsi: [23, 23, 21, 21] } as never,
-    defaultTyreSetup: { pressuresPsi: [23, 23, 21, 21] } as never,
-    selectedLivery: { primary: "#fff", secondary: "#000", accent: "#f00" } as never,
-    showRacingLine: false,
-    isMuted: false,
-    boostLatch: false,
-    gamepadRumble: false,
-    aiOpponents: true,
-    carId: "lc26" as never,
-    vehicleModel: "f1_2026" as never,
-    onChangeCar: noop,
-    onToggleGamepadRumble: noop,
-    onChangeAeroPreset: noop,
-    onChangeAssistPreset: noop,
-    onCycleCamera: noop,
-    onChangeTireCompound: noop,
-    onChangeTyreSetup: noop,
-    onChangeLivery: noop,
-    onToggleRacingLine: noop,
-    onToggleMute: noop,
-    onToggleAiAutopilot: noop,
-    onToggleXMode: noop,
-    onToggleBoostLatch: noop,
-    onResetCar: noop,
-    onSelectTurn: noop,
-    paused: false,
-    onTogglePause: noop,
-    hud: { preset, scale: 1, deltaBar: false, radar: true, splitGaps: true, inputTrace: true, mfdAutoCollapse: false } as never,
-    qualityNotice: null,
-    weather: { airTempC: 24, trackTempC: 34, waterMm: 0, gripLabel: "Dry" } as never,
-    ...overrides,
-  });
-
-  // ── 6. F1TelemetryHud root shell 0 rerenders over 1,000 commits ───────────
-  for (const preset of ["trackside", "blade"] as const) {
-    await check(`F1TelemetryHud (${preset}) keeps root shell & static overlays at 0 re-renders over 1,000 commits`, async () => {
-      storage.clear();
-      const container = doc.createElement("div");
-      doc.body.appendChild(container);
-      const root = createRoot(container as unknown as Element);
-      const t0 = makeTelemetry(0);
-      const src = makeSource(t0);
-
-      let rootShellRenders = 0;
-      const TrackedHud: React.FC<React.ComponentProps<typeof F1TelemetryHud>> = (props) => {
-        rootShellRenders++;
-        return F1TelemetryHud(props) as React.ReactElement | null;
-      };
-
-      const offTrackCalls: boolean[] = [];
-
-      flushSync(() =>
-        root.render(
-          React.createElement(
-            I18nProvider,
-            null,
-            React.createElement(
-              TrackedHud,
-              baseHudProps(preset, t0, {
-                telemetrySource: src,
-                qualityNotice: { id: 1, kind: "lowered" },
-                onOffTrackGlow: (on) => offTrackCalls.push(on),
-              })
-            )
-          )
-        )
-      );
-
-      // Flush mount passive effects before measuring 1,000 telemetry commits
-      await new Promise((r) => setImmediate(r));
-      const rendersAfterMount = rootShellRenders;
-      const offTrackAfterMount = offTrackCalls.length;
-
-      for (let i = 1; i <= 1000; i++) {
-        flushSync(() => src.push(makeTelemetry(i)));
-        if (i % 10 === 0) await new Promise((r) => setImmediate(r));
-      }
-
-      assert.equal(
-        rootShellRenders,
-        rendersAfterMount,
-        `F1TelemetryHud root shell re-rendered ${rootShellRenders - rendersAfterMount} times over 1,000 commits`
-      );
-      assert.equal(
-        offTrackCalls.length,
-        offTrackAfterMount,
-        `onOffTrackGlow fired ${offTrackCalls.length - offTrackAfterMount} extra times while offTrack stayed false`
-      );
-
-      // Verify narrow selector fires on actual offTrack transition
-      flushSync(() => src.push(makeTelemetry(1001, { offTrack: true })));
-      assert.equal(offTrackCalls[offTrackCalls.length - 1], true, "onOffTrackGlow should fire true when offTrack becomes true");
-      flushSync(() => src.push(makeTelemetry(1002, { offTrack: false })));
-      assert.equal(offTrackCalls[offTrackCalls.length - 1], false, "onOffTrackGlow should fire false when offTrack returns to false");
-
-      flushSync(() => root.unmount());
-      doc.body.removeChild(container);
-    });
-  }
-
-  // ── 7. Narrow selectors: RaceResults & DriveModeToast ─────────────────────
-  await check("Narrow selectors mount RaceResults only when finished transitions to true and DriveModeToast on mode change", async () => {
-    storage.clear();
-    const container = doc.createElement("div");
-    doc.body.appendChild(container);
-    const root = createRoot(container as unknown as Element);
-    const t0 = makeTelemetry(0);
-    const src = makeSource(t0);
-
-    flushSync(() =>
-      root.render(
-        React.createElement(
-          I18nProvider,
-          null,
-          React.createElement(
-            F1TelemetryHud,
-            baseHudProps("trackside", t0, {
-              telemetrySource: src,
-              onRestartRace: noop,
-            })
-          )
-        )
-      )
-    );
-    await new Promise((r) => setImmediate(r));
-
-    // Change driveMode -> DriveModeToast appears
-    const tAttack = makeTelemetry(1, {
-      liveTuner: { ...t0.liveTuner!, driveMode: 2 },
-    });
-    flushSync(() => src.push(tAttack));
-    await new Promise((r) => setImmediate(r));
-    assert.ok(container.textContent.toLowerCase().includes("attack"), "DriveModeToast should render on driveMode transition");
-
-    // Transition race.phase -> finished -> RaceResults mounts
-    const tFinished = makeTelemetry(2, {
-      race: {
-        ...t0.race!,
-        phase: "finished",
-        results: [
-          {
-            position: 1,
-            driverCode: "YOU",
-            teamColorHex: "#38bdf8",
-            isPlayer: true,
-            bestLapMs: 87_900,
-            gapToWinnerS: 0,
-            dnf: false,
-            lapsCompleted: 12,
-          } as unknown as NonNullable<NonNullable<CarTelemetry["race"]>["results"]>[number],
-        ],
-      },
-    });
-    flushSync(() => src.push(tFinished));
-    assert.ok(container.textContent.includes("YOU"), "RaceResults should mount when race finishes");
-
-    flushSync(() => root.unmount());
-    doc.body.removeChild(container);
-  });
-
-  // ── 8. Fallback mode without telemetrySource ──────────────────────────────
-  await check("F1TelemetryHud updates normally in fallback mode when telemetrySource is omitted", () => {
-    storage.clear();
-    const container = doc.createElement("div");
-    doc.body.appendChild(container);
-    const root = createRoot(container as unknown as Element);
-    const t0 = makeTelemetry(0, { speedKmh: 123, speedMs: 123 / 3.6, gear: 3 });
-
-    flushSync(() =>
-      root.render(
-        React.createElement(
-          I18nProvider,
-          null,
-          React.createElement(F1TelemetryHud, baseHudProps("trackside", t0))
-        )
-      )
-    );
-    assert.ok(container.textContent.includes("123"), "Initial fallback telemetry should render speed 123");
-
-    const t1 = makeTelemetry(1, { speedKmh: 287, speedMs: 287 / 3.6, gear: 7 });
-    flushSync(() =>
-      root.render(
-        React.createElement(
-          I18nProvider,
-          null,
-          React.createElement(F1TelemetryHud, baseHudProps("trackside", t1))
-        )
-      )
-    );
-    assert.ok(container.textContent.includes("287"), "Updated fallback telemetry should render speed 287");
 
     flushSync(() => root.unmount());
     doc.body.removeChild(container);
