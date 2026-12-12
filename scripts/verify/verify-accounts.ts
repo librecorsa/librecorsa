@@ -1051,8 +1051,31 @@ async function main() {
     check('passkey: link with one of this account is "already-linked"', ((await (await disc.post('/api/auth/passkey/verify', { challengeId: linkAgain.challengeId, response: { id: 'cred-one', response: {} } })).json()) as { result: string }).result === 'already-linked');
     const limited = makeWorld({ webauthn: fake, authMax: 1 });
     const lb = new Browser(limited);
-    const st = [(await lb.post('/api/auth/passkey/options', { mode: 'signin' })).status, (await lb.post('/api/auth/passkey/options', { mode: 'signin' })).status];
-    check('passkey: options count against AUTH_LIMIT', st.join() === '200,429');
+    const firstOptRes = await lb.post('/api/auth/passkey/options', { mode: 'signin' });
+    const firstOpt = (await firstOptRes.json()) as { challengeId: string };
+    const secondOptRes = await lb.post('/api/auth/passkey/options', { mode: 'signin' });
+    check('passkey: options count against AUTH_LIMIT', `${firstOptRes.status},${secondOptRes.status}` === '200,429');
+    let verifyDbCalls = 0;
+    const origPrepare = limited.accounts.prepare.bind(limited.accounts);
+    const origBatch = limited.accounts.batch.bind(limited.accounts);
+    limited.accounts.prepare = ((sql: string) => {
+      verifyDbCalls += 1;
+      return origPrepare(sql);
+    }) as typeof limited.accounts.prepare;
+    limited.accounts.batch = ((stmts: Parameters<D1Database['batch']>[0]) => {
+      verifyDbCalls += 1;
+      return origBatch(stmts);
+    }) as typeof limited.accounts.batch;
+    const limitCountBefore = limited.authLimit.counts.get(lb.ip) ?? 0;
+    const limitedVerifyRes = await lb.post('/api/auth/passkey/verify', { challengeId: firstOpt.challengeId, response: { id: 'cred-one', response: {} } });
+    const limitCountAfter = limited.authLimit.counts.get(lb.ip) ?? 0;
+    limited.accounts.prepare = origPrepare;
+    limited.accounts.batch = origBatch;
+    check(
+      'passkey: verify counts against AUTH_LIMIT and runs zero D1 queries when limited',
+      limitedVerifyRes.status === 429 && limitCountAfter === limitCountBefore + 1 && verifyDbCalls === 0,
+      `status=${limitedVerifyRes.status} limitDelta=${limitCountAfter - limitCountBefore} dbCalls=${verifyDbCalls}`,
+    );
   }
 
   // 14. Passkeys for real: a software authenticator (ES256) through @simplewebauthn/server -------------------------------

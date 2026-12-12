@@ -83,6 +83,8 @@ def _catmull_rom(y: np.ndarray, pos: np.ndarray) -> np.ndarray:
 
 
 def rms(x: np.ndarray) -> float:
+    if len(x) == 0:
+        return 0.0
     return float(np.sqrt(np.mean(np.square(x, dtype=np.float64))))
 
 
@@ -151,46 +153,60 @@ class EgoeTrack:
 def parse_bdl(path: Path) -> list[EgoeTrack]:
     """Parse all `egoe` tracks from a Codemasters EGO `.bdl` (v118/v119) audio bundle."""
     data = path.read_bytes()
-    if data[:4] != b"bndl":
-        raise SystemExit(f"{path}: expected 'bndl' header, found {data[:4]!r}")
+    if len(data) < 8 or data[:4] != b"bndl":
+        raise SystemExit(f"{path}: expected 'bndl' header (>= 8 bytes), found {data[:4]!r} ({len(data)} bytes)")
     ver = struct.unpack_from("<I", data, 4)[0]
     if ver not in (118, 119):
         print(f"warning: unexpected bndl version {ver} (tested on 118/119)", file=sys.stderr)
 
-    offsets: list[int] = []
-    pos = 0
-    while True:
-        i = data.find(b"egoe", pos)
-        if i == -1:
-            break
-        offsets.append(i)
-        pos = i + 4
-    if len(offsets) < 4:
-        raise SystemExit(f"{path}: expected 4 'egoe' blocks, found {len(offsets)}")
-
     tracks: list[EgoeTrack] = []
-    for idx, off in enumerate(offsets[:4]):
-        end = offsets[idx + 1] if idx + 1 < len(offsets) else len(data)
-        b = data[off:end]
-        ever = struct.unpack_from("<I", b, 4)[0]
-        sr = struct.unpack_from("<I", b, 52)[0]
-        curves_bytes = struct.unpack_from("<I", b, 68)[0]
-        pcm_len_off = 72 + curves_bytes
-        nsamp = struct.unpack_from("<I", b, pcm_len_off)[0]
+    pos = 8
+    for idx in range(4):
+        off = data.find(b"egoe", pos)
+        if off == -1:
+            raise SystemExit(f"{path}: expected 4 'egoe' blocks, found {idx}")
+        if off + 72 > len(data):
+            raise SystemExit(f"{path} egoe[{idx}]: truncated header ({len(data) - off} < 72)")
+        ever = struct.unpack_from("<I", data, off + 4)[0]
+        sr = struct.unpack_from("<I", data, off + 52)[0]
+        if sr == 0:
+            raise SystemExit(f"{path} egoe[{idx}]: invalid sample rate 0")
+        curves_bytes = struct.unpack_from("<I", data, off + 68)[0]
+        pcm_len_off = off + 72 + curves_bytes
+        if pcm_len_off + 4 > len(data):
+            raise SystemExit(f"{path} egoe[{idx}]: truncated curves/PCM header ({pcm_len_off + 4} > {len(data)})")
+        nsamp = struct.unpack_from("<I", data, pcm_len_off)[0]
         pcm_start = pcm_len_off + 4
         pcm_end = pcm_start + nsamp * 2
-        if pcm_end > len(b):
-            raise SystemExit(f"{path} egoe[{idx}]: truncated PCM ({pcm_end} > {len(b)})")
-        pcm = np.frombuffer(b[pcm_start:pcm_end], "<i2").astype(np.float32) / 32768.0
-        rem = b[pcm_end:]
+        if pcm_end > len(data):
+            raise SystemExit(f"{path} egoe[{idx}]: truncated PCM ({pcm_end} > {len(data)})")
+        pcm = np.frombuffer(data[pcm_start:pcm_end], "<i2").astype(np.float32) / 32768.0
 
-        n_rpm = struct.unpack_from("<I", rem, 0)[0]
-        rpm_table = np.frombuffer(rem[4 : 4 + n_rpm * 4], "<f4").copy()
-        q = 4 + n_rpm * 4
-        n_grains = struct.unpack_from("<I", rem, q)[0]
-        grains = np.frombuffer(rem[q + 4 : q + 4 + n_grains * 8], "<f8").copy()
+        rpm_off = pcm_end
+        if rpm_off + 4 > len(data):
+            raise SystemExit(f"{path} egoe[{idx}]: truncated RPM table header ({rpm_off + 4} > {len(data)})")
+        n_rpm = struct.unpack_from("<I", data, rpm_off)[0]
+        rpm_start = rpm_off + 4
+        rpm_end = rpm_start + n_rpm * 4
+        if rpm_end > len(data):
+            raise SystemExit(f"{path} egoe[{idx}]: truncated RPM table ({rpm_end} > {len(data)})")
+        rpm_table = np.frombuffer(data[rpm_start:rpm_end], "<f4").copy()
 
-        if sr != RATE:
+        grains_off = rpm_end
+        if grains_off + 4 > len(data):
+            raise SystemExit(f"{path} egoe[{idx}]: truncated grain table header ({grains_off + 4} > {len(data)})")
+        n_grains = struct.unpack_from("<I", data, grains_off)[0]
+        grains_start = grains_off + 4
+        grains_end = grains_start + n_grains * 8
+        if grains_end > len(data):
+            raise SystemExit(f"{path} egoe[{idx}]: truncated grain table ({grains_end} > {len(data)})")
+        grains = np.frombuffer(data[grains_start:grains_end], "<f8").copy()
+        if len(grains) < 2:
+            raise SystemExit(f"{path} egoe[{idx}]: expected at least 2 grain boundaries, found {len(grains)}")
+
+        pos = grains_end
+
+        if sr != RATE and len(pcm) > 0:
             scale = RATE / sr
             out_len = max(1, int(round(len(pcm) * scale)))
             src_pos = np.arange(out_len, dtype=np.float64) / scale
@@ -417,6 +433,8 @@ def main() -> None:
     mix: dict[str, dict[str, float]] = {}
     for view, shares in MIX.items():
         level = math.sqrt(sum((shares[src] * on_rms[src]) ** 2 for src in shares))
+        if level <= 0.0 or not math.isfinite(level):
+            raise SystemExit(f"{a.bdl}: on-load sweeps for view '{view}' are silent (RMS={level})")
         mix[view] = {src: round(shares[src] * ON_RMS / level, 4) for src in shares}
     print(f"Porting {a.bdl.name} -> {a.out}; view mix {mix}")
 
@@ -425,6 +443,8 @@ def main() -> None:
         fname = f"sweep_{src}_{layer}.ogg"
         encode_ogg(a.ffmpeg, tr.pcm, a.out / fname, quality=7)
         rs = smooth_rpm(cycle_rpm(tr.grains))
+        if len(rs) == 0:
+            raise SystemExit(f"{a.bdl}: track {src}/{layer} has no cycles (need at least 2 grain boundaries)")
         granular_tracks.append(
             {
                 "file": fname,
