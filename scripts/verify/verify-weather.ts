@@ -68,6 +68,7 @@ import { stepWindscreenWipers } from '../../src/lib/render/rain-fx';
 import { TrackEvolutionState } from '../../src/lib/sim/track-evolution';
 import { SIM_REALISM_FLAGS } from '../../src/lib/sim/sim-realism';
 import { TrackEnvironment } from '../../src/lib/sim/track-environment';
+import { AI_DRIVERS, AiOpponentField } from '../../src/lib/sim/ai-opponents';
 import { F1Physics2026 } from '../../src/lib/f1-physics-2026';
 import type { TireCompound } from '../../src/types/f1';
 import type { SimulatorCar } from '../../src/lib/sim/simulator-car';
@@ -628,11 +629,46 @@ console.log('\n== AI in the wet');
   const slickPlanGrip = ai.aiPlanGrip();
   const dryAi = new F1Physics2026(track).createAiPeerCar();
   check('LC26 AI plans on its wet grip, less on slicks', planGrip < 0.9 && slickPlanGrip < planGrip && dryAi.aiPlanGrip() === 1, `wets ${fmt(planGrip, 2)}, slicks ${fmt(slickPlanGrip, 2)}, dry ${fmt(dryAi.aiPlanGrip(), 2)}`);
-  // A car without its own wet plan gets a pace factor instead
+  // Classic LC26 receives true physical wet pace from weatherPaceScale (and residual margin from weatherPaceMargin)
+  ai.tireCompound = 'wet';
+  const lc26WetPace = env.weatherPaceScale(ai);
+  const lc26WetMargin = env.weatherPaceMargin(ai);
+  ai.tireCompound = 'soft';
+  const lc26SlickPace = env.weatherPaceScale(ai);
+  const dryEnv = new TrackEnvironment(track);
+  dryAi.tireCompound = 'soft';
+  check(
+    'LC26 weatherPaceScale returns true wet pace (dry=1, wet<0.95, slick<wet)',
+    lc26WetPace < 0.95 && lc26SlickPace < lc26WetPace && dryEnv.weatherPaceScale(dryAi) === 1,
+    `wets ${fmt(lc26WetPace, 3)}, slicks ${fmt(lc26SlickPace, 3)}, dry ${fmt(dryEnv.weatherPaceScale(dryAi), 3)}`
+  );
+  check(
+    'LC26 weatherPaceMargin returns residual margin above physical wet pace',
+    lc26WetMargin > lc26WetPace && lc26WetMargin < 1 && dryEnv.weatherPaceMargin(dryAi) === 1,
+    `margin ${fmt(lc26WetMargin, 3)} vs pace ${fmt(lc26WetPace, 3)}, dry ${fmt(dryEnv.weatherPaceMargin(dryAi), 3)}`
+  );
+  // A planned classic LC26 car in AiOpponentField gets a wet-scaled aiPlan in heavy rain
+  const dryFieldEnv = new TrackEnvironment(track);
+  const dryField = new AiOpponentField(track, new F1Physics2026(track), [AI_DRIVERS[0]], dryFieldEnv, { seed: 1, learning: false, skill: 70 });
+  dryField.startRace(true);
+  dryFieldEnv.update(1 / 60, dryField.sims());
+  dryField.update(1 / 60);
+  const wetFieldEnv = new TrackEnvironment(track, { ...DEFAULT_SESSION_CONDITIONS, weather: 'heavy_rain' });
+  const wetField = new AiOpponentField(track, new F1Physics2026(track), [AI_DRIVERS[0]], wetFieldEnv, { seed: 1, learning: false, skill: 70 });
+  wetField.startRace(true);
+  wetFieldEnv.update(1 / 60, wetField.sims());
+  wetField.update(1 / 60);
+  const dryPlan = dryField.sims().find((s) => s.aiPlan)?.aiPlan ?? null;
+  const wetPlan = wetField.sims().find((s) => s.aiPlan)?.aiPlan ?? null;
+  check(
+    'Planned classic LC26 receives wet-scaled aiPlan in heavy rain',
+    dryPlan !== null && wetPlan !== null && wetPlan.lapS > dryPlan.lapS * 1.15,
+    dryPlan && wetPlan ? `dry plan ${fmt(dryPlan.lapS, 2)} s vs wet plan ${fmt(wetPlan.lapS, 2)} s` : `dry=${!!dryPlan}, wet=${!!wetPlan}`
+  );
+  // A car without its own wet plan gets the same physical pace factor
   const plain = (tireCompound: TireCompound) => ({ sMeters: 100, lateralOffsetM: 0, tireCompound }) as unknown as SimulatorCar;
   const pace = env.weatherPaceScale(plain('wet'));
   const slickPace = env.weatherPaceScale(plain('soft'));
-  const dryEnv = new TrackEnvironment(track);
   check('AI pace drops in the wet, more on slicks', pace < 0.95 && slickPace < pace && dryEnv.weatherPaceScale(plain('soft')) === 1, `wets ${fmt(pace, 3)}, slicks ${fmt(slickPace, 3)}, dry 1`);
   const player = new F1Physics2026(track);
   player.tireCompound = 'soft';

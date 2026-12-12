@@ -1,5 +1,4 @@
 import type { SupportLink } from "@/lib/modder-support";
-import type { SupporterCode } from "@/lib/support-goal";
 import { readPromptState, writePromptState, type PromptStore } from "@/lib/support-prompt";
 
 /**
@@ -9,19 +8,20 @@ import { readPromptState, writePromptState, type PromptStore } from "@/lib/suppo
  *  - only where the car isn't being driven: the results of a race the player finished at the flag (an online race
  *    only once every car is classified), or the title menu after a session with a personal best;
  *  - not before the player's MIN_SESSIONS-th finished session (a race at the flag, or a session with a lap in it);
- *  - at most once every CARD_GAP_MS, counted from whichever came last of this card and the note after a drive
- *    (support-prompt.ts), so the two never ask in the same week; "Not now" starts the week again;
+ *  - at most once every CARD_GAP_MS, counted from whichever came last of this card and the game's own line in the
+ *    note after a drive (`ownShownAt` in support-prompt.ts), so a day-1 modder-only note does not lock out the card;
+ *    "Not now" starts the week again;
  *  - never in a store build (no payment links there, store-mode.ts), never to a driver whose names wear the Supporter
- *    badge (fetchSupporterCode; no answer counts as no badge), and never without working storage, where "Not now"
+ *    badge (fetchSupporterStatus; no answer counts as no badge), and never without working storage, where "Not now"
  *    could not be kept.
  * The rules take their storage and clock as arguments (scripts/verify/verify-support-card.ts runs them on a Map).
  */
 
 export const SUPPORT_CARD_KEY = "lc.supportCard";
-/** The least time between two asks, the card's or the note's */
+/** The least time between two asks, the card's or the game's own note line */
 export const CARD_GAP_MS = 7 * 24 * 3600 * 1000;
 /** The card waits for this many finished sessions */
-export const MIN_SESSIONS = 3;
+export const MIN_SESSIONS = 2;
 
 export interface CardState {
   /** Finished sessions counted */
@@ -87,7 +87,7 @@ export function cardVerdict(
   ctx: {
     now: number;
     storeBuild: boolean;
-    /** When the note after a drive was last shown (support-prompt.ts) */
+    /** When the game's own line in the note after a drive was last shown (`ownShownAt`, support-prompt.ts) */
     noteShownAt: number | null;
   },
 ): CardVerdict {
@@ -100,7 +100,7 @@ export function cardVerdict(
 }
 
 /** The supporter side's answer: the badge keeps the card away; no answer (switched off, out of reach) doesn't */
-export const isSupporter = (code: SupporterCode | null): boolean => code?.supporter === true;
+export const isSupporter = (status: { supporter: boolean } | null): boolean => status?.supporter === true;
 
 /** One modder's support page on the card */
 export interface CardModder {
@@ -135,7 +135,7 @@ export async function offerCard(o: {
   happy: boolean;
   now: number;
   storeBuild: boolean;
-  askSupporter: () => Promise<SupporterCode | null>;
+  askSupporter: () => Promise<{ supporter: boolean } | null>;
 }): Promise<boolean> {
   if (o.storeBuild) return false;
   const read = readCardState(o.store);
@@ -144,15 +144,15 @@ export async function offerCard(o: {
   // A count that can't be kept means a "Not now" couldn't be either
   if (!writeCardState(o.store, state)) return false;
   if (!o.happy) return false;
-  const noteShownAt = readPromptState(o.store).lastShownAt;
+  const noteShownAt = readPromptState(o.store).ownShownAt;
   if (cardVerdict(state, { now: o.now, storeBuild: o.storeBuild, noteShownAt }) !== "show") return false;
-  let code: SupporterCode | null = null;
+  let status: { supporter: boolean } | null = null;
   try {
-    code = await o.askSupporter();
+    status = await o.askSupporter();
   } catch {
-    code = null;
+    status = null;
   }
-  if (!isSupporter(code)) return true;
+  if (!isSupporter(status)) return true;
   writeCardState(o.store, { ...(readCardState(o.store) ?? state), supporter: true });
   return false;
 }
@@ -165,5 +165,5 @@ export function cardAsked(store: CardStore | null, now: number): void {
   const state = readCardState(store);
   if (!state) return;
   writeCardState(store, { ...state, lastShownAt: now });
-  writePromptState(store, { ...readPromptState(store), lastShownAt: now });
+  writePromptState(store, { ...readPromptState(store), lastShownAt: now, ownShownAt: now });
 }

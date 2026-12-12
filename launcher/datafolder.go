@@ -35,6 +35,8 @@ import (
 const (
 	// dataChoiceFile holds the saved choice, in the default config folder
 	dataChoiceFile = "data-folder.json"
+	// modHashesCacheFile holds the remembered mod package hashes, in the default config folder
+	modHashesCacheFile = "mod-hashes.json"
 	// movingMarker sits in a folder data is being moved into: an unfinished move is the launcher's to clear
 	movingMarker = ".librecorsa-moving"
 	// stagingPrefix names a part while it is copied, before it is checked and renamed into place
@@ -55,7 +57,7 @@ var dataParts = []string{partBrowser, partSite, partToolchain}
 
 // launcherOwnFiles are what the launcher itself keeps in the default config folder, beside the data: they never move,
 // and don't make that folder count as holding anything when the data goes back there
-var launcherOwnFiles = []string{logFileName, logFileName + ".1", "update", "converter", dataChoiceFile, moveLockFile}
+var launcherOwnFiles = []string{logFileName, logFileName + ".1", "update", "converter", dataChoiceFile, moveLockFile, modHashesCacheFile}
 
 // dataChoice is the saved choice (data-folder.json)
 type dataChoice struct {
@@ -75,6 +77,8 @@ type pendingData struct {
 }
 
 func dataChoicePath(cfg string) string { return filepath.Join(cfg, dataChoiceFile) }
+
+func modHashesCachePath(cfg string) string { return filepath.Join(cfg, modHashesCacheFile) }
 
 // readDataChoice reads the saved choice in cfg: none when there is no file
 func readDataChoice(cfg string) (dataChoice, error) {
