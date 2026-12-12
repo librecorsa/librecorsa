@@ -2095,10 +2095,16 @@ export class F12026CarSim implements SimulatorCar {
   private walls: WallQuery | null = null;
   private progressHintS: number | undefined;
   private poseHintS: number | undefined;
-  /** Per-tick world XZ → track distance cache written by `autopilot` and reused by `locateProgress` */
+  /**
+   * The autopilot's track lookup this tick (`autopilot`): the point, its distance and the sample its hint centred the
+   * search on (`BuiltTrackData.locateHintCentre`). `locateProgress` reuses it only for the very same point with a hint
+   * centred on the same sample, the inputs that fix the lookup's result bit for bit, so it returns what a fresh lookup
+   * would. NaN x/z: nothing to reuse
+   */
   private tickProjX = Number.NaN;
   private tickProjZ = Number.NaN;
   private tickProjS = 0;
+  private tickProjCentre = -1;
   /** This car against the circuit's pit lane (pit/pit-lane.ts); null on a circuit without one */
   private pitTracker: PitLaneTracker | null | undefined;
   /**
@@ -2262,7 +2268,8 @@ export class F12026CarSim implements SimulatorCar {
       // 2026 Straight Mode opens on every straight; the zones in the circuit's data are only some of them
       straightZones: profile.hasDrs ? straightModeWindows(track) : [],
       locateProgress: (x, z) => {
-        if (x === this.tickProjX && z === this.tickProjZ) {
+        // The autopilot already located this point this tick, searching the same samples this hint would
+        if (x === this.tickProjX && z === this.tickProjZ && track.locateHintCentre?.(this.progressHintS) === this.tickProjCentre) {
           this.progressHintS = this.tickProjS;
           return this.tickProjS / L;
         }
@@ -4022,10 +4029,13 @@ export class F12026CarSim implements SimulatorCar {
     const p = this.track.projectWorldToTrackInto
       ? this.track.projectWorldToTrackInto(v.position.x, v.position.z, _simProj, this.poseHintS)
       : this.track.projectWorldToTrack(v.position.x, v.position.z, this.poseHintS);
-    this.poseHintS = p.s;
-    this.tickProjX = v.position.x;
-    this.tickProjZ = v.position.z;
-    this.tickProjS = p.s;
+    // Kept for `locateProgress` on a circuit that says which samples a hint searches (the lookup's other input)
+    if (this.track.locateHintCentre) {
+      this.tickProjX = v.position.x;
+      this.tickProjZ = v.position.z;
+      this.tickProjS = p.s;
+      this.tickProjCentre = this.track.locateHintCentre(this.poseHintS);
+    }
     _ex.set(1, 0, 0).applyQuaternion(v.quaternion);
     _ez.set(0, 0, 1).applyQuaternion(v.quaternion);
     const beta = Math.atan2(v.velocity.dot(_ex), Math.max(1, v.velocity.dot(_ez)));

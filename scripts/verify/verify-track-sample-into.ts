@@ -1,8 +1,9 @@
 /**
- * The allocation-free track lookups (`getSampleAtDistanceInto`, `projectWorldToTrackInto`) against the ones that build a
- * new sample each call: the same value in every field, to the last bit, with one buffer reused through all the calls (a
- * field the Into variant forgot to write would keep the last call's value). The AI field and the autopilot read their
- * hot lookups through the buffers, so a field added to one variant and not the other would change how the AI races.
+ * The allocation-free track lookups (`getSampleAtDistanceInto`, `projectWorldToTrackInto`, `locateWorldPointInto`)
+ * against the ones that build a new result each call: the same value in every field, to the last bit, with one buffer
+ * reused through all the calls (a field the Into variant forgot to write would keep the last call's value). The AI field
+ * and the autopilot read their hot lookups through the buffers, so a field added to one variant and not the other would
+ * change how the AI races.
  *
  *   npx tsx scripts/verify/verify-track-sample-into.ts [trackId ...]
  *
