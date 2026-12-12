@@ -325,7 +325,7 @@ for (const transport of ['ingestPacket', 'takeServerStates'] as const) {
   const st = m.update(clock, LOCAL_PACKET).find((s) => s.peerId === GUEST_ID);
   check(
     'next in-order packet is accepted and the car stays live and contact-ready',
-    buf.lastSeq === 43 && buf.lastSenderTimestampMs === sendTs(43) && st !== undefined && !st.stale && st.contactReady,
+    buf.lastSeq === 43 && buf.lastSenderTimestampMs === sendTs(43) && st !== undefined && !st.stale && st.contactReady === true,
     `lastSeq=${buf.lastSeq}, stale=${st?.stale}, contactReady=${st?.contactReady}`
   );
   m.dispose();
