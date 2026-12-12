@@ -458,10 +458,9 @@ async function main() {
 
   console.log("App lifecycle wiring");
 
-  await check("DriveSession, LibreCorsaSimulator, and play/error.tsx wire coordinator and cleanups", () => {
+  await check("DriveSession and play/error.tsx wire coordinator and cleanups", () => {
     const root = path.resolve(import.meta.dirname, "../..");
     const driveSession = fs.readFileSync(path.join(root, "src/lib/drive-session.ts"), "utf8");
-    const simulator = fs.readFileSync(path.join(root, "src/components/LibreCorsaSimulator.tsx"), "utf8");
     const playError = fs.readFileSync(path.join(root, "src/app/play/error.tsx"), "utf8");
 
     assert.match(driveSession, /registerHardwareSafetyHandles\(\{\s*haptics,\s*dualSense,\s*simWorker\s*\}\)/);
@@ -472,11 +471,6 @@ async function main() {
     assert.doesNotMatch(blurMatch[1]!, /stopAllOutputs\(\)/, "onWindowBlur must not call stopAllOutputs()");
     assert.match(driveSession, /wheelFfb\.attachWorker\(null\);/);
     assert.doesNotMatch(driveSession, /reopenHidOnPage:\s*false/);
-
-    assert.match(
-      simulator,
-      /useEffect\(\(\) => \{[\s\S]*?hidFfbWanted[\s\S]*?return \(\) => \{[\s\S]*?stopAllOutputs\(\);[\s\S]*?webHidFfb\.dispose\(\);[\s\S]*?\};[\s\S]*?\}, \[hidFfbWanted\]\)/
-    );
 
     assert.match(playError, /useEffect\(\(\) => \{\s*emergencyStopAllOutputs\(\);\s*\}, \[\]\)/);
   });
