@@ -10796,6 +10796,7 @@ export class DriveSession {
     );
 
     this.teardown = () => {
+      if (disposed) return;
       endClipNow?.(false);
       disposed = true;
       for (const cancel of pendingIdle) cancel();
@@ -10874,9 +10875,14 @@ export class DriveSession {
       gt3Dash?.dispose();
       portedDash?.dispose();
       dropHeadlights(carHeadlights);
-      visualFx.disposeHeadlights();
-      visualFx.disposeFxPool();
-      visualFx.spray.dispose();
+      reflectionProbe.untrack(carRig.root);
+      carRig.dispose();
+      disposeTree(carRig.root);
+      carRig.root.removeFromParent();
+      visualFx.dispose();
+      if ((window as unknown as { __lcVisualFx?: unknown }).__lcVisualFx === visualFx) {
+        delete (window as unknown as { __lcVisualFx?: unknown }).__lcVisualFx;
+      }
       trackState.dispose();
       setCornerRigContext(null);
       setCornerRigRenderer(false);
@@ -10924,6 +10930,8 @@ export class DriveSession {
       pitGuide.dispose();
       floorSparks.dispose();
       ultraParticles?.dispose();
+      builtCircuit.dispose();
+      scene.clear();
       setKtx2Renderer(null);
       // WebGPU: the renderer is kept for the next session with its device and pipelines (webgpu-renderer.ts), or
       // disposed when its device was lost; WebGL's context goes with the session, as always
