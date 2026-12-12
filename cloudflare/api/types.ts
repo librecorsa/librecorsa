@@ -53,7 +53,6 @@ export interface DurableObjectStorage {
   /** `allowUnconfirmed`: outgoing messages are not held until the write is confirmed (it may be lost to an eviction) */
   put<T>(key: string, value: T, options?: { allowUnconfirmed?: boolean }): Promise<void>;
   delete(key: string): Promise<boolean>;
-  getAlarm?(): Promise<number | null>;
   setAlarm(scheduledTimeMs: number): Promise<void>;
   deleteAlarm(): Promise<void>;
   deleteAll(): Promise<void>;

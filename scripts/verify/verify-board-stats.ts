@@ -474,39 +474,22 @@ async function main(): Promise<void> {
     }
     full.dispose();
 
-    // Alarm-based idle reaping: schedules on connect, closes idle sockets, reschedules for remaining, and clears when empty
+    // PresenceCounter never schedules Durable Object alarms so idle sockets never cause DO wakes/billing
     {
       t = NOW;
       const aState = fakeState();
-      const reaper = new PresenceCounter(aState, {} as Env, () => t);
+      const noWake = new PresenceCounter(aState, {} as Env, () => t);
       const sA = new FakeSocket();
-      const sB = new FakeSocket();
-      reaper.connect(sA);
-      await Promise.resolve();
-      const firstAlarm = aState.alarmMs;
-      t = NOW + 10 * 60_000;
-      reaper.connect(sB);
-      await Promise.resolve();
-      check(
-        'alarm: connecting schedules idle reaper without clobbering an earlier alarm',
-        firstAlarm === NOW + IDLE_CLOSE_MS && aState.alarmMs === NOW + IDLE_CLOSE_MS,
-        `first=${firstAlarm} afterSecond=${aState.alarmMs}`,
-      );
+      noWake.connect(sA);
       t = NOW + IDLE_CLOSE_MS;
-      await reaper.alarm();
+      noWake.count();
+      await noWake.webSocketClose(sA, 1000);
       check(
-        'alarm: closes idle socket, keeps active socket, and reschedules for remaining socket',
-        sA.closed === 1000 && sB.closed === null && aState.alarmMs === NOW + 10 * 60_000 + IDLE_CLOSE_MS,
-        `aClosed=${sA.closed} bClosed=${sB.closed} nextAlarm=${aState.alarmMs}`,
+        'socket: PresenceCounter sweeps idle sockets lazily without scheduling DO alarms',
+        sA.closed === 1000 && aState.alarmMs === null,
+        `closed=${sA.closed} alarm=${aState.alarmMs}`,
       );
-      t = NOW + 10 * 60_000 + IDLE_CLOSE_MS;
-      await reaper.alarm();
-      check(
-        'alarm: clears alarm when zero active sockets remain so DO hibernates cleanly',
-        sB.closed === 1000 && aState.alarmMs === null,
-        `bClosed=${sB.closed} alarm=${aState.alarmMs}`,
-      );
-      reaper.dispose();
+      noWake.dispose();
     }
 
     // Through the API: a WebSocket only, switched on, within the address's limit, passed to the one object

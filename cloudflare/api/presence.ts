@@ -18,7 +18,7 @@
  * awake. So while any heartbeat is still within the minute, a timer runs until it has passed. The connections don't
  * need it: the runtime keeps them, and their open and ping times, while the object sleeps.
  */
-import { normalizeCloseCode, safeClose, SocketCleanupGuard } from "./do-lifecycle";
+import { normalizeCloseCode, safeClose } from "./do-lifecycle";
 import { workers, type DurableObjectState, type Env, type ServerSocket } from "./types";
 
 /** Each tab in view beats once in this long (ms): the heartbeats of the last such window are the tabs */
@@ -42,8 +42,6 @@ export class PresenceCounter {
   /** Arrival times (ms) of the heartbeats within the window, oldest first */
   private beats: number[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private readonly cleanupGuard = new SocketCleanupGuard();
-  private alarmScheduledAt: number | null = null;
 
   constructor(
     private readonly state: DurableObjectState,
@@ -66,7 +64,6 @@ export class PresenceCounter {
       }
       const pair = new workers.WebSocketPair();
       this.connect(pair[1]);
-      await this.ensureIdleAlarm(this.now() + IDLE_CLOSE_MS);
       return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit);
     }
     if (request.method === "POST") {
@@ -81,7 +78,6 @@ export class PresenceCounter {
   connect(ws: ServerSocket): void {
     this.state.acceptWebSocket(ws);
     ws.serializeAttachment({ at: this.now() } satisfies Heard);
-    void this.ensureIdleAlarm(this.now() + IDLE_CLOSE_MS);
   }
 
   /** One heartbeat, now */
@@ -98,52 +94,24 @@ export class PresenceCounter {
   }
 
   /**
-   * Sweeps connections silent for IDLE_CLOSE_MS, returning how many are in view (`live`), how many remain active
-   * (`active`), and the earliest timestamp when an active socket could become idle (`nextIdleAt`).
+   * Sweeps connections silent for IDLE_CLOSE_MS, returning how many are in view (`live`) and how many remain active
+   * (`active`). Idle sockets are swept lazily on count() and MAX_SOCKETS checks so this object never wakes on alarms.
    */
-  private sockets(): { live: number; active: number; nextIdleAt: number | null } {
+  private sockets(): { live: number; active: number } {
     const now = this.now();
     let live = 0;
     let active = 0;
-    let nextIdleAt: number | null = null;
     for (const ws of this.state.getWebSockets()) {
       if (ws.readyState >= 2) continue;
-      const heardAt = this.lastHeard(ws);
-      const silent = now - heardAt;
+      const silent = now - this.lastHeard(ws);
       if (silent >= IDLE_CLOSE_MS) {
-        this.cleanupGuard.markCleaned(ws);
         safeClose(ws, 1000, "idle");
         continue;
       }
       active++;
       if (silent < LIVE_WINDOW_MS) live++;
-      const idleAt = heardAt + IDLE_CLOSE_MS;
-      if (nextIdleAt === null || idleAt < nextIdleAt) nextIdleAt = idleAt;
     }
-    return { live, active, nextIdleAt };
-  }
-
-  private async ensureIdleAlarm(targetMs: number): Promise<void> {
-    if (this.alarmScheduledAt !== null && this.alarmScheduledAt <= targetMs) return;
-    const existing = this.state.storage.getAlarm ? await this.state.storage.getAlarm() : null;
-    if (existing !== null && existing <= targetMs) {
-      this.alarmScheduledAt = existing;
-      return;
-    }
-    this.alarmScheduledAt = targetMs;
-    await this.state.storage.setAlarm(targetMs);
-  }
-
-  /** Sweeps idle connections and reschedules only while active sockets remain */
-  async alarm(): Promise<void> {
-    this.alarmScheduledAt = null;
-    const { active, nextIdleAt } = this.sockets();
-    if (active === 0 || nextIdleAt === null) {
-      await this.state.storage.deleteAlarm();
-      return;
-    }
-    this.alarmScheduledAt = nextIdleAt;
-    await this.state.storage.setAlarm(nextIdleAt);
+    return { live, active };
   }
 
   /** When this connection was last heard from (ms): its last ping the runtime answered, else when it opened */
@@ -168,21 +136,11 @@ export class PresenceCounter {
   }
 
   async webSocketClose(ws: ServerSocket, code: number): Promise<void> {
-    await this.handleDisconnect(ws, normalizeCloseCode(code), "closed");
+    safeClose(ws, normalizeCloseCode(code), "closed");
   }
 
   async webSocketError(ws: ServerSocket): Promise<void> {
-    await this.handleDisconnect(ws, 1011, "error");
-  }
-
-  private async handleDisconnect(ws: ServerSocket, code: number, reason: string): Promise<void> {
-    safeClose(ws, code, reason);
-    if (!this.cleanupGuard.claim(ws)) return;
-    const anyOpen = this.state.getWebSockets().some((other) => other !== ws && other.readyState < 2);
-    if (!anyOpen) {
-      this.alarmScheduledAt = null;
-      await this.state.storage.deleteAlarm();
-    }
+    safeClose(ws, 1011, "error");
   }
 
   private prune(): void {

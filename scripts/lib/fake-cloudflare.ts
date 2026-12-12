@@ -138,7 +138,6 @@ export function fakeState(): DurableObjectState & {
       get: async <T>(key: string) => store.get(key) as T | undefined,
       put: async <T>(key: string, value: T) => void store.set(key, JSON.parse(JSON.stringify(value))),
       delete: async (key: string) => store.delete(key),
-      getAlarm: async () => state.alarmMs,
       setAlarm: async (ms: number) => void (state.alarmMs = ms),
       deleteAlarm: async () => void (state.alarmMs = null),
       deleteAll: async () => {

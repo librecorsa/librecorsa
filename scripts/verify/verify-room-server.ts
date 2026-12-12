@@ -8,7 +8,7 @@
  * The Durable Object's state and sockets are stood in for by plain objects.
  */
 import { handleApi, onlineConfig } from '../../cloudflare/api/index';
-import { HOST_ABSENCE_GRACE_MS, MAX_GUESTS, MAX_WATCHERS, RoomServer } from '../../cloudflare/api/room';
+import { MAX_GUESTS, MAX_WATCHERS, RoomServer } from '../../cloudflare/api/room';
 import { cleanIceServers, generateIceServers } from '../../cloudflare/api/turn';
 import type { Env } from '../../cloudflare/api/types';
 import { readFileSync } from 'node:fs';
@@ -1072,82 +1072,79 @@ async function main() {
       `closed=${lg.closed} leftDelta=${leftAfter - leftBefore} binDelta=${lh.binaryMessages - binBefore}`,
     );
 
-    // Host-absence grace window: reconnect before deadline cancels teardown and restores qualifying alarm
+    // Host disconnecting during qualifying does NOT schedule a teardown alarm, evict guests, or wipe hostToken / kick bans / qualifying state
     const lg2 = new FakeSocket();
     await lRoom.connect('guest', 'guesttok9999999999abcdef', lg2);
     await lRoom.webSocketMessage(lg2, JSON.stringify({ t: 'join', peerId: 'peer_lg2' }));
+    const lgKick = new FakeSocket();
+    await lRoom.connect('guest', 'kickedtok0123456789abcde', lgKick);
+    await lRoom.webSocketMessage(lgKick, JSON.stringify({ t: 'join', peerId: 'peer_lgkick' }));
+    await lRoom.webSocketMessage(lh, JSON.stringify({ t: 'kick', peerId: 'peer_lgkick' }));
     await lRoom.webSocketMessage(lh, JSON.stringify({ t: 'start_qualifying' }));
     const qualiEnd = (await lRoom.getRoomState()).qualifyingEndsAt!;
     lh.closing = true;
     await lRoom.webSocketClose(lh, 1006);
     lh.closing = false;
-    const graceAlarm = lState.alarmMs;
     check(
-      'RoomServer schedules host-absence grace alarm when host disconnects',
-      graceAlarm === clockMs + HOST_ABSENCE_GRACE_MS && lg2.closed === null,
-      `alarm=${graceAlarm} expected=${clockMs + HOST_ABSENCE_GRACE_MS}`,
+      'RoomServer preserves qualifying alarm, hostToken, kick bans, and connected guests when host disconnects',
+      lState.alarmMs === qualiEnd &&
+        lg2.closed === null &&
+        lState.store.get('hostToken') === TOKEN_A &&
+        Array.isArray(lState.store.get('barred')) &&
+        (lState.store.get('barred') as string[]).includes('kickedtok0123456789abcde'),
+      `alarm=${lState.alarmMs} qualiEnd=${qualiEnd} guestClosed=${lg2.closed}`,
     );
-    // Same host reconnects before grace deadline -> cancels teardown alarm and restores qualifying alarm
-    clockMs += HOST_ABSENCE_GRACE_MS / 2;
+    // Qualifying expires while host is absent: room transitions to racing for connected guests without wiping storage
+    clockMs = qualiEnd;
+    await lRoom.alarm();
+    const afterQualiState = await lRoom.getRoomState();
+    check(
+      'RoomServer qualifying alarm transitions to racing for connected guests even while host is absent',
+      afterQualiState.phase === 'racing' &&
+        lg2.closed === null &&
+        lState.alarmMs === null &&
+        lState.store.get('hostToken') === TOKEN_A &&
+        (lState.store.get('barred') as string[]).includes('kickedtok0123456789abcde'),
+      `phase=${afterQualiState.phase} guestClosed=${lg2.closed} alarm=${lState.alarmMs}`,
+    );
+    // Same host can still reconnect later and barred guest remains banned
     const lhBack = new FakeSocket();
     await lRoom.connect('host', TOKEN_A, lhBack, 'private', PROTOCOL_VERSION);
-    await lRoom.webSocketMessage(lhBack, JSON.stringify({ t: 'join', peerId: 'peer_lh' }));
+    const bannedRetry = new FakeSocket();
+    await lRoom.connect('guest', 'kickedtok0123456789abcde', bannedRetry);
     check(
-      'RoomServer cancels teardown alarm and restores qualifying alarm when same host reconnects within grace window',
-      lState.alarmMs === qualiEnd && lg2.closed === null && lState.store.get('teardownAt') === undefined,
-      `alarm=${lState.alarmMs} qualiEnd=${qualiEnd}`,
+      'RoomServer preserves host ownership and kick bans after host reconnects',
+      lhBack.last()?.t === 'welcome' && bannedRetry.last()?.t === 'kicked',
+      `hostMsg=${lhBack.last()?.t} bannedMsg=${bannedRetry.last()?.t}`,
     );
 
-    // Host leaves again and does NOT return: alarm evicts lingering guest, cancels flush timers, clears relay & storage
-    const hostPkt = { ...pkt, peerId: 'peer_lh' } as unknown as StatePacketFields;
-    await lRoom.webSocketMessage(lhBack, encodeState(hostPkt, stateInfoJson(hostPkt)));
-    const binBeforeTeardown = lg2.binaryMessages;
-    lhBack.closing = true;
-    await lRoom.webSocketClose(lhBack, 1001);
-    lhBack.closing = false;
-    // Firing alarm before grace deadline must NOT transition hostless room to racing
-    clockMs += HOST_ABSENCE_GRACE_MS - 1_000;
-    await lRoom.alarm();
-    const midState = await lRoom.getRoomState();
-    check(
-      'RoomServer alarm never transitions a hostless room to racing before grace deadline',
-      midState.phase === 'qualifying' && lg2.closed === null && lState.store.size > 0,
-      `phase=${midState.phase}`,
-    );
-    // Advance past grace deadline -> alarm evicts lingering guest, cancels pending flush timer, and deletes storage
-    clockMs += 1_000;
-    await lRoom.alarm();
-    while (ticks.length > 0) ticks.shift()!();
-    // Late webSocketClose on evicted guest must not re-schedule an alarm or re-create storage
-    await lRoom.webSocketClose(lg2, 1000);
-    check(
-      'RoomServer alarm evicts lingering guests, cancels flush timers, and deletes storage after grace window',
-      lg2.closed === 4001 && lg2.binaryMessages === binBeforeTeardown && lState.store.size === 0 && lState.alarmMs === null,
-      `guestClosed=${lg2.closed} storeSize=${lState.store.size} alarm=${lState.alarmMs}`,
-    );
-
-    // Empty room cancels qualifying alarm and clears relay/storage after grace window
+    // Empty room cancels pending relay flush timers and clears stale qualifying alarm on fire without wiping storage
     const eState = fakeState();
     const eTicks: (() => void)[] = [];
     const eRoom = new RoomServer(eState, env, async () => ICE, () => clockMs, Math.random, (run) => eTicks.push(run));
     const eh = new FakeSocket();
     await eRoom.connect('host', TOKEN_A, eh, 'private', PROTOCOL_VERSION);
     await eRoom.webSocketMessage(eh, JSON.stringify({ t: 'join', peerId: 'peer_eh' }));
-    await eRoom.webSocketMessage(eh, JSON.stringify({ t: 'settings', settings: { qualifyingMinutes: 1, aiDrivers: 8 } }));
+    await eRoom.webSocketMessage(eh, JSON.stringify({ t: 'settings', settings: { qualifyingMinutes: 3, aiDrivers: 8 } }));
     await eRoom.webSocketMessage(eh, JSON.stringify({ t: 'start_qualifying' }));
+    const eQualiEnd = (await eRoom.getRoomState()).qualifyingEndsAt!;
     await eRoom.webSocketMessage(eh, encodeState({ ...pkt, peerId: 'peer_eh' } as unknown as StatePacketFields, stateInfoJson({ ...pkt, peerId: 'peer_eh' } as unknown as StatePacketFields)));
     // Host leaves so 0 active sockets remain
     eh.closing = true;
     await eRoom.webSocketClose(eh, 1000);
     eh.closing = false;
     const pendingBefore = eTicks.length;
-    clockMs += HOST_ABSENCE_GRACE_MS;
-    await eRoom.alarm();
     while (eTicks.length > 0) eTicks.shift()!();
+    clockMs = eQualiEnd;
+    await eRoom.alarm();
+    const emptyAfterAlarm = await eRoom.getRoomState();
     check(
-      'RoomServer empty room cancels qualifying alarm, stops flush timers, and deletes all storage',
-      pendingBefore >= 1 && eState.store.size === 0 && eState.alarmMs === null,
-      `pendingBefore=${pendingBefore} storeSize=${eState.store.size} alarm=${eState.alarmMs}`,
+      'RoomServer empty room cancels flush timers and clears qualifying alarm without transitioning to racing or wiping hostToken',
+      pendingBefore >= 1 &&
+        emptyAfterAlarm.phase === 'qualifying' &&
+        eState.alarmMs === null &&
+        eState.store.get('hostToken') === TOKEN_A,
+      `pendingBefore=${pendingBefore} phase=${emptyAfterAlarm.phase} alarm=${eState.alarmMs}`,
     );
   }
 

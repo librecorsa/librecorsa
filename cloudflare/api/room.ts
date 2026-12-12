@@ -150,9 +150,6 @@ const ROOM_KEY = "roomKey";
 const ROOM_KEY_RE = /^[0-9a-f]{64}$/;
 /** Cache generated TURN credentials in RoomServer memory for 1 hour (credentials themselves are valid for 6 hours) */
 export const ICE_CACHE_TTL_MS = 3_600_000;
-/** Grace window before an empty or hostless room is torn down and its Durable Object storage deleted */
-export const HOST_ABSENCE_GRACE_MS = 60_000;
-const TEARDOWN_AT_KEY = "teardownAt";
 
 function defaultRoomState(kind: RoomKind): RoomSessionState {
   return {
@@ -234,7 +231,6 @@ export class RoomServer {
   private roomKeyCache: string | null | undefined;
   private barredCache: string[] | undefined;
   private guestTokensCache: Record<string, string> | undefined;
-  private teardownAtCache: number | null | undefined;
   /** Cached TURN ICE servers (valid 6 h; reused for 1 h across host and guest joins to cut API latency & DO duration) */
   private cachedIce: { servers: IceServer[]; atMs: number } | null = null;
 
@@ -302,52 +298,6 @@ export class RoomServer {
       this.guestTokensCache = (await this.state.storage.get<Record<string, string>>(GUEST_TOKENS_KEY)) ?? {};
     }
     return this.guestTokensCache;
-  }
-
-  private async getTeardownAt(): Promise<number | null> {
-    if (this.teardownAtCache === undefined) {
-      const saved = await this.state.storage.get<number>(TEARDOWN_AT_KEY);
-      this.teardownAtCache = typeof saved === "number" && Number.isFinite(saved) ? saved : null;
-    }
-    return this.teardownAtCache;
-  }
-
-  private async scheduleTeardown(): Promise<void> {
-    const existing = await this.getTeardownAt();
-    if (existing !== null) {
-      const currentAlarm = this.state.storage.getAlarm ? await this.state.storage.getAlarm() : null;
-      if (currentAlarm === null || currentAlarm > existing) {
-        await this.state.storage.setAlarm(existing);
-      }
-      return;
-    }
-    const deadline = this.now() + HOST_ABSENCE_GRACE_MS;
-    this.teardownAtCache = deadline;
-    await this.state.storage.put(TEARDOWN_AT_KEY, deadline);
-    await this.state.storage.setAlarm(deadline);
-  }
-
-  private async teardownRoom(): Promise<void> {
-    for (const ws of this.state.getWebSockets()) {
-      const a = attachmentOf(ws);
-      if (a && a.role !== "refused") {
-        this.cleanupGuard.markCleaned(ws);
-        ws.serializeAttachment({ role: "refused" } satisfies Attachment);
-        safeClose(ws, 4001, "room_closed");
-      }
-    }
-    this.relayScheduler.cancel();
-    this.relayed.clear();
-    this.roomStateCache = undefined;
-    this.hostTokenCache = undefined;
-    this.roomKeyCache = undefined;
-    this.barredCache = undefined;
-    this.guestTokensCache = undefined;
-    this.teardownAtCache = undefined;
-    this.relayMode = undefined;
-    this.carRule = undefined;
-    this.cachedIce = null;
-    await this.state.storage.deleteAll();
   }
 
   private async getIceServers(): Promise<IceServer[]> {
@@ -517,29 +467,14 @@ export class RoomServer {
         this.relayed.clear();
         this.barredCache = [];
         this.guestTokensCache = {};
-        this.teardownAtCache = null;
         const fresh = defaultRoomState(kind);
         fresh.participants = ["host"];
         await Promise.all([
           this.state.storage.deleteAlarm(),
-          this.state.storage.delete(TEARDOWN_AT_KEY),
           this.state.storage.delete(BARRED_KEY),
           this.state.storage.delete(GUEST_TOKENS_KEY),
           this.saveRoomState(fresh),
         ]);
-      } else {
-        // Same host reconnecting before the grace deadline: cancel teardown and restore any qualifying alarm
-        const hadTeardown = (await this.getTeardownAt()) !== null;
-        if (hadTeardown) {
-          this.teardownAtCache = null;
-          await this.state.storage.delete(TEARDOWN_AT_KEY);
-          const roomState = await this.loadRoomState(kind);
-          if (roomState.phase === "qualifying" && roomState.qualifyingEndsAt !== null) {
-            await this.state.storage.setAlarm(roomState.qualifyingEndsAt);
-          } else {
-            await this.state.storage.deleteAlarm();
-          }
-        }
       }
       // The host's password for the room, as it opens it (again): none without a key
       if (key) {
@@ -829,21 +764,12 @@ export class RoomServer {
     });
   }
 
-  /**
-   * Fires when the host-absence grace window expires (tears down the room and deletes storage) or when the qualifying
-   * timer expires (sorts the race grid by valid bestLapMs and transitions to racing).
-   */
+  /** Fires when the qualifying timer expires: sorts the race grid by valid bestLapMs and transitions to racing */
   async alarm(): Promise<void> {
-    const remaining = this.playerSockets(undefined, true);
-    const hostPresent = remaining.some((ws) => attachmentOf(ws)?.role === "host");
-    const teardownAt = await this.getTeardownAt();
-
-    if (remaining.length === 0 || !hostPresent) {
-      if (teardownAt !== null && this.now() < teardownAt) {
-        await this.state.storage.setAlarm(teardownAt);
-        return;
-      }
-      await this.teardownRoom();
+    if (this.playerSockets(undefined, true).length === 0) {
+      this.relayScheduler.cancel();
+      this.relayed.clear();
+      await this.state.storage.deleteAlarm();
       return;
     }
 
@@ -1251,14 +1177,9 @@ export class RoomServer {
       }
       await this.updateRelayMode(ws);
 
-      const remaining = this.playerSockets(ws, true);
-      const hostPresent = remaining.some((other) => attachmentOf(other)?.role === "host");
-      if (remaining.length === 0) {
+      if (this.playerSockets(ws, true).length === 0) {
         this.relayScheduler.cancel();
         this.relayed.clear();
-        await this.scheduleTeardown();
-      } else if (!hostPresent) {
-        await this.scheduleTeardown();
       }
     }
     safeClose(ws, code, reason);
