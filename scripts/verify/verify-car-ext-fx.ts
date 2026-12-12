@@ -1108,6 +1108,17 @@ print(json.dumps({
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+
+    const contain = spawnSync(
+      "uv",
+      ["run", "--python", "3.14", "--no-project", "--with", "numpy", "--with", "pillow", "python", "-P", "scripts/cars/test_ac_ext_config_paths.py"],
+      { encoding: "utf8" },
+    );
+    check(
+      "Python ext_config canonical path containment unit tests pass",
+      contain.status === 0,
+      contain.status !== 0 ? contain.stderr.slice(-400) : "",
+    );
   }
 
   // 4d. Physics regressions (High 5, High 6, Medium 20, Low)

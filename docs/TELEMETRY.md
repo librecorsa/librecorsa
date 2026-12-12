@@ -50,6 +50,8 @@ The Windows **desktop app** runs this bridge automatically on the same port with
 
 Once you go on track, the bridge logs `Telemetry → udp://127.0.0.1:20790` and emits one UTF-8 JSON packet per frame at 60 Hz.
 
+Packets flow only while you drive. When you pause, open a menu, watch a replay, spectate, lose the wheel, or the car is held on the grid before the start, the game sends one rest packet and then nothing until you drive again. The rest packet is the last live packet with its motion and haptic channels settled (`speedKmh`, `rpm`, `gLat`, `gLon`, `yawRate`, `pitch`, `roll`, `wheelSlip`, `ffb`, `oversteerPct` and `understeerPct` at `0`, `gVert` at `1`, `kerb`, `abs` and `tc` false), so motion rigs and bass shakers come to rest, while every other field (gear, fuel, lap, lap times, position, temperatures and so on) keeps its last value for dashboards.
+
 > **Why port `20790` instead of `20777`?** Port `20777` is used by the commercial F1 games' binary UDP protocol, and sending JSON there confuses SimHub and dashboards expecting binary F1 structs. LibreCorsa defaults to `20790` and warns in Settings if you enter `20777`.
 
 ## CLI flags and environment variables
@@ -80,7 +82,13 @@ Once you go on track, the bridge logs `Telemetry → udp://127.0.0.1:20790` and 
 - **Busy wheel:** If DirectInput reports `0x800700AA` (`ERROR_BUSY`), another program holds the wheel's force feedback: another sim, the wheel's vendor software, or a browser tab using **Force feedback > Connection > Browser connection**. Close that program; the bridge retries automatically after 10 seconds, or immediately if you click **Test direction**. Some drivers return the same code when refusing optional properties (centring spring or device gain) while still accepting force commands; the bridge logs a note and continues.
 - **Single active tab:** Only one browser tab controls the bridge at a time. Opening a second tab takes over and sends `replaced` to the first so it stops reconnecting.
 - **Rate and size caps:** The bridge accepts UDP ports `1024`–`65535`, drops packets over `8 KB`, and caps outgoing datagrams at `120` per second via a token bucket.
-- **Status endpoint:** An HTTP `GET` to `http://127.0.0.1:18500/` returns current bridge status as JSON.
+- **Status endpoint:** An HTTP `GET` to `http://127.0.0.1:18500/` (or the `FFB_PORT` you set) returns the bridge's current status as one flat JSON object, the same shape from the Node bridge and the desktop app:
+
+  ```json
+  { "bridge": "librecorsa-ffb", "host": "launcher", "port": 18500, "ok": false, "device": null, "axes": 0, "error": null, "code": "waiting" }
+  ```
+
+  `host` is `"node"` for `npm run ffb` and `"launcher"` for the desktop app; `port` is the port the bridge listens on; `ok`, `device` (wheel name or `null`) and `axes` describe the force-feedback wheel; `error` is an English message or `null`; `code` is one of `driving`, `waiting`, `opening`, `telemetryOnly`, `busy`, `noWheel`, `refused`, `lost` or `stopped`. Older desktop app versions nested the wheel fields under a `status` key (`{ "bridge": …, "host": "launcher", "status": { "ok": …, "code": … } }`) and sent no `port`, and older Node bridges sent no `host`: read the fields from the top level.
 
 ## Packet format (`TelemetryOutPacket`, `v: 1`)
 

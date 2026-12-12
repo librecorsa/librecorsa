@@ -274,7 +274,11 @@ def model_sources(cfg, path):
 def load_settings(tid, path):
     cfg = dict(DEFAULTS)
     if path and os.path.exists(path):
-        cfg.update(json.load(open(path, encoding='utf-8')))
+        with open(path, encoding='utf-8') as f:
+            raw = json.load(f)
+        if not isinstance(raw, dict):
+            raise SystemExit(f'{path}: settings file must contain a JSON object')
+        cfg.update(raw)
     else:
         log(f'  no settings file at {path}: using defaults')
     cfg.setdefault('name', tid.replace('_', ' ').title())
