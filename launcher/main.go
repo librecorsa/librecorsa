@@ -223,7 +223,7 @@ func run() int {
 		return failStart(asApp, fmt.Sprintf("Can't create the mods folder %s: %v", modsDir, err))
 	}
 
-	s, err := newServer(gameDir, modsDir, *port)
+	s, err := newServer(gameDir, modsDir, modHashesCachePath(cfg), *port)
 	if err != nil {
 		ln.Close()
 		return failStart(asApp, err.Error())
