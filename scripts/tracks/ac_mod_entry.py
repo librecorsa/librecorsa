@@ -1092,6 +1092,11 @@ def auto_entry(tid, src, layout=None, settings=None, classify=lambda name: None)
         if not isinstance(overrides_json, dict):
             raise EntryError(f'{settings}: not a JSON object of settings')
         cfg = deep_merge(cfg, {k: v for k, v in overrides_json.items() if not k.startswith('_')})
+    if cfg.get('lineMarginM') is not None:
+        lm = cfg['lineMarginM']
+        if isinstance(lm, bool) or not isinstance(lm, (int, float)) or not math.isfinite(lm) or lm < 0:
+            prefix = f'{settings}: ' if settings else ''
+            raise EntryError(f'{prefix}lineMarginM must be a finite non-negative number, got {lm!r}')
     validate_settings_paths(src, cfg)
     own_credit = overrides_json.get('credit') if isinstance(overrides_json.get('credit'), dict) else {}
 

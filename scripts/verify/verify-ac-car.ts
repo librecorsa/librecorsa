@@ -335,6 +335,12 @@ print(json.dumps(out))
       JSON.stringify(got?.drivers) === '["rl_driver_1985","driver_no_HANS","driver",null]',
       JSON.stringify(got?.drivers),
     );
+    const driverTests = spawnSync('uv', ['run', '--python', '3.14', '--no-project', '--with', 'numpy', '--with', 'pillow', 'python', '-P', 'scripts/cars/test_ac_driver.py'], { encoding: 'utf8' });
+    check(
+      'driver3d.ini path confinement: model, LOD, base pose, and animations stay inside content/driver and the car folder',
+      driverTests.status === 0,
+      driverTests.status === 0 ? '' : (driverTests.stderr || driverTests.stdout).slice(-400),
+    );
     const want = '[[255,128,0,255],[255,0,0,64]]';
     check(
       'DDS of 32- and 16-bit floats (D3D 116, DXGI 10, R16F as grey): clamped to 8 bits, none drawn flat grey',
