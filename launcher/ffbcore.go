@@ -229,6 +229,8 @@ func helperLineOf(msg any) (string, bool) {
 			return "T -1", true
 		}
 		return "T 1", true
+	case "z":
+		return "Z", true
 	}
 	return "", false
 }
