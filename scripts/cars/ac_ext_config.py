@@ -727,11 +727,11 @@ def _parse_mixin_call(val: str) -> tuple[str, dict[str, str]]:
 _DRIVE_PREFIX_RE = re.compile(r'^[A-Za-z]:')
 
 
-def _clean_rel_parts(rel_path: str) -> list[str] | None:
-    """Validate a relative path string and return normalized path parts, or None if unsafe.
+def _split_rel_parts(rel_path: str) -> list[str] | None:
+    """Split a relative path string into its parts (``..`` steps kept), or None if it can't be a relative path.
 
-    Rejects empty paths, null bytes, leading slashes/backslashes (including UNC paths),
-    Windows drive prefixes (e.g. ``C:``), and any ``..`` traversal segment.
+    Rejects empty paths, null bytes, leading slashes/backslashes (including UNC paths) and Windows drive prefixes
+    (e.g. ``C:``). ``..`` is not rejected here: where it leads is checked on the resolved path (`resolve_contained_file`).
     """
     if not rel_path or not isinstance(rel_path, str):
         return None
@@ -742,12 +742,20 @@ def _clean_rel_parts(rel_path: str) -> list[str] | None:
         return None
     norm = raw.replace('\\', '/')
     parts = norm.split('/')
-    if not parts or parts[0] == '' or _DRIVE_PREFIX_RE.match(parts[0]) or '..' in parts:
+    if not parts or parts[0] == '' or _DRIVE_PREFIX_RE.match(parts[0]):
         return None
     cleaned = [p for p in parts if p not in ('', '.')]
     if not cleaned:
         return None
     return cleaned
+
+
+def _clean_rel_parts(rel_path: str) -> list[str] | None:
+    """`_split_rel_parts`, also rejecting any ``..`` step: for names that are never resolved on disk (zip members)."""
+    parts = _split_rel_parts(rel_path)
+    if not parts or '..' in parts:
+        return None
+    return parts
 
 
 def _is_within_root(real_root: str, real_path: str, *, allow_equal: bool = False) -> bool:
@@ -761,57 +769,79 @@ def _is_within_root(real_root: str, real_path: str, *, allow_equal: bool = False
     return True if allow_equal else (real_path != real_root)
 
 
-def resolve_contained_file(root_dir: str | None, rel_path: str, base_dir: str | None = None) -> str | None:
-    """Resolve ``rel_path`` relative to ``base_dir`` (default ``root_dir``) and verify it is a
-    regular file whose canonical path stays strictly within ``root_dir``.
+# The folders of the `extension/` at the top of a mod archive (or of the game folder, for a car in content/cars) that
+# CSP configs include from and tyre textures (`cars\pack.zip::tread.dds`) are read from, in lookup order
+ARCHIVE_EXTENSION_SUBDIRS: tuple[tuple[str, ...], ...] = (('config', 'cars'), ('config',), ('textures',))
 
-    Returns the canonical file path, or ``None`` if invalid, missing, or outside ``root_dir``.
+
+def archive_extension_roots(car_dir: str | None) -> dict[str, str]:
+    """``{'config/cars': …, 'config': …, 'textures': …}``: the `extension/` folders of the archive (or game folder) the car
+    sits in, ``car_dir/../../../extension/…``, each a containment root of its own. One that is missing, or whose real
+    path leads out of that archive folder (a link), is left out."""
+    if not car_dir:
+        return {}
+    top = os.path.normpath(os.path.join(car_dir, '..', '..', '..'))
+    real_top = os.path.realpath(top)
+    roots: dict[str, str] = {}
+    for sub in ARCHIVE_EXTENSION_SUBDIRS:
+        root = os.path.join(top, 'extension', *sub)
+        real = os.path.realpath(root)
+        if os.path.isdir(real) and _is_within_root(real_top, real):
+            roots['/'.join(sub)] = root
+    return roots
+
+
+def allowed_roots(car_dir: str | None) -> list[str]:
+    """Every folder a file named by the car's configs may be read from: the car folder and its archive's `extension/`
+    folders (`archive_extension_roots`)."""
+    if not car_dir:
+        return []
+    return [car_dir, *archive_extension_roots(car_dir).values()]
+
+
+def resolve_contained_file(roots: str | list[str] | tuple[str, ...] | None, rel_path: str,
+                           base_dir: str | None = None) -> str | None:
+    """Resolve ``rel_path`` relative to ``base_dir`` (default: the first root), then accept it only if it is a regular
+    file whose canonical path lies strictly within one of ``roots`` (a folder or a list of them).
+
+    ``..`` steps are fine as long as the resolved file stays inside one of the roots; absolute paths, drives, UNC paths
+    and null bytes are refused. Returns the canonical file path, or ``None`` if invalid, missing, or outside every root.
     """
-    if not root_dir:
+    root_list = [roots] if isinstance(roots, str) else [r for r in (roots or ()) if r]
+    if not root_list:
         return None
-    parts = _clean_rel_parts(rel_path)
+    parts = _split_rel_parts(rel_path)
     if not parts:
         return None
-    real_root = os.path.realpath(root_dir)
-    if not os.path.isdir(real_root):
+    real_roots = [r for r in (os.path.realpath(d) for d in root_list) if os.path.isdir(r)]
+    if not real_roots:
         return None
-    target_base = base_dir if base_dir is not None else root_dir
-    real_base = os.path.realpath(target_base)
-    if not _is_within_root(real_root, real_base, allow_equal=True):
+    real_base = os.path.realpath(base_dir if base_dir is not None else root_list[0])
+    if not any(_is_within_root(r, real_base, allow_equal=True) for r in real_roots):
         return None
-    candidate = os.path.join(real_base, *parts)
-    real_candidate = os.path.realpath(candidate)
-    if not _is_within_root(real_root, real_candidate, allow_equal=False):
+    real_candidate = os.path.realpath(os.path.join(real_base, *parts))
+    if not any(_is_within_root(r, real_candidate) for r in real_roots):
         return None
     if not os.path.isfile(real_candidate):
         return None
     return real_candidate
 
 
-def _resolve_include_path(inc: str, cur_dir: str, car_dir: str, ac_root: str | None = None) -> str | None:
-    if not _clean_rel_parts(inc):
+def _resolve_include_path(inc: str, cur_dir: str, car_dir: str) -> str | None:
+    if not _split_rel_parts(inc):
         return None
-    for base in (
+    ext_roots = archive_extension_roots(car_dir)
+    roots = [car_dir, *ext_roots.values()]
+    bases = [
         cur_dir,
         os.path.join(car_dir, 'extension'),
         os.path.join(car_dir, 'extension', 'config'),
-    ):
-        found = resolve_contained_file(car_dir, inc, base_dir=base)
+        *(ext_roots[k] for k in ('config/cars', 'config') if k in ext_roots),
+    ]
+    for base in bases:
+        found = resolve_contained_file(roots, inc, base_dir=base)
         if found:
             return found
-    if ac_root:
-        real_ac = os.path.realpath(ac_root)
-        ac_cfg_root = os.path.join(ac_root, 'extension', 'config')
-        real_ac_cfg = os.path.realpath(ac_cfg_root)
-        if os.path.isdir(real_ac_cfg) and _is_within_root(real_ac, real_ac_cfg, allow_equal=False):
-            for base in (
-                cur_dir,
-                os.path.join(real_ac_cfg, 'cars'),
-                real_ac_cfg,
-            ):
-                found = resolve_contained_file(real_ac_cfg, inc, base_dir=base)
-                if found:
-                    return found
     return None
 
 
@@ -851,7 +881,7 @@ def _resolve_template_props(tname: str, templates: dict[str, dict[str, Any]],
     return base
 
 
-def load_ext_config_files(paths: list[tuple[str, bool]], car_dir: str, ac_root: str | None = None) -> ExtConfig:
+def load_ext_config_files(paths: list[tuple[str, bool]], car_dir: str) -> ExtConfig:
     """Load and preprocess one or more `ext_config.ini` files (`[(path, is_skin), ...]`)."""
     cfg = ExtConfig(defaults=dict(BUILTIN_DEFAULTS))
     templates: dict[str, dict[str, Any]] = {k: dict(v) for k, v in BUILTIN_TEMPLATES.items()}
@@ -879,7 +909,7 @@ def load_ext_config_files(paths: list[tuple[str, bool]], car_dir: str, ac_root: 
                     cfg.defaults[k] = _subst_vars(v, cfg.defaults)
                 for inc in inc_list:
                     cfg.includes.append(inc)
-                    resolved = _resolve_include_path(inc, cur_dir, car_dir, ac_root=ac_root)
+                    resolved = _resolve_include_path(inc, cur_dir, car_dir)
                     if resolved:
                         process_file(resolved, is_skin, visited)
                 continue
@@ -996,7 +1026,7 @@ def load_ext_config_files(paths: list[tuple[str, bool]], car_dir: str, ac_root: 
     return cfg
 
 
-def load_car_ext_config(car_dir: str | None, skin: str | None = None, ac_root: str | None = None) -> ExtConfig:
+def load_car_ext_config(car_dir: str | None, skin: str | None = None) -> ExtConfig:
     """Load both `extension/ext_config.ini` and `skins/<skin>/ext_config.ini` if present."""
     if not car_dir:
         return ExtConfig(defaults=dict(BUILTIN_DEFAULTS))
@@ -1008,7 +1038,7 @@ def load_car_ext_config(car_dir: str | None, skin: str | None = None, ac_root: s
         sp = resolve_contained_file(car_dir, f'skins/{skin}/ext_config.ini')
         if sp:
             paths.append((sp, True))
-    return load_ext_config_files(paths, car_dir, ac_root=ac_root)
+    return load_ext_config_files(paths, car_dir)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1068,8 +1098,9 @@ def _parse_model_replacement_section(sec: ExtSection, car_dir: str, kn5_name: st
             bases.append(sec.source_dir)
         bases.append(os.path.join(car_dir, 'extension'))
         bases.append(car_dir)
+        roots = allowed_roots(car_dir)
         insert_path = next(
-            (p for b in bases if (p := resolve_contained_file(car_dir, ins_name, base_dir=b)) is not None),
+            (p for b in bases if (p := resolve_contained_file(roots, ins_name, base_dir=b)) is not None),
             None,
         )
         # Never hide original meshes when the replacement KN5 they depend on is missing
@@ -1311,8 +1342,8 @@ def _load_ext_texture(car_dir: str | None, source_dir: str, ref: str,
                       ext_tex_fn: Callable[[str, str], bytes | None] | None = None) -> bytes | None:
     if not ref:
         return None
-    allowed_root = car_dir or source_dir
-    if allowed_root:
+    roots = allowed_roots(car_dir) if car_dir else [source_dir] if source_dir else []
+    if roots:
         bases: list[str] = []
         if source_dir:
             bases.append(source_dir)
@@ -1320,7 +1351,7 @@ def _load_ext_texture(car_dir: str | None, source_dir: str, ref: str,
             bases.append(os.path.join(car_dir, 'extension'))
             bases.append(car_dir)
         for base in bases:
-            p = resolve_contained_file(allowed_root, ref, base_dir=base)
+            p = resolve_contained_file(roots, ref, base_dir=base)
             if p:
                 try:
                     with open(p, 'rb') as f:
@@ -2096,15 +2127,16 @@ def _parse_stock_wing_animations(data_lower: dict[str, str], car_dir: str | None
 
 
 def _find_ksanim(car_dir: str | None, fname: str) -> str | None:
-    parts = _clean_rel_parts(fname)
+    parts = _split_rel_parts(fname)
     if not car_dir or not parts:
         return None
+    roots = allowed_roots(car_dir)
     for base in (
         os.path.join(car_dir, 'animations'),
         os.path.join(car_dir, 'extension'),
         car_dir,
     ):
-        found = resolve_contained_file(car_dir, fname, base_dir=base)
+        found = resolve_contained_file(roots, fname, base_dir=base)
         if found:
             return found
     # Case-insensitive search in animations/

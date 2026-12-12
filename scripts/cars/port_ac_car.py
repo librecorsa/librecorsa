@@ -2300,9 +2300,11 @@ def default_compound(data):
     return cp[sec].get('SHORT_NAME', '').strip() or None
 
 
-def extension_texture(car_dir, ref, ac_root=None):
-    """The bytes of an extension texture reference (`cars\\pack.zip::file.dds` under `car_dir/extension/textures` or an
-    explicitly supplied `ac_root/extension/textures`, or a loose file there), or None"""
+def extension_texture(car_dir, ref):
+    """The bytes of an extension texture reference (`cars\\pack.zip::file.dds`, or a loose file) under the game's (or the
+    mod archive's) extension/textures, `car_dir/../../../extension/textures`, else under `car_dir/extension/textures` or
+    `car_dir/extension`, or None. The file must resolve inside the car folder or one of the archive's extension folders
+    (`ac_ext_config.allowed_roots`)"""
     import zipfile
     if not ref or not isinstance(ref, str) or '\x00' in ref:
         return None
@@ -2318,20 +2320,19 @@ def extension_texture(car_dir, ref, ac_root=None):
     else:
         member_norm = None
 
-    search_roots = []
-    if car_dir:
-        search_roots.append((car_dir, os.path.join(car_dir, 'extension', 'textures')))
-        search_roots.append((car_dir, os.path.join(car_dir, 'extension')))
-    if ac_root:
-        real_ac = os.path.realpath(ac_root)
-        ac_tex_root = os.path.join(ac_root, 'extension', 'textures')
-        real_ac_tex = os.path.realpath(ac_tex_root)
-        if os.path.isdir(real_ac_tex) and ac_ext_config._is_within_root(real_ac, real_ac_tex, allow_equal=False):
-            search_roots.append((real_ac_tex, real_ac_tex))
-
+    if not car_dir:
+        return None
+    ext_roots = ac_ext_config.archive_extension_roots(car_dir)
+    roots = [car_dir, *ext_roots.values()]
+    archive_tex = ext_roots.get('textures')
+    bases = [
+        *([archive_tex] if archive_tex else []),
+        os.path.join(car_dir, 'extension', 'textures'),
+        os.path.join(car_dir, 'extension'),
+    ]
     full = None
-    for allowed_root, base_dir in search_roots:
-        full = ac_ext_config.resolve_contained_file(allowed_root, path_part, base_dir=base_dir)
+    for base_dir in bases:
+        full = ac_ext_config.resolve_contained_file(roots, path_part, base_dir=base_dir)
         if full:
             break
     if not full:

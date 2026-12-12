@@ -94,14 +94,36 @@ class TestAcExtConfigPathContainment(unittest.TestCase):
             z.writestr('../escape.dds', b'ESCAPE_MEMBER_BYTES')
             z.writestr('/abs.dds', b'ABS_MEMBER_BYTES')
 
-        # Files in ac_root (3 levels above car_dir)
+        # Files in ac_root (3 levels above car_dir: the game folder, or the top of a mod archive)
         self.ac_shared_ini = os.path.join(self.ac_root, 'extension', 'config', 'cars', 'shared.ini')
         with open(self.ac_shared_ini, 'w', encoding='utf-8') as f:
             f.write('[DEFAULTS]\nAC_SHARED_KEY = AC_SHARED_OK\n')
 
+        self.ac_common_ini = os.path.join(self.ac_root, 'extension', 'config', 'common.ini')
+        with open(self.ac_common_ini, 'w', encoding='utf-8') as f:
+            f.write('[DEFAULTS]\nAC_COMMON_KEY = AC_COMMON_OK\n')
+
+        self.ac_cfg_tex = os.path.join(self.ac_root, 'extension', 'config', 'cars', 'cfg_tex.dds')
+        with open(self.ac_cfg_tex, 'wb') as f:
+            f.write(b'AC_CFG_TEX_BYTES')
+
         self.ac_shared_zip = os.path.join(self.ac_root, 'extension', 'textures', 'cars', 'shared.zip')
         with zipfile.ZipFile(self.ac_shared_zip, 'w') as z:
             z.writestr('tread.dds', b'AC_SHARED_ZIP_TEX')
+
+        self.ac_loose_tex = os.path.join(self.ac_root, 'extension', 'textures', 'cars', 'loose.dds')
+        with open(self.ac_loose_tex, 'wb') as f:
+            f.write(b'AC_LOOSE_TEX_BYTES')
+
+        # In the archive/game folder but in none of the allowed roots: its top level, and an extension/ folder other
+        # than config/ and textures/
+        self.ac_top_secret = os.path.join(self.ac_root, 'top_secret.dds')
+        with open(self.ac_top_secret, 'wb') as f:
+            f.write(b'AC_TOP_SECRET_BYTES')
+        os.makedirs(os.path.join(self.ac_root, 'extension', 'other'), exist_ok=True)
+        self.ac_other = os.path.join(self.ac_root, 'extension', 'other', 'other.ini')
+        with open(self.ac_other, 'w', encoding='utf-8') as f:
+            f.write('[DEFAULTS]\nAC_OTHER_KEY = AC_OTHER_LEAK\n')
 
         # Symlinks inside car_dir pointing outside / to sibling prefix dir
         self.sym_ini = os.path.join(self.car_dir, 'extension', 'sym_outside.ini')
@@ -162,6 +184,19 @@ class TestAcExtConfigPathContainment(unittest.TestCase):
             ac_ext_config.resolve_contained_file(self.car_dir, 'extension\\local_inc.ini'),
             os.path.realpath(self.local_inc),
         )
+        # A '..' that stays inside the root is resolved, not refused
+        for ok in ('skins/../extension/local_inc.ini', 'extension\\config\\..\\local_inc.ini',
+                   '../my_car/extension/local_inc.ini'):
+            with self.subTest(ok=ok):
+                self.assertEqual(ac_ext_config.resolve_contained_file(self.car_dir, ok), os.path.realpath(self.local_inc))
+        # With several roots, a file inside any of them is accepted, and one outside all of them is not
+        roots = [self.car_dir, os.path.join(self.ac_root, 'extension', 'config')]
+        self.assertEqual(
+            ac_ext_config.resolve_contained_file(roots, '../../../extension/config/cars/shared.ini'),
+            os.path.realpath(self.ac_shared_ini),
+        )
+        self.assertIsNone(ac_ext_config.resolve_contained_file(roots, '../../../extension/other/other.ini'))
+        self.assertIsNone(ac_ext_config.resolve_contained_file(roots, '../../../../outside/canary.ini'))
 
     def test_resolve_include_path(self) -> None:
         ext_dir = os.path.join(self.car_dir, 'extension')
@@ -192,17 +227,44 @@ class TestAcExtConfigPathContainment(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertIsNone(ac_ext_config._resolve_include_path(bad, ext_dir, self.car_dir))
 
-        # Implicit ../../.. AC root lookup is blocked unless ac_root is explicitly supplied
-        self.assertIsNone(ac_ext_config._resolve_include_path('shared.ini', ext_dir, self.car_dir))
+        # The archive-root extension/config/cars and extension/config folders (car_dir/../../../extension/...) are
+        # searched by default, as before
         self.assertEqual(
-            ac_ext_config._resolve_include_path('shared.ini', ext_dir, self.car_dir, ac_root=self.ac_root),
+            ac_ext_config._resolve_include_path('shared.ini', ext_dir, self.car_dir),
             os.path.realpath(self.ac_shared_ini),
         )
-        # Even with explicit ac_root, traversal out of ac_root/extension/config is blocked
-        self.assertIsNone(
-            ac_ext_config._resolve_include_path('../../content/cars/my_car/extension/local_inc.ini',
-                                                ext_dir, self.car_dir, ac_root=self.ac_root)
+        self.assertEqual(
+            ac_ext_config._resolve_include_path('common.ini', ext_dir, self.car_dir),
+            os.path.realpath(self.ac_common_ini),
         )
+        # '..' that lands inside the car folder or one of the archive's extension folders is accepted
+        for ok, want in (
+            ('config/../local_inc.ini', self.local_inc),
+            ('../extension/config/cfg_inc.ini', self.local_cfg_inc),
+            ('../../../../extension/config/cars/shared.ini', self.ac_shared_ini),
+            ('cars/../common.ini', self.ac_common_ini),
+            ('../../content/cars/my_car/extension/local_inc.ini', self.local_inc),
+        ):
+            with self.subTest(ok=ok):
+                self.assertEqual(ac_ext_config._resolve_include_path(ok, ext_dir, self.car_dir), os.path.realpath(want))
+        # An include from a file in the archive's extension/config/cars resolves against that folder too
+        ac_cars_dir = os.path.dirname(self.ac_shared_ini)
+        self.assertEqual(
+            ac_ext_config._resolve_include_path('../common.ini', ac_cars_dir, self.car_dir),
+            os.path.realpath(self.ac_common_ini),
+        )
+        # '..' that leads out of every allowed root is refused, from any of the bases
+        for bad in (
+            '../../../../outside/canary.ini',
+            '../../../outside/canary.ini',
+            '../other/other.ini',
+            '../../extension/other/other.ini',
+            '../../../my_car_secret/sib.ini',
+            '../../../../content/cars/my_car_secret/sib.ini',
+        ):
+            with self.subTest(bad=bad):
+                self.assertIsNone(ac_ext_config._resolve_include_path(bad, ext_dir, self.car_dir))
+                self.assertIsNone(ac_ext_config._resolve_include_path(bad, ac_cars_dir, self.car_dir))
 
     def test_parse_model_replacement_section(self) -> None:
         ext_dir = os.path.join(self.car_dir, 'extension')
@@ -336,12 +398,101 @@ class TestAcExtConfigPathContainment(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertIsNone(port_ac_car.extension_texture(self.car_dir, bad))
 
-        # Implicit ../../.. AC root lookup is blocked unless ac_root is explicitly supplied
-        self.assertIsNone(port_ac_car.extension_texture(self.car_dir, 'cars\\shared.zip::tread.dds'))
+        # The archive-root extension/textures (car_dir/../../../extension/textures) is searched by default, as before
+        self.assertEqual(port_ac_car.extension_texture(self.car_dir, 'cars\\shared.zip::tread.dds'), b'AC_SHARED_ZIP_TEX')
+
+    def test_archive_root_extension_textures(self) -> None:
+        """Tyre textures that mods ship in an extension/ folder at the archive root keep importing, with no extra
+        argument: in-root '..' is accepted, and a reference escaping every allowed root is refused."""
+        ext_dir = os.path.join(self.car_dir, 'extension')
+
+        # Found by the production lookups: directly, and through _load_ext_texture's extension texture fallback
+        self.assertEqual(port_ac_car.extension_texture(self.car_dir, 'cars\\shared.zip::tread.dds'), b'AC_SHARED_ZIP_TEX')
+        self.assertEqual(port_ac_car.extension_texture(self.car_dir, 'cars/shared.zip::TREAD.DDS'), b'AC_SHARED_ZIP_TEX')
+        self.assertEqual(port_ac_car.extension_texture(self.car_dir, 'cars\\loose.dds'), b'AC_LOOSE_TEX_BYTES')
         self.assertEqual(
-            port_ac_car.extension_texture(self.car_dir, 'cars\\shared.zip::tread.dds', ac_root=self.ac_root),
+            ac_ext_config._load_ext_texture(self.car_dir, ext_dir, 'cars\\shared.zip::tread.dds',
+                                            port_ac_car.extension_texture),
             b'AC_SHARED_ZIP_TEX',
         )
+
+        # '..' that stays inside the archive's extension/textures (or crosses into another allowed root) is accepted
+        for ok, want in (
+            ('cars\\..\\cars\\shared.zip::tread.dds', b'AC_SHARED_ZIP_TEX'),
+            ('./cars/../cars/loose.dds', b'AC_LOOSE_TEX_BYTES'),
+            ('../config/cars/cfg_tex.dds', b'AC_CFG_TEX_BYTES'),
+            ('../../../../content/cars/my_car/extension/local_tex.dds', b'LOCAL_TEX_BYTES'),
+        ):
+            with self.subTest(ok=ok):
+                self.assertEqual(port_ac_car.extension_texture(self.car_dir, ok), want)
+
+        # '..' that leads out of every allowed root is refused
+        for bad in (
+            '..\\..\\..\\outside\\canary.zip::secret.dds',
+            '../../../outside/canary.dds',
+            '../../top_secret.dds',
+            '../other/other.ini',
+            '../../../../content/cars/my_car_secret/sib.ini',
+            'cars/../../../../outside/canary.dds',
+        ):
+            with self.subTest(bad=bad):
+                self.assertIsNone(port_ac_car.extension_texture(self.car_dir, bad))
+                self.assertIsNone(
+                    ac_ext_config._load_ext_texture(self.car_dir, ext_dir, bad, port_ac_car.extension_texture)
+                )
+
+    def test_archive_root_extension_link_out_is_not_a_root(self) -> None:
+        """An archive whose extension/config or extension/textures is a link out of the archive gets no such root."""
+        evil_root = os.path.join(self.tmp_root, 'evil_archive')
+        evil_car = os.path.join(evil_root, 'content', 'cars', 'evil_car')
+        os.makedirs(os.path.join(evil_car, 'extension'))
+        os.makedirs(os.path.join(evil_root, 'extension'))
+        try:
+            os.symlink(self.outside_dir, os.path.join(evil_root, 'extension', 'config'), target_is_directory=True)
+            os.symlink(self.outside_dir, os.path.join(evil_root, 'extension', 'textures'), target_is_directory=True)
+        except (OSError, NotImplementedError) as e:
+            self.skipTest(f'symlinks unavailable here: {e}')
+
+        self.assertEqual(ac_ext_config.archive_extension_roots(evil_car), {})
+        self.assertEqual(ac_ext_config.allowed_roots(evil_car), [evil_car])
+        self.assertIsNone(port_ac_car.extension_texture(evil_car, 'canary.dds'))
+        self.assertIsNone(port_ac_car.extension_texture(evil_car, 'canary.zip::secret.dds'))
+        self.assertIsNone(
+            ac_ext_config._resolve_include_path('canary.ini', os.path.join(evil_car, 'extension'), evil_car)
+        )
+        # The same layout with real folders is searched
+        self.assertEqual(
+            set(ac_ext_config.archive_extension_roots(self.car_dir)),
+            {'config/cars', 'config', 'textures'},
+        )
+
+    def test_archive_root_configs_load_by_default(self) -> None:
+        """End to end, with no extra argument: a car's ext_config includes a CSP config from the archive's
+        extension/config/cars, which includes its neighbour through '..'; its textures resolve next to it and in the
+        archive's extension/textures; nothing outside the allowed roots is read."""
+        with open(os.path.join(self.ac_root, 'extension', 'config', 'cars', 'archive_inc.ini'), 'w', encoding='utf-8') as f:
+            f.write(
+                '[INCLUDE: ../common.ini, ../../../../outside/canary.ini, ../../other/other.ini]\n'
+                '[SHADER_REPLACEMENT_1]\n'
+                'MATERIALS = MAT_TYRE\n'
+                'RESOURCE_0 = txDiffuse, cars\\shared.zip::tread.dds\n'
+                'RESOURCE_1 = txNormal, cfg_tex.dds\n'
+                'RESOURCE_2 = txDetail, ../../../../outside/canary.dds\n'
+            )
+        with open(os.path.join(self.car_dir, 'extension', 'ext_config.ini'), 'w', encoding='utf-8') as f:
+            f.write('[INCLUDE: archive_inc.ini]\n')
+
+        cfg = ac_ext_config.load_car_ext_config(self.car_dir)
+        self.assertEqual(cfg.defaults.get('AC_COMMON_KEY'), 'AC_COMMON_OK')
+        self.assertNotIn('CANARY_KEY', cfg.defaults)
+        self.assertNotIn('AC_OTHER_KEY', cfg.defaults)
+
+        textures: dict[str, bytes] = {}
+        materials = [{'name': 'MAT_TYRE', 'shader': 'ksPerPixel', 'maps': {}, 'props': {}}]
+        ac_ext_config.apply_shader_replacements(cfg, self.car_dir, textures, materials, [], port_ac_car.extension_texture)
+        self.assertIn(b'AC_SHARED_ZIP_TEX', textures.values())
+        self.assertIn(b'AC_CFG_TEX_BYTES', textures.values())
+        self.assertNotIn(b'INERT_CANARY_TEXTURE_BYTES_12345', textures.values())
 
     def test_end_to_end_canary_proof(self) -> None:
         """Matches the acceptance-criteria proof check against outside canary files."""
