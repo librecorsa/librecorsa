@@ -303,7 +303,7 @@ import {
   resolveActiveClutchBinding,
   type KeyAction,
 } from "@/lib/input/bindings";
-import { carWheelLockDeg, connectedPads, DeviceInputReader, findPad } from "@/lib/input/device-input";
+import { areBoundWheelDevicesPresent, carWheelLockDeg, connectedPads, DeviceInputReader } from "@/lib/input/device-input";
 import { createSessionKeyDownHandler } from "@/lib/input/session-keydown";
 import { MenuIdleWatch } from "@/lib/input/menu-idle";
 import {
@@ -7437,11 +7437,7 @@ export class DriveSession {
       if (device.wheelLost) wheelLostPending = true;
       else if (wheelLostPending) {
         const w = settingsNow.wheel;
-        const missing =
-          w.steer !== null &&
-          (!findPad(pads, w.steer.padId) ||
-            (w.throttle !== null && !findPad(pads, w.throttle.padId)) ||
-            (w.brake !== null && !findPad(pads, w.brake.padId)));
+        const missing = w.steer !== null && !areBoundWheelDevicesPresent(pads, w);
         if (!missing || settingsNow.device !== "wheel") wheelLostPending = false;
       }
       if (wheelLostPending && !inMenu) {
