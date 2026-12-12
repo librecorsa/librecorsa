@@ -53,8 +53,6 @@ static class FfbHelper
     const double ABS_HZ = 16, ABS_AMPLITUDE = 0.4;
     /** Direction test: a held pull each way (s, s between, fraction of --max) */
     const double TEST_PULL_S = 1.0, TEST_GAP_S = 0.3, TEST_LEVEL = 0.25;
-    /** Persistent device loss past this long (ms) exits non-zero so the relay respawns and re-enumerates */
-    const int LOST_EXIT_MS = 2000;
 
     // ---- DirectInput
     const int DIRECTINPUT_VERSION = 0x0800;
@@ -526,9 +524,7 @@ static class FfbHelper
             ForceShaper shaper = new ForceShaper(rateHz, max);
             int lastMagnitude = 0;
             bool lost = false;
-            long lostSinceMs = 0;
             long retryAtMs = 0;
-            int lostHr = 0;
             int exitCode = 0;
             IntPtr devLoop = dev, effectLoop = effect;
             RunLoop(rateHz, delegate(double tSec)
@@ -553,10 +549,9 @@ static class FfbHelper
                     }
                     if (hr < 0)
                     {
-                        lostHr = hr;
-                        if (IsUnpluggedHr(hr) || nowMs - lostSinceMs >= LOST_EXIT_MS)
+                        if (IsUnpluggedHr(hr))
                         {
-                            Status(false, pick.Name, ffAxes.Count, string.Format("Lost the wheel (unplugged, or another program took its force feedback; 0x{0:X8})", lostHr));
+                            Status(false, pick.Name, ffAxes.Count, string.Format("Lost the wheel (unplugged, or another program took its force feedback; 0x{0:X8})", hr));
                             exitCode = 1;
                             quit = true;
                         }
@@ -577,9 +572,7 @@ static class FfbHelper
                         return;
                     }
                     lost = true;
-                    lostHr = pollHr;
-                    lostSinceMs = Clock.ElapsedMilliseconds;
-                    retryAtMs = lostSinceMs + 250;
+                    retryAtMs = Clock.ElapsedMilliseconds + 250;
                     Status(false, pick.Name, ffAxes.Count, string.Format("Lost the wheel (unplugged, or another program took its force feedback; 0x{0:X8}); retrying", pollHr));
                     return;
                 }
@@ -598,9 +591,7 @@ static class FfbHelper
                         return;
                     }
                     lost = true;
-                    lostHr = setHr;
-                    lostSinceMs = Clock.ElapsedMilliseconds;
-                    retryAtMs = lostSinceMs + 250;
+                    retryAtMs = Clock.ElapsedMilliseconds + 250;
                     Status(false, pick.Name, ffAxes.Count, string.Format("Lost the wheel (unplugged, or another program took its force feedback; 0x{0:X8}); retrying", setHr));
                     return;
                 }

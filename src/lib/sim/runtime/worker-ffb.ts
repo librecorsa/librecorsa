@@ -20,6 +20,7 @@ import {
   type FfbShapeSettings,
   KERB_BUZZ_HZ,
   ZERO_CUTOFF_PACKET,
+  ZERO_FORCE_PACKET,
 } from "@/lib/input/ffb-shaper";
 import { WebHidFfb, type FfbDeps, type HidApiLike, type HidDeviceLike } from "@/lib/input/webhid-ffb";
 import { revRangeFor } from "../rev-range";
@@ -158,8 +159,8 @@ export class WorkerFfb {
   private stopped = false;
   private readonly shaper = new FfbShaper();
   private shaping = false;
-  /** Whether the worker has emitted bridge force packets since its last zero cutoff */
-  private bridgeActive = false;
+  /** Whether the worker has emitted active driving bridge force packets since its last zero cutoff */
+  private bridgeDriving = false;
   private meter: WorkerFfbMeter | null = null;
 
   private socket: FfbSocketLike | null = null;
@@ -256,7 +257,8 @@ export class WorkerFfb {
             this.hidStopPlayer();
             this.stopHidOnce();
           } else {
-            this.cutoffBridgeOnce(true);
+            this.bridgeDriving = false;
+            this.output(ZERO_CUTOFF_PACKET);
           }
         }
         this.drive = command.drive;
@@ -279,7 +281,8 @@ export class WorkerFfb {
         this.cancelHidTest();
         this.hidStopPlayer();
         this.stopHidOnce();
-        if (this.drive && !this.hidActive) this.cutoffBridgeOnce(true);
+        this.bridgeDriving = false;
+        if (this.drive && !this.hidActive) this.output(ZERO_CUTOFF_PACKET);
         return;
       case "emergencyStop":
         this.stopped = true;
@@ -288,7 +291,8 @@ export class WorkerFfb {
         this.hidStopPlayer();
         this.hidStopped = true;
         this.hidDriver?.emergencyStop();
-        if (this.drive && !this.hidActive) this.cutoffBridgeOnce(true);
+        this.bridgeDriving = false;
+        if (this.drive && !this.hidActive) this.output(ZERO_CUTOFF_PACKET);
         return;
       case "connect":
         this.connect(command.on);
@@ -325,7 +329,11 @@ export class WorkerFfb {
           this.stopHidOnce();
         }
       } else {
-        this.cutoffBridgeOnce();
+        if (this.bridgeDriving) {
+          this.bridgeDriving = false;
+          this.output(ZERO_CUTOFF_PACKET);
+        }
+        this.output(ZERO_FORCE_PACKET);
       }
       return;
     }
@@ -360,7 +368,7 @@ export class WorkerFfb {
       }
       return;
     }
-    this.bridgeActive = true;
+    this.bridgeDriving = true;
     this.output(bridgeForcePacket(out.force, out.kerb, out.abs, out.subframes));
   }
 
@@ -618,13 +626,6 @@ export class WorkerFfb {
 
   // ---- WebSocket bridge ownership ----
 
-  /** Edge-triggered zero cutoff to the bridge so inactive/unstepped frames do not stream zero force packets */
-  private cutoffBridgeOnce(force = false): void {
-    if (!force && !this.bridgeActive) return;
-    this.bridgeActive = false;
-    this.output(ZERO_CUTOFF_PACKET);
-  }
-
   /** Sends on the worker's socket while it is open, else hands the message to the page's */
   private output(msg: object): void {
     if (!this.send(msg)) this.emit({ type: "ffb", out: msg });
@@ -656,7 +657,7 @@ export class WorkerFfb {
     }
     this.opened = false;
     if (!on) {
-      this.bridgeActive = false;
+      this.bridgeDriving = false;
       this.status = OFF;
       this.emit({ type: "ffb", status: OFF, opened: false });
       return;
@@ -708,7 +709,7 @@ export class WorkerFfb {
   }
 
   dispose(): void {
-    this.bridgeActive = false;
+    this.bridgeDriving = false;
     this.hidGen++;
     this.releaseHidDriver();
     const ws = this.socket;

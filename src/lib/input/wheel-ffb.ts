@@ -235,6 +235,8 @@ export class WheelFfbClient {
   private bridgeDrives = false;
   /** Whether the page's client has streamed force packets to the bridge since its last zero cutoff */
   private bridgeActive = false;
+  /** Whether the last page-driven bridge frame was actively driving (for one-shot { t: "z" } on driving -> inactive) */
+  private bridgeDriving = false;
 
   /** The open (or opening) bridge socket; null while off, unreachable between retries, and once replaced */
   private ws: WebSocket | null = null;
@@ -415,6 +417,7 @@ export class WheelFfbClient {
     if (useHidInWorker) {
       if (this.bridgeActive) {
         this.bridgeActive = false;
+        this.bridgeDriving = false;
         this.send(ZERO_CUTOFF_PACKET);
       }
       this.hidStopPlayer();
@@ -423,6 +426,7 @@ export class WheelFfbClient {
     if (useHidOnPage) {
       if (this.bridgeActive) {
         this.bridgeActive = false;
+        this.bridgeDriving = false;
         this.send(ZERO_CUTOFF_PACKET);
       }
       if (this.hidTest) return;
@@ -430,18 +434,28 @@ export class WheelFfbClient {
       return;
     }
     this.hidStopPlayer();
-    // Forces go to the bridge only while force feedback is on and driving: the bridge opens the wheel when they arrive
-    // and lets it go once they stop, so a bridge kept for telemetry, or a wheel WebHID drives, is never held twice
+    // Forces go to the bridge only while force feedback is on: the bridge opens the wheel when they arrive and lets it
+    // go once they stop, so a bridge kept for telemetry, or a wheel WebHID drives, is never held twice
     if (workerShaped) {
       this.bridgeActive = false;
+      this.bridgeDriving = false;
       return;
     }
-    if (!wheelSettings.ffbEnabled || !driving) {
+    if (!wheelSettings.ffbEnabled) {
       if (this.bridgeActive) {
         this.bridgeActive = false;
+        this.bridgeDriving = false;
         this.send(ZERO_CUTOFF_PACKET);
       }
       return;
+    }
+    if (!driving) {
+      if (this.bridgeDriving) {
+        this.bridgeDriving = false;
+        this.send(ZERO_CUTOFF_PACKET);
+      }
+    } else {
+      this.bridgeDriving = true;
     }
     this.bridgeActive = true;
     this.send(bridgeForcePacket(force, kerb, abs, subframes));
@@ -766,6 +780,7 @@ export class WheelFfbClient {
     this.worker?.post({ type: "ffb", op: "stop" });
     if (this.bridgeDrives) {
       this.bridgeActive = false;
+      this.bridgeDriving = false;
       this.send(ZERO_CUTOFF_PACKET);
     }
   }
