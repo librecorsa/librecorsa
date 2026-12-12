@@ -5,6 +5,7 @@
  *
  * Usage: npx tsx scripts/verify/verify-step-parity-and-lod-tracki.ts
  */
+import '../lib/needs-rise';
 import { createVehicleSim } from '../../src/lib/cars/vehicle-models';
 import { createAmgGt3Sim } from '../../src/lib/sim/gt3/AmgGt3Sim';
 import { createSimHost, loopbackTransport } from '../../src/lib/sim/runtime/sim-host';
