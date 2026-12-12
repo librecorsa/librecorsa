@@ -19,7 +19,6 @@
  *   5. the package (lib/car-package.ts), with the licence texts (when shareable), the car's and its liveries'
  *      statements and a CONVERSION.md of what was mapped where and what was left out.
  */
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
@@ -470,18 +469,15 @@ ${PACKAGE_USAGE}
     let sound: { dir: string; limiterRpm: number } | { car: string } = { car: classSoundCar(classId) };
     let soundNote = "";
     const rpmScale = params.num("Sound", "rpm scale") ?? 1;
-    // The bank's Ogg loops are encoded with ffmpeg, from PATH (`ffmpeg -version` runs on every platform)
-    const ffmpeg = spawnSync("ffmpeg", ["-version"], { stdio: "ignore" }).status === 0 ? "ffmpeg" : null;
     if (!samplePath) soundNote = `the game's ${classSoundCar(classId)} (${sampleLeftOut ? `${sampleLeftOut} can't be shared` : `the engine sample ${sample} was not found`})`;
-    else if (!ffmpeg) soundNote = `the game's ${classSoundCar(classId)} (ffmpeg isn't installed, so its engine sample ${sample} couldn't be converted)`;
     else if (!(rpmScale > 0)) soundNote = `the game's ${classSoundCar(classId)} (Sound/rpm scale is ${rpmScale}, so its engine sample has no pitch)`;
     else {
       const audio = join(work, "audio");
       try {
         runPython(
           "scripts/audio/port_sd_sound.py",
-          [samplePath, audio, "--rpm-scale", String(rpmScale), "--limiter", String(Math.round(phys.car.engine.limiterRpm)), "--idle", String(Math.round(phys.car.engine.idleRpm)), "--source", `Speed Dreams: ${car} (${sample})`, "--ffmpeg", ffmpeg],
-          { requirements: null, withPackages: ["numpy==2.4.3", "scipy==1.18.1", "fsb5"] }
+          [samplePath, audio, "--rpm-scale", String(rpmScale), "--limiter", String(Math.round(phys.car.engine.limiterRpm)), "--idle", String(Math.round(phys.car.engine.idleRpm)), "--source", `Speed Dreams: ${car} (${sample})`, "--ffmpeg", "none"],
+          { requirements: null, withPackages: ["numpy==2.4.3", "scipy==1.18.1", "fsb5==1.0", "soundfile==0.14.0"] }
         );
         sound = { dir: audio, limiterRpm: phys.car.engine.limiterRpm };
         soundNote = `its own engine sample (${sample}), resampled to Speed Dreams' pitch at each rpm of the bank (rpm scale ${rpmScale}: the sample's own pitch at ${Math.round(5729.58 / rpmScale)} rpm), at Speed Dreams' loudness on and off throttle`;

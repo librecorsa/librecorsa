@@ -155,10 +155,13 @@ func (a *importsAPI) serve(s *server, w http.ResponseWriter, r *http.Request, p 
 		st, err := a.jobs.startTest(body.Package)
 		a.answerStart(w, st, err)
 	case p == toolchainPath:
-		if !readJSONBody(w, r, nil) {
+		var body struct {
+			Repair bool `json:"repair"`
+		}
+		if !readOptionalJSONBody(w, r, &body) {
 			return
 		}
-		st, err := a.jobs.startToolchain()
+		st, err := a.jobs.startToolchain(body.Repair)
 		a.answerStart(w, st, err)
 	case p == cancelPath:
 		if !readJSONBody(w, r, nil) {
@@ -237,6 +240,16 @@ func (a *importsAPI) answerStart(w http.ResponseWriter, st *jobStatus, err error
 
 // readJSONBody reads a POST's body: JSON (as a form can't send), small, into v (nil: an empty object, or nothing)
 func readJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	return decodeJSONBody(w, r, v, v == nil)
+}
+
+// readOptionalJSONBody is like readJSONBody but also accepts an empty body when v is non-nil (for endpoints whose
+// payload fields are all optional, keeping backward compatibility with older clients sending an empty body)
+func readOptionalJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	return decodeJSONBody(w, r, v, true)
+}
+
+func decodeJSONBody(w http.ResponseWriter, r *http.Request, v any, allowEmpty bool) bool {
 	if r.ContentLength != 0 || r.Header.Get("Content-Type") != "" {
 		mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || mt != "application/json" {
@@ -252,7 +265,7 @@ func readJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
 		into = &struct{}{}
 	}
 	if err := dec.Decode(into); err != nil {
-		if v == nil && errors.Is(err, io.EOF) {
+		if allowEmpty && errors.Is(err, io.EOF) {
 			return true
 		}
 		writeAPIError(w, http.StatusBadRequest, "body", "the body isn't the JSON expected")
