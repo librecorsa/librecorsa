@@ -3789,16 +3789,9 @@ export class AiOpponentField implements AiRace {
           targetLat = hl.latM;
           maxBias = Math.max(maxBias, sample.width / 2);
           biasRate = 5;
-          // Not on the clear line yet, or little room beside it: slow enough to stop short if it goes wrong.
-          // While laterally overlapping the hazard envelope, allow braking all the way to 0 m/s instead of
-          // commanding a passing floor into a stopped wreck.
-          const overlapHazard = Math.abs(me.lateralOffsetM - hs.lateralOffsetM) < hHalf + 0.5 * CAR_WID_M + 0.3;
+          // Not on the clear line yet, or little room beside it: slow enough to stop short if it goes wrong
           const offLine = Math.abs(me.lateralOffsetM - hl.latM) > 1;
-          if (overlapHazard) {
-            speedCap = Math.min(speedCap, Math.max(0, Math.sqrt(2 * 0.6 * effDecel * Math.max(0, gap - 4))));
-          } else if (offLine || hl.roomM < CAR_WID_M + 1.5) {
-            speedCap = Math.min(speedCap, Math.max(hs.vxMs + 6, Math.sqrt(2 * 0.6 * effDecel * Math.max(0, gap - 4))));
-          }
+          if (offLine || hl.roomM < CAR_WID_M + 1.5) speedCap = Math.min(speedCap, Math.max(hs.vxMs + 6, Math.sqrt(2 * 0.6 * effDecel * Math.max(0, gap - 4))));
         } else {
           speedCap = Math.min(speedCap, Math.max(0, Math.sqrt(2 * 0.6 * effDecel * Math.max(0, gap - 6))));
         }

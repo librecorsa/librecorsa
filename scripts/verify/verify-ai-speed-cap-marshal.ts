@@ -4,18 +4,15 @@
  *
  * Verifies:
  *  1. `planTraffic` overtake-abort never raises `speedCap` above earlier `followCapMs` or sandwich-yield limits.
- *  2. `planTraffic` hazard avoidance commands 0 m/s when laterally overlapping a stationary hazard at zero gap,
- *     and retains the slow passing floor (`hs.vxMs + 6`) only once laterally clear of the hazard envelope.
- *  3. `AiCarControl` closes the `rejoining` stuck dead-zone (1.5..20 m/s) so crawling cars set `needsMarshal = true`
+ *  2. `AiCarControl` closes the `rejoining` stuck dead-zone (1.5..20 m/s) so crawling cars set `needsMarshal = true`
  *     within the bounded timeout window while normal rejoins transition cleanly back to `racing`.
- *  4. `AiOpponentField.recoverStuckCars` executes the marshal teleport for a `rejoining` car when
+ *  3. `AiOpponentField.recoverStuckCars` executes the marshal teleport for a `rejoining` car when
  *     `ctl.needsMarshal && clearBehind(car)` is true.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
 import { AiCarControl } from '../../src/lib/sim/ai-car-control';
 import { AiOpponentField, aiDriversFor } from '../../src/lib/sim/ai-opponents';
-import { hazardHalfWidthM, hazardLine } from '../../src/lib/sim/ai-racecraft';
 import type { SimulatorCar } from '../../src/lib/sim/simulator-car';
 import { TrackEnvironment } from '../../src/lib/sim/track-environment';
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
@@ -219,48 +216,6 @@ if (!existsSync(trackFile)) {
       'overtake abort never raises speedCap above sandwich-yield cap',
       cap <= 20.5 && cap >= 0,
       `cap=${cap.toFixed(2)} m/s (sandwich cars at 22 m/s, ahead at 35 m/s)`
-    );
-  }
-
-  console.log('\n== planTraffic hazard avoidance speed floor');
-  {
-    // 2c. Laterally overlapping stationary hazard at zero gap -> commands 0 m/s
-    const f = makeField(2);
-    const [player, ai0, wreck] = f.cars;
-    place(player, S_BASE + 900, 50, 0);
-    wreck.retired = true;
-    place(wreck, S_BASE + 5.5, 0, 0);
-    // ai0 directly behind wreck (gap = 5.5 - CAR_LEN_M (~5.5) = 0), laterally overlapping (lat = 0)
-    place(ai0, S_BASE, 25, 0);
-
-    // Confirm hl is non-null here (road has room beside wreck, so we test the hl !== null branch)
-    const sample = track.getSampleAtDistance(S_BASE);
-    const hHalf = hazardHalfWidthM(0, 5.5, 2.0);
-    const hl = hazardLine(0, hHalf, sample.width / 2 - 0.3, 2.0, 0);
-
-    f.planTraffic(1 / 120);
-    const cap = ai0.sim.aiSpeedCapMs ?? Infinity;
-    check(
-      'laterally overlapping stationary hazard at zero gap commands 0 m/s',
-      hl !== null && cap === 0,
-      `hl=${hl ? `lat ${hl.latM.toFixed(2)}, room ${hl.roomM.toFixed(2)}` : 'null'}, cap=${cap.toFixed(2)} m/s`
-    );
-
-    // 2d. Laterally clear of hazard envelope while still offLine (> 1 m from hl.latM) -> keeps passing floor (>= hs.vxMs + 6)
-    // Place wreck to the left at -3.0 m so hl is to the right, and place ai0 further right than hl.latM
-    // (clear of the hazard envelope AND > 1 m away from hl.latM so offLine is true).
-    place(wreck, S_BASE + 6.0, 0, -3.0);
-    const hlClear = hazardLine(-3.0, hHalf, sample.width / 2 - 0.3, 2.0, 0);
-    const clearLat = hlClear ? hlClear.latM + 1.5 : 2.5;
-    const isClearOfEnvelope = Math.abs(clearLat - -3.0) >= hHalf + 0.5 * 2.0 + 0.3;
-    place(ai0, S_BASE, 25, clearLat);
-
-    f.planTraffic(1 / 120);
-    const clearCap = ai0.sim.aiSpeedCapMs ?? Infinity;
-    check(
-      'laterally clear of hazard envelope retains passing speed floor (>= 6 m/s)',
-      hlClear !== null && isClearOfEnvelope && clearCap >= 6 && Number.isFinite(clearCap),
-      `clearLat=${clearLat.toFixed(2)}, hlLat=${hlClear?.latM.toFixed(2)}, cap=${clearCap.toFixed(2)} m/s`
     );
   }
 
