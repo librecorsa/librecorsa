@@ -471,6 +471,26 @@ func TestFfbRelayLetsGo(t *testing.T) {
 	}
 }
 
+// Explicit {"t":"release"} stops the helper immediately without waiting helperIdle (switching to WebHID)
+func TestFfbRelayExplicitRelease(t *testing.T) {
+	rig := newRelayRig(t, "", "ok")
+	page, _ := openPage(t, rig.addr, "http://127.0.0.1:47826", nil)
+	page.next(t)
+	page.send(t, `{"t":"f","f":0.5}`)
+	page.waitCode(t, "driving")
+	// Send explicit release without advancing the clock past helperIdle
+	page.send(t, `{"t":"release"}`)
+	rig.log.waitFor(t, "got Q")
+	page.waitCode(t, "waiting")
+	rig.log.waitFor(t, "Let go of the wheel")
+	// A later force opens the wheel again
+	page.send(t, `{"t":"f","f":0.2}`)
+	page.waitCode(t, "driving")
+	if n := rig.starts.Load(); n != 2 {
+		t.Errorf("%d starts, want 2", n)
+	}
+}
+
 // One sim at a time: a new tab takes over and the old one is told
 func TestFfbRelayReplaced(t *testing.T) {
 	rig := newRelayRig(t, "", "")

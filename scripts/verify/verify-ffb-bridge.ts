@@ -28,6 +28,7 @@ import {
   helperLineOf,
   httpStatusOf,
   isOptionalPropertyNote,
+  isReleaseMessage,
   mayStartHelper,
   normaliseOrigin,
   originAllowed,
@@ -248,7 +249,11 @@ await check("the page's messages become the helper's lines: force, kerb, ABS, th
   assert.equal(helperLineOf({ t: "test", inv: true }), "T -1");
   assert.equal(helperLineOf({ t: "test" }), "T 1");
   assert.equal(helperLineOf({ t: "tel", port: 20777, d: {} }), null);
+  assert.equal(helperLineOf({ t: "release" }), null);
   assert.equal(helperLineOf("F 1"), null);
+  assert.equal(isReleaseMessage({ t: "release" }), true);
+  assert.equal(isReleaseMessage({ t: "f", f: 0 }), false);
+  assert.equal(isReleaseMessage(null), false);
 });
 
 await check("a direction test opens the wheel at once and holds it through the pulls; force waits out a failure", () => {

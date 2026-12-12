@@ -48,6 +48,7 @@ import {
   helperLineOf,
   httpStatusOf,
   isOptionalPropertyNote,
+  isReleaseMessage,
   mayStartHelper,
   normaliseOrigin,
   originAllowed,
@@ -294,16 +295,24 @@ const toHelper = (line: string) => {
   if (helper && helper.stdin.writable) helper.stdin.write(`${line}\n`);
 };
 
+/** Immediately tells the active helper to quit ("Q") so it lets go of DirectInput / the wheel */
+function releaseHelper() {
+  if (!helper || releasing === helper) return;
+  const h = helper;
+  releasing = h;
+  testHoldUntilMs = 0;
+  lastForceMs = 0;
+  toHelper("Q");
+  setTimeout(() => {
+    if (helper === h) h.kill();
+  }, 1000).unref();
+}
+
 // Lets go of the wheel once the page has sent no force for HELPER_IDLE_MS
 if (!telemetryOnly) {
   setInterval(() => {
     if (!helper || releasing === helper || !shouldRelease(Date.now(), lastForceMs, testHoldUntilMs)) return;
-    const h = helper;
-    releasing = h;
-    toHelper("Q");
-    setTimeout(() => {
-      if (helper === h) h.kill();
-    }, 1000).unref();
+    releaseHelper();
   }, 500).unref();
 }
 
@@ -357,6 +366,10 @@ function onMessage(text: string) {
   try {
     msg = JSON.parse(text);
   } catch {
+    return;
+  }
+  if (isReleaseMessage(msg)) {
+    releaseHelper();
     return;
   }
   if (msg.t === "f") {

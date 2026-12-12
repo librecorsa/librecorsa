@@ -144,6 +144,11 @@ export function helperLineOf(msg: unknown): string | null {
   return null;
 }
 
+/** Whether a page message asks the bridge to let go of the wheel at once (e.g. switching to WebHID) */
+export function isReleaseMessage(msg: unknown): boolean {
+  return typeof msg === "object" && msg !== null && (msg as { t?: unknown }).t === "release";
+}
+
 /** After the helper failed, the next force from the page opens the wheel again once this long has passed (ms) */
 export const HELPER_RETRY_MS = 10_000;
 /**

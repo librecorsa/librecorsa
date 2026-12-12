@@ -362,8 +362,8 @@ export type SimEvent =
    */
   | { type: "ffb"; status: WorkerFfbStatus; opened: boolean }
   | { type: "ffb"; out: object }
-  /** Worker WebHID wheel ready (or released/disconnected) */
-  | { type: "ffb"; hidReady: boolean; device?: string | null; hasDamper?: boolean; hasRevLeds?: boolean }
+  /** Worker WebHID wheel ready (or released/disconnected after worker dispose() completes) */
+  | { type: "ffb"; hidReady: boolean; device?: string | null; hasDamper?: boolean; hasRevLeds?: boolean; hidDisconnected?: boolean }
   /** Worker cannot open WebHID (missing `navigator.hid`, no matching device, or `open()` failed): page reopens it */
   | { type: "ffb"; hidFallback: true; reason?: string }
   | { type: "error"; message: string };

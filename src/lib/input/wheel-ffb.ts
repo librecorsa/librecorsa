@@ -51,6 +51,8 @@ import { WebHidFfb, type HidDeviceLike, type WebHidFfbStatus } from "./webhid-ff
 
 export { FFB_BRIDGE_PORT };
 const RECONNECT_MS = 5000;
+/** Maximum wait for a detaching worker to finish disposing its WebHID handle before the page reopens it (ms) */
+const WORKER_HID_DISCONNECT_TIMEOUT_MS = 1500;
 
 /** "replaced": another tab took the bridge over; this one stays off it until FFB is switched off and on again */
 export type FfbConnection = "off" | "connecting" | "connected" | "unreachable" | "replaced";
@@ -250,6 +252,8 @@ export class WheelFfbClient {
   private hidWorkerDevice: string | null = null;
   private hidWorkerStatusCache: WebHidFfbStatus | null = null;
   private hidHandingOver = false;
+  private hidWorkerDisposing = false;
+  private bridgeReleasedForHid = false;
   private lastRotationDeg: number | undefined = undefined;
   private lastWantedConditions = { friction: false, inertia: false };
   /** What the worker was last told to work the force out with (`config`), as a key */
@@ -315,16 +319,35 @@ export class WheelFfbClient {
     this.hidFfbOn = wheelSettings.hidFfb;
     this.lastRotationDeg = wheelSettings.rotationDeg;
     this.lastWantedConditions = { friction: wheelSettings.ffbFriction > 0, inertia: wheelSettings.ffbInertia > 0 };
-    if ((!wheelSettings.hidFfb || !wheelSettings.ffbEnabled) && this.hidOwner === "worker") {
-      this.worker?.post({ type: "ffb", op: "hidDisconnect" });
-      this.releaseHidFromWorker(false);
+    if (!wheelSettings.hidFfb || !wheelSettings.ffbEnabled) {
+      if (this.hidOwner === "worker") {
+        const oldWorker = this.worker;
+        const waitFor = oldWorker ? this.waitForWorkerHidDisconnect(oldWorker) : undefined;
+        this.releaseHidFromWorker(false, waitFor);
+      } else {
+        this.disposePageHid();
+      }
     }
     const useHidOnPage = this.usesHid();
     const useHidInWorker = this.hidFfbOn && this.hidOwner === "worker";
-    const useHid = useHidOnPage || useHidInWorker;
-    this.bridgeDrives = !useHid && wheelSettings.ffbEnabled;
+    const hidClaiming = this.isHidClaiming(this.hidFfbOn);
+    const wasBridgeDriving = this.bridgeDrives;
+    this.bridgeDrives = !hidClaiming && wheelSettings.ffbEnabled;
+    if (this.bridgeDrives || this.status.code === "waiting") {
+      this.bridgeReleasedForHid = false;
+    }
+    if (
+      (wasBridgeDriving && !this.bridgeDrives) ||
+      (hidClaiming &&
+        !this.bridgeReleasedForHid &&
+        this.status.connection === "connected" &&
+        (this.status.code === "driving" || this.status.code === "opening"))
+    ) {
+      this.bridgeReleasedForHid = true;
+      this.send({ t: "release" });
+    }
     // The bridge also carries telemetry out; with WebHID force feedback it is only needed for that
-    this.keepConnection((wheelSettings.ffbEnabled && !useHid) || wheelSettings.telemetryOut, nowMs);
+    this.keepConnection((wheelSettings.ffbEnabled && !hidClaiming) || wheelSettings.telemetryOut, nowMs);
     const wheel: WheelSettings = { ...wheelSettings, ...ffbStrengthFor(wheelSettings, vehicle) };
     if (wheel.ffbDownforceComp !== this.meterDownforceComp) {
       this.meterDownforceComp = wheel.ffbDownforceComp;
@@ -419,9 +442,9 @@ export class WheelFfbClient {
       return;
     }
     this.hidStopPlayer();
-    // Forces go to the bridge only while force feedback is on: the bridge opens the wheel when they arrive and lets it
-    // go once they stop, so a bridge kept for telemetry, or a wheel WebHID drives, is never held twice
-    if (!wheelSettings.ffbEnabled || workerShaped) return;
+    // Forces go to the bridge only while bridgeDrives is on: the bridge opens the wheel when they arrive and lets it
+    // go once they stop (or on { t: "release" }), so a bridge kept for telemetry, or a wheel WebHID drives/opens, is never held twice
+    if (!this.bridgeDrives || workerShaped) return;
     this.send(bridgeForcePacket(force, kerb, abs, subframes));
   }
 
@@ -438,7 +461,17 @@ export class WheelFfbClient {
   ): InlineFfbFrame | null {
     const link = this.worker;
     if (!link) return null;
-    const drive = wheelSettings.ffbEnabled && !(wheelSettings.hidFfb && this.hidSink !== null && this.hidOwner === "page");
+    const pageHidActive =
+      this.hidOwner === "page" &&
+      ((wheelSettings.hidFfb &&
+        (this.hidSink !== null ||
+          this.hidLinked?.status.state === "connecting" ||
+          this.hidLinked?.isResettingUp === true ||
+          this.hidDriver?.status.state === "connecting" ||
+          this.hidDriver?.isResettingUp === true)) ||
+        this.hidLinked?.isClosing === true ||
+        this.hidDriver?.isClosing === true);
+    const drive = wheelSettings.ffbEnabled && !pageHidActive && !this.hidWorkerDisposing;
     const carLockDeg = carWheelLockDeg(vehicle, wheelSettings.steerLockPerCar);
     const hidOpts: FfbHidOptions | undefined =
       this.hidOwner === "worker"
@@ -485,15 +518,16 @@ export class WheelFfbClient {
    */
   attachWorker(link: FfbWorkerLink | null): void {
     if (this.worker === link) return;
+    const oldWorker = this.worker;
     this.unlistenWorker?.();
     this.unlistenWorker = null;
     if (this.owner === "worker") {
-      this.worker?.post({ type: "ffb", op: "connect", on: false });
+      oldWorker?.post({ type: "ffb", op: "connect", on: false });
       this.releaseFromWorker(false);
     }
     if (this.hidOwner === "worker") {
-      this.worker?.post({ type: "ffb", op: "hidDisconnect" });
-      this.releaseHidFromWorker(true);
+      const waitFor = oldWorker ? this.waitForWorkerHidDisconnect(oldWorker) : undefined;
+      this.releaseHidFromWorker(true, waitFor);
     }
     this.worker = link;
     this.workerBlocked = false;
@@ -595,16 +629,89 @@ export class WheelFfbClient {
     });
   }
 
-  /** Releases worker WebHID ownership and optionally reopens the granted device on the page */
-  private releaseHidFromWorker(reopenOnPage: boolean): void {
+  /** True while WebHID owns, is connecting/resetting up, or is still closing its HID handle */
+  private isHidClaiming(hidFfbOn: boolean): boolean {
+    if (this.usesHid()) return true;
+    if (hidFfbOn && this.hidOwner === "worker") return true;
+    if (
+      hidFfbOn &&
+      (this.hidLinked?.status.state === "connecting" ||
+        this.hidLinked?.isResettingUp === true ||
+        this.hidDriver?.status.state === "connecting" ||
+        this.hidDriver?.isResettingUp === true)
+    ) {
+      return true;
+    }
+    return this.hidLinked?.isClosing === true || this.hidDriver?.isClosing === true || this.hidWorkerDisposing;
+  }
+
+  /** Disposes any active page-owned WebHID driver when WebHID or FFB is turned off */
+  private disposePageHid(): void {
+    const seen = new Set<WebHidFfb>();
+    for (const hid of [this.hidDriver, this.hidLinked]) {
+      if (!hid || seen.has(hid)) continue;
+      seen.add(hid);
+      if (hid.isClosing) continue;
+      if (hid.status.state === "ready" || hid.status.state === "connecting" || hid.isResettingUp || hid.isWanted) {
+        this.hidStopPlayer();
+        this.cancelHidTest();
+        if (this.hidDriver === hid) {
+          this.hidDriver = null;
+          this.hidSink = null;
+        }
+        void hid.dispose();
+      }
+    }
+  }
+
+  /** Posts `hidDisconnect` to a worker and waits for `hidDisconnected` (bounded) so its `HIDDevice` closes before page reconnect */
+  private waitForWorkerHidDisconnect(oldWorker: FfbWorkerLink): Promise<void> {
+    return new Promise<void>((resolve) => {
+      let done = false;
+      let unsub: (() => void) | null = null;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        unsub?.();
+        unsub = null;
+        resolve();
+      };
+      const timer = setTimeout(finish, WORKER_HID_DISCONNECT_TIMEOUT_MS);
+      (timer as { unref?: () => void }).unref?.();
+      unsub = oldWorker.listen((event) => {
+        if (
+          event.type === "error" ||
+          (event.type === "ffb" && ("hidFallback" in event || ("hidDisconnected" in event && event.hidDisconnected)))
+        ) {
+          finish();
+        }
+      });
+      oldWorker.post({ type: "ffb", op: "hidDisconnect" });
+    });
+  }
+
+  /** Releases worker WebHID ownership and optionally reopens the granted device on the page after worker disposal */
+  private releaseHidFromWorker(reopenOnPage: boolean, waitFor?: Promise<void>): void {
     if (this.hidOwner !== "worker") return;
     this.hidOwner = "page";
     this.hidWorkerDevice = null;
     this.hidWorkerStatusCache = null;
     this.workerConfigKey = "";
-    if (reopenOnPage && this.hidLinked && this.hidFfbOn) {
-      void this.hidLinked.reconnect();
+    const reopen = () => {
+      if (reopenOnPage && this.hidOwner === "page" && this.hidLinked && this.hidFfbOn) {
+        void this.hidLinked.reconnect();
+      }
+    };
+    if (waitFor) {
+      this.hidWorkerDisposing = true;
+      void waitFor.finally(() => {
+        this.hidWorkerDisposing = false;
+        reopen();
+      });
+      return;
     }
+    reopen();
   }
 
   /** The page's open socket to the worker: the page lets go of it, and the worker opens its own */

@@ -316,8 +316,15 @@ func (r *ffbRelay) onMessage(text []byte) {
 	line, forHelper := helperLineOf(loose)
 	if !forHelper {
 		var m pageMessage
-		if json.Unmarshal(text, &m) == nil && m.T == "tel" {
-			r.sendTelemetry(m.Port, m.D)
+		if json.Unmarshal(text, &m) == nil {
+			switch m.T {
+			case "tel":
+				r.sendTelemetry(m.Port, m.D)
+			case "release":
+				r.mu.Lock()
+				r.releaseHelperLocked()
+				r.mu.Unlock()
+			}
 		}
 		return
 	}
@@ -517,6 +524,17 @@ func (r *ffbRelay) tickLoop() {
 	}
 }
 
+func (r *ffbRelay) releaseHelperLocked() {
+	h := r.helper
+	if h == nil || r.release == h {
+		return
+	}
+	r.release = h
+	r.testUntil = time.Time{}
+	r.lastForce = time.Time{}
+	r.stopHelper(h)
+}
+
 func (r *ffbRelay) tick() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -524,8 +542,7 @@ func (r *ffbRelay) tick() {
 	if h == nil || r.release == h || !shouldRelease(r.now(), r.lastForce, r.testUntil) {
 		return
 	}
-	r.release = h
-	r.stopHelper(h)
+	r.releaseHelperLocked()
 }
 
 // logWriter passes what the helper writes to stderr to the log
