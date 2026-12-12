@@ -10829,6 +10829,7 @@ export class DriveSession {
       haptics.stop();
       dualSense.stop();
       opponentAudio.dispose();
+      spotter.dispose();
       menuIdle.dispose();
       wheelFfb.dispose();
       wheelFfb.attachWorker(null);
