@@ -328,20 +328,44 @@ def layout_list(src, found, names):
     return 'The layouts:\n' + '\n'.join(rows)
 
 
-def model_path(src, name):
-    """A model a models INI names (its FILE), as a path inside the track folder: '/' between its folders and no '.'
-    steps. None for one outside the folder (an absolute path, a drive, a '..' step, or a link that leads out of it),
-    which a mod has no reason to name and the converter never reads"""
-    parts = [p for p in name.strip().replace('\\', '/').split('/')]
-    if not name.strip() or parts[0] == '' or re.match(r'^[A-Za-z]:', parts[0]) or '..' in parts:
+def track_path(base, name, *, allow_empty=False):
+    """A path inside the track folder (`base`), normalised with '/' between its folders and no '.' steps. None for
+    anything outside `base` (non-strings, NUL bytes, empty unless `allow_empty`, an absolute path, a Windows drive, a
+    '..' step, or a link whose realpath leads out of it)."""
+    if not isinstance(name, str) or '\x00' in name:
+        return None
+    raw = name.strip()
+    if not raw:
+        return '' if allow_empty else None
+    parts = raw.replace('\\', '/').split('/')
+    if parts[0] == '' or re.match(r'^[A-Za-z]:', parts[0]) or '..' in parts:
         return None
     parts = [p for p in parts if p not in ('', '.')]
     if not parts:
         return None
-    root = os.path.realpath(src)
-    if os.path.commonpath([root, os.path.realpath(os.path.join(root, *parts))]) != root:
+    root = os.path.realpath(base)
+    target = os.path.realpath(os.path.join(root, *parts))
+    try:
+        if os.path.commonpath([root, target]) != root:
+            return None
+    except ValueError:
         return None
     return '/'.join(parts)
+
+
+def resolve_track_path(base, name, label='path', *, allow_empty=False):
+    """Resolves a track-relative path inside `base`, raising EntryError if it escapes the track folder."""
+    rel = track_path(base, name, allow_empty=allow_empty)
+    if rel is None:
+        raise EntryError(f'{label}: {name!r} is outside the track folder')
+    return os.path.join(base, rel) if rel else base
+
+
+def model_path(src, name):
+    """A model a models INI names (its FILE), as a path inside the track folder: '/' between its folders and no '.'
+    steps. None for one outside the folder (an absolute path, a drive, a '..' step, or a link that leads out of it),
+    which a mod has no reason to name and the converter never reads"""
+    return track_path(src, name)
 
 
 def on_disk(src, rel):
@@ -349,7 +373,7 @@ def on_disk(src, rel):
     INI's "Trees.KN5" opens trees.kn5, and some mods name their models in another case (93 in eight of the library's
     folders); on a disk that tells case apart the converter would miss them"""
     if os.path.exists(os.path.join(src, rel)):
-        return rel
+        return rel if track_path(src, rel) is not None else None
     d, out = src, []
     for part in rel.split('/'):
         try:
@@ -360,7 +384,8 @@ def on_disk(src, rel):
             return None
         out.append(hit)
         d = os.path.join(d, hit)
-    return '/'.join(out)
+    found = '/'.join(out)
+    return found if track_path(src, found) is not None else None
 
 
 def model_place(sec):
@@ -874,6 +899,48 @@ def deep_merge(base, over):
     return out
 
 
+def validate_settings_paths(src, cfg):
+    """Validates every track-relative path field in `cfg` (including `--settings` overrides) against `src`."""
+    if 'layout_dir' in cfg:
+        resolve_track_path(src, cfg['layout_dir'], 'layout_dir', allow_empty=True)
+    for key in ('models_ini', 'driftingObjects', 'markersKn5', 'skinDir'):
+        val = cfg.get(key)
+        if val is not None and val is not False:
+            resolve_track_path(src, val, key)
+    kn5_files = cfg.get('kn5_files')
+    if kn5_files is not None:
+        if not isinstance(kn5_files, list):
+            raise EntryError('kn5_files: must be a list of paths inside the track folder')
+        for f in kn5_files:
+            resolve_track_path(src, f, 'kn5_files')
+    placements = cfg.get('kn5Placements')
+    if placements is not None:
+        if not isinstance(placements, list):
+            raise EntryError('kn5Placements: must be a list of placement objects')
+        for pl in placements:
+            if not isinstance(pl, dict):
+                raise EntryError(f'kn5Placements: invalid entry {pl!r}')
+            resolve_track_path(src, pl.get('file'), 'kn5Placements')
+    extra_models = cfg.get('extraModels')
+    if extra_models is not None:
+        if not isinstance(extra_models, list):
+            raise EntryError('extraModels: must be a list of model objects')
+        for spec in extra_models:
+            if not isinstance(spec, dict):
+                raise EntryError(f'extraModels: invalid entry {spec!r}')
+            resolve_track_path(src, spec.get('kn5'), 'extraModels')
+    emissive = cfg.get('nightEmissiveMaterials')
+    if isinstance(emissive, (list, tuple)):
+        for rule in emissive:
+            spec = rule if isinstance(rule, dict) else (
+                rule[1] if isinstance(rule, (list, tuple)) and len(rule) == 2 and isinstance(rule[1], dict) else None
+            )
+            if spec and 'emissiveMap' in spec:
+                emap = spec['emissiveMap']
+                if emap not in (None, False, '', 'diffuse', 'txEmissive'):
+                    resolve_track_path(src, emap, 'nightEmissiveMaterials.emissiveMap')
+
+
 def auto_entry(tid, src, layout=None, settings=None, classify=lambda name: None):
     """The AC_TRACKS entry of the mod in `src` (its track folder), read from the mod, with the overrides in `settings`
     (a JSON file) merged over it. `classify` is the porter's shared surface names (port_ac_track.classify_physics_node).
@@ -1019,6 +1086,7 @@ def auto_entry(tid, src, layout=None, settings=None, classify=lambda name: None)
         if not isinstance(overrides_json, dict):
             raise EntryError(f'{settings}: not a JSON object of settings')
         cfg = deep_merge(cfg, {k: v for k, v in overrides_json.items() if not k.startswith('_')})
+    validate_settings_paths(src, cfg)
     own_credit = overrides_json.get('credit') if isinstance(overrides_json.get('credit'), dict) else {}
 
     cfg['base_dir'] = src
