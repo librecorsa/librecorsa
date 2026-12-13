@@ -31,7 +31,7 @@ import {
   type WheelSettings,
   type WheelType,
 } from "@/lib/input/device-input";
-import { canTestDirection, type FfbStatus, webHidFfb, wheelFfb } from "@/lib/input/wheel-ffb";
+import { canTestDirection, diagnoseWheelFfb, type FfbStatus, webHidFfb, wheelFfb } from "@/lib/input/wheel-ffb";
 import { BRIDGE_SHELLS, bridgeCommands, type BridgeShell, defaultBridgeShell, NODE_DOWNLOAD_URL, PROJECT_ZIP_URL } from "@/lib/input/bridge-commands";
 import { launcherRunsFfb } from "@/lib/mods/launcher-imports";
 import { captureWheelButton, parseRotation, ROTATION_MAX_DEG, ROTATION_MIN_DEG, wheelTypePatch } from "@/lib/input/wheel-setup";
@@ -516,7 +516,7 @@ function CopyHidDiagnostics() {
     setState({ kind: "busy" });
     let report: string;
     try {
-      report = await webHidFfb.diagnose();
+      report = await diagnoseWheelFfb();
     } catch (e) {
       // The report goes into a bug report: it stays in English
       report = `LibreCorsa WebHID diagnostics failed: ${e instanceof Error ? e.message : String(e)}`;

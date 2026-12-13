@@ -78,6 +78,9 @@ const TEST_LEVEL = 0.25;
 const DIRECTION_TEST_S = 2 * TEST_PULL_S + TEST_GAP_S;
 const TEST_STEP_MS = 10;
 
+/** Lines of the worker's WebHID event log kept for the page's Copy diagnostics (`hidDiagnose`) */
+export const WORKER_HID_LOG_SIZE = 40;
+
 /** Rev LEDs (matching `wheel-ffb.ts`) */
 const REV_LED_COUNT = 5;
 const REV_LED_BLINK_MS = 125;
@@ -191,6 +194,17 @@ export class WorkerFfb {
   private hidDueMs = 0;
   private hidPlaying = false;
   private hidTest: { startMs: number; invert: boolean } | null = null;
+  /**
+   * The worker's WebHID driver last created, kept after it is released or its setup failed, so Copy diagnostics can
+   * show its setup traffic and stream writes (its own trace, `WebHidFfb.diagnose`)
+   */
+  private hidDiagDriver: WebHidFfb | null = null;
+  /** What the worker did with the wheel (handover, setup result, tests, stops), newest last, for Copy diagnostics */
+  private readonly hidLog: string[] = [];
+  /** Forces sent to the worker's WebHID wheel by the 500 Hz player and the direction test, since its setup */
+  private hidForceWrites = 0;
+  private hidTestWrites = 0;
+  private hidLastForce = 0;
 
   constructor(
     private readonly emit: (event: SimEvent) => void,
@@ -257,6 +271,7 @@ export class WorkerFfb {
             this.output(ZERO_FORCE_PACKET);
           }
         }
+        if (this.drive !== command.drive && (this.hidActive || this.hidLog.length > 0)) this.logHid(`drive ${command.drive ? "on" : "off"}`);
         this.drive = command.drive;
         if (!this.drive) this.resetShaping();
         return;
@@ -272,6 +287,7 @@ export class WorkerFfb {
         this.recentCount = Math.min(RECENT_FRAMES, this.recentCount + 1);
         return;
       case "stop":
+        if (this.hidActive && !this.stopped) this.logHid(`stop${this.hidTest ? " (ends the direction test)" : ""}`);
         this.stopped = true;
         this.resetShaping();
         this.cancelHidTest();
@@ -280,6 +296,7 @@ export class WorkerFfb {
         if (this.drive && !this.hidActive) this.output(ZERO_FORCE_PACKET);
         return;
       case "emergencyStop":
+        if (this.hidActive) this.logHid("emergency stop (page hidden or closing)");
         this.stopped = true;
         this.resetShaping();
         this.cancelHidTest();
@@ -303,6 +320,14 @@ export class WorkerFfb {
       case "hidTest":
         this.startHidTest(command.invert);
         return;
+      case "hidDiagnose": {
+        const id = command.id;
+        void this.diagnoseHid().then(
+          (report) => this.emit({ type: "ffb", hidDiagnostics: report, id }),
+          (e: unknown) => this.emit({ type: "ffb", hidDiagnostics: `worker diagnostics failed: ${String(e)}`, id })
+        );
+        return;
+      }
     }
   }
 
@@ -398,10 +423,56 @@ export class WorkerFfb {
 
   // ---- Worker-side WebHID ownership & 500 Hz playback ----
 
+  private logHid(text: string): void {
+    this.hidLog.push(`${(this.now() % 1e7).toFixed(0).padStart(7)} ms  ${text}`);
+    if (this.hidLog.length > WORKER_HID_LOG_SIZE) this.hidLog.splice(0, this.hidLog.length - WORKER_HID_LOG_SIZE);
+  }
+
+  /**
+   * The worker's half of Copy diagnostics: its WebHID state, its event log, and its driver's own report (setup and
+   * teardown traffic, stream writes), which the page's driver cannot see once the wheel was handed over
+   */
+  async diagnoseHid(): Promise<string> {
+    const out: string[] = ["Simulation worker WebHID:"];
+    out.push(`  navigator.hid in the worker: ${this.hidApi ? "available" : "unavailable"}`);
+    out.push(
+      `  owns the wheel: ${this.hidActive ? "yes" : "no"}; drive ${this.drive ? "on" : "off"}; settings ${this.settings ? "received" : "none"}; ` +
+        `page frame ${this.active ? "driving" : "not driving"}${this.stopped ? ", stopped" : ""}`
+    );
+    out.push(
+      `  forces sent: ${this.hidForceWrites} by the player, ${this.hidTestWrites} by the direction test (last ${this.hidLastForce.toFixed(3)}); ` +
+        `player ${this.hidPlaying ? "running" : "idle"}`
+    );
+    out.push(`  Event log (last ${WORKER_HID_LOG_SIZE} lines):`);
+    out.push(...(this.hidLog.length > 0 ? this.hidLog.map((l) => `    ${l}`) : ["    (none yet)"]));
+    const driver = this.hidDriver ?? this.hidDiagDriver;
+    if (driver) {
+      let report: string;
+      try {
+        report = await driver.diagnose();
+      } catch (e) {
+        report = `diagnose() failed: ${e instanceof Error ? e.message : String(e)}`;
+      }
+      // The device and its descriptor are in the page's half of the report already: the worker's status, session and
+      // traffic are what the page cannot see
+      const lines = report.split("\n");
+      const from = lines.findIndex((l) => l.startsWith("Granted devices"));
+      const to = lines.findIndex((l) => l.startsWith("Setup and teardown traffic"));
+      const kept = from >= 0 && to > from ? [...lines.slice(0, from), "(devices and descriptors: see the page's report above)", "", ...lines.slice(to)] : lines;
+      out.push("", `Worker driver${this.hidDriver ? "" : " (released)"}:`, ...kept.map((l) => `  ${l}`));
+    } else {
+      out.push("", "Worker driver: none created (the wheel was never handed to the worker)");
+    }
+    return out.join("\n");
+  }
+
   private async connectHid(command: Extract<FfbCommand, { op: "hidConnect" }>): Promise<void> {
     const gen = ++this.hidGen;
     this.releaseHidDriver();
+    const hex4 = (n: number | undefined) => (n === undefined ? "????" : n.toString(16).padStart(4, "0"));
+    this.logHid(`hidConnect: ${command.productName ?? "?"} [${hex4(command.vendorId)}:${hex4(command.productId)}]`);
     if (!this.hidApi) {
+      this.logHid("no navigator.hid in the worker: handing the wheel back to the page");
       this.emit({ type: "ffb", hidFallback: true, reason: "WebHID is unavailable in this worker" });
       return;
     }
@@ -411,6 +482,9 @@ export class WorkerFfb {
       productName: command.productName,
     });
     const driver = new WebHidFfb(filtered, this.hidDeps);
+    this.hidDiagDriver = driver;
+    this.hidForceWrites = 0;
+    this.hidTestWrites = 0;
     if (command.rotationDeg !== undefined) {
       this.hidOpts.rotationDeg = command.rotationDeg;
       driver.setRotationDeg(command.rotationDeg);
@@ -421,15 +495,18 @@ export class WorkerFfb {
     let name: string | null = null;
     try {
       name = await driver.connect();
-    } catch {
+    } catch (e) {
+      this.logHid(`connect() threw: ${e instanceof Error ? e.message : String(e)}`);
       name = null;
     }
     if (gen !== this.hidGen) {
+      this.logHid("superseded by a later hidConnect / hidDisconnect");
       void driver.dispose();
       return;
     }
     if (!name || driver.status.state !== "ready") {
       const reason = driver.status.message ?? "WebHID open failed in worker";
+      this.logHid(`setup failed (${driver.status.state}): ${reason}; handing the wheel back to the page`);
       void driver.dispose();
       this.emit({ type: "ffb", hidFallback: true, reason });
       return;
@@ -438,8 +515,10 @@ export class WorkerFfb {
     this.hidReady = true;
     this.hidReconfiguring = false;
     this.hidStopped = false;
+    this.logHid(`ready: ${name}${driver.hasHardwareDamper() ? ", hardware damper" : ""}`);
     driver.onStatus = (s) => {
       if (this.hidDriver !== driver) return;
+      this.logHid(`driver status ${s.state}${s.message ? `: ${s.message}` : ""}`);
       if (s.state === "ready") {
         this.hidReconfiguring = false;
         this.hidReady = true;
@@ -463,6 +542,7 @@ export class WorkerFfb {
   }
 
   private disconnectHid(): void {
+    this.logHid("hidDisconnect");
     this.hidGen++;
     this.releaseHidDriver();
     this.emit({ type: "ffb", hidReady: false, device: null });
@@ -570,7 +650,11 @@ export class WorkerFfb {
       HID_SHIFT_AMPLITUDE * this.hidShift * Math.sin(2 * Math.PI * HID_SHIFT_HZ * t);
     const out = Math.max(-1, Math.min(1, f + (this.hidActiveDriving ? buzz : 0)));
     // Sign flip: game + = right, USB PID + = left
-    this.hidDriver?.setForce(-out);
+    if (this.hidDriver) {
+      this.hidForceWrites++;
+      this.hidLastForce = out;
+      this.hidDriver.setForce(-out);
+    }
   }
 
   private hidStopPlayer(): void {
@@ -581,12 +665,17 @@ export class WorkerFfb {
   }
 
   private startHidTest(invert: boolean): void {
-    if (!this.hidActive) return;
+    if (!this.hidActive) {
+      this.logHid("direction test asked for, but the worker holds no wheel: nothing played");
+      return;
+    }
+    this.logHid(`direction test${invert ? " (inverted)" : ""}`);
     this.cancelHidTest();
     this.hidStopPlayer();
     this.hidStopped = false;
     const startMs = this.now();
     this.hidTest = { startMs, invert };
+    this.hidTestWrites++;
     this.hidDriver!.setForce(-directionTestForce(0, invert));
     this.hidTimer.after(TEST_STEP_MS, () => this.stepHidTest());
   }
@@ -602,7 +691,10 @@ export class WorkerFfb {
       this.cancelHidTest();
       return;
     }
-    this.hidDriver!.setForce(-directionTestForce(tS, test.invert));
+    const f = directionTestForce(tS, test.invert);
+    this.hidTestWrites++;
+    this.hidLastForce = f;
+    this.hidDriver!.setForce(-f);
     this.hidTimer.after(TEST_STEP_MS, () => this.stepHidTest());
   }
 

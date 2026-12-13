@@ -48,6 +48,7 @@ import {
   unapplyFfbKnee,
 } from "./ffb-shaper";
 import { WebHidFfb, type HidDeviceLike, type WebHidFfbStatus } from "./webhid-ffb";
+import { isThrustmasterPidWheel } from "./wheel-support";
 
 export { FFB_BRIDGE_PORT };
 const RECONNECT_MS = 5000;
@@ -150,6 +151,44 @@ const HID_SHIFT_HZ = 60;
 const HID_SHIFT_AMPLITUDE = 0.1;
 const clockMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
+/**
+ * How long the page waits for the worker to report the handed-over WebHID wheel set up (`hidReady`) or refused
+ * (`hidFallback`) before it takes the wheel back itself (ms): a setup takes well under a second
+ */
+export const HID_HANDOVER_TIMEOUT_MS = 4000;
+/** How long Copy diagnostics waits for the worker's half of the report (ms) */
+const WORKER_DIAGNOSE_TIMEOUT_MS = 2000;
+/** Lines of the page's WebHID handover log kept for Copy diagnostics */
+const HID_ROUTE_LOG_SIZE = 30;
+
+/** `?hidffb=page` / `?hidffb=worker` in the page's address: where WebHID force feedback runs (none: the default) */
+export type HidFfbHostFlag = "page" | "worker" | null;
+
+export function hidFfbHostFlag(search: string | null = typeof window !== "undefined" ? window.location.search : null): HidFfbHostFlag {
+  if (!search) return null;
+  const v = new URLSearchParams(search).get("hidffb");
+  return v === "page" || v === "worker" ? v : null;
+}
+
+/**
+ * Whether a paired WebHID wheel is handed to the simulation worker, and why. The Thrustmaster T150 and TMX stay on the
+ * page (#144): handed to the worker, a T150 was left limp, with the worker setting it up again right after the page's
+ * teardown, while every force the page has sent it shows in Copy diagnostics. `?hidffb=page` keeps any wheel on the
+ * page, `?hidffb=worker` hands any wheel over (the T150 too, to compare)
+ */
+export function hidWorkerRoute(
+  vendorId: number | undefined,
+  productId: number | undefined,
+  flag: HidFfbHostFlag = hidFfbHostFlag()
+): { worker: boolean; reason: string } {
+  if (flag === "page") return { worker: false, reason: "?hidffb=page" };
+  if (flag === "worker") return { worker: true, reason: "?hidffb=worker" };
+  if (vendorId !== undefined && productId !== undefined && isThrustmasterPidWheel(vendorId, productId)) {
+    return { worker: false, reason: "Thrustmaster T150 / TMX stay on the page (#144)" };
+  }
+  return { worker: true, reason: "default" };
+}
+
 /** Force history for the gain suggestion: about a lap at 60 fps */
 const METER_WINDOW = 4800;
 /** Histogram bins for the meter's percentile: 0.01 wide, the last one catching everything from 2 up */
@@ -251,6 +290,15 @@ export class WheelFfbClient {
   private hidWorkerStatusCache: WebHidFfbStatus | null = null;
   private hidHandingOver = false;
   private lastRotationDeg: number | undefined = undefined;
+  /** The worker has answered the current handover (`hidReady` or `hidFallback`); until then the timeout may take it back */
+  private hidHandoverAnswered = false;
+  private hidHandoverTimer: ReturnType<typeof setTimeout> | null = null;
+  /** {@link HID_HANDOVER_TIMEOUT_MS}, shorter in the checks */
+  hidHandoverTimeoutMs = HID_HANDOVER_TIMEOUT_MS;
+  /** Where the WebHID wheel went and why (handover, route kept on the page, fallbacks, timeouts), for Copy diagnostics */
+  private readonly hidRouteLog: string[] = [];
+  private nextDiagnoseId = 1;
+  private readonly diagnoseWaits = new Map<number, (report: string) => void>();
   private lastWantedConditions = { friction: false, inertia: false };
   /** What the worker was last told to work the force out with (`config`), as a key */
   private workerConfigKey = "";
@@ -531,13 +579,25 @@ export class WheelFfbClient {
         if (this.owner === "page") this.pageSend(event.out);
         return;
       }
+      if ("hidDiagnostics" in event) {
+        const done = this.diagnoseWaits.get(event.id);
+        if (done) {
+          this.diagnoseWaits.delete(event.id);
+          done(event.hidDiagnostics);
+        }
+        return;
+      }
       if ("hidFallback" in event) {
+        this.logRoute(`worker handed the wheel back: ${event.reason ?? "no reason given"}`);
+        this.answerHandover();
         this.hidWorkerBlocked = true;
         this.releaseHidFromWorker(true);
         return;
       }
       if ("hidReady" in event) {
         if (event.hidReady && this.hidOwner === "worker") {
+          this.logRoute(`worker set the wheel up: ${event.device ?? "?"}`);
+          this.answerHandover();
           this.hidWorkerDevice = event.device ?? this.hidWorkerDevice;
           this.hidWorkerStatusCache = { state: "ready", device: this.hidWorkerDevice, message: null };
         }
@@ -567,6 +627,13 @@ export class WheelFfbClient {
     const rawDev = (hid as unknown as { device?: HidDeviceLike | null }).device ?? null;
     const vendorId = rawDev?.vendorId ?? hid.lastVendorId() ?? undefined;
     const productId = rawDev?.productId ?? undefined;
+    const route = hidWorkerRoute(vendorId, productId);
+    if (!route.worker) {
+      // Kept on the page for this worker: the page plays the force, as when the worker cannot open WebHID
+      this.logRoute(`kept on the page: ${route.reason}`);
+      this.hidWorkerBlocked = true;
+      return;
+    }
     const productName = rawDev?.productName ?? hid.status.device ?? null;
     const deviceLabel = hid.status.device ?? productName;
     this.hidHandingOver = true;
@@ -584,6 +651,8 @@ export class WheelFfbClient {
     }
     if (!this.worker || this.hidOwner !== "worker") return;
     this.workerConfigKey = "";
+    this.logRoute(`handed to the worker (${route.reason}): ${deviceLabel ?? "?"}`);
+    this.armHandoverTimeout();
     this.worker.post({
       type: "ffb",
       op: "hidConnect",
@@ -595,9 +664,72 @@ export class WheelFfbClient {
     });
   }
 
+  /** Takes the wheel back if the worker has not answered the handover in {@link HID_HANDOVER_TIMEOUT_MS} */
+  private armHandoverTimeout(): void {
+    this.answerHandover();
+    this.hidHandoverAnswered = false;
+    const timer = setTimeout(() => {
+      if (this.hidHandoverTimer !== timer) return;
+      this.hidHandoverTimer = null;
+      if (this.hidHandoverAnswered || this.hidOwner !== "worker") return;
+      this.logRoute(`worker did not set the wheel up within ${this.hidHandoverTimeoutMs} ms: the page takes it back`);
+      this.worker?.post({ type: "ffb", op: "hidDisconnect" });
+      this.hidWorkerBlocked = true;
+      this.releaseHidFromWorker(true);
+    }, this.hidHandoverTimeoutMs);
+    (timer as { unref?: () => void }).unref?.();
+    this.hidHandoverTimer = timer;
+  }
+
+  private answerHandover(): void {
+    this.hidHandoverAnswered = true;
+    if (this.hidHandoverTimer !== null) {
+      clearTimeout(this.hidHandoverTimer);
+      this.hidHandoverTimer = null;
+    }
+  }
+
+  private logRoute(text: string): void {
+    this.hidRouteLog.push(`${(clockMs() % 1e7).toFixed(0).padStart(7)} ms  ${text}`);
+    if (this.hidRouteLog.length > HID_ROUTE_LOG_SIZE) this.hidRouteLog.splice(0, this.hidRouteLog.length - HID_ROUTE_LOG_SIZE);
+  }
+
+  /**
+   * The WebHID route for Copy diagnostics: who plays the force (page or worker), the handover log, and the worker's own
+   * report (its event log and its driver's setup traffic and stream writes) when a worker is attached
+   */
+  async diagnoseHidRoute(): Promise<string> {
+    const out: string[] = ["", "WebHID force-feedback route:"];
+    const flag = hidFfbHostFlag();
+    out.push(
+      `  force played by: ${this.hidOwner}${this.hidOwner === "page" && this.hidWorkerBlocked ? " (kept there for this session)" : ""}; ` +
+        `simulation worker ${this.worker ? "attached" : "none"}; Browser connection ${this.hidFfbOn ? "on" : "off"}` +
+        (flag ? `; ?hidffb=${flag}` : "")
+    );
+    out.push(`  Handover log (last ${HID_ROUTE_LOG_SIZE} lines):`);
+    out.push(...(this.hidRouteLog.length > 0 ? this.hidRouteLog.map((l) => `    ${l}`) : ["    (none yet)"]));
+    const worker = this.worker;
+    if (!worker) return out.join("\n");
+    const id = this.nextDiagnoseId++;
+    const report = await new Promise<string>((resolve) => {
+      const timer = setTimeout(() => {
+        this.diagnoseWaits.delete(id);
+        resolve(`Simulation worker WebHID: no answer within ${WORKER_DIAGNOSE_TIMEOUT_MS} ms`);
+      }, WORKER_DIAGNOSE_TIMEOUT_MS);
+      this.diagnoseWaits.set(id, (r) => {
+        clearTimeout(timer);
+        resolve(r);
+      });
+      worker.post({ type: "ffb", op: "hidDiagnose", id });
+    });
+    out.push("", report);
+    return out.join("\n");
+  }
+
   /** Releases worker WebHID ownership and optionally reopens the granted device on the page */
   private releaseHidFromWorker(reopenOnPage: boolean): void {
     if (this.hidOwner !== "worker") return;
+    this.answerHandover();
     this.hidOwner = "page";
     this.hidWorkerDevice = null;
     this.hidWorkerStatusCache = null;
@@ -940,6 +1072,18 @@ export const wheelFfb = new WheelFfbClient();
  */
 export const webHidFfb = new WebHidFfb();
 linkHidSink(wheelFfb, webHidFfb);
+
+/** Copy diagnostics: the page's WebHID driver report, then where the force runs and the worker's own report */
+export async function diagnoseWheelFfb(): Promise<string> {
+  const page = await webHidFfb.diagnose();
+  let route: string;
+  try {
+    route = await wheelFfb.diagnoseHidRoute();
+  } catch (e) {
+    route = `\nWebHID force-feedback route: diagnostics failed: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  return `${page}\n${route}`;
+}
 
 /**
  * Keeps `client.hidSink` pointing at `hid` exactly while it is ready; returns the unsubscribe. The client's forces are
