@@ -33,6 +33,7 @@ People whose pull requests are in the game (the list the home page's About secti
   | Asset | Licence |
   | :--- | :--- |
   | RISE Motordrome (`public/tracks/rwanda_official/`, `public/tracks/rwanda_official_short/`; its build scripts aren't in the repository) | The project's own, all rights reserved: played in LibreCorsa and, from its OverTake release, in Assetto Corsa only; its two tree models CC BY 4.0 |
+  | Sepang International Circuit (`public/tracks/sepang_practice/`) | [PITWALL](https://race.pitwallf1.tech/) grants LibreCorsa permission to include, adapt and distribute its original model and materials free of charge on the official website and in official clients, with attribution to PITWALL. Data from [TUMFTM](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0), [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL 1.0), Tomislav Bacinger (MIT) and Copernicus GLO-30. Full attribution in the track folder’s NOTICE.txt. |
   | F1 2026 model (Qvist Designs), F1 2025 McLaren MCL39 model (`public/cars/lc25/model/`, shunqi) and the AM26 steering wheel (DeX) | CC BY 4.0 |
   | Chang, Okayama, Spielberg (Red Bull Ring), Automotodrom Grobnik, Oschersleben and Monaco circuits | By **Mitja Bonca** (Used with permission) |
   | Barbagallo Raceway and Virginia International Raceway circuits | By **dazzyb2k3** (Used with permission) |

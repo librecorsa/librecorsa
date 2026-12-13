@@ -656,5 +656,20 @@
       "license": "Used with permission",
       "licenseUrl": "https://www.overtake.gg/downloads/sebring-2021.51408/"
     }
+  },
+  "sepang_practice": {
+    "folder": "sepang_practice",
+    "name": "Sepang International Circuit",
+    "layout": "Free practice",
+    "country": "Malaysia",
+    "city": "Sepang",
+    "baseAltitudeM": 38.2,
+    "credit": {
+      "title": "Sepang International Circuit",
+      "author": "PITWALL",
+      "url": "https://race.pitwallf1.tech/",
+      "license": "PITWALL permission for official LibreCorsa only. Data: LGPL-3.0, ODbL, MIT, Copernicus. See NOTICE.txt.",
+      "licenseUrl": "/tracks/sepang_practice/NOTICE.txt"
+    }
   }
 }
