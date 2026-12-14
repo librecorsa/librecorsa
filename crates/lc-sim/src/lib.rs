@@ -12,10 +12,12 @@
 //!   [`tyre_pressure`], [`tyre_aux`], [`flat_spot`], [`brush_tyre`],
 //!   [`tyre_flash_thermal`], [`wet_tyres`], [`brake_physics`],
 //!   [`brake_hydraulics`] and [`sim_realism`].
-//! - The V3 modules `VehiclePhysics.ts` builds on: [`suspension_kinematics`],
+//! - The V3 kinematics, steering, aero, driveline and road modules
+//!   `VehiclePhysics.ts` builds on: [`suspension_kinematics`],
 //!   [`suspension_compliance`], [`steering_torque`], [`aero_wake`],
-//!   [`aero_road_frame`], [`stall_controller`], [`auto_gearbox`] and
-//!   [`ers_2026`].
+//!   [`aero_road_frame`], [`stall_controller`], [`auto_gearbox`],
+//!   [`ers_2026`], [`kerb_hits`], [`plank_contact`], [`body_outline`],
+//!   [`road_texture`] and [`straight_mode_zones`].
 
 #![deny(clippy::disallowed_methods)]
 #![forbid(unsafe_code)]
@@ -26,18 +28,23 @@ pub mod abi;
 pub mod aero_road_frame;
 pub mod aero_wake;
 pub mod auto_gearbox;
+pub mod body_outline;
 pub mod brake_hydraulics;
 pub mod brake_physics;
 pub mod brush_tyre;
 pub mod config;
 pub mod ers_2026;
 pub mod flat_spot;
+pub mod kerb_hits;
 pub mod kernels;
 pub mod lut;
+pub mod plank_contact;
+pub mod road_texture;
 pub mod setup_wire;
 pub mod sim_realism;
 pub mod stall_controller;
 pub mod steering_torque;
+pub mod straight_mode_zones;
 pub mod suspension_compliance;
 pub mod suspension_kinematics;
 pub mod tyre_aux;
