@@ -30,11 +30,12 @@ use lc_sim::abi::{
 use lc_sim::aero_wake::{AeroWakeState, WakeEmitterCar, evaluate_aero_wake_deficit};
 use lc_sim::config::builtin::{GarageTables, builtin_car};
 use lc_sim::PhysicsModel;
+use lc_sim::v4::wake_v4::{LagrangianWakeTrail, WakeEmitterV4, WakeSampleV4, sample_wake_field};
 use lc_sim::config::{CarPhysicsConfig, ConfigError, DamperSettingsUnits};
 use lc_sim::setup_wire::{ChassisSetup, SetupWireError, decode_chassis_setup_wire};
 use lc_sim::vehicle::contact::WallQuery;
 use lc_sim::vehicle::step::VehicleEnv;
-use lc_sim::vehicle::{CoolingSteps, PerAxle, VehicleEvent, VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
+use lc_sim::vehicle::{CoolingSteps, PerAxle, Vec3, VehicleEvent, VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
 use lc_track::evolution::{FLUX_SECTORS, wetness_from_water};
 use lc_track::{FlatGroundQuery, GroundQuery, SectorFlux64, TrackCodecError, TrackColliderQuery, TrackEvolution, TrackEvolutionSample, TrackWallQuery};
 use sha2::{Digest, Sha256};
@@ -288,6 +289,10 @@ pub struct SimWorld {
     air_density: Option<f64>,
     /// The physics cars spawned from now on run (V3 unless set).
     physics_model: PhysicsModel,
+    /// V4: each slot's wake trail (slot order), stepped and read only when the world runs V4.
+    wake_trails: Box<[LagrangianWakeTrail; MAX_GRID_CARS]>,
+    /// The wind over the circuit (m/s, world x and z): every car's air and the wake trails' drift.
+    wind_xz: [f64; 2],
 }
 
 impl SimWorld {
@@ -315,6 +320,8 @@ impl SimWorld {
             ai: None,
             air_density: None,
             physics_model: PhysicsModel::V3,
+            wake_trails: Box::new([LagrangianWakeTrail::default(); MAX_GRID_CARS]),
+            wind_xz: [0.0; 2],
         }
     }
 
@@ -394,6 +401,9 @@ impl SimWorld {
     pub fn step_500hz(&mut self, inputs: &[VehicleInputs; MAX_GRID_CARS]) {
         if self.ai.is_some() {
             self.place_cars();
+        }
+        if self.physics_model == PhysicsModel::V4 {
+            self.step_wakes_v4();
         }
         self.step_cars(inputs);
         self.resolve_contacts();
@@ -549,6 +559,18 @@ impl SimWorld {
                 }
             }
         }
+        if self.physics_model == PhysicsModel::V4 {
+            for t in &self.wake_trails[..self.slots.len()] {
+                h.update((t.count as u64).to_le_bytes());
+                h.update(u64::from(t.steps).to_le_bytes());
+                for k in 0..t.count {
+                    let p = t.parcel(k);
+                    for x in [p.x, p.z, p.age_s, p.r_m, p.speed_ms, p.cd_a, p.cl_a] {
+                        h.update(x.to_bits().to_le_bytes());
+                    }
+                }
+            }
+        }
         h.update(self.incident_count.to_le_bytes());
         h.finalize().into()
     }
@@ -608,6 +630,53 @@ impl SimWorld {
         self.physics_model = model;
     }
 
+    /// The wind over the circuit (m/s, world x and z) for every car now and every car spawned later, and, under V4,
+    /// the drift of their wake trails. Not finite is taken as calm.
+    pub fn set_wind(&mut self, wind_x_ms: f64, wind_z_ms: f64) {
+        let f = |x: f64| if x.is_finite() { x } else { 0.0 };
+        self.wind_xz = [f(wind_x_ms), f(wind_z_ms)];
+        for s in &mut self.slots {
+            s.vehicle.wind_world = Vec3::new(self.wind_xz[0], 0.0, self.wind_xz[1]);
+        }
+    }
+
+    /// V4: slot `i`'s wake trail.
+    #[must_use]
+    pub fn wake_trail(&self, i: usize) -> Option<&LagrangianWakeTrail> {
+        (i < self.slots.len()).then(|| &self.wake_trails[i])
+    }
+
+    /// V4, before the cars step: each car's trail takes the car's pose and sheds its parcels, then each car reads
+    /// the trails of the others (slot order, serially) for its tow, dirty air and cooling.
+    fn step_wakes_v4(&mut self) {
+        let n = self.slots.len();
+        for (i, slot) in self.slots.iter().enumerate() {
+            let v = &slot.vehicle;
+            let speed = v.speed_ms();
+            let (fx, fz) = (v.ez.x, v.ez.z);
+            let len = crate::js::max(1e-9, lc_math::det64::sqrt(fx * fx + fz * fz));
+            let q = 0.5 * v.air_density * crate::js::max(1.0, speed * speed);
+            let e = WakeEmitterV4 {
+                x: v.position.x,
+                z: v.position.z,
+                fwd_x: fx / len,
+                fwd_z: fz / len,
+                speed_ms: speed,
+                cd_a: v.aero_drag_n / q,
+                cl_a: v.aero_down_n / q,
+            };
+            self.wake_trails[i].step(&e, self.wind_xz, FIXED_DT);
+        }
+        for i in 0..n {
+            let v = &self.slots[i].vehicle;
+            let (fx, fz) = (v.ez.x, v.ez.z);
+            let w = sample_wake_field(i, [v.position.x, v.position.z], [fx, fz], v.speed_ms(), &self.wake_trails[..], n, self.wetness);
+            let slot = &mut self.slots[i];
+            slot.vehicle.set_v4_wake(w);
+            slot.set_wake(Some(v4_aero_wake(&w)));
+        }
+    }
+
     /// The circuit's air (kg/m³, as [`crate::spline::circuit_air_density_at`] gives it) for every car now and every
     /// car spawned later. Not finite or not above 0 is refused (nothing changes).
     pub fn set_air_density(&mut self, rho: f64) {
@@ -643,6 +712,7 @@ impl SimWorld {
             slot.road = RoadFrame { heading_rad: lc_math::det64::atan2(p.tx, p.tz), curvature: p.kappa, s_m: p.s, lateral_m: p.lateral_m, racing_line_lat_m: line };
         }
         let len = f.track.length_m;
+        let v4 = self.physics_model == PhysicsModel::V4;
         for i in 0..n {
             let me = f.cars[i];
             let wake = evaluate_aero_wake_deficit(me.s, me.lateral_m, me.speed_ms, &f.emitters[..n], len, Some(i), self.wetness);
@@ -654,9 +724,25 @@ impl SimWorld {
                 }
             }
             let slot = &mut self.slots[i];
-            slot.set_wake(Some(wake));
+            if !v4 {
+                slot.set_wake(Some(wake));
+            }
             slot.clear_behind = clear;
         }
+    }
+}
+
+/// The V4 wake as the car's aero reads it: the trails' tow and downforce multipliers, and their intensity and spray.
+fn v4_aero_wake(w: &WakeSampleV4) -> AeroWakeState {
+    let (front, rear) = (w.front_downforce_multiplier, w.rear_downforce_multiplier);
+    AeroWakeState {
+        drag_multiplier: w.drag_multiplier,
+        front_downforce_multiplier: front,
+        rear_downforce_multiplier: rear,
+        total_downforce_multiplier: 0.46 * front + 0.54 * rear,
+        cop_front_shift_pct: -100.0 * ((1.0 - front) - (1.0 - rear)) * 0.25,
+        wake_intensity: w.wake_intensity,
+        spray_intensity: w.spray_intensity,
     }
 }
 
@@ -902,6 +988,9 @@ fn apply_chassis_setup(v: &mut VehiclePhysics, g: &mut SlotGarage, setup: &Chass
     v.set_chassis_torsion_scale(pct(s.chassis_torsion_pct));
     // V4's heave inerters and corner damper knees (a V3 car carries them unused)
     v.set_v4_suspension_setup([s.heave_inerter_front_pct, s.heave_inerter_rear_pct], [s.damper_knee_front_pct, s.damper_knee_rear_pct]);
+    // V4's differential ramps and wing clicks (a V3 car carries them unused)
+    v.set_v4_driveline_setup(s.diff_ramp_power_deg, s.diff_ramp_coast_deg);
+    v.set_v4_wing_clicks(s.front_wing_clicks, s.rear_wing_clicks);
     v.turbo_wastegate_scale = if turbo { crate::js::clamp(pct(s.turbo_boost_pct), 0.4, 1.0) } else { 1.0 };
     // Never past the engine's whole overrun
     v.engine_braking_scale = crate::js::min(pct(s.engine_braking_pct), 1.0 / crate::js::min(1.0, coast_scale));
@@ -1073,6 +1162,9 @@ impl SimWorld {
         }
         let mut v = VehiclePhysics::new(options);
         v.water_mm = self.water_mm;
+        if self.wind_xz != [0.0; 2] {
+            v.wind_world = Vec3::new(self.wind_xz[0], 0.0, self.wind_xz[1]);
+        }
         if let Some(t) = tables {
             v.set_fuel_mass(t.starting_fuel_kg(0.0));
         }
