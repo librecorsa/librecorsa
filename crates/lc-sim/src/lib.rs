@@ -12,6 +12,8 @@
 //!   [`tyre_pressure`], [`tyre_aux`], [`flat_spot`], [`brush_tyre`],
 //!   [`tyre_flash_thermal`], [`wet_tyres`], [`brake_physics`],
 //!   [`brake_hydraulics`] and [`sim_realism`].
+//! - The V3 kinematics `VehiclePhysics.ts` builds on:
+//!   [`suspension_kinematics`].
 
 #![deny(clippy::disallowed_methods)]
 #![forbid(unsafe_code)]
@@ -28,6 +30,7 @@ pub mod kernels;
 pub mod lut;
 pub mod setup_wire;
 pub mod sim_realism;
+pub mod suspension_kinematics;
 pub mod tyre_aux;
 pub mod tyre_flash_thermal;
 pub mod tyre_pressure;
@@ -91,14 +94,25 @@ pub(crate) mod js {
     /// IEEE operations, so the same bits on every target; ∞ beats NaN.
     #[must_use]
     pub fn hypot(x: f64, y: f64) -> f64 {
-        let (ax, ay) = (x.abs(), y.abs());
-        let nan = x.is_nan() || y.is_nan();
+        hypot_of(&[x, y])
+    }
+
+    /// V8's `Math.hypot(x, y, z)`, as [`hypot`].
+    #[must_use]
+    pub fn hypot3(x: f64, y: f64, z: f64) -> f64 {
+        hypot_of(&[x, y, z])
+    }
+
+    /// V8's `Math.hypot` over `vs`, in their order.
+    fn hypot_of(vs: &[f64]) -> f64 {
         let mut m = 0.0;
-        if !x.is_nan() && ax > m {
-            m = ax;
-        }
-        if !y.is_nan() && ay > m {
-            m = ay;
+        let mut nan = false;
+        for &v in vs {
+            if v.is_nan() {
+                nan = true;
+            } else if v.abs() > m {
+                m = v.abs();
+            }
         }
         if m == f64::INFINITY {
             return f64::INFINITY;
@@ -110,8 +124,8 @@ pub(crate) mod js {
             return 0.0;
         }
         let (mut sum, mut comp) = (0.0_f64, 0.0_f64);
-        for v in [ax, ay] {
-            let n = v / m;
+        for &v in vs {
+            let n = v.abs() / m;
             let summand = n * n - comp;
             let pre = sum + summand;
             comp = (pre - sum) - summand;
@@ -161,5 +175,9 @@ mod tests {
         assert!(js::hypot(f64::NAN, 1.0).is_nan());
         assert!(js::hypot(-0.0, 0.0).to_bits() == 0);
         assert_eq!(js::hypot(-1e300, 1e300), 1e300 * core::f64::consts::SQRT_2);
+        assert_eq!(js::hypot3(2.0, -3.0, 6.0), 7.0);
+        assert_eq!(js::hypot3(f64::NAN, 1.0, f64::INFINITY), f64::INFINITY);
+        assert!(js::hypot3(0.0, f64::NAN, 1.0).is_nan());
+        assert!(js::hypot3(-0.0, 0.0, -0.0).to_bits() == 0);
     }
 }

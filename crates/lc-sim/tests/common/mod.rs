@@ -2,6 +2,8 @@
 
 #![allow(dead_code)]
 
+pub mod check;
+
 use lc_sim::config::CarPhysicsConfig;
 use serde_json::Value;
 
