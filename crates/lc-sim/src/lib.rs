@@ -18,6 +18,7 @@
 //!   [`aero_road_frame`], [`stall_controller`], [`auto_gearbox`],
 //!   [`ers_2026`], [`kerb_hits`], [`plank_contact`], [`body_outline`],
 //!   [`road_texture`] and [`straight_mode_zones`].
+//! - [`vehicle`]: `VehiclePhysics.ts` itself, ported in parts.
 
 #![deny(clippy::disallowed_methods)]
 #![forbid(unsafe_code)]
@@ -50,6 +51,7 @@ pub mod suspension_kinematics;
 pub mod tyre_aux;
 pub mod tyre_flash_thermal;
 pub mod tyre_pressure;
+pub mod vehicle;
 pub mod wet_tyres;
 
 /// JavaScript's `Math` semantics where they differ from `f64`'s, for the ports
@@ -103,6 +105,19 @@ pub(crate) mod js {
     #[must_use]
     pub fn pow(x: f64, y: f64) -> f64 {
         if y.is_nan() || (y.is_infinite() && x.abs() == 1.0) { f64::NAN } else { lc_math::det64::powf(x, y) }
+    }
+
+    /// `Math.round(x)`: the nearest integer, halves upward; `-0` for
+    /// `-0.5 <= x <= -0`. `x - floor(x)` is exact, so no double rounding.
+    #[inline]
+    #[must_use]
+    pub fn round(x: f64) -> f64 {
+        if !x.is_finite() || x == 0.0 {
+            return x;
+        }
+        let r = x.floor();
+        let out = if x - r >= 0.5 { r + 1.0 } else { r };
+        if out == 0.0 && x < 0.0 { -0.0 } else { out }
     }
 
     /// V8's `Math.hypot(x, y)`: the larger magnitude times the square root of

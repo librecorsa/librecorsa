@@ -1,0 +1,18 @@
+//! `VehiclePhysics.ts`: the car's rigid body, wheels, tyres, drivetrain, aero
+//! and heat, ported in parts.
+//!
+//! - [`math3d`]: `THREE.Vector3` / `THREE.Quaternion` in three's op order.
+//! - [`config_ext`]: the `F12026CarConfig.ts` helpers the config module lacks.
+//! - [`helpers`]: the module's pure helpers and constants.
+
+pub mod config_ext;
+pub mod helpers;
+pub mod math3d;
+
+pub use helpers::*;
+pub use math3d::{EulerOrder, Quat, Vec3};
+
+/// The outer fixed step (s): 500 Hz.
+pub const FIXED_DT: f64 = 0.002;
+/// Sub-steps per outer step (2 kHz).
+pub const SUBSTEPS: usize = 4;
