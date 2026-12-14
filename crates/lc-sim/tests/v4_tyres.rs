@@ -10,6 +10,7 @@ use std::cell::Cell;
 use lc_math::det64;
 use lc_sim::PhysicsModel;
 use lc_sim::config::CarPhysicsConfig;
+use lc_sim::v4::V4TyreState;
 use lc_sim::v4::belt::{BeltLoads, BeltParams, RigidRingBelt};
 use lc_sim::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4};
 use lc_sim::vehicle::step::VehicleEnv;
@@ -273,6 +274,10 @@ fn brush_v4_trail_and_smooth_camber() {
 
 // ---- 4. cars
 
+fn js_hypot(a: f64, b: f64) -> f64 {
+    det64::sqrt(a * a + b * b)
+}
+
 const DT: f64 = 0.002;
 
 fn car(config: CarPhysicsConfig, model: PhysicsModel, v0: f64, ground: &FlatGroundQuery) -> VehiclePhysics {
@@ -363,16 +368,47 @@ fn sanity(config: fn() -> CarPhysicsConfig, model: PhysicsModel, corner_kmh: f64
     s
 }
 
-/// SHA-256 of every step's position, velocity and wheel loads over a drive.
-fn run_digest(config: fn() -> CarPhysicsConfig, v0: f64) -> String {
-    let ground = FlatGroundQuery::new(0.0);
-    let env = VehicleEnv::ground(&ground);
-    let mut c = car(config(), PhysicsModel::V4, v0, &ground);
+/// Kerbs along the road: 50 mm high, 3 m long every 15 m, from `edge_x` outward, so one side's tyres climb on and off
+/// them and straddle their edge. Not smooth: the patch samples it point by point.
+struct KerbGround {
+    flat: FlatGroundQuery,
+    edge_x: f64,
+}
+
+impl KerbGround {
+    /// Kerbs whose edge runs 50 mm inboard of `c`'s outermost +x wheel centre, under its tread.
+    fn under(c: &VehiclePhysics) -> Self {
+        let x = c.wheels.iter().map(|w| w.hardpoint_world.x).fold(f64::NEG_INFINITY, f64::max);
+        Self { flat: FlatGroundQuery::new(0.0), edge_x: x - 0.05 }
+    }
+}
+
+impl GroundQuery for KerbGround {
+    fn query(&self, x: f64, z: f64, probe_y: f64, out: &mut GroundHit) -> bool {
+        let hit = self.flat.query(x, z, probe_y, out);
+        if x > self.edge_x && z.rem_euclid(15.0) > 5.0 && z.rem_euclid(15.0) < 8.0 {
+            out.height += 0.05;
+        }
+        hit
+    }
+}
+
+/// The drive the digests hash: full throttle, a brake, a steer weave of `weave` (rack share).
+fn drive_input(s: u32, weave: f64) -> VehicleInputs {
+    let t = f64::from(s) / 1500.0;
+    VehicleInputs {
+        throttle: if t < 0.5 { 1.0 } else { 0.2 },
+        brake: if (0.5..0.7).contains(&t) { 0.7 } else { 0.0 },
+        steer: weave * det64::sin(t * 9.0),
+        ..Default::default()
+    }
+}
+
+/// SHA-256 of every step's position, velocity, wheel loads and belt states over 1,500 steps of [`drive_input`].
+fn drive_digest(c: &mut VehiclePhysics, env: &VehicleEnv<'_>, weave: f64) -> String {
     let mut h = Sha256::new();
     for s in 0..1500u32 {
-        let t = f64::from(s) / 1500.0;
-        let i = VehicleInputs { throttle: if t < 0.5 { 1.0 } else { 0.2 }, brake: if (0.5..0.7).contains(&t) { 0.7 } else { 0.0 }, steer: 0.1 * det64::sin(t * 9.0), ..Default::default() };
-        c.step(DT, &i, &env);
+        c.step(DT, &drive_input(s, weave), env);
         for v in [c.position.x, c.position.y, c.position.z, c.velocity.x, c.velocity.y, c.velocity.z] {
             h.update(v.to_bits().to_le_bytes());
         }
@@ -380,8 +416,41 @@ fn run_digest(config: fn() -> CarPhysicsConfig, v0: f64) -> String {
             h.update(w.fz.to_bits().to_le_bytes());
             h.update(w.fy.to_bits().to_le_bytes());
         }
+        for b in &c.v4.belts {
+            h.update(b.disp[2].to_bits().to_le_bytes());
+        }
     }
     format!("{:x}", h.finalize())
+}
+
+fn run_digest(config: fn() -> CarPhysicsConfig, v0: f64) -> String {
+    let ground = FlatGroundQuery::new(0.0);
+    let env = VehicleEnv::ground(&ground);
+    drive_digest(&mut car(config(), PhysicsModel::V4, v0, &ground), &env, 0.1)
+}
+
+/// Over the kerbs at `kmh`, straight: the peak patch load over the static, the hub's and belts' extremes and the
+/// largest strip height seen; panics on a non-finite state.
+fn kerb_run(c: &mut VehiclePhysics, env: &VehicleEnv<'_>, kmh: f64, steps: u32) -> [f64; 4] {
+    let target = kmh / 3.6;
+    let static_fz = c.wheels.iter().map(|w| w.fz).fold(0.0, f64::max).max(1.0);
+    let mut peak = [0.0f64; 4];
+    for _ in 0..steps {
+        let v = c.velocity.length();
+        let throttle = (0.3 + 0.5 * (target - v)).clamp(0.0, 1.0);
+        c.step(DT, &VehicleInputs { throttle, ..Default::default() }, env);
+        for (i, w) in c.wheels.iter().enumerate() {
+            let b = &c.v4.belts[i];
+            for v in [w.fz, w.fx, w.fy, w.hub_y, w.hub_vy].iter().chain(&b.disp).chain(&b.rot).chain(&b.vel).chain(&b.ang_vel) {
+                assert!(v.is_finite(), "not finite");
+            }
+            peak[0] = peak[0].max(w.fz / static_fz);
+            peak[1] = peak[1].max(b.disp.iter().fold(0.0, |m: f64, v| m.max(v.abs())));
+            peak[2] = peak[2].max(w.hub_vy.abs());
+            peak[3] = peak[3].max(c.v4.strip_dz[i].iter().fold(0.0, |m: f64, v| m.max(v.abs())));
+        }
+    }
+    peak
 }
 
 /// A car, its config, its cornering and braking speeds (km/h) and its V4 lateral grip band (g).
@@ -422,12 +491,71 @@ fn v4_car_sanity_and_zero_alloc() {
         let (d1, d2) = (run_digest(cfg, 0.0), run_digest(cfg, 0.0));
         println!("  V4 drive digest {d1}");
         assert_eq!(d1, d2, "{name}: two V4 runs differ");
+        // Clearing the dynamic state (every reset does) clears the V4 tyre's own: belts, slip lags, probe. (A car driven
+        // and reset is not bit for bit a fresh one under either model: some V3 wheel, kerb-hit and power-unit state
+        // outlives a reset.)
+        let ground = FlatGroundQuery::new(0.0);
+        let env = VehicleEnv::ground(&ground);
+        let mut c = car(cfg(), PhysicsModel::V4, 0.0, &ground);
+        drive_digest(&mut c, &env, 0.1);
+        assert_ne!(c.v4, V4TyreState::default());
+        c.clear_dynamic_state();
+        assert_eq!(c.v4, V4TyreState::default(), "{name}: clear_dynamic_state left V4 tyre state behind");
+
+        // Over kerbs (the 15-sample patch, strips at different heights, the belt over steps), at 2 kHz and in AI-lite
+        // (1 kHz, probing every other step): the first 1.2 s, two to five kerbs, before the unsteered car is knocked
+        // off their line
+        let kerbs = KerbGround::under(&car(cfg(), PhysicsModel::V4, 0.0, &ground));
+        let kenv = VehicleEnv::ground(&kerbs);
+        for ai_lite in [false, true] {
+            let run = |model| {
+                let mut c = car(cfg(), model, corner_kmh / 3.6, &FlatGroundQuery::new(0.0));
+                c.ai_lite_physics = ai_lite;
+                kerb_run(&mut c, &kenv, corner_kmh, 600)
+            };
+            let (r3, pk) = (run(PhysicsModel::V3), run(PhysicsModel::V4));
+            println!(
+                "  over 50 mm kerbs at {corner_kmh} km/h{}: peak fz V3 {:.2}x / V4 {:.2}x static, hub V3 {:.2} / V4 {:.2} m/s, V4 belt {:.2} mm, strip dz {:.1} mm",
+                if ai_lite { " (AI-lite)" } else { "" },
+                r3[0],
+                pk[0],
+                r3[2],
+                pk[2],
+                pk[1] * 1e3,
+                pk[3] * 1e3
+            );
+            assert!(pk[0] < 1.3 * r3[0] && pk[2] < 1.3 * r3[2] && pk[1] < 0.035, "{name} kerbs: V4 {pk:?}, V3 {r3:?}");
+            // AI-lite cars probe at the hub alone, as under V3; the player's patch sees the kerb's edge across its strips
+            if !ai_lite {
+                assert!(pk[3] > 0.003, "{name}: the strips never saw the kerb's edge");
+            }
+        }
+        let kd = |_: ()| {
+            let mut c = car(cfg(), PhysicsModel::V4, 0.0, &FlatGroundQuery::new(0.0));
+            drive_digest(&mut c, &kenv, 0.1)
+        };
+        assert_eq!(kd(()), kd(()), "{name}: two V4 kerb runs differ");
+
+        // Parked: from rest, no input, the car holds still and its tyre forces settle
+        let mut c = car(cfg(), PhysicsModel::V4, 0.0, &ground);
+        let p0 = c.position;
+        let mut late = 0.0f64;
+        for s in 0..1000 {
+            c.step(DT, &VehicleInputs::default(), &env);
+            if s >= 900 {
+                late = late.max(c.wheels.iter().map(|w| js_hypot(w.fx, w.fy) / w.fz.max(1.0)).fold(0.0, f64::max));
+            }
+        }
+        let drift = js_hypot(c.position.x - p0.x, c.position.z - p0.z);
+        println!("  V4 parked 2 s: drift {:.3} mm, speed {:.5} m/s, last 0.2 s peak |F|/Fz {late:.5}", drift * 1e3, c.velocity.length());
+        assert!(drift < 0.002 && c.velocity.length() < 0.01 && late < 0.02, "{name} parked: drift {drift}, |F|/Fz {late}");
     }
 
-    // No heap in a V4 step: a thousand 500 Hz steps of four sub-steps each, both cars
-    let ground = FlatGroundQuery::new(0.0);
+    // No heap in a V4 step: a thousand 500 Hz steps of four sub-steps each, both cars, over the kerbs
+    let flat = FlatGroundQuery::new(0.0);
+    let ground = KerbGround::under(&car(CarPhysicsConfig::amg_gt3(), PhysicsModel::V4, 0.0, &flat));
     let env = VehicleEnv::ground(&ground);
-    let mut cars = [car(CarPhysicsConfig::amg_gt3(), PhysicsModel::V4, 0.0, &ground), car(CarPhysicsConfig::lc26_tuned(), PhysicsModel::V4, 250.0 / 3.6, &ground)];
+    let mut cars = [car(CarPhysicsConfig::amg_gt3(), PhysicsModel::V4, 0.0, &flat), car(CarPhysicsConfig::lc26_tuned(), PhysicsModel::V4, 250.0 / 3.6, &flat)];
     for c in &mut cars {
         c.step(DT, &VehicleInputs::default(), &env);
     }
