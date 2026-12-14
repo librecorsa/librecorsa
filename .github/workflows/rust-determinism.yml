@@ -36,8 +36,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # The nightly the threaded bundle was verified with; bump deliberately.
-  LC_WASM_NIGHTLY: nightly-2026-12-13
+  # The nightly the threaded bundle was verified with (rustc a27f10be2); bump deliberately.
+  LC_WASM_NIGHTLY: nightly-2026-12-14
   WASM_BINDGEN_VERSION: "0.2.130"
 
 jobs:
