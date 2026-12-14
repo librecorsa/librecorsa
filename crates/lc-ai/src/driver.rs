@@ -1,0 +1,481 @@
+//! An AI car driving its plan (`F12026CarSim.autopilot` on a supplied `AiDrivePlan`): pure pursuit on the plan's
+//! own path with a slow integral on the error, a yaw-rate loop with the fronts held inside their peak slip, the pedals
+//! on a speed target read a little ahead of the car with its slope as feed-forward, and its own traction control and
+//! per-wheel ABS. The gears are the car's own automatic box.
+//!
+//! Traffic: every step the world hands it every car's place on the lap (`CarProjection`, in canonical slot order,
+//! taken once before the cars step), and it reads nothing else of the others. Closing on a slower car in its lane it
+//! takes the side with more road and moves across onto it at a rate its aggression sets (the side lanes' margins: a
+//! car's width and a gap); with no room on either side it follows at a gap. A car alongside fences its side of the
+//! road off, so two cars side by side each hold their own lane; one just ahead in its lane is followed too, and a car
+//! far slower (stopped, spun) counts as wider, seen from as far out as it takes to stop. A lane is a share of the road
+//! between the line and an edge, so it runs into the line where the line meets an edge, and a lane's own bends cap
+//! the speed on it. The driver's integrators and lane are its own state,
+//! so the cars can step in parallel and still reach the same bits on any number of threads.
+
+use std::sync::Arc;
+
+use lc_math::det64;
+use lc_sim::vehicle::{VehicleInputs, VehiclePhysics};
+
+use crate::js;
+use crate::planner::{DrivePlan, G};
+use crate::spline::{AiTrack, sample_grid};
+
+/// A car's place on the lap for the others to read (`(s, lateral, speed)`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CarProjection {
+    pub s: f64,
+    pub lateral_m: f64,
+    pub speed_ms: f64,
+}
+
+/// `AiDriverConfig`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AiDriverConfig {
+    /// Pace: the share of its plan's speeds the driver carries, `0.85..=1.05`.
+    pub skill: f64,
+    /// How readily it goes for a gap and how close it follows, `0..=1`.
+    pub aggression: f64,
+    /// A standing offset from the plan's line (m, + right).
+    pub line_offset_m: f64,
+    /// Pure-pursuit look-ahead (s of travel): `PLAN_LOOK_S_DEFAULT`.
+    pub look_s: f64,
+}
+
+impl Default for AiDriverConfig {
+    fn default() -> Self {
+        Self { skill: 0.97, aggression: 0.5, line_offset_m: 0.0, look_s: PLAN_LOOK_S_DEFAULT }
+    }
+}
+
+impl AiDriverConfig {
+    /// The config with `skill` and `aggression` held to their ranges and a finite offset and look-ahead.
+    #[must_use]
+    pub fn clamped(self) -> Self {
+        let finite = |x: f64, d: f64| if x.is_finite() { x } else { d };
+        Self {
+            skill: js::clamp(finite(self.skill, 0.97), 0.85, 1.05),
+            aggression: js::clamp(finite(self.aggression, 0.5), 0.0, 1.0),
+            line_offset_m: js::clamp(finite(self.line_offset_m, 0.0), -3.0, 3.0),
+            look_s: js::clamp(finite(self.look_s, PLAN_LOOK_S_DEFAULT), 0.1, 0.6),
+        }
+    }
+}
+
+/// `PLAN_LOOK_S_DEFAULT`.
+pub const PLAN_LOOK_S_DEFAULT: f64 = 0.22;
+const TRACK_LOOK_MIN_M: f64 = 5.0;
+const TRACK_REJOIN_MS2: f64 = 6.0;
+const TRACK_KI: f64 = 1.2;
+const TRACK_I_MAX_MS2: f64 = 2.5;
+const AP_REAR_GUARD: f64 = 0.9;
+const AP_REAR_GUARD_GAIN: f64 = 4.0;
+const AP_PEDAL_P: f64 = 0.5;
+/// The rack turned no faster than this (normalised steer per second: about 900°/s at the rim).
+const STEER_RATE: f64 = 3.0;
+/// A lane's own bends: read this far ahead (m), every so far (m), each over a chord this long either side (m), braked
+/// for at this share of the car's braking.
+const LANE_LOOK_M: f64 = 72.0;
+const LANE_STEP_M: f64 = 12.0;
+const LANE_SPAN_M: f64 = 6.0;
+const LANE_BRAKE_SHARE: f64 = 0.7;
+/// The extra steering rate, normalised per second, with the rear fully out: a catch is quick hands, not a slow wind.
+const STEER_CATCH_RATE: f64 = 9.0;
+/// Half a car's width plus a margin: the CG kept this far inside the road's edge (m); a kerb gives this much more.
+const EDGE_MARGIN_M: f64 = 1.1;
+const KERB_ALLOW_M: f64 = 0.5;
+/// Centre to centre across, side by side (m): a car's width and the side lanes' 0.5 m gap.
+const SIDE_GAP_M: f64 = 2.8;
+/// Cars this close across are in each other's way (m).
+const LANE_OVERLAP_M: f64 = 2.5;
+/// Within this along the lap a car is alongside (m).
+const ALONGSIDE_M: f64 = 6.5;
+/// A pass lane must be clear of cars from this far behind (m).
+/// How much wider (m) a car far slower than this one is taken to be: it may be sideways or crossing.
+const SLOW_CAR_EXTRA_M: f64 = 1.8;
+const LANE_CLEAR_BEHIND_M: f64 = 10.0;
+const TC_SPIN: f64 = 0.12;
+const ABS_LOCK: f64 = 1.05;
+
+/// `AiDriverState`: one AI driver, its plan and what it carries from step to step.
+#[derive(Clone, Debug)]
+pub struct AiDriverState {
+    pub plan: Arc<DrivePlan>,
+    pub cfg: AiDriverConfig,
+    track_i: f64,
+    yaw_i: f64,
+    pedal_i: f64,
+    throttle: f64,
+    steer: f64,
+    /// The lane, as a share of the road between the plan's line and an edge (−1 the left edge, 0 the line, 1 the right
+    /// edge): a lane so drawn runs into the line where the line meets an edge, with no kink; the side it passes on
+    /// (−1 left, 1 right).
+    lane: f64,
+    pass_side: f64,
+    tc: f64,
+    abs: [f64; 4],
+    /// The speed the traffic last held it to (m/s, ∞ when free), for its owner's reading.
+    pub traffic_cap_ms: f64,
+}
+
+/// What [`AiDriverState::traffic`] makes of the cars around: the lane to aim for and the speed to hold.
+struct Traffic {
+    side_lo: f64,
+    side_hi: f64,
+    cap_ms: f64,
+}
+
+impl AiDriverState {
+    #[must_use]
+    pub fn new(plan: Arc<DrivePlan>, cfg: AiDriverConfig) -> Self {
+        Self {
+            plan,
+            cfg: cfg.clamped(),
+            track_i: 0.0,
+            yaw_i: 0.0,
+            pedal_i: 0.0,
+            throttle: 0.0,
+            steer: 0.0,
+            lane: 0.0,
+            pass_side: 0.0,
+            tc: 1.0,
+            abs: [1.0; 4],
+            traffic_cap_ms: f64::INFINITY,
+        }
+    }
+
+    /// The state that drives the result, for the world's digest: integrators, pedals, steer, lane and aids.
+    #[must_use]
+    pub fn digest_words(&self) -> [f64; 12] {
+        let a = self.abs;
+        [self.track_i, self.yaw_i, self.pedal_i, self.throttle, self.steer, self.lane, self.pass_side, self.tc, a[0], a[1], a[2], a[3]]
+    }
+
+    /// Starts the driver in the lane `lateral_m` across the road at lap distance `s` (a grid slot): it holds that lane
+    /// and merges onto its line when the road across is clear.
+    pub fn hold_lane(&mut self, t: &AiTrack, s: f64, lateral_m: f64) {
+        let lane = self.lane_of(t, s, lateral_m);
+        if lane.is_finite() {
+            self.lane = lane;
+        }
+    }
+
+    /// The plan's line at `s` and the road either side of it there: `(line, left, right)` (m, + right), the road
+    /// widened to take the line where the line runs outside it.
+    fn line_and_road(&self, t: &AiTrack, s: f64) -> (f64, f64, f64) {
+        let n = sample_grid(&self.plan.n, s, self.plan.ds) + self.cfg.line_offset_m;
+        let (lo, hi) = Self::road_range(t, s);
+        (n, js::min(n, lo), js::max(n, hi))
+    }
+
+    /// The lateral place (m, + right) of the lane `lane` at `s`.
+    fn lane_at(&self, t: &AiTrack, s: f64, lane: f64) -> f64 {
+        let (n, lo, hi) = self.line_and_road(t, s);
+        if lane < 0.0 { n + lane * (n - lo) } else { n + lane * (hi - n) }
+    }
+
+    /// The fastest this driver can carry along the lane `lane` from `s` on, at `pace`: off the line a lane is its own
+    /// path, tighter than the line's through a bend (the line uses the road's width), so the corners on it over the
+    /// next stretch, each with the braking to reach it, cap the speed here (m/s; ∞ on the line itself).
+    fn lane_speed_cap(&self, t: &AiTrack, s: f64, lane: f64, speed: f64, pace: f64) -> f64 {
+        if lane.abs() < 0.02 {
+            return f64::INFINITY;
+        }
+        let xz = |at: f64| {
+            let n = self.lane_at(t, at, lane);
+            (t.at(&t.x, at) + t.at(&t.rx, at) * n, t.at(&t.z, at) + t.at(&t.rz, at) * n)
+        };
+        let brake = LANE_BRAKE_SHARE * self.plan.limits.braking(speed, G);
+        let mut cap = f64::INFINITY;
+        let mut d = 0.0;
+        while d <= LANE_LOOK_M {
+            let ((ax, az), (bx, bz), (cx, cz)) = (xz(s + d - LANE_SPAN_M), xz(s + d), xz(s + d + LANE_SPAN_M));
+            let cross = ((bx - ax) * (cz - az) - (bz - az) * (cx - ax)).abs();
+            let k = (2.0 * cross) / js::max(1e-6, js::hypot(bx - ax, bz - az) * js::hypot(cx - bx, cz - bz) * js::hypot(cx - ax, cz - az));
+            if k > 1e-4 {
+                // v² κ = the lateral grip at v (more with downforce): a few fixed-point turns from the speed now
+                let mut v = speed;
+                for _ in 0..6 {
+                    v = js::min(150.0, (self.plan.limits.lateral(v, G) / k).sqrt());
+                }
+                let v_here = (v * v * pace * pace + 2.0 * brake * d).sqrt();
+                cap = js::min(cap, v_here);
+            }
+            d += LANE_STEP_M;
+        }
+        cap
+    }
+
+    /// The lane through the lateral place `lateral_m` (m, + right) at `s`.
+    fn lane_of(&self, t: &AiTrack, s: f64, lateral_m: f64) -> f64 {
+        let (n, lo, hi) = self.line_and_road(t, s);
+        let lane = if lateral_m < n { (lateral_m - n) / js::max(0.5, n - lo) } else { (lateral_m - n) / js::max(0.5, hi - n) };
+        js::clamp(lane, -1.0, 1.0)
+    }
+
+    /// The usable road at `s` (m, + right): the edges less [`EDGE_MARGIN_M`], a kerb's width more.
+    fn road_range(t: &AiTrack, s: f64) -> (f64, f64) {
+        let half = 0.5 * t.at(&t.width, s);
+        let i = crate::spline::grid_index(s, t.ds, t.n);
+        let lo = -half + EDGE_MARGIN_M - if t.kerb_l[i] != 0 { KERB_ALLOW_M } else { 0.0 };
+        let hi = half - EDGE_MARGIN_M + if t.kerb_r[i] != 0 { KERB_ALLOW_M } else { 0.0 };
+        if lo <= hi { (lo, hi) } else { (0.0, 0.0) }
+    }
+
+    /// `planTargetAt`: where the car aims at lap distance `s`: its lane, out of a car alongside (between two, the
+    /// middle of the gap they leave) and never off the usable road (or further out than the plan's own line where that
+    /// is outside it).
+    fn target_at(&self, t: &AiTrack, s: f64, side_lo: f64, side_hi: f64) -> f64 {
+        let (_, lo, hi) = self.line_and_road(t, s);
+        let want = self.lane_at(t, s, self.lane);
+        let fenced = if side_lo <= side_hi { js::clamp(want, side_lo, side_hi) } else { 0.5 * (side_lo + side_hi) };
+        js::clamp(fenced, lo, hi)
+    }
+
+    /// The cars around: a slower car in the lane ahead (pass on the roomier side, or follow it) and cars alongside.
+    #[allow(clippy::similar_names)]
+    fn traffic(&mut self, t: &AiTrack, me: usize, cars: &[CarProjection], speed: f64, dt: f64) -> Traffic {
+        let my = cars[me];
+        let line_here = sample_grid(&self.plan.n, my.s, self.plan.ds) + self.cfg.line_offset_m;
+        // A second ahead, and at least the distance it takes to stop from here at half its braking
+        let horizon = 12.0 + speed + (speed * speed) / (2.0 * 0.5 * self.plan.limits.braking(speed, G));
+        let mut blocker: Option<(f64, CarProjection)> = None;
+        let (mut side_lo, mut side_hi) = (f64::NEG_INFINITY, f64::INFINITY);
+        for (j, o) in cars.iter().enumerate() {
+            if j == me {
+                continue;
+            }
+            let ds = t.delta_s(my.s, o.s);
+            if ds.abs() <= ALONGSIDE_M {
+                // Alongside: its side of the road is fenced off (a car right on top of this one is left to contact);
+                // one only a little ahead may be in the lane too, and is followed below
+                let d_lat = o.lateral_m - my.lateral_m;
+                if d_lat >= 0.3 {
+                    side_hi = js::min(side_hi, o.lateral_m - SIDE_GAP_M);
+                } else if d_lat <= -0.3 {
+                    side_lo = js::max(side_lo, o.lateral_m + SIDE_GAP_M);
+                }
+            }
+            if ds > 0.0 && ds < horizon {
+                let my_lane_there = self.lane_at(t, o.s, self.lane);
+                // A car far slower (stopped, spun, crossing) takes more of the road than its width
+                let overlap = LANE_OVERLAP_M + SLOW_CAR_EXTRA_M * js::clamp((speed - o.speed_ms - 5.0) / 10.0, 0.0, 1.0);
+                let in_lane = (o.lateral_m - my_lane_there).abs() < overlap || (o.lateral_m - my.lateral_m).abs() < overlap;
+                if in_lane && speed - o.speed_ms > -1.0 && blocker.is_none_or(|(d, _)| ds < d) {
+                    blocker = Some((ds, *o));
+                }
+            }
+        }
+        let (lo, hi) = Self::road_range(t, my.s);
+        let mut lane_target = 0.0;
+        let mut cap_ms = f64::INFINITY;
+        match blocker {
+            Some((ds, b)) => {
+                let closing = speed - b.speed_ms;
+                if self.pass_side == 0.0 && closing > 0.3 {
+                    // The side with more road, if a car fits there at all (the bolder the driver, the less it needs)
+                    // and no other car is in that lane from just behind to the end of the closing window
+                    let room_l = (b.lateral_m - SIDE_GAP_M) - lo;
+                    let room_r = hi - (b.lateral_m + SIDE_GAP_M);
+                    let need = 0.6 * (1.0 - self.cfg.aggression);
+                    let clear = |lane: f64| {
+                        cars.iter().enumerate().all(|(j, o)| {
+                            let d = t.delta_s(my.s, o.s);
+                            j == me || (o.s == b.s && o.lateral_m == b.lateral_m) || !(d > -LANE_CLEAR_BEHIND_M && d < horizon && (o.lateral_m - lane).abs() < LANE_OVERLAP_M)
+                        })
+                    };
+                    let (lane_r, lane_l) = (js::min(hi, b.lateral_m + SIDE_GAP_M), js::max(lo, b.lateral_m - SIDE_GAP_M));
+                    if room_r >= room_l && room_r >= need && clear(lane_r) {
+                        self.pass_side = 1.0;
+                    } else if room_l >= need && clear(lane_l) {
+                        self.pass_side = -1.0;
+                    } else if room_r >= need && clear(lane_r) {
+                        self.pass_side = 1.0;
+                    }
+                }
+                if self.pass_side != 0.0 {
+                    // The lane that runs past it, beside it
+                    lane_target = self.lane_of(t, b.s, js::clamp(b.lateral_m + self.pass_side * SIDE_GAP_M, lo, hi));
+                }
+                // Still in its way: hold a gap behind it
+                let overlap = LANE_OVERLAP_M + SLOW_CAR_EXTRA_M * js::clamp((speed - b.speed_ms - 5.0) / 10.0, 0.0, 1.0);
+                if (b.lateral_m - my.lateral_m).abs() < overlap {
+                    // A headway as well as a gap, and room for the car ahead braking as hard as this one can
+                    let gap = 6.0 + 5.0 * (1.0 - self.cfg.aggression) + 0.3 * speed;
+                    let a = 0.35 * self.plan.limits.braking(speed, G);
+                    let v_follow = if ds > gap { (b.speed_ms * b.speed_ms + 2.0 * a * (ds - gap)).sqrt() } else { b.speed_ms - 0.8 * (gap - ds) };
+                    cap_ms = js::max(0.0, v_follow);
+                }
+            }
+            None => {
+                self.pass_side = 0.0;
+                // Back onto the line only across road no car is on: one beside or just ahead between here and the
+                // line keeps the car in its lane (a rolling grid merges a car at a time)
+                let to = line_here;
+                let (a, b) = if to < my.lateral_m { (to, my.lateral_m) } else { (my.lateral_m, to) };
+                let blocked = cars.iter().enumerate().any(|(j, o)| {
+                    let d = t.delta_s(my.s, o.s);
+                    j != me && d > -LANE_CLEAR_BEHIND_M && d < 0.5 * horizon && o.lateral_m > a - LANE_OVERLAP_M && o.lateral_m < b + LANE_OVERLAP_M
+                });
+                if blocked {
+                    lane_target = self.lane;
+                }
+            }
+        }
+        // Into the lane across the road at a rate the aggression sets (m/s), in shares of the road on the side it is on
+        let (n, lo_n, hi_n) = self.line_and_road(t, my.s);
+        let side_m = if self.lane + lane_target < 0.0 { n - lo_n } else { hi_n - n };
+        let rate = (1.2 + 1.5 * self.cfg.aggression) * dt / js::max(2.0, side_m);
+        self.lane += js::clamp(lane_target - self.lane, -rate, rate);
+        Traffic { side_lo, side_hi, cap_ms }
+    }
+
+    /// `autopilot` on the plan: the inputs for car `me` of `cars` (every car's place, slot order) this fixed step of
+    /// `dt`, held to `speed_cap_ms` (the AI control's rejoin, ∞ otherwise). No allocation.
+    #[allow(clippy::too_many_lines, clippy::similar_names)]
+    pub fn compute_ai_input(&mut self, t: &AiTrack, v: &VehiclePhysics, me: usize, cars: &[CarProjection], speed_cap_ms: f64, dt: f64) -> VehicleInputs {
+        let p = cars[me];
+        let speed = v.speed_ms();
+        let traffic = self.traffic(t, me, cars, speed, dt);
+        self.traffic_cap_ms = traffic.cap_ms;
+        let plan: &DrivePlan = &self.plan;
+        let q = v.quaternion;
+        // The body's left (+x) and forward (+z) axes, horizontal parts
+        let (ex_x, ex_z) = (1.0 - 2.0 * (q.y * q.y + q.z * q.z), 2.0 * (q.x * q.z - q.w * q.y));
+        let (ez_x, ez_z) = (2.0 * (q.x * q.z + q.w * q.y), 1.0 - 2.0 * (q.x * q.x + q.y * q.y));
+        let (vx, vz) = (v.velocity.x, v.velocity.z);
+        let v_left = vx * ex_x + vz * ex_z;
+        let v_fwd = vx * ez_x + vz * ez_z;
+        let beta = det64::atan2(v_left, js::max(1.0, v_fwd));
+        let yaw_rate = v.angular_velocity.y;
+
+        // ---- Steering: pure pursuit on the plan's path (`planCurvature`), + left
+        let n_now = self.target_at(t, p.s, traffic.side_lo, traffic.side_hi);
+        let e_far = js::max(0.0, (n_now - p.lateral_m).abs() - 1.0);
+        let ld = js::max(js::max(TRACK_LOOK_MIN_M, speed * self.cfg.look_s), ((2.0 * speed * speed * e_far) / TRACK_REJOIN_MS2).sqrt());
+        let kc = t.at(&t.kappa, p.s + 0.5 * ld);
+        let n_mid = sample_grid(&plan.n, p.s + 0.5 * ld, plan.ds);
+        let s_look = t.wrap(p.s + ld / js::max(0.4, 1.0 - kc * n_mid));
+        let n_t = self.target_at(t, s_look, traffic.side_lo, traffic.side_hi);
+        let (lx, _, lz) = t.world_pos(s_look, n_t);
+        let (dx, dz) = (lx - v.position.x, lz - v.position.z);
+        let dl = js::hypot(dx, dz);
+        let alpha = det64::atan2(dx * ex_x + dz * ex_z, dx * ez_x + dz * ez_z);
+        let mut kappa = (2.0 * det64::sin(alpha)) / js::max(3.0, dl);
+        {
+            // The slow integral on the error here and now: + right across the road is −left on the body
+            let (rx, rz) = (t.at(&t.rx, p.s), t.at(&t.rz, p.s));
+            let right_on_left = rx * ex_x + rz * ex_z;
+            let err_left = (n_now - p.lateral_m) * right_on_left;
+            self.track_i = js::clamp(self.track_i + TRACK_KI * err_left * dt, -TRACK_I_MAX_MS2, TRACK_I_MAX_MS2);
+            kappa += self.track_i / js::max(100.0, speed * speed);
+        }
+        let yaw_err = speed * kappa - yaw_rate;
+        let k_yaw = v.wheelbase_m / js::max(10.0, speed);
+        let k_yaw_p = 0.5 + 3.0 * js::clamp((speed - 65.0) / 30.0, 0.0, 1.0);
+        let w = &v.wheels;
+        let front_peak_slip = {
+            let p = 0.5 * (w[0].peak_slip_angle_rad + w[1].peak_slip_angle_rad);
+            if p > 0.01 && p.is_finite() { p } else { 0.12 }
+        };
+        let front_brake_peak = js::max(0.02, 0.5 * (w[0].peak_brake_slip_ratio + w[1].peak_brake_slip_ratio));
+        let sx_f = (0.5 * (js::max(0.0, -w[0].slip_ratio) + js::max(0.0, -w[1].slip_ratio))) / front_brake_peak;
+        let peak = front_peak_slip * js::max(0.2, 1.15 * 1.15 - sx_f * sx_f).sqrt();
+        let beta_f = det64::atan2(v_left + yaw_rate * v.cg_to_front_m, js::max(1.0, v_fwd));
+        let raw = det64::atan(v.wheelbase_m * kappa) + 0.8 * beta + k_yaw_p * k_yaw * yaw_err + self.yaw_i;
+        let delta = js::clamp(raw, beta_f - peak, beta_f + peak);
+        let fronts_saturated = delta != raw;
+        if !fronts_saturated {
+            self.yaw_i = js::clamp(self.yaw_i + yaw_err * k_yaw * 2.0 * dt, -0.05, 0.05);
+        }
+        let compliance = 0.5 * (w[0].compliance_rad + w[1].compliance_rad);
+        let want_steer = js::clamp(-(delta - compliance) / js::max(1e-3, v.max_steer_rad), -1.0, 1.0);
+        // The rear stepping out: hands as quick as a driver's to catch it (the rear slip on the fronts' peak)
+        let rear_slip = js::max(w[2].slip_angle_rad.abs(), w[3].slip_angle_rad.abs()) / peak;
+        let catch = js::clamp((rear_slip - AP_REAR_GUARD) / 0.5, 0.0, 1.0);
+        let step = (STEER_RATE + STEER_CATCH_RATE * catch) * dt;
+        self.steer += js::clamp(want_steer - self.steer, -step, step);
+
+        // ---- Speed: `planSpeedTarget` on the open envelope (a tow runs past the top speed), at this driver's pace
+        // In dirty air the downforce lost is grip lost: the speeds it can carry fall with the root of the grip left,
+        // the share of its grip that is downforce at this speed read off its own limits
+        let df_lost = 1.0 - v.aero_wake.total_downforce_multiplier;
+        let pace = if df_lost > 0.0 && df_lost.is_finite() {
+            let aero_share = js::max(0.0, 1.0 - plan.limits.lateral(0.0, G) / plan.limits.lateral(speed, G));
+            self.cfg.skill * js::max(0.5, 1.0 - aero_share * df_lost).sqrt()
+        } else {
+            self.cfg.skill
+        };
+        let alien = js::clamp((self.cfg.skill - 0.95) / 0.1, 0.0, 1.0);
+        let lead = js::max(3.0, speed * 0.15);
+        let v0 = sample_grid(&plan.v_open, p.s + lead, plan.ds) * pace;
+        let v1 = sample_grid(&plan.v_open, p.s + lead + 6.0, plan.ds) * pace;
+        let a_ff = (v1 * v1 - v0 * v0) / 12.0;
+        let (mut v_target, mut pedal_ff) = if a_ff >= -0.5 && speed < v0 {
+            let ay_share = (sample_grid(&plan.kappa, p.s + lead, plan.ds).abs() * speed * speed) / plan.limits.lateral(speed, G);
+            if ay_share > 0.3 + 0.07 * alien {
+                let ve0 = sample_grid(&plan.v_expected, p.s + lead, plan.ds) * pace;
+                let ve1 = sample_grid(&plan.v_expected, p.s + lead + 6.0, plan.ds) * pace;
+                let a_exp = (ve1 * ve1 - ve0 * ve0) / 12.0;
+                (js::min(v0, ve0), js::clamp(a_exp / js::max(1.0, plan.limits.traction(speed)), 0.0, 1.0))
+            } else {
+                (f64::INFINITY, 1.0)
+            }
+        } else {
+            let ff = if a_ff >= 0.0 { 0.0 } else { a_ff / js::max(1.0, plan.limits.braking(speed, G) / plan.limits.grip_scale) };
+            (v0, js::clamp(ff, -1.0, 1.0))
+        };
+        // A cap below the plan (traffic, a rejoin) rules, with no feed-forward of the plan's own
+        let cap = js::min(js::min(speed_cap_ms, traffic.cap_ms), self.lane_speed_cap(t, p.s, self.lane, speed, pace));
+        if cap < v_target {
+            v_target = cap;
+            pedal_ff = 0.0;
+        }
+        let v_err = if v_target.is_finite() { v_target - speed } else { 100.0 };
+        let pedal_p = AP_PEDAL_P * v_err;
+        let sum = self.pedal_i + pedal_p;
+        if !(sum.abs() >= 1.0 && v_err.signum() == sum.signum()) {
+            self.pedal_i = js::clamp(self.pedal_i + v_err * 0.01 * (dt * 120.0), -1.0, 1.0);
+        }
+        let pedal = js::clamp(self.pedal_i + pedal_p + pedal_ff, -1.0, 1.0);
+        // The rear stepping out: ease both pedals so the rears grip again
+        let rear_cut = js::clamp(1.0 - AP_REAR_GUARD_GAIN * (rear_slip - AP_REAR_GUARD), 0.15, 1.0);
+        let squeeze = 2.5 + 0.8 * alien;
+        let throttle = js::min(js::max(0.0, pedal), self.throttle + squeeze * dt) * rear_cut;
+        self.throttle = throttle;
+        let mut brake = js::max(0.0, -pedal) * if fronts_saturated { 0.5 } else { 1.0 } * rear_cut;
+
+        // ---- Its own aids: traction control on the driven wheels' spin, ABS per wheel on its lock
+        let [dl, dr] = v.driven_wheels;
+        let spin = if speed > 3.0 { js::max(w[dl].slip_ratio, w[dr].slip_ratio) } else { 0.0 };
+        self.tc = if spin > TC_SPIN { js::max(0.2, self.tc - 12.0 * dt) } else { js::min(1.0, self.tc + 4.0 * dt) };
+        let mut abs = [1.0; 4];
+        for (i, wi) in w.iter().enumerate() {
+            let lock = if speed > 3.0 { js::max(0.0, -wi.slip_ratio) / js::max(0.02, wi.peak_brake_slip_ratio) } else { 0.0 };
+            self.abs[i] = if lock > ABS_LOCK { js::max(0.25, self.abs[i] - 25.0 * dt) } else { js::min(1.0, self.abs[i] + 8.0 * dt) };
+            abs[i] = self.abs[i];
+        }
+        if !brake.is_finite() {
+            brake = 0.0;
+        }
+        VehicleInputs {
+            throttle: throttle * self.tc,
+            brake,
+            brake_wheel_scale: Some(abs),
+            steer: if self.steer.is_finite() { self.steer } else { 0.0 },
+            ..VehicleInputs::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_is_held_to_its_ranges() {
+        let c = AiDriverConfig { skill: 2.0, aggression: -1.0, line_offset_m: f64::NAN, look_s: 0.22 }.clamped();
+        assert_eq!((c.skill, c.aggression, c.line_offset_m), (1.05, 0.0, 0.0));
+    }
+}
