@@ -353,6 +353,7 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "lc-math",
+ "lc-oracle",
  "lc-track",
  "serde",
  "serde_json",
