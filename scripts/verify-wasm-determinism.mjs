@@ -1,0 +1,148 @@
+#!/usr/bin/env node
+// Loads both sim WASM bundles (public/wasm/st and public/wasm/mt, built by
+// scripts/build-wasm.sh) in Node and checks that each reports the same determinism
+// golden digest, ABI layout fingerprint and SAB size as the native build pins.
+// Exit 0 only if every check passes. Run: node scripts/verify-wasm-determinism.mjs
+import { readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { performance } from 'node:perf_hooks';
+
+const EXPECTED_GOLDEN = 'a1eacc89afb1ace92239996331d64b56c71f5c954a6c18f3e0afea1f20c26082';
+const EXPECTED_ABI = '5463375fb97ca9880bb57d64cf5bb63dfd2f05aa875bde29f539148e3a601f26';
+const EXPECTED_SAB_BYTES = 23808;
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+const BUNDLES = [
+  { name: 'lc-sim-st', dir: 'public/wasm/st', threads: false },
+  { name: 'lc-sim-mt', dir: 'public/wasm/mt', threads: true },
+];
+
+// --- wasm import-section reader: the memory import's limits and shared flag ---
+function readLeb(bytes, pos) {
+  let result = 0n;
+  let shift = 0n;
+  for (;;) {
+    const b = bytes[pos++];
+    result |= BigInt(b & 0x7f) << shift;
+    shift += 7n;
+    if ((b & 0x80) === 0) return [Number(result), pos];
+  }
+}
+
+function memoryImport(bytes) {
+  let pos = 8; // magic + version
+  while (pos < bytes.length) {
+    const id = bytes[pos++];
+    let size;
+    [size, pos] = readLeb(bytes, pos);
+    const end = pos + size;
+    if (id !== 2) {
+      pos = end;
+      continue;
+    }
+    let count;
+    [count, pos] = readLeb(bytes, pos);
+    for (let i = 0; i < count; i++) {
+      const names = [];
+      for (let k = 0; k < 2; k++) {
+        let len;
+        [len, pos] = readLeb(bytes, pos);
+        names.push(new TextDecoder().decode(bytes.subarray(pos, pos + len)));
+        pos += len;
+      }
+      const kind = bytes[pos++];
+      const limits = () => {
+        const flags = bytes[pos++];
+        let initial;
+        let maximum;
+        [initial, pos] = readLeb(bytes, pos);
+        if (flags & 1) [maximum, pos] = readLeb(bytes, pos);
+        return { flags, initial, maximum, shared: (flags & 2) !== 0 };
+      };
+      if (kind === 0) [, pos] = readLeb(bytes, pos);
+      else if (kind === 1) { pos++; limits(); }
+      else if (kind === 2) return { module: names[0], field: names[1], ...limits() };
+      else if (kind === 3) pos += 2;
+      else if (kind === 4) { pos++; [, pos] = readLeb(bytes, pos); }
+      else throw new Error(`unknown import kind ${kind}`);
+    }
+    return null;
+  }
+  return null;
+}
+
+const failures = [];
+function check(label, actual, expected) {
+  const ok = actual === expected;
+  console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${label}: ${actual}${ok ? '' : ` (expected ${expected})`}`);
+  if (!ok) failures.push(`${label}: ${actual} !== ${expected}`);
+}
+
+// The rayon worker helper imported by the MT glue registers a message listener
+// on `self` when it loads. Node has no `self`; an inert EventTarget stands in.
+// The thread pool itself (initThreadPool) needs browser Web Workers and is not
+// started here.
+if (typeof globalThis.self === 'undefined') globalThis.self = new EventTarget();
+
+for (const b of BUNDLES) {
+  const jsPath = join(ROOT, b.dir, `${b.name}.js`);
+  const wasmPath = join(ROOT, b.dir, `${b.name}_bg.wasm`);
+  console.log(`${b.name}  (${relative(ROOT, wasmPath)})`);
+  let bytes;
+  try {
+    bytes = readFileSync(wasmPath);
+  } catch {
+    failures.push(`${b.name}: missing ${relative(ROOT, wasmPath)}; run scripts/build-wasm.sh`);
+    console.log('  FAIL bundle missing; run scripts/build-wasm.sh');
+    continue;
+  }
+  const jsBytes = statSync(jsPath).size;
+  console.log(`  wasm ${bytes.length} B, js glue ${jsBytes} B`);
+
+  const mod = await import(pathToFileURL(jsPath).href);
+  const mem = memoryImport(bytes);
+  const t0 = performance.now();
+  if (b.threads) {
+    if (!mem) {
+      failures.push(`${b.name}: no imported memory`);
+      console.log('  FAIL no imported memory (expected --import-memory)');
+      continue;
+    }
+    check('memory import shared', mem.shared, true);
+    const memory = new WebAssembly.Memory({
+      initial: mem.initial,
+      maximum: mem.maximum,
+      shared: true,
+    });
+    mod.initSync({ module: bytes, memory });
+    check('memory is SharedArrayBuffer', memory.buffer instanceof SharedArrayBuffer, true);
+    console.log(`  memory ${mem.module}.${mem.field} initial=${mem.initial} maximum=${mem.maximum} pages`);
+    check('initThreadPool exported', typeof mod.initThreadPool, 'function');
+  } else {
+    check('no imported memory (single-threaded)', mem === null, true);
+    mod.initSync({ module: bytes });
+  }
+  const tInit = performance.now() - t0;
+
+  const t1 = performance.now();
+  const golden = mod.determinism_golden_hex();
+  const tGolden = performance.now() - t1;
+  // A second run must agree (no hidden state).
+  const golden2 = mod.determinism_golden_hex();
+
+  check('determinism_golden_hex', golden, EXPECTED_GOLDEN);
+  check('determinism_golden_hex (2nd run)', golden2, EXPECTED_GOLDEN);
+  check('abi_layout_fingerprint_hex', mod.abi_layout_fingerprint_hex(), EXPECTED_ABI);
+  check('abi_total_bytes', mod.abi_total_bytes(), EXPECTED_SAB_BYTES);
+  check('wasm_has_threads', mod.wasm_has_threads(), b.threads);
+  console.log(`  init ${tInit.toFixed(1)} ms, 10k-vector golden ${tGolden.toFixed(1)} ms`);
+}
+
+if (failures.length) {
+  console.error(`\nverify-wasm-determinism: ${failures.length} failure(s)`);
+  for (const f of failures) console.error(`  - ${f}`);
+  process.exit(1);
+}
+console.log('\nverify-wasm-determinism: native, lc-sim-st and lc-sim-mt agree bit for bit');
