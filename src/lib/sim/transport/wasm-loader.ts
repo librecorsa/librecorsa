@@ -100,8 +100,43 @@ export function recommendedGridCap(mode: SimWasmMode, hc?: number): number {
   return (hc || 4) >= 6 ? 20 : 12;
 }
 
+/**
+ * The sim world a build exports (`crates/lc-wasm`, wasm-bindgen `WasmSimWorld`): one per worker, constructed with no
+ * arguments after the module is initialised. Every method is synchronous and may throw (a JS `Error` from a Rust
+ * `Err`); a throw from `step_500hz` leaves the world unusable.
+ *
+ * `step_500hz(image, steps)` works on a 23,808-byte SimSharedBuffer image (abi.ts layout) that the worker owns, never
+ * on the page's shared buffer: wasm-bindgen copies a `&mut [u8]` in and back out, which would overwrite words the
+ * page writes concurrently. The worker moves data between the image and the shared buffer and is the only writer of
+ * the shared buffer's header words.
+ *   in   cmd slot 0 (`SAB_CMD_OFFSET`): the newest InputCommand. Header words: ignored
+ *   out  pose slot 0 (cars 0..19, a car off the grid without `POSE_FLAG.VALID`), HUD slot 0, flux slot 0
+ *        FFB: `n` new samples, oldest first, in `ffb_ring[0..n)`, with `n` (0..256) in the header's `ffb_write_idx`
+ *   ret  the HudFrame's `tick_seq` after the steps
+ * `steps` is 1..1000 fixed steps of `FIXED_DT_S`; the worker never calls it with 0. Other image bytes may hold anything.
+ */
+export interface WasmSimWorldLike {
+  /** An `LCTG` v1 ground (track-codec.ts) */
+  load_track_lctg(bytes: Uint8Array): void;
+  /** An `LCTW` v1 wall set */
+  load_walls_lctw(bytes: Uint8Array): void;
+  /** An `LCS4` v1 chassis setup (setup-wire.ts) for car `carIdx` (0..19) */
+  load_setup_lcs4(carIdx: number, bytes: Uint8Array): void;
+  spawn_car(carIdx: number, vehicleCode: number, x: number, y: number, z: number, yawRad: number, speedMs: number): void;
+  set_water_mm(waterMm: number): void;
+  step_500hz(sabBytes: Uint8Array, steps: number): number;
+  /** SHA-256 of the canonical sim state, 64 lowercase hex digits */
+  state_sha256_hex(): string;
+  /** wasm-bindgen's destructor; nothing else is called after it */
+  free(): void;
+}
+
+export type WasmSimWorldCtor = new () => WasmSimWorldLike;
+
 /** What a wasm-bindgen `--target web` build of lc-sim exports (the parts this loader uses) */
 export interface SimWasmModule {
+  /** The sim world (wasm-sim-worker.ts constructs one); optional until crates/lc-wasm exports it */
+  WasmSimWorld?: WasmSimWorldCtor;
   /** wasm-bindgen's init: fetches and instantiates the `.wasm` beside the glue; `memory` for the threaded build */
   default(init?: { memory?: WebAssembly.Memory }): Promise<unknown>;
   /** wasm-bindgen-rayon's pool start (threaded build only) */
