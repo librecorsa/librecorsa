@@ -321,6 +321,16 @@ dependencies = [
 [[package]]
 name = "lc-ai"
 version = "0.1.0"
+dependencies = [
+ "criterion",
+ "lc-math",
+ "lc-oracle",
+ "lc-sim",
+ "lc-track",
+ "rayon",
+ "serde_json",
+ "sha2",
+]
 
 [[package]]
 name = "lc-desktop"

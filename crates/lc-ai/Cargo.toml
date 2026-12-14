@@ -8,5 +8,25 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Steps the grid's cars on Rayon's pool. Off (`--no-default-features`), the
+# cars step one after another on the calling thread (single-threaded wasm32).
+default = ["parallel"]
+parallel = ["dep:rayon"]
+# wasm32 with shared memory (threads): Rayon's pool on a spin lock, as the
+# browser's main thread may not block.
+wasm-threads = ["parallel", "rayon/web_spin_lock"]
+
+[dependencies]
+lc-math = { path = "../lc-math" }
+lc-track = { path = "../lc-track" }
+lc-sim = { path = "../lc-sim" }
+sha2.workspace = true
+rayon = { version = "1.12", optional = true }
+
 [lints]
 workspace = true
+
+[dev-dependencies]
+lc-oracle = { path = "../lc-oracle" }
+serde_json.workspace = true
