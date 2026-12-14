@@ -2,6 +2,7 @@
 
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { t as tr } from "@/i18n/runtime";
+import { CATALOGS, resolveLocale, SOURCE_LOCALE } from "@/i18n/catalogs";
 import { RenderProfiler } from "@/components/dev/RenderProfiler";
 import { HOSTED_ORIGIN } from "@/lib/hosted-content";
 import { registerAssetCache } from "@/lib/service-worker";
@@ -27,7 +28,18 @@ const loadBootModules = () =>
     import("@/lib/cars/car-registry"),
     import("@/lib/mods/mod-loader"),
   ]).then(([tracks, cars, mods]) => ({ tracks, cars, mods })));
-import { Button, Toast } from "@/components/ui";
+/**
+ * `?perf=1`: the load report (render/load-profiler.ts). It ships inert in the simulator's chunks (drive-session,
+ * scene-builder, the simulator shell and PerfReportCard import it); imported here on demand so TrackGate's own script
+ * stays as it was and, under `?perf=1`, the report starts before those chunks arrive
+ */
+const perfRequested = () => new URLSearchParams(window.location.search).getAll("perf").includes("1");
+const loadProfiler = () => import("@/lib/render/load-profiler");
+import { Button, notifications, notify, useNotifications } from "@/components/ui";
+import { LIGHTS, LOADING_ROOT, LoadingShell } from "@/components/menu/LoadingShell";
+import { centreFrame, ultrawideFrame, type UiFrame } from "@/lib/display/ui-frame";
+import { tripleFits } from "@/lib/display/screen-layout";
+import { useSavedInterfaceSettings } from "@/lib/settings/ui-prefs";
 import {
   beginTrackLoad,
   browserStore,
@@ -54,6 +66,9 @@ import { askForControllerInput, assessBrowser, readBrowserEnv, type BrowserFeatu
 const ERROR_NOTICE_MS = 6000;
 /** How long the safe-start line stays up (ms) */
 const SAFE_START_NOTICE_MS = 9000;
+/** The notification centre's ids for the failed load and the start-up lines */
+const ERROR_ID = "track-error";
+const START_ID = "track-start:";
 
 type Store = ReturnType<typeof browserStore>;
 
@@ -156,6 +171,57 @@ function pageStartAdvice(store: Store, gpu: GpuClass, touch: boolean): PageStart
   return browser ? { kind: "browser", browser } : null;
 }
 
+/**
+ * The loading screen's first frame (the route's placeholder, LoadingShell) while the circuit's data and the simulator's
+ * code arrive: the simulator's own loading screen then takes over with nothing on the screen moving. On three screens
+ * (or a 32:9 one) in the frame the simulator keeps its UI to (LibreCorsaSimulator.tsx `uiFrameRect`), as its loading
+ * screen will be
+ */
+const WaitingShell: React.FC = () => {
+  const shell = (
+    <div className={LOADING_ROOT} {...waitingLanguage()}>
+      <LoadingShell
+        value={0}
+        percent={0}
+        lit={0}
+        lightsOut={false}
+        lightsLabel={tr("menu.loading.lights", { lit: "0", total: String(LIGHTS) })}
+        stage={tr("menu.loading.startingUp")}
+      />
+    </div>
+  );
+  const frame = waitingFrame();
+  return frame ? (
+    <div className="absolute inset-y-0" style={{ left: frame.x, width: frame.w, containerType: "size", contain: "layout paint" }}>
+      {shell}
+    </div>
+  ) : (
+    shell
+  );
+};
+
+/**
+ * The language and direction the page is about to take (the i18n runtime sets them on <html> once the language's
+ * messages are in, as applyLanguage chooses it): the shell lays itself out and picks its fonts that way from its first
+ * frame, so a right-to-left language does not flip it under the player
+ */
+function waitingLanguage(): { lang?: string; dir?: "rtl" } {
+  if (typeof window === "undefined") return {};
+  const link = new URLSearchParams(window.location.search).get("lang");
+  const browser = navigator.languages?.length ? navigator.languages : [navigator.language];
+  const target = link && (link in CATALOGS || link === SOURCE_LOCALE) ? link : resolveLocale(loadPlayerSettings().ui.language, browser);
+  const catalog = CATALOGS[target];
+  return catalog ? { lang: target, dir: catalog.dir === "rtl" ? "rtl" : undefined } : {};
+}
+
+/** The simulator's UI frame as it will start: the centre screen of three (the saved screens setting), or 32:9's */
+function waitingFrame(): UiFrame | null {
+  if (typeof window === "undefined") return null;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  return loadPlayerSettings().screens.mode === "triple" && tripleFits(w, h) ? centreFrame(w, h) : ultrawideFrame(w, h);
+}
+
 /** Checked once per page load so React StrictMode's doubled mount effect sees the same crash-guard result */
 let crashedLoadChecked = false;
 let crashedLoadResult: TrackLoadGuard | null = null;
@@ -169,6 +235,14 @@ function readCrashedTrackLoadOnce(store: Store): TrackLoadGuard | null {
   return crashedLoadResult;
 }
 
+/** The page start's advice card, in the top corner: under the start-up lines while they show at the top centre */
+function StartAdvice({ advice, onDismiss }: { advice: PageStartAdvice | null; onDismiss: () => void }) {
+  // Read here, not in TrackGate, so a message's every change never draws the simulator again
+  const snap = useNotifications();
+  const below = !snap.covered && snap.items.some((i) => i.status === "shown" && i.id.startsWith(START_ID));
+  return <BrowserAdviceNotice advice={advice} onDismiss={onDismiss} placement={below ? "topBelowToast" : "top"} />;
+}
+
 /**
  * Activates the chosen circuit before the simulator mounts, and remounts it (fresh scene, physics and
  * menus) when the player picks another one from the title menu.
@@ -176,6 +250,9 @@ function readCrashedTrackLoadOnce(store: Store): TrackLoadGuard | null {
 export const TrackGate: React.FC = () => {
   // The live count on the title screen: a heartbeat a minute while this page is in view, across circuit reloads
   useLiveHeartbeat();
+  // The saved interface size (and units, palette) before the simulator reads its save: the loading screen's first frame
+  // below is drawn at the size the simulator's own will be
+  useSavedInterfaceSettings();
   const [trackId, setTrackId] = useState<string | null>(null);
   /** The circuit the simulator is mounted on (null before the first load lands) */
   const trackIdRef = useRef<string | null>(null);
@@ -200,13 +277,18 @@ export const TrackGate: React.FC = () => {
   const requestRef = useRef(0);
   const select = useCallback(async (id: string, opts?: { remember?: boolean }) => {
     const req = ++requestRef.current;
+    const pickedAtMs = performance.now();
     // A new pick replaces the last one's notice
     setError(null);
+    // `?perf=1`: the load report's module in hand before the pick lands, so its new run starts before the remount
+    const profiler = perfRequested() ? await loadProfiler() : null;
     const { tracks } = await loadBootModules();
     if (req !== requestRef.current) return;
     try {
       const info = await tracks.activateTrack(id, opts);
       if (req !== requestRef.current) return;
+      // `?perf=1`: the mounted circuit is about to change, so a new load report starts, timed from the pick
+      if (profiler && trackIdRef.current !== null && info.id !== trackIdRef.current) profiler.noteCircuitPick(pickedAtMs);
       if (info.id !== trackIdRef.current) beginTrackLoad(browserStore(), info.id, Date.now());
       trackIdRef.current = info.id;
       setTrackId(info.id);
@@ -246,6 +328,8 @@ export const TrackGate: React.FC = () => {
   }, [select]);
 
   useEffect(() => {
+    // `?perf=1`: the load report starts first (its long frames from the page's start are buffered by the browser)
+    if (perfRequested()) void loadProfiler().then((p) => p.startLoadProfiler());
     // Before anything loads: a browser without WebGL 2 or WebAssembly is told what's missing (#12)
     const support = assessBrowser(readBrowserEnv());
     if (support.xbox) askForControllerInput();
@@ -324,19 +408,36 @@ export const TrackGate: React.FC = () => {
     };
   }, []);
 
+  // The start-up lines through the notification centre (docs/DESIGN.md §11), each once: they wait while the loading
+  // screen covers them and run their time on the title. Until the simulator mounts the centre, they wait unseen
+  const saidStart = useRef(new Set<string>());
   useEffect(() => {
-    if (!startNotices.length) return;
-    const id = window.setTimeout(() => setStartNotices([]), SAFE_START_NOTICE_MS);
-    return () => window.clearTimeout(id);
+    for (const line of startNotices) {
+      if (saidStart.current.has(line)) continue;
+      saidStart.current.add(line);
+      notify({ id: `${START_ID}${line}`, tone: "info", title: line, duration: SAFE_START_NOTICE_MS });
+    }
   }, [startNotices]);
 
   // A newer build deployed while the game is open: the menus offer the reload (build-update.ts)
   useEffect(() => watchForUpdates(), []);
 
+  // A failed circuit load is said wherever the player is, over the menus too, at once; a new pick takes it back
   useEffect(() => {
-    if (!error) return;
-    const id = window.setTimeout(() => setError(null), ERROR_NOTICE_MS);
-    return () => window.clearTimeout(id);
+    if (!error) {
+      notifications.dismiss(ERROR_ID);
+      return;
+    }
+    notify({
+      id: ERROR_ID,
+      tone: "danger",
+      priority: "urgent",
+      title: error,
+      duration: ERROR_NOTICE_MS,
+      onDismiss: (reason) => {
+        if (reason !== "program") setError(null);
+      },
+    });
   }, [error]);
 
   if (unsupported) return <Unsupported missing={unsupported} />;
@@ -382,33 +483,15 @@ export const TrackGate: React.FC = () => {
       </NoCircuit>
     );
   }
-  if (!trackId) return null;
+  if (!trackId) return <WaitingShell />;
   return (
     <>
       <RenderProfiler id="sim">
-        <Suspense fallback={null}>
+        <Suspense fallback={<WaitingShell />}>
           <LibreCorsaSimulator key={`${trackId}:${mount}`} trackId={trackId} onSelectTrack={select} onRestart={restart} />
         </Suspense>
       </RenderProfiler>
-      {/* Over the menus: a failed circuit load is said wherever the player is */}
-      <div
-        role="alert"
-        className="lc-ui-zoom pointer-events-none fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] left-[max(1rem,env(safe-area-inset-left))] z-(--z-lc-notice) mx-auto flex w-fit max-w-[calc(100%-2rem)] justify-center"
-      >
-        {error ? <Toast tone="bad">{error}</Toast> : null}
-      </div>
-      {/* At the top: the loading screen's own prompt sits along the bottom */}
-      <div
-        role="status"
-        className="lc-ui-zoom pointer-events-none fixed top-[calc(env(safe-area-inset-top,0px)+1rem)] right-[max(1rem,env(safe-area-inset-right))] left-[max(1rem,env(safe-area-inset-left))] z-(--z-lc-notice) mx-auto flex w-fit max-w-[calc(100%-2rem)] flex-col items-center gap-2"
-      >
-        {startNotices.map((line) => (
-          <Toast key={line} tone="info">
-            {line}
-          </Toast>
-        ))}
-      </div>
-      {startAdvice ? <BrowserAdviceNotice advice={startAdvice} onDismiss={closeStartAdvice} placement={startNotices.length ? "topBelowToast" : "top"} /> : null}
+      <StartAdvice advice={startAdvice} onDismiss={closeStartAdvice} />
     </>
   );
 };

@@ -50,7 +50,8 @@ import { Button } from "./ui/Button";
 import { Icon } from "./ui/icons/Icon";
 import { KeyCap, PadGlyph } from "./ui/prompts";
 import { HudModeContext, type HudMode } from "./hud/hud-mode";
-import { type AeroNotice, aeroNotice, aeroReadout, latestAeroEvent } from "./hud/aero-label";
+import { drivingHudOff } from "@/lib/show/results-backdrop";
+import { type AeroNotice, aeroNotice, aeroReadout, carHasDrs, latestAeroEvent } from "./hud/aero-label";
 import { LibreCorsaLogo } from "./ui/LibreCorsaLogo";
 import { InputTrace } from "./hud/InputTrace";
 import { PedalBars, pedalLayers } from "./hud/PedalBars";
@@ -72,6 +73,12 @@ import { PitStopOverlay } from "./hud/PitStopOverlay";
 import { TyreCallChip } from "./hud/TyreCallChip";
 import { QualityNotice } from "./hud/QualityNotice";
 import { RaceIncidentFeed } from "./hud/RaceIncidentFeed";
+import { noticesCompact } from "./hud/race-messages";
+import { WrongWayNotice } from "./hud/WrongWayNotice";
+import { RecoveryPrompt } from "./hud/RecoveryPrompt";
+import { LowFuelNotice } from "./hud/LowFuelNotice";
+import { InputOffNotice } from "./hud/InputOffNotice";
+import { inputOffNotice } from "@/lib/input/input-off-notice";
 import { DamageWidget } from "./hud/DamageWidget";
 import { carClassCode } from "./hud/styles/game-style-parts";
 import { DamageAlert, useDamageAlert } from "./hud/DamageAlert";
@@ -82,7 +89,7 @@ import type { ReplayCarOption } from "@/lib/drive-session";
 import { TouchControls, type TouchCarState, type TouchControlsProps } from "./hud/TouchControls";
 import { getTrackInfo } from "@/lib/track-registry";
 import { useInputMode } from "./menu/input-mode";
-import { ACTIVE_TRACK_ID } from "@/lib/track-data";
+import { ACTIVE_TRACK_ID, getActivePointToPoint } from "@/lib/track-data";
 import { BladeHud, BLADE_STYLE } from "./hud/styles/BladeHud";
 import { TracksideHud, TRACKSIDE_STYLE } from "./hud/styles/TracksideHud";
 import { PitWallHud, PIT_WALL_STYLE } from "./hud/styles/PitWallHud";
@@ -132,6 +139,7 @@ import type { PodiumUi } from "@/lib/render/podium-shot";
 import type { PreRaceShowUi } from "@/lib/render/pre-race-show";
 import { PreRaceShow } from "./hud/pre-race/PreRaceShow";
 import { RaceBroadcast } from "./hud/RaceBroadcast";
+import { playerDriving } from "@/lib/broadcast/battle";
 import type { RaceRecord } from "@/lib/sim/race-history";
 import { uiViewportWidth } from "@/lib/display/ui-frame";
 import { HotHudProvider, LIVE_KEYS, LiveSlot, useHotHud, type HotKeys } from "./hud/hot-hud";
@@ -249,6 +257,11 @@ interface F1TelemetryHudProps extends MultiplayerPanelProps {
   onToggleTvCamera?: () => void;
   /** Off the track: the crimson edge glow that breathes behind the HUD, which the renderer draws into the frame */
   onOffTrackGlow?: (on: boolean) => void;
+  /**
+   * The race results are up over the drive (also under the pause menu opened over them): the session fades the
+   * drive's sound and films the car from outside behind them (show/results-backdrop.ts)
+   */
+  onResultsShown?: (on: boolean) => void;
   onChangeTireCompound: (compound: TireCompound) => void;
   /** The MFD Pit page's choices: next tyres, repairs, the box call (pit/pit-stop.ts) */
   onChangePitStrategy?: (patch: Partial<PitStrategyState>) => void;
@@ -286,6 +299,8 @@ interface F1TelemetryHudProps extends MultiplayerPanelProps {
   nowPlaying?: NowPlaying | null;
   onSkipTrack?: () => void;
   keyNames?: Partial<Record<"camera" | "freeCamera" | "tvCamera" | "racingLine" | "mute" | "mouseSteer" | "autopilot" | "restart" | "shiftUp" | "shiftDown" | "board" | "headlights" | "pitLimiter", string>>;
+  /** The free camera's button on the controller and on the wheel, as printed (null: none bound), for the notice while it is on */
+  freeCameraButtons?: Partial<Record<"controller" | "wheel", string | null>>;
   /** The lap board's gear: when it opens (the HUD setting), changed from the board itself; without it, no lap board */
   onChangeBoardWidget?: (mode: BoardWidgetMode) => void;
   /** HUD layout preset, size and optional widgets */
@@ -414,7 +429,7 @@ function touchCarState(t: CarTelemetry, lights: boolean): TouchCarState {
   const speedBand = absSpeed < 5 ? 0 : absSpeed <= 15 ? 10 : 20;
   return {
     hasErs: channels?.hasErs ?? true,
-    hasAero: (!channels || channels.hasDrs) && t.overtakingRules !== "none",
+    hasAero: carHasDrs(t),
     aeroOpen: aero.open,
     // A car without the DRS channel cannot say where the flaps may open: its button never looks unusable
     aeroArmed: aero.armed || !channels,
@@ -579,10 +594,13 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   const hudModeRef = useRef(hudMode);
   hudModeRef.current = hudMode;
   // The HUD pad button (R3 by default) clears every panel off the screen; start lights and alerts stay
-  const [hudHidden, setHudHidden] = useState(false);
+  const [hudOff, setHudOff] = useState(false);
+  // ... and the race results clear them too, as the podium does: the results are read over the car's cool-down lap, not
+  // over a speedometer (the results card itself is not one of these panels)
+  const hudHidden = drivingHudOff(hudOff, hudMode);
   // The editor opens on the HUD with every panel up, from the layout as saved
   useEffect(() => {
-    if (editMode) setHudHidden(false);
+    if (editMode) setHudOff(false);
     else {
       setDraftParts(null);
       setDraftTouchParts(null);
@@ -591,7 +609,8 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   const [hiddenNote, setHiddenNote] = useState(false);
   useEffect(() => {
     const toggle = () => {
-      if (hudModeRef.current !== "hidden") setHudHidden((h) => !h);
+      // (not under the results either: the panels are off there whatever the switch says)
+      if (hudModeRef.current === "live") setHudOff((h) => !h);
     };
     window.addEventListener(HUD_TOGGLE_EVENT.hud, toggle);
     return () => window.removeEventListener(HUD_TOGGLE_EVENT.hud, toggle);
@@ -607,11 +626,11 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
     return () => window.removeEventListener(HUD_TOGGLE_EVENT.gtSimList, flip);
   }, [listKeyLive, onChangeSettings]);
   useEffect(() => {
-    setHiddenNote(hudHidden);
-    if (!hudHidden) return;
+    setHiddenNote(hudOff);
+    if (!hudOff) return;
     const id = window.setTimeout(() => setHiddenNote(false), 2500);
     return () => window.clearTimeout(id);
-  }, [hudHidden]);
+  }, [hudOff]);
 
 
   const lightsPhase = race?.phase === "lights";
@@ -653,6 +672,9 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   // A layout that shows race control's calls or the pit stop itself (now, with the player's switches): the shared
   // notices step aside for those
   const ownCalls = ownsNotices(style?.ownRaceControl, hud);
+  // The player's say over the shared notices (Settings > Display > HUD): one slim line each, and which of them show
+  const compactNotices = noticesCompact(hud, phone);
+  const raceMessages = hud?.raceMessages ?? "all";
   // GT-Like's own pit-lane panel counts as the layout showing the pit stop itself
   const ownPitStop = ownsNotices(style?.ownPit, hud) || gtPitPanel;
   const thirdPartySkin = thirdPartySkinOf(preset, phone);
@@ -817,6 +839,13 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
     onOffTrackGlow?.(offTrackGlow);
     return () => onOffTrackGlow?.(false);
   }, [offTrackGlow, onOffTrackGlow]);
+  // The results are up, or wait under the pause menu: what is behind them changes with them (the session's part)
+  const resultsShown = showResults && Boolean(race) && !props.watch && !props.replay;
+  const { onResultsShown } = props;
+  useEffect(() => {
+    onResultsShown?.(resultsShown);
+    return () => onResultsShown?.(false);
+  }, [resultsShown, onResultsShown]);
   const aeroSkinTone: SkinTone =
     aeroNoticeNow?.tone === "good"
       ? "gain"
@@ -914,6 +943,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
               shown={hudMode === "live" && !hudHidden && !lightsPhase}
               scale={scale}
               layout={preset}
+              playerDriving={!props.watch && !props.replay && !t.aiAutopilot && playerDriving(t.race)}
             />
           ) : null,
         )
@@ -965,7 +995,8 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
             layouts that show the delta up here themselves */}
         {hud?.deltaBar && !phone && !style?.ownDeltaBar && !lightsPhase && !rollingPhase ? <DeltaBar deltaS={deltaS} runId={telemetry.runId ?? 0} /> : null}
         {/* The race's last lap, called as the leader starts it (mounted through the lights, which arm it) */}
-        {race ? <FinalLapNotice race={race} /> : null}
+        {/* It ends on its own clock: under the hot writer this layer does not render again to end it */}
+        {race ? live(LIVE_KEYS, (t) => <FinalLapNotice race={t.race} />) : null}
         {!lightsPhase && !ownCalls ? (
           live(
             // An excursion under judgement, or a place owed back, counts down; the strike card itself does not
@@ -980,10 +1011,43 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
                 race={Boolean(t.race)}
                 yellow={Boolean(t.race?.yellow || t.race?.vsc)}
                 yellowGiveBack={t.race?.giveBack}
+                compact={compactNotices}
+                show={raceMessages}
               />
             ),
           )
         ) : null}
+        {/* Driving the wrong way round the lap, outside an online race (there the steward says it): the car's own
+            readings, so every tick; never in a replay, watching, or on a point-to-point course's return road */}
+        {!lightsPhase
+          ? live(LIVE_KEYS, (t) => (
+              <WrongWayNotice
+                t={t}
+                lapLengthM={track.totalLengthM}
+                active={!props.replay && !props.watch && !getActivePointToPoint()}
+                compact={compactNotices}
+              />
+            ))
+          : null}
+        {/* The car is not taking the steering and pedals (the free camera, the autopilot): what gives it back (#432) */}
+        {live(
+          (t) => [t.aiAutopilot, t.drivingInput, t.race ? playerDriving(t.race) : true],
+          (t) => (
+            <InputOffNotice
+              notice={inputOffNotice({
+                cameraMode,
+                autopilot: t.aiAutopilot,
+                own: !props.replay && !props.watch && !paused && !props.seatPanel,
+                flagged: t.race ? !playerDriving(t.race) : false,
+                device: t.drivingInput,
+                freeCameraKey: props.keyNames?.freeCamera,
+                autopilotKey: props.keyNames?.autopilot,
+                freeCameraButton: props.freeCameraButtons,
+              })}
+              compact={compactNotices}
+            />
+          ),
+        )}
         {/* A room's race director's flag over the race, and a drive-through or stop-go to serve (its speed moves) */}
         {!lightsPhase && race ? live(LIVE_KEYS, (t) => (t.race ? <RaceFlagBanner race={t.race} speedKmh={t.speedKmh} /> : null)) : null}
         {!lightsPhase && telemetry.pit && !ownPitStop
@@ -993,6 +1057,9 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
         {!lightsPhase
           ? live(LIVE_KEYS, (t) => <TyreCallChip telemetry={t} compound={tireCompound} waterMm={props.weather?.waterMm} compounds={props.tyreCompounds} />)
           : null}
+        {/* Low fuel, in every layout: once under 1.5 laps of the measured use, once under half a lap */}
+        {!lightsPhase ? live(LIVE_KEYS, (t) => <LowFuelNotice t={t} active={!props.replay && !props.watch} compact={compactNotices} />) : null}
+        {live(LIVE_KEYS, (t) => <RecoveryPrompt t={t} active={!props.replay && !props.watch} compact={compactNotices} />)}
         {props.careerChip ?? null}
         {!lightsPhase && race && !ownCalls ? (
           <RaceIncidentFeed
@@ -1003,6 +1070,8 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
             blueFlagWarn={race.blueFlagWarn}
             lappedAhead={race.lappedAhead}
             vsc={race.vsc}
+            compact={compactNotices}
+            show={raceMessages}
           />
         ) : null}
         {!lightsPhase ? <DamageAlert event={damageAlert} carClass={carClass} /> : null}
@@ -1300,8 +1369,9 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
         </div>
       ) : null}
 
-      {/* Mounted only while it can take input: under the pause menu or a replay it would be a second focus owner */}
-      {showResults && race && !hidden ? (
+      {/* Mounted only while it can take input: under the pause menu, a replay or the layout editor it would be a second
+          focus owner */}
+      {showResults && race && !hidden && !editMode ? (
         <div dir={pageDir} className="pointer-events-auto">
           <RaceResults
             race={race}

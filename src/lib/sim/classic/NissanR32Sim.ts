@@ -84,11 +84,11 @@ export const NISSAN_R32_SIM_PROFILE: CarSimProfile = {
   // [spec car.ini FUEL CONSUMPTION]
   fuelLPerS1000Rpm: 0.004,
   // Levels index the electronics tables from the most intrusive (12): TC 3 (9.7 %) is the level nearest the data's
-  // 10 %; its 12.5 % ABS is ABS 2 on the one scale (abs-levels.ts). TC + ABS takes ABS 3, Full ABS 6. No TC or ABS on
-  // Pro: the car has neither
+  // 10 %; its 12.5 % ABS is ABS 2 on the one scale (abs-levels.ts). TC + ABS takes TC 3 and ABS 3, Full ABS TC 5 and
+  // ABS 6. No TC or ABS on Pro: the car has neither, and its TC dial stays off there (F12026CarSim.setLiveTuner)
   assistDials: {
     pro: { tcLevel: 0, tc2Level: 6, absLevel: 0 },
-    semi_pro: { tcLevel: 0, tc2Level: 6, absLevel: 3 },
+    semi_pro: { tcLevel: 3, tc2Level: 6, absLevel: 3 },
     assisted: { tcLevel: 5, tc2Level: 9, absLevel: 6 },
   },
   autopilotTc: { semi_pro: 0, assisted: 9 },

@@ -186,5 +186,56 @@
     "lapTimes": "Jede auf dieser Strecke eingetragene Runde, in jedem Auto und mit jedem Setup. Deine schnellste bleibt in der Bestenliste.",
     "timeTrials": "Strecke und Auto vorgegeben, dieselben Regeln für alle: jede Woche ein neues Zeitfahren, dazu die bleibende Middle-Gear-Bestenliste. Die Schnellsten der Woche bekommen Medaillen.",
     "hallOfFame": "Wer auf jeder viel befahrenen Bestenliste die schnellste Runde hält, und die Medaillen aus jeder abgeschlossenen Zeitfahren-Woche."
+  },
+  "career": {
+    "title": "Karriere-Bestenliste",
+    "disciplineLabel": "Disziplin",
+    "listLabel": "Karrieren auf der Bestenliste ({discipline})",
+    "seasons": "{count, plural, one {# Saison} other {# Saisons}}",
+    "topSeries": "Höchste Serie: {series}",
+    "points": "{score} Pkt.",
+    "total": "{count, plural, one {# Karriere} other {# Karrieren}}",
+    "openCareer": "Karriere von {name} öffnen",
+    "status": {
+      "active": "Aktiv",
+      "complete": "Abgeschlossen",
+      "over": "Vorbei"
+    },
+    "notOnBoard": "Noch keine deiner Karrieren in dieser Disziplin steht auf der Bestenliste. Schließe eine Saison ab, dann geht sie hoch.",
+    "oldSeasonsLeftOut": "{count, plural, one {# Saison, die du vor der neuen Wertung gefahren bist, zählt} other {# Saisons, die du vor der neuen Wertung gefahren bist, zählen}} hier nicht.",
+    "oldCareerOff": "Karrieren, die nur nach der alten Wertung gefahren wurden, kommen nicht auf die Bestenliste.",
+    "empty": "Noch keine Karrieren auf dieser Bestenliste. Schließe eine Saison ab, um den Anfang zu machen.",
+    "loading": "Karriere-Bestenliste wird geladen",
+    "error": "Die Karriere-Bestenliste hat eine Antwort geschickt, die ich nicht lesen konnte.",
+    "offline": "Die Karriere-Bestenliste ist nicht erreichbar. Prüfe deine Verbindung.",
+    "closed": "Die Karriere-Bestenliste ist gerade geschlossen.",
+    "retry": "Erneut versuchen",
+    "more": "Mehr anzeigen",
+    "detail": {
+      "summary": "{score} Pkt. in {count, plural, one {# Saison} other {# Saisons}}",
+      "season": "Saison {n}: {series}",
+      "attempt": "Versuch {attempt}",
+      "place": "P{position} von {grid}",
+      "promoted": "Aufgestiegen",
+      "roundsLabel": "Läufe von Saison {n}",
+      "round": "Lauf",
+      "circuit": "Strecke",
+      "finish": "Platz",
+      "multiplier": "Multiplikator",
+      "score": "Punkte",
+      "dnf": "DNF",
+      "mult": "×{mult}",
+      "loading": "Diese Karriere wird geladen",
+      "error": "Diese Karriere konnte nicht geladen werden.",
+      "gone": "Diese Karriere steht nicht mehr auf der Bestenliste."
+    },
+    "send": {
+      "placed": "Karriere an die Bestenliste gesendet: P{rank} von {total}",
+      "later": "Deine Karriere konnte nicht an die Bestenliste gesendet werden. Ich versuche es nach deiner nächsten Saison noch einmal.",
+      "taken": "Dein Fahrername ist auf den Online-Bestenlisten schon vergeben, deshalb wurde deine Karriere nicht gesendet. Ändere ihn in deinem Profil, dann geht sie nach deiner nächsten Saison hoch.",
+      "name": "Dein Fahrername ist auf den Online-Bestenlisten nicht erlaubt, deshalb wurde deine Karriere nicht gesendet.",
+      "banned": "Dieser Fahrer kann nichts auf den Online-Bestenlisten einreichen.",
+      "refused": "Die Karriere-Bestenliste hat diese Karriere nicht angenommen."
+    }
   }
 }

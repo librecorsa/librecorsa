@@ -16,10 +16,10 @@ import { usePhoneLayout } from "@/components/hud/styles/PhoneHud";
 import type { SetupStepProps } from "./steps/types";
 import { isTouchDevice } from "@/lib/input/touch-input";
 import { LibreCorsaLogo } from "@/components/ui/LibreCorsaLogo";
-import { Button, SettingsDetailProvider } from "@/components/ui";
+import { Button, ScreenTransition, SettingsDetailProvider, useSlidingIndicator } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { KeyCap, PadGlyph, PromptBar } from "@/components/ui/prompts";
-import { cx } from "@/components/ui/styles";
+import { CHOSEN_INK, CHOSEN_MARK, CHOSEN_PILL, cx, MOTION } from "@/components/ui/styles";
 import { SettingsEnvProvider, type SettingsEnv } from "@/components/settings/env";
 import { FromWebsite } from "@/components/launcher/FromWebsite";
 
@@ -86,6 +86,14 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
   const last = stepIndex === steps.length - 1;
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  // The step rail's one chosen marker, which slides down (or back up) the rail as the steps go by
+  const railRef = useRef<HTMLElement | null>(null);
+  const { indicatorRef: railMarkRef, ready: railMarked } = useSlidingIndicator(
+    railRef,
+    '[aria-current="step"]',
+    String(stepIndex),
+    steps.join("|"),
+  );
   const nextBtnRef = useRef<HTMLButtonElement | null>(null);
   const [enterAdvances, setEnterAdvances] = useState(true);
   /** The player chose a device on the first step: auto-detect must not override it when they come back to it */
@@ -120,7 +128,12 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
     // key-rebinding), land on Next so Enter continues straight through and Up moves into the bindings.
     const raf = requestAnimationFrame(() => {
       const body = bodyRef.current;
-      const el = body?.querySelector<HTMLElement>("[data-nav-default]") ?? nextBtnRef.current;
+      // Only in the step coming in (the one going still fades over it for a moment, inert), and never a control
+      // greyed out with its reason (Calibrate with no wheel): there Enter would do nothing, so Next takes the cursor
+      const fresh = [...(body?.querySelectorAll<HTMLElement>("[data-nav-default]") ?? [])].find(
+        (el) => !el.closest("[inert]") && el.getAttribute("aria-disabled") !== "true",
+      );
+      const el = fresh ?? nextBtnRef.current;
       el?.focus({ preventScroll: true });
       syncEnterHint();
     });
@@ -145,11 +158,20 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
     if (step === "driver") onConfirmDriverName?.();
     onFinish();
   };
-  const next = () => (last ? finish() : setStepIndex(stepIndex + 1));
-  const back = () => (stepIndex === 0 ? onExit() : setStepIndex(stepIndex - 1));
+  /**
+   * To another step. A cursor inside the step going waits on Next first, so the step coming in never hands it to its
+   * first control (on Keyboard, a key slot that Enter would start rebinding): the step's own default, or Next, takes
+   * it once the step is in (the effect above), as when the old step's control simply went
+   */
+  const goTo = (i: number) => {
+    if (bodyRef.current?.contains(document.activeElement)) nextBtnRef.current?.focus({ preventScroll: true });
+    setStepIndex(i);
+  };
+  const next = () => (last ? finish() : goTo(stepIndex + 1));
+  const back = () => (stepIndex === 0 ? onExit() : goTo(stepIndex - 1));
   // Q / E and LB / RB move strictly between steps without accidentally exiting on step 1 or launching on the last step
-  const prevStep = () => setStepIndex((i) => Math.max(0, i - 1));
-  const nextStep = () => setStepIndex((i) => Math.min(steps.length - 1, i + 1));
+  const prevStep = () => goTo(Math.max(0, stepIndex - 1));
+  const nextStep = () => goTo(Math.min(steps.length - 1, stepIndex + 1));
 
   // B / Esc back, Menu next, LB / RB (Q / E) step back / next; Enter advances on confirmed choices or Next
   useFocusNav(rootRef, { onBack: back, onStart: next, onPrevTab: prevStep, onNextTab: nextStep, autoFocus: false });
@@ -183,7 +205,7 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
   return (
     <div
       ref={rootRef}
-      className="lc-menu-screen lc-ui-zoom pointer-events-auto fixed inset-0 z-(--z-lc-menu) flex bg-lc-void/88 backdrop-blur-md"
+      className="lc-menu-screen lc-ui-zoom lc-scrim-menu pointer-events-auto fixed inset-0 z-(--z-lc-menu) flex"
     >
       <SettingsEnvProvider value={env}>
         <SettingsDetailProvider value="simple">
@@ -194,7 +216,12 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
                 {/* Step rail (roomy screens): clickable motorsport step index */}
                 <aside className="hidden w-52 shrink-0 flex-col gap-8 not-compact:flex">
                   <LibreCorsaLogo variant="compact" size="sm" />
-                  <nav aria-label={tx("steps")} className="flex flex-col gap-1">
+                  <nav ref={railRef} aria-label={tx("steps")} className="relative flex flex-col gap-1">
+                    <span
+                      ref={railMarkRef}
+                      aria-hidden
+                      className={cx("lc-indicator rounded-lc-row", CHOSEN_MARK, railMarked ? undefined : "invisible")}
+                    />
                     {steps.map((s, i) => {
                       const done = i < stepIndex;
                       const current = i === stepIndex;
@@ -204,11 +231,14 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
                           type="button"
                           data-nav-skip=""
                           aria-current={current ? "step" : undefined}
-                          onClick={() => setStepIndex(i)}
+                          onClick={() => goTo(i)}
                           className={cx(
-                            "flex min-h-10 w-full cursor-pointer items-center gap-3 rounded-lc-row px-3 text-start transition-colors",
+                            "relative flex min-h-10 w-full cursor-pointer items-center gap-3 rounded-lc-row px-3 text-start",
+                            MOTION,
                             current
-                              ? "bg-lc-line text-lc-chalk inset-ring inset-ring-white/15"
+                              ? railMarked
+                                ? CHOSEN_INK
+                                : CHOSEN_PILL
                               : done
                                 ? "bg-transparent text-lc-fog hover:bg-white/4"
                                 : "bg-transparent text-lc-slate hover:bg-white/4",
@@ -216,13 +246,13 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
                         >
                           <span
                             className={cx(
-                              "lc-mono flex w-4 shrink-0 items-center justify-center text-[12px] font-bold",
+                              "lc-mono flex w-4 shrink-0 items-center justify-center text-lc-caption font-bold",
                               current ? "text-lc-chalk" : done ? "text-lc-fog" : "text-lc-dim",
                             )}
                           >
                             {done ? <Icon name="check" size="xs" label={tx("stepDone")} /> : i + 1}
                           </span>
-                          <span className={cx("lc-title text-[14px] leading-tight", current ? "text-lc-chalk" : done ? "text-lc-fog" : "text-lc-slate")}>
+                          <span className={cx("lc-title text-lc-ui leading-tight", current ? "text-lc-chalk" : done ? "text-lc-fog" : "text-lc-slate")}>
                             {stepTitle(s)}
                           </span>
                         </button>
@@ -245,7 +275,7 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
                         className={cx("h-1 flex-1 rounded-lc-nub", i < stepIndex ? "bg-lc-fog" : i === stepIndex ? "bg-lc-volt" : "bg-lc-line")}
                       />
                     ))}
-                    <span className="lc-mono ms-1.5 shrink-0 text-[11px] text-lc-slate">
+                    <span className="lc-mono ms-1.5 shrink-0 text-lc-micro text-lc-slate">
                       {stepIndex + 1}/{steps.length}
                     </span>
                   </div>
@@ -254,6 +284,10 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
                     ref={bodyRef}
                     className="-mx-1.5 mt-4 min-h-0 flex-1 overflow-y-auto px-1.5 pt-1 pb-2 not-compact:mt-6 short:mt-2"
                   >
+                    {/* One step after another in the same frame: the next slides in from the end side, Back from the
+                        start (mirrored right to left), the step going fades over it for a moment; the new one is there
+                        at once, so Enter and the pad are never held */}
+                    <ScreenTransition id={step} direction="lateral" index={stepIndex}>
                     {step === "device" && props.onLoadSave ? (
                       <FromWebsite onLoad={props.onLoadSave} notice={props.loadSaveNotice ?? null} />
                     ) : null}
@@ -273,6 +307,7 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
                         }}
                       />
                     ) : null}
+                    </ScreenTransition>
                   </div>
                 </div>
               </div>
@@ -303,7 +338,17 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
                     ref={nextBtnRef}
                     variant="primary"
                     onClick={next}
-                    prompt={pad ? <PadGlyph button="menu" family={family} /> : enterAdvances ? <KeyCap tone="ink">Enter</KeyCap> : undefined}
+                    // The Enter cap stays in its place and only fades while Enter belongs to the control under the cursor,
+                    // so the button keeps its width and its words stay put
+                    prompt={
+                      pad ? (
+                        <PadGlyph button="menu" family={family} />
+                      ) : (
+                        <span className={cx("inline-flex", MOTION, enterAdvances ? undefined : "opacity-0")}>
+                          <KeyCap tone="ink">Enter</KeyCap>
+                        </span>
+                      )
+                    }
                   >
                     {last ? (mode === "first-run" ? tx("lightsOut") : tx("done")) : tx("next")}
                   </Button>

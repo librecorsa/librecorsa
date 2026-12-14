@@ -134,7 +134,7 @@ The active circuit is stored as a module-level global (`src/lib/track-data.ts`),
 
 - **Menus** live in `src/components/menu/`: title menu, first-run wizard, circuit and car browsers, Engineer's Garage, race setup, and loading screen. `useMenuNav` and `useFocusNav` provide full controller navigation.
 - **Settings:** `src/components/settings/SettingsScreen.tsx` and its panes. `src/lib/settings/player-settings.ts` validates saved settings field by field. `src/components/settings/storage.ts` lists every storage key, and `src/lib/account/save-model.ts` specifies which keys follow an account.
-- **UI kit:** `src/components/ui/`, following `docs/DESIGN.md` and checked by `scripts/site/check-ui.mjs`.
+- **UI kit:** `src/components/ui/`, following `docs/DESIGN.md` and checked by `npm run check-ui` (`scripts/site/check-ui.mjs`, advisory).
 - **Languages:** `src/i18n/runtime.ts` boots in English and switches after load. Messages live in `src/i18n/messages/<language>/<area>.json`. Code outside React reads text via `src/lib/text.ts`, which stays React-free so workers can import it. See [Translating](TRANSLATING.md).
 - **Service worker** (`public/sw.js`) caches downloaded circuits, cars, and audio across deploys and revalidates each against the server by ETag.
 

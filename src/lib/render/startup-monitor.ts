@@ -1,5 +1,6 @@
 import type * as THREE from "three";
 import type { GpuFrameTime, GpuLayer } from "./gpu-layer";
+import { describeLoadSession, noteDrivingFrame, withLoadReport, type RendererHeader } from "./load-profiler";
 import { addTotals, diffTotals, emptyTotals, perFrameRow, type PassMeter, type PassTotals } from "./pass-meter";
 
 /**
@@ -15,6 +16,8 @@ import { addTotals, diffTotals, emptyTotals, perFrameRow, type PassMeter, type P
  * With the pass meter (pass-meter.ts) each row also says what the frames drew: renders, draw calls and triangles per
  * frame, the CPU ms per second of each pass (view, shadows, the probe's renders, mirrors, post) and each pass's draws per
  * frame, and on WebGPU the queue's submits and uploads per frame.
+ *
+ * The load report (load-profiler.ts) is merged into it: the way onto the track, its stages and its long frames.
  */
 
 /** "idle": the TV cameras' sight-line raycasts on the scan, which run in idle time after the track loads */
@@ -133,6 +136,23 @@ export class StartupMonitor {
         return out;
       };
     }
+    // The load report names the renderer before the 30 s are in (a copy taken while loading)
+    describeLoadSession(() => this.header());
+  }
+
+  /** The report's first fields: the preset, the browser, the GPU and how it is timed */
+  private header(): RendererHeader {
+    const layer = this.gpuLayer;
+    const gl = layer.backend === "webgl" ? this.renderer.getContext() : null;
+    return {
+      preset: this.preset(),
+      userAgent: navigator.userAgent,
+      gpu: layer.gpuName ?? "unnamed",
+      renderer: layer.backend,
+      gpuTimer: layer.timer?.source ?? null,
+      // WebGPU compiles its pipelines asynchronously by design
+      parallelShaderCompile: gl ? !!gl.getExtension("KHR_parallel_shader_compile") : true,
+    };
   }
 
   /** A late compile, under its second */
@@ -195,6 +215,7 @@ export class StartupMonitor {
       this.last = nowMs;
       this.prev = this.counts();
       this.meter?.snapshot(this.passPrev);
+      noteDrivingFrame(this);
       return;
     }
     const b = this.bucket(nowMs);
@@ -267,20 +288,16 @@ export class StartupMonitor {
       worstGpuMs: b.gpuFrames ? Math.round(10 * b.maxGpuMs) / 10 : null,
       ...(this.meter ? perFrameRow(b.pass, b.frames, 1, this.meter.webgpu) : {}),
     }));
-    const layer = this.gpuLayer;
-    const gl = layer.backend === "webgl" ? this.renderer.getContext() : null;
-    const report = {
-      preset: this.preset(),
-      userAgent: navigator.userAgent,
-      gpu: layer.gpuName ?? "unnamed",
-      renderer: layer.backend,
-      gpuTimer: layer.timer?.source ?? null,
-      // WebGPU compiles its pipelines asynchronously by design
-      parallelShaderCompile: gl ? !!gl.getExtension("KHR_parallel_shader_compile") : true,
-      rows,
-      /** Per second, what was compiled while driving (WebGL programs, WebGPU pipelines made by a draw) */
-      compiled: Object.fromEntries(this.fresh),
-    };
+    // The load report's fields follow these (load-profiler.ts; without `?perf=1`'s profiler, this report as it is)
+    const report = withLoadReport(
+      {
+        ...this.header(),
+        rows,
+        /** Per second, what was compiled while driving (WebGL programs, WebGPU pipelines made by a draw) */
+        compiled: Object.fromEntries(this.fresh),
+      },
+      this
+    );
     (window as unknown as { __lcStartupReport: unknown }).__lcStartupReport = report;
     console.info(
       `[perf] first ${DURATION_S} s on track · ${report.preset} · ${report.gpu} · ${report.renderer} · GPU timer: ${report.gpuTimer ?? "none"} · parallel shader compile: ${report.parallelShaderCompile}`

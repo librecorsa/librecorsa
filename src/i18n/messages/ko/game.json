@@ -255,6 +255,7 @@
   },
   "physicsCheck": {
     "amgGt3": "실제 GT3 Evo의 텔레메트리와 대조해 물리를 검증했습니다.",
+    "lcGt3": "실제 GT3 Evo의 텔레메트리와 대조해 검증한 플랫폼을 기반으로 FIA GT3 규정과 밸런스 오브 퍼포먼스에 맞춰 제작했습니다.",
     "lc26": "물리를 제작 기반이 된 기준 데이터와 대조해 검증했습니다.",
     "lc25": "물리는 2025 FIA 포뮬러 1 규정을 따르며 2025 예선 텔레메트리와 대조해 검증했습니다.",
     "f12026": "물리를 2026년 오픈 휠 차량이 들어가야 할 범위와 대조해 검증했습니다.",
@@ -355,12 +356,17 @@
     "replay": "즉시 리플레이",
     "mfdPage": "다음 MFD 페이지",
     "mfd": "MFD 열기 / 닫기",
+    "mfdUp": "MFD 위(이전 항목)",
+    "mfdDown": "MFD 아래(다음 항목)",
+    "mfdPrev": "MFD 왼쪽(값 −)",
+    "mfdNext": "MFD 오른쪽(값 +)",
     "hud": "HUD 표시 / 숨기기",
     "board": "랩 보드 열기 / 닫기",
     "gtSimList": "ACC 스타일 목록: 상대 거리 / 순위표",
     "headlights": "헤드라이트 켜기 / 끄기",
     "headlightFlash": "상향등 점멸(누르고 있기)",
     "pitLimiter": "피트 리미터",
+    "towToPit": "피트로 견인(누르고 있기)",
     "tearOff": "바이저 티어오프",
     "extraA": "추가 스위치 A",
     "extraB": "추가 스위치 B",
@@ -397,6 +403,7 @@
     "headlights": "헤드라이트(짧게: 점멸, 길게: 켜기 / 끄기)",
     "headlightFlash": "상향등 점멸(누르고 있기)",
     "pitLimiter": "피트 리미터",
+    "towToPit": "피트로 견인(누르고 있기)",
     "tearOff": "바이저 티어오프",
     "extraA": "추가 스위치 A",
     "extraB": "추가 스위치 B",
@@ -902,6 +909,7 @@
     "nextLapToo": "다음 랩도 무효",
     "offTrack": "트랙 이탈",
     "touchedBarrier": "방호벽 접촉",
+    "freezeNoStrike": "페널티 없음: 게임 멈춤",
     "positionHandedBack": "순위 반환 완료",
     "advantageGivenBack": "이득 반환 완료",
     "noFurtherAction": "추가 조치 없음",
@@ -953,6 +961,10 @@
     "openingLapGhost": "1랩: 충돌 없음",
     "openingLapGhostDetail": "2랩까지 차량끼리 서로 통과합니다",
     "openingLapGhostDetailKm": "처음 {km}km 동안 차량끼리 서로 통과합니다",
+    "openingLapGhostEnding": "{seconds}초 후 충돌 활성화",
+    "openingLapGhostEndingDetail": "차량이 서로 통과하지 않게 됩니다",
+    "openingLapGhostEnded": "충돌 활성화",
+    "openingLapGhostEndedDetail": "지금부터 차량끼리 접촉할 수 있습니다",
     "disqualified": "실격",
     "carDisqualified": "{car} 실격",
     "reasonIncidentLimit": "과도한 충돌 횟수",
@@ -1055,7 +1067,8 @@
     "passwordUnsupported": "방 비밀번호를 사용하려면 게임의 보안 주소(https)가 필요합니다. 해당 주소로 열거나 비밀번호 없이 플레이하십시오.",
     "passwordNeedsServer": "방 비밀번호에는 방 서버가 필요하지만 현재 사용할 수 없습니다. 잠시 후 다시 시도하거나 비밀번호 없이 플레이하십시오.",
     "roomPasswordNeeded": "{code} 방에는 비밀번호가 설정되어 있습니다. 비밀번호를 입력하고 참가를 누르십시오.",
-    "roomPasswordWrong": "{code} 방의 비밀번호가 올바르지 않습니다."
+    "roomPasswordWrong": "{code} 방의 비밀번호가 올바르지 않습니다.",
+    "passwordCaseSensitive": "비밀번호는 대소문자를 구분합니다. 대문자를 확인해 주십시오."
   },
   "downloads": {
     "windowsZipNote": "쓰기 권한이 있는 폴더(Program Files 제외)에 압축을 풀고 LibreCorsa 폴더 안의 LibreCorsa.exe를 실행하십시오. SignPath Foundation을 통한 코드 서명이 승인되기 전까지는 SmartScreen이 실행을 차단할 수 있습니다. 이 경우 추가 정보를 클릭한 뒤 실행을 선택하십시오.",
@@ -1132,6 +1145,7 @@
     "restartMulligan": "{count, plural, other {멀리건 1회 사용: #회 남음}}",
     "carAutoSwitched": "{car} 차량으로 전환되었습니다(로비 제한: {rule})",
     "carBlockedByLobby": "이 로비에서는 차량이 {rule} 규칙으로 제한됩니다",
+    "carChangedTo": "차량 변경됨: {name}",
     "racingLineHeld": "방 호스트가 이 방의 레이싱 라인을 설정했습니다",
     "webgpuFallback": "여기서는 울트라가 WebGPU를 시작하지 못해 당분간 높음으로 실행됩니다",
     "webgpuFirefox": "울트라의 WebGPU는 아직 Firefox에서 동작하지 않아 높음으로 실행됩니다",
@@ -1145,10 +1159,10 @@
     "soundOnFirstInput": "첫 키 입력, 클릭, 탭 또는 컨트롤러 버튼을 누르면 소리가 켜집니다.",
     "fixedRace": "이 레이스 고정",
     "setupFixedRace": "이 레이스는 차량 기본 셋업으로 달립니다. 이 셋업은 레이스가 끝난 뒤 적용하세요",
-    "trialEndedForFixedRace": "타임 트라이얼 종료: 이 레이스는 멀티플레이어용으로 차량 기본 셋업과 레이스 연료를 적용합니다",
     "saveAllSaved": "저장되었습니다. 이 파일에는 드라이버 키가 들어 있어, 파일을 가진 사람은 누구나 당신의 이름으로 기록을 올릴 수 있습니다.",
     "saveAllBlocked": "이 브라우저가 파일 저장을 차단합니다",
-    "trialEndedForRace": "타임 트라이얼 종료: 멀티플레이어를 위해 직접 만든 셋업과 연료가 차량에 다시 적용되었습니다"
+    "trialEndedForRace": "타임 트라이얼 종료: 멀티플레이어를 위해 직접 만든 셋업과 연료가 차량에 다시 적용되었습니다",
+    "trialEndedForFixedRace": "타임 트라이얼 종료: 이 레이스는 멀티플레이어용으로 차량 기본 셋업과 레이스 연료를 적용합니다"
   },
   "telemetryHud": {
     "menu": "메뉴",
@@ -1210,7 +1224,8 @@
   },
   "playError": {
     "title": "시뮬레이터가 중지되었습니다",
-    "body": "WebGL 또는 물리 엔진을 시작하지 못했습니다. 브라우저나 그래픽 드라이버를 업데이트하거나 하드웨어 가속을 켜면 대부분 해결됩니다.",
+    "body": "예기치 않은 오류로 게임이 중지되었습니다. 돌아가려면 “시뮬레이터 재시작”을 누르십시오. 다시 발생하면 회색 상자의 텍스트를 담아 보고서를 보내 주십시오.",
+    "translated": "브라우저의 번역 기능이 페이지를 바꾸어 게임을 계속할 수 없었습니다. librecorsa.org의 번역을 끄고 페이지를 새로고침해 주십시오.",
     "detail": "오류 상세 정보",
     "restart": "시뮬레이터 재시작"
   },

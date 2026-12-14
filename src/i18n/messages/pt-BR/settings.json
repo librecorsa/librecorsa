@@ -283,6 +283,10 @@
     "steerReturnS": {
       "label": "Retorno da direção"
     },
+    "steerSensitivity": {
+      "label": "Sensibilidade da direção",
+      "hint": "Mais baixa esterça mais suavemente ao tocar na tecla"
+    },
     "halfThrottle": {
       "label": "Meio acelerador"
     },
@@ -616,6 +620,22 @@
       "label": "Cartões de eventos da corrida",
       "hint": "Em corridas com IA: um cartão do piloto quando um carro vence, assume a liderança, faz a volta mais rápida, para no box ou abandona, e uma faixa sobre uma disputa apertada com sua previsão."
     },
+    "noticeSize": {
+      "label": "Avisos da corrida",
+      "hint": "Compacto mostra avisos de limites de pista, bandeiras e punições em uma linha fina, sem a linha de detalhes.",
+      "options": {
+        "full": "Completo",
+        "compact": "Compacto"
+      }
+    },
+    "raceMessages": {
+      "label": "Mensagens da corrida",
+      "hint": "Só punições oculta os avisos de bandeira amarela e verde, “Pista livre” e o aviso de saída de pista. Punições, advertências, bandeiras azuis e desclassificações aparecem sempre.",
+      "options": {
+        "all": "Todas",
+        "penalties": "Só punições"
+      }
+    },
     "boardWidget": {
       "label": "Ranking de tempos",
       "options": {
@@ -773,6 +793,29 @@
     },
     "replayMusic": {
       "label": "Música de resultados e replay"
+    },
+    "uiSound": {
+      "label": "Sons da interface",
+      "hint": "Sons suaves ao navegar pelos menus. Nunca durante a pilotagem.",
+      "off": "Os sons da interface estão desligados"
+    },
+    "uiSoundSet": {
+      "label": "Conjunto de sons",
+      "options": {
+        "felt": "Piano suave",
+        "desk": "Mesa",
+        "marimba": "Marimba",
+        "synth": "Synth"
+      },
+      "details": {
+        "felt": "Um piano vertical de verdade, tocado com suavidade",
+        "desk": "Toques, cliques e interruptores, sem notas",
+        "marimba": "Uma marimba de verdade com baquetas macias",
+        "synth": "Sinos de vidro suaves, criados pelo próprio jogo"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "Volume da interface"
     },
     "autoUpload": {
       "label": "Enviar melhores voltas automaticamente"
@@ -1287,6 +1330,7 @@
   },
   "audio": {
     "sound": "Som",
+    "interfaceSound": "Sons da interface",
     "music": "Música",
     "musicSource": "Toda a música é de gravações clássicas em domínio público (CC0 ou obras do governo dos EUA), então você pode deixá-la ligada em streams e vídeos. Verificações automáticas de direitos autorais ainda podem confundir uma peça com outra gravação da mesma obra.",
     "menuTracks": "Faixas do menu",

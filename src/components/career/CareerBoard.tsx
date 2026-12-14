@@ -23,7 +23,7 @@
  *
  * Also exported: useCareerBoardAvailable() and useCareerSubmitText() (the notice for submitCareerSeason's result).
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useFormatter, useTranslations } from "use-intl/react";
 import { Button, EmptyState, Modal, Segmented, Skeleton, cx } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
@@ -43,9 +43,12 @@ import {
   type CareerBoardRead,
   type CareerSubmitResult,
 } from "@/lib/career/board-client";
+import { hasSupporterBadge } from "@/lib/net/awards";
 import { driverNameKey } from "@/lib/net/board-client";
 import { TRACKS } from "@/lib/track-registry";
 import { seriesName, trackLabel } from "./career-ui";
+import { useLatched } from "./use-latched";
+import { badgesFor, bringRowIntoView, useDriverBadges } from "@/components/board/board-table";
 
 const PAGE = 20;
 
@@ -195,12 +198,27 @@ export const CareerBoard: React.FC<CareerBoardProps> = ({ driver, initialDiscipl
   const me = view.kind === "ready" ? view.page.me : null;
   const meKey = name ? driverNameKey(name) : "";
   const isMine = (r: CareerBoardRow) => (me ? r.careerId === me.careerId && r.rank === me.rank : meKey !== "" && driverNameKey(r.name) === meKey);
+  // Its own id: the board can be drawn twice for a moment while a tab change slides
+  const titleId = useId();
   const meInList = view.kind === "ready" && me !== null && view.page.rows.some((r) => r.careerId === me.careerId);
+  const badgeNames = source === NETWORK && view.kind === "ready" ? [...view.page.rows.map((r) => r.name), ...(me ? [me.name] : [])] : [];
+  const fetchedBadges = useDriverBadges(badgeNames);
+  const isSupporter = (driverName: string) => hasSupporterBadge(badgesFor(fetchedBadges, driverName));
+  // The player's row, in the list, brought into sight once a discipline's board arrives (never again on "more")
+  const shownMine = useRef<string | null>(null);
+  const ready = view.kind === "ready";
+  useEffect(() => {
+    if (!ready || shownMine.current === discipline) return;
+    const row = list.current?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!row) return;
+    shownMine.current = discipline;
+    bringRowIntoView(row);
+  }, [ready, discipline]);
 
   return (
-    <section className={cx("flex min-w-0 flex-col gap-3 short:gap-2", className)} data-nav-zone="career-board" aria-labelledby="career-board-title">
+    <section className={cx("flex min-w-0 flex-col gap-3 short:gap-2", className)} data-nav-zone="career-board" aria-labelledby={titleId}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h2 id="career-board-title" className="lc-h3 m-0">
+        <h2 id={titleId} className="lc-h3 m-0">
           {tx("title")}
         </h2>
         {view.kind === "ready" ? <span className="lc-hint">{tx("total", { count: view.page.total })}</span> : null}
@@ -216,9 +234,18 @@ export const CareerBoard: React.FC<CareerBoardProps> = ({ driver, initialDiscipl
       />
 
       {view.kind === "loading" ? (
+        // Rows in the rows' own shape: the place, the name over its line, the status and the points
         <div role="status" aria-busy="true" aria-label={tx("loading")} className="flex flex-col gap-1.5">
           {Array.from({ length: 6 }, (_, i) => (
-            <Skeleton key={i} className="h-13 w-full rounded-lc-row short:h-11" />
+            <span key={i} aria-hidden className="flex min-h-13 items-center gap-3 rounded-lc-row border-[1.5px] border-lc-line px-3 py-2 phone:gap-2 short:min-h-11 short:py-1.5">
+              <Skeleton className="h-6 w-10 shrink-0 rounded-lc-nub" />
+              <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <Skeleton shape="line" className={["w-2/5", "w-1/3", "w-1/2"][i % 3]} />
+                <Skeleton shape="line" className="h-2 w-1/4 short:hidden" />
+              </span>
+              <Skeleton shape="line" className="h-4 w-16 phone:hidden" />
+              <Skeleton shape="line" className="h-3.5 w-14" />
+            </span>
           ))}
         </div>
       ) : null}
@@ -248,7 +275,7 @@ export const CareerBoard: React.FC<CareerBoardProps> = ({ driver, initialDiscipl
           ) : (
             <div ref={list} role="list" aria-label={tx("listLabel", { discipline: disciplineName(discipline) })} className="flex flex-col gap-1.5">
               {view.page.rows.map((r, i) => (
-                <BoardRow key={`${r.careerId}-${r.rank}`} row={r} mine={isMine(r)} navDefault={i === 0} onOpen={() => setOpen(r)} />
+                <BoardRow key={`${r.careerId}-${r.rank}`} row={r} mine={isMine(r)} supporter={isSupporter(r.name)} navDefault={i === 0} onOpen={() => setOpen(r)} />
               ))}
             </div>
           )}
@@ -261,20 +288,20 @@ export const CareerBoard: React.FC<CareerBoardProps> = ({ driver, initialDiscipl
           ) : null}
           {me && !meInList ? (
             <div className="sticky bottom-0 z-1 bg-lc-carbon pt-1.5 pb-0.5 shadow-[0_-12px_12px_-6px_var(--color-lc-carbon)]">
-              <BoardRow row={me} mine onOpen={() => setOpen(me)} />
+              <BoardRow row={me} mine supporter={isSupporter(me.name)} onOpen={() => setOpen(me)} />
             </div>
           ) : null}
         </>
       ) : null}
 
-      {open ? <CareerDetail row={open} mine={isMine(open)} source={source} format={format} onClose={() => setOpen(null)} /> : null}
+      <CareerDetailDialog row={open} mine={open ? isMine(open) : false} supporter={open ? isSupporter(open.name) : false} source={source} format={format} onClose={() => setOpen(null)} />
     </section>
   );
 };
 
 const STATUS_TONE: Record<CareerBoardStatus, "info" | "best" | "neutral"> = { active: "info", complete: "best", over: "neutral" };
 
-const BoardRow: React.FC<{ row: CareerBoardRow; mine: boolean; navDefault?: boolean; onOpen: () => void }> = ({ row, mine, navDefault, onOpen }) => {
+const BoardRow: React.FC<{ row: CareerBoardRow; mine: boolean; supporter?: boolean; navDefault?: boolean; onOpen: () => void }> = ({ row, mine, supporter = false, navDefault, onOpen }) => {
   const tx = useTranslations("board.career");
   const txCareer = useTranslations("menu.career");
   const format = useFormatter();
@@ -300,8 +327,8 @@ const BoardRow: React.FC<{ row: CareerBoardRow; mine: boolean; navDefault?: bool
       <PositionBadge position={row.rank} player={mine} size="sm" className="min-w-10 shrink-0" />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-2">
-          <span className="min-w-0 truncate text-[14px] font-semibold text-lc-chalk">{row.name}</span>
-          <span className="lc-mono shrink-0 text-[11px] font-bold text-lc-slate">{row.code}</span>
+          <span className={`min-w-0 truncate text-lc-ui font-semibold ${supporter ? "text-lc-green" : "text-lc-chalk"}`}>{row.name}</span>
+          <span className="lc-mono shrink-0 text-lc-micro font-bold text-lc-slate">{row.code}</span>
           {mine ? <PlayerTag size="sm" /> : null}
         </span>
         <span className="lc-hint flex min-w-0 items-center gap-2 short:hidden">
@@ -312,7 +339,8 @@ const BoardRow: React.FC<{ row: CareerBoardRow; mine: boolean; navDefault?: bool
       <Badge tone={STATUS_TONE[row.status]} size="sm" className="shrink-0 phone:hidden">
         {tx(`status.${row.status}`)}
       </Badge>
-      <span className="lc-data shrink-0 text-end text-[15px] text-lc-chalk phone:text-[13px]">{tx("points", { score: format.number(row.score) })}</span>
+      {/* ui-allow: text-arbitrary a figure sized as a stat value; the text roles stop at 14 px */}
+      <span className="lc-data shrink-0 text-end text-[15px] text-lc-chalk phone:text-lc-ui-sm">{tx("points", { score: format.number(row.score) })}</span>
       <Icon name="next" size="xs" className="shrink-0 text-lc-slate group-hover:text-lc-chalk group-focus:text-lc-chalk phone:hidden rtl:-scale-x-100" />
     </button>
   );
@@ -320,13 +348,24 @@ const BoardRow: React.FC<{ row: CareerBoardRow; mine: boolean; navDefault?: bool
 
 type DetailView = { kind: "loading" } | { kind: "ready"; career: CareerBoardCareer } | { kind: "problem"; problem: "gone" | "error" };
 
+/** A career's page, kept mounted: closing it plays its exit, the career it showed drawn while it leaves */
+const CareerDetailDialog: React.FC<Omit<React.ComponentProps<typeof CareerDetail>, "row" | "open"> & { row: CareerBoardRow | null }> = ({
+  row: asked,
+  ...rest
+}) => {
+  const row = useLatched(asked);
+  return row ? <CareerDetail {...rest} row={row} open={asked !== null} /> : null;
+};
+
 const CareerDetail: React.FC<{
   row: CareerBoardRow;
+  open: boolean;
   mine: boolean;
+  supporter?: boolean;
   source: CareerBoardSource;
   format: ReturnType<typeof useFormatter>;
   onClose: () => void;
-}> = ({ row, mine, source, format, onClose }) => {
+}> = ({ row, open, mine, supporter = false, source, format, onClose }) => {
   const tx = useTranslations("board.career.detail");
   const txBoard = useTranslations("board.career");
   const txCareer = useTranslations("menu.career");
@@ -350,14 +389,15 @@ const CareerDetail: React.FC<{
 
   return (
     <Modal
-      open
+      open={open}
       onClose={onClose}
       size="lg"
-      title={row.name}
+      ariaLabel={row.name}
+      title={<span className={supporter ? "text-lc-green" : undefined}>{row.name}</span>}
       subtitle={
         <span className="flex flex-wrap items-center gap-2">
           <PositionBadge position={row.rank} player={mine} size="sm" />
-          <span className="lc-mono text-[12px] font-bold text-lc-slate">{row.code}</span>
+          <span className="lc-mono text-lc-caption font-bold text-lc-slate">{row.code}</span>
           <span className="lc-body">{tx("summary", { score: format.number(row.score), count: row.seasons })}</span>
           <Badge tone={STATUS_TONE[row.status]} size="sm">
             {txBoard(`status.${row.status}`)}
@@ -402,10 +442,10 @@ const CareerDetail: React.FC<{
                         {tx("promoted")}
                       </Badge>
                     ) : null}
-                    <span className="lc-data text-[14px] text-lc-chalk">{txBoard("points", { score: format.number(s.score) })}</span>
+                    <span className="lc-data text-lc-ui text-lc-chalk">{txBoard("points", { score: format.number(s.score) })}</span>
                   </span>
                 </div>
-                <table className="w-full border-collapse text-[13px]" aria-label={tx("roundsLabel", { n: i + 1 })}>
+                <table className="w-full border-collapse text-lc-ui-sm" aria-label={tx("roundsLabel", { n: i + 1 })}>
                   <thead>
                     <tr className="border-b border-lc-line">
                       <th scope="col" className="lc-lbl py-1.5 pe-2 text-start">

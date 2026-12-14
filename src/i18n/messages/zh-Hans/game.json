@@ -255,6 +255,7 @@
   },
   "physicsCheck": {
     "amgGt3": "其物理模型已对照真实 GT3 Evo 的遥测数据校验。",
+    "lcGt3": "其物理模型遵循 FIA GT3 规则与性能平衡，基于对照真实 GT3 Evo 遥测数据校验的平台打造。",
     "lc26": "其物理模型已对照建模所依据的参考数据校验。",
     "lc25": "其物理模型遵循 2025 年 FIA 一级方程式规则，并已对照 2025 年排位赛遥测数据校验。",
     "f12026": "其物理模型已对照 2026 年开轮赛车应有的性能范围校验。",
@@ -355,12 +356,17 @@
     "replay": "即时重播",
     "mfdPage": "下一个 MFD 页面",
     "mfd": "开启／关闭 MFD",
+    "mfdUp": "MFD 向上（上一行）",
+    "mfdDown": "MFD 向下（下一行）",
+    "mfdPrev": "MFD 向左（数值 −）",
+    "mfdNext": "MFD 向右（数值 +）",
     "hud": "显示／隐藏 HUD",
     "board": "开启／关闭圈速榜",
     "gtSimList": "ACC-Like 列表：前后车距／场上排名",
     "headlights": "开启／关闭头灯",
     "headlightFlash": "闪烁头灯（按住）",
     "pitLimiter": "维修区限速器",
+    "towToPit": "拖回维修区（按住）",
     "tearOff": "撕下护目镜保护膜",
     "extraA": "附加开关 A",
     "extraB": "附加开关 B",
@@ -397,6 +403,7 @@
     "headlights": "头灯（轻按：闪灯，长按：开／关）",
     "headlightFlash": "闪烁头灯（按住）",
     "pitLimiter": "维修区限速器",
+    "towToPit": "拖回维修区（按住）",
     "tearOff": "撕下护目镜保护膜",
     "extraA": "附加开关 A",
     "extraB": "附加开关 B",
@@ -902,6 +909,7 @@
     "nextLapToo": "下一圈亦无效",
     "offTrack": "驶离赛道",
     "touchedBarrier": "碰触护栏",
+    "freezeNoStrike": "不予处罚：游戏卡顿",
     "positionHandedBack": "已归还名次",
     "advantageGivenBack": "已归还优势",
     "noFurtherAction": "不予处分",
@@ -953,6 +961,10 @@
     "openingLapGhost": "第 1 圈：无碰撞",
     "openingLapGhostDetail": "第 2 圈开始前车辆会互相穿透",
     "openingLapGhostDetailKm": "前 {km} 公里车辆会互相穿透",
+    "openingLapGhostEnding": "{seconds} 秒后开启碰撞",
+    "openingLapGhostEndingDetail": "车辆将不再相互穿透",
+    "openingLapGhostEnded": "碰撞已开启",
+    "openingLapGhostEndedDetail": "现在起车辆之间会发生碰撞",
     "disqualified": "已取消资格",
     "carDisqualified": "{car} 已取消资格",
     "reasonIncidentLimit": "碰撞次数过多",
@@ -1055,7 +1067,8 @@
     "passwordUnsupported": "房间密码需要通过游戏的安全（https）地址使用。请从该地址打开游戏，或不设密码游玩。",
     "passwordNeedsServer": "房间密码需要房间服务器，但服务器目前不可用。请稍后再试，或不设密码游玩。",
     "roomPasswordNeeded": "房间 {code} 设有密码。请输入密码后按「加入」。",
-    "roomPasswordWrong": "房间 {code} 的密码不正确。"
+    "roomPasswordWrong": "房间 {code} 的密码不正确。",
+    "passwordCaseSensitive": "密码区分大小写，请检查大写字母。"
   },
   "downloads": {
     "windowsZipNote": "解压缩至任何可写入的位置（请勿放在 Program Files），并执行 LibreCorsa 文件夹内的 LibreCorsa.exe。在通过 SignPath Foundation 申请的代码签名核准前，SmartScreen 可能会跳出警告：请点选「其他信息」，再按「仍要执行」。",
@@ -1132,6 +1145,7 @@
     "restartMulligan": "{count, plural, other {将使用一次重赛机会：剩 # 次}}",
     "carAutoSwitched": "已切换至 {car}：大厅已锁定为 {rule}",
     "carBlockedByLobby": "在此大厅期间车辆已锁定为 {rule}",
+    "carChangedTo": "车辆已更换为 {name}",
     "racingLineHeld": "房主已为本房间设定赛车线",
     "webgpuFallback": "极致无法在此启动 WebGPU，暂时改用高画质",
     "webgpuFirefox": "极致的 WebGPU 暂不支持 Firefox，因此改用高画质",
@@ -1145,10 +1159,10 @@
     "soundOnFirstInput": "按下第一个按键、点击、触碰或手柄按钮后就会开始播放声音。",
     "fixedRace": "本场比赛固定",
     "setupFixedRace": "本场比赛使用车辆原厂调校。比赛结束后再应用此调校",
-    "trialEndedForFixedRace": "计时赛结束：本场联机比赛会换上车辆原厂调校与比赛燃油",
     "saveAllSaved": "已保存。文件内含你的车手密钥：任何拿到它的人都能以你的名义上传成绩。",
     "saveAllBlocked": "此浏览器阻止保存文件",
-    "trialEndedForRace": "计时赛结束：多人游戏时，你自己的调校与燃油已回到车上"
+    "trialEndedForRace": "计时赛结束：多人游戏时，你自己的调校与燃油已回到车上",
+    "trialEndedForFixedRace": "计时赛结束：本场联机比赛会换上车辆原厂调校与比赛燃油"
   },
   "telemetryHud": {
     "menu": "菜单",
@@ -1210,7 +1224,8 @@
   },
   "playError": {
     "title": "模拟器已停止运作",
-    "body": "WebGL 或物理引擎启动失败。更新浏览器或显示卡驱动程序，或开启硬件加速，通常即可解决。",
+    "body": "游戏因意外错误而停止。请按「重新启动模拟器」返回；如果再次发生，请附上灰色框中的文字送出回报。",
+    "translated": "浏览器的翻译功能更改了页面，游戏无法继续运行。请为 librecorsa.org 关闭翻译，然后刷新页面。",
     "detail": "错误详情",
     "restart": "重新启动模拟器"
   },

@@ -12,6 +12,8 @@
  * - Stopped in the player's own box (`boxIndex`), the crew fits the chosen compound (fresh tyres) and repairs the damage
  *   when asked; the controls are held for the stop and given back when the crew is done.
  * - Stops made count towards the race's required stops (`stopsRequired`, career and long races, a room's rule).
+ * - Every session on a circuit with a pit lane has the crew: practice, an AI race, a room's race and the scheduled
+ *   races, the 15-minute ones too (they had none until Dec 2026: no repair, no box, no limiter in the lane).
  *
  * Fuel is not part of a stop: no fuel goes in during a race. With the race rule Fuel use on, every car starts with
  * the whole distance's fuel (race-fuel.ts); off, every car carries a fixed load and burns none (sim-realism.ts).
@@ -47,6 +49,8 @@ export interface PitFrame {
   punctures: number;
   /** The crew may start work: the race is on and the car is the player's */
   canService: boolean;
+  /** A long frame or the grace after one (frame-gap.ts `speedHeld`): the speeding call's timer stands still */
+  guarded?: boolean;
 }
 
 export interface PitStepResult {
@@ -70,6 +74,18 @@ export function repairS(damage: number, punctures: number): number {
   return Math.round(Math.min(14, 1.5 + damage * 9 + punctures * 1.5) * 10) / 10;
 }
 
+/**
+ * Whether the player's painted pit box shows (pit-box-visual.ts): in a session with a crew (`shown`), once the stop is
+ * called or the car is in the lane, and whenever the car has damage the crew would repair, so a driver limping in
+ * sees where to stop without having found the box request first (players with a broken car drove straight through
+ * the lane: playtest, Dec 2026). The damage is the stop's own (`PitTelemetry.damage`, a puncture counted in it); a
+ * driver who switched repairs off still sees the box
+ */
+export function pitBoxShown(pit: Pick<PitTelemetry, "phase" | "strategy" | "damage"> | undefined, shown: boolean): boolean {
+  if (!shown || !pit) return false;
+  return pit.strategy.boxRequested || pit.phase !== "track" || repairS(pit.damage, 0) > 0;
+}
+
 /** A car's compounds where none are given: every one but the super soft */
 const BASE_COMPOUNDS: readonly TireCompound[] = TIRE_COMPOUNDS.filter((c) => c !== "supersoft");
 
@@ -88,6 +104,8 @@ export class PitStopManager {
   private speedingCount = 0;
   private stopsMade = 0;
   private servicedThisVisit = false;
+  /** Under tow (car-recovery.ts): the seconds left of it, of how many. The car is held as while the crew works */
+  private tow: { leftS: number; totalS: number } | null = null;
   private readonly compoundsUsed = new Set<TireCompound>();
   private readonly strategy: PitStrategyState;
   /** The player's box (index into `lane.boxes`) */
@@ -96,7 +114,7 @@ export class PitStopManager {
   stopsRequired = 0;
   /** Open-wheel mandatory two-dry-compound rule active for this race */
   twoDryCompoundsRequired = false;
-  /** Pit stops are part of this session (an AI race, practice or a private room's race; not an open race) */
+  /** Pit stops are part of this session (every session now: practice, an AI race, a room's race, a scheduled race) */
   enabled = true;
 
   constructor(
@@ -124,7 +142,30 @@ export class PitStopManager {
   }
 
   get controlsLocked(): boolean {
-    return this.phase === "servicing";
+    return this.phase === "servicing" || this.tow !== null;
+  }
+
+  /**
+   * The car is under tow (car-recovery.ts `TowToPit`), each frame of it: held still wherever it stands, and shown as
+   * the crew at work once it is in the lane. No stop begins meanwhile: the tow's time is the whole of it
+   */
+  holdForTow(leftS: number, totalS: number): void {
+    this.tow = { leftS: Math.max(0, leftS), totalS: Math.max(0, totalS) };
+  }
+
+  /**
+   * The tow is over: the car is released from its box as after a stop. Not a pit stop of the race's (none counted, no
+   * tyres fitted), and the crew does not start one on the car as it stands there
+   */
+  endTow(): void {
+    if (!this.tow) return;
+    this.tow = null;
+    this.serviceLeftS = 0;
+    if (this.wasInLane) {
+      this.phase = "released";
+      this.releaseS = RELEASE_S;
+      this.servicedThisVisit = true;
+    } else this.phase = "track";
   }
 
   get limiterOn(): boolean {
@@ -159,6 +200,7 @@ export class PitStopManager {
     this.overS = 0;
     this.calledThisVisit = this.wasInLane = this.servicedThisVisit = false;
     this.releaseS = this.serviceLeftS = this.serviceTotalS = this.tyreSNow = this.repairSNow = 0;
+    this.tow = null;
     this.speedingCount = 0;
     this.stopsMade = 0;
     this.compoundsUsed.clear();
@@ -178,6 +220,18 @@ export class PitStopManager {
     let serviced: PitStepResult["serviced"] = null;
     if (this.releaseS > 0) this.releaseS = Math.max(0, this.releaseS - f.dtS);
     const spot = this.enabled && lane ? f.lane ?? null : null;
+    if (this.tow) {
+      // Under tow: the crew's own clock is the tow's; no stop starts, nothing is called
+      this.wasInLane = this.wasInLane || spot !== null;
+      this.autoLimiter = spot?.inLimitZone === true;
+      this.overS = 0;
+      this.phase = spot ? "servicing" : "track";
+      this.serviceLeftS = this.tow.leftS;
+      this.serviceTotalS = this.tow.totalS;
+      this.tyreSNow = 0;
+      this.repairSNow = this.tow.totalS;
+      return { telemetry: this.telemetry(spot, speedKmh, f), speeding, serviced };
+    }
     if (!spot) {
       if (this.wasInLane) {
         // Out of the lane: the visit is over
@@ -198,7 +252,9 @@ export class PitStopManager {
     // In the zone the limiter is its own: one switched on by hand before the entry line goes off with it at the exit line
     if (spot.inLimitZone) this.manualLimiter = false;
     // Speeding in the zone
-    if (spot.inLimitZone && speedKmh > this.limitKmh + SPEEDING_MARGIN_KMH) this.overS += f.dtS;
+    if (f.guarded) {
+      // (neither counted nor cleared: the driver is given the time to take the car back)
+    } else if (spot.inLimitZone && speedKmh > this.limitKmh + SPEEDING_MARGIN_KMH) this.overS += f.dtS;
     else this.overS = 0;
     if (this.overS >= SPEEDING_S && !this.calledThisVisit) {
       this.calledThisVisit = true;
@@ -242,7 +298,7 @@ export class PitStopManager {
    * the throttle is eased so the car settles on it; held still while the crew works
    */
   filterInputs(inputs: ControlInputs, speedMs: number, overrideLimitMs?: number): void {
-    if (this.phase === "servicing") {
+    if (this.phase === "servicing" || this.tow) {
       inputs.throttle = 0;
       inputs.brake = 1;
       inputs.steerLeft = 0;

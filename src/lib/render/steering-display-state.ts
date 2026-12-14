@@ -1,4 +1,5 @@
 import type { CarTelemetry, LiveTunerState } from "@/types/f1";
+import { carHasDrs } from "@/lib/sim/overtaking-rules";
 
 const TYRE_COLD = [47, 140, 255] as const;
 const TYRE_OK = [46, 224, 107] as const;
@@ -86,8 +87,7 @@ export function tyreTempColour(tempC: number, optimalWindowC?: readonly [number,
 export function steeringAeroBanner(
   t: Pick<CarTelemetry, "activeAeroMode" | "overtakingRules" | "f12026">
 ): WheelAeroBanner | null {
-  if (t.overtakingRules === "none") return null;
-  if (t.f12026 !== undefined && !t.f12026.hasDrs) return null;
+  if (!carHasDrs(t)) return null;
   const straight2026 = t.overtakingRules === "straight-mode-2026";
   const open = t.f12026 ? t.f12026.CHANGED_DRS_OPEN : t.activeAeroMode === "X_MODE";
   const armed = !open && Boolean(t.f12026?.drsAvailable);

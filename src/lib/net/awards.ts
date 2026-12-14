@@ -267,6 +267,9 @@ export function filterBadgesForContext(badges: readonly DriverBadge[], context?:
  */
 export const roomNameBadges = (badges: readonly DriverBadge[]): DriverBadge[] => badges.filter((b) => b.type !== "creator" && b.type !== "supporter");
 
+/** Whether these driver badges include the Supporter badge */
+export const hasSupporterBadge = (badges: readonly DriverBadge[]): boolean => badges.some((b) => b.type === "supporter");
+
 /** A longer line for a tooltip: what the badge means and where it was won */
 export function badgeDetail(b: DriverBadge): string {
   switch (b.type) {

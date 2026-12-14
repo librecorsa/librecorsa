@@ -276,12 +276,20 @@
       "switchCircuit": "Strecke wechseln",
       "wrongCar": "Dein Auto gehört nicht zur Klasse dieses Raums ({class}).",
       "wrongCarSwitch": "Dein Auto gehört nicht zur Klasse dieses Raums ({class}). Auto wechseln:",
+      "changeCar": "Auto wechseln",
+      "changeCarHint": "Erlaubte Autos in diesem Raum ({class}):",
+      "changeCarPick": "Auto wählen",
       "wrongCarReadyBlocked": "Wechsle zu einem erlaubten Auto ({class}), bevor du dich bereit machst",
       "wrongCarStartBlocked": "Wechsle vor dem Start zu einem erlaubten Auto ({class})",
       "raceInProgress": "Rennen läuft",
       "startRaceNow": "Rennen jetzt starten",
       "startQualifying": "{minutes} min Qualifying starten",
       "startRace": "Rennen starten",
+      "raceStarting": "Rennen startet in {seconds}",
+      "qualifyingStarting": "Qualifying startet in {seconds}",
+      "startingHostHint": "Alle im Raum sehen diesen Countdown.",
+      "startingGuestHint": "Bereit machen: Der Host bringt alle auf die Strecke.",
+      "cancelStart": "Abbrechen",
       "endQualifying": "Qualifying beenden",
       "endRaceForEveryone": "Rennen für alle beenden",
       "readyButton": "Bereit",
@@ -322,6 +330,8 @@
     "room": {
       "connected": "{count} verbunden",
       "connecting": "Verbindung wird aufgebaut",
+      "reconnecting": "Wird neu verbunden",
+      "waiting": "Wartet auf Spieler",
       "notConnected": "Nicht verbunden",
       "title": "Privater Raum",
       "codeAria": "Raumcode {code}",
@@ -354,6 +364,7 @@
       "customCodeInvalid": "Verwende 3 bis 6 Buchstaben oder Zahlen.",
       "password": "Passwort (optional)",
       "passwordHint": "Fahrer geben es beim Beitreten ein. Es steht nicht im Einladungslink.",
+      "passwordCaseHint": "Bei Passwörtern wird Groß- und Kleinschreibung beachtet.",
       "joinPassword": "Raumpasswort",
       "passwordSet": "Dieser Raum hat ein Passwort. Fahrer brauchen es zum Beitreten; es steht nicht im Einladungslink.",
       "watchOnly": "Als Zuschauer beitreten",
@@ -390,6 +401,35 @@
       "clear": "Löschen",
       "turnPrefix": "Die Adresse muss mit turn: oder turns: beginnen",
       "ownRelay": "Eigener Relay-Server wird verwendet"
+    },
+    "namePrompt": {
+      "title": "Wähle deinen Fahrernamen",
+      "body": "Die anderen Fahrer sehen diesen Namen im Raum, auf der Strecke und in den Ergebnissen.",
+      "label": "Fahrername",
+      "hint": "Bis zu 16 Zeichen. Du kannst ihn jederzeit in den Einstellungen ändern.",
+      "continue": "Fortsetzen",
+      "keep": "Diesen Namen behalten",
+      "saving": "Wird gespeichert…"
+    },
+    "left": {
+      "ok": "OK",
+      "kickedTitle": "Der Host hat dich aus dem Raum entfernt",
+      "kickedBody": "Der Host des Raums hat dich entfernt. Du kannst diesem Raum nicht erneut beitreten, solange er offen bleibt.",
+      "kickedDo": "Wenn du glaubst, dass es ein Versehen war, bitte den Host, einen neuen Raum zu öffnen. Du kannst jederzeit deinen eigenen Raum hosten oder einem anderen beitreten.",
+      "raceControlTitle": "Die Rennleitung hat dich aus dem Rennen genommen",
+      "raceControlWrongWay": "Dein Auto ist mehr als {seconds} Sekunden gegen die Fahrtrichtung gefahren, nachdem die Rennleitung es aus demselben Grund bereits {pits, plural, one {einmal} other {# Mal}} in die Boxengasse geschickt hatte.",
+      "raceControlBlocking": "Dein Auto stand mehr als {seconds} Sekunden auf der Strecke, nachdem die Rennleitung es aus demselben Grund bereits {pits, plural, one {einmal} other {# Mal}} in die Boxengasse geschickt hatte.",
+      "raceControlOther": "Die Rennleitung hat dein Auto aus diesem Rennen genommen.",
+      "raceControlDo": "Du bist noch im Raum und kannst das nächste Rennen fahren. Wenn dein Auto feststeckt oder falsch herum steht, setze es auf die Strecke zurück oder fahre neben die Strecke.",
+      "versionTitle": "Andere Spielversion",
+      "versionBody": "Der Raum nutzt eine andere Version von LibreCorsa als diese Seite, daher können beide nicht zusammen fahren.",
+      "versionDo": "Lade diese Seite neu, um die neueste Version zu erhalten, und tritt dann erneut bei. Wenn es wieder passiert, muss auch der Host neu laden.",
+      "lostHostTitle": "Verbindung verloren",
+      "lostHostBody": "Die Verbindung zum Host des Raums oder zum Rennserver ist abgebrochen, und das Spiel konnte sie nicht wiederherstellen.",
+      "lostHostDo": "Prüfe deine Internetverbindung und tritt dann mit dem Raumcode erneut bei. Wenn der Host das Spiel geschlossen hat, ist der Raum weg: Bitte ihn um einen neuen.",
+      "graphicsTitle": "Grafik auf diesem Gerät ausgefallen",
+      "graphicsBody": "Der Browser hat seinen Grafikkontext verloren, daher hat dich das Spiel aus dem Rennen genommen: Ein Auto, das nicht dargestellt werden kann, lässt sich nicht fahren.",
+      "graphicsDo": "Lade die Strecke erneut (oder lade die Seite neu) und tritt dann wieder bei. Wenn es öfter passiert, verringere die Grafikqualität in den Einstellungen."
     },
     "lastRace": {
       "title": "Letztes Rennen",
@@ -562,6 +602,15 @@
     "pending": {
       "title": "Neu starten, um deine Änderungen zu übernehmen",
       "body": "Die geänderten Renneinstellungen gelten ab dem nächsten Start. Fortsetzen lässt das Rennen, wie es ist."
+    },
+    "confirm": {
+      "restartTitle": "Rennen neu starten?",
+      "restartBody": "Das Rennen beginnt wieder in der Startaufstellung, die bisher gefahrenen Runden gehen verloren.",
+      "restartBodyApply": "Das Rennen beginnt mit den Änderungen wieder in der Startaufstellung, die bisher gefahrenen Runden gehen verloren.",
+      "restartBodyOnline": "Das Rennen beginnt für alle im Raum wieder in der Startaufstellung.",
+      "quitTitle": "Zurück ins Hauptmenü?",
+      "quit": "Ins Hauptmenü",
+      "keepDriving": "Weiterfahren"
     },
     "madeBy": {
       "circuit": "Strecke von <name>{author}</name>",
@@ -792,11 +841,13 @@
     "copy": "Kopieren",
     "copied": "Kopiert",
     "saveFile": "Datei speichern",
-    "saved": "Gespeichert"
+    "saved": "Gespeichert",
+    "copyLoad": "Ladebericht kopieren"
   },
   "qualityNotice": {
     "lowered": "Grafik herunterskaliert",
-    "floor": "Niedrige FPS · 30-fps-Limit in den Einstellungen verfügbar"
+    "floor": "Niedrige FPS · 30-fps-Limit in den Einstellungen verfügbar",
+    "capTo30": "Auf 30 fps begrenzen"
   },
   "f12026ChannelsPanel": {
     "region": "Fahrwerks- und Aero-Telemetrie",
@@ -1111,6 +1162,21 @@
   "finalLapNotice": {
     "title": "Letzte Runde"
   },
+  "lowFuelNotice": {
+    "low": "Wenig Kraftstoff",
+    "critical": "Kraftstoff kritisch",
+    "lapsLeft": "Noch {laps} Runden"
+  },
+  "inputOffNotice": {
+    "freeCamera": "Freie Kamera",
+    "freeCameraDetail": "Lenkung und Pedale sind aus · {how}",
+    "freeCameraPress": "Mit {control} zurück",
+    "freeCameraMenu": "Im Pausenmenü beenden",
+    "autopilot": "Autopilot",
+    "autopilotDetail": "Das Auto fährt selbst · {how}",
+    "autopilotPress": "Mit {control} übernehmen",
+    "autopilotPedal": "Pedal drücken zum Übernehmen"
+  },
   "startCountdown": {
     "clock": "Countdown zum Rennstart",
     "badge": "Rennstart",
@@ -1158,6 +1224,9 @@
     "holdYourSpeed": "Tempo halten",
     "speedUp": "Schneller fahren",
     "slowDown": "Langsamer fahren",
+    "holdLimit": "{pace} {unit} halten",
+    "speedUpLimit": "Auf {pace} {unit} beschleunigen",
+    "slowDownLimit": "Langsamer: Limit {pace} {unit}",
     "rollingSpeedLabel": "Fliegender Start: {speed} von {pace} {unit}",
     "rollingCountdownLabel": "Countdown zum fliegenden Start: {count}",
     "holdPaceSkin": "Tempo halten · <n>{pace}</n> {unit} bis Start/Ziel",
@@ -1870,6 +1939,32 @@
     "text": "Sitz zu hoch, zu weit weg oder die Sicht zu weit? Halte <b>{key}</b>, um den Sitz zu verschieben und das Sichtfeld einzustellen.",
     "adjust": "Sitz einstellen",
     "dismiss": "Nicht jetzt"
+  },
+  "recoveryPrompt": {
+    "title": {
+      "damage": "Auto ausgefallen",
+      "fuel": "Kein Kraftstoff",
+      "stalled": "Motor abgewürgt",
+      "stuck": "Auto steckt fest",
+      "offRoad": "Neben der Strecke"
+    },
+    "detail": {
+      "collision": "Nach der Kollision nicht mehr fahrbereit",
+      "wallImpact": "Nach dem Einschlag in die Barriere nicht mehr fahrbereit",
+      "suspension": "Fahrwerk gebrochen: Das Auto kann nicht fahren",
+      "damage": "Zu stark beschädigt zum Fahren",
+      "fuel": "Der Tank ist leer",
+      "stuck": "Das Auto bewegt sich nicht",
+      "offRoad": "Abseits der Strecke angehalten"
+    },
+    "hold": "Halten",
+    "tow": "In die Boxengasse abschleppen · {seconds} s",
+    "retire": "Aufgeben und zuschauen",
+    "retireConfirm": "Bestätigen: Aufgeben",
+    "retireAsk": "Rennen aufgeben? Zum Bestätigen wiederholen",
+    "towTitle": "Abschleppen",
+    "towing": "In der Boxengasse, Crew arbeitet · {seconds} s",
+    "recovering": "Streckenposten bergen das Auto · {seconds} s"
   },
   "stallPrompt": {
     "text": "Motor abgewürgt? <b>Auto-Kupplung</b> kuppelt für dich, so geht der Motor nie aus.",

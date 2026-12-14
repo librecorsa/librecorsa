@@ -145,14 +145,21 @@
     "addFor": "Thêm phím cho {action}",
     "add": "Thêm",
     "capturing": "Nhấn một phím. Esc để hủy; tự dừng sau {seconds} s",
-    "escPauses": "Phím Esc luôn mở menu tạm dừng."
+    "escPauses": "Phím Esc luôn mở menu tạm dừng.",
+    "layout": "Bố cục phím",
+    "layoutArrows": "Mũi tên",
+    "layoutMfdOn": "MFD dùng {keys}",
+    "layoutMfdOnArrows": "MFD dùng phím mũi tên",
+    "customLayout": "Bố cục tùy chỉnh",
+    "layoutConfirmTitle": "Chuyển sang {layout}?",
+    "layoutConfirmBody": "Thay thế toàn bộ phím gán, bao gồm cả những phím bạn tự đặt.",
+    "layoutConfirm": "Chuyển bố cục"
   },
   "fixedKeys": {
     "title": "Phím cố định",
     "pause": "Menu tạm dừng",
     "moveView": "Di chuyển góc nhìn (buồng lái, bảng đồng hồ)",
     "viewHeight": "Độ cao góc nhìn và FOV",
-    "mfdDials": "Núm xoay MFD",
     "boostChat": "Lệnh trò chuyện để tăng lực",
     "switchTabs": "Chuyển thẻ trong menu",
     "arrows": "Mũi tên"
@@ -266,6 +273,8 @@
     "noWheel": "Không tìm thấy vô lăng. Nhấn một nút trên vô lăng để đánh thức",
     "needsWheel": "Cần có vô lăng",
     "pedalsNotCalibrated": "Bàn đạp chưa được hiệu chỉnh.",
+    "startupMode": "Chế độ khởi động",
+    "startupModeLine": "Vô lăng này vẫn đang ở chế độ khởi động ({device}): góc quay và các nút bấm chưa đúng với mẫu thật, và chưa nhận phản hồi lực. Hãy cài trình điều khiển PC của hãng, rút vô lăng ra rồi cắm lại, sau đó hiệu chỉnh.",
     "type": "Loại vô lăng",
     "directDrive": "Truyền động trực tiếp (Direct Drive)",
     "directDriveDetail": "Tín hiệu thô không lọc, dành cho đế vô lăng truyền động trực tiếp",

@@ -32,6 +32,8 @@ const CABIN = /(?:^|_)int_|interior|_in\b|cockpit|seat|belt|cinture/i;
 const TYRE = /tyre|tire|tread|sidewall|rubber/i;
 const CARBON = /carbon|carb|_cf\b|cockpit_cf/i;
 const MIRROR = /mirror/i;
+/** Unreal's placeholder material, which the AMG GT3 Evo's mirror glass and rear-view monitor were exported with */
+const EVO_MIRROR_GLASS = "WorldGridMaterial";
 const METAL = /chrome|metal|allu|alu\b|alloy|exhaust|rim|hub|disc|disk|brake|caliper|calliper|spoke|titanium|steel/i;
 const GLASS = /glass|windshield|windscreen|visor|clearled|led|lcd|light/i;
 const DECAL = /decal|sticker|stiker|number|logo|colou?r/i;
@@ -214,7 +216,15 @@ export function cleanPortedCarMaterial(mat: THREE.Material): THREE.Material {
     return std;
   }
 
-  if (GLASS.test(name)) {
+  if (name === EVO_MIRROR_GLASS) {
+    // The AMG GT3 Evo's mirror glass and rear-view monitor carry Unreal's placeholder material, near-white. The live
+    // rear view is an overlay on top of it (gt3-dash-display.ts gt3MirrorPatches), so with Mirrors off (Low's
+    // default), in the views that don't draw them, and on every other Evo on track, this is what shows: dark glass
+    // like the other cars' mirrors, not a white panel (#535, #204)
+    std.color.setScalar(0.03);
+    std.metalness = 0;
+    std.roughness = 0.05;
+  } else if (GLASS.test(name)) {
     // lights, screens and glass keep their look; only the metal default goes
     if (!ownMetal && std.metalness > 0.99) std.metalness = 0;
   } else if (TYRE.test(name)) {

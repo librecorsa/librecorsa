@@ -283,6 +283,10 @@
     "steerReturnS": {
       "label": "Kembalinya kemudi"
     },
+    "steerSensitivity": {
+      "label": "Sensitivitas kemudi",
+      "hint": "Semakin rendah, belokan semakin halus saat tombol ditekan singkat"
+    },
     "halfThrottle": {
       "label": "Setengah gas"
     },
@@ -616,6 +620,22 @@
       "label": "Kartu momen balapan",
       "hint": "Di Balapan AI: kartu pembalap saat mobil menang, memimpin, mencetak lap tercepat, pit stop, atau gagal finis, dan strip duel ketat beserta prakiraannya."
     },
+    "noticeSize": {
+      "label": "Notifikasi balapan",
+      "hint": "Ringkas menampilkan notifikasi batas trek, bendera, dan penalti dalam satu baris tipis, tanpa baris detail.",
+      "options": {
+        "full": "Penuh",
+        "compact": "Ringkas"
+      }
+    },
+    "raceMessages": {
+      "label": "Pesan balapan",
+      "hint": "Penalti saja menyembunyikan notifikasi bendera kuning dan hijau, \"Trek aman\", serta notifikasi keluar trek. Penalti, peringatan, bendera biru, dan diskualifikasi selalu ditampilkan.",
+      "options": {
+        "all": "Semua",
+        "penalties": "Penalti saja"
+      }
+    },
     "boardWidget": {
       "label": "Papan waktu lap",
       "options": {
@@ -773,6 +793,29 @@
     },
     "replayMusic": {
       "label": "Musik hasil & tayangan ulang"
+    },
+    "uiSound": {
+      "label": "Suara antarmuka",
+      "hint": "Suara lembut saat kamu menjelajahi menu. Tidak pernah saat mengemudi.",
+      "off": "Suara antarmuka mati"
+    },
+    "uiSoundSet": {
+      "label": "Set suara",
+      "options": {
+        "felt": "Piano lembut",
+        "desk": "Meja",
+        "marimba": "Marimba",
+        "synth": "Synth"
+      },
+      "details": {
+        "felt": "Piano tegak asli, dimainkan dengan lembut",
+        "desk": "Ketukan, klik, dan sakelar, tanpa nada",
+        "marimba": "Marimba asli dengan pemukul lembut",
+        "synth": "Lonceng kaca lembut, dibuat oleh game sendiri"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "Volume antarmuka"
     },
     "autoUpload": {
       "label": "Unggah otomatis lap terbaik"
@@ -1287,6 +1330,7 @@
   },
   "audio": {
     "sound": "Suara",
+    "interfaceSound": "Suara antarmuka",
     "music": "Musik",
     "musicSource": "Semua musiknya adalah rekaman musik klasik domain publik (CC0 atau karya pemerintah AS), jadi kamu bisa tetap memutarnya saat streaming dan membuat video. Pemeriksaan hak cipta otomatis tetap bisa salah mengira sebuah lagu sebagai rekaman lain dari karya yang sama.",
     "menuTracks": "Lagu menu",

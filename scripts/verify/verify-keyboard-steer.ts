@@ -27,7 +27,9 @@
  */
 import { F1Physics2026 } from '../../src/lib/f1-physics-2026';
 import { KeyboardPedalAssist } from '../../src/lib/input/keyboard-pedals';
-import { DEFAULT_PLAYER_SETTINGS, type KeyboardTuning, type PadTuning } from '../../src/lib/settings/player-settings';
+import { DEFAULT_KEYBOARD_STEER, KB_HIGH_SPEED_MS, KB_LOW_SPEED_MS, keyboardRampScales, keyboardSteerSpeedRate, NEUTRAL_KEYBOARD_STEER } from '../../src/lib/input/keyboard-steer';
+import { DEFAULT_PLAYER_SETTINGS, KEYBOARD_FEEL_FIELDS, parsePlayerSettings, type KeyboardTuning, type PadTuning } from '../../src/lib/settings/player-settings';
+import { NISSAN_R32_SIM_PROFILE } from '../../src/lib/sim/classic/NissanR32Sim';
 import { compoundData, compoundForSlot, F12026_CAR_CONFIG, type CarPhysicsConfig } from '../../src/lib/sim/f12026-car/F12026CarConfig';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { AMG_GT3_CONFIG } from '../../src/lib/sim/gt3/AmgGt3Config';
@@ -466,6 +468,68 @@ for (const cc of CARS.filter((c) => !ONLY || ONLY.some((o) => c.name.includes(o)
       `the grip eased to ${f2(minBrake)}, ${f2(onRelease)} while the released pedal falls, ${released} once it is up, ` +
       `${f2(recovered)} back under the grip; ${absOn} with ABS on; throttle ${f2(firstThrottle)} on the first press ` +
       `after wheelspin with the key up, eased to ${f2(minThrottle)} held in wheelspin`
+  );
+}
+
+// 10. A car without a keyboard curve of its own (the R32 JTCC: the classics and the karts have none) steers in on the
+// default curve, slower at speed and quicker back to centre, not on the base ramp at every speed
+{
+  const own: CarCase = { name: 'R32 JTCC', make: () => new F12026CarSim(pad, null, NISSAN_R32_SIM_PROFILE), peakDeg: ownPeak, minSettledSlip: 0.7 };
+  const base: CarCase = { ...own, make: () => new F12026CarSim(pad, null, { ...NISSAN_R32_SIM_PROFILE, keyboardSteer: NEUTRAL_KEYBOARD_STEER }) };
+  const lo = keyboardSteerSpeedRate(DEFAULT_KEYBOARD_STEER, KB_LOW_SPEED_MS);
+  const hi = keyboardSteerSpeedRate(DEFAULT_KEYBOARD_STEER, KB_HIGH_SPEED_MS);
+  const mid = keyboardSteerSpeedRate(DEFAULT_KEYBOARD_STEER, 130 / 3.6);
+  check(
+    NISSAN_R32_SIM_PROFILE.keyboardSteer === undefined && lo === 1.18 && hi === 0.78 && mid < lo && mid > hi && DEFAULT_KEYBOARD_STEER.returnRate === 1.1,
+    `Default keyboard curve: steer-in ${f2(lo)}× the base ramp at 60 km/h, ${f2(mid)}× at 130, ${f2(hi)}× at 200; return ${f2(DEFAULT_KEYBOARD_STEER.returnRate)}×`
+  );
+  const tap = (cc: CarCase) => drive(cc, 200, 2.5, (t) => ({ dir: t < 0.09 ? 1 : 0 }));
+  const [tOwn, tBase] = [tap(own), tap(base)];
+  // How long the steering takes to reach half of what a held key settles at, and to fall under 10 % once it is let go
+  const ramp = (cc: CarCase, kmh: number) => {
+    const n = drive(cc, kmh, 4, (t) => ({ dir: t < 2 ? 1 : 0 }));
+    const i0 = Math.round(2 / DT);
+    const held = Math.abs(n.steer[i0 - 1]);
+    return { inMs: n.steer.findIndex((v) => Math.abs(v) >= 0.5 * held) * DT * 1000, outMs: n.steer.slice(i0).findIndex((v) => Math.abs(v) < 0.1 * held) * DT * 1000 };
+  };
+  const [fastOwn, fastBase, slowOwn, slowBase] = [ramp(own, 190), ramp(base, 190), ramp(own, 70), ramp(base, 70)];
+  check(
+    tOwn.peakLatG < 0.9 * tBase.peakLatG && fastOwn.inMs > 1.1 * fastBase.inMs && slowOwn.inMs < slowBase.inMs && fastOwn.outMs < fastBase.outMs && slowOwn.outMs < slowBase.outMs,
+    `R32 JTCC (no curve of its own) against the base ramp: a 90 ms tap at 200 km/h ${f2(tOwn.peakLatG)} g (${f2(tBase.peakLatG)}); half the held steering in ` +
+      `${fastOwn.inMs.toFixed(0)} ms at 190 km/h (${fastBase.inMs.toFixed(0)}), ${slowOwn.inMs.toFixed(0)} ms at 70 (${slowBase.inMs.toFixed(0)}); let go, under 10 % in ` +
+      `${fastOwn.outMs.toFixed(0)} ms at 190 (${fastBase.outMs.toFixed(0)}), ${slowOwn.outMs.toFixed(0)} ms at 70 (${slowBase.outMs.toFixed(0)})`
+  );
+  for (const kmh of [70, 150]) {
+    const n = drive(own, kmh, 3, () => ({ dir: 1 }));
+    const minG = 0.9 * wheelLatG(own, kmh);
+    check(n.latG >= minG && n.maxBetaDeg < STRICT.betaDeg, `R32 JTCC          D held at ${String(kmh).padStart(3)} km/h on the default curve: ${f2(n.latG)} g (at least ${f2(minG)}), body slip ${n.maxBetaDeg.toFixed(1)}°`);
+  }
+}
+
+// 11. The player's steering sensitivity (Keyboard feel): the setting, and what it does to a tap and to a held key
+{
+  const read = (v: unknown) => parsePlayerSettings({ keyboardTuning: { steerSensitivity: v } }).keyboardTuning.steerSensitivity;
+  check(
+    DEFAULT_PLAYER_SETTINGS.keyboardTuning.steerSensitivity === 1 && parsePlayerSettings(undefined).keyboardTuning.steerSensitivity === 1 && read(0.7) === 0.7 && read(0.1) === 0.5 && read(9) === 1.5 && read('x') === 1 &&
+      (KEYBOARD_FEEL_FIELDS as readonly string[]).includes('steerSensitivity') && keyboardRampScales(0.22, 0.14).sensitivity === 1 && keyboardRampScales(0.22, 0.14, 3).sensitivity === 1.5 && keyboardRampScales(0.22, 0.14, NaN).sensitivity === 1,
+    `Steering sensitivity setting: 1 by default and in an old save, kept in 0.5–1.5 (0.1 → ${read(0.1)}, 9 → ${read(9)}), reset with the Keyboard feel card`
+  );
+  const cc = CARS[0];
+  const b = cc.bounds ?? STRICT;
+  const withSens = (steerSensitivity: number) => gameAssist(DEFAULT_PLAYER_SETTINGS.padTuning, { ...DEFAULT_PLAYER_SETTINGS.keyboardTuning, steerSensitivity });
+  const tap = (s: number) => drive(cc, 200, 2.5, (t) => ({ dir: t < 0.09 ? 1 : 0 }), { assist: withSens(s) }).peakLatG;
+  const [tLow, tDef, tHigh] = [0.5, 1, 1.5].map(tap);
+  const held = (s: number) => drive(cc, 110, 3, () => ({ dir: 1 }), { assist: withSens(s) });
+  const [hLow, hDef, hHigh] = [0.5, 1, 1.5].map(held);
+  const halfMs = (n: Run) => n.steer.findIndex((v) => Math.abs(v) >= 0.5 * Math.abs(n.steer[n.steer.length - 1])) * DT * 1000;
+  const minG = 0.9 * wheelLatG(cc, 110);
+  const same = traceDiff(hDef.steer, drive(cc, 110, 3, () => ({ dir: 1 })).steer);
+  check(
+    tLow < 0.8 * tDef && tHigh > 1.1 * tDef && halfMs(hLow) > 1.3 * halfMs(hDef) && halfMs(hHigh) < 0.9 * halfMs(hDef) && same < 1e-12 &&
+      [hLow, hDef, hHigh].every((n) => n.latG >= minG && n.turnInSlip <= b.turnInSlip && n.maxBetaDeg < b.betaDeg),
+    `${cc.name} steering sensitivity 0.5 / 1 / 1.5: a 90 ms tap at 200 km/h ${f2(tLow)} / ${f2(tDef)} / ${f2(tHigh)} g; D held at 110 km/h, half its steering in ` +
+      `${halfMs(hLow).toFixed(0)} / ${halfMs(hDef).toFixed(0)} / ${halfMs(hHigh).toFixed(0)} ms, ${f2(hLow.latG)} / ${f2(hDef.latG)} / ${f2(hHigh.latG)} g settled (at least ${f2(minG)}), fronts ` +
+      `${f2(hLow.turnInSlip)} / ${f2(hDef.turnInSlip)} / ${f2(hHigh.turnInSlip)}× their peak slip on turn-in`
   );
 }
 

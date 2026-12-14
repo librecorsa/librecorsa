@@ -3,7 +3,8 @@
 import React from "react";
 import { focusOnHover } from "@/components/menu/focus-hover";
 import { Icon } from "./icons/Icon";
-import { CHOSEN_TILE, CURSOR_TILE, cx, DISABLED, IDLE_TILE, MOTION } from "./styles";
+import { CHOSEN_TILE, CURSOR_TILE, cx, DISABLED, IDLE_TILE, MOTION, TILE_PRESS } from "./styles";
+import { useChangedSinceMount } from "./use-changed";
 
 export interface OptionTileGroupProps {
   /** Accessible name of the group (a row or card heading names it on screen) */
@@ -45,7 +46,8 @@ export interface OptionTileProps {
 
 /**
  * A choice tile: title, one line of description, an optional picture. Chosen is the 1.5 px white edge with a check,
- * the cursor the volt edge and halo. The D-pad moves the cursor between tiles; Enter / A or a click chooses.
+ * the cursor the volt edge and halo. The D-pad moves the cursor between tiles; Enter / A or a click chooses. A press
+ * sinks it a touch; the check of a new choice springs in.
  */
 export function OptionTile({
   checked,
@@ -59,6 +61,7 @@ export function OptionTile({
   reselect,
   className,
 }: OptionTileProps) {
+  const picked = useChangedSinceMount(checked);
   return (
     <button
       type="button"
@@ -75,6 +78,7 @@ export function OptionTile({
       className={cx(
         "group relative flex min-h-14 min-w-0 cursor-pointer flex-col items-start gap-1 rounded-lc-tile border-[1.5px] p-3 text-start",
         "active:bg-white/2",
+        TILE_PRESS,
         MOTION,
         DISABLED,
         checked ? CHOSEN_TILE : IDLE_TILE,
@@ -87,10 +91,10 @@ export function OptionTile({
         <span className={cx("min-w-0 text-[15px] leading-tight font-semibold", checked ? "text-lc-chalk" : "text-lc-fog")}>
           {title}
         </span>
-        {checked ? <Icon name="success" className="mt-px text-lc-chalk" /> : null}
+        {checked ? <Icon name="success" className={cx("mt-px text-lc-chalk", picked ? "lc-pop-spring" : undefined)} /> : null}
       </span>
       {description ? (
-        <span className={cx("line-clamp-2 text-[12px] leading-[1.4]", checked ? "text-lc-fog" : "text-lc-slate")}>
+        <span className={cx("line-clamp-2 text-lc-caption leading-[1.4]", checked ? "text-lc-fog" : "text-lc-slate")}>
           {description}
         </span>
       ) : null}

@@ -306,6 +306,10 @@ check('150 km/h steady-corner ramp peaks in [0.55, 0.98] across all 16 cars with
       const steer = t < 0.5 ? 0 : Math.min(0.55, ((t - 0.5) / 4.0) * 0.55);
       pedal = THREE.MathUtils.clamp(pedal + (car.telemetry.speedKmh < 150 ? 0.04 : -0.04), 0, 1);
       car.step(DT, { throttle: pedal, brake: 0, steer: -steer });
+      // Past 1 rad/s of yaw the car is spinning, not cornering (1.2 g at 150 km/h is 0.28 rad/s): the 1967 Chaparral
+      // spins its rears on the limiter late in the ramp, and the rim's snap in the spin is no steady-corner peak (it
+      // read 0.88 or 1.00 by how the limiter held the engine)
+      if (Math.abs(car.angularVelocity.y) > 1) break;
       if (t >= 0.5) peak = Math.max(peak, Math.abs(car.telemetry.ffbTorqueNorm));
     }
     const ref = e.cfg.chassis.ffbReferenceNm ?? 600;

@@ -255,6 +255,7 @@
   },
   "physicsCheck": {
     "amgGt3": "Fiziği, gerçek bir GT3 Evo’nun telemetrisiyle karşılaştırılarak doğrulanır.",
+    "lcGt3": "Fiziği, gerçek bir GT3 Evo’nun telemetrisiyle karşılaştırılarak doğrulanmış bir platform üzerinde FIA GT3 kurallarına ve Performans Dengesi’ne uyar.",
     "lc26": "Fiziği, oluşturulduğu referans verileriyle karşılaştırılarak doğrulanır.",
     "lc25": "Fiziği 2025 FIA Formula 1 kurallarına uyar ve 2025 sıralama turu telemetrisiyle karşılaştırılarak doğrulanır.",
     "f12026": "Fiziği, 2026 model bir açık tekerlekli aracın girmesi gereken aralıkla karşılaştırılarak doğrulanır.",
@@ -355,12 +356,17 @@
     "replay": "Anlık tekrar",
     "mfdPage": "Sonraki MFD sayfası",
     "mfd": "MFD aç / kapat",
+    "mfdUp": "MFD yukarı (önceki satır)",
+    "mfdDown": "MFD aşağı (sonraki satır)",
+    "mfdPrev": "MFD sol (değer −)",
+    "mfdNext": "MFD sağ (değer +)",
     "hud": "HUD göster / gizle",
     "board": "Tur tablosunu aç / kapat",
     "gtSimList": "ACC-Like listesi: yakın araçlar / sıralama",
     "headlights": "Farlar açık / kapalı",
     "headlightFlash": "Selektör (basılı tut)",
     "pitLimiter": "Pit hız sınırlayıcı",
+    "towToPit": "Pite çek (basılı tut)",
     "tearOff": "Vizör koruma filmini çıkar",
     "extraA": "Ek anahtar A",
     "extraB": "Ek anahtar B",
@@ -397,6 +403,7 @@
     "headlights": "Farlar (bas: selektör, basılı tut: aç / kapa)",
     "headlightFlash": "Selektör (basılı tut)",
     "pitLimiter": "Pit hız sınırlayıcı",
+    "towToPit": "Pite çek (basılı tut)",
     "tearOff": "Vizör koruma filmini çıkar",
     "extraA": "Ek anahtar A",
     "extraB": "Ek anahtar B",
@@ -902,6 +909,7 @@
     "nextLapToo": "Sonraki tur da geçersiz",
     "offTrack": "Pist dışına çıkıldı",
     "touchedBarrier": "Bariyere temas edildi",
+    "freezeNoStrike": "Ceza yok: oyun dondu",
     "positionHandedBack": "Sıra geri verildi",
     "advantageGivenBack": "Avantaj geri verildi",
     "noFurtherAction": "Ek işlem yok",
@@ -953,6 +961,10 @@
     "openingLapGhost": "1. tur: temas yok",
     "openingLapGhostDetail": "Araçlar 2. tura kadar birbirinin içinden geçer",
     "openingLapGhostDetailKm": "Araçlar ilk {km} km boyunca birbirinin içinden geçer",
+    "openingLapGhostEnding": "Temas açılıyor: {seconds}",
+    "openingLapGhostEndingDetail": "Araçlar artık birbirinin içinden geçmeyecek",
+    "openingLapGhostEnded": "Temas açık",
+    "openingLapGhostEndedDetail": "Araçlar buradan itibaren birbirine temas edebilir",
     "disqualified": "Diskalifiye",
     "carDisqualified": "{car} diskalifiye",
     "reasonIncidentLimit": "Çok fazla çarpışma",
@@ -1055,7 +1067,8 @@
     "passwordUnsupported": "Oda parolaları için oyunun güvenli (https) adresi gerekir. Oyunu oradan aç ya da parolasız oyna.",
     "passwordNeedsServer": "Oda parolaları için şu an ulaşılamayan oda sunucusu gerekir. Daha sonra tekrar dene ya da parolasız oyna.",
     "roomPasswordNeeded": "{code} odası parolalı. Parolayı girip Katıl’a bas.",
-    "roomPasswordWrong": "{code} odası için bu parola yanlış."
+    "roomPasswordWrong": "{code} odası için bu parola yanlış.",
+    "passwordCaseSensitive": "Parolalar büyük/küçük harfe duyarlıdır: büyük harfleri kontrol et."
   },
   "downloads": {
     "windowsZipNote": "Yazma iznin olan herhangi bir yere (Program Files olmasın) çıkar ve LibreCorsa klasöründeki LibreCorsa.exe dosyasını çalıştır. SignPath Foundation üzerinden kod imzalaması onaylanana kadar SmartScreen onu durdurabilir: Ek bilgi’ye, ardından Yine de çalıştır’a tıkla.",
@@ -1132,6 +1145,7 @@
     "restartMulligan": "{count, plural, one {Bir tekrar hakkı kullanılır: # kaldı} other {Bir tekrar hakkı kullanılır: # kaldı}}",
     "carAutoSwitched": "Araç değişti: {car}. Lobi kilidi: {rule}",
     "carBlockedByLobby": "Bu lobide araç kilitli: {rule}",
+    "carChangedTo": "Araç değiştirildi: {name}",
     "racingLineHeld": "Oda kurucusu bu oda için yarış çizgisini belirledi",
     "webgpuFallback": "Ultra burada WebGPU'yu başlatamadı, şimdilik Yüksek kullanılıyor",
     "webgpuFirefox": "Ultra'nın WebGPU'su henüz Firefox'ta çalışmıyor, bu yüzden Yüksek kullanılıyor",
@@ -1145,10 +1159,10 @@
     "soundOnFirstInput": "Ses ilk tuşa basışında, tıklamanda, dokunuşunda ya da kontrolcü tuşunda başlar.",
     "fixedRace": "Bu yarış için sabit",
     "setupFixedRace": "Bu yarış aracın kendi ayarıyla sürülür. Bunu yarıştan sonra uygula",
-    "trialEndedForFixedRace": "Zamana karşı yarış bitti: bu yarış çok oyunculu için aracın kendi ayarını ve yarış yakıtını takar",
     "saveAllSaved": "Kaydedildi. Dosyada pilot anahtarın var: dosyaya sahip olan herkes senin adına süre gönderebilir.",
     "saveAllBlocked": "Bu tarayıcı dosyanın kaydedilmesini engelliyor",
-    "trialEndedForRace": "Zamana karşı bitti: çok oyunculu için kendi araç ayarın ve yakıtın araca geri döndü"
+    "trialEndedForRace": "Zamana karşı bitti: çok oyunculu için kendi araç ayarın ve yakıtın araca geri döndü",
+    "trialEndedForFixedRace": "Zamana karşı yarış bitti: bu yarış çok oyunculu için aracın kendi ayarını ve yarış yakıtını takar"
   },
   "telemetryHud": {
     "menu": "Menü",
@@ -1210,7 +1224,8 @@
   },
   "playError": {
     "title": "Simülatör durdu",
-    "body": "WebGL veya fizik motoru başlatılamadı. Tarayıcını veya ekran kartı sürücünü güncellemek ya da donanım hızlandırmayı açmak genellikle sorunu çözer.",
+    "body": "Oyun beklenmeyen bir hata yüzünden durdu. Geri dönmek için Simülatörü yeniden başlat’a bas; tekrar olursa gri kutudaki metinle bir rapor gönder.",
+    "translated": "Tarayıcının çevirisi sayfayı değiştirdi ve oyun devam edemedi. librecorsa.org için çeviriyi kapat ve sayfayı yenile.",
     "detail": "Hata ayrıntısı",
     "restart": "Simülatörü yeniden başlat"
   },

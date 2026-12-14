@@ -47,7 +47,7 @@ import {
 } from "../hud-format";
 import { InputTrace } from "../InputTrace";
 import { pedalLayers } from "../PedalBars";
-import { aeroReadout } from "../aero-label";
+import { aeroReadout, carHasDrs } from "../aero-label";
 import { type WeatherHudState } from "../WeatherBadge";
 import {
   dayClock,
@@ -420,7 +420,7 @@ const Inputs: React.FC<{ t: CarTelemetry; deltaS: number | null; trace: boolean 
   const aids = aidsActive(t);
   const hasErs = t.f12026?.hasErs ?? t.liveTuner?.hasErs ?? false;
   const aero = aeroReadout(t);
-  const flaps = aero.open || t.f12026?.hasDrs === true;
+  const flaps = carHasDrs(t);
   const w = useIrDashiesWords();
   const chips: React.ReactNode[] = [];
   if (t.race) {

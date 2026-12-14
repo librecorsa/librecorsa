@@ -186,5 +186,56 @@
     "lapTimes": "Cada vuelta registrada en este circuito, con cualquier auto y cualquier setup. Tu vuelta más rápida se queda en la clasificación.",
     "timeTrials": "Un circuito y un auto fijos con las mismas reglas para todos: uno nuevo cada semana, más la clasificación Middle Gear que se mantiene. Los más rápidos de la semana ganan medallas.",
     "hallOfFame": "Quién tiene la vuelta más rápida en cada clasificación concurrida, y las medallas de cada semana de Contrarreloj terminada."
+  },
+  "career": {
+    "title": "Tabla de trayectorias",
+    "disciplineLabel": "Disciplina",
+    "listLabel": "Trayectorias en la tabla de {discipline}",
+    "seasons": "{count, plural, one {# temporada} other {# temporadas}}",
+    "topSeries": "Máxima: {series}",
+    "points": "{score} pts",
+    "total": "{count, plural, one {# trayectoria} other {# trayectorias}}",
+    "openCareer": "Abrir la trayectoria de {name}",
+    "status": {
+      "active": "En curso",
+      "complete": "Completada",
+      "over": "Terminada"
+    },
+    "notOnBoard": "Ninguna de tus trayectorias en esta disciplina está en la tabla todavía. Termina una temporada y se subirá.",
+    "oldSeasonsLeftOut": "{count, plural, one {# temporada que corriste antes de la nueva puntuación no cuenta} other {# temporadas que corriste antes de la nueva puntuación no cuentan}} aquí.",
+    "oldCareerOff": "Las trayectorias corridas solo con la puntuación anterior quedan fuera de la tabla.",
+    "empty": "Aún no hay trayectorias en esta tabla. Termina una temporada para ser el primero.",
+    "loading": "Cargando la tabla de trayectorias",
+    "error": "La tabla de trayectorias envió una respuesta que no pude leer.",
+    "offline": "No se pudo conectar con la tabla de trayectorias. Revisa tu conexión.",
+    "closed": "La tabla de trayectorias está cerrada ahora mismo.",
+    "retry": "Reintentar",
+    "more": "Mostrar más",
+    "detail": {
+      "summary": "{score} pts en {count, plural, one {# temporada} other {# temporadas}}",
+      "season": "Temporada {n}: {series}",
+      "attempt": "Intento {attempt}",
+      "place": "P{position} de {grid}",
+      "promoted": "Ascendido",
+      "roundsLabel": "Rondas de la temporada {n}",
+      "round": "Ronda",
+      "circuit": "Circuito",
+      "finish": "Posición",
+      "multiplier": "Multiplicador",
+      "score": "Puntos",
+      "dnf": "DNF",
+      "mult": "×{mult}",
+      "loading": "Cargando esta trayectoria",
+      "error": "No se pudo cargar esta trayectoria.",
+      "gone": "Esta trayectoria ya no está en la tabla."
+    },
+    "send": {
+      "placed": "Trayectoria enviada a la tabla: P{rank} de {total}",
+      "later": "No se pudo enviar tu trayectoria a la tabla. Volveré a intentarlo después de tu próxima temporada.",
+      "taken": "Tu nombre de piloto ya está en uso en las tablas en línea, así que tu trayectoria no se envió. Cámbialo en tu perfil y se enviará después de tu próxima temporada.",
+      "name": "Tu nombre de piloto no puede aparecer en las tablas en línea, así que tu trayectoria no se envió.",
+      "banned": "Este piloto no puede publicar en las tablas en línea.",
+      "refused": "La tabla de trayectorias no aceptó esta trayectoria."
+    }
   }
 }

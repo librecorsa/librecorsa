@@ -37,6 +37,7 @@ import { consequenceOf, judgeOnlineContact, type Consequence, type ContactVerdic
 import { BrakeMap, weaving } from './driving-standards';
 import { BLUE_FLAG_LAG_MS, BLUE_FLAG_STEP_MS, BlueFlagRule, type BlueFlagCarState } from './blue-flag-rule';
 import { inOpeningLapGhost, OPENING_LAP_GHOST_MAX_M } from '../../sim/mp-contact';
+import { goingWrongWay } from '../../sim/wrong-way';
 
 export interface StewardConfig {
   /** Race control's calls are applied (penalties, the ghost, disqualification, the pits, removal); false: logged */
@@ -568,11 +569,9 @@ export class RaceSteward {
       if (this.exempt.has(peer)) continue;
       const prev = car.history.at(s.t - 1000, 400);
       const onRoad = !s.pit && !s.off;
-      let backwards = false;
-      if (prev) {
-        if (s.dist !== undefined && prev.dist !== undefined) backwards = s.dist - prev.dist < -2;
-      }
-      const wrongWay = onRoad && backwards && s.speedMs > WRONG_WAY_RULE.minSpeedKph / 3.6;
+      // The same test as the player's own warning outside an online race (sim/wrong-way.ts)
+      const distDeltaM = prev && s.dist !== undefined && prev.dist !== undefined ? s.dist - prev.dist : undefined;
+      const wrongWay = goingWrongWay({ distDeltaM, onRoad, speedMs: s.speedMs }, WRONG_WAY_RULE.minSpeedKph);
       const blockingRoad = onRoad && s.speedMs < BLOCKING_ROAD_RULE.maxSpeedKph / 3.6 && (!prev || prev.speedMs < BLOCKING_ROAD_RULE.maxSpeedKph / 3.6);
       for (const action of car.moderation.update({ wrongWay, blockingRoad })) this.moderate(peer, car, action, s.t, calls);
     }

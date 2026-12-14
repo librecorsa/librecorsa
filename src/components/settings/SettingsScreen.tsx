@@ -8,11 +8,13 @@ import {
   AdvancedPresenceProvider,
   Button,
   NavList,
+  NotificationSlot,
+  notifications,
+  notify,
+  ScreenTransition,
   Segmented,
   SettingsDetailProvider,
   Tabs,
-  Toast,
-  useToasts,
 } from "@/components/ui";
 import { Icon, type IconName } from "@/components/ui/icons";
 import { KeyCap, PadGlyph, PromptBar, type Prompt } from "@/components/ui/prompts";
@@ -122,6 +124,10 @@ const CATEGORIES: readonly CategoryDef[] = [
 ];
 
 const PANE = "settings-pane";
+/** The notice that the Simple / Advanced switch changed nothing on this page: one at a time, replaced in place */
+const DETAIL_NOTICE = "settings-detail";
+/** How long that notice stays (the time it ran under the old toasts) */
+const DETAIL_NOTICE_MS = 2600;
 const TABS = "settings-tabs";
 const NAV = "settings-nav";
 
@@ -151,8 +157,15 @@ export function SettingsScreen({ env, initialCategory = "driving", initialTab, o
   // Also what draws the screen again in a new language (the category and tab names are read from the messages)
   const tx = useTranslations("settings.screen");
   const rootRef = useRef<HTMLDivElement | null>(null);
-  // Closing Settings is a save point: what changed here goes to the account's cloud save shortly after
-  useEffect(() => () => accountActions.pushSoon(), []);
+  // Closing Settings is a save point: what changed here goes to the account's cloud save shortly after. Its own
+  // notices go with it, or the store would keep one for the next time Settings opens
+  useEffect(
+    () => () => {
+      accountActions.pushSoon();
+      notifications.dismissAll("settings");
+    },
+    [],
+  );
   const paneId = useId();
   const [category, setCategory] = useState<SettingsCategory>(initialCategory);
   const [tabFor, setTabFor] = useState<Partial<Record<SettingsCategory, string>>>(() =>
@@ -167,28 +180,49 @@ export function SettingsScreen({ env, initialCategory = "driving", initialTab, o
   const { mode, family } = useInputMode();
   const pad = mode === "pad";
 
-  // How many settings (or cards of them) on this page only Advanced shows: reported by the rows themselves, in either
-  // mode, so the switch can always show what it did
-  const [advancedHere, setAdvancedHere] = useState(0);
-  const reportAdvanced = useCallback(() => {
-    setAdvancedHere((n) => n + 1);
-    return () => setAdvancedHere((n) => n - 1);
-  }, []);
+  // The page shown: its key is what the pane's transition follows
+  const pageKey = `${category}/${tab.id}`;
+  // How the page last changed: a new category rises in with its cards one after another, a tab slides from its side
+  const [changedBy, setChangedBy] = useState<"category" | "tab">("tab");
+  const chooseCategory = (id: SettingsCategory) => {
+    setChangedBy("category");
+    setCategory(id);
+  };
+  const chooseTab = (id: string) => {
+    setChangedBy("tab");
+    setTabFor((m) => ({ ...m, [category]: id }));
+  };
+
+  // How many settings (or cards of them) on each page only Advanced shows: reported by the rows themselves, in either
+  // mode, so the switch can always show what it did. Counted per page: while a page leaves (ScreenTransition keeps it
+  // for a moment) its rows still count for it, not for the page coming in
+  const [advancedOn, setAdvancedOn] = useState<Record<string, number>>({});
+  const reporters = useRef(new Map<string, () => () => void>());
+  const reporterFor = (key: string) => {
+    let report = reporters.current.get(key);
+    if (!report) {
+      report = () => {
+        setAdvancedOn((m) => ({ ...m, [key]: (m[key] ?? 0) + 1 }));
+        return () => setAdvancedOn((m) => ({ ...m, [key]: (m[key] ?? 1) - 1 }));
+      };
+      reporters.current.set(key, report);
+    }
+    return report;
+  };
+  const advancedHere = advancedOn[pageKey] ?? 0;
   const hasAdvanced = advancedHere > 0 || Boolean(tab.advancedOnly);
   const hasAdvancedRef = useRef(hasAdvanced);
   useEffect(() => {
     hasAdvancedRef.current = hasAdvanced;
   }, [hasAdvanced]);
-  const { toasts, show: showToast, dismiss: dismissToast } = useToasts(2600);
-  const noticeRef = useRef<number | null>(null);
 
   const setDetail = useCallback(
     (next: "simple" | "advanced") => {
       if (env.settings.ui.detail === next) return;
       env.update((s) => (s.ui.detail === next ? s : { ...s, ui: { ...s.ui, detail: next } }));
-      // Nothing on this page changes with the switch: say so, or it looks broken
-      if (noticeRef.current !== null) dismissToast(noticeRef.current);
-      noticeRef.current = hasAdvancedRef.current ? null : showToast(tx("noAdvancedHere"));
+      // Nothing on this page changes with the switch: say so, or it looks broken (in Settings' own slot, one at a time)
+      if (hasAdvancedRef.current) notifications.dismiss(DETAIL_NOTICE);
+      else notify({ id: DETAIL_NOTICE, slot: "settings", title: tx("noAdvancedHere"), duration: DETAIL_NOTICE_MS });
       requestAnimationFrame(() => {
         // A row that Simple hides took the cursor with it: back onto the pane's first row
         if (!rootRef.current?.contains(document.activeElement)) enterPaneRef.current();
@@ -202,7 +236,7 @@ export function SettingsScreen({ env, initialCategory = "driving", initialTab, o
         row.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
       });
     },
-    [env, showToast, dismissToast, tx],
+    [env, tx],
   );
   const toggleDetail = () => setDetail(detail === "simple" ? "advanced" : "simple");
 
@@ -294,7 +328,7 @@ export function SettingsScreen({ env, initialCategory = "driving", initialTab, o
   const switchTab = (dir: 1 | -1) => {
     if (!hasTabs) return;
     const wasInPane = inZone(PANE) || !rootRef.current?.contains(document.activeElement);
-    flushSync(() => setTabFor((m) => ({ ...m, [category]: adjacentTab(cat.tabs, tab.id, dir) })));
+    flushSync(() => chooseTab(adjacentTab(cat.tabs, tab.id, dir)));
     // From a row, the new tab starts on its first row; from the strip, the strip follows the choice itself
     if (wasInPane) enterPane();
   };
@@ -398,17 +432,16 @@ export function SettingsScreen({ env, initialCategory = "driving", initialTab, o
       role="dialog"
       aria-modal="true"
       aria-label={tx("dialogLabel")}
-      className="lc-menu-screen lc-ui-zoom pointer-events-auto fixed inset-0 z-(--z-lc-menu) flex flex-col overflow-y-auto [scrollbar-gutter:stable_both-edges] bg-lc-void/90 pt-[max(1.5rem,env(safe-area-inset-top))] pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] backdrop-blur-md sm:pr-[max(2.5rem,env(safe-area-inset-right))] sm:pl-[max(2.5rem,env(safe-area-inset-left))] short:pt-[max(0.75rem,env(safe-area-inset-top))] pointer-coarse:short:overflow-hidden pointer-coarse:short:pr-[max(1rem,env(safe-area-inset-right))] pointer-coarse:short:pl-[max(1rem,env(safe-area-inset-left))]"
+      className="lc-menu-screen lc-ui-zoom pointer-events-auto fixed inset-0 z-(--z-lc-menu) flex flex-col overflow-y-auto [scrollbar-gutter:stable_both-edges] lc-scrim-menu pt-[max(1.5rem,env(safe-area-inset-top))] pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(2.5rem,env(safe-area-inset-right))] sm:pl-[max(2.5rem,env(safe-area-inset-left))] short:pt-[max(0.75rem,env(safe-area-inset-top))] pointer-coarse:short:overflow-hidden pointer-coarse:short:pr-[max(1rem,env(safe-area-inset-right))] pointer-coarse:short:pl-[max(1rem,env(safe-area-inset-left))]"
     >
       <SettingsEnvProvider value={env}>
         <SettingsDetailProvider value={detail}>
-          <AdvancedPresenceProvider value={reportAdvanced}>
           <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-5 short:gap-3 pointer-coarse:short:min-h-0">
             <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-lc-line pb-4 short:pb-2.5 pointer-coarse:short:pb-2">
               <div className="flex min-w-0 items-baseline gap-2">
                 <h2 className="lc-h1 m-0">{tx("title")}</h2>
                 {touchShort ? (
-                  <span className="truncate text-[14px] font-semibold text-lc-fog">· {cat.label}</span>
+                  <span className="truncate text-lc-ui font-semibold text-lc-fog">· {cat.label}</span>
                 ) : null}
               </div>
               <div className="flex flex-wrap items-center gap-3">
@@ -454,7 +487,7 @@ export function SettingsScreen({ env, initialCategory = "driving", initialTab, o
                   navZone={NAV}
                   panelId={paneId}
                   value={category}
-                  onChange={(id) => setCategory(id)}
+                  onChange={chooseCategory}
                   items={CATEGORIES.map((c) => ({ id: c.id, label: c.label, icon: <Icon name={c.icon} size="md" /> }))}
                   iconRail={touchShort}
                 />
@@ -468,7 +501,7 @@ export function SettingsScreen({ env, initialCategory = "driving", initialTab, o
                     panelId={paneId}
                     tabs={cat.tabs.map((t) => ({ id: t.id, label: t.label }))}
                     value={tab.id}
-                    onChange={(id) => setTabFor((m) => ({ ...m, [category]: id }))}
+                    onChange={chooseTab}
                     prevPrompt={pad ? <PadGlyph button="lb" family={family} /> : <KeyCap>{keyLabel("KeyQ")}</KeyCap>}
                     nextPrompt={pad ? <PadGlyph button="rb" family={family} /> : <KeyCap>{keyLabel("KeyE")}</KeyCap>}
                   />
@@ -480,27 +513,35 @@ export function SettingsScreen({ env, initialCategory = "driving", initialTab, o
                   data-nav-zone={PANE}
                   className="flex min-w-0 flex-col gap-3 pointer-coarse:short:min-h-0 pointer-coarse:short:flex-1 pointer-coarse:short:overflow-y-auto pointer-coarse:short:overscroll-contain pointer-coarse:short:pb-3"
                 >
-                  <div key={`${category}/${tab.id}`} className="flex min-w-0 flex-col gap-3">
-                    {advancedOnly ? <AdvancedOnly what={tab.advancedOnly!} onShowAdvanced={() => setDetail("advanced")} /> : tab.render()}
-                    {detail === "simple" && !advancedOnly && advancedHere > 0 ? (
-                      <AdvancedOnly more what={tx("moreInAdvanced")} onShowAdvanced={() => setDetail("advanced")} />
-                    ) : null}
-                  </div>
+                  {/* The page changes in place: the new one is there at once (the cursor with it), the old fades over it.
+                      A tab slides in from its side; a category rises, its cards one after another. The pane's id stays
+                      on the section, outside, so it is never in the page twice */}
+                  <ScreenTransition
+                    id={pageKey}
+                    direction={changedBy === "category" ? "rise" : "lateral"}
+                    index={cat.tabs.indexOf(tab)}
+                    stagger={changedBy === "category"}
+                    className="min-w-0"
+                    layerClassName="flex min-w-0 flex-col gap-3"
+                  >
+                    <AdvancedPresenceProvider value={reporterFor(pageKey)}>
+                      {advancedOnly ? <AdvancedOnly what={tab.advancedOnly!} onShowAdvanced={() => setDetail("advanced")} /> : tab.render()}
+                      {detail === "simple" && !advancedOnly && advancedHere > 0 ? (
+                        <AdvancedOnly more what={tx("moreInAdvanced")} onShowAdvanced={() => setDetail("advanced")} />
+                      ) : null}
+                    </AdvancedPresenceProvider>
+                  </ScreenTransition>
                 </section>
               </div>
             </div>
 
             <PromptBar prompts={prompts} className="phone:hidden" />
           </div>
-          </AdvancedPresenceProvider>
-          {/* The screen scrolls as a whole and blurs what is behind it, so a fixed toast region would scroll with it:
-              this one sticks to the bottom of the scroll box instead. Always mounted, so the first notice is read out */}
-          <div aria-live="polite" className="pointer-events-none sticky bottom-16 z-10 flex h-0 flex-col items-center justify-end gap-2 phone:bottom-4">
-            {toasts.map((t) => (
-              <Toast key={t.id} tone={t.tone} icon={t.icon}>
-                {t.message}
-              </Toast>
-            ))}
+          {/* Settings' own place for messages (notify({ slot: "settings" })): the screen scrolls as a whole and blurs
+              what is behind it, so a fixed region would scroll with it; this one sticks to the bottom of the scroll
+              box. Its announcer is always mounted, so the first notice is read out */}
+          <div className="pointer-events-none sticky bottom-16 z-10 flex h-0 flex-col justify-end phone:bottom-4">
+            <NotificationSlot slot="settings" edge="bottom" max={1} />
           </div>
         </SettingsDetailProvider>
       </SettingsEnvProvider>

@@ -7,6 +7,7 @@ import * as THREE from "three";
 import type { CarTelemetry, PlayerDamageStatus } from "@/types/f1";
 import type { ReplayCarState, ReplayFrame } from "./lap-types";
 import { nlerpQuat } from "./lap-recorder";
+import { carHasDrs } from "./overtaking-rules";
 
 export interface ReplayBufferOptions {
   /** Seconds of history kept (default 1200 = 20 minutes) */
@@ -952,6 +953,9 @@ export function sanitizeReplayTelemetry(base: CarTelemetry): CarTelemetry {
     mguRpm: undefined,
     liveTuner: undefined,
     f12026: undefined,
+    // The channels go, and with them the car's own word on its flaps (`hasDrs`): the rules stand for it from here
+    // (`carHasDrs`), kept for a car that has them and cleared for one that does not
+    overtakingRules: carHasDrs(base) ? base.overtakingRules : undefined,
     practiceDamage: undefined,
     trackLimits: undefined,
     pit: undefined,

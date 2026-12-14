@@ -58,8 +58,9 @@ import {
   chooseAttackSide,
   chooseDefenseTarget,
   coldTyrePlanShare,
+  hazardGapLine,
   hazardHalfWidthM,
-  hazardLine,
+  type HazardSpan,
   inYellowZone,
   isHazardSpeed,
   mistakeModifiersAt,
@@ -3265,6 +3266,8 @@ export class AiOpponentField implements AiRace {
       let squeezedBy: FieldCar | null = null;
       let hazard: FieldCar | null = null;
       let hazardGap = Infinity;
+      const hazards = this.hazardsAhead;
+      hazards.length = 0;
       let lapper: FieldCar | null = null;
       let lapperGap = Infinity;
       // Under the VSC, and from a yellow flag to the green past its incident (someone else's: `except`), nobody passes:
@@ -3299,9 +3302,12 @@ export class AiOpponentField implements AiRace {
         if (ds > aheadSpan || ds < -behindSpan) continue;
         // A car spun, stopped or crawling: an obstacle to pass, not a car to race (and never one to follow in)
         if (this.isHazard(other)) {
-          if (ds > -CAR_LEN_M && ds < hazardLook && ds < hazardGap) {
-            hazard = other;
-            hazardGap = ds;
+          if (ds > -CAR_LEN_M && ds < hazardLook) {
+            hazards.push(other);
+            if (ds < hazardGap) {
+              hazard = other;
+              hazardGap = ds;
+            }
           }
           continue;
         }
@@ -3782,16 +3788,31 @@ export class AiOpponentField implements AiRace {
       // is tight, and stop short of it if the road is blocked
       if (hazard) {
         const hs = hazard.sim;
-        const hHalf = hazardHalfWidthM(this.headingErr(hs), CAR_LEN_M, CAR_WID_M);
-        const hl = hazardLine(hs.lateralOffsetM, hHalf, sample.width / 2 - 0.3, CAR_WID_M, line);
+        // The nearest hazard and any abreast of it (within two car lengths up the road): one gap to find between them
+        // all. Looking at the nearest alone, a car passed it on its roomier side into another stopped there
+        const spans: HazardSpan[] = [];
+        // Whether this car's body is clear of them all across the road, as it stands
+        let bodyClear = true;
+        for (const h of hazards) {
+          if (wrapHalf(h.sim.sMeters - me.sMeters, L) > hazardGap + 2 * CAR_LEN_M) continue;
+          const halfM = hazardHalfWidthM(this.headingErr(h.sim), CAR_LEN_M, CAR_WID_M);
+          spans.push({ latM: h.sim.lateralOffsetM, halfM });
+          if (Math.abs(me.lateralOffsetM - h.sim.lateralOffsetM) < halfM + CAR_WID_M / 2) bodyClear = false;
+        }
+        const hl = hazardGapLine(spans, sample.width / 2 - 0.3, CAR_WID_M, line);
         const gap = Math.max(0, hazardGap - CAR_LEN_M);
         if (hl) {
           targetLat = hl.latM;
           maxBias = Math.max(maxBias, sample.width / 2);
           biasRate = 5;
-          // Not on the clear line yet, or little room beside it: slow enough to stop short if it goes wrong
+          // Not on the clear line yet, or little room beside it: slow enough to stop short if it goes wrong. Clear of
+          // the hazard across the road it creeps past at 6 m/s over the hazard's speed; still behind it, that floor
+          // let it arrive at the hazard 6 m/s faster than it (into a stopped car at 22 km/h), so there the floor runs
+          // out with the gap, a metre short of it: it stops behind what it can't get round
           const offLine = Math.abs(me.lateralOffsetM - hl.latM) > 1;
-          if (offLine || hl.roomM < CAR_WID_M + 1.5) speedCap = Math.min(speedCap, Math.max(hs.vxMs + 6, Math.sqrt(2 * 0.6 * effDecel * Math.max(0, gap - 4))));
+          const stopCap = Math.sqrt(2 * 0.6 * effDecel * Math.max(0, gap - 4));
+          if (!bodyClear) speedCap = Math.min(speedCap, Math.max(Math.max(0, hs.vxMs) + clamp(gap - 1, 0, 6), stopCap));
+          else if (offLine || hl.roomM < CAR_WID_M + 1.5) speedCap = Math.min(speedCap, Math.max(hs.vxMs + 6, stopCap));
         } else {
           speedCap = Math.min(speedCap, Math.max(0, Math.sqrt(2 * 0.6 * effDecel * Math.max(0, gap - 6))));
         }
@@ -4672,6 +4693,8 @@ export class AiOpponentField implements AiRace {
   }
 
   /** The planning pass under way (0: none) and the passes so far */
+  /** The hazards up the road of the car being planned for (`planTraffic`'s scratch list) */
+  private readonly hazardsAhead: FieldCar[] = [];
   private hazardMemoPass = 0;
   private hazardPasses = 0;
 
@@ -5237,10 +5260,19 @@ export class AiOpponentField implements AiRace {
       if (ctl.needsMarshal && this.clearBehind(car)) {
         const sample = this.track.getSampleAtDistance(sim.sMeters);
         const lineLat = aiLineOffsetM(sample, sim.racingLineId);
+        // Stopped behind a hazard it had no room left to steer round (it stops short of one now, rather than run
+        // into it): the marshals set it down beside the hazard, on the line that clears it, not back behind it
+        const spans: HazardSpan[] = [];
+        for (const other of this.cars) {
+          if (other === car || this.offRoad(other) || !this.isHazard(other)) continue;
+          const ds = wrapHalf(other.sim.sMeters - sim.sMeters, this.track.totalLengthM);
+          if (ds > -CAR_LEN_M && ds < 3 * CAR_LEN_M) spans.push({ latM: other.sim.lateralOffsetM, halfM: hazardHalfWidthM(this.headingErr(other.sim), CAR_LEN_M, CAR_WID_M) });
+        }
+        const lat = hazardGapLine(spans, sample.width / 2 - 0.3, CAR_WID_M, lineLat)?.latM ?? lineLat;
         // On the tyres it had: the marshals move the car, they don't fit it a new set
-        sim.teleportToDistance(sim.sMeters, 0, lineLat, true);
-        sim.lateralOffsetM = lineLat;
-        car.biasM = 0;
+        sim.teleportToDistance(sim.sMeters, 0, lat, true);
+        sim.lateralOffsetM = lat;
+        car.biasM = lat - lineLat;
         car.biasVelMs = 0;
         car.stats.stuckRecoveries++;
         car.stats.marshalRecoveries++;

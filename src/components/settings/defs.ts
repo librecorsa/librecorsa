@@ -33,10 +33,13 @@ import {
   TOUCH_STEER_SENSITIVITY_MIN,
   UI_SCALE_MAX,
   UI_SCALE_MIN,
+  UI_SOUND_SET_CHOICES,
   type FpsCap,
   type PlayerSettings,
+  type UiSoundSetChoice,
   withCarMirrors,
 } from "@/lib/settings/player-settings";
+import { applyUiSoundSettings, playUiSound, unlockUiSound, type UiSoundSetId } from "@/lib/audio/ui-sound-control";
 import { TOUCH_PRESET_IDS, TOUCH_PRESETS, touchPresetOf, withTouchPreset } from "@/lib/settings/touch-presets";
 import {
   facingAngleRad,
@@ -556,6 +559,7 @@ export const keyboardFeel: RowDef[] = [
     ...kb("steerRiseS"),
   }),
   slider({ id: "steerReturnS", get label() { return rt("steerReturnS.label"); }, advanced: true, min: 0.05, max: 1, step: 0.01, format: ms, ...kb("steerReturnS") }),
+  slider({ id: "steerSensitivity", get label() { return rt("steerSensitivity.label"); }, hint: () => rt("steerSensitivity.hint"), min: 0.5, max: 1.5, step: 0.05, format: (v) => `${v.toFixed(2)}x`, ...kb("steerSensitivity") }),
   slider({ id: "halfThrottle", get label() { return rt("halfThrottle.label"); }, advanced: true, min: 0.2, max: 0.9, step: 0.01, format: pct, ...kb("halfThrottle") }),
   slider({ id: "halfBrake", get label() { return rt("halfBrake.label"); }, advanced: true, min: 0.2, max: 0.9, step: 0.01, format: pct, ...kb("halfBrake") }),
 ];
@@ -1364,6 +1368,27 @@ export const raceEventCards = toggle({
   hint: () => rt("raceEventCards.hint"),
   ...hud("raceEventCards"),
 });
+/** Race control's notices at the top centre: their size, and which of them show (components/hud/race-messages.ts) */
+export const noticeSize = choice("segmented", {
+  id: "noticeSize",
+  get label() { return rt("noticeSize.label"); },
+  hint: () => rt("noticeSize.hint"),
+  options: () => [
+    { id: "full", label: rt("noticeSize.options.full") },
+    { id: "compact", label: rt("noticeSize.options.compact") },
+  ],
+  ...hud("noticeSize"),
+});
+export const raceMessages = choice("segmented", {
+  id: "raceMessages",
+  get label() { return rt("raceMessages.label"); },
+  hint: () => rt("raceMessages.hint"),
+  options: () => [
+    { id: "all", label: rt("raceMessages.options.all") },
+    { id: "penalties", label: rt("raceMessages.options.penalties") },
+  ],
+  ...hud("raceMessages"),
+});
 export const boardWidget = choice("segmented", {
   id: "boardWidget",
   get label() { return rt("boardWidget.label"); },
@@ -1863,6 +1888,53 @@ export const raceMusic = slider({
   ...audio("raceMusic"),
 });
 export const replayMusic = slider({ id: "replayMusic", get label() { return rt("replayMusic.label"); }, min: 0, max: 1, step: 0.05, format: pctOrOff, ...audio("replayMusic") });
+
+// The menus' interface sound (lib/audio/ui-sound.ts), off by default. The game hands these to it as they change
+// (<UiSound audio>); each row also tells it at once, so the press that changed it is heard in the new state
+const uiSoundOff = (env: SettingsEnv) => (env.settings.audio.uiSound ? null : rt("uiSound.off"));
+const uiSoundSets: readonly UiSoundSetId[] = UI_SOUND_SET_CHOICES;
+export const uiSoundOn = toggle({
+  id: "uiSound",
+  get label() { return rt("uiSound.label"); },
+  get hint() { return rt("uiSound.hint"); },
+  ...audio("uiSound"),
+  write: (env, on) => {
+    audio("uiSound").write(env, on);
+    applyUiSoundSettings({ enabled: on });
+    // Nothing listened while it was off: the switch's own sound says it is on
+    if (on) {
+      unlockUiSound();
+      playUiSound("toggleOn", { force: true });
+    }
+  },
+});
+export const uiSoundSet = choice("tiles", {
+  id: "uiSoundSet",
+  get label() { return rt("uiSoundSet.label"); },
+  off: uiSoundOff,
+  columns: 2,
+  options: () => uiSoundSets.map((id) => ({ id, label: rt(`uiSoundSet.options.${id}`), detail: rt(`uiSoundSet.details.${id}`) })),
+  ...audio("uiSoundSet"),
+  // The tile's press then sounds in the set just chosen: the preview
+  write: (env, id) => {
+    audio("uiSoundSet").write(env, id as UiSoundSetChoice);
+    applyUiSoundSettings({ set: id as UiSoundSetChoice });
+  },
+});
+export const uiSoundVolume = slider({
+  id: "uiSoundVolume",
+  get label() { return rt("uiSoundVolume.label"); },
+  off: uiSoundOff,
+  min: 0,
+  max: 1,
+  step: 0.05,
+  format: pctOrOff,
+  ...audio("uiSoundVolume"),
+  write: (env, v) => {
+    audio("uiSoundVolume").write(env, v);
+    applyUiSoundSettings({ volume: v });
+  },
+});
 
 /** One switch per soundtrack track, by pool (Advanced): a track switched off never plays */
 export const musicTrackRows = (pool: MusicPool) =>

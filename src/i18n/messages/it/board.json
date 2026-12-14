@@ -186,5 +186,56 @@
     "lapTimes": "Ogni giro registrato su questo circuito, con qualsiasi auto e qualsiasi setup. Il tuo più veloce resta in classifica.",
     "timeTrials": "Un circuito e un’auto prestabiliti, con le stesse regole per tutti: una nuova prova ogni settimana, più la classifica Middle Gear che resta. I più veloci della settimana ricevono medaglie.",
     "hallOfFame": "Chi detiene il giro più veloce in ogni classifica frequentata, e le medaglie di ogni settimana di Prove a tempo conclusa."
+  },
+  "career": {
+    "title": "Classifica carriera",
+    "disciplineLabel": "Disciplina",
+    "listLabel": "Carriere nella classifica {discipline}",
+    "seasons": "{count, plural, one {# stagione} other {# stagioni}}",
+    "topSeries": "Serie massima: {series}",
+    "points": "{score} pt",
+    "total": "{count, plural, one {# carriera} other {# carriere}}",
+    "openCareer": "Apri la carriera di {name}",
+    "status": {
+      "active": "In corso",
+      "complete": "Completata",
+      "over": "Terminata"
+    },
+    "notOnBoard": "Nessuna delle tue carriere in questa disciplina è ancora in classifica. Completa una stagione e verrà pubblicata.",
+    "oldSeasonsLeftOut": "{count, plural, one {# stagione corsa prima del nuovo punteggio non conta} other {# stagioni corse prima del nuovo punteggio non contano}} qui.",
+    "oldCareerOff": "Le carriere corse solo con il vecchio punteggio restano fuori dalla classifica.",
+    "empty": "Ancora nessuna carriera in questa classifica. Completa una stagione per essere il primo.",
+    "loading": "Caricamento della classifica carriera",
+    "error": "La classifica carriera ha inviato una risposta che non sono riuscito a leggere.",
+    "offline": "Impossibile raggiungere la classifica carriera. Controlla la connessione.",
+    "closed": "La classifica carriera è chiusa al momento.",
+    "retry": "Riprova",
+    "more": "Mostra di più",
+    "detail": {
+      "summary": "{score} pt in {count, plural, one {# stagione} other {# stagioni}}",
+      "season": "Stagione {n}: {series}",
+      "attempt": "Tentativo {attempt}",
+      "place": "P{position} su {grid}",
+      "promoted": "Promosso",
+      "roundsLabel": "Round della stagione {n}",
+      "round": "Round",
+      "circuit": "Circuito",
+      "finish": "Arrivo",
+      "multiplier": "Moltiplicatore",
+      "score": "Punti",
+      "dnf": "DNF",
+      "mult": "×{mult}",
+      "loading": "Caricamento di questa carriera",
+      "error": "Impossibile caricare questa carriera.",
+      "gone": "Questa carriera non è più in classifica."
+    },
+    "send": {
+      "placed": "Carriera inviata in classifica: P{rank} su {total}",
+      "later": "Impossibile inviare la tua carriera in classifica. Riproverò dopo la prossima stagione.",
+      "taken": "Il tuo nome da pilota è già in uso nelle classifiche online, quindi la tua carriera non è stata inviata. Cambialo nel profilo e verrà inviata dopo la prossima stagione.",
+      "name": "Il tuo nome da pilota non è ammesso nelle classifiche online, quindi la tua carriera non è stata inviata.",
+      "banned": "Questo pilota non può pubblicare nelle classifiche online.",
+      "refused": "La classifica carriera non ha accettato questa carriera."
+    }
   }
 }

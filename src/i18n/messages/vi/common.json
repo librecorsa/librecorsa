@@ -50,6 +50,18 @@
     "position": "Vị trí {position}",
     "qualityDescription": ": {description}"
   },
+  "standings": {
+    "placesGained": "{places, plural, other {Tăng # bậc}}",
+    "placesLost": "{places, plural, other {Giảm # bậc}}",
+    "placesHeld": "Không đổi",
+    "medal": "{place, select, 1 {Huy chương vàng} 2 {Huy chương bạc} other {Huy chương đồng}}",
+    "locked": "Đã khóa",
+    "medalLocked": "{place, select, 1 {Huy chương vàng, đã khóa} 2 {Huy chương bạc, đã khóa} other {Huy chương đồng, đã khóa}}",
+    "achievementLocked": "<title></title><sr>, đã khóa</sr>",
+    "fastestLap": "Vòng nhanh nhất",
+    "streakHistory": "Giữ chuỗi {kept} trong {total} lần gần nhất",
+    "progress": "{done}/{total}"
+  },
   "delta": {
     "spoken": "{trend, select, level {Ngang bằng} faster {Nhanh hơn {seconds} giây} other {Chậm hơn {seconds} giây}}{best, select, yes {, tốt nhất} other {}}",
     "best": "Tốt nhất"
@@ -144,10 +156,26 @@
   "dialog": {
     "close": "Đóng"
   },
+  "tooltip": {
+    "about": "Về {label}"
+  },
   "modderWork": {
     "physics": "{title} (vật lý)",
     "tyres": "{title} (lốp)",
     "engineSound": "{title} (tiếng động cơ)",
     "sound": "{title} (âm thanh)"
+  },
+  "notifications": {
+    "region": "Thông báo",
+    "promptsRegion": "Gợi ý",
+    "screenRegion": "Tin nhắn trên màn hình này",
+    "dismiss": "Đóng",
+    "notNow": "Để sau",
+    "countShort": "×{count}",
+    "countSpoken": "{count, plural, other {# lần}}"
+  },
+  "hold": {
+    "again": "Nhấn lần nữa để xác nhận",
+    "spoken": "Nhấn giữ để xác nhận, hoặc nhấn hai lần."
   }
 }

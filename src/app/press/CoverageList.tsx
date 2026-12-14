@@ -95,7 +95,7 @@ export function CoverageList({ items }: { items: CoverageItem[] }) {
                   <Icon name="externalLink" className={`mt-1 ${CARD_ICON}`} />
                 </div>
                 <div className="mt-auto flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                  <p className="lc-body m-0 text-[14px] text-lc-slate">
+                  <p className="lc-body m-0 text-lc-slate">
                     <span className="text-lc-fog">{a.outlet}</span> <span aria-hidden>·</span>{" "}
                     {a.lang ? `${a.kind} in ${language(a.lang)}` : a.kind}
                     {a.author ? (

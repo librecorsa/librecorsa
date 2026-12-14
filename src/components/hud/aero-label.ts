@@ -5,6 +5,9 @@ import type { IconName } from "@/components/ui/icons/registry";
 import { t as tr } from "@/i18n/runtime";
 import { perLanguage } from "./hud-format";
 
+/** Whether the car really has DRS / active aero: what every layout asks before it shows the flaps (overtaking-rules.ts) */
+export { carHasDrs } from "@/lib/sim/overtaking-rules";
+
 /** The words of the dash and the notices, built once per language: every HUD reads the readout every frame */
 const words = perLanguage(() => ({
   noDrs: tr("hud.aeroLabel.readout.noDrs"),

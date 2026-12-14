@@ -18,7 +18,7 @@ import {
   pressureUnit,
   speedUnit,
 } from "../hud-format";
-import { aeroReadout } from "../aero-label";
+import { aeroReadout, carHasDrs } from "../aero-label";
 import { ersButtons } from "../ers-buttons";
 import { driverLabel, fuelLapsLeft, leaderboardWindow } from "../third-party-data";
 import { useFuelPerLap, useLapHistory, useStartFuel } from "./third-party-parts";
@@ -331,7 +331,7 @@ const CarPage: React.FC<{ t: CarTelemetry; w: PitWallWords }> = ({ t, w }) => {
   const tuner = t.liveTuner;
   const aids = aidsActive(t);
   const aero = aeroReadout(t);
-  const flaps = (t.f12026?.hasDrs ?? false) && t.overtakingRules !== "none";
+  const flaps = carHasDrs(t);
   const right: React.ReactNode[] = [];
   if (tuner) {
     // The differential dials, on a car that has them in the cockpit

@@ -739,7 +739,7 @@ export function HudEditor({ parts, hudRootRef, onChange, touch, onDone, onCancel
   const coarseHit = "pointer-coarse:before:absolute pointer-coarse:before:-inset-1.5 pointer-coarse:before:content-['']";
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-[120] touch-none select-none">
+    <div className="pointer-events-auto fixed inset-0 z-(--z-lc-menu) touch-none select-none">
       {/* Each frame sits on its panel in window pixels: the layer keeps left as left whatever the language. A press on
           no frame lets the picked one go. */}
       <div

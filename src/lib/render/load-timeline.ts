@@ -16,16 +16,27 @@ export interface LoadMark {
 /** Marks kept (a session's loading makes ~25; a session rebuilt keeps the last ones) */
 const MAX_MARKS = 120;
 const marks: LoadMark[] = [];
+/**
+ * `?perf=1`'s load profiler (load-profiler.ts) hears each mark, and each reset as null. Null without it: one check
+ */
+let listener: ((mark: LoadMark | null) => void) | null = null;
+
+export function setLoadMarkListener(fn: ((mark: LoadMark | null) => void) | null): void {
+  listener = fn;
+}
 
 /** A stage starts now; `programs` the renderer's program count at this point, where it has one */
 export function markLoad(stage: string, programs: number | null = null): void {
-  marks.push({ t: performance.now(), stage, programs });
+  const mark = { t: performance.now(), stage, programs };
+  marks.push(mark);
   if (marks.length > MAX_MARKS) marks.splice(0, marks.length - MAX_MARKS);
+  listener?.(mark);
 }
 
 /** A new session's loading starts: the marks of the one before go */
 export function resetLoadTimeline(): void {
   marks.length = 0;
+  listener?.(null);
 }
 
 export function loadMarks(): readonly LoadMark[] {

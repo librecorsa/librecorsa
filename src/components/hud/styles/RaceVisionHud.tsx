@@ -28,7 +28,7 @@ import { tokenColor } from "@/components/ui/token-color";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { aidsActive, formatDeltaFit, formatGap, formatLapTime, formatSpeed, formatTemp, HUD_BEST, HUD_CAUTION, HUD_GAIN, HUD_INFO, HUD_LOSS, HUD_SHIFT, HUD_SLATE, hudClassCode, NO_TIME, sessionWord, speedUnit } from "../hud-format";
 import type { CarClassCode } from "@/components/ui/badges/class-colors";
-import { aeroReadout } from "../aero-label";
+import { aeroReadout, carHasDrs } from "../aero-label";
 import { useHudModeRef } from "../hud-mode";
 import { type WeatherHudState } from "../WeatherBadge";
 import {
@@ -382,7 +382,7 @@ const InputsPill: React.FC<{ t: CarTelemetry; deltaS: number | null; revRange: [
   const tuner = t.liveTuner;
   const hasErs = t.f12026?.hasErs ?? tuner?.hasErs ?? false;
   const aero = aeroReadout(t);
-  const hasAero = t.overtakingRules !== undefined && t.overtakingRules !== "none" && (!t.f12026 || t.f12026.hasDrs);
+  const hasAero = carHasDrs(t);
   const hasAbs = (tuner?.absLevel ?? 0) > 0;
   const hasTc = (tuner?.tcLevel ?? 0) > 0;
   const w = useRaceVisionWords();

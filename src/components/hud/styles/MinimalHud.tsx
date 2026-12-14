@@ -122,7 +122,7 @@ const Cluster: React.FC<{
       <div className={`grid h-7 grid-cols-3 border-t border-white/7 ${DEEP}`}>
         <span className={`${STRIP} ${lapInvalid ? "text-lc-loss" : ""}`} aria-label={lapInvalid ? `${w.lapTime} · ${w.invalid}` : w.lapTime}>
           {lapInvalid ? <Icon name="trackLimits" size="xs" className="size-3" /> : null}
-          {formatLapClock(t)}
+          <span>{formatLapClock(t)}</span>
         </span>
         {race ? (
           <span className={`${STRIP} justify-center`} aria-label={w.positionOf(race.position, race.fieldSize)}>

@@ -255,6 +255,7 @@
   },
   "physicsCheck": {
     "amgGt3": "Seine Physik wird mit der Telemetrie eines echten GT3 Evo abgeglichen.",
+    "lcGt3": "Seine Physik folgt dem GT3-Reglement der FIA und der Balance of Performance auf einer Plattform, die mit der Telemetrie eines echten GT3 Evo abgeglichen wird.",
     "lc26": "Seine Physik wird mit den Referenzdaten abgeglichen, aus denen sie entstanden ist.",
     "lc25": "Seine Physik folgt dem Formel-1-Reglement der FIA für 2025 und wird mit Qualifying-Telemetrie aus 2025 abgeglichen.",
     "f12026": "Seine Physik wird mit dem Bereich abgeglichen, in dem ein Formelwagen von 2026 liegen sollte.",
@@ -355,12 +356,17 @@
     "replay": "Sofort-Replay",
     "mfdPage": "Nächste MFD-Seite",
     "mfd": "MFD öffnen / schließen",
+    "mfdUp": "MFD hoch (vorherige Zeile)",
+    "mfdDown": "MFD runter (nächste Zeile)",
+    "mfdPrev": "MFD links (Wert −)",
+    "mfdNext": "MFD rechts (Wert +)",
     "hud": "HUD ein- / ausblenden",
     "board": "Bestenliste öffnen / schließen",
     "gtSimList": "ACC-Like-Liste: Relativ / Wertung",
     "headlights": "Scheinwerfer an / aus",
     "headlightFlash": "Lichthupe (halten)",
     "pitLimiter": "Boxenlimiter",
+    "towToPit": "In die Boxengasse abschleppen (halten)",
     "tearOff": "Visier-Abreißfolie",
     "extraA": "Zusatzschalter A",
     "extraB": "Zusatzschalter B",
@@ -397,6 +403,7 @@
     "headlights": "Scheinwerfer (tippen: Lichthupe, halten: an / aus)",
     "headlightFlash": "Lichthupe (halten)",
     "pitLimiter": "Boxenlimiter",
+    "towToPit": "In die Boxengasse abschleppen (halten)",
     "tearOff": "Visier-Abreißfolie",
     "extraA": "Zusatzschalter A",
     "extraB": "Zusatzschalter B",
@@ -902,6 +909,7 @@
     "nextLapToo": "Nächste Runde auch",
     "offTrack": "Neben der Strecke",
     "touchedBarrier": "Bande berührt",
+    "freezeNoStrike": "Keine Strafe: Spiel kurz eingefroren",
     "positionHandedBack": "Position zurückgegeben",
     "advantageGivenBack": "Vorteil zurückgegeben",
     "noFurtherAction": "Keine weitere Maßnahme",
@@ -953,6 +961,10 @@
     "openingLapGhost": "Runde 1: kein Kontakt",
     "openingLapGhostDetail": "Bis Runde 2 fahren die Autos durcheinander hindurch",
     "openingLapGhostDetailKm": "Auf den ersten {km} km fahren die Autos durcheinander hindurch",
+    "openingLapGhostEnding": "Kontakt an in {seconds}",
+    "openingLapGhostEndingDetail": "Autos fahren nicht mehr durcheinander hindurch",
+    "openingLapGhostEnded": "Kontakt an",
+    "openingLapGhostEndedDetail": "Ab hier können sich Autos berühren",
     "disqualified": "Disqualifiziert",
     "carDisqualified": "{car} disqualifiziert",
     "reasonIncidentLimit": "Zu viele Kollisionen",
@@ -1055,7 +1067,8 @@
     "passwordUnsupported": "Für Raumpasswörter wird die sichere Adresse (https) des Spiels benötigt. Öffne es dort oder spiele ohne Passwort.",
     "passwordNeedsServer": "Für Raumpasswörter wird der Raumserver benötigt, der gerade nicht erreichbar ist. Versuche es später erneut oder spiele ohne Passwort.",
     "roomPasswordNeeded": "Raum {code} hat ein Passwort. Gib es ein und drücke Beitreten.",
-    "roomPasswordWrong": "Das Passwort für Raum {code} ist falsch."
+    "roomPasswordWrong": "Das Passwort für Raum {code} ist falsch.",
+    "passwordCaseSensitive": "Bei Passwörtern wird Groß- und Kleinschreibung beachtet: Prüfe die Großbuchstaben."
   },
   "downloads": {
     "windowsZipNote": "Entpacke es an einem Ort, an dem du schreiben darfst (nicht Program Files), und starte LibreCorsa.exe im Ordner LibreCorsa. Bis die Codesignierung über SignPath Foundation genehmigt ist, kann SmartScreen es anhalten: Klicke auf „Weitere Informationen“ und dann auf „Trotzdem ausführen“.",
@@ -1132,6 +1145,7 @@
     "restartMulligan": "{count, plural, one {Kostet einen Mulligan: # übrig} other {Kostet einen Mulligan: # übrig}}",
     "carAutoSwitched": "Zu {car} gewechselt: Lobby auf {rule} beschränkt",
     "carBlockedByLobby": "Auto in dieser Lobby auf {rule} beschränkt",
+    "carChangedTo": "Auto auf {name} gewechselt",
     "racingLineHeld": "Der Host hat die Ideallinie für diesen Raum festgelegt",
     "webgpuFallback": "Ultra konnte WebGPU hier nicht starten, daher ist vorerst Hoch aktiv",
     "webgpuFirefox": "Ultras WebGPU läuft in Firefox noch nicht, daher ist Hoch aktiv",
@@ -1145,10 +1159,10 @@
     "soundOnFirstInput": "Der Ton startet mit deinem ersten Tastendruck, Klick, Tippen oder Controller-Button.",
     "fixedRace": "Fest für dieses Rennen",
     "setupFixedRace": "Dieses Rennen fährt das eigene Setup des Autos. Übernimm dieses nach dem Rennen",
-    "trialEndedForFixedRace": "Zeitfahren beendet: Für das Mehrspieler-Rennen bekommt das Auto sein eigenes Setup und den Renn-Kraftstoff",
     "saveAllSaved": "Gespeichert. Die Datei enthält deinen Fahrerschlüssel: Wer sie hat, kann in deinem Namen Zeiten eintragen.",
     "saveAllBlocked": "Dieser Browser verhindert das Speichern der Datei",
-    "trialEndedForRace": "Zeitfahren beendet: Für den Mehrspielermodus sind dein eigenes Setup und dein Kraftstoff zurück am Auto"
+    "trialEndedForRace": "Zeitfahren beendet: Für den Mehrspielermodus sind dein eigenes Setup und dein Kraftstoff zurück am Auto",
+    "trialEndedForFixedRace": "Zeitfahren beendet: Für das Mehrspieler-Rennen bekommt das Auto sein eigenes Setup und den Renn-Kraftstoff"
   },
   "telemetryHud": {
     "menu": "Menü",
@@ -1210,7 +1224,8 @@
   },
   "playError": {
     "title": "Der Simulator wurde gestoppt",
-    "body": "WebGL oder die Physik konnte nicht gestartet werden. Meist hilft es, Browser oder Grafiktreiber zu aktualisieren oder die Hardwarebeschleunigung einzuschalten.",
+    "body": "Das Spiel wurde durch einen unerwarteten Fehler angehalten. Drücke „Simulator neu starten“, um zurückzukehren; passiert es wieder, sende eine Meldung mit dem Text aus dem grauen Kasten.",
+    "translated": "Die Übersetzung deines Browsers hat die Seite verändert, und das Spiel konnte nicht weiterlaufen. Schalte die Übersetzung für librecorsa.org aus und lade die Seite neu.",
     "detail": "Fehlerdetails",
     "restart": "Simulator neu starten"
   },

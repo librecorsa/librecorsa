@@ -145,14 +145,21 @@
     "addFor": "Add a key for {action}",
     "add": "Add",
     "capturing": "Press a key (Esc to cancel, times out in {seconds} s)",
-    "escPauses": "Esc always opens the pause menu."
+    "escPauses": "Esc always opens the pause menu.",
+    "layout": "Key layout",
+    "layoutArrows": "Arrows",
+    "layoutMfdOn": "MFD on {keys}",
+    "layoutMfdOnArrows": "MFD on the arrows",
+    "customLayout": "Custom layout",
+    "layoutConfirmTitle": "Switch to {layout}?",
+    "layoutConfirmBody": "Replaces every key binding, including the ones you set yourself.",
+    "layoutConfirm": "Switch layout"
   },
   "fixedKeys": {
     "title": "Fixed keys",
     "pause": "Pause menu",
     "moveView": "Adjust camera position (cockpit, dash)",
     "viewHeight": "View height and field of view",
-    "mfdDials": "MFD dials",
     "boostChat": "Chat command for boost",
     "switchTabs": "Switch tabs in menus",
     "arrows": "Arrows"
@@ -266,6 +273,8 @@
     "noWheel": "No wheel detected. Press any button on your wheel to wake it.",
     "needsWheel": "Requires a wheel",
     "pedalsNotCalibrated": "Pedals not calibrated.",
+    "startupMode": "Start-up mode",
+    "startupModeLine": "This wheel is still in start-up mode ({device}): its steering range and buttons are not its own yet, and it takes no force feedback. Install its maker's PC driver, unplug the wheel and plug it in again, then calibrate.",
     "type": "Wheel type",
     "directDrive": "Direct drive",
     "directDriveDetail": "Raw, unfiltered signal for direct drive bases",

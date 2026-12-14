@@ -255,6 +255,7 @@
   },
   "physicsCheck": {
     "amgGt3": "Mô hình vật lý được đối chiếu với dữ liệu đo từ xa của một chiếc GT3 Evo thật.",
+    "lcGt3": "Mô hình vật lý được xây dựng theo quy định GT3 và Balance of Performance của FIA trên nền tảng đối chiếu với dữ liệu đo từ xa của xe GT3 Evo thật.",
     "lc26": "Mô hình vật lý được đối chiếu với dữ liệu tham chiếu dùng để xây dựng nó.",
     "lc25": "Mô hình vật lý tuân theo quy định Formula 1 năm 2025 của FIA và được đối chiếu với dữ liệu đo từ xa của vòng phân hạng năm 2025.",
     "f12026": "Mô hình vật lý được đối chiếu với khoảng mà một chiếc xe bánh hở năm 2026 cần nằm trong.",
@@ -355,12 +356,17 @@
     "replay": "Phát lại tức thì",
     "mfdPage": "Trang MFD tiếp theo",
     "mfd": "Mở / đóng MFD",
+    "mfdUp": "MFD lên (dòng trước)",
+    "mfdDown": "MFD xuống (dòng sau)",
+    "mfdPrev": "MFD trái (giá trị −)",
+    "mfdNext": "MFD phải (giá trị +)",
     "hud": "Hiện / ẩn HUD",
     "board": "Mở / đóng bảng xếp hạng vòng",
     "gtSimList": "Danh sách ACC-Like: xe lân cận / bảng xếp hạng",
     "headlights": "Bật / tắt đèn pha",
     "headlightFlash": "Nháy đèn pha (giữ)",
     "pitLimiter": "Giới hạn tốc độ pit",
+    "towToPit": "Kéo về pit (giữ)",
     "tearOff": "Bóc lớp phim kính mũ",
     "extraA": "Công tắc phụ A",
     "extraB": "Công tắc phụ B",
@@ -397,6 +403,7 @@
     "headlights": "Đèn pha (nhấn: nháy, giữ: bật / tắt)",
     "headlightFlash": "Nháy đèn pha (giữ)",
     "pitLimiter": "Giới hạn tốc độ pit",
+    "towToPit": "Kéo về pit (giữ)",
     "tearOff": "Bóc lớp phim kính mũ",
     "extraA": "Công tắc phụ A",
     "extraB": "Công tắc phụ B",
@@ -902,6 +909,7 @@
     "nextLapToo": "Áp dụng cho cả vòng tiếp theo",
     "offTrack": "Ra ngoài đường đua",
     "touchedBarrier": "Chạm rào chắn",
+    "freezeNoStrike": "Không phạt: game bị đứng hình",
     "positionHandedBack": "Đã trả lại vị trí",
     "advantageGivenBack": "Đã trả lại lợi thế",
     "noFurtherAction": "Không xử phạt",
@@ -953,6 +961,10 @@
     "openingLapGhost": "Vòng 1: không va chạm",
     "openingLapGhostDetail": "Các xe đi xuyên qua nhau cho đến vòng 2",
     "openingLapGhostDetailKm": "Các xe đi xuyên qua nhau trong {km} km đầu tiên",
+    "openingLapGhostEnding": "Bật va chạm sau {seconds} giây",
+    "openingLapGhostEndingDetail": "Các xe sẽ không còn xuyên qua nhau",
+    "openingLapGhostEnded": "Đã bật va chạm",
+    "openingLapGhostEndedDetail": "Các xe có thể va chạm nhau từ lúc này",
     "disqualified": "Bị truất quyền thi đấu",
     "carDisqualified": "{car} bị truất quyền thi đấu",
     "reasonIncidentLimit": "Quá nhiều va chạm",
@@ -1055,7 +1067,8 @@
     "passwordUnsupported": "Mật khẩu phòng cần địa chỉ bảo mật (https) của trò chơi. Hãy mở từ đó, hoặc chơi không cần mật khẩu.",
     "passwordNeedsServer": "Mật khẩu phòng cần máy chủ phòng, nhưng hiện máy chủ không khả dụng. Hãy thử lại sau, hoặc chơi không cần mật khẩu.",
     "roomPasswordNeeded": "Phòng {code} có mật khẩu. Hãy nhập mật khẩu rồi nhấn Tham gia.",
-    "roomPasswordWrong": "Mật khẩu phòng {code} không đúng."
+    "roomPasswordWrong": "Mật khẩu phòng {code} không đúng.",
+    "passwordCaseSensitive": "Mật khẩu có phân biệt chữ hoa và chữ thường: hãy kiểm tra lại chữ viết hoa."
   },
   "downloads": {
     "windowsZipNote": "Giải nén vào bất kỳ thư mục nào có quyền ghi (không phải Program Files) rồi chạy LibreCorsa.exe trong thư mục LibreCorsa. Cho đến khi việc ký mã qua SignPath Foundation được duyệt, SmartScreen có thể chặn tệp: nhấp Thông tin thêm, rồi chọn Vẫn chạy.",
@@ -1132,6 +1145,7 @@
     "restartMulligan": "{count, plural, other {Dùng một lượt đua lại: còn #}}",
     "carAutoSwitched": "Đã chuyển sang {car}: sảnh chờ khóa theo {rule}",
     "carBlockedByLobby": "Xe bị khóa theo {rule} khi ở trong sảnh chờ này",
+    "carChangedTo": "Đã đổi sang xe {name}",
     "racingLineHeld": "Chủ phòng đã đặt đường chạy lý tưởng cho phòng này",
     "webgpuFallback": "Mức Siêu cao không khởi động được WebGPU ở đây, nên tạm thời dùng mức Cao",
     "webgpuFirefox": "WebGPU của mức Siêu cao chưa chạy được trên Firefox, nên đang dùng mức Cao",
@@ -1145,10 +1159,10 @@
     "soundOnFirstInput": "Âm thanh bật khi bạn nhấn phím, nhấp chuột, chạm hoặc nhấn nút tay cầm lần đầu.",
     "fixedRace": "Cố định cho cuộc đua này",
     "setupFixedRace": "Cuộc đua này dùng thiết lập gốc của xe. Hãy áp dụng thiết lập này sau cuộc đua",
-    "trialEndedForFixedRace": "Lượt chạy tính giờ đã kết thúc: cuộc đua này dùng thiết lập gốc của xe và nhiên liệu đua cho chế độ chơi mạng",
     "saveAllSaved": "Đã lưu. Tệp có chứa khóa tay đua của bạn: bất kỳ ai có tệp đều có thể gửi thành tích dưới tên bạn.",
     "saveAllBlocked": "Trình duyệt này chặn việc lưu tệp",
-    "trialEndedForRace": "Đua tính giờ đã kết thúc: thiết lập xe và nhiên liệu của riêng bạn đã trở lại xe cho chế độ chơi mạng"
+    "trialEndedForRace": "Đua tính giờ đã kết thúc: thiết lập xe và nhiên liệu của riêng bạn đã trở lại xe cho chế độ chơi mạng",
+    "trialEndedForFixedRace": "Lượt chạy tính giờ đã kết thúc: cuộc đua này dùng thiết lập gốc của xe và nhiên liệu đua cho chế độ chơi mạng"
   },
   "telemetryHud": {
     "menu": "Menu",
@@ -1210,7 +1224,8 @@
   },
   "playError": {
     "title": "Trình mô phỏng đã dừng",
-    "body": "WebGL hoặc hệ thống vật lý không thể khởi động. Cập nhật trình duyệt, trình điều khiển đồ họa hoặc bật tăng tốc phần cứng thường sẽ khắc phục được.",
+    "body": "Game đã dừng do một lỗi không mong muốn. Nhấn “Khởi động lại trình mô phỏng” để quay lại; nếu lỗi lặp lại, hãy gửi báo cáo kèm nội dung trong ô màu xám.",
+    "translated": "Tính năng dịch của trình duyệt đã thay đổi trang nên game không thể tiếp tục. Hãy tắt dịch cho librecorsa.org rồi tải lại trang.",
     "detail": "Chi tiết lỗi",
     "restart": "Khởi động lại trình mô phỏng"
   },

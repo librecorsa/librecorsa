@@ -12,10 +12,14 @@
  * seven-segment 'digital_big' 0.54 tall, 0.39 above it (the mods' LCD windows, the Ferrari's cells and the BMW's,
  * Red Bull's and Spyker's windows, fit them so and no other way). Those are drawn in a bold sans or as segments with
  * the same metrics (`fontMetrics`).
+ *
+ * A wheel's text whose digits are taller than the surface under them is drawn at that surface's height
+ * (`digital-item-fit.ts`, #480).
  */
 import * as THREE from "three";
 import type { CarTelemetry } from "@/types/f1";
 import { backlitColor } from "./cabin-backlight";
+import { fitItemToSurface, surfaceCaster, surfaceMeshes } from "./digital-item-fit";
 
 export interface AcDigitalItem {
   attach: "STEER" | "BODY";
@@ -74,6 +78,19 @@ export function fontMetrics(font: string): FontMetrics {
   const narrow = /^(f2004|audi_vln)/.test(name) ? 0.78 : 1;
   return { segments: false, digitH: 0.68, lift: 0.22, advance: SANS_DIGIT_EM * narrow * 1.05, narrow, inset: 0.12 };
 }
+/** A text's quad's width, in text heights: its widest text and the margins */
+function quadWidth(item: AcDigitalItem): number {
+  return Math.ceil((maxChars(item) * fontMetrics(item.font).advance + 2 * MARGIN_X) * PX) / PX;
+}
+
+/** Where the middle of an item's quad lies across its node (m): its POSITION is the text's left end, right end or middle */
+export function quadCenterX(item: AcDigitalItem): number {
+  const px = item.position[0];
+  const widthM = quadWidth(item) * item.size;
+  const inset = fontMetrics(item.font).inset * item.size;
+  return item.align === "LEFT" ? px - widthM / 2 + MARGIN_X * item.size : item.align === "RIGHT" ? px + widthM / 2 - MARGIN_X * item.size + inset : px;
+}
+
 /** How far in front of its LCD window a text floats (m), clear of z-fighting */
 const LIFT_M = 0.0006;
 /** Brightest a lit text glows (an AC INTENSITY of 4.5 is a bright LED) */
@@ -221,9 +238,27 @@ export class AcDigitalItems {
   constructor(steer: THREE.Object3D, items: readonly AcDigitalItem[]) {
     const body = steer.parent?.getObjectByName("BODY") ?? null;
     if (typeof document !== "undefined") {
-      for (const item of items) {
-        const host = item.attach === "BODY" ? body : steer;
-        if (!host || item.frame.length !== 16 || !(item.size > 0)) continue;
+      /** The wheel's own meshes, for the bound on a text's height (found once, before any text is added) */
+      let surfaces: THREE.Mesh[] | null = null;
+      for (const listed of items) {
+        const host = listed.attach === "BODY" ? body : steer;
+        if (!host || listed.frame.length !== 16 || !(listed.size > 0)) continue;
+        let item = listed;
+        if (listed.attach === "STEER") {
+          // No digits taller than the wheel's surface under them (#480). The wheel's meshes are few and small; the
+          // BODY's are the whole car, and its dash texts are left as the mod sets them
+          if (!surfaces) {
+            steer.updateWorldMatrix(true, true);
+            surfaces = surfaceMeshes(steer);
+          }
+          const cast = surfaceCaster(steer, new THREE.Matrix4().fromArray(listed.frame), surfaces, quadCenterX(listed), listed.position[2]);
+          item = fitItemToSurface(listed, fontMetrics(listed.font), cast);
+          if (item !== listed) {
+            console.warn(
+              `[ac-digital-items] ${listed.type}: its digits are taller than the surface under them, drawn at ${Math.round((item.size / listed.size) * 100)} % of SIZE ${listed.size}`
+            );
+          }
+        }
         const live = this.build(item);
         if (!live) continue;
         const frame = new THREE.Object3D();
@@ -240,8 +275,7 @@ export class AcDigitalItems {
   }
 
   private build(item: AcDigitalItem): LiveItem | null {
-    const chars = maxChars(item);
-    const w = Math.ceil((chars * fontMetrics(item.font).advance + 2 * MARGIN_X) * PX);
+    const w = Math.round(quadWidth(item) * PX);
     const h = Math.ceil((1 + 2 * MARGIN_Y) * PX);
     const canvas = document.createElement("canvas");
     canvas.width = w;
@@ -272,10 +306,8 @@ export class AcDigitalItems {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(widthM, heightM), material);
     // Facing the driver (-Z), its +X along the node's -X, the way AC writes
     mesh.rotation.y = Math.PI;
-    const [px, py, pz] = item.position;
-    const inset = fontMetrics(item.font).inset * item.size;
-    const cx =
-      item.align === "LEFT" ? px - widthM / 2 + MARGIN_X * item.size : item.align === "RIGHT" ? px + widthM / 2 - MARGIN_X * item.size + inset : px;
+    const [, py, pz] = item.position;
+    const cx = quadCenterX(item);
     // On its screen's surface (the porter's `depth`), not floating in front of it at the node's plane
     mesh.position.set(cx, py - MARGIN_Y * item.size + heightM / 2, pz + (item.depth ?? 0) - LIFT_M);
     mesh.renderOrder = 2;

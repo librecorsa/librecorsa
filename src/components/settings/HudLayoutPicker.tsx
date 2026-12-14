@@ -84,7 +84,7 @@ function LayoutTile({
           <HudPreview preset={layout.id} />
         </span>
         <span className="flex min-w-0 items-start justify-between gap-2 px-1">
-          <span className={cx("min-w-0 truncate text-[15px] leading-tight font-semibold", checked ? "text-lc-chalk" : "text-lc-fog")}>
+          <span className={cx("lc-row-label min-w-0 truncate", checked ? "text-lc-chalk" : "text-lc-fog")}>
             {layout.label}
           </span>
           {checked ? <Icon name="success" className="mt-px shrink-0 text-lc-chalk" /> : null}
@@ -93,7 +93,7 @@ function LayoutTile({
       {credit ? (
         // Above the tile's hit area; only the links take clicks, the gap between them selects the tile. On a narrow tile
         // the site goes under the author rather than cutting the author's name short
-        <span className="pointer-events-none relative z-10 -mt-1 me-auto ms-1 inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] leading-tight text-lc-slate">
+        <span className="pointer-events-none relative z-10 -mt-1 me-auto ms-1 inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-lc-caption leading-tight text-lc-slate">
           <a
             href={credit.repoUrl}
             target="_blank"

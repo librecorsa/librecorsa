@@ -246,7 +246,8 @@ export const AUDIO_SPLIT = {
   spotterVolume: "device",
   spotterVoice: "account",
   spotterRadio: "account",
-} as const satisfies Record<keyof AudioSettings, "account" | "device">;
+  // Type only: the interface sound's keys came after the freeze; the released build splits none of them (they stay on the device)
+} as const satisfies Record<Exclude<keyof AudioSettings, "uiSound" | "uiSoundSet" | "uiSoundVolume">, "account" | "device">;
 
 export const UI_SPLIT = {
   units: "account",

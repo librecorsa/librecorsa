@@ -16,7 +16,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Trend } from "@/components/ui/icons";
 import type { CarTelemetry, LiveTunerPatch, LiveTunerState, PitStrategyState, TireCompound } from "@/types/f1";
 import type { LapDeltaTracker } from "@/lib/sim/lap-delta";
-import { HUD_TOGGLE_EVENT } from "@/lib/input/bindings";
+import { dialForCharacter, HUD_TOGGLE_EVENT, type MfdDialKey } from "@/lib/input/bindings";
 import {
   carDials,
   dialStep,
@@ -57,7 +57,7 @@ import type { HotTelemetrySource } from "./hot-hud-writer";
 import { SkinButton, SkinPanel, useHudSkin } from "./styles/third-party-skin";
 import { mfdLook, MFD_BODY_H, MFD_W, type MfdLook } from "./mfd/look";
 import { useMfdText, type MfdText } from "./mfd/text";
-import { ControlGlyph, useCloseIsHold, type MfdControl } from "./mfd/MfdPrompts";
+import { ControlGlyph, useCloseIsHold, useMfdBindings, type MfdControl } from "./mfd/MfdPrompts";
 import { CarTab } from "./mfd/CarTab";
 import { PitTab } from "./mfd/PitTab";
 import { EnergySheet, RadarSheet, RelativeSheet, StandingsSheet, TyresSheet, useGapTrends, useGridOrder } from "./mfd/InfoSheets";
@@ -69,6 +69,8 @@ const NAV_KEY = "lc.mfd";
 const PLANS_KEY = "lc.mfdPitPlans";
 
 const TAB_ICON: Record<MfdTab, IconName> = { car: "tractionControl", pit: "pitLane", info: "lapTimes" };
+/** What each dial key does on the MFD (mfd-tabs.ts) */
+const DIAL_PRESS: Record<MfdDialKey, MfdPress> = { mfdUp: "up", mfdDown: "down", mfdPrev: "left", mfdNext: "right" };
 
 const FALLBACK_TUNER: LiveTunerState = {
   tcLevel: 5,
@@ -339,7 +341,11 @@ export const MultiPageMfd: React.FC<MultiPageMfdProps> = ({
     [autoFold, clearFold, stepDial, stepPit]
   );
 
-  // The pad's D-pad and the MFD buttons (drive-session dispatches them by binding), and the keys , . − = for the D-pad
+  // The pad's D-pad, the MFD buttons and the dial keys (drive-session dispatches them by binding); and a dial still on
+  // its original key (− = , .), read here by the character typed as it always was (dialForCharacter)
+  const { keys } = useMfdBindings();
+  const keysRef = useRef(keys);
+  keysRef.current = keys;
   useEffect(() => {
     const dpad = (p: MfdPress) => () => {
       if (hudModeRef.current === "live") press(p);
@@ -363,19 +369,10 @@ export const MultiPageMfd: React.FC<MultiPageMfdProps> = ({
     const onKey = (e: KeyboardEvent) => {
       // With Alt held these keys move the camera instead (drive-session)
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || hudModeRef.current !== "live" || e.altKey) return;
-      const p: MfdPress | null =
-        e.key === "," || e.key === "<"
-          ? "left"
-          : e.key === "." || e.key === ">"
-            ? "right"
-            : e.key === "-" || e.key === "_"
-              ? "down"
-              : e.key === "=" || e.key === "+"
-                ? "up"
-                : null;
-      if (!p) return;
+      const dial = dialForCharacter(keysRef.current, e.key, e.code);
+      if (!dial) return;
       e.preventDefault();
-      press(p);
+      press(DIAL_PRESS[dial]);
     };
     window.addEventListener("keydown", onKey);
     return () => {

@@ -9,15 +9,68 @@
 /** Joins class names, dropping the empty ones */
 export const cx = (...parts: (string | false | null | undefined)[]): string => parts.filter(Boolean).join(" ");
 
-/** One timing for every state change: 150 ms on the house curve. A pad or keyboard move lands at once, and the item it
- * left lets go at once; under the mouse the fade stays */
-export const MOTION = cx(
-  "transition-[background-color,border-color,box-shadow,color,opacity,transform,scale] duration-150 ease-lc",
-  "in-data-[input=keyboard]:transition-none in-data-[input=pad]:transition-none",
-);
+/**
+ * One timing for every state change of a control (`.lc-ctl`, globals.css): colours and edges at `fast` (150 ms) on the
+ * house curve; a press lands at `instant` and lets go on the spring (`base`), so it settles with a small give. A pad or
+ * keyboard move lands at once, and the item it left lets go at once; under the mouse the fade stays
+ */
+export const MOTION = cx("lc-ctl", "in-data-[input=keyboard]:transition-none in-data-[input=pad]:transition-none");
+
+/**
+ * The motion scale (globals.css `@theme static`, docs/DESIGN.md §10) as classes. Durations: `instant` 100 ms, `fast`
+ * 150, `base` 200, `slow` 300, `scene` 400. Curves: `enter` (the house curve), `exit`, and a restrained `spring`
+ * (linear() where the browser has it). Animate transform and opacity only.
+ */
+export const DURATION = {
+  instant: "duration-lc-instant",
+  fast: "duration-lc-fast",
+  base: "duration-lc-base",
+  slow: "duration-lc-slow",
+  scene: "duration-lc-scene",
+} as const;
+export type DurationToken = keyof typeof DURATION;
+
+export const EASE = {
+  enter: "ease-lc",
+  exit: "ease-lc-exit",
+  spring: "ease-lc-spring",
+} as const;
+export type EaseToken = keyof typeof EASE;
+
+/** The same durations in ms, for timers that must outlast a transition (an exit that unmounts after it) */
+export const DURATION_MS: Record<DurationToken, number> = { instant: 100, fast: 150, base: 200, slow: 300, scene: 400 };
+
+/** Scrims (docs/DESIGN.md §5): behind a dialog, and behind a full-screen menu. Each carries its own dim and blur */
+export const SCRIM = {
+  dialog: "lc-scrim-dialog",
+  menu: "lc-scrim-menu",
+} as const;
+
+/** Stacking tiers of the fixed layers (globals.css `--z-lc-*`, docs/DESIGN.md §4), lowest first */
+export const Z = {
+  hud: "z-(--z-lc-hud)",
+  touch: "z-(--z-lc-touch)",
+  toast: "z-(--z-lc-toast)",
+  overlay: "z-(--z-lc-overlay)",
+  shell: "z-(--z-lc-shell)",
+  prompt: "z-(--z-lc-prompt)",
+  menu: "z-(--z-lc-menu)",
+  results: "z-(--z-lc-results)",
+  loading: "z-(--z-lc-loading)",
+  broadcast: "z-(--z-lc-broadcast)",
+  notice: "z-(--z-lc-notice)",
+} as const;
+export type ZTier = keyof typeof Z;
 
 /** A pill, segment or tab the setting is on: raised, white text, a lit hairline */
 export const CHOSEN_PILL = "bg-lc-line text-lc-chalk inset-ring inset-ring-white/28";
+
+/**
+ * The chosen look split in two, for a group whose chosen marker slides between its options (sliding-indicator.ts): the
+ * marker wears the fill and hairline, the option keeps the white text
+ */
+export const CHOSEN_MARK = "bg-lc-line inset-ring inset-ring-white/28 inset-shadow-lc-edge";
+export const CHOSEN_INK = "text-lc-chalk";
 
 /** A pill under the pointer without the focus (never volt) */
 export const HOVER_PILL = "hover:bg-white/4 hover:text-lc-chalk";
@@ -31,15 +84,22 @@ export const CURSOR_PILL = cx(
   "in-data-[input=keyboard]:focus:transition-none in-data-[input=pad]:focus:transition-none in-data-[input=keyboard]:data-cursor:transition-none in-data-[input=pad]:data-cursor:transition-none",
 );
 
-/** Pressed: one step darker with subtle tactile press, chosen and cursor alike */
+/**
+ * Pressed: one step darker with a small detent in, chosen and cursor alike; released on the spring (MOTION). None when
+ * the system asks for less motion (the travel dial is 0 there)
+ */
 export const PRESSED_PILL =
-  "active:bg-lc-titanium active:scale-[0.985] motion-reduce:active:scale-100 focus:active:bg-lc-volt-dim data-cursor:active:bg-lc-volt-dim";
+  "active:bg-lc-titanium active:scale-[calc(1-0.015*var(--lc-motion-travel))] motion-reduce:active:scale-100 focus:active:bg-lc-volt-dim data-cursor:active:bg-lc-volt-dim";
 
-/** A tile the setting is on: a 1.5 px white edge */
-export const CHOSEN_TILE = "border-lc-chalk/60 bg-white/5";
+/** A tile the setting is on: a 1.5 px white edge, and the lit top edge every raised part has */
+export const CHOSEN_TILE = "border-lc-chalk/60 bg-white/5 inset-shadow-lc-edge";
 
 /** A tile that is not chosen (same 1.5 px edge width, so nothing moves when it is picked) */
-export const IDLE_TILE = "border-lc-line bg-transparent hover:border-lc-keyline hover:bg-white/3";
+export const IDLE_TILE = "border-lc-line bg-transparent inset-shadow-lc-edge hover:border-lc-keyline hover:bg-white/3";
+
+/** A tile pressed: it sinks a touch (less than a button, as it is bigger), released on the spring (MOTION) */
+export const TILE_PRESS =
+  "active:scale-[calc(1-0.012*var(--lc-motion-travel))] motion-reduce:active:scale-100 aria-disabled:active:scale-100";
 
 /** The cursor on a tile: the volt edge and the halo */
 export const CURSOR_TILE = cx(

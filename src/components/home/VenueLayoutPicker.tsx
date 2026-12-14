@@ -180,7 +180,7 @@ export const VenueLayoutPicker: React.FC<VenueLayoutPickerProps> = ({
           }
         }}
         className={cx(
-          "pointer-events-auto group inline-flex h-7 max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lc-nub px-2.5 text-start text-[12px] leading-none font-semibold select-none pointer-coarse:h-9",
+          "pointer-events-auto group inline-flex h-7 max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lc-nub px-2.5 text-start text-lc-caption leading-none font-semibold select-none pointer-coarse:h-9",
           chosen || open
             ? "bg-lc-titanium text-lc-chalk inset-ring inset-ring-lc-keyline hover:bg-lc-line"
             : "bg-lc-carbon/90 text-lc-fog inset-ring inset-ring-lc-line backdrop-blur-xs hover:bg-lc-titanium hover:text-lc-chalk hover:inset-ring-lc-keyline",
@@ -276,10 +276,10 @@ export const VenueLayoutPicker: React.FC<VenueLayoutPickerProps> = ({
                         />
                       </span>
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span className="truncate text-[13px] leading-tight font-semibold" title={l.layout}>
+                        <span className="truncate text-lc-ui-sm leading-tight font-semibold" title={l.layout}>
                           {l.layout}
                         </span>
-                        <span className="lc-mono flex min-w-0 items-center gap-1.5 text-[11px] leading-snug text-lc-slate group-focus:text-lc-void/70">
+                        <span className="lc-mono flex min-w-0 items-center gap-1.5 text-lc-micro leading-snug text-lc-slate group-focus:text-lc-void/70">
                           <span className="truncate">{lengthOf(l)}</span>
                           {pb ? (
                             <>

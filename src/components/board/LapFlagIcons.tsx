@@ -7,14 +7,17 @@
 import React from "react";
 import { useTranslations } from "use-intl/react";
 import { Icon } from "@/components/ui/icons/Icon";
+import { Tooltip } from "@/components/ui/Tooltip";
 import type { IconName } from "@/components/ui/icons/registry";
 import type { AssistPreset } from "@/types/f1";
 
 const Flag: React.FC<{ icon: IconName; label: string; className: string }> = ({ icon, label, className }) => (
-  <span className={`inline-flex shrink-0 ${className}`} title={label}>
-    <Icon name={icon} size="xs" />
-    <span className="sr-only">{label}</span>
-  </span>
+  <Tooltip content={label} describe={false}>
+    <span className={`inline-flex shrink-0 ${className}`}>
+      <Icon name={icon} size="xs" />
+      <span className="sr-only">{label}</span>
+    </span>
+  </Tooltip>
 );
 
 export const LapFlagIcons: React.FC<{ damage?: boolean; assists?: AssistPreset; className?: string }> = ({ damage, assists, className = "" }) => {

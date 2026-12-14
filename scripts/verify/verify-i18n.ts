@@ -1,7 +1,8 @@
 /**
  * The translations (src/i18n): every English message parses, every note belongs to a message, and every language
  * folder has the English areas, only English keys, messages that parse and keep their English placeholders,
- * plurals and tags, and its line in catalogs.ts. Also the pseudo-language and how a browser's languages resolve.
+ * plurals and tags, and its line in catalogs.ts. Also the pseudo-language, how a browser's languages resolve, and
+ * that the browser's own page translation is kept off the game.
  * A message a language hasn't translated yet is fine: it shows in English.
  *
  *   npx tsx scripts/verify/verify-i18n.ts
@@ -12,7 +13,7 @@ import { formatLocale, resolveLocale } from "../../src/i18n/catalogs";
 import en from "../../src/i18n/messages/en";
 import { isolateMessage } from "../../src/i18n/isolate";
 import { pseudoMessage } from "../../src/i18n/pseudo";
-import { areas, CATALOGS_FILE, flatten, MESSAGES, readLocale, readNotes, signature, SOURCE, translatedLocales, type Tree } from "../i18n/catalog";
+import { areas, CATALOGS_FILE, flatten, MESSAGES, readLocale, readNotes, ROOT, signature, SOURCE, translatedLocales, type Tree } from "../i18n/catalog";
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -130,6 +131,17 @@ for (const locale of ['ar'].filter((l) => translatedLocales().includes(l))) {
   check('right to left, Arabic text glued to a value stays outside', iso('و{x}') === 'و[{x}]');
 }
 check('numbers are formatted with Latin digits in every language', new Intl.NumberFormat(formatLocale('ar')).format(1234) === '1,234');
+
+// The browser's own page translation stays off the game: the game shows its own language, and a translation swaps
+// React's text nodes for its own, so React throws when it next removes one (#20; #336, #349: the race ended at the line)
+{
+  const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
+  const play = read('src/app/play/page.tsx');
+  check('the game page is translate="no"', /<main translate="no"/.test(play));
+  check('the game page renders NoBrowserTranslate', /<NoBrowserTranslate \/>/.test(play) && /import \{ NoBrowserTranslate \} from "@\/components\/NoBrowserTranslate"/.test(play));
+  check('NoBrowserTranslate emits the notranslate meta', /<meta name="google" content="notranslate" \/>/.test(read('src/components/NoBrowserTranslate.tsx')));
+  check('the lap card portalled into the body is translate="no"', /createPortal\(\s*<div[^>]*?\stranslate="no"/.test(read('src/components/hud/LapSummary.tsx')));
+}
 
 if (failures.length) {
   console.error(`\n${failures.length} check(s) failed`);

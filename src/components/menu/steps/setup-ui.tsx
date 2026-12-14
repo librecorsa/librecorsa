@@ -4,28 +4,43 @@ import React from "react";
 import { useTranslations } from "use-intl/react";
 import { deviceAssistTuning, selfSteerDeg, type DeviceAssistTuning, type SteeringDevice } from "@/lib/sim/steering-assist";
 import { StatusDot } from "@/components/ui/Badge";
+import { cx } from "@/components/ui/styles";
 
 /** Setup building blocks the Settings screen and first-run setup share: status lines, hints, live meters, the assist curve */
 
-/** The status line under a binding list ("Press a key · Esc cancels"): a status dot, live while it listens, and the words */
+/**
+ * The status line under a binding list ("Press a key · Esc cancels"): a status dot, live while it listens, and the
+ * words, in the sans of the rows (it is a sentence, not a readout). Listening, its edge takes the volt of the slot
+ * that listens.
+ */
 export const StatusPill: React.FC<{ children: React.ReactNode; tone?: "live" | "info" | "idle" }> = ({
   children,
   tone = "idle",
 }) => (
   <p
     role="status"
-    className={`m-0 flex items-center gap-2.5 rounded-lc-row bg-lc-void px-3 py-2 lc-mono text-[12px] font-bold ${
-      tone === "idle" ? "text-lc-slate" : "text-lc-fog"
-    }`}
+    className={cx(
+      "m-0 flex min-h-9 items-center gap-2.5 rounded-lc-row bg-lc-void px-3 py-1.5 text-lc-ui-sm leading-snug font-medium inset-ring",
+      tone === "live" ? "text-lc-chalk inset-ring-lc-volt/35" : tone === "info" ? "text-lc-fog inset-ring-lc-line" : "text-lc-slate inset-ring-lc-line/60",
+    )}
   >
     <StatusDot tone={tone === "live" ? "info" : "neutral"} live={tone === "live"} />
     <span className="min-w-0">{children}</span>
   </p>
 );
 
+/**
+ * The look of a slot listening for its input (a key, a button, a pedal): the volt halo of `.lc-listen`, which reduced
+ * motion stills. Goes on the primary button that took the slot's place.
+ */
+export const LISTENING = "lc-listen";
+
+/** The row a slot listens in: a volt wash under it, so the row stays marked when the cursor moves off it */
+export const LISTENING_ROW = "bg-lc-volt/6 inset-ring inset-ring-lc-volt/25";
+
 /** Body copy under a control */
 export const Hint: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = "" }) => (
-  <p className={`m-0 text-[12px] leading-[1.45] text-lc-slate ${className}`}>{children}</p>
+  <p className={`m-0 text-lc-caption leading-[1.45] text-lc-slate ${className}`}>{children}</p>
 );
 
 /**
@@ -66,7 +81,7 @@ export const TrackMeter: React.FC<{
         )}
       </span>
       <span
-        className="text-end lc-mono text-[12px] font-extrabold tabular-nums"
+        className="text-end lc-mono text-lc-caption font-extrabold tabular-nums"
         style={{ color: idle ? "var(--color-lc-slate)" : centered ? color : "var(--color-lc-chalk)" }}
       >
         {detail ??
@@ -111,7 +126,7 @@ export const AssistCurve: React.FC<{ tuning: DeviceAssistTuning; device: Steerin
     <div className="flex flex-col gap-2 rounded-lc-tile border border-lc-line bg-lc-void p-3.5">
       <div className="flex items-center justify-between gap-2">
         <span className="lc-field-label">{tx("title")}</span>
-        <span className="lc-mono text-[11px] font-bold text-lc-fog">{summary}</span>
+        <span className="lc-mono text-lc-micro font-bold text-lc-fog">{summary}</span>
       </div>
       <svg viewBox="0 0 160 100" className="block h-auto w-full" role="img" aria-label={tx("curve")}>
         <rect x="6" y="6" width="148" height="88" rx="10" fill="none" stroke="var(--color-lc-line)" strokeWidth="1" />

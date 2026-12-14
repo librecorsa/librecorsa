@@ -176,6 +176,70 @@ function buildMirrorGeometry(src: THREE.BufferGeometry, upZ: boolean): THREE.Buf
 }
 
 /**
+ * The glass of a mirror the player switched off (Graphics > Car mirrors, Low's default), in a view that has it in
+ * shot: dark and slightly glossy, like a screen that is off. The car's own mirror glass is a polished silver mirror
+ * made to be seen from outside (car-materials.ts `mirrorGlass`, a ported car's chrome): from the driver's seat, with
+ * no live picture on it, it reflected the sky as one flat bright polygon (playtest, Low graphics). One material per
+ * car, shared by its mirrors and disposed with them
+ */
+export function createMirrorOffMaterial(): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    name: "mirror_off",
+    color: 0x05070a,
+    metalness: 0,
+    roughness: 0.3,
+    envMapIntensity: 0.6,
+    // (a ported car's glass can be modelled facing either way: mirror-reflection.ts keeps its side)
+    side: THREE.DoubleSide,
+  });
+}
+
+/** A mirror finish as a model authors it: named a mirror, fully metal, polished, with no picture of its own */
+function isMirrorFinish(m: THREE.Material): m is THREE.MeshStandardMaterial {
+  const std = m as THREE.MeshStandardMaterial;
+  return Boolean(std.isMeshStandardMaterial) && /mirror/i.test(m.name) && std.metalness >= 0.8 && std.roughness <= 0.2 && !std.map;
+}
+
+/**
+ * The mirror glass of a car that gets no live mirrors at all (a ported car whose GLB carries no mirror meshes, so no
+ * `WingMirrors` is built for it): its authored mirror finish shows as it is, and with Car mirrors off it is the same
+ * flat bright polygon from the driver's seat. `setOff` swaps the off glass onto those meshes and back. Only meshes
+ * whose one material is a mirror finish (`isMirrorFinish`) are taken: a housing or a chrome trim is left alone
+ */
+export class PlainMirrorGlass {
+  private readonly slots: { mesh: THREE.Mesh; glass: THREE.Material }[] = [];
+  private offMaterial: THREE.MeshStandardMaterial | null = null;
+  private off = false;
+
+  constructor(root: THREE.Object3D) {
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || Array.isArray(mesh.material) || !isMirrorFinish(mesh.material)) return;
+      this.slots.push({ mesh, glass: mesh.material });
+    });
+  }
+
+  get found(): boolean {
+    return this.slots.length > 0;
+  }
+
+  setOff(off: boolean): void {
+    if (off === this.off || this.slots.length === 0) return;
+    this.off = off;
+    if (off) this.offMaterial ??= createMirrorOffMaterial();
+    for (const s of this.slots) s.mesh.material = off ? this.offMaterial! : s.glass;
+  }
+
+  dispose(): void {
+    for (const s of this.slots) s.mesh.material = s.glass;
+    this.slots.length = 0;
+    this.offMaterial?.dispose();
+    this.offMaterial = null;
+    this.off = false;
+  }
+}
+
+/**
  * Smallest reflecting glass on screen (px across) that gets the rear-view pass.
  * Defaults to 8 to preserve existing chase-cam exterior mirror glass; raising (e.g. to 24-32) skips tiny chase mirrors.
  */
@@ -204,6 +268,10 @@ export class WingMirrors {
   /** Live glass laid over mirror patches of bigger meshes; shown only while the mirrors are live */
   private readonly overlays: THREE.Mesh[] = [];
   private surfaceActive = false;
+  /** The mirrors wear the off glass (`update`'s `off`): switched off by the player, in a view that shows them */
+  private offShown = false;
+  /** The off glass, one for the car's mirrors (createMirrorOffMaterial) */
+  private readonly offMaterial = createMirrorOffMaterial();
   private renderOnNextUpdate = false;
   private farM = CAMERA_FAR;
   /** After dispose(): the render target and surfaces are gone, so update() does nothing */
@@ -351,7 +419,7 @@ export class WingMirrors {
     for (const o of this.overlays) o.visible = true;
     return () => {
       if (this.surfaceActive) return;
-      for (const s of this.slots) s.mesh.material = s.glass;
+      for (const s of this.slots) s.mesh.material = this.offShown ? this.offMaterial : s.glass;
       for (const o of this.overlays) o.visible = false;
     };
   }
@@ -367,13 +435,18 @@ export class WingMirrors {
   /**
    * Call once per drawn frame before the main render, with whether the mirrors render this frame (`MirrorClock`),
    * whether the cockpit view is active, and the chassis group that carries the car's pitch/roll/heave. Renders only
-   * when enabled; when disabled the mirrors go back to their dark glass material.
+   * when enabled; when disabled the mirrors go back to the car's own glass (a polished mirror, as the outside views
+   * see it), or with `off` to the dark off glass: the player switched the car's mirrors off and this view has them in
+   * shot (createMirrorOffMaterial). Glass patches of a bigger mesh (the GT3's) just hide either way: what is under
+   * them is the body's trim, not a mirror.
    */
-  update(refresh: boolean, enabled: boolean, chassis: THREE.Object3D): void {
+  update(refresh: boolean, enabled: boolean, chassis: THREE.Object3D, off = false): void {
     if (this.disposed || !this.found || !this.rt) return;
-    if (enabled !== this.surfaceActive) {
+    const dark = off && !enabled;
+    if (enabled !== this.surfaceActive || dark !== this.offShown) {
       this.surfaceActive = enabled;
-      for (const s of this.slots) s.mesh.material = enabled ? s.surface : s.glass;
+      this.offShown = dark;
+      for (const s of this.slots) s.mesh.material = enabled ? s.surface : dark ? this.offMaterial : s.glass;
       for (const o of this.overlays) o.visible = enabled;
       // Render on the first enabled frame so the mirror is never shown empty
       this.renderOnNextUpdate = enabled;
@@ -437,8 +510,10 @@ export class WingMirrors {
       (o.material as THREE.Material).dispose();
     }
     this.overlays.length = 0;
+    this.offMaterial.dispose();
     this.rt?.dispose();
     this.surfaceActive = false;
+    this.offShown = false;
   }
 
   private renderRearView(chassis: THREE.Object3D): void {
@@ -499,6 +574,8 @@ export class WingMirrors {
     if (!rt) return;
     const proxy = new THREE.Scene();
     for (const s of this.slots) proxy.add(new THREE.Mesh(s.surfaceGeometry, s.surface));
+    // (the off glass too, lit as the main view lights it: switching Car mirrors off mid-drive links no program then)
+    if (this.slots.length) proxy.add(new THREE.Mesh(this.slots[0].surfaceGeometry, this.offMaterial));
     for (const o of this.overlays) proxy.add(new THREE.Mesh(o.geometry, o.material));
     // WebGPU's compile is asynchronous and three r187 can't overlap two of them: through the one queue (compile-queue.ts).
     // The rear view's half-float target shares its exact format with VirtualMirror and CarReflectionProbe, so

@@ -158,9 +158,52 @@ See the troubleshooting section in [Controls, controllers, and wheels](CONTROLS.
 To record detailed frame-timing telemetry for a bug report:
 
 1. Open [librecorsa.org/play?perf=1](https://librecorsa.org/play?perf=1) and drive normally.
-2. Open the pause menu's **Session** tab and use **Copy** or **Save file** on the **Performance report** card (works on desktop and mobile).
+2. Open the pause menu's **Quick settings** tab and use **Copy** or **Save file** on the **Performance report** card (works on desktop and mobile).
 
 The report logs an entry every 10 seconds (FPS, frame times, frames over 50 ms, JavaScript/simulation work share, Chrome memory usage, canvas resolution, and active automatic quality step), along with every step-down event and a second-by-second breakdown of the first 30 seconds on track.
+
+## Measuring load time
+
+With `?perf=1` the game also records the way onto the track: how long it takes from opening the page (or picking another circuit) to the first frame on track, each loading stage, and every frame over 50 ms on the way, with the stage it fell in and, in Chrome, Edge and Brave, the scripts that held it. Firefox and Safari have no long-frame API, so there the report lists gaps over 50 ms between frames instead (`"longTaskSource": "frame-gaps"`, no blocking time or scripts).
+
+Measure on [librecorsa.org](https://librecorsa.org/play) or another deployed build, on the machine and browser you want numbers for. The dev server (`npm run dev`) gives misleading numbers: its code is unminified and React's development mode builds the session twice (the report then says `"sessionsBuilt": 2`).
+
+In every scenario, press **Drive** as soon as the title menu appears, then drive for at least 30 seconds without pausing before you copy. The report covers the first 30 seconds on track, and a pause menu opened inside them counts as driving time.
+
+**(a) Cold load to driving**
+
+1. Open `https://librecorsa.org/play` and finish the first-run setup if it appears, so this run goes from Drive straight to the track.
+2. In that tab, press `F12`. Under **Application > Storage**, untick **Local and session storage** and **IndexedDB** (your settings, laps and ghosts), leave the rest ticked, and click **Clear site data**. In the **Network** panel, tick **Disable cache**. Keep DevTools open for this run.
+3. In the same tab, go to `https://librecorsa.org/play?perf=1&scenario=cold`, press **Drive**, and drive for 30 seconds.
+4. Press `Esc`. On the pause menu's **Quick settings** tab, press **Copy load report** on the **Performance report** card and paste the result as it is.
+
+This run downloads everything again, but the browser may still keep compiled shaders from earlier visits, so it can be quicker than a new player's first visit. Scenario (b) starts with nothing kept.
+
+**(b) First run through the setup wizard**
+
+1. Open a Chrome Guest window (profile menu > **Guest**): its storage and caches start empty, as a new player's do. Clearing all site data works too, but it deletes your settings, laps and driver key, so save your **Identity key** first.
+2. Go to `https://librecorsa.org/play?perf=1&scenario=wizard`, press **Drive**, go through the setup steps at your usual pace, finish, and drive for 30 seconds.
+3. Copy the load report as in (a).
+
+**(c) Circuit switch from a running session**
+
+1. In a normal window, open `https://librecorsa.org/play?perf=1&scenario=switch`, press **Drive**, and drive for at least 30 seconds.
+2. Press `Esc`, choose **Main menu**, open **Circuit** and pick a circuit this browser hasn't loaded before (or one it has, for a warm switch; say which). Press **Drive** as soon as the title menu is back and drive for 30 seconds.
+3. Copy the load report as in (a). It covers the switch only (`"startedBy": "circuit pick"`).
+
+From the DevTools console, `__lcCopyLoadReport()` copies the same report. Chrome refuses the clipboard from the console when the page isn't focused; `copy(__lcCopyLoadReport())` copies it there. Once the 30 seconds on track are in, `window.__lcStartupReport` holds the whole report too. A Performance panel recording shows each stage and milestone in its **Timings** track, named `lc · ...`.
+
+Where the numbers are in the copied JSON (all times in ms, counted from the page's start or the circuit pick):
+
+| Field | What it holds |
+| :-- | :-- |
+| `timeToDriveMs` | Drive pressed (or, after the setup wizard, its last step) to the first frame on track drawn. `drivePressToDriveMs` includes the time spent in the wizard; `bootToDriveMs` counts from the page's start or the circuit pick. |
+| `milestones` | When each happened: `simulatorMounted`, `loadingScreen1Shown` / `Hidden`, `titleShown`, `wizardShown`, `driveClicked`, `driveWaitsForCircuit` (Drive came before the circuit was ready, so a second loading screen showed), `wizardFinished`, `loadingScreen2Shown` / `Hidden`, `firstDrivingFrame`, `firstDrivingFrameShown`. `loadingScreens` lists each loading screen and how long it stayed up. |
+| `stages` | Each loading stage, when it began, how long until the next one began (time idling in the menus included), and the shader programs linked in it. `circuit ...` stages are the circuit's own work once downloaded; `menus: ...` and `title: ...` are the warm-ups behind the menus. `circuit: road fitted to the ground (not baked)` and `circuit: road seams filled (not baked)` appear only when those run at load. |
+| `tasksOver50ms` | Count, total, worst and blocking time of the long frames, split into `loading` (before the game shows, or under a loading screen), `menus` (title, showroom, setup wizard) and `driving` (the first 30 seconds on track). |
+| `longestTasks` | The 15 longest frames: when, how long, their bucket, the stage they began in (and any they ran into), and the scripts that took most of them. |
+| `rows`, `compiled`, `driving` | The second-by-second figures for the first 30 seconds on track, as in the performance report; `driving` sums them: frames over 50 ms, the worst frame, and `lateCompiledPrograms` (shaders the warm-up missed). |
+| `complete` | `false` when copied before the 30 seconds on track were in. |
 
 ## URL parameters
 
@@ -172,7 +215,9 @@ Append query parameters to `https://librecorsa.org/play` (or `http://localhost:3
 | `track` | `?track=rwanda_official` | Loads directly onto the specified circuit ID (also opens `"unlisted": true` circuits) |
 | `room` | `?room=ABCDEF` | Joins a private multiplayer room code automatically once loaded |
 | `lang` | `?lang=tr`, `?lang=en-XA` | Overrides UI language (`en-XA` enables bracketed pseudo-localisation for translation checks) |
-| `perf` | `?perf=1` | Enables the 10-second session **Performance report** recorder in Pause > Session |
+| `perf` | `?perf=1` | Enables the 10-second session **Performance report** recorder and the load report in Pause > Quick settings (see [Measuring load time](#measuring-load-time)) |
+| `scenario` | `?perf=1&scenario=cold` | Labels the load report (letters, digits, spaces, `_`, `.` and `-`, up to 40 characters) |
+| `earlycircuit` | `?earlycircuit=0` | The circuit's download waits for the car to be set up, as before; by default (menus first, a browser that takes fetch priority, not a phone or Xbox) it starts at low priority once the car's bytes are in. To compare the two orders in the load report |
 | `mods` | `?mods=off` | Safe mode (desktop app and dev server): lists installed mod packages in the Mods panel without loading their content |
 | `colliders` | `?colliders=1` | Renders physics collider surfaces overlaid on the 3D circuit |
 | `profile` | `?profile` | Enables the on-screen render profiler overlay |

@@ -131,11 +131,17 @@
  * reads badly in Chinese, Korean and Arabic, so the display font's italic stays upright there. Arabic letters join, and
  * letter-spacing pulls them apart. Korean breaks lines between words, not inside them. These sit outside the Tailwind
  * layers so they win over the tracking utilities.
+ *
+ * The tracking comes off everything inside an Arabic element and off an Arabic element itself, so a part marked
+ * lang="ar" (the loading screen, before <html lang> is set) is drawn as the page in Arabic is. Over a page in Arabic it
+ * matches what `html:lang(ar) *` did, at the same weight (one pseudo-class, one type: `:not(html)`), so a part in
+ * another language there (release notes in English) keeps losing its tracking as before.
  */
 :lang(zh), :lang(ko), :lang(ar) {
   font-synthesis-style: none;
 }
-html:lang(ar) * {
+:lang(ar) :not(html),
+:lang(ar):not(html) {
   letter-spacing: normal;
 }
 :lang(ko) {
@@ -203,8 +209,55 @@ html:lang(ar) * {
   --shadow-lc-sheet: 0 24px 64px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.07);
   --shadow-lc-focus: 0 0 0 3px rgba(204, 255, 0, 0.18); /* the cursor's halo */
 
-  /* Motion: 200 ms on this curve for every state change */
-  --ease-lc: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /*
+   * Size roles (docs/DESIGN.md §3): `text-lc-ui`. A size and its line height only, so the weight, colour and face stay
+   * with the element (`text-lc-caption lc-mono font-bold`). A `leading-*` on the same element still wins.
+   */
+  --text-lc-ui: 14px; /* menu UI text: list entries, names in a row, compact controls */
+  --text-lc-ui--line-height: 1.375;
+  --text-lc-ui-sm: 13px; /* secondary UI text: prompt and pill labels, notes, status lines */
+  --text-lc-ui-sm--line-height: 1.375;
+  --text-lc-caption: 12px; /* captions and meta lines, small table cells, small values */
+  --text-lc-caption--line-height: 1.4;
+  --text-lc-micro: 11px; /* the menu floor: tags, counts, footnotes */
+  --text-lc-micro--line-height: 1.3;
+
+  /*
+   * Display roles: the larger sizes screens kept writing by hand. Size and line height only, like the roles above, so
+   * the face stays with the element (`lc-title text-lc-tile`, `lc-data text-lc-stat`).
+   */
+  --text-lc-row-lg: 16px; /* a large row label: a nav list's entries, a hub row's name */
+  --text-lc-row-lg--line-height: 1.25;
+  --text-lc-tile: 17px; /* a tile's title: a media tile, a choice card's name */
+  --text-lc-tile--line-height: 1.25;
+  --text-lc-stat: 20px; /* a stat's numeral: starts, wins, points in a profile or a summary */
+  --text-lc-stat--line-height: 1;
+  --text-lc-panel: 24px; /* a dialog's or side panel's own title (the screen's panels keep lc-h2) */
+  --text-lc-panel--line-height: 1.1;
+  --text-lc-hero: 44px; /* a hero line: a big place, a code to read out, the screen title's size without its face */
+  --text-lc-hero--line-height: 0.95;
+}
+
+/*
+ * Motion (docs/DESIGN.md §10): `duration-lc-fast ease-lc`, or `var(--transition-duration-lc-base) var(--ease-lc)` in
+ * CSS. Static, so every token reaches the page even before a class uses it (inline styles, later components).
+ */
+@theme static {
+  --transition-duration-lc-instant: 100ms; /* a press landing, a hint letting go */
+  --transition-duration-lc-fast: 150ms; /* a control's own state: hover, the cursor under the mouse, a value */
+  --transition-duration-lc-base: 200ms; /* a part moving in a control (a switch's knob, a chevron), a toast, panel or dialog coming in */
+  --transition-duration-lc-slow: 300ms; /* a larger surface changing over: a sheet, a screen */
+  --transition-duration-lc-scene: 400ms; /* the scene itself: results and podium text rising in */
+
+  --ease-lc: cubic-bezier(0.2, 0.8, 0.2, 1); /* enter: anything arriving or changing */
+  --ease-lc-exit: cubic-bezier(0.4, 0, 1, 1); /* exit: leaving, quick to get going */
+  /* A restrained spring, about 3 % past its mark and back. This curve is the fallback; linear() replaces it below */
+  --ease-lc-spring: cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-lc-spring: linear(0, 0.043, 0.147, 0.28, 0.421, 0.556, 0.675, 0.776, 0.857, 0.919, 0.964, 0.995, 1.015, 1.026, 1.031, 1.031, 1.029, 1.026, 1.021, 1.017, 1.013, 1.009, 1.006, 1.004, 1);
+  }
 }
 
 /* Faces, set on <html> by next/font (layout.tsx) */
@@ -226,19 +279,44 @@ html:lang(ar) * {
   --font-lc-mono: "LC Geist Mono Ext", var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
-/* Stacking order of the fixed layers: `z-(--z-lc-menu)` */
+/*
+ * Stacking order of the fixed layers (docs/DESIGN.md §4): `z-(--z-lc-menu)`. A layer drawn inside another fixed layer
+ * (the HUD's own parts) stacks inside it, so these compare only between layers placed on the page itself.
+ */
 :root {
   --z-lc-hud: 10;
   --z-lc-touch: 20;
-  --z-lc-toast: 30;
-  --z-lc-overlay: 40; /* seat panel, replay bar */
-  --z-lc-menu: 50; /* title menu, pause menu, setup */
-  --z-lc-results: 60; /* race results, podium */
-  --z-lc-loading: 70;
-  --z-lc-notice: 80; /* errors that must sit over everything */
+  --z-lc-toast: 30; /* toasts, camera and drive mode calls */
+  --z-lc-overlay: 40; /* in-session panels: seat panel, replay bar */
+  --z-lc-shell: 40; /* the screens the rest opens over: title menu, pause menu, showroom */
+  --z-lc-prompt: 45; /* one-time prompts and hints over the shell: pairing, seat, stall, triple screens */
+  --z-lc-menu: 50; /* screens opened from the shell: Settings, setup, career, the HUD layout editor, and the compile
+                     cover a choice there brings up ("Preparing the lights"), over them by page order */
+  --z-lc-results: 60; /* podium, the pre-race show, status over a race (now playing, a car rule) */
+  --z-lc-loading: 70; /* the loading screen */
+  --z-lc-broadcast: 75; /* a broadcast feed's own graphics (its card between races), over everything the game draws */
+  --z-lc-notice: 80; /* dialogs and errors that must sit over everything */
+
+  /* Scrims (docs/DESIGN.md §5): the dim and blur behind a dialog, and behind a full-screen menu. `lc-scrim-dialog` */
+  --lc-scrim-dialog: color-mix(in srgb, var(--color-lc-void) 72%, transparent);
+  --lc-scrim-dialog-blur: 6px;
+  --lc-scrim-menu: color-mix(in srgb, var(--color-lc-void) 88%, transparent);
+  --lc-scrim-menu-blur: 12px;
   --podium-gold: var(--color-lc-podium-gold);
   --podium-silver: var(--color-lc-podium-silver);
   --podium-bronze: var(--color-lc-podium-bronze);
+}
+
+/* The two scrims as one class each, so every dialog and every menu dims the scene alike */
+@utility lc-scrim-dialog {
+  background-color: var(--lc-scrim-dialog);
+  -webkit-backdrop-filter: blur(var(--lc-scrim-dialog-blur));
+  backdrop-filter: blur(var(--lc-scrim-dialog-blur));
+}
+@utility lc-scrim-menu {
+  background-color: var(--lc-scrim-menu);
+  -webkit-backdrop-filter: blur(var(--lc-scrim-menu-blur));
+  backdrop-filter: blur(var(--lc-scrim-menu-blur));
 }
 
 /* Phones, tablets and short laptop windows, where the full-size menu layouts run off the bottom */
@@ -296,37 +374,6 @@ html:lang(ar) * {
 
 :root {
   color-scheme: dark;
-
-  /* ---- LibreCorsa Brand & Telemetry Palette ---- */
-  --lc-volt: #ccff00;          /* Primary Brand: Endurance Pro-Class Acid Volt */
-  --lc-volt-dim: #99bf00;      /* Pressed / Secondary Volt */
-  --lc-crimson: #ff2a3c;       /* Secondary Brand: Monza Rosso / Braking Zone */
-  --lc-cyan: #00e5ff;          /* Engineering / Aero X-Mode / WebRTC Telemetry */
-  --lc-void: #08090d;          /* Deepest Asphalt Canvas */
-  --lc-carbon: #11131a;        /* Primary Autoclave Carbon Panel */
-  --lc-titanium: #1b1f2b;      /* Elevated Surface / Card Well */
-  --lc-border: #262b3d;        /* Precision Chassis Hairline */
-  --lc-slate: #8e96aa;         /* Alcantara Muted Telemetry Label */
-  --lc-fog: #c5cbd8;           /* Body copy and secondary text on dark sheets */
-  --lc-keyline: #3a4157;       /* Key-cap and prompt outlines */
-  --lc-white: #f5f7fa;         /* Pitboard High-Contrast White */
-
-  /* ---- Racing Line shape & motion ---- */
-  --lc-r-sheet: 26px;          /* Curved sheets over the live 3D scene */
-  --lc-r-card: 16px;           /* Cards, choice tiles, menu entries */
-  --lc-ease: cubic-bezier(0.2, 0.8, 0.2, 1); /* Focus moves, 150 ms */
-
-  /* ---- Semantic Motorsport Telemetry ---- */
-  --lc-sector-purple: #b845ff; /* Overall Fastest Sector */
-  --lc-sector-green: #00e676;  /* Personal Best / Full Throttle */
-  --lc-sector-amber: #ffb300;  /* Caution / Lift & Coast */
-
-  /* Legacy aliases kept for backwards compatibility */
-  --f1-red: #ff2a3c;
-  --f1-carbon: #11131a;
-  --f1-carbon-deep: #08090d;
-  --f1-purple: #b845ff;
-  --f1-green: #00e676;
 }
 
 /* No pull-to-refresh or rubber-band: a pull at the top of a menu would reload the game */
@@ -338,25 +385,13 @@ body {
 body {
   margin: 0;
   padding: 0;
-  background-color: #08090d;
-  color: #f5f7fa;
+  background-color: var(--color-lc-void);
+  color: var(--color-lc-chalk);
   font-family: "LC Geist Ext", var(--font-geist), ui-sans-serif, system-ui, sans-serif;
   overflow: hidden;
 }
 
 /* ---- LibreCorsa In-Race Telemetry HUD ---- */
-.hud-num {
-  font-family: "LC Chakra Ext", var(--font-chakra), sans-serif;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
-  line-height: 1;
-}
-
-.hud-slant {
-  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
-}
-
 .hud-text-shadow {
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
 }
@@ -411,23 +446,23 @@ body {
    In the base layer so components that paint their own focus (rail items, tabs) override it */
 @layer base {
   :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
-    outline: 2px solid var(--lc-volt);
+    outline: 2px solid var(--color-lc-volt);
     outline-offset: 2px;
   }
   :where(html[data-input="pad"]) :where(button, a, input, select, textarea, summary, [tabindex]):focus {
-    outline: 2px solid var(--lc-volt);
+    outline: 2px solid var(--color-lc-volt);
     outline-offset: 2px;
     box-shadow:
-      0 0 0 5px rgba(204, 255, 0, 0.14),
-      0 0 22px rgba(204, 255, 0, 0.28);
+      0 0 0 5px color-mix(in srgb, var(--color-lc-volt) 14%, transparent),
+      0 0 22px color-mix(in srgb, var(--color-lc-volt) 28%, transparent);
   }
   /* Toggles and sliders hide their input inside a label: ring the whole row */
   :where(label):has(:where(input):focus-visible),
   :where(html[data-input="pad"]) :where(label):has(:where(input):focus) {
-    outline: 2px solid var(--lc-volt);
+    outline: 2px solid var(--color-lc-volt);
     outline-offset: 1px;
     border-radius: 12px;
-    background-color: rgba(204, 255, 0, 0.06);
+    background-color: color-mix(in srgb, var(--color-lc-volt) 6%, transparent);
   }
   :where(label) :where(input[type="range"]):focus-visible,
   :where(html[data-input="pad"]) :where(label) :where(input[type="range"]):focus {
@@ -435,7 +470,7 @@ body {
     box-shadow: none;
   }
   input[type="range"] {
-    accent-color: var(--lc-volt);
+    accent-color: var(--color-lc-volt);
   }
 
   /* The browser's own surfaces, themed from the palette: selection, the text caret, scrollbars in menus */
@@ -507,7 +542,7 @@ body {
     font-size: 11px;
     letter-spacing: 0.16em;
     text-transform: uppercase;
-    color: #8e96aa;
+    color: var(--color-lc-slate);
   }
 
   /* The name of a field, above it: sentence case, never tracked caps (that would read as an eyebrow) */
@@ -677,7 +712,7 @@ body {
   }
   /* Backwards, not both: a held opacity animation keeps a blurred child from blurring (as lc-panel-in) */
   .lc-toast-in {
-    animation: lc-toast-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    animation: lc-toast-in var(--transition-duration-lc-base) var(--ease-lc) backwards;
   }
   /* The music's now-playing card slides in from the edge it sits against (--lc-np-from) and back out */
   @keyframes lc-np-in {
@@ -699,10 +734,10 @@ body {
     --lc-np-end: -24px;
   }
   .lc-np-in {
-    animation: lc-np-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    animation: lc-np-in var(--transition-duration-lc-base) var(--ease-lc) backwards;
   }
   .lc-np-out {
-    animation: lc-np-in 220ms cubic-bezier(0.4, 0, 1, 1) reverse forwards;
+    animation: lc-np-in var(--transition-duration-lc-base) var(--ease-lc-exit) reverse forwards;
   }
   @media (prefers-reduced-motion: reduce) {
     .lc-dot,
@@ -717,35 +752,14 @@ body {
     }
   }
 
-  /* Frosted sheet floating over the live scene */
+  /* Frosted sheet floating over the live scene. Its glass (#0c0e14 at 76 %) sits between void and carbon and is no
+     token of its own; the hairline and the shadow are the kit's */
   .lc-glass {
     background: rgba(12, 14, 20, 0.76);
-    border: 1px solid rgba(255, 255, 255, 0.09);
+    border: 1px solid color-mix(in srgb, var(--color-white) 9%, transparent);
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
-    box-shadow:
-      0 24px 64px rgba(0, 0, 0, 0.5),
-      inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  }
-
-  /* Opaque sheet (menus over a dimmed scene, cards inside a sheet use .lc-card) */
-  .lc-sheet {
-    background: rgba(17, 19, 26, 0.9);
-    border: 1px solid rgba(255, 255, 255, 0.07);
-    border-radius: var(--lc-r-sheet);
-  }
-
-  .lc-card {
-    background: #11131a;
-    border: 1px solid #262b3d;
-    border-radius: var(--lc-r-card);
-  }
-
-  .lc-row {
-    transition: background-color 220ms var(--lc-ease);
-  }
-  .lc-row:hover {
-    background: rgba(255, 255, 255, 0.04);
+    box-shadow: var(--shadow-lc-sheet);
   }
 
   /* Range sliders: volt fill drawn by the component (--lc-fill), round pitboard thumb with a volt ring.
@@ -763,12 +777,20 @@ body {
   .lc-range::-webkit-slider-runnable-track {
     height: var(--lc-track, 6px);
     border-radius: 999px;
-    background: linear-gradient(90deg, #ccff00 0 var(--lc-fill, 50%), #1b1f2b var(--lc-fill, 50%) 100%);
+    background: linear-gradient(
+      90deg,
+      var(--color-lc-volt) 0 var(--lc-fill, 50%),
+      var(--color-lc-titanium) var(--lc-fill, 50%) 100%
+    );
   }
   .lc-range::-moz-range-track {
     height: var(--lc-track, 6px);
     border-radius: 999px;
-    background: linear-gradient(90deg, #ccff00 0 var(--lc-fill, 50%), #1b1f2b var(--lc-fill, 50%) 100%);
+    background: linear-gradient(
+      90deg,
+      var(--color-lc-volt) 0 var(--lc-fill, 50%),
+      var(--color-lc-titanium) var(--lc-fill, 50%) 100%
+    );
   }
   .lc-range::-webkit-slider-thumb {
     -webkit-appearance: none;
@@ -776,16 +798,16 @@ body {
     height: 20px;
     margin-top: calc((var(--lc-track, 6px) - 20px) / 2);
     border-radius: 50%;
-    background: #f5f7fa;
-    border: 4px solid #ccff00;
-    box-shadow: 0 0 0 5px rgba(204, 255, 0, 0.14);
+    background: var(--color-lc-chalk);
+    border: 4px solid var(--color-lc-volt);
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-lc-volt) 14%, transparent);
   }
   .lc-range::-moz-range-thumb {
     width: 13px;
     height: 13px;
     border-radius: 50%;
-    background: #f5f7fa;
-    border: 4px solid #ccff00;
+    background: var(--color-lc-chalk);
+    border: 4px solid var(--color-lc-volt);
   }
   .lc-range:disabled {
     cursor: not-allowed;
@@ -939,7 +961,7 @@ body {
 /* Backwards, not both: an opacity animation still held after it ends keeps the panel a backdrop root, and the
    frosted glass inside it never blurs */
 .lc-panel-in {
-  animation: lc-panel-in 180ms ease-out backwards;
+  animation: lc-panel-in var(--transition-duration-lc-base) var(--ease-lc) backwards;
 }
 @keyframes lc-pop-in {
   from {
@@ -952,12 +974,236 @@ body {
   }
 }
 .lc-pop-in {
-  animation: lc-pop-in 140ms ease-out backwards;
+  animation: lc-pop-in var(--transition-duration-lc-fast) var(--ease-lc) backwards;
 }
 @media (prefers-reduced-motion: reduce) {
   .lc-panel-in,
   .lc-pop-in {
     animation: none;
+  }
+}
+
+/*
+ * Layers and screen changes (src/components/ui: Presence, Overlay, Popover, Tooltip, ScreenTransition; docs/DESIGN.md
+ * §10). A part's state is on data-state: "enter" as it mounts, "open", and "exit" while it leaves. These are
+ * transitions, not keyframes: a part reopened halfway out turns back from where it is, and a part that has arrived
+ * holds no animation (an opacity still held keeps it a backdrop root, and glass inside it stops blurring). Only
+ * transform and opacity move, and the motion sits on the moving surface itself, never on a box round a scrim. The
+ * script unmounts a leaving part on a timer of the same duration token (motion.ts), never on transitionend.
+ *
+ * Two dials: --lc-motion-travel is 1, or 0 when the system asks for less motion (parts fade; nothing slides or
+ * scales); --lc-motion-time is 1, or 0 on iOS and iPadOS, whose menus keep no motion at all (see below). <html
+ * data-motion="reduce" | "off"> forces either one (the /kit page's switch).
+ */
+:root {
+  --lc-motion-travel: 1;
+  --lc-motion-time: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --lc-motion-travel: 0;
+  }
+}
+@supports (-webkit-touch-callout: none) {
+  :root {
+    --lc-motion-time: 0;
+  }
+}
+:root[data-motion="reduce"] {
+  --lc-motion-travel: 0;
+}
+:root[data-motion="off"] {
+  --lc-motion-time: 0;
+}
+
+/* A scrim fades: in at base, out at fast */
+.lc-motion-fade {
+  transition-property: opacity;
+  transition-duration: calc(var(--transition-duration-lc-base) * var(--lc-motion-time));
+  transition-timing-function: var(--ease-lc);
+}
+.lc-motion-fade[data-state="exit"] {
+  opacity: 0;
+  transition-duration: calc(var(--transition-duration-lc-fast) * var(--lc-motion-time));
+  transition-timing-function: var(--ease-lc-exit);
+}
+
+/* A dialog's sheet rises 8 px from 98 % as it fades in (base), and leaves quicker than it came (fast) */
+.lc-motion-dialog {
+  transition-property: opacity, transform;
+  transition-duration: calc(var(--transition-duration-lc-base) * var(--lc-motion-time));
+  transition-timing-function: var(--ease-lc);
+}
+.lc-motion-dialog[data-state="exit"] {
+  opacity: 0;
+  transform: translateY(calc(4px * var(--lc-motion-travel))) scale(calc(1 - 0.01 * var(--lc-motion-travel)));
+  transition-duration: calc(var(--transition-duration-lc-fast) * var(--lc-motion-time));
+  transition-timing-function: var(--ease-lc-exit);
+}
+
+/* A popover grows from its anchor's side (transform-origin set by Popover.tsx), fast; it leaves as a plain fade */
+.lc-motion-pop {
+  transition-property: opacity, transform;
+  transition-duration: calc(var(--transition-duration-lc-fast) * var(--lc-motion-time));
+  transition-timing-function: var(--ease-lc);
+}
+.lc-motion-pop[data-state="exit"] {
+  opacity: 0;
+  transition-duration: calc(var(--transition-duration-lc-instant) * var(--lc-motion-time));
+  transition-timing-function: var(--ease-lc-exit);
+}
+
+/* A tooltip fades 2 px off its anchor (instant); it leaves at once, so it has no exit */
+.lc-motion-tip {
+  transition-property: opacity, transform;
+  transition-duration: calc(var(--transition-duration-lc-instant) * var(--lc-motion-time));
+  transition-timing-function: var(--ease-lc);
+}
+
+@starting-style {
+  .lc-motion-fade[data-state="enter"] {
+    opacity: 0;
+  }
+  .lc-motion-dialog[data-state="enter"] {
+    opacity: 0;
+    transform: translateY(calc(8px * var(--lc-motion-travel))) scale(calc(1 - 0.02 * var(--lc-motion-travel)));
+  }
+  .lc-motion-pop[data-state="enter"] {
+    opacity: 0;
+    transform: scale(calc(1 - 0.04 * var(--lc-motion-travel)));
+  }
+  .lc-motion-tip[data-state="enter"] {
+    opacity: 0;
+    transform: translateY(calc(2px * var(--lc-motion-travel)));
+  }
+  .lc-motion-tip[data-state="enter"][data-side="bottom"] {
+    transform: translateY(calc(-2px * var(--lc-motion-travel)));
+  }
+}
+
+/*
+ * A screen change (ScreenTransition): the new content slides a few px in from where it comes (data-in) and fades in;
+ * the old content, laid over the same box and out of the flow, fades out the other way (data-out) at instant. The box
+ * clips both while they move (data-busy), so a few px of travel never flashes a scrollbar.
+ */
+@layer components {
+  .lc-st {
+    position: relative;
+  }
+}
+.lc-st {
+  --lc-st-sign: 1;
+}
+.lc-st:dir(rtl) {
+  --lc-st-sign: -1;
+}
+/* Clipped on the axis it travels; a box that scrolls only hides the across overflow, keeping its scroll */
+.lc-st[data-busy="x"] {
+  overflow-x: clip;
+}
+.lc-st[data-busy="y"] {
+  overflow-y: clip;
+}
+.lc-st[data-busy="scroll"] {
+  overflow-x: hidden;
+}
+.lc-st-layer {
+  --lc-st-x: 0px;
+  --lc-st-y: 0px;
+  --lc-st-out: 0px;
+  transition-property: opacity, transform;
+  transition-duration: calc(var(--transition-duration-lc-base) * var(--lc-motion-time));
+  transition-timing-function: var(--ease-lc);
+}
+.lc-st-layer[data-in="end"] {
+  --lc-st-x: 8px;
+}
+.lc-st-layer[data-in="start"] {
+  --lc-st-x: -8px;
+}
+.lc-st-layer[data-in="rise"] {
+  --lc-st-y: 6px;
+}
+.lc-st-layer[data-out="start"] {
+  --lc-st-out: -4px;
+}
+.lc-st-layer[data-out="end"] {
+  --lc-st-out: 4px;
+}
+.lc-st-layer[data-state="exit"] {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(calc(var(--lc-st-out) * var(--lc-st-sign) * var(--lc-motion-travel)));
+  transition-duration: calc(var(--transition-duration-lc-instant) * var(--lc-motion-time));
+}
+/*
+ * Staggered: each direct child comes in on its own, a quarter of instant after the one before, capped at the fifth
+ * (--i, set here by place or inline by the screen), so the last starts by 100 ms and a long list is no slower. Only
+ * while entering, so the children's own transitions are back once they have arrived. The child holding the focus
+ * shows at once: the cursor never waits on a reveal.
+ */
+.lc-st-layer[data-state="enter"][data-stagger] > * {
+  transition-property: opacity, transform;
+  transition-duration: calc(var(--transition-duration-lc-fast) * var(--lc-motion-time));
+  transition-timing-function: var(--ease-lc);
+  transition-delay: calc(min(var(--i, 0), 4) * var(--transition-duration-lc-instant) / 4 * var(--lc-motion-travel) * var(--lc-motion-time));
+}
+/* The first child's own 0, so a list staggered inside a later child of another does not take that child's place */
+.lc-st-layer[data-stagger] > :first-child {
+  --i: 0;
+}
+.lc-st-layer[data-stagger] > :nth-child(2) {
+  --i: 1;
+}
+.lc-st-layer[data-stagger] > :nth-child(3) {
+  --i: 2;
+}
+.lc-st-layer[data-stagger] > :nth-child(4) {
+  --i: 3;
+}
+.lc-st-layer[data-stagger] > :nth-child(n + 5) {
+  --i: 4;
+}
+.lc-st-layer[data-state="enter"][data-stagger] > :focus-within {
+  transition: none;
+}
+/*
+ * Glass content (ScreenTransition `glass`). A backdrop blur reads only what lies behind it inside the nearest box with
+ * opacity under 1, so a layer that fades shows its glass unblurred (sharp, then blurred with a jump) for the length of
+ * the fade. Here the layer only moves and each direct child (the glass sheet) fades on its own: an element's own
+ * opacity keeps its blur. Unlayered, as the rules above are, so it outranks them.
+ */
+.lc-st-layer[data-glass][data-state="exit"] {
+  opacity: 1;
+}
+.lc-st-layer[data-glass][data-state="enter"]:not([data-stagger]) > *,
+.lc-st-layer[data-glass][data-state="exit"] > * {
+  transition-property: opacity;
+  transition-duration: calc(var(--transition-duration-lc-base) * var(--lc-motion-time));
+  transition-timing-function: var(--ease-lc);
+}
+.lc-st-layer[data-glass][data-state="exit"] > * {
+  opacity: 0;
+  transition-duration: calc(var(--transition-duration-lc-instant) * var(--lc-motion-time));
+}
+@starting-style {
+  .lc-st-layer[data-state="enter"]:not([data-stagger]),
+  .lc-st-layer[data-state="enter"][data-stagger] > * {
+    opacity: 0;
+    transform: translate(
+      calc(var(--lc-st-x) * var(--lc-st-sign) * var(--lc-motion-travel)),
+      calc(var(--lc-st-y) * var(--lc-motion-travel))
+    );
+  }
+  /* Glass: the layer moves in at full opacity, its children fade */
+  .lc-st-layer[data-state="enter"][data-glass]:not([data-stagger]) {
+    opacity: 1;
+  }
+  .lc-st-layer[data-state="enter"][data-glass]:not([data-stagger]) > * {
+    opacity: 0;
   }
 }
 
@@ -1004,11 +1250,11 @@ body {
 }
 .lc-grow {
   transform-origin: bottom;
-  animation: lc-grow 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: lc-grow 0.7s var(--ease-lc) both;
 }
 .lc-rise {
   transform-origin: bottom;
-  animation: lc-rise 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: lc-rise 0.8s var(--ease-lc) both;
 }
 /* Text that rises into place whole (podium places and names), hidden until its delay is up */
 @keyframes lc-rise-in {
@@ -1018,7 +1264,7 @@ body {
   }
 }
 .lc-rise-in {
-  animation: lc-rise-in 400ms var(--lc-ease) backwards;
+  animation: lc-rise-in var(--transition-duration-lc-scene) var(--ease-lc) backwards;
 }
 @media (prefers-reduced-motion: reduce) {
   .lc-grow,
@@ -1148,6 +1394,7 @@ body {
 }
 .lc-show-cut {
   opacity: 0;
+  /* ui-allow: off-token-duration the pre-race show's cuts are timed to the camera, not to the scale */
   animation: lc-show-cut 400ms cubic-bezier(0.32, 0, 0.18, 1) forwards;
 }
 @keyframes lc-show-cut-light {
@@ -1165,6 +1412,7 @@ body {
 }
 .lc-show-cut-light {
   opacity: 0;
+  /* ui-allow: off-token-duration the pre-race show's cuts are timed to the camera, not to the scale */
   animation: lc-show-cut-light 320ms cubic-bezier(0.32, 0, 0.18, 1) forwards;
 }
 /* Emerge cleanly out of black right after the wheel-hub dive */
@@ -1192,6 +1440,7 @@ body {
   }
 }
 .lc-show-tyres-out {
+  /* ui-allow: off-token-duration the pre-race show's cuts are timed to the camera, not to the scale */
   animation: lc-show-tyres-out 380ms ease-in forwards;
 }
 @keyframes lc-show-dive {
@@ -1252,7 +1501,13 @@ body {
 }
 .lc-cast-curtain {
   clip-path: inset(0 0 0 100%);
-  animation: lc-cast-curtain 620ms var(--ease-lc) both;
+  /*
+   * Linear, not the house ease-out: a timing function applies to each keyframe interval on its own, and ease-out there
+   * shut the panel in about 80 ms, left it a flat block in the driver's colour until about 370 ms and then dragged a
+   * strip into the card's right edge until the end (a solid red rectangle before a red car's card). Linear keeps the
+   * same wipe (in from the left, a beat, out to the right) with edges that travel the whole way.
+   */
+  animation: lc-cast-curtain 620ms linear both;
 }
 @keyframes lc-cast-rise {
   from {
@@ -1311,6 +1566,7 @@ body {
   }
 }
 .lc-cast-out {
+  /* ui-allow: off-token-duration the broadcast card leaves in step with CARD_OUT_MS in RaceBroadcast.tsx */
   animation: lc-cast-out 340ms ease-in forwards;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1473,3 +1729,713 @@ html[data-bmc-code] #bmc-iframe {
     height: calc(100dvh - var(--lc-bmc-code-h, 0px)) !important;
   }
 }
+
+/* =====================================================================================================================
+ * Kit polish: the radius roles, the controls' motion and finish (docs/DESIGN.md §4 Shape, §10 Motion).
+ * Everything from here to "end of kit polish" belongs to this pass. Every rule is in a layer (components), so a
+ * caller's utility (`absolute`, `animate-none`, a size) always wins over it.
+ * ===================================================================================================================== */
+
+/*
+ * Radius roles for the parts that are pills (each a role, so a part says what it is rather than `rounded-full`), and
+ * the finish: light on the top edge of a raised part, shade along the top of a recessed one. Inset, so nothing moves.
+ */
+@theme {
+  --radius-lc-action: 9999px; /* buttons, icon buttons, the select's trigger, toasts */
+  --radius-lc-pill: 9999px; /* segments, tabs, the rail's small links, the chosen marker that slides between them */
+  --radius-lc-track: 9999px; /* the groove a row of pills sits in */
+  --radius-lc-cap: 9999px; /* key caps */
+  --radius-lc-knob: 9999px; /* switches and their thumbs, round step buttons, the play disc, medals */
+
+  --inset-shadow-lc-edge: inset 0 1px 0 color-mix(in srgb, var(--color-lc-chalk) 6%, transparent);
+  --inset-shadow-lc-volt-edge: inset 0 1px 0 color-mix(in srgb, var(--color-lc-chalk) 40%, transparent);
+  --inset-shadow-lc-groove: inset 0 1px 3px color-mix(in srgb, var(--color-lc-well) 80%, transparent);
+  /* A key cap's lower lip: the side of the key, under its face */
+  --inset-shadow-lc-key: inset 0 -2px 0 color-mix(in srgb, var(--color-lc-keyline) 55%, transparent);
+}
+
+@layer components {
+  /*
+   * A control's own timing (MOTION in styles.ts): colours and edges change at fast on the house curve; a press lands
+   * at instant and lets go on the spring, so it settles with a small give. Under the keys or a pad MOTION turns it off,
+   * so a cursor move lands at once.
+   */
+  .lc-ctl {
+    --lc-ctl-tint: calc(var(--transition-duration-lc-fast) * var(--lc-motion-time));
+    --lc-ctl-move: calc(var(--transition-duration-lc-base) * var(--lc-motion-time));
+    --lc-ctl-curve: var(--ease-lc-spring);
+    transition-property: background-color, border-color, outline-color, box-shadow, color, opacity, transform, scale, translate;
+    transition-duration:
+      var(--lc-ctl-tint), var(--lc-ctl-tint), var(--lc-ctl-tint), var(--lc-ctl-tint), var(--lc-ctl-tint), var(--lc-ctl-tint),
+      var(--lc-ctl-move), var(--lc-ctl-move), var(--lc-ctl-move);
+    transition-timing-function:
+      var(--ease-lc), var(--ease-lc), var(--ease-lc), var(--ease-lc), var(--ease-lc), var(--ease-lc), var(--lc-ctl-curve),
+      var(--lc-ctl-curve), var(--lc-ctl-curve);
+  }
+  .lc-ctl:active {
+    --lc-ctl-move: calc(var(--transition-duration-lc-instant) * var(--lc-motion-time));
+    --lc-ctl-curve: var(--ease-lc);
+  }
+
+  /*
+   * The chosen marker that slides between the options of a Segmented, Tabs or NavList (sliding-indicator.ts moves it
+   * with the Web Animations API, on transform only). It sits under the options; the cursor's volt is the option's own.
+   */
+  .lc-indicator {
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+    transform-origin: 0 0;
+  }
+
+  /*
+   * Rolling digits (RollingText): a digit that changes comes in from below when the value rises and from above when it
+   * falls, inside a slot that clips it. Fades only under reduced motion; no motion at all on iOS.
+   */
+  .lc-roll-slot {
+    display: inline-block;
+    overflow-y: clip;
+    overflow-x: visible;
+    vertical-align: top;
+  }
+  .lc-roll-in {
+    display: inline-block;
+    animation: lc-roll-in calc(var(--transition-duration-lc-fast) * var(--lc-motion-time)) var(--ease-lc) backwards;
+  }
+  .lc-roll-in[data-dir="down"] {
+    --lc-roll-from: -0.7lh;
+  }
+
+  /*
+   * A slider's thumb is picked up when held: it grows a little and settles back on the spring when let go. Reduced
+   * motion keeps it its size; iOS has no motion in the menus.
+   */
+  .lc-range::-webkit-slider-thumb {
+    transition: scale calc(var(--transition-duration-lc-base) * var(--lc-motion-time)) var(--ease-lc-spring);
+  }
+  .lc-range:active::-webkit-slider-thumb {
+    scale: calc(1 + 0.15 * var(--lc-motion-travel));
+  }
+  .lc-range::-moz-range-thumb {
+    transition: scale calc(var(--transition-duration-lc-base) * var(--lc-motion-time)) var(--ease-lc-spring);
+  }
+  .lc-range:active::-moz-range-thumb {
+    scale: calc(1 + 0.15 * var(--lc-motion-travel));
+  }
+
+  /*
+   * Something arriving in place (a status message): it rises 4 px as it fades in. A fade only under reduced motion; at
+   * once on iOS. (Not `.lc-rise-in`, the podium's 16 px rise in the HUD, above.) The fade and the move are two
+   * animations, and the move is added to the element's own `translate` (animation-composition), so a translate utility
+   * on the same element (`translate-x-6`, `-translate-y-1/2`) holds all through and nothing jumps at the end. The edge
+   * arrivals (`.lc-arrive-top` and the rest, kit additions below) work the same way.
+   */
+  .lc-arrive {
+    --lc-arrive-x: 0px;
+    --lc-arrive-y: 4px;
+    animation:
+      lc-fade-in calc(var(--transition-duration-lc-base) * var(--lc-motion-time)) var(--ease-lc) backwards,
+      lc-arrive-move calc(var(--transition-duration-lc-base) * var(--lc-motion-time)) var(--ease-lc) backwards;
+    animation-composition: replace, add;
+  }
+
+  /*
+   * A small mark arriving (a check on a chosen tile, the changed dot, a medal earned): it grows in on the spring.
+   * Reduced motion fades it; iOS shows it at once.
+   */
+  .lc-pop-spring {
+    animation: lc-pop-spring calc(var(--transition-duration-lc-base) * var(--lc-motion-time)) var(--ease-lc-spring) backwards;
+  }
+
+  /*
+   * A list that mounts comes in one entry after another (Stagger, or the class on any list): each rises 6 px and fades,
+   * a quarter of instant (25 ms) after the one before, capped at the seventh, so a long list is no slower. The entry
+   * holding the focus shows at once: the cursor never waits on a reveal. Backwards only, so nothing is held after.
+   */
+  .lc-stagger > * {
+    animation: lc-stagger-in calc(var(--transition-duration-lc-base) * var(--lc-motion-time)) var(--ease-lc) backwards;
+    animation-delay: calc(min(var(--i, 0), 6) * var(--transition-duration-lc-instant) / 4 * var(--lc-motion-time));
+  }
+  /* The first entry's own 0: a custom property inherits, and a list inside a later entry of another starts afresh */
+  .lc-stagger > :first-child {
+    --i: 0;
+  }
+  .lc-stagger > :nth-child(2) {
+    --i: 1;
+  }
+  .lc-stagger > :nth-child(3) {
+    --i: 2;
+  }
+  .lc-stagger > :nth-child(4) {
+    --i: 3;
+  }
+  .lc-stagger > :nth-child(5) {
+    --i: 4;
+  }
+  .lc-stagger > :nth-child(6) {
+    --i: 5;
+  }
+  .lc-stagger > :nth-child(n + 7) {
+    --i: 6;
+  }
+  .lc-stagger > :focus-within,
+  .lc-stagger > :focus,
+  .lc-stagger[data-settled] > * {
+    animation: none;
+  }
+
+  /*
+   * A skeleton's sheen: a faint band crossing the block from its start, on transform only, while the content loads. Off
+   * under reduced motion and on iOS, where the block simply stands still. The block is the containing box of the band
+   * only while nothing else places it: a caller's `absolute` (CarBrowser's picture) wins, as it would on any part.
+   */
+  .lc-sheen {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+  }
+  .lc-sheen::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    translate: -100% 0;
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-lc-chalk) 6%, transparent), transparent);
+    /* ui-allow: off-token-duration a loading loop keeps its own timing, as the other status loops do */
+    animation: lc-sheen 1.6s var(--ease-lc) infinite;
+  }
+  .lc-sheen:dir(rtl)::after {
+    animation-direction: reverse;
+  }
+  /* A caller that stills the block (CircuitBrowser's cards far from the view: `[animation:none]`) stills its sheen */
+  .lc-sheen:is(.animate-none, [class~="[animation:none]"])::after {
+    animation: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lc-sheen::after {
+      animation: none;
+      opacity: 0;
+    }
+  }
+  :root[data-motion="reduce"] .lc-sheen::after,
+  :root[data-motion="off"] .lc-sheen::after {
+    animation: none;
+    opacity: 0;
+  }
+  @supports (-webkit-touch-callout: none) {
+    .lc-sheen::after {
+      animation: none;
+      opacity: 0;
+    }
+  }
+}
+
+@keyframes lc-roll-in {
+  from {
+    opacity: 0;
+    translate: 0 calc(var(--lc-roll-from, 0.7lh) * var(--lc-motion-travel));
+  }
+}
+/* The old single-animation arrival, kept for a caller that names it (`.lc-arrive` itself is now lc-fade-in and lc-arrive-move) */
+@keyframes lc-arrive {
+  from {
+    opacity: 0;
+    translate: 0 calc(4px * var(--lc-motion-travel));
+  }
+}
+@keyframes lc-pop-spring {
+  from {
+    opacity: 0;
+    scale: calc(1 - 0.45 * var(--lc-motion-travel));
+  }
+}
+@keyframes lc-stagger-in {
+  from {
+    opacity: 0;
+    translate: 0 calc(6px * var(--lc-motion-travel));
+  }
+}
+@keyframes lc-sheen {
+  to {
+    translate: 100% 0;
+  }
+}
+
+/* ---- end of kit polish ---- */
+
+/*
+ * ---- kit additions (docs/DESIGN.md: what the screens asked for once they were built on the kit) ----
+ * In the components layer like the rest of the kit, so a caller's utilities win; keyframes stay outside it.
+ */
+@layer components {
+  /*
+   * MediaTile's `imageArrive`: a picture still loading waits unseen, then fades in once decoded (an animation, so the
+   * frame's scale transition never stands in its way). One loaded already never waits. Opacity only, so reduced motion
+   * keeps it; iOS and motion off show it at once.
+   */
+  .lc-media-arrive [data-lc-arrive="wait"] {
+    opacity: 0;
+  }
+  .lc-media-arrive [data-lc-arrive="in"] {
+    animation: lc-fade-in calc(var(--transition-duration-lc-slow) * var(--lc-motion-time)) var(--ease-lc) backwards;
+  }
+  :root[data-motion="off"] .lc-media-arrive [data-lc-arrive="in"] {
+    animation: none;
+  }
+  @supports (-webkit-touch-callout: none) {
+    .lc-media-arrive [data-lc-arrive="in"] {
+      animation: none;
+    }
+  }
+
+  /*
+   * A fade at scene length: a whole screen giving way (the loading screen into the session) or a scene's own words. A
+   * transition of opacity, and of scale for a slight push through it: the caller sets `opacity-0` (and a scale) or
+   * puts it on a Presence part (data-state). The exit curve with data-state="exit", or `ease-lc-exit` from the caller.
+   * Reduced motion keeps the fade (a caller's scale should take --lc-motion-travel); iOS changes at once.
+   */
+  .lc-fade-scene {
+    transition-property: opacity, scale;
+    transition-duration: calc(var(--transition-duration-lc-scene) * var(--lc-motion-time));
+    transition-timing-function: var(--ease-lc);
+  }
+  .lc-fade-scene[data-state="exit"] {
+    opacity: 0;
+    transition-timing-function: var(--ease-lc-exit);
+  }
+  @starting-style {
+    .lc-fade-scene[data-state="enter"] {
+      opacity: 0;
+    }
+  }
+
+  /*
+   * Arriving from an edge (a side panel, a bar along the top, a drawer): it moves 10 px in from that side as it fades
+   * in, at base, as a panel entrance does. Start and end follow the writing direction. Like `.lc-arrive`, the move is
+   * added to the element's own translate, so a translate utility holds. `--lc-arrive-distance` sets the travel. A fade
+   * only under reduced motion; at once on iOS.
+   */
+  .lc-arrive-top,
+  .lc-arrive-bottom,
+  .lc-arrive-start,
+  .lc-arrive-end {
+    --lc-arrive-sign: 1;
+    animation:
+      lc-fade-in calc(var(--transition-duration-lc-base) * var(--lc-motion-time)) var(--ease-lc) backwards,
+      lc-arrive-move calc(var(--transition-duration-lc-base) * var(--lc-motion-time)) var(--ease-lc) backwards;
+    animation-composition: replace, add;
+  }
+  .lc-arrive-start:dir(rtl),
+  .lc-arrive-end:dir(rtl) {
+    --lc-arrive-sign: -1;
+  }
+  .lc-arrive-top {
+    --lc-arrive-x: 0px;
+    --lc-arrive-y: calc(-1 * var(--lc-arrive-distance, 10px));
+  }
+  .lc-arrive-bottom {
+    --lc-arrive-x: 0px;
+    --lc-arrive-y: var(--lc-arrive-distance, 10px);
+  }
+  .lc-arrive-start {
+    --lc-arrive-x: calc(-1 * var(--lc-arrive-sign) * var(--lc-arrive-distance, 10px));
+    --lc-arrive-y: 0px;
+  }
+  .lc-arrive-end {
+    --lc-arrive-x: calc(var(--lc-arrive-sign) * var(--lc-arrive-distance, 10px));
+    --lc-arrive-y: 0px;
+  }
+
+  /*
+   * ProgressBar `pulse`: a sign of life where nothing else moves (reduced motion, iOS, a main thread too busy to draw a
+   * frame). The leading edge glows and dims, 2.4 s each way; indeterminate, the still band breathes. Opacity only, so
+   * nothing travels (reduced motion's rule) and the compositor runs it alone; it ignores the motion dials on purpose.
+   */
+  .lc-progress-pulse {
+    opacity: 0.45;
+    /* ui-allow: off-token-duration a status loop keeps its own timing, as the other loops do */
+    animation: lc-progress-pulse 2.4s ease-in-out infinite alternate;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lc-progress-band[data-pulse] {
+      /* ui-allow: off-token-duration a status loop keeps its own timing, as the other loops do */
+      animation: lc-progress-pulse-band 2.4s ease-in-out infinite alternate;
+    }
+  }
+  :root[data-motion="reduce"] .lc-progress-band[data-pulse],
+  :root[data-motion="off"] .lc-progress-band[data-pulse] {
+    /* ui-allow: off-token-duration a status loop keeps its own timing, as the other loops do */
+    animation: lc-progress-pulse-band 2.4s ease-in-out infinite alternate;
+  }
+  @supports (-webkit-touch-callout: none) {
+    .lc-progress-band[data-pulse] {
+      /* ui-allow: off-token-duration a status loop keeps its own timing, as the other loops do */
+      animation: lc-progress-pulse-band 2.4s ease-in-out infinite alternate;
+    }
+  }
+}
+
+@keyframes lc-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes lc-progress-pulse {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 0.95;
+  }
+}
+@keyframes lc-progress-pulse-band {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 0.55;
+  }
+}
+@keyframes lc-arrive-move {
+  from {
+    translate: calc(var(--lc-arrive-x, 0px) * var(--lc-motion-travel)) calc(var(--lc-arrive-y, 0px) * var(--lc-motion-travel));
+  }
+}
+
+/* ---- end of kit additions ---- */
+
+/* ---- notifications (src/components/ui: NotificationCentre, PromptPill, Progress, HoldToConfirm) ---- */
+
+/* The classes sit in the components layer, so a caller's utilities win; keyframes stay outside it */
+@layer components {
+  /*
+   * A message in a stack sits where its transform says (NotificationCentre.tsx works out --lc-n-y, --lc-n-sx and
+   * --lc-n-sy from the measured sizes): compressed, the older ones fold behind the newest; laid out, one under another.
+   * It comes in from its slot's edge (a short rise, base) and leaves quicker (fast), and the stack moves round it on the
+   * same curve. Transform and opacity only. A swipe moves it with the finger (no transition), then it carries on the
+   * way it was thrown. Reduced motion fades; iOS swaps at once.
+   */
+  .lc-n-item {
+    --lc-n-from: -12px;
+    translate: 0 var(--lc-n-y, 0px);
+    scale: var(--lc-n-sx, 1) var(--lc-n-sy, 1);
+    transform-origin: 50% 0;
+    transition-property: translate, scale, opacity;
+    transition-duration: calc(var(--transition-duration-lc-base) * var(--lc-motion-time));
+    transition-timing-function: var(--ease-lc);
+  }
+
+  .lc-n-item[data-edge="bottom"] {
+    --lc-n-from: 12px;
+    transform-origin: 50% 100%;
+  }
+
+  .lc-n-item[data-state="exit"] {
+    opacity: 0;
+    translate: 0 calc(var(--lc-n-y, 0px) + var(--lc-n-from) * 0.6 * var(--lc-motion-travel));
+    scale: calc(var(--lc-n-sx, 1) * (1 - 0.02 * var(--lc-motion-travel))) calc(var(--lc-n-sy, 1) * (1 - 0.02 * var(--lc-motion-travel)));
+    transition-duration: calc(var(--transition-duration-lc-fast) * var(--lc-motion-time));
+    transition-timing-function: var(--ease-lc-exit);
+  }
+
+  /* Thrown sideways: it carries on past its own width the way the finger went */
+  .lc-n-item[data-state="exit"][data-swiped="x"] {
+    translate: calc(var(--lc-n-out) * 70% * var(--lc-motion-travel)) var(--lc-n-y, 0px);
+    scale: var(--lc-n-sx, 1) var(--lc-n-sy, 1);
+  }
+
+  .lc-n-item[data-state="exit"][data-swiped="y"] {
+    translate: 0 calc(var(--lc-n-y, 0px) + var(--lc-n-out) * 2.5rem * var(--lc-motion-travel));
+  }
+
+  .lc-n-item[data-swiping] {
+    translate: var(--lc-n-dx, 0px) calc(var(--lc-n-y, 0px) + var(--lc-n-dy, 0px));
+    opacity: var(--lc-n-fade, 1);
+    transition-property: none;
+  }
+
+  /*
+   * A finger on a message that swipes is the message's in the ways it swipes: sideways only keeps vertical page scroll
+   * (a prompt, a slot inside a scroller); sideways and toward its edge takes every gesture (a toast at the top). A message
+   * that does not swipe leaves the page every gesture.
+   */
+  .lc-n-item[data-swipe="x"] {
+    touch-action: pan-y;
+  }
+  .lc-n-item[data-swipe="xy"] {
+    touch-action: none;
+  }
+
+  @starting-style {
+    .lc-n-item[data-state="open"] {
+      opacity: 0;
+      translate: 0 calc(var(--lc-n-y, 0px) + var(--lc-n-from) * var(--lc-motion-travel));
+      scale: calc(var(--lc-n-sx, 1) * (1 - 0.02 * var(--lc-motion-travel))) calc(var(--lc-n-sy, 1) * (1 - 0.02 * var(--lc-motion-travel)));
+    }
+  }
+
+  /*
+   * Behind the newest, a message shows only as an edge, drawn to the front one's width: its words fade out (they would
+   * be stretched) and its surface takes a little light, so the fold reads against a dark screen. As the stack opens the
+   * words come back a moment after it has mostly moved.
+   */
+  .lc-n-body {
+    transition: opacity calc(var(--transition-duration-lc-fast) * var(--lc-motion-time)) var(--ease-lc);
+  }
+
+  .lc-n-item[data-expanded] .lc-n-body {
+    transition-delay: calc(var(--transition-duration-lc-instant) * var(--lc-motion-time));
+  }
+
+  .lc-n-item[data-behind] .lc-n-body,
+  .lc-n-item[data-behind] .lc-n-timer {
+    opacity: 0;
+    transition-delay: 0s;
+  }
+
+  .lc-n-item .lc-n-surface::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: color-mix(in srgb, var(--color-lc-chalk) 7%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-lc-chalk) 9%, transparent);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity calc(var(--transition-duration-lc-fast) * var(--lc-motion-time)) var(--ease-lc);
+  }
+
+  .lc-n-item[data-behind] .lc-n-surface::after {
+    opacity: 1;
+  }
+
+  /* Laid out, the gap under each message still holds the pointer, so passing between them does not fold the stack */
+  .lc-n-item[data-expanded]::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    top: 100%;
+    height: var(--lc-n-gap, 8px);
+  }
+
+  .lc-n-item[data-expanded][data-edge="bottom"]::after {
+    top: auto;
+    bottom: 100%;
+  }
+
+  /* The time a message has left: a hairline along its foot that drains while its timer runs and stands while held */
+  .lc-n-timer {
+    opacity: 0.45;
+    scale: var(--lc-n-frac, 1) 1;
+    transform-origin: 0 50%;
+  }
+
+  .lc-n-timer:dir(rtl) {
+    transform-origin: 100% 50%;
+  }
+
+  .lc-n-timer[data-running] {
+    animation: lc-n-timer var(--lc-n-left, 0ms) linear forwards;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lc-n-timer {
+      display: none;
+    }
+  }
+
+  :root[data-motion="reduce"] .lc-n-timer,
+  :root[data-motion="off"] .lc-n-timer {
+    display: none;
+  }
+
+  @supports (-webkit-touch-callout: none) {
+    .lc-n-timer {
+      display: none;
+    }
+  }
+
+  /*
+   * A progress bar's fill (Progress.tsx) slides to its value by translate. A new value runs from where the fill is drawn
+   * to the value on the house curve (the first 4 % of the run, about 320 ms), then creeps on a little, slower and
+   * slower, so a long gap never looks stuck; it never runs back. Two names take turns, so each new value restarts it. No
+   * run as it mounts; reduced motion and iOS jump to each value.
+   */
+  .lc-progress-fill {
+    translate: calc((var(--lc-p-to, 0) - 1) * 100%) 0;
+  }
+
+  .lc-progress-fill[data-run="a"] {
+    /* ui-allow: off-token-duration the creep between two updates is a long run, not a step */
+    animation: lc-progress-a 8s linear forwards;
+  }
+
+  .lc-progress-fill[data-run="b"] {
+    /* ui-allow: off-token-duration the creep between two updates is a long run, not a step */
+    animation: lc-progress-b 8s linear forwards;
+  }
+
+  /* Work with no measure yet: a short band sweeps across the track */
+  .lc-progress-band {
+    width: 40%;
+    /* ui-allow: off-token-duration a status loop keeps its own timing, as the other loops do */
+    animation: lc-progress-band 1.4s var(--ease-lc) infinite;
+  }
+
+  /*
+   * A progress ring: a faint track and two half rings, each clipped to its side and turned by rotate (Progress.tsx plans
+   * the turn so the right half fills first and the left half after it, at one even pace). Indeterminate, a quarter arc
+   * spins. Reduced motion and iOS: still.
+   */
+  .lc-ring-track,
+  .lc-ring-arc,
+  .lc-ring-spin {
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    border: var(--lc-ring-w, 2px) solid transparent;
+  }
+
+  .lc-ring-track {
+    border-color: currentColor;
+    opacity: var(--lc-ring-track, 0.2);
+  }
+
+  .lc-ring-half {
+    position: absolute;
+    inset: 0;
+  }
+
+  .lc-ring-right {
+    clip-path: inset(0 0 0 50%);
+  }
+
+  .lc-ring-left {
+    clip-path: inset(0 50% 0 0);
+  }
+
+  .lc-ring-arc {
+    border-left-color: currentColor;
+    border-bottom-color: currentColor;
+    transition-property: rotate;
+    transition-timing-function: linear;
+  }
+
+  .lc-ring-spin {
+    border-top-color: currentColor;
+    /* ui-allow: off-token-duration a status loop keeps its own timing, as the other loops do */
+    animation: lc-ring-spin 0.9s linear infinite;
+  }
+
+  /*
+   * A hold's fill (HoldToConfirm.tsx) grows across the button from its start at an even pace while it is held, and
+   * drains back the same way when it is let go early. It is the hold's only sign of how long is left, so it runs under
+   * reduced motion too (it fills in place; nothing travels).
+   */
+  .lc-hold-fill {
+    scale: var(--lc-hold, 0) 1;
+    transform-origin: 0 50%;
+    transition-property: scale;
+    transition-timing-function: linear;
+  }
+
+  .lc-hold-fill:dir(rtl) {
+    transform-origin: 100% 50%;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lc-progress-fill[data-run],
+    .lc-ring-spin {
+      animation: none;
+    }
+    .lc-progress-band {
+      animation: none;
+      width: 100%;
+      opacity: 0.4;
+    }
+  }
+
+  :root[data-motion="reduce"] :is(.lc-progress-fill[data-run], .lc-ring-spin),
+  :root[data-motion="off"] :is(.lc-progress-fill[data-run], .lc-ring-spin) {
+    animation: none;
+  }
+
+  :root[data-motion="reduce"] .lc-progress-band,
+  :root[data-motion="off"] .lc-progress-band {
+    animation: none;
+    width: 100%;
+    opacity: 0.4;
+  }
+
+  :root[data-motion="off"] .lc-ring-arc {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+  }
+
+  @supports (-webkit-touch-callout: none) {
+    .lc-progress-fill[data-run],
+    .lc-ring-spin {
+      animation: none;
+    }
+    .lc-progress-band {
+      animation: none;
+      width: 100%;
+      opacity: 0.4;
+    }
+    .lc-ring-arc {
+      transition-duration: 0s !important;
+      transition-delay: 0s !important;
+    }
+  }
+}
+
+@keyframes lc-n-timer {
+  to {
+    scale: 0 1;
+  }
+}
+
+@keyframes lc-progress-a {
+  0% {
+    translate: calc((var(--lc-p-from) - 1) * 100%) 0;
+    animation-timing-function: var(--ease-lc);
+  }
+  4% {
+    translate: calc((var(--lc-p-to) - 1) * 100%) 0;
+    animation-timing-function: cubic-bezier(0.1, 0.5, 0.3, 1);
+  }
+  100% {
+    translate: calc((var(--lc-p-creep) - 1) * 100%) 0;
+  }
+}
+
+@keyframes lc-progress-b {
+  0% {
+    translate: calc((var(--lc-p-from) - 1) * 100%) 0;
+    animation-timing-function: var(--ease-lc);
+  }
+  4% {
+    translate: calc((var(--lc-p-to) - 1) * 100%) 0;
+    animation-timing-function: cubic-bezier(0.1, 0.5, 0.3, 1);
+  }
+  100% {
+    translate: calc((var(--lc-p-creep) - 1) * 100%) 0;
+  }
+}
+
+@keyframes lc-progress-band {
+  from {
+    translate: -100% 0;
+  }
+  to {
+    translate: 250% 0;
+  }
+}
+
+@keyframes lc-ring-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+/* ---- end of notifications ---- */

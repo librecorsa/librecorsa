@@ -45,8 +45,9 @@ export const FERRARI_488_GTE_PROFILE_CAR: SpeedProfileCarModel = {
     (C.brakes.front_bias / tyreRadius('front') + (1 - C.brakes.front_bias) / tyreRadius('rear')),
   // Peak crank power (the curve is kW, with the boost) through the driveline: ≈ 378 kW at the wheels
   maxDrivePowerW: Math.max(...C.engine.powerCurve.map(([, kw]) => kw)) * 1000 * C.gearbox.efficiency,
-  // Sixth reaches 77 m/s at the 6810 rpm limiter (276 km/h), under where power and drag would stop it
-  vMaxMs: 77,
+  // Sixth reaches 80.5 m/s at the 6810 rpm limiter (290 km/h on the 11:35 final drive), just under where power and
+  // drag would stop it
+  vMaxMs: 80.5,
 };
 
 export const FERRARI_488_GTE_SIM_PROFILE: CarSimProfile = {

@@ -69,7 +69,12 @@ export const RaceBroadcast: React.FC<{
   scale: number;
   /** The HUD layout drawn */
   layout: HudPreset;
-}> = ({ race, context, shown, scale, layout }) => {
+  /**
+   * The player is driving their car in this race: the battle strip keeps to the battles they are in. False (the
+   * default) for whoever watches (retired, past the flag, on the autopilot, a replay), who gets the closest battle
+   */
+  playerDriving?: boolean;
+}> = ({ race, context, shown, scale, layout, playerDriving = false }) => {
   const slot = LAYOUT_SLOT[layout] ?? LEFT;
   const detectorRef = useRef<RaceEventDetector | null>(null);
   const queueRef = useRef<BroadcastCardQueue | null>(null);
@@ -85,8 +90,8 @@ export const RaceBroadcast: React.FC<{
   useEffect(() => {
     const now = performance.now();
     queue.push(detector.update(race, now), now);
-    battleRef.current = battles.update(race, now);
-  }, [race, detector, queue, battles]);
+    battleRef.current = battles.update(race, now, { playerOnly: playerDriving });
+  }, [race, detector, queue, battles, playerDriving]);
 
   // Hidden (paused, the HUD cleared): nothing is used up meanwhile
   if (!shown) return null;

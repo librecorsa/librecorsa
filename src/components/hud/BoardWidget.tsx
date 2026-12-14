@@ -73,6 +73,13 @@ const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-lc-volt";
 /** Keeps a pressed HUD control from holding the focus: Space (boost) must never press it again */
 const letGo = (e: React.SyntheticEvent<HTMLElement>) => e.currentTarget.blur();
 
+/**
+ * The circuit's name in the board's header: all of it, on up to two lines, a long single word broken where the line
+ * ends. The board is 264 px wide and the folded row shares it with the place and two buttons, so one line with an
+ * ellipsis cut "Bridgehampton" at "BRIDGEH…" (playtest); the header grows a line instead (`min-h-*`)
+ */
+const TITLE_WRAP = "min-w-0 flex-1 line-clamp-2 leading-[1.12] [overflow-wrap:anywhere]";
+
 const BoardWidgetImpl: React.FC<BoardWidgetProps> = ({ trackId, trackName, vehicle, driverName, realism = "full", mode, onChangeMode, keyName }) => {
   const tx = useTranslations("hud.boardWidget");
   const tc = useTranslations("board.conditions");
@@ -325,9 +332,9 @@ const BoardWidgetImpl: React.FC<BoardWidgetProps> = ({ trackId, trackName, vehic
               aria-expanded
               aria-label={foldLabel}
               title={trackName}
-              className={`flex h-11 w-full cursor-pointer items-center gap-2.5 pe-2.5 ps-3 text-start ${skinCss.headerBar} ${skinCss.ink}`}
+              className={`flex min-h-11 w-full cursor-pointer items-center gap-2.5 py-1.5 pe-2.5 ps-3 text-start ${skinCss.headerBar} ${skinCss.ink}`}
             >
-              <span className="min-w-0 flex-1 truncate text-[15px] leading-none font-bold tracking-[0.04em] uppercase">{trackName}</span>
+              <span className={`${TITLE_WRAP} text-[15px] font-bold tracking-[0.04em] uppercase`}>{trackName}</span>
               {realism !== "full" ? (
                 <SkinTag className="shrink-0 px-1.5 py-0.5 text-[10px] font-bold uppercase">
                   {tc(realism)}
@@ -379,7 +386,7 @@ const BoardWidgetImpl: React.FC<BoardWidgetProps> = ({ trackId, trackName, vehic
             </div>
           </SkinPanel>
         ) : (
-          <SkinPanel cut="sm" innerClassName="flex h-9 items-center gap-1.5 pe-1.5 ps-3">
+          <SkinPanel cut="sm" innerClassName="flex min-h-9 items-center gap-1.5 py-1 pe-1.5 ps-3">
             <button
               type="button"
               onClick={(e) => {
@@ -391,7 +398,7 @@ const BoardWidgetImpl: React.FC<BoardWidgetProps> = ({ trackId, trackName, vehic
               title={trackName}
               className={`flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-start ${skinCss.ink}`}
             >
-              <span className="min-w-0 flex-1 truncate text-[13px] leading-none font-bold uppercase">{trackName}</span>
+              <span className={`${TITLE_WRAP} text-[13px] font-bold uppercase`}>{trackName}</span>
               {realism !== "full" ? (
                 <SkinTag className="shrink-0 px-1.5 py-0.5 text-[10px] font-bold uppercase">
                   {tc(realism)}
@@ -466,9 +473,9 @@ const BoardWidgetImpl: React.FC<BoardWidgetProps> = ({ trackId, trackName, vehic
             aria-expanded
             aria-label={foldLabel}
             title={trackName}
-            className={`flex h-11 w-full items-center gap-2.5 rounded-t-lc-tile rounded-b-lc-row bg-lc-chalk pe-2.5 ps-3 text-start text-lc-void ${FOCUS}`}
+            className={`flex min-h-11 w-full items-center gap-2.5 rounded-t-lc-tile rounded-b-lc-row bg-lc-chalk py-1.5 pe-2.5 ps-3 text-start text-lc-void ${FOCUS}`}
           >
-            <span className="lc-disp min-w-0 flex-1 truncate text-[17px] leading-none">{trackName}</span>
+            <span className={`lc-disp ${TITLE_WRAP} text-[17px]`}>{trackName}</span>
             {realism !== "full" ? (
               <span className="shrink-0 rounded bg-lc-void/12 px-1.5 py-0.5 text-[10px] font-bold tracking-[0.06em] uppercase text-lc-void/80">
                 {tc(realism)}
@@ -523,7 +530,7 @@ const BoardWidgetImpl: React.FC<BoardWidgetProps> = ({ trackId, trackName, vehic
           </div>
         </section>
       ) : (
-        <div className={`flex h-9 items-center gap-1 rounded-lc-row pe-1 ps-3 ${HUD_GLASS}`}>
+        <div className={`flex min-h-9 items-center gap-1 rounded-lc-row py-1 pe-1 ps-3 ${HUD_GLASS}`}>
           <button
             type="button"
             onClick={(e) => {
@@ -535,7 +542,7 @@ const BoardWidgetImpl: React.FC<BoardWidgetProps> = ({ trackId, trackName, vehic
             title={trackName}
             className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-lc-nub text-start text-lc-chalk ${FOCUS}`}
           >
-            <span className="lc-disp min-w-0 flex-1 truncate text-[14px] leading-none">{trackName}</span>
+            <span className={`lc-disp ${TITLE_WRAP} text-[14px]`}>{trackName}</span>
             {realism !== "full" ? (
               <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold tracking-[0.06em] uppercase text-lc-fog">
                 {tc(realism)}

@@ -236,7 +236,7 @@ export function SupporterCodeBox({ className }: { className?: string }) {
   return (
     <div className={cx("flex flex-col gap-3", className)}>
       <div className="flex flex-wrap items-center gap-2.5 self-start rounded-lc-nub border border-lc-line bg-lc-well/60 px-3 py-2">
-        <span className="lc-body text-[14px] font-semibold text-lc-chalk">Your driver name</span>
+        <span className="lc-body font-semibold text-lc-green">Your driver name</span>
         <Badge tone={{ color: "green" }} variant="soft" size="sm" icon="support">
           Supporter
         </Badge>
@@ -406,7 +406,7 @@ export function SupporterThanks() {
       </p>
       <ul className="m-0 flex max-w-[68ch] list-none flex-wrap gap-x-5 gap-y-1.5 p-0">
         {names.map((n) => (
-          <li key={n} className="lc-body text-[16px] text-lc-chalk">
+          <li key={n} className="lc-body text-[16px] font-semibold text-lc-green">
             {n}
           </li>
         ))}
