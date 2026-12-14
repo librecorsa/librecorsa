@@ -7,9 +7,12 @@
 //!   pressure, with the spinning ring's gyroscopic roll–yaw coupling.
 //! - [`brush_v4`]: a three-strip parabolic brush with its pneumatic trail emerging from the adhesion zone, camber
 //!   thrust as a smooth slip bias, and the contact's slip lag relaxed exactly.
+//! - [`thermal_v4`]: the corner's heat (three surface and three bulk tread nodes, carcass, gas, rim, disc, pad),
+//!   the gas's ideal-gas pressure and any puncture's leak, curing, graining and blistering.
 
 pub mod belt;
 pub mod brush_v4;
+pub mod thermal_v4;
 
 /// Which physics a car runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
