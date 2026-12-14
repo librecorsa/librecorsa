@@ -5,7 +5,7 @@
  * Usage: npx tsx scripts/verify/verify-keyboard-guards.ts
  */
 import assert from "node:assert/strict";
-import { buildKeyLookup, DEFAULT_KEY_BINDINGS, KEY_ACTIONS, type KeyAction, type KeyBindings } from "../../src/lib/input/bindings";
+import { buildKeyLookup, DEFAULT_KEY_BINDINGS, KEY_ACTIONS, type KeyAction, type KeyBindings, type MfdDialKey } from "../../src/lib/input/bindings";
 import { isTextInputTarget, PhysicalKeys, type HeldKeyAction } from "../../src/lib/input/held-keys";
 import {
   BLOCKING_OVERLAY_SELECTOR,
@@ -91,6 +91,8 @@ interface TestSessionHarness {
     cycleCamera: number;
     startCameraHold: number;
     slashBoost: number;
+    towKeys: string[];
+    mfdDials: MfdDialKey[];
     unlockAudio: number;
   };
   dispatch(over: Partial<SessionKeyDownEventLike> & { code: string; key?: string }): { prevented: boolean };
@@ -119,6 +121,8 @@ function createTestSession(bindings: KeyBindings = DEFAULT_KEY_BINDINGS): TestSe
     cycleCamera: 0,
     startCameraHold: 0,
     slashBoost: 0,
+    towKeys: [] as string[],
+    mfdDials: [] as MfdDialKey[],
     unlockAudio: 0,
   };
   const onKeyDown = createSessionKeyDownHandler({
@@ -154,6 +158,12 @@ function createTestSession(bindings: KeyBindings = DEFAULT_KEY_BINDINGS): TestSe
     adjustOnboardFov: () => {},
     activateSlashBoost: () => {
       calls.slashBoost++;
+    },
+    addTowKey: (code) => {
+      calls.towKeys.push(code);
+    },
+    dispatchMfdDial: (action) => {
+      calls.mfdDials.push(action);
     },
     cycleCamera: () => {
       calls.cycleCamera++;
@@ -361,7 +371,7 @@ check("replay allowlist permits camera, freeCamera, tvCamera, racingLine, mute, 
   }
 });
 
-check("watching allowlist permits camera, freeCamera, tvCamera, racingLine, mute, nextTrack, hud, board, mfd, mfdPage, and gtSimList", () => {
+check("watching allowlist permits camera, freeCamera, tvCamera, racingLine, mute, nextTrack, hud, board, mfd, mfdPage, mfd dials, and gtSimList", () => {
   const expected = new Set<KeyAction>([
     "camera",
     "freeCamera",
@@ -373,6 +383,10 @@ check("watching allowlist permits camera, freeCamera, tvCamera, racingLine, mute
     "board",
     "mfd",
     "mfdPage",
+    "mfdUp",
+    "mfdDown",
+    "mfdPrev",
+    "mfdNext",
     "gtSimList",
   ]);
   assert.deepEqual(WATCHING_ALLOWED_ACTIONS, expected);
@@ -484,6 +498,12 @@ check("spectator mode suppresses browser defaults on blocked Space/Tab/arrows an
   assert.equal(upRes.prevented, true);
   assert.equal(leftRes.prevented, true);
   assert.deepEqual(session.calls.held, []);
+  assert.deepEqual(session.calls.mfdDials, ["mfdUp", "mfdPrev"]);
+
+  // towToPit is blocked while spectating (still suppresses browser default)
+  const towRes = session.dispatch({ code: "Home", key: "Home" });
+  assert.equal(towRes.prevented, true);
+  assert.deepEqual(session.calls.towKeys, []);
 
   // Allowed spectator actions including mfd, mfdPage, gtSimList, hud, board, racingLine, mute, nextTrack, tvCamera, freeCamera, camera
   session.dispatch({ code: "KeyH", key: "h" });
@@ -558,6 +578,46 @@ check("gpuLost blocks all shortcuts and records menu ownership; text inputs bloc
   const chars = ["/", "b", "o", "o", "s", "t"];
   for (let i = 0; i < chars.length; i++) session.dispatch({ code: codes[i], key: chars[i] });
   assert.equal(session.calls.slashBoost, 1);
+
+  // towToPit works during normal driving
+  const towRes = session.dispatch({ code: "Home", key: "Home" });
+  assert.equal(towRes.prevented, true);
+  assert.deepEqual(session.calls.towKeys, ["Home"]);
+});
+
+check("resolveMfdKeyPress respects dialForCharacter when KeyBindings are passed", () => {
+  const doc = makeDoc();
+  // Default bindings put MFD dials on Arrow keys (not original Comma/Period/Minus/Equal), so character fallback returns null
+  assert.equal(
+    resolveMfdKeyPress(makeGuardEvent({ key: "," }), "live", doc, { keys: DEFAULT_KEY_BINDINGS }),
+    null
+  );
+  // When original dial codes are bound, characters resolve to MFD presses (and respect guard rules)
+  const legacyKeys: KeyBindings = {
+    ...DEFAULT_KEY_BINDINGS,
+    mfdUp: ["Equal"],
+    mfdDown: ["Minus"],
+    mfdPrev: ["Comma"],
+    mfdNext: ["Period"],
+  };
+  assert.equal(
+    resolveMfdKeyPress({ ...makeGuardEvent({ key: "," }), code: "Comma" }, "live", doc, { keys: legacyKeys }),
+    "left"
+  );
+  assert.equal(
+    resolveMfdKeyPress({ ...makeGuardEvent({ key: ",", ctrlKey: true }), code: "Comma" }, "live", doc, {
+      keys: legacyKeys,
+      boundCtrlHeld: false,
+    }),
+    null
+  );
+  assert.equal(
+    resolveMfdKeyPress({ ...makeGuardEvent({ key: ",", ctrlKey: true }), code: "Comma" }, "live", doc, {
+      keys: legacyKeys,
+      boundCtrlHeld: true,
+    }),
+    "left"
+  );
 });
 
 console.log(`\n${passed} passed, ${failures.length} failed.`);

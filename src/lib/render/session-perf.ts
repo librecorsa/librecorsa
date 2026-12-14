@@ -1,6 +1,7 @@
 import { GPU_TIME_TRUSTED_RATIO, percentile } from "./adaptive-quality";
 import { cpuPressure, type CpuPressureState } from "./cpu-pressure";
 import { GPU_PASSES, type GpuFrameTime, type GpuLayer, type GpuPass } from "./gpu-layer";
+import { loafScriptName, type LoafEntry } from "./load-profiler";
 import { formatLoadTimeline, loadMarks, stagesDuring } from "./load-timeline";
 import { METER_PASSES, diffTotals, emptyTotals, type MeterPass, type PassMeter, type PassTotals } from "./pass-meter";
 
@@ -229,30 +230,6 @@ const freshWindow = (startMs: number): Window10 => ({
   loafScripts: new Map(),
   pressure: -1,
 });
-
-/** The parts of a Long Animation Frame entry read here (PerformanceLongAnimationFrameTiming) */
-interface LoafEntry {
-  startTime: number;
-  duration: number;
-  blockingDuration?: number;
-  scripts?: readonly {
-    duration: number;
-    invoker?: string;
-    invokerType?: string;
-    sourceURL?: string;
-    sourceFunctionName?: string;
-    sourceCharPosition?: number;
-  }[];
-}
-
-/** "drive-session.js:1234 animate (FrameRequestCallback)": where a script's time went, short */
-function loafScriptName(s: NonNullable<LoafEntry["scripts"]>[number]): string {
-  const file = (s.sourceURL ?? "").split("/").pop()?.split("?")[0] || "?";
-  const at = s.sourceCharPosition !== undefined && s.sourceCharPosition >= 0 ? `:${s.sourceCharPosition}` : "";
-  const fn = s.sourceFunctionName ? ` ${s.sourceFunctionName}` : "";
-  const by = s.invoker || s.invokerType;
-  return `${file}${at}${fn}${by ? ` (${by})` : ""}`;
-}
 
 function topScripts(scripts: Map<string, number>, n: number): string {
   return [...scripts.entries()]

@@ -78,6 +78,7 @@ export function ShowCodeRow() {
               dir="ltr"
               aria-label={tx("aria", { code: [...shown.code].join(" ") })}
               className={cx(
+                // ui-allow: text-arbitrary a code to read out and type, at display size
                 "lc-mono flex items-center gap-3 text-[44px] leading-none font-semibold tracking-[0.14em] text-lc-chalk phone:text-[32px]",
                 left !== null ? undefined : "opacity-40",
               )}

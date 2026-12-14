@@ -145,14 +145,21 @@
     "addFor": "Ajouter une touche pour {action}",
     "add": "Ajouter",
     "capturing": "Appuyez sur une touche. Esc annule ; arrêt après {seconds} s",
-    "escPauses": "Esc ouvre toujours le menu pause."
+    "escPauses": "Esc ouvre toujours le menu pause.",
+    "layout": "Disposition des touches",
+    "layoutArrows": "Flèches",
+    "layoutMfdOn": "MFD sur {keys}",
+    "layoutMfdOnArrows": "MFD sur les flèches",
+    "customLayout": "Disposition personnalisée",
+    "layoutConfirmTitle": "Passer à la disposition {layout} ?",
+    "layoutConfirmBody": "Remplace toutes les touches, y compris celles que vous avez définies vous-même.",
+    "layoutConfirm": "Changer de disposition"
   },
   "fixedKeys": {
     "title": "Touches fixes",
     "pause": "Menu pause",
     "moveView": "Déplacer la vue (cockpit, tableau de bord)",
     "viewHeight": "Hauteur de vue et champ de vision",
-    "mfdDials": "Molettes MFD",
     "boostChat": "Commande de chat pour le boost",
     "switchTabs": "Changer d’onglet dans les menus",
     "arrows": "Flèches"
@@ -266,6 +273,8 @@
     "noWheel": "Aucun volant trouvé. Appuyez sur un bouton du volant pour le réveiller",
     "needsWheel": "Nécessite un volant",
     "pedalsNotCalibrated": "Pédales non calibrées.",
+    "startupMode": "Mode de démarrage",
+    "startupModeLine": "Ce volant est encore en mode de démarrage ({device}) : son angle de braquage et ses boutons ne sont pas encore les siens, et il ne reçoit pas de Force Feedback. Installez le pilote PC du fabricant, débranchez et rebranchez le volant, puis calibrez-le.",
     "type": "Type de volant",
     "directDrive": "Direct drive",
     "directDriveDetail": "Brut et non filtré, pour les bases direct drive",

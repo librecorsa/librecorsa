@@ -117,10 +117,10 @@ export function SupportCard({ offer, className }: { offer: SupportCardOffer; cla
     >
       <span aria-hidden className="w-1.5 shrink-0 bg-lc-volt" />
       <div className="flex min-w-0 flex-1 flex-col gap-2 px-3.5 pt-2.5 pb-3 short:gap-1.5 short:pt-2 short:pb-2">
-        <h3 id={titleId} className="lc-title m-0 pe-3 text-[15px] leading-tight text-balance text-lc-chalk short:text-[13px]">
+        <h3 id={titleId} className="lc-title m-0 pe-3 text-[15px] leading-tight text-balance text-lc-chalk short:text-lc-ui-sm">
           {t("title")}
         </h3>
-        <p className="lc-body m-0 text-[13px] leading-snug short:text-[12px]">{t("body")}</p>
+        <p className="lc-body m-0 text-lc-ui-sm leading-snug short:text-lc-caption">{t("body")}</p>
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
           <MonthlyButton size="sm" variant="secondary" placement="support-card">
             {t("monthly")}
@@ -155,7 +155,7 @@ export function SupportCard({ offer, className }: { offer: SupportCardOffer; cla
                     rel="noopener noreferrer"
                     onClick={() => thank(m.maker)}
                     onPointerEnter={focusOnHover}
-                    className="inline-flex max-w-full items-center gap-1.5 px-1 py-1.5 text-[13px] leading-tight font-semibold text-lc-chalk underline decoration-lc-keyline underline-offset-2 outline-none hover:decoration-lc-chalk focus:bg-lc-volt focus:text-lc-void focus:no-underline focus:shadow-lc-focus"
+                    className="inline-flex max-w-full items-center gap-1.5 px-1 py-1.5 text-lc-ui-sm leading-tight font-semibold text-lc-chalk underline decoration-lc-keyline underline-offset-2 outline-none hover:decoration-lc-chalk focus:bg-lc-volt focus:text-lc-void focus:no-underline focus:shadow-lc-focus"
                   >
                     <Icon name="support" size="xs" />
                     <span>{ts("supportOnSite", { maker: m.maker, site: m.support.via })}</span>

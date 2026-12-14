@@ -5,7 +5,7 @@ import { useTranslations } from "use-intl/react";
 import { t as tr } from "@/i18n/runtime";
 import { useFocusNav } from "@/components/menu/useFocusNav";
 import { useHudModeRef } from "./hud-mode";
-import { Button, Well } from "@/components/ui";
+import { Button, CountingNumber, cx, DURATION_MS, PositionChange, Tooltip, usePresence, Well } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { AiTag, PenaltyBadge, PlayerTag, PositionBadge } from "@/components/ui/badges";
 import { Icon, Trend } from "@/components/ui/icons";
@@ -84,6 +84,23 @@ interface RaceResultsProps {
   /** The support card (support-card.ts), above the buttons: a race finished at the flag, every car classified */
   support?: SupportCardOffer | null;
 }
+
+/**
+ * The race whose card last played its reveal. The HUD unmounts the card under the pause menu, so coming back to it
+ * from there shows it as it was, not a second reveal. A race is told by its circuit, length and field (each driver with
+ * their grid slot), which a provisional table reordering into the final one does not change, and by the player's own
+ * run (fixed once they take the flag or retire), so the same race run again plays its reveal again
+ */
+let revealedRace = "";
+const raceKey = (race: RaceStatus, trackName: string) => {
+  const me = race.results?.find((r) => r.isPlayer);
+  const run = me ? `${me.finishTimeS ?? ""}:${me.bestLapMs ?? ""}:${me.lapsCompleted}` : "";
+  const field = (race.results ?? [])
+    .map((r) => `${r.driverCode}:${r.gridPosition ?? ""}`)
+    .sort()
+    .join(",");
+  return `${trackName}|${race.totalLaps ?? ""}|${run}|${field}`;
+};
 
 function sameRaceResults(a: RaceResultsProps, b: RaceResultsProps): boolean {
   if (
@@ -180,6 +197,31 @@ const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose,
     }
   };
 
+  // The reveal, once: the card rises, the rows come in one after another (the player's own place counting from the
+  // grid meanwhile), all within `scene`. Any key or press lands it at once; the buttons take input from the first frame.
+  // After it the rows are plain, so a provisional table that reorders does not play it again, nor a return from Pause
+  const key = raceKey(race, trackName);
+  const [seen] = useState(() => revealedRace === key);
+  const { state: presence } = usePresence(open, { appear: !seen });
+  const [revealed, setRevealed] = useState(seen);
+  useEffect(() => {
+    if (!open || revealed) return;
+    const land = () => setRevealed(true);
+    const t = window.setTimeout(land, DURATION_MS.scene);
+    window.addEventListener("keydown", land, true);
+    window.addEventListener("pointerdown", land, true);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("keydown", land, true);
+      window.removeEventListener("pointerdown", land, true);
+    };
+  }, [open, revealed]);
+  // Kept up with the table once the reveal has played: a penalty or the official classification arriving while the card
+  // is open changes the run, and a return from Pause after it must still find the card seen
+  useEffect(() => {
+    if (revealed) revealedRace = key;
+  }, [revealed, key]);
+
   // Tab stays inside the card while it is open
   useEffect(() => {
     if (!open) return;
@@ -217,25 +259,30 @@ const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose,
   const startHere = (which: typeof primary) => (primary === which ? "" : undefined);
 
   return (
-    <div className="lc-ui-zoom pointer-events-none fixed inset-0 z-(--z-lc-results) flex items-center justify-center bg-lc-void/55 pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]">
+    <div className="lc-ui-zoom pointer-events-none fixed inset-0 z-(--z-lc-results) flex items-center justify-center pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]">
+      {/* The dim fades up on its own surface; the card's glass never sits in a box that fades */}
+      <div aria-hidden data-state={presence} className="lc-motion-fade absolute inset-0 bg-lc-void/55" />
       <div
         ref={rootRef}
         role="dialog"
         aria-modal="true"
         aria-label={tx("dialog")}
         onClickCapture={swallowEarlyPress}
-        className="lc-glass pointer-events-auto flex max-h-full w-full max-w-[760px] flex-col gap-4 overflow-hidden rounded-lc-sheet p-5 text-lc-chalk shadow-lc-sheet sm:px-6 short:gap-3 short:p-3.5"
+        data-state={presence}
+        className="lc-glass lc-motion-dialog pointer-events-auto relative flex max-h-full w-full max-w-[760px] flex-col gap-4 overflow-hidden rounded-lc-sheet p-5 text-lc-chalk shadow-lc-sheet sm:px-6 short:gap-3 short:p-3.5"
       >
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <h2 className="lc-h2 min-w-0 truncate" title={trackName}>
-            {finish.out ? (
-              <>
-                <span className="text-lc-loss">{finish.dq ? tx("headerDisqualified") : tx("headerRetired")}</span>
-                <span className="text-lc-slate"> · </span>
-              </>
-            ) : null}
-            {trackName}
-          </h2>
+          <Tooltip content={trackName} describe={false}>
+            <h2 className="lc-h2 min-w-0 truncate">
+              {finish.out ? (
+                <>
+                  <span className="text-lc-loss">{finish.dq ? tx("headerDisqualified") : tx("headerRetired")}</span>
+                  <span className="text-lc-slate"> · </span>
+                </>
+              ) : null}
+              {trackName}
+            </h2>
+          </Tooltip>
           <span className="flex flex-wrap items-center gap-1.5">
             {finish.out ? (
               <Badge tone="bad" icon={finish.dq ? "trackLimits" : "damage"}>
@@ -270,7 +317,7 @@ const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose,
           </span>
         </div>
 
-        {me ? <PlayerSummary me={me} fieldSize={ordered.length} fastest={isFastest(me)} /> : null}
+        {me ? <PlayerSummary me={me} fieldSize={ordered.length} fastest={isFastest(me)} counting={!revealed} /> : null}
 
         <div className="-mx-1 flex min-h-0 flex-col gap-5 overflow-y-auto px-1 short:gap-3">
           <table className="w-full border-collapse" aria-label={tx("table")}>
@@ -281,8 +328,10 @@ const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose,
                   {tx("colPos")}
                 </th>
                 {showGrid ? (
-                  <th scope="col" className={`${TH} w-12 max-sm:hidden`} title={tx("colGainedTitle")}>
-                    <span aria-hidden>+/-</span>
+                  <th scope="col" className={`${TH} w-12 max-sm:hidden`}>
+                    <Tooltip content={tx("colGainedTitle")} describe={false}>
+                      <span aria-hidden>+/-</span>
+                    </Tooltip>
                     <span className="sr-only">{tx("colGained")}</span>
                   </th>
                 ) : null}
@@ -300,7 +349,8 @@ const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose,
                 </th>
               </tr>
             </thead>
-            <tbody>
+            {/* The rows come in one after another as the card opens (.lc-stagger, as the kit's Stagger), then stay plain */}
+            <tbody className={revealed ? undefined : "lc-stagger"}>
               {ordered.map((r, i) => {
                 const fastest = isFastest(r);
                 return (
@@ -324,14 +374,18 @@ const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose,
                         {/* The team's colour: data, the one place it shows */}
                         <span aria-hidden className="h-4 w-1 shrink-0 rounded-full" style={{ backgroundColor: r.teamColorHex }} />
                         {r.name !== r.driverCode ? (
-                          <span className="lc-mono w-8 shrink-0 text-[12px] font-bold tracking-[0.08em] text-lc-slate">{r.driverCode.slice(0, 3)}</span>
+                          <span className="lc-mono w-8 shrink-0 text-lc-caption font-bold tracking-[0.08em] text-lc-slate">{r.driverCode.slice(0, 3)}</span>
                         ) : null}
-                        <span dir="auto" className="truncate text-[14px] font-semibold" title={r.name}>{r.name}</span>
+                        <Tooltip content={r.name} describe={false}>
+                          <span dir="auto" className={cx("truncate text-lc-ui font-semibold", r.isPlayer ? "text-lc-chalk" : "text-lc-fog")}>
+                            {r.name}
+                          </span>
+                        </Tooltip>
                         {r.isPlayer ? <PlayerTag size="sm" /> : null}
                         {r.ai ? <AiTag size="sm" /> : null}
                       </span>
                     </td>
-                    <td className="lc-mono px-2 text-end text-[13px] font-bold text-lc-fog max-sm:hidden">{r.lapsCompleted}</td>
+                    <td className="lc-data px-2 text-end text-lc-ui-sm text-lc-fog max-sm:hidden">{r.lapsCompleted}</td>
                     <td className="px-2 text-end whitespace-nowrap">
                       {(() => {
                         const rowReason = r.dq || r.dnf ? dnfReasonLabel(r.dnfReason, r.dq) : null;
@@ -340,17 +394,15 @@ const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose,
                             <span className="inline-flex items-center justify-end gap-2">
                               {r.dq ? <PenaltyBadge penalty={{ kind: "disqualified" }} size="sm" /> : null}
                               {r.penaltyS && !r.dq ? (
-                                <span title={tx("penaltyTitle", { seconds: r.penaltyS.toFixed(1) })}>
-                                  <PenaltyBadge penalty={{ kind: "time", seconds: penaltySeconds(r.penaltyS) }} size="sm" />
-                                </span>
+                                <Tooltip content={tx("penaltyTitle", { seconds: r.penaltyS.toFixed(1) })}>
+                                  <span>
+                                    <PenaltyBadge penalty={{ kind: "time", seconds: penaltySeconds(r.penaltyS) }} size="sm" />
+                                  </span>
+                                </Tooltip>
                               ) : null}
-                              <span className={`lc-mono text-[13px] font-bold ${timeTone(r, final)}`}><bdi>{timeOrGap(r, final)}</bdi></span>
+                              <span className={`lc-data text-lc-ui-sm ${timeTone(r, final)}`}><bdi>{timeOrGap(r, final)}</bdi></span>
                             </span>
-                            {rowReason ? (
-                              <span className="text-[11px] leading-tight text-lc-fog" title={rowReason}>
-                                {rowReason}
-                              </span>
-                            ) : null}
+                            {rowReason ? <span className="text-lc-micro leading-tight text-lc-fog">{rowReason}</span> : null}
                           </span>
                         );
                       })()}
@@ -443,9 +495,12 @@ const BestLap: React.FC<{ ms: number | null; fastest: boolean; large?: boolean }
   const tx = useTranslations("hud.raceResults");
   return (
     <span
-      className={`lc-mono inline-flex items-center gap-1.5 font-bold ${large ? "text-[22px]" : "text-[13px]"} ${
-        fastest ? "text-lc-best" : "text-lc-chalk"
-      }`}
+      className={cx(
+        "lc-data inline-flex items-center gap-1.5",
+        // ui-allow: text-arbitrary the summary's display figure; the roles stop at 18 px (h3) below a heading
+        large ? "text-[22px] leading-tight" : "text-lc-ui-sm",
+        fastest ? "text-lc-best" : "text-lc-chalk",
+      )}
     >
       {fastest && !large ? <Icon name="lapTimes" size="xs" label={tx("fastestLapIcon")} /> : null}
       {formatLapTime(ms)}
@@ -453,23 +508,33 @@ const BestLap: React.FC<{ ms: number | null; fastest: boolean; large?: boolean }
   );
 };
 
-/** Places gained (green, arrow up) or lost (crimson, arrow down) from the grid; "=" unchanged, a dash when not known */
+/**
+ * Places gained or lost from the grid: in the table the kit's PositionChange (a green arrow up, a red one down, a level
+ * bar), a dash when it is not known; large in the player's summary, in the same marks
+ */
 const PlacesGained: React.FC<{ gained: number | null; large?: boolean }> = ({ gained, large = false }) => {
   const tx = useTranslations("hud.raceResults");
-  const size = large ? "text-[22px]" : "text-[13px]";
+  if (!large) {
+    return gained === null ? (
+      <span className="lc-data inline-flex min-w-8 justify-center text-lc-caption text-lc-slate" role="img" aria-label={tx("notKnown")}>
+        -
+      </span>
+    ) : (
+      <PositionChange change={gained} />
+    );
+  }
+  // ui-allow: text-arbitrary the summary's display figure; the roles stop at 18 px (h3) below a heading
+  const size = "text-[22px] leading-tight";
   if (gained === null || gained === 0)
     return (
-      <span className={`lc-mono font-bold ${size} text-lc-slate`} aria-label={gained === 0 ? tx("noChange") : tx("notKnown")}>
+      <span className={`lc-data ${size} text-lc-slate`} role="img" aria-label={gained === 0 ? tx("noChange") : tx("notKnown")}>
         {gained === 0 ? "=" : "-"}
       </span>
     );
   const n = Math.abs(gained);
   const words = gained > 0 ? tx("placesGained", { count: n }) : tx("placesLost", { count: n });
   return (
-    <span
-      className={`lc-mono inline-flex items-center gap-1 font-bold whitespace-nowrap ${size} ${gained > 0 ? "text-lc-gain" : "text-lc-loss"}`}
-      title={words}
-    >
+    <span className={`lc-data inline-flex items-center gap-1 whitespace-nowrap ${size} ${gained > 0 ? "text-lc-gain" : "text-lc-loss"}`}>
       <Trend direction={gained > 0 ? "up" : "down"} size="0.75em" />
       <span aria-hidden>{n}</span>
       <span className="sr-only">{words}</span>
@@ -477,8 +542,11 @@ const PlacesGained: React.FC<{ gained: number | null; large?: boolean }> = ({ ga
   );
 };
 
-/** The player's own race at a glance: the place, the places gained from the grid, the best lap */
-const PlayerSummary: React.FC<{ me: RaceResultEntry; fieldSize: number; fastest: boolean }> = ({ me, fieldSize, fastest }) => {
+/**
+ * The player's own race at a glance: the place, the places gained from the grid, the best lap. As the card opens
+ * (`counting`) the place counts down from the grid slot to the finish, once
+ */
+const PlayerSummary: React.FC<{ me: RaceResultEntry; fieldSize: number; fastest: boolean; counting: boolean }> = ({ me, fieldSize, fastest, counting }) => {
   const tx = useTranslations("hud.raceResults");
   const gained = me.dnf ? null : placesGained(me.gridPosition, me.position);
   const reason = me.dq || me.dnf ? dnfReasonLabel(me.dnfReason, me.dq) : null;
@@ -494,13 +562,31 @@ const PlayerSummary: React.FC<{ me: RaceResultEntry; fieldSize: number; fastest:
   // Each value says what it is in the words under it, with no label above
   const cell = "flex min-w-0 flex-col gap-0.5 px-4 py-2.5 short:px-3 short:py-1.5";
   const after = "lc-hint truncate";
+  // From the grid slot to the finish, when the player moved (a place held shows at once)
+  const countFrom = counting && !me.dnf && me.gridPosition !== undefined && me.gridPosition !== me.position ? me.gridPosition : undefined;
   return (
     <div className="grid grid-cols-3 gap-2.5 short:hidden" aria-label={tx("yourRace")}>
       <Well className={cell}>
-        <span className={`lc-mono text-[22px] leading-tight font-bold ${me.dnf ? "text-lc-loss" : "text-lc-volt"}`}>
-          {me.dq ? tx("dsq") : me.dnf ? tx("dnf") : tx("position", { position: me.position })}
+        {/* ui-allow: text-arbitrary the summary's display figure; the roles stop at 18 px (h3) below a heading */}
+        <span className={`lc-data text-[22px] leading-tight ${me.dnf ? "text-lc-loss" : "text-lc-volt"}`}>
+          {me.dq ? (
+            tx("dsq")
+          ) : me.dnf ? (
+            tx("dnf")
+          ) : (
+            // Remounted without a start once the reveal lands, so a press shows the finish at once
+            <CountingNumber
+              key={countFrom === undefined ? "still" : "count"}
+              value={me.position}
+              from={countFrom}
+              duration="scene"
+              format={(n) => tx("position", { position: Math.round(n) })}
+            />
+          )}
         </span>
-        <span className={after} title={finishDetail}>{finishDetail}</span>
+        <Tooltip content={finishDetail} describe={false}>
+          <span className={after}>{finishDetail}</span>
+        </Tooltip>
       </Well>
       <Well className={cell}>
         <span className="leading-tight">
@@ -544,18 +630,20 @@ const LastRaces: React.FC<{ history: readonly RaceRecord[] }> = ({ history }) =>
         <tbody>
           {history.slice(0, 5).map((r) => (
             <tr key={r.id} className="h-9 border-b border-white/5 last:border-b-0 short:h-8">
-              <td className="lc-mono w-20 px-2 text-[12px] font-bold whitespace-nowrap text-lc-slate">{shortDate(r.atMs)}</td>
+              <td className="lc-data w-20 px-2 text-lc-caption whitespace-nowrap text-lc-slate">{shortDate(r.atMs)}</td>
               <td className="max-w-0 px-2">
-                <span className="block truncate text-[13px] font-semibold text-lc-fog" title={circuitName(r.trackId)}>{circuitName(r.trackId)}</span>
+                <Tooltip content={circuitName(r.trackId)} describe={false}>
+                  <span className="block truncate text-lc-ui-sm font-semibold text-lc-fog">{circuitName(r.trackId)}</span>
+                </Tooltip>
               </td>
-              <td className="lc-mono w-16 px-2 text-[13px] font-bold whitespace-nowrap">
+              <td className="lc-data w-16 px-2 text-lc-ui-sm whitespace-nowrap">
                 <span className={r.finish === null ? "text-lc-loss" : "text-lc-chalk"}>{r.finish === null ? tx("dnf") : tx("position", { position: r.finish })}</span>
                 <span className="text-lc-slate">/{r.fieldSize}</span>
               </td>
               <td className="w-12 px-2">
                 <PlacesGained gained={placesGained(r.grid, r.finish)} />
               </td>
-              <td className="lc-mono w-24 px-2 text-end text-[13px] font-bold text-lc-fog">{formatLapTime(r.bestLapMs)}</td>
+              <td className="lc-data w-24 px-2 text-end text-lc-ui-sm text-lc-fog">{formatLapTime(r.bestLapMs)}</td>
             </tr>
           ))}
         </tbody>

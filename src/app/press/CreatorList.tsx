@@ -72,7 +72,7 @@ export function CreatorList({ creators }: { creators: Creator[] }) {
                 </h3>
                 <p className="lc-data m-0 shrink-0 text-[15px] text-lc-chalk">{compactCount(creatorViews(c))} views</p>
               </div>
-              <p className="lc-body m-0 text-[14px] text-lc-slate">
+              <p className="lc-body m-0 text-lc-slate">
                 {platforms}
                 {c.lang ? (
                   <>
@@ -117,7 +117,7 @@ export function CreatorList({ creators }: { creators: Creator[] }) {
                               >
                                 {platformLabel}
                               </a>
-                              {v.views ? <span className="lc-hint text-[12px]">{compactCount(v.views)}</span> : null}
+                              {v.views ? <span className="lc-hint">{compactCount(v.views)}</span> : null}
                             </span>
                           );
                         })}

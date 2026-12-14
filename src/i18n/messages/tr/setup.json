@@ -145,14 +145,21 @@
     "addFor": "{action} için tuş ekle",
     "add": "Ekle",
     "capturing": "Bir tuşa bas. Esc iptal eder; {seconds} s sonra durur",
-    "escPauses": "Esc her zaman duraklatma menüsünü açar."
+    "escPauses": "Esc her zaman duraklatma menüsünü açar.",
+    "layout": "Tuş düzeni",
+    "layoutArrows": "Oklar",
+    "layoutMfdOn": "MFD: {keys}",
+    "layoutMfdOnArrows": "MFD: ok tuşları",
+    "customLayout": "Özel düzen",
+    "layoutConfirmTitle": "{layout} düzenine geçilsin mi?",
+    "layoutConfirmBody": "Kendi atadıkların dahil tüm tuş atamalarını değiştirir.",
+    "layoutConfirm": "Düzeni değiştir"
   },
   "fixedKeys": {
     "title": "Sabit tuşlar",
     "pause": "Duraklatma menüsü",
     "moveView": "Görünümü kaydır (kokpit, gösterge)",
     "viewHeight": "Görünüm yüksekliği ve görüş açısı",
-    "mfdDials": "MFD kadranları",
     "boostChat": "Takviye için sohbet komutu",
     "switchTabs": "Menülerde sekme değiştir",
     "arrows": "Oklar"
@@ -266,6 +273,8 @@
     "noWheel": "Direksiyon bulunamadı. Uyandırmak için direksiyonda bir tuşa bas",
     "needsWheel": "Direksiyon gerekir",
     "pedalsNotCalibrated": "Pedallar kalibre edilmedi.",
+    "startupMode": "Açılış modu",
+    "startupModeLine": "Bu direksiyon hâlâ açılış modunda ({device}): dönüş açısı ve tuşları henüz kendine ait değil, force feedback de çalışmıyor. Üreticinin PC sürücüsünü kur, direksiyonu çıkarıp tekrar tak, sonra kalibre et.",
     "type": "Direksiyon türü",
     "directDrive": "Direct drive",
     "directDriveDetail": "Direct drive tabanlar için ham ve filtresiz",

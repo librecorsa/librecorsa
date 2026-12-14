@@ -107,15 +107,104 @@ export function withBrowserLayout(pad: PadLike, laysOut = browserLaysOutPads()):
 }
 
 /**
+ * The number a device holds among those with its Gamepad.id (1: the plain id), while it stays plugged in, by its slot
+ * ({@link padSlot})
+ */
+const padNumbers = new Map<number, { id: string; n: number }>();
+/** Per Gamepad.id and number: what the device that last held it has (its axes and buttons, {@link padShape}) */
+const padShapes = new Map<string, Map<number, string>>();
+const padShape = (p: PadLike) => `${p.axes.length}/${p.buttons.length}`;
+
+/**
+ * The slot a pad's number is kept under: its Gamepad.index, which the browser keeps for as long as the device stays
+ * plugged in. A pad whose index an earlier one in the list has too (a WebHID stand-in beside the browser's pads) goes
+ * by its place in the list instead
+ */
+function padSlot(pads: readonly PadLike[], i: number): number {
+  const index = pads[i].index;
+  for (let j = 0; j < i; j++) if (pads[j].index === index) return 1000 + i;
+  return index;
+}
+
+/** Forgets which device holds which number (for unit tests) */
+export function resetPadNamesForTests(): void {
+  padNumbers.clear();
+  padShapes.clear();
+}
+
+/**
+ * Gives every pad its number among the devices sharing its Gamepad.id. A device keeps the number it has for as long as
+ * it stays plugged in: one that shows up later, whatever its slot, takes a free number and never another's (#432: a
+ * base that is two gamepads under one id lost its steering to the second, when a button made the browser show that one
+ * in a lower slot). Devices seen for the first time take theirs in slot order, the lowest free first; when all of an
+ * id were gone and come back (a USB reset, another order), each takes the number last held by a device with its axes
+ * and buttons, where that tells them apart. Returns true when any pad's number is past 1.
+ */
+function numberPads(pads: readonly PadLike[]): boolean {
+  for (const [slot, held] of padNumbers) {
+    let still = false;
+    for (let i = 0; i < pads.length; i++) {
+      if (pads[i].id === held.id && padSlot(pads, i) === slot) {
+        still = true;
+        break;
+      }
+    }
+    if (!still) padNumbers.delete(slot);
+  }
+  let fresh: number[] | null = null;
+  let suffixed = false;
+  for (let i = 0; i < pads.length; i++) {
+    const held = padNumbers.get(padSlot(pads, i));
+    if (!held) (fresh ??= []).push(i);
+    else if (held.n > 1) suffixed = true;
+  }
+  if (!fresh) return suffixed;
+  const taken = (id: string, n: number) => {
+    for (const held of padNumbers.values()) if (held.id === id && held.n === n) return true;
+    return false;
+  };
+  const give = (i: number, n: number) => {
+    const p = pads[i];
+    padNumbers.set(padSlot(pads, i), { id: p.id, n });
+    let shapes = padShapes.get(p.id);
+    if (!shapes) padShapes.set(p.id, (shapes = new Map()));
+    shapes.set(n, padShape(p));
+    if (n > 1) suffixed = true;
+  };
+  // First the ones a remembered number fits, so that no other device takes it...
+  const rest: number[] = [];
+  for (const i of fresh) {
+    const p = pads[i];
+    let fits = 0;
+    const shape = padShape(p);
+    for (const [n, was] of padShapes.get(p.id) ?? []) {
+      if (was === shape && !taken(p.id, n) && (fits === 0 || n < fits)) fits = n;
+    }
+    if (fits > 0) give(i, fits);
+    else rest.push(i);
+  }
+  // ...then the others, in slot order, the lowest free number each
+  for (const i of rest) {
+    let n = 1;
+    while (taken(pads[i].id, n)) n++;
+    give(i, n);
+  }
+  return suffixed;
+}
+
+/**
  * Connected Gamepad API devices. Two identical devices (two of the same pedal set or button box) report the same
  * Gamepad.id, and bindings and calibration are keyed by id: the second and later ones get " #2", " #3" … appended
- * (in slot order), so each can be bound on its own. A lone device keeps its plain id, as saved bindings expect.
+ * (in slot order when first seen together, and each keeps its own while it stays plugged in: {@link numberPads}), so
+ * each can be bound on its own. A lone device keeps its plain id, as saved bindings expect.
  */
 export function connectedPads(): PadLike[] {
   if (typeof navigator === "undefined" || typeof navigator.getGamepads !== "function") return [];
   const slots = navigator.getGamepads();
   let attached = 0;
   for (const p of slots) if (p && p.connected !== false) attached++;
+  // Nothing plugged in: no device holds a number any more
+  if (attached === 0 && padNumbers.size > 0) padNumbers.clear();
   // Keyboard, mouse or touch: this runs every frame, and with nothing plugged in it stops early before
   // allocating intermediate lists, closures, or duplicate-id maps
   if (attached === 0 && padSourceEnrichers.length === 0) return [];
@@ -126,17 +215,18 @@ export function connectedPads(): PadLike[] {
     }
   }
   for (const enrich of padSourceEnrichers) pads = enrich(pads);
-  if (pads.length === 0) return [];
-  const laysOut = browserLaysOutPads();
-  if (pads.length === 1) {
-    if (laysOut) pads[0] = withBrowserLayout(pads[0], true);
-    return pads;
+  if (pads.length === 0) {
+    if (padNumbers.size > 0) padNumbers.clear();
+    return [];
   }
-  const seen = new Map<string, number>();
+  const laysOut = browserLaysOutPads();
+  const suffixed = numberPads(pads);
+  if (!laysOut && !suffixed) return pads;
+  // (the numbers first: a renamed copy keeps its index, which padSlot reads)
+  const numbers = suffixed ? pads.map((_, i) => padNumbers.get(padSlot(pads, i))?.n ?? 1) : null;
   for (let i = 0; i < pads.length; i++) {
     const p = laysOut ? withBrowserLayout(pads[i], true) : pads[i];
-    const n = (seen.get(p.id) ?? 0) + 1;
-    seen.set(p.id, n);
+    const n = numbers?.[i] ?? 1;
     pads[i] = n === 1 ? p : copyPad(p, { id: `${p.id} #${n}` });
   }
   return pads;

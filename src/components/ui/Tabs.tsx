@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { CHOSEN_PILL, CURSOR_PILL, cx, HOVER_PILL, MOTION, PRESSED_PILL } from "./styles";
+import { useSlidingIndicator } from "./sliding-indicator";
+import { CHOSEN_INK, CHOSEN_MARK, CHOSEN_PILL, CURSOR_PILL, cx, HOVER_PILL, MOTION, PRESSED_PILL } from "./styles";
 import { edgeFadeStyle, NO_EDGES, sameEdges, stripEdges, type StripEdges } from "./edge-fade";
 
 export interface TabItem<T extends string> {
@@ -63,6 +64,9 @@ export function adjacentTab<T extends string>(tabs: readonly { id: T }[], value:
  * it (keys, D-pad), or by a click; the screen's shoulder buttons switch tabs through `adjacentTab`. Hovering does not
  * move the cursor here, since that would switch the page under the pointer. A strip too long for its pane scrolls
  * sideways, its cut ends fading out so it shows there is more.
+ *
+ * The chosen fill is one marker that glides to the new tab on a click or a shoulder button (useSlidingIndicator), and
+ * lands at once when the cursor walks the strip; it follows a strip that wraps onto two rows.
  */
 export function Tabs<T extends string>({
   tabs,
@@ -97,6 +101,7 @@ export function Tabs<T extends string>({
   }
   const iconsNeed = useRef(0);
   const [edges, setEdges] = useState<StripEdges>(NO_EDGES);
+  const { indicatorRef, ready } = useSlidingIndicator(listRef, '[role="tab"][aria-selected="true"]', value, `${tabsKey}|${iconsOff}`);
 
   useLayoutEffect(() => {
     const list = listRef.current;
@@ -190,12 +195,18 @@ export function Tabs<T extends string>({
           pointing.current = false;
         }}
         className={cx(
-          "flex min-w-0 gap-1 bg-lc-void/85 p-1 inset-ring inset-ring-lc-line",
-          wrap ? "flex-wrap rounded-lc-card" : "overflow-x-auto rounded-full [scrollbar-width:none]",
+          "relative flex min-w-0 gap-1 bg-lc-void/85 p-1 inset-ring inset-ring-lc-line inset-shadow-lc-groove",
+          wrap ? "flex-wrap rounded-lc-card" : "overflow-x-auto rounded-lc-track [scrollbar-width:none]",
           shared ? "w-full" : undefined,
         )}
         style={edgeFadeStyle(edges)}
       >
+        <span
+          ref={indicatorRef}
+          aria-hidden
+          data-chosen=""
+          className={cx("lc-indicator rounded-lc-pill", CHOSEN_MARK, ready ? undefined : "invisible")}
+        />
         {tabs.map((t, i) => {
           const chosen = t.id === value;
           // No tab chosen (a panel opened from elsewhere, the pause menu's race): Tab still reaches the strip, on its first
@@ -219,14 +230,14 @@ export function Tabs<T extends string>({
                 if (reselect || !chosen) onChange(t.id);
               }}
               className={cx(
-                "group lc-title inline-flex shrink-0 cursor-pointer items-center rounded-full whitespace-nowrap",
+                "group lc-title relative inline-flex shrink-0 cursor-pointer items-center rounded-lc-pill whitespace-nowrap",
                 squeeze ? "flex-1 justify-center gap-1.5 px-2" : fill ? "flex-1 justify-center gap-2 px-3" : "gap-2 px-4",
                 // A tab the cursor scrolls to stops clear of the strip's faded end
                 wrap ? undefined : "scroll-mx-7",
                 "pointer-coarse:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0",
                 size === "md" ? "min-h-10 text-[15px]" : "min-h-9 text-[14px]",
                 MOTION,
-                chosen ? CHOSEN_PILL : cx("text-lc-slate", HOVER_PILL),
+                chosen ? (ready ? CHOSEN_INK : CHOSEN_PILL) : cx("text-lc-slate", HOVER_PILL),
                 PRESSED_PILL,
                 CURSOR_PILL,
               )}

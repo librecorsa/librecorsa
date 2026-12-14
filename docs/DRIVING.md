@@ -110,7 +110,7 @@ Closed-wheel cars share a unified sheet that shows only the hardware each car ha
 | **Aero** | Aero package & rear wing clicks (`0`–`10`, winged cars only), front & rear ride height (mm), front & rear brake ducts (`0`–`6`), radiator opening (`1`–`7`, where fitted) |
 | **Fuel** | Starting fuel ballast (litres and kg) |
 
-You can also adjust live in-car dials on track, such as brake bias and differential `entry`, `mid`, and `exit` settings, from the **MFD**'s **Car** tab (`O` to toggle, `I` or `Insert` for the next tab; on a controller, tap `B` / `○` for the next tab and hold to open or close). Up and down pick a dial, left and right change it; the **Info** tab shows relative timing, standings, tyres, and battery energy where fitted.
+You can also adjust live in-car dials on track, such as brake bias and differential `entry`, `mid`, and `exit` settings, from the **MFD**'s **Car** tab (`O` to toggle, `Enter` or `I` for the next tab and the arrow keys to move by default, or your own keys from **Controls > Keyboard**; on a controller, tap `B` / `○` for the next tab and hold to open or close). Up and down pick a dial, left and right change it; the **Info** tab shows relative timing, standings, tyres, and battery energy where fitted.
 
 ## Race starts, pit stops, and Virtual Safety Car
 

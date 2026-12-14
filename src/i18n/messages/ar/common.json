@@ -50,6 +50,18 @@
     "position": "المركز {position}",
     "qualityDescription": ": {description}"
   },
+  "standings": {
+    "placesGained": "{places, plural, zero {لم يتقدّم} one {تقدّم مركزًا واحدًا} two {تقدّم مركزين} few {تقدّم # مراكز} many {تقدّم # مركزًا} other {تقدّم # مركز}}",
+    "placesLost": "{places, plural, zero {لم يتراجع} one {تراجع مركزًا واحدًا} two {تراجع مركزين} few {تراجع # مراكز} many {تراجع # مركزًا} other {تراجع # مركز}}",
+    "placesHeld": "دون تغيير",
+    "medal": "{place, select, 1 {ميدالية ذهبية} 2 {ميدالية فضية} other {ميدالية برونزية}}",
+    "locked": "مقفل",
+    "medalLocked": "{place, select, 1 {ميدالية ذهبية، مقفلة} 2 {ميدالية فضية، مقفلة} other {ميدالية برونزية، مقفلة}}",
+    "achievementLocked": "<title></title><sr>، مقفل</sr>",
+    "fastestLap": "أسرع لفة",
+    "streakHistory": "{kept} من آخر {total} دون انقطاع",
+    "progress": "{done} من {total}"
+  },
   "delta": {
     "spoken": "{trend, select, level {متساوٍ} faster {أسرع بـ {seconds} ثانية} other {أبطأ بـ {seconds} ثانية}}{best, select, yes {، الأفضل} other {}}",
     "best": "الأفضل"
@@ -144,10 +156,26 @@
   "dialog": {
     "close": "إغلاق"
   },
+  "tooltip": {
+    "about": "حول {label}"
+  },
   "modderWork": {
     "physics": "{title} (الفيزياء)",
     "tyres": "{title} (الإطارات)",
     "engineSound": "{title} (صوت المحرك)",
     "sound": "{title} (الصوت)"
+  },
+  "notifications": {
+    "region": "الإشعارات",
+    "promptsRegion": "التلميحات",
+    "screenRegion": "الرسائل في هذه الشاشة",
+    "dismiss": "إغلاق",
+    "notNow": "ليس الآن",
+    "countShort": "×{count}",
+    "countSpoken": "{count, plural, zero {لا مرة} one {مرة واحدة} two {مرتان} few {# مرات} many {# مرة} other {# مرة}}"
+  },
+  "hold": {
+    "again": "اضغط مرة أخرى للتأكيد",
+    "spoken": "اضغط مطولًا للتأكيد، أو اضغط مرتين."
   }
 }

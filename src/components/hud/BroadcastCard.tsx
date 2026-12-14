@@ -172,7 +172,7 @@ export const BroadcastCard: React.FC<BroadcastCardProps> = ({ lobby, connection,
     <div
       role="status"
       aria-live="polite"
-      className="fixed inset-0 z-[75] flex flex-col overflow-hidden bg-[radial-gradient(120%_90%_at_20%_0%,rgb(255_255_255/0.06),transparent_60%)] bg-lc-void text-lc-chalk"
+      className="fixed inset-0 z-(--z-lc-broadcast) flex flex-col overflow-hidden bg-[radial-gradient(120%_90%_at_20%_0%,rgb(255_255_255/0.06),transparent_60%)] bg-lc-void text-lc-chalk"
     >
       <div className="flex min-h-0 flex-1 flex-col gap-[3vh] px-[5vw] py-[6vh]">
         {/* The next race */}

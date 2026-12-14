@@ -17,12 +17,12 @@ Open **Settings** from the title menu or the pause menu (`Esc`, or `Menu` / `Opt
 
 ## Keyboard
 
-Default bindings follow physical key position, so an AZERTY keyboard automatically displays `Z` where the table below lists `W`.
+Default bindings follow physical key position, so an AZERTY keyboard automatically displays `Z` where the table below lists `W`. The table is the default **WASD** layout, with the MFD on the arrow keys; the **Arrows** layout swaps the two (see [Key layouts](#key-layouts)).
 
 | Action | Default keys |
 | :-- | :-- |
-| Throttle, brake | `W` or `↑`, `S` or `↓` |
-| Steer left, steer right | `A` or `←`, `D` or `→` |
+| Throttle, brake | `W`, `S` |
+| Steer left, steer right | `A`, `D` |
 | Gear up, gear down, neutral | `E`, `Q`, `N` |
 | Boost (hold), boost (latch) | `Space` or either `Shift`, `B` |
 | Overtake Mode (2026 race toggle) | `Z` |
@@ -36,10 +36,27 @@ Default bindings follow physical key position, so an AZERTY keyboard automatical
 | Headlights on / off, flash headlights (hold) | `U`, `Y` |
 | Pit speed limiter | `\` |
 | Show / hide HUD, open / close lap board | `H`, `J` |
-| Open / close MFD, next MFD tab (Car, Pit, Info) | `O`, `I` or `Insert` |
-| MFD: pick a row (`-` `=`), change it (`,` `.`); on Info, `,` `.` switch the sheet | `-` `=`, `,` `.` |
+| Open / close MFD, next MFD tab (Car, Pit, Info) | `O`, `Enter` or `I` |
+| MFD: pick a row (up, down), change it (left, right); on Info, left and right switch the sheet | `↑` `↓`, `←` `→` |
 | Mute, next music track | `M`, `K` |
 | Pause menu | `Esc` |
+
+### Key layouts
+
+The **Key layout** row at the top of **Controls > Keyboard** (and in first-run setup) switches every key binding at once, keeping the MFD under the hand that isn't steering:
+
+| Action | WASD (default) | Arrows |
+| :-- | :-- | :-- |
+| Throttle, brake | `W`, `S` | `↑`, `↓` |
+| Steer left, steer right | `A`, `D` | `←`, `→` |
+| MFD up, down, left, right | `↑`, `↓`, `←`, `→` | `W`, `S`, `A`, `D` |
+| Next MFD tab | `Enter` or `I` | `R` |
+| Open / close MFD | `O` | `3` |
+| Racing line | `R` | `I` |
+
+Every other key is the same in both layouts: gears on `E` / `Q`, half throttle and half brake on `F` / `G`, boost on `Space` or either `Shift`, active aero on `X`, Overtake Mode on `Z`, and the handbrake on `Tab`. A layout replaces any keys you set yourself, so the game asks first when you have some; the row reads **Custom layout** until you pick a layout again. **Reset** on the card returns to **WASD**.
+
+If you played before the layouts existed, your keys stay as they were (both `W A S D` and the arrows drive, and the MFD sits on `-` `=` `,` `.`) and the row reads **Custom layout** until you pick one. On those keys the MFD reads the characters typed, so they work wherever your keyboard layout prints them, and `.` still tears off a visor strip too. The MFD's key hints on the HUD always show your keys.
 
 ### Customizing keyboard driving
 
@@ -53,6 +70,7 @@ Default bindings follow physical key position, so an AZERTY keyboard automatical
   - **Tuning (Advanced, Mouse height):** **Pedal travel** sets the distance from centre to full pedal (default 70% of half screen height), **Centre dead zone** sets the neutral band around the middle (default 8% of travel), and **Invert pedals** swaps the axes (down for throttle, up for brake).
   - **Releasing:** Pedals release whenever you pause, open the seat panel, switch windows or tabs, resize the window, or move the cursor off the page. After a pause or window switch, mouse height stays disengaged until you return the cursor to the centre line (prompted on the HUD), so clicking **Resume** near the top never floors the throttle. Because mouse steering does not use pointer lock, play in fullscreen if the cursor drifts out of a windowed browser. Held mouse buttons release at the same triggers and re-engage on a fresh press.
 - **Mouse buttons shift:** When mouse steering is on and **Mouse pedals** is not set to **Buttons**, enable this to shift down with left-click and up with right-click.
+- **MFD keys:** The MFD's four directions, its next-tab key, and open / close are bindings like any other (**MFD up**, **MFD down**, **MFD left**, **MFD right**, **Next MFD page**, **Open / close MFD**).
 - **Fixed keys (Advanced):** Lists reserved built-in shortcuts, such as `Alt` + arrow keys to adjust cockpit seating.
 
 ![Controls > Keyboard, with the Key bindings card: two key slots for most actions, such as W and Up for Throttle, and an Add button on each empty slot](media/controls/keyboard.png)
@@ -214,4 +232,5 @@ Switch **Settings** to **Advanced** mode first: once a wheel is connected, the *
 - **Wheel connects with no force:** Check that the centring spring is off in your wheel software, then click **Test**. Next, set **Damping** to `100%` and turn the rim by hand. If the wheel feels heavier, it accepts condition effects and the issue is isolated to constant force; please file a report.
 - **Bridge says the wheel is busy:** Another program holds force feedback: another sim, the wheel's software, or a browser tab with **Force feedback → Connection → Browser connection** enabled. Close it and the bridge reconnects automatically.
 - **"Taken over" status on the bridge:** Another browser tab claimed the wheel. Close that tab, or toggle **Force feedback** off and back on.
+- **Force feedback during a session (WebHID):** While you drive, the game plays a browser-connected wheel's force from a background thread, so a slow frame leaves no gap in it. The Thrustmaster T150 and TMX stay on the main page instead. To compare, add `?hidffb=page` to the address to keep any wheel on the main page, or `?hidffb=worker` to hand any wheel to the background thread. **Copy diagnostics** shows which one plays the force and what the background thread sent to the wheel.
 - **Submitting a wheel report:** Click **Copy diagnostics** in the **Connection** card and paste it into a [wheel report issue](https://github.com/librecorsa/librecorsa/issues/new?template=wheel-report.yml). Confirmed reports help move wheels into the tested table.

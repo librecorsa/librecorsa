@@ -142,10 +142,10 @@ export function ConnectedDevicesCard() {
                     <Badge tone="good" dot size="sm">
                       {isLikelyWheel(p) ? tx("wheel") : tx("controller")}
                     </Badge>
-                    <span className="lc-row-label truncate" title={padDisplayName(p.id)}>{padDisplayName(p.id)}</span>
+                    <span className="lc-row-label min-w-0 [overflow-wrap:anywhere]">{padDisplayName(p.id)}</span>
                   </span>
                   <span className="flex shrink-0 items-center gap-3">
-                    <span className="lc-mono text-[12px] text-lc-slate">
+                    <span className="lc-mono text-lc-caption text-lc-slate">
                       {tx("axesButtons", { axes: p.axes.length, buttons: p.buttons.length })}
                     </span>
                     {mappable ? (

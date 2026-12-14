@@ -3,7 +3,7 @@
  * be executed directly in unit tests without constructing WebGL/audio/physics state.
  */
 
-import type { KeyAction } from "./bindings";
+import { isMfdDialKey, ORIGINAL_MFD_DIALS, type KeyAction, type MfdDialKey } from "./bindings";
 import { isHeldKeyAction, isTextInputTarget, type HeldKeyAction, type PhysicalKeys } from "./held-keys";
 import { isSessionActionAllowed } from "./keyboard-guards";
 import { nudgeStepForKey, type CameraNudge } from "../settings/camera-nudges";
@@ -49,6 +49,8 @@ export interface SessionKeyDownDeps {
   applyCameraNudge(step: Partial<CameraNudge> | null): void;
   adjustOnboardFov(step: -1 | 1): void;
   activateSlashBoost(): void;
+  addTowKey(code: string): void;
+  dispatchMfdDial(action: MfdDialKey): void;
   cycleCamera(): void;
   startCameraHold(): void;
   holdKey(action: HeldKeyAction): void;
@@ -207,19 +209,34 @@ export function createSessionKeyDownHandler(deps: SessionKeyDownDeps): (e: Sessi
 
     const action = keyLookup.get(code);
     if (!action) return;
-    // Prevent browser built-in shortcuts (F7 caret browsing; Space activating a focused HUD button or scrolling, Tab
-    // moving the focus, and arrows scrolling while actively driving or spectating — never intercepting ReplayBar,
-    // RaceResults, or open dialogs/menus). Must run before `isSessionActionAllowed` so blocked spectator keys still
-    // suppress browser defaults.
+    // The tow's key is held, not tapped (car-recovery.ts): the frame loop reads it while the prompt offers the tow
+    if (action === "towToPit") {
+      e.preventDefault();
+      if (isSessionActionAllowed(action, { replayActive, watching, gpuLost })) deps.addTowKey(code);
+      return;
+    }
+    // Prevent browser built-in shortcuts (F7 caret browsing; Space or Enter activating a focused HUD button, Space
+    // scrolling, Tab moving the focus, and arrows scrolling while actively driving or spectating — never intercepting
+    // ReplayBar, RaceResults, or open dialogs/menus). Must run before `isSessionActionAllowed` so blocked spectator
+    // keys still suppress browser defaults.
     const inOverlayNav = isTargetInOverlayNav(e.target);
     if (
       action === "freeCamera" ||
       /^F\d+$/.test(code) ||
-      (!replayActive && !deps.getCoolDownActive() && !inOverlayNav && (code === "Space" || code === "Tab" || code.startsWith("Arrow")))
+      (!replayActive &&
+        !deps.getCoolDownActive() &&
+        !inOverlayNav &&
+        (code === "Space" || code === "Tab" || code === "Enter" || code.startsWith("Arrow")))
     ) {
       e.preventDefault();
     }
     if (!isSessionActionAllowed(action, { replayActive, watching, gpuLost })) return;
+    // The MFD's dials (#561): each press, its repeats too, steps the MFD as a held D-pad does. A dial's original key
+    // (− = , .) is the MFD's own to read, by the character typed (dialForCharacter in MultiPageMfd), as it always was
+    if (isMfdDialKey(action)) {
+      if (code !== ORIGINAL_MFD_DIALS[action].code) deps.dispatchMfdDial(action);
+      return;
+    }
     // The camera key: a tap changes the view (on release), held it opens the seat panel (no seat panel during replay or watching)
     if (action === "camera") {
       if (replayActive || watching) {

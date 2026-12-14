@@ -276,12 +276,20 @@
       "switchCircuit": "Đổi đường đua",
       "wrongCar": "Xe của bạn không thuộc hạng xe của phòng này ({class}).",
       "wrongCarSwitch": "Xe của bạn không thuộc hạng xe của phòng này ({class}). Đổi sang xe:",
+      "changeCar": "Đổi xe",
+      "changeCarHint": "Xe được phép dùng trong phòng này ({class}):",
+      "changeCarPick": "Chọn xe",
       "wrongCarReadyBlocked": "Đổi sang xe hợp lệ ({class}) trước khi sẵn sàng",
       "wrongCarStartBlocked": "Đổi sang xe hợp lệ ({class}) trước khi bắt đầu",
       "raceInProgress": "Cuộc đua đang diễn ra",
       "startRaceNow": "Bắt đầu đua ngay",
       "startQualifying": "Bắt đầu phân hạng {minutes} phút",
       "startRace": "Bắt đầu đua",
+      "raceStarting": "Cuộc đua bắt đầu sau {seconds} giây",
+      "qualifyingStarting": "Phân hạng bắt đầu sau {seconds} giây",
+      "startingHostHint": "Mọi người trong phòng đều thấy đếm ngược này.",
+      "startingGuestHint": "Chuẩn bị: chủ phòng đang đưa mọi người ra đường đua.",
+      "cancelStart": "Hủy",
       "endQualifying": "Kết thúc phân hạng",
       "endRaceForEveryone": "Kết thúc cuộc đua cho tất cả",
       "readyButton": "Đã sẵn sàng",
@@ -322,6 +330,8 @@
     "room": {
       "connected": "{count} đã kết nối",
       "connecting": "Đang kết nối",
+      "reconnecting": "Đang kết nối lại",
+      "waiting": "Đang chờ người chơi",
       "notConnected": "Chưa kết nối",
       "title": "Phòng riêng",
       "codeAria": "Mã phòng {code}",
@@ -354,6 +364,7 @@
       "customCodeInvalid": "Hãy dùng 3 đến 6 chữ cái hoặc chữ số.",
       "password": "Mật khẩu (tùy chọn)",
       "passwordHint": "Tay đua cần nhập mật khẩu này để tham gia. Mật khẩu không nằm trong liên kết mời.",
+      "passwordCaseHint": "Mật khẩu có phân biệt chữ hoa và chữ thường.",
       "joinPassword": "Mật khẩu phòng",
       "passwordSet": "Phòng này có mật khẩu. Tay đua cần mật khẩu để tham gia; mật khẩu không nằm trong liên kết mời.",
       "watchOnly": "Tham gia với tư cách khán giả",
@@ -390,6 +401,35 @@
       "clear": "Xóa",
       "turnPrefix": "Địa chỉ phải bắt đầu bằng turn: hoặc turns:",
       "ownRelay": "Đang dùng máy chủ chuyển tiếp riêng của bạn"
+    },
+    "namePrompt": {
+      "title": "Chọn tên tay đua của bạn",
+      "body": "Các tay đua khác sẽ thấy tên này trong phòng, trên đường đua và ở bảng kết quả.",
+      "label": "Tên tay đua",
+      "hint": "Tối đa 16 ký tự. Bạn có thể đổi bất cứ lúc nào trong Cài đặt.",
+      "continue": "Tiếp tục",
+      "keep": "Giữ tên này",
+      "saving": "Đang lưu…"
+    },
+    "left": {
+      "ok": "OK",
+      "kickedTitle": "Chủ phòng đã loại bạn khỏi phòng",
+      "kickedBody": "Chủ phòng đã đưa bạn ra khỏi phòng. Bạn không thể tham gia lại phòng đó khi phòng vẫn còn mở.",
+      "kickedDo": "Nếu bạn nghĩ đây là nhầm lẫn, hãy nhờ chủ phòng tạo phòng mới. Bạn có thể tự tạo phòng hoặc tham gia phòng khác bất cứ lúc nào.",
+      "raceControlTitle": "Ban điều hành đã loại bạn khỏi cuộc đua",
+      "raceControlWrongWay": "Xe của bạn đã chạy ngược chiều hơn {seconds} giây, sau khi Ban điều hành đã đưa xe về làn pit {pits, plural, other {# lần}} vì cùng lỗi này.",
+      "raceControlBlocking": "Xe của bạn đã dừng trên đường đua hơn {seconds} giây, sau khi Ban điều hành đã đưa xe về làn pit {pits, plural, other {# lần}} vì cùng lỗi này.",
+      "raceControlOther": "Ban điều hành đã đưa xe của bạn ra khỏi cuộc đua này.",
+      "raceControlDo": "Bạn vẫn đang ở trong phòng và có thể tham gia cuộc đua tiếp theo. Nếu xe bị kẹt hoặc quay ngược hướng, hãy đặt lại xe về đường đua hoặc tấp ra khỏi mặt đường.",
+      "versionTitle": "Khác phiên bản game",
+      "versionBody": "Phòng đang chạy phiên bản LibreCorsa khác với trang này nên không thể đua cùng nhau.",
+      "versionDo": "Hãy tải lại trang này để cập nhật phiên bản mới nhất rồi tham gia lại. Nếu vẫn gặp lỗi này, chủ phòng cũng cần tải lại trang.",
+      "lostHostTitle": "Mất kết nối",
+      "lostHostBody": "Kết nối tới chủ phòng hoặc máy chủ cuộc đua bị gián đoạn và game không thể kết nối lại.",
+      "lostHostDo": "Hãy kiểm tra kết nối mạng của bạn rồi tham gia lại bằng mã phòng. Nếu chủ phòng đã đóng game thì phòng không còn nữa: hãy nhờ họ mở phòng mới.",
+      "graphicsTitle": "Đồ họa đã ngừng hoạt động trên thiết bị này",
+      "graphicsBody": "Trình duyệt bị mất ngữ cảnh đồ họa nên game đã đưa bạn ra khỏi cuộc đua: không hiển thị được xe thì không thể lái được.",
+      "graphicsDo": "Hãy tải lại đường đua (hoặc tải lại trang), rồi tham gia lại. Nếu tình trạng này vẫn tiếp diễn, hãy giảm chất lượng đồ họa trong Cài đặt."
     },
     "lastRace": {
       "title": "Cuộc đua gần nhất",
@@ -562,6 +602,15 @@
     "pending": {
       "title": "Đua lại để áp dụng thay đổi",
       "body": "Các thiết lập cuộc đua bạn đã đổi sẽ áp dụng từ lần xuất phát tới. Tiếp tục giữ nguyên cuộc đua."
+    },
+    "confirm": {
+      "restartTitle": "Đua lại từ đầu?",
+      "restartBody": "Cuộc đua bắt đầu lại từ vạch xuất phát và các vòng đã chạy sẽ mất.",
+      "restartBodyApply": "Cuộc đua bắt đầu lại từ vạch xuất phát với các thay đổi của bạn và các vòng đã chạy sẽ mất.",
+      "restartBodyOnline": "Cuộc đua bắt đầu lại từ vạch xuất phát cho mọi người trong phòng.",
+      "quitTitle": "Thoát ra menu chính?",
+      "quit": "Thoát ra menu",
+      "keepDriving": "Tiếp tục lái"
     },
     "madeBy": {
       "circuit": "Đường đua của <name>{author}</name>",
@@ -792,11 +841,13 @@
     "copy": "Sao chép",
     "copied": "Đã sao chép",
     "saveFile": "Lưu tệp",
-    "saved": "Đã lưu"
+    "saved": "Đã lưu",
+    "copyLoad": "Sao chép báo cáo tải"
   },
   "qualityNotice": {
     "lowered": "Đã tự động hạ đồ họa",
-    "floor": "FPS thấp · Có thể giới hạn 30 fps trong Cài đặt"
+    "floor": "FPS thấp · Có thể giới hạn 30 fps trong Cài đặt",
+    "capTo30": "Giới hạn 30 fps"
   },
   "f12026ChannelsPanel": {
     "region": "Dữ liệu đo từ xa hệ thống treo và khí động",
@@ -1111,6 +1162,21 @@
   "finalLapNotice": {
     "title": "Vòng cuối"
   },
+  "lowFuelNotice": {
+    "low": "Nhiên liệu thấp",
+    "critical": "Sắp cạn nhiên liệu",
+    "lapsLeft": "Còn {laps} vòng"
+  },
+  "inputOffNotice": {
+    "freeCamera": "Camera tự do",
+    "freeCameraDetail": "Đã tắt đánh lái và bàn đạp · {how}",
+    "freeCameraPress": "{control} để quay lại",
+    "freeCameraMenu": "Thoát từ menu tạm dừng",
+    "autopilot": "Tự lái",
+    "autopilotDetail": "Xe đang tự lái · {how}",
+    "autopilotPress": "{control} để cầm lái lại",
+    "autopilotPedal": "Nhấn bàn đạp để cầm lái lại"
+  },
   "startCountdown": {
     "clock": "Đếm ngược đến giờ xuất phát",
     "badge": "Xuất phát",
@@ -1158,6 +1224,9 @@
     "holdYourSpeed": "Giữ nguyên tốc độ",
     "speedUp": "Tăng tốc",
     "slowDown": "Giảm tốc",
+    "holdLimit": "Giữ {pace} {unit}",
+    "speedUpLimit": "Tăng tốc lên {pace} {unit}",
+    "slowDownLimit": "Giảm tốc: giới hạn {pace} {unit}",
     "rollingSpeedLabel": "Xuất phát lăn bánh: {speed} / {pace} {unit}",
     "rollingCountdownLabel": "Đếm ngược xuất phát lăn bánh: {count}",
     "holdPaceSkin": "Giữ tốc độ · <n>{pace}</n> {unit} tới vạch xuất phát/đích",
@@ -1870,6 +1939,32 @@
     "text": "Ghế quá cao, quá xa, hay góc nhìn quá rộng? Giữ <b>{key}</b> để chỉnh ghế và đặt góc nhìn.",
     "adjust": "Chỉnh ghế",
     "dismiss": "Để sau"
+  },
+  "recoveryPrompt": {
+    "title": {
+      "damage": "Xe hỏng nặng",
+      "fuel": "Hết nhiên liệu",
+      "stalled": "Chết máy",
+      "stuck": "Xe bị kẹt",
+      "offRoad": "Ngoài đường đua"
+    },
+    "detail": {
+      "collision": "Hư hỏng quá nặng sau va chạm, không thể chạy tiếp",
+      "wallImpact": "Hư hỏng quá nặng sau khi đâm rào chắn, không thể chạy tiếp",
+      "suspension": "Gãy hệ thống treo: xe không thể chạy",
+      "damage": "Hư hỏng quá nặng, không thể chạy tiếp",
+      "fuel": "Bình nhiên liệu đã cạn",
+      "stuck": "Xe không di chuyển",
+      "offRoad": "Đã dừng ngoài đường đua"
+    },
+    "hold": "Giữ",
+    "tow": "Kéo về pit · {seconds} s",
+    "retire": "Bỏ cuộc và xem",
+    "retireConfirm": "Xác nhận: bỏ cuộc",
+    "retireAsk": "Bỏ cuộc đua này? Thực hiện lại để xác nhận",
+    "towTitle": "Kéo xe",
+    "towing": "Trong pit, đội kỹ thuật đang sửa · {seconds} s",
+    "recovering": "Nhân viên đường đua đang cứu hộ xe · {seconds} s"
   },
   "stallPrompt": {
     "text": "Hay chết máy? <b>Côn tự động</b> xử lý côn thay bạn, nên xe không bao giờ chết máy.",

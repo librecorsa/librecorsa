@@ -33,7 +33,7 @@ import {
   speedUnit,
   playerOutWord,
 } from "../hud-format";
-import { aeroReadout } from "../aero-label";
+import { aeroReadout, carHasDrs } from "../aero-label";
 import { ersButtons } from "../ers-buttons";
 import { pedalLayers } from "../PedalBars";
 import {
@@ -62,7 +62,7 @@ import {
   type HudMap,
   type HudStyleOptions,
 } from "./hud-style-parts";
-import { onFinalLap, useErsState, type ErsState } from "./game-style-parts";
+import { FINAL_LAP_TONE, onFinalLap, useErsState, type ErsState } from "./game-style-parts";
 import {
   CUT_BL,
   CUT_BR,
@@ -166,7 +166,7 @@ const RaceHead: React.FC<{ t: CarTelemetry; w: Words }> = ({ t, w }) => {
       )}
       <div className={`-ml-px flex min-w-0 flex-1 items-center gap-[14px] px-4 ${flag ? "" : "mr-[5px]"} ${PLATE} ${SLANT}`}>
         {race ? <span className={`lc-mono text-[13px] font-bold whitespace-nowrap text-lc-slate ${UNSLANT}`}>{w.fieldOf(race.fieldSize)}</span> : null}
-        <span className={`lc-mono text-[13px] font-bold whitespace-nowrap text-lc-slate uppercase ${UNSLANT}`}>
+        <span className={`lc-mono text-[13px] font-bold whitespace-nowrap uppercase ${onFinalLap(t) ? FINAL_LAP_TONE : "text-lc-slate"} ${UNSLANT}`}>
           {race ? (
             (raceClockText(race) ??
             (race.totalLaps ? (
@@ -451,7 +451,7 @@ const TimingPlate: React.FC<{ t: CarTelemetry; deltaS: number | null; lapInvalid
             style={holdsBest ? { color: HUD_BEST } : undefined}
           >
             {holdsBest ? <Icon name="time" size="xs" label={w.sessionBest} className="size-3 self-center" /> : null}
-            {formatLapTime(t.bestLapTimeMs)}
+            <span>{formatLapTime(t.bestLapTimeMs)}</span>
           </span>
         </div>
       </div>
@@ -648,7 +648,7 @@ const Cluster: React.FC<{ t: CarTelemetry; revRange: [number, number]; w: Words 
   const perLap = useFuelPerLap();
   // As the shell reads them: a car without the channels is the LC26, which has both
   const hasErs = t.f12026?.hasErs ?? true;
-  const showAero = (!t.f12026 || t.f12026.hasDrs) && t.overtakingRules !== "none";
+  const showAero = carHasDrs(t);
   const tuner = t.liveTuner;
   const aids = aidsActive(t);
   const fuelLaps = fuelLapsLeft(t.fuelKg, perLap);

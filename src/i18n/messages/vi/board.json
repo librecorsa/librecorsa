@@ -186,5 +186,56 @@
     "lapTimes": "Mọi vòng đã gửi trên đường đua này, với bất kỳ xe và thiết lập xe nào. Vòng nhanh nhất của bạn được giữ trên bảng.",
     "timeTrials": "Đường đua và xe cố định, cùng một luật cho mọi người: mỗi tuần một thử thách mới, cùng bảng Middle Gear luôn được giữ lại. Những người nhanh nhất tuần nhận huy chương.",
     "hallOfFame": "Ai đang giữ vòng nhanh nhất trên mỗi bảng đông người đua, và huy chương của mọi tuần Đua tính giờ đã kết thúc."
+  },
+  "career": {
+    "title": "Bảng xếp hạng sự nghiệp",
+    "disciplineLabel": "Thể loại đua",
+    "listLabel": "Các sự nghiệp trên bảng xếp hạng {discipline}",
+    "seasons": "{count, plural, other {# mùa giải}}",
+    "topSeries": "Cao nhất: {series}",
+    "points": "{score} điểm",
+    "total": "{count, plural, other {# sự nghiệp}}",
+    "openCareer": "Mở sự nghiệp của {name}",
+    "status": {
+      "active": "Đang đua",
+      "complete": "Hoàn thành",
+      "over": "Kết thúc"
+    },
+    "notOnBoard": "Bạn chưa có sự nghiệp nào ở thể loại đua này trên bảng. Hãy hoàn thành một mùa giải để được đưa lên.",
+    "oldSeasonsLeftOut": "{count, plural, other {# mùa giải bạn đã đua trước khi áp dụng cách tính điểm mới không được tính}} ở đây.",
+    "oldCareerOff": "Những sự nghiệp chỉ đua theo cách tính điểm cũ sẽ không lên bảng.",
+    "empty": "Chưa có sự nghiệp nào trên bảng này. Hãy hoàn thành một mùa giải để là người đầu tiên.",
+    "loading": "Đang tải bảng xếp hạng sự nghiệp",
+    "error": "Bảng xếp hạng sự nghiệp đã gửi phản hồi mà tôi không đọc được.",
+    "offline": "Không thể kết nối tới bảng xếp hạng sự nghiệp. Hãy kiểm tra kết nối của bạn.",
+    "closed": "Bảng xếp hạng sự nghiệp hiện đang đóng.",
+    "retry": "Thử lại",
+    "more": "Xem thêm",
+    "detail": {
+      "summary": "{score} điểm qua {count, plural, other {# mùa giải}}",
+      "season": "Mùa {n}: {series}",
+      "attempt": "Lần thử {attempt}",
+      "place": "P{position}/{grid}",
+      "promoted": "Thăng hạng",
+      "roundsLabel": "Các chặng của mùa {n}",
+      "round": "Chặng",
+      "circuit": "Đường đua",
+      "finish": "Về đích",
+      "multiplier": "Hệ số",
+      "score": "Điểm",
+      "dnf": "DNF",
+      "mult": "×{mult}",
+      "loading": "Đang tải sự nghiệp này",
+      "error": "Không thể tải sự nghiệp này.",
+      "gone": "Sự nghiệp này không còn trên bảng nữa."
+    },
+    "send": {
+      "placed": "Đã gửi sự nghiệp lên bảng: P{rank}/{total}",
+      "later": "Không thể gửi sự nghiệp của bạn lên bảng. Tôi sẽ thử lại sau mùa giải tiếp theo.",
+      "taken": "Tên tay đua của bạn đã có người dùng trên bảng trực tuyến nên sự nghiệp chưa được gửi lên. Hãy đổi tên trong hồ sơ để gửi sau mùa giải tiếp theo.",
+      "name": "Tên tay đua của bạn không được phép hiển thị trên bảng trực tuyến nên sự nghiệp chưa được gửi lên.",
+      "banned": "Tay đua này không thể đăng lên bảng trực tuyến.",
+      "refused": "Bảng xếp hạng sự nghiệp không chấp nhận sự nghiệp này."
+    }
   }
 }

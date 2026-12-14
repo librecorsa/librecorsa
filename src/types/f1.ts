@@ -554,6 +554,29 @@ export interface TyreSetup {
 export type StartClutchControl = { pad: number } | { key: string } | { name: string };
 
 /**
+ * The player's car cannot move, or is being towed (`CarTelemetry.recovery`, set by the session from immobile-car.ts and
+ * car-recovery.ts): why, and the ways out the HUD's prompt offers (RecoveryPrompt.tsx)
+ */
+export interface RecoveryTelemetry {
+  /** Why the car stands: its damage is terminal, an empty tank, a stalled engine, stuck, or stopped off the road */
+  cause: "damage" | "fuel" | "stalled" | "stuck" | "off_road";
+  /** `damage`: what broke */
+  reason?: "collision" | "wall_impact" | "suspension";
+  /**
+   * A tow to the pits is offered: the control to hold on the device the player drives with (absent: none bound, the
+   * prompt's own button is the way), how far the hold has got (0..1) and what the tow takes (s)
+   */
+  tow?: { control?: StartClutchControl; hold: number; timeS: number };
+  /**
+   * Retiring from the race is offered: held like the tow, with `plus` (the brake) held too; `confirm`: asked once
+   * already, the next hold retires the car
+   */
+  retire?: { control?: StartClutchControl; plus?: StartClutchControl; hold: number; confirm: boolean };
+  /** The tow is under way: the seconds left of it, of how many; `pit`: the car stands in its pit box meanwhile */
+  towing?: { leftS: number; totalS: number; pit: boolean };
+}
+
+/**
  * The plank's probe points against the road over a window of physics time (`CarTelemetry.plankContact`). Points are
  * in the rig frame (origin on the road under the CG, +X left, +Y up, +Z forward, pitching and rolling with the body):
  * two (the plank's front and rear) or four (the skid block's corners: front-left, front-right, rear-left, rear-right).
@@ -832,6 +855,8 @@ export interface CarTelemetry {
    * nothing is broken, and in a race (its damage is `race.damage`)
    */
   practiceDamage?: PlayerDamageStatus;
+  /** The car cannot move, or is under tow, set by the session: the cause and the ways out (RecoveryPrompt.tsx) */
+  recovery?: RecoveryTelemetry;
   /** What the car was last driven with (keyboard, controller, wheel, touch), set by the session; absent until it moves */
   drivingInput?: "keyboard" | "controller" | "wheel" | "touch";
   /**

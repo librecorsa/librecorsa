@@ -10,16 +10,17 @@ export interface SkeletonProps {
 
 const SHAPE = {
   block: "rounded-lc-nub",
-  line: "h-3 rounded-full",
+  line: "h-3 rounded-lc-pill",
   circle: "rounded-full",
 } as const;
 
 /**
- * A titanium block at the size of the content it stands for, pulsing slowly (still under reduced motion). Hidden from
- * screen readers: the container says it is loading (`aria-busy`).
+ * A titanium block at the size of the content it stands for, a faint sheen crossing it while it loads (`.lc-sheen`,
+ * moved on transform only; still under reduced motion and on iOS). Hidden from screen readers: the container says it
+ * is loading (`aria-busy`).
  */
 export function Skeleton({ shape = "block", className }: SkeletonProps) {
-  return <span aria-hidden className={cx("lc-skeleton block bg-lc-titanium", SHAPE[shape], className)} />;
+  return <span aria-hidden className={cx("lc-sheen block bg-lc-titanium", SHAPE[shape], className)} />;
 }
 
 /** Lines of text still loading: the last one shorter, as text ends */

@@ -127,6 +127,14 @@ export function showsPhoneHud(preset: HudPreset, screen: { phone: boolean; touch
   return screen.phone || (screen.touchControls && !hudLayout(preset).credit);
 }
 
+/** A phone in either orientation: narrow, or a landscape screen this short (the Phone HUD's screens, `usePhoneLayout`) */
+export const PHONE_SCREEN_QUERY = "(max-width: 639px), (max-height: 479px)";
+
+/** Whether this screen is phone-sized now, for a default that depends on it; false where there is no screen to ask */
+export function phoneScreen(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(PHONE_SCREEN_QUERY).matches;
+}
+
 /** Put on <html> while the Phone HUD is drawn in place of the chosen layout (F1TelemetryHud sets it) */
 export const PHONE_HUD_ATTR = "data-phone-hud";
 

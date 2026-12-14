@@ -8,7 +8,7 @@
  * range sliders.
  */
 
-import type { KeyAction } from "./bindings";
+import { dialForCharacter, type KeyAction, type KeyBindings, type MfdDialKey } from "./bindings";
 import { isMetaKeyCode, isTextInputTarget } from "./held-keys";
 import type { MfdPress } from "./mfd-tabs";
 
@@ -129,6 +129,10 @@ export const WATCHING_ALLOWED_ACTIONS: ReadonlySet<KeyAction> = new Set([
   "board",
   "mfd",
   "mfdPage",
+  "mfdUp",
+  "mfdDown",
+  "mfdPrev",
+  "mfdNext",
   "gtSimList",
 ]);
 
@@ -146,17 +150,30 @@ export function isSessionActionAllowed(action: KeyAction, mode: SessionActionMod
   return true;
 }
 
+const MFD_DIAL_TO_PRESS: Record<MfdDialKey, MfdPress> = {
+  mfdUp: "up",
+  mfdDown: "down",
+  mfdPrev: "left",
+  mfdNext: "right",
+};
+
 /**
- * Resolves an MFD keyboard shortcut (`,`, `.`, `-`, `=` and shifted equivalents) only when the HUD is
- * live, Alt is not held (Alt combos nudge the camera), and the shared keyboard guard allows it.
+ * Resolves an MFD keyboard shortcut (`,`, `.`, `-`, `=` and shifted equivalents, respecting the
+ * player's current MFD dial bindings via `dialForCharacter` when `options.keys` is provided) only
+ * when the HUD is live, Alt is not held (Alt combos nudge the camera), and the shared keyboard
+ * guard allows it.
  */
 export function resolveMfdKeyPress(
-  e: KeyboardGuardEventLike & { key: string; altKey: boolean },
+  e: KeyboardGuardEventLike & { key: string; code?: string; altKey: boolean },
   hudMode: "live" | "results" | "hidden",
   doc: KeyboardGuardDocumentLike | null = defaultDocument(),
-  options?: KeyboardShortcutGuardOptions
+  options?: KeyboardShortcutGuardOptions & { keys?: KeyBindings }
 ): MfdPress | null {
   if (hudMode !== "live" || e.altKey || !isKeyboardShortcutEligible(e, doc, options)) return null;
+  if (options?.keys) {
+    const dial = dialForCharacter(options.keys, e.key, e.code ?? "");
+    return dial ? MFD_DIAL_TO_PRESS[dial] : null;
+  }
   if (e.key === "," || e.key === "<") return "left";
   if (e.key === "." || e.key === ">") return "right";
   if (e.key === "-" || e.key === "_") return "down";

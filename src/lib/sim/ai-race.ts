@@ -77,6 +77,12 @@ export interface AiRace {
   playerDisqualified: boolean;
   /** Race control's time penalty on the player for a call the page makes (a jump start): in the ledger and on the feed */
   penalisePlayer(seconds: number, reason: PenaltyReason, detail: string): void;
+  /**
+   * The player retires the car (the recovery prompt's Retire and watch, car-recovery.ts): out of the race, not
+   * finished, and the race is over for the player as on terminal damage. Absent on a field that cannot do it yet: the
+   * prompt then offers no retiring in an AI race
+   */
+  retirePlayer?(): void;
   /** The pit crew repaired the player's car (pit/pit-stop.ts) */
   repairPlayerDamage?(): void;
   /** Pit stops every car has to make this race (RaceSetup.pitStops); 0: none */

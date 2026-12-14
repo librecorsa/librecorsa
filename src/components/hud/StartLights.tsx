@@ -83,9 +83,6 @@ export const StartLights: React.FC<{
       rollingStart: tx("rollingStart"),
       limiterShort: tx("limiterShort"),
       getReadyForGreen: tx("getReadyForGreen"),
-      holdYourSpeed: tx("holdYourSpeed"),
-      speedUp: tx("speedUp"),
-      slowDown: tx("slowDown"),
       greenFlag: tx("greenFlag"),
       lightsOut: tx("lightsOut"),
       chequeredFlag: tx("chequeredFlag"),
@@ -237,8 +234,9 @@ export const StartLights: React.FC<{
     const isReadyOrCountdown = rf.stage === "ready" || rf.stage === "countdown";
     const pipsLit = countdown !== undefined ? 4 - countdown : 0;
     const headline = isReadyOrCountdown ? L.getReadyForGreen : L.rollingStart;
-    const subline =
-      gauge.zone === "fast" ? L.slowDown : gauge.zone === "slow" ? L.speedUp : L.holdYourSpeed;
+    // The limit as a number with its unit in the instruction itself: it is the circuit's pit limit (60 or 80 km/h),
+    // and players sped past it at once where only the signs said so (playtest, Dec 2026)
+    const subline = tx(gauge.zone === "fast" ? "slowDownLimit" : gauge.zone === "slow" ? "speedUpLimit" : "holdLimit", { pace, unit });
     const barColor = ROLLING_BAR_COLOR[gauge.zone];
     const speedDarkInk = gauge.fillFraction >= 0.44;
     const limDarkInk = gauge.fillFraction >= 0.9;

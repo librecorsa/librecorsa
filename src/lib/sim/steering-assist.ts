@@ -49,7 +49,7 @@ import {
   KB_STEER_RISE_S,
   keyboardRampScales,
   keyboardSteerSpeedRate,
-  NEUTRAL_KEYBOARD_STEER,
+  DEFAULT_KEYBOARD_STEER,
   type KeyboardSteerProfile,
 } from "@/lib/input/keyboard-steer";
 import type { AxleSlipSample } from "./tyre-slip";
@@ -106,6 +106,8 @@ export interface SteeringAssistSettings {
     /** Key ramp speed out of centre / back to centre, relative to the defaults (higher = quicker) */
     riseScale: number;
     returnScale: number;
+    /** The player's steering sensitivity: a multiplier on the steer-in speed of a held key (keyboard-steer.ts) */
+    sensitivity: number;
   };
 }
 
@@ -295,11 +297,11 @@ export function deviceAssistTuning(tuning: DeviceAssistTuning, device: SteeringD
  */
 export function steeringAssistSettings(
   controller: DeviceAssistTuning & { steeringRate: number },
-  keyboard: DeviceAssistTuning & { steerRiseS: number; steerReturnS: number }
+  keyboard: DeviceAssistTuning & { steerRiseS: number; steerReturnS: number; steerSensitivity?: number }
 ): SteeringAssistSettings {
   return {
     controller: { ...deviceAssistTuning(controller, "controller"), steeringRate: controller.steeringRate },
-    keyboard: { ...deviceAssistTuning(keyboard, "keyboard"), ...keyboardRampScales(keyboard.steerRiseS, keyboard.steerReturnS) },
+    keyboard: { ...deviceAssistTuning(keyboard, "keyboard"), ...keyboardRampScales(keyboard.steerRiseS, keyboard.steerReturnS, keyboard.steerSensitivity) },
   };
 }
 
@@ -538,9 +540,9 @@ export class SteeringAssist {
     // own pace for this speed (its keyboard curve: quicker in slow corners, gentler at speed) and lets go at the car's
     // return pace, whatever the speed curve
     const kbDir = Math.sign(keys);
-    const kbCar = car.keyboardSteer ?? NEUTRAL_KEYBOARD_STEER;
+    const kbCar = car.keyboardSteer ?? DEFAULT_KEYBOARD_STEER;
     const kbBaseMult = steeringRateMult(speed, lockDeg, KEYBOARD_RATE, keyboard.rateIncreaseWithSpeed);
-    const kbInMult = kbBaseMult * keyboardSteerSpeedRate(kbCar, speed);
+    const kbInMult = kbBaseMult * keyboardSteerSpeedRate(kbCar, speed) * keyboard.sensitivity;
     const kbOutMult = kbBaseMult * kbCar.returnRate;
     const kbState = this.keyboard.state;
     const kbCentring = Math.abs(kbState) - Math.sign(kbState) * kbDir > 0;

@@ -276,12 +276,20 @@
       "switchCircuit": "Ganti sirkuit",
       "wrongCar": "Mobilmu tidak termasuk kelas ruang ini ({class}).",
       "wrongCarSwitch": "Mobilmu tidak termasuk kelas ruang ini ({class}). Ganti mobil:",
+      "changeCar": "Ganti mobil",
+      "changeCarHint": "Mobil yang diizinkan di ruang ini ({class}):",
+      "changeCarPick": "Pilih mobil",
       "wrongCarReadyBlocked": "Ganti ke mobil yang diizinkan ({class}) sebelum menyatakan siap",
       "wrongCarStartBlocked": "Ganti ke mobil yang diizinkan ({class}) sebelum memulai",
       "raceInProgress": "Balapan berlangsung",
       "startRaceNow": "Mulai balapan sekarang",
       "startQualifying": "Mulai kualifikasi {minutes} mnt",
       "startRace": "Mulai balapan",
+      "raceStarting": "Balapan dimulai dalam {seconds}",
+      "qualifyingStarting": "Kualifikasi dimulai dalam {seconds}",
+      "startingHostHint": "Semua orang di ruang ini melihat hitungan mundur ini.",
+      "startingGuestHint": "Bersiap: host membawa semua orang ke trek.",
+      "cancelStart": "Batal",
       "endQualifying": "Akhiri kualifikasi",
       "endRaceForEveryone": "Akhiri balapan untuk semua",
       "readyButton": "Siap",
@@ -322,6 +330,8 @@
     "room": {
       "connected": "{count} terhubung",
       "connecting": "Menghubungkan",
+      "reconnecting": "Menghubungkan ulang",
+      "waiting": "Menunggu pemain",
       "notConnected": "Tidak terhubung",
       "title": "Ruang pribadi",
       "codeAria": "Kode ruang {code}",
@@ -354,6 +364,7 @@
       "customCodeInvalid": "Gunakan 3 sampai 6 huruf atau angka.",
       "password": "Kata sandi (opsional)",
       "passwordHint": "Pembalap mengetiknya untuk bergabung. Tidak disertakan di tautan undangan.",
+      "passwordCaseHint": "Kata sandi membedakan huruf besar dan kecil.",
       "joinPassword": "Kata sandi ruang",
       "passwordSet": "Ruang ini memakai kata sandi. Pembalap memerlukannya untuk bergabung; tidak disertakan di tautan undangan.",
       "watchOnly": "Gabung sebagai penonton",
@@ -390,6 +401,35 @@
       "clear": "Hapus",
       "turnPrefix": "Alamat harus diawali dengan turn: atau turns:",
       "ownRelay": "Menggunakan server relay milikmu sendiri"
+    },
+    "namePrompt": {
+      "title": "Pilih nama pembalapmu",
+      "body": "Pembalap lain melihat nama ini di ruang, di trek, dan di hasil.",
+      "label": "Nama pembalap",
+      "hint": "Maksimal 16 karakter. Kamu bisa mengubahnya kapan saja di Pengaturan.",
+      "continue": "Lanjutkan",
+      "keep": "Pakai nama ini",
+      "saving": "Menyimpan…"
+    },
+    "left": {
+      "ok": "OK",
+      "kickedTitle": "Host mengeluarkanmu dari ruang",
+      "kickedBody": "Host ruang mengeluarkanmu. Kamu tidak bisa gabung lagi ke ruang itu selama masih terbuka.",
+      "kickedDo": "Jika menurutmu ini kesalahan, minta host membuka ruang baru. Kamu bisa membuat ruang sendiri atau gabung ke ruang lain kapan saja.",
+      "raceControlTitle": "Pengawas balap mengeluarkanmu dari balapan",
+      "raceControlWrongWay": "Mobilmu melaju melawan arah lebih dari {seconds} detik, setelah sebelumnya pengawas balap mengirimnya ke pit {pits, plural, other {# kali}} karena hal yang sama.",
+      "raceControlBlocking": "Mobilmu berhenti di trek lebih dari {seconds} detik, setelah sebelumnya pengawas balap mengirimnya ke pit {pits, plural, other {# kali}} karena hal yang sama.",
+      "raceControlOther": "Pengawas balap mengeluarkan mobilmu dari balapan ini.",
+      "raceControlDo": "Kamu masih di dalam ruang dan bisa ikut balapan berikutnya. Jika mobilmu tersangkut atau berbalik arah, reset ke trek atau menepi ke luar lintasan.",
+      "versionTitle": "Versi game berbeda",
+      "versionBody": "Ruang ini menjalankan versi LibreCorsa yang berbeda dengan halaman ini, jadi tidak bisa membalap bersama.",
+      "versionDo": "Muat ulang halaman ini untuk mendapatkan versi terbaru, lalu gabung lagi. Jika masih terjadi, host juga perlu memuat ulang.",
+      "lostHostTitle": "Koneksi terputus",
+      "lostHostBody": "Koneksi ke host ruang atau server balapan terputus, dan game tidak bisa menyambungkannya kembali.",
+      "lostHostDo": "Periksa koneksi internetmu, lalu gabung lagi dengan kode ruang. Jika host menutup game, ruangnya sudah tidak ada: minta host membuat ruang baru.",
+      "graphicsTitle": "Grafis terhenti di perangkat ini",
+      "graphicsBody": "Browser kehilangan konteks grafisnya, jadi game mengeluarkanmu dari balapan: mobil yang tidak bisa ditampilkan tidak bisa dikemudikan.",
+      "graphicsDo": "Muat sirkuit lagi (atau muat ulang halaman), lalu gabung lagi. Jika terus terjadi, turunkan kualitas grafis di Pengaturan."
     },
     "lastRace": {
       "title": "Balapan terakhir",
@@ -562,6 +602,15 @@
     "pending": {
       "title": "Mulai ulang untuk menerapkan perubahanmu",
       "body": "Pengaturan balapan yang kamu ubah berlaku mulai start berikutnya. Lanjutkan membiarkan balapan seperti adanya."
+    },
+    "confirm": {
+      "restartTitle": "Mulai ulang balapan?",
+      "restartBody": "Balapan dimulai lagi dari grid, dan lap yang sudah ditempuh hilang.",
+      "restartBodyApply": "Balapan dimulai lagi dari grid dengan perubahanmu, dan lap yang sudah ditempuh hilang.",
+      "restartBodyOnline": "Balapan dimulai lagi dari grid untuk semua orang di ruang.",
+      "quitTitle": "Keluar ke menu utama?",
+      "quit": "Keluar ke menu",
+      "keepDriving": "Lanjut mengemudi"
     },
     "madeBy": {
       "circuit": "Sirkuit oleh <name>{author}</name>",
@@ -792,11 +841,13 @@
     "copy": "Salin",
     "copied": "Disalin",
     "saveFile": "Simpan file",
-    "saved": "Tersimpan"
+    "saved": "Tersimpan",
+    "copyLoad": "Salin laporan pemuatan"
   },
   "qualityNotice": {
     "lowered": "Grafis diturunkan",
-    "floor": "FPS rendah · batas 30 fps tersedia di Pengaturan"
+    "floor": "FPS rendah · batas 30 fps tersedia di Pengaturan",
+    "capTo30": "Batasi ke 30 fps"
   },
   "f12026ChannelsPanel": {
     "region": "Telemetri suspensi dan aero",
@@ -1111,6 +1162,21 @@
   "finalLapNotice": {
     "title": "Lap terakhir"
   },
+  "lowFuelNotice": {
+    "low": "BBM rendah",
+    "critical": "Bahan bakar kritis",
+    "lapsLeft": "Sisa {laps} lap"
+  },
+  "inputOffNotice": {
+    "freeCamera": "Kamera bebas",
+    "freeCameraDetail": "Kemudi dan pedal mati · {how}",
+    "freeCameraPress": "{control} untuk kembali",
+    "freeCameraMenu": "Keluar lewat menu jeda",
+    "autopilot": "Autopilot",
+    "autopilotDetail": "Mobil melaju sendiri · {how}",
+    "autopilotPress": "{control} untuk ambil alih",
+    "autopilotPedal": "Tekan pedal untuk ambil alih"
+  },
   "startCountdown": {
     "clock": "Hitung mundur start balapan",
     "badge": "Start balapan",
@@ -1158,6 +1224,9 @@
     "holdYourSpeed": "Tahan kecepatan Anda",
     "speedUp": "Tambah kecepatan",
     "slowDown": "Kurangi kecepatan",
+    "holdLimit": "Tahan {pace} {unit}",
+    "speedUpLimit": "Percepat ke {pace} {unit}",
+    "slowDownLimit": "Pelankan laju: batas {pace} {unit}",
     "rollingSpeedLabel": "Start bergulir: {speed} dari {pace} {unit}",
     "rollingCountdownLabel": "Hitung mundur start bergulir: {count}",
     "holdPaceSkin": "Tahan kecepatan · <n>{pace}</n> {unit} sampai garis start/finis",
@@ -1870,6 +1939,32 @@
     "text": "Kursi terlalu tinggi, terlalu jauh, atau pandangan terlalu lebar? Tahan <b>{key}</b> untuk menggeser kursi dan mengatur bidang pandang.",
     "adjust": "Atur kursi",
     "dismiss": "Nanti saja"
+  },
+  "recoveryPrompt": {
+    "title": {
+      "damage": "Mobil rusak",
+      "fuel": "Bahan bakar habis",
+      "stalled": "Mesin mati",
+      "stuck": "Mobil tersangkut",
+      "offRoad": "Di luar trek"
+    },
+    "detail": {
+      "collision": "Terlalu rusak untuk melaju setelah tabrakan",
+      "wallImpact": "Terlalu rusak untuk melaju setelah menabrak pembatas",
+      "suspension": "Suspensi patah: mobil tidak bisa melaju",
+      "damage": "Terlalu rusak untuk melaju",
+      "fuel": "Tangki kosong",
+      "stuck": "Mobil tidak bergerak",
+      "offRoad": "Berhenti di luar trek"
+    },
+    "hold": "Tahan",
+    "tow": "Derek ke pit · {seconds} s",
+    "retire": "Mundur dan tonton",
+    "retireConfirm": "Konfirmasi: mundur",
+    "retireAsk": "Mundur dari balapan? Lakukan lagi untuk konfirmasi",
+    "towTitle": "Derek",
+    "towing": "Di pit, kru sedang bekerja · {seconds} s",
+    "recovering": "Marshal mengevakuasi mobil · {seconds} s"
   },
   "stallPrompt": {
     "text": "Mesin sering mati? <b>Kopling otomatis</b> mengatur kopling untukmu, jadi mesin tidak pernah mati.",

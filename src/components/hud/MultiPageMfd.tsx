@@ -58,7 +58,7 @@ import type { HotTelemetrySource } from "./hot-hud-writer";
 import { SkinButton, SkinPanel, useHudSkin } from "./styles/third-party-skin";
 import { mfdLook, MFD_BODY_H, MFD_W, type MfdLook } from "./mfd/look";
 import { useMfdText, type MfdText } from "./mfd/text";
-import { ControlGlyph, useCloseIsHold, type MfdControl } from "./mfd/MfdPrompts";
+import { ControlGlyph, useCloseIsHold, useMfdBindings, type MfdControl } from "./mfd/MfdPrompts";
 import { CarTab } from "./mfd/CarTab";
 import { PitTab } from "./mfd/PitTab";
 import { EnergySheet, RadarSheet, RelativeSheet, StandingsSheet, TyresSheet, useGapTrends, useGridOrder } from "./mfd/InfoSheets";
@@ -340,7 +340,11 @@ export const MultiPageMfd: React.FC<MultiPageMfdProps> = ({
     [autoFold, clearFold, stepDial, stepPit]
   );
 
-  // The pad's D-pad and the MFD buttons (drive-session dispatches them by binding), and the keys , . − = for the D-pad
+  // The pad's D-pad, the MFD buttons and the dial keys (drive-session dispatches them by binding); and a dial still on
+  // its original key (− = , .), read here by the character typed as it always was (dialForCharacter)
+  const { keys } = useMfdBindings();
+  const keysRef = useRef(keys);
+  keysRef.current = keys;
   useEffect(() => {
     const dpad = (p: MfdPress) => () => {
       if (hudModeRef.current === "live") press(p);
@@ -370,7 +374,10 @@ export const MultiPageMfd: React.FC<MultiPageMfdProps> = ({
     const onKey = (e: KeyboardEvent) => {
       boundCtrls.keyDown(e.code, keyLookup);
       // With Alt held these keys move the camera instead (drive-session)
-      const p = resolveMfdKeyPress(e, hudModeRef.current, undefined, { boundCtrlHeld: boundCtrls.held });
+      const p = resolveMfdKeyPress(e, hudModeRef.current, undefined, {
+        boundCtrlHeld: boundCtrls.held,
+        keys: keysRef.current,
+      });
       if (!p) return;
       e.preventDefault();
       press(p);

@@ -283,6 +283,10 @@
     "steerReturnS": {
       "label": "Tốc độ trả lái"
     },
+    "steerSensitivity": {
+      "label": "Độ nhạy đánh lái",
+      "hint": "Giá trị thấp hơn giúp đánh lái êm hơn khi nhấp phím"
+    },
     "halfThrottle": {
       "label": "Nửa ga"
     },
@@ -616,6 +620,22 @@
       "label": "Thẻ sự kiện cuộc đua",
       "hint": "Khi đua với AI: thẻ tay đua khi một xe thắng, vươn lên dẫn đầu, lập vòng nhanh nhất, dừng pit hoặc bỏ cuộc, cùng dải theo dõi một cuộc so kè sát nút kèm dự báo."
     },
+    "noticeSize": {
+      "label": "Thông báo khi đua",
+      "hint": "Gọn hiển thị thông báo giới hạn đường đua, cờ và án phạt trên một dòng mảnh, không có dòng chi tiết.",
+      "options": {
+        "full": "Đầy đủ",
+        "compact": "Gọn"
+      }
+    },
+    "raceMessages": {
+      "label": "Thông báo cuộc đua",
+      "hint": "Chỉ án phạt sẽ ẩn thông báo cờ vàng, cờ xanh lá, \"Đường đua thông thoáng\" và thông báo ra ngoài đường đua. Án phạt, cảnh cáo, cờ xanh dương và tước quyền thi đấu luôn hiển thị.",
+      "options": {
+        "all": "Tất cả",
+        "penalties": "Chỉ án phạt"
+      }
+    },
     "boardWidget": {
       "label": "Bảng xếp hạng vòng",
       "options": {
@@ -773,6 +793,29 @@
     },
     "replayMusic": {
       "label": "Nhạc kết quả & phát lại"
+    },
+    "uiSound": {
+      "label": "Âm thanh giao diện",
+      "hint": "Âm thanh nhẹ khi bạn di chuyển trong menu. Không bao giờ phát khi đang lái.",
+      "off": "Âm thanh giao diện đang tắt"
+    },
+    "uiSoundSet": {
+      "label": "Bộ âm thanh",
+      "options": {
+        "felt": "Piano êm",
+        "desk": "Bàn làm việc",
+        "marimba": "Marimba",
+        "synth": "Synth"
+      },
+      "details": {
+        "felt": "Đàn piano đứng thật, chơi nhẹ nhàng",
+        "desk": "Tiếng gõ, tiếng click và công tắc, không có nốt nhạc",
+        "marimba": "Đàn marimba thật với dùi mềm",
+        "synth": "Tiếng chuông thủy tinh êm, do chính trò chơi tạo ra"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "Âm lượng giao diện"
     },
     "autoUpload": {
       "label": "Tự tải lên vòng tốt nhất"
@@ -1287,6 +1330,7 @@
   },
   "audio": {
     "sound": "Âm thanh",
+    "interfaceSound": "Âm thanh giao diện",
     "music": "Âm nhạc",
     "musicSource": "Toàn bộ nhạc là các bản thu âm nhạc cổ điển thuộc phạm vi công cộng (CC0 hoặc tác phẩm của chính phủ Mỹ), nên bạn có thể để nhạc khi phát trực tiếp và quay video. Các hệ thống kiểm tra bản quyền tự động vẫn có thể nhầm một bản nhạc với bản thu khác của cùng tác phẩm.",
     "menuTracks": "Nhạc menu",

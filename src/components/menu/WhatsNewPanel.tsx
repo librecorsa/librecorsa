@@ -109,7 +109,7 @@ export const WhatsNewPanel: React.FC<{ days: readonly WhatsNewDay[] | null }> = 
                 <h3 className="lc-title m-0 text-[17px] leading-snug text-lc-chalk">{entry.title}</h3>
                 <ul className="m-0 -mb-1.5 list-none p-0">
                   {entry.items.map((item) => (
-                    <li key={item} className="relative pb-1.5 ps-4 text-[14px] leading-relaxed text-lc-fog">
+                    <li key={item} className="relative pb-1.5 ps-4 text-lc-ui leading-relaxed text-lc-fog">
                       <span aria-hidden className="absolute top-[9px] start-0 size-1 rounded-full bg-lc-slate" />
                       {item}
                     </li>

@@ -283,6 +283,10 @@
     "steerReturnS": {
       "label": "Retour de la direction"
     },
+    "steerSensitivity": {
+      "label": "Sensibilité de la direction",
+      "hint": "Plus bas : braquage plus doux sur un appui bref"
+    },
     "halfThrottle": {
       "label": "Demi-accélérateur"
     },
@@ -616,6 +620,22 @@
       "label": "Cartes d’événements de course",
       "hint": "En course contre l’IA : une carte du pilote quand une voiture gagne, prend la tête, signe le tour le plus rapide, s’arrête au stand ou abandonne, et un bandeau sur une bagarre serrée avec sa prévision."
     },
+    "noticeSize": {
+      "label": "Alertes de course",
+      "hint": "Compact affiche les alertes de limites de piste, de drapeaux et de pénalités sur une seule ligne fine, sans la ligne de détail.",
+      "options": {
+        "full": "Complet",
+        "compact": "Compact"
+      }
+    },
+    "raceMessages": {
+      "label": "Messages de course",
+      "hint": "Pénalités seules masque les alertes de drapeau jaune et vert, « Piste dégagée » et l’alerte hors piste. Les pénalités, avertissements, drapeaux bleus et disqualifications restent toujours affichés.",
+      "options": {
+        "all": "Tous",
+        "penalties": "Pénalités seules"
+      }
+    },
     "boardWidget": {
       "label": "Classement",
       "options": {
@@ -773,6 +793,29 @@
     },
     "replayMusic": {
       "label": "Musique des résultats et du replay"
+    },
+    "uiSound": {
+      "label": "Sons de l'interface",
+      "hint": "Des sons doux quand vous parcourez les menus. Jamais pendant la conduite.",
+      "off": "Les sons de l'interface sont désactivés"
+    },
+    "uiSoundSet": {
+      "label": "Jeu de sons",
+      "options": {
+        "felt": "Piano doux",
+        "desk": "Bureau",
+        "marimba": "Marimba",
+        "synth": "Synthé"
+      },
+      "details": {
+        "felt": "Un vrai piano droit, joué doucement",
+        "desk": "Tapotements, clics et interrupteurs, sans notes",
+        "marimba": "Un vrai marimba joué avec des mailloches douces",
+        "synth": "De douces cloches de verre, créées par le jeu lui-même"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "Volume de l'interface"
     },
     "autoUpload": {
       "label": "Envoi auto des meilleurs tours"
@@ -1287,6 +1330,7 @@
   },
   "audio": {
     "sound": "Son",
+    "interfaceSound": "Sons de l'interface",
     "music": "Musique",
     "musicSource": "Toute la musique est faite d’enregistrements classiques du domaine public (CC0 ou œuvres du gouvernement américain), vous pouvez donc la laisser dans vos streams et vidéos. Les contrôles automatiques de droits d’auteur peuvent quand même confondre un morceau avec un autre enregistrement de la même œuvre.",
     "menuTracks": "Pistes des menus",

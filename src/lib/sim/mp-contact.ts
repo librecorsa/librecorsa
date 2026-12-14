@@ -32,6 +32,22 @@ export const ghostsOpeningLap = (mode: CollisionMode): boolean => mode === "ghos
  */
 export const inOpeningLapGhost = (distM: number, lapLengthM: number): boolean => distM < Math.min(lapLengthM, OPENING_LAP_GHOST_MAX_M);
 
+/** The end of the opening lap's ghost is counted down from this many seconds before a car reaches it */
+export const OPENING_LAP_GHOST_COUNT_S = 3;
+/** The slowest a car is taken to go for that count (m/s): one stopped short of the end is not told "3" for good from afar */
+const OPENING_LAP_GHOST_COUNT_MIN_MS = 5;
+
+/**
+ * The count to the end of a car's opening-lap ghost: 3, 2 or 1 (whole seconds left at `speedMs` to the distance
+ * `inOpeningLapGhost` ends at), or null when it is further off or already past it
+ */
+export function openingLapGhostCountdown(distM: number, speedMs: number, lapLengthM: number): number | null {
+  const leftM = Math.min(lapLengthM, OPENING_LAP_GHOST_MAX_M) - distM;
+  if (!(leftM > 0)) return null;
+  const leftS = leftM / Math.max(OPENING_LAP_GHOST_COUNT_MIN_MS, Number.isFinite(speedMs) ? speedMs : 0);
+  return leftS <= OPENING_LAP_GHOST_COUNT_S ? Math.max(1, Math.ceil(leftS)) : null;
+}
+
 /** Stationary with no driver input for this long -> AFK ghost (s) */
 export const MP_AFK_GHOST_S = 8.0;
 /** Speed below which a car with no inputs counts toward AFK ghosting (m/s, ~5.4 km/h) */

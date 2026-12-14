@@ -4,6 +4,8 @@
  * menus name as the player's, and what a wheel type change keeps.
  */
 import type { PadAction } from "./bindings";
+import { padUsbIds } from "./menu-gamepad";
+import { knownDevice } from "./wheel-devices";
 import {
   WHEEL_TYPE_DEFAULTS,
   isVirtualPad,
@@ -84,4 +86,17 @@ export function parseRotation(text: string): number | null {
   const n = Number(text.trim().replace(/°$/, "").trim());
   if (!Number.isFinite(n) || text.trim() === "") return null;
   return Math.min(ROTATION_MAX_DEG, Math.max(ROTATION_MIN_DEG, Math.round(n)));
+}
+
+/**
+ * A wheel base still on the USB id it shows before its maker's driver switches it (a Thrustmaster "FFB Wheel" b65d, a
+ * TX, TS-XW or TS-PC on its boot id, an RS50 on c275), by the ids in its Gamepad.id; null for any other device. On that
+ * id the base is a generic stand-in: its rotation is short, its buttons are laid out another way and it takes no force
+ * (#337: a T300 RS GT that would not hold a small angle while calibrating), so the setup screen says to install the
+ * driver and plug the wheel in again, before anything is calibrated against it
+ */
+export function wheelNotInOwnMode(padId: string): { mode: "startup"; name: string } | null {
+  const ids = padUsbIds(padId);
+  const known = ids === null ? null : knownDevice(ids.vendorId, ids.productId);
+  return known?.kind === "base" && known.mode === "startup" ? { mode: "startup", name: known.name } : null;
 }

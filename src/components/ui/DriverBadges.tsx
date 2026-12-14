@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { t, useI18nState } from "@/i18n/runtime";
 import type { MessageKey } from "@/i18n/types";
 import {
@@ -25,7 +24,9 @@ import { Badge, type BadgeToneProp, type BadgeVariant } from "./Badge";
 import { IconButton } from "./Button";
 import { Icon } from "./icons/Icon";
 import type { IconName } from "./icons/registry";
-import { cx, uiZoomOf } from "./styles";
+import { Popover } from "./Popover";
+import { cx } from "./styles";
+import { Tooltip } from "./Tooltip";
 
 /*
  * The words come from the language runtime (`t`, re-rendered by useI18nState) rather than the provider, so the badges
@@ -121,19 +122,8 @@ function tooltipOf(b: DriverBadge): string {
   return detail ? t("board.driverBadges.tooltip", { label, detail }) : label;
 }
 
-interface PopoverPlace {
-  left: number;
-  top?: number;
-  bottom?: number;
-  width: number;
-  maxHeight: number;
-  zoomed: boolean;
-}
-
-const POP_GAP = 8;
-const POP_MARGIN = 12;
-
 interface RecordPopoverProps {
+  open: boolean;
   anchor: HTMLElement | null;
   driverName?: string;
   scopedBoards: readonly RecordBoard[];
@@ -147,6 +137,7 @@ interface RecordPopoverProps {
 }
 
 const RecordPopover: React.FC<RecordPopoverProps> = ({
+  open,
   anchor,
   driverName,
   scopedBoards,
@@ -159,11 +150,15 @@ const RecordPopover: React.FC<RecordPopoverProps> = ({
   onClose,
 }) => {
   useI18nState();
-  const popRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const hasOtherRecords = Boolean(context && context.scope !== "all" && allBoards.length > scopedBoards.length);
   const [showAll, setShowAll] = useState(false);
-  const [place, setPlace] = useState<PopoverPlace | null>(null);
+  // Each opening starts on the board's own scope, as when the card was mounted afresh for every opening
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setShowAll(false);
+  }
 
   const shownBoards = showAll || !context || context.scope === "all" ? allBoards : scopedBoards;
   const groups = groupBoardsByVehicle(shownBoards);
@@ -176,76 +171,23 @@ const RecordPopover: React.FC<RecordPopoverProps> = ({
         ? VEHICLE_CLASS_META[context.classId].label
         : null;
 
-  const measure = useCallback(() => {
-    if (!anchor) return;
-    const zoom = uiZoomOf(anchor);
-    const r = anchor.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const desiredW = Math.min(352, vw - POP_MARGIN * 2);
-    const below = vh - r.bottom - POP_MARGIN;
-    const above = r.top - POP_MARGIN;
-    const up = below < 240 && above > below;
-    const clampedLeft = Math.max(POP_MARGIN, Math.min(r.left, vw - desiredW - POP_MARGIN));
-    setPlace({
-      left: clampedLeft / zoom,
-      top: up ? undefined : (r.bottom + POP_GAP) / zoom,
-      bottom: up ? (vh - r.top + POP_GAP) / zoom : undefined,
-      width: desiredW / zoom,
-      maxHeight: Math.min(420, Math.max(180, (up ? above : below) - POP_GAP)) / zoom,
-      zoomed: zoom !== 1,
-    });
-  }, [anchor]);
-
-  useLayoutEffect(() => {
-    measure();
-  }, [measure]);
-
-  useEffect(() => {
-    const onDown = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (popRef.current?.contains(target) || anchor?.contains(target)) return;
-      onClose(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        onClose(true);
-      }
-    };
-    window.addEventListener("pointerdown", onDown, true);
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("resize", measure);
-    window.addEventListener("scroll", measure, true);
-    return () => {
-      window.removeEventListener("pointerdown", onDown, true);
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("resize", measure);
-      window.removeEventListener("scroll", measure, true);
-    };
-  }, [anchor, measure, onClose]);
-
-  if (!place || typeof document === "undefined") return null;
-
   const formatCircuit = (id: string) => (circuitName ? circuitName(id) : humanizeTrack(id));
 
-  return createPortal(
-    <div
-      ref={popRef}
+  return (
+    <Popover
+      open={open}
+      anchor={anchor}
+      // Esc and Back put the focus back on the badge; a press elsewhere or the board scrolling away leave it
+      onClose={(why) => onClose(why === "escape" || why === "back")}
+      side="bottom"
+      align="start"
+      offset={8}
+      margin={12}
+      width={352}
+      maxHeight={420}
       role="dialog"
       aria-labelledby={titleId}
-      className={cx(
-        "fixed z-(--z-lc-notice) flex flex-col gap-2.5 overflow-hidden rounded-lc-tile border border-white/10 bg-lc-carbon/98 p-3.5 text-lc-chalk shadow-lc-pop backdrop-blur-md",
-        place.zoomed ? "lc-ui-zoom" : undefined,
-      )}
-      style={{
-        left: place.left,
-        top: place.top,
-        bottom: place.bottom,
-        width: place.width,
-        maxHeight: place.maxHeight,
-      }}
+      className="flex flex-col gap-2.5 overflow-hidden rounded-lc-tile border border-white/10 bg-lc-carbon/98 p-3.5 text-lc-chalk shadow-lc-pop backdrop-blur-md"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-2">
@@ -379,8 +321,7 @@ const RecordPopover: React.FC<RecordPopoverProps> = ({
           {t("board.driverBadges.tapCircuit")}
         </p>
       ) : null}
-    </div>,
-    document.body,
+    </Popover>
   );
 };
 
@@ -492,6 +433,9 @@ export const DriverBadges: React.FC<DriverBadgesProps> = ({
   useI18nState();
   const [openAnchor, setOpenAnchor] = useState<HTMLElement | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  // The card stays mounted after its first opening, so it can fade out from the badge it opened from
+  const shownFrom = useRef<HTMLElement | null>(null);
+  if (openAnchor) shownFrom.current = openAnchor;
 
   const visible = filterBadgesForContext(badges, context);
   const rawRecord = badges.find((b) => b.type === "track_record");
@@ -542,27 +486,27 @@ export const DriverBadges: React.FC<DriverBadgesProps> = ({
             if (!canOpenPopover) return <React.Fragment key={p.key}>{badgeEl}</React.Fragment>;
             const isOpen = openAnchor !== null;
             return (
-              <button
-                key={p.key}
-                type="button"
-                title={p.title}
-                aria-label={t("board.driverBadges.inspect", { badge: p.ariaLabel })}
-                aria-haspopup="dialog"
-                aria-expanded={isOpen}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const btn = e.currentTarget;
-                  if (openAnchor === btn) {
-                    setOpenAnchor(null);
-                  } else {
-                    openerRef.current = btn;
-                    setOpenAnchor(btn);
-                  }
-                }}
-                className="group/fl inline-flex cursor-pointer appearance-none rounded-lc-nub border-0 bg-transparent p-0 focus-visible:ring-2 focus-visible:ring-lc-volt focus-visible:outline-none active:scale-[0.97]"
-              >
-                {badgeEl}
-              </button>
+              <Tooltip key={p.key} content={p.title}>
+                <button
+                  type="button"
+                  aria-label={t("board.driverBadges.inspect", { badge: p.ariaLabel })}
+                  aria-haspopup="dialog"
+                  aria-expanded={isOpen}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const btn = e.currentTarget;
+                    if (openAnchor === btn) {
+                      setOpenAnchor(null);
+                    } else {
+                      openerRef.current = btn;
+                      setOpenAnchor(btn);
+                    }
+                  }}
+                  className="group/fl inline-flex cursor-pointer appearance-none rounded-lc-nub border-0 bg-transparent p-0 focus-visible:ring-2 focus-visible:ring-lc-volt focus-visible:outline-none active:scale-[0.97]"
+                >
+                  {badgeEl}
+                </button>
+              </Tooltip>
             );
           });
         }
@@ -592,9 +536,10 @@ export const DriverBadges: React.FC<DriverBadgesProps> = ({
           </Badge>
         );
       })}
-      {openAnchor && canOpenPopover ? (
+      {canOpenPopover && shownFrom.current ? (
         <RecordPopover
-          anchor={openAnchor}
+          open={openAnchor !== null}
+          anchor={openAnchor ?? shownFrom.current}
           driverName={driverName}
           scopedBoards={scopedBoards}
           allBoards={allBoards}
@@ -687,7 +632,7 @@ export const BadgeLegend: React.FC<BadgeLegendProps> = ({ badges, context, class
               );
             })}
           </span>
-          <span className="text-[12px] leading-none text-lc-fog">{t("board.driverBadges.legend.weekly", { medals: weeklyGroup(weekly) })}</span>
+          <span className="text-lc-caption leading-none text-lc-fog">{t("board.driverBadges.legend.weekly", { medals: weeklyGroup(weekly) })}</span>
         </li>
       ) : null}
       {others.map((type) => {
@@ -702,7 +647,7 @@ export const BadgeLegend: React.FC<BadgeLegendProps> = ({ badges, context, class
                 {short ? <bdi>{short}</bdi> : null}
               </Badge>
             </span>
-            <span className="text-[12px] leading-none text-lc-fog">{t(MEANING[type])}</span>
+            <span className="text-lc-caption leading-none text-lc-fog">{t(MEANING[type])}</span>
           </li>
         );
       })}

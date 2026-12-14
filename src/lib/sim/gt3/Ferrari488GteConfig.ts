@@ -183,15 +183,18 @@ const mode = (performance_mode_name: PerformanceModeName): PerformanceModeData =
 });
 
 /**
- * Six-speed sequential on the 3.4285 final drive (14:48; the setup's others run 2.8125 to 3.9166) [spec drivetrain.ini,
- * final.rto]: ≈ 276 km/h in sixth at the 6810 rpm limiter, which it reaches on the flat. An up-shift is 50 ms between
+ * Six-speed sequential on a 3.1818 final drive (11:35), longer than the data's 3.4285 (14:48; its setup's others run
+ * 2.8125 to 3.9166) [spec drivetrain.ini, final.rto], which ran out of revs at 269 km/h on the loaded tyre, short of
+ * what the car does on a banking or a long straight: 290 km/h in sixth at the 6810 rpm limiter, which it just reaches
+ * in still air on its power and drag (they would stop it at 290.3 km/h; 305 km/h in a full tow) [design, measured in
+ * scripts/verify/verify-ferrari-488-gte.ts]. An up-shift is 50 ms between
  * gears with the ignition cut for 60 ms [spec CHANGE_UP_TIME, AUTO_CUTOFF_TIME]; no clutch on the way up (UPSHIFT_PROFILE
  * NONE)
  */
 const GEARBOX = {
   ratios: [2.5, 1.875, 1.5, 1.258, 1.098, 0.964],
   reverse: 3.0,
-  finalDrive: 3.4285,
+  finalDrive: 3.1818,
   shiftTimeS: 0.06,
   // [spec CHANGE_DN_TIME]
   downshiftTimeS: 0.07,

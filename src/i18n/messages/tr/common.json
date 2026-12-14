@@ -50,6 +50,18 @@
     "position": "Pozisyon {position}",
     "qualityDescription": ": {description}"
   },
+  "standings": {
+    "placesGained": "{places, plural, other {# sıra kazanıldı}}",
+    "placesLost": "{places, plural, other {# sıra kaybedildi}}",
+    "placesHeld": "Değişmedi",
+    "medal": "{place, select, 1 {Altın madalya} 2 {Gümüş madalya} other {Bronz madalya}}",
+    "locked": "Kilitli",
+    "medalLocked": "{place, select, 1 {Altın madalya, kilitli} 2 {Gümüş madalya, kilitli} other {Bronz madalya, kilitli}}",
+    "achievementLocked": "<title></title><sr>, kilitli</sr>",
+    "fastestLap": "En hızlı tur",
+    "streakHistory": "Son {total} içinde {kept} kez seri sürdü",
+    "progress": "{done}/{total}"
+  },
   "delta": {
     "spoken": "{trend, select, level {Eşit} faster {{seconds} saniye daha hızlı} other {{seconds} saniye daha yavaş}}{best, select, yes {, en iyi} other {}}",
     "best": "En iyi"
@@ -144,10 +156,26 @@
   "dialog": {
     "close": "Kapat"
   },
+  "tooltip": {
+    "about": "{label} hakkında"
+  },
   "modderWork": {
     "physics": "{title} (fizik)",
     "tyres": "{title} (lastikler)",
     "engineSound": "{title} (motor sesi)",
     "sound": "{title} (ses)"
+  },
+  "notifications": {
+    "region": "Bildirimler",
+    "promptsRegion": "Öneriler",
+    "screenRegion": "Bu ekrandaki mesajlar",
+    "dismiss": "Kapat",
+    "notNow": "Şimdi değil",
+    "countShort": "×{count}",
+    "countSpoken": "{count, plural, other {# kez}}"
+  },
+  "hold": {
+    "again": "Onaylamak için tekrar bas",
+    "spoken": "Onaylamak için basılı tut veya iki kez bas."
   }
 }

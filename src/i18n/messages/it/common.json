@@ -50,6 +50,18 @@
     "position": "Posizione {position}",
     "qualityDescription": ": {description}"
   },
+  "standings": {
+    "placesGained": "{places, plural, one {# posizione guadagnata} other {# posizioni guadagnate}}",
+    "placesLost": "{places, plural, one {# posizione persa} other {# posizioni perse}}",
+    "placesHeld": "Invariato",
+    "medal": "{place, select, 1 {Medaglia d’oro} 2 {Medaglia d’argento} other {Medaglia di bronzo}}",
+    "locked": "Bloccato",
+    "medalLocked": "{place, select, 1 {Medaglia d’oro, bloccata} 2 {Medaglia d’argento, bloccata} other {Medaglia di bronzo, bloccata}}",
+    "achievementLocked": "<title></title><sr>, bloccato</sr>",
+    "fastestLap": "Giro più veloce",
+    "streakHistory": "{kept} degli ultimi {total} senza interrompere la serie",
+    "progress": "{done} di {total}"
+  },
   "delta": {
     "spoken": "{trend, select, level {Pari} faster {{seconds} secondi in meno} other {{seconds} secondi in più}}{best, select, yes {, migliore} other {}}",
     "best": "Migliore"
@@ -144,10 +156,26 @@
   "dialog": {
     "close": "Chiudi"
   },
+  "tooltip": {
+    "about": "Informazioni su {label}"
+  },
   "modderWork": {
     "physics": "{title} (fisica)",
     "tyres": "{title} (pneumatici)",
     "engineSound": "{title} (suono del motore)",
     "sound": "{title} (suono)"
+  },
+  "notifications": {
+    "region": "Notifiche",
+    "promptsRegion": "Suggerimenti",
+    "screenRegion": "Messaggi di questa schermata",
+    "dismiss": "Chiudi",
+    "notNow": "Non ora",
+    "countShort": "×{count}",
+    "countSpoken": "{count, plural, one {una volta} other {# volte}}"
+  },
+  "hold": {
+    "again": "Premi di nuovo per confermare",
+    "spoken": "Tieni premuto per confermare o premi due volte."
   }
 }

@@ -136,7 +136,7 @@ export function ReportDriverDialog({
           <TextField label={tx("details")} placeholder={tx("detailsPlaceholder")} value={text} onChange={setText} maxLength={300} multiline rows={3} />
           <p className="lc-hint m-0">{tx("note")}</p>
           {state.kind === "failed" ? (
-            <p role="alert" className="m-0 flex items-start gap-2 text-[14px] font-medium text-lc-loss">
+            <p role="alert" className="m-0 flex items-start gap-2 text-lc-ui font-medium text-lc-loss">
               <Icon name="error" className="mt-0.5" />
               {state.error}
             </p>

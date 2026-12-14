@@ -804,7 +804,10 @@ export class F1Physics2026 {
     return m < 1 && m > 0.05 && this.massKg > 0 ? (this.aeroDragN * (1 - m)) / m / this.massKg : 0;
   }
 
-  /** Damage (car-damage.ts): on the LC26 model the aero loss only, through the wake multipliers */
+  /**
+   * Damage (car-damage.ts): on the LC26 model the aero loss, through the wake multipliers, and the loss of drive once
+   * the car is out (`powerMult`: the engine's and the MGU-K's drive torque, in `engineTorque`)
+   */
   public setDamageEffects(effects: Readonly<CarDamageEffects> | null): void {
     this.damage = effects;
     if (this.lastWake) this.aeroWakeState = withDamage(this.lastWake, effects) ?? this.lastWake;
@@ -2350,8 +2353,12 @@ export class F1Physics2026 {
       const full = this.torqueLut.evaluate(rpm) * (1 + drv.boostBar);
       ice = coast + (full - coast) * shapedThrottle;
     }
+    // Damage that puts the car out takes the drive of both away (what holds the car back stays)
+    const powerMult = this.damage?.powerMult ?? 1;
+    if (ice > 0) ice *= powerMult;
     drv.iceTorqueNm = ice;
-    const mguk = drv.shiftTimerS > 0 ? Math.min(0, drv.mgukTorqueNm) : drv.mgukTorqueNm;
+    let mguk = drv.shiftTimerS > 0 ? Math.min(0, drv.mgukTorqueNm) : drv.mgukTorqueNm;
+    if (mguk > 0) mguk *= powerMult;
     return ice + mguk;
   }
 

@@ -50,6 +50,18 @@
     "position": "{position}위",
     "qualityDescription": ": {description}"
   },
+  "standings": {
+    "placesGained": "{places, plural, other {#계단 상승}}",
+    "placesLost": "{places, plural, other {#계단 하락}}",
+    "placesHeld": "변동 없음",
+    "medal": "{place, select, 1 {금메달} 2 {은메달} other {동메달}}",
+    "locked": "잠김",
+    "medalLocked": "{place, select, 1 {금메달, 잠김} 2 {은메달, 잠김} other {동메달, 잠김}}",
+    "achievementLocked": "<title></title><sr>, 잠김</sr>",
+    "fastestLap": "패스티스트 랩",
+    "streakHistory": "최근 {total}회 중 {kept}회 유지",
+    "progress": "{done}/{total}"
+  },
   "delta": {
     "spoken": "{trend, select, level {동일} faster {{seconds}초 빠름} other {{seconds}초 느림}}{best, select, yes {, 최고 기록} other {}}",
     "best": "최고"
@@ -144,10 +156,26 @@
   "dialog": {
     "close": "닫기"
   },
+  "tooltip": {
+    "about": "{label} 정보"
+  },
   "modderWork": {
     "physics": "{title} (물리)",
     "tyres": "{title} (타이어)",
     "engineSound": "{title} (엔진 사운드)",
     "sound": "{title} (사운드)"
+  },
+  "notifications": {
+    "region": "알림",
+    "promptsRegion": "안내",
+    "screenRegion": "이 화면의 메시지",
+    "dismiss": "닫기",
+    "notNow": "나중에",
+    "countShort": "×{count}",
+    "countSpoken": "{count, plural, other {#회}}"
+  },
+  "hold": {
+    "again": "확인하려면 한 번 더 누르세요",
+    "spoken": "길게 눌러 확인하거나 두 번 누르세요."
   }
 }

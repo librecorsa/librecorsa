@@ -2,12 +2,13 @@
 
 import React, { useState } from "react";
 import { useTranslations } from "use-intl/react";
-import { Button, ConfirmDialog, SettingRow } from "@/components/ui";
+import { Button, ConfirmDialog, SettingRow, StatusBanner } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { KeyCap } from "@/components/ui/prompts";
 import { isTouchDevice } from "@/lib/input/touch-input";
 import { keyLabel, padButtonLabel } from "@/lib/input/bindings";
 import { DEFAULT_HUD_PRESET, type HudPreset } from "@/lib/settings/hud-layouts";
+import { SoftwareRenderNotice } from "@/components/menu/SoftwareRenderNotice";
 import { GtSimCard } from "../gt-sim-rows";
 import { TinyPedalCard } from "../tinypedal-rows";
 import {
@@ -41,6 +42,8 @@ import {
   playerNames,
   preRaceShow,
   raceEventCards,
+  noticeSize,
+  raceMessages,
   gtLikeRows,
   pressureUnit,
   quality,
@@ -104,6 +107,9 @@ export function GraphicsTab() {
   // Ultra's upscaling is Ultra's own (WebGPU's temporal resolve): the row shows only while Ultra is chosen
   const ultraChosen = env.settings.graphics.quality === "ultra" && env.ultraAvailable;
   return (
+    <>
+    {/* Drawing on the CPU (hardware acceleration off in the browser): said first, until it is closed */}
+    <SoftwareRenderNotice spot="settings" />
     <SettingsCard
       title={tx("title")}
       before={<RendererStatusRow />}
@@ -133,11 +139,12 @@ export function GraphicsTab() {
         <Badge tone="warn" size="sm">
           {tx("experimental")}
         </Badge>
-        <Button size="sm" variant="secondary" disabled={vrOff !== null || env.vrActive} onClick={() => env.onEnterVr?.()}>
+        <Button size="sm" variant="secondary" disabledReason={vrOff ?? undefined} disabled={env.vrActive} onClick={() => env.onEnterVr?.()}>
           {env.vrActive ? tx("inVr") : tx("enterVr")}
         </Button>
       </SettingRow>
     </SettingsCard>
+    </>
   );
 }
 
@@ -166,7 +173,7 @@ function RendererStatusRow() {
     : tx(toUltra ? "ultraWaitingLater" : "ultraLeavingLater");
   return (
     <SettingRow label={tx(toUltra ? "ultraWaiting" : "ultraLeaving")} hint={hint} disabled={!status.onSwitchNow} disabledReason={hint}>
-      <Button size="sm" variant="secondary" disabled={!status.onSwitchNow} onClick={() => status.onSwitchNow?.()}>
+      <Button size="sm" variant="secondary" disabledReason={status.onSwitchNow ? undefined : hint} onClick={() => status.onSwitchNow?.()}>
         {tx("switchNow")}
       </Button>
     </SettingRow>
@@ -219,7 +226,7 @@ export function HudTab() {
       <GtSimCard />
       {/* TinyPedal's modular widget switches, while it is the one chosen */}
       <TinyPedalCard />
-      <SettingsCard title={tx("title")} rows={[deltaBar, lapSummary, mirror, radar, playerNames, preRaceShow, fullPodium, raceEventCards, boardWidget, engineeringTelemetry, fpsCounter, ...hudAdvanced]} />
+      <SettingsCard title={tx("title")} rows={[deltaBar, lapSummary, mirror, radar, playerNames, preRaceShow, fullPodium, raceEventCards, noticeSize, raceMessages, boardWidget, engineeringTelemetry, fpsCounter, ...hudAdvanced]} />
     </>
   );
 }
@@ -248,7 +255,12 @@ export function CameraTab() {
           disabled={!env.onOpenSeatPanel}
           disabledReason={tx("adjustSeatOff", { key: cameraKey, button: cameraButton })}
         >
-          <Button size="sm" variant="secondary" disabled={!env.onOpenSeatPanel} onClick={() => env.onOpenSeatPanel?.()}>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabledReason={env.onOpenSeatPanel ? undefined : tx("adjustSeatOff", { key: cameraKey, button: cameraButton })}
+            onClick={() => env.onOpenSeatPanel?.()}
+          >
             {tx("adjust")}
           </Button>
         </SettingRow>
@@ -257,7 +269,7 @@ export function CameraTab() {
           disabled={!nudged}
           disabledReason={tx("resetSeatsOff")}
         >
-          <Button size="sm" variant="danger" disabled={!nudged} onClick={() => setAsking(true)}>
+          <Button size="sm" variant="danger" disabledReason={nudged ? undefined : tx("resetSeatsOff")} onClick={() => setAsking(true)}>
             {tx("resetSeatsButton")}
           </Button>
         </SettingRow>
@@ -321,16 +333,15 @@ export function ScreensTab() {
         rows={[screensMode, screenSize, screenDistance, screenBezel, sideAngle, eyeHeight]}
         first
         before={
-          notice ? (
-            <p role="status" className="rounded-lc-row border border-lc-caution/40 bg-lc-caution/10 px-3.5 py-2.5 text-[13px] leading-snug text-lc-chalk">
-              {notice}
-            </p>
-          ) : undefined
+          // Always in the page (empty, it takes no room), so a notice that appears with a resize is read out
+          <StatusBanner tone={triple ? "warn" : "info"} emptyClassName="sr-only">
+            {notice}
+          </StatusBanner>
         }
       >
         <div className="flex flex-col gap-3 px-1 pt-1">
           <ScreensDiagram screens={screens} aspect={aspect} label={tx("diagramLabel")} />
-          <ul className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-lc-slate tabular-nums">
+          <ul className="flex flex-wrap gap-x-5 gap-y-1 text-lc-ui-sm text-lc-slate tabular-nums">
             <li>{tx("picture", { width: cm(rig.w), height: cm(rig.h) })}</li>
             <li>{tx("trueFov", { degrees: trueFovDeg.toFixed(1) })}</li>
             {total !== null ? <li>{tx("total", { degrees: Math.round(total) })}</li> : null}

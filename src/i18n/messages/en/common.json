@@ -50,6 +50,18 @@
     "position": "Position {position}",
     "qualityDescription": ": {description}"
   },
+  "standings": {
+    "placesGained": "{places, plural, one {# place gained} other {# places gained}}",
+    "placesLost": "{places, plural, one {# place lost} other {# places lost}}",
+    "placesHeld": "No change",
+    "medal": "{place, select, 1 {Gold medal} 2 {Silver medal} other {Bronze medal}}",
+    "locked": "Locked",
+    "medalLocked": "{place, select, 1 {Gold medal, locked} 2 {Silver medal, locked} other {Bronze medal, locked}}",
+    "achievementLocked": "<title></title><sr>, locked</sr>",
+    "fastestLap": "Fastest lap",
+    "streakHistory": "Kept {kept} of the last {total}",
+    "progress": "{done} of {total}"
+  },
   "delta": {
     "spoken": "{trend, select, level {Level} faster {{seconds} seconds faster} other {{seconds} seconds slower}}{best, select, yes {, best} other {}}",
     "best": "Best"
@@ -144,10 +156,26 @@
   "dialog": {
     "close": "Close"
   },
+  "tooltip": {
+    "about": "About {label}"
+  },
   "modderWork": {
     "physics": "{title} (physics)",
     "tyres": "{title} (tyres)",
     "engineSound": "{title} (engine sound)",
     "sound": "{title} (sound)"
+  },
+  "notifications": {
+    "region": "Notifications",
+    "promptsRegion": "Prompts",
+    "screenRegion": "Messages on this screen",
+    "dismiss": "Dismiss",
+    "notNow": "Not now",
+    "countShort": "×{count}",
+    "countSpoken": "{count, plural, one {once} other {# times}}"
+  },
+  "hold": {
+    "again": "Press again to confirm",
+    "spoken": "Hold to confirm, or press twice."
   }
 }

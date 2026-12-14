@@ -186,7 +186,7 @@ export const ConditionsPanel: React.FC<ConditionsPanelProps> = ({
                 <li key={WEATHER_NODE_LABELS[idx]}>
                   <Well className="flex h-full flex-col items-center gap-0.5 px-1.5 py-2 text-center">
                     <span className="lc-hint">{WEATHER_NODE_LABELS[idx]}</span>
-                    <span className="text-[12px] leading-tight font-semibold text-lc-chalk">{SKY_COVER_SPECS[node.sky].label}</span>
+                    <span className="text-lc-caption leading-tight font-semibold text-lc-chalk">{SKY_COVER_SPECS[node.sky].label}</span>
                     <span className="lc-mono text-[11px] text-lc-fog">
                       {node.rainChance > 0 ? tx("rainChance", { chance: String(Math.round(node.rainChance)) }) : temp(node.temperatureC)}
                     </span>

@@ -283,6 +283,10 @@
     "steerReturnS": {
       "label": "Ritorno dello sterzo"
     },
+    "steerSensitivity": {
+      "label": "Sensibilità sterzo",
+      "hint": "Più bassa sterza più dolcemente al tocco di un tasto"
+    },
     "halfThrottle": {
       "label": "Mezzo acceleratore"
     },
@@ -616,6 +620,22 @@
       "label": "Schede eventi di gara",
       "hint": "Nelle gare contro IA: la scheda del pilota quando un’auto vince, passa in testa, fa il giro più veloce, si ferma ai box o si ritira, e una barra su una lotta ravvicinata con la sua previsione."
     },
+    "noticeSize": {
+      "label": "Avvisi di gara",
+      "hint": "Compatti mostra gli avvisi su limiti della pista, bandiere e penalità in una sola riga sottile, senza la riga di dettaglio.",
+      "options": {
+        "full": "Completi",
+        "compact": "Compatti"
+      }
+    },
+    "raceMessages": {
+      "label": "Messaggi di gara",
+      "hint": "Solo penalità nasconde gli avvisi di bandiera gialla e verde, «Pista libera» e l’avviso di fuori pista. Penalità, avvertimenti, bandiere blu e squalifiche sono sempre visibili.",
+      "options": {
+        "all": "Tutti",
+        "penalties": "Solo penalità"
+      }
+    },
     "boardWidget": {
       "label": "Classifica",
       "options": {
@@ -773,6 +793,29 @@
     },
     "replayMusic": {
       "label": "Musica di risultati e replay"
+    },
+    "uiSound": {
+      "label": "Suoni dell'interfaccia",
+      "hint": "Suoni delicati mentre ti muovi nei menu. Mai durante la guida.",
+      "off": "I suoni dell'interfaccia sono disattivati"
+    },
+    "uiSoundSet": {
+      "label": "Set di suoni",
+      "options": {
+        "felt": "Pianoforte morbido",
+        "desk": "Scrivania",
+        "marimba": "Marimba",
+        "synth": "Synth"
+      },
+      "details": {
+        "felt": "Un vero pianoforte verticale, suonato piano",
+        "desk": "Tocchi, clic e interruttori, senza note",
+        "marimba": "Una vera marimba con battenti morbidi",
+        "synth": "Morbide campane di vetro, create dal gioco stesso"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "Volume dell'interfaccia"
     },
     "autoUpload": {
       "label": "Carica in automatico i giri migliori"
@@ -1287,6 +1330,7 @@
   },
   "audio": {
     "sound": "Suono",
+    "interfaceSound": "Suoni dell'interfaccia",
     "music": "Musica",
     "musicSource": "Tutta la musica è composta da registrazioni classiche di pubblico dominio (CC0 o opere del governo USA), quindi puoi lasciarla accesa in stream e video. I controlli automatici del copyright possono comunque scambiare un brano per un’altra registrazione della stessa opera.",
     "menuTracks": "Brani dei menu",

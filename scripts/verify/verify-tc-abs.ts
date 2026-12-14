@@ -189,7 +189,8 @@ const BASELINE: Record<VehicleModelId, { t100: number }> = {
   "vanwall-680": { t100: 2.9833333333333254 },
   "lc-lmdh": { t100: 3.1749999999999914 },
   "nissan-r33-jgtc": { t100: 3.5666666666666567 },
-  "nissan-r32-jtcc": { t100: 5.116666666666711 },
+  // 5.12 s until its semi-pro dials got TC 3 (they had none): the TC now holds the launch's wheelspin
+  "nissan-r32-jtcc": { t100: 5.73 },
   "bmw-m1-procar": { t100: 4.875000000000032 },
   "vw-scirocco-gtx": { t100: 7.541666666666831 },
   "chaparral-2d": { t100: 4.733333333333358 },

@@ -85,14 +85,14 @@ const GridList: React.FC<{ grid: GridSlot[]; drawn: boolean; drawnNote: string }
     <ol className="m-0 grid list-none grid-cols-2 gap-x-3 gap-y-1 p-0 sm:grid-cols-3">
       {grid.map((g, i) => (
         <li key={g.code} className={`flex items-center gap-2 rounded-lc-nub px-2 py-1 ${g.player ? "bg-lc-volt/10" : ""}`}>
-          <span className="lc-data w-[2.5ch] text-end text-[12px] text-lc-slate">{i + 1}</span>
+          <span className="lc-data w-[2.5ch] text-end text-lc-caption text-lc-slate">{i + 1}</span>
           <span
             aria-hidden
             className={`h-3 w-1 shrink-0 rounded-full ${g.player && !g.color ? "bg-lc-volt" : ""}`}
             // ui-allow: hex-in-style a team's own colour is data, as is the player's
             style={g.color ? { background: g.color } : undefined}
           />
-          <span className={`lc-data text-[13px] ${g.player ? "text-lc-volt" : "text-lc-chalk"}`}>{g.code}</span>
+          <span className={`lc-data text-lc-ui-sm ${g.player ? "text-lc-volt" : "text-lc-chalk"}`}>{g.code}</span>
         </li>
       ))}
     </ol>
@@ -185,7 +185,7 @@ export const RaceSetupPanel: React.FC<RaceSetupPanelProps> = ({
               })}
             </span>
           </span>
-          <Button ref={startRef} variant="primary" size="lg" onClick={onStart} prompt={mode === "pad" ? <PadGlyph button="menu" family={family} /> : undefined}>
+          <Button ref={startRef} variant="primary" size="lg" onClick={onStart} data-sound="start" prompt={mode === "pad" ? <PadGlyph button="menu" family={family} /> : undefined}>
             {tx("startRace")}
           </Button>
         </div>

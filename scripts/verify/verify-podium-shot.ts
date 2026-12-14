@@ -136,6 +136,20 @@ console.log("Parked on the start/finish straight, in frame");
     check("all three in frame through the move, wide screen", inFrame(16 / 9));
     check("and on a phone held upright", inFrame(9 / 19.5));
   }
+  // On ground that is level, the collider changes nothing; banked all round (10 degrees about the pole's place, no
+  // flatter stretch to move to), the cars stand on it (verify-podium-park.ts checks the rest on a synthetic straight)
+  if (set) {
+    const flat = podiumSet(track, { query: (_x, _z, _probeY, out) => ((out.height = set.centre.y), true) });
+    check("level ground under them: the same places, level", !!flat && flat.slots.every((s, i) => s.position.distanceTo(set.slots[i].position) < 1e-6 && s.quaternion.angleTo(set.slots[i].quaternion) < 1e-6));
+    const slope = Math.tan(THREE.MathUtils.degToRad(10));
+    const h = (x: number, z: number) => set.centre.y + slope * (new THREE.Vector3(x, 0, z).sub(set.centre).dot(set.left));
+    const banked = podiumSet(track, { query: (x, z, _probeY, out) => ((out.height = h(x, z)), true) });
+    const normal = new THREE.Vector3(0, 1, 0).addScaledVector(set.left, -slope).normalize();
+    check(
+      "banked ground with nowhere flatter: at the pole, each car's up the surface's normal",
+      !!banked && banked.centre.distanceTo(set.centre) < 1e-6 && banked.slots.every((s) => new THREE.Vector3(0, 1, 0).applyQuaternion(s.quaternion).angleTo(normal) < 0.002)
+    );
+  }
   const narrow = { ...track, getSampleAtDistance: (s: number) => ({ ...track.getSampleAtDistance(s), width: 7 }) };
   check("a road too narrow for three cars: no shot", podiumSet(narrow, null) === null);
 }

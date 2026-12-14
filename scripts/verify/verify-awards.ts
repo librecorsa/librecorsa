@@ -45,6 +45,7 @@ import {
   forgetBadges,
   groupBoardsByClass,
   groupBoardsByVehicle,
+  hasSupporterBadge,
   MANUAL_BADGE_TYPES,
   MAX_BADGE_NAMES,
   parseBadges,
@@ -1048,6 +1049,13 @@ async function main(): Promise<void> {
         formatNameplateBadges([{ type: "weekly_gold", count: 1 }, stigBadge]).join(",") === "S.T.I.G.,G",
     );
   }
+
+  check(
+    "supporter: hasSupporterBadge matches supporter badges and stays false after roomNameBadges strips them",
+    hasSupporterBadge([{ type: "supporter", count: 1 }]) &&
+      !hasSupporterBadge([{ type: "og", count: 1 }]) &&
+      !hasSupporterBadge(roomNameBadges([{ type: "supporter", count: 1 }, { type: "og", count: 1 }])),
+  );
 
   if (failures.length > 0) {
     console.error(`\n${failures.length} check(s) failed: ${failures.join(", ")}`);

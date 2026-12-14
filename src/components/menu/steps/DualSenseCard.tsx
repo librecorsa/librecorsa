@@ -273,13 +273,11 @@ export function DualSenseCard() {
       title="DualSense"
       rows={rows}
       before={
-        <span className="flex items-center gap-2 pb-1">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 pb-1">
           <Badge tone="good" dot>
             {tx("connected")}
           </Badge>
-          <span className="lc-body truncate" title={padLine}>
-            {padLine}
-          </span>
+          <span className="lc-body min-w-0 [overflow-wrap:anywhere]">{padLine}</span>
         </span>
       }
     >

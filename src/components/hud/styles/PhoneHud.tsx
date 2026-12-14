@@ -32,8 +32,9 @@ import { useDisplayLap } from "./third-party-parts";
 import { aeroReadout } from "../aero-label";
 
 import { raceClockText } from "@/components/hud/race-clock";
+import { PHONE_SCREEN_QUERY } from "@/lib/settings/hud-layouts";
 /** A phone in either orientation: narrow, or a landscape screen this short */
-const PHONE_QUERY = "(max-width: 639px), (max-height: 479px)";
+const PHONE_QUERY = PHONE_SCREEN_QUERY;
 
 function subscribePhone(onChange: () => void) {
   const mq = window.matchMedia(PHONE_QUERY);

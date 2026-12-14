@@ -74,7 +74,7 @@ export const DeviceCheck: React.FC = () => {
               </Badge>
             ) : null}
           </div>
-          <p className="lc-body m-0 max-w-[66ch] text-[14px] text-lc-fog">
+          <p className="lc-body m-0 max-w-[66ch] text-lc-fog">
             {result
               ? result.summary
               : failed
@@ -110,14 +110,14 @@ export const DeviceCheck: React.FC = () => {
                 <Icon name={ROW_ICON[row.tone]} size="sm" className={`mt-0.5 shrink-0 ${ROW_ICON_CLASS[row.tone]}`} />
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <dt className="lc-lbl">{row.label}</dt>
-                  <dd className="lc-body m-0 break-words text-[14px] text-lc-chalk">{row.value}</dd>
+                  <dd className="lc-body m-0 break-words text-lc-chalk">{row.value}</dd>
                 </div>
               </div>
             ))}
           </dl>
 
           {result.tips.length > 0 ? (
-            <ul className="lc-body m-0 flex list-disc flex-col gap-1.5 border-t border-lc-line pt-3 ps-5 text-[14px] text-lc-fog marker:text-lc-dim">
+            <ul className="lc-body m-0 flex list-disc flex-col gap-1.5 border-t border-lc-line pt-3 ps-5 text-lc-fog marker:text-lc-dim">
               {result.tips.map((tip) => (
                 <li key={tip}>{tip}</li>
               ))}

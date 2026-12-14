@@ -195,7 +195,9 @@ export type FfbCommand =
   /** Release the worker-side WebHID wheel cleanly (settings off, session end, or handback) */
   | { type: "ffb"; op: "hidDisconnect" }
   /** Play the direction test on the worker-owned WebHID wheel */
-  | { type: "ffb"; op: "hidTest"; invert: boolean };
+  | { type: "ffb"; op: "hidTest"; invert: boolean }
+  /** The worker's half of Copy diagnostics (its WebHID event log and driver report), answered by `hidDiagnostics` */
+  | { type: "ffb"; op: "hidDiagnose"; id: number };
 
 /** The worker's bridge socket, as the page's client keeps its own (`wheel-ffb.ts` FfbStatus) */
 export interface WorkerFfbStatus {
@@ -366,6 +368,8 @@ export type SimEvent =
   | { type: "ffb"; hidReady: boolean; device?: string | null; hasDamper?: boolean; hasRevLeds?: boolean }
   /** Worker cannot open WebHID (missing `navigator.hid`, no matching device, or `open()` failed): page reopens it */
   | { type: "ffb"; hidFallback: true; reason?: string }
+  /** The answer to `hidDiagnose` */
+  | { type: "ffb"; hidDiagnostics: string; id: number }
   | { type: "error"; message: string };
 
 /** What an event moves to the page rather than copies (`postMessage`'s transfer list): an AI race's pose array */

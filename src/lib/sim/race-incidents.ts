@@ -103,6 +103,13 @@ export const AT_FAULT_COOLDOWN_S = 20;
 const MESSAGE_LIFE_S = 6;
 /** Yellow flag onset debounce during frame-by-frame ticking (s): suppresses 1-frame flickers at rolling-start green */
 const YELLOW_ON_DEBOUNCE_S = 0.35;
+/**
+ * The yellow must stay down this long before "Track clear" is called (s), as online (mp-flags.ts): a zone's edge, or
+ * the gap between two incidents, flickers the level, and each drop used to flash a green banner
+ */
+export const YELLOW_HOLD_S = 1;
+/** A yellow that stood for less than this (s) ends without a "Track clear": the player only drove through its zone */
+export const TRACK_CLEAR_MIN_YELLOW_S = 2;
 
 export class RaceIncidents {
   public readonly messages: RaceControlMessage[] = [];
@@ -125,6 +132,10 @@ export class RaceIncidents {
   private nextId = 1;
   private yellowShown: YellowLevel = 0;
   private yellowPendingS = 0;
+  /** Race time the yellow on show was called (s) */
+  private yellowSinceS = 0;
+  /** Race time the level fell to 0 with a yellow on show (s): "Track clear" waits from here; null while it is up */
+  private yellowDownS: number | null = null;
   private lastUpdateS = -Infinity;
 
   constructor(
@@ -145,6 +156,8 @@ export class RaceIncidents {
     this.pairAt.clear();
     this.yellowShown = 0;
     this.yellowPendingS = 0;
+    this.yellowSinceS = 0;
+    this.yellowDownS = null;
     this.lastUpdateS = -Infinity;
   }
 
@@ -212,13 +225,23 @@ export class RaceIncidents {
       this.yellowPendingS = 0;
       if (level === 2) this.post(raceTimeS, 'yellow', 'Double yellow', 'Car stopped ahead · slow down, no overtaking', true);
       else this.post(raceTimeS, 'yellow', 'Yellow flag', 'Incident ahead · no overtaking', true);
+      // A yellow stepping up to a double is the same caution: its time on show runs on
+      if (this.yellowShown === 0) this.yellowSinceS = raceTimeS;
+      this.yellowDownS = null;
       this.yellowShown = level;
     } else if (level === 0) {
       this.yellowPendingS = 0;
-      if (this.yellowShown > 0) this.post(raceTimeS, 'green', 'Track clear', undefined, true);
+      if (this.yellowShown === 0) return;
+      // The race time gone back (a rewind): the hold starts over from here
+      if (this.yellowDownS === null || raceTimeS < this.yellowDownS) this.yellowDownS = raceTimeS;
+      // Still called as on show through the hold, so the level coming back within it calls nothing again
+      if (raceTimeS - this.yellowDownS < YELLOW_HOLD_S) return;
+      if (this.yellowDownS - this.yellowSinceS >= TRACK_CLEAR_MIN_YELLOW_S) this.post(raceTimeS, 'green', 'Track clear', undefined, true);
       this.yellowShown = 0;
+      this.yellowDownS = null;
     } else {
       this.yellowPendingS = 0;
+      this.yellowDownS = null;
       this.yellowShown = level;
     }
   }

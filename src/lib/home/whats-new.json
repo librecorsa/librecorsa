@@ -1,5 +1,29 @@
 [
   {
+    "date": "2026-12-14",
+    "title": "UI polish and fixes: smoother menus and notifications, optional interface sound, faster loading, keyboard layouts with rebindable MFD keys, physics fixes and a long list of playtest fixes",
+    "items": [
+      "Polished every menu outside the driving HUD: panels, tabs, Settings categories and wizard steps now move in and out instead of snapping, dialogs and dropdowns share one look and one behaviour, text sizes and spacing are consistent, cut-off names show a tooltip, and disabled controls say why they are disabled.",
+      "Added a notification centre: toasts, tips and prompts now queue in one place with priorities instead of covering each other, a repeated message replaces itself instead of stacking, and the low frame rate notice shows at most once a minute and offers \"Cap to 30 fps\" at the pause or the title.",
+      "Added optional interface sound for the menus (Settings > Audio > Interface sound, off by default) with four sets, Felt piano, Marimba, Desk and Synth, and its own volume. It never plays while you drive.",
+      "Reworked the loading screen: it no longer jumps between the first screen and the loader, keeps moving during the load, never reads 100% early and fades into the session. The circuit now starts loading during the first-run setup and its download starts earlier, so getting from Drive to the track is shorter.",
+      "Race results reveal your finishing place with a count-up and mark your row, and career, leaderboards, multiplayer, mods and account screens use the same components, loading placeholders and transitions as the rest of the menus.",
+      "Added two keyboard layouts in Settings > Controls > Keyboard and in the first-run setup (#561): WASD (drive on WASD, MFD on the arrow keys) and Arrows (drive on the arrow keys, MFD on WASD). The MFD keys can now be rebound like any other key, and the MFD hints on the HUD show the keys you chose.",
+      "Fixed the pit lane not recognising a car that turned in late on a long pit entry road (#567): at the Norisring, Okayama, Chang, Oschersleben and others you could drive the lane and get no limiter, no pit box and no crew. You now count as in the pit lane anywhere up to the pit entry line.",
+      "Physics: the engine holds on the rev limiter instead of cutting the throttle, an auto clutch no longer leaves the engine stopped after the car is thrown backwards, a hybrid loses its motor drive along with a damaged engine, the Skyline R32 shares its engine braking with the front axle, and the Ferrari 488 GTE has a longer final drive that tops out at 290 km/h.",
+      "Keyboard driving: a new steering sensitivity slider, and a speed-sensitive steering curve for cars that did not have one. The steering also stays on its device when another controller appears under the same id.",
+      "The HUD now says why the car cannot move, and when the free camera or the autopilot has the controls. A car that cannot move can be towed to its pit box, and you can retire from an online race and watch it. Added a low fuel warning in every layout, a \"Wrong way\" warning outside online races, compact race notices with a \"Penalties only\" option, and a white flag with the lap counter lit for the whole final lap.",
+      "Race starts and race control: a car placed on its grid slot during the hold no longer counts as a jump start, an assisted launch holds a rolling start's limit, no penalty timer runs on a frozen frame, every scheduled race has a pit crew, and the AI stops short of a hazard it is not clear of.",
+      "Multiplayer: asks for a driver name before your first room or an invite link, counts a room's start down, tells you why you are out of a room or watching, clears \"connection lost\" once the host is heard again, lets you change car in the lobby, remembers the host's last room settings and lets you watch a scheduled race whose grid leaves you out.",
+      "Menus and showroom: a Main menu button on an open panel on phones, the car browser keeps the car you picked when you leave it, Start race is pinned to the bottom of the Race the AI panel, and the showroom keeps the old car on screen until the new one is in.",
+      "Results, podium and replays: the drive goes quiet and the HUD clears behind the results, parked podium cars stand on flat ground fully at rest, replays show the followed car's own DRS with no racing line, and the trackside TV cameras keep a clear view.",
+      "Graphics: switched-off mirrors show dark glass, a mirror switch no longer rebuilds the whole render plan, and a warning stays up while the browser is drawing on the CPU.",
+      "Translated all new text into the 12 other languages."
+    ],
+    "commits": 304,
+    "lastSha": "03dfdc8f8d1617f742547d4f274bb21725fc1df6"
+  },
+  {
     "date": "2026-12-11",
     "title": "Daytona, eleven new cars and the Hypercar class, Formula and Sports Car careers with adaptive AI, private league tools, hourly long races with pit stops, enforced race control, fuel use, replay highlights and a redesigned Phone HUD",
     "items": [

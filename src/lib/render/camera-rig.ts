@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SegmentOccluder } from "./segment-occluder";
+import { SegmentOccluder, type NearestHit } from "./segment-occluder";
 import { carJumped, CHASE_CAMERA_PRESETS, type ChaseCameraInput, DynamicChaseCamera } from "./chase-camera";
 import { CAMERA_MODES, FALLBACK_COCKPIT_FOV_DEG, isChaseCameraMode } from "./camera-modes";
 import { FreeCameraController, type FreeCameraInput } from "./free-camera";
@@ -241,7 +241,19 @@ const LOOK_LEAD_S = 0.15;
 const LOOK_HEIGHT_M = 0.6;
 /** A hit closer than this to the car's end of the sight line counts as clear (the car's own surroundings) */
 const OCCLUSION_MARGIN_M = 6;
-/** Fallback placements for a blocked station: [side multiplier, offset from centreline (m), extra height (m)] */
+/** The car's roof over the road (m): a sight line to the wheels can pass under a girder or a hoarding that hides the car */
+const ROOF_HEIGHT_M = 1.2;
+/** Where along a station's sector the view is tested: this many places of the car, each with the camera where it is then */
+const COVERAGE_SAMPLES = 9;
+/** A station seeing less of its sector than this, wherever it is put, is dropped: its neighbours film its stretch */
+const MIN_CLEAR_SHARE = 0.6;
+/** How far over a camera the ground is looked for (m): a camera under it is inside an embankment */
+const BURIED_REACH_M = 60;
+/**
+ * Fallback placements for a blocked station: [side multiplier, offset from centreline (m), extra height (m)], in order
+ * of preference (the first fully clear one is taken, else the one that sees the most): the other side, closer in,
+ * higher up, then close to the road and high over it, above fences, hoardings and banks
+ */
 const OCCLUSION_ALTERNATIVES: readonly (readonly [number, number, number])[] = [
   [-1, OFFSET_M, 0],
   [1, 20, 0],
@@ -250,7 +262,56 @@ const OCCLUSION_ALTERNATIVES: readonly (readonly [number, number, number])[] = [
   [-1, 20, 8],
   [1, 14, 14],
   [-1, 14, 14],
+  [1, OFFSET_M, 10],
+  [-1, OFFSET_M, 10],
+  [1, 10, 6],
+  [-1, 10, 6],
+  [1, 9, 12],
+  [-1, 9, 12],
+  [1, 7, 20],
+  [-1, 7, 20],
 ];
+const UP_DIR = new THREE.Vector3(0, 1, 0);
+
+/** A material a sight line passes: not drawn at all (a collider's), or all but clear */
+function seenThrough(m: THREE.Material): boolean {
+  return !m.visible || !m.colorWrite || (m.transparent && m.opacity < 0.2);
+}
+
+/**
+ * What stands between the TV cameras and the track under `trackRoot`: every drawn mesh (road, terrain, walls, fences,
+ * bridges, stands, hoardings, trees). Hidden objects are left out, but a level-of-detail group gives its nearest
+ * level whichever one happens to be shown: the trees' far tiles are hidden or pooled away by where the camera was
+ * last (scenery-instances.ts), and read as they stood, the forest far from the menu's camera blocked nothing. Not the
+ * objects drifting high over the circuit (drifting-objects.ts): they move, and block no sight line.
+ */
+export function sightLineOccluders(trackRoot: THREE.Object3D): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [];
+  const visit = (obj: THREE.Object3D, forced: boolean) => {
+    if (!obj.visible && !forced) return;
+    const lod = obj as THREE.LOD;
+    if (lod.isLOD && lod.levels.length > 0) {
+      // The nearest level that still has geometry (a pooled level is an empty stand-in)
+      const level = lod.levels.find((l) => hasMesh(l.object)) ?? lod.levels[0];
+      visit(level.object, true);
+      for (const child of lod.children) if (!lod.levels.some((l) => l.object === child)) visit(child, false);
+      return;
+    }
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh && !mesh.geometry.getAttribute("_drift")) out.push(obj);
+    for (const child of obj.children) visit(child, false);
+  };
+  visit(trackRoot, false);
+  return out;
+}
+
+function hasMesh(obj: THREE.Object3D): boolean {
+  let found = false;
+  obj.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) found = true;
+  });
+  return found;
+}
 
 export interface BroadcastCameraOutput {
   position: THREE.Vector3;
@@ -278,6 +339,8 @@ export class TracksideBroadcastDirector {
   private readonly centreS: Float64Array;
   private readonly curves: THREE.CatmullRomCurve3[];
   private readonly stationSide: number[] = [];
+  /** Stations still filming: occlusionSteps drops one that sees too little of its sector from anywhere it tried */
+  private readonly active: boolean[] = [];
   /** Half the track distance between stations: the car's travel through one station's sector (m) */
   private readonly sectorHalfM: number;
   /** Half the dolly's own length along the track (m) */
@@ -342,6 +405,7 @@ export class TracksideBroadcastDirector {
       else side = k % 2 === 0 ? -1 : 1;
 
       this.stationSide.push(side);
+      this.active.push(true);
       this.curves.push(this.buildDolly(centre, side, OFFSET_M, HEIGHTS_M[k % HEIGHTS_M.length]));
     }
   }
@@ -364,63 +428,104 @@ export class TracksideBroadcastDirector {
     return new THREE.CatmullRomCurve3(pts, false, "centripetal");
   }
 
+  /** How many stations the occlusion pass dropped (their neighbours film their stretch) */
+  get droppedStations(): number {
+    return this.active.filter((a) => !a).length;
+  }
+
+  /** Whether station `k` still films (false once the occlusion pass has dropped it) */
+  stationActive(k: number): boolean {
+    return this.active[k] ?? false;
+  }
+
   /**
-   * Moves stations whose view of the track is blocked (grandstands, buildings, trees, terrain): each dolly is
-   * checked with rays from its points to the car's height on the centreline below them, and replaced by the
-   * first clear alternative (the other side, closer in, higher up). Run once, when the circuit has loaded, in steps
-   * (each yields the stations moved so far) that a caller spreads over idle time: the scan is indexed a few thousand
-   * triangles at a time (segment-occluder.ts), then one sight line per step. Three's Raycaster tested every triangle
-   * of the scan per ray, ~100 ms on Firefox, which stalled the first 15 s of driving on the Sketchfab circuits.
+   * Moves stations whose view of the track is blocked (grandstands, buildings, trees, fences, bridges, terrain), and
+   * drops the ones no placement helps. A station's view is tested over the whole stretch it films: COVERAGE_SAMPLES
+   * places of the car through its sector, each seen from where the dolly has the camera then, by a sight line to the
+   * car's wheels and one to its roof (the last OCCLUSION_MARGIN_M left out: the car's own surroundings). A dolly with
+   * a point under the ground sees nothing. A station that sees all of it stays as built. Otherwise the alternatives
+   * are scored the same way (the other side, closer in, higher up) and the first fully clear one is taken, or failing
+   * one whichever sees the most, the station as built included; when even that sees less than MIN_CLEAR_SHARE of the
+   * stretch the station is dropped, and `update` cuts between its neighbours instead of to a blind camera.
+   *
+   * Run once, when the circuit has loaded, in steps (each yields the stations moved or dropped so far) that a caller
+   * spreads over idle time: the scan is indexed a few thousand triangles at a time (segment-occluder.ts), then one
+   * sight line per step. Three's Raycaster tested every triangle of the scan per ray, ~100 ms on Firefox, which
+   * stalled the first 15 s of driving on the Sketchfab circuits.
    */
   *occlusionSteps(trackRoot: THREE.Object3D): Generator<number, void, void> {
-    const occluders: THREE.Object3D[] = [];
-    trackRoot.traverseVisible((obj) => {
-      // Not the objects drifting high over the circuit (drifting-objects.ts): they move, and block no sight line
-      if ((obj as THREE.Mesh).isMesh && !(obj as THREE.Mesh).geometry.getAttribute("_drift")) occluders.push(obj);
-    });
+    const occluders = sightLineOccluders(trackRoot);
     // Indexed once, in slices (a scan is up to 1.4 M triangles); each sight line then tests only what it crosses
     const occluder = new SegmentOccluder();
-    const build = occluder.build(occluders);
+    const build = occluder.build(occluders, (m) => !seenThrough(m));
     while (!build.next().done) yield 0;
+    const from = new THREE.Vector3();
     const target = new THREE.Vector3();
     const dir = new THREE.Vector3();
-    let moved = 0;
+    const above: NearestHit = { normal: new THREE.Vector3(), back: false, culled: false };
+    let changed = 0;
     // eslint-disable-next-line @typescript-eslint/no-this-alias -- the nested generator needs the director
     const self = this;
-    /** Whether every sight line of a dolly is clear; yields after each raycast */
-    function* clear(curve: THREE.CatmullRomCurve3, centre: number): Generator<number, boolean, void> {
-      for (let j = 0; j < DOLLY_POINTS; j++) {
-        const from = curve.points[j];
-        // Sight line to where the car is when the camera is at this point (it is ahead of the camera on the
-        // approach and behind it on the way out)
-        const sample = self.sampleAt(centre + (self.dollyS(centre, j) - centre) / DOLLY_RATIO);
-        target.copy(sample.position);
-        target.y += LOOK_HEIGHT_M;
-        dir.subVectors(target, from);
-        const dist = dir.length();
-        const blocked = occluder.blocked(from, dir.divideScalar(dist), dist - OCCLUSION_MARGIN_M);
-        yield moved;
-        if (blocked) return false;
+    /**
+     * The share of a dolly's sight lines that are clear (0..1), 0 for a dolly with a point under the ground; yields
+     * after each raycast. Stops early once it cannot reach `need`.
+     */
+    function* clearShare(curve: THREE.CatmullRomCurve3, centre: number, need: number): Generator<number, number, void> {
+      // Under the ground: straight up, the first thing met is the underside of a one-sided face that looks up (a
+      // bank's or a hill's surface, which the renderer culls from below, so the sight lines pass it too). Not a
+      // bridge's deck or a roof, which face down at a camera under them, nor a two-sided sheet (leaf cards, an awning)
+      for (const p of curve.points) {
+        const d = occluder.nearestHit(p, UP_DIR, BURIED_REACH_M, above);
+        yield changed;
+        if (d < BURIED_REACH_M && above.back && above.culled && above.normal.y > 0.7) return 0;
       }
-      return true;
+      const total = COVERAGE_SAMPLES * 2;
+      let clear = 0;
+      let tested = 0;
+      for (let i = 0; i < COVERAGE_SAMPLES; i++) {
+        // The car this far through the sector, and the camera where the dolly has it then (`update`)
+        const u = i / (COVERAGE_SAMPLES - 1);
+        curve.getPoint(u, from);
+        const sample = self.sampleAt(centre + (2 * u - 1) * self.sectorHalfM);
+        for (const h of [LOOK_HEIGHT_M, ROOF_HEIGHT_M]) {
+          target.copy(sample.position);
+          target.y += h;
+          dir.subVectors(target, from);
+          const dist = dir.length();
+          if (!occluder.blocked(from, dir.divideScalar(dist), dist - OCCLUSION_MARGIN_M)) clear++;
+          tested++;
+          yield changed;
+          if ((clear + total - tested) / total < need) return clear / total;
+        }
+      }
+      return clear / total;
     }
     for (let k = 0; k < this.stationCount; k++) {
       const centre = this.centreS[k];
-      if (!(yield* clear(this.curves[k], centre))) {
-        const side = this.stationSide[k];
-        const height = HEIGHTS_M[k % HEIGHTS_M.length];
-        for (const [sideMul, offset, extraH] of OCCLUSION_ALTERNATIVES) {
-          const curve = this.buildDolly(centre, side * sideMul, offset, height + extraH);
-          if (yield* clear(curve, centre)) {
-            this.curves[k] = curve;
-            if (k === this.current) this.recut = true;
-            moved++;
-            break;
-          }
+      let bestShare = yield* clearShare(this.curves[k], centre, 0);
+      if (bestShare >= 1) continue;
+      let best: THREE.CatmullRomCurve3 | null = null;
+      const side = this.stationSide[k];
+      const height = HEIGHTS_M[k % HEIGHTS_M.length];
+      for (const [sideMul, offset, extraH] of OCCLUSION_ALTERNATIVES) {
+        const curve = this.buildDolly(centre, side * sideMul, offset, height + extraH);
+        // Only a placement that sees more than the best so far is of use
+        const share = yield* clearShare(curve, centre, bestShare + 1e-9);
+        if (share > bestShare) {
+          bestShare = share;
+          best = curve;
+          if (share >= 1) break;
         }
       }
+      if (bestShare < MIN_CLEAR_SHARE && this.active.filter(Boolean).length > 1) {
+        this.active[k] = false;
+      } else if (best) {
+        this.curves[k] = best;
+      } else continue;
+      if (k === this.current) this.recut = true;
+      changed++;
     }
-    yield moved;
+    yield changed;
   }
 
   update(dt: number, carPos: THREE.Vector3, carS: number, carVel: THREE.Vector3, onKerb: boolean): BroadcastCameraOutput {
@@ -432,10 +537,14 @@ export class TracksideBroadcastDirector {
     if (this.current >= 0 && carJumped(this.lastCarPos, carPos, carVel, dt)) this.current = -1;
     this.lastCarPos.copy(carPos);
 
+    // The station on air was dropped by the occlusion pass: start over on a neighbour
+    if (this.current >= 0 && !this.active[this.current]) this.current = -1;
+
     // Station choice: nearest by track distance, with hysteresis
     let best = 0;
     let bestScore = Infinity;
     for (let k = 0; k < this.stationCount; k++) {
+      if (!this.active[k]) continue;
       const score = Math.abs(this.wrapDelta(carS - this.centreS[k]));
       if (score < bestScore) {
         bestScore = score;
@@ -459,7 +568,8 @@ export class TracksideBroadcastDirector {
     }
     const k = this.current;
 
-    // Dolly: glide along the station's spline as the car passes its section
+    // Dolly: glide along the station's spline as the car passes its section (held at its end while the car is in a
+    // dropped neighbour's)
     const d = this.wrapDelta(carS - this.centreS[k]);
     const u = clamp01((d + this.sectorHalfM) / (2 * this.sectorHalfM));
     this.curves[k].getPoint(u, out.position);

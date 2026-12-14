@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import { useFormatter, useTranslations } from "use-intl/react";
 import {
   CAREER_DISCIPLINES,
@@ -13,16 +13,16 @@ import {
 } from "@/lib/career/ladder";
 import type { CareerRun, SeasonRecord } from "@/lib/career/career-state";
 import { focusOnHover } from "@/components/menu/useFocusNav";
-import { Button, Card, ConfirmDialog, EmptyState, IconButton, MediaTile, Meter, Modal, cx } from "@/components/ui";
+import { Button, Card, ConfirmDialog, CountingNumber, EmptyState, IconButton, MediaTile, Meter, Modal, ScreenTransition, Stagger, cx } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
-import { PositionBadge } from "@/components/ui/badges";
 import { Icon } from "@/components/ui/icons";
 import { CURSOR_TILE, IDLE_TILE, MOTION } from "@/components/ui/styles";
 import type { CareerKeepRacing } from "./career-screen-types";
-import { CareerCircuitOutline, SeriesCarThumb, coverCarForRun, format_or, seriesName, trackLabel } from "./career-ui";
-import { SeasonArchiveModal } from "./CareerModals";
+import { CareerCircuitOutline, PlaceMark, SeriesCarThumb, coverCarForRun, format_or, seriesName, trackLabel } from "./career-ui";
+import { SeasonArchiveDialog } from "./CareerModals";
 import { KeepRacingLinks } from "./KeepRacingLinks";
-import { disciplineOutline, keepRacingTarget, recordOutcome, runProgress, type CareerHubTabId, type DisciplineOutline } from "./career-view";
+import { useLatched } from "./use-latched";
+import { CAREER_HUB_TABS, disciplineOutline, keepRacingTarget, recordOutcome, runProgress, type CareerHubTabId, type DisciplineOutline } from "./career-view";
 
 /**
  * The career hub: its tabs are data (career-view.ts `CAREER_HUB_TABS`) and each has a panel here, keyed by the tab's
@@ -35,8 +35,9 @@ export const CareerHub: React.FC<{
   playerName: string;
   playerCode: string;
   onOpenRun: (run: CareerRun) => void;
-  onStartCareer: (discipline: CareerDisciplineId, seriesId: string) => void;
   onDeleteRun: (id: string) => void;
+  /** A discipline's start card pressed: the screen asks for the starting series (StarterModal, drawn over the screen) */
+  onPickDiscipline: (outline: DisciplineOutline) => void;
   onKeepRacing?: (target: CareerKeepRacing) => void;
 }> = (props) => {
   const tx = useTranslations("menu.career");
@@ -47,8 +48,16 @@ export const CareerHub: React.FC<{
   };
   const title = confirmDelete ? runTitle(confirmDelete, tx) : "";
   return (
-    <div className="flex min-w-0 flex-col gap-5 short:gap-3" data-nav-zone="career-home">
-      {panels[props.tab]()}
+    <div className="flex min-w-0 flex-col" data-nav-zone="career-home">
+      {/* A tab change slides the panel in from the tab's side */}
+      <ScreenTransition
+        id={props.tab}
+        direction="lateral"
+        index={CAREER_HUB_TABS.findIndex((t) => t.id === props.tab)}
+        layerClassName="flex min-w-0 flex-col gap-5 short:gap-3"
+      >
+        {panels[props.tab]()}
+      </ScreenTransition>
       <ConfirmDialog
         open={confirmDelete !== null}
         tone="danger"
@@ -77,58 +86,48 @@ function runTitle(run: CareerRun, tx: Tx): string {
 
 // ---- Careers: the active ones, then a start card per discipline
 
-const CareersPanel: React.FC<PanelProps> = ({ runs, content, onOpenRun, onStartCareer, onDelete }) => {
+const CareersPanel: React.FC<PanelProps> = ({ runs, content, onOpenRun, onPickDiscipline, onDelete }) => {
   const tx = useTranslations("menu.career");
   const active = runs.filter((r) => r.status === "active");
-  const [picking, setPicking] = useState<DisciplineOutline | null>(null);
+  // Made here, so the old panel and the new one each have their own while a tab change shows both
+  const activeId = useId();
+  const startId = useId();
   const outlines = useMemo(() => CAREER_DISCIPLINES.map((d) => ({ d, o: disciplineOutline(d, content) })), [content]);
 
   return (
     <>
       {active.length ? (
-        <section className="flex min-w-0 flex-col gap-3" aria-labelledby="career-hub-active">
-          <h2 id="career-hub-active" className="lc-h3 m-0">
+        <section className="flex min-w-0 flex-col gap-3" aria-labelledby={activeId}>
+          <h2 id={activeId} className="lc-h3 m-0">
             {tx("activeCareers")}
           </h2>
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+          <Stagger className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
             {active.map((run, i) => (
               <ActiveCareerCard key={run.id} run={run} first={i === 0} onOpen={() => onOpenRun(run)} onDelete={() => onDelete(run)} />
             ))}
-          </div>
+          </Stagger>
         </section>
       ) : (
         <EmptyState icon={<Icon name="challenge" />}>{tx("hubEmpty")}</EmptyState>
       )}
 
-      <section className="flex min-w-0 flex-col gap-3" aria-labelledby="career-hub-start">
-        <h2 id="career-hub-start" className="lc-h3 m-0">
+      <section className="flex min-w-0 flex-col gap-3" aria-labelledby={startId}>
+        <h2 id={startId} className="lc-h3 m-0">
           {tx("startCareer")}
         </h2>
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        <Stagger className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
           {outlines.map(({ d, o }, i) => (
-            <DisciplineCard key={d} discipline={d} outline={o} content={content} navDefault={active.length === 0 && i === 0} onPick={() => o && setPicking(o)} />
+            <DisciplineCard key={d} discipline={d} outline={o} content={content} navDefault={active.length === 0 && i === 0} onPick={() => o && onPickDiscipline(o)} />
           ))}
-        </div>
+        </Stagger>
       </section>
 
-      {picking ? (
-        <StarterModal
-          outline={picking}
-          content={content}
-          onClose={() => setPicking(null)}
-          onStart={(seriesId) => {
-            setPicking(null);
-            onStartCareer(picking.discipline, seriesId);
-          }}
-        />
-      ) : null}
     </>
   );
 };
 
 const ActiveCareerCard: React.FC<{ run: CareerRun; first: boolean; onOpen: () => void; onDelete: () => void }> = ({ run, first, onOpen, onDelete }) => {
   const tx = useTranslations("menu.career");
-  const format = useFormatter();
   const p = runProgress(run);
   const title = runTitle(run, tx);
   const line =
@@ -145,7 +144,7 @@ const ActiveCareerCard: React.FC<{ run: CareerRun; first: boolean; onOpen: () =>
           <SeriesCarThumb carId={coverCarForRun(run)} />
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="min-w-0 text-[16px] leading-tight font-semibold break-words text-lc-chalk">{title}</span>
+          <span className="lc-row-label min-w-0 break-words">{title}</span>
           {/* The title first; the discipline chip sits with the season line under it (which says pre-season itself) */}
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="lc-hint">{line}</span>
@@ -161,7 +160,8 @@ const ActiveCareerCard: React.FC<{ run: CareerRun; first: boolean; onOpen: () =>
       <div className="mt-auto flex items-center justify-between gap-2">
         <span className="flex flex-col">
           <span className="lc-hint">{tx("careerScore")}</span>
-          <span className="lc-data text-[18px] text-lc-chalk">{format.number(run.score)}</span>
+          {/* ui-allow: text-arbitrary a score is a figure sized as a stat tile's value; the text roles stop at 14 px */}
+          <CountingNumber value={run.score} className="lc-data text-[18px] text-lc-chalk" />
         </span>
         <span className="flex items-center gap-2">
           <IconButton size="md" variant="ghost" aria-label={tx("deleteCareerNamed", { series: title })} icon={<Icon name="delete" />} onClick={onDelete} />
@@ -207,7 +207,7 @@ const DisciplineCard: React.FC<{
   const caption = (label: string, text: string) => (
     <span className="flex min-w-0 flex-col gap-0.5">
       <span className="lc-lbl text-lc-slate">{label}</span>
-      <span className="min-w-0 text-[13px] leading-snug font-semibold text-lc-chalk">{text}</span>
+      <span className="min-w-0 text-lc-ui-sm leading-snug font-semibold text-lc-chalk">{text}</span>
     </span>
   );
   return (
@@ -228,7 +228,7 @@ const DisciplineCard: React.FC<{
       )}
     >
       <span className="flex items-center justify-between gap-2">
-        <span className="text-[18px] leading-tight font-semibold text-lc-chalk">{tx(`discipline.${discipline}`)}</span>
+        <span className="lc-h3">{tx(`discipline.${discipline}`)}</span>
         {disabled ? (
           <Badge tone="neutral" size="sm" icon="locked">
             {tx("notInThisVersion")}
@@ -256,17 +256,22 @@ const DisciplineCard: React.FC<{
   );
 };
 
-/** The starting series of a discipline in this build (one per region where it has several) */
-const StarterModal: React.FC<{
-  outline: DisciplineOutline;
+/**
+ * The starting series of a discipline in this build (one per region where it has several). Drawn by the screen over
+ * its content, so it plays its exit while the new career comes in; `outline` null closes it (the last one stays drawn)
+ */
+export const StarterModal: React.FC<{
+  outline: DisciplineOutline | null;
   content: CareerContent;
   onClose: () => void;
-  onStart: (seriesId: string) => void;
-}> = ({ outline, content, onClose, onStart }) => {
+  onStart: (discipline: CareerDisciplineId, seriesId: string) => void;
+}> = ({ outline: asked, content, onClose, onStart }) => {
   const tx = useTranslations("menu.career");
+  const outline = useLatched(asked);
+  if (!outline) return null;
   return (
     <Modal
-      open
+      open={asked !== null}
       onClose={onClose}
       size="lg"
       title={tx("starterTitle", { discipline: tx(`discipline.${outline.discipline}`) })}
@@ -313,7 +318,7 @@ const StarterModal: React.FC<{
                   </Badge>
                 </>
               }
-              onSelect={() => onStart(series.id)}
+              onSelect={() => onStart(outline.discipline, series.id)}
             />
           );
         })}
@@ -343,16 +348,13 @@ const PastPanel: React.FC<PanelProps> = ({ runs, content, playerName, playerCode
           onKeepRacing={onKeepRacing}
         />
       ))}
-      {inspecting ? (
-        <SeasonArchiveModal
-          record={inspecting.record}
-          seasonNumber={inspecting.season}
-          run={inspecting.run}
-          playerName={playerName}
-          playerCode={playerCode}
-          onClose={() => setInspecting(null)}
-        />
-      ) : null}
+      <SeasonArchiveDialog
+        view={inspecting ? { record: inspecting.record, seasonNumber: inspecting.season, run: inspecting.run } : null}
+        run={past[0]}
+        playerName={playerName}
+        playerCode={playerCode}
+        onClose={() => setInspecting(null)}
+      />
     </div>
   );
 };
@@ -386,7 +388,8 @@ const PastCareerCard: React.FC<{
         <span className="flex items-center gap-2">
           <span className="flex flex-col items-end">
             <span className="lc-hint">{tx("careerScore")}</span>
-            <span className="lc-data text-[18px] text-lc-chalk">{format.number(run.score)}</span>
+            {/* ui-allow: text-arbitrary a score is a figure sized as a stat tile's value; the text roles stop at 14 px */}
+            <CountingNumber value={run.score} className="lc-data text-[18px] text-lc-chalk" />
           </span>
         </span>
       }
@@ -405,13 +408,13 @@ const PastCareerCard: React.FC<{
             className={cx("group flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-lc-row border-[1.5px] px-3 py-2 text-start", MOTION, IDLE_TILE, CURSOR_TILE)}
           >
             <span className="flex min-w-0 items-center gap-2.5">
-              <span className="lc-mono w-8 shrink-0 text-[12px] font-bold text-lc-slate">{tx("seasonTag", { season: i + 1 })}</span>
-              <PositionBadge position={record.position} size="sm" />
-              <span className="min-w-0 truncate text-[14px] font-semibold text-lc-chalk">{seriesLabel(record, tx)}</span>
+              <span className="lc-mono w-8 shrink-0 text-lc-caption font-bold text-lc-slate">{tx("seasonTag", { season: i + 1 })}</span>
+              <PlaceMark position={record.position} size="sm" />
+              <span className="min-w-0 truncate text-lc-ui font-semibold text-lc-chalk">{seriesLabel(record, tx)}</span>
               <span className="lc-hint shrink-0 phone:hidden">{tx(`seasonOutcome.${recordOutcome(record)}`)}</span>
             </span>
             <span className="flex shrink-0 items-center gap-2">
-              <span className="lc-data text-[13px] text-lc-fog">{format.number(record.score)}</span>
+              <span className="lc-data text-lc-ui-sm text-lc-fog">{format.number(record.score)}</span>
               <Icon name="next" size="xs" className="text-lc-slate group-hover:text-lc-chalk group-focus:text-lc-chalk rtl:-scale-x-100" />
             </span>
           </button>

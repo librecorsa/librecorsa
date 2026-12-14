@@ -40,7 +40,7 @@ import {
   tyreHeatColor,
   playerOutWord,
 } from "../hud-format";
-import { aeroReadout } from "../aero-label";
+import { aeroReadout, carHasDrs } from "../aero-label";
 import { ersButtons } from "../ers-buttons";
 import { pedalLayers } from "../PedalBars";
 import {
@@ -55,7 +55,7 @@ import {
   trackSurfaceState,
 } from "../third-party-data";
 import { useDisplayLap, useFuelPerLap, useSessionClock } from "./third-party-parts";
-import { arcPath, onFinalLap, useErsState, type ErsState } from "./game-style-parts";
+import { FINAL_LAP_TONE, arcPath, onFinalLap, useErsState, type ErsState } from "./game-style-parts";
 import { TracksideRadar } from "./TracksideRadar";
 import { LapMarkGlyph, MiniMap, anchor, formatOnce, gearLabel, type HudDesignProps, type HudStyleOptions } from "./hud-style-parts";
 import { onUiViewportChange, uiViewportWidth } from "@/lib/display/ui-frame";
@@ -421,7 +421,7 @@ const SessionStrip: React.FC<{ t: CarTelemetry; w: Words }> = ({ t, w }) => {
         </span>
       ) : null}
       <i aria-hidden className={`block h-[18px] w-[5px] -skew-x-12 ${rule}`} />
-      <span className="uppercase">{lap}</span>
+      <span className={`uppercase ${onFinalLap(t) ? FINAL_LAP_TONE : ""}`}>{lap}</span>
     </section>
   );
 };
@@ -690,7 +690,7 @@ const Dial: React.FC<{ t: CarTelemetry; revRange: [number, number]; w: Words }> 
   const socColor = soc < 10 ? HUD_LOSS : soc < 20 ? HUD_CAUTION : HUD_INFO;
   const line = hasErs ? ersLine(t, state, w) : null;
   const aero = aeroReadout(t);
-  const showAero = (t.f12026?.hasDrs ?? true) && t.overtakingRules !== "none";
+  const showAero = carHasDrs(t);
   const pedals = pedalLayers(t);
   return (
     <section aria-label={w.dial} data-hud-avoid className="relative size-[320px]">

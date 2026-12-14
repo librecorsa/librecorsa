@@ -31,6 +31,7 @@ import { trackDefaultTimeOfDay } from "@/lib/track-registry";
 import type { TimeOfDayId, WeatherPresetId } from "@/lib/sim/weather";
 import type { CareerKeepRacing, CareerSummary } from "./career-screen-types";
 import type { RetryOffer } from "./career-record";
+import { useLatched } from "./use-latched";
 import { focusOnHover } from "@/components/menu/useFocusNav";
 import {
   Button,
@@ -43,10 +44,13 @@ import {
   OptionTileGroup,
   Segmented,
   SettingRow,
+  ScreenTransition,
   Stepper,
   Tabs,
+  Tooltip,
   Well,
   cx,
+  exitDelay,
 } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { PositionBadge } from "@/components/ui/badges";
@@ -186,7 +190,7 @@ export const CareerSeasonTab: React.FC<{
       <div className="flex min-w-0 flex-col gap-3 short:gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-3">
           {/* Phones: the four views on one row in a smaller type (past that the strip scrolls, the view shown kept in sight) */}
-          <div ref={viewsRef} className="w-full sm:w-fit phone:[&_[role=tab]]:px-2.5 phone:[&_[role=tab]]:text-[12px]">
+          <div ref={viewsRef} className="w-full sm:w-fit phone:[&_[role=tab]]:px-2.5 phone:[&_[role=tab]]:text-lc-caption">
             <Tabs
               aria-label={tx("seasonViewsLabel")}
               navZone="career-season-views"
@@ -198,19 +202,22 @@ export const CareerSeasonTab: React.FC<{
           </div>
           <CareerPathStrip run={run} currentSeries={series} content={content} onOpenLadder={props.onOpenLadder} className="min-w-[16rem] flex-1" />
         </div>
-        {view === "next" ? (
-          season.started ? (
-            <RaceWeekView {...props} season={season} series={series} />
+        {/* A view change slides in from its tab's side */}
+        <ScreenTransition id={view} direction="lateral" index={SEASON_VIEWS.indexOf(view)} layerClassName="flex min-w-0 flex-col">
+          {view === "next" ? (
+            season.started ? (
+              <RaceWeekView {...props} season={season} series={series} />
+            ) : (
+              <PreSeasonView {...props} season={season} series={series} />
+            )
+          ) : view === "schedule" ? (
+            <ScheduleView {...props} season={season} series={series} />
+          ) : view === "standings" ? (
+            <StandingsView {...props} season={season} series={series} />
           ) : (
-            <PreSeasonView {...props} season={season} series={series} />
-          )
-        ) : view === "schedule" ? (
-          <ScheduleView {...props} season={season} series={series} />
-        ) : view === "standings" ? (
-          <StandingsView {...props} season={season} series={series} />
-        ) : (
-          <ScoringView {...props} season={season} series={series} />
-        )}
+            <ScoringView {...props} season={season} series={series} />
+          )}
+        </ScreenTransition>
         <ObjectivesRevealModal
           open={Boolean(props.objectivesReveal && season.started && season.objectives.length > 0)}
           series={series}
@@ -251,42 +258,46 @@ const RaceDoneView: React.FC<TabProps & { summary: RaceSummary }> = ({
 
   // Adaptive AI's step after this race (career-record.ts: the field's skill before it and for the next round)
   const stepTag = step ? (
-    <Badge
-      tone="neutral"
-      size="sm"
-      title={tx("adaptiveStep", { dir: step.to > step.from ? "up" : step.to < step.from ? "down" : "same", from: step.from, to: step.to })}
-    >
-      <span className="inline-flex items-center gap-1">
-        {tx("briefAdaptive", { skill: step.to })}
-        <Trend direction={step.to > step.from ? "up" : step.to < step.from ? "down" : "level"} colored />
+    <Tooltip content={tx("adaptiveStep", { dir: step.to > step.from ? "up" : step.to < step.from ? "down" : "same", from: step.from, to: step.to })}>
+      <span className="inline-flex">
+        <Badge tone="neutral" size="sm">
+          <span className="inline-flex items-center gap-1">
+            {tx("briefAdaptive", { skill: step.to })}
+            <Trend direction={step.to > step.from ? "up" : step.to < step.from ? "down" : "level"} colored />
+          </span>
+        </Badge>
       </span>
-    </Badge>
+    </Tooltip>
   ) : null;
   const retryCost = retry && retry.left > 0 ? tx("retryCost", { left: retry.left, factor: factor(retry.factorAfter), retries: retry.retries + 1 }) : undefined;
   const actions = (
     <>
       {onRetryRound && retry ? (
         <span className="flex flex-wrap items-center gap-1.5">
-          <Button
-            variant="secondary"
-            size="md"
-            icon={<Icon name="restart" />}
-            disabled={!canRetry}
-            disabledReason={canRetry ? undefined : tx("retryNone")}
-            onClick={onRetryRound}
-            title={retryCost}
-          >
-            {tx("retryRound")}
-          </Button>
+          {/* What a retry costs, over the button and its two tags (a pad's cursor on the button shows it too) */}
+          <Tooltip content={retryCost}>
+            <Button
+              variant="secondary"
+              size="md"
+              icon={<Icon name="restart" />}
+              disabled={!canRetry}
+              disabledReason={canRetry ? undefined : tx("retryNone")}
+              onClick={onRetryRound}
+            >
+              {tx("retryRound")}
+            </Button>
+          </Tooltip>
           {canRetry ? (
-            <>
-              <Badge tone="neutral" size="sm" title={retryCost}>
-                {tx("mulligansLeft", { left: retry.left, total: Math.max(retry.left, season?.settings.mulligans ?? 0) })}
-              </Badge>
-              <Badge tone="warn" size="sm" title={retryCost}>
-                <bdi>×{factor(retry.factorAfter)}</bdi>
-              </Badge>
-            </>
+            <Tooltip content={retryCost} describe={false}>
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                <Badge tone="neutral" size="sm">
+                  {tx("mulligansLeft", { left: retry.left, total: Math.max(retry.left, season?.settings.mulligans ?? 0) })}
+                </Badge>
+                <Badge tone="warn" size="sm">
+                  <bdi>×{factor(retry.factorAfter)}</bdi>
+                </Badge>
+              </span>
+            </Tooltip>
           ) : null}
         </span>
       ) : null}
@@ -358,6 +369,7 @@ const PreSeasonView: React.FC<SeasonProps> = ({
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(240px,0.75fr)] short:gap-3">
           <div className="flex min-w-0 flex-col gap-3 short:gap-2">
             <div className="flex flex-col gap-1.5 short:gap-1">
+              {/* ui-allow: text-arbitrary a display heading stepped down for a short screen or a long name */}
               <h2 className="lc-h2 m-0 text-lc-chalk short:text-[22px]">{seriesName(series, tx)}</h2>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="lc-body">{carTitle(season.settings.car)}</span>
@@ -487,21 +499,21 @@ const PreSeasonView: React.FC<SeasonProps> = ({
         series={series}
         season={season}
         onCancel={() => setConfirmStart(false)}
+        // Starting turns this pre-season into the race week, which takes the dialog with it: it leaves first
         onConfirm={() => {
           setConfirmStart(false);
-          onStartSeason();
+          window.setTimeout(onStartSeason, exitDelay("fast"));
         }}
       />
-      {canSwitchSeries ? (
-        <SwitchSeriesModal
-          open={switchOpen}
-          choices={run.choices}
-          currentSeriesId={season.seriesId}
-          content={content}
-          onSelect={onChooseSeries}
-          onClose={() => setSwitchOpen(false)}
-        />
-      ) : null}
+      {/* Kept mounted, so it leaves when the switch is made (or no longer offered) */}
+      <SwitchSeriesModal
+        open={switchOpen && canSwitchSeries}
+        choices={run.choices}
+        currentSeriesId={season.seriesId}
+        content={content}
+        onSelect={onChooseSeries}
+        onClose={() => setSwitchOpen(false)}
+      />
     </div>
   );
 };
@@ -516,8 +528,8 @@ const CarMissingNote: React.FC<{ car: string; seriesTitle: string; canPick?: boo
     <Well role={refused ? "alert" : "note"} className="flex items-start gap-2.5 border-lc-warn/50 px-3.5 py-3">
       <Icon name="warning" size="sm" className="mt-0.5 shrink-0 text-lc-warn" />
       <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-[14px] font-semibold text-lc-chalk">{hasCarName(car) ? tx("carMissingTitle", { car: carTitle(car) }) : tx("carMissingTitleSeries", { series: seriesTitle })}</span>
-        {refused ? <span className="text-[13px] font-medium text-lc-warn">{tx("carMissingRefused")}</span> : null}
+        <span className="text-lc-ui font-semibold text-lc-chalk">{hasCarName(car) ? tx("carMissingTitle", { car: carTitle(car) }) : tx("carMissingTitleSeries", { series: seriesTitle })}</span>
+        {refused ? <span className="text-lc-ui-sm font-medium text-lc-warn">{tx("carMissingRefused")}</span> : null}
         <span className="lc-hint">{canPick ? tx("carMissingPick") : tx("carMissingBody")}</span>
       </div>
     </Well>
@@ -599,7 +611,7 @@ const RaceWeekView: React.FC<SeasonProps> = ({ run, season, series, content, onU
   const briefCell = (label: string, value: React.ReactNode) => (
     <div className="flex min-w-0 flex-col gap-0.5 bg-lc-well px-3 py-2">
       <dt className="lc-hint truncate">{label}</dt>
-      <dd className="m-0 min-w-0 text-[14px] leading-snug text-lc-chalk">{value}</dd>
+      <dd className="m-0 min-w-0 text-lc-ui leading-snug text-lc-chalk">{value}</dd>
     </div>
   );
 
@@ -608,12 +620,13 @@ const RaceWeekView: React.FC<SeasonProps> = ({ run, season, series, content, onU
       <div className="grid min-w-0 grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1.55fr)_minmax(290px,0.9fr)] short:gap-2">
         <section className="lc-glass relative flex min-w-0 flex-col gap-3 overflow-hidden rounded-lc-card p-4 phone:p-3.5 short:gap-2 short:p-3">
           <div className="flex flex-col gap-1.5 short:gap-1">
+            {/* ui-allow: text-arbitrary a display heading stepped down for a short screen or a long name */}
             <h2 className="lc-h2 m-0 text-lc-chalk short:text-[22px]">{track.name}</h2>
             <div className="flex flex-wrap items-center gap-2 short:gap-1.5">
               <Badge tone="info" size="sm">
                 {tx("roundOf", { round: brief.roundIndex + 1, total: brief.rounds })}
               </Badge>
-              {track.layout ? <span className="lc-body short:text-[13px]">{track.layout}</span> : null}
+              {track.layout ? <span className="lc-body short:text-lc-ui-sm">{track.layout}</span> : null}
               <Badge tone="neutral" size="sm" icon={WEATHER_ICON[brief.weather]}>
                 {cond.weather(brief.weather)}
               </Badge>
@@ -631,7 +644,7 @@ const RaceWeekView: React.FC<SeasonProps> = ({ run, season, series, content, onU
           <div className="grid h-32 grid-cols-2 gap-2.5 sm:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] phone:h-28 short:hidden">
             <Well className="relative flex items-center justify-center overflow-hidden p-3">
               <CareerCircuitOutline trackId={brief.trackId} className="max-h-full max-w-full" strokeClassName="stroke-lc-chalk" label={track.name} />
-              <span className="lc-mono absolute bottom-2 end-2.5 text-[11px] font-bold text-lc-slate">
+              <span className="lc-mono absolute bottom-2 end-2.5 text-lc-micro font-bold text-lc-slate">
                 <bdi>{tx("kmValue", { km: format.number(track.lengthM / 1000, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })}</bdi>
               </span>
             </Well>
@@ -677,6 +690,7 @@ const RaceWeekView: React.FC<SeasonProps> = ({ run, season, series, content, onU
                 </div>
               </div>
               <div className="text-end">
+                {/* ui-allow: text-arbitrary a figure sized as a stat value; the text roles stop at 14 px */}
                 <span className="lc-data block text-[20px] text-lc-chalk">{format.number(myRow?.points ?? 0)}</span>
                 <span className="lc-hint">{tx("colPoints")}</span>
               </div>
@@ -689,7 +703,7 @@ const RaceWeekView: React.FC<SeasonProps> = ({ run, season, series, content, onU
               tone={status.state === "notStarted" ? "info" : status.state === "onPace" ? "good" : "warn"}
             />
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[13px] text-lc-fog">{tx("attemptBadge", { attempt: season.attempt, max: MAX_ATTEMPTS })}</span>
+              <span className="text-lc-ui-sm text-lc-fog">{tx("attemptBadge", { attempt: season.attempt, max: MAX_ATTEMPTS })}</span>
               <AttemptPips attempt={season.attempt} />
             </div>
           </Card>
@@ -734,19 +748,22 @@ const RoundModal: React.FC<{
   run: CareerRun;
   season: SeasonState;
   series: CareerSeries;
-  roundIndex: number;
+  /** The round shown; null closes it (the last one stays drawn while it leaves) */
+  roundIndex: number | null;
   playerName: string;
   playerCode: string;
   onClose: () => void;
-}> = ({ run, season, series, roundIndex, playerName, playerCode, onClose }) => {
+}> = ({ run, season, series, roundIndex: asked, playerName, playerCode, onClose }) => {
   const tx = useTranslations("menu.career");
-  const result = season.rounds[roundIndex];
+  const shown = useLatched(asked);
+  const roundIndex = shown ?? 0;
+  const result = shown === null ? undefined : season.rounds[shown];
   const before = useMemo(() => (roundIndex > 0 ? seasonStandings(seasonUpTo(season, roundIndex - 1)) : []), [season, roundIndex]);
   const after = useMemo(() => seasonStandings(seasonUpTo(season, roundIndex)), [season, roundIndex]);
   if (!result) return null;
   return (
     <Modal
-      open
+      open={asked !== null}
       onClose={onClose}
       size="lg"
       title={trackLabel(result.trackId).name}
@@ -795,10 +812,10 @@ const ScheduleView: React.FC<SeasonProps> = ({ run, season, series, playerName, 
         const winnerCode = winner ? driverDisplay(run.rivals, winner.who, playerName, playerCode).code : null;
         const head = (
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="lc-mono w-7 shrink-0 text-[12px] font-bold text-lc-slate">{tx("roundTag", { round: idx + 1 })}</span>
+            <span className="lc-mono w-7 shrink-0 text-lc-caption font-bold text-lc-slate">{tx("roundTag", { round: idx + 1 })}</span>
             <CareerCircuitOutline trackId={trackId} className="h-6 w-10 shrink-0 phone:hidden" strokeClassName={isNext ? "stroke-lc-chalk" : "stroke-lc-slate"} />
             <div className="flex min-w-0 flex-col">
-              <span className="truncate text-[14px] font-semibold text-lc-chalk">{info.name}</span>
+              <span className="truncate text-lc-ui font-semibold text-lc-chalk">{info.name}</span>
               <span className="lc-hint truncate">
                 {res ? (winnerCode ? tx("scheduleWinner", { code: winnerCode }) : info.layout) : tx("scheduleConditions", { weather: cond.weather(c.weather), time: cond.time(c.timeOfDay) })}
               </span>
@@ -824,7 +841,7 @@ const ScheduleView: React.FC<SeasonProps> = ({ run, season, series, playerName, 
                 ) : (
                   <PositionBadge position={res.position} size="sm" />
                 )}
-                <span className="lc-data text-[13px] text-lc-fog">{tx("schedulePoints", { points: res.points })}</span>
+                <span className="lc-data text-lc-ui-sm text-lc-fog">{tx("schedulePoints", { points: res.points })}</span>
                 <Icon name="next" size="xs" className="text-lc-slate group-hover:text-lc-chalk group-focus:text-lc-chalk rtl:-scale-x-100" />
               </div>
             </button>
@@ -849,9 +866,7 @@ const ScheduleView: React.FC<SeasonProps> = ({ run, season, series, playerName, 
           </div>
         );
       })}
-      {open !== null ? (
-        <RoundModal run={run} season={season} series={series} roundIndex={open} playerName={playerName} playerCode={playerCode} onClose={() => setOpen(null)} />
-      ) : null}
+      <RoundModal run={run} season={season} series={series} roundIndex={open} playerName={playerName} playerCode={playerCode} onClose={() => setOpen(null)} />
     </Card>
   );
 };
@@ -932,9 +947,9 @@ const ScoringView: React.FC<SeasonProps> = ({ run, season, series, playerName, p
                   onClick={() => setOpen(idx)}
                   className={cx("group grid min-h-11 w-full cursor-pointer grid-cols-[2.25rem_minmax(0,1fr)_4.5rem_4rem_4.5rem] items-center gap-2 rounded-lc-row border-[1.5px] px-3 py-2 text-start phone:grid-cols-[2.25rem_minmax(0,1fr)_3.5rem_4.25rem]", MOTION, IDLE_TILE, CURSOR_TILE)}
                 >
-                  <span className="lc-mono text-[12px] font-bold text-lc-slate">{tx("roundTag", { round: idx + 1 })}</span>
+                  <span className="lc-mono text-lc-caption font-bold text-lc-slate">{tx("roundTag", { round: idx + 1 })}</span>
                   <span className="flex min-w-0 flex-col">
-                    <span className="truncate text-[14px] font-semibold text-lc-chalk">{trackLabel(res.trackId).name}</span>
+                    <span className="truncate text-lc-ui font-semibold text-lc-chalk">{trackLabel(res.trackId).name}</span>
                     <span className="lc-hint truncate">
                       <bdi>
                         ×{mult(b.mult)}
@@ -943,15 +958,15 @@ const ScoringView: React.FC<SeasonProps> = ({ run, season, series, playerName, p
                       </bdi>
                     </span>
                   </span>
-                  <span className="lc-data inline-flex items-center gap-1 justify-self-end text-[13px] text-lc-fog">
+                  <span className="lc-data inline-flex items-center gap-1 justify-self-end text-lc-ui-sm text-lc-fog">
                     <bdi>P{res.grid}</bdi>
                     <Icon name="next" size="xs" className="text-lc-dim rtl:-scale-x-100" />
                     <bdi>{res.dnf ? tx("scheduleDnf") : `P${res.position}`}</bdi>
                   </span>
-                  <span className="lc-data justify-self-end text-[13px] text-lc-fog phone:hidden">
+                  <span className="lc-data justify-self-end text-lc-ui-sm text-lc-fog phone:hidden">
                     <bdi>{typeof res.cleanLaps === "number" ? `${res.cleanLaps}/${res.laps}` : dash}</bdi>
                   </span>
-                  <span className="lc-data justify-self-end text-[14px] text-lc-chalk">{format.number(res.score)}</span>
+                  <span className="lc-data justify-self-end text-lc-ui text-lc-chalk">{format.number(res.score)}</span>
                 </button>
               );
             })}
@@ -962,23 +977,22 @@ const ScoringView: React.FC<SeasonProps> = ({ run, season, series, playerName, p
       <Card title={tx("scoringSeasonTitle")} bodyClassName="flex flex-col">
         {partRows.map((r) => (
           <div key={r.label} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 border-b border-lc-line/60 py-1.5">
-            <span className={cx("text-[14px]", r.value > 0 ? "text-lc-fog" : "text-lc-slate")}>{r.label}</span>
-            <span className={cx("lc-data text-end text-[14px]", r.value > 0 ? "text-lc-chalk" : "text-lc-slate")}>{format.number(r.value)}</span>
+            <span className={cx("text-lc-ui", r.value > 0 ? "text-lc-fog" : "text-lc-slate")}>{r.label}</span>
+            <span className={cx("lc-data text-end text-lc-ui", r.value > 0 ? "text-lc-chalk" : "text-lc-slate")}>{format.number(r.value)}</span>
           </div>
         ))}
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 py-1.5">
-          <span className="text-[14px] text-lc-fog">{tx("seasonScoreMult")}</span>
-          <span className="lc-data text-end text-[14px] text-lc-chalk">×{parts.mult}</span>
+          <span className="text-lc-ui text-lc-fog">{tx("seasonScoreMult")}</span>
+          <span className="lc-data text-end text-lc-ui text-lc-chalk">×{parts.mult}</span>
         </div>
         <div className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 border-t border-lc-line pt-2.5">
           <span className="lc-row-label">{tx("seasonScoreTotal")}</span>
+          {/* ui-allow: text-arbitrary a figure sized as a stat value; the text roles stop at 14 px */}
           <span className="lc-data text-end text-[22px] leading-none text-lc-chalk">{format.number(parts.score)}</span>
         </div>
       </Card>
 
-      {open !== null ? (
-        <RoundModal run={run} season={season} series={series} roundIndex={open} playerName={playerName} playerCode={playerCode} onClose={() => setOpen(null)} />
-      ) : null}
+      <RoundModal run={run} season={season} series={series} roundIndex={open} playerName={playerName} playerCode={playerCode} onClose={() => setOpen(null)} />
     </div>
   );
 };
@@ -1052,6 +1066,7 @@ const CareerEndView: React.FC<TabProps> = ({ run, content, onOpenHistory, onOpen
         </div>
         <Well className="flex flex-col items-end gap-0.5 px-5 py-3">
           <span className="lc-hint">{tx("careerScore")}</span>
+          {/* ui-allow: text-arbitrary a figure sized as a stat value; the text roles stop at 14 px */}
           <span className="lc-data text-[28px] leading-none text-lc-chalk">{format.number(run.score)}</span>
         </Well>
       </div>

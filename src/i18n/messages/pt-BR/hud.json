@@ -276,12 +276,20 @@
       "switchCircuit": "Trocar circuito",
       "wrongCar": "Seu carro não é da classe desta sala ({class}).",
       "wrongCarSwitch": "Seu carro não é da classe desta sala ({class}). Troque de carro:",
+      "changeCar": "Trocar carro",
+      "changeCarHint": "Carros permitidos nesta sala ({class}):",
+      "changeCarPick": "Escolha um carro",
       "wrongCarReadyBlocked": "Troque para um carro permitido ({class}) antes de ficar pronto",
       "wrongCarStartBlocked": "Troque para um carro permitido ({class}) antes de começar",
       "raceInProgress": "Corrida em andamento",
       "startRaceNow": "Iniciar corrida agora",
       "startQualifying": "Iniciar classificação de {minutes} min",
       "startRace": "Iniciar corrida",
+      "raceStarting": "A corrida começa em {seconds}",
+      "qualifyingStarting": "A classificação começa em {seconds}",
+      "startingHostHint": "Todos na sala veem esta contagem regressiva.",
+      "startingGuestHint": "Prepare-se: o anfitrião está levando todos para a pista.",
+      "cancelStart": "Cancelar",
       "endQualifying": "Encerrar classificação",
       "endRaceForEveryone": "Encerrar corrida para todos",
       "readyButton": "Pronto",
@@ -322,6 +330,8 @@
     "room": {
       "connected": "Conectados: {count}",
       "connecting": "Conectando",
+      "reconnecting": "Reconectando",
+      "waiting": "Aguardando jogadores",
       "notConnected": "Desconectado",
       "title": "Sala privada",
       "codeAria": "Código da sala {code}",
@@ -354,6 +364,7 @@
       "customCodeInvalid": "Use de 3 a 6 letras ou números.",
       "password": "Senha (opcional)",
       "passwordHint": "Os pilotos digitam para entrar. Ela não está no link de convite.",
+      "passwordCaseHint": "Senhas diferenciam maiúsculas e minúsculas.",
       "joinPassword": "Senha da sala",
       "passwordSet": "Esta sala tem senha. Os pilotos precisam dela para entrar; ela não está no link de convite.",
       "watchOnly": "Entrar como espectador",
@@ -390,6 +401,35 @@
       "clear": "Limpar",
       "turnPrefix": "O endereço deve começar com turn: ou turns:",
       "ownRelay": "Usando seu próprio servidor de relay"
+    },
+    "namePrompt": {
+      "title": "Escolha seu nome de piloto",
+      "body": "Os outros pilotos veem este nome na sala, na pista e nos resultados.",
+      "label": "Nome do piloto",
+      "hint": "Até 16 caracteres. Você pode alterá-lo quando quiser em Configurações.",
+      "continue": "Continuar",
+      "keep": "Manter este nome",
+      "saving": "Salvando…"
+    },
+    "left": {
+      "ok": "OK",
+      "kickedTitle": "O anfitrião removeu você da sala",
+      "kickedBody": "O anfitrião tirou você da sala. Você não pode entrar de novo nessa sala enquanto ela continuar aberta.",
+      "kickedDo": "Se achar que foi engano, peça ao anfitrião para abrir uma nova sala. Você pode criar sua própria sala ou entrar em outra quando quiser.",
+      "raceControlTitle": "A direção de prova removeu você da corrida",
+      "raceControlWrongWay": "Seu carro andou na contramão por mais de {seconds} segundos, depois que a direção de prova já o tinha mandado para o box {pits, plural, one {uma vez} other {# vezes}} pelo mesmo motivo.",
+      "raceControlBlocking": "Seu carro ficou parado na pista por mais de {seconds} segundos, depois que a direção de prova já o tinha mandado para o box {pits, plural, one {uma vez} other {# vezes}} pelo mesmo motivo.",
+      "raceControlOther": "A direção de prova tirou seu carro desta corrida.",
+      "raceControlDo": "Você continua na sala e pode disputar a próxima corrida. Se o carro ficar preso ou virado ao contrário, redefina-o para a pista ou encoste fora dela.",
+      "versionTitle": "Versão diferente do jogo",
+      "versionBody": "A sala usa uma versão do LibreCorsa diferente da que está nesta página, então as duas não podem correr juntas.",
+      "versionDo": "Recarregue esta página para obter a versão mais recente e entre de novo. Se acontecer novamente, o anfitrião também precisa recarregar.",
+      "lostHostTitle": "Conexão perdida",
+      "lostHostBody": "A conexão com o anfitrião da sala ou com o servidor da corrida caiu, e o jogo não conseguiu reconectar.",
+      "lostHostDo": "Verifique sua conexão com a internet e entre de novo com o código da sala. Se o anfitrião fechou o jogo, a sala não existe mais: peça uma nova a ele.",
+      "graphicsTitle": "Os gráficos pararam neste dispositivo",
+      "graphicsBody": "O navegador perdeu o contexto gráfico, então o jogo tirou você da corrida: um carro que não pode ser desenhado não pode ser dirigido.",
+      "graphicsDo": "Carregue o circuito de novo (ou recarregue a página) e entre novamente. Se continuar acontecendo, reduza a qualidade dos gráficos em Configurações."
     },
     "lastRace": {
       "title": "Última corrida",
@@ -562,6 +602,15 @@
     "pending": {
       "title": "Reinicie para aplicar suas alterações",
       "body": "As configurações de corrida que você alterou valem a partir da próxima largada. Continuar mantém a corrida como está."
+    },
+    "confirm": {
+      "restartTitle": "Reiniciar a corrida?",
+      "restartBody": "A corrida recomeça do grid e as voltas feitas até agora são perdidas.",
+      "restartBodyApply": "A corrida recomeça do grid com as suas alterações e as voltas feitas até agora são perdidas.",
+      "restartBodyOnline": "A corrida recomeça do grid para todos na sala.",
+      "quitTitle": "Sair para o menu principal?",
+      "quit": "Sair para o menu",
+      "keepDriving": "Continuar pilotando"
     },
     "madeBy": {
       "circuit": "Circuito por <name>{author}</name>",
@@ -792,11 +841,13 @@
     "copy": "Copiar",
     "copied": "Copiado",
     "saveFile": "Salvar arquivo",
-    "saved": "Salvo"
+    "saved": "Salvo",
+    "copyLoad": "Copiar relatório de carregamento"
   },
   "qualityNotice": {
     "lowered": "Gráficos reduzidos",
-    "floor": "FPS baixo · limite de 30 fps disponível em Configurações"
+    "floor": "FPS baixo · limite de 30 fps disponível em Configurações",
+    "capTo30": "Limitar a 30 fps"
   },
   "f12026ChannelsPanel": {
     "region": "Telemetria de suspensão e aero",
@@ -1111,6 +1162,21 @@
   "finalLapNotice": {
     "title": "Última volta"
   },
+  "lowFuelNotice": {
+    "low": "Combustível baixo",
+    "critical": "Combustível crítico",
+    "lapsLeft": "{laps} voltas restantes"
+  },
+  "inputOffNotice": {
+    "freeCamera": "Câmera livre",
+    "freeCameraDetail": "Direção e pedais desligados · {how}",
+    "freeCameraPress": "{control} para voltar",
+    "freeCameraMenu": "Saia pelo menu de pausa",
+    "autopilot": "Piloto automático",
+    "autopilotDetail": "O carro dirige sozinho · {how}",
+    "autopilotPress": "{control} para assumir",
+    "autopilotPedal": "Pressione um pedal para assumir"
+  },
   "startCountdown": {
     "clock": "Contagem regressiva para a largada",
     "badge": "Largada",
@@ -1158,6 +1224,9 @@
     "holdYourSpeed": "Mantenha a velocidade",
     "speedUp": "Acelere",
     "slowDown": "Reduza a velocidade",
+    "holdLimit": "Mantenha {pace} {unit}",
+    "speedUpLimit": "Acelere até {pace} {unit}",
+    "slowDownLimit": "Reduza: limite {pace} {unit}",
     "rollingSpeedLabel": "Largada lançada: {speed} de {pace} {unit}",
     "rollingCountdownLabel": "Contagem regressiva da largada lançada: {count}",
     "holdPaceSkin": "Mantenha <n>{pace}</n> {unit} até a linha de largada",
@@ -1870,6 +1939,32 @@
     "text": "Banco alto demais, longe demais ou visão aberta demais? Segure <b>{key}</b> para mover o banco e ajustar o campo de visão.",
     "adjust": "Ajustar banco",
     "dismiss": "Agora não"
+  },
+  "recoveryPrompt": {
+    "title": {
+      "damage": "Carro fora",
+      "fuel": "Sem combustível",
+      "stalled": "Motor apagou",
+      "stuck": "Carro preso",
+      "offRoad": "Fora da pista"
+    },
+    "detail": {
+      "collision": "Danificado demais para dirigir após a colisão",
+      "wallImpact": "Danificado demais para dirigir após bater na barreira",
+      "suspension": "Suspensão quebrada: o carro não pode andar",
+      "damage": "Danificado demais para dirigir",
+      "fuel": "O tanque está vazio",
+      "stuck": "O carro não se move",
+      "offRoad": "Parado fora da pista"
+    },
+    "hold": "Segure",
+    "tow": "Rebocar para o box · {seconds} s",
+    "retire": "Abandonar e assistir",
+    "retireConfirm": "Confirmar: abandonar",
+    "retireAsk": "Abandonar a corrida? Faça de novo para confirmar",
+    "towTitle": "Reboque",
+    "towing": "No box, equipe trabalhando · {seconds} s",
+    "recovering": "Fiscais resgatando o carro · {seconds} s"
   },
   "stallPrompt": {
     "text": "O motor está apagando? <b>Embreagem automática</b> cuida da embreagem para você, e o motor nunca apaga.",

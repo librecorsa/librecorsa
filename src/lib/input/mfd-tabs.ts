@@ -3,7 +3,8 @@
  *
  * - Three tabs: Car (this car's own dials), Pit (the next stop) and Info (read-only sheets: Relative, Standings, Tyres,
  *   and Energy on a car with a battery or with fuel use on). Without pit stops in the session there is no Pit tab.
- * - The MFD button (pad B, key I) opens the MFD and walks the tabs; held, it closes the MFD (key O and L3 too).
+ * - The MFD button (pad B, key I by default) opens the MFD and walks the tabs; held, it closes the MFD (key O by default and
+ *   L3 too).
  * - One meaning per D-pad direction on every tab: up / down pick a row, left / right change it. On Info the sheet is
  *   the row's value, so left / right switch sheets, and up / down scroll the standings.
  * - A press on a closed MFD only opens it: it never changes a setting.
@@ -323,7 +324,8 @@ export function fitNav(nav: MfdNav, ctx: MfdContext): MfdNav {
 }
 
 /**
- * One press. `toggle` opens or closes (the MFD button held, key O, L3); any other press on a closed MFD only opens it.
+ * One press. `toggle` opens or closes (the MFD button held, key O by default, L3); any other press on a closed MFD only
+ * opens it.
  * `page` walks the tabs (Car, Pit, Info, round again)
  */
 export function mfdPress(navIn: MfdNav, press: MfdPress, ctx: MfdContext): { nav: MfdNav; effect: MfdEffect } {

@@ -47,7 +47,7 @@ import {
   sessionWord,
   speedUnit,
 } from "../hud-format";
-import { aeroReadout } from "../aero-label";
+import { aeroReadout, carHasDrs } from "../aero-label";
 import { useHudModeRef } from "../hud-mode";
 import { pedalLayers } from "../PedalBars";
 import { usePitGap } from "../pit-clock";
@@ -1083,7 +1083,7 @@ const OnboardStrip: React.FC<{ t: CarTelemetry }> = ({ t }) => {
   const aids = aidsActive(t);
   const hasErs = t.f12026?.hasErs ?? tuner?.hasErs ?? false;
   const aero = aeroReadout(t);
-  const hasAero = aero.open || t.f12026?.hasDrs === true;
+  const hasAero = carHasDrs(t);
 
   if (!tuner && !hasErs && !hasAero) return null;
 

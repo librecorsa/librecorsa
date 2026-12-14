@@ -1393,7 +1393,8 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
       f1.rechargeInPits();
       check(
         "... the pits: nothing from it with the pit limiter on, full again at the crew's stop (the F1 rules' battery isn't)",
-        limitedSoc === 0.5 && refilled === 1 && f1.vehicle.ersEnergyJ === 0.5 * f1.vehicle.config.ers.ERS_MAX_CHARGE,
+        // (nothing drawn; engine overrun as the pit limiter closes the throttle may put a little back)
+        limitedSoc >= 0.5 && limitedSoc < 0.505 && refilled === 1 && f1.vehicle.ersEnergyJ === 0.5 * f1.vehicle.config.ers.ERS_MAX_CHARGE,
         `${limitedSoc.toFixed(4)} after 1 s on the limiter with the button held, ${refilled} after the stop`,
       );
     }

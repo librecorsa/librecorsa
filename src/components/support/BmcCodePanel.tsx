@@ -121,10 +121,10 @@ export function BmcCodePanel() {
     >
       <span aria-hidden className="w-1.5 shrink-0 bg-lc-volt" />
       <div className="flex min-w-0 flex-1 flex-col gap-2 px-3.5 pt-2.5 pb-3">
-        <h2 id={titleId} className="lc-title m-0 text-[14px] leading-tight text-lc-chalk">
+        <h2 id={titleId} className="lc-title m-0 text-lc-ui leading-tight text-lc-chalk">
           {t("title")}
         </h2>
-        <p className="lc-body m-0 text-[13px] leading-snug">{code.supporter ? t("supporter") : t("body")}</p>
+        <p className="lc-body m-0 text-lc-ui-sm leading-snug">{code.supporter ? t("supporter") : t("body")}</p>
         <div className="flex flex-wrap items-center gap-2">
           <code className="rounded-lc-nub bg-lc-well px-2.5 py-1.5 font-mono text-[16px] tracking-wider text-lc-chalk select-all">{code.code}</code>
           <Button size="sm" variant="secondary" icon={<Icon name={copied ? "check" : "copy"} />} onClick={copy}>
@@ -132,7 +132,7 @@ export function BmcCodePanel() {
           </Button>
         </div>
         <div className="flex items-center justify-between gap-3">
-          <span id={`${titleId}-credit`} className="lc-body text-[13px] leading-snug">
+          <span id={`${titleId}-credit`} className="lc-body text-lc-ui-sm leading-snug">
             {t("credit")}
           </span>
           <Toggle checked={credit} onChange={toggleCredit} hideState aria-labelledby={`${titleId}-credit`} />

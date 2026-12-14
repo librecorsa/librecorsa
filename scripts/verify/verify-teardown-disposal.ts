@@ -268,8 +268,10 @@ async function main() {
       resolveFetch = resolve;
     });
 
+    // The whole load (`?earlycircuit=0`): three's loader parses as the bytes arrive, so a late model is parsed and must
+    // be disposed. With early bytes a disposed load is not parsed at all (case 2b)
     (globalThis as { window?: unknown }).window = {
-      location: { search: '', href: 'http://localhost/' },
+      location: { search: '?earlycircuit=0', href: 'http://localhost/?earlycircuit=0' },
     };
     const OrigRequest = globalThis.Request;
     globalThis.Request = class PatchedRequest extends OrigRequest {
@@ -324,6 +326,111 @@ async function main() {
     } finally {
       THREE.BufferGeometry.prototype.dispose = origGeoDispose;
       THREE.Material.prototype.dispose = origMatDispose;
+      if (prevWindow === undefined) delete (globalThis as { window?: unknown }).window;
+      else (globalThis as { window?: unknown }).window = prevWindow;
+      globalThis.Request = prevRequest;
+      globalThis.fetch = prevFetch;
+    }
+  }
+
+  // 2b. Early bytes (deferModel where a fetch's priority is honoured): the load takes the KTX2 loader as its bytes
+  // start, and every early wait also waits for the parse gate. A circuit disposed before the gate opened left the load
+  // waiting for ever and the KTX2 loader held for the page's life; dispose now opens the gate, and a load no longer
+  // current stops there: nothing parsed or attached, and the KTX2 loader let go
+  {
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const prevFetch = globalThis.fetch;
+    const prevRequest = globalThis.Request;
+    let fetched = 0;
+    let letBytesIn!: () => void;
+    const bytesIn = new Promise<void>((resolve) => {
+      letBytesIn = resolve;
+    });
+    const setSearch = (search: string) => {
+      (globalThis as { window?: unknown }).window = { location: { search, href: `http://localhost/${search}` } };
+    };
+    setSearch('');
+    const OrigRequest = globalThis.Request;
+    globalThis.Request = class PatchedRequest extends OrigRequest {
+      constructor(input: RequestInfo | URL, init?: RequestInit) {
+        const resolved = typeof input === 'string' && input.startsWith('/') ? `http://localhost${input}` : input;
+        super(resolved, init);
+      }
+    };
+    // Each model fetch answers once the test lets the bytes in, with a body of its own; the KTX2 transcoder's files
+    // never answer, so its probe never runs (no workers in Node) and the loader stays with the load that took it
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/basis/')) return new Promise<Response>(() => {});
+      fetched++;
+      await bytesIn;
+      return new Response(minimalGlbBuffer(), { status: 200, headers: { 'content-type': 'model/gltf-binary' } });
+    }) as typeof fetch;
+    const { activeKtx2Loader, setKtx2Renderer } = await import('../../src/lib/render/ktx2');
+    // The loader class the circuit load really uses (a plain import of GLTFLoader here can be another copy of it)
+    const { createGltfLoader } = await import('../../src/lib/render/gltf-loader');
+    const gltfProto = Object.getPrototypeOf(createGltfLoader()) as { parse: (...args: unknown[]) => unknown };
+    const origParse = gltfProto.parse;
+    let parsed = 0;
+    gltfProto.parse = function (this: unknown, ...args: unknown[]) {
+      parsed++;
+      return origParse.apply(this, args);
+    };
+    const settle = () => new Promise((r) => setTimeout(r, 80));
+
+    try {
+      // Disposed before the gate opened
+      const track = makeSyntheticTrack('/tracks/test_circuit.gltf');
+      const built = buildCircuitScene(track, { deferModel: true });
+      const glbGroup = built.sceneGroup.getObjectByName('CircuitGlbGroup') as THREE.Group;
+      check('early bytes: this runtime takes the early way', built.modelBytesEarly);
+      built.startModelBytes();
+      await new Promise((r) => setTimeout(r, 0));
+      check('early bytes: the bytes start before the gate opens', fetched === 1, `${fetched}`);
+      built.dispose();
+      let settledRoot = false;
+      void built.trackRoot.then(() => {
+        settledRoot = true;
+      });
+      letBytesIn();
+      await settle();
+      check('early bytes disposed before the gate: the model is not parsed', parsed === 0, `${parsed}`);
+      check('early bytes disposed before the gate: nothing attached to glbGroup', glbGroup.children.length === 0, `${glbGroup.children.length}`);
+      check('early bytes disposed before the gate: trackRoot does not resolve', !settledRoot);
+      built.startModelLoad();
+      await settle();
+      check('early bytes disposed before the gate: startModelLoad after dispose starts nothing', parsed === 0 && fetched === 1, `${parsed} ${fetched}`);
+
+      // Gate open, bytes still coming, then disposed: the late bytes are not parsed for a circuit that is gone
+      {
+        const open = buildCircuitScene(makeSyntheticTrack('/tracks/test_circuit.gltf'), { deferModel: true });
+        const openGroup = open.sceneGroup.getObjectByName('CircuitGlbGroup') as THREE.Group;
+        open.startModelLoad();
+        open.dispose();
+        await settle();
+        check('early bytes, gate open, disposed while the bytes come: the model is not parsed', parsed === 0, `${parsed}`);
+        check('early bytes, gate open, disposed while the bytes come: nothing attached', openGroup.children.length === 0, `${openGroup.children.length}`);
+      }
+
+      // The KTX2 loader: a circuit with a KTX2 build (desktop way forced, a stand-in renderer that has BC)
+      {
+        setSearch('?ktx2=bc');
+        setKtx2Renderer({
+          extensions: { has: (name: string) => name !== 'WEBGL_compressed_texture_astc', get: () => ({ getSupportedProfiles: () => [] }) },
+        } as unknown as THREE.WebGLRenderer);
+        const parsedBefore = parsed;
+        const ktx = buildCircuitScene(makeSyntheticTrack('/tracks/barbagallo/barbagallo.glb'), { deferModel: true });
+        check('early bytes, KTX2: the early way', ktx.modelBytesEarly);
+        ktx.startModelBytes();
+        check('early bytes, KTX2: the load takes the KTX2 loader as its bytes start', activeKtx2Loader() !== null);
+        ktx.dispose();
+        await settle();
+        check('early bytes, KTX2: disposed before the gate, the load lets the KTX2 loader go', activeKtx2Loader() === null);
+        check('early bytes, KTX2: nothing parsed', parsed === parsedBefore, `${parsed - parsedBefore}`);
+      }
+    } finally {
+      setKtx2Renderer(null);
+      gltfProto.parse = origParse;
       if (prevWindow === undefined) delete (globalThis as { window?: unknown }).window;
       else (globalThis as { window?: unknown }).window = prevWindow;
       globalThis.Request = prevRequest;

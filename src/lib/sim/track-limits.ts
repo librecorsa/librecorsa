@@ -252,6 +252,16 @@ export interface TrackLimitsFrame {
    * the next lap too), "run" (a hill climb's run, nothing carried past its finish); absent: not judged
    */
   wallRule?: "lap" | "run";
+  /**
+   * A long frame (frame-gap.ts `FrameGapState.long`): time the driver did not drive. The judging's own timers (time
+   * off the track, the settling, a give-back's window) do not run in it; the session clock and the course-cut watch do
+   */
+  longFrame?: boolean;
+  /**
+   * The grace after a freeze (`FrameGapState.freezeGrace`): an excursion that begins now, or a barrier touched now, is
+   * no strike in a race. A lap it shortened is still deleted
+   */
+  freezeGrace?: boolean;
 }
 
 export interface TrackLimitsEvent {
@@ -304,6 +314,8 @@ interface Excursion {
   shortcutM: number;
   /** The weighted points this excursion scores, once judged (points ladders) */
   points: number;
+  /** It began in the grace after a freeze (`TrackLimitsFrame.freezeGrace`): judged, but never a strike */
+  afterFreeze: boolean;
 }
 
 export class TrackLimitsMonitor {
@@ -545,6 +557,8 @@ export class TrackLimitsMonitor {
         if (this.cutFrom) return this.cutPenalty(f);
       }
     }
+    // A long frame is not the driver's time: the timers below stand still in it
+    if (f.longFrame && f.dtS !== 0) f = { ...f, dtS: 0 };
     if (this.session === "practice") return this.strict(f, started, wallBroken);
     // A barrier touched is a strike of its own, whatever excursion is being judged meanwhile
     const wall = this.raceWall(f, started, wallBroken);
@@ -664,6 +678,11 @@ export class TrackLimitsMonitor {
     if (!broken) return null;
     if (this.rules.scoring === "disabled") {
       this.message = { kind: "lap_invalid", text: t("game.trackLimits.wallDeleted"), detail: t("game.trackLimits.touchedBarrier"), atMs: f.nowMs };
+      return { kind: "lap_invalid", reason: "wall_contact", lap: f.lapCount };
+    }
+    // Into the barrier right after a freeze: the lap goes, the strike does not
+    if (f.freezeGrace) {
+      this.message = { kind: "lap_invalid", text: t("game.trackLimits.wallDeleted"), detail: t("game.trackLimits.freezeNoStrike"), atMs: f.nowMs };
       return { kind: "lap_invalid", reason: "wall_contact", lap: f.lapCount };
     }
     return this.charge("wall_contact", f, f.lapCount, 1);
@@ -852,6 +871,7 @@ export class TrackLimitsMonitor {
       way: f.posX !== undefined && f.posZ !== undefined ? { insideM: 0, drivenM: 0, x: f.posX, z: f.posZ } : null,
       shortcutM: 0,
       points: 0,
+      afterFreeze: f.freezeGrace === true,
     };
   }
 
@@ -914,6 +934,7 @@ export class TrackLimitsMonitor {
   private whileJudging(e: Excursion, f: TrackLimitsFrame): TrackLimitsEvent | null {
     e.settleS += f.dtS;
     if (e.settleS < SETTLE_S) return null;
+    if (e.afterFreeze) return this.forgive(e, f);
     // Judged afresh: an earlier verdict on this excursion (it went off again while giving back) no longer applies
     e.giveBackPosition = null;
 
@@ -993,6 +1014,27 @@ export class TrackLimitsMonitor {
     }
     if (e.windowS > 0) return null;
     return this.strike(e.reason ?? "gained", f);
+  }
+
+  /**
+   * An excursion that began in the grace after a freeze: no strike, no points, nothing to give back, whatever it
+   * gained. Where it would have been one (time gained, a corner cut, a place taken, the throttle never lifted) the lap
+   * is deleted, so a lap shortened this way is never a best lap
+   */
+  private forgive(e: Excursion, f: TrackLimitsFrame): TrackLimitsEvent {
+    const hasRef = e.deltaAtEntry !== null && f.deltaS !== null && f.lapCount === e.startLap;
+    const gain = hasRef ? (e.deltaAtEntry as number) - (f.deltaS as number) : null;
+    const lifted = e.minThrottle < NO_LIFT_THROTTLE || e.maxBrake > NO_LIFT_BRAKE;
+    const placeGained = e.entryPosition !== null && f.racePosition !== undefined && f.racePosition < e.entryPosition;
+    const advantage =
+      placeGained ||
+      e.shortcutM >= 1.5 ||
+      (gain !== null ? gain > (e.insideCut ? CUT_GAIN_THRESHOLD_S : GAIN_THRESHOLD_S) : !lifted || e.insideCut);
+    if (!advantage) return this.close("no_advantage", f);
+    const lap = e.startLap;
+    this.exc = null;
+    this.message = { kind: "lap_invalid", text: t("game.trackLimits.limitsDeleted"), detail: t("game.trackLimits.freezeNoStrike"), atMs: f.nowMs };
+    return { kind: "lap_invalid", lap };
   }
 
   private close(kind: "no_advantage" | "cleared", f: TrackLimitsFrame): TrackLimitsEvent {

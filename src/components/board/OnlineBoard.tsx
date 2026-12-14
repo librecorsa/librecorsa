@@ -382,7 +382,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
   };
   const offset = shown?.offset ?? (page - 1) * BOARD_PAGE_SIZE;
   // Fetched here rather than in the table, so the key to them can sit in the filter row
-  const fetchedBadges = useDriverBadges((shown?.entries ?? []).map((e) => e.name));
+  const fetchedBadges = useDriverBadges([...(shown?.entries ?? []).map((e) => e.name), ...(me ? [me.entry.name] : [])]);
   const rows: BoardRow[] = (shown?.entries ?? []).map((e, i) => {
     const pos = offset + i + 1;
     const tag = car === ALL_CARS ? carTag(e.vehicle) : null;
@@ -441,7 +441,8 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
       : (myCar?.label ?? carPicker?.cars.find((c) => c.id === car)?.label ?? car);
   const boardName = `${carName} · ${circuitName}${event ? ` · ${event.id}` : realism !== "full" ? ` · ${tc(realism)}` : ""}${older ? ` · ${versionName}` : ""}`;
   const badgeContext: BadgeContext = car === ALL_CARS ? { scope: "all" } : { scope: "vehicle", vehicle: car };
-  const pageBadges = rows.flatMap((r) => r.badges ?? []);
+  const mePinned = Boolean(me && !rows.some((r) => r.mine));
+  const pageBadges = [...rows.flatMap((r) => r.badges ?? []), ...(mePinned && me ? badgesFor(fetchedBadges, me.entry.name) : [])];
   const visiblePageBadges = filterBadgesForContext(pageBadges, badgeContext);
   const handleOpenRecordBoard: ((trackId: string, vehicle: VehicleModelId) => void) | undefined = onOpenRecordBoard
     ? onOpenRecordBoard
@@ -467,7 +468,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
             {title}
           </Heading>
           {description}
-          <p className="lc-mono m-0 flex h-[18px] items-center text-[13px] text-lc-fog" aria-live="polite">
+          <p className="lc-mono m-0 flex h-[18px] items-center text-lc-ui-sm text-lc-fog" aria-live="polite">
             {totalsText ?? (totalsLoading ? <Skeleton shape="line" className="h-3 w-40" /> : null)}
           </p>
         </div>
@@ -540,7 +541,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
                 icon={
                   <Icon
                     name="expand"
-                    className={`transition-transform duration-200 ease-lc motion-reduce:transition-none ${filtersOpen ? "rotate-180" : ""}`}
+                    className={`transition-transform duration-lc-base ease-lc motion-reduce:transition-none ${filtersOpen ? "rotate-180" : ""}`}
                   />
                 }
                 aria-expanded={filtersOpen}
@@ -584,7 +585,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
       ) : null}
 
       {!shown && !failed ? (
-        <BoardSkeleton rows={6} label={tx("loading")} />
+        <BoardSkeleton rows={6} label={tx("loading")} named />
       ) : !shown ? (
         <BoardError onRetry={() => setReload((n) => n + 1)}>{tx("loadFailed")}</BoardError>
       ) : shown.entries.length === 0 && total === 0 ? (
@@ -613,7 +614,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
       ) : (
         <>
           {failed ? (
-            <p role="alert" className="m-0 flex items-center gap-2 text-[13px] font-medium text-lc-caution">
+            <p role="alert" className="m-0 flex items-center gap-2 text-lc-ui-sm font-medium text-lc-caution">
               <Icon name="warning" />
               {tx("refreshFailed")}
             </p>
@@ -662,7 +663,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
               aria-disabled={page <= 1 || undefined}
               onClick={() => goTo(page - 1)}
             />
-            <span className="lc-mono min-w-[9.5rem] text-center text-[13px] text-lc-fog" aria-live="polite">
+            <span className="lc-mono min-w-[9.5rem] text-center text-lc-ui-sm text-lc-fog" aria-live="polite">
               {tx.rich("pageOf", {
                 page: formatCount(page),
                 pages: formatCount(pages),
