@@ -109,6 +109,45 @@ impl<T: AbiType, const N: usize> AbiType for [T; N] {
     const COUNT: usize = T::COUNT * N;
 }
 
+/// A type with a little-endian byte image in the shared buffer: scalars as `to_le_bytes`, arrays element after
+/// element, structs field by field at their offsets. Safe code only, so the WASM worker and the native sidecar
+/// read and write the buffer the same way on any host.
+pub trait AbiLe: Sized {
+    /// Writes the image over the front of `out` (which must hold it).
+    fn write_le(&self, out: &mut [u8]);
+    /// Reads the image from the front of `bytes` (which must hold it).
+    fn read_le(bytes: &[u8]) -> Self;
+}
+
+macro_rules! abi_le_scalar {
+    ($($t:ty),*) => {$(
+        impl AbiLe for $t {
+            fn write_le(&self, out: &mut [u8]) {
+                out[..core::mem::size_of::<$t>()].copy_from_slice(&self.to_le_bytes());
+            }
+            fn read_le(bytes: &[u8]) -> Self {
+                let mut b = [0u8; core::mem::size_of::<$t>()];
+                b.copy_from_slice(&bytes[..core::mem::size_of::<$t>()]);
+                <$t>::from_le_bytes(b)
+            }
+        }
+    )*};
+}
+abi_le_scalar!(u8, i8, u16, u32, u64, f32, f64);
+
+impl<T: AbiLe, const N: usize> AbiLe for [T; N] {
+    fn write_le(&self, out: &mut [u8]) {
+        let stride = core::mem::size_of::<T>();
+        for (i, x) in self.iter().enumerate() {
+            x.write_le(&mut out[i * stride..]);
+        }
+    }
+    fn read_le(bytes: &[u8]) -> Self {
+        let stride = core::mem::size_of::<T>();
+        core::array::from_fn(|i| T::read_le(&bytes[i * stride..]))
+    }
+}
+
 /// Panics (at compile time when called in a const) unless the fields tile
 /// `0..size` exactly, i.e. the struct has no implicit padding.
 const fn assert_contiguous(fields: &[AbiField], size: usize) {
@@ -154,6 +193,43 @@ macro_rules! abi_struct {
                     count: <$ty as AbiType>::COUNT,
                 },
             )*];
+        }
+
+        impl AbiLe for $name {
+            fn write_le(&self, out: &mut [u8]) {
+                $( AbiLe::write_le(&self.$field, &mut out[$off..]); )*
+            }
+            fn read_le(bytes: &[u8]) -> Self {
+                Self { $( $field: <$ty as AbiLe>::read_le(&bytes[$off..]), )* }
+            }
+        }
+
+        impl $name {
+            /// Bytes of the struct's image.
+            pub const SIZE: usize = $size;
+
+            /// The struct read from the front of `bytes`, little-endian, field by field.
+            ///
+            /// # Panics
+            /// When `bytes` is shorter than [`Self::SIZE`].
+            #[must_use]
+            pub fn read_le(bytes: &[u8]) -> Self {
+                <Self as AbiLe>::read_le(&bytes[..$size])
+            }
+
+            /// The struct written over the front of `out`, little-endian, field by field (padding included).
+            ///
+            /// # Panics
+            /// When `out` is shorter than [`Self::SIZE`].
+            pub fn write_le(&self, out: &mut [u8]) {
+                <Self as AbiLe>::write_le(self, &mut out[..$size]);
+            }
+
+            /// Every byte zero.
+            #[must_use]
+            pub fn zeroed() -> Self {
+                <Self as AbiLe>::read_le(&[0u8; $size])
+            }
         }
 
         const _: () = {
@@ -650,6 +726,51 @@ pub fn layout_fingerprint_sha256() -> [u8; 32] {
     Sha256::digest(layout_fingerprint_text().as_bytes()).into()
 }
 
+// ---- buffer sections by slot
+
+/// Byte offset of input-command slot `slot` (`0..SAB_CMD_SLOTS`).
+#[must_use]
+pub const fn sab_cmd_offset(slot: usize) -> usize {
+    SAB_CMD_OFFSET + slot * InputCommand::SIZE
+}
+
+/// Byte offset of car `car` in pose slot `slot`.
+#[must_use]
+pub const fn sab_pose_offset(slot: usize, car: usize) -> usize {
+    SAB_POSES_OFFSET + (slot * MAX_GRID_CARS + car) * CarPoseFrame::SIZE
+}
+
+/// Byte offset of HUD slot `slot`.
+#[must_use]
+pub const fn sab_hud_offset(slot: usize) -> usize {
+    SAB_HUD_OFFSET + slot * HudFrame::SIZE
+}
+
+/// Byte offset of track-flux slot `slot`.
+#[must_use]
+pub const fn sab_flux_offset(slot: usize) -> usize {
+    SAB_FLUX_OFFSET + slot * TrackSectorFluxBuffer::SIZE
+}
+
+/// Writes the header's `ffb_write_idx` word (little-endian) into a whole buffer image.
+///
+/// # Panics
+/// When `sab` is shorter than the header.
+pub fn write_header_ffb_write_idx(sab: &mut [u8], value: u32) {
+    let at = SAB_HEADER_OFFSET + core::mem::offset_of!(SimSharedHeader, ffb_write_idx);
+    sab[at..at + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+/// Reads the header's `ffb_write_idx` word from a whole buffer image.
+///
+/// # Panics
+/// When `sab` is shorter than the header.
+#[must_use]
+pub fn read_header_ffb_write_idx(sab: &[u8]) -> u32 {
+    let at = SAB_HEADER_OFFSET + core::mem::offset_of!(SimSharedHeader, ffb_write_idx);
+    u32::from_le_bytes([sab[at], sab[at + 1], sab[at + 2], sab[at + 3]])
+}
+
 // ---- flag bits
 // Mirrors of the flag words in `src/lib/sim/transport/abi.ts`. They move no
 // offsets, so they are not part of the layout fingerprint; the tests pin each
@@ -1054,6 +1175,47 @@ mod tests {
         assert_eq!(RADAR_POS_MASK, 0xff);
         assert_eq!(radar_flag::VALID & RADAR_POS_MASK, 0, "radar flags sit above the position byte");
         // The fingerprint is unchanged by the mirrors.
+        assert_eq!(hex(&layout_fingerprint_sha256()), PINNED_LAYOUT_SHA256);
+    }
+
+    /// Every struct writes the bytes it reads, field by field at its offsets, little-endian.
+    #[test]
+    fn le_images_round_trip() {
+        let pattern = |n: usize| -> Vec<u8> { (0..n).map(|i| ((i * 37 + 11) % 251) as u8).collect() };
+        fn round<S: AbiStruct + AbiLe>(bytes: &[u8]) {
+            let s = <S as AbiLe>::read_le(bytes);
+            let mut out = vec![0u8; core::mem::size_of::<S>()];
+            s.write_le(&mut out);
+            assert_eq!(out, &bytes[..out.len()], "{}", S::NAME);
+        }
+        // Floats read from arbitrary bytes may be NaN with any payload: to_bits round-trips them all
+        round::<SimSharedHeader>(&pattern(64));
+        round::<InputCommand>(&pattern(128));
+        round::<CarPoseFrame>(&pattern(192));
+        round::<HudFrame>(&pattern(1536));
+        round::<TrackSectorFluxBuffer>(&pattern(2112));
+        round::<SimSharedBuffer>(&pattern(SAB_TOTAL_BYTES));
+
+        let mut cmd = InputCommand::zeroed();
+        cmd.seq = 0x0102_0304;
+        cmd.throttle = 0.75;
+        cmd.steer = -0.5;
+        cmd.flags = input_flag::SHIFT_UP | input_flag::TOGGLE_AERO;
+        let mut b = [0u8; 128];
+        cmd.write_le(&mut b);
+        assert_eq!(b[..4], [4, 3, 2, 1]);
+        assert_eq!(b[24..28], 0.75f32.to_le_bytes());
+        assert_eq!(b[32..36], (-0.5f32).to_le_bytes());
+        assert_eq!(u32::from_le_bytes([b[4], b[5], b[6], b[7]]), 33);
+        let back = InputCommand::read_le(&b);
+        assert_eq!((back.seq, back.throttle, back.steer, back.flags), (cmd.seq, cmd.throttle, cmd.steer, cmd.flags));
+
+        let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+        write_header_ffb_write_idx(&mut sab, 77);
+        assert_eq!(sab[40..44], 77u32.to_le_bytes());
+        assert_eq!(read_header_ffb_write_idx(&sab), 77);
+        assert_eq!((sab_cmd_offset(1), sab_pose_offset(1, 0), sab_pose_offset(0, 19)), (192, 320 + 3840, 320 + 19 * 192));
+        assert_eq!((sab_hud_offset(2), sab_flux_offset(1)), (11_840 + 3072, 16_448 + 2112));
         assert_eq!(hex(&layout_fingerprint_sha256()), PINNED_LAYOUT_SHA256);
     }
 
