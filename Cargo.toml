@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/lc-math",
+    "crates/lc-track",
+    "crates/lc-sim",
+    "crates/lc-ai",
+    "crates/lc-wasm",
+    "crates/lc-oracle",
+    "crates/lc-input",
+    "crates/lc-desktop",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/librecorsa/librecorsa"
+publish = false
+
+[workspace.dependencies]
+# Exact pins: the determinism golden digest depends on these versions' bits.
+fushimi = { version = "=0.1.0", default-features = false }
+alice-det-math = { version = "=0.5.1", default-features = false }
+sha2 = { version = "0.10", default-features = false }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+serde = { version = "1", default-features = false, features = ["std", "derive"] }
+
+[workspace.lints.clippy]
+disallowed_methods = "deny"
+
+[profile.release]
+# Never enable fast-math style flags; float semantics must stay IEEE 754.
+opt-level = 3

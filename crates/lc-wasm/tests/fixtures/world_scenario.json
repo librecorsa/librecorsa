@@ -1,0 +1,29 @@
+{
+  "about": "The cross-target world scenario: 3 cars (LC26 player, AMG GT3, LC26) on flat ground, two LCS4 setups (one before its car is spawned, one after), 0.35 mm of water, then 10 step_500hz calls of 25 fixed steps (250 steps, 0.5 s), the player closing on the GT3 ahead. Read by crates/lc-wasm/tests/world_determinism.rs (native) and scripts/verify-wasm-determinism.mjs (lc-sim-st, lc-sim-mt), which must reach the hashes in expect.",
+  "ops": [
+    { "op": "setup", "car": 0, "lcs4": "4c43533401003d003122aedf00000000000000000000000000000040000080400000284100000000000000000000a0c10000704100000000000000000000000000000000000020c10000000000000000cdccccbd000000000000a0c0000020410000803f000000000000000000000000000000000000a0410000803f00000000000020c100002041000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" },
+    { "op": "spawn", "car": 0, "vehicle": 0, "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "speed": 45.0 },
+    { "op": "spawn", "car": 1, "vehicle": 1, "x": 0.4, "y": 0.0, "z": 9.0, "yaw": 0.0, "speed": 30.0 },
+    { "op": "spawn", "car": 2, "vehicle": 0, "x": 2.6, "y": 0.0, "z": 3.0, "yaw": 0.02, "speed": 38.0 },
+    { "op": "setup", "car": 2, "lcs4": "4c43533401003d003122aedf000000000000000000000000000000000000000000000000000028c10000a04100000000000000000000000000000000000000000000000000000000000000000000000000000000cdcc4c3e0000000000000000000000000000000000000000000000000000000000000000000000000000000000002041000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000803f0000000000002041000020c1000040400000000000000000000020c10000c04000000000000000000000000000000000000000000000000000000000" },
+    { "op": "water", "mm": 0.35 }
+  ],
+  "steps_per_call": 25,
+  "commands": [
+    { "throttle": 1.0, "brake": 0.0, "steer": 0.0, "flags": 0 },
+    { "throttle": 1.0, "brake": 0.0, "steer": 0.03, "flags": 1 },
+    { "throttle": 1.0, "brake": 0.0, "steer": 0.05, "flags": 32 },
+    { "throttle": 0.8, "brake": 0.0, "steer": 0.02, "flags": 32 },
+    { "throttle": 0.6, "brake": 0.0, "steer": -0.02, "flags": 0 },
+    { "throttle": 0.0, "brake": 0.4, "steer": -0.04, "flags": 32 },
+    { "throttle": 0.0, "brake": 0.8, "steer": -0.02, "flags": 2 },
+    { "throttle": 0.3, "brake": 0.0, "steer": 0.0, "flags": 0 },
+    { "throttle": 0.7, "brake": 0.0, "steer": 0.06, "flags": 0 },
+    { "throttle": 1.0, "brake": 0.0, "steer": 0.01, "flags": 1 }
+  ],
+  "expect": {
+    "state_sha256": "9303868627d3d340643a3a6c85e8e9b17528f49cbcc21de626278ab23db0b448",
+    "sab_sha256": "745f1079278e8c0dcf07bcb7bad838a67ecd30d3267ce2c892551abef70df68d",
+    "sab_chain_sha256": "7e542bb12457ec9da622d159afab0b194a810f9bc8245b5410951959baabbd5b"
+  }
+}

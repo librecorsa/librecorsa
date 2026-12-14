@@ -1,0 +1,97 @@
+# Rust physics workspace: clippy (with the deterministic-math ban) and the test suite
+# on x86-64 Linux, aarch64 macOS and x86-64 Windows. cargo test asserts the pinned
+# determinism golden and ABI fingerprint, so each runner checks the same bits. The
+# wasm32 job builds both sim bundles and checks they report the same digests in Node.
+name: Rust determinism
+
+on:
+  push:
+    branches: ["main", "integration/v4", "feat/v4-rust"]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "clippy.toml"
+      - "crates/**"
+      - "scripts/build-wasm.sh"
+      - "scripts/verify-wasm-determinism.mjs"
+      - ".github/workflows/rust-determinism.yml"
+  pull_request:
+    branches: ["main", "integration/v4"]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "clippy.toml"
+      - "crates/**"
+      - "scripts/build-wasm.sh"
+      - "scripts/verify-wasm-determinism.mjs"
+      - ".github/workflows/rust-determinism.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-determinism-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The nightly the threaded bundle was verified with (rustc a27f10be2); bump deliberately.
+  LC_WASM_NIGHTLY: nightly-2026-12-14
+  WASM_BINDGEN_VERSION: "0.2.130"
+
+jobs:
+  native:
+    name: native (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          rustc --version --verbose
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace -- --nocapture
+
+  wasm32:
+    name: wasm32 (st + mt bundles)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Rust toolchains
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup toolchain install "$LC_WASM_NIGHTLY" --profile minimal \
+            --component rust-src --target wasm32-unknown-unknown
+
+      - name: wasm-bindgen CLI
+        run: cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked
+
+      - name: Build lc-sim-st and lc-sim-mt
+        run: bash scripts/build-wasm.sh
+
+      - name: Verify digests in Node
+        run: node scripts/verify-wasm-determinism.mjs

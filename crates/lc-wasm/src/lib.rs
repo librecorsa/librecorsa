@@ -1,0 +1,164 @@
+//! WebAssembly bindings that run the sim inside the browser worker.
+//!
+//! Two bundles come from this crate (`scripts/build-wasm.sh`):
+//! - `lc-sim-st`: single-threaded, SIMD128, stable toolchain.
+//! - `lc-sim-mt`: SIMD128 plus `wasm-threads` (rayon on Web Workers over shared
+//!   memory), nightly with `-Z build-std`. Call `initThreadPool(n)` once after init.
+//!
+//! Both must report the same determinism and ABI digests as the native build, and step [`WasmSimWorld`] to the
+//! same state and buffer bits.
+
+#![deny(clippy::disallowed_methods)]
+#![deny(unsafe_code)]
+
+use core::fmt::Write as _;
+
+use wasm_bindgen::prelude::*;
+
+#[cfg(all(target_arch = "wasm32", feature = "wasm-threads"))]
+pub use wasm_bindgen_rayon::init_thread_pool;
+
+/// Crate name, for smoke tests and diagnostics.
+pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    })
+}
+
+/// SHA-256 (lowercase hex) of the 10,000-vector lc-math determinism golden.
+#[wasm_bindgen]
+#[must_use]
+pub fn determinism_golden_hex() -> String {
+    hex(&lc_math::determinism_golden_digest())
+}
+
+/// SHA-256 (lowercase hex) of the lc-sim ABI layout fingerprint text.
+#[wasm_bindgen]
+#[must_use]
+pub fn abi_layout_fingerprint_hex() -> String {
+    hex(&lc_sim::abi::layout_fingerprint_sha256())
+}
+
+/// Bytes the TS side must allocate for the shared sim buffer.
+#[wasm_bindgen]
+#[must_use]
+pub fn abi_total_bytes() -> usize {
+    lc_sim::abi::SAB_TOTAL_BYTES
+}
+
+/// Whether this bundle was built with the `wasm-threads` feature.
+#[wasm_bindgen]
+#[must_use]
+pub fn wasm_has_threads() -> bool {
+    cfg!(feature = "wasm-threads")
+}
+
+fn js_err(e: &lc_ai::WorldError) -> JsValue {
+    JsValue::from_str(&e.to_string())
+}
+
+/// The sim world the worker steps (`WasmSimWorldLike` in `wasm-loader.ts`): an [`lc_ai::SimWorld`] on flat ground
+/// until a track is loaded. Every method is a thin wrapper; the logic and its errors are the world's.
+#[wasm_bindgen]
+pub struct WasmSimWorld {
+    world: lc_ai::SimWorld,
+}
+
+impl Default for WasmSimWorld {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[wasm_bindgen]
+impl WasmSimWorld {
+    /// An empty world on flat ground at y = 0.
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new() -> Self {
+        Self { world: lc_ai::SimWorld::on_flat_ground() }
+    }
+
+    /// The circuit's ground (`LCTG` v1).
+    ///
+    /// # Errors
+    /// The blob does not decode.
+    pub fn load_track_lctg(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
+        self.world.load_track_lctg(bytes).map_err(|e| js_err(&e))
+    }
+
+    /// The circuit's barriers (`LCTW` v1).
+    ///
+    /// # Errors
+    /// The blob does not decode.
+    pub fn load_walls_lctw(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
+        self.world.load_walls_lctw(bytes).map_err(|e| js_err(&e))
+    }
+
+    /// An `LCS4` v1 chassis setup for car `car_idx` (0..19).
+    ///
+    /// # Errors
+    /// A bad index or a setup that does not decode.
+    pub fn load_setup_lcs4(&mut self, car_idx: u32, bytes: &[u8]) -> Result<(), JsValue> {
+        self.world.load_setup_lcs4(car_idx as usize, bytes).map_err(|e| js_err(&e))
+    }
+
+    /// Registers the car `vehicle_code` names from its config JSON.
+    ///
+    /// # Errors
+    /// The JSON is not a car config.
+    pub fn register_car_config_json(&mut self, vehicle_code: u32, json: &str) -> Result<(), JsValue> {
+        self.world.register_car_config_json(vehicle_code, json).map_err(|e| js_err(&e))
+    }
+
+    /// A car of `vehicle_code` at grid place `car_idx`.
+    ///
+    /// # Errors
+    /// A bad index, an unknown code, or a pose that is not finite.
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_car(&mut self, car_idx: u32, vehicle_code: u32, x: f64, y: f64, z: f64, yaw_rad: f64, speed_ms: f64) -> Result<(), JsValue> {
+        self.world.spawn_car(car_idx as usize, vehicle_code, x, y, z, yaw_rad, speed_ms).map_err(|e| js_err(&e))
+    }
+
+    /// Standing water on the road (mm).
+    pub fn set_water_mm(&mut self, water_mm: f64) {
+        self.world.set_water_mm(water_mm);
+    }
+
+    /// `steps` fixed steps on the worker's 23,808-byte image of the shared buffer; the tick.
+    ///
+    /// # Errors
+    /// An image shorter than the buffer, or `steps` outside 1..=1000.
+    pub fn step_500hz(&mut self, sab_bytes: &mut [u8], steps: u32) -> Result<u32, JsValue> {
+        self.world.step_sab_image(sab_bytes, steps).map_err(|e| js_err(&e))
+    }
+
+    /// SHA-256 of the canonical sim state, 64 lowercase hex digits.
+    #[must_use]
+    pub fn state_sha256_hex(&self) -> String {
+        self.world.state_sha256_hex()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smoke() {
+        assert_eq!(CRATE_NAME, "lc-wasm");
+        assert_eq!(
+            determinism_golden_hex(),
+            "a1eacc89afb1ace92239996331d64b56c71f5c954a6c18f3e0afea1f20c26082"
+        );
+        assert_eq!(
+            abi_layout_fingerprint_hex(),
+            "5463375fb97ca9880bb57d64cf5bb63dfd2f05aa875bde29f539148e3a601f26"
+        );
+        assert_eq!(abi_total_bytes(), 23_808);
+        assert_eq!(wasm_has_threads(), cfg!(feature = "wasm-threads"));
+    }
+}

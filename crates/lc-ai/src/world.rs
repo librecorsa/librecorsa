@@ -1,0 +1,1144 @@
+//! A race's cars stepped together at 500 Hz: [`SimWorld`] holds up to [`MAX_GRID_CARS`] car slots and runs each
+//! fixed step in two phases.
+//!
+//! 1. **Cars, in parallel** (Rayon with the `parallel` feature, else one after another): each slot reads only its own
+//!    state and the shared, read-only ground / barriers / track evolution, and writes only itself (its AI control,
+//!    its car, the barrier hit it reports). No shared mutable state, no heap allocation.
+//! 2. **Contact, in canonical order** (always sequential): the pairs `(a, b)`, `a < b`, in slot order, as the TS
+//!    field's `resolveContacts` walks them: oriented-box impulses with the field's per-frame caps, each car's knock and
+//!    damage in that order, then every car's barrier damage and damage effects (`observeDamage`), then the contact
+//!    incidents into a fixed ring.
+//!
+//! Because phase 1 has no cross-slot data flow and phase 2 never depends on scheduling, a step's result is the same
+//! bits on any number of threads.
+//!
+//! What the TS field does on top that needs the track's centreline (not ported): the AI's autopilot and traffic
+//! planning, the wake each car sheds (`track-environment.ts`), rubber laid down, the yellow / VSC rules. The caller
+//! gives each AI car its driving inputs (the autopilot's command) and, where it has them, the road frame and wake.
+
+use core::fmt;
+
+use lc_sim::abi::{
+    self, CarPoseFrame, FFB_RING_LEN, HudFrame, InputCommand, RadarEntry, SAB_FFB_RING_OFFSET, SAB_TOTAL_BYTES, TrackSectorEntry,
+    TrackSectorFluxBuffer, aero_mode, aero_queue_flag, hud_flag, input_flag, pose_flag, radar_flag,
+};
+use lc_sim::aero_wake::AeroWakeState;
+use lc_sim::config::builtin::{GarageTables, builtin_car};
+use lc_sim::config::{CarPhysicsConfig, ConfigError, DamperSettingsUnits};
+use lc_sim::setup_wire::{ChassisSetup, SetupWireError, decode_chassis_setup_wire};
+use lc_sim::vehicle::contact::WallQuery;
+use lc_sim::vehicle::step::VehicleEnv;
+use lc_sim::vehicle::{CoolingSteps, PerAxle, VehicleEvent, VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
+use lc_track::evolution::{FLUX_SECTORS, wetness_from_water};
+use lc_track::{FlatGroundQuery, GroundQuery, SectorFlux64, TrackCodecError, TrackColliderQuery, TrackEvolution, TrackEvolutionSample, TrackWallQuery};
+use sha2::{Digest, Sha256};
+
+use crate::contact_box::{ContactBox, contact_box_of_vehicle};
+use crate::control::{AiCarControl, AiControlCarState, KNOCK_LATERAL_MS, KNOCK_WALL_MS, KNOCK_YAW_RADS};
+use crate::damage::{
+    CarDamage, CarDamageEffects, DamageImpact, DamageLevel, ImpactSource, Mulberry32, damage_seed, race_damage_seed,
+    vehicle_wheel_effects, with_damage_wake,
+};
+use crate::obb::{
+    ObbCarState, ObbDeltas, OBB_FRICTION, OBB_RESTITUTION, RigidBodyCollisionCar, apply_obb_deltas, field_contact_dv_cap, field_contact_yaw_cap, fill_obb,
+    resolve_car_to_car_obb_collision, world_to_car_local,
+};
+
+/// The grid's car cap.
+pub const MAX_GRID_CARS: usize = 20;
+/// The fixed step (s): 500 Hz.
+pub const FIXED_DT: f64 = 0.002;
+/// Contact incidents kept (the oldest is overwritten).
+pub const INCIDENT_RING: usize = 64;
+/// An AI car this damaged is parked (`overall >= 0.85`, no pit lane to fix it).
+const WRECKED_OVERALL: f64 = 0.85;
+
+/// The ground the cars drive on.
+#[derive(Debug)]
+pub enum Ground {
+    Flat(FlatGroundQuery),
+    Collider(Box<TrackColliderQuery>),
+}
+
+impl Ground {
+    fn query(&self) -> &dyn GroundQuery {
+        match self {
+            Self::Flat(g) => g,
+            Self::Collider(g) => g.as_ref(),
+        }
+    }
+}
+
+/// Where a car is on the road, for its AI control's reading of a slide and for the track-evolution sample: the
+/// road's heading here (rad, three.js yaw: `atan2(tangent.x, tangent.z)`), its curvature (1/m, + right), the car's
+/// distance along it and offset across it (m, + right), and the racing line's offset there.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RoadFrame {
+    pub heading_rad: f64,
+    pub curvature: f64,
+    pub s_m: f64,
+    pub lateral_m: f64,
+    pub racing_line_lat_m: f64,
+}
+
+/// A car-to-car contact (`FieldIncident` `contact`): the slots (a < b), the fixed step, and the closing speed.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ContactIncident {
+    pub step: u64,
+    pub a: u8,
+    pub b: u8,
+    pub impact_ms: f64,
+}
+
+/// One car of the grid.
+#[derive(Debug)]
+pub struct CarSlot {
+    pub vehicle: VehiclePhysics,
+    pub contact_box: ContactBox,
+    pub damage: CarDamage,
+    /// The AI driver's hands; `None` for a player's car.
+    pub control: Option<AiCarControl>,
+    /// Stepped on the AI-lite levers (two 1 kHz substeps) unless the world runs every car at 2 kHz.
+    pub ai_lite: bool,
+    /// The car's code (`YOU`, `AIC`, ...): it seeds the damage dice.
+    pub car_code: [u8; 4],
+    pub retired: bool,
+    /// Touched another car in the last step.
+    pub contact: bool,
+    /// Contacts counted (a new one after 1 s apart from the same car is not tracked here: every touching step).
+    pub contact_steps: u32,
+    /// The wake the caller handed the car (before the damage's share).
+    pub wake: Option<AeroWakeState>,
+    pub road: RoadFrame,
+    /// No car coming up behind (the field's `clearBehind`): a stopped AI car may rejoin.
+    pub clear_behind: bool,
+    /// The steer the car was last driven with (`steerAngleNorm`).
+    pub last_steer: f64,
+    /// The car's place on the grid (`0..MAX_GRID_CARS`; 0 is the player's): contact pairs run in this order.
+    pub car_index: u8,
+    /// The last barrier hit of the step (`speed_ms`, `local_x`, `local_z`).
+    wall_hit: Option<(f64, f64, f64)>,
+    evolution: TrackEvolutionSample,
+    /// The garage's view of the car: its baseline, its tables and the setup on it.
+    garage: Option<SlotGarage>,
+}
+
+impl CarSlot {
+    /// A slot for `vehicle` (placed by the caller): its box from its own outline, its damage dice from `code`.
+    #[must_use]
+    pub fn new(vehicle: VehiclePhysics, code: &str, ai: bool, damage_level: DamageLevel) -> Self {
+        let contact_box = contact_box_of_vehicle(&vehicle);
+        let mut car_code = [0u8; 4];
+        for (d, s) in car_code.iter_mut().zip(code.bytes()) {
+            *d = s;
+        }
+        let damage = CarDamage::new(
+            damage_level,
+            contact_box.half_length_m,
+            contact_box.half_width_m,
+            Mulberry32::new(damage_seed(code)),
+            contact_box.centre_ahead_m,
+        );
+        Self {
+            vehicle,
+            contact_box,
+            damage,
+            control: ai.then(AiCarControl::default),
+            ai_lite: ai,
+            car_code,
+            retired: false,
+            contact: false,
+            contact_steps: 0,
+            wake: None,
+            road: RoadFrame::default(),
+            clear_behind: true,
+            last_steer: 0.0,
+            car_index: 0,
+            wall_hit: None,
+            evolution: TrackEvolutionSample::default(),
+            garage: None,
+        }
+    }
+
+    /// `controlState`: what the AI control reads of the car.
+    #[must_use]
+    pub fn control_state(&self) -> AiControlCarState {
+        control_state_of(&self.vehicle, &self.road, self.last_steer)
+    }
+
+    /// The car's code as text.
+    #[must_use]
+    pub fn code(&self) -> &str {
+        let n = self.car_code.iter().position(|&b| b == 0).unwrap_or(4);
+        core::str::from_utf8(&self.car_code[..n]).unwrap_or("")
+    }
+
+    /// Phase 1: one fixed step of this car alone.
+    fn step_alone(&mut self, input: &VehicleInputs, full_2khz: bool, env: &VehicleEnv<'_>, evo: Option<(&TrackEvolution, f64, f64)>) {
+        self.contact = false;
+        self.vehicle.ai_lite_physics = self.ai_lite && !full_2khz;
+        if let Some((e, wetness, severity)) = evo {
+            let r = self.road;
+            e.sample_into(r.s_m, r.lateral_m, r.racing_line_lat_m, wetness, severity, &mut self.evolution);
+            self.vehicle.set_track_evolution_sample(Some(&self.evolution));
+        }
+        let mut vin = *input;
+        if let Some(ctl) = self.control.as_mut() {
+            let state = control_state_of(&self.vehicle, &self.road, self.last_steer);
+            let out = ctl.update(FIXED_DT, &state, self.clear_behind);
+            if !out.autopilot {
+                vin = VehicleInputs { throttle: out.inputs.throttle, brake: out.inputs.brake, steer: out.inputs.analog_steer, ..VehicleInputs::default() };
+            }
+        }
+        self.last_steer = if vin.steer.is_finite() { vin.steer } else { 0.0 };
+        self.vehicle.step(FIXED_DT, &vin, env);
+        let mut hit = None;
+        self.vehicle.drain_events(|e| {
+            if let VehicleEvent::WallImpact { speed_ms, local_x, local_z } = e {
+                hit = Some((speed_ms, local_x, local_z));
+            }
+        });
+        self.wall_hit = hit;
+    }
+
+    /// `setDamageEffects`: the damage onto the car (its wheels mapped FR, FL, RR, RL → LF, RF, LR, RR) and through
+    /// the wake multipliers.
+    fn apply_damage_effects(&mut self, e: &CarDamageEffects) {
+        let v = &mut self.vehicle;
+        (v.damage_grip, v.damage_toe_rad) = vehicle_wheel_effects(e);
+        v.damage_power_mult = e.power_mult;
+        v.set_aero_wake_state(with_damage_wake(self.wake, Some(e)), Some(self.wake.map_or(1.0, |w| w.drag_multiplier)), e.drag_mult);
+    }
+
+    /// `setAeroWakeState`: the wake the car meets (the damage's share kept on top).
+    pub fn set_wake(&mut self, wake: Option<AeroWakeState>) {
+        self.wake = wake;
+        let e = (!self.damage.pristine()).then(|| self.damage.effects());
+        self.vehicle.set_aero_wake_state(with_damage_wake(wake, e.as_ref()), Some(wake.map_or(1.0, |w| w.drag_multiplier)), e.map_or(1.0, |d| d.drag_mult));
+    }
+}
+
+/// The cars of a race and what they drive on.
+#[derive(Debug)]
+pub struct SimWorld {
+    slots: Vec<CarSlot>,
+    pub ground: Ground,
+    pub walls: Option<TrackWallQuery>,
+    pub track_evolution: Option<TrackEvolution>,
+    /// Water on the road for the evolution sample (0..1) and the wet severity.
+    pub wetness: f64,
+    pub wet_severity: f64,
+    /// Every car on four 2 kHz substeps (the native sidecar); off, the player's car runs four and the AI-lite cars two.
+    pub all_full_2khz: bool,
+    steps: u64,
+    incidents: [ContactIncident; INCIDENT_RING],
+    incident_count: u64,
+    /// Cars registered at run time by `vehicle_code` (a later registration of a code replaces it).
+    configs: Vec<(u32, CarPhysicsConfig)>,
+    /// The setup each grid place gets (kept for a car spawned later).
+    setups: [Option<ChassisSetup>; MAX_GRID_CARS],
+    /// Standing water on the road (mm).
+    water_mm: f64,
+    /// The player's FFB samples of the current `step_sab_image` call, oldest first from `ffb_head`.
+    ffb: [f32; FFB_RING_LEN],
+    ffb_len: usize,
+    ffb_head: usize,
+    flux: [SectorFlux64; FLUX_SECTORS],
+}
+
+impl SimWorld {
+    /// An empty world on `ground`.
+    #[must_use]
+    pub fn new(ground: Ground, walls: Option<TrackWallQuery>) -> Self {
+        Self {
+            slots: Vec::with_capacity(MAX_GRID_CARS),
+            ground,
+            walls,
+            track_evolution: None,
+            wetness: 0.0,
+            wet_severity: 1.0,
+            all_full_2khz: false,
+            steps: 0,
+            incidents: [ContactIncident::default(); INCIDENT_RING],
+            incident_count: 0,
+            configs: Vec::new(),
+            setups: [None; MAX_GRID_CARS],
+            water_mm: 0.0,
+            ffb: [0.0; FFB_RING_LEN],
+            ffb_len: 0,
+            ffb_head: 0,
+            flux: [SectorFlux64::default(); FLUX_SECTORS],
+        }
+    }
+
+    /// An empty world on flat ground at y = 0, no barriers: the transport's world until a circuit is loaded.
+    #[must_use]
+    pub fn on_flat_ground() -> Self {
+        Self::new(Ground::Flat(FlatGroundQuery::new(0.0)), None)
+    }
+
+    /// Adds a car in the next grid place after the last car's (contact pairs run in that order); its slot index, or
+    /// `None` when the grid is full.
+    pub fn add_car(&mut self, mut slot: CarSlot) -> Option<usize> {
+        let next = self.slots.last().map_or(0, |s| usize::from(s.car_index) + 1);
+        if next >= MAX_GRID_CARS {
+            return None;
+        }
+        slot.car_index = u8::try_from(next).ok()?;
+        self.slots.push(slot);
+        Some(self.slots.len() - 1)
+    }
+
+    #[must_use]
+    pub fn cars(&self) -> &[CarSlot] {
+        &self.slots
+    }
+
+    pub fn cars_mut(&mut self) -> &mut [CarSlot] {
+        &mut self.slots
+    }
+
+    /// A race's start (`startRace`'s per-car part): every car's damage repaired and its dice reseeded from the
+    /// field's seed and race count, its AI control reset, the contact log cleared.
+    pub fn start_race(&mut self, field_seed: u32, race_count: u32) {
+        for s in &mut self.slots {
+            let seed = race_damage_seed(field_seed, race_count, s.code());
+            s.damage.rng = Mulberry32::new(seed);
+            s.damage.reset();
+            s.vehicle.damage_grip = [1.0; 4];
+            s.vehicle.damage_toe_rad = [0.0; 4];
+            s.vehicle.damage_power_mult = 1.0;
+            let wake = s.wake;
+            s.set_wake(wake);
+            s.retired = false;
+            s.contact = false;
+            s.contact_steps = 0;
+            if let Some(c) = s.control.as_mut() {
+                c.reset();
+            }
+        }
+        self.incident_count = 0;
+    }
+
+    /// Fixed steps run.
+    #[must_use]
+    pub const fn steps(&self) -> u64 {
+        self.steps
+    }
+
+    /// Contact incidents recorded since the start (the ring keeps the last `INCIDENT_RING`).
+    #[must_use]
+    pub const fn incident_count(&self) -> u64 {
+        self.incident_count
+    }
+
+    /// The incidents still in the ring, oldest first.
+    pub fn incidents(&self) -> impl Iterator<Item = &ContactIncident> {
+        let n = self.incident_count.min(INCIDENT_RING as u64);
+        let start = self.incident_count - n;
+        #[allow(clippy::cast_possible_truncation)]
+        (start..self.incident_count).map(move |i| &self.incidents[(i % INCIDENT_RING as u64) as usize])
+    }
+
+    /// One 500 Hz step: every car alone (in parallel), then contact and damage in canonical slot order. `inputs[i]`
+    /// drives slot `i` (for an AI car, its autopilot's command, which its control overrides when the driver has lost
+    /// the car).
+    pub fn step_500hz(&mut self, inputs: &[VehicleInputs; MAX_GRID_CARS]) {
+        self.step_cars(inputs);
+        self.resolve_contacts();
+        self.observe_damage();
+        self.steps += 1;
+    }
+
+    /// Phase 1.
+    fn step_cars(&mut self, inputs: &[VehicleInputs; MAX_GRID_CARS]) {
+        let ground = &self.ground;
+        let walls = self.walls.as_ref();
+        let evo = self.track_evolution.as_ref().map(|e| (e, self.wetness, self.wet_severity));
+        let full = self.all_full_2khz;
+        let run = |i: usize, slot: &mut CarSlot| {
+            let mut env = VehicleEnv::ground(ground.query());
+            env.walls = walls.map(|w| w as &dyn WallQuery);
+            slot.step_alone(&inputs[i], full, &env, evo);
+        };
+        #[cfg(feature = "parallel")]
+        {
+            use rayon::prelude::{IndexedParallelIterator, IntoParallelRefMutIterator, ParallelIterator};
+            self.slots.par_iter_mut().enumerate().for_each(|(i, s)| run(i, s));
+        }
+        #[cfg(not(feature = "parallel"))]
+        {
+            for (i, s) in self.slots.iter_mut().enumerate() {
+                run(i, s);
+            }
+        }
+    }
+
+    /// Phase 2a: `resolveContacts`, pairs in slot order.
+    fn resolve_contacts(&mut self) {
+        let n = self.slots.len();
+        let mut box_a = RigidBodyCollisionCar::default();
+        let mut box_b = RigidBodyCollisionCar::default();
+        for a in 0..n {
+            for b in (a + 1)..n {
+                let (left, right) = self.slots.split_at_mut(b);
+                let (sa, sb) = (&mut left[a], &mut right[0]);
+                let oa = ObbCarState::of(&sa.vehicle);
+                let ob = ObbCarState::of(&sb.vehicle);
+                // Broad phase in the world: the boxes' reaches, and a car above or below is no contact
+                let dx = ob.world_x - oa.world_x;
+                let dz = ob.world_z - oa.world_z;
+                let reach = sa.contact_box.reach_m + sb.contact_box.reach_m;
+                if dx * dx + dz * dz > reach * reach || (ob.world_y - oa.world_y).abs() > 2.0 {
+                    continue;
+                }
+                fill_obb(&oa, &sa.contact_box, &mut box_a);
+                fill_obb(&ob, &sb.contact_box, &mut box_b);
+                let hit = resolve_car_to_car_obb_collision(&box_a, &box_b, OBB_RESTITUTION, OBB_FRICTION);
+                if !hit.collided {
+                    continue;
+                }
+                sa.contact = true;
+                sb.contact = true;
+                sa.contact_steps += 1;
+                sb.contact_steps += 1;
+                let yaw_cap = field_contact_yaw_cap(hit.impact_speed_ms);
+                let dv_cap = field_contact_dv_cap(hit.impact_speed_ms);
+                let state_a = sa.control.is_some().then(|| sa.control_state());
+                let state_b = sb.control.is_some().then(|| sb.control_state());
+                let da = apply_obb_deltas(&mut sa.vehicle, hit.pos_delta_a, hit.vel_delta_a, hit.yaw_delta_a, dv_cap, yaw_cap);
+                after_contact(sa, &box_a, state_a.as_ref(), &da, hit.impact_speed_ms, hit.contact_x, hit.contact_z);
+                let db = apply_obb_deltas(&mut sb.vehicle, hit.pos_delta_b, hit.vel_delta_b, hit.yaw_delta_b, dv_cap, yaw_cap);
+                after_contact(sb, &box_b, state_b.as_ref(), &db, hit.impact_speed_ms, hit.contact_x, hit.contact_z);
+                if hit.impact_speed_ms > 0.5 {
+                    #[allow(clippy::cast_possible_truncation)]
+                    let k = (self.incident_count % INCIDENT_RING as u64) as usize;
+                    #[allow(clippy::cast_possible_truncation)]
+                    let rec = ContactIncident { step: self.steps, a: a as u8, b: b as u8, impact_ms: hit.impact_speed_ms };
+                    self.incidents[k] = rec;
+                    self.incident_count += 1;
+                }
+            }
+        }
+    }
+
+    /// Phase 2b: `observeDamage` + `applyDamage` per car in slot order.
+    fn observe_damage(&mut self) {
+        for slot in &mut self.slots {
+            if let Some((speed_ms, local_x, local_z)) = slot.wall_hit.take() {
+                if speed_ms >= KNOCK_WALL_MS {
+                    let state = slot.control_state();
+                    if let Some(c) = slot.control.as_mut() {
+                        c.knock(&state, false);
+                    }
+                }
+                let _ = slot.damage.register_impact(&DamageImpact { local_x, local_z, speed_ms, source: ImpactSource::Wall });
+            }
+            if slot.damage.pristine() {
+                continue;
+            }
+            let e = slot.damage.effects();
+            slot.apply_damage_effects(&e);
+            let wrecked = slot.control.is_some() && slot.damage.overall() >= WRECKED_OVERALL;
+            if (slot.damage.terminal || wrecked) && !slot.retired {
+                slot.retired = true;
+                if let Some(c) = slot.control.as_mut() {
+                    c.retire();
+                }
+            }
+        }
+    }
+
+    /// [`Self::state_sha256`] as 64 lowercase hex digits. Allocates its string: call it outside a timed or counted
+    /// window.
+    #[must_use]
+    pub fn state_sha256_hex(&self) -> String {
+        self.state_sha256().iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// The canonical state digest: every slot's rigid body, wheels, drivetrain, damage and control, then the contact
+    /// count, as little-endian bits (no heap).
+    #[must_use]
+    pub fn state_sha256(&self) -> [u8; 32] {
+        let mut h = Sha256::new();
+        h.update(self.steps.to_le_bytes());
+        for s in &self.slots {
+            let v = &s.vehicle;
+            let mut f = |x: f64| h.update(x.to_bits().to_le_bytes());
+            for x in [v.position.x, v.position.y, v.position.z, v.quaternion.x, v.quaternion.y, v.quaternion.z, v.quaternion.w] {
+                f(x);
+            }
+            for x in [v.velocity.x, v.velocity.y, v.velocity.z, v.angular_velocity.x, v.angular_velocity.y, v.angular_velocity.z] {
+                f(x);
+            }
+            for w in &v.wheels {
+                for x in [w.omega, w.compression, w.compression_vel, w.slip_ratio, w.slip_angle_rad, w.fx, w.fy, w.fz] {
+                    f(x);
+                }
+            }
+            f(f64::from(v.gear));
+            f(v.rpm());
+            let d = &s.damage;
+            for x in [d.front, d.rear, d.left, d.right] {
+                f(x);
+            }
+            for x in d.suspension {
+                f(x);
+            }
+            f(f64::from(u8::from(d.terminal)));
+            f(f64::from(s.contact_steps));
+            #[allow(clippy::cast_precision_loss)]
+            f(s.control.as_ref().map_or(-1.0, |c| c.mode as u8 as f64));
+        }
+        h.update(self.incident_count.to_le_bytes());
+        h.finalize().into()
+    }
+}
+
+/// `controlState` of a car on `road`, last driven with `steer`.
+fn control_state_of(v: &VehiclePhysics, road: &RoadFrame, steer: f64) -> AiControlCarState {
+    let s = ObbCarState::of(v);
+    let (qx, qy, qz, qw) = (s.qx, s.qy, s.qz, s.qw);
+    let heading = lc_math::det64::atan2(2.0 * (qx * qz + qw * qy), 1.0 - 2.0 * (qx * qx + qy * qy));
+    let err = heading - road.heading_rad;
+    AiControlCarState {
+        vx_ms: s.vx_ms,
+        vy_ms: s.vy_ms,
+        yaw_rate_rad_s: s.yaw_rate_rad_s,
+        road_yaw_rate_rad_s: s.vx_ms * road.curvature,
+        heading_err_rad: lc_math::det64::atan2(lc_math::det64::sin(err), lc_math::det64::cos(err)),
+        lateral_m: road.lateral_m,
+        steer,
+        throttle: v.telemetry.throttle,
+        brake: v.telemetry.brake,
+    }
+}
+
+/// `afterContact`: one car's side of a contact after its deltas went on: a knock big enough startles its driver, and
+/// an impact over 1 m/s damages it where it landed.
+fn after_contact(slot: &mut CarSlot, b: &RigidBodyCollisionCar, before: Option<&AiControlCarState>, d: &ObbDeltas, impact_ms: f64, cx: f64, cz: f64) {
+    if let (Some(ctl), Some(before)) = (slot.control.as_mut(), before) {
+        // The lateral part of the speed change, in the car's own frame (left = (fwdZ, −fwdX))
+        let dv_lat = (d.dvx * b.fwd_z - d.dvz * b.fwd_x).abs();
+        if d.dyaw.abs() > KNOCK_YAW_RADS || dv_lat > KNOCK_LATERAL_MS || impact_ms > 3.0 {
+            ctl.knock(before, d.dyaw.abs() > 2.0 * KNOCK_YAW_RADS || dv_lat > 2.0 * KNOCK_LATERAL_MS || impact_ms > 4.0);
+        }
+    }
+    if impact_ms > 1.0 {
+        let (lx, lz) = world_to_car_local(cx, cz, b.x, b.z, b.fwd_x, b.fwd_z);
+        let _ = slot.damage.register_impact(&DamageImpact { local_x: lx, local_z: lz, speed_ms: impact_ms, source: ImpactSource::Car });
+    }
+}
+
+// ---- the transport's side: tracks, cars, setups, water and the shared-buffer image
+
+/// Why a world call was refused. Nothing changes on a refusal.
+#[derive(Debug)]
+pub enum WorldError {
+    /// An `LCTG` / `LCTW` blob that does not decode.
+    Track(TrackCodecError),
+    /// An `LCS4` setup that does not decode.
+    Setup(SetupWireError),
+    /// A car config that does not parse.
+    Config(ConfigError),
+    /// A grid place outside `0..MAX_GRID_CARS`.
+    CarIndex(u32),
+    /// A `vehicle_code` with no built-in or registered car.
+    UnknownVehicle(u32),
+    /// A spawn position, heading or speed that is not finite.
+    BadPose,
+    /// A buffer image shorter than `SAB_TOTAL_BYTES`.
+    ShortImage(usize),
+    /// A step count outside `1..=MAX_STEPS_PER_CALL`.
+    BadSteps(u32),
+}
+
+impl fmt::Display for WorldError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Track(e) => write!(f, "track blob: {e:?}"),
+            Self::Setup(e) => write!(f, "setup: {e}"),
+            Self::Config(e) => write!(f, "car config: {e:?}"),
+            Self::CarIndex(i) => write!(f, "car index {i} is not 0..{MAX_GRID_CARS}"),
+            Self::UnknownVehicle(c) => write!(f, "vehicle code {c} names no built-in or registered car"),
+            Self::BadPose => write!(f, "spawn position, heading or speed is not finite"),
+            Self::ShortImage(n) => write!(f, "buffer image of {n} bytes, need {SAB_TOTAL_BYTES}"),
+            Self::BadSteps(n) => write!(f, "{n} steps: want 1..={MAX_STEPS_PER_CALL}"),
+        }
+    }
+}
+
+impl std::error::Error for WorldError {}
+
+/// Most fixed steps one `step_sab_image` call runs (2 s).
+pub const MAX_STEPS_PER_CALL: u32 = 1000;
+
+/// A car's chassis baseline (`chassisBase`): what the setup's changes are taken from, read off its config before any
+/// setup.
+#[derive(Clone, Debug)]
+struct SetupBase {
+    spring: [f64; 2],
+    arb: [f64; 2],
+    bump_stop_rate: [f64; 2],
+    bump_stop_range: [f64; 2],
+    max_steer_rad: f64,
+    brake_torque_nm: f64,
+    diff_preload_nm: f64,
+    diff_power: f64,
+    diff_coast: f64,
+    final_drive: f64,
+    awd_centre_max_torque_nm: f64,
+    awd_centre_ramp_nm_per_rad_s: f64,
+    damper: [DamperSettingsUnits; 2],
+    target_height: [f64; 2],
+    heave_rate: [f64; 2],
+    heave_packer_gap: [f64; 2],
+    heave_damper: [DamperSettingsUnits; 2],
+    corner_packer: [f64; 2],
+}
+
+impl SetupBase {
+    fn of(c: &CarPhysicsConfig) -> Self {
+        let sp = &c.suspensions;
+        let (f, r) = (&sp.front, &sp.rear);
+        let (df, dr) = (&sp.dampers_controller.front, &sp.dampers_controller.rear);
+        Self {
+            spring: [f.springs.wheel_rate, r.springs.wheel_rate],
+            arb: [f.arb, r.arb],
+            bump_stop_rate: [f.bump_stop.rate, r.bump_stop.rate],
+            bump_stop_range: [f.bump_stop.range, r.bump_stop.range],
+            max_steer_rad: c.chassis.max_road_wheel_deg * (core::f64::consts::PI / 180.0),
+            brake_torque_nm: c.brakes.max_torque_nm,
+            diff_preload_nm: c.differential.settings.preload,
+            diff_power: c.differential.settings.power,
+            diff_coast: c.differential.settings.coast,
+            final_drive: c.gearbox.final_drive,
+            awd_centre_max_torque_nm: c.awd.as_ref().map_or(0.0, |a| a.centre.max_torque_nm),
+            awd_centre_ramp_nm_per_rad_s: c.awd.as_ref().map_or(0.0, |a| a.centre.ramp_nm_per_rad_s),
+            damper: [df.base.clone(), dr.base.clone()],
+            target_height: [c.aero.front_target_height, c.aero.rear_target_height],
+            heave_rate: [f.heave.rate, r.heave.rate],
+            heave_packer_gap: [f.heave.packer_gap, r.heave.packer_gap],
+            heave_damper: [df.heave.clone(), dr.heave.clone()],
+            corner_packer: [f.bump_stop.packer_gap.unwrap_or(0.0), r.bump_stop.packer_gap.unwrap_or(0.0)],
+        }
+    }
+}
+
+/// The garage's view of one car.
+#[derive(Clone, Debug)]
+struct SlotGarage {
+    base: SetupBase,
+    /// The built-in car's tables; `None` for a car registered as JSON (no fuel, steering-ratio or toe tables).
+    tables: Option<GarageTables>,
+    /// The setup on the car now.
+    chassis: ChassisSetup,
+}
+
+/// `pctScale`.
+fn pct(p: f64) -> f64 {
+    1.0 + p / 100.0
+}
+
+/// `applyChassisSetup` (`F12026CarSim`), the parts that reach `VehiclePhysics`: springs, bars, bump stops, packers,
+/// third elements, dampers, gearing, toe, caster, track width, torsion, turbo, engine braking, brake ducts and power,
+/// the differential, the AWD centre, steering ratio, ride heights, tyre blankets and the fuel load. The wing clicks
+/// are the sim's aero preset, outside the vehicle, and are not applied here.
+fn apply_chassis_setup(v: &mut VehiclePhysics, g: &mut SlotGarage, setup: &ChassisSetup) {
+    let s = lc_sim::setup_wire::clamp_chassis_setup(setup);
+    // A new fuel load goes in now; other changes leave the fuel as it is
+    #[allow(clippy::float_cmp)]
+    let refuel = s.fuel_delta_kg != g.chassis.fuel_delta_kg;
+    g.chassis = s;
+    if refuel && let Some(t) = g.tables {
+        v.set_fuel_mass(t.starting_fuel_kg(s.fuel_delta_kg));
+    }
+    v.tyre_blankets = if s.tyre_blankets == 0.0 { None } else { Some(s.tyre_blankets > 0.0) };
+    let b = &g.base;
+    let cfg = &mut v.config;
+    let sus = &mut cfg.suspensions;
+    for (i, (spring_pct, arb_pct, stop_rate_pct, stop_range_mm, packer_mm)) in [
+        (s.spring_front_pct, s.arb_front_pct, s.bump_stop_rate_front_pct, s.bump_stop_range_front_mm, s.corner_packer_front_mm),
+        (s.spring_rear_pct, s.arb_rear_pct, s.bump_stop_rate_rear_pct, s.bump_stop_range_rear_mm, s.corner_packer_rear_mm),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let spec = if i == 0 { &mut sus.front } else { &mut sus.rear };
+        spec.springs.wheel_rate = b.spring[i] * pct(spring_pct);
+        // A bar is only taken off altogether (−100 %) on a car whose data allows it
+        let floor = if spec.allow_no_arb == Some(true) { -100.0 } else { -50.0 };
+        spec.arb = b.arb[i] * pct(crate::js::max(floor, arb_pct));
+        spec.bump_stop.rate = b.bump_stop_rate[i] * pct(stop_rate_pct);
+        spec.bump_stop.range = crate::js::max(0.002, b.bump_stop_range[i] + stop_range_mm / 1000.0);
+        spec.bump_stop.packer_gap = Some(crate::js::max(0.0, b.corner_packer[i] + packer_mm / 1000.0));
+    }
+    for i in 0..2 {
+        let front = i == 0;
+        let (spec, dc) = if front { (&mut sus.front, &mut sus.dampers_controller.front) } else { (&mut sus.rear, &mut sus.dampers_controller.rear) };
+        // Third elements, on a car that has them
+        if b.heave_rate[i] > 0.0 {
+            let pick = |f: f64, r: f64| if front { f } else { r };
+            spec.heave.rate = b.heave_rate[i] * pct(pick(s.heave_spring_front_pct, s.heave_spring_rear_pct));
+            spec.heave.packer_gap = crate::js::max(0.001, b.heave_packer_gap[i] + pick(s.heave_packer_front_mm, s.heave_packer_rear_mm) / 1000.0);
+            let bd = &b.heave_damper[i];
+            dc.heave.slow_bump = bd.slow_bump * pct(pick(s.heave_bump_front_pct, s.heave_bump_rear_pct));
+            dc.heave.fast_bump = bd.fast_bump * pct(pick(s.heave_fast_bump_front_pct, s.heave_fast_bump_rear_pct));
+            dc.heave.slow_rebound = bd.slow_rebound * pct(pick(s.heave_rebound_front_pct, s.heave_rebound_rear_pct));
+            dc.heave.fast_rebound = bd.fast_rebound * pct(pick(s.heave_fast_rebound_front_pct, s.heave_fast_rebound_rear_pct));
+        }
+        let bd = &b.damper[i];
+        let (bump, fast_bump, rebound, fast_rebound) = if front {
+            (s.bump_front_pct, s.fast_bump_front_pct, s.rebound_front_pct, s.fast_rebound_front_pct)
+        } else {
+            (s.bump_rear_pct, s.fast_bump_rear_pct, s.rebound_rear_pct, s.fast_rebound_rear_pct)
+        };
+        dc.base.slow_bump = bd.slow_bump * pct(bump);
+        dc.base.fast_bump = bd.fast_bump * pct(fast_bump);
+        dc.base.slow_rebound = bd.slow_rebound * pct(rebound);
+        dc.base.fast_rebound = bd.fast_rebound * pct(fast_rebound);
+    }
+    // A homologated gear set on a car with sets, otherwise the final drive scaled
+    if let Some(sets) = cfg.gear_sets.as_ref().filter(|s| !s.is_empty()) {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+        let k = crate::js::clamp((s.gear_ratio_set + 0.5).floor(), 0.0, (sets.len() - 1) as f64) as usize;
+        let set = &sets[k];
+        cfg.gearbox.ratios.clone_from(&set.ratios);
+        cfg.gearbox.reverse = set.reverse;
+        cfg.gearbox.final_drive = set.final_drive;
+    } else if b.final_drive > 0.0 {
+        cfg.gearbox.final_drive = b.final_drive * pct(s.final_drive_pct);
+    }
+    cfg.brakes.max_torque_nm = b.brake_torque_nm * pct(s.brake_power_pct);
+    cfg.differential.settings.preload = crate::js::max(0.0, b.diff_preload_nm + s.diff_preload_nm);
+    if !g.tables.is_some_and(|t| t.cockpit_diff) {
+        cfg.differential.settings.power = crate::js::clamp(b.diff_power + s.diff_power_pct / 100.0, 0.04, 1.0);
+        cfg.differential.settings.coast = crate::js::clamp(b.diff_coast + s.diff_coast_pct / 100.0, 0.04, 1.0);
+    }
+    if let Some(awd) = cfg.awd.as_mut().filter(|_| b.awd_centre_max_torque_nm > 0.0) {
+        let scale = crate::js::clamp(pct(s.awd_centre_lock_pct), 0.2, 2.0);
+        awd.centre.max_torque_nm = b.awd_centre_max_torque_nm * scale;
+        awd.centre.ramp_nm_per_rad_s = b.awd_centre_ramp_nm_per_rad_s * scale;
+    }
+    cfg.aero.front_target_height = b.target_height[0] + s.ride_height_front_mm / 1000.0;
+    cfg.aero.rear_target_height = b.target_height[1] + s.ride_height_rear_mm / 1000.0;
+    let turbo = cfg.engine.turbo.is_some();
+    let coast_scale = cfg.performance_modes.rac.coast_torque_scale;
+    // The vehicle's own copies of the axles (the TS shares one object between the sim and the vehicle)
+    v.axles[0].spec = v.config.suspensions.front.clone();
+    v.axles[1].spec = v.config.suspensions.rear.clone();
+    v.axles[0].dampers = v.config.suspensions.dampers_controller.front.clone();
+    v.axles[1].dampers = v.config.suspensions.dampers_controller.rear.clone();
+    let deg = core::f64::consts::PI / 180.0;
+    let toe0 = g.tables.map_or([0.0; 2], |t| t.static_toe_deg);
+    v.static_toe_rad = PerAxle { front: (toe0[0] + s.toe_front_deg) * deg, rear: (toe0[1] + s.toe_rear_deg) * deg };
+    v.set_front_caster_delta_deg(s.caster_front_deg);
+    v.set_track_width_delta_m(s.track_width_front_mm / 1000.0, s.track_width_rear_mm / 1000.0);
+    v.set_chassis_torsion_scale(pct(s.chassis_torsion_pct));
+    v.turbo_wastegate_scale = if turbo { crate::js::clamp(pct(s.turbo_boost_pct), 0.4, 1.0) } else { 1.0 };
+    // Never past the engine's whole overrun
+    v.engine_braking_scale = crate::js::min(pct(s.engine_braking_pct), 1.0 / crate::js::min(1.0, coast_scale));
+    v.brake_duct_scale = PerAxle { front: crate::js::max(0.3, 1.0 + s.brake_duct_front * 0.18), rear: crate::js::max(0.3, 1.0 + s.brake_duct_rear * 0.18) };
+    v.cooling_steps = CoolingSteps { brake_duct_front: s.brake_duct_front, brake_duct_rear: s.brake_duct_rear, radiator: s.radiator_tape_steps };
+    if let Some(t) = g.tables {
+        let ratio = t.steer_ratio_base;
+        v.max_steer_rad = (g.base.max_steer_rad * ratio) / (ratio + s.steer_ratio_delta);
+    }
+    // The mean change lifts the whole body; the difference is rake
+    v.ride_height_offset_m = (s.ride_height_front_mm + s.ride_height_rear_mm) / 2000.0;
+    v.refresh_static_geometry();
+}
+
+/// The player's inputs from a command: pedals, steer and the buttons held (the car finds their presses itself).
+fn vehicle_inputs_of(c: &InputCommand) -> VehicleInputs {
+    let f = |x: f32| if x.is_finite() { f64::from(x) } else { 0.0 };
+    let held = |bit: u32| Some(c.flags & bit != 0);
+    VehicleInputs {
+        throttle: f(c.throttle),
+        brake: f(c.brake),
+        steer: f(c.steer),
+        clutch: (c.flags & input_flag::CLUTCH_BOUND != 0).then(|| f(c.clutch)),
+        handbrake: (c.flags & input_flag::HANDBRAKE_BOUND != 0).then(|| f(c.handbrake)),
+        shift_up: held(input_flag::SHIFT_UP),
+        shift_down: held(input_flag::SHIFT_DOWN),
+        neutral: held(input_flag::NEUTRAL),
+        select_gear: if c.flags & input_flag::SELECT_REVERSE != 0 {
+            Some(-1)
+        } else if c.flags & input_flag::SELECT_FIRST != 0 {
+            Some(1)
+        } else {
+            None
+        },
+        drs: held(input_flag::TOGGLE_AERO),
+        ..VehicleInputs::default()
+    }
+}
+
+/// Forward (`+Z` of the body) of a rotation, in XZ.
+fn forward_xz(v: &VehiclePhysics) -> (f64, f64) {
+    let q = &v.quaternion;
+    (2.0 * (q.x * q.z + q.w * q.y), 1.0 - 2.0 * (q.x * q.x + q.y * q.y))
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn f4(a: [f64; 4]) -> [f32; 4] {
+    a.map(|x| x as f32)
+}
+
+/// A car's render pose.
+#[allow(clippy::cast_possible_truncation)]
+fn pose_frame_of(slot: &CarSlot) -> CarPoseFrame {
+    let v = &slot.vehicle;
+    let t = &v.telemetry;
+    let w = &v.wheels;
+    let mut p = CarPoseFrame::zeroed();
+    p.pos = [v.position.x, v.position.y, v.position.z];
+    p.quat = [v.quaternion.x, v.quaternion.y, v.quaternion.z, v.quaternion.w];
+    p.vel = [v.velocity.x as f32, v.velocity.y as f32, v.velocity.z as f32];
+    p.yaw_rate = v.angular_velocity.y as f32;
+    p.steer_angle = (0.5 * (w[0].steer_rad + w[1].steer_rad)) as f32;
+    p.speed_kmh = (v.speed_ms() * 3.6) as f32;
+    p.rpm = t.rpm as f32;
+    p.throttle = t.throttle as f32;
+    p.brake = t.brake as f32;
+    p.wheel_spin_rad = f4(core::array::from_fn(|i| w[i].rotation_rad));
+    p.wheel_hub_y = f4(core::array::from_fn(|i| w[i].hub_y));
+    p.wheel_slip_norm = f4(core::array::from_fn(|i| w[i].combined_slip));
+    p.brake_disc_temp_c = f4(core::array::from_fn(|i| w[i].brake_disc.surface_temp_c));
+    p.car_index = u16::from(slot.car_index);
+    p.gear = i8::try_from(v.gear).unwrap_or(0);
+    p.active_aero_mode = if t.drs_open { aero_mode::X_MODE } else { aero_mode::Z_MODE };
+    p.surface_codes = t.surface.map(|k| k as u8);
+    let mut flags = pose_flag::VALID;
+    if slot.car_index == 0 {
+        flags |= pose_flag::PLAYER;
+    }
+    if w.iter().any(|x| x.grounded) {
+        flags |= pose_flag::ON_TRACK;
+    }
+    if t.wall_contact {
+        flags |= pose_flag::WALL_CONTACT;
+    }
+    if slot.retired {
+        flags |= pose_flag::RETIRED;
+    }
+    if t.brake > 0.05 {
+        flags |= pose_flag::BRAKE_LIGHT;
+    }
+    p.flags = flags;
+    p
+}
+
+impl SimWorld {
+    /// Registers (or replaces) the car `vehicle_code` names, from its config JSON: any fleet or modded car, without
+    /// carrying it in the bundle. A registered code wins over a built-in one.
+    ///
+    /// # Errors
+    /// [`WorldError::Config`] when the JSON is not a car config.
+    pub fn register_car_config_json(&mut self, vehicle_code: u32, json: &str) -> Result<(), WorldError> {
+        let config = CarPhysicsConfig::from_json_str(json).map_err(WorldError::Config)?;
+        match self.configs.iter_mut().find(|(c, _)| *c == vehicle_code) {
+            Some(entry) => entry.1 = config,
+            None => self.configs.push((vehicle_code, config)),
+        }
+        Ok(())
+    }
+
+    /// The circuit's ground, from an `LCTG` blob (`track-codec.ts`).
+    ///
+    /// # Errors
+    /// [`WorldError::Track`] when the blob does not decode.
+    pub fn load_track_lctg(&mut self, bytes: &[u8]) -> Result<(), WorldError> {
+        self.ground = Ground::Collider(Box::new(TrackColliderQuery::from_lctg_bytes(bytes).map_err(WorldError::Track)?));
+        Ok(())
+    }
+
+    /// The circuit's barriers, from an `LCTW` blob.
+    ///
+    /// # Errors
+    /// [`WorldError::Track`] when the blob does not decode.
+    pub fn load_walls_lctw(&mut self, bytes: &[u8]) -> Result<(), WorldError> {
+        self.walls = Some(TrackWallQuery::from_lctw_bytes(bytes).map_err(WorldError::Track)?);
+        Ok(())
+    }
+
+    /// The `LCS4` setup (`setup-wire.ts`) for grid place `car_idx`: put on the car now if it is there, and on the car
+    /// spawned there later.
+    ///
+    /// # Errors
+    /// [`WorldError::CarIndex`] or [`WorldError::Setup`]; the setup already there stays.
+    pub fn load_setup_lcs4(&mut self, car_idx: usize, bytes: &[u8]) -> Result<(), WorldError> {
+        let idx = grid_place(car_idx)?;
+        let setup = decode_chassis_setup_wire(bytes).map_err(WorldError::Setup)?;
+        self.setups[idx] = Some(setup);
+        if let Some(slot) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
+            let g = slot.garage.get_or_insert_with(|| SlotGarage { base: SetupBase::of(&slot.vehicle.config), tables: None, chassis: ChassisSetup::default() });
+            apply_chassis_setup(&mut slot.vehicle, g, &setup);
+        }
+        Ok(())
+    }
+
+    /// A car of `vehicle_code` at grid place `car_idx` (0 is the player's, on four 2 kHz substeps; the others AI-lite
+    /// on two unless `all_full_2khz`), seated on the ground at (x, z) heading `yaw_rad` at `speed_ms`, with the setup
+    /// loaded for that place. A car already there is replaced. `y` is the caller's height: the car is seated on the
+    /// topmost surface at (x, z), as `reset` places it, so `y` is checked but not used.
+    ///
+    /// # Errors
+    /// [`WorldError::CarIndex`], [`WorldError::UnknownVehicle`], [`WorldError::Config`] or [`WorldError::BadPose`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_car(&mut self, car_idx: usize, vehicle_code: u32, x: f64, y: f64, z: f64, yaw_rad: f64, speed_ms: f64) -> Result<(), WorldError> {
+        let idx = grid_place(car_idx)?;
+        if ![x, y, z, yaw_rad, speed_ms].iter().all(|v| v.is_finite()) {
+            return Err(WorldError::BadPose);
+        }
+        let builtin = builtin_car(vehicle_code);
+        let config = match self.configs.iter().find(|(c, _)| *c == vehicle_code) {
+            Some((_, c)) => c.clone(),
+            None => CarPhysicsConfig::from_json_str(builtin.ok_or(WorldError::UnknownVehicle(vehicle_code))?.json).map_err(WorldError::Config)?,
+        };
+        // The garage's tables only for a built-in car that was not replaced by a registration
+        let tables = builtin.filter(|_| !self.configs.iter().any(|(c, _)| *c == vehicle_code)).map(|b| b.garage);
+        let mut g = SlotGarage { base: SetupBase::of(&config), tables, chassis: ChassisSetup::default() };
+        let mut v = VehiclePhysics::new(VehiclePhysicsOptions::new(config));
+        v.water_mm = self.water_mm;
+        if let Some(t) = tables {
+            v.set_fuel_mass(t.starting_fuel_kg(0.0));
+        }
+        apply_chassis_setup(&mut v, &mut g, &self.setups[idx].unwrap_or_default());
+        v.reset(x, z, yaw_rad, speed_ms, false, self.ground.query(), self.walls.as_ref().map(|w| w as &dyn WallQuery));
+        let code = car_code_of(idx);
+        let mut slot = CarSlot::new(v, core::str::from_utf8(&code).unwrap_or("CAR"), idx != 0, DamageLevel::default());
+        #[allow(clippy::cast_possible_truncation)]
+        {
+            slot.car_index = idx as u8;
+        }
+        slot.garage = Some(g);
+        match self.slots.binary_search_by_key(&slot.car_index, |s| s.car_index) {
+            Ok(k) => self.slots[k] = slot,
+            Err(k) => self.slots.insert(k, slot),
+        }
+        Ok(())
+    }
+
+    /// Standing water on the road (mm; not finite or below 0 is dry), for every car now and later.
+    pub fn set_water_mm(&mut self, water_mm: f64) {
+        let mm = if water_mm.is_finite() { crate::js::max(0.0, water_mm) } else { 0.0 };
+        self.water_mm = mm;
+        self.wetness = wetness_from_water(mm);
+        for s in &mut self.slots {
+            s.vehicle.water_mm = mm;
+        }
+    }
+
+    /// Standing water on the road (mm).
+    #[must_use]
+    pub const fn water_mm(&self) -> f64 {
+        self.water_mm
+    }
+
+    /// The transport's step (`WasmSimWorldLike.step_500hz`): `steps` fixed steps on a 23,808-byte image of the shared
+    /// buffer. Reads the command in command slot 0 (the player's inputs; every other car coasts on neutral inputs
+    /// until the AI drives them); writes every grid place into pose slot 0 (a place with no car all zero), the
+    /// player's HUD into HUD slot 0, the track flux into flux slot 0, the player's FFB samples of these steps oldest
+    /// first at the ring's start (the newest `FFB_RING_LEN` when there are more) and their count into the header's
+    /// `ffb_write_idx`. Returns the tick (fixed steps run, wrapping at 2³²). No heap.
+    ///
+    /// # Errors
+    /// [`WorldError::ShortImage`] or [`WorldError::BadSteps`], before anything is stepped or written.
+    pub fn step_sab_image(&mut self, sab: &mut [u8], steps: u32) -> Result<u32, WorldError> {
+        if sab.len() < SAB_TOTAL_BYTES {
+            return Err(WorldError::ShortImage(sab.len()));
+        }
+        if steps == 0 || steps > MAX_STEPS_PER_CALL {
+            return Err(WorldError::BadSteps(steps));
+        }
+        let cmd = InputCommand::read_le(&sab[abi::sab_cmd_offset(0)..]);
+        let player = vehicle_inputs_of(&cmd);
+        let mut inputs = [VehicleInputs::default(); MAX_GRID_CARS];
+        let player_slot = self.slots.iter().position(|s| s.car_index == 0);
+        if let Some(k) = player_slot {
+            inputs[k] = player;
+        }
+        self.ffb_len = 0;
+        self.ffb_head = 0;
+        for _ in 0..steps {
+            self.step_500hz(&inputs);
+            #[allow(clippy::cast_possible_truncation)]
+            let sample = player_slot.map_or(0.0, |k| self.slots[k].vehicle.telemetry.ffb_torque_norm as f32);
+            let at = (self.ffb_head + self.ffb_len) % FFB_RING_LEN;
+            self.ffb[at] = if sample.is_finite() { sample } else { 0.0 };
+            if self.ffb_len < FFB_RING_LEN {
+                self.ffb_len += 1;
+            } else {
+                self.ffb_head = (self.ffb_head + 1) % FFB_RING_LEN;
+            }
+        }
+        #[allow(clippy::cast_possible_truncation)]
+        let tick = self.steps as u32;
+        self.write_poses(sab);
+        self.write_hud(sab, tick, &cmd, player_slot);
+        self.write_flux(sab, tick);
+        for k in 0..self.ffb_len {
+            let at = SAB_FFB_RING_OFFSET + k * 4;
+            sab[at..at + 4].copy_from_slice(&self.ffb[(self.ffb_head + k) % FFB_RING_LEN].to_le_bytes());
+        }
+        #[allow(clippy::cast_possible_truncation)]
+        abi::write_header_ffb_write_idx(sab, self.ffb_len as u32);
+        Ok(tick)
+    }
+
+    fn write_poses(&self, sab: &mut [u8]) {
+        let empty = CarPoseFrame::zeroed();
+        let mut next = self.slots.iter().peekable();
+        for place in 0..MAX_GRID_CARS {
+            let at = abi::sab_pose_offset(0, place);
+            match next.next_if(|s| usize::from(s.car_index) == place) {
+                Some(s) => pose_frame_of(s).write_le(&mut sab[at..]),
+                None => empty.write_le(&mut sab[at..]),
+            }
+        }
+    }
+
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::too_many_lines)]
+    fn write_hud(&self, sab: &mut [u8], tick: u32, cmd: &InputCommand, player_slot: Option<usize>) {
+        let mut h = HudFrame::zeroed();
+        h.abi_magic = abi::ABI_MAGIC;
+        h.abi_version = abi::ABI_VERSION;
+        h.tick_seq = tick;
+        h.sim_time_s = self.steps as f64 * FIXED_DT;
+        h.water_depth_mm = self.water_mm as f32;
+        h.active_car_count = self.slots.len() as u32;
+        let digest = self.state_sha256();
+        let mut lo = [0u8; 8];
+        lo.copy_from_slice(&digest[..8]);
+        h.state_hash_lo = u64::from_le_bytes(lo);
+        if let Some(k) = player_slot {
+            let slot = &self.slots[k];
+            let v = &slot.vehicle;
+            let t = &v.telemetry;
+            let w = &v.wheels;
+            h.speed_kmh = (v.speed_ms() * 3.6) as f32;
+            h.rpm = t.rpm as f32;
+            h.redline_rpm = v.config.gearbox.gears.redline_rpm as f32;
+            h.shift_rpm = v.config.gearbox.gears.upshift_rpm as f32;
+            h.throttle = t.throttle as f32;
+            h.brake = t.brake as f32;
+            h.clutch = if cmd.flags & input_flag::CLUTCH_BOUND != 0 && cmd.clutch.is_finite() { cmd.clutch } else { 0.0 };
+            h.steer_norm = t.steer as f32;
+            h.lat_g = t.lat_g as f32;
+            h.lon_g = t.lon_g as f32;
+            h.yaw_rate_rad_s = v.angular_velocity.y as f32;
+            let q = &v.quaternion;
+            h.pitch_rad = lc_math::det64::asin(js_clamp1(2.0 * (q.w * q.x - q.y * q.z))) as f32;
+            h.roll_rad = lc_math::det64::atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.x * q.x + q.z * q.z)) as f32;
+            h.ride_height_front_m = t.aero_height_front as f32;
+            h.ride_height_rear_m = t.aero_height_rear as f32;
+            h.rack_torque_nm = (w[0].mz_rack + w[1].mz_rack) as f32;
+            h.ffb_norm = t.ffb_torque_norm as f32;
+            h.fuel_kg = v.fuel_mass_kg() as f32;
+            h.fuel_capacity_kg = slot.garage.as_ref().and_then(|g| g.tables).map_or(0.0, |t| t.fuel_max_kg) as f32;
+            h.ers_energy_j = t.ers_current_charge as f32;
+            h.ers_capacity_j = t.ers_max_charge as f32;
+            h.ers_deploy_kw = (crate::js::max(0.0, t.mguk_power) / 1000.0) as f32;
+            h.ers_harvest_kw = (crate::js::max(0.0, -t.mguk_power) / 1000.0) as f32;
+            h.gear = i8::try_from(v.gear).unwrap_or(0);
+            h.active_aero_mode = if t.drs_open { aero_mode::X_MODE } else { aero_mode::Z_MODE };
+            h.race_pos = 1;
+            h.race_total = self.slots.len() as u8;
+            let mut flags = 0;
+            if t.wall_contact {
+                flags |= hud_flag::WALL_CONTACT;
+            }
+            if t.engine_stalled {
+                flags |= hud_flag::ENGINE_STALLED;
+            }
+            h.flag_bits = flags;
+            h.ambient_temp_c = v.ambient_c as f32;
+            h.track_temp_c = v.track_temp_c as f32;
+            let mut q = 0;
+            for (on, bit) in [(t.drs_zone, aero_queue_flag::ZONE), (t.drs_available, aero_queue_flag::AVAILABLE), (t.drs_open, aero_queue_flag::OPEN), (t.drs_queued, aero_queue_flag::QUEUED)] {
+                if on {
+                    q |= bit;
+                }
+            }
+            h.drs_or_aero_queue = q;
+            for (i, x) in w.iter().enumerate() {
+                h.tyre_surface_temp_c[i] = x.band_temps_c.map(|c| c as f32);
+                h.tyre_bulk_temp_c[i] = x.band_core_temps_c.map(|c| c as f32);
+                h.tyre_carcass_temp_c[i] = x.core_temp_c as f32;
+                h.tyre_gas_temp_c[i] = x.gas_temp_c as f32;
+                h.tyre_pressure_kpa[i] = (x.pressure_psi * 6.894_757_293_168_361) as f32;
+                h.rim_temp_c[i] = x.rim_temp_c as f32;
+                h.brake_disc_temp_c[i] = x.brake_disc.surface_temp_c as f32;
+                h.tyre_wear[i] = x.wear as f32;
+                h.tyre_graining[i] = x.grain_level as f32;
+                h.tyre_blistering[i] = x.blister_level as f32;
+                h.flat_spot_amp_mm[i] = (x.flat_spot_radius_drop_m * 1000.0) as f32;
+                h.slip_ratio[i] = x.slip_ratio as f32;
+                h.slip_angle_rad[i] = x.slip_angle_rad as f32;
+                h.normal_load_n[i] = x.fz as f32;
+                h.wheel_rpm[i] = (x.omega * (30.0 / core::f64::consts::PI)) as f32;
+                h.susp_travel_m[i] = x.compression as f32;
+            }
+            // Every other car, in grid order, in the player's frame (x right, z ahead)
+            let (fx, fz) = forward_xz(v);
+            let yaw_p = lc_math::det64::atan2(fx, fz);
+            for (e, other) in self.slots.iter().filter(|s| s.car_index != slot.car_index).enumerate() {
+                let (dx, dz) = (other.vehicle.position.x - v.position.x, other.vehicle.position.z - v.position.z);
+                let (ox, oz) = forward_xz(&other.vehicle);
+                let d = lc_math::det64::atan2(ox, oz) - yaw_p;
+                h.radar[e] = RadarEntry {
+                    rel_x_m: (dz * fx - dx * fz) as f32,
+                    rel_z_m: (dx * fx + dz * fz) as f32,
+                    rel_yaw_rad: lc_math::det64::atan2(lc_math::det64::sin(d), lc_math::det64::cos(d)) as f32,
+                    flags_and_pos: radar_flag::VALID,
+                };
+            }
+        }
+        h.write_le(&mut sab[abi::sab_hud_offset(0)..]);
+    }
+
+    #[allow(clippy::cast_possible_truncation)]
+    fn write_flux(&mut self, sab: &mut [u8], tick: u32) {
+        let mut b = TrackSectorFluxBuffer::zeroed();
+        b.seq = tick;
+        if let Some(e) = self.track_evolution.as_ref() {
+            e.downsample_flux_64(self.water_mm as f32, &mut self.flux);
+            b.sector_count = FLUX_SECTORS as u32;
+            b.track_length_m = e.track_length_m() as f32;
+            b.base_track_temp_c = e.base_track_temp_c as f32;
+            let base = e.base_track_temp_c as f32;
+            for (o, f) in b.sectors.iter_mut().zip(self.flux.iter()) {
+                *o = TrackSectorEntry {
+                    rubber: f.rubber_line,
+                    marbles: f.marbles_offline,
+                    water_depth_mm: f.standing_water_mm,
+                    drying_ribbon: 1.0 - f.wetness_line,
+                    temp_delta_c: f.track_temp_c - base,
+                    spray_flux: 0.0,
+                    dirty_gravel: 0.0,
+                    _pad: 0.0,
+                };
+            }
+        }
+        b.write_le(&mut sab[abi::sab_flux_offset(0)..]);
+    }
+}
+
+fn js_clamp1(x: f64) -> f64 {
+    crate::js::clamp(x, -1.0, 1.0)
+}
+
+fn grid_place(car_idx: usize) -> Result<usize, WorldError> {
+    if car_idx < MAX_GRID_CARS { Ok(car_idx) } else { Err(WorldError::CarIndex(u32::try_from(car_idx).unwrap_or(u32::MAX))) }
+}
+
+/// A grid place's damage-dice code: `YOU` for the player's, `A01`..`A19` for the others.
+fn car_code_of(idx: usize) -> [u8; 3] {
+    if idx == 0 {
+        *b"YOU"
+    } else {
+        #[allow(clippy::cast_possible_truncation)]
+        [b'A', b'0' + (idx / 10) as u8, b'0' + (idx % 10) as u8]
+    }
+}
