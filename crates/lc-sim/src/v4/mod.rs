@@ -12,10 +12,13 @@
 //! - [`thermal_v4`]: the corner's heat (three surface and three bulk tread nodes, carcass, gas, rim, disc, pad),
 //!   the gas's ideal-gas pressure and any puncture's leak, curing, graining and blistering.
 //! - [`wet_v4`]: hydroplaning strip by strip, from each strip's pressure, the tread's clearing and the film's depth.
+//! - [`suspension_v4`]: the closed-form double-wishbone solve, the axle's hubs with their heave inerter, implicit
+//!   dampers and packers, and the setup that scales them.
 
 pub mod belt;
 pub mod brush_v4;
 pub mod flat_spot_v4;
+pub mod suspension_v4;
 pub mod thermal_v4;
 pub mod wet_v4;
 
