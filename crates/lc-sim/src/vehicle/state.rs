@@ -47,6 +47,7 @@ use crate::suspension_kinematics::{
 };
 use crate::tyre_pressure::{ATMOSPHERIC_PRESSURE_PSI, tyre_gauge_pressure_of_gas};
 use crate::v4::thermal_v4::ThermalV4Corner;
+use crate::v4::suspension_v4::{TORSION_DAMPING_PER_STIFFNESS_S, V4SuspensionDynamics, V4SuspensionSetup, V4SuspensionState, default_torsion_nm_per_deg};
 use crate::v4::{PhysicsModel, V4HeatState, V4TyreState};
 use crate::wet_tyres::wetness_from_water;
 
@@ -445,6 +446,8 @@ pub struct VehiclePhysics {
     pub v4: V4TyreState,
     /// The V4 tyre's lasting state (pad, curing, gas, flat spots); untouched under V3.
     pub v4_heat: V4HeatState,
+    /// The V4 suspension's geometry, setup and hub state; untouched under V3.
+    pub v4_susp: V4SuspensionState,
     pub ai_lite_physics: bool,
     pub ai_lod_tier: u8,
     pub ai_far_detail: bool,
@@ -922,8 +925,14 @@ impl VehiclePhysics {
         let dry_inertia_body = Vec3::new(ch.inertia.pitch, ch.inertia.yaw, ch.inertia.roll);
         let front_steer_jacking = cfg.suspensions.front.steer_jacking == Some(true);
         let tor = ch.chassis_torsion.as_ref();
-        let base_torsion_k = tor.map_or(0.0, |t| t.torsional_stiffness_nm_per_deg * RAD2DEG);
-        let base_torsion_c = tor.map_or(0.0, |t| t.torsional_damping_nms_per_deg * RAD2DEG);
+        let mut base_torsion_k = tor.map_or(0.0, |t| t.torsional_stiffness_nm_per_deg * RAD2DEG);
+        let mut base_torsion_c = tor.map_or(0.0, |t| t.torsional_damping_nms_per_deg * RAD2DEG);
+        if model == PhysicsModel::V4 && base_torsion_k <= 0.0 {
+            // V4: a chassis always twists; the class's stiffness where the car's data gives none
+            let heave = [&cfg.suspensions.front, &cfg.suspensions.rear].iter().any(|a| suspension_supports_heave(a.kind) && a.heave.rate > 0.0);
+            base_torsion_k = default_torsion_nm_per_deg(heave) * RAD2DEG;
+            base_torsion_c = base_torsion_k * TORSION_DAMPING_PER_STIFFNESS_S;
+        }
         let torsion_front_share = clamp(tor.and_then(|t| t.front_roll_inertia_share).unwrap_or(0.46), 0.2, 0.8);
         let torsion_max_rad = tor.and_then(|t| t.max_twist_deg).unwrap_or(2.5) * DEG2RAD;
         let (mut motor_deploy_kw, mut regen_kw) = (None, None);
@@ -1052,6 +1061,7 @@ impl VehiclePhysics {
             model,
             v4: V4TyreState::default(),
             v4_heat: V4HeatState::default(),
+            v4_susp: V4SuspensionState::default(),
             ai_lite_physics: false,
             ai_lod_tier: 1,
             ai_far_detail: false,
@@ -1609,6 +1619,8 @@ impl VehiclePhysics {
     /// `computeStaticGeometry`: each corner's static hub distance and spring
     /// preload, and each axle's heave free travel.
     pub fn compute_static_geometry(&mut self) {
+        // V4: the wishbones are rebuilt from the hardpoints on the next sub-step
+        self.v4_susp.params = None;
         let sin_t = self.static_pitch_sin();
         let cos_t = (1.0 - sin_t * sin_t).sqrt();
         let cg_y = self.config.chassis.cg_height + self.ride_height_offset_m;
@@ -1656,6 +1668,7 @@ impl VehiclePhysics {
     /// `setFrontCasterDeltaDeg`: the front's caster moved by `delta_deg`, its
     /// upper ball joints moved fore or aft to suit.
     pub fn set_front_caster_delta_deg(&mut self, delta_deg: f64) {
+        self.v4_susp.params = None;
         if !delta_deg.is_finite() || delta_deg.abs() < 1e-6 {
             self.front_susp_hardpoints = self.front_susp_hardpoints_base.clone();
             return;
@@ -1690,6 +1703,27 @@ impl VehiclePhysics {
         self.wheels[1].hardpoint.x = -tf * 0.5;
         self.wheels[2].hardpoint.x = tr * 0.5;
         self.wheels[3].hardpoint.x = -tr * 0.5;
+    }
+
+    /// V4: the heave inerters' and corner damper knees' setup, front and rear (%); V3 ignores it.
+    pub fn set_v4_suspension_setup(&mut self, heave_inerter_pct: [f64; 2], damper_knee_pct: [f64; 2]) {
+        let f = |x: f64, lo: f64, hi: f64| clamp(if x.is_finite() { x } else { 0.0 }, lo, hi);
+        self.v4_susp.setup = V4SuspensionSetup {
+            heave_inerter_pct: heave_inerter_pct.map(|x| f(x, -100.0, 100.0)),
+            damper_knee_pct: damper_knee_pct.map(|x| f(x, -50.0, 100.0)),
+        };
+    }
+
+    /// V4: the chassis's torsional flex, front structure against rear (rad).
+    #[must_use]
+    pub const fn theta_flex_rad(&self) -> f64 {
+        self.chassis_twist_rad
+    }
+
+    /// V4: the chassis's torsional flex rate (rad/s).
+    #[must_use]
+    pub const fn theta_flex_vel_rads(&self) -> f64 {
+        self.chassis_twist_vel_rad_s
     }
 
     /// `setChassisTorsionScale`.
@@ -1919,8 +1953,9 @@ impl VehiclePhysics {
 
     /// `clearDynamicState`.
     pub fn clear_dynamic_state(&mut self) {
-        // The V4 tyre's belts, slip lags and probe at rest
+        // The V4 tyre's belts, slip lags and probe at rest, and the V4 hubs' coupling to the body
         self.v4 = V4TyreState::default();
+        self.v4_susp.dynamics = V4SuspensionDynamics::default();
         for w in &mut self.wheels {
             w.compression = 0.0;
             w.compression_vel = 0.0;

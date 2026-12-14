@@ -36,6 +36,11 @@ use crate::tyre_flash_thermal::evaluate_dry_overheat_grip;
 use crate::v4::PhysicsModel;
 use crate::v4::belt::{BeltLoads, BeltParams, PatchCoupling};
 use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4, smooth_sign};
+use crate::v4::suspension_v4::{
+    BODY_ACC_LIMIT_MS2, HEAVE_INERTER_BASE_KG, HubAxleStep, V4SuspensionParams, WishboneAxleV4, corner_damper, damper_knee_scale,
+    heave_inertance_kg, step_hub_axle,
+};
+use crate::kernels::inerter::{Damper4Way, Packer};
 use crate::v4::thermal_v4::tread_condition_grip;
 use crate::v4::wet_v4::{WetV4Input, WetV4Output, wet_v4};
 use crate::wet_tyres::{
@@ -109,6 +114,9 @@ impl VehiclePhysics {
 
         // ---- corner kinematics & ground contact
         let twisting = self.torsion_k > 0.0;
+        // V4: the hubs step a whole axle at a time, through the suspension's own solve
+        let v4_hubs = self.model == PhysicsModel::V4;
+        let mut strut_scales = [1.0f64; 4];
         for i in 0..4 {
             let phi = if twisting { self.axle_twist_rad(self.wheels[i].is_front) } else { 0.0 };
             let q = self.quaternion;
@@ -169,6 +177,7 @@ impl VehiclePhysics {
             let w = &mut self.wheels[i];
             let gn = Vec3::new(w.ground.nx, w.ground.ny, w.ground.nz);
             let strut_scale = road_normal_strut_scale(w.grounded, gn.to_array(), ey.to_array(), up_y);
+            strut_scales[i] = strut_scale;
             w.compression = w.static_hub_dist - (w.hardpoint_world.y - w.hub_y) * strut_scale;
             // The upright turned about its kingpin holds the wheel centre lower (or higher) against the body
             if steer_jacking && w.is_front {
@@ -180,6 +189,9 @@ impl VehiclePhysics {
         // ---- 3D double-wishbone + steering tie-rod kinematics (an AI-lite car solves them on its outer step's first
         // sub-step only, the rear only when its travel has moved)
         let kin_reused = self.ai_lite_physics && !first_of_step && AI_LITE_LEVERS.kinematics_once_per_step;
+        if v4_hubs && self.v4_susp.params.is_none() {
+            self.build_v4_suspension();
+        }
         if !kin_reused {
             let fr = self.tyre(0).data.front.radius;
             let rr = self.tyre(1).data.rear.radius;
@@ -189,16 +201,23 @@ impl VehiclePhysics {
                 or_js(self.wheels[2].loaded_radius, rr),
                 or_js(self.wheels[3].loaded_radius, rr),
             );
-            solve_axle_kinematics_3d(
-                &self.front_susp_hardpoints,
-                self.wheels[0].compression,
-                self.wheels[1].compression,
-                -inp.steer * self.max_steer_rad,
-                self.config.chassis.track_width_front,
-                l0,
-                l1,
-                &mut self.front_kin,
-            );
+            // V4: the closed-form wishbones (the V3 table for an axle they cannot model)
+            let v4_axles = if v4_hubs { self.v4_susp.params.as_ref().map_or([None, None], |p| p.axles) } else { [None, None] };
+            if let Some(ax) = v4_axles[0].as_ref() {
+                let z = [self.wheels[0].compression, self.wheels[1].compression];
+                ax.solve_axle(z, -inp.steer * self.max_steer_rad, self.config.chassis.track_width_front, [l0, l1], &mut self.front_kin);
+            } else {
+                solve_axle_kinematics_3d(
+                    &self.front_susp_hardpoints,
+                    self.wheels[0].compression,
+                    self.wheels[1].compression,
+                    -inp.steer * self.max_steer_rad,
+                    self.config.chassis.track_width_front,
+                    l0,
+                    l1,
+                    &mut self.front_kin,
+                );
+            }
             let z_l = self.wheels[2].compression;
             let z_r = self.wheels[3].compression;
             let key = self.rear_kin_key;
@@ -209,16 +228,20 @@ impl VehiclePhysics {
                 && (l2 - key[2]).abs() <= REAR_KIN_CACHE_M
                 && (l3 - key[3]).abs() <= REAR_KIN_CACHE_M;
             if !cached {
-                solve_axle_kinematics_3d(
-                    &self.rear_susp_hardpoints,
-                    z_l,
-                    z_r,
-                    0.0,
-                    self.config.chassis.track_width_rear,
-                    l2,
-                    l3,
-                    &mut self.rear_kin,
-                );
+                if let Some(ax) = v4_axles[1].as_ref() {
+                    ax.solve_axle([z_l, z_r], 0.0, self.config.chassis.track_width_rear, [l2, l3], &mut self.rear_kin);
+                } else {
+                    solve_axle_kinematics_3d(
+                        &self.rear_susp_hardpoints,
+                        z_l,
+                        z_r,
+                        0.0,
+                        self.config.chassis.track_width_rear,
+                        l2,
+                        l3,
+                        &mut self.rear_kin,
+                    );
+                }
                 self.rear_kin_key = [z_l, z_r, l2, l3];
             }
         }
@@ -246,7 +269,12 @@ impl VehiclePhysics {
                 let mut f = mr * mr * spring_force(w.spring_preload + w.compression, &s.springs);
                 let into_rubber = w.compression - free_travel;
                 if into_rubber > 0.0 {
-                    f += bump_rubber_force(bs, into_rubber, w.compression_vel, rubber_damp_max);
+                    f += if v4_hubs {
+                        // V4: the rubber's elastic force here, its damping implicit in the hub solve
+                        bs.rate * into_rubber + bs.progression * into_rubber * into_rubber
+                    } else {
+                        bump_rubber_force(bs, into_rubber, w.compression_vel, rubber_damp_max)
+                    };
                 }
                 if let Some(hard) = bs.hard_stop.as_ref()
                     && w.compression > hard.range
@@ -257,7 +285,9 @@ impl VehiclePhysics {
                 if past_droop > 0.0 {
                     f -= DROOP_STOP_RATE * past_droop + DROOP_STOP_DAMP * js::max(0.0, -w.compression_vel);
                 }
-                f += mr * damper_force(&d.base, mr * w.compression_vel, knee, rebound_knee);
+                if !v4_hubs {
+                    f += mr * damper_force(&d.base, mr * w.compression_vel, knee, rebound_knee);
+                }
                 w.suspension_force = f;
                 w.bump_stop_travel = free_travel - w.compression;
             }
@@ -295,6 +325,8 @@ impl VehiclePhysics {
 
         // ---- tyres: vertical, hubs, horizontal forces
         let mut tyre_torque = [0.0f64; 4];
+        // V4: each hub's road load, explicit link force and mass, for the axle solve
+        let mut v4_hub_loads = [[0.0f64; 3]; 4];
         let mut ffb_mz = 0.0;
         let road_texture = !(self.ai_lite_physics && AI_LITE_LEVERS.skip_road_texture);
         let (ex, ey, ez) = (self.ex, self.ey, self.ez);
@@ -902,27 +934,36 @@ impl VehiclePhysics {
             // Hub: tyre normal force up; spring, damper and link forces down, and up on the body at the hardpoint
             let link = w.suspension_force - jack;
             let hub_mass = belt.as_ref().map_or(unsprung_mass, |(bp, _)| unsprung_mass - bp.mass_kg);
-            let hub_acc = (fz_hub * g.ny - link * ey.y) / hub_mass - G;
             if v4 {
-                self.v4.hub_acc[i] = hub_acc;
                 self.v4.strip_time_s[i] += h;
                 // A locked wheel scrubs the tread under its patch
                 self.v4_heat.flat[i].abrade(w.rotation_rad, w.omega, w.rolling_radius, vx, w.slip_ratio, fz, w.mu_x, w.patch_half_length_m, h);
             }
-            w.hub_vy += hub_acc * h;
-            w.hub_y += w.hub_vy * h;
-            let f2 = Vec3::new(fz_hub * g.nx, link * ey.y, fz_hub * g.nz);
-            let hw = w.hardpoint_world;
-            self.add_force_at(f2, hw);
-            if twisting {
-                let tz = self.roll_moment_of(f2, hw);
-                if w.is_front {
-                    self.roll_torque_front += tz;
-                } else {
-                    self.roll_torque_rear += tz;
+            if v4_hubs {
+                v4_hub_loads[i] = [fz_hub, link, hub_mass];
+            } else {
+                let hub_acc = (fz_hub * g.ny - link * ey.y) / hub_mass - G;
+                if v4 {
+                    self.v4.hub_acc[i] = hub_acc;
+                }
+                w.hub_vy += hub_acc * h;
+                w.hub_y += w.hub_vy * h;
+                let f2 = Vec3::new(fz_hub * g.nx, link * ey.y, fz_hub * g.nz);
+                let hw = w.hardpoint_world;
+                self.add_force_at(f2, hw);
+                if twisting {
+                    let tz = self.roll_moment_of(f2, hw);
+                    if w.is_front {
+                        self.roll_torque_front += tz;
+                    } else {
+                        self.roll_torque_rear += tz;
+                    }
                 }
             }
             self.wheels[i] = w;
+        }
+        if v4_hubs {
+            self.v4_step_hubs(h, twisting, &v4_hub_loads, &strut_scales);
         }
         if self.config.chassis.unsprung_inertia_at_hubs == Some(true) {
             self.add_hub_inertia_moments(h, twisting);
@@ -1018,6 +1059,110 @@ impl VehiclePhysics {
 }
 
 impl VehiclePhysics {
+    /// V4: the suspension's wishbones from the car's hardpoints, and each axle's base heave inertance (an axle with a
+    /// working heave spring has one).
+    fn build_v4_suspension(&mut self) {
+        let base = |ai: usize| {
+            let a = &self.axles[ai];
+            if a.heave_active && a.spec.heave.rate > 0.0 { HEAVE_INERTER_BASE_KG[ai] } else { 0.0 }
+        };
+        self.v4_susp.params = Some(V4SuspensionParams {
+            axles: [WishboneAxleV4::new(&self.front_susp_hardpoints, true), WishboneAxleV4::new(&self.rear_susp_hardpoints, false)],
+            heave_inerter_base_kg: [base(0), base(1)],
+        });
+    }
+
+    /// V4: steps each axle's two hubs together over `h` (`loads`: each hub's road load along the normal's vertical
+    /// part, explicit link force and mass), their dampers, bump-rubber damping and heave inerter implicit. Each body
+    /// hardpoint takes the force that changed its hub's momentum.
+    fn v4_step_hubs(&mut self, h: f64, twisting: bool, loads: &[[f64; 3]; 4], strut_scales: &[f64; 4]) {
+        let ey_y = self.ey.y;
+        // The hardpoints' vertical acceleration over the last sub-step: what the inerter passes on from the body
+        let mut a_hp = [0.0f64; 4];
+        let dy = &mut self.v4_susp.dynamics;
+        for i in 0..4 {
+            let vy = self.wheels[i].hardpoint_vel.y;
+            if dy.hardpoint_vel_valid {
+                a_hp[i] = clamp((vy - dy.hardpoint_vel_y_prev[i]) / h, -BODY_ACC_LIMIT_MS2, BODY_ACC_LIMIT_MS2);
+            }
+            dy.hardpoint_vel_y_prev[i] = vy;
+        }
+        dy.hardpoint_vel_valid = true;
+        dy.hardpoint_acc_y = a_hp;
+        let setup = self.v4_susp.setup;
+        let base = self.v4_susp.params.as_ref().map_or([0.0; 2], |p| p.heave_inerter_base_kg);
+        let rubber = BUMP_RUBBER_DEFAULTS;
+        for ai in 0..2 {
+            let axle = &self.axles[ai];
+            let d = &axle.dampers;
+            let knee = d.fast_threshold_ms;
+            let rebound_knee = d.fast_rebound_threshold_ms.unwrap_or(knee);
+            let knee_scale = damper_knee_scale(setup.damper_knee_pct[ai]);
+            let b = heave_inertance_kg(base[ai], setup.heave_inerter_pct[ai]);
+            let bs = &axle.spec.bump_stop;
+            let free_travel = js::max(0.002, bs.range - bs.packer_gap.unwrap_or(0.0));
+            let kin = if ai == 0 { &self.front_kin } else { &self.rear_kin };
+            let idle = Damper4Way { bump_slow: 0.0, bump_fast: 0.0, bump_knee_ms: 1.0, rebound_slow: 0.0, rebound_fast: 0.0, rebound_knee_ms: 1.0 };
+            let mut step = HubAxleStep {
+                hub_kg: [1.0; 2],
+                compression: [0.0; 2],
+                compression_vel: [0.0; 2],
+                force_n: [0.0; 2],
+                damper: [idle; 2],
+                packer: [Packer { gap_m: 1.0, k: 0.0, c: 0.0 }; 2],
+                inertance_kg: b,
+            };
+            let a_axle = a_hp[2 * ai] + a_hp[2 * ai + 1];
+            for side in 0..2 {
+                let w = &self.wheels[2 * ai + side];
+                let [fz_hub, link, m] = loads[2 * ai + side];
+                let mr = if side == 0 { kin.left.motion_ratio_norm } else { kin.right.motion_ratio_norm };
+                let into = w.compression - free_travel;
+                step.hub_kg[side] = m;
+                step.compression[side] = w.compression;
+                step.compression_vel[side] = w.compression_vel;
+                step.force_n[side] = fz_hub * w.ground.ny - link * ey_y - m * G + 0.25 * b * a_axle;
+                step.damper[side] = corner_damper(&d.base, knee, rebound_knee, mr, knee_scale);
+                step.packer[side] = Packer {
+                    gap_m: free_travel,
+                    k: 0.0,
+                    c: if into > 0.0 { bs.damper.unwrap_or(rubber.damper) + bs.rising_damper.unwrap_or(rubber.rising_damper) * into } else { 0.0 },
+                };
+            }
+            let v1 = step_hub_axle(&step, h);
+            let mut rel_acc = 0.0;
+            for side in 0..2 {
+                let i = 2 * ai + side;
+                let [fz_hub, link, m] = loads[i];
+                let dv = (v1[side] - step.compression_vel[side]) / js::max(0.2, strut_scales[i]);
+                let acc = dv / h;
+                rel_acc += 0.5 * (acc - a_hp[i]);
+                self.v4.hub_acc[i] = acc;
+                let w = &mut self.wheels[i];
+                w.hub_vy += dv;
+                w.hub_y += w.hub_vy * h;
+                let g = w.ground;
+                // The link's force on the body: all that changed the hub's momentum, the inerter's reaction included
+                let link_y = fz_hub * g.ny - m * (acc + G);
+                w.suspension_force += link_y / ey_y - link;
+                let f2 = Vec3::new(fz_hub * g.nx, link_y, fz_hub * g.nz);
+                let hw = w.hardpoint_world;
+                self.add_force_at(f2, hw);
+                if twisting {
+                    let tz = self.roll_moment_of(f2, hw);
+                    if ai == 0 {
+                        self.roll_torque_front += tz;
+                    } else {
+                        self.roll_torque_rear += tz;
+                    }
+                }
+            }
+            let dy = &mut self.v4_susp.dynamics;
+            dy.inertance_kg[ai] = b;
+            dy.inerter_force_n[ai] = -0.5 * b * rel_acc;
+        }
+    }
+
     /// V4: the ground under wheel `i` from the 3 × 5 enveloping patch: its plane, its surface and the road's unevenness
     /// across the tread. An AI-lite car probes at the hub alone, as under V3: it rides the captured plane between its
     /// probes, and a patch straddling a kerb's edge tilts that plane far past the kerb's top. On its side or nose-down
