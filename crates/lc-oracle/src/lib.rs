@@ -4,9 +4,11 @@
 #![deny(clippy::disallowed_methods)]
 #![forbid(unsafe_code)]
 
+pub mod diff;
 pub mod lcv3;
 pub mod manifest;
 
+pub use diff::{ChannelDiff, DiffError, DiffReport, Divergence, Stage, Tolerance, diff_traces, stage_of};
 pub use lcv3::{Lcv3Error, Lcv3Header, Lcv3Trace};
 pub use manifest::{ManifestError, ManifestReport, ScenarioCheck, verify_manifest};
 
