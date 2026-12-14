@@ -382,9 +382,12 @@ dependencies = [
 name = "lc-wasm"
 version = "0.1.0"
 dependencies = [
+ "lc-ai",
  "lc-math",
  "lc-sim",
  "rayon",
+ "serde_json",
+ "sha2",
  "wasm-bindgen",
  "wasm-bindgen-rayon",
 ]

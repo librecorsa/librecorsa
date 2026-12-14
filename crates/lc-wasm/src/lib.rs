@@ -5,7 +5,8 @@
 //! - `lc-sim-mt`: SIMD128 plus `wasm-threads` (rayon on Web Workers over shared
 //!   memory), nightly with `-Z build-std`. Call `initThreadPool(n)` once after init.
 //!
-//! Both must report the same determinism and ABI digests as the native build.
+//! Both must report the same determinism and ABI digests as the native build, and step [`WasmSimWorld`] to the
+//! same state and buffer bits.
 
 #![deny(clippy::disallowed_methods)]
 #![deny(unsafe_code)]
@@ -53,6 +54,93 @@ pub fn abi_total_bytes() -> usize {
 #[must_use]
 pub fn wasm_has_threads() -> bool {
     cfg!(feature = "wasm-threads")
+}
+
+fn js_err(e: &lc_ai::WorldError) -> JsValue {
+    JsValue::from_str(&e.to_string())
+}
+
+/// The sim world the worker steps (`WasmSimWorldLike` in `wasm-loader.ts`): an [`lc_ai::SimWorld`] on flat ground
+/// until a track is loaded. Every method is a thin wrapper; the logic and its errors are the world's.
+#[wasm_bindgen]
+pub struct WasmSimWorld {
+    world: lc_ai::SimWorld,
+}
+
+impl Default for WasmSimWorld {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[wasm_bindgen]
+impl WasmSimWorld {
+    /// An empty world on flat ground at y = 0.
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new() -> Self {
+        Self { world: lc_ai::SimWorld::on_flat_ground() }
+    }
+
+    /// The circuit's ground (`LCTG` v1).
+    ///
+    /// # Errors
+    /// The blob does not decode.
+    pub fn load_track_lctg(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
+        self.world.load_track_lctg(bytes).map_err(|e| js_err(&e))
+    }
+
+    /// The circuit's barriers (`LCTW` v1).
+    ///
+    /// # Errors
+    /// The blob does not decode.
+    pub fn load_walls_lctw(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
+        self.world.load_walls_lctw(bytes).map_err(|e| js_err(&e))
+    }
+
+    /// An `LCS4` v1 chassis setup for car `car_idx` (0..19).
+    ///
+    /// # Errors
+    /// A bad index or a setup that does not decode.
+    pub fn load_setup_lcs4(&mut self, car_idx: u32, bytes: &[u8]) -> Result<(), JsValue> {
+        self.world.load_setup_lcs4(car_idx as usize, bytes).map_err(|e| js_err(&e))
+    }
+
+    /// Registers the car `vehicle_code` names from its config JSON.
+    ///
+    /// # Errors
+    /// The JSON is not a car config.
+    pub fn register_car_config_json(&mut self, vehicle_code: u32, json: &str) -> Result<(), JsValue> {
+        self.world.register_car_config_json(vehicle_code, json).map_err(|e| js_err(&e))
+    }
+
+    /// A car of `vehicle_code` at grid place `car_idx`.
+    ///
+    /// # Errors
+    /// A bad index, an unknown code, or a pose that is not finite.
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_car(&mut self, car_idx: u32, vehicle_code: u32, x: f64, y: f64, z: f64, yaw_rad: f64, speed_ms: f64) -> Result<(), JsValue> {
+        self.world.spawn_car(car_idx as usize, vehicle_code, x, y, z, yaw_rad, speed_ms).map_err(|e| js_err(&e))
+    }
+
+    /// Standing water on the road (mm).
+    pub fn set_water_mm(&mut self, water_mm: f64) {
+        self.world.set_water_mm(water_mm);
+    }
+
+    /// `steps` fixed steps on the worker's 23,808-byte image of the shared buffer; the tick.
+    ///
+    /// # Errors
+    /// An image shorter than the buffer, or `steps` outside 1..=1000.
+    pub fn step_500hz(&mut self, sab_bytes: &mut [u8], steps: u32) -> Result<u32, JsValue> {
+        self.world.step_sab_image(sab_bytes, steps).map_err(|e| js_err(&e))
+    }
+
+    /// SHA-256 of the canonical sim state, 64 lowercase hex digits.
+    #[must_use]
+    pub fn state_sha256_hex(&self) -> String {
+        self.world.state_sha256_hex()
+    }
 }
 
 #[cfg(test)]
