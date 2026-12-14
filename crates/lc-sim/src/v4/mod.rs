@@ -11,11 +11,13 @@
 //!   through the patch.
 //! - [`thermal_v4`]: the corner's heat (three surface and three bulk tread nodes, carcass, gas, rim, disc, pad),
 //!   the gas's ideal-gas pressure and any puncture's leak, curing, graining and blistering.
+//! - [`wet_v4`]: hydroplaning strip by strip, from each strip's pressure, the tread's clearing and the film's depth.
 
 pub mod belt;
 pub mod brush_v4;
 pub mod flat_spot_v4;
 pub mod thermal_v4;
+pub mod wet_v4;
 
 /// Which physics a car runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
