@@ -8,6 +8,8 @@
  *     encode to exactly those codes
  *  3. Non-zero V4 fields round-trip through LC1- codes, resolveSetupForCar and the wire
  *  4. NaN, infinite, missing and out-of-range values clamp; the wire refuses another format
+ *  5. The car setup sheets: clampChassisToCarSheet keeps the V4 fields on the cars whose sheet has their sliders, sets
+ *     them to 0 on the others, and what it keeps crosses the wire unchanged
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -20,6 +22,7 @@ import {
   saveChassisSetup,
   type ChassisSetup,
 } from "../car-setup";
+import { clampChassisToCarSheet } from "../setup-sheet";
 import { buildSharedSetup, decodeSetupShareCode, encodeSetupShareCode, parseSharedSetup, resolveSetupForCar } from "../setup-share";
 import {
   SETUP_WIRE_BYTES,
@@ -212,6 +215,41 @@ run("the setup wire", () => {
       return true;
     }
   })());
+});
+
+run("the car setup sheets keep the V4 fields where they have the sliders", () => {
+  type Key = (typeof V4_CHASSIS_KEYS)[number];
+  const HEAVE: Key[] = ["heaveInerterFrontPct", "heaveInerterRearPct"];
+  const KNEE: Key[] = ["damperKneeFrontPct", "damperKneeRearPct"];
+  const RAMP: Key[] = ["diffRampPowerDeg", "diffRampCoastDeg"];
+  // Third elements (F1, heave-equipped prototype), tunable dampers, mechanical LSD ramps (not F1's MFD dials, not FIA
+  // GT3's homologated diff, not a kart's solid axle or a road car)
+  const cases: [Parameters<typeof clampChassisToCarSheet>[0], Key[]][] = [
+    ["lc26", [...HEAVE, ...KNEE]],
+    ["f1-2007", [...HEAVE, ...KNEE]],
+    ["lc-lmdh", [...HEAVE, ...KNEE, ...RAMP]],
+    ["oreca-07", [...HEAVE, ...KNEE, ...RAMP]],
+    ["amg-gt3", KNEE],
+    ["bmw-m6-gt3", KNEE],
+    ["porsche-911-rsr", [...KNEE, ...RAMP]],
+    ["nissan-r32-jtcc", [...KNEE, ...RAMP]],
+    ["ka100", []],
+    ["liana", []],
+    ["vw-scirocco-gtx", []],
+  ];
+  for (const [car, kept] of cases) {
+    const out = clampChassisToCarSheet(car, { springFrontPct: 0, ...V4_SET });
+    const wrong = V4_CHASSIS_KEYS.filter((k) => out[k] !== (kept.includes(k) ? V4_SET[k] : 0));
+    check(`${car}: keeps ${kept.length ? kept.join(", ") : "none"}; the rest 0`, wrong.length === 0, wrong.map((k) => `${k}=${out[k]}`).join(" "));
+    const back = decodeChassisSetupWire(encodeChassisSetupWire(out));
+    check(`${car}: the clamped setup crosses the wire unchanged`, same(back, out));
+  }
+  // Out of range and between steps: to the slider's limit and step
+  const far = clampChassisToCarSheet("lc-lmdh", { heaveInerterFrontPct: 140, heaveInerterRearPct: 12, damperKneeFrontPct: -80, damperKneeRearPct: 37, diffRampPowerDeg: 2.6, diffRampCoastDeg: -25 });
+  check("lc-lmdh: to the slider limits and steps", far.heaveInerterFrontPct === 100 && far.heaveInerterRearPct === 10 && far.damperKneeFrontPct === -50 && far.damperKneeRearPct === 35 && far.diffRampPowerDeg === 3 && far.diffRampCoastDeg === -20, JSON.stringify(V4_CHASSIS_KEYS.map((k) => far[k])));
+  // A setup from before V4: the sheet leaves the six at 0 and the rest as it was
+  const legacy = clampChassisToCarSheet("lc26", { springFrontPct: 6 });
+  check("lc26, a setup from before V4: V4 at 0", v4Zero(legacy) && legacy.springFrontPct === 6);
 });
 
 run("setup-wire.ts: no DOM, no three.js", () => {
