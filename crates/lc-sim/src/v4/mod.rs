@@ -14,7 +14,9 @@
 //! - [`wet_v4`]: hydroplaning strip by strip, from each strip's pressure, the tread's clearing and the film's depth.
 //! - [`suspension_v4`]: the closed-form double-wishbone solve, the axle's hubs with their heave inerter, implicit
 //!   dampers and packers, and the setup that scales them.
+//! - [`aero_v4`]: the 4D aero map over both ride heights, yaw and roll, with the floor's stall and the wing clicks.
 
+pub mod aero_v4;
 pub mod belt;
 pub mod brush_v4;
 pub mod flat_spot_v4;
