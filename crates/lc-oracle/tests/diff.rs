@@ -92,3 +92,26 @@ fn mismatched_traces_are_errors() {
     u.header.channels[0] = "mystery".into();
     assert!(matches!(diff_traces(&u, &u, Tolerance::default()), Err(DiffError::UnknownChannel(_))));
 }
+
+#[test]
+fn in_memory_faults_are_errors_not_passes() {
+    let a = load("ai_race_contact.lcv3");
+    let k = a.index(300, 6, a.channel_index("lf_fy_n").unwrap());
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut b = a.clone();
+        b.data[k] = bad;
+        match diff_traces(&a, &b, Tolerance::default()) {
+            Err(DiffError::NonFinite { which, frame, car, channel, .. }) => {
+                assert_eq!((which, frame, car, channel.as_str()), ("actual", 300, 6, "lf_fy_n"));
+            }
+            other => panic!("{bad}: {other:?}"),
+        }
+        assert!(matches!(diff_traces(&b, &a, Tolerance::default()), Err(DiffError::NonFinite { which: "expected", .. })));
+    }
+    let mut short = a.clone();
+    short.data.pop();
+    assert!(matches!(diff_traces(&a, &short, Tolerance::default()), Err(DiffError::Malformed { which: "actual", .. })));
+    let mut miscounted = a.clone();
+    miscounted.header.channel_count = 83;
+    assert!(matches!(diff_traces(&miscounted, &a, Tolerance::default()), Err(DiffError::Malformed { which: "expected", .. })));
+}

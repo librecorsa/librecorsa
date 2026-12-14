@@ -207,6 +207,11 @@ pub enum DiffError {
     ChannelMismatch { expected: Vec<String>, actual: Vec<String> },
     /// Frame or car counts differ.
     ShapeMismatch { expected: (usize, usize), actual: (usize, usize) },
+    /// A trace's `data` length or channel count disagrees with its header
+    /// (possible for a trace built or edited in memory).
+    Malformed { which: &'static str, data_len: usize, want: usize },
+    /// A NaN or infinite value (possible for a trace built or edited in memory).
+    NonFinite { which: &'static str, frame: usize, car: usize, channel: String, value: f64 },
 }
 
 impl fmt::Display for DiffError {
@@ -222,6 +227,12 @@ impl fmt::Display for DiffError {
                 "diff: expected {} frames x {} cars, actual {} frames x {} cars",
                 expected.0, expected.1, actual.0, actual.1
             ),
+            Self::Malformed { which, data_len, want } => {
+                write!(f, "diff: {which} trace holds {data_len} values, its header says {want}")
+            }
+            Self::NonFinite { which, frame, car, channel, value } => {
+                write!(f, "diff: {which} trace has non-finite {channel} = {value} at frame {frame} car {car}")
+            }
         }
     }
 }
@@ -237,11 +248,34 @@ fn errors(e: f64, a: f64) -> (f64, f64) {
     (abs, abs / a.abs().max(e.abs()))
 }
 
+/// `data` matches the header's shape and every value is finite: `from_bytes`
+/// guarantees both, but `header` and `data` are public.
+fn check_data(which: &'static str, t: &Lcv3Trace) -> Result<(), DiffError> {
+    let h = &t.header;
+    let nch = h.channels.len();
+    let want = h.frame_count.checked_mul(h.car_count).and_then(|x| x.checked_mul(nch)).unwrap_or(usize::MAX);
+    if h.channel_count != nch || t.data.len() != want {
+        return Err(DiffError::Malformed { which, data_len: t.data.len(), want });
+    }
+    if let Some(i) = t.data.iter().position(|v| !v.is_finite()) {
+        let fc = i / nch;
+        return Err(DiffError::NonFinite {
+            which,
+            frame: fc / h.car_count,
+            car: fc % h.car_count,
+            channel: h.channels[i % nch].clone(),
+            value: t.data[i],
+        });
+    }
+    Ok(())
+}
+
 /// Compares `actual` against `expected` channel by channel.
 ///
 /// # Errors
-/// When the traces' channel lists or shapes differ, a channel has no stage, or
-/// the tolerance is not finite and non-negative.
+/// When the traces' channel lists or shapes differ, a trace's data disagrees
+/// with its header or holds a non-finite value, a channel has no stage, or the
+/// tolerance is not finite and non-negative.
 pub fn diff_traces(expected: &Lcv3Trace, actual: &Lcv3Trace, tol: Tolerance) -> Result<DiffReport, DiffError> {
     if !(tol.abs.is_finite() && tol.rel.is_finite() && tol.abs >= 0.0 && tol.rel >= 0.0) {
         return Err(DiffError::BadTolerance(tol));
@@ -255,6 +289,9 @@ pub fn diff_traces(expected: &Lcv3Trace, actual: &Lcv3Trace, tol: Tolerance) -> 
             expected: (eh.frame_count, eh.car_count),
             actual: (ah.frame_count, ah.car_count),
         });
+    }
+    for (which, t) in [("expected", expected), ("actual", actual)] {
+        check_data(which, t)?;
     }
     let stages = eh
         .channels
