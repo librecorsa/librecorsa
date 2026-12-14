@@ -47,8 +47,8 @@
   ! X-Frame-Options
 
 # The sim's WASM builds and wasm-bindgen glue (src/lib/sim/transport/wasm-loader.ts), loaded by the sim worker under
-# isolation. Unhashed names, so every load revalidates (public/sw.js refetches a kept copy missing COEP or CORP).
-# COEP require-corp comes from /*, once
+# isolation. Unhashed names, so every load revalidates (public/sw.js asks the server first and uses its shell copy only
+# offline). COEP require-corp comes from /*, once
 /wasm/*
   Cache-Control: public, max-age=0, must-revalidate
   Cross-Origin-Resource-Policy: same-origin

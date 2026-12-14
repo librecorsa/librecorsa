@@ -53,7 +53,7 @@ const MODS_HERE = /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(self.location.hostn
 const SHELL_PREFIX = "librecorsa-shell-";
 /**
  * The sim's WASM builds and their wasm-bindgen glue (src/lib/sim/transport/wasm-loader.ts), loaded by the sim worker
- * under cross-origin isolation: served like Next's scripts, but never a kept copy that lacks COEP and CORP
+ * under cross-origin isolation: kept in the shell for offline play, served from the server whenever it answers
  */
 const WASM_DIR = "wasm/";
 /** Cross-origin isolation headers a page served from an isolated shell carries (public/_headers `/*`) */
@@ -117,7 +117,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   // Next's scripts and styles never change under the same name: the shell's copy, else the server. The sim's WASM
-  // goes the same way, checked for its isolation headers (serveStatic)
+  // (unhashed): the server's, else the shell's (serveWasm)
   if (url.pathname.startsWith(`${BASE}_next/static/`) || url.pathname.startsWith(BASE + WASM_DIR)) {
     event.respondWith(serveStatic(req));
     return;
@@ -526,11 +526,43 @@ const anonymous = (res) => {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 };
 
+/** A shell file's kept copy (its address alone, as the sync stored it), or null */
+async function shellCopy(url) {
+  try {
+    const name = await completeShell();
+    if (!name) return null;
+    return (await (await caches.open(name)).match(url.origin + url.pathname, { ignoreSearch: true, ignoreVary: true })) || null;
+  } catch {
+    // No Cache Storage to read: no copy
+    return null;
+  }
+}
+
+/**
+ * The sim's WASM and glue keep their names across builds: always the server's copy (which carries COEP and CORP,
+ * public/_headers), the shell's only when the server can't answer. So a page never runs on the last build's WASM, nor
+ * on a copy kept before isolation, while it is online
+ */
+async function serveWasm(req, url) {
+  try {
+    const res = await fetch(req);
+    if (res.ok) return res;
+    const kept = await shellCopy(url);
+    if (!kept) return res;
+    discard(res);
+    return anonymous(kept);
+  } catch (err) {
+    const kept = await shellCopy(url);
+    if (kept) return anonymous(kept);
+    throw err;
+  }
+}
+
 async function serveStatic(req) {
-  const worker = req.destination === "worker" || req.destination === "sharedworker";
   const url = new URL(req.url);
-  const wasm = url.pathname.startsWith(BASE + WASM_DIR);
-  let staleHit = null;
+  if (url.pathname.startsWith(BASE + WASM_DIR)) return serveWasm(req, url);
+  const worker = req.destination === "worker" || req.destination === "sharedworker";
+  let staleWorkerHit = null;
   try {
     const name = await completeShell();
     if (name) {
@@ -538,9 +570,9 @@ async function serveStatic(req) {
       // alone, as the sync stored it (a header the request carries and a Vary names would miss it)
       const hit = await (await caches.open(name)).match(url.origin + url.pathname, { ignoreSearch: true, ignoreVary: true });
       if (hit) {
-        // Under cross-origin isolation, a worker chunk or sim WASM kept from before COEP was enabled would be blocked
-        // (or start the worker unisolated) if served as kept: a fresh copy when online, the kept copy offline
-        if ((worker && !hit.headers.get("cross-origin-embedder-policy")) || (wasm && !isolationReady(hit))) staleHit = hit;
+        // Under cross-origin isolation, a worker chunk kept from before COEP was enabled would be blocked if served
+        // without COEP; fetch a fresh copy when online and fall back to the kept copy offline.
+        if (worker && !hit.headers.get("cross-origin-embedder-policy")) staleWorkerHit = hit;
         else return worker || url.search ? anonymous(hit) : hit;
       }
     }
@@ -548,10 +580,10 @@ async function serveStatic(req) {
     // No Cache Storage to read: the server's copy
   }
   try {
-    const res = await (staleHit ? fetch(req.url, { cache: "reload", credentials: "same-origin" }) : fetch(req));
+    const res = await (staleWorkerHit ? fetch(req.url, { cache: "reload", credentials: "same-origin" }) : fetch(req));
     return worker && res.ok ? anonymous(res) : res;
   } catch (err) {
-    if (staleHit) return anonymous(staleHit);
+    if (staleWorkerHit) return anonymous(staleWorkerHit);
     throw err;
   }
 }
