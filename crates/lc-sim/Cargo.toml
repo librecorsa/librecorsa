@@ -11,6 +11,9 @@ publish.workspace = true
 [dependencies]
 lc-math = { path = "../lc-math" }
 sha2.workspace = true
+serde.workspace = true
+# float_roundtrip: every number of a config reads back as the TS's double
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 
 [lints]
 workspace = true
