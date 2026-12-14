@@ -1850,6 +1850,20 @@ impl VehiclePhysics {
         self.velocity.length()
     }
 
+    /// Car-to-car contact as world deltas (`F12026CarSim.applyRigidBodyCollision`): the push in (X, Z) (m), the
+    /// velocity change in (X, Z) (m/s) and the yaw-rate change about +Y (rad/s, + counter-clockwise from above).
+    /// Ignored unless all five are finite.
+    pub fn apply_rigid_body_collision(&mut self, pos_delta_x: f64, pos_delta_z: f64, vel_delta_x: f64, vel_delta_z: f64, yaw_rate_delta_rad_s: f64) {
+        if ![pos_delta_x, pos_delta_z, vel_delta_x, vel_delta_z, yaw_rate_delta_rad_s].iter().all(|v| v.is_finite()) {
+            return;
+        }
+        self.position.x += pos_delta_x;
+        self.position.z += pos_delta_z;
+        self.velocity.x += vel_delta_x;
+        self.velocity.z += vel_delta_z;
+        self.angular_velocity.y += yaw_rate_delta_rad_s;
+    }
+
     /// `unsteppedS`.
     #[must_use]
     pub fn unstepped_s(&self) -> f64 {
