@@ -29,6 +29,7 @@ use lc_sim::abi::{
 };
 use lc_sim::aero_wake::{AeroWakeState, WakeEmitterCar, evaluate_aero_wake_deficit};
 use lc_sim::config::builtin::{GarageTables, builtin_car};
+use lc_sim::PhysicsModel;
 use lc_sim::config::{CarPhysicsConfig, ConfigError, DamperSettingsUnits};
 use lc_sim::setup_wire::{ChassisSetup, SetupWireError, decode_chassis_setup_wire};
 use lc_sim::vehicle::contact::WallQuery;
@@ -285,6 +286,8 @@ pub struct SimWorld {
     ai: Option<Box<AiField>>,
     /// The circuit's air for cars spawned from now on (kg/m³); `None` keeps the car's own default.
     air_density: Option<f64>,
+    /// The physics cars spawned from now on run (V3 unless set).
+    physics_model: PhysicsModel,
 }
 
 impl SimWorld {
@@ -311,6 +314,7 @@ impl SimWorld {
             flux: [SectorFlux64::default(); FLUX_SECTORS],
             ai: None,
             air_density: None,
+            physics_model: PhysicsModel::V3,
         }
     }
 
@@ -597,6 +601,11 @@ impl SimWorld {
         }
         slot.driver = Some(driver);
         Ok(())
+    }
+
+    /// The physics cars spawned from now on run; cars already on the grid keep theirs.
+    pub fn set_physics_model(&mut self, model: PhysicsModel) {
+        self.physics_model = model;
     }
 
     /// The circuit's air (kg/m³, as [`crate::spline::circuit_air_density_at`] gives it) for every car now and every
@@ -891,6 +900,8 @@ fn apply_chassis_setup(v: &mut VehiclePhysics, g: &mut SlotGarage, setup: &Chass
     v.set_front_caster_delta_deg(s.caster_front_deg);
     v.set_track_width_delta_m(s.track_width_front_mm / 1000.0, s.track_width_rear_mm / 1000.0);
     v.set_chassis_torsion_scale(pct(s.chassis_torsion_pct));
+    // V4's heave inerters and corner damper knees (a V3 car carries them unused)
+    v.set_v4_suspension_setup([s.heave_inerter_front_pct, s.heave_inerter_rear_pct], [s.damper_knee_front_pct, s.damper_knee_rear_pct]);
     v.turbo_wastegate_scale = if turbo { crate::js::clamp(pct(s.turbo_boost_pct), 0.4, 1.0) } else { 1.0 };
     // Never past the engine's whole overrun
     v.engine_braking_scale = crate::js::min(pct(s.engine_braking_pct), 1.0 / crate::js::min(1.0, coast_scale));
@@ -1056,6 +1067,7 @@ impl SimWorld {
         let tables = builtin.filter(|_| !self.configs.iter().any(|(c, _)| *c == vehicle_code)).map(|b| b.garage);
         let mut g = SlotGarage { base: SetupBase::of(&config), tables, chassis: ChassisSetup::default() };
         let mut options = VehiclePhysicsOptions::new(config);
+        options.model = self.physics_model;
         if let Some(rho) = self.air_density {
             options.air_density = Some(rho);
         }
@@ -1316,5 +1328,71 @@ fn car_code_of(idx: usize) -> [u8; 3] {
     } else {
         #[allow(clippy::cast_possible_truncation)]
         [b'A', b'0' + (idx / 10) as u8, b'0' + (idx % 10) as u8]
+    }
+}
+
+#[cfg(test)]
+mod v4_suspension_setup_tests {
+    use super::*;
+    use lc_math::det64;
+    use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26};
+    use lc_sim::setup_wire::encode_chassis_setup_wire_array;
+
+    /// The world digest of the player's car after 1,000 steps of a launch, a stop and a weave, on `setup` loaded as
+    /// `LCS4` bytes.
+    fn run(model: PhysicsModel, code: u32, setup: &ChassisSetup) -> String {
+        let mut w = SimWorld::on_flat_ground();
+        w.set_physics_model(model);
+        w.load_setup_lcs4(0, &encode_chassis_setup_wire_array(setup)).expect("setup decodes");
+        w.spawn_car(0, code, 0.0, 0.0, 0.0, 0.0, 45.0).expect("spawns");
+        let mut inputs: [VehicleInputs; MAX_GRID_CARS] = core::array::from_fn(|_| VehicleInputs::default());
+        for s in 0..1000u32 {
+            let t = f64::from(s) / 500.0;
+            inputs[0] = VehicleInputs {
+                throttle: if t < 0.8 { 1.0 } else { 0.0 },
+                brake: if (0.8..1.5).contains(&t) { 0.9 } else { 0.0 },
+                steer: 0.15 * det64::sin(t * 6.0),
+                ..VehicleInputs::default()
+            };
+            w.step_500hz(&inputs);
+        }
+        assert_eq!(w.cars()[0].vehicle.model, model);
+        w.state_sha256_hex()
+    }
+
+    /// A slider's wire name and a setting of it.
+    type Slider = (&'static str, fn(&mut ChassisSetup));
+
+    #[test]
+    fn lcs4_v4_suspension_sliders_move_v4_and_leave_v3() {
+        let base = ChassisSetup::default();
+        let sliders: [Slider; 4] = [
+            ("heaveInerterFrontPct", |s| s.heave_inerter_front_pct = 50.0),
+            ("heaveInerterRearPct", |s| s.heave_inerter_rear_pct = -50.0),
+            ("damperKneeFrontPct", |s| s.damper_knee_front_pct = 100.0),
+            ("damperKneeRearPct", |s| s.damper_knee_rear_pct = -50.0),
+        ];
+        for (car, code) in [("LC26", VEHICLE_CODE_LC26), ("AMG GT3", VEHICLE_CODE_AMG_GT3)] {
+            let v3 = run(PhysicsModel::V3, code, &base);
+            let v4 = run(PhysicsModel::V4, code, &base);
+            println!("{car}: V3 {v3}, V4 {v4}");
+            assert_ne!(v3, v4);
+            let mut seen = vec![v4];
+            for (name, set) in sliders {
+                let mut s = base;
+                set(&mut s);
+                let d3 = run(PhysicsModel::V3, code, &s);
+                let d4 = run(PhysicsModel::V4, code, &s);
+                println!("  {name}: V3 {d3}, V4 {d4}");
+                assert_eq!(d3, v3, "{car}: {name} moved a V3 car");
+                // The GT3 has no heave inerter: a negative setting leaves it at none
+                if code == VEHICLE_CODE_AMG_GT3 && name == "heaveInerterRearPct" {
+                    assert_eq!(d4, seen[0], "{car}: {name} below 0 on an axle without an inerter");
+                    continue;
+                }
+                assert!(!seen.contains(&d4), "{car}: {name} left the V4 car as it was");
+                seen.push(d4);
+            }
+        }
     }
 }
