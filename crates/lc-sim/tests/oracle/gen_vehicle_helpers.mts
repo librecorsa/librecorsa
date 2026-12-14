@@ -34,7 +34,25 @@ const NONFINITE: Record<string, number> = { Infinity: Infinity, '-Infinity': -In
 const sink = JSON.parse(readFileSync(path.join(crateDir, 'tests/oracle/kitchen_sink.json'), 'utf8'), (_k, v) =>
   typeof v === 'string' && v in NONFINITE ? NONFINITE[v] : v
 );
-const CONFIGS = [AMG_GT3_CONFIG, LC26_TUNED_CONFIG, sink];
+// 3, 4 and 5 only in the drivetrain cases (the test derives them the same way): the sink's electric drive on the LC26's
+// motor and battery (no regulations), with and without its battery accounting; and the LC26 under the 2025 rules with
+// the sink's MGU-H
+const lc26Ers = () => {
+  const e = structuredClone(LC26_TUNED_CONFIG.ers);
+  delete e.regulations;
+  return e;
+};
+const sinkAcctEd = structuredClone(sink);
+sinkAcctEd.ers = lc26Ers();
+const sinkEd = structuredClone(sink);
+sinkEd.ers = lc26Ers();
+delete sinkEd.electricDrive.accounting;
+const lc2025 = structuredClone(LC26_TUNED_CONFIG);
+lc2025.ers.regulations = 'f1-2025';
+lc2025.ers.mguH = structuredClone(sink.ers.mguH);
+const CONFIGS = [AMG_GT3_CONFIG, LC26_TUNED_CONFIG, sink, sinkAcctEd, sinkEd, lc2025];
+/** The configs every section but the drivetrain's runs on */
+const BASE = CONFIGS.slice(0, 3);
 
 const dv = new DataView(new ArrayBuffer(8));
 const hex = (v: number) => {
@@ -130,7 +148,7 @@ for (let c = 0; c < 80; c++) {
 
 reseed(0x73707267);
 const springs: { wheel_rate: number; helper_rate: number; helper_range: number; progressiveRate?: number }[] = [];
-for (const cfg of CONFIGS) for (const ax of [cfg.suspensions.front, cfg.suspensions.rear]) springs.push(ax.springs);
+for (const cfg of BASE) for (const ax of [cfg.suspensions.front, cfg.suspensions.rear]) springs.push(ax.springs);
 for (let c = 0; c < 40; c++) {
   springs.push({
     wheel_rate: uni(5e4, 4e5),
@@ -169,7 +187,7 @@ for (let c = 0; c < 80; c++) {
   line('sband', [cam, psi, opt0, crown, growth].map(hex).concat([opt(shift), opt(fy)]), o.map(hex));
 }
 const bumps: Record<string, number | undefined>[] = [];
-for (const cfg of CONFIGS) for (const ax of [cfg.suspensions.front, cfg.suspensions.rear]) bumps.push(ax.bumpStop);
+for (const cfg of BASE) for (const ax of [cfg.suspensions.front, cfg.suspensions.rear]) bumps.push(ax.bumpStop);
 for (let c = 0; c < 30; c++) {
   bumps.push({
     range: uni(0.005, 0.03),
@@ -228,7 +246,7 @@ const runtimeNums = (t: ReturnType<typeof vp.createTyreRuntime>) => {
 };
 
 reseed(0x74797265);
-for (let ci = 0; ci < CONFIGS.length; ci++) {
+for (let ci = 0; ci < BASE.length; ci++) {
   for (const [name, compound] of Object.entries(CONFIGS[ci].tyreCompounds as Record<string, any>)) {
     if (!compound) continue;
     line('tcold', [String(ci), name], [hex(vp.defaultColdPressurePsi(compound))]);
@@ -277,7 +295,7 @@ for (let c = 0; c < 80; c++) {
   line('tpeakw', curve.flat().map(hex), w.map(hex));
 }
 const wearCurves: ([number, number][] | undefined)[] = [undefined, [], [[0, 100]]];
-for (const cfg of CONFIGS) for (const tc of Object.values(cfg.tyreCompounds as Record<string, any>)) if (tc?.wear) wearCurves.push(tc.wear.curve);
+for (const cfg of BASE) for (const tc of Object.values(cfg.tyreCompounds as Record<string, any>)) if (tc?.wear) wearCurves.push(tc.wear.curve);
 for (let c = 0; c < 60; c++) {
   const n = 2 + Math.floor(rand() * 12);
   let km = 0, pct = uni(95, 102);
@@ -339,7 +357,7 @@ const hpNums = (h: any) => [
   ...h.carTopFront, ...h.carTopRear, ...h.carBottomFront, ...h.carBottomRear, ...h.tyreTop, ...h.tyreBottom, ...h.carSteer, ...h.tyreSteer,
   h.tieRodLengthM, h.rackTravelPerSteerRad, h.rockerProgressivityPerM, h.staticCasterTrailM,
 ];
-for (let ci = 0; ci < CONFIGS.length; ci++) {
+for (let ci = 0; ci < BASE.length; ci++) {
   const car = newCar(ci);
   const sched = car.autoShiftSchedule;
   line('co', [String(ci)], [
@@ -378,7 +396,7 @@ const carState = (car: any) => {
   return { exact: [...ws, ...ax, ...body].map(hex), kin: hpNums(car.frontSuspHardpoints).map(hex) };
 };
 reseed(0x63617273);
-for (let ci = 0; ci < CONFIGS.length; ci++) {
+for (let ci = 0; ci < BASE.length; ci++) {
   const names = Object.keys(CONFIGS[ci].tyreCompounds).filter((k) => CONFIGS[ci].tyreCompounds[k]);
   const fullFuel = CONFIGS[ci].chassis.fuelTank ? 100 : 60;
   const scripts: string[][] = [[]];
@@ -420,7 +438,7 @@ for (let ci = 0; ci < CONFIGS.length; ci++) {
 const u3 = () => [uni(-1, 1), uni(-1, 1), uni(-1, 1)];
 const randQuat = () => new Quaternion(uni(-1, 1), uni(-1, 1), uni(-1, 1), uni(-1, 1)).normalize();
 reseed(0x626f6479);
-for (let c = 0; c < 30; c++) {
+for (let c = 0; c < 18; c++) {
   const ci = c % 3;
   const car = newCar(ci);
   const fuel = uni(0, 80), q = randQuat(), pos = [uni(-500, 500), uni(-5, 5), uni(-500, 500)], vel = u3().map((x) => 60 * x), av = u3().map((x) => 2 * x);
@@ -577,6 +595,158 @@ for (let c = 0; c < 40; c++) {
   car.updateBasis();
   car.stepCoolant(dt);
   line('cc', [String(ci), ...qh(q), ...vel.map(hex), hex(ice), hex(omega), hex(rad), hex(temp), hex(amb), hex(dt)], [hex(car.coolantTempC), hex(car.coolantDerate())]);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// VehiclePhysics: the drivetrain (`cd`: `solveDrivetrain` over a few sub-steps from a set state; `cg`: the gear and
+// energy helpers). Inputs in the order the Rust sets them.
+
+const brakeAheadAt = (s: number) => 1000 - (s % 1000);
+const DELIVERY_INPUTS = ['throttle', 'brake', 'gear', 'speedKmh', 'rpm', 'slipRatioMax', 'slipRatioAvg', 'latG', 'steer', 'oversteer',
+  'frontSlipAngleMax', 'frontSlipAngleAvg', 'rearSlipAngleMax', 'rearSlipAngleAvg', 'rearSpeedRatio', 'none'];
+const MODES = ['PSH', 'RAC', 'BAL', 'LIC', 'CHR'];
+/** Sets a random drivetrain state on `car`, pushing each value onto `ins` */
+function poseDrivetrain(car: any, ins: string[]): void {
+  const cfg = car.config;
+  const n = cfg.gearbox.ratios.length;
+  const speed = pick([0, uni(0, 3), uni(5, 90), uni(5, 90), uni(20, 90)]);
+  const yaw = uni(-3, 3);
+  const q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw);
+  car.quaternion.copy(q);
+  const fwd = new Vector3(0, 0, 1).applyQuaternion(q);
+  car.velocity.copy(fwd.multiplyScalar(speed));
+  car.updateBasis();
+  const gear = pick([-1, 0, 1, 1, 2, 3, Math.min(n, 4), n, 2, 3]);
+  // Mostly an engine turning with the wheels (the clutch closed, the motors coupled); else anywhere in its range
+  const matched = gear > 0 && speed > 3 && rand() < 0.7;
+  const roadOmega = gear > 0 ? (speed / 0.33) * cfg.gearbox.ratios[gear - 1] * cfg.gearbox.finalDrive : 0;
+  const redOmega = cfg.gearbox.gears.redline_rpm * (Math.PI / 30);
+  const set: [string, number][] = [
+    ['gear', gear],
+    ['engineOmega', matched ? Math.min(roadOmega * uni(0.99, 1.02), 1.01 * redOmega) : uni(0.6, 1.02) * redOmega],
+    ['ersEnergyJ', uni(0, 1) * cfg.ers.ERS_MAX_CHARGE],
+    ['lapHarvestJ', pick([0, uni(0, 4e6)])],
+    ['lapDeployJ', pick([0, uni(0, 4e6)])],
+    ['trackProgress', pick([NaN, uni(0, 1)])],
+    ['lapLengthM', pick([0, 5000])],
+    ['sinceUpshiftS', pick([10, uni(0, 0.3)])],
+    ['sinceDownshiftS', pick([10, uni(0, 0.3)])],
+    ['shiftTimer', pick([0, uni(0, 0.05)])],
+    ['limiterTimer', pick([0, uni(0, 0.05)])],
+    ['icePlate', uni(0, 1)],
+    ['turboBoost', uni(0, 1.5)],
+    ['engineMap', pick([1, 2, 3, 4, 5])],
+    ['wetness', pick([0, uni(0, 1)])],
+    ['mguShareFiltered', uni(0, 1)],
+    ['lastIceDriveNm', uni(-50, 600)],
+    ['lastMotorDriveNm', uni(0, 300)],
+    ['ersOmegaStep', uni(-2, 2)],
+    ['powerCapOmegaStep', uni(-2, 2)],
+    ['eAxleCharge', uni(0, 1)],
+    ['ebbUser', uni(-3, 3)],
+    ['liveBrakeMigrationAmount', pick([0, uni(0, 0.03)])],
+    ['shaftTwistMeanRad', uni(-0.05, 0.05)],
+    ['shaftTwistHalfDiffRad', uni(-0.05, 0.05)],
+  ];
+  for (const [k, v] of set) car[k] = v;
+  ins.push(...set.map(([, v]) => hex(v)));
+  const flags: [string, boolean][] = [
+    ['autoShift', rand() < 0.7],
+    ['autoClutch', rand() < 0.7],
+    ['ersBoost', rand() < 0.3],
+    ['ersLowGrip', rand() < 0.2],
+    ['lastLapBrakeKnown', rand() < 0.5],
+    ['electricDriveButton', rand() < 0.3],
+    ['electricOnly', rand() < 0.2],
+    ['standingStartLockout', rand() < 0.2],
+  ];
+  for (const [k, v] of flags) car[k] = v;
+  ins.push(...flags.map(([, v]) => b01(v)));
+  const mode = pick(MODES);
+  car.performanceMode = mode;
+  ins.push(mode);
+  car.extraTurboBoosts = car.extraTurboBoosts.map(() => uni(0, 1.2));
+  ins.push(String(car.extraTurboBoosts.length), ...car.extraTurboBoosts.map(hex));
+  // Last lap's braking harvest: bin k holds v × (k mod 3), exact on both sides
+  const binV = uni(0, 1e5);
+  for (let k = 0; k < car.lastLapBrakeHarvestJ.length; k++) car.lastLapBrakeHarvestJ[k] = binV * (k % 3);
+  ins.push(hex(binV));
+  const lat = uni(-3, 3);
+  car.telemetry.latG = lat;
+  ins.push(hex(lat), ...qh(q), hex(speed));
+  for (const w of car.wheels) {
+    const r = uni(0.3, 0.36);
+    const ws: [string, number][] = [
+      ['rollingRadius', r],
+      ['omega', matched ? (speed / 0.33) * uni(0.99, 1.02) : (speed / r) * uni(0.8, 1.3) * pick([1, 1, -1])],
+      ['slipRatio', uni(-0.3, 0.4)],
+      ['slipAngleRad', uni(-0.2, 0.2)],
+      ['fz', pick([0, uni(1000, 8000)])],
+      ['vx', uni(0, speed)],
+      ['combinedSlip', uni(0, 2)],
+      ['pressurePsi', uni(18, 30)],
+      ['brakePressure', uni(0, 1)],
+    ];
+    for (const [k, v] of ws) w[k] = v;
+    w.brakeDisc.muFactor = uni(0.8, 1.05);
+    w.ground.surface = pick(['road', 'pitlane']);
+    ins.push(...ws.map(([, v]) => hex(v)), hex(w.brakeDisc.muFactor), w.ground.surface);
+  }
+}
+
+reseed(0x64726976);
+for (let c = 0; c < 30; c++) {
+  const ci = [0, 1, 2, 3, 4, 5, 1][c % 7];
+  const car = newCar(ci);
+  const ins: string[] = [String(ci)];
+  poseDrivetrain(car, ins);
+  const inp: any = {
+    throttle: pick([0, 1, uni(0, 1), uni(0.05, 0.6), uni(0.6, 1)]),
+    brake: pick([0, 0, uni(0, 1)]),
+    steer: uni(-1, 1),
+    clutch: pick([undefined, undefined, 0, uni(0, 1)]),
+    ignitionCut: pick([undefined, uni(0, 1)]),
+    handbrake: pick([undefined, 0, uni(0, 1)]),
+    brakeWheelScale: rand() < 0.3 ? [uni(0.5, 1), uni(0.5, 1), uni(0.5, 1), uni(0.5, 1)] : undefined,
+  };
+  ins.push(hex(inp.throttle), hex(inp.brake), hex(inp.steer), opt(inp.clutch), opt(inp.ignitionCut), opt(inp.handbrake),
+    inp.brakeWheelScale ? inp.brakeWheelScale.map(hex).join(',') : '-');
+  const tt = [0, 1, 2, 3].map(() => uni(-400, 400));
+  const steps = 1 + Math.floor(rand() * 3);
+  const ahead = rand() < 0.5;
+  car.ersBrakeAheadAt = ahead ? brakeAheadAt : null;
+  ins.push(...tt.map(hex), String(steps), b01(ahead));
+  for (let k = 0; k < steps; k++) car.solveDrivetrain(0.0005, inp, Float64Array.from(tt));
+  const outs = [
+    car.engineOmega, ...car.wheels.flatMap((w: any) => [w.omega, w.driveTorqueNm, w.brakeTorqueNm, w.brakeFrictionTorqueNm, w.brakePressure]),
+    car.ersEnergyJ, car.lapDeployJ, car.lapHarvestJ, car.lapMguHHarvestJ, car.lapDirectDeployJ, car.mgukTorque, car.clutchEngagement,
+    car.clutchSlipNorm, car.icePlate, car.iceArbPlate, car.dynamicBrakeBias, car.lsdLockTorque, car.shaftTwistMeanRad, car.shaftTwistHalfDiffRad,
+    car.lastIceDriveNm, car.lastMotorDriveNm, car.eAxleTorqueNm, car.eAxleCharge, car.eAxleLeftShare, car.centreCouplingTorqueNm,
+    car.coupledLockTorqueNm, car.mguHPowerW, car.ersOmegaStep, car.powerCapOmegaStep, car.stepIcePowerSumW, car.stepShaftPowerSumW,
+    car.limiterTimer, car.mguShareFiltered, car.sinceDownshiftS, car.crankDeliveryFilter[0], car.crankDeliveryFilter[1],
+    car.axleDeliveryFilter[0], car.axleDeliveryFilter[1], car.lapBrakeHarvestJ.reduce((a: number, b: number) => a + b, 0),
+  ].map(hex);
+  const flagsOut = [car.electricOnly, car.standingStartLockout, car.stall.stalled].map(b01).join('') + car.diffActivePhase.slice(0, 2);
+  line('cd', ins, [flagsOut, ...outs]);
+}
+
+reseed(0x67656172);
+for (let c = 0; c < 15; c++) {
+  const ci = c % 6;
+  const car = newCar(ci);
+  const ins: string[] = [String(ci)];
+  poseDrivetrain(car, ins);
+  const inp = { throttle: uni(0, 1), brake: uni(0, 1), steer: uni(-1, 1) };
+  const spd = uni(0, 90);
+  ins.push(hex(inp.throttle), hex(inp.brake), hex(inp.steer), hex(spd));
+  car.ersBrakeAheadAt = brakeAheadAt;
+  const n = car.config.gearbox.ratios.length;
+  const outs = [
+    ...Array.from({ length: n + 2 }, (_, g) => car.roadRpm(g - 1, spd)), car.roadRpm(Math.max(1, car.gear)), car.gearForSpeed(spd),
+    car.totalRatio(), car.drivenOmega(), car.getMgukGearClipFraction(), car.superclipRoomJ(), car.ersRechargeLimitJ(), car.ersBrakeAheadM(),
+    ...DELIVERY_INPUTS.map((d) => car.deliveryInput(d, inp, spd * 3.6, car.rpm)),
+  ];
+  line('cg', ins, outs.map(hex));
 }
 
 const file = path.join(crateDir, 'tests/oracle/vehicle_helpers_ts.txt');

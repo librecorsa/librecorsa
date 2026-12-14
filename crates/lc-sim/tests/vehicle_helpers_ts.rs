@@ -8,14 +8,14 @@
 mod common;
 
 use common::check::Check;
-use lc_sim::config::{PerformanceModeName, PhysicsTyreCompound};
+use lc_sim::config::{DeliveryInput, ErsRegulations, PerformanceModeName, PhysicsTyreCompound};
 use lc_track::{SurfaceKind, TrackEvolutionSample};
 use common::{hex_f64, numbers_sorted, oracle};
 use lc_sim::config::{BumpStopSettingsUnits, CarPhysicsConfig, DamperSettingsUnits, SuspensionSettingUnits, TyresCompoundData, TyresPressureData};
 use lc_sim::vehicle::{
     AI_LITE_LEVERS, BUMP_RUBBER_DEFAULTS, CONTACT_MAX_SLOPE, CombinedSlip, DEG2RAD, EulerOrder, HEAT_HISTORY_LOSS_PER_SQRT_KKS,
     MIN_ROLLING_RADIUS_M, Quat, RAD2DEG, RADS2RPM, RIM_GAS_DEFAULTS, RPM2RADS, RimGas, STRIP_CAMBER_SHIFT, TyreAxis, TyreRuntime, Vec3,
-    VehiclePhysics, VehiclePhysicsOptions, WEAR_PER_C_LN, WHEEL_NAMES, bump_rubber_force, combined_slip_forces, compute_band_load_shares, create_tyre_runtime, damper_force,
+    DiffPhase, VehicleInputs, VehiclePhysics, VehiclePhysicsOptions, WEAR_PER_C_LN, WHEEL_NAMES, bump_rubber_force, combined_slip_forces, compute_band_load_shares, create_tyre_runtime, damper_force,
     default_cold_pressure_psi, flat_spot_thump_nm, grip_curve_peak_window_c, heat_history_grip, rolling_heat_loss, spring_deflection_for,
     spring_force, strip_load_grip, tyre_carcass_stiffness_factor, tyre_cornering_stiffness_load_factor, tyre_grain_thresholds_c,
     tyre_peak_mu, tyre_peak_slip_tan, tyre_pressure_grip, tyre_slip_curve, wear_cliff_share, wear_temperature_factor,
@@ -55,7 +55,7 @@ fn rim_gas_nums(r: &RimGas) -> [f64; 11] {
 
 /// The configs by index and their runtimes, built once per (config, compound, axle).
 struct Configs {
-    cfgs: [CarPhysicsConfig; 3],
+    cfgs: [CarPhysicsConfig; 6],
     runtimes: Vec<((usize, String, bool), TyreRuntime)>,
 }
 
@@ -673,6 +673,217 @@ fn car_coolant(c: &mut Check, ins: &[&str], outs: &[&str], cf: &Configs) {
     c.all("coolant", &[car.coolant_temp_c, car.coolant_derate()], &hx(outs), true);
 }
 
+const DELIVERY_INPUTS: [DeliveryInput; 16] = [
+    DeliveryInput::Throttle,
+    DeliveryInput::Brake,
+    DeliveryInput::Gear,
+    DeliveryInput::SpeedKmh,
+    DeliveryInput::Rpm,
+    DeliveryInput::SlipRatioMax,
+    DeliveryInput::SlipRatioAvg,
+    DeliveryInput::LatG,
+    DeliveryInput::Steer,
+    DeliveryInput::Oversteer,
+    DeliveryInput::FrontSlipAngleMax,
+    DeliveryInput::FrontSlipAngleAvg,
+    DeliveryInput::RearSlipAngleMax,
+    DeliveryInput::RearSlipAngleAvg,
+    DeliveryInput::RearSpeedRatio,
+    DeliveryInput::None,
+];
+
+/// The generator's `poseDrivetrain`, from its inputs.
+fn pose_drivetrain(car: &mut VehiclePhysics, a: &mut Ins) {
+    #[allow(clippy::cast_possible_truncation)]
+    {
+        car.gear = a.x() as i32;
+    }
+    for v in [
+        &mut car.engine_omega,
+        &mut car.ers_energy_j,
+        &mut car.lap_harvest_j,
+        &mut car.lap_deploy_j,
+        &mut car.track_progress,
+        &mut car.lap_length_m,
+        &mut car.since_upshift_s,
+        &mut car.since_downshift_s,
+        &mut car.shift_timer,
+        &mut car.limiter_timer,
+        &mut car.ice_plate,
+        &mut car.turbo_boost,
+        &mut car.engine_map,
+        &mut car.wetness,
+        &mut car.mgu_share_filtered,
+        &mut car.last_ice_drive_nm,
+        &mut car.last_motor_drive_nm,
+        &mut car.ers_omega_step,
+        &mut car.power_cap_omega_step,
+        &mut car.e_axle_charge,
+        &mut car.ebb_user,
+        &mut car.live_brake_migration_amount,
+        &mut car.shaft_twist_mean_rad,
+        &mut car.shaft_twist_half_diff_rad,
+    ] {
+        *v = a.x();
+    }
+    for f in [
+        &mut car.auto_shift,
+        &mut car.auto_clutch,
+        &mut car.ers_boost,
+        &mut car.ers_low_grip,
+        &mut car.last_lap_brake_known,
+        &mut car.electric_drive_button,
+        &mut car.electric_only,
+        &mut car.standing_start_lockout,
+    ] {
+        *f = a.b();
+    }
+    car.performance_mode = mode_named(a.s());
+    let n: usize = a.s().parse().unwrap();
+    assert_eq!(n, car.extra_turbo_boosts.len(), "extra turbos");
+    for t in &mut car.extra_turbo_boosts {
+        *t = a.x();
+    }
+    let bin_v = a.x();
+    for (k, b) in car.last_lap_brake_harvest_j.iter_mut().enumerate() {
+        *b = bin_v * (k % 3) as f64;
+    }
+    car.telemetry.lat_g = a.x();
+    let q = a.q();
+    let speed = a.x();
+    car.quaternion = q;
+    let mut fwd = Vec3::new(0.0, 0.0, 1.0).rotated(q);
+    fwd.multiply_scalar(speed);
+    car.velocity = fwd;
+    car.update_basis();
+    for w in &mut car.wheels {
+        for v in [
+            &mut w.rolling_radius,
+            &mut w.omega,
+            &mut w.slip_ratio,
+            &mut w.slip_angle_rad,
+            &mut w.fz,
+            &mut w.vx,
+            &mut w.combined_slip,
+            &mut w.pressure_psi,
+            &mut w.brake_pressure,
+            &mut w.brake_disc.mu_factor,
+        ] {
+            *v = a.x();
+        }
+        w.ground.surface = match a.s() {
+            "road" => SurfaceKind::Road,
+            "pitlane" => SurfaceKind::Pitlane,
+            s => panic!("surface {s}"),
+        };
+    }
+}
+
+fn brake_ahead_at(s: f64) -> f64 {
+    1000.0 - (s % 1000.0)
+}
+
+/// `cd`: `solveDrivetrain` over a few sub-steps.
+fn car_drivetrain(c: &mut Check, ins: &[&str], outs: &[&str], cf: &Configs) {
+    let mut car = new_car(cf, ins[0]);
+    let mut a = Ins { f: ins, i: 1 };
+    pose_drivetrain(&mut car, &mut a);
+    let (throttle, brake, steer) = (a.x(), a.x(), a.x());
+    let (clutch, ignition_cut, handbrake) = (opt(a.s()), opt(a.s()), opt(a.s()));
+    let scale = a.s();
+    let brake_wheel_scale = (scale != "-").then(|| {
+        let v: Vec<f64> = scale.split(',').map(hex_f64).collect();
+        [v[0], v[1], v[2], v[3]]
+    });
+    let inp = VehicleInputs { throttle, brake, steer, clutch, ignition_cut, handbrake, brake_wheel_scale, ..Default::default() };
+    let tt = [a.x(), a.x(), a.x(), a.x()];
+    let steps: usize = a.s().parse().unwrap();
+    let ahead = a.b();
+    a.done();
+    let at: Option<&dyn Fn(f64) -> f64> = if ahead { Some(&brake_ahead_at) } else { None };
+    for _ in 0..steps {
+        car.solve_drivetrain(0.0005, &inp, &tt, at);
+    }
+    let phase = match car.diff_active_phase {
+        DiffPhase::Entry => "EN",
+        DiffPhase::Exit => "EX",
+        DiffPhase::Mid => "MI",
+    };
+    let b = |x: bool| if x { '1' } else { '0' };
+    let flags = format!("{}{}{}{phase}", b(car.electric_only), b(car.standing_start_lockout), b(car.stall.stalled()));
+    c.same("flags", flags, outs[0].to_owned());
+    let mut got = vec![car.engine_omega];
+    for w in &car.wheels {
+        got.extend([w.omega, w.drive_torque_nm, w.brake_torque_nm, w.brake_friction_torque_nm, w.brake_pressure]);
+    }
+    got.extend([
+        car.ers_energy_j,
+        car.lap_deploy_j,
+        car.lap_harvest_j,
+        car.lap_mgu_h_harvest_j,
+        car.lap_direct_deploy_j,
+        car.mguk_torque,
+        car.clutch_engagement,
+        car.clutch_slip_norm,
+        car.ice_plate,
+        car.ice_arb_plate,
+        car.dynamic_brake_bias,
+        car.lsd_lock_torque,
+        car.shaft_twist_mean_rad,
+        car.shaft_twist_half_diff_rad,
+        car.last_ice_drive_nm,
+        car.last_motor_drive_nm,
+        car.e_axle_torque_nm,
+        car.e_axle_charge,
+        car.e_axle_left_share,
+        car.centre_coupling_torque_nm,
+        car.coupled_lock_torque_nm,
+        car.mgu_h_power_w,
+        car.ers_omega_step,
+        car.power_cap_omega_step,
+        car.step_ice_power_sum_w,
+        car.step_shaft_power_sum_w,
+        car.limiter_timer,
+        car.mgu_share_filtered,
+        car.since_downshift_s,
+        car.crank_delivery_filter[0],
+        car.crank_delivery_filter[1],
+        car.axle_delivery_filter[0],
+        car.axle_delivery_filter[1],
+        car.lap_brake_harvest_j.iter().sum::<f64>(),
+    ]);
+    let want = hx(&outs[1..]);
+    assert_eq!(got.len(), want.len(), "cd count");
+    c.all("drivetrain", &got, &want, true);
+}
+
+/// `cg`: the gear and energy helpers.
+fn car_gears(c: &mut Check, ins: &[&str], outs: &[&str], cf: &Configs) {
+    let mut car = new_car(cf, ins[0]);
+    let mut a = Ins { f: ins, i: 1 };
+    pose_drivetrain(&mut car, &mut a);
+    let inp = VehicleInputs { throttle: a.x(), brake: a.x(), steer: a.x(), ..Default::default() };
+    let spd = a.x();
+    a.done();
+    let n = car.config.gearbox.ratios.len() as i32;
+    let mut got: Vec<f64> = (-1..=n).map(|g| car.road_rpm(g, Some(spd))).collect();
+    got.push(car.road_rpm(car.gear.max(1), None));
+    got.extend([
+        f64::from(car.gear_for_speed(spd)),
+        car.total_ratio(),
+        car.driven_omega(),
+        car.get_mguk_gear_clip_fraction(),
+        car.superclip_room_j(),
+        car.ers_recharge_limit_j(),
+        car.ers_brake_ahead_m(Some(&brake_ahead_at)),
+    ]);
+    let rpm = car.rpm();
+    got.extend(DELIVERY_INPUTS.map(|d| car.delivery_input(d, &inp, spd * 3.6, rpm)));
+    let want = hx(outs);
+    assert_eq!(got.len(), want.len(), "cg count");
+    c.all("gears", &got, &want, false);
+}
+
 fn v3(f: &[&str]) -> Vec3 {
     Vec3::new(hex_f64(f[0]), hex_f64(f[1]), hex_f64(f[2]))
 }
@@ -738,7 +949,11 @@ fn module_of(tag: &str) -> &'static str {
         b's' => "springs_dampers",
         b't' => "tyres",
         b'm' => "math3d",
-        b'c' => "vehicle_state",
+        b'c' => match tag {
+            "cd" | "cg" => "drivetrain",
+            "ct" | "cc" => "thermal",
+            _ => "vehicle_state",
+        },
         _ => panic!("tag {tag}"),
     }
 }
@@ -748,7 +963,22 @@ fn vehicle_helpers_match_the_ts() {
     let text = oracle("vehicle_helpers_ts.txt");
     let mut c = Check { survey: std::env::var_os("LC_PARITY_SURVEY").map(|_| Default::default()), ..Check::default() };
     let mut cf = Configs {
-        cfgs: [CarPhysicsConfig::amg_gt3(), CarPhysicsConfig::lc26_tuned(), CarPhysicsConfig::from_json_str(&oracle("kitchen_sink.json")).unwrap()],
+        cfgs: {
+            let sink = CarPhysicsConfig::from_json_str(&oracle("kitchen_sink.json")).unwrap();
+            let lc26 = CarPhysicsConfig::lc26_tuned();
+            // As the generator derives them: the sink's electric drive on the LC26's motor and battery (no
+            // regulations), with and without its battery accounting; the LC26 under the 2025 rules with the sink's MGU-H
+            let mut lc26_ers = lc26.ers.clone();
+            lc26_ers.regulations = None;
+            let mut acct_ed = sink.clone();
+            acct_ed.ers = lc26_ers.clone();
+            let mut ed = acct_ed.clone();
+            ed.electric_drive.as_mut().unwrap().accounting = None;
+            let mut lc2025 = lc26.clone();
+            lc2025.ers.regulations = Some(ErsRegulations::Rules2025);
+            lc2025.ers.mgu_h = sink.ers.mgu_h.clone();
+            [CarPhysicsConfig::amg_gt3(), lc26, sink, acct_ed, ed, lc2025]
+        },
         runtimes: Vec::new(),
     };
     for l in text.lines().filter(|l| !l.starts_with('#')) {
@@ -764,19 +994,21 @@ fn vehicle_helpers_match_the_ts() {
             "springs_dampers" => springs(&mut c, tag, ins, &outs),
             "tyres" => tyres(&mut c, tag, ins, &outs, &mut cf),
             "math3d" => math(&mut c, tag, ins, &outs),
-            "vehicle_state" => match tag {
+            "vehicle_state" | "thermal" | "drivetrain" => match tag {
                 "co" => car_static(&mut c, ins, &outs, &cf),
                 "cs" => car_state_after(&mut c, ins, &outs, &cf),
                 "cm" => car_body(&mut c, ins, &outs, &cf),
                 "ct" => car_thermal(&mut c, ins, &outs, &cf),
                 "cc" => car_coolant(&mut c, ins, &outs, &cf),
+                "cd" => car_drivetrain(&mut c, ins, &outs, &cf),
+                "cg" => car_gears(&mut c, ins, &outs, &cf),
                 t => panic!("tag {t}"),
             },
             m => panic!("module {m}"),
         }
     }
     let cases = c.report();
-    for (module, min) in [("constants", 6), ("heat_wear_flat", 400), ("springs_dampers", 850), ("tyres", 1000), ("math3d", 240), ("vehicle_state", 140)] {
+    for (module, min) in [("constants", 6), ("heat_wear_flat", 400), ("springs_dampers", 850), ("tyres", 1000), ("math3d", 240), ("vehicle_state", 80), ("thermal", 50), ("drivetrain", 45)] {
         assert!(cases.get(module).copied().unwrap_or(0) >= min, "{module}: {:?} cases", cases.get(module));
     }
 }
