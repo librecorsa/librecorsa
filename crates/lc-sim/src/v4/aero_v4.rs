@@ -157,6 +157,8 @@ pub struct AeroMap4D {
     nodes: Box<[[f32; N_OUT]]>,
     elements: Vec<ElementV4>,
     clicks: [f64; 2],
+    /// The static ride heights (front, rear) the map was sampled for (m).
+    targets: [f64; 2],
     wheelbase_m: f64,
     cg_to_rear_m: f64,
     static_rake_deg: f64,
@@ -232,6 +234,7 @@ impl AeroMap4D {
             nodes: vec![[0.0f32; N_OUT]; RH_KNOTS * RH_KNOTS * YAW_KNOTS * ROLL_KNOTS].into_boxed_slice(),
             elements,
             clicks: [0.0; 2],
+            targets: [aero.front_target_height, aero.rear_target_height],
             wheelbase_m,
             cg_to_rear_m,
             static_rake_deg,
@@ -244,6 +247,20 @@ impl AeroMap4D {
         };
         map.resample();
         map
+    }
+
+    /// Resamples the map in place for new static ride heights (a setup's), when they differ from those it was
+    /// sampled for: the static rake and both ride-height axes move with them. No allocation.
+    pub fn retarget(&mut self, front_target_m: f64, rear_target_m: f64) {
+        #[allow(clippy::float_cmp)]
+        if front_target_m == self.targets[0] && rear_target_m == self.targets[1] {
+            return;
+        }
+        self.targets = [front_target_m, rear_target_m];
+        self.static_rake_deg = det64::asin((rear_target_m - front_target_m) / self.wheelbase_m) * RAD2DEG;
+        self.rh_front = Axis::new(RH_MIN_M, js::max(RH_MIN_TOP_M, front_target_m + RH_ABOVE_STATIC_M), RH_KNOTS);
+        self.rh_rear = Axis::new(RH_MIN_M, js::max(RH_MIN_TOP_M, rear_target_m + RH_ABOVE_STATIC_M), RH_KNOTS);
+        self.resample();
     }
 
     /// The wing clicks the map was sampled at.

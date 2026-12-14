@@ -19,6 +19,8 @@ use crate::ers_2026::{
 use crate::js;
 use crate::lut::Lut;
 use crate::stall_controller::{StallStepInput, clutch_pedal_engagement, stall_speed_rpm};
+use crate::v4::PhysicsModel;
+use crate::v4::driveline_v4::{DrivelineV4Input, DrivelineV4Params, solve as solve_driveline_v4_rows};
 use super::config_ext::{turbo_boost_asked, turbo_steady_boost};
 
 impl VehiclePhysics {
@@ -1225,139 +1227,147 @@ impl VehiclePhysics {
         };
         let lock_power = power_coeff * diff.friction_faces * cot(diff.power_ramp_deg);
         let lock_coast = coast_coeff * diff.friction_faces * cot(diff.coast_ramp_deg);
-        let diff_preload = diff.preload;
-        let mut lock_torque = diff_preload;
-        // Four-wheel drive (`AwdData`): the centre coupling's row (a damper, implicit, clamped) and the coupled
-        // axle's differential
-        let awd = self.config.awd.as_ref();
-        let awd_coupled = awd.zip(self.coupled_wheels);
-        let mut acc_x = 0.0;
-        let mut acc_s = 0.0;
-        let mut m_x = 0.0;
-        let mut gamma_x = 0.0;
-        let mut x_lo = 0.0;
-        let mut x_hi = 0.0;
-        let mut m_s = 0.0;
-        let mut lock_power_s = 0.0;
-        let mut lock_coast_s = 0.0;
-        let mut lock_s = 0.0;
-        let mut sl = 0;
-        let mut sr = 0;
-        if let Some((awd, [csl, csr])) = awd_coupled {
-            sl = csl;
-            sr = csr;
-            let ramp = js::max(1e-6, awd.centre.ramp_nm_per_rad_s);
-            gamma_x = 1.0 / (h * ramp);
-            m_x = 1.0 / (0.25 * (1.0 / iw[sl] + 1.0 / iw[sr] + 1.0 / iw[dl] + 1.0 / iw[dr]) + gamma_x);
-            // Engaged with the driver's foot on the throttle, let go as the brake pedal goes down
-            let gate = clamp(inp.throttle / AWD_THROTTLE_ENGAGE, 0.0, 1.0) * clamp(1.0 - inp.brake / AWD_BRAKE_RELEASE, 0.0, 1.0);
-            // A coupling whose most torque changes with the gear has it in each forward gear
-            let by_gear = if awd.centre.max_torque_by_gear.is_some() && self.gear > 0 { self.luts.awd_centre_by_gear.as_ref() } else { None };
-            let cap = by_gear.map_or(awd.centre.max_torque_nm, |l| l.evaluate(gear_f)) * gate * h;
-            // Off the throttle a coupling with an overrun torque stays partly closed the other way
-            let cap_overrun = awd.centre.overrun_torque_nm.unwrap_or(0.0) * (1.0 - clamp(inp.throttle / AWD_THROTTLE_ENGAGE, 0.0, 1.0)) * h;
-            if ratio < 0.0 {
-                x_lo = -cap;
-                x_hi = cap_overrun;
-            } else {
-                x_hi = cap;
-                x_lo = -cap_overrun;
+        // V4: the engine's shaft, clutch, Salisbury differential and half-shafts in one implicit solve (two-wheel
+        // drive without an electric axle; others keep the V3 rows)
+        let v4_line = self.model == PhysicsModel::V4 && self.config.awd.is_none() && self.luts.e_axle.is_none() && dl != dr;
+        if v4_line {
+            self.solve_driveline_v4(h, ratio, clutch_cap, t_driveline, tyre_torque, &w_w, &iw, [power_coeff, coast_coeff]);
+        } else {
+            let diff_preload = diff.preload;
+            let mut lock_torque = diff_preload;
+            // Four-wheel drive (`AwdData`): the centre coupling's row (a damper, implicit, clamped) and the coupled
+            // axle's differential
+            let awd = self.config.awd.as_ref();
+            let awd_coupled = awd.zip(self.coupled_wheels);
+            let mut acc_x = 0.0;
+            let mut acc_s = 0.0;
+            let mut m_x = 0.0;
+            let mut gamma_x = 0.0;
+            let mut x_lo = 0.0;
+            let mut x_hi = 0.0;
+            let mut m_s = 0.0;
+            let mut lock_power_s = 0.0;
+            let mut lock_coast_s = 0.0;
+            let mut lock_s = 0.0;
+            let mut sl = 0;
+            let mut sr = 0;
+            if let Some((awd, [csl, csr])) = awd_coupled {
+                sl = csl;
+                sr = csr;
+                let ramp = js::max(1e-6, awd.centre.ramp_nm_per_rad_s);
+                gamma_x = 1.0 / (h * ramp);
+                m_x = 1.0 / (0.25 * (1.0 / iw[sl] + 1.0 / iw[sr] + 1.0 / iw[dl] + 1.0 / iw[dr]) + gamma_x);
+                // Engaged with the driver's foot on the throttle, let go as the brake pedal goes down
+                let gate = clamp(inp.throttle / AWD_THROTTLE_ENGAGE, 0.0, 1.0) * clamp(1.0 - inp.brake / AWD_BRAKE_RELEASE, 0.0, 1.0);
+                // A coupling whose most torque changes with the gear has it in each forward gear
+                let by_gear = if awd.centre.max_torque_by_gear.is_some() && self.gear > 0 { self.luts.awd_centre_by_gear.as_ref() } else { None };
+                let cap = by_gear.map_or(awd.centre.max_torque_nm, |l| l.evaluate(gear_f)) * gate * h;
+                // Off the throttle a coupling with an overrun torque stays partly closed the other way
+                let cap_overrun = awd.centre.overrun_torque_nm.unwrap_or(0.0) * (1.0 - clamp(inp.throttle / AWD_THROTTLE_ENGAGE, 0.0, 1.0)) * h;
+                if ratio < 0.0 {
+                    x_lo = -cap;
+                    x_hi = cap_overrun;
+                } else {
+                    x_hi = cap;
+                    x_lo = -cap_overrun;
+                }
+                m_s = 1.0 / (1.0 / iw[sl] + 1.0 / iw[sr]);
+                let sd = &awd.secondary_diff;
+                lock_power_s = sd.power * sd.friction_faces * cot(sd.power_ramp_deg);
+                lock_coast_s = sd.coast * sd.friction_faces * cot(sd.coast_ramp_deg);
+                lock_s = sd.preload;
             }
-            m_s = 1.0 / (1.0 / iw[sl] + 1.0 / iw[sr]);
-            let sd = &awd.secondary_diff;
-            lock_power_s = sd.power * sd.friction_faces * cot(sd.power_ramp_deg);
-            lock_coast_s = sd.coast * sd.friction_faces * cot(sd.coast_ramp_deg);
-            lock_s = sd.preload;
-        }
-        let secondary_preload = awd.map_or(0.0, |a| a.secondary_diff.preload);
-        for _ in 0..SOLVER_ITERATIONS {
-            for i in 0..4 {
-                let max = self.wheels[i].brake_torque_nm * h;
-                let prev = acc_b[i];
-                acc_b[i] = clamp(prev - w_w[i] * iw[i], -max, max);
-                w_w[i] += (acc_b[i] - prev) / iw[i];
+            let secondary_preload = awd.map_or(0.0, |a| a.secondary_diff.preload);
+            for _ in 0..SOLVER_ITERATIONS {
+                for i in 0..4 {
+                    let max = self.wheels[i].brake_torque_nm * h;
+                    let prev = acc_b[i];
+                    acc_b[i] = clamp(prev - w_w[i] * iw[i], -max, max);
+                    w_w[i] += (acc_b[i] - prev) / iw[i];
+                }
+                if clutch_cap > 0.0 && ratio != 0.0 {
+                    let c = w_e - half * (w_w[dl] + w_w[dr]);
+                    let max = clutch_cap * h;
+                    let prev = acc_c;
+                    acc_c = clamp(prev - (c + bias_c + gamma_c * prev) * m_c, -max, max);
+                    let d = acc_c - prev;
+                    w_e += d / ie;
+                    w_w[dl] -= (half * d) / iw[dl];
+                    w_w[dr] -= (half * d) / iw[dr];
+                }
+                if awd_coupled.is_some() {
+                    let c = 0.5 * (w_w[sl] + w_w[sr]) - 0.5 * (w_w[dl] + w_w[dr]);
+                    let prev = acc_x;
+                    acc_x = clamp(prev - (c + gamma_x * prev) * m_x, x_lo, x_hi);
+                    let d = 0.5 * (acc_x - prev);
+                    w_w[sl] += d / iw[sl];
+                    w_w[sr] += d / iw[sr];
+                    w_w[dl] -= d / iw[dl];
+                    w_w[dr] -= d / iw[dr];
+                }
+                // Torque into the diff (Nm): + when the engine drives the wheels forward
+                let mut t_in = (-acc_c / h) * ratio;
+                if awd.is_some() {
+                    t_in -= acc_x / h;
+                }
+                lock_torque = diff_preload + t_in.abs() * (if t_in >= 0.0 { lock_power } else { lock_coast });
+                {
+                    let c = w_w[dl] - w_w[dr];
+                    let max = lock_torque * h;
+                    let prev = acc_d;
+                    acc_d = clamp(prev - (c + bias_d + gamma_d * prev) * m_d, -max, max);
+                    let d = acc_d - prev;
+                    w_w[dl] += d / iw[dl];
+                    w_w[dr] -= d / iw[dr];
+                }
+                // The coupled axle's differential, locking on the torque the coupling hands it
+                if awd_coupled.is_some() {
+                    let t_in_s = (if ratio < 0.0 { -acc_x } else { acc_x }) / h;
+                    lock_s = secondary_preload + t_in_s.abs() * (if t_in_s >= 0.0 { lock_power_s } else { lock_coast_s });
+                    let c = w_w[sl] - w_w[sr];
+                    let max = lock_s * h;
+                    let prev = acc_s;
+                    acc_s = clamp(prev - c * m_s, -max, max);
+                    let d = acc_s - prev;
+                    w_w[sl] += d / iw[sl];
+                    w_w[sr] -= d / iw[sr];
+                }
             }
-            if clutch_cap > 0.0 && ratio != 0.0 {
-                let c = w_e - half * (w_w[dl] + w_w[dr]);
-                let max = clutch_cap * h;
-                let prev = acc_c;
-                acc_c = clamp(prev - (c + bias_c + gamma_c * prev) * m_c, -max, max);
-                let d = acc_c - prev;
-                w_e += d / ie;
-                w_w[dl] -= (half * d) / iw[dl];
-                w_w[dr] -= (half * d) / iw[dr];
-            }
-            if awd_coupled.is_some() {
-                let c = 0.5 * (w_w[sl] + w_w[sr]) - 0.5 * (w_w[dl] + w_w[dr]);
-                let prev = acc_x;
-                acc_x = clamp(prev - (c + gamma_x * prev) * m_x, x_lo, x_hi);
-                let d = 0.5 * (acc_x - prev);
-                w_w[sl] += d / iw[sl];
-                w_w[sr] += d / iw[sr];
-                w_w[dl] -= d / iw[dl];
-                w_w[dr] -= d / iw[dr];
-            }
-            // Torque into the diff (Nm): + when the engine drives the wheels forward
-            let mut t_in = (-acc_c / h) * ratio;
+            self.lsd_lock_torque = lock_torque;
             if awd.is_some() {
-                t_in -= acc_x / h;
+                self.centre_coupling_torque_nm = acc_x / h;
+                self.coupled_lock_torque_nm = lock_s;
             }
-            lock_torque = diff_preload + t_in.abs() * (if t_in >= 0.0 { lock_power } else { lock_coast });
-            {
-                let c = w_w[dl] - w_w[dr];
-                let max = lock_torque * h;
-                let prev = acc_d;
-                acc_d = clamp(prev - (c + bias_d + gamma_d * prev) * m_d, -max, max);
-                let d = acc_d - prev;
-                w_w[dl] += d / iw[dl];
-                w_w[dr] -= d / iw[dr];
+            if let Some(shaft) = shaft {
+                // The twists follow the torque the rows delivered (c·θ̇ + k·θ = T, implicit)
+                let k = shaft.stiffness_nm_per_rad;
+                let den = shaft.damping_nms_per_rad + h * k;
+                let t_mean = if clutch_cap > 0.0 && ratio != 0.0 { -(acc_c / h) * half } else { 0.0 };
+                self.shaft_twist_mean_rad += (h * (t_mean - k * self.shaft_twist_mean_rad)) / den;
+                self.shaft_twist_half_diff_rad += (h * (acc_d / h - k * self.shaft_twist_half_diff_rad)) / den;
             }
-            // The coupled axle's differential, locking on the torque the coupling hands it
+            self.engine_omega = js::max(0.0, w_e);
+            for i in 0..4 {
+                self.wheels[i].drive_torque_nm = if i == dl || i == dr { -(acc_c / h) * half } else { 0.0 };
+                self.wheels[i].omega = w_w[i];
+            }
+            // The coupling's torque leaves the driven axle for the coupled one, half to each of its wheels
             if awd_coupled.is_some() {
-                let t_in_s = (if ratio < 0.0 { -acc_x } else { acc_x }) / h;
-                lock_s = secondary_preload + t_in_s.abs() * (if t_in_s >= 0.0 { lock_power_s } else { lock_coast_s });
-                let c = w_w[sl] - w_w[sr];
-                let max = lock_s * h;
-                let prev = acc_s;
-                acc_s = clamp(prev - c * m_s, -max, max);
-                let d = acc_s - prev;
-                w_w[sl] += d / iw[sl];
-                w_w[sr] -= d / iw[sr];
+                let t_x = (0.5 * acc_x) / h;
+                self.wheels[dl].drive_torque_nm -= t_x;
+                self.wheels[dr].drive_torque_nm -= t_x;
+                self.wheels[sl].drive_torque_nm = t_x;
+                self.wheels[sr].drive_torque_nm = t_x;
             }
-        }
-        self.lsd_lock_torque = lock_torque;
-        if awd.is_some() {
-            self.centre_coupling_torque_nm = acc_x / h;
-            self.coupled_lock_torque_nm = lock_s;
-        }
-        if let Some(shaft) = shaft {
-            // The twists follow the torque the rows delivered (c·θ̇ + k·θ = T, implicit)
-            let k = shaft.stiffness_nm_per_rad;
-            let den = shaft.damping_nms_per_rad + h * k;
-            let t_mean = if clutch_cap > 0.0 && ratio != 0.0 { -(acc_c / h) * half } else { 0.0 };
-            self.shaft_twist_mean_rad += (h * (t_mean - k * self.shaft_twist_mean_rad)) / den;
-            self.shaft_twist_half_diff_rad += (h * (acc_d / h - k * self.shaft_twist_half_diff_rad)) / den;
-        }
-        self.engine_omega = js::max(0.0, w_e);
-        for i in 0..4 {
-            self.wheels[i].drive_torque_nm = if i == dl || i == dr { -(acc_c / h) * half } else { 0.0 };
-            self.wheels[i].omega = w_w[i];
-        }
-        // The coupling's torque leaves the driven axle for the coupled one, half to each of its wheels
-        if awd_coupled.is_some() {
-            let t_x = (0.5 * acc_x) / h;
-            self.wheels[dl].drive_torque_nm -= t_x;
-            self.wheels[dr].drive_torque_nm -= t_x;
-            self.wheels[sl].drive_torque_nm = t_x;
-            self.wheels[sr].drive_torque_nm = t_x;
-        }
-        if e_axle_nm > 0.0 {
-            let [el, er] = self.e_axle_wheels;
-            self.wheels[el].drive_torque_nm += self.e_axle_left_share * e_axle_nm;
-            self.wheels[er].drive_torque_nm += (1.0 - self.e_axle_left_share) * e_axle_nm;
-        }
+            if e_axle_nm > 0.0 {
+                let [el, er] = self.e_axle_wheels;
+                self.wheels[el].drive_torque_nm += self.e_axle_left_share * e_axle_nm;
+                self.wheels[er].drive_torque_nm += (1.0 - self.e_axle_left_share) * e_axle_nm;
+            }
 
+        }
         // ---- energy store
+        let acct = self.config.electric_drive.as_ref().and_then(|ed| ed.accounting.as_ref());
         let ers = &self.config.ers;
         let mut p_mech = t_k * self.engine_omega;
         if let Some(acct) = acct {
@@ -1509,5 +1519,63 @@ impl VehiclePhysics {
                 self.lap_brake_harvest_j[bin] += w * harvest_eff * h;
             }
         }
+    }
+
+    /// V4: the row solve of [`Self::solve_drivetrain`] for a two-wheel-drive car without an electric axle: the
+    /// engine's shaft to the gearbox input, the clutch at `clutch_cap`, the Salisbury differential on the V3 lock
+    /// coefficients `coeff` (power, coast) with the setup's ramp turns, and the half-shafts, from the wheels'
+    /// free speeds `w_w` (after their tyres) and the engine's net torque `t_eng`.
+    #[allow(clippy::too_many_arguments)]
+    fn solve_driveline_v4(&mut self, h: f64, ratio: f64, clutch_cap: f64, t_eng: f64, tyre_torque: &[f64; 4], w_w: &[f64; 4], iw: &[f64; 4], coeff: [f64; 2]) {
+        let [dl, dr] = self.driven_wheels;
+        let params = if let Some(p) = self.v4_drive.params {
+            p
+        } else {
+            let shaft = self.config.differential.halfshaft.as_ref().map(|s| (s.stiffness_nm_per_rad, s.damping_nms_per_rad));
+            let p = DrivelineV4Params::for_car(self.config.engine.inertia, self.total_mass_kg, 0.5 * (iw[dl] + iw[dr]), shaft);
+            self.v4_drive.params = Some(p);
+            p
+        };
+        let ds = &self.config.differential.settings;
+        let delta = self.v4_drive.ramp_delta_deg;
+        let diff = params.salisbury(ds.preload, coeff[0], coeff[1], ds.friction_faces, ds.power_ramp_deg + delta[0], ds.coast_ramp_deg + delta[1]);
+        let mut wheel_inertia = *iw;
+        let mut wheel_free = *w_w;
+        let mut wheel_omega = [0.0; 4];
+        let mut brake_nm = [0.0; 4];
+        for i in 0..4 {
+            wheel_omega[i] = self.wheels[i].omega;
+            brake_nm[i] = self.wheels[i].brake_torque_nm;
+        }
+        // The driven wheels turn without their flanges
+        for d in [dl, dr] {
+            wheel_inertia[d] = iw[d] - params.i_flange;
+            wheel_free[d] = wheel_omega[d] + (tyre_torque[d] / wheel_inertia[d]) * h;
+        }
+        let inp = DrivelineV4Input {
+            h,
+            omega_eng: self.engine_omega,
+            t_eng,
+            ratio,
+            clutch_cap_nm: clutch_cap,
+            driven: [dl, dr],
+            wheel_omega,
+            wheel_free,
+            wheel_inertia,
+            brake_nm,
+            t_active_clamp: 0.0,
+        };
+        let out = solve_driveline_v4_rows(&params, &mut self.v4_drive.state, &inp, &diff);
+        self.engine_omega = out.omega_eng;
+        for i in 0..4 {
+            self.wheels[i].omega = out.wheel_omega[i];
+            self.wheels[i].drive_torque_nm = 0.0;
+        }
+        self.wheels[dl].drive_torque_nm = out.drive_torque_nm[0];
+        self.wheels[dr].drive_torque_nm = out.drive_torque_nm[1];
+        let st = &self.v4_drive.state;
+        self.lsd_lock_torque = st.capacity_nm;
+        self.shaft_twist_mean_rad = 0.5 * (st.twist_half[0] + st.twist_half[1]);
+        self.shaft_twist_half_diff_rad = 0.5 * (st.twist_half[0] - st.twist_half[1]);
     }
 }

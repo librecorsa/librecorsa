@@ -48,6 +48,9 @@ use crate::suspension_kinematics::{
 use crate::tyre_pressure::{ATMOSPHERIC_PRESSURE_PSI, tyre_gauge_pressure_of_gas};
 use crate::v4::thermal_v4::ThermalV4Corner;
 use crate::v4::suspension_v4::{TORSION_DAMPING_PER_STIFFNESS_S, V4SuspensionDynamics, V4SuspensionSetup, V4SuspensionState, default_torsion_nm_per_deg};
+use crate::v4::aero_v4::V4AeroState;
+use crate::v4::driveline_v4::{DrivelineV4Params, DrivelineV4State};
+use crate::v4::wake_v4::WakeSampleV4;
 use crate::v4::{PhysicsModel, V4HeatState, V4TyreState};
 use crate::wet_tyres::wetness_from_water;
 
@@ -437,6 +440,16 @@ pub const fn mode_index(m: PerformanceModeName) -> usize {
 const MODES: [PerformanceModeName; 5] =
     [PerformanceModeName::Psh, PerformanceModeName::Rac, PerformanceModeName::Bal, PerformanceModeName::Lic, PerformanceModeName::Chr];
 
+/// The V4 driveline on a car.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct V4DriveState {
+    /// The constants, built the first time the car runs the V4 driveline.
+    pub params: Option<DrivelineV4Params>,
+    pub state: DrivelineV4State,
+    /// The setup's turn of the differential's power and coast ramps (°).
+    pub ramp_delta_deg: [f64; 2],
+}
+
 /// `VehiclePhysics`: one car.
 #[derive(Clone, Debug)]
 pub struct VehiclePhysics {
@@ -448,6 +461,12 @@ pub struct VehiclePhysics {
     pub v4_heat: V4HeatState,
     /// The V4 suspension's geometry, setup and hub state; untouched under V3.
     pub v4_susp: V4SuspensionState,
+    /// The V4 aero map, its clicks and lag; untouched under V3.
+    pub v4_aero: V4AeroState,
+    /// The V4 driveline's constants, setup and shaft state; untouched under V3.
+    pub v4_drive: V4DriveState,
+    /// The V4 wake this car meets (set by the world), its cooling share read by the brakes and the radiator.
+    pub v4_wake: WakeSampleV4,
     pub ai_lite_physics: bool,
     pub ai_lod_tier: u8,
     pub ai_far_detail: bool,
@@ -1062,6 +1081,9 @@ impl VehiclePhysics {
             v4: V4TyreState::default(),
             v4_heat: V4HeatState::default(),
             v4_susp: V4SuspensionState::default(),
+            v4_aero: V4AeroState::default(),
+            v4_drive: V4DriveState::default(),
+            v4_wake: WakeSampleV4::default(),
             ai_lite_physics: false,
             ai_lod_tier: 1,
             ai_far_detail: false,
@@ -1714,6 +1736,40 @@ impl VehiclePhysics {
         };
     }
 
+    /// V4: the differential's ramp angles turned from the car's (°, power and coast; each −20..20); V3 ignores them.
+    pub fn set_v4_driveline_setup(&mut self, diff_ramp_power_deg: f64, diff_ramp_coast_deg: f64) {
+        let f = |x: f64| clamp(if x.is_finite() { x } else { 0.0 }, -20.0, 20.0);
+        self.v4_drive.ramp_delta_deg = [f(diff_ramp_power_deg), f(diff_ramp_coast_deg)];
+    }
+
+    /// V4: the wings' setup clicks (front, rear; each −25..25), the aero map resampled when they change; V3 ignores
+    /// them.
+    pub fn set_v4_wing_clicks(&mut self, front_clicks: f64, rear_clicks: f64) {
+        let f = |x: f64| clamp(if x.is_finite() { x } else { 0.0 }, -25.0, 25.0);
+        self.v4_aero.clicks = [f(front_clicks), f(rear_clicks)];
+        if let Some(m) = self.v4_aero.map.as_mut() {
+            m.set_clicks(self.v4_aero.clicks);
+        }
+    }
+
+    /// V4: the wake the world finds this car in; its drag and downforce multipliers reach the aero through
+    /// [`Self::set_aero_wake_state`], its cooling share the brakes and the radiator.
+    pub fn set_v4_wake(&mut self, wake: WakeSampleV4) {
+        self.v4_wake = wake;
+    }
+
+    /// V4: share of the floors' downforce lost to stall (0..1).
+    #[must_use]
+    pub const fn floor_stall_fraction(&self) -> f64 {
+        self.v4_aero.floor_stall_fraction
+    }
+
+    /// V4: the diffuser's vertical speed (m/s, + rising).
+    #[must_use]
+    pub const fn diffuser_vel_ms(&self) -> f64 {
+        self.v4_aero.diffuser_vel_ms
+    }
+
     /// V4: the chassis's torsional flex, front structure against rear (rad).
     #[must_use]
     pub const fn theta_flex_rad(&self) -> f64 {
@@ -1956,6 +2012,8 @@ impl VehiclePhysics {
         // The V4 tyre's belts, slip lags and probe at rest, and the V4 hubs' coupling to the body
         self.v4 = V4TyreState::default();
         self.v4_susp.dynamics = V4SuspensionDynamics::default();
+        self.v4_aero.clear_dynamic();
+        self.v4_drive.state = DrivelineV4State::default();
         for w in &mut self.wheels {
             w.compression = 0.0;
             w.compression_vel = 0.0;

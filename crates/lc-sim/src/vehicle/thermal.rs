@@ -328,11 +328,13 @@ impl VehiclePhysics {
         let duct =
             self.brake_duct_share * if w.is_front { self.brake_duct_scale.front } else { self.brake_duct_scale.rear * self.brake_rear_duct_share };
         let pad_curve = self.config.brakes.pad_mu_curve.as_deref();
+        // The air reaching the brake (its duct, the disc's and the rim's convection) as the wake ahead leaves it
+        let brake_air_ms = car_speed_ms * self.v4_wake.cooling_airflow_multiplier;
         step_brake_disc_thermal(
             &mut w.brake_disc,
             w.brake_friction_torque_nm,
             w.omega.abs(),
-            car_speed_ms,
+            brake_air_ms,
             self.ambient_c,
             dt,
             self.brake_compound,
@@ -356,7 +358,7 @@ impl VehiclePhysics {
             shares,
             fz: w.fz,
             wheel_speed_ms: v,
-            car_speed_ms,
+            car_speed_ms: brake_air_ms,
             ambient_c: self.ambient_c,
             track_temp_c: self.track_temp_c,
             heat_scale,
@@ -400,7 +402,11 @@ impl VehiclePhysics {
     /// `stepCoolant`: the engine coolant over `dt` (needs `update_basis` for the forward axis).
     pub fn step_coolant(&mut self, dt: f64) {
         let peak_w = self.peak_engine_power_w;
-        let v = js::max(0.0, self.velocity.dot(self.ez));
+        let mut v = js::max(0.0, self.velocity.dot(self.ez));
+        // V4: the radiator breathes the air the wake ahead leaves it
+        if self.model == PhysicsModel::V4 {
+            v *= self.v4_wake.cooling_airflow_multiplier;
+        }
         let open = js::max(0.2, 1.0 + COOLANT_RADIATOR_STEP * self.cooling_steps.radiator);
         let g_ref = (COOLANT_HEAT_SHARE * peak_w) / (80.0 * 1.45);
         let g = g_ref * open * (0.25 + 0.75 * js::min(1.6, v / 50.0));

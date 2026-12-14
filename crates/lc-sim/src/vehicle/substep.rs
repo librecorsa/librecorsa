@@ -985,6 +985,8 @@ impl VehiclePhysics {
         // ---- aero, then the plank if the floor reaches the road
         if self.config.aero.rh_map.is_some() {
             self.apply_map_aero(h);
+        } else if self.model == PhysicsModel::V4 {
+            self.apply_aero_v4(h);
         } else {
             self.apply_aero(h);
         }

@@ -352,6 +352,106 @@ impl VehiclePhysics {
         self.aero_drag_n = self.map_aero_drag_n;
     }
 
+    /// V4: the 4D aero map read at the two ride heights, the air's yaw and the road-relative roll; the flaps' open
+    /// deltas by the flap blend, the bodywork lift, the cooling openings, the wake and damage multipliers on top. The
+    /// downforce acts at the axles along the lift direction, the drag at its centre, the side force at its centre of
+    /// pressure; downforce and drag lag the air as the V3 aero's do.
+    pub fn apply_aero_v4(&mut self, h: f64) {
+        if self.v4_aero.map.is_none() {
+            let mut m = alloc::boxed::Box::new(crate::v4::aero_v4::AeroMap4D::from_config(&self.config));
+            m.set_clicks(self.v4_aero.clicks);
+            self.v4_aero.map = Some(m);
+        }
+        let (front_target, rear_target) = (self.config.aero.front_target_height, self.config.aero.rear_target_height);
+        let a = self.cg_to_front_m;
+        let b = self.cg_to_rear_m;
+        let l = self.wheelbase_m;
+        let (ride_front, n_front) = self.axle_clearance(self.floor_offset_y, a, 0, 1);
+        let (ride_rear, n_rear) = self.axle_clearance(self.floor_offset_y, -b, 2, 3);
+        let roll = road_relative_roll_rad(self.ex.to_array(), n_front, n_rear);
+        let air = self.air_velocity();
+        let v_f = air.dot(self.ez);
+        let v_side = air.dot(self.ex);
+        let speed = air.length();
+        let yaw = if v_f.abs() > 1.0 { det64::atan2(v_side, v_f.abs()) } else { 0.0 };
+        let s = {
+            let map = self.v4_aero.map.as_mut().expect("V4 aero map");
+            map.retarget(front_target, rear_target);
+            map.sample(ride_front, ride_rear, yaw, roll)
+        };
+        let wake = self.car_wake();
+        let cool = self.cooling_aero();
+        let open = self.drs_blend;
+        let flaps = self.open_flaps();
+        let front_open = if flaps == OpenFlaps::Rear { 0.0 } else { open };
+        let rear_open = if flaps == OpenFlaps::Front { 0.0 } else { open };
+        let cl_f = (s.cl_a_front + front_open * s.front_flap[0] + rear_open * s.rear_flap[0] + cool.cl_a_front) * wake.front_downforce_multiplier;
+        let cl_r = (s.cl_a_rear + front_open * s.front_flap[1] + rear_open * s.rear_flap[1] + cool.cl_a_rear) * wake.rear_downforce_multiplier;
+        let cd_extra = front_open * s.front_flap[2] + rear_open * s.rear_flap[2] + cool.cd_a;
+        let body_y = self.config.aero.drag_centre_y.unwrap_or(0.0);
+        let cd = (s.cd_a + cd_extra) * wake.drag_multiplier;
+        let cd_y = (s.cd_a_y + cd_extra * body_y) * wake.drag_multiplier;
+
+        // The convective lag, as the V3 aero's
+        let alpha = convective_aero_lag_alpha(h, l, speed);
+        let st = &mut self.v4_aero;
+        let blend = if st.lag_started { alpha } else { 1.0 };
+        let targets = [cl_f, cl_r, cd, cd_y];
+        let mut now = [0.0; 4];
+        for k in 0..4 {
+            st.lag[k] += (targets[k] - st.lag[k]) * blend;
+            now[k] = wagner_aero_blend(targets[k], st.lag[k]);
+        }
+        st.lag_started = true;
+        st.diffuser_vel_ms = if st.rh_rear_valid && h > 0.0 { (ride_rear - st.rh_rear_prev) / h } else { 0.0 };
+        st.rh_rear_prev = ride_rear;
+        st.rh_rear_valid = true;
+        st.floor_stall_fraction = s.floor_stall_fraction;
+
+        // Lift square to the flow where the car asks for it
+        let mut lift_up = self.ey;
+        if self.config.aero.lift_normal_to_air == Some(true) && speed > 1.0 {
+            lift_up.add_scaled_vector(air, -self.ey.dot(air) / (speed * speed));
+            let len = lift_up.length();
+            if len > 1e-6 {
+                lift_up.multiply_scalar(1.0 / len);
+            } else {
+                lift_up = self.ey;
+            }
+        }
+        let q = 0.5 * self.air_density * v_f * v_f;
+        let (front_n, rear_n) = (q * now[0], q * now[1]);
+        for (fd, z) in [(front_n, a), (rear_n, -b)] {
+            let mut f = lift_up;
+            f.multiply_scalar(-fd);
+            let p = self.body_point(0.0, self.floor_offset_y, z);
+            self.add_force_at(f, p);
+        }
+        let drag_n = 0.5 * self.air_density * speed * speed * now[2];
+        if speed > 1e-3 {
+            let centre = if now[2] > 1e-6 { Some(now[3] / now[2]) } else { None };
+            self.add_drag_at_centre(air, drag_n / speed, centre);
+        }
+        // The side force (+ along the body's x) and its yaw moment, at the centre of pressure they put it at
+        let q_plane = 0.5 * self.air_density * (v_f * v_f + v_side * v_side);
+        let side_n = if v_f.abs() > 1.0 { q_plane * s.cy_a_side } else { 0.0 };
+        let yaw_moment_nm = if v_f.abs() > 1.0 { q_plane * s.cm_yaw_a } else { 0.0 };
+        if side_n != 0.0 {
+            let mut f = self.ex;
+            f.multiply_scalar(side_n);
+            let p = self.body_point(0.0, self.aero_side_params.pos_y, s.cm_yaw_a / s.cy_a_side);
+            self.add_force_at(f, p);
+        }
+        self.v4_aero.side_n = side_n;
+        self.v4_aero.yaw_moment_nm = yaw_moment_nm;
+        self.ride_front = ride_front;
+        self.ride_rear = ride_rear;
+        self.aero_yaw_deg = yaw.abs() * RAD2DEG;
+        self.aero_down_n = front_n + rear_n;
+        self.aero_front_n = front_n;
+        self.aero_drag_n = drag_n;
+    }
+
     // -----------------------------------------------------------------------------------------------------------------
     // Plank
 
