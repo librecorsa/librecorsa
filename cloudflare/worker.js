@@ -24,6 +24,11 @@
  * pages gets a 403 (cloudflare/proxy-guard.js, which a WAF rule on the zone repeats ahead of the cache).
  *
  * /api is the game's online side (cloudflare/api): room codes, connection servers and the lap boards.
+ *
+ * COEP_REPORT_ONLY (wrangler.jsonc vars, "off" by default) stages cross-origin isolation for every page before it is
+ * enforced (docs/architecture/coi-audit.md): "on" adds `Cross-Origin-Embedder-Policy-Report-Only: require-corp` with a
+ * reporting endpoint to what this Worker answers outside /api (the R2 files, /__migrate, the 404 page), and takes the
+ * browsers' reports at POST /api/coep-report. Off, those paths answer as they always have.
  */
 import { handleApi, handleScheduled } from "./api/index.ts";
 import { isHostedKey, PROXY_VARY, proxyRefusal, refusedResponse } from "./proxy-guard.js";
@@ -40,21 +45,128 @@ const MAX_LAPS = 2000;
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === "/__migrate") return migrate(request);
+    if (url.pathname === COEP_REPORT_PATH) return coepReport(request, env);
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) return handleApi(request, env, url);
-    if (request.method === "GET" || request.method === "HEAD") {
-      const key = bucketKey(url);
-      if (key && isHostedKey(key) && proxyRefusal(request.headers)) return refusedResponse();
-      const large = key && (await fromBucket(request, env, key));
-      if (large) return large;
-    }
-    return notFound(env, url);
+    return withCoepReportOnly(await serveSite(request, env, url), env, url);
   },
   // The cron (wrangler.jsonc `triggers`): the anonymous usage reports added into the day's totals
   async scheduled(_controller, env, ctx) {
     ctx.waitUntil(handleScheduled(env));
   },
 };
+
+/** Everything outside /api: the old site's hand-over, the R2 files and the 404 page */
+async function serveSite(request, env, url) {
+  if (url.pathname === "/__migrate") return migrate(request);
+  if (request.method === "GET" || request.method === "HEAD") {
+    const key = bucketKey(url);
+    if (key && isHostedKey(key) && proxyRefusal(request.headers)) return refusedResponse();
+    const large = key && (await fromBucket(request, env, key));
+    if (large) return large;
+  }
+  return notFound(env, url);
+}
+
+// ---- COEP report-only staging (COEP_REPORT_ONLY "on")
+export const COEP_REPORT_PATH = "/api/coep-report";
+/** The most a report POST may carry (bytes) */
+export const COEP_REPORT_MAX_BYTES = 16 * 1024;
+/** Reports summarised per POST (a browser batches several) */
+const COEP_REPORTS_LOGGED = 20;
+
+const coepReportOnlyOn = (env) => env?.COEP_REPORT_ONLY === "on";
+
+/**
+ * The response with the report-only policy added when the switch is on; untouched when it is off. A new Response
+ * around the same body and status (a 206's range, a 304's empty body and every header the response had are kept)
+ */
+export function withCoepReportOnly(response, env, url) {
+  if (!coepReportOnlyOn(env)) return response;
+  const headers = new Headers(response.headers);
+  headers.set("Reporting-Endpoints", `coep="${url.origin}${COEP_REPORT_PATH}"`);
+  headers.set("Cross-Origin-Embedder-Policy-Report-Only", 'require-corp; report-to="coep"');
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+/** Origin and path of a reported URL: no query or fragment (they may carry a room code or a sign-in state) */
+function reportedUrl(value) {
+  if (typeof value !== "string" || !value) return null;
+  try {
+    const u = new URL(value);
+    return (u.origin + u.pathname).slice(0, 300);
+  } catch {
+    return null;
+  }
+}
+
+const shortField = (value) => (typeof value === "string" ? value.slice(0, 40) : null);
+
+/** The body, or null when it is over `max` bytes (by its stated length, or as it streams in) */
+async function readCapped(request, max) {
+  const stated = Number(request.headers.get("Content-Length"));
+  if (Number.isFinite(stated) && stated > max) return null;
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
+
+/**
+ * POST /api/coep-report: the Reporting API's batch (application/reports+json, an array of reports). Logs one line per
+ * POST with each report's kind, disposition, destination and the blocked and document URLs without their queries;
+ * never the user agent, the address or any cookie. 204 on success; 404 while the switch is off
+ */
+async function coepReport(request, env) {
+  if (!coepReportOnlyOn(env)) return new Response("Not found\n", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+  const plain = (status, extra = {}) => new Response(null, { status, headers: { "Cache-Control": "no-store", ...extra } });
+  if (request.method !== "POST") return plain(405, { Allow: "POST" });
+  if (env.COEP_REPORT_LIMIT) {
+    const { success } = await env.COEP_REPORT_LIMIT.limit({ key: request.headers.get("CF-Connecting-IP") || "unknown" });
+    if (!success) return plain(429);
+  }
+  const text = await readCapped(request, COEP_REPORT_MAX_BYTES);
+  if (text === null) return plain(413);
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return plain(400);
+  }
+  const list = Array.isArray(data) ? data : [data];
+  const reports = [];
+  for (const r of list.slice(0, COEP_REPORTS_LOGGED)) {
+    if (!r || typeof r !== "object") continue;
+    const body = r.body && typeof r.body === "object" ? r.body : {};
+    reports.push({
+      type: shortField(r.type),
+      kind: shortField(body.type),
+      disposition: shortField(body.disposition),
+      destination: shortField(body.destination),
+      blocked: reportedUrl(body.blockedURL ?? body.blockedUrl),
+      page: reportedUrl(r.url),
+    });
+  }
+  if (!reports.length) return plain(400);
+  console.log(JSON.stringify({ event: "coep-report", count: list.length, reports }));
+  return plain(204);
+}
 
 async function notFound(env, url) {
   const page = await env.ASSETS.fetch(new URL("/404.html", url));
