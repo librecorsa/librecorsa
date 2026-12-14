@@ -6,6 +6,8 @@
 //! - [`damage`]: what an impact breaks and what that costs on the road (`car-damage.ts`).
 //! - [`control`]: an AI driver's reaction to a knock, a spin, a stop and the rejoin (`ai-car-control.ts`).
 //! - [`spline`]: the track as the AI reads it, on a 2 m grid, and the circuit's air (`ai-track.ts`).
+//! - [`planner`]: a car's measured limits, the speeds it plans along its line and the plan it drives (`ggv.ts`,
+//!   `speed-plan.ts`, `drive-plan.ts`).
 //! - [`world`]: up to 20 cars stepped at 500 Hz, in parallel, with contact resolved in canonical slot order, and the
 //!   transport's side of it (tracks, cars, setups, water, the shared-buffer image) for the WASM worker and the sidecar.
 
@@ -17,6 +19,7 @@ pub mod control;
 pub mod damage;
 pub mod js;
 pub mod obb;
+pub mod planner;
 pub mod spline;
 pub mod world;
 
