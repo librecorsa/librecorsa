@@ -2213,6 +2213,10 @@ export class DriveSession {
             },
             colliders: () => v4Track,
             webHidFfb,
+            // (read when V4 starts: declared further down; the renderer only goes on to V4 with the WebGPU kit)
+            renderer: () => renderer,
+            webgpuKit: () => webgpuKit,
+            trackLine: () => track,
             onSabHud: (hud) => host.onV4SabHud?.(disposed ? null : hud),
           })
         )
@@ -2416,6 +2420,8 @@ export class DriveSession {
      * mirrors); `?bare` strips them on WebGPU too
      */
     const webgpuKit = prepared && !bareRequested() ? prepared.kit : null;
+    // `?sim=` V4 only: the road built from here reads the sim's track flux once it is live (weighted 0 until then)
+    if (v4Requested) webgpuKit?.v4Asphalt.enable();
     /**
      * The off-screen views (the cars' reflection probe, the wing mirrors, the HUD mirror): ported to WebGPU, so they run
      * on both renderers and only `?bare` strips them
@@ -9896,6 +9902,7 @@ export class DriveSession {
             .add(physics.worldPosition);
         }
         // The V4 sim's car, when it drives the drawn one (`?sim=` only): the body, its wheels and the cameras follow it
+        v4Play?.setHudDriving(!replaying && !watching);
         const v4Drawn = v4Play !== null && !replaying && !watching && v4Play.drawnPose(v4Pos, v4Quat);
         if (v4Drawn) renderCarPos.copy(v4Pos);
         carRig.root.position.copy(renderCarPos);

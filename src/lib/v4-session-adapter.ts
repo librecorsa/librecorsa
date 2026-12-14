@@ -19,8 +19,18 @@
  * its own copy). A car with no built-in code has its config registered first (`registerCarConfigJson`, the JSON of
  * `serializeCarConfigJson`), then the garage setup goes on as LCS4 (`applySetup`, clamped to the car's sheet) and car
  * 0 is spawned at the TS car's pose and speed. A new car, a new setup, or `respawn()` (the run started over: a reset,
- * a teleport, a restart) does that again at the car's pose then. A circuit with no road collider leaves V4 on flat
- * ground, which would not match the circuit drawn: V4 does not drive the drawn car or the HUD there.
+ * a teleport, a restart) does that again at the car's pose then; until the sim has published a pose from after that
+ * spawn, `drawnPose()` gives none (the TS car is drawn), so the car before it never shows. A circuit with no road
+ * collider leaves V4 on flat ground, which would not match the circuit drawn: V4 does not drive the drawn car or the
+ * HUD there.
+ *
+ * The HUD: the session hands its runtime over (`onSabHud`) once V4 runs, and back (null) when V4 will not drive the
+ * drawn car (flat ground, a failure, the end) or the page is not driving it (`setHudDriving(false)`: a replay, watching
+ * another car), where the TS sim's telemetry is the HUD's. Only a change is told, never a frame that changes nothing.
+ *
+ * On WebGPU (a `webgpuKit` given) the sim's track flux is made on the page's renderer and the road reads it
+ * (asphalt.ts): the circuit's samples are baked once into the flux's lap coordinates, and the road takes the flux in
+ * while the sim publishes sectors (the asphalt's weight is 0 until then, and on WebGL nothing is made).
  *
  * Inputs: pedals, the steer (the rim's or stick's, else the keys'), clutch and handbrake when bound, and the
  * buttons. The sim takes buttons as held and finds the presses itself, and its worker folds waiting commands into
@@ -35,6 +45,8 @@ import type { ControlInputs, VehicleModelId } from "@/types/f1";
 import type { SabHudRuntime } from "@/components/hud/sab-hud-source";
 import type { CameraRigCar } from "@/lib/render/camera-rig";
 import type { WebHidFfb } from "./input/webhid-ffb";
+import type { TrackFluxCoords, TrackFluxLine, V4AsphaltFlux } from "./render/webgpu";
+import type { TrackFluxFactory } from "./render/v4-session-hook";
 import type { ChassisSetup } from "./sim/car-setup";
 import type { TrackColliderBuffers, TrackWallBuffers } from "./sim/f12026-car/TrackColliderQuery";
 import { type CarPhysicsConfig, F12026_CAR_CONFIG } from "./sim/f12026-car/F12026CarConfig";
@@ -157,9 +169,23 @@ export interface V4PlayOptions {
   /** The HUD runtime once the sim runs, and null when it stops */
   onSabHud?: (hud: SabHudRuntime | null) => void;
   log?: Pick<Console, "info" | "warn">;
+  /**
+   * The page's renderer and the WebGPU kit, read when V4 starts (null kit: WebGL, no track flux and the renderer not
+   * passed on, so nothing WebGPU loads)
+   */
+  renderer?: () => unknown;
+  webgpuKit?: () => V4WebGPUKit | null;
+  /** The circuit's samples, for the flux's lap coordinates on the road */
+  trackLine?: () => TrackFluxLine | null;
   /** Tests: the controller, and what its start gets besides the above */
   controller?: V4DriveController;
   startOptions?: Partial<V4DriveStartOptions>;
+}
+
+/** What V4 takes of the WebGPU kit (webgpu/index.ts) */
+export interface V4WebGPUKit {
+  createTrackFlux: TrackFluxFactory;
+  v4Asphalt: V4AsphaltFlux;
 }
 
 /** The heading of a rotation: the sim's yaw, forward `(sin yaw, cos yaw)` in XZ (lc-ai's `forward_xz`) */
@@ -211,17 +237,25 @@ export class V4PlaySession {
     const log = opts.log ?? console;
     const car = opts.car();
     const drive = opts.controller ?? new V4DriveController();
+    const kit = opts.webgpuKit?.() ?? null;
+    const renderer = kit ? opts.renderer?.() : undefined;
     let res: V4DriveStartResult;
     try {
-      res = await drive.start({ ...opts.startOptions, vehicle: car.vehicle, search: opts.search, webHidFfb: opts.webHidFfb ?? null });
+      res = await drive.start({
+        ...(kit ? { renderer, webgpuKit: { createTrackFlux: kit.createTrackFlux } } : {}),
+        ...opts.startOptions,
+        vehicle: car.vehicle,
+        search: opts.search,
+        webHidFfb: opts.webHidFfb ?? null,
+      });
     } catch (err) {
       log.warn("[sim] V4 could not start; the TS sim drives:", err);
       await drive.dispose();
       return null;
     }
     log.info(`[sim] V4 on ${res.backend}${res.fallbackReason ? ` (${res.fallbackReason})` : ""}`);
-    const session = new V4PlaySession(drive, opts, log);
-    opts.onSabHud?.(drive.sabHud);
+    const session = new V4PlaySession(drive, opts, log, kit, renderer);
+    session.syncHud();
     return session;
   }
 
@@ -238,6 +272,17 @@ export class V4PlaySession {
   private heldAtMs = 0;
   private configuring: Promise<void> | null = null;
   private disposed = false;
+  /** No pose drawn: a spawn is on its way, or the sim has published none since (`pose_seq` at the spawn's ack) */
+  private poseHidden = false;
+  private poseBarrier: number | null = null;
+  /** The page drives the player's car (not a replay, not watching another): the HUD is V4's then */
+  private hudDriving = true;
+  /** What `onSabHud` was last told (the page starts with none) */
+  private hudTold: SabHudRuntime | null = null;
+  /** The track flux the road reads, its lap coordinates, and the sector count last passed on */
+  private boundFlux: unknown = null;
+  private coords: TrackFluxCoords | null = null;
+  private liveSectors = -1;
   private readonly camProxy: V4CameraCar;
   /** What the last `frame()` and `configure` did (tests and the console) */
   readonly stats = { frames: 0, commands: 0, spawns: 0, registrations: 0, setups: 0, errors: 0 };
@@ -245,7 +290,9 @@ export class V4PlaySession {
   private constructor(
     private readonly drive: V4DriveController,
     private readonly opts: V4PlayOptions,
-    private readonly log: Pick<Console, "info" | "warn">
+    private readonly log: Pick<Console, "info" | "warn">,
+    private readonly kit: V4WebGPUKit | null,
+    private readonly renderer: unknown
   ) {
     this.camProxy = new V4CameraCar(drive);
   }
@@ -264,9 +311,25 @@ export class V4PlaySession {
     return this.phase === "failed" ? "configure failed" : this.drive.failed;
   }
 
-  /** The run started over: car 0 goes back to the TS car's pose on the next frame */
+  /** The run started over: car 0 goes back to the TS car's pose on the next frame, and is not drawn until it has */
   respawn(): void {
     this.respawnWanted = true;
+    this.poseHidden = true;
+  }
+
+  /** The page drives the player's car (false in a replay or while watching another): V4's HUD only while it does */
+  setHudDriving(driving: boolean): void {
+    if (this.hudDriving === driving) return;
+    this.hudDriving = driving;
+    this.syncHud();
+  }
+
+  /** Tells `onSabHud` the HUD runtime the page should read now, when that changed */
+  private syncHud(): void {
+    const hud = !this.disposed && this.phase !== "failed" && !this.flatGround && this.drive.failed === null && this.hudDriving ? this.drive.sabHud : null;
+    if (hud === this.hudTold) return;
+    this.hudTold = hud;
+    this.opts.onSabHud?.(hud);
   }
 
   /**
@@ -276,7 +339,10 @@ export class V4PlaySession {
   frame(inputs: Partial<ControlInputs>, frameDtS: number, nowMs: number): void {
     if (this.disposed || this.phase === "failed") return;
     this.stats.frames++;
-    if (this.drive.failed !== null) return;
+    if (this.drive.failed !== null) {
+      this.syncHud();
+      return;
+    }
     if (this.configuring === null && this.needsConfigure()) this.configure();
     if (this.phase === "ready") {
       const view = this.drive.transport?.view;
@@ -295,7 +361,30 @@ export class V4PlaySession {
       this.writeNowMs = nowMs;
       if (this.drive.sendInput(this.writeCommand)) this.stats.commands++;
     }
-    this.drive.tick(nowMs);
+    this.drive.tick(nowMs, this.renderer);
+    if (this.kit !== null) this.syncFlux(this.kit);
+  }
+
+  /** The road reads the controller's track flux once there is one, weighted by whether the sim publishes sectors */
+  private syncFlux(kit: V4WebGPUKit): void {
+    const flux = this.drive.coordinator?.trackFlux ?? null;
+    if (flux !== this.boundFlux) {
+      if (flux !== null && this.coords === null) {
+        const line = this.opts.trackLine?.() ?? null;
+        if (line !== null) this.coords = kit.v4Asphalt.bake(line);
+      }
+      if (flux === null || this.coords !== null) {
+        kit.v4Asphalt.bind(flux !== null && this.coords !== null ? { flux, coords: this.coords } : null);
+        this.boundFlux = flux;
+        this.liveSectors = -1;
+      }
+    }
+    if (this.boundFlux === null) return;
+    const sectors = this.drive.coordinator?.bridge.fluxMeta.sectorCount ?? 0;
+    if (sectors !== this.liveSectors) {
+      this.liveSectors = sectors;
+      kit.v4Asphalt.setLive(sectors);
+    }
   }
 
   /**
@@ -303,7 +392,13 @@ export class V4PlaySession {
    * the drawn car
    */
   drawnPose(pos: Vec3Like, quat: QuatLike): boolean {
-    if (!this.ready) return false;
+    if (!this.ready || this.poseHidden) return false;
+    if (this.poseBarrier !== null) {
+      const view = this.drive.transport?.view;
+      // Nothing published since the spawn's ack: the pose is the car before it
+      if (!view || ((view.load("pose_seq") - this.poseBarrier) | 0) <= 0) return false;
+      this.poseBarrier = null;
+    }
     const p = this.drive.coordinator?.bridge.poses[0];
     if (!p || !p.valid || (p.flags & POSE_FLAG.PLAYER) === 0) return false;
     if (!Number.isFinite(p.pos[0] + p.pos[1] + p.pos[2] + p.quat[0] + p.quat[1] + p.quat[2] + p.quat[3])) return false;
@@ -322,7 +417,11 @@ export class V4PlaySession {
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
-    this.opts.onSabHud?.(null);
+    this.syncHud();
+    if (this.kit !== null && this.boundFlux !== null) this.kit.v4Asphalt.bind(null);
+    this.boundFlux = null;
+    this.coords?.texture.dispose();
+    this.coords = null;
     await this.drive.dispose();
   }
 
@@ -360,6 +459,8 @@ export class V4PlaySession {
 
   /** Track (once), the car's config (once a code), its setup and its spawn, in order; one at a time */
   private configure(): void {
+    // A new car is spawned: the old one is not drawn meanwhile
+    if (this.opts.car().vehicle !== this.spawnedVehicle) this.poseHidden = true;
     const prev = this.phase;
     this.phase = prev === "ready" ? "ready" : "configuring";
     this.configuring = this.configureNow().then(
@@ -372,7 +473,8 @@ export class V4PlaySession {
         if (this.disposed) return;
         this.phase = "failed";
         this.log.warn("[sim] V4 could not set the car up; the TS sim drives:", err);
-        this.opts.onSabHud?.(null);
+        this.poseHidden = true;
+        this.syncHud();
       }
     );
   }
@@ -386,7 +488,7 @@ export class V4PlaySession {
       else {
         // The TS car stays the drawn one, so the HUD stays on it too
         this.log.warn("[sim] V4: the circuit has no road collider; V4 stays on flat ground and does not draw the car");
-        this.opts.onSabHud?.(null);
+        this.syncHud();
       }
       this.trackLoaded = true;
     }
@@ -409,10 +511,15 @@ export class V4PlaySession {
       await drive.spawnCar(0, code, { x: now.position.x, y: now.position.y, z: now.position.z, yawRad: yawOfQuaternion(now.quaternion), speedMs: Number.isFinite(now.speedMs) ? now.speedMs : 0 });
       this.stats.spawns++;
       this.heldPresses = 0;
+      // Drawn again once the sim publishes a pose after this ack (one already in the buffer is from before it)
+      const view = drive.transport?.view;
+      this.poseBarrier = view ? view.load("pose_seq") : null;
+      if (!this.respawnWanted) this.poseHidden = false;
     }
     this.spawnedVehicle = vehicle;
     this.spawnedChassis = chassis;
     if (!this.disposed) this.phase = "ready";
+    this.syncHud();
   }
 }
 
