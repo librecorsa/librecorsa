@@ -5,10 +5,11 @@
 //! - The contact patch: `lc_track::enveloping`, a 3 × 5 grid of ground samples folded into one effective road plane.
 //! - [`belt`]: the tread band as a rigid ring on the sidewall's six springs, its stiffness from the live inflation
 //!   pressure, with the spinning ring's gyroscopic roll–yaw coupling.
-//! - `brush_v4`: a three-strip parabolic brush with its pneumatic trail emerging from the adhesion zone, camber
+//! - [`brush_v4`]: a three-strip parabolic brush with its pneumatic trail emerging from the adhesion zone, camber
 //!   thrust as a smooth slip bias, and the contact's slip lag relaxed exactly.
 
 pub mod belt;
+pub mod brush_v4;
 
 /// Which physics a car runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
