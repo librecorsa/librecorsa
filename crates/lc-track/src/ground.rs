@@ -1,15 +1,19 @@
 //! Ground queries: "what is under this XZ point, at or below `probe_y`". Port of the
 //! `GroundHit` / `GroundQuery` / `FlatGroundQuery` part of
-//! `src/lib/sim/f12026-car/TrackColliderQuery.ts`. The track-collider grid itself
-//! is a later card.
+//! `src/lib/sim/f12026-car/TrackColliderQuery.ts`.
 //!
 //! Queries take `&self`, so one ground can answer every car (Rayon) at once: a
 //! ground that needs scratch space keeps it on the stack.
 
 use crate::surfaces::{DEFAULT_SURFACE_TABLE, SurfaceKind, SurfaceProps};
 
-/// Most points one [`GroundQuery::query_many`] answers (a contact patch takes five).
-pub const GROUND_QUERY_MANY_MAX: usize = 8;
+/// Most points one [`GroundQuery::query_many`] answers: a 3 × 5 contact patch
+/// fits. (The TS takes 8; its five-point patch fits both.)
+pub const GROUND_QUERY_MANY_MAX: usize = 16;
+
+/// [`GroundHit::layer_idx`] of a hit that names no collider layer (an analytic
+/// ground such as [`FlatGroundQuery`]).
+pub const LAYER_NONE: u16 = u16::MAX;
 
 /// `source` of a [`FlatGroundQuery`] hit.
 pub const SOURCE_FLAT: &str = "flat";
@@ -28,8 +32,12 @@ pub struct GroundHit {
     pub grip: f64,
     /// The surface's entry in the track's surface table.
     pub props: SurfaceProps,
-    /// Name of the node the surface tags came from.
+    /// What answered (e.g. [`SOURCE_FLAT`]). A ground of named layers leaves
+    /// the node name (the TS `source`) to look up from `layer_idx`.
     pub source: &'static str,
+    /// The collider layer the surface tags came from, or [`LAYER_NONE`]. An index
+    /// rather than a name keeps the hit `Copy` and off the heap.
+    pub layer_idx: u16,
 }
 
 impl Default for GroundHit {
@@ -44,6 +52,7 @@ impl Default for GroundHit {
             grip: 1.0,
             props: DEFAULT_SURFACE_TABLE.0[SurfaceKind::Road as usize],
             source: "",
+            layer_idx: LAYER_NONE,
         }
     }
 }
@@ -72,11 +81,12 @@ pub trait GroundQuery {
     }
 
     /// `query` for up to [`GROUND_QUERY_MANY_MAX`] nearby points at once, for a
-    /// ground that can share work between them. Bit i of the mask is set when
-    /// point i has ground (in `outs[i]`); points from `full_count` on may get only
-    /// their height. `None` when the ground has no such query (the TS optional
+    /// ground that can share work between them: `min(xs, zs, outs)` points, at
+    /// most [`GROUND_QUERY_MANY_MAX`]. Bit i of the mask is set when point i has
+    /// ground (in `outs[i]`); points from `full_count` on may get only their
+    /// height. `None` when the ground has no such query (the TS optional
     /// `queryMany` is absent): callers then query point by point.
-    fn query_many(&self, _xs: &[f64], _zs: &[f64], _probe_y: f64, _outs: &mut [GroundHit], _full_count: usize) -> Option<u8> {
+    fn query_many(&self, _xs: &[f64], _zs: &[f64], _probe_y: f64, _outs: &mut [GroundHit], _full_count: usize) -> Option<u16> {
         None
     }
 }
@@ -122,6 +132,7 @@ impl GroundQuery for FlatGroundQuery {
         out.grip = self.grip;
         out.props = DEFAULT_SURFACE_TABLE.0[self.surface as usize];
         out.source = SOURCE_FLAT;
+        out.layer_idx = LAYER_NONE;
         true
     }
 
@@ -145,7 +156,7 @@ mod tests {
         assert!(!g.query(3.0, 4.0, 1.0, &mut h));
         assert_eq!(h, GroundHit::default(), "a miss leaves the hit alone");
         assert!(g.query(3.0, 4.0, 1.5, &mut h));
-        assert_eq!((h.height, h.nx, h.ny, h.nz, h.surface, h.grip, h.source), (1.5, 0.0, 1.0, 0.0, SurfaceKind::Grass, 0.6, "flat"));
+        assert_eq!((h.height, h.nx, h.ny, h.nz, h.surface, h.grip, h.source, h.layer_idx), (1.5, 0.0, 1.0, 0.0, SurfaceKind::Grass, 0.6, "flat", LAYER_NONE));
         assert_eq!(h.props, DEFAULT_SURFACE_TABLE[SurfaceKind::Grass]);
         assert!(g.smooth() && g.stateless());
         assert_eq!(g.query_base(0.0, 0.0, 9.0, &mut h), None);

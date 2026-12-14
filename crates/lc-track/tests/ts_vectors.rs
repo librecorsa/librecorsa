@@ -142,15 +142,16 @@ impl GroundQuery for Analytic {
         out.grip = DEFAULT_SURFACE_TABLE[kind].friction;
         out.props = DEFAULT_SURFACE_TABLE[kind];
         out.source = "analytic";
+        out.layer_idx = lc_track::ground::LAYER_NONE;
         true
     }
 
     /// The batched path: the same answers, to check `query_contact_patch` reads a mask as it reads single queries.
-    fn query_many(&self, xs: &[f64], zs: &[f64], probe_y: f64, outs: &mut [GroundHit], _full: usize) -> Option<u8> {
+    fn query_many(&self, xs: &[f64], zs: &[f64], probe_y: f64, outs: &mut [GroundHit], _full: usize) -> Option<u16> {
         if !self.many {
             return None;
         }
-        let mut mask = 0u8;
+        let mut mask = 0u16;
         for i in 0..xs.len() {
             if self.query(xs[i], zs[i], probe_y, &mut outs[i]) {
                 mask |= 1 << i;

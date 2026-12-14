@@ -112,7 +112,7 @@ pub fn query_contact_patch<G: GroundQuery + ?Sized>(
         // Only the centre needs its surface tags and normal; the outer samples give heights
         Some(mask) => mask,
         None => {
-            let mut mask = 0u8;
+            let mut mask = 0u16;
             for (i, hit) in hits.iter_mut().enumerate() {
                 if ground.query(xs[i], zs[i], probe_y, hit) {
                     mask |= 1 << i;

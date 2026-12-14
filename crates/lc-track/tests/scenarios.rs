@@ -74,6 +74,7 @@ impl GroundQuery for Analytic {
             grip: DEFAULT_SURFACE_TABLE[kind].friction,
             props: DEFAULT_SURFACE_TABLE[kind],
             source: "analytic",
+            layer_idx: lc_track::ground::LAYER_NONE,
         };
         true
     }
