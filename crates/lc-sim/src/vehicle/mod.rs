@@ -3,21 +3,25 @@
 //!
 //! - [`aero`]: the wake as the car feels it, the wing and ride-height-map aero, the side force, the plank.
 //! - [`contact`]: the contact patch under each wheel, its climb up a rise, and the barriers.
+//! - [`controls`]: the driver's inputs, gear selection and shifts, and the flaps.
 //! - [`math3d`]: `THREE.Vector3` / `THREE.Quaternion` in three's op order.
 //! - [`config_ext`]: the `F12026CarConfig.ts` helpers the config module lacks.
 //! - [`drivetrain`]: gears, the hybrid's delivery and energy bookkeeping, `solveDrivetrain`.
 //! - [`helpers`]: the module's pure helpers and constants.
 //! - [`state`]: the `VehiclePhysics` struct, its constructor and state methods.
 //! - [`substep`]: one rigid-body sub-step.
+//! - [`step`]: the fixed step, its outer step and the outputs.
 //! - [`thermal`]: tyre, brake, rim, gas and coolant heat.
 
 pub mod aero;
 pub mod config_ext;
 pub mod contact;
+pub mod controls;
 pub mod drivetrain;
 pub mod helpers;
 pub mod math3d;
 pub mod state;
+pub mod step;
 pub mod substep;
 pub mod thermal;
 
