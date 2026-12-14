@@ -8,6 +8,7 @@
 //! - [`config_ext`]: the `F12026CarConfig.ts` helpers the config module lacks.
 //! - [`drivetrain`]: gears, the hybrid's delivery and energy bookkeeping, `solveDrivetrain`.
 //! - [`helpers`]: the module's pure helpers and constants.
+//! - [`reset`]: a car placed on the road at rest or rolling, its springs settled.
 //! - [`state`]: the `VehiclePhysics` struct, its constructor and state methods.
 //! - [`substep`]: one rigid-body sub-step.
 //! - [`step`]: the fixed step, its outer step and the outputs.
@@ -20,6 +21,7 @@ pub mod controls;
 pub mod drivetrain;
 pub mod helpers;
 pub mod math3d;
+pub mod reset;
 pub mod state;
 pub mod step;
 pub mod substep;
