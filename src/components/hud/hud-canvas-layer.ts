@@ -228,21 +228,32 @@ export class HudCanvasLayer {
     const tr = this.runtime.raw.traces;
     const n = tr.count;
     if (n < 2) return;
-    const x0 = r.x + 4;
-    const w = r.w - 8;
-    const y0 = r.y + 4;
-    const h = r.h - 8;
     const oldest = n < TRACE_LEN ? 0 : tr.head;
-    const step = w / (TRACE_LEN - 1);
-    const xStart = x0 + (TRACE_LEN - n) * step;
-    this.traceLine(tr.throttle, COLOR.throttle, false, n, oldest, xStart, step, y0, h);
-    this.traceLine(tr.brake, COLOR.brake, false, n, oldest, xStart, step, y0, h);
-    this.traceLine(tr.steer, COLOR.steer, true, n, oldest, xStart, step, y0, h);
+    const step = (r.w - 8) / (TRACE_LEN - 1);
+    // The plot's geometry goes to traceLine in fields, not arguments: V8 boxes a double passed to a call it doesn't
+    // inline (a heap number a drawn frame)
+    this.trStep = step;
+    this.trX = r.x + 4 + (TRACE_LEN - n) * step;
+    this.trY = r.y + 4;
+    this.trH = r.h - 8;
+    this.traceLine(tr.throttle, COLOR.throttle, false, n, oldest);
+    this.traceLine(tr.brake, COLOR.brake, false, n, oldest);
+    this.traceLine(tr.steer, COLOR.steer, true, n, oldest);
   }
 
+  /** The trace plot's left edge (first sample), sample spacing, top and height, set by drawTrace */
+  private trX = 0.5;
+  private trStep = 0.5;
+  private trY = 0.5;
+  private trH = 0.5;
+
   /** One trace, oldest sample on the left: 0..1 from the bottom, or (centred) -1..1 around the middle */
-  private traceLine(arr: Float32Array, color: string, centred: boolean, n: number, oldest: number, xStart: number, step: number, y0: number, h: number): void {
+  private traceLine(arr: Float32Array, color: string, centred: boolean, n: number, oldest: number): void {
     const ctx = this.ctx;
+    const xStart = this.trX;
+    const step = this.trStep;
+    const y0 = this.trY;
+    const h = this.trH;
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -322,8 +333,32 @@ export class HudCanvasLayer {
       }
       ctx.fillStyle = COLOR.text;
       ctx.textAlign = c % 2 === 0 ? "right" : "left";
-      ctx.fillText(String(t.tireTempsC[c]), c % 2 === 0 ? x - tw * 0.2 : x + tw * 1.2, y + th * 0.4);
+      ctx.fillText(this.tyreLabel(c, t.tireTempsC[c]), c % 2 === 0 ? x - tw * 0.2 : x + tw * 1.2, y + th * 0.4);
     }
+  }
+
+  /** Each corner's label and the whole degree it shows: the string is made again only when that degree changes */
+  private readonly tyreDeg = new Int32Array(4).fill(NO_VALUE);
+  private readonly tyreText = ["", "", "", ""];
+  private tyreLabel(c: number, tempC: number): string {
+    const deg = Number.isFinite(tempC) ? Math.round(tempC) : NO_VALUE;
+    if (deg !== this.tyreDeg[c] || this.tyreText[c] === "") {
+      this.tyreDeg[c] = deg;
+      this.tyreText[c] = deg === NO_VALUE ? String(tempC) : String(deg);
+    }
+    return this.tyreText[c];
+  }
+
+  /** The G meter's readout and the tenths of a g it shows, likewise */
+  private gTenths = NO_VALUE;
+  private gText = "";
+  private gLabel(g: number): string {
+    const tenths = Number.isFinite(g) ? Math.round(g * 10) : NO_VALUE;
+    if (tenths !== this.gTenths || this.gText === "") {
+      this.gTenths = tenths;
+      this.gText = tenths === NO_VALUE ? String(g) : (tenths / 10).toFixed(1);
+    }
+    return this.gText;
   }
 
   private fontPx = -1;
@@ -378,10 +413,12 @@ export class HudCanvasLayer {
     ctx.fillStyle = COLOR.dim;
     ctx.textAlign = "left";
     ctx.textBaseline = "bottom";
-    ctx.fillText(Math.hypot(t.lateralG, t.longitudinalG).toFixed(1), r.x + 6, r.y + r.h - 4);
+    ctx.fillText(this.gLabel(Math.hypot(t.lateralG, t.longitudinalG)), r.x + 6, r.y + r.h - 4);
   }
 }
 
+/** A cached label's "no number" mark (NaN or infinite reading; a whole degree / tenth never reaches it) */
+const NO_VALUE = -2147483648;
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const steerMap = (v: number) => 0.5 + 0.5 * (v < -1 ? -1 : v > 1 ? 1 : v);
 const clampG = (v: number) => (Number.isFinite(v) ? Math.max(-G_RANGE, Math.min(G_RANGE, v)) : 0);
