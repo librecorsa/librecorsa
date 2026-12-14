@@ -59,6 +59,7 @@ macro_rules! config_enum {
 }
 
 mod aero;
+pub mod builtin;
 mod chassis;
 mod powertrain;
 mod tyres;
