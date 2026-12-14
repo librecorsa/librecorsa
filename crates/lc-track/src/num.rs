@@ -74,6 +74,43 @@ pub fn min_max(x: f64, lo: f64, hi: f64) -> f64 {
     min(hi, max(lo, x))
 }
 
+/// `Math.hypot(a, b, c)` as V8 computes it (`MathHypot` in `math.tq`): +∞ if
+/// any is infinite, else NaN if any is NaN, else each scaled by the largest and
+/// the squares Kahan-summed, `sqrt(sum) * max`. `sqrt` is correctly rounded
+/// (IEEE 754), so the result is V8's to the bit.
+#[must_use]
+pub fn hypot3(a: f64, b: f64, c: f64) -> f64 {
+    let vals = [a.abs(), b.abs(), c.abs()];
+    let mut nan = false;
+    let mut top = 0.0;
+    for &v in &vals {
+        if v.is_nan() {
+            nan = true;
+        } else if v > top {
+            top = v;
+        }
+    }
+    if top == f64::INFINITY {
+        return f64::INFINITY;
+    }
+    if nan {
+        return f64::NAN;
+    }
+    if top == 0.0 {
+        return 0.0;
+    }
+    let mut sum = 0.0;
+    let mut compensation = 0.0;
+    for &v in &vals {
+        let n = v / top;
+        let summand = n * n - compensation;
+        let preliminary = sum + summand;
+        compensation = (preliminary - sum) - summand;
+        sum = preliminary;
+    }
+    lc_math::det64::sqrt(sum) * top
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,5 +146,14 @@ mod tests {
         assert_eq!(min_max(2.0, 0.0, 1.0), 1.0);
         assert!(min_max(f64::NAN, 0.0, 1.0).is_nan());
         assert!(clamp(f64::NAN, 0.0, 1.0).is_nan());
+    }
+
+    #[test]
+    fn hypot3_follows_v8() {
+        assert_eq!(hypot3(3.0, 4.0, 12.0), 13.0);
+        assert_eq!(hypot3(0.0, -0.0, 0.0).to_bits(), 0.0f64.to_bits());
+        assert_eq!(hypot3(f64::NAN, f64::NEG_INFINITY, 1.0), f64::INFINITY);
+        assert!(hypot3(f64::NAN, 1.0, 1.0).is_nan());
+        assert_eq!(hypot3(1e300, 1e300, 0.0), 1e300 * lc_math::det64::sqrt(2.0));
     }
 }
