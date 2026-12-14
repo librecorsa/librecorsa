@@ -413,6 +413,11 @@ for (let c = 0; c < 160; c++) {
   const w = aw.evaluateAeroWakeDeficit(myS, lat, mySpeed, em, L, 0, skip, wet);
   line('wake', [hex(myS), hex(lat), hex(mySpeed), hex(L), String(skip), hex(wet), String(n), ...em.flatMap((e) => [hex(e.sMeters), hex(e.lateralOffsetM), hex(e.speedMs)])], wakeOut(w));
 }
+// A lead at exactly 10 m/s, and one exactly 2.2 m ahead
+for (const e of [{ sMeters: 20, lateralOffsetM: 0, speedMs: 10 }, { sMeters: 2.2, lateralOffsetM: 0, speedMs: 50 }, { sMeters: 130, lateralOffsetM: 0, speedMs: 50 }]) {
+  const w = aw.evaluateAeroWakeDeficit(0, 0, 50, [e], 5000, 0, -1, 0.5);
+  line('wake', [hex(0), hex(0), hex(50), hex(5000), '-1', hex(0.5), '1', hex(e.sMeters), hex(e.lateralOffsetM), hex(e.speedMs)], wakeOut(w));
+}
 for (const r of [...around(0.12, -0.12, 0), NaN, 0.3, ...Array.from({ length: 20 }, () => uni(-0.2, 0.2))]) line('wroll', [hex(r)], [hex(aw.evaluateRollAeroFactor(r))]);
 const air = { vxAirMs: 0, vyAirMs: 0, airspeedMs: 0, airspeedSq: 0, aeroBetaRad: 0 };
 for (let c = 0; c < 60; c++) {
@@ -553,6 +558,23 @@ for (let seq = 0; seq < 14; seq++) {
   }
 }
 
+// Stalled, then a bump start at exactly 1.1 × the stall speed (and just under it)
+for (const omegaBump of [0.9 * 1.1, 0.9 * 1.1 - 1e-9]) {
+  const sc2 = new stall.StallController();
+  const idle = 100, stallW = 90;
+  line('S stall begin', ['99'], []);
+  const runs: [number, number, boolean, number, number, number, number][] = [
+    [200, 50, true, 1, 0, 0, 20],
+    [1, stallW * 1.1 - (0.9 * 1.1 - omegaBump) * 100, true, 0.6, 0, 0.3, 80],
+  ];
+  for (const [n, omega0, inGear, engage, clutch, throttle, wheel] of runs) {
+    let got = omega0;
+    for (let k = 0; k < n; k++) got = sc2.step(0.002, inGear, engage, clutch, throttle, got, wheel, idle, stallW);
+    const priv = sc2 as unknown as { lowRpmTimerS: number; restartTimerS: number };
+    line('S stall run', [String(n), hex(omega0), hex(0.002), b01(inGear), hex(engage), hex(clutch), hex(throttle), hex(wheel), hex(idle), hex(stallW)], [hex(got), b01(sc2.stalled), hex(priv.lowRpmTimerS), hex(priv.restartTimerS)]);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // auto-gearbox.ts
 
@@ -579,6 +601,23 @@ const schedIns = (s: { upshiftRpm: number; limiterRpm: number; downshiftRpm: num
   s.upshiftWhileSpinning === undefined ? '-' : b01(s.upshiftWhileSpinning),
 ];
 line('gdefault', [], (() => { const d = gb.createAutoShiftInput(); return [String(d.gear), String(d.topGear), hex(d.engineRpm), hex(d.roadRpm), hex(d.lowerGearRpm), b01(d.clutchClosed), hex(d.throttle), hex(d.brake), hex(d.sinceUpshiftS), hex(d.sinceDownshiftS), b01(d.drivenGrounded), b01(d.drivenSpinning), hex(gb.MANUAL_OVERRIDE_S)]; })());
+// An upshift override held against a wanted downshift, then the brake exactly at its threshold (and the throttle
+// exactly at the lift)
+for (const [brake, throttle] of [[0.05, 0.05], [0.05000000000000001, 0.05], [0, 0.02], [0, 0.019999999999999997]]) {
+  const sched = { upshiftRpm: 8000, limiterRpm: 8300, downshiftRpm: 4000, lugRpm: 1500, downshiftMarginRpm: 600, upshiftMaxBrake: 0.2, liftThrottle: 0.1 } as never;
+  const ov = new gb.ManualShiftOverride();
+  line('S gear begin', schedIns(sched), []);
+  ov.shifted(1, 3);
+  line('S gear shifted', ['1', '3'], []);
+  if (brake === 0) {
+    ov.tick(5);
+    line('S gear tick', [hex(5)], []);
+  }
+  const car = { gear: 3, topGear: 7, engineRpm: 3000, roadRpm: 3000, lowerGearRpm: 4500, clutchClosed: true, throttle, brake, sinceUpshiftS: 0.2, sinceDownshiftS: Infinity, drivenGrounded: true, drivenSpinning: false };
+  const shift = gb.autoShift(car, sched, ov);
+  const priv = ov as unknown as { dir: number; gear: number; timerS: number };
+  line('S gear shift', [String(car.gear), String(car.topGear), hex(car.engineRpm), hex(car.roadRpm), hex(car.lowerGearRpm), b01(car.clutchClosed), hex(car.throttle), hex(car.brake), hex(car.sinceUpshiftS), hex(car.sinceDownshiftS), b01(car.drivenGrounded), b01(car.drivenSpinning)], [String(shift), String(priv.dir), String(priv.gear), hex(priv.timerS)]);
+}
 for (let seq = 0; seq < 16; seq++) {
   const sched = randSchedule();
   const ov = new gb.ManualShiftOverride();
@@ -712,6 +751,29 @@ for (let seq = 0; seq < 13; seq++) {
   }
 }
 
+// Superclipping, a dip under 210 km/h flat out (the latch), back above it (no re-entry), a lift (cleared), and again
+{
+  const c = new ers.Ers2026Control();
+  line('S ers begin', ['99', hex(800)], []);
+  const base: ErsIn = {
+    h: 0.002, speedKmh: 300, throttle: 1, shifting: false, soc: 0.5, overtake: false, overtakeShare: 1, curves: 'base' as never, alt1Sector: false,
+    cutStepW: 150_000, cutRateWps: 100_000, resetSector: false, boost: false, boostCapped: true, boostHoldOnly: false, share: 1, fillShare: 0.5,
+    valueSPerMJ: 0.2, deployAboveSPerMJ: 1e6, superclipBelowSPerMJ: 1e6, superclipRoomJ: 4e6,
+  };
+  for (const [n, over] of [
+    [2500, {}], [400, {}], [50, { speedKmh: 205 }], [300, { speedKmh: 260 }], [10, { throttle: 0 }], [800, { speedKmh: 260 }],
+    [50, { speedKmh: 205 }], [5, { resetSector: true, speedKmh: 205 }], [300, { speedKmh: 260 }],
+  ] as [number, Partial<ErsIn>][]) {
+    const i = { ...base, ...over };
+    let dc = 0;
+    for (let k = 0; k < n; k++) {
+      dc = c.step(i);
+      c.lastDcW = dc;
+    }
+    line('S ers run', [String(n), ...ersIns(i)], [hex(dc), ...ersState(c), b01(c.boosting), b01(c.clipping), b01(c.isStandingStart)]);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // kerb-hits.ts
 
@@ -730,6 +792,25 @@ for (let c = 0; c < 120; c++) {
   const fz = val(0, 12000, 0.03), grounded = rand() < 0.9, stat = uni(2000, 6000), h = pick([0.0005, 0.001, 0.002]);
   kh.stepKerbHit(s, fz, grounded, stat, h);
   line('hstep', [...before, hex(fz), b01(grounded), hex(stat), hex(h)], [...kerbState(s), hex(kh.rawKerbHitLevel(s, stat)), hex(kh.kerbHitLevel(s, stat))]);
+}
+// The felt threshold met exactly (static load = 4 × the hit), and the felt run's hold met exactly
+for (let c = 0; c < 8; c++) {
+  const h = pick([0.0005, 0.002]);
+  const s0: KS = { loadFastN: 4000, loadMeanN: 3600, hitN: -10, hitPowN2: 1e5, hitRateHz: 0, sinceHitS: 0.1, armed: false, sinceFeltS: 0.1, feltRun: 2, feltArmed: true };
+  const probe = { ...s0 };
+  kh.stepKerbHit(probe, 5200, true, 4000, h);
+  const exact = c % 2 === 0;
+  const stat = exact ? probe.hitN * 4 : probe.hitN * 2;
+  if (!exact) {
+    // since + h lands on the hold exactly
+    let sf = kh.KERB_HIT_RATE_HOLD_S - h;
+    while (sf + h > kh.KERB_HIT_RATE_HOLD_S) sf = nextAfter(sf, -1);
+    while (sf + h < kh.KERB_HIT_RATE_HOLD_S) sf = nextAfter(sf, 1);
+    s0.sinceFeltS = sf;
+  }
+  const before = kerbState(s0);
+  kh.stepKerbHit(s0, 5200, true, stat, h);
+  line('hstep', [...before, hex(5200), '1', hex(stat), hex(h)], [...kerbState(s0), hex(kh.rawKerbHitLevel(s0, stat)), hex(kh.kerbHitLevel(s0, stat))]);
 }
 // Sequences: asphalt, ridged and slotted kerbs at their passing rates, single bumps, air
 for (let seq = 0; seq < 6; seq++) {
@@ -784,6 +865,19 @@ const randWindow = (withOutline: boolean) => {
   if (withOutline) w.outline = randOutline();
   return w;
 };
+{
+  // NaN and signed-zero clearances through the merge's min
+  const into = randWindow(false), from = randWindow(false);
+  const put = (a: number[], v: number[]) => v.forEach((x, k) => (a[k] = x));
+  put(into.minClearanceM, [NaN, 0, -0, 0.02]);
+  put(from.minClearanceM, [0.01, -0, 0, NaN]);
+  put(into.peakN, [NaN, -0, 0, 1]);
+  put(from.peakN, [1, 0, -0, NaN]);
+  const before = plankFields(into);
+  const fromF = plankFields(from);
+  pc.mergePlankContact(into, from);
+  line('pmerge', [...before, '|', ...fromF], plankFields(into));
+}
 for (let c = 0; c < 26; c++) {
   const into = randWindow(c % 3 === 0);
   const from = randWindow(c % 2 === 0);
