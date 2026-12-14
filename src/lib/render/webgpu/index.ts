@@ -26,7 +26,7 @@ import "./mip-bias";
 // `?profile`: names the object and material behind three's "Vertex attribute not found" warning
 import "./attribute-probe";
 import "./probe-grid";
-import "./asphalt";
+import { bakeTrackFluxCoords, bindAsphaltTrackFlux, enableAsphaltTrackFlux, setAsphaltTrackFluxLive, type TrackFluxCoords, type TrackFluxLine } from "./asphalt";
 import "./scenery";
 import "./surface-detail";
 // The cars' node patches: tyres, paint and liveries, lamp light and the other cars' beams
@@ -82,6 +82,19 @@ import { installStaticBundles, type StaticBundleStats } from "./static-bundles";
 
 export type { HdrStage, WebGPUPostFx } from "./post";
 export type { TrackFluxGpu, TrackFluxOptions } from "./track-flux";
+export type { TrackFluxCoords, TrackFluxLine } from "./asphalt";
+
+/** The V4 sim's flux on the road (asphalt.ts) */
+export interface V4AsphaltFlux {
+  /** The asphalt built from now on reads the flux (weighted 0 until a live one is bound) */
+  enable(): void;
+  /** World XZ → the flux's lap coordinates, from the circuit's samples */
+  bake(line: TrackFluxLine): TrackFluxCoords;
+  /** The flux the road reads, null for none: true when bound (the WebGPU backend's expanded flux only) */
+  bind(binding: { flux: { texture: THREE.Texture; webgpu: boolean }; coords: TrackFluxCoords } | null): boolean;
+  /** The sim's sector count at its last flux publish: the road reads the flux only above 0 */
+  setLive(sectorCount: number): void;
+}
 
 export interface WebGPUKit {
   readonly ready: true;
@@ -150,6 +163,8 @@ export interface WebGPUKit {
    * texture on the WebGPU backend, the 64 × 4 DataTexture on three's WebGL2 backend
    */
   createTrackFlux(renderer: unknown, texels: Float32Array, opts?: TrackFluxOptions): TrackFluxGpu;
+  /** The V4 sim's flux on the road (asphalt.ts; `?sim=` pages only): `enable()` before the circuit builds */
+  v4Asphalt: V4AsphaltFlux;
   /** Every THREE.Points under `root` swapped for an instanced sprite at WebGL's size (WebGPU draws points one pixel wide) */
   pointsAsSprites(root: THREE.Object3D): void;
   /** Keeps the renderer's pipelines after their last user (call once, after init); null when three can't */
@@ -199,6 +214,7 @@ export function loadWebGPUKit(): WebGPUKit {
         ? createGpuParticles(opts, (renderer as unknown as { reversedDepthBuffer?: boolean }).reversedDepthBuffer === true)
         : null,
     createTrackFlux: (renderer, texels, opts) => createTrackFlux(renderer, texels, opts),
+    v4Asphalt: { enable: enableAsphaltTrackFlux, bake: bakeTrackFluxCoords, bind: bindAsphaltTrackFlux, setLive: setAsphaltTrackFluxLive },
     createNightLights: (scene) => createNightLights(scene as unknown as Parameters<typeof createNightLights>[0]),
     pointsAsSprites: (root) => pointsAsSprites(root as unknown as Parameters<typeof pointsAsSprites>[0]),
     retainPipelines: (renderer) => retainPipelines(renderer),

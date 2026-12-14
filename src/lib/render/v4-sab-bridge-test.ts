@@ -13,8 +13,12 @@
  *     StorageTexture, dispatches with the synchronous compute and warms with compileComputeAsync
  *  5. No banned r187 API in src/lib/render/ code, and every StorageTexture / instancedArray in webgpu/*.ts sits in a
  *     file that checks `isWebGPUBackend`
+ *  6. The V4 flux on the road (webgpu/asphalt.ts): the lap coordinates baked from a round circuit, the binding's
+ *     weight (0 unbound, with no sectors, or on the WebGL backend), the node, and the road's shader reading the flux
+ *     only when a `?sim=` page enabled it
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import v8 from "node:v8";
 import vm from "node:vm";
@@ -219,6 +223,12 @@ function fluxMismatches(bridge: V4RenderBridge, sab: SimSharedBufferView, slot: 
   }
   return out;
 }
+
+/** Code only: comments out (a `//` after a colon is a URL, not a comment) */
+const code = (f: string) =>
+  readFileSync(f, "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:])\/\/.*$/gm, "$1");
 
 async function main(): Promise<void> {
   const sab = SimSharedBufferView.create(true);
@@ -512,6 +522,104 @@ async function main(): Promise<void> {
     const bridgeCode = code(path.join(renderDir, "v4-sab-bridge.ts"));
     check("v4-sab-bridge.ts imports no three.js", !/from\s+["']three/.test(bridgeCode) && !/import\(\s*["']three/.test(bridgeCode));
     check("v4-sab-bridge.ts uses no DOM", !/\b(window|document|HTMLElement|navigator|requestAnimationFrame)\b/.test(bridgeCode));
+  });
+
+  await run("the V4 track flux on the asphalt (webgpu/asphalt.ts): lap coordinates, binding, the node", async () => {
+    const THREE = await import("three/webgpu");
+    const asphalt = await import("./webgpu/asphalt");
+    // tsx may hand the module either copy of three/tsl (require's or import()'s): the stack is set on both
+    const TSL = await import("three/tsl");
+    const tslCopies = [TSL, createRequire(path.join(here, "webgpu/asphalt.ts"))("three/tsl") as typeof import("three/tsl")];
+    // A round circuit: radius 100 m, 12 m wide, the lap from (100, 0) towards +Z, the binormal pointing out
+    const R = 100;
+    const N = 240;
+    const total = 2 * Math.PI * R;
+    const samples = Array.from({ length: N }, (_, i) => {
+      const th = (i / N) * 2 * Math.PI;
+      return { s: (i / N) * total, position: { x: R * Math.cos(th), z: R * Math.sin(th) }, binormal: { x: Math.cos(th), z: Math.sin(th) }, width: 12 };
+    });
+    const t0 = performance.now();
+    const coords = asphalt.bakeTrackFluxCoords({ samples, totalLengthM: total });
+    const bakeMs = performance.now() - t0;
+    const tex = coords.texture;
+    const { width: w, height: h, data: raw } = tex.image as { width: number; height: number; data: Uint16Array };
+    const data = Array.from(raw, (v) => THREE.DataUtils.fromHalfFloat(v));
+    const at = (x: number, z: number) => {
+      const xi = Math.floor(((x - coords.worldMin.x) / coords.worldSize.x) * w);
+      const zi = Math.floor(((z - coords.worldMin.y) / coords.worldSize.y) * h);
+      const k = (zi * w + xi) * 4;
+      return { s: data[k], lat: data[k + 1], on: data[k + 2] };
+    };
+    console.log(`      a ${w} × ${h} map (${(coords.worldSize.x / w).toFixed(2)} m a texel) baked in ${bakeMs.toFixed(1)} ms`);
+    check("the map: half floats, fetched texel by texel, no mips", tex.type === THREE.HalfFloatType && tex.magFilter === THREE.NearestFilter && tex.minFilter === THREE.NearestFilter && !tex.generateMipmaps && w > 100 && w <= 1024);
+    const huge = asphalt.bakeTrackFluxCoords({ samples: samples.map((p) => ({ ...p, position: { x: p.position.x * 40, z: p.position.z * 40 } })), totalLengthM: total * 40 });
+    const hw = (huge.texture.image as { width: number }).width;
+    check("a 25 km circuit: capped at 1024 a side", hw === 1024 && (huge.texture.image as { height: number }).height === 1024, String(hw));
+    huge.texture.dispose();
+    const q = at(0, R);
+    check("a quarter lap on: s 0.25, on the line, on the road", Math.abs(q.s - 0.25) < 0.01 && Math.abs(q.lat - 0.5) < 0.2 && q.on === 1, JSON.stringify(q));
+    const out = at(0, R + 4.5);
+    const inn = at(0, R - 4.5);
+    check("across the road: out past the line > 0.5, in < 0.5", out.lat > 0.7 && inn.lat < 0.3 && out.on === 1 && inn.on === 1, `${out.lat} ${inn.lat}`);
+    check("the infield is off the road, the kerb's gutter on it", at(0, 0).on === 0 && at(0, R - 20).on === 0 && at(-R - 7, 0).on === 1);
+    const before = at(R, -3);
+    const after = at(R, 3);
+    check("either side of the line: the lap's end and its start, not blended", before.s > 0.98 && after.s < 0.02, `${before.s} ${after.s}`);
+
+    // The binding
+    const st0 = asphalt.asphaltTrackFluxState();
+    check("off until a page asks (no ?sim=: the road's shader has no flux in it)", !st0.enabled && !st0.bound && st0.weight === 0);
+    const flux = new THREE.StorageTexture(64, 64);
+    check("a WebGL backend's 64 × 4 flux is not read", !asphalt.bindAsphaltTrackFlux({ flux: { texture: new THREE.DataTexture(), webgpu: false }, coords }) && !asphalt.asphaltTrackFluxState().bound);
+    asphalt.setAsphaltTrackFluxLive(64);
+    check("nothing bound: weight 0 whatever the sectors", asphalt.asphaltTrackFluxState().weight === 0);
+    check("the WebGPU backend's expanded flux binds", asphalt.bindAsphaltTrackFlux({ flux: { texture: flux, webgpu: true }, coords }) && asphalt.asphaltTrackFluxState().bound);
+    asphalt.setAsphaltTrackFluxLive(0);
+    const w0 = asphalt.asphaltTrackFluxState().weight;
+    asphalt.setAsphaltTrackFluxLive(64);
+    const w1 = asphalt.asphaltTrackFluxState().weight;
+    asphalt.bindAsphaltTrackFlux(null);
+    check("weight 0 with no sectors, 1 with them, 0 once unbound", w0 === 0 && w1 === 1 && asphalt.asphaltTrackFluxState().weight === 0 && !asphalt.asphaltTrackFluxState().bound);
+    asphalt.enableAsphaltTrackFlux();
+    check("enable()", asphalt.asphaltTrackFluxState().enabled);
+    // Built on a stack of its own, as a material's build would: its branches and the binding's uniform in the graph
+    const stack = (TSL.stack as unknown as () => { nodes: unknown[] })();
+    const prev = tslCopies.map((t) => t.getCurrentStack());
+    for (const t of tslCopies) t.setCurrentStack(stack as never);
+    let node: { isNode?: boolean } | null = null;
+    try {
+      node = asphalt.asphaltTrackFluxAt(TSL.positionWorld.xz as never) as unknown as { isNode?: boolean };
+    } finally {
+      tslCopies.forEach((t, i) => t.setCurrentStack(prev[i]));
+    }
+    const seen = new Set<unknown>();
+    const refs: unknown[] = [];
+    const textures: unknown[] = [];
+    const walk = (n: unknown, depth: number): void => {
+      if (!n || typeof n !== "object" || seen.has(n) || depth > 60 || ArrayBuffer.isView(n)) return;
+      seen.add(n);
+      const o = n as Record<string, unknown>;
+      if ((o as { isTexture?: boolean }).isTexture) {
+        textures.push(o);
+        return;
+      }
+      if (/Reference/.test((o.constructor as { name?: string } | undefined)?.name ?? "")) refs.push(o);
+      for (const v of Object.values(o)) walk(v, depth + 1);
+    };
+    walk(stack, 0);
+    check("the flux at a world XZ is a node, its branches on the stack", node?.isNode === true && stack.nodes.length > 0, `${stack.nodes.length}`);
+    // (the branches' bodies, with the two textures, are built by the material's build: here only their gate is)
+    const names = [...seen].map((o) => ((o as { constructor?: { name?: string } }).constructor?.name ?? "")).filter(Boolean);
+    check("the graph: the weight's reference, and the branch it gates on the stack", refs.length >= 1 && names.some((n) => /Conditional|If/.test(n)) && textures.length === 0, `${refs.length} references; ${[...new Set(names)].join(",")}`);
+
+    // The road's shader: the flux only behind `enabled`, every use of it inside that, folded with max (0 changes nothing)
+    const src = code(path.join(renderDir, "webgpu/asphalt.ts"));
+    check("the asphalt builds the flux only when enabled", /const v4 = v4Flux\.enabled \? asphaltTrackFluxAt\(P\.xz\) : null;/.test(src));
+    const uses = src.split("\n").filter((l) => /\bv4\.[xyzw]\b|\bv4Marble\b/.test(l));
+    const guarded = src.split("\n").filter((l) => /if \(v4\)/.test(l)).length;
+    check("each read of it is guarded and folded by max or a 0-weighted mix", guarded >= 4 && uses.every((l) => /if \(v4\)|max\(|mix\(|v4Marble = float\(0\.0\)/.test(l)), uses.join(" | "));
+    tex.dispose();
+    flux.dispose();
   });
 
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 render bridge checks passed.`);
