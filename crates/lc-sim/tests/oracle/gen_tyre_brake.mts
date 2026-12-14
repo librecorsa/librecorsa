@@ -261,8 +261,15 @@ for (let i = 0; i < 160; i++) {
   );
   if (Number.isFinite(t.tanPeak0) && t.tanPeak0 > 0 && Number.isFinite(t.longStiffnessMult)) brushTyres.push(t);
 }
+// An infinite combined-slip exponent passes the `> 0` test: Math.pow(1, Infinity) is NaN where IEEE pow gives 1
+for (const combinedExponent of [Infinity, -Infinity]) {
+  const comp = Object.keys(AMG_GT3_CONFIG.tyreCompounds)[0];
+  const m = { ...AMG_GT3_CONFIG.tyreCompounds[comp].modelData, combinedExponent };
+  const t = br.createBrushTyre(m, 0.14, 4000);
+  line('bpreset_exp', ['amg_gt3', comp, combinedExponent, 0.14, 4000], BRUSH_KEYS.map((k) => t[k]));
+}
 // Hand-built tyres for the exponent and falloff branches
-for (const exponent of [2, 1.5, 2.5, 3]) {
+for (const exponent of [2, 1.5, 2.5, 3, Infinity]) {
   for (const falloffSpeed of [0, 1.5]) {
     brushTyres.push({ ...brushTyres[0], exponent, falloffSpeed, speedSensitivity: falloffSpeed ? 0.001 : 0.004 });
   }
@@ -279,8 +286,10 @@ for (let i = 0; i < N(1200); i++) {
   br.brushForces(t, kappa, tanA, peak, o);
   line('bforces', [ti, kappa, tanA, peak], [o.fx, o.fy, o.slipNorm]);
 }
-// The adhesion-to-sliding boundary: pure slip at u = 1 and a ulp either side
-for (let ti = 0; ti < brushTyres.length; ti += 5) {
+// The adhesion-to-sliding boundary: pure slip at u = 1 and a ulp either side, on every fifth tyre and the
+// infinite-exponent ones (where |u| = 1 meets Math.pow(1, Infinity))
+for (let ti = 0; ti < brushTyres.length; ti += 1) {
+  if (ti % 5 !== 0 && brushTyres[ti].exponent !== Infinity) continue;
   const t = brushTyres[ti];
   const peak = t.tanPeak0;
   for (const tanA of around(peak)) {
@@ -492,6 +501,10 @@ for (let i = 0; i < N(900); i++) {
   const ramp = pick([0, 0.3, 1, nextAfter(1, -1), -0.2, uni(0, 0.6)]);
   const exp = pick([1, 1, 2, 0.5, 1.7, nextAfter(1, 1), uni(0.5, 3)]);
   line('bmig', [base, pedal, range, ramp, exp], [bp.computeDynamicBrakeMigration(base, pedal, range, ramp, exp)]);
+}
+// Non-finite exponents at the pedal's ends: Math.pow(1, ±Infinity | NaN) is NaN, Math.pow(0, NaN) too
+for (const exp of [NaN, Infinity, -Infinity]) for (const pedal of [0, 0.5, 1]) for (const ramp of [0, 0.3]) {
+  line('bmig', [0.55, pedal, 0.06, ramp, exp], [bp.computeDynamicBrakeMigration(0.55, pedal, 0.06, ramp, exp)]);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -78,6 +78,14 @@ pub(crate) mod js {
         if x.is_finite() { x } else { fallback }
     }
 
+    /// `Math.pow(x, y)`: `lc_math::det64::powf`, but NaN for a NaN exponent and
+    /// for a base of ±1 to an infinite power, where IEEE `pow` gives 1.
+    #[inline]
+    #[must_use]
+    pub fn pow(x: f64, y: f64) -> f64 {
+        if y.is_nan() || (y.is_infinite() && x.abs() == 1.0) { f64::NAN } else { lc_math::det64::powf(x, y) }
+    }
+
     /// V8's `Math.hypot(x, y)`: the larger magnitude times the square root of
     /// the Kahan-summed squares of both over it (`src/builtins/math.tq`). Only
     /// IEEE operations, so the same bits on every target; ∞ beats NaN.
@@ -134,6 +142,16 @@ mod tests {
         assert_eq!(js::min(-1.0, 2.0), -1.0);
         assert_eq!(js::finite_or(f64::INFINITY, 3.0), 3.0);
         assert!(js::finite_or(-0.0, 3.0).is_sign_negative());
+    }
+
+    #[test]
+    fn js_pow_keeps_maths_nans() {
+        for (x, y) in [(1.0, f64::INFINITY), (1.0, f64::NEG_INFINITY), (-1.0, f64::INFINITY), (1.0, f64::NAN), (0.5, f64::NAN)] {
+            assert!(js::pow(x, y).is_nan(), "pow({x}, {y})");
+        }
+        assert_eq!(js::pow(f64::NAN, 0.0), 1.0);
+        assert_eq!(js::pow(0.0, f64::INFINITY), 0.0);
+        assert_eq!(js::pow(2.0, 0.5), core::f64::consts::SQRT_2);
     }
 
     #[test]

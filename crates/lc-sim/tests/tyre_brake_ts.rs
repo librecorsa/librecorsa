@@ -121,7 +121,7 @@ fn module_of(tag: &str) -> &'static str {
         "rflags" | "rfull" | "rtg" => "sim_realism",
         "auxk" | "wgm" | "cgr" | "fsv" | "dirt" | "S dirt" => "tyre_aux",
         "fsk" | "fsec" | "fsg" => "flat_spot",
-        "btyre" | "bpreset" | "bsynth" | "bforces" | "bpst" | "bcurve" | "bstiff" | "brelax" | "bspeed" => "brush_tyre",
+        "btyre" | "bpreset" | "bpreset_exp" | "bsynth" | "bforces" | "bpst" | "bcurve" | "bstiff" | "brelax" | "bspeed" => "brush_tyre",
         "ftk" | "dos" | "dosx" | "fstep" | "S flash" | "dog" => "tyre_flash_thermal",
         "bdt" | "pcurve" | "pcurve_empty" | "bmu" | "dcreate" | "dreset" | "S disc" | "bmig" => "brake_physics",
         "hconst" | "hparams" | "hres" | "hstep" | "S hyd" | "hpb" | "hpd" | "hlg" | "habs" | "hvalve" | "hpulse" | "htc" => {
@@ -333,6 +333,14 @@ fn tyre_brake_modules_match_the_ts() {
                 let (got, want) = (brush_fields(&t), ys(0));
                 for (i, (g, w)) in got.iter().zip(&want).enumerate() {
                     // only the load gain's tan(atan(·)) is transcendental
+                    c.f(&format!("field {i}"), *g, *w, i == 1);
+                }
+            }
+            "bpreset_exp" => {
+                let mut m = compound(preset(a[0]), a[1]).model_data.clone();
+                m.combined_exponent = Some(x(2));
+                let t = create_brush_tyre(&m, x(3), x(4));
+                for (i, (g, w)) in brush_fields(&t).iter().zip(&ys(0)).enumerate() {
                     c.f(&format!("field {i}"), *g, *w, i == 1);
                 }
             }

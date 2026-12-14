@@ -66,7 +66,7 @@ pub fn aquaplane_factor(traits: &WetTyreTraits, water_mm: f64, speed_ms: f64, we
     let w = js::min(1.0, js::max(0.0, js::finite_or(wear, 0.0)));
     let wear_clear_scale = if tread_depth(traits) > 0.0 { 1.0 - 0.55 * w } else { 1.0 - 0.2 * w };
     let capacity =
-        js::max(0.15, traits.clear_mm * wear_clear_scale) * det64::powf(CLEAR_REF_MS / js::max(12.0, speed_ms.abs()), 0.7);
+        js::max(0.15, traits.clear_mm * wear_clear_scale) * js::pow(CLEAR_REF_MS / js::max(12.0, speed_ms.abs()), 0.7);
     let excess = water_mm / capacity;
     1.0 - 0.8 * smoothstep(0.7, 1.8, excess)
 }
@@ -143,7 +143,7 @@ pub fn dynamic_bristle_relaxation_scale(fz_n: f64, fz_ref_n: f64, wetness: f64) 
         return 1.0;
     }
     let load_ratio = js::min(2.5, js::max(0.35, fz_n / js::max(500.0, fz_ref_n)));
-    let footprint_stretch = det64::powf(load_ratio, 0.16);
+    let footprint_stretch = js::pow(load_ratio, 0.16);
     let wet_adhesive_shortening = 1.0 - 0.14 * w;
     js::min(1.22, js::max(0.76, footprint_stretch * wet_adhesive_shortening))
 }

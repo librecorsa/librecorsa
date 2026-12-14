@@ -125,9 +125,9 @@ pub fn brush_slip_stiffness(t: &BrushTyre, peak: f64) -> f64 {
     (3.0 * (1.0 + t.fullness)) / peak
 }
 
-/// The `exp`-norm of `(ax, ay)`: V8's `Math.hypot` for 2, else `(ax^p + ay^p)^(1/p)`.
+/// The `exp`-norm of `(ax, ay)`: V8's `Math.hypot` for 2, else `(ax^p + ay^p)^(1/p)` with `Math.pow`.
 fn p_norm(ax: f64, ay: f64, exp: f64) -> f64 {
-    if exp == 2.0 { js::hypot(ax, ay) } else { det64::powf(det64::powf(ax, exp) + det64::powf(ay, exp), 1.0 / exp) }
+    if exp == 2.0 { js::hypot(ax, ay) } else { js::pow(js::pow(ax, exp) + js::pow(ay, exp), 1.0 / exp) }
 }
 
 /// Combined-slip forces from slip ratio `kappa` and tan(slip angle) `tan_alpha` at a lateral peak slip `peak`.

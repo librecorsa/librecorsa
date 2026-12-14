@@ -223,6 +223,6 @@ pub fn step_brake_disc_thermal(
 pub fn compute_dynamic_brake_migration(base_front_bias: f64, brake_pedal: f64, migration_range: f64, ramp_start: f64, exponent: f64) -> f64 {
     let pedal = js::max(0.0, js::min(1.0, brake_pedal));
     let lin = if ramp_start > 0.0 { js::max(0.0, (pedal - ramp_start) / js::max(1e-6, 1.0 - ramp_start)) } else { pedal };
-    let p = if exponent == 1.0 { lin } else { det64::powf(lin, exponent) };
+    let p = if exponent == 1.0 { lin } else { js::pow(lin, exponent) };
     js::max(0.35, js::min(0.75, base_front_bias + migration_range * p))
 }
