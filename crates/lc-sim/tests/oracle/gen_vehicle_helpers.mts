@@ -694,9 +694,8 @@ function poseDrivetrain(car: any, ins: string[]): void {
   }
 }
 
-reseed(0x64726976);
-for (let c = 0; c < 24; c++) {
-  const ci = [0, 1, 2, 3, 4, 5, 1][c % 7];
+/** One `cd` case on config `ci`: its state, inputs and sub-steps; the car after and its inputs */
+function cdCase(ci: number): { car: any; ins: string[] } {
   const car = newCar(ci);
   const ins: string[] = [String(ci)];
   poseDrivetrain(car, ins);
@@ -715,8 +714,35 @@ for (let c = 0; c < 24; c++) {
   const steps = 1 + Math.floor(rand() * 3);
   const ahead = rand() < 0.5;
   car.ersBrakeAheadAt = ahead ? brakeAheadAt : null;
-  ins.push(...tt.map(hex), String(steps), b01(ahead));
+  // Some start stalled (the controller's delay is longer than the sub-steps): one 0.12 s step under its stall speed
+  const preStall = rand() < 0.3;
+  ins.push(...tt.map(hex), String(steps), b01(ahead), b01(preStall));
+  if (preStall) car.stall.step(0.12, true, 1, 0, 0, 0, 0, 1, 2);
   for (let k = 0; k < steps; k++) car.solveDrivetrain(0.0005, inp, Float64Array.from(tt));
+  return { car, ins };
+}
+/**
+ * Cases steered onto the rarer paths (drawn again until they reach them): the e-axle's torque, MGU-K deploy, the 2025
+ * direct MGU-H → MGU-K deploy, a stalled engine and MGU-K harvest; every other case as drawn
+ */
+const CD_TARGETS: ({ cis: number[]; ok: (car: any) => boolean } | null)[] = [
+  { cis: [2, 3, 4], ok: (car) => car.eAxleTorqueNm !== 0 },
+  { cis: [1, 3, 4, 5], ok: (car) => car.mgukTorque > 0 },
+  { cis: [5], ok: (car) => car.lapDirectDeployJ > 0 },
+  { cis: [0, 1, 2, 5], ok: (car) => car.stall.stalled },
+  { cis: [1, 2, 3, 4, 5], ok: (car) => car.mgukTorque < 0 },
+  null,
+];
+reseed(0x64726976);
+for (let c = 0; c < 24; c++) {
+  const t = CD_TARGETS[c % CD_TARGETS.length];
+  let r = t ? null : cdCase([0, 1, 2, 3, 4, 5, 1][c % 7]);
+  for (let k = 0; t && !r; k++) {
+    if (k === 20000) throw new Error(`cd case ${c}: no draw reached its target`);
+    const d = cdCase(t.cis[k % t.cis.length]);
+    if (t.ok(d.car)) r = d;
+  }
+  const { car, ins } = r!;
   const outs = [
     car.engineOmega, ...car.wheels.flatMap((w: any) => [w.omega, w.driveTorqueNm, w.brakeTorqueNm, w.brakeFrictionTorqueNm, w.brakePressure]),
     car.ersEnergyJ, car.lapDeployJ, car.lapHarvestJ, car.lapMguHHarvestJ, car.lapDirectDeployJ, car.mgukTorque, car.clutchEngagement,

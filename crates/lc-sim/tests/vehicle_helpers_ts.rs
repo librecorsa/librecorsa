@@ -11,6 +11,7 @@ use common::check::Check;
 use lc_sim::config::{DeliveryInput, ErsRegulations, PerformanceModeName, PhysicsTyreCompound};
 use lc_sim::aero_wake::AeroWakeState;
 use lc_sim::plank_contact::PlankContactTelemetry;
+use lc_sim::stall_controller::StallStepInput;
 use lc_sim::vehicle::aero::OpenFlaps;
 use lc_track::{GroundHit, GroundQuery, SurfaceKind, TrackEvolutionSample};
 use common::{hex_f64, numbers_sorted, oracle};
@@ -802,7 +803,12 @@ fn car_drivetrain(c: &mut Check, ins: &[&str], outs: &[&str], cf: &Configs) {
     let tt = [a.x(), a.x(), a.x(), a.x()];
     let steps: usize = a.s().parse().unwrap();
     let ahead = a.b();
+    let pre_stall = a.b();
     a.done();
+    if pre_stall {
+        let i = StallStepInput { dt: 0.12, in_gear: true, engage: 1.0, clutch_pedal: 0.0, throttle: 0.0, engine_omega: 0.0, wheel_side_forward_omega: 0.0, idle_omega: 1.0, stall_omega: 2.0 };
+        car.stall.step(&i);
+    }
     let at: Option<&dyn Fn(f64) -> f64> = if ahead { Some(&brake_ahead_at) } else { None };
     for _ in 0..steps {
         car.solve_drivetrain(0.0005, &inp, &tt, at);
