@@ -1,9 +1,9 @@
 # Cloudflare static-asset headers (copied into ./out by the Next export; ignored by other hosts)
-# Next's build output is content-hashed, so it never changes under the same name. COEP and CORP let dedicated workers
-# loaded from here run cross-origin isolated alongside /play (SharedArrayBuffer / Atomics)
+# Next's build output is content-hashed, so it never changes under the same name. COEP (from /* below) and CORP let
+# dedicated workers loaded from here run cross-origin isolated (SharedArrayBuffer / Atomics). COEP is set once, by
+# /*: Cloudflare joins a header two rules set into one value ("require-corp, require-corp"), which a browser rejects
 /_next/static/*
   Cache-Control: public, max-age=31536000, immutable
-  Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Resource-Policy: same-origin
 
 # Android Trusted Web Activity domain verification (Digital Asset Links)
@@ -21,24 +21,38 @@
   Content-Type: text/plain; charset=utf-8
   Cache-Control: public, max-age=3600
 
-# Only librecorsa.org may show its pages in a frame. In another site's frame they sit among its ads, saves are kept
-# apart from the real site, and wheels and full screen are often blocked (src/lib/embed.ts). X-Frame-Options is for
-# browsers older than frame-ancestors
+# Every page is cross-origin isolated (COOP same-origin + COEP require-corp), so SharedArrayBuffer and Atomics work
+# wherever the game starts, offline shell included (public/sw.js keeps these on the pages it serves). COOP is ignored
+# inside a frame. Only librecorsa.org may show its pages in a frame. In another site's frame they sit among its ads,
+# saves are kept apart from the real site, and wheels and full screen are often blocked (src/lib/embed.ts).
+# X-Frame-Options is for browsers older than frame-ancestors. This Content-Security-Policy sets only frame-ancestors:
+# it has no worker-src or script-src, so it never restricts the blob: workers wasm-bindgen-rayon spawns for the sim's
+# thread pool
 /*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
   Content-Security-Policy: frame-ancestors 'self'
   X-Frame-Options: SAMEORIGIN
 
 # Except the game and the root page that forwards a framed visit to it: there a frame gets a card that sends the
 # player to librecorsa.org (src/components/OfficialSiteGate.tsx), where a refused frame shows only a browser error.
-# These come after /* on purpose: a detach only removes what earlier rules added
+# These come after /* on purpose: a detach only removes what earlier rules added. They keep COOP and COEP from /*, and
+# carry no Cross-Origin-Resource-Policy, so a foreign frame still renders OfficialSiteGate
 /
   ! Content-Security-Policy
   ! X-Frame-Options
 
-# Cross-origin isolation on /play only (keeps non-play pages free of COEP restrictions and keeps external popups on /
-# and /support working). CORP is intentionally omitted here so foreign iframes still render OfficialSiteGate.
 /play
   ! Content-Security-Policy
   ! X-Frame-Options
-  Cross-Origin-Opener-Policy: same-origin
-  Cross-Origin-Embedder-Policy: require-corp
+
+# The sim's WASM builds and wasm-bindgen glue (src/lib/sim/transport/wasm-loader.ts), loaded by the sim worker under
+# isolation. Unhashed names, so every load revalidates (public/sw.js refetches a kept copy missing COEP or CORP).
+# COEP require-corp comes from /*, once
+/wasm/*
+  Cache-Control: public, max-age=0, must-revalidate
+  Cross-Origin-Resource-Policy: same-origin
+
+# The KTX2 transcoder (src/lib/render/ktx2.ts), which runs in a worker of the isolated page (COEP from /*, once)
+/basis/*
+  Cross-Origin-Resource-Policy: same-origin

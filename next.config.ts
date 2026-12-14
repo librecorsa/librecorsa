@@ -28,8 +28,20 @@ const devFetched: NextConfig["rewrites"] = async () => ({
   ],
 });
 
-// Matches public/_headers so `npm run dev` runs /play with crossOriginIsolated === true
+// Matches public/_headers so `npm run dev` runs every page with crossOriginIsolated === true
+const COI_RESOURCE = [
+  { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },
+  { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
+];
 const devHeaders: NextConfig["headers"] = async () => [
+  {
+    source: "/:path*",
+    headers: [
+      { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+      { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },
+    ],
+  },
+  // The game: isolated like every page, and like / it carries no CORP, so a foreign frame still renders OfficialSiteGate
   {
     source: "/play",
     headers: [
@@ -37,13 +49,9 @@ const devHeaders: NextConfig["headers"] = async () => [
       { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },
     ],
   },
-  {
-    source: "/_next/static/:path*",
-    headers: [
-      { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },
-      { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
-    ],
-  },
+  { source: "/_next/static/:path*", headers: COI_RESOURCE },
+  { source: "/wasm/:path*", headers: COI_RESOURCE },
+  { source: "/basis/:path*", headers: COI_RESOURCE },
 ];
 
 // The key the hosted models are sealed with (docs/HOSTED-CONTENT.md; CI's secret, or .env.local): the bundle gets it
