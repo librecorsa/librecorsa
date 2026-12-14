@@ -13,9 +13,10 @@
 //! `clear` is the tread's clearing depth: the grooves' for an intermediate or
 //! a full wet, the micro-texture's for a slick, a worn treaded tyre losing up
 //! to 55 % of it (a slick 20 %). A strip's lift runs 0 to 0.8 past `v_crit,s`.
-//! Under negative camber the outer strip carries least, so it lifts first; the
-//! water wedge lifts the patch's leading edge, shortening it and the pneumatic
-//! trail before the whole patch lets go.
+//! Under negative camber the outer strip carries least, so it lifts first.
+//! Before any strip lets go, the water wedge already works into the patch from
+//! its leading edge, its penetration growing with `(v / v_crit)²` against the
+//! load-weighted critical speed, shortening the patch and its pneumatic trail.
 //!
 //! The film's own grip loss (the wet μ, a slick's boundary loss, deep water) is
 //! the V3 tyre's, without its single-number aquaplaning, which the lift here
@@ -40,7 +41,7 @@ pub const HP_LIFT_MAX: f64 = 0.80;
 pub const HP_LIFT_RAMP: [f64; 2] = [0.85, 1.35];
 /// A film under this lifts nothing; over the second it lifts fully (mm).
 pub const HP_DEPTH_RAMP_MM: [f64; 2] = [0.3, 1.2];
-/// The share of the patch's half-length the water wedge takes at full lift.
+/// The share of the patch's half-length the water wedge takes at full penetration.
 pub const HP_LENGTH_LOSS: f64 = 0.6;
 /// Water depth above which the tyre ploughs (mm).
 pub const PUDDLE_DRAG_FROM_MM: f64 = 0.6;
@@ -81,7 +82,7 @@ pub struct WetV4Output {
     /// The share of the load still on the road, and the strips' shares of it.
     pub grip_load_share: f64,
     pub grip_shares: [f64; 3],
-    /// The patch half-length's share left by the water wedge.
+    /// The patch half-length's share left by the water wedge (it shortens before any strip lifts).
     pub half_length_scale: f64,
     /// The film's grip multiplier without aquaplaning.
     pub film_grip: f64,
@@ -152,6 +153,7 @@ pub fn wet_v4(traits: &WetTyreTraits, inp: &WetV4Input) -> WetV4Output {
     let strip_area = 2.0 * js::max(0.02, inp.half_length_m) * js::max(0.05, inp.width_m) / 3.0;
     let depth_ramp = smoothstep(water, HP_DEPTH_RAMP_MM[0], HP_DEPTH_RAMP_MM[1]) * js::min(1.0, js::max(0.0, inp.severity));
     let mut lifted = 0.0;
+    let mut vc_mean = 0.0;
     let mut kept = [0.0f64; 3];
     for s in 0..3 {
         let p = inp.fz * inp.shares[s] / strip_area / 1000.0;
@@ -162,6 +164,7 @@ pub fn wet_v4(traits: &WetTyreTraits, inp: &WetV4Input) -> WetV4Output {
         out.v_crit_ms[s] = vc;
         out.lift[s] = lift;
         lifted += inp.shares[s] * lift;
+        vc_mean += inp.shares[s] * vc;
         kept[s] = inp.shares[s] * (1.0 - lift);
     }
     let kept_sum = kept[0] + kept[1] + kept[2];
@@ -170,7 +173,9 @@ pub fn wet_v4(traits: &WetTyreTraits, inp: &WetV4Input) -> WetV4Output {
     if kept_sum > 0.0 {
         out.grip_shares = [kept[0] / kept_sum, kept[1] / kept_sum, kept[2] / kept_sum];
     }
-    out.half_length_scale = 1.0 - HP_LENGTH_LOSS * out.hydroplane_ratio;
+    // The wedge's penetration from the leading edge, (v / v_crit)² against the load-weighted critical speed
+    let reach = if vc_mean > 0.0 { js::min(1.0, (v / vc_mean) * (v / vc_mean)) } else { 1.0 };
+    out.half_length_scale = 1.0 - HP_LENGTH_LOSS * reach * depth_ramp;
 
     let drainage = js::min(0.9, clear / js::max(0.1, water));
     if water > PUDDLE_DRAG_FROM_MM && v > 1.0 {
