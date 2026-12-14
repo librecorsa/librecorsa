@@ -2,8 +2,8 @@
 //! `fushimi::cr`, so each result is the unique nearest `f64` to the exact value and
 //! therefore identical on every target.
 //!
-//! [`powf_fast`] is the one exception: `alice-det-math`'s `powf64`, bit-exact but not
-//! correctly rounded, with its inputs clamped to the domain where it is accurate.
+//! [`powf_fast`] is the one exception: inside its guarded domain it is
+//! `alice-det-math`'s `powf64`, bit-exact but not correctly rounded.
 
 use fushimi::cr;
 
@@ -161,20 +161,22 @@ pub const POWF_FAST_X_MAX: f64 = 1e3;
 /// Bound on `|y|` for [`powf_fast`].
 pub const POWF_FAST_Y_ABS_MAX: f64 = 8.0;
 
-/// Faster bit-exact `x^y` (within 16 ulp), from `alice-det-math`'s `powf64`.
+/// Bit-exact `x^y` (within 16 ulp) from `alice-det-math`'s `powf64`, guarded to
+/// `x ∈ [1e-3, 1e3]`, `|y| ≤ 8`.
 ///
-/// Outside `x ∈ [1e-3, 1e3]`, `|y| ≤ 8` that function can return wrong values, so
-/// `x` and `y` are clamped into that domain first. NaN inputs give NaN. Use
-/// [`powf`] when the inputs can leave the domain.
+/// Outside that domain `powf64` can return wrong values (not just less accurate
+/// ones), so those inputs, NaN included, go to the correctly rounded [`powf`]
+/// instead. Each input still maps to one fixed result on every target.
 #[inline]
 #[must_use]
 pub fn powf_fast(x: f64, y: f64) -> f64 {
-    if x.is_nan() || y.is_nan() {
-        return f64::NAN;
+    let in_domain = (POWF_FAST_X_MIN..=POWF_FAST_X_MAX).contains(&x)
+        && (-POWF_FAST_Y_ABS_MAX..=POWF_FAST_Y_ABS_MAX).contains(&y);
+    if in_domain {
+        alice_det_math::powf64(x, y)
+    } else {
+        powf(x, y)
     }
-    let xc = x.clamp(POWF_FAST_X_MIN, POWF_FAST_X_MAX);
-    let yc = y.clamp(-POWF_FAST_Y_ABS_MAX, POWF_FAST_Y_ABS_MAX);
-    alice_det_math::powf64(xc, yc)
 }
 
 #[cfg(test)]
@@ -198,10 +200,12 @@ mod tests {
     }
 
     #[test]
-    fn powf_fast_clamps_domain() {
+    fn powf_fast_guards_domain() {
         assert!(powf_fast(f64::NAN, 1.0).is_nan());
-        assert_eq!(powf_fast(1e9, 1.0), powf_fast(1e3, 1.0));
-        assert_eq!(powf_fast(2.0, 100.0), powf_fast(2.0, 8.0));
+        assert_eq!(powf_fast(0.0, 2.0), 0.0);
+        assert_eq!(powf_fast(1e9, 1.0), 1e9);
+        assert_eq!(powf_fast(2.0, 100.0), powf(2.0, 100.0));
+        assert_eq!(powf_fast(1.0 - f64::EPSILON / 2.0, 1e15), powf(1.0 - f64::EPSILON / 2.0, 1e15));
         let rel = (powf_fast(2.0, 0.5) - core::f64::consts::SQRT_2).abs() / core::f64::consts::SQRT_2;
         assert!(rel < 1e-14);
     }

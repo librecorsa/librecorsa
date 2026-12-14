@@ -93,24 +93,13 @@ pub fn log10(x: f32) -> f32 {
     alice_det_math::log10(x)
 }
 
-/// Lower bound of the `x` domain of [`powf`].
-pub const POWF_X_MIN: f32 = 1e-3;
-/// Upper bound of the `x` domain of [`powf`].
-pub const POWF_X_MAX: f32 = 1e3;
-/// Bound on `|y|` for [`powf`].
-pub const POWF_Y_ABS_MAX: f32 = 8.0;
-
-/// `x^y` (≤ 1 ulp) with `x` clamped to `[1e-3, 1e3]` and `y` to `[-8, 8]`, the
-/// domain over which `alice-det-math` measures its accuracy. NaN inputs give NaN.
+/// `x^y`, evaluated as `exp64(y · ln64 x)` and rounded once to `f32`: ≤ 1 ulp over
+/// the measured domain `x ∈ [1e-3, 1e3]`, `|y| ≤ 8`, and still bit-exact (only less
+/// accurate) outside it. IEEE rules for `x = 0`, `y = 0`, `x = 1`; NaN for `x < 0`.
 #[inline]
 #[must_use]
 pub fn powf(x: f32, y: f32) -> f32 {
-    if x.is_nan() || y.is_nan() {
-        return f32::NAN;
-    }
-    let xc = x.clamp(POWF_X_MIN, POWF_X_MAX);
-    let yc = y.clamp(-POWF_Y_ABS_MAX, POWF_Y_ABS_MAX);
-    alice_det_math::powf(xc, yc)
+    alice_det_math::powf(x, y)
 }
 
 /// `x^n` by repeated squaring in a fixed order.
@@ -163,10 +152,10 @@ mod tests {
     }
 
     #[test]
-    fn powf_guard() {
+    fn powf_edges() {
         assert!(powf(f32::NAN, 1.0).is_nan());
-        assert_eq!(powf(0.0, 2.0), powf(1e-3, 2.0));
-        assert_eq!(powf(2.0, 20.0), powf(2.0, 8.0));
+        assert_eq!(powf(0.0, 2.0), 0.0);
+        assert_eq!(powf(2.0, 0.0), 1.0);
         assert_eq!(powf(2.0, 3.0), 8.0);
     }
 }
