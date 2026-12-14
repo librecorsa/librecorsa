@@ -114,6 +114,7 @@ class FakeWorld implements WasmSimWorldLike {
   track: TrackColliderBuffers | null = null;
   walls: TrackWallBuffers | null = null;
   setups: (ChassisSetup | null)[] = new Array(MAX_GRID_CARS).fill(null);
+  configs = new Map<number, string>();
   water = 0;
   inputSum = 0;
   lastCmdSeq = 0;
@@ -133,7 +134,12 @@ class FakeWorld implements WasmSimWorldLike {
   load_setup_lcs4(carIdx: number, bytes: Uint8Array): void {
     this.setups[carIdx] = decodeChassisSetupWire(bytes);
   }
+  register_car_config_json(code: number, json: string): void {
+    JSON.parse(json);
+    this.configs.set(code, json);
+  }
   spawn_car(carIdx: number, code: number, x: number, y: number, z: number, yaw: number, speed: number): void {
+    if (code >= 2 && !this.configs.has(code)) throw new Error(`unknown vehicle code ${code}`);
     this.cars[carIdx] = { code, x, y, z, yaw, speed };
   }
   set_water_mm(mm: number): void {
@@ -322,6 +328,18 @@ async function sixHundred(label: string, shared: boolean, mode: "mt" | "st"): Pr
     check(`${label}: track decoded by the world`, world.track?.tris.length === 18 && world.track.layers[0].name === "Track_Collider_Road" && world.walls?.segments[3] === 10);
     await t.applySetup(0, SETUP);
     check(`${label}: LCS4 setup decoded`, world.setups[0]?.springFrontPct === 6 && world.setups[0]?.heaveInerterFrontPct === 25 && world.setups[0]?.diffRampPowerDeg === 7);
+    check(`${label}: an unregistered code refused, transport not latched`, (await rejection(t.spawnCar(0, 7, { x: 1, y: 0.5, z: 2, yawRad: 0, speedMs: 50 })))?.kind === "world" && t.failed === null);
+    await t.registerCarConfigJson(7, '{"chassis":{"totalMassKg":1250}}');
+    await t.registerCarConfigJson(8, '{"chassis":{"totalMassKg":1000}}');
+    check(`${label}: car configs registered by code`, world.configs.get(7) === '{"chassis":{"totalMassKg":1250}}' && world.configs.size === 2);
+    check(
+      `${label}: bad registrations rejected, transport not latched`,
+      (await rejection(t.registerCarConfigJson(-1, "{}")))?.kind === "bad-request" &&
+        (await rejection(t.registerCarConfigJson(2.5, "{}")))?.kind === "bad-request" &&
+        (await rejection(t.registerCarConfigJson(9, "")))?.kind === "bad-request" &&
+        (await rejection(t.registerCarConfigJson(9, "not json")))?.kind === "world" &&
+        t.failed === null
+    );
     await t.spawnCar(0, 7, { x: 1, y: 0.5, z: 2, yawRad: 0, speedMs: 50 });
     await t.spawnCar(1, 8, { x: -10, y: 0.5, z: 2, yawRad: 0, speedMs: 40 });
     await t.setWaterMm(0.75);
@@ -447,6 +465,20 @@ async function main(): Promise<void> {
       check("later calls reject with it", (await rejection(r.transport.step(1))) === err && (await rejection(r.transport.stateHash())) === err);
       await r.transport.dispose();
       check("dispose after it: no throw, worker ended", r.terminated());
+    } finally {
+      r.end();
+    }
+  });
+
+  await run("4. a build whose world cannot register car configs: refused, transport not latched", async () => {
+    class OldWorld extends FakeWorld {}
+    (OldWorld.prototype as { register_car_config_json?: unknown }).register_car_config_json = undefined;
+    const r = rig({ shared: false, mode: "st", autoStep: false, module: fakeModule({ WasmSimWorld: OldWorld }) });
+    try {
+      await r.transport.init();
+      const err = await rejection(r.transport.registerCarConfigJson(4, "{}"));
+      check("no-world, not latched", err?.kind === "no-world" && /cannot register/.test(err.message) && r.transport.failed === null, String(err?.message));
+      await r.transport.dispose();
     } finally {
       r.end();
     }

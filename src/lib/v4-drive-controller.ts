@@ -5,7 +5,8 @@
  *
  *   const drive = new V4DriveController();
  *   await drive.start({ vehicle, search: location.search, renderer, webgpuKit, webHidFfb });
- *   await drive.loadTrack(...); await drive.applySetup(0, chassis); await drive.spawnCar(0, code, pose);
+ *   await drive.loadTrack(...); await drive.applySetup(0, chassis);
+ *   if (!isBuiltinVehicleCode(code)) await drive.registerCarConfigJson(code, json); await drive.spawnCar(0, code, pose);
  *   // each display frame: drive.sendInput(write); const t = drive.tick(now, renderer);
  *   await drive.dispose();
  *
@@ -176,6 +177,11 @@ export class V4DriveController {
   /** The control calls reject (never throw) before `start()` and after `dispose()` */
   async loadTrack(track: V4TrackLoad): Promise<void> {
     return this.live().loadTrack(track);
+  }
+
+  /** A car's config JSON under `vehicleCode` (vehicle-codes.ts): a code with no built-in car needs it before `spawnCar` */
+  async registerCarConfigJson(vehicleCode: number, json: string): Promise<void> {
+    return this.live().registerCarConfigJson(vehicleCode, json);
   }
 
   async spawnCar(carIdx: number, vehicleCode: number, pose: SpawnPose): Promise<void> {

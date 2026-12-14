@@ -10,7 +10,7 @@
  * another ABI rejects with the `SidecarAbiMismatchError`, and `noFallback` rejects on any sidecar failure.
  *
  * Sidecar control: the track by id (`loadTrack({trackId})`: lc-desktop loads its own copy), the rest as text-frame
- * requests (`applySetup` with the LCS4 bytes in base64, `spawnCar`, `setWaterMm`, `step`, `stateHash`).
+ * requests (`applySetup` with the LCS4 bytes in base64, `registerCarConfig` with the config JSON, `spawnCar`, `setWaterMm`, `step`, `stateHash`).
  * WASM control: the track from its collider buffers (`loadTrack({ground, walls})`), the rest as the worker defines.
  *
  * Worker-safe: no DOM, no three.js.
@@ -61,6 +61,8 @@ export interface V4SimTransport {
   sendInput(write: (cmd: InputCommandView) => void): boolean;
   loadTrack(track: V4TrackLoad): Promise<void>;
   applySetup(carIdx: number, setup: Partial<ChassisSetup>): Promise<void>;
+  /** A car's config JSON under `vehicleCode` (vehicle-codes.ts): a code with no built-in car needs it before `spawnCar` */
+  registerCarConfigJson(vehicleCode: number, json: string): Promise<void>;
   spawnCar(carIdx: number, vehicleCode: number, pose: SpawnPose): Promise<void>;
   setWaterMm(waterMm: number): Promise<void>;
   /** `steps` fixed steps in lockstep; the HUD's `tick_seq` after them */
@@ -123,6 +125,10 @@ class SidecarV4 implements V4SimTransport {
   async applySetup(carIdx: number, setup: Partial<ChassisSetup>): Promise<void> {
     const lcs4 = new Uint8Array(encodeChassisSetupWire(setup));
     await this.sc.control("applySetup", { carIdx, lcs4: base64(lcs4) });
+  }
+
+  async registerCarConfigJson(vehicleCode: number, json: string): Promise<void> {
+    await this.sc.control("registerCarConfig", { vehicleCode, json });
   }
 
   async spawnCar(carIdx: number, vehicleCode: number, pose: SpawnPose): Promise<void> {
@@ -189,6 +195,10 @@ class WasmV4 implements V4SimTransport {
 
   applySetup(carIdx: number, setup: Partial<ChassisSetup>): Promise<void> {
     return this.t.applySetup(carIdx, setup);
+  }
+
+  registerCarConfigJson(vehicleCode: number, json: string): Promise<void> {
+    return this.t.registerCarConfigJson(vehicleCode, json);
   }
 
   spawnCar(carIdx: number, vehicleCode: number, pose: SpawnPose): Promise<void> {

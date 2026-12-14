@@ -190,6 +190,10 @@ class FakeWorld implements WasmSimWorldLike {
   load_setup_lcs4(_carIdx: number, bytes: Uint8Array): void {
     this.setups.push(bytes.slice());
   }
+  readonly configs = new Map<number, string>();
+  register_car_config_json(code: number, json: string): void {
+    this.configs.set(code, json);
+  }
   spawn_car(): void {}
   set_water_mm(): void {}
   step_500hz(img: Uint8Array, steps: number): number {
@@ -534,12 +538,13 @@ async function main(): Promise<void> {
       check("2. applySetup went to car indexes 0, 1, 2", sock.texts.filter((m) => m.type === "applySetup").map((m) => m.carIdx).join() === "0,1,2");
 
       await drive.loadTrack({ trackId: "valencia" });
+      await drive.registerCarConfigJson(3, '{"chassis":{}}');
       await drive.spawnCar(0, 3, { x: 1, y: 2, z: 3, yawRad: 0.5, speedMs: 0 });
       await drive.setWaterMm(0.4);
       const tickSeq = await drive.step(5);
       const hex = await drive.stateHash();
       const of = (t: string) => sock.texts.find((m) => m.type === t);
-      check("2. forwarded control calls", of("loadTrack")?.trackId === "valencia" && of("spawnCar")?.vehicleCode === 3 && of("setWaterMm")?.waterMm === 0.4 && tickSeq === 5 && hex === "a".repeat(64));
+      check("2. forwarded control calls", of("loadTrack")?.trackId === "valencia" && of("registerCarConfig")?.vehicleCode === 3 && of("registerCarConfig")?.json === '{"chassis":{}}' && of("spawnCar")?.vehicleCode === 3 && of("setWaterMm")?.waterMm === 0.4 && tickSeq === 5 && hex === "a".repeat(64));
 
       let poses = 0;
       let fluxes = 0;
@@ -609,6 +614,8 @@ async function main(): Promise<void> {
         const world = FakeWorld.last!;
         const [lmdh, liana] = world.setups.map((b) => decodeChassisSetupWire(b));
         check("3. the worker got lc-lmdh's six, liana's at 0", world.setups.length === 2 && V4_CHASSIS_KEYS.every((k) => lmdh[k] === V4_SET[k]) && v4Of(liana).every((v) => v === 0));
+        await drive.registerCarConfigJson(4, '{"chassis":{}}');
+        check("3. registerCarConfigJson reaches the worker's world", world.configs.get(4) === '{"chassis":{}}');
         await drive.spawnCar(0, 1, { x: 0, y: 0, z: 0, yawRad: 0, speedMs: 0 });
         let echoed = 0;
         let poses = 0;

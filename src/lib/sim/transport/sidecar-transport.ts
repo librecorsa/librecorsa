@@ -246,8 +246,8 @@ export class SidecarTransport {
   }
 
   /**
-   * Any other text-frame request (`applySetup`, `spawnCar`, `setWaterMm`, `step`, `stateHash`: v4-transport.ts sends
-   * them): `{...body, type, id}`, resolved with the sidecar's ack, rejected on its error
+   * Any other text-frame request (`applySetup`, `registerCarConfig` `{vehicleCode, json}`, `spawnCar`, `setWaterMm`,
+   * `step`, `stateHash`: v4-transport.ts sends them): `{...body, type, id}`, resolved with the sidecar's ack, rejected on its error
    */
   control(type: string, body: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     return this.request(type, body) as Promise<Record<string, unknown>>;

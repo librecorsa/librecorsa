@@ -122,6 +122,12 @@ export interface WasmSimWorldLike {
   load_walls_lctw(bytes: Uint8Array): void;
   /** An `LCS4` v1 chassis setup (setup-wire.ts) for car `carIdx` (0..19) */
   load_setup_lcs4(carIdx: number, bytes: Uint8Array): void;
+  /**
+   * The car `vehicleCode` names, from its `CarPhysicsConfig` JSON (vehicle-codes.ts `carConfigToJson`): a code with no
+   * built-in car (2 and up) must be registered before `spawn_car` names it; registering a built-in code replaces its
+   * config and drops its garage tables. Optional only so an older build is refused by the worker, not by a TypeError
+   */
+  register_car_config_json?(vehicleCode: number, json: string): void;
   spawn_car(carIdx: number, vehicleCode: number, x: number, y: number, z: number, yawRad: number, speedMs: number): void;
   set_water_mm(waterMm: number): void;
   step_500hz(sabBytes: Uint8Array, steps: number): number;

@@ -16,6 +16,7 @@
  *               answered by {type:"ready", id, mode, threads, gridCap, abiSha256, goldenSha256, fallbackReason, useSab}
  *   loadTrack   {lctg: Uint8Array, lctw: Uint8Array | null}   (their buffers transferred)
  *   loadSetup   {carIdx, lcs4: Uint8Array}
+ *   registerCarConfig {vehicleCode, json: string}   a car's config JSON under its vehicle code (before its spawn)
  *   spawnCar    {carIdx, vehicleCode, x, y, z, yawRad, speedMs}
  *   setWaterMm  {waterMm}
  *   step        {steps}             N fixed steps with the newest command, in lockstep; ack {tickSeq}
@@ -156,6 +157,13 @@ function asBytes(v: unknown, what: string): Uint8Array {
 function num(v: unknown, what: string): number {
   if (typeof v !== "number" || !Number.isFinite(v)) throw new RequestError("bad-request", `${what}: not a finite number`);
   return v;
+}
+
+/** A `vehicle_code`: a whole number the wire's u32 holds */
+function vehicleCode(v: unknown): number {
+  const c = num(v, "vehicleCode");
+  if (!Number.isInteger(c) || c < 0 || c > 0xffffffff) throw new RequestError("bad-request", `vehicleCode ${c}`);
+  return c;
 }
 
 function carIndex(v: unknown): number {
@@ -348,10 +356,20 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
         call(() => w.load_setup_lcs4(car, bytes));
         return {};
       }
+      case "registerCarConfig": {
+        const w = need();
+        const code = vehicleCode(m.vehicleCode);
+        if (typeof m.json !== "string" || m.json.length === 0) throw new RequestError("bad-request", "json: not a string");
+        const json = m.json;
+        const register = w.register_car_config_json;
+        if (typeof register !== "function") throw new RequestError("no-world", "this build cannot register car configs");
+        call(() => register.call(w, code, json));
+        return {};
+      }
       case "spawnCar": {
         const w = need();
         const car = carIndex(m.carIdx);
-        const code = num(m.vehicleCode, "vehicleCode");
+        const code = vehicleCode(m.vehicleCode);
         const [x, y, z, yaw, speed] = [num(m.x, "x"), num(m.y, "y"), num(m.z, "z"), num(m.yawRad, "yawRad"), num(m.speedMs, "speedMs")];
         call(() => w.spawn_car(car, code, x, y, z, yaw, speed));
         return {};

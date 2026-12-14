@@ -8,7 +8,7 @@
  * Copy mode: the buffer is a plain ArrayBuffer; `sendInput()` posts the 128-byte command (one reused transmit buffer,
  * cloned by postMessage) and each `frame` the worker answers with is copied into the back slots and published here.
  *
- * Control calls (`loadTrack`, `applySetup`, `spawnCar`, `setWaterMm`, `step`, `stateHash`) are request / answer
+ * Control calls (`loadTrack`, `applySetup`, `registerCarConfigJson`, `spawnCar`, `setWaterMm`, `step`, `stateHash`) are request / answer
  * messages; the track's LCTG / LCTW bytes are transferred, not copied. A worker crash, a `fatal`, or a build of
  * another ABI latches `failed`: every waiting and later call rejects with it, and `sendInput()` returns false.
  *
@@ -214,6 +214,11 @@ export class WasmWorkerTransport {
   async applySetup(carIdx: number, setup: Partial<ChassisSetup>): Promise<void> {
     const lcs4 = encodeChassisSetupWire(setup) as ArrayBuffer;
     await this.request("loadSetup", { carIdx, lcs4 }, [lcs4]);
+  }
+
+  /** A car's config JSON under `vehicleCode` (vehicle-codes.ts): a code with no built-in car needs it before `spawnCar` */
+  async registerCarConfigJson(vehicleCode: number, json: string): Promise<void> {
+    await this.request("registerCarConfig", { vehicleCode, json });
   }
 
   async spawnCar(carIdx: number, vehicleCode: number, pose: SpawnPose): Promise<void> {

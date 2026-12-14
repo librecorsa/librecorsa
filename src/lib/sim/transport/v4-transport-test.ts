@@ -200,6 +200,10 @@ class FakeWorld implements WasmSimWorldLike {
   load_track_lctg(): void {}
   load_walls_lctw(): void {}
   load_setup_lcs4(): void {}
+  readonly configs = new Map<number, string>();
+  register_car_config_json(code: number, json: string): void {
+    this.configs.set(code, json);
+  }
   spawn_car(): void {
     this.spawned++;
   }
@@ -458,6 +462,7 @@ async function main(): Promise<void> {
       check("sendInput goes out", v.sendInput((c) => c.set(IF.throttle, 1)) && lastSocket().binaries === sent0 + 1);
       await v.loadTrack({ trackId: "valencia" });
       await v.applySetup(0, { springFrontPct: 6, diffRampPowerDeg: 7 });
+      await v.registerCarConfigJson(3, '{"chassis":{}}');
       await v.spawnCar(0, 3, { x: 1, y: 2, z: 3, yawRad: 0.5, speedMs: 0 });
       await v.setWaterMm(0.4);
       const tickSeq = await v.step(5);
@@ -466,6 +471,8 @@ async function main(): Promise<void> {
       const of = (t: string) => texts.find((m) => m.type === t);
       const setupBytes = Buffer.from(String(of("applySetup")?.lcs4), "base64");
       check("control requests", of("loadTrack")?.trackId === "valencia" && setupBytes.length === 260 && setupBytes.readUInt32LE(0) === 0x3453434c && of("spawnCar")?.vehicleCode === 3 && of("setWaterMm")?.waterMm === 0.4 && tickSeq === 5 && hex === "a".repeat(64));
+      const reg = of("registerCarConfig");
+      check("registerCarConfig goes out as a text request before the spawn", reg?.vehicleCode === 3 && reg?.json === '{"chassis":{}}' && texts.findIndex((m) => m.type === "registerCarConfig") < texts.findIndex((m) => m.type === "spawnCar"));
       check("a track without an id refused", await v.loadTrack({}).then(() => false, () => true));
     } finally {
       await v.dispose();
@@ -546,6 +553,8 @@ async function main(): Promise<void> {
         check("shared buffer", v.view.buffer instanceof SharedArrayBuffer && !v.isWebHidSuppressed());
         check("the sidecar socket closed", lastSocket().readyState === 3);
         await v.spawnCar(0, 1, { x: 0, y: 0, z: 0, yawRad: 0, speedMs: 0 });
+        await v.registerCarConfigJson(6, '{"chassis":{}}');
+        check("registerCarConfigJson reaches the WASM world", FakeWorld.last!.configs.get(6) === '{"chassis":{}}');
         const { hud, bridge, echoed } = await drive(v, 60);
         check("60 ticks read", echoed === 60 && hud.stats.updates === 60 && bridge.stats.poseUpdates === 60 && bridge.stats.fluxUpdates === 60 && hud.raw.backendMode === BACKEND_MODE.WASM_MT, JSON.stringify(hud.stats));
         check("stateHash", (await v.stateHash()) === FakeWorld.last!.state_sha256_hex());
