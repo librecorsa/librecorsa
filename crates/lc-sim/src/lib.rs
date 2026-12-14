@@ -10,7 +10,8 @@
 //! - [`setup_wire`]: the 260-byte LCS4 chassis-setup wire and its clamping.
 //! - The V3 tyre, brake and realism modules `VehiclePhysics.ts` builds on:
 //!   [`tyre_pressure`], [`tyre_aux`], [`flat_spot`], [`brush_tyre`],
-//!   [`tyre_flash_thermal`], [`wet_tyres`] and [`sim_realism`].
+//!   [`tyre_flash_thermal`], [`wet_tyres`], [`brake_physics`],
+//!   [`brake_hydraulics`] and [`sim_realism`].
 
 #![deny(clippy::disallowed_methods)]
 #![forbid(unsafe_code)]
@@ -18,6 +19,8 @@
 extern crate alloc;
 
 pub mod abi;
+pub mod brake_hydraulics;
+pub mod brake_physics;
 pub mod brush_tyre;
 pub mod config;
 pub mod flat_spot;
