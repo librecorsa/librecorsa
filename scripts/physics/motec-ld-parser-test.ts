@@ -15,6 +15,8 @@
  *     the `.ld`), a lap's length from its beacons
  *  8. IMSA time cards, circuit numbers in the comparison, venue names to circuits, what discovery takes for a log,
  *     and the CLI on a CSV, a time cards file and the ~/Downloads bundle
+ *  9. The v2 bundle: Sebring and dry Road America windows, the Le Mans top speed, chequered-flag laps, v2 looked in
+ *     ahead of v1
  *
  * Every fixture is made up here: no third-party telemetry is read or kept.
  */
@@ -680,10 +682,10 @@ run("8. IMSA time cards, circuit numbers, venues, discovery and the CLI", () => 
   for (const b of V4_CLASS_BENCHMARKS) {
     for (const [id, c] of Object.entries(b.ref.circuits ?? {})) {
       const w = c.lapTimeS;
-      if (!b.circuits.includes(id) || !c.source || !w || ("min" in w && !(w.min < w.max))) tablesOk = false;
+      if (!b.circuits.includes(id) || !c.source || (!w && !c.topSpeedKmh) || (w && "min" in w && !(w.min < w.max))) tablesOk = false;
     }
   }
-  check("8. every circuit entry: one of its class's circuits, a lap time, a source", tablesOk);
+  check("8. every circuit entry: one of its class's circuits, a lap time (or a top speed), a source", tablesOk);
   check("8. GT3 keeps gt3-reference.ts as its g, gear and limiter numbers", benchmarkForCar("amg-gt3")!.ref.lateralG === GT3_REF.lateralG && benchmarkForCar("lc-gt3")!.ref.rpmPerMs === GT3_REF.rpmPerMs);
 
   // Circuit numbers in place of the class's, and the lap time
@@ -707,7 +709,7 @@ run("8. IMSA time cards, circuit numbers, venues, discovery and the CLI", () => 
   // What discovery takes for a log
   check("8. sniff: .ld, MoTeC CSV, time cards, OpenF1 JSON; not .ldx, weather or results CSVs, other JSON", sniffTelemetry("a.ld") === "motec-ld" && sniffTelemetry("a.ldx") === null && sniffTelemetry("a.csv", '"Format","MoTeC CSV File"\r\n') === "motec-csv" && sniffTelemetry("t.csv", IMSA_TEXT.slice(0, 200)) === "imsa-timecards" && sniffTelemetry("w.csv", "﻿TIME_UTC_SECONDS;TIME_UTC_STR;AIR_TEMP;") === null && sniffTelemetry("r.csv", "﻿POS;NUMBER;LAP;TIME;") === null && sniffTelemetry("x.json", '{"lap":{},"car_data":[]}') === "openf1-json" && sniffTelemetry("y.json", '{"targets":[]}') === null);
   const dirs = telemetryDirs({ MOTEC_DIR: "/m", REALISM_REF: "/r" }, "/h");
-  check("8. where logs are looked for: MOTEC_DIR, REALISM_REF, then the ~/Downloads bundle; each once", dirs.join() === "/m,/r/motec,/r/telemetry,/h/Downloads/librecorsa-motec-telemetry-bundle" && telemetryDirs({ MOTEC_DIR: "/h/Downloads/librecorsa-motec-telemetry-bundle", REALISM_REF: "/r" }, "/h").length === 3);
+  check("8. where logs are looked for: MOTEC_DIR, REALISM_REF, then the ~/Downloads bundles; each once", dirs.join() === "/m,/r/motec,/r/telemetry,/h/Downloads/librecorsa-motec-telemetry-bundle-v2,/h/Downloads/librecorsa-motec-telemetry-bundle" && telemetryDirs({ MOTEC_DIR: "/h/Downloads/librecorsa-motec-telemetry-bundle", REALISM_REF: "/r" }, "/h").length === 4);
 
   // The CLI on a bundle laid out as the real one, in a made-up home
   const tmp = mkdtempSync(join(tmpdir(), "lc-bundle-"));
@@ -772,6 +774,75 @@ run("8. IMSA time cards, circuit numbers, venues, discovery and the CLI", () => 
   check("8. no telemetry export or time cards file in the repository", tracked === "" && csvs === "", tracked + csvs);
 });
 
+
+run("9. the v2 bundle: Sebring, dry Road America, Le Mans top speed, v2 before v1", () => {
+  // Every IMSA track in the game, by class (GTP never raced at VIR)
+  const imsa = ["daytona", "sebring", "road_america", "vir", "watkins_glen"];
+  const has = (car: string) => imsa.filter((c) => benchmarkForCar(car)!.ref.circuits?.[c]?.lapTimeS !== undefined);
+  check("9. GT3 (GTD Pro) and GTE (GTLM) at all five IMSA tracks, LMDh (GTP) at all but VIR", has("amg-gt3").join() === imsa.join() && has("porsche-911-rsr").join() === imsa.join() && has("lc-lmdh").join() === "daytona,sebring,road_america,watkins_glen", `${has("amg-gt3")} | ${has("porsche-911-rsr")} | ${has("lc-lmdh")}`);
+  check("9. sebring among each IMSA class's circuits", ["amg-gt3", "porsche-911-rsr", "lc-lmdh"].every((car) => benchmarkForCar(car)!.circuits.includes("sebring")));
+  const win = (car: string, c: string) => {
+    const w = benchmarkForCar(car)!.ref.circuits?.[c]?.lapTimeS;
+    return w && "min" in w ? `${w.min}-${w.max}` : "";
+  };
+  check("9. GTE windows: Sebring 113.761–117.28, Road America (dry) 120.625–123.655", win("ferrari-488-gte", "sebring") === "113.761-117.28" && win("ferrari-488-gte", "road_america") === "120.625-123.655", `${win("ferrari-488-gte", "sebring")} ${win("ferrari-488-gte", "road_america")}`);
+  check("9. GT3 Sebring 117.527–121.115, LMDh Sebring 106.958–114.71", win("lc-gt3", "sebring") === "117.527-121.115" && win("lc-lmdh", "sebring") === "106.958-114.71");
+  const ra = compareAgainstBenchmark({ lapDurationS: 122.0 }, benchmarkForCar("porsche-911-rsr")!.ref, "road_america")[0];
+  check("9. a GTE 2:02.0 at Road America: inside the dry window", ra?.metric === "lapTimeS" && ra.pass && ra.note === "road_america, range 120.625–123.655");
+
+  // Le Mans: top speed only, against the speed traps
+  const lm = benchmarkForCar("lc-lmdh")!.ref.circuits!.le_mans;
+  check("9. LMDh at Le Mans: 339 km/h ±3 %, no lap time, its source named", lm.lapTimeS === undefined && lm.topSpeedKmh !== undefined && "value" in lm.topSpeedKmh && lm.topSpeedKmh.value === 339 && lm.topSpeedKmh.tolPct === 3 && /Porsche 963 338\.9/.test(lm.source) && /Alpine A424 339\.1/.test(lm.source));
+  const fast = compareAgainstBenchmark({ topSpeedKmh: 334, lapDurationS: 210 }, benchmarkForCar("lc-lmdh")!.ref, "le_mans");
+  const slow = compareAgainstBenchmark({ topSpeedKmh: 325 }, benchmarkForCar("lc-lmdh")!.ref, "le_mans");
+  check("9. 334 km/h at Le Mans passes (−1.5 %), 325 fails (−4.1 %); no lap time row", fast.length === 1 && fast[0].metric === "topSpeedKmh" && fast[0].pass && fast[0].note === "le_mans" && !slow[0].pass && near(slow[0].deltaPct, ((325 - 339) / 339) * 100, 1e-9), JSON.stringify(fast));
+  const elsewhere = compareAgainstBenchmark({ topSpeedKmh: 325 }, benchmarkForCar("lc-lmdh")!.ref)[0];
+  check("9. elsewhere the LMDh envelope (300–350) still holds", elsewhere.pass && elsewhere.note === "range 300–350");
+
+  // Sebring by venue and by path
+  const venues: [string, string | null][] = [
+    ["Sebring International Raceway", "sebring"],
+    ["/logs/imsa_csv/2024_sebring/time_cards.csv", "sebring"],
+    ["/logs/imsa_csv/2021_sebring_gtlm/time_cards.csv", "sebring"],
+    ["sebringx_test.ld", null],
+  ];
+  for (const [v, want] of venues) check(`9. circuitOf("${v}") = ${want}`, circuitOf(v) === want, String(circuitOf(v)));
+
+  // A lap that ends at the chequered flag counts; one under a full course yellow does not
+  const text = `﻿${[
+    IMSA_HEAD,
+    imsaRow("10", 4, "1:50.250", "", ["10.100", "69.800", "30.350"], 199.0, "GTP", "Team E", "Acura"),
+    imsaRow("10", 5, "1:49.900", "", ["10.050", "69.600", "30.250"], 199.6, "GTP", "Team E", "Acura", "FF"),
+    imsaRow("31", 5, "1:49.400", "", ["9.900", "69.400", "30.100"], 200.5, "GTP", "Team F", "Cadillac", "FCY"),
+  ].join("\r\n")}\r\n`;
+  const gtp = summarizeImsaClasses(parseImsaTimeCards(text))[0];
+  check("9. a chequered-flag lap is a lap; a yellow one is not", gtp.bestLapS === 109.9 && gtp.bestCar === "#10 Acura" && gtp.laps === 2 && gtp.byMaker.Cadillac === undefined, JSON.stringify(gtp));
+
+  // v2 is looked in ahead of v1, both after MOTEC_DIR and REALISM_REF
+  const dirs = telemetryDirs({ MOTEC_DIR: "/m", REALISM_REF: "/r" }, "/h");
+  check("9. where logs are looked for: MOTEC_DIR, REALISM_REF, then ~/Downloads v2, then v1", dirs.join() === "/m,/r/motec,/r/telemetry,/h/Downloads/librecorsa-motec-telemetry-bundle-v2,/h/Downloads/librecorsa-motec-telemetry-bundle", dirs.join());
+  check("9. a MOTEC_DIR that is one of them is looked in once", telemetryDirs({ MOTEC_DIR: "/h/Downloads/librecorsa-motec-telemetry-bundle-v2", REALISM_REF: "/r" }, "/h").length === 4);
+  const tmp = mkdtempSync(join(tmpdir(), "lc-bundle-v2-"));
+  const env = { ...process.env };
+  try {
+    const home = join(tmp, "home");
+    for (const [b, file] of [["librecorsa-motec-telemetry-bundle", "2021_sebring_gtlm"], ["librecorsa-motec-telemetry-bundle-v2", "2024_sebring"]]) {
+      mkdirSync(join(home, "Downloads", b, "imsa_csv", file), { recursive: true });
+      writeFileSync(join(home, "Downloads", b, "imsa_csv", file, "time_cards.csv"), text);
+    }
+    process.env.HOME = home;
+    process.env.REALISM_REF = join(tmp, "none");
+    delete process.env.MOTEC_DIR;
+    const found = discoverLocalTelemetry();
+    check("9. discovery: the v2 bundle's files come first, both at Sebring", found.length === 2 && /bundle-v2\/imsa_csv\/2024_sebring/.test(found[0].path) && /bundle\/imsa_csv\/2021_sebring_gtlm/.test(found[1].path) && found.every((f) => f.kind === "imsa-timecards" && f.circuit === "sebring"), JSON.stringify(found));
+  } finally {
+    for (const k of ["HOME", "REALISM_REF", "MOTEC_DIR"] as const) {
+      if (env[k] === undefined) delete process.env[k];
+      else process.env[k] = env[k];
+    }
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
 
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} MoTeC parser and telemetry bench checks passed.`);
 process.exit(failures ? 1 : 0);

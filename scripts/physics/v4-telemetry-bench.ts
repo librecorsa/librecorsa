@@ -14,7 +14,8 @@
  * is out of its tolerance. `--imsa` prints an IMSA time cards file's best laps by class and maker.
  *
  * Logs are local reference data and never part of the repository: looked for under MOTEC_DIR, under REALISM_REF
- * (`../_realism-ref` unless set) in `motec/` and `telemetry/`, and in ~/Downloads/librecorsa-motec-telemetry-bundle.
+ * (`../_realism-ref` unless set) in `motec/` and `telemetry/`, and in ~/Downloads/librecorsa-motec-telemetry-bundle-v2,
+ * then ~/Downloads/librecorsa-motec-telemetry-bundle.
  * `--list` runs (and exits 0) with none of them there.
  *
  * Where the numbers come from (each entry's `basis`, each circuit's `source`):
@@ -26,7 +27,8 @@
  *    braking: 6.45 g against 4.89 g here); lap times and top speeds agree exactly. Read the g numbers as this
  *    extractor's, not as the cars' true g.
  *  - GT3: the reference GT3 logs (Valencia, scripts/lib/gt3-reference.ts), and IMSA GTD Pro lap times (GT3 cars), 2024.
- *  - GTE: IMSA GTLM lap times, 2021 (the Road America qualifying was wet and is left out).
+ *  - GTE: IMSA GTLM lap times, 2021 (Road America from the dry practice 2: its qualifying was wet).
+ *  Laps under green and laps ending at the chequered flag count; in-laps, yellows and laps over 1.25 × the best don't.
  *  - LMDh: IMSA GTP lap times, 2024. A lap time window runs from 1 % under the session's best to 1 % over its slowest
  *    maker's best.
  * Numbers marked "estimate" are class envelopes no log in hand has measured yet.
@@ -158,7 +160,7 @@ export const V4_CLASS_BENCHMARKS: readonly ClassBenchmark[] = [
     id: "gt3",
     label: "GT3",
     cars: ["amg-gt3", "lc-gt3", "bmw-m6-gt3"],
-    circuits: ["valencia", "daytona", "road_america", "vir", "watkins_glen", "spa", "monza", "nurburgring", "barcelona"],
+    circuits: ["valencia", "daytona", "sebring", "road_america", "vir", "watkins_glen", "spa", "monza", "nurburgring", "barcelona"],
     sources: ["motec-ld", "motec-csv", "imsa-timecards"],
     ref: {
       lateralG: GT3_REF.lateralG,
@@ -170,6 +172,7 @@ export const V4_CLASS_BENCHMARKS: readonly ClassBenchmark[] = [
       topSpeedKmh: { min: 250, max: 300 },
       circuits: {
         daytona: { lapTimeS: lapWindow(107.144, 107.853), source: "IMSA GTD Pro, 2024 Daytona practice 2, 25 Jan 2024: best #9 McLaren 1:47.144 (Mercedes-AMG 1:47.745, BMW 1:47.441), slowest maker 1:47.853" },
+        sebring: { lapTimeS: lapWindow(118.714, 119.916), source: "IMSA GTD Pro, 2024 Sebring qualifying, 15 Mar 2024: best #14 Lexus 1:58.714 (BMW 1:59.586), slowest maker Ford 1:59.916" },
         road_america: { lapTimeS: lapWindow(122.198, 123.588), source: "IMSA GTD Pro, 2024 Road America qualifying, 3 Aug 2024: best #4 Chevrolet 2:02.198 (BMW 2:03.363), slowest maker 2:03.588" },
         vir: { lapTimeS: lapWindow(103.206, 104.499), source: "IMSA GTD Pro, 2024 VIR qualifying, 24 Aug 2024: best #1 BMW 1:43.206, slowest maker 1:44.499" },
         watkins_glen: { lapTimeS: lapWindow(104.203, 105.242), source: "IMSA GTD Pro, 2024 Watkins Glen qualifying, 22 Jun 2024: best #62 Ferrari 1:44.203 (BMW 1:44.662), slowest maker 1:45.242" },
@@ -182,14 +185,16 @@ export const V4_CLASS_BENCHMARKS: readonly ClassBenchmark[] = [
     id: "gte",
     label: "GTE",
     cars: ["porsche-911-rsr", "ferrari-488-gte", "aston-vantage-gte"],
-    circuits: ["daytona", "vir", "watkins_glen", "road_america", "le_mans", "spa", "sebring"],
+    circuits: ["daytona", "sebring", "road_america", "vir", "watkins_glen", "le_mans", "spa"],
     sources: ["motec-ld", "motec-csv", "imsa-timecards"],
     ref: {
       // estimate
       topSpeedKmh: { min: 260, max: 305 },
       circuits: {
         daytona: { lapTimeS: lapWindow(102.6, 103.23), source: "IMSA GTLM, 2021 Daytona practice 2, 28 Jan 2021: best #79 Porsche 1:42.600 (Ferrari 1:42.754), slowest maker BMW 1:43.230" },
-        vir: { lapTimeS: lapWindow(100.263, 101.9), source: "IMSA GTLM, 2021 VIR qualifying, 8 Oct 2021: best #4 Chevrolet 1:40.263, Porsche 1:41.900" },
+        sebring: { lapTimeS: lapWindow(114.91, 116.119), source: "IMSA GTLM, 2021 Sebring qualifying, 19 Mar 2021: best #3 Chevrolet 1:54.910 (BMW 1:55.062), slowest maker Porsche 1:56.119" },
+        road_america: { lapTimeS: lapWindow(121.843, 122.431), source: "IMSA GTLM, 2021 Road America practice 2 (dry), 7 Aug 2021: best #79 Porsche 2:01.843, Chevrolet 2:02.431" },
+        vir: { lapTimeS: lapWindow(100.263, 101.445), source: "IMSA GTLM, 2021 VIR qualifying, 8 Oct 2021: best #4 Chevrolet 1:40.263, Porsche 1:41.445" },
         watkins_glen: { lapTimeS: lapWindow(100.588, 102.363), source: "IMSA GTLM, 2021 Watkins Glen qualifying, 26 Jun 2021: best #3 Chevrolet 1:40.588 (BMW 1:41.357), Porsche 1:42.363" },
       },
       tolPct: 10,
@@ -200,7 +205,7 @@ export const V4_CLASS_BENCHMARKS: readonly ClassBenchmark[] = [
     id: "lmdh",
     label: "LMDh / Hypercar",
     cars: ["lc-lmdh"],
-    circuits: ["daytona", "road_america", "watkins_glen", "sebring", "spa", "le_mans"],
+    circuits: ["daytona", "sebring", "road_america", "watkins_glen", "le_mans", "spa"],
     sources: ["motec-ld", "motec-csv", "imsa-timecards"],
     ref: {
       // estimates: no LMDh log in hand
@@ -211,8 +216,11 @@ export const V4_CLASS_BENCHMARKS: readonly ClassBenchmark[] = [
       maxSystemPowerKw: 500,
       circuits: {
         daytona: { lapTimeS: lapWindow(95.589, 96.404), source: "IMSA GTP, 2024 Daytona practice 2, 25 Jan 2024: best #01 Cadillac 1:35.589, Porsche 963 #7 1:35.724, slowest maker Acura 1:36.404" },
-        road_america: { lapTimeS: lapWindow(108.601, 109.54), source: "IMSA GTP, 2024 Road America qualifying, 3 Aug 2024: best #10 Acura 1:48.601, Porsche 963 1:49.465, slowest maker BMW 1:49.540" },
+        sebring: { lapTimeS: lapWindow(108.038, 113.574), source: "IMSA GTP, 2024 Sebring qualifying, 15 Mar 2024: best #10 Acura 1:48.038, Porsche 963 #7 1:49.179, slowest maker Lamborghini 1:53.574 (its first season; the rest within 1:49.179)" },
+        road_america: { lapTimeS: lapWindow(108.601, 109.445), source: "IMSA GTP, 2024 Road America qualifying, 3 Aug 2024: best #10 Acura 1:48.601, Porsche 963 #5 1:49.392, slowest maker BMW 1:49.445" },
         watkins_glen: { lapTimeS: lapWindow(92.209, 92.923), source: "IMSA GTP, 2024 Watkins Glen qualifying, 22 Jun 2024: best #40 Acura 1:32.209, Porsche 963 1:32.525, slowest maker Lamborghini 1:32.923" },
+        // A sanity check on top speed only: no Le Mans lap or log in hand
+        le_mans: { topSpeedKmh: { value: 339.0, tolPct: 3 }, source: "2024 Le Mans 24 Hours, Hypercar speed traps as given with the v2 bundle task: Porsche 963 338.9 km/h, Alpine A424 339.1 km/h; not in the bundle files and not yet checked against the official timing sheets" },
       },
       tolPct: 10,
     },
@@ -327,7 +335,7 @@ export interface ImsaLap {
   class: string;
   manufacturer: string;
   team: string;
-  /** The flag at the line ("GF" green) */
+  /** The flag at the line ("GF" green, "FF" the chequered flag: a full lap at the end of a session) */
   flag: string;
 }
 
@@ -390,7 +398,7 @@ export function parseImsaTimeCards(text: string): ImsaLap[] {
 
 export interface ImsaClassSummary {
   class: string;
-  /** Green-flag laps not ending in the pit lane, under 1.25 × the class best */
+  /** Green (or chequered-flag) laps not ending in the pit lane, under 1.25 × the class best */
   laps: number;
   bestLapS: number;
   bestCar: string;
@@ -401,11 +409,11 @@ export interface ImsaClassSummary {
   byMaker: Record<string, { lapTimeS: number; car: string; kph: number }>;
 }
 
-/** Each class's best laps: green-flag laps only, out- and in-laps (in the pit lane) left out */
+/** Each class's best laps: laps under green or ending at the chequered flag only, in-laps (in the pit lane) left out */
 export function summarizeImsaClasses(laps: readonly ImsaLap[]): ImsaClassSummary[] {
   const by = new Map<string, ImsaLap[]>();
   for (const l of laps) {
-    if (l.flag !== "GF" || l.inPit || !(l.lapTimeS > 0)) continue;
+    if ((l.flag !== "GF" && l.flag !== "FF") || l.inPit || !(l.lapTimeS > 0)) continue;
     const xs = by.get(l.class);
     if (xs) xs.push(l);
     else by.set(l.class, [l]);
@@ -439,13 +447,15 @@ export function summarizeImsaClasses(laps: readonly ImsaLap[]): ImsaClassSummary
 
 export const REALISM_REF = process.env.REALISM_REF ?? resolve(process.cwd(), "../_realism-ref");
 
-/** The telemetry bundle's usual place, looked in last */
-export const DOWNLOADS_BUNDLE = join(homedir(), "Downloads", "librecorsa-motec-telemetry-bundle");
+/** The telemetry bundle's usual places, looked in last: v2 (Sebring, dry Road America) ahead of the first */
+export const DOWNLOADS_BUNDLES = ["librecorsa-motec-telemetry-bundle-v2", "librecorsa-motec-telemetry-bundle"] as const;
+/** The newest bundle's place */
+export const DOWNLOADS_BUNDLE = join(homedir(), "Downloads", DOWNLOADS_BUNDLES[0]);
 
-/** Where logs are looked for: MOTEC_DIR, REALISM_REF's motec/ and telemetry/, then the bundle in ~/Downloads */
+/** Where logs are looked for: MOTEC_DIR, REALISM_REF's motec/ and telemetry/, then the bundles in ~/Downloads (v2 first) */
 export function telemetryDirs(env: Readonly<Record<string, string | undefined>> = process.env, home: string = homedir()): string[] {
   const ref = env.REALISM_REF ?? resolve(process.cwd(), "../_realism-ref");
-  const dirs = [env.MOTEC_DIR, join(ref, "motec"), join(ref, "telemetry"), join(home, "Downloads", "librecorsa-motec-telemetry-bundle")];
+  const dirs = [env.MOTEC_DIR, join(ref, "motec"), join(ref, "telemetry"), ...DOWNLOADS_BUNDLES.map((b) => join(home, "Downloads", b))];
   return [...new Set(dirs.filter((d): d is string => typeof d === "string" && d.length > 0))];
 }
 
