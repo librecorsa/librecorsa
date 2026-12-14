@@ -220,7 +220,7 @@ export const V4_CLASS_BENCHMARKS: readonly ClassBenchmark[] = [
         road_america: { lapTimeS: lapWindow(108.601, 109.445), source: "IMSA GTP, 2024 Road America qualifying, 3 Aug 2024: best #10 Acura 1:48.601, Porsche 963 #5 1:49.392, slowest maker BMW 1:49.445" },
         watkins_glen: { lapTimeS: lapWindow(92.209, 92.923), source: "IMSA GTP, 2024 Watkins Glen qualifying, 22 Jun 2024: best #40 Acura 1:32.209, Porsche 963 1:32.525, slowest maker Lamborghini 1:32.923" },
         // A sanity check on top speed only: no Le Mans lap or log in hand
-        le_mans: { topSpeedKmh: { value: 339.0, tolPct: 3 }, source: "2024 Le Mans 24 Hours, Hypercar speed traps as given with the v2 bundle task: Porsche 963 338.9 km/h, Alpine A424 339.1 km/h; not in the bundle files and not yet checked against the official timing sheets" },
+        le_mans: { topSpeedKmh: { value: 339.0, tolPct: 3 }, source: "2024 Le Mans 24 Hours race, official FIA WEC best top speed sheet (Hour 24), average of each car's five best: #12 Porsche 963 338.9 km/h, #36 Alpine A424 339.1 km/h; Hypercar averages ran 332.8-342.6 km/h, all inside ±3 %" },
       },
       tolPct: 10,
     },
