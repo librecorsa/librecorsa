@@ -650,6 +650,289 @@ pub fn layout_fingerprint_sha256() -> [u8; 32] {
     Sha256::digest(layout_fingerprint_text().as_bytes()).into()
 }
 
+// ---- flag bits
+// Mirrors of the flag words in `src/lib/sim/transport/abi.ts`. They move no
+// offsets, so they are not part of the layout fingerprint; the tests pin each
+// value against the TypeScript side.
+
+/// `InputCommand.flags`.
+pub mod input_flag {
+    pub const SHIFT_UP: u32 = 1 << 0;
+    pub const SHIFT_DOWN: u32 = 1 << 1;
+    pub const NEUTRAL: u32 = 1 << 2;
+    pub const SELECT_REVERSE: u32 = 1 << 3;
+    pub const SELECT_FIRST: u32 = 1 << 4;
+    /// Flap button / X-mode toggle (edge).
+    pub const TOGGLE_AERO: u32 = 1 << 5;
+    pub const OVERTAKE: u32 = 1 << 6;
+    pub const MANUAL_OVERRIDE: u32 = 1 << 7;
+    /// `rim_deg` is a wheel rim angle and steer comes from it.
+    pub const STEER_RIM: u32 = 1 << 8;
+    /// Pedal fields hold a real clutch (else the car works its own clutch).
+    pub const CLUTCH_BOUND: u32 = 1 << 9;
+    pub const HANDBRAKE_BOUND: u32 = 1 << 10;
+    pub const PIT_LIMITER: u32 = 1 << 11;
+}
+
+/// `CarPoseFrame.flags`.
+pub mod pose_flag {
+    pub const VALID: u32 = 1 << 0;
+    pub const PLAYER: u32 = 1 << 1;
+    pub const ON_TRACK: u32 = 1 << 2;
+    pub const WALL_CONTACT: u32 = 1 << 3;
+    pub const IN_PIT: u32 = 1 << 4;
+    pub const RETIRED: u32 = 1 << 5;
+    pub const BRAKE_LIGHT: u32 = 1 << 6;
+    pub const HEADLIGHTS: u32 = 1 << 7;
+    pub const RAIN_LIGHT: u32 = 1 << 8;
+    pub const ERS_HARVEST_LIGHT: u32 = 1 << 9;
+}
+
+/// `HudFrame.flag_bits`.
+pub mod hud_flag {
+    pub const GREEN: u32 = 1 << 0;
+    pub const YELLOW: u32 = 1 << 1;
+    pub const DOUBLE_YELLOW: u32 = 1 << 2;
+    pub const SAFETY_CAR: u32 = 1 << 3;
+    pub const VSC: u32 = 1 << 4;
+    pub const RED: u32 = 1 << 5;
+    pub const BLUE: u32 = 1 << 6;
+    pub const CHEQUERED: u32 = 1 << 7;
+    pub const PIT_LIMITER: u32 = 1 << 8;
+    pub const TC_ACTIVE: u32 = 1 << 9;
+    pub const ABS_ACTIVE: u32 = 1 << 10;
+    pub const LAP_INVALID: u32 = 1 << 11;
+    pub const WALL_CONTACT: u32 = 1 << 12;
+    pub const ENGINE_STALLED: u32 = 1 << 13;
+}
+
+/// `HudFrame.drs_or_aero_queue`.
+pub mod aero_queue_flag {
+    pub const ZONE: u32 = 1 << 0;
+    pub const AVAILABLE: u32 = 1 << 1;
+    pub const OPEN: u32 = 1 << 2;
+    pub const QUEUED: u32 = 1 << 3;
+    pub const STRAIGHT_AHEAD: u32 = 1 << 4;
+}
+
+/// `CarPoseFrame.active_aero_mode` / `HudFrame.active_aero_mode`.
+pub mod aero_mode {
+    pub const Z_MODE: u8 = 0;
+    pub const X_MODE: u8 = 1;
+}
+
+/// `RadarEntry.flags_and_pos`: race position in the low 8 bits, [`radar_flag`] above.
+pub const RADAR_POS_MASK: u32 = 0xff;
+
+/// `RadarEntry.flags_and_pos` flag bits (above [`RADAR_POS_MASK`]).
+pub mod radar_flag {
+    pub const VALID: u32 = 1 << 8;
+    pub const LAPPED: u32 = 1 << 9;
+    pub const LAPPING: u32 = 1 << 10;
+    pub const SAME_LAP_AHEAD: u32 = 1 << 11;
+    pub const BLUE_FLAGGED: u32 = 1 << 12;
+}
+
+/// `HudFrame.backend_mode`.
+pub mod backend_mode {
+    pub const TS_WORKER: u32 = 0;
+    pub const WASM_ST: u32 = 1;
+    pub const WASM_MT: u32 = 2;
+    pub const NATIVE_SIDECAR: u32 = 3;
+}
+
+// ---- sidecar WebSocket frames
+// One binary message: a 16-byte header, then raw struct images, little-endian,
+// exactly as they sit in the shared buffer (mirrors `encodeWsFrame` /
+// `decodeWsFrame` in abi.ts). Not in the layout fingerprint; changing it bumps
+// WS_FRAME_VERSION.
+//
+//   off size  field
+//     0   4   magic (ABI_MAGIC, u32)
+//     4   2   abi_version (u16)
+//     6   1   kind (WsFrameKind)
+//     7   1   frame version (WS_FRAME_VERSION)
+//     8   4   seq (u32)
+//    12   4   payload_len (u32, bytes)
+
+/// Bytes before a frame's payload.
+pub const WS_FRAME_HEADER_BYTES: usize = 16;
+/// Frame encoding version (byte 7).
+pub const WS_FRAME_VERSION: u8 = 1;
+
+const _: () = assert!(ABI_VERSION <= u16::MAX as u32);
+#[allow(clippy::cast_possible_truncation)]
+const WS_ABI_VERSION: u16 = ABI_VERSION as u16;
+
+/// What a frame's payload holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum WsFrameKind {
+    /// One [`InputCommand`].
+    Input = 1,
+    /// `car_count` [`CarPoseFrame`]s.
+    Poses = 2,
+    /// One [`HudFrame`].
+    Hud = 3,
+    /// One [`TrackSectorFluxBuffer`].
+    Flux = 4,
+    /// `f32` FFB samples, oldest first.
+    Ffb = 5,
+}
+
+impl WsFrameKind {
+    /// The kind for a wire byte, if it names one.
+    #[must_use]
+    pub const fn from_u8(b: u8) -> Option<Self> {
+        match b {
+            1 => Some(Self::Input),
+            2 => Some(Self::Poses),
+            3 => Some(Self::Hud),
+            4 => Some(Self::Flux),
+            5 => Some(Self::Ffb),
+            _ => None,
+        }
+    }
+
+    /// Bytes per payload element: the payload length must be a multiple.
+    #[must_use]
+    pub const fn payload_stride(self) -> usize {
+        use core::mem::size_of;
+        match self {
+            Self::Input => size_of::<InputCommand>(),
+            Self::Poses => size_of::<CarPoseFrame>(),
+            Self::Hud => size_of::<HudFrame>(),
+            Self::Flux => size_of::<TrackSectorFluxBuffer>(),
+            Self::Ffb => size_of::<f32>(),
+        }
+    }
+
+    /// Largest payload this kind may carry.
+    #[must_use]
+    pub const fn payload_max(self) -> usize {
+        use core::mem::size_of;
+        match self {
+            Self::Input => size_of::<InputCommand>(),
+            Self::Poses => size_of::<CarPoseFrame>() * MAX_GRID_CARS,
+            Self::Hud => size_of::<HudFrame>(),
+            Self::Flux => size_of::<TrackSectorFluxBuffer>(),
+            Self::Ffb => FFB_RING_LEN * size_of::<f32>(),
+        }
+    }
+
+    const fn payload_len_ok(self, len: usize) -> bool {
+        len % self.payload_stride() == 0 && len <= self.payload_max()
+    }
+}
+
+/// A decoded frame header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WsFrameHeader {
+    pub kind: WsFrameKind,
+    pub seq: u32,
+    /// Payload bytes.
+    pub payload_len: u32,
+    /// Byte offset of the payload in the message (always [`WS_FRAME_HEADER_BYTES`]).
+    pub payload_offset: usize,
+}
+
+/// Why a frame could not be encoded or decoded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WsFrameError {
+    /// The message is shorter than the 16-byte header.
+    ShortHeader { len: usize },
+    /// Bytes 0..4 are not [`ABI_MAGIC`].
+    BadMagic(u32),
+    /// Bytes 4..6 are not [`ABI_VERSION`].
+    BadAbiVersion(u16),
+    /// Byte 7 is not [`WS_FRAME_VERSION`].
+    BadFrameVersion(u8),
+    /// Byte 6 names no [`WsFrameKind`].
+    UnknownKind(u8),
+    /// The payload length is not a multiple of the kind's stride, is over its
+    /// maximum, or disagrees with the message length.
+    BadPayloadLen { kind: u8, len: usize },
+    /// The output buffer cannot hold the frame.
+    OutputTooSmall { need: usize, have: usize },
+}
+
+impl core::fmt::Display for WsFrameError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match *self {
+            Self::ShortHeader { len } => write!(f, "frame of {len} bytes is shorter than its header"),
+            Self::BadMagic(m) => write!(f, "frame magic {m:#010x} is not LCV4"),
+            Self::BadAbiVersion(v) => write!(f, "frame ABI version {v}, want {ABI_VERSION}"),
+            Self::BadFrameVersion(v) => write!(f, "frame version {v}, want {WS_FRAME_VERSION}"),
+            Self::UnknownKind(k) => write!(f, "unknown frame kind {k}"),
+            Self::BadPayloadLen { kind, len } => write!(f, "frame kind {kind}: bad payload length {len}"),
+            Self::OutputTooSmall { need, have } => write!(f, "frame needs {need} bytes, output has {have}"),
+        }
+    }
+}
+
+impl std::error::Error for WsFrameError {}
+
+/// Writes a frame (header, then `payload`) into the front of `out`; returns its
+/// length. Same checks and bytes as `encodeWsFrame` in abi.ts.
+///
+/// # Errors
+/// [`WsFrameError::BadPayloadLen`] when the payload does not fit the kind, and
+/// [`WsFrameError::OutputTooSmall`] when `out` cannot hold the frame.
+pub fn encode_ws_frame(out: &mut [u8], kind: WsFrameKind, seq: u32, payload: &[u8]) -> Result<usize, WsFrameError> {
+    let len = payload.len();
+    if !kind.payload_len_ok(len) {
+        return Err(WsFrameError::BadPayloadLen { kind: kind as u8, len });
+    }
+    let total = WS_FRAME_HEADER_BYTES + len;
+    if out.len() < total {
+        return Err(WsFrameError::OutputTooSmall { need: total, have: out.len() });
+    }
+    // len <= payload_max <= 3840, so it fits a u32.
+    let len32 = u32::try_from(len).map_err(|_| WsFrameError::BadPayloadLen { kind: kind as u8, len })?;
+    out[0..4].copy_from_slice(&ABI_MAGIC.to_le_bytes());
+    out[4..6].copy_from_slice(&WS_ABI_VERSION.to_le_bytes());
+    out[6] = kind as u8;
+    out[7] = WS_FRAME_VERSION;
+    out[8..12].copy_from_slice(&seq.to_le_bytes());
+    out[12..16].copy_from_slice(&len32.to_le_bytes());
+    out[WS_FRAME_HEADER_BYTES..total].copy_from_slice(payload);
+    Ok(total)
+}
+
+/// Reads a whole message's header; the payload is
+/// `msg[h.payload_offset..h.payload_offset + h.payload_len]`. Checks in the
+/// order `decodeWsFrame` does: length, magic, ABI version, frame version, kind,
+/// payload length (which must also account for every byte of `msg`).
+///
+/// # Errors
+/// The first check that fails, as a [`WsFrameError`].
+pub fn decode_ws_frame(msg: &[u8]) -> Result<WsFrameHeader, WsFrameError> {
+    if msg.len() < WS_FRAME_HEADER_BYTES {
+        return Err(WsFrameError::ShortHeader { len: msg.len() });
+    }
+    let u32_at = |o: usize| u32::from_le_bytes([msg[o], msg[o + 1], msg[o + 2], msg[o + 3]]);
+    let magic = u32_at(0);
+    if magic != ABI_MAGIC {
+        return Err(WsFrameError::BadMagic(magic));
+    }
+    let abi_version = u16::from_le_bytes([msg[4], msg[5]]);
+    if abi_version != WS_ABI_VERSION {
+        return Err(WsFrameError::BadAbiVersion(abi_version));
+    }
+    if msg[7] != WS_FRAME_VERSION {
+        return Err(WsFrameError::BadFrameVersion(msg[7]));
+    }
+    let Some(kind) = WsFrameKind::from_u8(msg[6]) else {
+        return Err(WsFrameError::UnknownKind(msg[6]));
+    };
+    let payload_len = u32_at(12);
+    let len = payload_len as usize;
+    if !kind.payload_len_ok(len) || WS_FRAME_HEADER_BYTES + len != msg.len() {
+        return Err(WsFrameError::BadPayloadLen { kind: kind as u8, len });
+    }
+    Ok(WsFrameHeader { kind, seq: u32_at(8), payload_len, payload_offset: WS_FRAME_HEADER_BYTES })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -695,5 +978,188 @@ mod tests {
             println!("sab_section {} off={} size={} kind={} count={}", f.name, f.offset, f.size, f.kind, f.count);
         }
         assert_eq!(size_of::<SimSharedBuffer>(), 23_808);
+    }
+
+    /// Values printed by abi.ts (`INPUT_FLAG`, `POSE_FLAG`, ... as JSON).
+    #[test]
+    fn flag_bits_match_ts() {
+        let input = [
+            (input_flag::SHIFT_UP, 1),
+            (input_flag::SHIFT_DOWN, 2),
+            (input_flag::NEUTRAL, 4),
+            (input_flag::SELECT_REVERSE, 8),
+            (input_flag::SELECT_FIRST, 16),
+            (input_flag::TOGGLE_AERO, 32),
+            (input_flag::OVERTAKE, 64),
+            (input_flag::MANUAL_OVERRIDE, 128),
+            (input_flag::STEER_RIM, 256),
+            (input_flag::CLUTCH_BOUND, 512),
+            (input_flag::HANDBRAKE_BOUND, 1024),
+            (input_flag::PIT_LIMITER, 2048),
+        ];
+        let pose = [
+            (pose_flag::VALID, 1),
+            (pose_flag::PLAYER, 2),
+            (pose_flag::ON_TRACK, 4),
+            (pose_flag::WALL_CONTACT, 8),
+            (pose_flag::IN_PIT, 16),
+            (pose_flag::RETIRED, 32),
+            (pose_flag::BRAKE_LIGHT, 64),
+            (pose_flag::HEADLIGHTS, 128),
+            (pose_flag::RAIN_LIGHT, 256),
+            (pose_flag::ERS_HARVEST_LIGHT, 512),
+        ];
+        let hud = [
+            (hud_flag::GREEN, 1),
+            (hud_flag::YELLOW, 2),
+            (hud_flag::DOUBLE_YELLOW, 4),
+            (hud_flag::SAFETY_CAR, 8),
+            (hud_flag::VSC, 16),
+            (hud_flag::RED, 32),
+            (hud_flag::BLUE, 64),
+            (hud_flag::CHEQUERED, 128),
+            (hud_flag::PIT_LIMITER, 256),
+            (hud_flag::TC_ACTIVE, 512),
+            (hud_flag::ABS_ACTIVE, 1024),
+            (hud_flag::LAP_INVALID, 2048),
+            (hud_flag::WALL_CONTACT, 4096),
+            (hud_flag::ENGINE_STALLED, 8192),
+        ];
+        let aero_queue = [
+            (aero_queue_flag::ZONE, 1),
+            (aero_queue_flag::AVAILABLE, 2),
+            (aero_queue_flag::OPEN, 4),
+            (aero_queue_flag::QUEUED, 8),
+            (aero_queue_flag::STRAIGHT_AHEAD, 16),
+        ];
+        let radar = [
+            (radar_flag::VALID, 256),
+            (radar_flag::LAPPED, 512),
+            (radar_flag::LAPPING, 1024),
+            (radar_flag::SAME_LAP_AHEAD, 2048),
+            (radar_flag::BLUE_FLAGGED, 4096),
+        ];
+        let backend = [
+            (backend_mode::TS_WORKER, 0),
+            (backend_mode::WASM_ST, 1),
+            (backend_mode::WASM_MT, 2),
+            (backend_mode::NATIVE_SIDECAR, 3),
+        ];
+        for table in [&input[..], &pose, &hud, &aero_queue, &radar, &backend] {
+            for &(got, want) in table {
+                assert_eq!(got, want);
+            }
+        }
+        assert_eq!((aero_mode::Z_MODE, aero_mode::X_MODE), (0, 1));
+        assert_eq!(RADAR_POS_MASK, 0xff);
+        assert_eq!(radar_flag::VALID & RADAR_POS_MASK, 0, "radar flags sit above the position byte");
+        // The fingerprint is unchanged by the mirrors.
+        assert_eq!(hex(&layout_fingerprint_sha256()), PINNED_LAYOUT_SHA256);
+    }
+
+    fn unhex(s: &str) -> Vec<u8> {
+        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    }
+
+    /// Wire bytes produced by abi.ts `encodeWsFrame` (Node 24, 14 Dec 2026).
+    const TS_POSES_HEADER: &str = "3456434c01000201efbeadde80010000";
+    const TS_POSES_PAYLOAD_HEAD: &str = "030a11181f262d34";
+    const TS_FFB_FRAME: &str = "3456434c01000501070000000c0000000000003f0000a0bfa69b443b";
+
+    #[test]
+    fn ws_frame_matches_ts_wire_bytes() {
+        // Poses: two cars, payload byte i = (i * 7 + 3) & 0xff, seq 0xDEADBEEF.
+        let payload: Vec<u8> = (0..384u32).map(|i| ((i * 7 + 3) & 0xff) as u8).collect();
+        let mut out = vec![0u8; WS_FRAME_HEADER_BYTES + payload.len()];
+        let n = encode_ws_frame(&mut out, WsFrameKind::Poses, 0xDEAD_BEEF, &payload).unwrap();
+        assert_eq!(n, 400);
+        assert_eq!(out[..16], unhex(TS_POSES_HEADER)[..]);
+        assert_eq!(out[16..24], unhex(TS_POSES_PAYLOAD_HEAD)[..]);
+        let h = decode_ws_frame(&out).unwrap();
+        assert_eq!(h, WsFrameHeader { kind: WsFrameKind::Poses, seq: 0xDEAD_BEEF, payload_len: 384, payload_offset: 16 });
+        assert_eq!(&out[h.payload_offset..], &payload[..]);
+
+        // FFB: three f32 samples, seq 7.
+        let samples: Vec<u8> = [0.5f32, -1.25, 3e-3].iter().flat_map(|s| s.to_le_bytes()).collect();
+        let mut out = [0u8; 28];
+        assert_eq!(encode_ws_frame(&mut out, WsFrameKind::Ffb, 7, &samples), Ok(28));
+        assert_eq!(out[..], unhex(TS_FFB_FRAME)[..]);
+        let h = decode_ws_frame(&unhex(TS_FFB_FRAME)).unwrap();
+        assert_eq!((h.kind, h.seq, h.payload_len), (WsFrameKind::Ffb, 7, 12));
+
+        // Strides and maxima as abi.ts PAYLOAD_STRIDE / PAYLOAD_MAX.
+        let kinds = [
+            (WsFrameKind::Input, 128, 128),
+            (WsFrameKind::Poses, 192, 3840),
+            (WsFrameKind::Hud, 1536, 1536),
+            (WsFrameKind::Flux, 2112, 2112),
+            (WsFrameKind::Ffb, 4, 1024),
+        ];
+        for (k, stride, max) in kinds {
+            assert_eq!((k.payload_stride(), k.payload_max()), (stride, max), "{k:?}");
+            assert_eq!(WsFrameKind::from_u8(k as u8), Some(k));
+        }
+        // A zero-length payload is valid, as in abi.ts.
+        let mut out = [0u8; 16];
+        assert_eq!(encode_ws_frame(&mut out, WsFrameKind::Input, 1, &[]), Ok(16));
+        assert_eq!(decode_ws_frame(&out).unwrap().payload_len, 0);
+    }
+
+    #[test]
+    fn ws_frame_rejects_bad_frames() {
+        let good = unhex(TS_FFB_FRAME);
+        let with = |i: usize, b: u8| {
+            let mut m = good.clone();
+            m[i] = b;
+            m
+        };
+        assert_eq!(decode_ws_frame(&good[..15]), Err(WsFrameError::ShortHeader { len: 15 }));
+        assert_eq!(decode_ws_frame(&with(0, 0x35)), Err(WsFrameError::BadMagic(0x4C43_5635)));
+        assert_eq!(decode_ws_frame(&with(4, 2)), Err(WsFrameError::BadAbiVersion(2)));
+        assert_eq!(decode_ws_frame(&with(5, 1)), Err(WsFrameError::BadAbiVersion(257)));
+        assert_eq!(decode_ws_frame(&with(7, 2)), Err(WsFrameError::BadFrameVersion(2)));
+        assert_eq!(decode_ws_frame(&with(6, 0)), Err(WsFrameError::UnknownKind(0)));
+        assert_eq!(decode_ws_frame(&with(6, 6)), Err(WsFrameError::UnknownKind(6)));
+        // Frame version is checked before kind, as in decodeWsFrame.
+        let mut m = with(6, 9);
+        m[7] = 0;
+        assert_eq!(decode_ws_frame(&m), Err(WsFrameError::BadFrameVersion(0)));
+        // Misaligned: 13 bytes declared for f32 samples.
+        let mut m = good.clone();
+        m[12] = 13;
+        m.push(0);
+        assert_eq!(decode_ws_frame(&m), Err(WsFrameError::BadPayloadLen { kind: 5, len: 13 }));
+        // Declared length disagrees with the message (truncated, then trailing bytes).
+        assert_eq!(decode_ws_frame(&good[..24]), Err(WsFrameError::BadPayloadLen { kind: 5, len: 12 }));
+        let mut m = good.clone();
+        m.extend_from_slice(&[0; 4]);
+        assert_eq!(decode_ws_frame(&m), Err(WsFrameError::BadPayloadLen { kind: 5, len: 12 }));
+        // Oversized: 1028 bytes of FFB, 3 poses' worth of Input, u32::MAX.
+        let mut m = good[..16].to_vec();
+        m[12..16].copy_from_slice(&1028u32.to_le_bytes());
+        m.resize(16 + 1028, 0);
+        assert_eq!(decode_ws_frame(&m), Err(WsFrameError::BadPayloadLen { kind: 5, len: 1028 }));
+        let mut m = good[..16].to_vec();
+        m[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(decode_ws_frame(&m), Err(WsFrameError::BadPayloadLen { kind: 5, len: u32::MAX as usize }));
+
+        // Encode side.
+        let mut out = [0u8; 4096];
+        assert_eq!(
+            encode_ws_frame(&mut out, WsFrameKind::Input, 0, &[0; 256]),
+            Err(WsFrameError::BadPayloadLen { kind: 1, len: 256 })
+        );
+        assert_eq!(
+            encode_ws_frame(&mut out, WsFrameKind::Poses, 0, &[0; 100]),
+            Err(WsFrameError::BadPayloadLen { kind: 2, len: 100 })
+        );
+        assert_eq!(
+            encode_ws_frame(&mut out, WsFrameKind::Poses, 0, &[0; 192 * 21]),
+            Err(WsFrameError::BadPayloadLen { kind: 2, len: 4032 })
+        );
+        assert_eq!(
+            encode_ws_frame(&mut out[..100], WsFrameKind::Input, 0, &[0; 128]),
+            Err(WsFrameError::OutputTooSmall { need: 144, have: 100 })
+        );
     }
 }
