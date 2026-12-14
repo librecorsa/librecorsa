@@ -8,6 +8,7 @@
 //! `lane_rubber` and `lane_marbles` are `Float32Array`s in the TS: values are
 //! computed in f64 and rounded to f32 on every store, here too.
 
+use crate::asphalt_thermal::{AsphaltEnv, AsphaltParams, AsphaltThermalGrid};
 use crate::num::{clamp, floor, max, min, min_max};
 use lc_math::det64::exp;
 
@@ -192,6 +193,10 @@ pub struct TrackEvolution {
     full_grip_held: bool,
     /// Rubber share of each lane above the baseline (a Gaussian across the groove).
     lane_groove_weight: [f64; TRACK_EVOLUTION_LANES],
+    /// The V4 road's two-layer asphalt temperature, once [`Self::step_asphalt_thermal`]
+    /// has run. While `None` the temperatures are `base_track_temp_c` plus the
+    /// frictional `sector_temp_delta_c`, as before.
+    asphalt: Option<AsphaltThermalGrid<TRACK_EVOLUTION_SECTORS>>,
 }
 
 /// The TS class name.
@@ -214,6 +219,7 @@ impl TrackEvolution {
             time_scale: 1.0,
             full_grip_held: false,
             lane_groove_weight: [edge, near, 1.0, near, edge],
+            asphalt: None,
         };
         s.reset(BASELINE_RUBBER);
         s
@@ -322,6 +328,10 @@ impl TrackEvolution {
         // Mirror centre-lane rubber and outer-lane marble peaks onto the per-sector views
         self.mirror_sector(idx);
 
+        if let Some(a) = self.asphalt.as_mut() {
+            a.add_friction(idx, max(0.0, slip_power_w) * scaled_dt);
+        }
+
         // Local asphalt frictional heating
         let cool_dt = if single_wheel { scaled_dt * 0.25 } else { scaled_dt };
         let t = self.sector_temp_delta_c[idx];
@@ -419,7 +429,10 @@ impl TrackEvolution {
         let marble_penalty = marble_level * 0.075;
         let raw_grip = 1.0 + dry_groove_contribution + groove_wet_penalty - marble_penalty;
         let grip_multiplier = clamp(raw_grip, 0.82, 1.03);
-        let track_temp_c = self.base_track_temp_c + self.sector_temp_delta_c[s0] * ws0 + self.sector_temp_delta_c[s1] * ts;
+        let track_temp_c = match &self.asphalt {
+            None => self.base_track_temp_c + self.sector_temp_delta_c[s0] * ws0 + self.sector_temp_delta_c[s1] * ts,
+            Some(a) => a.cells[s0].skin_c * ws0 + a.cells[s1].skin_c * ts,
+        };
 
         out.grip_multiplier = grip_multiplier;
         out.marble_level = marble_level;
@@ -475,7 +488,8 @@ impl TrackEvolution {
     ///
     /// - `rubber_line`: mean of `racing_line_rubber`
     /// - `marbles_offline`: mean of `off_line_marbles`
-    /// - `track_temp_c`: `base_track_temp_c` + mean of `sector_temp_delta_c`
+    /// - `track_temp_c`: `base_track_temp_c` + mean of `sector_temp_delta_c`, or the
+    ///   mean asphalt skin temperature once [`Self::step_asphalt_thermal`] has run
     /// - `standing_water_mm`: the argument, in every sector
     /// - `wetness_line`, `wetness_offline`: [`wetness_from_water`] of it (the grid
     ///   holds no water, so the line and off it read the same)
@@ -491,15 +505,55 @@ impl TrackEvolution {
                 temp += self.sector_temp_delta_c[s];
             }
             let fold = FLUX_FOLD as f64;
+            let track_temp_c = match &self.asphalt {
+                None => self.base_track_temp_c + temp / fold,
+                Some(a) => a.mean_skin(g * FLUX_FOLD..(g + 1) * FLUX_FOLD),
+            };
             *o = SectorFlux64 {
                 rubber_line: (rubber / fold) as f32,
                 wetness_line: wetness,
                 wetness_offline: wetness,
                 marbles_offline: (marbles / fold) as f32,
-                track_temp_c: (self.base_track_temp_c + temp / fold) as f32,
+                track_temp_c: track_temp_c as f32,
                 standing_water_mm,
                 ripple_energy: 0.0,
             };
+        }
+    }
+}
+
+impl TrackEvolution {
+    /// Switches the V4 two-layer asphalt on with `params`, both layers at
+    /// `base_track_temp_c` everywhere. From then on the sampled and flux track
+    /// temperatures are the asphalt skin's, and tyre sliding heats it.
+    pub fn enable_asphalt_thermal(&mut self, params: AsphaltParams) {
+        self.asphalt = Some(AsphaltThermalGrid::new(params, self.base_track_temp_c));
+    }
+
+    /// The asphalt state, if it is on.
+    #[must_use]
+    pub const fn asphalt(&self) -> Option<&AsphaltThermalGrid<TRACK_EVOLUTION_SECTORS>> {
+        self.asphalt.as_ref()
+    }
+
+    /// Mutable asphalt state, if it is on (to seed a session's temperatures).
+    pub fn asphalt_mut(&mut self) -> Option<&mut AsphaltThermalGrid<TRACK_EVOLUTION_SECTORS>> {
+        self.asphalt.as_mut()
+    }
+
+    /// V4: advances the two-layer asphalt of every sector by `dt` under `env`
+    /// (switching it on with the default road on the first call), spending the
+    /// tyre heat laid since the last call. `time_scale` 0 freezes it.
+    pub fn step_asphalt_thermal(&mut self, dt: f64, env: &AsphaltEnv) {
+        if self.asphalt.is_none() {
+            self.enable_asphalt_thermal(AsphaltParams::default());
+        }
+        let sector_len = self.track_length_m / TRACK_EVOLUTION_SECTORS as f64;
+        let scaled = dt * max(0.0, self.time_scale);
+        if let Some(a) = self.asphalt.as_mut() {
+            if scaled > 0.0 {
+                a.step(scaled, sector_len, env);
+            }
         }
     }
 }

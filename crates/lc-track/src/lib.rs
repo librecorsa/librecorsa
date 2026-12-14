@@ -8,6 +8,7 @@
 //! - [`patch_load`]: tread-strip load shares and the overturning moment.
 //! - [`evolution`]: the 256 × 5 rubber / marble / temperature grid and its
 //!   64-sector flux for the renderer.
+//! - [`asphalt_thermal`]: the V4 road's two-layer (skin / subsurface) asphalt temperature.
 //! - [`codec`]: the LCTG / LCTW decoders for a track's collider blobs.
 //! - [`collider`]: [`TrackColliderQuery`], the track's ground in a 4 m grid.
 //! - [`walls`]: [`TrackWallQuery`], the barrier wall segments in a 4 m grid.
@@ -23,6 +24,7 @@
 
 extern crate alloc;
 
+pub mod asphalt_thermal;
 pub mod codec;
 pub mod collider;
 pub mod contact_patch;
@@ -34,6 +36,7 @@ pub mod patch_load;
 pub mod surfaces;
 pub mod walls;
 
+pub use asphalt_thermal::{AsphaltCell, AsphaltEnv, AsphaltParams, AsphaltThermalGrid};
 pub use codec::TrackCodecError;
 pub use collider::{ColliderLayer, TrackColliderQuery};
 pub use contact_patch::{ContactPatch, query_contact_patch};
