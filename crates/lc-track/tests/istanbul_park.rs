@@ -12,7 +12,7 @@
 
 mod common;
 
-use common::{Tally, replay_many, replay_near, replay_point};
+use common::{Tally, check_layers, replay_many, replay_near, replay_point};
 use lc_track::collider::TrackColliderQuery;
 use lc_track::walls::TrackWallQuery;
 use sha2::{Digest, Sha256};
@@ -53,6 +53,8 @@ fn istanbul_park_answers_as_the_ts() {
     assert_eq!((ground.triangle_count(), walls.segment_count()), (65_320, 2_166));
     let splits = ground.cell_splits().0.iter().filter(|&&s| s >= 0).count();
     println!("Istanbul Park: {ground:?}, {splits} split cells; {walls:?}");
+    let layers = check_layers(&ground, &text);
+    println!("Istanbul Park: {layers} layers decoded as the TS decoded them");
 
     let mut t = Tally::default();
     for line in text.lines() {
@@ -67,5 +69,5 @@ fn istanbul_park_answers_as_the_ts() {
         "Istanbul Park: {} points ({} on the ground), {} query_many groups; {} values, {} bit-exact, worst |d| {:e}; {} near queries, {} segment ids, all in the TS order",
         t.points, t.hits, t.many_groups, t.values, t.exact, t.worst, t.near_queries, t.near_ids
     );
-    assert!(t.points >= 200 && t.hits >= 200 && t.many_groups >= 150 && t.near_queries >= 200 && t.near_ids > 300);
+    assert!(t.points >= 200 && t.hits >= 200 && t.many_groups >= 150 && t.near_queries >= 200 && t.near_ids > 300, "{t:?}");
 }

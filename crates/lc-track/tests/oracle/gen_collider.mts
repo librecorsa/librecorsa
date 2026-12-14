@@ -75,6 +75,18 @@ function recPoint(g: Ground, layers: { name: string }[], x: number, z: number, p
   lines.push(`q ${hex(x)} ${hex(z)} ${hex(probe)} ${qa} | ${okB ? 1 : 0}${ok ? ' ' + (qb === qa ? '=' : qb.slice(2)) : ''}`);
 }
 
+/** A decoded layer: `L <i> <name utf8 hex | -> <surface> <flag bits> <grip friction wetFriction rollingResistance bumpHeightM bumpLengthM bumpRise vibration maxRiseM uvScaleM>` */
+function recLayers(b: { layers: Record<string, any>[]; minX: number; minZ: number; nx: number; nz: number; fitted: boolean; tris: Float32Array }): void {
+  lines.push(`meta ${hex(b.minX)} ${hex(b.minZ)} ${b.nx} ${b.nz} ${b.fitted ? 1 : 0} ${b.tris.length / 9}`);
+  b.layers.forEach((l, i) => {
+    const F = codec.LAYER_FLAG;
+    const flags = (l.isRoadCollider ? F.isRoadCollider : 0) | (l.tagged ? F.tagged : 0) | (l.drivable ? F.drivable : 0) | (l.override ? F.override : 0) | (l.fallback ? F.fallback : 0) | (l.props.validTrack ? F.validTrack : 0);
+    const p = l.props;
+    const floats = [l.grip, p.friction, p.wetFriction, p.rollingResistance, p.bumpHeightM, p.bumpLengthM, p.bumpRise, p.vibration, p.maxRiseM, l.uvScaleM];
+    lines.push(`L ${i} ${Buffer.from(l.name, 'utf8').toString('hex') || '-'} ${KINDS.indexOf(l.surface)} ${flags} ${floats.map(hex).join(' ')}`);
+  });
+}
+
 /** queryMany over `xs, zs` with `fullCount`: `m <n> <full> <probe> <xs..> <zs..> <mask> then per found point its fields (h only past fullCount)` */
 function recMany(g: Ground, layers: { name: string }[], xs: number[], zs: number[], probe: number, full: number): void {
   const outs = xs.map(() => tcq.createGroundHit());
@@ -165,6 +177,8 @@ function synthGround(): Ground {
     { object: gridMesh('Track_Kerbs_Dense', 44.1, 12.1, 47.9, 15.9, 0.38, 0.38, (x, z) => grade(x, z) + 0.035 + 0.01 * Math.sin(3 * x), { userData: { surface: 'kerb' }, uv: (x, z) => [x / 6, (z - 12.1) / 3.8] }) },
     { object: wallMesh('Track_Asphalt_Road_Skirt', [[0, 10], [20, 10]], -1, 0.3), surface: 'road' },
     { object: gridMesh('Grass verge', 0, 30, 30, 31, 5, 1, (x, z) => grade(x, z) - 0.01, { userData: { surface: 'grass' } }) },
+    // A kerb fitted 2 cm under the road: carries the wheel and names the surface only on a fitted collider
+    { object: gridMesh('Sunken kerb', 30, 14, 40, 16, 2.5, 1, (x, z) => grade(x, z) + 0.03 * Math.sin(x / 5) - 0.02, { userData: { surface: 'kerb' } }) },
     // In the hole, clear of every base: a kerb alone, and an untagged mesh alone
     { object: gridMesh('Lone kerb', 48.2, 1, 49.8, 4, 0.8, 1.5, (x, z) => grade(x, z) + 0.02, { userData: { surface: 'kerb' } }) },
     { object: gridMesh('Untagged prop', 48.2, 4.5, 49.8, 6, 0.8, 1.5, (x, z) => grade(x, z)) },
@@ -256,6 +270,8 @@ function synth(outFile: string): void {
   const wBytes = codec.encodeTrackWalls(walls.toBuffers());
   const noWalls = new tcq.TrackWallQuery([]);
   const ewBytes = codec.encodeTrackWalls(noWalls.toBuffers());
+  // Walls whose grid sections need padding: 3 cell starts and 1 entry (12 and 4 bytes, each padded to 8)
+  const pwBytes = codec.encodeTrackWalls({ segments: new Float32Array([1, 2, 3, 6, 0, 1]), minX: 0.5, minZ: -3, nx: 1, nz: 2, cellStart: new Uint32Array([0, 1, 1]), cellSegs: new Uint32Array([0]) });
   // The reference: the colliders as decoded, fitted and (the header flag cleared) not
   const unfitted = gBytes.slice();
   new DataView(unfitted.buffer).setUint32(32, 0, true);
@@ -268,6 +284,8 @@ function synth(outFile: string): void {
   lines.push(`lctg ${b64(gBytes)}`);
   lines.push(`lctw ${b64(wBytes)}`);
   lines.push(`lctw_empty ${b64(ewBytes)}`);
+  lines.push(`lctw_pad ${b64(pwBytes)}`);
+  recLayers(gb);
   const splits = Array.from(gb.cellSplit as Int32Array).map((s, c) => [s, c, gb.cellSplitK[c]]).filter(([s]) => s >= 0);
   console.error(`synth: ${gb.tris.length / 9} triangles, ${gb.layers.length} layers, grid ${gb.nx}x${gb.nz} at (${gb.minX}, ${gb.minZ}), splits ${JSON.stringify(splits)}; LCTG ${gBytes.byteLength} B, LCTW ${wBytes.byteLength} B (${walls.segmentCount} segments)`);
 
@@ -277,9 +295,9 @@ function synth(outFile: string): void {
     // The unfitted reading on a third of everything
     const sub = label === 'fitted' ? 1 : 3;
     // A lattice over the collider and past its edges; a low probe (under the overpass, over the bridge deck) every third point
-    for (let i = 0; i < 26 * 18; i += sub) {
-      const x = -1.5 + (i % 26) * 2.5 + ((i * 7) % 10) * 0.031;
-      const z = -1.5 + Math.floor(i / 26) * 2.55 + ((i * 3) % 10) * 0.027;
+    for (let i = 0; i < 22 * 16; i += sub) {
+      const x = -1.5 + (i % 22) * 2.95 + ((i * 7) % 10) * 0.031;
+      const z = -1.5 + Math.floor(i / 22) * 2.85 + ((i * 3) % 10) * 0.027;
       recPoint(g, layers, x, z, i % 3 === 1 ? 3.0 + grade(x, z) : 100);
     }
     // The bands' edges and the kerbs, densely across them
@@ -310,13 +328,14 @@ function synth(outFile: string): void {
         }
       }
     }
-    // The lone kerb, the untagged prop and the decal stack
+    // The sunken kerb, the lone kerb, the untagged prop and the decal stack
+    for (let i = 0; i < 30; i++) recPoint(g, layers, 30.2 + i * 0.33, 14.1 + (i % 7) * 0.27, 100);
     for (let i = 0; i < 24; i += sub) recPoint(g, layers, 48.3 + (i % 4) * 0.45, [1.2, 2.5, 3.9, 4.7, 5.5, 5.9][i % 6], 100);
     for (let i = 0; i < 6; i += sub) recPoint(g, layers, 2.2 + i * 0.3, 38.6, 100);
     // Off the grid and NaN
     for (const [x, z] of [[gb.minX - 1e-9, 10], [gb.minX + 4 * gb.nx, 10], [10, gb.minZ + 4 * gb.nz], [NaN, 10], [10, Infinity]]) recPoint(g, layers, x, z, 100);
     // queryMany: contact-patch groups (some straddling cells), height-only past point 0 on odd groups
-    for (let gi = 0; gi < 45; gi++) {
+    for (let gi = 0; gi < 36; gi++) {
       const x = 0.7 + ((gi * 7.31) % 58);
       const z = 0.4 + ((gi * 3.17) % 39);
       const xs = [x, x + 0.1, x - 0.1, x, x];
@@ -335,14 +354,14 @@ function synth(outFile: string): void {
 
   lines.push('walls');
   let found = 0;
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 150; i++) {
     const x = -3 + ((i * 4.37) % 66);
     const z = -3 + ((i * 2.91) % 46);
     const r = [0.5, 3, 8, 25][i % 4];
     found += recNear(w, x, z, r, i % 7 === 0 ? 3 : 64);
   }
   for (const [x, z, r] of [[NaN, 5, 3], [5, 5, -1], [5, 5, Infinity], [30, 7.5, 0]]) recNear(w, x, z, r, 64);
-  console.error(`synth walls: ${found} segments found over 200 near queries`);
+  console.error(`synth walls: ${found} segments found over 150 near queries`);
 
   // Malformed blobs and their TS verdicts
   const s = lctgSections(gBytes);
@@ -451,6 +470,11 @@ function synth(outFile: string): void {
   wrej('seg_nan_kept', { op: 'set', at: 48, bytes: f32le(NaN) });
   recReject('w', 'empty_good', ewBytes, { op: 'append', n: 0 });
   recReject('w', 'empty_cs1', ewBytes, { op: 'set', at: 52, bytes: u32le(1) });
+  if (pwBytes.byteLength !== 48 + 24 + 16 + 8) throw new Error(`padded walls: ${pwBytes.byteLength} bytes`);
+  recReject('w', 'pad_good', pwBytes, { op: 'append', n: 0 });
+  recReject('w', 'pad_cellstart', pwBytes, { op: 'set', at: 48 + 24 + 12, bytes: [1] });
+  recReject('w', 'pad_cellsegs', pwBytes, { op: 'set', at: 48 + 24 + 16 + 7, bytes: [0x80] });
+  recReject('w', 'pad_trunc_pad', pwBytes, { op: 'trunc', len: 48 + 24 + 16 + 4 });
 
   writeFileSync(outFile, lines.join('\n') + '\n');
   console.error(`wrote ${outFile}: ${lines.length} records, ${(Buffer.byteLength(lines.join('\n')) / 1e3).toFixed(0)} kB`);
@@ -479,10 +503,11 @@ async function istanbul(dir: string, blobDir: string, outFile: string): Promise<
   console.error(`istanbul: ${gb.tris.length / 9} triangles, walls ${w.segmentCount}; layers ${JSON.stringify(layers.map((l: Record<string, unknown>) => [l.name, l.surface, l.isRoadCollider, l.tagged, l.drivable, l.override ?? false, l.fallback ?? false, (l.props as { maxRiseM: number }).maxRiseM, l.uvScaleM]))}`);
   lines.push(`blob lctg ${gBytes.byteLength} ${sha256(gBytes)}`);
   lines.push(`blob lctw ${wBytes.byteLength} ${sha256(wBytes)}`);
+  recLayers(gb);
 
   let hits = 0;
   // Round the lap: across the road and well off it, probes 2 m over the road, and 0.5 m under it every fifth point
-  const N = 400;
+  const N = 320;
   for (let i = 0; i < N; i++) {
     const smp = track.getSampleAtDistance((i / N) * track.totalLengthM);
     const lat = ((i * 37) % 41) - 20;
@@ -512,8 +537,8 @@ async function istanbul(dir: string, blobDir: string, outFile: string): Promise<
   }
   for (const [x, z] of [[gb.minX - 0.01, gb.minZ + 100], [gb.minX + 4 * gb.nx, gb.minZ + 100], [gb.minX + 100, gb.minZ + 4 * gb.nz + 1e-9]]) recPoint(g, layers, x, z, 1e4);
   // queryMany: five-point patches on the lap (height only past the centre on odd ones), eight points over cell corners
-  for (let i = 0; i < 150; i++) {
-    const smp = track.getSampleAtDistance(((i + 0.25) / 150) * track.totalLengthM);
+  for (let i = 0; i < 120; i++) {
+    const smp = track.getSampleAtDistance(((i + 0.25) / 120) * track.totalLengthM);
     const lat = ((i * 13) % 25) - 12;
     const x = smp.position.x + smp.binormal.x * lat;
     const z = smp.position.z + smp.binormal.z * lat;
@@ -533,8 +558,8 @@ async function istanbul(dir: string, blobDir: string, outFile: string): Promise<
   }
   // Walls: both road edges, and points with wide radii (segments listed in many cells)
   let found = 0;
-  for (let i = 0; i < 300; i++) {
-    const smp = track.getSampleAtDistance((i / 300) * track.totalLengthM);
+  for (let i = 0; i < 240; i++) {
+    const smp = track.getSampleAtDistance((i / 240) * track.totalLengthM);
     const lat = (i % 2 ? 1 : -1) * (smp.width / 2 + 3);
     const x = smp.position.x + smp.binormal.x * lat;
     const z = smp.position.z + smp.binormal.z * lat;

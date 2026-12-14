@@ -149,6 +149,37 @@ pub fn replay_many(t: &mut Tally, g: &TrackColliderQuery, line: &str) {
     assert_eq!(at, f.len(), "{ctx}: fields left over");
 }
 
+/// `meta` and `L` records: the decoded grid and every layer, field for field
+/// and float for float, as `decodeTrackCollider` gave them. Returns the layers checked.
+pub fn check_layers(g: &TrackColliderQuery, text: &str) -> usize {
+    let meta: Vec<&str> = text.lines().find_map(|l| l.strip_prefix("meta ")).expect("meta").split(' ').collect();
+    let (min_x, min_z, nx, nz) = g.grid();
+    assert_eq!((min_x.to_bits(), min_z.to_bits()), (hex_f64(meta[0]).to_bits(), hex_f64(meta[1]).to_bits()), "origin");
+    assert_eq!((nx.to_string(), nz.to_string()), (meta[2].to_owned(), meta[3].to_owned()), "grid");
+    assert_eq!((g.fitted(), g.triangle_count().to_string()), (meta[4] == "1", meta[5].to_owned()), "fitted, triangles");
+    let mut n = 0;
+    for l in text.lines().filter_map(|l| l.strip_prefix("L ")) {
+        let f: Vec<&str> = l.split(' ').collect();
+        let i: usize = f[0].parse().unwrap();
+        let layer = &g.layers()[i];
+        let name = if f[1] == "-" { String::new() } else { String::from_utf8((0..f[1].len()).step_by(2).map(|k| u8::from_str_radix(&f[1][k..k + 2], 16).unwrap()).collect()).unwrap() };
+        assert_eq!(layer.name, name, "layer {i} name");
+        assert_eq!(layer.surface, SurfaceKind::from_u8(f[2].parse().unwrap()).unwrap(), "layer {i} surface");
+        let flags: u8 = f[3].parse().unwrap();
+        let have = [layer.is_road_collider, layer.tagged, layer.drivable, layer.override_ground, layer.fallback_ground, layer.props.valid_track];
+        let want: Vec<bool> = (0..6).map(|b| flags & (1 << b) != 0).collect();
+        assert_eq!(have.as_slice(), want.as_slice(), "layer {i} flags");
+        let p = &layer.props;
+        let floats = [layer.grip, p.friction, p.wet_friction, p.rolling_resistance, p.bump_height_m, p.bump_length_m, p.bump_rise, p.vibration, p.max_rise_m, layer.uv_scale_m];
+        for (k, (&got, h)) in floats.iter().zip(&f[4..14]).enumerate() {
+            assert_eq!(got.to_bits(), hex_f64(h).to_bits(), "layer {i} float {k}");
+        }
+        n += 1;
+    }
+    assert_eq!(n, g.layers().len(), "every layer recorded");
+    n
+}
+
 /// `n x z r cap count ids..`.
 pub fn replay_near(t: &mut Tally, w: &TrackWallQuery, line: &str) {
     let f: Vec<&str> = line.split(' ').collect();

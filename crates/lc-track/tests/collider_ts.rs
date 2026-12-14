@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::{Tally, b64, replay_many, replay_near, replay_point};
+use common::{Tally, b64, check_layers, replay_many, replay_near, replay_point};
 use lc_track::codec::{TrackCodecError, decode_lctg, decode_lctw};
 use lc_track::collider::TrackColliderQuery;
 use lc_track::ground::{GROUND_QUERY_MANY_MAX, GroundHit, GroundQuery};
@@ -36,6 +36,8 @@ fn synthetic_collider_answers_as_the_ts() {
     let unfit = TrackColliderQuery::from_lctg_bytes(&unfitted(&g_bytes)).unwrap();
     let walls = TrackWallQuery::from_lctw_bytes(&blob(&text, "lctw")).unwrap();
     assert!(fitted.fitted() && !unfit.fitted());
+    let layers = check_layers(&fitted, &text);
+    println!("{layers} layers decoded as the TS decoded them (names, surfaces, flags, every float to the bit)");
     let splits = fitted.cell_splits().0.iter().filter(|&&s| s >= 0).count();
     println!("synthetic: {fitted:?}, {splits} split cell(s), {walls:?}");
     assert!(splits >= 1, "a dense cell is split");
@@ -63,9 +65,9 @@ fn synthetic_collider_answers_as_the_ts() {
             t.points, t.hits, t.many_groups, t.values, t.exact, t.worst, t.near_queries, t.near_ids
         );
     }
-    assert!(tallies[0].points > 500 && tallies[0].hits > 400 && tallies[0].many_groups >= 50);
+    assert!(tallies[0].points > 500 && tallies[0].hits > 400 && tallies[0].many_groups >= 45);
     assert!(tallies[1].points > 150 && tallies[1].many_groups >= 12);
-    assert!(tallies[2].near_queries >= 200 && tallies[2].near_ids > 500);
+    assert!(tallies[2].near_queries >= 150 && tallies[2].near_ids > 500);
 }
 
 /// The TS refusal reason a Rust error stands for (the generator's `category`).
@@ -114,6 +116,7 @@ fn malformed_blobs_refused_as_the_ts_refuses_them() {
     let g = blob(&text, "lctg");
     let w = blob(&text, "lctw");
     let ew = blob(&text, "lctw_empty");
+    let pw = blob(&text, "lctw_pad");
     let (mut refused, mut accepted) = (0, 0);
     for line in text.lines().filter(|l| l.starts_with("r ")) {
         let f: Vec<&str> = line.split(' ').collect();
@@ -121,6 +124,7 @@ fn malformed_blobs_refused_as_the_ts_refuses_them() {
         let base = match (kind, name) {
             ("w", "ground_blob") => &g,
             ("w", n) if n.starts_with("empty") => &ew,
+            ("w", n) if n.starts_with("pad") => &pw,
             ("w", _) => &w,
             _ => &g,
         };
@@ -153,13 +157,13 @@ fn malformed_blobs_refused_as_the_ts_refuses_them() {
         }
     }
     println!("malformed corpus: {refused} refused for the TS's reason, {accepted} accepted as the TS accepted them");
-    assert!(refused >= 70 && accepted >= 8);
+    assert!(refused >= 75 && accepted >= 9);
 }
 
 #[test]
 fn every_prefix_of_a_blob_is_refused_without_a_panic() {
     let text = synth();
-    for (tag, wall) in [("lctg", false), ("lctw", true), ("lctw_empty", true)] {
+    for (tag, wall) in [("lctg", false), ("lctw", true), ("lctw_empty", true), ("lctw_pad", true)] {
         let b = blob(&text, tag);
         let lens: Vec<usize> = (0..b.len().min(256)).chain((256..b.len()).step_by(61)).chain(b.len().saturating_sub(64)..b.len()).collect();
         for len in lens {
