@@ -12,8 +12,8 @@
 //!   [`tyre_pressure`], [`tyre_aux`], [`flat_spot`], [`brush_tyre`],
 //!   [`tyre_flash_thermal`], [`wet_tyres`], [`brake_physics`],
 //!   [`brake_hydraulics`] and [`sim_realism`].
-//! - The V3 kinematics `VehiclePhysics.ts` builds on:
-//!   [`suspension_kinematics`].
+//! - The V3 modules `VehiclePhysics.ts` builds on: [`suspension_kinematics`],
+//!   [`suspension_compliance`] and [`steering_torque`].
 
 #![deny(clippy::disallowed_methods)]
 #![forbid(unsafe_code)]
@@ -30,6 +30,8 @@ pub mod kernels;
 pub mod lut;
 pub mod setup_wire;
 pub mod sim_realism;
+pub mod steering_torque;
+pub mod suspension_compliance;
 pub mod suspension_kinematics;
 pub mod tyre_aux;
 pub mod tyre_flash_thermal;
