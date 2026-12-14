@@ -5,6 +5,7 @@
 //! - [`kernels`]: the 2 kHz stability kernels (suspension kinematics, heave
 //!   inerter, driveline torsion and differential, contact-patch relaxation).
 //! - [`lut`]: the piecewise-linear lookup table the TS `Lut` is.
+//! - [`setup_wire`]: the 260-byte LCS4 chassis-setup wire and its clamping.
 
 #![deny(clippy::disallowed_methods)]
 #![forbid(unsafe_code)]
@@ -14,6 +15,7 @@ extern crate alloc;
 pub mod abi;
 pub mod kernels;
 pub mod lut;
+pub mod setup_wire;
 
 #[cfg(test)]
 mod tests {
