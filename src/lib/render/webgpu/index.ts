@@ -63,6 +63,8 @@ import type { RainGlassGpu, RainGlassOptions } from "../rain-glass-gpu";
 import type { HeadlightSpotParams } from "../car-headlights";
 // Ultra's particles: smoke, spray, dust, gravel, sparks, flames and steam moved in compute shaders
 import { createGpuParticles } from "./gpu-particles";
+// The track's evolving surface (rubber, wetness, marbles, water) from the sim's flux sectors (track-flux.ts)
+import { createTrackFlux, type TrackFluxGpu, type TrackFluxOptions } from "./track-flux";
 import type { GpuParticlesGpu, GpuParticlesOptions } from "../gpu-particles-gpu";
 // Points drawn as sized sprites (WebGPU has no point size)
 import { pointsAsSprites } from "./points-sprites";
@@ -79,6 +81,7 @@ import { installDrawingPipeline } from "./drawing-pipeline";
 import { installStaticBundles, type StaticBundleStats } from "./static-bundles";
 
 export type { HdrStage, WebGPUPostFx } from "./post";
+export type { TrackFluxGpu, TrackFluxOptions } from "./track-flux";
 
 export interface WebGPUKit {
   readonly ready: true;
@@ -142,6 +145,11 @@ export interface WebGPUKit {
   createRainGlass(renderer: THREE.WebGLRenderer, opts: RainGlassOptions): RainGlassGpu | null;
   /** Ultra's particles on the GPU (null on three's WebGL2 backend) */
   createGpuParticles(renderer: THREE.WebGLRenderer, opts: GpuParticlesOptions): GpuParticlesGpu | null;
+  /**
+   * The track's surface from the sim's 64 flux sectors (v4-sab-bridge.ts `fluxTexels`): a compute-expanded storage
+   * texture on the WebGPU backend, the 64 × 4 DataTexture on three's WebGL2 backend
+   */
+  createTrackFlux(renderer: unknown, texels: Float32Array, opts?: TrackFluxOptions): TrackFluxGpu;
   /** Every THREE.Points under `root` swapped for an instanced sprite at WebGL's size (WebGPU draws points one pixel wide) */
   pointsAsSprites(root: THREE.Object3D): void;
   /** Keeps the renderer's pipelines after their last user (call once, after init); null when three can't */
@@ -190,6 +198,7 @@ export function loadWebGPUKit(): WebGPUKit {
       (renderer as unknown as { backend?: { isWebGPUBackend?: boolean } }).backend?.isWebGPUBackend
         ? createGpuParticles(opts, (renderer as unknown as { reversedDepthBuffer?: boolean }).reversedDepthBuffer === true)
         : null,
+    createTrackFlux: (renderer, texels, opts) => createTrackFlux(renderer, texels, opts),
     createNightLights: (scene) => createNightLights(scene as unknown as Parameters<typeof createNightLights>[0]),
     pointsAsSprites: (root) => pointsAsSprites(root as unknown as Parameters<typeof pointsAsSprites>[0]),
     retainPipelines: (renderer) => retainPipelines(renderer),
