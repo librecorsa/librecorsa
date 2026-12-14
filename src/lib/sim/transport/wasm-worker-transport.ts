@@ -1,0 +1,346 @@
+/**
+ * The page's side of the WASM sim worker (wasm-sim-worker.ts): one `SimSharedBuffer` (abi.ts) the HUD
+ * (SabHudRuntime), the renderer (V4RenderBridge) and the FFB writer read, exactly as they read the sidecar's.
+ *
+ * Shared mode (cross-origin isolated, `SharedArrayBuffer` there): the buffer is a 23,808-byte SharedArrayBuffer the
+ * worker writes into; `sendInput()` writes an InputCommand into it and wakes the worker (`Atomics.notify`), and
+ * allocates nothing.
+ * Copy mode: the buffer is a plain ArrayBuffer; `sendInput()` posts the 128-byte command (one reused transmit buffer,
+ * cloned by postMessage) and each `frame` the worker answers with is copied into the back slots and published here.
+ *
+ * Control calls (`loadTrack`, `applySetup`, `spawnCar`, `setWaterMm`, `step`, `stateHash`) are request / answer
+ * messages; the track's LCTG / LCTW bytes are transferred, not copied. A worker crash, a `fatal`, or a build of
+ * another ABI latches `failed`: every waiting and later call rejects with it, and `sendInput()` returns false.
+ *
+ * No DOM: the worker comes from an injectable factory (`new Worker(...)` by default).
+ */
+import {
+  BACKEND_MODE,
+  EXPECTED_ABI_SHA256,
+  HudFrame,
+  InputCommand,
+  InputCommandView,
+  SimSharedBufferView,
+  TrackSectorFluxBuffer,
+} from "./abi";
+import type { ChassisSetup } from "../car-setup";
+import type { TrackColliderBuffers, TrackWallBuffers } from "../f12026-car/TrackColliderQuery";
+import { encodeChassisSetupWire } from "./setup-wire";
+import { encodeTrackCollider, encodeTrackWalls } from "./track-codec";
+import type { WasmSimWorldLike } from "./wasm-loader";
+import {
+  FRAME_BYTES,
+  FRAME_FFB_AT,
+  FRAME_FFB_COUNT_AT,
+  FRAME_FLUX_AT,
+  FRAME_HUD_AT,
+  FRAME_POSES_AT,
+  FRAME_POSES_BYTES,
+  type WorkerErrorKind,
+  type WorkerInitOptions,
+  type WorkerReady,
+} from "./wasm-sim-worker";
+
+export type { WasmSimWorldLike, WorkerReady };
+
+/** What the transport needs of a Worker (a real one, or a MessagePort in tests) */
+export interface WorkerLike {
+  postMessage(message: unknown, transfer?: Transferable[]): void;
+  onmessage: ((ev: { data: unknown }) => void) | null;
+  onerror?: ((ev: unknown) => void) | null;
+  onmessageerror?: ((ev: unknown) => void) | null;
+  terminate(): void;
+}
+
+export interface WasmWorkerTransportOptions {
+  /** Makes the worker (default: a module Worker running wasm-sim-worker.ts) */
+  createWorker?: () => WorkerLike;
+  /** Use a SharedArrayBuffer (default: `crossOriginIsolated` and `SharedArrayBuffer` both there) */
+  shared?: boolean;
+  /** Which build and how many threads (passed to the worker's `loadSimWasm`) */
+  load?: WorkerInitOptions;
+  /** Each command advances the sim by its `frame_dt_s` (default true); false: only `step()` moves it */
+  autoStep?: boolean;
+}
+
+/** An error the worker reported, or the crash that latched `failed` */
+export class WasmWorkerError extends Error {
+  constructor(
+    readonly kind: WorkerErrorKind,
+    message: string
+  ) {
+    super(message);
+    this.name = "WasmWorkerError";
+  }
+}
+
+export interface SpawnPose {
+  x: number;
+  y: number;
+  z: number;
+  yawRad: number;
+  speedMs: number;
+}
+
+const CMD_SEQ_AT = InputCommand.f.seq.offset;
+const BACKEND_MODE_AT = HudFrame.f.backend_mode.offset;
+
+function defaultWorker(): WorkerLike {
+  return new Worker(new URL("./wasm-sim-worker.ts", import.meta.url), { type: "module", name: "lc-sim" }) as unknown as WorkerLike;
+}
+
+function canShare(): boolean {
+  const g = globalThis as { crossOriginIsolated?: unknown };
+  return g.crossOriginIsolated === true && typeof SharedArrayBuffer === "function";
+}
+
+/** The bytes of an encoded Uint8Array as an ArrayBuffer of their own, to transfer */
+function ownBuffer(bytes: Uint8Array): ArrayBuffer {
+  if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength && bytes.buffer instanceof ArrayBuffer) return bytes.buffer;
+  return bytes.slice().buffer as ArrayBuffer;
+}
+
+interface Pending {
+  resolve(v: Record<string, unknown>): void;
+  reject(e: Error): void;
+}
+
+export class WasmWorkerTransport {
+  /** The buffer the HUD, renderer and FFB writer read */
+  readonly sab: SimSharedBufferView;
+  readonly shared: boolean;
+  readonly stats = { inputs: 0, frames: 0, ffbSamples: 0, ffbDropped: 0 };
+
+  private readonly worker: WorkerLike;
+  private readonly autoStep: boolean;
+  private readonly load: WorkerInitOptions;
+  private readonly cmdView: InputCommandView;
+  private readonly u8: Uint8Array;
+  private readonly dv: DataView;
+  /** Copy mode: the 128-byte command posted each `sendInput()`, and its reused message */
+  private readonly tx = new ArrayBuffer(InputCommand.size);
+  private readonly txU8 = new Uint8Array(this.tx);
+  private readonly inputMsg = { type: "input", cmd: this.tx };
+  private readonly pending = new Map<number, Pending>();
+  private nextId = 1;
+  private readyInfo: WorkerReady | null = null;
+  private initPromise: Promise<WorkerReady> | null = null;
+  private failure: WasmWorkerError | null = null;
+  private disposed = false;
+
+  constructor(opts: WasmWorkerTransportOptions = {}) {
+    this.shared = opts.shared ?? canShare();
+    this.sab = SimSharedBufferView.create(this.shared);
+    this.u8 = new Uint8Array(this.sab.buffer);
+    this.dv = this.sab.view;
+    this.cmdView = new InputCommandView(this.sab.view, this.sab.cmdOffset(0));
+    this.autoStep = opts.autoStep ?? true;
+    this.load = opts.load ?? {};
+    this.worker = (opts.createWorker ?? defaultWorker)();
+    this.worker.onmessage = (ev) => this.onMessage(ev.data);
+    this.worker.onerror = (ev) => this.fail(new WasmWorkerError("crash", `worker error: ${describe(ev)}`));
+    this.worker.onmessageerror = () => this.fail(new WasmWorkerError("crash", "worker message could not be read"));
+  }
+
+  /** Set once the worker crashed, reported a fatal error, or runs another ABI */
+  get failed(): WasmWorkerError | null {
+    return this.failure;
+  }
+
+  /** What the worker reported at `init()` (null before) */
+  get ready(): WorkerReady | null {
+    return this.readyInfo;
+  }
+
+  /** Loads the build and builds the world; rejects (and latches `failed`) on another ABI or no world */
+  init(): Promise<WorkerReady> {
+    if (!this.initPromise) {
+      this.initPromise = this.request("init", { sab: this.shared ? this.sab.buffer : null, load: this.load, autoStep: this.autoStep }).then(
+        (r) => {
+          const ready = r as unknown as WorkerReady;
+          if (ready.abiSha256 !== EXPECTED_ABI_SHA256) {
+            const err = new WasmWorkerError("abi-mismatch", `worker runs ABI ${ready.abiSha256}, expected ${EXPECTED_ABI_SHA256}`);
+            this.fail(err);
+            throw err;
+          }
+          if (ready.useSab !== this.shared) {
+            const err = new WasmWorkerError("bad-request", `worker took ${ready.useSab ? "a shared" : "no shared"} buffer`);
+            this.fail(err);
+            throw err;
+          }
+          this.readyInfo = ready;
+          return ready;
+        },
+        (err: unknown) => {
+          // A worker that can't start is not coming back
+          const e = err instanceof WasmWorkerError ? err : new WasmWorkerError("world", String(err));
+          this.fail(e);
+          throw e;
+        }
+      );
+    }
+    return this.initPromise;
+  }
+
+  /**
+   * Hot path: the next InputCommand, written by `write` into the buffer's next command slot. Shared mode: committed
+   * and the worker woken, no allocation. Copy mode: posted (128 bytes). False when the transport has failed, is
+   * disposed or isn't ready
+   */
+  sendInput(write: (cmd: InputCommandView) => void): boolean {
+    if (this.failure || this.disposed || !this.readyInfo) return false;
+    const sab = this.sab;
+    const at = sab.cmdOffset(sab.nextCommandSlot());
+    this.cmdView.base = at;
+    write(this.cmdView);
+    this.dv.setUint32(at + CMD_SEQ_AT, (sab.load("cmd_write_seq") + 1) >>> 0, true);
+    sab.commitCommand();
+    if (!this.shared) {
+      this.txU8.set(this.u8.subarray(at, at + InputCommand.size));
+      this.worker.postMessage(this.inputMsg);
+    }
+    this.stats.inputs++;
+    return true;
+  }
+
+  /** The track's ground and walls, encoded (LCTG / LCTW) and transferred */
+  async loadTrack(ground: TrackColliderBuffers, walls?: TrackWallBuffers | null): Promise<void> {
+    const lctg = ownBuffer(encodeTrackCollider(ground));
+    const lctw = walls ? ownBuffer(encodeTrackWalls(walls)) : null;
+    await this.request("loadTrack", { lctg, lctw }, lctw ? [lctg, lctw] : [lctg]);
+  }
+
+  /** A car's chassis setup, as LCS4 (setup-wire.ts) */
+  async applySetup(carIdx: number, setup: Partial<ChassisSetup>): Promise<void> {
+    const lcs4 = encodeChassisSetupWire(setup) as ArrayBuffer;
+    await this.request("loadSetup", { carIdx, lcs4 }, [lcs4]);
+  }
+
+  async spawnCar(carIdx: number, vehicleCode: number, pose: SpawnPose): Promise<void> {
+    await this.request("spawnCar", { carIdx, vehicleCode, x: pose.x, y: pose.y, z: pose.z, yawRad: pose.yawRad, speedMs: pose.speedMs });
+  }
+
+  async setWaterMm(waterMm: number): Promise<void> {
+    await this.request("setWaterMm", { waterMm });
+  }
+
+  /** `steps` fixed steps with the newest command, in lockstep (resolves after the results are in the buffer); the HUD's `tick_seq` */
+  async step(steps: number): Promise<number> {
+    const r = await this.request("step", { steps });
+    return r.tickSeq as number;
+  }
+
+  /** The world's state SHA-256 (hex) */
+  async stateHash(): Promise<string> {
+    const r = await this.request("stateHash", {});
+    return r.hex as string;
+  }
+
+  /**
+   * Stops the sim: a zero-force FFB sample, the world freed, the worker ended. Never throws, also after a crash
+   */
+  async dispose(): Promise<void> {
+    if (this.disposed) return;
+    this.disposed = true;
+    try {
+      if (!this.failure && this.initPromise) await this.request("dispose", {}, undefined, true);
+    } catch {
+      // Ending anyway
+    }
+    // Copy mode keeps its own ring; shared mode the worker pushed into the shared one (pushed here too when it can't)
+    if (!this.shared || this.failure || !this.initPromise) this.pushFfb(0);
+    this.rejectAll(new WasmWorkerError("disposed", "disposed"));
+    try {
+      this.worker.terminate();
+    } catch {
+      // Already gone
+    }
+    this.worker.onmessage = null;
+  }
+
+  // ---- internals
+
+  private request(type: string, body: Record<string, unknown>, transfer?: Transferable[], duringDispose = false): Promise<Record<string, unknown>> {
+    if (this.failure) return Promise.reject(this.failure);
+    if (this.disposed && !duringDispose) return Promise.reject(new WasmWorkerError("disposed", "disposed"));
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      try {
+        this.worker.postMessage({ type, id, ...body }, transfer);
+      } catch (err) {
+        this.pending.delete(id);
+        reject(new WasmWorkerError("bad-request", err instanceof Error ? err.message : String(err)));
+      }
+    });
+  }
+
+  private onMessage(data: unknown): void {
+    const m = data as { type?: string; id?: number; kind?: WorkerErrorKind; message?: string; tickSeq?: number; bytes?: unknown };
+    if (!m || typeof m !== "object") return;
+    switch (m.type) {
+      case "frame":
+        if (m.bytes instanceof ArrayBuffer) this.applyFrame(m.bytes);
+        return;
+      case "fatal":
+        this.fail(new WasmWorkerError(m.kind ?? "crash", m.message ?? "sim world failed"));
+        return;
+      case "ready":
+      case "ack":
+      case "error": {
+        const p = typeof m.id === "number" ? this.pending.get(m.id) : undefined;
+        if (!p) return;
+        this.pending.delete(m.id!);
+        if (m.type === "error") p.reject(new WasmWorkerError(m.kind ?? "world", m.message ?? "worker error"));
+        else p.resolve(m as Record<string, unknown>);
+        return;
+      }
+    }
+  }
+
+  /** Copy mode: a `frame` into the back slots, then published (as the sidecar's frames are) */
+  private applyFrame(buf: ArrayBuffer): void {
+    if (this.shared || this.disposed || buf.byteLength !== FRAME_BYTES) return;
+    const src = new Uint8Array(buf);
+    const sab = this.sab;
+    let slot = sab.backSlot("pose");
+    this.u8.set(src.subarray(FRAME_POSES_AT, FRAME_POSES_AT + FRAME_POSES_BYTES), sab.poseOffset(slot, 0));
+    sab.publish("pose", slot);
+    slot = sab.backSlot("flux");
+    this.u8.set(src.subarray(FRAME_FLUX_AT, FRAME_FLUX_AT + TrackSectorFluxBuffer.size), sab.fluxOffset(slot));
+    sab.publish("flux", slot);
+    slot = sab.backSlot("hud");
+    const at = sab.hudOffset(slot);
+    this.u8.set(src.subarray(FRAME_HUD_AT, FRAME_HUD_AT + HudFrame.size), at);
+    // The worker stamps it; a frame from elsewhere still says which backend
+    const mode = this.dv.getUint32(at + BACKEND_MODE_AT, true);
+    if (mode !== BACKEND_MODE.WASM_MT && mode !== BACKEND_MODE.WASM_ST) this.dv.setUint32(at + BACKEND_MODE_AT, BACKEND_MODE.WASM_ST, true);
+    sab.publish("hud", slot);
+    const fdv = new DataView(buf);
+    const n = Math.min(fdv.getUint32(FRAME_FFB_COUNT_AT, true), (FRAME_BYTES - FRAME_FFB_AT) / 4);
+    for (let k = 0; k < n; k++) this.pushFfb(fdv.getFloat32(FRAME_FFB_AT + k * 4, true));
+    this.stats.frames++;
+  }
+
+  private pushFfb(sample: number): void {
+    if (this.sab.ffbPush(sample)) this.stats.ffbSamples++;
+    else this.stats.ffbDropped++;
+  }
+
+  private fail(err: WasmWorkerError): void {
+    if (this.failure) return;
+    this.failure = err;
+    this.rejectAll(err);
+  }
+
+  private rejectAll(err: Error): void {
+    const waiting = [...this.pending.values()];
+    this.pending.clear();
+    for (const p of waiting) p.reject(err);
+  }
+}
+
+function describe(ev: unknown): string {
+  if (ev && typeof ev === "object" && "message" in ev) return String((ev as { message: unknown }).message);
+  return String(ev);
+}
