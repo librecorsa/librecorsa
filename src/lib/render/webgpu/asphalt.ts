@@ -226,10 +226,11 @@ export function bakeTrackFluxCoords(line: TrackFluxLine): TrackFluxCoords {
     minX = minZ = -1;
     maxX = maxZ = 1;
   }
-  minX -= reach;
-  minZ -= reach;
-  maxX += reach;
-  maxZ += reach;
+  // (and a texel more: the edge texels are off the road, so clamping past the box reads none)
+  minX -= reach + COORDS_TEXEL_M;
+  minZ -= reach + COORDS_TEXEL_M;
+  maxX += reach + COORDS_TEXEL_M;
+  maxZ += reach + COORDS_TEXEL_M;
   const w = Math.max(2, Math.min(TRACK_FLUX_COORDS_MAX, Math.ceil((maxX - minX) / COORDS_TEXEL_M)));
   const h = Math.max(2, Math.min(TRACK_FLUX_COORDS_MAX, Math.ceil((maxZ - minZ) / COORDS_TEXEL_M)));
   const cellX = (maxX - minX) / w;
@@ -313,9 +314,13 @@ const v4Flux = {
   uCoordSize: { value: new THREE.Vector2(1, 1) },
 };
 
-/** The asphalt built from now on reads the V4 flux (weighted 0 until a live one is bound). Call before the circuit builds */
-export function enableAsphaltTrackFlux(): void {
-  v4Flux.enabled = true;
+/**
+ * The asphalt built from now on reads the V4 flux (weighted 0 until a live one is bound): call before the circuit
+ * builds. `false` when the `?sim=` session ends, so a page after it builds the road without
+ */
+export function enableAsphaltTrackFlux(on = true): void {
+  v4Flux.enabled = on;
+  if (!on) bindAsphaltTrackFlux(null);
 }
 
 /**

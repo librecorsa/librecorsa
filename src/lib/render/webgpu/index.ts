@@ -86,8 +86,8 @@ export type { TrackFluxCoords, TrackFluxLine } from "./asphalt";
 
 /** The V4 sim's flux on the road (asphalt.ts) */
 export interface V4AsphaltFlux {
-  /** The asphalt built from now on reads the flux (weighted 0 until a live one is bound) */
-  enable(): void;
+  /** The asphalt built from now on reads the flux (weighted 0 until a live one is bound); false: no longer */
+  enable(on?: boolean): void;
   /** World XZ → the flux's lap coordinates, from the circuit's samples */
   bake(line: TrackFluxLine): TrackFluxCoords;
   /** The flux the road reads, null for none: true when bound (the WebGPU backend's expanded flux only) */
