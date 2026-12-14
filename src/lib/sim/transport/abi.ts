@@ -368,8 +368,9 @@ export async function layoutFingerprintSha256(): Promise<string> {
 }
 
 // ---- flag bits
-// Bit assignments for the flag words. Not part of the layout fingerprint (they change no offsets); abi.rs has none yet,
-// so these are this side's proposal, to be mirrored there when the Rust sim reads them.
+// Bit assignments for the flag words. Not part of the layout fingerprint (they change no offsets). abi.rs mirrors them
+// bit for bit (`input_flag`, `pose_flag`, `hud_flag`, `aero_queue_flag`, `aero_mode`, `radar_flag`, `backend_mode`), and
+// its tests pin each value: change one on both sides.
 
 /** `InputCommand.flags` */
 export const INPUT_FLAG = {
@@ -805,8 +806,9 @@ export class SimSharedBufferView {
 
 // ---- sidecar WebSocket frames
 // A binary message: a 16-byte header, then the payload: raw struct images, little-endian, exactly as they sit in the
-// shared buffer, so the native sidecar and the worker share one encoding. Not in the layout fingerprint (abi.rs has no
-// frame type yet); changing it bumps WS_FRAME_VERSION.
+// shared buffer, so the native sidecar and the worker share one encoding. Not in the layout fingerprint. abi.rs mirrors
+// it (`encode_ws_frame`, `decode_ws_frame`), checked against wire bytes from this file; changing it bumps
+// WS_FRAME_VERSION on both sides.
 //
 //   off size  field
 //     0   4   magic (ABI_MAGIC, little-endian u32)
