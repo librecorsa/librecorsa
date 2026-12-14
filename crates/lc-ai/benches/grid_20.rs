@@ -2,8 +2,9 @@
 //! AI-lite cars on two 1 kHz ones, the web build's split) and full 2 kHz (all twenty on four, the native sidecar's).
 //! The target is under 350 µs a step.
 //!
-//! The grid runs a rolling pack in two columns on flat ground, close enough for contact; a fresh grid replaces it
-//! every 400 steps, outside the timed window, so the cars never leave the pack's speed range.
+//! The grid is `determinism_threads`'s rolling pack: two columns 2.2 m apart on flat ground, the back rows faster and
+//! every car weaving towards its neighbour, so the step pays for contact and damage (the bench prints how many
+//! contacts a grid has). A fresh grid replaces it every 400 steps, outside the timed window.
 
 use std::time::{Duration, Instant};
 
@@ -27,7 +28,7 @@ fn grid(full_2khz: bool) -> SimWorld {
         let mut v = VehiclePhysics::new(options);
         #[allow(clippy::cast_precision_loss)]
         let (row, col) = ((k / 2) as f64, (k % 2) as f64);
-        v.reset((col - 0.5) * 3.2, 200.0 - row * 8.0, 0.0, 50.0 + row * 0.4, false, &flat, None);
+        v.reset((col - 0.5) * 2.2, 120.0 - row * 5.6, 0.0, 40.0 + row * 1.6 + col * 0.7, false, &flat, None);
         w.add_car(CarSlot::new(v, &format!("C{k:02}"), k > 0, DamageLevel::Full)).unwrap();
     }
     w.start_race(7, 1);
@@ -37,11 +38,12 @@ fn grid(full_2khz: bool) -> SimWorld {
 fn inputs(step: u64, out: &mut [VehicleInputs; MAX_GRID_CARS]) {
     for (k, inp) in out.iter_mut().enumerate() {
         #[allow(clippy::cast_precision_loss)]
-        let phase = (step as f64 * 0.002 * 1.3 + k as f64 * 0.41) % 2.0;
+        let phase = (step as f64 * 0.002 * 1.7 + k as f64 * 0.37) % 2.0;
         let tri = if phase < 1.0 { phase } else { 2.0 - phase };
-        inp.throttle = 0.85;
+        let toward = if k % 2 == 0 { -1.0 } else { 1.0 };
+        inp.throttle = if k < 6 { 0.3 } else { 1.0 };
         inp.brake = 0.0;
-        inp.steer = 0.04 * (tri - 0.5);
+        inp.steer = toward * (0.02 + 0.06 * tri);
     }
 }
 
@@ -66,6 +68,15 @@ fn run(iters: u64, full_2khz: bool) -> Duration {
 }
 
 fn bench(c: &mut Criterion) {
+    for full in [false, true] {
+        let mut w = grid(full);
+        let mut inp = [VehicleInputs::default(); MAX_GRID_CARS];
+        for s in 0..STEPS_PER_GRID {
+            inputs(s, &mut inp);
+            w.step_500hz(&inp);
+        }
+        println!("grid_20 ({}): {} contact incidents over one grid's {STEPS_PER_GRID} steps", if full { "full 2 kHz" } else { "hybrid" }, w.incident_count());
+    }
     let mut g = c.benchmark_group("grid_20");
     g.bench_function("hybrid_1x4_19x2", |b| b.iter_custom(|iters| run(iters, false)));
     g.bench_function("full_2khz_20x4", |b| b.iter_custom(|iters| run(iters, true)));
