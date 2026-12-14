@@ -1,0 +1,517 @@
+/**
+ * The driving HUD's telemetry straight from the sim's shared memory: the newest published `HudFrame` (abi.ts) read
+ * once a display frame, mapped into ONE `CarTelemetry` the HUD's hot writer reads (`HotTelemetrySource`), with no
+ * React render and no allocation per frame.
+ *
+ * - `poll()` takes the HUD triple buffer's front slot (`hud_front_idx` / `hud_seq`, through `Atomics.load` on a
+ *   `SharedArrayBuffer`), and does nothing at all when the frame's `tick_seq` hasn't moved: no listener is called, so
+ *   the writer reads nothing and writes nothing.
+ * - `getSnapshot()` returns the same mirror object every time, updated in place. React state built on it does not
+ *   re-render (that is the point while driving); a part that must re-render when a value moves uses the hot writer's
+ *   `watch`.
+ * - Fields the HudFrame carries that `CarTelemetry` has no place for (redline and shift rpm, the delta, rack torque,
+ *   wake deficits, flags, DRS / aero queue, race position, the backend, the 20-car radar) and 4 s traces of the pedals,
+ *   steering and g are on `raw` (`SabHudSnapshot`), for the canvas layer (hud-canvas-layer.ts).
+ *
+ * No DOM at import, nor three.js: the frame scheduler is injected (`requestAnimationFrame` when there is one), so
+ * src/components/hud/sab-hud-source-test.ts drives it headlessly.
+ */
+import type { CarTelemetry } from "@/types/f1";
+import {
+  AERO_MODE,
+  HUD_FLAG,
+  HudFrame,
+  HudFrameView,
+  RADAR_FLAG,
+  RADAR_POS_MASK,
+  RadarEntry,
+  SAB_TOTAL_BYTES,
+  SimSharedBufferView,
+  type AbiBuffer,
+  type AcquiredSlot,
+} from "@/lib/sim/transport/abi";
+import type { HotTelemetrySource } from "./hot-hud-writer";
+
+/** Samples in each trace ring: 4 s at 60 Hz */
+export const TRACE_LEN = 240;
+/** Radar contacts a HudFrame carries */
+export const RADAR_CONTACTS = 20;
+const KPA_TO_PSI = 0.1450377377;
+const RAD_TO_DEG = 180 / Math.PI;
+
+/** One of the 20 radar slots, decoded (rewritten in place each tick) */
+export interface RadarContact {
+  /** The slot holds a car (`RADAR_FLAG.VALID`); the rest of an invalid slot is stale */
+  valid: boolean;
+  /** Right of the player's car (m) */
+  relX: number;
+  /** Ahead of the player's car (m) */
+  relZ: number;
+  /** Heading relative to the player's (rad) */
+  relYaw: number;
+  /** Race position (`RADAR_POS_MASK`), 0 when unknown */
+  pos: number;
+  lapped: boolean;
+  lapping: boolean;
+  sameLapAhead: boolean;
+  blueFlagged: boolean;
+  /** The raw `flags_and_pos` word */
+  bits: number;
+}
+
+/** The pedal, steering and g traces: fixed rings, `head` the next write, oldest at `head` once `count` is full */
+export interface HudTraces {
+  throttle: Float32Array;
+  brake: Float32Array;
+  steer: Float32Array;
+  latG: Float32Array;
+  lonG: Float32Array;
+  head: number;
+  count: number;
+}
+
+/** The HudFrame values `CarTelemetry` has no place for, and the traces (all rewritten in place) */
+export interface SabHudSnapshot {
+  /** The frame's own tick counter; 0 before the first frame */
+  tickSeq: number;
+  epoch: number;
+  simTimeS: number;
+  redlineRpm: number;
+  shiftRpm: number;
+  /** Delta to the best lap (s, + slower) */
+  deltaBestS: number;
+  rackTorqueNm: number;
+  ffbNorm: number;
+  wakeDfDeficit: number;
+  wakeCoolingDeficit: number;
+  /** `BACKEND_MODE` */
+  backendMode: number;
+  physicsVersion: number;
+  activeCarCount: number;
+  simStepUs: number;
+  /** `HUD_FLAG` bits */
+  flagBits: number;
+  /** `AERO_QUEUE_FLAG` bits (DRS / active aero) */
+  aeroQueueBits: number;
+  ersMode: number;
+  overtakeState: number;
+  ersDeployKw: number;
+  ersHarvestKw: number;
+  racePos: number;
+  raceTotal: number;
+  gapAheadS: number;
+  gapBehindS: number;
+  gapLeaderS: number;
+  penaltyS: number;
+  waterDepthMm: number;
+  /** [corner FL, FR, RL, RR][inner, mid, outer] */
+  tyreSurfaceTempC: Float32Array;
+  tyreBulkTempC: Float32Array;
+  tyrePressureKpa: Float32Array;
+  brakeDiscTempC: Float32Array;
+  brakePadTempC: Float32Array;
+  /** 0..1 */
+  tyreWear: Float32Array;
+  radar: RadarContact[];
+  /** Valid radar slots this tick */
+  radarCount: number;
+  traces: HudTraces;
+}
+
+/** How the runtime asks for the next display frame (`requestAnimationFrame` by default) */
+export interface HudScheduler {
+  request(callback: () => void): number;
+  cancel(handle: number): void;
+}
+
+export interface SabHudStats {
+  /** `poll()` calls */
+  polls: number;
+  /** Polls that found a new frame and notified */
+  updates: number;
+  /** Polls that found the same `tick_seq` (no notification) */
+  unchanged: number;
+  /** Reads the writer overtook mid-copy (retried once, then dropped until the next poll) */
+  torn: number;
+}
+
+const F = HudFrame.f;
+
+function rafScheduler(): HudScheduler | null {
+  const g = globalThis as { requestAnimationFrame?: (cb: () => void) => number; cancelAnimationFrame?: (h: number) => void };
+  if (typeof g.requestAnimationFrame !== "function" || typeof g.cancelAnimationFrame !== "function") return null;
+  return { request: (cb) => g.requestAnimationFrame!(cb), cancel: (h) => g.cancelAnimationFrame!(h) };
+}
+
+/**
+ * A new array of `n` numbers holding doubles unboxed, copied from `from`. Starting from a double literal sets the
+ * array's element kind to doubles. A copied array (structuredClone's included) may hold tagged elements, and then
+ * every double stored in it would box a new number.
+ */
+function doubles(n: number, from?: readonly (number | null | undefined)[]): number[] {
+  const out = n === 3 ? [0.5, 0.5, 0.5] : [0.5, 0.5, 0.5, 0.5];
+  for (let i = 0; i < n; i++) out[i] = from?.[i] ?? 0;
+  return out;
+}
+
+function quad(arr: readonly number[] | undefined): [number, number, number, number] {
+  return doubles(4, arr) as [number, number, number, number];
+}
+
+function band3x4(arr: readonly (readonly number[])[] | undefined): [[number, number, number], [number, number, number], [number, number, number], [number, number, number]] {
+  const band = (c: number) => doubles(3, arr?.[c]) as [number, number, number];
+  return [band(0), band(1), band(2), band(3)];
+}
+
+// The frame is read with DataView calls in place: StructView.get() isn't inlined, and in a function this long neither
+// is a small reader, so either would box every non-integer value it returns (50-80 B a poll). DataView methods are
+// reduced to loads where they are called
+/** A lap or sector time is there when it is positive and finite (0, negative or not finite: none) */
+const hasLap = (v: number): boolean => v > 0 && Number.isFinite(v);
+
+/**
+ * The SharedArrayBuffer HUD source. Construct it with the sim's shared buffer (or one `HudFrame` image, 1536 B, as
+ * the sidecar's frames come) and a `CarTelemetry` to start from (its fields the HudFrame doesn't carry stay as given).
+ */
+export class SabHudRuntime implements HotTelemetrySource {
+  readonly raw: SabHudSnapshot;
+  readonly stats: SabHudStats = { polls: 0, updates: 0, unchanged: 0, torn: 0 };
+  private readonly mirror: CarTelemetry;
+  private readonly sab: SimSharedBufferView | null;
+  private readonly frame: HudFrameView;
+  private readonly radarView: HudFrameView;
+  private readonly taken: AcquiredSlot = { slot: 0, seq: 0 };
+  /** Last, best and the three best sector times as last stored (-1: none; NaN: not read yet) */
+  private readonly lapCache = new Float64Array(5).fill(NaN);
+  private readonly listeners: (() => void)[] = [];
+  private lastTick = 0;
+  private lastSlotSeq = -1;
+  private readonly scheduler: HudScheduler | null;
+  private handle = 0;
+  private running = false;
+  private readonly loop = (): void => {
+    if (!this.running) return;
+    this.poll();
+    this.handle = this.scheduler!.request(this.loop);
+  };
+
+  constructor(buffer: AbiBuffer | SimSharedBufferView | DataView, base: CarTelemetry, opts: { scheduler?: HudScheduler | null } = {}) {
+    if (buffer instanceof SimSharedBufferView) {
+      this.sab = buffer;
+      this.frame = new HudFrameView(buffer.view, buffer.hudOffset(0));
+    } else if (buffer instanceof DataView) {
+      if (buffer.byteLength < HudFrame.size) throw new RangeError(`a HudFrame needs ${HudFrame.size} bytes, got ${buffer.byteLength}`);
+      this.sab = null;
+      this.frame = new HudFrameView(buffer, 0);
+    } else if (buffer.byteLength >= SAB_TOTAL_BYTES) {
+      this.sab = new SimSharedBufferView(buffer);
+      this.frame = new HudFrameView(this.sab.view, this.sab.hudOffset(0));
+    } else {
+      // One frame image (the sidecar's): no triple buffer to take a slot from
+      if (buffer.byteLength < HudFrame.size) throw new RangeError(`a HudFrame needs ${HudFrame.size} bytes, got ${buffer.byteLength}`);
+      this.sab = null;
+      this.frame = new HudFrameView(new DataView(buffer), 0);
+    }
+    this.radarView = new HudFrameView(this.frame.view, this.frame.base);
+    this.scheduler = opts.scheduler === undefined ? rafScheduler() : opts.scheduler;
+
+    // The one mirror: a copy of the starting telemetry, with every array poll() writes into made once, here
+    const m = structuredClone(base);
+    m.tireTempsC = quad(m.tireTempsC);
+    m.tireWearPct = quad(m.tireWearPct);
+    m.brakeTempsC = quad(m.brakeTempsC);
+    m.wheelSlipRatios = quad(m.wheelSlipRatios);
+    m.wheelSlipAnglesDeg = quad(m.wheelSlipAnglesDeg);
+    m.wheelLoadsN = quad(m.wheelLoadsN);
+    m.suspensionTravelMm = quad(m.suspensionTravelMm);
+    m.tirePressuresPsi = quad(m.tirePressuresPsi);
+    m.tireGrainLevel = quad(m.tireGrainLevel);
+    m.tireBlisterLevel = quad(m.tireBlisterLevel);
+    m.tireBandTempsC = band3x4(m.tireBandTempsC);
+    m.sectorTimesMs = doubles(3) as [number, number, number];
+    m.bestSectorTimesMs = [null, null, null];
+    this.mirror = m;
+
+    const traces: HudTraces = {
+      throttle: new Float32Array(TRACE_LEN),
+      brake: new Float32Array(TRACE_LEN),
+      steer: new Float32Array(TRACE_LEN),
+      latG: new Float32Array(TRACE_LEN),
+      lonG: new Float32Array(TRACE_LEN),
+      head: 0,
+      count: 0,
+    };
+    this.raw = {
+      tickSeq: 0,
+      epoch: 0,
+      simTimeS: 0,
+      redlineRpm: 0,
+      shiftRpm: 0,
+      deltaBestS: 0,
+      rackTorqueNm: 0,
+      ffbNorm: 0,
+      wakeDfDeficit: 0,
+      wakeCoolingDeficit: 0,
+      backendMode: 0,
+      physicsVersion: 0,
+      activeCarCount: 0,
+      simStepUs: 0,
+      flagBits: 0,
+      aeroQueueBits: 0,
+      ersMode: 0,
+      overtakeState: 0,
+      ersDeployKw: 0,
+      ersHarvestKw: 0,
+      racePos: 0,
+      raceTotal: 0,
+      gapAheadS: 0,
+      gapBehindS: 0,
+      gapLeaderS: 0,
+      penaltyS: 0,
+      waterDepthMm: 0,
+      tyreSurfaceTempC: new Float32Array(12),
+      tyreBulkTempC: new Float32Array(12),
+      tyrePressureKpa: new Float32Array(4),
+      brakeDiscTempC: new Float32Array(4),
+      brakePadTempC: new Float32Array(4),
+      tyreWear: new Float32Array(4),
+      radar: Array.from({ length: RADAR_CONTACTS }, () => ({ valid: false, relX: 0, relZ: 0, relYaw: 0, pos: 0, lapped: false, lapping: false, sameLapAhead: false, blueFlagged: false, bits: 0 })),
+      radarCount: 0,
+      traces,
+    };
+  }
+
+  // -- HotTelemetrySource
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.push(listener);
+    return () => {
+      const at = this.listeners.indexOf(listener);
+      if (at >= 0) this.listeners.splice(at, 1);
+    };
+  };
+
+  getSnapshot = (): CarTelemetry => this.mirror;
+
+  // -- driving it
+
+  /** Polls once a display frame until `stop()`; false when there is no scheduler (call `poll()` yourself) */
+  start(): boolean {
+    if (this.running) return true;
+    if (!this.scheduler) return false;
+    this.running = true;
+    this.handle = this.scheduler.request(this.loop);
+    return true;
+  }
+
+  stop(): void {
+    if (!this.running) return;
+    this.running = false;
+    this.scheduler?.cancel(this.handle);
+  }
+
+  /**
+   * Reads the newest frame. True (and the listeners called) when its `tick_seq` moved; false, with nothing called and
+   * nothing written, when it hasn't, before the first publish, or when the writer overtook the read twice.
+   */
+  poll(): boolean {
+    this.stats.polls++;
+    const sab = this.sab;
+    if (sab) {
+      if (!sab.acquire("hud", this.taken)) return false;
+      // The same publish as last time: nothing can have moved
+      if (this.taken.seq === this.lastSlotSeq) {
+        this.stats.unchanged++;
+        return false;
+      }
+      this.frame.base = sab.hudOffset(this.taken.slot);
+    }
+    const tick = this.frame.get(F.tick_seq);
+    if (tick === this.lastTick) {
+      if (sab) this.lastSlotSeq = this.taken.seq;
+      this.stats.unchanged++;
+      return false;
+    }
+    this.read();
+    if (sab && !sab.stillValid("hud", this.taken)) {
+      // The writer reused the slot under the read: take the newest front once more
+      this.stats.torn++;
+      if (!sab.acquire("hud", this.taken)) return false;
+      this.frame.base = sab.hudOffset(this.taken.slot);
+      this.read();
+      if (!sab.stillValid("hud", this.taken)) {
+        this.stats.torn++;
+        return false;
+      }
+    }
+    this.lastTick = this.frame.get(F.tick_seq);
+    if (sab) this.lastSlotSeq = this.taken.seq;
+    this.pushTraces();
+    this.stats.updates++;
+    const listeners = this.listeners;
+    for (let i = 0; i < listeners.length; i++) listeners[i]();
+    return true;
+  }
+
+  /** The frame into the mirror and `raw` */
+  private read(): void {
+    const f = this.frame;
+    const dv = f.view;
+    const fb = f.base;
+    const m = this.mirror;
+    const r = this.raw;
+
+    r.tickSeq = dv.getUint32(fb + F.tick_seq.offset, true);
+    r.epoch = dv.getUint32(fb + F.epoch.offset, true);
+    r.simTimeS = dv.getFloat64(fb + F.sim_time_s.offset, true);
+
+    m.speedKmh = dv.getFloat32(fb + F.speed_kmh.offset, true);
+    m.speedMs = m.speedKmh / 3.6;
+    m.rpm = dv.getFloat32(fb + F.rpm.offset, true);
+    m.gear = dv.getInt8(fb + F.gear.offset);
+    m.throttle = dv.getFloat32(fb + F.throttle.offset, true);
+    m.brake = dv.getFloat32(fb + F.brake.offset, true);
+    m.clutch = dv.getFloat32(fb + F.clutch.offset, true);
+    m.steering = dv.getFloat32(fb + F.steer_norm.offset, true);
+    m.lateralG = dv.getFloat32(fb + F.lat_g.offset, true);
+    m.longitudinalG = dv.getFloat32(fb + F.lon_g.offset, true);
+    m.verticalG = dv.getFloat32(fb + F.vert_g.offset, true);
+    m.fuelKg = dv.getFloat32(fb + F.fuel_kg.offset, true);
+    const ersCap = dv.getFloat32(fb + F.ers_capacity_j.offset, true);
+    m.ersBatteryPercent = ersCap > 0 ? (100 * dv.getFloat32(fb + F.ers_energy_j.offset, true)) / ersCap : 0;
+    r.ersDeployKw = dv.getFloat32(fb + F.ers_deploy_kw.offset, true);
+    r.ersHarvestKw = dv.getFloat32(fb + F.ers_harvest_kw.offset, true);
+    m.mgukPowerKw = r.ersDeployKw - r.ersHarvestKw;
+    m.ffbTorqueNorm = dv.getFloat32(fb + F.ffb_norm.offset, true);
+    m.activeAeroMode = dv.getUint8(fb + F.active_aero_mode.offset) === AERO_MODE.X_MODE ? "X_MODE" : "Z_MODE";
+    m.trackDistanceM = dv.getFloat32(fb + F.track_s_m.offset, true);
+    m.lateralOffsetM = dv.getFloat32(fb + F.lateral_offset_m.offset, true);
+    m.lapCount = dv.getUint16(fb + F.lap_count.offset, true);
+    m.currentLapTimeMs = dv.getFloat64(fb + F.current_lap_ms.offset, true);
+    // These slots hold number | null: every store, and even comparing a double with one, boxes a number. Compare
+    // with the last values as doubles instead (-1 for none) and store only on a change, about once a lap
+    const laps = this.lapCache;
+    const last = dv.getFloat64(fb + F.last_lap_ms.offset, true);
+    const lastKey = hasLap(last) ? last : -1;
+    if (lastKey !== laps[0]) {
+      laps[0] = lastKey;
+      m.lastLapTimeMs = lastKey < 0 ? null : last;
+    }
+    const best = dv.getFloat64(fb + F.best_lap_ms.offset, true);
+    const bestKey = hasLap(best) ? best : -1;
+    if (bestKey !== laps[1]) {
+      laps[1] = bestKey;
+      m.bestLapTimeMs = bestKey < 0 ? null : best;
+    }
+    const valid = dv.getUint32(fb + F.sector_times_ms_valid.offset, true);
+    for (let i = 0; i < 3; i++) {
+      m.sectorTimesMs[i] = valid & (1 << i) ? dv.getFloat32(fb + F.sector_times_ms.offset + i * F.sector_times_ms.stride, true) : 0;
+      const sector = dv.getFloat32(fb + F.best_sector_times_ms.offset + i * F.best_sector_times_ms.stride, true);
+      const sectorKey = hasLap(sector) ? sector : -1;
+      if (sectorKey !== laps[2 + i]) {
+        laps[2 + i] = sectorKey;
+        m.bestSectorTimesMs[i] = sectorKey < 0 ? null : sector;
+      }
+    }
+    const flags = dv.getUint32(fb + F.flag_bits.offset, true);
+    m.lapInvalid = (flags & HUD_FLAG.LAP_INVALID) !== 0;
+    m.engineStalled = (flags & HUD_FLAG.ENGINE_STALLED) !== 0;
+
+    // Per corner, FL FR RL RR. The band temperatures are listed left to right as seen from behind (`Band3`): a left
+    // wheel's inner strip is on its right
+    const bands = m.tireBandTempsC!;
+    for (let c = 0; c < 4; c++) {
+      let surf = 0;
+      let bulk = 0;
+      for (let s = 0; s < 3; s++) {
+        const st = dv.getFloat32(fb + F.tyre_surface_temp_c.offset + (c * 3 + s) * F.tyre_surface_temp_c.stride, true);
+        const bt = dv.getFloat32(fb + F.tyre_bulk_temp_c.offset + (c * 3 + s) * F.tyre_bulk_temp_c.stride, true);
+        r.tyreSurfaceTempC[c * 3 + s] = st;
+        r.tyreBulkTempC[c * 3 + s] = bt;
+        surf += st;
+        bulk += bt;
+      }
+      const left = c === 0 || c === 2;
+      const band = bands[c];
+      band[0] = Math.round(r.tyreSurfaceTempC[c * 3 + (left ? 2 : 0)]);
+      band[1] = Math.round(r.tyreSurfaceTempC[c * 3 + 1]);
+      band[2] = Math.round(r.tyreSurfaceTempC[c * 3 + (left ? 0 : 2)]);
+      // As the physics reports it: mostly the surface, partly the core
+      m.tireTempsC[c] = Math.round((0.6 * surf + 0.4 * bulk) / 3);
+      const wear = dv.getFloat32(fb + F.tyre_wear.offset + c * F.tyre_wear.stride, true);
+      r.tyreWear[c] = wear;
+      m.tireWearPct[c] = Math.round(wear * 1000) / 10;
+      const kpa = dv.getFloat32(fb + F.tyre_pressure_kpa.offset + c * F.tyre_pressure_kpa.stride, true);
+      r.tyrePressureKpa[c] = kpa;
+      m.tirePressuresPsi![c] = Math.round(kpa * KPA_TO_PSI * 10) / 10;
+      const disc = dv.getFloat32(fb + F.brake_disc_temp_c.offset + c * F.brake_disc_temp_c.stride, true);
+      r.brakeDiscTempC[c] = disc;
+      r.brakePadTempC[c] = dv.getFloat32(fb + F.brake_pad_temp_c.offset + c * F.brake_pad_temp_c.stride, true);
+      m.brakeTempsC[c] = Math.round(disc);
+      m.tireGrainLevel![c] = dv.getFloat32(fb + F.tyre_graining.offset + c * F.tyre_graining.stride, true);
+      m.tireBlisterLevel![c] = dv.getFloat32(fb + F.tyre_blistering.offset + c * F.tyre_blistering.stride, true);
+      m.wheelSlipRatios[c] = dv.getFloat32(fb + F.slip_ratio.offset + c * F.slip_ratio.stride, true);
+      m.wheelSlipAnglesDeg[c] = dv.getFloat32(fb + F.slip_angle_rad.offset + c * F.slip_angle_rad.stride, true) * RAD_TO_DEG;
+      m.wheelLoadsN[c] = dv.getFloat32(fb + F.normal_load_n.offset + c * F.normal_load_n.stride, true);
+      m.suspensionTravelMm[c] = dv.getFloat32(fb + F.susp_travel_m.offset + c * F.susp_travel_m.stride, true) * 1000;
+    }
+
+    r.redlineRpm = dv.getFloat32(fb + F.redline_rpm.offset, true);
+    r.shiftRpm = dv.getFloat32(fb + F.shift_rpm.offset, true);
+    r.deltaBestS = dv.getFloat64(fb + F.delta_best_s.offset, true);
+    r.rackTorqueNm = dv.getFloat32(fb + F.rack_torque_nm.offset, true);
+    r.ffbNorm = m.ffbTorqueNorm ?? 0;
+    r.wakeDfDeficit = dv.getFloat32(fb + F.wake_df_deficit.offset, true);
+    r.wakeCoolingDeficit = dv.getFloat32(fb + F.wake_cooling_deficit.offset, true);
+    r.backendMode = dv.getUint32(fb + F.backend_mode.offset, true);
+    r.physicsVersion = dv.getUint32(fb + F.physics_version.offset, true);
+    r.activeCarCount = dv.getUint32(fb + F.active_car_count.offset, true);
+    r.simStepUs = dv.getFloat32(fb + F.sim_step_us.offset, true);
+    r.flagBits = flags;
+    r.aeroQueueBits = dv.getUint32(fb + F.drs_or_aero_queue.offset, true);
+    r.ersMode = dv.getUint8(fb + F.ers_mode.offset);
+    r.overtakeState = dv.getUint8(fb + F.overtake_state.offset);
+    r.racePos = dv.getUint8(fb + F.race_pos.offset);
+    r.raceTotal = dv.getUint8(fb + F.race_total.offset);
+    r.gapAheadS = dv.getFloat32(fb + F.gap_ahead_s.offset, true);
+    r.gapBehindS = dv.getFloat32(fb + F.gap_behind_s.offset, true);
+    r.gapLeaderS = dv.getFloat32(fb + F.gap_leader_s.offset, true);
+    r.penaltyS = dv.getFloat32(fb + F.penalty_s.offset, true);
+    r.waterDepthMm = dv.getFloat32(fb + F.water_depth_mm.offset, true);
+
+    // The radar: 20 slots, each decoded in place
+    const rv = this.radarView;
+    let count = 0;
+    for (let i = 0; i < RADAR_CONTACTS; i++) {
+      rv.base = f.base + F.radar.offset + i * RadarEntry.size;
+      const bits = dv.getUint32(rv.base + RadarEntry.f.flags_and_pos.offset, true);
+      const c = r.radar[i];
+      c.bits = bits;
+      c.valid = (bits & RADAR_FLAG.VALID) !== 0;
+      c.relX = dv.getFloat32(rv.base + RadarEntry.f.rel_x_m.offset, true);
+      c.relZ = dv.getFloat32(rv.base + RadarEntry.f.rel_z_m.offset, true);
+      c.relYaw = dv.getFloat32(rv.base + RadarEntry.f.rel_yaw_rad.offset, true);
+      c.pos = bits & RADAR_POS_MASK;
+      c.lapped = (bits & RADAR_FLAG.LAPPED) !== 0;
+      c.lapping = (bits & RADAR_FLAG.LAPPING) !== 0;
+      c.sameLapAhead = (bits & RADAR_FLAG.SAME_LAP_AHEAD) !== 0;
+      c.blueFlagged = (bits & RADAR_FLAG.BLUE_FLAGGED) !== 0;
+      if (c.valid) count++;
+    }
+    r.radarCount = count;
+  }
+
+  /** One sample of each trace (a new frame only) */
+  private pushTraces(): void {
+    const t = this.raw.traces;
+    const m = this.mirror;
+    const at = t.head;
+    t.throttle[at] = m.throttle;
+    t.brake[at] = m.brake;
+    t.steer[at] = m.steering;
+    t.latG[at] = m.lateralG;
+    t.lonG[at] = m.longitudinalG;
+    t.head = (at + 1) % TRACE_LEN;
+    if (t.count < TRACE_LEN) t.count++;
+  }
+}
