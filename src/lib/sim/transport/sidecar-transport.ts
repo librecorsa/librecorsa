@@ -246,6 +246,14 @@ export class SidecarTransport {
   }
 
   /**
+   * Any other text-frame request (`applySetup`, `spawnCar`, `setWaterMm`, `step`, `stateHash`: v4-transport.ts sends
+   * them): `{...body, type, id}`, resolved with the sidecar's ack, rejected on its error
+   */
+  control(type: string, body: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+    return this.request(type, body) as Promise<Record<string, unknown>>;
+  }
+
+  /**
    * Writes the next InputCommand into the shared buffer (`write` fills it; `seq` is set here) and sends it. False
    * when the link is down: the command stays in the buffer but is not replayed once the link is back (stale input);
    * the next one written then goes
