@@ -4,6 +4,7 @@
 //! transcendental routed through `lc_math::det64`, so results are bit-identical
 //! across native and wasm32 targets.
 
+pub mod driveline;
 pub mod inerter;
 pub mod relaxation;
 
