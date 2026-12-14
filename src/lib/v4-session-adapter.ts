@@ -361,7 +361,12 @@ export class V4PlaySession {
       this.writeNowMs = nowMs;
       if (this.drive.sendInput(this.writeCommand)) this.stats.commands++;
     }
-    this.drive.tick(nowMs, this.renderer);
+    const tick = this.drive.tick(nowMs, this.renderer);
+    // The first pose the bridge has read since the spawn's ack lifts the barrier (one published but unread does not)
+    if (this.poseBarrier !== null && tick.posesUpdated) {
+      const view = this.drive.transport?.view;
+      if (view && ((view.load("pose_seq") - this.poseBarrier) | 0) > 0) this.poseBarrier = null;
+    }
     if (this.kit !== null) this.syncFlux(this.kit);
   }
 
@@ -369,12 +374,13 @@ export class V4PlaySession {
   private syncFlux(kit: V4WebGPUKit): void {
     const flux = this.drive.coordinator?.trackFlux ?? null;
     if (flux !== this.boundFlux) {
-      if (flux !== null && this.coords === null) {
+      // (only the WebGPU backend's expanded flux is read by the road: nothing to bake for another)
+      if (flux !== null && flux.webgpu && this.coords === null) {
         const line = this.opts.trackLine?.() ?? null;
         if (line !== null) this.coords = kit.v4Asphalt.bake(line);
       }
-      if (flux === null || this.coords !== null) {
-        kit.v4Asphalt.bind(flux !== null && this.coords !== null ? { flux, coords: this.coords } : null);
+      if (flux === null || !flux.webgpu || this.coords !== null) {
+        kit.v4Asphalt.bind(flux !== null && flux.webgpu && this.coords !== null ? { flux, coords: this.coords } : null);
         this.boundFlux = flux;
         this.liveSectors = -1;
       }
@@ -392,13 +398,8 @@ export class V4PlaySession {
    * the drawn car
    */
   drawnPose(pos: Vec3Like, quat: QuatLike): boolean {
-    if (!this.ready || this.poseHidden) return false;
-    if (this.poseBarrier !== null) {
-      const view = this.drive.transport?.view;
-      // Nothing published since the spawn's ack: the pose is the car before it
-      if (!view || ((view.load("pose_seq") - this.poseBarrier) | 0) <= 0) return false;
-      this.poseBarrier = null;
-    }
+    // A spawn on its way, or no pose read since its ack (`frame()` lifts that): the pose is the car before it
+    if (!this.ready || this.poseHidden || this.poseBarrier !== null) return false;
     const p = this.drive.coordinator?.bridge.poses[0];
     if (!p || !p.valid || (p.flags & POSE_FLAG.PLAYER) === 0) return false;
     if (!Number.isFinite(p.pos[0] + p.pos[1] + p.pos[2] + p.quat[0] + p.quat[1] + p.quat[2] + p.quat[3])) return false;

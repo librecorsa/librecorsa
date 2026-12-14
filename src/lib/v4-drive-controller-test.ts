@@ -983,9 +983,15 @@ async function main(): Promise<void> {
       read(): number {
         return this.cmd.at(this.view.cmdOffset(this.view.takeLatestCommand())).get(IF.flags);
       }
-      tick(_now: number, renderer?: unknown) {
+      private polled = 0;
+      /** As the coordinator's: whether the bridge read poses published since the last tick */
+      tick(nowMs: number, renderer?: unknown) {
         this.ticks++;
         this.tickRenderers.push(renderer);
+        const seq = this.view.load("pose_seq");
+        const posesUpdated = seq !== this.polled;
+        this.polled = seq;
+        return { posesUpdated, fluxUpdated: false, hudUpdated: false, nowMs };
       }
       async dispose() {
         this.disposed = true;
@@ -1047,7 +1053,10 @@ async function main(): Promise<void> {
       const q = { x: 9, y: 9, z: 9, w: 9, set(a: number, b: number, c: number, d: number) { this.x = a; this.y = b; this.z = c; this.w = d; } };
       const before = !v4.drawnPose(p, q);
       s.publishPose();
-      const ok = before && v4.drawnPose(p, q) && p.x === 1 && p.y === 2 && p.z === 3 && q.w === 1;
+      // Published, but the bridge has not read it (no tick since): still the car before the spawn
+      const unread = !v4.drawnPose(p, q);
+      v4.frame({}, 1 / 60, 4000);
+      const ok = before && unread && v4.drawnPose(p, q) && p.x === 1 && p.y === 2 && p.z === 3 && q.w === 1;
       s.pose.flags = POSE_FLAG.VALID;
       const notPlayer = !v4.drawnPose(p, q);
       s.pose.flags = POSE_FLAG.VALID | POSE_FLAG.PLAYER;
@@ -1159,6 +1168,7 @@ async function main(): Promise<void> {
     const pp = { x: 0, y: 0, z: 0, set(a: number, b: number, c: number) { this.x = a; this.y = b; this.z = c; } };
     const qq = { x: 0, y: 0, z: 0, w: 1, set() {} };
     sK.publishPose();
+    vK.frame({}, 1 / 60, 90);
     const drawnBefore = vK.drawnPose(pp, qq);
     const carK = { vehicle: "amg-gt3" as VehicleModelId, chassis };
     const sC = new StubDrive();
@@ -1166,6 +1176,7 @@ async function main(): Promise<void> {
     vC.frame({}, 1 / 60, 0);
     await settle();
     sC.publishPose();
+    vC.frame({}, 1 / 60, 5);
     const before = vC.drawnPose(pp, qq);
     carK.vehicle = "lc26";
     vC.frame({}, 1 / 60, 17);
@@ -1173,8 +1184,10 @@ async function main(): Promise<void> {
     await settle();
     const afterSpawn = vC.drawnPose(pp, qq);
     sC.publishPose();
+    const publishedUnread = vC.drawnPose(pp, qq);
+    vC.frame({}, 1 / 60, 34);
     const afterPose = vC.drawnPose(pp, qq);
-    check("6e. a new car: drawn, hidden from the change, still after its spawn, drawn at its first pose", drawnBefore && before && !during && !afterSpawn && afterPose && sC.calls.slice(-2).join() === "setup:0:lc26,spawn:0:0", `${before} ${during} ${afterSpawn} ${afterPose}`);
+    check("6e. a new car: drawn, hidden from the change, after its spawn, and with its first pose published but unread; drawn once read", drawnBefore && before && !during && !afterSpawn && !publishedUnread && afterPose && sC.calls.slice(-2).join() === "setup:0:lc26,spawn:0:0", `${before} ${during} ${afterSpawn} ${afterPose}`);
 
     // The worker dies: the HUD goes back to the TS sim
     check("6e. the HUD handed over once (at start)", hudsK.length === 1 && hudsK[0] === sK.sabHud);

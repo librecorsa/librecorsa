@@ -11354,6 +11354,7 @@ export class DriveSession {
       // (the sim zeroes its force and lets go of the wheel hand-off)
       void v4Play?.dispose();
       v4Play = null;
+      if (v4Requested) webgpuKit?.v4Asphalt.enable(false);
       onlineTail = [];
       onlineTailOf = null;
       document.removeEventListener("visibilitychange", onVisibilityChange);
