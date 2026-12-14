@@ -1,9 +1,14 @@
-//! Physics oracle: reference runs and checkpoint fingerprints for verification.
-//!
-//! Skeleton crate (P0): filled in by later task cards.
+//! Physics oracle: reads `.lcv3` reference traces, checks the locked fixture
+//! manifest and diffs a run against a reference by causal stage.
 
 #![deny(clippy::disallowed_methods)]
 #![forbid(unsafe_code)]
+
+pub mod lcv3;
+pub mod manifest;
+
+pub use lcv3::{Lcv3Error, Lcv3Header, Lcv3Trace};
+pub use manifest::{ManifestError, ManifestReport, ScenarioCheck, verify_manifest};
 
 /// Crate name, for smoke tests and diagnostics.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
