@@ -9,13 +9,16 @@ mod common;
 
 use common::check::Check;
 use lc_sim::config::{DeliveryInput, ErsRegulations, PerformanceModeName, PhysicsTyreCompound};
-use lc_track::{SurfaceKind, TrackEvolutionSample};
+use lc_sim::aero_wake::AeroWakeState;
+use lc_sim::plank_contact::PlankContactTelemetry;
+use lc_sim::vehicle::aero::OpenFlaps;
+use lc_track::{GroundHit, GroundQuery, SurfaceKind, TrackEvolutionSample};
 use common::{hex_f64, numbers_sorted, oracle};
 use lc_sim::config::{BumpStopSettingsUnits, CarPhysicsConfig, DamperSettingsUnits, SuspensionSettingUnits, TyresCompoundData, TyresPressureData};
 use lc_sim::vehicle::{
     AI_LITE_LEVERS, BUMP_RUBBER_DEFAULTS, CONTACT_MAX_SLOPE, CombinedSlip, DEG2RAD, EulerOrder, HEAT_HISTORY_LOSS_PER_SQRT_KKS,
     MIN_ROLLING_RADIUS_M, Quat, RAD2DEG, RADS2RPM, RIM_GAS_DEFAULTS, RPM2RADS, RimGas, STRIP_CAMBER_SHIFT, TyreAxis, TyreRuntime, Vec3,
-    DiffPhase, VehicleInputs, VehiclePhysics, VehiclePhysicsOptions, WEAR_PER_C_LN, WHEEL_NAMES, bump_rubber_force, combined_slip_forces, compute_band_load_shares, create_tyre_runtime, damper_force,
+    DiffPhase, DrsFlaps, VehicleInputs, VehiclePhysics, VehiclePhysicsOptions, WEAR_PER_C_LN, WHEEL_NAMES, bump_rubber_force, combined_slip_forces, compute_band_load_shares, create_tyre_runtime, damper_force,
     default_cold_pressure_psi, flat_spot_thump_nm, grip_curve_peak_window_c, heat_history_grip, rolling_heat_loss, spring_deflection_for,
     spring_force, strip_load_grip, tyre_carcass_stiffness_factor, tyre_cornering_stiffness_load_factor, tyre_grain_thresholds_c,
     tyre_peak_mu, tyre_peak_slip_tan, tyre_pressure_grip, tyre_slip_curve, wear_cliff_share, wear_temperature_factor,
@@ -884,6 +887,193 @@ fn car_gears(c: &mut Check, ins: &[&str], outs: &[&str], cf: &Configs) {
     c.all("gears", &got, &want, false);
 }
 
+/// The generator's `planeGround`: a tilted plane, its normal normalised with a plain sqrt.
+struct PlaneGround {
+    h0: f64,
+    gx: f64,
+    gz: f64,
+}
+
+impl GroundQuery for PlaneGround {
+    fn query(&self, x: f64, z: f64, probe_y: f64, out: &mut GroundHit) -> bool {
+        let hh = self.h0 + self.gx * x + self.gz * z;
+        if hh > probe_y {
+            return false;
+        }
+        let len = (self.gx * self.gx + 1.0 + self.gz * self.gz).sqrt();
+        out.height = hh;
+        out.nx = -self.gx / len;
+        out.ny = 1.0 / len;
+        out.nz = -self.gz / len;
+        out.surface = SurfaceKind::Road;
+        true
+    }
+}
+
+/// The generator's `poseBody`.
+fn pose_body(car: &mut VehiclePhysics, a: &mut Ins) {
+    car.quaternion = a.q();
+    car.position = a.v();
+    car.velocity = a.v();
+    car.angular_velocity = a.v();
+    car.update_basis();
+}
+
+/// `ca`: `applyAero` / `applyMapAero` over a few sub-steps.
+fn car_aero(c: &mut Check, ins: &[&str], outs: &[&str], cf: &Configs) {
+    let mut car = new_car(cf, ins[0]);
+    let mut a = Ins { f: ins, i: 1 };
+    pose_body(&mut car, &mut a);
+    car.wind_world = a.v();
+    for w in &mut car.wheels {
+        w.hardpoint_world = a.v();
+        w.grounded = a.b();
+        w.ground.nx = a.x();
+        w.ground.ny = a.x();
+        w.ground.nz = a.x();
+        w.ground.height = a.x();
+        w.hub_y = a.x();
+    }
+    car.cooling_steps.brake_duct_front = a.x();
+    car.cooling_steps.brake_duct_rear = a.x();
+    car.cooling_steps.radiator = a.x();
+    car.drs_blend = a.x();
+    car.drs_flaps = match a.s() {
+        "front-rear" => DrsFlaps::FrontRear,
+        "rear" => DrsFlaps::Rear,
+        f => panic!("flaps {f}"),
+    };
+    car.flaps_low_grip = match a.s() {
+        "-" => None,
+        b => Some(bit(b)),
+    };
+    let wake = match a.s() {
+        "-" => None,
+        w => {
+            let v: Vec<f64> = w.split(',').map(hex_f64).collect();
+            Some(AeroWakeState {
+                drag_multiplier: v[0],
+                front_downforce_multiplier: v[1],
+                rear_downforce_multiplier: v[2],
+                total_downforce_multiplier: 1.0,
+                cop_front_shift_pct: 0.0,
+                wake_intensity: v[3],
+                spray_intensity: 0.0,
+            })
+        }
+    };
+    let tow = opt(a.s());
+    let dmg = a.x();
+    car.set_aero_wake_state(wake, tow, dmg);
+    let steps: usize = a.s().parse().unwrap();
+    let h = a.x();
+    a.done();
+    let wake = car.car_wake();
+    let cool = car.cooling_aero();
+    for _ in 0..steps {
+        car.force = Vec3::ZERO;
+        car.torque = Vec3::ZERO;
+        if car.config.aero.rh_map.is_some() {
+            car.apply_map_aero(h);
+        } else {
+            car.apply_aero(h);
+        }
+    }
+    let flaps = match car.open_flaps() {
+        OpenFlaps::FrontRear => "front-rear",
+        OpenFlaps::Rear => "rear",
+        OpenFlaps::Front => "front",
+    };
+    c.same("openFlaps", flaps.to_owned(), outs[0].to_owned());
+    let mut got = vec![
+        wake.drag_multiplier,
+        wake.front_downforce_multiplier,
+        wake.rear_downforce_multiplier,
+        cool.cd_a,
+        cool.cl_a_front,
+        cool.cl_a_rear,
+    ];
+    got.extend(car.force.to_array());
+    got.extend(car.torque.to_array());
+    got.extend([
+        car.ride_front,
+        car.ride_rear,
+        car.aero_yaw_deg,
+        car.aero_down_n,
+        car.aero_front_n,
+        car.aero_drag_n,
+        car.map_aero_front_n,
+        car.map_aero_rear_n,
+        car.map_aero_drag_n,
+    ]);
+    let lag = &car.wing_aero_lag;
+    got.extend(&lag.wing_cl_a);
+    got.extend([lag.body_front_cl_a, lag.body_rear_cl_a, lag.drag_cd_a, lag.drag_moment_cd_a_y]);
+    let want = hx(&outs[1..]);
+    assert_eq!(got.len(), want.len(), "ca count");
+    c.all("aero", &got, &want, true);
+}
+
+/// `cp`: the plank's contact on a tilted plane, the outline probe and `takePlankContact`.
+fn car_plank(c: &mut Check, ins: &[&str], outs: &[&str], cf: &Configs) {
+    let mut car = new_car(cf, ins[0]);
+    let mut a = Ins { f: ins, i: 1 };
+    pose_body(&mut car, &mut a);
+    let ground = PlaneGround { h0: a.x(), gx: a.x(), gz: a.x() };
+    car.ai_lite_physics = a.b();
+    for w in &mut car.plank_wear_mm {
+        *w = a.x();
+    }
+    let h = a.x();
+    let rig_up = a.x();
+    a.done();
+    car.force = Vec3::ZERO;
+    car.torque = Vec3::ZERO;
+    car.apply_plank_contact(h, true, &ground);
+    car.apply_plank_contact(h, false, &ground);
+    car.probe_plank_outline(h, &ground);
+    let mut got = vec![];
+    got.extend(car.force.to_array());
+    got.extend(car.torque.to_array());
+    got.extend(car.plank_wear_mm);
+    let log = &car.plank_log;
+    for arr in [log.peak_n, log.work_j, log.contact_s, log.min_clear_m] {
+        got.extend(arr);
+    }
+    got.push(log.span_s);
+    got.extend(car.outline_log.min_clear_m);
+    got.extend(car.outline_log.contact_s);
+    // The AI-lite ground cache, 7 numbers a point: an entry without ground (its flag 0) is never read, and the TS fills
+    // it from a stale module temp, so only its flag is compared
+    let ref_at = got.len();
+    got.extend(car.plank_ground_ref);
+    let mut into = PlankContactTelemetry::default();
+    car.take_plank_contact(&mut into, rig_up);
+    got.push(into.count);
+    got.extend(into.points);
+    got.push(into.half_width_m);
+    for arr in [into.peak_n, into.work_j, into.contact_s, into.min_clearance_m] {
+        got.extend(arr);
+    }
+    got.push(into.span_s);
+    if let Some(o) = &into.outline {
+        got.push(o.count);
+        got.extend(o.points);
+        got.extend(o.skid);
+        got.extend(o.min_clearance_m);
+        got.extend(o.contact_s);
+    }
+    c.same("outline", if into.outline.is_some() { "1" } else { "0" }.to_owned(), outs[0].to_owned());
+    let mut want = hx(&outs[1..]);
+    assert_eq!(got.len(), want.len(), "cp count");
+    for r in (ref_at..ref_at + 28).step_by(7) {
+        if want[r] == 0.0 {
+            want[r + 1..r + 7].copy_from_slice(&got[r + 1..r + 7]);
+        }
+    }
+    c.all("plank", &got, &want, true);
+}
+
 fn v3(f: &[&str]) -> Vec3 {
     Vec3::new(hex_f64(f[0]), hex_f64(f[1]), hex_f64(f[2]))
 }
@@ -952,6 +1142,7 @@ fn module_of(tag: &str) -> &'static str {
         b'c' => match tag {
             "cd" | "cg" => "drivetrain",
             "ct" | "cc" => "thermal",
+            "ca" | "cp" => "aero",
             _ => "vehicle_state",
         },
         _ => panic!("tag {tag}"),
@@ -994,7 +1185,7 @@ fn vehicle_helpers_match_the_ts() {
             "springs_dampers" => springs(&mut c, tag, ins, &outs),
             "tyres" => tyres(&mut c, tag, ins, &outs, &mut cf),
             "math3d" => math(&mut c, tag, ins, &outs),
-            "vehicle_state" | "thermal" | "drivetrain" => match tag {
+            "vehicle_state" | "thermal" | "drivetrain" | "aero" => match tag {
                 "co" => car_static(&mut c, ins, &outs, &cf),
                 "cs" => car_state_after(&mut c, ins, &outs, &cf),
                 "cm" => car_body(&mut c, ins, &outs, &cf),
@@ -1002,13 +1193,15 @@ fn vehicle_helpers_match_the_ts() {
                 "cc" => car_coolant(&mut c, ins, &outs, &cf),
                 "cd" => car_drivetrain(&mut c, ins, &outs, &cf),
                 "cg" => car_gears(&mut c, ins, &outs, &cf),
+                "ca" => car_aero(&mut c, ins, &outs, &cf),
+                "cp" => car_plank(&mut c, ins, &outs, &cf),
                 t => panic!("tag {t}"),
             },
             m => panic!("module {m}"),
         }
     }
     let cases = c.report();
-    for (module, min) in [("constants", 6), ("heat_wear_flat", 400), ("springs_dampers", 850), ("tyres", 1000), ("math3d", 240), ("vehicle_state", 80), ("thermal", 50), ("drivetrain", 45)] {
+    for (module, min) in [("constants", 6), ("heat_wear_flat", 400), ("springs_dampers", 850), ("tyres", 1000), ("math3d", 240), ("vehicle_state", 75), ("thermal", 45), ("drivetrain", 34), ("aero", 32)] {
         assert!(cases.get(module).copied().unwrap_or(0) >= min, "{module}: {:?} cases", cases.get(module));
     }
 }

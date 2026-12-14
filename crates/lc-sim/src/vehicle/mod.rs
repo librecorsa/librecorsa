@@ -1,6 +1,7 @@
 //! `VehiclePhysics.ts`: the car's rigid body, wheels, tyres, drivetrain, aero
 //! and heat, ported in parts.
 //!
+//! - [`aero`]: the wake as the car feels it, the wing and ride-height-map aero, the side force, the plank.
 //! - [`math3d`]: `THREE.Vector3` / `THREE.Quaternion` in three's op order.
 //! - [`config_ext`]: the `F12026CarConfig.ts` helpers the config module lacks.
 //! - [`drivetrain`]: gears, the hybrid's delivery and energy bookkeeping, `solveDrivetrain`.
@@ -8,6 +9,7 @@
 //! - [`state`]: the `VehiclePhysics` struct, its constructor and state methods.
 //! - [`thermal`]: tyre, brake, rim, gas and coolant heat.
 
+pub mod aero;
 pub mod config_ext;
 pub mod drivetrain;
 pub mod helpers;

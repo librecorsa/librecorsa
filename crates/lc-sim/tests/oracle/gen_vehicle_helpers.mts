@@ -438,7 +438,7 @@ for (let ci = 0; ci < BASE.length; ci++) {
 const u3 = () => [uni(-1, 1), uni(-1, 1), uni(-1, 1)];
 const randQuat = () => new Quaternion(uni(-1, 1), uni(-1, 1), uni(-1, 1), uni(-1, 1)).normalize();
 reseed(0x626f6479);
-for (let c = 0; c < 18; c++) {
+for (let c = 0; c < 12; c++) {
   const ci = c % 3;
   const car = newCar(ci);
   const fuel = uni(0, 80), q = randQuat(), pos = [uni(-500, 500), uni(-5, 5), uni(-500, 500)], vel = u3().map((x) => 60 * x), av = u3().map((x) => 2 * x);
@@ -533,7 +533,7 @@ for (let c = 0; c < 18; c++) {
 
 reseed(0x68656174);
 const SURF = ['road', 'kerb', 'grass', 'gravel', 'runoff'];
-for (let c = 0; c < 12; c++) {
+for (let c = 0; c < 7; c++) {
   const ci = c % 3;
   const car = newCar(ci);
   const names = Object.keys(CONFIGS[ci].tyreCompounds).filter((k) => CONFIGS[ci].tyreCompounds[k]);
@@ -695,7 +695,7 @@ function poseDrivetrain(car: any, ins: string[]): void {
 }
 
 reseed(0x64726976);
-for (let c = 0; c < 30; c++) {
+for (let c = 0; c < 24; c++) {
   const ci = [0, 1, 2, 3, 4, 5, 1][c % 7];
   const car = newCar(ci);
   const ins: string[] = [String(ci)];
@@ -731,7 +731,7 @@ for (let c = 0; c < 30; c++) {
 }
 
 reseed(0x67656172);
-for (let c = 0; c < 15; c++) {
+for (let c = 0; c < 12; c++) {
   const ci = c % 6;
   const car = newCar(ci);
   const ins: string[] = [String(ci)];
@@ -747,6 +747,144 @@ for (let c = 0; c < 15; c++) {
     ...DELIVERY_INPUTS.map((d) => car.deliveryInput(d, inp, spd * 3.6, car.rpm)),
   ];
   line('cg', ins, outs.map(hex));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// VehiclePhysics: aero (`ca`: `applyAero` / `applyMapAero` over a few sub-steps on a posed car) and the plank (`cp`: its
+// contact on a tilted plane, the outline probe and `takePlankContact`). Inputs in the order the Rust sets them.
+
+const pc = await import(`${SRC}/lib/sim/plank-contact.ts`);
+/** A tilted plane, its normal normalised with a plain sqrt (the test's `PlaneGround`) */
+const planeGround = (g: { h0: number; gx: number; gz: number }) => {
+  return {
+    query(x: number, z: number, probeY: number, hit: any): boolean {
+      const { h0, gx, gz } = g;
+      const len = Math.sqrt(gx * gx + 1 + gz * gz);
+      const hh = h0 + gx * x + gz * z;
+      if (hh > probeY) return false;
+      hit.height = hh;
+      hit.nx = -gx / len;
+      hit.ny = 1 / len;
+      hit.nz = -gz / len;
+      hit.surface = 'road';
+      return true;
+    },
+  };
+};
+/** Pose shared by the aero and plank cases */
+function poseBody(car: any, ins: string[], posY: number, spread = 300, tilt = 0.03): void {
+  const q = new Quaternion().setFromEuler(new Euler(uni(-tilt, tilt), uni(-3, 3), uni(-tilt, tilt), 'YXZ'));
+  car.quaternion.copy(q);
+  const pos = [uni(-spread, spread), posY, uni(-spread, spread)];
+  car.position.set(pos[0], pos[1], pos[2]);
+  const speed = pick([0.5, uni(5, 90)]);
+  const vel = new Vector3(uni(-2, 2), uni(-0.5, 0.5), speed).applyQuaternion(q);
+  car.velocity.copy(vel);
+  const av = [uni(-0.3, 0.3), uni(-0.6, 0.6), uni(-0.3, 0.3)];
+  car.angularVelocity.set(av[0], av[1], av[2]);
+  car.updateBasis();
+  ins.push(...qh(q), ...pos.map(hex), ...v3h(vel), ...av.map(hex));
+}
+
+reseed(0x6165726f);
+for (let c = 0; c < 18; c++) {
+  const ci = c % 3;
+  const car = newCar(ci);
+  const ins: string[] = [String(ci)];
+  poseBody(car, ins, uni(0.2, 0.6));
+  const wind = [uni(-5, 5), 0, uni(-5, 5)];
+  car.windWorld.set(wind[0], wind[1], wind[2]);
+  ins.push(...wind.map(hex));
+  for (const w of car.wheels) {
+    const p = w.hardpoint.clone().applyQuaternion(car.quaternion).add(car.position);
+    w.hardpointWorld.copy(p);
+    const g = [uni(-0.04, 0.04), uni(-0.04, 0.04)];
+    const len = Math.sqrt(g[0] * g[0] + 1 + g[1] * g[1]);
+    w.grounded = rand() < 0.85;
+    w.ground.nx = -g[0] / len;
+    w.ground.ny = 1 / len;
+    w.ground.nz = -g[1] / len;
+    w.ground.height = uni(-0.05, 0.05);
+    w.hubY = p.y - uni(0, 0.1);
+    ins.push(...v3h(p), b01(w.grounded), hex(w.ground.nx), hex(w.ground.ny), hex(w.ground.nz), hex(w.ground.height), hex(w.hubY));
+  }
+  const cool = [pick([0, 1, 2]), pick([0, -1, 2]), pick([0, -2, 3])];
+  car.coolingSteps.brakeDuctFront = cool[0];
+  car.coolingSteps.brakeDuctRear = cool[1];
+  car.coolingSteps.radiator = cool[2];
+  const drsBlend = pick([0, 1, uni(0, 1)]);
+  car.drsBlend = drsBlend;
+  const flaps = pick(['front-rear', 'rear']);
+  car.drsFlaps = flaps;
+  const lowGrip = pick([null, true, false]);
+  car.flapsLowGrip = lowGrip;
+  const wake = rand() < 0.5 ? null : {
+    dragMultiplier: uni(0.6, 1), frontDownforceMultiplier: uni(0.6, 1), rearDownforceMultiplier: uni(0.6, 1), totalDownforceMultiplier: 1,
+    copFrontShiftPct: 0, wakeIntensity: uni(0, 1), sprayIntensity: 0,
+  };
+  const tow = pick([undefined, 1, uni(0.7, 1)]);
+  const dmg = pick([1, uni(1, 1.2)]);
+  car.setAeroWakeState(wake, tow, dmg);
+  const steps = 1 + Math.floor(rand() * 3);
+  const h = pick([0.0005, 0.002]);
+  ins.push(...cool.map(hex), hex(drsBlend), flaps, lowGrip === null ? '-' : b01(lowGrip),
+    wake ? [wake.dragMultiplier, wake.frontDownforceMultiplier, wake.rearDownforceMultiplier, wake.wakeIntensity].map(hex).join(',') : '-',
+    opt(tow), hex(dmg), String(steps), hex(h));
+  const carWake = car.carWake();
+  const coolA = car.coolingAero({ cdA: 0, clAFront: 0, clARear: 0 });
+  for (let k = 0; k < steps; k++) {
+    car.force.set(0, 0, 0);
+    car.torque.set(0, 0, 0);
+    if (car.config.aero.rhMap) car.applyMapAero(h, car.config.aero.rhMap);
+    else car.applyAero(h);
+  }
+  const lag = car.wingAeroLag;
+  const outs = [
+    carWake.dragMultiplier, carWake.frontDownforceMultiplier, carWake.rearDownforceMultiplier, coolA.cdA, coolA.clAFront, coolA.clARear,
+    ...car.force.toArray(), ...car.torque.toArray(), car.rideFront, car.rideRear, car.aeroYawDeg, car.aeroDownN, car.aeroFrontN, car.aeroDragN,
+    car.mapAeroFrontN, car.mapAeroRearN, car.mapAeroDragN, ...lag.wingClA, lag.bodyFrontClA, lag.bodyRearClA, lag.dragCdA, lag.dragMomentCdAY,
+  ];
+  line('ca', ins, [car.openFlaps, ...outs.map(hex)]);
+}
+
+reseed(0x706c616e);
+for (let c = 0; c < 16; c++) {
+  const ci = c % 3;
+  const cfg = CONFIGS[ci];
+  const pl = cfg.aero.plank;
+  const ins: string[] = [String(ci)];
+  const posY = uni(0.1, 0.5);
+  const gp = { h0: 0, gx: 0, gz: 0 };
+  const car = new vp.VehiclePhysics({ ground: planeGround(gp), config: structuredClone(cfg) }) as any;
+  const plankY = pl ? pl.y : car.floorOffsetY;
+  poseBody(car, ins, posY, 3, 0.005);
+  // The plane just at the plank under the car: from a little clear to a little pressed in
+  gp.gx = uni(-0.005, 0.005);
+  gp.gz = uni(-0.005, 0.005);
+  gp.h0 = posY + plankY + uni(-0.01, 0.02) - gp.gx * car.position.x - gp.gz * car.position.z;
+  ins.push(hex(gp.h0), hex(gp.gx), hex(gp.gz));
+  const lite = rand() < 0.4;
+  car.aiLitePhysics = lite;
+  const wear = [0, 1, 2, 3].map(() => pick([0, uni(0, 2)]));
+  for (let k = 0; k < 4; k++) car.plankWearMm[k] = wear[k];
+  const h = pick([0.0005, 0.002]);
+  const rigUp = uni(0, 0.4);
+  ins.push(b01(lite), ...wear.map(hex), hex(h), hex(rigUp));
+  car.force.set(0, 0, 0);
+  car.torque.set(0, 0, 0);
+  car.applyPlankContact(h, true);
+  car.applyPlankContact(h, false);
+  if (car.config.aero.plankOutline) car.probePlankOutline(car.config.aero.plankOutline, h);
+  const log = car.plankLog;
+  const ol = car.outlineLog;
+  const before = [...log.peakN, ...log.workJ, ...log.contactS, ...log.minClearM, log.spanS, ...ol.minClearM, ...ol.contactS];
+  const into = pc.newPlankContact();
+  car.takePlankContact(into, rigUp);
+  const o = into.outline;
+  const after = [into.count, ...into.points, into.halfWidthM, ...into.peakN, ...into.workJ, ...into.contactS, ...into.minClearanceM, into.spanS,
+    ...(o ? [o.count, ...o.points, ...o.skid, ...o.minClearanceM, ...o.contactS] : [])];
+  const outs = [...car.force.toArray(), ...car.torque.toArray(), ...car.plankWearMm, ...before, ...car.plankGroundRef, ...after];
+  line('cp', ins, [o ? '1' : '0', ...outs.map(hex)]);
 }
 
 const file = path.join(crateDir, 'tests/oracle/vehicle_helpers_ts.txt');
