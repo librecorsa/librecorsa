@@ -186,5 +186,56 @@
     "lapTimes": "Setiap lap yang dikirim di sirkuit ini, dengan mobil apa pun dan setup apa pun. Lap tercepatmu tetap ada di papan.",
     "timeTrials": "Sirkuit dan mobil yang ditentukan dengan aturan yang sama untuk semua: yang baru setiap minggu, ditambah papan Middle Gear yang tetap ada. Yang tercepat minggu itu mendapat medali.",
     "hallOfFame": "Siapa yang memegang lap tercepat di setiap papan yang ramai, dan medali dari setiap minggu Time Trial yang sudah selesai."
+  },
+  "career": {
+    "title": "Papan karier",
+    "disciplineLabel": "Disiplin",
+    "listLabel": "Karier di papan {discipline}",
+    "seasons": "{count, plural, other {# musim}}",
+    "topSeries": "Tertinggi: {series}",
+    "points": "{score} poin",
+    "total": "{count, plural, other {# karier}}",
+    "openCareer": "Buka karier {name}",
+    "status": {
+      "active": "Membalap",
+      "complete": "Selesai",
+      "over": "Berakhir"
+    },
+    "notOnBoard": "Belum ada kariermu di disiplin ini yang masuk papan. Selesaikan satu musim dan kariermu akan masuk.",
+    "oldSeasonsLeftOut": "{count, plural, other {# musim yang kamu jalani sebelum sistem skor baru tidak dihitung}} di sini.",
+    "oldCareerOff": "Karier yang hanya dijalani dengan sistem skor lama tidak masuk ke papan.",
+    "empty": "Belum ada karier di papan ini. Selesaikan satu musim untuk menjadi yang pertama.",
+    "loading": "Memuat papan karier",
+    "error": "Papan karier mengirim balasan yang tidak bisa aku baca.",
+    "offline": "Gagal terhubung ke papan karier. Periksa koneksimu.",
+    "closed": "Papan karier sedang ditutup saat ini.",
+    "retry": "Coba lagi",
+    "more": "Tampilkan lebih banyak",
+    "detail": {
+      "summary": "{score} poin dalam {count, plural, other {# musim}}",
+      "season": "Musim {n}: {series}",
+      "attempt": "Percobaan {attempt}",
+      "place": "P{position} dari {grid}",
+      "promoted": "Promosi",
+      "roundsLabel": "Ronde musim {n}",
+      "round": "Ronde",
+      "circuit": "Sirkuit",
+      "finish": "Finis",
+      "multiplier": "Pengali",
+      "score": "Poin",
+      "dnf": "DNF",
+      "mult": "×{mult}",
+      "loading": "Memuat karier ini",
+      "error": "Gagal memuat karier ini.",
+      "gone": "Karier ini tidak lagi ada di papan."
+    },
+    "send": {
+      "placed": "Karier dikirim ke papan: P{rank} dari {total}",
+      "later": "Gagal mengirim kariermu ke papan. Aku akan coba lagi setelah musim berikutnya.",
+      "taken": "Nama pembalapmu sudah dipakai di papan daring, jadi kariermu tidak dikirim. Ubah di profilmu dan kariermu akan dikirim setelah musim berikutnya.",
+      "name": "Nama pembalapmu tidak bisa dipakai di papan daring, jadi kariermu tidak dikirim.",
+      "banned": "Pembalap ini tidak bisa mengirim ke papan daring.",
+      "refused": "Papan karier tidak menerima karier ini."
+    }
   }
 }

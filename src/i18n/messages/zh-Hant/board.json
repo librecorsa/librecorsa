@@ -186,5 +186,56 @@
     "lapTimes": "這條賽道上以任何車輛、任何調校上傳的每一圈。你最快的一圈會留在榜上。",
     "timeTrials": "指定的賽道與車輛，所有人同一套規則：每週一場新的，加上常駐的 Middle Gear 圈速榜。當週最快的車手可獲得獎牌。",
     "hallOfFame": "每個熱門圈速榜上最快單圈的保持者，以及每一週已結束計時賽的獎牌。"
+  },
+  "career": {
+    "title": "生涯排行榜",
+    "disciplineLabel": "賽車類型",
+    "listLabel": "{discipline}排行榜上的生涯",
+    "seasons": "{count, plural, other {# 個賽季}}",
+    "topSeries": "最高：{series}",
+    "points": "{score} 分",
+    "total": "{count, plural, other {# 個生涯}}",
+    "openCareer": "開啟 {name} 的生涯",
+    "status": {
+      "active": "參賽中",
+      "complete": "已完成",
+      "over": "已結束"
+    },
+    "notOnBoard": "你在此賽車類型還沒有生涯登上排行榜。完成一個賽季就會自動上榜。",
+    "oldSeasonsLeftOut": "{count, plural, other {你在新計分制前進行的 # 個賽季}}不計入此處。",
+    "oldCareerOff": "僅在舊計分制下進行的生涯不會登上排行榜。",
+    "empty": "此排行榜尚無任何生涯紀錄。完成一個賽季就能率先上榜。",
+    "loading": "正在載入生涯排行榜",
+    "error": "生涯排行榜傳回了我無法讀取的回應。",
+    "offline": "無法連線至生涯排行榜，請檢查你的網路連線。",
+    "closed": "生涯排行榜目前暫時關閉。",
+    "retry": "重試",
+    "more": "顯示更多",
+    "detail": {
+      "summary": "{count, plural, other {# 個賽季}}共 {score} 分",
+      "season": "第 {n} 賽季：{series}",
+      "attempt": "第 {attempt} 次挑戰",
+      "place": "P{position}（共 {grid} 人）",
+      "promoted": "已晉級",
+      "roundsLabel": "第 {n} 賽季分站",
+      "round": "分站",
+      "circuit": "賽道",
+      "finish": "完賽",
+      "multiplier": "倍率",
+      "score": "分數",
+      "dnf": "DNF",
+      "mult": "×{mult}",
+      "loading": "正在載入此生涯",
+      "error": "無法載入此生涯。",
+      "gone": "此生涯已不在排行榜上。"
+    },
+    "send": {
+      "placed": "生涯已上傳至排行榜：P{rank}（共 {total} 個生涯）",
+      "later": "無法將你的生涯上傳至排行榜，我會在下一個賽季結束後重試。",
+      "taken": "你的車手名稱已在線上排行榜被使用，因此未能上傳生涯。請在個人檔案中更改名稱，下個賽季結束後就會自動上傳。",
+      "name": "你的車手名稱無法用於線上排行榜，因此未能上傳生涯。",
+      "banned": "此車手無法發佈至線上排行榜。",
+      "refused": "生涯排行榜未接受此生涯。"
+    }
   }
 }

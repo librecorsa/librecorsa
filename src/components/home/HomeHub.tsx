@@ -481,7 +481,7 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                       <CircuitQualityTag layout={layout} text={data.qualityText} size="sm" />
                     </span>
                     {/* Clear of the map's speed readout, which starts at the tile's middle (a two-name credit wraps on a phone) */}
-                    {venue.permissionBy ? <span className="lc-hint pe-4 text-[12px] leading-snug">{tx("includedWithPermission", { author: venue.permissionBy })}</span> : null}
+                    {venue.permissionBy ? <span className="lc-hint pe-4 leading-snug">{tx("includedWithPermission", { author: venue.permissionBy })}</span> : null}
                     <span className={`${MORE} mt-auto pt-3`}>
                       {tx("circuitTile.more")}
                       <Icon name="next" />
@@ -528,7 +528,7 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                     <span className={TILE_TITLE}>{car.title}</span>
                     <span className="lc-body text-lc-slate">{tx("classYear", { class: car.classTitle, year: String(car.year) })}</span>
                     <CarQualityTag car={car} text={data.qualityText} size="sm" className="mt-0.5" />
-                    {car.permissionBy ? <span className="lc-hint text-[12px] leading-snug">{tx("includedWithPermission", { author: car.permissionBy })}</span> : null}
+                    {car.permissionBy ? <span className="lc-hint leading-snug">{tx("includedWithPermission", { author: car.permissionBy })}</span> : null}
                     <span className={`${MORE} pt-2`}>
                       {tx("carTile.more")}
                       <Icon name="next" />
@@ -601,7 +601,7 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                     <Icon name="podium" className="shrink-0 text-lc-volt" />
                     <span className={TILE_TITLE}>{tx("careerTile.title")}</span>
                   </span>
-                  <span className="lc-hint text-[13px] leading-snug lg:[@media(max-height:60rem)]:hidden">{tx("careerTile.hint")}</span>
+                  <span className="lc-hint text-lc-ui-sm leading-snug lg:[@media(max-height:60rem)]:hidden">{tx("careerTile.hint")}</span>
                 </a>
                 {storeBuild ? null : (
                   <a
@@ -622,7 +622,7 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                       <Icon name="support" className="shrink-0 text-lc-volt" />
                       <span className={TILE_TITLE}>{tx("donateTile.title")}</span>
                     </span>
-                    <span className="lc-hint text-[13px] leading-snug lg:[@media(max-height:60rem)]:line-clamp-1">{tx("donateTile.hint")}</span>
+                    <span className="lc-hint text-lc-ui-sm leading-snug lg:[@media(max-height:60rem)]:line-clamp-1">{tx("donateTile.hint")}</span>
                   </a>
                 )}
                 </div>
@@ -681,7 +681,7 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                           <h2 className="lc-title m-0 text-[17px] leading-snug text-lc-chalk">{entry.title}</h2>
                           <ul className="m-0 -mb-1.5 list-none p-0 xl:columns-[26rem] xl:gap-x-10">
                             {entry.items.map((item) => (
-                              <li key={item} className="relative break-inside-avoid pb-1.5 ps-4 text-[14px] leading-relaxed text-lc-fog">
+                              <li key={item} className="relative break-inside-avoid pb-1.5 ps-4 text-lc-ui leading-relaxed text-lc-fog">
                                 <span aria-hidden className="absolute top-[9px] start-0 size-1 rounded-full bg-lc-slate" />
                                 {item}
                               </li>
@@ -1009,7 +1009,7 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                                     {m.name}
                                   </a>
                                   {!m.support && m.url.includes("overtake.gg/members/") ? (
-                                    <a href={m.url} target="_blank" rel="noopener" className="lc-hint text-[12px] underline decoration-lc-keyline underline-offset-2 hover:text-lc-chalk">
+                                    <a href={m.url} target="_blank" rel="noopener" className="lc-hint underline decoration-lc-keyline underline-offset-2 hover:text-lc-chalk">
                                       {m.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}
                                     </a>
                                   ) : null}

@@ -16,13 +16,13 @@ import {
   type CareerRun,
   type SeasonRecord,
 } from "@/lib/career/career-state";
-import { Button, Card, IconButton, MediaTile } from "@/components/ui";
+import { Button, Card, IconButton, MediaTile, exitDelay } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/icons";
 import { uiZoomOf } from "@/components/ui/styles";
 import { useBackHandler } from "@/components/menu/useFocusNav";
 import { SeriesCarThumb, carTitle, seriesName } from "./career-ui";
-import { SeasonArchiveModal, SeriesDetailContent, SeriesDetailModal } from "./CareerModals";
+import { SeasonArchiveDialog, SeriesDetailContent, SeriesDetailModal } from "./CareerModals";
 
 const REGION_ORDER: readonly CareerRegion[] = ["americas", "europe", "asiaPacific"];
 
@@ -366,7 +366,7 @@ export const CareerLadderView: React.FC<{
             {columns.map(([tier, list]) => (
               <div key={tier} className="relative z-10 flex w-[248px] shrink-0 flex-col gap-3">
                 <div className="flex items-center justify-between border-b border-lc-line pb-2">
-                  <h4 className="lc-h3 text-[15px] text-lc-fog">{tx("tierHeading", { tier: tier + 1 })}</h4>
+                  <h4 className="lc-h3 text-lc-fog">{tx("tierHeading", { tier: tier + 1 })}</h4>
                 </div>
                 <div className="flex flex-col gap-3">
                   {list.map((series) => {
@@ -461,7 +461,7 @@ export const CareerLadderView: React.FC<{
         >
           <div className="flex items-start justify-between gap-2 border-b border-lc-line px-4 py-3.5">
             <div className="flex min-w-0 flex-col gap-1.5">
-              <h3 className="lc-h3 m-0 text-[20px] text-lc-chalk">{seriesName(inspecting, tx)}</h3>
+              <h3 className="lc-h3 m-0 text-lc-chalk">{seriesName(inspecting, tx)}</h3>
               <div className="flex flex-wrap items-center gap-1.5">
                 <Badge tone="neutral" size="sm">
                   {tx(`discipline.${inspecting.discipline}`)}
@@ -517,7 +517,12 @@ export const CareerLadderView: React.FC<{
           run={run}
           canChoose={canChooseInspecting}
           isSwitch={isSwitchInspecting}
-          onChoose={onChooseSeries}
+          // Choosing also takes the career to its Season tab, which slides this tab (and the dialog in it) away: the
+          // dialog leaves first, then the choice is made
+          onChoose={(seriesId) => {
+            setInspecting(null);
+            window.setTimeout(() => onChooseSeries(seriesId), exitDelay("fast"));
+          }}
           onOpenRecord={(record, seasonNumber) => {
             setInspecting(null);
             setArchiveView({ record, seasonNumber });
@@ -526,16 +531,7 @@ export const CareerLadderView: React.FC<{
         />
       ) : null}
 
-      {archiveView ? (
-        <SeasonArchiveModal
-          record={archiveView.record}
-          seasonNumber={archiveView.seasonNumber}
-          run={run}
-          playerName={playerName}
-          playerCode={playerCode}
-          onClose={() => setArchiveView(null)}
-        />
-      ) : null}
+      <SeasonArchiveDialog view={archiveView} run={run} playerName={playerName} playerCode={playerCode} onClose={() => setArchiveView(null)} />
     </div>
   );
 };

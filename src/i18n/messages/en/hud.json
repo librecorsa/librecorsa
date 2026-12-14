@@ -276,12 +276,20 @@
       "switchCircuit": "Switch circuit",
       "wrongCar": "Your car isn't in this room's class ({class}).",
       "wrongCarSwitch": "Your car isn't in this room's class ({class}). Switch car:",
+      "changeCar": "Change car",
+      "changeCarHint": "Cars allowed in this room ({class}):",
+      "changeCarPick": "Pick a car",
       "wrongCarReadyBlocked": "Switch to an allowed car ({class}) before readying up",
       "wrongCarStartBlocked": "Switch to an allowed car ({class}) before starting",
       "raceInProgress": "Race in progress",
       "startRaceNow": "Start race now",
       "startQualifying": "Start {minutes} min qualifying",
       "startRace": "Start race",
+      "raceStarting": "Race starting in {seconds}",
+      "qualifyingStarting": "Qualifying starting in {seconds}",
+      "startingHostHint": "Everyone in the room sees this countdown.",
+      "startingGuestHint": "Get ready: the host is taking everyone to the track.",
+      "cancelStart": "Cancel",
       "endQualifying": "End qualifying",
       "endRaceForEveryone": "End race for everyone",
       "readyButton": "Ready",
@@ -322,6 +330,8 @@
     "room": {
       "connected": "{count} connected",
       "connecting": "Connecting",
+      "reconnecting": "Reconnecting",
+      "waiting": "Waiting for players",
       "notConnected": "Not connected",
       "title": "Private room",
       "codeAria": "Room code {code}",
@@ -354,6 +364,7 @@
       "customCodeInvalid": "Use 3 to 6 letters or numbers.",
       "password": "Password (optional)",
       "passwordHint": "Drivers type it to join. It isn't in the invite link.",
+      "passwordCaseHint": "Passwords are case-sensitive.",
       "joinPassword": "Room password",
       "passwordSet": "This room has a password. Drivers need it to join; it isn't in the invite link.",
       "watchOnly": "Join as a spectator",
@@ -390,6 +401,35 @@
       "clear": "Clear",
       "turnPrefix": "Address must start with turn: or turns:",
       "ownRelay": "Using your own relay server"
+    },
+    "namePrompt": {
+      "title": "Choose your driver name",
+      "body": "The other drivers see this name in the room, on track and in the results.",
+      "label": "Driver name",
+      "hint": "Up to 16 characters. You can change it anytime in Settings.",
+      "continue": "Continue",
+      "keep": "Keep this name",
+      "saving": "Saving…"
+    },
+    "left": {
+      "ok": "OK",
+      "kickedTitle": "The host removed you from the room",
+      "kickedBody": "The room's host took you out of it. You can't rejoin that room while it stays open.",
+      "kickedDo": "If you think it was a mistake, ask the host to open a new room. You can host your own room or join another one at any time.",
+      "raceControlTitle": "Race control removed you from the race",
+      "raceControlWrongWay": "Your car drove the wrong way for more than {seconds} seconds, after race control had already sent it to the pits {pits, plural, one {once} other {# times}} for the same thing.",
+      "raceControlBlocking": "Your car stood on the track for more than {seconds} seconds, after race control had already sent it to the pits {pits, plural, one {once} other {# times}} for the same thing.",
+      "raceControlOther": "Race control took your car out of this race.",
+      "raceControlDo": "You are still in the room and can drive its next race. If your car is stuck or turned around, reset it to the track or pull off the road.",
+      "versionTitle": "Different version of the game",
+      "versionBody": "The room runs another version of LibreCorsa than this page, so the two can't race together.",
+      "versionDo": "Reload this page to get the latest version, then join again. If it happens again, the host needs to reload too.",
+      "lostHostTitle": "Connection lost",
+      "lostHostBody": "The connection to the room's host or to the race server dropped, and the game could not get it back.",
+      "lostHostDo": "Check your internet connection, then join again with the room code. If the host closed the game, the room is gone: ask them for a new one.",
+      "graphicsTitle": "Graphics stopped on this device",
+      "graphicsBody": "The browser lost its graphics context, so the game took you out of the race: a car that can't be drawn can't be driven.",
+      "graphicsDo": "Load the circuit again (or reload the page), then join again. If it keeps happening, lower the graphics quality in Settings."
     },
     "lastRace": {
       "title": "Last race",
@@ -562,6 +602,15 @@
     "pending": {
       "title": "Restart to apply your changes",
       "body": "Your updated race settings take effect on restart. Resuming keeps the current race as is."
+    },
+    "confirm": {
+      "restartTitle": "Restart the race?",
+      "restartBody": "The race starts again from the grid, and the laps so far are lost.",
+      "restartBodyApply": "The race starts again from the grid with your changes, and the laps so far are lost.",
+      "restartBodyOnline": "The race starts again from the grid for everyone in the room.",
+      "quitTitle": "Quit to the main menu?",
+      "quit": "Quit to menu",
+      "keepDriving": "Keep driving"
     },
     "madeBy": {
       "circuit": "Circuit by <name>{author}</name>",
@@ -792,11 +841,13 @@
     "copy": "Copy",
     "copied": "Copied",
     "saveFile": "Save file",
-    "saved": "Saved"
+    "saved": "Saved",
+    "copyLoad": "Copy load report"
   },
   "qualityNotice": {
     "lowered": "Graphics scaled down",
-    "floor": "Low FPS · 30 fps cap available in Settings"
+    "floor": "Low FPS · 30 fps cap available in Settings",
+    "capTo30": "Cap to 30 fps"
   },
   "f12026ChannelsPanel": {
     "region": "Suspension and aero telemetry",
@@ -1111,6 +1162,21 @@
   "finalLapNotice": {
     "title": "Final lap"
   },
+  "lowFuelNotice": {
+    "low": "Low fuel",
+    "critical": "Fuel critical",
+    "lapsLeft": "{laps} laps left"
+  },
+  "inputOffNotice": {
+    "freeCamera": "Free camera",
+    "freeCameraDetail": "Steering and pedals are off · {how}",
+    "freeCameraPress": "{control} to return",
+    "freeCameraMenu": "Leave it from the pause menu",
+    "autopilot": "Autopilot",
+    "autopilotDetail": "The car drives itself · {how}",
+    "autopilotPress": "{control} to take over",
+    "autopilotPedal": "Press a pedal to take over"
+  },
   "startCountdown": {
     "clock": "Race start countdown",
     "badge": "Race start",
@@ -1158,6 +1224,9 @@
     "holdYourSpeed": "Hold your speed",
     "speedUp": "Speed up",
     "slowDown": "Slow down",
+    "holdLimit": "Hold {pace} {unit}",
+    "speedUpLimit": "Speed up to {pace} {unit}",
+    "slowDownLimit": "Slow down: limit {pace} {unit}",
     "rollingSpeedLabel": "Rolling start: {speed} of {pace} {unit}",
     "rollingCountdownLabel": "Rolling start countdown: {count}",
     "holdPaceSkin": "Hold pace · <n>{pace}</n> {unit} to start/finish",
@@ -1870,6 +1939,32 @@
     "text": "Seat too high, too far, or view too wide? Hold <b>{key}</b> to adjust seat position and FOV.",
     "adjust": "Adjust seat",
     "dismiss": "Not now"
+  },
+  "recoveryPrompt": {
+    "title": {
+      "damage": "Car out",
+      "fuel": "Out of fuel",
+      "stalled": "Engine stalled",
+      "stuck": "Car stuck",
+      "offRoad": "Off the road"
+    },
+    "detail": {
+      "collision": "Too damaged to drive after the collision",
+      "wallImpact": "Too damaged to drive after hitting the barrier",
+      "suspension": "Suspension broken: the car cannot drive",
+      "damage": "Too damaged to drive",
+      "fuel": "The tank is empty",
+      "stuck": "The car is not moving",
+      "offRoad": "Stopped off the road"
+    },
+    "hold": "Hold",
+    "tow": "Tow to pit · {seconds} s",
+    "retire": "Retire and watch",
+    "retireConfirm": "Confirm: retire",
+    "retireAsk": "Retire from the race? Do it again to confirm",
+    "towTitle": "Tow",
+    "towing": "In the pits, crew at work · {seconds} s",
+    "recovering": "Marshals recovering the car · {seconds} s"
   },
   "stallPrompt": {
     "text": "Stalling? <b>Auto clutch</b> handles the clutch for you so the engine won't stall.",

@@ -151,7 +151,7 @@ function ImageDownload({
         className={shape ? "w-full object-cover" : "aspect-video w-full object-cover"}
         style={shape ? { aspectRatio: `${shape.width} / ${shape.height}` } : undefined}
       />
-      <span className="flex flex-1 items-start justify-between gap-2 px-3.5 py-3 text-[13px] leading-snug text-lc-fog transition-colors duration-200 group-hover:text-lc-chalk">
+      <span className="flex flex-1 items-start justify-between gap-2 px-3.5 py-3 text-lc-ui-sm leading-snug text-lc-fog transition-colors duration-200 group-hover:text-lc-chalk">
         <span className="min-w-0">
           {caption}
           {size ? <span className="lc-mono block pt-1 text-[12px] text-lc-slate">{size}</span> : null}
@@ -268,7 +268,7 @@ export default function PressPage() {
                 <a href={t.url} target="_blank" rel="noopener" className={`${CARD_LINK} flex w-full items-start justify-between gap-4 px-4.5 py-4 sm:px-5`}>
                   <div className="flex min-w-0 flex-col gap-1">
                     <h3 className="m-0 text-[15px] leading-snug font-medium text-pretty text-lc-chalk">{t.title}</h3>
-                    <p className="lc-body m-0 text-[14px] text-lc-slate">
+                    <p className="lc-body m-0 text-lc-slate">
                       {t.where} <span aria-hidden>·</span> <span className="lc-mono whitespace-nowrap">{day(t.date)}</span>
                       {t.engagement ? (
                         <>

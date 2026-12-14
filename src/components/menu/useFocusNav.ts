@@ -5,6 +5,9 @@ import { connectedPads, hasHatSwitch, isLogitechHidppPad, padHatDirections, type
 import { isMenuNavSuspended, padKey } from "./useMenuNav";
 import { notePadInput } from "./input-mode";
 import { focusOnHover, isTextEntry } from "./focus-hover";
+// The one selector of what can hold the focus, shared with the kit's dialogs and popovers (their Tab trap)
+import { FOCUSABLE } from "@/components/ui/focusable";
+import { queueUiSound } from "@/components/ui/sound/useUiSound";
 export { focusOnHover };
 
 /**
@@ -42,9 +45,6 @@ export interface FocusNavOptions {
 }
 
 export type Dir = "up" | "down" | "left" | "right";
-
-const FOCUSABLE =
-  'button:not([disabled]), a[href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const STICK_THRESHOLD = 0.6;
 const REPEAT_DELAY_MS = 360;
@@ -646,7 +646,17 @@ export function useFocusNav(rootRef: React.RefObject<HTMLElement | null>, option
               leaveTextField(a as HTMLElement);
               return;
             }
+            // B has no event of its own for the interface sound: said here when it stepped back (docs/DESIGN.md §12), the
+            // cursor gone elsewhere or its screen gone, as for Esc; a B that changed nothing (a dialog that answers only
+            // to its buttons) is silent. Looked at once the screen has drawn the step
+            const before = document.activeElement;
             goBack();
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                const now = document.activeElement;
+                if (now !== before || (before && (!before.isConnected || before.closest("[inert]")))) queueUiSound("back");
+              }),
+            );
           },
           () => o.onStart?.(),
           () => o.onPrevTab?.(),

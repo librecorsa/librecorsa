@@ -145,14 +145,21 @@
     "addFor": "Aggiungi un tasto per {action}",
     "add": "Aggiungi",
     "capturing": "Premi un tasto. Esc annulla; si interrompe dopo {seconds} s",
-    "escPauses": "Esc apre sempre il menu di pausa."
+    "escPauses": "Esc apre sempre il menu di pausa.",
+    "layout": "Layout tasti",
+    "layoutArrows": "Frecce",
+    "layoutMfdOn": "MFD su {keys}",
+    "layoutMfdOnArrows": "MFD sulle frecce",
+    "customLayout": "Layout personalizzato",
+    "layoutConfirmTitle": "Passare a {layout}?",
+    "layoutConfirmBody": "Sostituisce tutte le assegnazioni dei tasti, comprese quelle che hai impostato tu.",
+    "layoutConfirm": "Cambia layout"
   },
   "fixedKeys": {
     "title": "Tasti fissi",
     "pause": "Menu di pausa",
     "moveView": "Sposta la visuale (abitacolo, cruscotto)",
     "viewHeight": "Altezza della visuale e campo visivo",
-    "mfdDials": "Selettori MFD",
     "boostChat": "Comando chat per il boost",
     "switchTabs": "Cambia scheda nei menu",
     "arrows": "Frecce"
@@ -266,6 +273,8 @@
     "noWheel": "Nessun volante trovato. Premi un pulsante sul volante per attivarlo",
     "needsWheel": "Serve un volante",
     "pedalsNotCalibrated": "Pedali non calibrati.",
+    "startupMode": "Modalità di avvio",
+    "startupModeLine": "Questo volante è ancora in modalità di avvio ({device}): l’angolo di sterzata e i pulsanti non sono ancora i suoi e non riceve force feedback. Installa il driver per PC del produttore, scollega e ricollega il volante, poi calibra.",
     "type": "Tipo di volante",
     "directDrive": "Direct drive",
     "directDriveDetail": "Grezzo e non filtrato, per basi direct drive",

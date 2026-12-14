@@ -145,14 +145,21 @@
     "addFor": "Añadir una tecla para {action}",
     "add": "Añadir",
     "capturing": "Pulsa una tecla. Esc cancela; se detiene tras {seconds} s",
-    "escPauses": "Esc siempre abre el menú de pausa."
+    "escPauses": "Esc siempre abre el menú de pausa.",
+    "layout": "Disposición de teclas",
+    "layoutArrows": "Flechas",
+    "layoutMfdOn": "MFD en {keys}",
+    "layoutMfdOnArrows": "MFD en las flechas",
+    "customLayout": "Disposición personalizada",
+    "layoutConfirmTitle": "¿Cambiar a {layout}?",
+    "layoutConfirmBody": "Reemplaza todas las asignaciones de teclas, incluidas las que tú configuraste.",
+    "layoutConfirm": "Cambiar disposición"
   },
   "fixedKeys": {
     "title": "Teclas fijas",
     "pause": "Menú de pausa",
     "moveView": "Mover la vista (cabina, tablero)",
     "viewHeight": "Altura de la vista y campo de visión",
-    "mfdDials": "Diales del MFD",
     "boostChat": "Comando de chat para boost",
     "switchTabs": "Cambiar pestañas en los menús",
     "arrows": "Flechas"
@@ -266,6 +273,8 @@
     "noWheel": "No se encontró ningún volante. Pulsa un botón del volante para activarlo",
     "needsWheel": "Requiere un volante",
     "pedalsNotCalibrated": "Pedales sin calibrar.",
+    "startupMode": "Modo de inicio",
+    "startupModeLine": "Este volante sigue en modo de inicio ({device}): su rango de giro y sus botones aún no son los suyos y no recibe force feedback. Instala el controlador para PC del fabricante, desconecta el volante, vuelve a conectarlo y luego calíbralo.",
     "type": "Tipo de volante",
     "directDrive": "Direct drive",
     "directDriveDetail": "Sin procesar ni filtrar, para bases direct drive",

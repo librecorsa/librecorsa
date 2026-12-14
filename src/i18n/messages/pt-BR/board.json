@@ -186,5 +186,56 @@
     "lapTimes": "Todas as voltas registradas neste circuito, com qualquer carro e qualquer setup. Sua volta mais rápida fica no ranking.",
     "timeTrials": "Um circuito e um carro definidos, com as mesmas regras para todos: um novo a cada semana, mais o ranking Middle Gear, que continua. Os mais rápidos da semana ganham medalhas.",
     "hallOfFame": "Quem tem a volta mais rápida em cada ranking movimentado, e as medalhas de cada semana encerrada de Contra o relógio."
+  },
+  "career": {
+    "title": "Ranking de carreiras",
+    "disciplineLabel": "Disciplina",
+    "listLabel": "Carreiras no ranking de {discipline}",
+    "seasons": "{count, plural, one {# temporada} other {# temporadas}}",
+    "topSeries": "Mais alta: {series}",
+    "points": "{score} pts",
+    "total": "{count, plural, one {# carreira} other {# carreiras}}",
+    "openCareer": "Abrir a carreira de {name}",
+    "status": {
+      "active": "Ativa",
+      "complete": "Concluída",
+      "over": "Encerrada"
+    },
+    "notOnBoard": "Nenhuma das suas carreiras nesta disciplina está no ranking ainda. Termine uma temporada e ela entra.",
+    "oldSeasonsLeftOut": "{count, plural, one {# temporada que você correu antes da nova pontuação não conta} other {# temporadas que você correu antes da nova pontuação não contam}} aqui.",
+    "oldCareerOff": "Carreiras disputadas apenas na pontuação antiga ficam fora do ranking.",
+    "empty": "Ainda não há carreiras neste ranking. Termine uma temporada para ser o primeiro.",
+    "loading": "Carregando o ranking de carreiras",
+    "error": "O ranking de carreiras enviou uma resposta que não consegui ler.",
+    "offline": "Não foi possível acessar o ranking de carreiras. Verifique sua conexão.",
+    "closed": "O ranking de carreiras está fechado no momento.",
+    "retry": "Tentar de novo",
+    "more": "Mostrar mais",
+    "detail": {
+      "summary": "{score} pts em {count, plural, one {# temporada} other {# temporadas}}",
+      "season": "Temporada {n}: {series}",
+      "attempt": "Tentativa {attempt}",
+      "place": "P{position} de {grid}",
+      "promoted": "Promovido",
+      "roundsLabel": "Etapas da temporada {n}",
+      "round": "Etapa",
+      "circuit": "Circuito",
+      "finish": "Chegada",
+      "multiplier": "Multiplicador",
+      "score": "Pontos",
+      "dnf": "DNF",
+      "mult": "×{mult}",
+      "loading": "Carregando esta carreira",
+      "error": "Não foi possível carregar esta carreira.",
+      "gone": "Esta carreira não está mais no ranking."
+    },
+    "send": {
+      "placed": "Carreira enviada ao ranking: P{rank} de {total}",
+      "later": "Não foi possível enviar sua carreira ao ranking. Vou tentar de novo após sua próxima temporada.",
+      "taken": "Seu nome de piloto já está em uso nos rankings online, então sua carreira não foi enviada. Troque no seu perfil e ela será enviada após sua próxima temporada.",
+      "name": "Seu nome de piloto não pode entrar nos rankings online, então sua carreira não foi enviada.",
+      "banned": "Este piloto não pode publicar nos rankings online.",
+      "refused": "O ranking de carreiras não aceitou esta carreira."
+    }
   }
 }

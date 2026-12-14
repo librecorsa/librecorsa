@@ -8,7 +8,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "use-intl/react";
 import type { VehicleModelId } from "@/types/f1";
-import { fetchBadges, type DriverBadge } from "@/lib/net/awards";
+import { fetchBadges, hasSupporterBadge, type DriverBadge } from "@/lib/net/awards";
 import { driverNameKey, formatCount } from "@/lib/net/board-client";
 import { fetchDriverProfile, lapBoardPercentile, type DriverProfile, type DriverProfileLap } from "@/lib/net/driver-profile";
 import { fetchDriverRecord, type DriverRecord } from "@/lib/net/race-results";
@@ -30,6 +30,7 @@ import { LapFlagIcons } from "./LapFlagIcons";
 import { LapConditionBadges } from "./LapConditionBadges";
 import { BoardError, BoardSkeleton } from "./board-table";
 import { safetyGrade } from "@/lib/net/safety-rating";
+import { Clipped } from "./Clipped";
 
 export interface ProfileCarTag {
   label: string;
@@ -144,7 +145,7 @@ export const DriverProfileBody: React.FC<DriverProfileBodyProps> = ({
   return (
     <>
       {error ? (
-        <p role="alert" className="m-0 flex items-center gap-2 text-[13px] font-medium text-lc-caution">
+        <p role="alert" className="m-0 flex items-center gap-2 text-lc-ui-sm font-medium text-lc-caution">
           <Icon name="warning" />
           {tx("refreshFailed")}
         </p>
@@ -156,6 +157,7 @@ export const DriverProfileBody: React.FC<DriverProfileBodyProps> = ({
           className="flex min-w-0 flex-col gap-1 px-4 py-3 phone:px-3 phone:py-2.5"
           title={tx("ratingTitle")}
         >
+          {/* ui-allow: text-arbitrary a figure sized as a stat value; the text roles stop at 14 px */}
           <span className="lc-data text-[28px] leading-none text-lc-chalk phone:text-[22px]">
             {profile.rating !== null ? profile.rating.toFixed(1) : "–"}
             {profile.rating !== null ? <span className="sr-only"> {tx("outOf100")}</span> : null}
@@ -163,12 +165,14 @@ export const DriverProfileBody: React.FC<DriverProfileBodyProps> = ({
           <span className="lc-hint truncate">{tx("rating")}</span>
         </Well>
         <Well className="flex min-w-0 flex-col gap-1 px-4 py-3 phone:px-3 phone:py-2.5">
+          {/* ui-allow: text-arbitrary a figure sized as a stat value; the text roles stop at 14 px */}
           <span className="lc-data text-[28px] leading-none text-lc-chalk phone:text-[22px]">
             {formatCount(profile.circuitsDriven)}
           </span>
           <span className="lc-hint truncate">{tx("circuits", { count: profile.circuitsDriven })}</span>
         </Well>
         <Well className="flex min-w-0 flex-col gap-1 px-4 py-3 phone:px-3 phone:py-2.5">
+          {/* ui-allow: text-arbitrary a figure sized as a stat value; the text roles stop at 14 px */}
           <span className="lc-data text-[28px] leading-none text-lc-chalk phone:text-[22px]">
             {formatCount(profile.boardsEntered)}
           </span>
@@ -184,18 +188,22 @@ export const DriverProfileBody: React.FC<DriverProfileBodyProps> = ({
           ) : (
             <div className="grid grid-cols-4 gap-2.5 phone:grid-cols-2 phone:gap-2">
               <Well className="flex min-w-0 flex-col gap-1 px-3.5 py-2.5 phone:px-3">
+                {/* ui-allow: text-arbitrary a figure sized as a stat value; the text roles stop at 14 px */}
                 <span className="lc-data text-[20px] leading-none text-lc-chalk">{formatCount(record.starts)}</span>
                 <span className="lc-hint truncate">{tx("races", { count: record.starts })}</span>
               </Well>
               <Well className="flex min-w-0 flex-col gap-1 px-3.5 py-2.5 phone:px-3">
+                {/* ui-allow: text-arbitrary a figure sized as a stat value; the text roles stop at 14 px */}
                 <span className="lc-data text-[20px] leading-none text-lc-chalk">{formatCount(record.wins)}</span>
                 <span className="lc-hint truncate">{tx("wins", { count: record.wins })}</span>
               </Well>
               <Well className="flex min-w-0 flex-col gap-1 px-3.5 py-2.5 phone:px-3">
+                {/* ui-allow: text-arbitrary a figure sized as a stat value; the text roles stop at 14 px */}
                 <span className="lc-data text-[20px] leading-none text-lc-chalk">{formatCount(record.podiums)}</span>
                 <span className="lc-hint truncate">{tx("podiums", { count: record.podiums })}</span>
               </Well>
               <Well className="flex min-w-0 flex-col gap-1 px-3.5 py-2.5 phone:px-3">
+                {/* ui-allow: text-arbitrary a figure sized as a stat value; the text roles stop at 14 px */}
                 <span className="lc-data text-[20px] leading-none text-lc-chalk">
                   {record.bestFinish !== null ? `P${formatCount(record.bestFinish)}` : "–"}
                 </span>
@@ -278,7 +286,7 @@ export const DriverProfileBody: React.FC<DriverProfileBodyProps> = ({
                       <td className="px-2 py-1.5">
                         <span className="flex flex-col items-start gap-0.5 @sm:flex-row @sm:items-center @sm:gap-1.5">
                           <PositionBadge position={lap.position} size="sm" className="min-w-10" />
-                          <span className="lc-mono text-[11px] text-lc-slate whitespace-nowrap">
+                          <span className="lc-mono text-lc-micro text-lc-slate whitespace-nowrap">
                             {tx("ofBoard", { total: formatCount(lap.boardSize) })}
                           </span>
                         </span>
@@ -290,12 +298,12 @@ export const DriverProfileBody: React.FC<DriverProfileBodyProps> = ({
                               type="button"
                               onClick={() => onOpenBoard(lap.trackId, lap.vehicle)}
                               title={tx("openBoard", { circuit: trackLabel, car: tag.label })}
-                              className="min-w-0 cursor-pointer truncate rounded-lc-nub border-0 bg-transparent px-1 -mx-1 py-0.5 text-start text-[14px] font-semibold text-lc-chalk decoration-lc-slate/70 underline-offset-4 transition-colors duration-150 ease-lc hover:underline"
+                              className="min-w-0 cursor-pointer truncate rounded-lc-nub border-0 bg-transparent px-1 -mx-1 py-0.5 text-start text-lc-ui font-semibold text-lc-chalk decoration-lc-slate/70 underline-offset-4 transition-colors duration-lc-fast ease-lc hover:underline"
                             >
                               {trackLabel}
                             </button>
                           ) : (
-                            <span className="min-w-0 truncate text-[14px] font-semibold text-lc-chalk" title={trackLabel}>
+                            <span className="min-w-0 truncate text-lc-ui font-semibold text-lc-chalk" title={trackLabel}>
                               {trackLabel}
                             </span>
                           )}
@@ -318,7 +326,8 @@ export const DriverProfileBody: React.FC<DriverProfileBodyProps> = ({
                       </td>
                       <td className="px-2 text-end">
                         <span
-                          className={`lc-mono text-[15px] font-bold whitespace-nowrap phone:text-[14px] ${
+                          // ui-allow: text-arbitrary a figure sized as a stat value; the text roles stop at 14 px
+                          className={`lc-mono text-[15px] font-bold whitespace-nowrap phone:text-lc-ui ${
                             fastest ? "text-lc-best underline decoration-2 underline-offset-4" : "text-lc-chalk"
                           }`}
                           title={fastest ? tt("fastestHere") : undefined}
@@ -330,7 +339,7 @@ export const DriverProfileBody: React.FC<DriverProfileBodyProps> = ({
                       {[0, 1, 2].map((k) => (
                         <td key={k} className={`px-2 ${SECTOR}`}>
                           {lap.sectorTimesMs[k] > 0 ? (
-                            <span className="lc-mono text-[13px] font-bold whitespace-nowrap text-lc-fog">
+                            <span className="lc-mono text-lc-ui-sm font-bold whitespace-nowrap text-lc-fog">
                               {formatSectorTime(lap.sectorTimesMs[k])}
                             </span>
                           ) : null}
@@ -448,15 +457,14 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
       onClose={onClose}
       size="lg"
       ariaLabel={displayName ? tx("ariaNamed", { name: displayName }) : tx("aria")}
+      // ui-allow: text-arbitrary a display heading stepped down for a short screen or a long name
       titleClassName="text-[24px] leading-tight font-bold text-lc-chalk phone:text-[20px]"
       title={
         <span className="flex min-w-0 items-center gap-2.5">
           {code ? (
-            <span className="lc-mono shrink-0 text-[14px] font-bold tracking-[0.08em] text-lc-slate">{code.slice(0, 3)}</span>
+            <span className="lc-mono shrink-0 text-lc-ui font-bold tracking-[0.08em] text-lc-slate">{code.slice(0, 3)}</span>
           ) : null}
-          <span dir="auto" className="min-w-0 truncate" title={displayName}>
-            {displayName}
-          </span>
+          <Clipped dir="auto" text={displayName} className={`min-w-0 truncate ${hasSupporterBadge(badges) ? "text-lc-green" : ""}`} />
           {isMe ? <PlayerTag size="sm" /> : null}
         </span>
       }

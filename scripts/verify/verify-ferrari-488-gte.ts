@@ -7,7 +7,7 @@
  *
  * The config against the mod's data (when this machine has it, `REALISM_REF`), the engine and its turbos (the boost law,
  * the spool-up and the run-down), at rest, the suspension geometry, the aero against speed, the launch and straight
- * line, braking (the AI's stops, and the player's ABS aid on a car without one), cornering against its g-g-v table, the
+ * line (sixth to 290 km/h on the 11:35 final drive), braking (the AI's stops, and the player's ABS aid on a car without one), cornering against its g-g-v table, the
  * brakes, fuel and aids, the gear changes, the ported body and its liveries (when this copy has them), then autopilot
  * laps of Rwanda against the M6 and the AMG (the M4 GT3 drives on the AMG's physics). The ranges are what the mod's data
  * gives, not tuned to these numbers.
@@ -120,6 +120,7 @@ console.log("\n== Against the mod's data");
     eq('CG_LOCATION', C.chassis.frontWeightFraction, num('suspensions.ini', 'BASIC', 'CG_LOCATION'));
     eq('MINIMUM (idle)', C.engine.idleRpm, num('engine.ini', 'ENGINE_DATA', 'MINIMUM'));
     eq('LIMITER', LIMITER, num('engine.ini', 'ENGINE_DATA', 'LIMITER'));
+    // One cycle of the data's limiter: how long the limiter counts as at work (it no longer shuts the throttle for it)
     eq('LIMITER_HZ', 1 / C.engine.limiterCutS!, num('engine.ini', 'ENGINE_DATA', 'LIMITER_HZ'));
     eq('ALTITUDE_SENSITIVITY', C.engine.airDensitySensitivity ?? NaN, num('engine.ini', 'ENGINE_DATA', 'ALTITUDE_SENSITIVITY'));
     // The two turbos as one: each boosts MAX_BOOST × (throttle × rpm / REFERENCE_RPM)^GAMMA up to its wastegate, so
@@ -139,7 +140,8 @@ console.log("\n== Against the mod's data");
     // Gearing
     C.gearbox.ratios.forEach((r, i) => eq(`GEAR_${i + 1}`, r, num('drivetrain.ini', 'GEARS', `GEAR_${i + 1}`)));
     eq('GEAR_R', C.gearbox.reverse ?? NaN, Math.abs(num('drivetrain.ini', 'GEARS', 'GEAR_R')));
-    eq('FINAL', C.gearbox.finalDrive, num('drivetrain.ini', 'GEARS', 'FINAL'));
+    // The data's 14:48 ran out of revs at 269 km/h: the game runs the longer 11:35 (290 km/h, checked below)
+    eq("FINAL: the data's 14:48, which the game lengthens to 11:35", (C.gearbox.finalDrive * 11 * 48) / (35 * 14), num('drivetrain.ini', 'GEARS', 'FINAL'), 1e-4);
     eq('AUTO_SHIFTER UP', C.gearbox.gears.upshift_rpm, num('drivetrain.ini', 'AUTO_SHIFTER', 'UP'));
     eq('AUTO_SHIFTER DOWN', C.gearbox.gears.downshift_rpm, num('drivetrain.ini', 'AUTO_SHIFTER', 'DOWN'));
     eq('CHANGE_DN_TIME', C.gearbox.downshiftTimeS ?? NaN, num('drivetrain.ini', 'GEARBOX', 'CHANGE_DN_TIME') / 1000);
@@ -342,6 +344,10 @@ console.log('\n== Launch and straight line through the adapter');
   }
   check('top speed within 3 % of what gearing, the limiter, power and drag give', Math.abs(vmax / 3.6 / vTop - 1) < 0.03, `${fmt(vmax, 1)} km/h vs ${fmt(vTop * 3.6, 0)}`);
   check("the plan's top speed is the car's (≤ 1 % under it)", PM.vMaxMs >= (vmax / 3.6) * 0.99, `${fmt(PM.vMaxMs * 3.6, 0)} km/h cap`);
+  // The 11:35 final drive (35 / 11 = 3.1818): sixth runs to 290 km/h at the limiter, which the car reaches in still air
+  // on its power and drag and holds there (it ran out of revs at 269 km/h on the data's 14:48)
+  check('the 11:35 final drive: flat out in sixth it tops out at 288–291 km/h, on the limiter', Math.abs(C.gearbox.finalDrive - 35 / 11) < 1e-4 && vmax > 288 && vmax < 291 && sim.telemetry.gear === 6 && sim.telemetry.rpm > LIMITER * 0.995 && sim.telemetry.rpm <= LIMITER * 1.005,
+    `${fmt(vmax, 1)} km/h, ${fmt(sim.telemetry.rpm, 0)} rpm of ${LIMITER} in gear ${sim.telemetry.gear}`);
 }
 
 console.log('\n== Braking through the adapter');

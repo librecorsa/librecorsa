@@ -13,7 +13,7 @@ import { carAheadOnRoad, earnedAtDetection } from "@/lib/sim/overtaking-rules";
 import { CarDamage } from "@/lib/sim/car-damage";
 import { damageStatusOf, PLAYER_HALF_LENGTH_M, PLAYER_HALF_WIDTH_M } from "@/lib/sim/player-damage";
 import { ClearHold, ContactGuard } from "@/lib/sim/contact-guard";
-import { ghostsOpeningLap, inOpeningLapGhost, OPENING_LAP_GHOST_MAX_M } from "@/lib/sim/mp-contact";
+import { ghostsOpeningLap, inOpeningLapGhost, OPENING_LAP_GHOST_MAX_M, openingLapGhostCountdown } from "@/lib/sim/mp-contact";
 import { OnlineBlueFlags, type BlueFlagRival } from "@/lib/sim/mp-blue-flags";
 import { LappedGhosts } from "@/lib/sim/lapped-ghost";
 import { classifiedTimeS, raceOrder, type RacerProgress } from "@/lib/sim/race-order";
@@ -60,6 +60,10 @@ const MAX_FLAG_CALLS = 20;
 /** "Lap 1: no contact" is on the race control feed this long from the start (s), under this id (steward-client.ts's own notice is 99_999) */
 export const OPENING_LAP_NOTICE_S = 8;
 const OPENING_LAP_NOTICE_ID = 99_998;
+/** "Contact on" stays on the race control feed this long after the player's car left the opening lap's ghost (s) */
+export const OPENING_LAP_END_NOTICE_S = 4;
+/** The count to the ghost's end and "Contact on" are one notice, its words changing */
+const OPENING_LAP_END_NOTICE_ID = 99_997;
 
 export type { DirectorAction };
 
@@ -509,6 +513,17 @@ export interface MultiplayerRaceFrame {
 
 const FRAME_PHASE_ORDER: Record<MultiplayerRaceFrame["phase"], number> = { countdown: 0, lights: 1, racing: 2 };
 
+
+/**
+ * This player watches the race rather than drives it: taken up as a race its car can't come back into (`watch`), or
+ * its grid leaves the player out (a room's spectator or late comer; in a scheduled race, a car the server made its grid
+ * without). A car the grid has no slot for is never put on the road: `gridSlot` would be the slot after the last,
+ * among cars already racing
+ */
+export function watchesMpRace(start: Pick<RaceStartInfo, "grid">, localPeerId: string, watch = false): boolean {
+  return watch || !start.grid.includes(localPeerId);
+}
+
 /** A multiplayer race as this client sees it: the shared start, its own lap clock and everyone's reported progress */
 export class MultiplayerRace {
   readonly lapClock: LapClock;
@@ -551,6 +566,8 @@ export class MultiplayerRace {
   /** The player's own track-limits judging disqualified it, and its strikes: both go with its finish */
   selfDisqualified = false;
   trackLimitStrikes = 0;
+  /** The driver retired the car (`retire`): when (race time, s) and why. It watches the race from then on */
+  private localRetired: { atS: number; reason: DnfReason } | null = null;
   /** Race control's calls as this car takes them: ghosts, cars out, the player's messages (steward-client.ts) */
   readonly stewards: StewardClient;
   /** A private room's host with race control on runs it (race-steward.ts), and sends its calls with `sendCall` */
@@ -808,7 +825,11 @@ export class MultiplayerRace {
     return this.rollingFormation && this.latestFrame?.phase === "racing" ? this.rollingPaceMs : undefined;
   }
 
-  /** Forced speed limiter (m/s): always undefined so the driver controls speed manually or via the pit speed limiter */
+  /**
+   * Forced speed limiter (m/s): always undefined, the race itself forces none. An assisted launch's limiter through the
+   * formation is the page's, by the player's launch (race-start.ts `rollingAutoLimiterMs`); a manual launch has the
+   * Pit limiter key
+   */
   get rollingLimiterMs(): number | undefined {
     return undefined;
   }
@@ -1464,7 +1485,7 @@ export class MultiplayerRace {
   flagTick(dtS: number, speedMs: number, ownKmh: number, judged: boolean): void {
     const frame = this.latestFrame;
     if (!frame || frame.phase !== "racing") return;
-    const judging = judged && !this.spectating && this.lapClock.finishTimeS === null && this.stewards.selfOut === null;
+    const judging = judged && !this.watchingOnly && this.lapClock.finishTimeS === null && this.stewards.selfOut === null;
     const added = this.flagJudge.tick({ dtS, raceTimeS: frame.raceTimeS, speedMs, ownKmh, inPit: this.playerInPit, judged: judging });
     const view = this.flagJudge.view();
     const now = view.now;
@@ -1823,7 +1844,7 @@ export class MultiplayerRace {
   private raceControlFeed(raceTimeS: number, field: readonly RacerProgress[]): RaceStatus["raceControl"] {
     const codes = new Map(field.map((r) => [r.id, r.code]));
     const local = this.localFeed.filter((e) => raceTimeS <= e.expiresAtS).map((e) => e.msg);
-    const lap1 = this.openingLapNotice(raceTimeS);
+    const lap1 = this.openingLapNotice(raceTimeS) ?? this.openingLapEndNotice(raceTimeS);
     const feed = [...local, ...(lap1 ? [lap1] : []), ...this.stewards.feed(raceTimeS, (peer) => codes.get(peer) ?? normalizeDriverCode(undefined, undefined, peer))];
     return feed.length > 0 ? feed.slice(0, 2) : undefined;
   }
@@ -1847,6 +1868,75 @@ export class MultiplayerRace {
     };
   }
 
+  /** The player's car was last seen inside the opening lap's ghost (only then is leaving it news) */
+  private inOpeningGhost = false;
+  /** Race time the player's car left the opening lap's ghost (s); null before, and for a car never seen inside it */
+  private openingGhostEndedS: number | null = null;
+
+  /**
+   * The end of the opening lap's ghost, for the player's own car: "Contact on in 3" (2, 1) over its last seconds at
+   * the car's speed (`openingLapGhostCountdown`), then "Contact on" for OPENING_LAP_END_NOTICE_S. Two cars touch once
+   * both are past it, so a car is told when its own ghost ends. Not for a spectator, a car waiting to come back, one
+   * that has finished, or one race control ghosts anyway; a car first seen past the ghost (back after a reload) is
+   * told nothing
+   */
+  private openingLapEndNotice(raceTimeS: number): RaceControlFeedMessage | null {
+    if (!this.ghostsOpeningLap || this.spectating || this.rejoinWaiting || this.lapClock.finishTimeS !== null) return null;
+    const distM = this.lapClock.distM;
+    if (inOpeningLapGhost(distM, this.lapLengthM)) {
+      this.inOpeningGhost = true;
+      this.openingGhostEndedS = null;
+    } else if (this.inOpeningGhost) {
+      this.inOpeningGhost = false;
+      this.openingGhostEndedS = raceTimeS;
+    }
+    if (this.stewards.ghosted(this.localPeerId, raceTimeS)) return null;
+    if (this.inOpeningGhost) {
+      const seconds = openingLapGhostCountdown(distM, this.playerSpeedMs, this.lapLengthM);
+      if (seconds === null) return null;
+      return {
+        id: OPENING_LAP_END_NOTICE_ID,
+        kind: "info",
+        text: tx("game.raceControl.openingLapGhostEnding", { seconds }),
+        detail: tx("game.raceControl.openingLapGhostEndingDetail"),
+      };
+    }
+    if (this.openingGhostEndedS === null || raceTimeS - this.openingGhostEndedS > OPENING_LAP_END_NOTICE_S) return null;
+    return {
+      id: OPENING_LAP_END_NOTICE_ID,
+      kind: "info",
+      text: tx("game.raceControl.openingLapGhostEnded"),
+      detail: tx("game.raceControl.openingLapGhostEndedDetail"),
+    };
+  }
+
+  /**
+   * The driver retires the car (the recovery prompt's Retire and watch): out of the race, not finished, for `reason`
+   * (what broke, or `damage`). It says so with its next state packets (`progress().ret`), a room's host books it as it
+   * books a wrecked AI car, and this player watches the rest. Nothing once the car has finished or is out already
+   */
+  retire(reason: DnfReason = "damage"): boolean {
+    if (this.spectating || this.localRetired || this.lapClock.finishTimeS !== null) return false;
+    this.localRetired = { atS: this.latestFrame?.raceTimeS ?? 0, reason };
+    this.retireCar(this.localPeerId);
+    return true;
+  }
+
+  /** The driver retired the car: it is no longer driven, and the player watches */
+  get selfRetired(): boolean {
+    return this.localRetired !== null;
+  }
+
+  /** Race time the car was retired at (s); null while it races */
+  get retiredAtS(): number | null {
+    return this.localRetired?.atS ?? null;
+  }
+
+  /** No car of this player's is racing: a spectator, or a driver who retired */
+  private get watchingOnly(): boolean {
+    return this.spectating || this.localRetired !== null;
+  }
+
   /** What this client reports with its state packets */
   progress(): PeerRaceProgress {
     return {
@@ -1859,6 +1949,7 @@ export class MultiplayerRace {
       pen: this.totalPenaltyS || undefined,
       cmp: this.compound,
       ...(this.timeLimitS !== null && (this.latestFrame?.raceTimeS ?? 0) >= this.timeLimitS ? { tu: this.lapClock.lapsDoneAt(this.timeLimitS) } : {}),
+      ...(this.localRetired ? { ret: 1 as const } : {}),
     };
   }
 
@@ -1889,10 +1980,12 @@ export class MultiplayerRace {
         lastLapMs: p.race.last ?? null,
         penaltyS: p.race.pen ?? 0,
         compound: p.race.cmp,
-        // Retired when the classification closed: that stands even if its packets come back
-        dnf: existing?.dnf,
-        dnfReason: existing?.dnfReason,
+        // Retired when the classification closed, or by its driver's own word: that stands even if its packets come back
+        dnf: existing?.dnf || (p.race.ret === 1 && p.race.fin === null) || undefined,
+        dnfReason: existing?.dnfReason ?? (p.race.ret === 1 && p.race.fin === null ? "damage" : undefined),
       });
+      // A room's host books a car its driver retired, as it books a wrecked AI car
+      if (p.race.ret === 1 && p.race.fin === null) this.retireCar(p.peerId);
       if (p.race.tu !== undefined) this.lapsAtTimeUpSaid.set(p.peerId, p.race.tu);
       this.flagState.set(p.peerId, {
         hazard: p.hazard === true,
@@ -1942,6 +2035,7 @@ export class MultiplayerRace {
       compound: this.compound,
       finishLaps: this.lapClock.finishLaps ?? undefined,
       grid: this.gridSlot,
+      ...(this.localRetired ? { dnf: true, dnfReason: this.localRetired.reason } : {}),
     };
     // A remote car gone from the lobby (its player left or dropped) is out unless it already finished; it comes back
     // if it is in the lobby again, until the classification closes
@@ -2014,7 +2108,7 @@ export class MultiplayerRace {
       };
     });
     const playerFinished = !this.spectating && me.finishTimeS !== null;
-    if (!this.spectating) this.judgeBlueFlags(frame, field, playerFinished);
+    if (!this.watchingOnly) this.judgeBlueFlags(frame, field, playerFinished);
     const codeOf = (id: string | null) => (id === null ? undefined : field.find((r) => r.id === id)?.code);
     const closeS = this.timeLimitS !== null ? timedCloseS(winner?.bestLapMs) : undefined;
     if (!this.finalResults && playerFinished && classificationClosed(ordered, frame.raceTimeS, closeS)) {
@@ -2033,7 +2127,7 @@ export class MultiplayerRace {
     if (this.book && !this.book.final && frame.phase === "racing" && resultDue(this.book, frame.raceTimeS * 1000)) this.publishResult(frame.raceTimeS);
     // The official result once there is one (the player's own classification until then, and if none ever comes)
     const official = this.official;
-    const officialResults = official && (playerFinished || official.final || this.spectating) ? this.officialResults(field, official) : null;
+    const officialResults = official && (playerFinished || official.final || this.watchingOnly) ? this.officialResults(field, official) : null;
     const officialPlace = officialResults?.findIndex((r) => r.isPlayer) ?? -1;
     const damageStatus = damageStatusOf(this.damage);
     let rollingStatus: RaceStatus["rollingFormation"] = undefined;
@@ -2091,9 +2185,10 @@ export class MultiplayerRace {
       blueFlag: codeOf(this.blueFlags.blueFlag),
       blueFlagWarn: (this.blueFlags.blueFlag !== null && this.blueFlags.warned) || undefined,
       lappedAhead: codeOf(this.blueFlags.lappedAhead),
-      splits: frame.phase === "racing" && !this.spectating ? this.playerSplits.compute(this.splitTimer, frame.raceTimeS, ordered) : undefined,
+      splits: frame.phase === "racing" && !this.watchingOnly ? this.playerSplits.compute(this.splitTimer, frame.raceTimeS, ordered) : undefined,
       ...(frame.phase === "racing" ? { ...this.flagFields(frame.raceTimeS), raceTimeS: frame.raceTimeS } : {}),
-      ...(this.spectating ? { spectating: true } : {}),
+      // (a driver who retired watches as a spectator does, with its own car in the standings as retired)
+      ...(this.watchingOnly ? { spectating: true } : {}),
     };
   }
 }

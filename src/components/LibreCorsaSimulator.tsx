@@ -49,7 +49,7 @@ import { DEFAULT_RACE_SLOT_S, RACE_COUNTDOWN_MS } from "@/lib/net/race-schedule"
 import { RaceRulesBanner } from "@/components/hud/RaceRulesBadges";
 import { CalibrationChip } from "@/components/hud/CalibrationChip";
 import { weeklyRaceTerms } from "@/lib/sim/session-race-setup";
-import { MultiplayerRace } from "@/lib/sim/race-session";
+import { MultiplayerRace, watchesMpRace } from "@/lib/sim/race-session";
 import { buildResultsFile } from "@/lib/net/results-export";
 import { entryFields, type Entry } from "@/lib/net/entry-list";
 import type { ResultsExporter } from "@/components/hud/ResultsExportDialog";
@@ -115,6 +115,8 @@ import { racePresenceOf, raceRosterOf } from "@/lib/sim/room-ai-roster";
 import type { RaceKind } from "@/lib/sim/race-history";
 import { requestShellSync } from "@/lib/service-worker";
 import { loadStreamerMode, roomFromUrl, stripInviteRoomFromUrl } from "@/lib/net/invite-room";
+import { inviteJoinsAtOnce } from "@/lib/net/invite-join";
+import { shouldAskMpName } from "@/lib/settings/mp-name-prompt";
 import { isBroadcastFeed } from "@/lib/net/broadcast-feed";
 import { BroadcastCard, type BroadcastResult } from "./hud/BroadcastCard";
 import { hasDriveLink, takeCareerLink, takeDriveLink } from "@/lib/home/drive-link";
@@ -124,7 +126,6 @@ import { garageTunerFrom, resolveSetupForCar, summarizeSharedSetup } from "@/lib
 import { LoadingScreen } from "@/components/menu/LoadingScreen";
 import { padPressTracker } from "@/components/menu/useMenuNav";
 import { enterFullscreenOnTouch } from "@/lib/install-app";
-import { Icon } from "@/components/ui/icons";
 import { TitleMenu, resumeTitleOnRace } from "@/components/menu/TitleMenu";
 import type { ShowroomState } from "@/lib/render/showroom-camera";
 import { useUpdateAutoReload } from "@/components/menu/UpdateReady";
@@ -134,6 +135,7 @@ import type { SettingsCategory } from "@/components/settings/SettingsScreen";
 import type { RendererStatus, SettingsEnv } from "@/components/settings/env";
 import { applyInterfaceSettings } from "@/lib/settings/ui-prefs";
 import { keyLabel, padButtonLabel, pressPedalText } from "@/lib/input/bindings";
+import { neutralWords } from "@/lib/input/neutral-control";
 import { useKeyLayout } from "@/lib/input/use-key-layout";
 import {
   autoConfigureWheel,
@@ -158,11 +160,16 @@ import { prepareWebGPURenderer, rendererFor, rendererOverride, wantsHdrOutput, w
 import { probeWebGPU } from "@/lib/render/webgpu-support";
 import { noteUsageRecovery } from "@/lib/net/usage-render";
 import { mobileClassGpu } from "@/lib/vr/headset";
-import { ToastRegion, useToasts } from "@/components/ui/Toast";
+import { notify } from "@/components/ui/notifications";
+import type { NotificationOver } from "@/components/ui/NotificationCentre";
+import { ShellNotificationCentre, SoundOnInputPrompt, wrapping } from "@/components/ShellNotifications";
+import { UiSound } from "@/components/ui/sound/UiSound";
 import { GpuLostNotice } from "@/components/menu/GpuLostNotice";
 import { BrowserAdviceNotice } from "@/components/menu/BrowserAdviceNotice";
 import { markAdviceSaid } from "@/lib/render/browser-advice";
+import { noteLoadMilestone, noteShell, noteSimulatorMounted } from "@/lib/render/load-profiler";
 import { NowPlayingToast } from "@/components/hud/NowPlayingToast";
+import { useQualityNotice } from "@/components/hud/QualityNotice";
 import {
   browserStore,
   clearWebGPUFailure,
@@ -460,6 +467,10 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   }, [session]);
   /** The loading screen stays mounted while it fades out over the title menu */
   const [loadingVisible, setLoadingVisible] = useState(true);
+  // `?perf=1`: the load report's milestones, each loading screen and phase as it shows (render/load-profiler.ts;
+  // without `?perf=1` these return at once)
+  useEffect(() => noteSimulatorMounted(), []);
+  useEffect(() => noteShell(phase, loadingVisible, trackId, carId), [phase, loadingVisible, trackId, carId]);
   /**
    * The menus show in the garage as soon as the car is in, while the circuit still loads behind them. A drive asked for
    * before the circuit is ready brings the loading screen back (where its warm-up runs) and goes out once it is done
@@ -476,6 +487,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         run();
         return;
       }
+      noteLoadMilestone("driveWaitsForCircuit");
       pendingDriveRef.current = run;
       setDrivePending(true);
       setLoadingVisible(true);
@@ -624,17 +636,14 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const [broadcastResult, setBroadcastResult] = useState<BroadcastResult | null>(null);
 
   const [peerStats, setPeerStats] = useState<PeerNetStats[]>([]);
-  /** Banner/toast shown when joining a class-locked lobby auto-switches the player's car or blocks a mismatched pick */
-  const [mpCarNotice, setMpCarNotice] = useState<{ seq: number; text: string } | null>(null);
-  const mpCarNoticeSeqRef = useRef(0);
+  /**
+   * The toast shown when joining a class-locked lobby auto-switches the player's car or blocks a mismatched pick (and
+   * the session's other notes on the race's rules): one at a time, the newest in its place (its time starting again).
+   * Under the loading screen it waits (the centre is covered there), its 4.5 s starting once the screen has gone
+   */
   const showMpCarNotice = useCallback((text: string) => {
-    setMpCarNotice({ seq: ++mpCarNoticeSeqRef.current, text });
+    notify({ id: "mp-car", tone: "caution", title: wrapping(text), announce: text, duration: 4500 });
   }, []);
-  useEffect(() => {
-    if (!mpCarNotice) return;
-    const timer = window.setTimeout(() => setMpCarNotice(null), 4500);
-    return () => window.clearTimeout(timer);
-  }, [mpCarNotice]);
   /** A scheduled race's rules, in a banner from the grid until its lights (playtest #7) */
   const [gridRules, setGridRules] = useState<{ seq: number; rules: RaceRulesSummary; untilMs: number } | null>(null);
   useEffect(() => {
@@ -668,6 +677,9 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const [allTimeBestLap, setAllTimeBestLap] = useState<LapRecording | null>(null);
   const [latestLap, setLatestLap] = useState<LapRecording | null>(null);
   const [analysisOpen, setAnalysisOpen] = useState(false);
+  /** The lap analysis has opened once: its chunk is in, and it stays mounted to leave with its motion */
+  const [analysisLoaded, setAnalysisLoaded] = useState(false);
+  if (analysisOpen && !analysisLoaded) setAnalysisLoaded(true);
   const trackTurns = useMemo(() => [...TURN_METADATA], [track]);
   const trackSectorSplitsM = useMemo(
     () => sectorSplitsFromSamples(track.samples, track.pointToPoint?.finishS ?? track.totalLengthM),
@@ -1438,6 +1450,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   }, [settings.realism, getTrackEnv]);
 
   const handleOffTrackGlow = useCallback((on: boolean) => session?.setOffTrackGlow(on), [session]);
+  /** The race results are up: the session quiets the drive and films the car from outside behind them */
+  const handleResultsShown = useCallback((on: boolean) => sessionRef.current?.setResultsShown(on), []);
 
   /** null returns to the car's own FOV */
   const handleCockpitFovChange = useCallback((fovDeg: number | null) => {
@@ -1537,8 +1551,9 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       // A race this host stepped out of earlier is over for it now
       session?.keepRaceBook(null);
       setDirectorCalls([]);
-      // Not on its grid: watching it (a spectator, a host running it from outside, a member who came in after the start)
-      const spectating = watch || (!mp.inScheduledRace && !start.grid.includes(mp.localPeerId));
+      // Not on its grid: watching it (a spectator, a host running it from outside, a member who came in after the start,
+      // a scheduled race's car its server made the grid without)
+      const spectating = watchesMpRace(start, mp.localPeerId, watch);
       const race = new MultiplayerRace(start, track.totalLengthM, mp.localPeerId, profile, roster, { spectating, pitLane: track.pitLane != null });
       race.setRaceFlag(mp.lobby?.raceFlag);
       // Taken up after the lights (a reload, or a spectator coming in late): race control's calls so far come again,
@@ -1546,7 +1561,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       const late = !mp.isHost && !mp.inScheduledRace && race.underWay(mp.raceNowMs());
       if (late && !spectating) race.beginRejoin();
       if (late && !watch) mp.requestRejoin(start.id, !spectating);
-      if (watch) race.announceInfo(tr("game.raceControl.noRejoin"), tr("game.raceControl.noRejoinDetail"));
+      if (watch || (mp.inScheduledRace && spectating)) race.announceInfo(tr("game.raceControl.noRejoin"), tr("game.raceControl.noRejoinDetail"));
       // The car's own penalties under the race director's flag go to the host, which calls them
       race.onFlagPenalty = ({ n, why }) => void mp.sendFlagPenalty(n, why);
       // Who raced what, for the results file: the lobby as the lights came on (players may leave before the flag), with
@@ -2307,6 +2322,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   /** Title "Drive" / "Race AI": the first time through, the setup comes first */
   const handleTitleStart = useCallback(
     (race: boolean) => {
+      noteLoadMilestone("driveClicked");
       void loadTelemetryHud();
       if (onboarded) {
         whenCircuitReady(() => startDriving(race));
@@ -2327,6 +2343,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
 
   const finishWizard = useCallback(() => {
     if (wizardMode === "first-run") {
+      noteLoadMilestone("wizardFinished");
       saveOnboarded();
       setOnboarded(true);
       const race = pendingRaceRef.current;
@@ -2361,10 +2378,14 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       return;
     }
     setPhase("title");
-    if (inviteRoom) {
+    // A driver still on the game's made-up name is asked for one first: the title opens on the Multiplayer panel with
+    // the invite's code in its field (initialPanel, initialRoomCode), the panel asks, and the player presses Join
+    // (net/invite-join.ts; before, the room was joined before the panel could ask)
+    const streamer = loadStreamerMode();
+    if (inviteRoom && inviteJoinsAtOnce({ askName: shouldAskMpName(settingsRef.current.profile), streamer, broadcast })) {
       getMultiplayerManager().joinRoom(inviteRoom);
       // In streamer mode the invite's code leaves the address bar once it is joined
-      if (loadStreamerMode()) stripInviteRoomFromUrl();
+      if (streamer) stripInviteRoomFromUrl();
     }
   }, [session, setPhase, inviteRoom, driveLink, handleTitleStart, broadcast]);
   const handleLoadingDone = useCallback(() => {
@@ -2453,7 +2474,10 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   // The GPU context is gone: an online race goes on without this car, as when the player leaves it (a guest drops out,
   // a host ends it for everyone rather than leave them waiting on a car that no longer moves)
   useEffect(() => {
-    if (gpuLost) endMpRace(true);
+    if (gpuLost) {
+      getMultiplayerManager().reportLeft({ why: "graphics" });
+      endMpRace(true);
+    }
   }, [gpuLost, endMpRace]);
   /**
    * The way back from a lost context: the circuit mounts again on a new canvas, with Low saved first when asked. A
@@ -2585,7 +2609,30 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
 
   // Ultra fell back to WebGL (WebGPU wouldn't start, or its device was lost): told once per failure, once the circuit
   // is on screen so the loading screen doesn't hide it
-  const { toasts: gpuToasts, show: showGpuToast } = useToasts(8000);
+  const showGpuToast = useCallback(
+    (text: string) => notify({ key: "webgpu-fallback", tone: "caution", title: wrapping(text), announce: text, duration: 8000 }),
+    [],
+  );
+  /** The car the car browser was left on, taken (below): a done thing the player asked for, on the notification centre */
+  const showCarChangedToast = useCallback(
+    (text: string) => notify({ id: "car-changed", tone: "success", title: wrapping(text), announce: text, duration: 8000 }),
+    [],
+  );
+  /**
+   * The title's car browser left with another car picked and Choose car never pressed (menu/browser-leave.ts): the car
+   * is changed as the button would have, and a toast says so. Said only when it did change (an online race or a
+   * scheduled race's question can refuse it)
+   */
+  const handleLeaveWithCar = useCallback(
+    (next: CarId) => {
+      // (a career round's car is the round's: the menus' own car change is off there too)
+      if (career.driving) return;
+      handleChangeCar(next);
+      if (carIdRef.current !== next) return;
+      showCarChangedToast(tr("game.simulator.carChangedTo", { name: carById(next).title }));
+    },
+    [handleChangeCar, showCarChangedToast, career.driving]
+  );
   /**
    * The browser is why it runs slowly (browser-advice.ts): said once per device, in the title menu or the pause menu,
    * never while driving. Drawing on the CPU is said over the loading screen already: that load alone can take many
@@ -2607,11 +2654,11 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const firefoxUltraToldRef = useRef(false);
   useEffect(() => {
     if (!session || !assetsReady || loadingVisible) return;
-    if (takeWebGPUFailureNotice(browserStore(), Date.now())) showGpuToast(tx("webgpuFallback"), { tone: "warn" });
+    if (takeWebGPUFailureNotice(browserStore(), Date.now())) showGpuToast(tx("webgpuFallback"));
     // Ultra chosen in Firefox, which draws it on WebGL for now (webgpuHeldBackInFirefox): said once per page
     else if (quality === "ultra" && !firefoxUltraToldRef.current && webgpuHeldBackInFirefox() && rendererOverride() === null) {
       firefoxUltraToldRef.current = true;
-      showGpuToast(tx("webgpuFirefox"), { tone: "warn" });
+      showGpuToast(tx("webgpuFirefox"));
     }
   }, [session, assetsReady, loadingVisible, showGpuToast, tx, quality]);
 
@@ -2887,6 +2934,12 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     mp.onRaceResult = (result) => {
       if (session) mpRaceOf(session.race)?.applyResult(result);
     };
+    // Taken out of the room by its host: said at once where the player is, and the Multiplayer panel (whose dialog
+    // says why and what to do, `status.left`) is where the title menu opens next
+    mp.onKicked = () => {
+      showMpCarNotice(tr("game.connection.kickedByHost"));
+      setTitleInitialPanel("multiplayer");
+    };
     mp.onSteward = (msg) => {
       const race = raceFor(msg.id);
       if (!race) return;
@@ -2945,6 +2998,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       mp.onRaceAbort = undefined;
       mp.onRaceFinish = undefined;
       mp.onRaceResult = undefined;
+      mp.onKicked = undefined;
       mp.onSteward = undefined;
       mp.onDirectorCall = undefined;
       mp.onFlagRequest = undefined;
@@ -3357,6 +3411,15 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       pitLimiter: first(k.pitLimiter),
     };
   }, [settings.keys]);
+  /** The free camera's button on the controller and on the wheel, for the HUD's notice while it is on (none by default) */
+  const freeCameraButtons = useMemo(() => {
+    const pad = settings.padButtons.freeCamera;
+    const wheel = settings.wheel.buttons.freeCamera;
+    return {
+      controller: pad === null || pad === undefined ? null : padButtonLabel(pad),
+      wheel: wheel ? neutralWords().wheelButton(wheel) : null,
+    };
+  }, [settings.padButtons.freeCamera, settings.wheel.buttons.freeCamera]);
   /** The replay bar's HUD switch: the followed car's readout, kept with the HUD settings */
   const handleToggleReplayHud = useCallback(
     () => handleChangeSettings((prev) => ({ ...prev, hud: { ...prev.hud, replayHud: !prev.hud.replayHud } })),
@@ -3448,6 +3511,31 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     }),
     [showUi, session]
   );
+  /**
+   * The menus own the input (the interface sound's condition, docs/DESIGN.md §12): not on track, Settings open, or the
+   * pause menu up (a replay pauses the drive but keeps the pad's driving keys). Otherwise the drive is on, and the
+   * notification centre is quiet
+   */
+  const menusUp = phase !== "driving" || Boolean(settingsOpen) || (paused && !replayUi.active);
+  /** The screen the notifications sit over: one step above it, so nothing counts down where it can't be seen */
+  const noticesOver: NotificationOver | null =
+    settingsOpen || hudEditing || phase === "wizard" || (career.open && phase === "title")
+      ? "menu"
+      : phase === "title" || (phase === "driving" && paused && !replayUi.active)
+        ? "shell"
+        : phase === "driving" &&
+            (podiumUi.stage === "playing" ||
+              podiumUi.stage === "board" ||
+              showUi.stage === "playing" ||
+              (Boolean(telemetry.race?.results) && !resultsClosed && podiumUi.stage !== "waiting"))
+          ? "results"
+          : null;
+  // The automatic quality's notes; the low frame rate one offers the 30 fps cap once the drive is paused
+  useQualityNotice(qualityNotice, {
+    fpsCap: settings.graphics.fpsCap,
+    onCapTo30: () => handleChangeSettings((s) => ({ ...s, graphics: { ...s.graphics, fpsCap: 30 } })),
+    driving: !menusUp,
+  });
   const raceHistory = useRaceHistory(telemetry.race, telemetry.runId, {
     trackId,
     carId,
@@ -3862,6 +3950,10 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     careerDrive: career.driving,
     onHostP2PRoom: handleHostP2PRoom,
     onJoinP2PRoom: handleJoinP2PRoom,
+    // The Multiplayer panel's own (both menus spread these props onto it): the name it asks for before hosting or
+    // joining, named here rather than left to `displayPanel.onRenameDriver`; `carId` above is the car its lobby's
+    // Change car list starts on
+    onRenameDriver: renameFromSettings,
     onCreateManualOffer: handleCreateManualOffer,
     onAcceptManualOffer: handleAcceptManualOffer,
     onAcceptManualAnswer: handleAcceptManualAnswer,
@@ -4074,10 +4166,10 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           track={track}
           weather={weatherHud}
           boostLatch={boostLatch}
-          qualityNotice={qualityNotice}
           showLaunchHint={launchHint}
           launchHintText={launchHintText}
           hudToggleButton={settings.padButtons.hud === null ? undefined : padButtonLabel(settings.padButtons.hud)}
+          freeCameraButtons={freeCameraButtons}
           wheelUncalibrated={
             // Whatever the input set up says (#276: steering bound by itself, the input left on Keyboard): the HUD shows
             // it only while the wheel is what drives
@@ -4085,6 +4177,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           }
           onCycleCamera={cycleCamera}
           onOffTrackGlow={handleOffTrackGlow}
+          onResultsShown={handleResultsShown}
           inviteRoom={inviteRoom}
           cockpitFovDeg={cockpitFovInUse}
           cockpitFovDefaultDeg={carCockpitFov}
@@ -4304,6 +4397,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           showroomPanels={carPanels}
           onShowroomPanels={handleShowroomPanels}
           initialRoomCode={inviteRoom ?? ""}
+          onLeaveWithCar={handleLeaveWithCar}
           // The scheduled race's car rule: its lobby is not passed as a room's, but its car browser refuses the same cars
           carRule={inScheduledRace ? (lobby?.settings ?? null) : null}
           // Back where the player was when a race entry or a room moved the game to another circuit (the scene reloads)
@@ -4469,6 +4563,20 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         </Suspense>
       ) : null}
 
+      {/* The menus' interface sound (docs/DESIGN.md §12): on in Settings > Audio, it sounds in every menu, never on track */}
+      <UiSound enabled={menusUp} audio={settings.audio} />
+
+      {/* Every message outside a dialog (docs/DESIGN.md §11): over the screen open now, quiet on track, held under the
+          loading screen. A broadcast feed shows nothing over the race but its own graphics */}
+      {broadcast ? null : (
+        <ShellNotificationCentre
+          over={noticesOver}
+          quiet={!menusUp}
+          covered={loadingVisible || preparingLights || preparingCar || preparingGraphics}
+          padJump={menusUp && !loadingVisible}
+        />
+      )}
+
       {/* Wheel force feedback over WebHID waits for one pairing click: offered on the title and the pause menu (not over
           Settings, which offers it itself), never mid-lap; driving off unpaired gets a short notice pointing there */}
       <FfbPairPrompt
@@ -4479,17 +4587,19 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       {/* A wheel in a browser that can't give it force feedback: once per device, on the title screen */}
       <FfbBrowserNotice wanted={phase === "title" && !settingsOpen} />
       {/* The first drive in a cockpit view: where the seat and the field of view are set (#21). Not in a race, where it
-          would sit on the start lights and then show in traffic */}
+          would sit on the start lights and then show in traffic. Kept through the pause, where its buttons are (on track
+          it is a compact line with nothing to press); not over a replay */}
       <SeatPrompt
-        wanted={phase === "driving" && raceKind === "practice" && !paused && !settingsOpen && !seatPanel && !seatHintOn && vrState !== "on" && isNudgeView(activeCameraMode)}
+        wanted={phase === "driving" && raceKind === "practice" && !(paused && replayUi.active) && !settingsOpen && !seatPanel && !seatHintOn && vrState !== "on" && isNudgeView(activeCameraMode)}
         holdLabel={seatKeyLabel(settings)}
         onAdjust={() => session?.openSeatPanel()}
       />
-      {/* The second stall of a drive on the manual clutch: Auto clutch would have stopped it. Shown once */}
+      {/* The second stall of a drive on the manual clutch: Auto clutch would have stopped it. Shown once, its buttons in
+          the pause menu */}
       <StallPrompt
         source={telemetrySource}
         driving={phase === "driving"}
-        wanted={phase === "driving" && !settings.autoClutch && !paused && !settingsOpen && vrState !== "on"}
+        wanted={phase === "driving" && !settings.autoClutch && !(paused && replayUi.active) && !settingsOpen && vrState !== "on"}
         onTurnOn={() => setPreference("autoClutch", true)}
       />
       <TripleScreenPrompt
@@ -4497,43 +4607,39 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         onSetUp={() => openSettings("title", "display", "screens")}
       />
       {/* The loading screen went on by itself before the page had a user gesture: the sound waits for the first input */}
-      {soundOnInput?.hint && soundOnInput.session === session && phase === "title" && !settingsOpen && !loadingVisible ? (
-        <p
-          role="status"
-          // Bottom centre, over the footer's row and clear of the pairing prompts under it
-          className="lc-ui-zoom pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+4.5rem)] z-40 mx-auto my-0 flex w-fit max-w-[calc(100vw-2rem)] items-center gap-2 border border-lc-line bg-lc-carbon/95 px-3 py-1.5 text-[13px] leading-snug text-lc-fog"
-        >
-          <Icon name="volume" className="shrink-0 text-lc-volt" />
-          {tx("soundOnFirstInput")}
-        </p>
-      ) : null}
+      <SoundOnInputPrompt
+        shown={Boolean(soundOnInput?.hint && soundOnInput.session === session && phase === "title" && !settingsOpen && !loadingVisible)}
+        text={tx("soundOnFirstInput")}
+      />
 
-      {loadingVisible ? (
-        // Under the GPU notice it takes no press: the notice's own buttons would start it too
-        <LoadingScreen
-          track={track}
-          carId={carId}
-          // Ready once the circuit is, or (nothing waiting to go out on it) once the car is in: the menus then show in the
-          // garage while the circuit finishes loading behind them. Over a renderer swap (swapCover), only once the new
-          // session's circuit is warmed up: the menus' early offer would show its empty canvas while the shaders build
-          ready={
-            !gpuNoticeKind &&
-            (swapCover === null ? assetsReady || offerMenu : assetsReady && session !== null && session !== swapCover.from)
-          }
-          cameraKey={settings.keys.camera[0]}
-          freeCameraKey={settings.keys.freeCamera[0]}
-          tvCameraKey={settings.keys.tvCamera[0]}
-          lineKey={settings.keys.racingLine[0]}
-          onStart={handleLoadingStart}
-          onDone={handleLoadingDone}
-        />
-      ) : null}
+      {/* Under the GPU notice it takes no press: the notice's own buttons would start it too. Taken down, it fades out
+          over the session in its own time */}
+      <LoadingScreen
+        visible={loadingVisible}
+        // What it waits for: the menus while nothing waits to go out on the circuit (its words), else the track
+        waitingFor={preferMenu ? "menus" : "track"}
+        newSession={swapCover !== null}
+        track={track}
+        carId={carId}
+        // Ready once the circuit is, or (nothing waiting to go out on it) once the car is in: the menus then show in the
+        // garage while the circuit finishes loading behind them. Over a renderer swap (swapCover), only once the new
+        // session's circuit is warmed up: the menus' early offer would show its empty canvas while the shaders build
+        ready={
+          !gpuNoticeKind &&
+          (swapCover === null ? assetsReady || offerMenu : assetsReady && session !== null && session !== swapCover.from)
+        }
+        cameraKey={settings.keys.camera[0]}
+        freeCameraKey={settings.keys.freeCamera[0]}
+        tvCameraKey={settings.keys.tvCamera[0]}
+        lineKey={settings.keys.racingLine[0]}
+        onStart={handleLoadingStart}
+        onDone={handleLoadingDone}
+      />
 
       {/* A broadcast feed: nothing over the race but its own graphics, the card between races */}
       {broadcast ? null : (
         <>
           <NowPlayingToast nowPlaying={nowPlaying} />
-          <ToastRegion toasts={gpuToasts} />
           {raceQueue.prompt}
         </>
       )}
@@ -4550,44 +4656,29 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       {/* Night or rain picked mid-session: the new lights are compiled before the drive goes on (drive-session.ts) */}
       {/* ...and a car switched to, still compiling once the drive is under way (WebGL), and a graphics preset picked */}
       {preparingLights || preparingCar || preparingGraphics ? (
-        <div role="status" aria-live="polite" className="fixed inset-0 z-50 flex items-center justify-center bg-lc-void/70 px-4 backdrop-blur-sm">
+        <div role="status" aria-live="polite" className="fixed inset-0 z-(--z-lc-menu) flex items-center justify-center bg-lc-void/70 px-4 backdrop-blur-sm">
           <p className="m-0 text-center text-[15px] font-semibold text-lc-chalk">
             {tx(preparingLights ? "preparingLights" : preparingGraphics ? "preparingGraphics" : "preparingCar")}
           </p>
         </div>
       ) : null}
 
-      {mpCarNotice && !broadcast ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none fixed top-[max(1rem,env(safe-area-inset-top))] left-1/2 z-(--z-lc-results) flex -translate-x-1/2 flex-col items-center gap-2 w-max max-w-[min(480px,calc(100%-2rem))]"
-        >
-          <div
-            key={mpCarNotice.seq}
-            className="lc-toast-in flex items-center gap-2.5 rounded-lc-tile border border-lc-caution/40 bg-lc-carbon/95 px-4 py-2.5 text-[13px] leading-snug font-semibold text-lc-chalk shadow-lc-pop"
-          >
-            <span aria-hidden className="size-2 shrink-0 rounded-full bg-lc-caution" />
-            <span>{mpCarNotice.text}</span>
-          </div>
-        </div>
-      ) : null}
+      {/* Mounted for good, so it leaves with its motion */}
+      <BrowserAdviceNotice advice={adviceShown && !gpuNoticeKind && !broadcast ? adviceShown : null} onDismiss={closeAdvice} />
 
-      {adviceShown && !gpuNoticeKind && !broadcast ? <BrowserAdviceNotice advice={adviceShown} onDismiss={closeAdvice} /> : null}
-
-      {gpuNoticeKind ? (
-        <GpuLostNotice
-          kind={gpuNoticeKind}
-          canLower={settings.graphics.quality !== "low"}
-          onLower={() => restartAfterGpuLoss(true)}
-          onRetry={() => restartAfterGpuLoss(false)}
-          onReloadPage={() => window.location.reload()}
-        />
-      ) : null}
-      {analysisOpen && (sessionLaps.length > 0 || Boolean(allTimeBestLap) || Boolean(latestLap)) ? (
+      {/* Mounted for good, so it leaves with its motion once the picture is back */}
+      <GpuLostNotice
+        kind={gpuNoticeKind}
+        canLower={settings.graphics.quality !== "low"}
+        onLower={() => restartAfterGpuLoss(true)}
+        onRetry={() => restartAfterGpuLoss(false)}
+        onReloadPage={() => window.location.reload()}
+      />
+      {/* Loaded the first time it opens, then kept mounted, so it leaves with its motion */}
+      {analysisLoaded ? (
         <Suspense fallback={null}>
           <LapTelemetryModal
-            open
+            open={analysisOpen && (sessionLaps.length > 0 || Boolean(allTimeBestLap) || Boolean(latestLap))}
             sessionLaps={sessionLaps}
             bestLap={allTimeBestLap}
             latestLap={latestLap}

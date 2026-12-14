@@ -60,6 +60,8 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   "bugesera.driverKey": "device",
   "bugesera.turn": "device",
   "lc.roomHostToken": "device",
+  // The host's last room settings (net/room-config.ts): the defaults of the next room hosted from this browser
+  "bugesera.mp-room-config": "device",
   // A room guest's token, kept per tab in sessionStorage (multiplayer-sync.ts): never synced
   "lc.roomGuestToken": "device",
   // Hardware
@@ -82,6 +84,8 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   "bugesera.rumble": "device",
   // First run and one-time prompts
   "bugesera.onboarded": "device",
+  // The driver name was asked for before an online room (settings/mp-name-prompt.ts): once on this device
+  "bugesera.mp-name-asked": "device",
   "librecorsa.install-hint": "device",
   "librecorsa.update-reload": "device",
   "librecorsa.dualsense-prompt": "device",
@@ -242,6 +246,10 @@ export const AUDIO_SPLIT = {
   spotterVolume: "device",
   spotterVoice: "account",
   spotterRadio: "account",
+  // The interface sound suits the speakers, like the volumes
+  uiSound: "device",
+  uiSoundSet: "device",
+  uiSoundVolume: "device",
 } as const satisfies Record<keyof AudioSettings, "account" | "device">;
 
 export const UI_SPLIT = {

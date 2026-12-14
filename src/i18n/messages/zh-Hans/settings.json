@@ -283,6 +283,10 @@
     "steerReturnS": {
       "label": "转向回正速度"
     },
+    "steerSensitivity": {
+      "label": "转向灵敏度",
+      "hint": "调低后轻按按键转向会更柔和"
+    },
     "halfThrottle": {
       "label": "半油门比例"
     },
@@ -616,6 +620,22 @@
       "label": "赛事事件卡",
       "hint": "在 AI 赛事中：有车夺冠、取得领先、跑出最快单圈、进站或退赛时显示车手卡，出现激烈缠斗时则显示附带追近预测的对战信息条。"
     },
+    "noticeSize": {
+      "label": "赛事提示",
+      "hint": "“精简”会将赛道边界、旗语和处罚提示以单行窄条显示，不显示详情行。",
+      "options": {
+        "full": "完整",
+        "compact": "精简"
+      }
+    },
+    "raceMessages": {
+      "label": "赛事消息",
+      "hint": "“仅处罚”会隐藏黄旗、绿旗提示、“赛道清空”以及驶出赛道提示。处罚、警告、蓝旗和取消资格始终显示。",
+      "options": {
+        "all": "全部",
+        "penalties": "仅处罚"
+      }
+    },
     "boardWidget": {
       "label": "圈速榜",
       "options": {
@@ -773,6 +793,29 @@
     },
     "replayMusic": {
       "label": "结算与重播音乐"
+    },
+    "uiSound": {
+      "label": "界面音效",
+      "hint": "在菜单中移动时发出轻柔的声音。驾驶时绝不播放。",
+      "off": "界面音效已关闭"
+    },
+    "uiSoundSet": {
+      "label": "音效组",
+      "options": {
+        "felt": "柔和钢琴",
+        "desk": "桌面",
+        "marimba": "马林巴",
+        "synth": "合成器"
+      },
+      "details": {
+        "felt": "真实立式钢琴，轻柔弹奏",
+        "desk": "轻敲、点击和开关声，没有音符",
+        "marimba": "真实马林巴，用软槌敲击",
+        "synth": "由游戏自身生成的柔和玻璃铃声"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "界面音量"
     },
     "autoUpload": {
       "label": "自动上传最佳单圈"
@@ -1287,6 +1330,7 @@
   },
   "audio": {
     "sound": "音效",
+    "interfaceSound": "界面音效",
     "music": "音乐",
     "musicSource": "所有音乐都是公有领域的古典录音（CC0 或美国政府作品），直播和视频中都可以放心开着。不过自动版权检测仍可能把某首曲子误认为同一作品的其他录音。",
     "menuTracks": "菜单曲目",

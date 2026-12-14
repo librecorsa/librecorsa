@@ -22,10 +22,16 @@ export interface AssetTask {
 
 export interface AssetProgressSnapshot {
   tasks: readonly AssetTask[];
-  /** Weighted 0..1 over all tasks (failed tasks count as complete) */
+  /**
+   * How far this load is on its way to driving, 0..1: weighted over its own tasks (failed ones count as complete; a task
+   * finished before it began, the car kept on a circuit switch, is not part of it). It never runs back while the load
+   * lasts (a fallback model starts its bytes again) and is 1 only once every task has settled
+   */
   progress: number;
   /** Every task is done or failed */
   settled: boolean;
+  /** Which load this is: a new one (reset, a new session) counts up, so a screen can tell its load from the last one's */
+  loadId: number;
   anyFailed: boolean;
   /** A quiet line for the loading screen (browser-advice.ts): "slowShaders" when the shaders step runs long here */
   hint: AssetHint | null;
@@ -83,22 +89,34 @@ let tasks: Record<AssetTaskId, AssetTask> = Object.fromEntries(
   ORDER.map((id) => [id, withLabel({ ...INITIAL[id], lastProgressMs: 0 })])
 ) as Record<AssetTaskId, AssetTask>;
 
+const settledTask = (t: AssetTask) => t.status === "done" || t.status === "failed";
+
+/** Tasks already finished when this load began (reset): the car kept across a circuit switch. Not part of its way */
+let carried: ReadonlySet<AssetTaskId> = new Set();
+/** The furthest this load has shown: a source going back (a model's fallback restarting its bytes) leaves it there */
+let peak = 0;
+let loadId = 0;
+/** Short of the end until every task has settled: bytes all in, or the shaders' row full, are not yet the end */
+const UNSETTLED_MAX = 0.99;
+
 function buildSnapshot(): AssetProgressSnapshot {
   const list = ORDER.map((id) => tasks[id]);
   let progress = 0;
+  let weight = 0;
   for (const t of list) {
-    const frac =
-      t.status === "done" || t.status === "failed"
-        ? 1
-        : t.totalBytes > 0
-          ? Math.min(1, t.loadedBytes / t.totalBytes)
-          : 0;
+    if (carried.has(t.id)) continue;
+    const frac = settledTask(t) ? 1 : t.totalBytes > 0 ? Math.min(1, t.loadedBytes / t.totalBytes) : 0;
     progress += t.weight * frac;
+    weight += t.weight;
   }
+  const settled = list.every(settledTask);
+  const now = settled ? 1 : Math.min(UNSETTLED_MAX, weight > 0 ? progress / weight : 0);
+  peak = Math.max(peak, now);
   return {
     tasks: list,
-    progress: Math.min(1, progress),
-    settled: list.every((t) => t.status === "done" || t.status === "failed"),
+    progress: peak,
+    settled,
+    loadId,
     anyFailed: list.some((t) => t.status === "failed"),
     hint,
     shaderWork,
@@ -123,6 +141,10 @@ export const assetProgress = {
    * models are cached across mounts, so their tasks keep what they reached
    */
   reset(ids: readonly AssetTaskId[]) {
+    // A new load: what is kept from the last one is not part of its way, and its progress starts from nothing
+    carried = new Set(ORDER.filter((id) => !ids.includes(id) && settledTask(tasks[id])));
+    peak = 0;
+    loadId += 1;
     for (const id of ids) tasks = { ...tasks, [id]: withLabel({ ...INITIAL[id], lastProgressMs: 0 }) };
     hint = null;
     shaderWork = null;

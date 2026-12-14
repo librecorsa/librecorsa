@@ -255,6 +255,7 @@
   },
   "physicsCheck": {
     "amgGt3": "Sua física é comparada à telemetria de um GT3 Evo real.",
+    "lcGt3": "Sua física segue o regulamento GT3 da FIA e o Balance of Performance, em uma plataforma comparada à telemetria de um GT3 Evo real.",
     "lc26": "Sua física é comparada aos dados de referência a partir dos quais foi construída.",
     "lc25": "Sua física segue o regulamento de Fórmula 1 da FIA de 2025 e é comparada à telemetria de classificação de 2025.",
     "f12026": "Sua física é comparada à faixa em que um monoposto de 2026 deveria ficar.",
@@ -355,12 +356,17 @@
     "replay": "Replay instantâneo",
     "mfdPage": "Próxima página do MFD",
     "mfd": "Abrir / fechar MFD",
+    "mfdUp": "MFD acima (linha anterior)",
+    "mfdDown": "MFD abaixo (próxima linha)",
+    "mfdPrev": "MFD à esquerda (valor −)",
+    "mfdNext": "MFD à direita (valor +)",
     "hud": "Mostrar / ocultar HUD",
     "board": "Abrir / fechar ranking de tempos",
     "gtSimList": "Lista ACC-Like: relativo / classificação",
     "headlights": "Faróis ligados / desligados",
     "headlightFlash": "Piscar faróis (segurar)",
     "pitLimiter": "Limitador de velocidade do pit",
+    "towToPit": "Rebocar para o box (segurar)",
     "tearOff": "Película destacável da viseira",
     "extraA": "Interruptor extra A",
     "extraB": "Interruptor extra B",
@@ -397,6 +403,7 @@
     "headlights": "Faróis (toque: piscar, segurar: ligar / desligar)",
     "headlightFlash": "Piscar faróis (segurar)",
     "pitLimiter": "Limitador de velocidade do pit",
+    "towToPit": "Rebocar para o box (segurar)",
     "tearOff": "Película destacável da viseira",
     "extraA": "Interruptor extra A",
     "extraB": "Interruptor extra B",
@@ -902,6 +909,7 @@
     "nextLapToo": "Próxima volta também",
     "offTrack": "Fora da pista",
     "touchedBarrier": "Tocou na barreira",
+    "freezeNoStrike": "Sem punição: o jogo travou",
     "positionHandedBack": "Posição devolvida",
     "advantageGivenBack": "Vantagem devolvida",
     "noFurtherAction": "Nenhuma ação adicional",
@@ -953,6 +961,10 @@
     "openingLapGhost": "Volta 1: sem contato",
     "openingLapGhostDetail": "Os carros se atravessam até a volta 2",
     "openingLapGhostDetailKm": "Os carros se atravessam nos primeiros {km} km",
+    "openingLapGhostEnding": "Contato ativo em {seconds}",
+    "openingLapGhostEndingDetail": "Os carros param de se atravessar",
+    "openingLapGhostEnded": "Contato ativo",
+    "openingLapGhostEndedDetail": "Os carros podem se tocar a partir daqui",
     "disqualified": "Desqualificado",
     "carDisqualified": "{car} desqualificado",
     "reasonIncidentLimit": "Colisões demais",
@@ -1055,7 +1067,8 @@
     "passwordUnsupported": "Senhas de sala exigem o endereço seguro (https) do jogo. Abra por lá ou jogue sem senha.",
     "passwordNeedsServer": "Senhas de sala exigem o servidor de salas, que não está disponível agora. Tente de novo mais tarde ou jogue sem senha.",
     "roomPasswordNeeded": "A sala {code} tem senha. Digite-a e toque em Entrar.",
-    "roomPasswordWrong": "Essa senha está incorreta para a sala {code}."
+    "roomPasswordWrong": "Essa senha está incorreta para a sala {code}.",
+    "passwordCaseSensitive": "Senhas diferenciam maiúsculas e minúsculas: verifique as maiúsculas."
   },
   "downloads": {
     "windowsZipNote": "Descompacte em qualquer pasta em que você possa gravar (não em Program Files) e execute LibreCorsa.exe na pasta LibreCorsa. Até a assinatura de código pela SignPath Foundation ser aprovada, o SmartScreen pode bloqueá-lo: clique em Mais informações e depois em Executar assim mesmo.",
@@ -1132,6 +1145,7 @@
     "restartMulligan": "{count, plural, one {Usa um mulligan: resta #} other {Usa um mulligan: restam #}}",
     "carAutoSwitched": "Trocado para {car}: lobby limitado a {rule}",
     "carBlockedByLobby": "Carro limitado a {rule} enquanto você estiver neste lobby",
+    "carChangedTo": "Carro trocado para {name}",
     "racingLineHeld": "O anfitrião definiu a linha ideal para esta sala",
     "webgpuFallback": "O Ultra não conseguiu iniciar o WebGPU aqui, então Alta está ativa por enquanto",
     "webgpuFirefox": "O WebGPU do Ultra ainda não funciona no Firefox, então Alta está ativa",
@@ -1145,10 +1159,10 @@
     "soundOnFirstInput": "O som começa com a sua primeira tecla, clique, toque ou botão do controle.",
     "fixedRace": "Fixo nesta corrida",
     "setupFixedRace": "Esta corrida usa o setup original do carro. Aplique este depois da corrida",
-    "trialEndedForFixedRace": "Contra o relógio encerrado: esta corrida coloca o setup original do carro e o combustível de corrida para o multiplayer",
     "saveAllSaved": "Salvo. O arquivo tem sua chave do piloto: qualquer pessoa com ele pode enviar tempos em seu nome.",
     "saveAllBlocked": "Este navegador bloqueia o salvamento do arquivo",
-    "trialEndedForRace": "Contra o relógio encerrado: seu próprio setup e seu combustível voltam ao carro para o multijogador"
+    "trialEndedForRace": "Contra o relógio encerrado: seu próprio setup e seu combustível voltam ao carro para o multijogador",
+    "trialEndedForFixedRace": "Contra o relógio encerrado: esta corrida coloca o setup original do carro e o combustível de corrida para o multiplayer"
   },
   "telemetryHud": {
     "menu": "Menu",
@@ -1210,7 +1224,8 @@
   },
   "playError": {
     "title": "O simulador parou",
-    "body": "O WebGL ou a física não conseguiu iniciar. Atualizar o navegador ou o driver de vídeo, ou ativar a aceleração por hardware, costuma resolver.",
+    "body": "O jogo parou por causa de um erro inesperado. Toque em “Reiniciar simulador” para voltar; se acontecer de novo, envie um relatório com o texto da caixa cinza.",
+    "translated": "A tradução do navegador alterou a página e o jogo não conseguiu continuar. Desative a tradução para librecorsa.org e recarregue a página.",
     "detail": "Detalhe do erro",
     "restart": "Reiniciar simulador"
   },

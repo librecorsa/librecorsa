@@ -134,9 +134,9 @@ export default function DownloadPage() {
                     <th scope="row" className="lc-lbl py-3 pe-4 text-start font-normal whitespace-nowrap">
                       {row.label}
                     </th>
-                    <td className="lc-body py-3 pe-4 text-[14px] text-lc-fog">{row.minimum}</td>
-                    <td className="lc-body py-3 pe-4 text-[14px] text-lc-chalk">{row.recommended}</td>
-                    <td className="lc-body py-3 text-[14px] text-lc-fog">{row.ultra}</td>
+                    <td className="lc-body py-3 pe-4 text-lc-fog">{row.minimum}</td>
+                    <td className="lc-body py-3 pe-4 text-lc-chalk">{row.recommended}</td>
+                    <td className="lc-body py-3 text-lc-fog">{row.ultra}</td>
                   </tr>
                 ))}
               </tbody>
@@ -161,8 +161,8 @@ export default function DownloadPage() {
                     <th scope="row" className="lc-lbl py-3 pe-4 text-start font-normal whitespace-nowrap">
                       {row.label}
                     </th>
-                    <td className="lc-body py-3 pe-4 text-[14px] text-lc-fog">{row.minimum}</td>
-                    <td className="lc-body py-3 text-[14px] text-lc-chalk">{row.recommended}</td>
+                    <td className="lc-body py-3 pe-4 text-lc-fog">{row.minimum}</td>
+                    <td className="lc-body py-3 text-lc-chalk">{row.recommended}</td>
                   </tr>
                 ))}
               </tbody>

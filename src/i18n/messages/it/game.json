@@ -255,6 +255,7 @@
   },
   "physicsCheck": {
     "amgGt3": "La sua fisica è verificata sulla telemetria di una vera GT3 Evo.",
+    "lcGt3": "La sua fisica segue il regolamento FIA GT3 e il Balance of Performance su una piattaforma verificata sulla telemetria di una vera GT3 Evo.",
     "lc26": "La sua fisica è verificata sui dati di riferimento da cui è stata costruita.",
     "lc25": "La sua fisica segue il regolamento FIA di Formula 1 del 2025 ed è verificata sulla telemetria delle qualifiche 2025.",
     "f12026": "La sua fisica è verificata sull’intervallo in cui dovrebbe rientrare una monoposto del 2026.",
@@ -355,12 +356,17 @@
     "replay": "Replay istantaneo",
     "mfdPage": "Pagina MFD successiva",
     "mfd": "Apri / chiudi MFD",
+    "mfdUp": "MFD su (riga precedente)",
+    "mfdDown": "MFD giù (riga successiva)",
+    "mfdPrev": "MFD sinistra (valore −)",
+    "mfdNext": "MFD destra (valore +)",
     "hud": "Mostra / nascondi HUD",
     "board": "Apri / chiudi classifica",
     "gtSimList": "Lista ACC-Like: relativo / classifica",
     "headlights": "Fari accesi / spenti",
     "headlightFlash": "Lampeggia fari (tieni premuto)",
     "pitLimiter": "Limitatore box",
+    "towToPit": "Rimorchio ai box (tieni premuto)",
     "tearOff": "Pellicola a strappo della visiera",
     "extraA": "Interruttore extra A",
     "extraB": "Interruttore extra B",
@@ -397,6 +403,7 @@
     "headlights": "Fari (tocco: lampeggio, pressione lunga: accesi / spenti)",
     "headlightFlash": "Lampeggia fari (tieni premuto)",
     "pitLimiter": "Limitatore box",
+    "towToPit": "Rimorchio ai box (tieni premuto)",
     "tearOff": "Pellicola a strappo della visiera",
     "extraA": "Interruttore extra A",
     "extraB": "Interruttore extra B",
@@ -902,6 +909,7 @@
     "nextLapToo": "Anche il giro successivo",
     "offTrack": "Fuori pista",
     "touchedBarrier": "Barriera toccata",
+    "freezeNoStrike": "Nessuna penalità: il gioco si è bloccato",
     "positionHandedBack": "Posizione restituita",
     "advantageGivenBack": "Vantaggio restituito",
     "noFurtherAction": "Nessun ulteriore provvedimento",
@@ -953,6 +961,10 @@
     "openingLapGhost": "Giro 1: nessun contatto",
     "openingLapGhostDetail": "Le auto si attraversano fino al giro 2",
     "openingLapGhostDetailKm": "Le auto si attraversano per i primi {km} km",
+    "openingLapGhostEnding": "Contatti attivi tra {seconds}",
+    "openingLapGhostEndingDetail": "Le auto smettono di attraversarsi",
+    "openingLapGhostEnded": "Contatti attivi",
+    "openingLapGhostEndedDetail": "Da qui le auto possono toccarsi",
     "disqualified": "Squalificato",
     "carDisqualified": "{car} squalificato",
     "reasonIncidentLimit": "Troppe collisioni",
@@ -1055,7 +1067,8 @@
     "passwordUnsupported": "Le password delle stanze richiedono l’indirizzo sicuro (https) del gioco. Aprilo da lì, oppure gioca senza password.",
     "passwordNeedsServer": "Le password delle stanze richiedono il server delle stanze, che al momento non è disponibile. Riprova più tardi, oppure gioca senza password.",
     "roomPasswordNeeded": "La stanza {code} richiede una password. Inseriscila e premi Unisciti.",
-    "roomPasswordWrong": "La password inserita per la stanza {code} non è corretta."
+    "roomPasswordWrong": "La password inserita per la stanza {code} non è corretta.",
+    "passwordCaseSensitive": "Le password distinguono maiuscole e minuscole: controlla le maiuscole."
   },
   "downloads": {
     "windowsZipNote": "Estrailo in una cartella in cui puoi scrivere (non Program Files) ed esegui LibreCorsa.exe nella cartella LibreCorsa. Finché la firma del codice tramite SignPath Foundation non viene approvata, SmartScreen può bloccarlo: fai clic su «Ulteriori informazioni», poi su «Esegui comunque».",
@@ -1132,6 +1145,7 @@
     "restartMulligan": "{count, plural, one {Usa un mulligan: ne resta #} other {Usa un mulligan: ne restano #}}",
     "carAutoSwitched": "Passaggio a {car}: lobby limitata a {rule}",
     "carBlockedByLobby": "In questa lobby l’auto è limitata a {rule}",
+    "carChangedTo": "Auto cambiata in {name}",
     "racingLineHeld": "L’host ha impostato la traiettoria ideale per questa stanza",
     "webgpuFallback": "Ultra non è riuscito ad avviare WebGPU qui, quindi per ora è attiva Alta",
     "webgpuFirefox": "Il WebGPU di Ultra non funziona ancora su Firefox, quindi è attiva Alta",
@@ -1145,10 +1159,10 @@
     "soundOnFirstInput": "Il suono parte con il tuo primo tasto, clic, tocco o pulsante del controller.",
     "fixedRace": "Fisso per questa gara",
     "setupFixedRace": "Questa gara usa il setup di serie dell’auto. Applica questo dopo la gara",
-    "trialEndedForFixedRace": "Prova a tempo finita: questa gara monta il setup di serie dell’auto e il carburante di gara per il multiplayer",
     "saveAllSaved": "Salvato. Il file contiene la tua chiave del pilota: chiunque lo abbia può pubblicare tempi a tuo nome.",
     "saveAllBlocked": "Questo browser blocca il salvataggio del file",
-    "trialEndedForRace": "Prova a tempo finita: il tuo setup e il tuo carburante tornano sull’auto per il multigiocatore"
+    "trialEndedForRace": "Prova a tempo finita: il tuo setup e il tuo carburante tornano sull’auto per il multigiocatore",
+    "trialEndedForFixedRace": "Prova a tempo finita: questa gara monta il setup di serie dell’auto e il carburante di gara per il multiplayer"
   },
   "telemetryHud": {
     "menu": "Menu",
@@ -1210,7 +1224,8 @@
   },
   "playError": {
     "title": "Il simulatore si è fermato",
-    "body": "WebGL o la fisica non sono riusciti ad avviarsi. Di solito si risolve aggiornando il browser o il driver grafico, oppure attivando l’accelerazione hardware.",
+    "body": "Il gioco si è fermato per un errore imprevisto. Premi «Riavvia il simulatore» per tornare indietro; se succede di nuovo, invia una segnalazione con il testo del riquadro grigio.",
+    "translated": "La traduzione del browser ha modificato la pagina e il gioco non è riuscito a proseguire. Disattiva la traduzione per librecorsa.org e ricarica la pagina.",
     "detail": "Dettaglio dell’errore",
     "restart": "Riavvia il simulatore"
   },

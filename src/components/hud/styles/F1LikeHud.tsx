@@ -34,13 +34,13 @@ import {
   speedUnit,
   playerOutWord,
 } from "../hud-format";
-import { aeroReadout } from "../aero-label";
+import { aeroReadout, carHasDrs } from "../aero-label";
 import { ersButtons } from "../ers-buttons";
 import { pedalLayers } from "../PedalBars";
 import { driverLabel, fuelLapsLeft, sessionBestLapMs } from "../third-party-data";
 import { revLights, useDisplayLap, useFuelPerLap, useStartFuel } from "./third-party-parts";
 import { AeroBadge, anchor, formatOnce, gearLabel, HUD_GLASS, HUD_LBL, InvalidTag, MiniMap, raceNeighbours, type HudDesignProps } from "./hud-style-parts";
-import { TopDownCar, arcPath, carClassCode, fastestLap, onFinalLap, polar, useErsState, useGearHint, type ErsState } from "./game-style-parts";
+import { FINAL_LAP_TONE, TopDownCar, arcPath, carClassCode, fastestLap, onFinalLap, polar, useErsState, useGearHint, type ErsState } from "./game-style-parts";
 import { isOpenWheelCode } from "@/components/ui/badges/class-colors";
 import { usePitGap } from "../pit-clock";
 
@@ -231,7 +231,7 @@ const Tower: React.FC<{ t: CarTelemetry; w: Words; lapInvalid: boolean }> = ({ t
 
       {/* Centred lap header + race progress hairline */}
       <div className="relative flex h-9.5 items-center justify-center px-3">
-        <span className="lc-disp text-[17px] leading-none tracking-[0.04em] text-lc-chalk">
+        <span className={`lc-disp text-[17px] leading-none tracking-[0.04em] ${onFinalLap(t) ? FINAL_LAP_TONE : "text-lc-chalk"}`}>
           {clock ?? (race.totalLaps ? w.lapOf(lap, race.totalLaps) : w.lap(lap))}
         </span>
         {progress !== null ? (
@@ -369,7 +369,7 @@ const TimingCard: React.FC<{ t: CarTelemetry; deltaS: number | null; lapInvalid:
             style={t.bestLapTimeMs && myBestIsSession ? { color: HUD_BEST } : undefined}
           >
             {t.bestLapTimeMs && myBestIsSession ? <Icon name="time" size="xs" className="size-3.5" /> : null}
-            {formatLapTime(t.bestLapTimeMs)}
+            <span>{formatLapTime(t.bestLapTimeMs)}</span>
           </span>
         </div>
 
@@ -481,7 +481,7 @@ const UnifiedDial: React.FC<{ t: CarTelemetry; revRange: [number, number]; w: Wo
   const ers = useErsState(t);
   const hasErs = t.f12026?.hasErs ?? false;
   const aero = aeroReadout(t);
-  const showAero = (t.f12026?.hasDrs ?? false) && t.overtakingRules !== "none";
+  const showAero = carHasDrs(t);
   const aids = aidsActive(t);
   const startFuel = useStartFuel();
   const perLap = useFuelPerLap();

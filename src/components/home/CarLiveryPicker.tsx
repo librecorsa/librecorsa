@@ -210,7 +210,7 @@ export const CarLiveryPicker: React.FC<CarLiveryPickerProps> = ({
           }
         }}
         className={cx(
-          "pointer-events-auto group inline-flex h-7 max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lc-nub px-2.5 text-start text-[12px] leading-none font-semibold select-none pointer-coarse:h-9",
+          "pointer-events-auto group inline-flex h-7 max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lc-nub px-2.5 text-start text-lc-caption leading-none font-semibold select-none pointer-coarse:h-9",
           chosen || open
             ? "bg-lc-titanium text-lc-chalk inset-ring inset-ring-lc-keyline hover:bg-lc-line"
             : "bg-lc-carbon/90 text-lc-fog inset-ring inset-ring-lc-line backdrop-blur-xs hover:bg-lc-titanium hover:text-lc-chalk hover:inset-ring-lc-keyline",
@@ -324,12 +324,12 @@ export const CarLiveryPicker: React.FC<CarLiveryPickerProps> = ({
                               className="h-2.5 w-3.5 shrink-0 rounded-full inset-ring inset-ring-white/20"
                               style={{ background: liv.swatch }}
                             />
-                            <span className="min-w-0 truncate text-[13px] leading-tight font-semibold" title={liv.name}>
+                            <span className="min-w-0 truncate text-lc-ui-sm leading-tight font-semibold" title={liv.name}>
                               {liv.name}
                             </span>
                           </span>
                           {liv.detail ? (
-                            <span className="truncate text-[11px] leading-snug text-lc-slate group-focus:text-lc-void/70">
+                            <span className="truncate text-lc-micro leading-snug text-lc-slate group-focus:text-lc-void/70">
                               {liv.detail}
                             </span>
                           ) : null}

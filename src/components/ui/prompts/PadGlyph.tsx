@@ -37,7 +37,7 @@ export type PadButtonName =
 /* One cap for every glyph: void, keyline hairline, chalk ink, 22 px high (the same as KeyCap) */
 const ROUND = "relative inline-flex size-5.5 shrink-0 items-center justify-center rounded-full border border-lc-keyline bg-lc-void text-lc-chalk";
 const PILL =
-  "lc-chip-text inline-flex h-5.5 min-w-7.5 shrink-0 items-center justify-center gap-0.5 rounded-full border border-lc-keyline bg-lc-void px-1.5 text-[11px] leading-none text-lc-chalk";
+  "lc-chip-text inline-flex h-5.5 min-w-7.5 shrink-0 items-center justify-center gap-0.5 rounded-full border border-lc-keyline bg-lc-void px-1.5 text-lc-micro leading-none text-lc-chalk";
 
 type Face = "a" | "b" | "x" | "y";
 const XBOX_FACE: Record<Face, string> = { a: "A", b: "B", x: "X", y: "Y" };
@@ -116,7 +116,7 @@ const SYSTEM: Record<"menu" | "view", Record<PadGlyphFamily, string>> = {
 const Stick: React.FC<{ text: string; label: string; className: string }> = ({ text, label, className }) => (
   <span role="img" aria-label={label} className={`${ROUND} ${className}`}>
     <span aria-hidden className="absolute inset-0.5 rounded-full border border-lc-chalk/45" />
-    <span aria-hidden className="lc-chip-text relative text-[11px] leading-none tracking-normal">
+    <span aria-hidden className="lc-chip-text relative leading-none tracking-normal">
       {text}
     </span>
   </span>
@@ -137,7 +137,7 @@ export const PadGlyph: React.FC<{ button: PadButtonName; family?: PadGlyphFamily
     if (family === "xbox") {
       return (
         <span role="img" aria-label={tx("namedButton", { name: XBOX_FACE[button] })} className={`${ROUND} ${className}`}>
-          <span aria-hidden className="lc-chip-text text-[11px] leading-none tracking-normal">
+          <span aria-hidden className="lc-chip-text leading-none tracking-normal">
             {XBOX_FACE[button]}
           </span>
         </span>
@@ -235,7 +235,7 @@ export const PadGlyph: React.FC<{ button: PadButtonName; family?: PadGlyphFamily
     >
       <span aria-hidden className="relative -my-px -ms-px inline-flex size-5.5 items-center justify-center">
         <span className="absolute inset-0.5 rounded-full border border-lc-chalk/45" />
-        <span className="lc-chip-text relative text-[11px] leading-none tracking-normal">{side}</span>
+        <span className="lc-chip-text relative leading-none tracking-normal">{side}</span>
       </span>
       {DIR_ICONS[dir].map((n) => (
         <Icon key={n} name={n} size="xs" className="size-3!" />

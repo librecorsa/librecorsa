@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslations } from "use-intl/react";
 import type {
@@ -43,7 +43,8 @@ import { focusables, focusInZone, focusOnHover, focusZone, useFocusNav } from "@
 import { useInputMode } from "@/components/menu/input-mode";
 import { TrackQualityBadge } from "@/components/menu/menu-content-ui";
 import { HeroAction, RailRow, RESET_ROW_PROMPT, ShellPrompts, usePanelReadingOrder, useRowResettable } from "@/components/menu/menu-shell";
-import { Button, Card, Tabs } from "@/components/ui";
+import { Button, Card, ConfirmDialog, exitDelay, ScreenTransition, Tabs, Tooltip, useNotifications, usePresence } from "@/components/ui";
+import { UI_FRAME_ID, uiFrame } from "@/lib/display/ui-frame";
 import { Badge } from "@/components/ui/Badge";
 import { usePhoneLayout } from "./styles/PhoneHud";
 import { SessionBadge } from "@/components/ui/badges/SessionBadge";
@@ -258,16 +259,96 @@ const MadeBy: React.FC<{ trackSource: ReturnType<typeof trackModelSource>; carId
   return (
     <div className="mt-4 flex flex-wrap items-center justify-end gap-x-6 gap-y-2 short:mt-2">
       {items.map((i) => (
-        <span key={i.key} className="inline-flex min-w-0 items-center gap-2 text-[13px] text-lc-slate">
-          <span className="truncate" title={tx.markup(i.line, { author: i.source.author, name: (chunks) => chunks })}>
-            {tx.rich(i.line, { author: i.source.author, name })}
-          </span>
+        <span key={i.key} className="inline-flex min-w-0 items-center gap-2 text-lc-ui-sm text-lc-slate">
+          {/* The whole line under the pointer, where a long name is cut */}
+          <Tooltip content={tx.markup(i.line, { author: i.source.author, name: (chunks) => chunks })} describe={false}>
+            <span className="truncate">{tx.rich(i.line, { author: i.source.author, name })}</span>
+          </Tooltip>
           <SourceChip source={i.source} />
         </span>
       ))}
     </div>
   );
 };
+
+/** Marks the scrim the menu leaves behind as it closes */
+const VEIL = "data-lc-pause-veil";
+
+/**
+ * The menu's way out. It goes in the commit that resumes, so the drive never waits on it: what it leaves is its dim
+ * alone (no blur over the moving scene, no content, nothing that takes input), which lifts over `fast` and is removed
+ * on a timer. Nothing with motion off (iOS), where the menu simply goes.
+ */
+function liftVeil(): void {
+  const ms = exitDelay("fast");
+  if (ms === 0) return;
+  // Where the menu was: the centre screen of three, else the window
+  const parent = (uiFrame() ? document.getElementById(UI_FRAME_ID) : null) ?? document.body;
+  const veil = document.createElement("div");
+  veil.className = "lc-motion-fade pointer-events-none fixed inset-0 z-(--z-lc-shell) bg-(--lc-scrim-menu)";
+  veil.setAttribute(VEIL, "");
+  veil.setAttribute("aria-hidden", "true");
+  veil.inert = true;
+  parent.append(veil);
+  // Its full dim is its first style, so the fade starts from where the menu was; the fade and its timer start with the
+  // next frame, so a first frame of the drive that runs long does not use up the exit before it is drawn
+  void getComputedStyle(veil).opacity;
+  requestAnimationFrame(() => {
+    veil.dataset.state = "exit";
+    window.setTimeout(() => veil.remove(), ms);
+  });
+}
+
+/**
+ * How far up from the menu's foot the prompts in the notification centre's bottom slot reach (`ids`: the ones shown,
+ * "" for none), in the menu's own px (its zoom taken out), or null until measured. Measured, not guessed: a seat or
+ * stall prompt wraps its actions under its words on a wide screen too, and a long language wraps the words themselves.
+ * Looked at again as the pill changes size, settles from its entrance, or the window changes.
+ */
+function usePromptRoom(rootRef: React.RefObject<HTMLDivElement | null>, ids: string): number | null {
+  const [room, setRoom] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!ids || !root) return;
+    const items = () => [...document.querySelectorAll<HTMLElement>('ol[data-n-edge="bottom"] > li:not([data-state="exit"])')];
+    const watch = new ResizeObserver(() => measure());
+    const watched = new Set<HTMLElement>();
+    function measure() {
+      const lis = items();
+      for (const li of lis) {
+        if (watched.has(li)) continue;
+        watched.add(li);
+        watch.observe(li);
+      }
+      if (!lis.length || !root) return false;
+      const top = Math.min(...lis.map((li) => li.getBoundingClientRect().top));
+      const box = root.getBoundingClientRect();
+      const zoom = (root as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom ?? (root.offsetHeight ? box.height / root.offsetHeight : 1);
+      setRoom(Math.max(0, Math.ceil((box.bottom - top) / (zoom || 1))));
+      return true;
+    }
+    // The centre draws the pill a frame or so after the store says it shows
+    let raf = 0;
+    let tries = 0;
+    const find = () => {
+      if (measure() || ++tries > 60) return;
+      raf = requestAnimationFrame(find);
+    };
+    find();
+    const settle = (e: TransitionEvent) => {
+      if (e.target instanceof HTMLElement && e.target.matches('ol[data-n-edge="bottom"] > li')) measure();
+    };
+    document.addEventListener("transitionend", settle, true);
+    window.addEventListener("resize", measure);
+    return () => {
+      cancelAnimationFrame(raf);
+      watch.disconnect();
+      document.removeEventListener("transitionend", settle, true);
+      window.removeEventListener("resize", measure);
+    };
+  }, [rootRef, ids]);
+  return ids ? room : null;
+}
 
 /**
  * Esc / Menu: race actions in a rail on the left, the session's panels as tabs on the right.
@@ -312,6 +393,24 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
       mounted.current = false;
     };
   }, []);
+  // In: the menu fades up over the already paused scene, taking input from its first frame (timer-backed: "enter" turns
+  // "open" after `base`). Out: the scrim lifts behind it (liftVeil). Not when it goes for the title (the session ends
+  // with it) or from under Settings, nor at StrictMode's rehearsal unmount, which leaves the menu in the page
+  const { state: presence } = usePresence(true);
+  const covered = useRef(false);
+  covered.current = Boolean(props.covered);
+  const quitting = useRef(false);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    // (A menu opened again while the last one's scrim still lifts fades up as it fades out: the dim holds)
+    return () => {
+      if (covered.current || quitting.current) return;
+      queueMicrotask(() => {
+        if (root?.isConnected || !document.querySelector("[data-hud-root]")) return;
+        liftVeil();
+      });
+    };
+  }, []);
   const restartAndResume = useCallback(
     (flyingStart: boolean) => {
       onResetCar(flyingStart);
@@ -334,6 +433,10 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
       onTogglePause();
     });
   }, [onEndQualifying, endingQualifying, onTogglePause]);
+  // Restarting a race and leaving for the title lose what is under way: each asks first, with the safe choice under the
+  // cursor (ConfirmDialog). A practice grid start or flying lap loses no more than its key does while driving: at once
+  const [asking, setAsking] = useState<"restart" | "quit" | null>(null);
+  const restartAsks = aiOpponents || mpRace || Boolean(career);
   const panelRef = useRef<HTMLElement | null>(null);
   const panelId = useId();
   const trackInfo = getTrackInfo(ACTIVE_TRACK_ID);
@@ -392,7 +495,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
                 (ownAiRace ? (pendingRestart ? tx("actions.applyAndRestartDetail", { start: startWord }) : startWord) : undefined),
               highlight: pendingRestart,
               icon: "restart" as const,
-              run: () => restartAndResume(false),
+              run: () => (restartAsks ? setAsking("restart") : restartAndResume(false)),
             },
           ]
         : []),
@@ -475,13 +578,14 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
       ...(onOpenControls
         ? [{ id: "settings", use: "settings" as const, label: tx("actions.settings"), icon: "settings" as const, run: onOpenControls }]
         : []),
-      ...(onExitToTitle ? [{ id: "title", use: "main_menu" as const, label: tx("actions.mainMenu"), icon: "leave" as const, run: onExitToTitle }] : []),
+      ...(onExitToTitle ? [{ id: "title", use: "main_menu" as const, label: tx("actions.mainMenu"), icon: "leave" as const, run: () => setAsking("quit") }] : []),
     ],
     [
       aiOpponents,
       mpRace,
       props.rendererSwitch,
       canRestart,
+      restartAsks,
       canFly,
       career,
       ownAiRace,
@@ -591,29 +695,48 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
   ];
   const phonePrompts = prompts.filter((p) => p.action !== "move" && p.action !== "tabs");
 
+  // A prompt in the notification centre's bottom slot (a seat or stall tip waits for the pause) sits over the menu's
+  // foot: the menu keeps clear of it, the slot's pill and its margin, while one shows. On a narrow screen the pill wraps
+  // its actions under its words, about twice as tall
+  const notices = useNotifications();
+  const promptIds = notices.items
+    .filter((n) => n.place === "bottom" && n.status === "shown")
+    .map((n) => n.id)
+    .join(" ");
+  const promptBelow = promptIds !== "";
+  const promptRoom = usePromptRoom(rootRef, promptIds);
+
   return (
     <div
       ref={rootRef}
+      data-state={presence}
       className={cx(
-        "lc-menu-screen lc-ui-zoom pointer-events-auto fixed inset-0 z-40 flex flex-col overflow-y-auto [scrollbar-gutter:stable_both-edges] bg-lc-void/84 pt-[max(1.5rem,env(safe-area-inset-top))] pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(1.125rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] backdrop-blur-md sm:pr-[max(2.5rem,env(safe-area-inset-right))] sm:pl-[max(2.5rem,env(safe-area-inset-left))] short:pt-[max(0.75rem,env(safe-area-inset-top))]",
+        // The menu's own scrim (dim and blur) fades up with it, on its own surface
+        "lc-menu-screen lc-ui-zoom lc-scrim-menu lc-motion-fade pointer-events-auto fixed inset-0 z-(--z-lc-shell) flex flex-col overflow-y-auto [scrollbar-gutter:stable_both-edges] pt-[max(1.5rem,env(safe-area-inset-top))] pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(2.5rem,env(safe-area-inset-right))] sm:pl-[max(2.5rem,env(safe-area-inset-left))] short:pt-[max(0.75rem,env(safe-area-inset-top))]",
+        promptBelow
+          ? "pb-[max(6rem,calc(env(safe-area-inset-bottom)+5rem))] max-sm:pb-[max(9rem,calc(env(safe-area-inset-bottom)+8rem))]"
+          : "pb-[max(1.125rem,env(safe-area-inset-bottom))]",
         // A phone on its side: the menu fits the screen, tighter side padding reclaims width, and each column scrolls on its own
         "pointer-coarse:short:overflow-hidden pointer-coarse:short:pr-[max(1rem,env(safe-area-inset-right))] pointer-coarse:short:pl-[max(1rem,env(safe-area-inset-left))]",
         props.covered && "lc-menu-covered",
       )}
+      // Once measured, the prompt's own height in place of the guess above: a long one (a long language) wraps its words
+      // too, even on a wide screen
+      style={promptBelow && promptRoom !== null ? { paddingBottom: `calc(${promptRoom}px + 1rem)` } : undefined}
     >
       <div className="mx-auto flex w-full max-w-[1320px] flex-1 flex-col pointer-coarse:short:min-h-0">
         <header className="flex flex-wrap items-end justify-between gap-4 border-b border-lc-line pb-4 short:pb-3 pointer-coarse:short:pb-2">
           <div className="flex min-w-0 flex-col gap-2.5 short:gap-1.5">
             <h2 className="lc-h1 text-lc-chalk">{trackInfo.name}</h2>
             {props.pauseNotice ? (
-              <p role="alert" className="m-0 flex items-center gap-2 text-[14px] font-semibold text-lc-caution">
+              <p role="alert" className="m-0 flex items-center gap-2 text-lc-ui font-semibold text-lc-caution">
                 <Icon name="warning" />
                 {props.pauseNotice}
               </p>
             ) : null}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               <TrackQualityBadge track={trackInfo} size="sm" />
-              <span className="lc-mono text-[12px] font-semibold tracking-[0.04em] text-lc-fog">
+              <span className="lc-mono text-lc-caption font-semibold tracking-[0.04em] text-lc-fog">
                 {place}
                 <span aria-hidden className="mx-2 text-lc-dim">·</span>
                 {raceClockText(race) !== null
@@ -703,7 +826,9 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
               data-nav-zone="panel"
               aria-label={panel === "race" ? raceLabel : tabs.find((t) => t.id === panel)?.label}
             >
-              <div key={panel}>
+              {/* A tab's content slides in from the side its tab is on (the race's panel, opened from the rail, from the
+                  start), and the old one fades over it; the cursor stays where it was, or follows into the new content */}
+              <ScreenTransition id={panel} index={tabs.findIndex((t) => t.id === panel)} direction="lateral">
                 {panel === "settings" ? (
                   <div className="flex flex-col gap-3">
                     {props.perfReport ? <PerfReportCard report={props.perfReport} /> : null}
@@ -744,7 +869,8 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
                             <Badge tone="warn" variant="solid" size="sm">
                               {tx("actions.pending")}
                             </Badge>
-                            <Button size="sm" variant="primary" icon={<Icon name="restart" size="sm" />} onClick={() => restartAndResume(false)}>
+                            {/* Secondary: Resume stays the one volt action on the screen */}
+                            <Button size="sm" variant="secondary" icon={<Icon name="restart" size="sm" />} onClick={() => setAsking("restart")}>
                               {tx("actions.applyAndRestart")}
                             </Button>
                           </>
@@ -788,7 +914,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
                     screenshot={props.captureScreen ? () => props.captureScreen!() : undefined}
                   />
                 ) : null}
-              </div>
+              </ScreenTransition>
             </section>
             {/* A phone on its side: the credits at the end of the panel's scroll, not under the screen's edge */}
             <div className="hidden pointer-coarse:short:block">
@@ -808,6 +934,39 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
           <ShellPrompts prompts={prompts} phonePrompts={phonePrompts} />
         </footer>
       </div>
+
+      {/* Esc or B closes either one with the game still paused; the next Esc resumes */}
+      <ConfirmDialog
+        open={asking === "restart"}
+        title={tx("confirm.restartTitle")}
+        confirmLabel={pendingRestart ? tx("actions.applyAndRestart") : tx("actions.restartRace")}
+        cancelLabel={tx("confirm.keepDriving")}
+        icon={<Icon name="restart" size="lg" />}
+        onCancel={() => setAsking(null)}
+        onConfirm={() => {
+          setAsking(null);
+          restartAndResume(false);
+        }}
+      >
+        {mpRace ? tx("confirm.restartBodyOnline") : pendingRestart ? tx("confirm.restartBodyApply") : tx("confirm.restartBody")}
+        {/* A career round's restart spends a mulligan: how many are left */}
+        {career?.restartNote ? ` ${career.restartNote}` : null}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={asking === "quit"}
+        title={tx("confirm.quitTitle")}
+        confirmLabel={tx("confirm.quit")}
+        cancelLabel={tx("confirm.keepDriving")}
+        icon={<Icon name="leave" size="lg" />}
+        onCancel={() => setAsking(null)}
+        onConfirm={() => {
+          quitting.current = true;
+          setAsking(null);
+          onExitToTitle?.();
+        }}
+      >
+        {mpRace ? tx("header.leavesRace") : props.lobby ? tx("header.leavesRoom") : tx("header.endsSession")}
+      </ConfirmDialog>
     </div>
   );
 };
@@ -917,6 +1076,7 @@ const CornersPanel: React.FC<{ onSelect: (turn: number) => void }> = ({ onSelect
           <div className="hidden min-h-11 items-center gap-3 sm:flex">
             {hotTurn ? (
               <>
+                {/* ui-allow: text-arbitrary a display numeral sized to its line; the roles step from 18 px (h3) to 34 (h2) */}
                 <span className="lc-disp shrink-0 text-[24px] text-lc-chalk">{tx("turn", { turn: hotTurn.number })}</span>
                 <span className="flex min-w-0 flex-col">
                   <span className="lc-row-label truncate">{cornerName(hotTurn.name)}</span>
@@ -944,8 +1104,9 @@ const CornersPanel: React.FC<{ onSelect: (turn: number) => void }> = ({ onSelect
                 onPointerLeave={() => setHover((h) => (h === t.number ? null : h))}
                 onFocus={() => setFocused(t.number)}
                 onBlur={() => setFocused((f) => (f === t.number ? null : f))}
+                // Its name and complex: in the line under the map for the corner under the cursor (in the row itself on a
+                // phone), and in its spoken name
                 aria-label={tx("rowLabel", { turn: t.number, name: cornerName(t.name), complex: t.complexName, apex, unit: speedUnit, gear: t.gear })}
-                title={`${cornerName(t.name)} · ${t.complexName}`}
                 className={cx(
                   "group grid min-h-11 cursor-pointer grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-lc-row bg-lc-well px-3 py-1 text-start text-lc-chalk inset-ring inset-ring-lc-line",
                   MOTION,
@@ -954,16 +1115,17 @@ const CornersPanel: React.FC<{ onSelect: (turn: number) => void }> = ({ onSelect
                   CURSOR_PILL,
                 )}
               >
+                {/* ui-allow: text-arbitrary a display numeral sized to its row; the roles step from 18 px (h3) to 34 (h2) */}
                 <span className="lc-disp text-[20px]">{tx("turn", { turn: t.number })}</span>
                 <span className="flex min-w-0 flex-col">
-                  <span className="lc-data text-[13px]">
+                  <span className="lc-data text-lc-ui-sm">
                     {apex}
                     <span className="lc-hint font-normal text-lc-slate group-focus:text-lc-void/70"> {speedUnit}</span>
                   </span>
-                  <span className="truncate text-[11px] text-lc-slate group-focus:text-lc-void/70 sm:hidden">{cornerName(t.name)}</span>
+                  <span className="truncate text-lc-micro text-lc-slate group-focus:text-lc-void/70 sm:hidden">{cornerName(t.name)}</span>
                 </span>
                 <span className="lc-hint text-lc-slate group-focus:text-lc-void/70">
-                  {tx.rich("gear", { gear: t.gear, n: (chunks) => <span className="lc-data text-[13px] text-lc-chalk group-focus:text-lc-void">{chunks}</span> })}
+                  {tx.rich("gear", { gear: t.gear, n: (chunks) => <span className="lc-data text-lc-ui-sm text-lc-chalk group-focus:text-lc-void">{chunks}</span> })}
                 </span>
               </button>
             );

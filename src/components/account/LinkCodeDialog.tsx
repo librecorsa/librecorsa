@@ -135,6 +135,7 @@ export function LinkCodeDialog({ open, onClose }: { open: boolean; onClose: () =
         spellCheck={false}
         error={accountWords(error) ?? undefined}
         data-nav-default=""
+        // ui-allow: text-arbitrary a code to read out and type, at display size
         className="[&_input]:lc-mono [&_input]:text-[20px] [&_input]:tracking-[0.18em] [&_input]:uppercase"
       />
     </AccountDialog>

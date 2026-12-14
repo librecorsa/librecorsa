@@ -4,10 +4,16 @@
  * After the engine stalls a second time in a drive on the manual clutch, a short note that Auto clutch would stop it,
  * with a button that turns it on. Shown once on this device: it goes after a while, with Not now or with the button,
  * and is not offered again. It never takes the focus from driving.
+ *
+ * Through the notification centre: on track a compact line at the top, nothing to press; in the pause menu the prompt
+ * at the bottom with its two buttons. Taken back without being spent when the drive stops wanting it (Settings, VR,
+ * Auto clutch turned on elsewhere).
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "use-intl/react";
-import { Button } from "@/components/ui";
+import { markOnceSeen } from "@/components/ui";
+import { useNotice, voltB, wrapping } from "@/components/ShellNotifications";
+import { Icon } from "@/components/ui/icons/Icon";
 import type { TelemetrySource } from "@/components/F1TelemetryHud";
 
 export const STALL_PROMPT_KEY = "librecorsa.stall-prompt";
@@ -19,25 +25,9 @@ export const STALL_PROMPT_AFTER = 2;
 const noSubscribe = () => () => {};
 const notStalled = () => false;
 
-function seenBefore(): boolean {
-  try {
-    return localStorage.getItem(STALL_PROMPT_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function markSeen(): void {
-  try {
-    localStorage.setItem(STALL_PROMPT_KEY, "1");
-  } catch {
-    // Storage unavailable: offered again next visit
-  }
-}
-
 /**
  * `driving`: a drive is on (the count starts again with the next one). `wanted`: the note may show now (Auto clutch
- * off, not paused, nothing over the drive). `source`: the session's telemetry, read for the stall alone
+ * off, nothing over the drive). `source`: the session's telemetry, read for the stall alone
  */
 export function StallPrompt({ source, driving, wanted, onTurnOn }: { source: TelemetrySource | null | undefined; driving: boolean; wanted: boolean; onTurnOn: () => void }) {
   const tx = useTranslations("hud.stallPrompt");
@@ -48,7 +38,6 @@ export function StallPrompt({ source, driving, wanted, onTurnOn }: { source: Tel
   );
   const stalls = useRef(0);
   const [due, setDue] = useState(false);
-  const [seen, setSeen] = useState(true);
   useEffect(() => {
     if (!driving) {
       stalls.current = 0;
@@ -58,53 +47,34 @@ export function StallPrompt({ source, driving, wanted, onTurnOn }: { source: Tel
   useEffect(() => {
     if (!stalled || !driving) return;
     stalls.current += 1;
-    if (stalls.current >= STALL_PROMPT_AFTER) {
-      setSeen(seenBefore());
-      setDue(true);
-    }
+    if (stalls.current >= STALL_PROMPT_AFTER) setDue(true);
   }, [stalled, driving]);
-  const show = due && wanted && !seen;
-  const done = () => {
-    setSeen(true);
-    markSeen();
-  };
-  useEffect(() => {
-    if (!show) return;
-    const id = window.setTimeout(done, STALL_PROMPT_MS);
-    return () => window.clearTimeout(id);
-  }, [show]);
-  if (!show) return null;
-  return (
-    <div
-      role="status"
-      className="lc-ui-zoom pointer-events-auto fixed top-[calc(env(safe-area-inset-top,0px)+5.5rem)] left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] mx-auto z-50 flex w-fit max-w-[36rem] flex-wrap items-center gap-x-3 gap-y-2 rounded-lc-row border border-lc-line bg-lc-carbon/95 py-2 pe-2 ps-4 text-[13px] text-lc-chalk shadow-lc-pop"
-    >
-      <span className="min-w-0">{tx.rich("text", { b: (chunks) => <b className="font-semibold text-lc-volt">{chunks}</b> })}</span>
-      <span className="flex items-center gap-1">
-        <Button
-          size="sm"
-          variant="primary"
-          tabIndex={-1}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            done();
-            onTurnOn();
-          }}
-        >
-          {tx("turnOn")}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          tabIndex={-1}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            done();
-          }}
-        >
-          {tx("dismiss")}
-        </Button>
-      </span>
-    </div>
+  const turnOn = useRef(onTurnOn);
+  turnOn.current = onTurnOn;
+  const words = tx.markup("text", { b: (chunks) => chunks });
+  useNotice(
+    "stall-prompt",
+    due && wanted,
+    () => ({
+      slot: "bottom",
+      tone: "info",
+      icon: <Icon name="gearbox" size="md" />,
+      // On track too, as a compact line without its buttons; they come with the pause
+      driving: true,
+      title: wrapping(tx.rich("text", { b: voltB })),
+      announce: words,
+      actions: [
+        { label: tx("turnOn"), onPress: () => turnOn.current() },
+        { label: tx("dismiss"), onPress: () => {} },
+      ],
+      duration: STALL_PROMPT_MS,
+      // Spent when answered, and when its time is up (not when the drive takes it back first)
+      once: STALL_PROMPT_KEY,
+      onDismiss: (reason) => {
+        if (reason === "timeout") markOnceSeen(STALL_PROMPT_KEY);
+      },
+    }),
+    words,
   );
+  return null;
 }

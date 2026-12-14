@@ -12,6 +12,7 @@ import { FlagBadge } from "@/components/ui/badges/FlagBadge";
 import { HUD_GLASS, HUD_LBL } from "./hud-format";
 import { SkinBanner, skinCss, SkinPanel, SkinTag, type SkinTone, useHudSkin } from "./styles/third-party-skin";
 import { usePhoneLayout } from "./styles/PhoneHud";
+import { offTrackNoteShown, trackLimitsCallShown, type RaceMessagesMode } from "./race-messages";
 
 type MessageKind = NonNullable<TrackLimitsStatus["message"]>["kind"];
 
@@ -97,10 +98,15 @@ export const RaceControlBanner: React.FC<{
   yellow?: boolean;
   /** A place owed back after passing under yellow (AI race) */
   yellowGiveBack?: RaceStatus["giveBack"];
-}> = ({ status, offTrack, race, yellow, yellowGiveBack }) => {
+  /** One slim line a notice, no detail line or progress bar (the HUD setting "Race notices") */
+  compact?: boolean;
+  /** Which notices show (the HUD setting "Race messages"; race-messages.ts) */
+  show?: RaceMessagesMode;
+}> = ({ status, offTrack, race, yellow, yellowGiveBack, compact = false, show = "all" }) => {
   const skin = useHudSkin();
-  // On a phone the notices sit over the road ahead: a size smaller (#334)
+  // On a phone the notices sit over the road ahead: a size smaller (#334), as the compact setting asks anywhere
   const phone = usePhoneLayout();
+  const small = phone || compact;
   // The banner re-renders every frame: its words are resolved once per language
   const tx = useTranslations("hud.raceControlBanner");
   const L = useMemo(
@@ -150,8 +156,8 @@ export const RaceControlBanner: React.FC<{
           role="alert"
           cut="sm"
           tone="caution"
-          className="mt-1 min-w-60"
-          innerClassName="flex flex-col gap-1.5 px-2.5 pt-1.5 pb-2"
+          className={compact ? "mt-1" : "mt-1 min-w-60"}
+          innerClassName={compact ? "flex flex-col px-2.5 py-1" : "flex flex-col gap-1.5 px-2.5 pt-1.5 pb-2"}
         >
           <div className="flex items-center gap-3">
             <SkinTag tone="caution" filled className="px-2 py-0.5 text-[11px] font-bold uppercase">
@@ -161,19 +167,24 @@ export const RaceControlBanner: React.FC<{
             <span className="flex-1 text-[13px] leading-none font-bold whitespace-nowrap">{actionText}</span>
             <span className={`lc-data text-[12px] ${skinCss.inkCaution}`}>{pending.remainingS.toFixed(1)} s</span>
           </div>
-          <span className={`relative h-1 w-full overflow-hidden ${skinCss.bgDeep} ${skinCss.radiusSm}`}>
-            <span
-              className={`absolute inset-0 origin-left transition-transform duration-100 ease-linear ${skinCss.fillCaution}`}
-              style={{ transform: `scaleX(${Math.max(0, Math.min(1, pending.progress))})` }}
-            />
-          </span>
+          {/* Compact: the seconds left say it; no second row */}
+          {compact ? null : (
+            <span className={`relative h-1 w-full overflow-hidden ${skinCss.bgDeep} ${skinCss.radiusSm}`}>
+              <span
+                className={`absolute inset-0 origin-left transition-transform duration-100 ease-linear ${skinCss.fillCaution}`}
+                style={{ transform: `scaleX(${Math.max(0, Math.min(1, pending.progress))})` }}
+              />
+            </span>
+          )}
         </SkinPanel>
       );
     }
     return (
       <div
         role="alert"
-        className={`relative mt-1 flex min-w-60 flex-col gap-1.5 overflow-hidden rounded-lc-row px-2.5 pt-1.5 pb-2 text-lc-chalk inset-ring inset-ring-lc-caution/60 ${HUD_GLASS}`}
+        className={`relative mt-1 flex flex-col overflow-hidden rounded-lc-row text-lc-chalk inset-ring inset-ring-lc-caution/60 ${
+          compact ? "px-2.5 py-1" : "min-w-60 gap-1.5 px-2.5 pt-1.5 pb-2"
+        } ${HUD_GLASS}`}
       >
         {/* The call's badge, what to do, and the time left, on one line (the badge is the call, not a title) */}
         <div className="flex items-center gap-3">
@@ -189,17 +200,20 @@ export const RaceControlBanner: React.FC<{
           <span className="lc-disp flex-1 text-[15px] leading-none whitespace-nowrap">{actionText}</span>
           <span className="lc-data text-[12px] text-lc-caution">{pending.remainingS.toFixed(1)} s</span>
         </div>
-        <span className="relative h-1 w-full overflow-hidden rounded-full bg-lc-titanium">
-          <span
-            className="absolute inset-0 origin-left rounded-full bg-lc-caution transition-transform duration-100 ease-linear"
-            style={{ transform: `scaleX(${Math.max(0, Math.min(1, pending.progress))})` }}
-          />
-        </span>
+        {compact ? null : (
+          <span className="relative h-1 w-full overflow-hidden rounded-full bg-lc-titanium">
+            <span
+              className="absolute inset-0 origin-left rounded-full bg-lc-caution transition-transform duration-100 ease-linear"
+              style={{ transform: `scaleX(${Math.max(0, Math.min(1, pending.progress))})` }}
+            />
+          </span>
+        )}
       </div>
     );
   }
 
-  if (msg) {
+  // "Penalties only" keeps the calls that cost something; a place or time still owed (above) always shows
+  if (msg && trackLimitsCallShown(msg.kind, show)) {
     if (skin === "blocks" && !yellow && msg.kind === "lap_invalid" && !msg.detail) return null;
     const tone = TONES[msg.kind];
     const bad = tone.tone === "bad";
@@ -210,7 +224,7 @@ export const RaceControlBanner: React.FC<{
           role={bad || msg.kind === "warning" ? "alert" : "status"}
           tone={skinTone}
           cut="sm"
-          className={`relative mt-1 inline-flex min-h-8 items-center gap-2 py-1 pe-3 ps-2 ${bad ? "lc-alert" : ""}`}
+          className={`relative mt-1 inline-flex items-center gap-2 pe-3 ps-2 ${compact ? "min-h-7 py-0.5" : "min-h-8 py-1"} ${bad ? "lc-alert" : ""}`}
         >
           <SkinTag tone={skinTone} filled className="px-2 py-0.5 text-[11px] font-bold uppercase">
             {msg.kind === "final_warning" || msg.kind === "disqualified" ? (
@@ -222,7 +236,7 @@ export const RaceControlBanner: React.FC<{
           </SkinTag>
           <span className="flex min-w-0 flex-col leading-tight">
             <span className="text-[13px] font-bold whitespace-nowrap sm:text-[14px]">{msg.text}</span>
-            {msg.detail ? <span className={`text-[10px] uppercase ${skinCss.inkDim}`}>{msg.detail}</span> : null}
+            {msg.detail && !compact ? <span className={`text-[10px] uppercase ${skinCss.inkDim}`}>{msg.detail}</span> : null}
           </span>
           {race && status && METERED.includes(msg.kind) ? <Meter skinned status={status} /> : null}
         </SkinBanner>
@@ -231,7 +245,7 @@ export const RaceControlBanner: React.FC<{
     return (
       <div
         role={bad || msg.kind === "warning" ? "alert" : "status"}
-        className={`relative mt-1 inline-flex items-center rounded-lc-row text-lc-chalk inset-ring ${phone ? "min-h-7 gap-1.5 py-0.5 pe-2.5 ps-1" : "min-h-9 gap-2 py-1 pe-3.5 ps-1.5"} ${tone.ring} ${
+        className={`relative mt-1 inline-flex items-center rounded-lc-row text-lc-chalk inset-ring ${small ? "min-h-7 gap-1.5 py-0.5 pe-2.5 ps-1" : "min-h-9 gap-2 py-1 pe-3.5 ps-1.5"} ${tone.ring} ${
           bad ? "lc-alert" : ""
         } ${HUD_GLASS}`}
       >
@@ -249,19 +263,19 @@ export const RaceControlBanner: React.FC<{
           </Badge>
         )}
         <span className="flex min-w-0 flex-col leading-tight">
-          <span className={`lc-disp whitespace-nowrap ${phone ? "text-[12px]" : "text-[14px] sm:text-[15px]"}`}>{msg.text}</span>
-          {msg.detail ? <span className={`${HUD_LBL} text-lc-fog`}>{msg.detail}</span> : null}
+          <span className={`lc-disp whitespace-nowrap ${small ? "text-[12px]" : "text-[14px] sm:text-[15px]"}`}>{msg.text}</span>
+          {msg.detail && !compact ? <span className={`${HUD_LBL} text-lc-fog`}>{msg.detail}</span> : null}
         </span>
         {race && status && METERED.includes(msg.kind) ? <Meter status={status} /> : null}
       </div>
     );
   }
 
-  if (offTrack || (pending && pending.stage !== "off")) {
+  if ((offTrack || (pending && pending.stage !== "off")) && offTrackNoteShown(show)) {
     if (skin === "blocks" && !yellow && offTrack && (!pending || pending.stage === "off")) return null;
     if (skin !== null) {
       return (
-        <SkinBanner role="status" tone="caution" cut="sm" className="relative mt-1 inline-flex h-8 items-center gap-2 pe-3 ps-2">
+        <SkinBanner role="status" tone="caution" cut="sm" className={`relative mt-1 inline-flex items-center gap-2 pe-3 ps-2 ${compact ? "h-7" : "h-8"}`}>
           <SkinTag tone="caution" filled className="px-2 py-0.5 text-[11px] font-bold uppercase">
             <Icon name="trackLimits" size="xs" />
             {L.trackLimits}
@@ -274,12 +288,12 @@ export const RaceControlBanner: React.FC<{
     return (
       <div
         role="status"
-        className={`relative mt-1 inline-flex items-center rounded-lc-row text-lc-chalk inset-ring inset-ring-lc-caution/60 ${phone ? "h-7 gap-1.5 pe-2.5 ps-1" : "h-8 gap-2 pe-3.5 ps-1.5"} ${HUD_GLASS}`}
+        className={`relative mt-1 inline-flex items-center rounded-lc-row text-lc-chalk inset-ring inset-ring-lc-caution/60 ${small ? "h-7 gap-1.5 pe-2.5 ps-1" : "h-8 gap-2 pe-3.5 ps-1.5"} ${HUD_GLASS}`}
       >
         <span className="inline-flex size-5 items-center justify-center rounded-lc-nub bg-lc-caution text-lc-void">
           <Icon name="trackLimits" size="xs" />
         </span>
-        <span className={`lc-disp whitespace-nowrap ${phone ? "text-[12px]" : "text-[14px]"}`}>{L.trackLimits}</span>
+        <span className={`lc-disp whitespace-nowrap ${small ? "text-[12px]" : "text-[14px]"}`}>{L.trackLimits}</span>
         <span className={`${HUD_LBL} text-lc-caution`}>{offTrack ? L.offTrack : L.underReview}</span>
         {race && status ? <Meter status={status} /> : null}
       </div>

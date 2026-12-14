@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useEffect, useId, useRef } from "react";
-import { createPortal } from "react-dom";
-import { focusables, focusOnHover, useFocusNav } from "@/components/menu/useFocusNav";
-import { LiveRegion } from "@/components/ui";
+import { focusables, focusOnHover } from "@/components/menu/useFocusNav";
+import { isTextEntry } from "@/components/menu/focus-hover";
+import { LiveRegion, Overlay } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { accountWords } from "@/lib/account/account-words";
 import { cx, CURSOR_ROW, MOTION } from "@/components/ui/styles";
@@ -32,15 +32,18 @@ export interface AccountDialogProps {
   step?: string;
 }
 
-const FOCUSABLE = 'button:not([disabled]), input:not([disabled]):not([type="hidden"]), [tabindex]:not([tabindex="-1"])';
+/** The dialog's panel: the Overlay marks it as a layer */
+const PANEL = "[data-lc-layer]";
 
-const isTextEntry = (el: Element | null): el is HTMLInputElement =>
-  el instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit", "range", "color"].includes(el.type);
+/** Safe-area padding round the panel, as Modal's */
+const SAFE_PADDING =
+  "pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] phone:pt-[max(0.5rem,env(safe-area-inset-top))] phone:pb-[max(0.5rem,env(safe-area-inset-bottom))]";
 
 /**
- * The account screens' question sheet: ConfirmDialog's look and behaviour (portal over everything, the focus kept
- * inside, Esc and B caught before any screen below hears them, the focus handed back on close), with room for more
- * than one sentence: a code to type, a tick box, two saves side by side, three choices, and what went wrong.
+ * The account screens' question sheet, on the kit's Overlay as ConfirmDialog is (portal over everything, the scrim,
+ * the focus kept inside, Esc and B caught before any screen below hears them, the focus handed back on close, the
+ * enter and exit motion), with room for more than one sentence: a code to type, a tick box, two saves side by side,
+ * three choices, and what went wrong.
  */
 export function AccountDialog({
   open,
@@ -55,79 +58,39 @@ export function AccountDialog({
   stackActions,
   step,
 }: AccountDialogProps) {
-  const sheetRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const bodyId = useId();
   const dismissLatest = useRef(onDismiss);
   dismissLatest.current = onDismiss;
   const busyRef = useRef(busy);
   busyRef.current = busy;
-  const dismiss = () => {
-    if (!busyRef.current) dismissLatest.current();
-  };
-
-  useFocusNav(sheetRef, { enabled: open, onBack: dismiss, autoFocus: false });
-
+  // A press on the scrim closes it, wherever the focus is; only Esc leaves the code field first
+  const pressAt = useRef(-Infinity);
   useEffect(() => {
     if (!open) return;
-    const before = document.activeElement as HTMLElement | null;
-    // Where the focus goes back to if the opener is gone on close (as ConfirmDialog): the boxes round it, up to its zone
-    const around: HTMLElement[] = [];
-    for (let el = before?.parentElement ?? null; el && el !== document.body; el = el.parentElement) {
-      around.push(el);
-      if (el.hasAttribute("data-nav-zone")) break;
-    }
-    const raf = requestAnimationFrame(() =>
-      sheetRef.current?.querySelector<HTMLElement>("[data-nav-default]")?.focus({ preventScroll: true }),
-    );
-    const onKey = (e: KeyboardEvent) => {
-      // A dialog opened over this one (a confirm from inside it) takes its own keys
-      const dialogs = document.querySelectorAll('[role="dialog"], [role="alertdialog"]');
-      if (dialogs.length > 0 && dialogs[dialogs.length - 1] !== sheetRef.current) return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        const active = document.activeElement;
-        // In the code field, Esc only leaves the field (as everywhere in the menus): onto the next control here, never
-        // onto a screen below (Settings would take it to its own next row)
-        if (isTextEntry(active) && sheetRef.current?.contains(active)) {
-          const list = focusables(sheetRef.current);
-          const next = list.slice(list.indexOf(active) + 1).find((x) => !isTextEntry(x)) ?? list.find((x) => !isTextEntry(x));
-          active.blur();
-          next?.focus({ preventScroll: true });
-          return;
-        }
-        dismiss();
-        return;
-      }
-      if (e.key !== "Tab") return;
-      // Ours alone: a screen's own Tab trap below (Settings) must not move the focus out from under the dialog
-      e.stopImmediatePropagation();
-      const items = Array.from(sheetRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
-      if (!items.length) return;
-      const i = items.indexOf(document.activeElement as HTMLElement);
-      const next = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : i === items.length - 1 ? 0 : i + 1;
-      e.preventDefault();
-      items[next].focus();
+    const onPress = () => {
+      pressAt.current = performance.now();
     };
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener("keydown", onKey, true);
-      if (before?.isConnected && !(before as HTMLButtonElement).disabled && before !== document.body) {
-        before.focus({ preventScroll: true });
-        return;
-      }
-      for (const box of around) {
-        if (!box.isConnected) continue;
-        const next = box.querySelector<HTMLElement>('button:not([disabled]):not([data-card-reset])');
-        if (next) {
-          next.focus({ preventScroll: true });
-          return;
-        }
-      }
-    };
+    document.addEventListener("pointerdown", onPress, true);
+    return () => document.removeEventListener("pointerdown", onPress, true);
   }, [open]);
+  const dismiss = () => {
+    if (busyRef.current) return;
+    const active = document.activeElement;
+    const panel = bodyRef.current?.closest(PANEL);
+    const pressed = performance.now() - pressAt.current < 100;
+    // In the code field, Esc only leaves the field, as everywhere in the menus: onto the next control here, never onto
+    // a screen below (Settings would take it to its own next row)
+    if (!pressed && panel && isTextEntry(active) && panel.contains(active)) {
+      const list = focusables(panel);
+      const next = list.slice(list.indexOf(active as HTMLElement) + 1).find((x) => !isTextEntry(x)) ?? list.find((x) => !isTextEntry(x));
+      (active as HTMLElement).blur();
+      next?.focus({ preventScroll: true });
+      return;
+    }
+    dismissLatest.current();
+  };
 
   // A later step of an open dialog starts on its own default, as the first did
   const firstStep = useRef(true);
@@ -141,54 +104,47 @@ export function AccountDialog({
       return;
     }
     const raf = requestAnimationFrame(() =>
-      sheetRef.current?.querySelector<HTMLElement>("[data-nav-default]")?.focus({ preventScroll: true }),
+      bodyRef.current?.closest(PANEL)?.querySelector<HTMLElement>("[data-nav-default]")?.focus({ preventScroll: true }),
     );
     return () => cancelAnimationFrame(raf);
   }, [open, step]);
 
-  if (!open || typeof document === "undefined") return null;
-  return createPortal(
-    <div
-      className="fixed inset-0 z-(--z-lc-notice) flex items-center justify-center bg-lc-void/70 pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] backdrop-blur-[6px] phone:pt-[max(0.5rem,env(safe-area-inset-top))] phone:pb-[max(0.5rem,env(safe-area-inset-bottom))]"
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) dismiss();
-      }}
+  return (
+    <Overlay
+      open={open}
+      onDismiss={dismiss}
+      role={tone === "danger" ? "alertdialog" : "dialog"}
+      aria-labelledby={titleId}
+      aria-describedby={bodyId}
+      layerClassName={SAFE_PADDING}
+      className={cx(
+        "lc-glass flex max-h-full w-full [backdrop-filter:none] flex-col gap-4 overflow-y-auto overscroll-contain rounded-lc-sheet p-6 text-lc-chalk shadow-lc-sheet phone:gap-3 phone:p-4.5",
+        wide ? "max-w-[36rem] short:max-w-[44rem]" : "max-w-[28rem]",
+      )}
     >
-      <div
-        ref={sheetRef}
-        role={tone === "danger" ? "alertdialog" : "dialog"}
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={bodyId}
-        className={cx(
-          "lc-glass lc-ui-zoom lc-toast-in flex max-h-full w-full [backdrop-filter:none] flex-col gap-4 overflow-y-auto overscroll-contain rounded-lc-sheet p-6 text-lc-chalk shadow-lc-sheet phone:gap-3 phone:p-4.5",
-          wide ? "max-w-[36rem] short:max-w-[44rem]" : "max-w-[28rem]",
-        )}
-      >
-        <div className="flex min-w-0 flex-col gap-2.5">
-          <h2 id={titleId} className="lc-h3 text-[20px] text-balance">
-            {title}
-          </h2>
-          <div id={bodyId} className="lc-body flex min-w-0 flex-col gap-3">
-            {children}
-          </div>
-        </div>
-        <ErrorLine error={error} emptyClassName="-mt-4 phone:-mt-3" />
-        <div
-          className={cx(
-            "flex gap-2.5 pt-1",
-            // Several choices: one under another, two by two on a short screen (a landscape phone). Two buttons: side by
-            // side, one under the other (the main one on top) on a narrow screen
-            stackActions
-              ? "flex-col items-stretch short:grid short:grid-cols-2"
-              : "flex-wrap items-center justify-end max-sm:flex-col-reverse max-sm:items-stretch",
-          )}
-        >
-          {actions}
+      <div ref={bodyRef} className="flex min-w-0 flex-col gap-2.5">
+        {/* ui-allow: text-arbitrary a dialog's question at the size of the kit's ConfirmDialog title */}
+        <h2 id={titleId} className="lc-h3 text-[20px] text-balance">
+          {title}
+        </h2>
+        <div id={bodyId} className="lc-body flex min-w-0 flex-col gap-3">
+          {children}
         </div>
       </div>
-    </div>,
-    document.body,
+      <ErrorLine error={error} emptyClassName="-mt-4 phone:-mt-3" />
+      <div
+        className={cx(
+          "flex gap-2.5 pt-1",
+          // Several choices: one under another, two by two on a short screen (a landscape phone). Two buttons: side by
+          // side, one under the other (the main one on top) on a narrow screen
+          stackActions
+            ? "flex-col items-stretch short:grid short:grid-cols-2"
+            : "flex-wrap items-center justify-end max-sm:flex-col-reverse max-sm:items-stretch",
+        )}
+      >
+        {actions}
+      </div>
+    </Overlay>
   );
 }
 
@@ -206,7 +162,7 @@ export function ErrorLine({
   return (
     <LiveRegion politeness="assertive" className={error ? className : emptyClassName}>
       {error ? (
-        <p className="m-0 flex items-start gap-1.5 text-[13px] leading-[1.4] font-medium text-lc-loss">
+        <p className="m-0 flex items-start gap-1.5 text-lc-ui-sm leading-[1.4] font-medium text-lc-loss">
           <Icon name="error" size="sm" className="mt-px" />
           <span>{accountWords(error)}</span>
         </p>
@@ -254,7 +210,7 @@ export function TickBox({
       >
         <Icon name="check" size="xs" />
       </span>
-      <span className="lc-row-label text-[15px]">{children}</span>
+      <span className="lc-row-label">{children}</span>
     </button>
   );
 }

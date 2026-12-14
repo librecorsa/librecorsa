@@ -145,14 +145,21 @@
     "addFor": "Adicionar tecla para {action}",
     "add": "Adicionar",
     "capturing": "Pressione uma tecla. Esc cancela; para após {seconds} s",
-    "escPauses": "Esc sempre abre o menu de pausa."
+    "escPauses": "Esc sempre abre o menu de pausa.",
+    "layout": "Layout de teclas",
+    "layoutArrows": "Setas",
+    "layoutMfdOn": "MFD em {keys}",
+    "layoutMfdOnArrows": "MFD nas setas",
+    "customLayout": "Layout personalizado",
+    "layoutConfirmTitle": "Mudar para {layout}?",
+    "layoutConfirmBody": "Substitui todas as teclas, incluindo as que você definiu.",
+    "layoutConfirm": "Mudar layout"
   },
   "fixedKeys": {
     "title": "Teclas fixas",
     "pause": "Menu de pausa",
     "moveView": "Mover a visão (cockpit, painel)",
     "viewHeight": "Altura da visão e campo de visão",
-    "mfdDials": "Seletores MFD",
     "boostChat": "Comando de chat para boost",
     "switchTabs": "Alternar abas nos menus",
     "arrows": "Setas"
@@ -266,6 +273,8 @@
     "noWheel": "Nenhum volante encontrado. Pressione um botão no volante para ativá-lo",
     "needsWheel": "Exige um volante",
     "pedalsNotCalibrated": "Pedais não calibrados.",
+    "startupMode": "Modo de inicialização",
+    "startupModeLine": "Este volante ainda está em modo de inicialização ({device}): o ângulo de giro e os botões ainda não são os dele, e ele não recebe force feedback. Instale o driver de PC do fabricante, desconecte o volante, conecte-o novamente e depois calibre.",
     "type": "Tipo de volante",
     "directDrive": "Direct drive",
     "directDriveDetail": "Bruto e sem filtro, para bases direct drive",

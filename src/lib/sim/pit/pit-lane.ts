@@ -9,8 +9,9 @@
  * (AC_PIT_n); older track data has the porter's ~80-point copy, and the boxes are laid out along the lane.
  *
  * A car joins the pit lane only off the racing surface (a car on the road is on the track, however close the lane runs),
- * within the corridor of the lane between its leave and rejoin points, and stays in it until it is plainly on the road
- * (`STAY_OFF_ROAD_M`), or past the pit exit line off its exit road (`EXIT_ROAD_KEEP_M`), or out past its garages
+ * within the corridor of the lane, where it turns in from the road: in the lane's first `ENTRY_REGION_M` past the leave
+ * point, and on down the entry road to the pit entry line (`joinEndM`, `turnsIn`). It stays in it until it is plainly on
+ * the road (`STAY_OFF_ROAD_M`), or past the pit exit line off its exit road (`EXIT_ROAD_KEEP_M`), or out past its garages
  * (`STAY_PAST_BOX_M`): a lane that runs along the road's edge (Sachsenring's, past its boxes) keeps the car in it. There
  * its lap position is the lane's own (`trackSAt`): monotonic along the lane, so a lane that skips a corner neither jumps
  * the lap clock nor reads as a cut.
@@ -280,6 +281,13 @@ export class PitLaneModel {
   readonly entrySide: 1 | -1;
   /** Real pit boxes from the data (else laid out here) */
   readonly realBoxes: boolean;
+  /**
+   * How far along the lane a car turning in from the road joins it (m): `ENTRY_REGION_M` past the leave point, or on to
+   * the pit entry line where that lies further down the entry road (`turnsIn`)
+   */
+  readonly joinEndM: number;
+  /** ... and how far past where the lane leaves the road such a car is along the lap, at most (m, `nearEntry`) */
+  private readonly entryAfterM: number;
   private readonly trackLen: number;
 
   private constructor(args: {
@@ -321,6 +329,10 @@ export class PitLaneModel {
     this.stayCorridorM = Math.max(this.corridorM, maxBox + STAY_PAST_BOX_M);
     this.leaveTrackS = this.trackSAt(args.leaveM);
     this.rejoinTrackS = this.trackSAt(args.rejoinM);
+    this.joinEndM = Math.min(args.rejoinM, Math.max(args.leaveM + ENTRY_REGION_M, args.limitStartM));
+    const toLineM =
+      this.joinEndM > args.leaveM + ENTRY_REGION_M ? wrapPos(this.trackSAt(this.joinEndM) - this.leaveTrackS, args.trackLen) : 0;
+    this.entryAfterM = Math.max(ENTRY_AFTER_M, toLineM + ENTRY_PAST_LINE_M);
   }
 
   /**
@@ -598,10 +610,26 @@ export class PitLaneModel {
     return wrapHalf(this.leaveTrackS - s, this.trackLen);
   }
 
-  /** Whether lap position `s` is where a car turns into the lane (from 60 m before the leave point to 150 m after it) */
+  /**
+   * Whether lap position `s` is where a car turns into the lane: from 60 m before the leave point to 150 m after it, or
+   * to 60 m past the pit entry line where the lane joins on to it (`joinEndM`)
+   */
   nearEntry(s: number): boolean {
     const d = wrapPos(s - this.leaveTrackS + 60, this.trackLen);
-    return d <= 210;
+    return d <= 60 + this.entryAfterM;
+  }
+
+  /**
+   * Whether a car off the road at `at` (`offRoadM` past the road's edge, lap position `lapS`), not in the lane yet, turns
+   * into it there: in the lane's first `ENTRY_REGION_M` past the leave point, or further down the entry road up to the pit
+   * entry line (`joinEndM`) once it is nearer the lane's line than the road's edge. The Norisring's lane runs open beside
+   * turn 6 for 145 m to its entry line, and a car that kept to the road past the lane's first 90 m and turned in there
+   * was never in the lane: no limiter, no box, no crew, and judged for track limits all the way down it (#567). Running
+   * wide beside the entry road is not turning in (a car 1 m past the edge, the lane 3 m past it)
+   */
+  turnsIn(at: PitLaneSpot, offRoadM: number, lapS: number): boolean {
+    if (at.laneM > this.joinEndM || !this.nearEntry(lapS)) return false;
+    return at.laneM <= this.leaveM + ENTRY_REGION_M || Math.abs(at.offsetM) < offRoadM;
   }
 
   /**
@@ -611,7 +639,7 @@ export class PitLaneModel {
    */
   onEntryRoad(x: number, z: number, lapS: number, lateralM: number): boolean {
     if (Math.sign(lateralM) !== this.side) return false;
-    const endM = Math.min(this.leaveM + ENTRY_REGION_M, (this.leaveM + this.rejoinM) / 2);
+    const endM = Math.min(this.joinEndM, (this.leaveM + this.rejoinM) / 2);
     const pr = projectPolyline(this, x, z, 0, Math.min(this.n - 1, indexAt(this.cum, endM) + 1));
     if (pr.distM > this.corridorM || pr.laneM > endM) return false;
     const from = this.trackSAt(0);
@@ -624,12 +652,21 @@ export class PitLaneModel {
   }
 }
 
-/** A car joins the lane only in its first this many metres past the leave point (m) */
+/**
+ * A car joins the lane in its first this many metres past the leave point (m), and on to the pit entry line where that
+ * lies further down the entry road (`PitLaneModel.joinEndM`)
+ */
 const ENTRY_REGION_M = 90;
+/**
+ * A car turning in is along the lap up to this far past the leave point (m), or this far past the pit entry line where
+ * the lane joins on to it (`PitLaneModel.nearEntry`)
+ */
+const ENTRY_AFTER_M = 150;
+const ENTRY_PAST_LINE_M = 60;
 
 /**
- * One car's state against the lane: it is in the pit lane from when it turns into it at the entry until it is back on the
- * road. A car running wide onto the grass beside the lane further down is not in it (it never came in at the entry)
+ * One car's state against the lane: it is in the pit lane from when it turns into it on the entry road until it is back
+ * on the road. A car running wide onto the grass beside the lane further down is not in it (it never came in at the entry)
  */
 export class PitLaneTracker {
   spot: PitLaneSpot | null = null;
@@ -637,14 +674,14 @@ export class PitLaneTracker {
 
   /**
    * `offRoadM`: how far past the road edge the car is (m, negative on the road); `lapS`: its lap position on the road's
-   * projection. A car joins only where the lane leaves the road: Monaco's lane runs beside the lap twice more (behind the
-   * barriers at the Swimming Pool), and a car off the road there is not in it
+   * projection. A car joins only on the entry road (`PitLaneModel.turnsIn`): Monaco's lane runs beside the lap twice more
+   * (behind the barriers at the Swimming Pool), and a car off the road there is not in it
    */
   update(x: number, z: number, offRoadM: number, lapS: number, anywhere = false): PitLaneSpot | null {
     const at = this.lane.locate(x, z, offRoadM, this.spot !== null);
     if (!this.spot) {
       // `anywhere`: a car just put down in the lane (a flashback) is in it wherever it is along it
-      if (at && (anywhere || (at.laneM <= this.lane.leaveM + ENTRY_REGION_M && this.lane.nearEntry(lapS)))) this.spot = at;
+      if (at && (anywhere || this.lane.turnsIn(at, offRoadM, lapS))) this.spot = at;
       return this.spot;
     }
     this.spot = at;

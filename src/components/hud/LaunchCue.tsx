@@ -15,7 +15,7 @@ const JUMP_NOTICE_MS = 5000;
 /** Clutch travel that counts as held in */
 const CLUTCH_IN = 0.9;
 /** Standard-mapping buttons 0–11 as glyphs */
-const PAD_GLYPHS: readonly PadButtonName[] = ["a", "b", "x", "y", "lb", "rb", "lt", "rt", "view", "menu", "l3", "r3"];
+export const PAD_GLYPHS: readonly PadButtonName[] = ["a", "b", "x", "y", "lb", "rb", "lt", "rt", "view", "menu", "l3", "r3"];
 
 const RING_R = 9;
 const RING_C = 2 * Math.PI * RING_R;
@@ -58,7 +58,7 @@ const Step: React.FC<{ ring: React.ReactNode; prompt?: React.ReactNode; label: s
 );
 
 /** The clutch as its button or key, or nothing for a named control (the label names it) */
-const ClutchPrompt: React.FC<{ control: StartClutchControl }> = ({ control }) => {
+export const ClutchPrompt: React.FC<{ control: StartClutchControl }> = ({ control }) => {
   const { family } = useInputMode();
   if ("pad" in control) {
     const glyph = PAD_GLYPHS[control.pad];
@@ -66,6 +66,63 @@ const ClutchPrompt: React.FC<{ control: StartClutchControl }> = ({ control }) =>
   }
   if ("key" in control) return <KeyCap>{control.key}</KeyCap>;
   return null;
+};
+
+/**
+ * The stalled engine's way back to life: the clutch to hold, or neutral as the player's device selects it (a key, a
+ * button, both paddles). Shown by the manual start's cue and, once the car's recovery prompt is up, inside that
+ * (RecoveryPrompt.tsx `bare`: no plate of its own, the prompt's row)
+ */
+export const StallCue: React.FC<{ telemetry: CarTelemetry; bare?: boolean }> = ({ telemetry, bare = false }) => {
+  const tx = useTranslations("hud.launchCue");
+  const L = useMemo(() => ({ clutch: tx("clutch") }), [tx]);
+  const control = telemetry.clutchControl;
+  const named = control && "name" in control ? control.name : null;
+  const hasGlyph = control !== undefined && !named;
+  const ariaControl =
+    named ??
+    (control && "key" in control
+      ? control.key
+      : control && "pad" in control
+        ? (PAD_GLYPHS[control.pad]?.toUpperCase() ?? `B${control.pad}`)
+        : L.clutch);
+  const controlNode =
+    hasGlyph && control ? (
+      <span className="mx-0.5 inline-flex scale-125">
+        <ClutchPrompt control={control} />
+      </span>
+    ) : (
+      <span>{named ?? L.clutch}</span>
+    );
+  // Neutral as the player's device selects it (a key, a button, both paddles), else the keyboard's N
+  const neutral = telemetry.neutralControl;
+  const neutralNamed = neutral && "name" in neutral ? neutral.name : null;
+  const neutralNode = neutral ? (
+    neutralNamed ? (
+      <span>{neutralNamed}</span>
+    ) : (
+      <span className="mx-0.5 inline-flex scale-125">
+        <ClutchPrompt control={neutral} />
+      </span>
+    )
+  ) : null;
+  const ariaNeutral = neutral
+    ? (neutralNamed ?? ("key" in neutral ? neutral.key : "pad" in neutral ? (PAD_GLYPHS[neutral.pad]?.toUpperCase() ?? `B${neutral.pad}`) : ""))
+    : null;
+  return (
+    <div
+      role="status"
+      aria-label={ariaNeutral ? tx("stalledNeutralLabel", { control: ariaControl, neutral: ariaNeutral }) : tx("stalledLabel", { control: ariaControl })}
+      className={bare ? "flex items-center gap-3" : `flex items-center gap-3 rounded-lc-row py-2.5 pe-5 ps-3 ${HUD_GLASS}`}
+    >
+      <StepRing progress={1} color={HUD_RED} done={false} />
+      <span className="lc-title hud-text-shadow flex items-center gap-2 text-[16px] whitespace-nowrap uppercase sm:text-[18px]" style={{ color: HUD_RED }}>
+        {neutralNode
+          ? tx.rich("stalledNeutral", { control: () => controlNode, neutral: () => neutralNode })
+          : tx.rich("stalled", { control: () => controlNode })}
+      </span>
+    </div>
+  );
 };
 
 /**
@@ -92,55 +149,8 @@ export const LaunchCue: React.FC<{ telemetry: CarTelemetry; hudHidden?: boolean 
     return () => window.clearTimeout(timer);
   }, [jumped, held]);
 
-  if (telemetry.engineStalled && !held && !hudHidden) {
-    const control = telemetry.clutchControl;
-    const named = control && "name" in control ? control.name : null;
-    const hasGlyph = control !== undefined && !named;
-    const ariaControl =
-      named ??
-      (control && "key" in control
-        ? control.key
-        : control && "pad" in control
-          ? (PAD_GLYPHS[control.pad]?.toUpperCase() ?? `B${control.pad}`)
-          : L.clutch);
-    const controlNode =
-      hasGlyph && control ? (
-        <span className="mx-0.5 inline-flex scale-125">
-          <ClutchPrompt control={control} />
-        </span>
-      ) : (
-        <span>{named ?? L.clutch}</span>
-      );
-    // Neutral as the player's device selects it (a key, a button, both paddles), else the keyboard's N
-    const neutral = telemetry.neutralControl;
-    const neutralNamed = neutral && "name" in neutral ? neutral.name : null;
-    const neutralNode = neutral ? (
-      neutralNamed ? (
-        <span>{neutralNamed}</span>
-      ) : (
-        <span className="mx-0.5 inline-flex scale-125">
-          <ClutchPrompt control={neutral} />
-        </span>
-      )
-    ) : null;
-    const ariaNeutral = neutral
-      ? (neutralNamed ?? ("key" in neutral ? neutral.key : "pad" in neutral ? (PAD_GLYPHS[neutral.pad]?.toUpperCase() ?? `B${neutral.pad}`) : ""))
-      : null;
-    return (
-      <div
-        role="status"
-        aria-label={ariaNeutral ? tx("stalledNeutralLabel", { control: ariaControl, neutral: ariaNeutral }) : tx("stalledLabel", { control: ariaControl })}
-        className={`flex items-center gap-3 rounded-lc-row py-2.5 pe-5 ps-3 ${HUD_GLASS}`}
-      >
-        <StepRing progress={1} color={HUD_RED} done={false} />
-        <span className="lc-title hud-text-shadow flex items-center gap-2 text-[16px] whitespace-nowrap uppercase sm:text-[18px]" style={{ color: HUD_RED }}>
-          {neutralNode
-            ? tx.rich("stalledNeutral", { control: () => controlNode, neutral: () => neutralNode })
-            : tx.rich("stalled", { control: () => controlNode })}
-        </span>
-      </div>
-    );
-  }
+  // A stall the recovery prompt has taken up (RecoveryPrompt.tsx) is said there, with the ways out
+  if (telemetry.engineStalled && !held && !hudHidden) return telemetry.recovery?.cause === "stalled" ? null : <StallCue telemetry={telemetry} />;
 
   if (!start || (!held && !jumpShown)) return null;
 

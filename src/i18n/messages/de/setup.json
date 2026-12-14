@@ -145,14 +145,21 @@
     "addFor": "Taste für {action} hinzufügen",
     "add": "Hinzufügen",
     "capturing": "Drücke eine Taste. Esc bricht ab; endet nach {seconds} s",
-    "escPauses": "Esc öffnet immer das Pausenmenü."
+    "escPauses": "Esc öffnet immer das Pausenmenü.",
+    "layout": "Tastenlayout",
+    "layoutArrows": "Pfeile",
+    "layoutMfdOn": "MFD auf {keys}",
+    "layoutMfdOnArrows": "MFD auf den Pfeilen",
+    "customLayout": "Eigenes Layout",
+    "layoutConfirmTitle": "Auf {layout} wechseln?",
+    "layoutConfirmBody": "Ersetzt alle Tastenbelegungen, auch die, die du selbst festgelegt hast.",
+    "layoutConfirm": "Layout wechseln"
   },
   "fixedKeys": {
     "title": "Feste Tasten",
     "pause": "Pausenmenü",
     "moveView": "Ansicht verschieben (Cockpit, Armaturenbrett)",
     "viewHeight": "Ansichtshöhe und Sichtfeld",
-    "mfdDials": "MFD-Regler",
     "boostChat": "Chat-Befehl für Boost",
     "switchTabs": "Tabs in Menüs wechseln",
     "arrows": "Pfeile"
@@ -266,6 +273,8 @@
     "noWheel": "Kein Lenkrad gefunden. Drücke eine Taste am Lenkrad, um es aufzuwecken",
     "needsWheel": "Benötigt ein Lenkrad",
     "pedalsNotCalibrated": "Pedale nicht kalibriert.",
+    "startupMode": "Startmodus",
+    "startupModeLine": "Dieses Lenkrad ist noch im Startmodus ({device}): Lenkbereich und Tasten entsprechen noch nicht dem eigentlichen Modell, und es nimmt kein Force Feedback an. Installiere den PC-Treiber des Herstellers, trenne das Lenkrad, schließe es wieder an und kalibriere es dann.",
     "type": "Lenkradtyp",
     "directDrive": "Direct Drive",
     "directDriveDetail": "Roh und ungefiltert, für Direct-Drive-Bases",

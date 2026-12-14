@@ -13,6 +13,7 @@ import type { CarTelemetry, RaceResultEntry, RaceStatus } from "@/types/f1";
 import type { BuiltTrackData } from "@/lib/track-data";
 import type { InterpolatedPeerState } from "@/lib/sim/multiplayer-sync";
 import type { GroundHit, GroundQuery } from "@/lib/sim/f12026-car/TrackColliderQuery";
+import type { TyreVisualState } from "@/lib/sim/simulator-car";
 import type { SimCarRig } from "@/lib/car-builder-2026";
 import type { WheelSeating } from "@/lib/render/corner-rig";
 import { seatContactShadow } from "@/lib/render/contact-shadow";
@@ -34,6 +35,26 @@ const MIN_SPACING_M = 2.7;
 const SHOT_FOV_DEG = 38;
 /** Half the width the shot keeps in frame round the centre car (m): three cars and some air */
 const FRAME_HALF_M = 7;
+/** A road banked more than this across the pole's place (°) sends the podium to a flatter stretch nearby (Daytona's tri-oval) */
+const BANK_LIMIT_DEG = 3;
+/** A stretch tilted (bank and gradient together) no more than this (°) is flat enough to park on: the nearest one is taken */
+const FLAT_OK_DEG = 2;
+/** With none that flat, the flattest stretch is taken when it tilts under this share of the pole's own tilt */
+const FLATTER_SHARE = 0.5;
+/** How far from the pole's place, either way along the lap, a flatter stretch is looked for (m), and in what steps */
+const FLAT_SEARCH_M = 800;
+const FLAT_SEARCH_STEP_M = 10;
+/** A stretch's tilt is measured at the cars and this far ahead of them (m), where the camera stands */
+const STRETCH_AHEAD_M = [0, 9, 18] as const;
+/** A stretch may turn this much over its length (°) and still park three cars square to it */
+const STRETCH_TURN_DEG = 6;
+/** Ground samples under a parked car, either side of its middle and ahead of and behind it (m): about where its wheels are */
+const CAR_HALF_TRACK_M = 0.8;
+const CAR_HALF_BASE_M = 1.4;
+/** Samples that tilt a car more than this (°) are not a road surface (a wall's top, a hole): the car stays level */
+const SEAT_TILT_MAX_DEG = 40;
+/** The shot's camera stays at least this far over the ground under it (m) */
+const CAMERA_CLEAR_M = 0.6;
 
 export interface PodiumRow {
   position: number;
@@ -173,7 +194,10 @@ export interface PodiumSlot {
   quaternion: THREE.Quaternion;
 }
 
-/** Where the shot is set: the centre car's pose, the straight's forward and the car's left (world) */
+/**
+ * Where the shot is set: the centre car's pose, the straight's forward and the car's left (world, unit, along the
+ * ground under the centre car: level on level ground)
+ */
 export interface PodiumSet {
   slots: PodiumSlot[];
   centre: THREE.Vector3;
@@ -184,35 +208,177 @@ export interface PodiumSet {
 const UP = new THREE.Vector3(0, 1, 0);
 const groundHit = {} as GroundHit;
 
+/** The ground's height under (x, z), looked for from `aboveM` over `yRef`; null where there is none */
+function groundHeight(ground: GroundQuery, x: number, z: number, yRef: number, aboveM: number): number | null {
+  return ground.query(x, z, yRef + aboveM, groundHit) && Number.isFinite(groundHit.height) ? groundHit.height : null;
+}
+
 /**
- * Three parking places on the start/finish straight at the front of the grid, side by side across the road: P1 on
- * the centre line, P2 on the cars' right (the left as the camera in front sees them), P3 on their left. Seated on the
- * track collider where there is one. Null when the road is too narrow or the circuit gives no usable pose.
+ * The ground about a point: its height there (the mean of the samples), its rise per metre to the left and ahead, and
+ * the steeper of its rises to the left at the front and at the back (a bank that begins under the car)
  */
-export function podiumSet(track: Pick<BuiltTrackData, "totalLengthM" | "getSampleAtDistance" | "spawnGrid">, ground: GroundQuery | null): PodiumSet | null {
+interface GroundSlope {
+  y: number;
+  acrossSlope: number;
+  alongSlope: number;
+  steepestAcross: number;
+}
+
+/**
+ * The ground's plane about `centre` from four samples at the corners of a rectangle, `halfAcross` to its left and
+ * right and `halfAlong` ahead of and behind it (`forward`, `left`: level unit vectors): under a car's wheels. Null
+ * when a sample finds no ground.
+ */
+function groundSlope(ground: GroundQuery, centre: THREE.Vector3, forward: THREE.Vector3, left: THREE.Vector3, halfAcross: number, halfAlong: number): GroundSlope | null {
+  // A banked road rises across its width: each sample is looked for from higher the further out it is
+  const above = 4 + halfAcross + halfAlong;
+  const at = (across: number, along: number) =>
+    groundHeight(ground, centre.x + left.x * across + forward.x * along, centre.z + left.z * across + forward.z * along, centre.y, above);
+  const fl = at(halfAcross, halfAlong);
+  const fr = at(-halfAcross, halfAlong);
+  const rl = at(halfAcross, -halfAlong);
+  const rr = at(-halfAcross, -halfAlong);
+  if (fl === null || fr === null || rl === null || rr === null) return null;
+  const front = (fl - fr) / (2 * halfAcross);
+  const rear = (rl - rr) / (2 * halfAcross);
+  return {
+    y: (fl + fr + rl + rr) / 4,
+    acrossSlope: (front + rear) / 2,
+    alongSlope: (fl + fr - rl - rr) / (4 * halfAlong),
+    steepestAcross: Math.abs(front) > Math.abs(rear) ? front : rear,
+  };
+}
+
+const tiltDegOf = (g: GroundSlope) => THREE.MathUtils.radToDeg(Math.atan(Math.hypot(g.steepestAcross, g.alongSlope)));
+
+type PodiumTrack = Pick<BuiltTrackData, "totalLengthM" | "getSampleAtDistance" | "spawnGrid">;
+
+/** The road at lap distance `s`: its sample, the level direction of travel there and the cars' left */
+function roadAt(track: PodiumTrack, s: number): { sample: ReturnType<PodiumTrack["getSampleAtDistance"]>; forward: THREE.Vector3; left: THREE.Vector3; yaw: number } | null {
   const L = track.totalLengthM;
-  if (!(L > 0)) return null;
-  const pole = track.spawnGrid[0];
-  const s = pole && Number.isFinite(pole.s) ? pole.s : L - 30;
   const sample = track.getSampleAtDistance(((s % L) + L) % L);
   const forward = new THREE.Vector3(sample.tangent.x, 0, sample.tangent.z);
   if (!(forward.lengthSq() > 1e-6)) return null;
   forward.normalize();
   const yaw = Math.atan2(forward.x, forward.z);
-  const quaternion = new THREE.Quaternion().setFromAxisAngle(UP, yaw);
   // Model +X is the car's left
-  const left = new THREE.Vector3(1, 0, 0).applyQuaternion(quaternion);
-  const spacing = Math.min(SLOT_SPACING_M, sample.width / 2 - 1.2);
+  const left = new THREE.Vector3(1, 0, 0).applyAxisAngle(UP, yaw);
+  return { sample, forward, left, yaw };
+}
+
+const slotSpacing = (width: number) => Math.min(SLOT_SPACING_M, width / 2 - 1.2);
+
+/**
+ * How flat the road is for a podium at lap distance `s`: the bank across the three cars (°, + rising to their left)
+ * and the steepest tilt (bank and gradient together, °) there and ahead of them, where the camera stands. Null where
+ * three cars do not fit, the road turns, or a sample across its width finds no ground.
+ */
+export function podiumStretch(track: PodiumTrack, ground: GroundQuery, s: number): { bankDeg: number; tiltDeg: number } | null {
+  let bankDeg = 0;
+  let tiltDeg = 0;
+  let first: THREE.Vector3 | null = null;
+  for (const ahead of STRETCH_AHEAD_M) {
+    const road = roadAt(track, s + ahead);
+    if (!road) return null;
+    const spacing = slotSpacing(road.sample.width);
+    if (!(spacing >= MIN_SPACING_M)) return null;
+    if (!first) first = road.forward;
+    else if (first.dot(road.forward) < Math.cos(THREE.MathUtils.degToRad(STRETCH_TURN_DEG))) return null;
+    // Across the width the cars take, and a car's length along it
+    const slope = groundSlope(ground, road.sample.position, road.forward, road.left, spacing + CAR_HALF_TRACK_M, 2 * CAR_HALF_BASE_M);
+    if (!slope) return null;
+    if (ahead === 0) bankDeg = THREE.MathUtils.radToDeg(Math.atan(slope.acrossSlope));
+    tiltDeg = Math.max(tiltDeg, tiltDegOf(slope));
+  }
+  return { bankDeg, tiltDeg };
+}
+
+/**
+ * Where the podium stands along the lap: the pole's place, unless the road is banked there (over BANK_LIMIT_DEG).
+ * Then the nearest stretch within FLAT_SEARCH_M, either way along the lap, that is flat enough (FLAT_OK_DEG), or failing
+ * one the flattest when it is much flatter than the pole's (FLATTER_SHARE). No such stretch: the pole's place, where
+ * the cars are stood on the banking as it is.
+ */
+export function podiumDistance(track: PodiumTrack, ground: GroundQuery | null, poleS: number): number {
+  if (!ground) return poleS;
+  const here = podiumStretch(track, ground, poleS);
+  if (!here || Math.abs(here.bankDeg) <= BANK_LIMIT_DEG) return poleS;
+  const reach = Math.min(FLAT_SEARCH_M, track.totalLengthM / 4);
+  let best: { s: number; tiltDeg: number } | null = null;
+  for (let d = FLAT_SEARCH_STEP_M; d <= reach; d += FLAT_SEARCH_STEP_M) {
+    // Past the line before back from it: the cars have just crossed it
+    for (const s of [poleS + d, poleS - d]) {
+      const stretch = podiumStretch(track, ground, s);
+      if (!stretch) continue;
+      if (stretch.tiltDeg <= FLAT_OK_DEG) return s;
+      if (!best || stretch.tiltDeg < best.tiltDeg) best = { s, tiltDeg: stretch.tiltDeg };
+    }
+  }
+  return best && best.tiltDeg < FLATTER_SHARE * here.tiltDeg ? best.s : poleS;
+}
+
+/**
+ * A car's pose on the ground at `p` (its middle, on the road), facing `yaw`: its height and its roll and pitch from
+ * the ground under its wheels, so it stands on a banked or sloping road instead of level over it. Without a collider,
+ * or where the ground under the car cannot be read, level at `p`. Null for a point that is not a number.
+ */
+function seatCar(ground: GroundQuery | null, p: THREE.Vector3, yaw: number, forward: THREE.Vector3, left: THREE.Vector3): PodiumSlot | null {
+  const quaternion = new THREE.Quaternion().setFromAxisAngle(UP, yaw);
+  if (ground) {
+    const slope = groundSlope(ground, p, forward, left, CAR_HALF_TRACK_M, CAR_HALF_BASE_M);
+    if (slope && tiltDegOf(slope) <= SEAT_TILT_MAX_DEG) {
+      p.y = slope.y;
+      if (slope.acrossSlope !== 0 || slope.alongSlope !== 0) {
+        // The car's forward and left along the ground, its up square to both
+        const z = forward.clone().addScaledVector(UP, slope.alongSlope).normalize();
+        const up = z.clone().cross(left.clone().addScaledVector(UP, slope.acrossSlope)).normalize();
+        const x = up.clone().cross(z);
+        quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, up, z));
+      }
+    } else {
+      const y = groundHeight(ground, p.x, p.z, p.y, 4);
+      if (y !== null) p.y = y;
+    }
+  }
+  return Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z) ? { position: p, quaternion } : null;
+}
+
+/**
+ * Three parking places on the start/finish straight at the front of the grid, side by side across the road: P1 on
+ * the centre line, P2 on the cars' right (the left as the camera in front sees them), P3 on their left. Seated on the
+ * track collider where there is one, each car on the ground under it (its bank and gradient). Where the pole's place
+ * is banked (Daytona's tri-oval) they park on the nearest flat stretch instead (`podiumDistance`). Null when the road
+ * is too narrow or the circuit gives no usable pose.
+ */
+export function podiumSet(track: PodiumTrack, ground: GroundQuery | null): PodiumSet | null {
+  const L = track.totalLengthM;
+  if (!(L > 0)) return null;
+  const pole = track.spawnGrid[0];
+  const poleS = pole && Number.isFinite(pole.s) ? pole.s : L - 30;
+  const road = roadAt(track, podiumDistance(track, ground, poleS));
+  if (!road) return null;
+  const spacing = slotSpacing(road.sample.width);
   if (!(spacing >= MIN_SPACING_M)) return null;
-  const centre = sample.position.clone();
-  const seat = (p: THREE.Vector3): THREE.Vector3 | null => {
-    if (ground?.query(p.x, p.z, p.y + 4, groundHit)) p.y = groundHit.height;
-    return Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z) ? p : null;
-  };
-  const places = [0, -1, 1].map((side) => seat(centre.clone().addScaledVector(left, side * spacing)));
+  const centre = road.sample.position.clone();
+  const places = [0, -1, 1].map((side) => seatCar(ground, centre.clone().addScaledVector(road.left, side * spacing), road.yaw, road.forward, road.left));
   if (places.some((p) => p === null)) return null;
-  const slots = (places as THREE.Vector3[]).map((position) => ({ position, quaternion: quaternion.clone() }));
+  const slots = places as PodiumSlot[];
+  // The shot's own forward and left lie along the ground under the centre car: on a banking the camera's drift
+  // across follows the road up and down it (level ground: the level ones, as before)
+  const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(slots[0].quaternion);
+  const left = new THREE.Vector3(1, 0, 0).applyQuaternion(slots[0].quaternion);
   return { slots, centre: slots[0].position.clone(), forward, left };
+}
+
+/**
+ * The shot's camera kept clear of the ground: lifted to CAMERA_CLEAR_M over the road under it where the road rises
+ * past it (a gradient ahead of the cars, the top of a banking). In place; `pos` is returned.
+ */
+export function liftOverGround(pos: THREE.Vector3, ground: GroundQuery | null): THREE.Vector3 {
+  if (!ground) return pos;
+  const y = groundHeight(ground, pos.x, pos.z, pos.y, 30);
+  if (y !== null && pos.y < y + CAMERA_CLEAR_M) pos.y = y + CAMERA_CLEAR_M;
+  return pos;
 }
 
 /**
@@ -249,6 +415,56 @@ const stillPeer = (p: InterpolatedPeerState, position: THREE.Vector3, quaternion
   contact: false,
   wheels: p.wheels ? { ground: p.wheels.ground } : undefined,
 });
+
+/**
+ * The player's telemetry as its rig is posed on the podium: the car as it is (its tyres' wear, its brakes' heat, its
+ * lights), parked. Everything a rig moves by is at rest: no speed (the rigs read `speedMs` for the wheels' spin and
+ * the rims' blur), no steering, no pedal, no cornering or braking force on the driver's head, no slip, no suspension
+ * movement. The car itself is still on its cool-down lap, so any of them left as it is shows on the parked car. The
+ * gear and the engine speed stay the lap's: the drive poses the rig from the lap earlier in the same frame, and a
+ * gear that differs between the two poses plays the driver's shift on every one (ported-driver.ts).
+ */
+export function podiumStillTelemetry(t: CarTelemetry): CarTelemetry {
+  return {
+    ...t,
+    speedKmh: 0,
+    speedMs: 0,
+    throttle: 0,
+    brake: 0,
+    steering: 0,
+    ...(t.steerInput !== undefined ? { steerInput: 0 } : {}),
+    longitudinalG: 0,
+    lateralG: 0,
+    verticalG: 1,
+    ...(t.chassisVerticalG !== undefined ? { chassisVerticalG: 1 } : {}),
+    ...(t.driveshaftRadS !== undefined ? { driveshaftRadS: 0 } : {}),
+    ...(t.driveshaftTorqueNm !== undefined ? { driveshaftTorqueNm: 0 } : {}),
+    ...(t.clutchSlip !== undefined ? { clutchSlip: 0 } : {}),
+    mgukPowerKw: 0,
+    icePowerKw: 0,
+    totalPowerKw: 0,
+    turboBoostBar: 0,
+    manualOverrideActive: false,
+    tireSlipRatio: [0, 0, 0, 0],
+    wheelSlipRatios: [0, 0, 0, 0],
+    wheelSlipAnglesDeg: [0, 0, 0, 0],
+    suspensionVelocityMs: [0, 0, 0, 0],
+    ...(t.frontSlipAngleDeg !== undefined ? { frontSlipAngleDeg: 0 } : {}),
+    ...(t.rearSlipAngleDeg !== undefined ? { rearSlipAngleDeg: 0 } : {}),
+    ...(t.ffbTorqueNorm !== undefined ? { ffbTorqueNorm: 0 } : {}),
+    onKerbLeft: false,
+    onKerbRight: false,
+  };
+}
+
+/**
+ * A parked car's tyres, in physics wheel order: on the road, with no side force and no wind-up. The player's rig is
+ * also posed with the cool-down lap's tyres earlier in the frame, and a seating without tyre states leaves that
+ * deformation (its load, its side force, the road plane under the moving car's hub) on the parked wheels: the fronts,
+ * which carry the most of it, twitched. With these the parked pose writes every tyre itself.
+ */
+const restTyre = (): TyreVisualState => ({ loadedRadiusM: 0, verticalDeflectionM: 0, lateralForceN: 0, camberRad: 0, onRoad: true });
+const REST_TYRES: readonly TyreVisualState[] = [restTyre(), restTyre(), restTyre(), restTyre()];
 
 /** The race car of a podium row among the cars drawn: by code, then by name; null when not one car */
 export function podiumPeerFor(row: PodiumRow, peers: readonly InterpolatedPeerState[]): InterpolatedPeerState | null {
@@ -287,6 +503,8 @@ export interface PodiumView {
 export class PodiumDirector {
   private readonly flow = new PodiumFlow();
   private set: PodiumSet | null = null;
+  /** The collider the set was seated on, for the camera's clearance */
+  private ground: GroundQuery | null = null;
   /** Podium slot of each remote or AI car on it (by peer id), and the player's */
   private readonly peerSlot = new Map<string, PodiumSlot>();
   private playerSlot: PodiumSlot | null = null;
@@ -296,7 +514,7 @@ export class PodiumDirector {
   private readonly listeners = new Set<() => void>();
   private readonly camPos = new THREE.Vector3();
   private readonly camLook = new THREE.Vector3();
-  private readonly seating: WheelSeating = { ground: null, position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+  private readonly seating: WheelSeating = { tyres: REST_TYRES, ground: null, position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
   /** The full-screen podium's aerial tour, built on its first use */
   private aerial: MenuAerial | null = null;
   private readonly aerialPose: AerialPose = { position: new THREE.Vector3(), lookAt: new THREE.Vector3(), fovDeg: SHOT_FOV_DEG };
@@ -322,8 +540,12 @@ export class PodiumDirector {
     return this.flow.stage === "playing" || this.flow.stage === "board";
   }
 
-  /** The parked-cars shot itself */
-  private get shot(): boolean {
+  /**
+   * The parked-cars shot itself is on screen (not the full-screen podium after it). The drive leaves its own pose of
+   * the player's rig out while it is: `drawPlayer` poses the rig, and a second pose from the cool-down lap in the same
+   * frame feeds the wheels' spin (corner-rig.ts `drawnSpin`) two different angles a frame.
+   */
+  get shot(): boolean {
     return this.flow.stage === "playing";
   }
 
@@ -389,8 +611,7 @@ export class PodiumDirector {
     seat.ground = ground;
     seat.position.copy(slot.position);
     seat.quaternion.copy(slot.quaternion);
-    const still: CarTelemetry = { ...telemetry, speedKmh: 0, throttle: 0, brake: 0, steering: 0 };
-    rig.updateFromTelemetry(still, 0, 0, 0, dt, seat);
+    rig.updateFromTelemetry(podiumStillTelemetry(telemetry), 0, 0, 0, dt, seat);
     seatContactShadow(rig.root, seat);
   }
 
@@ -403,6 +624,7 @@ export class PodiumDirector {
     const set = this.set;
     if (this.shot && set) {
       podiumCameraAt(set, this.flow.elapsedS / PODIUM_SHOT_S, camera.aspect, this.camPos, this.camLook);
+      liftOverGround(this.camPos, this.ground);
     } else if (this.flow.stage === "board" && view && this.aerial) {
       const t = view.still ? 0 : Math.min(this.flow.boardElapsedS, 2 * AERIAL_SHOT_S - 0.01);
       const pose = this.aerial.pose(t, camera.aspect, view.fogDensity, view.still, this.aerialPose);
@@ -446,6 +668,7 @@ export class PodiumDirector {
       this.peerSlot.set(peer.peerId, slot);
     }
     this.set = set;
+    this.ground = ground;
     return true;
   }
 
@@ -455,6 +678,7 @@ export class PodiumDirector {
       this.peerSlot.clear();
       this.playerSlot = null;
       this.set = null;
+      this.ground = null;
     }
     if (!wasBoard && this.flow.stage === "board") {
       // From the start/finish line, where the podium stood

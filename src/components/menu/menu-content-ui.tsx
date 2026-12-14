@@ -25,6 +25,8 @@ import { liverySwatchBackground } from "@/lib/render/livery-repaint";
 /** The older size names the callers pass (xs is the small badge) */
 export type ChipSize = "md" | "sm" | "xs";
 import { focusOnHover } from "./useFocusNav";
+import { useCutText } from "./menu-shell";
+import { Tooltip } from "@/components/ui/Tooltip";
 
 /**
  * The menu parts that read the car and track registries or car data. Kept apart from the UI standard's own parts
@@ -81,13 +83,13 @@ export const CarQualityBadge: React.FC<{
 
 /* A swatch: the chosen one has a white ring, the cursor a volt one with its halo; the ring's gap is the surface behind */
 const SWATCH = [
-  "relative h-9 w-14 cursor-pointer overflow-hidden rounded-full outline-none transition-[box-shadow] duration-200 ease-lc pointer-coarse:h-11 pointer-coarse:w-16 focus-visible:outline-none in-data-[input=keyboard]:focus:transition-none in-data-[input=pad]:focus:transition-none",
+  "relative h-9 w-14 cursor-pointer overflow-hidden rounded-full outline-none transition-[box-shadow] duration-lc-base ease-lc pointer-coarse:h-11 pointer-coarse:w-16 focus-visible:outline-none in-data-[input=keyboard]:focus:transition-none in-data-[input=pad]:focus:transition-none",
   "focus:shadow-[0_0_0_2px_var(--lc-swatch-gap),0_0_0_4px_var(--color-lc-volt),0_0_0_9px_color-mix(in_srgb,var(--color-lc-volt)_14%,transparent)]",
 ].join(" ");
 const SWATCH_CHOSEN = "shadow-[0_0_0_2px_var(--lc-swatch-gap),0_0_0_4px_var(--color-lc-chalk)]";
 const SWATCH_IDLE = "inset-ring inset-ring-white/15 hover:shadow-[0_0_0_1px_var(--color-lc-slate)]";
 const MINI_SWATCH = [
-  "size-5 shrink-0 cursor-pointer rounded-full outline-none transition-[box-shadow] duration-200 ease-lc pointer-coarse:size-7 focus-visible:outline-none in-data-[input=keyboard]:focus:transition-none in-data-[input=pad]:focus:transition-none",
+  "size-5 shrink-0 cursor-pointer rounded-full outline-none transition-[box-shadow] duration-lc-base ease-lc pointer-coarse:size-7 focus-visible:outline-none in-data-[input=keyboard]:focus:transition-none in-data-[input=pad]:focus:transition-none",
   "focus:shadow-[0_0_0_2px_var(--lc-swatch-gap),0_0_0_4px_var(--color-lc-volt),0_0_0_8px_color-mix(in_srgb,var(--color-lc-volt)_14%,transparent)]",
 ].join(" ");
 
@@ -124,7 +126,7 @@ const CustomColorSlot: React.FC<{
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold text-lc-slate">{tx("slot", { slot })}</span>
+        <span className="text-lc-micro font-semibold text-lc-slate">{tx("slot", { slot })}</span>
         <label
           data-nav-skip=""
           className="flex cursor-pointer items-center gap-1.5 rounded-lc-nub border border-lc-line bg-lc-carbon px-1.5 py-0.5 focus-within:border-lc-volt"
@@ -138,7 +140,7 @@ const CustomColorSlot: React.FC<{
             onBlur={(e) => onCommit(e.target.value)}
             className="size-4 shrink-0 cursor-pointer border-0 bg-transparent p-0 outline-none"
           />
-          <span className="lc-mono text-[11px] text-lc-fog uppercase">{value}</span>
+          <span className="lc-mono text-lc-micro text-lc-fog uppercase">{value}</span>
         </label>
       </div>
       <div role="group" aria-label={tx("slotPresets", { slot })} className="flex flex-wrap items-center gap-1.5">
@@ -259,10 +261,8 @@ export const LiveryPicker: React.FC<{
   return (
     <div className="flex min-w-0 flex-col gap-2.5">
       <div className="flex min-w-0 items-baseline justify-between gap-2">
-        <span className="min-w-0 truncate text-[13px] font-semibold text-lc-chalk" title={shown.name}>
-          {shown.name}
-        </span>
-        <span className="shrink-0 truncate text-[12px] text-lc-slate">{captionRight}</span>
+        <SwatchName name={shown.name} className="text-lc-ui-sm font-semibold text-lc-chalk" />
+        <span className="shrink-0 truncate text-lc-caption text-lc-slate">{captionRight}</span>
       </div>
 
       <div
@@ -354,6 +354,18 @@ export const LiveryPicker: React.FC<{
   );
 };
 
+/** The picked (or pointed-at) livery's name on its one line; cut short, the whole name in a tip */
+const SwatchName: React.FC<{ name: string | undefined; className: string }> = ({ name, className }) => {
+  const [ref, cut] = useCutText<HTMLSpanElement>(name);
+  return (
+    <Tooltip content={cut ? name : ""}>
+      <span ref={ref} className={`min-w-0 truncate ${className}`}>
+        {name}
+      </span>
+    </Tooltip>
+  );
+};
+
 /**
  * The liveries of a car that has its own (its mod's skins, `CarDefinition.skins`): one swatch each in its two main
  * colours, the picked one ringed, its name beside them. The pick is kept per car and goes onto the car at once.
@@ -435,7 +447,7 @@ export const CarSkinPicker: React.FC<{
           );
         })}
       </div>
-      <span className="min-w-0 truncate text-[13px] font-semibold text-lc-fog" title={shown?.name}>{shown?.name}</span>
+      <SwatchName name={shown?.name} className="text-lc-ui-sm font-semibold text-lc-fog" />
     </div>
   );
 };

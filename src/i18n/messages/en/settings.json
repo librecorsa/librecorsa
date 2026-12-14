@@ -283,6 +283,10 @@
     "steerReturnS": {
       "label": "Steering return"
     },
+    "steerSensitivity": {
+      "label": "Steering sensitivity",
+      "hint": "Lower turns in more gently on a key tap"
+    },
     "halfThrottle": {
       "label": "Half throttle"
     },
@@ -577,8 +581,8 @@
       "hint": "Applies to in-car views only. The driver is always shown in exterior, replay and Trackside TV views."
     },
     "carMirrors": {
-      "label": "Mirrors",
-      "hint": "Renders the car's physical mirrors. Turning this off draws plain glass and saves a render pass, improving performance on phones. The HUD mirror is configured separately."
+      "label": "Car mirrors (3D)",
+      "hint": "The mirrors on the car itself: wing mirrors, the interior mirror, a rear-view screen. Off, their glass is dark and the game saves a render pass, which helps most on phones. The rear-view strip at the top of the screen is a separate setting: Virtual mirror (HUD), under Display > HUD."
     },
     "hudScale": {
       "label": "Size"
@@ -590,8 +594,8 @@
       "label": "Lap summary"
     },
     "virtualMirror": {
-      "label": "Mirror",
-      "hint": "Auto shows the mirror when other cars are on track (races and online rooms), in views where the car's mirrors aren't visible, and in chase views during a race.",
+      "label": "Virtual mirror (HUD)",
+      "hint": "The rear-view strip at the top of the screen. Auto shows it when other cars are on track (races and online rooms), in views where the car's mirrors aren't visible, and in chase views during a race. The mirrors on the car itself are a separate setting: Car mirrors (3D), under Display > Graphics.",
       "options": {
         "auto": "Auto",
         "always": "Always",
@@ -615,6 +619,22 @@
     "raceEventCards": {
       "label": "Race event cards",
       "hint": "Shows driver cards in AI races for wins, lead changes, fastest laps, pit stops and retirements, plus battle forecast banners."
+    },
+    "noticeSize": {
+      "label": "Race notices",
+      "hint": "Compact shows track-limit, flag and penalty notices as one slim line, without the detail line.",
+      "options": {
+        "full": "Full",
+        "compact": "Compact"
+      }
+    },
+    "raceMessages": {
+      "label": "Race messages",
+      "hint": "Penalties only hides yellow and green flag notices, \"Track clear\" and the off-track notice. Penalties, warnings, blue flags and disqualifications always show.",
+      "options": {
+        "all": "All",
+        "penalties": "Penalties only"
+      }
     },
     "boardWidget": {
       "label": "Lap board",
@@ -773,6 +793,29 @@
     },
     "replayMusic": {
       "label": "Results & replay music"
+    },
+    "uiSound": {
+      "label": "Interface sound",
+      "hint": "Soft sounds as you move through the menus. Never while driving.",
+      "off": "Interface sound is off"
+    },
+    "uiSoundSet": {
+      "label": "Sound set",
+      "options": {
+        "felt": "Felt piano",
+        "desk": "Desk",
+        "marimba": "Marimba",
+        "synth": "Synth"
+      },
+      "details": {
+        "felt": "A real upright piano, played softly",
+        "desk": "Taps, clicks and switches, no notes",
+        "marimba": "A real marimba with soft mallets",
+        "synth": "Soft glass bells, made by the game itself"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "Interface volume"
     },
     "autoUpload": {
       "label": "Auto-upload best laps"
@@ -1287,6 +1330,7 @@
   },
   "audio": {
     "sound": "Sound",
+    "interfaceSound": "Interface sound",
     "music": "Music",
     "musicSource": "All music consists of public-domain classical recordings (CC0 or US government works) and is safe for streams and videos, though automated copyright filters may still misidentify a piece as another recording.",
     "menuTracks": "Menu tracks",

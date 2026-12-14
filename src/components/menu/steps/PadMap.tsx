@@ -21,8 +21,9 @@ import { cx } from "@/components/ui/styles";
 import { PAD_BUTTON_NAMES as NAMES, type PadFamily } from "../input-mode";
 import type { PadState } from "../useMenuNav";
 
-/** Standard-mapping buttons 0..11 as the glyphs name them */
-const GLYPH: readonly PadButtonName[] = ["a", "b", "x", "y", "lb", "rb", "lt", "rt", "view", "menu", "l3", "r3"];
+/** Standard-mapping buttons 0..11 as the glyphs name them (the setup's one copy: the controller card reads it too) */
+export const PAD_GLYPHS: readonly PadButtonName[] = ["a", "b", "x", "y", "lb", "rb", "lt", "rt", "view", "menu", "l3", "r3"];
+const GLYPH = PAD_GLYPHS;
 
 type Row = {
   key: string;
@@ -312,7 +313,7 @@ export const PadMap: React.FC<{
             }`}
           >
             <Chip row={r} family={family} lit={lit} />
-            <span className={`min-w-0 text-[13px] leading-tight font-semibold ${action ? "text-lc-chalk" : "text-lc-slate"}`}>
+            <span className={`min-w-0 text-lc-ui-sm leading-tight font-semibold ${action ? "text-lc-chalk" : "text-lc-slate"}`}>
               {action ?? tx("notUsed")}
             </span>
           </li>

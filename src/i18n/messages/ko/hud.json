@@ -276,12 +276,20 @@
       "switchCircuit": "서킷 전환",
       "wrongCar": "선택한 차량이 이 방의 허용 클래스({class})가 아닙니다.",
       "wrongCarSwitch": "선택한 차량이 이 방의 허용 클래스({class})가 아닙니다. 차량 변경:",
+      "changeCar": "차량 변경",
+      "changeCarHint": "이 방의 허용 차량({class}):",
+      "changeCarPick": "차량 선택",
       "wrongCarReadyBlocked": "준비하기 전에 허용된 차량({class})으로 변경하십시오",
       "wrongCarStartBlocked": "시작하기 전에 허용된 차량({class})으로 변경하십시오",
       "raceInProgress": "레이스 진행 중",
       "startRaceNow": "지금 레이스 시작",
       "startQualifying": "{minutes}분 예선 시작",
       "startRace": "레이스 시작",
+      "raceStarting": "{seconds}초 후 레이스 시작",
+      "qualifyingStarting": "{seconds}초 후 예선 시작",
+      "startingHostHint": "방의 모든 플레이어에게 이 카운트다운이 표시됩니다.",
+      "startingGuestHint": "준비해 주십시오. 호스트가 모두를 트랙으로 이동시킵니다.",
+      "cancelStart": "취소",
       "endQualifying": "예선 종료",
       "endRaceForEveryone": "전원 레이스 종료",
       "readyButton": "준비 완료",
@@ -322,6 +330,8 @@
     "room": {
       "connected": "{count}명 연결됨",
       "connecting": "연결 중",
+      "reconnecting": "재연결 중",
+      "waiting": "플레이어 대기 중",
       "notConnected": "연결 안 됨",
       "title": "비공개 방",
       "codeAria": "방 코드 {code}",
@@ -354,6 +364,7 @@
       "customCodeInvalid": "영문 또는 숫자 3~6자를 입력하십시오.",
       "password": "비밀번호 (선택)",
       "passwordHint": "드라이버가 참가할 때 입력합니다. 초대 링크에는 포함되지 않습니다.",
+      "passwordCaseHint": "비밀번호는 대소문자를 구분합니다.",
       "joinPassword": "방 비밀번호",
       "passwordSet": "이 방에는 비밀번호가 설정되어 있습니다. 드라이버가 참가할 때 필요하며 초대 링크에는 포함되지 않습니다.",
       "watchOnly": "관전자로 참가",
@@ -390,6 +401,35 @@
       "clear": "지우기",
       "turnPrefix": "주소는 turn: 또는 turns:로 시작해야 합니다",
       "ownRelay": "사용자 지정 릴레이 서버 사용 중"
+    },
+    "namePrompt": {
+      "title": "드라이버 이름 선택",
+      "body": "방, 트랙, 결과 화면에서 다른 드라이버에게 이 이름이 표시됩니다.",
+      "label": "드라이버 이름",
+      "hint": "최대 16자까지 입력할 수 있으며, 설정에서 언제든지 변경할 수 있습니다.",
+      "continue": "계속",
+      "keep": "이 이름 유지",
+      "saving": "저장 중…"
+    },
+    "left": {
+      "ok": "확인",
+      "kickedTitle": "호스트가 방에서 내보냈습니다",
+      "kickedBody": "방 호스트가 방에서 내보냈습니다. 해당 방이 열려 있는 동안에는 다시 참가할 수 없습니다.",
+      "kickedDo": "실수라고 생각되면 호스트에게 새 방을 열어 달라고 요청하십시오. 언제든지 직접 방을 열거나 다른 방에 참가할 수 있습니다.",
+      "raceControlTitle": "레이스 컨트롤이 레이스에서 제외했습니다",
+      "raceControlWrongWay": "레이스 컨트롤이 같은 사유로 이미 차량을 피트로 {pits, plural, other {#회}} 보낸 뒤에도 {seconds}초 넘게 역주행했습니다.",
+      "raceControlBlocking": "레이스 컨트롤이 같은 사유로 이미 차량을 피트로 {pits, plural, other {#회}} 보낸 뒤에도 트랙 위에 {seconds}초 넘게 정차해 있었습니다.",
+      "raceControlOther": "레이스 컨트롤이 이번 레이스에서 차량을 제외했습니다.",
+      "raceControlDo": "방에는 그대로 남아 있으므로 다음 레이스를 주행할 수 있습니다. 차량이 갇히거나 방향이 돌아갔다면 트랙으로 복귀시키거나 트랙 밖으로 비켜 주십시오.",
+      "versionTitle": "게임 버전이 다릅니다",
+      "versionBody": "이 방은 현재 페이지와 다른 버전의 LibreCorsa를 실행 중이므로 함께 레이스할 수 없습니다.",
+      "versionDo": "이 페이지를 새로고침해 최신 버전을 받은 뒤 다시 참가하십시오. 같은 문제가 계속되면 호스트도 새로고침해야 합니다.",
+      "lostHostTitle": "연결이 끊어졌습니다",
+      "lostHostBody": "방 호스트 또는 레이스 서버와의 연결이 끊어졌으며 복구하지 못했습니다.",
+      "lostHostDo": "인터넷 연결을 확인한 뒤 방 코드로 다시 참가하십시오. 호스트가 게임을 종료했다면 방도 사라졌으므로 새 방을 요청하십시오.",
+      "graphicsTitle": "이 기기에서 그래픽이 중단되었습니다",
+      "graphicsBody": "브라우저의 그래픽 컨텍스트가 손실되어 레이스에서 제외되었습니다. 화면에 그릴 수 없는 차량은 주행할 수 없습니다.",
+      "graphicsDo": "서킷을 다시 불러오거나 페이지를 새로고침한 뒤 다시 참가하십시오. 문제가 계속되면 설정에서 그래픽 품질을 낮추십시오."
     },
     "lastRace": {
       "title": "지난 레이스",
@@ -562,6 +602,15 @@
     "pending": {
       "title": "변경 사항을 적용하려면 재시작하세요",
       "body": "변경한 레이스 설정은 다음 스타트부터 적용됩니다. 계속하면 레이스가 그대로 유지됩니다."
+    },
+    "confirm": {
+      "restartTitle": "레이스를 재시작할까요?",
+      "restartBody": "레이스가 그리드에서 다시 시작되며, 지금까지 달린 랩은 사라집니다.",
+      "restartBodyApply": "변경 사항을 적용해 레이스가 그리드에서 다시 시작되며, 지금까지 달린 랩은 사라집니다.",
+      "restartBodyOnline": "방에 있는 모두의 레이스가 그리드에서 다시 시작됩니다.",
+      "quitTitle": "메인 메뉴로 나갈까요?",
+      "quit": "메뉴로 나가기",
+      "keepDriving": "계속 주행"
     },
     "madeBy": {
       "circuit": "서킷 제작: <name>{author}</name>",
@@ -792,11 +841,13 @@
     "copy": "복사",
     "copied": "복사됨",
     "saveFile": "파일 저장",
-    "saved": "저장됨"
+    "saved": "저장됨",
+    "copyLoad": "로딩 리포트 복사"
   },
   "qualityNotice": {
     "lowered": "그래픽 품질이 자동 하향되었습니다",
-    "floor": "낮은 FPS · 설정에서 30 fps 제한 사용 가능"
+    "floor": "낮은 FPS · 설정에서 30 fps 제한 사용 가능",
+    "capTo30": "30 fps로 제한"
   },
   "f12026ChannelsPanel": {
     "region": "서스펜션 및 에어로 텔레메트리",
@@ -1111,6 +1162,21 @@
   "finalLapNotice": {
     "title": "마지막 랩"
   },
+  "lowFuelNotice": {
+    "low": "연료 부족",
+    "critical": "연료 위험",
+    "lapsLeft": "{laps}랩 남음"
+  },
+  "inputOffNotice": {
+    "freeCamera": "자유 카메라",
+    "freeCameraDetail": "조향 및 페달 꺼짐 · {how}",
+    "freeCameraPress": "{control} 눌러 복귀",
+    "freeCameraMenu": "일시 정지 메뉴에서 종료",
+    "autopilot": "오토파일럿",
+    "autopilotDetail": "차량 자동 주행 중 · {how}",
+    "autopilotPress": "{control} 눌러 직접 조작",
+    "autopilotPedal": "페달을 밟아 직접 조작"
+  },
   "startCountdown": {
     "clock": "레이스 시작 카운트다운",
     "badge": "레이스 시작",
@@ -1158,6 +1224,9 @@
     "holdYourSpeed": "속도를 유지하세요",
     "speedUp": "속도를 높이세요",
     "slowDown": "속도를 줄이세요",
+    "holdLimit": "{pace} {unit} 유지",
+    "speedUpLimit": "{pace} {unit}까지 가속",
+    "slowDownLimit": "감속: 제한 {pace} {unit}",
     "rollingSpeedLabel": "롤링 스타트: {pace} {unit} 중 {speed}",
     "rollingCountdownLabel": "롤링 스타트 카운트다운: {count}",
     "holdPaceSkin": "속도 유지 · 출발/결승선까지 <n>{pace}</n> {unit}",
@@ -1870,6 +1939,32 @@
     "text": "시트가 너무 높거나 멀거나, 시야가 너무 넓습니까? <b>{key}</b>를 길게 눌러 시트를 옮기고 시야각을 설정하십시오.",
     "adjust": "시트 조정",
     "dismiss": "나중에"
+  },
+  "recoveryPrompt": {
+    "title": {
+      "damage": "주행 불가",
+      "fuel": "연료 소진",
+      "stalled": "시동 꺼짐",
+      "stuck": "차량 갇힘",
+      "offRoad": "트랙 이탈"
+    },
+    "detail": {
+      "collision": "충돌로 손상이 심해 주행할 수 없습니다",
+      "wallImpact": "방호벽 충돌로 손상이 심해 주행할 수 없습니다",
+      "suspension": "서스펜션 파손: 주행할 수 없습니다",
+      "damage": "손상이 심해 주행할 수 없습니다",
+      "fuel": "연료 탱크가 비었습니다",
+      "stuck": "차량이 움직이지 않습니다",
+      "offRoad": "트랙 밖에 정차해 있습니다"
+    },
+    "hold": "길게 누르기",
+    "tow": "피트로 견인 · {seconds} s",
+    "retire": "리타이어 및 관전",
+    "retireConfirm": "확인: 리타이어",
+    "retireAsk": "레이스에서 리타이어하시겠습니까? 확인하려면 한 번 더 입력하십시오",
+    "towTitle": "견인",
+    "towing": "피트에서 정비 중 · {seconds} s",
+    "recovering": "마셜이 차량 회수 중 · {seconds} s"
   },
   "stallPrompt": {
     "text": "시동이 자꾸 꺼지나요? <b>자동 클러치</b>가 클러치를 대신 조작해 엔진이 꺼지지 않습니다.",

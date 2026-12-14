@@ -11,6 +11,7 @@ import { FlagIcon } from "@/components/ui/badges/FlagIcon";
 import { PenaltyBadge } from "@/components/ui/badges/PenaltyBadge";
 import { HUD_GLASS, HUD_LBL } from "./hud-format";
 import { localizeRaceControlMessage, type RaceControlTranslate } from "./race-control-i18n";
+import { firstFeedMessage, flagChipShown, type RaceMessagesMode } from "./race-messages";
 import { usePhoneLayout } from "./styles/PhoneHud";
 import { SkinBanner, skinCss, skinRootClass, SkinTag, type SkinTone, useHudSkin } from "./styles/third-party-skin";
 
@@ -107,10 +108,17 @@ export const RaceIncidentFeed: React.FC<{
   lappedAhead?: string;
   /** Virtual Safety Car live delta and phase */
   vsc?: RaceStatus["vsc"];
-}> = ({ messages, yellow, doubleYellow, blueFlag, blueFlagWarn, lappedAhead, vsc }) => {
+  /** One slim line a notice, no detail line (the HUD setting "Race notices") */
+  compact?: boolean;
+  /** Which notices show (the HUD setting "Race messages"; race-messages.ts) */
+  show?: RaceMessagesMode;
+}> = ({ messages, yellow, doubleYellow, blueFlag, blueFlagWarn, lappedAhead, vsc, compact = false, show = "all" }) => {
   const skin = useHudSkin();
   const phone = usePhoneLayout();
-  const latest = messages?.[0];
+  // On a phone the notices sit over the road ahead: a size smaller (#334), as the compact setting asks anywhere
+  const small = phone || compact;
+  // Filtered before the newest is taken: a hidden "Track clear" must not cover the penalty under it
+  const latest = firstFeedMessage(messages, show);
   // The feed re-renders every frame: its words are resolved once per language (the blue flag's once per car)
   const callWords = useCallWords();
   const tx = useTranslations("hud.raceIncidentFeed");
@@ -179,7 +187,7 @@ export const RaceIncidentFeed: React.FC<{
       <div
         role={danger ? "alert" : "status"}
         className={`relative mt-1 inline-flex items-center rounded-lc-row text-lc-chalk inset-ring ${
-          phone ? "h-7 gap-1.5 pe-2.5 ps-1" : "h-9 gap-2.5 pe-3.5 ps-1.5"
+          small ? "h-7 gap-1.5 pe-2.5 ps-1" : "h-9 gap-2.5 pe-3.5 ps-1.5"
         } ${
           danger ? "inset-ring-lc-loss/80 lc-alert" : "inset-ring-lc-caution/70"
         } ${HUD_GLASS}`}
@@ -187,7 +195,7 @@ export const RaceIncidentFeed: React.FC<{
         <FlagBadge flag="doubleYellow" variant="solid" size="sm">
           {tagText}
         </FlagBadge>
-        <span className={`lc-data font-bold whitespace-nowrap ${phone ? "text-[13px]" : "text-[16px]"} ${neg ? "text-lc-loss" : "text-lc-gain"}`}>{deltaText}</span>
+        <span className={`lc-data font-bold whitespace-nowrap ${small ? "text-[13px]" : "text-[16px]"} ${neg ? "text-lc-loss" : "text-lc-gain"}`}>{deltaText}</span>
         <span className={`${HUD_LBL} whitespace-nowrap text-lc-fog`}>{cue}</span>
       </div>
     );
@@ -197,34 +205,35 @@ export const RaceIncidentFeed: React.FC<{
   const flagChip = (flag: "blue" | "yellow" | "doubleYellow", big: boolean) => {
     const words = flag === "blue" ? blueWords : flag === "doubleYellow" ? L.doubleYellowCue : L.yellowCue;
     const blue = flag === "blue";
+    // Compact keeps the blue flag to the line it shares with the rest
+    const bigNow = big && !small;
     if (skin !== null) {
       return (
         <SkinBanner
           role={blue && blueFlagWarn ? "alert" : "status"}
           tone={blue ? "info" : "caution"}
           cut="sm"
-          className={`relative mt-1 inline-flex items-center ${big ? "h-12 gap-3 pe-5 ps-2.5" : "h-8 gap-2 pe-3 ps-2"} ${blue && blueFlagWarn ? "lc-alert" : ""}`}
+          className={`relative mt-1 inline-flex items-center ${bigNow ? "h-12 gap-3 pe-5 ps-2.5" : compact ? "h-7 gap-2 pe-3 ps-2" : "h-8 gap-2 pe-3 ps-2"} ${blue && blueFlagWarn ? "lc-alert" : ""}`}
         >
-          <SkinTag tone={blue ? "info" : "caution"} filled className={`px-2 py-0.5 font-bold uppercase ${big ? "text-[14px]" : "text-[11px]"}`}>
-            <FlagIcon flag={flag} size={big ? 20 : 14} />
+          <SkinTag tone={blue ? "info" : "caution"} filled className={`px-2 py-0.5 font-bold uppercase ${bigNow ? "text-[14px]" : "text-[11px]"}`}>
+            <FlagIcon flag={flag} size={bigNow ? 20 : 14} />
             {blue ? L.blue : flag === "doubleYellow" ? L.doubleYellow : L.yellow}
           </SkinTag>
-          <span className={`font-bold whitespace-nowrap uppercase ${big ? "text-[20px]" : "text-[14px]"}`}>{words}</span>
+          <span className={`font-bold whitespace-nowrap uppercase ${bigNow ? "text-[20px]" : "text-[14px]"}`}>{words}</span>
         </SkinBanner>
       );
     }
-    const bigNow = big && !phone;
     return (
       <div
         role={blue && blueFlagWarn ? "alert" : "status"}
         className={`relative mt-1 inline-flex items-center rounded-lc-row text-lc-chalk inset-ring ${
-          bigNow ? "h-12 gap-3 pe-5 ps-2" : phone ? "h-7 gap-1.5 pe-2.5 ps-1" : "h-8 gap-2 pe-3 ps-1.5"
+          bigNow ? "h-12 gap-3 pe-5 ps-2" : small ? "h-7 gap-1.5 pe-2.5 ps-1" : "h-8 gap-2 pe-3 ps-1.5"
         } ${
           blue ? (blueFlagWarn ? "inset-ring-lc-caution/80 lc-alert" : big ? "inset-ring-2 inset-ring-lc-info" : "inset-ring-lc-info/60") : RING.yellow
         } ${HUD_GLASS}`}
       >
         <FlagBadge flag={flag} variant="solid" size={bigNow ? "lg" : "sm"} />
-        <span className={`lc-disp whitespace-nowrap ${bigNow ? "text-[20px]" : phone ? "text-[12px]" : "text-[13px]"}`}>{words}</span>
+        <span className={`lc-disp whitespace-nowrap ${bigNow ? "text-[20px]" : small ? "text-[12px]" : "text-[13px]"}`}>{words}</span>
       </div>
     );
   };
@@ -235,10 +244,17 @@ export const RaceIncidentFeed: React.FC<{
     if (vscBar) return <div className="flex flex-col items-center gap-1">{vscBar}</div>;
     if (freshBlue) return freshBlue;
     // The flag stays up while the player is in the zone, after its message has gone; a blue flag while the car is behind
-    const flag = doubleYellow ? "doubleYellow" : yellow ? "yellow" : blueFlag ? "blue" : null;
+    const flag =
+      doubleYellow && flagChipShown("doubleYellow", show)
+        ? "doubleYellow"
+        : yellow && flagChipShown("yellow", show)
+          ? "yellow"
+          : blueFlag
+            ? "blue"
+            : null;
     if (skin === "blocks") return null;
     if (flag) return flagChip(flag, false);
-    if (!lappedAhead) return null;
+    if (!lappedAhead || !flagChipShown("lappedAhead", show)) return null;
     // The player catching a lapped car: it is under the blue flag and should let the player by
     if (skin !== null) {
       return (
@@ -252,11 +268,11 @@ export const RaceIncidentFeed: React.FC<{
       );
     }
     return (
-      <div role="status" className={`relative mt-1 inline-flex items-center rounded-lc-row text-lc-chalk inset-ring inset-ring-white/7 ${phone ? "h-7 gap-1.5 pe-2.5 ps-1" : "h-8 gap-2 pe-3 ps-1.5"} ${HUD_GLASS}`}>
+      <div role="status" className={`relative mt-1 inline-flex items-center rounded-lc-row text-lc-chalk inset-ring inset-ring-white/7 ${small ? "h-7 gap-1.5 pe-2.5 ps-1" : "h-8 gap-2 pe-3 ps-1.5"} ${HUD_GLASS}`}>
         <Badge tone="info" variant="soft" size="sm" icon="overtake">
           {L.lappedAhead}
         </Badge>
-        <span className={`lc-data font-bold whitespace-nowrap ${phone ? "text-[12px]" : "text-[14px]"}`}>{lappedAhead}</span>
+        <span className={`lc-data font-bold whitespace-nowrap ${small ? "text-[12px]" : "text-[14px]"}`}>{lappedAhead}</span>
       </div>
     );
   }
@@ -275,7 +291,7 @@ export const RaceIncidentFeed: React.FC<{
           role={urgent ? "alert" : "status"}
           tone={call.tone}
           cut="sm"
-          className={`relative mt-1 inline-flex min-h-8 items-center gap-2 py-1 pe-3 ps-2 ${bad ? "lc-alert" : ""}`}
+          className={`relative mt-1 inline-flex items-center gap-2 pe-3 ps-2 ${compact ? "min-h-7 py-0.5" : "min-h-8 py-1"} ${bad ? "lc-alert" : ""}`}
         >
           <SkinTag tone={call.tone} filled className="px-2 py-0.5 text-[11px] font-bold uppercase">
             <Icon name={call.icon} size="xs" />
@@ -283,7 +299,7 @@ export const RaceIncidentFeed: React.FC<{
           </SkinTag>
           <span className="flex min-w-0 flex-col leading-tight">
             <span className="text-[13px] font-bold whitespace-nowrap sm:text-[14px]">{localized.text}</span>
-            {localized.detail ? <span className={`text-[10px] uppercase ${skinCss.inkDim}`}>{localized.detail}</span> : null}
+            {localized.detail && !compact ? <span className={`text-[10px] uppercase ${skinCss.inkDim}`}>{localized.detail}</span> : null}
           </span>
         </SkinBanner>
       </div>
@@ -297,15 +313,15 @@ export const RaceIncidentFeed: React.FC<{
         key={latest.id}
         role={urgent ? "alert" : "status"}
         className={`relative mt-1 inline-flex items-center rounded-lc-row text-lc-chalk inset-ring ${
-          phone ? "min-h-7 gap-1.5 py-0.5 pe-2.5 ps-1" : "min-h-9 gap-2 py-1 pe-3.5 ps-1.5"
+          small ? "min-h-7 gap-1.5 py-0.5 pe-2.5 ps-1" : "min-h-9 gap-2 py-1 pe-3.5 ps-1.5"
         } ${RING[latest.kind]} ${
           bad ? "lc-alert" : ""
         } ${HUD_GLASS}`}
       >
         <CallBadge kind={latest.kind} text={latest.text} />
         <span className="flex min-w-0 flex-col leading-tight">
-          <span className={`lc-disp whitespace-nowrap ${phone ? "text-[12px]" : "text-[14px] sm:text-[15px]"}`}>{localized.text}</span>
-          {localized.detail ? <span className={`${HUD_LBL} text-lc-fog`}>{localized.detail}</span> : null}
+          <span className={`lc-disp whitespace-nowrap ${small ? "text-[12px]" : "text-[14px] sm:text-[15px]"}`}>{localized.text}</span>
+          {localized.detail && !compact ? <span className={`${HUD_LBL} text-lc-fog`}>{localized.detail}</span> : null}
         </span>
       </div>
     </div>

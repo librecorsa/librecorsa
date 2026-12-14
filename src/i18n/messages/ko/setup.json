@@ -145,14 +145,21 @@
     "addFor": "{action}에 키 추가",
     "add": "추가",
     "capturing": "키를 누르십시오. Esc로 취소하며 {seconds}초 후 중단됩니다",
-    "escPauses": "Esc는 항상 일시 정지 메뉴를 엽니다."
+    "escPauses": "Esc는 항상 일시 정지 메뉴를 엽니다.",
+    "layout": "키 레이아웃",
+    "layoutArrows": "방향키",
+    "layoutMfdOn": "MFD: {keys}",
+    "layoutMfdOnArrows": "MFD: 방향키",
+    "customLayout": "사용자 지정 레이아웃",
+    "layoutConfirmTitle": "{layout} 레이아웃으로 전환하시겠습니까?",
+    "layoutConfirmBody": "직접 설정한 키를 포함하여 모든 키 할당을 교체합니다.",
+    "layoutConfirm": "레이아웃 전환"
   },
   "fixedKeys": {
     "title": "고정 키",
     "pause": "일시 정지 메뉴",
     "moveView": "시점 이동(콕핏, 대시보드)",
     "viewHeight": "시점 높이 및 시야각",
-    "mfdDials": "MFD 다이얼",
     "boostChat": "부스트 채팅 명령어",
     "switchTabs": "메뉴 탭 전환",
     "arrows": "방향키"
@@ -266,6 +273,8 @@
     "noWheel": "휠을 찾을 수 없습니다. 휠의 아무 버튼이나 눌러 활성화하십시오",
     "needsWheel": "휠 필요",
     "pedalsNotCalibrated": "페달이 보정되지 않았습니다.",
+    "startupMode": "시작 모드",
+    "startupModeLine": "이 휠은 아직 시작 모드({device})에 있습니다. 본래의 조향 범위와 버튼으로 전환되지 않았으며 포스 피드백도 작동하지 않습니다. 제조사의 PC 드라이버를 설치한 뒤 휠을 분리했다가 다시 연결하고 보정하십시오.",
     "type": "휠 유형",
     "directDrive": "다이렉트 드라이브",
     "directDriveDetail": "다이렉트 드라이브 베이스용 필터 없는 원본 입력",

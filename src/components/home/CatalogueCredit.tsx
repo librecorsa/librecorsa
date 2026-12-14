@@ -7,7 +7,7 @@ import { TEXT_LINK } from "@/components/home/SitePage";
  * Source chip shows (SourceChip.tsx), drawn on the server so it reads without any script.
  */
 
-const SMALL = "lc-body m-0 max-w-[68ch] text-[14px] leading-[1.55] text-lc-fog";
+const SMALL = "lc-body m-0 max-w-[68ch] text-lc-ui leading-[1.55] text-lc-fog";
 
 const Out: React.FC<{ href: string; children: React.ReactNode }> = ({ href, children }) => (
   <a href={href} target="_blank" rel="noopener" className={TEXT_LINK}>

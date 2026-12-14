@@ -17,7 +17,7 @@ import { mapPoint, raceNeighbours, type HudMap } from "./hud-style-parts";
 import { HotEl, HotSlot } from "../hot-hud";
 import type { HotCtx, HotField } from "../hot-hud-writer";
 import { useDisplayLap } from "./third-party-parts";
-import { onFinalLap } from "./game-style-parts";
+import { FINAL_LAP_TONE, onFinalLap } from "./game-style-parts";
 import { DEEP, HARD, LBL, LBL_TYPE, PLATE, type Words } from "./BladeParts";
 
 import { raceClockText } from "@/components/hud/race-clock";
@@ -89,7 +89,12 @@ const OrderHeader: React.FC<{ t: CarTelemetry; w: Words; lapInvalid: boolean }> 
       <div className="flex shrink-0 items-center border-r border-white/12 px-3.5">
         <span className="lc-disp text-[17px] leading-none tracking-[0.01em] whitespace-nowrap">{race ? w.race : sessionWord(t)}</span>
       </div>
-      <div className="lc-mono flex min-w-0 flex-1 items-center gap-[7px] px-3.5 text-[16px] leading-none font-bold whitespace-nowrap uppercase">
+      {/* The counter stays lit through the player's own last lap, whatever the flag slot says meanwhile */}
+      <div
+        className={`lc-mono flex min-w-0 flex-1 items-center gap-[7px] px-3.5 text-[16px] leading-none font-bold whitespace-nowrap uppercase ${
+          onFinalLap(t) ? FINAL_LAP_TONE : ""
+        }`}
+      >
         {/* On the grid the race's length is one phrase, read in its language's direction ("5 لفات") */}
         {race?.phase === "lights" ? <span dir="auto">{counter}</span> : counter}
         {race && race.phase !== "lights" && race.totalLaps ? <span className="text-[12px] font-semibold text-lc-slate">/ {race.totalLaps}</span> : null}

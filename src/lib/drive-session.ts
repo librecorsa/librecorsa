@@ -96,7 +96,7 @@ import {
   resolveLiveTunerPresetPatch,
 } from "@/lib/sim/live-tuner-presets";
 import { revRangeFor, SHIFT_BEEP_BELOW_LIMITER_RPM } from "@/lib/sim/rev-range";
-import { WING_MIRROR_FAR_M, WING_MIRROR_HALF_FAR_M, WingMirrors } from "@/lib/render/wing-mirrors";
+import { PlainMirrorGlass, WING_MIRROR_FAR_M, WING_MIRROR_HALF_FAR_M, WingMirrors } from "@/lib/render/wing-mirrors";
 import { portedMirrorMeshes } from "@/lib/render/mirror-reflection";
 import { VIRTUAL_MIRROR_FAR_M, VIRTUAL_MIRROR_HALF_FAR_M, VirtualMirror } from "@/lib/render/virtual-mirror";
 import { virtualMirrorWanted } from "@/lib/render/virtual-mirror-auto";
@@ -123,7 +123,7 @@ import { AiOpponentField, aiDriversFor, type AiDriverDef } from "@/lib/sim/ai-op
 import { requiresTwoDryCompounds, resolveRaceRules } from "@/lib/sim/race-rules";
 import { rulesForSetup, startAiRace, type RaceSetup } from "@/lib/sim/race-setup";
 import { raceSetupFor } from "@/lib/sim/session-race-setup";
-import { JumpStartWatch, ReactionWatch, RollingStartSpeedWatch } from "@/lib/sim/race-start";
+import { JumpStartWatch, launchAssisted, ReactionWatch, rollingAutoLimiterMs, RollingStartSpeedWatch } from "@/lib/sim/race-start";
 import { peerWakeEmitters, TrackEnvironment } from "@/lib/sim/track-environment";
 import type { WakeEmitterCar } from "@/lib/sim/aero-wake";
 import { GamepadHaptics } from "@/lib/sim/gamepad-haptics";
@@ -137,11 +137,22 @@ import { flagMultiplayerRace } from "@/lib/sim/mp-flags"; // polish:D
 import { vehicleOwnSpeedMs } from "@/lib/sim/own-pace";
 import { MultiplayerRace, placePeersWhereDrawn, type MultiplayerRaceFrame } from "@/lib/sim/race-session";
 import { CarDamage } from "@/lib/sim/car-damage";
-import { damageStatusOf, PlayerDamageFeed, PLAYER_HALF_LENGTH_M, PLAYER_HALF_WIDTH_M } from "@/lib/sim/player-damage";
+import { FrameGapGuard } from "@/lib/sim/frame-gap";
+import { ImmobileCarDetector, RECOVERY_EVENT, type ImmobileState, type RecoveryAction } from "@/lib/sim/immobile-car";
+import { RetireConfirm, TowToPit, towPlan } from "@/lib/sim/car-recovery";
+import { followedCarOvertakingRules } from "@/lib/sim/replay-focus-rules";
+import { damageStatusOf, PlayerDamageFeed, PLAYER_HALF_LENGTH_M, PLAYER_HALF_WIDTH_M, repairPlayerDamage } from "@/lib/sim/player-damage";
 import { CoolDown } from "@/lib/sim/cool-down";
 import { PodiumDirector, type PodiumView } from "@/lib/render/podium-shot";
+import { racingLineShown } from "@/lib/render/racing-line-shown";
+import { keepsOutgoingCar, outgoingCarReleased, showroomCarCoverEnds, showroomCarCoverOn, showroomCarCoverShows, switchDisposes } from "@/lib/render/car-swap-hold";
+import { lightCarMemory } from "@/lib/render/car-memory";
+import { graphicsLadderRestarts, serialized } from "@/lib/render/graphics-change";
+import { CURSOR_KEEP_SELECTOR, cursorHidesNow, cursorRestartsOnResume } from "@/lib/input/cursor-hide";
 import { PreRaceShowDirector, type ShowGridRow } from "@/lib/render/pre-race-show";
 import { placeStartOrbit } from "@/lib/render/start-orbit";
+import { placeResultsOrbit } from "@/lib/render/results-orbit";
+import { resultsBackdropOn, resultsMixGain, resultsOrbitOn, stepResultsMix } from "@/lib/show/results-backdrop";
 import { StartCameraPlan, type StartCameraShot } from "@/lib/show/start-camera";
 import { NameplateBadgeCache, OverheadNameplateProjector, type OverheadNameplatesSink } from "@/lib/render/overhead-nameplates";
 import { uiFrame } from "@/lib/display/ui-frame";
@@ -262,6 +273,7 @@ import { checkShaderErrorsWanted, countContext } from "@/lib/render/gpu-counters
 import { retainWebGLPrograms } from "@/lib/render/program-retention";
 import { SessionPerfMonitor, type PerfPhase } from "@/lib/render/session-perf";
 import { markLoad, resetLoadTimeline } from "@/lib/render/load-timeline";
+import { noteLoadStep } from "@/lib/render/load-profiler";
 import { cpuPressure, msSinceHotPressure, startCpuPressure } from "@/lib/render/cpu-pressure";
 import { FramePacer } from "@/lib/render/frame-pacer";
 import {
@@ -298,8 +310,11 @@ import { addContactShadow, seatContactShadow, setContactShadowUltra } from "@/li
 import {
   buildKeyLookup,
   HUD_TOGGLE_EVENT,
+  isMfdDialKey,
   keyLabel,
+  ORIGINAL_MFD_DIALS,
   PAD_BRAKE_BUTTON,
+  PAD_PEDAL_LABELS,
   PAD_THROTTLE_BUTTON,
   pedalsOnTriggers,
   resolveActiveClutchBinding,
@@ -342,7 +357,7 @@ import { noteDrivingFrame, noteDrivingInput, noteFrameGraphics } from "@/lib/ren
 import { frameHoldOf, noteUsageAutoStep, noteUsagePressure, noteUsageQuality, noteUsageRecovery, noteUsageRender } from "@/lib/net/usage-render";
 import { CLIP_SOUND_PREROLL_S, clipFrameCount, clipSampleCount, type ClipSink } from "@/lib/replay-clip/clip-sink";
 import { ClipSampleWindow, mixTapAvailable, startMixTap, type MixTap } from "@/lib/replay-clip/clip-tap";
-import { PitStopManager } from "@/lib/sim/pit/pit-stop";
+import { PitStopManager, repairS } from "@/lib/sim/pit/pit-stop";
 import { withPlayerPit } from "@/lib/broadcast/player-pit";
 import { pitBoxIndex } from "@/lib/sim/pit/ai-pit";
 import { createPitBoxVisual } from "@/lib/render/pit-box-visual";
@@ -550,6 +565,9 @@ const DRIVER_KEYS: ReadonlySet<HeldKeyAction> = new Set(["throttle", "brake", "s
 
 /** One-shot driving actions: the same whether they come from a key, a pad button or a touch pad */
 export type DriveAction = Exclude<KeyAction, HeldKeyAction> | "mfd" | "hud";
+
+/** A car its driver retired is still sent this long, so every screen hears it is out before it goes (s) */
+const RETIRED_SAID_S = 3;
 
 /** How long a car put out by damage in practice stays put before it starts a flying lap, repaired (s of driving) */
 const PRACTICE_WRECK_HOLD_S = 1.5;
@@ -1152,6 +1170,11 @@ export class DriveSession {
   readonly applySettings: (settings: PlayerSettings, opts?: { holdQuality?: boolean }) => void;
   /** Puts the tyre compound on the car and its model */
   readonly setTireCompound: (compound: TireCompound) => void;
+  /**
+   * The race results are on screen (the HUD says so): behind them the drive's sound fades out and the camera orbits the
+   * player's car in place of the driver's view, both handed back when they close (show/results-backdrop.ts)
+   */
+  readonly setResultsShown: (on: boolean) => void;
   /** The player's own tyre pick: kept through restarts until other conditions are picked (`fitRecommendedTyre`) */
   readonly pickTireCompound: (compound: TireCompound) => void;
   /**
@@ -1334,8 +1357,9 @@ export class DriveSession {
     this.setPhase = (phase) => {
       appPhaseNow = phase;
       // Back behind the loading screen (a drive asked for before the circuit was ready): its warm-up may run now;
-      // arriving on the title screen may start the non-blocking background circuit warm-up
-      if (phase === "loading" || phase === "title") recheckAssets();
+      // arriving on the title screen or the first-run setup (the garage behind both) may start the non-blocking
+      // background circuit warm-up
+      if (phase === "loading" || phase === "title" || phase === "wizard") recheckAssets();
     };
     this.setPreferMenu = (prefer) => {
       if (preferMenuNow === prefer) return;
@@ -1405,6 +1429,71 @@ export class DriveSession {
     const kbInput = { throttle: 0, brake: 0, clutch: 0, padClutch: 0 };
     /** A manual start: the clutch watched through the lights, and Gear up held as the clutch when none is bound */
     const jumpWatch = new JumpStartWatch();
+    /** Long frames, for the start's, the pit lane's and the limits' watches (frame-gap.ts) */
+    const frameGapGuard = new FrameGapGuard();
+    /** Why the car cannot move (immobile-car.ts), and the driver's own pedals of the frame it is judged on */
+    const immobile = new ImmobileCarDetector();
+    let immobileNow: ImmobileState | null = null;
+    const driverPedals = { throttle: 0, brake: 0, clutch: 0, handbrake: 0 };
+    /**
+     * The tow to the pits (car-recovery.ts): its keys down, what the prompt's own buttons asked (RecoveryPrompt.tsx),
+     * the tow under way (`pit`: the car stands in its box meanwhile; with no pit lane it waits where it is and goes to
+     * the back of the grid at the end), and the move the car makes before its next step
+     */
+    const tow = new TowToPit();
+    /** Retiring from the race, asked twice (car-recovery.ts): the tow's control with the brake held */
+    const retireAsk = new RetireConfirm();
+    const towKeysDown = new Set<string>();
+    let recoveryAsked: RecoveryAction | null = null;
+    let towOfferedLast = false;
+    let padRestartHeldSinceMs: number | null = null;
+    /** That hold of the Restart button asked to retire (the brake was down): letting go of it is not a tap */
+    let padRestartRetireHold = false;
+    let towUnder: { cause: ImmobileState["cause"]; reason: ImmobileState["reason"]; pit: boolean } | null = null;
+    let towMove: "pit" | "grid" | null = null;
+    let recoveryNow: CarTelemetry["recovery"] = undefined;
+    const onRecoveryAsk = (e: Event) => {
+      const asked = (e as CustomEvent<unknown>).detail;
+      if (asked === "tow" || asked === "retire") recoveryAsked = asked;
+    };
+    window.addEventListener(RECOVERY_EVENT, onRecoveryAsk);
+    /**
+     * The towed car to its pit box, or (`toGrid`, a circuit with no pit lane) to the back of the start grid: stopped,
+     * on the tyres it has. An online race's distance goes back to there, as when race control sends a car to the pits;
+     * the others pass through it for a moment (the spawn ghost)
+     */
+    const moveTowedCar = (toGrid: boolean, mpRace: MultiplayerRace | null, raceTimeS: number, nowMs: number) => {
+      const L = track.totalLengthM;
+      const box = pitStop.box;
+      const lane = pitStop.lane;
+      const fromS = physics.sMeters;
+      let toS: number;
+      if (!toGrid && box && lane && physics.restorePose) {
+        toS = lane.trackSAt(box.laneM);
+        physics.restorePose({ x: box.x, z: box.z, yawRad: box.yawRad, speedMs: 0, s: toS, pitLane: true });
+      } else {
+        const slot = track.spawnGrid[track.spawnGrid.length - 1];
+        if (slot && physics.restorePose) {
+          toS = slot.s;
+          physics.restorePose({ x: slot.position[0], z: slot.position[2], yawRad: slot.yawRad, speedMs: 0, s: slot.s });
+        } else {
+          toS = (((L - 12) % L) + L) % L;
+          physics.teleportToDistance(toS, 0, 0, true);
+        }
+      }
+      if (mpRace) {
+        const back = (((fromS - toS) % L) + L) % L;
+        mpRace.lapClock.rewindTo(toS, raceTimeS, mpRace.lapClock.distM - back);
+        mpRace.lapClock.invalidateCurrentLap();
+      }
+      wheelFfb.stop();
+      lapRecorder.invalidateCurrentLap();
+      localContactSafety.armSpawnProtection(nowMs);
+    };
+    /** The page was hidden or lost the focus since the last frame: a gap in the frames then earns no grace */
+    let pageAwaySinceFrame = false;
+    /** The assisted launch's limiter holds the car to a rolling start's formation pace this frame (`rollingAutoLimiterMs`) */
+    let rollingAutoLimiterOn = false;
     const rollingSpeedWatch = new RollingStartSpeedWatch();
     let wasRollingFormation = false;
     /** The reaction to the lights going out, for the HUD */
@@ -2656,6 +2745,8 @@ export class DriveSession {
     let virtualMirrorShown = false;
     // Live wing mirrors (created once a car's GLB attaches) and the mirror cadence clock (used by applyGraphics)
     let wingMirrors: WingMirrors | null = null;
+    /** The authored mirror glass of a ported car that gets no live mirrors (none marked in its GLB): darkened while Car mirrors is off */
+    let plainMirrors: PlainMirrorGlass | null = null;
     const mirrorClock = new MirrorClock(prepared ? true : MIRROR_EVERY_FRAME_BELOW_42FPS);
 
     // Three screens (Settings > Display > Screens): each screen draws its own view (TripleViewRig), turned and framed
@@ -2743,8 +2834,11 @@ export class DriveSession {
      */
     /** A league's broadcast feed (broadcast-feed.ts): no driving aids drawn on the road, the race on the TV cameras */
     const broadcastFeed = isBroadcastFeed();
-    const racingLineShown = (on: boolean) => on && !broadcastFeed && (appPhaseNow === "driving" || appPhaseNow === "loading");
-    builtCircuit.racingLineMesh.visible = racingLineShown(settings.racingLine);
+    // (never in a replay either: racing-line-shown.ts; the frame loop passes the replay's state, declared further down)
+    const lineShown = (on: boolean, replaying = false) => racingLineShown({ on, broadcastFeed, phase: appPhaseNow, replaying });
+    /** The last frame was a replay's: the frame that starts one takes the edge lines off, then the line is left alone */
+    let lineReplayWas = false;
+    builtCircuit.racingLineMesh.visible = lineShown(settings.racingLine);
     const styleLines = (style: PlayerSettings["racingLineStyle"]) => {
       builtCircuit.racingLine.setStyle(style);
       builtCircuit.trackEdges.setStyle({ length: style.length, warning: style.warning, colour: style.edgeColour });
@@ -3080,6 +3174,7 @@ export class DriveSession {
     // Track_Collider_Road / surface colliders and Track_Collider_Wall_* barriers for the f12026-car
     void builtCircuit.trackRoot.then((root) => {
       if (disposed) return;
+      noteLoadStep("circuit in: the session takes it on");
       trackRoot = root;
       depthPrepass?.setRoot(root);
       // A circuit baked with occlusion (scripts/tracks/bake-ao.mjs) draws it; one without draws as before
@@ -3404,6 +3499,34 @@ export class DriveSession {
       if ((next?.modelUrl ?? null) !== carRigBody) swapCarRig(carRigCar, true);
       else void carRig.setSkin?.(next);
     });
+    /**
+     * The car that was on screen when another was picked on the title screen: kept in the scene as it stood, the new
+     * one hidden, until the new model is in (car-swap-hold.ts). Never more than this one beside the session's own
+     */
+    let outgoingRig: { rig: SimCarRig; untilMs: number } | null = null;
+    /**
+     * The page's "Preparing car" cover over the showroom, where the old car could not be kept (light car memory,
+     * WebGPU): wanted from the switch, `shown` once it has taken long enough to be worth a cover
+     */
+    let showroomCarCover: { fromMs: number; untilMs: number; shown: boolean } | null = null;
+    /**
+     * The kept car goes and the new one takes its place, once its model is in (or the title was left, or it never came;
+     * `force`: the session ends). Called before a frame's draw is decided: the new car is watched from here, its first
+     * look queues its compile and holds the picture, which is still the old car's
+     */
+    const releaseOutgoingCar = (nowMs: number, force = false) => {
+      const out = outgoingRig;
+      if (!out) return;
+      if (!force && !outgoingCarReleased({ modelIn: carRig.getCameraAnchors() !== null, phase: appPhaseNow, nowMs, untilMs: out.untilMs })) return;
+      outgoingRig = null;
+      out.rig.dispose();
+      disposeTree(out.rig.root);
+      out.rig.root.removeFromParent();
+      if (force) return;
+      carRig.root.visible = true;
+      const now = performance.now();
+      carModelWatch = { rig: carRig, meshes: -1, untilMs: now + CAR_MODEL_WATCH_MS, endMs: now + 3 * CAR_MODEL_WATCH_MS, modelByMs: now + CAR_MODEL_WAIT_MS, compiles: 0 };
+    };
     const swapCarRig = (car: CarId, rebuild = false) => {
       if (car === carRigCar && !rebuild) return;
       const switchT0 = performance.now();
@@ -3413,6 +3536,8 @@ export class DriveSession {
       wheelDisplay = null;
       wingMirrors?.dispose();
       wingMirrors = null;
+      plainMirrors?.dispose();
+      plainMirrors = null;
       lc26ExtrasFor = null;
       portedMirrorsFor = null;
       gt3Dash?.dispose();
@@ -3421,9 +3546,16 @@ export class DriveSession {
       portedDash = null;
       dropHeadlights(carHeadlights);
       reflectionProbe.untrack(carRig.root);
-      carRig.dispose();
-      // Free the old car's GPU memory: switching cars otherwise stacks every model's textures on the GPU
-      disposeTree(carRig.root);
+      // On the title screen the car on screen stays up until the new one's model is in (car-swap-hold.ts); a car
+      // picked while another is still loading replaces that one, which was never shown
+      const keepNow = keepsOutgoingCar({ phase: appPhaseNow, lightMemory: lightCarMemory(), webgpu: prepared !== null, modelShown: carRig.getCameraAnchors() !== null });
+      if (switchDisposes(outgoingRig !== null, keepNow) === "current") {
+        carRig.dispose();
+        // Free the old car's GPU memory: switching cars otherwise stacks every model's textures on the GPU
+        disposeTree(carRig.root);
+      } else {
+        outgoingRig = { rig: carRig, untilMs: switchT0 + CAR_MODEL_WAIT_MS };
+      }
       livery = resolveLivery(settings.liveryId, settings.customLivery, car);
       carRig = createCarRig(car);
       carRigCar = car;
@@ -3451,10 +3583,20 @@ export class DriveSession {
         mirrorsAfterSwitch = true;
         liveMirrorsFrame = null;
       }
-      {
+      if (outgoingRig) {
+        carRig.root.visible = false;
+        carModelWatch = null;
+        // (hidden, and not watched for compiles, until the two change places: releaseOutgoingCar)
+      } else {
         const now = performance.now();
         // (-1: the first look always precompiles it: a model from the cache is in at once, and no change shows then)
         carModelWatch = { rig: carRig, meshes: -1, untilMs: now + CAR_MODEL_WATCH_MS, endMs: now + 3 * CAR_MODEL_WATCH_MS, modelByMs: now + CAR_MODEL_WAIT_MS, compiles: 0 };
+      }
+      // Where the old car could not stay (light car memory, WebGPU), the page's cover goes up over the showroom until a
+      // frame has drawn the new one (after a moment: the frame loop shows it)
+      if (showroomCarCoverOn({ phase: appPhaseNow, lightMemory: lightCarMemory(), webgpu: prepared !== null })) {
+        // (a cover already up from the switch before stays up)
+        showroomCarCover = { fromMs: switchT0, untilMs: switchT0 + CAR_MODEL_WAIT_MS, shown: showroomCarCover?.shown ?? false };
       }
     };
     /**
@@ -3710,8 +3852,17 @@ export class DriveSession {
      */
     const liveMirrorsPossible = (g: PlayerSettings["graphics"], hud: PlayerSettings["hud"]) =>
       hud.virtualMirror !== "off" || carMirrorsOn(g, renderer.xr.isPresenting);
+    /**
+     * The mirrors rung is off the ladder: decided when the ladder starts (here, and at each graphics choice that starts
+     * it over: applySettings), and held in between. Followed live, a switch of either mirror setting renumbered the
+     * ladder under the governor's level, which had to be reset for it, and the plan applied again from the player's own
+     * level: a stepped-down session got its shadows and post chain back in one uncovered frame (playtest: the settings
+     * screen hung when Mirrors was toggled; graphics-change.ts). Held, a mirror switch changes the mirrors only: at
+     * worst the rung stays on the ladder as a step that changes nothing, or off it, until the next graphics choice
+     */
+    let mirrorsRungOff = !liveMirrorsPossible(settings.graphics, settings.hud);
     const planOpts = (g: PlayerSettings["graphics"]): PlanOptions => {
-      const mirrorsOff = !liveMirrorsPossible(g, settings.hud);
+      const mirrorsOff = mirrorsRungOff;
       // WebGPU's ladder leaves out the rungs whose pipelines nothing builds ahead of the step (they were built on the
       // draw path mid-drive)
       const skip: readonly RungId[] = [...(webgpuKit !== null ? WEBGPU_UNBUILT_RUNGS : []), ...(mirrorsOff ? (["mirrors"] as const) : [])];
@@ -4009,7 +4160,7 @@ export class DriveSession {
       }
     };
     setDriverBodyShown(settings.graphics.driverBody);
-    this.applySettings = (raw, opts) => {
+    const applySettingsNow = (raw: PlayerSettings, opts?: { holdQuality?: boolean }) => {
       const prev = settings;
       const effectiveRaw = opts?.holdQuality && raw.graphics.quality !== prev.graphics.quality
         ? { ...raw, graphics: { ...raw.graphics, quality: prev.graphics.quality } }
@@ -4041,7 +4192,7 @@ export class DriveSession {
       if (next.autoOvertake !== prev.autoOvertake) physics.autoOvertake = next.autoOvertake;
       if (next.autoClutch !== prev.autoClutch) physics.autoClutch = next.autoClutch;
       physics.restInNeutral = restsInNeutral(next);
-      builtCircuit.racingLineMesh.visible = racingLineShown(next.racingLine);
+      builtCircuit.racingLineMesh.visible = lineShown(next.racingLine, lineReplayWas);
       if (next.racingLineStyle !== prev.racingLineStyle) styleLines(next.racingLineStyle);
       if (prev.mouseSteer && !next.mouseSteer) mouseSteerValue = 0;
       // Switched on with the pointer anywhere, the mouse pedals wait for it to come back to the middle
@@ -4056,18 +4207,12 @@ export class DriveSession {
       }
       const g = next.graphics;
       const pg = prev.graphics;
-      if (
-        g.quality !== pg.quality ||
-        g.renderScale !== pg.renderScale ||
-        g.upscale !== pg.upscale ||
-        g.autoQuality !== pg.autoQuality ||
-        g.sharpLow !== pg.sharpLow ||
-        g.autoQualityMinScale !== pg.autoQualityMinScale ||
-        // (the mirrors rung on or off the ladder: adaptive-quality.ts PlanOptions.skip)
-        liveMirrorsPossible(g, next.hud) !== liveMirrorsPossible(pg, prev.hud)
-      ) {
+      // (not the mirror settings: they change the mirrors and nothing else, graphics-change.ts)
+      if (graphicsLadderRestarts(pg, g)) {
         // The player's own choice: the automatic steps start over from it, in the default order
         rungOrder = undefined;
+        // (with the mirrors rung on the new ladder only if a live mirror can draw: adaptive-quality.ts PlanOptions.skip)
+        mirrorsRungOff = !liveMirrorsPossible(g, next.hud);
         // (a weak GPU's start at its floor included)
         const ownLevel = ownStartLevel(g);
         governor.reset(ladderLength(g), ownLevel);
@@ -4130,6 +4275,10 @@ export class DriveSession {
         }
       }
     };
+    // Never re-entered: what it publishes reaches the page, and a listener that answered by applying settings again
+    // would run inside this call, on half-applied state. Such a call waits for this one to return (the latest wins), and
+    // a chain that keeps feeding itself is cut
+    this.applySettings = serialized(applySettingsNow, 8, () => console.warn("[settings] applySettings kept being called from inside itself: stopped"));
     /**
      * The tyres the car had on before the crew first changed them this run: the next run (a restart, the race left)
      * starts on them again, as the garage set them. Cleared when the driver picks a compound themselves
@@ -4173,10 +4322,12 @@ export class DriveSession {
       physics.rechargeInPits?.();
       if (raceNow().kind === "ai") preStopCompound = own;
       if (!repair) return;
-      physics.setDamageEffects?.(null);
+      repairCar();
+    };
+    /** The car as new: an AI race's damage (its field's), practice damage and an online race's (the room's rule) */
+    const repairCar = () => {
       aiFieldOf(raceNow())?.repairPlayerDamage?.();
-      damageFeed.restart(physics.telemetry);
-      practiceDamage.reset();
+      repairPlayerDamage(physics, damageFeed, [practiceDamage, mpRaceOf(raceNow())?.damage]);
       practiceWreckS = 0;
     };
     this.setTyreSetup = (setup) => {
@@ -4306,8 +4457,8 @@ export class DriveSession {
     };
     syncUltraParticles();
 
-    // Auto-hide the mouse cursor over the game canvas after 2 s of inactivity while actively driving
-    const CURSOR_HIDE_IDLE_MS = 2000;
+    // Auto-hide the mouse cursor over the game canvas while actively driving: after 2 s at rest, or a moment with a
+    // wheel or a pad driving (input/cursor-hide.ts)
     let cursorHidden = false;
     let cursorLastMoveMs = performance.now();
     let cursorEligibleLast = false;
@@ -4660,17 +4811,32 @@ export class DriveSession {
 
       const action = keyLookup.get(code);
       if (!action) return;
-      // Prevent browser built-in shortcuts (F7 caret browsing; Space activating a focused HUD button or scrolling, Tab
-      // moving the focus, and arrows scrolling while actively driving — never intercepting ReplayBar, RaceResults, or
-      // open dialogs/menus)
+      // The tow's key is held, not tapped (car-recovery.ts): the frame loop reads it while the prompt offers the tow
+      if (action === "towToPit") {
+        e.preventDefault();
+        if (!replay.active) towKeysDown.add(code);
+        return;
+      }
+      // Prevent browser built-in shortcuts (F7 caret browsing; Space or Enter activating a focused HUD button, Space
+      // scrolling, Tab moving the focus, and arrows scrolling while actively driving — never intercepting ReplayBar,
+      // RaceResults, or open dialogs/menus)
       const inOverlayNav =
         e.target instanceof Element && e.target.closest('[role="dialog"], [role="listbox"], [role="menu"]') !== null;
       if (
         action === "freeCamera" ||
         /^F\d+$/.test(code) ||
-        (!replay.active && !coolDown.active && !inOverlayNav && (code === "Space" || code === "Tab" || code.startsWith("Arrow")))
+        (!replay.active &&
+          !coolDown.active &&
+          !inOverlayNav &&
+          (code === "Space" || code === "Tab" || code === "Enter" || code.startsWith("Arrow")))
       ) {
         e.preventDefault();
+      }
+      // The MFD's dials (#561): each press, its repeats too, steps the MFD as a held D-pad does. A dial's original key
+      // (− = , .) is the MFD's own to read, by the character typed (dialForCharacter in MultiPageMfd), as it always was
+      if (isMfdDialKey(action)) {
+        if (code !== ORIGINAL_MFD_DIALS[action].code) window.dispatchEvent(new Event(HUD_TOGGLE_EVENT[action]));
+        return;
       }
       // The camera key: a tap changes the view (on release), held it opens the seat panel (no seat panel during replay)
       if (action === "camera") {
@@ -4828,6 +4994,10 @@ export class DriveSession {
         // The HUD owns these panels
         case "mfd":
         case "mfdPage":
+        case "mfdUp":
+        case "mfdDown":
+        case "mfdPrev":
+        case "mfdNext":
         case "hud":
         case "board":
         case "gtSimList":
@@ -4850,7 +5020,9 @@ export class DriveSession {
     const onKeyUp = (e: KeyboardEvent) => {
       physicalKeys.keyUp(e.code);
       const effect = keyUpRelease(e.code, e.target, keyLookup);
+      towKeysDown.delete(e.code);
       if (effect.releaseAll) {
+        towKeysDown.clear();
         releaseHeldKeys();
         clearCameraKeyState();
         return;
@@ -4912,6 +5084,8 @@ export class DriveSession {
 
     // A hidden tab stops the frame loop: zero the wheel rather than leave it holding the last force
     const onVisibilityChange = () => {
+      // (the gap in the frames is the player's own doing: no grace for the start's and the limits' watches)
+      pageAwaySinceFrame = true;
       if (!document.hidden) {
         shownAtMs = performance.now();
         return;
@@ -4942,11 +5116,15 @@ export class DriveSession {
     // Keys held while focus leaves the window (Cmd-Tab, a system dialog) never get their keyup
     const onWindowBlur = () => {
       setCursorHidden(false);
+      // (its keyup goes to another window: a tow key left "held" would tow the car the next time it stands)
+      towKeysDown.clear();
       releaseHeldKeys();
       clearTouchInputs();
       physicalKeys.clear();
       // Their keyups go to another window: the keys would stay swallowed, and a held camera key would open the panel
       clearCameraKeyState();
+      // (a gap in the frames now is the player's own doing: frame-gap.ts)
+      pageAwaySinceFrame = true;
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("pagehide", onPageHide);
@@ -5546,6 +5724,14 @@ export class DriveSession {
       if (reason === "race") localContactSafety.clearSpawnProtection();
       else localContactSafety.armSpawnProtection(performance.now());
       jumpWatch.reset();
+      // (a tow under way ends with the run: `pitStop.reset` below lets the car go)
+      immobile.reset();
+      immobileNow = null;
+      tow.cancel();
+      retireAsk.reset();
+      towUnder = null;
+      towMove = null;
+      recoveryNow = undefined;
       rollingSpeedWatch.reset();
       wasRollingFormation = false;
       reactionWatch.reset();
@@ -5815,6 +6001,16 @@ export class DriveSession {
     const startCamera = new StartCameraPlan();
     let startShot: StartCameraShot = { active: false, progress: 0, elapsedS: 0 };
     let startShotWas = false;
+    // Behind the race results (show/results-backdrop.ts): the HUD's word that they are up, the drive's level under
+    // them (1 as the player set it, 0 silent), and the orbit's clock
+    let resultsShown = false;
+    let resultsMix = 1;
+    let resultsMixWas = 1;
+    let resultsOrbitS = 0;
+    let resultsOrbitWas = false;
+    this.setResultsShown = (on) => {
+      resultsShown = on;
+    };
     const showWheelAt = new THREE.Vector3();
     /**
      * The drawn car's front wheel for the show's tyre shot: the model's own wheel node, looked up once per car, or
@@ -6104,6 +6300,7 @@ export class DriveSession {
     let menuWarmupSettled = false;
     const startMenuWarmup = () => {
       menuWarmupStarted = true;
+      noteLoadStep("menus: car and garage warm-up");
       // One frame later the car model has been swapped in by its own (earlier) listener
       requestAnimationFrame(() => {
         if (disposed || gpuLost) return;
@@ -6197,22 +6394,29 @@ export class DriveSession {
             if (!disposed) {
               menuWarmupSettled = true;
               setMenuReady(true);
+              // An early circuit's parse waited for this (checkAssets)
+              if (builtCircuit.modelBytesEarly) recheckAssets();
             }
           });
       });
     };
     /**
-     * Background circuit warm-up while the player is in the showroom (`appPhase === "title"`): compiles the circuit's
-     * shaders/pipelines in tiny non-blocking slices and trickle-uploads its textures so clicking Drive hits a warm
-     * cache without hitching showroom frames. Stops immediately if the player hits Drive or leaves the title screen.
+     * Background circuit warm-up while the player is in the showroom (`appPhase === "title"`, or the first-run setup
+     * over the same garage: Drive's first press goes there, and its end brought a cold second loading screen):
+     * compiles the circuit's shaders/pipelines in tiny non-blocking slices and trickle-uploads its textures so clicking
+     * Drive hits a warm cache without hitching showroom frames. Stops immediately if the player hits Drive or leaves
+     * the garage.
      */
     const BG_UPLOAD_BYTES = 4 * 1024 * 1024;
     let bgWarmupStarted = false;
     const bgUploadedTextures = new WeakSet<THREE.Texture>();
+    /** The garage is up behind the menus (the title screen, the first-run setup): the background warm-up may run */
+    const inGarage = () => appPhaseNow === "title" || appPhaseNow === "wizard";
     const startBackgroundCircuitWarmup = () => {
       if (bgWarmupStarted || warmupStarted || warmupSettled || disposed || gpuLost) return;
       bgWarmupStarted = true;
-      const bgStop = () => disposed || gpuLost || warmupStarted || warmupSettled || appPhaseNow !== "title";
+      noteLoadStep(`${appPhaseNow}: circuit warm-up in the background`);
+      const bgStop = () => disposed || gpuLost || warmupStarted || warmupSettled || !inGarage();
       void (async () => {
         await afterPaint();
         await afterPaint();
@@ -6309,7 +6513,7 @@ export class DriveSession {
         } catch (err) {
           console.warn("[gpu] background circuit warm-up stopped early (Drive will finish it)", err);
         } finally {
-          if (!warmupStarted && !warmupSettled && appPhaseNow !== "title") bgWarmupStarted = false;
+          if (!warmupStarted && !warmupSettled && !inGarage()) bgWarmupStarted = false;
         }
       })();
     };
@@ -6363,16 +6567,23 @@ export class DriveSession {
     const checkAssets = () => {
       if (disposed) return;
       const tasks = assetProgress.get().tasks;
+      // Early circuit bytes (modelBytesEarly) once the car's own are in: at low priority through the car's parse and the
+      // garage's warm-up, never beside the car's download, which keeps the bandwidth to itself (2116269d7). A length
+      // the server did not give waits for the car to settle
+      const carBytesIn = tasks.some((t) => t.id === "car" && (settledTask(t) || (t.totalBytes > 0 && t.loadedBytes >= t.totalBytes)));
+      if (builtCircuit.modelBytesEarly && carBytesIn) builtCircuit.startModelBytes();
       if (tasks.filter((t) => t.id === "car").every(settledTask)) {
-        triggerTrackLoad();
+        // Early bytes already coming in: heading for the menus, the circuit's parse waits for the garage's warm-up so the
+        // two never share the main thread; else (or a drive waiting for it) it goes now, as the deferred download does
+        if (!builtCircuit.modelBytesEarly || menuWarmupSettled || !preferMenuNow) triggerTrackLoad();
         if (!menuWarmupStarted) startMenuWarmup();
       }
       if (warmupStarted) return;
       const settled = tasks.filter((t) => t.id !== "shaders").every(settledTask);
       if (!settled) return;
-      // Already in the showroom/title screen: trickle-compile the circuit and upload its textures in the background
-      // without stalling the showroom, so clicking Drive later hits a warm cache.
-      if (appPhaseNow === "title") {
+      // Already in the showroom (the title screen, or the first-run setup over it): trickle-compile the circuit and
+      // upload its textures in the background without stalling the showroom, so clicking Drive later hits a warm cache.
+      if (inGarage()) {
         startBackgroundCircuitWarmup();
         return;
       }
@@ -7446,7 +7657,12 @@ export class DriveSession {
       }
       // A hitch (GC, shader compile, a slow commit) is caught up in full, up to a quarter second, so the car never
       // drops into slow motion; a longer stall (hidden tab, debugger) is not
-      const dtSeconds = Math.min((nowMs - lastTimeMs) / 1000, MAX_FRAME_CATCH_UP_S);
+      const rawDtSeconds = (nowMs - lastTimeMs) / 1000;
+      const dtSeconds = Math.min(rawDtSeconds, MAX_FRAME_CATCH_UP_S);
+      // The frame's raw time for the watches that time the driving (frame-gap.ts): a long frame is not the driver's.
+      // Kept per frame: online, a frame's judging runs in the next (`afterStep`)
+      const frameGap = frameGapGuard.update(rawDtSeconds, pageAwaySinceFrame);
+      pageAwaySinceFrame = false;
       displayRate.add(nowMs - lastTimeMs);
       lastTimeMs = nowMs;
       // Pull the latest zero-copy SAB snapshot before `onlineTail` runs so high-Hz displays don't wait for `onmessage`
@@ -7462,11 +7678,27 @@ export class DriveSession {
       // A replay clip's picture pass draws every frame it can, whatever the cap, and none while its encoder is behind
       // or the game is paused (the clip holds there). Its sound pass draws as the replay always does
       const clip = clipRun && !clipRun.sound ? clipRun : null;
+      // A car switch on the title screen: the car kept on screen and the new one change places once its model is in
+      releaseOutgoingCar(nowMs);
       let draw =
         !gpuLost &&
         relighting === null &&
         !(prepared ? compileHoldsPicture() || precompileCarModel(nowMs) : precompileCarModel(nowMs)) &&
         (clip ? !clip.sink.busy() && !this.snapshot.paused && !this.snapshot.seatPanel : renderer.xr.isPresenting || pacer.shouldDraw(nowMs));
+      // The showroom's "Preparing car" cover (light car memory, WebGPU): up once the switch has taken a moment, down
+      // with the first frame that draws the new car
+      if (showroomCarCover) {
+        const cover = showroomCarCover;
+        if (showroomCarCoverEnds({ modelIn: carRig.getCameraAnchors() !== null, drew: draw, phase: appPhaseNow, nowMs, untilMs: showroomCarCover.untilMs })) {
+          showroomCarCover = null;
+          // (not from under the drive's own cover, up by now if the car still compiles in the car: glCarCover takes it
+          // down itself when the compile ends)
+          if (cover.shown && !(glCarCompile && appPhaseNow === "driving")) this.publish({ preparingCar: false });
+        } else if (!cover.shown && showroomCarCoverShows(nowMs, cover.fromMs)) {
+          cover.shown = true;
+          this.publish({ preparingCar: true });
+        }
+      }
       // A precompile that lets the frames draw (a car switch's opponents) leaves its MRT outputs bound between turns
       if (draw && prepared) frameDrawsBeside(renderer);
       // ...and steps the replay and the drawing (cameras, effects) by exactly one of its frames per drawn frame, none
@@ -7538,8 +7770,9 @@ export class DriveSession {
       if (rp.active && inMenu) exitReplay();
       const replaying = rp.active;
       const settingsNow = settings;
-      // Off behind the title menu and the setup screens (racingLineShown); the player's setting is left as it is
-      builtCircuit.racingLineMesh.visible = racingLineShown(settingsNow.racingLine);
+      // Off behind the title menu and the setup screens, and in a replay (racing-line-shown.ts); the player's setting is
+      // left as it is
+      builtCircuit.racingLineMesh.visible = lineShown(settingsNow.racingLine, replaying);
       // The wheel unplugged: pause rather than hand the car to whatever pad is left (no input this frame). In a replay
       // the replay pauses with it; in the menus it waits for the car, unless by then the wheel is back (or unbound) or
       // the player has picked another device to drive with.
@@ -7577,7 +7810,8 @@ export class DriveSession {
       // from outside it): the car stays where it is, unseen and unsent, and the camera follows the others. So does a
       // car back in a race after a reload, until the host's record of it puts it in its pit box (below)
       const watchRace = mpRaceOf(raceNow());
-      const watching = watchRace ? watchRace.spectating || watchRace.rejoinWaiting : multiplayerSync.watching && multiplayerSync.lobby !== null && !multiplayerSync.inScheduledRace;
+      // ... and a driver who retired the car (the recovery prompt): out of the race, watching the rest of it
+      const watching = watchRace ? watchRace.spectating || watchRace.rejoinWaiting || watchRace.selfRetired : multiplayerSync.watching && multiplayerSync.lobby !== null && !multiplayerSync.inScheduledRace;
       const driving = !inMenu && !frozen && !replaying && !watching && !device.wheelLost;
       // The broadcast feed films a race it watches from the trackside TV cameras
       if (broadcastFeed && watchRace && watching && cameraOverride === null) this.setCameraOverride("tv_side");
@@ -7600,10 +7834,12 @@ export class DriveSession {
       } else if (!cursorEligibleLast) {
         cursorEligibleLast = true;
         cursorOverUi = false;
-        cursorLastMoveMs = nowMs;
+        // (a drive resumed from the wheel or a pad: the mouse's own last move counts, so no cursor comes back with it)
+        if (cursorRestartsOnResume(device.source)) cursorLastMoveMs = nowMs;
         setCursorHidden(false);
-      } else if (!cursorHidden && !cursorOverUi && nowMs - cursorLastMoveMs >= CURSOR_HIDE_IDLE_MS) {
-        const modalOpen = document.querySelector('[role="dialog"], [role="menu"], [data-hud-editor]') !== null;
+      } else if (!cursorHidden && cursorHidesNow({ nowMs, lastMoveMs: cursorLastMoveMs, overUi: cursorOverUi, source: device.source })) {
+        // Something modal, an open menu or the HUD editor keeps it; a HUD card that only informs (the lap summary) does not
+        const modalOpen = document.querySelector(CURSOR_KEEP_SELECTOR) !== null;
         if (!modalOpen) setCursorHidden(true);
         else cursorLastMoveMs = nowMs;
       }
@@ -7640,6 +7876,7 @@ export class DriveSession {
       // With the GPU lost the notice over the game has the buttons: the pad's Menu must not open the pause menu under it
       let lightsPressed = false;
       let mfdPagePressed = false;
+      const towButtonBound = device.source === "wheel" ? settingsNow.wheel.buttons.towToPit != null : settingsNow.padButtons.towToPit != null;
       if (!inMenu && !gpuLost) {
         for (const action of device.pressed) {
           // polish:B any pad button skips the podium shot
@@ -7663,6 +7900,13 @@ export class DriveSession {
             continue;
           }
           if (!driving) continue;
+          // The Restart button while the recovery prompt offers a tow and the tow has no button of its own (no layout
+          // has one free): a tap restarts as ever, on release; held for a second it tows the car
+          if (action === "restart" && towOfferedLast && !towButtonBound) {
+            padRestartHeldSinceMs = nowMs;
+            padRestartRetireHold = false;
+            continue;
+          }
           // The camera button, like the key: a tap changes the view on release, held it opens the seat panel
           if (action === "camera") {
             padCameraHeldSinceMs = nowMs;
@@ -7683,6 +7927,14 @@ export class DriveSession {
           if (action !== "boost" && action !== "headlightFlash" && action !== "handbrake" && !isMfdDialAction(action)) runAction(action);
         }
 
+        if (padRestartHeldSinceMs !== null && (!driving || !device.held?.has("restart"))) {
+          // Let go before the tow began: the tap it was
+          padRestartHeldSinceMs = null;
+          // (not after a hold that asked to retire: between its two holds the button is let go, and that restarts nothing)
+          const askedRetire = padRestartRetireHold;
+          padRestartRetireHold = false;
+          if (driving && !tow.towing && !askedRetire) runAction("restart");
+        }
         if (padCameraHeldSinceMs !== null) {
           if (!driving) padCameraHeldSinceMs = null;
           else if (!device.held?.has("camera")) {
@@ -8008,6 +8260,11 @@ export class DriveSession {
         wheelFfb.stop();
         localContactSafety.armSpawnProtection(nowMs);
       }
+      // A towed car goes to its box (or, with no pit lane, to the back of the grid once its time is up) before its step
+      if (towMove) {
+        moveTowedCar(towMove === "grid", mpRace, mpFrame?.raceTimeS ?? 0, nowMs);
+        towMove = null;
+      }
       /** Other players' cars can touch this one: an online race, or a room's practice and qualifying */
       const online = mpRace !== null || isInOnlineRoom(multiplayerSync.status, peersOnTrack);
       /** Whether the car is stepped this frame: one held still (a grid before the lights, an online session's wait) keeps its last telemetry */
@@ -8087,7 +8344,8 @@ export class DriveSession {
           physics.telemetry.speedMs,
           physics.telemetry.race?.position,
           physics.sMeters,
-          track.totalLengthM
+          track.totalLengthM,
+          frameGap.speedHeld
         );
         if (startCall === "jump") console.info(`[race] jump start`);
         if (startCall === "verdict") {
@@ -8100,12 +8358,17 @@ export class DriveSession {
         }
         gridHeldLastFrame = gridHeld;
         startClutchIn = inputs.clutch ?? 0;
-        // The pit lane: limiter, speeding calls and the crew. Online in a private room's race, whose host judges its
-        // mandatory stops (mandatory-stops.ts), and in the hourly long race (a timed one), whose stops are free; the
-        // other open races, 15 minutes long, have no crew.
+        // The driver's own pedals, before the pit limiter and the crew take them (the recovery prompt's detector)
+        driverPedals.throttle = inputs.throttle;
+        driverPedals.brake = inputs.brake;
+        driverPedals.clutch = inputs.clutch ?? 0;
+        driverPedals.handbrake = inputs.handbrake ?? 0;
+        // The pit lane: limiter, speeding calls and the crew, in every session. Online a private room's host judges its
+        // mandatory stops (mandatory-stops.ts); a scheduled race's stops are free, in the hourly long race and, since
+        // Dec 2026, in the 15-minute ones (they had no crew: no repair, no box to stop in, no limiter in the lane).
         // The manual pit speed limiter works on track everywhere (including rolling-start formation and pitless tracks).
         if (pitStop.lane) {
-          pitStop.enabled = !mpRace || !multiplayerSync.inScheduledRace || mpRace.start.raceMinutes !== undefined;
+          pitStop.enabled = true;
           pitStop.stopsRequired = mpRace ? mpRace.pitStopsRequired : (aiField?.pitStopsRequired ?? 0);
           pitStop.twoDryCompoundsRequired = aiField && !mpRace ? requiresTwoDryCompounds(twoDryCompoundsRule, aiField.pitStopsRequired) : false;
           if (physics.telemetry.race?.phase === "racing") pitStop.noteCompound(physics.tireCompound);
@@ -8125,6 +8388,7 @@ export class DriveSession {
             damage: dmg?.overall ?? physics.telemetry.practiceDamage?.overall ?? 0,
             punctures: dmg?.punctured?.filter(Boolean).length ?? 0,
             canService: !coolDown.active && !aiField?.playerFrozen && physics.telemetry.race?.phase !== "finished",
+            guarded: frameGap.speedHeld,
           });
           if (step.speeding) {
             const detail = tx("game.pit.speeding", { limit: pitStop.limitKmh });
@@ -8156,12 +8420,22 @@ export class DriveSession {
           !physics.telemetry.pitLane && physics.telemetry.race?.phase === "racing"
             ? physics.telemetry.race.rollingFormation?.paceMs
             : undefined;
+        // An assisted launch holds a rolling start's formation pace by itself, in an AI race and online (race-start.ts
+        // `rollingAutoLimiterMs`); a manual launch leaves it to the driver and the Pit limiter key
+        const rollingAutoMs = coolDown.active
+          ? undefined
+          : rollingAutoLimiterMs({
+              paceMs: rollingPaceMs,
+              assisted: launchAssisted({ autoGearbox: settingsNow.autoGearbox, ownLaunch: settingsNow.race.launch, roomManualStart: mpRace?.start.manualStart }),
+              autopilot: physics.aiAutopilot,
+            });
         const effectiveLimiterMs =
           !coolDown.active && pitStop.limiterOn
             ? rollingPaceMs !== undefined && rollingPaceMs > 0
               ? Math.min(pitStop.limitKmh / 3.6, rollingPaceMs)
               : pitStop.limitKmh / 3.6
-            : undefined;
+            : rollingAutoMs;
+        rollingAutoLimiterOn = rollingAutoMs !== undefined;
         if (!coolDown.active) pitStop.filterInputs(inputs, Math.abs(physics.vxMs), effectiveLimiterMs);
         physics.speedLimiterMs = effectiveLimiterMs;
         // (the worker steps a frozen car no more than the page does)
@@ -8253,7 +8527,7 @@ export class DriveSession {
         return aheadMs < 0 || aheadMs > TAIL_STATE_AHEAD_MAX_MS;
       };
       // (a car back after a reload counts its laps from its pit box: none while it waits for the host's record)
-      if (mpRace && mpFrame && mpFrame.phase === "racing" && !frozen && !mpRace.spectating && !mpRace.rejoinWaiting) {
+      if (mpRace && mpFrame && mpFrame.phase === "racing" && !frozen && !mpRace.spectating && !mpRace.selfRetired && !mpRace.rejoinWaiting) {
         afterStep(() => {
           // (a car the worker ran on past the frame while the next was late, or one whose state of the frame is not here
           // yet: its lap clock at the time of its state, where a state already counted moves nothing)
@@ -8304,13 +8578,15 @@ export class DriveSession {
           // Reflect the driver's actual pit speed limiter on the rolling-start HUD gauge (never forced artificially)
           physics.telemetry.race = {
             ...status,
-            rollingFormation: { ...rfNow, limiterActive: !physics.aiAutopilot && pitStop.limiterOn },
+            rollingFormation: { ...rfNow, limiterActive: !physics.aiAutopilot && (pitStop.limiterOn || rollingAutoLimiterOn) },
           };
         }
         // Automatically release a manually engaged pit limiter when green flag drops on track (not in the pit lane)
-        if (wasRollingFormation && !rfNow && !physics.telemetry.pitLane && pitStop.limiterOn) {
+        // (and the assisted launch's own limiter with it)
+        if (wasRollingFormation && !rfNow && !physics.telemetry.pitLane && (pitStop.limiterOn || rollingAutoLimiterOn)) {
           pitStop.releaseManualLimiter();
           physics.speedLimiterMs = undefined;
+          rollingAutoLimiterOn = false;
         }
         wasRollingFormation = Boolean(rfNow);
         const penaltiesEnabled = !mpRace || mpRace.start.rules?.penalties !== false;
@@ -8321,7 +8597,8 @@ export class DriveSession {
                 Boolean(rfNow),
                 physics.telemetry.speedKmh,
                 rfNow?.paceMs ?? 0,
-                status?.phase === "racing"
+                status?.phase === "racing",
+                frameGap.speedHeld
               )
             : null;
         if (rollingCall === "penalty") {
@@ -8431,6 +8708,141 @@ export class DriveSession {
       physics.telemetry.runId = runId;
       playerAids.tick(physics, getTrackEnv().weather.lineWaterMm, nowMs);
       physics.telemetry.clutchControl = boundClutchControl;
+      // Why the car cannot move, for the HUD's recovery prompt (immobile-car.ts): only while the car is the driver's
+      // to drive in a session under way. A pause keeps what was found
+      if (!pauseHold) {
+        const raceSt = physics.telemetry.runId === runId ? physics.telemetry.race : undefined;
+        const limiterMs = physics.speedLimiterMs;
+        immobileNow = immobile.update({
+          dtS: dtSeconds,
+          eligible:
+            driving &&
+            !physics.aiAutopilot &&
+            !coolDown.active &&
+            !mpFrozen &&
+            !gridHeldLastFrame &&
+            !aiField?.playerFrozen &&
+            !podium.playing &&
+            physics.telemetry.pitLane == null &&
+            !pitStop.controlsLocked &&
+            (raceSt ? raceSt.phase === "racing" : raceNow().kind === "practice"),
+          // (either way: the telemetry's km/h reads 0 for a car going backwards, which is not standing)
+          speedKmh: Math.abs(physics.telemetry.speedMs) * 3.6,
+          throttle: driverPedals.throttle,
+          brake: driverPedals.brake,
+          clutch: driverPedals.clutch,
+          handbrake: driverPedals.handbrake,
+          gear: physics.telemetry.gear,
+          engineStalled: physics.telemetry.engineStalled === true,
+          // An online race's damage: an AI race ends on the player's, practice repairs its own (`practiceWreckS`)
+          terminal: mpRace?.damage?.terminal === true,
+          terminalReason: mpRace?.damage?.terminalReason,
+          fuelEmpty: aiField?.fuelUse === true && physics.telemetry.fuelKg <= 0,
+          offTrack: physics.telemetry.offTrack,
+          limiterHolds: limiterMs !== undefined && limiterMs !== null && limiterMs < 2,
+        });
+      }
+      // The ways out (car-recovery.ts). A tow to the pits: its control held for a second, or the prompt's own button.
+      // Not for an empty tank: no crew fuels a car here, so the tow would only move it
+      if (!pauseHold) {
+        const dmgSt = physics.telemetry.race?.damage;
+        const towLane = pitStop.lane;
+        const towBox = pitStop.box;
+        const towPit = Boolean(towBox && towLane && physics.restorePose);
+        const lastSlot = track.spawnGrid[track.spawnGrid.length - 1];
+        const plan = towPlan({
+          sM: physics.sMeters,
+          boxS: towBox && towLane && towPit ? towLane.trackSAt(towBox.laneM) : (lastSlot?.s ?? track.totalLengthM - 12),
+          lapLengthM: track.totalLengthM,
+          repairS: repairS(dmgSt?.overall ?? physics.telemetry.practiceDamage?.overall ?? 0, dmgSt?.punctured?.filter(Boolean).length ?? 0),
+          // An AI race's field counts the player's distance from the lap position alone, and is not the page's to rewind
+          countsForward: Boolean(aiField) && !mpRace,
+        });
+        const towOffered = immobileNow?.actions === true && immobileNow.cause !== "fuel";
+        const padTowHeld =
+          device.held?.has("towToPit") === true || (padRestartHeldSinceMs !== null && device.held?.has("restart") === true);
+        // The same control with the brake held asks to retire, so the two are never one slip apart
+        const controlHeld = driving && (towKeysDown.size > 0 || padTowHeld);
+        const brakeHeld = driverPedals.brake > 0.5;
+        const towStep = tow.update({
+          dtS: dtSeconds,
+          offered: towOffered,
+          held: controlHeld && !brakeHeld,
+          asked: recoveryAsked === "tow",
+          timeS: plan.timeS,
+        });
+        // Retiring: from an online race (said to the room, then watching it), or an AI race whose field can retire the
+        // player. Not for a car that merely stands off the road, and not in practice, which has nothing to retire from
+        const retireOffered =
+          immobileNow?.actions === true &&
+          immobileNow.cause !== "off_road" &&
+          !tow.towing &&
+          (mpRace ? !mpRace.spectating && !mpRace.selfRetired && mpFrame?.phase === "racing" : typeof aiField?.retirePlayer === "function");
+        const retireStep = retireAsk.update({ dtS: dtSeconds, offered: retireOffered, held: controlHeld && brakeHeld, asked: recoveryAsked === "retire" });
+        if (padRestartHeldSinceMs !== null && retireOffered && controlHeld && brakeHeld) padRestartRetireHold = true;
+        if (retireStep.retire && immobileNow) {
+          console.info(`[race] retired (${immobileNow.cause})`);
+          padRestartHeldSinceMs = null;
+          if (mpRace) mpRace.retire(immobileNow.reason ?? "damage");
+          else aiField?.retirePlayer?.();
+        }
+        recoveryAsked = null;
+        if (towStep.started && immobileNow) {
+          console.info(`[race] tow to the pits: ${plan.timeS} s (${immobileNow.cause})`);
+          padRestartHeldSinceMs = null;
+          towUnder = { cause: immobileNow.cause, reason: immobileNow.reason, pit: towPit };
+          if (towPit) towMove = "pit";
+        }
+        if (towStep.towing) pitStop.holdForTow(towStep.towing.leftS, towStep.towing.totalS);
+        if (towStep.done) {
+          // The car as new (an online race's damage too), its battery charged, and out through the pit exit on the
+          // lane's limiter; with no pit lane, now to the back of the grid
+          if (towUnder && !towUnder.pit) towMove = "grid";
+          repairCar();
+          physics.rechargeInPits?.();
+          pitStop.endTow();
+          towUnder = null;
+        }
+        // (a car out of fuel is offered no tow, only to retire: the Restart button is still the prompt's control then)
+        towOfferedLast = (towOffered || retireOffered) && !tow.towing;
+        if (towUnder && towStep.towing) {
+          recoveryNow = { cause: towUnder.cause, reason: towUnder.reason, towing: { leftS: towStep.towing.leftS, totalS: towStep.towing.totalS, pit: towUnder.pit } };
+        } else if (immobileNow) {
+          let control: StartClutchControl | undefined;
+          if ((towOffered || retireOffered) && activeClutchDevice !== "touch") {
+            const towKey = settingsNow.keys.towToPit?.[0];
+            const padButton = settingsNow.padButtons.towToPit ?? settingsNow.padButtons.restart;
+            const wheelButton = settingsNow.wheel.buttons.towToPit ?? settingsNow.wheel.buttons.restart;
+            control =
+              activeClutchDevice === "controller" && padButton != null
+                ? { pad: padButton }
+                : activeClutchDevice === "wheel" && wheelButton
+                  ? { name: stallNeutralWords().wheelButton(wheelButton) }
+                  : towKey
+                    ? { key: keyLabel(towKey) }
+                    : undefined;
+          }
+          // The brake as the device has it: a key, a controller's trigger, a wheel's pedal
+          let plus: StartClutchControl | undefined;
+          if (retireOffered && control) {
+            const brakeKey = settingsNow.keys.brake?.[0];
+            const padBrake = settingsNow.padTuning.pedalSources.brake;
+            plus =
+              activeClutchDevice === "controller" && padBrake?.kind === "button"
+                ? { pad: padBrake.button }
+                : activeClutchDevice === "keyboard" && brakeKey
+                  ? { key: keyLabel(brakeKey) }
+                  : { name: PAD_PEDAL_LABELS.brake };
+          }
+          recoveryNow = {
+            cause: immobileNow.cause,
+            reason: immobileNow.reason,
+            tow: towOffered ? { control, hold: towStep.hold, timeS: plan.timeS } : undefined,
+            retire: retireOffered && !retireStep.retire ? { control, plus, hold: retireStep.hold, confirm: retireStep.confirm } : undefined,
+          };
+        } else recoveryNow = undefined;
+      }
+      physics.telemetry.recovery = recoveryNow;
       // The stall banner names the device's real way to neutral (`neutral-control.ts`)
       physics.telemetry.neutralControl = physics.telemetry.engineStalled
         ? neutralControl(
@@ -8523,6 +8935,8 @@ export class DriveSession {
                 : physics.sMeters > track.pointToPoint.finishS && physics.sMeters <= track.pointToPoint.endS
                   ? undefined
                   : "run",
+              longFrame: frameGap.long,
+              freezeGrace: frameGap.freezeGrace,
             });
             // In an AI race, the verdict on the race's lap count (the car's own counts from its first crossing of the line,
             // the race's from the lights: the two move together, so the difference now carries the excursion's lap over)
@@ -8588,7 +9002,7 @@ export class DriveSession {
           scene.add(pitBoxVisual.group);
           seatPitBox();
         }
-        // Wherever the player can stop: practice and an AI race (not online, where `enabled` is off)
+        // Wherever the player can stop (`pitBoxShown`: the stop called, in the lane, or damage to repair)
         pitBoxVisual?.update(t.pit, pitStop.enabled, nowMs / 1000);
         pitGuide.update({
           wanted: settingsNow.pitGuide && pitStop.enabled && appPhaseNow === "driving" && pitGuideWanted(t.pit),
@@ -8706,12 +9120,15 @@ export class DriveSession {
 
       // Update 3D Dashed Dynamic Braking Line colors (green/yellow/red) ahead of the car (Reference Image 4)
       // The track-edge lines: on their setting while driving; in the pit lane only with the pit guide on
-      const edgesShown =
-        settingsNow.racingLineStyle.edges &&
-        !broadcastFeed &&
-        (appPhaseNow === "driving" || appPhaseNow === "loading") &&
-        (!physics.telemetry.pitLane || settingsNow.pitGuide);
-      builtCircuit.updateDynamicRacingLine(physics.sMeters, physics.vxMs, shownGuide, edgesShown);
+      const edgesShown = lineShown(settingsNow.racingLineStyle.edges, replaying) && (!physics.telemetry.pitLane || settingsNow.pitGuide);
+      // A replay is footage: the line is hidden (above) and not fed the live car, which stands where the replay left it.
+      // The frame that starts one takes the edge lines off the road
+      if (!replaying) {
+        builtCircuit.updateDynamicRacingLine(physics.sMeters, physics.vxMs, shownGuide, edgesShown);
+      } else if (!lineReplayWas) {
+        builtCircuit.updateDynamicRacingLine(physics.sMeters, physics.vxMs, shownGuide, false);
+      }
+      lineReplayWas = replaying;
 
       // Update 25 Hz BroadcastChannel + Cubic Hermite/Slerp Multiplayer & AI Opponents
       const carVelocityWorld = physics.worldVelocity
@@ -8762,10 +9179,13 @@ export class DriveSession {
           nearestPeerDistM,
         });
       });
+      const retiredAtS = mpRace?.retiredAtS ?? null;
+      const retiredSaying = retiredAtS !== null && mpFrame !== null && mpFrame.raceTimeS - retiredAtS < RETIRED_SAID_S;
       // With the GPU lost no state goes out: the others see this car go, not parked where it stopped
       const interpolatedPeers = multiplayerSync.update(
         nowMs,
-        gpuLost || watching ? null : {
+        // (a car its driver retired says so for a few seconds, as a ghost, then goes: `RETIRED_SAID_S`)
+        gpuLost || (watching && !retiredSaying) ? null : {
           driverCode: settingsNow.profile.code,
           teamColorHex: settingsNow.profile.color,
           liveryId: isModContentId(settingsNow.liveryId) ? null : settingsNow.liveryId,
@@ -8778,7 +9198,7 @@ export class DriveSession {
               : multiplayerSync.lobby
                 ? { id: "practice", dist: Math.round(physics.sMeters * 10) / 10, fin: null, best: mpPracticeBestMs, cmp: physics.tireCompound }
                 : undefined,
-          hz: guard?.self.flag || localSafety.ghost || undefined,
+          hz: guard?.self.flag || localSafety.ghost || retiredSaying || undefined,
           fl: playerFlashing || undefined,
           pit: localInPitlane || undefined,
           off: physics.telemetry.offTrack || undefined,
@@ -8854,7 +9274,7 @@ export class DriveSession {
         const away = tailStateAway();
         // A private room's host running race control: its own car's state, then race control's work for this frame
         if (mpRace?.stewardHost && mpFrame?.phase === "racing") {
-          if (!mpRace.spectating) mpRace.stewardIngest(
+          if (!mpRace.spectating && !mpRace.selfRetired) mpRace.stewardIngest(
             multiplayerSync.localPeerId,
             {
               timestampMs: hostMs,
@@ -8944,11 +9364,11 @@ export class DriveSession {
           if (mpRace.damage && driving && mpFrame.phase === "racing") damageFeed.update(mpRace.damage, physics);
           // polish:D yellow flags: a car stopped, off or going the wrong way on the road ahead (mp-flags.ts)
           // The race director's flag over the race: the car's own speed under it (race-flags.ts)
-          if (!mpRace.spectating && mpFrame.phase === "racing") {
+          if (!mpRace.spectating && !mpRace.selfRetired && mpFrame.phase === "racing") {
             const ownMs = vehicleOwnSpeedMs(track, physics.vehicleId, physics.sMeters);
             mpRace.flagTick(dtSeconds, Math.abs(physics.vxMs), (ownMs ?? Math.max(30, Math.abs(physics.vxMs))) * 3.6, !mpRace.rejoinWaiting);
           }
-          if (physics.telemetry.race && mpFrame.phase === "racing" && !mpRace.spectating) {
+          if (physics.telemetry.race && mpFrame.phase === "racing" && !mpRace.spectating && !mpRace.selfRetired) {
             flagMultiplayerRace(mpRace, physics.telemetry.race, track, tailPeers, dtSeconds, mpFrame.raceTimeS, physics.sMeters, (v, s) => vehicleOwnSpeedMs(track, v, s));
           }
         }
@@ -9368,8 +9788,11 @@ export class DriveSession {
       // The menus film the car from outside, whatever the player's camera is
       const inVr = renderer.xr.isPresenting;
       // In a headset always the driver's seat: a camera that moves the head for the player makes them sick
+      // The race results are up over the drive: its sound fades, and outside a headset the car is filmed from outside
+      const resultsBackdrop = resultsBackdropOn({ shown: resultsShown, driving: !inMenu, replaying, watching });
+      const resultsOrbit = resultsOrbitOn(resultsBackdrop, inVr) && !podium.playing;
       const mode: CameraMode =
-        inVr ? "cockpit" : inMenu || podium.playing || preRaceShow.playing || startShot.active ? "chase" : (clipRun?.cameraMode ?? cameraOverride ?? settings.camera ?? DEFAULT_DRIVING_CAMERA);
+        inVr ? "cockpit" : inMenu || podium.playing || preRaceShow.playing || startShot.active || resultsOrbit ? "chase" : (clipRun?.cameraMode ?? cameraOverride ?? settings.camera ?? DEFAULT_DRIVING_CAMERA);
       const view = CAMERA_MODES[mode];
       const lc26Cams = carRig.getCameraAnchors();
       const carFovDeg = lc26Cams ? lc26Cams.cockpit.fovDeg : FALLBACK_COCKPIT_FOV_DEG;
@@ -9422,7 +9845,8 @@ export class DriveSession {
         carRig.root.position.copy(renderCarPos);
         carRig.root.quaternion.copy(physics.worldQuaternion);
         // Watching: no car of its own on the road
-        carRig.root.visible = !watching;
+        // (nor while the car it replaces is still up: releaseOutgoingCar)
+        carRig.root.visible = !watching && !outgoingRig;
         carRig.chassisGroup.position.y = replaying ? 0 : physics.rideHeightOffsetM;
         if (physics.tyreVisuals) {
           playerWheels.tyres = physics.tyreVisuals;
@@ -9441,15 +9865,19 @@ export class DriveSession {
         // (the renderer again each frame too: a session disposed after this one was built must not leave it on WebGL)
         setCornerRigRenderer(prepared !== null);
         setCornerRigContext(renderCarPos);
-        carRig.updateFromTelemetry(
-          drawPlayerTelemetry,
-          replaying ? 0 : physics.pitchRad,
-          replaying ? 0 : physics.rollRad,
-          replaying ? rp.wheelRotRad : physics.wheelRotationRad,
-          drawDtS,
-          physics.tyreVisuals ? playerWheels : undefined
-        );
-        seatContactShadow(carRig.root, physics.tyreVisuals ? playerWheels : undefined);
+        // Not while the podium's parked-cars shot is on: it poses the car at rest itself, and two poses a frame made
+        // the parked wheels twitch
+        if (!podium.shot) {
+          carRig.updateFromTelemetry(
+            drawPlayerTelemetry,
+            replaying ? 0 : physics.pitchRad,
+            replaying ? 0 : physics.rollRad,
+            replaying ? rp.wheelRotRad : physics.wheelRotationRad,
+            drawDtS,
+            physics.tyreVisuals ? playerWheels : undefined
+          );
+          seatContactShadow(carRig.root, physics.tyreVisuals ? playerWheels : undefined);
+        }
         // Dirt from the simulated tyre dirt (held, not gathered, while a replay plays)
         updateCarSurface(
           carRig.root,
@@ -9507,7 +9935,15 @@ export class DriveSession {
               wingMirrors.dispose();
               wingMirrors = null;
             }
+            plainMirrors?.dispose();
+            plainMirrors = null;
             const glass = portedMirrorMeshes(portedBody);
+            // No mirrors marked in this GLB and none built another way (the GT3's patches): its authored mirror finish
+            // shows as it is, so it gets the off glass too while Car mirrors is off
+            if (!glass.length && !wingMirrors) {
+              const plain = new PlainMirrorGlass(portedBody);
+              if (plain.found) plainMirrors = plain;
+            }
             if (glass.length) {
               wingMirrors?.dispose();
               const extMirrorOverrides = carRig.getExtFx?.()?.getMirrorOverrides();
@@ -9635,6 +10071,8 @@ export class DriveSession {
             replayCamCar.wheelbaseM = physics.wheelbaseM;
             replayCamCar.cgHeightM = physics.cgHeightM;
             applyReplayCarTelemetry(replayFocusTelemetry, fc);
+            // Its own flaps, not the player's (the telemetry began as a copy of the player's car)
+            replayFocusTelemetry.overtakingRules = followedCarOvertakingRules(focusInfo?.vehicle, { vehicle: vehicleNow, rules: replayPlayerTelemetry.overtakingRules });
             replayCamCar.telemetry = replayFocusTelemetry;
             rp.buffer.velocityAt(rp.timeS, fc.id, replayFocusVel);
             camCar = replayCamCar;
@@ -9780,7 +10218,18 @@ export class DriveSession {
         // Handed back: the drive's camera starts over where the player sits, as after the show
         if (startShotWas && !startFilmed) cameraRig.reset();
         startShotWas = startFilmed;
-        const showCamera = placeShowCamera() || startFilmed || podium.placeCamera(camera, podiumView) || placeShowroom();
+        // Behind the results: a slow orbit of the player's car, on the orbit's own clock (it stands still under a pause)
+        resultsOrbitS = resultsOrbit ? resultsOrbitS + drawDtS : 0;
+        let resultsFilmed = false;
+        const showCamera =
+          placeShowCamera() ||
+          startFilmed ||
+          podium.placeCamera(camera, podiumView) ||
+          (resultsFilmed = placeResultsOrbit(camera, resultsOrbit, resultsOrbitS, carRig.root, reducedMotion?.matches ?? false)) ||
+          placeShowroom();
+        // Handed back (the results closed, a restart, a replay): the player's camera starts over where they sit
+        if (resultsOrbitWas && !resultsFilmed) cameraRig.reset();
+        resultsOrbitWas = resultsFilmed;
         // The camera effects at speed: the views on the car (and the chase cameras if asked), never in a headset, on three
         // screens or in the shows; all zero leaves every view and the post chain as they were
         const feelSettings = settingsNow.cameraFeel;
@@ -9924,6 +10373,11 @@ export class DriveSession {
       });
       audio?.setCameraMode(mode);
       audio?.setPaused(!(driving || replayAud.focusEngine));
+      // Behind the race results the whole drive (the engine, the other cars, the spotter) fades to silence on the
+      // player's volume, after the mix a replay clip records; back up when they drive on, restart or open the replay
+      resultsMix = stepResultsMix(resultsMix, resultsBackdrop, dtSeconds);
+      if (resultsMix < 1 || resultsMixWas < 1) audio?.setVolume(settingsNow.audio.volume * resultsMixGain(resultsMix));
+      resultsMixWas = resultsMix;
       if (replayAud.focusEngine) {
         audio?.update(rp.focusedCarId === "player" ? replayPlayerTelemetry : replayFocusTelemetry, dtSeconds);
       }
@@ -10493,6 +10947,9 @@ export class DriveSession {
           !(planNow?.halfMirrors && vmOn && wingMirrors?.outside && !view.mirrorsInShot) &&
           !podium.playing &&
           (warmupSettled || !prepared);
+        // Switched off by the player, in a view from the seat: the glass is dark, not the polished mirror the outside views
+        // show (which, with no live picture, was a flat bright polygon in front of the driver: wing-mirrors.ts)
+        const mirrorsOffInShot = view.mirrorsInShot && !carMirrorsOn(settingsNow.graphics, inVr);
         // On WebGL when the reflection probe is off (Low) or skipped, step ProbeReach once per frame so mirrors still cull
         if (!prepared && !probeStepped && mirrorReachSwitch.enabled && (vmActive || wingActive)) {
           reflectionProbe.viewReach.step();
@@ -10511,7 +10968,8 @@ export class DriveSession {
         // too, where they are the only rear view
         setPassScope("mirrors");
         try {
-          wingMirrors?.update(mirrorRefresh, wingActive, carRig.chassisGroup);
+          wingMirrors?.update(mirrorRefresh, wingActive, carRig.chassisGroup, mirrorsOffInShot);
+          plainMirrors?.setOff(mirrorsOffInShot);
         } finally {
           setPassScope(null);
         }
@@ -10862,6 +11320,7 @@ export class DriveSession {
       setCursorHidden(false);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener(RECOVERY_EVENT, onRecoveryAsk);
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
       containerRo?.disconnect();
       window.removeEventListener("resize", onResize);
@@ -10873,10 +11332,12 @@ export class DriveSession {
       multiplayerSync.onStatusChange = undefined;
       wheelDisplay?.dispose();
       wingMirrors?.dispose();
+      plainMirrors?.dispose();
       gt3Dash?.dispose();
       portedDash?.dispose();
       dropHeadlights(carHeadlights);
       reflectionProbe.untrack(carRig.root);
+      releaseOutgoingCar(0, true);
       carRig.dispose();
       disposeTree(carRig.root);
       carRig.root.removeFromParent();

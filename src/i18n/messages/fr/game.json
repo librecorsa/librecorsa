@@ -255,6 +255,7 @@
   },
   "physicsCheck": {
     "amgGt3": "Sa physique est vérifiée par rapport à la télémétrie d’une vraie GT3 Evo.",
+    "lcGt3": "Sa physique suit le règlement GT3 de la FIA et la balance de performance, sur une plateforme vérifiée par rapport à la télémétrie d’une vraie GT3 Evo.",
     "lc26": "Sa physique est vérifiée par rapport aux données de référence à partir desquelles elle a été construite.",
     "lc25": "Sa physique suit le règlement 2025 de la Formule 1 de la FIA et est vérifiée par rapport à la télémétrie des qualifications 2025.",
     "f12026": "Sa physique est vérifiée par rapport à la plage dans laquelle une monoplace 2026 devrait se situer.",
@@ -355,12 +356,17 @@
     "replay": "Replay instantané",
     "mfdPage": "Page MFD suivante",
     "mfd": "Ouvrir / fermer le MFD",
+    "mfdUp": "MFD haut (ligne précédente)",
+    "mfdDown": "MFD bas (ligne suivante)",
+    "mfdPrev": "MFD gauche (valeur −)",
+    "mfdNext": "MFD droite (valeur +)",
     "hud": "Afficher / masquer le HUD",
     "board": "Ouvrir / fermer le classement",
     "gtSimList": "Liste ACC-Like : relatif / classement",
     "headlights": "Phares allumés / éteints",
     "headlightFlash": "Appels de phares (maintenir)",
     "pitLimiter": "Limiteur de vitesse",
+    "towToPit": "Remorquer aux stands (maintenir)",
     "tearOff": "Film détachable de la visière",
     "extraA": "Commande auxiliaire A",
     "extraB": "Commande auxiliaire B",
@@ -397,6 +403,7 @@
     "headlights": "Phares (appui bref : appels de phares, maintenir : allumés / éteints)",
     "headlightFlash": "Appels de phares (maintenir)",
     "pitLimiter": "Limiteur de vitesse",
+    "towToPit": "Remorquer aux stands (maintenir)",
     "tearOff": "Film détachable de la visière",
     "extraA": "Commande auxiliaire A",
     "extraB": "Commande auxiliaire B",
@@ -902,6 +909,7 @@
     "nextLapToo": "Tour suivant aussi",
     "offTrack": "Hors de la piste",
     "touchedBarrier": "A touché la barrière",
+    "freezeNoStrike": "Pas de pénalité : le jeu s’est figé",
     "positionHandedBack": "Position rendue",
     "advantageGivenBack": "Avantage rendu",
     "noFurtherAction": "Pas de suite donnée",
@@ -953,6 +961,10 @@
     "openingLapGhost": "Tour 1 : pas de contact",
     "openingLapGhostDetail": "Les voitures se traversent jusqu’au tour 2",
     "openingLapGhostDetailKm": "Les voitures se traversent sur les {km} premiers km",
+    "openingLapGhostEnding": "Contact actif dans {seconds}",
+    "openingLapGhostEndingDetail": "Les voitures ne se traverseront plus",
+    "openingLapGhostEnded": "Contact actif",
+    "openingLapGhostEndedDetail": "Les voitures peuvent désormais se toucher",
     "disqualified": "Disqualifié",
     "carDisqualified": "{car} disqualifié",
     "reasonIncidentLimit": "Trop de collisions",
@@ -1055,7 +1067,8 @@
     "passwordUnsupported": "Les mots de passe de salon nécessitent l’adresse sécurisée (https) du jeu. Ouvrez-le depuis celle-ci, ou jouez sans mot de passe.",
     "passwordNeedsServer": "Les mots de passe de salon nécessitent le serveur du salon, indisponible pour le moment. Réessayez plus tard, ou jouez sans mot de passe.",
     "roomPasswordNeeded": "Le salon {code} est protégé par un mot de passe. Saisissez-le puis appuyez sur Rejoindre.",
-    "roomPasswordWrong": "Ce mot de passe est incorrect pour le salon {code}."
+    "roomPasswordWrong": "Ce mot de passe est incorrect pour le salon {code}.",
+    "passwordCaseSensitive": "Les mots de passe sont sensibles à la casse : vérifiez les majuscules."
   },
   "downloads": {
     "windowsZipNote": "Décompressez-le dans un dossier où vous avez les droits d’écriture (pas dans Program Files) et lancez LibreCorsa.exe dans le dossier LibreCorsa. Tant que sa signature de code via SignPath Foundation n’est pas approuvée, SmartScreen peut le bloquer : cliquez sur Informations complémentaires, puis sur Exécuter quand même.",
@@ -1132,6 +1145,7 @@
     "restartMulligan": "{count, plural, one {Coûte un mulligan : # restant} other {Coûte un mulligan : # restants}}",
     "carAutoSwitched": "Passé à {car} : salon verrouillé sur {rule}",
     "carBlockedByLobby": "Voiture verrouillée sur {rule} dans ce salon",
+    "carChangedTo": "Voiture changée : {name}",
     "racingLineHeld": "L’hôte a fixé la trajectoire idéale pour ce salon",
     "webgpuFallback": "Ultra n'a pas pu démarrer WebGPU ici : Élevée est utilisé pour l'instant",
     "webgpuFirefox": "Le WebGPU d'Ultra ne fonctionne pas encore sur Firefox : Élevée est utilisé",
@@ -1145,10 +1159,10 @@
     "soundOnFirstInput": "Le son démarre à votre première touche, clic, toucher ou bouton de manette.",
     "fixedRace": "Imposé pour cette course",
     "setupFixedRace": "Cette course utilise les réglages d’origine de la voiture. Appliquez ceux-ci après la course",
-    "trialEndedForFixedRace": "Contre-la-montre terminé : cette course met les réglages d’origine de la voiture et le carburant de course pour le multijoueur",
     "saveAllSaved": "Enregistré. Le fichier contient votre clé de pilote : toute personne qui l’a peut publier des temps en votre nom.",
     "saveAllBlocked": "Ce navigateur bloque l’enregistrement du fichier",
-    "trialEndedForRace": "Contre-la-montre terminé : vos propres réglages et votre carburant reviennent sur la voiture pour le multijoueur"
+    "trialEndedForRace": "Contre-la-montre terminé : vos propres réglages et votre carburant reviennent sur la voiture pour le multijoueur",
+    "trialEndedForFixedRace": "Contre-la-montre terminé : cette course met les réglages d’origine de la voiture et le carburant de course pour le multijoueur"
   },
   "telemetryHud": {
     "menu": "Menu",
@@ -1210,7 +1224,8 @@
   },
   "playError": {
     "title": "Le simulateur s’est arrêté",
-    "body": "WebGL ou la physique n’a pas pu démarrer. Mettre à jour votre navigateur ou votre pilote graphique, ou activer l’accélération matérielle, règle généralement le problème.",
+    "body": "Le jeu s’est arrêté à cause d’une erreur inattendue. Appuyez sur « Relancer le simulateur » pour revenir ; si cela se reproduit, envoyez un rapport avec le texte de l’encadré gris.",
+    "translated": "La traduction de votre navigateur a modifié la page et le jeu n’a pas pu continuer. Désactivez la traduction pour librecorsa.org et rechargez la page.",
     "detail": "Détail de l’erreur",
     "restart": "Relancer le simulateur"
   },

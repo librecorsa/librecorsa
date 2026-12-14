@@ -1,16 +1,16 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { useTranslations } from "use-intl/react";
-import { Button, Toast, Well } from "@/components/ui";
+import React, { useEffect, useRef, useState } from "react";
+import { useLocale, useTranslations } from "use-intl/react";
+import { Button, Well, notifications, notify } from "@/components/ui";
 import { accountActions, useAccountState, type FirstSyncChoice, type SaveSummary } from "@/lib/account/account-store";
 import { accountWords } from "@/lib/account/account-words";
 import { AccountDialog } from "./AccountDialog";
 import { formatAgo, joinQuestion } from "./format";
 import { accountUi, useAccountUi } from "./ui-state";
 
-/** How long a sign-in's notice stays up (ms) */
-const NOTICE_MS = 6000;
+/** The one place a sign-in's notice shows: a new one takes the old one's place */
+const NOTICE_ID = "account-notice";
 
 /**
  * A question about the account waits for a menu: the title menu or Settings, never the loading screen (which takes
@@ -70,24 +70,44 @@ export function AccountDialogs() {
   const showJoin = menu && state.join !== null && (state.joining || (!autoJoining && !accountUi.codeJoinStands(ui)));
   const showFirstSync = menu && state.join === null && state.firstSync !== null && !ui.firstSyncDeferred;
 
+  // Each question stays drawn while its dialog leaves; a new one starts clean (busy and error from before gone)
+  const join = useQuestion(state.join);
+  const firstSync = useQuestion(state.firstSync);
+
   return (
     <>
-      {state.join ? (
+      {join.shown ? (
         <JoinDialog
+          key={join.round}
           open={showJoin}
-          driverName={state.join.driverName}
-          providers={state.join.providers}
+          driverName={join.shown.driverName}
+          providers={join.shown.providers}
           joining={state.joining}
           error={joinError}
           onError={setJoinError}
         />
       ) : null}
-      {state.firstSync ? (
-        <FirstSyncDialog open={showFirstSync} local={state.firstSync.local} cloud={state.firstSync.cloud} />
+      {firstSync.shown ? (
+        <FirstSyncDialog key={firstSync.round} open={showFirstSync} local={firstSync.shown.local} cloud={firstSync.shown.cloud} />
       ) : null}
       <AccountNotice />
     </>
   );
+}
+
+/**
+ * The question asked now, or the last one while its dialog leaves; `round` counts the questions, so a new one (the
+ * value appearing again) starts its dialog afresh, as mounting it did
+ */
+function useQuestion<T>(value: T | null): { shown: T | null; round: number } {
+  const ref = useRef({ shown: value, round: 0, prev: value });
+  const q = ref.current;
+  if (value !== q.prev) {
+    if (q.prev === null) q.round += 1;
+    q.prev = value;
+  }
+  if (value !== null) q.shown = value;
+  return { shown: q.shown, round: q.round };
 }
 
 function JoinDialog({
@@ -177,7 +197,7 @@ function SaveSide({ title, summary }: { title: string; summary: SaveSummary }) {
     <Well className="flex min-w-0 flex-col gap-1.5 px-4 py-3 short:gap-1 short:py-2.5">
       <h3 className="lc-row-label m-0">{title}</h3>
       {/* One line on a short screen, so the choices stay in view */}
-      <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-[14px] leading-[1.45] text-lc-chalk short:flex-row short:flex-wrap short:gap-x-3">
+      <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-lc-ui leading-[1.45] text-lc-chalk short:flex-row short:flex-wrap short:gap-x-3">
         <li>{tx.rich("bestLaps", { count: summary.bestLaps, n })}</li>
         <li>{tx.rich("setups", { count: summary.setups, n })}</li>
         <li>{tx.rich("races", { count: summary.races, n })}</li>
@@ -243,20 +263,40 @@ function FirstSyncDialog({ open, local, cloud }: { open: boolean; local: SaveSum
   );
 }
 
-/** What a sign-in or an account action said, for a few seconds at the foot of the screen (the game and /account) */
+/**
+ * What a sign-in or an account action said, as a notification (docs/DESIGN.md section 11): over the screen open in the
+ * game, at the top of /account. Closing it, or its time running out, clears it from the account side
+ */
 export function AccountNotice() {
   const { notice } = useAccountState();
+  // Said again in place when the language changes
+  const locale = useLocale();
+  const words = notice ? accountWords(notice.text) : null;
+  const shown = useRef<typeof notice>(null);
   useEffect(() => {
-    if (!notice) return;
-    const id = window.setTimeout(() => accountActions.dismissNotice(), NOTICE_MS);
-    return () => window.clearTimeout(id);
-  }, [notice]);
-  return (
-    <div
-      aria-live="polite"
-      className="lc-ui-zoom pointer-events-none fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] left-[max(1rem,env(safe-area-inset-left))] z-(--z-lc-notice) mx-auto flex w-fit max-w-[calc(100%-2rem)] justify-center"
-    >
-      {notice ? <Toast tone={notice.kind === "ok" ? "good" : "bad"}>{accountWords(notice.text)}</Toast> : null}
-    </div>
-  );
+    if (!notice || !words) {
+      if (shown.current) {
+        shown.current = null;
+        notifications.dismiss(NOTICE_ID, "program");
+      }
+      return;
+    }
+    if (shown.current === notice) {
+      notifications.update(NOTICE_ID, { title: words });
+      return;
+    }
+    if (shown.current) notifications.dismiss(NOTICE_ID, "replaced");
+    shown.current = notice;
+    notify({
+      id: NOTICE_ID,
+      tone: notice.kind === "ok" ? "success" : "danger",
+      title: words,
+      onDismiss: (reason) => {
+        if (reason === "replaced" || shown.current !== notice) return;
+        shown.current = null;
+        accountActions.dismissNotice();
+      },
+    });
+  }, [notice, words, locale]);
+  return null;
 }

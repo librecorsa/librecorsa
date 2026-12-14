@@ -404,6 +404,14 @@ const DIFF_BRAKE_PHASE = [0.02, 0.2] as const;
 const DIFF_POWER_PHASE = [0.1, 0.4] as const;
 const DIFF_TURNED_IN_DEG = [1, 6] as const;
 const DIFF_HISPD_BLEND_KMH = 20;
+/**
+ * The rev limiter's band, as a share of the limiter's rpm: the combustion torque (and a motor's drive) tapers from all
+ * of it this far under the limiter to none at it, so flat out the engine settles inside the band on the torque the road
+ * takes, and past the limiter the engine's overrun drag comes in over the same band. 0.3 %: within 1 km/h of the
+ * limiter's speed at 300 km/h, under every car's gap from its up-shift point to its limiter (1 % at the least) and
+ * inside the 60 rpm the limiter's sound listens under it (scripts/verify/verify-rev-limiter.ts)
+ */
+const REV_LIMITER_BAND = 0.003;
 /** Throttle pedal over which a four-wheel-drive car's centre coupling comes in: open off the throttle */
 const AWD_THROTTLE_ENGAGE = 0.05;
 /** Brake pedal by which the centre coupling has let go: an electronic coupling releases on the brakes (ABS) */
@@ -5383,6 +5391,10 @@ export class VehiclePhysics {
       this.electricOnly = this.electricDrive?.electricOnly === true;
     }
 
+    // An auto clutch never leaves its engine stopped: whatever dragged it under its stall speed, the starter fires it
+    // again (the stall controller only runs with a manual clutch, so nothing else would)
+    if (!manualClutch && !this.electricOnly && this.engineOmega < stallOmega) this.engineOmega = idleOmega;
+
     // ---- clutch engagement
     const cl = cfg.clutch;
     let engage = 0;
@@ -5410,7 +5422,9 @@ export class VehiclePhysics {
         }
         const lockRpm = biteRpm + (cl.lockRpm - cl.biteRpm);
         const t = clamp((rpm - biteRpm) / (lockRpm - biteRpm), 0, 1);
-        engage = wheelSideRpm >= lockRpm ? 1 : t * t * (3 - 2 * t);
+        // Locked by the wheels only when they turn with the gear: wheels turning against it at speed (a car thrown
+        // backwards) held the clutch shut on the throttle and dragged the engine to a stop it never left
+        engage = wheelSideForwardRpm >= lockRpm ? 1 : t * t * (3 - 2 * t);
         // Anti-stall: off the pedal, with the wheels turning slower than the engine idles, the auto-clutch lets go. The
         // idle controller holds the engine at or above some cars' bite speed, and its torque through the slipping clutch
         // walked a car standing on the grid away. A pedal past 5 % has the whole clutch again, for the launch. Wheels
@@ -5452,7 +5466,17 @@ export class VehiclePhysics {
     }
 
     // ---- ICE (with live Engine Torque Map 1..5)
-    if (rpm >= gb.gears.redline_rpm) this.limiterTimer = eng.limiterCutS;
+    // The rev limiter holds the engine at its limit: it takes the combustion away over a narrow band up to the limiter
+    // (`REV_LIMITER_BAND`) and leaves the throttle open, so the engine's overrun drag doesn't slow the car at each cut
+    // (a limiter that shut the throttle for a cycle took a 488 GTE from 268 to 259 km/h in sixth, again and again).
+    // Past the limiter (a down-shift that lands over it, a wheel in the air) the overrun drag comes in over the same
+    // band, whatever the pedal: nothing burns there
+    const limiterBandRpm = REV_LIMITER_BAND * gb.gears.redline_rpm;
+    const limiterShare = clamp((gb.gears.redline_rpm - rpm) / limiterBandRpm, 0, 1);
+    const limiterOverrun = clamp((rpm - gb.gears.redline_rpm) / limiterBandRpm, 0, 1);
+    // The limiter at work, held for one of its cycles so the hybrid's harvest and torque arbitration don't chatter in
+    // and out with the engine's speed in the band
+    if (limiterShare < 1) this.limiterTimer = eng.limiterCutS;
     const mapIdx = clamp(Math.round(this.engineMap), 1, 5);
     const engineMapTorqueScale = ENGINE_MAP_TORQUE_SCALE[mapIdx - 1] ?? 1.0;
     // The softer low-gear pedal: the driver's own choice (engine maps 4 and 5), and on a power unit with a wet pedal map
@@ -5491,7 +5515,6 @@ export class VehiclePhysics {
       const idleFloor = clamp((eng.idleRpm + 200 - rpm) / 800, 0, 0.15) * idleScale;
       plate = Math.max(this.icePlate, idleFloor);
     }
-    if (this.limiterTimer > 0) plate = 0;
     // A managed up-shift takes the drive away while it lasts: the spark, and with it the MGU-K's deployment below
     const shiftCut = gb.upshiftCutS !== undefined && this.sinceUpshiftS < gb.upshiftCutS;
     // A road car's cut is the driver's foot off: the throttle shuts too, and the engine slows on its overrun drag
@@ -5591,11 +5614,11 @@ export class VehiclePhysics {
     const lugScale = this.stall.stalled ? 0 : manualClutch && rpm < stallRpm ? clamp(rpm / stallRpm, 0, 1) : 1;
     const gearTorqueScale = this.luts.torqueByGear && this.gear > 0 ? this.luts.torqueByGear.evaluate(this.gear) : 1;
     const tCombustionMax =
-      (lugScale * gearTorqueScale * this.luts.power.evaluate(rpm) * engineMapTorqueScale * airShare * ramShare * this.coolantDerate() * 1000) / omegaE;
+      (limiterShare * lugScale * gearTorqueScale * this.luts.power.evaluate(rpm) * engineMapTorqueScale * airShare * ramShare * this.coolantDerate() * 1000) / omegaE;
     const tCombustionFull = plate * tCombustionMax;
     const tCombustion = tCombustionFull * sparkShare;
     const coastSpinScale = this.stall.stalled ? clamp(this.engineOmega / 30, 0, 1) : 1;
-    const tCoast = (1 - plate) * this.luts.coast.evaluate(rpm) * mode.coastTorqueScale * this.engineBrakingScale * coastSpinScale;
+    const tCoast = Math.max(1 - plate, limiterOverrun) * this.luts.coast.evaluate(rpm) * mode.coastTorqueScale * this.engineBrakingScale * coastSpinScale;
     let tIce = tCombustion * boostShare - tCoast;
     // The same at the full spark, for the next step's spark-first split: one read back after the cut would count the cut
     // as the motor's larger share, and a held cut would take more each step
@@ -5847,14 +5870,15 @@ export class VehiclePhysics {
         // Both motors' delivery controls every step, their filters running whatever the car does. The push button asks
         // them for all (`buttonOverride`); an empty battery, a spent lap's ration, the pit limiter holding the car back,
         // the engine's charging first stop both;
-        // the one at the gearbox stops at the limiter and out of the forward gears, the other's out of them too
+        // the one at the gearbox stops past the limiter (the engine driven over it; held on it, the limiter takes its
+        // torque with the engine's, below) and out of the forward gears, the other's out of them too
         const button = acct.buttonOverride === true && this.electricDriveButton;
         const uCrank = edMode.crank ? this.deliveryShare(edMode.crank, luts.crank, this.crankDeliveryFilter, inp, speedKmh, rpm, h) : 0;
         const uAxle = edMode.axle ? this.deliveryShare(edMode.axle, luts.axle, this.axleDeliveryFilter, inp, speedKmh, rpm, h) : 0;
         let u = button ? 1 : uCrank;
         let uF = button ? 1 : uAxle;
         if (edSoc <= 0 || !inRation || this.electricDrivePitLimited || chargeFirst) u = uF = 0;
-        if (this.gear <= 0 || rpm >= gb.gears.redline_rpm || !coupledEd) u = 0;
+        if (this.gear <= 0 || limiterOverrun >= 1 || !coupledEd) u = 0;
         if (this.gear <= 0 || !this.luts.eAxle) uF = 0;
         u *= sustain;
         uF *= sustain;
@@ -5980,7 +6004,9 @@ export class VehiclePhysics {
       const fillCap = Math.min(this.luts.mgukDeploy.evaluate(rpm), fillW / kOmega);
       tK = Math.max(tK, Math.min(fillCap * motorShare, tK + turboDeficit));
     }
-    if (this.limiterTimer > 0 && tK > 0) tK = 0;
+    // The limiter takes the motor's drive away with the engine's, over the same band; so does damage that puts the car
+    // out (`damagePowerMult`: a hybrid would otherwise creep on on its motor with the engine dead)
+    if (tK > 0) tK *= limiterShare * this.damagePowerMult;
     // A regulated limit on the power at the driven shafts (`EngineData.outputPowerCap`), which carry the crank's torque
     // less the gearbox's losses: the engine gives way to the motor's deployment, then the motor to the limit
     const powerCap = this.luts.powerCap;
@@ -6102,7 +6128,7 @@ export class VehiclePhysics {
         // Its share as Assetto Corsa's battery let it have (`ElectricDriveAccounting`), eased off from 12 % to 25 % wheelspin
         if (acAxleShare > 0 && grounded) {
           const spin = Math.max(W[el].slipRatio, W[er].slipRatio);
-          eAxleNm = table * acAxleShare * clamp((0.25 - spin) / 0.13, 0, 1);
+          eAxleNm = table * acAxleShare * clamp((0.25 - spin) / 0.13, 0, 1) * this.damagePowerMult;
           wW[el] += (left * eAxleNm * h) / Iw[el];
           wW[er] += ((1 - left) * eAxleNm * h) / Iw[er];
         }
@@ -6112,14 +6138,14 @@ export class VehiclePhysics {
           const luts = this.deliveryLuts[this.electricDriveMode] ?? this.deliveryLuts[0];
           const spin = Math.max(W[el].slipRatio, W[er].slipRatio);
           const share = this.deliveryShare(edMode.axle, luts.axle, this.axleDeliveryFilter, inp, speedKmh, rpm, h);
-          eAxleNm = table * share * clamp((0.25 - spin) / 0.13, 0, 1) * edHeld;
+          eAxleNm = table * share * clamp((0.25 - spin) / 0.13, 0, 1) * edHeld * this.damagePowerMult;
           wW[el] += (left * eAxleNm * h) / Iw[el];
           wW[er] += ((1 - left) * eAxleNm * h) / Iw[er];
         }
       } else if (this.gear > 0 && inp.throttle > 0 && grounded) {
         const spin = Math.max(W[el].slipRatio, W[er].slipRatio);
         const held = bat ? clamp(this.eAxleCharge / E_AXLE_FADE_CHARGE, 0, 1) : 1;
-        eAxleNm = table * clamp(inp.throttle, 0, 1) * clamp((0.25 - spin) / 0.13, 0, 1) * held;
+        eAxleNm = table * clamp(inp.throttle, 0, 1) * clamp((0.25 - spin) / 0.13, 0, 1) * held * this.damagePowerMult;
         wW[el] += (left * eAxleNm * h) / Iw[el];
         wW[er] += ((1 - left) * eAxleNm * h) / Iw[er];
       }
@@ -6206,8 +6232,9 @@ export class VehiclePhysics {
     let lockTorque = diff.preload;
     // Four-wheel drive (`AwdData`): the centre coupling's row and the coupled axle's differential. The coupling row
     // (J = ½ on each coupled wheel, −½ on each driven one; its impulse is the coupled axle's torque × h) is a damper of
-    // `rampNmPerRadS`, implicit as the halfshafts' soft rows (γ = 1 / (h · ramp), no spring), clamped one way: in the
-    // drive direction (backwards in reverse), up to `maxTorqueNm`, and only on the throttle
+    // `rampNmPerRadS`, implicit as the halfshafts' soft rows (γ = 1 / (h · ramp), no spring), clamped: in the drive
+    // direction (backwards in reverse) up to `maxTorqueNm`, only on the throttle; the other way up to `overrunTorqueNm`
+    // (none unless the car has one), only off it
     const awd = cfg.awd;
     let accX = 0;
     let accS = 0;
@@ -6234,8 +6261,17 @@ export class VehiclePhysics {
       // forward gear; reverse and neutral, and every car without one, the one figure
       const byGear = awd.centre.maxTorqueByGear && this.gear > 0 ? this.luts.awdCentreByGear : null;
       const cap = (byGear ? byGear.evaluate(this.gear) : awd.centre.maxTorqueNm) * gate * h;
-      if (ratio < 0) xLo = -cap;
-      else xHi = cap;
+      // Off the throttle a coupling with an overrun torque (`overrunTorqueNm`) stays partly closed the other way, the
+      // driven axle's wheels held back by the engine running behind the coupled one's: it hands the coupled axle that
+      // much of the engine braking, on the brakes too
+      const capOverrun = (awd.centre.overrunTorqueNm ?? 0) * (1 - clamp(inp.throttle / AWD_THROTTLE_ENGAGE, 0, 1)) * h;
+      if (ratio < 0) {
+        xLo = -cap;
+        xHi = capOverrun;
+      } else {
+        xHi = cap;
+        xLo = -capOverrun;
+      }
       mS = 1 / (1 / Iw[sl] + 1 / Iw[sr]);
       const sd = awd.secondaryDiff;
       lockPowerS = sd.power * sd.friction_faces * cot(sd.power_ramp_deg);

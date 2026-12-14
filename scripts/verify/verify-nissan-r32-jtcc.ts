@@ -322,13 +322,22 @@ console.log('\n== Four-wheel drive');
     let onBrakes = 0;
     let lifted = 0;
     run(car, 2, () => ({ throttle: 1, brake: 0, steer: 0 }));
+    let back = 0;
     run(car, 1, () => ({ throttle: 0, brake: 0, steer: 0 }), (c, t) => {
-      if (t > 0.2) lifted = Math.max(lifted, c.centreCouplingTorqueNm);
+      if (t > 0.2) {
+        lifted = Math.max(lifted, c.centreCouplingTorqueNm);
+        back = Math.min(back, c.centreCouplingTorqueNm);
+      }
     });
     run(car, 2, () => ({ throttle: 0, brake: 1, steer: 0 }), (c) => {
-      onBrakes = Math.max(onBrakes, Math.abs(c.centreCouplingTorqueNm));
+      onBrakes = Math.max(onBrakes, c.centreCouplingTorqueNm);
+      back = Math.min(back, c.centreCouplingTorqueNm);
     });
-    check('Off the throttle and on the brakes the coupling is open', lifted === 0 && onBrakes === 0, `lifted ${fmt(lifted, 1)} Nm, braking ${fmt(onBrakes, 1)} Nm`);
+    // It was open off the throttle (0 Nm either way) until the coupling got its overrun torque (`overrunTorqueNm`,
+    // 400 Nm): it still drives nothing forward there, and hands the fronts engine braking up to that
+    const overrun = C.awd!.centre.overrunTorqueNm ?? 0;
+    check('Off the throttle and on the brakes the coupling drives nothing, and takes the fronts at most its overrun torque of the engine braking', lifted === 0 && onBrakes === 0 && overrun === 400 && back < -50 && back >= -overrun - 1e-6,
+      `lifted ${fmt(lifted, 1)} Nm, braking ${fmt(onBrakes, 1)} Nm, the other way at most ${fmt(-back, 0)} of ${overrun} Nm`);
   }
   // A flat-out pull through the gears on dry tarmac: between the changes (the coupling lets go for each one) its torque
   // and the axles' speeds don't ring
@@ -376,6 +385,49 @@ console.log('\n== Traction control through the adapter');
   const raw = exit('pro');
   // The assisted TC reads the axle that spins the more of the two driven ones
   check('Assisted TC holds the wheelspin on a damp road above 40 km/h', tc < 0.15 && tc < raw * 0.7, `mean worst-wheel slip ${fmt(tc, 2)} with TC, ${fmt(raw, 2)} without`);
+
+  // A corner's exit: floored from 40 km/h in second with 60 % of the steering on, for 3 s. TC + ABS (semi-pro) has TC 3
+  // on its dial; Pro has none (the car raced without, and its dial stays off there)
+  const cornerExit = (preset: 'pro' | 'semi_pro', gear: number, wet: boolean) => {
+    const sim = createNissanR32Sim(pad);
+    sim.assistPreset = preset;
+    sim.autoGearbox = false;
+    if (wet) sim.setWeatherSample(damp);
+    sim.teleportToDistance(2000, 40 / 3.6);
+    let pressed = -1;
+    for (let t = 0; t < 3; t += DT) {
+      const g = sim.telemetry.gear;
+      const up = g < gear && t - pressed > 0.5;
+      const down = g > gear && t - pressed > 0.5;
+      if (up || down) pressed = t;
+      if (wet) sim.setWeatherSample(damp);
+      sim.step(DT, { throttle: THREE.MathUtils.clamp(0.2 + 0.5 * (40 / 3.6 - sim.vxMs), 0, 1), shiftUp: up, shiftDown: down, analogSteer: 0.6 * Math.min(1, t), steerRim: true });
+    }
+    const out = { gear: sim.telemetry.gear, slip: 0, yaw: 0, beta: 0 };
+    for (let t = 0; t < 3; t += DT) {
+      if (wet) sim.setWeatherSample(damp);
+      sim.step(DT, { throttle: 1, analogSteer: 0.6, steerRim: true });
+      const w = sim.vehicle.wheels;
+      out.slip = Math.max(out.slip, w[2].slipRatio, w[3].slipRatio);
+      out.yaw = Math.max(out.yaw, Math.abs(sim.yawRateRadS));
+      out.beta = Math.max(out.beta, (Math.abs(Math.atan2(sim.vyMs, Math.max(1, Math.abs(sim.vxMs)))) * 180) / Math.PI);
+    }
+    return out;
+  };
+  const say = (o: { slip: number; yaw: number; beta: number }) => `rear slip ${fmt(o.slip, 2)}, ${fmt(o.yaw, 2)} rad/s, ${fmt(o.beta, 1)}° of body slip`;
+  check('TC + ABS has TC 3 on its dial, Pro none', NISSAN_R32_SIM_PROFILE.assistDials?.semi_pro?.tcLevel === 3 && NISSAN_R32_SIM_PROFILE.assistDials?.pro?.tcLevel === 0, `semi-pro TC ${NISSAN_R32_SIM_PROFILE.assistDials?.semi_pro?.tcLevel}`);
+  const dampOff = cornerExit('pro', 2, true);
+  const dampTc = cornerExit('semi_pro', 2, true);
+  check('Floored out of a damp corner in second from 40 km/h: TC 3 holds what spins without it (rear slip under a third, yaw under 70 %, under 8° of body slip)',
+    dampOff.gear === 2 && dampTc.gear === 2 && dampOff.beta > 20 && dampTc.slip < dampOff.slip / 3 && dampTc.yaw < 0.7 * dampOff.yaw && dampTc.beta < 8,
+    `TC 3: ${say(dampTc)}; none: ${say(dampOff)}`);
+  const dryOff = cornerExit('pro', 2, false);
+  const dryTc = cornerExit('semi_pro', 2, false);
+  check('The same in the dry: four driven wheels hold it in second with or without (under 9° of body slip), TC 3 with less wheelspin', dryOff.beta < 9 && dryTc.beta < 9 && dryTc.slip < 0.8 * dryOff.slip,
+    `TC 3: ${say(dryTc)}; none: ${say(dryOff)}`);
+  const firstOff = cornerExit('pro', 1, false);
+  const firstTc = cornerExit('semi_pro', 1, false);
+  check('In first in the dry: TC 3 halves the wheelspin and the slide', firstTc.slip < 0.5 * firstOff.slip && firstTc.beta < 0.65 * firstOff.beta, `TC 3: ${say(firstTc)}; none: ${say(firstOff)}`);
 }
 
 console.log("\n== Brakes, fuel and steering from the car's data");
@@ -427,6 +479,45 @@ console.log('\n== Down-shift');
   const taken = downshiftTakenAt((t) => createNissanR32Sim(t), 4, g.ratios, g.gears.redline_rpm, 50);
   const refused = !downshiftTakenAt((t) => createNissanR32Sim(t), 4, g.ratios, g.gears.redline_rpm, 300);
   check('The box takes a down-shift that lands 50 rpm over the limiter and refuses one 300 over', taken && refused, `50 over: ${taken ? 'taken' : 'refused'}, 300 over: ${refused ? 'refused' : 'taken'}`);
+
+  // Third to second at the box's limit (second lands 80 rpm over the limiter; it takes up to 100), no ABS, no TC: all
+  // of the engine braking went through the rears until the coupling got its overrun torque (`overrunTorqueNm`)
+  const shiftDown = (overrunNm: number, brake: number, steer: number) => {
+    const sim = new F12026CarSim(pad, null, { ...NISSAN_R32_SIM_PROFILE, config: { ...C, awd: { ...C.awd!, centre: { ...C.awd!.centre, overrunTorqueNm: overrunNm } } } });
+    sim.assistPreset = 'pro';
+    sim.autoGearbox = false;
+    const v = ((g.gears.redline_rpm + 80) * Math.PI * sim.vehicle.wheels[2].rollingRadius) / (30 * g.ratios[1] * g.finalDrive);
+    sim.teleportToDistance(2000, v);
+    let pressed = -1;
+    for (let t = 0; t < 5; t += DT) {
+      const gear = sim.telemetry.gear;
+      const up = gear < 3 && t - pressed > 0.5;
+      const down = gear > 3 && t - pressed > 0.5;
+      if (up || down) pressed = t;
+      sim.step(DT, { throttle: THREE.MathUtils.clamp(0.3 + 0.5 * (v - sim.vxMs), 0, 1), shiftUp: up, shiftDown: down });
+    }
+    const out = { from: sim.telemetry.gear, to: 0, kmh: sim.telemetry.speedKmh, slip: 0, pastS: 0, coupling: 0 };
+    for (let t = 0; t < 1.6; t += DT) {
+      sim.step(DT, { throttle: 0, brake, analogSteer: steer, steerRim: true, shiftDown: Math.abs(t - 0.3) < DT / 2 });
+      if (t < 0.3) continue;
+      const w = sim.vehicle.wheels;
+      const rear = Math.min(w[2].slipRatio, w[3].slipRatio);
+      out.slip = Math.min(out.slip, rear);
+      if (rear < -0.2) out.pastS += DT;
+      out.coupling = Math.min(out.coupling, sim.vehicle.centreCouplingTorqueNm);
+    }
+    out.to = sim.telemetry.gear;
+    return out;
+  };
+  const overrun = C.awd!.centre.overrunTorqueNm ?? 0;
+  const straight = [0, 0.3, 0.65, 1].map((brake) => ({ brake, ...shiftDown(overrun, brake, 0) }));
+  check('Third to second at the limit in a straight line, no ABS, on 0, 30, 65 and 100 % of the brake pedal: the rears stay under 15 % of slip',
+    straight.every((s) => s.from === 3 && s.to === 2 && s.slip > -0.15), straight.map((s) => `${(s.brake * 100).toFixed(0)} %: ${(-s.slip * 100).toFixed(1)} %`).join(', ') + ` from ${fmt(straight[0].kmh, 0)} km/h`);
+  const trail = shiftDown(overrun, 0.55, 0.08);
+  const open = shiftDown(0, 0.55, 0.08);
+  check('The same on 55 % of the pedal with 8 % of the steering on: the coupling keeps the rears from locking (never past 20 % of slip; a second past it with the coupling open)',
+    trail.to === 2 && open.to === 2 && trail.pastS === 0 && trail.slip > -0.18 && open.pastS > 0.5 && trail.coupling < -300,
+    `${(-trail.slip * 100).toFixed(1)} % at most with ${overrun} Nm (the coupling at ${fmt(-trail.coupling, 0)} Nm), ${(-open.slip * 100).toFixed(1)} % and ${fmt(open.pastS, 2)} s past 20 % with none`);
 }
 
 console.log('\n== Autopilot round Rwanda against the GT3');

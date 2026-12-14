@@ -9,7 +9,7 @@ import dynamic from "next/dynamic";
 import { flushSync } from "react-dom";
 import type { PauseMenuProps } from "@/components/hud/PauseMenu";
 import type { VehicleModelId } from "@/types/f1";
-import { carById, carClass, carSkinSwatchBackground } from "@/lib/cars/car-registry";
+import { carById, carClass, carSkinSwatchBackground, type CarId } from "@/lib/cars/car-registry";
 import { carSkinFor } from "@/lib/cars/car-skins";
 import { vehicleModelSpec, vehicleModelsFor } from "@/lib/cars/vehicle-models";
 import { isVehicleRestricted } from "@/lib/sim/multiplayer-sync";
@@ -35,7 +35,7 @@ import { useGamepads, type PadState } from "./useMenuNav";
 import { usePlayerPad } from "./usePlayerPad";
 import { focusInZone, focusZone, useFocusNav } from "./useFocusNav";
 import { useInputMode } from "./input-mode";
-import { Button, IconButton, Sheet } from "@/components/ui";
+import { Button, IconButton, ScreenTransition, Sheet, type TransitionDirection } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/icons/Icon";
 import type { IconName } from "@/components/ui/icons/registry";
@@ -43,7 +43,7 @@ import { KeyCap } from "@/components/ui/prompts/KeyCap";
 import { PadGlyph } from "@/components/ui/prompts/PadGlyph";
 import type { Prompt } from "@/components/ui/prompts/PromptBar";
 import { CarClassTag, TrackQualityBadge } from "./menu-content-ui";
-import { HeroAction, RailRow, RESET_ROW_PROMPT, ShellPrompts, usePanelReadingOrder, useRowResettable } from "./menu-shell";
+import { arrive, CutText, HeroAction, MarkedRail, RailRow, RESET_ROW_PROMPT, ShellPrompts, usePanelReadingOrder, useRowResettable } from "./menu-shell";
 import { feedbackContextOf, RequestPanel, type FeedbackContext } from "./RequestPanel";
 import { CircuitBrowser } from "./CircuitBrowser";
 import { WhatsNewPanel } from "./WhatsNewPanel";
@@ -54,6 +54,7 @@ const noSubscription = () => () => {};
 const ModsPanel = dynamic(() => import("./ModsPanel").then((m) => m.ModsPanel), { ssr: false });
 import { modsAvailable, modsState } from "@/lib/mods/mod-loader";
 import { CarBrowser } from "./CarBrowser";
+import { SoftwareRenderNotice } from "./SoftwareRenderNotice";
 import { TrackOutline } from "./circuit-outline";
 import { ConditionsPanel } from "./ConditionsPanel";
 import { RaceSetupPanel } from "./RaceSetupPanel";
@@ -103,28 +104,34 @@ type TitlePanel = "race" | "circuit" | "car" | "conditions" | "garage" | "multip
 type ReturnTo = "race" | "multiplayer" | "showroom" | "garage";
 
 /**
- * How far a panel reaches beside the rail, in CSS px (the big-screen zoom scales them): each as wide as its content
- * reads well, so a wide screen gains what the panel can use and no stretched rows. The circuit and car walls fit four
- * tiles beside the details; a panel of two columns gives each about 540 px; the feedback form a form's width and its
- * notes; a timing list a list's width; and the garage leaves the car in view on the right while its setup and livery
- * change.
+ * The panel view's columns: the slim rail, and beside it the widest a panel's sheet goes. One for every panel, so the
+ * column never changes as panels change: each sheet takes its own width inside it (below), from the start, and the
+ * sheets cross over in place rather than the column jumping.
  */
-const PANEL_WIDTH = "lg:grid-cols-[240px_minmax(0,1160px)]";
-const PANEL_COLUMNS: Partial<Record<TitlePanel, string>> = {
-  circuit: "lg:grid-cols-[240px_minmax(0,1480px)]",
-  car: "lg:grid-cols-[240px_minmax(0,1480px)]",
-  challenge: "lg:grid-cols-[240px_minmax(0,1360px)]",
-  leaderboard: "lg:grid-cols-[240px_minmax(0,1200px)]",
-  request: "lg:grid-cols-[240px_minmax(0,1080px)]",
-  whatsNew: "lg:grid-cols-[240px_minmax(0,960px)]",
-  garage: "lg:grid-cols-[240px_minmax(0,1000px)]",
+const PANEL_GRID = "lg:grid-cols-[240px_minmax(0,1480px)]";
+/**
+ * How far a panel's sheet reaches beside the rail, in CSS px (the big-screen zoom scales them): each as wide as its
+ * content reads well, so a wide screen gains what the panel can use and no stretched rows. The circuit and car walls
+ * fit four tiles beside the details; a panel of two columns gives each about 540 px; the feedback form a form's width
+ * and its notes; a timing list a list's width; and the garage leaves the car in view on the right while its setup and
+ * livery change.
+ */
+const SHEET_WIDTH = "lg:max-w-[1160px]";
+const SHEET_WIDTHS: Partial<Record<TitlePanel, string>> = {
+  circuit: "lg:max-w-[1480px]",
+  car: "lg:max-w-[1480px]",
+  challenge: "lg:max-w-[1360px]",
+  leaderboard: "lg:max-w-[1200px]",
+  request: "lg:max-w-[1080px]",
+  whatsNew: "lg:max-w-[960px]",
+  garage: "lg:max-w-[1000px]",
 };
 /**
  * Multiplayer before there is a room or an open race: the one column of the room card (MultiplayerPanel's `max-w-xl`,
  * 576 px, plus the sheet's padding), not a sheet twice its width with nothing on the right. A lobby or the open races
  * take the full width again, in columns.
  */
-const MULTIPLAYER_ALONE = "lg:grid-cols-[240px_minmax(0,640px)]";
+const MULTIPLAYER_ALONE = "lg:max-w-[640px]";
 
 /**
  * Where the title menu picks up when it comes back: Controls is a screen of its own, and loading a circuit reloads the
@@ -141,6 +148,8 @@ export function resumeTitleOnRace(trackId: string): void {
 }
 
 export interface TitleMenuProps extends PauseMenuProps {
+  /** The car browser was left with another car picked and Choose car never pressed (CarBrowser `onLeaveWithCar`) */
+  onLeaveWithCar?: (car: CarId) => void;
   firstRun: boolean;
   onDrive: () => void;
   /** Starts the AI race (from the race setup panel's Start race) */
@@ -186,7 +195,7 @@ export interface TitleMenuProps extends PauseMenuProps {
 const linkClass = "text-lc-chalk underline decoration-lc-keyline underline-offset-2 hover:decoration-lc-chalk";
 /** A link in the bottom bar, as the home page's bar links (a touch target's height on touch screens) */
 const BAR_LINK =
-  "inline-flex items-center rounded-lc-nub text-lc-slate underline decoration-lc-keyline decoration-1 underline-offset-4 transition-colors duration-200 ease-lc hover:text-lc-chalk hover:decoration-lc-chalk focus-visible:text-lc-chalk pointer-coarse:min-h-11";
+  "inline-flex items-center rounded-lc-nub text-lc-slate underline decoration-lc-keyline decoration-1 underline-offset-4 transition-colors duration-lc-base ease-lc hover:text-lc-chalk hover:decoration-lc-chalk focus-visible:text-lc-chalk pointer-coarse:min-h-11";
 /** A licence's name never breaks at its hyphen or space ("CC BY-NC-" / "SA 4.0") */
 const licenceClass = cx(linkClass, "whitespace-nowrap");
 /** What a circuit's credit line is for: its source's address, else its own title and author (a mod circuit may have no link) */
@@ -277,9 +286,11 @@ const ModderSupport: React.FC = () => {
               <a href={m.url} target="_blank" rel="noreferrer" className={cx(linkClass, "self-start font-semibold")}>
                 {m.name}
               </a>
-              <span className="lc-hint truncate" title={said(m.works).join(", ")}>
-                {worksLine(said(m.works), (works, count) => tx("moreWorks", { works, count }))}
-              </span>
+              <CutText
+                className="lc-hint truncate"
+                text={worksLine(said(m.works), (works, count) => tx("moreWorks", { works, count }))}
+                whole={said(m.works).join(", ")}
+              />
             </span>
             <SupportButton support={m.support} maker={m.name} variant="secondary" className="shrink-0 sm:min-w-60" />
           </li>
@@ -321,7 +332,7 @@ const SupportNote: React.FC<{ items: PromptItem[]; onClose?: () => void; onThank
     : car
       ? tx.rich(role ? (`car${role}` as const) : "car", values)
       : null;
-  const ownLine = own ? <p className="lc-body m-0 text-[15px] leading-snug text-lc-fog">{tx("own")}</p> : null;
+  const ownLine = own ? <p className="lc-body m-0">{tx("own")}</p> : null;
   const ownButton = own ? (
     <Button
       href={own.support.url}
@@ -341,7 +352,7 @@ const SupportNote: React.FC<{ items: PromptItem[]; onClose?: () => void; onThank
   return (
     <Sheet role="region" aria-label={tx("region")} className="flex w-full flex-col gap-3">
       <div className="flex items-start justify-between gap-3">
-        {drove ? <p className="lc-body m-0 text-[15px] leading-snug text-lc-fog">{drove}</p> : ownLine}
+        {drove ? <p className="lc-body m-0">{drove}</p> : ownLine}
         {onClose ? <IconButton size="sm" variant="ghost" icon={<Icon name="close" />} aria-label={tx("close")} onClick={onClose} className="-mt-1 -me-1 shrink-0" /> : null}
       </div>
       {modders.length ? (
@@ -382,7 +393,7 @@ const CreditSupporters: React.FC = () => {
       <p className="lc-body m-0 max-w-[70ch]">{tx("supportersBody")}</p>
       <ul className="m-0 mt-1 flex list-none flex-wrap gap-x-5 gap-y-1 p-0">
         {names.map((n) => (
-          <li key={n} className="lc-body text-lc-chalk">
+          <li key={n} className="lc-body font-semibold text-lc-green">
             <bdi>{n}</bdi>
           </li>
         ))}
@@ -825,12 +836,19 @@ const PanelFrame: React.FC<{
   subtitle?: string;
   title?: string;
   onClose: () => void;
+  /** Its width beside the rail (SHEET_WIDTHS) */
+  className?: string;
   children: React.ReactNode;
-}> = ({ subtitle, title, onClose, children }) => {
+}> = ({ subtitle, title, onClose, className, children }) => {
   const { mode, family } = useInputMode();
   const tx = useTranslations("menu.panel");
   return (
-    <div className="lc-title-frame lc-glass flex min-w-0 flex-col gap-4.5 rounded-lc-sheet p-5 text-lc-chalk sm:px-7 sm:pt-6 sm:pb-6.5 phone:gap-3.5 phone:p-3.5">
+    <div
+      className={cx(
+        "lc-title-frame lc-glass flex w-full min-w-0 flex-col gap-4.5 rounded-lc-sheet p-5 text-lc-chalk sm:px-7 sm:pt-6 sm:pb-6.5 phone:gap-3.5 phone:p-3.5",
+        className,
+      )}
+    >
       {title ? (
         <div className="flex items-start justify-between gap-x-4">
           <div className="flex min-w-0 flex-col gap-1.5">
@@ -884,7 +902,7 @@ const InputHint: React.FC<{ pad: PadState | undefined }> = ({ pad }) => {
   const kind = pad ? (wheel ? tx("inputWheel") : tx("inputController")) : touch ? tx("inputTouch") : tx("inputKeyboard");
   const icon: IconName = pad ? (wheel ? "wheel" : "controller") : touch ? "touch" : "keyboard";
   return (
-    <p className="m-0 flex min-w-0 items-center gap-2 text-[13px] text-lc-slate">
+    <p className="m-0 flex min-w-0 items-center gap-2 text-lc-ui-sm text-lc-slate">
       <Icon name={icon} className="text-lc-fog" />
       <span className="min-w-0 truncate">
         <span className="font-semibold text-lc-fog">{kind}</span>
@@ -929,6 +947,10 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   const returnToRef = useRef<ReturnTo | null>(null);
   // The showroom takes the whole screen over the title screen; Change car opens its panel and comes back to it
   const [showroomOpen, setShowroomOpen] = useState(false);
+  // Which way the panel's sheet changes (ScreenTransition): a panel opened from another (the race setup's Change
+  // circuit, the Garage's Change car) comes in deeper, going back to it comes back, the rail and LB / RB go across.
+  // Set with the panel, in the same commit, which is when the transition reads it
+  const [panelMove, setPanelMove] = useState<TransitionDirection>("lateral");
 
   // Scrolled down a long panel, LB / RB or Ⓑ still lands on an entry the player can see. Car has no entry of its own:
   // the Garage, where the car is changed, stands for it
@@ -957,9 +979,11 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     // Plain state updates (no flushSync inside an effect); the rail's entry takes the focus after the commit
     returnToRef.current = null;
     setShowroomOpen(false);
+    setPanelMove("lateral");
     setPanel(openRequest.panel);
     const id = openRequest.panel;
-    requestAnimationFrame(() => keepFocus(id));
+    const before = document.activeElement;
+    requestAnimationFrame(() => keepFocus(id, before));
   }, [openRequest?.seq]);
 
   /** Remembers where to come back to, just before something unmounts the menu */
@@ -967,19 +991,25 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     resumeAt = { panel: panelAfter, focus, trackId: forTrack, at: Date.now() };
   };
 
-  // The title screen and the panel view draw the rail differently: keep the focus on its entry across the switch
-  const keepFocus = (id: string) => {
-    if (!rootRef.current?.contains(document.activeElement)) focusRail(id);
+  // The title screen and the panel view draw the rail differently: keep the focus on its entry across the switch. The
+  // focus stays only where it was before (`before`) and still is (the slim rail's entry, pressed); a transition that
+  // carried it into the new content, or content that went with it, hands it to the rail entry
+  const keepFocus = (id: string, before: Element | null) => {
+    const now = document.activeElement;
+    if (now !== before || !rootRef.current?.contains(now)) focusRail(id);
   };
 
-  // Below lg the panel opens under the rail, usually off-screen: render it now and bring it into view
-  const openPanel = (next: TitlePanel, opts: { returnTo?: ReturnTo } = {}) => {
+  // Below lg the panel opens under the rail, usually off-screen: render it now and bring it into view. `way`: the
+  // sheet's transition (a panel opened from another comes in deeper)
+  const openPanel = (next: TitlePanel, opts: { returnTo?: ReturnTo; way?: TransitionDirection } = {}) => {
     returnToRef.current = opts.returnTo ?? null;
+    const before = document.activeElement;
     flushSync(() => {
       setShowroomOpen(false);
+      setPanelMove(opts.way ?? (opts.returnTo ? "forward" : "lateral"));
       setPanel(next);
     });
-    keepFocus(next);
+    keepFocus(next, before);
     if (window.matchMedia("(min-width: 64rem)").matches) return;
     // Instant: the tap's own touch gesture would cancel a smooth scroll
     panelRef.current?.scrollIntoView({ block: "start" });
@@ -999,7 +1029,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
 
   /** Back to the Garage from its car browser: the focus on its rail entry, or in it where the rail is hidden (below lg) */
   const backToGarage = () => {
-    openPanel("garage");
+    openPanel("garage", { way: "back" });
     const entry = rootRef.current?.querySelector<HTMLElement>('[data-rail-id="garage"]');
     if (!entry || entry.offsetParent === null) focusZone(rootRef.current, "panel");
   };
@@ -1011,6 +1041,12 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     const from = document.activeElement?.closest("[data-rail-id]")?.getAttribute("data-rail-id") ?? panel;
     flushSync(() => setPanel(null));
     if (from) focusRail(from);
+  };
+
+  /** The phone's "Main menu" button above an open panel: the menu itself, wherever the panel was opened from */
+  const toMainMenu = () => {
+    returnToRef.current = null;
+    closePanel();
   };
 
   const pads = useGamepads();
@@ -1232,6 +1268,8 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     },
   ];
   const panelItems = items.filter((i) => i.panel);
+  // A panel's place down the rail, which way the sheet moves going across (the Car panel is the Garage's)
+  const railIndex = (p: TitlePanel) => panelItems.findIndex((i) => i.panel === (p === "car" ? "garage" : p));
   // Some panels exist only while their props do: when an open one's go away, back to the title screen (and it stays
   // closed, rather than springing open again if they come back)
   const panel = chosenPanel && panelItems.some((i) => i.panel === chosenPanel) ? chosenPanel : null;
@@ -1276,7 +1314,10 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     const next = railPanels[(from + step + railPanels.length) % railPanels.length] ?? railPanels[0];
     if (!next?.panel) return;
     returnToRef.current = null;
-    flushSync(() => setPanel(next.panel!));
+    flushSync(() => {
+      setPanelMove("lateral");
+      setPanel(next.panel!);
+    });
     const entry = rootRef.current?.querySelector<HTMLElement>(`[data-rail-id="${next.id}"]`);
     // Below lg the slim rail is hidden: the cursor goes into the panel instead of nowhere
     if (entry && entry.offsetParent === null) {
@@ -1310,10 +1351,23 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
         setClearArea((a) => (a.frameX === 0 && a.space === 1 ? a : { frameX: 0, space: 1 }));
         return;
       }
-      const edge = panel ? panelRef.current : rootRef.current?.querySelector<HTMLElement>('[data-nav-zone="rail"]');
-      const right = edge ? edge.getBoundingClientRect().right : w * 0.3;
-      const from = Math.min(w - 120, right + 24);
-      const next = { frameX: (from + (w - from) / 2) / w - 0.5, space: (w - from) / w };
+      // Beside a panel, its sheet's far edge: the sheet takes its own width from the column's start (the one coming
+      // in, not one leaving; its width, not its box, which slides a few px as it comes)
+      const rtl = rootRef.current ? getComputedStyle(rootRef.current).direction === "rtl" : false;
+      let near: number | null = null;
+      if (panel && panelRef.current) {
+        const column = panelRef.current.getBoundingClientRect();
+        const sheet = panelRef.current.querySelector<HTMLElement>('.lc-st-layer:not([data-state="exit"]) > .lc-title-frame');
+        const width = sheet ? sheet.getBoundingClientRect().width : column.width;
+        near = rtl ? column.right - width : column.left + width;
+      } else if (!panel) {
+        const rail = rootRef.current?.querySelector<HTMLElement>('[data-nav-zone="rail"]')?.getBoundingClientRect();
+        if (rail) near = rtl ? rail.left : rail.right;
+      }
+      // The clear part is on the rail's far side: right of it, or left of it right to left
+      const clear = Math.max(120, rtl ? (near ?? w * 0.7) - 24 : w - Math.min(w - 120, (near ?? w * 0.3) + 24));
+      const centre = rtl ? clear / 2 : w - clear / 2;
+      const next = { frameX: centre / w - 0.5, space: clear / w };
       setClearArea((a) => (Math.abs(a.frameX - next.frameX) < 0.002 && Math.abs(a.space - next.space) < 0.002 ? a : next));
     };
     measure();
@@ -1350,8 +1404,9 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   // What a bug report gets without the player typing it
   const feedbackContext: FeedbackContext = feedbackContextOf(track, vehicle.title, props.displayPanel?.settings);
 
-  // A rail entry for the title screen or the slim rail: the open panel's entry is chosen
-  const row = (item: MenuItem, size: "lg" | "md" | "sm", slim = false) => (
+  // A rail entry for the title screen or the slim rail: the open panel's entry is chosen. The slim rail's chosen fill is
+  // its one sliding marker (`marked`, MarkedRail)
+  const row = (item: MenuItem, size: "lg" | "md" | "sm", slim = false, marked?: boolean) => (
     <RailRow
       key={item.id}
       id={item.id}
@@ -1365,6 +1420,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
       tone={slim ? "slate" : "chalk"}
       // The Garage stands for its Car panel
       chosen={slim && (item.panel === panel || (item.id === "garage" && panel === "car"))}
+      marked={slim ? marked : undefined}
       expanded={item.panel ? item.panel === panel : undefined}
       href={item.href}
       onClick={item.run}
@@ -1398,8 +1454,45 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
       ? t("updateLeavesRace")
       : undefined;
 
-  if (showroomOpen && props.onShowroomCamera && props.onShowroomNudge) {
+  // The scene's scrim, darkest behind the rail: a layer of its own under the menu (not the scrolling root's background),
+  // so it never scrolls and can change by fading. A panel adds a second layer over the title screen's, darker behind
+  // the sheet and lighter where the car is; the two composed match the panel view's scrim, so going in and out only
+  // fades the second one (two gradients crossing would dip in the middle). The showroom fades both out. Mirrored right
+  // to left, where the rail is on the right
+  const showroomCamera = showroomOpen ? props.onShowroomCamera : undefined;
+  const showroomNudge = props.onShowroomNudge;
+  const showroomShown = Boolean(showroomCamera && showroomNudge);
+  const scrim = (
+    <div aria-hidden className="pointer-events-none fixed inset-0 z-(--z-lc-shell) rtl:-scale-x-100">
+      <div
+        data-state={showroomShown ? "exit" : "open"}
+        className="lc-motion-fade absolute inset-0 bg-linear-to-r from-lc-void/97 via-lc-void/80 via-35% to-transparent to-70% max-lg:bg-lc-void/80 max-lg:bg-none"
+      />
+      <div
+        data-state={panel && !showroomShown ? "open" : "exit"}
+        className="lc-motion-fade absolute inset-0 bg-linear-to-r from-transparent via-lc-void/87 via-60% to-lc-void/40 max-lg:from-lc-void/85 max-lg:via-lc-void/50 max-lg:to-transparent"
+      />
+    </div>
+  );
+
+  // Back from the showroom, the menu comes up as its letterbox goes: it fades in from the rail's side. Only after the
+  // showroom: the title's first paint never waits on it
+  const wasShowroom = useRef(false);
+  useLayoutEffect(() => {
+    if (showroomShown) {
+      wasShowroom.current = true;
+      return;
+    }
+    if (!wasShowroom.current) return;
+    wasShowroom.current = false;
+    const run = arrive(rootRef.current?.firstElementChild as HTMLElement | null, { x: -16, duration: "base" });
+    return () => run?.cancel();
+  }, [showroomShown]);
+
+  if (showroomCamera && showroomNudge) {
     return (
+      <>
+      {scrim}
       <Showroom
         carId={props.carId}
         onChangeCar={props.onChangeCar}
@@ -1412,37 +1505,42 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
         onOpenCarBrowser={() => openPanel("car", { returnTo: "showroom" })}
         onDrive={onDrive}
         onClose={closeShowroom}
-        onCamera={props.onShowroomCamera}
-        onNudge={props.onShowroomNudge}
+        onCamera={showroomCamera}
+        onNudge={showroomNudge}
         panels={props.showroomPanels}
         onPanels={props.onShowroomPanels}
       />
+      </>
     );
   }
 
   return (
+    <>
+    {scrim}
     <div
       ref={rootRef}
       // The account's questions (src/components/account/AccountDialogs.tsx) wait for this menu or Settings to be up
       data-title-menu=""
       // In a room or entered in an open race: a page reload for the account's save would drop it, so it waits
       data-in-room={props.lobby || props.races?.entry.state === "joined" ? "" : undefined}
-      className={`lc-ui-zoom pointer-events-auto fixed inset-0 z-40 flex flex-col overflow-y-auto [scrollbar-gutter:stable_both-edges] pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(1.25rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(2.5rem,env(safe-area-inset-right))] sm:pl-[max(2.5rem,env(safe-area-inset-left))] ${
-        panel
-          ? "bg-linear-to-r from-lc-void/97 via-lc-void/90 via-60% to-lc-void/40 pt-[max(1.75rem,env(safe-area-inset-top))] short:pt-[max(1rem,env(safe-area-inset-top))]"
-          : "bg-linear-to-r from-lc-void/97 via-lc-void/80 via-35% to-transparent to-70% pt-[max(clamp(1.5rem,3.6vh,2.5rem),env(safe-area-inset-top))] max-lg:bg-lc-void/80 max-lg:bg-none short:pt-[max(1rem,env(safe-area-inset-top))]"
-      } ${raceOpen ? "scroll-pb-24" : ""}`}
+      // The header sits where it is on the title screen and beside a panel alike (the same top, the same logo), so only
+      // what is under it changes
+      className={`lc-ui-zoom pointer-events-auto fixed inset-0 z-(--z-lc-shell) flex flex-col overflow-y-auto [scrollbar-gutter:stable_both-edges] pt-[max(1.75rem,env(safe-area-inset-top))] pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(1.25rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(2.5rem,env(safe-area-inset-right))] sm:pl-[max(2.5rem,env(safe-area-inset-left))] short:pt-[max(1rem,env(safe-area-inset-top))] ${raceOpen ? "scroll-pb-24" : ""}`}
     >
       {/* The menu is not drawn while Settings is open over it (SettingsScreen marks <html data-settings-open>): its
-          frosted panel and volt buttons glowed through Settings' scrim and cards. Its own scrim (the root's gradient)
+          frosted panel and volt buttons glowed through Settings' scrim and cards. Its own scrim (the layer before it)
           stays, so the scene behind Settings is as dim as before. Hidden, not removed, it keeps its panel, scroll and
           the entry Settings hands the focus back to */}
-      <div
-        className={`flex w-full flex-1 flex-col in-data-[settings-open]:invisible in-data-[career-open]:invisible ${panel ? "gap-5.5" : "gap-[clamp(20px,3vh,32px)]"} short:gap-4`}
-      >
+      <div className="flex w-full flex-1 flex-col gap-5.5 in-data-[settings-open]:invisible in-data-[career-open]:invisible short:gap-4">
         <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-3">
-            <LibreCorsaLogo variant="compact" size={panel ? "sm" : "md"} />
+            {/* The large lock-up on both screens; the small one where the height is short (a landscape phone) */}
+            <span className="contents short:hidden">
+              <LibreCorsaLogo variant="compact" size="md" />
+            </span>
+            <span className="hidden short:contents">
+              <LibreCorsaLogo variant="compact" size="sm" />
+            </span>
             {/* Beside the logo: who is driving now and how many have (gone with the online side) */}
             <LiveLine className="short:hidden" />
             {/* Not in a frame, which can't install (another site's frame shows no game at all: OfficialSiteGate) */}
@@ -1470,10 +1568,10 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                   />
                 }
               >
-                <span className="max-w-[10rem] truncate" title={props.profile.name}>{props.profile.name}</span>
+                <CutText className="max-w-[10rem] truncate" text={props.profile.name} />
               </Button>
             ) : (
-              <span className="inline-flex items-center gap-2 text-[14px] font-semibold text-lc-chalk">
+              <span className="inline-flex items-center gap-2 text-lc-ui font-semibold text-lc-chalk">
                 <span
                   aria-hidden
                   className="size-4 rounded-full"
@@ -1486,26 +1584,54 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
           </div>
         </header>
 
+        {/* The title screen and the panel view change in place: opening a panel goes in a step, closing comes back out;
+            the header and footer stay. Nothing waits on it (the first paint plays nothing) */}
+        <ScreenTransition
+          id={panel ? "panels" : "title"}
+          direction={panel ? "forward" : "back"}
+          className="flex flex-1 flex-col"
+          layerClassName="flex flex-1 flex-col"
+        >
         {panel ? (
           /* Panel view: slim rail + the panel's sheet */
-          <div
-            className={`grid flex-1 grid-cols-1 items-start gap-5 lg:gap-7 ${
-              panel === "multiplayer" && !props.lobby && !props.races ? MULTIPLAYER_ALONE : (PANEL_COLUMNS[panel] ?? PANEL_WIDTH)
-            }`}
-          >
+          <div className={`grid flex-1 grid-cols-1 items-start gap-5 lg:gap-7 ${PANEL_GRID}`}>
             {/* Below lg the rail would stack 13 rows above the panel: the panel takes the screen, Close goes back */}
-            <nav className="flex flex-col gap-0.5 max-lg:hidden" data-nav-zone="rail" aria-label={t("mainMenu")}>
-              <HeroAction id={drive.id} label={drive.label} onClick={drive.run!} size="slim" />
-              {byId(["race", "career", "multiplayer", "challenge"]).map((item) => row(item, "md", true))}
-              <div aria-hidden className="h-3" />
-              {byId(["circuit", "garage", "conditions", "leaderboard", "settings", "showroom"]).map((item) => row(item, "md", true))}
-              <div aria-hidden className="h-3" />
-              {byId(["credits", "mods", "request", "support", "whatsNew"]).map((item) => row(item, "md", true))}
-            </nav>
+            {/* The chosen fill glides to the next panel's entry for a press or the shoulder buttons (the cursor in the
+                sheet), and lands at once where a key or the pad moved the cursor in the rail */}
+            <MarkedRail
+              chosen={panel === "car" ? "garage" : panel}
+              itemsKey={items.map((i) => i.id).join("|")}
+              className="flex flex-col gap-0.5 max-lg:hidden"
+              data-nav-zone="rail"
+              aria-label={t("mainMenu")}
+            >
+              {(marked) => (
+                <>
+                  <HeroAction id={drive.id} label={drive.label} onClick={drive.run!} size="slim" sound="start" />
+                  {byId(["race", "career", "multiplayer", "challenge"]).map((item) => row(item, "md", true, marked))}
+                  <div aria-hidden className="h-3" />
+                  {byId(["circuit", "garage", "conditions", "leaderboard", "settings", "showroom"]).map((item) => row(item, "md", true, marked))}
+                  <div aria-hidden className="h-3" />
+                  {byId(["credits", "mods", "request", "support", "whatsNew"]).map((item) => row(item, "md", true, marked))}
+                </>
+              )}
+            </MarkedRail>
 
             <section ref={panelRef} className="min-h-0 min-w-0 scroll-mt-4" data-nav-zone="panel" aria-label={panelTitle}>
-              <div key={panel}>
-                <PanelFrame subtitle={panelSubtitle[panel]} title={panelTitle} onClose={closePanel}>
+              {/* Below lg (phones) the side menu is hidden while a panel is open: the way back to it, and to its
+                  other entries (playtest: Multiplayer was not found from an open panel), is said plainly above the panel */}
+              <Button variant="secondary" size="md" data-nav-skip="" icon={<Icon name="back" className="rtl:-scale-x-100" />} onClick={toMainMenu} className="mb-3 lg:hidden">
+                {t("mainMenu")}
+              </Button>
+              {/* One sheet after another in the same column: the new one is there at once, the old fades over it. Each
+                  takes its own width from the column's start, so the column itself never changes */}
+              <ScreenTransition id={panel} direction={panelMove} index={railIndex(panel)} layerClassName="flex flex-col items-start">
+                <PanelFrame
+                  subtitle={panelSubtitle[panel]}
+                  title={panelTitle}
+                  onClose={closePanel}
+                  className={panel === "multiplayer" && !props.lobby && !props.races ? MULTIPLAYER_ALONE : (SHEET_WIDTHS[panel] ?? SHEET_WIDTH)}
+                >
                   {panel === "race" && props.onChangeRaceSetup ? (
                     <RaceSetupPanel
                       setup={raceSetup}
@@ -1559,7 +1685,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                       onChangeCar={(id) => {
                         props.onChangeCar(id);
                         // Picked from the race setup's Event card: back to the race with its new car
-                        if (returnToRef.current === "race" && props.onChangeRaceSetup) openPanel("race");
+                        if (returnToRef.current === "race" && props.onChangeRaceSetup) openPanel("race", { way: "back" });
                         // From the showroom: back to it, with the new car on show; from the Garage, to its setup
                         if (returnToRef.current === "showroom") openShowroom();
                         if (returnToRef.current === "garage") backToGarage();
@@ -1571,6 +1697,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                       lobbyRestriction={lobbyCarRestriction}
                       raceEntered={props.races?.entry.state === "joined" || props.races?.entry.state === "joining"}
                       onLeaveRace={props.races?.onLeave}
+                      onLeaveWithCar={props.onLeaveWithCar}
                     />
                   ) : null}
                   {panel === "garage" ? (
@@ -1614,11 +1741,11 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                     />
                   ) : null}
                 </PanelFrame>
-              </div>
+              </ScreenTransition>
             </section>
           </div>
         ) : (
-          <>
+          <div className="flex flex-1 flex-col gap-5.5 short:gap-4">
           {/* The retired Electron app only: it gets no fixes and its force feedback doesn't work. Above the menu in a narrow
               window, where the setup column wraps under the menu out of sight; from lg up beside Up next, below */}
           <RetiredAppNotice spot="title" className="max-w-[460px] lg:hidden" />
@@ -1631,7 +1758,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
               aria-label={t("mainMenu")}
             >
               <div className="flex flex-col gap-1 phone:gap-0.5">
-                <HeroAction id={drive.id} label={drive.label} detail={drive.detail} onClick={drive.run!} />
+                <HeroAction id={drive.id} label={drive.label} detail={drive.detail} onClick={drive.run!} sound="start" />
                 {byId(["race", "career", "multiplayer", "challenge"]).map((item) => row(item, "lg"))}
               </div>
               <div className="flex flex-col gap-3 pt-4 compact:pt-2 short:pt-0">
@@ -1645,6 +1772,8 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
             </nav>
 
             <div className="flex w-full max-w-[380px] flex-col gap-3">
+            {/* Drawing on the CPU (hardware acceleration off in the browser): said here until it is closed */}
+            <SoftwareRenderNotice spot="title" />
             <RetiredAppNotice spot="title" className="max-lg:hidden" />
             {props.supportCard ? (
               <SupportCard offer={props.supportCard} className="w-full" />
@@ -1655,7 +1784,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
               <div className="flex items-center gap-4">
                 {map ? <TrackOutline map={map} thin className="h-[84px] w-[104px] shrink-0" /> : null}
                 <div className="flex min-w-0 flex-col gap-1">
-                  <h2 className="lc-h3 line-clamp-3 text-balance" title={track.name}>{track.name}</h2>
+                  <CutText as="h2" className="lc-h3 line-clamp-3 text-balance" text={track.name} />
                   <p className="lc-hint m-0 line-clamp-2">{[track.layout, track.city].filter(Boolean).join(" · ")}</p>
                   <p className="lc-hint m-0">
                     <span className="lc-mono text-lc-fog">{lengthOf(track, units.speed)}</span>
@@ -1669,14 +1798,14 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
               </div>
               <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5 border-t border-lc-line pt-3.5">
                 <dt className="lc-hint">{tn("car")}</dt>
-                <dd className="m-0 flex min-w-0 items-center justify-end gap-2 text-[14px] font-semibold">
+                <dd className="m-0 flex min-w-0 items-center justify-end gap-2 text-lc-ui font-semibold">
                   <CarClassTag car={vehicle} size="sm" />
                   <span className="line-clamp-2 text-end">{vehicle.title}</span>
                 </dd>
                 {livery ? (
                   <>
                     <dt className="lc-hint">{tn("livery")}</dt>
-                    <dd className="m-0 flex min-w-0 items-center justify-end gap-2 text-[14px] font-semibold">
+                    <dd className="m-0 flex min-w-0 items-center justify-end gap-2 text-lc-ui font-semibold">
                       {skin ? (
                         <>
                           <span
@@ -1706,7 +1835,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                   </>
                 ) : null}
                 <dt className="lc-hint">{tn("assists")}</dt>
-                <dd className="m-0 line-clamp-2 text-end text-[14px] font-semibold">
+                <dd className="m-0 line-clamp-2 text-end text-lc-ui font-semibold">
                   {(() => {
                     // A class without ABS runs the middle preset on TC alone
                     const assists =
@@ -1719,16 +1848,16 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                 {hudPreset ? (
                   <>
                     <dt className="lc-hint">{tn("hud")}</dt>
-                    <dd className="m-0 line-clamp-2 text-end text-[14px] font-semibold">{hudLayout(hudPreset).label}</dd>
+                    <dd className="m-0 line-clamp-2 text-end text-lc-ui font-semibold">{hudLayout(hudPreset).label}</dd>
                   </>
                 ) : null}
                 <dt className="lc-hint">{tn("personalBest")}</dt>
-                <dd className="m-0 flex min-w-0 items-center justify-end gap-2 text-[14px] font-semibold">
+                <dd className="m-0 flex min-w-0 items-center justify-end gap-2 text-lc-ui font-semibold">
                   {pb ? (
                     <>
                       {/* Only a lap from before the current physics: it says so, as the Circuits cards do */}
                       {pb.legacyPhysics ? (
-                        <span className="truncate text-[12px] font-normal text-lc-slate">{tn("oldPhysics")}</span>
+                        <span className="truncate text-lc-caption font-normal text-lc-slate">{tn("oldPhysics")}</span>
                       ) : null}
                       <span className={cx("lc-mono", pb.legacyPhysics && "text-lc-fog")}>{formatLapTime(pb.lapTimeMs)}</span>
                     </>
@@ -1740,8 +1869,9 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
             </Sheet>
             </div>
           </div>
-          </>
+          </div>
         )}
+        </ScreenTransition>
 
         {/* The prompts on the left (touch screens have no keys to show: they come back with a pad); on the right the links
             out of the game, each in a new tab, and the music's control */}
@@ -1751,7 +1881,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
           </div>
           <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-x-6 gap-y-2">
             {/* Six links: closer together on a phone, and where a language's longer words still don't fit, they wrap */}
-            <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-4 gap-y-1 text-[13px] font-semibold sm:gap-x-5">
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-4 gap-y-1 text-lc-ui-sm font-semibold sm:gap-x-5">
               {(
                 [
                   // The press kit offers the other platforms' downloads: not in the App Store app
@@ -1782,5 +1912,6 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
         </footer>
       </div>
     </div>
+    </>
   );
 };

@@ -30,7 +30,7 @@ import {
 import { rivalCode, type CareerRival } from "@/lib/career/rivals";
 import { CarThumb } from "@/components/menu/CarBrowser";
 import { focusOnHover } from "@/components/menu/useFocusNav";
-import { Meter, Segmented, SettingRow, Stepper, Well, cx } from "@/components/ui";
+import { CountingNumber, MedalBadge, Meter, Segmented, SettingRow, Stepper, Tooltip, Well, cx } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { PositionBadge, PlayerTag } from "@/components/ui/badges";
 import { Icon, Trend } from "@/components/ui/icons";
@@ -211,6 +211,38 @@ export function driverDisplay(
   };
 }
 
+/**
+ * A finishing place in a season or race list: the podium's three on their medal (gold, silver, bronze; the place is in
+ * it and said aloud), every other place as the place badge
+ */
+export const PlaceMark: React.FC<{ position: number; size?: "sm" | "md"; className?: string }> = ({ position, size = "md", className }) =>
+  position >= 1 && position <= 3 ? (
+    <MedalBadge place={position as 1 | 2 | 3} size="sm" className={className} />
+  ) : (
+    <PositionBadge position={position} size={size} className={className} />
+  );
+
+/**
+ * A sentence with a total in it ("Score 12,450"): the words are the language's, the number counts to a new value when
+ * it changes (never on opening)
+ */
+export const CountedText: React.FC<{ text: (value: string) => string; value: number; from?: number; duration?: "slow" | "scene" }> = ({
+  text,
+  value,
+  from,
+  duration,
+}) => {
+  const mark = "\u2063";
+  const [before = "", after = ""] = text(mark).split(mark);
+  return (
+    <>
+      {before}
+      <CountingNumber value={value} from={from} duration={duration} />
+      {after}
+    </>
+  );
+};
+
 /** Small inset stat well used in heroes and summary grids. */
 export const StatTile: React.FC<{
   label: string;
@@ -220,6 +252,7 @@ export const StatTile: React.FC<{
 }> = ({ label, value, sub, className }) => (
   <Well className={cx("flex min-w-0 flex-col gap-1 px-3 py-2.5 short:gap-0.5 short:px-2.5 short:py-1.5", className)}>
     <span className="lc-hint truncate">{label}</span>
+    {/* ui-allow: text-arbitrary a figure sized as a stat value; the text roles stop at 14 px */}
     <span className="lc-data truncate text-[18px] leading-tight text-lc-chalk phone:text-[15px] short:text-[15px]">
       {/* Isolated by its own first letter: "+8,096", "23×" and "P3" read left to right in Arabic too, a word in its own way */}
       <bdi>{value}</bdi>
@@ -391,7 +424,7 @@ export const ObjectiveRow: React.FC<{
     >
       {/* The badge keeps its words on one line and goes under a title it would squeeze below 10 rem */}
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <span className={cx("min-w-0 flex-[1_1_10rem] text-[13px] leading-snug font-medium", prog.done ? "text-lc-chalk" : "text-lc-fog")}>
+        <span className={cx("min-w-0 flex-[1_1_10rem] text-lc-ui-sm leading-snug font-medium", prog.done ? "text-lc-chalk" : "text-lc-fog")}>
           {title}
         </span>
         <span className="inline-flex shrink-0 whitespace-nowrap">{statusBadge}</span>
@@ -489,7 +522,7 @@ export const StandingsTable: React.FC<{
                 {unranked ? (
                   <span
                     className={cx(
-                      "lc-mono inline-flex w-7 justify-center text-[12px] font-bold",
+                      "lc-mono inline-flex w-7 justify-center text-lc-caption font-bold",
                       driver.isPlayer ? "text-lc-void" : "text-lc-slate",
                     )}
                   >
@@ -521,7 +554,7 @@ export const StandingsTable: React.FC<{
                   <span
                     aria-hidden={delta === 0 ? true : undefined}
                     className={cx(
-                      "lc-mono text-[12px] font-bold",
+                      "lc-mono text-lc-caption font-bold",
                       driver.isPlayer
                         ? "text-lc-void"
                         : delta > 0
@@ -549,7 +582,7 @@ export const StandingsTable: React.FC<{
                 {!compact ? (
                   <span
                     className={cx(
-                      "lc-mono shrink-0 text-[12px] font-bold tracking-[0.04em]",
+                      "lc-mono shrink-0 text-lc-caption font-bold tracking-[0.04em]",
                       driver.isPlayer ? "text-lc-void" : "text-lc-slate",
                     )}
                   >
@@ -558,7 +591,7 @@ export const StandingsTable: React.FC<{
                 ) : null}
                 <span
                   className={cx(
-                    "min-w-0 text-[14px] leading-tight font-semibold",
+                    "min-w-0 text-lc-ui leading-tight font-semibold",
                     compact ? "break-words phone:hidden" : "truncate",
                     driver.isPlayer ? "text-lc-void" : "text-lc-chalk",
                   )}
@@ -567,20 +600,21 @@ export const StandingsTable: React.FC<{
                 </span>
                 {compact ? (
                   // A phone's narrow compact table reads the three-letter code, as a timing tower does
-                  <span
-                    title={driver.name}
-                    className={cx(
-                      "lc-mono hidden text-[13px] font-bold tracking-[0.04em] phone:inline",
-                      driver.isPlayer ? "text-lc-void" : "text-lc-chalk",
-                    )}
-                  >
-                    {driver.code}
-                  </span>
+                  <Tooltip content={driver.name} describe={false}>
+                    <span
+                      className={cx(
+                        "lc-mono hidden text-lc-ui-sm font-bold tracking-[0.04em] phone:inline",
+                        driver.isPlayer ? "text-lc-void" : "text-lc-chalk",
+                      )}
+                    >
+                      {driver.code}
+                    </span>
+                  </Tooltip>
                 ) : null}
                 {driver.number !== null ? (
                   <span
                     className={cx(
-                      "lc-mono shrink-0 text-[11px] font-semibold phone:hidden",
+                      "lc-mono shrink-0 text-lc-micro font-semibold phone:hidden",
                       driver.isPlayer ? "text-lc-void/80" : "text-lc-slate",
                     )}
                   >
@@ -593,13 +627,13 @@ export const StandingsTable: React.FC<{
               </div>
 
               {hasWins ? (
-                <span className={cx("lc-data text-end text-[13px]", driver.isPlayer ? "text-lc-void" : "text-lc-fog")}>
+                <span className={cx("lc-data text-end text-lc-ui-sm", driver.isPlayer ? "text-lc-void" : "text-lc-fog")}>
                   {row.wins}
                 </span>
               ) : null}
 
               {hasPodiums ? (
-                <span className={cx("lc-data text-end text-[13px]", driver.isPlayer ? "text-lc-void" : "text-lc-fog")}>
+                <span className={cx("lc-data text-end text-lc-ui-sm", driver.isPlayer ? "text-lc-void" : "text-lc-fog")}>
                   {row.podiums}
                 </span>
               ) : null}
@@ -607,7 +641,7 @@ export const StandingsTable: React.FC<{
               {hasRoundPts ? (
                 <span
                   className={cx(
-                    "lc-mono text-end text-[12px] font-bold",
+                    "lc-mono text-end text-lc-caption font-bold",
                     driver.isPlayer
                       ? "text-lc-void"
                       : roundPts && roundPts > 0
@@ -619,7 +653,7 @@ export const StandingsTable: React.FC<{
                 </span>
               ) : null}
 
-              <span className={cx("lc-data text-end text-[14px]", driver.isPlayer ? "text-lc-void" : "text-lc-chalk")}>
+              <span className={cx("lc-data text-end text-lc-ui", driver.isPlayer ? "text-lc-void" : "text-lc-chalk")}>
                 {format.number(row.points)}
               </span>
             </div>
@@ -675,35 +709,35 @@ export const CareerPathStrip: React.FC<{
       <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
         {path.done.map((s) => (
           <React.Fragment key={s.id}>
-            <span className="inline-flex items-center gap-1 text-[12px] font-medium text-lc-fog">
+            <span className="inline-flex items-center gap-1 text-lc-caption font-medium text-lc-fog">
               <Icon name="check" size="xs" className="text-lc-gain" />
               <span className="whitespace-nowrap">{seriesName(s, tx)}</span>
             </span>
             {arrow}
           </React.Fragment>
         ))}
-        <span className="inline-flex items-center gap-1.5 rounded-lc-nub bg-lc-info/15 px-2 py-0.5 text-[12px] font-semibold text-lc-chalk">
+        <span className="inline-flex items-center gap-1.5 rounded-lc-nub bg-lc-info/15 px-2 py-0.5 text-lc-caption font-semibold text-lc-chalk">
           <span aria-hidden className="size-1.5 rounded-full bg-lc-info" />
           <span className="whitespace-nowrap">{seriesName(currentSeries, tx)}</span>
         </span>
         {path.next.length ? (
           <>
             {arrow}
-            <span className="text-[12px] text-lc-fog">{format_or(names(path.next), tx)}</span>
+            <span className="text-lc-caption text-lc-fog">{format_or(names(path.next), tx)}</span>
           </>
         ) : (
-          <span className="lc-mono ms-1 text-[11px] font-semibold text-lc-slate">{tx("careerPathFinal")}</span>
+          <span className="lc-mono ms-1 text-lc-micro font-semibold text-lc-slate">{tx("careerPathFinal")}</span>
         )}
         {path.top.length ? (
           <>
             {arrow}
             {path.between > 0 ? (
               <>
-                <span className="lc-mono text-[11px] font-semibold whitespace-nowrap text-lc-slate">{tx("careerPathBetween", { count: path.between })}</span>
+                <span className="lc-mono text-lc-micro font-semibold whitespace-nowrap text-lc-slate">{tx("careerPathBetween", { count: path.between })}</span>
                 {arrow}
               </>
             ) : null}
-            <span className="inline-flex items-center gap-1 text-[12px] text-lc-slate">
+            <span className="inline-flex items-center gap-1 text-lc-caption text-lc-slate">
               <Icon name="challenge" size="xs" />
               <span>{format_or(names(path.top), tx)}</span>
             </span>

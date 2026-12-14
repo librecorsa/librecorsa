@@ -283,6 +283,10 @@
     "steerReturnS": {
       "label": "Lenkrückstellung"
     },
+    "steerSensitivity": {
+      "label": "Lenkempfindlichkeit",
+      "hint": "Niedriger lenkt beim Antippen einer Taste sanfter ein"
+    },
     "halfThrottle": {
       "label": "Halbgas"
     },
@@ -616,6 +620,22 @@
       "label": "Renn-Ereigniskarten",
       "hint": "In KI-Rennen: eine Fahrerkarte, wenn ein Auto gewinnt, die Führung übernimmt, die schnellste Runde fährt, an die Box kommt oder ausscheidet, und ein Balken zu einem engen Duell mit Prognose."
     },
+    "noticeSize": {
+      "label": "Rennhinweise",
+      "hint": "Kompakt zeigt Hinweise zu Streckenlimits, Flaggen und Strafen als eine schmale Zeile ohne Detailzeile an.",
+      "options": {
+        "full": "Vollständig",
+        "compact": "Kompakt"
+      }
+    },
+    "raceMessages": {
+      "label": "Rennmeldungen",
+      "hint": "Nur Strafen blendet Hinweise zu gelben und grünen Flaggen, „Strecke frei“ sowie den Hinweis beim Verlassen der Strecke aus. Strafen, Verwarnungen, blaue Flaggen und Disqualifikationen werden immer angezeigt.",
+      "options": {
+        "all": "Alle",
+        "penalties": "Nur Strafen"
+      }
+    },
     "boardWidget": {
       "label": "Bestenliste",
       "options": {
@@ -773,6 +793,29 @@
     },
     "replayMusic": {
       "label": "Musik bei Ergebnis & Replay"
+    },
+    "uiSound": {
+      "label": "Menü-Sounds",
+      "hint": "Leise Klänge beim Navigieren durch die Menüs. Nie während der Fahrt.",
+      "off": "Menü-Sounds sind aus"
+    },
+    "uiSoundSet": {
+      "label": "Sound-Set",
+      "options": {
+        "felt": "Sanftes Klavier",
+        "desk": "Schreibtisch",
+        "marimba": "Marimba",
+        "synth": "Synth"
+      },
+      "details": {
+        "felt": "Ein echtes Klavier, sanft gespielt",
+        "desk": "Tippen, Klicken und Schalter, keine Töne",
+        "marimba": "Eine echte Marimba mit weichen Schlägeln",
+        "synth": "Sanfte Glasglocken, vom Spiel selbst erzeugt"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "Menü-Lautstärke"
     },
     "autoUpload": {
       "label": "Bestzeiten automatisch hochladen"
@@ -1287,6 +1330,7 @@
   },
   "audio": {
     "sound": "Sound",
+    "interfaceSound": "Menü-Sounds",
     "music": "Musik",
     "musicSource": "Die ganze Musik besteht aus gemeinfreien Klassikaufnahmen (CC0 oder Werke der US-Regierung), du kannst sie also in Streams und Videos anlassen. Automatische Urheberrechtsprüfungen können ein Stück trotzdem mit einer anderen Aufnahme desselben Werks verwechseln.",
     "menuTracks": "Menütitel",

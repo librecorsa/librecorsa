@@ -94,14 +94,16 @@ export const GGV_TABLES: Record<VehicleModelId, GgvTable> = {
     lockKappa: Math.tan((240 / 11.5) * (Math.PI / 180)) / 2.523,
   },
   // Measured 2026-12-10 on the mod's own tyre tables: it corners as the M6 does to 162 km/h and 2-6 % over it above,
-  // on more downforce. Under 90 km/h the light ABS of the AI's aids holds its rear-biased brakes to 1.07 g (the JS P4's
-  // 1.05 g there on the same code). It tops out at its 6810 rpm limiter in sixth near 276 km/h, so it slows at 75 and
-  // 85 m/s
+  // on more downforce. Under 90 km/h the light ABS of the AI's aids holds its rear-biased brakes to 1.08 g (the JS P4's
+  // 1.05 g there on the same code). Measured again 2026-12-13 on the 11:35 final drive: it tops out at its 6810 rpm
+  // limiter in sixth at 290 km/h (80.5 m/s), so it still pulls at 75 m/s and slows at 85 m/s alone. (On the data's
+  // 14:48 it ran out of revs at 269 km/h, the 75 m/s cell was −0.298 g and a plan stopped accelerating at 249 km/h.)
+  // Read between the 75 and 85 m/s cells a plan's top speed is 275 km/h: under the car's, never over it
   'ferrari-488-gte': {
     speedsMs: [15, 25, 35, 45, 55, 65, 75, 85],
-    latG: [1.399, 1.467, 1.531, 1.618, 1.756, 1.917, 2.051, 2.184],
-    brakeG: [1.074, 1.42, 1.734, 1.825, 1.845, 1.891, 1.982, 2.078],
-    accelG: [1.104, 0.752, 0.58, 0.426, 0.316, 0.193, -0.298, -0.48],
+    latG: [1.399, 1.467, 1.53, 1.618, 1.755, 1.917, 2.089, 2.175],
+    brakeG: [1.078, 1.448, 1.749, 1.792, 1.837, 1.896, 1.97, 2.062],
+    accelG: [1.052, 0.755, 0.625, 0.458, 0.318, 0.195, 0.077, -0.427],
     // 240° of rim lock on its 11.9:1 rack, on a 2.7 m wheelbase
     lockKappa: Math.tan((240 / 11.9) * (Math.PI / 180)) / 2.7,
   },

@@ -120,7 +120,7 @@ export const PedalRow: React.FC<{ pedal: PadPedal; tuning: PadPedalTuning; gamma
     <div className="flex flex-col gap-1.5">
       <span className="flex items-center justify-between gap-2">
         <span className="lc-field-label">{label}</span>
-        <span ref={readout} className="lc-mono text-[11px] font-extrabold text-lc-chalk tabular-nums">
+        <span ref={readout} className="lc-mono text-lc-micro font-extrabold text-lc-chalk tabular-nums">
           {tx("pedalReadout", { raw: 0, shaped: 0 })}
         </span>
       </span>

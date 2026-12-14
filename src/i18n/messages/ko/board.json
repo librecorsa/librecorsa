@@ -186,5 +186,56 @@
     "lapTimes": "이 서킷에서 어떤 차량, 어떤 셋업으로든 기록된 모든 랩입니다. 가장 빠른 랩이 보드에 남습니다.",
     "timeTrials": "모두에게 같은 규칙이 적용되는 지정 서킷과 차량입니다. 매주 새로운 이벤트가 열리며, Middle Gear 보드는 계속 유지됩니다. 그 주의 가장 빠른 드라이버는 메달을 받습니다.",
     "hallOfFame": "활발한 각 보드의 최고 랩 보유자와, 끝난 모든 타임 트라이얼 주간의 메달입니다."
+  },
+  "career": {
+    "title": "커리어 보드",
+    "disciplineLabel": "종목",
+    "listLabel": "{discipline} 보드의 커리어",
+    "seasons": "{count, plural, other {#개 시즌}}",
+    "topSeries": "최고: {series}",
+    "points": "{score}점",
+    "total": "{count, plural, other {커리어 #개}}",
+    "openCareer": "{name}의 커리어 열기",
+    "status": {
+      "active": "진행 중",
+      "complete": "완료",
+      "over": "종료"
+    },
+    "notOnBoard": "이 종목에는 아직 보드에 등록된 커리어가 없습니다. 시즌을 마치면 등록됩니다.",
+    "oldSeasonsLeftOut": "{count, plural, other {새 점수 체계 이전에 진행한 #개 시즌은 여기에 집계되지 않습니다.}}",
+    "oldCareerOff": "이전 점수 체계로만 진행한 커리어는 보드에 등록되지 않습니다.",
+    "empty": "이 보드에는 아직 커리어가 없습니다. 시즌을 마치면 첫 번째로 등록됩니다.",
+    "loading": "커리어 보드 불러오는 중",
+    "error": "커리어 보드에서 온 응답을 읽지 못했습니다.",
+    "offline": "커리어 보드에 연결하지 못했습니다. 연결 상태를 확인해 주십시오.",
+    "closed": "현재 커리어 보드가 닫혀 있습니다.",
+    "retry": "다시 시도",
+    "more": "더 보기",
+    "detail": {
+      "summary": "{count, plural, other {#개 시즌}} 합계 {score}점",
+      "season": "시즌 {n}: {series}",
+      "attempt": "도전 {attempt}",
+      "place": "{grid}명 중 P{position}",
+      "promoted": "승격",
+      "roundsLabel": "시즌 {n}의 라운드",
+      "round": "라운드",
+      "circuit": "서킷",
+      "finish": "순위",
+      "multiplier": "배율",
+      "score": "점수",
+      "dnf": "DNF",
+      "mult": "×{mult}",
+      "loading": "이 커리어 불러오는 중",
+      "error": "이 커리어를 불러오지 못했습니다.",
+      "gone": "이 커리어는 더 이상 보드에 없습니다."
+    },
+    "send": {
+      "placed": "커리어가 보드에 등록되었습니다: {total}개 중 P{rank}",
+      "later": "커리어를 보드에 등록하지 못했습니다. 다음 시즌이 끝난 뒤 다시 시도해 보겠습니다.",
+      "taken": "온라인 보드에서 이미 사용 중인 드라이버 이름이라 커리어가 등록되지 않았습니다. 프로필에서 이름을 변경하면 다음 시즌이 끝난 뒤 등록됩니다.",
+      "name": "현재 드라이버 이름은 온라인 보드에서 사용할 수 없어 커리어가 등록되지 않았습니다.",
+      "banned": "이 드라이버는 온라인 보드에 등록할 수 없습니다.",
+      "refused": "커리어 보드에서 이 커리어를 받아들이지 않았습니다."
+    }
   }
 }

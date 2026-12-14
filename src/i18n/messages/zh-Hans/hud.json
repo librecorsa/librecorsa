@@ -276,12 +276,20 @@
       "switchCircuit": "切换赛道",
       "wrongCar": "你的车辆不符合此房间组别（{class}）。",
       "wrongCarSwitch": "你的车辆不符合此房间组别（{class}）。请更换车辆：",
+      "changeCar": "更换车辆",
+      "changeCarHint": "此房间允许的车辆（{class}）：",
+      "changeCarPick": "选择车辆",
       "wrongCarReadyBlocked": "请先切换至允许的车辆（{class}）再准备就绪",
       "wrongCarStartBlocked": "请先切换至允许的车辆（{class}）再开始赛事",
       "raceInProgress": "赛事进行中",
       "startRaceNow": "立即开始正赛",
       "startQualifying": "开始 {minutes} 分钟排位赛",
       "startRace": "开始赛事",
+      "raceStarting": "{seconds} 秒后开始赛事",
+      "qualifyingStarting": "{seconds} 秒后开始排位赛",
+      "startingHostHint": "房间内所有玩家都会看到此倒计时。",
+      "startingGuestHint": "做好准备：房主即将带大家进入赛道。",
+      "cancelStart": "取消",
       "endQualifying": "结束排位赛",
       "endRaceForEveryone": "为所有人结束赛事",
       "readyButton": "已就绪",
@@ -322,6 +330,8 @@
     "room": {
       "connected": "已连接 {count} 人",
       "connecting": "连接中",
+      "reconnecting": "重新连接中",
+      "waiting": "等待玩家加入",
       "notConnected": "未连接",
       "title": "私人房间",
       "codeAria": "房间代码 {code}",
@@ -354,6 +364,7 @@
       "customCodeInvalid": "请使用 3 至 6 位字母或数字。",
       "password": "密码（选填）",
       "passwordHint": "车手需输入密码才能加入，邀请链接中不包含密码。",
+      "passwordCaseHint": "密码区分大小写。",
       "joinPassword": "房间密码",
       "passwordSet": "此房间设有密码。车手需要输入密码才能加入；密码不包含在邀请链接中。",
       "watchOnly": "以观众身份加入",
@@ -390,6 +401,35 @@
       "clear": "清除",
       "turnPrefix": "位址必须以 turn: 或 turns: 开头",
       "ownRelay": "正在使用你的自定义中继服务器"
+    },
+    "namePrompt": {
+      "title": "选择你的车手名称",
+      "body": "其他车手会在房间、赛道和比赛结果中看到此名称。",
+      "label": "车手名称",
+      "hint": "最多 16 个字符，随时可在设置中更改。",
+      "continue": "继续",
+      "keep": "保留此名称",
+      "saving": "正在保存…"
+    },
+    "left": {
+      "ok": "确定",
+      "kickedTitle": "房主已将你移出房间",
+      "kickedBody": "该房间的房主已将你移出。在该房间保持开放期间，你无法重新加入。",
+      "kickedDo": "如果你觉得这是误操作，可以请房主新建一个房间。你随时可以自己创建房间或加入其他房间。",
+      "raceControlTitle": "赛事管制已将你移出比赛",
+      "raceControlWrongWay": "你的赛车逆行超过了 {seconds} 秒，此前赛事管制已因同样原因将其送回维修区 {pits, plural, other {# 次}}。",
+      "raceControlBlocking": "你的赛车停在赛道上超过了 {seconds} 秒，此前赛事管制已因同样原因将其送回维修区 {pits, plural, other {# 次}}。",
+      "raceControlOther": "赛事管制已将你的赛车移出本场比赛。",
+      "raceControlDo": "你仍在房间内，可以参加下一场比赛。如果赛车卡住或车头朝反，请将其重置回赛道或驶离赛道。",
+      "versionTitle": "游戏版本不一致",
+      "versionBody": "该房间运行的 LibreCorsa 版本与当前页面不同，因此无法一起比赛。",
+      "versionDo": "刷新此页面以获取最新版本，然后重新加入。如果再次出现此情况，房主也需要刷新页面。",
+      "lostHostTitle": "连接已断开",
+      "lostHostBody": "与房主或赛事服务器的连接已中断，游戏未能恢复连接。",
+      "lostHostDo": "请检查网络连接，然后使用房间代码重新加入。如果房主关闭了游戏，房间就会消失：请让对方再建一个。",
+      "graphicsTitle": "此设备上的图形渲染已停止",
+      "graphicsBody": "浏览器丢失了图形上下文，因此游戏已将你移出比赛：无法渲染的赛车无法驾驶。",
+      "graphicsDo": "重新加载赛道（或刷新页面），然后再重新加入。如果此问题反复出现，请在设置中调低画质。"
     },
     "lastRace": {
       "title": "上一场赛事",
@@ -562,6 +602,15 @@
     "pending": {
       "title": "重新开始以应用更改",
       "body": "你更改的赛事设置会从下次起跑开始生效。「继续驾驶」则让赛事维持原样。"
+    },
+    "confirm": {
+      "restartTitle": "重新开始赛事？",
+      "restartBody": "赛事将从发车格重新开始，目前跑过的圈数会丢失。",
+      "restartBodyApply": "赛事将套用你的更改从发车格重新开始，目前跑过的圈数会丢失。",
+      "restartBodyOnline": "房间里的所有人都将从发车格重新开始赛事。",
+      "quitTitle": "返回主菜单？",
+      "quit": "返回菜单",
+      "keepDriving": "继续驾驶"
     },
     "madeBy": {
       "circuit": "赛道作者：<name>{author}</name>",
@@ -792,11 +841,13 @@
     "copy": "复制",
     "copied": "已复制",
     "saveFile": "储存文件",
-    "saved": "已储存"
+    "saved": "已储存",
+    "copyLoad": "复制加载报告"
   },
   "qualityNotice": {
     "lowered": "已自动调降画质",
-    "floor": "低 FPS · 可至「设置」启用 30 fps 上限"
+    "floor": "低 FPS · 可至「设置」启用 30 fps 上限",
+    "capTo30": "限制为 30 fps"
   },
   "f12026ChannelsPanel": {
     "region": "悬吊与空力遥测",
@@ -1111,6 +1162,21 @@
   "finalLapNotice": {
     "title": "最后一圈"
   },
+  "lowFuelNotice": {
+    "low": "油量不足",
+    "critical": "油量告急",
+    "lapsLeft": "剩余 {laps} 圈"
+  },
+  "inputOffNotice": {
+    "freeCamera": "自由视角",
+    "freeCameraDetail": "转向与踏板已停用 · {how}",
+    "freeCameraPress": "按 {control} 返回",
+    "freeCameraMenu": "从暂停菜单退出",
+    "autopilot": "自动驾驶",
+    "autopilotDetail": "车辆自动行驶中 · {how}",
+    "autopilotPress": "按 {control} 接管",
+    "autopilotPedal": "踩下踏板接管"
+  },
   "startCountdown": {
     "clock": "起跑倒计时",
     "badge": "起跑",
@@ -1158,6 +1224,9 @@
     "holdYourSpeed": "维持目前速度",
     "speedUp": "请加速",
     "slowDown": "请减速",
+    "holdLimit": "保持 {pace} {unit}",
+    "speedUpLimit": "加速至 {pace} {unit}",
+    "slowDownLimit": "减速：限速 {pace} {unit}",
     "rollingSpeedLabel": "动态起跑：目前 {speed}，目标 {pace} {unit}",
     "rollingCountdownLabel": "动态起跑倒数：{count}",
     "holdPaceSkin": "维持配速 · <n>{pace}</n> {unit} 至起终点线",
@@ -1870,6 +1939,32 @@
     "text": "座椅太高、太远，或视野太广？按住 <b>{key}</b> 移动座椅并设置视野角度。",
     "adjust": "调整座椅",
     "dismiss": "稍后再说"
+  },
+  "recoveryPrompt": {
+    "title": {
+      "damage": "车辆损毁",
+      "fuel": "油量耗尽",
+      "stalled": "引擎熄火",
+      "stuck": "车辆卡住",
+      "offRoad": "驶出赛道"
+    },
+    "detail": {
+      "collision": "碰撞导致损坏严重，无法继续行驶",
+      "wallImpact": "撞上护栏导致损坏严重，无法继续行驶",
+      "suspension": "悬挂断裂：车辆无法行驶",
+      "damage": "损坏严重，无法继续行驶",
+      "fuel": "油箱已空",
+      "stuck": "车辆无法移动",
+      "offRoad": "停在赛道外"
+    },
+    "hold": "按住",
+    "tow": "拖回维修区 · {seconds} s",
+    "retire": "退赛并观战",
+    "retireConfirm": "确认：退赛",
+    "retireAsk": "确定要退赛吗？再次操作以确认",
+    "towTitle": "拖车",
+    "towing": "在维修区，技师正在维修 · {seconds} s",
+    "recovering": "赛道工作人员正在回收车辆 · {seconds} s"
   },
   "stallPrompt": {
     "text": "老是熄火？<b>自动离合器</b>会替你操作离合器，引擎就不会熄火。",

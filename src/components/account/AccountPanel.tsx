@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl/react";
-import { Button, Card, ConfirmDialog, LiveRegion, SettingRow } from "@/components/ui";
+import { Button, Card, ConfirmDialog, HoldToConfirm, LiveRegion, SettingRow, Skeleton } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/icons";
 import { accountActions, useAccountState, type AccountState } from "@/lib/account/account-store";
@@ -54,9 +54,29 @@ function useAction() {
   return { busy, error, run, setError };
 }
 
-/** A quiet line in place of the account while it is read */
+/**
+ * The account card's shape while the account is read: its heading, a line under it and two rows with their buttons, so
+ * nothing moves when it arrives. The words are said, not shown
+ */
 function Quiet({ children }: { children: React.ReactNode }) {
-  return <p className="lc-hint m-0 px-1 py-3">{children}</p>;
+  return (
+    <Card>
+      <span className="sr-only">{children}</span>
+      <span aria-hidden className="flex flex-col gap-2">
+        <Skeleton shape="line" className="h-4 w-40" />
+        <Skeleton shape="line" className="w-72 max-w-full" />
+      </span>
+      {[0, 1].map((i) => (
+        <span key={i} aria-hidden className="flex items-center justify-between gap-4 border-t border-lc-line pt-3">
+          <span className="flex min-w-0 flex-1 flex-col gap-2">
+            <Skeleton shape="line" className="w-32" />
+            <Skeleton shape="line" className="w-56 max-w-full" />
+          </span>
+          <Skeleton className="h-9 w-24 rounded-lc-action" />
+        </span>
+      ))}
+    </Card>
+  );
 }
 
 /** The account screen: signed out, the ways in; signed in, the account and everything on it */
@@ -341,7 +361,7 @@ function SignedIn({
         )}
         {state.elsewhere.length ? (
           <div className="flex flex-col gap-2 pt-2">
-            <p className="m-0 flex items-start gap-2 text-[13px] leading-[1.45] font-medium text-lc-caution">
+            <p className="m-0 flex items-start gap-2 text-lc-ui-sm leading-[1.45] font-medium text-lc-caution">
               <Icon name="warning" size="sm" className="mt-px" />
               <span>
                 {tx("names.elsewhere", { count: state.elsewhere.length, names: nameList(state.elsewhere) })}
@@ -419,10 +439,19 @@ function SignedIn({
             }
             hint={tx("devices.seen", { date: formatDay(s.createdAt), ago: formatAgo(s.lastSeenAt, now) })}
           >
+            {/* Signing another device out is held (or pressed twice), on the row itself: a dialog would be a step too many */}
             {s.current ? null : (
-              <Button size="sm" variant="ghost" icon={<Icon name="leave" />} loading={devices.busy === `session:${s.id}`} onClick={() => void devices.run(`session:${s.id}`, () => accountActions.removeSession(s.id))}>
+              <HoldToConfirm
+                size="sm"
+                variant="secondary"
+                appearance="ring"
+                holdMs={900}
+                icon={<Icon name="leave" />}
+                disabled={devices.busy !== null}
+                onConfirm={() => void devices.run(`session:${s.id}`, () => accountActions.removeSession(s.id))}
+              >
                 {tx("devices.signOut")}
-              </Button>
+              </HoldToConfirm>
             )}
           </SettingRow>
         ))}

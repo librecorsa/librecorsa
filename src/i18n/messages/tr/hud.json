@@ -276,12 +276,20 @@
       "switchCircuit": "Pisti değiştir",
       "wrongCar": "Aracın bu odanın sınıfında değil ({class}).",
       "wrongCarSwitch": "Aracın bu odanın sınıfında değil ({class}). Araç değiştir:",
+      "changeCar": "Araç değiştir",
+      "changeCarHint": "Bu odada izin verilen araçlar ({class}):",
+      "changeCarPick": "Bir araç seç",
       "wrongCarReadyBlocked": "Hazır olmadan önce izin verilen bir araca ({class}) geç",
       "wrongCarStartBlocked": "Başlatmadan önce izin verilen bir araca ({class}) geç",
       "raceInProgress": "Yarış devam ediyor",
       "startRaceNow": "Yarışı şimdi başlat",
       "startQualifying": "{minutes} dk sıralama turlarını başlat",
       "startRace": "Yarışı başlat",
+      "raceStarting": "Yarış başlıyor: {seconds}",
+      "qualifyingStarting": "Sıralama başlıyor: {seconds}",
+      "startingHostHint": "Odadaki herkes bu geri sayımı görüyor.",
+      "startingGuestHint": "Hazırlan: kurucu herkesi piste çıkarıyor.",
+      "cancelStart": "İptal",
       "endQualifying": "Sıralamayı bitir",
       "endRaceForEveryone": "Yarışı herkes için bitir",
       "readyButton": "Hazır",
@@ -322,6 +330,8 @@
     "room": {
       "connected": "{count} bağlı",
       "connecting": "Bağlanılıyor",
+      "reconnecting": "Yeniden bağlanılıyor",
+      "waiting": "Oyuncular bekleniyor",
       "notConnected": "Bağlı değil",
       "title": "Özel oda",
       "codeAria": "Oda kodu {code}",
@@ -354,6 +364,7 @@
       "customCodeInvalid": "3 ila 6 harf veya rakam kullan.",
       "password": "Parola (isteğe bağlı)",
       "passwordHint": "Pilotlar katılmak için bunu yazar. Davet bağlantısında yer almaz.",
+      "passwordCaseHint": "Parolalar büyük/küçük harfe duyarlıdır.",
       "joinPassword": "Oda parolası",
       "passwordSet": "Bu oda parolalı. Pilotların katılmak için parolayı girmesi gerekir; davet bağlantısında yer almaz.",
       "watchOnly": "İzleyici olarak katıl",
@@ -390,6 +401,35 @@
       "clear": "Temizle",
       "turnPrefix": "Adres turn: veya turns: ile başlamalı",
       "ownRelay": "Kendi aktarıcı sunucun kullanılıyor"
+    },
+    "namePrompt": {
+      "title": "Pilot adını seç",
+      "body": "Diğer pilotlar bu adı odada, pistte ve sonuçlarda görür.",
+      "label": "Pilot adı",
+      "hint": "En fazla 16 karakter. İstediğin zaman Ayarlar’dan değiştirebilirsin.",
+      "continue": "Devam",
+      "keep": "Bu adı koru",
+      "saving": "Kaydediliyor…"
+    },
+    "left": {
+      "ok": "Tamam",
+      "kickedTitle": "Kurucu seni odadan çıkardı",
+      "kickedBody": "Odanın kurucusu seni odadan çıkardı. Bu oda açık kaldığı sürece tekrar katılamazsın.",
+      "kickedDo": "Bunun bir hata olduğunu düşünüyorsan kurucudan yeni bir oda açmasını iste. İstediğin zaman kendi odanı kurabilir veya başka bir odaya katılabilirsin.",
+      "raceControlTitle": "Yarış yönetimi seni yarıştan çıkardı",
+      "raceControlWrongWay": "Aracın {seconds} saniyeden uzun süre ters yönde gitti. Yarış yönetimi aynı nedenle aracını daha önce {pits, plural, one {bir kez} other {# kez}} pite göndermişti.",
+      "raceControlBlocking": "Aracın {seconds} saniyeden uzun süre pistte hareketsiz kaldı. Yarış yönetimi aynı nedenle aracını daha önce {pits, plural, one {bir kez} other {# kez}} pite göndermişti.",
+      "raceControlOther": "Yarış yönetimi aracını bu yarıştan çıkardı.",
+      "raceControlDo": "Hâlâ odadasın ve bir sonraki yarışta yarışabilirsin. Aracın sıkışırsa veya ters dönerse piste sıfırla ya da yolun kenarına çek.",
+      "versionTitle": "Farklı oyun sürümü",
+      "versionBody": "Oda bu sayfadakinden farklı bir LibreCorsa sürümü kullanıyor, bu yüzden ikisi birlikte yarışamaz.",
+      "versionDo": "En son sürümü almak için bu sayfayı yenile, sonra tekrar katıl. Sorun tekrarlanırsa kurucunun da sayfayı yenilemesi gerekir.",
+      "lostHostTitle": "Bağlantı kesildi",
+      "lostHostBody": "Odanın kurucusuyla veya yarış sunucusuyla bağlantı koptu ve oyun bağlantıyı yeniden kuramadı.",
+      "lostHostDo": "İnternet bağlantını kontrol et, sonra oda koduyla tekrar katıl. Kurucu oyunu kapattıysa oda artık yoktur: ondan yeni bir oda iste.",
+      "graphicsTitle": "Bu cihazda grafikler durdu",
+      "graphicsBody": "Tarayıcı grafik bağlamını kaybetti, bu yüzden oyun seni yarıştan çıkardı: çizilemeyen bir araç sürülemez.",
+      "graphicsDo": "Pisti tekrar yükle (veya sayfayı yenile), sonra tekrar katıl. Bu sorun devam ederse Ayarlar’dan grafik kalitesini düşür."
     },
     "lastRace": {
       "title": "Son yarış",
@@ -562,6 +602,15 @@
     "pending": {
       "title": "Değişiklikleri uygulamak için yeniden başlat",
       "body": "Değiştirdiğin yarış ayarları bir sonraki kalkıştan itibaren geçerli. Devam Et yarışı olduğu gibi bırakır."
+    },
+    "confirm": {
+      "restartTitle": "Yarış yeniden başlatılsın mı?",
+      "restartBody": "Yarış gridden yeniden başlar ve şimdiye kadar atılan turlar kaybolur.",
+      "restartBodyApply": "Yarış değişikliklerinle gridden yeniden başlar ve şimdiye kadar atılan turlar kaybolur.",
+      "restartBodyOnline": "Yarış odadaki herkes için gridden yeniden başlar.",
+      "quitTitle": "Ana menüye çıkılsın mı?",
+      "quit": "Menüye çık",
+      "keepDriving": "Sürmeye devam et"
     },
     "madeBy": {
       "circuit": "Pist: <name>{author}</name>",
@@ -792,11 +841,13 @@
     "copy": "Kopyala",
     "copied": "Kopyalandı",
     "saveFile": "Dosyayı kaydet",
-    "saved": "Kaydedildi"
+    "saved": "Kaydedildi",
+    "copyLoad": "Yükleme raporunu kopyala"
   },
   "qualityNotice": {
     "lowered": "Grafikler düşürüldü",
-    "floor": "Düşük FPS · Ayarlar’da 30 fps sınırı mevcut"
+    "floor": "Düşük FPS · Ayarlar’da 30 fps sınırı mevcut",
+    "capTo30": "30 fps ile sınırla"
   },
   "f12026ChannelsPanel": {
     "region": "Süspansiyon ve aero telemetrisi",
@@ -1111,6 +1162,21 @@
   "finalLapNotice": {
     "title": "Son tur"
   },
+  "lowFuelNotice": {
+    "low": "Yakıt az",
+    "critical": "Yakıt kritik",
+    "lapsLeft": "{laps} tur kaldı"
+  },
+  "inputOffNotice": {
+    "freeCamera": "Serbest kamera",
+    "freeCameraDetail": "Direksiyon ve pedallar devre dışı · {how}",
+    "freeCameraPress": "Dönmek için {control}",
+    "freeCameraMenu": "Duraklatma menüsünden çık",
+    "autopilot": "Otopilot",
+    "autopilotDetail": "Araç kendi kendine gidiyor · {how}",
+    "autopilotPress": "Devralmak için {control}",
+    "autopilotPedal": "Devralmak için bir pedala bas"
+  },
   "startCountdown": {
     "clock": "Yarış başlangıcına geri sayım",
     "badge": "Yarış başlangıcı",
@@ -1158,6 +1224,9 @@
     "holdYourSpeed": "Hızını koru",
     "speedUp": "Hızlan",
     "slowDown": "Yavaşla",
+    "holdLimit": "Hızı koru: {pace} {unit}",
+    "speedUpLimit": "Hızlan: {pace} {unit}",
+    "slowDownLimit": "Yavaşla: sınır {pace} {unit}",
     "rollingSpeedLabel": "Hareketli kalkış: {pace} {unit} hedefte {speed}",
     "rollingCountdownLabel": "Hareketli kalkış geri sayımı: {count}",
     "holdPaceSkin": "Tempoyu koru · çizgiye kadar <n>{pace}</n> {unit}",
@@ -1870,6 +1939,32 @@
     "text": "Koltuk çok mu yüksek, çok mu uzak, ya da görüş çok mu geniş? Koltuğu kaydırmak ve görüş açısını ayarlamak için <b>{key}</b> tuşunu basılı tut.",
     "adjust": "Koltuğu ayarla",
     "dismiss": "Şimdi değil"
+  },
+  "recoveryPrompt": {
+    "title": {
+      "damage": "Araç devre dışı",
+      "fuel": "Yakıt bitti",
+      "stalled": "Motor stop etti",
+      "stuck": "Araç sıkıştı",
+      "offRoad": "Pist dışı"
+    },
+    "detail": {
+      "collision": "Çarpışma sonrası sürülemeyecek kadar hasarlı",
+      "wallImpact": "Bariyere çarptıktan sonra sürülemeyecek kadar hasarlı",
+      "suspension": "Süspansiyon kırıldı: araç sürülemez",
+      "damage": "Sürülemeyecek kadar hasarlı",
+      "fuel": "Depo boş",
+      "stuck": "Araç hareket etmiyor",
+      "offRoad": "Pist dışında durdu"
+    },
+    "hold": "Basılı tut",
+    "tow": "Pite çek · {seconds} s",
+    "retire": "Çekil ve izle",
+    "retireConfirm": "Onayla: çekil",
+    "retireAsk": "Yarıştan çekilmek istiyor musun? Onaylamak için tekrarla",
+    "towTitle": "Çekici",
+    "towing": "Pitte, ekip çalışıyor · {seconds} s",
+    "recovering": "Pist görevlileri aracı kurtarıyor · {seconds} s"
   },
   "stallPrompt": {
     "text": "Motor stop mu ediyor? <b>Otomatik debriyaj</b> debriyajı senin yerine kullanır, böylece motor asla stop etmez.",

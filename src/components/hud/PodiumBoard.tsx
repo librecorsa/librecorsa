@@ -8,6 +8,7 @@ import { podiumBoard, type BoardChampionship, type BoardEntry, type BoardGap, ty
 import { PODIUM_BOARD_S } from "@/lib/render/podium-shot";
 import { seriesById } from "@/lib/career/ladder";
 import { seriesName } from "@/components/career/career-ui";
+import { Button } from "@/components/ui";
 import { PlayerTag } from "@/components/ui/badges";
 import { Icon, Trend } from "@/components/ui/icons";
 import { KeyCap } from "@/components/ui/prompts";
@@ -78,19 +79,18 @@ export const PodiumBoard: React.FC<{
 
       {onClose ? (
         <div className="absolute right-[max(1rem,env(safe-area-inset-right))] bottom-[max(0.85rem,env(safe-area-inset-bottom))] z-20 flex items-center gap-2 sm:right-10">
-          <button
-            type="button"
+          {/* The kit's main action (its press, hover and cursor), with the key that does the same */}
+          <Button
+            variant="primary"
+            size="sm"
+            prompt={<KeyCap tone="ink">{tx("keyEsc")}</KeyCap>}
             onClick={(e) => {
               e.stopPropagation();
               onClose();
             }}
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-lc-volt px-4 text-[13px] font-bold text-lc-void shadow-lc-pop transition-colors duration-200 ease-lc hover:bg-lc-volt-hi sm:h-9"
           >
             {tx("continue")}
-            <KeyCap tone="ink" className="hidden sm:inline-flex">
-              {tx("keyEsc")}
-            </KeyCap>
-          </button>
+          </Button>
         </div>
       ) : null}
       <BoardCountdown timeS={timeS} />

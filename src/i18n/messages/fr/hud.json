@@ -276,12 +276,20 @@
       "switchCircuit": "Changer de circuit",
       "wrongCar": "Votre voiture n’est pas dans la catégorie de ce salon ({class}).",
       "wrongCarSwitch": "Votre voiture n’est pas dans la catégorie de ce salon ({class}). Changer de voiture :",
+      "changeCar": "Changer de voiture",
+      "changeCarHint": "Voitures autorisées dans ce salon ({class}) :",
+      "changeCarPick": "Choisir une voiture",
       "wrongCarReadyBlocked": "Choisissez une voiture autorisée ({class}) avant de vous déclarer prêt",
       "wrongCarStartBlocked": "Choisissez une voiture autorisée ({class}) avant de lancer la course",
       "raceInProgress": "Course en cours",
       "startRaceNow": "Lancer la course maintenant",
       "startQualifying": "Lancer {minutes} min de qualifications",
       "startRace": "Lancer la course",
+      "raceStarting": "La course démarre dans {seconds}",
+      "qualifyingStarting": "Les qualifications démarrent dans {seconds}",
+      "startingHostHint": "Tout le monde dans le salon voit ce compte à rebours.",
+      "startingGuestHint": "Préparez-vous : l’hôte emmène tout le monde sur la piste.",
+      "cancelStart": "Annuler",
       "endQualifying": "Terminer les qualifications",
       "endRaceForEveryone": "Terminer la course pour tous",
       "readyButton": "Prêt",
@@ -322,6 +330,8 @@
     "room": {
       "connected": "{count} connecté(s)",
       "connecting": "Connexion",
+      "reconnecting": "Reconnexion",
+      "waiting": "En attente de joueurs",
       "notConnected": "Non connecté",
       "title": "Salon privé",
       "codeAria": "Code du salon {code}",
@@ -354,6 +364,7 @@
       "customCodeInvalid": "Utilisez 3 à 6 lettres ou chiffres.",
       "password": "Mot de passe (facultatif)",
       "passwordHint": "Les pilotes le saisissent pour rejoindre. Il ne figure pas dans le lien d’invitation.",
+      "passwordCaseHint": "Les mots de passe sont sensibles à la casse.",
       "joinPassword": "Mot de passe du salon",
       "passwordSet": "Ce salon a un mot de passe. Les pilotes doivent le saisir pour rejoindre ; il ne figure pas dans le lien d’invitation.",
       "watchOnly": "Rejoindre en spectateur",
@@ -390,6 +401,35 @@
       "clear": "Effacer",
       "turnPrefix": "L’adresse doit commencer par turn: ou turns:",
       "ownRelay": "Utilisation de votre propre serveur relais"
+    },
+    "namePrompt": {
+      "title": "Choisissez votre nom de pilote",
+      "body": "Les autres pilotes voient ce nom dans le salon, en piste et dans les résultats.",
+      "label": "Nom du pilote",
+      "hint": "Jusqu’à 16 caractères. Modifiable à tout moment dans Paramètres.",
+      "continue": "Continuer",
+      "keep": "Garder ce nom",
+      "saving": "Enregistrement…"
+    },
+    "left": {
+      "ok": "OK",
+      "kickedTitle": "L’hôte vous a retiré du salon",
+      "kickedBody": "L’hôte vous a fait sortir de ce salon. Vous ne pouvez pas le rejoindre tant qu’il reste ouvert.",
+      "kickedDo": "Si vous pensez qu’il s’agit d’une erreur, demandez à l’hôte d’ouvrir un nouveau salon. Vous pouvez héberger votre propre salon ou en rejoindre un autre à tout moment.",
+      "raceControlTitle": "La direction de course vous a retiré de la course",
+      "raceControlWrongWay": "Votre voiture a roulé à contresens pendant plus de {seconds} secondes, alors que la direction de course l’avait déjà renvoyée aux stands {pits, plural, one {une fois} other {# fois}} pour la même raison.",
+      "raceControlBlocking": "Votre voiture est restée arrêtée sur la piste pendant plus de {seconds} secondes, alors que la direction de course l’avait déjà renvoyée aux stands {pits, plural, one {une fois} other {# fois}} pour la même raison.",
+      "raceControlOther": "La direction de course a retiré votre voiture de cette course.",
+      "raceControlDo": "Vous êtes toujours dans le salon et pouvez participer à la prochaine course. Si votre voiture est bloquée ou dans le mauvais sens, réinitialisez-la sur la piste ou rangez-vous hors de la piste.",
+      "versionTitle": "Version différente du jeu",
+      "versionBody": "Le salon utilise une autre version de LibreCorsa que cette page : impossible de courir ensemble.",
+      "versionDo": "Rechargez cette page pour obtenir la dernière version, puis rejoignez à nouveau. Si cela se reproduit, l’hôte doit aussi recharger la page.",
+      "lostHostTitle": "Connexion perdue",
+      "lostHostBody": "La connexion avec l’hôte du salon ou le serveur de course a été interrompue et le jeu n’a pas pu la rétablir.",
+      "lostHostDo": "Vérifiez votre connexion internet, puis rejoignez à nouveau avec le code du salon. Si l’hôte a fermé le jeu, le salon n’existe plus : demandez-lui d’en ouvrir un nouveau.",
+      "graphicsTitle": "Les graphismes se sont arrêtés sur cet appareil",
+      "graphicsBody": "Le navigateur a perdu son contexte graphique, le jeu vous a donc retiré de la course : une voiture qui ne peut pas être affichée ne peut pas être conduite.",
+      "graphicsDo": "Rechargez le circuit (ou la page), puis rejoignez à nouveau. Si cela se reproduit, baissez la qualité des graphismes dans Paramètres."
     },
     "lastRace": {
       "title": "Dernière course",
@@ -562,6 +602,15 @@
     "pending": {
       "title": "Recommencez pour appliquer vos changements",
       "body": "Les réglages de course modifiés s'appliquent au prochain départ. Reprendre laisse la course telle quelle."
+    },
+    "confirm": {
+      "restartTitle": "Recommencer la course ?",
+      "restartBody": "La course repart de la grille et les tours déjà faits sont perdus.",
+      "restartBodyApply": "La course repart de la grille avec vos changements et les tours déjà faits sont perdus.",
+      "restartBodyOnline": "La course repart de la grille pour tout le monde dans le salon.",
+      "quitTitle": "Revenir au menu principal ?",
+      "quit": "Quitter vers le menu",
+      "keepDriving": "Continuer à rouler"
     },
     "madeBy": {
       "circuit": "Circuit par <name>{author}</name>",
@@ -792,11 +841,13 @@
     "copy": "Copier",
     "copied": "Copié",
     "saveFile": "Enregistrer le fichier",
-    "saved": "Enregistré"
+    "saved": "Enregistré",
+    "copyLoad": "Copier le rapport de chargement"
   },
   "qualityNotice": {
     "lowered": "Graphismes réduits",
-    "floor": "FPS bas · limite de 30 fps disponible dans les Paramètres"
+    "floor": "FPS bas · limite de 30 fps disponible dans les Paramètres",
+    "capTo30": "Limiter à 30 fps"
   },
   "f12026ChannelsPanel": {
     "region": "Télémétrie suspension et aéro",
@@ -1111,6 +1162,21 @@
   "finalLapNotice": {
     "title": "Dernier tour"
   },
+  "lowFuelNotice": {
+    "low": "Carburant bas",
+    "critical": "Carburant critique",
+    "lapsLeft": "{laps} tours restants"
+  },
+  "inputOffNotice": {
+    "freeCamera": "Caméra libre",
+    "freeCameraDetail": "Direction et pédales désactivées · {how}",
+    "freeCameraPress": "{control} pour revenir",
+    "freeCameraMenu": "Quittez-la depuis le menu pause",
+    "autopilot": "Pilote automatique",
+    "autopilotDetail": "La voiture se conduit seule · {how}",
+    "autopilotPress": "{control} pour reprendre la main",
+    "autopilotPedal": "Appuyez sur une pédale pour reprendre la main"
+  },
   "startCountdown": {
     "clock": "Compte à rebours du départ",
     "badge": "Départ",
@@ -1158,6 +1224,9 @@
     "holdYourSpeed": "Maintenez votre vitesse",
     "speedUp": "Accélérez",
     "slowDown": "Ralentissez",
+    "holdLimit": "Maintenez {pace} {unit}",
+    "speedUpLimit": "Accélérez jusqu’à {pace} {unit}",
+    "slowDownLimit": "Ralentissez : limite {pace} {unit}",
     "rollingSpeedLabel": "Départ lancé : {speed} sur {pace} {unit}",
     "rollingCountdownLabel": "Décompte du départ lancé : {count}",
     "holdPaceSkin": "Tenez <n>{pace}</n> {unit} jusqu’à la ligne",
@@ -1870,6 +1939,32 @@
     "text": "Siège trop haut, trop loin, ou vue trop large ? Maintenez <b>{key}</b> pour déplacer le siège et régler le champ de vision.",
     "adjust": "Régler le siège",
     "dismiss": "Pas maintenant"
+  },
+  "recoveryPrompt": {
+    "title": {
+      "damage": "Voiture HS",
+      "fuel": "Panne sèche",
+      "stalled": "Moteur calé",
+      "stuck": "Voiture bloquée",
+      "offRoad": "Hors piste"
+    },
+    "detail": {
+      "collision": "Trop endommagée pour rouler après la collision",
+      "wallImpact": "Trop endommagée pour rouler après avoir heurté la barrière",
+      "suspension": "Suspension cassée : la voiture ne peut plus rouler",
+      "damage": "Trop endommagée pour rouler",
+      "fuel": "Le réservoir est vide",
+      "stuck": "La voiture ne bouge pas",
+      "offRoad": "Arrêtée hors de la piste"
+    },
+    "hold": "Maintenir",
+    "tow": "Remorquer aux stands · {seconds} s",
+    "retire": "Abandonner et regarder",
+    "retireConfirm": "Confirmer l’abandon",
+    "retireAsk": "Abandonner la course ? Recommencez pour confirmer",
+    "towTitle": "Remorquage",
+    "towing": "Aux stands, équipe à l’œuvre · {seconds} s",
+    "recovering": "Les commissaires dégagent la voiture · {seconds} s"
   },
   "stallPrompt": {
     "text": "Vous calez ? <b>Embrayage auto</b> gère l’embrayage pour vous, et le moteur ne cale plus jamais.",

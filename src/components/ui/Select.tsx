@@ -1,12 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "use-intl/react";
 import { Icon } from "./icons/Icon";
 import { focusOnHover, useFocusNav } from "@/components/menu/useFocusNav";
+import { Popover } from "./Popover";
 import { useRowControl, type ControlA11yProps } from "./SettingRow";
-import { CHOSEN_PILL, CURSOR_PILL, cx, DISABLED, HOVER_PILL, MOTION, PRESSED_PILL, uiZoomOf } from "./styles";
+import { CHOSEN_PILL, CURSOR_PILL, cx, DISABLED, HOVER_PILL, MOTION, PRESSED_PILL } from "./styles";
 
 export interface SelectOption<T extends string> {
   id: T;
@@ -29,22 +29,11 @@ export interface SelectProps<T extends string> extends ControlA11yProps {
   className?: string;
 }
 
-interface Place {
-  left: number;
-  top?: number;
-  bottom?: number;
-  width: number;
-  maxHeight: number;
-  zoomed: boolean;
-}
-
-const GAP = 6;
-const MARGIN = 12;
-
 /**
  * A row control showing the current value and a chevron. It opens a list in a popover (a portal, so no card clips
  * it): up / down or the D-pad move, Enter / A chooses, Esc / B closes without changing, and the focus goes back to the
- * control. The open list runs its own navigation, so the screen below takes no input meanwhile.
+ * control. The open list runs its own navigation, so the screen below takes no input meanwhile. On Popover: the list
+ * grows from the control and fades as it goes, stays inside the UI frame, and follows the control as the page scrolls.
  */
 export function Select<T extends string>({
   options,
@@ -59,7 +48,6 @@ export function Select<T extends string>({
   const { disabled, navDefault, a11y, id } = useRowControl(a11yProps);
   const tx = useTranslations("common.select");
   const [open, setOpen] = useState(false);
-  const [place, setPlace] = useState<Place | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const listId = useId();
@@ -72,61 +60,27 @@ export function Select<T extends string>({
     if (refocus) triggerRef.current?.focus({ preventScroll: true });
   }, []);
 
-  const measure = useCallback(() => {
-    const t = triggerRef.current;
-    if (!t) return;
-    const zoom = uiZoomOf(t);
-    const r = t.getBoundingClientRect();
-    const vh = window.innerHeight;
-    const below = vh - r.bottom - MARGIN;
-    const above = r.top - MARGIN;
-    const up = below < 240 && above > below;
-    setPlace({
-      left: Math.max(MARGIN, Math.min(r.left, window.innerWidth - Math.max(r.width, 224) - MARGIN)) / zoom,
-      top: up ? undefined : (r.bottom + GAP) / zoom,
-      bottom: up ? (vh - r.top + GAP) / zoom : undefined,
-      width: Math.max(r.width, 224) / zoom,
-      maxHeight: Math.min(360, (up ? above : below) - GAP) / zoom,
-      zoomed: zoom !== 1,
-    });
+  // After a press outside that gave the focus to nothing (a dialog's scrim, which keeps the focus off the page, or a
+  // bare spot): the cursor goes back to the control rather than vanishing with the list
+  const keepCursor = useCallback(() => {
+    const at = document.activeElement;
+    if (!at || at === document.body || listRef.current?.contains(at)) triggerRef.current?.focus({ preventScroll: true });
   }, []);
 
-  useLayoutEffect(() => {
-    if (open) measure();
-  }, [open, measure]);
-
+  // Tab leaves the list for the control, as Esc does (Popover takes Esc, a press outside and Back)
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (listRef.current?.contains(t) || triggerRef.current?.contains(t)) return;
-      close(false);
-    };
-    // Esc closes the list and nothing else (in a race, Esc is also the pause key): caught before any other listener
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        close();
-      } else if (e.key === "Tab") {
-        e.preventDefault();
-        close();
-      }
+      if (e.key !== "Tab") return;
+      e.preventDefault();
+      close();
     };
-    window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("keydown", onKey, true);
-    window.addEventListener("resize", measure);
-    window.addEventListener("scroll", measure, true);
-    return () => {
-      window.removeEventListener("pointerdown", onDown, true);
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("resize", measure);
-      window.removeEventListener("scroll", measure, true);
-    };
-  }, [open, close, measure]);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open, close]);
 
   // The open list is a screen of its own: the D-pad moves in it, A chooses, B closes
-  useFocusNav(listRef, { enabled: open && place !== null, onBack: () => close() });
+  useFocusNav(listRef, { enabled: open, onBack: () => close() });
 
   const choose = (o: SelectOption<T>) => {
     if (o.disabled) return;
@@ -159,7 +113,7 @@ export function Select<T extends string>({
           }
         }}
         className={cx(
-          "group inline-flex max-w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-full text-start",
+          "group inline-flex max-w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lc-action text-start",
           compact ? "h-8 w-auto pe-2 ps-3" : "h-10 w-48 pe-3 ps-4 pointer-coarse:h-11 phone:w-full",
           "bg-lc-titanium text-lc-chalk inset-ring inset-ring-lc-line hover:bg-lc-line hover:inset-ring-lc-keyline",
           open ? "bg-lc-line inset-ring-lc-keyline" : undefined,
@@ -183,68 +137,68 @@ export function Select<T extends string>({
         </span>
         <Icon
           name="expand"
-          className={cx("transition-transform duration-200 ease-lc motion-reduce:transition-none", open ? "rotate-180" : undefined)}
+          className={cx("transition-transform duration-lc-base ease-lc motion-reduce:transition-none", open ? "rotate-180" : undefined)}
         />
       </button>
-      {open && place && typeof document !== "undefined"
-        ? createPortal(
-            <div
-              ref={listRef}
-              id={listId}
-              role="listbox"
-              aria-labelledby={a11y["aria-labelledby"] ?? id}
-              aria-label={a11y["aria-label"]}
+      <Popover
+        open={open}
+        anchor={triggerRef}
+        // A press outside leaves the focus where it went; Esc and Back put it back on the control
+        onClose={(why) => {
+          close(why !== "outside");
+          if (why === "outside") window.setTimeout(keepCursor, 0);
+        }}
+        side="bottom"
+        align="start"
+        offset={6}
+        margin={12}
+        width="anchor"
+        minWidth={224}
+        maxHeight={360}
+        scroll="follow"
+        floatingRef={listRef}
+        id={listId}
+        role="listbox"
+        aria-labelledby={a11y["aria-labelledby"] ?? id}
+        aria-label={a11y["aria-label"]}
+        className="flex flex-col gap-0.5 overflow-y-auto overscroll-contain rounded-lc-tile border border-white/7 bg-lc-carbon p-1.5 shadow-lc-pop"
+      >
+        {options.map((o) => {
+          const chosen = o.id === value;
+          return (
+            <button
+              key={o.id}
+              type="button"
+              role="option"
+              aria-selected={chosen}
+              aria-disabled={o.disabled || undefined}
+              tabIndex={-1}
+              onPointerEnter={focusOnHover}
+              onClick={() => choose(o)}
               className={cx(
-                "fixed z-(--z-lc-notice) flex flex-col gap-0.5 overflow-y-auto overscroll-contain rounded-lc-tile border border-white/7 bg-lc-carbon p-1.5 shadow-lc-pop",
-                place.zoomed ? "lc-ui-zoom" : undefined,
+                "group flex min-h-10 w-full shrink-0 cursor-pointer items-center gap-3 rounded-lc-nub px-3 py-2 text-start pointer-coarse:min-h-11",
+                MOTION,
+                DISABLED,
+                chosen ? CHOSEN_PILL : cx("text-lc-fog", HOVER_PILL),
+                PRESSED_PILL,
+                CURSOR_PILL,
               )}
-              style={{
-                left: place.left,
-                top: place.top,
-                bottom: place.bottom,
-                width: place.width,
-                maxHeight: place.maxHeight,
-              }}
             >
-              {options.map((o) => {
-                const chosen = o.id === value;
-                return (
-                  <button
-                    key={o.id}
-                    type="button"
-                    role="option"
-                    aria-selected={chosen}
-                    aria-disabled={o.disabled || undefined}
-                    tabIndex={-1}
-                    onPointerEnter={focusOnHover}
-                    onClick={() => choose(o)}
-                    className={cx(
-                      "group flex min-h-10 w-full shrink-0 cursor-pointer items-center gap-3 rounded-lc-nub px-3 py-2 text-start pointer-coarse:min-h-11",
-                      MOTION,
-                      DISABLED,
-                      chosen ? CHOSEN_PILL : cx("text-lc-fog", HOVER_PILL),
-                      PRESSED_PILL,
-                      CURSOR_PILL,
-                    )}
-                  >
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-[14px] font-semibold" title={o.label}>
-                        {o.label}
-                      </span>
-                      {o.detail ? (
-                        <span className="truncate text-[12px] leading-snug text-lc-slate group-focus:text-lc-void/70">
-                          {o.detail}
-                        </span>
-                      ) : null}
-                    </span>
-                    {chosen ? <Icon name="check" /> : null}
-                  </button>
-                );
-              })}
-            </div>,
-            document.body,
-          )
-        : null}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-[14px] font-semibold" title={o.label}>
+                  {o.label}
+                </span>
+                {o.detail ? (
+                  <span className="truncate text-lc-caption leading-snug text-lc-slate group-focus:text-lc-void/70">
+                    {o.detail}
+                  </span>
+                ) : null}
+              </span>
+              {chosen ? <Icon name="check" /> : null}
+            </button>
+          );
+        })}
+      </Popover>
     </>
   );
 }

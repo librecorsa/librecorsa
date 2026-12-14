@@ -145,14 +145,21 @@
     "addFor": "Tambah tombol untuk {action}",
     "add": "Tambah",
     "capturing": "Tekan tombol. Esc untuk batal; berhenti setelah {seconds} s",
-    "escPauses": "Esc selalu membuka menu jeda."
+    "escPauses": "Esc selalu membuka menu jeda.",
+    "layout": "Tata letak tombol",
+    "layoutArrows": "Panah",
+    "layoutMfdOn": "MFD di {keys}",
+    "layoutMfdOnArrows": "MFD di tombol panah",
+    "customLayout": "Tata letak kustom",
+    "layoutConfirmTitle": "Ganti ke {layout}?",
+    "layoutConfirmBody": "Mengganti semua penetapan tombol, termasuk yang kamu atur sendiri.",
+    "layoutConfirm": "Ganti tata letak"
   },
   "fixedKeys": {
     "title": "Tombol tetap",
     "pause": "Menu jeda",
     "moveView": "Geser tampilan (kokpit, dasbor)",
     "viewHeight": "Tinggi tampilan dan bidang pandang",
-    "mfdDials": "Dial MFD",
     "boostChat": "Perintah chat untuk boost",
     "switchTabs": "Ganti tab di menu",
     "arrows": "Panah"
@@ -266,6 +273,8 @@
     "noWheel": "Setir tidak ditemukan. Tekan tombol pada setir untuk mengaktifkannya",
     "needsWheel": "Memerlukan setir",
     "pedalsNotCalibrated": "Pedal belum dikalibrasi.",
+    "startupMode": "Mode awal",
+    "startupModeLine": "Setir ini masih dalam mode awal ({device}): rentang kemudi dan tombolnya belum sesuai aslinya, serta belum menerima force feedback. Pasang driver PC dari produsennya, cabut lalu colokkan lagi setirnya, kemudian kalibrasi.",
     "type": "Jenis setir",
     "directDrive": "Direct drive",
     "directDriveDetail": "Mentah dan tanpa filter, untuk base direct drive",

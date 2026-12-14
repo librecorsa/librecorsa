@@ -308,13 +308,6 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
               className="w-32"
             />
           </SettingRow>
-          {waiting ? (
-            <SettingRow label={tx("readyToRace")}>
-              <Button size="sm" variant="primary" onClick={startRace}>
-                {tx("startRace")}
-              </Button>
-            </SettingRow>
-          ) : null}
           {onChangeAiSkill ? (
             <SettingRow label={tx("aiLevel")}>
               <Slider
@@ -358,6 +351,25 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
           </>
         )}
       </div>
+      {/* Pause, a race set up from practice and waiting to start: Start race is pinned to the bottom of the screen while
+          the rows scroll under it, as the title's Race panel pins its own (RaceSetupPanel). It was a small row in the
+          Field card, and players could not find how to start (playtest) */}
+      {waiting ? (
+        <div className="pointer-events-none sticky bottom-0 z-10 pt-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          <div
+            data-nav-pinned=""
+            className="pointer-events-auto flex items-center justify-between gap-x-4 rounded-lc-card border border-lc-line bg-lc-carbon py-2.5 pe-2.5 ps-4.5 shadow-lc-pop phone:gap-x-3"
+          >
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="lc-row-label truncate">{tx("readyToRace")}</span>
+              <span className="lc-hint truncate phone:hidden">{tx("opponents", { count: setup.opponents })}</span>
+            </span>
+            <Button variant="primary" size="lg" onClick={startRace} data-sound="start">
+              {tx("startRace")}
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 };

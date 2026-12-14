@@ -34,7 +34,7 @@ export const TestDayStrip: React.FC<{
   const stat = (label: string, value: string) => (
     <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
       <span className="lc-hint">{label}</span>
-      <span className="lc-data text-[14px] text-lc-chalk">
+      <span className="lc-data text-lc-ui text-lc-chalk">
         <bdi>{value}</bdi>
       </span>
     </span>
@@ -44,7 +44,7 @@ export const TestDayStrip: React.FC<{
     <Well className={cx("flex flex-wrap items-center gap-x-4 gap-y-2 px-3.5 py-2", className)}>
       <span className="flex min-w-0 items-center gap-2">
         <Icon name="drive" size="sm" className="shrink-0 text-lc-slate" />
-        <span className="truncate text-[13px] font-semibold text-lc-chalk">{tx("testDayCircuit", { circuit: track.name })}</span>
+        <span className="truncate text-lc-ui-sm font-semibold text-lc-chalk">{tx("testDayCircuit", { circuit: track.name })}</span>
       </span>
       {result ? (
         <span className="flex flex-wrap items-center gap-x-3.5 gap-y-1">

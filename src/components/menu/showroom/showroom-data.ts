@@ -48,6 +48,9 @@ export interface ShowroomSpec {
   id: string;
   label: string;
   value: string;
+  /** A figure that counts to its new value as the car changes: the number, and how it reads (`value` is it formatted) */
+  amount?: number;
+  format?: (n: number) => string;
   /** A second line: where in the rev range, the other unit */
   detail?: string;
 }
@@ -100,36 +103,49 @@ export function useShowroomModel(props: ShowroomProps): ShowroomModel {
 
   const rows: ShowroomSpec[] = [];
   if (specs.powerKw) {
+    const hp = (n: number) => tx("hp", { value: Math.round(n) });
     rows.push({
       id: "power",
       // A hybrid's figure is its engine's alone, unless a regulated cap on both together is lower
       label: specs.hybrid && !specs.powerCapped ? tx("enginePower") : tx("power"),
-      value: tx("hp", { value: Math.round(toHp(specs.powerKw)) }),
+      value: hp(toHp(specs.powerKw)),
+      amount: Math.round(toHp(specs.powerKw)),
+      format: hp,
       detail: tx("kwAtRpm", { kw: Math.round(specs.powerKw), rpm: rpmRound(specs.powerRpm ?? 0) }),
     });
   }
   if (specs.torqueNm) {
+    const nm = (n: number) => tx("nm", { value: Math.round(n) });
     rows.push({
       id: "torque",
       label: tx("torque"),
-      value: tx("nm", { value: Math.round(specs.torqueNm) }),
+      value: nm(specs.torqueNm),
+      amount: Math.round(specs.torqueNm),
+      format: nm,
       detail: tx("atRpm", { rpm: rpmRound(specs.torqueRpm ?? 0) }),
     });
   }
   if (specs.massKg) {
+    const kg = (n: number) => tx("kg", { value: Math.round(n) });
     rows.push({
       id: "weight",
       label: tx("weight"),
-      value: tx("kg", { value: Math.round(specs.massKg) }),
+      value: kg(specs.massKg),
+      amount: Math.round(specs.massKg),
+      format: kg,
       detail:
         specs.powerKw && specs.massKg ? tx("perTonne", { value: Math.round(toHp(specs.powerKw) / (specs.massKg / 1000)) }) : undefined,
     });
   }
   if (specs.frontPct) {
+    // Front and rear count together, always adding up to 100
+    const split = (n: number) => tx("balanceValue", { front: Math.round(n), rear: 100 - Math.round(n) });
     rows.push({
       id: "balance",
       label: tx("balance"),
-      value: tx("balanceValue", { front: Math.round(specs.frontPct), rear: 100 - Math.round(specs.frontPct) }),
+      value: split(specs.frontPct),
+      amount: Math.round(specs.frontPct),
+      format: split,
     });
   }
   rows.push({ id: "drivetrain", label: tx("drivetrain"), value: tx(`drivetrain_${specs.drivetrain}`) });

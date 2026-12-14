@@ -104,6 +104,12 @@ export function keptOnGrid(speedMs: number, inGear: boolean, clutch: number, thr
  * `BIG_JUMP_M` up the road, or ahead of a car it started behind, by the time the lights go out; race control's call
  * comes then (`update` returns "verdict" once).
  */
+/**
+ * A held car's lap distance moving more than this in one frame, over twice what its speed covers in the frame, was
+ * moved by a placement, not driven (m): a launch from rest covers centimetres a frame
+ */
+const PLACED_SLACK_M = 0.3;
+
 export class JumpStartWatch {
   private movedM = 0;
   private spotM: number | null = null;
@@ -111,6 +117,8 @@ export class JumpStartWatch {
   private bigJump = false;
   private startPosition: number | null = null;
   private judged = false;
+  /** The lap distance last seen while held (m), for the frames a long frame keeps out of the count (frame-gap.ts) */
+  private lastDistM: number | null = null;
 
   get jumped(): boolean {
     return this.jumpedNow;
@@ -133,18 +141,29 @@ export class JumpStartWatch {
     this.bigJump = false;
     this.startPosition = null;
     this.judged = false;
+    this.lastDistM = null;
   }
 
   /**
    * One frame, with the car's speed (m/s, forwards +) and, in a race, its place (1 = leading) and lap distance (m) on
    * a lap `lapLengthM` long. Returns "jump" on the frame the start becomes a jump start, "verdict" on the first frame
-   * after the lights with one to call, null otherwise
+   * after the lights with one to call, null otherwise. `guarded`: a long frame or the grace after one
+   * (`FrameGapState.speedHeld`): what the car moves in it is not counted, and nothing is called in it
    */
-  update(dtS: number, held: boolean, speedMs: number, position?: number, distM?: number, lapLengthM?: number): "jump" | "verdict" | null {
+  update(
+    dtS: number,
+    held: boolean,
+    speedMs: number,
+    position?: number,
+    distM?: number,
+    lapLengthM?: number,
+    guarded = false
+  ): "jump" | "verdict" | null {
     if (!held) {
       this.movedM = 0;
       this.spotM = null;
       this.startPosition = null;
+      this.lastDistM = null;
       if (this.jumpedNow && !this.judged) {
         this.judged = true;
         return "verdict";
@@ -152,9 +171,36 @@ export class JumpStartWatch {
       return null;
     }
     if (this.startPosition === null && position !== undefined) this.startPosition = position;
+    const hasDist = distM !== undefined && Number.isFinite(distM);
+    if (guarded) {
+      // The spot moves with the car: what it covered in these frames is taken out of the count (the speed path adds
+      // nothing). A jump start already called stands
+      if (hasDist) {
+        if (this.spotM !== null && this.lastDistM !== null) {
+          const L = lapLengthM && lapLengthM > 0 ? lapLengthM : Infinity;
+          const d = (distM as number) - this.lastDistM;
+          this.spotM += Number.isFinite(L) ? ((((d + L / 2) % L) + L) % L) - L / 2 : d;
+        } else this.spotM ??= distM as number;
+        this.lastDistM = distM as number;
+      }
+      return null;
+    }
     if (distM !== undefined && Number.isFinite(distM)) {
-      this.spotM ??= distM;
       const L = lapLengthM && lapLengthM > 0 ? lapLengthM : Infinity;
+      if (this.spotM !== null && this.lastDistM !== null && Number.isFinite(speedMs)) {
+        // Put there, not driven there: a frame's move no car at this speed makes is a placement (the grid slot the
+        // race gives the car arriving after the hold armed: a race in the worker shows the page's own stand-in on a
+        // slot it can only guess for a frame or two, worker-ai-field.ts). The spot goes with it
+        const raw = distM - this.lastDistM;
+        const step = Number.isFinite(L) ? ((((raw + L / 2) % L) + L) % L) - L / 2 : raw;
+        if (Math.abs(step) > PLACED_SLACK_M + 2 * Math.abs(speedMs) * Math.max(0, dtS)) {
+          this.spotM += step;
+          // (and the place it starts from is the slot it was put on, not the stand-in's guess)
+          if (position !== undefined && !this.jumpedNow) this.startPosition = position;
+        }
+      }
+      this.spotM ??= distM;
+      this.lastDistM = distM;
       const d = distM - this.spotM;
       this.movedM = Number.isFinite(L) ? ((((d + L / 2) % L) + L) % L) - L / 2 : d;
     } else if (Number.isFinite(speedMs)) {
@@ -330,14 +376,16 @@ export class RollingStartSpeedWatch {
    * One frame. Enforces the rolling-start speed limit continuously during formation (`active === true`) and again on
    * the green-flag transition (`active` flipping `true -> false` with `greenCheck === true`). Returns `'penalty'` when
    * a penalty is first issued or escalated from +5 s to +10 s; read `lastAddedS` for the incremental seconds added.
+   * `guarded`: a long frame or the grace after one (`FrameGapState.speedHeld`): the timers stand still, and a green
+   * flag that falls in it is not checked.
    */
-  update(dtS: number, active: boolean, speedKmh: number, paceMs: number, greenCheck = true): 'penalty' | null {
+  update(dtS: number, active: boolean, speedKmh: number, paceMs: number, greenCheck = true, guarded = false): 'penalty' | null {
     const dt = Number.isFinite(dtS) && dtS > 0 ? dtS : 0;
     const v = Number.isFinite(speedKmh) ? speedKmh : 0;
     if (active) {
       this.wasActive = true;
       if (Number.isFinite(paceMs) && paceMs > 0) this.lastPaceKmh = paceMs * 3.6;
-      if (dt <= 0) return null;
+      if (dt <= 0 || guarded) return null;
       const overKmh = v - this.lastPaceKmh;
       if (overKmh > ROLLING_OVERSPEED_TOLERANCE_KMH) this.overS += dt;
       else this.overS = Math.max(0, this.overS - dt * 0.5);
@@ -363,7 +411,7 @@ export class RollingStartSpeedWatch {
     this.wasActive = false;
     this.overS = 0;
     this.bigOverS = 0;
-    if (!greenCheck || !(dtS >= 0)) return null;
+    if (!greenCheck || guarded || !(dtS >= 0)) return null;
     const overKmh = v - this.lastPaceKmh;
     if (!this.bigNow && overKmh > ROLLING_JUMP_SPEED_KMH) {
       const prev = this.penaltyS;
@@ -411,6 +459,27 @@ export function applySpeedLimiter(
     ignitionCut,
     active: true,
   };
+}
+
+/**
+ * Whether a start is the assisted launch for this player: always with the automatic gearbox, else by the room's
+ * Launch setting where it has one (a scheduled race has none), else by the player's own
+ */
+export function launchAssisted(s: { autoGearbox: boolean; ownLaunch: RaceStartMode; roomManualStart?: boolean }): boolean {
+  if (s.autoGearbox) return true;
+  return !(s.roomManualStart ?? s.ownLaunch === 'manual');
+}
+
+/**
+ * The assisted launch's own limiter through a rolling start's formation (m/s), or undefined: the car is held to the
+ * formation pace (the circuit's pit limit, `rollingStartLimitMs`) without the driver finding the Pit limiter key, and
+ * let go when the formation ends (no pace: the green flag). A manual launch keeps the speed the driver's own, as does
+ * the autopilot's car. Players at a room's rolling start were penalised at once for a limit nothing held them to
+ * (playtest, Dec 2026)
+ */
+export function rollingAutoLimiterMs(s: { paceMs: number | undefined; assisted: boolean; autopilot: boolean }): number | undefined {
+  if (!s.assisted || s.autopilot) return undefined;
+  return s.paceMs !== undefined && Number.isFinite(s.paceMs) && s.paceMs > 0 ? s.paceMs : undefined;
 }
 
 /**

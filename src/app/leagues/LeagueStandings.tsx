@@ -270,7 +270,7 @@ export function LeagueStandings() {
         {notes.length > 0 ? (
           <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-live="polite">
             {notes.map((n, i) => (
-              <li key={i} className="lc-body flex items-start gap-2 text-[14px] text-lc-slate">
+              <li key={i} className="lc-body flex items-start gap-2 text-lc-slate">
                 <Icon name="info" className="mt-0.5 shrink-0" />
                 {n}
               </li>
@@ -589,7 +589,7 @@ function DiscordPostPanel({ make }: { make: (attach: boolean) => DiscordPost }) 
           >
             {discord.state.kind === "posting" ? "Posting…" : "Post to Discord"}
           </Button>
-          <label className="lc-body flex items-center gap-2 text-[14px]">
+          <label className="lc-body flex items-center gap-2">
             <Toggle checked={attach} onChange={setAttach} aria-label="Attach the championship file" />
             Attach the championship file
           </label>
@@ -606,7 +606,7 @@ function DiscordPostPanel({ make }: { make: (attach: boolean) => DiscordPost }) 
           </p>
         ) : null}
         {failure ? (
-          <p role="alert" className="lc-body m-0 flex items-start gap-2 text-[14px] text-lc-loss">
+          <p role="alert" className="lc-body m-0 flex items-start gap-2 text-lc-loss">
             <Icon name="error" className="mt-0.5 shrink-0" />
             {failure}
           </p>

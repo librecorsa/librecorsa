@@ -707,6 +707,8 @@ export class DeviceInputReader {
   private wheelPresent = false;
   /** RT / LT read as buttons that were down last frame (by button index), for their press / release hysteresis */
   private triggersDown = new Set<number>();
+  /** The device without the standard layout that drove last frame with no steering bound ("legacy"); null with none */
+  private legacyPadId: string | null = null;
   /**
    * `read` runs every frame and used to build three sets and two closures each time. Two sets of each are filled in
    * turn instead: a frame clears and fills one while the frame before it keeps the other, which is what the edges are
@@ -801,7 +803,10 @@ export class DeviceInputReader {
           break;
         }
       }
-      const pad = controller ?? pads[0];
+      // With no steering bound, the device that drove last frame keeps the car while it is plugged in: a button box
+      // or a second interface showing up in a lower slot does not take it (#432). A standard controller still does
+      const pad = controller ?? (this.legacyPadId !== null ? findPad(pads, this.legacyPadId) : undefined) ?? pads[0];
+      this.legacyPadId = pad && pad.mapping !== "standard" ? pad.id : null;
       if (pad) {
         const rawStickX = pad.axes[0] || 0;
         if (pad.mapping === "standard") {

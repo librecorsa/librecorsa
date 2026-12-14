@@ -145,14 +145,21 @@
     "addFor": "为「{action}」新增按键",
     "add": "新增",
     "capturing": "请按下按键。按 Esc 取消；{seconds} s 后自动停止",
-    "escPauses": "Esc 键固定用于开启暂停菜单。"
+    "escPauses": "Esc 键固定用于开启暂停菜单。",
+    "layout": "按键配置",
+    "layoutArrows": "方向键",
+    "layoutMfdOn": "MFD 使用 {keys}",
+    "layoutMfdOnArrows": "MFD 使用方向键",
+    "customLayout": "自定义配置",
+    "layoutConfirmTitle": "切换到“{layout}”？",
+    "layoutConfirmBody": "将替换所有按键绑定，包括你自己设置的按键。",
+    "layoutConfirm": "切换配置"
   },
   "fixedKeys": {
     "title": "固定按键",
     "pause": "暂停菜单",
     "moveView": "移动视角（驾驶舱、仪表板）",
     "viewHeight": "视角高度与视野角度",
-    "mfdDials": "MFD 旋钮",
     "boostChat": "加速助推聊天指令",
     "switchTabs": "在菜单中切换分页",
     "arrows": "方向键"
@@ -266,6 +273,8 @@
     "noWheel": "找不到方向盘，请按下方向盘上的任意按钮以唤醒设备",
     "needsWheel": "需要连接方向盘",
     "pedalsNotCalibrated": "踏板尚未校准。",
+    "startupMode": "启动模式",
+    "startupModeLine": "此方向盘仍处于启动模式（{device}）：其转向范围和按键尚未识别为本型号，且无法接收力反馈。请安装厂商的 PC 驱动程序，拔下方向盘后重新插上，再进行校准。",
     "type": "方向盘类型",
     "directDrive": "直驱式（Direct Drive）",
     "directDriveDetail": "原始无滤波讯号，适用于直驱基座",

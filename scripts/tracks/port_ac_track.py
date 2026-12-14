@@ -849,7 +849,9 @@ AC_TRACKS = {
         'kn5_files': ['le_mans_82.kn5', 'trees.kn5', 'lights.kn5', 'trib_lights.kn5', 'timing.kn5', 'ferriswheel.kn5',
                       'physical.kn5'],
         'name': 'Circuit de la Sarthe 1982',
-        'layout': 'Full circuit',
+        # The lap as raced in 1982: the Mulsanne straight has no chicanes (they came in 1990), which the label says, since
+        # players expect the modern lap of a "full circuit"
+        'layout': '1982 layout (no Mulsanne chicanes)',
         'country': 'France',
         'city': 'Le Mans',
         # Copernicus DEM at the circuit (Open-Meteo): 66 m

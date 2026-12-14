@@ -57,7 +57,7 @@ function ColourRow() {
             </button>
           );
         })}
-        <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-full px-3 text-[13px] font-semibold text-lc-fog inset-ring inset-ring-lc-line hover:text-lc-chalk focus-within:inset-ring-lc-volt focus-within:shadow-lc-focus pointer-coarse:h-11">
+        <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-full px-3 text-lc-ui-sm font-semibold text-lc-fog inset-ring inset-ring-lc-line hover:text-lc-chalk focus-within:inset-ring-lc-volt focus-within:shadow-lc-focus pointer-coarse:h-11">
           <input
             type="color"
             value={current.toLowerCase()}
@@ -75,7 +75,8 @@ function ColourRow() {
 function StatTile({ value, label, text = false, className }: { value: string; label: string; text?: boolean; className?: string }) {
   return (
     <Well className={cx("flex min-w-0 flex-col gap-1 px-3.5 py-2.5 phone:px-3", className)}>
-      <span className={cx("truncate leading-none text-lc-chalk", text ? "text-[14px] font-semibold" : "lc-data text-[20px]")}>{value}</span>
+      {/* ui-allow: text-arbitrary a total is a display numeral, as a results screen's; the text roles stop at 14 px */}
+      <span className={cx("truncate leading-none text-lc-chalk", text ? "text-lc-ui font-semibold" : "lc-data text-[20px]")}>{value}</span>
       <span className="lc-hint truncate">{label}</span>
     </Well>
   );
@@ -271,15 +272,15 @@ export function DriverProfileCard({
             </div>
             {showPreview ? (
               <Well className="flex h-11 items-center gap-3 px-4">
-                <span className="lc-data text-[12px] text-lc-volt">P1</span>
+                <span className="lc-data text-lc-caption text-lc-volt">P1</span>
                 <span
                   aria-hidden
                   className="h-4.5 w-1 shrink-0 rounded-full"
                   // ui-allow: hex-in-style driver colour is player data
                   style={{ backgroundColor: profile.color }}
                 />
-                <span className="lc-mono text-[14px] font-extrabold tracking-[0.12em] text-lc-chalk">{liveCode}</span>
-                <span className="max-w-[14rem] truncate text-[14px] font-semibold text-lc-fog">{liveName}</span>
+                <span className="lc-mono text-lc-ui font-extrabold tracking-[0.12em] text-lc-chalk">{liveCode}</span>
+                <span className="max-w-[14rem] truncate text-lc-ui font-semibold text-lc-fog">{liveName}</span>
               </Well>
             ) : null}
           </div>
@@ -341,7 +342,7 @@ function PortRow() {
           if (Number.isInteger(n) && n >= 1024 && n <= 65535) env.update((s) => ({ ...s, wheel: { ...s.wheel, telemetryPort: n } }));
         }}
         onBlur={() => setText(String(w.telemetryPort))}
-        className="lc-mono h-10 w-28 rounded-lc-row border border-lc-line bg-lc-well px-3.5 text-end text-[14px] pointer-coarse:text-[16px] text-lc-chalk outline-none focus:border-lc-volt focus:shadow-lc-focus disabled:cursor-not-allowed disabled:opacity-40"
+        className="lc-mono h-10 w-28 rounded-lc-row border border-lc-line bg-lc-well px-3.5 text-end text-lc-ui pointer-coarse:text-base text-lc-chalk outline-none focus:border-lc-volt focus:shadow-lc-focus disabled:cursor-not-allowed disabled:opacity-40"
       />
     </SettingRow>
   );

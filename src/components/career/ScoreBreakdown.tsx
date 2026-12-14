@@ -30,8 +30,8 @@ export const ScoreBreakdown: React.FC<{
 
   const row = (l: ScoreLine) => (
     <div key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 py-0.5">
-      <span className={cx("min-w-0 text-[13px]", l.points > 0 ? "text-lc-fog" : "text-lc-slate")}>{tx(`scoreLine.${l.id}`)}</span>
-      <span className="lc-data text-end text-[13px] whitespace-nowrap">
+      <span className={cx("min-w-0 text-lc-ui-sm", l.points > 0 ? "text-lc-fog" : "text-lc-slate")}>{tx(`scoreLine.${l.id}`)}</span>
+      <span className="lc-data text-end text-lc-ui-sm whitespace-nowrap">
         <bdi>
           <span className={l.points > 0 ? "text-lc-chalk" : "text-lc-slate"}>{num(l.points)}</span>
           {l.max !== null ? <span className="text-lc-dim"> / {num(l.max)}</span> : null}
@@ -43,7 +43,8 @@ export const ScoreBreakdown: React.FC<{
   /** A group's own row: its name and what it adds up to (a row of the table, not a label over it) */
   const group = (label: string, value: React.ReactNode) => (
     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 pt-2 pb-0.5">
-      <span className="text-[14px] font-semibold text-lc-chalk">{label}</span>
+      <span className="text-lc-ui font-semibold text-lc-chalk">{label}</span>
+      {/* ui-allow: text-arbitrary a figure sized as a stat value; the text roles stop at 14 px */}
       <span className="lc-data text-end text-[15px] text-lc-chalk">
         <bdi>{value}</bdi>
       </span>
@@ -65,7 +66,7 @@ export const ScoreBreakdown: React.FC<{
               <span
                 key={p.id}
                 role="listitem"
-                className="inline-flex min-h-7 items-center gap-1.5 rounded-lc-nub border border-lc-line bg-lc-well px-2 text-[12px] text-lc-fog"
+                className="inline-flex min-h-7 items-center gap-1.5 rounded-lc-nub border border-lc-line bg-lc-well px-2 text-lc-caption text-lc-fog"
               >
                 <span>{p.id === "ai" && aiDetail ? tx("multPartAiOf", { detail: aiDetail }) : partLabel(p.id)}</span>
                 <span className="lc-data text-lc-chalk">
@@ -78,8 +79,8 @@ export const ScoreBreakdown: React.FC<{
         {!partsKnown ? <p className="lc-hint m-0">{tx("scorePartsNotKept")}</p> : null}
         {b.version === 2 && b.retries > 0 ? (
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3">
-            <span className="text-[14px] text-lc-fog">{tx("scoreRetries", { count: b.retries })}</span>
-            <span className="lc-data text-end text-[14px] text-lc-loss">
+            <span className="text-lc-ui text-lc-fog">{tx("scoreRetries", { count: b.retries })}</span>
+            <span className="lc-data text-end text-lc-ui text-lc-loss">
               <bdi>×{mult(b.retryFactor)}</bdi>
             </span>
           </div>
@@ -88,6 +89,7 @@ export const ScoreBreakdown: React.FC<{
 
       <div className="mt-2.5 grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 border-t border-lc-line pt-2">
         <span className="lc-row-label">{tx("scoreTotal")}</span>
+        {/* ui-allow: text-arbitrary a figure sized as a stat value; the text roles stop at 14 px */}
         <span className="lc-data text-end text-[22px] leading-none text-lc-chalk">{num(b.score)}</span>
       </div>
       <p className="lc-hint m-0 pt-1 text-end">

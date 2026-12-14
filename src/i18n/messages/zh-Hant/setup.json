@@ -145,14 +145,21 @@
     "addFor": "為「{action}」新增按鍵",
     "add": "新增",
     "capturing": "請按下按鍵。按 Esc 取消；{seconds} s 後自動停止",
-    "escPauses": "Esc 鍵固定用於開啟暫停選單。"
+    "escPauses": "Esc 鍵固定用於開啟暫停選單。",
+    "layout": "按鍵配置",
+    "layoutArrows": "方向鍵",
+    "layoutMfdOn": "MFD 使用 {keys}",
+    "layoutMfdOnArrows": "MFD 使用方向鍵",
+    "customLayout": "自訂配置",
+    "layoutConfirmTitle": "切換至「{layout}」？",
+    "layoutConfirmBody": "將取代所有按鍵綁定，包括你自己設定的按鍵。",
+    "layoutConfirm": "切換配置"
   },
   "fixedKeys": {
     "title": "固定按鍵",
     "pause": "暫停選單",
     "moveView": "移動視角（駕駛艙、儀錶板）",
     "viewHeight": "視角高度與視野角度",
-    "mfdDials": "MFD 旋鈕",
     "boostChat": "加速助推聊天指令",
     "switchTabs": "在選單中切換分頁",
     "arrows": "方向鍵"
@@ -266,6 +273,8 @@
     "noWheel": "找不到方向盤，請按下方向盤上的任意按鈕以喚醒裝置",
     "needsWheel": "需要連接方向盤",
     "pedalsNotCalibrated": "踏板尚未校準。",
+    "startupMode": "啟動模式",
+    "startupModeLine": "此方向盤仍處於啟動模式（{device}）：目前的轉向角度與按鍵尚未對應至正確型號，且無法接收力回饋。請安裝原廠的 PC 驅動程式，重新插拔方向盤後再進行校準。",
     "type": "方向盤類型",
     "directDrive": "直驅式（Direct Drive）",
     "directDriveDetail": "原始無濾波訊號，適用於直驅基座",
