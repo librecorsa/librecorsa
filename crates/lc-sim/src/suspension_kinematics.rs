@@ -374,7 +374,8 @@ fn tie_rod_psi(bc: Vec3, k1: Vec3, arm_a: Vec3, tie_rod_len_sq: f64, arm_sq: f64
     let rhs = 0.5 * (tie_rod_len_sq - (bc_x * bc_x + bc_y * bc_y + bc_z * bc_z) - arm_sq) - k_bc * k_arm;
     let pq = js::hypot(p_cos, q_sin);
     if pq > 1e-9 {
-        let phase = det64::atan2(q_sin, p_cos);
+        // V8's atan2 to the bit: at a knot where the closure sits at zero, an ulp off moves the static toe off exactly 0
+        let phase = js::atan2(q_sin, p_cos);
         let spread = det64::acos(js::max(-1.0, js::min(1.0, rhs / pq)));
         let psi_a = fast_wrap_angle(phase + spread);
         let psi_b = fast_wrap_angle(phase - spread);
