@@ -1,0 +1,449 @@
+/**
+ * The WASM sim's dedicated worker: loads `lc-sim-mt` or `lc-sim-st` (wasm-loader.ts), builds one `WasmSimWorld`
+ * (`WasmSimWorldLike`) and steps it at 500 Hz, feeding the page's SimSharedBuffer (abi.ts) the way the native sidecar
+ * does, so the HUD (SabHudRuntime) and the renderer (V4RenderBridge) read either backend the same way.
+ *
+ * Shared mode (the page sent a SharedArrayBuffer): the page writes InputCommands straight into the buffer, and this
+ * worker publishes poses, HUD and flux into its triple buffers and pushes FFB samples into its ring.
+ * Copy mode (no SharedArrayBuffer): the page posts each InputCommand (128 B), and every step answers with a `frame`
+ * message (poses, HUD, flux and the new FFB samples) that the page copies into its own buffer and publishes.
+ *
+ * The world never sees the shared buffer: it steps a 23,808-byte image this worker owns (see `WasmSimWorldLike`),
+ * and this worker is the only writer of the shared buffer's header words.
+ *
+ * Messages, page to worker (each with an `id`, answered by `{type:"ack", id, ...}` or `{type:"error", id, kind, message}`):
+ *   init        {sab: SharedArrayBuffer | null, load: {forceMode?, base?, origin?, threads?}, autoStep}
+ *               answered by {type:"ready", id, mode, threads, gridCap, abiSha256, goldenSha256, fallbackReason, useSab}
+ *   loadTrack   {lctg: Uint8Array, lctw: Uint8Array | null}   (their buffers transferred)
+ *   loadSetup   {carIdx, lcs4: Uint8Array}
+ *   spawnCar    {carIdx, vehicleCode, x, y, z, yawRad, speedMs}
+ *   setWaterMm  {waterMm}
+ *   step        {steps}             N fixed steps with the newest command, in lockstep; ack {tickSeq}
+ *   stateHash   {}                  ack {hex}
+ *   dispose     {}                  a zero-force FFB sample, `world.free()`, ack {zeroForce: true}, then the worker closes
+ *   input       {cmd: ArrayBuffer}  copy mode only, no id and no answer except the `frame` its steps make
+ * Worker to page, unasked: {type:"frame", tickSeq, bytes: ArrayBuffer} (copy mode, `FRAME_*` layout) and
+ *   {type:"fatal", kind, message} (the world threw while stepping: it is not stepped again).
+ *
+ * `autoStep`: each new command advances the sim by its `frame_dt_s` (whole fixed steps, the rest carried, at most
+ * 0.1 s a command). Off, only `step` moves it (replays, headless checks). In shared mode a new command is noticed
+ * through `Atomics.waitAsync` on the wake word, never a blocking wait (that would starve the message queue).
+ *
+ * Worker-safe: no DOM, no three.js. `createWasmWorkerCore(port, deps)` runs headlessly over any message port; the
+ * module binds itself to `self` only inside a real dedicated worker.
+ */
+import {
+  BACKEND_MODE,
+  CarPoseFrame,
+  FFB_RING_LEN,
+  FIXED_DT_S,
+  HudFrame,
+  InputCommand,
+  MAX_GRID_CARS,
+  SAB_CMD_OFFSET,
+  SAB_FFB_RING_OFFSET,
+  SAB_FLUX_OFFSET,
+  SAB_HUD_OFFSET,
+  SAB_POSES_OFFSET,
+  SAB_TOTAL_BYTES,
+  SimSharedBufferView,
+  SimSharedHeader,
+  TrackSectorFluxBuffer,
+} from "./abi";
+import { AbiMismatchError, loadSimWasm, type LoadSimWasmOptions, type LoadedSimWasm, type SimWasmMode, type WasmSimWorldLike } from "./wasm-loader";
+
+// ---- the copy-mode frame: poses (all 20 cars), HUD, flux, then the new FFB samples as f32
+
+export const FRAME_POSES_AT = 0;
+export const FRAME_POSES_BYTES = CarPoseFrame.size * MAX_GRID_CARS;
+export const FRAME_HUD_AT = FRAME_POSES_AT + FRAME_POSES_BYTES;
+export const FRAME_FLUX_AT = FRAME_HUD_AT + HudFrame.size;
+export const FRAME_FFB_COUNT_AT = FRAME_FLUX_AT + TrackSectorFluxBuffer.size;
+export const FRAME_FFB_AT = FRAME_FFB_COUNT_AT + 8;
+export const FRAME_BYTES = FRAME_FFB_AT + FFB_RING_LEN * 4;
+
+/** Most fixed steps one command or one `step` may run */
+export const MAX_STEPS_PER_CALL = 1000;
+/** Most sim time one command advances (s): a stalled page does not make the sim run away */
+export const MAX_COMMAND_DT_S = 0.1;
+
+export type WorkerErrorKind = "abi-mismatch" | "no-world" | "not-ready" | "bad-request" | "world" | "crash" | "disposed";
+
+export interface WorkerInitOptions {
+  forceMode?: SimWasmMode;
+  base?: string;
+  origin?: string;
+  threads?: number;
+}
+
+export interface WorkerReady {
+  mode: SimWasmMode;
+  threads: number;
+  gridCap: number;
+  /** The build's `abi_layout_fingerprint_hex()` */
+  abiSha256: string;
+  /** `state_sha256_hex()` of the world as constructed, before anything is loaded */
+  goldenSha256: string;
+  fallbackReason: string | null;
+  useSab: boolean;
+}
+
+/** What the core posts on and listens to: a DedicatedWorkerGlobalScope, a MessagePort */
+export interface WorkerPortLike {
+  postMessage(message: unknown, transfer?: Transferable[]): void;
+  onmessage: ((ev: { data: unknown }) => void) | null;
+}
+
+export interface WasmWorkerDeps {
+  /** `loadSimWasm` unless given */
+  loadSimWasm?: (opts: LoadSimWasmOptions) => Promise<LoadedSimWasm>;
+  /** Merged into the loader options the page sent (an `importModule` or `capabilities` for tests) */
+  loadOptions?: Partial<LoadSimWasmOptions>;
+  /**
+   * Resolves once the shared buffer's wake word may have moved from `seen` (default: `Atomics.waitAsync` with a
+   * 50 ms timeout, else a 4 ms timer)
+   */
+  waitWake?: (sab: SimSharedBufferView, seen: number) => Promise<unknown>;
+  /** Ends the worker after `dispose` (default: nothing; the bound worker calls `self.close`) */
+  close?: () => void;
+}
+
+export interface WasmWorkerCore {
+  /** Settles once every message received so far is handled (tests) */
+  idle(): Promise<void>;
+  readonly stats: { steps: number; stepCalls: number; commands: number; frames: number };
+}
+
+interface Msg {
+  type: string;
+  id?: number;
+  [k: string]: unknown;
+}
+
+class RequestError extends Error {
+  constructor(
+    readonly kind: WorkerErrorKind,
+    message: string
+  ) {
+    super(message);
+  }
+}
+
+const H = SimSharedHeader.f;
+const CMD_DT_AT = InputCommand.f.frame_dt_s.offset;
+const BACKEND_MODE_AT = HudFrame.f.backend_mode.offset;
+const IMAGE_FFB_COUNT_AT = H.ffb_write_idx.offset;
+
+function defaultWaitWake(sab: SimSharedBufferView, seen: number): Promise<unknown> {
+  const A = Atomics as typeof Atomics & {
+    waitAsync?: (a: Int32Array, i: number, v: number, t: number) => { async: boolean; value: unknown };
+  };
+  if (sab.buffer instanceof SharedArrayBuffer && typeof A.waitAsync === "function") {
+    const r = A.waitAsync(sab.words32, H.wake_word.offset >> 2, seen | 0, 50);
+    return r.async ? (r.value as Promise<unknown>) : Promise.resolve(r.value);
+  }
+  return new Promise((resolve) => setTimeout(resolve, 4));
+}
+
+const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+function asBytes(v: unknown, what: string): Uint8Array {
+  if (v instanceof Uint8Array) return v;
+  if (v instanceof ArrayBuffer) return new Uint8Array(v);
+  throw new RequestError("bad-request", `${what}: not bytes`);
+}
+
+function num(v: unknown, what: string): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) throw new RequestError("bad-request", `${what}: not a finite number`);
+  return v;
+}
+
+function carIndex(v: unknown): number {
+  const i = num(v, "carIdx");
+  if (i !== (i | 0) || i < 0 || i >= MAX_GRID_CARS) throw new RequestError("bad-request", `carIdx ${i}`);
+  return i;
+}
+
+export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps = {}): WasmWorkerCore {
+  const load = deps.loadSimWasm ?? loadSimWasm;
+  const waitWake = deps.waitWake ?? defaultWaitWake;
+  const stats = { steps: 0, stepCalls: 0, commands: 0, frames: 0 };
+
+  // The world's image, and the page's buffer (shared) or none (copy mode)
+  const image = new Uint8Array(SAB_TOTAL_BYTES);
+  const imageDv = new DataView(image.buffer);
+  const frameBuf = new ArrayBuffer(FRAME_BYTES);
+  const frameU8 = new Uint8Array(frameBuf);
+  const frameDv = new DataView(frameBuf);
+  const frameMsg = { type: "frame", tickSeq: 0, bytes: frameBuf };
+
+  let world: WasmSimWorldLike | null = null;
+  let sab: SimSharedBufferView | null = null;
+  let sabU8: Uint8Array | null = null;
+  let backendMode: number = BACKEND_MODE.WASM_ST;
+  let autoStep = false;
+  let carryS = 0;
+  let lastCmdSeq = 0;
+  let dead: RequestError | null = null;
+  let disposed = false;
+  let queue: Promise<void> = Promise.resolve();
+
+  const post = (m: unknown, transfer?: Transferable[]): void => port.postMessage(m, transfer);
+
+  function fatal(err: unknown): never {
+    dead = new RequestError("crash", `sim world failed: ${message(err)}`);
+    post({ type: "fatal", kind: "crash", message: dead.message });
+    throw dead;
+  }
+
+  /** Runs `steps` fixed steps with the command in the image, then hands the results out */
+  function run(steps: number): number {
+    if (!world || dead) throw dead ?? new RequestError("not-ready", "no world");
+    imageDv.setUint32(IMAGE_FFB_COUNT_AT, 0, true);
+    let tick: number;
+    try {
+      tick = world.step_500hz(image, steps) >>> 0;
+    } catch (err) {
+      fatal(err);
+    }
+    stats.steps += steps;
+    stats.stepCalls++;
+    imageDv.setUint32(SAB_HUD_OFFSET + BACKEND_MODE_AT, backendMode, true);
+    const ffbN = Math.min(imageDv.getUint32(IMAGE_FFB_COUNT_AT, true), FFB_RING_LEN);
+
+    if (sab && sabU8) {
+      // Back slots, then publish: readers holding the front keep it through this publish
+      let slot = sab.backSlot("pose");
+      sabU8.set(image.subarray(SAB_POSES_OFFSET, SAB_POSES_OFFSET + FRAME_POSES_BYTES), sab.poseOffset(slot, 0));
+      sab.publish("pose", slot);
+      slot = sab.backSlot("flux");
+      sabU8.set(image.subarray(SAB_FLUX_OFFSET, SAB_FLUX_OFFSET + TrackSectorFluxBuffer.size), sab.fluxOffset(slot));
+      sab.publish("flux", slot);
+      slot = sab.backSlot("hud");
+      sabU8.set(image.subarray(SAB_HUD_OFFSET, SAB_HUD_OFFSET + HudFrame.size), sab.hudOffset(slot));
+      sab.publish("hud", slot);
+      for (let k = 0; k < ffbN; k++) sab.ffbPush(imageDv.getFloat32(SAB_FFB_RING_OFFSET + k * 4, true));
+    } else {
+      frameU8.set(image.subarray(SAB_POSES_OFFSET, SAB_POSES_OFFSET + FRAME_POSES_BYTES), FRAME_POSES_AT);
+      frameU8.set(image.subarray(SAB_HUD_OFFSET, SAB_HUD_OFFSET + HudFrame.size), FRAME_HUD_AT);
+      frameU8.set(image.subarray(SAB_FLUX_OFFSET, SAB_FLUX_OFFSET + TrackSectorFluxBuffer.size), FRAME_FLUX_AT);
+      frameDv.setUint32(FRAME_FFB_COUNT_AT, ffbN, true);
+      frameU8.set(image.subarray(SAB_FFB_RING_OFFSET, SAB_FFB_RING_OFFSET + ffbN * 4), FRAME_FFB_AT);
+      frameMsg.tickSeq = tick;
+      // Cloned, not transferred: the one frame buffer is reused
+      post(frameMsg);
+      stats.frames++;
+    }
+    return tick;
+  }
+
+  /** Shared mode: the newest command into the image (all waiting ones are folded into it) */
+  function takeCommand(): boolean {
+    if (!sab || !sabU8 || sab.pendingCommands() === 0) return false;
+    const slot = sab.takeLatestCommand();
+    lastCmdSeq = sab.load("cmd_read_seq");
+    const at = sab.cmdOffset(slot);
+    image.set(sabU8.subarray(at, at + InputCommand.size), SAB_CMD_OFFSET);
+    stats.commands++;
+    return true;
+  }
+
+  /** autoStep: the command now in the image advances the sim by its frame time */
+  function advance(): void {
+    const dt = imageDv.getFloat64(SAB_CMD_OFFSET + CMD_DT_AT, true);
+    carryS += Number.isFinite(dt) && dt > 0 ? Math.min(dt, MAX_COMMAND_DT_S) : 0;
+    const steps = Math.min(Math.floor(carryS / FIXED_DT_S + 1e-9), MAX_STEPS_PER_CALL);
+    if (steps <= 0) return;
+    carryS = Math.max(0, carryS - steps * FIXED_DT_S);
+    run(steps);
+  }
+
+  /** Shared mode with autoStep: wakes on the wake word, steps when a new command is there */
+  async function pump(): Promise<void> {
+    while (!disposed && !dead && sab) {
+      if (sab.load("cmd_write_seq") !== lastCmdSeq) {
+        // Through the queue, so a step / dispose message and a command never interleave
+        queue = queue.then(() => {
+          if (!disposed && !dead && takeCommand()) advance();
+        });
+        await queue.catch(() => undefined);
+        continue;
+      }
+      await waitWake(sab, sab.load("wake_word"));
+    }
+  }
+
+  async function init(m: Msg): Promise<unknown> {
+    if (world) throw new RequestError("bad-request", "already initialised");
+    const opts = (m.load ?? {}) as WorkerInitOptions;
+    let loaded: LoadedSimWasm;
+    try {
+      loaded = await load({ ...opts, ...deps.loadOptions });
+    } catch (err) {
+      throw new RequestError(err instanceof AbiMismatchError ? "abi-mismatch" : "world", message(err));
+    }
+    const Ctor = loaded.module.WasmSimWorld;
+    if (typeof Ctor !== "function") throw new RequestError("no-world", `${loaded.mode} build exports no WasmSimWorld`);
+    const shared = m.sab;
+    if (shared !== null && shared !== undefined) {
+      if (!(typeof SharedArrayBuffer === "function" && shared instanceof SharedArrayBuffer)) throw new RequestError("bad-request", "sab is not a SharedArrayBuffer");
+      const view = new SimSharedBufferView(shared);
+      if (!view.compatible()) throw new RequestError("abi-mismatch", "the shared buffer carries another ABI magic or version");
+      sab = view;
+      sabU8 = new Uint8Array(shared);
+      lastCmdSeq = view.load("cmd_read_seq");
+    }
+    try {
+      world = new Ctor();
+    } catch (err) {
+      throw new RequestError("world", message(err));
+    }
+    backendMode = loaded.mode === "mt" ? BACKEND_MODE.WASM_MT : BACKEND_MODE.WASM_ST;
+    autoStep = m.autoStep === true;
+    const ready: WorkerReady = {
+      mode: loaded.mode,
+      threads: loaded.threads,
+      gridCap: loaded.gridCap,
+      abiSha256: loaded.module.abi_layout_fingerprint_hex(),
+      goldenSha256: world.state_sha256_hex(),
+      fallbackReason: loaded.fallbackReason ?? null,
+      useSab: sab !== null,
+    };
+    if (sab && autoStep) void pump();
+    return ready;
+  }
+
+  function need(): WasmSimWorldLike {
+    if (dead) throw dead;
+    if (disposed) throw new RequestError("disposed", "disposed");
+    if (!world) throw new RequestError("not-ready", "init first");
+    return world;
+  }
+
+  /** A world call that throws fails the request, not the worker */
+  function call(fn: () => void): void {
+    try {
+      fn();
+    } catch (err) {
+      throw new RequestError("world", message(err));
+    }
+  }
+
+  async function handle(m: Msg): Promise<unknown> {
+    switch (m.type) {
+      case "init":
+        return init(m);
+      case "loadTrack": {
+        const w = need();
+        const lctg = asBytes(m.lctg, "lctg");
+        const lctw = m.lctw === null || m.lctw === undefined ? null : asBytes(m.lctw, "lctw");
+        call(() => w.load_track_lctg(lctg));
+        if (lctw) call(() => w.load_walls_lctw(lctw));
+        return {};
+      }
+      case "loadSetup": {
+        const w = need();
+        const car = carIndex(m.carIdx);
+        const bytes = asBytes(m.lcs4, "lcs4");
+        call(() => w.load_setup_lcs4(car, bytes));
+        return {};
+      }
+      case "spawnCar": {
+        const w = need();
+        const car = carIndex(m.carIdx);
+        const code = num(m.vehicleCode, "vehicleCode");
+        const [x, y, z, yaw, speed] = [num(m.x, "x"), num(m.y, "y"), num(m.z, "z"), num(m.yawRad, "yawRad"), num(m.speedMs, "speedMs")];
+        call(() => w.spawn_car(car, code, x, y, z, yaw, speed));
+        return {};
+      }
+      case "setWaterMm": {
+        const w = need();
+        const mm = num(m.waterMm, "waterMm");
+        call(() => w.set_water_mm(mm));
+        return {};
+      }
+      case "step": {
+        need();
+        const steps = num(m.steps, "steps");
+        if (steps !== (steps | 0) || steps < 1 || steps > MAX_STEPS_PER_CALL) throw new RequestError("bad-request", `steps ${steps}`);
+        takeCommand();
+        return { tickSeq: run(steps) };
+      }
+      case "stateHash": {
+        const w = need();
+        let hex = "";
+        call(() => {
+          hex = w.state_sha256_hex();
+        });
+        return { hex };
+      }
+      case "dispose": {
+        if (disposed) return { zeroForce: true };
+        disposed = true;
+        // The wheel goes slack before anything else
+        if (sab) sab.ffbPush(0);
+        const w = world;
+        world = null;
+        try {
+          w?.free();
+        } catch {
+          // A world that crashed may refuse; nothing else holds it
+        }
+        return { zeroForce: true };
+      }
+      default:
+        throw new RequestError("bad-request", `unknown message ${m.type}`);
+    }
+  }
+
+  function onInput(m: Msg): void {
+    // Copy mode only: the command into the image, then (autoStep) the steps it asks for
+    if (sab || disposed || dead || !world) return;
+    const cmd = m.cmd;
+    if (!(cmd instanceof ArrayBuffer) || cmd.byteLength < InputCommand.size) return;
+    image.set(new Uint8Array(cmd, 0, InputCommand.size), SAB_CMD_OFFSET);
+    stats.commands++;
+    if (autoStep) advance();
+  }
+
+  port.onmessage = (ev) => {
+    const m = ev.data as Msg;
+    if (!m || typeof m !== "object" || typeof m.type !== "string") return;
+    queue = queue.then(async () => {
+      if (m.type === "input") {
+        try {
+          onInput(m);
+        } catch {
+          // fatal() has told the page
+        }
+        return;
+      }
+      const id = m.id;
+      try {
+        const out = await handle(m);
+        post(m.type === "init" ? { type: "ready", id, ...(out as object) } : { type: "ack", id, ...(out as object) });
+        if (m.type === "dispose") deps.close?.();
+      } catch (err) {
+        const kind: WorkerErrorKind = err instanceof RequestError ? err.kind : "world";
+        post({ type: "error", id, kind, message: message(err) });
+      }
+    });
+  };
+
+  return {
+    idle: () => queue.then(() => undefined),
+    stats,
+  };
+}
+
+// ---- inside a real dedicated worker: bind to `self`
+
+{
+  const g = globalThis as unknown as {
+    WorkerGlobalScope?: abstract new () => unknown;
+    close?: () => void;
+  } & WorkerPortLike;
+  if (typeof g.WorkerGlobalScope === "function" && globalThis instanceof g.WorkerGlobalScope) {
+    createWasmWorkerCore(g, { close: () => g.close?.() });
+  }
+}
