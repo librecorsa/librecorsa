@@ -549,6 +549,8 @@
     "gearSet": "Jogo de marchas",
     "frontThirdPacker": "Packer do terceiro elemento dianteiro",
     "rearThirdPacker": "Packer do terceiro elemento traseiro",
+    "frontThirdInerter": "Inerter do terceiro elemento dianteiro",
+    "rearThirdInerter": "Inerter do terceiro elemento traseiro",
     "frontBrakeDucts": "Dutos de freio dianteiros",
     "rearBrakeDucts": "Dutos de freio traseiros",
     "radiatorOpening": "Abertura do radiador",
@@ -560,6 +562,8 @@
     "rearRebound": "Retorno traseiro",
     "frontFastRebound": "Retorno rápido dianteiro",
     "rearFastRebound": "Retorno rápido traseiro",
+    "frontDamperKnee": "Joelho do amortecedor dianteiro",
+    "rearDamperKnee": "Joelho do amortecedor traseiro",
     "frontThirdSpring": "Terceira mola dianteira",
     "rearThirdSpring": "Terceira mola traseira",
     "frontThirdBump": "Compressão do terceiro elemento dianteiro",
@@ -599,6 +603,8 @@
     "diffMidCorner": "Dif. meio de curva",
     "diffPower": "Dif. aceleração",
     "diffCoast": "Dif. desaceleração",
+    "diffPowerRamp": "Rampa dif. aceleração",
+    "diffCoastRamp": "Rampa dif. desaceleração",
     "finalDrive": "Relação final",
     "rearSprocket": "Coroa traseira",
     "turboBoost": "Pressão do turbo",
@@ -776,6 +782,10 @@
       "more": "A roda demora mais para descer após as zebras",
       "less": "A roda desce rápido"
     },
+    "damperKnee": {
+      "more": "Mais firme em ondulações e zebras, mais sustentação",
+      "less": "Amolece mais cedo nas zebras, menos sustentação"
+    },
     "ductFront": {
       "more": "Freios dianteiros mais frios, mais arrasto",
       "less": "Freios dianteiros mais quentes, menos arrasto"
@@ -799,6 +809,10 @@
     "heavePacker": {
       "more": "Mais curso antes do packer",
       "less": "O packer sustenta o assoalho mais cedo"
+    },
+    "heaveInerter": {
+      "more": "Base mais calma em ondulações e zebras, reage mais devagar",
+      "less": "Base responde mais rápido, o assoalho se move mais"
     },
     "cornerPacker": {
       "more": "Os batentes chegam antes, mais plano nas curvas",
@@ -835,6 +849,14 @@
     "diffCoast": {
       "more": "Estável freando e tirando o pé, entra menos",
       "less": "Entra mais ágil, traseira mais solta"
+    },
+    "diffRampPower": {
+      "more": "Menos bloqueio acelerando, saídas mais livres, a roda interna pode patinar",
+      "less": "Mais bloqueio acelerando, mais tração, pode sair de frente"
+    },
+    "diffRampCoast": {
+      "more": "Menos bloqueio ao aliviar, entrada mais incisiva, traseira solta",
+      "less": "Mais bloqueio ao aliviar, entrada estável, resiste a contornar"
     },
     "finalDrive": {
       "more": "Marchas curtas: acelera mais, menos final",

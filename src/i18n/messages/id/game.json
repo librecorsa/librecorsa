@@ -549,6 +549,8 @@
     "gearSet": "Set rasio gigi",
     "frontThirdPacker": "Packer pegas ketiga depan",
     "rearThirdPacker": "Packer pegas ketiga belakang",
+    "frontThirdInerter": "Inerter pegas ketiga depan",
+    "rearThirdInerter": "Inerter pegas ketiga belakang",
     "frontBrakeDucts": "Saluran rem depan",
     "rearBrakeDucts": "Saluran rem belakang",
     "radiatorOpening": "Bukaan radiator",
@@ -560,6 +562,8 @@
     "rearRebound": "Rebound belakang",
     "frontFastRebound": "Rebound cepat depan",
     "rearFastRebound": "Rebound cepat belakang",
+    "frontDamperKnee": "Titik tekuk peredam depan",
+    "rearDamperKnee": "Titik tekuk peredam belakang",
     "frontThirdSpring": "Pegas ketiga depan",
     "rearThirdSpring": "Pegas ketiga belakang",
     "frontThirdBump": "Bump ketiga depan",
@@ -599,6 +603,8 @@
     "diffMidCorner": "Diff tengah tikungan",
     "diffPower": "Diff akselerasi",
     "diffCoast": "Diff deselerasi",
+    "diffPowerRamp": "Ramp diff akselerasi",
+    "diffCoastRamp": "Ramp diff deselerasi",
     "finalDrive": "Final gear",
     "rearSprocket": "Gir belakang",
     "turboBoost": "Tekanan turbo",
@@ -776,6 +782,10 @@
       "more": "Roda turun lebih lambat setelah kerb",
       "less": "Roda cepat kembali menapak"
     },
+    "damperKnee": {
+      "more": "Lebih kaku di gundukan dan kerb, bodi lebih tertopang",
+      "less": "Melunak lebih awal di kerb, bodi kurang tertopang"
+    },
     "ductFront": {
       "more": "Rem depan lebih dingin, hambatan udara bertambah",
       "less": "Rem depan lebih panas, hambatan udara berkurang"
@@ -799,6 +809,10 @@
     "heavePacker": {
       "more": "Jarak main lebih panjang sebelum packer",
       "less": "Packer menahan lantai mobil lebih cepat"
+    },
+    "heaveInerter": {
+      "more": "Platform lebih tenang di gundukan dan kerb, reaksi lebih lambat",
+      "less": "Respons platform lebih cepat, lantai lebih banyak bergerak"
     },
     "cornerPacker": {
       "more": "Bump stop bekerja lebih cepat, lebih rata di tikungan",
@@ -835,6 +849,14 @@
     "diffCoast": {
       "more": "Stabil saat mengerem, agak berat masuk tikungan",
       "less": "Masuk tikungan lebih tajam, belakang lebih bebas"
+    },
+    "diffRampPower": {
+      "more": "Kunci lebih lemah saat gas, keluar tikungan lebih bebas, roda dalam bisa selip",
+      "less": "Kunci lebih kuat saat gas, dorongan lebih kuat, bisa understeer"
+    },
+    "diffRampCoast": {
+      "more": "Kunci lebih lemah saat lepas gas, belok lebih tajam, buritan lebih liar",
+      "less": "Kunci lebih kuat saat lepas gas, masuk tikungan stabil, sulit berbelok"
     },
     "finalDrive": {
       "more": "Gigi pendek: akselerasi cepat, top speed turun",

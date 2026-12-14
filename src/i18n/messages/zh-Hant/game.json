@@ -549,6 +549,8 @@
     "gearSet": "齒比組合",
     "frontThirdPacker": "前第三彈簧墊片",
     "rearThirdPacker": "後第三彈簧墊片",
+    "frontThirdInerter": "前第三慣容器",
+    "rearThirdInerter": "後第三慣容器",
     "frontBrakeDucts": "前煞車導風口",
     "rearBrakeDucts": "後煞車導風口",
     "radiatorOpening": "散熱器開度",
@@ -560,6 +562,8 @@
     "rearRebound": "後回彈阻尼",
     "frontFastRebound": "前高速回彈",
     "rearFastRebound": "後高速回彈",
+    "frontDamperKnee": "前避震器拐點",
+    "rearDamperKnee": "後避震器拐點",
     "frontThirdSpring": "前第三彈簧",
     "rearThirdSpring": "後第三彈簧",
     "frontThirdBump": "前第三壓縮",
@@ -599,6 +603,8 @@
     "diffMidCorner": "彎中差速器",
     "diffPower": "加速差速鎖定",
     "diffCoast": "減速差速鎖定",
+    "diffPowerRamp": "加速差速坡道角",
+    "diffCoastRamp": "減速差速坡道角",
     "finalDrive": "終傳比",
     "rearSprocket": "後鏈輪齒數",
     "turboBoost": "渦輪增壓值",
@@ -776,6 +782,10 @@
       "more": "過路緣石後車輪回落較慢",
       "less": "車輪迅速回落貼地"
     },
+    "damperKnee": {
+      "more": "過顛簸與路肩時更硬，車身支撐更強",
+      "less": "過路肩時較早變軟，車身支撐較弱"
+    },
     "ductFront": {
       "more": "前煞車溫度較低，風阻增加",
       "less": "前煞車溫度較高，風阻減少"
@@ -799,6 +809,10 @@
     "heavePacker": {
       "more": "觸及墊片前的懸吊行程較長",
       "less": "墊片更早撐住底板高度"
+    },
+    "heaveInerter": {
+      "more": "過顛簸與路肩時平台更穩，反應較慢",
+      "less": "平台反應更快，底板起伏較大"
     },
     "cornerPacker": {
       "more": "較快觸及限位，過彎更平穩",
@@ -835,6 +849,14 @@
     "diffCoast": {
       "more": "煞車與收油更穩，入彎阻力增加",
       "less": "入彎更犀利，車尾更靈活"
+    },
+    "diffRampPower": {
+      "more": "加速鎖定減弱，出彎更自由，內側輪可能空轉",
+      "less": "加速鎖定增強，驅動力更強，可能推頭"
+    },
+    "diffRampCoast": {
+      "more": "收油鎖定減弱，入彎更靈敏，車尾更鬆",
+      "less": "收油鎖定增強，入彎穩定，不易轉向"
     },
     "finalDrive": {
       "more": "齒比更密：加速更快，極速較低",

@@ -549,6 +549,8 @@
     "gearSet": "Gear set",
     "frontThirdPacker": "Front third packer",
     "rearThirdPacker": "Rear third packer",
+    "frontThirdInerter": "Front third inerter",
+    "rearThirdInerter": "Rear third inerter",
     "frontBrakeDucts": "Front brake ducts",
     "rearBrakeDucts": "Rear brake ducts",
     "radiatorOpening": "Radiator opening",
@@ -560,6 +562,8 @@
     "rearRebound": "Rear rebound",
     "frontFastRebound": "Front fast rebound",
     "rearFastRebound": "Rear fast rebound",
+    "frontDamperKnee": "Front damper knee",
+    "rearDamperKnee": "Rear damper knee",
     "frontThirdSpring": "Front third spring",
     "rearThirdSpring": "Rear third spring",
     "frontThirdBump": "Front third bump",
@@ -599,6 +603,8 @@
     "diffMidCorner": "Diff mid-corner",
     "diffPower": "Diff power",
     "diffCoast": "Diff coast",
+    "diffPowerRamp": "Diff power ramp",
+    "diffCoastRamp": "Diff coast ramp",
     "finalDrive": "Final drive",
     "rearSprocket": "Rear sprocket",
     "turboBoost": "Turbo boost",
@@ -776,6 +782,10 @@
       "more": "Wheel extends more slowly after kerbs",
       "less": "Wheel drops back quickly"
     },
+    "damperKnee": {
+      "more": "Firmer over bumps and kerbs, more body support",
+      "less": "Softens sooner over kerbs, less body support"
+    },
     "ductFront": {
       "more": "Cooler front brakes, more drag",
       "less": "Hotter front brakes, less drag"
@@ -799,6 +809,10 @@
     "heavePacker": {
       "more": "More travel before the packer",
       "less": "Packer engages sooner to support the floor"
+    },
+    "heaveInerter": {
+      "more": "Calmer platform over bumps and kerbs, slower to react",
+      "less": "Quicker platform response, more floor movement"
     },
     "cornerPacker": {
       "more": "Hits stops sooner, flatter in corners",
@@ -835,6 +849,14 @@
     "diffCoast": {
       "more": "Stable under braking and lift, resists turn-in",
       "less": "Turns in sharper on entry, looser rear"
+    },
+    "diffRampPower": {
+      "more": "Less lock on power, freer exits, inside wheel can spin",
+      "less": "More lock on power, stronger drive, can push"
+    },
+    "diffRampCoast": {
+      "more": "Less lock off throttle, sharper turn-in, looser rear",
+      "less": "More lock off throttle, stable entry, resists turn-in"
     },
     "finalDrive": {
       "more": "Shorter gears: quicker acceleration, lower top speed",

@@ -549,6 +549,8 @@
     "gearSet": "기어 세트",
     "frontThirdPacker": "프런트 서드 패커",
     "rearThirdPacker": "리어 서드 패커",
+    "frontThirdInerter": "프런트 서드 이너터",
+    "rearThirdInerter": "리어 서드 이너터",
     "frontBrakeDucts": "프런트 브레이크 덕트",
     "rearBrakeDucts": "리어 브레이크 덕트",
     "radiatorOpening": "라디에이터 개방도",
@@ -560,6 +562,8 @@
     "rearRebound": "리어 리바운드",
     "frontFastRebound": "프런트 고속 리바운드",
     "rearFastRebound": "리어 고속 리바운드",
+    "frontDamperKnee": "프런트 댐퍼 니",
+    "rearDamperKnee": "리어 댐퍼 니",
     "frontThirdSpring": "프런트 서드 스프링",
     "rearThirdSpring": "리어 서드 스프링",
     "frontThirdBump": "프런트 서드 범프",
@@ -599,6 +603,8 @@
     "diffMidCorner": "코너 중간 디프",
     "diffPower": "가속 디프",
     "diffCoast": "감속 디프",
+    "diffPowerRamp": "가속 디프 램프",
+    "diffCoastRamp": "감속 디프 램프",
     "finalDrive": "최종 감속비",
     "rearSprocket": "리어 스프로킷",
     "turboBoost": "터보 부스트",
@@ -776,6 +782,10 @@
       "more": "연석 후 바퀴 복귀 느림",
       "less": "바퀴가 빠르게 복귀"
     },
+    "damperKnee": {
+      "more": "요철과 연석에서 단단해지고 차체 지지 증가",
+      "less": "연석에서 더 일찍 부드러워지고 차체 지지 감소"
+    },
     "ductFront": {
       "more": "프런트 브레이크 냉각 증가, 항력 증가",
       "less": "프런트 브레이크 온도 상승, 항력 감소"
@@ -799,6 +809,10 @@
     "heavePacker": {
       "more": "패커 도달 전 스트로크 증가",
       "less": "패커가 플로어를 더 빨리 지지"
+    },
+    "heaveInerter": {
+      "more": "요철과 연석에서 플랫폼 안정, 반응은 느려짐",
+      "less": "플랫폼 반응이 빨라지고 플로어 움직임 증가"
     },
     "cornerPacker": {
       "more": "스톱 조기 도달, 코너에서 평탄함",
@@ -835,6 +849,14 @@
     "diffCoast": {
       "more": "제동·코스팅 안정성 증가, 진입 둔화",
       "less": "날카로운 코너 진입, 후미가 가벼워짐"
+    },
+    "diffRampPower": {
+      "more": "가속 시 잠금 약화, 탈출이 자유롭지만 안쪽 바퀴가 헛돌 수 있음",
+      "less": "가속 시 잠금 강화, 구동력 증가, 언더스티어 가능"
+    },
+    "diffRampCoast": {
+      "more": "감속 시 잠금 약화, 날카로운 턴인, 후미가 가벼워짐",
+      "less": "감속 시 잠금 강화, 진입 안정, 턴인 저항"
     },
     "finalDrive": {
       "more": "짧은 기어: 빠른 가속, 낮은 최고속",

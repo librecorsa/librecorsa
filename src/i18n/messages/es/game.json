@@ -549,6 +549,8 @@
     "gearSet": "Juego de marchas",
     "frontThirdPacker": "Packer del tercer elemento delantero",
     "rearThirdPacker": "Packer del tercer elemento trasero",
+    "frontThirdInerter": "Inerter del tercer elemento delantero",
+    "rearThirdInerter": "Inerter del tercer elemento trasero",
     "frontBrakeDucts": "Conductos de freno delanteros",
     "rearBrakeDucts": "Conductos de freno traseros",
     "radiatorOpening": "Apertura del radiador",
@@ -560,6 +562,8 @@
     "rearRebound": "Rebote trasero",
     "frontFastRebound": "Rebote rápido delantero",
     "rearFastRebound": "Rebote rápido trasero",
+    "frontDamperKnee": "Codo del amortiguador delantero",
+    "rearDamperKnee": "Codo del amortiguador trasero",
     "frontThirdSpring": "Tercer resorte delantero",
     "rearThirdSpring": "Tercer resorte trasero",
     "frontThirdBump": "Compresión del tercer elemento delantero",
@@ -599,6 +603,8 @@
     "diffMidCorner": "Dif. mitad curva",
     "diffPower": "Dif. tracción",
     "diffCoast": "Dif. retención",
+    "diffPowerRamp": "Rampa dif. tracción",
+    "diffCoastRamp": "Rampa dif. retención",
     "finalDrive": "Relación final",
     "rearSprocket": "Corona trasera",
     "turboBoost": "Presión turbo",
@@ -776,6 +782,10 @@
       "more": "La rueda tarda más en apoyarse tras los pianos",
       "less": "La rueda vuelve a caer rápido"
     },
+    "damperKnee": {
+      "more": "Más firme sobre baches y pianos, más soporte",
+      "less": "Se ablanda antes sobre los pianos, menos soporte"
+    },
     "ductFront": {
       "more": "Frenos delanteros más fríos, más resistencia",
       "less": "Frenos delanteros más calientes, menos resistencia"
@@ -799,6 +809,10 @@
     "heavePacker": {
       "more": "Más recorrido antes del packer",
       "less": "El packer sostiene el fondo antes"
+    },
+    "heaveInerter": {
+      "more": "Plataforma más calmada sobre baches y pianos, reacciona más lento",
+      "less": "Plataforma más rápida, el fondo se mueve más"
     },
     "cornerPacker": {
       "more": "Los topes llegan antes, más plano en curvas",
@@ -835,6 +849,14 @@
     "diffCoast": {
       "more": "Estable al frenar y soltar, gira menos",
       "less": "Gira más al entrar, trasera más suelta"
+    },
+    "diffRampPower": {
+      "more": "Menos bloqueo al acelerar, salidas más libres, la rueda interior puede patinar",
+      "less": "Más bloqueo al acelerar, más tracción, puede subvirar"
+    },
+    "diffRampCoast": {
+      "more": "Menos bloqueo al soltar, entrada más incisiva, trasera suelta",
+      "less": "Más bloqueo al soltar, entrada estable, cuesta girar"
     },
     "finalDrive": {
       "more": "Marchas cortas: más aceleración, menos punta",

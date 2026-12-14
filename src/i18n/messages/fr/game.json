@@ -549,6 +549,8 @@
     "gearSet": "Jeu de rapports",
     "frontThirdPacker": "Cale du 3e ressort avant",
     "rearThirdPacker": "Cale du 3e ressort arrière",
+    "frontThirdInerter": "Inerteur du 3e élément avant",
+    "rearThirdInerter": "Inerteur du 3e élément arrière",
     "frontBrakeDucts": "Conduits de frein avant",
     "rearBrakeDucts": "Conduits de frein arrière",
     "radiatorOpening": "Ouverture du radiateur",
@@ -560,6 +562,8 @@
     "rearRebound": "Détente arrière",
     "frontFastRebound": "Détente rapide avant",
     "rearFastRebound": "Détente rapide arrière",
+    "frontDamperKnee": "Coude d'amortisseur avant",
+    "rearDamperKnee": "Coude d'amortisseur arrière",
     "frontThirdSpring": "3e ressort avant",
     "rearThirdSpring": "3e ressort arrière",
     "frontThirdBump": "Compression 3e élément avant",
@@ -599,6 +603,8 @@
     "diffMidCorner": "Diff. mi-virage",
     "diffPower": "Diff. accélération",
     "diffCoast": "Diff. décélération",
+    "diffPowerRamp": "Rampe diff. accélération",
+    "diffCoastRamp": "Rampe diff. décélération",
     "finalDrive": "Rapport final",
     "rearSprocket": "Couronne arrière",
     "turboBoost": "Pression turbo",
@@ -776,6 +782,10 @@
       "more": "La roue revient plus lentement au sol après les vibreurs",
       "less": "La roue retombe vite"
     },
+    "damperKnee": {
+      "more": "Plus ferme sur bosses et vibreurs, plus de maintien",
+      "less": "S'assouplit plus tôt sur les vibreurs, moins de maintien"
+    },
     "ductFront": {
       "more": "Freins avant plus froids, plus de traînée",
       "less": "Freins avant plus chauds, moins de traînée"
@@ -799,6 +809,10 @@
     "heavePacker": {
       "more": "Plus de course avant la cale",
       "less": "La cale soutient le fond plat plus tôt"
+    },
+    "heaveInerter": {
+      "more": "Plateforme plus calme sur bosses et vibreurs, réagit plus lentement",
+      "less": "Plateforme plus réactive, le fond bouge davantage"
     },
     "cornerPacker": {
       "more": "Les butées arrivent plus tôt, plus plat en virage",
@@ -835,6 +849,14 @@
     "diffCoast": {
       "more": "Stable au freinage et lever, moins incisif",
       "less": "Inscrit plus vite, arrière plus mobile"
+    },
+    "diffRampPower": {
+      "more": "Moins de blocage en charge, sorties plus libres, la roue intérieure peut patiner",
+      "less": "Plus de blocage en charge, motricité plus forte, peut sous-virer"
+    },
+    "diffRampCoast": {
+      "more": "Moins de blocage au lever de pied, inscription plus vive, arrière plus libre",
+      "less": "Plus de blocage au lever de pied, entrée stable, résiste à l'inscription"
     },
     "finalDrive": {
       "more": "Rapports courts : meilleures relances, pointe réduite",

@@ -549,6 +549,8 @@
     "gearSet": "Bộ tỉ số truyền",
     "frontThirdPacker": "Đệm giới hạn thứ ba trước",
     "rearThirdPacker": "Đệm giới hạn thứ ba sau",
+    "frontThirdInerter": "Bộ quán tính thứ ba trước",
+    "rearThirdInerter": "Bộ quán tính thứ ba sau",
     "frontBrakeDucts": "Hốc gió phanh trước",
     "rearBrakeDucts": "Hốc gió phanh sau",
     "radiatorOpening": "Độ mở két tản nhiệt",
@@ -560,6 +562,8 @@
     "rearRebound": "Hồi sau",
     "frontFastRebound": "Hồi nhanh trước",
     "rearFastRebound": "Hồi nhanh sau",
+    "frontDamperKnee": "Điểm gãy giảm chấn trước",
+    "rearDamperKnee": "Điểm gãy giảm chấn sau",
     "frontThirdSpring": "Lò xo thứ ba trước",
     "rearThirdSpring": "Lò xo thứ ba sau",
     "frontThirdBump": "Nén thứ ba trước",
@@ -599,6 +603,8 @@
     "diffMidCorner": "Vi sai giữa cua",
     "diffPower": "Vi sai tăng tốc",
     "diffCoast": "Vi sai giảm tốc",
+    "diffPowerRamp": "Dốc vi sai tăng tốc",
+    "diffCoastRamp": "Dốc vi sai giảm tốc",
     "finalDrive": "Tỷ số truyền cuối",
     "rearSprocket": "Đĩa xích sau",
     "turboBoost": "Áp suất tăng áp",
@@ -776,6 +782,10 @@
       "more": "Bánh xe hạ xuống chậm hơn sau khi qua gờ lề",
       "less": "Bánh xe hạ xuống nhanh hơn"
     },
+    "damperKnee": {
+      "more": "Cứng hơn qua chỗ xóc và vỉa, đỡ thân xe tốt hơn",
+      "less": "Mềm sớm hơn qua vỉa, đỡ thân xe kém hơn"
+    },
     "ductFront": {
       "more": "Phanh trước mát hơn, tăng lực cản gió",
       "less": "Phanh trước nóng hơn, giảm lực cản gió"
@@ -799,6 +809,10 @@
     "heavePacker": {
       "more": "Hành trình dài hơn trước khi chạm đệm giới hạn",
       "less": "Đệm giới hạn giữ gầm xe sớm hơn"
+    },
+    "heaveInerter": {
+      "more": "Nền xe êm hơn qua chỗ xóc và vỉa, phản ứng chậm hơn",
+      "less": "Nền xe phản ứng nhanh hơn, sàn xe dao động nhiều hơn"
     },
     "cornerPacker": {
       "more": "Chạm đệm sớm hơn, thân xe ít nghiêng trong cua",
@@ -835,6 +849,14 @@
     "diffCoast": {
       "more": "Ổn định khi phanh và nhả ga, vào cua chậm hơn",
       "less": "Vào cua sắc hơn, đuôi xe linh hoạt hơn"
+    },
+    "diffRampPower": {
+      "more": "Khóa yếu hơn khi tăng tốc, ra cua thoải mái, bánh trong có thể quay trơn",
+      "less": "Khóa mạnh hơn khi tăng tốc, lực kéo mạnh, dễ đẩy mũi"
+    },
+    "diffRampCoast": {
+      "more": "Khóa yếu hơn khi nhả ga, vào cua sắc hơn, đuôi xe lỏng hơn",
+      "less": "Khóa mạnh hơn khi nhả ga, vào cua ổn định, khó bẻ lái"
     },
     "finalDrive": {
       "more": "Số ngắn hơn: tăng tốc nhanh, tốc độ tối đa thấp hơn",

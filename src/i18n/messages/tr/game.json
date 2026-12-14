@@ -549,6 +549,8 @@
     "gearSet": "Vites seti",
     "frontThirdPacker": "Ön üçüncü takoz",
     "rearThirdPacker": "Arka üçüncü takoz",
+    "frontThirdInerter": "Ön üçüncü inerter",
+    "rearThirdInerter": "Arka üçüncü inerter",
     "frontBrakeDucts": "Ön fren kanalları",
     "rearBrakeDucts": "Arka fren kanalları",
     "radiatorOpening": "Radyatör açıklığı",
@@ -560,6 +562,8 @@
     "rearRebound": "Arka geri sekme",
     "frontFastRebound": "Ön hızlı geri sekme",
     "rearFastRebound": "Arka hızlı geri sekme",
+    "frontDamperKnee": "Ön amortisör dirseği",
+    "rearDamperKnee": "Arka amortisör dirseği",
     "frontThirdSpring": "Ön üçüncü yay",
     "rearThirdSpring": "Arka üçüncü yay",
     "frontThirdBump": "Ön üçüncü sıkıştırma",
@@ -599,6 +603,8 @@
     "diffMidCorner": "Dif. viraj ortası",
     "diffPower": "Dif. güç",
     "diffCoast": "Dif. gaz kesme",
+    "diffPowerRamp": "Dif. güç rampası",
+    "diffCoastRamp": "Dif. gaz kesme rampası",
     "finalDrive": "Son dişli",
     "rearSprocket": "Arka dişli",
     "turboBoost": "Turbo basıncı",
@@ -776,6 +782,10 @@
       "more": "Kerb sonrası tekerlek daha yavaş iner",
       "less": "Tekerlek yola hızla geri oturur"
     },
+    "damperKnee": {
+      "more": "Tümsek ve kerblerde daha sert, gövdeye daha fazla destek",
+      "less": "Kerblerde daha erken yumuşar, gövdeye daha az destek"
+    },
     "ductFront": {
       "more": "Daha serin ön frenler, daha fazla hava direnci",
       "less": "Daha sıcak ön frenler, daha az hava direnci"
@@ -799,6 +809,10 @@
     "heavePacker": {
       "more": "Takoza kadar daha fazla hareket",
       "less": "Takoz tabanı daha erken tutar"
+    },
+    "heaveInerter": {
+      "more": "Tümsek ve kerblerde daha sakin platform, daha geç tepki",
+      "less": "Platform daha hızlı tepki verir, taban daha çok hareket eder"
     },
     "cornerPacker": {
       "more": "Stoperler erken devreye girer, virajlarda daha düz",
@@ -835,6 +849,14 @@
     "diffCoast": {
       "more": "Fren ve gaz kesmede dengeli, girişte direnir",
       "less": "Girişte keskin döner, arka daha serbest"
+    },
+    "diffRampPower": {
+      "more": "Gazda daha az kilit, daha serbest çıkış, iç teker patinaj yapabilir",
+      "less": "Gazda daha fazla kilit, daha güçlü çekiş, itebilir"
+    },
+    "diffRampCoast": {
+      "more": "Gaz kesmede daha az kilit, daha keskin dönüş, arka daha serbest",
+      "less": "Gaz kesmede daha fazla kilit, dengeli giriş, dönüşe direnir"
     },
     "finalDrive": {
       "more": "Kısa vitesler: hızlı ivmelenme, düşük son hız",
