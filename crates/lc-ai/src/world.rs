@@ -1487,4 +1487,98 @@ mod v4_suspension_setup_tests {
             }
         }
     }
+
+    #[test]
+    fn lcs4_v4_driveline_and_wing_sliders_move_v4_and_leave_v3() {
+        let base = ChassisSetup::default();
+        let sliders: [Slider; 4] = [
+            ("diffRampPowerDeg", |s| s.diff_ramp_power_deg = -12.0),
+            ("diffRampCoastDeg", |s| s.diff_ramp_coast_deg = -12.0),
+            ("frontWingClicks", |s| s.front_wing_clicks = 6.0),
+            ("rearWingClicks", |s| s.rear_wing_clicks = 6.0),
+        ];
+        for (car, code) in [("LC26", VEHICLE_CODE_LC26), ("AMG GT3", VEHICLE_CODE_AMG_GT3)] {
+            let v3 = run(PhysicsModel::V3, code, &base);
+            let v4 = run(PhysicsModel::V4, code, &base);
+            let mut seen = vec![v4];
+            for (name, set) in sliders {
+                let mut s = base;
+                set(&mut s);
+                let d3 = run(PhysicsModel::V3, code, &s);
+                let d4 = run(PhysicsModel::V4, code, &s);
+                println!("{car} {name}: V3 {d3}, V4 {d4}");
+                assert_eq!(d3, v3, "{car}: {name} moved a V3 car");
+                assert!(!seen.contains(&d4), "{car}: {name} left the V4 car as it was");
+                seen.push(d4);
+            }
+        }
+    }
+}
+
+#[cfg(all(test, feature = "parallel"))]
+mod v4_wake_world_tests {
+    use super::*;
+    use lc_math::det64;
+    use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26};
+
+    const CARS: usize = 8;
+    const STEPS: u32 = 1500;
+
+    /// Eight cars, every third a GT3, in two columns 9 m apart nose to tail at 45-52 m/s in a 5 m/s crosswind, each
+    /// weaving: their wake trails, tows and contacts on a pool of `threads` threads. The digest, the trails' parcels
+    /// and the lowest drag multiplier a car met.
+    fn race(model: PhysicsModel, threads: usize) -> (String, usize, f64) {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().expect("pool");
+        pool.install(|| {
+            let mut w = SimWorld::on_flat_ground();
+            w.set_physics_model(model);
+            w.set_wind(5.0, -1.0);
+            for k in 0..CARS {
+                let code = if k % 3 == 1 { VEHICLE_CODE_AMG_GT3 } else { VEHICLE_CODE_LC26 };
+                #[allow(clippy::cast_precision_loss)]
+                let (row, col) = ((k / 2) as f64, (k % 2) as f64);
+                w.spawn_car(k, code, (col - 0.5) * 3.2, 0.0, 300.0 - row * 9.0, 0.0, 45.0 + row * 2.0).expect("spawns");
+            }
+            w.start_race(7, 1);
+            let mut inputs: [VehicleInputs; MAX_GRID_CARS] = core::array::from_fn(|_| VehicleInputs::default());
+            let mut min_drag = 1.0f64;
+            for s in 0..STEPS {
+                let t = f64::from(s) / 500.0;
+                for (k, inp) in inputs.iter_mut().take(CARS).enumerate() {
+                    #[allow(clippy::cast_precision_loss)]
+                    let kf = k as f64;
+                    *inp = VehicleInputs {
+                        throttle: if k < 2 { 0.45 } else { 0.8 },
+                        brake: if k < 2 && (1.4..1.7).contains(&t) { 0.5 } else { 0.0 },
+                        steer: 0.03 * det64::sin(t * 2.3 + kf * 0.7),
+                        ..VehicleInputs::default()
+                    };
+                }
+                w.step_500hz(&inputs);
+                for c in w.cars() {
+                    min_drag = crate::js::min(min_drag, c.vehicle.v4_wake.drag_multiplier);
+                }
+            }
+            let parcels = (0..CARS).filter_map(|i| w.wake_trail(i)).map(|t| t.count).sum();
+            (w.state_sha256_hex(), parcels, min_drag)
+        })
+    }
+
+    #[test]
+    fn v4_wake_world_same_bits_on_1_2_4_8_threads() {
+        let (v3, v3_parcels, _) = race(PhysicsModel::V3, 1);
+        assert_eq!(v3_parcels, 0, "V3 sheds no trail");
+        let mut first: Option<String> = None;
+        for threads in [1, 2, 4, 8] {
+            let (d, parcels, min_drag) = race(PhysicsModel::V4, threads);
+            println!("V4 {CARS} cars, {threads} thread(s): {d}; {parcels} wake parcels, lowest drag multiplier met {min_drag:.3}");
+            assert!(parcels == CARS * lc_sim::v4::wake_v4::WAKE_NODES && min_drag < 0.95);
+            match &first {
+                None => first = Some(d),
+                Some(f) => assert_eq!(&d, f, "{threads} threads changed the V4 world"),
+            }
+        }
+        println!("V3 {CARS} cars: {v3}");
+        assert_ne!(first.as_deref(), Some(v3.as_str()));
+    }
 }
