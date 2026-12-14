@@ -76,6 +76,7 @@ import { BAKED_AO, FLOOD, PROBES, lightingOn } from "@/lib/render/lighting-look"
 import { installVertexOcclusion } from "@/lib/render/vertex-occlusion";
 import { installProbeGrid, type CorridorLine, type ProbeBakeJob } from "@/lib/render/probe-grid";
 import { ProbeGrid } from "@/lib/render/probe-grid-host";
+import { attachSepangScenery } from "@/lib/render/sepang-scenery";
 import { attachCircuitScreens, type CircuitScreens } from "@/lib/render/circuit-screens";
 import { applyCircuitNightLights, circuitNightSpec } from "@/lib/render/circuit-night-lights";
 import { createCrowds, crowdsRequested, type CrowdTier, type Crowds } from "@/lib/render/crowds";
@@ -2784,6 +2785,7 @@ export class DriveSession {
     let floodLights: FloodLights | null = null;
     /** The circuit's video screens (circuit-screens.ts): set up once its model is in */
     let circuitScreens: CircuitScreens | null = null;
+    let sepangScenery: ReturnType<typeof attachSepangScenery> | undefined;
     const lampSpec = track.nightLighting ? null : circuitNightSpec(trackId);
     /**
      * WebGPU (Ultra): the night's material patches (the circuit lamps' map, the lamps' light on the cars, the other
@@ -3087,6 +3089,7 @@ export class DriveSession {
       ensureVenueNight(root);
       ensureOpponentBeams(root);
       // before the shader warm-up: the screens' materials compile for their video texture
+      if (trackId === "sepang_practice") sepangScenery = attachSepangScenery(root);
       circuitScreens = attachCircuitScreens(root, trackId, { quality: settings.graphics.quality, stillsOnly: touchGraphics });
       physics.attachTrackRoot?.(root);
       // After the attach: the probes stand on the colliders' ground
@@ -10023,6 +10026,10 @@ export class DriveSession {
 
       // Weather: sun, sky, fill and fog, the wet look of the road, spray, and rain around the camera
       const wx = trackEnv.weather;
+      sepangScenery?.update(
+        nowMs, wx, this.snapshot.paused, reducedMotion?.matches ?? false,
+        settings.graphics.quality === "low" || renderer.xr.isPresenting || (settings.graphics.autoQuality && governor.level > 0)
+      );
       // The weather started over (a new session, a race's own conditions): the glass and the wipers start over with it,
       // so no practice rain is left on the windscreen of a dry grid
       if (trackEnv.weatherRestarts !== glassRestarts) {
@@ -10921,6 +10928,7 @@ export class DriveSession {
         headlightSlot.dispose();
       }
       stormLightning?.dispose();
+      sepangScenery?.dispose();
       circuitScreens?.dispose();
       opponentBeams?.dispose();
       env.dispose();

@@ -200,7 +200,10 @@ function smoothLane(lane: PitLaneModel): (m: number, out: LanePoint) => LanePoin
     const bz = pz[i + 1] - pz[i];
     const la = Math.hypot(ax, az);
     const lb = Math.hypot(bx, bz);
-    if (la > 1e-6 && lb > 1e-6 && Math.abs(ax * bz - az * bx) / (la * lb) > CORNER_SIN) at.push(i);
+    // A long, shallow curve (Sepang's garages) can stay below the turn threshold
+    // for hundreds of metres. Keep intermediate knots so the guide reaches the box smoothly.
+    const gapM = cum[i] - cum[at[at.length - 1]];
+    if (la > 1e-6 && lb > 1e-6 && (gapM >= 20 || Math.abs(ax * bz - az * bx) / (la * lb) > CORNER_SIN)) at.push(i);
   }
   at.push(n - 1);
   const k = at.length;
