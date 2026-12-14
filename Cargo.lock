@@ -199,6 +199,7 @@ version = "0.1.0"
 name = "lc-sim"
 version = "0.1.0"
 dependencies = [
+ "lc-math",
  "sha2",
 ]
 
