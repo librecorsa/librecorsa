@@ -11,15 +11,19 @@
 //! * a best-effort replay of the recorded inputs through [`SimWorld`] on those colliders, with each car's causal
 //!   stage errors and first divergence printed.
 //!
-//! The replay cannot be exact, and does not claim to be: the oracle's cars are stepped by `F12026CarSim` /
+//! The replay does not pass and does not claim to: the oracle's cars are stepped by `F12026CarSim` /
 //! `AiOpponentField`, which feed `VehiclePhysics` values the trace does not record and this workspace does not port
-//! yet: each car's placement on the circuit spline (`teleportToDistance`), the aero wake of the cars ahead and the
-//! sampled rubber evolution (both from the track's s / lateral projection), the autopilot's per-wheel brake scaling,
-//! its DRS presses (`in_drs_press` is recorded as false), its energy-mode switch, and the profile car with its setup
-//! (804 kg; the workspace ports the tuned LC26, 768 kg, and the AMG GT3). The
-//! replay starts each car from its recorded frame-0 pose and speed (the nearest the recorded channels allow), so
-//! where it parts from the trace is the fingerprint of those inputs, which the report prints. The contact physics
-//! itself is proven bit-exact against this same scenario's contacts in `obb_damage_control_ts.rs`.
+//! yet (a dump of the TS run lists them): each car's placement on the circuit spline (`teleportToDistance`), its race
+//! fuel (`raceStartFuel`), the aero wake of the cars ahead (cars 0-6 from frame 1), the track evolution and track
+//! temperature (every car from frame 1), the autopilot's per-wheel brake scaling (cars 2-4), DRS presses (cars 1, 5,
+//! 6, 7; `in_drs_press` is recorded as false) and an energy-mode switch (cars 2-4 at frame 300).
+//!
+//! It runs the oracle's car (the fleet's `f12026-car` config, outside git like the colliders; 35 kg of fuel makes
+//! the 804 kg the TS cars weighed) and starts each car from its recorded frame-0 position, heading and speed, as
+//! `reset()` places a car: settled, without the recorded pitch, roll, wheel speeds or suspension state. So every car
+//! parts from the trace at frame 1, and the stage errors it prints are a best-effort measure, not attributable to any
+//! one missing input. The contact physics itself is proven bit-exact against this scenario's own contacts in
+//! `obb_damage_control_ts.rs`.
 
 use std::path::{Path, PathBuf};
 
@@ -37,7 +41,8 @@ const ID: &str = "ai_race_contact";
 const DT: f64 = 0.002;
 const CARS: usize = 8;
 const FRAMES: usize = 750;
-/// The air the oracle's cars ran in (Istanbul Park's altitude and the session's weather).
+/// The air the oracle's cars ran in (Istanbul Park's altitude and the session's weather), as the TS field set it:
+/// read off the cars in a dump of the TS run, not recorded in the trace.
 const AIR_DENSITY: f64 = 1.206_571_113_123_999_1;
 const AMBIENT_C: f64 = 27.509_675_520_414_792;
 /// The collider blobs `gen_collider.mts istanbul` wrote: kind, bytes, SHA-256 (as `lc-track`'s Istanbul test locks them).
@@ -233,8 +238,28 @@ const fn slot_of(k: usize) -> usize {
     (k + CARS - 1) % CARS
 }
 
-/// The replay; `None` when the Istanbul Park blobs are not here (and not required).
+/// The fuel that brings the profile car's 769 kg to the 804 kg the TS cars weighed (kg).
+const RACE_FUEL_KG: f64 = 35.0;
+
+/// The oracle's car, `F12026_SIM_PROFILE`'s config as the fleet export wrote it.
+fn profile_car() -> Result<CarPhysicsConfig, String> {
+    let dir = std::env::var_os("LC_SIM_ORACLE_DIR")
+        .map_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/lc-sim-oracle")), PathBuf::from)
+        .join("fleet/f12026-car.json");
+    let json = std::fs::read_to_string(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    CarPhysicsConfig::from_json_str(&json).map_err(|e| format!("{}: {e:?}", dir.display()))
+}
+
+/// The replay; `None` when the Istanbul Park blobs or the fleet's car are not here (and not required).
 fn replay(expected: &Lcv3Trace) -> Option<Lcv3Trace> {
+    let config = match profile_car() {
+        Ok(c) => c,
+        Err(why) => {
+            assert!(std::env::var_os("LC_SIM_REQUIRE_FLEET").is_none(), "the fleet's f12026-car required: {why}");
+            println!("SKIP  {ID} replay: the fleet's f12026-car not here ({why}); run crates/lc-sim/tests/oracle/gen_sim.mts with a fleet directory");
+            return None;
+        }
+    };
     let dir = blob_dir();
     let blobs: Result<Vec<Vec<u8>>, String> = BLOBS.iter().map(|&b| load_blob(&dir, b)).collect();
     let blobs = match blobs {
@@ -257,13 +282,13 @@ fn replay(expected: &Lcv3Trace) -> Option<Lcv3Trace> {
     );
     for slot in 0..CARS {
         let k = (slot + 1) % CARS;
-        let mut options = VehiclePhysicsOptions::new(CarPhysicsConfig::lc26_tuned());
+        let mut options = VehiclePhysicsOptions::new(config.clone());
         options.air_density = Some(AIR_DENSITY);
         options.ambient_c = Some(AMBIENT_C);
         let mut v = VehiclePhysics::new(options);
-        if slot == 0 {
-            println!("{ID}: replay car LC26 (tuned), {} kg; the oracle's cars ran at 804 kg", v.total_mass_kg);
-        }
+        v.set_fuel_mass(RACE_FUEL_KG);
+        v.refresh_static_geometry();
+        assert_eq!(v.total_mass_kg, 804.0, "the oracle's cars weighed 804 kg");
         // The recorded frame-0 pose: heading from the body's forward axis, speed along it
         let (qx, qy, qz, qw) = (expected.get(0, k, ch("quat_x")), expected.get(0, k, ch("quat_y")), expected.get(0, k, ch("quat_z")), expected.get(0, k, ch("quat_w")));
         let (fx, fz) = (2.0 * (qx * qz + qw * qy), 1.0 - 2.0 * (qx * qx + qy * qy));
@@ -297,8 +322,17 @@ fn replay(expected: &Lcv3Trace) -> Option<Lcv3Trace> {
             record(&mut data[o..o + n], &cols, &world.cars()[slot_of(k)].vehicle, t_s, inp[k], prev[k]);
         }
     }
-    let first = world.incidents().next().map(|i| (i.step, i.a, i.b, i.impact_ms));
-    println!("{ID}: replay contact incidents {}, first {first:?} (step, slot a, slot b, closing m/s; YOU is slot 7)", world.incident_count());
+    match world.incidents().next() {
+        Some(i) => println!(
+            "{ID}: replay's first contact at frame {} between {} and {}, closing {:.6} m/s, {} contact incidents (the oracle: frame 299, YOU and AIC, 19.777446 m/s, 15)",
+            i.step,
+            world.cars()[usize::from(i.a)].code(),
+            world.cars()[usize::from(i.b)].code(),
+            i.impact_ms,
+            world.incident_count()
+        ),
+        None => println!("{ID}: the replay has no contact (the oracle: frame 299, YOU and AIC, 19.777446 m/s, 15 incidents)"),
+    }
     Some(Lcv3Trace { header: expected.header.clone(), data })
 }
 
@@ -337,7 +371,7 @@ fn per_car_divergence(expected: &Lcv3Trace, actual: &Lcv3Trace, tol: Tolerance) 
     }
 }
 
-/// The best-effort replay and its causal fingerprint. Not a pass/fail on the trace: see the module notes.
+/// The best-effort replay and where it parts from the trace. Not a pass/fail on the trace: see the module notes.
 #[test]
 fn replay_fingerprint() {
     let expected = Lcv3Trace::from_file(fixtures().join(format!("{ID}.lcv3"))).unwrap();
@@ -353,7 +387,7 @@ fn replay_fingerprint() {
         );
     }
     println!(
-        "{ID}: not replayable exactly: spline placement, aero wake, track evolution, autopilot brake scaling, DRS presses, energy mode and the profile car itself (804 kg with its setup; this replay runs the tuned LC26) are F12026CarSim / AiOpponentField inputs the trace does not record"
+        "{ID}: NOT PASSED: a best-effort replay; it starts from reset() at the recorded frame-0 pose and lacks the field's spline placement, aero wake, track evolution and temperature, brake scaling, DRS presses and energy mode, none of them in the trace"
     );
     assert_eq!(report.frames, FRAMES);
     assert_eq!(report.cars, CARS);
