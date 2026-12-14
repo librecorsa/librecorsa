@@ -111,8 +111,10 @@ export interface ChassisSetup {
 }
 
 /**
- * The V4 physics' setup fields. No car's setup sheet has them yet, so the sheets leave them at 0; a shared setup
- * carries them at CHASSIS_LIMITS (setup-share.ts) until the sheets do
+ * The V4 physics' setup fields. setup-sheet.ts has their sliders on the cars that have the parts (third-element
+ * inerters where there are heave elements, damper knees wherever the dampers are set, Salisbury ramp angles beside a
+ * mechanical LSD's power/coast); clampChassisToCarSheet keeps them there and sets them to 0 on every other car. A
+ * shared setup carries them at CHASSIS_LIMITS (setup-share.ts), and the car it is applied to clamps them
  */
 export const V4_CHASSIS_KEYS = [
   "heaveInerterFrontPct",
