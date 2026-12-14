@@ -860,10 +860,11 @@ async function main(): Promise<void> {
   await run("6d. V4PlaySession: presses held until read, every car registered once, flat ground not drawn, failures hand back to the TS sim", async () => {
     /** The controller's surface the session uses: records calls; the sim's read of commands is the test's to make */
     class StubDrive {
+      static shared = false;
       calls: string[] = [];
       jsons = new Map<number, string>();
       spawnsAt: { x: number; yawRad: number }[] = [];
-      view = SimSharedBufferView.create(false);
+      view = SimSharedBufferView.create(StubDrive.shared);
       failed: string | null = null;
       backend = "wasm-st";
       sabHud = { stub: true };
@@ -954,6 +955,19 @@ async function main(): Promise<void> {
     v4.frame({ toggleXMode: true }, 1 / 60, 3000);
     v4.frame({}, 1 / 60, 3000 + PRESS_HOLD_MS);
     check("6d. never read (copy mode): let go after PRESS_HOLD_MS", (s.read() & INPUT_FLAG.TOGGLE_AERO) === 0);
+    // Over a shared buffer a slow sim keeps the press however long it takes to read one
+    StubDrive.shared = true;
+    const sh = new StubDrive();
+    StubDrive.shared = false;
+    const v4sh = (await mk(sh, { vehicle: "amg-gt3", chassis }, { ground, walls: null }))!;
+    v4sh.frame({}, 1 / 60, 0);
+    await settle();
+    v4sh.frame({ shiftUp: true }, 1 / 60, 1000);
+    v4sh.frame({}, 1 / 60, 1500);
+    const stalled = sh.read();
+    v4sh.frame({}, 1 / 60, 1517);
+    check("6d. shared buffer: a press unread for 500 ms is still held, let go once read", sh.view.buffer instanceof SharedArrayBuffer && (stalled & INPUT_FLAG.SHIFT_UP) !== 0 && (sh.read() & INPUT_FLAG.SHIFT_UP) === 0);
+    await v4sh.dispose();
     check("6d. drawnPose: car 0 as published", (() => {
       const p = { x: 0, y: 0, z: 0, set(a: number, b: number, c: number) { this.x = a; this.y = b; this.z = c; } };
       const q = { x: 9, y: 9, z: 9, w: 9, set(a: number, b: number, c: number, d: number) { this.x = a; this.y = b; this.z = c; this.w = d; } };
@@ -999,10 +1013,11 @@ async function main(): Promise<void> {
 
     // A circuit with no road collider: V4 on flat ground, never drawn
     const s3 = new StubDrive();
-    const v43 = (await mk(s3, { vehicle: "lc26", chassis }, { ground: null, walls: null }))!;
+    const huds3: unknown[] = [];
+    const v43 = (await mk(s3, { vehicle: "lc26", chassis }, { ground: null, walls: null }, huds3))!;
     v43.frame({}, 1 / 60, 0);
     await settle();
-    check("6d. no road collider: no track sent, the car spawned, but not drawn", s3.calls.join() === "start:lc26:?sim=wasm-st,setup:0:lc26,spawn:0:0" && !v43.ready && !v43.drawnPose({ x: 0, y: 0, z: 0, set() {} }, { x: 0, y: 0, z: 0, w: 1, set() {} }), s3.calls.join());
+    check("6d. no road collider: no track sent, the car spawned, but not drawn and the HUD handed back", s3.calls.join() === "start:lc26:?sim=wasm-st,setup:0:lc26,spawn:0:0" && !v43.ready && !v43.drawnPose({ x: 0, y: 0, z: 0, set() {} }, { x: 0, y: 0, z: 0, w: 1, set() {} }) && huds3.length === 2 && huds3[1] === null, `${s3.calls.join()} ${huds3.length}`);
 
     // A refused config: failed, HUD let go, the TS sim drives; frame() quiet after
     const s4 = new StubDrive();

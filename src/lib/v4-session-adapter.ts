@@ -20,14 +20,14 @@
  * `serializeCarConfigJson`), then the garage setup goes on as LCS4 (`applySetup`, clamped to the car's sheet) and car
  * 0 is spawned at the TS car's pose and speed. A new car, a new setup, or `respawn()` (the run started over: a reset,
  * a teleport, a restart) does that again at the car's pose then. A circuit with no road collider leaves V4 on flat
- * ground, which would not match the circuit drawn: V4 does not drive the drawn car there.
+ * ground, which would not match the circuit drawn: V4 does not drive the drawn car or the HUD there.
  *
  * Inputs: pedals, the steer (the rim's or stick's, else the keys'), clutch and handbrake when bound, and the
  * buttons. The sim takes buttons as held and finds the presses itself, and its worker folds waiting commands into
  * the newest, so a one-frame press (gear up, the aero flap, Overtake) is kept in every command until the sim has read
- * one that carries it, or for `PRESS_HOLD_MS` at most: in copy mode (no SharedArrayBuffer) the worker reads its own
- * copy of each command and the page never sees `cmd_read_seq` move, but each command is a message of its own there
- * and none is folded.
+ * one that carries it. In copy mode (no SharedArrayBuffer) the worker reads its own copy of each command and the page
+ * never sees `cmd_read_seq` move, but each command is a message of its own there and none is folded: a press is held
+ * `PRESS_HOLD_MS` there. Over a shared buffer it is held as long as the sim takes to read it.
  *
  * No static three.js import: poses are written into the caller's vectors.
  */
@@ -170,7 +170,7 @@ export function yawOfQuaternion(q: { x: number; y: number; z: number; w: number 
 const F = InputCommand.f;
 /** Buttons that are one-frame presses on the page */
 const PRESS_BITS = INPUT_FLAG.SHIFT_UP | INPUT_FLAG.SHIFT_DOWN | INPUT_FLAG.NEUTRAL | INPUT_FLAG.SELECT_REVERSE | INPUT_FLAG.SELECT_FIRST | INPUT_FLAG.TOGGLE_AERO | INPUT_FLAG.OVERTAKE;
-/** The longest a press is held when the page cannot see the sim read it (copy mode): about a real button's tap */
+/** How long a press is held when the page cannot see the sim read it (copy mode): about a real button's tap */
 export const PRESS_HOLD_MS = 50;
 
 /** The buttons of a frame's inputs as `INPUT_FLAG` bits */
@@ -190,6 +190,7 @@ export function inputFlagsOf(inputs: Partial<ControlInputs>): number {
   return f;
 }
 
+const isShared = (b: ArrayBufferLike): boolean => typeof SharedArrayBuffer === "function" && b instanceof SharedArrayBuffer;
 const clamp1 = (v: number): number => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
 const unit = (v: number | undefined): number => (v !== undefined && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
 
@@ -279,8 +280,8 @@ export class V4PlaySession {
     if (this.configuring === null && this.needsConfigure()) this.configure();
     if (this.phase === "ready") {
       const view = this.drive.transport?.view;
-      // A press the sim has read (or held its longest) is let go; new ones join those still waiting
-      if (this.heldPresses !== 0 && (view === undefined || ((view.load("cmd_read_seq") - this.heldSince) | 0) >= 0 || nowMs - this.heldAtMs >= PRESS_HOLD_MS)) this.heldPresses = 0;
+      // A press the sim has read (copy mode: held its time) is let go; new ones join those still waiting
+      if (this.heldPresses !== 0 && (view === undefined || ((view.load("cmd_read_seq") - this.heldSince) | 0) >= 0 || (!isShared(view.buffer) && nowMs - this.heldAtMs >= PRESS_HOLD_MS))) this.heldPresses = 0;
       const flags = inputFlagsOf(inputs);
       const presses = flags & PRESS_BITS;
       if (presses !== 0 && this.heldPresses === 0 && view) {
@@ -382,7 +383,11 @@ export class V4PlaySession {
       const col = this.opts.colliders()!;
       this.flatGround = col.ground === null;
       if (col.ground) await drive.loadTrack({ trackId: this.opts.trackId, ground: col.ground, walls: col.walls });
-      else this.log.warn("[sim] V4: the circuit has no road collider; V4 stays on flat ground and does not draw the car");
+      else {
+        // The TS car stays the drawn one, so the HUD stays on it too
+        this.log.warn("[sim] V4: the circuit has no road collider; V4 stays on flat ground and does not draw the car");
+        this.opts.onSabHud?.(null);
+      }
       this.trackLoaded = true;
     }
     // What is set up now (the caller may refresh its car object in place while this awaits)
