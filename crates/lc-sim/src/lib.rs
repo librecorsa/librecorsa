@@ -9,8 +9,8 @@
 //! - [`lut`]: the piecewise-linear lookup table every curve of a config is.
 //! - [`setup_wire`]: the 260-byte LCS4 chassis-setup wire and its clamping.
 //! - The V3 tyre, brake and realism modules `VehiclePhysics.ts` builds on:
-//!   [`tyre_pressure`], [`tyre_aux`], [`flat_spot`], [`brush_tyre`] and
-//!   [`sim_realism`].
+//!   [`tyre_pressure`], [`tyre_aux`], [`flat_spot`], [`brush_tyre`],
+//!   [`tyre_flash_thermal`], [`wet_tyres`] and [`sim_realism`].
 
 #![deny(clippy::disallowed_methods)]
 #![forbid(unsafe_code)]
@@ -26,7 +26,9 @@ pub mod lut;
 pub mod setup_wire;
 pub mod sim_realism;
 pub mod tyre_aux;
+pub mod tyre_flash_thermal;
 pub mod tyre_pressure;
+pub mod wet_tyres;
 
 /// JavaScript's `Math` semantics where they differ from `f64`'s, for the ports
 /// of the TS modules: `Math.max` / `Math.min` answer NaN if either side is NaN
