@@ -2,7 +2,13 @@
 // Loads both sim WASM bundles (public/wasm/st and public/wasm/mt, built by
 // scripts/build-wasm.sh) in Node and checks that each reports the same determinism
 // golden digest, ABI layout fingerprint and SAB size as the native build pins.
+// It then replays the world scenario (crates/lc-wasm/tests/fixtures/world_scenario.json)
+// through WasmSimWorld.step_500hz on each bundle and checks the world state digest, the
+// final shared-buffer image digest and the digest over every call's image against the
+// ones the native test locks there.
 // Exit 0 only if every check passes. Run: node scripts/verify-wasm-determinism.mjs
+// (under an arm64 and an x86_64 Node to cover both hosts).
+import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -13,6 +19,58 @@ const EXPECTED_ABI = '5463375fb97ca9880bb57d64cf5bb63dfd2f05aa875bde29f539148e3a
 const EXPECTED_SAB_BYTES = 23808;
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+const SCENARIO = JSON.parse(
+  readFileSync(join(ROOT, 'crates/lc-wasm/tests/fixtures/world_scenario.json'), 'utf8'),
+);
+
+// InputCommand slot 0 (crates/lc-sim/src/abi.rs) and the header's ffb_write_idx.
+const SAB_CMD_OFFSET = 64;
+const SAB_FFB_WRITE_IDX = 40;
+const FIXED_DT_S = 0.002;
+
+function unhex(hex) {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+// The scenario on one bundle, written into the image as the page writes a command.
+function runScenario(mod) {
+  const world = new mod.WasmSimWorld();
+  for (const op of SCENARIO.ops) {
+    if (op.op === 'setup') world.load_setup_lcs4(op.car, unhex(op.lcs4));
+    else if (op.op === 'spawn') world.spawn_car(op.car, op.vehicle, op.x, op.y, op.z, op.yaw, op.speed);
+    else if (op.op === 'water') world.set_water_mm(op.mm);
+    else throw new Error(`unknown op ${op.op}`);
+  }
+  const steps = SCENARIO.steps_per_call;
+  const image = new Uint8Array(EXPECTED_SAB_BYTES);
+  const view = new DataView(image.buffer);
+  const chain = createHash('sha256');
+  const ticks = [];
+  SCENARIO.commands.forEach((c, k) => {
+    image.fill(0, SAB_CMD_OFFSET, SAB_CMD_OFFSET + 128);
+    view.setUint32(SAB_CMD_OFFSET, k + 1, true);
+    view.setUint32(SAB_CMD_OFFSET + 4, c.flags, true);
+    view.setFloat64(SAB_CMD_OFFSET + 16, steps * FIXED_DT_S, true);
+    view.setFloat32(SAB_CMD_OFFSET + 24, c.throttle, true);
+    view.setFloat32(SAB_CMD_OFFSET + 28, c.brake, true);
+    view.setFloat32(SAB_CMD_OFFSET + 32, c.steer, true);
+    view.setUint32(SAB_CMD_OFFSET + 68, 1, true);
+    view.setUint32(SAB_FFB_WRITE_IDX, 0, true);
+    ticks.push(world.step_500hz(image, steps));
+    chain.update(image);
+  });
+  const state = world.state_sha256_hex();
+  world.free();
+  return {
+    state,
+    sab: createHash('sha256').update(image).digest('hex'),
+    chain: chain.digest('hex'),
+    ticks,
+  };
+}
 
 const BUNDLES = [
   { name: 'lc-sim-st', dir: 'public/wasm/st', threads: false },
@@ -86,6 +144,8 @@ function check(label, actual, expected) {
 // started here.
 if (typeof globalThis.self === 'undefined') globalThis.self = new EventTarget();
 
+console.log(`node ${process.version} ${process.platform}-${process.arch}`);
+
 for (const b of BUNDLES) {
   const jsPath = join(ROOT, b.dir, `${b.name}.js`);
   const wasmPath = join(ROOT, b.dir, `${b.name}_bg.wasm`);
@@ -138,6 +198,17 @@ for (const b of BUNDLES) {
   check('abi_total_bytes', mod.abi_total_bytes(), EXPECTED_SAB_BYTES);
   check('wasm_has_threads', mod.wasm_has_threads(), b.threads);
   console.log(`  init ${tInit.toFixed(1)} ms, 10k-vector golden ${tGolden.toFixed(1)} ms`);
+
+  const t2 = performance.now();
+  const world = runScenario(mod);
+  const tWorld = performance.now() - t2;
+  const again = runScenario(mod);
+  check('world scenario ticks', world.ticks.join(','), SCENARIO.commands.map((_, k) => (k + 1) * SCENARIO.steps_per_call).join(','));
+  check('world state_sha256', world.state, SCENARIO.expect.state_sha256);
+  check('world sab_sha256', world.sab, SCENARIO.expect.sab_sha256);
+  check('world sab_chain_sha256', world.chain, SCENARIO.expect.sab_chain_sha256);
+  check('world state_sha256 (2nd run)', again.state, SCENARIO.expect.state_sha256);
+  console.log(`  world scenario ${SCENARIO.commands.length * SCENARIO.steps_per_call} steps in ${tWorld.toFixed(1)} ms`);
 }
 
 if (failures.length) {
@@ -145,4 +216,4 @@ if (failures.length) {
   for (const f of failures) console.error(`  - ${f}`);
   process.exit(1);
 }
-console.log('\nverify-wasm-determinism: native, lc-sim-st and lc-sim-mt agree bit for bit');
+console.log(`\nverify-wasm-determinism: native, lc-sim-st and lc-sim-mt agree bit for bit (${process.arch})`);
