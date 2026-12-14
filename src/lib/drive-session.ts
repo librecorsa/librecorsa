@@ -9012,15 +9012,6 @@ export class DriveSession {
           ground: physics.groundQuery,
         });
       }
-      builtCircuit.setStartLights(
-        mpFrame
-          ? mpFrame.phase === "lights"
-            ? mpFrame.lightsOn
-            : null
-          : aiField?.phase === "lights"
-            ? aiField.lightsOn
-            : null
-      );
 
       // Practice damage (the player's setting) is judged in practice and time trials driven alone, not qualifying for an
       // AI race nor anything in an online room, where restarts are not the player's alone (as for Flashback)
@@ -9580,9 +9571,17 @@ export class DriveSession {
             }
           : undefined,
       });
+      const liveStartLights = mpFrame
+        ? mpFrame.phase === "lights"
+          ? mpFrame.lightsOn
+          : null
+        : aiField?.phase === "lights"
+          ? aiField.lightsOn
+          : null;
       replayRecordingNow = recordReplay;
       if (recordReplay) {
         replayClockS += dtSeconds;
+        rp.buffer.pushStartLights(replayClockS, liveStartLights);
         // The AI field's touch flag lasts a step: latched every frame for the next recorded one
         for (let i = 0; i < renderPeers.length; i++) if (renderPeers[i].contact) replayMoments.noteTouch(renderPeers[i].peerId);
         if (replayClockS - lastReplayPushS >= 1 / REPLAY_HZ) {
@@ -9745,6 +9744,7 @@ export class DriveSession {
           renderPeers = peers;
         }
       }
+      builtCircuit.setStartLights(replaying ? rp.buffer.startLightsAt(rp.timeS) : liveStartLights);
 
       let peerRows = 0;
       for (let i = 0; i < renderPeers.length; i++) {
