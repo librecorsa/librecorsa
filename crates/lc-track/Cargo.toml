@@ -13,3 +13,6 @@ lc-math = { path = "../lc-math" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+sha2 = { workspace = true }
