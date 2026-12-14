@@ -103,7 +103,8 @@ pub struct CornerPose {
     pub motion_ratio: f64,
     /// Toe change per metre of rack travel, rad/m.
     pub toe_per_rack: f64,
-    /// Contact-patch displacement per metre of rack travel (virtual work).
+    /// Velocity per metre of rack travel of the upright-fixed point at the contact
+    /// patch (the virtual displacement a tyre force there works through).
     pub contact_per_rack: Vec3,
     /// Upright rotation per metre of rack travel, rad/m (vector).
     pub rotation_per_rack: Vec3,
@@ -438,6 +439,10 @@ impl MultiLink {
 
     /// Moves `pose` to the wheel-centre height `wheel_center_y` (m) with exactly
     /// [`Self::ITERATIONS`] Newton steps from its current value (the warm start).
+    ///
+    /// Verified on the sample geometry: every link residual stays below 1e-12 m for
+    /// height changes up to 20 mm per call (5.9e-13 m there; 2.4e-15 m at 10 mm). A
+    /// 2 kHz substep moves the wheel 0.5 mm at 1 m/s, so a substep is far inside that.
     pub fn solve(&self, pose: &mut MultiLinkPose, wheel_center_y: f64) {
         for _ in 0..Self::ITERATIONS {
             let rot = pose.rotation.to_mat3();
@@ -633,16 +638,19 @@ mod tests {
 
     #[test]
     fn double_wishbone_residuals_gt3_front() {
-        sweep("GT3 front", GT3_FRONT, 0.020);
+        // ±60 mm of rack ≈ ±30° of road-wheel angle (the linkage closes to +86/−191 mm).
+        sweep("GT3 front", GT3_FRONT, 0.060);
     }
 
     #[test]
     fn double_wishbone_residuals_f1_front() {
-        sweep("F1 front", F1_FRONT, 0.020);
+        // ±50 mm ≈ ±30° (closes to +64.5/−105 mm).
+        sweep("F1 front", F1_FRONT, 0.050);
     }
 
     #[test]
     fn double_wishbone_residuals_gt3_rear_toe_link() {
+        // Toe-link adjustment of ±4 mm (±2° of toe).
         sweep("GT3 rear", GT3_REAR, 0.004);
     }
 
@@ -683,9 +691,9 @@ mod tests {
         // Static pose is a solution.
         let r0 = ml.residuals(&MultiLinkPose::STATIC, 0.0);
         assert!(r0.iter().all(|r| r.abs() < 1e-15));
-        // 2 kHz substeps at 1 m/s and 2 m/s of wheel travel speed:
+        // 2 kHz substeps at 1, 2, 5 and 10 m/s of wheel travel speed:
         // 0 → +70 mm → −70 mm → 0.
-        for step_m in [0.0005, 0.001] {
+        for step_m in [0.0005, 0.001, 0.0025, 0.005] {
             let mut pose = MultiLinkPose::STATIC;
             let mut y = 0.0f64;
             let mut target = 0.07;

@@ -70,6 +70,7 @@ mod tests {
         assert_eq!(SUBSTEP_DT_S, 0.0005);
         let f = relaxation_factor(100.0, SUBSTEP_DT_S, 0.15);
         println!("relaxation factor v=100 m/s sigma=0.15 m dt=0.0005 s: {f:.17} (bits {:016x})", f.to_bits());
+        assert_eq!(f.to_bits(), 0x3fe6_edd3_122f_2ea5, "{f}");
         assert!((f - 0.716_531_310_573_789_2).abs() < 1e-15, "{f}");
         assert!((f - 0.716_531_31).abs() < 5e-9);
     }
@@ -120,7 +121,8 @@ mod tests {
             bits
         };
         let a = run();
-        assert_eq!(a, run());
         println!("relaxation determinism fold: {a:016x}");
+        // Pinned on aarch64-apple-darwin; must match on every target.
+        assert_eq!(a, 0x441c_1d6c_cc46_d616);
     }
 }

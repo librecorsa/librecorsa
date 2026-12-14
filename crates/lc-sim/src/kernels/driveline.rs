@@ -320,26 +320,45 @@ mod tests {
     #[test]
     fn damped_mode_decays_monotonically() {
         let stp = TorsionalStepper::new(params(2.0), DT);
+        // Pure mode (no common rotation): every step must lower the energy.
+        let mut st = TorsionalState { omega_eng: 12.0, omega_gb: -12.0 * I_ENG / I_GB, twist_rad: 0.01 };
+        let mut e = stp.energy(&st);
+        let e0 = e;
+        for _ in 0..100_000 {
+            stp.step(&mut st, 0.0, 0.0);
+            let e1 = stp.energy(&st);
+            assert!(e1.is_finite());
+            assert!(e1 <= e * (1.0 + 4.0 * f64::EPSILON), "energy rose {e} -> {e1}");
+            e = e1;
+        }
+        println!("damped torsional, pure mode: {e0:.4e} J -> {e:.4e} J, strictly non-increasing over 100k steps");
+        // What is left is the common rotation from rounding the initial momentum
+        // (~1e-14 rad/s), which no internal damping can remove.
+        assert!(e < e0 * 1e-24);
+
+        // Same mode on 500 rad/s shafts. Once the mode is tiny its energy is set by
+        // the rounding of the absolute speeds: one ulp δ of ~1000 rad/s moves the
+        // relative speed by δ and the mode energy by up to sqrt(2·I_red·e)·δ, so a
+        // step may rise by at most a few of those and no more.
+        let i_red = I_ENG * I_GB / (I_ENG + I_GB);
+        let ulp = 1000.0 * f64::EPSILON;
         let mut st = TorsionalState { omega_eng: 500.0, omega_gb: 480.0, twist_rad: 0.01 };
         let mut e = stp.mode_energy(&st);
         let e0 = e;
-        // Below 1e-12 of the start the mode is smaller than one ulp of the ~500 rad/s
-        // shaft speeds (~1e-13 rad/s), so rounding, not the integrator, sets the
-        // last digits; there it only has to stay down.
-        let floor = e0 * 1e-12;
+        let mut rises = 0u32;
         for _ in 0..100_000 {
             stp.step(&mut st, 0.0, 0.0);
             let e1 = stp.mode_energy(&st);
             assert!(e1.is_finite());
-            if e > floor {
-                assert!(e1 <= e * (1.0 + 4.0 * f64::EPSILON), "energy rose {e} -> {e1}");
-            } else {
-                assert!(e1 <= floor, "energy left the rounding floor: {e1}");
+            let slack = 4.0 * ulp * lc_math::det64::sqrt(2.0 * i_red * e) + 4.0 * f64::EPSILON * e;
+            assert!(e1 <= e + slack, "energy rose beyond rounding: {e} -> {e1}");
+            if e1 > e {
+                rises += 1;
             }
             e = e1;
         }
-        println!("damped torsional: mode energy {e0:.4e} J -> {e:.4e} J over 100k steps");
-        assert!(e < e0 * 1e-6);
+        println!("damped torsional, 500 rad/s: {e0:.4e} J -> {e:.4e} J, {rises} rounding-level rises");
+        assert!(e < e0 * 1e-24);
     }
 
     fn gt_diff() -> SalisburyDiff {

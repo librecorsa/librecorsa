@@ -244,18 +244,24 @@ mod tests {
         assert!(max_x < 0.06);
         assert!(e_prev < e0 * 1e-12);
 
-        // Forced: 20 mm road sine at the heave resonance for 50 s; must stay bounded.
+        // Forced: 40 mm road sine at the heave resonance for 50 s, deep into the
+        // packers every cycle; must stay bounded.
         let (f_heave, _) = axle.natural_frequencies_hz();
         let mut st = AxleState::default();
         let mut max_x = 0.0f64;
+        let mut packer_steps = 0u32;
         for n in 0..100_000u32 {
             let ph = 2.0 * core::f64::consts::PI * f_heave * f64::from(n) * DT;
-            let r = 0.02 * lc_math::det64::sin(ph);
+            let r = 0.04 * lc_math::det64::sin(ph);
             axle.step(&mut st, &AxleInputs { road_m: [r, r], force_n: [0.0; 2] }, DT);
             assert!(st.x.iter().chain(st.v.iter()).all(|z| z.is_finite()));
             max_x = max_x.max(st.x[0].abs()).max(st.x[1].abs());
+            if st.x[0] > PACKER.gap_m {
+                packer_steps += 1;
+            }
         }
-        println!("  forced at {f_heave:.2} Hz, 20 mm road: max |x| = {max_x:.4} m");
+        println!("  forced at {f_heave:.2} Hz, 40 mm road: max |x| = {max_x:.4} m, packer engaged {packer_steps} substeps");
+        assert!(packer_steps > 1_000, "packer never worked");
         assert!(max_x < 0.06);
     }
 
