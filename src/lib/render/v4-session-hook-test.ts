@@ -9,7 +9,8 @@
  *     upload per new image)
  *  2. SabHudRuntime + HudCanvasLayer over 120 ticks, no React; V4HudCanvasOverlay mounts nothing without a runtime or
  *     while hidden, and sets no state
- *  3. tick() allocates < 2 B, with and without new frames (the HUD canvas layer's own text formatting measured apart)
+ *  3. tick() allocates < 2 B, with and without new frames, the HUD canvas drawn too; its tyre and g labels still
+ *     change the frame their rounded value does
  *  4. dispose() frees the track flux; later ticks do nothing
  *  5. The kit offers createTrackFlux; F1TelemetryHud's sabHud is optional and hands the runtime to the overlay
  */
@@ -108,35 +109,44 @@ function glRenderer() {
   return { calls, renderer: { backend: { isWebGPUBackend: false, isWebGLBackend: true }, compute: () => void calls.compute++ } };
 }
 
-/** A 2D context that records nothing and allocates nothing */
-function nullCtx(): Canvas2DLike & { calls: number } {
-  const c = {
-    calls: 0,
-    fillStyle: "" as unknown,
-    strokeStyle: "" as unknown,
-    lineWidth: 1,
-    font: "",
-    textAlign: "left",
-    textBaseline: "alphabetic",
-    globalAlpha: 1,
-    direction: "inherit",
-    save() {
-      c.calls++;
-    },
-    restore() {},
-    clearRect() {},
-    fillRect() {},
-    strokeRect() {},
-    beginPath() {},
-    moveTo() {},
-    lineTo() {},
-    arc() {},
-    closePath() {},
-    fill() {},
-    stroke() {},
-    fillText() {},
-  };
-  return c;
+/**
+ * A 2D context that draws nothing and allocates nothing. Its methods sit on the prototype, shared by every instance,
+ * as a real context's are: a fresh closure per instance would make each call site polymorphic, and the doubles passed
+ * to a call V8 can't inline are boxed (a cost of the stand-in, not of the layer)
+ */
+class NullCtx implements Canvas2DLike {
+  calls = 0;
+  fillStyle: unknown = "";
+  strokeStyle: unknown = "";
+  lineWidth = 1;
+  font = "";
+  textAlign = "left";
+  textBaseline = "alphabetic";
+  globalAlpha = 1;
+  direction = "inherit";
+  save(): void {
+    this.calls++;
+  }
+  restore(): void {}
+  clearRect(): void {}
+  fillRect(): void {}
+  strokeRect(): void {}
+  beginPath(): void {}
+  moveTo(): void {}
+  lineTo(): void {}
+  arc(): void {}
+  closePath(): void {}
+  fill(): void {}
+  stroke(): void {}
+  fillText(_text: string, _x: number, _y: number): void {}
+}
+const nullCtx = (): NullCtx => new NullCtx();
+/** Keeps every label drawn */
+class TextCtx extends NullCtx {
+  texts: string[] = [];
+  override fillText(text: string): void {
+    this.texts.push(text);
+  }
 }
 
 // ---- a mock lc-desktop sidecar
@@ -422,14 +432,47 @@ async function main(): Promise<void> {
     check("new frames (poses, flux upload, HUD) on WebGL2: < 2 B", glNew < 2, `${glNew.toFixed(2)} B`);
     check("new frames on WebGPU (compute dispatch): < 2 B", gpuNew < 2, `${gpuNew.toFixed(2)} B`);
     check("nothing new: < 2 B", still < 2, `${still.toFixed(2)} B`);
-    // Measured, not gated here: HudCanvasLayer.draw() formats its tyre temperatures and g readout as text each drawn
-    // frame (String / toFixed in hud-canvas-layer.ts), which this card does not own
-    console.log(`      of which HudCanvasLayer.draw()'s number-to-text: ${canvasNew.toFixed(2)} B a drawn frame`);
+    check("new frames with the HUD canvas drawn too (labels unchanged): < 2 B", canvasNew < 2, `${canvasNew.toFixed(2)} B`);
     check("the HUD canvas drew every new frame", withCanvas.stats.hudDraws > N * 10 && withCanvas.stats.hudDraws === withCanvas.stats.fluxUploads);
     check("they did the work", withGl.stats.fluxUploads > N * 10 && withGpu.stats.fluxUploads > N * 10 && gpu.calls.compute === withGpu.stats.fluxUploads);
     withGl.dispose();
     withGpu.dispose();
     withCanvas.dispose();
+  });
+
+  await run("3. the canvas labels follow the rounded values", async () => {
+    const hud = new SabHudRuntime(view, baseTelemetry(), { scheduler: null });
+    const ctx = new TextCtx();
+    const coord = new V4FrameCoordinator({ view, hud, hudCanvas: new HudCanvasLayer(ctx, hud, 1280, 720) });
+    let seq = 50_000;
+    const dv = sim.view;
+    /** One frame: every strip of corner 0 at `tempC`, the other corners at 70 °C, lateral g `g`; the labels drawn */
+    const drawn = (tempC: number, g: number): string[] => {
+      for (let c = 0; c < 4; c++)
+        for (let k = 0; k < 3; k++) {
+          const v = c === 0 ? tempC : 70;
+          dv.setFloat32(SAB_HUD_OFFSET + HF.tyre_surface_temp_c.offset + (c * 3 + k) * 4, v, true);
+          dv.setFloat32(SAB_HUD_OFFSET + HF.tyre_bulk_temp_c.offset + (c * 3 + k) * 4, v, true);
+        }
+      dv.setFloat32(SAB_HUD_OFFSET + HF.lat_g.offset, g, true);
+      dv.setFloat32(SAB_HUD_OFFSET + HF.lon_g.offset, 0, true);
+      ctx.texts.length = 0;
+      publishAll(++seq);
+      coord.tick(seq);
+      return ctx.texts.slice();
+    };
+    const a = drawn(89.4, 1.24);
+    check("tyre 89.4 -> 89, g 1.24 -> 1.2", a[0] === "89" && a[1] === "70" && a[4] === "1.2", a.join(","));
+    const b = drawn(89.6, 1.26);
+    check("crossing: tyre 89.6 -> 90, g 1.26 -> 1.3, the very next frame", b[0] === "90" && b[4] === "1.3", b.join(","));
+    const c1 = drawn(90.2, 1.27);
+    check("same rounded values: same labels", c1[0] === "90" && c1[4] === "1.3", c1.join(","));
+    const d = drawn(-0.4, 0.04);
+    check("down through zero: 0 and 0.0", d[0] === "0" && d[4] === "0.0", d.join(","));
+    const e = drawn(105.5, 2.96);
+    check("up again: 106 and 3.0", e[0] === "106" && e[4] === "3.0", e.join(","));
+    check("four tyre labels and the g readout each frame", [a, b, c1, d, e].every((x) => x.length === 5));
+    coord.dispose();
   });
 
   await run("5. the kit, F1TelemetryHud's sabHud, no DOM or three.js in the coordinator", async () => {
