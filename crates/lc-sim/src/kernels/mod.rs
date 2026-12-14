@@ -6,6 +6,7 @@
 
 pub mod driveline;
 pub mod inerter;
+pub mod kinematics;
 pub mod relaxation;
 
 /// Player-car substep, seconds (500 Hz × 4).
