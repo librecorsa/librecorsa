@@ -4,6 +4,7 @@
 //! transcendental routed through `lc_math::det64`, so results are bit-identical
 //! across native and wasm32 targets.
 
+pub mod inerter;
 pub mod relaxation;
 
 /// Player-car substep, seconds (500 Hz × 4).
