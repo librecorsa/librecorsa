@@ -90,6 +90,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "lc-ai"
+version = "0.1.0"
+
+[[package]]
+name = "lc-desktop"
+version = "0.1.0"
+
+[[package]]
+name = "lc-input"
+version = "0.1.0"
+
+[[package]]
 name = "lc-math"
 version = "0.1.0"
 dependencies = [
@@ -99,11 +111,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "lc-oracle"
+version = "0.1.0"
+
+[[package]]
 name = "lc-sim"
 version = "0.1.0"
 dependencies = [
  "sha2",
 ]
+
+[[package]]
+name = "lc-track"
+version = "0.1.0"
+
+[[package]]
+name = "lc-wasm"
+version = "0.1.0"
 
 [[package]]
 name = "libc"

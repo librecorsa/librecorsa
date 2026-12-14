@@ -2,7 +2,13 @@
 resolver = "3"
 members = [
     "crates/lc-math",
+    "crates/lc-track",
     "crates/lc-sim",
+    "crates/lc-ai",
+    "crates/lc-wasm",
+    "crates/lc-oracle",
+    "crates/lc-input",
+    "crates/lc-desktop",
 ]
 
 [workspace.package]
