@@ -1,0 +1,276 @@
+/**
+ * One sim transport for the page, whichever backend runs the sim: the native sidecar (SidecarTransport) or the WASM
+ * worker (WasmWorkerTransport, threaded or not). Both fill one SimSharedBuffer (`view`) that the HUD, the renderer
+ * and the FFB writer read; the control calls are the same.
+ *
+ * `createV4SimTransport()` picks the backend with `selectSimBackend` (the sidecar on lc-desktop's pinned address or
+ * when asked for), then connects. The sidecar's hello is checked once, by the transport's own connect (no separate
+ * probe socket). When the sidecar can't be reached, doesn't answer in time, or runs another ABI, the WASM sim starts
+ * instead and `fallbackReason` says why; except that a sidecar asked for by name (`override: "native-sidecar"`) with
+ * another ABI rejects with the `SidecarAbiMismatchError`, and `noFallback` rejects on any sidecar failure.
+ *
+ * Sidecar control: the track by id (`loadTrack({trackId})`: lc-desktop loads its own copy), the rest as text-frame
+ * requests (`applySetup` with the LCS4 bytes in base64, `spawnCar`, `setWaterMm`, `step`, `stateHash`).
+ * WASM control: the track from its collider buffers (`loadTrack({ground, walls})`), the rest as the worker defines.
+ *
+ * Worker-safe: no DOM, no three.js.
+ */
+import { BACKEND_MODE, type InputCommandView, type SimSharedBufferView } from "./abi";
+import type { ChassisSetup } from "../car-setup";
+import type { TrackColliderBuffers, TrackWallBuffers } from "../f12026-car/TrackColliderQuery";
+import { selectSimBackend, type SimBackend, type SimBackendEnv } from "./select-transport";
+import { encodeChassisSetupWire } from "./setup-wire";
+import { SidecarAbiMismatchError, SidecarTransport, type FfbStatus, type SidecarOptions, type SidecarState, type SidecarTimers } from "./sidecar-transport";
+import { missingForMt } from "./wasm-loader";
+import { WasmWorkerTransport, type SpawnPose, type WasmWorkerTransportOptions } from "./wasm-worker-transport";
+
+export type { FfbStatus, SimBackend, SpawnPose };
+
+export interface V4TrackLoad {
+  /** The track's id (the native sidecar loads its own copy) */
+  trackId?: string;
+  /** The ground's collider buffers (the WASM sim needs them) */
+  ground?: TrackColliderBuffers;
+  walls?: TrackWallBuffers | null;
+}
+
+export interface V4TransportOptions {
+  /** What `selectSimBackend` reads (location, override, capabilities) */
+  env?: Omit<SimBackendEnv, "probeSidecar">;
+  /** Reject when the sidecar was chosen and fails, instead of starting the WASM sim */
+  noFallback?: boolean;
+  /** For the sidecar transport (its WebSocket, timers, reconnects); the buffer is its own */
+  sidecar?: Omit<SidecarOptions, "buffer" | "url">;
+  /** How long the sidecar has to answer its hello at startup (ms, default 3000) */
+  sidecarConnectTimeoutMs?: number;
+  /** For the WASM worker transport (its worker factory, autoStep); `shared` and the build follow the backend */
+  wasm?: Omit<WasmWorkerTransportOptions, "shared">;
+}
+
+export interface V4SimTransport {
+  readonly backend: SimBackend;
+  /** `HudFrame.backend_mode` of the backend */
+  readonly backendMode: number;
+  /** Why a backend asked for, or a better one, isn't the one running */
+  readonly fallbackReason: string | undefined;
+  /** The buffer the HUD, the renderer and the FFB writer read */
+  readonly view: SimSharedBufferView;
+  /** Why the transport stopped working (null while it works) */
+  readonly failed: string | null;
+  /** Hot path: the next InputCommand, written by `write` (false when the link is down or failed) */
+  sendInput(write: (cmd: InputCommandView) => void): boolean;
+  loadTrack(track: V4TrackLoad): Promise<void>;
+  applySetup(carIdx: number, setup: Partial<ChassisSetup>): Promise<void>;
+  spawnCar(carIdx: number, vehicleCode: number, pose: SpawnPose): Promise<void>;
+  setWaterMm(waterMm: number): Promise<void>;
+  /** `steps` fixed steps in lockstep; the HUD's `tick_seq` after them */
+  step(steps: number): Promise<number>;
+  /** The sim state's SHA-256 (hex) */
+  stateHash(): Promise<string>;
+  /** The native side holds the wheel: WebHID FFB must keep off it (`linkNativeFfbSuppression`) */
+  isWebHidSuppressed(): boolean;
+  onFfbStatus(listener: (s: FfbStatus) => void): () => void;
+  dispose(): Promise<void> | void;
+}
+
+const realTimers: SidecarTimers = {
+  set: (cb, ms) => setTimeout(cb, ms),
+  clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+};
+
+const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+function base64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s);
+}
+
+class SidecarV4 implements V4SimTransport {
+  readonly backend: SimBackend = "native-sidecar";
+  readonly backendMode = BACKEND_MODE.NATIVE_SIDECAR;
+  private failure: string | null = null;
+  private disposed = false;
+
+  constructor(
+    private readonly sc: SidecarTransport,
+    readonly fallbackReason: string | undefined
+  ) {
+    sc.onStateChange((s: SidecarState) => {
+      if (this.disposed || this.failure) return;
+      if (s === "rejected") this.failure = "native sidecar rejected: another ABI";
+      else if (s === "closed") this.failure = "native sidecar closed: reconnects ran out";
+    });
+  }
+
+  get view(): SimSharedBufferView {
+    return this.sc.sab;
+  }
+
+  get failed(): string | null {
+    return this.failure;
+  }
+
+  sendInput(write: (cmd: InputCommandView) => void): boolean {
+    return this.sc.sendInput(write);
+  }
+
+  async loadTrack(track: V4TrackLoad): Promise<void> {
+    if (!track.trackId) throw new Error("the native sidecar loads a track by its id: trackId missing");
+    await this.sc.loadTrack({ trackId: track.trackId });
+  }
+
+  async applySetup(carIdx: number, setup: Partial<ChassisSetup>): Promise<void> {
+    const lcs4 = new Uint8Array(encodeChassisSetupWire(setup));
+    await this.sc.control("applySetup", { carIdx, lcs4: base64(lcs4) });
+  }
+
+  async spawnCar(carIdx: number, vehicleCode: number, pose: SpawnPose): Promise<void> {
+    await this.sc.control("spawnCar", { carIdx, vehicleCode, x: pose.x, y: pose.y, z: pose.z, yawRad: pose.yawRad, speedMs: pose.speedMs });
+  }
+
+  async setWaterMm(waterMm: number): Promise<void> {
+    await this.sc.control("setWaterMm", { waterMm });
+  }
+
+  async step(steps: number): Promise<number> {
+    const r = await this.sc.control("step", { steps });
+    if (typeof r.tickSeq !== "number") throw new Error("sidecar step ack carries no tickSeq");
+    return r.tickSeq;
+  }
+
+  async stateHash(): Promise<string> {
+    const r = await this.sc.control("stateHash");
+    if (typeof r.hex !== "string") throw new Error("sidecar stateHash ack carries no hex");
+    return r.hex;
+  }
+
+  isWebHidSuppressed(): boolean {
+    return this.sc.isWebHidSuppressed();
+  }
+
+  onFfbStatus(listener: (s: FfbStatus) => void): () => void {
+    return this.sc.onFfbStatus(listener);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.sc.dispose();
+  }
+}
+
+class WasmV4 implements V4SimTransport {
+  constructor(
+    private readonly t: WasmWorkerTransport,
+    readonly backend: SimBackend,
+    readonly fallbackReason: string | undefined
+  ) {}
+
+  get backendMode(): number {
+    return this.backend === "wasm-mt" ? BACKEND_MODE.WASM_MT : BACKEND_MODE.WASM_ST;
+  }
+
+  get view(): SimSharedBufferView {
+    return this.t.sab;
+  }
+
+  get failed(): string | null {
+    return this.t.failed?.message ?? null;
+  }
+
+  sendInput(write: (cmd: InputCommandView) => void): boolean {
+    return this.t.sendInput(write);
+  }
+
+  async loadTrack(track: V4TrackLoad): Promise<void> {
+    if (!track.ground) throw new Error("the WASM sim needs the track's collider buffers: ground missing");
+    await this.t.loadTrack(track.ground, track.walls ?? null);
+  }
+
+  applySetup(carIdx: number, setup: Partial<ChassisSetup>): Promise<void> {
+    return this.t.applySetup(carIdx, setup);
+  }
+
+  spawnCar(carIdx: number, vehicleCode: number, pose: SpawnPose): Promise<void> {
+    return this.t.spawnCar(carIdx, vehicleCode, pose);
+  }
+
+  setWaterMm(waterMm: number): Promise<void> {
+    return this.t.setWaterMm(waterMm);
+  }
+
+  step(steps: number): Promise<number> {
+    return this.t.step(steps);
+  }
+
+  stateHash(): Promise<string> {
+    return this.t.stateHash();
+  }
+
+  /** Nothing native holds the wheel */
+  isWebHidSuppressed(): boolean {
+    return false;
+  }
+
+  onFfbStatus(_listener: (s: FfbStatus) => void): () => void {
+    return () => undefined;
+  }
+
+  dispose(): Promise<void> {
+    return this.t.dispose();
+  }
+}
+
+/** The sidecar's hello within `ms`, or a rejection */
+function connectWithin(sc: SidecarTransport, ms: number, timers: SidecarTimers): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const timer = timers.set(() => reject(new Error(`no hello within ${ms} ms`)), ms);
+    sc.connect().then(
+      (h) => {
+        timers.clear(timer);
+        resolve(h);
+      },
+      (err: unknown) => {
+        timers.clear(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+export async function createV4SimTransport(opts: V4TransportOptions = {}): Promise<V4SimTransport> {
+  const env = opts.env ?? {};
+  // The sidecar's hello is checked by its transport's connect below, not by a probe socket first
+  const choice = await selectSimBackend({ ...env, probeSidecar: async () => ({ ok: true, hello: { abiSha256: "", abiVersion: 0 } }) });
+  const reasons: string[] = [];
+
+  if (choice.backend === "native-sidecar") {
+    const sc = new SidecarTransport({ ...opts.sidecar, url: choice.sidecarUrl });
+    try {
+      await connectWithin(sc, opts.sidecarConnectTimeoutMs ?? 3000, opts.sidecar?.timers ?? realTimers);
+      return new SidecarV4(sc, undefined);
+    } catch (err) {
+      sc.dispose();
+      if (opts.noFallback) throw err;
+      if (err instanceof SidecarAbiMismatchError && env.override === "native-sidecar") throw err;
+      reasons.push(`native sidecar unavailable: ${errText(err)}`);
+    }
+  } else if (choice.fallbackReason) {
+    reasons.push(choice.fallbackReason);
+  }
+
+  const caps = choice.capabilities;
+  const mt = choice.backend === "wasm-mt" || (choice.backend === "native-sidecar" && caps.mtCapable && env.override !== "wasm-st");
+  if (!mt && choice.backend === "native-sidecar" && env.override !== "wasm-st") reasons.push(`threaded WASM unavailable: ${missingForMt(caps).join(", ")}`);
+  const backend: SimBackend = mt ? "wasm-mt" : "wasm-st";
+  // An st build still shares the buffer when the page can (isolated, SharedArrayBuffer): only SIMD or threads lacking
+  const shared = mt || (caps.crossOriginIsolated && caps.sharedArrayBuffer && caps.atomics);
+  const t = new WasmWorkerTransport({ ...opts.wasm, shared, load: { ...opts.wasm?.load, ...(mt ? {} : { forceMode: "st" as const }) } });
+  try {
+    await t.init();
+  } catch (err) {
+    await t.dispose();
+    throw err;
+  }
+  return new WasmV4(t, backend, reasons.length ? reasons.join("; ") : undefined);
+}
