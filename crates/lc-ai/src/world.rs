@@ -12,17 +12,22 @@
 //! Because phase 1 has no cross-slot data flow and phase 2 never depends on scheduling, a step's result is the same
 //! bits on any number of threads.
 //!
-//! What the TS field does on top that needs the track's centreline (not ported): the AI's autopilot and traffic
-//! planning, the wake each car sheds (`track-environment.ts`), rubber laid down, the yellow / VSC rules. The caller
-//! gives each AI car its driving inputs (the autopilot's command) and, where it has them, the road frame and wake.
+//! With an AI track loaded ([`SimWorld::load_ai_track`]) each step starts with a third, sequential phase 0: every car
+//! is placed on the lap in slot order (its distance, offset and speed, into fixed scratch), each car's wake from the
+//! cars ahead is set on it (`evaluateAeroWakeDeficit`), and each car's road frame and `clear_behind` are filled in.
+//! The autonomous drivers ([`SimWorld::enable_ai_driver`]) then compute their inputs inside phase 1 from that
+//! read-only snapshot, so the step stays race-free and thread-count deterministic. Without an AI track nothing of
+//! this runs and the step is the one the caller drives (each AI car's command given, the road frame and wake where
+//! it has them). Not ported: rubber laid down, the yellow / VSC rules, the marshals moving a stranded car.
 
 use core::fmt;
+use std::sync::Arc;
 
 use lc_sim::abi::{
     self, CarPoseFrame, FFB_RING_LEN, HudFrame, InputCommand, RadarEntry, SAB_FFB_RING_OFFSET, SAB_TOTAL_BYTES, TrackSectorEntry,
     TrackSectorFluxBuffer, aero_mode, aero_queue_flag, hud_flag, input_flag, pose_flag, radar_flag,
 };
-use lc_sim::aero_wake::AeroWakeState;
+use lc_sim::aero_wake::{AeroWakeState, WakeEmitterCar, evaluate_aero_wake_deficit};
 use lc_sim::config::builtin::{GarageTables, builtin_car};
 use lc_sim::config::{CarPhysicsConfig, ConfigError, DamperSettingsUnits};
 use lc_sim::setup_wire::{ChassisSetup, SetupWireError, decode_chassis_setup_wire};
@@ -35,6 +40,9 @@ use sha2::{Digest, Sha256};
 
 use crate::contact_box::{ContactBox, contact_box_of_vehicle};
 use crate::control::{AiCarControl, AiControlCarState, KNOCK_LATERAL_MS, KNOCK_WALL_MS, KNOCK_YAW_RADS};
+use crate::driver::{AiDriverConfig, AiDriverState, CarProjection};
+use crate::planner::DrivePlan;
+use crate::spline::AiTrack;
 use crate::damage::{
     CarDamage, CarDamageEffects, DamageImpact, DamageLevel, ImpactSource, Mulberry32, damage_seed, race_damage_seed,
     vehicle_wheel_effects, with_damage_wake,
@@ -98,6 +106,8 @@ pub struct CarSlot {
     pub damage: CarDamage,
     /// The AI driver's hands; `None` for a player's car.
     pub control: Option<AiCarControl>,
+    /// The autonomous driver tracking its plan; `None` for a car the caller drives.
+    pub driver: Option<AiDriverState>,
     /// Stepped on the AI-lite levers (two 1 kHz substeps) unless the world runs every car at 2 kHz.
     pub ai_lite: bool,
     /// The car's code (`YOU`, `AIC`, ...): it seeds the damage dice.
@@ -144,6 +154,7 @@ impl CarSlot {
             contact_box,
             damage,
             control: ai.then(AiCarControl::default),
+            driver: None,
             ai_lite: ai,
             car_code,
             retired: false,
@@ -174,7 +185,7 @@ impl CarSlot {
     }
 
     /// Phase 1: one fixed step of this car alone.
-    fn step_alone(&mut self, input: &VehicleInputs, full_2khz: bool, env: &VehicleEnv<'_>, evo: Option<(&TrackEvolution, f64, f64)>) {
+    fn step_alone(&mut self, input: &VehicleInputs, full_2khz: bool, env: &VehicleEnv<'_>, evo: Option<(&TrackEvolution, f64, f64)>, ai: Option<AiView<'_>>) {
         self.contact = false;
         self.vehicle.ai_lite_physics = self.ai_lite && !full_2khz;
         if let Some((e, wetness, severity)) = evo {
@@ -188,7 +199,11 @@ impl CarSlot {
             let out = ctl.update(FIXED_DT, &state, self.clear_behind);
             if !out.autopilot {
                 vin = VehicleInputs { throttle: out.inputs.throttle, brake: out.inputs.brake, steer: out.inputs.analog_steer, ..VehicleInputs::default() };
+            } else if let (Some(d), Some(a)) = (self.driver.as_mut(), ai) {
+                vin = d.compute_ai_input(a.track, &self.vehicle, a.me, a.cars, out.speed_cap_ms, FIXED_DT);
             }
+        } else if let (Some(d), Some(a)) = (self.driver.as_mut(), ai) {
+            vin = d.compute_ai_input(a.track, &self.vehicle, a.me, a.cars, f64::INFINITY, FIXED_DT);
         }
         self.last_steer = if vin.steer.is_finite() { vin.steer } else { 0.0 };
         self.vehicle.step(FIXED_DT, &vin, env);
@@ -218,6 +233,28 @@ impl CarSlot {
     }
 }
 
+/// What a car's driver reads of the field in phase 1: the AI track, every car's place (slot order) and its own slot.
+#[derive(Clone, Copy)]
+struct AiView<'a> {
+    track: &'a AiTrack,
+    cars: &'a [CarProjection],
+    me: usize,
+}
+
+/// The AI track and phase 0's fixed scratch.
+#[derive(Debug)]
+struct AiField {
+    track: AiTrack,
+    cars: [CarProjection; MAX_GRID_CARS],
+    emitters: [WakeEmitterCar; MAX_GRID_CARS],
+    /// Whether `cars[i].s` is slot `i`'s last place (a hint for its next projection).
+    hinted: [bool; MAX_GRID_CARS],
+}
+
+/// No car within this far behind (m) coming up faster than [`CLEAR_BEHIND_MS`]: a stopped car may rejoin.
+const CLEAR_BEHIND_M: f64 = 150.0;
+const CLEAR_BEHIND_MS: f64 = 15.0;
+
 /// The cars of a race and what they drive on.
 #[derive(Debug)]
 pub struct SimWorld {
@@ -244,6 +281,10 @@ pub struct SimWorld {
     ffb_len: usize,
     ffb_head: usize,
     flux: [SectorFlux64; FLUX_SECTORS],
+    /// The AI track, when loaded: phase 0 runs and the autonomous drivers drive.
+    ai: Option<Box<AiField>>,
+    /// The circuit's air for cars spawned from now on (kg/m³); `None` keeps the car's own default.
+    air_density: Option<f64>,
 }
 
 impl SimWorld {
@@ -268,6 +309,8 @@ impl SimWorld {
             ffb_len: 0,
             ffb_head: 0,
             flux: [SectorFlux64::default(); FLUX_SECTORS],
+            ai: None,
+            air_density: None,
         }
     }
 
@@ -286,6 +329,7 @@ impl SimWorld {
         }
         slot.car_index = u8::try_from(next).ok()?;
         self.slots.push(slot);
+        self.forget_projection_hints();
         Some(self.slots.len() - 1)
     }
 
@@ -344,6 +388,9 @@ impl SimWorld {
     /// drives slot `i` (for an AI car, its autopilot's command, which its control overrides when the driver has lost
     /// the car).
     pub fn step_500hz(&mut self, inputs: &[VehicleInputs; MAX_GRID_CARS]) {
+        if self.ai.is_some() {
+            self.place_cars();
+        }
         self.step_cars(inputs);
         self.resolve_contacts();
         self.observe_damage();
@@ -356,10 +403,13 @@ impl SimWorld {
         let walls = self.walls.as_ref();
         let evo = self.track_evolution.as_ref().map(|e| (e, self.wetness, self.wet_severity));
         let full = self.all_full_2khz;
+        let n = self.slots.len();
+        let field = self.ai.as_deref().map(|f| (&f.track, &f.cars[..n]));
         let run = |i: usize, slot: &mut CarSlot| {
             let mut env = VehicleEnv::ground(ground.query());
             env.walls = walls.map(|w| w as &dyn WallQuery);
-            slot.step_alone(&inputs[i], full, &env, evo);
+            let ai = field.map(|(track, cars)| AiView { track, cars, me: i });
+            slot.step_alone(&inputs[i], full, &env, evo, ai);
         };
         #[cfg(feature = "parallel")]
         {
@@ -489,9 +539,115 @@ impl SimWorld {
             f(f64::from(s.contact_steps));
             #[allow(clippy::cast_precision_loss)]
             f(s.control.as_ref().map_or(-1.0, |c| c.mode as u8 as f64));
+            if let Some(d) = &s.driver {
+                for x in d.digest_words() {
+                    f(x);
+                }
+            }
         }
         h.update(self.incident_count.to_le_bytes());
         h.finalize().into()
+    }
+}
+
+// ---- autonomous racing: the AI track, the drivers and phase 0
+
+impl SimWorld {
+    /// Loads the AI track: from the next step phase 0 places the cars on it, sets their wake and road frames, and
+    /// the autonomous drivers drive. Allocates its scratch once, here.
+    pub fn load_ai_track(&mut self, track: AiTrack) {
+        self.ai = Some(Box::new(AiField {
+            track,
+            cars: [CarProjection::default(); MAX_GRID_CARS],
+            emitters: [WakeEmitterCar::default(); MAX_GRID_CARS],
+            hinted: [false; MAX_GRID_CARS],
+        }));
+    }
+
+    /// The AI track, when loaded.
+    #[must_use]
+    pub fn ai_track(&self) -> Option<&AiTrack> {
+        self.ai.as_deref().map(|f| &f.track)
+    }
+
+    /// Every car's place on the AI track as phase 0 last took it (slot order); empty without an AI track.
+    #[must_use]
+    pub fn car_projections(&self) -> &[CarProjection] {
+        self.ai.as_deref().map_or(&[], |f| &f.cars[..self.slots.len()])
+    }
+
+    /// Puts the car at grid place `car_idx` in the hands of an autonomous driver tracking `plan` (it drives once an
+    /// AI track is loaded; the inputs given for its slot are then ignored). With the AI track loaded the driver starts
+    /// in the lane the car is in and merges onto its line when the road across is clear. A car without an AI control gets one, so a
+    /// knock, a spin and the rejoin are handled as an AI car's.
+    ///
+    /// # Errors
+    /// [`WorldError::CarIndex`] when no car is at that place.
+    pub fn enable_ai_driver(&mut self, car_idx: usize, plan: Arc<DrivePlan>, cfg: AiDriverConfig) -> Result<(), WorldError> {
+        let idx = grid_place(car_idx)?;
+        let slot = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx).ok_or(WorldError::CarIndex(u32::try_from(car_idx).unwrap_or(u32::MAX)))?;
+        if slot.control.is_none() {
+            slot.control = Some(AiCarControl::default());
+        }
+        let mut driver = AiDriverState::new(plan, cfg);
+        // On an AI track it starts in the lane it is in (a grid slot) and merges onto its line when there is room
+        if let Some(f) = self.ai.as_deref() {
+            let p = f.track.project(slot.vehicle.position.x, slot.vehicle.position.z, None);
+            driver.hold_lane(&f.track, p.s, p.lateral_m);
+        }
+        slot.driver = Some(driver);
+        Ok(())
+    }
+
+    /// The circuit's air (kg/m³, as [`crate::spline::circuit_air_density_at`] gives it) for every car now and every
+    /// car spawned later. Not finite or not above 0 is refused (nothing changes).
+    pub fn set_air_density(&mut self, rho: f64) {
+        if !(rho.is_finite() && rho > 0.0) {
+            return;
+        }
+        self.air_density = Some(rho);
+        for s in &mut self.slots {
+            s.vehicle.air_density = rho;
+        }
+    }
+
+    fn forget_projection_hints(&mut self) {
+        if let Some(f) = self.ai.as_deref_mut() {
+            f.hinted = [false; MAX_GRID_CARS];
+        }
+    }
+
+    /// Phase 0: every car's place on the lap in slot order, then each car's wake from the cars ahead, road frame and
+    /// `clear_behind`. Sequential, into fixed scratch: no allocation.
+    fn place_cars(&mut self) {
+        let Some(f) = self.ai.as_deref_mut() else { return };
+        let n = self.slots.len();
+        for (i, slot) in self.slots.iter_mut().enumerate() {
+            let v = &slot.vehicle;
+            let hint = f.hinted[i].then_some(f.cars[i].s);
+            let p = f.track.project(v.position.x, v.position.z, hint);
+            let speed = v.speed_ms();
+            f.cars[i] = CarProjection { s: p.s, lateral_m: p.lateral_m, speed_ms: speed };
+            f.emitters[i] = WakeEmitterCar { s_meters: p.s, lateral_offset_m: p.lateral_m, speed_ms: speed };
+            f.hinted[i] = true;
+            let line = slot.driver.as_ref().map_or(0.0, |d| crate::spline::sample_grid(&d.plan.n, p.s, d.plan.ds) + d.cfg.line_offset_m);
+            slot.road = RoadFrame { heading_rad: lc_math::det64::atan2(p.tx, p.tz), curvature: p.kappa, s_m: p.s, lateral_m: p.lateral_m, racing_line_lat_m: line };
+        }
+        let len = f.track.length_m;
+        for i in 0..n {
+            let me = f.cars[i];
+            let wake = evaluate_aero_wake_deficit(me.s, me.lateral_m, me.speed_ms, &f.emitters[..n], len, Some(i), self.wetness);
+            let mut clear = true;
+            for (j, o) in f.cars[..n].iter().enumerate() {
+                let d = f.track.delta_s(me.s, o.s);
+                if j != i && d < 0.0 && d > -CLEAR_BEHIND_M && o.speed_ms > CLEAR_BEHIND_MS {
+                    clear = false;
+                }
+            }
+            let slot = &mut self.slots[i];
+            slot.set_wake(Some(wake));
+            slot.clear_behind = clear;
+        }
     }
 }
 
@@ -899,7 +1055,11 @@ impl SimWorld {
         // The garage's tables only for a built-in car that was not replaced by a registration
         let tables = builtin.filter(|_| !self.configs.iter().any(|(c, _)| *c == vehicle_code)).map(|b| b.garage);
         let mut g = SlotGarage { base: SetupBase::of(&config), tables, chassis: ChassisSetup::default() };
-        let mut v = VehiclePhysics::new(VehiclePhysicsOptions::new(config));
+        let mut options = VehiclePhysicsOptions::new(config);
+        if let Some(rho) = self.air_density {
+            options.air_density = Some(rho);
+        }
+        let mut v = VehiclePhysics::new(options);
         v.water_mm = self.water_mm;
         if let Some(t) = tables {
             v.set_fuel_mass(t.starting_fuel_kg(0.0));
@@ -917,6 +1077,7 @@ impl SimWorld {
             Ok(k) => self.slots[k] = slot,
             Err(k) => self.slots.insert(k, slot),
         }
+        self.forget_projection_hints();
         Ok(())
     }
 
@@ -989,11 +1150,20 @@ impl SimWorld {
 
     fn write_poses(&self, sab: &mut [u8]) {
         let empty = CarPoseFrame::zeroed();
-        let mut next = self.slots.iter().peekable();
+        let mut next = self.slots.iter().enumerate().peekable();
         for place in 0..MAX_GRID_CARS {
             let at = abi::sab_pose_offset(0, place);
-            match next.next_if(|s| usize::from(s.car_index) == place) {
-                Some(s) => pose_frame_of(s).write_le(&mut sab[at..]),
+            match next.next_if(|(_, s)| usize::from(s.car_index) == place) {
+                Some((k, s)) => {
+                    let mut frame = pose_frame_of(s);
+                    if let Some(f) = self.ai.as_deref() {
+                        #[allow(clippy::cast_possible_truncation)]
+                        {
+                            frame.track_s = f.cars[k].s as f32;
+                        }
+                    }
+                    frame.write_le(&mut sab[at..]);
+                }
                 None => empty.write_le(&mut sab[at..]),
             }
         }
@@ -1094,6 +1264,12 @@ impl SimWorld {
                     flags_and_pos: radar_flag::VALID,
                 };
             }
+        }
+        if let (Some(f), Some(k)) = (self.ai.as_deref(), player_slot) {
+            let c = f.cars[k];
+            h.track_s_m = c.s as f32;
+            h.lateral_offset_m = c.lateral_m as f32;
+            h.wake_df_deficit = (1.0 - self.slots[k].wake.map_or(1.0, |w| w.total_downforce_multiplier)) as f32;
         }
         h.write_le(&mut sab[abi::sab_hud_offset(0)..]);
     }
