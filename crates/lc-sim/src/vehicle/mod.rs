@@ -8,6 +8,7 @@
 //! - [`drivetrain`]: gears, the hybrid's delivery and energy bookkeeping, `solveDrivetrain`.
 //! - [`helpers`]: the module's pure helpers and constants.
 //! - [`state`]: the `VehiclePhysics` struct, its constructor and state methods.
+//! - [`substep`]: one rigid-body sub-step.
 //! - [`thermal`]: tyre, brake, rim, gas and coolant heat.
 
 pub mod aero;
@@ -17,6 +18,7 @@ pub mod drivetrain;
 pub mod helpers;
 pub mod math3d;
 pub mod state;
+pub mod substep;
 pub mod thermal;
 
 pub use helpers::*;

@@ -1,0 +1,806 @@
+//! `VehiclePhysics.substep`: one 2 kHz sub-step of the rigid body: corner kinematics and ground contact, the 3D
+//! double-wishbone solve, springs, dampers, bump rubbers, the anti-roll bar and heave, the tyres (vertical load,
+//! relaxation, grip, combined slip, aligning and overturning moments, patch twist), the rack torque, the hubs, the
+//! drivetrain, the aero and the plank, then gravity and the semi-implicit integration, and the barriers.
+
+use core::f64::consts::PI;
+
+use lc_math::det64;
+use lc_track::patch_load::compute_overturning_moment_nm;
+use lc_track::surfaces::surface_drag_n;
+use lc_track::{GroundQuery, SurfaceKind};
+
+use super::contact::WallQuery;
+use super::helpers::*;
+use super::math3d::{Quat, Vec3};
+use super::state::{VehicleInputs, VehiclePhysics};
+use crate::aero_road_frame::road_normal_strut_scale;
+use crate::brake_hydraulics::{brush_peak_brake_slip_ratio, brush_peak_drive_slip_ratio};
+use crate::brush_tyre::{
+    BrushForces, brush_forces, brush_peak_slip_tan, brush_relaxation_length, brush_slip_stiffness, brush_speed_grip,
+};
+use crate::flat_spot::{FLAT_SPOT_ACTIVE_SEVERITY, FLAT_SPOT_SYNTHETIC_FFB_SHARE, FlatSpotSample, evaluate_flat_spot_geometry};
+use crate::js;
+use crate::kerb_hits::step_kerb_hit;
+use crate::road_texture::{RoadTextureSlope, road_texture_height_m};
+use crate::sim_realism::realism_thermal_grip;
+use crate::steering_torque::{
+    KingpinGeometry, PATCH_HALF_WIDTH_SHARE, PATCH_TWIST_DAMPING_S, TyreLoads, contact_half_length_m, driver_rack_torque_nm,
+    kingpin_moment_nm, patch_twist_stiffness, rack_trail_share, spin_friction_arm_m, step_patch_twist,
+};
+use crate::suspension_compliance::{WheelComplianceState, step_wheel_compliance};
+use crate::suspension_kinematics::solve_axle_kinematics_3d;
+use crate::tyre_aux::tyre_centrifugal_growth_m;
+use crate::tyre_flash_thermal::evaluate_dry_overheat_grip;
+use crate::wet_tyres::{
+    SLICK_TRAITS, dynamic_bristle_relaxation_scale, evaluate_wlf_grip_multiplier, hydrodynamic_drag_n, surface_wet_multiplier,
+    wet_grip_factor, wet_pneumatic_trail_scale,
+};
+
+/// JS `a || b` for a number: `b` when `a` is 0 or NaN.
+#[inline]
+pub(crate) fn or_js(a: f64, b: f64) -> f64 {
+    if a != 0.0 && !a.is_nan() { a } else { b }
+}
+
+/// A `Float32Array` of 16 sectors read as doubles.
+#[inline]
+fn sectors_f64(s: &[f32; 16]) -> [f64; 16] {
+    let mut o = [0.0; 16];
+    for (d, &v) in o.iter_mut().zip(s) {
+        *d = f64::from(v);
+    }
+    o
+}
+
+impl VehiclePhysics {
+    /// `substep`: one sub-step of `h` seconds. `query_ground`: probe the ground under each wheel (else ride the plane
+    /// captured at the step's first sub-step); `probe_dt`: the time since the last probe; `first_of_step`: the outer
+    /// step's first sub-step.
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    pub fn substep(
+        &mut self,
+        h: f64,
+        inp: &VehicleInputs,
+        query_ground: bool,
+        probe_dt: f64,
+        first_of_step: bool,
+        ground: &dyn GroundQuery,
+        walls: Option<&dyn WallQuery>,
+        ers_brake_ahead_at: Option<&dyn Fn(f64) -> f64>,
+    ) {
+        self.update_basis();
+        self.force = Vec3::new(0.0, 0.0, 0.0);
+        self.torque = Vec3::new(0.0, 0.0, 0.0);
+        let up_y = js::max(0.3, self.ey.y);
+
+        // ---- corner kinematics & ground contact
+        let twisting = self.torsion_k > 0.0;
+        for i in 0..4 {
+            let phi = if twisting { self.axle_twist_rad(self.wheels[i].is_front) } else { 0.0 };
+            let q = self.quaternion;
+            let pos = self.position;
+            let av = self.angular_velocity;
+            let vel = self.velocity;
+            let front_share = self.torsion_front_share;
+            let twist_vel = self.chassis_twist_vel_rad_s;
+            let w = &mut self.wheels[i];
+            let mut hw = w.hardpoint;
+            if twisting {
+                // The axle structure's own roll about body +Z through the CG: the hardpoint moves by φ (ez × r)
+                hw.x -= phi * w.hardpoint.y;
+                hw.y += phi * w.hardpoint.x;
+            }
+            hw.apply_quaternion(q).add(pos);
+            w.hardpoint_world = hw;
+            let mut r = Vec3::default();
+            r.sub_vectors(hw, pos);
+            let mut hv = Vec3::default();
+            hv.cross_vectors(av, r).add(vel);
+            if twisting {
+                let rate = (if w.is_front { 1.0 - front_share } else { -front_share }) * twist_vel;
+                let mut t = Vec3::new(-rate * w.hardpoint.y, rate * w.hardpoint.x, 0.0);
+                t.apply_quaternion(q);
+                hv.add(t);
+            }
+            w.hardpoint_vel = hv;
+        }
+        for i in 0..4 {
+            if query_ground {
+                let grounded = self.query_contact_patch(i, ground);
+                let w = &mut self.wheels[i];
+                w.grounded = grounded;
+                if grounded {
+                    self.climb_step(i, probe_dt);
+                    let w = &mut self.wheels[i];
+                    w.ground_ref_x = w.hardpoint_world.x;
+                    w.ground_ref_y = w.ground.height;
+                    w.ground_ref_z = w.hardpoint_world.z;
+                } else {
+                    w.contact_y = f64::NAN;
+                }
+            } else if self.wheels[i].grounded {
+                // Project onto the tangent plane captured at substep 0 so grades/banking have zero sawtooth step
+                let w = &mut self.wheels[i];
+                let g = &mut w.ground;
+                let ny = js::max(0.2, g.ny);
+                let plane_y =
+                    w.ground_ref_y - (g.nx * (w.hardpoint_world.x - w.ground_ref_x) + g.nz * (w.hardpoint_world.z - w.ground_ref_z)) / ny;
+                g.height = plane_y;
+                w.contact_y = plane_y;
+            }
+            let ey = self.ey;
+            let steer_jacking = self.front_steer_jacking;
+            let drop_l = self.front_kin.left.steer_hub_drop_m;
+            let drop_r = self.front_kin.right.steer_hub_drop_m;
+            let w = &mut self.wheels[i];
+            let gn = Vec3::new(w.ground.nx, w.ground.ny, w.ground.nz);
+            let strut_scale = road_normal_strut_scale(w.grounded, gn.to_array(), ey.to_array(), up_y);
+            w.compression = w.static_hub_dist - (w.hardpoint_world.y - w.hub_y) * strut_scale;
+            // The upright turned about its kingpin holds the wheel centre lower (or higher) against the body
+            if steer_jacking && w.is_front {
+                w.compression += if w.is_left { drop_l } else { drop_r };
+            }
+            w.compression_vel = (w.hub_vy - w.hardpoint_vel.y) * strut_scale;
+        }
+
+        // ---- 3D double-wishbone + steering tie-rod kinematics (an AI-lite car solves them on its outer step's first
+        // sub-step only, the rear only when its travel has moved)
+        let kin_reused = self.ai_lite_physics && !first_of_step && AI_LITE_LEVERS.kinematics_once_per_step;
+        if !kin_reused {
+            let fr = self.tyre(0).data.front.radius;
+            let rr = self.tyre(1).data.rear.radius;
+            let (l0, l1, l2, l3) = (
+                or_js(self.wheels[0].loaded_radius, fr),
+                or_js(self.wheels[1].loaded_radius, fr),
+                or_js(self.wheels[2].loaded_radius, rr),
+                or_js(self.wheels[3].loaded_radius, rr),
+            );
+            solve_axle_kinematics_3d(
+                &self.front_susp_hardpoints,
+                self.wheels[0].compression,
+                self.wheels[1].compression,
+                -inp.steer * self.max_steer_rad,
+                self.config.chassis.track_width_front,
+                l0,
+                l1,
+                &mut self.front_kin,
+            );
+            let z_l = self.wheels[2].compression;
+            let z_r = self.wheels[3].compression;
+            let key = self.rear_kin_key;
+            let cached = self.ai_lite_physics
+                && AI_LITE_LEVERS.rear_kinematics_cache
+                && (z_l - key[0]).abs() <= REAR_KIN_CACHE_M
+                && (z_r - key[1]).abs() <= REAR_KIN_CACHE_M
+                && (l2 - key[2]).abs() <= REAR_KIN_CACHE_M
+                && (l3 - key[3]).abs() <= REAR_KIN_CACHE_M;
+            if !cached {
+                solve_axle_kinematics_3d(
+                    &self.rear_susp_hardpoints,
+                    z_l,
+                    z_r,
+                    0.0,
+                    self.config.chassis.track_width_rear,
+                    l2,
+                    l3,
+                    &mut self.rear_kin,
+                );
+                self.rear_kin_key = [z_l, z_r, l2, l3];
+            }
+        }
+
+        // ---- suspension forces (+ = pushes the body up and the hub down)
+        let v_pitch = 0.5
+            * (0.5 * (self.wheels[0].compression_vel + self.wheels[1].compression_vel)
+                - 0.5 * (self.wheels[2].compression_vel + self.wheels[3].compression_vel));
+        for ai in 0..2 {
+            let axle = &self.axles[ai];
+            let s = &axle.spec;
+            let d = &axle.dampers;
+            let knee = d.fast_threshold_ms;
+            let rebound_knee = d.fast_rebound_threshold_ms.unwrap_or(knee);
+            let kin_axle = if ai == 0 { &self.front_kin } else { &self.rear_kin };
+            let bs = &s.bump_stop;
+            let free_travel = js::max(0.002, bs.range - bs.packer_gap.unwrap_or(0.0));
+            // The bump rubber's damping is held to what the hub's explicit step follows (1 − c·h / m ≥ 0.65)
+            let rubber_damp_max = (0.35 * axle.unsprung_mass) / h;
+            for side in 0..2 {
+                let w = &mut self.wheels[ai * 2 + side];
+                // The rocker's leverage: the wheel rate × leverage², the damper's force × leverage at the shaft speed ×
+                // leverage, so its knee is the shaft's own. 1 at static ride height
+                let mr = if side == 0 { kin_axle.left.motion_ratio_norm } else { kin_axle.right.motion_ratio_norm };
+                let mut f = mr * mr * spring_force(w.spring_preload + w.compression, &s.springs);
+                let into_rubber = w.compression - free_travel;
+                if into_rubber > 0.0 {
+                    f += bump_rubber_force(bs, into_rubber, w.compression_vel, rubber_damp_max);
+                }
+                if let Some(hard) = bs.hard_stop.as_ref()
+                    && w.compression > hard.range
+                {
+                    f += hard.rate * (w.compression - hard.range);
+                }
+                let past_droop = -s.droop_travel - w.compression;
+                if past_droop > 0.0 {
+                    f -= DROOP_STOP_RATE * past_droop + DROOP_STOP_DAMP * js::max(0.0, -w.compression_vel);
+                }
+                f += mr * damper_force(&d.base, mr * w.compression_vel, knee, rebound_knee);
+                w.suspension_force = f;
+                w.bump_stop_travel = free_travel - w.compression;
+            }
+            let (lc, rc) = (self.wheels[ai * 2].compression, self.wheels[ai * 2 + 1].compression);
+            let (lv, rv) = (self.wheels[ai * 2].compression_vel, self.wheels[ai * 2 + 1].compression_vel);
+            let arb = s.arb * (lc - rc);
+            let roll = damper_force(&d.roll, 0.5 * (lv - rv), knee, knee);
+            let mut both = 0.0;
+            if axle.heave_active {
+                let heave = 0.5 * (lc + rc);
+                let hv = 0.5 * (lv + rv);
+                let hx = js::max(0.0, heave - axle.heave_free_m);
+                let heave_knee = d.heave_fast_threshold_ms.unwrap_or(knee);
+                let heave_rebound = d.heave_fast_rebound_threshold_ms.or(d.heave_fast_threshold_ms).unwrap_or(rebound_knee);
+                let fh = (s.heave.rate + s.heave.progressive_rate.unwrap_or(0.0) * hx) * hx
+                    + s.heave.packer_rate * js::max(0.0, heave - s.heave.packer_gap)
+                    + damper_force(&d.heave, hv, heave_knee, heave_rebound);
+                both = 0.5 * fh;
+            }
+            let fp = damper_force(&d.pitch, if ai == 0 { v_pitch } else { -v_pitch }, knee, knee);
+            // Applied in the TS's order: ARB + roll, then heave, then pitch
+            let l = &mut self.wheels[ai * 2];
+            l.suspension_force += arb + roll;
+            if axle.heave_active {
+                l.suspension_force += both;
+            }
+            l.suspension_force += 0.5 * fp;
+            let r = &mut self.wheels[ai * 2 + 1];
+            r.suspension_force -= arb + roll;
+            if axle.heave_active {
+                r.suspension_force += both;
+            }
+            r.suspension_force += 0.5 * fp;
+        }
+
+        // ---- tyres: vertical, hubs, horizontal forces
+        let mut tyre_torque = [0.0f64; 4];
+        let mut ffb_mz = 0.0;
+        let road_texture = !(self.ai_lite_physics && AI_LITE_LEVERS.skip_road_texture);
+        let (ex, ey, ez) = (self.ex, self.ey, self.ez);
+        for i in 0..4 {
+            let mut w = self.wheels[i].clone();
+            let ax_i = if w.is_front { 0 } else { 1 };
+            let kin = if w.is_front {
+                if w.is_left { self.front_kin.left } else { self.front_kin.right }
+            } else if w.is_left {
+                self.rear_kin.left
+            } else {
+                self.rear_kin.right
+            };
+            let unsprung_mass = self.axles[ax_i].unsprung_mass;
+            let static_camber = self.axles[ax_i].spec.static_camber;
+            let static_load = self.static_corner_load(w.is_front);
+            let w_water_mm = self.wheel_water_depth_mm(i);
+            let w_wetness = self.wheel_wetness(i);
+            let vertical_rate = self.tyre_vertical_rate(&w);
+            let twist_phi = if twisting { self.axle_twist_rad(w.is_front) } else { 0.0 };
+            let tyre = &self.tyre_by_compound[self.tyre_index].1[ax_i];
+            let geo = if w.is_front { &tyre.data.front } else { &tyre.data.rear };
+            let geo_width = geo.width;
+            let model = &tyre.data.model_data;
+            let g = w.ground;
+            // A tyre whose data states its growth with spin runs on the grown radius: contact, rolling radius and all
+            let r0 = geo.radius + geo.radius_growth_per_rad_s.unwrap_or(0.0) * js::min(w.omega.abs(), MAX_GROWTH_SPIN_RADS);
+            let d_r = if geo.radius_growth_per_rad_s.is_some() { 0.0 } else { tyre_centrifugal_growth_m(w.omega) };
+            let mut flat_s = FlatSpotSample::default();
+            let flat = if w.flat_spot_severity > FLAT_SPOT_ACTIVE_SEVERITY {
+                let wear = sectors_f64(&w.circumferential_wear);
+                evaluate_flat_spot_geometry(w.flat_spot_severity, w.rotation_rad, w.omega, &wear, r0, w.patch_half_length_m, &mut flat_s);
+                true
+            } else {
+                false
+            };
+            let flat_drop_m = if flat { flat_s.radius_drop_m } else { 0.0 };
+            w.flat_spot_radius_drop_m = flat_drop_m;
+            let r_eff = r0 - flat_drop_m;
+            w.vertical_rate = vertical_rate;
+
+            // The solved upright's angle against the rack's nominal one: its Ackermann and bump steer, as toe-in
+            let rack_steer = if w.is_front { -inp.steer * self.max_steer_rad } else { 0.0 };
+            w.toe_rad = (if w.is_left { -1.0 } else { 1.0 }) * (kin.wheel_steer_rad - rack_steer) + self.damage_toe_rad[i];
+            w.caster_trail_m = kin.kingpin_trail_m;
+            w.scrub_radius_m = kin.kingpin_scrub_m;
+
+            let mut fz = 0.0;
+            let mut delta = 0.0;
+            if w.grounded {
+                // Road micro-texture (and any per-circuit concrete slab profile, off the pit lane) under the patch
+                let profile = if g.surface == SurfaceKind::Pitlane { None } else { self.road_profile };
+                let seam_scale = if self.ai_far_detail { 0.5 } else { 1.0 };
+                let mut slope = RoadTextureSlope::default();
+                let road_dz = if road_texture {
+                    road_texture_height_m(w.hardpoint_world.x, w.hardpoint_world.z, w.patch_half_length_m, Some(&mut slope), profile, seam_scale)
+                } else {
+                    0.0
+                };
+                let road_vy = if road_texture { slope.dhdx * w.hardpoint_vel.x + slope.dhdz * w.hardpoint_vel.z } else { 0.0 };
+                delta = r_eff - (w.hub_y - g.height - road_dz) * g.ny;
+                let v_rel_n = w.hardpoint_vel.x * g.nx
+                    + (w.hub_vy - road_vy) * g.ny
+                    + w.hardpoint_vel.z * g.nz
+                    + if flat { flat_s.radius_drop_rate_ms } else { 0.0 };
+                if delta > 0.0 {
+                    fz = js::max(0.0, w.vertical_rate * delta - model.vertical_damping * v_rel_n);
+                }
+            }
+            w.fz = fz;
+            step_kerb_hit(&mut w.kerb_hit, fz, w.grounded, static_load, h);
+            w.deflection = js::max(0.0, delta);
+            w.loaded_radius = r_eff - w.deflection + d_r * 0.25;
+            w.rolling_radius = js::max(MIN_ROLLING_RADIUS_M, r_eff - w.deflection / 3.0);
+
+            // Wheel frame on the contact plane: the solved upright's road-wheel angle, the setup's static toe and any
+            // damage toe
+            let static_toe = if w.is_front { self.static_toe_rad.front } else { self.static_toe_rad.rear };
+            w.steer_rad = kin.wheel_steer_rad + (if w.is_left { -1.0 } else { 1.0 }) * (static_toe + self.damage_toe_rad[i]);
+            if w.is_front && self.steer_compliance_rad_per_n > 0.0 {
+                // The lateral force bends the steering toward straight; filtered (~15 ms) so the force loop stays stable
+                let target = -self.steer_compliance_rad_per_n * w.fy;
+                w.compliance_rad += (target - w.compliance_rad) * js::min(1.0, h / STEER_COMPLIANCE_TAU_S);
+                w.steer_rad += w.compliance_rad;
+            }
+            let axle_comp = &self.axle_compliance[ax_i];
+            if axle_comp.active {
+                let mut cs =
+                    WheelComplianceState { camber_compliance_rad: w.camber_compliance_rad, rear_toe_compliance_rad: w.rear_toe_compliance_rad };
+                step_wheel_compliance(&mut cs, axle_comp, w.is_left, w.fx, w.fy, h);
+                w.camber_compliance_rad = cs.camber_compliance_rad;
+                w.rear_toe_compliance_rad = cs.rear_toe_compliance_rad;
+                if !w.is_front {
+                    w.steer_rad += w.rear_toe_compliance_rad;
+                }
+            }
+            let n = Vec3::new(g.nx, g.ny, g.nz);
+            let mut fw = ez;
+            fw.multiply_scalar(det64::cos(w.steer_rad)).add_scaled_vector(ex, det64::sin(w.steer_rad));
+            fw.add_scaled_vector(n, -fw.dot(n)).normalize();
+            let mut lw = Vec3::default();
+            lw.cross_vectors(n, fw);
+            let p = Vec3::new(w.hardpoint_world.x, if w.grounded { g.height } else { w.hub_y - r0 }, w.hardpoint_world.z);
+            let mut r = Vec3::default();
+            r.sub_vectors(p, self.position);
+            let mut v = Vec3::default();
+            v.cross_vectors(self.angular_velocity, r).add(self.velocity);
+            let vx = v.dot(fw);
+            let vy = v.dot(lw);
+            let abs_vx = vx.abs();
+            w.vx = vx;
+            w.vy = vy;
+
+            // Camber relative to the road, leaning toward +left (rad)
+            let lean_body = det64::asin(clamp(ey.dot(lw), -1.0, 1.0)) - twist_phi;
+            w.camber_left_rad = (if w.is_left { 1.0 } else { -1.0 }) * (static_camber * DEG2RAD + kin.upright_camber_rad)
+                + lean_body
+                + w.camber_compliance_rad;
+
+            // Relaxation-length carcass: slip ratio and tan(slip angle), implicit in |vx|
+            let rim = w.omega * w.rolling_radius;
+            let vsx = rim - vx;
+            w.slip_vel_x = vsx;
+            if fz > 0.0 {
+                let (rx, ry) = if let Some(b) = tyre.brush.as_ref() {
+                    // A brush tyre's lag: both slips follow over the same length, from its load and how far it has slid
+                    let l = brush_relaxation_length(b, fz, w.combined_slip) * dynamic_bristle_relaxation_scale(tyre.fz0, tyre.fz0, w_wetness);
+                    (l, l)
+                } else {
+                    let rx = model.relaxation_length_x * dynamic_bristle_relaxation_scale(fz, tyre.fz0, w_wetness);
+                    let ry = model.relaxation_length_y
+                        * tyre_cornering_stiffness_load_factor(tyre, fz)
+                        * dynamic_bristle_relaxation_scale(tyre.fz0, tyre.fz0, w_wetness);
+                    (rx, ry)
+                };
+                w.slip_ratio = (w.slip_ratio + (h * vsx) / rx) / (1.0 + (h * abs_vx) / rx);
+                w.tan_slip_angle = (w.tan_slip_angle + (h * vy) / ry) / (1.0 + (h * abs_vx) / ry);
+                w.slip_ratio = clamp(w.slip_ratio, -5.0, 5.0);
+                w.tan_slip_angle = clamp(w.tan_slip_angle, -5.0, 5.0);
+            } else {
+                let air_decay = det64::exp(-h / AIR_SLIP_DECAY_TAU_S);
+                w.slip_ratio *= air_decay;
+                w.tan_slip_angle *= air_decay;
+            }
+            w.slip_angle_rad = det64::atan(w.tan_slip_angle);
+
+            let mut fx = 0.0;
+            let mut fy = 0.0;
+            // The driver's share of this wheel's steer angle (the rest is toe and compliance)
+            let cmd_steer_rad = if w.is_front { -inp.steer * self.max_steer_rad } else { 0.0 };
+            if fz > 0.0 {
+                let td = &tyre.data;
+                let cam = &td.camber_data;
+                let inward = if w.is_left { -1.0 } else { 1.0 };
+                let mut sh = w.band_load_shares;
+                compute_band_load_shares(
+                    &mut sh,
+                    inward * w.camber_left_rad,
+                    w.pressure_psi,
+                    td.pressure_data.optimal_psi,
+                    td.thermal_data.pressure_heat.as_ref().map_or(0.0, |p| p.crown_gain),
+                    tyre_centrifugal_growth_m(w.omega),
+                    td.thermal_data.strip_camber_shift.unwrap_or(STRIP_CAMBER_SHIFT),
+                    (inward * w.fy) / js::max(500.0, fz),
+                );
+                w.band_load_shares = sh;
+                let k = if tyre.brush.is_some() { GRIP_TEMP_SURFACE_SHARE } else { 1.0 };
+                let g0 = tyre.thermal.evaluate(w.band_carcass_temps_c[0] + k * (w.band_temps_c[0] - w.band_carcass_temps_c[0]));
+                let g1 = tyre.thermal.evaluate(w.band_carcass_temps_c[1] + k * (w.band_temps_c[1] - w.band_carcass_temps_c[1]));
+                let g2 = tyre.thermal.evaluate(w.band_carcass_temps_c[2] + k * (w.band_temps_c[2] - w.band_carcass_temps_c[2]));
+                let thermal_raw = sh[0] * g0 + sh[1] * g1 + sh[2] * g2;
+                let dry_overheat_raw = evaluate_dry_overheat_grip(
+                    &w.band_temps_c,
+                    &w.band_flash_c,
+                    &w.band_carcass_temps_c,
+                    &sh,
+                    tyre.peak_window_c[1],
+                    tyre.dry_overheat_sensitivity,
+                );
+                let thermal = realism_thermal_grip(thermal_raw * dry_overheat_raw, &self.realism);
+                let pressure_grip = tyre_pressure_grip(&td.pressure_data, w.pressure_psi);
+                w.thermal_grip = thermal;
+                // Wear, graining, blistering, dirt and flat-spots
+                let tread_grip = if tyre.brush.is_some() {
+                    1.0 / (1.0 + 0.2 * w.blister_level)
+                } else {
+                    (1.0 - 0.08 * w.grain_level) * (1.0 - 0.12 * w.blister_level)
+                };
+                let wg = w.band_wear_grip;
+                let hg = w.band_heat_grip;
+                let life_grip = sh[0] * wg[0] * hg[0] + sh[1] * wg[1] * hg[1] + sh[2] * wg[2] * hg[2];
+                let degradation = life_grip * tread_grip * (1.0 - 0.18 * w.dirty_level) * (1.0 - 0.05 * w.flat_spot_severity);
+                w.condition_grip = thermal * pressure_grip * degradation;
+                // Water: the tyre's response and the surface's
+                let severity = self.realism.wet_severity;
+                let traits = td.wet_traits.as_ref().unwrap_or(&SLICK_TRAITS);
+                let wet = if w_water_mm > 0.0 {
+                    wet_grip_factor(traits, w_water_mm, abs_vx, severity, w.wear) * surface_wet_multiplier(g.props.wet_friction, w_wetness, severity)
+                } else {
+                    1.0
+                };
+                let wlf_mult = if w_wetness > 0.0 {
+                    evaluate_wlf_grip_multiplier(traits, w.surface_temp_c, js::hypot(vsx, vy), fz, w_wetness)
+                } else {
+                    1.0
+                };
+                let base = thermal * wlf_mult * pressure_grip * degradation * g.grip * self.wheel_evo_grip[i] * wet * self.damage_grip[i];
+
+                // Camber grip: leaning into the force direction (force opposes the slip)
+                let force_sign = if w.tan_slip_angle > 0.0 { -1.0 } else { 1.0 };
+                let g_into = w.camber_left_rad * force_sign;
+                let camber_grip = if let Some(l) = tyre.camber_lut.as_ref() {
+                    clamp(l.evaluate(-g_into * RAD2DEG), 0.6, 1.1)
+                } else {
+                    clamp(1.0 + cam.dcamber0 * g_into + cam.dcamber1 * g_into * g_into, 0.7, 1.1)
+                };
+                let g_abs = w.camber_left_rad.abs();
+                let camber_grip_x = clamp(1.0 + cam.dcamber0_x * g_abs + cam.dcamber1_x * g_abs * g_abs, 0.7, 1.1);
+                // Peak μ at this load
+                let d_y = tyre_peak_mu(tyre, fz, TyreAxis::Y);
+                let d_x = tyre_peak_mu(tyre, fz, TyreAxis::X);
+                // Each strip carries its share of the load on a third of the width
+                let strip = strip_load_grip(&sh, g0, g1, g2, thermal_raw);
+                let brake_mod = if w.slip_ratio < 0.0 { 1.0 + tyre.brake_dx_mod } else { 1.0 };
+                let mut mu_y = d_y * base * camber_grip * strip;
+                let mut mu_x = d_x * brake_mod * base * camber_grip_x * strip;
+
+                let tan_peak;
+                let s;
+                let cfa;
+                let cfk;
+                if let Some(bt) = tyre.brush.as_ref() {
+                    // Peak slip angle from the load, the grip state and the pressure; a grained tread peaks later
+                    tan_peak = brush_peak_slip_tan(bt, fz, base, w.pressure_psi / td.pressure_data.optimal_psi) * (1.0 + w.grain_level);
+                    // Camber thrust (toward the lean) as a shift of the slip angle, fading in with rolling
+                    let camber_shift = det64::sin(w.camber_left_rad) * cam.camber_gain * js::min(1.0, abs_vx / CAMBER_THRUST_FULL_MS);
+                    let eff_slip_angle =
+                        clamp(det64::atan(w.tan_slip_angle) - camber_shift, -MAX_EFF_SLIP_ANGLE_RAD, MAX_EFF_SLIP_ANGLE_RAD);
+                    let tan_eff = det64::tan(eff_slip_angle);
+                    let mut brush = BrushForces::default();
+                    brush_forces(bt, w.slip_ratio, tan_eff, tan_peak, &mut brush);
+                    s = brush.slip_norm;
+                    // A brush tyre loses grip with its sliding speed
+                    let speed_grip = brush_speed_grip(bt, js::hypot(vsx, vy), s);
+                    mu_y *= speed_grip;
+                    mu_x *= speed_grip;
+                    fx = mu_x * fz * brush.fx;
+                    fy = -mu_y * fz * brush.fy;
+                    cfa = mu_y * fz * brush_slip_stiffness(bt, tan_peak);
+                    cfk = mu_x * fz * brush_slip_stiffness(bt, tan_peak / bt.long_stiffness_mult);
+                } else {
+                    // Peak slip angle at this load; a warm carcass is softer, so it peaks later
+                    tan_peak = tyre_peak_slip_tan(tyre, fz) / tyre_carcass_stiffness_factor(&td.thermal_data, w.core_temp_c);
+                    // Camber thrust (toward the lean) as an equivalent slip-angle shift
+                    let gc = clamp(w.camber_left_rad, -tyre.camber_thrust_limit, tyre.camber_thrust_limit);
+                    let thrust = cam.camber_gain * (cam.contact_camber_c1 * gc - cam.contact_camber_c2 * gc * gc * gc);
+                    let bc = tyre.b * tyre.c;
+                    let tan_eff = w.tan_slip_angle - (thrust * tan_peak) / js::max(1e-3, mu_y * bc);
+                    // Combined slip
+                    let mut comb = CombinedSlip::default();
+                    combined_slip_forces(tyre, model, w.slip_ratio / tyre.peak_slip_ratio, tan_eff / tan_peak, &mut comb);
+                    fx = mu_x * fz * comb.fx;
+                    fy = -mu_y * fz * comb.fy;
+                    s = js::hypot(comb.sx, comb.sy);
+                    cfa = (mu_y * fz * bc) / tyre.tan_peak_angle;
+                    cfk = (mu_x * fz * bc) / tyre.peak_slip_ratio;
+                    w.cornering_stiffness = (mu_y * fz * bc) / tan_peak;
+                }
+                if tyre.brush.is_some() {
+                    w.cornering_stiffness = cfa;
+                }
+                w.mu_y = mu_y;
+                w.mu_x = mu_x;
+                w.grip_state = base;
+                w.peak_slip_angle_rad = det64::atan(tan_peak);
+                if let Some(bt) = tyre.brush.as_ref() {
+                    w.peak_brake_slip_ratio = brush_peak_brake_slip_ratio(tan_peak, bt.long_stiffness_mult);
+                    w.peak_drive_slip_ratio = brush_peak_drive_slip_ratio(tan_peak, bt.long_stiffness_mult);
+                } else {
+                    w.peak_brake_slip_ratio = tyre.peak_slip_ratio;
+                    w.peak_drive_slip_ratio = tyre.peak_slip_ratio;
+                }
+                w.combined_slip = s;
+
+                // Low-speed contact damping (keeps a parked car from ringing on the carcass spring)
+                let max_x = mu_x * fz;
+                let max_y = mu_y * fz;
+                let inv_max_x = if max_x > 0.0 { 1.0 / max_x } else { 0.0 };
+                let inv_max_y = if max_y > 0.0 { 1.0 / max_y } else { 0.0 };
+                let slip_use = js::hypot(fx * inv_max_x, fy * inv_max_y);
+                let fade = js::max(0.0, 1.0 - abs_vx / LOW_SPEED_FADE_MS);
+                let mut use_ = slip_use;
+                if fade > 0.0 {
+                    fx += fade * LOW_SPEED_DAMPING * mu_x * fz * vsx;
+                    fy -= fade * LOW_SPEED_DAMPING * mu_y * fz * vy;
+                    let limit = js::max(1.0, slip_use);
+                    use_ = js::hypot(fx * inv_max_x, fy * inv_max_y);
+                    if use_ > limit {
+                        fx *= limit / use_;
+                        fy *= limit / use_;
+                    }
+                }
+                // Telemetry only: share of the friction ellipse in use (1 = on it)
+                w.circle_fraction = js::min(use_, 1.0);
+
+                // Self-aligning moment: pneumatic trail collapsing toward the limit and over standing water
+                let wet_trail_mult = if w_water_mm > 0.0 { wet_pneumatic_trail_scale(traits, w_water_mm, abs_vx, w.wear) } else { 1.0 };
+                // The pneumatic trail at zero slip is a third of the patch half-length, or the tyre's own share of it
+                w.patch_half_length_m = contact_half_length_m(r0, w.deflection);
+                let trail0 = model.trail_share.map_or(w.patch_half_length_m / 3.0, |t| w.patch_half_length_m * t);
+                w.mz = -fy * trail0 * wet_trail_mult * js::max(0.0, 1.0 - s);
+                // The rack's: the same trail, falling away earlier toward the limit
+                w.mz_rack = -fy * trail0 * wet_trail_mult * rack_trail_share(s, false);
+                let sigma_y0 = if let Some(bt) = tyre.brush.as_ref() {
+                    brush_relaxation_length(bt, fz, 0.0)
+                } else {
+                    model.relaxation_length_y * tyre_cornering_stiffness_load_factor(tyre, fz)
+                };
+                w.mx = compute_overturning_moment_nm(fz, fy, geo_width, inward, &sh, cfa, sigma_y0);
+
+                // Patch twist (parking torque)
+                let patch_b = PATCH_HALF_WIDTH_SHARE * geo_width;
+                let k_twist =
+                    patch_twist_stiffness(cfa, cfk, model.relaxation_length_y, model.relaxation_length_x, w.patch_half_length_m, patch_b);
+                let max_twist = if k_twist > 0.0 {
+                    (0.5 * (mu_x + mu_y) * fz * spin_friction_arm_m(w.patch_half_length_m, patch_b)) / k_twist
+                } else {
+                    0.0
+                };
+                // The wheel's yaw rate over the road: the driver's steering, the toe / compliance angle's own change, and
+                // the body's yaw
+                let own_steer_delta = if w.twist_steer_rad.is_finite() { w.steer_rad - cmd_steer_rad - w.twist_steer_rad } else { 0.0 };
+                let psi_rate = (if w.is_front { self.cmd_steer_rate_rad_s } else { 0.0 }) + own_steer_delta / h + self.angular_velocity.dot(n);
+                w.twist_rad = step_patch_twist(w.twist_rad, psi_rate * h, abs_vx * h, w.patch_half_length_m, max_twist);
+                let twist_rate = psi_rate - (abs_vx / js::max(1e-3, w.patch_half_length_m)) * w.twist_rad;
+                let m_twist_max = k_twist * max_twist;
+                w.mz_twist = -clamp(k_twist * (w.twist_rad + PATCH_TWIST_DAMPING_S * twist_rate), -m_twist_max, m_twist_max);
+                // Parked hysteresis damping fades out once rolling; the car body keeps `mz_twist` untouched
+                w.mz_twist_rack = if fade > 0.0 {
+                    -clamp(k_twist * (w.twist_rad + fade * PATCH_TWIST_DAMPING_S * twist_rate), -m_twist_max, m_twist_max)
+                } else {
+                    -clamp(k_twist * w.twist_rad, -m_twist_max, m_twist_max)
+                };
+            } else {
+                w.combined_slip = 0.0;
+                w.circle_fraction = 0.0;
+                w.patch_half_length_m = 0.0;
+                w.cornering_stiffness = 0.0;
+                w.mz = 0.0;
+                w.mz_rack = 0.0;
+                w.mz_twist = 0.0;
+                w.mz_twist_rack = 0.0;
+                w.twist_rad = 0.0;
+                w.mx = 0.0;
+            }
+            w.twist_steer_rad = w.steer_rad - cmd_steer_rad;
+            tyre_torque[i] = -fx * w.rolling_radius;
+            // Per-wheel hydrodynamic water-wedge drag: acts on the hub/chassis
+            let hydro_drag = if w_water_mm > 0.0 && vx > 0.5 { hydrodynamic_drag_n(w_water_mm, abs_vx, geo_width, fz) } else { 0.0 };
+            fx -= hydro_drag;
+            w.fx = fx;
+            w.fy = fy;
+            // Rack torque: each front tyre's road loads about its kingpin axis, plus the flat-spot shake
+            if w.is_front {
+                let kp_geo = KingpinGeometry {
+                    kpi_rad: kin.kpi_rad,
+                    caster_rad: kin.caster_rad,
+                    scrub_radius_m: kin.kingpin_scrub_m,
+                    caster_trail_m: kin.kingpin_trail_m,
+                };
+                let inboard = if w.is_left { -1.0 } else { 1.0 };
+                let loads = TyreLoads { fx, fy, fz, mz: w.mz_rack + w.mz_twist_rack, mx: w.mx };
+                let tyre_kingpin_nm = kingpin_moment_nm(ex.to_array(), ey.to_array(), ez.to_array(), n.to_array(), fw.to_array(), lw.to_array(), inboard, w.steer_rad, w.loaded_radius, &kp_geo, &loads);
+                w.gyro_steer_nm = self.wheel_gyro_steer_nm(&w, fw);
+                // A kerb's hit pushes the patch back at the scrub radius
+                let kerb_strike_nm = if w.kerb_hit.hit_n != 0.0 {
+                    let kl = TyreLoads { fx: -KERB_STRIKE_FX_PER_N * w.kerb_hit.hit_n, fy: 0.0, fz: 0.0, mz: 0.0, mx: 0.0 };
+                    kingpin_moment_nm(ex.to_array(), ey.to_array(), ez.to_array(), n.to_array(), fw.to_array(), lw.to_array(), inboard, w.steer_rad, w.loaded_radius, &kp_geo, &kl)
+                } else {
+                    0.0
+                };
+                let flat_shake_nm = if w.flat_spot_severity > FLAT_SPOT_ACTIVE_SEVERITY && w.grounded && fz > 0.0 {
+                    let wear = sectors_f64(&w.circumferential_wear);
+                    FLAT_SPOT_SYNTHETIC_FFB_SHARE * flat_spot_thump_nm(w.flat_spot_severity, w.rotation_rad, w.omega, static_load, &wear)
+                } else {
+                    0.0
+                };
+                ffb_mz += (tyre_kingpin_nm + flat_shake_nm + w.gyro_steer_nm + kerb_strike_nm) * kin.tie_rod_leverage_norm;
+            }
+
+            // Loose ground (gravel, grass) ploughs against the contact patch's motion, outside the friction circle
+            let mut drag_x = 0.0;
+            let mut drag_y = 0.0;
+            let patch_speed = js::hypot(vx, vy);
+            let drag_n = surface_drag_n(g.props.rolling_resistance, fz, patch_speed);
+            if drag_n > 0.0 {
+                drag_x = (-drag_n * vx) / patch_speed;
+                drag_y = (-drag_n * vy) / patch_speed;
+            }
+
+            // Tyre forces reach the body through the links: across at the contact patch, and up / down as the links'
+            // jacking force
+            let mut f = fw;
+            f.multiply_scalar(fx + drag_x).add_scaled_vector(lw, fy + drag_y);
+            self.add_force_at(f, p);
+            let mz_body = w.mz + w.mz_twist;
+            if mz_body != 0.0 {
+                self.torque.add_scaled_vector(n, mz_body);
+            }
+            if w.mx != 0.0 {
+                self.torque.add_scaled_vector(fw, w.mx);
+            }
+            if twisting {
+                let tz = self.roll_moment_of(f, p) + mz_body * n.dot(ez) + w.mx * fw.dot(ez);
+                if w.is_front {
+                    self.roll_torque_front += tz;
+                } else {
+                    self.roll_torque_rear += tz;
+                }
+            }
+            // Contact force in the body frame, inboard (body +X is inboard on the right) and forward
+            let in_x = if w.is_left { -1.0 } else { 1.0 };
+            let f_in = in_x * (f.dot(ex) + fz * n.dot(ex));
+            let f_fwd = f.dot(ez) + fz * n.dot(ez);
+            let t_drive = w.drive_torque_nm.abs();
+            let f_drive = if t_drive > 0.0 { (t_drive / (t_drive + w.brake_torque_nm)) * (fx + hydro_drag) * fw.dot(ez) } else { 0.0 };
+            // The unsprung mass's own inertia acts at the hub
+            let sf_in = in_x * self.body_specific_force.dot(ex);
+            let sf_fwd = self.body_specific_force.dot(ez);
+            let jack = f_in * kin.contact_inboard_per_bump + (f_fwd - f_drive) * kin.contact_forward_per_bump + f_drive * kin.hub_forward_per_bump
+                - unsprung_mass * (sf_in * kin.hub_inboard_per_bump + sf_fwd * kin.hub_forward_per_bump);
+
+            // Hub: tyre normal force up; spring, damper and link forces down, and up on the body at the hardpoint
+            let link = w.suspension_force - jack;
+            let hub_acc = (fz * g.ny - link * ey.y) / unsprung_mass - G;
+            w.hub_vy += hub_acc * h;
+            w.hub_y += w.hub_vy * h;
+            let f2 = Vec3::new(fz * g.nx, link * ey.y, fz * g.nz);
+            let hw = w.hardpoint_world;
+            self.add_force_at(f2, hw);
+            if twisting {
+                let tz = self.roll_moment_of(f2, hw);
+                if w.is_front {
+                    self.roll_torque_front += tz;
+                } else {
+                    self.roll_torque_rear += tz;
+                }
+            }
+            self.wheels[i] = w;
+        }
+        if self.config.chassis.unsprung_inertia_at_hubs == Some(true) {
+            self.add_hub_inertia_moments(h, twisting);
+        }
+        if twisting {
+            self.step_chassis_twist(h);
+        }
+        // The rim feels the driver's share of the rack torque, the power steering's assist taking the rest
+        let driver_nm = driver_rack_torque_nm(ffb_mz, self.velocity.dot(self.ez), self.power_steering.as_ref());
+        self.telemetry.ffb_torque_norm = clamp(driver_nm / self.ffb_reference_nm, -1.0, 1.0);
+        self.ffb_sum += self.telemetry.ffb_torque_norm;
+        self.ffb_samples += 1;
+        self.ffb_step_sum += self.telemetry.ffb_torque_norm;
+        self.ffb_step_samples += 1;
+
+        // ---- drivetrain, brakes and wheel spin
+        self.solve_drivetrain(h, inp, &tyre_torque, ers_brake_ahead_at);
+
+        // ---- aero, then the plank if the floor reaches the road
+        if self.config.aero.rh_map.is_some() {
+            self.apply_map_aero(h);
+        } else {
+            self.apply_aero(h);
+        }
+        self.apply_plank_contact(h, first_of_step, ground);
+
+        // ---- gravity and integration
+        // Acceleration less gravity, for the next sub-step's unsprung inertia
+        self.body_specific_force =
+            Vec3::new(self.force.x / self.total_mass_kg, self.force.y / self.sprung_mass_kg, self.force.z / self.total_mass_kg);
+        self.force.y -= self.sprung_mass_kg * G;
+        // The fuel's weight acts at the tank, not at the CG: the moment of that offset
+        if let Some(tank) = self.config.chassis.fuel_tank.as_ref()
+            && self.fuel_kg > 0.0
+        {
+            let mut r = Vec3::new(0.0, tank.y, tank.z);
+            r.apply_quaternion(self.quaternion);
+            let mut t = Vec3::default();
+            t.cross_vectors(r, Vec3::new(0.0, -self.fuel_kg * G, 0.0));
+            self.torque.add(t);
+        }
+        self.velocity.x += (self.force.x / self.total_mass_kg) * h;
+        self.velocity.z += (self.force.z / self.total_mass_kg) * h;
+        self.velocity.y += (self.force.y / self.sprung_mass_kg) * h;
+        self.wall_prev_cg = self.position;
+        self.wall_prev_quat = self.quaternion;
+        let vel = self.velocity;
+        self.position.add_scaled_vector(vel, h);
+
+        // ω̇ = I⁻¹(τ − ω × (Iω + h)), with I in body axes and h the spinning wheels' angular momentum (body frame)
+        let mut qd = self.quaternion;
+        qd.invert();
+        let mut wb = self.angular_velocity;
+        wb.apply_quaternion(qd);
+        let mut tb = self.torque;
+        tb.apply_quaternion(qd);
+        let inertia = self.inertia_body;
+        let mut hx = 0.0;
+        let mut hz = 0.0;
+        for w in &self.wheels {
+            let spin = self.axles[if w.is_front { 0 } else { 1 }].wheel_inertia * w.omega;
+            hx += spin * det64::cos(w.steer_rad);
+            hz -= spin * det64::sin(w.steer_rad);
+        }
+        let lx = inertia.x * wb.x + hx;
+        let ly = inertia.y * wb.y;
+        let lz = inertia.z * wb.z + hz;
+        let gx = wb.y * lz - wb.z * ly;
+        let gy = wb.z * lx - wb.x * lz;
+        let gz = wb.x * ly - wb.y * lx;
+        wb.x += ((tb.x - gx) / inertia.x) * h;
+        wb.y += ((tb.y - gy) / inertia.y) * h;
+        wb.z += ((tb.z - gz) / inertia.z) * h;
+        wb.apply_quaternion(self.quaternion);
+        self.angular_velocity = wb;
+
+        let ox = self.angular_velocity.x * 0.5 * h;
+        let oy = self.angular_velocity.y * 0.5 * h;
+        let oz = self.angular_velocity.z * 0.5 * h;
+        let q = self.quaternion;
+        let mut dq = Quat::new(ox, oy, oz, 0.0);
+        dq.multiply(q);
+        self.quaternion.set(q.x + dq.x, q.y + dq.y, q.z + dq.z, q.w + dq.w).normalize();
+
+        for w in &mut self.wheels {
+            w.rotation_rad = (w.rotation_rad + w.omega * h) % (2.0 * PI);
+        }
+
+        if !self.pinned_for_settle {
+            self.apply_wall_contacts(walls);
+        }
+    }
+}
