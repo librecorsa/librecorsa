@@ -12,6 +12,8 @@
  *  4. A sidecar of another ABI asked for by name rejects with SidecarAbiMismatchError; chosen by address, falls back
  *  5. sendInput allocates nothing on the sidecar and the shared WASM backend (measured first, in steady state);
  *     v4-transport.ts has no DOM or three.js
+ *  6. vehicle-codes.ts: 0 = lc26 and 1 = amg-gt3 as builtin.rs has them, every VehicleModelId a unique code, only 0
+ *     and 1 built in; carConfigToJson writes the two presets byte for byte as crates/lc-sim/data/*.json holds them
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -19,7 +21,9 @@ import path from "node:path";
 import v8 from "node:v8";
 import vm from "node:vm";
 import { MessageChannel } from "node:worker_threads";
-import type { CarTelemetry } from "@/types/f1";
+import { VEHICLE_MODEL_IDS, type CarTelemetry } from "@/types/f1";
+import { AMG_GT3_CONFIG } from "../gt3/AmgGt3Config";
+import { LC26_TUNED_CONFIG } from "../f12026-car/Lc26Tune";
 import { SabHudRuntime } from "@/components/hud/sab-hud-source";
 import { V4RenderBridge } from "../../render/v4-sab-bridge";
 import {
@@ -61,6 +65,7 @@ import { createV4SimTransport, type V4SimTransport, type V4TransportOptions } fr
 import { detectWasmCapabilities, type SimWasmModule, type WasmCapabilities, type WasmSimWorldLike } from "./wasm-loader";
 import { createWasmWorkerCore, type WorkerPortLike } from "./wasm-sim-worker";
 import type { WorkerLike } from "./wasm-worker-transport";
+import { VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26, VEHICLE_CODES, carConfigToJson, isBuiltinVehicleCode, vehicleCodeOf, vehicleModelOfCode } from "./vehicle-codes";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 let checks = 0;
@@ -626,6 +631,39 @@ async function main(): Promise<void> {
       .replace(/(^|[^:])\/\/.*$/gm, "$1");
     check("no DOM", !/\b(window|document|localStorage|HTMLElement|navigator\.hid)\b/.test(code));
     check("no three.js or React", !/from\s+["'](three|react)/.test(code) && !/@\/components|\/render\//.test(code));
+  });
+
+  await run("6. vehicle codes and car config JSON (vehicle-codes.ts)", async () => {
+    const builtin = readFileSync(path.join(here, "../../../../crates/lc-sim/src/config/builtin.rs"), "utf8");
+    const rustCode = (name: string) => Number(new RegExp(`pub const ${name}: u32 = (\\d+);`).exec(builtin)?.[1]);
+    check("0 = lc26, 1 = amg-gt3, as builtin.rs", VEHICLE_CODE_LC26 === rustCode("VEHICLE_CODE_LC26") && VEHICLE_CODE_AMG_GT3 === rustCode("VEHICLE_CODE_AMG_GT3") && vehicleCodeOf("lc26") === 0 && vehicleCodeOf("amg-gt3") === 1);
+    check("builtin.rs names the same model ids", /vehicle_code: VEHICLE_CODE_LC26,\s*model_id: "lc26"/.test(builtin) && /vehicle_code: VEHICLE_CODE_AMG_GT3,\s*model_id: "amg-gt3"/.test(builtin));
+    const codes = VEHICLE_MODEL_IDS.map((id) => VEHICLE_CODES[id]);
+    check("every VehicleModelId has a code", VEHICLE_MODEL_IDS.length === 30 && Object.keys(VEHICLE_CODES).length === 30 && codes.every((c) => Number.isInteger(c) && c >= 0));
+    check("codes unique and 0..29", new Set(codes).size === 30 && Math.min(...codes) === 0 && Math.max(...codes) === 29);
+    check("code to model and back", VEHICLE_MODEL_IDS.every((id) => vehicleModelOfCode(vehicleCodeOf(id)) === id) && vehicleModelOfCode(30) === null && vehicleModelOfCode(-1) === null);
+    check("only 0 and 1 are built in", codes.filter(isBuiltinVehicleCode).sort().join() === "0,1" && !isBuiltinVehicleCode(2) && !isBuiltinVehicleCode(-0.5));
+    check("the table is frozen", Object.isFrozen(VEHICLE_CODES));
+    for (const [cfg, file] of [[AMG_GT3_CONFIG, "amg_gt3.json"], [LC26_TUNED_CONFIG, "lc26_tuned.json"]] as const) {
+      const want = readFileSync(path.join(here, "../../../../crates/lc-sim/data", file), "utf8");
+      const got = carConfigToJson(cfg) + "\n";
+      check(`carConfigToJson = crates/lc-sim/data/${file}, byte for byte`, got === want, `${got.length} vs ${want.length} bytes`);
+    }
+    check("-0 as -0.0, a lap-energy cap of Infinity as a string, undefined left out", carConfigToJson({ a: -0, ers: { deployPerLapJ: Infinity }, b: undefined, c: [1, 0.1] }) === '{\n  "a": -0.0,\n  "ers": {\n    "deployPerLapJ": "Infinity"\n  },\n  "c": [1, 0.1]\n}');
+    const throws = (v: object) => {
+      try {
+        carConfigToJson(v);
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    check("NaN, Infinity elsewhere, null and functions refused", throws({ a: NaN }) && throws({ a: Infinity }) && throws({ a: null }) && throws({ a: () => 0 }));
+    check("an undefined that hides a base value in a rear override refused", throws({ tyreCompounds: { X: { modelData: { Dy0: 1 }, rearOverride: { modelData: { Dy0: undefined } } } } }));
+    const code = readFileSync(path.join(here, "vehicle-codes.ts"), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/(^|[^:])\/\/.*$/gm, "$1");
+    check("vehicle-codes.ts: no DOM, no three.js, no config imported", !/\b(window|document|localStorage|HTMLElement)\b/.test(code) && !/from\s+["'](three|react)/.test(code) && /^import type \{ VehicleModelId \} from "@\/types\/f1";$/m.test(code) && (code.match(/^import /gm) ?? []).length === 1);
   });
 
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 transport checks passed.`);
