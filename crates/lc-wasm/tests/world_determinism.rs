@@ -56,12 +56,12 @@ struct Run {
     ticks: Vec<u32>,
 }
 
-/// The scenario; `with_setups` false skips its setups (to show they change the result).
-fn run(f: &Value, with_setups: bool) -> Run {
+/// The scenario, applying only the setups of the cars in `setups` (to show each one changes the result).
+fn run(f: &Value, setups: &[usize]) -> Run {
     let mut world = SimWorld::on_flat_ground();
     for op in f["ops"].as_array().unwrap() {
         match op["op"].as_str().unwrap() {
-            "setup" if with_setups => world.load_setup_lcs4(index(&op["car"]), &unhex(op["lcs4"].as_str().unwrap())).unwrap(),
+            "setup" if setups.contains(&index(&op["car"])) => world.load_setup_lcs4(index(&op["car"]), &unhex(op["lcs4"].as_str().unwrap())).unwrap(),
             "setup" => {}
             "spawn" => world
                 .spawn_car(
@@ -106,7 +106,7 @@ fn scenario_setups_are_real_wires() {
 #[test]
 fn world_scenario_hashes() {
     let f = fixture();
-    let r = run(&f, true);
+    let r = run(&f, &[0, 2]);
     let state = r.world.state_sha256_hex();
     let sab = hex(&Sha256::digest(&r.image));
     let chain = hex(&r.chain);
@@ -144,9 +144,14 @@ fn world_scenario_hashes() {
     let flux = TrackSectorFluxBuffer::read_le(&r.image[abi::sab_flux_offset(0)..]);
     assert_eq!((flux.seq, flux.sector_count), (250, 0), "no track evolution on flat ground");
 
-    // The setups reach the cars
-    let bare = run(&f, false);
-    assert_ne!(bare.world.state_sha256_hex(), state, "the setups changed nothing");
+    // Each setup reaches its car: the one kept for the spawn (car 0) and the one applied live (car 2)
+    let bare = run(&f, &[]).world.state_sha256_hex();
+    let only_spawned = run(&f, &[0]).world.state_sha256_hex();
+    let only_live = run(&f, &[2]).world.state_sha256_hex();
+    assert_ne!(only_spawned, bare, "the setup kept for car 0's spawn changed nothing");
+    assert_ne!(only_live, bare, "the setup applied live to car 2 changed nothing");
+    assert_ne!(only_spawned, state, "car 2's live setup changed nothing");
+    assert_ne!(only_live, state, "car 0's setup changed nothing");
 
     // The locked digests the WASM bundles must reproduce
     let expect = &f["expect"];
