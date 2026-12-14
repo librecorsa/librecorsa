@@ -5,6 +5,7 @@
 //!   `ai-opponents.ts`).
 //! - [`damage`]: what an impact breaks and what that costs on the road (`car-damage.ts`).
 //! - [`control`]: an AI driver's reaction to a knock, a spin, a stop and the rejoin (`ai-car-control.ts`).
+//! - [`world`]: up to 20 cars stepped at 500 Hz, in parallel, with contact resolved in canonical slot order.
 
 #![deny(clippy::disallowed_methods)]
 #![forbid(unsafe_code)]
@@ -14,6 +15,9 @@ pub mod control;
 pub mod damage;
 pub mod js;
 pub mod obb;
+pub mod world;
+
+pub use world::{CarSlot, Ground, MAX_GRID_CARS, RoadFrame, SimWorld};
 
 /// Crate name, for smoke tests and diagnostics.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");

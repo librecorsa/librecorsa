@@ -30,3 +30,4 @@ workspace = true
 [dev-dependencies]
 lc-oracle = { path = "../lc-oracle" }
 serde_json.workspace = true
+rayon = "1.12"
