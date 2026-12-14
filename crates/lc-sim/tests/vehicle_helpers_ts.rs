@@ -8,7 +8,8 @@
 mod common;
 
 use common::check::Check;
-use lc_sim::config::PhysicsTyreCompound;
+use lc_sim::config::{PerformanceModeName, PhysicsTyreCompound};
+use lc_track::{SurfaceKind, TrackEvolutionSample};
 use common::{hex_f64, numbers_sorted, oracle};
 use lc_sim::config::{BumpStopSettingsUnits, CarPhysicsConfig, DamperSettingsUnits, SuspensionSettingUnits, TyresCompoundData, TyresPressureData};
 use lc_sim::vehicle::{
@@ -436,6 +437,242 @@ fn car_state_after(c: &mut Check, ins: &[&str], outs: &[&str], cf: &Configs) {
     }
 }
 
+/// A token cursor over a case's inputs.
+struct Ins<'a> {
+    f: &'a [&'a str],
+    i: usize,
+}
+
+impl<'a> Ins<'a> {
+    fn s(&mut self) -> &'a str {
+        self.i += 1;
+        self.f[self.i - 1]
+    }
+    fn x(&mut self) -> f64 {
+        hex_f64(self.s())
+    }
+    fn v(&mut self) -> Vec3 {
+        Vec3::new(self.x(), self.x(), self.x())
+    }
+    fn q(&mut self) -> Quat {
+        Quat::new(self.x(), self.x(), self.x(), self.x())
+    }
+    fn b(&mut self) -> bool {
+        bit(self.s())
+    }
+    fn done(&self) {
+        assert_eq!(self.i, self.f.len(), "inputs left over");
+    }
+}
+
+fn mode_named(s: &str) -> PerformanceModeName {
+    [PerformanceModeName::Psh, PerformanceModeName::Rac, PerformanceModeName::Bal, PerformanceModeName::Lic, PerformanceModeName::Chr]
+        .into_iter()
+        .find(|m| m.as_str() == s)
+        .unwrap_or_else(|| panic!("mode {s}"))
+}
+
+fn surface_named(s: &str) -> SurfaceKind {
+    match s {
+        "road" => SurfaceKind::Road,
+        "kerb" => SurfaceKind::Kerb,
+        "grass" => SurfaceKind::Grass,
+        "gravel" => SurfaceKind::Gravel,
+        "runoff" => SurfaceKind::Runoff,
+        _ => panic!("surface {s}"),
+    }
+}
+
+/// `cm`: the body helpers on a posed car. All algebraic: bit-exact.
+fn car_body(c: &mut Check, ins: &[&str], outs: &[&str], cf: &Configs) {
+    let mut car = new_car(cf, ins[0]);
+    let mut a = Ins { f: ins, i: 1 };
+    car.set_fuel_mass(a.x());
+    let q = a.q();
+    car.quaternion = q;
+    car.position = a.v();
+    car.velocity = a.v();
+    car.angular_velocity = a.v();
+    car.update_basis();
+    let mut got = vec![];
+    got.extend(car.wheels[0].hardpoint.to_array());
+    got.extend(car.ex.to_array());
+    let (f, p, air, per_ms) = (a.v(), a.v(), a.v(), a.x());
+    let centre_y = opt(a.s());
+    car.force = Vec3::ZERO;
+    car.torque = Vec3::ZERO;
+    car.add_force_at(f, p);
+    got.extend(car.force.to_array());
+    got.extend(car.torque.to_array());
+    car.add_drag_at_centre(air, per_ms, centre_y);
+    got.extend(car.force.to_array());
+    got.extend(car.torque.to_array());
+    got.push(car.roll_moment_of(f, p));
+    let (iv, r, d, j) = (a.v(), a.v(), a.v(), a.v());
+    got.extend(car.apply_inverse_inertia(iv).to_array());
+    got.push(car.inverse_mass_along(r, d));
+    car.apply_impulse_at(j, r);
+    got.extend(car.velocity.to_array());
+    got.extend(car.angular_velocity.to_array());
+    car.roll_torque_front = a.x();
+    car.roll_torque_rear = a.x();
+    car.chassis_twist_rad = a.x();
+    car.chassis_twist_vel_rad_s = a.x();
+    car.set_chassis_torsion_scale(a.x());
+    car.step_chassis_twist(a.x());
+    got.extend([car.chassis_twist_rad, car.chassis_twist_vel_rad_s, car.roll_torque_front, car.axle_twist_rad(true), car.axle_twist_rad(false)]);
+    car.force = Vec3::ZERO;
+    car.torque = Vec3::ZERO;
+    car.roll_torque_front = 0.0;
+    car.roll_torque_rear = 0.0;
+    car.body_specific_force = a.v();
+    car.hub_prev_ang_vel = a.v();
+    car.hub_prev_ang_vel_set = a.b();
+    let twisting = a.b();
+    car.add_hub_inertia_moments(a.x(), twisting);
+    got.extend(car.force.to_array());
+    got.extend(car.torque.to_array());
+    got.extend([car.roll_torque_front, car.roll_torque_rear]);
+    got.extend(car.hub_prev_ang_vel.to_array());
+    let wi: usize = a.s().parse().unwrap();
+    {
+        let (px, pz) = (car.position.x, car.position.z);
+        let w = &mut car.wheels[wi];
+        w.compression_vel = a.x();
+        w.omega = a.x();
+        w.steer_rad = a.x();
+        let (dx, dz) = (a.x(), a.x());
+        w.hardpoint_world = Vec3::new(px + dx, 0.3, pz + dz);
+        w.ground.height = a.x();
+        w.grounded = a.b();
+        w.ground.ny = a.x();
+        w.hub_y = a.x();
+    }
+    let fw = a.v();
+    let mut edges = [0.0; 4];
+    car.tread_edges_xz(wi, &mut edges);
+    got.push(car.wheel_gyro_steer_nm(&car.wheels[wi], fw));
+    got.extend(edges);
+    got.push(car.tyre_bottom_y(&car.wheels[wi]));
+    for w in &mut car.wheels {
+        w.band_wear = [a.x(), a.x(), a.x()];
+    }
+    car.performance_mode = mode_named(a.s());
+    car.ebb_user = a.x();
+    let bb_get = car.brake_bias();
+    car.set_brake_bias(a.x());
+    let (tow, dmg) = (a.x(), a.x());
+    car.set_aero_wake_state(None, Some(tow), dmg);
+    let mut evo = TrackEvolutionSample { grip_multiplier: a.x(), marble_level: a.x(), track_temp_c: a.x(), ..Default::default() };
+    evo.wheel_grip_multiplier = [a.x(), a.x(), a.x(), a.x()];
+    evo.wheel_marble_level = [a.x(), a.x(), a.x(), a.x()];
+    car.set_track_evolution_sample(Some(&evo));
+    car.water_mm = a.x();
+    car.wheel_water_mm = [a.x(), a.x(), a.x(), a.x()];
+    car.wetness = a.x();
+    a.done();
+    got.extend([car.tyre_wear_to_cliff(), bb_get, car.ebb_user, car.tow_drag_multiplier(), car.damage_drag_mult]);
+    got.extend(car.wheel_evo_grip);
+    got.extend(car.wheel_marble_level);
+    got.push(car.track_temp_c);
+    for k in 0..4 {
+        got.extend([car.wheel_water_depth_mm(k), car.wheel_wetness(k)]);
+    }
+    let want = hx(outs);
+    assert_eq!(got.len(), want.len(), "cm count");
+    c.all("body", &got, &want, false);
+}
+
+/// `ct`: `updateThermal` over a few steps from a set wheel state.
+fn car_thermal(c: &mut Check, ins: &[&str], outs: &[&str], cf: &Configs) {
+    let mut car = new_car(cf, ins[0]);
+    car.set_compound(compound_named(cf, ins[0], ins[1]));
+    let mut a = Ins { f: ins, i: 2 };
+    car.in_race = a.b();
+    car.water_mm = a.x();
+    car.velocity = Vec3::new(0.0, 0.0, a.x());
+    car.aero_wake.spray_intensity = a.x();
+    let steps: usize = a.s().parse().unwrap();
+    let dt = a.x();
+    for w in &mut car.wheels {
+        for v in [
+            &mut w.fx,
+            &mut w.fy,
+            &mut w.fz,
+            &mut w.vx,
+            &mut w.vy,
+            &mut w.slip_vel_x,
+            &mut w.mu_y,
+            &mut w.combined_slip,
+            &mut w.omega,
+            &mut w.rolling_radius,
+            &mut w.rotation_rad,
+            &mut w.brake_friction_torque_nm,
+            &mut w.rim_temp_c,
+            &mut w.gas_temp_c,
+            &mut w.grain_level,
+            &mut w.blister_level,
+            &mut w.dirty_level,
+        ] {
+            *v = a.x();
+        }
+        for arr in [&mut w.band_load_shares, &mut w.band_temps_c, &mut w.band_carcass_temps_c, &mut w.band_core_temps_c, &mut w.band_wear] {
+            *arr = [a.x(), a.x(), a.x()];
+        }
+        for cw in &mut w.circumferential_wear {
+            #[allow(clippy::cast_possible_truncation)]
+            let v = a.x() as f32;
+            *cw = v;
+        }
+        w.brake_disc.surface_temp_c = a.x();
+        w.brake_disc.core_temp_c = a.x();
+        w.ground.grip = a.x();
+        w.ground.surface = surface_named(a.s());
+    }
+    a.done();
+    for _ in 0..steps {
+        car.update_thermal(dt);
+    }
+    let mut got = vec![];
+    for w in &car.wheels {
+        got.extend(w.band_temps_c);
+        got.extend(w.band_carcass_temps_c);
+        got.extend(w.band_core_temps_c);
+        got.extend(w.band_flash_c);
+        got.extend([w.surface_temp_c, w.flash_temp_c, w.core_temp_c]);
+        got.extend(w.band_wear);
+        got.extend(w.band_wear_grip);
+        got.push(w.wear);
+        got.extend(w.band_heat_history_ks);
+        got.extend(w.band_heat_grip);
+        got.extend(w.circumferential_wear.map(f64::from));
+        got.extend([f64::from(w.circumferential_temps_c[3]), w.flat_spot_severity, w.grain_level, w.blister_level, w.dirty_level]);
+        let d = &w.brake_disc;
+        got.extend([d.surface_temp_c, d.core_temp_c, d.pad_glazing_factor, d.mu_factor, d.disc_thickness_mm, w.rim_temp_c, w.gas_temp_c, w.pressure_psi]);
+    }
+    let want = hx(outs);
+    assert_eq!(got.len(), want.len(), "ct count");
+    c.all("thermal", &got, &want, true);
+}
+
+/// `cc`: `stepCoolant` and `coolantDerate`.
+fn car_coolant(c: &mut Check, ins: &[&str], outs: &[&str], cf: &Configs) {
+    let mut car = new_car(cf, ins[0]);
+    let mut a = Ins { f: ins, i: 1 };
+    car.quaternion = a.q();
+    car.velocity = a.v();
+    car.ice_mechanical_power_w = a.x();
+    car.engine_omega = a.x();
+    car.cooling_steps.radiator = a.x();
+    car.coolant_temp_c = a.x();
+    car.ambient_c = a.x();
+    let dt = a.x();
+    a.done();
+    car.update_basis();
+    car.step_coolant(dt);
+    c.all("coolant", &[car.coolant_temp_c, car.coolant_derate()], &hx(outs), true);
+}
+
 fn v3(f: &[&str]) -> Vec3 {
     Vec3::new(hex_f64(f[0]), hex_f64(f[1]), hex_f64(f[2]))
 }
@@ -530,13 +767,16 @@ fn vehicle_helpers_match_the_ts() {
             "vehicle_state" => match tag {
                 "co" => car_static(&mut c, ins, &outs, &cf),
                 "cs" => car_state_after(&mut c, ins, &outs, &cf),
+                "cm" => car_body(&mut c, ins, &outs, &cf),
+                "ct" => car_thermal(&mut c, ins, &outs, &cf),
+                "cc" => car_coolant(&mut c, ins, &outs, &cf),
                 t => panic!("tag {t}"),
             },
             m => panic!("module {m}"),
         }
     }
     let cases = c.report();
-    for (module, min) in [("constants", 6), ("heat_wear_flat", 400), ("springs_dampers", 850), ("tyres", 1000), ("math3d", 240), ("vehicle_state", 60)] {
+    for (module, min) in [("constants", 6), ("heat_wear_flat", 400), ("springs_dampers", 850), ("tyres", 1000), ("math3d", 240), ("vehicle_state", 140)] {
         assert!(cases.get(module).copied().unwrap_or(0) >= min, "{module}: {:?} cases", cases.get(module));
     }
 }

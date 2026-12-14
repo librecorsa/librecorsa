@@ -413,6 +413,172 @@ for (let ci = 0; ci < CONFIGS.length; ci++) {
   }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// VehiclePhysics: the body helpers (`cm`), heat (`ct`) and coolant (`cc`) on a car posed at random. Inputs set on the
+// TS car are listed in the order the Rust sets them.
+
+const u3 = () => [uni(-1, 1), uni(-1, 1), uni(-1, 1)];
+const randQuat = () => new Quaternion(uni(-1, 1), uni(-1, 1), uni(-1, 1), uni(-1, 1)).normalize();
+reseed(0x626f6479);
+for (let c = 0; c < 30; c++) {
+  const ci = c % 3;
+  const car = newCar(ci);
+  const fuel = uni(0, 80), q = randQuat(), pos = [uni(-500, 500), uni(-5, 5), uni(-500, 500)], vel = u3().map((x) => 60 * x), av = u3().map((x) => 2 * x);
+  car.setFuelMass(fuel);
+  car.quaternion.copy(q);
+  car.position.set(pos[0], pos[1], pos[2]);
+  car.velocity.set(vel[0], vel[1], vel[2]);
+  car.angularVelocity.set(av[0], av[1], av[2]);
+  car.updateBasis();
+  const ins = [hex(fuel), ...qh(q), ...pos.map(hex), ...vel.map(hex), ...av.map(hex)];
+  const basis = [...v3h(car.wheels[0].hardpoint), ...v3h(new Vector3().setFromMatrixColumn(new Matrix4().makeRotationFromQuaternion(q), 0))];
+  // forces
+  const f = u3().map((x) => 5000 * x), p = [pos[0] + uni(-2, 2), pos[1] + uni(-1, 1), pos[2] + uni(-3, 3)];
+  const air = u3().map((x) => 80 * x), perMs = uni(0, 20), centreY = c % 2 ? undefined : uni(-0.3, 0.5);
+  car.force.set(0, 0, 0);
+  car.torque.set(0, 0, 0);
+  car.addForceAt(new Vector3(...f), new Vector3(...p));
+  const fAt = [...v3h(car.force), ...v3h(car.torque)];
+  if (centreY === undefined) car.addDragAtCentre(new Vector3(...air), perMs);
+  else car.addDragAtCentre(new Vector3(...air), perMs, centreY);
+  const fDrag = [...v3h(car.force), ...v3h(car.torque)];
+  const roll = car.rollMomentOf(new Vector3(...f), new Vector3(...p));
+  ins.push(...f.map(hex), ...p.map(hex), ...air.map(hex), hex(perMs), opt(centreY));
+  // inertia and impulses
+  const iv = u3().map((x) => 100 * x), r = u3(), d = new Vector3(...u3()).normalize(), j = u3().map((x) => 200 * x);
+  const ii = car.applyInverseInertia(new Vector3(...iv), new Vector3());
+  const ima = car.inverseMassAlong(new Vector3(...r), d);
+  car.applyImpulseAt(new Vector3(...j), new Vector3(...r));
+  ins.push(...iv.map(hex), ...r.map(hex), ...v3h(d), ...j.map(hex));
+  const imp = [...v3h(ii), hex(ima), ...v3h(car.velocity), ...v3h(car.angularVelocity)];
+  // chassis twist
+  const tw = [uni(-3000, 3000), uni(-3000, 3000), uni(-0.05, 0.05), uni(-1, 1), pick([1, 0.5, 2.2]), pick([0.0005, 0.002])];
+  car.rollTorqueFront = tw[0];
+  car.rollTorqueRear = tw[1];
+  car.chassisTwistRad = tw[2];
+  car.chassisTwistVelRadS = tw[3];
+  car.setChassisTorsionScale(tw[4]);
+  car.stepChassisTwist(tw[5]);
+  ins.push(...tw.map(hex));
+  const twist = [car.chassisTwistRad, car.chassisTwistVelRadS, car.rollTorqueFront, car.axleTwistRad(true), car.axleTwistRad(false)].map(hex);
+  // hub inertia
+  const bsf = u3().map((x) => 20 * x), prevAv = u3(), prevSet = rand() < 0.7, twisting = rand() < 0.5, h = pick([0.0005, 0.001]);
+  car.force.set(0, 0, 0);
+  car.torque.set(0, 0, 0);
+  car.rollTorqueFront = 0;
+  car.rollTorqueRear = 0;
+  car.bodySpecificForce.set(bsf[0], bsf[1], bsf[2]);
+  car.hubPrevAngVel.set(prevAv[0], prevAv[1], prevAv[2]);
+  car.hubPrevAngVelSet = prevSet;
+  car.addHubInertiaMoments(h, twisting);
+  ins.push(...bsf.map(hex), ...prevAv.map(hex), b01(prevSet), b01(twisting), hex(h));
+  const hub = [...v3h(car.force), ...v3h(car.torque), hex(car.rollTorqueFront), hex(car.rollTorqueRear), ...v3h(car.hubPrevAngVel)];
+  // wheel helpers
+  const wi = c % 4, w = car.wheels[wi];
+  const wIn = [uni(-2, 2), uni(-300, 300), uni(-0.6, 0.6), uni(-2, 2), uni(-2, 2), uni(-0.05, 0.4), b01(rand() < 0.5), uni(0, 1), uni(0.2, 0.45)];
+  w.compressionVel = wIn[0];
+  w.omega = wIn[1];
+  w.steerRad = wIn[2];
+  w.hardpointWorld.set(pos[0] + wIn[3], 0.3, pos[2] + wIn[4]);
+  w.ground.height = wIn[5];
+  w.grounded = wIn[6] === '1';
+  w.ground.ny = wIn[7] as number;
+  w.hubY = wIn[8];
+  const fw = new Vector3(...u3()).normalize();
+  const edges = new Float64Array(4);
+  car.treadEdgesXZ(wi, edges);
+  ins.push(String(wi), ...wIn.map((x) => (typeof x === 'string' ? x : hex(x))), ...v3h(fw));
+  const wheel = [hex(car.wheelGyroSteerNm(w, fw)), ...[...edges].map(hex), hex(car.tyreBottomY(w))];
+  // wear to cliff, brake bias, tow, evolution, water
+  const bw = car.wheels.flatMap(() => [uni(0, 1), uni(0, 1), uni(0, 1)]);
+  car.wheels.forEach((x: any, k: number) => (x.bandWear = bw.slice(3 * k, 3 * k + 3)));
+  const mode = pick(['PSH', 'RAC', 'BAL', 'LIC', 'CHR']), ebb = uni(-6, 6), bbSet = uni(0.2, 0.95);
+  car.performanceMode = mode;
+  car.ebbUser = ebb;
+  const bbGet = car.brakeBias;
+  car.brakeBias = bbSet;
+  const tow = pick([1, uni(0.5, 1), NaN]), dmg = pick([1, uni(1, 1.3), Infinity]);
+  car.setAeroWakeState(null, tow, dmg);
+  const evo = { gripMultiplier: pick([1, uni(0.9, 1.05), NaN]), marbleLevel: pick([0, uni(0, 1), NaN]), trackTempC: pick([uni(10, 50), NaN]),
+    wheelGripMultiplier: [0, 1, 2, 3].map(() => pick([uni(0.9, 1.05), NaN])), wheelMarbleLevel: [0, 1, 2, 3].map(() => pick([uni(0, 1), NaN])) };
+  car.setTrackEvolutionSample({ ...vp.DEFAULT_TRACK_EVOLUTION_SAMPLE ?? {}, ...evo });
+  const water = pick([0, uni(0, 3)]), wheelWater = [0, 1, 2, 3].map(() => pick([0, uni(0, 3)])), wetness = uni(0, 1);
+  car.waterMm = water;
+  car.wheelWaterMm = wheelWater;
+  car.wetness = wetness;
+  ins.push(...bw.map(hex), mode, hex(ebb), hex(bbSet), hex(tow), hex(dmg), hex(evo.gripMultiplier), hex(evo.marbleLevel), hex(evo.trackTempC),
+    ...evo.wheelGripMultiplier.map(hex), ...evo.wheelMarbleLevel.map(hex), hex(water), ...wheelWater.map(hex), hex(wetness));
+  const misc = [car.tyreWearToCliff(), bbGet, car.ebbUser, car.towDragMultiplier, car.damageDragMult, ...car.wheelEvoGrip, ...car.wheelMarbleLevel,
+    car.trackTempC, ...[0, 1, 2, 3].flatMap((k) => [car.wheelWaterDepthMm(k), car.wheelWetness(k)])].map(hex);
+  line('cm', [String(ci), ...ins], [...basis, ...fAt, ...fDrag, hex(roll), ...imp, ...twist, ...hub, ...wheel, ...misc]);
+}
+
+reseed(0x68656174);
+const SURF = ['road', 'kerb', 'grass', 'gravel', 'runoff'];
+for (let c = 0; c < 12; c++) {
+  const ci = c % 3;
+  const car = newCar(ci);
+  const names = Object.keys(CONFIGS[ci].tyreCompounds).filter((k) => CONFIGS[ci].tyreCompounds[k]);
+  const name = pick(names);
+  car.setCompound(name);
+  const inRace = rand() < 0.7, water = pick([0, 0, uni(0, 2)]), spd = uni(0, 80), steps = 1 + Math.floor(rand() * 3), dt = pick([0.002, 0.0005]);
+  car.inRace = inRace;
+  car.waterMm = water;
+  car.velocity.set(0, 0, spd);
+  car.aeroWake = { ...car.aeroWake, sprayIntensity: pick([0, uni(0, 1)]) };
+  const ins: string[] = [String(ci), name, b01(inRace), hex(water), hex(spd), hex(car.aeroWake.sprayIntensity), String(steps), hex(dt)];
+  for (const w of car.wheels) {
+    const a = uni(0, 1), b = uni(0, 1 - a);
+    const set: [string, number][] = [
+      ['fx', uni(-6000, 6000)], ['fy', uni(-8000, 8000)], ['fz', pick([0, uni(500, 9000)])], ['vx', uni(-spd, spd)], ['vy', uni(-3, 3)],
+      ['slipVelX', uni(-8, 8)], ['muY', uni(0.8, 1.8)], ['combinedSlip', uni(0, 2.5)], ['omega', uni(-10, 250)], ['rollingRadius', uni(0.3, 0.36)],
+      ['rotationRad', uni(-50, 50)], ['brakeFrictionTorqueNm', uni(0, 4000)], ['rimTempC', uni(40, 150)], ['gasTempC', uni(40, 130)],
+      ['grainLevel', uni(0, 0.5)], ['blisterLevel', uni(0, 0.5)], ['dirtyLevel', uni(0, 1)],
+    ];
+    for (const [k, v] of set) w[k] = v;
+    w.bandLoadShares = [a, b, 1 - a - b];
+    w.bandTempsC = [uni(30, 140), uni(30, 140), uni(30, 140)];
+    w.bandCarcassTempsC = [uni(30, 130), uni(30, 130), uni(30, 130)];
+    w.bandCoreTempsC = [uni(30, 120), uni(30, 120), uni(30, 120)];
+    w.bandWear = [uni(0, 0.6), uni(0, 0.6), uni(0, 0.6)];
+    w.circumferentialWear[Math.floor(rand() * 16)] = uni(0, 0.2);
+    w.brakeDisc.surfaceTempC = uni(100, 900);
+    w.brakeDisc.coreTempC = uni(100, 800);
+    w.ground.grip = uni(0.6, 1);
+    const surf = pick(SURF);
+    w.ground.surface = surf;
+    ins.push(...set.map(([, v]) => hex(v)), ...w.bandLoadShares.map(hex), ...w.bandTempsC.map(hex), ...w.bandCarcassTempsC.map(hex),
+      ...w.bandCoreTempsC.map(hex), ...w.bandWear.map(hex), ...[...w.circumferentialWear].map(hex), hex(w.brakeDisc.surfaceTempC),
+      hex(w.brakeDisc.coreTempC), hex(w.ground.grip), surf);
+  }
+  for (let k = 0; k < steps; k++) car.updateThermal(dt);
+  const outs = car.wheels.flatMap((w: any) => [
+    ...w.bandTempsC, ...w.bandCarcassTempsC, ...w.bandCoreTempsC, ...w.bandFlashC, w.surfaceTempC, w.flashTempC, w.coreTempC,
+    ...w.bandWear, ...w.bandWearGrip, w.wear, ...w.bandHeatHistoryKs, ...w.bandHeatGrip, ...w.circumferentialWear, w.circumferentialTempsC[3],
+    w.flatSpotSeverity, w.grainLevel, w.blisterLevel, w.dirtyLevel, w.brakeDisc.surfaceTempC, w.brakeDisc.coreTempC, w.brakeDisc.padGlazingFactor,
+    w.brakeDisc.muFactor, w.brakeDisc.discThicknessMm, w.rimTempC, w.gasTempC, w.pressurePsi,
+  ]);
+  line('ct', ins, outs.map(hex));
+}
+
+reseed(0x636f6f6c);
+for (let c = 0; c < 40; c++) {
+  const ci = c % 3;
+  const car = newCar(ci);
+  const q = randQuat(), vel = u3().map((x) => 90 * x), ice = uni(0, 7e5), omega = uni(0, 1500), rad = pick([0, -2, 3, uni(-5, 5)]);
+  const temp = uni(60, 130), amb = uni(-5, 45), dt = pick([0.002, 0.1, 1]);
+  car.quaternion.copy(q);
+  car.velocity.set(vel[0], vel[1], vel[2]);
+  car.iceMechanicalPowerW = ice;
+  car.engineOmega = omega;
+  car.coolingSteps.radiator = rad;
+  car.coolantTempC = temp;
+  car.ambientC = amb;
+  car.updateBasis();
+  car.stepCoolant(dt);
+  line('cc', [String(ci), ...qh(q), ...vel.map(hex), hex(ice), hex(omega), hex(rad), hex(temp), hex(amb), hex(dt)], [hex(car.coolantTempC), hex(car.coolantDerate())]);
+}
+
 const file = path.join(crateDir, 'tests/oracle/vehicle_helpers_ts.txt');
 writeFileSync(file, out.join('\n') + '\n');
 console.log(`${out.length} lines, ${out.join('\n').length} bytes -> ${file}`);

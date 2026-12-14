@@ -5,11 +5,13 @@
 //! - [`config_ext`]: the `F12026CarConfig.ts` helpers the config module lacks.
 //! - [`helpers`]: the module's pure helpers and constants.
 //! - [`state`]: the `VehiclePhysics` struct, its constructor and state methods.
+//! - [`thermal`]: tyre, brake, rim, gas and coolant heat.
 
 pub mod config_ext;
 pub mod helpers;
 pub mod math3d;
 pub mod state;
+pub mod thermal;
 
 pub use helpers::*;
 pub use math3d::{EulerOrder, Quat, Vec3};
