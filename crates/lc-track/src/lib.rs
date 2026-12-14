@@ -8,7 +8,8 @@
 //! - [`evolution`]: the 256 × 5 rubber / marble / temperature grid and its
 //!   64-sector flux for the renderer.
 //!
-//! Ported line by line from the TypeScript sim (`src/lib/sim/`). `no_std` without `alloc`:
+//! Ported line by line from the TypeScript sim (`src/lib/sim/`), checked against
+//! vectors the TS modules produced (`tests/oracle/`). `no_std` without `alloc`:
 //! nothing here can touch the heap. Transcendentals come from `lc_math::det64`.
 
 #![cfg_attr(not(test), no_std)]
