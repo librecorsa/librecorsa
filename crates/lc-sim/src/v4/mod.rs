@@ -15,6 +15,7 @@
 //! - [`suspension_v4`]: the closed-form double-wishbone solve, the axle's hubs with their heave inerter, implicit
 //!   dampers and packers, and the setup that scales them.
 //! - [`aero_v4`]: the 4D aero map over both ride heights, yaw and roll, with the floor's stall and the wing clicks.
+//! - [`wake_v4`]: each car's trail of 40 wind-borne wake parcels, and the tow, dirty air and lost cooling a follower meets.
 
 pub mod aero_v4;
 pub mod belt;
@@ -22,6 +23,7 @@ pub mod brush_v4;
 pub mod flat_spot_v4;
 pub mod suspension_v4;
 pub mod thermal_v4;
+pub mod wake_v4;
 pub mod wet_v4;
 
 /// Which physics a car runs.
