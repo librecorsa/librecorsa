@@ -36,6 +36,8 @@ use crate::tyre_flash_thermal::evaluate_dry_overheat_grip;
 use crate::v4::PhysicsModel;
 use crate::v4::belt::{BeltLoads, BeltParams, PatchCoupling};
 use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4, smooth_sign};
+use crate::v4::thermal_v4::tread_condition_grip;
+use crate::v4::wet_v4::{WetV4Input, WetV4Output, wet_v4};
 use crate::wet_tyres::{
     SLICK_TRAITS, dynamic_bristle_relaxation_scale, evaluate_wlf_grip_multiplier, hydrodynamic_drag_n, surface_wet_multiplier,
     wet_grip_factor, wet_pneumatic_trail_scale,
@@ -318,11 +320,19 @@ impl VehiclePhysics {
             let geo_width = geo.width;
             let model = &tyre.data.model_data;
             let g = w.ground;
+            // V4 (a brush tyre): its own belt, flat spots, water and tread condition
+            let v4 = self.model == PhysicsModel::V4 && tyre.brush.is_some();
             // A tyre whose data states its growth with spin runs on the grown radius: contact, rolling radius and all
             let r0 = geo.radius + geo.radius_growth_per_rad_s.unwrap_or(0.0) * js::min(w.omega.abs(), MAX_GROWTH_SPIN_RADS);
             let d_r = if geo.radius_growth_per_rad_s.is_some() { 0.0 } else { tyre_centrifugal_growth_m(w.omega) };
             let mut flat_s = FlatSpotSample::default();
-            let flat = if w.flat_spot_severity > FLAT_SPOT_ACTIVE_SEVERITY {
+            let flat = if v4 {
+                // V4: the 64-bin profile read through the patch
+                let fs = self.v4_heat.flat[i].sample(w.rotation_rad, w.omega, r0, w.patch_half_length_m);
+                flat_s.radius_drop_m = fs.radius_drop_m;
+                flat_s.radius_drop_rate_ms = fs.radius_drop_rate_ms;
+                fs.radius_drop_m > 0.0
+            } else if w.flat_spot_severity > FLAT_SPOT_ACTIVE_SEVERITY {
                 let wear = sectors_f64(&w.circumferential_wear);
                 evaluate_flat_spot_geometry(w.flat_spot_severity, w.rotation_rad, w.omega, &wear, r0, w.patch_half_length_m, &mut flat_s);
                 true
@@ -333,8 +343,7 @@ impl VehiclePhysics {
             w.flat_spot_radius_drop_m = flat_drop_m;
             let r_eff = r0 - flat_drop_m;
             w.vertical_rate = vertical_rate;
-            // V4 (a brush tyre): the belt on its sidewall, its springs at this pressure, its mass out of the hub's
-            let v4 = self.model == PhysicsModel::V4 && tyre.brush.is_some();
+            // V4: the belt on its sidewall, its springs at this pressure, its mass out of the hub's
             let belt = if v4 {
                 Some(v4_belt(geo.radius, geo.rim_radius, geo_width, unsprung_mass, w.pressure_psi, tyre.data.pressure_data.optimal_psi))
             } else {
@@ -484,6 +493,8 @@ impl VehiclePhysics {
 
             let mut fx = 0.0;
             let mut fy = 0.0;
+            // V4: the water under each strip
+            let mut wv4: Option<WetV4Output> = None;
             // V4: the brush's longitudinal and cornering slip stiffness this sub-step
             let mut v4_stiffness = [0.0f64; 2];
             // The driver's share of this wheel's steer angle (the rest is toe and compliance)
@@ -521,7 +532,10 @@ impl VehiclePhysics {
                 let pressure_grip = tyre_pressure_grip(&td.pressure_data, w.pressure_psi);
                 w.thermal_grip = thermal;
                 // Wear, graining, blistering, dirt and flat-spots
-                let tread_grip = if tyre.brush.is_some() {
+                let tread_grip = if v4 {
+                    // V4: curing, the blister cliff and graining, below
+                    1.0
+                } else if tyre.brush.is_some() {
                     1.0 / (1.0 + 0.2 * w.blister_level)
                 } else {
                     (1.0 - 0.08 * w.grain_level) * (1.0 - 0.12 * w.blister_level)
@@ -534,8 +548,23 @@ impl VehiclePhysics {
                 // Water: the tyre's response and the surface's
                 let severity = self.realism.wet_severity;
                 let traits = td.wet_traits.as_ref().unwrap_or(&SLICK_TRAITS);
+                if v4 && w_water_mm > 0.0 {
+                    let wi = WetV4Input {
+                        fz,
+                        shares: sh,
+                        half_length_m: lc_track::enveloping::patch_half_length_m(r0, w.deflection),
+                        width_m: geo_width,
+                        water_mm: w_water_mm,
+                        speed_ms: abs_vx,
+                        wear: w.wear,
+                        severity,
+                    };
+                    wv4 = Some(wet_v4(traits, &wi));
+                }
                 let wet = if w_water_mm > 0.0 {
-                    wet_grip_factor(traits, w_water_mm, abs_vx, severity, w.wear) * surface_wet_multiplier(g.props.wet_friction, w_wetness, severity)
+                    // V4: the film's grip; its aquaplaning is the strips' lift, in the brush
+                    let film = if let Some(o) = wv4.as_ref() { o.film_grip } else { wet_grip_factor(traits, w_water_mm, abs_vx, severity, w.wear) };
+                    film * surface_wet_multiplier(g.props.wet_friction, w_wetness, severity)
                 } else {
                     1.0
                 };
@@ -544,7 +573,11 @@ impl VehiclePhysics {
                 } else {
                     1.0
                 };
-                let base = thermal * wlf_mult * pressure_grip * degradation * g.grip * self.wheel_evo_grip[i] * wet * self.damage_grip[i];
+                let mut base = thermal * wlf_mult * pressure_grip * degradation * g.grip * self.wheel_evo_grip[i] * wet * self.damage_grip[i];
+                if v4 {
+                    let c = &self.v4_heat.corners[i];
+                    base *= tread_condition_grip(c.xi_cure, w.grain_level, w.blister_level);
+                }
 
                 // V4: camber's own slip, fading in with rolling
                 let v4_tan_camber =
@@ -583,29 +616,36 @@ impl VehiclePhysics {
                     // V4: the three-strip brush on the lagged slips, the belt's motion and the road's unevenness
                     tan_peak = brush_peak_slip_tan(bt, fz, base, w.pressure_psi / td.pressure_data.optimal_psi) * (1.0 + w.grain_level);
                     let dz = self.v4.strip_dz[i];
+                    // Lifted strips shed their grip load; the water wedge shortens the patch
+                    let (grip_load, grip_shares, length_scale) =
+                        wv4.as_ref().map_or((1.0, sh, 1.0), |o| (o.grip_load_share, o.grip_shares, o.half_length_scale));
                     let bp = BrushV4Params {
                         tan_peak,
                         long_stiffness_mult: bt.long_stiffness_mult,
-                        half_length_m: lc_track::enveloping::patch_half_length_m(r0, w.deflection),
+                        half_length_m: lc_track::enveloping::patch_half_length_m(r0, w.deflection) * length_scale,
                         width_m: geo_width,
                         slide_level: if model.use_slip_falloff { model.falloff_level } else { 1.0 },
                         strip_rate_n_m: w.vertical_rate / 3.0,
                     };
                     let bi = BrushV4Input {
-                        fz,
+                        fz: fz * grip_load,
                         mu_x,
                         mu_y,
                         kappa: w.slip_ratio,
                         tan_alpha: w.tan_slip_angle,
                         tan_alpha_camber: v4_tan_camber,
                         inward,
-                        shares: sh,
+                        shares: grip_shares,
                         // The probe's strips run right to left; a left wheel's inner strip is its right one
                         strip_dz: if w.is_left { dz } else { [dz[2], dz[1], dz[0]] },
                         vsx: vsx_p,
                         vsy: vy_p,
                     };
                     brush_v4(&bp, &bi, &mut v4o);
+                    // The strips' sliding work, for the heat step
+                    for st in 0..3 {
+                        self.v4.strip_energy_j[i][st] += v4o.strip_power_w[st] * h;
+                    }
                     fx = v4o.fx;
                     fy = v4o.fy;
                     s = v4o.slip_norm;
@@ -687,13 +727,13 @@ impl VehiclePhysics {
                 w.circle_fraction = js::min(use_, 1.0);
 
                 // Self-aligning moment: pneumatic trail collapsing toward the limit and over standing water
-                let wet_trail_mult = if w_water_mm > 0.0 { wet_pneumatic_trail_scale(traits, w_water_mm, abs_vx, w.wear) } else { 1.0 };
+                let wet_trail_mult = if !v4 && w_water_mm > 0.0 { wet_pneumatic_trail_scale(traits, w_water_mm, abs_vx, w.wear) } else { 1.0 };
                 // The pneumatic trail at zero slip is a third of the patch half-length, or the tyre's own share of it
                 w.patch_half_length_m = contact_half_length_m(r0, w.deflection);
                 let trail0 = model.trail_share.map_or(w.patch_half_length_m / 3.0, |t| w.patch_half_length_m * t);
                 if v4 {
                     // V4: the brush's own trail; the belt carries it to the rim and the rack below
-                    w.mz = v4o.mz_align * wet_trail_mult;
+                    w.mz = v4o.mz_align;
                     w.mz_rack = w.mz;
                     w.mx = v4o.mx_overturn;
                     w.pneumatic_trail_m = v4o.pneumatic_trail_m;
@@ -775,7 +815,16 @@ impl VehiclePhysics {
                 tyre_torque[i] = -fx * w.rolling_radius;
             }
             // Per-wheel hydrodynamic water-wedge drag: acts on the hub/chassis
-            let hydro_drag = if w_water_mm > 0.0 && vx > 0.5 { hydrodynamic_drag_n(w_water_mm, abs_vx, geo_width, fz) } else { 0.0 };
+            let hydro_drag = if v4 {
+                // V4: the water the tread cannot clear, ploughed
+                w.hydroplane_ratio = wv4.as_ref().map_or(0.0, |o| o.hydroplane_ratio);
+                w.water_flux = wv4.as_ref().map_or(0.0, |o| o.water_flux_l_s);
+                if vx > 0.5 { wv4.as_ref().map_or(0.0, |o| o.drag_n) } else { 0.0 }
+            } else if w_water_mm > 0.0 && vx > 0.5 {
+                hydrodynamic_drag_n(w_water_mm, abs_vx, geo_width, fz)
+            } else {
+                0.0
+            };
             fx -= hydro_drag;
             w.fx = fx;
             w.fy = fy;
@@ -798,7 +847,8 @@ impl VehiclePhysics {
                 } else {
                     0.0
                 };
-                let flat_shake_nm = if w.flat_spot_severity > FLAT_SPOT_ACTIVE_SEVERITY && w.grounded && fz > 0.0 {
+                // V4's flat shakes the rack through the belt and the load; no synthetic thump on top
+                let flat_shake_nm = if !v4 && w.flat_spot_severity > FLAT_SPOT_ACTIVE_SEVERITY && w.grounded && fz > 0.0 {
                     let wear = sectors_f64(&w.circumferential_wear);
                     FLAT_SPOT_SYNTHETIC_FFB_SHARE * flat_spot_thump_nm(w.flat_spot_severity, w.rotation_rad, w.omega, static_load, &wear)
                 } else {
@@ -855,6 +905,9 @@ impl VehiclePhysics {
             let hub_acc = (fz_hub * g.ny - link * ey.y) / hub_mass - G;
             if v4 {
                 self.v4.hub_acc[i] = hub_acc;
+                self.v4.strip_time_s[i] += h;
+                // A locked wheel scrubs the tread under its patch
+                self.v4_heat.flat[i].abrade(w.rotation_rad, w.omega, w.rolling_radius, vx, w.slip_ratio, fz, w.mu_x, w.patch_half_length_m, h);
             }
             w.hub_vy += hub_acc * h;
             w.hub_y += w.hub_vy * h;

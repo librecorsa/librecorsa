@@ -45,8 +45,9 @@ use crate::suspension_kinematics::{
     AxleKinematicsState, DoubleWishboneHardpoints, DoubleWishboneOptions, KinematicsGeometry, build_double_wishbone_hardpoints,
     create_axle_kinematics_state,
 };
-use crate::tyre_pressure::tyre_gauge_pressure_of_gas;
-use crate::v4::{PhysicsModel, V4TyreState};
+use crate::tyre_pressure::{ATMOSPHERIC_PRESSURE_PSI, tyre_gauge_pressure_of_gas};
+use crate::v4::thermal_v4::ThermalV4Corner;
+use crate::v4::{PhysicsModel, V4HeatState, V4TyreState};
 use crate::wet_tyres::wetness_from_water;
 
 /// The most events a car holds between drains.
@@ -185,6 +186,10 @@ pub struct WheelState {
     pub pneumatic_trail_m: f64,
     /// V4: load-weighted share of the patch sliding (0–1); 0 under V3.
     pub sliding_fraction: f64,
+    /// V4: load-weighted hydroplaning lift against full (0 on the road … 1 aquaplaning); 0 under V3.
+    pub hydroplane_ratio: f64,
+    /// V4: water swept by the tyre (L/s); 0 under V3.
+    pub water_flux: f64,
     pub camber_left_rad: f64,
     pub mu_y: f64,
     pub mu_x: f64,
@@ -438,6 +443,8 @@ pub struct VehiclePhysics {
     pub model: PhysicsModel,
     /// The V4 tyre's own state (belts and the contact's slip lag); untouched under V3.
     pub v4: V4TyreState,
+    /// The V4 tyre's lasting state (pad, curing, gas, flat spots); untouched under V3.
+    pub v4_heat: V4HeatState,
     pub ai_lite_physics: bool,
     pub ai_lod_tier: u8,
     pub ai_far_detail: bool,
@@ -787,6 +794,8 @@ fn make_wheel(i: usize, cfg: &CarPhysicsConfig, a: f64, b: f64, ffb_trail: f64, 
         circle_fraction: 0.0,
         pneumatic_trail_m: 0.0,
         sliding_fraction: 0.0,
+        hydroplane_ratio: 0.0,
+        water_flux: 0.0,
         camber_left_rad: 0.0,
         mu_y: 0.0,
         mu_x: 0.0,
@@ -1042,6 +1051,7 @@ impl VehiclePhysics {
         let mut car = Self {
             model,
             v4: V4TyreState::default(),
+            v4_heat: V4HeatState::default(),
             ai_lite_physics: false,
             ai_lod_tier: 1,
             ai_far_detail: false,
@@ -1467,6 +1477,17 @@ impl VehiclePhysics {
             let thickness = w.brake_disc.initial_thickness_mm;
             reset_brake_disc_state(&mut w.brake_disc, disc_c, compound, pad, thickness);
             w.pressure_psi = tyre_gauge_pressure_of_gas(w.cold_pressure_psi, cold_ref_c, w.gas_temp_c, stretch);
+            // V4: a fresh, sealed, uncured tyre, round, its pad at the disc's temperature
+            self.v4_heat.corners[i] = ThermalV4Corner::at(start_c, disc_c, w.pressure_psi);
+            self.v4_heat.flat[i].clear();
+        }
+    }
+
+    /// V4: opens a leak in `wheel`'s tyre (`leak_per_s` ≈ 0.02 a slow puncture, ≈ 2 a blow-out). The gas bleeds
+    /// out through the next heat steps and the belt's stiffness falls with the pressure. No effect under V3.
+    pub fn puncture_tyre(&mut self, wheel: usize, leak_per_s: f64) {
+        if wheel < 4 {
+            self.v4_heat.corners[wheel].puncture(leak_per_s);
         }
     }
 
@@ -1477,6 +1498,12 @@ impl VehiclePhysics {
             let (cold_ref_c, stretch) = (rt.data.pressure_data.cold_ref_c, rt.rim_gas.carcass_volume_stretch_per_psi);
             let w = &mut self.wheels[i];
             w.pressure_psi = tyre_gauge_pressure_of_gas(w.cold_pressure_psi, cold_ref_c, w.gas_temp_c, stretch);
+            if self.model == PhysicsModel::V4 {
+                // V4: the cavity holds only what gas a puncture has left
+                let m = self.v4_heat.corners[i].gas_mass_ratio;
+                w.pressure_psi = js::max(0.0, (w.pressure_psi + ATMOSPHERIC_PRESSURE_PSI) * m - ATMOSPHERIC_PRESSURE_PSI);
+                self.v4_heat.corners[i].pressure_psi = w.pressure_psi;
+            }
         }
     }
 

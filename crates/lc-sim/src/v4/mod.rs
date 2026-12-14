@@ -42,4 +42,22 @@ pub struct V4TyreState {
     pub kerb_fraction: [f64; 4],
     /// Each hub's vertical acceleration last sub-step (m/s²): the belt's frame accelerates with it.
     pub hub_acc: [f64; 4],
+    /// Each strip's sliding work since the corner's last heat step (J), and the time it covers (s).
+    pub strip_energy_j: [[f64; 3]; 4],
+    pub strip_time_s: [f64; 4],
+}
+
+/// The V4 tyre's lasting state: what a tyre carries through a placement and across a stint (heat beyond the V3
+/// nodes, curing, gas, flat spots), for the four corners (FL, FR, RL, RR). The tread, carcass, gas and rim
+/// temperatures live on the V3 wheel state and are read from it each heat step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct V4HeatState {
+    pub corners: [thermal_v4::ThermalV4Corner; 4],
+    pub flat: [flat_spot_v4::FlatSpotV4; 4],
+}
+
+impl Default for V4HeatState {
+    fn default() -> Self {
+        Self { corners: [thermal_v4::ThermalV4Corner::at(20.0, 20.0, 0.0); 4], flat: [flat_spot_v4::FlatSpotV4::default(); 4] }
+    }
 }

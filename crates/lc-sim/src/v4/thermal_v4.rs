@@ -132,6 +132,22 @@ pub fn blister_cliff_grip(blister: f64, p: &TreadConditionParams) -> f64 {
     1.0 - p.blister_cliff_loss * smoothstep(blister, p.blister_cliff[0], p.blister_cliff[1])
 }
 
+/// The blister cliff's span in blister level.
+pub const BLISTER_CLIFF: [f64; 2] = [0.35, 0.55];
+/// Grip lost over the blister cliff.
+pub const BLISTER_CLIFF_LOSS: f64 = 0.2;
+/// Grip a fully grained tread loses.
+pub const GRAIN_GRIP_LOSS: f64 = 0.06;
+
+/// The V4 tread's condition grip: curing, the blister cliff and graining (replacing the V3 tread's blister and
+/// grain factors).
+#[must_use]
+pub fn tread_condition_grip(xi_cure: f64, grain: f64, blister: f64) -> f64 {
+    let cure = CureParams::default();
+    let cliff = 1.0 - BLISTER_CLIFF_LOSS * smoothstep(blister, BLISTER_CLIFF[0], BLISTER_CLIFF[1]);
+    cure_grip(xi_cure, &cure) * cliff * (1.0 - GRAIN_GRIP_LOSS * js::min(1.0, js::max(0.0, grain)))
+}
+
 /// The brake pad's own node.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PadParams {
@@ -252,8 +268,8 @@ impl ThermalV4Params {
                 scrub_rate: 0.035,
                 blister_onset_c: rt.grain.blister_above,
                 blister_rate: 0.0035,
-                blister_cliff: [0.35, 0.55],
-                blister_cliff_loss: 0.2,
+                blister_cliff: BLISTER_CLIFF,
+                blister_cliff_loss: BLISTER_CLIFF_LOSS,
             },
             pad: PadParams::for_compound(compound),
         }
