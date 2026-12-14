@@ -34,7 +34,7 @@ use crate::suspension_kinematics::solve_axle_kinematics_3d;
 use crate::tyre_aux::tyre_centrifugal_growth_m;
 use crate::tyre_flash_thermal::evaluate_dry_overheat_grip;
 use crate::v4::PhysicsModel;
-use crate::v4::belt::{BeltLoads, BeltParams};
+use crate::v4::belt::{BeltLoads, BeltParams, PatchCoupling};
 use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4, smooth_sign};
 use crate::wet_tyres::{
     SLICK_TRAITS, dynamic_bristle_relaxation_scale, evaluate_wlf_grip_multiplier, hydrodynamic_drag_n, surface_wet_multiplier,
@@ -434,11 +434,14 @@ impl VehiclePhysics {
             w.slip_vel_x = vsx;
             // V4: the belt's own motion at the patch adds to the slip velocities
             let (vsx_p, vy_p) = if v4 {
-                let b = &self.v4.belts[i];
-                (vsx - (b.vel[0] - w.rolling_radius * b.ang_vel[1]), vy + b.vel[1] + w.loaded_radius * b.ang_vel[0])
+                let pv = self.v4.belts[i].patch_velocity(w.rolling_radius, w.loaded_radius);
+                (vsx - pv[0], vy + pv[1])
             } else {
                 (vsx, vy)
             };
+            // V4: how much of the slip this sub-step's lag takes up, per m/s of patch velocity (the patch's grip on the
+            // belt's motion, solved implicitly in the belt)
+            let mut v4_slip_gain = 0.0;
             if v4 {
                 // V4: both slips relax exactly over about the patch half-length
                 let lag = &mut self.v4.slip_lag;
@@ -446,6 +449,7 @@ impl VehiclePhysics {
                     let v_reg = js::max(abs_vx, V4_MIN_RELAX_SPEED_MS);
                     let sigma = js::max(lc_track::enveloping::patch_half_length_m(r0, w.deflection), V4_MIN_RELAXATION_M);
                     let f = lc_math::relaxation_factor(v_reg, h, sigma);
+                    v4_slip_gain = (1.0 - f) / v_reg;
                     lag.slip_long[i] = relax(lag.slip_long[i], clamp(vsx_p / v_reg, -5.0, 5.0), f);
                     lag.slip_lat[i] = relax(lag.slip_lat[i], clamp(vy_p / v_reg, -5.0, 5.0), f);
                 } else {
@@ -480,6 +484,8 @@ impl VehiclePhysics {
 
             let mut fx = 0.0;
             let mut fy = 0.0;
+            // V4: the brush's longitudinal and cornering slip stiffness this sub-step
+            let mut v4_stiffness = [0.0f64; 2];
             // The driver's share of this wheel's steer angle (the rest is toe and compliance)
             let cmd_steer_rad = if w.is_front { -inp.steer * self.max_steer_rad } else { 0.0 };
             if fz > 0.0 {
@@ -605,6 +611,7 @@ impl VehiclePhysics {
                     s = v4o.slip_norm;
                     cfa = v4o.cornering_stiffness;
                     cfk = v4o.long_stiffness;
+                    v4_stiffness = [v4o.long_stiffness, v4o.cornering_stiffness];
                 } else if let Some(bt) = tyre.brush.as_ref() {
                     // Peak slip angle from the load, the grip state and the pressure; a grained tread peaks later
                     tan_peak = brush_peak_slip_tan(bt, fz, base, w.pressure_psi / td.pressure_data.optimal_psi) * (1.0 + w.grain_level);
@@ -749,7 +756,13 @@ impl VehiclePhysics {
                 let fz_frame = -bp.mass_kg * (self.v4.hub_acc[i] + G) * g.ny;
                 let loads = BeltLoads { force: [fx, fy, fz + fz_frame], moment: [rl * fy + w.mx, -w.rolling_radius * fx, w.mz] };
                 let b = &mut self.v4.belts[i];
-                let rr = b.step(bp, bk, &loads, w.omega, h);
+                let pc = PatchCoupling {
+                    c_long: v4_stiffness[0] * v4_slip_gain,
+                    c_lat: v4_stiffness[1] * v4_slip_gain,
+                    r_roll: w.rolling_radius,
+                    r_loaded: rl,
+                };
+                let rr = b.step_coupled(bp, bk, &loads, w.omega, h, &pc);
                 tyre_torque[i] = rr.my_rim;
                 fx = rr.fx_rim;
                 fy = rr.fy_rim;
@@ -953,7 +966,9 @@ impl VehiclePhysics {
 
 impl VehiclePhysics {
     /// V4: the ground under wheel `i` from the 3 × 5 enveloping patch: its plane, its surface and the road's unevenness
-    /// across the tread. On its side or nose-down the car probes at the hub alone. False when nothing is under it.
+    /// across the tread. An AI-lite car probes at the hub alone, as under V3: it rides the captured plane between its
+    /// probes, and a patch straddling a kerb's edge tilts that plane far past the kerb's top. On its side or nose-down
+    /// any car probes at the hub alone. False when nothing is under it.
     fn v4_envelope(&mut self, i: usize, ground: &dyn GroundQuery) -> bool {
         let (ex, ez) = (self.ex, self.ez);
         let w = &self.wheels[i];
@@ -969,7 +984,7 @@ impl VehiclePhysics {
         let probe_y = p.y + GROUND_PROBE_UP_M;
         self.v4.strip_dz[i] = [0.0; 3];
         self.v4.kerb_fraction[i] = 0.0;
-        if fl < 1e-3 {
+        if self.ai_lite_physics || fl < 1e-3 {
             return ground.query(p.x, p.z, probe_y, &mut self.wheels[i].ground);
         }
         let mut env = EnvelopedContact {

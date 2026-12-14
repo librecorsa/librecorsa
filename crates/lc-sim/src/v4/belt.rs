@@ -173,6 +173,19 @@ pub struct RimReaction {
     pub mz_rim: f64,
 }
 
+/// How the contact patch's grip follows the belt's own motion at the patch (see [`RigidRingBelt::step_coupled`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PatchCoupling {
+    /// Fall of the longitudinal force per m/s of the belt's forward patch velocity (N s/m).
+    pub c_long: f64,
+    /// Fall of the lateral force per m/s of the belt's leftward patch velocity (N s/m).
+    pub c_lat: f64,
+    /// Lever of the wind-up at the patch (the rolling radius, m).
+    pub r_roll: f64,
+    /// Lever of the roll at the patch (the loaded radius, m).
+    pub r_loaded: f64,
+}
+
 /// One belt's state against its rim.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RigidRingBelt {
@@ -210,39 +223,85 @@ impl RigidRingBelt {
     }
 
     /// The belt's velocity correction at the contact patch: its own translation, its wind-up turning the tread
-    /// backward under the wheel (+ wind-up moves the patch −x) and its roll swinging the patch sideways.
+    /// backward under the wheel at the rolling radius (+ wind-up moves the patch −x) and its roll swinging the patch
+    /// sideways at the loaded radius.
     #[must_use]
-    pub fn patch_velocity(&self, loaded_radius: f64) -> [f64; 2] {
-        [self.vel[0] - loaded_radius * self.ang_vel[1], self.vel[1] + loaded_radius * self.ang_vel[0]]
+    pub fn patch_velocity(&self, rolling_radius: f64, loaded_radius: f64) -> [f64; 2] {
+        [self.vel[0] - rolling_radius * self.ang_vel[1], self.vel[1] + loaded_radius * self.ang_vel[0]]
     }
 
     /// Advances the belt by `dt` under the road's `loads`, the wheel spinning at `omega` (rad/s, + rolling forward),
     /// with springs `k`; returns what the rim feels after the step.
     pub fn step(&mut self, p: &BeltParams, k: &[f64; 6], loads: &BeltLoads, omega: f64, dt: f64) -> RimReaction {
+        self.step_coupled(p, k, loads, omega, dt, &PatchCoupling::default())
+    }
+
+    /// [`Self::step`] with the contact patch's grip on the belt's own motion taken implicitly: the road's forces in
+    /// `loads` were found at the belt's present [`Self::patch_velocity`], and fall by `c_long` and `c_lat` (N s/m) per
+    /// m/s that it gains over the step. Each is a rank-one damper on a pair of the belt's axes (`x` with wind-up,
+    /// along `[1, −r_roll]`; `y` with roll, along `[1, r_loaded]`, roll itself turning with yaw), solved in closed form
+    /// (Sherman–Morrison), so a stiff patch cannot drive the light belt unstable at any step.
+    pub fn step_coupled(&mut self, p: &BeltParams, k: &[f64; 6], loads: &BeltLoads, omega: f64, dt: f64, pc: &PatchCoupling) -> RimReaction {
         if dt.is_nan() || dt <= 0.0 {
             return self.rim_reaction(p, k);
         }
-        // Translations and wind-up: one axis each
-        for i in 0..3 {
-            axis(&mut self.disp[i], &mut self.vel[i], loads.force[i], k[i], p.c[i], p.mass_kg, dt);
-        }
-        axis(&mut self.rot[1], &mut self.ang_vel[1], loads.moment[1], k[4], p.c[4], p.inertia[1], dt);
-        // Roll and yaw with the gyroscopic coupling, implicit together:
-        //   (I_x + dt c_x + θ dt² k_x) ω_x' − dt G ω_z' = I_x ω_x + dt (M_x − k_x ϕ_x)
-        //   dt G ω_x' + (I_z + dt c_z + θ dt² k_z) ω_z' = I_z ω_z + dt (M_z − k_z ϕ_z),   G = I_y ω
-        let g = if omega.is_finite() { p.inertia[1] * omega } else { 0.0 };
         let th = BELT_THETA_IMPLICIT;
-        let a11 = p.inertia[0] + dt * p.c[3] + th * dt * dt * k[3];
-        let a22 = p.inertia[2] + dt * p.c[5] + th * dt * dt * k[5];
-        let a12 = -dt * g;
-        let a21 = dt * g;
-        let b1 = p.inertia[0] * self.ang_vel[0] + dt * (loads.moment[0] - k[3] * self.rot[0]);
-        let b2 = p.inertia[2] * self.ang_vel[2] + dt * (loads.moment[2] - k[5] * self.rot[2]);
-        let det = a11 * a22 - a12 * a21;
-        self.ang_vel[0] = (b1 * a22 - a12 * b2) / det;
-        self.ang_vel[2] = (a11 * b2 - a21 * b1) / det;
-        self.rot[0] += dt * self.ang_vel[0];
-        self.rot[2] += dt * self.ang_vel[2];
+        let diag = |m: f64, c: f64, kk: f64| m + dt * c + th * dt * dt * kk;
+        let c_long = if pc.c_long.is_finite() { pc.c_long.max(0.0) } else { 0.0 };
+        let c_lat = if pc.c_lat.is_finite() { pc.c_lat.max(0.0) } else { 0.0 };
+
+        // Radial: one axis
+        axis(&mut self.disp[2], &mut self.vel[2], loads.force[2], k[2], p.c[2], p.mass_kg, dt);
+
+        // Longitudinal and wind-up: A v' = b + dt c u (uᵀ v) − dt c u uᵀ v', A diagonal, u = [1, −r_roll]
+        {
+            let u = [1.0, -pc.r_roll];
+            let a = [diag(p.mass_kg, p.c[0], k[0]), diag(p.inertia[1], p.c[4], k[4])];
+            let uv = u[0] * self.vel[0] + u[1] * self.ang_vel[1];
+            let b = [
+                p.mass_kg * self.vel[0] + dt * (loads.force[0] - k[0] * self.disp[0]) + dt * c_long * u[0] * uv,
+                p.inertia[1] * self.ang_vel[1] + dt * (loads.moment[1] - k[4] * self.rot[1]) + dt * c_long * u[1] * uv,
+            ];
+            let y = [b[0] / a[0], b[1] / a[1]];
+            let z = [u[0] / a[0], u[1] / a[1]];
+            let s = dt * c_long * (u[0] * y[0] + u[1] * y[1]) / (1.0 + dt * c_long * (u[0] * z[0] + u[1] * z[1]));
+            self.vel[0] = y[0] - s * z[0];
+            self.ang_vel[1] = y[1] - s * z[1];
+            self.disp[0] += dt * self.vel[0];
+            self.rot[1] += dt * self.ang_vel[1];
+        }
+
+        // Lateral, roll and yaw: roll and yaw coupled by the spinning ring's precession,
+        //   (I_x + dt c_x + θ dt² k_x) ω_x' − dt G ω_z' = I_x ω_x + dt (M_x − k_x ϕ_x)
+        //   dt G ω_x' + (I_z + dt c_z + θ dt² k_z) ω_z' = I_z ω_z + dt (M_z − k_z ϕ_z),   G = I_y ω,
+        // and lateral with roll by the patch, u = [1, r_loaded, 0]
+        {
+            let g = if omega.is_finite() { p.inertia[1] * omega } else { 0.0 };
+            let ay = diag(p.mass_kg, p.c[1], k[1]);
+            let a11 = diag(p.inertia[0], p.c[3], k[3]);
+            let a22 = diag(p.inertia[2], p.c[5], k[5]);
+            let a12 = -dt * g;
+            let a21 = dt * g;
+            let det = a11 * a22 - a12 * a21;
+            // A⁻¹ on (y, ω_x, ω_z)
+            let solve = |v: [f64; 3]| [v[0] / ay, (v[1] * a22 - a12 * v[2]) / det, (a11 * v[2] - a21 * v[1]) / det];
+            let u = [1.0, pc.r_loaded, 0.0];
+            let uv = u[0] * self.vel[1] + u[1] * self.ang_vel[0];
+            let b = [
+                p.mass_kg * self.vel[1] + dt * (loads.force[1] - k[1] * self.disp[1]) + dt * c_lat * u[0] * uv,
+                p.inertia[0] * self.ang_vel[0] + dt * (loads.moment[0] - k[3] * self.rot[0]) + dt * c_lat * u[1] * uv,
+                p.inertia[2] * self.ang_vel[2] + dt * (loads.moment[2] - k[5] * self.rot[2]),
+            ];
+            let y = solve(b);
+            let z = solve(u);
+            let s = dt * c_lat * (u[0] * y[0] + u[1] * y[1]) / (1.0 + dt * c_lat * (u[0] * z[0] + u[1] * z[1]));
+            self.vel[1] = y[0] - s * z[0];
+            self.ang_vel[0] = y[1] - s * z[1];
+            self.ang_vel[2] = y[2] - s * z[2];
+            self.disp[1] += dt * self.vel[1];
+            self.rot[0] += dt * self.ang_vel[0];
+            self.rot[2] += dt * self.ang_vel[2];
+        }
         self.rim_reaction(p, k)
     }
 
@@ -309,6 +368,27 @@ mod tests {
                 b.step(&p, &k, &BeltLoads::default(), 300.0, dt);
                 let e2 = b.energy(&p, &k);
                 assert!(e2 <= e * (1.0 + 1e-12), "dt {dt}: {e} -> {e2}");
+                e = e2;
+            }
+        }
+    }
+
+    #[test]
+    fn a_stiff_patch_damps_the_belt_at_any_step() {
+        // The patch's grip as a damper far past the explicit limit (dt c / m ≈ 30 at 1 kHz): the belt settles
+        let p = gt3();
+        let k = p.stiffness(26.3, 26.3);
+        let pc = PatchCoupling { c_long: 200_000.0, c_lat: 200_000.0, r_roll: 0.33, r_loaded: 0.32 };
+        for dt in [0.0005, 0.001, 0.004] {
+            let mut b = RigidRingBelt { disp: [0.004, -0.006, 0.0], rot: [0.02, 0.01, -0.01], vel: [1.0, -1.0, 0.0], ang_vel: [5.0, -3.0, 4.0] };
+            let mut e = b.energy(&p, &k);
+            for _ in 0..4000 {
+                // The patch's force against the belt's patch velocity, as the brush gives it at the step's start
+                let pv = b.patch_velocity(0.33, 0.32);
+                let loads = BeltLoads { force: [-pc.c_long * pv[0], -pc.c_lat * pv[1], 0.0], moment: [0.32 * -pc.c_lat * pv[1], -0.33 * -pc.c_long * pv[0], 0.0] };
+                b.step_coupled(&p, &k, &loads, 300.0, dt, &pc);
+                let e2 = b.energy(&p, &k);
+                assert!(e2 <= e * (1.0 + 1e-9) + 1e-12, "dt {dt}: {e} -> {e2}");
                 e = e2;
             }
         }

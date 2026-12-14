@@ -1892,6 +1892,8 @@ impl VehiclePhysics {
 
     /// `clearDynamicState`.
     pub fn clear_dynamic_state(&mut self) {
+        // The V4 tyre's belts, slip lags and probe at rest
+        self.v4 = V4TyreState::default();
         for w in &mut self.wheels {
             w.compression = 0.0;
             w.compression_vel = 0.0;
