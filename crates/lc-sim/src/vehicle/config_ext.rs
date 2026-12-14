@@ -3,7 +3,19 @@
 //! the turbo's boost laws, which suspensions take a heave element.
 
 use crate::config::{SuspensionType, TurboData, TyresCompoundData, TyresPressureData};
+use alloc::string::String;
+
 use crate::js;
+
+/// `ZoneData_DRSZone`: a DRS zone, its detection point and its open stretch
+/// (lap shares).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DrsZone {
+    pub id: String,
+    pub detection: f64,
+    pub start: f64,
+    pub end: f64,
+}
 
 /// `DEFAULT_FRICTION_LIMIT_ANGLE_DEG`: the peak slip angle of a compound
 /// whose data gives none (deg).

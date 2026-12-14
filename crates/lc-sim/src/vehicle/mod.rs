@@ -4,13 +4,16 @@
 //! - [`math3d`]: `THREE.Vector3` / `THREE.Quaternion` in three's op order.
 //! - [`config_ext`]: the `F12026CarConfig.ts` helpers the config module lacks.
 //! - [`helpers`]: the module's pure helpers and constants.
+//! - [`state`]: the `VehiclePhysics` struct, its constructor and state methods.
 
 pub mod config_ext;
 pub mod helpers;
 pub mod math3d;
+pub mod state;
 
 pub use helpers::*;
 pub use math3d::{EulerOrder, Quat, Vec3};
+pub use state::*;
 
 /// The outer fixed step (s): 500 Hz.
 pub const FIXED_DT: f64 = 0.002;

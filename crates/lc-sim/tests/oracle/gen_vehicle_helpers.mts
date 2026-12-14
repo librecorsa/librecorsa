@@ -325,6 +325,94 @@ for (let c = 0; c < 80; c++) {
   line('mtrig', [hex(ex), hex(ey), hex(ez), ...v3h(axis), hex(ang)], [...qh(exyz), ...qh(eyxz), ...qh(aa)]);
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// VehiclePhysics: the constructor's state, and the setters that change it. `co <config>` lists what no setter here
+// changes; `cs <config> <ops…>` replays the ops on a new car and lists the rest. Ops: `f:<kg>` setFuelMass, `c:<name>`
+// setCompound, `b:<0|1|->` tyreBlankets, `g:<0|1>` coldGarageStart, `k` setTyreBlanketState, `r`
+// refreshStaticGeometry, `cd:<deg>` setFrontCasterDeltaDeg, `tw:<front>:<rear>` setTrackWidthDeltaM, `ts:<scale>`
+// setChassisTorsionScale
+
+const STUB_GROUND = { query: () => false };
+const newCar = (ci: number) => new vp.VehiclePhysics({ ground: STUB_GROUND, config: structuredClone(CONFIGS[ci]) }) as any;
+const pts = (p: number[]) => p.map(hex);
+const hpNums = (h: any) => [
+  ...h.carTopFront, ...h.carTopRear, ...h.carBottomFront, ...h.carBottomRear, ...h.tyreTop, ...h.tyreBottom, ...h.carSteer, ...h.tyreSteer,
+  h.tieRodLengthM, h.rackTravelPerSteerRad, h.rockerProgressivityPerM, h.staticCasterTrailM,
+];
+for (let ci = 0; ci < CONFIGS.length; ci++) {
+  const car = newCar(ci);
+  const sched = car.autoShiftSchedule;
+  line('co', [String(ci)], [
+    String(car.drivenWheels.join(',')),
+    car.coupledWheels ? car.coupledWheels.join(',') : '-',
+    b01(car.turbocharged), b01(car.coolantModel), b01(car.dragAtElements), b01(car.axles[0].heaveActive), b01(car.axles[1].heaveActive),
+    String(car.wings.length), car.wallOutline.join(','), opt(car.motorDeployKw ?? undefined), opt(car.regenKw ?? undefined), String(car.electricDriveMode),
+    String(car.wallProbePoints.length),
+    ...pts([
+      car.cgToFrontM, car.cgToRearM, car.wheelbaseM, car.maxSteerRad, car.floorOffsetY, car.eAxleVectoring, car.eAxleBatteryJ,
+      car.peakEnginePowerW, car.steerComplianceRadPerN, car.ffbMechanicalTrailM, car.ffbReferenceNm, car.brakeStartTempC,
+      car.baseTorsionK, car.baseTorsionC, car.torsionFrontShare, car.torsionMaxRad, car.engineOmega, car.ersEnergyJ,
+      car.liveBrakeMigrationAmount, car.diffEntryLevel, car.diffMidLevel, car.diffExitLevel, car.airDensity, car.ambientC, car.trackTempC,
+      car.wallOutlineRadius, car.wallQueryRadius, ...car.wallProbePoints.flatMap((p: any) => [p.x, p.y, p.z]),
+      sched.upshiftRpm, sched.limiterRpm, sched.downshiftRpm, sched.lugRpm, sched.downshiftMarginRpm, sched.downshiftHoldS,
+      car.telemetry.ERS_CURRENT_CHARGE, car.telemetry.ERS_MAX_CHARGE, car.telemetry.ERS_MAX_DEPLOY,
+      ...hpNums(car.rearSuspHardpoints),
+    ]),
+    hex(car.staticRakeDeg),
+  ]);
+}
+const carState = (car: any) => {
+  const ws = car.wheels.flatMap((w: any) => [
+    ...[w.hardpoint.x, w.hardpoint.y, w.hardpoint.z, w.staticHubDist, w.springPreload, w.bumpStopTravel, w.casterTrailM, w.scrubRadiusM],
+    ...[w.coldPressurePsi, w.pressurePsi, w.surfaceTempC, w.coreTempC, ...w.bandTempsC, ...w.bandCarcassTempsC, ...w.bandCoreTempsC],
+    ...[w.gasTempC, w.rimTempC, w.circumferentialTempsC[0], w.circumferentialTempsC[15], w.nominalPeakBrakeSlip, w.nominalPeakDriveSlip],
+    ...[w.peakBrakeSlipRatio, w.peakDriveSlipRatio, w.brakeDisc.surfaceTempC, w.brakeDisc.coreTempC, w.brakeDisc.padGlazingFactor],
+    ...[w.brakeDisc.muFactor, w.brakeDisc.discThicknessMm, w.brakeDisc.initialThicknessMm, car.tyreVerticalRate(w)],
+  ]);
+  const ax = car.axles.flatMap((a: any) => [a.heaveFreeM, a.unsprungMass, a.wheelInertia]);
+  const body = [
+    car.totalMassKg, car.sprungMassKg, car.fuelMassKg, ...[car.inertiaBody.x, car.inertiaBody.y, car.inertiaBody.z],
+    car.torsionK, car.torsionC, car.coolantTempC, car.dynamicBrakeBias, car.brakeBias, car.config.chassis.trackWidthFront,
+    car.config.chassis.trackWidthRear, car.staticCornerLoad(true), car.staticCornerLoad(false), car.staticPitchSin(),
+  ];
+  return { exact: [...ws, ...ax, ...body].map(hex), kin: hpNums(car.frontSuspHardpoints).map(hex) };
+};
+reseed(0x63617273);
+for (let ci = 0; ci < CONFIGS.length; ci++) {
+  const names = Object.keys(CONFIGS[ci].tyreCompounds).filter((k) => CONFIGS[ci].tyreCompounds[k]);
+  const fullFuel = CONFIGS[ci].chassis.fuelTank ? 100 : 60;
+  const scripts: string[][] = [[]];
+  for (const kg of [0, 0.5 * fullFuel, fullFuel, NaN, -5]) scripts.push([`f:${hex(kg)}`, 'r']);
+  for (const n of names) scripts.push([`c:${n}`, `f:${hex(uni(0, fullFuel))}`, 'r']);
+  for (const bl of ['0', '1', '-']) for (const g of ['0', '1']) scripts.push([`b:${bl}`, `g:${g}`, 'k', 'r']);
+  scripts.push([`b:1`, `c:${pick(names)}`, `f:${hex(uni(0, fullFuel))}`, 'r']);
+  scripts.push([`cd:${hex(1.5)}`, `tw:${hex(0.02)}:${hex(-0.01)}`, `ts:${hex(1.7)}`, 'r']);
+  scripts.push([`cd:${hex(-3)}`, `tw:${hex(NaN)}:${hex(-0.5)}`, `ts:${hex(NaN)}`, `f:${hex(uni(0, fullFuel))}`, 'r']);
+  scripts.push([`cd:${hex(1e-7)}`, `ts:${hex(9)}`, 'r']);
+  for (const ops of scripts) {
+    const car = newCar(ci);
+    for (const op of ops) {
+      const [k, a, b] = op.split(':');
+      const num = (h: string) => {
+        dv.setBigUint64(0, BigInt('0x' + h), false);
+        return dv.getFloat64(0, false);
+      };
+      if (k === 'f') car.setFuelMass(num(a));
+      else if (k === 'c') car.setCompound(a);
+      else if (k === 'b') car.tyreBlankets = a === '-' ? null : a === '1';
+      else if (k === 'g') car.coldGarageStart = a === '1';
+      else if (k === 'k') car.setTyreBlanketState();
+      else if (k === 'r') car.refreshStaticGeometry();
+      else if (k === 'cd') car.setFrontCasterDeltaDeg(num(a));
+      else if (k === 'tw') car.setTrackWidthDeltaM(num(a), num(b));
+      else if (k === 'ts') car.setChassisTorsionScale(num(a));
+      else throw new Error(op);
+    }
+    const st = carState(car);
+    line('cs', [String(ci), ...ops], [String(st.exact.length), ...st.exact, ...st.kin]);
+  }
+}
+
 const file = path.join(crateDir, 'tests/oracle/vehicle_helpers_ts.txt');
 writeFileSync(file, out.join('\n') + '\n');
 console.log(`${out.length} lines, ${out.join('\n').length} bytes -> ${file}`);

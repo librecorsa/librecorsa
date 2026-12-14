@@ -120,6 +120,19 @@ pub(crate) mod js {
         if out == 0.0 && x < 0.0 { -0.0 } else { out }
     }
 
+    /// `Math.sign(x)`: -1, -0, +0, 1 or NaN.
+    #[inline]
+    #[must_use]
+    pub fn sign(x: f64) -> f64 {
+        if x > 0.0 {
+            1.0
+        } else if x < 0.0 {
+            -1.0
+        } else {
+            x
+        }
+    }
+
     /// V8's `Math.hypot(x, y)`: the larger magnitude times the square root of
     /// the Kahan-summed squares of both over it (`src/builtins/math.tq`). Only
     /// IEEE operations, so the same bits on every target; ∞ beats NaN.

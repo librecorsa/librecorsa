@@ -8,12 +8,13 @@
 mod common;
 
 use common::check::Check;
+use lc_sim::config::PhysicsTyreCompound;
 use common::{hex_f64, numbers_sorted, oracle};
 use lc_sim::config::{BumpStopSettingsUnits, CarPhysicsConfig, DamperSettingsUnits, SuspensionSettingUnits, TyresCompoundData, TyresPressureData};
 use lc_sim::vehicle::{
     AI_LITE_LEVERS, BUMP_RUBBER_DEFAULTS, CONTACT_MAX_SLOPE, CombinedSlip, DEG2RAD, EulerOrder, HEAT_HISTORY_LOSS_PER_SQRT_KKS,
     MIN_ROLLING_RADIUS_M, Quat, RAD2DEG, RADS2RPM, RIM_GAS_DEFAULTS, RPM2RADS, RimGas, STRIP_CAMBER_SHIFT, TyreAxis, TyreRuntime, Vec3,
-    WEAR_PER_C_LN, WHEEL_NAMES, bump_rubber_force, combined_slip_forces, compute_band_load_shares, create_tyre_runtime, damper_force,
+    VehiclePhysics, VehiclePhysicsOptions, WEAR_PER_C_LN, WHEEL_NAMES, bump_rubber_force, combined_slip_forces, compute_band_load_shares, create_tyre_runtime, damper_force,
     default_cold_pressure_psi, flat_spot_thump_nm, grip_curve_peak_window_c, heat_history_grip, rolling_heat_loss, spring_deflection_for,
     spring_force, strip_load_grip, tyre_carcass_stiffness_factor, tyre_cornering_stiffness_load_factor, tyre_grain_thresholds_c,
     tyre_peak_mu, tyre_peak_slip_tan, tyre_pressure_grip, tyre_slip_curve, wear_cliff_share, wear_temperature_factor,
@@ -304,6 +305,137 @@ fn tyres(c: &mut Check, tag: &str, ins: &[&str], outs: &[&str], cf: &mut Configs
     }
 }
 
+fn new_car(cf: &Configs, ci: &str) -> VehiclePhysics {
+    VehiclePhysics::new(VehiclePhysicsOptions::new(cf.cfgs[ci.parse::<usize>().unwrap()].clone()))
+}
+
+fn compound_named(cf: &Configs, ci: &str, name: &str) -> PhysicsTyreCompound {
+    *cf.cfgs[ci.parse::<usize>().unwrap()].tyre_compounds.keys().find(|k| k.as_str() == name).unwrap_or_else(|| panic!("compound {name}"))
+}
+
+fn hp_nums(h: &lc_sim::suspension_kinematics::DoubleWishboneHardpoints) -> Vec<f64> {
+    let mut v: Vec<f64> =
+        [h.car_top_front, h.car_top_rear, h.car_bottom_front, h.car_bottom_rear, h.tyre_top, h.tyre_bottom, h.car_steer, h.tyre_steer]
+            .iter()
+            .flatten()
+            .copied()
+            .collect();
+    v.extend([h.tie_rod_length_m, h.rack_travel_per_steer_rad, h.rocker_progressivity_per_m, h.static_caster_trail_m]);
+    v
+}
+
+fn idx_list(v: &[usize]) -> String {
+    v.iter().map(ToString::to_string).collect::<Vec<_>>().join(",")
+}
+
+fn car_static(c: &mut Check, ins: &[&str], outs: &[&str], cf: &Configs) {
+    let car = new_car(cf, ins[0]);
+    c.same("drivenWheels", idx_list(&car.driven_wheels), outs[0].to_owned());
+    c.same("coupledWheels", car.coupled_wheels.map_or_else(|| "-".to_owned(), |w| idx_list(&w)), outs[1].to_owned());
+    let flags = [car.turbocharged, car.coolant_model, car.drag_at_elements, car.axles[0].heave_active, car.axles[1].heave_active];
+    for (i, f) in flags.iter().enumerate() {
+        c.same(&format!("flag{i}"), *f, bit(outs[2 + i]));
+    }
+    c.same("wings", car.wings.len().to_string(), outs[7].to_owned());
+    c.same("wallOutline", idx_list(&car.wall_outline), outs[8].to_owned());
+    c.same("motorDeployKw", car.motor_deploy_kw.map(f64::to_bits), opt(outs[9]).map(f64::to_bits));
+    c.same("regenKw", car.regen_kw.map(f64::to_bits), opt(outs[10]).map(f64::to_bits));
+    c.same("electricDriveMode", car.electric_drive_mode.to_string(), outs[11].to_owned());
+    let np: usize = outs[12].parse().unwrap();
+    assert_eq!(np, car.wall_probe_points.len(), "wall probe points");
+    let s = &car.auto_shift_schedule;
+    let mut got = vec![
+        car.cg_to_front_m,
+        car.cg_to_rear_m,
+        car.wheelbase_m,
+        car.max_steer_rad,
+        car.floor_offset_y,
+        car.e_axle_vectoring,
+        car.e_axle_battery_j,
+        car.peak_engine_power_w,
+        car.steer_compliance_rad_per_n,
+        car.ffb_mechanical_trail_m,
+        car.ffb_reference_nm,
+        car.brake_start_temp_c,
+        car.base_torsion_k,
+        car.base_torsion_c,
+        car.torsion_front_share,
+        car.torsion_max_rad,
+        car.engine_omega,
+        car.ers_energy_j,
+        car.live_brake_migration_amount,
+        car.diff_entry_level,
+        car.diff_mid_level,
+        car.diff_exit_level,
+        car.air_density,
+        car.ambient_c,
+        car.track_temp_c,
+        car.wall_outline_radius,
+        car.wall_query_radius,
+    ];
+    got.extend(car.wall_probe_points.iter().flat_map(|p| p.to_array()));
+    got.extend([s.upshift_rpm, s.limiter_rpm, s.downshift_rpm, s.lug_rpm, s.downshift_margin_rpm, s.downshift_hold_s.unwrap()]);
+    got.extend([car.telemetry.ers_current_charge, car.telemetry.ers_max_charge, car.telemetry.ers_max_deploy]);
+    got.extend(hp_nums(&car.rear_susp_hardpoints));
+    let want = hx(&outs[13..outs.len() - 1]);
+    assert_eq!(got.len(), want.len(), "co count");
+    // The hardpoints run through the kinematics' trigonometry
+    let nk = 28;
+    let split = got.len() - nk;
+    c.all("constructor", &got[..split], &want[..split], false);
+    for (i, (g, w)) in got[split..].iter().zip(&want[split..]).enumerate() {
+        c.fk(&format!("rearSuspHardpoints[{i}]"), *g, *w);
+    }
+    c.h("staticRakeDeg", car.static_rake_deg, outs[outs.len() - 1], true);
+}
+
+fn car_state_after(c: &mut Check, ins: &[&str], outs: &[&str], cf: &Configs) {
+    let mut car = new_car(cf, ins[0]);
+    for op in &ins[1..] {
+        let parts: Vec<&str> = op.split(':').collect();
+        match parts[0] {
+            "f" => car.set_fuel_mass(hex_f64(parts[1])),
+            "c" => car.set_compound(compound_named(cf, ins[0], parts[1])),
+            "b" => car.tyre_blankets = (parts[1] != "-").then(|| bit(parts[1])),
+            "g" => car.cold_garage_start = bit(parts[1]),
+            "k" => car.set_tyre_blanket_state(),
+            "r" => car.refresh_static_geometry(),
+            "cd" => car.set_front_caster_delta_deg(hex_f64(parts[1])),
+            "tw" => car.set_track_width_delta_m(hex_f64(parts[1]), hex_f64(parts[2])),
+            "ts" => car.set_chassis_torsion_scale(hex_f64(parts[1])),
+            o => panic!("op {o}"),
+        }
+    }
+    let mut got = Vec::new();
+    for w in &car.wheels {
+        got.extend([w.hardpoint.x, w.hardpoint.y, w.hardpoint.z, w.static_hub_dist, w.spring_preload, w.bump_stop_travel, w.caster_trail_m]);
+        got.extend([w.scrub_radius_m, w.cold_pressure_psi, w.pressure_psi, w.surface_temp_c, w.core_temp_c]);
+        got.extend(w.band_temps_c);
+        got.extend(w.band_carcass_temps_c);
+        got.extend(w.band_core_temps_c);
+        got.extend([w.gas_temp_c, w.rim_temp_c, f64::from(w.circumferential_temps_c[0]), f64::from(w.circumferential_temps_c[15])]);
+        got.extend([w.nominal_peak_brake_slip, w.nominal_peak_drive_slip, w.peak_brake_slip_ratio, w.peak_drive_slip_ratio]);
+        let d = &w.brake_disc;
+        got.extend([d.surface_temp_c, d.core_temp_c, d.pad_glazing_factor, d.mu_factor, d.disc_thickness_mm, d.initial_thickness_mm]);
+        got.push(car.tyre_vertical_rate(w));
+    }
+    for a in &car.axles {
+        got.extend([a.heave_free_m, a.unsprung_mass, a.wheel_inertia]);
+    }
+    let ch = &car.config.chassis;
+    got.extend([car.total_mass_kg, car.sprung_mass_kg, car.fuel_mass_kg()]);
+    got.extend(car.inertia_body.to_array());
+    got.extend([car.torsion_k, car.torsion_c, car.coolant_temp_c, car.dynamic_brake_bias, car.brake_bias(), ch.track_width_front]);
+    got.extend([ch.track_width_rear, car.static_corner_load(true), car.static_corner_load(false), car.static_pitch_sin()]);
+    let n: usize = outs[0].parse().unwrap();
+    // Exact but for the torsion damping's sqrt of the scale (sqrt is correctly rounded on both sides)
+    c.all("state", &got, &hx(&outs[1..=n]), false);
+    let kin = hp_nums(&car.front_susp_hardpoints);
+    for (i, (g, w)) in kin.iter().zip(hx(&outs[n + 1..])).enumerate() {
+        c.fk(&format!("frontSuspHardpoints[{i}]"), *g, w);
+    }
+}
+
 fn v3(f: &[&str]) -> Vec3 {
     Vec3::new(hex_f64(f[0]), hex_f64(f[1]), hex_f64(f[2]))
 }
@@ -369,6 +501,7 @@ fn module_of(tag: &str) -> &'static str {
         b's' => "springs_dampers",
         b't' => "tyres",
         b'm' => "math3d",
+        b'c' => "vehicle_state",
         _ => panic!("tag {tag}"),
     }
 }
@@ -394,11 +527,16 @@ fn vehicle_helpers_match_the_ts() {
             "springs_dampers" => springs(&mut c, tag, ins, &outs),
             "tyres" => tyres(&mut c, tag, ins, &outs, &mut cf),
             "math3d" => math(&mut c, tag, ins, &outs),
+            "vehicle_state" => match tag {
+                "co" => car_static(&mut c, ins, &outs, &cf),
+                "cs" => car_state_after(&mut c, ins, &outs, &cf),
+                t => panic!("tag {t}"),
+            },
             m => panic!("module {m}"),
         }
     }
     let cases = c.report();
-    for (module, min) in [("constants", 6), ("heat_wear_flat", 400), ("springs_dampers", 850), ("tyres", 1000), ("math3d", 240)] {
+    for (module, min) in [("constants", 6), ("heat_wear_flat", 400), ("springs_dampers", 850), ("tyres", 1000), ("math3d", 240), ("vehicle_state", 60)] {
         assert!(cases.get(module).copied().unwrap_or(0) >= min, "{module}: {:?} cases", cases.get(module));
     }
 }
