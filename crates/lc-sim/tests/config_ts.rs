@@ -281,6 +281,52 @@ fn every_struct_has_the_ts_interface_fields_and_optionality() {
     println!("{coverage}; partial fields not present in any committed config: {}", partial_only.len());
 }
 
+/// Every variant of every string-union field (`U` lines) reads and writes back; a made-up one is refused. The tyre
+/// compounds are map keys too.
+#[test]
+fn every_string_union_variant_reads_and_a_made_up_one_does_not() {
+    let schema = schema();
+    let configs: BTreeMap<&str, Value> = [("amg_gt3", AMG_GT3_JSON.to_owned()), ("lc26_tuned", LC26_TUNED_JSON.to_owned()), ("kitchen_sink", oracle("kitchen_sink.json"))]
+        .into_iter()
+        .map(|(n, j)| (n, serde_json::from_str(&j).unwrap()))
+        .collect();
+    let (mut fields, mut variants) = (0, 0);
+    for l in oracle("config_schema_ts.txt").lines().filter(|l| l.starts_with("U ")) {
+        let f: Vec<&str> = l.split(' ').collect();
+        let (iface, field, names) = (f[1], f[2], &f[3..]);
+        let (name, ptr) = schema
+            .objects
+            .iter()
+            .find_map(|(n, objs)| objs.iter().find(|(_, i, _)| i == iface).map(|(p, _, _)| (n.as_str(), p.clone())))
+            .unwrap_or_else(|| panic!("no {iface} object in a committed config"));
+        for v in names.iter().copied().chain(["__made_up__"]) {
+            let mut json = configs[name].clone();
+            object_at(&mut json, &ptr).insert(field.to_owned(), Value::from(v));
+            let got = serde_json::from_value::<CarPhysicsConfig>(json);
+            if v == "__made_up__" {
+                assert!(got.is_err(), "{iface}.{field}: {v} read");
+                continue;
+            }
+            let cfg = got.unwrap_or_else(|e| panic!("{iface}.{field} = {v}: {e}"));
+            let back = cfg.to_json_value().unwrap();
+            let p = if ptr == "/" { String::new() } else { ptr.clone() };
+            assert_eq!(back.pointer(&format!("{p}/{field}")), Some(&Value::from(v)), "{iface}.{field} = {v} writes back");
+            variants += 1;
+        }
+        if (iface, field) == ("TyresCompoundData", "tyre_compound") {
+            for v in names.iter().copied().chain(["__made_up__"]) {
+                let mut json = configs["amg_gt3"].clone();
+                let soft = json["tyreCompounds"]["PhysicsTyreCompound_GT3_Soft"].clone();
+                json["tyreCompounds"].as_object_mut().unwrap().insert(v.to_owned(), soft);
+                assert_eq!(serde_json::from_value::<CarPhysicsConfig>(json).is_ok(), v != "__made_up__", "tyreCompounds key {v}");
+            }
+        }
+        fields += 1;
+    }
+    println!("{fields} string-union fields: {variants} variants read and written back, a made-up value refused for each");
+    assert!(fields >= 23);
+}
+
 #[test]
 fn kitchen_sink_reads_back_whole() {
     let json = oracle("kitchen_sink.json");

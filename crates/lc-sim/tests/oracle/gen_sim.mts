@@ -19,6 +19,18 @@
  *   tests/oracle/setup_wire_ts.txt            The LCS4 field order, hash, limits and defaults; `clampChassisSetup`
  *                                             per field at ties, ±1 ulp, f32-widened and non-finite inputs; encoded
  *                                             and decoded wires; malformed wires with the TS verdict.
+ *   tests/oracle/config_schema_ts.txt         Every field of every interface a CarPhysicsConfig reaches, read from the
+ *                                             TS source (`I <interface> <field> <req|opt>`), the variants of every
+ *                                             string-union field (`U`), and the interface of every object of the
+ *                                             presets and the kitchen sink (`o <config> <pointer> <interface>
+ *                                             <full|partial>`).
+ *   tests/oracle/kitchen_sink.json            The AMG GT3 with every field the presets leave out: grafted from the
+ *                                             first fleet car that has it, made up where no car has it. Every field
+ *                                             of every interface is in a committed config.
+ *   <fleet dir>/<car>.json, fleet_schema.txt  With a second argument: all 30 cars of the fleet (ai-opponents.ts
+ *                                             MODEL_CONFIGS) and their objects, for tests/config_ts.rs's fleet test
+ *                                             (target/lc-sim-oracle/fleet, or $LC_SIM_ORACLE_DIR/fleet; outside
+ *                                             git; LC_SIM_REQUIRE_FLEET=1 makes its absence a failure).
  *
  * Floats are 16 hex digits of their f64 bits. Run from a copy of the worktree's src/ and scripts/lib next to the main
  * checkout's node_modules, with setup-wire.ts and the V4 car-setup.ts from the web branch (until it reaches this one):
@@ -27,7 +39,7 @@
  *   git -C <worktree> show feat/v4-web:src/lib/sim/car-setup.ts > $O/src/lib/sim/car-setup.ts
  *   git -C <worktree> show feat/v4-web:src/lib/sim/transport/setup-wire.ts > $O/src/lib/sim/transport/setup-wire.ts
  *   cd $O && LC_TS_SRC=$O/src LC_TS_REV="<revisions>" ./node_modules/.bin/tsx \
- *     <worktree>/crates/lc-sim/tests/oracle/gen_sim.mts <worktree>/crates/lc-sim
+ *     <worktree>/crates/lc-sim/tests/oracle/gen_sim.mts <worktree>/crates/lc-sim <worktree>/target/lc-sim-oracle/fleet
  */
 
 import { createHash } from 'node:crypto';
@@ -345,6 +357,21 @@ for (const [name, fields] of IFACES) {
   if (name === 'CarPhysicsConfig.compoundSlots') continue;
   for (const f of fields) schemaLines.push(`I ${name} ${f.name} ${f.opt ? 'opt' : 'req'}`);
 }
+
+// String unions: `U <interface> <field> <variant>...` for every field whose type is one
+let unions = 0;
+for (const [name, fields] of IFACES) {
+  if (name === 'CarPhysicsConfig.compoundSlots') continue;
+  for (const f of fields) {
+    let t = f.type;
+    for (let k = 0; k < 4 && ALIASES.has(t); k++) t = ALIASES.get(t)!;
+    t = t.replace(/^\|\s*/, '');
+    if (!/^'[^']*'(\s*\|\s*'[^']*')*$/.test(t)) continue;
+    schemaLines.push(`U ${name} ${f.name} ${[...t.matchAll(/'([^']*)'/g)].map((m) => m[1]).join(' ')}`);
+    unions++;
+  }
+}
+console.log(`schema: ${unions} string-union fields`);
 
 /** Walks `cfg` as a CarPhysicsConfig: its object lines */
 function typedObjects(name: string, cfg: unknown): string[] {
