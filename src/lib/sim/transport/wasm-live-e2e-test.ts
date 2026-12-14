@@ -22,23 +22,29 @@
  *  4. carConfigToJson's AMG GT3 and the committed crates/lc-sim/data/amg_gt3.json, registered under one code in two
  *     worlds, step to the same state
  *  5. src/lib/sim/transport/*.ts (not the tests): no DOM, no three.js, no React
+ *  6. Every car in the game (VEHICLE_CODES, 30): the 28 with no built-in code registered from the /play adapter's
+ *     serializeCarConfigJson, each spawned as car 0 on the real track and driven: on the ground, finite, moving
+ *  7. /play's V4PlaySession (`?sim=wasm-st`, autoStep as on the page): an lc-lmdh registered, set up and spawned at
+ *     the TS car's pose on the real track, driven by frame(), drawn by drawnPose() where the sim has it
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { MessageChannel } from "node:worker_threads";
 import * as THREE from "three";
-import type { CarTelemetry } from "@/types/f1";
+import type { CarTelemetry, VehicleModelId } from "@/types/f1";
 import { SabHudRuntime } from "@/components/hud/sab-hud-source";
 import { V4RenderBridge } from "../../render/v4-sab-bridge";
 import { V4DriveController } from "../../v4-drive-controller";
+import { V4PlaySession, serializeCarConfigJson } from "../../v4-session-adapter";
+import type { ChassisSetup } from "../car-setup";
 import { TrackColliderQuery, TrackWallQuery, type TrackColliderBuffers, type TrackWallBuffers } from "../f12026-car/TrackColliderQuery";
 import { AMG_GT3_CONFIG } from "../gt3/AmgGt3Config";
 import { LC25_CAR_CONFIG } from "../f12025-car/Lc25Config";
 import { LC_LMDH_CONFIG } from "../proto/LcLmdhConfig";
 import { BACKEND_MODE, InputCommand, type InputCommandView, MAX_GRID_CARS, POSE_FLAG, type SimSharedBufferView } from "./abi";
 import { decodeChassisSetupWire, encodeChassisSetupWire } from "./setup-wire";
-import { VEHICLE_CODE_AMG_GT3, carConfigToJson, isBuiltinVehicleCode, vehicleCodeOf } from "./vehicle-codes";
+import { VEHICLE_CODES, VEHICLE_CODE_AMG_GT3, carConfigToJson, isBuiltinVehicleCode, vehicleCodeOf } from "./vehicle-codes";
 import { MT_GLUE, ST_GLUE, detectWasmCapabilities, type SimWasmMode, type SimWasmModule, type WasmCapabilities } from "./wasm-loader";
 import { createWasmWorkerCore, type WorkerPortLike } from "./wasm-sim-worker";
 import { WasmWorkerError, WasmWorkerTransport, type SpawnPose, type WorkerLike } from "./wasm-worker-transport";
@@ -453,6 +459,88 @@ async function main(): Promise<void> {
         .replace(/(^|[^:])\/\/.*$/gm, "$1");
       check(`5. ${f}: no DOM`, !/\b(window|document|localStorage|HTMLElement|requestAnimationFrame)\b/.test(code));
       check(`5. ${f}: no three.js or React`, !/from\s+["'](three|three\/[a-z]+|react|react-dom)["']/.test(code) && !/@\/components|\/render\//.test(code));
+    }
+  });
+
+  await run("6. every car in the game on the real WASM (st): its config JSON from the /play adapter registers, spawns and drives", async () => {
+    const w = workerRig(ST_CAPS);
+    const t = new WasmWorkerTransport({ createWorker: () => w.worker, shared: false, autoStep: false, load: { forceMode: "st" } });
+    try {
+      await t.init();
+      await t.loadTrack(track.ground, track.walls);
+      const all = Object.keys(VEHICLE_CODES) as VehicleModelId[];
+      const bad: string[] = [];
+      let registered = 0;
+      for (const id of all) {
+        const code = vehicleCodeOf(id);
+        if (!isBuiltinVehicleCode(code)) {
+          await t.registerCarConfigJson(code, serializeCarConfigJson(id));
+          registered++;
+        }
+        // Car 0 respawned as each car in turn, 0.5 s at 0.6 throttle on the y = 5 ground
+        await t.spawnCar(0, code, { x: 0, y: 0, z: -100, yawRad: 0, speedMs: 10 });
+        for (let k = 0; k < 10; k++) {
+          t.sendInput((c) => writeCommand(c, { throttle: 0.6, brake: 0, steer: 0, flags: 0 }, 0.05));
+          await t.step(25);
+        }
+        const bridge = new V4RenderBridge(t.sab);
+        bridge.pollPoses();
+        const p = bridge.poses[0];
+        if (!(p.valid && finite(p.pos) && finite(p.quat) && p.pos[1] > 5 && p.pos[1] < 6 && p.pos[2] > -100)) bad.push(`${id}(${code}) y ${p.pos[1]} z ${p.pos[2]}`);
+      }
+      console.log(`      6. ${all.length} cars, ${registered} registered from serializeCarConfigJson, state ${await t.stateHash()}`);
+      check("6. 30 cars, 28 registered (all but codes 0 and 1)", all.length === 30 && registered === 28);
+      check("6. each one on the ground, moving forward, finite", bad.length === 0, bad.join("; "));
+      await t.dispose();
+    } finally {
+      w.end();
+    }
+  });
+
+  await run("7. /play's V4PlaySession on the real WASM (?sim=wasm-st): an lc-lmdh (registered) on the real track, drawn where the sim has it", async () => {
+    const w = workerRig(ST_CAPS);
+    const huds: unknown[] = [];
+    const warns: unknown[] = [];
+    const yaw = Math.PI / 2;
+    const car = { vehicle: "lc-lmdh" as VehicleModelId, chassis: {} as ChassisSetup, position: { x: 0, y: 5.5, z: 0 }, quaternion: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, speedMs: 20 };
+    const v4 = await V4PlaySession.start({
+      search: "?sim=wasm-st",
+      car: () => car,
+      colliders: () => ({ ground: track.ground, walls: track.walls }),
+      onSabHud: (h) => void huds.push(h),
+      log: { info: () => undefined, warn: (...a: unknown[]) => void warns.push(a) },
+      startOptions: { env: { location: "https://librecorsa.org/play", capabilities: ST_CAPS }, transportOptions: { wasm: { createWorker: () => w.worker, autoStep: true } } },
+    });
+    try {
+      check("7. started on wasm-st, the HUD runtime handed over", v4 !== null && v4.backend === "wasm-st" && huds.length === 1 && huds[0] !== null);
+      if (!v4) return;
+      const pos = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      const wait = () => new Promise<void>((r) => setTimeout(r, 2));
+      let drawn = 0;
+      let maxX = -Infinity;
+      let lastY = NaN;
+      for (let i = 0; i < 240 && maxX < 30; i++) {
+        v4.frame({ throttle: 0.6 }, 1 / 60, i * 16.7);
+        await wait();
+        if (v4.drawnPose(pos, quat)) {
+          drawn++;
+          maxX = Math.max(maxX, pos.x);
+          lastY = pos.y;
+        }
+      }
+      const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(quat);
+      const hud = v4.controller.sabHud!.getSnapshot();
+      console.log(`      7. lc-lmdh drawn ${drawn} frames, x ${maxX.toFixed(2)}, y ${lastY.toFixed(3)}, ${hud.speedKmh.toFixed(1)} km/h, ${v4.stats.commands} commands`);
+      check("7. registered once, set up once, spawned once", v4.stats.registrations === 1 && v4.stats.setups === 1 && v4.stats.spawns === 1 && v4.stats.errors === 0 && v4.failed === null, JSON.stringify(v4.stats));
+      check("7. drawn from the sim's poses", drawn > 10 && v4.ready);
+      check("7. on the track's ground (y = 5), heading +X as the TS car was, driven toward the wall", lastY > 5 && lastY < 6 && maxX > 10 && fwd.x > 0.95, `${lastY} ${maxX} ${fwd.toArray()}`);
+      check("7. the HUD reads it live", hud.rpm > 0 && hud.speedKmh > 20);
+      await v4.dispose();
+      check("7. dispose: HUD let go, no warning", huds[huds.length - 1] === null && warns.length === 0, JSON.stringify(warns));
+    } finally {
+      await v4?.dispose();
+      w.end();
     }
   });
 
