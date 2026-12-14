@@ -338,6 +338,9 @@ import { ShowroomDirector, type ShowroomState } from "@/lib/render/showroom-came
 import { ShowroomGarage } from "@/lib/render/showroom-garage";
 import { webHidFfb, wheelFfb } from "@/lib/input/wheel-ffb";
 import { simMode } from "@/lib/sim/runtime/sim-mode";
+import type { V4PlaySession } from "@/lib/v4-session-adapter";
+import type { TrackColliderBuffers, TrackWallBuffers } from "@/lib/sim/f12026-car/TrackColliderQuery";
+import type { SabHudRuntime } from "@/components/hud/sab-hud-source";
 import { createSimHost } from "@/lib/sim/runtime/sim-host";
 import { WorkerAiField } from "@/lib/sim/runtime/worker-ai-field";
 import type { AiRace, FieldCarRestorePose } from "@/lib/sim/ai-race";
@@ -1053,6 +1056,8 @@ export interface DriveSessionHost {
   deferTrackModel?: boolean;
   /** Heading for the menus/showroom rather than straight onto the track (fast/cached circuits won't hijack offerMenu) */
   preferMenu?: boolean;
+  /** The V4 sim's HUD runtime once it runs (`?sim=v4|sidecar|wasm-mt|wasm-st` only), null when it stops */
+  onV4SabHud?: (hud: SabHudRuntime | null) => void;
 }
 
 /**
@@ -2180,6 +2185,47 @@ export class DriveSession {
     };
 
     /**
+     * The V4 sim, opt-in by address only (`?sim=v4|sidecar|wasm-mt|wasm-st`, v4-session-adapter.ts): imported on demand,
+     * so a page without one loads none of it, starts nothing and stores nothing. The TS sim runs on underneath; V4's car
+     * is the one drawn and followed once it is spawned on the circuit's colliders, and the HUD reads its buffer
+     */
+    const v4Requested = ["v4", "sidecar", "wasm-mt", "wasm-st"].includes(new URLSearchParams(window.location.search).get("sim") ?? "");
+    let v4Play: V4PlaySession | null = null;
+    /** The circuit's colliders as the V4 sim takes them, made once when the circuit is in */
+    let v4Track: { ground: TrackColliderBuffers | null; walls: TrackWallBuffers } | null = null;
+    const v4Pos = new THREE.Vector3();
+    const v4Quat = new THREE.Quaternion();
+    const v4Car = { vehicle: vehicleNow, chassis: this.snapshot.chassisSetup, position: v4Pos, quaternion: v4Quat, speedMs: 0 };
+    if (v4Requested) {
+      void import("@/lib/v4-session-adapter")
+        .then(({ V4PlaySession }) =>
+          V4PlaySession.start({
+            search: window.location.search,
+            trackId,
+            // (one object, refreshed in place: read every frame)
+            car: () => {
+              v4Car.vehicle = vehicleNow;
+              v4Car.chassis = this.snapshot.chassisSetup;
+              v4Car.position = physics.worldPosition;
+              v4Car.quaternion = physics.worldQuaternion;
+              v4Car.speedMs = physics.telemetry.speedMs;
+              return v4Car;
+            },
+            colliders: () => v4Track,
+            webHidFfb,
+            onSabHud: (hud) => host.onV4SabHud?.(disposed ? null : hud),
+          })
+        )
+        .then(
+          (s) => {
+            if (disposed) void s?.dispose();
+            else v4Play = s;
+          },
+          (reason) => console.warn("[sim] V4 unavailable; the TS sim drives:", reason)
+        );
+    }
+
+    /**
      * An AI field built ahead, while the player is in the menus: building five AI cars (physics, autopilot plans) takes
      * a few hundred ms, which would otherwise be the first frame of the race. Only valid for the car and the field size
      * it was built for.
@@ -3260,6 +3306,10 @@ export class DriveSession {
       };
       scheduleSessionIdle(occlusionSlice);
       const ground = trackColliders(root).ground;
+      if (v4Requested) {
+        const c = trackColliders(root);
+        v4Track = { ground: c.ground?.toBuffers() ?? null, walls: c.walls.toBuffers() };
+      }
       if (ground) builtCircuit.seatRacingLine(ground);
       seatPitBox();
     });
@@ -5690,6 +5740,8 @@ export class DriveSession {
     this.resetRun = (reason) => {
       if (disposed) return;
       runId++;
+      // The V4 sim's car starts over where the TS car does, on its next frame
+      v4Play?.respawn();
       wheelFfb.stop();
       // The crew's tyres were for the run just ended: the car starts the next on the ones it had before its first stop
       if (preStopCompound !== null) {
@@ -8461,6 +8513,7 @@ export class DriveSession {
         // Online, the last frame's contact pushes, now everything before the step has read the car
         heldContacts.release(physics);
         if (raceInWorker || carStepped) physics.step(dtSeconds, coolDown.active ? coolDown.inputs() : inputs);
+        if (v4Play && driving) v4Play.frame(coolDown.active ? coolDown.inputs() : inputs, dtSeconds, nowMs);
         aiField?.update(dtSeconds);
         // (+=: online, the last frame's tail has added the room's AI cars already)
         if (sessionPerf) frameSimMs += performance.now() - simStartMs;
@@ -9842,8 +9895,11 @@ export class DriveSession {
             .multiplyScalar((physics.renderLeadS ?? 0) + displayLead)
             .add(physics.worldPosition);
         }
+        // The V4 sim's car, when it drives the drawn one (`?sim=` only): the body, its wheels and the cameras follow it
+        const v4Drawn = v4Play !== null && !replaying && !watching && v4Play.drawnPose(v4Pos, v4Quat);
+        if (v4Drawn) renderCarPos.copy(v4Pos);
         carRig.root.position.copy(renderCarPos);
-        carRig.root.quaternion.copy(physics.worldQuaternion);
+        carRig.root.quaternion.copy(v4Drawn ? v4Quat : physics.worldQuaternion);
         // Watching: no car of its own on the road
         // (nor while the car it replaces is still up: releaseOutgoingCar)
         carRig.root.visible = !watching && !outgoingRig;
@@ -9851,10 +9907,10 @@ export class DriveSession {
         if (physics.tyreVisuals) {
           playerWheels.tyres = physics.tyreVisuals;
           playerWheels.ground = physics.groundQuery ?? null;
-          playerWheels.quaternion = physics.worldQuaternion;
+          playerWheels.quaternion = v4Drawn ? v4Quat : physics.worldQuaternion;
           // The wheels on the physics' hubs while the car is drawn at its physics pose (carried forward by the same
-          // lead); a replay draws a recorded pose the tyres' hubs are not from, and seats them on the road instead
-          playerWheels.hubs = !replaying;
+          // lead); a replay (or the V4 sim's pose) draws a pose the tyres' hubs are not from, and seats them on the road
+          playerWheels.hubs = !replaying && !v4Drawn;
           playerWheels.leadS = replaying ? 0 : (physics.renderLeadS ?? 0) + displayLead;
           // (once a frame: a second view drawn in it keeps the frame's squash)
           playerWheels.timeS = performance.now() / 1000;
@@ -10048,7 +10104,7 @@ export class DriveSession {
           }
         }
         // Resolve camera target: during replay, allow focusing any car (player or AI opponent) with full camera switching
-        let camCar: CameraRigCar = physics;
+        let camCar: CameraRigCar = v4Drawn && v4Play ? v4Play.cameraCar(physics, v4Pos, v4Quat) : physics;
         let camCarPos: THREE.Vector3 = renderCarPos;
         let camCarVel: THREE.Vector3 = carVelocityWorld;
         let camChassis: THREE.Object3D = carRig.chassisGroup;
@@ -11288,6 +11344,9 @@ export class DriveSession {
       wheelFfb.dispose();
       wheelFfb.attachWorker(null);
       simHost?.dispose();
+      // (the sim zeroes its force and lets go of the wheel hand-off)
+      void v4Play?.dispose();
+      v4Play = null;
       onlineTail = [];
       onlineTailOf = null;
       document.removeEventListener("visibilitychange", onVisibilityChange);

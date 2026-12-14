@@ -10,6 +10,9 @@
  *     wasm-st (copy mode); `?sim=wasm-st` on lc-desktop goes there straight
  *  4. A start that fails at any step leaves nothing behind
  *  5. tick() < 2 B a frame (new frames, WebGPU flux, HUD canvas drawn) and sendInput() < 1 B a call, in steady state
+ *  6. /play's adapter (v4-session-adapter.ts): the gate in drive-session.ts, the helpers, V4PlaySession on the sidecar
+ *     (track, config, setup, spawn in order; poses, HUD, WebHID, dispose) and on a stand-in controller (held presses,
+ *     every car registered once, flat ground, failures handing back to the TS sim)
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -28,10 +31,13 @@ import {
   EXPECTED_ABI_SHA256,
   FFB_RING_LEN,
   HudFrame,
+  INPUT_FLAG,
   InputCommand,
+  InputCommandView,
   MAX_GRID_CARS,
   POSE_FLAG,
   SAB_CMD_OFFSET,
+  SAB_CMD_SLOTS,
   SAB_FLUX_OFFSET,
   SAB_HUD_OFFSET,
   SAB_POSES_OFFSET,
@@ -41,7 +47,6 @@ import {
   WS_FRAME_HEADER_BYTES,
   WS_FRAME_KIND,
   encodeWsFrame,
-  type InputCommandView,
   type WsFrameKind,
 } from "./sim/transport/abi";
 import { decodeChassisSetupWire } from "./sim/transport/setup-wire";
@@ -51,6 +56,13 @@ import { createWasmWorkerCore, type WorkerPortLike } from "./sim/transport/wasm-
 import type { WorkerLike } from "./sim/transport/wasm-worker-transport";
 import type { TrackFluxFactory } from "./render/v4-session-hook";
 import { parseV4SimOverride, V4DriveController, type V4DriveStartOptions } from "./v4-drive-controller";
+import { PRESS_HOLD_MS, inputFlagsOf, serializeCarConfigJson, steerOf, V4PlaySession, v4SimRequested, yawOfQuaternion } from "./v4-session-adapter";
+import { carConfigToJson, VEHICLE_CODES } from "./sim/transport/vehicle-codes";
+import type { TrackColliderBuffers, TrackWallBuffers } from "./sim/f12026-car/TrackColliderQuery";
+import type { CameraRigCar } from "./render/camera-rig";
+import type { VehicleModelId } from "@/types/f1";
+import { LC25_CAR_CONFIG } from "./sim/f12025-car/Lc25Config";
+import { LC_LMDH_CONFIG } from "./sim/proto/LcLmdhConfig";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 let checks = 0;
@@ -714,6 +726,315 @@ async function main(): Promise<void> {
     } finally {
       w.end();
     }
+  });
+
+  await run("6a. /play's gate: the list drive-session.ts checks is the ?sim= values the controller takes", async () => {
+    const session = readFileSync(path.join(here, "drive-session.ts"), "utf8");
+    const gate = /const v4Requested = \[([^\]]*)\]\.includes\(new URLSearchParams\(window\.location\.search\)\.get\("sim"\)/.exec(session);
+    const listed = gate ? [...gate[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort() : [];
+    const ctl = readFileSync(path.join(here, "v4-drive-controller.ts"), "utf8");
+    const modes = /const SIM_MODES[^{]*\{([^}]*)\}/.exec(ctl);
+    const keys = modes ? [...modes[1].matchAll(/^\s*"?([\w-]+)"?\s*:/gm)].map((m) => m[1]).sort() : [];
+    check("6a. drive-session's list = SIM_MODES' keys", listed.length === 4 && listed.join() === keys.join(), `${listed.join()} | ${keys.join()}`);
+    check("6a. each one asks for V4", listed.every((k) => v4SimRequested(`?sim=${k}`) && v4SimRequested(`sim=${k}&lap=1`)));
+    check("6a. the TS sim's values and nothing don't", ![null, undefined, "", "?", "?sim=", "?sim=worker", "?sim=main", "?sim=V4", "?sim=wasm", "?simulator=v4", "?sim=toString", "?sim=__proto__"].some((s) => v4SimRequested(s)));
+    check("6a. the module is imported on demand only (no static import of it or of the controller)", !/^import\s(?!type\b)[^;]*v4-session-adapter/m.test(session) && !/^import\s(?!type\b)[^;]*v4-drive-controller/m.test(session) && /await import\("@\/lib\/v4-session-adapter"\)|import\("@\/lib\/v4-session-adapter"\)/.test(session));
+    check("6a. the default /play starts nothing and stores nothing: the adapter is behind the gate, no storage in the adapter", /if \(v4Requested\)/.test(session) && !/localStorage|sessionStorage|STORAGE_KEYS/.test(readFileSync(path.join(here, "v4-session-adapter.ts"), "utf8")));
+  });
+
+  await run("6b. V4PlaySession: helpers (yaw from the car's rotation, buttons, steer)", async () => {
+    const yawQ = (yaw: number) => ({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) });
+    const near = (a: number, b: number) => Math.abs(a - b) < 1e-12;
+    check("6b. yaw 0 / π/2 / −π/2 / π round trip", [0, Math.PI / 2, -Math.PI / 2, 2.5, -2.5].every((y) => near(yawOfQuaternion(yawQ(y)), y)) && near(Math.abs(yawOfQuaternion(yawQ(Math.PI))), Math.PI));
+    // The sim's forward is (sin yaw, cos yaw): a rotation of +Z by the quaternion must land there
+    const q = { x: 0.1, y: 0.7, z: -0.05, w: 0.7 };
+    const n = Math.hypot(q.x, q.y, q.z, q.w);
+    const [x, y, z, w] = [q.x / n, q.y / n, q.z / n, q.w / n];
+    const fx = 2 * (x * z + w * y);
+    const fz = 1 - 2 * (x * x + y * y);
+    const yaw = yawOfQuaternion({ x, y, z, w });
+    check("6b. yaw = the heading of the car's +Z on XZ, also pitched and rolled", near(Math.sin(yaw) * Math.hypot(fx, fz), fx) && near(Math.cos(yaw) * Math.hypot(fx, fz), fz));
+    check("6b. buttons", inputFlagsOf({}) === 0 && inputFlagsOf({ shiftUp: true, shiftDown: true, neutral: true, toggleXMode: true, overtake: true, manualOverride: true, steerRim: true }) === (INPUT_FLAG.SHIFT_UP | INPUT_FLAG.SHIFT_DOWN | INPUT_FLAG.NEUTRAL | INPUT_FLAG.TOGGLE_AERO | INPUT_FLAG.OVERTAKE | INPUT_FLAG.MANUAL_OVERRIDE | INPUT_FLAG.STEER_RIM));
+    check("6b. gear select, clutch and handbrake only when bound", inputFlagsOf({ selectGear: -1 }) === INPUT_FLAG.SELECT_REVERSE && inputFlagsOf({ selectGear: 1 }) === INPUT_FLAG.SELECT_FIRST && inputFlagsOf({ selectGear: 3 as never }) === 0 && inputFlagsOf({ clutchBound: true }) === 0 && inputFlagsOf({ clutchBound: true, clutch: 0 }) === INPUT_FLAG.CLUTCH_BOUND && inputFlagsOf({ clutch: 1 }) === 0 && inputFlagsOf({ handbrake: 0 }) === INPUT_FLAG.HANDBRAKE_BOUND);
+    check("6b. steer: rim, then stick, then the keys' ramp, then the keys; clamped, NaN 0", steerOf({ analogSteer: 0.3, padSteer: -0.9, kbSteer: 1 }) === 0.3 && steerOf({ padSteer: -0.9, kbSteer: 1 }) === -0.9 && steerOf({ kbSteer: 0.4, steerLeft: 1 }) === 0.4 && steerOf({ kbSteer: 0, steerLeft: 1 }) === -1 && steerOf({ steerRight: 1 }) === 1 && steerOf({ analogSteer: 7 }) === 1 && steerOf({ analogSteer: NaN }) === 0 && steerOf({}) === 0);
+    check("6b. PRESS_HOLD_MS is a tap", PRESS_HOLD_MS > 16 && PRESS_HOLD_MS <= 100);
+  });
+
+  await run("6c. V4PlaySession on the sidecar: track, the car's config, setup, spawn at the TS car's pose; poses, HUD, WebHID, dispose", async () => {
+    FakeSocket.mode = "ok";
+    const w = workerFactory(MT_CAPS);
+    const sockets = FakeSocket.all.length;
+    const spy = hidSpy();
+    const huds: (unknown | null)[] = [];
+    const warns: unknown[] = [];
+    const log = { info: () => undefined, warn: (...a: unknown[]) => void warns.push(a) };
+    const chassis = { springFrontPct: 3, ...V4_SET } as unknown as ChassisSetup;
+    const yaw = Math.PI / 2;
+    const car = { vehicle: "lc25" as const, chassis, position: { x: 10, y: 5, z: -3 }, quaternion: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, speedMs: 12 };
+    let cols: { ground: TrackColliderBuffers | null; walls: null } | null = null;
+    const base = { search: "?sim=sidecar", trackId: "valencia", car: () => car, colliders: () => cols, webHidFfb: spy, onSabHud: (h: unknown) => void huds.push(h), log };
+
+    const none = await V4PlaySession.start({ ...base, search: "?lap=1", startOptions: startOpts(w) });
+    check("6c. no ?sim=: null, no socket, no HUD", none === null && FakeSocket.all.length === sockets && huds.length === 0 && spy.calls.length === 0);
+
+    const v4 = await V4PlaySession.start({ ...base, startOptions: startOpts(w) });
+    try {
+      const sock = lastSocket();
+      check("6c. started on the sidecar, the HUD runtime handed over", v4 !== null && v4.backend === "native-sidecar" && FakeSocket.all.length === sockets + 1 && huds.length === 1 && huds[0] !== null && huds[0] === v4.controller.sabHud);
+      if (!v4) return;
+      const pos = { x: 0, y: 0, z: 0, set(a: number, b: number, c: number) { this.x = a; this.y = b; this.z = c; } };
+      const quat = { x: 0, y: 0, z: 0, w: 1, set(a: number, b: number, c: number, d: number) { this.x = a; this.y = b; this.z = c; this.w = d; } };
+
+      for (let i = 0; i < 5; i++) v4.frame({ throttle: 1 }, 1 / 60, i * 16.7);
+      await settle();
+      check("6c. no circuit yet: nothing sent, not drawn", !sock.texts.some((m) => m.type === "loadTrack" || m.type === "spawnCar") && sock.binaries === 0 && !v4.ready && !v4.drawnPose(pos, quat) && v4.stats.frames === 5);
+
+      cols = { ground: {} as TrackColliderBuffers, walls: null };
+      v4.frame({ throttle: 1 }, 1 / 60, 100);
+      await settle();
+      const kinds = sock.texts.map((m) => m.type).filter((t) => t !== "hello");
+      const of = (t: string) => sock.texts.find((m) => m.type === t);
+      check("6c. in order: track, lc25's config (code 2), its setup on car 0, its spawn", kinds.join() === "loadTrack,registerCarConfig,applySetup,spawnCar", kinds.join());
+      check("6c. the track by its id", of("loadTrack")?.trackId === "valencia");
+      check("6c. lc25 registered under code 2 with the JSON of the config the TS sim runs", of("registerCarConfig")?.vehicleCode === 2 && of("registerCarConfig")?.json === serializeCarConfigJson("lc25") && serializeCarConfigJson("lc25") === carConfigToJson(LC25_CAR_CONFIG));
+      const wire = lastSetupOnWire(sock);
+      check("6c. the garage setup on car 0, clamped to lc25's sheet (inerters and knees kept, the diff ramps 0: MFD dials)", of("applySetup")?.carIdx === 0 && wire.springFrontPct === 3 && v4Of(wire).join() === "25,-40,-15,60,0,0", JSON.stringify(v4Of(wire)));
+      const sp = of("spawnCar")!;
+      check("6c. spawned at the TS car's pose, heading and speed", sp.carIdx === 0 && sp.vehicleCode === 2 && sp.x === 10 && sp.y === 5 && sp.z === -3 && Math.abs((sp.yawRad as number) - yaw) < 1e-12 && sp.speedMs === 12, JSON.stringify(sp));
+      check("6c. stats", v4.stats.registrations === 1 && v4.stats.setups === 1 && v4.stats.spawns === 1 && v4.stats.errors === 0 && v4.ready && v4.failed === null);
+
+      // Driving: each frame one command out, the poses in
+      const sentBefore = sock.binaries;
+      let drawn = 0;
+      for (let i = 1; i <= 30; i++) {
+        simTick(i);
+        sock.reply(frame(WS_FRAME_KIND.POSES, i, SAB_POSES_OFFSET, CarPoseFrame.size));
+        sock.reply(frame(WS_FRAME_KIND.HUD, i, SAB_HUD_OFFSET, HudFrame.size));
+        v4.frame({ throttle: 0.5, steerRight: 1 }, 1 / 60, 200 + i * 16.7);
+        if (v4.drawnPose(pos, quat) && pos.x === i) drawn++;
+      }
+      check("6c. 30 frames: 30 commands out, car 0 drawn where the sim has it each frame", sock.binaries - sentBefore === 30 && v4.stats.commands === 30 && drawn === 30, `${sock.binaries - sentBefore} ${v4.stats.commands} ${drawn}`);
+      const hud = v4.controller.sabHud!;
+      check("6c. the HUD runtime read the sim's frames", hud.raw.tickSeq === 30 && hud.getSnapshot().rpm === 8030);
+      const view = v4.controller.transport!.view;
+      const cmd = new InputCommandView(view.view, view.cmdOffset((view.load("cmd_write_seq") - 1) % SAB_CMD_SLOTS));
+      check("6c. the last command: throttle, steer right, folded 1, frame time", Math.abs(cmd.get(IF.throttle) - 0.5) < 1e-7 && cmd.get(IF.steer) === 1 && cmd.get(IF.steer_right) === 1 && cmd.get(IF.folded_frames) === 1 && Math.abs(cmd.get(IF.frame_dt_s) - 1 / 60) < 1e-7 && cmd.get(IF.flags) === 0);
+      const cam = v4.cameraCar({ telemetry: { speedMs: 1 }, wheelbaseM: 3.6, yawRateRadS: 0.1, vxMs: 7 } as unknown as CameraRigCar, pos, quat);
+      check("6c. the camera follows V4's car, the rest from the TS car", cam.worldPosition === (pos as unknown) && cam.worldQuaternion === (quat as unknown) && cam.wheelbaseM === 3.6 && cam.vxMs === 7 && cam.yawRateRadS === 0);
+
+      // The same car and setup: nothing again; a new setup object: setup only; respawn: setup and spawn
+      const n0 = sock.texts.length;
+      v4.frame({}, 1 / 60, 800);
+      await settle();
+      check("6c. nothing changed: no control call", sock.texts.length === n0);
+      car.chassis = { ...chassis, springFrontPct: 6 } as ChassisSetup;
+      v4.frame({}, 1 / 60, 817);
+      await settle();
+      check("6c. a new setup: applySetup only, no respawn, no second register", sock.texts.slice(n0).map((m) => m.type).join() === "applySetup" && lastSetupOnWire(sock).springFrontPct === 6, `${sock.texts.slice(n0).map((m) => m.type).join()} ${lastSetupOnWire(sock).springFrontPct}`);
+      car.position = { x: -40, y: 6, z: 2 };
+      v4.respawn();
+      const n1 = sock.texts.length;
+      v4.frame({}, 1 / 60, 834);
+      await settle();
+      const re = sock.texts.slice(n1);
+      check("6c. respawn: setup and spawn at the new pose, no track, no register", re.map((m) => m.type).join() === "applySetup,spawnCar" && re[1].x === -40 && re[1].y === 6 && re[1].z === 2);
+
+      sock.reply({ type: "ffbStatus", nativeFfbActive: true, suppressWebHid: false, errorCode: "0x800700AA" });
+      await settle();
+      check("6c. WebHID kept off the wheel while the sidecar holds it", spy.calls.includes(true), spy.calls.join());
+
+      await v4.dispose();
+      await settle();
+      check("6c. dispose: HUD let go, the sidecar stopped, WebHID back", huds[huds.length - 1] === null && sock.readyState === 3 && sock.texts.some((m) => m.type === "stop") && spy.calls[spy.calls.length - 1] === false && v4.controller.disposed);
+      const k = sock.binaries;
+      v4.frame({ throttle: 1 }, 1 / 60, 900);
+      check("6c. after dispose: frame() does nothing, drawnPose false", sock.binaries === k && !v4.drawnPose(pos, quat));
+      await v4.dispose();
+      check("6c. no warning on the way", warns.length === 0, JSON.stringify(warns));
+    } finally {
+      await v4?.dispose();
+      w.end();
+    }
+  });
+
+  await run("6d. V4PlaySession: presses held until read, every car registered once, flat ground not drawn, failures hand back to the TS sim", async () => {
+    /** The controller's surface the session uses: records calls; the sim's read of commands is the test's to make */
+    class StubDrive {
+      calls: string[] = [];
+      jsons = new Map<number, string>();
+      spawnsAt: { x: number; yawRad: number }[] = [];
+      view = SimSharedBufferView.create(false);
+      failed: string | null = null;
+      backend = "wasm-st";
+      sabHud = { stub: true };
+      disposed = false;
+      failOn: string | null = null;
+      startFails = false;
+      ticks = 0;
+      pose = { valid: true, flags: POSE_FLAG.VALID | POSE_FLAG.PLAYER, pos: [1, 2, 3], quat: [0, 0, 0, 1], yawRate: 0.25 };
+      coordinator = { bridge: { poses: [this.pose] } };
+      private cmd = new InputCommandView(this.view.view, this.view.cmdOffset(0));
+      get transport() {
+        return { view: this.view };
+      }
+      async start(o: V4DriveStartOptions) {
+        this.calls.push(`start:${o.vehicle}:${o.search}`);
+        if (this.startFails) throw new Error("no backend");
+        return { backend: "wasm-st", requested: "wasm-st" };
+      }
+      private async call(name: string) {
+        this.calls.push(name);
+        await flush();
+        if (this.failOn !== null && name.startsWith(this.failOn)) throw new Error(`${name} refused`);
+      }
+      async loadTrack(t: { trackId?: string; ground?: unknown; walls?: unknown }) {
+        await this.call(`track:${t.trackId}:${t.ground ? "g" : "-"}:${t.walls ? "w" : "-"}`);
+      }
+      async registerCarConfigJson(code: number, json: string) {
+        this.jsons.set(code, json);
+        await this.call(`register:${code}`);
+      }
+      async applySetup(idx: number, _s: unknown, vehicle: string) {
+        await this.call(`setup:${idx}:${vehicle}`);
+      }
+      async spawnCar(idx: number, code: number, pose: { x: number; yawRad: number }) {
+        this.spawnsAt.push(pose);
+        await this.call(`spawn:${idx}:${code}`);
+      }
+      sendInput(write: (c: InputCommandView) => void): boolean {
+        write(this.cmd.at(this.view.cmdOffset(this.view.nextCommandSlot())));
+        this.view.view.setUint32(this.cmd.base, (this.view.load("cmd_write_seq") + 1) >>> 0, true);
+        this.view.commitCommand();
+        return true;
+      }
+      /** The sim reads the newest command: its flags */
+      read(): number {
+        return this.cmd.at(this.view.cmdOffset(this.view.takeLatestCommand())).get(IF.flags);
+      }
+      tick() {
+        this.ticks++;
+      }
+      async dispose() {
+        this.disposed = true;
+      }
+    }
+    const quiet = { info: () => undefined, warn: () => undefined };
+    const ground = {} as TrackColliderBuffers;
+    const mk = async (stub: StubDrive, car: { vehicle: VehicleModelId; chassis: ChassisSetup }, cols: { ground: TrackColliderBuffers | null; walls: TrackWallBuffers | null } | null, huds: unknown[] = []) =>
+      V4PlaySession.start({
+        search: "?sim=wasm-st",
+        trackId: "t",
+        car: () => ({ ...car, position: { x: 3, y: 0, z: 0 }, quaternion: { x: 0, y: 0, z: 0, w: 1 }, speedMs: 0 }),
+        colliders: () => cols,
+        onSabHud: (h) => void huds.push(h),
+        log: quiet,
+        controller: stub as unknown as V4DriveController,
+      });
+    const chassis = {} as ChassisSetup;
+
+    // Presses
+    const s = new StubDrive();
+    const v4 = (await mk(s, { vehicle: "amg-gt3", chassis }, { ground, walls: {} as TrackWallBuffers }))!;
+    v4.frame({}, 1 / 60, 0);
+    await settle();
+    check("6d. a built-in car (amg-gt3, code 1): no register; track with walls", s.calls.join() === "start:amg-gt3:?sim=wasm-st,track:t:g:w,setup:0:amg-gt3,spawn:0:1" && v4.ready, s.calls.join());
+    v4.frame({ shiftUp: true, throttle: 1 }, 1 / 60, 1000);
+    v4.frame({ throttle: 1 }, 1 / 60, 1010);
+    v4.frame({ throttle: 1 }, 1 / 60, 1020);
+    check("6d. a one-frame press is in every command until the sim reads one", (s.read() & INPUT_FLAG.SHIFT_UP) !== 0);
+    v4.frame({ throttle: 1 }, 1 / 60, 1030);
+    check("6d. once read it is let go", (s.read() & INPUT_FLAG.SHIFT_UP) === 0);
+    v4.frame({ shiftDown: true }, 1 / 60, 1040);
+    v4.frame({ overtake: true }, 1 / 60, 1050);
+    const both = s.read();
+    check("6d. presses while one is held join it", (both & INPUT_FLAG.SHIFT_DOWN) !== 0 && (both & INPUT_FLAG.OVERTAKE) !== 0);
+    v4.frame({ toggleXMode: true, manualOverride: true }, 1 / 60, 2000);
+    v4.frame({ manualOverride: true }, 1 / 60, 2000 + PRESS_HOLD_MS - 1);
+    check("6d. unread: still held just under PRESS_HOLD_MS; held levels are not", (s.view.load("cmd_write_seq") - s.view.load("cmd_read_seq")) === 2 && (s.read() & (INPUT_FLAG.TOGGLE_AERO | INPUT_FLAG.MANUAL_OVERRIDE)) === (INPUT_FLAG.TOGGLE_AERO | INPUT_FLAG.MANUAL_OVERRIDE));
+    v4.frame({ toggleXMode: true }, 1 / 60, 3000);
+    v4.frame({}, 1 / 60, 3000 + PRESS_HOLD_MS);
+    check("6d. never read (copy mode): let go after PRESS_HOLD_MS", (s.read() & INPUT_FLAG.TOGGLE_AERO) === 0);
+    check("6d. drawnPose: car 0 as published", (() => {
+      const p = { x: 0, y: 0, z: 0, set(a: number, b: number, c: number) { this.x = a; this.y = b; this.z = c; } };
+      const q = { x: 9, y: 9, z: 9, w: 9, set(a: number, b: number, c: number, d: number) { this.x = a; this.y = b; this.z = c; this.w = d; } };
+      const ok = v4.drawnPose(p, q) && p.x === 1 && p.y === 2 && p.z === 3 && q.w === 1;
+      s.pose.flags = POSE_FLAG.VALID;
+      const notPlayer = !v4.drawnPose(p, q);
+      s.pose.flags = POSE_FLAG.VALID | POSE_FLAG.PLAYER;
+      s.pose.pos[0] = NaN;
+      const nan = !v4.drawnPose(p, q) && p.x === 1;
+      s.pose.pos[0] = 1;
+      s.failed = "worker died";
+      const dead = !v4.drawnPose(p, q) && !v4.ready;
+      s.failed = null;
+      return ok && notPlayer && nan && dead;
+    })());
+
+    // A change of car: its config once, a respawn; back to a car already registered: no second register
+    const car = { vehicle: "lc-lmdh" as VehicleModelId, chassis };
+    const s2 = new StubDrive();
+    const v42 = (await mk(s2, car, { ground, walls: null }))!;
+    v42.frame({}, 1 / 60, 0);
+    await settle();
+    car.vehicle = "ka100";
+    v42.frame({}, 1 / 60, 17);
+    await settle();
+    car.vehicle = "lc-lmdh";
+    v42.frame({}, 1 / 60, 34);
+    await settle();
+    check("6d. lc-lmdh (6), ka100 (29), lc-lmdh again: each registered once, respawned on each change", s2.calls.join() === "start:lc-lmdh:?sim=wasm-st,track:t:g:-,register:6,setup:0:lc-lmdh,spawn:0:6,register:29,setup:0:ka100,spawn:0:29,setup:0:lc-lmdh,spawn:0:6", s2.calls.join());
+    check("6d. the JSON registered is the car's config", s2.jsons.get(6) === carConfigToJson(LC_LMDH_CONFIG) && s2.jsons.get(29) === serializeCarConfigJson("ka100"));
+
+    // Every car the game has: a config JSON, and each one under its own code
+    const all = Object.keys(VEHICLE_CODES) as VehicleModelId[];
+    const bad = all.filter((id) => {
+      try {
+        const j = serializeCarConfigJson(id);
+        return !(j.startsWith("{\n") && JSON.parse(j) !== null);
+      } catch {
+        return true;
+      }
+    });
+    check("6d. all 30 cars serialize", all.length === 30 && bad.length === 0, bad.join());
+
+    // A circuit with no road collider: V4 on flat ground, never drawn
+    const s3 = new StubDrive();
+    const v43 = (await mk(s3, { vehicle: "lc26", chassis }, { ground: null, walls: null }))!;
+    v43.frame({}, 1 / 60, 0);
+    await settle();
+    check("6d. no road collider: no track sent, the car spawned, but not drawn", s3.calls.join() === "start:lc26:?sim=wasm-st,setup:0:lc26,spawn:0:0" && !v43.ready && !v43.drawnPose({ x: 0, y: 0, z: 0, set() {} }, { x: 0, y: 0, z: 0, w: 1, set() {} }), s3.calls.join());
+
+    // A refused config: failed, HUD let go, the TS sim drives; frame() quiet after
+    const s4 = new StubDrive();
+    s4.failOn = "register";
+    const huds4: unknown[] = [];
+    const v44 = (await mk(s4, { vehicle: "cat04", chassis }, { ground, walls: null }, huds4))!;
+    v44.frame({}, 1 / 60, 0);
+    await settle();
+    const after = s4.calls.length;
+    v44.frame({ throttle: 1 }, 1 / 60, 17);
+    await settle();
+    check("6d. a refused register: failed, HUD let go, no spawn, nothing more sent", v44.failed === "configure failed" && huds4.join() === "[object Object]," && huds4[1] === null && !s4.calls.some((c) => c.startsWith("spawn")) && s4.calls.length === after && s4.view.load("cmd_write_seq") === 0 && v44.stats.errors === 1, `${s4.calls.join()} ${huds4.length}`);
+
+    // A start that throws: null, the controller disposed, no HUD
+    const s5 = new StubDrive();
+    s5.startFails = true;
+    const huds5: unknown[] = [];
+    const v45 = await mk(s5, { vehicle: "lc26", chassis }, null, huds5);
+    check("6d. start fails: null, controller disposed, no HUD", v45 === null && s5.disposed && huds5.length === 0);
+
+    // Disposed mid-configure: no phase change after, no warning hand-off
+    const s6 = new StubDrive();
+    const huds6: unknown[] = [];
+    const v46 = (await mk(s6, { vehicle: "mx5-gt4", chassis }, { ground, walls: null }, huds6))!;
+    v46.frame({}, 1 / 60, 0);
+    await v46.dispose();
+    await settle();
+    check("6d. disposed mid-configure: not ready, HUD let go once", !v46.ready && huds6.filter((h) => h === null).length === 1 && s6.disposed);
+    await v4.dispose();
+    await v42.dispose();
+    await v43.dispose();
+    await v44.dispose();
   });
 
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 drive controller checks passed.`);

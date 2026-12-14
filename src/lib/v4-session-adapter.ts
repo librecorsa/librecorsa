@@ -1,0 +1,461 @@
+/**
+ * The V4 sim on `/play`, opt-in by address only: `?sim=v4` (the page chooses), `?sim=sidecar`, `?sim=wasm-mt` or
+ * `?sim=wasm-st`. drive-session.ts imports this module on demand, and only when one of them is in the address, so a
+ * page without one loads none of it, starts no worker and no socket, and runs exactly as before. Nothing is stored:
+ * the choice lives in the address.
+ *
+ * The TypeScript sim keeps running underneath, as the session's car for everything it already does (laps, race
+ * control, sounds, force feedback, replays), and as the fallback: when V4 cannot start, the session carries on
+ * without it and says why in the console. While V4 runs, its player car (car 0) is the car that is drawn and that
+ * the camera follows, and the HUD reads its shared buffer (`sabHud`, SabHudRuntime).
+ *
+ *   const v4 = await V4PlaySession.start({ search: location.search, car: () => ({ ... }), colliders: () => ..., ... });
+ *   // each driving frame:  v4?.frame(inputs, dtS, nowMs);
+ *   // each drawn frame:    if (v4?.drawnPose(renderCarPos, drawnQuat)) ... draw the car there
+ *   // the run starts over: v4?.respawn();       the session ends: await v4?.dispose();
+ *
+ * The session's car is read through `car()` each frame. Its first spawn waits for the track's colliders
+ * (`colliders()`): the ground and walls go to the sim as LCTG / LCTW (the native sidecar gets the track id and loads
+ * its own copy). A car with no built-in code has its config registered first (`registerCarConfigJson`, the JSON of
+ * `serializeCarConfigJson`), then the garage setup goes on as LCS4 (`applySetup`, clamped to the car's sheet) and car
+ * 0 is spawned at the TS car's pose and speed. A new car, a new setup, or `respawn()` (the run started over: a reset,
+ * a teleport, a restart) does that again at the car's pose then. A circuit with no road collider leaves V4 on flat
+ * ground, which would not match the circuit drawn: V4 does not drive the drawn car there.
+ *
+ * Inputs: pedals, the steer (the rim's or stick's, else the keys'), clutch and handbrake when bound, and the
+ * buttons. The sim takes buttons as held and finds the presses itself, and its worker folds waiting commands into
+ * the newest, so a one-frame press (gear up, the aero flap, Overtake) is kept in every command until the sim has read
+ * one that carries it, or for `PRESS_HOLD_MS` at most: in copy mode (no SharedArrayBuffer) the worker reads its own
+ * copy of each command and the page never sees `cmd_read_seq` move, but each command is a message of its own there
+ * and none is folded.
+ *
+ * No static three.js import: poses are written into the caller's vectors.
+ */
+import type { ControlInputs, VehicleModelId } from "@/types/f1";
+import type { SabHudRuntime } from "@/components/hud/sab-hud-source";
+import type { CameraRigCar } from "@/lib/render/camera-rig";
+import type { WebHidFfb } from "./input/webhid-ffb";
+import type { ChassisSetup } from "./sim/car-setup";
+import type { TrackColliderBuffers, TrackWallBuffers } from "./sim/f12026-car/TrackColliderQuery";
+import { type CarPhysicsConfig, F12026_CAR_CONFIG } from "./sim/f12026-car/F12026CarConfig";
+import { LC26_TUNED_CONFIG } from "./sim/f12026-car/Lc26Tune";
+import { LC25_CAR_CONFIG } from "./sim/f12025-car/Lc25Config";
+import { AMG_GT3_CONFIG } from "./sim/gt3/AmgGt3Config";
+import { LC_GT3_CONFIG } from "./sim/gt3/LcGt3Config";
+import { BMW_M6_GT3_CONFIG } from "./sim/gt3/BmwM6Gt3Config";
+import { MX5_GT4_CONFIG } from "./sim/gt3/Mx5Gt4Config";
+import { ASTON_VANTAGE_GTE_CONFIG } from "./sim/gt3/AstonVantageGteConfig";
+import { PORSCHE_911_RSR_CONFIG } from "./sim/gt3/Porsche911RsrConfig";
+import { FERRARI_488_GTE_CONFIG } from "./sim/gt3/Ferrari488GteConfig";
+import { NISSAN_GTR_GT1_CONFIG } from "./sim/gt3/NissanGtrGt1Config";
+import { SUZUKI_LIANA_CONFIG } from "./sim/road/SuzukiLianaConfig";
+import { MTR_496R_CONFIG } from "./sim/proto/Mtr496rConfig";
+import { ZONDA_C12R_CONFIG } from "./sim/proto/ZondaC12rConfig";
+import { LIGIER_JSP4_CONFIG } from "./sim/proto/LigierJsp4Config";
+import { AUDI_R8_HIT_CONFIG } from "./sim/proto/AudiR8HitConfig";
+import { ORECA_07_CONFIG } from "./sim/proto/Oreca07Config";
+import { VANWALL_680_CONFIG } from "./sim/proto/Vanwall680Config";
+import { LC_LMDH_CONFIG } from "./sim/proto/LcLmdhConfig";
+import { NISSAN_R33_CONFIG } from "./sim/classic/NissanR33Config";
+import { NISSAN_R32_CONFIG } from "./sim/classic/NissanR32Config";
+import { BMW_M1_PROCAR_CONFIG } from "./sim/classic/BmwM1ProcarConfig";
+import { CHAPARRAL_2D_67_CONFIG, CHAPARRAL_2D_CONFIG } from "./sim/classic/Chaparral2dConfig";
+import { PORSCHE_934_RSR_CONFIG } from "./sim/classic/Porsche934RsrConfig";
+import { COPA_MONTANA_CONFIG } from "./sim/stock/CopaMontanaConfig";
+import { F12007_CONFIG } from "./sim/f1-2007/F12007Config";
+import { VW_SCIROCCO_CONFIG } from "./sim/road/VwSciroccoConfig";
+import { KA100_KART_CONFIG } from "./sim/kart/Ka100Config";
+import { CAT04_CONFIG } from "./sim/fs/Cat04Config";
+import { INPUT_FLAG, InputCommand, type InputCommandView, POSE_FLAG } from "./sim/transport/abi";
+import { carConfigToJson, isBuiltinVehicleCode, vehicleCodeOf } from "./sim/transport/vehicle-codes";
+import { V4DriveController, parseV4SimOverride, type V4DriveStartOptions, type V4DriveStartResult } from "./v4-drive-controller";
+
+/** Each car's physics, as the TS sim runs it (the same objects: nothing is copied) */
+const CAR_CONFIGS: Readonly<Record<VehicleModelId, CarPhysicsConfig>> = {
+  lc26: LC26_TUNED_CONFIG as unknown as CarPhysicsConfig,
+  lc25: LC25_CAR_CONFIG as unknown as CarPhysicsConfig,
+  "f12026-car": F12026_CAR_CONFIG as unknown as CarPhysicsConfig,
+  "amg-gt3": AMG_GT3_CONFIG as unknown as CarPhysicsConfig,
+  "lc-gt3": LC_GT3_CONFIG as unknown as CarPhysicsConfig,
+  "bmw-m6-gt3": BMW_M6_GT3_CONFIG as unknown as CarPhysicsConfig,
+  "mx5-gt4": MX5_GT4_CONFIG as unknown as CarPhysicsConfig,
+  "aston-vantage-gte": ASTON_VANTAGE_GTE_CONFIG as unknown as CarPhysicsConfig,
+  "porsche-911-rsr": PORSCHE_911_RSR_CONFIG as unknown as CarPhysicsConfig,
+  "ferrari-488-gte": FERRARI_488_GTE_CONFIG as unknown as CarPhysicsConfig,
+  "nissan-gtr-gt1": NISSAN_GTR_GT1_CONFIG as unknown as CarPhysicsConfig,
+  liana: SUZUKI_LIANA_CONFIG as unknown as CarPhysicsConfig,
+  "mtr-496r": MTR_496R_CONFIG as unknown as CarPhysicsConfig,
+  "zonda-c12r": ZONDA_C12R_CONFIG as unknown as CarPhysicsConfig,
+  "ligier-jsp4": LIGIER_JSP4_CONFIG as unknown as CarPhysicsConfig,
+  "audi-r8-hit": AUDI_R8_HIT_CONFIG as unknown as CarPhysicsConfig,
+  "oreca-07": ORECA_07_CONFIG as unknown as CarPhysicsConfig,
+  "vanwall-680": VANWALL_680_CONFIG as unknown as CarPhysicsConfig,
+  "lc-lmdh": LC_LMDH_CONFIG as unknown as CarPhysicsConfig,
+  "nissan-r33-jgtc": NISSAN_R33_CONFIG as unknown as CarPhysicsConfig,
+  "nissan-r32-jtcc": NISSAN_R32_CONFIG as unknown as CarPhysicsConfig,
+  "bmw-m1-procar": BMW_M1_PROCAR_CONFIG as unknown as CarPhysicsConfig,
+  "vw-scirocco-gtx": VW_SCIROCCO_CONFIG as unknown as CarPhysicsConfig,
+  "chaparral-2d": CHAPARRAL_2D_CONFIG as unknown as CarPhysicsConfig,
+  "chaparral-2d-67": CHAPARRAL_2D_67_CONFIG as unknown as CarPhysicsConfig,
+  "porsche-934-rsr": PORSCHE_934_RSR_CONFIG as unknown as CarPhysicsConfig,
+  "copa-montana": COPA_MONTANA_CONFIG as unknown as CarPhysicsConfig,
+  "f1-2007": F12007_CONFIG as unknown as CarPhysicsConfig,
+  cat04: CAT04_CONFIG as unknown as CarPhysicsConfig,
+  ka100: KA100_KART_CONFIG as unknown as CarPhysicsConfig,
+};
+
+/** The config JSON `registerCarConfigJson` takes for a car (carConfigToJson of the config the TS sim runs) */
+export function serializeCarConfigJson(vehicle: VehicleModelId): string {
+  const config = CAR_CONFIGS[vehicle];
+  if (!config) throw new Error(`serializeCarConfigJson: no config for ${String(vehicle)}`);
+  return carConfigToJson(config);
+}
+
+/** `?sim=` names a V4 backend (the gate drive-session.ts checks before importing this module) */
+export function v4SimRequested(search: string | null | undefined): boolean {
+  return parseV4SimOverride(search) !== null;
+}
+
+export interface Vec3Like {
+  x: number;
+  y: number;
+  z: number;
+  set(x: number, y: number, z: number): unknown;
+}
+export interface QuatLike {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+  set(x: number, y: number, z: number, w: number): unknown;
+}
+
+/** The session's car as the TS sim has it, read each frame */
+export interface V4PlayCar {
+  vehicle: VehicleModelId;
+  chassis: ChassisSetup;
+  position: { x: number; y: number; z: number };
+  quaternion: { x: number; y: number; z: number; w: number };
+  speedMs: number;
+}
+
+export interface V4TrackColliders {
+  ground: TrackColliderBuffers | null;
+  walls: TrackWallBuffers | null;
+}
+
+export interface V4PlayOptions {
+  /** The page's query string */
+  search: string | null | undefined;
+  /** The track's id, for the native sidecar */
+  trackId?: string;
+  car: () => V4PlayCar;
+  /** The track's colliders, null until the circuit is in */
+  colliders: () => V4TrackColliders | null;
+  /** Kept off the wheel while the native sidecar holds it */
+  webHidFfb?: Pick<WebHidFfb, "setNativeFfbSuppressed"> | null;
+  /** The HUD runtime once the sim runs, and null when it stops */
+  onSabHud?: (hud: SabHudRuntime | null) => void;
+  log?: Pick<Console, "info" | "warn">;
+  /** Tests: the controller, and what its start gets besides the above */
+  controller?: V4DriveController;
+  startOptions?: Partial<V4DriveStartOptions>;
+}
+
+/** The heading of a rotation: the sim's yaw, forward `(sin yaw, cos yaw)` in XZ (lc-ai's `forward_xz`) */
+export function yawOfQuaternion(q: { x: number; y: number; z: number; w: number }): number {
+  return Math.atan2(2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y));
+}
+
+const F = InputCommand.f;
+/** Buttons that are one-frame presses on the page */
+const PRESS_BITS = INPUT_FLAG.SHIFT_UP | INPUT_FLAG.SHIFT_DOWN | INPUT_FLAG.NEUTRAL | INPUT_FLAG.SELECT_REVERSE | INPUT_FLAG.SELECT_FIRST | INPUT_FLAG.TOGGLE_AERO | INPUT_FLAG.OVERTAKE;
+/** The longest a press is held when the page cannot see the sim read it (copy mode): about a real button's tap */
+export const PRESS_HOLD_MS = 50;
+
+/** The buttons of a frame's inputs as `INPUT_FLAG` bits */
+export function inputFlagsOf(inputs: Partial<ControlInputs>): number {
+  let f = 0;
+  if (inputs.shiftUp) f |= INPUT_FLAG.SHIFT_UP;
+  if (inputs.shiftDown) f |= INPUT_FLAG.SHIFT_DOWN;
+  if (inputs.neutral) f |= INPUT_FLAG.NEUTRAL;
+  if (inputs.selectGear === -1) f |= INPUT_FLAG.SELECT_REVERSE;
+  if (inputs.selectGear === 1) f |= INPUT_FLAG.SELECT_FIRST;
+  if (inputs.toggleXMode) f |= INPUT_FLAG.TOGGLE_AERO;
+  if (inputs.overtake) f |= INPUT_FLAG.OVERTAKE;
+  if (inputs.manualOverride) f |= INPUT_FLAG.MANUAL_OVERRIDE;
+  if (inputs.steerRim) f |= INPUT_FLAG.STEER_RIM;
+  if (inputs.clutchBound && inputs.clutch !== undefined) f |= INPUT_FLAG.CLUTCH_BOUND;
+  if (inputs.handbrake !== undefined) f |= INPUT_FLAG.HANDBRAKE_BOUND;
+  return f;
+}
+
+const clamp1 = (v: number): number => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
+const unit = (v: number | undefined): number => (v !== undefined && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
+
+/** The steer the sim drives with (−1..1, + right): a rim's or stick's as given, else the keys' */
+export function steerOf(inputs: Partial<ControlInputs>): number {
+  if (inputs.analogSteer !== undefined) return clamp1(inputs.analogSteer);
+  if (inputs.padSteer !== undefined) return clamp1(inputs.padSteer);
+  if (inputs.kbSteer !== undefined && inputs.kbSteer !== 0) return clamp1(inputs.kbSteer);
+  return clamp1((inputs.steerRight || 0) - (inputs.steerLeft || 0));
+}
+
+type Phase = "waiting" | "configuring" | "ready" | "failed";
+
+export class V4PlaySession {
+  /** Starts V4 when `?sim=` asks for it: null when it doesn't, or when it could not start (logged, nothing left over) */
+  static async start(opts: V4PlayOptions): Promise<V4PlaySession | null> {
+    if (!v4SimRequested(opts.search)) return null;
+    const log = opts.log ?? console;
+    const car = opts.car();
+    const drive = opts.controller ?? new V4DriveController();
+    let res: V4DriveStartResult;
+    try {
+      res = await drive.start({ ...opts.startOptions, vehicle: car.vehicle, search: opts.search, webHidFfb: opts.webHidFfb ?? null });
+    } catch (err) {
+      log.warn("[sim] V4 could not start; the TS sim drives:", err);
+      await drive.dispose();
+      return null;
+    }
+    log.info(`[sim] V4 on ${res.backend}${res.fallbackReason ? ` (${res.fallbackReason})` : ""}`);
+    const session = new V4PlaySession(drive, opts, log);
+    opts.onSabHud?.(drive.sabHud);
+    return session;
+  }
+
+  private phase: Phase = "waiting";
+  private spawnedVehicle: VehicleModelId | null = null;
+  private spawnedChassis: ChassisSetup | null = null;
+  private registered = new Set<number>();
+  private respawnWanted = false;
+  private trackLoaded = false;
+  private flatGround = false;
+  /** Presses kept until the sim has read a command carrying them, the command seq that first did, and when */
+  private heldPresses = 0;
+  private heldSince = 0;
+  private heldAtMs = 0;
+  private configuring: Promise<void> | null = null;
+  private disposed = false;
+  private readonly camProxy: V4CameraCar;
+  /** What the last `frame()` and `configure` did (tests and the console) */
+  readonly stats = { frames: 0, commands: 0, spawns: 0, registrations: 0, setups: 0, errors: 0 };
+
+  private constructor(
+    private readonly drive: V4DriveController,
+    private readonly opts: V4PlayOptions,
+    private readonly log: Pick<Console, "info" | "warn">
+  ) {
+    this.camProxy = new V4CameraCar(drive);
+  }
+
+  get controller(): V4DriveController {
+    return this.drive;
+  }
+  get backend(): string | null {
+    return this.drive.backend;
+  }
+  /** Car 0 is spawned and the sim drives the drawn car */
+  get ready(): boolean {
+    return this.phase === "ready" && !this.flatGround && this.drive.failed === null;
+  }
+  get failed(): string | null {
+    return this.phase === "failed" ? "configure failed" : this.drive.failed;
+  }
+
+  /** The run started over: car 0 goes back to the TS car's pose on the next frame */
+  respawn(): void {
+    this.respawnWanted = true;
+  }
+
+  /**
+   * One driving frame: (re)spawns car 0 when it must, then sends the frame's inputs and reads the sim's buffer
+   * (poses, HUD). Never throws; nothing allocated in steady state
+   */
+  frame(inputs: Partial<ControlInputs>, frameDtS: number, nowMs: number): void {
+    if (this.disposed || this.phase === "failed") return;
+    this.stats.frames++;
+    if (this.drive.failed !== null) return;
+    if (this.configuring === null && this.needsConfigure()) this.configure();
+    if (this.phase === "ready") {
+      const view = this.drive.transport?.view;
+      // A press the sim has read (or held its longest) is let go; new ones join those still waiting
+      if (this.heldPresses !== 0 && (view === undefined || ((view.load("cmd_read_seq") - this.heldSince) | 0) >= 0 || nowMs - this.heldAtMs >= PRESS_HOLD_MS)) this.heldPresses = 0;
+      const flags = inputFlagsOf(inputs);
+      const presses = flags & PRESS_BITS;
+      if (presses !== 0 && this.heldPresses === 0 && view) {
+        this.heldSince = (view.load("cmd_write_seq") + 1) >>> 0;
+        this.heldAtMs = nowMs;
+      }
+      this.heldPresses |= presses;
+      this.writeInputs = inputs;
+      this.writeFlags = flags | this.heldPresses;
+      this.writeDtS = frameDtS;
+      this.writeNowMs = nowMs;
+      if (this.drive.sendInput(this.writeCommand)) this.stats.commands++;
+    }
+    this.drive.tick(nowMs);
+  }
+
+  /**
+   * Car 0's pose as the sim last published it, into `pos` and `quat`: false (nothing written) while V4 does not drive
+   * the drawn car
+   */
+  drawnPose(pos: Vec3Like, quat: QuatLike): boolean {
+    if (!this.ready) return false;
+    const p = this.drive.coordinator?.bridge.poses[0];
+    if (!p || !p.valid || (p.flags & POSE_FLAG.PLAYER) === 0) return false;
+    if (!Number.isFinite(p.pos[0] + p.pos[1] + p.pos[2] + p.quat[0] + p.quat[1] + p.quat[2] + p.quat[3])) return false;
+    pos.set(p.pos[0], p.pos[1], p.pos[2]);
+    quat.set(p.quat[0], p.quat[1], p.quat[2], p.quat[3]);
+    return true;
+  }
+
+  /** The car the camera follows while V4 drives the drawn car: the TS car's, with V4's position, heading and yaw rate */
+  cameraCar(base: CameraRigCar, pos: Vec3Like, quat: QuatLike): CameraRigCar {
+    this.camProxy.bind(base, pos, quat);
+    return this.camProxy;
+  }
+
+  /** Lets go of the HUD, the wheel hand-off and the sim; again: nothing */
+  async dispose(): Promise<void> {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.opts.onSabHud?.(null);
+    await this.drive.dispose();
+  }
+
+  // ---- internals
+
+  private writeInputs: Partial<ControlInputs> | null = null;
+  private writeFlags = 0;
+  private writeDtS = 0;
+  private writeNowMs = 0;
+  /** Bound once: the command writer `sendInput` calls (no closure a frame) */
+  private readonly writeCommand = (c: InputCommandView): void => {
+    const i = this.writeInputs!;
+    new Uint8Array(c.view.buffer, c.view.byteOffset + c.base, InputCommand.size).fill(0);
+    c.set(F.flags, this.writeFlags);
+    c.set(F.wall_ms, this.writeNowMs);
+    c.set(F.frame_dt_s, Number.isFinite(this.writeDtS) && this.writeDtS > 0 ? this.writeDtS : 0);
+    c.set(F.throttle, unit(i.throttle));
+    c.set(F.brake, unit(i.brake));
+    c.set(F.steer, steerOf(i));
+    c.set(F.clutch, unit(i.clutch));
+    c.set(F.handbrake, unit(i.handbrake));
+    c.set(F.steer_left, unit(i.steerLeft));
+    c.set(F.steer_right, unit(i.steerRight));
+    c.set(F.pad_steer, i.padSteer !== undefined ? clamp1(i.padSteer) : 0);
+    c.set(F.kb_steer, i.kbSteer !== undefined ? clamp1(i.kbSteer) : 0);
+    c.set(F.folded_frames, 1);
+  };
+
+  private needsConfigure(): boolean {
+    if (this.opts.colliders() === null) return false;
+    if (this.phase === "waiting" || this.respawnWanted) return true;
+    const car = this.opts.car();
+    return car.vehicle !== this.spawnedVehicle || car.chassis !== this.spawnedChassis;
+  }
+
+  /** Track (once), the car's config (once a code), its setup and its spawn, in order; one at a time */
+  private configure(): void {
+    const prev = this.phase;
+    this.phase = prev === "ready" ? "ready" : "configuring";
+    this.configuring = this.configureNow().then(
+      () => {
+        this.configuring = null;
+      },
+      (err: unknown) => {
+        this.configuring = null;
+        this.stats.errors++;
+        if (this.disposed) return;
+        this.phase = "failed";
+        this.log.warn("[sim] V4 could not set the car up; the TS sim drives:", err);
+        this.opts.onSabHud?.(null);
+      }
+    );
+  }
+
+  private async configureNow(): Promise<void> {
+    const drive = this.drive;
+    if (!this.trackLoaded) {
+      const col = this.opts.colliders()!;
+      this.flatGround = col.ground === null;
+      if (col.ground) await drive.loadTrack({ trackId: this.opts.trackId, ground: col.ground, walls: col.walls });
+      else this.log.warn("[sim] V4: the circuit has no road collider; V4 stays on flat ground and does not draw the car");
+      this.trackLoaded = true;
+    }
+    // What is set up now (the caller may refresh its car object in place while this awaits)
+    const { vehicle, chassis } = this.opts.car();
+    const code = vehicleCodeOf(vehicle);
+    if (code === undefined) throw new Error(`no V4 vehicle code for ${vehicle}`);
+    if (!isBuiltinVehicleCode(code) && !this.registered.has(code)) {
+      await drive.registerCarConfigJson(code, serializeCarConfigJson(vehicle));
+      this.registered.add(code);
+      this.stats.registrations++;
+    }
+    await drive.applySetup(0, chassis, vehicle);
+    this.stats.setups++;
+    const respawn = this.phase !== "ready" || this.respawnWanted || vehicle !== this.spawnedVehicle;
+    if (respawn) {
+      // The car's pose now (it may have moved while the setup went over)
+      const now = this.opts.car();
+      this.respawnWanted = false;
+      await drive.spawnCar(0, code, { x: now.position.x, y: now.position.y, z: now.position.z, yawRad: yawOfQuaternion(now.quaternion), speedMs: Number.isFinite(now.speedMs) ? now.speedMs : 0 });
+      this.stats.spawns++;
+      this.heldPresses = 0;
+    }
+    this.spawnedVehicle = vehicle;
+    this.spawnedChassis = chassis;
+    if (!this.disposed) this.phase = "ready";
+  }
+}
+
+/** What the camera reads of the car while V4 draws it: the TS car's, but where V4 has it */
+class V4CameraCar implements CameraRigCar {
+  private base!: CameraRigCar;
+  worldPosition!: CameraRigCar["worldPosition"];
+  worldQuaternion!: CameraRigCar["worldQuaternion"];
+
+  constructor(private readonly drive: V4DriveController) {}
+
+  bind(base: CameraRigCar, pos: Vec3Like, quat: QuatLike): void {
+    this.base = base;
+    this.worldPosition = pos as unknown as CameraRigCar["worldPosition"];
+    this.worldQuaternion = quat as unknown as CameraRigCar["worldQuaternion"];
+  }
+  get telemetry(): CameraRigCar["telemetry"] {
+    return this.base.telemetry;
+  }
+  get wheelbaseM(): number {
+    return this.base.wheelbaseM;
+  }
+  get cgHeightM(): number {
+    return this.base.cgHeightM;
+  }
+  get rideHeightOffsetM(): number {
+    return this.base.rideHeightOffsetM;
+  }
+  get pitchRad(): number {
+    return this.base.pitchRad;
+  }
+  get rollRad(): number {
+    return this.base.rollRad;
+  }
+  get yawRateRadS(): number {
+    const p = this.drive.coordinator?.bridge.poses[0];
+    return p && p.valid && Number.isFinite(p.yawRate) ? p.yawRate : this.base.yawRateRadS;
+  }
+  get vxMs(): number {
+    return this.base.vxMs;
+  }
+  get vyMs(): number {
+    return this.base.vyMs;
+  }
+  get sMeters(): number {
+    return this.base.sMeters;
+  }
+  get lateralOffsetM(): number {
+    return this.base.lateralOffsetM;
+  }
+}
