@@ -13,7 +13,8 @@
 //!   [`tyre_flash_thermal`], [`wet_tyres`], [`brake_physics`],
 //!   [`brake_hydraulics`] and [`sim_realism`].
 //! - The V3 modules `VehiclePhysics.ts` builds on: [`suspension_kinematics`],
-//!   [`suspension_compliance`] and [`steering_torque`].
+//!   [`suspension_compliance`], [`steering_torque`], [`aero_wake`] and
+//!   [`aero_road_frame`].
 
 #![deny(clippy::disallowed_methods)]
 #![forbid(unsafe_code)]
@@ -21,6 +22,8 @@
 extern crate alloc;
 
 pub mod abi;
+pub mod aero_road_frame;
+pub mod aero_wake;
 pub mod brake_hydraulics;
 pub mod brake_physics;
 pub mod brush_tyre;
