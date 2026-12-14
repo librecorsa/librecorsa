@@ -11,7 +11,8 @@
  *     /basis/* CORP
  *  6. public/sw.js, run against a stand-in server and cache: an isolated shell's offline page keeps COOP and COEP, a
  *     plain shell's page stays plain, pages are checked before chunks are reused whatever the manifest's order, and a
- *     kept /wasm/* file missing COEP or CORP is fetched again
+ *     /wasm/* file comes from the server whenever it answers (never a kept copy missing COEP or CORP, nor an older
+ *     build's), the kept copy only offline
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -204,6 +205,7 @@ async function loading(): Promise<void> {
     const imp = importer({ [MT_GLUE]: wrongPrint, [ST_GLUE]: st });
     check('mt fingerprint mismatch rejects', await rejects(loadSimWasm({ capabilities: caps({}), importModule: imp.importModule, memoryPages: small }), AbiMismatchError));
     check('and st is not tried', imp.asked.length === 1, imp.asked.join(','));
+    check('and no thread pool started for it', !wrongPrint.calls.some((c) => c.startsWith('pool')), wrongPrint.calls.join(','));
     const wrongSize = importer({ [ST_GLUE]: mockBuild({ total: SAB_TOTAL_BYTES + 8 }) });
     check('st total bytes mismatch rejects', await rejects(loadSimWasm({ capabilities: caps({ crossOriginIsolated: false }), importModule: wrongSize.importModule }), AbiMismatchError));
     const stPrint = importer({ [ST_GLUE]: mockBuild({ fingerprint: EXPECTED_ABI_SHA256.toUpperCase() }) });
@@ -397,13 +399,13 @@ async function serviceWorker(): Promise<void> {
     await sw.sync();
     check('pre-isolation shell whole', !!(await (await box.open('librecorsa-shell-old')).match(`${ORIGIN}/__librecorsa-shell-complete`)));
 
-    // Online, a kept /wasm/* file without COEP/CORP is fetched again and never served as kept
+    // Online, /wasm/* (unhashed) always comes from the server: never a kept copy without COEP/CORP, nor the last build's
     site.files.set('/wasm/st/lc-sim-st.js', { body: 'glue v2', headers: COI_CODE });
     let mark = site.log.length;
     const wasm = await sw.get('/wasm/st/lc-sim-st.js');
     check('/wasm/* is answered by the worker', wasm !== null);
-    check('stale headerless /wasm/* refetched with cache reload', site.log.slice(mark).some((e) => e.path === '/wasm/st/lc-sim-st.js' && e.cache === 'reload'), JSON.stringify(site.log.slice(mark)));
-    check('and the fresh copy (with COEP + CORP) served', (await wasm?.text()) === 'glue v2' && wasm?.headers.get('cross-origin-resource-policy') === 'same-origin');
+    check('stale headerless /wasm/* not served: the server asked', site.log.slice(mark).some((e) => e.path === '/wasm/st/lc-sim-st.js'), JSON.stringify(site.log.slice(mark)));
+    check('and its copy (with COEP + CORP) served', (await wasm?.text()) === 'glue v2' && wasm?.headers.get('cross-origin-resource-policy') === 'same-origin');
     site.offline = true;
     const offlineWasm = await sw.get('/wasm/st/lc-sim-st.js');
     check('offline, the kept /wasm/* copy still serves', (await offlineWasm?.text()) === 'glue v1');
@@ -423,6 +425,15 @@ async function serviceWorker(): Promise<void> {
     const mark2 = await (await box.open('librecorsa-shell-coi')).match(`${ORIGIN}/__librecorsa-shell-complete`);
     check('completeness record says isolated', (await mark2?.json())?.isolated === true);
     check('old shell gone', !box.caches.has('librecorsa-shell-old'));
+
+    // A kept copy with every header is still not served over a newer server copy of the same name
+    site.files.set('/wasm/st/lc-sim-st.js', { body: 'glue v3', headers: COI_CODE });
+    const keptGlue = await (await box.open('librecorsa-shell-coi')).match(`${ORIGIN}/wasm/st/lc-sim-st.js`);
+    check('kept glue is header-complete v2', (await keptGlue?.text()) === 'glue v2' && keptGlue?.headers.get('cross-origin-resource-policy') === 'same-origin');
+    check('online /wasm/* serves the server\'s v3', (await (await sw.get('/wasm/st/lc-sim-st.js'))?.text()) === 'glue v3');
+    site.files.delete('/wasm/st/lc-sim-st.js');
+    check('a server 404 falls back to the kept copy', (await (await sw.get('/wasm/st/lc-sim-st.js'))?.text()) === 'glue v2');
+    site.files.set('/wasm/st/lc-sim-st.js', { body: 'glue v3', headers: COI_CODE });
 
     site.offline = true;
     for (const p of ['/', '/play', '/index.html', '/play?room=x']) {

@@ -121,7 +121,10 @@ export interface LoadSimWasmOptions {
   threads?: number;
   /** Detected capabilities (default `detectWasmCapabilities()`) */
   capabilities?: WasmCapabilities;
-  /** Shared memory in 64 KiB pages; `maximum` must not exceed what the `mt` build declares */
+  /**
+   * Shared memory in 64 KiB pages. Must fit the limits the `mt` build declares for its imported memory (`initial` at
+   * least its minimum, `maximum` at most its maximum): a misfit is a LinkError, and the loader falls back to `st`
+   */
   memoryPages?: { initial: number; maximum: number };
   /** Loads a glue module (default: a dynamic `import()` the bundler leaves alone) */
   importModule?: (url: string) => Promise<SimWasmModule>;
@@ -203,12 +206,13 @@ export async function loadSimWasm(opts: LoadSimWasmOptions = {}): Promise<Loaded
       const pages = opts.memoryPages ?? DEFAULT_MEMORY_PAGES;
       const memory = new WebAssembly.Memory({ initial: pages.initial, maximum: pages.maximum, shared: true });
       await mod.default({ memory });
+      // Before the pool: a build of another ABI never spawns workers
+      verifyAbi(mod, 'mt');
       const threads = Math.max(1, Math.floor(opts.threads ?? recommendedWorkerThreads(hc)));
       if (threads > 1) {
         if (typeof mod.initThreadPool !== 'function') throw new Error('mt build exports no initThreadPool');
         await mod.initThreadPool(threads);
       }
-      verifyAbi(mod, 'mt');
       return { mode: 'mt', threads, gridCap: recommendedGridCap('mt', hc), module: mod, memory, capabilities };
     } catch (err) {
       if (err instanceof AbiMismatchError) throw err;
