@@ -46,6 +46,7 @@ use crate::suspension_kinematics::{
     create_axle_kinematics_state,
 };
 use crate::tyre_pressure::tyre_gauge_pressure_of_gas;
+use crate::v4::{PhysicsModel, V4TyreState};
 use crate::wet_tyres::wetness_from_water;
 
 /// The most events a car holds between drains.
@@ -94,6 +95,8 @@ pub struct VehiclePhysicsOptions {
     pub straight_zones: Vec<LapWindow>,
     pub lap_length_m: Option<f64>,
     pub body_plan: Option<Vec<[f64; 2]>>,
+    /// Which physics the car runs ([`PhysicsModel::V3`] unless set).
+    pub model: PhysicsModel,
 }
 
 impl VehiclePhysicsOptions {
@@ -111,6 +114,7 @@ impl VehiclePhysicsOptions {
             straight_zones: Vec::new(),
             lap_length_m: None,
             body_plan: None,
+            model: PhysicsModel::V3,
         }
     }
 }
@@ -177,6 +181,10 @@ pub struct WheelState {
     pub cornering_stiffness: f64,
     pub combined_slip: f64,
     pub circle_fraction: f64,
+    /// V4: the aligning moment's lever behind the patch centre (m); 0 under V3.
+    pub pneumatic_trail_m: f64,
+    /// V4: load-weighted share of the patch sliding (0–1); 0 under V3.
+    pub sliding_fraction: f64,
     pub camber_left_rad: f64,
     pub mu_y: f64,
     pub mu_x: f64,
@@ -426,6 +434,10 @@ const MODES: [PerformanceModeName; 5] =
 /// `VehiclePhysics`: one car.
 #[derive(Clone, Debug)]
 pub struct VehiclePhysics {
+    /// Which physics the car runs; V3 is the TS sim's, bit for bit.
+    pub model: PhysicsModel,
+    /// The V4 tyre's own state (belts and the contact's slip lag); untouched under V3.
+    pub v4: V4TyreState,
     pub ai_lite_physics: bool,
     pub ai_lod_tier: u8,
     pub ai_far_detail: bool,
@@ -773,6 +785,8 @@ fn make_wheel(i: usize, cfg: &CarPhysicsConfig, a: f64, b: f64, ffb_trail: f64, 
         cornering_stiffness: 0.0,
         combined_slip: 0.0,
         circle_fraction: 0.0,
+        pneumatic_trail_m: 0.0,
+        sliding_fraction: 0.0,
         camber_left_rad: 0.0,
         mu_y: 0.0,
         mu_x: 0.0,
@@ -834,6 +848,7 @@ impl VehiclePhysics {
             straight_zones,
             lap_length_m,
             body_plan,
+            model,
         } = options;
         let compound = compound.unwrap_or(cfg.compound_slots.soft);
         let performance_mode = performance_mode.unwrap_or(PerformanceModeName::Rac);
@@ -1025,6 +1040,8 @@ impl VehiclePhysics {
         let telemetry = blank_telemetry(compound, performance_mode, ers_energy_j, cfg.ers.ers_max_charge, cfg.ers.ers_max_deploy);
 
         let mut car = Self {
+            model,
+            v4: V4TyreState::default(),
             ai_lite_physics: false,
             ai_lod_tier: 1,
             ai_far_detail: false,

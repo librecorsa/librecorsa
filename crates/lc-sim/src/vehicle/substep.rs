@@ -8,7 +8,7 @@ use core::f64::consts::PI;
 use lc_math::det64;
 use lc_track::patch_load::compute_overturning_moment_nm;
 use lc_track::surfaces::surface_drag_n;
-use lc_track::{GroundQuery, SurfaceKind};
+use lc_track::{EnvelopedContact, EnvelopingPatch3x5, GroundHit, GroundQuery, SurfaceKind};
 
 use super::contact::WallQuery;
 use super::helpers::*;
@@ -22,6 +22,7 @@ use crate::brush_tyre::{
 use crate::flat_spot::{FLAT_SPOT_ACTIVE_SEVERITY, FLAT_SPOT_SYNTHETIC_FFB_SHARE, FlatSpotSample, evaluate_flat_spot_geometry};
 use crate::js;
 use crate::kerb_hits::step_kerb_hit;
+use crate::kernels::relaxation::relax;
 use crate::road_texture::{RoadTextureSlope, road_texture_height_m};
 use crate::sim_realism::realism_thermal_grip;
 use crate::steering_torque::{
@@ -32,10 +33,40 @@ use crate::suspension_compliance::{WheelComplianceState, step_wheel_compliance};
 use crate::suspension_kinematics::solve_axle_kinematics_3d;
 use crate::tyre_aux::tyre_centrifugal_growth_m;
 use crate::tyre_flash_thermal::evaluate_dry_overheat_grip;
+use crate::v4::PhysicsModel;
+use crate::v4::belt::{BeltLoads, BeltParams};
+use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4, smooth_sign};
 use crate::wet_tyres::{
     SLICK_TRAITS, dynamic_bristle_relaxation_scale, evaluate_wlf_grip_multiplier, hydrodynamic_drag_n, surface_wet_multiplier,
     wet_grip_factor, wet_pneumatic_trail_scale,
 };
+
+/// V4: the slowest rolling speed the contact's slip relaxes at (m/s), so a car at rest still settles its slip.
+const V4_MIN_RELAX_SPEED_MS: f64 = 1.0;
+/// V4: the shortest relaxation length (m). The belt's own lateral and wind-up compliance carries the carcass's lag,
+/// so the tread's is about the patch half-length.
+const V4_MIN_RELAXATION_M: f64 = 0.05;
+/// V4: the slip over which the camber grip's "into the force" sign turns smoothly (tan α).
+const V4_FORCE_SIGN_EPS: f64 = 0.01;
+/// V4: the most of a corner's unsprung mass the belt may take.
+const V4_BELT_MAX_UNSPRUNG_SHARE: f64 = 0.4;
+
+/// V4: the belt of a tyre (`radius`, `rim_radius`, `width`) on a hub of `unsprung_kg`, and its springs at `psi`
+/// against `optimal_psi`.
+fn v4_belt(radius: f64, rim_radius: f64, width: f64, unsprung_kg: f64, psi: f64, optimal_psi: f64) -> (BeltParams, [f64; 6]) {
+    let mut p = BeltParams::for_tyre(radius, rim_radius, width);
+    let cap = V4_BELT_MAX_UNSPRUNG_SHARE * unsprung_kg;
+    if p.mass_kg > cap {
+        // A lighter belt with the same natural frequencies
+        let f = cap / p.mass_kg;
+        p.mass_kg *= f;
+        for v in p.inertia.iter_mut().chain(p.k0.iter_mut()).chain(p.c.iter_mut()) {
+            *v *= f;
+        }
+    }
+    let k = p.stiffness(psi, optimal_psi);
+    (p, k)
+}
 
 /// JS `a || b` for a number: `b` when `a` is 0 or NaN.
 #[inline]
@@ -107,7 +138,7 @@ impl VehiclePhysics {
         }
         for i in 0..4 {
             if query_ground {
-                let grounded = self.query_contact_patch(i, ground);
+                let grounded = if self.model == PhysicsModel::V4 { self.v4_envelope(i, ground) } else { self.query_contact_patch(i, ground) };
                 let w = &mut self.wheels[i];
                 w.grounded = grounded;
                 if grounded {
@@ -302,6 +333,13 @@ impl VehiclePhysics {
             w.flat_spot_radius_drop_m = flat_drop_m;
             let r_eff = r0 - flat_drop_m;
             w.vertical_rate = vertical_rate;
+            // V4 (a brush tyre): the belt on its sidewall, its springs at this pressure, its mass out of the hub's
+            let v4 = self.model == PhysicsModel::V4 && tyre.brush.is_some();
+            let belt = if v4 {
+                Some(v4_belt(geo.radius, geo.rim_radius, geo_width, unsprung_mass, w.pressure_psi, tyre.data.pressure_data.optimal_psi))
+            } else {
+                None
+            };
 
             // The solved upright's angle against the rack's nominal one: its Ackermann and bump steer, as toe-in
             let rack_steer = if w.is_front { -inp.steer * self.max_steer_rad } else { 0.0 };
@@ -327,7 +365,16 @@ impl VehiclePhysics {
                     + (w.hub_vy - road_vy) * g.ny
                     + w.hardpoint_vel.z * g.nz
                     + if flat { flat_s.radius_drop_rate_ms } else { 0.0 };
-                if delta > 0.0 {
+                if let Some((_, bk)) = belt.as_ref() {
+                    // V4: the tread in series with the sidewall, k_t = k_v k_z / (k_z − k_v), keeps the tyre's static rate
+                    let b = &self.v4.belts[i];
+                    let k_z = bk[2];
+                    let k_t = w.vertical_rate * k_z / js::max(k_z - w.vertical_rate, 0.2 * k_z);
+                    let tread = delta - b.disp[2];
+                    if tread > 0.0 {
+                        fz = js::max(0.0, k_t * tread - model.vertical_damping * (v_rel_n + b.vel[2]));
+                    }
+                } else if delta > 0.0 {
                     fz = js::max(0.0, w.vertical_rate * delta - model.vertical_damping * v_rel_n);
                 }
             }
@@ -385,7 +432,30 @@ impl VehiclePhysics {
             let rim = w.omega * w.rolling_radius;
             let vsx = rim - vx;
             w.slip_vel_x = vsx;
-            if fz > 0.0 {
+            // V4: the belt's own motion at the patch adds to the slip velocities
+            let (vsx_p, vy_p) = if v4 {
+                let b = &self.v4.belts[i];
+                (vsx - (b.vel[0] - w.rolling_radius * b.ang_vel[1]), vy + b.vel[1] + w.loaded_radius * b.ang_vel[0])
+            } else {
+                (vsx, vy)
+            };
+            if v4 {
+                // V4: both slips relax exactly over about the patch half-length
+                let lag = &mut self.v4.slip_lag;
+                if fz > 0.0 {
+                    let v_reg = js::max(abs_vx, V4_MIN_RELAX_SPEED_MS);
+                    let sigma = js::max(lc_track::enveloping::patch_half_length_m(r0, w.deflection), V4_MIN_RELAXATION_M);
+                    let f = lc_math::relaxation_factor(v_reg, h, sigma);
+                    lag.slip_long[i] = relax(lag.slip_long[i], clamp(vsx_p / v_reg, -5.0, 5.0), f);
+                    lag.slip_lat[i] = relax(lag.slip_lat[i], clamp(vy_p / v_reg, -5.0, 5.0), f);
+                } else {
+                    let air_decay = det64::exp(-h / AIR_SLIP_DECAY_TAU_S);
+                    lag.slip_long[i] *= air_decay;
+                    lag.slip_lat[i] *= air_decay;
+                }
+                w.slip_ratio = lag.slip_long[i];
+                w.tan_slip_angle = lag.slip_lat[i];
+            } else if fz > 0.0 {
                 let (rx, ry) = if let Some(b) = tyre.brush.as_ref() {
                     // A brush tyre's lag: both slips follow over the same length, from its load and how far it has slid
                     let l = brush_relaxation_length(b, fz, w.combined_slip) * dynamic_bristle_relaxation_scale(tyre.fz0, tyre.fz0, w_wetness);
@@ -470,8 +540,17 @@ impl VehiclePhysics {
                 };
                 let base = thermal * wlf_mult * pressure_grip * degradation * g.grip * self.wheel_evo_grip[i] * wet * self.damage_grip[i];
 
-                // Camber grip: leaning into the force direction (force opposes the slip)
-                let force_sign = if w.tan_slip_angle > 0.0 { -1.0 } else { 1.0 };
+                // V4: camber's own slip, fading in with rolling
+                let v4_tan_camber =
+                    if v4 { det64::sin(w.camber_left_rad) * cam.camber_gain * js::min(1.0, abs_vx / CAMBER_THRUST_FULL_MS) } else { 0.0 };
+                // Camber grip: leaning into the force direction (force opposes the slip); V4's sign turns smoothly
+                let force_sign = if v4 {
+                    -smooth_sign(w.tan_slip_angle - v4_tan_camber, V4_FORCE_SIGN_EPS)
+                } else if w.tan_slip_angle > 0.0 {
+                    -1.0
+                } else {
+                    1.0
+                };
                 let g_into = w.camber_left_rad * force_sign;
                 let camber_grip = if let Some(l) = tyre.camber_lut.as_ref() {
                     clamp(l.evaluate(-g_into * RAD2DEG), 0.6, 1.1)
@@ -493,7 +572,40 @@ impl VehiclePhysics {
                 let s;
                 let cfa;
                 let cfk;
-                if let Some(bt) = tyre.brush.as_ref() {
+                let mut v4o = BrushV4Output::default();
+                if let (true, Some(bt)) = (v4, tyre.brush.as_ref()) {
+                    // V4: the three-strip brush on the lagged slips, the belt's motion and the road's unevenness
+                    tan_peak = brush_peak_slip_tan(bt, fz, base, w.pressure_psi / td.pressure_data.optimal_psi) * (1.0 + w.grain_level);
+                    let dz = self.v4.strip_dz[i];
+                    let bp = BrushV4Params {
+                        tan_peak,
+                        long_stiffness_mult: bt.long_stiffness_mult,
+                        half_length_m: lc_track::enveloping::patch_half_length_m(r0, w.deflection),
+                        width_m: geo_width,
+                        slide_level: if model.use_slip_falloff { model.falloff_level } else { 1.0 },
+                        strip_rate_n_m: w.vertical_rate / 3.0,
+                    };
+                    let bi = BrushV4Input {
+                        fz,
+                        mu_x,
+                        mu_y,
+                        kappa: w.slip_ratio,
+                        tan_alpha: w.tan_slip_angle,
+                        tan_alpha_camber: v4_tan_camber,
+                        inward,
+                        shares: sh,
+                        // The probe's strips run right to left; a left wheel's inner strip is its right one
+                        strip_dz: if w.is_left { dz } else { [dz[2], dz[1], dz[0]] },
+                        vsx: vsx_p,
+                        vsy: vy_p,
+                    };
+                    brush_v4(&bp, &bi, &mut v4o);
+                    fx = v4o.fx;
+                    fy = v4o.fy;
+                    s = v4o.slip_norm;
+                    cfa = v4o.cornering_stiffness;
+                    cfk = v4o.long_stiffness;
+                } else if let Some(bt) = tyre.brush.as_ref() {
                     // Peak slip angle from the load, the grip state and the pressure; a grained tread peaks later
                     tan_peak = brush_peak_slip_tan(bt, fz, base, w.pressure_psi / td.pressure_data.optimal_psi) * (1.0 + w.grain_level);
                     // Camber thrust (toward the lean) as a shift of the slip angle, fading in with rolling
@@ -572,15 +684,24 @@ impl VehiclePhysics {
                 // The pneumatic trail at zero slip is a third of the patch half-length, or the tyre's own share of it
                 w.patch_half_length_m = contact_half_length_m(r0, w.deflection);
                 let trail0 = model.trail_share.map_or(w.patch_half_length_m / 3.0, |t| w.patch_half_length_m * t);
-                w.mz = -fy * trail0 * wet_trail_mult * js::max(0.0, 1.0 - s);
-                // The rack's: the same trail, falling away earlier toward the limit
-                w.mz_rack = -fy * trail0 * wet_trail_mult * rack_trail_share(s, false);
-                let sigma_y0 = if let Some(bt) = tyre.brush.as_ref() {
-                    brush_relaxation_length(bt, fz, 0.0)
+                if v4 {
+                    // V4: the brush's own trail; the belt carries it to the rim and the rack below
+                    w.mz = v4o.mz_align * wet_trail_mult;
+                    w.mz_rack = w.mz;
+                    w.mx = v4o.mx_overturn;
+                    w.pneumatic_trail_m = v4o.pneumatic_trail_m;
+                    w.sliding_fraction = v4o.sliding_fraction;
                 } else {
-                    model.relaxation_length_y * tyre_cornering_stiffness_load_factor(tyre, fz)
-                };
-                w.mx = compute_overturning_moment_nm(fz, fy, geo_width, inward, &sh, cfa, sigma_y0);
+                    w.mz = -fy * trail0 * wet_trail_mult * js::max(0.0, 1.0 - s);
+                    // The rack's: the same trail, falling away earlier toward the limit
+                    w.mz_rack = -fy * trail0 * wet_trail_mult * rack_trail_share(s, false);
+                    let sigma_y0 = if let Some(bt) = tyre.brush.as_ref() {
+                        brush_relaxation_length(bt, fz, 0.0)
+                    } else {
+                        model.relaxation_length_y * tyre_cornering_stiffness_load_factor(tyre, fz)
+                    };
+                    w.mx = compute_overturning_moment_nm(fz, fy, geo_width, inward, &sh, cfa, sigma_y0);
+                }
 
                 // Patch twist (parking torque)
                 let patch_b = PATCH_HALF_WIDTH_SHARE * geo_width;
@@ -616,9 +737,30 @@ impl VehiclePhysics {
                 w.mz_twist_rack = 0.0;
                 w.twist_rad = 0.0;
                 w.mx = 0.0;
+                w.pneumatic_trail_m = 0.0;
+                w.sliding_fraction = 0.0;
             }
             w.twist_steer_rad = w.steer_rad - cmd_steer_rad;
-            tyre_torque[i] = -fx * w.rolling_radius;
+            let mut fz_hub = fz;
+            if let Some((bp, bk)) = belt.as_ref() {
+                // V4: the road's loads drive the belt; the wheel's spin, the hub and the body feel its sidewall
+                let rl = w.loaded_radius;
+                // The belt rides the hub's accelerating frame: its weight and inertia along the normal
+                let fz_frame = -bp.mass_kg * (self.v4.hub_acc[i] + G) * g.ny;
+                let loads = BeltLoads { force: [fx, fy, fz + fz_frame], moment: [rl * fy + w.mx, -w.rolling_radius * fx, w.mz] };
+                let b = &mut self.v4.belts[i];
+                let rr = b.step(bp, bk, &loads, w.omega, h);
+                tyre_torque[i] = rr.my_rim;
+                fx = rr.fx_rim;
+                fy = rr.fy_rim;
+                fz_hub = rr.fz_rim;
+                w.mz = rr.mz_rim;
+                w.mz_rack = rr.mz_rim;
+                // The sidewall's roll moment less the lateral force's own lever, and the load off the belt's lateral shift
+                w.mx = rr.mx_rim - rl * rr.fy_rim + fz * (b.disp[1] + rl * b.rot[0]);
+            } else {
+                tyre_torque[i] = -fx * w.rolling_radius;
+            }
             // Per-wheel hydrodynamic water-wedge drag: acts on the hub/chassis
             let hydro_drag = if w_water_mm > 0.0 && vx > 0.5 { hydrodynamic_drag_n(w_water_mm, abs_vx, geo_width, fz) } else { 0.0 };
             fx -= hydro_drag;
@@ -684,8 +826,8 @@ impl VehiclePhysics {
             }
             // Contact force in the body frame, inboard (body +X is inboard on the right) and forward
             let in_x = if w.is_left { -1.0 } else { 1.0 };
-            let f_in = in_x * (f.dot(ex) + fz * n.dot(ex));
-            let f_fwd = f.dot(ez) + fz * n.dot(ez);
+            let f_in = in_x * (f.dot(ex) + fz_hub * n.dot(ex));
+            let f_fwd = f.dot(ez) + fz_hub * n.dot(ez);
             let t_drive = w.drive_torque_nm.abs();
             let f_drive = if t_drive > 0.0 { (t_drive / (t_drive + w.brake_torque_nm)) * (fx + hydro_drag) * fw.dot(ez) } else { 0.0 };
             // The unsprung mass's own inertia acts at the hub
@@ -696,10 +838,14 @@ impl VehiclePhysics {
 
             // Hub: tyre normal force up; spring, damper and link forces down, and up on the body at the hardpoint
             let link = w.suspension_force - jack;
-            let hub_acc = (fz * g.ny - link * ey.y) / unsprung_mass - G;
+            let hub_mass = belt.as_ref().map_or(unsprung_mass, |(bp, _)| unsprung_mass - bp.mass_kg);
+            let hub_acc = (fz_hub * g.ny - link * ey.y) / hub_mass - G;
+            if v4 {
+                self.v4.hub_acc[i] = hub_acc;
+            }
             w.hub_vy += hub_acc * h;
             w.hub_y += w.hub_vy * h;
-            let f2 = Vec3::new(fz * g.nx, link * ey.y, fz * g.nz);
+            let f2 = Vec3::new(fz_hub * g.nx, link * ey.y, fz_hub * g.nz);
             let hw = w.hardpoint_world;
             self.add_force_at(f2, hw);
             if twisting {
@@ -802,5 +948,44 @@ impl VehiclePhysics {
         if !self.pinned_for_settle {
             self.apply_wall_contacts(walls);
         }
+    }
+}
+
+impl VehiclePhysics {
+    /// V4: the ground under wheel `i` from the 3 × 5 enveloping patch: its plane, its surface and the road's unevenness
+    /// across the tread. On its side or nose-down the car probes at the hub alone. False when nothing is under it.
+    fn v4_envelope(&mut self, i: usize, ground: &dyn GroundQuery) -> bool {
+        let (ex, ez) = (self.ex, self.ez);
+        let w = &self.wheels[i];
+        let tyre = self.tyre(if w.is_front { 0 } else { 1 });
+        let geo = if w.is_front { &tyre.data.front } else { &tyre.data.rear };
+        let patch = EnvelopingPatch3x5::for_tyre(geo.radius, w.deflection, geo.width);
+        let c = det64::cos(w.steer_rad);
+        let s = det64::sin(w.steer_rad);
+        let fx = ez.x * c + ex.x * s;
+        let fz = ez.z * c + ex.z * s;
+        let fl = det64::sqrt(fx * fx + fz * fz);
+        let p = w.hardpoint_world;
+        let probe_y = p.y + GROUND_PROBE_UP_M;
+        self.v4.strip_dz[i] = [0.0; 3];
+        self.v4.kerb_fraction[i] = 0.0;
+        if fl < 1e-3 {
+            return ground.query(p.x, p.z, probe_y, &mut self.wheels[i].ground);
+        }
+        let mut env = EnvelopedContact {
+            hit: GroundHit::default(),
+            slope_eff: 0.0,
+            road_camber_eff: 0.0,
+            strip_dz: [0.0; 3],
+            kerb_fraction: 0.0,
+            hits: 0,
+        };
+        if !patch.envelope(ground, p.x, p.z, probe_y, fx / fl, fz / fl, &mut env) {
+            return false;
+        }
+        self.wheels[i].ground = env.hit;
+        self.v4.strip_dz[i] = env.strip_dz;
+        self.v4.kerb_fraction[i] = env.kerb_fraction;
+        true
     }
 }

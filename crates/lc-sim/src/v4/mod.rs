@@ -21,10 +21,17 @@ pub enum PhysicsModel {
     V4,
 }
 
-/// The V4 tyre's own state on a car, kept apart from the per-wheel V3 state: the contact's lagged slip for the four
-/// corners (FL, FR, RL, RR).
+/// The V4 tyre's own state on a car, kept apart from the per-wheel V3 state, for the four corners (FL, FR, RL, RR).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct V4TyreState {
     /// The contact patch's slip, lagged over its relaxation length.
     pub slip_lag: crate::kernels::relaxation::ContactSlipLag,
+    /// Each tyre's belt against its rim.
+    pub belts: [belt::RigidRingBelt; 4],
+    /// The road's height under each tread strip off the patch's plane (m): right, centre, left, from the last probe.
+    pub strip_dz: [[f64; 3]; 4],
+    /// Share of each patch's samples on a kerb, from the last probe.
+    pub kerb_fraction: [f64; 4],
+    /// Each hub's vertical acceleration last sub-step (m/s²): the belt's frame accelerates with it.
+    pub hub_acc: [f64; 4],
 }

@@ -43,6 +43,8 @@ impl VehiclePhysics {
         self.quaternion.set_from_euler(pitch - grade_rad, yaw_rad, bank_rad, EulerOrder::Yxz);
         self.position.set(x, ground_y + cg_height + self.ride_height_offset_m, z);
         self.clear_dynamic_state();
+        // The V4 tyre's belts, slip lags and probe at rest
+        self.v4 = crate::v4::V4TyreState::default();
         self.velocity.set(0.0, 0.0, 0.0);
         self.angular_velocity.set(0.0, 0.0, 0.0);
         self.prev_velocity.set(0.0, 0.0, 0.0);
