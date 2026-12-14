@@ -62,7 +62,7 @@ interface ChanSpec {
   short?: string;
   unit: string;
   freq: number;
-  type: MotecDataType;
+  type: Exclude<MotecDataType, "text">;
   shift?: number;
   mul?: number;
   scale?: number;
@@ -77,7 +77,7 @@ interface LdSpec {
   event?: { name: string; session: string; comment: string };
   channels: ChanSpec[];
 }
-const SIZE: Record<MotecDataType, number> = { int16: 2, int32: 4, float16: 2, float32: 4 };
+const SIZE: Record<Exclude<MotecDataType, "text">, number> = { int16: 2, int32: 4, float16: 2, float32: 4 };
 const EVENT_BYTES = 64 + 64 + 1024 + 2;
 
 function f16bits(x: number): number {
@@ -356,7 +356,7 @@ run("4. channel aliases to SI, and the metrics of a known drive", () => {
   check("4. top speed", near(m.topSpeedKmh, Math.fround(V5), 1e-3), String(m.topSpeedKmh));
   check("4. rpm per m/s: 141.3 in 3rd (the 108 km/h half), 100.8 in 5th", near(m.rpmPerMs[5], RPM5, 1e-3) && m.rpmPerMs[3] !== undefined && m.rpmPerMs[2] === undefined, JSON.stringify(m.rpmPerMs));
   check("4. limiter 7899 rpm", m.limiterRpm === 7899, String(m.limiterRpm));
-  check("4. the whole log: its length, one sample each", near(m.lapDurationS, DRIVE_SECONDS - 1 / HZ, 1e-9) && m.samples === DRIVE_SECONDS * HZ && m.rateHz === HZ);
+  check("4. the whole log: its length (to the end of its last sample), one sample each", near(m.lapDurationS, DRIVE_SECONDS, 1e-9) && m.samples === DRIVE_SECONDS * HZ && m.rateHz === HZ);
   const dEnd = m.trace[m.trace.length - 1].d;
   let dWant = 0;
   for (let k = 1; k < m.trace.length; k++) dWant += ((m.trace[k].v + m.trace[k - 1].v) / 2 / 3.6) * (1 / HZ);

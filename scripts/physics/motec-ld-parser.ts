@@ -71,7 +71,8 @@ export const LD_CHANNEL = {
 export const LD_TYPE_CLASS_FLOAT = 0x07;
 const LD_INT_CLASSES = new Set([0x00, 0x03, 0x05]);
 
-export type MotecDataType = "int16" | "int32" | "float16" | "float32";
+/** `text`: a channel of a MoTeC CSV export (decimal text, no stored type) */
+export type MotecDataType = "int16" | "int32" | "float16" | "float32" | "text";
 
 export interface MotecChannel {
   name: string;
@@ -257,14 +258,184 @@ export function lapRangeFromBeacons(beacons: readonly number[], lap: number): La
   return { startS: beacons[lap - 1], endS: beacons[lap] };
 }
 
-/** The fastest complete lap of a beacon list (its number and range), or null */
-export function fastestLap(beacons: readonly number[]): { lap: number; range: LapRange } | null {
+/** The fastest complete lap (its number and range): of a beacon list (each gap a lap), or of laps already split */
+export function fastestLap(beaconsOrLaps: readonly number[] | readonly LapRange[]): { lap: number; range: LapRange } | null {
+  const laps: LapRange[] =
+    beaconsOrLaps.length && typeof beaconsOrLaps[0] === "object"
+      ? [...(beaconsOrLaps as readonly LapRange[])]
+      : (beaconsOrLaps as readonly number[]).slice(1).map((endS, i) => ({ startS: (beaconsOrLaps as readonly number[])[i], endS }));
   let best: { lap: number; range: LapRange } | null = null;
-  for (let lap = 1; lap < beacons.length; lap++) {
-    const range = { startS: beacons[lap - 1], endS: beacons[lap] };
-    if (!best || range.endS - range.startS < best.range.endS - best.range.startS) best = { lap, range };
-  }
+  laps.forEach((range, i) => {
+    if (!best || range.endS - range.startS < best.range.endS - best.range.startS) best = { lap: i + 1, range };
+  });
   return best;
+}
+
+/** An `.ldx`: its beacons (s), and what its Details say about the laps */
+export interface MotecLdx {
+  beacons: number[];
+  /** `Total Laps`, when given */
+  totalLaps: number | null;
+  /** `Fastest Time` (s), when given */
+  fastestTimeS: number | null;
+  /** `Fastest Lap` (the session's lap number), when given */
+  fastestLapNumber: number | null;
+  /** Every `<String Id Value>` of the Details */
+  details: Record<string, string>;
+}
+
+const xmlUnescape = (s: string) => s.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+
+/** Parses an `.ldx`: the beacons and the Details */
+export function parseMotecLdx(xml: string): MotecLdx {
+  const details: Record<string, string> = {};
+  const block = /<Details\b[^>]*>([\s\S]*?)<\/Details>/i.exec(xml);
+  if (block) {
+    const item = /<String\b([^>]*)\/?>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = item.exec(block[1])) !== null) {
+      const id = /\bId\s*=\s*"([^"]*)"/i.exec(m[1]);
+      const value = /\bValue\s*=\s*"([^"]*)"/i.exec(m[1]);
+      if (id && value) details[xmlUnescape(id[1])] = xmlUnescape(value[1]);
+    }
+  }
+  const num = (k: string) => {
+    const v = details[k];
+    if (v === undefined) return null;
+    // A lap time may be written m:ss.sss
+    const parts = v.trim().split(":").map(Number);
+    const x = parts.reduce((a, p) => a * 60 + p, 0);
+    return parts.every(Number.isFinite) && parts.length <= 3 ? x : null;
+  };
+  return { beacons: parseMotecLdxBeacons(xml), totalLaps: num("Total Laps"), fastestTimeS: num("Fastest Time"), fastestLapNumber: num("Fastest Lap"), details };
+}
+
+/**
+ * The laps of an `.ldx`. Each gap between beacons is a lap, unless the Details say there are fewer laps than gaps: then
+ * the beacons are split markers and every `gaps / laps` of them make one lap (a one-lap log with sector beacons at 0,
+ * S1, S2 and the line is one lap, not three). A `Fastest Time` that only the whole span matches makes it one lap too.
+ */
+export function lapRangesFromLdx(ldx: MotecLdx): LapRange[] {
+  const b = ldx.beacons;
+  const gaps = b.length - 1;
+  if (gaps < 1) return [];
+  const each = b.slice(1).map((endS, i) => ({ startS: b[i], endS }));
+  const laps = ldx.totalLaps;
+  if (laps !== null && laps >= 1 && laps < gaps && gaps % laps === 0) {
+    const k = gaps / laps;
+    return Array.from({ length: laps }, (_, i) => ({ startS: b[i * k], endS: b[(i + 1) * k] }));
+  }
+  const ft = ldx.fastestTimeS;
+  if (ft !== null && gaps > 1) {
+    const matches = (r: LapRange) => Math.abs(r.endS - r.startS - ft) <= 0.05;
+    const whole = { startS: b[0], endS: b[gaps] };
+    if (!each.some(matches) && matches(whole)) return [whole];
+  }
+  return each;
+}
+
+// ---- MoTeC CSV exports
+
+/** One CSV line's fields (`"` quoting, `""` inside quotes) */
+function csvFields(line: string, sep: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (ch === '"') quoted = false;
+      else cur += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === sep) {
+      out.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  out.push(cur);
+  return out.map((f) => f.trim());
+}
+
+export interface MotecCsv {
+  log: MotecLog;
+  /** `Beacon Markers` (s) */
+  beacons: number[];
+}
+
+/**
+ * A MoTeC CSV export: `"Key","Value"` lines (Venue, Vehicle, Driver, Comment, Date, Time, Sample Rate, Beacon Markers),
+ * a blank line, the channel names (the first `Time`), their units, a blank line, then one row a sample. The rows must
+ * keep one time step (the sample rate's); the `Time` column is not a channel
+ */
+export function parseMotecCsv(text: string): MotecCsv {
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const meta: Record<string, string[]> = {};
+  let i = 0;
+  let names: string[] | null = null;
+  for (; i < lines.length; i++) {
+    if (!lines[i].trim()) continue;
+    const f = csvFields(lines[i], ",");
+    // The channel names start with Time; so does the metadata's clock line ("Time","14:59:40"), which is not them
+    if (f[0] === "Time" && f.length > 1 && (f.length > 2 || !/^\d{1,2}:\d{2}/.test(f[1]))) {
+      names = f;
+      i++;
+      break;
+    }
+    meta[f[0]] = f.slice(1);
+  }
+  if (!names) throw new MotecLdError("CSV: no channel header line (one starting with Time)");
+  if (meta.Format && !/motec/i.test(meta.Format[0] ?? "")) throw new MotecLdError(`CSV: not a MoTeC export (Format "${meta.Format[0]}")`);
+  const units = csvFields(lines[i] ?? "", ",");
+  i++;
+  const cols = names.map(() => [] as number[]);
+  for (; i < lines.length; i++) {
+    if (!lines[i].trim()) continue;
+    const f = csvFields(lines[i], ",");
+    if (f.length !== names.length) throw new MotecLdError(`CSV: line ${i + 1} has ${f.length} fields, the header ${names.length}`);
+    for (let c = 0; c < f.length; c++) {
+      const v = f[c] === "" ? Number.NaN : Number(f[c]);
+      if (f[c] !== "" && !Number.isFinite(v)) throw new MotecLdError(`CSV: line ${i + 1}, "${names[c]}": not a number ("${f[c]}")`);
+      cols[c].push(v);
+    }
+  }
+  const time = cols[0];
+  if (time.length < 2) throw new MotecLdError("CSV: fewer than two samples");
+  const stated = Number(meta["Sample Rate"]?.[0]);
+  const step = time[1] - time[0];
+  const freq = Number.isFinite(stated) && stated > 0 ? stated : 1 / step;
+  for (let k = 1; k < time.length; k++) {
+    if (Math.abs(time[k] - time[k - 1] - 1 / freq) > 0.25 / freq) throw new MotecLdError(`CSV: an uneven time step at ${time[k - 1]} s (the rate is ${freq} Hz)`);
+  }
+  if (Math.abs(freq - Math.round(freq)) > 1e-6) throw new MotecLdError(`CSV: a sample rate of ${freq} Hz (whole Hz only)`);
+  const channels: MotecChannel[] = names.slice(1).map((name, c) => ({
+    name,
+    shortName: "",
+    unit: units[c + 1] ?? "",
+    freq: Math.round(freq),
+    dataType: "text",
+    shift: 0,
+    mul: 1,
+    scale: 1,
+    decPlaces: 0,
+    data: Float64Array.from(cols[c + 1]),
+  }));
+  const m0 = (k: string) => meta[k]?.[0] ?? "";
+  const beacons = (meta["Beacon Markers"] ?? []).map(Number).filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
+  return {
+    log: withLookup({ date: m0("Date"), time: m0("Time"), driver: m0("Driver"), vehicle: m0("Vehicle"), venue: m0("Venue"), shortComment: m0("Comment"), device: { serial: 0, type: m0("Device"), version: 0 }, event: null, channels }),
+    beacons,
+  };
+}
+
+/** Adds `channel(name)`: by name, then by short name (the first channel of a name wins) */
+function withLookup(log: Omit<MotecLog, "channel">): MotecLog {
+  const byName = new Map<string, MotecChannel>();
+  for (const c of log.channels) if (!byName.has(c.name)) byName.set(c.name, c);
+  for (const c of log.channels) if (c.shortName && !byName.has(c.shortName)) byName.set(c.shortName, c);
+  return { ...log, channel: (name) => byName.get(name) };
 }
 
 // ---- standard channels, in SI
@@ -401,6 +572,7 @@ export interface TelemetryMetrics {
   rpmPerMs: Record<number, number>;
   /** The 99.5th percentile of engine rpm */
   limiterRpm: number;
+  /** The lap range's length (its beacons' times), or the whole log's (samples ÷ rate) */
   lapDurationS: number;
   /** Time, speed (km/h), throttle and brake (0..100), distance (m) and gear: compare-real-lap.ts' real-lap samples */
   trace: { t: number; v: number; thr: number; brk: number; d: number; gear: number }[];
@@ -539,7 +711,8 @@ export function extractTelemetryMetrics(log: MotecLog, lapRange?: LapRange | nul
     topSpeedKmh: Number(top.toFixed(3)),
     rpmPerMs,
     limiterRpm: rpms.length ? Math.round(quantile(rpms, 0.995)) : Number.NaN,
-    lapDurationS: Number((endS - startS).toFixed(6)),
+    // The lap as its beacons time it: the last sample falls up to one step short of the line
+    lapDurationS: Number(((lapRange ? Math.min(lapRange.endS, logEnd + 1 / rate) : logEnd + 1 / rate) - startS).toFixed(6)),
     trace,
     samples: n,
     rateHz: rate,
