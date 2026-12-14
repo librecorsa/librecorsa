@@ -143,6 +143,8 @@ import { playerDriving } from "@/lib/broadcast/battle";
 import type { RaceRecord } from "@/lib/sim/race-history";
 import { uiViewportWidth } from "@/lib/display/ui-frame";
 import { HotHudProvider, LIVE_KEYS, LiveSlot, useHotHud, type HotKeys } from "./hud/hot-hud";
+import { V4HudCanvasOverlay } from "./hud/V4HudCanvasOverlay";
+import type { SabHudRuntime } from "./hud/sab-hud-source";
 import { createHudStructGate, hotHudLayout } from "./hud/hud-struct";
 
 /** A full-screen HUD style and what the shared layer around it does for it */
@@ -193,6 +195,11 @@ interface F1TelemetryHudProps extends MultiplayerPanelProps {
   telemetry: CarTelemetry;
   /** Live high-frequency telemetry store; when provided, the HUD subscribes directly without re-rendering its parent */
   telemetrySource?: TelemetrySource;
+  /**
+   * The V4 sim's HUD runtime (sab-hud-source.ts), reading the shared buffer: when given it is the telemetry store (in
+   * place of `telemetrySource`) and its canvas layer (radar, traces, tyres, LEDs) is drawn over the HUD
+   */
+  sabHud?: SabHudRuntime | null;
   aeroPreset: AeroSetupPreset;
   assistPreset: DriverAssistPreset;
   cameraMode: CameraMode;
@@ -450,7 +457,7 @@ function touchCarState(t: CarTelemetry, lights: boolean): TouchCarState {
 export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   const {
     track,
-    telemetrySource,
+    telemetrySource: telemetrySourceProp,
     tireCompound,
     cameraMode,
     boostLatch,
@@ -463,6 +470,8 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
     paused,
     onCycleCamera,
   } = props;
+  // The V4 runtime, when there is one, is the store every live reading below subscribes to
+  const telemetrySource: TelemetrySource | undefined = props.sabHud ?? telemetrySourceProp;
   const tx = useTranslations("game");
   const th = useTranslations("hud.hiddenNote");
   // The race HUD keeps its layout in every language; panels that read like a page (results) follow the language
@@ -890,6 +899,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
       ) : null}
       {/* A full-screen style (every layout: the game's own and the third-party ones): one layer. The run's laps, fuel
           use and clock live above it, so hiding the HUD or switching layout keeps them */}
+      <V4HudCanvasOverlay runtime={props.sabHud} visible={!paused && !hudHidden} />
       {hudHidden ? null : style ? (
         <style.component
           t={telemetry}
