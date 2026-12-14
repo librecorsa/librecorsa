@@ -3,6 +3,8 @@
 //!
 //! - [`surfaces`]: the surface table, plough drag, kerb profile and ripple.
 //! - [`ground`]: [`GroundHit`], the [`GroundQuery`] trait and [`FlatGroundQuery`].
+//! - [`contact_patch`]: the 5-point enveloping contact patch.
+//! - [`patch_load`]: tread-strip load shares and the overturning moment.
 //!
 //! Ported line by line from the TypeScript sim (`src/lib/sim/`). `no_std` without `alloc`:
 //! nothing here can touch the heap. Transcendentals come from `lc_math::det64`.
@@ -11,10 +13,13 @@
 #![deny(clippy::disallowed_methods)]
 #![deny(unsafe_code)]
 
+pub mod contact_patch;
 pub mod ground;
 pub mod num;
+pub mod patch_load;
 pub mod surfaces;
 
+pub use contact_patch::{ContactPatch, query_contact_patch};
 pub use ground::{FlatGroundQuery, GroundHit, GroundQuery};
 pub use surfaces::{DEFAULT_SURFACE_TABLE, SurfaceKind, SurfaceProps, SurfaceTable};
 
