@@ -98,7 +98,30 @@ export interface ChassisSetup {
   trackWidthFrontMm: number;
   /** Total rear track width offset from baseline (mm, + = wider via axle hub position) */
   trackWidthRearMm: number;
+  // V4 physics (V4_CHASSIS_KEYS): 0 is the baseline, and a setup saved or shared before them loads with 0
+  /** Heave inerter inertance per axle, % more (+) or less (−) than the baseline's `b`; −100 takes it out */
+  heaveInerterFrontPct: number;
+  heaveInerterRearPct: number;
+  /** Damper knee speeds per axle (where slow damping hands over to fast), % from the baseline's */
+  damperKneeFrontPct: number;
+  damperKneeRearPct: number;
+  /** Salisbury differential ramp angles from the baseline (deg): power (on throttle) and coast (off it) */
+  diffRampPowerDeg: number;
+  diffRampCoastDeg: number;
 }
+
+/**
+ * The V4 physics' setup fields. No car's setup sheet has them yet, so the sheets leave them at 0; a shared setup
+ * carries them at CHASSIS_LIMITS (setup-share.ts) until the sheets do
+ */
+export const V4_CHASSIS_KEYS = [
+  "heaveInerterFrontPct",
+  "heaveInerterRearPct",
+  "damperKneeFrontPct",
+  "damperKneeRearPct",
+  "diffRampPowerDeg",
+  "diffRampCoastDeg",
+] as const satisfies readonly (keyof ChassisSetup)[];
 
 export const DEFAULT_CHASSIS_SETUP: ChassisSetup = {
   frontWingClicks: 0,
@@ -156,6 +179,12 @@ export const DEFAULT_CHASSIS_SETUP: ChassisSetup = {
   chassisTorsionPct: 0,
   trackWidthFrontMm: 0,
   trackWidthRearMm: 0,
+  heaveInerterFrontPct: 0,
+  heaveInerterRearPct: 0,
+  damperKneeFrontPct: 0,
+  damperKneeRearPct: 0,
+  diffRampPowerDeg: 0,
+  diffRampCoastDeg: 0,
 };
 
 export interface SetupRange {
@@ -224,6 +253,12 @@ export const CHASSIS_LIMITS: Record<keyof ChassisSetup, SetupRange> = {
   chassisTorsionPct: { min: -35, max: 35, step: 5 },
   trackWidthFrontMm: { min: -20, max: 20, step: 2 },
   trackWidthRearMm: { min: -30, max: 30, step: 5 },
+  heaveInerterFrontPct: { min: -100, max: 100, step: 5 },
+  heaveInerterRearPct: { min: -100, max: 100, step: 5 },
+  damperKneeFrontPct: { min: -50, max: 100, step: 5 },
+  damperKneeRearPct: { min: -50, max: 100, step: 5 },
+  diffRampPowerDeg: { min: -20, max: 20, step: 1 },
+  diffRampCoastDeg: { min: -20, max: 20, step: 1 },
 };
 
 /** Element angle one wing step adds (deg): F1 cars on a 0–50 scale, the GT3 rear wing in its own clicks */

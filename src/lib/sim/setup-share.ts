@@ -22,6 +22,8 @@ import {
   ARB_DETACHED_PCT,
   CHASSIS_LIMITS,
   DEFAULT_CHASSIS_SETUP,
+  V4_CHASSIS_KEYS,
+  clampChassisSetup,
   wheelPressuresOf,
   type ChassisSetup,
   type GaragePreset,
@@ -99,6 +101,17 @@ const isFiniteNum = (v: unknown): v is number => typeof v === "number" && Number
 const clampStep = (n: number, min: number, max: number, step: number): number =>
   Number(Math.max(min, Math.min(max, Math.round(n / step) * step)).toFixed(3));
 
+/**
+ * A chassis clamped to `vehicle`'s setup sheet, with the V4 fields (which no sheet has yet) clamped to CHASSIS_LIMITS
+ * and kept rather than dropped. A setup without them gets 0, the baseline
+ */
+function clampChassisForShare(vehicle: VehicleModelId, chassis: Partial<ChassisSetup>): ChassisSetup {
+  const out = clampChassisToCarSheet(vehicle, chassis);
+  const v4 = clampChassisSetup(chassis);
+  for (const k of V4_CHASSIS_KEYS) out[k] = v4[k];
+  return out;
+}
+
 /** Extracts a clean `GarageTuner` object from live telemetry or partial dials */
 export function garageTunerFrom(
   src: Partial<Record<keyof GarageTuner, number | null | undefined>> | null | undefined,
@@ -125,7 +138,7 @@ export function buildSharedSetup(input: {
   aero?: AeroSetupPreset;
   tuner?: Partial<GarageTuner>;
 }): SharedCarSetup {
-  const clamped = clampChassisToCarSheet(input.vehicle, input.chassis ?? {});
+  const clamped = clampChassisForShare(input.vehicle, input.chassis ?? {});
   const diff: Partial<ChassisSetup> = {};
   for (const k of Object.keys(CHASSIS_LIMITS) as (keyof ChassisSetup)[]) {
     if (clamped[k] !== DEFAULT_CHASSIS_SETUP[k]) diff[k] = clamped[k];
@@ -176,7 +189,7 @@ export function parseSharedSetup(raw: unknown): SharedCarSetup | null {
       if (!isFiniteNum(rawVal)) return null;
       rawChassis[k] = (k === "arbFrontPct" || k === "arbRearPct") && rawVal <= ARB_DETACHED_PCT ? ARB_DETACHED_PCT : rawVal;
     }
-    const clamped = clampChassisToCarSheet(folded, rawChassis);
+    const clamped = clampChassisForShare(folded, rawChassis);
     const diff: Partial<ChassisSetup> = {};
     for (const k of Object.keys(CHASSIS_LIMITS) as (keyof ChassisSetup)[]) {
       if (clamped[k] !== DEFAULT_CHASSIS_SETUP[k]) diff[k] = clamped[k];
@@ -323,7 +336,7 @@ export function resolveSetupForCar(
     preserveFuelDeltaKg !== undefined
       ? { ...(shared.chassis ?? {}), fuelDeltaKg: preserveFuelDeltaKg }
       : (shared.chassis ?? {});
-  const chassis = clampChassisToCarSheet(targetVehicle, rawChassis);
+  const chassis = clampChassisForShare(targetVehicle, rawChassis);
   const rawTyre: TyreSetup = shared.tyre
     ? {
         coldPressurePsi: { ...shared.tyre.coldPressurePsi },
