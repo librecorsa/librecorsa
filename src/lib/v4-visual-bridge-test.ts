@@ -27,6 +27,9 @@
  *    1 g plus a bump); TC / ABS lamps from its flag bits; turbo, shaft torque, MGU speed, ICE off, kerb ridge hits,
  *    car contacts, tyre dirt and the TC's cut neutral; the TS car's telemetry, tuner state and channels never written; still
  *    nothing allocated a frame with all of it (measured in 8, which runs first, --expose-gc).
+ * 10. The wheels the skid marks, smoke and spray read (FR, FL, RR, RL): V4's load, combined slip and surface; a locked
+ *     wheel locked and sliding at the road's speed, the slide from slip ratio and angle, none for a wheel in the air;
+ *     each contact under its corner on the road.
  */
 import { spawnSync } from "node:child_process";
 import * as THREE from "three";
@@ -117,15 +120,22 @@ function measureFull(gc: () => void): number {
   const fullTel = full.telemetry as unknown as Record<string, unknown>;
   fullTel.guideMassKg = 1300;
   fullTel.f12026 = { tcActive: false, absActive: true, drsAvailable: true };
+  // The HUD runtime's arrays as the page makes them (sab-hud-source.ts `doubles`: fractions from the start, so their
+  // elements are doubles before the first poll writes them; integer literals here would read as another kind)
+  const page4 = (v: readonly number[]): number[] => {
+    const out = [0.5, 0.5, 0.5, 0.5];
+    for (let j = 0; j < 4; j++) out[j] = v[j];
+    return out;
+  };
   const hud = {
     mgukPowerKw: 100,
     ersBatteryPercent: 40,
     lateralG: 0.6,
     longitudinalG: 0.3,
-    wheelSlipRatios: [0.01, 0.02, 0.03, 0.04],
-    wheelSlipAnglesDeg: [1, 2, 3, 4],
-    wheelLoadsN: [4000, 4000, 5000, 5000],
-    suspensionTravelMm: [10, 10, 10, 10],
+    wheelSlipRatios: page4([0.01, 0.02, 0.03, 0.04]),
+    wheelSlipAnglesDeg: page4([1, 2, 3, 4]),
+    wheelLoadsN: page4([4000, 4000, 5000, 5000]),
+    suspensionTravelMm: page4([10, 10, 10, 10]),
     engineStalled: false,
     lapInvalid: false,
     trackDistanceM: 2800,
@@ -506,6 +516,35 @@ if (process.env.V4VB_ALLOC === "full" && allocGc) {
   check("9. steady loads: vertical g settles on the ratio (1 + downforce / weight), the chassis on 1 g", near(tv.verticalG, ratio, 1e-6) && near(tv.chassisVerticalG!, 1, 1e-6));
   tv = frame(23.01, [6000, 6000, 7000, 7000], [12, 10, 8, 10]);
   check("9. a bump (loads up 8 kN): the chassis over 1 g, vertical g barely moved", tv.chassisVerticalG! > 1.1 && Math.abs(tv.verticalG - ratio) < 0.05, `${tv.chassisVerticalG} ${tv.verticalG}`);
+}
+
+// 10. The effects' wheels (skid marks, smoke, spray): FR, FL, RR, RL from the sim's FL, FR, RL, RR
+{
+  const b = new V4VisualBridge();
+  const base = tsBase();
+  const hud = {
+    mgukPowerKw: 0,
+    ersBatteryPercent: 0,
+    // (sim order: FL locked, FR in the air, RL sliding sideways, RR spinning up a little)
+    wheelLoadsN: [4000, 0, 5000, 5000],
+    wheelSlipRatios: [-1, 0.5, 0, 0.02],
+    wheelSlipAnglesDeg: [0, 10, 5, 0],
+  } as unknown as V4HudReadings;
+  const p = pose([0.357, 0.357, 0.357, 0.357], { wheelSlipNorm: new Float32Array([0.1, 0.2, 0.3, 0.4]), surfaceCodes: new Uint8Array([0, 5, 1, 3]) });
+  b.update(p, { x: 0, y: 0.017, z: 0 }, ID, base, flat(0), 1 / 60, hud);
+  const w = b.wheels;
+  check("10. heading speed from V4's velocity on the drawn forward (50 m/s)", Math.abs(b.forwardSpeedMs - 50) < 1e-9, `${b.forwardSpeedMs}`);
+  check("10. loads in the rigs' order (FR in the air: 0)", w.map((x) => x.fzN).join() === "0,4000,5000,5000", w.map((x) => x.fzN).join());
+  check("10. combined slip in the rigs' order", w.map((x) => x.combinedSlipNorm.toFixed(1)).join() === "0.2,0.1,0.4,0.3", w.map((x) => x.combinedSlipNorm).join());
+  check("10. surfaces in the rigs' order (V4's codes)", w.map((x) => x.surfaceType).join() === "grass,asphalt,runoff,kerb", w.map((x) => x.surfaceType).join());
+  check("10. the wheel in the air (FR) slides and locks nothing, its slip ratio and angle notwithstanding", w[0].slideSpeedMs === 0 && w[0].lockShare === 0);
+  check("10. the locked wheel (FL, slip ratio −1): locked, sliding at the road's speed", w[1].lockShare === 1 && Math.abs(w[1].slideSpeedMs - 50) < 1e-9, `${w[1].lockShare} ${w[1].slideSpeedMs}`);
+  check("10. RR spinning up (slip ratio 0.02): slides 1 m/s, no lock", Math.abs(w[2].slideSpeedMs - 1) < 1e-9 && w[2].lockShare === 0, `${w[2].slideSpeedMs}`);
+  check("10. RL at 5° slip angle: slides 50 sin 5° across, no lock", Math.abs(w[3].slideSpeedMs - 50 * Math.sin((5 * Math.PI) / 180)) < 1e-9 && w[3].lockShare === 0, `${w[3].slideSpeedMs}`);
+  check("10. each contact under its own corner, on the road", w.every((x, k) => Math.abs(x.worldPos.x - base.tyreVisuals[k].hubInCar!.x) < 1e-12 && Math.abs(x.worldPos.z - base.tyreVisuals[k].hubInCar!.z) < 1e-12 && Math.abs(x.worldPos.y) < 1e-12 && x.zRoad === 0), w.map((x) => `${x.worldPos.x},${x.worldPos.y},${x.worldPos.z},${x.zRoad}`).join(" "));
+  check("10. spin rates the tyres' own", w.every((x, k) => x.spinVel === b.tyres[k].spinVelRadS));
+  b.update(p, { x: 0, y: 0.017, z: 0 }, ID, base, flat(0), 1 / 60, null);
+  check("10. no HUD frame: no load, so nothing slides", b.wheels.every((x) => x.fzN === 0 && x.slideSpeedMs === 0 && x.lockShare === 0));
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 visual bridge checks passed.`);

@@ -26,11 +26,12 @@
  * Nothing allocated per frame: one bridge per drawn car, its objects refreshed in place. No three.js import.
  */
 import type { CarTelemetry } from "@/types/f1";
-import type { TyreVisualState } from "./sim/simulator-car";
-import type { GroundHit, GroundQuery } from "./sim/f12026-car/TrackColliderQuery";
+import type { SimulatorWheel, TyreVisualState } from "./sim/simulator-car";
+import type { GroundHit, GroundQuery, TrackSurfaceKind } from "./sim/f12026-car/TrackColliderQuery";
 import type { F12026Channels, LiveTunerState, SurfaceType } from "@/types/f1";
 import { AERO_MODE, HUD_FLAG } from "./sim/transport/abi";
 import { filterChassisG } from "./sim/chassis-g";
+import { lockShareOf } from "./sim/tyre-slide-fx";
 
 /** The rigs' tyre order (FR, FL, RR, RL) as the sim's wheels (FL, FR, RL, RR): F12026CarSim's `VF_ORDER` */
 export const VF_ORDER = [1, 0, 3, 2] as const;
@@ -121,6 +122,13 @@ export interface V4HudRaw {
 }
 
 /** lc-track `SurfaceKind` codes (`SURFACE_CODES`) as the TS car names its wheels' surfaces (F12026CarSim's `surfaceType`) */
+/** `from`'s first four numbers into `to` from `at` (a missing array leaves them as they are) */
+function copy4(from: ArrayLike<number> | undefined, to: Float64Array, at: number): void {
+  if (from && from.length >= 4) for (let j = 0; j < 4; j++) to[at + j] = from[j];
+}
+
+/** Degrees to radians */
+const DEG = Math.PI / 180;
 const SURFACE_OF_CODE: readonly SurfaceType[] = ["asphalt", "kerb", "kerb", "runoff", "asphalt", "grass", "runoff"];
 /** Codes past the track's edge: run-off, grass, gravel */
 const OFF_CODES = (1 << 3) | (1 << 5) | (1 << 6);
@@ -151,6 +159,33 @@ class InCar implements XYZ {
   x = 0;
   y = 0;
   z = 0;
+}
+
+/** A wheel as the player's skid marks, smoke and spray read it (`SimulatorWheel`), from V4 at the drawn pose */
+interface FxWheel extends SimulatorWheel {
+  /** The tyre's contact with the road (world) */
+  readonly worldPos: InCar;
+  /** The road's height under the hub (world Y), or the tyre's bottom with no road found */
+  zRoad: number;
+  surfaceKind: TrackSurfaceKind | undefined;
+}
+
+/**
+ * (an object literal, as `newTyre`'s: a class instance's number fields took a new heap number on each store of a
+ * fraction here, 16 B a field a wheel a frame)
+ */
+function newFxWheel(): FxWheel {
+  return {
+    worldPos: new InCar(),
+    zRoad: 0,
+    fzN: 0,
+    combinedSlipNorm: 0,
+    slideSpeedMs: 0,
+    lockShare: 0,
+    surfaceType: "asphalt",
+    surfaceKind: undefined,
+    spinVel: 0,
+  };
 }
 
 /** The ground under a hub, filled by the ground query: its own class, for the reason `InCar` is (no three.js import here) */
@@ -238,6 +273,16 @@ export class V4VisualBridge {
   /** The rigs' tyres (FR, FL, RR, RL), refreshed by `update` */
   readonly tyres: readonly TyreVisualState[] = [newTyre(), newTyre(), newTyre(), newTyre()];
   /**
+   * The wheels as the player's skid marks, smoke and spray read them (FR, FL, RR, RL, as `SimulatorWheel`s), refreshed
+   * with `tyres`: each tyre's contact at the drawn pose and the road under it; V4's load, combined slip and surface;
+   * the tread's slide and a braked wheel's lock from the HUD frame's slip ratio and angle (no load, no slide)
+   */
+  readonly wheels: readonly [SimulatorWheel, SimulatorWheel, SimulatorWheel, SimulatorWheel] = [newFxWheel(), newFxWheel(), newFxWheel(), newFxWheel()];
+  /** The car's speed along its heading at the last `update` (m/s; V4's velocity on the drawn pose's forward) */
+  forwardSpeedMs = 0;
+  /** The HUD's wheel loads, slip ratios and slip angles (deg) for the effects' wheels, 4 each (`fxWheels`) */
+  private readonly fxIn = new Float64Array(12);
+  /**
    * The telemetry the rig draws, refreshed by `update`; null until the first. V4's readings are its own fields, the rest
    * read through to the TS car's telemetry (its prototype): read fields, never spread or list its keys
    */
@@ -320,6 +365,9 @@ export class V4VisualBridge {
         // The bottom of the tyre: on the road under the hub while the road is within the tyre's radius
         let bottomY = hubWorldY - r0;
         let onRoad = false;
+        const fx = this.wheels[k] as FxWheel;
+        fx.surfaceKind = undefined;
+        fx.zRoad = NaN;
         if (ground) {
           // (the hub's world x / z: the mounting point carried along the car's up to the hub)
           const lift = out.hubInCar.y;
@@ -330,6 +378,10 @@ export class V4VisualBridge {
           at[1] = hz;
           at[2] = hubWorldY + 0.5;
           const found = ground.queryAt ? ground.queryAt(at, this.hit) : ground.query(hx, hz, hubWorldY + 0.5, this.hit);
+          if (found) {
+            fx.zRoad = this.hit.height;
+            fx.surfaceKind = this.hit.surface;
+          }
           if (found && (hubWorldY - this.hit.height) * Math.max(0.5, this.hit.ny) < r0) {
             bottomY = this.hit.height;
             onRoad = true;
@@ -339,6 +391,12 @@ export class V4VisualBridge {
         out.contactInCar.z = hp.z;
         out.contactInCar.y = (bottomY - wy) / upClamped;
         out.onRoad = onRoad;
+        // (the contact: the mounting point carried along the car's up to the tyre's bottom)
+        const cy = out.contactInCar.y;
+        fx.worldPos.x = wx + upX * cy;
+        fx.worldPos.y = wy + upY * cy;
+        fx.worldPos.z = wz + upZ * cy;
+        if (!(fx.zRoad === fx.zRoad)) fx.zRoad = bottomY;
         out.loadedRadiusM = onRoad ? Math.max(0.05, hubWorldY - bottomY) : r0;
         out.verticalDeflectionM = onRoad ? Math.max(0, r0 - (hubWorldY - bottomY)) : 0;
         out.camberRad = from.camberRad;
@@ -357,6 +415,7 @@ export class V4VisualBridge {
         }
         this.lastSpin[i] = spin;
         out.spinRad = spin;
+        fx.spinVel = out.spinVelRadS;
       }
       this.hasLastSpin = true;
       this.wheelRotationRad = pose.wheelSpinRad[2];
@@ -386,12 +445,50 @@ export class V4VisualBridge {
     t.ersBatteryPercent = hud ? hud.ersBatteryPercent : base.telemetry.ersBatteryPercent;
     this.surfaces(t, pose);
     this.hudFields(t, base, hud ?? null, raw ?? null);
+    this.fxWheels(pose, quat, hud ?? null);
     if (hud) this.hudLapAndTyres(t, hud);
     this.neutral(t, base.telemetry, raw ?? null);
     return tyres;
   }
 
 
+
+  /**
+   * The effects' wheels' load, slip, slide, lock and surface (V4's, in its order FL, FR, RL, RR, to the rigs' FR, FL,
+   * RR, RL). The slide and lock as the TS car's: the tread's speed over the road along the wheel (slip ratio × road
+   * speed) and across it (road speed × sin slip angle); a wheel with no load slides and locks nothing
+   */
+  private fxWheels(pose: V4PoseLike, quat: XYZW, hud: V4HudReadings | null): void {
+    const v = pose.vel;
+    const { x: qx, y: qy, z: qz, w: qw } = quat;
+    // (the drawn pose's forward, its +Z, in the world)
+    const vx = v[0] * 2 * (qx * qz + qw * qy) + v[1] * 2 * (qy * qz - qw * qx) + v[2] * (1 - 2 * (qx * qx + qy * qy));
+    this.forwardSpeedMs = Number.isFinite(vx) ? vx : 0;
+    const road = Math.abs(this.forwardSpeedMs);
+    // (the HUD's per-wheel arrays copied into the bridge's own doubles first: read straight from them in the sums
+    // below, each wheel's numbers were new heap numbers, 128 B a frame)
+    const fxIn = this.fxIn;
+    fxIn.fill(NaN);
+    if (hud) copy4(hud.wheelLoadsN, fxIn, 0);
+    if (hud) copy4(hud.wheelSlipRatios, fxIn, 4);
+    if (hud) copy4(hud.wheelSlipAnglesDeg, fxIn, 8);
+    const slip = pose.wheelSlipNorm;
+    for (let k = 0; k < 4; k++) {
+      const i = VF_ORDER[k];
+      const fx = this.wheels[k] as FxWheel;
+      const fz = fxIn[i];
+      fx.fzN = fz > 0 ? fz : 0;
+      const n = slip ? slip[i] : NaN;
+      fx.combinedSlipNorm = Number.isFinite(n) ? n : 0;
+      fx.surfaceType = this.wheelSurfaces[i];
+      const kappa = fxIn[4 + i];
+      const alphaDeg = fxIn[8 + i];
+      const slipX = Number.isFinite(kappa) ? kappa * road : 0;
+      const slipY = Number.isFinite(alphaDeg) ? road * Math.sin(alphaDeg * DEG) : 0;
+      fx.slideSpeedMs = fx.fzN > 0 ? Math.sqrt(slipX * slipX + slipY * slipY) : 0;
+      fx.lockShare = fx.fzN > 0 ? lockShareOf(slipX, road) : 0;
+    }
+  }
 
   /** Each wheel's surface from V4's codes, and from them the kerb sides, the surface and off the track (the TS rules) */
   private surfaces(t: CarTelemetry, pose: V4PoseLike): void {

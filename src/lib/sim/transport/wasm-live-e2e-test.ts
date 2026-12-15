@@ -921,6 +921,12 @@ async function main(): Promise<void> {
           const cam = v4.cameraCar(camBase, pos, quat, v4.drawnTelemetry());
           sink[0] += cam.yawRateRadS + cam.vxMs + cam.vyMs + cam.sMeters + cam.lateralOffsetM + cam.wheelbaseM + cam.telemetry.speedKmh;
           if (vis) for (const ty of vis.tyres) sink[0] += ty.spinRad ?? 0;
+          // (the car the skid marks, smoke and spray read, and their reads of its wheels)
+          const fx = v4.fxCar(pos, quat);
+          if (fx) {
+            sink[0] += fx.vxMs + fx.yawRateRadS + fx.telemetry.brake;
+            for (const w of fx.wheels) sink[0] += w.worldPos.x + w.zRoad + w.fzN + w.combinedSlipNorm + w.slideSpeedMs + w.lockShare + w.spinVel;
+          }
         };
         const batch = (doFrame: boolean): number => {
           gc();
@@ -939,8 +945,14 @@ async function main(): Promise<void> {
         const per = (best - none) / N;
         const vis = v4.drawnVisuals(pos, quat, vbase, ground, 1 / 60);
         for (const ty of vis?.tyres ?? []) if (ty.onRoad) onGround++;
-        console.log(`      7. drawnPose + latePose + drawnVelocity + drawnVisuals (on the ground, ${onGround} of 4 tyres on it) + cameraCar and its reads: ${per.toFixed(2)} B a frame (--expose-gc)`);
-        check("7. drawnPose, latePose, drawnVelocity, drawnVisuals on the ground (four collider queries) and cameraCar with the camera's reads: < 2 B a frame", per < 2 && onGround === 4, `${per.toFixed(2)} B, ${onGround} tyres on the ground`);
+        const fxNow = v4.fxCar(pos, quat);
+        console.log(`      7. drawnPose + latePose + drawnVelocity + drawnVisuals (on the ground, ${onGround} of 4 tyres on it) + cameraCar + fxCar and their reads: ${per.toFixed(2)} B a frame (--expose-gc)`);
+        check("7. drawnPose, latePose, drawnVelocity, drawnVisuals on the ground (four collider queries), cameraCar and fxCar with their reads: < 2 B a frame", per < 2 && onGround === 4, `${per.toFixed(2)} B, ${onGround} tyres on the ground`);
+        check(
+          "7. fxCar: V4's wheels (loads from its HUD frame, the contacts at the road under them), its speed and telemetry",
+          fxNow !== null && fxNow.wheels.every((w) => w.fzN > 0 && Math.abs(w.worldPos.y - w.zRoad) < 0.05) && Math.abs(fxNow.vxMs - fxNow.telemetry.speedMs) < 0.5 && fxNow.telemetry === v4.drawnTelemetry(),
+          fxNow ? `${fxNow.wheels.map((w) => `${w.fzN.toFixed(0)}N ${(w.worldPos.y - w.zRoad).toFixed(3)}`).join(" ")} vx ${fxNow.vxMs.toFixed(2)} v ${fxNow.telemetry.speedMs.toFixed(2)}` : "null"
+        );
       }
       await v4.dispose();
       check("7. dispose: HUD let go, the road let go of the flux, no warning", huds[huds.length - 1] === null && road[road.length - 1] === "bind null" && warns.length === 0, JSON.stringify(warns));

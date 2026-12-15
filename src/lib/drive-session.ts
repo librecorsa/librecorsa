@@ -10323,12 +10323,14 @@ export class DriveSession {
         // The player's car only lays skidmarks and throws smoke / spray while it is simulated: paused, in menus or in a
         // replay its wheel state is the last driven frame, which would keep emitting on the spot
         // With Predict display time the effects read the car carried forward with the drawn one, so they start under
-        // its tyres (display-lead.ts); otherwise the car itself
-        const fxCar = displayLead > 0 ? ledPlayer.from(physics, leadOffset.copy(carVelocityWorld).multiplyScalar(displayLead)) : physics;
+        // its tyres (display-lead.ts); otherwise the car itself. While V4 draws the car, V4's: its wheels at the drawn
+        // pose (that pose is the sim's own, carried to the frame's time already)
+        const v4Fx = v4Vis && v4Play ? v4Play.fxCar(v4Pos, v4Quat) : null;
+        const fxCar = v4Fx ?? (displayLead > 0 ? ledPlayer.from(physics, leadOffset.copy(carVelocityWorld).multiplyScalar(displayLead)) : physics);
         visualFx.update(
           drawDtS,
-          physics.worldQuaternion,
-          physics.vxMs,
+          fxCar.worldQuaternion,
+          fxCar.vxMs,
           fxCar.wheels,
           drawnPeers,
           driving
@@ -10340,7 +10342,8 @@ export class DriveSession {
         {
           // From the drawn body's plank (the model the rig was fitted to), where the physics says it slides
           const rig = rigModel(carRigCar);
-          floorSparks.update(drawDtS, driving && rig.floorSparks ? fxCar : null, drawnPlankOf(rig.rigConfig));
+          // (none from V4's car: it publishes no plank contact, and the TS car's is elsewhere)
+          floorSparks.update(drawDtS, driving && rig.floorSparks && v4Fx === null ? fxCar : null, drawnPlankOf(rig.rigConfig));
         }
         // Ultra's particles: its extras, then the GPU's step for everything thrown this frame
         ultraParticles?.frame(renderer, drawDtS, driving ? fxCar : null, fxPeers);

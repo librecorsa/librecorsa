@@ -48,6 +48,7 @@ import type { ControlInputs, VehicleModelId } from "@/types/f1";
 import type { SabHudRuntime } from "@/components/hud/sab-hud-source";
 import type { CarTelemetry } from "@/types/f1";
 import type { CameraRigCar } from "@/lib/render/camera-rig";
+import type { LedPlayerCar } from "@/lib/render/display-lead";
 import type { WebHidFfb } from "./input/webhid-ffb";
 import type { TrackFluxCoords, TrackFluxLine, V4AsphaltFlux } from "./render/webgpu";
 import type { TrackFluxFactory } from "./render/v4-session-hook";
@@ -368,6 +369,9 @@ export class V4PlaySession {
   private readonly camProxy: V4CameraCar;
   /** The drawn car's tyres and telemetry from V4's pose */
   private readonly visual = new V4VisualBridge();
+  /** The car the effects read (`fxCar()`), and whether this frame's `drawnVisuals()` gave it wheels */
+  private readonly fxProxy = new V4FxCar();
+  private fxReady = false;
   private drawnTel: V4VisualBase["telemetry"] | null = null;
   /** What `drawnVisuals` hands the bridge: the TS car's corners and telemetry, the driven wheels of the car V4 runs */
   private readonly visualBase: { telemetry: V4VisualBase["telemetry"]; tyreVisuals?: V4VisualBase["tyreVisuals"]; maxSteerAngleRad: number; drivenWheels: readonly [number, number] } = {
@@ -852,6 +856,25 @@ export class V4PlaySession {
    * The car the camera follows while V4 drives the drawn car: V4's position, heading, yaw rate and body speeds, and its
    * drawn telemetry when given (`V4VisualBridge.telemetry`); the rest the TS car's
    */
+  /**
+   * The player's car as its skid marks, smoke, spray and Ultra's particles read it at the pose `drawnPose()` gave
+   * (`pos` / `quat`): V4's wheels (`V4VisualBridge.wheels`), heading speed, yaw rate and telemetry. Null unless this
+   * frame's `drawnVisuals()` gave the tyres (the TS car gives corner mounting points)
+   */
+  fxCar(pos: Vec3Like, quat: QuatLike): V4FxCar | null {
+    const t = this.drawnTel;
+    if (!this.fxReady || t === null) return null;
+    const f = this.fxProxy;
+    f.wheels = this.visual.wheels;
+    f.worldPosition = pos as unknown as LedPlayerCar["worldPosition"];
+    f.worldQuaternion = quat as unknown as LedPlayerCar["worldQuaternion"];
+    f.vxMs = this.visual.forwardSpeedMs;
+    const p = this.pose;
+    f.yawRateRadS = p && p.valid && Number.isFinite(p.yawRate) ? -p.yawRate : 0;
+    f.telemetry = t;
+    return f;
+  }
+
   cameraCar(base: CameraRigCar, pos: Vec3Like, quat: QuatLike, telemetry: CameraRigCar["telemetry"] | null = null): CameraRigCar {
     this.camProxy.bind(base, pos, quat, telemetry);
     return this.camProxy;
@@ -888,6 +911,7 @@ export class V4PlaySession {
   drawnVisuals(pos: Vec3Like, quat: QuatLike, base: V4VisualBase, ground: GroundQuery | null, dtS: number): V4VisualBridge | null {
     const p = this.pose;
     this.drawnTel = null;
+    this.fxReady = false;
     if (!p || !p.valid) return null;
     const vb = this.visualBase;
     vb.telemetry = base.telemetry;
@@ -897,6 +921,7 @@ export class V4PlaySession {
     vb.drivenWheels = config?.drivenAxle === "front" ? DRIVEN_FRONT : DRIVEN_REAR;
     const tyres = this.visual.update(p, pos, quat, vb, ground, dtS, this.hudReadings(), this.drive.sabHud?.raw ?? null);
     this.drawnTel = this.visual.telemetry;
+    this.fxReady = tyres;
     return tyres ? this.visual : null;
   }
 
@@ -1065,6 +1090,18 @@ export class V4PlaySession {
     this.pushDriverAids();
     this.pushLiveControls();
   }
+}
+
+/** What the player's skid marks, smoke, spray and Ultra's particles read of the car while V4 draws it (`fxCar()`) */
+export class V4FxCar implements LedPlayerCar {
+  // (fields, set by `fxCar()` each frame, for the reason V4CameraCar's are)
+  wheels!: V4VisualBridge["wheels"];
+  worldPosition!: LedPlayerCar["worldPosition"];
+  worldQuaternion!: LedPlayerCar["worldQuaternion"];
+  /** + turning right, as the TS car's */
+  yawRateRadS = 0;
+  vxMs = 0;
+  telemetry!: CarTelemetry;
 }
 
 /**
