@@ -205,7 +205,7 @@ class TunerView implements ProxyHandler<object> {
 }
 
 /**
- * The TS car's channels as they are now with V4's TC / ABS lamps: a view, read through, since the worker-hosted car
+ * The TS car's channels as they are now with V4's TC / ABS lamps and barrier contact: a view, read through, since the worker-hosted car
  * takes a new channels object with every other state and a view made on each (`Object.create`) allocated
  */
 class ChannelsView implements ProxyHandler<object> {
@@ -215,6 +215,8 @@ class ChannelsView implements ProxyHandler<object> {
   get(_target: object, key: string | symbol): unknown {
     if (key === "tcActive") return (this.bits & HUD_FLAG.TC_ACTIVE) !== 0;
     if (key === "absActive") return (this.bits & HUD_FLAG.ABS_ACTIVE) !== 0;
+    // (V4's body against a barrier: its FFB's wall knock and the pad's rumble read it)
+    if (key === "wallContact") return (this.bits & HUD_FLAG.WALL_CONTACT) !== 0;
     return this.src ? (this.src as unknown as Record<string | symbol, unknown>)[key] : undefined;
   }
   has(_target: object, key: string | symbol): boolean {
