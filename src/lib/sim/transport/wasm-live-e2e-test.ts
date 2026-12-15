@@ -826,19 +826,52 @@ async function main(): Promise<void> {
       {
         v4.frame({ throttle: 0.6 }, 1 / 60, 242 * 16.7);
         const t0 = performance.now();
-        const drewEarly = v4.latePose(pos, quat, 50);
+        const slot = { budgetMs: 50, waitedMs: -1 };
+        const drewEarly = v4.latePose(pos, quat, slot);
         const spent = performance.now() - t0;
-        const early = { waited: v4.lateWaitMs, own: v4.drawnOwnInput, lead: v4.drawnLeadS };
+        const early = { waited: slot.waitedMs, own: v4.drawnOwnInput, lead: v4.drawnLeadS };
         await wait();
         await wait();
-        const drewLate = v4.latePose(pos, quat, 50);
-        const late = { waited: v4.lateWaitMs, own: v4.drawnOwnInput, lead: v4.drawnLeadS };
+        slot.waitedMs = -1;
+        const drewLate = v4.latePose(pos, quat, slot);
+        const late = { waited: slot.waitedMs, own: v4.drawnOwnInput, lead: v4.drawnLeadS };
         console.log(`      7. late read in copy mode: ${spent.toFixed(2)} ms spent, led ${(early.lead * 1000).toFixed(2)} ms; once the worker ran it, led ${(late.lead * 1000).toFixed(2)} ms`);
         check(
           "7. latePose in copy mode spends no wait and draws the led pose; once the worker has run the frame's command, its own pose, carried by under a step",
           drewEarly && early.waited === 0 && spent < 5 && !early.own && early.lead > 0.01 && drewLate && late.waited === 0 && late.own && late.lead < 0.002 + 1e-9,
           JSON.stringify({ drewEarly, early, drewLate, late, spent })
         );
+      }
+      // A pose read between the worker's two publishes (the pose out, its HUD with the stamp not yet): it is the command's
+      // after the stamp's, so it is not carried a frame further on. (Stood in for here: the pose section published again
+      // by the test, its HUD not; then the HUD too, as the worker would)
+      {
+        await wait();
+        await wait();
+        const view = v4.controller.transport!.view;
+        const u8 = new Uint8Array(view.buffer);
+        const taken = { slot: 0, seq: 0 };
+        const republish = (section: "pose" | "hud", bytes: number, offset: (slot: number) => number): void => {
+          if (!view.acquire(section, taken)) return;
+          const back = view.backSlot(section);
+          u8.copyWithin(offset(back), offset(taken.slot), offset(taken.slot) + bytes);
+          view.publish(section, back);
+        };
+        v4.frame({ throttle: 0.6 }, 1 / 60, 243 * 16.7);
+        republish("pose", CarPoseFrame.size * MAX_GRID_CARS, (k) => view.poseOffset(k, 0));
+        const t0 = performance.now();
+        const drew = v4.drawnPose(pos, quat);
+        const spent = performance.now() - t0;
+        const mid = { own: v4.drawnOwnInput, lead: v4.drawnLeadS };
+        republish("hud", HudFrame.size, (k) => view.hudOffset(k));
+        console.log(`      7. a pose read mid-publish: led ${(mid.lead * 1000).toFixed(2)} ms after ${spent.toFixed(2)} ms waiting for its HUD`);
+        check(
+          "7. a pose read between the worker's pose and HUD publishes is taken as the newest command's (carried by under a step, not a frame on)",
+          drew && mid.own && mid.lead >= 0 && mid.lead < 0.002 + 1e-9 && spent < 2,
+          JSON.stringify({ drew, mid, spent })
+        );
+        await wait();
+        await wait();
       }
       const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(quat);
       const hud = v4.controller.sabHud!.getSnapshot();
@@ -867,12 +900,13 @@ async function main(): Promise<void> {
           pitchRad: 0, rollRad: 0, yawRateRadS: 0, vxMs: 0, vyMs: 0, sMeters: 0, lateralOffsetM: 0,
         } as unknown as Parameters<typeof v4.cameraCar>[0];
         const sink = new Float64Array(1);
+        const lateSlot = { budgetMs: 1, waitedMs: 0 };
         const N = 4000;
         let onGround = 0;
         const frame = (): void => {
           if (!v4.drawnPose(pos, quat)) return;
           // (and read again late, as the draw does: a wait asked, the frame's own pose there already)
-          if (v4.latePose(pos, quat, 1)) sink[0] += v4.lateWaitMs + (v4.drawnOwnInput ? 1 : 0);
+          if (v4.latePose(pos, quat, lateSlot)) sink[0] += lateSlot.waitedMs + (v4.drawnOwnInput ? 1 : 0);
           v4.drawnVelocity(vel);
           const vis = v4.drawnVisuals(pos, quat, vbase, ground, 1 / 60);
           const cam = v4.cameraCar(camBase, pos, quat, v4.drawnTelemetry());

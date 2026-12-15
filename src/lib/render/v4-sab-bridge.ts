@@ -242,6 +242,11 @@ export class V4RenderBridge {
     this.poses = poses;
   }
 
+  /** The sequence of the pose frame last read into `poses` (0 before the first) */
+  get poseSeq(): number {
+    return this.lastPoseSeq;
+  }
+
   /**
    * Reads the newest pose frame into `poses`. True when the sim published since the last read; false when it hasn't
    * or before its first publish (nothing written), or when the writer overtook the read twice: then `poses` may hold

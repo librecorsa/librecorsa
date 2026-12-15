@@ -2257,6 +2257,8 @@ export class DriveSession {
     const v4LateTurn = new THREE.Quaternion();
     /** The frame's camera rides on the player's car (a chase or onboard view of the drive, not a show's) */
     let v4CamRides = false;
+    /** The frame poses the player's car for the drive (not a menu's, the podium's or a show's): the late pose may move it */
+    let v4LateNudge = false;
     /** The wheel had V4's torque last frame: a change zeroes it once (`wheelFfb.stop()`), its shaping starting over */
     let v4FfbRouted = false;
     /**
@@ -7888,7 +7890,7 @@ export class DriveSession {
     }
 
     const animate = (nowMs: number) => {
-      if (v4WaitOn) v4DrawWait.frameStart(performance.now(), nowMs, displayRate.intervalMs);
+      if (v4WaitOn) v4DrawWait.frameStart(nowMs, displayRate);
       // Dev: a frame that took far longer than a frame is a stall worth knowing about (shader compiles, uploads, builds)
       if (process.env.NODE_ENV !== "production" && lastTimeMs > 0 && nowMs - lastTimeMs > 120 && appPhaseNow !== "loading") {
         console.info(`[load] long frame: ${(nowMs - lastTimeMs).toFixed(0)} ms (${appPhaseNow})`);
@@ -10563,7 +10565,8 @@ export class DriveSession {
           camFeel
         );
         postFx.setSpeedFx?.(camFeel.vignette, camFeel.radialBlur, feelSettings.vignette > 0 || feelSettings.radialBlur > 0);
-        v4CamRides = !showCamera && driving && !inMenu && !inVr && screensNow === null && CAR_RIDING_MODES.has(mode);
+        v4LateNudge = driving && !inMenu && !inVr && !podium.playing && !podium.shot && screensNow === null;
+        v4CamRides = v4LateNudge && !showCamera && CAR_RIDING_MODES.has(mode);
         if (!showCamera) cameraRig.update({
           dt: drawDtS,
           nowMs,
@@ -11328,11 +11331,10 @@ export class DriveSession {
           const t0 = loggedFirstFrame && !firstFrameLog ? 0 : performance.now();
           startupMonitor?.begin();
           // V4's pose read again last thing before the draw: the car (and a view riding on it) turned and moved onto it
-          if (v4WaitOn && v4DrewCar && v4Play && screensNow === null) {
+          if (v4WaitOn && v4DrewCar && v4LateNudge && v4Play) {
             const pressure = cpuPressure();
-            const roomMs =
-              touchGraphics || governor.level > 0 || pressure === "serious" || pressure === "critical" ? 0 : v4DrawWait.budgetMs(displayRate.intervalMs);
-            if (v4Play.latePose(v4LatePos, v4LateQuat, roomMs)) {
+            v4DrawWait.plan(displayRate, !touchGraphics && governor.level === 0 && pressure !== "serious" && pressure !== "critical");
+            if (v4Play.latePose(v4LatePos, v4LateQuat, v4DrawWait)) {
               // (late ⊗ early⁻¹: the turn from the pose the frame was built on to the late one)
               v4LateTurn.copy(v4Quat).invert().premultiply(v4LateQuat);
               if (v4CamRides) {
@@ -11344,7 +11346,6 @@ export class DriveSession {
               v4Pos.copy(v4LatePos);
               v4Quat.copy(v4LateQuat);
             }
-            v4DrawWait.noteWait(v4Play.lateWaitMs);
           }
           // The sun's cached static shadows: this view (not triple screens) and the player's car, which casts only into
           // the cascades its shadow reaches (a trackside camera can see it far off)
@@ -11372,7 +11373,7 @@ export class DriveSession {
           }
           startupMonitor?.end("render");
           // (the page's work this frame, the mirror's draw in it: what the next frames' wait is judged against)
-          if (v4WaitOn) v4DrawWait.frameEnd(performance.now());
+          if (v4WaitOn) v4DrawWait.frameEnd();
           if (captureWaiting) {
             const take = captureWaiting;
             captureWaiting = null;

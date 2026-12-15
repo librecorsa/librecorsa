@@ -24,47 +24,60 @@ export function v4DrawWaitWanted(search: string | URLSearchParams | null | undef
   return v === null || !["0", "off", "false"].includes(v.toLowerCase());
 }
 
-export class V4DrawWait {
+/**
+ * What the draw may wait this frame and what it did wait (ms), handed to the adapter's `latePose()` as one object: a
+ * number passed to or returned from a call the compiler does not inline is a new heap number each frame
+ */
+export interface V4DrawWaitSlot {
+  /** The wait the draw may spend this frame (ms; set by `plan()`) */
+  budgetMs: number;
+  /** What the draw waited this frame (ms; set by the reader) */
+  waitedMs: number;
+}
+
+export class V4DrawWait implements V4DrawWaitSlot {
+  budgetMs = 0;
+  waitedMs = 0;
   /** The page's work in each of the last frames, its wait taken out (ms) */
   private readonly work = new Float64Array(WINDOW);
   private frames = 0;
   private startMs = NaN;
-  private waitedMs = 0;
   /** Frames since one came late (over 1.5 display intervals apart) */
   private sinceLate = WINDOW;
   private lastFrameMs = NaN;
 
-  /** The frame's callback starts (`performance.now()`), and the frame's time (the animation frame's) */
-  frameStart(nowPerfMs: number, frameMs: number, intervalMs: number): void {
-    this.startMs = nowPerfMs;
+  /** `now`: the page's clock (ms; `performance.now()`) */
+  constructor(private readonly now: () => number = () => performance.now()) {}
+
+  /** The frame's callback starts: `frameMs` the animation frame's time, `rate` the display's (its interval, ms) */
+  frameStart(frameMs: number, rate: { readonly intervalMs: number }): void {
+    this.startMs = this.now();
+    this.budgetMs = 0;
     this.waitedMs = 0;
     const gap = frameMs - this.lastFrameMs;
-    this.sinceLate = Number.isFinite(gap) && gap > 1.5 * intervalMs ? 0 : Math.min(this.sinceLate + 1, WINDOW);
+    this.sinceLate = Number.isFinite(gap) && gap > 1.5 * rate.intervalMs ? 0 : Math.min(this.sinceLate + 1, WINDOW);
     this.lastFrameMs = frameMs;
   }
 
-  /** What the draw waited this frame (ms) */
-  noteWait(ms: number): void {
-    if (ms > 0) this.waitedMs += ms;
-  }
-
-  /** The frame's work is done (`performance.now()` after the render call) */
-  frameEnd(nowPerfMs: number): void {
-    if (!Number.isFinite(this.startMs)) return;
-    this.work[this.frames++ % WINDOW] = Math.max(0, nowPerfMs - this.startMs - this.waitedMs);
-    this.startMs = NaN;
-  }
-
   /**
-   * The wait the draw may spend this frame (ms, 0 to `capMs`): the room the busiest of the recent frames left under
+   * `budgetMs` for this frame (0 to `capMs`, `allowed` false: 0): the room the busiest of the recent frames left under
    * `V4_DRAW_WAIT_HEADROOM` of the display's interval. 0 until a window of frames is known, and for a window after a
    * frame came late
    */
-  budgetMs(intervalMs: number, capMs = V4_DRAW_WAIT_CAP_MS): number {
-    if (this.frames < WINDOW || this.sinceLate < WINDOW || !(intervalMs > 0)) return 0;
+  plan(rate: { readonly intervalMs: number }, allowed: boolean, capMs = V4_DRAW_WAIT_CAP_MS): void {
+    this.budgetMs = 0;
+    const intervalMs = rate.intervalMs;
+    if (!allowed || this.frames < WINDOW || this.sinceLate < WINDOW || !(intervalMs > 0)) return;
     let most = 0;
     for (let i = 0; i < WINDOW; i++) if (this.work[i] > most) most = this.work[i];
     const room = V4_DRAW_WAIT_HEADROOM * intervalMs - most;
-    return room > 0 ? Math.min(room, capMs) : 0;
+    if (room > 0) this.budgetMs = Math.min(room, capMs);
+  }
+
+  /** The frame's work is done (after the render call): its time, the wait taken out, joins the window */
+  frameEnd(): void {
+    if (!Number.isFinite(this.startMs)) return;
+    this.work[this.frames++ % WINDOW] = Math.max(0, this.now() - this.startMs - Math.max(0, this.waitedMs));
+    this.startMs = NaN;
   }
 }

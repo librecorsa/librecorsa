@@ -92,6 +92,7 @@ import { bodyVelocity, V4VisualBridge, type V4HudReadings, type V4VisualBase } f
 import { serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
 import { circuitJson, newV4SessionState, V4SessionSync, type V4CircuitRules, type V4DamageLevel, type V4SessionState } from "./v4-session-inputs";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
+import type { V4DrawWaitSlot } from "./v4-draw-wait";
 import { V4DriveController, parseV4SimOverride, type V4DriveStartOptions, type V4DriveStartResult } from "./v4-drive-controller";
 
 const DRIVEN_REAR: readonly [number, number] = [2, 3];
@@ -254,6 +255,8 @@ export const PRESS_HOLD_MS = 50;
 export const POSE_LEAD_MAX_S = 0.05;
 /** Commands remembered for it: more than a stalled worker is ever behind before the lead is capped anyway */
 const SENT_RING = 16;
+/** Most the page waits for the HUD of a pose it read between the worker's two publishes (ms) */
+const POSE_HUD_SKEW_MS = 0.25;
 
 /** The buttons of a frame's inputs as `INPUT_FLAG` bits */
 export function inputFlagsOf(inputs: Partial<ControlInputs>): number {
@@ -351,8 +354,6 @@ export class V4PlaySession {
   private poseOwn = false;
   /** This frame's command, by its wall time (NaN: none sent this frame) */
   private sentThisFrameMs = NaN;
-  /** What the last `latePose()` waited (ms) */
-  private lateWaitedMs = 0;
   private readonly hudTaken: AcquiredSlot = { slot: 0, seq: 0 };
   /** The shared buffer as f64s (the HUD frame's `wall_ms` is 8-byte aligned in every slot) */
   private hudF64: Float64Array | null = null;
@@ -670,15 +671,32 @@ export class V4PlaySession {
     this.leadS = 0;
     const view = this.drive.transport?.view;
     const backend = this.drive.backend;
-    if (!view || (backend !== "wasm-mt" && backend !== "wasm-st") || !view.acquire("hud", this.hudTaken)) return;
+    const bridge = this.drive.coordinator?.bridge;
+    if (!view || !bridge || (backend !== "wasm-mt" && backend !== "wasm-st") || !view.acquire("hud", this.hudTaken)) return;
+    // The worker publishes the pose, then the HUD with its stamp, once a command each, so the two sequences move together.
+    // A pose read between the two is the next command's: the HUD it goes with is a moment off (a few kilobytes'
+    // copy), waited for; past that the pose is taken as the command's after the stamp's
+    let ahead = (bridge.poseSeq - this.hudTaken.seq) | 0;
+    if (ahead > 0) {
+      const until = performance.now() + POSE_HUD_SKEW_MS;
+      for (let n = 1; ahead > 0; n++) {
+        if (!view.acquire("hud", this.hudTaken)) return;
+        ahead = (bridge.poseSeq - this.hudTaken.seq) | 0;
+        if ((n & 31) === 0 && performance.now() >= until) break;
+      }
+    }
     if (this.hudF64 === null || this.hudF64.buffer !== view.buffer) this.hudF64 = new Float64Array(view.buffer);
     const at = (view.hudOffset(this.hudTaken.slot) + HudFrame.f.wall_ms.offset) >> 3;
     const n = Math.min(this.sentCount, SENT_RING);
     for (let j = 1; j <= n; j++) {
       const k = (this.sentCount - j) % SENT_RING;
       if (this.sentWallMs[k] === this.hudF64[at]) {
-        this.poseOwn = j === 1 && this.sentWallMs[k] === this.sentThisFrameMs;
-        this.leadS = Math.min(this.sentTotalS - this.sentUpToS[k] + this.sentCarryAfterS[k], POSE_LEAD_MAX_S);
+        // (a pose ahead of the stamp is a later command's, one behind it an earlier one's; outside the ring, not placed)
+        const jj = j - ahead;
+        if (jj < 1 || jj > n) return;
+        const kk = (this.sentCount - jj) % SENT_RING;
+        this.poseOwn = jj === 1 && this.sentWallMs[kk] === this.sentThisFrameMs;
+        this.leadS = Math.min(this.sentTotalS - this.sentUpToS[kk] + this.sentCarryAfterS[kk], POSE_LEAD_MAX_S);
         return;
       }
     }
@@ -725,18 +743,19 @@ export class V4PlaySession {
    * carried forward as before, so a late worker costs no frame. WASM only (the sidecar stamps no frames); false as
    * `drawnPose()`. What it waited: `lateWaitMs`; whether the pose is the frame's own: `drawnOwnInput`
    */
-  latePose(pos: Vec3Like, quat: QuatLike, waitMs: number): boolean {
-    this.lateWaitedMs = 0;
+  latePose(pos: Vec3Like, quat: QuatLike, wait: V4DrawWaitSlot): boolean {
+    wait.waitedMs = 0;
     const want = this.sentThisFrameMs;
-    // (over a shared buffer only: in copy mode the pose comes in a message, which no spin on the page lets in)
     const view = this.drive.transport?.view;
-    if (waitMs > 0 && want === want && view !== undefined && isShared(view.buffer) && !this.hudStampIs(want)) {
+    const backend = this.drive.backend;
+    // (WASM over a shared buffer only: the sidecar stamps no frames, and in copy mode the pose comes in a message, which
+    // no spin on the page lets in)
+    if (wait.budgetMs > 0 && want === want && view !== undefined && (backend === "wasm-mt" || backend === "wasm-st") && isShared(view.buffer) && !this.hudStampIs(want)) {
       const t0 = performance.now();
-      const until = t0 + waitMs;
-      let t = t0;
-      do t = performance.now();
-      while (t < until && !this.hudStampIs(want));
-      this.lateWaitedMs = t - t0;
+      const until = t0 + wait.budgetMs;
+      // (the clock read every 128 polls, about every 10 µs: a clock read may be a heap number)
+      for (let n = 1; !this.hudStampIs(want); n++) if ((n & 127) === 0 && performance.now() >= until) break;
+      wait.waitedMs = performance.now() - t0;
     }
     return this.drawnPose(pos, quat);
   }
@@ -748,11 +767,6 @@ export class V4PlaySession {
     if (!view || (backend !== "wasm-mt" && backend !== "wasm-st") || !view.acquire("hud", this.hudTaken)) return false;
     if (this.hudF64 === null || this.hudF64.buffer !== view.buffer) this.hudF64 = new Float64Array(view.buffer);
     return this.hudF64[(view.hudOffset(this.hudTaken.slot) + HudFrame.f.wall_ms.offset) >> 3] === wallMs;
-  }
-
-  /** What the last `latePose()` waited for the frame's own pose (ms) */
-  get lateWaitMs(): number {
-    return this.lateWaitedMs;
   }
 
   /** The pose the last `drawnPose()` / `latePose()` gave is the one this frame's own command made */
