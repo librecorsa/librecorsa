@@ -16,7 +16,8 @@
  *
  * The session's car is read through `car()` each frame. Its first spawn waits for the track's colliders
  * (`colliders()`): the ground and walls go to the sim as LCTG / LCTW (the native sidecar gets the track id and loads
- * its own copy). A car with no built-in code has its config registered first (`registerCarConfigJson`, the JSON of
+ * its own copy), and the sim's track evolution starts over the circuit's lap (`trackLine()`'s length, the road at
+ * `baseTrackTempC()`). A car with no built-in code has its config registered first (`registerCarConfigJson`, the JSON of
  * `serializeCarConfigJson`), then the garage setup goes on as LCS4 (`applySetup`, clamped to the car's sheet) and car
  * 0 is spawned at the TS car's pose and speed. A new car, a new setup, or `respawn()` (the run started over: a reset,
  * a teleport, a restart) does that again at the car's pose then; until the sim has published a pose from after that
@@ -175,12 +176,17 @@ export interface V4PlayOptions {
    */
   renderer?: () => unknown;
   webgpuKit?: () => V4WebGPUKit | null;
-  /** The circuit's samples, for the flux's lap coordinates on the road */
+  /** The circuit's samples, for the flux's lap coordinates on the road; its length starts the sim's track evolution */
   trackLine?: () => TrackFluxLine | null;
+  /** The road's temperature the track evolution starts from (°C; default `DEFAULT_BASE_TRACK_TEMP_C`) */
+  baseTrackTempC?: () => number | null;
   /** Tests: the controller, and what its start gets besides the above */
   controller?: V4DriveController;
   startOptions?: Partial<V4DriveStartOptions>;
 }
+
+/** The road's temperature the track evolution starts from when the page gives none (°C; lc-ai's `DEFAULT_TRACK_TEMP_C`) */
+export const DEFAULT_BASE_TRACK_TEMP_C = 30;
 
 /** What V4 takes of the WebGPU kit (webgpu/index.ts) */
 export interface V4WebGPUKit {
@@ -285,7 +291,7 @@ export class V4PlaySession {
   private liveSectors = -1;
   private readonly camProxy: V4CameraCar;
   /** What the last `frame()` and `configure` did (tests and the console) */
-  readonly stats = { frames: 0, commands: 0, spawns: 0, registrations: 0, setups: 0, errors: 0 };
+  readonly stats = { frames: 0, commands: 0, spawns: 0, registrations: 0, setups: 0, errors: 0, evolutions: 0 };
 
   private constructor(
     private readonly drive: V4DriveController,
@@ -480,13 +486,32 @@ export class V4PlaySession {
     );
   }
 
+  /**
+   * The sim's live track evolution over the circuit's lap (64 sectors into the flux the road reads); none without the
+   * circuit's length. A backend that refuses it (an older sidecar) leaves the sim driving, the flux at 0 sectors
+   */
+  private async startTrackEvolution(): Promise<void> {
+    const lengthM = this.opts.trackLine?.()?.totalLengthM;
+    if (lengthM === undefined || !Number.isFinite(lengthM) || lengthM <= 0) return;
+    const base = this.opts.baseTrackTempC?.();
+    try {
+      await this.drive.initTrackEvolution(lengthM, base !== null && base !== undefined && Number.isFinite(base) ? base : DEFAULT_BASE_TRACK_TEMP_C);
+      this.stats.evolutions++;
+    } catch (err) {
+      if (this.drive.failed !== null) throw err;
+      this.log.warn("[sim] V4: no live track evolution; the road keeps its own:", err);
+    }
+  }
+
   private async configureNow(): Promise<void> {
     const drive = this.drive;
     if (!this.trackLoaded) {
       const col = this.opts.colliders()!;
       this.flatGround = col.ground === null;
-      if (col.ground) await drive.loadTrack({ trackId: this.opts.trackId, ground: col.ground, walls: col.walls });
-      else {
+      if (col.ground) {
+        await drive.loadTrack({ trackId: this.opts.trackId, ground: col.ground, walls: col.walls });
+        await this.startTrackEvolution();
+      } else {
         // The TS car stays the drawn one, so the HUD stays on it too
         this.log.warn("[sim] V4: the circuit has no road collider; V4 stays on flat ground and does not draw the car");
         this.syncHud();

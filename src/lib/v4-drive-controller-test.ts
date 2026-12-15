@@ -11,11 +11,12 @@
  *  4. A start that fails at any step leaves nothing behind
  *  5. tick() < 2 B a frame (new frames, WebGPU flux, HUD canvas drawn) and sendInput() < 1 B a call, in steady state
  *  6. /play's adapter (v4-session-adapter.ts): the gate in drive-session.ts, the helpers, V4PlaySession on the sidecar
- *     (track, config, setup, spawn in order; poses, HUD, WebHID, dispose) and on a stand-in controller (held presses,
+ *     (track, track evolution, config, setup, spawn in order; poses, HUD, WebHID, dispose) and on a stand-in controller (held presses,
  *     every car registered once, flat ground, failures handing back to the TS sim)
  *     and on WebGPU: the renderer and kit passed on (not without a kit), the track flux bound to the road, the HUD
  *     handed back to the TS sim in a replay or while watching (and on flat ground, a failure, the end), and
- *     no pose drawn from a reset or a car change until the sim publishes one after the spawn
+ *     no pose drawn from a reset or a car change until the sim publishes one after the spawn; the track evolution
+ *     started once over the circuit's lap (not without one, not on flat ground; a refusal only warns)
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -59,7 +60,7 @@ import { createWasmWorkerCore, type WorkerPortLike } from "./sim/transport/wasm-
 import type { WorkerLike } from "./sim/transport/wasm-worker-transport";
 import type { TrackFluxFactory } from "./render/v4-session-hook";
 import { parseV4SimOverride, V4DriveController, type V4DriveStartOptions } from "./v4-drive-controller";
-import { PRESS_HOLD_MS, inputFlagsOf, serializeCarConfigJson, steerOf, V4PlaySession, v4SimRequested, yawOfQuaternion, type V4WebGPUKit } from "./v4-session-adapter";
+import { DEFAULT_BASE_TRACK_TEMP_C, PRESS_HOLD_MS, inputFlagsOf, serializeCarConfigJson, steerOf, V4PlaySession, v4SimRequested, yawOfQuaternion, type V4WebGPUKit } from "./v4-session-adapter";
 import { carConfigToJson, VEHICLE_CODES } from "./sim/transport/vehicle-codes";
 import type { TrackColliderBuffers, TrackWallBuffers } from "./sim/f12026-car/TrackColliderQuery";
 import type { CameraRigCar } from "./render/camera-rig";
@@ -837,8 +838,9 @@ async function main(): Promise<void> {
       await settle();
       const kinds = sock.texts.map((m) => m.type).filter((t) => t !== "hello");
       const of = (t: string) => sock.texts.find((m) => m.type === t);
-      check("6c. in order: track, lc25's config (code 2), its setup on car 0, its spawn", kinds.join() === "loadTrack,registerCarConfig,applySetup,spawnCar", kinds.join());
+      check("6c. in order: track, the track evolution, lc25's config (code 2), its setup on car 0, its spawn", kinds.join() === "loadTrack,initTrackEvolution,registerCarConfig,applySetup,spawnCar", kinds.join());
       check("6c. the track by its id", of("loadTrack")?.trackId === "valencia");
+      check("6c. the track evolution over the circuit's lap, the road at the default 30 °C", of("initTrackEvolution")?.trackLengthM === 4000 && of("initTrackEvolution")?.baseTrackTempC === DEFAULT_BASE_TRACK_TEMP_C && DEFAULT_BASE_TRACK_TEMP_C === 30 && v4.stats.evolutions === 1);
       check("6c. lc25 registered under code 2 with the JSON of the config the TS sim runs", of("registerCarConfig")?.vehicleCode === 2 && of("registerCarConfig")?.json === serializeCarConfigJson("lc25") && serializeCarConfigJson("lc25") === carConfigToJson(LC25_CAR_CONFIG));
       const wire = lastSetupOnWire(sock);
       check("6c. the garage setup on car 0, clamped to lc25's sheet (inerters and knees kept, the diff ramps 0: MFD dials)", of("applySetup")?.carIdx === 0 && wire.springFrontPct === 3 && v4Of(wire).join() === "25,-40,-15,60,0,0", JSON.stringify(v4Of(wire)));
@@ -962,6 +964,9 @@ async function main(): Promise<void> {
       async loadTrack(t: { trackId?: string; ground?: unknown; walls?: unknown }) {
         await this.call(`track:${t.trackId}:${t.ground ? "g" : "-"}:${t.walls ? "w" : "-"}`);
       }
+      async initTrackEvolution(lengthM: number, baseC: number) {
+        await this.call(`evolution:${lengthM}:${baseC}`);
+      }
       async registerCarConfigJson(code: number, json: string) {
         this.jsons.set(code, json);
         await this.call(`register:${code}`);
@@ -1008,7 +1013,7 @@ async function main(): Promise<void> {
         car: () => ({ ...car, position: { x: 3, y: 0, z: 0 }, quaternion: { x: 0, y: 0, z: 0, w: 1 }, speedMs: 0 }),
         colliders: () => cols,
         onSabHud: (h) => void huds.push(h),
-        log: quiet,
+        log: extra.log ?? quiet,
         controller: stub as unknown as V4DriveController,
       });
     const chassis = {} as ChassisSetup;
@@ -1198,6 +1203,32 @@ async function main(): Promise<void> {
     await vK.dispose();
     check("6e. dispose: the road lets go, the coordinates freed, nothing more told the HUD", asph.calls[asph.calls.length - 1] === "bind null" && asph.coordsFreed === 1 && hudsK.length === 2);
     await vNo.dispose();
+
+    // 6f. The track evolution: after the track, over the circuit's lap, once; a backend that refuses it keeps driving
+    const evo = async (extra: Partial<PlayOpts>, cols: { ground: TrackColliderBuffers | null; walls: TrackWallBuffers | null } = { ground, walls: null }, failOn: string | null = null) => {
+      const st = new StubDrive();
+      st.failOn = failOn;
+      const warned: unknown[] = [];
+      const v = (await mk(st, { vehicle: "amg-gt3", chassis }, cols, [], { ...extra, log: { info: () => undefined, warn: (...a: unknown[]) => void warned.push(a) } }))!;
+      v.frame({}, 1 / 60, 0);
+      await settle();
+      return { st, v, warned };
+    };
+    const e1 = await evo({ trackLine: () => ({ samples: [], totalLengthM: 2500 }), baseTrackTempC: () => 37 });
+    check("6f. after the track, before the car: the circuit's lap, the page's road temperature", e1.st.calls.slice(1).join() === "track:t:g:-,evolution:2500:37,setup:0:amg-gt3,spawn:0:1" && e1.v.stats.evolutions === 1 && e1.v.ready, e1.st.calls.join());
+    e1.v.respawn();
+    e1.v.frame({}, 1 / 60, 17);
+    await settle();
+    check("6f. a respawn does not start it again", e1.st.calls.filter((c) => c.startsWith("evolution")).length === 1 && e1.st.calls.slice(-2).join() === "setup:0:amg-gt3,spawn:0:1");
+    const e2 = await evo({ trackLine: () => ({ samples: [], totalLengthM: 1800 }), baseTrackTempC: () => Number.NaN });
+    check("6f. no usable road temperature: the sim's default 30 °C", e2.st.calls.includes("evolution:1800:30"), e2.st.calls.join());
+    const e3 = await evo({});
+    const e4 = await evo({ trackLine: () => ({ samples: [], totalLengthM: 0 }) });
+    const e5 = await evo({ trackLine: () => ({ samples: [], totalLengthM: 3000 }) }, { ground: null, walls: null });
+    check("6f. no circuit line, a lap of 0, or flat ground: not started", [e3, e4, e5].every((e) => !e.st.calls.some((c) => c.startsWith("evolution")) && e.v.stats.evolutions === 0));
+    const e6 = await evo({ trackLine: () => ({ samples: [], totalLengthM: 3000 }) }, { ground, walls: null }, "evolution");
+    check("6f. a backend that refuses it: one warning, the car still set up and driven", e6.v.ready && e6.v.failed === null && e6.v.stats.evolutions === 0 && e6.v.stats.errors === 0 && e6.warned.length === 1 && e6.st.calls.slice(-2).join() === "setup:0:amg-gt3,spawn:0:1", `${e6.st.calls.join()} ${e6.warned.length}`);
+    for (const e of [e1, e2, e3, e4, e5, e6]) await e.v.dispose();
     await vC.dispose();
   });
 
