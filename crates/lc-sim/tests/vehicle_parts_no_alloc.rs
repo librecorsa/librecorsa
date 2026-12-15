@@ -226,6 +226,8 @@ fn steps_and_evaluations_allocate_nothing() {
             deploy_above_s_per_mj: 1.0,
             superclip_below_s_per_mj: if i % 2 == 0 { 1e6 } else { 0.5 },
             superclip_room_j: 4e6 * t,
+            slow_below_kmh: 210.0,
+            min_cut_w: 0.0,
         });
         ers.last_dc_w = dc;
         if i % 20_000 == 0 {
