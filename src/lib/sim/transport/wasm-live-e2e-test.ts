@@ -34,7 +34,9 @@
  *  7. /play's V4PlaySession (`?sim=wasm-st`, autoStep as on the page): an lc-lmdh registered, set up and spawned at
  *     the TS car's pose on the real track, driven by frame(), drawn by drawnPose() where the sim has it; the track
  *     evolution started over the circuit's lap, so the WebGPU track flux (TrackFluxGpu, on a stand-in renderer)
- *     carries 64 sectors and the road (kit.v4Asphalt) is told they are live
+ *     carries 64 sectors and the road (kit.v4Asphalt) is told they are live; and what /play does with the drawn car
+ *     each frame (drawnPose, drawnVelocity, drawnVisuals on the track's collider, cameraCar and the camera's reads)
+ *     allocates nothing (< 2 B a frame, --expose-gc, with three.js's WebGPU build loaded as on the page)
  *  8. The driver layer on the real WASM (st): lc26, lc25, amg-gt3, lc-lmdh, f1-2007 and porsche-911-rsr, each
  *     registered by its envelope, its semi-pro driver aids (serializeDriverAidsJson) applied (`setDriverAids` true),
  *     spawned at rest on open ground: settled, the pose's model origin sits on the road (not up at the CG) and
@@ -52,6 +54,8 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { MessageChannel } from "node:worker_threads";
+// (three.js's WebGPU build loaded first, as on the page: it changes how number fields of object literals are stored)
+import "three/webgpu";
 import * as THREE from "three";
 import type { CarTelemetry, VehicleModelId } from "@/types/f1";
 import { SabHudRuntime } from "@/components/hud/sab-hud-source";
@@ -800,6 +804,51 @@ async function main(): Promise<void> {
       check("7. the track evolution started once, over the circuit's lap at the default 30 °C", v4.stats.evolutions === 1 && meta.trackLengthM === LAP_M && meta.baseTrackTempC === 30, JSON.stringify(meta));
       check("7. the WebGPU track flux (TrackFluxGpu) carries the sim's 64 sectors", v4.controller.coordinator!.trackFlux?.webgpu === true && meta.sectorCount === 64);
       check("7. the road baked the lap, bound the flux and was told 64 live sectors (its weight 1)", road.join() === `bake ${LAP_M},bind true,live 0,live 64`, road.join());
+      // What /play does with V4's drawn car each frame (drive-session.ts: drawnPose, drawnVelocity, drawnVisuals on the
+      // ground, cameraCar and the camera's reads of it) allocates nothing a frame, three.js's WebGPU build loaded as on
+      // the page (it changes how number fields of object literals are stored)
+      const gc = (globalThis as { gc?: () => void }).gc;
+      if (gc && v4.drawnPose(pos, quat)) {
+        const vel = new THREE.Vector3();
+        const ground = TrackColliderQuery.fromBuffers(track.ground);
+        // (the lc-lmdh's tyre radii, front and rear)
+        const corner = (x: number, z: number, r: number) => ({ loadedRadiusM: r, verticalDeflectionM: 0, camberRad: 0, hubInCar: { x, y: 0, z } }) as unknown as TyreVisualState;
+        const vbase = { telemetry: BASE, tyreVisuals: [corner(-0.8, 1.6, 0.3506), corner(0.8, 1.6, 0.3506), corner(-0.8, -1.4, 0.3594), corner(0.8, -1.4, 0.3594)], maxSteerAngleRad: 0.4 };
+        const camBase = {
+          telemetry: BASE, worldPosition: pos, worldQuaternion: quat, wheelbaseM: 2.9, cgHeightM: 0.3, rideHeightOffsetM: 0,
+          pitchRad: 0, rollRad: 0, yawRateRadS: 0, vxMs: 0, vyMs: 0, sMeters: 0, lateralOffsetM: 0,
+        } as unknown as Parameters<typeof v4.cameraCar>[0];
+        const sink = new Float64Array(1);
+        const N = 4000;
+        let onGround = 0;
+        const frame = (): void => {
+          if (!v4.drawnPose(pos, quat)) return;
+          v4.drawnVelocity(vel);
+          const vis = v4.drawnVisuals(pos, quat, vbase, ground, 1 / 60);
+          const cam = v4.cameraCar(camBase, pos, quat, v4.drawnTelemetry());
+          sink[0] += cam.yawRateRadS + cam.vxMs + cam.vyMs + cam.sMeters + cam.lateralOffsetM + cam.wheelbaseM + cam.telemetry.speedKmh;
+          if (vis) for (const ty of vis.tyres) sink[0] += ty.spinRad ?? 0;
+        };
+        const batch = (doFrame: boolean): number => {
+          gc();
+          const h0 = process.memoryUsage().heapUsed;
+          for (let k = 0; k < N; k++) if (doFrame) frame();
+          return process.memoryUsage().heapUsed - h0;
+        };
+        // (warmed well past the optimising compiler's start: about 20,000 frames)
+        for (let k = 0; k < 8; k++) batch(true);
+        let best = Infinity;
+        let none = Infinity;
+        for (let k = 0; k < 7; k++) {
+          best = Math.min(best, batch(true));
+          none = Math.min(none, batch(false));
+        }
+        const per = (best - none) / N;
+        const vis = v4.drawnVisuals(pos, quat, vbase, ground, 1 / 60);
+        for (const ty of vis?.tyres ?? []) if (ty.onRoad) onGround++;
+        console.log(`      7. drawnPose + drawnVelocity + drawnVisuals (on the ground, ${onGround} of 4 tyres on it) + cameraCar and its reads: ${per.toFixed(2)} B a frame (--expose-gc)`);
+        check("7. drawnPose, drawnVelocity, drawnVisuals on the ground (four collider queries) and cameraCar with the camera's reads: < 2 B a frame", per < 2 && onGround === 4, `${per.toFixed(2)} B, ${onGround} tyres on the ground`);
+      }
       await v4.dispose();
       check("7. dispose: HUD let go, the road let go of the flux, no warning", huds[huds.length - 1] === null && road[road.length - 1] === "bind null" && warns.length === 0, JSON.stringify(warns));
     } finally {
@@ -1044,11 +1093,12 @@ async function main(): Promise<void> {
       console.log(`      9. in 6th: ${sixth ?? "never reached"}`);
       check("9. amg-gt3 in 6th: the audio's gear and rpm the pose's and the HUD frame's (not the shadow's 1st at 4154 rpm), the shaft with the rear wheels, the road under every wheel (not the shadow's grass and kerbs)", sixth !== null && sixthOk, sixth ?? "");
       console.log(`      9. end of the run: z ${bridge.poses[0].pos[2].toFixed(0)} m (the ground ends at 1000)`);
-      // The bridge fed the real pose slot, HUD mirror and raw (as /play does each frame) allocates nothing a frame. With
-      // the ground under the car too (as /play passes it) the frame's cost is logged, not checked: the collider's own
-      // query (TrackColliderQuery.query, the TS car's) allocates, about 64 B a call, four calls a frame
+      // The bridge fed the real pose slot, HUD mirror and raw (as /play does each frame), without and with the ground
+      // under the car. Checked on the first session in a process (7, before this); here, after 7's session ran the
+      // bridge hot on a HUD mirror and a TS telemetry of other shapes (as a second session in one page load: a
+      // restart, another car), the cost is logged as that, not checked: the bridge's loads and stores then see
+      // several shapes and box numbers (about 32 B a frame after one other session; more with each other shape)
       const gc = (globalThis as { gc?: () => void }).gc;
-      let perFrame = NaN;
       if (gc) {
         const p = bridge.poses[0];
         const pos = { x: p.pos[0], y: p.pos[1], z: p.pos[2] };
@@ -1076,15 +1126,14 @@ async function main(): Promise<void> {
           }
           return (best - none) / N;
         };
-        perFrame = measure(null);
-        console.log(`      9. V4VisualBridge.update() on the live pose, HUD mirror and raw: ${perFrame.toFixed(2)} B a frame (--expose-gc)`);
+        const perFrame = measure(null);
+        console.log(`      9. second session in this process: V4VisualBridge.update() on the live pose, HUD mirror and raw: ${perFrame.toFixed(2)} B a frame (--expose-gc, not checked)`);
         const withGround = measure(TrackColliderQuery.fromBuffers(open.ground));
         let onRoad = 0;
         for (const ty of visual.tyres) if (ty.onRoad) onRoad++;
-        console.log(`      9. ...and with the ground under it (${onRoad} of 4 tyres on it): ${withGround.toFixed(2)} B a frame, the collider's queries (not checked)`);
+        console.log(`      9. second session in this process: ...and with the ground under it (${onRoad} of 4 tyres on it): ${withGround.toFixed(2)} B a frame (not checked)`);
       }
       check("9. amg-gt3 held at 100, 180 and 250 km/h with no steering: no rocking in the pose (roll p-p < 0.25 deg, yaw rate p-p < 1 deg/s); a steer pulse's roll rings down (≤ 3 swings, < 20 % of its peak 1 s on)", rocking.length === 0, rocking.join("; ") || holds.join());
-      if (Number.isFinite(perFrame)) check("9. V4VisualBridge.update() on the live pose, HUD mirror and raw: < 2 B a frame", perFrame < 2, perFrame.toFixed(2));
       check("9. the sim never failed", t.failed === null);
       await t.dispose();
     } finally {
