@@ -2,7 +2,8 @@
  * What V4 needs of a car beyond its physics config, as JSON for the sim:
  *
  * - `serializeCarConfigEnvelopeJson(vehicle)`: the car's config JSON (`carConfigToJson`, as `register_car_config_json`
- *   reads it) with the garage's per-car tables beside it, `{ "config": {...}, "garage": {...} }`. The garage's fields
+ *   reads it) with the garage's per-car tables and the model id beside it, `{ "config": {...}, "garage": {...},
+ *   "carId": "..." }`. The garage's fields
  *   are lc-sim's `GarageTables` (config/builtin.rs), named as there: the wing click (`WING_CLICK_DEG`), the fuel load
  *   (`FUEL_LOAD`), the steering ratio the lock is quoted on (`STEER_RATIO_BASE`), the profile's static toe and whether
  *   the diff is set from the cockpit. A registered car keeps its garage that way, as a built-in car does.
@@ -147,12 +148,13 @@ export function garageTables(vehicle: VehicleModelId): GarageTablesJson {
   }, "garage") as GarageTablesJson;
 }
 
-/** The car's config JSON and its garage tables: `{ "config": {...}, "garage": {...} }` */
+/** The car's config JSON, its garage tables and its model id: `{ "config": {...}, "garage": {...}, "carId": "..." }` */
 export function serializeCarConfigEnvelopeJson(vehicle: VehicleModelId): string {
   // The config the TS sim runs the model on (the profile's: the one `serializeCarConfigJson` writes), as
   // `carConfigToJson` writes it, byte for byte, inside the envelope
   const config = simProfile(vehicle).config;
-  return `{\n"config": ${carConfigToJson(config)},\n"garage": ${JSON.stringify(garageTables(vehicle))}\n}`;
+  // `carId`: the model, by which V4 gives a measured car its own curing and fuel flow (crates/lc-ai v4_calibration.rs)
+  return `{\n"config": ${carConfigToJson(config)},\n"garage": ${JSON.stringify(garageTables(vehicle))},\n"carId": ${JSON.stringify(vehicle)}\n}`;
 }
 
 /** The driver-aids object (`serializeDriverAidsJson` is its JSON) */

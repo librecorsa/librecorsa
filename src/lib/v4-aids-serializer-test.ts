@@ -69,11 +69,12 @@ const GARAGE_KEYS = ["wing_click_deg", "fuel_default_kg", "fuel_min_kg", "fuel_m
   for (const id of ALL) {
     try {
       const text = serializeCarConfigEnvelopeJson(id);
-      const env = JSON.parse(text) as { config: unknown; garage: GarageTablesJson };
+      const env = JSON.parse(text) as { config: unknown; garage: GarageTablesJson; carId: string };
       const cfg = serializeCarConfigJson(id);
       const g = env.garage;
       const ok =
-        Object.keys(env).join() === "config,garage" &&
+        Object.keys(env).join() === "config,garage,carId" &&
+        env.carId === id &&
         text.includes(cfg) &&
         JSON.stringify(env.config) === JSON.stringify(JSON.parse(cfg)) &&
         Object.keys(g).join() === GARAGE_KEYS.join() &&
@@ -89,7 +90,7 @@ const GARAGE_KEYS = ["wing_click_deg", "fuel_default_kg", "fuel_min_kg", "fuel_m
       bad.push(`${id}: ${String(err)}`);
     }
   }
-  check(`1. all ${ALL.length} cars: the envelope parses, its config byte for byte, its garage finite and whole`, ALL.length === 30 && bad.length === 0, bad.join(" | "));
+  check(`1. all ${ALL.length} cars: the envelope parses, its config byte for byte, its garage finite and whole, its carId the model`, ALL.length === 30 && bad.length === 0, bad.join(" | "));
 
   // lc-sim's built-in tables (crates/lc-sim/src/config/builtin.rs `BUILTIN_CARS`)
   const lc26 = garageTables("lc26");
