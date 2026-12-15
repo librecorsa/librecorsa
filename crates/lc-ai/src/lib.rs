@@ -16,13 +16,16 @@
 #![forbid(unsafe_code)]
 
 pub mod contact_box;
+pub mod circuit;
 pub mod control;
 pub mod damage;
 pub mod driver;
 pub mod driver_aids;
+pub mod fuel;
 pub mod js;
 pub mod obb;
 pub mod planner;
+pub mod session;
 pub mod spline;
 pub mod world;
 

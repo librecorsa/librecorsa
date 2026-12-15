@@ -202,7 +202,7 @@ fn hold(c: &mut ThermalV4Corner, p: &ThermalV4Params, inp: &ThermalV4Input, surf
 }
 
 #[test]
-fn curing_graining_and_blistering() {
+fn curing_and_blistering() {
     let p = gt3_params();
     let rolling = ThermalV4Input {
         shares: [1.0 / 3.0; 3],
@@ -242,21 +242,6 @@ fn curing_graining_and_blistering() {
     assert!(hot.xi_cure > warm.xi_cure + 0.2);
     let fall = 1.0 - cure_grip(1.0, &cure);
     assert!(cure_grip(0.0, &cure) < cure_grip(0.45, &cure) && (0.03..=0.08).contains(&fall), "fall {fall}");
-
-    // Graining: a hot skin over a cold bulk under sliding; scrubs off once the bulk is in its window
-    let sliding = ThermalV4Input { strip_power_w: [15_000.0; 3], ..rolling };
-    let mut g = ThermalV4Corner::at(50.0, 300.0, 25.0);
-    hold(&mut g, &p, &sliding, 95.0, 45.0, 5.0);
-    let grained = g.grain;
-    let heal_mid = 0.5 * (p.tread.heal_c[0] + p.tread.heal_c[1]);
-    hold(&mut g, &p, &rolling, heal_mid + 2.0, heal_mid, 20.0);
-    println!("  grain after 5 s cold-bulk sliding {grained:.3}, after 20 s in the window {:.3}", g.grain);
-    assert!(grained > 0.1, "{grained}");
-    assert!(g.grain < 0.5 * grained, "{} vs {grained}", g.grain);
-    // A warm bulk does not grain however hot the skin
-    let mut g2 = ThermalV4Corner::at(heal_mid, 300.0, 25.0);
-    hold(&mut g2, &p, &sliding, heal_mid + 45.0, heal_mid, 5.0);
-    assert_eq!(g2.grain, 0.0);
 
     // Blistering: over its onset it grows, and it stays when the tread cools; the grip falls off a cliff
     let mut b = ThermalV4Corner::at(100.0, 300.0, 25.0);

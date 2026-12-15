@@ -10,7 +10,7 @@ use lc_track::SurfaceKind;
 
 use super::helpers::*;
 use super::state::{VehiclePhysics, WheelState};
-use crate::brake_physics::{evaluate_brake_pad_mu_factor, step_brake_disc_thermal};
+use crate::brake_physics::step_brake_disc_thermal;
 use crate::config::SurfaceCooling;
 use crate::js;
 use crate::tyre_aux::{DirtSurface, advance_tread_dirt, wear_grip_multiplier};
@@ -81,6 +81,20 @@ fn advance_wear(w: &mut WheelState, rt: &TyreRuntime, slip_power: f64, wear_scal
         }
     }
     wear_delta
+}
+
+/// `updateThermal`'s graining of a brush tyre with tread data (`tread`), V3's and V4's: a tread whose core is under
+/// its grip window grains with its slip and its work, and wears the grain off as it works. `v` is the wheel's
+/// rolling speed (m/s), `core` its core temperature (°C); called only while `v > 2` and the tyre is loaded.
+fn advance_brush_grain(w: &mut WheelState, peak_window_c: [f64; 2], tread: &crate::config::TreadData, v: f64, core: f64, wear_scale: f64, dt: f64) {
+    let work = w.ground.grip * v * wear_scale * dt;
+    let slip = js::min(2.0, w.combined_slip);
+    let peak_from = peak_window_c[0];
+    if core < peak_from {
+        w.grain_level += js::pow(slip, tread.grain_gamma) * work * tread.grain_gain * (peak_from - core) * TREAD_CONDITION_RATE;
+    }
+    let wear_off = if tread.wear_off_with_slip == Some(true) { js::pow(slip, tread.grain_gamma) * work } else { work };
+    w.grain_level = clamp(w.grain_level - wear_off * tread.grain_gain * GRAIN_WEAR_OFF_RATE, 0.0, 1.0);
 }
 
 impl VehiclePhysics {
@@ -227,14 +241,10 @@ impl VehiclePhysics {
             if rt.brush.is_some() {
                 if let Some(tread) = &th.tread {
                     if v > 2.0 && w.fz > 0.0 {
+                        advance_brush_grain(w, rt.peak_window_c, tread, v, core, self.realism.tyre_wear_scale, dt);
                         let work = w.ground.grip * v * self.realism.tyre_wear_scale * dt;
                         let slip = js::min(2.0, w.combined_slip);
-                        let [peak_from, peak_to] = rt.peak_window_c;
-                        if core < peak_from {
-                            w.grain_level += js::pow(slip, tread.grain_gamma) * work * tread.grain_gain * (peak_from - core) * TREAD_CONDITION_RATE;
-                        }
-                        let wear_off = if tread.wear_off_with_slip == Some(true) { js::pow(slip, tread.grain_gamma) * work } else { work };
-                        w.grain_level = clamp(w.grain_level - wear_off * tread.grain_gain * GRAIN_WEAR_OFF_RATE, 0.0, 1.0);
+                        let peak_to = rt.peak_window_c[1];
                         if core > peak_to {
                             w.blister_level = js::min(
                                 1.0,
@@ -296,8 +306,7 @@ impl VehiclePhysics {
 
     /// V4: one corner's heat step. The tread, carcass, gas and rim temperatures are read from the wheel state, run
     /// through the V4 network (`thermal_v4`) on the brush strips' averaged sliding power and written back; the pad,
-    /// curing and gas mass stay with the V4 state. Wear, dirt and the disc run as in V3; the pad's interface
-    /// temperature sets the brake's friction.
+    /// curing and gas mass stay with the V4 state. Wear, dirt, the disc and the brake's friction run as in V3.
     #[allow(clippy::too_many_lines)]
     fn update_thermal_v4_corner(&mut self, i: usize, dt: f64, car_speed_ms: f64) {
         let w_wetness = self.wheel_wetness(i);
@@ -319,6 +328,24 @@ impl VehiclePhysics {
             for s in 0..3 {
                 strip_power_w[s] = self.v4.strip_energy_j[i][s] / span;
             }
+        }
+        // The compound's sliding-heat settings, as V3 reads them: heat at the peak force rather than the force the
+        // tyre makes (`slipHeatAtPeak`), and less of it the further over its optimum the tyre's pressure is
+        // (`pressureHeat.slipGain`, more under it)
+        let mut slide_scale = 1.0;
+        if th.slip_heat_at_peak == Some(true) && w.fz > 0.0 {
+            let made = (w.fx * w.slip_vel_x).abs() + (w.fy * w.vy).abs();
+            let at_peak = w.mu_y * w.fz * js::hypot(w.slip_vel_x, w.vy);
+            if made > 1e-9 {
+                slide_scale = at_peak / made;
+            }
+        }
+        if let Some(ph) = &th.pressure_heat {
+            let p_rel = w.pressure_psi / td.pressure_data.optimal_psi - 1.0;
+            slide_scale *= js::max(0.0, 1.0 - ph.slip_gain * p_rel);
+        }
+        for p in &mut strip_power_w {
+            *p *= slide_scale;
         }
         self.v4.strip_energy_j[i] = [0.0; 3];
         self.v4.strip_time_s[i] = 0.0;
@@ -375,14 +402,22 @@ impl VehiclePhysics {
         w.band_core_temps_c = [c.t_carcass; 3];
         w.gas_temp_c = c.t_gas;
         w.rim_temp_c = c.t_rim;
-        w.grain_level = c.grain;
         w.blister_level = c.blister;
         w.surface_temp_c = shares[0] * w.band_temps_c[0] + shares[1] * w.band_temps_c[1] + shares[2] * w.band_temps_c[2];
         let l = rt.layers;
         let (sub_cap, core_cap) = (l.c_sub * size, l.c_core * size);
         w.core_temp_c = (sub_cap * (c.t_bulk[0] + c.t_bulk[1] + c.t_bulk[2]) / 3.0 + core_cap * c.t_carcass) / (sub_cap + core_cap);
-        // The pad's friction follows its interface with the disc: weak cold, fading hot
-        w.brake_disc.mu_factor = evaluate_brake_pad_mu_factor(c.pad_interface_c, self.brake_compound, w.brake_disc.pad_glazing_factor, pad_curve);
+        // Graining by V3's (the TS) law on the V4 temperatures: a cold core under its window grains as the tread
+        // slides and works it off as it runs
+        if let Some(tread) = &th.tread
+            && v > 2.0
+            && w.fz > 0.0
+        {
+            advance_brush_grain(w, rt.peak_window_c, tread, v, w.core_temp_c, self.realism.tyre_wear_scale, dt);
+        }
+        c.grain = w.grain_level;
+        // The pad's friction is the disc step's, by the disc's surface temperature, as in V3: the pad curves are
+        // written against that temperature, so the V4 pad node (its own heat) does not set it
 
         let fric_in = th.slip_heat_share * (strip_power_w[0] + strip_power_w[1] + strip_power_w[2]) * heat_scale;
         w.flash_temp_c = step_band_flash_temps(&mut w.band_flash_c, &shares, fric_in, w.combined_slip, v, w_wetness, size, dt);

@@ -145,9 +145,97 @@ impl WasmSimWorld {
         self.world.init_track_evolution(track_length_m, base_track_temp_c);
     }
 
-    /// Standing water on the road (mm).
+    /// The circuit as the cars are told of it (`SimWorld::load_circuit_json`): `{lapLengthM, drsZones,
+    /// straightZones, brakeAheadM, ersCircuit}` as the TS session builds them, as text.
+    ///
+    /// # Errors
+    /// JSON that is not a circuit.
+    pub fn load_circuit_json(&mut self, json: &str) -> Result<(), JsValue> {
+        self.world.load_circuit_json(json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// The overtaking aids of grid place `car_idx` (`SimWorld::set_overtaking_rules`): `"straight-mode-2026"`,
+    /// `"drs-rear"` or `"none"`.
+    ///
+    /// # Errors
+    /// A bad index or name.
+    pub fn set_overtaking_rules(&mut self, car_idx: u32, rules: &str) -> Result<(), JsValue> {
+        self.world.set_overtaking_rules(car_idx as usize, rules).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Whether grid place `car_idx`'s fuel burns (`SimWorld::set_fuel_use`: the realism's fuel use, or a race's fuel).
+    ///
+    /// # Errors
+    /// A bad index.
+    pub fn set_fuel_use(&mut self, car_idx: u32, on: bool) -> Result<(), JsValue> {
+        self.world.set_fuel_use(car_idx as usize, on).map_err(|e| js_err(&e))
+    }
+
+    /// Standing water on the road (mm), for every car without weather of its own.
     pub fn set_water_mm(&mut self, water_mm: f64) {
         self.world.set_water_mm(water_mm);
+    }
+
+    /// The circuit's air (kg/m³; at 27 °C for a car with weather of its own: `SimWorld::set_air_density`).
+    pub fn set_air_density(&mut self, rho: f64) {
+        self.world.set_air_density(rho);
+    }
+
+    /// The wind over the circuit (m/s, world x and z), for every car without weather of its own.
+    pub fn set_wind(&mut self, wind_x_ms: f64, wind_z_ms: f64) {
+        self.world.set_wind(wind_x_ms, wind_z_ms);
+    }
+
+    /// The weather under grid place `car_idx`'s car (`SimWorld::set_weather_json`): `{waterMm, wetness, ambientC,
+    /// wheelWaterMm?, windVxMs?, windVzMs?, lowGrip?, lineWaterMm?, trackTempC?}`, as text.
+    ///
+    /// # Errors
+    /// A bad index or sample.
+    pub fn set_weather_json(&mut self, car_idx: u32, json: &str) -> Result<(), JsValue> {
+        self.world.set_weather_json(car_idx as usize, json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Grid place `car_idx`'s tyres (`SimWorld::set_tyres_json`): `{compound?, coldGarageStart?, coldPressurePsi?:
+    /// {fl, fr, rl, rr}, camberDeg?: {front, rear}}`, as text.
+    ///
+    /// # Errors
+    /// A bad index or choice.
+    pub fn set_tyres_json(&mut self, car_idx: u32, json: &str) -> Result<(), JsValue> {
+        self.world.set_tyres_json(car_idx as usize, json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Grid place `car_idx`'s aero package (`SimWorld::set_aero_json`): `{packageDeg: [front, rear]}`, as text.
+    ///
+    /// # Errors
+    /// A bad index or package.
+    pub fn set_aero_json(&mut self, car_idx: u32, json: &str) -> Result<(), JsValue> {
+        self.world.set_aero_json(car_idx as usize, json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Whether grid place `car_idx`'s car races (`SimWorld::set_race_session_json`): `{inRace?, timeTrial?}`, as
+    /// text.
+    ///
+    /// # Errors
+    /// A bad index or session.
+    pub fn set_race_session_json(&mut self, car_idx: u32, json: &str) -> Result<(), JsValue> {
+        self.world.set_race_session_json(car_idx as usize, json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Grid place `car_idx`'s damage level (`SimWorld::set_damage_level`): `"off"`, `"reduced"` or `"full"`.
+    ///
+    /// # Errors
+    /// A bad index or name.
+    pub fn set_damage_level(&mut self, car_idx: u32, level: &str) -> Result<(), JsValue> {
+        self.world.set_damage_level(car_idx as usize, level).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Which V4 parts grid place `car_idx`'s car runs, for a debug readout (`SimWorld::v4_coverage_json`): `{v4,
+    /// tyre: [front, rear], aeroMap4d, wishbone: [front, rear], drivelineCn, heaveInerter: [front, rear]}`, as text.
+    ///
+    /// # Errors
+    /// A bad index, or no car there.
+    pub fn v4_coverage_json(&self, car_idx: u32) -> Result<String, JsValue> {
+        self.world.v4_coverage_json(car_idx as usize).map_err(|e| JsValue::from_str(&e))
     }
 
     /// `steps` fixed steps on the worker's 23,808-byte image of the shared buffer; the tick.

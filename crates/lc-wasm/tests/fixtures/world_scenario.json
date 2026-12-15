@@ -22,8 +22,8 @@
     { "throttle": 1.0, "brake": 0.0, "steer": 0.01, "flags": 1 }
   ],
   "expect": {
-    "state_sha256": "9303868627d3d340643a3a6c85e8e9b17528f49cbcc21de626278ab23db0b448",
-    "sab_sha256": "4efc7f85f196e8e47e8cd13036e0bf3c9081b7f567f6a7a8830797083cfbfeec",
-    "sab_chain_sha256": "4871ab8c7eb9e42f202ebca769ff2883fed98ea99e19d6b57dc3b1f711ca687e"
+    "state_sha256": "34869208978d7acae7ae947c9a57a5ec36b056982170cb77e82b74deae02c8e4",
+    "sab_sha256": "0c3dd0f56ad401e1be215d242c1bda93f3b1fa0a5ce4f08a14b96ec30a110030",
+    "sab_chain_sha256": "ee26fd5ec301020069bff748c3d42c69a969f3e2663ee3c04fe56473f55a2b57"
   }
 }

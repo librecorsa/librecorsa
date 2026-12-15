@@ -17,11 +17,13 @@
 //! - [`aero_v4`]: the 4D aero map over both ride heights, yaw and roll, with the floor's stall and the wing clicks.
 //! - [`driveline_v4`]: the engine's stiff shaft, the clutch, the Salisbury differential and compliant half-shafts,
 //!   every spring Crank-Nicolson, solved together each sub-step.
+//! - [`coverage`]: which of these parts a car runs, and which it falls back to V3 for.
 //! - [`wake_v4`]: each car's trail of 40 wind-borne wake parcels, and the tow, dirty air and lost cooling a follower meets.
 
 pub mod aero_v4;
 pub mod belt;
 pub mod brush_v4;
+pub mod coverage;
 pub mod driveline_v4;
 pub mod flat_spot_v4;
 pub mod suspension_v4;

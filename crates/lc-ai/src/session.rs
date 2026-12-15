@@ -1,0 +1,330 @@
+//! What the session and the garage tell each car beside its setup (`F12026CarSim`'s setters): the weather under it,
+//! its tyres, its aero package and whether it races. Each comes as JSON for one grid place, is checked whole (a field
+//! this does not know, or a value of the wrong shape, refuses the lot), and is kept for the place: on the car there
+//! now and on any car spawned there later.
+//!
+//! | JSON | TS | World |
+//! |---|---|---|
+//! | [`WeatherSample`] | `setWeatherSample` | `SimWorld::set_weather_json` |
+//! | [`TyreChoice`] | the compound setter, `setTyreSetup`, `coldGarageStart` | `SimWorld::set_tyres_json` |
+//! | [`AeroChoice`] | the `aeroPreset` setter | `SimWorld::set_aero_json` |
+//! | [`RaceSession`] | `inRace`, `setEnergySession` | `SimWorld::set_race_session_json` |
+//!
+//! The blankets are the setup's (`tyreBlankets` in the `LCS4` setup, `SimWorld::load_setup_lcs4`), as in the TS. The
+//! garage's limits (`coldPsiRange`, the camber ranges, `setupPressureRefC`) are the TS profile's: the values come
+//! here as the TS car holds them after its own clamp.
+
+use lc_sim::config::CompoundSlot;
+use lc_sim::serde_json::{self, Map, Value};
+use lc_sim::vehicle::{Vec3, VehiclePhysics};
+
+use crate::circuit::OvertakingRules;
+use crate::damage::DamageLevel;
+use crate::spline::REFERENCE_AMBIENT_C;
+
+/// The weather under one car (`WeatherContactSample`):
+///
+/// ```json
+/// {"waterMm": 0.4, "wetness": 0.3, "ambientC": 18,
+///  "wheelWaterMm": [0.4, 0.4, 0.5, 0.5], "windVxMs": 2, "windVzMs": -1, "lowGrip": false, "trackTempC": 24}
+/// ```
+///
+/// `waterMm` (≥ 0), `wetness` (0..1) and `ambientC` are required. `wheelWaterMm` is per wheel in the TS's order
+/// (FR, FL, RR, RL), each ≥ 0; without it every wheel has `waterMm`. The wind (m/s, world x and z) is calm when not
+/// given. `lowGrip` (race control's low-grip call) shuts the 2026 straight-mode flaps and the overtake boost on a car
+/// racing to `straight-mode-2026`. `trackTempC` is the road's temperature while no track evolution runs (with one,
+/// the evolution's own). `lineWaterMm` (the TS braking guide's) is accepted and not used.
+///
+/// The air density is the circuit's at 27 °C (`SimWorld::set_air_density`, else the car's own) scaled to `ambientC`
+/// as a gas: `ρ × (27 + 273.15) / (ambientC + 273.15)`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WeatherSample {
+    pub water_mm: f64,
+    pub wetness: f64,
+    pub ambient_c: f64,
+    /// FR, FL, RR, RL, as sent.
+    pub wheel_water_mm: Option<[f64; 4]>,
+    pub wind_xz: [f64; 2],
+    pub low_grip: bool,
+    pub track_temp_c: Option<f64>,
+}
+
+impl WeatherSample {
+    /// # Errors
+    /// Not JSON, a field missing or of the wrong shape, or a field this does not know.
+    pub fn from_json_str(json: &str) -> Result<Self, String> {
+        let o = object(json, "weather")?;
+        known(&o, "weather", &["waterMm", "wetness", "ambientC", "wheelWaterMm", "windVxMs", "windVzMs", "lowGrip", "lineWaterMm", "trackTempC"])?;
+        let water_mm = at_least(&o, "weather", "waterMm", 0.0)?;
+        let wetness = num(&o, "weather", "wetness")?;
+        if !(0.0..=1.0).contains(&wetness) {
+            return Err("weather: wetness is not 0..1".to_string());
+        }
+        let ambient_c = num(&o, "weather", "ambientC")?;
+        if ambient_c <= -273.15 {
+            return Err("weather: ambientC is below absolute zero".to_string());
+        }
+        let wheel_water_mm = match o.get("wheelWaterMm") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(a)) if a.len() == 4 => {
+                let mut w = [0.0; 4];
+                for (d, x) in w.iter_mut().zip(a) {
+                    *d = x.as_f64().filter(|x| x.is_finite() && *x >= 0.0).ok_or("weather: wheelWaterMm holds four numbers >= 0")?;
+                }
+                Some(w)
+            }
+            Some(_) => return Err("weather: wheelWaterMm holds four numbers >= 0 (FR, FL, RR, RL)".to_string()),
+        };
+        if let Some(x) = o.get("lineWaterMm").filter(|x| !x.is_null()) {
+            x.as_f64().filter(|x| x.is_finite() && *x >= 0.0).ok_or("weather: lineWaterMm is not a number >= 0")?;
+        }
+        Ok(Self {
+            water_mm,
+            wetness,
+            ambient_c,
+            wheel_water_mm,
+            wind_xz: [optional_num(&o, "weather", "windVxMs")?.unwrap_or(0.0), optional_num(&o, "weather", "windVzMs")?.unwrap_or(0.0)],
+            low_grip: optional_bool(&o, "weather", "lowGrip")?.unwrap_or(false),
+            track_temp_c: optional_num(&o, "weather", "trackTempC")?,
+        })
+    }
+
+    /// The circuit's air at 27 °C (`rho_27`), at this sample's temperature.
+    #[must_use]
+    pub fn air_density(&self, rho_27: f64) -> f64 {
+        rho_27 * ((REFERENCE_AMBIENT_C + 273.15) / (self.ambient_c + 273.15))
+    }
+
+    /// Onto `v` (`setWeatherSample`), its flaps and boost told of a low-grip call under `rules`.
+    pub fn apply_to(&self, v: &mut VehiclePhysics, rho_27: f64, rules: OvertakingRules) {
+        v.water_mm = self.water_mm;
+        // Sent FR, FL, RR, RL; the vehicle's LF, RF, LR, RR
+        v.wheel_water_mm = self.wheel_water_mm.map_or([self.water_mm; 4], |w| [w[1], w[0], w[3], w[2]]);
+        v.wetness = self.wetness;
+        v.ambient_c = self.ambient_c;
+        v.wind_world = Vec3::new(self.wind_xz[0], 0.0, self.wind_xz[1]);
+        v.air_density = self.air_density(rho_27);
+        if let Some(t) = self.track_temp_c {
+            v.base_track_temp_c = t;
+            v.track_temp_c = t;
+        }
+        apply_low_grip(v, self.low_grip, rules);
+    }
+}
+
+/// Race control's low-grip call onto a car's flaps and boost: heard only under the 2026 straight-mode rules.
+pub fn apply_low_grip(v: &mut VehiclePhysics, low_grip: bool, rules: OvertakingRules) {
+    let straight = rules == OvertakingRules::StraightMode2026;
+    v.flaps_low_grip = straight.then_some(low_grip);
+    v.ers_low_grip = straight && low_grip;
+}
+
+/// One car's tyres:
+///
+/// ```json
+/// {"compound": "medium", "coldGarageStart": true,
+///  "coldPressurePsi": {"fl": 21.5, "fr": 21.5, "rl": 20.0, "rr": 20.0}, "camberDeg": {"front": -3.2, "rear": -2.0}}
+/// ```
+///
+/// Every field is optional, and a choice replaces the place's whole choice: a field left out is the default at the
+/// next spawn. `compound` is a slot (`supersoft`, `soft`, `medium`, `hard`, `intermediate`, `wet`; a
+/// car with no super soft fits its soft): a new set goes on the car now (the TS's compound setter). The cold
+/// pressures (psi gauge, > 0) and camber (°) are the TS car's after its clamp (`coldPsi` and the suspensions'
+/// `staticCamber`); without them, the compound's own pressures and the car's own camber. `coldGarageStart` is the TS
+/// car's `coldGarageStart` for its next start (the realism's cold start, not on a flying, race or hill-climb start
+/// or under the autopilot): its tyres at the air's temperature unless on blankets, its brakes at the garage's. It
+/// takes effect at every spawn at the place while set, and the car's own flag is cleared once it has started (a
+/// later reset of that car is not a cold start), as in the TS.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TyreChoice {
+    pub compound: Option<CompoundSlot>,
+    pub cold_garage_start: bool,
+    /// fl, fr, rl, rr.
+    pub cold_psi: Option<[f64; 4]>,
+    /// front, rear.
+    pub camber_deg: Option<[f64; 2]>,
+}
+
+impl TyreChoice {
+    /// # Errors
+    /// Not JSON, a field of the wrong shape, or a field this does not know.
+    pub fn from_json_str(json: &str) -> Result<Self, String> {
+        let o = object(json, "tyres")?;
+        known(&o, "tyres", &["compound", "coldGarageStart", "coldPressurePsi", "camberDeg"])?;
+        let compound = match o.get("compound") {
+            None | Some(Value::Null) => None,
+            Some(c) => Some(match c.as_str() {
+                Some("supersoft") => CompoundSlot::Supersoft,
+                Some("soft") => CompoundSlot::Soft,
+                Some("medium") => CompoundSlot::Medium,
+                Some("hard") => CompoundSlot::Hard,
+                Some("intermediate") => CompoundSlot::Intermediate,
+                Some("wet") => CompoundSlot::Wet,
+                _ => return Err("tyres: compound is not supersoft, soft, medium, hard, intermediate or wet".to_string()),
+            }),
+        };
+        let cold_psi = match o.get("coldPressurePsi") {
+            None | Some(Value::Null) => None,
+            Some(Value::Object(p)) => {
+                known(p, "tyres: coldPressurePsi", &["fl", "fr", "rl", "rr"])?;
+                let mut psi = [0.0; 4];
+                for (d, k) in psi.iter_mut().zip(["fl", "fr", "rl", "rr"]) {
+                    *d = num(p, "tyres: coldPressurePsi", k)?;
+                    if *d <= 0.0 {
+                        return Err(format!("tyres: coldPressurePsi.{k} is not > 0"));
+                    }
+                }
+                Some(psi)
+            }
+            Some(_) => return Err("tyres: coldPressurePsi is not {fl, fr, rl, rr}".to_string()),
+        };
+        let camber_deg = match o.get("camberDeg") {
+            None | Some(Value::Null) => None,
+            Some(Value::Object(c)) => {
+                known(c, "tyres: camberDeg", &["front", "rear"])?;
+                Some([num(c, "tyres: camberDeg", "front")?, num(c, "tyres: camberDeg", "rear")?])
+            }
+            Some(_) => return Err("tyres: camberDeg is not {front, rear}".to_string()),
+        };
+        Ok(Self { compound, cold_garage_start: optional_bool(&o, "tyres", "coldGarageStart")?.unwrap_or(false), cold_psi, camber_deg })
+    }
+
+    /// The camber onto `v`'s suspension (`staticCamber`; the setup's later loads keep it).
+    pub fn apply_camber(&self, v: &mut VehiclePhysics) {
+        if let Some([front, rear]) = self.camber_deg {
+            v.config.suspensions.front.static_camber = front;
+            v.config.suspensions.rear.static_camber = rear;
+            v.axles[0].spec.static_camber = front;
+            v.axles[1].spec.static_camber = rear;
+        }
+    }
+
+    /// The cold pressures onto `v`'s wheels at their gas's temperature now (`applyColdPressures`).
+    pub fn apply_cold_pressures(&self, v: &mut VehiclePhysics) {
+        if let Some([fl, fr, rl, rr]) = self.cold_psi {
+            for w in &mut v.wheels {
+                w.cold_pressure_psi = match (w.is_front, w.is_left) {
+                    (true, true) => fl,
+                    (true, false) => fr,
+                    (false, true) => rl,
+                    (false, false) => rr,
+                };
+            }
+            v.refresh_tyre_pressures();
+        }
+    }
+}
+
+/// One car's aero package (the profile's `aeroPackagesDeg` of the preset on):
+///
+/// ```json
+/// {"packageDeg": [-1.5, -3]}
+/// ```
+///
+/// Degrees added to the front and rear wings (each −90..90), on top of the setup's wing clicks × the car's own click
+/// size (its garage's `wing_click_deg`). V4 only: a V3 car's wings stay as its data sets them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AeroChoice {
+    pub package_deg: [f64; 2],
+}
+
+impl AeroChoice {
+    /// # Errors
+    /// Not JSON, `packageDeg` missing or not two numbers in −90..90, or a field this does not know.
+    pub fn from_json_str(json: &str) -> Result<Self, String> {
+        let o = object(json, "aero")?;
+        known(&o, "aero", &["packageDeg"])?;
+        match o.get("packageDeg").and_then(Value::as_array).map(Vec::as_slice) {
+            Some([f, r]) => match (f.as_f64(), r.as_f64()) {
+                (Some(f), Some(r)) if f.is_finite() && r.is_finite() && f.abs() <= 90.0 && r.abs() <= 90.0 => Ok(Self { package_deg: [f, r] }),
+                _ => Err("aero: packageDeg is not two numbers in -90..90".to_string()),
+            },
+            _ => Err("aero: packageDeg is not [front, rear]".to_string()),
+        }
+    }
+}
+
+/// Whether one car races, and its session's energy allowances:
+///
+/// ```json
+/// {"inRace": true, "timeTrial": false}
+/// ```
+///
+/// Both optional, `false` when not given. `inRace` is the TS car's `inRace` (or race control's racing); the 2026
+/// energy session is the race's when racing, else a time trial's when `timeTrial` (`setEnergySession`), else
+/// practice's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RaceSession {
+    pub in_race: bool,
+    pub time_trial: bool,
+}
+
+impl RaceSession {
+    /// # Errors
+    /// Not JSON, a field that is not a boolean, or a field this does not know.
+    pub fn from_json_str(json: &str) -> Result<Self, String> {
+        let o = object(json, "race session")?;
+        known(&o, "race session", &["inRace", "timeTrial"])?;
+        Ok(Self { in_race: optional_bool(&o, "race session", "inRace")?.unwrap_or(false), time_trial: optional_bool(&o, "race session", "timeTrial")?.unwrap_or(false) })
+    }
+
+    /// Onto `v`.
+    pub fn apply_to(self, v: &mut VehiclePhysics) {
+        use lc_sim::ers_2026::EnergySession;
+        v.in_race = self.in_race;
+        v.ers_session = if self.in_race {
+            EnergySession::Race
+        } else if self.time_trial {
+            EnergySession::TimeTrial
+        } else {
+            EnergySession::Practice
+        };
+    }
+}
+
+/// The damage level by its TS name (`'off' | 'reduced' | 'full'`).
+///
+/// # Errors
+/// Any other name.
+pub fn parse_damage_level(name: &str) -> Result<DamageLevel, String> {
+    match name {
+        "off" => Ok(DamageLevel::Off),
+        "reduced" => Ok(DamageLevel::Reduced),
+        "full" => Ok(DamageLevel::Full),
+        other => Err(format!("damage: {other:?} is not off, reduced or full")),
+    }
+}
+
+fn object(json: &str, what: &str) -> Result<Map<String, Value>, String> {
+    match serde_json::from_str(json).map_err(|e| format!("{what}: {e}"))? {
+        Value::Object(o) => Ok(o),
+        _ => Err(format!("{what}: not an object")),
+    }
+}
+
+fn known(o: &Map<String, Value>, what: &str, keys: &[&str]) -> Result<(), String> {
+    o.keys().find(|k| !keys.contains(&k.as_str())).map_or(Ok(()), |k| Err(format!("{what}: no field {k:?}")))
+}
+
+fn num(o: &Map<String, Value>, what: &str, key: &str) -> Result<f64, String> {
+    o.get(key).and_then(Value::as_f64).filter(|x| x.is_finite()).ok_or_else(|| format!("{what}: {key} is not a number"))
+}
+
+fn at_least(o: &Map<String, Value>, what: &str, key: &str, lo: f64) -> Result<f64, String> {
+    num(o, what, key).and_then(|x| if x >= lo { Ok(x) } else { Err(format!("{what}: {key} is below {lo}")) })
+}
+
+fn optional_num(o: &Map<String, Value>, what: &str, key: &str) -> Result<Option<f64>, String> {
+    match o.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(_) => num(o, what, key).map(Some),
+    }
+}
+
+fn optional_bool(o: &Map<String, Value>, what: &str, key: &str) -> Result<Option<bool>, String> {
+    match o.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
+        Some(_) => Err(format!("{what}: {key} is not a boolean")),
+    }
+}

@@ -16,8 +16,13 @@
 //! page    {type, id, ...}  loadTrack {trackId} | {lctg, lctw?} (base64), loadCar (= spawnCar), applySetup
 //!         {carIdx, lcs4}, registerCarConfig {vehicleCode, json}, spawnCar {carIdx, vehicleCode, x, y, z, yawRad,
 //!         speedMs}, set_driver_aids {car_idx, json} (ack {applied: true}), setWaterMm {waterMm},
-//!         initTrackEvolution {trackLengthM, baseTrackTempC}, step {steps}, stateHash, stop {zeroForce}
-//! sidecar {type:"ack", id, ...} (step: tickSeq; stateHash: hex) or {type:"error", id, message}
+//!         setAirDensity {rho}, setWind {windXMs, windZMs}, initTrackEvolution {trackLengthM, baseTrackTempC},
+//!         loadCircuit {json}, setOvertakingRules {carIdx, rules}, setFuelUse {carIdx, on}, setWeather {carIdx, json},
+//!         setTyres {carIdx, json}, setAero {carIdx, json}, setRaceSession {carIdx, json}, setDamageLevel {carIdx,
+//!         level}, v4Coverage {carIdx}, step {steps}, stateHash, stop {zeroForce}   (a `json` is text or the
+//!         object itself)
+//! sidecar {type:"ack", id, ...} (step: tickSeq; stateHash: hex; v4Coverage: coverage, the parts of V4 the car
+//!         runs, `SimWorld::v4_coverage_json`'s object) or {type:"error", id, message}
 //! sidecar {type:"ffbStatus", nativeFfbActive, suppressWebHid, errorCode?}   whenever the wheel changes
 //! ```
 //!
@@ -340,6 +345,52 @@ impl Session {
                     .map_err(|e| e.to_string())?;
                 Ok(json!({}))
             }
+            "loadCircuit" => {
+                w.load_circuit_json(&json_text(m, "loadCircuit")?)?;
+                Ok(json!({}))
+            }
+            "setWeather" => {
+                w.set_weather_json(index(m, "carIdx")?, &json_text(m, "setWeather")?)?;
+                Ok(json!({}))
+            }
+            "setTyres" => {
+                w.set_tyres_json(index(m, "carIdx")?, &json_text(m, "setTyres")?)?;
+                Ok(json!({}))
+            }
+            "setAero" => {
+                w.set_aero_json(index(m, "carIdx")?, &json_text(m, "setAero")?)?;
+                Ok(json!({}))
+            }
+            "setRaceSession" => {
+                w.set_race_session_json(index(m, "carIdx")?, &json_text(m, "setRaceSession")?)?;
+                Ok(json!({}))
+            }
+            "setDamageLevel" => {
+                w.set_damage_level(index(m, "carIdx")?, text(m, "level")?)?;
+                Ok(json!({}))
+            }
+            "v4Coverage" => {
+                let idx = index(m, "carIdx")?;
+                let coverage = w.v4_coverage(idx).ok_or_else(|| format!("v4Coverage: no car at grid place {idx}"))?;
+                Ok(json!({ "coverage": coverage }))
+            }
+            "setAirDensity" => {
+                w.set_air_density(num(m, "rho")?);
+                Ok(json!({}))
+            }
+            "setWind" => {
+                w.set_wind(num(m, "windXMs")?, num(m, "windZMs")?);
+                Ok(json!({}))
+            }
+            "setOvertakingRules" => {
+                w.set_overtaking_rules(index(m, "carIdx")?, text(m, "rules")?)?;
+                Ok(json!({}))
+            }
+            "setFuelUse" => {
+                let on = m.get("on").and_then(Value::as_bool).ok_or("setFuelUse: on missing")?;
+                w.set_fuel_use(index(m, "carIdx")?, on).map_err(|e| e.to_string())?;
+                Ok(json!({}))
+            }
             "setWaterMm" => {
                 w.set_water_mm(num(m, "waterMm")?);
                 Ok(json!({}))
@@ -442,6 +493,15 @@ fn code(m: &Value, k: &str) -> Result<u32, String> {
 
 fn text<'a>(m: &'a Value, k: &str) -> Result<&'a str, String> {
     m.get(k).and_then(Value::as_str).ok_or_else(|| format!("{k} missing"))
+}
+
+/// A request's `json`: the JSON as text, or as the object itself.
+fn json_text(m: &Value, request: &str) -> Result<String, String> {
+    match m.get("json") {
+        Some(Value::String(s)) => Ok(s.clone()),
+        Some(v @ Value::Object(_)) => Ok(v.to_string()),
+        _ => Err(format!("{request}: json missing")),
+    }
 }
 
 /// A track id that is one safe path segment.
