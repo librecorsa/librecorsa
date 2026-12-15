@@ -9227,6 +9227,9 @@ export class DriveSession {
       } else if (driving && !aiField && !mpRace && !quali) {
         // Strict track limits, as the TS car's (F12026CarSim `updateTelemetry`): every wheel past the edge cuts the lap
         if (v4Laps && physics.trackLimitsMode === "strict" && v4CarTel!.offTrack) v4Lap!.invalidate();
+        // A wheel in the pit lane (V4's surface code 4): a lap through it never counts (V4 has no pit limiter yet)
+        const v4Codes = v4Laps ? v4Play?.pose?.surfaceCodes : undefined;
+        if (v4Codes && (v4Codes[0] === 4 || v4Codes[1] === 4 || v4Codes[2] === 4 || v4Codes[3] === 4)) v4Lap!.invalidate();
         // The pose the telemetry's lap time is from, not the one drawn this frame (`telemetryPose`)
         const lapPose = physics.telemetryPose;
         const liveTunerNow = physics.telemetry.liveTuner ?? physics.getLiveTunerState?.();
