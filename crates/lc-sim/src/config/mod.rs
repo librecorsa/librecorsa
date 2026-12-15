@@ -226,6 +226,14 @@ impl CarPhysicsConfig {
         serde_json::from_str(json).map_err(ConfigError)
     }
 
+    /// A config from JSON already parsed (the `config` of a registration envelope).
+    ///
+    /// # Errors
+    /// As [`Self::from_json_str`], but for malformed JSON.
+    pub fn from_json_value(json: serde_json::Value) -> Result<Self, ConfigError> {
+        serde_json::from_value(json).map_err(ConfigError)
+    }
+
     /// The config as JSON, absent optional fields left out (as the TS prints it, but for `-0.0` and `"Infinity"`).
     ///
     /// # Errors

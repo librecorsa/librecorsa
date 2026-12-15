@@ -28,8 +28,9 @@ use lc_sim::abi::{
     TrackSectorFluxBuffer, aero_mode, aero_queue_flag, hud_flag, input_flag, pose_flag, radar_flag,
 };
 use lc_sim::aero_wake::{AeroWakeState, WakeEmitterCar, evaluate_aero_wake_deficit};
-use lc_sim::config::builtin::{GarageTables, builtin_car};
+use lc_sim::config::builtin::{GarageError, GarageTables, builtin_car};
 use lc_sim::PhysicsModel;
+use lc_sim::serde_json;
 use lc_sim::v4::wake_v4::{LagrangianWakeTrail, WakeEmitterV4, WakeSampleV4, sample_wake_field};
 use lc_sim::config::{CarPhysicsConfig, ConfigError, DamperSettingsUnits};
 use lc_sim::setup_wire::{ChassisSetup, SetupWireError, decode_chassis_setup_wire};
@@ -278,8 +279,9 @@ pub struct SimWorld {
     steps: u64,
     incidents: [ContactIncident; INCIDENT_RING],
     incident_count: u64,
-    /// Cars registered at run time by `vehicle_code` (a later registration of a code replaces it).
-    configs: Vec<(u32, CarPhysicsConfig)>,
+    /// Cars registered at run time by `vehicle_code`, with their garage tables (a later registration of a code
+    /// replaces it).
+    configs: Vec<(u32, CarPhysicsConfig, GarageTables)>,
     /// The setup each grid place gets (kept for a car spawned later).
     setups: [Option<ChassisSetup>; MAX_GRID_CARS],
     /// Standing water on the road (mm).
@@ -931,6 +933,8 @@ pub enum WorldError {
     Setup(SetupWireError),
     /// A car config that does not parse.
     Config(ConfigError),
+    /// A registration envelope whose `garage` (or shape) is not one.
+    Garage(GarageError),
     /// A grid place outside `0..MAX_GRID_CARS`.
     CarIndex(u32),
     /// A `vehicle_code` with no built-in or registered car.
@@ -949,6 +953,7 @@ impl fmt::Display for WorldError {
             Self::Track(e) => write!(f, "track blob: {e:?}"),
             Self::Setup(e) => write!(f, "setup: {e}"),
             Self::Config(e) => write!(f, "car config: {e:?}"),
+            Self::Garage(e) => write!(f, "car registration: {e}"),
             Self::CarIndex(i) => write!(f, "car index {i} is not 0..{MAX_GRID_CARS}"),
             Self::UnknownVehicle(c) => write!(f, "vehicle code {c} names no built-in or registered car"),
             Self::BadPose => write!(f, "spawn position, heading or speed is not finite"),
@@ -1019,7 +1024,8 @@ impl SetupBase {
 #[derive(Clone, Debug)]
 struct SlotGarage {
     base: SetupBase,
-    /// The built-in car's tables; `None` for a car registered as JSON (no fuel, steering-ratio or toe tables).
+    /// The car's fuel, steering-ratio, toe and diff tables: a built-in car's own, a registered car's from its
+    /// envelope (or [`GarageTables::REGISTERED_DEFAULT`]). `None` only before a car is spawned at the place.
     tables: Option<GarageTables>,
     /// The setup on the car now.
     chassis: ChassisSetup,
@@ -1197,6 +1203,26 @@ fn finite32(x: f64) -> f32 {
     if x.is_finite() { x as f32 } else { 0.0 }
 }
 
+/// A registration's config and garage tables: a bare config, or a `{"config", "garage"}` envelope (a config has no
+/// `config` field: it refuses unknown fields, so the two never mix).
+fn registered_car_of_json(json: &str) -> Result<(CarPhysicsConfig, GarageTables), WorldError> {
+    if let Ok(serde_json::Value::Object(mut obj)) = serde_json::from_str::<serde_json::Value>(json)
+        && obj.get("config").is_some_and(serde_json::Value::is_object)
+    {
+        if let Some(k) = obj.keys().find(|k| *k != "config" && *k != "garage") {
+            return Err(WorldError::Garage(GarageError(format!("envelope has no field {k:?}"))));
+        }
+        let garage = match obj.get("garage") {
+            None | Some(serde_json::Value::Null) => GarageTables::REGISTERED_DEFAULT,
+            Some(g) => GarageTables::from_json_value(g).map_err(WorldError::Garage)?,
+        };
+        let config = CarPhysicsConfig::from_json_value(obj.remove("config").unwrap_or_default()).map_err(WorldError::Config)?;
+        return Ok((config, garage));
+    }
+    // A bare config, read from the text as before
+    Ok((CarPhysicsConfig::from_json_str(json).map_err(WorldError::Config)?, GarageTables::REGISTERED_DEFAULT))
+}
+
 /// A car's render pose.
 #[allow(clippy::cast_possible_truncation)]
 fn pose_frame_of(slot: &CarSlot) -> CarPoseFrame {
@@ -1274,16 +1300,26 @@ fn write_hud_v4(h: &mut HudFrame, slot: &CarSlot) {
 }
 
 impl SimWorld {
-    /// Registers (or replaces) the car `vehicle_code` names, from its config JSON: any fleet or modded car, without
-    /// carrying it in the bundle. A registered code wins over a built-in one.
+    /// Registers (or replaces) the car `vehicle_code` names, from its JSON: any fleet or modded car, without
+    /// carrying it in the bundle. A registered code wins over a built-in one. The JSON is either
+    ///
+    /// - a bare `CarPhysicsConfig`, which gets [`GarageTables::REGISTERED_DEFAULT`] (a 30 kg fuel load, the 12.6
+    ///   steering ratio, no static toe, the diff set in the garage), or
+    /// - an envelope `{"config": CarPhysicsConfig, "garage": {...}}` (`v4-aids-serializer.ts`
+    ///   `serializeCarConfigEnvelopeJson`), `garage` optional, read by [`GarageTables::from_json_value`].
     ///
     /// # Errors
-    /// [`WorldError::Config`] when the JSON is not a car config.
+    /// [`WorldError::Config`] when the JSON (or the envelope's `config`) is not a car config, [`WorldError::Garage`]
+    /// when the envelope has a field other than `config` and `garage` or its `garage` does not read. The car
+    /// registered before stays.
     pub fn register_car_config_json(&mut self, vehicle_code: u32, json: &str) -> Result<(), WorldError> {
-        let config = CarPhysicsConfig::from_json_str(json).map_err(WorldError::Config)?;
-        match self.configs.iter_mut().find(|(c, _)| *c == vehicle_code) {
-            Some(entry) => entry.1 = config,
-            None => self.configs.push((vehicle_code, config)),
+        let (config, garage) = registered_car_of_json(json)?;
+        match self.configs.iter_mut().find(|(c, ..)| *c == vehicle_code) {
+            Some(entry) => {
+                entry.1 = config;
+                entry.2 = garage;
+            }
+            None => self.configs.push((vehicle_code, config, garage)),
         }
         Ok(())
     }
@@ -1336,12 +1372,15 @@ impl SimWorld {
             return Err(WorldError::BadPose);
         }
         let builtin = builtin_car(vehicle_code);
-        let config = match self.configs.iter().find(|(c, _)| *c == vehicle_code) {
-            Some((_, c)) => c.clone(),
-            None => CarPhysicsConfig::from_json_str(builtin.ok_or(WorldError::UnknownVehicle(vehicle_code))?.json).map_err(WorldError::Config)?,
+        // A registration's config and tables, else the built-in car's
+        let (config, tables) = match self.configs.iter().find(|(c, ..)| *c == vehicle_code) {
+            Some((_, c, g)) => (c.clone(), *g),
+            None => {
+                let b = builtin.ok_or(WorldError::UnknownVehicle(vehicle_code))?;
+                (CarPhysicsConfig::from_json_str(b.json).map_err(WorldError::Config)?, b.garage)
+            }
         };
-        // The garage's tables only for a built-in car that was not replaced by a registration
-        let tables = builtin.filter(|_| !self.configs.iter().any(|(c, _)| *c == vehicle_code)).map(|b| b.garage);
+        let tables = Some(tables);
         let mut g = SlotGarage { base: SetupBase::of(&config), tables, chassis: ChassisSetup::default() };
         let mut options = VehiclePhysicsOptions::new(config);
         options.model = self.physics_model;
@@ -1845,5 +1884,100 @@ mod pose_frame_tests {
                 assert_pose_is_model_origin(&w.cars()[0], "after a respawn");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod registration_tests {
+    use super::*;
+    use lc_math::det64;
+    use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26};
+    use lc_sim::config::{AMG_GT3_JSON, LC26_TUNED_JSON};
+
+    const CODE: u32 = 40;
+
+    /// The digest of a car of `code` after 600 steps of a launch and a weave, with a setup that moves the fuel, toe and
+    /// steering ratio.
+    fn drive(w: &mut SimWorld, code: u32) -> String {
+        let setup = ChassisSetup { fuel_delta_kg: 12.0, toe_front_deg: 0.05, steer_ratio_delta: 1.0, ..ChassisSetup::default() };
+        w.load_setup_lcs4(0, &lc_sim::setup_wire::encode_chassis_setup_wire_array(&setup)).expect("setup decodes");
+        w.spawn_car(0, code, 0.0, 0.0, 0.0, 0.0, 30.0).expect("spawns");
+        let mut inputs: [VehicleInputs; MAX_GRID_CARS] = core::array::from_fn(|_| VehicleInputs::default());
+        for s in 0..600u32 {
+            let t = f64::from(s) / 500.0;
+            inputs[0] = VehicleInputs { throttle: 0.8, steer: 0.2 * det64::sin(t * 5.0), ..VehicleInputs::default() };
+            w.step_500hz(&inputs);
+        }
+        w.state_sha256_hex()
+    }
+
+    fn envelope(config: &str, garage: &str) -> String {
+        format!("{{\"config\": {config},\n\"garage\": {garage}}}")
+    }
+
+    #[test]
+    fn an_envelope_with_a_built_in_cars_tables_drives_as_the_built_in_car() {
+        let lc26_garage = r#"{"wing_click_deg":[0.1,0.14],"fuel_default_kg":40,"fuel_min_kg":5,"fuel_max_kg":110,"steer_ratio_base":11,"static_toe_deg":[0,0],"cockpit_diff":true}"#;
+        for model in [PhysicsModel::V3, PhysicsModel::V4] {
+            let mut built_in = SimWorld::on_flat_ground();
+            built_in.set_physics_model(model);
+            let want = drive(&mut built_in, VEHICLE_CODE_LC26);
+            let mut registered = SimWorld::on_flat_ground();
+            registered.set_physics_model(model);
+            registered.register_car_config_json(CODE, &envelope(LC26_TUNED_JSON, lc26_garage)).expect("registers");
+            assert_eq!(drive(&mut registered, CODE), want, "{model:?}: the LC26 as an envelope");
+            // A bare config has no cockpit diff and the GT3's tables: not the built-in LC26
+            let mut bare = SimWorld::on_flat_ground();
+            bare.set_physics_model(model);
+            bare.register_car_config_json(CODE, LC26_TUNED_JSON).expect("registers");
+            assert_ne!(drive(&mut bare, CODE), want, "{model:?}: the bare LC26 config");
+            // A bare GT3 config gets the GT3's own tables
+            let mut gt3 = SimWorld::on_flat_ground();
+            gt3.set_physics_model(model);
+            let want_gt3 = drive(&mut gt3, VEHICLE_CODE_AMG_GT3);
+            let mut bare_gt3 = SimWorld::on_flat_ground();
+            bare_gt3.set_physics_model(model);
+            bare_gt3.register_car_config_json(CODE, AMG_GT3_JSON).expect("registers");
+            assert_eq!(drive(&mut bare_gt3, CODE), want_gt3, "{model:?}: the bare GT3 config");
+        }
+    }
+
+    #[test]
+    fn the_envelopes_garage_reaches_the_car() {
+        let mut w = SimWorld::on_flat_ground();
+        // A bare config: never an empty tank
+        w.register_car_config_json(CODE, AMG_GT3_JSON).expect("registers");
+        w.spawn_car(0, CODE, 0.0, 0.0, 0.0, 0.0, 0.0).expect("spawns");
+        assert_eq!(w.cars()[0].vehicle.fuel_mass_kg(), 30.0);
+        // The short names: fuel, toe and steering ratio
+        let garage = r#"{"fuel_kg": 18.5, "static_toe_deg": [-0.12, 0.2], "steer_ratio": 14.0, "cockpit_diff": false}"#;
+        w.register_car_config_json(CODE, &envelope(AMG_GT3_JSON, garage)).expect("registers");
+        w.spawn_car(0, CODE, 0.0, 0.0, 0.0, 0.0, 0.0).expect("spawns");
+        let v = &w.cars()[0].vehicle;
+        let deg = core::f64::consts::PI / 180.0;
+        assert_eq!(v.fuel_mass_kg(), 18.5);
+        assert_eq!((v.static_toe_rad.front, v.static_toe_rad.rear), (-0.12 * deg, 0.2 * deg));
+        let lock = v.max_steer_rad;
+        // A steering-ratio change scales the lock on the envelope's ratio
+        w.load_setup_lcs4(0, &lc_sim::setup_wire::encode_chassis_setup_wire_array(&ChassisSetup { steer_ratio_delta: 2.0, ..ChassisSetup::default() }))
+            .expect("setup decodes");
+        let v = &w.cars()[0].vehicle;
+        assert!((v.max_steer_rad - lock * 14.0 / 16.0).abs() < 1e-12, "lock {} from {lock}", v.max_steer_rad);
+        // No garage at all in an envelope is the registered default
+        w.register_car_config_json(CODE, &format!("{{\"config\": {AMG_GT3_JSON}}}")).expect("registers");
+        w.spawn_car(0, CODE, 0.0, 0.0, 0.0, 0.0, 0.0).expect("spawns");
+        assert_eq!(w.cars()[0].vehicle.fuel_mass_kg(), 30.0);
+        // Refusals leave the registration as it was
+        for bad in [
+            envelope(AMG_GT3_JSON, r#"{"fuel_kg": -3}"#),
+            envelope(AMG_GT3_JSON, r#"{"toe": [0, 0]}"#),
+            format!("{{\"config\": {AMG_GT3_JSON}, \"extra\": 1}}"),
+            envelope("{}", "{}"),
+            "{}".to_owned(),
+        ] {
+            assert!(w.register_car_config_json(CODE, &bad).is_err(), "{bad:.60} registered");
+        }
+        w.spawn_car(0, CODE, 0.0, 0.0, 0.0, 0.0, 0.0).expect("spawns");
+        assert_eq!(w.cars()[0].vehicle.fuel_mass_kg(), 30.0);
     }
 }

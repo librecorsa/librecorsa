@@ -443,6 +443,14 @@ async fn every_request_the_page_sends() {
     page.control("loadCar", json!({"carIdx": 0, "vehicleCode": 0, "x": 0.0, "y": 0.6, "z": 0.0, "yawRad": 0.0, "speedMs": 0.0})).await;
     let r = page.ask("registerCarConfig", json!({"vehicleCode": 7, "json": "{not json"})).await;
     assert_eq!(r["type"], "error", "{r}");
+    // ... and takes a config with its garage tables, as text or as an object, passed through to the world
+    let gt3: Value = serde_json::from_str(lc_sim::config::AMG_GT3_JSON).unwrap();
+    let envelope = json!({"config": gt3, "garage": {"fuel_kg": 18.5, "static_toe_deg": [-0.1, 0.1], "steer_ratio": 13.0, "cockpit_diff": false}});
+    page.control("registerCarConfig", json!({"vehicleCode": 7, "json": envelope.to_string()})).await;
+    page.control("registerCarConfig", json!({"vehicleCode": 8, "json": envelope})).await;
+    page.control("spawnCar", json!({"carIdx": 3, "vehicleCode": 7, "x": 6.0, "y": 0.6, "z": 0.0, "yawRad": 0.0, "speedMs": 0.0})).await;
+    let r = page.ask("registerCarConfig", json!({"vehicleCode": 8, "json": {"config": gt3, "garage": {"fuel_kg": -1.0}}})).await;
+    assert_eq!(r["type"], "error", "a negative fuel load: {r}");
     let r = page.ask("spawnCar", json!({"carIdx": 20, "vehicleCode": 0, "x": 0.0, "y": 0.6, "z": 0.0, "yawRad": 0.0, "speedMs": 0.0})).await;
     assert_eq!(r["type"], "error", "car 20 is past the grid: {r}");
     let r = page.ask("step", json!({"steps": 0})).await;
