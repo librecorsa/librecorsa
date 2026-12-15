@@ -61,7 +61,9 @@ import {
   type WsFrameKind,
 } from "./abi";
 import { SidecarAbiMismatchError, type WebSocketLike } from "./sidecar-transport";
-import { createV4SimTransport, type V4SimTransport, type V4TransportOptions } from "./v4-transport";
+import { SIDECAR_MAX_MESSAGE_BYTES, bytesToBase64, createV4SimTransport, sidecarTrackBody, type V4SimTransport, type V4TransportOptions } from "./v4-transport";
+import { decodeTrackCollider, decodeTrackWalls, encodeTrackCollider, encodeTrackWalls } from "./track-codec";
+import type { TrackColliderBuffers, TrackWallBuffers } from "../f12026-car/TrackColliderQuery";
 import { detectWasmCapabilities, type SimWasmModule, type WasmCapabilities, type WasmSimWorldLike } from "./wasm-loader";
 import { createWasmWorkerCore, type WorkerPortLike } from "./wasm-sim-worker";
 import type { WorkerLike } from "./wasm-worker-transport";
@@ -102,6 +104,54 @@ const DESKTOP = "http://127.0.0.1:47826/play";
 const MT_CAPS = detectWasmCapabilities({ crossOriginIsolated: true, SharedArrayBuffer, Atomics, validate: () => true, hardwareConcurrency: 8 });
 const ST_CAPS: WasmCapabilities = detectWasmCapabilities({ crossOriginIsolated: false, SharedArrayBuffer, Atomics, validate: () => true, hardwareConcurrency: 8 });
 const baseTelemetry = (): CarTelemetry => ({ speedKmh: 0, rpm: 0, gear: 0, throttle: 0, brake: 0, clutch: 1, steering: 0 }) as unknown as CarTelemetry;
+
+// ---- track collider buffers for the sidecar's loadTrack (a valid one-cell grid of `tris` triangles)
+
+function testGround(tris: number): TrackColliderBuffers {
+  let k = 7;
+  const f = () => ((k = (k * 1103515245 + 12345) >>> 0) / 4294967296 - 0.5) * 300;
+  return {
+    tris: Float32Array.from({ length: tris * 9 }, f),
+    triLayer: new Uint8Array(tris),
+    triUVAt: new Int32Array(tris).fill(-1),
+    triUV: new Float32Array(0),
+    triNormal: Float32Array.from({ length: tris * 3 }, f),
+    triVertNormal: Float32Array.from({ length: tris * 9 }, f),
+    layers: [{
+      name: "Track_Collider_Road",
+      isRoadCollider: true,
+      surface: "road",
+      grip: 1,
+      props: { friction: 1, wetFriction: 0.7, rollingResistance: 0.01, bumpHeightM: 0, bumpLengthM: 1, bumpRise: 0, vibration: 0, validTrack: true, maxRiseM: Infinity },
+      tagged: true,
+      drivable: true,
+      uvScaleM: 0,
+    }],
+    minX: -150,
+    minZ: -150,
+    nx: 1,
+    nz: 1,
+    cellStart: Uint32Array.of(0, tris),
+    cellTris: Uint32Array.from({ length: tris }, (_, i) => i),
+    cellSplit: Int32Array.of(-1),
+    cellSplitK: new Uint8Array(1),
+    fitted: true,
+  };
+}
+
+function testWalls(segs: number): TrackWallBuffers {
+  return {
+    segments: Float32Array.from({ length: segs * 6 }, (_, i) => (i % 97) - 48.5),
+    minX: -50,
+    minZ: -50,
+    nx: 1,
+    nz: 1,
+    cellStart: Uint32Array.of(0, segs),
+    cellSegs: Uint32Array.from({ length: segs }, (_, i) => i),
+  };
+}
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) => a.byteLength === b.byteLength && Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
 
 // ---- a fake lc-desktop sidecar behind a WebSocket
 
@@ -481,6 +531,24 @@ async function main(): Promise<void> {
       const reg = of("registerCarConfig");
       check("registerCarConfig goes out as a text request before the spawn", reg?.vehicleCode === 3 && reg?.json === '{"chassis":{}}' && texts.findIndex((m) => m.type === "registerCarConfig") < texts.findIndex((m) => m.type === "spawnCar"));
       check("a track without an id refused", await v.loadTrack({}).then(() => false, () => true));
+      check("the id-only load sends no buffers", of("loadTrack")?.lctg === undefined && of("loadTrack")?.lctw === undefined);
+
+      // A ground over 100 KB and walls: both go up as base64, byte for byte what lc-desktop's track_bytes() decodes
+      const ground = testGround(1500);
+      const walls = testWalls(300);
+      const gBytes = encodeTrackCollider(ground);
+      const wBytes = encodeTrackWalls(walls);
+      const loadsBefore = texts.filter((m) => m.type === "loadTrack").length;
+      await v.loadTrack({ trackId: "valencia", ground, walls });
+      await v.loadTrack({ ground, walls: null });
+      const loads = texts.filter((m) => m.type === "loadTrack").slice(loadsBefore);
+      const [withWalls, groundOnly] = loads;
+      check("ground + walls: one loadTrack each", loads.length === 2 && gBytes.byteLength > 100_000, `${loads.length} loads, LCTG ${gBytes.byteLength} B`);
+      check("ground + walls: lctg and lctw are standard base64 of the encoded buffers", withWalls?.lctg === Buffer.from(gBytes).toString("base64") && withWalls?.lctw === Buffer.from(wBytes).toString("base64") && withWalls?.trackId === "valencia");
+      const gBack = decodeTrackCollider(new Uint8Array(Buffer.from(String(withWalls?.lctg), "base64")));
+      const wBack = decodeTrackWalls(new Uint8Array(Buffer.from(String(withWalls?.lctw), "base64")));
+      check("ground + walls: they decode to the same buffers", sameBytes(new Uint8Array(gBack.tris.buffer, gBack.tris.byteOffset, gBack.tris.byteLength), new Uint8Array(ground.tris.buffer)) && sameBytes(encodeTrackCollider(gBack), gBytes) && sameBytes(encodeTrackWalls(wBack), wBytes) && gBack.cellTris.length === 1500 && wBack.cellSegs.length === 300);
+      check("ground without walls or an id: lctg only", groundOnly?.lctg === Buffer.from(gBytes).toString("base64") && !("lctw" in (groundOnly ?? {})) && !("trackId" in (groundOnly ?? {})));
     } finally {
       await v.dispose();
       w.end();
@@ -625,6 +693,42 @@ async function main(): Promise<void> {
     } finally {
       w.end();
     }
+  });
+
+  await run("1b. sidecar loadTrack body: chunked base64, the message limit, the id fallback", async () => {
+    let k = 1;
+    const rand = (n: number) => Uint8Array.from({ length: n }, () => (k = (k * 1103515245 + 12345) >>> 0) >>> 24);
+    const sizes = [0, 1, 2, 3, 8191, 8192, 8193, 3 * 8192 + 1, 300_001];
+    const bad = sizes.filter((n) => {
+      const b = rand(n);
+      return bytesToBase64(b) !== Buffer.from(b).toString("base64");
+    });
+    check("bytesToBase64 is standard base64 across the 8 KiB chunk edges (0 B to 300 KB)", bad.length === 0, bad.join(","));
+    const big = rand(4 << 20);
+    const t0 = performance.now();
+    const b64 = bytesToBase64(big);
+    const ms = performance.now() - t0;
+    check("bytesToBase64: 4 MiB without overflowing the stack, padding only at the end", b64 === Buffer.from(big).toString("base64") && !b64.slice(0, -2).includes("=") && b64.endsWith("==") && b64.length === 4 * Math.ceil(big.length / 3), `${ms.toFixed(0)} ms`);
+
+    const ground = testGround(1500);
+    const walls = testWalls(300);
+    const full = sidecarTrackBody({ trackId: "valencia", ground, walls });
+    check("with a ground: trackId, lctg and lctw", Object.keys(full).sort().join() === "lctg,lctw,trackId");
+    check("without a ground: the id only", JSON.stringify(sidecarTrackBody({ trackId: "valencia" })) === '{"trackId":"valencia"}' && JSON.stringify(sidecarTrackBody({ trackId: "valencia", walls })) === '{"trackId":"valencia"}');
+    const refused = (t: Parameters<typeof sidecarTrackBody>[0], max?: number) => {
+      try {
+        sidecarTrackBody(t, max);
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    check("an empty load refused", refused({}) && refused({ walls }) && refused({ trackId: "" }));
+    // Istanbul Park's LCTG is 8.56 MB: over lc-desktop's 1 MiB message, a load goes by id rather than close the socket
+    check("over the sidecar's message limit: the id only", JSON.stringify(sidecarTrackBody({ trackId: "valencia", ground, walls }, 64 * 1024)) === '{"trackId":"valencia"}' && SIDECAR_MAX_MESSAGE_BYTES === 1 << 20);
+    check("over the limit with no id: refused", refused({ ground, walls }, 64 * 1024));
+    const atLimit = JSON.stringify({ type: "loadTrack", id: 1, ...full }).length;
+    check("a body that is sent fits the limit it was checked against", atLimit <= SIDECAR_MAX_MESSAGE_BYTES, `${atLimit} B`);
   });
 
   await run("5. v4-transport.ts: no DOM, no three.js", async () => {

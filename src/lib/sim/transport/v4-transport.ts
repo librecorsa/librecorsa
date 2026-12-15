@@ -9,7 +9,9 @@
  * instead and `fallbackReason` says why; except that a sidecar asked for by name (`override: "native-sidecar"`) with
  * another ABI rejects with the `SidecarAbiMismatchError`, and `noFallback` rejects on any sidecar failure.
  *
- * Sidecar control: the track by id (`loadTrack({trackId})`: lc-desktop loads its own copy), the rest as text-frame
+ * Sidecar control: the track as its LCTG ground and LCTW walls in base64 (`loadTrack({ground, walls})`, as the WASM sim
+ * gets them), or by id (`loadTrack({trackId})`: lc-desktop loads its own copy) when there are no buffers or they don't
+ * fit in one sidecar message (`SIDECAR_MAX_MESSAGE_BYTES`); the rest as text-frame
  * requests (`applySetup` with the LCS4 bytes in base64, `registerCarConfig` with the config JSON, `spawnCar`, `setWaterMm`, `initTrackEvolution`, `step`, `stateHash`).
  * WASM control: the track from its collider buffers (`loadTrack({ground, walls})`), the rest as the worker defines.
  *
@@ -18,6 +20,7 @@
 import { BACKEND_MODE, type InputCommandView, type SimSharedBufferView } from "./abi";
 import type { ChassisSetup } from "../car-setup";
 import type { TrackColliderBuffers, TrackWallBuffers } from "../f12026-car/TrackColliderQuery";
+import { encodeTrackCollider, encodeTrackWalls } from "./track-codec";
 import { selectSimBackend, type SimBackend, type SimBackendEnv } from "./select-transport";
 import { encodeChassisSetupWire } from "./setup-wire";
 import { SidecarAbiMismatchError, SidecarTransport, type FfbStatus, type SidecarOptions, type SidecarState, type SidecarTimers } from "./sidecar-transport";
@@ -27,9 +30,9 @@ import { WasmWorkerTransport, type SpawnPose, type WasmWorkerTransportOptions } 
 export type { FfbStatus, SimBackend, SpawnPose };
 
 export interface V4TrackLoad {
-  /** The track's id (the native sidecar loads its own copy) */
+  /** The track's id (the native sidecar loads its own copy when the buffers aren't sent) */
   trackId?: string;
-  /** The ground's collider buffers (the WASM sim needs them) */
+  /** The ground's collider buffers (the WASM sim needs them; the native sidecar takes them as LCTG in base64) */
   ground?: TrackColliderBuffers;
   walls?: TrackWallBuffers | null;
 }
@@ -84,10 +87,52 @@ const realTimers: SidecarTimers = {
 
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-function base64(bytes: Uint8Array): string {
-  let s = "";
-  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
-  return btoa(s);
+/** Bytes per `String.fromCharCode` call: well under any engine's argument limit */
+const BASE64_CHUNK = 8192;
+
+/**
+ * Standard base64 (with padding) of `bytes`, in linear time on multi-MB tracks: the binary string is built in 8 KiB
+ * chunks, joined once and encoded by one `btoa` (a `btoa` per chunk would put `=` padding mid-stream)
+ */
+export function bytesToBase64(bytes: Uint8Array): string {
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += BASE64_CHUNK) {
+    parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + BASE64_CHUNK) as unknown as number[]));
+  }
+  return btoa(parts.join(""));
+}
+
+/**
+ * The largest text frame lc-desktop's /sim socket takes (`max_message_size` in crates/lc-desktop/src/server.rs); a
+ * bigger one closes the socket, so a track whose buffers don't fit goes by its id instead
+ */
+export const SIDECAR_MAX_MESSAGE_BYTES = 1 << 20;
+/** Room for the rest of the request (`type`, `id`, `trackId`, the JSON around the strings) */
+const SIDECAR_MESSAGE_OVERHEAD = 4096;
+
+/**
+ * The sidecar's `loadTrack` body, as crates/lc-desktop/src/sidecar.rs `track_bytes()` reads it: `{trackId?, lctg,
+ * lctw?}` with the encoded buffers in base64 when there is a ground and it fits in one message, else `{trackId}`.
+ * Throws when neither works.
+ */
+export function sidecarTrackBody(track: V4TrackLoad, maxMessageBytes = SIDECAR_MAX_MESSAGE_BYTES): Record<string, string> {
+  const id: Record<string, string> = track.trackId ? { trackId: track.trackId } : {};
+  if (track.ground) {
+    const ground = encodeTrackCollider(track.ground);
+    const walls = track.walls ? encodeTrackWalls(track.walls) : null;
+    const b64Len = (n: number) => 4 * Math.ceil(n / 3);
+    const size = b64Len(ground.byteLength) + (walls ? b64Len(walls.byteLength) : 0) + SIDECAR_MESSAGE_OVERHEAD;
+    if (size <= maxMessageBytes) {
+      const lctg = bytesToBase64(ground);
+      return walls ? { ...id, lctg, lctw: bytesToBase64(walls) } : { ...id, lctg };
+    }
+    if (!track.trackId) {
+      throw new Error(`the track's colliders (${size} B as base64) are over the native sidecar's ${maxMessageBytes} B message limit, and there is no trackId to load it by`);
+    }
+    return { trackId: track.trackId };
+  }
+  if (!track.trackId) throw new Error("the native sidecar needs the track's collider buffers or its id: both missing");
+  return { trackId: track.trackId };
 }
 
 class SidecarV4 implements V4SimTransport {
@@ -120,13 +165,12 @@ class SidecarV4 implements V4SimTransport {
   }
 
   async loadTrack(track: V4TrackLoad): Promise<void> {
-    if (!track.trackId) throw new Error("the native sidecar loads a track by its id: trackId missing");
-    await this.sc.loadTrack({ trackId: track.trackId });
+    await this.sc.loadTrack(sidecarTrackBody(track));
   }
 
   async applySetup(carIdx: number, setup: Partial<ChassisSetup>): Promise<void> {
     const lcs4 = new Uint8Array(encodeChassisSetupWire(setup));
-    await this.sc.control("applySetup", { carIdx, lcs4: base64(lcs4) });
+    await this.sc.control("applySetup", { carIdx, lcs4: bytesToBase64(lcs4) });
   }
 
   async registerCarConfigJson(vehicleCode: number, json: string): Promise<void> {
