@@ -6,6 +6,7 @@ pub mod directinput;
 pub mod dry_run;
 pub mod evdev_ff;
 pub mod hid_pid;
+pub mod hid_wheels;
 pub mod lg4ff;
 pub mod logitech_kf;
 
@@ -125,6 +126,11 @@ pub trait FfbDevice: Send {
     fn stop_and_zero(&mut self) -> Result<(), BackendError>;
     /// What it is.
     fn info(&self) -> &DeviceInfo;
+    /// Log lines since the last call: how it was opened, a refused optional property, a failed packet (the force loop
+    /// forwards them as [`crate::engine::EngineEvent::Note`]).
+    fn take_notes(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 impl<D: FfbDevice + ?Sized> FfbDevice for Box<D> {
@@ -139,6 +145,9 @@ impl<D: FfbDevice + ?Sized> FfbDevice for Box<D> {
     }
     fn info(&self) -> &DeviceInfo {
         (**self).info()
+    }
+    fn take_notes(&mut self) -> Vec<String> {
+        (**self).take_notes()
     }
 }
 

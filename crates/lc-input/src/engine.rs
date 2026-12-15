@@ -69,6 +69,8 @@ pub enum EngineEvent {
     Lost(BackendError),
     /// The loop panicked; the device was released
     Panicked,
+    /// A log line from the device ([`crate::backend::FfbDevice::take_notes`])
+    Note(String),
 }
 
 /// What one tick did.
@@ -216,7 +218,11 @@ impl<D: FfbDevice + 'static> Engine<D> {
                 // Skip the missed deadlines rather than bursting to catch up
                 deadline = now;
             }
-            match self.tick(now) {
+            let result = self.tick(now);
+            for note in self.writer.take_notes() {
+                let _ = tx.send(EngineEvent::Note(note));
+            }
+            match result {
                 Ok((_, Some(e))) => {
                     let _ = tx.send(EngineEvent::Shaper(e));
                 }

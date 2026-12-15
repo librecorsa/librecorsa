@@ -109,6 +109,11 @@ impl<D: FfbDevice> ForceWriter<D> {
         self.output
     }
 
+    /// The device's log lines since the last call.
+    pub fn take_notes(&mut self) -> Vec<String> {
+        self.device.take_notes()
+    }
+
     /// True once neutral and stop were sent (emergency stop, panic or [`ForceWriter::release`]).
     #[must_use]
     pub const fn is_released(&self) -> bool {
