@@ -35,7 +35,7 @@ use crate::tyre_aux::tyre_centrifugal_growth_m;
 use crate::tyre_flash_thermal::evaluate_dry_overheat_grip;
 use crate::v4::PhysicsModel;
 use crate::v4::belt::{BeltLoads, BeltParams, PatchCoupling};
-use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4, smooth_sign};
+use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4_curve, smooth_sign};
 use crate::v4::suspension_v4::{
     BODY_ACC_LIMIT_MS2, HEAVE_INERTER_BASE_KG, HubAxleStep, V4SuspensionParams, WishboneAxleV4, corner_damper, damper_knee_scale,
     heave_inertance_kg, step_hub_axle,
@@ -676,7 +676,7 @@ impl VehiclePhysics {
                         vsx: vsx_p,
                         vsy: vy_p,
                     };
-                    brush_v4(&bp, &bi, &mut v4o);
+                    brush_v4_curve(&bp, Some(bt), &bi, &mut v4o);
                     // The strips' sliding work, for the heat step
                     for st in 0..3 {
                         self.v4.strip_energy_j[i][st] += v4o.strip_power_w[st] * h;

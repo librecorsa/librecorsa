@@ -21,7 +21,16 @@
 //! - Camber thrust: the lean's own slip, `tan α_γ = k_γ sin γ`, inside the slip vector (`σy = (tan α − k_γ sin γ)/(1 + κ)`),
 //!   smooth through zero slip, with no sign switch on the slip's direction.
 //! - The road's unevenness across the patch ([`lc_track::EnvelopedContact::strip_dz`]) loads a strip standing higher.
+//!
+//! On the car the brush runs on the compound's own curve ([`brush_v4_curve`] with its [`BrushTyre`]), the shape the
+//! data's grip and peak slip were measured and tuned with: its combined-slip exponent in each strip's `θ`, its fullness
+//! on the rising branch (slope `3 (1 + f)` at zero slip), and, in place of the sliding-speed level above, its fall past
+//! the peak over the tyre's normalised slip (the most loaded strip's `θ`) and its grip loss with sliding speed. Without
+//! those, a front tyre run deep past its peak held its whole peak grip while a driven rear lost more of its combined
+//! grip on a circle than the data's squarer envelope gives, and the car spun under power where the data's car holds.
 
+use crate::brush_tyre::{BrushTyre, brush_curve, brush_speed_grip};
+use crate::js;
 use lc_math::det64;
 
 /// Floor of `1 + κ` in the theoretical slips.
@@ -143,8 +152,19 @@ pub fn strip_loads(fz: f64, shares: &[f64; 3], strip_dz: &[f64; 3], strip_rate: 
     l
 }
 
-/// The brush's forces at `inp`. Writes `out`.
+/// The combined adhesion use `(|tx|^e + |ty|^e)^(1/e)` of a strip (the Euclidean norm at `e = 2`).
+fn combined_theta(tx: f64, ty: f64, exponent: f64) -> f64 {
+    if exponent == 2.0 { det64::sqrt(tx * tx + ty * ty) } else { js::pow(js::pow(tx.abs(), exponent) + js::pow(ty.abs(), exponent), 1.0 / exponent) }
+}
+
+/// The brush's forces at `inp` on its own sliding-speed level (`p.slide_level`). Writes `out`.
 pub fn brush_v4(p: &BrushV4Params, inp: &BrushV4Input, out: &mut BrushV4Output) {
+    brush_v4_curve(p, None, inp, out);
+}
+
+/// The brush's forces at `inp`, on the compound's own curve `curve` when given (see the module notes), else on
+/// `p.slide_level`. Writes `out`.
+pub fn brush_v4_curve(p: &BrushV4Params, curve: Option<&BrushTyre>, inp: &BrushV4Input, out: &mut BrushV4Output) {
     *out = BrushV4Output::default();
     let fz = inp.fz;
     if fz.is_nan() || fz <= 0.0 {
@@ -152,39 +172,54 @@ pub fn brush_v4(p: &BrushV4Params, inp: &BrushV4Input, out: &mut BrushV4Output) 
     }
     let tan_peak = p.tan_peak.max(1e-4);
     let peak_x = tan_peak / p.long_stiffness_mult.max(1e-3);
-    out.cornering_stiffness = 3.0 * inp.mu_y * fz / tan_peak;
-    out.long_stiffness = 3.0 * inp.mu_x * fz / peak_x;
+    let (exponent, fullness) = curve.map_or((2.0, 0.0), |t| (t.exponent, t.fullness));
+    out.cornering_stiffness = 3.0 * (1.0 + fullness) * inp.mu_y * fz / tan_peak;
+    out.long_stiffness = 3.0 * (1.0 + fullness) * inp.mu_x * fz / peak_x;
     let rolling = (1.0 + inp.kappa).max(MIN_ROLLING_SHARE);
     let sx = inp.kappa / rolling;
     let sy = (inp.tan_alpha - inp.tan_alpha_camber) / rolling;
     let v_slide = det64::sqrt(inp.vsx * inp.vsx + inp.vsy * inp.vsy);
     let slide_drop = (1.0 - p.slide_level.clamp(0.0, 1.0)) * (1.0 - det64::exp(-v_slide / SLIDE_REF_MS));
     let loads = strip_loads(fz, &inp.shares, &inp.strip_dz, p.strip_rate_n_m);
+    // θ per axis: C_s σ / (3 μ Fz_s), C_s = μ Fz / peak
+    let strip_theta = |fz_s: f64| {
+        let share3 = 3.0 * fz_s / fz;
+        let tx = sx / (peak_x * share3);
+        let ty = sy / (tan_peak * share3);
+        (tx, ty, combined_theta(tx, ty, exponent))
+    };
+    // The compound's curve: its fall past the peak over the tyre's normalised slip (where its most loaded strip is) and
+    // its grip loss with sliding speed, on the whole patch
+    let curve_scale = curve.map(|t| {
+        let heavy = js::max(loads[0], js::max(loads[1], loads[2]));
+        let u = strip_theta(heavy).2;
+        let post = if u > 1.0 { brush_curve(t, u, 1.0) } else { 1.0 };
+        post * brush_speed_grip(t, v_slide, u)
+    });
     let a = p.half_length_m;
     let mut mz = 0.0;
     let mut trail_w = 0.0;
     let mut trail_sum = 0.0;
     for s in 0..3 {
         let fz_s = loads[s];
-        let share3 = 3.0 * fz_s / fz;
-        // θ per axis: C_s σ / (3 μ Fz_s), C_s = μ Fz / peak
-        let tx = sx / (peak_x * share3);
-        let ty = sy / (tan_peak * share3);
-        let theta = det64::sqrt(tx * tx + ty * ty);
+        let (tx, ty, theta) = strip_theta(fz_s);
         let (gx, gy, trail) = if theta < 1.0 {
-            // F_i = μ_i Fz_s θ_i (3 − 3θ + θ²)
-            let g = 3.0 - 3.0 * theta + theta * theta;
+            // F_i = μ_i Fz_s θ_i ((1 + f) 3 (1 − θ)² + θ (3 − 2θ)), 3 − 3θ + θ² at f = 0
+            let free = 1.0 - theta;
+            let g = (1.0 + fullness) * 3.0 * free * free + theta * (3.0 - 2.0 * theta);
             (tx * g, ty * g, pneumatic_trail(a, theta))
         } else {
             (tx / theta, ty / theta, 0.0)
         };
-        let lambda = if theta > 1.0 {
-            let past = 1.0 - 1.0 / theta;
-            past * past
-        } else {
-            0.0
-        };
-        let mu_scale = 1.0 - slide_drop * lambda;
+        let mu_scale = curve_scale.unwrap_or_else(|| {
+            let lambda = if theta > 1.0 {
+                let past = 1.0 - 1.0 / theta;
+                past * past
+            } else {
+                0.0
+            };
+            1.0 - slide_drop * lambda
+        });
         let fx_s = inp.mu_x * mu_scale * fz_s * gx;
         let fy_s = -inp.mu_y * mu_scale * fz_s * gy;
         out.strip_fz[s] = fz_s;
@@ -239,6 +274,47 @@ mod tests {
         assert!((o.fy / 1e-5 + c).abs() / c < 1e-3, "{} vs {c}", o.fy / 1e-5);
         assert!((o.pneumatic_trail_m - 0.08 / 3.0).abs() < 1e-4);
         assert!((o.cornering_stiffness - c).abs() < 1e-6);
+    }
+
+    #[test]
+    fn on_the_compound_curve_an_even_load_follows_the_v3_brush_in_pure_slip() {
+        use crate::brush_tyre::{BrushForces, brush_forces};
+        let t = BrushTyre {
+            tan_peak0: 0.12,
+            tan_peak_per_ref_load: 0.0,
+            peak_load_ref_n: 4000.0,
+            peak_pressure_gain: 0.0,
+            long_stiffness_mult: 1.2,
+            exponent: 2.2,
+            fullness: 0.2,
+            falloff_level: 0.85,
+            falloff_speed: 4.0,
+            speed_sensitivity: 0.002,
+            relaxation_length: 0.1,
+        };
+        let p = BrushV4Params { long_stiffness_mult: t.long_stiffness_mult, ..params() };
+        let speed = 30.0;
+        for k in 1..=60 {
+            let s = 0.4 * f64::from(k) / 60.0;
+            // Lateral
+            let i = BrushV4Input { tan_alpha: s, vsy: speed * s, ..input(0.0) };
+            let mut o = BrushV4Output::default();
+            brush_v4_curve(&p, Some(&t), &i, &mut o);
+            let mut b = BrushForces::default();
+            brush_forces(&t, 0.0, s, 0.12, &mut b);
+            let fy3 = -1.8 * 4000.0 * b.fy * brush_speed_grip(&t, speed * s, b.slip_norm);
+            assert!((o.fy - fy3).abs() < 1e-9 * fy3.abs().max(1.0), "lateral {s}: {} vs {fy3}", o.fy);
+            // Longitudinal
+            let i = BrushV4Input { kappa: s, vsx: speed * s, ..input(0.0) };
+            brush_v4_curve(&p, Some(&t), &i, &mut o);
+            brush_forces(&t, s, 0.0, 0.12, &mut b);
+            let fx3 = 1.7 * 4000.0 * b.fx * brush_speed_grip(&t, speed * s, b.slip_norm);
+            assert!((o.fx - fx3).abs() < 1e-9 * fx3.abs().max(1.0), "longitudinal {s}: {} vs {fx3}", o.fx);
+        }
+        // The slope at zero slip carries the fullness
+        let mut o = BrushV4Output::default();
+        brush_v4_curve(&p, Some(&t), &input(1e-6), &mut o);
+        assert!((o.fy / 1e-6 + o.cornering_stiffness).abs() / o.cornering_stiffness < 1e-4);
     }
 
     #[test]

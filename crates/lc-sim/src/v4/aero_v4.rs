@@ -12,8 +12,10 @@
 //! own table: its stall height `rh_stall_m` is that peak, and below it the downforce falls as the table says. A
 //! floor whose table only rises as it nears the road has no stall in its data; for it the map synthesises one at
 //! [`STALL_SYNTH_M`], the downforce falling smoothly to [`STALL_KEEP`] of its value over [`STALL_WIDTH_M`] below
-//! (the venturi throat choking as the flow separates). `floor_stall_fraction` is the share of the floors' unstalled
-//! downforce lost at a knot.
+//! (the venturi throat choking as the flow separates). A floor element whose table is flat has no ground effect, so
+//! no throat to choke, and gets none: such entries carry bodywork lift or downforce that does not change with height,
+//! and a stall synthesised on one that lifts would add downforce as the car nears the road. `floor_stall_fraction` is
+//! the share of the floors' unstalled downforce lost at a knot.
 //!
 //! **Wing clicks.** A click turns every front-wing element by [`WING_CLICK_DEG`]`[0]` and every rear-wing element by
 //! `[1]`; [`AeroMap4D::set_clicks`] resamples the map in place (no allocation).
@@ -174,7 +176,8 @@ fn lut(points: &[[f64; 2]]) -> Lut {
     Lut::new(points).expect("a config table is a valid Lut")
 }
 
-/// The knot where a ground-height table peaks (its first, if several): `(x, is_lowest_knot)`.
+/// The knot where a ground-height table peaks (its first, if several): `(x, rises_to_the_road)`, the second true
+/// when the peak is the lowest knot of a table that is not flat (the table only rises as it nears the road).
 fn table_peak(points: &[[f64; 2]]) -> (f64, bool) {
     let mut best = 0;
     for (i, p) in points.iter().enumerate() {
@@ -182,7 +185,8 @@ fn table_peak(points: &[[f64; 2]]) -> (f64, bool) {
             best = i;
         }
     }
-    (points.get(best).map_or(0.0, |p| p[0]), best == 0)
+    let rises = best == 0 && points.iter().any(|p| p[1] < points[0][1]);
+    (points.get(best).map_or(0.0, |p| p[0]), rises)
 }
 
 impl AeroMap4D {
@@ -483,5 +487,13 @@ mod tests {
         let lo = m.sample(f - eps, r, y, o);
         let hi = m.sample(f + eps, r, y, o);
         assert!((lo.cl_a_front - hi.cl_a_front).abs() < 1e-6);
+    }
+
+    #[test]
+    fn only_a_floor_table_rising_to_the_road_gets_a_synthesised_stall() {
+        assert_eq!(table_peak(&[[0.0, 1.3], [0.02, 1.1], [0.05, 1.0]]), (0.0, true));
+        assert_eq!(table_peak(&[[0.0, 0.0], [0.005, 1.2], [0.05, 1.0]]), (0.005, false));
+        // Flat: no ground effect, no throat to choke
+        assert_eq!(table_peak(&[[-10.0, 1.0], [10.0, 1.0]]), (-10.0, false));
     }
 }
