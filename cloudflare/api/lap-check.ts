@@ -38,6 +38,9 @@ export function checkLap(raw: unknown): LapCheck {
   // Assists, realism, tyre, surface and physics revision are shown with the lap; laps without them come from an outdated game
   const conditions = parseLapConditions(raw.conditions);
   if (!conditions) return bad("Missing lap conditions. Update the game and try again");
+  // A lap on the V4 physics (`?sim=v4`, `LapConditions.sim`) is a test of the next engine: the game never sends one
+  // (`lapGoesOnBoards`), and one sent anyway (a changed client) is refused, so neither it nor its ghost reaches a board
+  if (conditions.sim === "v4") return bad("Laps on the V4 test physics stay off the online boards");
 
   const trackId = raw.trackId;
   if (typeof trackId !== "string" || !TRACK_ID_RE.test(trackId)) return bad("Invalid trackId");
