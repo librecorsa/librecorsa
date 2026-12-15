@@ -708,7 +708,8 @@ fn reads_what_go_s_release_tool_makes() {
 
 #[test]
 fn the_staged_launcher_must_say_the_manifests_version() {
-    // The real launcher, for this system, run with --version alone
+    // The real launcher, for this system, run with --version alone (it says the version it was built with:
+    // LIBRECORSA_VERSION, or "dev")
     let base = TempDir::new("update-run");
     let goos = release::host_goos();
     let root = base.0.join(release::archive_root(goos));
@@ -717,13 +718,13 @@ fn the_staged_launcher_must_say_the_manifests_version() {
     std::fs::copy(env!("CARGO_BIN_EXE_librecorsa"), &program).unwrap();
     write(&apply_join(&root, release::resources(goos)).join("game/index.html"), b"x");
     let timeout = Duration::from_secs(30);
-    update::check_staged(&root, goos, lc_desktop::VERSION, timeout).unwrap();
+    update::check_staged(&root, goos, lc_desktop::RELEASE_VERSION, timeout).unwrap();
     let e = update::check_staged(&root, goos, "99.0.0", timeout).unwrap_err();
     assert!(e.contains("says"), "{e}");
     std::fs::remove_dir_all(apply_join(&root, release::resources(goos)).join("game")).unwrap();
-    assert_eq!(update::check_staged(&root, goos, lc_desktop::VERSION, timeout).unwrap_err(), "the update holds no game");
+    assert_eq!(update::check_staged(&root, goos, lc_desktop::RELEASE_VERSION, timeout).unwrap_err(), "the update holds no game");
     std::fs::remove_file(&program).unwrap();
-    assert_eq!(update::check_staged(&root, goos, lc_desktop::VERSION, timeout).unwrap_err(), "the update holds no launcher");
+    assert_eq!(update::check_staged(&root, goos, lc_desktop::RELEASE_VERSION, timeout).unwrap_err(), "the update holds no launcher");
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
