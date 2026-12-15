@@ -32,6 +32,7 @@ import {
 } from "@/lib/sim/transport/abi";
 import type { HotTelemetrySource } from "./hot-hud-writer";
 import type { V4LapClock } from "@/lib/sim/v4-lap-clock";
+import { V4_FFB_TO_WHEEL } from "@/lib/input/v4-ffb";
 
 /** Samples in each trace ring: 4 s at 60 Hz */
 export const TRACE_LEN = 240;
@@ -82,6 +83,7 @@ export interface SabHudSnapshot {
   /** Delta to the best lap (s, + slower) */
   deltaBestS: number;
   rackTorqueNm: number;
+  /** The frame's `ffb_norm` as V4 publishes it (the mirror's `ffbTorqueNorm` is it in the wheel's sign, v4-ffb.ts) */
   ffbNorm: number;
   wakeDfDeficit: number;
   wakeCoolingDeficit: number;
@@ -479,7 +481,9 @@ export class SabHudRuntime implements HotTelemetrySource {
     r.ersDeployKw = dv.getFloat32(fb + F.ers_deploy_kw.offset, true);
     r.ersHarvestKw = dv.getFloat32(fb + F.ers_harvest_kw.offset, true);
     m.mgukPowerKw = r.ersDeployKw - r.ersHarvestKw;
-    m.ffbTorqueNorm = dv.getFloat32(fb + F.ffb_norm.offset, true);
+    // In the wheel's sign, as the game's car gives it (v4-ffb.ts): V4 publishes the opposite
+    r.ffbNorm = dv.getFloat32(fb + F.ffb_norm.offset, true);
+    m.ffbTorqueNorm = V4_FFB_TO_WHEEL * r.ffbNorm;
     m.activeAeroMode = dv.getUint8(fb + F.active_aero_mode.offset) === AERO_MODE.X_MODE ? "X_MODE" : "Z_MODE";
     const clock = this.lapClock;
     // With a lap clock the page places the car on the lap (`placeOnLap`): a V4 frame without an AI track carries the
@@ -556,7 +560,6 @@ export class SabHudRuntime implements HotTelemetrySource {
     r.shiftRpm = dv.getFloat32(fb + F.shift_rpm.offset, true);
     r.deltaBestS = dv.getFloat64(fb + F.delta_best_s.offset, true);
     r.rackTorqueNm = dv.getFloat32(fb + F.rack_torque_nm.offset, true);
-    r.ffbNorm = m.ffbTorqueNorm ?? 0;
     r.wakeDfDeficit = dv.getFloat32(fb + F.wake_df_deficit.offset, true);
     r.wakeCoolingDeficit = dv.getFloat32(fb + F.wake_cooling_deficit.offset, true);
     r.backendMode = dv.getUint32(fb + F.backend_mode.offset, true);

@@ -184,7 +184,7 @@ function mismatches(rt: SabHudRuntime, v: HudFrameView): string[] {
   eq("fuelKg", t.fuelKg, g(F.fuel_kg));
   eq("ersBatteryPercent", t.ersBatteryPercent, (100 * g(F.ers_energy_j)) / g(F.ers_capacity_j));
   eq("mgukPowerKw", t.mgukPowerKw, g(F.ers_deploy_kw) - g(F.ers_harvest_kw));
-  eq("ffbTorqueNorm", t.ffbTorqueNorm, g(F.ffb_norm));
+  eq("ffbTorqueNorm (the wheel's sign)", t.ffbTorqueNorm, -g(F.ffb_norm));
   eq("activeAeroMode", t.activeAeroMode, g(F.active_aero_mode) === AERO_MODE.X_MODE ? "X_MODE" : "Z_MODE");
   eq("trackDistanceM", t.trackDistanceM, g(F.track_s_m));
   eq("lateralOffsetM", t.lateralOffsetM, g(F.lateral_offset_m));
