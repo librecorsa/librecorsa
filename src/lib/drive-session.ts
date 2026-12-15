@@ -2205,6 +2205,8 @@ export class DriveSession {
      * listeners of the drawn car (engine and kerb audio, pad rumble, DualSense, the UDP feed, the camera) read this one
      */
     let v4CarTel: CarTelemetry | null = null;
+    /** V4 drew the player's car last frame (its laps are not the TS car's to record) */
+    let v4DrewCar = false;
     const v4Car = { vehicle: vehicleNow, chassis: this.snapshot.chassisSetup, position: v4Pos, quaternion: v4Quat, speedMs: 0 };
     /**
      * The chassis setup the TS car runs, which V4's car gets too: a time trial's lowest fuel (on the car's own baseline
@@ -9187,7 +9189,7 @@ export class DriveSession {
       // Laps: summary card, personal best (saved, and raced as the ghost) — practice only. Not the TS car's while V4
       // drives the drawn car: under V4 that car is a shadow on the same inputs, off V4's line, and its laps are not the
       // ones driven (none saved, raced as a ghost or sent to a board); the lap it is in when V4 lets go counts for nothing
-      if (driving && !aiField && !mpRace && !quali && v4CarTel !== null) {
+      if (driving && !aiField && !mpRace && !quali && v4DrewCar) {
         lapRecorder.invalidateCurrentLap();
       } else if (driving && !aiField && !mpRace && !quali) {
         // The pose the telemetry's lap time is from, not the one drawn this frame (`telemetryPose`)
@@ -10009,7 +10011,8 @@ export class DriveSession {
         if (v4Drawn) renderCarPos.copy(v4Pos);
         // V4's own tyres (its hubs at its pose) and telemetry for the rig, when V4 draws the car
         const v4Vis = v4Drawn && v4Play ? v4Play.drawnVisuals(v4Pos, v4Quat, physics, physics.groundQuery ?? null, drawDtS) : null;
-        v4CarTel = v4Vis?.telemetry ?? null;
+        v4CarTel = v4Drawn && v4Play ? v4Play.drawnTelemetry() : null;
+        v4DrewCar = v4Drawn;
         carRig.root.position.copy(renderCarPos);
         carRig.root.quaternion.copy(v4Drawn ? v4Quat : physics.worldQuaternion);
         // Watching: no car of its own on the road
@@ -10218,7 +10221,7 @@ export class DriveSession {
           }
         }
         // Resolve camera target: during replay, allow focusing any car (player or AI opponent) with full camera switching
-        let camCar: CameraRigCar = v4Drawn && v4Play ? v4Play.cameraCar(physics, v4Pos, v4Quat, v4Vis?.telemetry ?? null) : physics;
+        let camCar: CameraRigCar = v4Drawn && v4Play ? v4Play.cameraCar(physics, v4Pos, v4Quat, v4CarTel) : physics;
         let camCarPos: THREE.Vector3 = renderCarPos;
         let camCarVel: THREE.Vector3 = v4Drawn && v4Play && v4Play.drawnVelocity(v4Vel) ? v4Vel : carVelocityWorld;
         let camChassis: THREE.Object3D = carRig.chassisGroup;
@@ -11462,6 +11465,7 @@ export class DriveSession {
       void v4Play?.dispose();
       v4Play = null;
       v4CarTel = null;
+      v4DrewCar = false;
       if (v4Requested) webgpuKit?.v4Asphalt.enable(false);
       onlineTail = [];
       onlineTailOf = null;
