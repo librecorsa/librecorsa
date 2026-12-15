@@ -104,14 +104,14 @@ const ROOT = path.resolve(here, "../../../..");
 
 /** The digests crates/lc-wasm/tests/world_determinism.rs locks for the V4 scenario (the default physics) */
 const LOCKED_V4 = {
-  state_sha256: "e21b240ff88990f6875602f72f0f8f1f83297bad55da3fa2c49ac170c00e0071",
-  sab_sha256: "bae1d2cdcff0e070705035ae71f4d35193ced55b032aef1c86fd6b18180c8ad1",
-  sab_chain_sha256: "929890fb13644ed9725b24d3c417ec93a7a2cd5c38846aab7b22d4bb4cd09484",
+  state_sha256: "1a1ddcfd4e7b0b1ea3d9046b0460d27a6fa60855aa818ef6bd58b427a079f892",
+  sab_sha256: "b118220e8ceb3a8b94aa29bc71c238f37c694b124b4cfc3d1eab3abfc6b91bf3",
+  sab_chain_sha256: "fe528ce56e8f99a3873329e1840bd6662a125e3f94fddfc96a56c3fc62a2efbb",
 };
 /** A digest as the checks name it: its first 8 and last 4 hex digits */
 const short = (h: string): string => `${h.slice(0, 8)}…${h.slice(-4)}`;
 /** ... and for the V3 scenario on `WasmSimWorld.new_v3()` */
-const LOCKED_V3_STATE_SHA256 = "9303868627d3d340643a3a6c85e8e9b17528f49cbcc21de626278ab23db0b448";
+const LOCKED_V3_STATE_SHA256 = "34869208978d7acae7ae947c9a57a5ec36b056982170cb77e82b74deae02c8e4";
 const LOCKED_STATE_SHA256 = LOCKED_V4.state_sha256;
 
 interface ScenarioOp {
