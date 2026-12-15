@@ -21,10 +21,14 @@
 //! sidecar {type:"ffbStatus", nativeFfbActive, suppressWebHid, errorCode?}   whenever the wheel changes
 //! ```
 //!
-//! Binary frames (`lc_sim::abi::encode_ws_frame`): INPUT from the page; after each `step`, before its ack, POSES (the
-//! grid up to its last car), HUD (`backend_mode` NATIVE_SIDECAR), FLUX and FFB (the step's samples, oldest first).
-//! The player's newest FFB sample also goes to the wheel ([`crate::wheel`]); a session that ends or sends
-//! `stop {zeroForce:true}` leaves it at zero.
+//! Binary frames (`lc_sim::abi::encode_ws_frame`): INPUT from the page. As the WASM worker's `autoStep` does
+//! (`wasm-sim-worker.ts`), each INPUT advances the world by its command's `frame_dt_s` (whole fixed steps, the rest
+//! carried, at most [`MAX_COMMAND_DT_S`] a command): that is how the page's live loop drives it, one INPUT per display
+//! frame. A hello with `autoStep: false` turns that off, and only `step` requests move the world (replays, headless
+//! checks). After each advance or `step` (before the `step`'s ack): POSES (the grid up to its last car), HUD
+//! (`backend_mode` NATIVE_SIDECAR), FLUX and FFB (the steps' samples, oldest first). The player's newest FFB sample of
+//! each advance also goes to the wheel ([`crate::wheel`]); a session that ends or sends `stop {zeroForce:true}`
+//! leaves it at zero.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -47,6 +51,10 @@ use crate::wheel::{Feeder, Wheel};
 
 /// Close code for a page built against another ABI (the page does not reconnect).
 pub const CLOSE_ABI_MISMATCH: u16 = 4400;
+/// Most sim time one command advances (s): a stalled page does not make the sim run away (`wasm-sim-worker.ts`).
+pub const MAX_COMMAND_DT_S: f64 = 0.1;
+/// Most fixed steps one command or one `step` runs.
+pub const MAX_STEPS_PER_CALL: u32 = 1000;
 
 /// The ABI layout fingerprint, lower-case hex (the page's `EXPECTED_ABI_SHA256`).
 #[must_use]
@@ -160,6 +168,10 @@ struct Session {
     greeted: Arc<AtomicBool>,
     /// This session keeps the wheel open
     holds_wheel: bool,
+    /// Each INPUT advances the world by its frame time
+    auto_step: bool,
+    /// Sim time asked for and not yet stepped (s)
+    carry_s: f64,
     frame: Vec<u8>,
 }
 
@@ -174,6 +186,8 @@ impl Session {
             out,
             greeted,
             holds_wheel: false,
+            auto_step: true,
+            carry_s: 0.0,
             frame: vec![0; WS_FRAME_HEADER_BYTES + size_of::<CarPoseFrame>() * MAX_GRID_CARS],
         }
     }
@@ -249,6 +263,9 @@ impl Session {
             let _ = self.out.send(FromSim::Close(CLOSE_ABI_MISMATCH, "ABI mismatch"));
             return false;
         }
+        if msg.get("autoStep") == Some(&Value::Bool(false)) {
+            self.auto_step = false;
+        }
         self.greeted.store(true, Ordering::SeqCst);
         self.send_text(&self.config.wheel.state().ffb_status_json());
         true
@@ -265,6 +282,22 @@ impl Session {
         let at = abi::sab_cmd_offset(0);
         let n = size_of::<InputCommand>();
         self.image[at..at + n].copy_from_slice(&msg[h.payload_offset..h.payload_offset + n]);
+        if self.auto_step {
+            self.advance();
+        }
+    }
+
+    /// The command now in the image advances the world by its frame time (the worker's `advance`).
+    fn advance(&mut self) {
+        let dt = InputCommand::read_le(&self.image[abi::sab_cmd_offset(0)..]).frame_dt_s;
+        self.carry_s += if dt.is_finite() && dt > 0.0 { dt.min(MAX_COMMAND_DT_S) } else { 0.0 };
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let steps = ((self.carry_s / abi::FIXED_DT_S + 1e-9).floor() as u32).min(MAX_STEPS_PER_CALL);
+        if steps == 0 {
+            return;
+        }
+        self.carry_s = (self.carry_s - f64::from(steps) * abi::FIXED_DT_S).max(0.0);
+        let _ = self.step(steps);
     }
 
     fn control(&mut self, kind: &str, m: &Value) -> Result<Value, String> {
@@ -369,10 +402,12 @@ impl Session {
         let _ = self.out.send(FromSim::Binary(self.frame[..total].to_vec()));
     }
 
+    /// Zero force and the wheel let go of, if this session drives it (a probe that only traded hellos leaves force
+    /// another session or the relay drives alone).
     fn let_go_of_wheel(&mut self) {
-        self.config.wheel.zero();
         if self.holds_wheel {
             self.holds_wheel = false;
+            self.config.wheel.zero();
             self.config.wheel.unhold();
         }
     }

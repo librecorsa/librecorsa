@@ -1,6 +1,8 @@
 //! The native sidecar over a real WebSocket, as the page drives it (`sidecar-transport.ts`, `v4-transport.ts`):
-//! the hello and its 4400 on a mismatch, the locked V4 scenario replayed request by request with its INPUT frames,
-//! every binary frame decoded back into the shared buffer's image, and the wheel zeroed by `stop {zeroForce:true}`.
+//! the hello and its 4400 on a mismatch, the locked V4 scenario replayed with its INPUT frames (as the live page does,
+//! each INPUT advancing the world by its frame time, and request by request with `autoStep: false`), every binary
+//! frame decoded back into the shared buffer's image, every request the page sends, and the wheel zeroed by
+//! `stop {zeroForce:true}`.
 
 mod common;
 
@@ -93,6 +95,15 @@ fn hello(abi_sha: &str, abi_version: u32) -> Message {
     Message::text(json!({"type": "hello", "abiSha256": abi_sha, "abiVersion": abi_version, "wsFrameVersion": 1, "client": "librecorsa-web"}).to_string())
 }
 
+/// How the page moves the world.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Drive {
+    /// The live page: each INPUT advances it by its frame time
+    Live,
+    /// `autoStep: false`, then `step` requests
+    Lockstep,
+}
+
 async fn next(ws: &mut Ws) -> Message {
     tokio::time::timeout(Duration::from_secs(30), ws.next()).await.expect("no message in 30 s").expect("socket ended").expect("socket error")
 }
@@ -108,9 +119,13 @@ struct Page {
 }
 
 impl Page {
-    async fn open(port: u16) -> Self {
+    async fn open(port: u16, drive: Drive) -> Self {
         let mut ws = connect(port).await;
-        ws.send(hello(ABI, 1)).await.unwrap();
+        let mut h = json!({"type": "hello", "abiSha256": ABI, "abiVersion": 1, "wsFrameVersion": 1, "client": "librecorsa-web"});
+        if drive == Drive::Lockstep {
+            h["autoStep"] = json!(false);
+        }
+        ws.send(Message::text(h.to_string())).await.unwrap();
         let mut page = Self { ws, next_id: 1, texts: Vec::new(), image: vec![0; SAB_TOTAL_BYTES], frames: 0, hud_modes: Vec::new() };
         let h = page.wait_text(|v| v["type"] == "hello").await;
         assert_eq!((h["abiSha256"].as_str(), h["abiVersion"].as_u64(), h["wsFrameVersion"].as_u64()), (Some(ABI), Some(1), Some(1)));
@@ -177,15 +192,26 @@ impl Page {
     }
 
     /// A request `{...body, type, id}`, answered with its ack (an error fails the test).
-    async fn control(&mut self, kind: &str, mut body: Value) -> Value {
+    async fn control(&mut self, kind: &str, body: Value) -> Value {
+        let r = self.ask(kind, body).await;
+        assert_eq!(r["type"], "ack", "{kind}: {r}");
+        r
+    }
+
+    /// A request `{...body, type, id}` and its answer, ack or error.
+    async fn ask(&mut self, kind: &str, mut body: Value) -> Value {
         let id = self.next_id;
         self.next_id += 1;
         body["type"] = json!(kind);
         body["id"] = json!(id);
         self.ws.send(Message::text(body.to_string())).await.unwrap();
-        let r = self.wait_text(|v| v["id"] == id).await;
-        assert_eq!(r["type"], "ack", "{kind}: {r}");
-        r
+        self.wait_text(|v| v["id"] == id).await
+    }
+
+    async fn wait_frames(&mut self, n: usize) {
+        while self.frames < n {
+            self.take().await;
+        }
     }
 
     async fn input(&mut self, cmd: &InputCommand) {
@@ -198,7 +224,7 @@ impl Page {
 }
 
 /// The scenario over the socket: the images the frames rebuilt (one per call), and the state digest.
-async fn replay(page: &mut Page, f: &Value) -> (Vec<Vec<u8>>, String) {
+async fn replay(page: &mut Page, f: &Value, drive: Drive) -> (Vec<Vec<u8>>, String) {
     for op in f["ops"].as_array().unwrap() {
         match op["op"].as_str().unwrap() {
             "setup" => {
@@ -220,11 +246,19 @@ async fn replay(page: &mut Page, f: &Value) -> (Vec<Vec<u8>>, String) {
     }
     let mut images = Vec::new();
     for (k, c) in f["commands"].as_array().unwrap().iter().enumerate() {
-        page.input(&command(c, k)).await;
         let before = page.frames;
-        let ack = page.control("step", json!({"steps": STEPS})).await;
-        assert_eq!(ack["tickSeq"].as_u64(), Some(u64::from(STEPS) * (k as u64 + 1)));
-        assert_eq!(page.frames - before, 4, "POSES, HUD, FLUX and FFB before the step's ack");
+        page.input(&command(c, k)).await;
+        let tick = u64::from(STEPS) * (k as u64 + 1);
+        if drive == Drive::Lockstep {
+            let ack = page.control("step", json!({"steps": STEPS})).await;
+            assert_eq!(ack["tickSeq"].as_u64(), Some(tick));
+            assert_eq!(page.frames - before, 4, "POSES, HUD, FLUX and FFB before the step's ack");
+        } else {
+            // The command's 25 fixed steps (frame_dt_s = 0.05 s), and nothing more
+            page.wait_frames(before + 4).await;
+        }
+        let hud = HudFrame::read_le(&page.image[abi::sab_hud_offset(0)..]);
+        assert_eq!(u64::from(hud.tick_seq), tick);
         images.push(page.image.clone());
     }
     let hex = page.control("stateHash", json!({})).await["hex"].as_str().unwrap().to_owned();
@@ -275,13 +309,13 @@ async fn abi_mismatch_closes_4400() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn v4_scenario_hybrid_is_the_locked_digest() {
+async fn v4_scenario_live_on_the_hybrid_cadence_is_the_locked_digest() {
     let f = fixture();
     let expect = &f["expect"];
     let g = common::game();
     let s = common::start(&g, false).await;
-    let mut page = Page::open(s.port).await;
-    let (images, state) = replay(&mut page, &f).await;
+    let mut page = Page::open(s.port, Drive::Live).await;
+    let (images, state) = replay(&mut page, &f, Drive::Live).await;
     let (local, local_state) = in_process(&f, false);
 
     assert_eq!(state, expect["state_sha256"].as_str().unwrap(), "canonical state over the socket");
@@ -306,8 +340,8 @@ async fn v4_scenario_full_2khz_matches_in_process_and_zeroes_the_wheel() {
     let f = fixture();
     let g = common::game();
     let s = common::start(&g, true).await;
-    let mut page = Page::open(s.port).await;
-    let (images, state) = replay(&mut page, &f).await;
+    let mut page = Page::open(s.port, Drive::Lockstep).await;
+    let (images, state) = replay(&mut page, &f, Drive::Lockstep).await;
     let (local, local_state) = in_process(&f, true);
     assert_eq!(state, local_state, "full 2 kHz over the socket = in process");
     assert_ne!(state, f["expect"]["state_sha256"].as_str().unwrap(), "full 2 kHz is not the hybrid cadence");
@@ -336,6 +370,14 @@ async fn v4_scenario_full_2khz_matches_in_process_and_zeroes_the_wheel() {
     let active = page.texts.iter().rev().find(|v| v["type"] == "ffbStatus").unwrap().clone();
     assert_eq!(active["suppressWebHid"], true, "{active}");
 
+    // A probe that only trades hellos and goes leaves the force alone
+    let zeroes = log.events().iter().filter(|e| **e == DryEvent::StopAndZero).count();
+    let probe = Page::open(s.port, Drive::Live).await;
+    drop(probe);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(s.wheel.state().active, "a probe closing let go of the wheel");
+    assert_eq!(log.events().iter().filter(|e| **e == DryEvent::StopAndZero).count(), zeroes);
+
     // stop {zeroForce:true}: zero, and the wheel let go of
     page.control("stop", json!({"zeroForce": true})).await;
     let until = Instant::now() + Duration::from_secs(5);
@@ -353,8 +395,8 @@ async fn a_page_that_goes_leaves_the_wheel_at_zero() {
     let f = fixture();
     let g = common::game();
     let s = common::start(&g, true).await;
-    let mut page = Page::open(s.port).await;
-    replay(&mut page, &f).await;
+    let mut page = Page::open(s.port, Drive::Live).await;
+    replay(&mut page, &f, Drive::Live).await;
     let until = Instant::now() + Duration::from_secs(5);
     while !s.wheel.state().active {
         assert!(Instant::now() < until, "the wheel never opened");
@@ -367,4 +409,46 @@ async fn a_page_that_goes_leaves_the_wheel_at_zero() {
         assert!(Instant::now() < until, "the wheel was not zeroed when the page went");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+}
+
+fn synth_record(tag: &str) -> String {
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../lc-track/tests/oracle/collider_synth.txt")).unwrap();
+    let prefix = format!("{tag} ");
+    text.lines().find_map(|l| l.strip_prefix(&prefix)).unwrap().to_owned()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_request_the_page_sends() {
+    let g = common::game();
+    let s = common::start(&g, true).await;
+    let mut page = Page::open(s.port, Drive::Lockstep).await;
+    let (lctg, lctw) = (synth_record("lctg"), synth_record("lctw"));
+
+    // loadTrack: the collider in the request, or the game's own copy by id; never a path out of the folder
+    page.control("loadTrack", json!({"lctg": lctg, "lctw": lctw})).await;
+    std::fs::create_dir_all(g.game.join("sim")).unwrap();
+    std::fs::write(g.game.join("sim/synth.lctg"), BASE64.decode(&lctg).unwrap()).unwrap();
+    page.control("loadTrack", json!({"trackId": "synth"})).await;
+    for bad in ["../synth", "sim/synth", "", "a.b"] {
+        let r = page.ask("loadTrack", json!({"trackId": bad})).await;
+        assert_eq!(r["type"], "error", "{bad:?}: {r}");
+    }
+    let r = page.ask("loadTrack", json!({"trackId": "rwanda_official"})).await;
+    assert_eq!(r["type"], "error");
+    assert!(r["message"].as_str().unwrap().contains("no collider for track rwanda_official"), "{r}");
+    let r = page.ask("loadTrack", json!({"lctg": "AAAA"})).await;
+    assert_eq!(r["type"], "error", "{r}");
+
+    // loadCar is spawnCar; registerCarConfig refuses what isn't a car config
+    page.control("loadCar", json!({"carIdx": 0, "vehicleCode": 0, "x": 0.0, "y": 0.6, "z": 0.0, "yawRad": 0.0, "speedMs": 0.0})).await;
+    let r = page.ask("registerCarConfig", json!({"vehicleCode": 7, "json": "{not json"})).await;
+    assert_eq!(r["type"], "error", "{r}");
+    let r = page.ask("spawnCar", json!({"carIdx": 20, "vehicleCode": 0, "x": 0.0, "y": 0.6, "z": 0.0, "yawRad": 0.0, "speedMs": 0.0})).await;
+    assert_eq!(r["type"], "error", "car 20 is past the grid: {r}");
+    let r = page.ask("step", json!({"steps": 0})).await;
+    assert_eq!(r["type"], "error", "{r}");
+    let r = page.ask("teleport", json!({})).await;
+    assert_eq!(r["type"], "error", "{r}");
+    page.control("step", json!({"steps": 5})).await;
+    assert_eq!(page.control("stateHash", json!({})).await["hex"].as_str().map(str::len), Some(64));
 }
