@@ -10,7 +10,7 @@ use lc_track::SurfaceKind;
 
 use super::helpers::*;
 use super::state::{VehiclePhysics, WheelState};
-use crate::brake_physics::{evaluate_brake_pad_mu_factor, step_brake_disc_thermal};
+use crate::brake_physics::step_brake_disc_thermal;
 use crate::config::SurfaceCooling;
 use crate::js;
 use crate::tyre_aux::{DirtSurface, advance_tread_dirt, wear_grip_multiplier};
@@ -296,8 +296,7 @@ impl VehiclePhysics {
 
     /// V4: one corner's heat step. The tread, carcass, gas and rim temperatures are read from the wheel state, run
     /// through the V4 network (`thermal_v4`) on the brush strips' averaged sliding power and written back; the pad,
-    /// curing and gas mass stay with the V4 state. Wear, dirt and the disc run as in V3; the pad's interface
-    /// temperature sets the brake's friction.
+    /// curing and gas mass stay with the V4 state. Wear, dirt, the disc and the brake's friction run as in V3.
     #[allow(clippy::too_many_lines)]
     fn update_thermal_v4_corner(&mut self, i: usize, dt: f64, car_speed_ms: f64) {
         let w_wetness = self.wheel_wetness(i);
@@ -381,8 +380,8 @@ impl VehiclePhysics {
         let l = rt.layers;
         let (sub_cap, core_cap) = (l.c_sub * size, l.c_core * size);
         w.core_temp_c = (sub_cap * (c.t_bulk[0] + c.t_bulk[1] + c.t_bulk[2]) / 3.0 + core_cap * c.t_carcass) / (sub_cap + core_cap);
-        // The pad's friction follows its interface with the disc: weak cold, fading hot
-        w.brake_disc.mu_factor = evaluate_brake_pad_mu_factor(c.pad_interface_c, self.brake_compound, w.brake_disc.pad_glazing_factor, pad_curve);
+        // The pad's friction is the disc step's, by the disc's surface temperature, as in V3: the pad curves are
+        // written against that temperature, so the V4 pad node (its own heat) does not set it
 
         let fric_in = th.slip_heat_share * (strip_power_w[0] + strip_power_w[1] + strip_power_w[2]) * heat_scale;
         w.flash_temp_c = step_band_flash_temps(&mut w.band_flash_c, &shares, fric_in, w.combined_slip, v, w_wetness, size, dt);

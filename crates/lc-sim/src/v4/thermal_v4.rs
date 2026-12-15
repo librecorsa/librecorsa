@@ -320,7 +320,7 @@ pub struct ThermalV4Corner {
     /// A puncture's leak coefficient (1/s); 0 sealed.
     pub leak_per_s: f64,
     pub pressure_psi: f64,
-    /// The pad-disc interface temperature the pad's friction follows (°C).
+    /// The pad-disc interface temperature (°C): telemetry. The pad's friction follows the disc's surface, as in V3.
     pub pad_interface_c: f64,
 }
 

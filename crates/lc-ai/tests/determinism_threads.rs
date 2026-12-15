@@ -75,8 +75,8 @@ const STEPS_V4: u64 = 300;
 const EXPECT: [(PhysicsModel, bool, &str); 4] = [
     (PhysicsModel::V3, false, "d30d2fe66c486ad55b357c64a1ff3bf27987abe0692e3e5268062cf1eea42843"),
     (PhysicsModel::V3, true, "07ea88bd4726614398e1c594bf900230ad8b4818d5876af3da64f645bc4b1a94"),
-    (PhysicsModel::V4, false, "927cb18a489a2eb82dd5e8007fef2a4570693157784df860a1a149027420f4fc"),
-    (PhysicsModel::V4, true, "e018fbe881aebb61750ee5414249a0ebbd1997339623d712b1edde9d0acb9eef"),
+    (PhysicsModel::V4, false, "3aba170f2a20399d0fe810c54f0e2849030a41469257e4e258a24881066540b9"),
+    (PhysicsModel::V4, true, "57b796e05411de1b20a674e6cab1a166285bef9957e06c5101ca22428736e8fd"),
 ];
 const CODES: [&str; MAX_GRID_CARS] =
     ["YOU", "A01", "A02", "A03", "A04", "A05", "A06", "A07", "A08", "A09", "A10", "A11", "A12", "A13", "A14", "A15", "A16", "A17", "A18", "A19"];
