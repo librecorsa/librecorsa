@@ -104,10 +104,12 @@ const ROOT = path.resolve(here, "../../../..");
 
 /** The digests crates/lc-wasm/tests/world_determinism.rs locks for the V4 scenario (the default physics) */
 const LOCKED_V4 = {
-  state_sha256: "61b6194c0a4b566be2f2edc4b6843fe74149aeabcbbd25f75ad009ec125d0098",
-  sab_sha256: "bff30ca7314d24eb2d820049d9f630db6f47af25012267ba99c56509082a250f",
-  sab_chain_sha256: "028584222b7860a6dd0515f39129c5f31e747dcf7be36f80b853dba2b533c180",
+  state_sha256: "e21b240ff88990f6875602f72f0f8f1f83297bad55da3fa2c49ac170c00e0071",
+  sab_sha256: "bae1d2cdcff0e070705035ae71f4d35193ced55b032aef1c86fd6b18180c8ad1",
+  sab_chain_sha256: "929890fb13644ed9725b24d3c417ec93a7a2cd5c38846aab7b22d4bb4cd09484",
 };
+/** A digest as the checks name it: its first 8 and last 4 hex digits */
+const short = (h: string): string => `${h.slice(0, 8)}…${h.slice(-4)}`;
 /** ... and for the V3 scenario on `WasmSimWorld.new_v3()` */
 const LOCKED_V3_STATE_SHA256 = "9303868627d3d340643a3a6c85e8e9b17528f49cbcc21de626278ab23db0b448";
 const LOCKED_STATE_SHA256 = LOCKED_V4.state_sha256;
@@ -551,9 +553,9 @@ async function main(): Promise<void> {
       });
       console.log(`      1b. ${mode} V4: state_sha256 ${v4.state} sab_sha256 ${v4.sab} sab_chain_sha256 ${v4.chain}`);
       check(`1b. ${mode} V4: ticks ${wantTicks(SCENARIO)}`, v4.ticks.join() === WANT_TICKS, v4.ticks.join());
-      check(`1b. ${mode} V4: state_sha256 = the locked c98b6614…2f2d`, v4.state === LOCKED_V4.state_sha256, v4.state);
-      check(`1b. ${mode} V4: sab_sha256 = the locked d02179ca…cd12`, v4.sab === LOCKED_V4.sab_sha256, v4.sab);
-      check(`1b. ${mode} V4: sab_chain_sha256 = the locked d19b350c…8dd0`, v4.chain === LOCKED_V4.sab_chain_sha256, v4.chain);
+      check(`1b. ${mode} V4: state_sha256 = the locked ${short(LOCKED_V4.state_sha256)}`, v4.state === LOCKED_V4.state_sha256, v4.state);
+      check(`1b. ${mode} V4: sab_sha256 = the locked ${short(LOCKED_V4.sab_sha256)}`, v4.sab === LOCKED_V4.sab_sha256, v4.sab);
+      check(`1b. ${mode} V4: sab_chain_sha256 = the locked ${short(LOCKED_V4.sab_chain_sha256)}`, v4.chain === LOCKED_V4.sab_chain_sha256, v4.chain);
       const dv = new DataView(v4.image.buffer);
       checkV4Fields(`1b. ${mode} V4`, dv, SAB_HUD_OFFSET, SAB_FLUX_OFFSET, (car) => SAB_POSES_OFFSET + car * CarPoseFrame.size);
       const last = fluxSummary(dv, SAB_FLUX_OFFSET);
