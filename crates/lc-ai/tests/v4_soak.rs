@@ -386,6 +386,11 @@ fn v4_soak_100_scenarios() {
             spring_rear_pct: if i % 2 == 0 { -30.0 } else { 30.0 },
             heave_inerter_front_pct: if i % 3 == 0 { 100.0 } else { -100.0 },
             heave_inerter_rear_pct: if i % 3 == 1 { 100.0 } else { -100.0 },
+            // The packers at their ends: no gap (riding on them) or the most
+            corner_packer_front_mm: if i % 2 == 0 { -15.0 } else { 25.0 },
+            corner_packer_rear_mm: if i % 4 < 2 { -15.0 } else { 25.0 },
+            heave_packer_front_mm: if i % 3 == 0 { -15.0 } else { 25.0 },
+            heave_packer_rear_mm: if i % 3 == 2 { -15.0 } else { 25.0 },
             ..ChassisSetup::default()
         };
         let speed = (300.0 + 2.0 * f64::from(i)) / 3.6;
@@ -405,16 +410,29 @@ fn v4_soak_100_scenarios() {
             }
             _ => flat_one(VEHICLE_CODE_LC26, speed, Some(&setup)),
         };
-        run(&mut w, b.kerb, &mut seen, |k, _, inp| {
+        // After the spawn has settled (25 steps): a kerb hit, a bump stop or packer in travel, the plank in contact
+        let (mut kerb, mut stop, mut plank_at_settle) = (false, false, 0.0);
+        run(&mut w, b.kerb, &mut seen, |k, w, inp| {
+            let v = &w.cars()[0].vehicle;
+            if k == 25 {
+                plank_at_settle = v.plank_log.contact_s.iter().sum::<f64>();
+            }
+            if k > 25 {
+                kerb |= v.wheels.iter().any(|wh| wh.kerb_hit.hit_n > 0.0);
+                stop |= v.wheels.iter().any(|wh| wh.bump_stop_travel > 0.0);
+            }
             inp[0] = VehicleInputs { throttle: 1.0, steer: weave(k, 0.01, 1.0), drs: Some(true), ..VehicleInputs::default() };
         });
         seen.scenarios += 1;
-        let v = &w.cars()[0].vehicle;
-        seen.extra[0] = seen.extra[0].max(v.wheels.iter().map(|wh| wh.kerb_hit.hit_n).fold(0.0, f64::max));
-        seen.extra[1] = seen.extra[1].max(v.plank_log.peak_n.iter().copied().fold(0.0, f64::max));
-        seen.extra[2] = seen.extra[2].max(-v.plank_log.min_clear_m.iter().copied().fold(f64::INFINITY, f64::min));
+        let plank = w.cars()[0].vehicle.plank_log.contact_s.iter().sum::<f64>() > plank_at_settle;
+        seen.extra[0] += f64::from(u8::from(kerb));
+        seen.extra[1] += f64::from(u8::from(stop));
+        seen.extra[2] += f64::from(u8::from(plank));
     }
-    groups.push(("b kerbs + bottoming (kerb hit N, plank peak N, -min plank clear m)", seen, t.elapsed().as_secs_f64()));
+    if !cfg!(debug_assertions) {
+        assert!(seen.extra[0] >= 12.0 && seen.extra[1] >= 12.0 && seen.extra[2] >= 1.0, "kerbs, stops, plank: {:?}", seen.extra);
+    }
+    groups.push(("b kerbs + bottoming (scenarios with a kerb hit, stop/packer travel, plank contact)", seen, t.elapsed().as_secs_f64()));
 
     // (c) 360 km/h through 1.0..5.0 mm of water, weaving
     let t = Instant::now();
@@ -424,13 +442,19 @@ fn v4_soak_100_scenarios() {
         let mut w = flat_one(VEHICLE_CODE_LC26, 100.0, None);
         w.set_water_mm(mm);
         let amp = 0.02 + 0.01 * f64::from(i % 5);
-        run(&mut w, b.wet, &mut seen, |k, _, inp| {
+        let mut lift = 0.0f64;
+        run(&mut w, b.wet, &mut seen, |k, w, inp| {
+            lift = lift.max(w.cars()[0].vehicle.wheels.iter().map(|wh| wh.hydroplane_ratio).fold(0.0, f64::max));
             inp[0] = VehicleInputs { throttle: 1.0, steer: weave(k, amp, 0.8), drs: Some(true), ..VehicleInputs::default() };
         });
         seen.scenarios += 1;
         seen.extra[0] = seen.extra[0].max(mm);
+        seen.extra[1] = seen.extra[1].max(lift);
     }
-    groups.push(("c wet 360 km/h (deepest water mm)", seen, t.elapsed().as_secs_f64()));
+    if !cfg!(debug_assertions) {
+        assert!(seen.extra[1] > 0.5, "the deepest water never lifted a tyre: {}", seen.extra[1]);
+    }
+    groups.push(("c wet 360 km/h (deepest water mm, highest hydroplane ratio)", seen, t.elapsed().as_secs_f64()));
 
     // (d) Punctures at speed: wheel i % 4, leak 0.02..2 /s, at a third of the run
     let t = Instant::now();
@@ -490,7 +514,8 @@ fn v4_soak_100_scenarios() {
     let mut seen = Seen::default();
     for i in 0..10u32 {
         let wind = 12.0 * f64::from(i + 1) / 10.0;
-        let angle = 0.5 * core::f64::consts::PI * f64::from(i % 4) / 3.0;
+        // Across the cars' heading (+z) at 0, turned 30° more per step back from the strongest
+        let angle = 0.5 * core::f64::consts::PI * f64::from((9 - i) % 4) / 3.0;
         let mut w = SimWorld::on_flat_ground();
         w.set_physics_model(PhysicsModel::V4);
         w.set_wind(wind * lc_math::det64::cos(angle), wind * lc_math::det64::sin(angle));
@@ -518,10 +543,10 @@ fn v4_soak_100_scenarios() {
         }
         assert!(parcels_finite, "crosswind {i}: a wake parcel went non-finite");
         let tow = w.cars().iter().filter_map(|s| s.wake).map(|wk| wk.drag_multiplier).fold(1.0, f64::min);
-        seen.extra[0] = seen.extra[0].max(wind);
+        seen.extra[0] = seen.extra[0].max((wind * lc_math::det64::cos(angle)).abs());
         seen.extra[1] = seen.extra[1].max(1.0 - tow);
     }
-    groups.push(("f crosswind trains (strongest wind m/s, deepest tow 1-drag×)", seen, t.elapsed().as_secs_f64()));
+    groups.push(("f crosswind trains (strongest crosswind m/s, deepest tow 1-drag×)", seen, t.elapsed().as_secs_f64()));
 
     // (g) Setup corners: the six V4 fields at their ends, the wings at ±25 clicks
     let t = Instant::now();
@@ -590,8 +615,9 @@ fn v4_soak_100_scenarios() {
         if cref.is_some() { "Istanbul Park" } else { "flat ground for a and b" }
     );
 
-    // The counted run: a twenty-car V4 pack on a pool of its own, stepped from inside the pool (as the sidecar steps;
-    // from outside, every 63rd job the pool's injector takes from a foreign thread boxes a new block). A throwaway
+    // The counted run: a twenty-car V4 pack on a pool of its own, stepped from inside the pool (as
+    // `ai_autonomous_race` counts; stepped from a thread outside the pool, every 63rd job the pool's injector takes
+    // boxes a new block, under V3 as well). A throwaway
     // pack first, then a pause with the pool idle: every worker has slept once (its first sleep boxes a mutex, a
     // once-per-thread cost of the pool).
     let inputs = [VehicleInputs::default(); MAX_GRID_CARS];
