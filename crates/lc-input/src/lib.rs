@@ -8,6 +8,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod devices;
 pub mod protocol;
 pub mod udp;
 
