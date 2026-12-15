@@ -8887,6 +8887,8 @@ export class DriveSession {
       if (!pauseHold) {
         const raceSt = physics.telemetry.runId === runId ? physics.telemetry.race : undefined;
         const limiterMs = physics.speedLimiterMs;
+        // The car drawn: V4's while it draws it (last frame's), its speed, gear, stall, tank and surface
+        const drawnTel = v4CarTel ?? physics.telemetry;
         immobileNow = immobile.update({
           dtS: dtSeconds,
           eligible:
@@ -8901,18 +8903,18 @@ export class DriveSession {
             !pitStop.controlsLocked &&
             (raceSt ? raceSt.phase === "racing" : raceNow().kind === "practice"),
           // (either way: the telemetry's km/h reads 0 for a car going backwards, which is not standing)
-          speedKmh: Math.abs(physics.telemetry.speedMs) * 3.6,
+          speedKmh: Math.abs(drawnTel.speedMs) * 3.6,
           throttle: driverPedals.throttle,
           brake: driverPedals.brake,
           clutch: driverPedals.clutch,
           handbrake: driverPedals.handbrake,
-          gear: physics.telemetry.gear,
-          engineStalled: physics.telemetry.engineStalled === true,
+          gear: drawnTel.gear,
+          engineStalled: drawnTel.engineStalled === true,
           // An online race's damage: an AI race ends on the player's, practice repairs its own (`practiceWreckS`)
           terminal: mpRace?.damage?.terminal === true,
           terminalReason: mpRace?.damage?.terminalReason,
-          fuelEmpty: aiField?.fuelUse === true && physics.telemetry.fuelKg <= 0,
-          offTrack: physics.telemetry.offTrack,
+          fuelEmpty: aiField?.fuelUse === true && drawnTel.fuelKg <= 0,
+          offTrack: drawnTel.offTrack,
           limiterHolds: limiterMs !== undefined && limiterMs !== null && limiterMs < 2,
         });
       }
