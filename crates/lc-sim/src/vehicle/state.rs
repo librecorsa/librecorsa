@@ -49,6 +49,7 @@ use crate::tyre_pressure::{ATMOSPHERIC_PRESSURE_PSI, tyre_gauge_pressure_of_gas}
 use crate::v4::thermal_v4::ThermalV4Corner;
 use crate::v4::suspension_v4::{TORSION_DAMPING_PER_STIFFNESS_S, V4SuspensionDynamics, V4SuspensionSetup, V4SuspensionState, default_torsion_nm_per_deg};
 use crate::v4::aero_v4::V4AeroState;
+use crate::kernels::driveline::SalisburyDiff;
 use crate::v4::driveline_v4::{DrivelineV4Params, DrivelineV4State};
 use crate::v4::wake_v4::WakeSampleV4;
 use crate::v4::{PhysicsModel, V4HeatState, V4TyreState};
@@ -448,6 +449,46 @@ pub struct V4DriveState {
     pub state: DrivelineV4State,
     /// The setup's turn of the differential's power and coast ramps (°).
     pub ramp_delta_deg: [f64; 2],
+    /// The differential last built, and the inputs it was built from.
+    pub diff_cache: SalisburyCache,
+}
+
+/// A [`SalisburyDiff`] kept with the bits of the inputs it was built from, so a car rebuilds it (and its ramp
+/// trigonometry) only when the setup or the lock coefficients change. The diff is a pure function of the key.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SalisburyCache {
+    key: [u64; 7],
+    diff: Option<SalisburyDiff>,
+}
+
+impl PartialEq for SalisburyCache {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key && self.diff.is_some() == other.diff.is_some()
+    }
+}
+
+impl SalisburyCache {
+    /// The diff of [`DrivelineV4Params::salisbury`] on these inputs, built again only when one of them changes.
+    pub fn get(&mut self, params: &DrivelineV4Params, inputs: [f64; 6]) -> SalisburyDiff {
+        let key = [
+            inputs[0].to_bits(),
+            inputs[1].to_bits(),
+            inputs[2].to_bits(),
+            inputs[3].to_bits(),
+            inputs[4].to_bits(),
+            inputs[5].to_bits(),
+            params.i_flange.to_bits(),
+        ];
+        if let Some(d) = self.diff
+            && self.key == key
+        {
+            return d;
+        }
+        let d = params.salisbury(inputs[0], inputs[1], inputs[2], inputs[3], inputs[4], inputs[5]);
+        self.key = key;
+        self.diff = Some(d);
+        d
+    }
 }
 
 /// `VehiclePhysics`: one car.

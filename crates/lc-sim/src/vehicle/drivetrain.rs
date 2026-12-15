@@ -1538,7 +1538,7 @@ impl VehiclePhysics {
         };
         let ds = &self.config.differential.settings;
         let delta = self.v4_drive.ramp_delta_deg;
-        let diff = params.salisbury(ds.preload, coeff[0], coeff[1], ds.friction_faces, ds.power_ramp_deg + delta[0], ds.coast_ramp_deg + delta[1]);
+        let diff = self.v4_drive.diff_cache.get(&params, [ds.preload, coeff[0], coeff[1], ds.friction_faces, ds.power_ramp_deg + delta[0], ds.coast_ramp_deg + delta[1]]);
         let mut wheel_inertia = *iw;
         let mut wheel_free = *w_w;
         let mut wheel_omega = [0.0; 4];
