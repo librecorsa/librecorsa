@@ -23,7 +23,10 @@ use sha2::{Digest, Sha256};
 
 /// `"LCV4"` read as a big-endian `u32`.
 pub const ABI_MAGIC: u32 = 0x4C43_5634;
-/// Bumped on any layout change.
+/// Bumped when a reader of the previous version would misread the buffer: an existing field moved, resized, retyped
+/// or given a new meaning, or one removed. Taking reserved bytes for a new field, with every existing field left as it
+/// was, is a compatible addition and keeps the version (an older reader still reads all it knew); the layout
+/// fingerprint ([`layout_fingerprint_sha256`]) moves with any change, so both sides still agree on the exact layout.
 pub const ABI_VERSION: u32 = 1;
 /// Grid cap.
 pub const MAX_GRID_CARS: usize = 20;
@@ -438,9 +441,10 @@ abi_struct! {
         vert_g: f32 = 104,
         /// rad/s.
         yaw_rate_rad_s: f32 = 108,
-        /// rad.
+        /// rad, world frame: the body's pitch, its forward axis below the horizontal; positive nose down.
         pitch_rad: f32 = 112,
-        /// rad.
+        /// rad, world frame: the body's roll, its left side above the horizontal; positive left side up (rolled toward
+        /// the right, as in a left-hand corner).
         roll_rad: f32 = 116,
         /// m.
         ride_height_front_m: f32 = 120,
@@ -570,9 +574,11 @@ abi_struct! {
         active_car_count: u32 = 1036,
         /// Low 64 bits of the state hash.
         state_hash_lo: u64 = 1040,
-        /// rad: the body's pitch against the road under it, the slope taken out; `pitch_rad`'s sign (nose down positive).
+        /// rad, road frame: the body's pitch against the road under it (the mean of the two axles' ground normals), the
+        /// slope taken out; positive nose down, as `pitch_rad`.
         road_pitch_rad: f32 = 1048,
-        /// rad: the body's roll against the road under it, the banking taken out; `roll_rad`'s sign.
+        /// rad, road frame: the body's roll against the same road normal, the banking taken out; positive left side up
+        /// (rolled toward the right), as `roll_rad`.
         road_roll_rad: f32 = 1052,
         /// Reserved.
         _reserved: [u8; 480] = 1056,
@@ -1076,8 +1082,8 @@ mod tests {
         })
     }
 
-    /// Pinned so any layout change is a deliberate, reviewed edit (and an
-    /// [`ABI_VERSION`] bump). NEON-ARCH cross-checks this hash against the TS mirror.
+    /// Pinned so any layout change is a deliberate, reviewed edit (an [`ABI_VERSION`] bump unless it only takes
+    /// reserved bytes; see there). NEON-ARCH cross-checks this hash against the TS mirror.
     const PINNED_LAYOUT_SHA256: &str = "9912433e89d4f1f029d909eb7b835d7c6dbfa532f0cf2a44bf49399b1726e5c3";
 
     #[test]

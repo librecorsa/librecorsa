@@ -50,7 +50,8 @@ fn on_a_slope_and_a_bank_they_take_the_road_out() {
     let (slope, bank) = (lc_math::det64::atan(0.10), lc_math::det64::atan(0.06));
     // World frame: the slope's nose-up pitch (negative) and the bank's roll
     assert!((world[0] + slope).abs() < 0.02, "world pitch {} against the slope {slope}", world[0]);
-    assert!((world[1].abs() - bank).abs() < 0.02, "world roll {} against the bank {bank}", world[1]);
+    // The bank rises to +x, the car's left (heading +z): left side up, a positive roll
+    assert!((world[1] - bank).abs() < 0.02, "world roll {} against the bank {bank}", world[1]);
     // Against the road only the suspension's own few milliradians are left
     assert!(road[0].abs() < 0.01 && road[1].abs() < 0.01, "road-relative {road:?}");
 }

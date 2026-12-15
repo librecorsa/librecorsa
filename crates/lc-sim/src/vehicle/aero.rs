@@ -75,7 +75,8 @@ impl VehiclePhysics {
     /// The body's pitch and roll (rad) against the road under it, the slope and the banking taken out: the road's normal
     /// is the mean of the front and rear axles' (as the floor's clearance reads it), a wheel in the air leaving its
     /// axle the other's, all four the world's up. Each has the sign of the world-frame angle (`HudFrame::pitch_rad`,
-    /// nose down positive, and `roll_rad`), so on flat ground they are the body's own pitch and roll.
+    /// nose down positive, and `roll_rad`, left side up positive), so on flat ground they are the body's own pitch and
+    /// roll.
     #[must_use]
     pub fn road_relative_pitch_roll_rad(&self) -> (f64, f64) {
         let (_, n_front) = self.axle_clearance(self.floor_offset_y, self.cg_to_front_m, 0, 1);
