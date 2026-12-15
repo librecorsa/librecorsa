@@ -108,6 +108,7 @@ import { isTouchDevice, resetTouchInput } from "@/lib/input/touch-input";
 import { parseTiltZero } from "@/lib/input/tilt-steer";
 import { isFatalHidStatus } from "@/lib/input/webhid-ffb";
 import { SIM_REALISM_FLAGS, type SimRealism } from "@/lib/sim/sim-realism";
+import { realismInForce, v4PhysicsRequested } from "@/lib/sim/v4-realism";
 import { applyConditionsChoice, effectiveConditions, resolveTimeOfDay, type RoomConditionsOverride, type SessionConditions } from "@/lib/sim/weather";
 import { getTrackInfo, LISTED_TRACKS, trackDefaultTimeOfDay, TRACKS } from "@/lib/track-registry";
 import { roomTrackStatus } from "@/lib/mods/room-content";
@@ -369,6 +370,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const nameplatesRef = useRef<OverheadNameplatesSink | null>(null);
   /** The drive on the mounted circuit: the scene, the car and the frame loop (created once the container exists) */
   const [session, setSession] = useState<DriveSession | null>(null);
+  /** V4 is the physics (`?sim=v4|sidecar|wasm-mt|wasm-st`): the realism is held at Full (v4-realism.ts) */
+  const [v4Physics] = useState(() => typeof window !== "undefined" && v4PhysicsRequested(window.location.search));
   /** The V4 sim's HUD runtime (`?sim=v4|sidecar|wasm-mt|wasm-st` only): set once when it starts, null otherwise */
   const [v4SabHud, setV4SabHud] = useState<SabHudRuntime | null>(null);
   /**
@@ -1084,6 +1087,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   );
 
 
+  /** The realism the session runs on: the player's choice, Full under V4 */
+  const realismNow = realismInForce(settings.realism, v4Physics);
   /** The career: its save, its screen and the rounds driven for it (career/useCareerDrive.ts) */
   const career = useCareerDrive({
     session,
@@ -1093,7 +1098,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     pit: telemetry.pit,
     raceIsAi: raceKind === "ai",
     settingsRef,
-    realism: settings.realism,
+    realism: realismNow,
     carIdRef,
     changeCar,
     startSession,
@@ -1468,8 +1473,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     session?.fitRecommendedTyre(true);
   }, [conditionsKey, getTrackEnv, session]);
   useEffect(() => {
-    getTrackEnv().setSimRealism(SIM_REALISM_FLAGS[settings.realism]);
-  }, [settings.realism, getTrackEnv]);
+    getTrackEnv().setSimRealism(SIM_REALISM_FLAGS[realismNow]);
+  }, [realismNow, getTrackEnv]);
 
   const handleOffTrackGlow = useCallback((on: boolean) => session?.setOffTrackGlow(on), [session]);
   /** The race results are up: the session quiets the drive and films the car from outside behind them */
@@ -1547,10 +1552,10 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           compoundFor: autoCompoundFor,
         },
         resolveTimeOfDay(next.conditions, next.timeOfDayChosen, trackTimeOfDay),
-        SIM_REALISM_FLAGS[next.realism]
+        SIM_REALISM_FLAGS[realismInForce(next.realism, v4Physics)]
       );
     },
-    [session, getTrackEnv, trackTimeOfDay]
+    [session, getTrackEnv, trackTimeOfDay, v4Physics]
   );
 
   /** Race control's calls in the room race under way, its own and the race director's (RaceDirectorDialog, WatchHud) */
@@ -3517,7 +3522,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     race: raceKind,
     scheduledRace: inScheduledRace,
     assists: assistPreset,
-    realism: settings.realism,
+    realism: realismNow,
     lineWaterMm: trackEnvRef.current?.weather.lineWaterMm ?? 0,
     raceOver: telemetry.race?.phase === "finished",
     input: settings.device === "keyboard" && touchVisible ? "touch" : settings.device,
@@ -4037,7 +4042,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     conditionsPanel: {
       conditions: ownConditions,
       trackTimeOfDay,
-      realism: settings.realism,
+      realism: realismNow,
+      realismFixed: v4Physics ? tr("settings.rows.realism.v4Fixed") : undefined,
       onChangeConditions: handleChangeConditions,
       onChangeRealism: handleChangeRealism,
       hostControlled: roomLobby !== null && !isMpHost,
@@ -4091,6 +4097,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     settings,
     update: handleChangeSettings,
     rulesFixed: rulesFixedHint,
+    v4Physics,
     racingLineRule,
     rumble: gamepadRumble,
     onToggleRumble: handleToggleGamepadRumble,

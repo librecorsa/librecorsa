@@ -60,6 +60,8 @@ export interface ConditionsPanelProps {
    * Challenge"). The time of day stays the player's unless `trialTimeControlled`
    */
   trialControlled?: string;
+  /** The realism is held at Full whatever is picked (V4 physics: v4-realism.ts): why, in one line */
+  realismFixed?: string;
   /** A fixed-setup week's time trial: its time of day and time progression are the week's, read-only too */
   trialTimeControlled?: boolean;
   readout?: ConditionsReadout | null;
@@ -121,6 +123,7 @@ export const ConditionsPanel: React.FC<ConditionsPanelProps> = ({
   hostControlled,
   roundControlled,
   trialControlled,
+  realismFixed,
   trialTimeControlled,
   readout,
   onOpenSettings,
@@ -287,7 +290,7 @@ export const ConditionsPanel: React.FC<ConditionsPanelProps> = ({
               </Button>
             </SettingRow>
           ) : (
-            <SettingRow label={tx("realism")} hint={trialControlled ?? SIM_REALISM_LABELS[realism].detail} disabled={Boolean(trialControlled)}>
+            <SettingRow label={tx("realism")} hint={trialControlled ?? realismFixed ?? SIM_REALISM_LABELS[realism].detail} disabled={Boolean(trialControlled || realismFixed)}>
               <Segmented<SimRealism>
                 value={realism}
                 onChange={onChangeRealism}

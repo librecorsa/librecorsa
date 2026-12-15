@@ -352,6 +352,7 @@ import type { AiRace, FieldCarRestorePose } from "@/lib/sim/ai-race";
 import { startSimWorker } from "@/lib/sim/runtime/worker-sim-host";
 import { steeringAssistSettings } from "@/lib/sim/steering-assist";
 import { effectiveChassisSetup, serializeDriverAidsJson, serializeLiveControlsJson, v4SetupMode, type V4SetupMode } from "@/lib/v4-aids-serializer";
+import { realismInForce, v4PhysicsRequested } from "@/lib/sim/v4-realism";
 import { applyTimeTrial, factoryTuner, lowestFuelSetup, putFactoryTuner, putFixedAero, runsFixedSetup, timeTrialRealism, weekTimeHeld, type TimeTrialRules } from "@/lib/sim/time-trial";
 import { PlayerAidLevels } from "@/lib/sim/player-aids";
 import { neutralControl, neutralWords } from "@/lib/input/neutral-control";
@@ -2199,7 +2200,7 @@ export class DriveSession {
      * so a page without one loads none of it, starts nothing and stores nothing. The TS sim runs on underneath; V4's car
      * is the one drawn and followed once it is spawned on the circuit's colliders, and the HUD reads its buffer
      */
-    const v4Requested = ["v4", "sidecar", "wasm-mt", "wasm-st"].includes(new URLSearchParams(window.location.search).get("sim") ?? "");
+    const v4Requested = v4PhysicsRequested(window.location.search);
     let v4Play: V4PlaySession | null = null;
     /**
      * The damage level the page judges the player's car by, for V4's own damage: an AI race's, practice's (the Practice
@@ -9368,7 +9369,8 @@ export class DriveSession {
               }),
               compound: physics.tireCompound,
               lineWaterMm: trackEnv.weather.lineWaterMm,
-              realism: settingsNow.realism,
+              // (full under V4, whatever the setting: v4-realism.ts)
+              realism: realismInForce(settingsNow.realism, v4Requested),
               trackId,
               fixedSetup: timeTrialOn() && runsFixedSetup(timeTrial, trackEnv.weather),
               // Shown with the lap on the boards: damage the car actually took, not the setting alone

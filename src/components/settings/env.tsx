@@ -19,6 +19,8 @@ export interface SettingsEnv {
    * Weekly Challenge"); null or absent when they are the player's to change
    */
   rulesFixed?: string | null;
+  /** V4 is the physics (`?sim=v4`): the realism is fixed at Full (v4-realism.ts) */
+  v4Physics?: boolean;
   /**
    * A private room's racing line rule (room-racing-line.ts): anything but 'player' holds the line's switch and what it
    * shows ("Set by the room's host"); absent out of a room
