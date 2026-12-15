@@ -148,6 +148,18 @@ class InCar implements XYZ {
   z = 0;
 }
 
+/** The ground under a hub, filled by the ground query: its own class, for the reason `InCar` is (no three.js import here) */
+class HitSlot implements GroundHit {
+  height = 0;
+  nx = 0;
+  ny = 1;
+  nz = 0;
+  surface: GroundHit["surface"] = "road";
+  grip = 1;
+  props = null as unknown as GroundHit["props"];
+  source = "";
+}
+
 function newTyre(): TyreVisualState {
   return {
     loadedRadiusM: 0.33,
@@ -244,7 +256,9 @@ export class V4VisualBridge {
   private readonly lastSpin = new Float64Array(4);
   private hasLastSpin = false;
   /** (the query fills it in; no surface table imported for it, so no three.js comes with this module) */
-  private readonly hit = { height: 0, nx: 0, ny: 1, nz: 0, surface: "road", grip: 1, props: null, source: "" } as unknown as GroundHit;
+  private readonly hit: GroundHit = new HitSlot();
+  /** The point a hub's ground is queried at (x, z, probe height): `GroundQuery.queryAt` */
+  private readonly groundAt = new Float64Array(3);
 
   /** The next update starts the wheels' spin rates over (a respawn, a new car) */
   reset(): void {
@@ -302,7 +316,12 @@ export class V4VisualBridge {
           const lift = out.hubInCar.y;
           const hx = wx + upX * lift;
           const hz = wz + upZ * lift;
-          if (ground.query(hx, hz, hubWorldY + 0.5, this.hit) && (hubWorldY - this.hit.height) * Math.max(0.5, this.hit.ny) < r0) {
+          const at = this.groundAt;
+          at[0] = hx;
+          at[1] = hz;
+          at[2] = hubWorldY + 0.5;
+          const found = ground.queryAt ? ground.queryAt(at, this.hit) : ground.query(hx, hz, hubWorldY + 0.5, this.hit);
+          if (found && (hubWorldY - this.hit.height) * Math.max(0.5, this.hit.ny) < r0) {
             bottomY = this.hit.height;
             onRoad = true;
           }
