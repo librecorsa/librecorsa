@@ -112,14 +112,21 @@ const SIDECAR_MESSAGE_OVERHEAD = 4096;
 
 /**
  * The sidecar's `loadTrack` body, as crates/lc-desktop/src/sidecar.rs `track_bytes()` reads it: `{trackId?, lctg,
- * lctw?}` with the encoded buffers in base64 when there is a ground and it fits in one message, else `{trackId}`.
- * Throws when neither works.
+ * lctw?}` with the encoded buffers in base64 when there is a ground that encodes and fits in one message, else
+ * `{trackId}` (lc-desktop loads its own copy, as before buffers were sent). Throws when neither works.
  */
 export function sidecarTrackBody(track: V4TrackLoad, maxMessageBytes = SIDECAR_MAX_MESSAGE_BYTES): Record<string, string> {
   const id: Record<string, string> = track.trackId ? { trackId: track.trackId } : {};
   if (track.ground) {
-    const ground = encodeTrackCollider(track.ground);
-    const walls = track.walls ? encodeTrackWalls(track.walls) : null;
+    let ground: Uint8Array;
+    let walls: Uint8Array | null;
+    try {
+      ground = encodeTrackCollider(track.ground);
+      walls = track.walls ? encodeTrackWalls(track.walls) : null;
+    } catch (err) {
+      if (track.trackId) return { trackId: track.trackId };
+      throw err;
+    }
     const b64Len = (n: number) => 4 * Math.ceil(n / 3);
     const size = b64Len(ground.byteLength) + (walls ? b64Len(walls.byteLength) : 0) + SIDECAR_MESSAGE_OVERHEAD;
     if (size <= maxMessageBytes) {
