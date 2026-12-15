@@ -47,6 +47,26 @@ jobs:
       - name: Verify suites
         run: npm run verify
 
+      # The sim's WASM bundles into public/wasm/{st,mt} (scripts/build-wasm.sh), so the static export serves them from
+      # /wasm/; the same toolchain pins as rust-determinism.yml
+      - name: Rust toolchains for the sim's WASM
+        env:
+          LC_WASM_NIGHTLY: nightly-2026-12-14
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup toolchain install "$LC_WASM_NIGHTLY" --profile minimal \
+            --component rust-src --target wasm32-unknown-unknown
+
+      - name: wasm-bindgen CLI
+        env:
+          WASM_BINDGEN_VERSION: "0.2.130"
+        run: cargo +stable install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked
+
+      - name: Build the sim's WASM bundles
+        env:
+          LC_WASM_NIGHTLY: nightly-2026-12-14
+        run: bash scripts/build-wasm.sh
+
       - name: Build static export
         env:
           NEXT_PUBLIC_BASE_PATH: ""

@@ -1,12 +1,14 @@
-# Rust physics workspace: clippy (with the deterministic-math ban) and the test suite
+# Rust workspace (all 8 crates: lc-math, lc-track, lc-sim, lc-ai, lc-wasm, lc-oracle,
+# lc-input, lc-desktop): clippy (with the deterministic-math ban) and the test suite
 # on x86-64 Linux, aarch64 macOS and x86-64 Windows. cargo test asserts the pinned
 # determinism golden and ABI fingerprint, so each runner checks the same bits. The
-# wasm32 job builds both sim bundles and checks they report the same digests in Node.
+# wasm32 job builds both sim bundles with scripts/build-wasm.sh (the wasm-release
+# profile) and checks they report the same digests in Node.
 name: Rust determinism
 
 on:
   push:
-    branches: ["main", "integration/v4", "feat/v4-rust"]
+    branches: ["main", "integration/v4", "feat/v4-rust", "feat/v4-web"]
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
@@ -55,6 +57,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      # lc-input's default "audio" feature (DualSense HD haptics through cpal) links ALSA on Linux
+      - name: ALSA development files
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
 
       - name: Rust toolchain
         run: |
