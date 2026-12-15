@@ -144,16 +144,6 @@ fn sign(x: f64) -> f64 {
     }
 }
 
-/// `Math.round`.
-fn round(x: f64) -> f64 {
-    if !x.is_finite() || x == 0.0 {
-        return x;
-    }
-    let r = x.floor();
-    let out = if x - r >= 0.5 { r + 1.0 } else { r };
-    if out == 0.0 && x < 0.0 { -0.0 } else { out }
-}
-
 fn clamp01(v: f64) -> f64 {
     js::clamp(v, 0.0, 1.0)
 }
@@ -172,7 +162,7 @@ fn signed_pow(x: f64, y: f64) -> f64 {
 
 /// A dial's whole position, `lo..=12` (`clamp(Math.round(v), lo, 12)`).
 fn dial(v: f64, lo: f64) -> f64 {
-    js::clamp(round(v), lo, 12.0)
+    js::clamp(js::round(v), lo, 12.0)
 }
 
 /// `clampEased`: clamp with quadratic easing into the bounds over `window` (a share of the range).
@@ -1352,7 +1342,7 @@ impl DriverAids {
         let [dl, dr] = v.driven_wheels;
         let peak = 0.5 * (v.wheels[dl].nominal_peak_drive_slip + v.wheels[dr].nominal_peak_drive_slip);
         let share = if level == 1 { self.config.electronics.tc1_peak_share.unwrap_or(TC_LEVEL_PEAK_SHARE[0]) } else { TC_LEVEL_PEAK_SHARE[level - 1] };
-        round(share * peak * 1000.0) / 1000.0
+        js::round(share * peak * 1000.0) / 1000.0
     }
 
     /// `electronicAids` at the driver's dials: the throttle, the ignition cut and the four brake pressure shares.
@@ -1645,7 +1635,7 @@ mod tests {
             let kb_state: f64 = 0.0;
             assert!(!(kb_state.abs() - sign(kb_state) * dir > 0.0));
         }
-        assert_eq!((sign(0.0), sign(-0.0).is_sign_negative(), sign(-2.0), round(2.5), round(-2.5)), (0.0, true, -1.0, 3.0, -2.0));
+        assert_eq!((sign(0.0), sign(-0.0).is_sign_negative(), sign(-2.0), js::round(2.5), js::round(-2.5)), (0.0, true, -1.0, 3.0, -2.0));
     }
 
     #[test]

@@ -77,6 +77,17 @@ pub fn pow(x: f64, y: f64) -> f64 {
     if y.is_nan() || (y.is_infinite() && x.abs() == 1.0) { f64::NAN } else { lc_math::det64::powf(x, y) }
 }
 
+/// `Math.round`.
+#[must_use]
+pub fn round(x: f64) -> f64 {
+    if !x.is_finite() || x == 0.0 {
+        return x;
+    }
+    let r = x.floor();
+    let out = if x - r >= 0.5 { r + 1.0 } else { r };
+    if out == 0.0 && x < 0.0 { -0.0 } else { out }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
