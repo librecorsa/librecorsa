@@ -1,7 +1,8 @@
 /**
  * What the session tells the V4 sim beside the car's config, setup and driver layer: the circuit, the air and wind,
- * and per grid place the weather, tyres, aero package, race session, fuel use, overtaking aids, damage level and the
- * cockpit dials turned while driving (brake bias, engine map, ERS mode, aid levels). One
+ * the session's realism, and per grid place the weather, tyres, aero package, race session, fuel use, a race's fuel
+ * load, overtaking aids, damage level and the cockpit dials turned while driving (brake bias, engine map, ERS mode, aid
+ * levels, the differential). One
  * message per input, with the name the native sidecar reads (crates/lc-desktop/src/sidecar.rs) and the WASM worker
  * reads the same; the JSON bodies are crates/lc-ai's (`circuit.rs`, `session.rs`), which refuse a field they don't
  * know.
@@ -18,6 +19,16 @@ export type V4SessionInput =
   | { type: "setWind"; windXMs: number; windZMs: number }
   | { type: "setOvertakingRules"; carIdx: number; rules: "none" | "drs-rear" | "straight-mode-2026" }
   | { type: "setFuelUse"; carIdx: number; on: boolean }
+  /**
+   * A race's fuel in the car (kg; `set_race_fuel`, the TS's `setRaceFuel`): `needKg` null takes it out and fills the
+   * garage's load. A spawn fills the garage's load, so it is sent again after each
+   */
+  | { type: "setRaceFuel"; carIdx: number; needKg: number | null; ownOffset: boolean }
+  /**
+   * Every car's realism, now and spawned later (`set_sim_realism_json`): `"casual"` | `"standard"` | `"full"` or
+   * `{tyreWearScale, thermalGripScale, fuelUse, coldGarageStart, wetSeverity}`
+   */
+  | { type: "setSimRealism"; json: string }
   /** `{waterMm, wetness, ambientC, wheelWaterMm?, windVxMs?, windVzMs?, lowGrip?, lineWaterMm?, trackTempC?}` */
   | { type: "setWeather"; carIdx: number; json: string }
   /** `{compound?, coldGarageStart?, coldPressurePsi?: {fl, fr, rl, rr}, camberDeg?: {front, rear}}` */
@@ -28,8 +39,8 @@ export type V4SessionInput =
   | { type: "setRaceSession"; carIdx: number; json: string }
   | { type: "setDamageLevel"; carIdx: number; level: "off" | "reduced" | "full" }
   /**
-   * `{brakeBiasPct?, brakeBiasRangePct?, engineMap?, ersMode?, tcLevel?, tc2Level?, tcSlipAngleLevel?, absLevel?}`
-   * (`set_live_controls_json`): on the car at once, kept for the place
+   * `{brakeBiasPct?, brakeBiasRangePct?, engineMap?, ersMode?, tcLevel?, tc2Level?, tcSlipAngleLevel?, absLevel?,
+   * diffEntry?, diffMid?, diffExit?}` (`set_live_controls_json`): on the car at once, kept for the place
    */
   | { type: "setLiveControls"; carIdx: number; json: string };
 
@@ -41,6 +52,8 @@ export const V4_SESSION_INPUT_TYPES: readonly V4SessionInputType[] = [
   "setWind",
   "setOvertakingRules",
   "setFuelUse",
+  "setRaceFuel",
+  "setSimRealism",
   "setWeather",
   "setTyres",
   "setAero",
@@ -58,6 +71,8 @@ export interface WasmSessionWorld {
   set_wind?(windXMs: number, windZMs: number): void;
   set_overtaking_rules?(carIdx: number, rules: string): void;
   set_fuel_use?(carIdx: number, on: boolean): void;
+  set_race_fuel?(carIdx: number, needKg: number | null | undefined, ownOffset: boolean): void;
+  set_sim_realism_json?(json: string): void;
   set_weather_json?(carIdx: number, json: string): void;
   set_tyres_json?(carIdx: number, json: string): void;
   set_aero_json?(carIdx: number, json: string): void;
@@ -83,6 +98,10 @@ export function applySessionInput(w: WasmSessionWorld, m: V4SessionInput): boole
       return w.set_overtaking_rules ? (w.set_overtaking_rules(m.carIdx, m.rules), true) : false;
     case "setFuelUse":
       return w.set_fuel_use ? (w.set_fuel_use(m.carIdx, m.on), true) : false;
+    case "setRaceFuel":
+      return w.set_race_fuel ? (w.set_race_fuel(m.carIdx, m.needKg, m.ownOffset), true) : false;
+    case "setSimRealism":
+      return w.set_sim_realism_json ? (w.set_sim_realism_json(m.json), true) : false;
     case "setWeather":
       return w.set_weather_json ? (w.set_weather_json(m.carIdx, m.json), true) : false;
     case "setTyres":
@@ -117,6 +136,12 @@ export function sessionInputOf(m: Record<string, unknown>): V4SessionInput | nul
       return carOk && (m.rules === "none" || m.rules === "drs-rear" || m.rules === "straight-mode-2026") ? { type: t, carIdx: car as number, rules: m.rules } : null;
     case "setFuelUse":
       return carOk && typeof m.on === "boolean" ? { type: t, carIdx: car as number, on: m.on } : null;
+    case "setRaceFuel":
+      return carOk && (m.needKg === null || (fin(m.needKg) && m.needKg >= 0)) && typeof m.ownOffset === "boolean"
+        ? { type: t, carIdx: car as number, needKg: m.needKg, ownOffset: m.ownOffset }
+        : null;
+    case "setSimRealism":
+      return json ? { type: t, json: m.json as string } : null;
     case "setWeather":
     case "setTyres":
     case "setAero":

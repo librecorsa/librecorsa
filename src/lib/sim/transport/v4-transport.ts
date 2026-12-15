@@ -101,6 +101,9 @@ const realTimers: SidecarTimers = {
   clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
 };
 
+/** Session inputs the native sidecar has no request for yet (crates/lc-desktop sidecar.rs): told as missing, not sent */
+const SIDECAR_LACKS: ReadonlySet<V4SessionInput["type"]> = new Set(["setRaceFuel", "setSimRealism"]);
+
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /** Bytes per `String.fromCharCode` call: well under any engine's argument limit */
@@ -212,6 +215,8 @@ class SidecarV4 implements V4SimTransport {
   }
 
   async sessionInput(input: V4SessionInput): Promise<boolean> {
+    // (inputs the sidecar does not read yet: it answers an unknown request with an error)
+    if (SIDECAR_LACKS.has(input.type)) return false;
     const { type, ...body } = input;
     await this.sc.control(type, body);
     return true;

@@ -533,6 +533,13 @@ async function main(): Promise<void> {
       check("registerCarConfig goes out as a text request before the spawn", reg?.vehicleCode === 3 && reg?.json === '{"chassis":{}}' && texts.findIndex((m) => m.type === "registerCarConfig") < texts.findIndex((m) => m.type === "spawnCar"));
       const aids = of("set_driver_aids");
       check("set_driver_aids goes out as a text request {car_idx, json}, taken on its ack", aids?.car_idx === 0 && aids?.json === '{"version":1}' && aidsTaken === true, JSON.stringify(aids));
+      const fuelUse = await v.sessionInput({ type: "setFuelUse", carIdx: 0, on: true });
+      const raceFuel = await v.sessionInput({ type: "setRaceFuel", carIdx: 0, needKg: 40, ownOffset: true });
+      const realism = await v.sessionInput({ type: "setSimRealism", json: '"standard"' });
+      check(
+        "session inputs go out by name; the two the sidecar has no request for (race fuel, realism) are told missing, not sent",
+        fuelUse && of("setFuelUse")?.on === true && !raceFuel && !realism && !texts.some((m) => m.type === "setRaceFuel" || m.type === "setSimRealism")
+      );
       check("a track without an id refused", await v.loadTrack({}).then(() => false, () => true));
       check("the id-only load sends no buffers", of("loadTrack")?.lctg === undefined && of("loadTrack")?.lctw === undefined);
 
