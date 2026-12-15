@@ -9,8 +9,16 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+lc-math = { path = "../lc-math" }
+rtrb = "0.4"
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.101", features = ["Win32_System_Threading"] }
 
 [lints]
 workspace = true

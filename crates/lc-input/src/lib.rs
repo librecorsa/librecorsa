@@ -8,8 +8,14 @@
 
 #![deny(unsafe_code)]
 
+pub mod backend;
 pub mod devices;
+pub mod engine;
+pub mod force_writer;
 pub mod protocol;
+pub mod ring;
+pub mod rt_thread;
+pub mod shaper;
 pub mod udp;
 
 /// Crate name, for smoke tests and diagnostics.
