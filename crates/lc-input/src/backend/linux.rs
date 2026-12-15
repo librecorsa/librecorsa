@@ -10,15 +10,18 @@
 #![forbid(unsafe_code)]
 
 use std::fs;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use evdev::{Device, FFEffect, FFEffectCode, FFEffectData, FFEffectKind, FFEnvelope, FFReplay, FFTrigger};
 
 use super::evdev_ff::{self, DIRECTION_X, EBUSY_MESSAGE, REPLAY_INFINITE_MS};
+use super::hid_wheels::HidLink;
 use super::logitech_kf::{LossTracker, PacketOutcome};
 use super::{BackendError, DeviceFilter, DeviceInfo, FfbBackend, FfbDevice, OpenOptions};
+use crate::devices::{FfbProtocolKind, ffb_protocol};
+use crate::dualsense::Transport;
 
 const EBUSY: i32 = 16;
 
@@ -258,8 +261,91 @@ impl FfbBackend for EvdevBackend {
     }
 }
 
+// ---- Pads over hidraw ----
+
+const EOPNOTSUPP: u32 = 95;
+
+/// A `/dev/hidraw*` node as a [`HidLink`] for output reports (written with the report id first, as hidraw takes them).
+/// Feature reports need ioctls this file does not make: they answer `EOPNOTSUPP`.
+pub struct HidrawLink {
+    file: fs::File,
+}
+
+impl HidLink for HidrawLink {
+    fn send_output(&mut self, report_id: u8, data: &[u8]) -> Result<(), u32> {
+        let mut buf = Vec::with_capacity(data.len() + 1);
+        buf.push(report_id);
+        buf.extend_from_slice(data);
+        #[allow(clippy::cast_sign_loss)]
+        self.file.write_all(&buf).map_err(|e| e.raw_os_error().unwrap_or(0) as u32)
+    }
+
+    fn send_feature(&mut self, _report_id: u8, _data: &[u8]) -> Result<(), u32> {
+        Err(EOPNOTSUPP)
+    }
+
+    fn get_feature(&mut self, _report_id: u8, _len: usize) -> Result<Vec<u8>, u32> {
+        Err(EOPNOTSUPP)
+    }
+}
+
+/// `HID_ID=0003:0000054C:00000CE6` and `HID_NAME=…` from a hidraw node's uevent: (bus, vendor, product, name).
+fn parse_hid_uevent(text: &str) -> Option<(u16, u16, u16, String)> {
+    let mut id = None;
+    let mut name = String::new();
+    for line in text.lines() {
+        if let Some(v) = line.strip_prefix("HID_ID=") {
+            let mut parts = v.split(':').map(|p| u32::from_str_radix(p, 16).ok());
+            let (bus, vid, pid) = (parts.next()??, parts.next()??, parts.next()??);
+            #[allow(clippy::cast_possible_truncation)]
+            let ids = (bus as u16, vid as u16, pid as u16);
+            id = Some(ids);
+        } else if let Some(v) = line.strip_prefix("HID_NAME=") {
+            v.clone_into(&mut name);
+        }
+    }
+    id.map(|(b, v, p)| (b, v, p, name))
+}
+
+/// Opens the first Sony pad's hidraw node for its output reports, with how it is connected (bus 0x0005 is Bluetooth).
+///
+/// # Errors
+/// [`BackendError::NotFound`] without one, [`BackendError::NotPermitted`] when its node is not writable.
+pub fn open_sony_pad() -> Result<(HidrawLink, Transport, DeviceInfo), BackendError> {
+    let mut nodes: Vec<PathBuf> = fs::read_dir("/sys/class/hidraw").into_iter().flatten().flatten().map(|e| e.path()).collect();
+    nodes.sort();
+    for sys in nodes {
+        let Some((bus, v, p, name)) = fs::read_to_string(sys.join("device/uevent")).ok().as_deref().and_then(parse_hid_uevent) else { continue };
+        if ffb_protocol(v, p) != FfbProtocolKind::SonyPad {
+            continue;
+        }
+        let node = Path::new("/dev").join(sys.file_name().unwrap_or_default());
+        let file = fs::OpenOptions::new().write(true).open(&node).map_err(|e| {
+            if e.kind() == ErrorKind::PermissionDenied {
+                BackendError::NotPermitted(format!(
+                    "Opening {} was refused: add a udev rule such as KERNEL==\"hidraw*\", ATTRS{{idVendor}}==\"{v:04x}\", MODE=\"0660\", TAG+=\"uaccess\" for the DualSense",
+                    node.display()
+                ))
+            } else {
+                BackendError::Other(format!("Opening {} failed ({e})", node.display()))
+            }
+        })?;
+        let transport = if bus == 0x0005 { Transport::Bluetooth } else { Transport::Usb };
+        let info = DeviceInfo { name, vendor_id: v, product_id: p, axes: 0, backend: "dualsense", path: node.display().to_string() };
+        return Ok((HidrawLink { file }, transport, info));
+    }
+    Err(BackendError::NotFound("No DualSense found".to_owned()))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hid_uevent() {
+        let text = "DRIVER=playstation\nHID_ID=0005:0000054C:00000CE6\nHID_NAME=DualSense Wireless Controller\nHID_PHYS=aa\n";
+        assert_eq!(parse_hid_uevent(text), Some((5, 0x054c, 0x0ce6, "DualSense Wireless Controller".to_owned())));
+        assert_eq!(parse_hid_uevent("HID_ID=zz"), None);
+    }
+
     use super::*;
 
     /// Drives a connected wheel for two seconds: `cargo test -p lc-input -- --ignored real_wheel`.
