@@ -758,10 +758,15 @@ impl SimWorld {
     }
 
     /// V4, before the cars step: each car's trail takes the car's pose and sheds its parcels, then each car reads
-    /// the trails of the others (slot order, serially) for its tow, dirty air and cooling.
+    /// the trails of the others (in slot order) for its tow, dirty air and cooling. Each half runs per car, across
+    /// the pool when `parallel` is on.
     fn step_wakes_v4(&mut self) {
         let n = self.slots.len();
-        for (i, slot) in self.slots.iter().enumerate() {
+        let wind = self.wind_xz;
+        let wetness = self.wetness;
+        // Each car's trail takes only its own car; each car's sample reads every trail and writes only its own slot.
+        // Both run per car with nothing shared written, so any thread count gives the same bits.
+        let emit = |slot: &CarSlot, trail: &mut LagrangianWakeTrail| {
             let v = &slot.vehicle;
             let speed = v.speed_ms();
             let (fx, fz) = (v.ez.x, v.ez.z);
@@ -776,15 +781,38 @@ impl SimWorld {
                 cd_a: v.aero_drag_n / q,
                 cl_a: v.aero_down_n / q,
             };
-            self.wake_trails[i].step(&e, self.wind_xz, FIXED_DT);
+            trail.step(&e, wind, FIXED_DT);
+        };
+        let trails = &mut self.wake_trails[..n];
+        let slots = &self.slots[..];
+        #[cfg(feature = "parallel")]
+        {
+            use rayon::prelude::{IndexedParallelIterator, IntoParallelRefIterator, IntoParallelRefMutIterator, ParallelIterator};
+            trails.par_iter_mut().zip(slots.par_iter()).for_each(|(t, s)| emit(s, t));
         }
-        for i in 0..n {
-            let v = &self.slots[i].vehicle;
-            let (fx, fz) = (v.ez.x, v.ez.z);
-            let w = sample_wake_field(i, [v.position.x, v.position.z], [fx, fz], v.speed_ms(), &self.wake_trails[..], n, self.wetness);
-            let slot = &mut self.slots[i];
+        #[cfg(not(feature = "parallel"))]
+        {
+            for (t, s) in trails.iter_mut().zip(slots.iter()) {
+                emit(s, t);
+            }
+        }
+        let trails = &self.wake_trails[..];
+        let sample = |i: usize, slot: &mut CarSlot| {
+            let v = &slot.vehicle;
+            let w = sample_wake_field(i, [v.position.x, v.position.z], [v.ez.x, v.ez.z], v.speed_ms(), trails, n, wetness);
             slot.vehicle.set_v4_wake(w);
             slot.set_wake(Some(v4_aero_wake(&w)));
+        };
+        #[cfg(feature = "parallel")]
+        {
+            use rayon::prelude::{IndexedParallelIterator, IntoParallelRefMutIterator, ParallelIterator};
+            self.slots.par_iter_mut().enumerate().for_each(|(i, s)| sample(i, s));
+        }
+        #[cfg(not(feature = "parallel"))]
+        {
+            for (i, s) in self.slots.iter_mut().enumerate() {
+                sample(i, s);
+            }
         }
     }
 
