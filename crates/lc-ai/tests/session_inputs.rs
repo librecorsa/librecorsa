@@ -121,6 +121,19 @@ fn a_car_spawned_before_or_after_its_inputs_ends_the_same() {
     assert_eq!(after.state_sha256_hex(), before.state_sha256_hex(), "spawned after its inputs, or respawned once they were set");
 }
 
+/// A car on the 2026 rules hears race control's low-grip call (as no call) without a weather sample, as the TS sets
+/// it every tick: its flaps are race control's, not the wet-road rule's. Any other car's call is none.
+#[test]
+fn a_2026_car_without_weather_hears_no_low_grip_call() {
+    for (rules, expect) in [("straight-mode-2026", Some(false)), ("drs-rear", None), ("none", None)] {
+        let mut w = SimWorld::on_flat_ground();
+        w.set_overtaking_rules(0, rules).unwrap();
+        w.spawn_car(0, VEHICLE_CODE_LC26, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+        let v = &w.cars()[0].vehicle;
+        assert_eq!((v.flaps_low_grip, v.ers_low_grip), (expect, false), "{rules}");
+    }
+}
+
 #[test]
 fn the_inputs_reach_the_car() {
     let setup = encode_chassis_setup_wire_array(&ChassisSetup { front_wing_clicks: 3.0, rear_wing_clicks: -2.0, ..ChassisSetup::default() });

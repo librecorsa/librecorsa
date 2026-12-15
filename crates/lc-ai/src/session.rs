@@ -126,7 +126,8 @@ pub fn apply_low_grip(v: &mut VehiclePhysics, low_grip: bool, rules: OvertakingR
 ///  "coldPressurePsi": {"fl": 21.5, "fr": 21.5, "rl": 20.0, "rr": 20.0}, "camberDeg": {"front": -3.2, "rear": -2.0}}
 /// ```
 ///
-/// Every field is optional. `compound` is a slot (`supersoft`, `soft`, `medium`, `hard`, `intermediate`, `wet`; a
+/// Every field is optional, and a choice replaces the place's whole choice: a field left out is the default at the
+/// next spawn. `compound` is a slot (`supersoft`, `soft`, `medium`, `hard`, `intermediate`, `wet`; a
 /// car with no super soft fits its soft): a new set goes on the car now (the TS's compound setter). The cold
 /// pressures (psi gauge, > 0) and camber (°) are the TS car's after its clamp (`coldPsi` and the suspensions'
 /// `staticCamber`); without them, the compound's own pressures and the car's own camber. `coldGarageStart` is the TS

@@ -1622,6 +1622,8 @@ impl SimWorld {
         v.set_v4_aero_package_deg(self.aero[idx].package_deg);
         apply_chassis_setup(&mut v, &mut g, &self.setups[idx].unwrap_or_default());
         CircuitRules::apply_to(self.circuit.as_deref(), self.overtaking[idx], &mut v);
+        // Race control's low-grip call, heard (as no call) by every car on the 2026 rules, as the TS sets it each tick
+        apply_low_grip(&mut v, weather.is_some_and(|w| w.low_grip), self.overtaking[idx]);
         v.reset(x, z, yaw_rad, speed_ms, false, self.ground.query(), self.walls.as_ref().map(|w| w as &dyn WallQuery));
         // The set's cold pressures over the compound's own, and a cold start spent once the car is out (`resetToStartGrid`)
         tyres.apply_cold_pressures(&mut v);
