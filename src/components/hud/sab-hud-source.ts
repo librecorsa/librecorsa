@@ -385,7 +385,9 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.brake = dv.getFloat32(fb + F.brake.offset, true);
     m.clutch = dv.getFloat32(fb + F.clutch.offset, true);
     m.steering = dv.getFloat32(fb + F.steer_norm.offset, true);
-    m.lateralG = dv.getFloat32(fb + F.lat_g.offset, true);
+    // + turning right, as the TS car's telemetry (F12026CarSim: −a·carLeft): the sim's is + toward the car's left.
+    // (0 − g, not −g: a level 0 stays 0, where −0 is no small integer and its store boxed a number each frame)
+    m.lateralG = 0 - dv.getFloat32(fb + F.lat_g.offset, true);
     m.longitudinalG = dv.getFloat32(fb + F.lon_g.offset, true);
     m.verticalG = dv.getFloat32(fb + F.vert_g.offset, true);
     m.fuelKg = dv.getFloat32(fb + F.fuel_kg.offset, true);

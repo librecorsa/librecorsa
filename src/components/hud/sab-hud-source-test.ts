@@ -174,7 +174,8 @@ function mismatches(rt: SabHudRuntime, v: HudFrameView): string[] {
   eq("brake", t.brake, g(F.brake));
   eq("clutch", t.clutch, g(F.clutch));
   eq("steering", t.steering, g(F.steer_norm));
-  eq("lateralG", t.lateralG, g(F.lat_g));
+  // (+ turning right, as the TS car's: the frame's lat_g is + toward the car's left)
+  eq("lateralG", t.lateralG, 0 - g(F.lat_g));
   eq("longitudinalG", t.longitudinalG, g(F.lon_g));
   eq("verticalG", t.verticalG, g(F.vert_g));
   eq("fuelKg", t.fuelKg, g(F.fuel_kg));
@@ -430,7 +431,7 @@ function main(): void {
     // The newest sample is tick 599's
     const last = (tr.head - 1 + TRACE_LEN) % TRACE_LEN;
     frame.base = sab.hudOffset(sab.load("hud_front_idx"));
-    check("newest samples equal the last frame", tr.throttle[last] === frame.get(F.throttle) && tr.brake[last] === frame.get(F.brake) && tr.steer[last] === frame.get(F.steer_norm) && tr.latG[last] === frame.get(F.lat_g) && tr.lonG[last] === frame.get(F.lon_g));
+    check("newest samples equal the last frame", tr.throttle[last] === frame.get(F.throttle) && tr.brake[last] === frame.get(F.brake) && tr.steer[last] === frame.get(F.steer_norm) && tr.latG[last] === 0 - frame.get(F.lat_g) && tr.lonG[last] === frame.get(F.lon_g));
     // The oldest (240 samples back) is tick 360's
     const probe = new HudFrameView(new ArrayBuffer(HudFrame.size), 0);
     writeFrame(probe, 360);

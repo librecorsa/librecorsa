@@ -409,8 +409,8 @@ export class V4VisualBridge {
   /** What the HUD frame carries: g, the tyres' slip and load, suspension travel and rate, the lap, the driven wheels */
   private hudFields(t: CarTelemetry, base: V4VisualBase, hud: V4HudReadings | null, raw: V4HudRaw | null): void {
     if (hud) {
-      // Telemetry's lateral g is + turning right (F12026CarSim: −a·carLeft); the sim's is + toward the car's left
-      if (hud.lateralG !== undefined && Number.isFinite(hud.lateralG)) t.lateralG = -hud.lateralG;
+      // (+ turning right, as the TS car's: the HUD runtime turns the sim's, + toward the car's left)
+      if (hud.lateralG !== undefined && Number.isFinite(hud.lateralG)) t.lateralG = hud.lateralG;
       if (hud.longitudinalG !== undefined && Number.isFinite(hud.longitudinalG)) t.longitudinalG = hud.longitudinalG;
       if (hud.wheelSlipRatios) t.wheelSlipRatios = hud.wheelSlipRatios;
       if (hud.wheelSlipAnglesDeg) t.wheelSlipAnglesDeg = hud.wheelSlipAnglesDeg;
