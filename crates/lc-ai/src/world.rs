@@ -48,7 +48,7 @@ use crate::control::{AiCarControl, AiControlCarState, KNOCK_LATERAL_MS, KNOCK_WA
 use crate::driver::{AiDriverConfig, AiDriverState, CarProjection};
 use crate::driver_aids::{DriverAids, DriverAidsConfig, DriverDevices};
 use crate::fuel::FuelFlow;
-use crate::session::{AeroChoice, RaceSession, TyreChoice, WeatherSample, apply_low_grip, parse_damage_level};
+use crate::session::{AeroChoice, LiveControls, RaceSession, TyreChoice, WeatherSample, apply_low_grip, parse_damage_level};
 use crate::planner::DrivePlan;
 use crate::spline::AiTrack;
 use crate::damage::{
@@ -426,12 +426,14 @@ pub struct SimWorld {
     car_ids: Vec<(u32, Option<String>)>,
     /// Whether each grid place's fuel burns (kept for a car spawned later).
     fuel_use: [bool; MAX_GRID_CARS],
-    /// Each grid place's weather, tyres, aero package, race session and damage level (`crate::session`).
+    /// Each grid place's weather, tyres, aero package, race session, damage level and cockpit dials
+    /// (`crate::session`).
     weather: [Option<WeatherSample>; MAX_GRID_CARS],
     tyres: [TyreChoice; MAX_GRID_CARS],
     aero: [AeroChoice; MAX_GRID_CARS],
     race: [RaceSession; MAX_GRID_CARS],
     damage_levels: [DamageLevel; MAX_GRID_CARS],
+    live: [LiveControls; MAX_GRID_CARS],
 }
 
 impl SimWorld {
@@ -472,6 +474,7 @@ impl SimWorld {
             tyres: [TyreChoice::default(); MAX_GRID_CARS],
             aero: [AeroChoice::default(); MAX_GRID_CARS],
             race: [RaceSession::default(); MAX_GRID_CARS],
+            live: [LiveControls::default(); MAX_GRID_CARS],
             damage_levels: [DamageLevel::default(); MAX_GRID_CARS],
         }
     }
@@ -1655,6 +1658,7 @@ impl SimWorld {
         tyres.apply_cold_pressures(&mut v);
         v.cold_garage_start = false;
         self.race[idx].apply_to(&mut v);
+        self.live[idx].apply_to(&mut v);
         let code = car_code_of(idx);
         let mut slot = CarSlot::new(v, core::str::from_utf8(&code).unwrap_or("CAR"), idx != 0, self.damage_levels[idx]);
         #[allow(clippy::cast_possible_truncation)]
@@ -1797,6 +1801,29 @@ impl SimWorld {
         self.race[idx] = r;
         if let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
             r.apply_to(&mut s.vehicle);
+        }
+        Ok(())
+    }
+
+    /// The cockpit dials of grid place `car_idx` turned while driving (the JSON of [`LiveControls`], `setLiveTuner`'s
+    /// patch): brake bias, engine map, ERS mode and the TC, TC2, TC slip-angle and ABS levels. The fields a call
+    /// carries go on the car there at once, its controllers running on, and are kept for a car spawned there later;
+    /// a later [`Self::set_driver_aids`] sets the levels anew. Neither `PROTOCOL_VERSION` nor the input frame changes.
+    ///
+    /// # Errors
+    /// A bad index or JSON; nothing changes.
+    pub fn set_live_controls_json(&mut self, car_idx: usize, json: &str) -> Result<(), String> {
+        let idx = grid_place(car_idx).map_err(|e| e.to_string())?;
+        let (now, after) = LiveControls::from_json_str(json, &self.live[idx])?;
+        self.live[idx] = after;
+        if let Some(c) = self.driver_aids[idx].as_mut() {
+            now.apply_to_aids(c);
+        }
+        if let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
+            now.apply_to(&mut s.vehicle);
+            if let Some(a) = s.aids.as_mut() {
+                now.apply_to_aids(&mut a.config);
+            }
         }
         Ok(())
     }

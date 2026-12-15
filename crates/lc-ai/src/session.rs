@@ -9,17 +9,20 @@
 //! | [`TyreChoice`] | the compound setter, `setTyreSetup`, `coldGarageStart` | `SimWorld::set_tyres_json` |
 //! | [`AeroChoice`] | the `aeroPreset` setter | `SimWorld::set_aero_json` |
 //! | [`RaceSession`] | `inRace`, `setEnergySession` | `SimWorld::set_race_session_json` |
+//! | [`LiveControls`] | `setLiveTuner` | `SimWorld::set_live_controls_json` |
 //!
 //! The blankets are the setup's (`tyreBlankets` in the `LCS4` setup, `SimWorld::load_setup_lcs4`), as in the TS. The
 //! garage's limits (`coldPsiRange`, the camber ranges, `setupPressureRefC`) are the TS profile's: the values come
 //! here as the TS car holds them after its own clamp.
 
-use lc_sim::config::CompoundSlot;
+use lc_sim::config::{CompoundSlot, PerformanceModeName};
 use lc_sim::serde_json::{self, Map, Value};
 use lc_sim::vehicle::{Vec3, VehiclePhysics};
 
 use crate::circuit::OvertakingRules;
 use crate::damage::DamageLevel;
+use crate::driver_aids::DriverAidsConfig;
+use crate::js;
 use crate::spline::REFERENCE_AMBIENT_C;
 
 /// The weather under one car (`WeatherContactSample`):
@@ -279,6 +282,141 @@ impl RaceSession {
         } else {
             EnergySession::Practice
         };
+    }
+}
+
+/// The cockpit dials the driver turns while driving (`setLiveTuner`'s patch):
+///
+/// ```json
+/// {"brakeBiasPct": 58.5, "brakeBiasRangePct": [53, 62], "engineMap": 2, "ersMode": "BAL",
+///  "tcLevel": 3, "tc2Level": 6, "tcSlipAngleLevel": 2, "absLevel": 3}
+/// ```
+///
+/// Every field is optional; a call puts on the car only the fields it carries, at once, as `setLiveTuner` does, and
+/// the world keeps them all for a car spawned at the place later.
+///
+/// | Field | Unit, range | On the car |
+/// |---|---|---|
+/// | `brakeBiasPct` | % of the brake force on the front axle, clamped to 45–88 and to `brakeBiasRangePct` | the driver's EBB steps that give it, over the ERS mode's own offset; ignored on a car braking its rear axle alone |
+/// | `brakeBiasRangePct` | `[min, max]` %, the car's garage range (`brakeBiasRangePct` of its setup sheet) | kept for the place; clamps every later `brakeBiasPct` |
+/// | `engineMap` | 1–5, rounded | the engine map (torque and fuel flow) |
+/// | `ersMode` | `"PSH"`, `"RAC"`, `"BAL"`, `"LIC"` or `"CHR"` | the ERS performance mode; ignored on a car with no ERS deploy, with hybrid dials or with an electric drive |
+/// | `tcLevel`, `tcSlipAngleLevel`, `absLevel` | 0–12, rounded (0 is off) | the driver layer's dial, its controllers running on |
+/// | `tc2Level` | 1–12, rounded | the TC cut dial |
+///
+/// The mode goes on before the bias, as in `setLiveTuner`. The levels need the driver layer
+/// (`SimWorld::set_driver_aids`); without one they do nothing. The bans `setLiveTuner` makes (Pro
+/// without the car's own aids, a class without ABS) are the caller's: it sends the level after them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LiveControls {
+    /// Front brake share (0–1), already clamped.
+    pub brake_bias: Option<f64>,
+    /// The car's bias range (0–1).
+    pub brake_bias_range: Option<[f64; 2]>,
+    pub engine_map: Option<f64>,
+    pub ers_mode: Option<PerformanceModeName>,
+    pub tc_level: Option<f64>,
+    pub tc2_level: Option<f64>,
+    pub tc_slip_angle_level: Option<f64>,
+    pub abs_level: Option<f64>,
+}
+
+impl LiveControls {
+    /// The dials of `json`, on top of `kept` (the place's dials so far): `kept`'s range clamps a bias that comes
+    /// without one. Returns the dials of this call alone and the place's dials after it.
+    ///
+    /// # Errors
+    /// Not JSON, a value of the wrong shape (a range that is not two numbers in 0–100 with min ≤ max, an unknown
+    /// ERS mode), or a field this does not know.
+    pub fn from_json_str(json: &str, kept: &Self) -> Result<(Self, Self), String> {
+        const WHAT: &str = "live controls";
+        let o = object(json, WHAT)?;
+        known(&o, WHAT, &["brakeBiasPct", "brakeBiasRangePct", "engineMap", "ersMode", "tcLevel", "tc2Level", "tcSlipAngleLevel", "absLevel"])?;
+        let range = match o.get("brakeBiasRangePct") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(a)) => match a.as_slice() {
+                [lo, hi] => {
+                    let (lo, hi) = (lo.as_f64().unwrap_or(f64::NAN), hi.as_f64().unwrap_or(f64::NAN));
+                    if !(0.0..=100.0).contains(&lo) || !(0.0..=100.0).contains(&hi) || lo > hi {
+                        return Err(format!("{WHAT}: brakeBiasRangePct is not [min, max] in 0..100"));
+                    }
+                    Some([lo / 100.0, hi / 100.0])
+                }
+                _ => return Err(format!("{WHAT}: brakeBiasRangePct is not [min, max] in 0..100")),
+            },
+            Some(_) => return Err(format!("{WHAT}: brakeBiasRangePct is not [min, max] in 0..100")),
+        };
+        let clamp_range = range.or(kept.brake_bias_range);
+        let brake_bias = optional_num(&o, WHAT, "brakeBiasPct")?.map(|pct| {
+            let b = js::clamp(pct / 100.0, 0.45, 0.88);
+            clamp_range.map_or(b, |[lo, hi]| js::clamp(b, lo, hi))
+        });
+        let ers_mode = match o.get("ersMode") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(m)) => Some(match m.as_str() {
+                "PSH" => PerformanceModeName::Psh,
+                "RAC" => PerformanceModeName::Rac,
+                "BAL" => PerformanceModeName::Bal,
+                "LIC" => PerformanceModeName::Lic,
+                "CHR" => PerformanceModeName::Chr,
+                other => return Err(format!("{WHAT}: ersMode {other:?} is not PSH, RAC, BAL, LIC or CHR")),
+            }),
+            Some(_) => return Err(format!("{WHAT}: ersMode is not a string")),
+        };
+        let level = |key: &str, lo: f64| optional_num(&o, WHAT, key).map(|x| x.map(|x| js::clamp(js::round(x), lo, 12.0)));
+        let now = Self {
+            brake_bias,
+            brake_bias_range: range,
+            engine_map: optional_num(&o, WHAT, "engineMap")?.map(|x| js::clamp(js::round(x), 1.0, 5.0)),
+            ers_mode,
+            tc_level: level("tcLevel", 0.0)?,
+            tc2_level: level("tc2Level", 1.0)?,
+            tc_slip_angle_level: level("tcSlipAngleLevel", 0.0)?,
+            abs_level: level("absLevel", 0.0)?,
+        };
+        let after = Self {
+            brake_bias: now.brake_bias.or(kept.brake_bias),
+            brake_bias_range: clamp_range,
+            engine_map: now.engine_map.or(kept.engine_map),
+            ers_mode: now.ers_mode.or(kept.ers_mode),
+            tc_level: now.tc_level.or(kept.tc_level),
+            tc2_level: now.tc2_level.or(kept.tc2_level),
+            tc_slip_angle_level: now.tc_slip_angle_level.or(kept.tc_slip_angle_level),
+            abs_level: now.abs_level.or(kept.abs_level),
+        };
+        Ok((now, after))
+    }
+
+    /// The car's dials onto `v`: the mode, then the bias, then the map.
+    pub fn apply_to(&self, v: &mut VehiclePhysics) {
+        let cfg = &v.config;
+        let has_modes = cfg.ers.ers_max_deploy > 0.0 && cfg.hybrid_dials.is_none() && cfg.electric_drive.is_none();
+        if let Some(m) = self.ers_mode.filter(|_| has_modes) {
+            v.set_performance_mode(m);
+        }
+        // A car braking on its rear axle alone (a kart) has no bias to dial
+        if let Some(b) = self.brake_bias.filter(|_| v.config.brakes.front_bias >= 0.05) {
+            v.set_brake_bias(b);
+        }
+        if let Some(m) = self.engine_map {
+            v.engine_map = m;
+        }
+    }
+
+    /// The driver layer's dials onto `c`.
+    pub fn apply_to_aids(&self, c: &mut DriverAidsConfig) {
+        if let Some(x) = self.tc_level {
+            c.tc_level = x;
+        }
+        if let Some(x) = self.tc2_level {
+            c.tc2_level = x;
+        }
+        if let Some(x) = self.tc_slip_angle_level {
+            c.tc_slip_angle_level = Some(x);
+        }
+        if let Some(x) = self.abs_level {
+            c.abs_level = x;
+        }
     }
 }
 
