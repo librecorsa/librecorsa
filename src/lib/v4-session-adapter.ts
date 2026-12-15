@@ -1065,13 +1065,16 @@ export class V4PlaySession {
     this.stats.setups++;
     const respawn = this.phase !== "ready" || this.respawnWanted || vehicle !== this.spawnedVehicle;
     if (respawn) {
-      // The session's inputs for the place before the car is spawned there (a cold start is the spawn's)
+      // The session's inputs for the place before the car is spawned there (a cold start is the spawn's; a race's fuel
+      // load is not: the spawn fills the garage's, so it goes after)
+      this.sessionSync.spawning();
       await this.sessionBeforeSpawn();
       // The car's pose now (it may have moved while the setup went over)
       const now = this.opts.car();
       this.respawnWanted = false;
       await drive.spawnCar(0, code, { x: now.position.x, y: now.position.y, z: now.position.z, yawRad: yawOfQuaternion(now.quaternion), speedMs: Number.isFinite(now.speedMs) ? now.speedMs : 0 });
       this.stats.spawns++;
+      this.sessionSync.spawned();
       // A new car: its driver layer and its dials again
       this.aidsSent = null;
       this.liveSent = null;

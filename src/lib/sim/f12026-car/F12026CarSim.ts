@@ -2160,6 +2160,8 @@ export class F12026CarSim implements SimulatorCar {
    * `spared`, its engine keeps firing on an empty tank. Null: the garage's load, burnt only with `realism.fuelUse`
    */
   private raceFuel: { spared: boolean } | null = null;
+  /** The race's load last given (`setRaceFuel`; null: none), for V4 (`v4SessionState`) */
+  private raceFuelLoad: RaceFuelLoad | null = null;
   /** The profile's TC / ABS gains over the defaults */
   private readonly aidControl: AidControlProfile;
   /** Rim lock each way (deg): `maxRoadWheelDeg` × the profile's steering ratio */
@@ -2596,6 +2598,7 @@ export class F12026CarSim implements SimulatorCar {
    * from here on whatever the realism says. Null: the garage's load back in, and none burnt (leaving the race)
    */
   public setRaceFuel(load: RaceFuelLoad | null): void {
+    this.raceFuelLoad = load ? { needKg: load.needKg, ownOffset: load.ownOffset } : null;
     if (!load) {
       if (this.raceFuel === null) return;
       this.raceFuel = null;
@@ -3064,6 +3067,14 @@ export class F12026CarSim implements SimulatorCar {
   public v4SessionState(out: V4SessionState): void {
     out.rules = this.overtakingRules ?? 'none';
     out.burnsFuel = this.burnsFuel;
+    out.raceFuelNeedKg = this.raceFuelLoad?.needKg ?? NaN;
+    out.raceFuelOwnOffset = this.raceFuelLoad?.ownOffset ?? false;
+    const r = this.realism;
+    out.realism.tyreWearScale = r.tyreWearScale;
+    out.realism.thermalGripScale = r.thermalGripScale;
+    out.realism.fuelUse = r.fuelUse;
+    out.realism.coldGarageStart = r.coldGarageStart;
+    out.realism.wetSeverity = r.wetSeverity;
     out.compound = this.compound;
     out.coldGarageStart = this.vehicle.coldGarageStart;
     const p = this.coldPsi;
@@ -3170,6 +3181,7 @@ export class F12026CarSim implements SimulatorCar {
     // Fuelled before it is seated, so it settles at the ride height of that load: the garage's, a race's going in after
     // (`setRaceFuel`)
     this.raceFuel = null;
+    this.raceFuelLoad = null;
     this.fillFuel();
     const L = this.track.totalLengthM;
     if (flyingStart) {

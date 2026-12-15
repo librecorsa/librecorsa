@@ -62,6 +62,7 @@ import { SabHudRuntime } from "@/components/hud/sab-hud-source";
 import { V4RenderBridge } from "../../render/v4-sab-bridge";
 import { V4DriveController } from "../../v4-drive-controller";
 import { V4PlaySession } from "../../v4-session-adapter";
+import { SIM_REALISM_FLAGS } from "../sim-realism";
 import { serializeCarConfigEnvelopeJson, serializeDriverAidsJson } from "../../v4-aids-serializer";
 import { V4VisualBridge } from "../../v4-visual-bridge";
 import { VEHICLE_MODELS } from "../../cars/vehicle-models";
@@ -765,7 +766,20 @@ async function main(): Promise<void> {
       setLive: (n: number) => void road.push(`live ${n}`),
     };
     const LAP_M = 2400;
+    // The session as a race tells the TS car: a race's fuel load (none burnt) and the standard realism
+    const RACE_NEED_KG = 22.5;
     const v4 = await V4PlaySession.start({
+      session: {
+        state: (out) => {
+          out.raceFuelNeedKg = RACE_NEED_KG;
+          out.raceFuelOwnOffset = false;
+          Object.assign(out.realism, SIM_REALISM_FLAGS.standard);
+          return true;
+        },
+        damageLevel: () => "full",
+        circuit: () => null,
+        airDensity27: () => null,
+      },
       renderer: () => gpu,
       webgpuKit: () => ({ createTrackFlux, v4Asphalt }),
       trackLine: () => ({ samples: [], totalLengthM: LAP_M }),
@@ -884,6 +898,11 @@ async function main(): Promise<void> {
       }
       const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(quat);
       const hud = v4.controller.sabHud!.getSnapshot();
+      check(
+        `7. the race's fuel load goes in after the spawn and the realism is taken (HUD ${hud.fuelKg.toFixed(2)} kg)`,
+        Math.abs(hud.fuelKg - RACE_NEED_KG) < 0.01 && v4.stats.sessionRefused === 0,
+        JSON.stringify({ fuelKg: hud.fuelKg, refused: v4.stats.sessionRefused, inputs: v4.stats.sessionInputs })
+      );
       console.log(`      7. lc-lmdh drawn ${drawn} frames, x ${maxX.toFixed(2)}, y ${lastY.toFixed(3)}, ${hud.speedKmh.toFixed(1)} km/h, ${v4.stats.commands} commands`);
       check("7. registered once, set up once, spawned once", v4.stats.registrations === 1 && v4.stats.setups === 1 && v4.stats.spawns === 1 && v4.stats.errors === 0 && v4.failed === null, JSON.stringify(v4.stats));
       check("7. drawn from the sim's poses", drawn > 10 && v4.ready);

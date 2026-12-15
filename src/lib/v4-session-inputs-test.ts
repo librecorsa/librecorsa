@@ -12,6 +12,9 @@
  *  4. Fuel use: with `setFuelUse` on, the HUD's fuel goes down under full throttle; off, it stays.
  *  5. The worker: the inputs go through `WasmWorkerTransport.sessionInput` and reach the world (`applied`), a malformed
  *     one is refused, and `v4Coverage` answers.
+ *  6. A race's fuel load and the session's realism: the sync sends the load only to a car on the grid, again after each
+ *     spawn, and the realism the car runs on; the TS car reports both (`v4SessionState`); the world puts the race's
+ *     load in the car (the HUD's fuel) and takes it out, and takes the realism as a level or as the flags.
  *
  * Run: npx tsx src/lib/v4-session-inputs-test.ts
  */
@@ -30,6 +33,7 @@ import { VEHICLE_CODE_AMG_GT3 } from "./sim/transport/vehicle-codes";
 import { ST_GLUE, detectWasmCapabilities, type SimWasmModule, type WasmSimWorldLike } from "./sim/transport/wasm-loader";
 import { createWasmWorkerCore, type WorkerPortLike } from "./sim/transport/wasm-sim-worker";
 import { WasmWorkerTransport, type WorkerLike } from "./sim/transport/wasm-worker-transport";
+import { SIM_REALISM_FLAGS } from "./sim/sim-realism";
 import { circuitJson, newV4SessionState, V4SessionSync, WEATHER_MIN_MS, type V4DamageLevel, type V4SessionState } from "./v4-session-inputs";
 import type { VehicleModelId } from "@/types/f1";
 
@@ -131,6 +135,113 @@ function syncChecks(): void {
   check("1. after reset: everything again, the weather too", types(out) === "setOvertakingRules,setFuelUse,setDamageLevel,setTyres,setAero,setRaceSession,setWeather", types(out));
   const c = JSON.parse(circuitJson({ lapLengthM: 1000, drsZones: [{ id: "d1", detection: 10, start: 20, end: 300 }], straightZones: [{ start: 20, end: 300 }], brakeAheadM: Float32Array.from([12.34, Infinity, -1]), ersCircuit: null }));
   check("1. the circuit's text: braking Infinity as null, rounded, never negative", c.brakeAheadM.join() === "12.3,,0" && c.brakeAheadM[1] === null && c.ersCircuit === null, JSON.stringify(c.brakeAheadM));
+}
+
+// ---- 6. race fuel and realism (the sync and the TS car; the world's part runs with 5)
+
+function raceFuelRealismChecks(): void {
+  const s = newV4SessionState();
+  const sync = new V4SessionSync(0);
+  const out: V4SessionInput[] = [];
+  sync.collect(s, "full", 0, out);
+  check("6. no realism known (a new state): none sent, nor a race's load", !types(out).includes("setSimRealism") && !types(out).includes("setRaceFuel"), types(out));
+  Object.assign(s.realism, SIM_REALISM_FLAGS.standard);
+  s.raceFuelNeedKg = 42.5;
+  s.raceFuelOwnOffset = true;
+  out.length = 0;
+  sync.collect(s, "full", 16, out);
+  const realism = out.find((m) => m.type === "setSimRealism") as { json: string } | undefined;
+  const flags = realism ? (JSON.parse(realism.json) as Record<string, unknown>) : {};
+  check(
+    "6. the realism the car runs on, every flag; no race's load before a spawn",
+    types(out) === "setSimRealism" && flags.tyreWearScale === 1 && flags.thermalGripScale === 0.5 && flags.fuelUse === false && flags.coldGarageStart === false && flags.wetSeverity === 0.75,
+    `${types(out)} ${realism?.json}`
+  );
+  out.length = 0;
+  sync.spawning();
+  sync.spawned();
+  sync.collect(s, "full", 32, out);
+  const fuel = out[0] as Extract<V4SessionInput, { type: "setRaceFuel" }> | undefined;
+  check("6. spawned: the race's load alone, in kg, the garage's change moving it", types(out) === "setRaceFuel" && fuel?.needKg === 42.5 && fuel.ownOffset === true, JSON.stringify(out));
+  out.length = 0;
+  sync.collect(s, "full", 48, out);
+  check("6. nothing changed: nothing sent", out.length === 0, types(out));
+  sync.spawning();
+  sync.collect(s, "full", 64, out);
+  check("6. a spawn on its way: the load waits", out.length === 0, types(out));
+  sync.spawned();
+  sync.collect(s, "full", 80, out);
+  check("6. after the spawn (its garage's load): the race's load again", types(out) === "setRaceFuel", types(out));
+  out.length = 0;
+  s.raceFuelOwnOffset = false;
+  sync.collect(s, "full", 96, out);
+  check("6. the offset changed: the load again", types(out) === "setRaceFuel" && (out[0] as { ownOffset: boolean }).ownOffset === false, types(out));
+  out.length = 0;
+  s.raceFuelNeedKg = NaN;
+  sync.collect(s, "full", 112, out);
+  check("6. the race's load taken out: needKg null", types(out) === "setRaceFuel" && (out[0] as { needKg: number | null }).needKg === null, JSON.stringify(out));
+  out.length = 0;
+  sync.spawning();
+  sync.spawned();
+  sync.collect(s, "full", 128, out);
+  check("6. no load, spawned again: nothing (the spawn's garage load is it)", out.length === 0, types(out));
+  Object.assign(s.realism, SIM_REALISM_FLAGS.casual);
+  sync.collect(s, "full", 144, out);
+  check("6. the realism changed: it alone", types(out) === "setSimRealism" && JSON.parse((out[0] as { json: string }).json).tyreWearScale === 0, types(out));
+  out.length = 0;
+  s.realism.fuelUse = true;
+  sync.collect(s, "full", 160, out);
+  check("6. a flag changed (fuel use): the realism again", types(out) === "setSimRealism", types(out));
+}
+
+async function tsCarReports(): Promise<void> {
+  const track = getActiveTrackData(1200);
+  const car = createVehicleSim("amg-gt3", track, null);
+  const s = newV4SessionState();
+  car.setSimRealism?.(SIM_REALISM_FLAGS.casual);
+  car.setRaceFuel?.({ needKg: 37.25, ownOffset: true });
+  car.v4SessionState!(s);
+  check(
+    "6. the TS car reports the race's load and the realism it runs on",
+    s.raceFuelNeedKg === 37.25 && s.raceFuelOwnOffset && s.realism.tyreWearScale === 0 && s.realism.thermalGripScale === 0.25 && s.realism.wetSeverity === 0.5,
+    JSON.stringify({ need: s.raceFuelNeedKg, own: s.raceFuelOwnOffset, realism: s.realism })
+  );
+  car.setRaceFuel?.(null);
+  car.v4SessionState!(s);
+  check("6. the load taken out: none reported", Number.isNaN(s.raceFuelNeedKg) && !s.raceFuelOwnOffset);
+  car.setRaceFuel?.({ needKg: 30, ownOffset: false });
+  car.resetToStartGrid();
+  car.v4SessionState!(s);
+  check("6. a start on the grid takes the race's load out (the race sets it again after)", Number.isNaN(s.raceFuelNeedKg));
+}
+
+async function worldRaceFuel(): Promise<void> {
+  const g = await glue();
+  const w = new g.WasmSimWorld();
+  w.set_fuel_use!(0, false);
+  w.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0, 0, 0, 0, 30);
+  const garage = hudFuelAfter(w, 2)[1];
+  const err = applyAll(w, [{ type: "setRaceFuel", carIdx: 0, needKg: 31.5, ownOffset: false }]);
+  const raced = hudFuelAfter(w, 2)[1];
+  check(`6. the world puts the race's load in the car (garage ${garage.toFixed(2)} kg → ${raced.toFixed(2)} kg)`, err === null && Math.abs(raced - 31.5) < 0.01 && Math.abs(garage - 31.5) > 0.5, err ?? `${garage} ${raced}`);
+  const err2 = applyAll(w, [{ type: "setRaceFuel", carIdx: 0, needKg: null, ownOffset: false }]);
+  const back = hudFuelAfter(w, 2)[1];
+  check(`6. needKg null: the garage's load back (${back.toFixed(2)} kg)`, err2 === null && Math.abs(back - garage) < 0.01, err2 ?? `${back}`);
+  const err3 = applyAll(w, [
+    { type: "setSimRealism", json: JSON.stringify("casual") },
+    { type: "setSimRealism", json: JSON.stringify(SIM_REALISM_FLAGS.standard) },
+  ]);
+  check("6. the world takes the realism as a level and as the flags", err3 === null, err3 ?? "");
+  const throws = (f: () => void): boolean => {
+    try {
+      f();
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  check("6. a realism level it does not know is refused", throws(() => w.set_sim_realism_json!(JSON.stringify("hardcore"))));
+  check("6. a race's load on an empty grid place is refused", throws(() => w.set_race_fuel!(5, 30, false)));
 }
 
 // ---- 2. every car
@@ -308,6 +419,12 @@ async function throughWorker(): Promise<void> {
     }
     check("5. a malformed input is refused by the worker", refused);
     await t.spawnCar(0, VEHICLE_CODE_AMG_GT3, { x: 0, y: 0, z: 0, yawRad: 0, speedMs: 20 });
+    const fuelAndRealism = [
+      await t.sessionInput({ type: "setRaceFuel", carIdx: 0, needKg: 40, ownOffset: true }),
+      await t.sessionInput({ type: "setRaceFuel", carIdx: 0, needKg: null, ownOffset: false }),
+      await t.sessionInput({ type: "setSimRealism", json: JSON.stringify("standard") }),
+    ];
+    check("5. a race's load (and none) and the realism through the worker, applied", fuelAndRealism.every(Boolean), fuelAndRealism.join());
     const cov = await t.v4Coverage(0);
     check("5. v4Coverage answers through the worker", cov !== null && cov.v4 === true, JSON.stringify(cov));
   } catch (e) {
@@ -321,6 +438,7 @@ async function throughWorker(): Promise<void> {
 
 async function main(): Promise<void> {
   syncChecks();
+  raceFuelRealismChecks();
   if (!existsSync(ST_WASM) || !existsSync(path.join(ROOT, `public/tracks/${TRACK}/track_data.json`))) {
     check("the st build and the local circuit are here (bash scripts/build-wasm.sh; npm run fetch-dev-content)", false);
   } else {
@@ -328,6 +446,8 @@ async function main(): Promise<void> {
     await refusals();
     await fuelOnHud();
     await throughWorker();
+    await tsCarReports();
+    await worldRaceFuel();
   }
   console.log(`\n${checks - failures}/${checks} checks passed`);
   process.exit(failures ? 1 : 0);
