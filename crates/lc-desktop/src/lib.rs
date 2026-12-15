@@ -8,6 +8,9 @@
 
 #![deny(unsafe_code)]
 
+pub mod cli;
+pub mod paths;
+
 /// The crate's name.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
 /// The launcher's version.
