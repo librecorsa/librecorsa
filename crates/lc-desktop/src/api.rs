@@ -306,35 +306,47 @@ struct ChangeBody {
     mode: String,
 }
 
-/// Runs blocking work off the async threads.
-/// The hidden file an upload is written to, removed when the upload ends without being put in place. A browser going
-/// away mid-way ends the body with an error, which the handler sees; but a handler dropped at an await (the server
-/// stopping with an upload under way, or the connection ending before the handler runs again) runs nothing past it, and
-/// the file would stay, hidden from the list and as large as what had arrived.
+/// The hidden file an upload is written to, removed unless the upload puts it in place. A browser going away mid-way
+/// ends the body with an error, which the handler sees; but a handler dropped at an await (the server stopping with an
+/// upload under way, or the connection ending before the handler runs again) runs nothing past it, so the file goes
+/// when this is dropped, not on a path through the handler.
 struct PartFile {
+    state: Arc<PartState>,
+    placed: bool,
+}
+
+/// Who still holds an upload's hidden file: the file goes once both the handler and the thread writing it are done
+/// with it, whichever is last (Windows can't remove a file still open).
+struct PartState {
     root: Arc<ConfinedDir>,
     name: String,
-    /// The thread writing it, if it may still be running
-    writer: Option<std::thread::JoinHandle<std::io::Result<()>>>,
-    placed: bool,
+    /// The writer closed it; the handler let it go
+    done: std::sync::Mutex<(bool, bool)>,
+}
+
+impl PartState {
+    fn done(&self, writer: bool) {
+        let mut d = self.done.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if writer {
+            d.0 = true;
+        } else {
+            d.1 = true;
+        }
+        if d.0 && d.1 {
+            let _ = self.root.remove_all(&self.name);
+        }
+    }
 }
 
 impl Drop for PartFile {
     fn drop(&mut self) {
-        if self.placed {
-            return;
+        if !self.placed {
+            self.state.done(false);
         }
-        let (root, name, writer) = (Arc::clone(&self.root), std::mem::take(&mut self.name), self.writer.take());
-        // Off the server's threads: the writer may be finishing a chunk, and Windows can't remove a file still open
-        let _ = std::thread::Builder::new().name("lc-upload-cleanup".to_owned()).spawn(move || {
-            if let Some(w) = writer {
-                let _ = w.join();
-            }
-            let _ = root.remove_all(&name);
-        });
     }
 }
 
+/// Runs blocking work off the async threads.
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, Response> {
     tokio::task::spawn_blocking(f).await.map_err(|e| write_api_error(StatusCode::INTERNAL_SERVER_ERROR, "internal", &e.to_string()))
 }
@@ -517,23 +529,21 @@ impl LauncherApi {
                 Err(e) => return write_api_error(StatusCode::INTERNAL_SERVER_ERROR, "write", &e.to_string()),
             }
         };
-        // Whatever happens next, the hidden file goes unless it was put in place: here on an error, and through the
-        // guard if the handler is dropped mid-way
-        let remove = {
-            let (root, tmp) = (Arc::clone(&root), tmp.clone());
-            move || {
-                let _ = root.remove_all(&tmp);
-            }
-        };
-        let mut part = PartFile { root: Arc::clone(&root), name: tmp.clone(), writer: None, placed: false };
+        // Whatever happens next, the hidden file goes unless it was put in place
+        let mut part = PartFile { state: Arc::new(PartState { root: Arc::clone(&root), name: tmp.clone(), done: std::sync::Mutex::new((false, false)) }), placed: false };
         let (tx, rx) = std::sync::mpsc::sync_channel::<axum::body::Bytes>(16);
-        part.writer = Some(std::thread::spawn(move || -> std::io::Result<()> {
-            let mut f = std::io::BufWriter::with_capacity(1 << 20, file);
-            for chunk in rx {
-                f.write_all(&chunk)?;
-            }
-            f.into_inner().map_err(std::io::IntoInnerError::into_error)?.sync_all()
-        }));
+        let state = Arc::clone(&part.state);
+        let writer = std::thread::spawn(move || -> std::io::Result<()> {
+            let written = (move || -> std::io::Result<()> {
+                let mut f = std::io::BufWriter::with_capacity(1 << 20, file);
+                for chunk in rx {
+                    f.write_all(&chunk)?;
+                }
+                f.into_inner().map_err(std::io::IntoInnerError::into_error)?.sync_all()
+            })();
+            state.done(true);
+            written
+        });
         let mut total = 0u64;
         let mut failure: Option<Response> = None;
         let send = |chunk: axum::body::Bytes, total: &mut u64| -> Option<Response> {
@@ -558,16 +568,11 @@ impl LauncherApi {
         }
         // The writer finishes once every chunk is handed over
         drop(tx);
-        let writer = part.writer.take();
-        let written = tryr!(
-            blocking(move || writer.map_or(Ok(()), |w| w.join().unwrap_or_else(|_| Err(std::io::Error::other("the writer stopped"))))).await
-        );
+        let written = tryr!(blocking(move || writer.join().unwrap_or_else(|_| Err(std::io::Error::other("the writer stopped")))).await);
         if let Some(r) = failure {
-            tryr!(blocking(remove).await);
             return r;
         }
         if let Err(e) = written {
-            tryr!(blocking(remove).await);
             return write_api_error(StatusCode::INTERNAL_SERVER_ERROR, "write", &e.to_string());
         }
         let placed = {
@@ -589,10 +594,7 @@ impl LauncherApi {
                 part.placed = true;
                 write_api(StatusCode::CREATED, &json!({"name": final_name}))
             }
-            Err((s, code, msg)) => {
-                tryr!(blocking(remove).await);
-                write_api_error(s, code, &msg)
-            }
+            Err((s, code, msg)) => write_api_error(s, code, &msg),
         }
     }
 
