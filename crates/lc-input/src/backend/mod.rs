@@ -2,8 +2,12 @@
 //!
 //! - [`dry_run`]: a recorder, on every platform, for tests and `--dry-run`.
 
+pub mod directinput;
 pub mod dry_run;
+pub mod evdev_ff;
 pub mod hid_pid;
+pub mod lg4ff;
+pub mod logitech_kf;
 
 use std::fmt;
 
