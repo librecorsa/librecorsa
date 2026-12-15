@@ -376,7 +376,10 @@ mod tests {
     fn opens_with_force_and_zeroes_on_release() {
         let backend = Arc::new(DryRunBackend::default());
         let wheel = Wheel::new(WheelSource::DryRun(Arc::clone(&backend)), |_| {});
-        for _ in 0..50 {
+        // The loop opens the device on its own thread: give a loaded machine time
+        let until = Instant::now() + std::time::Duration::from_secs(5);
+        while !(wheel.state().active && backend.log().is_some_and(|l| l.forces().iter().any(|f| *f > 0.0))) {
+            assert!(Instant::now() < until, "the wheel never drove: {:?}", wheel.state());
             wheel.push(Feeder::Sidecar, FfbSample::force(0.5, 0.0, 0.0));
             std::thread::sleep(std::time::Duration::from_millis(2));
             wheel.poll();
