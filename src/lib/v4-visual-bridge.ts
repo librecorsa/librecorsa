@@ -82,6 +82,7 @@ export type V4HudReadings = Pick<CarTelemetry, "mgukPowerKw" | "ersBatteryPercen
   Partial<
     Pick<
       CarTelemetry,
+      | "steering"
       | "lateralG"
       | "longitudinalG"
       | "wheelSlipRatios"
@@ -373,7 +374,10 @@ export class V4VisualBridge {
     t.gear = pose.gear;
     t.throttle = pose.throttle;
     t.brake = pose.brake;
-    t.steering = steeringOf(pose.steerAngle, base.maxSteerAngleRad);
+    // V4's own steer (its HUD's `steer_norm`, −1..1 of its lock, + right); the pose's road-wheel angle over the TS car's
+    // lock only without a HUD frame: the two cars' locks differ, so that reads short on a car whose V4 lock is smaller
+    const hudSteer = hud?.steering;
+    t.steering = hudSteer !== undefined && Number.isFinite(hudSteer) ? Math.max(-1, Math.min(1, hudSteer)) : steeringOf(pose.steerAngle, base.maxSteerAngleRad);
     t.activeAeroMode = pose.activeAeroMode === AERO_MODE.X_MODE ? "X_MODE" : "Z_MODE";
     // Telemetry order (FL, FR, RL, RR) is the sim's wheel order
     for (let j = 0; j < 4; j++) this.brakeTempsC[j] = Math.round(pose.brakeDiscTempC[j]);
