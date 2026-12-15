@@ -2715,3 +2715,140 @@ libc; see the source files for the attribution of each kernel.
 ```
 
 </details>
+
+## Rust Physics V4, Input and Desktop Crates
+
+The Rust workspace (`crates/lc-*`) builds the sim's WebAssembly bundles under `/wasm/` (`lc-wasm`), the input and
+force feedback crate (`lc-input`) and the desktop launcher with its native sidecar (`lc-desktop`, the `librecorsa`
+program). Besides `fushimi` and `alice-det-math` (above), these are the crates they depend on directly, used unmodified
+from crates.io at the versions `Cargo.lock` pins. Each crate's own dependencies, and its licence and copyright lines,
+are in its source at the address given. The Apache License 2.0 text is reproduced above, under `alice-det-math`.
+
+| Crate | Version | Licence | Used by | Source |
+| --- | --- | --- | --- | --- |
+| axum | 0.8.9 | MIT | lc-desktop | https://github.com/tokio-rs/axum |
+| base64 | 0.22.1 | MIT OR Apache-2.0 | lc-desktop | https://github.com/marshallpierce/rust-base64 |
+| cpal | 0.18.2 | Apache-2.0 | lc-input (its `audio` feature) | https://github.com/RustAudio/cpal |
+| crc32fast | 1.5.6 | MIT OR Apache-2.0 | lc-desktop | https://github.com/srijs/rust-crc32fast |
+| dirs | 6.0.0 | MIT OR Apache-2.0 | lc-desktop | https://github.com/soc/dirs-rs |
+| ed25519-dalek | 2.2.0 | BSD-3-Clause (below) | lc-desktop | https://github.com/dalek-cryptography/curve25519-dalek |
+| evdev | 0.13.2 | Apache-2.0 OR MIT | lc-input (Linux) | https://github.com/cmr/evdev |
+| flate2 | 1.1.11 | MIT OR Apache-2.0 | lc-desktop | https://github.com/rust-lang/flate2-rs |
+| fs4 | 0.13.1 | MIT OR Apache-2.0 | lc-desktop | https://github.com/al8n/fs4-rs |
+| futures-util | 0.3.34 | MIT OR Apache-2.0 | lc-desktop | https://github.com/rust-lang/futures-rs |
+| getrandom | 0.3.4 | MIT OR Apache-2.0 | lc-desktop | https://github.com/rust-random/getrandom |
+| graviola | 0.4.6 | Apache-2.0 OR ISC OR MIT-0 | lc-desktop | https://github.com/ctz/graviola |
+| http-body-util | 0.1.5 | MIT | lc-desktop | https://github.com/hyperium/http-body |
+| hyper | 1.13.1 | MIT | lc-desktop | https://github.com/hyperium/hyper |
+| hyper-rustls | 0.27.10 | Apache-2.0 OR ISC OR MIT | lc-desktop | https://github.com/rustls/hyper-rustls |
+| hyper-util | 0.1.22 | MIT | lc-desktop | https://github.com/hyperium/hyper-util |
+| libc | 0.2.191 | MIT OR Apache-2.0 | lc-input (macOS, Linux) | https://github.com/rust-lang/libc |
+| rar-reader | 0.1.0 | BSD-2-Clause (below) | lc-desktop | https://github.com/centrevilletech/rar-reader |
+| rayon | 1.12.0 | MIT OR Apache-2.0 | lc-ai, lc-desktop, lc-wasm (threaded bundle) | https://github.com/rayon-rs/rayon |
+| rtrb | 0.4.1 | MIT OR Apache-2.0 | lc-input | https://github.com/mgeier/rtrb |
+| rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | lc-desktop (Unix) | https://github.com/bytecodealliance/rustix |
+| rustls | 0.23.49 | Apache-2.0 OR ISC OR MIT | lc-desktop | https://github.com/rustls/rustls |
+| rustls-graviola | 0.4.6 | Apache-2.0 OR ISC OR MIT-0 | lc-desktop | https://github.com/ctz/graviola |
+| rustls-rustcrypto | 0.1.0-pre.0 | MIT OR Apache-2.0 | lc-desktop | https://github.com/RustCrypto/rustls-rustcrypto |
+| serde | 1.0.230 | MIT OR Apache-2.0 | lc-sim, lc-input, lc-desktop | https://github.com/serde-rs/serde |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 | lc-sim, lc-ai, lc-oracle, lc-wasm, lc-input, lc-desktop | https://github.com/serde-rs/json |
+| sevenz-rust2 | 0.28.0 | Apache-2.0 | lc-desktop | https://github.com/hasenbanck/sevenz-rust |
+| sha2 | 0.10.9 | MIT OR Apache-2.0 | every `lc-*` crate | https://github.com/RustCrypto/hashes |
+| tar | 0.4.47 | MIT OR Apache-2.0 | lc-desktop | https://github.com/composefs/tar-rs |
+| tokio | 1.54.2 | MIT | lc-desktop | https://github.com/tokio-rs/tokio |
+| wasm-bindgen | 0.2.130 | MIT OR Apache-2.0 | lc-wasm | https://github.com/wasm-bindgen/wasm-bindgen |
+| wasm-bindgen-rayon | 1.3.0 | Apache-2.0 (Copyright 2022 Google Inc.) | lc-wasm (threaded bundle) | https://github.com/RReverser/wasm-bindgen-rayon |
+| windows | 0.101.0 | MIT OR Apache-2.0 | lc-input (Windows) | https://github.com/microsoft/windows-rs |
+| zip | 9.9.0 | MIT | lc-desktop | https://github.com/zip-rs/zip2 |
+
+The tests use `criterion` 0.7.0 (Apache-2.0 OR MIT) and `tokio-tungstenite` 0.29.0 (MIT) as well; neither is built
+into a release.
+
+### ed25519-dalek
+
+- Code: crates.io `ed25519-dalek` 2.2.0, unmodified (`lc-desktop` checks signed updates with it)
+- Source: https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek
+- Licence: BSD 3-Clause
+
+<details>
+<summary>BSD 3-Clause License (ed25519-dalek)</summary>
+
+```
+Copyright (c) 2017-2019 isis agora lovecruft. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+</details>
+
+### rar-reader, and libarchive's RAR test archives
+
+- Code: crates.io `rar-reader` 0.1.0, unmodified (`lc-desktop` reads `.rar` mods and imports with it), a port of
+  libarchive's RAR readers to Rust
+- Test files: three RAR archives from libarchive 3.8.11's tests, unchanged, in `crates/lc-desktop/tests/fixtures/archives/`
+  (its `README.md` says which and why); they are only read by the tests and are not part of a release
+- Source: https://github.com/centrevilletech/rar-reader, https://www.libarchive.org
+- Licence: BSD 2-Clause (libarchive's licence; the test archives carry its first two copyright lines)
+
+<details>
+<summary>BSD 2-Clause License (rar-reader and libarchive)</summary>
+
+```
+rar-reader is a port of libarchive's RAR readers to Rust. It is distributed
+under the 2-clause BSD license below, the license of the libarchive files it
+was ported from. The copyright notices of those files are kept here and in
+each ported source file. See NOTICE for which file came from where.
+
+Copyright (c) 2003-2007 Tim Kientzle
+Copyright (c) 2011 Andres Mejia
+Copyright (c) 2018 Grzegorz Antoniak (http://antoniak.org)
+Copyright (c) 2026 Josh Lambert
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR(S) ``AS IS'' AND ANY EXPRESS OR
+IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+IN NO EVENT SHALL THE AUTHOR(S) BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+</details>
