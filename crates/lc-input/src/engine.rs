@@ -71,6 +71,8 @@ pub enum EngineEvent {
     Panicked,
     /// A log line from the device ([`crate::backend::FfbDevice::take_notes`])
     Note(String),
+    /// [`Engine::spawn_opening`] could not open the device; the loop never ran
+    OpenFailed(BackendError),
 }
 
 /// What one tick did.
@@ -104,10 +106,14 @@ pub struct Engine<D: FfbDevice> {
 impl<D: FfbDevice> Engine<D> {
     /// A loop driving `device` from `ring`.
     pub fn new(device: D, ring: FfbConsumer, config: EngineConfig) -> Self {
+        Self::with_stop(device, ring, config, StopHandle::default())
+    }
+
+    fn with_stop(device: D, ring: FfbConsumer, config: EngineConfig, stop: StopHandle) -> Self {
         let watchdog_ms = config.writer.idle_zero.as_secs_f64() * 1000.0;
         Self {
             shaper: Shaper::with_watchdog(f64::from(config.rate_hz), config.max, watchdog_ms),
-            writer: ForceWriter::new(device, config.writer),
+            writer: ForceWriter::with_stop(device, config.writer, stop),
             ring,
             t0: None,
             config,
@@ -188,20 +194,48 @@ impl EngineHandle {
 
 impl<D: FfbDevice + 'static> Engine<D> {
     /// Runs the loop on its own real-time thread until [`EngineHandle::join`], an emergency stop or a device error.
-    pub fn spawn(mut self) -> std::io::Result<EngineHandle> {
-        let quit = Arc::new(AtomicBool::new(false));
+    pub fn spawn(self) -> std::io::Result<EngineHandle> {
         let stop = self.stop_handle();
+        Self::spawn_with(stop, move |_| Ok(self))
+    }
+
+    /// Like [`Engine::spawn`], but opens the device on the loop's own thread first, for backends whose device belongs
+    /// to the thread that opened it (DirectInput's cooperative-level window). A failed open ends the thread with
+    /// [`EngineEvent::OpenFailed`].
+    pub fn spawn_opening<F>(open: F, ring: FfbConsumer, config: EngineConfig) -> std::io::Result<EngineHandle>
+    where
+        F: FnOnce() -> Result<D, BackendError> + Send + 'static,
+    {
+        Self::spawn_with(StopHandle::default(), move |stop| open().map(|d| Self::with_stop(d, ring, config, stop)))
+    }
+
+    fn spawn_with<F>(stop: StopHandle, make: F) -> std::io::Result<EngineHandle>
+    where
+        F: FnOnce(StopHandle) -> Result<Self, BackendError> + Send + 'static,
+    {
+        let quit = Arc::new(AtomicBool::new(false));
         let (tx, rx) = channel();
         let q = Arc::clone(&quit);
+        let s = stop.clone();
         let thread = std::thread::Builder::new().name("lc-ffb-500hz".to_owned()).spawn(move || {
-            let period = self.config.period();
+            let mut engine = match make(s) {
+                Ok(e) => e,
+                Err(e) => {
+                    let _ = tx.send(EngineEvent::OpenFailed(e));
+                    return EngineStats::default();
+                }
+            };
+            let period = engine.config.period();
             let _ = tx.send(EngineEvent::Priority(rt_thread::promote_current(period)));
             let mut stats = EngineStats::default();
-            let run = catch_unwind(AssertUnwindSafe(|| self.run(period, &q, &tx, &mut stats)));
+            let run = catch_unwind(AssertUnwindSafe(|| engine.run(period, &q, &tx, &mut stats)));
             if run.is_err() {
                 let _ = tx.send(EngineEvent::Panicked);
             }
-            let _ = self.release();
+            let _ = engine.release();
+            for note in engine.writer.take_notes() {
+                let _ = tx.send(EngineEvent::Note(note));
+            }
             stats
         })?;
         Ok(EngineHandle { quit, stop, events: rx, thread })
@@ -368,5 +402,42 @@ mod tests {
         assert_eq!(stats.ticks, 5);
         assert!(events.iter().any(|e| matches!(e, EngineEvent::Lost(BackendError::Lost(_)))), "{events:?}");
         assert_eq!(log.events().last(), Some(&DryEvent::StopAndZero));
+    }
+
+    #[test]
+    fn spawn_opening_opens_on_the_loop_thread() {
+        let (dev, log) = DryRunDevice::new();
+        let (mut p, c) = ffb_ring(8);
+        let opener = std::thread::current().id();
+        let (tx, rx) = channel();
+        let h = Engine::spawn_opening(
+            move || {
+                let _ = tx.send(std::thread::current().id());
+                Ok(dev)
+            },
+            c,
+            EngineConfig::in_process(1.0),
+        )
+        .expect("thread");
+        assert_ne!(rx.recv().expect("opened"), opener, "opened on the loop's thread");
+        p.push(FfbSample::force(0.5, 0.0, 0.0));
+        std::thread::sleep(Duration::from_millis(20));
+        // The stop handed out before the open reaches the opened device
+        h.stop_handle().emergency_stop();
+        std::thread::sleep(Duration::from_millis(20));
+        let (stats, _) = h.join();
+        assert!(stats.ticks > 0);
+        assert_eq!(log.events().last(), Some(&DryEvent::StopAndZero));
+    }
+
+    #[test]
+    fn spawn_opening_reports_a_failed_open() {
+        let (_p, c) = ffb_ring(8);
+        let h = Engine::<DryRunDevice>::spawn_opening(|| Err(BackendError::NotFound("none".into())), c, EngineConfig::in_process(1.0))
+            .expect("thread");
+        std::thread::sleep(Duration::from_millis(20));
+        let (stats, events) = h.join();
+        assert_eq!(stats.ticks, 0);
+        assert!(matches!(events.as_slice(), [EngineEvent::OpenFailed(BackendError::NotFound(_))]), "{events:?}");
     }
 }

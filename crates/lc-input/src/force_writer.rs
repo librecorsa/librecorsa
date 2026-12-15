@@ -88,7 +88,12 @@ pub struct ForceWriter<D: FfbDevice> {
 impl<D: FfbDevice> ForceWriter<D> {
     /// Takes the device; nothing is written until the first [`ForceWriter::write`].
     pub fn new(device: D, config: WriterConfig) -> Self {
-        Self { device, config, stop: StopHandle::default(), last_input: None, output: 0.0, rev_leds: None, released: false }
+        Self::with_stop(device, config, StopHandle::default())
+    }
+
+    /// A writer answering an existing emergency stop (handed out before the device was opened).
+    pub const fn with_stop(device: D, config: WriterConfig, stop: StopHandle) -> Self {
+        Self { device, config, stop, last_input: None, output: 0.0, rev_leds: None, released: false }
     }
 
     /// A handle that stops this writer from anywhere.

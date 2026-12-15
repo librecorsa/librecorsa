@@ -4,6 +4,10 @@
 //! actuators on, spring off again, full gain, one infinite constant force on the steering axis, started once; then
 //! only the magnitude is updated, on change. A failed update loses the wheel and re-acquires every 500 ms.
 //!
+//! The device and its cooperative-level window belong to the thread that opens them: open through
+//! [`crate::engine::Engine::spawn_opening`], so the 500 Hz thread that drives the wheel is the one that opened it (as
+//! the helper does everything on one thread), pumps its messages and destroys the window at the end.
+//!
 //! The rules, constants and messages are in [`super::directinput`]; this file makes the COM calls.
 //! Compile-checked only: not run on a Windows machine with a wheel.
 
@@ -290,8 +294,8 @@ pub struct DiWheel {
     released: bool,
 }
 
-// SAFETY: DirectInput 8 objects are not bound to a COM apartment; this one is owned by a single value and moved to the
-// force thread, never shared. The window takes no messages that matter (background cooperative level).
+// SAFETY: DirectInput 8 objects are not bound to a COM apartment, and this one is owned by a single value, never shared.
+// `FfbDevice` requires Send; opened through `Engine::spawn_opening` it never actually leaves the thread that made it.
 unsafe impl Send for DiWheel {}
 
 impl DiWheel {
