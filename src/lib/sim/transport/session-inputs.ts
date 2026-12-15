@@ -1,6 +1,7 @@
 /**
  * What the session tells the V4 sim beside the car's config, setup and driver layer: the circuit, the air and wind,
- * and per grid place the weather, tyres, aero package, race session, fuel use, overtaking aids and damage level. One
+ * and per grid place the weather, tyres, aero package, race session, fuel use, overtaking aids, damage level and the
+ * cockpit dials turned while driving (brake bias, engine map, ERS mode, aid levels). One
  * message per input, with the name the native sidecar reads (crates/lc-desktop/src/sidecar.rs) and the WASM worker
  * reads the same; the JSON bodies are crates/lc-ai's (`circuit.rs`, `session.rs`), which refuse a field they don't
  * know.
@@ -25,7 +26,12 @@ export type V4SessionInput =
   | { type: "setAero"; carIdx: number; json: string }
   /** `{inRace?, timeTrial?}` */
   | { type: "setRaceSession"; carIdx: number; json: string }
-  | { type: "setDamageLevel"; carIdx: number; level: "off" | "reduced" | "full" };
+  | { type: "setDamageLevel"; carIdx: number; level: "off" | "reduced" | "full" }
+  /**
+   * `{brakeBiasPct?, brakeBiasRangePct?, engineMap?, ersMode?, tcLevel?, tc2Level?, tcSlipAngleLevel?, absLevel?}`
+   * (`set_live_controls_json`): on the car at once, kept for the place
+   */
+  | { type: "setLiveControls"; carIdx: number; json: string };
 
 export type V4SessionInputType = V4SessionInput["type"];
 
@@ -40,6 +46,7 @@ export const V4_SESSION_INPUT_TYPES: readonly V4SessionInputType[] = [
   "setAero",
   "setRaceSession",
   "setDamageLevel",
+  "setLiveControls",
 ];
 
 export const isV4SessionInputType = (t: unknown): t is V4SessionInputType => typeof t === "string" && (V4_SESSION_INPUT_TYPES as readonly string[]).includes(t);
@@ -56,6 +63,7 @@ export interface WasmSessionWorld {
   set_aero_json?(carIdx: number, json: string): void;
   set_race_session_json?(carIdx: number, json: string): void;
   set_damage_level?(carIdx: number, level: string): void;
+  set_live_controls_json?(carIdx: number, json: string): void;
   v4_coverage_json?(carIdx: number): string;
 }
 
@@ -85,6 +93,8 @@ export function applySessionInput(w: WasmSessionWorld, m: V4SessionInput): boole
       return w.set_race_session_json ? (w.set_race_session_json(m.carIdx, m.json), true) : false;
     case "setDamageLevel":
       return w.set_damage_level ? (w.set_damage_level(m.carIdx, m.level), true) : false;
+    case "setLiveControls":
+      return w.set_live_controls_json ? (w.set_live_controls_json(m.carIdx, m.json), true) : false;
   }
 }
 
@@ -111,6 +121,7 @@ export function sessionInputOf(m: Record<string, unknown>): V4SessionInput | nul
     case "setTyres":
     case "setAero":
     case "setRaceSession":
+    case "setLiveControls":
       return carOk && json ? { type: t, carIdx: car as number, json: m.json as string } : null;
     case "setDamageLevel":
       return carOk && (m.level === "off" || m.level === "reduced" || m.level === "full") ? { type: t, carIdx: car as number, level: m.level } : null;

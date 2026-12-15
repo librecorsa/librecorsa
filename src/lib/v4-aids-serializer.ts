@@ -25,7 +25,7 @@ import { F12026_ELECTRONICS, type CarSimProfile } from "./sim/f12026-car/F12026C
 import { steeringAssistSettings, type SteeringAssistSettings } from "./sim/steering-assist";
 import { carConfigToJson } from "./sim/transport/vehicle-codes";
 import type { PlayerSettings } from "./settings/player-settings";
-import type { AssistPreset, VehicleModelId } from "@/types/f1";
+import type { AssistPreset, LiveTunerState, VehicleModelId } from "@/types/f1";
 
 /** The schema version of the driver-aids JSON */
 export const DRIVER_AIDS_VERSION = 1;
@@ -202,6 +202,31 @@ export function driverAids(
 }
 
 /** The player's driver layer as the `set_driver_aids` JSON (`DriverAidsJson`) */
+/** The ERS modes V4's live controls take (lc-ai `LiveControls`): any other is left out */
+const V4_ERS_MODES: ReadonlySet<string> = new Set(["PSH", "RAC", "BAL", "LIC", "CHR"]);
+
+/**
+ * The cockpit dials the player has on the car now, as V4's live controls (`set_live_controls_json`, lc-ai
+ * `LiveControls`): the brake bias, the engine map, the ERS mode (on a car with ERS modes) and the TC, TC2, TC slip-angle
+ * and ABS levels, as the TS car holds them after its own clamps and the preset's bans. Every field finite; the ERS mode
+ * only when the car has modes and it is one V4 knows, the bias only when the car has one
+ */
+export function serializeLiveControlsJson(st: LiveTunerState): string {
+  const o: Record<string, number | string> = {};
+  const num = (k: string, x: number | undefined): void => {
+    if (typeof x === "number" && Number.isFinite(x)) o[k] = x;
+  };
+  // (none on a car braking its rear axle alone: it has no bias dial, and shows 0)
+  if (st.brakeBiasPct > 0) num("brakeBiasPct", st.brakeBiasPct);
+  num("engineMap", st.engineMap);
+  if (st.hasErs && V4_ERS_MODES.has(st.ersMode)) o.ersMode = st.ersMode;
+  num("tcLevel", st.tcLevel);
+  num("tc2Level", st.tc2Level);
+  num("tcSlipAngleLevel", st.tcSlipAngleLevel);
+  num("absLevel", st.absLevel);
+  return JSON.stringify(o);
+}
+
 export function serializeDriverAidsJson(
   id: CarId | VehicleModelId,
   settings: DriverAidSettings & Pick<PlayerSettings, "assistPreset">,

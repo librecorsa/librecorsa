@@ -6,7 +6,8 @@
  *     change sends that input alone; the weather waits for a step and for `WEATHER_MIN_MS`.
  *  2. Every car with the game's car simulation, on the local circuit, as the session tells it: its state's inputs, on
  *     every compound it has, wet and dry, in practice and in a race, each one taken by the real world (no refusal, no
- *     missing entry point), the circuit's too; then the car spawned on that world runs V4 (`v4_coverage_json`).
+ *     missing entry point), the circuit's too, and its cockpit dials as live controls, as the TS car holds them and
+ *     turned; then the car spawned on that world runs V4 (`v4_coverage_json`).
  *  3. The parsers refuse what they don't know (an unknown key, a bad level), so a text the web writes wrong shows.
  *  4. Fuel use: with `setFuelUse` on, the HUD's fuel goes down under full throttle; off, it stays.
  *  5. The worker: the inputs go through `WasmWorkerTransport.sessionInput` and reach the world (`applied`), a malformed
@@ -24,6 +25,7 @@ import type { SimulatorCar } from "./sim/simulator-car";
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "./track-data";
 import { HudFrame, InputCommand, SAB_CMD_OFFSET, SAB_HUD_OFFSET, SAB_TOTAL_BYTES, SimSharedHeader } from "./sim/transport/abi";
 import { applySessionInput, type V4SessionInput, type WasmSessionWorld } from "./sim/transport/session-inputs";
+import { serializeLiveControlsJson } from "./v4-aids-serializer";
 import { VEHICLE_CODE_AMG_GT3 } from "./sim/transport/vehicle-codes";
 import { ST_GLUE, detectWasmCapabilities, type SimWasmModule, type WasmSimWorldLike } from "./sim/transport/wasm-loader";
 import { createWasmWorkerCore, type WorkerPortLike } from "./sim/transport/wasm-sim-worker";
@@ -187,6 +189,16 @@ async function everyCar(): Promise<void> {
       }
     }
     check(`2. ${id}: ${sent} inputs on ${carTyreCompounds(id).length} compounds, wet and dry, practice and race, all taken`, errors.length === 0, errors.slice(0, 2).join(" | "));
+    // Its cockpit dials as the TS car holds them, then turned (the bias down a point, the map and the levels changed)
+    const st = car.getLiveTunerState?.();
+    if (st) {
+      const turned = { ...st, brakeBiasPct: st.brakeBiasPct - 1, engineMap: st.engineMap === 1 ? 2 : 1, tcLevel: 0, absLevel: 0 };
+      const dialErr = applyAll(world, [
+        { type: "setLiveControls", carIdx: 0, json: serializeLiveControlsJson(st) },
+        { type: "setLiveControls", carIdx: 0, json: serializeLiveControlsJson(turned) },
+      ]);
+      check(`2. ${id}: its cockpit dials taken as live controls (${serializeLiveControlsJson(st)})`, dialErr === null, dialErr ?? "");
+    }
   }
   check(`2. the cars with the game's car simulation were told (${told} of ${ids.length})`, told > 0);
   // The built-in AMG spawned after its inputs: V4 runs it
@@ -213,6 +225,8 @@ async function refusals(): Promise<void> {
   check("3. an unknown weather key is refused", throws(() => w.set_weather_json!(0, JSON.stringify({ waterMm: 0, wetness: 0, ambientC: 20, rain: 0.2 }))));
   check("3. an unknown tyre key is refused", throws(() => w.set_tyres_json!(0, JSON.stringify({ compound: "soft", blankets: true }))));
   check("3. a bad damage level is refused", throws(() => w.set_damage_level!(0, "heavy")));
+  check("3. an unknown live-control key is refused", throws(() => w.set_live_controls_json!(0, JSON.stringify({ brakeBias: 58 }))));
+  check("3. an unknown ERS mode is refused", throws(() => w.set_live_controls_json!(0, JSON.stringify({ ersMode: "HOTLAP" }))));
   check("3. a grid place past 20 is refused", throws(() => w.set_fuel_use!(20, true)));
 }
 
@@ -281,7 +295,7 @@ async function throughWorker(): Promise<void> {
     const s = newV4SessionState();
     wetState(s);
     s.rules = "drs-rear";
-    const out: V4SessionInput[] = [{ type: "setWind", windXMs: 1, windZMs: 2 }];
+    const out: V4SessionInput[] = [{ type: "setWind", windXMs: 1, windZMs: 2 }, { type: "setLiveControls", carIdx: 0, json: JSON.stringify({ brakeBiasPct: 57.5, engineMap: 3, absLevel: 2 }) }];
     new V4SessionSync(0).collect(s, "full", 0, out);
     const applied: boolean[] = [];
     for (const m of out) applied.push(await t.sessionInput(m));

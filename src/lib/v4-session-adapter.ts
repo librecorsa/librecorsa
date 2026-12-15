@@ -434,6 +434,62 @@ export class V4PlaySession {
   /** Spawns so far: an answer from before the last spawn does not count for the car spawned since */
   private aidsEpoch = 0;
 
+  /**
+   * The cockpit dials the player has on car 0 now (v4-aids-serializer.ts `serializeLiveControlsJson`: brake bias, engine
+   * map, ERS mode, the aid levels): sent at once, the newest only and nothing sent twice, again after each spawn. They go
+   * on the car without restarting its driver layer, and the sim keeps them for the place. A sim without the entry point
+   * is told once in the log and keeps its own
+   */
+  setLiveControls(json: string): void {
+    this.liveJson = json;
+    this.pushLiveControls();
+  }
+
+  private liveJson: string | null = null;
+  /** The dials the sim has for the car spawned now (null: none since the spawn) */
+  private liveSent: string | null = null;
+  private liveInFlight = false;
+
+  private pushLiveControls(): void {
+    const json = this.liveJson;
+    if (json === null || json === this.liveSent || this.liveInFlight || this.disposed || this.phase !== "ready" || this.drive.failed !== null) return;
+    this.liveInFlight = true;
+    const epoch = this.aidsEpoch;
+    this.drive
+      .sessionInput({ type: "setLiveControls", carIdx: 0, json })
+      .then(
+        (applied) => {
+          if (applied) {
+            this.liveApplied = true;
+            this.stats.sessionInputs++;
+          } else if (!this.sessionTold.has("setLiveControls")) {
+            this.sessionTold.add("setLiveControls");
+            this.log.info("[sim] V4: this sim has no setLiveControls; it keeps its own dials");
+          }
+        },
+        (err) => {
+          this.stats.sessionRefused++;
+          if (!this.sessionTold.has("setLiveControls") && !this.disposed) {
+            this.sessionTold.add("setLiveControls");
+            this.log.warn("[sim] V4: the sim refused setLiveControls:", err);
+          }
+        }
+      )
+      .finally(() => {
+        // (not sent again until it changes, taken or not)
+        if (epoch === this.aidsEpoch) this.liveSent = json;
+        this.liveInFlight = false;
+        this.pushLiveControls();
+      });
+  }
+
+  /** The sim has taken the dials (`setLiveControls`) at least once: the aid levels reach it that way, at once */
+  get liveControlsTaken(): boolean {
+    return this.liveApplied;
+  }
+
+  private liveApplied = false;
+
   private pushDriverAids(): void {
     const json = this.aidsJson;
     if (json === null || json === this.aidsSent || this.aidsInFlight || this.disposed || this.phase !== "ready" || this.drive.failed !== null) return;
@@ -991,8 +1047,9 @@ export class V4PlaySession {
       this.respawnWanted = false;
       await drive.spawnCar(0, code, { x: now.position.x, y: now.position.y, z: now.position.z, yawRad: yawOfQuaternion(now.quaternion), speedMs: Number.isFinite(now.speedMs) ? now.speedMs : 0 });
       this.stats.spawns++;
-      // A new car: its driver layer again
+      // A new car: its driver layer and its dials again
       this.aidsSent = null;
+      this.liveSent = null;
       this.aidsEpoch++;
       this.heldPresses = 0;
       this.visual.reset();
@@ -1006,6 +1063,7 @@ export class V4PlaySession {
     if (!this.disposed) this.phase = "ready";
     this.syncHud();
     this.pushDriverAids();
+    this.pushLiveControls();
   }
 }
 

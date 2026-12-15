@@ -351,7 +351,7 @@ import { WorkerAiField } from "@/lib/sim/runtime/worker-ai-field";
 import type { AiRace, FieldCarRestorePose } from "@/lib/sim/ai-race";
 import { startSimWorker } from "@/lib/sim/runtime/worker-sim-host";
 import { steeringAssistSettings } from "@/lib/sim/steering-assist";
-import { effectiveChassisSetup, serializeDriverAidsJson, v4SetupMode, type V4SetupMode } from "@/lib/v4-aids-serializer";
+import { effectiveChassisSetup, serializeDriverAidsJson, serializeLiveControlsJson, v4SetupMode, type V4SetupMode } from "@/lib/v4-aids-serializer";
 import { applyTimeTrial, factoryTuner, lowestFuelSetup, putFactoryTuner, putFixedAero, runsFixedSetup, timeTrialRealism, weekTimeHeld, type TimeTrialRules } from "@/lib/sim/time-trial";
 import { PlayerAidLevels } from "@/lib/sim/player-aids";
 import { neutralControl, neutralWords } from "@/lib/input/neutral-control";
@@ -383,6 +383,7 @@ import type {
   CameraMode,
   CarTelemetry,
   LiveTunerPatch,
+  LiveTunerState,
   PitStrategyState,
   RaceStandingEntry,
   RaceStatus,
@@ -2297,6 +2298,20 @@ export class DriveSession {
      * is automatic, as on the TS car (`inputs.clutchBound === false`)
      */
     const v4Aids = { at: -Infinity, vehicle: "", preset: "", tc: -1, tc2: -1, tcSlip: -1, abs: -1, pad: null as unknown, kb: null as unknown, padAssist: false, shift: false, clutch: false };
+    /** The dials last given V4 (`serializeLiveControlsJson`) */
+    let v4LiveJson = "";
+    /**
+     * The cockpit dials on the TS car (brake bias, engine map, ERS mode, the aid levels) to V4's car as live controls,
+     * when they changed: at once from `setLiveTuner`, and from the twice-a-second check below for a change made anywhere
+     * else. Once the sim takes them, the aid levels need no new driver layer (which would start its controllers over)
+     */
+    const syncV4LiveControls = (st: LiveTunerState | null | undefined) => {
+      if (!v4Play || !st) return;
+      const json = serializeLiveControlsJson(st);
+      if (json === v4LiveJson) return;
+      v4LiveJson = json;
+      v4Play.setLiveControls(json);
+    };
     const syncV4DriverAids = (nowMs: number, clutchBound: boolean) => {
       if (!v4Play) return;
       // A clutch bound or unbound counts at once (a start may hang on it), the rest twice a second
@@ -2304,16 +2319,15 @@ export class DriveSession {
       v4Aids.at = nowMs;
       const st = physics.getLiveTunerState?.();
       if (!st) return;
+      syncV4LiveControls(st);
       const shift = physics.autoGearbox;
       const clutch = physics.autoClutch || physics.autoGearbox || !clutchBound;
       const a = v4Aids;
       if (
         a.vehicle === vehicleNow &&
         a.preset === physics.assistPreset &&
-        a.tc === st.tcLevel &&
-        a.tc2 === st.tc2Level &&
-        a.tcSlip === st.tcSlipAngleLevel &&
-        a.abs === st.absLevel &&
+        // (the levels go as live controls once the sim takes them: a change of level alone starts no new driver layer)
+        (v4Play.liveControlsTaken || (a.tc === st.tcLevel && a.tc2 === st.tc2Level && a.tcSlip === st.tcSlipAngleLevel && a.abs === st.absLevel)) &&
         a.pad === settings.padTuning &&
         a.kb === settings.keyboardTuning &&
         a.padAssist === physics.gamepadAssistEnabled &&
@@ -4609,6 +4623,7 @@ export class DriveSession {
       physics.setLiveTuner?.(clamped);
       playerAids.onPlayer(physics, clamped);
       const updated = physics.getLiveTunerState?.() ?? physics.telemetry.liveTuner;
+      syncV4LiveControls(updated);
       if (updated) this.publish({ telemetry: { ...this.snapshot.telemetry, liveTuner: { ...updated } } });
     };
     let lastPresetSlot = -1;

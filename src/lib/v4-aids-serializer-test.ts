@@ -7,6 +7,8 @@
  *     whole and in range, its steering the player's tuning resolved, its car tables the profile's.
  *  3. A car id resolves to the model its physics run on; an unknown id throws.
  *  4. The chassis setup V4's car gets in each mode (the garage's, a time trial's, a fixed trial's, a fixed race's).
+ *  5. The cockpit dials as V4's live controls: every finite dial, the ERS mode only where V4 takes it, no bias on a car
+ *     without one.
  *
  * Run: npx tsx src/lib/v4-aids-serializer-test.ts
  */
@@ -24,11 +26,12 @@ import {
   garageTables,
   serializeCarConfigEnvelopeJson,
   serializeDriverAidsJson,
+  serializeLiveControlsJson,
   type DriverAidsJson,
   type GarageTablesJson,
 } from "./v4-aids-serializer";
 import { serializeCarConfigJson } from "./v4-session-adapter";
-import type { AssistPreset, VehicleModelId } from "@/types/f1";
+import type { AssistPreset, LiveTunerState, VehicleModelId } from "@/types/f1";
 
 let failures = 0;
 let checks = 0;
@@ -207,6 +210,21 @@ const GARAGE_KEYS = ["wing_click_deg", "fuel_default_kg", "fuel_min_kg", "fuel_m
     threw = true;
   }
   check("3. an unknown id throws", threw);
+}
+
+// 5. Live controls (the cockpit dials)
+{
+  const st = { brakeBiasPct: 58.5, engineMap: 2, ersMode: "BAL", hasErs: true, tcLevel: 3, tc2Level: 6, tcSlipAngleLevel: 4, absLevel: 2 } as unknown as LiveTunerState;
+  check(
+    "5. the dials as V4's live controls",
+    serializeLiveControlsJson(st) === JSON.stringify({ brakeBiasPct: 58.5, engineMap: 2, ersMode: "BAL", tcLevel: 3, tc2Level: 6, tcSlipAngleLevel: 4, absLevel: 2 }),
+    serializeLiveControlsJson(st)
+  );
+  const noModes = JSON.parse(serializeLiveControlsJson({ ...st, hasErs: false })) as Record<string, unknown>;
+  const odd = JSON.parse(serializeLiveControlsJson({ ...st, ersMode: "HOTLAP" })) as Record<string, unknown>;
+  check("5. no ERS mode on a car without modes, nor one V4 does not know", !("ersMode" in noModes) && !("ersMode" in odd));
+  const rear = JSON.parse(serializeLiveControlsJson({ ...st, brakeBiasPct: 0, absLevel: NaN })) as Record<string, unknown>;
+  check("5. no bias on a car without one (0), no value that is not finite", !("brakeBiasPct" in rear) && !("absLevel" in rear) && rear.tcLevel === 3, JSON.stringify(rear));
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 aids serializer checks passed.`);

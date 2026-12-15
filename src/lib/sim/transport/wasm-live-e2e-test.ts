@@ -873,6 +873,15 @@ async function main(): Promise<void> {
         await wait();
         await wait();
       }
+      // The cockpit dials turned while driving (drive-session.ts `setLiveTuner`): on the car at once as live controls
+      {
+        const before = v4.stats.sessionInputs;
+        v4.setLiveControls(JSON.stringify({ brakeBiasPct: 57.5, engineMap: 2, tcLevel: 4, absLevel: 1 }));
+        v4.setLiveControls(JSON.stringify({ brakeBiasPct: 57.5, engineMap: 2, tcLevel: 4, absLevel: 2 }));
+        for (let k = 0; k < 20 && !v4.liveControlsTaken; k++) await wait();
+        await wait();
+        check("7. the cockpit dials reach the car as live controls (the newest after the one in flight)", v4.liveControlsTaken && v4.stats.sessionInputs - before === 2, `${v4.liveControlsTaken} ${v4.stats.sessionInputs - before}`);
+      }
       const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(quat);
       const hud = v4.controller.sabHud!.getSnapshot();
       console.log(`      7. lc-lmdh drawn ${drawn} frames, x ${maxX.toFixed(2)}, y ${lastY.toFixed(3)}, ${hud.speedKmh.toFixed(1)} km/h, ${v4.stats.commands} commands`);
