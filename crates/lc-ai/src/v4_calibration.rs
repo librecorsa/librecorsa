@@ -25,15 +25,16 @@
 //! | oreca-07 | 0.005 l/s per 1000 rpm × throttle | 0.002 |
 //!
 //! **Grip and brakes** ([`grip_scale`], [`brake_torque_nm`], applied by [`apply_grip_and_brakes`]), over the config the
-//! car is given (for the RSR and the Aston that already holds the class balance's ×1.13 and ×1.12). The scale goes on
-//! every dry compound's `Dy0`, `Dx0`, `dyCurve` and `dxCurve`, front and rear override, and on `ffbReferenceNm`, so the
-//! wheel weighs the same share of the grip; intermediates and wets keep theirs:
+//! car is given (for the RSR and the Aston that already holds the class balance's ×1.13 and ×1.12, along and across).
+//! The lateral scale goes on every dry compound's `Dy0` and `dyCurve` and on `ffbReferenceNm`, so the wheel weighs the
+//! same share of the grip; the longitudinal one on `Dx0` and `dxCurve`; both front and rear override. Intermediates and
+//! wets keep theirs:
 //!
-//! | Car | Grip | Brake torque (Nm) | Config's |
-//! |---|---|---|---|
-//! | ferrari-488-gte | ×1.33 | 4800 | 3800 |
-//! | porsche-911-rsr | ×1.21 | 4800 | 3900 |
-//! | aston-vantage-gte | ×1.16 | 4700 | 3750 |
+//! | Car | Lateral | Longitudinal | Brake torque (Nm) | Config's |
+//! |---|---|---|---|---|
+//! | ferrari-488-gte | ×1.33 | ×1.00 | 5200 | 3800 |
+//! | porsche-911-rsr | ×1.21 | ×0.95 | 5200 | 3900 |
+//! | aston-vantage-gte | ×1.16 | ×0.94 | 5800 | 3750 |
 
 use lc_sim::config::{CarPhysicsConfig, LutPoints, PhysicsTyreCompound, TyresModelData, TyresModelDataPartial};
 use lc_sim::vehicle::FFB_REFERENCE_NM;
@@ -70,30 +71,48 @@ pub fn fuel_flow(car_id: &str) -> Option<FuelFlow> {
     }
 }
 
-/// Car `car_id`'s tyre friction scale on V4, over its config's dry compounds.
+/// A car's V4 friction scales over its config's dry compounds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GripScale {
+    /// Across: `Dy0`, `dyCurve` and the FFB reference.
+    pub lateral: f64,
+    /// Along: `Dx0` and `dxCurve`, braking and traction.
+    pub longitudinal: f64,
+}
+
+/// Car `car_id`'s tyre friction scales on V4, over its config's dry compounds. The real class gap asks for about 8 % more
+/// cornering and braking than V4's AMG; braking comes from the longitudinal scale at low speed and the brake torque
+/// above, so the longitudinal scale stays near the config's.
 #[must_use]
-pub fn grip_scale(car_id: &str) -> Option<f64> {
-    match car_id {
-        // Real dry IMSA sessions 2019–21: GTLM laps 3.6–4.1 % under GTD, 1.8–2.6 % of it from corners; this is V4's AMG × 1.08
-        "ferrari-488-gte" => Some(1.33),
-        // The same class gap and target as the 488 (×1.37 over the TS config with the class balance's ×1.13)
-        "porsche-911-rsr" => Some(1.21),
-        // The class gap borrowed from the GTLM field (the Vantage never raced GTLM in IMSA); ×1.30 with the balance's ×1.12
-        "aston-vantage-gte" => Some(1.16),
-        _ => None,
-    }
+pub fn grip_scale(car_id: &str) -> Option<GripScale> {
+    let (lateral, longitudinal) = match car_id {
+        // Real dry IMSA sessions 2019–21: GTLM laps 3.6–4.1 % under GTD, 1.8–2.6 % of it from corners: V4's AMG × 1.04–1.10
+        // across. Along, its own: the 120→10 km/h stop is then 6 % shorter than the AMG's, inside the +8 ± 3 % edge
+        "ferrari-488-gte" => (1.33, 1.00),
+        // The same class gap and targets (×1.37 across over the TS config with the class balance's ×1.13); along, ×0.95 puts
+        // the 120→10 km/h stop 7 % under the AMG's, where the balance's ×1.13 made it 12 %
+        "porsche-911-rsr" => (1.21, 0.95),
+        // The class gap borrowed from the GTLM field (the Vantage never raced GTLM in IMSA); ×1.30 across with the
+        // balance's ×1.12. Along, ×0.94: the 120→10 km/h stop 7 % under the AMG's, and out of a 1 g corner it pulls 5 %
+        // harder than the AMG, where ×0.96 made it 12 %
+        "aston-vantage-gte" => (1.16, 0.94),
+        _ => return None,
+    };
+    Some(GripScale { lateral, longitudinal })
 }
 
 /// Car `car_id`'s brake torque on V4 (`brakes.maxTorqueNm`), in place of its config's.
 #[must_use]
 pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
     match car_id {
-        // At 3800 Nm the 488 could not use its tyres; 4800 decelerates 1.04–1.11× V4's AMG at 170–210 km/h, GTLM's braking edge
-        "ferrari-488-gte" => Some(4800.0),
-        // The same braking target as the 488; at 3900 Nm the RSR was torque-limited from 280 km/h down
-        "porsche-911-rsr" => Some(4800.0),
-        // The same target for the lighter Vantage: 4700 Nm decelerates 1.06–1.13× V4's AMG at 170–210 km/h
-        "aston-vantage-gte" => Some(4700.0),
+        // GTLM's braking edge over GTD (+8 ± 3 %): 5200 Nm makes the 280 and 200 km/h stops 8 % shorter than V4's AMG.
+        // Its downforce could use more above 250 km/h, which would overshoot the edge there
+        "ferrari-488-gte" => Some(5200.0),
+        // The same edge: 280 and 200 km/h stops 8 % shorter than the AMG's (at 3900 Nm it was torque-limited from 280 down)
+        "porsche-911-rsr" => Some(5200.0),
+        // The same edge for the Vantage: its 280, 200 and 120 km/h stops all 7–8 % shorter than the AMG's (at 5400 Nm the top
+        // of the 280 km/h stop was still torque-limited, 4 % over the AMG there)
+        "aston-vantage-gte" => Some(5800.0),
         _ => None,
     }
 }
@@ -110,23 +129,26 @@ fn scale_points(points: &mut Option<LutPoints>, k: f64) {
     }
 }
 
-fn scale_model(m: &mut TyresModelData, k: f64) {
-    m.dy0 *= k;
-    m.dx0 *= k;
-    scale_points(&mut m.dy_curve, k);
-    scale_points(&mut m.dx_curve, k);
+fn scale_model(m: &mut TyresModelData, k: GripScale) {
+    m.dy0 *= k.lateral;
+    m.dx0 *= k.longitudinal;
+    scale_points(&mut m.dy_curve, k.lateral);
+    scale_points(&mut m.dx_curve, k.longitudinal);
 }
 
-fn scale_partial(m: &mut TyresModelDataPartial, k: f64) {
-    for d in [&mut m.dy0, &mut m.dx0].into_iter().flatten() {
-        *d *= k;
+fn scale_partial(m: &mut TyresModelDataPartial, k: GripScale) {
+    if let Some(d) = m.dy0.as_mut() {
+        *d *= k.lateral;
     }
-    scale_points(&mut m.dy_curve, k);
-    scale_points(&mut m.dx_curve, k);
+    if let Some(d) = m.dx0.as_mut() {
+        *d *= k.longitudinal;
+    }
+    scale_points(&mut m.dy_curve, k.lateral);
+    scale_points(&mut m.dx_curve, k.longitudinal);
 }
 
-/// Car `car_id`'s V4 grip scale and brake torque on `config`, as the class balance scales grip: every dry compound's
-/// friction (front, and the rear override's own), and the FFB reference with it. A car not listed is left as it is.
+/// Car `car_id`'s V4 grip scales and brake torque on `config`: every dry compound's friction across and along (front,
+/// and the rear override's own), and the FFB reference with the lateral. A car not listed is left as it is.
 pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     if let Some(k) = grip_scale(car_id) {
         for (compound, data) in &mut config.tyre_compounds {
@@ -138,7 +160,7 @@ pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
                 scale_partial(m, k);
             }
         }
-        config.chassis.ffb_reference_nm = Some(config.chassis.ffb_reference_nm.unwrap_or(FFB_REFERENCE_NM) * k);
+        config.chassis.ffb_reference_nm = Some(config.chassis.ffb_reference_nm.unwrap_or(FFB_REFERENCE_NM) * k.lateral);
     }
     if let Some(nm) = brake_torque_nm(car_id) {
         config.brakes.max_torque_nm = nm;

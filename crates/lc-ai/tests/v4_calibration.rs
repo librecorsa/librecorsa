@@ -2,7 +2,7 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{brake_torque_nm, cure_laws, grip_scale};
+use lc_ai::v4_calibration::{GripScale, brake_torque_nm, cure_laws, grip_scale};
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
 use lc_sim::vehicle::FFB_REFERENCE_NM;
 use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26, builtin_car};
@@ -82,19 +82,19 @@ fn spawned_config(mut w: SimWorld, id: &str) -> (CarPhysicsConfig, f64) {
 fn the_gte_cars_get_their_v4_grip_and_brakes_on_v4_only() {
     let base = CarPhysicsConfig::from_json_str(builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json).unwrap();
     assert_eq!(base.chassis.ffb_reference_nm, None);
-    for (id, k, nm) in [("ferrari-488-gte", 1.33, 4800.0), ("porsche-911-rsr", 1.21, 4800.0), ("aston-vantage-gte", 1.16, 4700.0)] {
-        assert_eq!((grip_scale(id), brake_torque_nm(id)), (Some(k), Some(nm)));
+    for (id, ky, kx, nm) in [("ferrari-488-gte", 1.33, 1.00, 5200.0), ("porsche-911-rsr", 1.21, 0.95, 5200.0), ("aston-vantage-gte", 1.16, 0.94, 5800.0)] {
+        assert_eq!((grip_scale(id), brake_torque_nm(id)), (Some(GripScale { lateral: ky, longitudinal: kx }), Some(nm)));
         let (c, ffb) = spawned_config(SimWorld::on_flat_ground(), id);
         assert_eq!(c.brakes.max_torque_nm, nm, "{id}");
-        assert_eq!(ffb, FFB_REFERENCE_NM * k, "{id}: the wheel weighs the same share of the grip");
+        assert_eq!(ffb, FFB_REFERENCE_NM * ky, "{id}: the wheel weighs the same share of the grip");
         let mut scaled_rear = 0;
         for (compound, t) in &c.tyre_compounds {
             let b = &base.tyre_compounds[compound];
             let wet = matches!(compound, PhysicsTyreCompound::Gt3Intermediate | PhysicsTyreCompound::Gt3Wet);
-            let f = if wet { 1.0 } else { k };
+            let (fy, fx) = if wet { (1.0, 1.0) } else { (ky, kx) };
             let (m, bm) = (&t.model_data, &b.model_data);
-            assert_eq!((m.dy0, m.dx0), (bm.dy0 * f, bm.dx0 * f), "{id} {compound:?}");
-            for (curve, base_curve) in [(&m.dy_curve, &bm.dy_curve), (&m.dx_curve, &bm.dx_curve)] {
+            assert_eq!((m.dy0, m.dx0), (bm.dy0 * fy, bm.dx0 * fx), "{id} {compound:?}");
+            for (curve, base_curve, f) in [(&m.dy_curve, &bm.dy_curve, fy), (&m.dx_curve, &bm.dx_curve, fx)] {
                 let pts: Vec<[f64; 2]> = base_curve.iter().flatten().map(|p| [p[0], p[1] * f]).collect();
                 assert_eq!(curve.clone().unwrap_or_default(), pts, "{id} {compound:?}");
             }
@@ -102,7 +102,7 @@ fn the_gte_cars_get_their_v4_grip_and_brakes_on_v4_only() {
             assert_eq!((m.fz0, m.ls_exp_y, m.p_ky2), (bm.fz0, bm.ls_exp_y, bm.p_ky2));
             let (r, br) = (t.rear_override.as_ref().and_then(|r| r.model_data.as_ref()), b.rear_override.as_ref().and_then(|r| r.model_data.as_ref()));
             if let (Some(r), Some(br)) = (r, br) {
-                assert_eq!((r.dy0, r.dx0), (br.dy0.map(|d| d * f), br.dx0.map(|d| d * f)), "{id} {compound:?} rear");
+                assert_eq!((r.dy0, r.dx0), (br.dy0.map(|d| d * fy), br.dx0.map(|d| d * fx)), "{id} {compound:?} rear");
                 scaled_rear += usize::from(br.dy0.is_some() && !wet);
             }
         }

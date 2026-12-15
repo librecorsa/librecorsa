@@ -40,7 +40,7 @@ Structs are listed with dependencies first: `SimSharedHeader`, `InputCommand`, `
 
 The SHA-256 of the text (11,267 bytes) is pinned on both sides:
 
-    5463375fb97ca9880bb57d64cf5bb63dfd2f05aa875bde29f539148e3a601f26
+    9912433e89d4f1f029d909eb7b835d7c6dbfa532f0cf2a44bf49399b1726e5c3
 
 Any layout change means updating both sides, re-pinning the digest and bumping `ABI_VERSION`. The flag bits and the
 WebSocket frame header below are outside the fingerprint, because they move no struct offsets.
@@ -244,7 +244,9 @@ Every section offset is a multiple of 64.
 | 1032 | 4 | `backend_mode` | u32 |
 | 1036 | 4 | `active_car_count` | u32 |
 | 1040 | 8 | `state_hash_lo` | u64 |
-| 1048 | 488 | `_reserved` | u8[488] |
+| 1048 | 4 | `road_pitch_rad` | f32 |
+| 1052 | 4 | `road_roll_rad` | f32 |
+| 1056 | 480 | `_reserved` | u8[480] |
 
 ### TrackSectorEntry — 32 B, align 4
 

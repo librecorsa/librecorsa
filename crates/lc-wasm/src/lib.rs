@@ -173,6 +173,25 @@ impl WasmSimWorld {
         self.world.set_fuel_use(car_idx as usize, on).map_err(|e| js_err(&e))
     }
 
+    /// A race's fuel load in the car at grid place `car_idx` (`SimWorld::set_race_fuel`, the TS's `setRaceFuel`): `need_kg`
+    /// (kg) plus, with `own_offset`, the garage's `fuelDeltaKg`, within the car's tank. `need_kg` undefined or null takes
+    /// the race's load out and fills the garage's.
+    ///
+    /// # Errors
+    /// A bad index, no car at the place, or a `need_kg` that is not finite.
+    pub fn set_race_fuel(&mut self, car_idx: u32, need_kg: Option<f64>, own_offset: bool) -> Result<(), JsValue> {
+        self.world.set_race_fuel(car_idx as usize, need_kg.map(|kg| (kg, own_offset))).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// The session's realism (`SimWorld::set_sim_realism_json`, the TS's `setSimRealism`), as text: `"casual"`,
+    /// `"standard"` or `"full"`, or `{tyreWearScale, thermalGripScale, fuelUse, coldGarageStart, wetSeverity}`.
+    ///
+    /// # Errors
+    /// Not a level or the flags.
+    pub fn set_sim_realism_json(&mut self, json: &str) -> Result<(), JsValue> {
+        self.world.set_sim_realism_json(json).map_err(|e| JsValue::from_str(&e))
+    }
+
     /// Standing water on the road (mm), for every car without weather of its own.
     pub fn set_water_mm(&mut self, water_mm: f64) {
         self.world.set_water_mm(water_mm);
@@ -224,7 +243,8 @@ impl WasmSimWorld {
     }
 
     /// Grid place `car_idx`'s cockpit dials turned while driving (`SimWorld::set_live_controls_json`), as text:
-    /// `{brakeBiasPct?, brakeBiasRangePct?, engineMap?, ersMode?, tcLevel?, tc2Level?, tcSlipAngleLevel?, absLevel?}`.
+    /// `{brakeBiasPct?, brakeBiasRangePct?, engineMap?, ersMode?, tcLevel?, tc2Level?, tcSlipAngleLevel?, absLevel?,
+    /// diffEntry?, diffMid?, diffExit?}`.
     /// On the car at once and kept for the place.
     ///
     /// # Errors
@@ -278,7 +298,7 @@ mod tests {
         );
         assert_eq!(
             abi_layout_fingerprint_hex(),
-            "5463375fb97ca9880bb57d64cf5bb63dfd2f05aa875bde29f539148e3a601f26"
+            "9912433e89d4f1f029d909eb7b835d7c6dbfa532f0cf2a44bf49399b1726e5c3"
         );
         assert_eq!(abi_total_bytes(), 23_808);
         assert_eq!(wasm_has_threads(), cfg!(feature = "wasm-threads"));

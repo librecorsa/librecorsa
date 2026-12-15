@@ -72,6 +72,23 @@ impl VehiclePhysics {
         axle_road_clearance(p.to_array(), &road_contact(wl), &road_contact(wr), self.ground_y_under(wl), self.ground_y_under(wr))
     }
 
+    /// The body's pitch and roll (rad) against the road under it, the slope and the banking taken out: the road's normal
+    /// is the mean of the front and rear axles' (as the floor's clearance reads it), a wheel in the air leaving its
+    /// axle the other's, all four the world's up. Each has the sign of the world-frame angle (`HudFrame::pitch_rad`,
+    /// nose down positive, and `roll_rad`, left side up positive), so on flat ground they are the body's own pitch and
+    /// roll.
+    #[must_use]
+    pub fn road_relative_pitch_roll_rad(&self) -> (f64, f64) {
+        let (_, n_front) = self.axle_clearance(self.floor_offset_y, self.cg_to_front_m, 0, 1);
+        let (_, n_rear) = self.axle_clearance(self.floor_offset_y, -self.cg_to_rear_m, 2, 3);
+        let n = [n_front[0] + n_rear[0], n_front[1] + n_rear[1], n_front[2] + n_rear[2]];
+        let len = js::hypot3(n[0], n[1], n[2]);
+        let n = if len > 1e-6 { [n[0] / len, n[1] / len, n[2] / len] } else { [0.0, 1.0, 0.0] };
+        let ez = self.ez;
+        let pitch = det64::asin(clamp(-(ez.x * n[0] + ez.y * n[1] + ez.z * n[2]), -1.0, 1.0));
+        (pitch, road_relative_roll_rad(self.ex.to_array(), n_front, n_rear))
+    }
+
     /// `carWake`: the wake's multipliers as this car feels them. Only the drag and the two downforce multipliers
     /// are read; the rest are clean air's.
     #[must_use]

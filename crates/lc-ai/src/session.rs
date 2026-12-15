@@ -16,6 +16,7 @@
 //! here as the TS car holds them after its own clamp.
 
 use lc_sim::config::{CompoundSlot, PerformanceModeName};
+use lc_sim::sim_realism::{SimRealism, SimRealismFlags};
 use lc_sim::serde_json::{self, Map, Value};
 use lc_sim::vehicle::{Vec3, VehiclePhysics};
 
@@ -303,6 +304,7 @@ impl RaceSession {
 /// | `ersMode` | `"PSH"`, `"RAC"`, `"BAL"`, `"LIC"` or `"CHR"` | the ERS performance mode; ignored on a car with no ERS deploy, with hybrid dials or with an electric drive |
 /// | `tcLevel`, `tcSlipAngleLevel`, `absLevel` | 0–12, rounded (0 is off) | the driver layer's dial, its controllers running on |
 /// | `tc2Level` | 1–12, rounded | the TC cut dial |
+/// | `diffEntry`, `diffMid`, `diffExit` | 1–12, rounded | the differential's entry (coast), mid-corner and exit (power) dials; only on a car with them in the cockpit (garage `cockpit_diff`), any other keeps its own |
 ///
 /// The mode goes on before the bias, as in `setLiveTuner`. The levels need the driver layer
 /// (`SimWorld::set_driver_aids`); without one they do nothing. The bans `setLiveTuner` makes (Pro
@@ -319,6 +321,9 @@ pub struct LiveControls {
     pub tc2_level: Option<f64>,
     pub tc_slip_angle_level: Option<f64>,
     pub abs_level: Option<f64>,
+    pub diff_entry: Option<f64>,
+    pub diff_mid: Option<f64>,
+    pub diff_exit: Option<f64>,
 }
 
 impl LiveControls {
@@ -331,7 +336,7 @@ impl LiveControls {
     pub fn from_json_str(json: &str, kept: &Self) -> Result<(Self, Self), String> {
         const WHAT: &str = "live controls";
         let o = object(json, WHAT)?;
-        known(&o, WHAT, &["brakeBiasPct", "brakeBiasRangePct", "engineMap", "ersMode", "tcLevel", "tc2Level", "tcSlipAngleLevel", "absLevel"])?;
+        known(&o, WHAT, &["brakeBiasPct", "brakeBiasRangePct", "engineMap", "ersMode", "tcLevel", "tc2Level", "tcSlipAngleLevel", "absLevel", "diffEntry", "diffMid", "diffExit"])?;
         let range = match o.get("brakeBiasRangePct") {
             None | Some(Value::Null) => None,
             Some(Value::Array(a)) => match a.as_slice() {
@@ -373,6 +378,9 @@ impl LiveControls {
             tc2_level: level("tc2Level", 1.0)?,
             tc_slip_angle_level: level("tcSlipAngleLevel", 0.0)?,
             abs_level: level("absLevel", 0.0)?,
+            diff_entry: level("diffEntry", 1.0)?,
+            diff_mid: level("diffMid", 1.0)?,
+            diff_exit: level("diffExit", 1.0)?,
         };
         let after = Self {
             brake_bias: now.brake_bias.or(kept.brake_bias),
@@ -383,12 +391,16 @@ impl LiveControls {
             tc2_level: now.tc2_level.or(kept.tc2_level),
             tc_slip_angle_level: now.tc_slip_angle_level.or(kept.tc_slip_angle_level),
             abs_level: now.abs_level.or(kept.abs_level),
+            diff_entry: now.diff_entry.or(kept.diff_entry),
+            diff_mid: now.diff_mid.or(kept.diff_mid),
+            diff_exit: now.diff_exit.or(kept.diff_exit),
         };
         Ok((now, after))
     }
 
-    /// The car's dials onto `v`: the mode, then the bias, then the map.
-    pub fn apply_to(&self, v: &mut VehiclePhysics) {
+    /// The car's dials onto `v`: the mode, then the bias, then the map, then the diff dials where the car has them in
+    /// the cockpit (`cockpit_diff`).
+    pub fn apply_to(&self, v: &mut VehiclePhysics, cockpit_diff: bool) {
         let cfg = &v.config;
         let has_modes = cfg.ers.ers_max_deploy > 0.0 && cfg.hybrid_dials.is_none() && cfg.electric_drive.is_none();
         if let Some(m) = self.ers_mode.filter(|_| has_modes) {
@@ -400,6 +412,13 @@ impl LiveControls {
         }
         if let Some(m) = self.engine_map {
             v.engine_map = m;
+        }
+        if cockpit_diff {
+            for (dial, level) in [(&mut v.diff_entry_level, self.diff_entry), (&mut v.diff_mid_level, self.diff_mid), (&mut v.diff_exit_level, self.diff_exit)] {
+                if let Some(x) = level {
+                    *dial = x;
+                }
+            }
         }
     }
 
@@ -431,6 +450,41 @@ pub fn parse_damage_level(name: &str) -> Result<DamageLevel, String> {
         "full" => Ok(DamageLevel::Full),
         other => Err(format!("damage: {other:?} is not off, reduced or full")),
     }
+}
+
+/// The session's realism (`SIM_REALISM_FLAGS[level]` as the TS's `setSimRealism` takes it), from JSON: a level,
+/// `"casual"`, `"standard"` or `"full"`, or the flags themselves, every field given:
+///
+/// ```json
+/// {"tyreWearScale": 1, "thermalGripScale": 0.5, "fuelUse": false, "coldGarageStart": false, "wetSeverity": 0.75}
+/// ```
+///
+/// `tyreWearScale` (≥ 0) multiplies the tread wear and graining, `thermalGripScale` (0–1) is the share of the
+/// temperature grip loss, `wetSeverity` (0–1) the share of the water's. `fuelUse` and `coldGarageStart` are carried
+/// for the TS's shape; whether fuel burns is `set_fuel_use`'s, a cold start the tyre choice's `coldGarageStart`.
+///
+/// # Errors
+/// Not a level or not the flags, a field missing, unknown or out of its range.
+pub fn sim_realism_from_json(json: &str) -> Result<SimRealismFlags, String> {
+    const WHAT: &str = "realism";
+    if let Value::String(level) = serde_json::from_str(json).map_err(|e| format!("{WHAT}: {e}"))? {
+        return SimRealism::ALL
+            .into_iter()
+            .find(|l| l.as_str() == level)
+            .map(SimRealism::flags)
+            .ok_or_else(|| format!("{WHAT}: {level:?} is not casual, standard or full"));
+    }
+    let o = object(json, WHAT)?;
+    known(&o, WHAT, &["tyreWearScale", "thermalGripScale", "fuelUse", "coldGarageStart", "wetSeverity"])?;
+    let share = |key: &str| at_least(&o, WHAT, key, 0.0).and_then(|x| if x <= 1.0 { Ok(x) } else { Err(format!("{WHAT}: {key} is over 1")) });
+    let flag = |key: &str| optional_bool(&o, WHAT, key)?.ok_or_else(|| format!("{WHAT}: {key} is not a boolean"));
+    Ok(SimRealismFlags {
+        tyre_wear_scale: at_least(&o, WHAT, "tyreWearScale", 0.0)?,
+        thermal_grip_scale: share("thermalGripScale")?,
+        fuel_use: flag("fuelUse")?,
+        cold_garage_start: flag("coldGarageStart")?,
+        wet_severity: share("wetSeverity")?,
+    })
 }
 
 fn object(json: &str, what: &str) -> Result<Map<String, Value>, String> {
