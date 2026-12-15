@@ -2199,6 +2199,12 @@ export class DriveSession {
     const v4Quat = new THREE.Quaternion();
     /** V4's world velocity for the camera while V4 drives the drawn car (filled in place) */
     const v4Vel = new THREE.Vector3();
+    /**
+     * The drawn car's telemetry while V4 drives it (`V4VisualBridge.telemetry`, refreshed each drawn frame), null while
+     * the TS car is drawn. The TS car still steps under V4 on the same inputs, a shadow that soon leaves V4's line, so the
+     * listeners of the drawn car (engine and kerb audio, pad rumble, DualSense, the UDP feed, the camera) read this one
+     */
+    let v4CarTel: CarTelemetry | null = null;
     const v4Car = { vehicle: vehicleNow, chassis: this.snapshot.chassisSetup, position: v4Pos, quaternion: v4Quat, speedMs: 0 };
     /**
      * The chassis setup the TS car runs, which V4's car gets too: a time trial's lowest fuel (on the car's own baseline
@@ -8686,12 +8692,14 @@ export class DriveSession {
       // With the pedals off the triggers (stick pedals) they shift gears: no ABS or wheelspin in them, no brake-pedal
       // resistance in L2
       const triggerPedals = pedalsOnTriggers(padTuning.pedalSources);
-      haptics.update(physics.telemetry, dtSeconds, rumbleEnabled && driving, {
+      // (V4's drawn car as last drawn, when V4 drives it)
+      const feltTel = v4CarTel ?? physics.telemetry;
+      haptics.update(feltTel, dtSeconds, rumbleEnabled && driving, {
         triggerRumble: padTuning.triggerRumble && triggerPedals,
         triggerSlipAlwaysOn: padTuning.triggerSlipAlwaysOn,
         skipPad: ownedByDualSense,
       });
-      dualSense.update(physics.telemetry, dtSeconds, {
+      dualSense.update(feltTel, dtSeconds, {
         driving,
         rumbleOn: rumbleEnabled,
         settings: settingsNow.dualSense,
@@ -9250,12 +9258,14 @@ export class DriveSession {
       // packet with its motion and haptic channels zeroed, so dashboards keep the gear, fuel, lap and lap times
       const telAction = telemetryOutScheduler.step(nowMs, settingsNow.wheel.telemetryOut, driving && carStepped);
       if (telAction === "live") {
-        lastTelemetryOutPacket = buildTelemetryPacket(physics.telemetry, {
+        // V4's car while it is the one drawn: its telemetry, and its yaw rate (+ right, as the TS car's: the sim's is + left)
+        const outPose = v4CarTel ? v4Play?.pose : null;
+        lastTelemetryOutPacket = buildTelemetryPacket(v4CarTel ?? physics.telemetry, {
           car: vehicleNow,
           track: trackId,
           maxRpm: vehicleModelSpec(vehicleNow).telemetryMaxRpm,
           ...telemetryCarFigures(vehicleNow, carById(carIdNow).simProfile),
-          yawRateRadS: physics.yawRateRadS,
+          yawRateRadS: outPose && Number.isFinite(outPose.yawRate) ? -outPose.yawRate : physics.yawRateRadS,
           pitchRad: physics.pitchRad,
           rollRad: physics.rollRad,
           nowMs,
@@ -9995,6 +10005,7 @@ export class DriveSession {
         if (v4Drawn) renderCarPos.copy(v4Pos);
         // V4's own tyres (its hubs at its pose) and telemetry for the rig, when V4 draws the car
         const v4Vis = v4Drawn && v4Play ? v4Play.drawnVisuals(v4Pos, v4Quat, physics, physics.groundQuery ?? null, drawDtS) : null;
+        v4CarTel = v4Vis?.telemetry ?? null;
         carRig.root.position.copy(renderCarPos);
         carRig.root.quaternion.copy(v4Drawn ? v4Quat : physics.worldQuaternion);
         // Watching: no car of its own on the road
@@ -10578,9 +10589,9 @@ export class DriveSession {
             spotterOut,
           );
         }
-        audio?.update(physics.telemetry, dtSeconds);
+        audio?.update(v4CarTel ?? physics.telemetry, dtSeconds);
         // Cues: DRS enabled (two-tone), flap open (chime; LC26: X-mode), shift point (150 rpm short of the limiter)
-        const tc = physics.telemetry;
+        const tc = v4CarTel ?? physics.telemetry;
         const cues = settingsNow.hud;
         const drsAvail = Boolean(
           tc.f12026 ? tc.f12026.drsAvailable : track.getSampleAtDistance(physics.sMeters).drsZone
@@ -11446,6 +11457,7 @@ export class DriveSession {
       // (the sim zeroes its force and lets go of the wheel hand-off)
       void v4Play?.dispose();
       v4Play = null;
+      v4CarTel = null;
       if (v4Requested) webgpuKit?.v4Asphalt.enable(false);
       onlineTail = [];
       onlineTailOf = null;
