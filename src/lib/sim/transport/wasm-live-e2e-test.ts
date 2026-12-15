@@ -40,6 +40,11 @@
  *     spawned at rest on open ground: settled, the pose's model origin sits on the road (not up at the CG) and
  *     V4VisualBridge puts the hubs a wheel radius above it (the first four); then from a standing start at full
  *     throttle each passes 120 km/h straight, and with the right key then held (kbSteer +1) turns right without spinning
+ *  9. The amg-gt3 on the real WASM (st) as /play draws it under `?sim=v4`: what the engine and kerb audio are fed
+ *     (V4VisualBridge's telemetry, over a TS car stand-in that is stopped in first at idle in the grass, as the shadow
+ *     car was in the report) is V4's: in 6th its gear and rpm the pose's and the HUD frame's, the shaft turning with the
+ *     rear wheels, the road under every wheel; and on the straight with no steering at a held 100, 180 and 250 km/h
+ *     the pose does not rock (roll, roll rate, yaw rate, steer and the hubs left against right, logged)
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -896,6 +901,130 @@ async function main(): Promise<void> {
       check("8. V4VisualBridge's hubInCar.y a wheel radius (0.30..0.38 m) on lc26, lc25, amg-gt3, lc-lmdh", hubs.length === 0, hubs.join("; "));
       check("8. a standing start at full throttle past 120 km/h straight (|β| < 0.15), then the right key held 3 s: turning right, no spin (|β| < 0.35)", slow.length === 0, slow.join("; "));
       check("8. the sim never failed", t.failed === null);
+      await t.dispose();
+    } finally {
+      w.end();
+    }
+  });
+
+  await run("9. amg-gt3 under ?sim=v4: the audio's gear, rpm, shaft and surfaces V4's in 6th; no rocking on a straight", async () => {
+    const w = workerRig(ST_CAPS);
+    const t = new WasmWorkerTransport({ createWorker: () => w.worker, shared: false, autoStep: false, load: { forceMode: "st" } });
+    try {
+      await t.init();
+      const open = openTrack();
+      await t.loadTrack(open.ground, open.walls);
+      const id: VehicleModelId = "amg-gt3";
+      const code = vehicleCodeOf(id);
+      if (!isBuiltinVehicleCode(code)) await t.registerCarConfigJson(code, serializeCarConfigEnvelopeJson(id));
+      const dials = VEHICLE_MODELS[id].simProfile!.assistDials.semi_pro;
+      const aids = serializeDriverAidsJson(id, { ...DEFAULT_PLAYER_SETTINGS, assistPreset: "semi_pro" }, { tcLevel: dials.tcLevel, tc2Level: dials.tc2Level, tcSlipAngleLevel: dials.tcSlipAngleLevel ?? 0, absLevel: dials.absLevel }, true, true);
+      await t.setDriverAids(0, aids);
+      await t.spawnCar(0, code, { x: 0, y: 0, z: -950, yawRad: 0, speedMs: 0 });
+      const bridge = new V4RenderBridge(t.sab);
+      const hud = new SabHudRuntime(t.sab, BASE, { scheduler: null });
+      const visual = new V4VisualBridge();
+      // The TS car under V4 as the report found it: stopped in first at idle, its wheels in the grass, on a kerb
+      const shadowTel = {
+        ...BASE,
+        rpm: 4154,
+        gear: 1,
+        speedKmh: 0,
+        speedMs: 0,
+        wheelSurfaces: ["grass", "grass", "kerb", "kerb"],
+        onKerbLeft: true,
+        onKerbRight: true,
+        surface: "kerb",
+        driveshaftRadS: 0,
+        lateralG: 0.4,
+        guideMassKg: 1300,
+        wheelLoadsN: [3000, 3000, 3000, 3000],
+      } as unknown as CarTelemetry;
+      const corner = (x: number, z: number) => ({ loadedRadiusM: 0.34, verticalDeflectionM: 0, camberRad: 0, hubInCar: { x, y: 0, z } }) as unknown as TyreVisualState;
+      const base = { telemetry: shadowTel, tyreVisuals: [corner(-0.8, 1.4), corner(0.8, 1.4), corner(-0.8, -1.3), corner(0.8, -1.3)], maxSteerAngleRad: 0.4, drivenWheels: [2, 3] as const };
+      const FRAME_S = 0.008;
+      const step = async (throttle: number, brake: number) => {
+        t.sendInput((c) => {
+          new Uint8Array(c.view.buffer, c.view.byteOffset + c.base, InputCommand.size).fill(0);
+          c.set(InputCommand.f.frame_dt_s, FRAME_S);
+          c.set(InputCommand.f.throttle, throttle);
+          c.set(InputCommand.f.brake, brake);
+          c.set(InputCommand.f.folded_frames, 1);
+        });
+        await t.step(4);
+        bridge.pollPoses();
+        hud.poll();
+        const p = bridge.poses[0];
+        visual.update(p, { x: p.pos[0], y: p.pos[1], z: p.pos[2] }, { x: p.quat[0], y: p.quat[1], z: p.quat[2], w: p.quat[3] }, base, null, FRAME_S, hud.getSnapshot(), hud.raw);
+        return p;
+      };
+      const rollOf = (q: ArrayLike<number>) => Math.atan2(2 * (q[3] * q[2] + q[0] * q[1]), 1 - 2 * (q[0] * q[0] + q[2] * q[2]));
+      let sixth: string | null = null;
+      let sixthOk = false;
+      const watch6 = (p: (typeof bridge.poses)[0]) => {
+        if (sixth !== null || p.gear !== 6) return;
+        const a = visual.telemetry!;
+        const m = hud.getSnapshot();
+        const wheelRadS = p.speedKmh / 3.6 / 0.34;
+        sixth = `pose g${p.gear} ${p.rpm.toFixed(0)} rpm ${p.speedKmh.toFixed(1)} km/h | HUD g${m.gear} ${m.rpm.toFixed(0)} | audio g${a.gear} ${a.rpm.toFixed(0)} rpm, shaft ${a.driveshaftRadS!.toFixed(1)} rad/s (v / 0.34 m: ${wheelRadS.toFixed(1)}), surfaces ${a.wheelSurfaces.join("/")}, kerbs ${a.onKerbLeft}/${a.onKerbRight}`;
+        sixthOk =
+          a.gear === 6 &&
+          a.rpm === p.rpm &&
+          m.gear === 6 &&
+          Math.abs(m.rpm - p.rpm) < 1 &&
+          p.rpm > 3000 &&
+          p.rpm < 7600 &&
+          Math.abs(a.driveshaftRadS! - wheelRadS) < 0.15 * wheelRadS &&
+          a.wheelSurfaces.every((x) => x === "asphalt") &&
+          !a.onKerbLeft &&
+          !a.onKerbRight &&
+          a.speedKmh === p.speedKmh;
+      };
+      const rocking: string[] = [];
+      const holds: string[] = [];
+      for (const target of [100, 180, 250]) {
+        // Up to the speed (no steering), then held 3 s
+        let p = bridge.poses[0];
+        for (let k = 0; k < 4000 && p.speedKmh < target - 1; k++) {
+          p = await step(1, 0);
+          watch6(p);
+        }
+        const roll: number[] = [];
+        const rollRate: number[] = [];
+        const yaw: number[] = [];
+        const steer: number[] = [];
+        const hubLR: number[] = [];
+        let last = rollOf(p.quat);
+        for (let k = 0; k < 375; k++) {
+          const e = target - p.speedKmh;
+          p = await step(e > 0 ? Math.min(1, 0.4 + e * 0.15) : Math.max(0, 0.4 + e * 0.15), e < -3 ? 0.2 : 0);
+          watch6(p);
+          const r = rollOf(p.quat);
+          roll.push(r);
+          rollRate.push((r - last) / FRAME_S);
+          last = r;
+          yaw.push(p.yawRate);
+          steer.push(p.steerAngle);
+          const ty = visual.tyres;
+          // rig order FR, FL, RR, RL: left minus right
+          hubLR.push((ty[1].hubInCar!.y + ty[3].hubInCar!.y - ty[0].hubInCar!.y - ty[2].hubInCar!.y) / 2);
+        }
+        const pp = (a: number[]) => Math.max(...a) - Math.min(...a);
+        const mean = roll.reduce((x, y) => x + y, 0) / roll.length;
+        let crossings = 0;
+        for (let k = 1; k < roll.length; k++) if ((roll[k - 1] - mean) * (roll[k] - mean) < 0) crossings++;
+        const line = `${target} km/h held 3 s (${p.speedKmh.toFixed(1)} at the end): roll p-p ${(pp(roll) * 57.2958).toFixed(3)} deg (~${(crossings / 2 / 3).toFixed(1)} Hz), roll rate p-p ${(pp(rollRate) * 57.2958).toFixed(2)} deg/s, yaw rate p-p ${(pp(yaw) * 57.2958).toFixed(3)} deg/s, steer p-p ${(pp(steer) * 57.2958).toFixed(4)} deg, hubs L−R p-p ${(pp(hubLR) * 1000).toFixed(2)} mm`;
+        console.log(`      9. ${line}`);
+        holds.push(`${target}:${p.speedKmh.toFixed(0)}`);
+        // A boat-like rock would be a degree or more at a few tenths of a hertz to a few hertz
+        if (!(pp(roll) * 57.2958 < 0.25 && pp(yaw) * 57.2958 < 1 && Math.abs(p.speedKmh - target) < 5)) rocking.push(line);
+      }
+      // On to 6th if it is not in yet (flat out, still straight)
+      for (let k = 0; k < 4000 && sixth === null && bridge.poses[0].pos[2] < 950; k++) watch6(await step(1, 0));
+      console.log(`      9. in 6th: ${sixth ?? "never reached"}`);
+      check("9. amg-gt3 in 6th: the audio's gear and rpm the pose's and the HUD frame's (not the shadow's 1st at 4154 rpm), the shaft with the rear wheels, the road under every wheel (not the shadow's grass and kerbs)", sixth !== null && sixthOk, sixth ?? "");
+      check("9. amg-gt3 held at 100, 180 and 250 km/h with no steering: no rocking in the pose (roll p-p < 0.25 deg, yaw rate p-p < 1 deg/s)", rocking.length === 0, rocking.join("; ") || holds.join());
+      check("9. the sim never failed", t.failed === null);
       await t.dispose();
     } finally {
       w.end();
