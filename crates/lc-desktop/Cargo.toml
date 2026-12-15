@@ -13,9 +13,9 @@ name = "librecorsa"
 path = "src/main.rs"
 
 [features]
-default = ["audio"]
-# DualSense HD haptics (lc-input's cpal endpoint); Linux builds need the ALSA development files, so a cross-check from
-# another OS turns it off with --no-default-features
+default = []
+# DualSense HD haptics (lc-input's cpal endpoint), which nothing here uses yet. Off by default: Linux builds of it need
+# the target's ALSA development files, so a cross-build from another OS can't take it
 audio = ["lc-input/audio"]
 
 [dependencies]
