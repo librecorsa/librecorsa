@@ -570,8 +570,12 @@ abi_struct! {
         active_car_count: u32 = 1036,
         /// Low 64 bits of the state hash.
         state_hash_lo: u64 = 1040,
+        /// rad: the body's pitch against the road under it, the slope taken out; `pitch_rad`'s sign (nose down positive).
+        road_pitch_rad: f32 = 1048,
+        /// rad: the body's roll against the road under it, the banking taken out; `roll_rad`'s sign.
+        road_roll_rad: f32 = 1052,
         /// Reserved.
-        _reserved: [u8; 488] = 1048,
+        _reserved: [u8; 480] = 1056,
     }
 }
 
@@ -1074,7 +1078,7 @@ mod tests {
 
     /// Pinned so any layout change is a deliberate, reviewed edit (and an
     /// [`ABI_VERSION`] bump). NEON-ARCH cross-checks this hash against the TS mirror.
-    const PINNED_LAYOUT_SHA256: &str = "5463375fb97ca9880bb57d64cf5bb63dfd2f05aa875bde29f539148e3a601f26";
+    const PINNED_LAYOUT_SHA256: &str = "9912433e89d4f1f029d909eb7b835d7c6dbfa532f0cf2a44bf49399b1726e5c3";
 
     #[test]
     fn layout_fingerprint() {

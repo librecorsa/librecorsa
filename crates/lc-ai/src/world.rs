@@ -1991,6 +1991,8 @@ impl SimWorld {
             let q = &v.quaternion;
             h.pitch_rad = lc_math::det64::asin(js_clamp1(2.0 * (q.w * q.x - q.y * q.z))) as f32;
             h.roll_rad = lc_math::det64::atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.x * q.x + q.z * q.z)) as f32;
+            let (road_pitch, road_roll) = v.road_relative_pitch_roll_rad();
+            (h.road_pitch_rad, h.road_roll_rad) = (road_pitch as f32, road_roll as f32);
             h.ride_height_front_m = t.aero_height_front as f32;
             h.ride_height_rear_m = t.aero_height_rear as f32;
             h.rack_torque_nm = (w[0].mz_rack + w[1].mz_rack) as f32;
