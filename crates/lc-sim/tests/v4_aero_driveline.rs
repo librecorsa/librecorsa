@@ -224,6 +224,16 @@ fn aero_4d_map_stall_yaw_and_clicks() {
         // is past its peak), so the front clicks must move the front and the rear clicks load the rear
         assert!((f5.cl_a_front - s0.cl_a_front).abs() > 0.01 && (bal(&f5) - bal(&s0)).abs() > 0.2, "{name}: front clicks");
         assert!(bal(&r5) < bal(&s0) && r5.cl_a_rear > s0.cl_a_rear, "{name}: rear clicks");
+        // The front element's lift against its clicks, and its angle against the car's lift table
+        let sweep: Vec<String> = [-6.0, -4.0, -2.0, 0.0, 2.0, 4.0, 6.0]
+            .iter()
+            .map(|&k| {
+                m.set_clicks([k, 0.0]);
+                format!("{k:+.0}: {:.3}", m.sample(tf, tr, 0.0, 0.0).cl_a_front)
+            })
+            .collect();
+        let fw = c.aero.wings.iter().find(|w| matches!(w.name, lc_sim::config::WingName::FrontWing)).map(|w| w.angle_deg);
+        println!("  front downforce by front clicks (front wing at {fw:?}°, {}° a click): {}", lc_sim::v4::aero_v4::WING_CLICK_DEG[0], sweep.join(", "));
     }
 
     // On the car: the floor's stall share and the diffuser's speed come out of a V4 step
@@ -276,18 +286,15 @@ struct WakeRun {
     trail_nodes: usize,
 }
 
-/// Two LC26s down the +z axis at 55 m/s, the follower 18 m behind, both braking for 0.5 s every 3 s, in a crosswind
+/// Two cars down the +z axis at 55 m/s, the follower 18 m behind, both braking for 0.5 s every 3 s, in a crosswind
 /// of `wind_x` m/s; `cooling` false gives the follower clean air's cooling in the same wake.
-fn wake_run(wind_x: f64, cooling: bool) -> WakeRun {
+fn wake_run(cfg: fn() -> CarPhysicsConfig, wind_x: f64, cooling: bool) -> WakeRun {
     let flat = FlatGroundQuery::new(0.0);
     let env = VehicleEnv::ground(&flat);
-    let mut cars = [
-        car_at(CarPhysicsConfig::lc26_tuned(), PhysicsModel::V4, 0.0, 18.0, 55.0, &flat),
-        car_at(CarPhysicsConfig::lc26_tuned(), PhysicsModel::V4, 0.0, 0.0, 55.0, &flat),
-    ];
+    let mut cars = [car_at(cfg(), PhysicsModel::V4, 0.0, 18.0, 55.0, &flat), car_at(cfg(), PhysicsModel::V4, 0.0, 0.0, 55.0, &flat)];
     for c in &mut cars {
         c.wind_world = Vec3::new(wind_x, 0.0, 0.0);
-        // The LC26 has no cooling data, so its radiator model is off by default: run it here
+        // The LC26 has no cooling data, so its radiator model is off by default: run it here (the GT3's is on)
         c.coolant_model = true;
     }
     let mut trails = [LagrangianWakeTrail::default(); 2];
@@ -357,9 +364,10 @@ fn wake_run(wind_x: f64, cooling: bool) -> WakeRun {
 
 #[test]
 fn lagrangian_wake_40node_crosswind_and_cooling() {
-    let calm = wake_run(0.0, true);
-    let calm_clean_cooling = wake_run(0.0, false);
-    let windy = wake_run(6.0, true);
+    let lc26 = CarPhysicsConfig::lc26_tuned;
+    let calm = wake_run(lc26, 0.0, true);
+    let calm_clean_cooling = wake_run(lc26, 0.0, false);
+    let windy = wake_run(lc26, 6.0, true);
     for (label, r) in [("calm", &calm), ("calm, clean-air cooling", &calm_clean_cooling), ("6 m/s crosswind", &windy)] {
         println!(
             "{label}: gap {:.1} m; follower's drag ×{:.3}, front downforce ×{:.3}, rear ×{:.3}, cooling air ×{:.3}; discs {:.2} °C, coolant {:.3} °C; strongest tow 20 m back at x {:+.1} m, 40 m back at {:+.1} m ({} parcels)",
@@ -380,6 +388,16 @@ fn lagrangian_wake_40node_crosswind_and_cooling() {
         calm.coolant_c - calm_clean_cooling.coolant_c
     );
     assert!(calm.disc_c > calm_clean_cooling.disc_c + 0.5 && calm.coolant_c > calm_clean_cooling.coolant_c);
+    // The GT3 carries its own radiator data, so its coolant model runs without being switched on
+    assert!(car(CarPhysicsConfig::amg_gt3(), PhysicsModel::V4, 0.0, &FlatGroundQuery::new(0.0)).coolant_model);
+    let (gt3, gt3_clean) = (wake_run(CarPhysicsConfig::amg_gt3, 0.0, true), wake_run(CarPhysicsConfig::amg_gt3, 0.0, false));
+    println!(
+        "AMG GT3 follower: cooling air ×{:.3}; discs {:+.2} K, coolant {:+.3} K against clean air's cooling",
+        gt3.cooling,
+        gt3.disc_c - gt3_clean.disc_c,
+        gt3.coolant_c - gt3_clean.coolant_c
+    );
+    assert!(gt3.cooling < 0.90 && gt3.disc_c > gt3_clean.disc_c && gt3.coolant_c > gt3_clean.coolant_c);
 }
 
 // ---- 3. the driveline
@@ -446,6 +464,13 @@ struct DriveRun {
     lock_mismatch: u32,
     sign_flips: u32,
     alternations: u32,
+    /// The weave (on the throttle, then coasting, steering through zero): steps the diff slipped, its changes
+    /// between locked and slipping, and those that flipped straight back the next step.
+    weave_slipping: u32,
+    weave_transitions: u32,
+    weave_toggles: u32,
+    /// Flips straight back on two steps running: sustained chatter.
+    weave_chatter: u32,
     gears_seen: [bool; 9],
     upshifts: u32,
     downshifts: u32,
@@ -462,28 +487,32 @@ fn drive_run(cfg: fn() -> CarPhysicsConfig, one_khz: bool, ramps: [f64; 2]) -> D
     c.ai_lite_physics = one_khz;
     c.set_v4_driveline_setup(ramps[0], ramps[1]);
     let mut r = DriveRun::default();
-    let mut last_sign = 0.0f64;
     let mut last_gear = c.gear;
-    let mut signs: Vec<f64> = Vec::new();
+    // Δω's sign (−1, 0, +1) and the diff's mode over the last two steps
+    let mut sgn_hist = [0i8; 2];
+    let mut mode_hist = [DiffMode::Locked; 2];
+    let mut last_toggle = u32::MAX;
     let (mut np, mut nc) = (0.0f64, 0.0f64);
-    for s in 0..5000u32 {
+    for s in 0..6500u32 {
         let t = f64::from(s) * DT;
+        let weave = t >= 8.5;
         let (throttle, brake) = if t < 6.0 {
             (1.0, 0.0)
         } else if t < 8.5 {
             (0.0, if speed(&c) > 8.0 { 0.9 } else { 0.0 })
+        } else if t < 11.0 {
+            (0.6, 0.0)
         } else {
-            (0.5, 0.0)
+            (0.0, 0.0)
         };
-        c.step(DT, &VehicleInputs { throttle, brake, steer: steer_to_line(&c), ..Default::default() }, &env);
+        let steer = if weave { 0.12 * det64::sin(5.0 * t) } else { steer_to_line(&c) };
+        c.step(DT, &VehicleInputs { throttle, brake, steer, ..Default::default() }, &env);
         assert!(all_finite(&c), "t {t}");
         let st = c.v4_drive.state;
-        let p = c.v4_drive.params.expect("V4 driveline built");
         r.max_shaft_nm = r.max_shaft_nm.max(st.shaft_torque_nm.abs());
         r.max_half_nm = r.max_half_nm.max(st.half_torque_nm[0].abs()).max(st.half_torque_nm[1].abs());
         r.max_twist_eg = r.max_twist_eg.max(st.twist_eg.abs());
         r.max_half_twist = r.max_half_twist.max(st.twist_half[0].abs()).max(st.twist_half[1].abs());
-        let _ = p;
         if st.mode == DiffMode::Locked {
             r.locked_steps += 1;
             #[allow(clippy::float_cmp)]
@@ -492,14 +521,31 @@ fn drive_run(cfg: fn() -> CarPhysicsConfig, one_khz: bool, ramps: [f64; 2]) -> D
             }
         }
         let dw = st.omega_flange[0] - st.omega_flange[1];
-        let sgn = if dw > 1e-9 { 1.0 } else if dw < -1e-9 { -1.0 } else { 0.0 };
-        if sgn != 0.0 {
-            if last_sign != 0.0 && sgn != last_sign {
-                r.sign_flips += 1;
-            }
-            last_sign = sgn;
-            signs.push(sgn);
+        let sgn: i8 = if dw > 0.0 { 1 } else if dw < 0.0 { -1 } else { 0 };
+        if sgn != 0 && sgn_hist[1] == -sgn {
+            r.sign_flips += 1;
         }
+        // Chatter: Δω +, −, + (or −, +, −) on three steps running
+        if sgn != 0 && sgn_hist[0] == sgn && sgn_hist[1] == -sgn {
+            r.alternations += 1;
+        }
+        if weave {
+            if st.mode == DiffMode::Slipping {
+                r.weave_slipping += 1;
+            }
+            if st.mode != mode_hist[1] {
+                r.weave_transitions += 1;
+                if st.mode == mode_hist[0] {
+                    r.weave_toggles += 1;
+                    if last_toggle.wrapping_add(1) == s {
+                        r.weave_chatter += 1;
+                    }
+                    last_toggle = s;
+                }
+            }
+        }
+        sgn_hist = [sgn_hist[1], sgn];
+        mode_hist = [mode_hist[1], st.mode];
         if c.gear > last_gear && last_gear > 0 {
             r.upshifts += 1;
         } else if c.gear < last_gear && c.gear > 0 {
@@ -523,7 +569,6 @@ fn drive_run(cfg: fn() -> CarPhysicsConfig, one_khz: bool, ramps: [f64; 2]) -> D
         }
         r.top_kmh = r.top_kmh.max(speed(&c) * 3.6);
     }
-    r.alternations = signs.windows(3).filter(|w| w[0] == w[2] && w[0] != w[1]).count() as u32;
     r.mean_lock_power /= np;
     r.mean_lock_coast /= nc.max(1.0);
     r
@@ -569,12 +614,16 @@ fn driveline_cn_stability_and_salisbury_ramps() {
             let rate = if one_khz { "1 kHz" } else { "2 kHz" };
             let gears: Vec<usize> = (0..9).filter(|&g| r.gears_seen[g]).collect();
             println!(
-                "  {rate}: gears {gears:?} ({} up, {} down), top {:.0} km/h, regen up to {:.0} kW; shaft ≤ {:.0} N·m (twist {:.4} rad), half-shafts ≤ {:.0} N·m (twist {:.4} rad); diff locked {} steps, {} with Δω ≠ 0, {} sign changes of Δω, {} alternations",
-                r.upshifts, r.downshifts, r.top_kmh, r.regen_kw, r.max_shaft_nm, r.max_twist_eg, r.max_half_nm, r.max_half_twist, r.locked_steps, r.lock_mismatch, r.sign_flips, r.alternations
+                "  {rate}: gears {gears:?} ({} up, {} down), top {:.0} km/h, regen up to {:.0} kW; shaft ≤ {:.0} N·m (twist {:.4} rad), half-shafts ≤ {:.0} N·m (twist {:.4} rad); diff locked {} steps, {} with Δω ≠ 0, {} sign changes of Δω, {} +−+ alternations; weave: slipping {} steps, {} lock/slip changes, {} flipped straight back ({} on consecutive steps)",
+                r.upshifts, r.downshifts, r.top_kmh, r.regen_kw, r.max_shaft_nm, r.max_twist_eg, r.max_half_nm, r.max_half_twist, r.locked_steps, r.lock_mismatch, r.sign_flips, r.alternations, r.weave_slipping, r.weave_transitions, r.weave_toggles, r.weave_chatter
             );
             assert!(gears.len() >= 3 && r.upshifts >= 2 && r.downshifts >= 1, "{name} {rate}: no shifting {gears:?} {r:?}");
             assert!(r.max_shaft_nm < 3.0 * c.clutch.max_torque_nm && r.max_half_twist < 0.5, "{name} {rate}: {r:?}");
             assert!(r.locked_steps > 100 && r.lock_mismatch == 0 && r.alternations == 0, "{name} {rate}: {r:?}");
+            // The weave works the lock boundary: the diff slips and locks again; a lone one-step blip at the
+            // threshold is allowed (and reported), flicker on steps running is not
+            assert!(r.weave_slipping > 100 && r.weave_transitions > 2 && r.weave_chatter == 0, "{name} {rate}: {r:?}");
+            assert!(2 * r.weave_toggles <= r.weave_transitions, "{name} {rate}: {r:?}");
             if c.ers.ers_max_deploy > 0.0 {
                 assert!(r.regen_kw > 20.0, "{name} {rate}: no regen {r:?}");
             }
@@ -707,8 +756,9 @@ fn v4_full_stack_zero_alloc_and_threads() {
         c.set_v4_driveline_setup(-8.0, 6.0);
         c.set_v4_wing_clicks(3.0, -2.0);
         c.wind_world = Vec3::new(4.0, 0.0, 0.0);
-        c.step(DT, &VehicleInputs::default(), &env);
     }
+    // Counted from the first step: the aero map was built with the car
+    assert!(cars.iter().all(|c| c.v4_aero.map.is_some()));
     let before = allocs();
     for _ in 0..1000u32 {
         for k in 0..2 {

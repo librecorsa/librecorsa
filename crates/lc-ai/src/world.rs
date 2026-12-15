@@ -1525,9 +1525,9 @@ mod v4_wake_world_tests {
     const STEPS: u32 = 1500;
 
     /// Eight cars, every third a GT3, in two columns 9 m apart nose to tail at 45-52 m/s in a 5 m/s crosswind, each
-    /// weaving: their wake trails, tows and contacts on a pool of `threads` threads. The digest, the trails' parcels
-    /// and the lowest drag multiplier a car met.
-    fn race(model: PhysicsModel, threads: usize) -> (String, usize, f64) {
+    /// weaving: their wake trails, tows and any contacts on a pool of `threads` threads. The digest, the trails'
+    /// parcels, the lowest drag multiplier a car met and the contact incidents.
+    fn race(model: PhysicsModel, threads: usize) -> (String, usize, f64, u64) {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().expect("pool");
         pool.install(|| {
             let mut w = SimWorld::on_flat_ground();
@@ -1560,19 +1560,19 @@ mod v4_wake_world_tests {
                 }
             }
             let parcels = (0..CARS).filter_map(|i| w.wake_trail(i)).map(|t| t.count).sum();
-            (w.state_sha256_hex(), parcels, min_drag)
+            (w.state_sha256_hex(), parcels, min_drag, w.incident_count())
         })
     }
 
     #[test]
     fn v4_wake_world_same_bits_on_1_2_4_8_threads() {
-        let (v3, v3_parcels, _) = race(PhysicsModel::V3, 1);
+        let (v3, v3_parcels, _, _) = race(PhysicsModel::V3, 1);
         assert_eq!(v3_parcels, 0, "V3 sheds no trail");
         let mut first: Option<String> = None;
         for threads in [1, 2, 4, 8] {
-            let (d, parcels, min_drag) = race(PhysicsModel::V4, threads);
-            println!("V4 {CARS} cars, {threads} thread(s): {d}; {parcels} wake parcels, lowest drag multiplier met {min_drag:.3}");
-            assert!(parcels == CARS * lc_sim::v4::wake_v4::WAKE_NODES && min_drag < 0.95);
+            let (d, parcels, min_drag, contacts) = race(PhysicsModel::V4, threads);
+            println!("V4 {CARS} cars, {threads} thread(s): {d}; {parcels} wake parcels, lowest drag multiplier met {min_drag:.3}, {contacts} contact incidents");
+            assert!(parcels == CARS * lc_sim::v4::wake_v4::WAKE_NODES && min_drag < 0.95 && contacts > 0);
             match &first {
                 None => first = Some(d),
                 Some(f) => assert_eq!(&d, f, "{threads} threads changed the V4 world"),
