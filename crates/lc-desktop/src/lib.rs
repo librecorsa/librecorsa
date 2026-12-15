@@ -8,6 +8,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod browser;
 pub mod cli;
 pub mod ffb_relay;
 pub mod paths;
