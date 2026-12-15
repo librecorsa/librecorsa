@@ -188,6 +188,31 @@ class TunerView implements ProxyHandler<object> {
   }
 }
 
+/**
+ * The TS car's channels as they are now with V4's TC / ABS lamps: a view, read through, since the worker-hosted car
+ * takes a new channels object with every other state and a view made on each (`Object.create`) allocated
+ */
+class ChannelsView implements ProxyHandler<object> {
+  src: F12026Channels | null = null;
+  bits = 0;
+  readonly view = new Proxy({}, this) as F12026Channels;
+  get(_target: object, key: string | symbol): unknown {
+    if (key === "tcActive") return (this.bits & HUD_FLAG.TC_ACTIVE) !== 0;
+    if (key === "absActive") return (this.bits & HUD_FLAG.ABS_ACTIVE) !== 0;
+    return this.src ? (this.src as unknown as Record<string | symbol, unknown>)[key] : undefined;
+  }
+  has(_target: object, key: string | symbol): boolean {
+    return this.src !== null && key in this.src;
+  }
+  ownKeys(): ArrayLike<string | symbol> {
+    return this.src ? Reflect.ownKeys(this.src) : [];
+  }
+  getOwnPropertyDescriptor(target: object, key: string | symbol): PropertyDescriptor | undefined {
+    if (!this.src || !Object.prototype.hasOwnProperty.call(this.src, key)) return undefined;
+    return { value: this.get(target, key), writable: true, enumerable: true, configurable: true };
+  }
+}
+
 export class V4VisualBridge {
   /** The rigs' tyres (FR, FL, RR, RL), refreshed by `update` */
   readonly tyres: readonly TyreVisualState[] = [newTyre(), newTyre(), newTyre(), newTyre()];
@@ -213,8 +238,7 @@ export class V4VisualBridge {
    */
   private readonly clock = new Float64Array([NaN, 1, 1, NaN]);
   /** The TS car's channels with V4's TC / ABS lamps over them */
-  private channels: F12026Channels | null = null;
-  private channelsOf: F12026Channels | null = null;
+  private readonly channels = new ChannelsView();
   /** The TS car's tuner state (its levels are the ones the sim was given) with no TC throttle cut of its own */
   private readonly tuner = new TunerView();
   private readonly lastSpin = new Float64Array(4);
@@ -471,15 +495,11 @@ export class V4VisualBridge {
     t.tireDirtyLevel = CLEAN_TYRES;
     const ch = baseTel.f12026;
     if (ch) {
-      if (this.channelsOf !== ch || this.channels === null) {
-        this.channelsOf = ch;
-        this.channels = Object.create(ch) as F12026Channels;
-      }
-      const bits = raw ? raw.flagBits : 0;
-      this.channels.tcActive = (bits & HUD_FLAG.TC_ACTIVE) !== 0;
-      this.channels.absActive = (bits & HUD_FLAG.ABS_ACTIVE) !== 0;
-      t.f12026 = this.channels;
+      this.channels.src = ch;
+      this.channels.bits = raw ? raw.flagBits : 0;
+      t.f12026 = this.channels.view;
     } else {
+      this.channels.src = null;
       t.f12026 = undefined;
     }
     const lt = baseTel.liveTuner;

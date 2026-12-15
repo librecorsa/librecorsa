@@ -150,12 +150,15 @@ function measureFull(gc: () => void): number {
   let f = 0;
   // The TS car makes a new tuner state each step: made outside the measured loop, as its sim does
   const tuners = Array.from({ length: N }, (_, i) => ({ tcLevel: i % 5, tcCutFraction: 0.1 }));
+  // ...and the worker-hosted one takes new channels with every other state (structured clones)
+  const channels = Array.from({ length: N / 2 }, (_, i) => ({ tcActive: false, absActive: true, drsAvailable: i % 2 === 0 }));
   const b8 = new V4VisualBridge();
   const batch = (doUpdate: boolean): number => {
     gc();
     const h0 = process.memoryUsage().heapUsed;
     for (let i = 0; i < N; i++) {
       fullTel.liveTuner = tuners[i];
+      fullTel.f12026 = channels[i >> 1];
       r8.simTimeS += 0.002;
       f++;
       const wave = Math.sin(f * 0.01);
