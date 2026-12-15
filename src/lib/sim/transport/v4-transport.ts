@@ -103,30 +103,23 @@ export function bytesToBase64(bytes: Uint8Array): string {
 }
 
 /**
- * The largest text frame lc-desktop's /sim socket takes (`max_message_size` in crates/lc-desktop/src/server.rs); a
+ * The largest message lc-desktop's /sim socket takes (`SIM_MAX_MESSAGE_BYTES` in crates/lc-desktop/src/server.rs); a
  * bigger one closes the socket, so a track whose buffers don't fit goes by its id instead
  */
-export const SIDECAR_MAX_MESSAGE_BYTES = 1 << 20;
+export const SIDECAR_MAX_MESSAGE_BYTES = 32 << 20;
 /** Room for the rest of the request (`type`, `id`, `trackId`, the JSON around the strings) */
 const SIDECAR_MESSAGE_OVERHEAD = 4096;
 
 /**
  * The sidecar's `loadTrack` body, as crates/lc-desktop/src/sidecar.rs `track_bytes()` reads it: `{trackId?, lctg,
- * lctw?}` with the encoded buffers in base64 when there is a ground that encodes and fits in one message, else
- * `{trackId}` (lc-desktop loads its own copy, as before buffers were sent). Throws when neither works.
+ * lctw?}` with the encoded buffers in base64 when there is a ground and it fits in one message, else `{trackId}`
+ * (lc-desktop loads its own copy). Throws when neither works, and when the buffers don't encode.
  */
 export function sidecarTrackBody(track: V4TrackLoad, maxMessageBytes = SIDECAR_MAX_MESSAGE_BYTES): Record<string, string> {
   const id: Record<string, string> = track.trackId ? { trackId: track.trackId } : {};
   if (track.ground) {
-    let ground: Uint8Array;
-    let walls: Uint8Array | null;
-    try {
-      ground = encodeTrackCollider(track.ground);
-      walls = track.walls ? encodeTrackWalls(track.walls) : null;
-    } catch (err) {
-      if (track.trackId) return { trackId: track.trackId };
-      throw err;
-    }
+    const ground = encodeTrackCollider(track.ground);
+    const walls = track.walls ? encodeTrackWalls(track.walls) : null;
     const b64Len = (n: number) => 4 * Math.ceil(n / 3);
     const size = b64Len(ground.byteLength) + (walls ? b64Len(walls.byteLength) : 0) + SIDECAR_MESSAGE_OVERHEAD;
     if (size <= maxMessageBytes) {

@@ -63,6 +63,7 @@ import { parseV4SimOverride, V4DriveController, type V4DriveStartOptions } from 
 import { DEFAULT_BASE_TRACK_TEMP_C, PRESS_HOLD_MS, inputFlagsOf, serializeCarConfigJson, steerOf, V4PlaySession, v4SimRequested, yawOfQuaternion, type V4WebGPUKit } from "./v4-session-adapter";
 import { carConfigToJson, VEHICLE_CODES } from "./sim/transport/vehicle-codes";
 import type { TrackColliderBuffers, TrackWallBuffers } from "./sim/f12026-car/TrackColliderQuery";
+import { encodeTrackCollider, encodeTrackWalls } from "./sim/transport/track-codec";
 import type { CameraRigCar } from "./render/camera-rig";
 import type { TrackFluxCoords, TrackFluxLine } from "./render/webgpu";
 import type { VehicleModelId } from "@/types/f1";
@@ -420,6 +421,49 @@ const startOpts = (w: { create: () => WorkerLike }, extra: Partial<V4DriveStartO
   },
   ...extra,
 });
+/** A valid one-cell ground of `tris` triangles, as the page's collider builds it (LCTG-encodable) */
+function minimalGround(tris: number): TrackColliderBuffers {
+  return {
+    tris: Float32Array.from({ length: tris * 9 }, (_, i) => (i % 31) - 15.5),
+    triLayer: new Uint8Array(tris),
+    triUVAt: new Int32Array(tris).fill(-1),
+    triUV: new Float32Array(0),
+    triNormal: Float32Array.from({ length: tris * 3 }, (_, i) => (i % 3 === 1 ? 1 : 0)),
+    triVertNormal: Float32Array.from({ length: tris * 9 }, (_, i) => (i % 3 === 1 ? 1 : 0)),
+    layers: [{
+      name: "Track_Collider_Road",
+      isRoadCollider: true,
+      surface: "road",
+      grip: 1,
+      props: { friction: 1, wetFriction: 0.7, rollingResistance: 0.01, bumpHeightM: 0, bumpLengthM: 1, bumpRise: 0, vibration: 0, validTrack: true, maxRiseM: Infinity },
+      tagged: true,
+      drivable: true,
+      uvScaleM: 0,
+    }],
+    minX: -20,
+    minZ: -20,
+    nx: 1,
+    nz: 1,
+    cellStart: Uint32Array.of(0, tris),
+    cellTris: Uint32Array.from({ length: tris }, (_, i) => i),
+    cellSplit: Int32Array.of(-1),
+    cellSplitK: new Uint8Array(1),
+    fitted: true,
+  };
+}
+/** A valid one-cell wall grid of `segs` segments (LCTW-encodable) */
+function minimalWalls(segs: number): TrackWallBuffers {
+  return {
+    segments: Float32Array.from({ length: segs * 6 }, (_, i) => (i % 13) - 6.5),
+    minX: -20,
+    minZ: -20,
+    nx: 1,
+    nz: 1,
+    cellStart: Uint32Array.of(0, segs),
+    cellSegs: Uint32Array.from({ length: segs }, (_, i) => i),
+  };
+}
+
 const v4Of = (c: ChassisSetup) => V4_CHASSIS_KEYS.map((k) => c[k]);
 const lastSetupOnWire = (s: FakeSocket): ChassisSetup => {
   const msgs = s.texts.filter((m) => m.type === "applySetup");
@@ -799,7 +843,7 @@ async function main(): Promise<void> {
     const chassis = { springFrontPct: 3, ...V4_SET } as unknown as ChassisSetup;
     const yaw = Math.PI / 2;
     const car = { vehicle: "lc25" as const, chassis, position: { x: 10, y: 5, z: -3 }, quaternion: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, speedMs: 12 };
-    let cols: { ground: TrackColliderBuffers | null; walls: null } | null = null;
+    let cols: { ground: TrackColliderBuffers | null; walls: TrackWallBuffers | null } | null = null;
     // WebGPU: the page's renderer and kit (the real track flux; the asphalt's binding recorded)
     const gpu = gpuRenderer();
     const asph = asphaltSpy();
@@ -833,13 +877,15 @@ async function main(): Promise<void> {
       await settle();
       check("6c. no circuit yet: nothing sent, not drawn", !sock.texts.some((m) => m.type === "loadTrack" || m.type === "spawnCar") && sock.binaries === 0 && !v4.ready && !v4.drawnPose(pos, quat) && v4.stats.frames === 5);
 
-      cols = { ground: {} as TrackColliderBuffers, walls: null };
+      const ground = minimalGround(64);
+      const walls = minimalWalls(16);
+      cols = { ground, walls };
       v4.frame({ throttle: 1 }, 1 / 60, 100);
       await settle();
       const kinds = sock.texts.map((m) => m.type).filter((t) => t !== "hello");
       const of = (t: string) => sock.texts.find((m) => m.type === t);
       check("6c. in order: track, the track evolution, lc25's config (code 2), its setup on car 0, its spawn", kinds.join() === "loadTrack,initTrackEvolution,registerCarConfig,applySetup,spawnCar", kinds.join());
-      check("6c. the track by its id", of("loadTrack")?.trackId === "valencia");
+      check("6c. the track by its id, with its colliders as LCTG / LCTW in base64", of("loadTrack")?.trackId === "valencia" && of("loadTrack")?.lctg === Buffer.from(encodeTrackCollider(ground)).toString("base64") && of("loadTrack")?.lctw === Buffer.from(encodeTrackWalls(walls)).toString("base64"));
       check("6c. the track evolution over the circuit's lap, the road at the default 30 °C", of("initTrackEvolution")?.trackLengthM === 4000 && of("initTrackEvolution")?.baseTrackTempC === DEFAULT_BASE_TRACK_TEMP_C && DEFAULT_BASE_TRACK_TEMP_C === 30 && v4.stats.evolutions === 1);
       check("6c. lc25 registered under code 2 with the JSON of the config the TS sim runs", of("registerCarConfig")?.vehicleCode === 2 && of("registerCarConfig")?.json === serializeCarConfigJson("lc25") && serializeCarConfigJson("lc25") === carConfigToJson(LC25_CAR_CONFIG));
       const wire = lastSetupOnWire(sock);

@@ -724,12 +724,24 @@ async function main(): Promise<void> {
       }
     };
     check("an empty load refused", refused({}) && refused({ walls }) && refused({ trackId: "" }));
-    // Istanbul Park's LCTG is 8.56 MB: over lc-desktop's 1 MiB message, a load goes by id rather than close the socket
-    check("over the sidecar's message limit: the id only", JSON.stringify(sidecarTrackBody({ trackId: "valencia", ground, walls }, 64 * 1024)) === '{"trackId":"valencia"}' && SIDECAR_MAX_MESSAGE_BYTES === 1 << 20);
+    // lc-desktop's /sim takes 32 MiB (Istanbul Park's LCTG is 8.56 MB); a bigger load goes by id rather than close the socket
+    check("the limit is lc-desktop's SIM_MAX_MESSAGE_BYTES, 32 MiB", SIDECAR_MAX_MESSAGE_BYTES === 32 << 20);
+    check("over the sidecar's message limit: the id only", JSON.stringify(sidecarTrackBody({ trackId: "valencia", ground, walls }, 64 * 1024)) === '{"trackId":"valencia"}');
     check("over the limit with no id: refused", refused({ ground, walls }, 64 * 1024));
     const broken = { ...ground, cellStart: Uint32Array.of(0) };
-    check("a ground that doesn't encode: the id only", JSON.stringify(sidecarTrackBody({ trackId: "valencia", ground: broken, walls })) === '{"trackId":"valencia"}');
-    check("a ground that doesn't encode and no id: refused", refused({ ground: broken, walls }) && refused({ ground, walls: { ...walls, nx: 2 } }));
+    const encodeError = (t: Parameters<typeof sidecarTrackBody>[0]) => {
+      try {
+        sidecarTrackBody(t);
+        return "";
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err);
+      }
+    };
+    const gErr = encodeError({ trackId: "valencia", ground: broken, walls });
+    const wErr = encodeError({ trackId: "valencia", ground, walls: { ...walls, nx: 2 } });
+    check("a ground that doesn't encode throws the encoder's error, even with an id", /cell starts/.test(gErr), gErr);
+    check("walls that don't encode throw the encoder's error, even with an id", /cell starts for a 2x1 grid/.test(wErr), wErr);
+    check("a corrupt ground with no id: refused", refused({ ground: broken, walls }));
     const atLimit = JSON.stringify({ type: "loadTrack", id: 1, ...full }).length;
     check("a body that is sent fits the limit it was checked against", atLimit <= SIDECAR_MAX_MESSAGE_BYTES, `${atLimit} B`);
   });
