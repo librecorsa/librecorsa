@@ -22,7 +22,8 @@
 //! - curing `ξ` (Arrhenius in the bulk temperature, above an onset): a green
 //!   tyre is a little under its grip, the plateau runs over `ξ ≈ 0.30–0.65`,
 //!   and grip falls as `ξ → 1`;
-//! - graining (a hot skin over a cold bulk tears the surface; scrubs off warm);
+//! - graining, carried here and grown by the vehicle by V3's (the TS) law: a core under its grip window grains as
+//!   the tread slides, and the grain wears off as it works;
 //! - blistering (bulk above its onset; irreversible, with a sharp grip cliff);
 //! - the cavity's gas mass against its cold fill, leaking through a puncture as
 //!   `dm/dt = −leak · sqrt(p_gauge / p_opt) · m`.
@@ -103,19 +104,9 @@ pub fn cure_grip(xi: f64, p: &CureParams) -> f64 {
     1.0 - p.green_loss * (1.0 - smoothstep(xi, 0.0, p.plateau[0])) - p.aged_loss * smoothstep(xi, p.plateau[1], 1.0)
 }
 
-/// Graining and blistering of the tread.
+/// Blistering of the tread (its graining is V3's law, run by the vehicle on these temperatures).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TreadConditionParams {
-    /// Skin-over-bulk temperature difference above which a sliding tread grains (K).
-    pub grain_delta_c: f64,
-    /// A bulk under this is cold enough to grain (°C).
-    pub grain_cold_below_c: f64,
-    /// Grain growth (1/s) at 10 K over the threshold, 30 K under the cold limit and 50 kW of sliding.
-    pub grain_rate: f64,
-    /// Bulk window where the grain scrubs off (°C).
-    pub heal_c: [f64; 2],
-    /// Scrub-off rate (1/s).
-    pub scrub_rate: f64,
     /// Bulk temperature above which the tread blisters (°C).
     pub blister_onset_c: f64,
     /// Blister growth per kelvin over the onset (1/(K·s)).
@@ -261,11 +252,6 @@ impl ThermalV4Params {
             optimal_psi: rt.data.pressure_data.optimal_psi,
             cure: CureParams::default(),
             tread: TreadConditionParams {
-                grain_delta_c: 12.0,
-                grain_cold_below_c: rt.grain.grain_below,
-                grain_rate: 0.08,
-                heal_c: [rt.grain.heal_from, rt.grain.heal_to],
-                scrub_rate: 0.035,
                 blister_onset_c: rt.grain.blister_above,
                 blister_rate: 0.0035,
                 blister_cliff: BLISTER_CLIFF,
@@ -489,13 +475,11 @@ pub fn step_thermal_v4(c: &mut ThermalV4Corner, p: &ThermalV4Params, inp: &Therm
     }
     c.pressure_psi = js::max(0.0, psi);
 
-    // ---- the compound: curing, graining, blistering
+    // ---- the compound: curing and blistering (graining is the vehicle's, by V3's law)
     let mut bulk_mean = 0.0;
-    let mut delta = 0.0;
     let mut bulk_max = c.t_bulk[0];
     for b in 0..3 {
         bulk_mean += sh[b] * c.t_bulk[b];
-        delta += sh[b] * (c.t_surf[b] - c.t_bulk[b]);
         bulk_max = js::max(bulk_max, c.t_bulk[b]);
     }
     let xi_rate = cure_rate(c.xi_cure, bulk_mean, &p.cure);
@@ -505,15 +489,6 @@ pub fn step_thermal_v4(c: &mut ThermalV4Corner, p: &ThermalV4Params, inp: &Therm
         c.xi_cure = 1.0 - (1.0 - c.xi_cure) * det64::exp(-k * dt);
     }
     let tr = &p.tread;
-    if v > 2.0 && fz > 0.0 {
-        let slide = (inp.strip_power_w[0] + inp.strip_power_w[1] + inp.strip_power_w[2]) / 50_000.0;
-        if delta > tr.grain_delta_c && bulk_mean < tr.grain_cold_below_c {
-            let grow = tr.grain_rate * ((delta - tr.grain_delta_c) / 10.0) * ((tr.grain_cold_below_c - bulk_mean) / 30.0) * js::max(0.0, slide);
-            c.grain = js::min(1.0, c.grain + grow * dt);
-        } else if bulk_mean >= tr.heal_c[0] && bulk_mean <= tr.heal_c[1] {
-            c.grain = js::max(0.0, c.grain - tr.scrub_rate * (0.3 + js::min(1.0, js::max(0.0, slide))) * dt);
-        }
-    }
     if bulk_max > tr.blister_onset_c {
         c.blister = js::min(1.0, c.blister + tr.blister_rate * (bulk_max - tr.blister_onset_c) * dt);
     }
@@ -557,11 +532,6 @@ mod tests {
             optimal_psi: 26.0,
             cure: CureParams::default(),
             tread: TreadConditionParams {
-                grain_delta_c: 12.0,
-                grain_cold_below_c: 75.0,
-                grain_rate: 0.08,
-                heal_c: [85.0, 110.0],
-                scrub_rate: 0.035,
                 blister_onset_c: 125.0,
                 blister_rate: 0.0035,
                 blister_cliff: [0.35, 0.55],

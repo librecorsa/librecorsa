@@ -83,6 +83,20 @@ fn advance_wear(w: &mut WheelState, rt: &TyreRuntime, slip_power: f64, wear_scal
     wear_delta
 }
 
+/// `updateThermal`'s graining of a brush tyre with tread data (`tread`), V3's and V4's: a tread whose core is under
+/// its grip window grains with its slip and its work, and wears the grain off as it works. `v` is the wheel's
+/// rolling speed (m/s), `core` its core temperature (°C); called only while `v > 2` and the tyre is loaded.
+fn advance_brush_grain(w: &mut WheelState, peak_window_c: [f64; 2], tread: &crate::config::TreadData, v: f64, core: f64, wear_scale: f64, dt: f64) {
+    let work = w.ground.grip * v * wear_scale * dt;
+    let slip = js::min(2.0, w.combined_slip);
+    let peak_from = peak_window_c[0];
+    if core < peak_from {
+        w.grain_level += js::pow(slip, tread.grain_gamma) * work * tread.grain_gain * (peak_from - core) * TREAD_CONDITION_RATE;
+    }
+    let wear_off = if tread.wear_off_with_slip == Some(true) { js::pow(slip, tread.grain_gamma) * work } else { work };
+    w.grain_level = clamp(w.grain_level - wear_off * tread.grain_gain * GRAIN_WEAR_OFF_RATE, 0.0, 1.0);
+}
+
 impl VehiclePhysics {
     /// `updateThermal`: one step `dt` of every corner's tyre, brake, rim and gas heat and the tyres' wear.
     #[allow(clippy::too_many_lines)]
@@ -227,14 +241,10 @@ impl VehiclePhysics {
             if rt.brush.is_some() {
                 if let Some(tread) = &th.tread {
                     if v > 2.0 && w.fz > 0.0 {
+                        advance_brush_grain(w, rt.peak_window_c, tread, v, core, self.realism.tyre_wear_scale, dt);
                         let work = w.ground.grip * v * self.realism.tyre_wear_scale * dt;
                         let slip = js::min(2.0, w.combined_slip);
-                        let [peak_from, peak_to] = rt.peak_window_c;
-                        if core < peak_from {
-                            w.grain_level += js::pow(slip, tread.grain_gamma) * work * tread.grain_gain * (peak_from - core) * TREAD_CONDITION_RATE;
-                        }
-                        let wear_off = if tread.wear_off_with_slip == Some(true) { js::pow(slip, tread.grain_gamma) * work } else { work };
-                        w.grain_level = clamp(w.grain_level - wear_off * tread.grain_gain * GRAIN_WEAR_OFF_RATE, 0.0, 1.0);
+                        let peak_to = rt.peak_window_c[1];
                         if core > peak_to {
                             w.blister_level = js::min(
                                 1.0,
@@ -392,12 +402,20 @@ impl VehiclePhysics {
         w.band_core_temps_c = [c.t_carcass; 3];
         w.gas_temp_c = c.t_gas;
         w.rim_temp_c = c.t_rim;
-        w.grain_level = c.grain;
         w.blister_level = c.blister;
         w.surface_temp_c = shares[0] * w.band_temps_c[0] + shares[1] * w.band_temps_c[1] + shares[2] * w.band_temps_c[2];
         let l = rt.layers;
         let (sub_cap, core_cap) = (l.c_sub * size, l.c_core * size);
         w.core_temp_c = (sub_cap * (c.t_bulk[0] + c.t_bulk[1] + c.t_bulk[2]) / 3.0 + core_cap * c.t_carcass) / (sub_cap + core_cap);
+        // Graining by V3's (the TS) law on the V4 temperatures: a cold core under its window grains as the tread
+        // slides and works it off as it runs
+        if let Some(tread) = &th.tread
+            && v > 2.0
+            && w.fz > 0.0
+        {
+            advance_brush_grain(w, rt.peak_window_c, tread, v, w.core_temp_c, self.realism.tyre_wear_scale, dt);
+        }
+        c.grain = w.grain_level;
         // The pad's friction is the disc step's, by the disc's surface temperature, as in V3: the pad curves are
         // written against that temperature, so the V4 pad node (its own heat) does not set it
 

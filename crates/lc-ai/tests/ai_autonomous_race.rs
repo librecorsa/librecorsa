@@ -439,7 +439,7 @@ fn istanbul_20car_autonomous_race_v4() {
 const DIGEST_STEPS: u32 = 1500;
 const DIGESTS: [(PhysicsModel, &str); 2] = [
     (PhysicsModel::V3, "01f941f313ec9997d23d3a74f3b1a6cb895e89013bdc27cdd5eb678199da1f67"),
-    (PhysicsModel::V4, "32d9ed81957e9b110494a9988b7961b16ce8ce818379660a21e3a661fa34ac84"),
+    (PhysicsModel::V4, "69eb9e3fcd7be8bd1a22edab604a1ab9e6b0c044446a24b6022ee61c816902e3"),
 ];
 
 #[test]
