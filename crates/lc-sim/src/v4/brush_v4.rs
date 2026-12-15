@@ -2,16 +2,21 @@
 //! patch's bristles.
 //!
 //! Each strip (inner, middle, outer: a third of the tread's width each) carries its share of the load under a parabolic
-//! pressure along the patch, and a third of the tread's bristle stiffness. Over a strip of load `Fz_s` and stiffness
-//! `C_s = C / 3`, at theoretical slip `σ = (σx, σy)` the adhesion zone shrinks with
+//! pressure along the patch, and the tread's bristle stiffness in the same share (a tread pressed harder is stiffer).
+//! Over a strip of load `Fz_s` and stiffness `C_s = C Fz_s / Fz`, at theoretical slip `σ = (σx, σy)` the adhesion zone
+//! shrinks with
 //! `θ = ‖C_s σ‖ / (3 μ Fz_s)` (per axis, `θ_i = C_s,i σ_i / (3 μ_i Fz_s)`), and the strip's force is
 //!
 //! - `F = μ Fz_s (3θ − 3θ² + θ³)` along the slip while `θ < 1` (its slope at zero slip is `C_s`),
 //! - `F = μ Fz_s` once the whole strip slides (`θ ≥ 1`),
 //!
 //! with its pneumatic trail emerging from the adhesion zone, `t_p = (a/3)(1 − θ)³ / (1 − θ + θ²/3)`, falling from `a/3`
-//! to zero at `θ = 1`. The tread stiffness `C` is set from the tyre's peak slip so a strip carrying a third of the load
-//! peaks where the V3 brush curve does: `C = 3 μ Fz / tan α_peak`, so `θ = σ / (3 · share · tan α_peak)`.
+//! to zero at `θ = 1`. The tread stiffness `C` is set from the tyre's peak slip so the tyre peaks where the V3 brush
+//! curve does: `C = 3 μ Fz / tan α_peak`, so `θ = σ / tan α_peak` in every strip, and the summed small-slip stiffness
+//! is the compound's `3 (1 + f) μ Fz / tan α_peak` however the load lies across the tread. (A stiffness split evenly
+//! across the strips instead peaks the tyre late, at `3 · max share` of its peak slip, by 1.3 to 1.65 times on a cambered
+//! tyre; scaling the peak back by that factor, as before, made the tyre that much stiffer at small slip than its data.)
+//! The strips' loads still set their heat, the overturning moment and the trail's weighting.
 //!
 //! - Static to sliding friction: the tyre's `μ` is its peak (the data's, as V3 reads it), reached as the strip starts to
 //!   slide whole; past it the strip rubs at a lower coefficient as its sliding speed rises,
@@ -46,7 +51,7 @@ const MIN_STRIP_SHARE: f64 = 0.02;
 /// The patch and tread of one tyre this step.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BrushV4Params {
-    /// tan(lateral peak slip angle) of a strip carrying a third of the load.
+    /// tan(lateral peak slip angle) of the tyre (and of each strip).
     pub tan_peak: f64,
     /// Lateral over longitudinal peak slip.
     pub long_stiffness_mult: f64,
@@ -181,20 +186,19 @@ pub fn brush_v4_curve(p: &BrushV4Params, curve: Option<&BrushTyre>, inp: &BrushV
     let v_slide = det64::sqrt(inp.vsx * inp.vsx + inp.vsy * inp.vsy);
     let slide_drop = (1.0 - p.slide_level.clamp(0.0, 1.0)) * (1.0 - det64::exp(-v_slide / SLIDE_REF_MS));
     let loads = strip_loads(fz, &inp.shares, &inp.strip_dz, p.strip_rate_n_m);
-    // θ per axis: C_s σ / (3 μ Fz_s), C_s = μ Fz / peak
-    let strip_theta = |fz_s: f64| {
-        let share3 = 3.0 * fz_s / fz;
-        let tx = sx / (peak_x * share3);
-        let ty = sy / (tan_peak * share3);
-        (tx, ty, combined_theta(tx, ty, exponent))
-    };
-    // The compound's curve: its fall past the peak over the tyre's normalised slip (where its most loaded strip is) and
-    // its grip loss with sliding speed, on the whole patch
+    // θ per axis: C_s σ / (3 μ Fz_s) with C_s = C Fz_s / Fz, C = 3 μ Fz / peak: the same in every strip
+    let tx = sx / peak_x;
+    let ty = sy / tan_peak;
+    let theta = combined_theta(tx, ty, exponent);
+    // A sliding patch rubs along its slip: the direction of the slips themselves, not of their shares of the peak (which
+    // differ where the tyre's longitudinal and lateral peaks do), as the V3 brush has it
+    let slip = combined_theta(sx, sy, exponent);
+    let slide_dir = if slip > 1e-12 { (sx / slip, sy / slip) } else { (0.0, 0.0) };
+    // The compound's curve: its fall past the peak over the tyre's normalised slip and its grip loss with sliding speed,
+    // on the whole patch
     let curve_scale = curve.map(|t| {
-        let heavy = js::max(loads[0], js::max(loads[1], loads[2]));
-        let u = strip_theta(heavy).2;
-        let post = if u > 1.0 { brush_curve(t, u, 1.0) } else { 1.0 };
-        post * brush_speed_grip(t, v_slide, u)
+        let post = if theta > 1.0 { brush_curve(t, theta, 1.0) } else { 1.0 };
+        post * brush_speed_grip(t, v_slide, theta)
     });
     let a = p.half_length_m;
     let mut mz = 0.0;
@@ -202,14 +206,15 @@ pub fn brush_v4_curve(p: &BrushV4Params, curve: Option<&BrushTyre>, inp: &BrushV
     let mut trail_sum = 0.0;
     for s in 0..3 {
         let fz_s = loads[s];
-        let (tx, ty, theta) = strip_theta(fz_s);
         let (gx, gy, trail) = if theta < 1.0 {
-            // F_i = μ_i Fz_s θ_i ((1 + f) 3 (1 − θ)² + θ (3 − 2θ)), 3 − 3θ + θ² at f = 0
+            // The adhesion zone's force along each axis's own slip, μ_i Fz_s (1 + f) 3 θ_i (1 − θ)², and the sliding
+            // zone's, μ Fz_s θ² (3 − 2θ), along the slip itself (3 − 3θ + θ² of θ_i in pure slip at f = 0)
             let free = 1.0 - theta;
-            let g = (1.0 + fullness) * 3.0 * free * free + theta * (3.0 - 2.0 * theta);
-            (tx * g, ty * g, pneumatic_trail(a, theta))
+            let adhesion = (1.0 + fullness) * 3.0 * free * free;
+            let sliding = theta * theta * (3.0 - 2.0 * theta);
+            (adhesion * tx + sliding * slide_dir.0, adhesion * ty + sliding * slide_dir.1, pneumatic_trail(a, theta))
         } else {
-            (tx / theta, ty / theta, 0.0)
+            (slide_dir.0, slide_dir.1, 0.0)
         };
         let mu_scale = curve_scale.unwrap_or_else(|| {
             let lambda = if theta > 1.0 {
@@ -267,6 +272,18 @@ mod tests {
     }
 
     #[test]
+    fn an_uneven_load_keeps_the_tyres_slope_and_peak() {
+        // A cambered tyre: its forces are the even tyre's at every slip, small-slip stiffness and peak alike
+        let (mut even, mut uneven) = (BrushV4Output::default(), BrushV4Output::default());
+        for ta in [1e-5, 0.03, 0.06, 0.12, 0.18] {
+            brush_v4(&params(), &input(ta), &mut even);
+            brush_v4(&params(), &BrushV4Input { shares: [0.64, 0.16, 0.20], ..input(ta) }, &mut uneven);
+            assert!((uneven.fy - even.fy).abs() <= 1e-9 * even.fy.abs().max(1e-3), "{ta}: {} vs {}", uneven.fy, even.fy);
+            assert_eq!(uneven.cornering_stiffness, even.cornering_stiffness);
+        }
+    }
+
+    #[test]
     fn small_slip_slope_and_trail() {
         let mut o = BrushV4Output::default();
         brush_v4(&params(), &input(1e-5), &mut o);
@@ -315,6 +332,42 @@ mod tests {
         let mut o = BrushV4Output::default();
         brush_v4_curve(&p, Some(&t), &input(1e-6), &mut o);
         assert!((o.fy / 1e-6 + o.cornering_stiffness).abs() / o.cornering_stiffness < 1e-4);
+    }
+
+    #[test]
+    fn on_the_compound_curve_a_cambered_tyre_follows_the_v3_brush_in_combined_slip() {
+        use crate::brush_tyre::{BrushForces, brush_forces};
+        // Longitudinal and lateral peaks apart (the sliding force along the slip, not along its shares of the peaks)
+        let t = BrushTyre {
+            tan_peak0: 0.12,
+            tan_peak_per_ref_load: 0.0,
+            peak_load_ref_n: 4000.0,
+            peak_pressure_gain: 0.0,
+            long_stiffness_mult: 1.3,
+            exponent: 2.1,
+            fullness: 0.25,
+            falloff_level: 0.85,
+            falloff_speed: 4.0,
+            speed_sensitivity: 0.002,
+            relaxation_length: 0.1,
+        };
+        let p = BrushV4Params { long_stiffness_mult: t.long_stiffness_mult, ..params() };
+        let speed = 30.0;
+        for kk in 0..=8 {
+            for ka in 0..=8 {
+                let (kappa, ta) = (0.03 * f64::from(kk), 0.04 * f64::from(ka));
+                let (vsx, vsy) = (speed * kappa, speed * ta);
+                let i = BrushV4Input { kappa, tan_alpha: ta, vsx, vsy, shares: [0.55, 0.34, 0.11], ..input(0.0) };
+                let mut o = BrushV4Output::default();
+                brush_v4_curve(&p, Some(&t), &i, &mut o);
+                let mut b = BrushForces::default();
+                brush_forces(&t, kappa, ta, 0.12, &mut b);
+                let g = brush_speed_grip(&t, js::hypot(vsx, vsy), b.slip_norm);
+                let (fx3, fy3) = (1.7 * 4000.0 * b.fx * g, -1.8 * 4000.0 * b.fy * g);
+                assert!((o.fx - fx3).abs() < 1e-9 * 4000.0, "κ {kappa} tan α {ta}: fx {} vs {fx3}", o.fx);
+                assert!((o.fy - fy3).abs() < 1e-9 * 4000.0, "κ {kappa} tan α {ta}: fy {} vs {fy3}", o.fy);
+            }
+        }
     }
 
     #[test]

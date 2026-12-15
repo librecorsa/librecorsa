@@ -238,10 +238,10 @@ fn brush_v4_trail_and_smooth_camber() {
         best_fy.1, best_fy.0, best_mz.1, best_mz.0, trail_gone_at, 0.08 / 3.0
     );
     assert!(best_mz.0 < best_fy.0, "Mz peaks at {}° after Fy at {}°", best_mz.0, best_fy.0);
-    // By the Fy peak the trail has mostly collapsed; it is gone once the most loaded strip (0.38 of the load) slides,
-    // at θ = 1: tan α = 3 · 0.38 · tan α_peak
+    // By the Fy peak the trail has mostly collapsed; it is gone once the strips slide, together (each strip's tread
+    // stiffness follows its load) at θ = 1: tan α = tan α_peak
     let trail_at_peak = brush(det64::tan(best_fy.0.to_radians()), 0.0).pneumatic_trail_m;
-    let gone = det64::atan(3.0 * 0.38 * 0.12).to_degrees();
+    let gone = det64::atan(0.12).to_degrees();
     println!("  trail at the Fy peak {:.5} m ({:.1} % of a/3); all strips sliding from {gone:.2}°", trail_at_peak, 100.0 * trail_at_peak / (0.08 / 3.0));
     assert!(trail_at_peak < 0.1 * 0.08 / 3.0, "{trail_at_peak}");
     assert!((trail_gone_at - gone).abs() < 0.02, "trail gone at {trail_gone_at}°, θ = 1 at {gone}°");
