@@ -182,6 +182,7 @@ import { findHighlights, highlightWindows, MAX_HIGHLIGHTS, MAX_HIGHLIGHTS_PHONE,
 import { drivingInputOf, LAP_SAMPLE_STRIDE, lapConditionsNow, type LapInput, type LapRecording, type LapSummaryData, type ReplayCarState, type ReplayFrame } from "@/lib/sim/lap-types";
 import { MIN_QUALIFYING_LAP_MS } from "@/lib/net/wire";
 import { buildNeutralTelemetryPacket, buildTelemetryPacket, TelemetryOutScheduler, type TelemetryOutPacket } from "@/lib/input/telemetry-out";
+import { telemetryCarFigures } from "@/lib/input/telemetry-car";
 import { clearTouchInputs, touchInput } from "@/lib/input/touch-input";
 import { autoBrakeDemand, autoThrottleHeld } from "@/lib/input/touch-drive-assist";
 import { ScreenWakeLock } from "@/lib/screen-wake-lock";
@@ -9108,6 +9109,7 @@ export class DriveSession {
           car: vehicleNow,
           track: trackId,
           maxRpm: vehicleModelSpec(vehicleNow).telemetryMaxRpm,
+          ...telemetryCarFigures(vehicleNow, carById(carIdNow).simProfile),
           yawRateRadS: physics.yawRateRadS,
           pitchRad: physics.pitchRad,
           rollRad: physics.rollRad,
