@@ -47,6 +47,7 @@ use crate::contact_box::{ContactBox, contact_box_of_vehicle};
 use crate::control::{AiCarControl, AiControlCarState, KNOCK_LATERAL_MS, KNOCK_WALL_MS, KNOCK_YAW_RADS};
 use crate::driver::{AiDriverConfig, AiDriverState, CarProjection};
 use crate::driver_aids::{DriverAids, DriverAidsConfig, DriverDevices};
+use crate::fuel::FuelFlow;
 use crate::planner::DrivePlan;
 use crate::spline::AiTrack;
 use crate::damage::{
@@ -155,6 +156,10 @@ pub struct CarSlot {
     sane_pose: [f64; 5],
     /// Times the car has been put back after its state blew up or it fell through the world.
     pub recoveries: u32,
+    /// What the car burns (its profile's fuel flow).
+    pub fuel_flow: FuelFlow,
+    /// Its fuel burns (`burnsFuel`: the realism's fuel use or a race's fuel; the session's).
+    pub burns_fuel: bool,
 }
 
 impl CarSlot {
@@ -198,6 +203,8 @@ impl CarSlot {
             devices: None,
             sane_pose,
             recoveries: 0,
+            fuel_flow: FuelFlow::default(),
+            burns_fuel: false,
         }
     }
 
@@ -291,9 +298,21 @@ impl CarSlot {
             aids.before_step(&self.vehicle);
         }
         self.last_steer = if vin.steer.is_finite() { vin.steer } else { 0.0 };
+        // A dry tank: no power
+        if self.burns_fuel && self.vehicle.fuel_mass_kg() <= 0.0 {
+            vin.ignition_cut = Some(0.0);
+        }
         self.vehicle.step(FIXED_DT, &vin, env);
         if self.recover_if_lost(env, ai) {
             return;
+        }
+        // Fuel burnt this step: the car gets lighter step by step
+        let fuel = self.vehicle.fuel_mass_kg();
+        if self.burns_fuel && fuel > 0.0 {
+            let burnt = self.fuel_flow.burn_kg(&self.vehicle, FIXED_DT);
+            if burnt > 0.0 {
+                self.vehicle.set_fuel_mass(crate::js::max(0.0, fuel - burnt));
+            }
         }
         if self.control.is_none()
             && self.driver.is_none()
@@ -400,6 +419,10 @@ pub struct SimWorld {
     circuit: Option<Arc<CircuitRules>>,
     /// The overtaking aids each grid place races with (kept for a car spawned later).
     overtaking: [OvertakingRules; MAX_GRID_CARS],
+    /// The fuel flow of each registered car (`vehicle_code`), from its envelope's `fuel`.
+    fuel_flows: Vec<(u32, FuelFlow)>,
+    /// Whether each grid place's fuel burns (kept for a car spawned later).
+    fuel_use: [bool; MAX_GRID_CARS],
 }
 
 impl SimWorld {
@@ -433,6 +456,8 @@ impl SimWorld {
             evolution_auto: false,
             circuit: None,
             overtaking: [OvertakingRules::None; MAX_GRID_CARS],
+            fuel_flows: Vec::new(),
+            fuel_use: [false; MAX_GRID_CARS],
         }
     }
 
@@ -1330,22 +1355,31 @@ fn finite32(x: f64) -> f32 {
 
 /// A registration's config and garage tables: a bare config, or a `{"config", "garage"}` envelope (a config has no
 /// `config` field: it refuses unknown fields, so the two never mix).
-fn registered_car_of_json(json: &str) -> Result<(CarPhysicsConfig, GarageTables), WorldError> {
+fn registered_car_of_json(json: &str) -> Result<(CarPhysicsConfig, GarageTables, FuelFlow), WorldError> {
     if let Ok(serde_json::Value::Object(mut obj)) = serde_json::from_str::<serde_json::Value>(json)
         && obj.get("config").is_some_and(serde_json::Value::is_object)
     {
-        if let Some(k) = obj.keys().find(|k| *k != "config" && *k != "garage") {
+        if let Some(k) = obj.keys().find(|k| *k != "config" && *k != "garage" && *k != "fuel") {
             return Err(WorldError::Garage(GarageError(format!("envelope has no field {k:?}"))));
         }
         let garage = match obj.get("garage") {
             None | Some(serde_json::Value::Null) => GarageTables::REGISTERED_DEFAULT,
             Some(g) => GarageTables::from_json_value(g).map_err(WorldError::Garage)?,
         };
+        let fuel = match obj.get("fuel") {
+            None | Some(serde_json::Value::Null) => FuelFlow::default(),
+            Some(f) => FuelFlow::from_json_value(f).map_err(|e| WorldError::Garage(GarageError(e)))?,
+        };
         let config = CarPhysicsConfig::from_json_value(obj.remove("config").unwrap_or_default()).map_err(WorldError::Config)?;
-        return Ok((config, garage));
+        return Ok((config, garage, fuel));
     }
     // A bare config, read from the text as before
-    Ok((CarPhysicsConfig::from_json_str(json).map_err(WorldError::Config)?, GarageTables::REGISTERED_DEFAULT))
+    Ok((CarPhysicsConfig::from_json_str(json).map_err(WorldError::Config)?, GarageTables::REGISTERED_DEFAULT, FuelFlow::default()))
+}
+
+/// A built-in car's fuel flow (its TS profile's): the AMG GT3's `fuelFlowKgS`; the LC26's profile gives none.
+fn builtin_fuel_flow(vehicle_code: u32) -> FuelFlow {
+    if vehicle_code == lc_sim::config::builtin::VEHICLE_CODE_AMG_GT3 { FuelFlow::Constant(0.036) } else { FuelFlow::default() }
 }
 
 /// A car's render pose.
@@ -1438,7 +1472,11 @@ impl SimWorld {
     /// when the envelope has a field other than `config` and `garage` or its `garage` does not read. The car
     /// registered before stays.
     pub fn register_car_config_json(&mut self, vehicle_code: u32, json: &str) -> Result<(), WorldError> {
-        let (config, garage) = registered_car_of_json(json)?;
+        let (config, garage, fuel) = registered_car_of_json(json)?;
+        match self.fuel_flows.iter_mut().find(|(c, _)| *c == vehicle_code) {
+            Some(entry) => entry.1 = fuel,
+            None => self.fuel_flows.push((vehicle_code, fuel)),
+        }
         match self.configs.iter_mut().find(|(c, ..)| *c == vehicle_code) {
             Some(entry) => {
                 entry.1 = config;
@@ -1561,6 +1599,11 @@ impl SimWorld {
             slot.car_index = idx as u8;
         }
         slot.garage = Some(g);
+        slot.fuel_flow = match self.fuel_flows.iter().find(|(c, _)| *c == vehicle_code) {
+            Some((_, f)) => f.clone(),
+            None => builtin_fuel_flow(vehicle_code),
+        };
+        slot.burns_fuel = self.fuel_use[idx];
         // The place's driver layer, from rest
         slot.aids = self.driver_aids[idx].clone().map(|c| Box::new(DriverAids::new(c, &mut slot.vehicle)));
         match self.slots.binary_search_by_key(&slot.car_index, |s| s.car_index) {
@@ -1583,6 +1626,20 @@ impl SimWorld {
             CircuitRules::apply_to(Some(&c), self.overtaking[usize::from(s.car_index)], &mut s.vehicle);
         }
         self.circuit = Some(c);
+        Ok(())
+    }
+
+    /// Whether grid place `car_idx`'s fuel burns (`burnsFuel`: the realism's fuel use, or a race's fuel load), for
+    /// the car there now and one spawned later. Off unless the session turns it on, as in the TS.
+    ///
+    /// # Errors
+    /// A bad index.
+    pub fn set_fuel_use(&mut self, car_idx: usize, on: bool) -> Result<(), WorldError> {
+        let idx = grid_place(car_idx)?;
+        self.fuel_use[idx] = on;
+        if let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
+            s.burns_fuel = on;
+        }
         Ok(())
     }
 

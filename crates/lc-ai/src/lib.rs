@@ -21,6 +21,7 @@ pub mod control;
 pub mod damage;
 pub mod driver;
 pub mod driver_aids;
+pub mod fuel;
 pub mod js;
 pub mod obb;
 pub mod planner;

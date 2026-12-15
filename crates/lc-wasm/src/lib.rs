@@ -163,6 +163,14 @@ impl WasmSimWorld {
         self.world.set_overtaking_rules(car_idx as usize, rules).map_err(|e| JsValue::from_str(&e))
     }
 
+    /// Whether grid place `car_idx`'s fuel burns (`SimWorld::set_fuel_use`: the realism's fuel use, or a race's fuel).
+    ///
+    /// # Errors
+    /// A bad index.
+    pub fn set_fuel_use(&mut self, car_idx: u32, on: bool) -> Result<(), JsValue> {
+        self.world.set_fuel_use(car_idx as usize, on).map_err(|e| js_err(&e))
+    }
+
     /// Standing water on the road (mm).
     pub fn set_water_mm(&mut self, water_mm: f64) {
         self.world.set_water_mm(water_mm);

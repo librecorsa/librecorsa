@@ -353,6 +353,11 @@ impl Session {
                 w.set_overtaking_rules(index(m, "carIdx")?, text(m, "rules")?)?;
                 Ok(json!({}))
             }
+            "setFuelUse" => {
+                let on = m.get("on").and_then(Value::as_bool).ok_or("setFuelUse: on missing")?;
+                w.set_fuel_use(index(m, "carIdx")?, on).map_err(|e| e.to_string())?;
+                Ok(json!({}))
+            }
             "setWaterMm" => {
                 w.set_water_mm(num(m, "waterMm")?);
                 Ok(json!({}))
