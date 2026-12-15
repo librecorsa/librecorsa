@@ -318,14 +318,86 @@ export class SabHudRuntime implements HotTelemetrySource {
   }
 
   /**
-   * Where the lap times come from: a lap clock (v4-lap-clock.ts) while the sim's HUD frame carries none. Each poll that
-   * takes a new frame gives it the frame's sim time and distance along the lap, then the lap count, lap times, sectors
-   * and lap validity are the clock's; null: the frame's
+   * Where the lap times come from: a lap clock (v4-lap-clock.ts) while the sim's HUD frame carries none; null: the
+   * frame's. With one, the lap count, lap times, sectors and lap validity are the clock's, and the page places the car
+   * on the lap (`placeOnLap`), which steps the clock
    */
   setLapClock(clock: V4LapClock | null): void {
     this.lapClock = clock;
   }
   private lapClock: V4LapClock | null = null;
+
+  /**
+   * Where the page placed the car on the lap, for `placeOnLap`: [0] the distance along the lap (m), [1] the lateral
+   * offset (m, as the TS car's). Written here and not passed: a double passed to a call that is not inlined is boxed
+   */
+  readonly lapPlace = new Float64Array(2);
+
+  /**
+   * The car is where `lapPlace` says (the page's projection of the sim's pose onto the lap), at the last frame's sim
+   * time: the distance along the lap, the lap fraction and the lateral offset are that, and the lap clock (if any)
+   * takes it as its reading. Allocates nothing
+   */
+  placeOnLap(): void {
+    const m = this.mirror;
+    const sM = this.lapPlace[0];
+    if (!Number.isFinite(sM)) return;
+    m.trackDistanceM = sM;
+    this.progressFromDistance();
+    m.lateralOffsetM = this.lapPlace[1];
+    const clock = this.lapClock;
+    if (clock === null) return;
+    clock.reading[0] = this.raw.simTimeS;
+    clock.reading[1] = sM;
+    clock.step();
+    this.lapFromClock(clock);
+  }
+
+  private progressFromDistance(): void {
+    const m = this.mirror;
+    // The lap fraction (0..1) the map layouts draw the car at
+    if (this.lapLengthM > 0 && Number.isFinite(m.trackDistanceM)) {
+      const p = m.trackDistanceM / this.lapLengthM;
+      m.trackProgress = p - Math.floor(p);
+    }
+  }
+
+  /** The last and best lap times (ms; not positive: none) into the mirror, stored only on a change */
+  private lapTimes(last: number, best: number): void {
+    const m = this.mirror;
+    const laps = this.lapCache;
+    const lastKey = hasLap(last) ? last : -1;
+    if (lastKey !== laps[0]) {
+      laps[0] = lastKey;
+      m.lastLapTimeMs = lastKey < 0 ? null : last;
+    }
+    const bestKey = hasLap(best) ? best : -1;
+    if (bestKey !== laps[1]) {
+      laps[1] = bestKey;
+      m.bestLapTimeMs = bestKey < 0 ? null : best;
+    }
+  }
+
+  /** The lap count, times, sectors and validity from the lap clock */
+  private lapFromClock(clock: V4LapClock): void {
+    const m = this.mirror;
+    m.lapCount = clock.lapCount;
+    m.currentLapTimeMs = clock.currentLapTimeMs;
+    this.lapTimes(clock.lastLapTimeMs ?? -1, clock.bestLapTimeMs ?? -1);
+    const laps = this.lapCache;
+    for (let i = 0; i < 3; i++) {
+      m.sectorTimesMs[i] = clock.sectorTimesMs[i];
+      const sector = clock.bestSectorTimesMs[i] ?? -1;
+      const sectorKey = hasLap(sector) ? sector : -1;
+      if (sectorKey !== laps[2 + i]) {
+        laps[2 + i] = sectorKey;
+        m.bestSectorTimesMs[i] = sectorKey < 0 ? null : sector;
+      }
+    }
+    m.lapInvalid = clock.lapInvalid;
+    m.lastLapValid = clock.lastLapValid;
+    m.outLap = clock.outLap;
+  }
 
   stop(): void {
     if (!this.running) return;
@@ -409,55 +481,34 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.mgukPowerKw = r.ersDeployKw - r.ersHarvestKw;
     m.ffbTorqueNorm = dv.getFloat32(fb + F.ffb_norm.offset, true);
     m.activeAeroMode = dv.getUint8(fb + F.active_aero_mode.offset) === AERO_MODE.X_MODE ? "X_MODE" : "Z_MODE";
-    m.trackDistanceM = dv.getFloat32(fb + F.track_s_m.offset, true);
-    // The lap fraction (0..1) the map layouts draw the car at
-    if (this.lapLengthM > 0 && Number.isFinite(m.trackDistanceM)) {
-      const p = m.trackDistanceM / this.lapLengthM;
-      m.trackProgress = p - Math.floor(p);
-    }
-    m.lateralOffsetM = dv.getFloat32(fb + F.lateral_offset_m.offset, true);
     const clock = this.lapClock;
-    if (clock) {
-      clock.reading[0] = r.simTimeS;
-      clock.reading[1] = m.trackDistanceM;
-      clock.step();
-    }
-    m.lapCount = clock ? clock.lapCount : dv.getUint16(fb + F.lap_count.offset, true);
-    m.currentLapTimeMs = clock ? clock.currentLapTimeMs : dv.getFloat64(fb + F.current_lap_ms.offset, true);
-    // These slots hold number | null: every store, and even comparing a double with one, boxes a number. Compare
-    // with the last values as doubles instead (-1 for none) and store only on a change, about once a lap
-    const laps = this.lapCache;
-    const last = clock ? (clock.lastLapTimeMs ?? -1) : dv.getFloat64(fb + F.last_lap_ms.offset, true);
-    const lastKey = hasLap(last) ? last : -1;
-    if (lastKey !== laps[0]) {
-      laps[0] = lastKey;
-      m.lastLapTimeMs = lastKey < 0 ? null : last;
-    }
-    const best = clock ? (clock.bestLapTimeMs ?? -1) : dv.getFloat64(fb + F.best_lap_ms.offset, true);
-    const bestKey = hasLap(best) ? best : -1;
-    if (bestKey !== laps[1]) {
-      laps[1] = bestKey;
-      m.bestLapTimeMs = bestKey < 0 ? null : best;
-    }
-    const valid = dv.getUint32(fb + F.sector_times_ms_valid.offset, true);
-    for (let i = 0; i < 3; i++) {
-      m.sectorTimesMs[i] = clock
-        ? clock.sectorTimesMs[i]
-        : valid & (1 << i)
-          ? dv.getFloat32(fb + F.sector_times_ms.offset + i * F.sector_times_ms.stride, true)
-          : 0;
-      const sector = clock ? (clock.bestSectorTimesMs[i] ?? -1) : dv.getFloat32(fb + F.best_sector_times_ms.offset + i * F.best_sector_times_ms.stride, true);
-      const sectorKey = hasLap(sector) ? sector : -1;
-      if (sectorKey !== laps[2 + i]) {
-        laps[2 + i] = sectorKey;
-        m.bestSectorTimesMs[i] = sectorKey < 0 ? null : sector;
-      }
+    // With a lap clock the page places the car on the lap (`placeOnLap`): a V4 frame without an AI track carries the
+    // distance driven since the spawn there, not the place on the lap
+    if (!clock) {
+      m.trackDistanceM = dv.getFloat32(fb + F.track_s_m.offset, true);
+      this.progressFromDistance();
+      m.lateralOffsetM = dv.getFloat32(fb + F.lateral_offset_m.offset, true);
     }
     const flags = dv.getUint32(fb + F.flag_bits.offset, true);
-    m.lapInvalid = clock ? clock.lapInvalid : (flags & HUD_FLAG.LAP_INVALID) !== 0;
-    if (clock) {
-      m.lastLapValid = clock.lastLapValid;
-      m.outLap = clock.outLap;
+    if (clock) this.lapFromClock(clock);
+    else {
+      m.lapCount = dv.getUint16(fb + F.lap_count.offset, true);
+      m.currentLapTimeMs = dv.getFloat64(fb + F.current_lap_ms.offset, true);
+      // These slots hold number | null: every store, and even comparing a double with one, boxes a number. Compare
+      // with the last values as doubles instead (-1 for none) and store only on a change, about once a lap
+      this.lapTimes(dv.getFloat64(fb + F.last_lap_ms.offset, true), dv.getFloat64(fb + F.best_lap_ms.offset, true));
+      const valid = dv.getUint32(fb + F.sector_times_ms_valid.offset, true);
+      const laps = this.lapCache;
+      for (let i = 0; i < 3; i++) {
+        m.sectorTimesMs[i] = valid & (1 << i) ? dv.getFloat32(fb + F.sector_times_ms.offset + i * F.sector_times_ms.stride, true) : 0;
+        const sector = dv.getFloat32(fb + F.best_sector_times_ms.offset + i * F.best_sector_times_ms.stride, true);
+        const sectorKey = hasLap(sector) ? sector : -1;
+        if (sectorKey !== laps[2 + i]) {
+          laps[2 + i] = sectorKey;
+          m.bestSectorTimesMs[i] = sectorKey < 0 ? null : sector;
+        }
+      }
+      m.lapInvalid = (flags & HUD_FLAG.LAP_INVALID) !== 0;
     }
     m.engineStalled = (flags & HUD_FLAG.ENGINE_STALLED) !== 0;
 

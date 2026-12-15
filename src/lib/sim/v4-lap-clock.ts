@@ -39,8 +39,12 @@ export interface V4LapTimes {
   readonly outLap: boolean;
 }
 
-/** Readings further apart than this (s) leave a gap the lap under way cannot be timed across */
-export const V4_LAP_GAP_S = 0.25;
+/**
+ * Readings further apart than this (s) leave a gap the lap under way cannot be timed across. Loose: a page that
+ * stalls while the sim steps on still times the lap (the crossing is put between the readings either side), and a
+ * respawn restarts the clock itself
+ */
+export const V4_LAP_GAP_S = 2;
 
 export class V4LapClock implements V4LapTimes {
   lapCount = 0;

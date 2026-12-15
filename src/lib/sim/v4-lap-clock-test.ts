@@ -97,12 +97,23 @@ function drive(c: V4LapClock, t0: number, s0: number, v: number, seconds: number
 {
   const c = new V4LapClock(track);
   let t = drive(c, 0, 2900, 60, 3);
-  c.update(t + 1, 500);
+  c.update(t + 2.5, 500);
   check("5. a gap past V4_LAP_GAP_S: an out lap again, its time from there", c.outLap && c.currentLapTimeMs === 0);
-  t = drive(c, t + 1 + FRAME, 500 + 60 * FRAME, 60, 50);
+  t = drive(c, t + 2.5 + FRAME, 500 + 60 * FRAME, 60, 50);
   check("5. a lap starts at the next crossing only", c.lapCount === 0 && !c.outLap);
   c.update(t - 5, 100);
   check("5. the sim's clock going back: an out lap again", c.outLap);
+}
+
+// 5b. A page that stalls 1 s while the sim steps on: the lap goes on, timed across it
+{
+  const c = new V4LapClock(track);
+  let t = drive(c, 0, 2900, 60, 10);
+  const s1 = (2900 + 60 * (t + 1)) % L;
+  t += 1;
+  c.update(t, s1);
+  drive(c, t + FRAME, s1 + 60 * FRAME, 60, 50);
+  check("5b. a 1 s stall: the lap still timed (50,000 ms)", c.lapCount === 1 && near(c.lastLapTimeMs, 50_000, 1e-6), `${c.lapCount} ${c.lastLapTimeMs}`);
 }
 
 // 6. Too quick to be a lap: a short course's lap below minLapMs leaves the last lap alone

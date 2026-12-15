@@ -423,6 +423,20 @@ export class V4PlaySession {
     this.syncHud();
   }
 
+  /**
+   * Car 0's place on the lap, as the page projected the pose `drawnPose()` gave onto the circuit's line (`s` m along
+   * it, `lateralOffset` m off it, as the TS car's): the HUD shows it and its lap clock takes it (a V4 frame without an
+   * AI track carries the distance driven since the spawn, not the place on the lap). Call after `drawnPose()` and
+   * before `drawnVisuals()`
+   */
+  placeOnLap(at: { readonly s: number; readonly lateralOffset: number }): void {
+    const hud = this.hudTold;
+    if (hud === null) return;
+    hud.lapPlace[0] = at.s;
+    hud.lapPlace[1] = at.lateralOffset;
+    hud.placeOnLap();
+  }
+
   /** Tells `onSabHud` the HUD runtime the page should read now, when that changed */
   private syncHud(): void {
     const hud = !this.disposed && this.phase !== "failed" && !this.flatGround && this.drive.failed === null && this.hudDriving ? this.drive.sabHud : null;

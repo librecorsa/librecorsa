@@ -9,7 +9,8 @@
  *  2. The hot writer over fake leaf nodes: no React render, and a poll whose tick_seq didn't move writes nothing
  *  3. A torn read is retried; a single-frame buffer (the sidecar's) reads; the injected scheduler drives polling
  *  4. The canvas layer draws its five widgets over the 600 ticks on a spy context, LTR, with no DOM
- *  5. Lap times from a lap clock driven by the frames' sim time and distance (setLapClock) in place of the frame's, and back
+ *  5. Lap times from a lap clock (setLapClock) in place of the frame's, stepped by the page's place on the lap
+ *     (placeOnLap) at the frames' sim time; the frame's own distance (V4's distance driven) not read; and back
  *  6. poll() allocates nothing, with or without a new frame (and reading a lap clock); neither file touches the DOM or three.js; the layer takes
  *     a CanvasRenderingContext2D or an OffscreenCanvasRenderingContext2D (checked by the type checker)
  */
@@ -537,17 +538,22 @@ function main(): void {
     for (let i = 0; i <= 6200; i++) {
       t = i / 60;
       fv.set(F.sim_time_s, t);
-      fv.set(F.track_s_m, (2900 + 60 * t) % 3000);
+      // (the frame's own distance: the distance driven since the spawn, as V4 writes it without an AI track)
+      fv.set(F.track_s_m, (60 * t) % 3000);
       fv.set(F.tick_seq, 8 + i);
       lr.poll();
+      lr.lapPlace[0] = (2900 + 60 * t) % 3000;
+      lr.lapPlace[1] = -1.25;
+      lr.placeOnLap();
     }
     clock.invalidate();
     fv.set(F.tick_seq, 7000);
     fv.set(F.sim_time_s, t + 1 / 60);
     lr.poll();
+    const placedS = (2900 + 60 * t) % 3000;
     const m = lr.getSnapshot();
     check(
-      "the clock's lap count, times, sectors and validity, not the frame's",
+      "the clock's lap count, times, sectors and validity, and the page's place on the lap, not the frame's",
       m.lapCount === clock.lapCount &&
         m.lapCount === 2 &&
         Math.abs((m.lastLapTimeMs ?? 0) - 50_000) < 0.5 &&
@@ -558,7 +564,9 @@ function main(): void {
         m.bestSectorTimesMs.every((x, i) => x === clock.bestSectorTimesMs[i]) &&
         m.lapInvalid === true &&
         m.lastLapValid === true &&
-        m.outLap === false,
+        m.outLap === false &&
+        m.trackDistanceM === placedS &&
+        m.lateralOffsetM === -1.25,
       `${m.lapCount} ${m.currentLapTimeMs} ${m.lastLapTimeMs} ${m.bestLapTimeMs} ${m.sectorTimesMs} ${m.bestSectorTimesMs} ${m.lapInvalid} ${m.outLap}`,
     );
     lr.setLapClock(null);
@@ -616,14 +624,36 @@ function main(): void {
     check("a poll with a new frame allocates < 2 B", changed < 2, `${changed.toFixed(2)} B`);
     check("a poll without one allocates < 2 B", unchanged < 2, `${unchanged.toFixed(2)} B`);
     // The same with the lap times from a lap clock
-    // (the prepared frames' sim times go round: the clock restarts on each, and times a lap where they run on)
+    // With a lap clock, the page placing the car on the lap after each poll (the prepared frames' sim times go round:
+    // the clock restarts on each, and times a lap where they run on)
     const clock = new V4LapClock({ lapLengthM: 3000, sectorStartsM: [1000, 2000] });
     rt.setLapClock(clock);
-    for (let w = 0; w < 3; w++) perIter(true, true);
-    const clocked = perIter(true, true) - perIter(false, true);
+    // (in a typed array: a double kept in a closure's variable is boxed on each store)
+    const placed = new Float64Array(1);
+    const placedIter = (withPlace: boolean): number => {
+      let least = Infinity;
+      for (let r = 0; r < 15; r++) {
+        gc();
+        const before = process.memoryUsage().heapUsed;
+        for (let k = 0; k < N; k++) {
+          publish(k);
+          rt.poll();
+          if (!withPlace) continue;
+          placed[0] = (placed[0] + 12.5) % 3000;
+          rt.lapPlace[0] = placed[0] + 0.25;
+          rt.lapPlace[1] = 0.5;
+          rt.placeOnLap();
+        }
+        const grew = (process.memoryUsage().heapUsed - before) / N;
+        if (grew >= 0) least = Math.min(least, grew);
+      }
+      return least;
+    };
+    for (let w = 0; w < 3; w++) placedIter(true);
+    const clocked = placedIter(true) - perIter(false, true);
     rt.setLapClock(null);
-    console.log(`      per poll with a lap clock: ${clocked.toFixed(2)} B`);
-    check("a poll reading a lap clock allocates < 2 B", clocked < 2, `${clocked.toFixed(2)} B`);
+    console.log(`      per poll and placeOnLap with a lap clock: ${clocked.toFixed(2)} B (${clock.lapCount} laps)`);
+    check("a poll and placeOnLap with a lap clock allocate < 2 B", clocked < 2, `${clocked.toFixed(2)} B`);
   });
 
   run("no DOM, no three.js in the runtime or the canvas layer", () => {

@@ -8,7 +8,7 @@ import { SpotterEngine } from "@/lib/sim/spotter";
 import { FlagCues } from "@/lib/sim/flag-cues";
 import { text as tx } from "@/lib/text";
 import { perLanguage } from "@/lib/per-language";
-import { TURN_METADATA, inDeadZone, planCheckFor, resolveLivery, type BuiltTrackData } from "@/lib/track-data";
+import { TURN_METADATA, createTrackSampleBuffer, inDeadZone, planCheckFor, resolveLivery, type BuiltTrackData, type TrackProjectionResult } from "@/lib/track-data";
 import { AUTOPILOT_REF_BASE, LINE_CHECK_REF_BASE, QualifyingSession } from "@/lib/sim/qualifying";
 import { F1Physics2026, type ControlInputs } from "@/lib/f1-physics-2026";
 import { trackColliders } from "@/lib/sim/track-colliders";
@@ -2217,6 +2217,10 @@ export class DriveSession {
     let v4Lap: V4LapClock | null = null;
     /** Whose laps the lap recorder had last frame (V4's or the TS car's): a change starts it over */
     let lapsFromV4 = false;
+    /** V4's drawn pose projected onto the circuit's line each drawn frame (the HUD's place on the lap, the lap clock) */
+    const v4OnLap: TrackProjectionResult = { sample: createTrackSampleBuffer(), s: 0, lateralOffset: 0, distSq: 0 };
+    /** The last projection's `s`, the next one's hint; NaN: none (a global search) */
+    let v4OnLapHint = NaN;
     const v4Car = { vehicle: vehicleNow, chassis: this.snapshot.chassisSetup, position: v4Pos, quaternion: v4Quat, speedMs: 0 };
     /**
      * The chassis setup the TS car runs, which V4's car gets too: a time trial's lowest fuel (on the car's own baseline
@@ -10041,6 +10045,12 @@ export class DriveSession {
         v4Play?.setHudDriving(!replaying && !watching);
         const v4Drawn = v4Play !== null && !replaying && !watching && v4Play.drawnPose(v4Pos, v4Quat);
         if (v4Drawn) renderCarPos.copy(v4Pos);
+        // Its place on the lap, as the TS car's is found (its distance, the HUD's map, its lap clock)
+        if (v4Drawn && v4Play && track.projectWorldToTrackInto) {
+          track.projectWorldToTrackInto(v4Pos.x, v4Pos.z, v4OnLap, Number.isFinite(v4OnLapHint) ? v4OnLapHint : undefined);
+          v4OnLapHint = v4OnLap.s;
+          v4Play.placeOnLap(v4OnLap);
+        } else v4OnLapHint = NaN;
         // V4's own tyres (its hubs at its pose) and telemetry for the rig, when V4 draws the car
         const v4Vis = v4Drawn && v4Play ? v4Play.drawnVisuals(v4Pos, v4Quat, physics, physics.groundQuery ?? null, drawDtS) : null;
         v4CarTel = v4Drawn && v4Play ? v4Play.drawnTelemetry() : null;
