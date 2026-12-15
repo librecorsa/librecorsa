@@ -13,11 +13,12 @@
  *   aero mode, brake temperatures, each wheel's surface (and from them the kerb sides, the surface and off the
  *   track) and combined slip; from the HUD frame (`V4HudReadings`, `V4HudRaw`) the ERS readings, lateral and
  *   longitudinal g, slip ratios and angles, wheel loads, suspension travel (and its rate), the stall, the lap's
- *   distance, progress and validity, the lateral offset, the driven wheels' speed and the TC / ABS lamps. Telemetry
- *   order (FL, FR, RL, RR) is the sim's own wheel order. What only the TS car has (turbo boost, the shaft's torque,
- *   per-wheel kerb ridge hits, car contacts, the TC's throttle cut) is neutral here, not the TS car's: that car is a
- *   shadow driven with the same inputs that soon leaves V4's line (it went off and stopped at the first corners). The
- *   rest still reads through to the TS car's live telemetry (its prototype, not copied).
+ *   distance, progress, validity, count and times, the lateral offset, fuel, tyre temperatures, wear and pressures,
+ *   the force feedback's normalised torque, the driven wheels' speed and the TC / ABS lamps. Telemetry order (FL, FR,
+ *   RL, RR) is the sim's own wheel order. What only the TS car has (turbo boost, the shaft's torque, per-wheel kerb
+ *   ridge hits, car contacts, tyre dirt, the TC's throttle cut) is neutral here, not the TS car's: that car is a shadow
+ *   driven with the same inputs that soon leaves V4's line (it went off and stopped at the first corners). The rest
+ *   still reads through to the TS car's live telemetry (its prototype, not copied).
  *
  * The pose is drawn where the sim publishes it: no ride-height or CG offset is taken off here (the sim publishes the
  * car's model position, `model_position`).
@@ -92,6 +93,15 @@ export type V4HudReadings = Pick<CarTelemetry, "mgukPowerKw" | "ersBatteryPercen
       | "trackDistanceM"
       | "trackProgress"
       | "lateralOffsetM"
+      | "ffbTorqueNorm"
+      | "fuelKg"
+      | "tireTempsC"
+      | "tireWearPct"
+      | "tirePressuresPsi"
+      | "lapCount"
+      | "currentLapTimeMs"
+      | "lastLapTimeMs"
+      | "bestLapTimeMs"
     >
   >;
 
@@ -113,6 +123,8 @@ const RPM_TO_RAD_S = Math.PI / 30;
 
 const TWO_PI = Math.PI * 2;
 const DRIVEN_REAR: readonly [number, number] = [2, 3];
+/** No tyre dirt: V4 publishes none, and the shadow's (often in the grass) is not this car's */
+const CLEAN_TYRES: [number, number, number, number] = [0, 0, 0, 0];
 const GRAVITY = 9.81;
 /** How slowly `verticalG` follows the wheel loads (s): the speed's downforce, not the road's bumps */
 const LOAD_G_SLOW_TAU_S = 0.35;
@@ -125,18 +137,31 @@ const CLOCK_RESET = [NaN, 1, 1, NaN];
 /** A spin step past this (rad/s) is a respawn, not the wheel's turn */
 const MAX_SPIN_RATE_RAD_S = 1000;
 
+/**
+ * A point in the car frame the bridge writes a frame. Its own class, not an `{ x, y, z }` literal: every such literal in
+ * the page shares one hidden class, and once other code (three.js's node builder does) stores a non-number in one, a
+ * double stored in any of them is boxed (128 B a frame here)
+ */
+class InCar implements XYZ {
+  x = 0;
+  y = 0;
+  z = 0;
+}
+
 function newTyre(): TyreVisualState {
   return {
     loadedRadiusM: 0.33,
     verticalDeflectionM: 0,
     lateralForceN: 0,
     camberRad: 0,
-    contactInCar: { x: 0, y: 0, z: 0 },
-    hubInCar: { x: 0, y: 0, z: 0 },
+    contactInCar: new InCar(),
+    hubInCar: new InCar(),
     hubRateInCarMs: 0,
     onRoad: false,
     spinRad: 0,
     spinVelRadS: 0,
+    carcassDeflectionXM: 0,
+    carcassDeflectionYM: 0,
   };
 }
 
@@ -204,8 +229,9 @@ export class V4VisualBridge {
   }
 
   /**
-   * Refreshes `tyres`, `telemetry` and `wheelRotationRad` from V4's pose drawn at `pos` / `quat`. False (nothing
-   * usable written) when the TS car gives no corner mounting points (`tyreVisuals` with `hubInCar`)
+   * Refreshes `tyres`, `telemetry` and `wheelRotationRad` from V4's pose drawn at `pos` / `quat`. False (the tyres not
+   * usable) when the TS car gives no corner mounting points (`tyreVisuals` with `hubInCar`): the telemetry is V4's all
+   * the same
    */
   update(
     pose: V4PoseLike,
@@ -218,69 +244,71 @@ export class V4VisualBridge {
     raw?: V4HudRaw | null
   ): boolean {
     const src = base.tyreVisuals;
-    if (!src || src.length < 4) return false;
-    for (let k = 0; k < 4; k++) if (!src[k].hubInCar) return false;
-    const { x: qx, y: qy, z: qz, w: qw } = quat;
-    // The car's up in the world (the rotation's +Y)
-    const upX = 2 * (qx * qy - qw * qz);
-    const upY = 1 - 2 * (qx * qx + qz * qz);
-    const upZ = 2 * (qy * qz + qw * qx);
-    const upClamped = Math.max(0.5, upY);
-    const rate = dtS > 0 && Number.isFinite(dtS) ? 1 / dtS : 0;
-    for (let k = 0; k < 4; k++) {
-      const i = VF_ORDER[k];
-      const from = src[k];
-      const out = this.tyres[k] as TyreVisualState & { contactInCar: XYZ; hubInCar: XYZ };
-      const hp = from.hubInCar!;
-      // The corner's mounting point in the world at the drawn pose (y 0 in the car frame)
-      const wx = pos.x + rotX(qx, qy, qz, qw, hp.x, hp.z);
-      const wy = pos.y + rotY(qx, qy, qz, qw, hp.x, hp.z);
-      const wz = pos.z + rotZ(qx, qy, qz, qw, hp.x, hp.z);
-      // The tyre's undeflected radius as the TS car has it (its loaded radius and deflection back together)
-      const r0 = Math.max(0.1, (from.loadedRadiusM > 0 ? from.loadedRadiusM : 0.33) + Math.max(0, from.verticalDeflectionM));
-      const hubWorldY = pose.wheelHubY[i];
-      out.hubInCar.x = hp.x;
-      out.hubInCar.z = hp.z;
-      out.hubInCar.y = (hubWorldY - wy) / upClamped;
-      out.hubRateInCarMs = 0;
-      // The bottom of the tyre: on the road under the hub while the road is within the tyre's radius
-      let bottomY = hubWorldY - r0;
-      let onRoad = false;
-      if (ground) {
-        // (the hub's world x / z: the mounting point carried along the car's up to the hub)
-        const lift = out.hubInCar.y;
-        const hx = wx + upX * lift;
-        const hz = wz + upZ * lift;
-        if (ground.query(hx, hz, hubWorldY + 0.5, this.hit) && (hubWorldY - this.hit.height) * Math.max(0.5, this.hit.ny) < r0) {
-          bottomY = this.hit.height;
-          onRoad = true;
+    let tyres = src !== undefined && src.length >= 4;
+    for (let k = 0; k < 4 && tyres; k++) if (!src![k].hubInCar) tyres = false;
+    if (tyres) {
+      const { x: qx, y: qy, z: qz, w: qw } = quat;
+      // The car's up in the world (the rotation's +Y)
+      const upX = 2 * (qx * qy - qw * qz);
+      const upY = 1 - 2 * (qx * qx + qz * qz);
+      const upZ = 2 * (qy * qz + qw * qx);
+      const upClamped = Math.max(0.5, upY);
+      const rate = dtS > 0 && Number.isFinite(dtS) ? 1 / dtS : 0;
+      for (let k = 0; k < 4; k++) {
+        const i = VF_ORDER[k];
+        const from = src![k];
+        const out = this.tyres[k] as TyreVisualState & { contactInCar: XYZ; hubInCar: XYZ };
+        const hp = from.hubInCar!;
+        // The corner's mounting point in the world at the drawn pose (y 0 in the car frame)
+        const wx = pos.x + rotX(qx, qy, qz, qw, hp.x, hp.z);
+        const wy = pos.y + rotY(qx, qy, qz, qw, hp.x, hp.z);
+        const wz = pos.z + rotZ(qx, qy, qz, qw, hp.x, hp.z);
+        // The tyre's undeflected radius as the TS car has it (its loaded radius and deflection back together)
+        const r0 = Math.max(0.1, (from.loadedRadiusM > 0 ? from.loadedRadiusM : 0.33) + Math.max(0, from.verticalDeflectionM));
+        const hubWorldY = pose.wheelHubY[i];
+        out.hubInCar.x = hp.x;
+        out.hubInCar.z = hp.z;
+        out.hubInCar.y = (hubWorldY - wy) / upClamped;
+        out.hubRateInCarMs = 0;
+        // The bottom of the tyre: on the road under the hub while the road is within the tyre's radius
+        let bottomY = hubWorldY - r0;
+        let onRoad = false;
+        if (ground) {
+          // (the hub's world x / z: the mounting point carried along the car's up to the hub)
+          const lift = out.hubInCar.y;
+          const hx = wx + upX * lift;
+          const hz = wz + upZ * lift;
+          if (ground.query(hx, hz, hubWorldY + 0.5, this.hit) && (hubWorldY - this.hit.height) * Math.max(0.5, this.hit.ny) < r0) {
+            bottomY = this.hit.height;
+            onRoad = true;
+          }
         }
+        out.contactInCar.x = hp.x;
+        out.contactInCar.z = hp.z;
+        out.contactInCar.y = (bottomY - wy) / upClamped;
+        out.onRoad = onRoad;
+        out.loadedRadiusM = onRoad ? Math.max(0.05, hubWorldY - bottomY) : r0;
+        out.verticalDeflectionM = onRoad ? Math.max(0, r0 - (hubWorldY - bottomY)) : 0;
+        out.camberRad = from.camberRad;
+        out.lateralForceN = 0;
+        out.carcassDeflectionXM = 0;
+        out.carcassDeflectionYM = 0;
+        const spin = pose.wheelSpinRad[i];
+        if (this.hasLastSpin && rate > 0) {
+          let d = (spin - this.lastSpin[i]) % TWO_PI;
+          if (d > Math.PI) d -= TWO_PI;
+          else if (d < -Math.PI) d += TWO_PI;
+          const w = d * rate;
+          out.spinVelRadS = Math.abs(w) < MAX_SPIN_RATE_RAD_S ? w : 0;
+        } else {
+          out.spinVelRadS = 0;
+        }
+        this.lastSpin[i] = spin;
+        out.spinRad = spin;
       }
-      out.contactInCar.x = hp.x;
-      out.contactInCar.z = hp.z;
-      out.contactInCar.y = (bottomY - wy) / upClamped;
-      out.onRoad = onRoad;
-      out.loadedRadiusM = onRoad ? Math.max(0.05, hubWorldY - bottomY) : r0;
-      out.verticalDeflectionM = onRoad ? Math.max(0, r0 - (hubWorldY - bottomY)) : 0;
-      out.camberRad = from.camberRad;
-      out.lateralForceN = 0;
-      out.carcassDeflectionXM = 0;
-      out.carcassDeflectionYM = 0;
-      const spin = pose.wheelSpinRad[i];
-      if (this.hasLastSpin && rate > 0) {
-        let d = (spin - this.lastSpin[i]) % TWO_PI;
-        if (d > Math.PI) d -= TWO_PI;
-        else if (d < -Math.PI) d += TWO_PI;
-        const w = d * rate;
-        out.spinVelRadS = Math.abs(w) < MAX_SPIN_RATE_RAD_S ? w : 0;
-      } else {
-        out.spinVelRadS = 0;
-      }
-      this.lastSpin[i] = spin;
-      out.spinRad = spin;
+      this.hasLastSpin = true;
+      this.wheelRotationRad = pose.wheelSpinRad[2];
     }
-    this.hasLastSpin = true;
-    this.wheelRotationRad = pose.wheelSpinRad[2];
     // The telemetry: V4's own readings over the TS car's live telemetry (its prototype: read through, never copied,
     // so every other field is the TS car's as it is now)
     if (this.telemetryOf !== base.telemetry || this.telemetry === null) {
@@ -303,9 +331,12 @@ export class V4VisualBridge {
     t.ersBatteryPercent = hud ? hud.ersBatteryPercent : base.telemetry.ersBatteryPercent;
     this.surfaces(t, pose);
     this.hudFields(t, base, hud ?? null, raw ?? null);
+    if (hud) this.hudLapAndTyres(t, hud);
     this.neutral(t, base.telemetry, raw ?? null);
-    return true;
+    return tyres;
   }
+
+
 
   /** Each wheel's surface from V4's codes, and from them the kerb sides, the surface and off the track (the TS rules) */
   private surfaces(t: CarTelemetry, pose: V4PoseLike): void {
@@ -370,10 +401,28 @@ export class V4VisualBridge {
     // The driven wheels' mean speed (rad/s), as the TS car's shaft
     const rpm = raw?.wheelRpm;
     if (rpm && rpm.length >= 4) {
-      const [a, b] = base.drivenWheels ?? DRIVEN_REAR;
-      const w = 0.5 * (rpm[a] + rpm[b]) * RPM_TO_RAD_S;
+      // (indexed, not destructured: once the page has three.js's node builder loaded, `const [a, b] =` makes an iterator)
+      const driven = base.drivenWheels ?? DRIVEN_REAR;
+      const w = 0.5 * (rpm[driven[0]] + rpm[driven[1]]) * RPM_TO_RAD_S;
       t.driveshaftRadS = Number.isFinite(w) ? w : 0;
     }
+  }
+
+  /**
+   * The lap's count and times, fuel, tyre temperatures, wear and pressures and the force feedback's torque from the HUD
+   * frame (a method of its own: one long one stopped being optimised whole, and boxed its numbers)
+   */
+  private hudLapAndTyres(t: CarTelemetry, hud: V4HudReadings): void {
+    if (hud.ffbTorqueNorm !== undefined && Number.isFinite(hud.ffbTorqueNorm)) t.ffbTorqueNorm = hud.ffbTorqueNorm;
+    if (hud.fuelKg !== undefined && Number.isFinite(hud.fuelKg)) t.fuelKg = hud.fuelKg;
+    if (hud.tireTempsC) t.tireTempsC = hud.tireTempsC;
+    if (hud.tireWearPct) t.tireWearPct = hud.tireWearPct;
+    if (hud.tirePressuresPsi) t.tirePressuresPsi = hud.tirePressuresPsi;
+    if (hud.lapCount !== undefined) t.lapCount = hud.lapCount;
+    if (hud.currentLapTimeMs !== undefined && Number.isFinite(hud.currentLapTimeMs)) t.currentLapTimeMs = hud.currentLapTimeMs;
+    // (number | null: stored only when it changes, about once a lap, as the HUD runtime does: a store boxes a number)
+    if (hud.lastLapTimeMs !== undefined && t.lastLapTimeMs !== hud.lastLapTimeMs) t.lastLapTimeMs = hud.lastLapTimeMs;
+    if (hud.bestLapTimeMs !== undefined && t.bestLapTimeMs !== hud.bestLapTimeMs) t.bestLapTimeMs = hud.bestLapTimeMs;
   }
 
   /**
@@ -419,6 +468,7 @@ export class V4VisualBridge {
     t.wheelKerbHit = undefined;
     t.kerbHitHz = undefined;
     t.carContact = undefined;
+    t.tireDirtyLevel = CLEAN_TYRES;
     const ch = baseTel.f12026;
     if (ch) {
       if (this.channelsOf !== ch || this.channels === null) {
