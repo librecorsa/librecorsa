@@ -6,7 +6,8 @@
  * - The circuit (`loadCircuit`), once per circuit: the lap's length, the DRS zones and 2026 straights, the distance to
  *   the next braking zone per sample, and the circuit's 2026 energy rules, as the TS car is built with them.
  * - The air at 27 °C (`setAirDensity`): the circuit's altitude, once per circuit.
- * - The session's realism (every car's): tyre wear, temperature grip and wet severity, as the TS car runs on them.
+ * - The realism, once per world: always full (`"full"`). The session's realism setting does not soften V4: the only easing
+ *   under V4 is the driver's aids.
  * - Per car (grid place 0, the player's): the overtaking aids, fuel use, a race's fuel load, weather, tyres, aero
  *   package, race session and damage level. The weather moves every frame: it is sent when it has moved past a step (`WEATHER_STEP`), at most
  *   every `WEATHER_MIN_MS`.
@@ -23,7 +24,6 @@
  * No DOM, no three.js.
  */
 import type { TireCompound } from "@/types/f1";
-import type { SimRealismFlags } from "./sim/sim-realism";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
 
 export type V4OvertakingRules = "none" | "drs-rear" | "straight-mode-2026";
@@ -38,10 +38,8 @@ export interface V4SessionState {
   /** A race's fuel load (kg the car needs; NaN: none, the garage's load), and whether the garage's change moves it */
   raceFuelNeedKg: number;
   raceFuelOwnOffset: boolean;
-  /** The realism the car runs on (the session's; a time trial's burns no fuel) */
-  realism: SimRealismFlags;
   compound: TireCompound;
-  /** The realism's cold start for the next start (`coldGarageStart`) */
+  /** Full realism's cold start for the next start: a standing start from the garage (`coldGarageStart`) */
   coldGarageStart: boolean;
   /** Cold pressures as the car holds them, after its clamp (psi gauge): fl, fr, rl, rr */
   coldPsi: [number, number, number, number];
@@ -72,7 +70,6 @@ export function newV4SessionState(): V4SessionState {
     burnsFuel: false,
     raceFuelNeedKg: NaN,
     raceFuelOwnOffset: false,
-    realism: { tyreWearScale: NaN, thermalGripScale: NaN, fuelUse: false, coldGarageStart: false, wetSeverity: NaN },
     compound: "soft",
     coldGarageStart: false,
     coldPsi: [NaN, NaN, NaN, NaN],
@@ -149,18 +146,8 @@ export function tyresJson(s: V4SessionState): string {
   return JSON.stringify({ compound: s.compound, coldGarageStart: s.coldGarageStart, ...psi, ...camber });
 }
 
-/** The `set_sim_realism_json` flags object of a state; null while a scale is not a number (none sent) */
-export function realismJson(s: V4SessionState): string | null {
-  const r = s.realism;
-  if (!Number.isFinite(r.tyreWearScale + r.thermalGripScale + r.wetSeverity)) return null;
-  return JSON.stringify({
-    tyreWearScale: r4(Math.max(0, r.tyreWearScale)),
-    thermalGripScale: r4(Math.min(1, Math.max(0, r.thermalGripScale))),
-    fuelUse: r.fuelUse,
-    coldGarageStart: r.coldGarageStart,
-    wetSeverity: r4(Math.min(1, Math.max(0, r.wetSeverity))),
-  });
-}
+/** The realism V4 runs on, whatever the session's setting (`set_sim_realism_json`) */
+export const V4_REALISM_JSON = JSON.stringify("full");
 
 export const aeroJson = (s: V4SessionState): string => JSON.stringify({ packageDeg: [finiteOrNull(s.aeroPackageDeg[0]) ?? 0, finiteOrNull(s.aeroPackageDeg[1]) ?? 0] });
 export const raceSessionJson = (s: V4SessionState): string => JSON.stringify({ inRace: s.inRace, timeTrial: s.timeTrial });
@@ -172,11 +159,7 @@ class Sent {
   /** The race's load the sim has (NaN: none) */
   raceNeedKg = NaN;
   raceOwnOffset = false;
-  wearScale = NaN;
-  thermalScale = NaN;
-  wetSeverity = NaN;
-  realismFuel: boolean | null = null;
-  realismCold: boolean | null = null;
+  realism = false;
   damage: V4DamageLevel | null = null;
   compound: TireCompound | null = null;
   coldGarageStart: boolean | null = null;
@@ -232,6 +215,10 @@ export class V4SessionSync {
   collect(s: V4SessionState, damage: V4DamageLevel, nowMs: number, out: V4SessionInput[]): void {
     const z = this.sent;
     const car = this.carIdx;
+    if (!z.realism) {
+      z.realism = true;
+      out.push({ type: "setSimRealism", json: V4_REALISM_JSON });
+    }
     if (z.rules !== s.rules) {
       z.rules = s.rules;
       out.push({ type: "setOvertakingRules", carIdx: car, rules: s.rules });
@@ -245,24 +232,6 @@ export class V4SessionSync {
       z.raceNeedKg = need;
       z.raceOwnOffset = s.raceFuelOwnOffset;
       out.push({ type: "setRaceFuel", carIdx: car, needKg: Number.isNaN(need) ? null : need, ownOffset: s.raceFuelOwnOffset });
-    }
-    const r = s.realism;
-    if (
-      !same(z.wearScale, r.tyreWearScale) ||
-      !same(z.thermalScale, r.thermalGripScale) ||
-      !same(z.wetSeverity, r.wetSeverity) ||
-      z.realismFuel !== r.fuelUse ||
-      z.realismCold !== r.coldGarageStart
-    ) {
-      const json = realismJson(s);
-      if (json !== null) {
-        z.wearScale = r.tyreWearScale;
-        z.thermalScale = r.thermalGripScale;
-        z.wetSeverity = r.wetSeverity;
-        z.realismFuel = r.fuelUse;
-        z.realismCold = r.coldGarageStart;
-        out.push({ type: "setSimRealism", json });
-      }
     }
     if (z.damage !== damage) {
       z.damage = damage;

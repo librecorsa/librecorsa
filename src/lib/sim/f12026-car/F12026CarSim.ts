@@ -2160,6 +2160,8 @@ export class F12026CarSim implements SimulatorCar {
    * `spared`, its engine keeps firing on an empty tank. Null: the garage's load, burnt only with `realism.fuelUse`
    */
   private raceFuel: { spared: boolean } | null = null;
+  /** The last start was a standing one from the garage, where the realism's cold start applies (for V4) */
+  private coldStartPlace = false;
   /** The race's load last given (`setRaceFuel`; null: none), for V4 (`v4SessionState`) */
   private raceFuelLoad: RaceFuelLoad | null = null;
   /** The profile's TC / ABS gains over the defaults */
@@ -3069,14 +3071,9 @@ export class F12026CarSim implements SimulatorCar {
     out.burnsFuel = this.burnsFuel;
     out.raceFuelNeedKg = this.raceFuelLoad?.needKg ?? NaN;
     out.raceFuelOwnOffset = this.raceFuelLoad?.ownOffset ?? false;
-    const r = this.realism;
-    out.realism.tyreWearScale = r.tyreWearScale;
-    out.realism.thermalGripScale = r.thermalGripScale;
-    out.realism.fuelUse = r.fuelUse;
-    out.realism.coldGarageStart = r.coldGarageStart;
-    out.realism.wetSeverity = r.wetSeverity;
     out.compound = this.compound;
-    out.coldGarageStart = this.vehicle.coldGarageStart;
+    // V4 runs full realism whatever the session's (v4-session-inputs.ts): its cold start, at a place that has one
+    out.coldGarageStart = FULL_REALISM.coldGarageStart && this.coldStartPlace;
     const p = this.coldPsi;
     out.coldPsi[0] = p.fl;
     out.coldPsi[1] = p.fr;
@@ -3174,7 +3171,8 @@ export class F12026CarSim implements SimulatorCar {
     // Out of the garage at the full realism level: tyres raced without blankets and their brakes cold, for an out-lap
     // to warm. A race's grid and a rolling start come after a formation lap, a hill climb's start line after the
     // driver's own warm-up (it has no out-lap), and the autopilot's cars plan on warm brakes
-    this.vehicle.coldGarageStart = this.realism.coldGarageStart && !flyingStart && !raceStart && !pointToPoint && !this.aiAutopilot;
+    this.coldStartPlace = !flyingStart && !raceStart && !pointToPoint && !this.aiAutopilot;
+    this.vehicle.coldGarageStart = this.realism.coldGarageStart && this.coldStartPlace;
     this.runActive = false;
     this.atRestOnLine = false;
     this.speedLimiterMs = undefined;

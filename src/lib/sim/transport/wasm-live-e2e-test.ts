@@ -62,7 +62,6 @@ import { SabHudRuntime } from "@/components/hud/sab-hud-source";
 import { V4RenderBridge } from "../../render/v4-sab-bridge";
 import { V4DriveController } from "../../v4-drive-controller";
 import { V4PlaySession } from "../../v4-session-adapter";
-import { SIM_REALISM_FLAGS } from "../sim-realism";
 import { serializeCarConfigEnvelopeJson, serializeDriverAidsJson } from "../../v4-aids-serializer";
 import { V4VisualBridge } from "../../v4-visual-bridge";
 import { VEHICLE_MODELS } from "../../cars/vehicle-models";
@@ -766,14 +765,13 @@ async function main(): Promise<void> {
       setLive: (n: number) => void road.push(`live ${n}`),
     };
     const LAP_M = 2400;
-    // The session as a race tells the TS car: a race's fuel load (none burnt) and the standard realism
+    // The session as a race tells the TS car: a race's fuel load (none burnt); the realism is V4's own, full
     const RACE_NEED_KG = 22.5;
     const v4 = await V4PlaySession.start({
       session: {
         state: (out) => {
           out.raceFuelNeedKg = RACE_NEED_KG;
           out.raceFuelOwnOffset = false;
-          Object.assign(out.realism, SIM_REALISM_FLAGS.standard);
           return true;
         },
         damageLevel: () => "full",
