@@ -5,7 +5,8 @@
  *     and `HYPOT3_EXACT` is true here (V8); elsewhere (Firefox, Safari) the module's own check turns it off
  *  2. `queryAt(at)` answers exactly as `query(x, z, y)`, and `queryMany` as `query` for each of its points, over
  *     road, kerbs (with their ripple) and grass
- *  3. `queryAt` and `query` allocate nothing a call (< 2 B, --expose-gc), three.js's WebGPU build loaded as on the page
+ *  3. `queryAt` and `query` allocate nothing a call (< 2 B, --expose-gc), three.js's WebGPU build loaded as on the page,
+ *     on a point whose normal comes out a hair off unit length too
  */
 // (loaded first, as on the page: it changes how number fields of object literals are stored)
 import "three/webgpu";
@@ -153,6 +154,39 @@ else {
   };
   const viaAt = perCall(true);
   const viaArgs = perCall(false);
+  // A point of a flat road whose interpolated normal is a hair off unit length (its length 0.9999999999999999, not a
+  // small integer): `resolve` boxed the length `hypot3` gave back before it went through a typed array. The point
+  // /play's V4 car stood on in wasm-live-e2e-test's suite 7
+  {
+    const root = new THREE.Group();
+    const g = new THREE.PlaneGeometry(400, 400, 8, 8);
+    g.rotateX(-Math.PI / 2);
+    g.translate(0, 5, 0);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial());
+    m.name = "Track_Collider_Road";
+    m.userData.surface = "road";
+    root.add(m);
+    const flat = TrackColliderQuery.fromBuffers(TrackColliderQuery.fromTrackRoot(root).toBuffers());
+    at[0] = 32.04535262095305;
+    at[1] = -0.7935537777562355;
+    at[2] = 5.841384410858154;
+    const batch = (run: boolean): number => {
+      gc();
+      const h0 = process.memoryUsage().heapUsed;
+      for (let i = 0; i < N; i++) if (run && flat.queryAt(at, hit)) sink[0] += hit.ny;
+      return process.memoryUsage().heapUsed - h0;
+    };
+    for (let i = 0; i < 10; i++) batch(true);
+    let best = Infinity;
+    let none = Infinity;
+    for (let i = 0; i < 7; i++) {
+      best = Math.min(best, batch(true));
+      none = Math.min(none, batch(false));
+    }
+    const per = (best - none) / N;
+    console.log(`      3. a flat road's point with its normal a hair off unit length: ${per.toFixed(2)} B a call`);
+    check("3. a normal a hair off unit length: < 2 B a call", per < 2 && hit.height === 5, per.toFixed(2));
+  }
   console.log(`      3. queryAt ${viaAt.toFixed(2)} B a call, query ${viaArgs.toFixed(2)} B a call (--expose-gc)`);
   check("3. queryAt: < 2 B a call on the heap", viaAt < 2, viaAt.toFixed(2));
   check("3. query: < 2 B a call on the heap", viaArgs < 2, viaArgs.toFixed(2));
