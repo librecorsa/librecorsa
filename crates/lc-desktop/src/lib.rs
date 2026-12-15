@@ -10,6 +10,7 @@
 
 pub mod cli;
 pub mod paths;
+pub mod sidecar;
 pub mod wheel;
 
 /// The crate's name.
