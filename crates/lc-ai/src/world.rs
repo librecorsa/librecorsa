@@ -1662,7 +1662,7 @@ impl SimWorld {
         tyres.apply_cold_pressures(&mut v);
         v.cold_garage_start = false;
         self.race[idx].apply_to(&mut v);
-        self.live[idx].apply_to(&mut v);
+        self.live[idx].apply_to(&mut v, g.tables.is_some_and(|t| t.cockpit_diff));
         let code = car_code_of(idx);
         let mut slot = CarSlot::new(v, core::str::from_utf8(&code).unwrap_or("CAR"), idx != 0, self.damage_levels[idx]);
         #[allow(clippy::cast_possible_truncation)]
@@ -1824,7 +1824,8 @@ impl SimWorld {
             now.apply_to_aids(c);
         }
         if let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
-            now.apply_to(&mut s.vehicle);
+            let cockpit_diff = s.garage.as_ref().and_then(|g| g.tables).is_some_and(|t| t.cockpit_diff);
+            now.apply_to(&mut s.vehicle, cockpit_diff);
             if let Some(a) = s.aids.as_mut() {
                 now.apply_to_aids(&mut a.config);
             }

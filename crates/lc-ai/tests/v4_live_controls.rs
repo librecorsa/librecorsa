@@ -1,5 +1,5 @@
 //! The cockpit dials turned while driving (`SimWorld::set_live_controls_json`, the TS `setLiveTuner` patch) reach the
-//! car at once and stay for the place: brake bias within the car's range, engine map, ERS mode and the aid levels,
+//! car at once and stay for the place: brake bias within the car's range, engine map, ERS mode, the diff dials and the aid levels,
 //! the controllers running on.
 
 use lc_ai::{MAX_GRID_CARS, SimWorld};
@@ -113,4 +113,29 @@ fn a_bad_call_changes_nothing() {
     w.spawn_car(3, VEHICLE_CODE_LC26, 20.0, 0.0, 0.0, 0.0, 0.0).unwrap();
     let v = w.cars().iter().find(|s| s.car_index == 3).unwrap();
     assert!(close(v.vehicle.brake_bias(), 0.61));
+}
+
+#[test]
+fn the_diff_dials_go_on_where_the_cockpit_has_them() {
+    let dials = |w: &SimWorld| {
+        let v = &w.cars()[0].vehicle;
+        (v.diff_entry_level, v.diff_mid_level, v.diff_exit_level)
+    };
+    let mut w = world(VEHICLE_CODE_LC26);
+    let (entry, _, exit) = dials(&w);
+    w.set_live_controls_json(0, r#"{"diffMid": 9.4}"#).unwrap();
+    assert_eq!(dials(&w), (entry, 9.0, exit), "rounded, and only its own dial");
+    w.set_live_controls_json(0, r#"{"diffEntry": 0, "diffExit": 15}"#).unwrap();
+    assert_eq!(dials(&w), (1.0, 9.0, 12.0), "within 1–12");
+    assert!(w.set_live_controls_json(0, r#"{"diffMid": "4"}"#).is_err());
+    assert_eq!(dials(&w), (1.0, 9.0, 12.0));
+    // Kept for a car spawned at the place
+    w.spawn_car(0, VEHICLE_CODE_LC26, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+    assert_eq!(dials(&w), (1.0, 9.0, 12.0));
+
+    // A car with no diff in the cockpit keeps its garage's
+    let mut w = world(VEHICLE_CODE_AMG_GT3);
+    let before = dials(&w);
+    w.set_live_controls_json(0, r#"{"diffEntry": 3, "diffMid": 3, "diffExit": 3}"#).unwrap();
+    assert_eq!(dials(&w), before);
 }
