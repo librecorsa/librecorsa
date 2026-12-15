@@ -983,7 +983,8 @@ async function main(): Promise<void> {
       view = SimSharedBufferView.create(StubDrive.shared);
       failed: string | null = null;
       backend = "wasm-st";
-      sabHud = { stub: true };
+      lapLengths: number[] = [];
+      sabHud = { stub: true, setLapLength: (m: number) => void this.lapLengths.push(m) };
       disposed = false;
       failOn: string | null = null;
       startFails = false;
@@ -1282,6 +1283,7 @@ async function main(): Promise<void> {
     };
     const e1 = await evo({ trackLine: () => ({ samples: [], totalLengthM: 2500 }), baseTrackTempC: () => 37 });
     check("6f. after the track, before the car: the circuit's lap, the page's road temperature", e1.st.calls.slice(1).join() === "track:t:g:-,evolution:2500:37,setup:0:amg-gt3,spawn:0:1" && e1.v.stats.evolutions === 1 && e1.v.ready, e1.st.calls.join());
+    check("6f. the HUD's map gets the circuit's lap (its lap fraction from the frame's track_s_m)", e1.st.lapLengths.length > 0 && e1.st.lapLengths.every((m) => m === 2500), e1.st.lapLengths.join());
     e1.v.respawn();
     e1.v.frame({}, 1 / 60, 17);
     await settle();

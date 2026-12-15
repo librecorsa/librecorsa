@@ -46,6 +46,7 @@
  */
 import type { ControlInputs, VehicleModelId } from "@/types/f1";
 import type { SabHudRuntime } from "@/components/hud/sab-hud-source";
+import type { CarTelemetry } from "@/types/f1";
 import type { CameraRigCar } from "@/lib/render/camera-rig";
 import type { WebHidFfb } from "./input/webhid-ffb";
 import type { TrackFluxCoords, TrackFluxLine, V4AsphaltFlux } from "./render/webgpu";
@@ -183,6 +184,11 @@ export interface V4PlayOptions {
   webgpuKit?: () => V4WebGPUKit | null;
   /** The circuit's samples, for the flux's lap coordinates on the road; its length starts the sim's track evolution */
   trackLine?: () => TrackFluxLine | null;
+  /**
+   * The telemetry the V4 HUD's snapshot starts from (read once, when V4 starts): the TS car's, so every field a layout
+   * reads is there; the fields the sim's HudFrame carries are V4's from the first frame on
+   */
+  hudBase?: () => CarTelemetry | null;
   /** The road's temperature the track evolution starts from (°C; default `DEFAULT_BASE_TRACK_TEMP_C`) */
   baseTrackTempC?: () => number | null;
   /** Tests: the controller, and what its start gets besides the above */
@@ -250,11 +256,13 @@ export class V4PlaySession {
     const drive = opts.controller ?? new V4DriveController();
     const kit = opts.webgpuKit?.() ?? null;
     const renderer = kit ? opts.renderer?.() : undefined;
+    const hudBase = opts.hudBase?.() ?? null;
     let res: V4DriveStartResult;
     try {
       res = await drive.start({
         ...(kit ? { renderer, webgpuKit: { createTrackFlux: kit.createTrackFlux } } : {}),
         ...opts.startOptions,
+        ...(hudBase ? { hudOptions: { ...opts.startOptions?.hudOptions, base: hudBase } } : {}),
         vehicle: car.vehicle,
         search: opts.search,
         webHidFfb: opts.webHidFfb ?? null,
@@ -340,6 +348,8 @@ export class V4PlaySession {
   /** Tells `onSabHud` the HUD runtime the page should read now, when that changed */
   private syncHud(): void {
     const hud = !this.disposed && this.phase !== "failed" && !this.flatGround && this.drive.failed === null && this.hudDriving ? this.drive.sabHud : null;
+    // The lap the HUD's map places the car on
+    if (hud !== null) hud.setLapLength(this.opts.trackLine?.()?.totalLengthM ?? 0);
     if (hud === this.hudTold) return;
     this.hudTold = hud;
     this.opts.onSabHud?.(hud);

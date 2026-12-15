@@ -296,6 +296,9 @@ export const SECTOR_COLORS = [HUD_CYAN, HUD_VOLT, HUD_PINK] as const;
 /** Point on the map outline at a lap fraction */
 export function mapPoint(map: HudMap, progress: number): [number, number] {
   const pts = map.points;
+  if (pts.length === 0) return [0, 0];
+  // (a reading not there yet, NaN or undefined, sits at the line rather than throwing the HUD down)
+  if (!Number.isFinite(progress)) progress = 0;
   const f = (((progress % 1) + 1) % 1) * pts.length;
   const i = Math.floor(f);
   const a = pts[i % pts.length];

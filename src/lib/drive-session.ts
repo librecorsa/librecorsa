@@ -2217,6 +2217,8 @@ export class DriveSession {
             renderer: () => renderer,
             webgpuKit: () => webgpuKit,
             trackLine: () => track,
+            // (a copy of the TS car's: the V4 HUD's snapshot starts with every field a layout reads)
+            hudBase: () => ({ ...physics.telemetry }),
             onSabHud: (hud) => host.onV4SabHud?.(disposed ? null : hud),
           })
         )

@@ -189,6 +189,8 @@ export class SabHudRuntime implements HotTelemetrySource {
   private readonly scheduler: HudScheduler | null;
   private handle = 0;
   private running = false;
+  /** The circuit's lap (m): `trackProgress` is the frame's `track_s_m` over it; 0 until the page gives it */
+  private lapLengthM = 0;
   private readonly loop = (): void => {
     if (!this.running) return;
     this.poll();
@@ -230,6 +232,8 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.tireBandTempsC = band3x4(m.tireBandTempsC);
     m.sectorTimesMs = doubles(3) as [number, number, number];
     m.bestSectorTimesMs = [null, null, null];
+    // (the map layouts read it: never undefined, even on a base that has none)
+    if (!Number.isFinite(m.trackProgress)) m.trackProgress = 0;
     this.mirror = m;
 
     const traces: HudTraces = {
@@ -302,6 +306,11 @@ export class SabHudRuntime implements HotTelemetrySource {
     this.running = true;
     this.handle = this.scheduler.request(this.loop);
     return true;
+  }
+
+  /** The circuit's lap length (m), for `trackProgress`; not positive or not finite: none (progress stays where it is) */
+  setLapLength(lengthM: number): void {
+    this.lapLengthM = Number.isFinite(lengthM) && lengthM > 0 ? lengthM : 0;
   }
 
   stop(): void {
@@ -385,6 +394,11 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.ffbTorqueNorm = dv.getFloat32(fb + F.ffb_norm.offset, true);
     m.activeAeroMode = dv.getUint8(fb + F.active_aero_mode.offset) === AERO_MODE.X_MODE ? "X_MODE" : "Z_MODE";
     m.trackDistanceM = dv.getFloat32(fb + F.track_s_m.offset, true);
+    // The lap fraction (0..1) the map layouts draw the car at
+    if (this.lapLengthM > 0 && Number.isFinite(m.trackDistanceM)) {
+      const p = m.trackDistanceM / this.lapLengthM;
+      m.trackProgress = p - Math.floor(p);
+    }
     m.lateralOffsetM = dv.getFloat32(fb + F.lateral_offset_m.offset, true);
     m.lapCount = dv.getUint16(fb + F.lap_count.offset, true);
     m.currentLapTimeMs = dv.getFloat64(fb + F.current_lap_ms.offset, true);

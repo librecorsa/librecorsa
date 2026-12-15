@@ -486,6 +486,20 @@ function main(): void {
     writeFrame(fv, 42);
     check("single frame read", single.poll() === true && mismatches(single, fv).length === 0, mismatches(single, fv).slice(0, 3).join(" | "));
     check("single frame unchanged", single.poll() === false);
+    // The map's lap fraction: none until the lap is given, then track_s_m over it (wrapped into 0..1)
+    const lapBuf = new ArrayBuffer(HudFrame.size);
+    const lapRt = new SabHudRuntime(lapBuf, { speedKmh: 0 } as unknown as CarTelemetry, { scheduler: null });
+    const lapFv = new HudFrameView(lapBuf, 0);
+    const startProgress = lapRt.getSnapshot().trackProgress;
+    lapFv.set(F.track_s_m, 750);
+    lapFv.set(F.tick_seq, 1);
+    lapRt.poll();
+    const noLap = lapRt.getSnapshot().trackProgress;
+    lapRt.setLapLength(1000);
+    lapFv.set(F.track_s_m, 1250);
+    lapFv.set(F.tick_seq, 2);
+    lapRt.poll();
+    check("trackProgress: 0 on a base without it, kept without a lap, track_s_m / lap (wrapped) with one", startProgress === 0 && noLap === 0 && Math.abs(lapRt.getSnapshot().trackProgress - 0.25) < 1e-9, `${startProgress} ${noLap} ${lapRt.getSnapshot().trackProgress}`);
     check("too short a buffer refused", (() => {
       try {
         new SabHudRuntime(new ArrayBuffer(100), baseTelemetry(), { scheduler: null });
