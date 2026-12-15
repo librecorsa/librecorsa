@@ -1204,7 +1204,8 @@ fn pose_frame_of(slot: &CarSlot) -> CarPoseFrame {
     let t = &v.telemetry;
     let w = &v.wheels;
     let mut p = CarPoseFrame::zeroed();
-    p.pos = [v.position.x, v.position.y, v.position.z];
+    // The model origin (CG less `cg_height` along body up), which the renderer places the body mesh at
+    p.pos = [v.model_position.x, v.model_position.y, v.model_position.z];
     p.quat = [v.quaternion.x, v.quaternion.y, v.quaternion.z, v.quaternion.w];
     p.vel = [v.velocity.x as f32, v.velocity.y as f32, v.velocity.z as f32];
     p.yaw_rate = v.angular_velocity.y as f32;
@@ -1794,5 +1795,55 @@ mod v4_wake_world_tests {
         }
         println!("V3 {CARS} cars: {v3}");
         assert_ne!(first.as_deref(), Some(v3.as_str()));
+    }
+}
+
+#[cfg(test)]
+mod pose_frame_tests {
+    use super::*;
+    use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26};
+
+    /// The model origin a pose must carry: the CG less `cg_height` along the body's up axis.
+    fn model_origin(v: &VehiclePhysics) -> [f64; 3] {
+        let h = v.config.chassis.cg_height;
+        [v.position.x - v.ey.x * h, v.position.y - v.ey.y * h, v.position.z - v.ey.z * h]
+    }
+
+    fn assert_pose_is_model_origin(slot: &CarSlot, when: &str) {
+        let v = &slot.vehicle;
+        let p = pose_frame_of(slot);
+        let want = model_origin(v);
+        for k in 0..3 {
+            assert!((p.pos[k] - want[k]).abs() < 1e-12, "{when}: pos {:?} vs model origin {want:?}", p.pos);
+        }
+        // Below the CG by its height, not at it
+        let drop = v.position.y - p.pos[1];
+        assert!(drop > 0.5 * v.config.chassis.cg_height, "{when}: pose only {drop} m below the CG");
+    }
+
+    #[test]
+    fn the_pose_carries_the_model_origin_from_spawn_on() {
+        for model in [PhysicsModel::V3, PhysicsModel::V4] {
+            for code in [VEHICLE_CODE_LC26, VEHICLE_CODE_AMG_GT3] {
+                let mut w = SimWorld::on_flat_ground();
+                w.set_physics_model(model);
+                w.spawn_car(0, code, 1.0, 0.0, 5.0, 0.3, 0.0).expect("spawns");
+                assert_pose_is_model_origin(&w.cars()[0], "at spawn, before any step");
+                let mut inputs: [VehicleInputs; MAX_GRID_CARS] = core::array::from_fn(|_| VehicleInputs::default());
+                inputs[0].throttle = 0.6;
+                inputs[0].steer = 0.2;
+                for _ in 0..500 {
+                    w.step_500hz(&inputs);
+                }
+                assert_pose_is_model_origin(&w.cars()[0], "after 1 s of driving");
+                // Settled on flat ground the model origin sits near the road: within the ride height and tyre
+                // squash of y = 0, well below the CG
+                let p = pose_frame_of(&w.cars()[0]);
+                assert!(p.pos[1].abs() < 0.15, "{model:?} {code}: model origin {} m off the road", p.pos[1]);
+                // Respawning resets it at once
+                w.spawn_car(0, code, -4.0, 0.0, 20.0, 0.0, 0.0).expect("respawns");
+                assert_pose_is_model_origin(&w.cars()[0], "after a respawn");
+            }
+        }
     }
 }
