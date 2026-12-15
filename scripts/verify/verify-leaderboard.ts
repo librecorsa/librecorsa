@@ -181,10 +181,11 @@ check('board class', real.conditions !== undefined && lapBoardClass(real.conditi
   );
   const v1 = PHYSICS_VERSIONS[0];
   check(
-    'versions: Physics V1 is revision 7, the LC26\'s 527; V2 is 8, the LC26\'s 538; V3 LC26 is 539',
+    'versions: Physics V1 is revision 7, the LC26\'s 527; V2 is 8, the LC26\'s 538; V3 is 9, the LC26\'s 539; V4 LC26 is 540',
     v1.physics === 7 && boardPhysicsVersion(v1.physics, 'lc26') === 527 && boardPhysicsVersion(v1.physics, 'amg-gt3') === 7 &&
-      boardPhysicsVersion(8, 'lc26') === 538 && boardPhysicsVersion(8, 'amg-gt3') === 8 && PHYSICS_VERSION === 9 && shipped === 539,
-    `p${boardPhysicsVersion(v1.physics, 'lc26')} / p${boardPhysicsVersion(8, 'lc26')} / p${shipped}`
+      boardPhysicsVersion(8, 'lc26') === 538 && boardPhysicsVersion(8, 'amg-gt3') === 8 &&
+      boardPhysicsVersion(9, 'lc26') === 539 && boardPhysicsVersion(9, 'amg-gt3') === 9 && PHYSICS_VERSION === 10 && shipped === 540,
+    `p${boardPhysicsVersion(v1.physics, 'lc26')} / p${boardPhysicsVersion(8, 'lc26')} / p${boardPhysicsVersion(9, 'lc26')} / p${shipped}`
   );
   const classicV1 = (() => {
     g.window = { location: { search: '' } };
@@ -199,28 +200,33 @@ check('board class', real.conditions !== undefined && lapBoardClass(real.conditi
     'versions: a lap\'s revision finds its board, on either LC26 engine',
     boardChoiceOfLap(TRACK, 'lc26', 527) === '7' && boardChoiceOfLap(TRACK, 'lc26', 7) === '7' && boardChoiceOfLap(TRACK, 'lc26', 538) === '8' && boardChoiceOfLap(TRACK, 'amg-gt3', 8) === '8' &&
       boardChoiceOfLap(TRACK, 'lc26', 539) === '9' && boardChoiceOfLap(TRACK, 'lc26', 9) === '9' && boardChoiceOfLap(TRACK, 'amg-gt3', 9) === '9' &&
-      boardChoiceOfLap(TRACK, 'amg-gt3', 527) === null && boardChoiceOfLap(TRACK, 'amg-gt3', 539) === null && boardChoiceOfLap(TRACK, 'amg-gt3', 6) === null
+      boardChoiceOfLap(TRACK, 'lc26', 540) === '10' && boardChoiceOfLap(TRACK, 'lc26', 10) === '10' && boardChoiceOfLap(TRACK, 'amg-gt3', 10) === '10' &&
+      boardChoiceOfLap(TRACK, 'amg-gt3', 527) === null && boardChoiceOfLap(TRACK, 'amg-gt3', 539) === null && boardChoiceOfLap(TRACK, 'amg-gt3', 540) === null &&
+      boardChoiceOfLap(TRACK, 'amg-gt3', 6) === null
   );
   check(
-    'versions: only the version driven now takes laps, the LC26\'s on either engine (V2\'s 538 and 8, its prior LC26 offset 528 rejected)',
-    isCurrentLapPhysics('lc26', 539, TRACK) && isCurrentLapPhysics('lc26', 9, TRACK) && isCurrentLapPhysics('liana', 9, TRACK) &&
+    'versions: only the version driven now takes laps, the LC26\'s on either engine (V3\'s 539 and 9, V2\'s 538 and 8, its prior LC26 offset 528 rejected)',
+    isCurrentLapPhysics('lc26', 540, TRACK) && isCurrentLapPhysics('lc26', 10, TRACK) && isCurrentLapPhysics('liana', 10, TRACK) &&
+      !isCurrentLapPhysics('lc26', 539, TRACK) && !isCurrentLapPhysics('lc26', 9, TRACK) && !isCurrentLapPhysics('liana', 9, TRACK) &&
       !isCurrentLapPhysics('lc26', 538, TRACK) && !isCurrentLapPhysics('lc26', 8, TRACK) && !isCurrentLapPhysics('liana', 8, TRACK) &&
-      !isCurrentLapPhysics('lc26', 528, TRACK) && !isCurrentLapPhysics('lc26', 527, TRACK) && !isCurrentLapPhysics('liana', 7, TRACK) && !isCurrentLapPhysics('liana', 539, TRACK)
+      !isCurrentLapPhysics('lc26', 528, TRACK) && !isCurrentLapPhysics('lc26', 527, TRACK) && !isCurrentLapPhysics('liana', 7, TRACK) && !isCurrentLapPhysics('liana', 539, TRACK) && !isCurrentLapPhysics('liana', 540, TRACK)
   );
   check(
     'versions: a version and the LC26\'s offset stay under a circuit\'s step',
     PHYSICS_VERSIONS.every((v) => v.physics + v.lc26Offset < CIRCUIT_REVISION_STEP)
   );
   // The LC-LMDH's boards started again for its rework on the 963 reference: its laps go up on its own offset (V2's 18,
-  // V3's 19), and the ones from before (revision 8) are off every board the picker names, as the LC26's 528 went
+  // V3's 19, V4's 20), and the ones from before (revision 8) are off every board the picker names, as the LC26's 528 went
   check(
     'versions: the LC-LMDH ranks on its own offset, its laps from before its rework off the boards',
-    newest.lmdhOffset === 10 && carPhysicsVersion('lc-lmdh') === PHYSICS_VERSION + 10 && lapPhysicsVersion('lc-lmdh', TRACK) === 19 &&
-      isCurrentLapPhysics('lc-lmdh', 19, TRACK) && !isCurrentLapPhysics('lc-lmdh', 18, TRACK) && !isCurrentLapPhysics('lc-lmdh', 9, TRACK) &&
-      !isCurrentLapPhysics('lc-lmdh', 8, TRACK) && !isCurrentLapPhysics('amg-gt3', 19, TRACK) &&
-      boardChoiceOfLap(TRACK, 'lc-lmdh', 19) === '9' && boardChoiceOfLap(TRACK, 'lc-lmdh', 18) === '8' && boardChoiceOfLap(TRACK, 'lc-lmdh', 9) === null &&
+    newest.lmdhOffset === 10 && carPhysicsVersion('lc-lmdh') === PHYSICS_VERSION + 10 && lapPhysicsVersion('lc-lmdh', TRACK) === 20 &&
+      isCurrentLapPhysics('lc-lmdh', 20, TRACK) && !isCurrentLapPhysics('lc-lmdh', 19, TRACK) && !isCurrentLapPhysics('lc-lmdh', 18, TRACK) &&
+      !isCurrentLapPhysics('lc-lmdh', 10, TRACK) && !isCurrentLapPhysics('lc-lmdh', 9, TRACK) &&
+      !isCurrentLapPhysics('lc-lmdh', 8, TRACK) && !isCurrentLapPhysics('amg-gt3', 20, TRACK) && !isCurrentLapPhysics('amg-gt3', 19, TRACK) &&
+      boardChoiceOfLap(TRACK, 'lc-lmdh', 20) === '10' && boardChoiceOfLap(TRACK, 'lc-lmdh', 19) === '9' && boardChoiceOfLap(TRACK, 'lc-lmdh', 18) === '8' &&
+      boardChoiceOfLap(TRACK, 'lc-lmdh', 10) === null && boardChoiceOfLap(TRACK, 'lc-lmdh', 9) === null &&
       boardChoiceOfLap(TRACK, 'lc-lmdh', 8) === null && boardChoiceOfLap(TRACK, 'lc-lmdh', 7) === '7' &&
-      boardPhysicsVersion(v1.physics, 'lc-lmdh') === 7 && boardChoiceOfLap(TRACK, 'amg-gt3', 19) === null,
+      boardPhysicsVersion(v1.physics, 'lc-lmdh') === 7 && boardChoiceOfLap(TRACK, 'amg-gt3', 20) === null && boardChoiceOfLap(TRACK, 'amg-gt3', 19) === null,
     `p${lapPhysicsVersion('lc-lmdh', TRACK)}`
   );
   check(
@@ -232,12 +238,12 @@ check('board class', real.conditions !== undefined && lapBoardClass(real.conditi
   );
   const plain = boardChoices(TRACK);
   check(
-    'versions: a circuit that never started again has one board per version, the three the picker shows',
-    plain.map((c) => `${c.id}:${c.base}:${c.label}`).join() === '9:9:Physics V3 (New),8:8:Physics V2,7:7:Physics V1' &&
-      plain[0].current && !plain[1].current && !plain[2].current
+    'versions: a circuit that never started again has one board per version, the four the picker shows',
+    plain.map((c) => `${c.id}:${c.base}:${c.label}`).join() === '10:10:Physics V4 (New),9:9:Physics V3,8:8:Physics V2,7:7:Physics V1' &&
+      plain[0].current && !plain[1].current && !plain[2].current && !plain[3].current
   );
 
-  // A circuit's own restart (src/lib/circuit-board-resets.ts): every circuit is at 0 for the Physics V3 reset, so one is
+  // A circuit's own restart (src/lib/circuit-board-resets.ts): every circuit is at 0 for the Physics V4 reset, so one is
   // put in for these checks and taken out again
   check(
     'circuits: none started again before Physics V2, each restart well formed',
@@ -247,42 +253,42 @@ check('board class', real.conditions !== undefined && lapBoardClass(real.conditi
   try {
     check(
       'circuits: a restart folds into every car\'s revision there, the LC26\'s offset kept',
-      circuitRevision(TRACK) === 1 && lapPhysicsVersion('amg-gt3', TRACK) === 1009 && lapPhysicsVersion('lc26', TRACK) === 1539 && currentBoardBase(TRACK) === 1009,
+      circuitRevision(TRACK) === 1 && lapPhysicsVersion('amg-gt3', TRACK) === 1010 && lapPhysicsVersion('lc26', TRACK) === 1540 && currentBoardBase(TRACK) === 1010,
       `p${lapPhysicsVersion('amg-gt3', TRACK)} / p${lapPhysicsVersion('lc26', TRACK)}`
     );
-    check('circuits: on the LC26\'s older engine too', older.restarted === 1009 && fresh.restarted === 1539, `p${older.restarted} / p${fresh.restarted}`);
-    check('circuits: the other circuits keep their boards', lapPhysicsVersion('amg-gt3', 'spielberg') === 9 && lapPhysicsVersion('lc26', 'spielberg') === 539 && circuitRevision('spielberg') === 0);
+    check('circuits: on the LC26\'s older engine too', older.restarted === 1010 && fresh.restarted === 1540, `p${older.restarted} / p${fresh.restarted}`);
+    check('circuits: the other circuits keep their boards', lapPhysicsVersion('amg-gt3', 'spielberg') === 10 && lapPhysicsVersion('lc26', 'spielberg') === 540 && circuitRevision('spielberg') === 0);
     const choices = boardChoices(TRACK);
     check(
       'circuits: the board from before the restart stays in the picker, under its version',
-      choices.map((c) => `${c.id}:${c.base}:${c.label}`).join() === '9:1009:Physics V3 (New),9-0:9:Physics V3 · Old kerbs,8:8:Physics V2,7:7:Physics V1',
+      choices.map((c) => `${c.id}:${c.base}:${c.label}`).join() === '10:1010:Physics V4 (New),10-0:10:Physics V4 · Old kerbs,9:9:Physics V3,8:8:Physics V2,7:7:Physics V1',
       choices.map((c) => c.id).join()
     );
     check(
       'circuits: a pick is found again on each circuit, or falls back to its version',
-      boardChoiceOf(TRACK, '9-0').base === 9 && boardChoiceOf('spielberg', '9-0').id === '9' && boardChoiceOf(TRACK, null).current && boardChoiceOf(TRACK, 'junk').id === '9' &&
-        boardChoiceOf(TRACK, '8').base === 8
+      boardChoiceOf(TRACK, '10-0').base === 10 && boardChoiceOf('spielberg', '10-0').id === '10' && boardChoiceOf(TRACK, null).current && boardChoiceOf(TRACK, 'junk').id === '10' &&
+        boardChoiceOf(TRACK, '9').base === 9 && boardChoiceOf(TRACK, '8').base === 8
     );
     check(
       'circuits: a lap finds its board, before and after the restart',
-      revisionOnBoard(9, 'lc26') === 539 && revisionOnBoard(1009, 'lc26') === 1539 && boardChoiceOfLap(TRACK, 'lc26', 539) === '9-0' && boardChoiceOfLap(TRACK, 'lc26', 1539) === '9' &&
-        boardChoiceOfLap(TRACK, 'amg-gt3', 1009) === '9' && boardChoiceOfLap(TRACK, 'amg-gt3', 8) === '8' && boardChoiceOfLap(TRACK, 'amg-gt3', 7) === '7' &&
-        boardChoiceOfLap(TRACK, 'amg-gt3', 1008) === null && boardChoiceOfLap(TRACK, 'amg-gt3', 1007) === null
+      revisionOnBoard(10, 'lc26') === 540 && revisionOnBoard(1010, 'lc26') === 1540 && boardChoiceOfLap(TRACK, 'lc26', 540) === '10-0' && boardChoiceOfLap(TRACK, 'lc26', 1540) === '10' &&
+        boardChoiceOfLap(TRACK, 'amg-gt3', 1010) === '10' && boardChoiceOfLap(TRACK, 'amg-gt3', 9) === '9' && boardChoiceOfLap(TRACK, 'amg-gt3', 8) === '8' && boardChoiceOfLap(TRACK, 'amg-gt3', 7) === '7' &&
+        boardChoiceOfLap(TRACK, 'amg-gt3', 1009) === null && boardChoiceOfLap(TRACK, 'amg-gt3', 1008) === null && boardChoiceOfLap(TRACK, 'amg-gt3', 1007) === null
     );
     check(
       'circuits: only the restarted board takes laps there',
-      isCurrentLapPhysics('lc26', 1539, TRACK) && isCurrentLapPhysics('lc26', 1009, TRACK) && !isCurrentLapPhysics('lc26', 539, TRACK) && !isCurrentLapPhysics('amg-gt3', 9, TRACK) &&
-        isCurrentLapPhysics('amg-gt3', 9, 'spielberg') && parseLapConditions({ ...real.conditions, physicsVersion: 1539 }) !== null
+      isCurrentLapPhysics('lc26', 1540, TRACK) && isCurrentLapPhysics('lc26', 1010, TRACK) && !isCurrentLapPhysics('lc26', 540, TRACK) && !isCurrentLapPhysics('amg-gt3', 10, TRACK) &&
+        isCurrentLapPhysics('amg-gt3', 10, 'spielberg') && parseLapConditions({ ...real.conditions, physicsVersion: 1540 }) !== null
     );
     const recorder = new LapRecorder({ trackLengthM: 1000, turns: [], trackId: TRACK, vehicle: 'amg-gt3', driverName: 'Rec', driverCode: 'REC' });
     const recorded = () => (recorder as unknown as { physicsVersion: number }).physicsVersion;
     const gt3 = recorded();
     recorder.setContext({ vehicle: 'lc26' });
-    check('circuits: the lap recorder ranks laps on the restarted board, for a car set later too', gt3 === 1009 && recorded() === 1539, `p${gt3} / p${recorded()}`);
+    check('circuits: the lap recorder ranks laps on the restarted board, for a car set later too', gt3 === 1010 && recorded() === 1540, `p${gt3} / p${recorded()}`);
     const now = lapConditionsNow({ assists: 'pro', compound: 'soft', lineWaterMm: 0, realism: 'full', vehicle: 'lc26', trackId: TRACK });
     check(
       'circuits: the personal best and the online board are kept per restart',
-      lapBoardClass(now) === 'p1539-pro-full-dry' && boardKeyOf({ trackId: TRACK, vehicle: 'lc26', conditions: now }) === `${TRACK}|lc26|p1539-pro-full-dry`
+      lapBoardClass(now) === 'p1540-pro-full-dry' && boardKeyOf({ trackId: TRACK, vehicle: 'lc26', conditions: now }) === `${TRACK}|lc26|p1540-pro-full-dry`
     );
   } finally {
     delete RESETS[TRACK];
@@ -815,14 +821,14 @@ async function main(): Promise<void> {
         newBoard.physics.join()
       );
       const all = (await read('&vehicle=all')).body;
-      const allOld = (await read('&vehicle=all&version=9')).body;
+      const allOld = (await read('&vehicle=all&version=10')).body;
       check(
-        'circuit restart: every car\'s board is the restarted one, and version=9 the one before it',
+        'circuit restart: every car\'s board is the restarted one, and version=10 the one before it',
         all.laps.map((r) => r.name).join() === 'After Fix' && all.current?.lc26 === NEW && allOld.laps.map((r) => r.name).join() === 'Before Fix' && allOld.current?.lc26 === CURRENT
       );
-      const asked = await Promise.all(['1009', '8', '7', '1008', '1007', '2009'].map(async (v) => (await read(`&vehicle=all&version=${v}`)).status));
-      check('circuit restart: a board the circuit never had is refused', asked.join() === '200,200,200,400,400,400', asked.join());
-      const elsewhere = (await listLaps(own, new URL('https://librecorsa.test/api/laps?track=spielberg&vehicle=all&version=1009'))).status;
+      const asked = await Promise.all(['1010', '9', '8', '7', '1009', '1008', '1007', '2010'].map(async (v) => (await read(`&vehicle=all&version=${v}`)).status));
+      check('circuit restart: a board the circuit never had is refused', asked.join() === '200,200,200,200,400,400,400,400', asked.join());
+      const elsewhere = (await listLaps(own, new URL('https://librecorsa.test/api/laps?track=spielberg&vehicle=all&version=1010'))).status;
       check('circuit restart: and another circuit has no restarted board', elsewhere === 400);
     } finally {
       delete RESETS[TRACK];

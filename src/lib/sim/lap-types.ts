@@ -66,7 +66,7 @@ export function drivingInputOf(f: {
  * Revision of the vehicle physics. Bump it whenever a physics change makes earlier lap times incomparable: laps
  * recorded under another revision then go on another leaderboard.
  */
-export const PHYSICS_VERSION = 9;
+export const PHYSICS_VERSION = 10;
 
 /**
  * The revision a lap in this car on this circuit is ranked under: the one its current board, ghosts, personal bests,
@@ -132,6 +132,7 @@ export const PHYSICS_VERSIONS = [
   { name: "V1", physics: 7, lc26Offset: 520, lmdhOffset: 0 },
   { name: "V2", physics: 8, lc26Offset: 530, priorLc26Offsets: [520], lmdhOffset: 10, priorLmdhOffsets: [0] },
   { name: "V3", physics: 9, lc26Offset: 530, lmdhOffset: 10 },
+  { name: "V4", physics: 10, lc26Offset: 530, lmdhOffset: 10 },
 ] as const satisfies readonly {
   name: string;
   physics: number;
