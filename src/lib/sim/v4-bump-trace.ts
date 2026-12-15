@@ -1,6 +1,6 @@
 /**
  * A lap of RISE Motordrome on V4, its vertical accelerations traced at 500 Hz (npx tsx src/lib/sim/v4-bump-trace.ts
- * [rwanda_official | rwanda_official_short] [--ts] [--json]): the AMG GT3 on the real st WASM build, on the circuit's ground
+ * [rwanda_official | rwanda_official_short] [--ts] [--stretch <from>-<to>] [--json]): the AMG GT3 on the real st WASM build, on the circuit's ground
  * and barriers as the page builds them (`trackColliders`, encoded by track-codec.ts), driven round its racing line by a
  * pure-pursuit driver at a speed its curvature allows.
  *
@@ -39,9 +39,12 @@ import { DEFAULT_PLAYER_SETTINGS } from "../settings/player-settings";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const DT = 0.002;
 const THRESHOLD = 5;
-const LAYOUT = process.argv.slice(2).find((a) => !a.startsWith("--")) ?? "rwanda_official";
+const LAYOUT = process.argv.slice(2).find((a) => !a.startsWith("--") && !/^\d/.test(a)) ?? "rwanda_official";
 /** `--ts`: the game's own car (`createAmgGt3Sim`) on the same ground with the same driver, for comparison (no hub heights) */
 const TS = process.argv.includes("--ts");
+/** `--stretch 300-340`: the 10 m table for that stretch of the lap instead of the last corner to the line */
+const STRETCH_AT = process.argv.indexOf("--stretch");
+const STRETCH = STRETCH_AT > 0 && process.argv[STRETCH_AT + 1] ? (process.argv[STRETCH_AT + 1].split("-").map(Number) as [number, number]) : null;
 const CORNERS = ["FL", "FR", "RL", "RR"] as const;
 /** The body points above the wheels in the car's frame (m: +X left, +Z forward), the AMG GT3's track and wheelbase */
 const CORNER_AT: readonly (readonly [number, number])[] = [
@@ -314,10 +317,11 @@ async function main(): Promise<void> {
     console.log(`| ${k + 1} | ${f(p.s, 0)} | ${f(p.x)} | ${f(p.y)} | ${f(p.z)} | ${f(p.kmh, 0)} | ${CORNERS[e.corner]} | ${f(e.peakBody)} | ${TS ? "–" : f(e.peakHub)} | ${e.steps * 2} | ${p.surf.map(surfName).join(" ")} |`);
   });
   const lastTurn = (raw.turns ?? []).reduce((m, t) => Math.max(m, (t as { sApprox?: number }).sApprox ?? 0), 0);
-  console.log(`\n## Last corner (lap m ${f(lastTurn, 0)}) to the line, 10 m at a time\n`);
+  const [from, to] = STRETCH ?? [lastTurn, L];
+  console.log(STRETCH ? `\n## Lap m ${from} to ${to}, 10 m at a time\n` : `\n## Last corner (lap m ${f(lastTurn, 0)}) to the line, 10 m at a time\n`);
   console.log("| lap m | km/h | gear | road m/s² | body max |·−road| m/s² (corner) | hub max |·−road| m/s² (wheel) | surfaces |");
   console.log("|---|---|---|---|---|---|---|");
-  for (let s = lastTurn; s < L; s += 10) {
+  for (let s = from; s < to; s += 10) {
     const win = samples.filter((sm) => sm.s >= s && sm.s < s + 10);
     if (!win.length) continue;
     let bm = 0;
