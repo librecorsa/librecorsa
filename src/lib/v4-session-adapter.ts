@@ -11,7 +11,8 @@
  *
  *   const v4 = await V4PlaySession.start({ search: location.search, car: () => ({ ... }), colliders: () => ..., ... });
  *   // each driving frame:  v4?.frame(inputs, dtS, nowMs);
- *   // each drawn frame:    if (v4?.drawnPose(renderCarPos, drawnQuat)) ... draw the car there
+ *   // each drawn frame:    if (v4?.drawnPose(renderCarPos, drawnQuat)) ... draw the car there, its wheels and
+ *   //                      telemetry from v4.drawnVisuals(renderCarPos, drawnQuat, tsCar, ground, dtS)
  *   // the run starts over: v4?.respawn();       the session ends: await v4?.dispose();
  *
  * The session's car is read through `car()` each frame. Its first spawn waits for the track's colliders
@@ -82,6 +83,9 @@ import { KA100_KART_CONFIG } from "./sim/kart/Ka100Config";
 import { CAT04_CONFIG } from "./sim/fs/Cat04Config";
 import { INPUT_FLAG, InputCommand, type InputCommandView, POSE_FLAG } from "./sim/transport/abi";
 import { carConfigToJson, isBuiltinVehicleCode, vehicleCodeOf } from "./sim/transport/vehicle-codes";
+import type { CarPoseSlot } from "./render/v4-sab-bridge";
+import type { GroundQuery } from "./sim/f12026-car/TrackColliderQuery";
+import { bodyVelocity, V4VisualBridge, type V4HudReadings, type V4VisualBase } from "./v4-visual-bridge";
 import { V4DriveController, parseV4SimOverride, type V4DriveStartOptions, type V4DriveStartResult } from "./v4-drive-controller";
 
 /** Each car's physics, as the TS sim runs it (the same objects: nothing is copied) */
@@ -291,6 +295,8 @@ export class V4PlaySession {
   private coords: TrackFluxCoords | null = null;
   private liveSectors = -1;
   private readonly camProxy: V4CameraCar;
+  /** The drawn car's tyres and telemetry from V4's pose */
+  private readonly visual = new V4VisualBridge();
   /** What the last `frame()` and `configure` did (tests and the console) */
   readonly stats = { frames: 0, commands: 0, spawns: 0, registrations: 0, setups: 0, errors: 0, evolutions: 0 };
 
@@ -415,10 +421,34 @@ export class V4PlaySession {
     return true;
   }
 
-  /** The car the camera follows while V4 drives the drawn car: the TS car's, with V4's position, heading and yaw rate */
-  cameraCar(base: CameraRigCar, pos: Vec3Like, quat: QuatLike): CameraRigCar {
-    this.camProxy.bind(base, pos, quat);
+  /**
+   * The car the camera follows while V4 drives the drawn car: V4's position, heading, yaw rate and body speeds, and its
+   * drawn telemetry when given (`V4VisualBridge.telemetry`); the rest the TS car's
+   */
+  cameraCar(base: CameraRigCar, pos: Vec3Like, quat: QuatLike, telemetry: CameraRigCar["telemetry"] | null = null): CameraRigCar {
+    this.camProxy.bind(base, pos, quat, telemetry);
     return this.camProxy;
+  }
+
+  /** Car 0's pose as last read (only meaningful after `drawnPose()` gave true this frame) */
+  get pose(): CarPoseSlot | null {
+    return this.drive.coordinator?.bridge.poses[0] ?? null;
+  }
+
+  /**
+   * What the rig draws of car 0 at the pose `drawnPose()` gave this frame (`pos` / `quat`): its tyres on V4's hubs and
+   * its telemetry (v4-visual-bridge.ts), or null when the TS car gives no corner mounting points (the rig then seats
+   * the wheels on the road as before). Call only after `drawnPose()` gave true
+   */
+  drawnVisuals(pos: Vec3Like, quat: QuatLike, base: V4VisualBase, ground: GroundQuery | null, dtS: number): V4VisualBridge | null {
+    const p = this.pose;
+    if (!p || !p.valid) return null;
+    return this.visual.update(p, pos, quat, base, ground, dtS, this.hudReadings()) ? this.visual : null;
+  }
+
+  /** The HUD runtime's telemetry (the ERS readings the pose does not carry), or null without one */
+  hudReadings(): V4HudReadings | null {
+    return this.drive.sabHud?.getSnapshot() ?? null;
   }
 
   /** Lets go of the HUD, the wheel hand-off and the sim; again: nothing */
@@ -538,6 +568,7 @@ export class V4PlaySession {
       await drive.spawnCar(0, code, { x: now.position.x, y: now.position.y, z: now.position.z, yawRad: yawOfQuaternion(now.quaternion), speedMs: Number.isFinite(now.speedMs) ? now.speedMs : 0 });
       this.stats.spawns++;
       this.heldPresses = 0;
+      this.visual.reset();
       // Drawn again once the sim publishes a pose after this ack (one already in the buffer is from before it)
       const view = drive.transport?.view;
       this.poseBarrier = view ? view.load("pose_seq") : null;
@@ -550,21 +581,38 @@ export class V4PlaySession {
   }
 }
 
-/** What the camera reads of the car while V4 draws it: the TS car's, but where V4 has it */
+/**
+ * What the camera reads of the car while V4 draws it: where V4 has it, its heading, yaw rate (+ right, as the TS car's
+ * `bodyYawRate`) and body speeds, and its telemetry when the drawn car has its own (`telemetry` given to `bind`); the
+ * rest the TS car's. The drawn pose already carries the body's pitch, roll and ride height, so none is added
+ */
 class V4CameraCar implements CameraRigCar {
   private base!: CameraRigCar;
+  private tel: CameraRigCar["telemetry"] | null = null;
+  private readonly body = { vxMs: 0, vyMs: 0 };
   worldPosition!: CameraRigCar["worldPosition"];
   worldQuaternion!: CameraRigCar["worldQuaternion"];
 
   constructor(private readonly drive: V4DriveController) {}
 
-  bind(base: CameraRigCar, pos: Vec3Like, quat: QuatLike): void {
+  bind(base: CameraRigCar, pos: Vec3Like, quat: QuatLike, telemetry: CameraRigCar["telemetry"] | null = null): void {
     this.base = base;
+    this.tel = telemetry;
     this.worldPosition = pos as unknown as CameraRigCar["worldPosition"];
     this.worldQuaternion = quat as unknown as CameraRigCar["worldQuaternion"];
+    const p = this.pose();
+    if (p) bodyVelocity(p.vel, quat, this.body);
+    else {
+      this.body.vxMs = base.vxMs;
+      this.body.vyMs = base.vyMs;
+    }
+  }
+  private pose(): { valid: boolean; yawRate: number; vel: Float32Array } | null {
+    const p = this.drive.coordinator?.bridge.poses[0];
+    return p && p.valid && Number.isFinite(p.yawRate) && p.vel !== undefined && Number.isFinite(p.vel[0] + p.vel[1] + p.vel[2]) ? p : null;
   }
   get telemetry(): CameraRigCar["telemetry"] {
-    return this.base.telemetry;
+    return this.tel ?? this.base.telemetry;
   }
   get wheelbaseM(): number {
     return this.base.wheelbaseM;
@@ -573,23 +621,24 @@ class V4CameraCar implements CameraRigCar {
     return this.base.cgHeightM;
   }
   get rideHeightOffsetM(): number {
-    return this.base.rideHeightOffsetM;
+    return 0;
   }
   get pitchRad(): number {
-    return this.base.pitchRad;
+    return 0;
   }
   get rollRad(): number {
-    return this.base.rollRad;
+    return 0;
   }
+  /** + turning right: the sim's yaw rate is about world up (+ turning left) */
   get yawRateRadS(): number {
-    const p = this.drive.coordinator?.bridge.poses[0];
-    return p && p.valid && Number.isFinite(p.yawRate) ? p.yawRate : this.base.yawRateRadS;
+    const p = this.pose();
+    return p ? -p.yawRate : this.base.yawRateRadS;
   }
   get vxMs(): number {
-    return this.base.vxMs;
+    return this.body.vxMs;
   }
   get vyMs(): number {
-    return this.base.vyMs;
+    return this.body.vyMs;
   }
   get sMeters(): number {
     return this.base.sMeters;

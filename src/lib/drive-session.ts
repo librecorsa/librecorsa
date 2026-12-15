@@ -9905,24 +9905,28 @@ export class DriveSession {
         v4Play?.setHudDriving(!replaying && !watching);
         const v4Drawn = v4Play !== null && !replaying && !watching && v4Play.drawnPose(v4Pos, v4Quat);
         if (v4Drawn) renderCarPos.copy(v4Pos);
+        // V4's own tyres (its hubs at its pose) and telemetry for the rig, when V4 draws the car
+        const v4Vis = v4Drawn && v4Play ? v4Play.drawnVisuals(v4Pos, v4Quat, physics, physics.groundQuery ?? null, drawDtS) : null;
         carRig.root.position.copy(renderCarPos);
         carRig.root.quaternion.copy(v4Drawn ? v4Quat : physics.worldQuaternion);
         // Watching: no car of its own on the road
         // (nor while the car it replaces is still up: releaseOutgoingCar)
         carRig.root.visible = !watching && !outgoingRig;
-        carRig.chassisGroup.position.y = replaying ? 0 : physics.rideHeightOffsetM;
+        // (V4's pose is the body's own, its ride height in it)
+        carRig.chassisGroup.position.y = replaying || v4Drawn ? 0 : physics.rideHeightOffsetM;
         if (physics.tyreVisuals) {
-          playerWheels.tyres = physics.tyreVisuals;
+          playerWheels.tyres = v4Vis ? v4Vis.tyres : physics.tyreVisuals;
           playerWheels.ground = physics.groundQuery ?? null;
           playerWheels.quaternion = v4Drawn ? v4Quat : physics.worldQuaternion;
           // The wheels on the physics' hubs while the car is drawn at its physics pose (carried forward by the same
-          // lead); a replay (or the V4 sim's pose) draws a pose the tyres' hubs are not from, and seats them on the road
-          playerWheels.hubs = !replaying && !v4Drawn;
-          playerWheels.leadS = replaying ? 0 : (physics.renderLeadS ?? 0) + displayLead;
+          // lead), or on V4's hubs at V4's pose (no lead: that pose is the sim's own); a replay draws a pose the
+          // tyres' hubs are not from, and seats them on the road
+          playerWheels.hubs = v4Vis !== null || (!replaying && !v4Drawn);
+          playerWheels.leadS = replaying || v4Vis ? 0 : (physics.renderLeadS ?? 0) + displayLead;
           // (once a frame: a second view drawn in it keeps the frame's squash)
           playerWheels.timeS = performance.now() / 1000;
         }
-        const drawPlayerTelemetry = replaying ? replayPlayerTelemetry : physics.telemetry;
+        const drawPlayerTelemetry = replaying ? replayPlayerTelemetry : (v4Vis?.telemetry ?? physics.telemetry);
         playerWheels.look = tyreLooksFromTelemetry(drawPlayerTelemetry, playerTyreLooks);
         setFieldTyreLook(meanTyreLook(playerTyreLooks, fieldLookScratch));
         // (the renderer again each frame too: a session disposed after this one was built must not leave it on WebGL)
@@ -9933,9 +9937,9 @@ export class DriveSession {
         if (!podium.shot) {
           carRig.updateFromTelemetry(
             drawPlayerTelemetry,
-            replaying ? 0 : physics.pitchRad,
-            replaying ? 0 : physics.rollRad,
-            replaying ? rp.wheelRotRad : physics.wheelRotationRad,
+            replaying || v4Drawn ? 0 : physics.pitchRad,
+            replaying || v4Drawn ? 0 : physics.rollRad,
+            replaying ? rp.wheelRotRad : v4Vis ? v4Vis.wheelRotationRad : physics.wheelRotationRad,
             drawDtS,
             physics.tyreVisuals ? playerWheels : undefined
           );
@@ -10111,7 +10115,7 @@ export class DriveSession {
           }
         }
         // Resolve camera target: during replay, allow focusing any car (player or AI opponent) with full camera switching
-        let camCar: CameraRigCar = v4Drawn && v4Play ? v4Play.cameraCar(physics, v4Pos, v4Quat) : physics;
+        let camCar: CameraRigCar = v4Drawn && v4Play ? v4Play.cameraCar(physics, v4Pos, v4Quat, v4Vis?.telemetry ?? null) : physics;
         let camCarPos: THREE.Vector3 = renderCarPos;
         let camCarVel: THREE.Vector3 = carVelocityWorld;
         let camChassis: THREE.Object3D = carRig.chassisGroup;

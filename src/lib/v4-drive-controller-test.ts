@@ -922,7 +922,12 @@ async function main(): Promise<void> {
       const cmd = new InputCommandView(view.view, view.cmdOffset((view.load("cmd_write_seq") - 1) % SAB_CMD_SLOTS));
       check("6c. the last command: throttle, steer right, folded 1, frame time", Math.abs(cmd.get(IF.throttle) - 0.5) < 1e-7 && cmd.get(IF.steer) === 1 && cmd.get(IF.steer_right) === 1 && cmd.get(IF.folded_frames) === 1 && Math.abs(cmd.get(IF.frame_dt_s) - 1 / 60) < 1e-7 && cmd.get(IF.flags) === 0);
       const cam = v4.cameraCar({ telemetry: { speedMs: 1 }, wheelbaseM: 3.6, yawRateRadS: 0.1, vxMs: 7 } as unknown as CameraRigCar, pos, quat);
-      check("6c. the camera follows V4's car, the rest from the TS car", cam.worldPosition === (pos as unknown) && cam.worldQuaternion === (quat as unknown) && cam.wheelbaseM === 3.6 && cam.vxMs === 7 && cam.yawRateRadS === 0);
+      const p0 = v4.controller.coordinator!.bridge.poses[0];
+      check(
+        "6c. the camera follows V4's car (pose, yaw rate + right, body speeds; no pitch, roll or ride height added), the rest from the TS car",
+        cam.worldPosition === (pos as unknown) && cam.worldQuaternion === (quat as unknown) && cam.wheelbaseM === 3.6 && cam.vxMs === p0.vel[2] && cam.yawRateRadS === -p0.yawRate && cam.pitchRad === 0 && cam.rollRad === 0 && cam.rideHeightOffsetM === 0 && cam.telemetry.speedMs === 1,
+        `${cam.vxMs} ${cam.yawRateRadS}`
+      );
 
       // The same car and setup: nothing again; a new setup object: setup only; respawn: setup and spawn
       const n0 = sock.texts.length;
@@ -1070,6 +1075,21 @@ async function main(): Promise<void> {
     v4.frame({}, 1 / 60, 0);
     await settle();
     check("6d. a built-in car (amg-gt3, code 1): no register; track with walls", s.calls.join() === "start:amg-gt3:?sim=wasm-st,track:t:g:w,setup:0:amg-gt3,spawn:0:1" && v4.ready, s.calls.join());
+    {
+      // The stub's pose turns left at 0.25 rad/s (about world up) heading +X (yaw 90°) at 20 m/s forward, 1 m/s to its left
+      const sp = s.pose as typeof s.pose & { vel?: Float32Array };
+      const h = Math.SQRT1_2;
+      sp.vel = new Float32Array([20, 0, -1]);
+      const camQ = { x: 0, y: h, z: 0, w: h, set: () => undefined };
+      const camP = { x: 0, y: 0, z: 0, set: () => undefined };
+      const ts = { telemetry: { speedMs: 1 }, yawRateRadS: 9, vxMs: 9, vyMs: 9 } as unknown as CameraRigCar;
+      const own = { speedMs: 20 } as unknown as CameraRigCar["telemetry"];
+      const cam = v4.cameraCar(ts, camP, camQ, own);
+      check("6d. the camera's yaw rate is + right (the sim's is + left), V4's body speeds, V4's drawn telemetry", cam.yawRateRadS === -0.25 && Math.abs(cam.vxMs - 20) < 1e-6 && Math.abs(cam.vyMs - 1) < 1e-6 && cam.telemetry === own, `${cam.yawRateRadS} ${cam.vxMs} ${cam.vyMs}`);
+      delete sp.vel;
+      const back = v4.cameraCar(ts, camP, camQ);
+      check("6d. a pose without a velocity: the TS car's yaw rate, body speeds and telemetry", back.yawRateRadS === 9 && back.vxMs === 9 && back.vyMs === 9 && back.telemetry === ts.telemetry);
+    }
     v4.frame({ shiftUp: true, throttle: 1 }, 1 / 60, 1000);
     v4.frame({ throttle: 1 }, 1 / 60, 1010);
     v4.frame({ throttle: 1 }, 1 / 60, 1020);
