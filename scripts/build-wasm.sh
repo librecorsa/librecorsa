@@ -4,6 +4,8 @@
 #   public/wasm/mt/lc-sim-mt.{js,wasm}  SIMD128 + rayon threads on shared memory, nightly
 # Needs: wasm32-unknown-unknown on stable and nightly, rust-src on nightly, and the
 # wasm-bindgen CLI at the exact version pinned in crates/lc-wasm/Cargo.toml.
+# Both build with the workspace's [profile.wasm-release] (fat LTO, one codegen unit, no debug info, no fast-math);
+# wasm-bindgen drops the name and producers sections.
 # Env: LC_WASM_NIGHTLY overrides the nightly toolchain name (default "nightly").
 set -euo pipefail
 
@@ -28,22 +30,22 @@ fi
 
 echo "==> lc-sim-st (stable, +simd128)"
 RUSTFLAGS="-C target-feature=+simd128" \
-  cargo +stable build --release -p lc-wasm --target "$TARGET" --no-default-features \
+  cargo +stable build --profile wasm-release -p lc-wasm --target "$TARGET" --no-default-features \
   --target-dir "$TARGET_DIR_ST"
 rm -rf "$OUT_ST"
-wasm-bindgen --target web --out-dir "$OUT_ST" --out-name lc-sim-st \
-  "$TARGET_DIR_ST/$TARGET/release/lc_wasm.wasm"
+wasm-bindgen --target web --remove-name-section --remove-producers-section --out-dir "$OUT_ST" --out-name lc-sim-st \
+  "$TARGET_DIR_ST/$TARGET/wasm-release/lc_wasm.wasm"
 
 echo "==> lc-sim-mt ($NIGHTLY, +simd128,+atomics,+bulk-memory, build-std)"
 RUSTFLAGS="-C target-feature=+simd128,+atomics,+bulk-memory \
 -C link-arg=--shared-memory -C link-arg=--max-memory=1073741824 -C link-arg=--import-memory \
 -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size \
 -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base" \
-  cargo "+$NIGHTLY" build --release -p lc-wasm --target "$TARGET" --features wasm-threads \
+  cargo "+$NIGHTLY" build --profile wasm-release -p lc-wasm --target "$TARGET" --features wasm-threads \
   -Z build-std=panic_abort,std --target-dir "$TARGET_DIR_MT"
 rm -rf "$OUT_MT"
-wasm-bindgen --target web --out-dir "$OUT_MT" --out-name lc-sim-mt \
-  "$TARGET_DIR_MT/$TARGET/release/lc_wasm.wasm"
+wasm-bindgen --target web --remove-name-section --remove-producers-section --out-dir "$OUT_MT" --out-name lc-sim-mt \
+  "$TARGET_DIR_MT/$TARGET/wasm-release/lc_wasm.wasm"
 
 # ES-module glue: tell Node (and any tool reading these folders) so up front.
 for d in "$OUT_ST" "$OUT_MT"; do
