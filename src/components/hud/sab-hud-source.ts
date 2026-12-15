@@ -112,6 +112,8 @@ export interface SabHudSnapshot {
   brakePadTempC: Float32Array;
   /** 0..1 */
   tyreWear: Float32Array;
+  /** Each wheel's spin (rpm, + rolling forward), FL FR RL RR */
+  wheelRpm: Float32Array;
   radar: RadarContact[];
   /** Valid radar slots this tick */
   radarCount: number;
@@ -279,6 +281,7 @@ export class SabHudRuntime implements HotTelemetrySource {
       brakeDiscTempC: new Float32Array(4),
       brakePadTempC: new Float32Array(4),
       tyreWear: new Float32Array(4),
+      wheelRpm: new Float32Array(4),
       radar: Array.from({ length: RADAR_CONTACTS }, () => ({ valid: false, relX: 0, relZ: 0, relYaw: 0, pos: 0, lapped: false, lapping: false, sameLapAhead: false, blueFlagged: false, bits: 0 })),
       radarCount: 0,
       traces,
@@ -468,6 +471,7 @@ export class SabHudRuntime implements HotTelemetrySource {
       m.wheelSlipAnglesDeg[c] = dv.getFloat32(fb + F.slip_angle_rad.offset + c * F.slip_angle_rad.stride, true) * RAD_TO_DEG;
       m.wheelLoadsN[c] = dv.getFloat32(fb + F.normal_load_n.offset + c * F.normal_load_n.stride, true);
       m.suspensionTravelMm[c] = dv.getFloat32(fb + F.susp_travel_m.offset + c * F.susp_travel_m.stride, true) * 1000;
+      r.wheelRpm[c] = dv.getFloat32(fb + F.wheel_rpm.offset + c * F.wheel_rpm.stride, true);
     }
 
     r.redlineRpm = dv.getFloat32(fb + F.redline_rpm.offset, true);
