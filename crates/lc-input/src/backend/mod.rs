@@ -8,6 +8,8 @@ pub mod evdev_ff;
 pub mod hid_pid;
 pub mod hid_wheels;
 pub mod lg4ff;
+#[cfg(target_os = "linux")]
+pub mod linux;
 pub mod logitech_kf;
 #[cfg(target_os = "macos")]
 pub mod macos;
@@ -170,6 +172,8 @@ pub fn native() -> Option<Box<dyn FfbBackend>> {
     return Some(Box::new(macos::MacBackend::default()));
     #[cfg(target_os = "windows")]
     return Some(Box::new(windows::DirectInputBackend::default()));
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    return Some(Box::new(linux::EvdevBackend));
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     None
 }
