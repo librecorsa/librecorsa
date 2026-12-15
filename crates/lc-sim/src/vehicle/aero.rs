@@ -357,6 +357,7 @@ impl VehiclePhysics {
     /// downforce acts at the axles along the lift direction, the drag at its centre, the side force at its centre of
     /// pressure; downforce and drag lag the air as the V3 aero's do.
     pub fn apply_aero_v4(&mut self, h: f64) {
+        // Built with the car under V4; here only for a car switched to V4 afterwards
         if self.v4_aero.map.is_none() {
             let mut m = alloc::boxed::Box::new(crate::v4::aero_v4::AeroMap4D::from_config(&self.config));
             m.set_clicks(self.v4_aero.clicks);

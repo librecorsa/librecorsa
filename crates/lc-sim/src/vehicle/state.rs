@@ -1342,6 +1342,11 @@ impl VehiclePhysics {
         car.compute_static_geometry();
         car.dynamic_brake_bias = car.brake_bias();
         car.telemetry.brake_bias = car.dynamic_brake_bias;
+        // V4: the 4D aero map is sampled here, with the car, so no step allocates (the first V4 aero step still
+        // builds it for a car switched to V4 after it was built)
+        if car.model == PhysicsModel::V4 && car.config.aero.rh_map.is_none() {
+            car.v4_aero.map = Some(alloc::boxed::Box::new(crate::v4::aero_v4::AeroMap4D::from_config(&car.config)));
+        }
         car
     }
 
