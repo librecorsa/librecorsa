@@ -201,15 +201,16 @@ export function driverAids(
   return finiteDeep(out, "driver aids") as DriverAidsJson;
 }
 
-/** The player's driver layer as the `set_driver_aids` JSON (`DriverAidsJson`) */
 /** The ERS modes V4's live controls take (lc-ai `LiveControls`): any other is left out */
 const V4_ERS_MODES: ReadonlySet<string> = new Set(["PSH", "RAC", "BAL", "LIC", "CHR"]);
 
 /**
  * The cockpit dials the player has on the car now, as V4's live controls (`set_live_controls_json`, lc-ai
  * `LiveControls`): the brake bias, the engine map, the ERS mode (on a car with ERS modes) and the TC, TC2, TC slip-angle
- * and ABS levels, as the TS car holds them after its own clamps and the preset's bans. Every field finite; the ERS mode
- * only when the car has modes and it is one V4 knows, the bias only when the car has one
+ * and ABS levels, and the differential's entry, mid-corner and exit dials on a car with them in the cockpit, as the TS
+ * car holds them after its own clamps and the preset's bans. Every field finite; the ERS mode only when the car has modes
+ * and it is one V4 knows, the bias only when the car has one, the differential only when it is in the cockpit (V4 keeps
+ * the garage's on any other car)
  */
 export function serializeLiveControlsJson(st: LiveTunerState): string {
   const o: Record<string, number | string> = {};
@@ -224,9 +225,15 @@ export function serializeLiveControlsJson(st: LiveTunerState): string {
   num("tc2Level", st.tc2Level);
   num("tcSlipAngleLevel", st.tcSlipAngleLevel);
   num("absLevel", st.absLevel);
+  if (st.hasCockpitDiff) {
+    num("diffEntry", st.diffEntry);
+    num("diffMid", st.diffMid);
+    num("diffExit", st.diffExit);
+  }
   return JSON.stringify(o);
 }
 
+/** The player's driver layer as the `set_driver_aids` JSON (`DriverAidsJson`) */
 export function serializeDriverAidsJson(
   id: CarId | VehicleModelId,
   settings: DriverAidSettings & Pick<PlayerSettings, "assistPreset">,

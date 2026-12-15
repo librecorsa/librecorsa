@@ -225,6 +225,13 @@ const GARAGE_KEYS = ["wing_click_deg", "fuel_default_kg", "fuel_min_kg", "fuel_m
   check("5. no ERS mode on a car without modes, nor one V4 does not know", !("ersMode" in noModes) && !("ersMode" in odd));
   const rear = JSON.parse(serializeLiveControlsJson({ ...st, brakeBiasPct: 0, absLevel: NaN })) as Record<string, unknown>;
   check("5. no bias on a car without one (0), no value that is not finite", !("brakeBiasPct" in rear) && !("absLevel" in rear) && rear.tcLevel === 3, JSON.stringify(rear));
+  const dials = { diffEntry: 7, diffMid: 5, diffExit: 9 };
+  const fixed = JSON.parse(serializeLiveControlsJson({ ...st, ...dials, hasCockpitDiff: false })) as Record<string, unknown>;
+  check("5. no differential dials on a car without them in the cockpit", !("diffEntry" in fixed) && !("diffMid" in fixed) && !("diffExit" in fixed), JSON.stringify(fixed));
+  const f1 = JSON.parse(serializeLiveControlsJson({ ...st, ...dials, hasCockpitDiff: true })) as Record<string, unknown>;
+  check("5. the differential's entry, mid and exit dials on a car with them", f1.diffEntry === 7 && f1.diffMid === 5 && f1.diffExit === 9, JSON.stringify(f1));
+  const badDiff = JSON.parse(serializeLiveControlsJson({ ...st, ...dials, diffMid: NaN, hasCockpitDiff: true })) as Record<string, unknown>;
+  check("5. a differential dial that is not finite is left out", !("diffMid" in badDiff) && badDiff.diffEntry === 7, JSON.stringify(badDiff));
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 aids serializer checks passed.`);
