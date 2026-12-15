@@ -19,8 +19,10 @@
 //!         setAirDensity {rho}, setWind {windXMs, windZMs}, initTrackEvolution {trackLengthM, baseTrackTempC},
 //!         loadCircuit {json}, setOvertakingRules {carIdx, rules}, setFuelUse {carIdx, on}, setWeather {carIdx, json},
 //!         setTyres {carIdx, json}, setAero {carIdx, json}, setRaceSession {carIdx, json}, setDamageLevel {carIdx,
-//!         level}, step {steps}, stateHash, stop {zeroForce}   (a `json` is text or the object itself)
-//! sidecar {type:"ack", id, ...} (step: tickSeq; stateHash: hex) or {type:"error", id, message}
+//!         level}, v4Coverage {carIdx}, step {steps}, stateHash, stop {zeroForce}   (a `json` is text or the
+//!         object itself)
+//! sidecar {type:"ack", id, ...} (step: tickSeq; stateHash: hex; v4Coverage: coverage, the parts of V4 the car
+//!         runs, `SimWorld::v4_coverage_json`'s object) or {type:"error", id, message}
 //! sidecar {type:"ffbStatus", nativeFfbActive, suppressWebHid, errorCode?}   whenever the wheel changes
 //! ```
 //!
@@ -366,6 +368,11 @@ impl Session {
             "setDamageLevel" => {
                 w.set_damage_level(index(m, "carIdx")?, text(m, "level")?)?;
                 Ok(json!({}))
+            }
+            "v4Coverage" => {
+                let idx = index(m, "carIdx")?;
+                let coverage = w.v4_coverage(idx).ok_or_else(|| format!("v4Coverage: no car at grid place {idx}"))?;
+                Ok(json!({ "coverage": coverage }))
             }
             "setAirDensity" => {
                 w.set_air_density(num(m, "rho")?);

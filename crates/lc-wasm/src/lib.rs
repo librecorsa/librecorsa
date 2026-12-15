@@ -229,6 +229,15 @@ impl WasmSimWorld {
         self.world.set_damage_level(car_idx as usize, level).map_err(|e| JsValue::from_str(&e))
     }
 
+    /// Which V4 parts grid place `car_idx`'s car runs, for a debug readout (`SimWorld::v4_coverage_json`): `{v4,
+    /// tyre: [front, rear], aeroMap4d, wishbone: [front, rear], drivelineCn, heaveInerter: [front, rear]}`, as text.
+    ///
+    /// # Errors
+    /// A bad index, or no car there.
+    pub fn v4_coverage_json(&self, car_idx: u32) -> Result<String, JsValue> {
+        self.world.v4_coverage_json(car_idx as usize).map_err(|e| JsValue::from_str(&e))
+    }
+
     /// `steps` fixed steps on the worker's 23,808-byte image of the shared buffer; the tick.
     ///
     /// # Errors

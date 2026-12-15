@@ -1787,6 +1787,24 @@ impl SimWorld {
         Ok(())
     }
 
+    /// Which V4 parts the car at grid place `car_idx` runs, and which it falls back to V3 for
+    /// ([`lc_sim::v4::coverage`]); `None` for an empty place or a bad index.
+    #[must_use]
+    pub fn v4_coverage(&self, car_idx: usize) -> Option<lc_sim::v4::coverage::V4Coverage> {
+        let idx = grid_place(car_idx).ok()?;
+        self.slots.iter().find(|s| usize::from(s.car_index) == idx).map(|s| s.vehicle.v4_coverage())
+    }
+
+    /// [`Self::v4_coverage`] as JSON, for a debug readout: `{v4, tyre: [front, rear], aeroMap4d, wishbone: [front,
+    /// rear], drivelineCn, heaveInerter: [front, rear]}`, all booleans.
+    ///
+    /// # Errors
+    /// A bad index, or no car at the place.
+    pub fn v4_coverage_json(&self, car_idx: usize) -> Result<String, String> {
+        let c = self.v4_coverage(car_idx).ok_or_else(|| format!("v4 coverage: no car at grid place {car_idx}"))?;
+        lc_sim::serde_json::to_string(&c).map_err(|e| e.to_string())
+    }
+
     /// Standing water on the road (mm; not finite or below 0 is dry), for every car now and later that has no weather
     /// of its own ([`Self::set_weather_json`]).
     pub fn set_water_mm(&mut self, water_mm: f64) {
