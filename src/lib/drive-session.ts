@@ -9184,8 +9184,12 @@ export class DriveSession {
         !mpQuali &&
         !isInOnlineRoom(multiplayerSync.status, peersOnTrack) &&
         settingsNow.practiceDamage !== "off";
-      // Laps: summary card, personal best (saved, and raced as the ghost) — practice only
-      if (driving && !aiField && !mpRace && !quali) {
+      // Laps: summary card, personal best (saved, and raced as the ghost) — practice only. Not the TS car's while V4
+      // drives the drawn car: under V4 that car is a shadow on the same inputs, off V4's line, and its laps are not the
+      // ones driven (none saved, raced as a ghost or sent to a board); the lap it is in when V4 lets go counts for nothing
+      if (driving && !aiField && !mpRace && !quali && v4CarTel !== null) {
+        lapRecorder.invalidateCurrentLap();
+      } else if (driving && !aiField && !mpRace && !quali) {
         // The pose the telemetry's lap time is from, not the one drawn this frame (`telemetryPose`)
         const lapPose = physics.telemetryPose;
         const liveTunerNow = physics.telemetry.liveTuner ?? physics.getLiveTunerState?.();
