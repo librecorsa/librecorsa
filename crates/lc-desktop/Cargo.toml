@@ -53,6 +53,12 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 ed25519-dalek = "2"
 # Steam's shortcut ids
 crc32fast = "1"
+# Free space before moving the data folder
+fs4 = { version = "0.13", default-features = false, features = ["sync"] }
+
+[target.'cfg(unix)'.dependencies]
+# Whether a process runs (signal 0), safely
+rustix = { version = "1", default-features = false, features = ["std", "process"] }
 
 [dev-dependencies]
 tokio-tungstenite = "0.29"
