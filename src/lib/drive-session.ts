@@ -182,6 +182,7 @@ import { findHighlights, highlightWindows, MAX_HIGHLIGHTS, MAX_HIGHLIGHTS_PHONE,
 import { drivingInputOf, LAP_SAMPLE_STRIDE, lapConditionsNow, type LapInput, type LapRecording, type LapSummaryData, type ReplayCarState, type ReplayFrame } from "@/lib/sim/lap-types";
 import { V4LapClock, sectorStartsOf } from "@/lib/sim/v4-lap-clock";
 import { V4FfbFeed, v4FfbWanted } from "@/lib/input/v4-ffb";
+import { V4DrawWait, v4DrawWaitWanted } from "@/lib/v4-draw-wait";
 import { V4GridHold } from "@/lib/sim/v4-grid-hold";
 import { MIN_QUALIFYING_LAP_MS } from "@/lib/net/wire";
 import { buildNeutralTelemetryPacket, buildTelemetryPacket, TelemetryOutScheduler, type TelemetryOutPacket } from "@/lib/input/telemetry-out";
@@ -406,6 +407,8 @@ const ULTRA_MIST = { morning: 0.0016, rain: 0.0012, mistHeightM: 18, rainHeightM
  */
 const AIR_SCATTER = { clear: 0.0012, cloud: 0.0002, damp: 0.0003, dusk: 0.0004, rain: 0.0006 } as const;
 
+/** The views that ride on the player's car: V4's late pose at the draw moves them with it (v4-draw-wait.ts) */
+const CAR_RIDING_MODES: ReadonlySet<CameraMode> = new Set<CameraMode>(["chase_close", "chase", "chase_far", "chase_low", "tv_pod", "cockpit_shoulder", "cockpit", "dash", "nose"]);
 /** The onboard views: Ultra's motion blur stays off there (the eye follows the road) */
 const ONBOARD_MODES: ReadonlySet<CameraMode> = new Set<CameraMode>(["cockpit", "cockpit_shoulder", "dash", "nose"]);
 /**
@@ -2241,6 +2244,19 @@ export class DriveSession {
      */
     const v4Ffb = new V4FfbFeed();
     const v4FfbOn = v4Requested && v4FfbWanted(window.location.search);
+    /**
+     * V4's pose read again last thing before the draw, waited for (up to `V4_DRAW_WAIT_CAP_MS`) when the frame's own
+     * command has not come back from the worker and the recent frames left room (v4-draw-wait.ts); never on a phone or
+     * tablet, while the quality governor holds the graphics down or the CPU is under pressure, in a headset or on three
+     * screens. `?v4wait=0`: the pose read once, where the car is posed, as before
+     */
+    const v4WaitOn = v4Requested && v4DrawWaitWanted(window.location.search);
+    const v4DrawWait = new V4DrawWait();
+    const v4LatePos = new THREE.Vector3();
+    const v4LateQuat = new THREE.Quaternion();
+    const v4LateTurn = new THREE.Quaternion();
+    /** The frame's camera rides on the player's car (a chase or onboard view of the drive, not a show's) */
+    let v4CamRides = false;
     /** The wheel had V4's torque last frame: a change zeroes it once (`wheelFfb.stop()`), its shaping starting over */
     let v4FfbRouted = false;
     /**
@@ -7872,6 +7888,7 @@ export class DriveSession {
     }
 
     const animate = (nowMs: number) => {
+      if (v4WaitOn) v4DrawWait.frameStart(performance.now(), nowMs, displayRate.intervalMs);
       // Dev: a frame that took far longer than a frame is a stall worth knowing about (shader compiles, uploads, builds)
       if (process.env.NODE_ENV !== "production" && lastTimeMs > 0 && nowMs - lastTimeMs > 120 && appPhaseNow !== "loading") {
         console.info(`[load] long frame: ${(nowMs - lastTimeMs).toFixed(0)} ms (${appPhaseNow})`);
@@ -8692,9 +8709,8 @@ export class DriveSession {
           if (simHost) simHost.ffbFrame = null;
           wheelFfb.beforeStep(settingsNow.wheel, pads, nowMs, settingsNow.device === "wheel", vehicleNow, v4FfbRoute ? v4Ffb.frame(v4CarTel!) : undefined);
         }
-        // Online, the last frame's contact pushes, now everything before the step has read the car
-        heldContacts.release(physics);
-        if (raceInWorker || carStepped) physics.step(dtSeconds, coolDown.active ? coolDown.inputs() : inputs);
+        // V4's command goes out first, as soon as the frame's inputs are known: the worker steps it while the page does
+        // the rest of the frame, and the draw takes its pose late (v4-draw-wait.ts)
         if (v4Play && driving) {
           syncV4DriverAids(nowMs, inputs.clutchBound !== false);
           const v4Inputs = v4GridHold.inputsFor(
@@ -8705,6 +8721,9 @@ export class DriveSession {
           );
           v4Play.frame(v4Inputs, dtSeconds, nowMs);
         }
+        // Online, the last frame's contact pushes, now everything before the step has read the car
+        heldContacts.release(physics);
+        if (raceInWorker || carStepped) physics.step(dtSeconds, coolDown.active ? coolDown.inputs() : inputs);
         aiField?.update(dtSeconds);
         // (+=: online, the last frame's tail has added the room's AI cars already)
         if (sessionPerf) frameSimMs += performance.now() - simStartMs;
@@ -10544,6 +10563,7 @@ export class DriveSession {
           camFeel
         );
         postFx.setSpeedFx?.(camFeel.vignette, camFeel.radialBlur, feelSettings.vignette > 0 || feelSettings.radialBlur > 0);
+        v4CamRides = !showCamera && driving && !inMenu && !inVr && screensNow === null && CAR_RIDING_MODES.has(mode);
         if (!showCamera) cameraRig.update({
           dt: drawDtS,
           nowMs,
@@ -11307,6 +11327,25 @@ export class DriveSession {
         } else {
           const t0 = loggedFirstFrame && !firstFrameLog ? 0 : performance.now();
           startupMonitor?.begin();
+          // V4's pose read again last thing before the draw: the car (and a view riding on it) turned and moved onto it
+          if (v4WaitOn && v4DrewCar && v4Play && screensNow === null) {
+            const pressure = cpuPressure();
+            const roomMs =
+              touchGraphics || governor.level > 0 || pressure === "serious" || pressure === "critical" ? 0 : v4DrawWait.budgetMs(displayRate.intervalMs);
+            if (v4Play.latePose(v4LatePos, v4LateQuat, roomMs)) {
+              // (late ⊗ early⁻¹: the turn from the pose the frame was built on to the late one)
+              v4LateTurn.copy(v4Quat).invert().premultiply(v4LateQuat);
+              if (v4CamRides) {
+                camera.position.sub(v4Pos).applyQuaternion(v4LateTurn).add(v4LatePos);
+                camera.quaternion.premultiply(v4LateTurn);
+              }
+              carRig.root.position.sub(v4Pos).applyQuaternion(v4LateTurn).add(v4LatePos);
+              carRig.root.quaternion.premultiply(v4LateTurn);
+              v4Pos.copy(v4LatePos);
+              v4Quat.copy(v4LateQuat);
+            }
+            v4DrawWait.noteWait(v4Play.lateWaitMs);
+          }
           // The sun's cached static shadows: this view (not triple screens) and the player's car, which casts only into
           // the cascades its shadow reaches (a trackside camera can see it far off)
           staticShadowFrame.armedFor = screensNow ? null : camera;
@@ -11332,6 +11371,8 @@ export class DriveSession {
             setPassScope(null);
           }
           startupMonitor?.end("render");
+          // (the page's work this frame, the mirror's draw in it: what the next frames' wait is judged against)
+          if (v4WaitOn) v4DrawWait.frameEnd(performance.now());
           if (captureWaiting) {
             const take = captureWaiting;
             captureWaiting = null;

@@ -347,6 +347,12 @@ export class V4PlaySession {
   private sentCarryS = 0;
   /** How far `drawnPose()` last carried the pose forward (s) */
   private leadS = 0;
+  /** The last pose drawn is the one the frame's own command made */
+  private poseOwn = false;
+  /** This frame's command, by its wall time (NaN: none sent this frame) */
+  private sentThisFrameMs = NaN;
+  /** What the last `latePose()` waited (ms) */
+  private lateWaitedMs = 0;
   private readonly hudTaken: AcquiredSlot = { slot: 0, seq: 0 };
   /** The shared buffer as f64s (the HUD frame's `wall_ms` is 8-byte aligned in every slot) */
   private hudF64: Float64Array | null = null;
@@ -583,6 +589,7 @@ export class V4PlaySession {
       return;
     }
     if (this.configuring === null && this.needsConfigure()) this.configure();
+    this.sentThisFrameMs = NaN;
     if (this.phase === "ready") {
       const view = this.drive.transport?.view;
       // A press the sim has read (copy mode: held its time) is let go; new ones join those still waiting
@@ -601,6 +608,7 @@ export class V4PlaySession {
       if (this.drive.sendInput(this.writeCommand)) {
         this.stats.commands++;
         this.noteSent(this.writeDtS, this.writeNowMs);
+        this.sentThisFrameMs = this.writeNowMs;
       }
       this.pushSession(nowMs);
     }
@@ -669,6 +677,7 @@ export class V4PlaySession {
     for (let j = 1; j <= n; j++) {
       const k = (this.sentCount - j) % SENT_RING;
       if (this.sentWallMs[k] === this.hudF64[at]) {
+        this.poseOwn = j === 1 && this.sentWallMs[k] === this.sentThisFrameMs;
         this.leadS = Math.min(this.sentTotalS - this.sentUpToS[k] + this.sentCarryAfterS[k], POSE_LEAD_MAX_S);
         return;
       }
@@ -683,6 +692,7 @@ export class V4PlaySession {
    */
   drawnPose(pos: Vec3Like, quat: QuatLike): boolean {
     this.leadS = 0;
+    this.poseOwn = false;
     // A spawn on its way, or no pose read since its ack: the pose is the car before it
     if (!this.ready || this.poseHidden) return false;
     const bridge = this.drive.coordinator?.bridge;
@@ -706,6 +716,48 @@ export class V4PlaySession {
     const s = Math.sin(h), c = Math.cos(h);
     quat.set(x * c - z * s, w * s + y * c, x * s + z * c, w * c - y * s);
     return true;
+  }
+
+  /**
+   * Car 0's pose read again late in the frame, just before the draw, as `drawnPose()` gives it: first waiting up to
+   * `waitMs` (spinning on the HUD's stamp, which the worker publishes after the pose; never `Atomics.wait` on the page)
+   * for the pose of this frame's own command when it has not come yet (over a shared buffer). Past the wait the pose is the one there is,
+   * carried forward as before, so a late worker costs no frame. WASM only (the sidecar stamps no frames); false as
+   * `drawnPose()`. What it waited: `lateWaitMs`; whether the pose is the frame's own: `drawnOwnInput`
+   */
+  latePose(pos: Vec3Like, quat: QuatLike, waitMs: number): boolean {
+    this.lateWaitedMs = 0;
+    const want = this.sentThisFrameMs;
+    // (over a shared buffer only: in copy mode the pose comes in a message, which no spin on the page lets in)
+    const view = this.drive.transport?.view;
+    if (waitMs > 0 && want === want && view !== undefined && isShared(view.buffer) && !this.hudStampIs(want)) {
+      const t0 = performance.now();
+      const until = t0 + waitMs;
+      let t = t0;
+      do t = performance.now();
+      while (t < until && !this.hudStampIs(want));
+      this.lateWaitedMs = t - t0;
+    }
+    return this.drawnPose(pos, quat);
+  }
+
+  /** The HUD the worker last published is the one of the command sent at `wallMs` (WASM backends) */
+  private hudStampIs(wallMs: number): boolean {
+    const view = this.drive.transport?.view;
+    const backend = this.drive.backend;
+    if (!view || (backend !== "wasm-mt" && backend !== "wasm-st") || !view.acquire("hud", this.hudTaken)) return false;
+    if (this.hudF64 === null || this.hudF64.buffer !== view.buffer) this.hudF64 = new Float64Array(view.buffer);
+    return this.hudF64[(view.hudOffset(this.hudTaken.slot) + HudFrame.f.wall_ms.offset) >> 3] === wallMs;
+  }
+
+  /** What the last `latePose()` waited for the frame's own pose (ms) */
+  get lateWaitMs(): number {
+    return this.lateWaitedMs;
+  }
+
+  /** The pose the last `drawnPose()` / `latePose()` gave is the one this frame's own command made */
+  get drawnOwnInput(): boolean {
+    return this.poseOwn;
   }
 
   /** How far the last `drawnPose()` carried V4's pose forward to the frame's time (s; 0 when it drew none) */

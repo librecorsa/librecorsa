@@ -820,6 +820,26 @@ async function main(): Promise<void> {
         );
         check("7. the newest pose drawn once the worker has run it, carried by under a step, about where the lead had it", drewLate && late >= 0 && late < 0.002 + 1e-9 && gap < 0.05, `${late} ${gap}`);
       }
+      // Read late (v4-draw-wait.ts): in copy mode no wait is spent (the pose comes in a message, which a spin on the page
+      // would not let in), the pose drawn as drawnPose() draws it; once the worker has run the frame's own command, that
+      // pose, not waited for. (The wait itself needs a worker on its own thread: measured in the browser)
+      {
+        v4.frame({ throttle: 0.6 }, 1 / 60, 242 * 16.7);
+        const t0 = performance.now();
+        const drewEarly = v4.latePose(pos, quat, 50);
+        const spent = performance.now() - t0;
+        const early = { waited: v4.lateWaitMs, own: v4.drawnOwnInput, lead: v4.drawnLeadS };
+        await wait();
+        await wait();
+        const drewLate = v4.latePose(pos, quat, 50);
+        const late = { waited: v4.lateWaitMs, own: v4.drawnOwnInput, lead: v4.drawnLeadS };
+        console.log(`      7. late read in copy mode: ${spent.toFixed(2)} ms spent, led ${(early.lead * 1000).toFixed(2)} ms; once the worker ran it, led ${(late.lead * 1000).toFixed(2)} ms`);
+        check(
+          "7. latePose in copy mode spends no wait and draws the led pose; once the worker has run the frame's command, its own pose, carried by under a step",
+          drewEarly && early.waited === 0 && spent < 5 && !early.own && early.lead > 0.01 && drewLate && late.waited === 0 && late.own && late.lead < 0.002 + 1e-9,
+          JSON.stringify({ drewEarly, early, drewLate, late, spent })
+        );
+      }
       const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(quat);
       const hud = v4.controller.sabHud!.getSnapshot();
       console.log(`      7. lc-lmdh drawn ${drawn} frames, x ${maxX.toFixed(2)}, y ${lastY.toFixed(3)}, ${hud.speedKmh.toFixed(1)} km/h, ${v4.stats.commands} commands`);
@@ -851,6 +871,8 @@ async function main(): Promise<void> {
         let onGround = 0;
         const frame = (): void => {
           if (!v4.drawnPose(pos, quat)) return;
+          // (and read again late, as the draw does: a wait asked, the frame's own pose there already)
+          if (v4.latePose(pos, quat, 1)) sink[0] += v4.lateWaitMs + (v4.drawnOwnInput ? 1 : 0);
           v4.drawnVelocity(vel);
           const vis = v4.drawnVisuals(pos, quat, vbase, ground, 1 / 60);
           const cam = v4.cameraCar(camBase, pos, quat, v4.drawnTelemetry());
@@ -874,8 +896,8 @@ async function main(): Promise<void> {
         const per = (best - none) / N;
         const vis = v4.drawnVisuals(pos, quat, vbase, ground, 1 / 60);
         for (const ty of vis?.tyres ?? []) if (ty.onRoad) onGround++;
-        console.log(`      7. drawnPose + drawnVelocity + drawnVisuals (on the ground, ${onGround} of 4 tyres on it) + cameraCar and its reads: ${per.toFixed(2)} B a frame (--expose-gc)`);
-        check("7. drawnPose, drawnVelocity, drawnVisuals on the ground (four collider queries) and cameraCar with the camera's reads: < 2 B a frame", per < 2 && onGround === 4, `${per.toFixed(2)} B, ${onGround} tyres on the ground`);
+        console.log(`      7. drawnPose + latePose + drawnVelocity + drawnVisuals (on the ground, ${onGround} of 4 tyres on it) + cameraCar and its reads: ${per.toFixed(2)} B a frame (--expose-gc)`);
+        check("7. drawnPose, latePose, drawnVelocity, drawnVisuals on the ground (four collider queries) and cameraCar with the camera's reads: < 2 B a frame", per < 2 && onGround === 4, `${per.toFixed(2)} B, ${onGround} tyres on the ground`);
       }
       await v4.dispose();
       check("7. dispose: HUD let go, the road let go of the flux, no warning", huds[huds.length - 1] === null && road[road.length - 1] === "bind null" && warns.length === 0, JSON.stringify(warns));
