@@ -778,7 +778,7 @@ impl VehiclePhysics {
                 w.patch_half_length_m = contact_half_length_m(r0, w.deflection);
                 let trail0 = model.trail_share.map_or(w.patch_half_length_m / 3.0, |t| w.patch_half_length_m * t);
                 if v4 {
-                    // V4: the brush's own trail; the belt carries it to the rim and the rack below
+                    // V4: the brush's own trail; the belt carries it to the rim, and the rack feels it as it is here
                     w.mz = v4o.mz_align;
                     w.mz_rack = w.mz;
                     w.mx = v4o.mx_overturn;
@@ -853,8 +853,11 @@ impl VehiclePhysics {
                 fx = rr.fx_rim;
                 fy = rr.fy_rim;
                 fz_hub = rr.fz_rim;
+                // The hub takes the rim's yaw moment; the rack keeps the patch's aligning moment. The rim's carries the
+                // spinning belt's roll-yaw precession (its roll mode rung by the road's lateral load), 30-120 Hz that
+                // a static rack, with no steering column, inertia or friction to filter it, passed to the wheel five
+                // times as rough as the V3 rack (one Istanbul lap); the patch's moment keeps everything below 12 Hz
                 w.mz = rr.mz_rim;
-                w.mz_rack = rr.mz_rim;
                 // The sidewall's roll moment less the lateral force's own lever, and the load off the belt's lateral shift
                 w.mx = rr.mx_rim - rl * rr.fy_rim + fz * (b.disp[1] + rl * b.rot[0]);
             } else {
