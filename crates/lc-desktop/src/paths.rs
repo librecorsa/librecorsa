@@ -331,6 +331,78 @@ pub fn missing_data_message(dir: &Path, cfg: &Path) -> String {
     )
 }
 
+/// The converter folder to run from (`writableConverter`): `dir`, unless it is inside the macOS app the launcher runs
+/// from, whose files can't change (the converter writes beside itself): then a copy of it in the config folder, kept
+/// until the converter or the launcher changes.
+#[must_use]
+pub fn writable_converter(dir: &Path, version: &str) -> PathBuf {
+    let Some(bundle) = program_dir().as_deref().and_then(app_bundle_of) else { return dir.to_path_buf() };
+    if !crate::datafolder::is_within(dir, &bundle) {
+        return dir.to_path_buf();
+    }
+    let copy = config_dir().join("converter");
+    match mirror_converter(dir, &copy, version) {
+        Ok(()) => copy,
+        Err(e) => {
+            eprintln!("Couldn't copy the converter out of the app ({e}): converting may not work");
+            dir.to_path_buf()
+        }
+    }
+}
+
+/// Copies the converter in `src` to `dst` unless `dst` already holds this one (a stamp of `converter.json` and the
+/// launcher's version): its folders and regular files only (`mirrorConverter`).
+///
+/// # Errors
+/// When `src` has no `converter.json` or the copy fails.
+pub fn mirror_converter(src: &Path, dst: &Path, version: &str) -> io::Result<()> {
+    use sha2::{Digest, Sha256};
+    let manifest = std::fs::read(src.join("converter.json"))?;
+    let mut h = Sha256::new();
+    h.update(version.as_bytes());
+    h.update([0u8]);
+    h.update(&manifest);
+    let stamp: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let stamp_file = dst.join(".librecorsa-stamp");
+    if std::fs::read_to_string(&stamp_file).is_ok_and(|b| b.trim() == stamp) {
+        return Ok(());
+    }
+    match std::fs::remove_dir_all(dst) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    copy_tree(src, dst)?;
+    std::fs::write(stamp_file, format!("{stamp}\n"))
+}
+
+/// Copies a folder's folders and regular files (links and anything else are left behind) to `dst`, which must not
+/// exist, keeping each file's executable bit (`copyTree`).
+///
+/// # Errors
+/// When a folder can't be read or a file can't be written.
+pub fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
+    let meta = std::fs::symlink_metadata(src)?;
+    if meta.is_dir() {
+        std::fs::create_dir_all(dst)?;
+        let mut entries: Vec<_> = std::fs::read_dir(src)?.collect::<Result<_, _>>()?;
+        entries.sort_by_key(std::fs::DirEntry::file_name);
+        for e in entries {
+            copy_tree(&e.path(), &dst.join(e.file_name()))?;
+        }
+    } else if meta.is_file() {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            opts.mode(if meta.permissions().mode() & 0o111 != 0 { 0o755 } else { 0o644 });
+        }
+        let mut out = opts.open(dst)?;
+        io::copy(&mut std::fs::File::open(src)?, &mut out)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -387,5 +459,28 @@ mod tests {
         assert!(config_dir().ends_with(APP_FOLDER_NAME));
         assert_eq!(DATA_CHOICE_FILE, "data-folder.json");
         assert_eq!(clean(Path::new("/a/./b/../c//d")), PathBuf::from("/a/c/d"));
+    }
+
+    #[test]
+    fn the_converter_is_copied_once_per_version() {
+        let root = std::env::temp_dir().join(format!("lc-paths-conv-{}", std::process::id()));
+        let (src, dst) = (root.join("src"), root.join("dst"));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(src.join("lib")).unwrap();
+        std::fs::write(src.join("converter.json"), "{}").unwrap();
+        std::fs::write(src.join("lib/a.py"), "x").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/etc/hosts", src.join("link")).unwrap();
+        mirror_converter(&src, &dst, "1.0.0").unwrap();
+        assert_eq!(std::fs::read_to_string(dst.join("lib/a.py")).unwrap(), "x");
+        assert!(std::fs::symlink_metadata(dst.join("link")).is_err(), "links are left behind");
+        // The same converter and version: not copied again
+        std::fs::write(dst.join("lib/a.py"), "changed").unwrap();
+        mirror_converter(&src, &dst, "1.0.0").unwrap();
+        assert_eq!(std::fs::read_to_string(dst.join("lib/a.py")).unwrap(), "changed");
+        // Another version: copied afresh
+        mirror_converter(&src, &dst, "1.0.1").unwrap();
+        assert_eq!(std::fs::read_to_string(dst.join("lib/a.py")).unwrap(), "x");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

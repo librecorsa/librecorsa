@@ -33,7 +33,7 @@ use tokio::io::AsyncWriteExt as _;
 use tokio::sync::Notify;
 
 use crate::net::{self, FetchError, HttpClient};
-pub use apply::{HANDOFF_ENV, Handoff, Installation, find_installation, parse_handoff, take_handoff};
+pub use apply::{HANDOFF_ENV, Handoff, Installation, Launched, find_installation, parse_handoff, start_launcher, take_handoff};
 pub use release::{Manifest, PublicKey, Target};
 pub use unpack::{UnpackError, UnpackLimits, unpack_update};
 

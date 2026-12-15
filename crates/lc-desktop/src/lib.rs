@@ -37,6 +37,13 @@ pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
 /// The launcher's version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The version a release says it is: the one its build was stamped with (`LIBRECORSA_VERSION` at compile time, as the
+/// Go launcher's `-X main.version`), else `dev`, which never updates itself.
+pub const RELEASE_VERSION: &str = match option_env!("LIBRECORSA_VERSION") {
+    Some(v) => v,
+    None => "dev",
+};
+
 /// `bytes` random bytes from the system's source, in lowercase hex (tokens, codes, temporary names).
 ///
 /// # Panics

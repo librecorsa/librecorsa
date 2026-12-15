@@ -232,6 +232,12 @@ pub struct BrowserProcess {
 }
 
 impl BrowserProcess {
+    /// Its process number.
+    #[must_use]
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
     /// Whether it has ended.
     pub fn exited(&mut self) -> bool {
         !matches!(self.child.try_wait(), Ok(None))
