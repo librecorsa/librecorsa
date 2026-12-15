@@ -1,0 +1,370 @@
+//! The native sidecar over a real WebSocket, as the page drives it (`sidecar-transport.ts`, `v4-transport.ts`):
+//! the hello and its 4400 on a mismatch, the locked V4 scenario replayed request by request with its INPUT frames,
+//! every binary frame decoded back into the shared buffer's image, and the wheel zeroed by `stop {zeroForce:true}`.
+
+mod common;
+
+use std::time::{Duration, Instant};
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use futures_util::{SinkExt, StreamExt};
+use lc_ai::SimWorld;
+use lc_input::backend::dry_run::DryEvent;
+use lc_sim::abi::{
+    self, CarPoseFrame, HudFrame, InputCommand, MAX_GRID_CARS, SAB_FFB_RING_OFFSET, SAB_TOTAL_BYTES, TrackSectorFluxBuffer, WsFrameKind, backend_mode,
+};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+
+type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+const ABI: &str = "5463375fb97ca9880bb57d64cf5bb63dfd2f05aa875bde29f539148e3a601f26";
+const STEPS: u32 = 25;
+
+fn fixture() -> Value {
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../lc-wasm/tests/fixtures/world_scenario_v4.json")).unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+fn unhex(s: &str) -> Vec<u8> {
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// The scenario's command for call `k`, as the page writes one (`world_determinism.rs`).
+#[allow(clippy::cast_possible_truncation)]
+fn command(c: &Value, k: usize) -> InputCommand {
+    let mut cmd = InputCommand::zeroed();
+    cmd.seq = u32::try_from(k + 1).unwrap();
+    cmd.flags = u32::try_from(c["flags"].as_u64().unwrap()).unwrap();
+    cmd.frame_dt_s = f64::from(STEPS) * abi::FIXED_DT_S;
+    cmd.throttle = c["throttle"].as_f64().unwrap() as f32;
+    cmd.brake = c["brake"].as_f64().unwrap() as f32;
+    cmd.steer = c["steer"].as_f64().unwrap() as f32;
+    cmd.folded_frames = 1;
+    cmd
+}
+
+fn command_bytes(cmd: &InputCommand) -> Vec<u8> {
+    let mut b = vec![0u8; size_of::<InputCommand>()];
+    cmd.write_le(&mut b);
+    b
+}
+
+/// The scenario in process: the image after each call, and the final state digest.
+fn in_process(f: &Value, full_2khz: bool) -> (Vec<Vec<u8>>, String) {
+    let mut w = SimWorld::on_flat_ground();
+    w.all_full_2khz = full_2khz;
+    for op in f["ops"].as_array().unwrap() {
+        let n = |k: &str| op[k].as_f64().unwrap();
+        let i = |k: &str| usize::try_from(op[k].as_u64().unwrap()).unwrap();
+        match op["op"].as_str().unwrap() {
+            "setup" => w.load_setup_lcs4(i("car"), &unhex(op["lcs4"].as_str().unwrap())).unwrap(),
+            "spawn" => w.spawn_car(i("car"), u32::try_from(op["vehicle"].as_u64().unwrap()).unwrap(), n("x"), n("y"), n("z"), n("yaw"), n("speed")).unwrap(),
+            "water" => w.set_water_mm(n("mm")),
+            "evolution" => w.init_track_evolution(n("length_m"), n("base_c")),
+            other => panic!("unknown op {other}"),
+        }
+    }
+    let mut image = vec![0u8; SAB_TOTAL_BYTES];
+    let mut images = Vec::new();
+    for (k, c) in f["commands"].as_array().unwrap().iter().enumerate() {
+        command(c, k).write_le(&mut image[abi::sab_cmd_offset(0)..]);
+        abi::write_header_ffb_write_idx(&mut image, 0);
+        w.step_sab_image(&mut image, STEPS).unwrap();
+        images.push(image.clone());
+    }
+    (images, w.state_sha256_hex())
+}
+
+async fn connect(port: u16) -> Ws {
+    let (ws, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}/sim")).await.unwrap();
+    ws
+}
+
+fn hello(abi_sha: &str, abi_version: u32) -> Message {
+    Message::text(json!({"type": "hello", "abiSha256": abi_sha, "abiVersion": abi_version, "wsFrameVersion": 1, "client": "librecorsa-web"}).to_string())
+}
+
+async fn next(ws: &mut Ws) -> Message {
+    tokio::time::timeout(Duration::from_secs(30), ws.next()).await.expect("no message in 30 s").expect("socket ended").expect("socket error")
+}
+
+/// The page's side: what came in so far.
+struct Page {
+    ws: Ws,
+    next_id: u64,
+    texts: Vec<Value>,
+    image: Vec<u8>,
+    frames: usize,
+    hud_modes: Vec<u32>,
+}
+
+impl Page {
+    async fn open(port: u16) -> Self {
+        let mut ws = connect(port).await;
+        ws.send(hello(ABI, 1)).await.unwrap();
+        let mut page = Self { ws, next_id: 1, texts: Vec::new(), image: vec![0; SAB_TOTAL_BYTES], frames: 0, hud_modes: Vec::new() };
+        let h = page.wait_text(|v| v["type"] == "hello").await;
+        assert_eq!((h["abiSha256"].as_str(), h["abiVersion"].as_u64(), h["wsFrameVersion"].as_u64()), (Some(ABI), Some(1), Some(1)));
+        page.wait_text(|v| v["type"] == "ffbStatus").await;
+        page
+    }
+
+    /// Takes one message: a text kept, a binary frame copied into the image as the page's transport does.
+    async fn take(&mut self) -> Option<Value> {
+        match next(&mut self.ws).await {
+            Message::Text(t) => {
+                let v: Value = serde_json::from_str(t.as_str()).unwrap();
+                self.texts.push(v.clone());
+                Some(v)
+            }
+            Message::Binary(b) => {
+                self.on_frame(&b);
+                None
+            }
+            Message::Close(c) => panic!("closed: {c:?}"),
+            _ => None,
+        }
+    }
+
+    fn on_frame(&mut self, b: &[u8]) {
+        let h = abi::decode_ws_frame(b).expect("a frame the page takes");
+        let payload = &b[h.payload_offset..h.payload_offset + h.payload_len as usize];
+        self.frames += 1;
+        match h.kind {
+            WsFrameKind::Poses => {
+                let n = payload.len() / size_of::<CarPoseFrame>();
+                assert!((1..=MAX_GRID_CARS).contains(&n));
+                let at = abi::sab_pose_offset(0, 0);
+                self.image[at..at + payload.len()].copy_from_slice(payload);
+                self.image[at + payload.len()..at + MAX_GRID_CARS * size_of::<CarPoseFrame>()].fill(0);
+            }
+            WsFrameKind::Hud => {
+                assert_eq!(payload.len(), size_of::<HudFrame>());
+                let at = abi::sab_hud_offset(0);
+                self.image[at..at + payload.len()].copy_from_slice(payload);
+                self.hud_modes.push(HudFrame::read_le(payload).backend_mode);
+            }
+            WsFrameKind::Flux => {
+                assert_eq!(payload.len(), size_of::<TrackSectorFluxBuffer>());
+                let at = abi::sab_flux_offset(0);
+                self.image[at..at + payload.len()].copy_from_slice(payload);
+            }
+            WsFrameKind::Ffb => {
+                self.image[SAB_FFB_RING_OFFSET..SAB_FFB_RING_OFFSET + payload.len()].copy_from_slice(payload);
+                abi::write_header_ffb_write_idx(&mut self.image, u32::try_from(payload.len() / 4).unwrap());
+            }
+            WsFrameKind::Input => panic!("INPUT goes the other way"),
+        }
+    }
+
+    async fn wait_text(&mut self, want: impl Fn(&Value) -> bool) -> Value {
+        loop {
+            if let Some(v) = self.take().await {
+                if want(&v) {
+                    return v;
+                }
+            }
+        }
+    }
+
+    /// A request `{...body, type, id}`, answered with its ack (an error fails the test).
+    async fn control(&mut self, kind: &str, mut body: Value) -> Value {
+        let id = self.next_id;
+        self.next_id += 1;
+        body["type"] = json!(kind);
+        body["id"] = json!(id);
+        self.ws.send(Message::text(body.to_string())).await.unwrap();
+        let r = self.wait_text(|v| v["id"] == id).await;
+        assert_eq!(r["type"], "ack", "{kind}: {r}");
+        r
+    }
+
+    async fn input(&mut self, cmd: &InputCommand) {
+        let mut frame = vec![0u8; 16 + size_of::<InputCommand>()];
+        let n = abi::encode_ws_frame(&mut frame, WsFrameKind::Input, cmd.seq, &command_bytes(cmd)).unwrap();
+        self.ws.send(Message::binary(frame[..n].to_vec())).await.unwrap();
+        // The page keeps the command it sent in its own command slot
+        cmd.write_le(&mut self.image[abi::sab_cmd_offset(0)..]);
+    }
+}
+
+/// The scenario over the socket: the images the frames rebuilt (one per call), and the state digest.
+async fn replay(page: &mut Page, f: &Value) -> (Vec<Vec<u8>>, String) {
+    for op in f["ops"].as_array().unwrap() {
+        match op["op"].as_str().unwrap() {
+            "setup" => {
+                let lcs4 = BASE64.encode(unhex(op["lcs4"].as_str().unwrap()));
+                page.control("applySetup", json!({"carIdx": op["car"], "lcs4": lcs4})).await;
+            }
+            "spawn" => {
+                let body = json!({"carIdx": op["car"], "vehicleCode": op["vehicle"], "x": op["x"], "y": op["y"], "z": op["z"], "yawRad": op["yaw"], "speedMs": op["speed"]});
+                page.control("spawnCar", body).await;
+            }
+            "water" => {
+                page.control("setWaterMm", json!({"waterMm": op["mm"]})).await;
+            }
+            "evolution" => {
+                page.control("initTrackEvolution", json!({"trackLengthM": op["length_m"], "baseTrackTempC": op["base_c"]})).await;
+            }
+            other => panic!("unknown op {other}"),
+        }
+    }
+    let mut images = Vec::new();
+    for (k, c) in f["commands"].as_array().unwrap().iter().enumerate() {
+        page.input(&command(c, k)).await;
+        let before = page.frames;
+        let ack = page.control("step", json!({"steps": STEPS})).await;
+        assert_eq!(ack["tickSeq"].as_u64(), Some(u64::from(STEPS) * (k as u64 + 1)));
+        assert_eq!(page.frames - before, 4, "POSES, HUD, FLUX and FFB before the step's ack");
+        images.push(page.image.clone());
+    }
+    let hex = page.control("stateHash", json!({})).await["hex"].as_str().unwrap().to_owned();
+    (images, hex)
+}
+
+fn chain(images: &[Vec<u8>]) -> String {
+    let mut h = Sha256::new();
+    for i in images {
+        h.update(i);
+    }
+    hex(&h.finalize())
+}
+
+/// The image as the simulation wrote it: the sidecar's only change is the HUD's `backend_mode`.
+fn with_mode(image: &[u8], mode: u32) -> Vec<u8> {
+    let mut i = image.to_vec();
+    let at = abi::sab_hud_offset(0) + core::mem::offset_of!(HudFrame, backend_mode);
+    i[at..at + 4].copy_from_slice(&mode.to_le_bytes());
+    i
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn abi_mismatch_closes_4400() {
+    let g = common::game();
+    let s = common::start(&g, true).await;
+    for bad in [hello("00", 1), hello(ABI, 2)] {
+        let mut ws = connect(s.port).await;
+        ws.send(bad).await.unwrap();
+        let Message::Text(t) = next(&mut ws).await else { panic!("hello first") };
+        let h: Value = serde_json::from_str(t.as_str()).unwrap();
+        assert_eq!((h["type"].as_str(), h["abiSha256"].as_str()), (Some("hello"), Some(ABI)));
+        let Message::Close(Some(c)) = next(&mut ws).await else { panic!("close next") };
+        assert_eq!(c.code, CloseCode::from(4400));
+    }
+    // Requests before a hello are refused, and a foreign page can't open the socket
+    let mut ws = connect(s.port).await;
+    ws.send(Message::text(r#"{"type":"stateHash","id":7}"#)).await.unwrap();
+    let Message::Text(t) = next(&mut ws).await else { panic!() };
+    let e: Value = serde_json::from_str(t.as_str()).unwrap();
+    assert_eq!((e["type"].as_str(), e["id"].as_u64()), (Some("error"), Some(7)));
+    let mut req = format!("ws://127.0.0.1:{}/sim", s.port).into_client_request().unwrap();
+    req.headers_mut().insert("origin", "https://evil.example".parse().unwrap());
+    assert!(tokio_tungstenite::connect_async(req).await.is_err());
+    let mut req = format!("ws://127.0.0.1:{}/sim", s.port).into_client_request().unwrap();
+    req.headers_mut().insert("origin", format!("http://localhost:{}", s.port).parse().unwrap());
+    assert!(tokio_tungstenite::connect_async(req).await.is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn v4_scenario_hybrid_is_the_locked_digest() {
+    let f = fixture();
+    let expect = &f["expect"];
+    let g = common::game();
+    let s = common::start(&g, false).await;
+    let mut page = Page::open(s.port).await;
+    let (images, state) = replay(&mut page, &f).await;
+    let (local, local_state) = in_process(&f, false);
+
+    assert_eq!(state, expect["state_sha256"].as_str().unwrap(), "canonical state over the socket");
+    assert_eq!(local_state, state);
+    let sim_mode = HudFrame::read_le(&local[0][abi::sab_hud_offset(0)..]).backend_mode;
+    let rebuilt: Vec<Vec<u8>> = images.iter().map(|i| with_mode(i, sim_mode)).collect();
+    for (k, (a, b)) in rebuilt.iter().zip(&local).enumerate() {
+        assert!(a == b, "call {k}: the frames rebuilt another image");
+    }
+    assert_eq!(hex(&Sha256::digest(rebuilt.last().unwrap())), expect["sab_sha256"].as_str().unwrap());
+    assert_eq!(chain(&rebuilt), expect["sab_chain_sha256"].as_str().unwrap(), "bit for bit, every call");
+
+    let hud = HudFrame::read_le(&images.last().unwrap()[abi::sab_hud_offset(0)..]);
+    assert_eq!(hud.state_hash_lo, u64::from_le_bytes(unhex(&state)[..8].try_into().unwrap()));
+    assert!(page.hud_modes.iter().all(|m| *m == backend_mode::NATIVE_SIDECAR));
+    let flux = TrackSectorFluxBuffer::read_le(&images.last().unwrap()[abi::sab_flux_offset(0)..]);
+    assert_eq!(flux.sector_count, 64);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn v4_scenario_full_2khz_matches_in_process_and_zeroes_the_wheel() {
+    let f = fixture();
+    let g = common::game();
+    let s = common::start(&g, true).await;
+    let mut page = Page::open(s.port).await;
+    let (images, state) = replay(&mut page, &f).await;
+    let (local, local_state) = in_process(&f, true);
+    assert_eq!(state, local_state, "full 2 kHz over the socket = in process");
+    assert_ne!(state, f["expect"]["state_sha256"].as_str().unwrap(), "full 2 kHz is not the hybrid cadence");
+    let sim_mode = HudFrame::read_le(&local[0][abi::sab_hud_offset(0)..]).backend_mode;
+    assert!(images.iter().zip(&local).all(|(a, b)| with_mode(a, sim_mode) == *b));
+    let hud = HudFrame::read_le(&images.last().unwrap()[abi::sab_hud_offset(0)..]);
+    assert_eq!((hud.backend_mode, hud.state_hash_lo), (backend_mode::NATIVE_SIDECAR, u64::from_le_bytes(unhex(&state)[..8].try_into().unwrap())));
+    assert_eq!(TrackSectorFluxBuffer::read_le(&images.last().unwrap()[abi::sab_flux_offset(0)..]).sector_count, 64);
+
+    // The player's force reached the wheel, which says so
+    let until = Instant::now() + Duration::from_secs(5);
+    let log = loop {
+        if let Some(l) = s.backend.log() {
+            if l.forces().iter().any(|f| *f != 0.0) {
+                break l;
+            }
+        }
+        assert!(Instant::now() < until, "no force reached the dry-run wheel");
+        page.input(&command(&f["commands"][0], 99)).await;
+        page.control("step", json!({"steps": 1})).await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    if !page.texts.iter().any(|v| v["type"] == "ffbStatus" && v["nativeFfbActive"] == true) {
+        page.wait_text(|v| v["type"] == "ffbStatus" && v["nativeFfbActive"] == true).await;
+    }
+    let active = page.texts.iter().rev().find(|v| v["type"] == "ffbStatus").unwrap().clone();
+    assert_eq!(active["suppressWebHid"], true, "{active}");
+
+    // stop {zeroForce:true}: zero, and the wheel let go of
+    page.control("stop", json!({"zeroForce": true})).await;
+    let until = Instant::now() + Duration::from_secs(5);
+    while log.events().last() != Some(&DryEvent::StopAndZero) {
+        assert!(Instant::now() < until, "the wheel was not zeroed: {:?}", log.events().last());
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let off = page.wait_text(|v| v["type"] == "ffbStatus" && v["nativeFfbActive"] == false).await;
+    assert_eq!(off["suppressWebHid"], false);
+    assert!(!s.wheel.state().active);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_page_that_goes_leaves_the_wheel_at_zero() {
+    let f = fixture();
+    let g = common::game();
+    let s = common::start(&g, true).await;
+    let mut page = Page::open(s.port).await;
+    replay(&mut page, &f).await;
+    let until = Instant::now() + Duration::from_secs(5);
+    while !s.wheel.state().active {
+        assert!(Instant::now() < until, "the wheel never opened");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let log = s.backend.log().unwrap();
+    drop(page);
+    let until = Instant::now() + Duration::from_secs(5);
+    while log.events().last() != Some(&DryEvent::StopAndZero) {
+        assert!(Instant::now() < until, "the wheel was not zeroed when the page went");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
