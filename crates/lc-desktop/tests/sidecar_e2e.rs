@@ -452,3 +452,107 @@ async fn every_request_the_page_sends() {
     page.control("step", json!({"steps": 5})).await;
     assert_eq!(page.control("stateHash", json!({})).await["hex"].as_str().map(str::len), Some(64));
 }
+
+/// A valid LCTG v1 of `tris` flat triangles, as large as a real circuit's: the synthetic collider's header, layer table
+/// and layer names, with a grid of one cell holding every triangle.
+fn big_lctg(tris: u32) -> Vec<u8> {
+    let synth = BASE64.decode(synth_record("lctg")).unwrap();
+    let u32_at = |at: usize| u32::from_le_bytes(synth[at..at + 4].try_into().unwrap());
+    let layers = u32_at(36) as usize;
+    let table = &synth[64..64 + layers * 64];
+    let names_len = (0..layers).map(|i| u32_at(64 + i * 64 + 48) as usize).sum::<usize>();
+    let names_at = synth.len() - names_len.div_ceil(8) * 8;
+    let names = &synth[names_at..names_at + names_len];
+
+    let mut b = synth[..64].to_vec();
+    let mut put = |at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    put(24, 1); // nx
+    put(28, 1); // nz
+    put(40, tris);
+    put(44, 0); // no UVs
+    put(48, 2); // cellStart: [0, tris]
+    put(52, tris);
+    put(56, 1); // one cell, not split
+    b.extend_from_slice(table);
+    let section = |b: &mut Vec<u8>, bytes: &[u8]| {
+        b.extend_from_slice(bytes);
+        b.resize(b.len().div_ceil(8) * 8, 0);
+    };
+    let f32s = |v: &mut Vec<u8>, xs: &[f32]| xs.iter().for_each(|x| v.extend_from_slice(&x.to_le_bytes()));
+    let (mut tri, mut normal, mut vert_normal) = (Vec::new(), Vec::new(), Vec::new());
+    for t in 0..tris {
+        #[allow(clippy::cast_precision_loss)]
+        let (x, z) = ((t % 200) as f32, (t / 200) as f32);
+        f32s(&mut tri, &[x, 0.0, z, x, 0.0, z + 1.0, x + 1.0, 0.0, z]);
+        f32s(&mut normal, &[0.0, 1.0, 0.0]);
+        f32s(&mut vert_normal, &[0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0]);
+    }
+    section(&mut b, &tri);
+    section(&mut b, &vec![0u8; tris as usize]); // triLayer
+    section(&mut b, &(0..tris).flat_map(|_| (-1i32).to_le_bytes()).collect::<Vec<_>>()); // triUVAt
+    section(&mut b, &[]); // triUV
+    section(&mut b, &normal);
+    section(&mut b, &vert_normal);
+    section(&mut b, &[0u32, tris].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+    section(&mut b, &(0..tris).flat_map(u32::to_le_bytes).collect::<Vec<_>>());
+    section(&mut b, &(-1i32).to_le_bytes()); // cellSplit
+    section(&mut b, &[0u8]); // cellSplitK
+    section(&mut b, names);
+    b
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_real_circuits_collider_loads_over_the_socket() {
+    // Larger than the old 1 MiB limit, as Istanbul Park's ~11 MB of base64 is
+    let lctg = big_lctg(40_000);
+    SimWorld::on_flat_ground().load_track_lctg(&lctg).expect("the synthetic collider is valid");
+    let encoded = BASE64.encode(&lctg);
+    assert!(encoded.len() > 2 << 20, "{} bytes of base64", encoded.len());
+    let g = common::game();
+    let s = common::start(&g, true).await;
+    let mut page = Page::open(s.port, Drive::Lockstep).await;
+    page.control("loadTrack", json!({"lctg": encoded})).await;
+    // Still answering afterwards, on the collider it was sent
+    page.control("loadCar", json!({"carIdx": 0, "vehicleCode": 0, "x": 10.5, "y": 0.6, "z": 10.5, "yawRad": 0.0, "speedMs": 0.0})).await;
+    page.control("step", json!({"steps": 5})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn at_most_four_pages_hold_the_sidecar() {
+    use lc_desktop::server::MAX_SIM_SESSIONS;
+    use tokio_tungstenite::tungstenite::Error;
+    let g = common::game();
+    let s = common::start(&g, true).await;
+    let mut open = Vec::new();
+    for _ in 0..MAX_SIM_SESSIONS {
+        open.push(Page::open(s.port, Drive::Lockstep).await);
+    }
+    match tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{}/sim", s.port)).await {
+        Err(Error::Http(r)) => assert_eq!(r.status(), 503),
+        other => panic!("a fifth page got {other:?}"),
+    }
+    // One page goes: its place is free again as soon as the sidecar sees it close
+    let mut first = open.remove(0);
+    first.ws.close(None).await.unwrap();
+    drop(first);
+    let until = Instant::now() + Duration::from_secs(5);
+    let fifth = loop {
+        match tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{}/sim", s.port)).await {
+            Ok((ws, _)) => break ws,
+            Err(Error::Http(r)) if r.status() == 503 && Instant::now() < until => tokio::time::sleep(Duration::from_millis(10)).await,
+            Err(e) => panic!("the freed place wasn't given back: {e:?}"),
+        }
+    };
+    drop(fifth);
+    // Pages that simply vanish give theirs back too
+    drop(open);
+    let until = Instant::now() + Duration::from_secs(5);
+    let mut again = Vec::new();
+    while again.len() < MAX_SIM_SESSIONS {
+        match tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{}/sim", s.port)).await {
+            Ok((ws, _)) => again.push(ws),
+            Err(Error::Http(r)) if r.status() == 503 && Instant::now() < until => tokio::time::sleep(Duration::from_millis(10)).await,
+            Err(e) => panic!("{} of {MAX_SIM_SESSIONS} places came back: {e:?}", again.len()),
+        }
+    }
+}

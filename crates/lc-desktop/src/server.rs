@@ -14,7 +14,7 @@
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use axum::Router;
@@ -93,6 +93,8 @@ pub struct Services {
 /// What every handler shares.
 struct Shared {
     config: Arc<ServerConfig>,
+    /// `/sim` sockets open now (at most [`MAX_SIM_SESSIONS`])
+    sim_sessions: Arc<AtomicUsize>,
     site: Option<Arc<Site>>,
     session: Option<Arc<crate::session::Session>>,
     api: Option<Arc<crate::api::LauncherApi>>,
@@ -124,7 +126,7 @@ pub fn router_with(config: Arc<ServerConfig>, services: Services) -> Router {
         mods = config.mods_dir.as_deref().and_then(|d| crate::mods::ModsFolder::new(d, None).ok()).map(Arc::new);
     }
     let session = session.or_else(|| api.as_ref().map(|a| Arc::clone(&a.session)));
-    let shared = Arc::new(Shared { config, site, session, api, mods });
+    let shared = Arc::new(Shared { config, sim_sessions: Arc::default(), site, session, api, mods });
     Router::new()
         .route(SIM_PATH, axum::routing::any(sim))
         .fallback(files)
@@ -207,6 +209,36 @@ fn method_allowed(m: &Method, path: Option<&str>, site: bool) -> bool {
         || path.is_some_and(|p| p.starts_with("/__launcher/"))
 }
 
+/// The largest `/sim` message (and frame): a real circuit's collider, base64 in `loadTrack`, runs to several MB.
+pub const SIM_MAX_MESSAGE_BYTES: usize = 32 << 20;
+/// How many `/sim` sockets may be open at once; another gets 503 until one closes. Each runs a world of its own.
+pub const MAX_SIM_SESSIONS: usize = 4;
+
+/// One `/sim` socket's place among [`MAX_SIM_SESSIONS`], given back when it is dropped: when the socket's task ends,
+/// however it ends, or with the upgrade if the socket never opens.
+struct SimSlot(Arc<AtomicUsize>);
+
+impl SimSlot {
+    fn take(open: &Arc<AtomicUsize>) -> Option<Self> {
+        let mut n = open.load(Ordering::Acquire);
+        loop {
+            if n >= MAX_SIM_SESSIONS {
+                return None;
+            }
+            match open.compare_exchange_weak(n, n + 1, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => return Some(Self(Arc::clone(open))),
+                Err(now) => n = now,
+            }
+        }
+    }
+}
+
+impl Drop for SimSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// `/sim`: the sidecar's WebSocket, for pages this server served (a browser always sends their Origin).
 async fn sim(State(s): State<Arc<Shared>>, headers: HeaderMap, upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>) -> Response {
     let config = &s.config;
@@ -221,8 +253,14 @@ async fn sim(State(s): State<Arc<Shared>>, headers: HeaderMap, upgrade: Result<W
             return text(StatusCode::FORBIDDEN, "the sidecar only takes the game's own pages".to_owned());
         }
     }
+    let Some(slot) = SimSlot::take(&s.sim_sessions) else {
+        return text(StatusCode::SERVICE_UNAVAILABLE, format!("the sidecar already has {MAX_SIM_SESSIONS} pages open"));
+    };
     let sc = config.sidecar.clone();
-    upgrade.max_message_size(1 << 20).on_upgrade(move |socket| sidecar::serve_socket(socket, sc))
+    upgrade.max_message_size(SIM_MAX_MESSAGE_BYTES).max_frame_size(SIM_MAX_MESSAGE_BYTES).on_upgrade(move |socket| async move {
+        let _slot = slot;
+        sidecar::serve_socket(socket, sc).await;
+    })
 }
 
 async fn files(State(s): State<Arc<Shared>>, req: Request<Body>) -> Response {
