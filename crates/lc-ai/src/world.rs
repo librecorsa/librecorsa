@@ -67,6 +67,9 @@ pub const DEFAULT_TRACK_TEMP_C: f64 = 30.0;
 pub const INCIDENT_RING: usize = 64;
 /// An AI car this damaged is parked (`overall >= 0.85`, no pit lane to fix it).
 const WRECKED_OVERALL: f64 = 0.85;
+/// A car this far below the track under it has fallen through the world (launched over a barrier where there is no
+/// ground): it is put back (`LOST_BELOW_TRACK_M` of `F12026CarSim`).
+pub const LOST_BELOW_TRACK_M: f64 = 15.0;
 
 /// The ground the cars drive on.
 #[derive(Debug)]
@@ -146,6 +149,11 @@ pub struct CarSlot {
     /// The devices of the player's last input frame, which the driver layer reads; `None`: the caller's steer is a
     /// wheel, mouse or touch's.
     pub devices: Option<DriverDevices>,
+    /// The car's last sane place, `[x, z, forward x, forward z]`: where it goes back to when lost on a road with no AI
+    /// track.
+    sane_pose: [f64; 4],
+    /// Times the car has been put back after its state blew up or it fell through the world.
+    pub recoveries: u32,
 }
 
 impl CarSlot {
@@ -164,6 +172,7 @@ impl CarSlot {
             Mulberry32::new(damage_seed(code)),
             contact_box.centre_ahead_m,
         );
+        let sane_pose = [vehicle.position.x, vehicle.position.z, vehicle.ez.x, vehicle.ez.z];
         Self {
             vehicle,
             contact_box,
@@ -186,6 +195,8 @@ impl CarSlot {
             garage: None,
             aids: None,
             devices: None,
+            sane_pose,
+            recoveries: 0,
         }
     }
 
@@ -200,6 +211,46 @@ impl CarSlot {
     pub fn code(&self) -> &str {
         let n = self.car_code.iter().position(|&b| b == 0).unwrap_or(4);
         core::str::from_utf8(&self.car_code[..n]).unwrap_or("")
+    }
+
+    /// `recoverIfLost`: the integration blew up (a non-finite or impossible state, [`VehiclePhysics::state_is_sane`]) or
+    /// the car fell [`LOST_BELOW_TRACK_M`] through the world. It goes back on the track, stopped, at its last place
+    /// along the lap (the AI track's centre at its last lap distance; on a road without one, its last sane place and
+    /// heading), on the tyres it had where their state is one a tyre can have, and the world steps on. True if it did.
+    fn recover_if_lost(&mut self, env: &VehicleEnv<'_>, ai: Option<AiView<'_>>) -> bool {
+        let v = &self.vehicle;
+        let s = if self.road.s_m.is_finite() { self.road.s_m } else { 0.0 };
+        let sane = v.state_is_sane();
+        let fell = sane && ai.is_some_and(|a| v.position.y < a.track.world_pos(s, 0.0).1 - LOST_BELOW_TRACK_M);
+        if sane && !fell {
+            self.sane_pose = [v.position.x, v.position.z, v.ez.x, v.ez.z];
+            return false;
+        }
+        let (x, z, yaw) = if let Some(a) = ai {
+            let (x, _, z) = a.track.world_pos(s, 0.0);
+            (x, z, a.track.heading_rad(s))
+        } else {
+            let [x, z, fx, fz] = self.sane_pose;
+            (x, z, lc_math::det64::atan2(fx, fz))
+        };
+        self.vehicle.reset(x, z, yaw, 0.0, true, env.ground, env.walls);
+        // What steered it carried the blow-up in its integrators: the driver starts again from the centre of the road
+        if let Some(d) = self.driver.as_mut() {
+            *d = AiDriverState::new(Arc::clone(&d.plan), d.cfg);
+            if let Some(a) = ai {
+                d.hold_lane(a.track, s, 0.0);
+            }
+        }
+        if let Some(c) = self.control.as_mut() {
+            c.reset();
+        }
+        if let Some(a) = self.aids.as_mut() {
+            a.reset(&self.vehicle);
+        }
+        self.last_steer = 0.0;
+        self.wall_hit = None;
+        self.recoveries += 1;
+        true
     }
 
     /// Phase 1: one fixed step of this car alone.
@@ -230,6 +281,9 @@ impl CarSlot {
         }
         self.last_steer = if vin.steer.is_finite() { vin.steer } else { 0.0 };
         self.vehicle.step(FIXED_DT, &vin, env);
+        if self.recover_if_lost(env, ai) {
+            return;
+        }
         if self.control.is_none()
             && self.driver.is_none()
             && let Some(aids) = self.aids.as_mut()
