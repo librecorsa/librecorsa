@@ -112,12 +112,22 @@ impl WasmSimWorld {
         self.world.load_setup_lcs4(car_idx as usize, bytes).map_err(|e| js_err(&e))
     }
 
-    /// Registers the car `vehicle_code` names from its config JSON.
+    /// Registers the car `vehicle_code` names from its JSON, passed through as it is: a bare car config, or the
+    /// envelope `{"config": {...}, "garage": {...}}` with the car's garage tables (`SimWorld::register_car_config_json`).
     ///
     /// # Errors
-    /// The JSON is not a car config.
+    /// The JSON is not a car config, or the envelope's garage does not read.
     pub fn register_car_config_json(&mut self, vehicle_code: u32, json: &str) -> Result<(), JsValue> {
         self.world.register_car_config_json(vehicle_code, json).map_err(|e| js_err(&e))
+    }
+
+    /// The player's driver layer for grid place `car_idx` (`SimWorld::set_driver_aids`): the JSON
+    /// `serializeDriverAidsJson` writes, or the flat form, as text.
+    ///
+    /// # Errors
+    /// A bad index, or JSON that is not a driver layer.
+    pub fn set_driver_aids(&mut self, car_idx: u16, json: &str) -> Result<(), JsValue> {
+        self.world.set_driver_aids(usize::from(car_idx), json).map_err(|e| JsValue::from_str(&e))
     }
 
     /// A car of `vehicle_code` at grid place `car_idx`.

@@ -26,6 +26,9 @@
 
 extern crate alloc;
 
+/// The JSON crate the configs are read with, for the crates that read registrations and driver layers beside them.
+pub use serde_json;
+
 pub mod abi;
 pub mod aero_road_frame;
 pub mod aero_wake;

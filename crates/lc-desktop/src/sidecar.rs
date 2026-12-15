@@ -15,8 +15,8 @@
 //!         a mismatch: the hello, then close 4400
 //! page    {type, id, ...}  loadTrack {trackId} | {lctg, lctw?} (base64), loadCar (= spawnCar), applySetup
 //!         {carIdx, lcs4}, registerCarConfig {vehicleCode, json}, spawnCar {carIdx, vehicleCode, x, y, z, yawRad,
-//!         speedMs}, setWaterMm {waterMm}, initTrackEvolution {trackLengthM, baseTrackTempC}, step {steps},
-//!         stateHash, stop {zeroForce}
+//!         speedMs}, set_driver_aids {car_idx, json} (ack {applied: true}), setWaterMm {waterMm},
+//!         initTrackEvolution {trackLengthM, baseTrackTempC}, step {steps}, stateHash, stop {zeroForce}
 //! sidecar {type:"ack", id, ...} (step: tickSeq; stateHash: hex) or {type:"error", id, message}
 //! sidecar {type:"ffbStatus", nativeFfbActive, suppressWebHid, errorCode?}   whenever the wheel changes
 //! ```
@@ -325,6 +325,15 @@ impl Session {
                 };
                 w.register_car_config_json(code, &config).map_err(|e| e.to_string())?;
                 Ok(json!({}))
+            }
+            "set_driver_aids" => {
+                let aids = match m.get("json") {
+                    Some(Value::String(s)) => s.clone(),
+                    Some(v @ Value::Object(_)) => v.to_string(),
+                    _ => return Err("set_driver_aids: json missing".to_owned()),
+                };
+                w.set_driver_aids(index(m, "car_idx")?, &aids)?;
+                Ok(json!({ "applied": true }))
             }
             "spawnCar" | "loadCar" => {
                 w.spawn_car(index(m, "carIdx")?, code(m, "vehicleCode")?, num(m, "x")?, num(m, "y")?, num(m, "z")?, num(m, "yawRad")?, num(m, "speedMs")?)

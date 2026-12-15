@@ -28,8 +28,9 @@ use lc_sim::abi::{
     TrackSectorFluxBuffer, aero_mode, aero_queue_flag, hud_flag, input_flag, pose_flag, radar_flag,
 };
 use lc_sim::aero_wake::{AeroWakeState, WakeEmitterCar, evaluate_aero_wake_deficit};
-use lc_sim::config::builtin::{GarageTables, builtin_car};
+use lc_sim::config::builtin::{GarageError, GarageTables, builtin_car};
 use lc_sim::PhysicsModel;
+use lc_sim::serde_json;
 use lc_sim::v4::wake_v4::{LagrangianWakeTrail, WakeEmitterV4, WakeSampleV4, sample_wake_field};
 use lc_sim::config::{CarPhysicsConfig, ConfigError, DamperSettingsUnits};
 use lc_sim::setup_wire::{ChassisSetup, SetupWireError, decode_chassis_setup_wire};
@@ -44,6 +45,7 @@ use sha2::{Digest, Sha256};
 use crate::contact_box::{ContactBox, contact_box_of_vehicle};
 use crate::control::{AiCarControl, AiControlCarState, KNOCK_LATERAL_MS, KNOCK_WALL_MS, KNOCK_YAW_RADS};
 use crate::driver::{AiDriverConfig, AiDriverState, CarProjection};
+use crate::driver_aids::{DriverAids, DriverAidsConfig, DriverDevices};
 use crate::planner::DrivePlan;
 use crate::spline::AiTrack;
 use crate::damage::{
@@ -138,6 +140,12 @@ pub struct CarSlot {
     evolution: TrackEvolutionSample,
     /// The garage's view of the car: its baseline, its tables and the setup on it.
     garage: Option<SlotGarage>,
+    /// The player's driver layer (steering assist, rim-rate limit, TC, ABS) on a car the caller drives; `None`: the
+    /// car drives on the raw inputs.
+    pub aids: Option<Box<DriverAids>>,
+    /// The devices of the player's last input frame, which the driver layer reads; `None`: the caller's steer is a
+    /// wheel, mouse or touch's.
+    pub devices: Option<DriverDevices>,
 }
 
 impl CarSlot {
@@ -176,6 +184,8 @@ impl CarSlot {
             wall_hit: None,
             evolution: TrackEvolutionSample::default(),
             garage: None,
+            aids: None,
+            devices: None,
         }
     }
 
@@ -212,9 +222,20 @@ impl CarSlot {
             }
         } else if let (Some(d), Some(a)) = (self.driver.as_mut(), ai) {
             vin = d.compute_ai_input(a.track, &self.vehicle, a.me, a.cars, f64::INFINITY, FIXED_DT);
+        } else if let Some(aids) = self.aids.as_mut() {
+            // The player's own hands: through the driver layer
+            let devices = self.devices.unwrap_or(DriverDevices { steer: vin.steer, ..DriverDevices::default() });
+            vin = aids.command(&self.vehicle, &vin, &devices, self.last_steer, FIXED_DT);
+            aids.before_step(&self.vehicle);
         }
         self.last_steer = if vin.steer.is_finite() { vin.steer } else { 0.0 };
         self.vehicle.step(FIXED_DT, &vin, env);
+        if self.control.is_none()
+            && self.driver.is_none()
+            && let Some(aids) = self.aids.as_mut()
+        {
+            aids.after_step(&self.vehicle, FIXED_DT);
+        }
         let mut hit = None;
         self.vehicle.drain_events(|e| {
             if let VehicleEvent::WallImpact { speed_ms, local_x, local_z } = e {
@@ -278,10 +299,13 @@ pub struct SimWorld {
     steps: u64,
     incidents: [ContactIncident; INCIDENT_RING],
     incident_count: u64,
-    /// Cars registered at run time by `vehicle_code` (a later registration of a code replaces it).
-    configs: Vec<(u32, CarPhysicsConfig)>,
+    /// Cars registered at run time by `vehicle_code`, with their garage tables (a later registration of a code
+    /// replaces it).
+    configs: Vec<(u32, CarPhysicsConfig, GarageTables)>,
     /// The setup each grid place gets (kept for a car spawned later).
     setups: [Option<ChassisSetup>; MAX_GRID_CARS],
+    /// The driver layer each grid place gets (kept for a car spawned later); `None`: raw inputs.
+    driver_aids: [Option<DriverAidsConfig>; MAX_GRID_CARS],
     /// Standing water on the road (mm).
     water_mm: f64,
     /// The player's FFB samples of the current `step_sab_image` call, oldest first from `ffb_head`.
@@ -321,6 +345,7 @@ impl SimWorld {
             incident_count: 0,
             configs: Vec::new(),
             setups: [None; MAX_GRID_CARS],
+            driver_aids: core::array::from_fn(|_| None),
             water_mm: 0.0,
             ffb: [0.0; FFB_RING_LEN],
             ffb_len: 0,
@@ -394,6 +419,9 @@ impl SimWorld {
             s.contact_steps = 0;
             if let Some(c) = s.control.as_mut() {
                 c.reset();
+            }
+            if let Some(a) = s.aids.as_mut() {
+                a.reset(&s.vehicle);
             }
         }
         self.incident_count = 0;
@@ -931,6 +959,8 @@ pub enum WorldError {
     Setup(SetupWireError),
     /// A car config that does not parse.
     Config(ConfigError),
+    /// A registration envelope whose `garage` (or shape) is not one.
+    Garage(GarageError),
     /// A grid place outside `0..MAX_GRID_CARS`.
     CarIndex(u32),
     /// A `vehicle_code` with no built-in or registered car.
@@ -949,6 +979,7 @@ impl fmt::Display for WorldError {
             Self::Track(e) => write!(f, "track blob: {e:?}"),
             Self::Setup(e) => write!(f, "setup: {e}"),
             Self::Config(e) => write!(f, "car config: {e:?}"),
+            Self::Garage(e) => write!(f, "car registration: {e}"),
             Self::CarIndex(i) => write!(f, "car index {i} is not 0..{MAX_GRID_CARS}"),
             Self::UnknownVehicle(c) => write!(f, "vehicle code {c} names no built-in or registered car"),
             Self::BadPose => write!(f, "spawn position, heading or speed is not finite"),
@@ -1019,7 +1050,8 @@ impl SetupBase {
 #[derive(Clone, Debug)]
 struct SlotGarage {
     base: SetupBase,
-    /// The built-in car's tables; `None` for a car registered as JSON (no fuel, steering-ratio or toe tables).
+    /// The car's fuel, steering-ratio, toe and diff tables: a built-in car's own, a registered car's from its
+    /// envelope (or [`GarageTables::REGISTERED_DEFAULT`]). `None` only before a car is spawned at the place.
     tables: Option<GarageTables>,
     /// The setup on the car now.
     chassis: ChassisSetup,
@@ -1144,6 +1176,19 @@ fn apply_chassis_setup(v: &mut VehiclePhysics, g: &mut SlotGarage, setup: &Chass
     v.refresh_static_geometry();
 }
 
+/// The player's steering devices from a command, for the driver layer.
+fn driver_devices_of(c: &InputCommand) -> DriverDevices {
+    let f = |x: f32| if x.is_finite() { f64::from(x) } else { 0.0 };
+    DriverDevices {
+        steer: f(c.steer),
+        pad_steer: f(c.pad_steer),
+        kb_steer: f(c.kb_steer),
+        steer_left: f(c.steer_left),
+        steer_right: f(c.steer_right),
+        rim: c.flags & input_flag::STEER_RIM != 0,
+    }
+}
+
 /// The player's inputs from a command: pedals, steer and the buttons held (the car finds their presses itself).
 fn vehicle_inputs_of(c: &InputCommand) -> VehicleInputs {
     let f = |x: f32| if x.is_finite() { f64::from(x) } else { 0.0 };
@@ -1197,6 +1242,26 @@ fn finite32(x: f64) -> f32 {
     if x.is_finite() { x as f32 } else { 0.0 }
 }
 
+/// A registration's config and garage tables: a bare config, or a `{"config", "garage"}` envelope (a config has no
+/// `config` field: it refuses unknown fields, so the two never mix).
+fn registered_car_of_json(json: &str) -> Result<(CarPhysicsConfig, GarageTables), WorldError> {
+    if let Ok(serde_json::Value::Object(mut obj)) = serde_json::from_str::<serde_json::Value>(json)
+        && obj.get("config").is_some_and(serde_json::Value::is_object)
+    {
+        if let Some(k) = obj.keys().find(|k| *k != "config" && *k != "garage") {
+            return Err(WorldError::Garage(GarageError(format!("envelope has no field {k:?}"))));
+        }
+        let garage = match obj.get("garage") {
+            None | Some(serde_json::Value::Null) => GarageTables::REGISTERED_DEFAULT,
+            Some(g) => GarageTables::from_json_value(g).map_err(WorldError::Garage)?,
+        };
+        let config = CarPhysicsConfig::from_json_value(obj.remove("config").unwrap_or_default()).map_err(WorldError::Config)?;
+        return Ok((config, garage));
+    }
+    // A bare config, read from the text as before
+    Ok((CarPhysicsConfig::from_json_str(json).map_err(WorldError::Config)?, GarageTables::REGISTERED_DEFAULT))
+}
+
 /// A car's render pose.
 #[allow(clippy::cast_possible_truncation)]
 fn pose_frame_of(slot: &CarSlot) -> CarPoseFrame {
@@ -1204,7 +1269,8 @@ fn pose_frame_of(slot: &CarSlot) -> CarPoseFrame {
     let t = &v.telemetry;
     let w = &v.wheels;
     let mut p = CarPoseFrame::zeroed();
-    p.pos = [v.position.x, v.position.y, v.position.z];
+    // The model origin (CG less `cg_height` along body up), which the renderer places the body mesh at
+    p.pos = [v.model_position.x, v.model_position.y, v.model_position.z];
     p.quat = [v.quaternion.x, v.quaternion.y, v.quaternion.z, v.quaternion.w];
     p.vel = [v.velocity.x as f32, v.velocity.y as f32, v.velocity.z as f32];
     p.yaw_rate = v.angular_velocity.y as f32;
@@ -1273,16 +1339,57 @@ fn write_hud_v4(h: &mut HudFrame, slot: &CarSlot) {
 }
 
 impl SimWorld {
-    /// Registers (or replaces) the car `vehicle_code` names, from its config JSON: any fleet or modded car, without
-    /// carrying it in the bundle. A registered code wins over a built-in one.
+    /// Registers (or replaces) the car `vehicle_code` names, from its JSON: any fleet or modded car, without
+    /// carrying it in the bundle. A registered code wins over a built-in one. The JSON is either
+    ///
+    /// - a bare `CarPhysicsConfig`, which gets [`GarageTables::REGISTERED_DEFAULT`] (a 30 kg fuel load, the 12.6
+    ///   steering ratio, no static toe, the diff set in the garage), or
+    /// - an envelope `{"config": CarPhysicsConfig, "garage": {...}}` (`v4-aids-serializer.ts`
+    ///   `serializeCarConfigEnvelopeJson`), `garage` optional, read by [`GarageTables::from_json_value`].
     ///
     /// # Errors
-    /// [`WorldError::Config`] when the JSON is not a car config.
+    /// [`WorldError::Config`] when the JSON (or the envelope's `config`) is not a car config, [`WorldError::Garage`]
+    /// when the envelope has a field other than `config` and `garage` or its `garage` does not read. The car
+    /// registered before stays.
     pub fn register_car_config_json(&mut self, vehicle_code: u32, json: &str) -> Result<(), WorldError> {
-        let config = CarPhysicsConfig::from_json_str(json).map_err(WorldError::Config)?;
-        match self.configs.iter_mut().find(|(c, _)| *c == vehicle_code) {
-            Some(entry) => entry.1 = config,
-            None => self.configs.push((vehicle_code, config)),
+        let (config, garage) = registered_car_of_json(json)?;
+        match self.configs.iter_mut().find(|(c, ..)| *c == vehicle_code) {
+            Some(entry) => {
+                entry.1 = config;
+                entry.2 = garage;
+            }
+            None => self.configs.push((vehicle_code, config, garage)),
+        }
+        Ok(())
+    }
+
+    /// The player's driver layer for grid place `car_idx`, from its JSON (`driver_aids::DriverAidsConfig`): the
+    /// steering assist, the rim-rate limit, the TC and the ABS, and the gearbox automation onto the car. It is kept
+    /// for the place, so a car spawned there later gets it; the car there now gets it at once, its controllers from
+    /// rest. A layer that is off (`enabled: false`) takes it away: the car drives on the raw inputs again.
+    ///
+    /// # Errors
+    /// A bad index, or JSON that is not a driver layer (the message names the field); the layer before stays.
+    pub fn set_driver_aids(&mut self, car_idx: usize, json: &str) -> Result<(), String> {
+        let idx = grid_place(car_idx).map_err(|e| e.to_string())?;
+        let config = DriverAidsConfig::from_json_str(json)?;
+        let config = config.enabled.then_some(config);
+        if let Some(slot) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
+            slot.aids = config.clone().map(|c| Box::new(DriverAids::new(c, &mut slot.vehicle)));
+        }
+        self.driver_aids[idx] = config;
+        Ok(())
+    }
+
+    /// The steering devices of grid place `car_idx`'s next steps, for [`Self::step_500hz`] (`step_sab_image` reads
+    /// them off the input frame): which of keys, stick, wheel, mouse or touch steers, for the driver layer.
+    ///
+    /// # Errors
+    /// [`WorldError::CarIndex`]; nothing is set when no car is there.
+    pub fn set_driver_devices(&mut self, car_idx: usize, devices: DriverDevices) -> Result<(), WorldError> {
+        let idx = grid_place(car_idx)?;
+        if let Some(slot) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
+            slot.devices = Some(devices);
         }
         Ok(())
     }
@@ -1335,12 +1442,15 @@ impl SimWorld {
             return Err(WorldError::BadPose);
         }
         let builtin = builtin_car(vehicle_code);
-        let config = match self.configs.iter().find(|(c, _)| *c == vehicle_code) {
-            Some((_, c)) => c.clone(),
-            None => CarPhysicsConfig::from_json_str(builtin.ok_or(WorldError::UnknownVehicle(vehicle_code))?.json).map_err(WorldError::Config)?,
+        // A registration's config and tables, else the built-in car's
+        let (config, tables) = match self.configs.iter().find(|(c, ..)| *c == vehicle_code) {
+            Some((_, c, g)) => (c.clone(), *g),
+            None => {
+                let b = builtin.ok_or(WorldError::UnknownVehicle(vehicle_code))?;
+                (CarPhysicsConfig::from_json_str(b.json).map_err(WorldError::Config)?, b.garage)
+            }
         };
-        // The garage's tables only for a built-in car that was not replaced by a registration
-        let tables = builtin.filter(|_| !self.configs.iter().any(|(c, _)| *c == vehicle_code)).map(|b| b.garage);
+        let tables = Some(tables);
         let mut g = SlotGarage { base: SetupBase::of(&config), tables, chassis: ChassisSetup::default() };
         let mut options = VehiclePhysicsOptions::new(config);
         options.model = self.physics_model;
@@ -1364,6 +1474,8 @@ impl SimWorld {
             slot.car_index = idx as u8;
         }
         slot.garage = Some(g);
+        // The place's driver layer, from rest
+        slot.aids = self.driver_aids[idx].clone().map(|c| Box::new(DriverAids::new(c, &mut slot.vehicle)));
         match self.slots.binary_search_by_key(&slot.car_index, |s| s.car_index) {
             Ok(k) => self.slots[k] = slot,
             Err(k) => self.slots.insert(k, slot),
@@ -1410,6 +1522,7 @@ impl SimWorld {
         let player_slot = self.slots.iter().position(|s| s.car_index == 0);
         if let Some(k) = player_slot {
             inputs[k] = player;
+            self.slots[k].devices = Some(driver_devices_of(&cmd));
         }
         self.ffb_len = 0;
         self.ffb_head = 0;
@@ -1515,6 +1628,14 @@ impl SimWorld {
             }
             if t.engine_stalled {
                 flags |= hud_flag::ENGINE_STALLED;
+            }
+            if let Some(a) = slot.aids.as_ref().map(|a| a.activity()) {
+                if a.tc_active() {
+                    flags |= hud_flag::TC_ACTIVE;
+                }
+                if a.abs_active() {
+                    flags |= hud_flag::ABS_ACTIVE;
+                }
             }
             h.flag_bits = flags;
             h.ambient_temp_c = v.ambient_c as f32;
@@ -1794,5 +1915,326 @@ mod v4_wake_world_tests {
         }
         println!("V3 {CARS} cars: {v3}");
         assert_ne!(first.as_deref(), Some(v3.as_str()));
+    }
+}
+
+#[cfg(test)]
+mod pose_frame_tests {
+    use super::*;
+    use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26};
+
+    /// The model origin a pose must carry: the CG less `cg_height` along the body's up axis.
+    fn model_origin(v: &VehiclePhysics) -> [f64; 3] {
+        let h = v.config.chassis.cg_height;
+        [v.position.x - v.ey.x * h, v.position.y - v.ey.y * h, v.position.z - v.ey.z * h]
+    }
+
+    fn assert_pose_is_model_origin(slot: &CarSlot, when: &str) {
+        let v = &slot.vehicle;
+        let p = pose_frame_of(slot);
+        let want = model_origin(v);
+        for k in 0..3 {
+            assert!((p.pos[k] - want[k]).abs() < 1e-12, "{when}: pos {:?} vs model origin {want:?}", p.pos);
+        }
+        // Below the CG by its height, not at it
+        let drop = v.position.y - p.pos[1];
+        assert!(drop > 0.5 * v.config.chassis.cg_height, "{when}: pose only {drop} m below the CG");
+    }
+
+    #[test]
+    fn the_pose_carries_the_model_origin_from_spawn_on() {
+        for model in [PhysicsModel::V3, PhysicsModel::V4] {
+            for code in [VEHICLE_CODE_LC26, VEHICLE_CODE_AMG_GT3] {
+                let mut w = SimWorld::on_flat_ground();
+                w.set_physics_model(model);
+                w.spawn_car(0, code, 1.0, 0.0, 5.0, 0.3, 0.0).expect("spawns");
+                assert_pose_is_model_origin(&w.cars()[0], "at spawn, before any step");
+                let mut inputs: [VehicleInputs; MAX_GRID_CARS] = core::array::from_fn(|_| VehicleInputs::default());
+                inputs[0].throttle = 0.6;
+                inputs[0].steer = 0.2;
+                for _ in 0..500 {
+                    w.step_500hz(&inputs);
+                }
+                assert_pose_is_model_origin(&w.cars()[0], "after 1 s of driving");
+                // Settled on flat ground the model origin sits near the road: within the ride height and tyre
+                // squash of y = 0, well below the CG
+                let p = pose_frame_of(&w.cars()[0]);
+                assert!(p.pos[1].abs() < 0.15, "{model:?} {code}: model origin {} m off the road", p.pos[1]);
+                // Respawning resets it at once
+                w.spawn_car(0, code, -4.0, 0.0, 20.0, 0.0, 0.0).expect("respawns");
+                assert_pose_is_model_origin(&w.cars()[0], "after a respawn");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod registration_tests {
+    use super::*;
+    use lc_math::det64;
+    use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26};
+    use lc_sim::config::{AMG_GT3_JSON, LC26_TUNED_JSON};
+
+    const CODE: u32 = 40;
+
+    /// The digest of a car of `code` after 600 steps of a launch and a weave, with a setup that moves the fuel, toe and
+    /// steering ratio.
+    fn drive(w: &mut SimWorld, code: u32) -> String {
+        let setup = ChassisSetup { fuel_delta_kg: 12.0, toe_front_deg: 0.05, steer_ratio_delta: 1.0, ..ChassisSetup::default() };
+        w.load_setup_lcs4(0, &lc_sim::setup_wire::encode_chassis_setup_wire_array(&setup)).expect("setup decodes");
+        w.spawn_car(0, code, 0.0, 0.0, 0.0, 0.0, 30.0).expect("spawns");
+        let mut inputs: [VehicleInputs; MAX_GRID_CARS] = core::array::from_fn(|_| VehicleInputs::default());
+        for s in 0..600u32 {
+            let t = f64::from(s) / 500.0;
+            inputs[0] = VehicleInputs { throttle: 0.8, steer: 0.2 * det64::sin(t * 5.0), ..VehicleInputs::default() };
+            w.step_500hz(&inputs);
+        }
+        w.state_sha256_hex()
+    }
+
+    fn envelope(config: &str, garage: &str) -> String {
+        format!("{{\"config\": {config},\n\"garage\": {garage}}}")
+    }
+
+    #[test]
+    fn an_envelope_with_a_built_in_cars_tables_drives_as_the_built_in_car() {
+        let lc26_garage = r#"{"wing_click_deg":[0.1,0.14],"fuel_default_kg":40,"fuel_min_kg":5,"fuel_max_kg":110,"steer_ratio_base":11,"static_toe_deg":[0,0],"cockpit_diff":true}"#;
+        for model in [PhysicsModel::V3, PhysicsModel::V4] {
+            let mut built_in = SimWorld::on_flat_ground();
+            built_in.set_physics_model(model);
+            let want = drive(&mut built_in, VEHICLE_CODE_LC26);
+            let mut registered = SimWorld::on_flat_ground();
+            registered.set_physics_model(model);
+            registered.register_car_config_json(CODE, &envelope(LC26_TUNED_JSON, lc26_garage)).expect("registers");
+            assert_eq!(drive(&mut registered, CODE), want, "{model:?}: the LC26 as an envelope");
+            // A bare config has no cockpit diff and the GT3's tables: not the built-in LC26
+            let mut bare = SimWorld::on_flat_ground();
+            bare.set_physics_model(model);
+            bare.register_car_config_json(CODE, LC26_TUNED_JSON).expect("registers");
+            assert_ne!(drive(&mut bare, CODE), want, "{model:?}: the bare LC26 config");
+            // A bare GT3 config gets the GT3's own tables
+            let mut gt3 = SimWorld::on_flat_ground();
+            gt3.set_physics_model(model);
+            let want_gt3 = drive(&mut gt3, VEHICLE_CODE_AMG_GT3);
+            let mut bare_gt3 = SimWorld::on_flat_ground();
+            bare_gt3.set_physics_model(model);
+            bare_gt3.register_car_config_json(CODE, AMG_GT3_JSON).expect("registers");
+            assert_eq!(drive(&mut bare_gt3, CODE), want_gt3, "{model:?}: the bare GT3 config");
+        }
+    }
+
+    #[test]
+    fn the_envelopes_garage_reaches_the_car() {
+        let mut w = SimWorld::on_flat_ground();
+        // A bare config: never an empty tank
+        w.register_car_config_json(CODE, AMG_GT3_JSON).expect("registers");
+        w.spawn_car(0, CODE, 0.0, 0.0, 0.0, 0.0, 0.0).expect("spawns");
+        assert_eq!(w.cars()[0].vehicle.fuel_mass_kg(), 30.0);
+        // The short names: fuel, toe and steering ratio
+        let garage = r#"{"fuel_kg": 18.5, "static_toe_deg": [-0.12, 0.2], "steer_ratio": 14.0, "cockpit_diff": false}"#;
+        w.register_car_config_json(CODE, &envelope(AMG_GT3_JSON, garage)).expect("registers");
+        w.spawn_car(0, CODE, 0.0, 0.0, 0.0, 0.0, 0.0).expect("spawns");
+        let v = &w.cars()[0].vehicle;
+        let deg = core::f64::consts::PI / 180.0;
+        assert_eq!(v.fuel_mass_kg(), 18.5);
+        assert_eq!((v.static_toe_rad.front, v.static_toe_rad.rear), (-0.12 * deg, 0.2 * deg));
+        let lock = v.max_steer_rad;
+        // A steering-ratio change scales the lock on the envelope's ratio
+        w.load_setup_lcs4(0, &lc_sim::setup_wire::encode_chassis_setup_wire_array(&ChassisSetup { steer_ratio_delta: 2.0, ..ChassisSetup::default() }))
+            .expect("setup decodes");
+        let v = &w.cars()[0].vehicle;
+        assert!((v.max_steer_rad - lock * 14.0 / 16.0).abs() < 1e-12, "lock {} from {lock}", v.max_steer_rad);
+        // No garage at all in an envelope is the registered default
+        w.register_car_config_json(CODE, &format!("{{\"config\": {AMG_GT3_JSON}}}")).expect("registers");
+        w.spawn_car(0, CODE, 0.0, 0.0, 0.0, 0.0, 0.0).expect("spawns");
+        assert_eq!(w.cars()[0].vehicle.fuel_mass_kg(), 30.0);
+        // Refusals leave the registration as it was
+        for bad in [
+            envelope(AMG_GT3_JSON, r#"{"fuel_kg": -3}"#),
+            envelope(AMG_GT3_JSON, r#"{"toe": [0, 0]}"#),
+            format!("{{\"config\": {AMG_GT3_JSON}, \"extra\": 1}}"),
+            envelope("{}", "{}"),
+            "{}".to_owned(),
+        ] {
+            assert!(w.register_car_config_json(CODE, &bad).is_err(), "{bad:.60} registered");
+        }
+        w.spawn_car(0, CODE, 0.0, 0.0, 0.0, 0.0, 0.0).expect("spawns");
+        assert_eq!(w.cars()[0].vehicle.fuel_mass_kg(), 30.0);
+    }
+}
+
+#[cfg(test)]
+mod driver_aids_tests {
+    use super::*;
+    use crate::driver_aids::{DriverDevices, SteeringSource};
+    use lc_math::det64;
+    use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26};
+
+    const SEMI_PRO: &str = r#"{"enabled": true, "tc_level": 3, "tc2_level": 4, "abs_level": 3}"#;
+
+    fn world(code: u32, speed_ms: f64, aids: Option<&str>) -> SimWorld {
+        let mut w = SimWorld::on_flat_ground();
+        if let Some(j) = aids {
+            w.set_driver_aids(0, j).expect("aids read");
+        }
+        w.spawn_car(0, code, 0.0, 0.0, 0.0, 0.0, speed_ms).expect("spawns");
+        w
+    }
+
+    fn drive(w: &mut SimWorld, steps: u32, input: VehicleInputs, devices: Option<DriverDevices>) {
+        let mut inputs: [VehicleInputs; MAX_GRID_CARS] = core::array::from_fn(|_| VehicleInputs::default());
+        inputs[0] = input;
+        if let Some(d) = devices {
+            w.set_driver_devices(0, d).expect("place");
+        }
+        for _ in 0..steps {
+            w.step_500hz(&inputs);
+        }
+    }
+
+    fn max_rear_slip(w: &mut SimWorld, steps: u32, input: VehicleInputs) -> f64 {
+        let mut inputs: [VehicleInputs; MAX_GRID_CARS] = core::array::from_fn(|_| VehicleInputs::default());
+        inputs[0] = input;
+        let mut m = 0.0f64;
+        for _ in 0..steps {
+            w.step_500hz(&inputs);
+            let wh = &w.cars()[0].vehicle.wheels;
+            m = m.max(wh[2].slip_ratio.max(wh[3].slip_ratio));
+        }
+        m
+    }
+
+    #[test]
+    fn aids_that_are_off_leave_the_car_on_its_raw_inputs() {
+        let input = VehicleInputs { throttle: 1.0, steer: 0.3, ..VehicleInputs::default() };
+        let mut raw = world(VEHICLE_CODE_LC26, 20.0, None);
+        drive(&mut raw, 400, input, None);
+        let mut off = world(VEHICLE_CODE_LC26, 20.0, Some(r#"{"enabled": false, "tc_level": 6}"#));
+        drive(&mut off, 400, input, None);
+        assert!(off.cars()[0].aids.is_none());
+        assert_eq!(off.state_sha256_hex(), raw.state_sha256_hex());
+        // Taken away again after it was on
+        let mut w = world(VEHICLE_CODE_LC26, 20.0, Some(SEMI_PRO));
+        assert!(w.cars()[0].aids.is_some());
+        w.set_driver_aids(0, "{}").unwrap();
+        assert!(w.cars()[0].aids.is_none());
+    }
+
+    #[test]
+    fn tc_holds_a_launch_the_raw_car_spins_up_and_leaves_a_clean_one_alone() {
+        let input = VehicleInputs { throttle: 1.0, ..VehicleInputs::default() };
+        for code in [VEHICLE_CODE_LC26, VEHICLE_CODE_AMG_GT3] {
+            let mut raw_w = world(code, 0.0, None);
+            let raw = max_rear_slip(&mut raw_w, 1500, input);
+            let mut w = world(code, 0.0, Some(SEMI_PRO));
+            let held = max_rear_slip(&mut w, 1500, input);
+            let (v_raw, v_tc) = (raw_w.cars()[0].vehicle.speed_ms(), w.cars()[0].vehicle.speed_ms());
+            println!("car {code}: rear slip raw {raw:.3}, TC 3 {held:.3}; {v_raw:.1} vs {v_tc:.1} m/s after 3 s");
+            if raw > 0.12 {
+                // The LC26 spins its rears up flat out; TC 3 holds them near their peak
+                assert!(held < 0.75 * raw, "car {code}: TC let {held} through, raw {raw}");
+            } else {
+                // The GT3's launch does not spin up: TC 3 takes nothing from it
+                assert!(held <= raw + 1e-9 && v_tc > 0.98 * v_raw, "car {code}: TC took a clean launch ({v_tc} vs {v_raw} m/s)");
+            }
+            assert!(v_tc > 15.0, "car {code}: TC held it to {v_tc} m/s");
+        }
+    }
+
+    #[test]
+    fn abs_keeps_the_fronts_off_lock_where_the_raw_car_locks() {
+        let input = VehicleInputs { brake: 1.0, ..VehicleInputs::default() };
+        let lock = |w: &mut SimWorld| {
+            let mut inputs: [VehicleInputs; MAX_GRID_CARS] = core::array::from_fn(|_| VehicleInputs::default());
+            inputs[0] = input;
+            let mut worst = 0.0f64;
+            let mut abs_seen = false;
+            for _ in 0..600 {
+                w.step_500hz(&inputs);
+                let c = &w.cars()[0];
+                if c.vehicle.speed_ms() > 10.0 {
+                    worst = worst.max(-c.vehicle.wheels[0].slip_ratio).max(-c.vehicle.wheels[1].slip_ratio);
+                }
+                abs_seen |= c.aids.as_ref().is_some_and(|a| a.activity().abs_active());
+            }
+            (worst, abs_seen)
+        };
+        let (raw, _) = lock(&mut world(VEHICLE_CODE_AMG_GT3, 50.0, None));
+        let (held, seen) = lock(&mut world(VEHICLE_CODE_AMG_GT3, 50.0, Some(SEMI_PRO)));
+        println!("GT3 front lock from 180 km/h: raw {raw:.3}, ABS 3 {held:.3}");
+        assert!(seen, "the ABS never acted");
+        assert!(held < 0.5 * raw && held < 0.3, "ABS 3 let the fronts reach {held} (raw {raw})");
+    }
+
+    #[test]
+    fn a_held_key_turns_the_car_right_within_the_fronts_grip() {
+        for kmh in [80.0, 180.0] {
+            let mut w = world(VEHICLE_CODE_LC26, kmh / 3.6, Some(SEMI_PRO));
+            let keys = DriverDevices { steer: 1.0, kb_steer: 1.0, ..DriverDevices::default() };
+            let input = VehicleInputs { throttle: 0.35, steer: 1.0, ..VehicleInputs::default() };
+            drive(&mut w, 750, input, Some(keys));
+            let c = &w.cars()[0];
+            let v = &c.vehicle;
+            assert_eq!(c.aids.as_ref().unwrap().source(), Some(SteeringSource::Keyboard));
+            // Right is − yaw about +y; the assist holds the rack short of full lock and the car does not spin
+            let yaw = v.angular_velocity.y;
+            let beta = det64::atan2(v.velocity.dot(v.ex), v.velocity.dot(v.ez)).abs();
+            println!("{kmh} km/h: steer {:.3}, yaw {yaw:.3} rad/s, beta {beta:.3}", c.last_steer);
+            assert!(yaw < -0.05, "{kmh} km/h: yaw {yaw}");
+            assert!(c.last_steer > 0.0 && c.last_steer < 1.0, "{kmh} km/h: steer {}", c.last_steer);
+            assert!(beta < 0.2, "{kmh} km/h: slid to {beta} rad");
+        }
+    }
+
+    #[test]
+    fn the_rack_follows_a_mouse_at_the_hands_speed_and_a_rim_at_once() {
+        let mut w = world(VEHICLE_CODE_AMG_GT3, 20.0, Some(SEMI_PRO));
+        let lock_deg = w.cars()[0].vehicle.config.chassis.max_road_wheel_deg * 12.6;
+        let mouse = DriverDevices { steer: 1.0, ..DriverDevices::default() };
+        drive(&mut w, 1, VehicleInputs { steer: 1.0, ..VehicleInputs::default() }, Some(mouse));
+        let step = 900.0 / lock_deg * FIXED_DT;
+        assert!((w.cars()[0].last_steer - step).abs() < 1e-12, "{} vs {step}", w.cars()[0].last_steer);
+        let rim = DriverDevices { steer: -0.7, rim: true, ..DriverDevices::default() };
+        drive(&mut w, 1, VehicleInputs { steer: -0.7, ..VehicleInputs::default() }, Some(rim));
+        assert_eq!(w.cars()[0].last_steer, -0.7);
+    }
+
+    #[test]
+    fn the_layer_stays_with_its_place_and_restarts_on_a_spawn() {
+        let mut w = SimWorld::on_flat_ground();
+        // Set before the car is there, kept for its spawn, with the gearbox automation onto the car
+        w.set_driver_aids(0, r#"{"enabled": true, "tc_level": 5, "auto_shift": false, "auto_clutch": false}"#).unwrap();
+        w.spawn_car(0, VEHICLE_CODE_LC26, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+        let c = &w.cars()[0];
+        assert!(c.aids.is_some() && !c.vehicle.auto_shift && !c.vehicle.auto_clutch);
+        drive(&mut w, 300, VehicleInputs { throttle: 1.0, ..VehicleInputs::default() }, None);
+        // A respawn starts its controllers from rest; the determinism holds through it
+        w.spawn_car(0, VEHICLE_CODE_LC26, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+        let fresh = DriverAids::new(w.driver_aids[0].clone().unwrap(), &mut w.slots[0].vehicle);
+        // (Debug text: the learned peak's base starts as NaN, which is never equal to itself)
+        assert_eq!(format!("{:?}", w.cars()[0].aids.as_ref().unwrap()), format!("{:?}", Box::new(fresh)));
+        let run = || {
+            let mut w = world(VEHICLE_CODE_LC26, 30.0, Some(SEMI_PRO));
+            let keys = DriverDevices { steer: -1.0, kb_steer: -1.0, ..DriverDevices::default() };
+            drive(&mut w, 500, VehicleInputs { throttle: 1.0, steer: -1.0, ..VehicleInputs::default() }, Some(keys));
+            w.state_sha256_hex()
+        };
+        assert_eq!(run(), run());
+    }
+
+    #[test]
+    fn the_hud_lights_tc_while_it_cuts() {
+        let mut w = world(VEHICLE_CODE_LC26, 0.0, Some(SEMI_PRO));
+        let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+        let mut cmd = InputCommand::zeroed();
+        cmd.throttle = 1.0;
+        cmd.write_le(&mut sab[abi::sab_cmd_offset(0)..]);
+        let mut lit = false;
+        for _ in 0..30 {
+            w.step_sab_image(&mut sab, 25).unwrap();
+            let h = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
+            lit |= h.flag_bits & hud_flag::TC_ACTIVE != 0;
+        }
+        assert!(lit, "TC never lit on a flat-out standing start");
     }
 }

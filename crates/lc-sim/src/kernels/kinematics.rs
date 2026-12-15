@@ -93,9 +93,9 @@ pub struct CornerPose {
     pub kpi_rad: f64,
     /// Caster, rad (+ = top rearward).
     pub caster_rad: f64,
-    /// Scrub radius at the ground, m (+ = kingpin ground point inboard of the contact).
+    /// Scrub radius at the ground along the wheel's spin axis, m (+ = kingpin ground point inboard of the contact).
     pub scrub_m: f64,
-    /// Mechanical trail at the ground, m (+ = kingpin ground point ahead of the contact).
+    /// Mechanical trail at the ground along the wheel's heading, m (+ = kingpin ground point ahead of the contact).
     pub trail_m: f64,
     /// Spring/pushrod length, m.
     pub spring_length_m: f64,
@@ -285,8 +285,13 @@ impl DoubleWishbone {
         let caster_rad = det64::atan2(-kp.z, kp.y);
         let s_ground = (contact.y - lbj.y) / kp.y;
         let kp_ground = lbj + kp * s_ground;
-        let scrub_m = kp_ground.x - contact.x;
-        let trail_m = kp_ground.z - contact.z;
+        // Scrub and trail in the steered wheel's own ground axes (along its spin axis and its heading), not the
+        // chassis': at lock, the chassis axes turn some of the scrub into trail
+        let inboard = Vec3::new(axle.x, 0.0, axle.z).try_normalize()?;
+        let heading = Vec3::new(-inboard.z, 0.0, inboard.x);
+        let offset = kp_ground - contact;
+        let scrub_m = offset.dot(inboard);
+        let trail_m = offset.dot(heading);
 
         // Velocity kinematics per unit lower-arm angle.
         let d_lbj = k.cross(lbj - hp.car_bottom_front);

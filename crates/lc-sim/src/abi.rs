@@ -324,9 +324,13 @@ abi_struct! {
 
 abi_struct! {
     /// Render pose of one car.
+    ///
+    /// Every per-wheel `[_; 4]` array is in the vehicle's wheel order `[FL, FR, RL, RR]`: index 0 and 2 are the
+    /// left wheels (`wheels[i].is_left`, `i % 2 == 0`, body +x) and 0, 1 the fronts (`i < 2`).
     #[repr(C, align(64))]
     pub struct CarPoseFrame (size = 192, align = 64) {
-        /// World position, m.
+        /// World position of the model origin, m: the centre of mass less `cg_height` along the body's up axis
+        /// (`Vehicle::model_position`), so a renderer places the body mesh without knowing the CG height.
         pos: [f64; 3] = 0,
         /// Orientation `[x, y, z, w]`.
         quat: [f64; 4] = 24,
@@ -348,13 +352,13 @@ abi_struct! {
         brake: f32 = 92,
         /// Wheel spin angle, rad (FL, FR, RL, RR).
         wheel_spin_rad: [f32; 4] = 96,
-        /// Hub height, m.
+        /// Hub height, m (FL, FR, RL, RR).
         wheel_hub_y: [f32; 4] = 112,
-        /// Normalised combined slip.
+        /// Normalised combined slip (FL, FR, RL, RR).
         wheel_slip_norm: [f32; 4] = 128,
-        /// Water thrown per wheel.
+        /// Water thrown per wheel (FL, FR, RL, RR).
         wheel_water_flux: [f32; 4] = 144,
-        /// °C.
+        /// Brake disc surface, °C (FL, FR, RL, RR).
         brake_disc_temp_c: [f32; 4] = 160,
         /// Grid index.
         car_index: u16 = 176,
@@ -362,7 +366,7 @@ abi_struct! {
         gear: i8 = 178,
         /// Active aero mode.
         active_aero_mode: u8 = 179,
-        /// Surface code under each wheel.
+        /// Surface code under each wheel (FL, FR, RL, RR).
         surface_codes: [u8; 4] = 180,
         /// Pose flag bits.
         flags: u32 = 184,
@@ -508,7 +512,9 @@ abi_struct! {
         drs_or_aero_queue: u32 = 248,
         /// Padding.
         _pad_sec: u32 = 252,
-        /// °C, `[corner][inner, mid, outer]`.
+        // Every per-corner array from here to `susp_travel_m` is in the wheel order `[FL, FR, RL, RR]`
+        // (index 0 and 2 are the left wheels, `wheels[i].is_left`).
+        /// °C, `[corner][inner, mid, outer]`, corners FL, FR, RL, RR.
         tyre_surface_temp_c: [[f32; 3]; 4] = 256,
         /// °C, `[corner][inner, mid, outer]`.
         tyre_bulk_temp_c: [[f32; 3]; 4] = 304,
