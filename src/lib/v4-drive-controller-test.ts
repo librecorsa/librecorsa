@@ -1341,6 +1341,18 @@ async function main(): Promise<void> {
     vK.frame({}, 1 / 60, 68);
     vK.frame({}, 1 / 60, 85);
     check("6e. then baked and bound once, live told on a change only", asph.calls.join() === "bake 0,bind true,live 0,live 64", asph.calls.join());
+    // preload(): baked and bound before driving; the first driving frame bakes nothing again
+    const asphP = asphaltSpy();
+    const sP = new StubDrive();
+    sP.coordinator.trackFlux = { webgpu: true, texture: {} };
+    const vP = (await mk(sP, { vehicle: "amg-gt3", chassis }, { ground, walls: null }, [], { renderer: () => R, webgpuKit: () => ({ ...kit, v4Asphalt: asphP }), trackLine: () => ({ samples: [], totalLengthM: 1000 }) }))!;
+    vP.preload();
+    const preBaked = asphP.calls.join();
+    vP.frame({}, 1 / 60, 0);
+    vP.frame({}, 1 / 60, 17);
+    await settle();
+    check("6e. preload: baked and bound (flux weight 0) before the first frame, not baked again by driving", preBaked === "bake 0,bind true,live 0" && asphP.calls.filter((c) => c.startsWith("bake")).length === 1, `${preBaked} | ${asphP.calls.join()}`);
+    await vP.dispose();
 
     // A change of car: the old car not drawn from that frame, nor until the new one's first pose
     const pp = { x: 0, y: 0, z: 0, set(a: number, b: number, c: number) { this.x = a; this.y = b; this.z = c; } };

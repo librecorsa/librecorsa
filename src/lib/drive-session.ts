@@ -346,7 +346,7 @@ import { WorkerAiField } from "@/lib/sim/runtime/worker-ai-field";
 import type { AiRace, FieldCarRestorePose } from "@/lib/sim/ai-race";
 import { startSimWorker } from "@/lib/sim/runtime/worker-sim-host";
 import { steeringAssistSettings } from "@/lib/sim/steering-assist";
-import { serializeDriverAidsJson } from "@/lib/v4-aids-serializer";
+import { effectiveChassisSetup, serializeDriverAidsJson, v4SetupMode, type V4SetupMode } from "@/lib/v4-aids-serializer";
 import { applyTimeTrial, factoryTuner, lowestFuelSetup, putFactoryTuner, putFixedAero, runsFixedSetup, timeTrialRealism, weekTimeHeld, type TimeTrialRules } from "@/lib/sim/time-trial";
 import { PlayerAidLevels } from "@/lib/sim/player-aids";
 import { neutralControl, neutralWords } from "@/lib/input/neutral-control";
@@ -2203,17 +2203,16 @@ export class DriveSession {
      * V4 sends a setup again on a new one
      */
     let v4ChassisFrom: ChassisSetup | null = null;
-    let v4ChassisMode = "";
+    let v4ChassisMode: V4SetupMode | null = null;
     let v4Chassis: ChassisSetup = this.snapshot.chassisSetup;
     const v4EffectiveChassis = (): ChassisSetup => {
-      const mode = timeTrialOn() ? (timeTrial?.fixedSetup ? "trial-fixed" : "trial") : raceFixedOn() ? "race-fixed" : "own";
+      const mode = v4SetupMode(timeTrialOn(), timeTrial?.fixedSetup === true, raceFixedOn());
       const from = this.snapshot.chassisSetup;
       // (a fixed setup does not follow the garage's)
       if (mode === v4ChassisMode && (from === v4ChassisFrom || mode === "trial-fixed" || mode === "race-fixed")) return v4Chassis;
       v4ChassisMode = mode;
       v4ChassisFrom = from;
-      v4Chassis =
-        mode === "trial" ? lowestFuelSetup(from) : mode === "trial-fixed" ? lowestFuelSetup(DEFAULT_CHASSIS_SETUP) : mode === "race-fixed" ? DEFAULT_CHASSIS_SETUP : from;
+      v4Chassis = effectiveChassisSetup(mode, from);
       return v4Chassis;
     };
     /**

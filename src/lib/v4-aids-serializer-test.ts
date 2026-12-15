@@ -6,17 +6,21 @@
  *  2. Every car on every assist preset: the driver-aids JSON parses, is version 1, all its numbers finite, its dials
  *     whole and in range, its steering the player's tuning resolved, its car tables the profile's.
  *  3. A car id resolves to the model its physics run on; an unknown id throws.
+ *  4. The chassis setup V4's car gets in each mode (the garage's, a time trial's, a fixed trial's, a fixed race's).
  *
  * Run: npx tsx src/lib/v4-aids-serializer-test.ts
  */
 import { CARS } from "./cars/car-registry";
 import { VEHICLE_MODELS } from "./cars/vehicle-models";
 import { DEFAULT_PLAYER_SETTINGS } from "./settings/player-settings";
+import { CHASSIS_LIMITS, DEFAULT_CHASSIS_SETUP } from "./sim/car-setup";
 import { steeringAssistSettings } from "./sim/steering-assist";
 import { VEHICLE_CODES } from "./sim/transport/vehicle-codes";
 import {
   aidsVehicle,
   DRIVER_AIDS_VERSION,
+  effectiveChassisSetup,
+  v4SetupMode,
   garageTables,
   serializeCarConfigEnvelopeJson,
   serializeDriverAidsJson,
@@ -172,6 +176,21 @@ const GARAGE_KEYS = ["wing_click_deg", "fuel_default_kg", "fuel_min_kg", "fuel_m
       return VEHICLE_MODELS[id].simProfile?.keyboardSteer ? k !== null && typeof k === "object" : k === null;
     }),
     `${kb.length} with a curve`
+  );
+}
+
+// 4. The setup V4's car gets: the one the TS car runs
+{
+  const garage = { ...DEFAULT_CHASSIS_SETUP, fuelDeltaKg: 12, springFrontPct: 7 };
+  const trial = effectiveChassisSetup("trial", garage);
+  const trialFixed = effectiveChassisSetup("trial-fixed", garage);
+  check("4. own: the garage's setup itself", effectiveChassisSetup("own", garage) === garage);
+  check("4. a time trial: the garage's setup on the lowest fuel", trial.springFrontPct === 7 && trial.fuelDeltaKg === CHASSIS_LIMITS.fuelDeltaKg.min && garage.fuelDeltaKg === 12);
+  check("4. a time trial that fixes the setup: the baseline on the lowest fuel", trialFixed.springFrontPct === DEFAULT_CHASSIS_SETUP.springFrontPct && trialFixed.fuelDeltaKg === CHASSIS_LIMITS.fuelDeltaKg.min);
+  check("4. a fixed-setup race: the baseline", effectiveChassisSetup("race-fixed", garage) === DEFAULT_CHASSIS_SETUP);
+  check(
+    "4. the mode: a time trial first (fixed or not), then a fixed-setup race, else the garage's",
+    v4SetupMode(true, false, true) === "trial" && v4SetupMode(true, true, true) === "trial-fixed" && v4SetupMode(false, true, true) === "race-fixed" && v4SetupMode(false, false, false) === "own"
   );
 }
 

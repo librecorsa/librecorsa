@@ -11,12 +11,15 @@
  *   assist's resolved settings for the pad and the keyboard, and the car's own electronics and assist tables the dials
  *   read.
  *
+ * - `effectiveChassisSetup(mode, garage)`: the chassis setup the TS car runs, which V4's car gets too.
+ *
  * Every number is finite (a value that is not throws, so a bad table never reaches the sim). Keys are snake_case.
  * No DOM; the car tables import three.js types only through the car models.
  */
 import { anyCarById, type CarId } from "./cars/car-registry";
 import { isVehicleModelId, VEHICLE_MODELS } from "./cars/vehicle-models";
-import { FUEL_LOAD, STEER_RATIO_BASE, WING_CLICK_DEG } from "./sim/car-setup";
+import { DEFAULT_CHASSIS_SETUP, FUEL_LOAD, STEER_RATIO_BASE, WING_CLICK_DEG, type ChassisSetup } from "./sim/car-setup";
+import { lowestFuelSetup } from "./sim/time-trial";
 import { F12026_ELECTRONICS, type CarSimProfile } from "./sim/f12026-car/F12026CarSim";
 import { steeringAssistSettings, type SteeringAssistSettings } from "./sim/steering-assist";
 import { carConfigToJson } from "./sim/transport/vehicle-codes";
@@ -86,6 +89,30 @@ export interface DriverAidsJson {
     assist_dials: Record<string, unknown>;
     electronics: Record<string, unknown>;
   };
+}
+
+/**
+ * Which setup the TS car runs (drive-session.ts, as its `setChassisSetup` puts it on): a time trial's (`trial`, its
+ * fuel the lowest), a time trial that fixes the setup (`trial-fixed`), a fixed-setup race (`race-fixed`), else the
+ * garage's (`own`). A time trial comes first, as there
+ */
+export type V4SetupMode = "own" | "trial" | "trial-fixed" | "race-fixed";
+export function v4SetupMode(timeTrial: boolean, trialFixesSetup: boolean, raceFixedSetup: boolean): V4SetupMode {
+  return timeTrial ? (trialFixesSetup ? "trial-fixed" : "trial") : raceFixedSetup ? "race-fixed" : "own";
+}
+
+/** The chassis setup the TS car runs in `mode`, from the garage's (`garage` itself when it runs that) */
+export function effectiveChassisSetup(mode: V4SetupMode, garage: ChassisSetup): ChassisSetup {
+  switch (mode) {
+    case "trial":
+      return lowestFuelSetup(garage);
+    case "trial-fixed":
+      return lowestFuelSetup(DEFAULT_CHASSIS_SETUP);
+    case "race-fixed":
+      return DEFAULT_CHASSIS_SETUP;
+    default:
+      return garage;
+  }
 }
 
 /** The physics model a model id (itself) or a car id (`carById(id).physics`) runs on */
