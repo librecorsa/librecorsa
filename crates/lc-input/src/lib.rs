@@ -10,8 +10,10 @@
 
 pub mod backend;
 pub mod devices;
+pub mod dualsense;
 pub mod engine;
 pub mod force_writer;
+pub mod haptics;
 pub mod protocol;
 pub mod ring;
 pub mod rt_thread;
