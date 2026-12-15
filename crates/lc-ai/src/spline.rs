@@ -256,6 +256,12 @@ impl AiTrack {
     pub fn project(&self, x: f64, z: f64, hint_s: Option<f64>) -> TrackProjection {
         const WINDOW: usize = 30;
         let n = self.n;
+        // A point that is not finite (a car whose state blew up) is nowhere: it projects as the track's own point at its
+        // hint, else at the start, so no search runs on NaN distances
+        if !(x.is_finite() && z.is_finite()) {
+            let i = hint_s.filter(|h| h.is_finite()).map_or(0, |h| grid_index(h, self.ds, n));
+            return self.project(self.x[i], self.z[i], None);
+        }
         let mut best = usize::MAX;
         let mut best_d2 = f64::INFINITY;
         if let Some(h) = hint_s.filter(|h| h.is_finite()) {

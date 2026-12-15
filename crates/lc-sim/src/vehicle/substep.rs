@@ -48,7 +48,8 @@ use crate::wet_tyres::{
     wet_grip_factor, wet_pneumatic_trail_scale,
 };
 
-/// V4: the slowest rolling speed the contact's slip relaxes at (m/s), so a car at rest still settles its slip.
+/// V4: the rolling speed (m/s) under which the contact's slip lag is solved in its deflection form (it holds a car at
+/// rest); above it, the relaxation towards the slip ratio.
 const V4_MIN_RELAX_SPEED_MS: f64 = 1.0;
 /// V4: the shortest relaxation length (m). The belt's own lateral and wind-up compliance carries the carcass's lag,
 /// so the tread's is about the patch half-length.
@@ -486,13 +487,25 @@ impl VehiclePhysics {
             if v4 {
                 // V4: both slips relax exactly over about the patch half-length
                 let lag = &mut self.v4.slip_lag;
-                if fz > 0.0 {
-                    let v_reg = js::max(abs_vx, V4_MIN_RELAX_SPEED_MS);
+                if fz > 0.0 && abs_vx >= V4_MIN_RELAX_SPEED_MS {
+                    let v_reg = abs_vx;
                     let sigma = js::max(lc_track::enveloping::patch_half_length_m(r0, w.deflection), V4_MIN_RELAXATION_M);
                     let f = lc_math::relaxation_factor(v_reg, h, sigma);
                     v4_slip_gain = (1.0 - f) / v_reg;
                     lag.slip_long[i] = relax(lag.slip_long[i], clamp(vsx_p / v_reg, -5.0, 5.0), f);
                     lag.slip_lat[i] = relax(lag.slip_lat[i], clamp(vy_p / v_reg, -5.0, 5.0), f);
+                } else if fz > 0.0 {
+                    // Slower than that, the lag is the same law solved exactly, σ ds/dt = v_slip − |vx| s, with the
+                    // real rolling speed: at rest it adds up the patch's slide, a deflection, so the tread holds the car
+                    // by its static friction as the V3 tyre does (the TS tyre's carcass deflection). Relaxing at a
+                    // floor speed instead let a braked car slide down a slope at a steady creep (1.2 mm/s on 10 %)
+                    let sigma = js::max(lc_track::enveloping::patch_half_length_m(r0, w.deflection), V4_MIN_RELAXATION_M);
+                    let f = lc_math::relaxation_factor(abs_vx, h, sigma);
+                    // (1 − f) / |vx|, → h / σ at rest (series below x = 1e-4, where the difference loses its digits)
+                    let x = abs_vx * h / sigma;
+                    v4_slip_gain = if x < 1e-4 { (h / sigma) * (1.0 - 0.5 * x + x * x / 6.0) } else { (1.0 - f) / abs_vx };
+                    lag.slip_long[i] = clamp(lag.slip_long[i] * f + v4_slip_gain * vsx_p, -5.0, 5.0);
+                    lag.slip_lat[i] = clamp(lag.slip_lat[i] * f + v4_slip_gain * vy_p, -5.0, 5.0);
                 } else {
                     let air_decay = det64::exp(-h / AIR_SLIP_DECAY_TAU_S);
                     lag.slip_long[i] *= air_decay;
@@ -651,11 +664,9 @@ impl VehiclePhysics {
                     // Lifted strips shed their grip load; the water wedge shortens the patch
                     let (grip_load, grip_shares, length_scale) =
                         wv4.as_ref().map_or((1.0, sh, 1.0), |o| (o.grip_load_share, o.grip_shares, o.half_length_scale));
-                    // The brush's strips peak at `3 · share` of its peak slip; handed the data's peak over the most loaded
-                    // strip's `3 · share`, the whole tyre (every strip sliding) peaks where the data's tyre does
-                    let most_loaded = 3.0 * js::max(grip_shares[0], js::max(grip_shares[1], grip_shares[2]));
+                    // The brush's strips peak together at the data's peak slip, its small-slip stiffness the compound's
                     let bp = BrushV4Params {
-                        tan_peak: tan_peak / js::max(1.0, most_loaded),
+                        tan_peak,
                         long_stiffness_mult: bt.long_stiffness_mult,
                         half_length_m: lc_track::enveloping::patch_half_length_m(r0, w.deflection) * length_scale,
                         width_m: geo_width,
@@ -767,7 +778,7 @@ impl VehiclePhysics {
                 w.patch_half_length_m = contact_half_length_m(r0, w.deflection);
                 let trail0 = model.trail_share.map_or(w.patch_half_length_m / 3.0, |t| w.patch_half_length_m * t);
                 if v4 {
-                    // V4: the brush's own trail; the belt carries it to the rim and the rack below
+                    // V4: the brush's own trail; the belt carries it to the rim, and the rack feels it as it is here
                     w.mz = v4o.mz_align;
                     w.mz_rack = w.mz;
                     w.mx = v4o.mx_overturn;
@@ -842,8 +853,11 @@ impl VehiclePhysics {
                 fx = rr.fx_rim;
                 fy = rr.fy_rim;
                 fz_hub = rr.fz_rim;
+                // The hub takes the rim's yaw moment; the rack keeps the patch's aligning moment. The rim's carries the
+                // spinning belt's roll-yaw precession (its roll mode rung by the road's lateral load), 30-120 Hz that
+                // a static rack, with no steering column, inertia or friction to filter it, passed to the wheel five
+                // times as rough as the V3 rack (one Istanbul lap); the patch's moment keeps everything below 12 Hz
                 w.mz = rr.mz_rim;
-                w.mz_rack = rr.mz_rim;
                 // The sidewall's roll moment less the lateral force's own lever, and the load off the belt's lateral shift
                 w.mx = rr.mx_rim - rl * rr.fy_rim + fz * (b.disp[1] + rl * b.rot[0]);
             } else {
