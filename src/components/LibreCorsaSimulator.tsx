@@ -75,6 +75,7 @@ import {
   renameOnBoard,
   saveBoardMiss,
   MOD_LAP,
+  V4_LAP,
   type SubmitResult,
 } from "@/lib/net/leaderboard";
 import { boardWords } from "@/lib/net/board-words";
@@ -370,6 +371,13 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const [session, setSession] = useState<DriveSession | null>(null);
   /** The V4 sim's HUD runtime (`?sim=v4|sidecar|wasm-mt|wasm-st` only): set once when it starts, null otherwise */
   const [v4SabHud, setV4SabHud] = useState<SabHudRuntime | null>(null);
+  /**
+   * The session V4 drove the car in (its HUD came up), for the boards: V4's laps have their own (`LapConditions.sim`).
+   * Kept while its HUD is down for a replay or while watching another car, so those do not bring the other board's ghost
+   */
+  const [v4BoardSession, setV4BoardSession] = useState<DriveSession | null>(null);
+  if (v4SabHud !== null && session !== null && v4BoardSession !== session) setV4BoardSession(session);
+  const v4Board = session !== null && v4BoardSession === session;
   const sessionRef = useRef<DriveSession | null>(null);
   sessionRef.current = session;
   /** The browser gave this page no WebGL context: only a page reload (or a browser restart) can bring it back */
@@ -1717,7 +1725,10 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   );
 
   // ---- Laps, ghosts, leaderboards
-  /** The board for what the player drives with now: their assists and realism, today's surface, this physics revision */
+  /**
+   * The board for what the player drives with now: their assists and realism, today's surface, this physics revision,
+   * and the V4 physics' own once V4 drove the car this session (`LapConditions.sim`)
+   */
   const currentBoard = useCallback(
     (): LapConditions =>
       lapConditionsNow({
@@ -1727,8 +1738,9 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         realism: settingsRef.current.realism,
         vehicle: vehicleModelRef.current,
         trackId,
+        ...(v4Board ? { sim: "v4" as const } : {}),
       }),
-    [session, getTrackEnv, trackId]
+    [session, getTrackEnv, trackId, v4Board]
   );
   const refreshLeaderboard = useCallback(async () => {
     // Several refreshes can overlap (car change, a saved lap): only the latest may land
@@ -4259,7 +4271,9 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
                     boardState === "on" || boardState === "unreachable"
                       ? lapHasModContent(lapSummary.recording)
                         ? boardWords(MOD_LAP)
-                        : lapSummary.recording.wallHit && lapSummary.summary.valid && !lapSummary.summary.autopilot
+                        : lapSummary.recording.conditions?.sim === "v4"
+                          ? boardWords(V4_LAP)
+                          : lapSummary.recording.wallHit && lapSummary.summary.valid && !lapSummary.summary.autopilot
                           ? boardWords(WALL_HIT_OFF_BOARDS)
                           : undefined
                       : undefined,
