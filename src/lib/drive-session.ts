@@ -182,6 +182,7 @@ import { findHighlights, highlightWindows, MAX_HIGHLIGHTS, MAX_HIGHLIGHTS_PHONE,
 import { drivingInputOf, LAP_SAMPLE_STRIDE, lapConditionsNow, type LapInput, type LapRecording, type LapSummaryData, type ReplayCarState, type ReplayFrame } from "@/lib/sim/lap-types";
 import { V4LapClock, sectorStartsOf } from "@/lib/sim/v4-lap-clock";
 import { V4FfbFeed, v4FfbWanted } from "@/lib/input/v4-ffb";
+import { V4GridHold } from "@/lib/sim/v4-grid-hold";
 import { MIN_QUALIFYING_LAP_MS } from "@/lib/net/wire";
 import { buildNeutralTelemetryPacket, buildTelemetryPacket, TelemetryOutScheduler, type TelemetryOutPacket } from "@/lib/input/telemetry-out";
 import { telemetryCarFigures } from "@/lib/input/telemetry-car";
@@ -2227,6 +2228,12 @@ export class DriveSession {
     const v4FfbOn = v4Requested && v4FfbWanted(window.location.search);
     /** The wheel had V4's torque last frame: a change zeroes it once (`wheelFfb.stop()`), its shaping starting over */
     let v4FfbRouted = false;
+    /**
+     * The session's grid hold for the car V4 drives (v4-grid-hold.ts): V4 steps its car whatever the page does, so while
+     * the session holds the TS car (not stepped before an assisted start, `gridHold` through a manual start's lights)
+     * V4's is given the pinned pedals that hold it, as it would otherwise roll back on a sloping grid
+     */
+    const v4GridHold = new V4GridHold();
     /** V4's drawn pose projected onto the circuit's line each drawn frame (the HUD's place on the lap, the lap clock) */
     const v4OnLap: TrackProjectionResult = { sample: createTrackSampleBuffer(), s: 0, lateralOffset: 0, distSq: 0 };
     /** The last projection's `s`, the next one's hint; NaN: none (a global search) */
@@ -8658,7 +8665,13 @@ export class DriveSession {
         if (raceInWorker || carStepped) physics.step(dtSeconds, coolDown.active ? coolDown.inputs() : inputs);
         if (v4Play && driving) {
           syncV4DriverAids(nowMs, inputs.clutchBound !== false);
-          v4Play.frame(coolDown.active ? coolDown.inputs() : inputs, dtSeconds, nowMs);
+          const v4Inputs = v4GridHold.inputsFor(
+            coolDown.active ? coolDown.inputs() : inputs,
+            gridHeld ? "held" : carStepped ? "free" : "frozen",
+            v4CarTel ? v4CarTel.speedKmh / 3.6 : 0,
+            v4CarTel ? v4CarTel.gear !== 0 : false
+          );
+          v4Play.frame(v4Inputs, dtSeconds, nowMs);
         }
         aiField?.update(dtSeconds);
         // (+=: online, the last frame's tail has added the room's AI cars already)
@@ -11540,6 +11553,7 @@ export class DriveSession {
       v4DrewCar = false;
       v4Lap = null;
       v4Ffb.reset();
+      v4GridHold.reset();
       if (v4Requested) webgpuKit?.v4Asphalt.enable(false);
       onlineTail = [];
       onlineTailOf = null;
