@@ -8655,10 +8655,10 @@ export class DriveSession {
         }
         if (simHost && simHost.remote && (raceInWorker || carStepped)) {
           // Coalesce FFB frame metadata onto the `inputs` command so wheel driving posts 1 message per frame instead of 2
-          simHost.ffbFrame = wheelFfb.prepareStep(settingsNow.wheel, pads, nowMs, settingsNow.device === "wheel", vehicleNow, v4FfbRoute ? v4Ffb.frame(v4CarTel!.speedKmh) : undefined);
+          simHost.ffbFrame = wheelFfb.prepareStep(settingsNow.wheel, pads, nowMs, settingsNow.device === "wheel", vehicleNow, v4FfbRoute ? v4Ffb.frame(v4CarTel!) : undefined);
         } else {
           if (simHost) simHost.ffbFrame = null;
-          wheelFfb.beforeStep(settingsNow.wheel, pads, nowMs, settingsNow.device === "wheel", vehicleNow, v4FfbRoute ? v4Ffb.frame(v4CarTel!.speedKmh) : undefined);
+          wheelFfb.beforeStep(settingsNow.wheel, pads, nowMs, settingsNow.device === "wheel", vehicleNow, v4FfbRoute ? v4Ffb.frame(v4CarTel!) : undefined);
         }
         // Online, the last frame's contact pushes, now everything before the step has read the car
         heldContacts.release(physics);

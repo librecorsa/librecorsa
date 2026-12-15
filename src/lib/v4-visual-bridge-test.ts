@@ -407,7 +407,8 @@ if (process.env.V4VB_ALLOC === "full" && allocGc) {
       lapInvalid: true,
       guideMassKg: 1300,
       liveTuner: { tcLevel: 3, absLevel: 2, tcCutFraction: 0.6 },
-      f12026: { tcActive: false, absActive: true, drsAvailable: true, wallContact: true },
+      f12026: { tcActive: false, absActive: true, drsAvailable: true, wallContact: true, wallImpact: { atMs: 5, speedMs: 20 } },
+      frontDownforceN: 2400,
       tireDirtyLevel: [0.8, 0.8, 0.8, 0.8],
       ffbTorqueNorm: 0.9,
       fuelKg: 99,
@@ -481,6 +482,7 @@ if (process.env.V4VB_ALLOC === "full" && allocGc) {
   check("9. neutral where only the TS car has it: turbo 1 bar, no shaft torque, MGU speed, ICE off, kerb ridge hits, car contact, tyre dirt", t2.turboBoostBar === 1 && t2.driveshaftTorqueNm === undefined && t2.mguRpm === undefined && t2.iceOff === false && t2.wheelKerbHit === undefined && t2.kerbHitHz === undefined && t2.carContact === undefined && t2.tireDirtyLevel!.every((d) => d === 0));
   check("9. the TC / ABS lamps and barrier contact V4's (TC on, ABS off, no contact), the channels' other fields the TS car's", t2.f12026!.tcActive === true && t2.f12026!.absActive === false && t2.f12026!.wallContact === false && t2.f12026!.drsAvailable === true);
   at([0, 0, 0, 0], { ...raw, flagBits: HUD_FLAG.WALL_CONTACT });
+  check("9. no barrier impact or front downforce of the TS car's (the shadow's): none, NaN", t2.f12026!.wallImpact === undefined && Number.isNaN(t2.frontDownforceN));
   check("9. V4's body against a barrier: wallContact", b.telemetry!.f12026!.wallContact === true);
   check("9. the tuner's levels the TS car's (the sim was given them), no TC throttle cut of its own", t2.liveTuner!.tcLevel === 3 && t2.liveTuner!.absLevel === 2 && t2.liveTuner!.tcCutFraction === 0);
   check("9. the TS car's telemetry, tuner state and channels never written", JSON.stringify(tsTel) === before && t2 !== tsTel);

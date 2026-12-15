@@ -217,6 +217,8 @@ class ChannelsView implements ProxyHandler<object> {
     if (key === "absActive") return (this.bits & HUD_FLAG.ABS_ACTIVE) !== 0;
     // (V4's body against a barrier: its FFB's wall knock and the pad's rumble read it)
     if (key === "wallContact") return (this.bits & HUD_FLAG.WALL_CONTACT) !== 0;
+    // (V4 has no barrier impact event: the TS car's would be the shadow's, arming the FFB's protection on its knocks)
+    if (key === "wallImpact") return undefined;
     return this.src ? (this.src as unknown as Record<string | symbol, unknown>)[key] : undefined;
   }
   has(_target: object, key: string | symbol): boolean {
@@ -521,6 +523,8 @@ export class V4VisualBridge {
     t.wheelKerbHit = undefined;
     t.kerbHitHz = undefined;
     t.carContact = undefined;
+    // (no front downforce from V4: the FFB's downforce compensation rests rather than follow the shadow's)
+    t.frontDownforceN = NaN;
     t.tireDirtyLevel = CLEAN_TYRES;
     const ch = baseTel.f12026;
     if (ch) {

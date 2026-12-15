@@ -7,14 +7,33 @@
  * negated likewise). In the same steady corner the two are of opposite sign (src/lib/input/v4-ffb-ab-test.ts), so a
  * V4 sample reaches the wheel times {@link V4_FFB_TO_WHEEL}; as it is, it would pull the rim into the corner.
  *
+ * The wheel's effects (kerb, grass, ABS, slide, shift, collision protection) are shaped from the car the wheel feels too:
+ * {@link V4FfbEffects}, V4's own readings as the page's drawn telemetry has them. What V4 does not publish is left
+ * neutral rather than taken from the game's car, which under V4 is a shadow on the same inputs that soon leaves V4's
+ * line (in a live lap at RISE it was 9 m off after 20 s and parked by 43 s): no front downforce (no downforce
+ * compensation), no barrier impact event (the protection arms on V4's barrier contact), no kerb ridge hits (the kerb
+ * effect follows the surfaces).
+ *
  * No DOM, no three.js: the sim worker's FFB reads {@link V4FfbFrame}s too.
  */
+import type { CarTelemetry } from "@/types/f1";
 
 /** A V4 FFB sample (the ring's, the HUD's `ffb_norm`) times this is the torque in the game's wheel convention */
 export const V4_FFB_TO_WHEEL = -1;
 
 /** After this long without a new V4 sample (ms) the feed says zero: the wheel goes slack rather than hold a stale force */
 export const V4_FFB_STALE_MS = 50;
+
+/** The readings the wheel's effects are shaped from (ffb-shaper.ts), V4's: the drawn telemetry's own fields */
+export type V4FfbEffects = Pick<
+  CarTelemetry,
+  "wheelSurfaces" | "wheelLoadsN" | "lateralG" | "longitudinalG" | "rpm" | "gear" | "throttle" | "tireSlipRatio" | "wheelSlipRatios" | "wheelSlipAnglesDeg"
+> & {
+  /** V4's ABS and TC lamps and barrier contact (HUD flags) */
+  absActive: boolean;
+  tcActive: boolean;
+  wallContact: boolean;
+};
 
 /** What the sim worker's FFB shapes from in place of its own car's torque, a frame at a time (sim-protocol.ts) */
 export interface V4FfbFrame {
@@ -24,6 +43,30 @@ export interface V4FfbFrame {
   torque: number;
   /** The V4 car's speed (km/h): the shaping's speed terms follow the car the wheel feels */
   speedKmh: number;
+  /** The V4 car's readings for the effects */
+  effects: V4FfbEffects;
+}
+
+const copy4 = <T>(a: readonly T[] | undefined): T[] | undefined => (a ? a.slice(0, 4) : undefined);
+
+/** The effects' readings of `t` (V4's drawn telemetry), copied: the frame is posted */
+export function v4FfbEffectsOf(t: CarTelemetry): V4FfbEffects {
+  const ch = t.f12026;
+  return {
+    wheelSurfaces: copy4(t.wheelSurfaces) as CarTelemetry["wheelSurfaces"],
+    wheelLoadsN: copy4(t.wheelLoadsN) as CarTelemetry["wheelLoadsN"],
+    lateralG: t.lateralG,
+    longitudinalG: t.longitudinalG,
+    rpm: t.rpm,
+    gear: t.gear,
+    throttle: t.throttle,
+    tireSlipRatio: copy4(t.tireSlipRatio) as CarTelemetry["tireSlipRatio"],
+    wheelSlipRatios: copy4(t.wheelSlipRatios) as CarTelemetry["wheelSlipRatios"],
+    wheelSlipAnglesDeg: copy4(t.wheelSlipAnglesDeg) as CarTelemetry["wheelSlipAnglesDeg"],
+    absActive: ch?.absActive === true,
+    tcActive: ch?.tcActive === true,
+    wallContact: ch?.wallContact === true,
+  };
 }
 
 /** `?v4ffb=0` (or `off`, `ts`): the wheel keeps the game's own physics' force while V4 draws the car */
@@ -88,8 +131,9 @@ export class V4FfbFeed {
     this.lastAtMs = -Infinity;
   }
 
-  /** The frame for the sim worker (a new object: it is posted) */
-  frame(speedKmh: number): V4FfbFrame {
-    return { samples: this.samples.slice(), torque: this.torque, speedKmh: Number.isFinite(speedKmh) ? speedKmh : 0 };
+  /** The frame for the sim worker from V4's drawn telemetry (a new object: it is posted) */
+  frame(tel: CarTelemetry): V4FfbFrame {
+    const speedKmh = tel.speedKmh;
+    return { samples: this.samples.slice(), torque: this.torque, speedKmh: Number.isFinite(speedKmh) ? speedKmh : 0, effects: v4FfbEffectsOf(tel) };
   }
 }

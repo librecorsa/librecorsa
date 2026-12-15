@@ -12,7 +12,7 @@
  * The bridges see one connection and the same messages as from the page (scripts/ffb-bridge, launcher/ffbrelay.go):
  * nothing changes for them.
  */
-import type { CarTelemetry } from "@/types/f1";
+import type { CarTelemetry, F12026Channels } from "@/types/f1";
 import {
   bridgeForcePacket,
   FFB_BRIDGE_URL,
@@ -23,7 +23,7 @@ import {
 } from "@/lib/input/ffb-shaper";
 import { WebHidFfb, type FfbDeps, type HidApiLike, type HidDeviceLike } from "@/lib/input/webhid-ffb";
 import { revRangeFor } from "../rev-range";
-import type { V4FfbFrame } from "@/lib/input/v4-ffb";
+import type { V4FfbEffects, V4FfbFrame } from "@/lib/input/v4-ffb";
 import type { FfbCommand, FfbHidOptions, SimEvent, WorkerFfbMeter, WorkerFfbStatus } from "./sim-protocol";
 import { createPacer, type PacedTimer } from "./worker-pacer";
 
@@ -143,6 +143,29 @@ function matchedWorkerHidApi(
 /** (a step after the frame's first: no new V4 samples, its torque held) */
 const NO_SAMPLES: number[] = [];
 
+/**
+ * The stepped car's channels with V4's ABS / TC lamps and barrier contact over them and no barrier impact of its own
+ * (V4 has no impact event: its contact arms the protection): a view, read through, one made for all frames
+ */
+class V4Channels implements ProxyHandler<object> {
+  src: F12026Channels | undefined = undefined;
+  fx: V4FfbEffects | null = null;
+  readonly view = new Proxy({}, this) as F12026Channels;
+  get(_target: object, key: string | symbol): unknown {
+    const fx = this.fx;
+    if (fx !== null) {
+      if (key === "absActive") return fx.absActive;
+      if (key === "tcActive") return fx.tcActive;
+      if (key === "wallContact") return fx.wallContact;
+      if (key === "wallImpact") return undefined;
+    }
+    return this.src ? (this.src as unknown as Record<string | symbol, unknown>)[key] : undefined;
+  }
+  has(_target: object, key: string | symbol): boolean {
+    return this.src !== undefined && key in this.src;
+  }
+}
+
 export class WorkerFfb {
   private settings: FfbShapeSettings | null = null;
   private vehicle: string | undefined = undefined;
@@ -166,6 +189,7 @@ export class WorkerFfb {
   /** The stepped car's telemetry with V4's over it (its prototype: read through, never copied) */
   private v4Tel: CarTelemetry | null = null;
   private v4TelOf: CarTelemetry | null = null;
+  private readonly v4Channels = new V4Channels();
   /** The page's frame times as its `frame` messages gave them: a ring, `recentCount` of them, the newest at `recentNext - 1` */
   private readonly recentDtS = new Float64Array(RECENT_FRAMES);
   private recentNext = 0;
@@ -414,6 +438,26 @@ export class WorkerFfb {
     t.ffbSubframeSamples = this.v4Used ? NO_SAMPLES : v4.samples;
     t.ffbTorqueNorm = v4.torque;
     t.speedKmh = v4.speedKmh;
+    // The effects from V4's readings, not this car's: under V4 it is a shadow that soon leaves V4's line (v4-ffb.ts)
+    const fx = v4.effects;
+    t.wheelSurfaces = fx.wheelSurfaces;
+    t.wheelLoadsN = fx.wheelLoadsN;
+    t.lateralG = fx.lateralG;
+    t.longitudinalG = fx.longitudinalG;
+    t.rpm = fx.rpm;
+    t.gear = fx.gear;
+    t.throttle = fx.throttle;
+    t.tireSlipRatio = fx.tireSlipRatio;
+    t.wheelSlipRatios = fx.wheelSlipRatios;
+    t.wheelSlipAnglesDeg = fx.wheelSlipAnglesDeg;
+    // (what V4 does not publish: neutral, not the shadow's)
+    t.frontDownforceN = NaN;
+    t.wheelKerbHit = undefined;
+    t.kerbHitHz = undefined;
+    const ch = this.v4Channels;
+    ch.src = telemetry.f12026;
+    ch.fx = fx;
+    t.f12026 = ch.view;
     return t;
   }
 
