@@ -320,6 +320,12 @@ export interface SimulatorCar {
   raceFuelLap?(plan: import('./ai/drive-plan').AiDrivePlan): import('./race-fuel').RaceFuelLap | null;
   /** A time trial is driven (true) or practice (false): a 2026 F1 car's energy allowances (qualifying's or practice's) */
   setEnergySession?(timeTrial: boolean): void;
+  /** What the session has told the car, for the V4 sim (v4-session-inputs.ts); changes nothing */
+  v4SessionState?(out: import('@/lib/v4-session-inputs').V4SessionState): void;
+  /** The circuit as the car is built with it, for the V4 sim */
+  v4CircuitRules?(): import('@/lib/v4-session-inputs').V4CircuitRules;
+  /** The circuit's air at 27 °C (kg/m³), for the V4 sim */
+  readonly v4AirDensity27?: number;
   /** An AI car that fits the tyres the weather calls for (`TrackEnvironment` swaps them) */
   aiAutoTyres?: boolean;
   /** AI driver skill level (0..100, default 70 = Pro); informs autopilot exit throttle, TC/ABS dials and ERS strategy */

@@ -66,6 +66,7 @@ import type { AeroWakeState } from '../aero-wake';
 import { type CarDamageEffects, withDamage } from '../car-damage';
 import type { TrackEvolutionSample } from '../track-evolution';
 import type { WeatherContactSample } from '../weather';
+import type { V4CircuitRules, V4SessionState } from '@/lib/v4-session-inputs';
 import { SLICK_TRAITS, evaluateWlfGripMultiplier, wetGripFactor, wetnessFromWater } from '../wet-tyres';
 import { tyreGaugePressureAtTemperature } from '../tyre-pressure';
 import { FULL_REALISM, type SimRealismFlags } from '../sim-realism';
@@ -1981,6 +1982,8 @@ export class F12026CarSim implements SimulatorCar {
   public autoOvertake = true;
   /** Race control's Low Grip Conditions (`WeatherContactSample.lowGrip`): the 2026 rules' wet-weather limits */
   private lowGrip = false;
+  /** The last weather the car was given (`setWeatherSample`), for V4 (`v4SessionState`); read only */
+  private lastWeather: WeatherContactSample | null = null;
   /** Seconds the autopilot has been off: `step` decides from it whether a takeover starts it afresh */
   private autopilotIdleS = 0;
   public gamepadAssistEnabled = true;
@@ -3003,6 +3006,7 @@ export class F12026CarSim implements SimulatorCar {
   public setWeatherSample(sample: WeatherContactSample): void {
     if (![sample.waterMm, sample.wetness, sample.ambientC].every(Number.isFinite)) return;
     const v = this.vehicle;
+    this.lastWeather = sample;
     this.lowGrip = sample.lowGrip === true;
     v.waterMm = Math.max(0, sample.waterMm);
     if (sample.wheelWaterMm) {
@@ -3053,6 +3057,61 @@ export class F12026CarSim implements SimulatorCar {
   }
 
   /** Air density at this circuit's altitude (standard atmosphere): 1.07 at Rwanda, 1.21 at a sea-level track */
+  /**
+   * What the session has told this car, for the V4 sim (v4-session-inputs.ts), written into `out`: nothing here
+   * changes the car
+   */
+  public v4SessionState(out: V4SessionState): void {
+    out.rules = this.overtakingRules ?? 'none';
+    out.burnsFuel = this.burnsFuel;
+    out.compound = this.compound;
+    out.coldGarageStart = this.vehicle.coldGarageStart;
+    const p = this.coldPsi;
+    out.coldPsi[0] = p.fl;
+    out.coldPsi[1] = p.fr;
+    out.coldPsi[2] = p.rl;
+    out.coldPsi[3] = p.rr;
+    const susp = this.config.suspensions;
+    out.camberDeg[0] = susp.front.staticCamber;
+    out.camberDeg[1] = susp.rear.staticCamber;
+    const pkg = this.profile.aeroPackagesDeg[this.aero];
+    out.aeroPackageDeg[0] = pkg?.[0] ?? 0;
+    out.aeroPackageDeg[1] = pkg?.[1] ?? 0;
+    out.inRace = this.inRace || !!this.raceControl?.racing;
+    out.timeTrial = this.energyTimeTrial;
+    const w = this.lastWeather;
+    out.hasWeather = w !== null;
+    if (w) {
+      out.waterMm = w.waterMm;
+      out.wetness = w.wetness;
+      out.ambientC = w.ambientC;
+      const ww = w.wheelWaterMm;
+      for (let i = 0; i < 4; i++) out.wheelWaterMm[i] = ww ? (ww[i] ?? NaN) : NaN;
+      out.windVxMs = w.windVxMs ?? 0;
+      out.windVzMs = w.windVzMs ?? 0;
+      out.lowGrip = w.lowGrip === true;
+    }
+  }
+
+  /** The circuit as this car is built with it, for the V4 sim (v4-session-inputs.ts `circuitJson`) */
+  public v4CircuitRules(): V4CircuitRules {
+    const track = this.track;
+    const L = track.totalLengthM;
+    const windows = straightModeWindows(track);
+    return {
+      lapLengthM: L,
+      drsZones: RWANDA_DRS_ZONES,
+      straightZones: windows,
+      brakeAheadM: track.samples.length > 0 ? brakeAheadTable(track.samples, L) : null,
+      ersCircuit: track.samples.length > 0 ? f1EnergyCircuit(track.id ?? '', track.samples, L, windows, RWANDA_DRS_ZONES) : null,
+    };
+  }
+
+  /** The circuit's air at 27 °C (kg/m³), its altitude's: what the weather scales by the air's temperature */
+  public get v4AirDensity27(): number {
+    return this.circuitAirDensity();
+  }
+
   private circuitAirDensity(): number {
     return airDensityAt(this.track.baseAltitudeM ?? BASE_ALTITUDE_M);
   }

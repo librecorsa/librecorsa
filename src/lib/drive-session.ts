@@ -136,7 +136,7 @@ import { GridCallWatch, startLaunch, type StartNotice } from "@/lib/sim/start-re
 import { flagMultiplayerRace } from "@/lib/sim/mp-flags"; // polish:D
 import { vehicleOwnSpeedMs } from "@/lib/sim/own-pace";
 import { MultiplayerRace, placePeersWhereDrawn, type MultiplayerRaceFrame } from "@/lib/sim/race-session";
-import { CarDamage } from "@/lib/sim/car-damage";
+import { CarDamage, type DamageLevel } from "@/lib/sim/car-damage";
 import { FrameGapGuard } from "@/lib/sim/frame-gap";
 import { ImmobileCarDetector, RECOVERY_EVENT, type ImmobileState, type RecoveryAction } from "@/lib/sim/immobile-car";
 import { RetireConfirm, TowToPit, towPlan } from "@/lib/sim/car-recovery";
@@ -2197,6 +2197,11 @@ export class DriveSession {
      */
     const v4Requested = ["v4", "sidecar", "wasm-mt", "wasm-st"].includes(new URLSearchParams(window.location.search).get("sim") ?? "");
     let v4Play: V4PlaySession | null = null;
+    /**
+     * The damage level the page judges the player's car by, for V4's own damage: an AI race's, practice's (the Practice
+     * Damage setting, where it is judged), else none. Set each driving frame
+     */
+    let v4DamageLevel: DamageLevel = "off";
     /** The circuit's colliders as the V4 sim takes them, made once when the circuit is in */
     let v4Track: { ground: TrackColliderBuffers | null; walls: TrackWallBuffers } | null = null;
     const v4Pos = new THREE.Vector3();
@@ -2340,6 +2345,21 @@ export class DriveSession {
             trackLine: () => track,
             // (a copy of the TS car's: the V4 HUD's snapshot starts with every field a layout reads)
             hudBase: () => ({ ...physics.telemetry }),
+            // The road's temperature the TS track evolution starts from (the session's weather)
+            baseTrackTempC: () => getTrackEnv().trackEvolution.baseTrackTempC,
+            // What the session tells the TS car (weather, tyres, aero, race, fuel use), the circuit it is built with and
+            // the page's damage level, for V4
+            session: {
+              state: (out) => {
+                if (!physics.v4SessionState) return false;
+                physics.v4SessionState(out);
+                out.trackTempC = getTrackEnv().weather.trackTempC;
+                return true;
+              },
+              damageLevel: () => v4DamageLevel,
+              circuit: () => physics.v4CircuitRules?.() ?? null,
+              airDensity27: () => physics.v4AirDensity27 ?? null,
+            },
             onSabHud: tellV4Hud,
           })
         )
@@ -9247,6 +9267,7 @@ export class DriveSession {
         !mpQuali &&
         !isInOnlineRoom(multiplayerSync.status, peersOnTrack) &&
         settingsNow.practiceDamage !== "off";
+      v4DamageLevel = aiField ? aiField.damageLevel : soloDamageOn() ? settingsNow.practiceDamage : "off";
       // Laps: summary card, personal best (saved, and raced as the ghost) — practice only. While V4 drives the drawn car
       // they are V4's (its lap clock, its pose, last frame's as drawn): the TS car under V4 is a shadow on the same
       // inputs, off V4's line, and its laps are not the ones driven. V4 laps are marked so (`sim: "v4"`): a board class

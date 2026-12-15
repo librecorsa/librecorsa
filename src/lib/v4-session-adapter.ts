@@ -89,6 +89,8 @@ import type { V4FfbFeed } from "./input/v4-ffb";
 import type { GroundQuery } from "./sim/f12026-car/TrackColliderQuery";
 import { bodyVelocity, V4VisualBridge, type V4HudReadings, type V4VisualBase } from "./v4-visual-bridge";
 import { serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
+import { circuitJson, newV4SessionState, V4SessionSync, type V4CircuitRules, type V4DamageLevel, type V4SessionState } from "./v4-session-inputs";
+import type { V4SessionInput } from "./sim/transport/session-inputs";
 import { V4DriveController, parseV4SimOverride, type V4DriveStartOptions, type V4DriveStartResult } from "./v4-drive-controller";
 
 const DRIVEN_REAR: readonly [number, number] = [2, 3];
@@ -196,9 +198,27 @@ export interface V4PlayOptions {
   hudBase?: () => CarTelemetry | null;
   /** The road's temperature the track evolution starts from (°C; default `DEFAULT_BASE_TRACK_TEMP_C`) */
   baseTrackTempC?: () => number | null;
+  /**
+   * What the session has told the game's car (v4-session-inputs.ts), read each frame and sent to the sim when it
+   * changes: the TS car's `v4SessionState`, the circuit it was built with (`v4CircuitRules`, once per circuit) and the
+   * circuit's air (`v4AirDensity27`). Absent: V4 runs on its own defaults
+   */
+  session?: V4PlaySessionSource | null;
   /** Tests: the controller, and what its start gets besides the above */
   controller?: V4DriveController;
   startOptions?: Partial<V4DriveStartOptions>;
+}
+
+/** Where the session inputs come from (the TS car, which the session tells every one of them, and the page's damage) */
+export interface V4PlaySessionSource {
+  /** Fills `out`; false when there is nothing to read (no car) */
+  state(out: V4SessionState): boolean;
+  /** The damage level the page judges the player's car by now (Practice Damage, or the race's) */
+  damageLevel(): V4DamageLevel;
+  /** The circuit as the TS car is built with it; null when there is none */
+  circuit(): V4CircuitRules | null;
+  /** The circuit's air at 27 °C (kg/m³); null for the sim's own */
+  airDensity27(): number | null;
 }
 
 /** The road's temperature the track evolution starts from when the page gives none (°C; lc-ai's `DEFAULT_TRACK_TEMP_C`) */
@@ -320,7 +340,14 @@ export class V4PlaySession {
     drivenWheels: DRIVEN_REAR,
   };
   /** What the last `frame()` and `configure` did (tests and the console) */
-  readonly stats = { frames: 0, commands: 0, spawns: 0, registrations: 0, setups: 0, errors: 0, evolutions: 0, driverAids: 0 };
+  readonly stats = { frames: 0, commands: 0, spawns: 0, registrations: 0, setups: 0, errors: 0, evolutions: 0, driverAids: 0, sessionInputs: 0, sessionRefused: 0 };
+  /** The session's inputs for car 0: what changed since they were last sent, collected into one reused list */
+  private readonly sessionState = newV4SessionState();
+  private readonly sessionSync = new V4SessionSync(0);
+  private readonly sessionOut: V4SessionInput[] = [];
+  private sessionInFlight = false;
+  /** Input types the sim has no entry point for, or refused (each told once in the log) */
+  private readonly sessionTold = new Set<string>();
 
   private constructor(
     private readonly drive: V4DriveController,
@@ -396,6 +423,70 @@ export class V4PlaySession {
       this.aidsInFlight = false;
       this.pushDriverAids();
     });
+  }
+
+  /**
+   * The session's inputs that changed since they were last sent, sent in order (one batch at a time; the next frame
+   * collects what changed meanwhile). Nothing allocated while nothing changes
+   */
+  private pushSession(nowMs: number): void {
+    const src = this.opts.session;
+    if (!src || this.sessionInFlight || this.disposed || this.drive.failed !== null) return;
+    if (!src.state(this.sessionState)) return;
+    const out = this.sessionOut;
+    out.length = 0;
+    this.sessionSync.collect(this.sessionState, src.damageLevel(), nowMs, out);
+    if (out.length === 0) return;
+    this.sessionInFlight = true;
+    void this.sendSession(out.splice(0, out.length)).finally(() => {
+      this.sessionInFlight = false;
+    });
+  }
+
+  /** Each input in order; one the sim lacks or refuses is told once and not sent again until it changes */
+  private async sendSession(inputs: readonly V4SessionInput[]): Promise<void> {
+    for (const input of inputs) {
+      if (this.disposed || this.drive.failed !== null) return;
+      try {
+        if (await this.drive.sessionInput(input)) this.stats.sessionInputs++;
+        else if (!this.sessionTold.has(input.type)) {
+          this.sessionTold.add(input.type);
+          this.log.info(`[sim] V4: this sim has no ${input.type}; it keeps its own`);
+        }
+      } catch (err) {
+        this.stats.sessionRefused++;
+        if (!this.sessionTold.has(input.type) && !this.disposed) {
+          this.sessionTold.add(input.type);
+          this.log.warn(`[sim] V4: the sim refused ${input.type}:`, err);
+        }
+      }
+    }
+  }
+
+  /** Everything the session has told the car, sent now (waited for: the spawn takes them) */
+  private async sessionBeforeSpawn(): Promise<void> {
+    const src = this.opts.session;
+    if (!src || !src.state(this.sessionState)) return;
+    // (a batch sent by a frame may still be on its way: the sim takes requests in order, so this one lands after it)
+    const out: V4SessionInput[] = [];
+    this.sessionSync.collect(this.sessionState, src.damageLevel(), this.writeNowMs, out);
+    await this.sendSession(out);
+  }
+
+  /** The circuit and its air to the sim, after its colliders (a failure is told and leaves the sim's defaults) */
+  private async sendCircuit(): Promise<void> {
+    const src = this.opts.session;
+    if (!src) return;
+    const inputs: V4SessionInput[] = [];
+    try {
+      const c = src.circuit();
+      if (c !== null) inputs.push({ type: "loadCircuit", json: circuitJson(c) });
+    } catch (err) {
+      this.log.warn("[sim] V4: the circuit's rules could not be built; the sim keeps none:", err);
+    }
+    const rho = src.airDensity27();
+    if (rho !== null && Number.isFinite(rho) && rho > 0) inputs.push({ type: "setAirDensity", rho });
+    await this.sendSession(inputs);
   }
 
   preload(): void {
@@ -476,6 +567,7 @@ export class V4PlaySession {
       this.writeDtS = frameDtS;
       this.writeNowMs = nowMs;
       if (this.drive.sendInput(this.writeCommand)) this.stats.commands++;
+      this.pushSession(nowMs);
     }
     const tick = this.drive.tick(nowMs, this.renderer);
     // The first pose the bridge has read since the spawn's ack lifts the barrier (one published but unread does not)
@@ -694,6 +786,7 @@ export class V4PlaySession {
     if (col.ground) {
       await this.drive.loadTrack({ trackId: this.opts.trackId, ground: col.ground, walls: col.walls });
       this.startTrackEvolution();
+      await this.sendCircuit();
     } else {
       // The TS car stays the drawn one, so the HUD stays on it too
       this.log.warn("[sim] V4: the circuit has no road collider; V4 stays on flat ground and does not draw the car");
@@ -718,6 +811,8 @@ export class V4PlaySession {
     this.stats.setups++;
     const respawn = this.phase !== "ready" || this.respawnWanted || vehicle !== this.spawnedVehicle;
     if (respawn) {
+      // The session's inputs for the place before the car is spawned there (a cold start is the spawn's)
+      await this.sessionBeforeSpawn();
       // The car's pose now (it may have moved while the setup went over)
       const now = this.opts.car();
       this.respawnWanted = false;
