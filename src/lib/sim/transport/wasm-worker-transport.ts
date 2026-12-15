@@ -217,6 +217,12 @@ export class WasmWorkerTransport {
     await this.request("registerCarConfig", { vehicleCode, json });
   }
 
+  /** Car `carIdx`'s driver layer (v4-aids-serializer.ts); false when the build has none (nothing done) */
+  async setDriverAids(carIdx: number, json: string): Promise<boolean> {
+    const r = (await this.request("setDriverAids", { carIdx, json })) as { applied?: unknown };
+    return r.applied === true;
+  }
+
   async spawnCar(carIdx: number, vehicleCode: number, pose: SpawnPose): Promise<void> {
     await this.request("spawnCar", { carIdx, vehicleCode, x: pose.x, y: pose.y, z: pose.z, yawRad: pose.yawRad, speedMs: pose.speedMs });
   }

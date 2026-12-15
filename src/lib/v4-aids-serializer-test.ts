@@ -1,0 +1,193 @@
+/**
+ * The V4 car envelope and driver-aids JSON (v4-aids-serializer.ts), headlessly:
+ *
+ *  1. Every car the V4 wire knows (30): the envelope parses, its config is `serializeCarConfigJson`'s byte for byte, its
+ *     garage is lc-sim's `GarageTables` with finite values, the two built-in cars' as lc-sim has them.
+ *  2. Every car on every assist preset: the driver-aids JSON parses, is version 1, all its numbers finite, its dials
+ *     whole and in range, its steering the player's tuning resolved, its car tables the profile's.
+ *  3. A car id resolves to the model its physics run on; an unknown id throws.
+ *
+ * Run: npx tsx src/lib/v4-aids-serializer-test.ts
+ */
+import { CARS } from "./cars/car-registry";
+import { VEHICLE_MODELS } from "./cars/vehicle-models";
+import { DEFAULT_PLAYER_SETTINGS } from "./settings/player-settings";
+import { steeringAssistSettings } from "./sim/steering-assist";
+import { VEHICLE_CODES } from "./sim/transport/vehicle-codes";
+import {
+  aidsVehicle,
+  DRIVER_AIDS_VERSION,
+  garageTables,
+  serializeCarConfigEnvelopeJson,
+  serializeDriverAidsJson,
+  type DriverAidsJson,
+  type GarageTablesJson,
+} from "./v4-aids-serializer";
+import { serializeCarConfigJson } from "./v4-session-adapter";
+import type { AssistPreset, VehicleModelId } from "@/types/f1";
+
+let failures = 0;
+let checks = 0;
+function check(name: string, ok: boolean, detail = ""): void {
+  checks++;
+  if (ok) console.log(`PASS  ${name}`);
+  else {
+    failures++;
+    console.log(`FAIL  ${name}${detail ? `  ${detail}` : ""}`);
+  }
+}
+
+/** Every number in `v` finite (the path of the first that is not, or null) */
+function nonFinite(v: unknown, at = "$"): string | null {
+  if (typeof v === "number") return Number.isFinite(v) ? null : at;
+  if (Array.isArray(v)) {
+    for (let i = 0; i < v.length; i++) {
+      const bad = nonFinite(v[i], `${at}[${i}]`);
+      if (bad) return bad;
+    }
+    return null;
+  }
+  if (v !== null && typeof v === "object") {
+    for (const [k, x] of Object.entries(v)) {
+      const bad = nonFinite(x, `${at}.${k}`);
+      if (bad) return bad;
+    }
+  }
+  return null;
+}
+
+const ALL = Object.keys(VEHICLE_CODES) as VehicleModelId[];
+const GARAGE_KEYS = ["wing_click_deg", "fuel_default_kg", "fuel_min_kg", "fuel_max_kg", "steer_ratio_base", "static_toe_deg", "cockpit_diff"];
+
+// 1. The envelope
+{
+  const bad: string[] = [];
+  for (const id of ALL) {
+    try {
+      const text = serializeCarConfigEnvelopeJson(id);
+      const env = JSON.parse(text) as { config: unknown; garage: GarageTablesJson };
+      const cfg = serializeCarConfigJson(id);
+      const g = env.garage;
+      const ok =
+        Object.keys(env).join() === "config,garage" &&
+        text.includes(cfg) &&
+        JSON.stringify(env.config) === JSON.stringify(JSON.parse(cfg)) &&
+        Object.keys(g).join() === GARAGE_KEYS.join() &&
+        nonFinite(g) === null &&
+        g.wing_click_deg.length === 2 &&
+        g.static_toe_deg.length === 2 &&
+        g.fuel_min_kg <= g.fuel_default_kg &&
+        g.fuel_default_kg <= g.fuel_max_kg &&
+        g.steer_ratio_base > 0 &&
+        typeof g.cockpit_diff === "boolean";
+      if (!ok) bad.push(id);
+    } catch (err) {
+      bad.push(`${id}: ${String(err)}`);
+    }
+  }
+  check(`1. all ${ALL.length} cars: the envelope parses, its config byte for byte, its garage finite and whole`, ALL.length === 30 && bad.length === 0, bad.join(" | "));
+
+  // lc-sim's built-in tables (crates/lc-sim/src/config/builtin.rs `BUILTIN_CARS`)
+  const lc26 = garageTables("lc26");
+  const amg = garageTables("amg-gt3");
+  check(
+    "1. lc26's garage is lc-sim's built-in one",
+    JSON.stringify(lc26) === JSON.stringify({ wing_click_deg: [0.1, 0.14], fuel_default_kg: 40, fuel_min_kg: 5, fuel_max_kg: 110, steer_ratio_base: 11, static_toe_deg: [0, 0], cockpit_diff: true }),
+    JSON.stringify(lc26)
+  );
+  check(
+    "1. amg-gt3's garage is lc-sim's built-in one",
+    JSON.stringify(amg) === JSON.stringify({ wing_click_deg: [0.4, 0.6], fuel_default_kg: 30, fuel_min_kg: 5, fuel_max_kg: 74, steer_ratio_base: 12.6, static_toe_deg: [0, 0], cockpit_diff: false }),
+    JSON.stringify(amg)
+  );
+  const toed = ALL.filter((id) => VEHICLE_MODELS[id].simProfile?.staticToeDeg);
+  check(
+    "1. a profile's static toe reaches the garage (front, rear)",
+    toed.every((id) => {
+      const t = VEHICLE_MODELS[id].simProfile!.staticToeDeg!;
+      const g = garageTables(id).static_toe_deg;
+      return g[0] === t.front && g[1] === t.rear;
+    }),
+    toed.join()
+  );
+}
+
+// 2. The driver aids
+{
+  const presets: AssistPreset[] = ["pro", "semi_pro", "assisted"];
+  const levels = { tcLevel: 4, tc2Level: 7, tcSlipAngleLevel: 3, absLevel: 6 };
+  const bad: string[] = [];
+  for (const id of ALL)
+    for (const preset of presets) {
+      try {
+        const j = JSON.parse(serializeDriverAidsJson(id, { ...DEFAULT_PLAYER_SETTINGS, assistPreset: preset }, levels, true, false)) as DriverAidsJson;
+        const profile = VEHICLE_MODELS[id].simProfile!;
+        const ok =
+          j.version === DRIVER_AIDS_VERSION &&
+          j.vehicle === id &&
+          j.preset === preset &&
+          j.auto_shift === true &&
+          j.auto_clutch === false &&
+          nonFinite(j) === null &&
+          j.levels.tc === 4 &&
+          j.levels.tc2 === 7 &&
+          j.levels.tc_slip_angle === 3 &&
+          j.levels.abs === 6 &&
+          j.car.factory_tc === profile.assistDials.pro.tcLevel > 0 &&
+          j.car.abs_allowed === (profile.absAllowed !== false) &&
+          Array.isArray(j.car.electronics.tc_levels) &&
+          Array.isArray(j.car.electronics.abs_levels) &&
+          typeof j.car.assist_dials.semi_pro === "object" &&
+          j.steering.rim_speed_deg_s === 900 &&
+          j.steering.steer_ratio > 0;
+        if (!ok) bad.push(`${id}/${preset}`);
+      } catch (err) {
+        bad.push(`${id}/${preset}: ${String(err)}`);
+      }
+    }
+  check(`2. all ${ALL.length} cars on each preset: the driver aids parse, version ${DRIVER_AIDS_VERSION}, every number finite, the dials and car tables carried`, bad.length === 0, bad.slice(0, 5).join(" | "));
+
+  const j = JSON.parse(serializeDriverAidsJson("amg-gt3", DEFAULT_PLAYER_SETTINGS, { tcLevel: 15.4, tc2Level: 0, tcSlipAngleLevel: -2, absLevel: Number.NaN }, false, true)) as DriverAidsJson;
+  check("2. dials whole and in range: TC 0..12, TC2 1..12, a NaN at its lowest", j.levels.tc === 12 && j.levels.tc2 === 1 && j.levels.tc_slip_angle === 0 && j.levels.abs === 0, JSON.stringify(j.levels));
+
+  const want = steeringAssistSettings(DEFAULT_PLAYER_SETTINGS.padTuning, DEFAULT_PLAYER_SETTINGS.keyboardTuning);
+  check(
+    "2. the steering assist is the player's tuning resolved, keys in snake_case",
+    j.steering.controller.steering_rate === want.controller.steeringRate &&
+      j.steering.controller.target_slip === want.controller.targetSlip &&
+      j.steering.keyboard.rise_scale === want.keyboard.riseScale &&
+      j.steering.keyboard.sensitivity === want.keyboard.sensitivity &&
+      j.steering.gamepad_assist === DEFAULT_PLAYER_SETTINGS.gamepadAssist,
+    JSON.stringify(j.steering.controller)
+  );
+  const quick = JSON.parse(
+    serializeDriverAidsJson("amg-gt3", { ...DEFAULT_PLAYER_SETTINGS, gamepadAssist: false, padTuning: { ...DEFAULT_PLAYER_SETTINGS.padTuning, steeringRate: 2 } }, levels, true, true)
+  ) as DriverAidsJson;
+  check("2. a change of pad tuning and the pad assist off reach it", quick.steering.controller.steering_rate === 2 && quick.steering.gamepad_assist === false);
+  const kb = ALL.filter((id) => VEHICLE_MODELS[id].simProfile?.keyboardSteer);
+  check(
+    "2. a car's own keyboard curve is carried (null where it has none)",
+    ALL.every((id) => {
+      const k = (JSON.parse(serializeDriverAidsJson(id, DEFAULT_PLAYER_SETTINGS, levels, true, true)) as DriverAidsJson).steering.keyboard_steer;
+      return VEHICLE_MODELS[id].simProfile?.keyboardSteer ? k !== null && typeof k === "object" : k === null;
+    }),
+    `${kb.length} with a curve`
+  );
+}
+
+// 3. Car ids
+{
+  const ported = CARS.find((c) => c.physics !== c.id);
+  check("3. a model id is its own model", aidsVehicle("lc-lmdh") === "lc-lmdh");
+  check("3. a car id resolves to the model its physics run on", ported === undefined || aidsVehicle(ported.id) === ported.physics, ported ? `${ported.id} -> ${ported.physics}` : "no ported car listed");
+  let threw = false;
+  try {
+    aidsVehicle("no-such-car" as VehicleModelId);
+  } catch {
+    threw = true;
+  }
+  check("3. an unknown id throws", threw);
+}
+
+console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 aids serializer checks passed.`);
+process.exit(failures ? 1 : 0);

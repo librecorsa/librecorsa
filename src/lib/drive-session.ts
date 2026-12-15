@@ -346,6 +346,7 @@ import { WorkerAiField } from "@/lib/sim/runtime/worker-ai-field";
 import type { AiRace, FieldCarRestorePose } from "@/lib/sim/ai-race";
 import { startSimWorker } from "@/lib/sim/runtime/worker-sim-host";
 import { steeringAssistSettings } from "@/lib/sim/steering-assist";
+import { serializeDriverAidsJson } from "@/lib/v4-aids-serializer";
 import { applyTimeTrial, factoryTuner, lowestFuelSetup, putFactoryTuner, putFixedAero, runsFixedSetup, timeTrialRealism, weekTimeHeld, type TimeTrialRules } from "@/lib/sim/time-trial";
 import { PlayerAidLevels } from "@/lib/sim/player-aids";
 import { neutralControl, neutralWords } from "@/lib/input/neutral-control";
@@ -2196,6 +2197,61 @@ export class DriveSession {
     const v4Pos = new THREE.Vector3();
     const v4Quat = new THREE.Quaternion();
     const v4Car = { vehicle: vehicleNow, chassis: this.snapshot.chassisSetup, position: v4Pos, quaternion: v4Quat, speedMs: 0 };
+    /**
+     * The chassis setup the TS car runs, which V4's car gets too: a time trial's lowest fuel (on the car's own baseline
+     * when the trial fixes the setup), a fixed-setup race's baseline, else the garage's. One object per change, since
+     * V4 sends a setup again on a new one
+     */
+    let v4ChassisFrom: ChassisSetup | null = null;
+    let v4ChassisMode = "";
+    let v4Chassis: ChassisSetup = this.snapshot.chassisSetup;
+    const v4EffectiveChassis = (): ChassisSetup => {
+      const mode = timeTrialOn() ? (timeTrial?.fixedSetup ? "trial-fixed" : "trial") : raceFixedOn() ? "race-fixed" : "own";
+      const from = this.snapshot.chassisSetup;
+      // (a fixed setup does not follow the garage's)
+      if (mode === v4ChassisMode && (from === v4ChassisFrom || mode === "trial-fixed" || mode === "race-fixed")) return v4Chassis;
+      v4ChassisMode = mode;
+      v4ChassisFrom = from;
+      v4Chassis =
+        mode === "trial" ? lowestFuelSetup(from) : mode === "trial-fixed" ? lowestFuelSetup(DEFAULT_CHASSIS_SETUP) : mode === "race-fixed" ? DEFAULT_CHASSIS_SETUP : from;
+      return v4Chassis;
+    };
+    /**
+     * The player's driver layer to V4 (v4-aids-serializer.ts): looked at twice a second, sent when the car, its assist
+     * preset, TC / ABS dials, steering assist or gearbox and clutch automation changed
+     */
+    const v4Aids = { at: -Infinity, vehicle: "", preset: "", tc: -1, tc2: -1, tcSlip: -1, abs: -1, pad: null as unknown, kb: null as unknown, padAssist: false, shift: false, clutch: false };
+    const syncV4DriverAids = (nowMs: number) => {
+      if (!v4Play || nowMs - v4Aids.at < 500) return;
+      v4Aids.at = nowMs;
+      const st = physics.getLiveTunerState?.();
+      if (!st) return;
+      const shift = physics.autoGearbox;
+      const clutch = physics.autoClutch || physics.autoGearbox;
+      const a = v4Aids;
+      if (
+        a.vehicle === vehicleNow &&
+        a.preset === physics.assistPreset &&
+        a.tc === st.tcLevel &&
+        a.tc2 === st.tc2Level &&
+        a.tcSlip === st.tcSlipAngleLevel &&
+        a.abs === st.absLevel &&
+        a.pad === settings.padTuning &&
+        a.kb === settings.keyboardTuning &&
+        a.padAssist === physics.gamepadAssistEnabled &&
+        a.shift === shift &&
+        a.clutch === clutch
+      )
+        return;
+      Object.assign(a, { vehicle: vehicleNow, preset: physics.assistPreset, tc: st.tcLevel, tc2: st.tc2Level, tcSlip: st.tcSlipAngleLevel, abs: st.absLevel, pad: settings.padTuning, kb: settings.keyboardTuning, padAssist: physics.gamepadAssistEnabled, shift, clutch });
+      try {
+        v4Play.setDriverAids(
+          serializeDriverAidsJson(vehicleNow, { keyboardTuning: settings.keyboardTuning, padTuning: settings.padTuning, gamepadAssist: physics.gamepadAssistEnabled, assistPreset: physics.assistPreset }, st, shift, clutch)
+        );
+      } catch (err) {
+        console.warn("[sim] V4: the driver aids could not be written:", err);
+      }
+    };
     if (v4Requested) {
       /**
        * The HUD runtime this session told the page (null: none). A session ended before or while V4 started (React's
@@ -2220,7 +2276,7 @@ export class DriveSession {
             // (one object, refreshed in place: read every frame)
             car: () => {
               v4Car.vehicle = vehicleNow;
-              v4Car.chassis = this.snapshot.chassisSetup;
+              v4Car.chassis = v4EffectiveChassis();
               v4Car.position = physics.worldPosition;
               v4Car.quaternion = physics.worldQuaternion;
               v4Car.speedMs = physics.telemetry.speedMs;
@@ -8542,7 +8598,10 @@ export class DriveSession {
         // Online, the last frame's contact pushes, now everything before the step has read the car
         heldContacts.release(physics);
         if (raceInWorker || carStepped) physics.step(dtSeconds, coolDown.active ? coolDown.inputs() : inputs);
-        if (v4Play && driving) v4Play.frame(coolDown.active ? coolDown.inputs() : inputs, dtSeconds, nowMs);
+        if (v4Play && driving) {
+          syncV4DriverAids(nowMs);
+          v4Play.frame(coolDown.active ? coolDown.inputs() : inputs, dtSeconds, nowMs);
+        }
         aiField?.update(dtSeconds);
         // (+=: online, the last frame's tail has added the room's AI cars already)
         if (sessionPerf) frameSimMs += performance.now() - simStartMs;

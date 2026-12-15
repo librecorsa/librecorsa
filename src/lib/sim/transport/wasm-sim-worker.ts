@@ -20,6 +20,8 @@
  *   loadSetup   {carIdx, lcs4: Uint8Array}
  *   registerCarConfig {vehicleCode, json: string}   a car's config JSON under its vehicle code (before its spawn)
  *   spawnCar    {carIdx, vehicleCode, x, y, z, yawRad, speedMs}
+ *   setDriverAids {carIdx, json: string}   a car's driver layer; ack {applied}: false on a build without
+ *               `set_driver_aids` (nothing done: the car drives on raw inputs)
  *   setWaterMm  {waterMm}
  *   initTrackEvolution {trackLengthM, baseTrackTempC}   the live track evolution (64 sectors into the flux)
  *   step        {steps}             N fixed steps with the newest command, in lockstep; ack {tickSeq}
@@ -380,6 +382,16 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
         if (typeof register !== "function") throw new RequestError("no-world", "this build cannot register car configs");
         call(() => register.call(w, code, json));
         return {};
+      }
+      case "setDriverAids": {
+        const w = need();
+        const car = carIndex(m.carIdx);
+        if (typeof m.json !== "string" || m.json.length === 0) throw new RequestError("bad-request", "json: not a string");
+        const json = m.json;
+        const set = w.set_driver_aids;
+        if (typeof set !== "function") return { applied: false };
+        call(() => set.call(w, car, json));
+        return { applied: true };
       }
       case "spawnCar": {
         const w = need();

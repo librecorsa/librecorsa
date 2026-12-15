@@ -12,7 +12,8 @@
  * Sidecar control: the track as its LCTG ground and LCTW walls in base64 (`loadTrack({ground, walls})`, as the WASM sim
  * gets them), or by id (`loadTrack({trackId})`: lc-desktop loads its own copy) when there are no buffers or they don't
  * fit in one sidecar message (`SIDECAR_MAX_MESSAGE_BYTES`); the rest as text-frame
- * requests (`applySetup` with the LCS4 bytes in base64, `registerCarConfig` with the config JSON, `spawnCar`, `setWaterMm`, `initTrackEvolution`, `step`, `stateHash`).
+ * requests (`applySetup` with the LCS4 bytes in base64, `registerCarConfig` with the config JSON, `spawnCar`, `setWaterMm`, `initTrackEvolution`, `step`, `stateHash`,
+ * and `set_driver_aids` `{car_idx, json}`).
  * WASM control: the track from its collider buffers (`loadTrack({ground, walls})`), the rest as the worker defines.
  *
  * Worker-safe: no DOM, no three.js.
@@ -67,6 +68,11 @@ export interface V4SimTransport {
   /** A car's config JSON under `vehicleCode` (vehicle-codes.ts): a code with no built-in car needs it before `spawnCar` */
   registerCarConfigJson(vehicleCode: number, json: string): Promise<void>;
   spawnCar(carIdx: number, vehicleCode: number, pose: SpawnPose): Promise<void>;
+  /**
+   * Car `carIdx`'s driver layer (v4-aids-serializer.ts `DriverAidsJson`): resolves true when the sim took it, false
+   * when it has no driver layer (nothing done: the car drives on raw inputs)
+   */
+  setDriverAids(carIdx: number, json: string): Promise<boolean>;
   setWaterMm(waterMm: number): Promise<void>;
   /** The live track evolution: a lap of `trackLengthM`, the road at `baseTrackTempC` (°C); its 64 sectors reach the flux */
   initTrackEvolution(trackLengthM: number, baseTrackTempC: number): Promise<void>;
@@ -181,6 +187,12 @@ class SidecarV4 implements V4SimTransport {
     await this.sc.control("spawnCar", { carIdx, vehicleCode, x: pose.x, y: pose.y, z: pose.z, yawRad: pose.yawRad, speedMs: pose.speedMs });
   }
 
+  async setDriverAids(carIdx: number, json: string): Promise<boolean> {
+    const r = await this.sc.control("set_driver_aids", { car_idx: carIdx, json });
+    // (an ack that says nothing is a sidecar that took it)
+    return r.applied !== false;
+  }
+
   async setWaterMm(waterMm: number): Promise<void> {
     await this.sc.control("setWaterMm", { waterMm });
   }
@@ -253,6 +265,10 @@ class WasmV4 implements V4SimTransport {
 
   spawnCar(carIdx: number, vehicleCode: number, pose: SpawnPose): Promise<void> {
     return this.t.spawnCar(carIdx, vehicleCode, pose);
+  }
+
+  setDriverAids(carIdx: number, json: string): Promise<boolean> {
+    return this.t.setDriverAids(carIdx, json);
   }
 
   setWaterMm(waterMm: number): Promise<void> {

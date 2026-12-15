@@ -139,6 +139,11 @@ class FakeWorld implements WasmSimWorldLike {
     JSON.parse(json);
     this.configs.set(code, json);
   }
+  readonly aids = new Map<number, string>();
+  set_driver_aids(carIdx: number, json: string): void {
+    JSON.parse(json);
+    this.aids.set(carIdx, json);
+  }
   spawn_car(carIdx: number, code: number, x: number, y: number, z: number, yaw: number, speed: number): void {
     if (code >= 2 && !this.configs.has(code)) throw new Error(`unknown vehicle code ${code}`);
     this.cars[carIdx] = { code, x, y, z, yaw, speed };
@@ -347,6 +352,22 @@ async function sixHundred(label: string, shared: boolean, mode: "mt" | "st"): Pr
     );
     await t.spawnCar(0, 7, { x: 1, y: 0.5, z: 2, yawRad: 0, speedMs: 50 });
     await t.spawnCar(1, 8, { x: -10, y: 0.5, z: 2, yawRad: 0, speedMs: 40 });
+    const aidsWorld = FakeWorld.instances[FakeWorld.instances.length - 1];
+    const taken = await t.setDriverAids(0, '{"version":1}');
+    const own = FakeWorld.prototype.set_driver_aids;
+    (FakeWorld.prototype as { set_driver_aids?: unknown }).set_driver_aids = undefined;
+    const without = await t.setDriverAids(0, '{"version":2}');
+    FakeWorld.prototype.set_driver_aids = own;
+    check(
+      `${label}: setDriverAids reaches the world; a build without it: false, nothing done; bad ones refused, not latched`,
+      taken === true &&
+        without === false &&
+        aidsWorld.aids.get(0) === '{"version":1}' &&
+        (await rejection(t.setDriverAids(0, "")))?.kind === "bad-request" &&
+        (await rejection(t.setDriverAids(25, "{}")))?.kind === "bad-request" &&
+        (await rejection(t.setDriverAids(0, "not json")))?.kind === "world" &&
+        t.failed === null
+    );
     await t.setWaterMm(0.75);
     await t.initTrackEvolution(4318.5, 34);
     check(

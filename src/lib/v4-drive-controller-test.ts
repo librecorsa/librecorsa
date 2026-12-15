@@ -1031,6 +1031,11 @@ async function main(): Promise<void> {
         this.spawnsAt.push(pose);
         await this.call(`spawn:${idx}:${code}`);
       }
+      aidsApplied = true;
+      async setDriverAids(idx: number, json: string) {
+        await this.call(`aids:${idx}:${json}`);
+        return this.aidsApplied;
+      }
       sendInput(write: (c: InputCommandView) => void): boolean {
         write(this.cmd.at(this.view.cmdOffset(this.view.nextCommandSlot())));
         this.view.view.setUint32(this.cmd.base, (this.view.load("cmd_write_seq") + 1) >>> 0, true);
@@ -1248,6 +1253,63 @@ async function main(): Promise<void> {
     check("6d. a failed preload: configure sends the track again and drives", s8.calls.join() === "start:amg-gt3:?sim=wasm-st,track:t:g:-,track:t:g:-,setup:0:amg-gt3,spawn:0:1" && v48.ready && v48.failed === null, s8.calls.join());
     await v47.dispose();
     await v48.dispose();
+
+    // The driver aids: sent once the car is spawned, again on a change and after a respawn, never the same twice
+    const s9 = new StubDrive();
+    const v49 = (await mk(s9, { vehicle: "amg-gt3", chassis }, { ground, walls: null }))!;
+    v49.setDriverAids("A");
+    await settle();
+    const beforeSpawn = s9.calls.some((c) => c.startsWith("aids"));
+    v49.frame({}, 1 / 60, 0);
+    await settle();
+    v49.setDriverAids("A");
+    await settle();
+    const once = s9.calls.filter((c) => c.startsWith("aids")).join();
+    v49.setDriverAids("B");
+    v49.setDriverAids("C");
+    await settle();
+    const changed = s9.calls.filter((c) => c.startsWith("aids")).join();
+    v49.respawn();
+    v49.frame({}, 1 / 60, 17);
+    await settle();
+    check(
+      "6d. driver aids: none before the spawn, then once; on a change the newest; again after a respawn",
+      !beforeSpawn && once === "aids:0:A" && /^aids:0:A,aids:0:(B,aids:0:)?C$/.test(changed) && s9.calls.slice(-1)[0] === "aids:0:C" && s9.calls.filter((c) => c === "aids:0:C").length === 2 && v49.stats.driverAids >= 3,
+      s9.calls.join()
+    );
+    // A sim without a driver layer: told once, the car still driven; one that refuses it: warned once, still ready
+    const told: unknown[] = [];
+    const s10 = new StubDrive();
+    s10.aidsApplied = false;
+    const v410 = (await mk(s10, { vehicle: "amg-gt3", chassis }, { ground, walls: null }, [], { log: { info: (...a: unknown[]) => void told.push(a), warn: (...a: unknown[]) => void told.push(a) } }))!;
+    v410.frame({}, 1 / 60, 0);
+    v410.setDriverAids("A");
+    await settle();
+    v410.setDriverAids("B");
+    await settle();
+    const s11 = new StubDrive();
+    const warned11: unknown[] = [];
+    const v411 = (await mk(s11, { vehicle: "amg-gt3", chassis }, { ground, walls: null }, [], { log: { info: () => undefined, warn: (...a: unknown[]) => void warned11.push(a) } }))!;
+    s11.failOn = "aids";
+    v411.frame({}, 1 / 60, 0);
+    v411.setDriverAids("A");
+    await settle();
+    v411.setDriverAids("A");
+    await settle();
+    check(
+      "6d. no driver layer: told once (info), the car driven; refused: one warning, not sent again, still ready",
+      told.filter((t) => String((t as unknown[])[0]).includes("no driver layer")).length === 1 &&
+        v410.ready &&
+        v410.stats.driverAids === 0 &&
+        warned11.length === 1 &&
+        s11.calls.filter((c) => c.startsWith("aids")).length === 1 &&
+        v411.ready &&
+        v411.failed === null,
+      `${told.length} ${warned11.length} ${s11.calls.join()}`
+    );
+    await v49.dispose();
+    await v410.dispose();
+    await v411.dispose();
     await v4.dispose();
     await v42.dispose();
     await v43.dispose();

@@ -519,6 +519,7 @@ async function main(): Promise<void> {
       await v.applySetup(0, { springFrontPct: 6, diffRampPowerDeg: 7 });
       await v.registerCarConfigJson(3, '{"chassis":{}}');
       await v.spawnCar(0, 3, { x: 1, y: 2, z: 3, yawRad: 0.5, speedMs: 0 });
+      const aidsTaken = await v.setDriverAids(0, '{"version":1}');
       await v.setWaterMm(0.4);
       await v.initTrackEvolution(4005, 31);
       const tickSeq = await v.step(5);
@@ -530,6 +531,8 @@ async function main(): Promise<void> {
       check("initTrackEvolution goes out as a text request", of("initTrackEvolution")?.trackLengthM === 4005 && of("initTrackEvolution")?.baseTrackTempC === 31);
       const reg = of("registerCarConfig");
       check("registerCarConfig goes out as a text request before the spawn", reg?.vehicleCode === 3 && reg?.json === '{"chassis":{}}' && texts.findIndex((m) => m.type === "registerCarConfig") < texts.findIndex((m) => m.type === "spawnCar"));
+      const aids = of("set_driver_aids");
+      check("set_driver_aids goes out as a text request {car_idx, json}, taken on its ack", aids?.car_idx === 0 && aids?.json === '{"version":1}' && aidsTaken === true, JSON.stringify(aids));
       check("a track without an id refused", await v.loadTrack({}).then(() => false, () => true));
       check("the id-only load sends no buffers", of("loadTrack")?.lctg === undefined && of("loadTrack")?.lctw === undefined);
 
@@ -630,6 +633,7 @@ async function main(): Promise<void> {
         await v.spawnCar(0, 1, { x: 0, y: 0, z: 0, yawRad: 0, speedMs: 0 });
         await v.registerCarConfigJson(6, '{"chassis":{}}');
         check("registerCarConfigJson reaches the WASM world", FakeWorld.last!.configs.get(6) === '{"chassis":{}}');
+        check("a build without set_driver_aids: setDriverAids is a no-op (false), transport not latched", (await v.setDriverAids(0, '{"version":1}')) === false && v.failed === null);
         const { hud, bridge, echoed } = await drive(v, 60);
         check("60 ticks read", echoed === 60 && hud.stats.updates === 60 && bridge.stats.poseUpdates === 60 && bridge.stats.fluxUpdates === 60 && hud.raw.backendMode === BACKEND_MODE.WASM_MT, JSON.stringify(hud.stats));
         check("stateHash", (await v.stateHash()) === FakeWorld.last!.state_sha256_hex());

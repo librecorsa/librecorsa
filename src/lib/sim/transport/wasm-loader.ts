@@ -129,6 +129,12 @@ export interface WasmSimWorldLike {
    */
   register_car_config_json?(vehicleCode: number, json: string): void;
   spawn_car(carIdx: number, vehicleCode: number, x: number, y: number, z: number, yawRad: number, speedMs: number): void;
+  /**
+   * Car `carIdx`'s driver layer (v4-aids-serializer.ts `DriverAidsJson`): its assist preset, TC / ABS dials, gearbox and
+   * clutch automation and steering assist. Optional: a build without it drives on raw inputs (the worker answers
+   * `{applied: false}`)
+   */
+  set_driver_aids?(carIdx: number, json: string): void;
   set_water_mm(waterMm: number): void;
   /**
    * Starts the live track evolution: a lap of `trackLengthM`, the road at `baseTrackTempC` (°C); its 64 sectors reach

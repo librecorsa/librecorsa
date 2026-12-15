@@ -307,7 +307,7 @@ export class V4PlaySession {
   /** The drawn car's tyres and telemetry from V4's pose */
   private readonly visual = new V4VisualBridge();
   /** What the last `frame()` and `configure` did (tests and the console) */
-  readonly stats = { frames: 0, commands: 0, spawns: 0, registrations: 0, setups: 0, errors: 0, evolutions: 0 };
+  readonly stats = { frames: 0, commands: 0, spawns: 0, registrations: 0, setups: 0, errors: 0, evolutions: 0, driverAids: 0 };
 
   private constructor(
     private readonly drive: V4DriveController,
@@ -339,6 +339,52 @@ export class V4PlaySession {
    * WebGPU the road's flux coordinates baked and the flux bound (weight 0 until the sim publishes sectors), so the
    * road's pipelines take the flux in while the page is loading. Call when the colliders are in and when V4 starts
    */
+  /**
+   * The player's driver layer for car 0 (v4-aids-serializer.ts `serializeDriverAidsJson`): sent once the car is spawned,
+   * again after each respawn, and whenever it changes (the newest only; nothing sent twice). A sim without a driver
+   * layer, or one that refuses it, is told once in the log and keeps driving on raw inputs
+   */
+  setDriverAids(json: string): void {
+    this.aidsJson = json;
+    this.pushDriverAids();
+  }
+
+  private aidsJson: string | null = null;
+  /** The driver aids the sim has for the car spawned now (null: none since the spawn) */
+  private aidsSent: string | null = null;
+  private aidsInFlight = false;
+  private aidsTold = false;
+  /** Spawns so far: an answer from before the last spawn does not count for the car spawned since */
+  private aidsEpoch = 0;
+
+  private pushDriverAids(): void {
+    const json = this.aidsJson;
+    if (json === null || json === this.aidsSent || this.aidsInFlight || this.disposed || this.phase !== "ready" || this.drive.failed !== null) return;
+    this.aidsInFlight = true;
+    const epoch = this.aidsEpoch;
+    this.drive.setDriverAids(0, json).then(
+      (applied) => {
+        if (epoch === this.aidsEpoch) this.aidsSent = json;
+        if (applied) this.stats.driverAids++;
+        else if (!this.aidsTold) {
+          this.aidsTold = true;
+          this.log.info("[sim] V4: this sim has no driver layer; the car drives on raw inputs");
+        }
+      },
+      (err) => {
+        // Not sent again until it changes: the car keeps driving
+        if (epoch === this.aidsEpoch) this.aidsSent = json;
+        if (!this.aidsTold && !this.disposed) {
+          this.aidsTold = true;
+          this.log.warn("[sim] V4: the sim refused the driver aids; the car drives on raw inputs:", err);
+        }
+      }
+    ).finally(() => {
+      this.aidsInFlight = false;
+      this.pushDriverAids();
+    });
+  }
+
   preload(): void {
     if (this.disposed || this.phase === "failed" || this.drive.failed !== null) return;
     if (this.kit !== null) {
@@ -612,6 +658,9 @@ export class V4PlaySession {
       this.respawnWanted = false;
       await drive.spawnCar(0, code, { x: now.position.x, y: now.position.y, z: now.position.z, yawRad: yawOfQuaternion(now.quaternion), speedMs: Number.isFinite(now.speedMs) ? now.speedMs : 0 });
       this.stats.spawns++;
+      // A new car: its driver layer again
+      this.aidsSent = null;
+      this.aidsEpoch++;
       this.heldPresses = 0;
       this.visual.reset();
       // Drawn again once the sim publishes a pose after this ack (one already in the buffer is from before it)
@@ -623,6 +672,7 @@ export class V4PlaySession {
     this.spawnedChassis = chassis;
     if (!this.disposed) this.phase = "ready";
     this.syncHud();
+    this.pushDriverAids();
   }
 }
 

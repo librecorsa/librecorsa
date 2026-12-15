@@ -188,6 +188,11 @@ export class V4DriveController {
     return this.live().spawnCar(carIdx, vehicleCode, pose);
   }
 
+  /** Car `carIdx`'s driver layer (v4-aids-serializer.ts): false when the sim has none (nothing done) */
+  async setDriverAids(carIdx: number, json: string): Promise<boolean> {
+    return this.live().setDriverAids(carIdx, json);
+  }
+
   async setWaterMm(waterMm: number): Promise<void> {
     return this.live().setWaterMm(waterMm);
   }
