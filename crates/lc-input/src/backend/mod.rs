@@ -3,6 +3,7 @@
 //! - [`dry_run`]: a recorder, on every platform, for tests and `--dry-run`.
 
 pub mod dry_run;
+pub mod hid_pid;
 
 use std::fmt;
 
