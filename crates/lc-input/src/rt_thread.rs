@@ -2,7 +2,7 @@
 //!
 //! - macOS: Mach `THREAD_TIME_CONSTRAINT_POLICY` (period, computation and constraint in absolute-time units), what
 //!   Core Audio's threads use; no privilege needed.
-//! - Windows: MMCSS, the "Games" task (`AvSetMmThreadCharacteristicsW`).
+//! - Windows: MMCSS, the "Pro Audio" task (`AvSetMmThreadCharacteristicsW`).
 //! - Linux: `SCHED_RR` at a middle priority; needs `CAP_SYS_NICE` or an rtprio limit, otherwise the thread stays as
 //!   it was.
 //!
@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 pub enum RtPriority {
     /// macOS time-constraint policy
     TimeConstraint,
-    /// Windows MMCSS "Games"
+    /// Windows MMCSS "Pro Audio"
     Mmcss { task_index: u32 },
     /// Linux `SCHED_RR`
     SchedRr { priority: i32 },
@@ -126,9 +126,9 @@ mod imp {
         let mut task_index = 0u32;
         // SAFETY: the task name is a static wide string and `task_index` is writable for the call. The handle is not
         // reverted: it lasts as long as the thread, which is the loop's own.
-        match unsafe { AvSetMmThreadCharacteristicsW(w!("Games"), &raw mut task_index) } {
+        match unsafe { AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &raw mut task_index) } {
             Ok(_) => RtPriority::Mmcss { task_index },
-            Err(e) => RtPriority::Unchanged(format!("MMCSS refused the Games task ({e})")),
+            Err(e) => RtPriority::Unchanged(format!("MMCSS refused the Pro Audio task ({e})")),
         }
     }
 }

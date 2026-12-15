@@ -97,7 +97,9 @@ type Denied = (PathBuf, u16, u16);
 fn scan() -> (Vec<(PathBuf, Device)>, Vec<Denied>) {
     let (mut ok, mut denied) = (Vec::new(), Vec::new());
     for node in event_nodes() {
-        match Device::open(&node) {
+        // Read-write or not at all: evdev's own open falls back to read-only, which lists a wheel it cannot drive
+        let opened = fs::OpenOptions::new().read(true).write(true).open(&node).and_then(|f| Device::from_fd(f.into()));
+        match opened {
             Ok(dev) => {
                 if dev.supported_ff().is_some_and(|ff| ff.contains(FFEffectCode::FF_CONSTANT)) {
                     ok.push((node, dev));
