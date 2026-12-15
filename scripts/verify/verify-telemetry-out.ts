@@ -16,6 +16,9 @@ import type { GroundQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuer
 import { DEFAULT_SURFACE_TABLE } from '../../src/lib/sim/track-surfaces';
 import { F1Physics2026 } from '../../src/lib/f1-physics-2026';
 import { createFlatTestTrack } from '../lib/flat-track';
+import { VEHICLE_MODELS } from '../../src/lib/cars/vehicle-models';
+import { telemetryCarFigures } from '../../src/lib/input/telemetry-car';
+import type { VehicleModelId } from '../../src/types/f1';
 
 let passed = 0;
 function check(name: string, fn: () => void) {
@@ -29,7 +32,7 @@ const tel = (o: Record<string, unknown>) => o as unknown as CarTelemetry;
 /** JSON round trip: what a dashboard receives (also turns -0 into 0) */
 const onWire = (p: TelemetryOutPacket): TelemetryOutPacket => JSON.parse(JSON.stringify(p)) as TelemetryOutPacket;
 
-const extra = { car: 'f12026-car', track: 'rwanda_2026', maxRpm: 12000, yawRateRadS: 0.123456, pitchRad: -0.0421, rollRad: 0, nowMs: 12345.6 };
+const extra = { car: 'f12026-car', track: 'rwanda_2026', maxRpm: 12000, limiterRpm: 13050, shiftRpm: 12350, gearCount: 8, yawRateRadS: 0.123456, pitchRad: -0.0421, rollRad: 0, nowMs: 12345.6 };
 
 const full = tel({
   speedKmh: 287.44,
@@ -75,6 +78,9 @@ const expected: TelemetryOutPacket = {
   speedKmh: 287.4,
   rpm: 11874,
   maxRpm: 12000,
+  limiterRpm: 13050,
+  shiftRpm: 12350,
+  gearCount: 8,
   gear: 7,
   throttle: 1,
   brake: 0,
@@ -116,6 +122,27 @@ const expected: TelemetryOutPacket = {
 console.log('Packet mapping');
 check('every field maps from CarTelemetry with its unit and rounding', () => {
   assert.deepEqual(onWire(buildTelemetryPacket(full, extra)), expected);
+});
+check('without the car figures in its extra, the limiter, shift point and gear count go out as 0', () => {
+  const { limiterRpm: _l, shiftRpm: _s, gearCount: _g, ...bare } = extra;
+  const p = onWire(buildTelemetryPacket(full, bare));
+  assert.deepEqual([p.limiterRpm, p.shiftRpm, p.gearCount], [0, 0, 0]);
+  assert.equal(p.maxRpm, 12000);
+});
+check('every vehicle model reports a limiter, a shift point at or under it and its forward gears', () => {
+  for (const id of Object.keys(VEHICLE_MODELS) as VehicleModelId[]) {
+    const f = telemetryCarFigures(id);
+    assert.ok(f.limiterRpm > 0, `${id}: limiter ${f.limiterRpm}`);
+    assert.ok(f.shiftRpm > 0 && f.shiftRpm <= f.limiterRpm, `${id}: shift ${f.shiftRpm} of ${f.limiterRpm}`);
+    assert.ok(Number.isInteger(f.gearCount) && f.gearCount >= 1, `${id}: ${f.gearCount} gears`);
+  }
+});
+check("a mod car's own physics file sets its limiter and gear count, and holds the shift point to that limiter", () => {
+  const base = VEHICLE_MODELS['amg-gt3'].simProfile;
+  assert.ok(base, 'the GT3 has a sim profile');
+  const gearbox = { ...base.config.gearbox, ratios: [2.5, 1.9, 1.5, 1.2, 1.0], gears: { ...base.config.gearbox.gears, redline_rpm: 7000 } };
+  const f = telemetryCarFigures('amg-gt3', { ...base, config: { ...base.config, gearbox } });
+  assert.deepEqual(f, { limiterRpm: 7000, shiftRpm: 7000, gearCount: 5 });
 });
 check('the packet stays well under 2 KB on the wire', () => {
   const bytes = Buffer.byteLength(JSON.stringify(buildTelemetryPacket(full, extra)));
@@ -217,6 +244,9 @@ check('fuel, gear and lap survive a pause while the motion channels are zero', (
   assert.deepEqual(p.brakeTempC, [612, 610, 300.5, 301]);
   assert.equal(p.car, 'f12026-car');
   assert.equal(p.maxRpm, 12000);
+  assert.equal(p.limiterRpm, 13050);
+  assert.equal(p.shiftRpm, 12350);
+  assert.equal(p.gearCount, 8);
   // What a motion rig or bass shaker plays is at rest
   assert.equal(p.speedKmh, 0);
   assert.equal(p.rpm, 0);
