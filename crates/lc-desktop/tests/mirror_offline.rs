@@ -578,17 +578,19 @@ async fn local_and_unsafe_paths_never_reach_the_site() {
     let up = Upstream::start().await;
     let cache = cache_of(&g);
     let (s, _site) = run(&g, &up, &cache, false, NORMAL).await;
-    for p in ["/mods/pack/mod.json", "/mods/", "/mods", "/%73im", "/sim/", "/sim/x.js", "/__launcher", "/__launcher/open?code=x", "/__launcherx", "/a/../secret.txt", "/a//b.glb", "/a%5cb.glb", "/c:/x.glb", "/%2e%2e/secret.txt"] {
+    for p in ["/mods/me.pack/mod.json", "/mods/pack/mod.json", "/mods/", "/mods", "/%73im", "/sim/", "/sim/x.js", "/__launcher", "/__launcher/open?code=x", "/__launcherx", "/a/../secret.txt", "/a//b.glb", "/a%5cb.glb", "/c:/x.glb", "/%2e%2e/secret.txt"] {
         let a = get(s.port, p).await;
         assert!(!a.text().contains("TOP SECRET"), "{p}");
     }
-    assert_eq!(get(s.port, "/mods/pack/mod.json").await.text(), "{\"id\":\"pack\"}");
+    assert_eq!(get(s.port, "/mods/me.pack/mod.json").await.text(), "{\"id\":\"me.pack\"}");
+    assert_eq!(get(s.port, "/mods/pack/mod.json").await.status, 404);
     assert_eq!(get_as(s.port, "/play", "evil.example:47826").await.status, 403);
     assert_eq!(get_as(s.port, "/api/config", "evil.example:47826").await.status, 403);
-    // POST: only under /__launcher/ (nothing there yet) and /api
+    // POST: only to the launcher's API (with its own Allow) and /api; anything else is 405, as in Go
     let post = |p: &str| format!("POST {p} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", s.port);
     assert_eq!(raw(s.port, &post("/play")).await.status, 405);
-    assert_eq!(raw(s.port, &post("/__launcher/imports")).await.status, 404);
+    assert_eq!(raw(s.port, &post("/__launcher/imports")).await.status, 405);
+    assert_eq!(raw(s.port, &post("/__launcher/nothing")).await.status, 405);
     assert!(up.seen("").is_empty(), "the site was asked: {:?}", up.seen("").iter().map(|r| &r.path).collect::<Vec<_>>());
 }
 
