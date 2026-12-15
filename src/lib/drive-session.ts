@@ -2197,9 +2197,24 @@ export class DriveSession {
     const v4Quat = new THREE.Quaternion();
     const v4Car = { vehicle: vehicleNow, chassis: this.snapshot.chassisSetup, position: v4Pos, quaternion: v4Quat, speedMs: 0 };
     if (v4Requested) {
+      /**
+       * The HUD runtime this session told the page (null: none). A session ended before or while V4 started (React's
+       * StrictMode builds the page's first session and ends it at once in development) tells the page nothing, and
+       * takes back only what it told, never a later session's runtime
+       */
+      let v4HudTold: SabHudRuntime | null = null;
+      const tellV4Hud = (hud: SabHudRuntime | null) => {
+        if (hud !== null && disposed) hud = null;
+        if (hud === v4HudTold) return;
+        v4HudTold = hud;
+        host.onV4SabHud?.(hud);
+      };
       void import("@/lib/v4-session-adapter")
         .then(({ V4PlaySession }) =>
-          V4PlaySession.start({
+          // Ended already (StrictMode's first session): no worker, no thread pool, no wasm compile for it
+          disposed
+            ? null
+            : V4PlaySession.start({
             search: window.location.search,
             trackId,
             // (one object, refreshed in place: read every frame)
@@ -2219,13 +2234,17 @@ export class DriveSession {
             trackLine: () => track,
             // (a copy of the TS car's: the V4 HUD's snapshot starts with every field a layout reads)
             hudBase: () => ({ ...physics.telemetry }),
-            onSabHud: (hud) => host.onV4SabHud?.(disposed ? null : hud),
+            onSabHud: tellV4Hud,
           })
         )
         .then(
           (s) => {
             if (disposed) void s?.dispose();
-            else v4Play = s;
+            else {
+              v4Play = s;
+              // The circuit may be in already: its colliders to the sim now, not in the first driving frame
+              s?.preload();
+            }
           },
           (reason) => console.warn("[sim] V4 unavailable; the TS sim drives:", reason)
         );
@@ -3317,6 +3336,8 @@ export class DriveSession {
       if (v4Requested) {
         const c = trackColliders(root);
         v4Track = { ground: c.ground?.toBuffers() ?? null, walls: c.walls.toBuffers() };
+        // (before driving: the sim takes the circuit while the page loads; V4 not started yet does it when it starts)
+        v4Play?.preload();
       }
       if (ground) builtCircuit.seatRacingLine(ground);
       seatPitBox();

@@ -9,7 +9,8 @@
  * cloned by postMessage) and each `frame` the worker answers with is copied into the back slots and published here.
  *
  * Control calls (`loadTrack`, `applySetup`, `registerCarConfigJson`, `spawnCar`, `setWaterMm`, `initTrackEvolution`, `step`, `stateHash`) are request / answer
- * messages; the track's LCTG / LCTW bytes are transferred, not copied. A worker crash, a `fatal`, or a build of
+ * messages; the track's collider buffers go to the worker as a structured copy and are encoded to LCTG / LCTW there,
+ * off the page's thread. A worker crash, a `fatal`, or a build of
  * another ABI latches `failed`: every waiting and later call rejects with it, and `sendInput()` returns false.
  *
  * No DOM: the worker comes from an injectable factory (`new Worker(...)` by default).
@@ -26,7 +27,6 @@ import {
 import type { ChassisSetup } from "../car-setup";
 import type { TrackColliderBuffers, TrackWallBuffers } from "../f12026-car/TrackColliderQuery";
 import { encodeChassisSetupWire } from "./setup-wire";
-import { encodeTrackCollider, encodeTrackWalls } from "./track-codec";
 import type { WasmSimWorldLike } from "./wasm-loader";
 import {
   FRAME_BYTES,
@@ -92,12 +92,6 @@ function defaultWorker(): WorkerLike {
 function canShare(): boolean {
   const g = globalThis as { crossOriginIsolated?: unknown };
   return g.crossOriginIsolated === true && typeof SharedArrayBuffer === "function";
-}
-
-/** The bytes of an encoded Uint8Array as an ArrayBuffer of their own, to transfer */
-function ownBuffer(bytes: Uint8Array): ArrayBuffer {
-  if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength && bytes.buffer instanceof ArrayBuffer) return bytes.buffer;
-  return bytes.slice().buffer as ArrayBuffer;
 }
 
 interface Pending {
@@ -203,11 +197,13 @@ export class WasmWorkerTransport {
     return true;
   }
 
-  /** The track's ground and walls, encoded (LCTG / LCTW) and transferred */
+  /**
+   * The track's ground and walls: their buffers copied to the worker as they are (a structured copy, the page's own
+   * left as they were), and encoded to LCTG / LCTW there, so the page's thread never builds the blobs (over 100 MB on
+   * a big circuit)
+   */
   async loadTrack(ground: TrackColliderBuffers, walls?: TrackWallBuffers | null): Promise<void> {
-    const lctg = ownBuffer(encodeTrackCollider(ground));
-    const lctw = walls ? ownBuffer(encodeTrackWalls(walls)) : null;
-    await this.request("loadTrack", { lctg, lctw }, lctw ? [lctg, lctw] : [lctg]);
+    await this.request("loadTrackBuffers", { ground, walls: walls ?? null });
   }
 
   /** A car's chassis setup, as LCS4 (setup-wire.ts) */

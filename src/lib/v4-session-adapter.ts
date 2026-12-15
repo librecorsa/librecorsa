@@ -283,7 +283,8 @@ export class V4PlaySession {
   private spawnedChassis: ChassisSetup | null = null;
   private registered = new Set<number>();
   private respawnWanted = false;
-  private trackLoaded = false;
+  /** The circuit's load: sent once, by `preload()` or the first configure (`loadTrackOnce`) */
+  private trackLoad: Promise<void> | null = null;
   private flatGround = false;
   /** Presses kept until the sim has read a command carrying them, the command seq that first did, and when */
   private heldPresses = 0;
@@ -330,6 +331,25 @@ export class V4PlaySession {
   }
   get failed(): string | null {
     return this.phase === "failed" ? "configure failed" : this.drive.failed;
+  }
+
+  /**
+   * Everything that can be done before driving, as soon as it can (again: nothing new): the circuit's colliders to the
+   * sim (the WASM worker encodes them; the sidecar's are encoded here, now rather than in a driving frame), and on
+   * WebGPU the road's flux coordinates baked and the flux bound (weight 0 until the sim publishes sectors), so the
+   * road's pipelines take the flux in while the page is loading. Call when the colliders are in and when V4 starts
+   */
+  preload(): void {
+    if (this.disposed || this.phase === "failed" || this.drive.failed !== null) return;
+    if (this.kit !== null) {
+      if (this.coords === null) {
+        const line = this.opts.trackLine?.() ?? null;
+        if (line !== null) this.coords = this.kit.v4Asphalt.bake(line);
+      }
+      this.syncFlux(this.kit);
+    }
+    // (a failure is configure's to report: it sends the track again)
+    if (this.opts.colliders() !== null) this.loadTrackOnce().catch(() => undefined);
   }
 
   /** The run started over: car 0 goes back to the TS car's pose on the next frame, and is not drawn until it has */
@@ -544,21 +564,36 @@ export class V4PlaySession {
     );
   }
 
+  /** The circuit's load, sent once; a load that failed is forgotten, so the next configure sends it again */
+  private loadTrackOnce(): Promise<void> {
+    if (this.trackLoad === null) {
+      const load = this.loadTrackNow();
+      this.trackLoad = load;
+      load.catch(() => {
+        if (this.trackLoad === load) this.trackLoad = null;
+      });
+    }
+    return this.trackLoad;
+  }
+
+  /** The circuit's colliders to the sim and its track evolution started; flat ground when it has no road collider */
+  private async loadTrackNow(): Promise<void> {
+    const col = this.opts.colliders()!;
+    this.flatGround = col.ground === null;
+    if (col.ground) {
+      await this.drive.loadTrack({ trackId: this.opts.trackId, ground: col.ground, walls: col.walls });
+      this.startTrackEvolution();
+    } else {
+      // The TS car stays the drawn one, so the HUD stays on it too
+      this.log.warn("[sim] V4: the circuit has no road collider; V4 stays on flat ground and does not draw the car");
+      this.syncHud();
+    }
+  }
+
   private async configureNow(): Promise<void> {
     const drive = this.drive;
-    if (!this.trackLoaded) {
-      const col = this.opts.colliders()!;
-      this.flatGround = col.ground === null;
-      if (col.ground) {
-        await drive.loadTrack({ trackId: this.opts.trackId, ground: col.ground, walls: col.walls });
-        this.startTrackEvolution();
-      } else {
-        // The TS car stays the drawn one, so the HUD stays on it too
-        this.log.warn("[sim] V4: the circuit has no road collider; V4 stays on flat ground and does not draw the car");
-        this.syncHud();
-      }
-      this.trackLoaded = true;
-    }
+    // The track first, once (`preload()` may have sent it already)
+    await this.loadTrackOnce();
     // What is set up now (the caller may refresh its car object in place while this awaits)
     const { vehicle, chassis } = this.opts.car();
     const code = vehicleCodeOf(vehicle);

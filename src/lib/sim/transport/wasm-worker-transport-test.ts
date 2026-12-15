@@ -7,8 +7,8 @@
  * as in a browser), the real `loadSimWasm` loads a fake build whose `WasmSimWorld` decodes what it is sent with the
  * real decoders and writes poses, HUD, flux and FFB the way the contract says.
  *
- *  1. Shared mode (mt build, SharedArrayBuffer + Atomics) and copy mode (st build, ArrayBuffer): track (LCTG / LCTW,
- *     transferred), setup (LCS4), two cars, then 600 ticks of sendInput + step read by SabHudRuntime and V4RenderBridge
+ *  1. Shared mode (mt build, SharedArrayBuffer + Atomics) and copy mode (st build, ArrayBuffer): track (raw buffers
+ *     copied, LCTG / LCTW encoded in the worker), setup (LCS4), two cars, then 600 ticks of sendInput + step read by SabHudRuntime and V4RenderBridge
  *  2. autoStep: commands advance the sim by their frame time (Atomics.waitAsync wake in shared mode)
  *  3. stateHash round trip; the two modes end in the same state
  *  4. Another ABI, no WasmSimWorld, a worker crash, a world that throws: `failed` latches, calls reject
@@ -328,7 +328,8 @@ async function sixHundred(label: string, shared: boolean, mode: "mt" | "st"): Pr
     const before = r.transfers.length;
     await t.loadTrack(collider(), walls());
     const sent = r.transfers.slice(before).flat() as ArrayBuffer[];
-    check(`${label}: LCTG + LCTW transferred (detached here)`, sent.length === 2 && sent.every((b) => b.byteLength === 0));
+    // The raw collider buffers go as a structured copy (nothing transferred, nothing detached here); the worker encodes
+    check(`${label}: track sent raw, encoded in the worker (nothing transferred)`, sent.length === 0);
     check(`${label}: track decoded by the world`, world.track?.tris.length === 18 && world.track.layers[0].name === "Track_Collider_Road" && world.walls?.segments[3] === 10);
     await t.applySetup(0, SETUP);
     check(`${label}: LCS4 setup decoded`, world.setups[0]?.springFrontPct === 6 && world.setups[0]?.heaveInerterFrontPct === 25 && world.setups[0]?.diffRampPowerDeg === 7);

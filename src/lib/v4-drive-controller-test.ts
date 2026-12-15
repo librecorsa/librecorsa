@@ -25,6 +25,7 @@ import v8 from "node:v8";
 import vm from "node:vm";
 import { MessageChannel } from "node:worker_threads";
 import type { Canvas2DLike } from "@/components/hud/hud-canvas-layer";
+import type { CarTelemetry } from "@/types/f1";
 import { ordinalUsage, WebHidFfb, type FfbDeps, type HidApiLike, type HidCollectionLike, type HidDeviceLike, type HidReportItemLike } from "./input/webhid-ffb";
 import { V4_CHASSIS_KEYS, type ChassisSetup } from "./sim/car-setup";
 import {
@@ -1204,6 +1205,49 @@ async function main(): Promise<void> {
     await v46.dispose();
     await settle();
     check("6d. disposed mid-configure: not ready, HUD let go once", !v46.ready && huds6.length === 2 && huds6[1] === null && s6.disposed);
+
+    // preload(): the track to the sim before driving, once; the first configure does not send it again
+    const s7 = new StubDrive();
+    let cols7: { ground: TrackColliderBuffers | null; walls: TrackWallBuffers | null } | null = null;
+    const hudBase = { speedKmh: 0, trackProgress: 0.5 } as unknown as CarTelemetry;
+    const v47 = (await V4PlaySession.start({
+      search: "?sim=wasm-st",
+      trackId: "t",
+      car: () => ({ vehicle: "amg-gt3", chassis, position: { x: 3, y: 0, z: 0 }, quaternion: { x: 0, y: 0, z: 0, w: 1 }, speedMs: 0 }),
+      colliders: () => cols7,
+      hudBase: () => hudBase,
+      log: quiet,
+      controller: s7 as unknown as V4DriveController,
+    }))!;
+    check("6d. hudBase: the V4 HUD's snapshot starts from the page's telemetry", s7.started?.hudOptions?.base === hudBase);
+    v47.preload();
+    await settle();
+    const noCircuit = s7.calls.join();
+    cols7 = { ground, walls: null };
+    v47.preload();
+    v47.preload();
+    await settle();
+    const preloaded = s7.calls.join();
+    v47.frame({}, 1 / 60, 0);
+    await settle();
+    check(
+      "6d. preload: nothing without the circuit, then the track once; configure sends it no second time",
+      noCircuit === "start:amg-gt3:?sim=wasm-st" && preloaded === "start:amg-gt3:?sim=wasm-st,track:t:g:-" && s7.calls.join() === "start:amg-gt3:?sim=wasm-st,track:t:g:-,setup:0:amg-gt3,spawn:0:1" && v47.ready,
+      `${noCircuit} | ${preloaded} | ${s7.calls.join()}`
+    );
+
+    // A preload that failed: the first configure sends the track again
+    const s8 = new StubDrive();
+    s8.failOn = "track";
+    const v48 = (await mk(s8, { vehicle: "amg-gt3", chassis }, { ground, walls: null }))!;
+    v48.preload();
+    await settle();
+    s8.failOn = null;
+    v48.frame({}, 1 / 60, 0);
+    await settle();
+    check("6d. a failed preload: configure sends the track again and drives", s8.calls.join() === "start:amg-gt3:?sim=wasm-st,track:t:g:-,track:t:g:-,setup:0:amg-gt3,spawn:0:1" && v48.ready && v48.failed === null, s8.calls.join());
+    await v47.dispose();
+    await v48.dispose();
     await v4.dispose();
     await v42.dispose();
     await v43.dispose();

@@ -351,6 +351,17 @@ export interface LibreCorsaSimulatorProps {
   onRestart?: () => void;
 }
 
+/** The same peers with the same readings (the 1 s poll of the network stats renders only on a change) */
+function samePeerStats(a: readonly PeerNetStats[], b: readonly PeerNetStats[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (x.peerId !== y.peerId || x.name !== y.name || x.code !== y.code || x.rttMs !== y.rttMs || x.lossPct !== y.lossPct || x.jitterMs !== y.jitterMs || x.relayed !== y.relayed) return false;
+  }
+  return true;
+}
+
 export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackId = DEFAULT_TRACK_ID, onSelectTrack, onRestart }) => {
   const tx = useTranslations("game.simulator");
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -2989,7 +3000,12 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       const race = pkt.race ? raceFor(pkt.race.id) : null;
       if (race?.stewardHost) race.stewardIngest(pkt.peerId, pkt, hostMs);
     };
-    const timer = window.setInterval(() => setPeerStats(mp.getPeerStats()), 1000);
+    // Only a change renders: a fresh list every second (an empty one, offline) re-rendered the whole page, HUD and
+    // all, once a second while driving
+    const timer = window.setInterval(() => {
+      const next = mp.getPeerStats();
+      setPeerStats((prev) => (samePeerStats(prev, next) ? prev : next));
+    }, 1000);
     return () => {
       mp.onLobbyChange = undefined;
       mp.onRoomCarRule = undefined;
