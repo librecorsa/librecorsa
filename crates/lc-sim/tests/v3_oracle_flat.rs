@@ -32,6 +32,8 @@ struct Scenario {
 fn flat_car(s: &Scenario, v0: f64, ground: &FlatGroundQuery) -> VehiclePhysics {
     let mut options = VehiclePhysicsOptions::new((s.config)());
     options.air_density = Some(AIR_DENSITY);
+    // The oracle is the TypeScript sim's: V3
+    options.model = lc_sim::PhysicsModel::V3;
     let mut car = VehiclePhysics::new(options);
     if s.fuel_kg != 0.0 {
         car.set_fuel_mass(s.fuel_kg);

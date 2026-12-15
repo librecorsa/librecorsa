@@ -100,7 +100,7 @@ pub struct VehiclePhysicsOptions {
     pub straight_zones: Vec<LapWindow>,
     pub lap_length_m: Option<f64>,
     pub body_plan: Option<Vec<[f64; 2]>>,
-    /// Which physics the car runs ([`PhysicsModel::V3`] unless set).
+    /// Which physics the car runs ([`PhysicsModel::V4`] unless set).
     pub model: PhysicsModel,
 }
 
@@ -119,7 +119,7 @@ impl VehiclePhysicsOptions {
             straight_zones: Vec::new(),
             lap_length_m: None,
             body_plan: None,
-            model: PhysicsModel::V3,
+            model: PhysicsModel::V4,
         }
     }
 }

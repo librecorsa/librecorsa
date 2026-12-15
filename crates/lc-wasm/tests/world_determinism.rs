@@ -58,7 +58,7 @@ struct Run {
 
 /// The scenario, applying only the setups of the cars in `setups` (to show each one changes the result).
 fn run(f: &Value, setups: &[usize]) -> Run {
-    let mut world = SimWorld::on_flat_ground();
+    let mut world = SimWorld::on_flat_ground_v3();
     for op in f["ops"].as_array().unwrap() {
         match op["op"].as_str().unwrap() {
             "setup" if setups.contains(&index(&op["car"])) => world.load_setup_lcs4(index(&op["car"]), &unhex(op["lcs4"].as_str().unwrap())).unwrap(),

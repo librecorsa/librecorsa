@@ -311,7 +311,10 @@ fn tyres(c: &mut Check, tag: &str, ins: &[&str], outs: &[&str], cf: &mut Configs
 }
 
 fn new_car(cf: &Configs, ci: &str) -> VehiclePhysics {
-    VehiclePhysics::new(VehiclePhysicsOptions::new(cf.cfgs[ci.parse::<usize>().unwrap()].clone()))
+    // The TypeScript sim's helpers: V3
+    let mut options = VehiclePhysicsOptions::new(cf.cfgs[ci.parse::<usize>().unwrap()].clone());
+    options.model = lc_sim::PhysicsModel::V3;
+    VehiclePhysics::new(options)
 }
 
 fn compound_named(cf: &Configs, ci: &str, name: &str) -> PhysicsTyreCompound {

@@ -162,9 +162,9 @@ fn plans(c: &Circuit) -> [Arc<DrivePlan>; 2] {
     [plan("ro", "lc26", "racingLine"), plan("roGt3", "amg-gt3", "racingLineGt3")]
 }
 
-/// A world on the circuit with the AI track loaded and no cars.
+/// A V3 world on the circuit with the AI track loaded and no cars.
 fn empty_world(c: &Circuit) -> SimWorld {
-    let mut w = SimWorld::on_flat_ground();
+    let mut w = SimWorld::on_flat_ground_v3();
     w.load_track_lctg(&c.lctg).unwrap();
     w.load_walls_lctw(&c.lctw).unwrap();
     w.set_air_density(air(c));

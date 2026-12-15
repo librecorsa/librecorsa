@@ -75,11 +75,17 @@ impl Default for WasmSimWorld {
 
 #[wasm_bindgen]
 impl WasmSimWorld {
-    /// An empty world on flat ground at y = 0.
+    /// An empty world on flat ground at y = 0 whose cars run the V4 physics.
     #[wasm_bindgen(constructor)]
     #[must_use]
     pub fn new() -> Self {
         Self { world: lc_ai::SimWorld::on_flat_ground() }
+    }
+
+    /// An empty world on flat ground at y = 0 whose cars run the V3 physics.
+    #[must_use]
+    pub fn new_v3() -> Self {
+        Self { world: lc_ai::SimWorld::on_flat_ground_v3() }
     }
 
     /// The circuit's ground (`LCTG` v1).

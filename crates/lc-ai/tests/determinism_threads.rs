@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use lc_ai::damage::DamageLevel;
 use lc_ai::{CarSlot, Ground, MAX_GRID_CARS, SimWorld};
+use lc_sim::PhysicsModel;
 use lc_sim::config::CarPhysicsConfig;
 use lc_sim::vehicle::{VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
 use lc_track::FlatGroundQuery;
@@ -56,13 +57,14 @@ const CODES: [&str; MAX_GRID_CARS] =
 /// The grid: two columns 2.2 m apart, rows 5.6 m apart, every third car a GT3; the rear rows faster, so they close.
 fn world(full_2khz: bool) -> SimWorld {
     let ground = FlatGroundQuery::new(0.0);
-    let mut w = SimWorld::new(Ground::Flat(ground), None);
+    let mut w = SimWorld::new(Ground::Flat(ground), None).with_physics_model(PhysicsModel::V3);
     w.all_full_2khz = full_2khz;
     let flat = FlatGroundQuery::new(0.0);
     for (k, code) in CODES.iter().enumerate() {
         let config = if k % 3 == 1 { CarPhysicsConfig::amg_gt3() } else { CarPhysicsConfig::lc26_tuned() };
         let mut options = VehiclePhysicsOptions::new(config);
         options.air_density = Some(1.2);
+        options.model = PhysicsModel::V3;
         let mut v = VehiclePhysics::new(options);
         #[allow(clippy::cast_precision_loss)]
         let (row, col) = ((k / 2) as f64, (k % 2) as f64);

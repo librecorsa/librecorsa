@@ -33,9 +33,9 @@ pub mod wet_v4;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum PhysicsModel {
     /// The TypeScript sim's physics, bit for bit.
-    #[default]
     V3,
-    /// The V4 tyre: enveloping patch, rigid-ring belt and three-strip brush.
+    /// The V4 tyre: enveloping patch, rigid-ring belt and three-strip brush. The default.
+    #[default]
     V4,
 }
 

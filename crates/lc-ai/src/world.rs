@@ -287,7 +287,7 @@ pub struct SimWorld {
     ai: Option<Box<AiField>>,
     /// The circuit's air for cars spawned from now on (kg/m³); `None` keeps the car's own default.
     air_density: Option<f64>,
-    /// The physics cars spawned from now on run (V3 unless set).
+    /// The physics cars spawned from now on run (V4 unless set).
     physics_model: PhysicsModel,
     /// V4: each slot's wake trail (slot order), stepped and read only when the world runs V4.
     wake_trails: Box<[LagrangianWakeTrail; MAX_GRID_CARS]>,
@@ -319,16 +319,30 @@ impl SimWorld {
             flux: [SectorFlux64::default(); FLUX_SECTORS],
             ai: None,
             air_density: None,
-            physics_model: PhysicsModel::V3,
+            physics_model: PhysicsModel::V4,
             wake_trails: Box::new([LagrangianWakeTrail::default(); MAX_GRID_CARS]),
             wind_xz: [0.0; 2],
         }
     }
 
-    /// An empty world on flat ground at y = 0, no barriers: the transport's world until a circuit is loaded.
+    /// An empty world on flat ground at y = 0, no barriers: the transport's world until a circuit is loaded. Cars
+    /// spawned in it run V4.
     #[must_use]
     pub fn on_flat_ground() -> Self {
         Self::new(Ground::Flat(FlatGroundQuery::new(0.0)), None)
+    }
+
+    /// [`Self::on_flat_ground`] running the V3 physics (the TypeScript sim's, bit for bit).
+    #[must_use]
+    pub fn on_flat_ground_v3() -> Self {
+        Self::on_flat_ground().with_physics_model(PhysicsModel::V3)
+    }
+
+    /// This world with cars spawned from now on running `model` (see [`Self::set_physics_model`]).
+    #[must_use]
+    pub fn with_physics_model(mut self, model: PhysicsModel) -> Self {
+        self.set_physics_model(model);
+        self
     }
 
     /// Adds a car in the next grid place after the last car's (contact pairs run in that order); its slot index, or

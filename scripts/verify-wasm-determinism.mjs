@@ -36,8 +36,9 @@ function unhex(hex) {
 }
 
 // The scenario on one bundle, written into the image as the page writes a command.
+// The V3 scenario runs on WasmSimWorld.new_v3().
 function runScenario(mod) {
-  const world = new mod.WasmSimWorld();
+  const world = mod.WasmSimWorld.new_v3();
   for (const op of SCENARIO.ops) {
     if (op.op === 'setup') world.load_setup_lcs4(op.car, unhex(op.lcs4));
     else if (op.op === 'spawn') world.spawn_car(op.car, op.vehicle, op.x, op.y, op.z, op.yaw, op.speed);

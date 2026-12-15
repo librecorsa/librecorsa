@@ -279,12 +279,14 @@ fn replay(expected: &Lcv3Trace) -> Option<Lcv3Trace> {
     let mut world = SimWorld::new(
         Ground::Collider(Box::new(TrackColliderQuery::from_lctg_bytes(&blobs[0]).unwrap())),
         Some(TrackWallQuery::from_lctw_bytes(&blobs[1]).unwrap()),
-    );
+    )
+    .with_physics_model(lc_sim::PhysicsModel::V3);
     for slot in 0..CARS {
         let k = (slot + 1) % CARS;
         let mut options = VehiclePhysicsOptions::new(config.clone());
         options.air_density = Some(AIR_DENSITY);
         options.ambient_c = Some(AMBIENT_C);
+        options.model = lc_sim::PhysicsModel::V3;
         let mut v = VehiclePhysics::new(options);
         v.set_fuel_mass(RACE_FUEL_KG);
         v.refresh_static_geometry();
