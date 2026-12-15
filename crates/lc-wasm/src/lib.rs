@@ -121,6 +121,15 @@ impl WasmSimWorld {
         self.world.register_car_config_json(vehicle_code, json).map_err(|e| js_err(&e))
     }
 
+    /// The player's driver layer for grid place `car_idx` (`SimWorld::set_driver_aids`): the JSON
+    /// `serializeDriverAidsJson` writes, or the flat form, as text.
+    ///
+    /// # Errors
+    /// A bad index, or JSON that is not a driver layer.
+    pub fn set_driver_aids(&mut self, car_idx: u16, json: &str) -> Result<(), JsValue> {
+        self.world.set_driver_aids(usize::from(car_idx), json).map_err(|e| JsValue::from_str(&e))
+    }
+
     /// A car of `vehicle_code` at grid place `car_idx`.
     ///
     /// # Errors
