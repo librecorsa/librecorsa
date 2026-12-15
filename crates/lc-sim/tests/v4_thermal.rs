@@ -249,7 +249,7 @@ fn curing_and_blistering() {
     hold(&mut b, &p, &rolling, onset + 25.0, onset + 20.0, 10.0);
     let blistered = b.blister;
     hold(&mut b, &p, &rolling, 90.0, 90.0, 30.0);
-    let grips: Vec<f64> = [0.0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8].iter().map(|&x| tread_condition_grip(0.5, 0.0, x)).collect();
+    let grips: Vec<f64> = [0.0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8].iter().map(|&x| tread_condition_grip(0.5, 0.0, x, &CureParams::default())).collect();
     println!("  blister after 10 s at onset + 20 K {blistered:.3}, after 30 s cooled {:.3}; grip over blister 0..0.8 {grips:.3?}", b.blister);
     assert!(blistered > 0.3 && b.blister == blistered, "{blistered} {}", b.blister);
     assert!(grips[2] - grips[5] > 0.15 && grips[0] - grips[2] < 0.01, "{grips:?}");

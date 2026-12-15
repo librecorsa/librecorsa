@@ -73,7 +73,8 @@ pub struct CureParams {
 }
 
 impl Default for CureParams {
-    /// A racing compound: ≈ 10 min at a 100 °C bulk to `ξ ≈ 0.63`, 2.6 min at 120 °C, little below 80 °C [est].
+    /// Every compound's unless the car gives its own ([`crate::vehicle::VehiclePhysics::set_v4_cure`]). A racing
+    /// compound: ≈ 10 min at a 100 °C bulk to `ξ ≈ 0.63`, 2.6 min at 120 °C, little below 80 °C [est].
     fn default() -> Self {
         Self {
             pre_exp_per_s: 2.7e8,
@@ -130,13 +131,12 @@ pub const BLISTER_CLIFF_LOSS: f64 = 0.2;
 /// Grip a fully grained tread loses.
 pub const GRAIN_GRIP_LOSS: f64 = 0.06;
 
-/// The V4 tread's condition grip: curing, the blister cliff and graining (replacing the V3 tread's blister and
-/// grain factors).
+/// The V4 tread's condition grip: curing by the compound's `cure`, the blister cliff and graining (replacing the V3
+/// tread's blister and grain factors).
 #[must_use]
-pub fn tread_condition_grip(xi_cure: f64, grain: f64, blister: f64) -> f64 {
-    let cure = CureParams::default();
+pub fn tread_condition_grip(xi_cure: f64, grain: f64, blister: f64, cure: &CureParams) -> f64 {
     let cliff = 1.0 - BLISTER_CLIFF_LOSS * smoothstep(blister, BLISTER_CLIFF[0], BLISTER_CLIFF[1]);
-    cure_grip(xi_cure, &cure) * cliff * (1.0 - GRAIN_GRIP_LOSS * js::min(1.0, js::max(0.0, grain)))
+    cure_grip(xi_cure, cure) * cliff * (1.0 - GRAIN_GRIP_LOSS * js::min(1.0, js::max(0.0, grain)))
 }
 
 /// The brake pad's own node.
@@ -250,7 +250,7 @@ impl ThermalV4Params {
             cold_ref_c: rt.data.pressure_data.cold_ref_c,
             stretch_per_psi: rg.carcass_volume_stretch_per_psi,
             optimal_psi: rt.data.pressure_data.optimal_psi,
-            cure: CureParams::default(),
+            cure: rt.v4_cure,
             tread: TreadConditionParams {
                 blister_onset_c: rt.grain.blister_above,
                 blister_rate: 0.0035,

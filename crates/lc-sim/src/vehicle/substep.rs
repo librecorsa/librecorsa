@@ -621,7 +621,7 @@ impl VehiclePhysics {
                 let mut base = thermal * wlf_mult * pressure_grip * degradation * g.grip * self.wheel_evo_grip[i] * wet * self.damage_grip[i];
                 if v4 {
                     let c = &self.v4_heat.corners[i];
-                    base *= tread_condition_grip(c.xi_cure, w.grain_level, w.blister_level);
+                    base *= tread_condition_grip(c.xi_cure, w.grain_level, w.blister_level, &tyre.v4_cure);
                 }
 
                 // V4: camber's own slip, fading in with rolling
