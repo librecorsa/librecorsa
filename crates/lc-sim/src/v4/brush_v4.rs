@@ -13,9 +13,11 @@
 //! to zero at `θ = 1`. The tread stiffness `C` is set from the tyre's peak slip so a strip carrying a third of the load
 //! peaks where the V3 brush curve does: `C = 3 μ Fz / tan α_peak`, so `θ = σ / (3 · share · tan α_peak)`.
 //!
-//! - Static to sliding friction: the sliding part of the patch rubs at a lower coefficient as the sliding speed rises,
-//!   `μ_eff = μ (1 − (1 − L) λ (1 − e^(−v_s / v_ref)))` with `L` the tyre's sliding level and `λ = θ(2 − θ)` the
-//!   sliding weight (`λ' = 0` at `θ = 1`, so the force stays C¹ across the peak).
+//! - Static to sliding friction: the tyre's `μ` is its peak (the data's, as V3 reads it), reached as the strip starts to
+//!   slide whole; past it the strip rubs at a lower coefficient as its sliding speed rises,
+//!   `μ_eff = μ (1 − (1 − L) λ (1 − e^(−v_s / v_ref)))` with `L` the tyre's sliding level and `λ = (1 − 1/θ)²` the
+//!   sliding weight past the peak (0 up to `θ = 1` with `λ' = 0` there, so the force stays C¹ across the peak; 1 once
+//!   locked, where the strip rubs at `L` of its peak).
 //! - Camber thrust: the lean's own slip, `tan α_γ = k_γ sin γ`, inside the slip vector (`σy = (tan α − k_γ sin γ)/(1 + κ)`),
 //!   smooth through zero slip, with no sign switch on the slip's direction.
 //! - The road's unevenness across the patch ([`lc_track::EnvelopedContact::strip_dz`]) loads a strip standing higher.
@@ -176,7 +178,12 @@ pub fn brush_v4(p: &BrushV4Params, inp: &BrushV4Input, out: &mut BrushV4Output) 
         } else {
             (tx / theta, ty / theta, 0.0)
         };
-        let lambda = if theta < 1.0 { theta * (2.0 - theta) } else { 1.0 };
+        let lambda = if theta > 1.0 {
+            let past = 1.0 - 1.0 / theta;
+            past * past
+        } else {
+            0.0
+        };
         let mu_scale = 1.0 - slide_drop * lambda;
         let fx_s = inp.mu_x * mu_scale * fz_s * gx;
         let fy_s = -inp.mu_y * mu_scale * fz_s * gy;

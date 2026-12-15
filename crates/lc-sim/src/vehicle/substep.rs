@@ -651,8 +651,11 @@ impl VehiclePhysics {
                     // Lifted strips shed their grip load; the water wedge shortens the patch
                     let (grip_load, grip_shares, length_scale) =
                         wv4.as_ref().map_or((1.0, sh, 1.0), |o| (o.grip_load_share, o.grip_shares, o.half_length_scale));
+                    // The brush's strips peak at `3 · share` of its peak slip; handed the data's peak over the most loaded
+                    // strip's `3 · share`, the whole tyre (every strip sliding) peaks where the data's tyre does
+                    let most_loaded = 3.0 * js::max(grip_shares[0], js::max(grip_shares[1], grip_shares[2]));
                     let bp = BrushV4Params {
-                        tan_peak,
+                        tan_peak: tan_peak / js::max(1.0, most_loaded),
                         long_stiffness_mult: bt.long_stiffness_mult,
                         half_length_m: lc_track::enveloping::patch_half_length_m(r0, w.deflection) * length_scale,
                         width_m: geo_width,
