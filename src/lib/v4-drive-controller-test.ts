@@ -804,8 +804,10 @@ async function main(): Promise<void> {
 
   await run("6a. /play's gate: the list drive-session.ts checks is the ?sim= values the controller takes", async () => {
     const session = readFileSync(path.join(here, "drive-session.ts"), "utf8");
-    const gate = /const v4Requested = \[([^\]]*)\]\.includes\(new URLSearchParams\(window\.location\.search\)\.get\("sim"\)/.exec(session);
-    const listed = gate ? [...gate[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort() : [];
+    // (the gate's list is sim/v4-realism.ts's, which also holds the realism at Full under V4)
+    const gated = /const v4Requested = v4PhysicsRequested\(window\.location\.search\)/.test(session);
+    const gate = /export const V4_SIM_MODES[^=]*= \[([^\]]*)\]/.exec(readFileSync(path.join(here, "sim/v4-realism.ts"), "utf8"));
+    const listed = gated && gate ? [...gate[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort() : [];
     const ctl = readFileSync(path.join(here, "v4-drive-controller.ts"), "utf8");
     const modes = /const SIM_MODES[^{]*\{([^}]*)\}/.exec(ctl);
     const keys = modes ? [...modes[1].matchAll(/^\s*"?([\w-]+)"?\s*:/gm)].map((m) => m[1]).sort() : [];
