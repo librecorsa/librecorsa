@@ -1,10 +1,12 @@
 /**
  * How long the page may wait, at the draw, for V4's pose of the frame's own input (v4-session-adapter.ts
- * `drawnPose(pos, quat, waitMs)`). The WASM worker runs a frame's command in about 1.5 ms (p50; p90 2.3-4 ms), which
+ * `latePose(pos, quat, wait)`). The WASM worker runs a frame's command in about 1.5 ms (p50; p90 2.3-4 ms), which
  * is later than the page draws the car, so without a wait the car shows the frame's input a frame late. The wait is
  * spent only where it is free: when the page's own work in recent frames, the wait taken out, leaves room in the
  * display's interval. Never on a phone or tablet, while the quality governor holds the graphics below the player's
- * own, in a headset, or with `?v4wait=0`: those cases are the caller's (`v4DrawWaitWanted`, drive-session.ts).
+ * own, in a headset: those cases are the caller's (drive-session.ts). Off unless asked for (`?v4wait=1`): at 60 Hz in
+ * headless Chrome it showed the frame's own input in about three frames in four, but dropped about 0.1 % more frames
+ * than without it, which does not meet the bar for it to be on by default.
  *
  * Nothing allocated per frame. Worker-safe: no DOM, no three.js.
  */
@@ -16,12 +18,12 @@ export const V4_DRAW_WAIT_HEADROOM = 0.75;
 /** Frames the work is judged over (the most of them counts) */
 const WINDOW = 32;
 
-/** `?v4wait=0` (or `off`, `false`): never wait for V4's pose at the draw */
+/** `?v4wait=1` (or `on`, `true`): read V4's pose again at the draw and wait for it there; otherwise not (the default) */
 export function v4DrawWaitWanted(search: string | URLSearchParams | null | undefined): boolean {
-  if (!search) return true;
+  if (!search) return false;
   const q = typeof search === "string" ? new URLSearchParams(search) : search;
   const v = q.get("v4wait");
-  return v === null || !["0", "off", "false"].includes(v.toLowerCase());
+  return v !== null && ["1", "on", "true"].includes(v.toLowerCase());
 }
 
 /**

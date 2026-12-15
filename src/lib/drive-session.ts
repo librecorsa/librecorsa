@@ -2248,7 +2248,8 @@ export class DriveSession {
      * V4's pose read again last thing before the draw, waited for (up to `V4_DRAW_WAIT_CAP_MS`) when the frame's own
      * command has not come back from the worker and the recent frames left room (v4-draw-wait.ts); never on a phone or
      * tablet, while the quality governor holds the graphics down or the CPU is under pressure, in a headset or on three
-     * screens. `?v4wait=0`: the pose read once, where the car is posed, as before
+     * screens. Only with `?v4wait=1` (off by default: it cost about 0.1 % more dropped frames at 60 Hz); without it
+     * the pose is read once, where the car is posed
      */
     const v4WaitOn = v4Requested && v4DrawWaitWanted(window.location.search);
     const v4DrawWait = new V4DrawWait();

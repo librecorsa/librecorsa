@@ -1,7 +1,7 @@
 /**
  * The wait for V4's pose at the draw (v4-draw-wait.ts), headlessly:
  *
- *  1. `?v4wait=` turns it off with 0, off or false; anything else, or nothing, leaves it on.
+ *  1. Off unless `?v4wait=` is 1, on or true.
  *  2. No wait until a window of frames is known; then the room the busiest of them left under 75 % of the display's
  *     interval, capped at 2.5 ms; none when there is no room.
  *  3. A frame's own wait is not counted as its work; a late frame (over 1.5 intervals apart) holds the wait off for a
@@ -45,9 +45,9 @@ function run(w: V4DrawWait, frames: number, workMs: number, t0 = 0, intervalMs =
 }
 
 // 1
-check("1. no query: on", v4DrawWaitWanted("") && v4DrawWaitWanted(null) && v4DrawWaitWanted("?sim=wasm-mt"));
-check("1. ?v4wait=0, off, false (any case): off", !v4DrawWaitWanted("?v4wait=0") && !v4DrawWaitWanted("?v4wait=off") && !v4DrawWaitWanted(new URLSearchParams("v4wait=FALSE")));
-check("1. ?v4wait=1: on", v4DrawWaitWanted("?v4wait=1"));
+check("1. no query: off", !v4DrawWaitWanted("") && !v4DrawWaitWanted(null) && !v4DrawWaitWanted("?sim=wasm-mt"));
+check("1. ?v4wait=1, on, true (any case): on", v4DrawWaitWanted("?v4wait=1") && v4DrawWaitWanted("?v4wait=on") && v4DrawWaitWanted(new URLSearchParams("v4wait=TRUE")));
+check("1. ?v4wait=0 or anything else: off", !v4DrawWaitWanted("?v4wait=0") && !v4DrawWaitWanted("?v4wait=yes"));
 
 // 2
 {
