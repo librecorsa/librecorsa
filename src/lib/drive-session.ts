@@ -10045,8 +10045,11 @@ export class DriveSession {
             .add(physics.worldPosition);
         }
         // The V4 sim's car, when it drives the drawn one (`?sim=` only): the body, its wheels and the cameras follow it
-        v4Play?.setHudDriving(!replaying && !watching);
-        const v4Drawn = v4Play !== null && !replaying && !watching && v4Play.drawnPose(v4Pos, v4Quat);
+        // Not in an online room: its peers, its race and its results take the TS car's pose and progress, so the car
+        // driven there is the TS car (and nothing V4 drove reaches an online race's results)
+        const v4Drives = !replaying && !watching && !mpRace && !isInOnlineRoom(multiplayerSync.status, peersOnTrack);
+        v4Play?.setHudDriving(v4Drives);
+        const v4Drawn = v4Play !== null && v4Drives && v4Play.drawnPose(v4Pos, v4Quat);
         if (v4Drawn) renderCarPos.copy(v4Pos);
         // Its place on the lap, as the TS car's is found (its distance, the HUD's map, its lap clock)
         if (v4Drawn && v4Play && track.projectWorldToTrackInto) {
