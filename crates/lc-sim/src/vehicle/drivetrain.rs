@@ -14,7 +14,8 @@ use crate::brake_hydraulics::step_wheel_hydraulic_pressure;
 use crate::brake_physics::compute_dynamic_brake_migration;
 use crate::config::{DeliveryCombine, DeliveryInput, DeliveryStage, ErsRegulations, ErsRunUp};
 use crate::ers_2026::{
-    DEPLOY_THROTTLE_START, EnergySession, ErsCurveSet, ErsStepInput, F1_2026_ERS, F1EnergyCircuit, ers_value_s_per_mj, in_stretch,
+    DEPLOY_THROTTLE_START, EnergySession, ErsCurveSet, ErsStepInput, F1_2026_ERS, F1EnergyCircuit, LOW_GRIP_MIN_CUT_W, ers_value_s_per_mj,
+    in_stretch,
 };
 use crate::js;
 use crate::lut::Lut;
@@ -165,7 +166,12 @@ impl VehiclePhysics {
     #[must_use]
     pub fn ers_recharge_limit_j(&self) -> f64 {
         let base = match (&self.ers_circuit, &self.ers2026) {
-            (Some(c), Some(_)) => c.recharge(self.ers_session),
+            // No limit behind the safety car in Low Grip (C5.2.10)
+            (_, Some(_)) if self.ers_low_grip && self.ers_safety_car => return f64::INFINITY,
+            (Some(c), Some(_)) => match c.recharge_out_lap_j {
+                Some(out) if self.ers_out_lap && self.ers_session != EnergySession::Race => out,
+                _ => c.recharge(self.ers_session),
+            },
             _ => self.config.ers.harvest_per_lap_j,
         };
         base + self.extra_recharge_j
@@ -707,6 +713,8 @@ impl VehiclePhysics {
                 };
                 let boost_deploy_frac = if self.ers_boost && !self.ers_low_grip { 1.0 } else { mode.deploy_fraction };
                 let race = self.ers_session == EnergySession::Race;
+                // In a Low Grip race the specified sectors impose a cut of at least 250 kW (C5.12.4)
+                let min_cut_w = if race && self.ers_low_grip && big_cut_w > 0.0 { LOW_GRIP_MIN_CUT_W } else { 0.0 };
                 let input = ErsStepInput {
                     h,
                     speed_kmh,
@@ -729,6 +737,11 @@ impl VehiclePhysics {
                     deploy_above_s_per_mj: em.map_or(f64::NAN, |m| m.deploy_above.evaluate(soc_n)),
                     superclip_below_s_per_mj: em.map_or(0.0, |m| m.superclip_below.evaluate(soc_n)),
                     superclip_room_j: self.superclip_room_j(),
+                    slow_below_kmh: match circuit {
+                        Some(c) if lap_s >= 0.0 => c.speed_threshold_kmh(lap_s),
+                        _ => F1_2026_ERS.limit_free_below_kmh,
+                    },
+                    min_cut_w,
                 };
                 let (deploy_eff, harvest_eff) = (ers.deploy_efficiency, ers.harvest_efficiency);
                 let e26 = self.ers2026.as_mut().expect("ers2026");

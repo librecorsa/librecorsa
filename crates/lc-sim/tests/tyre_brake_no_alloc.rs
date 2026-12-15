@@ -163,6 +163,7 @@ fn steps_and_evaluations_allocate_nothing() {
                 abs_anticipation_s: 0.01,
                 h: 0.002,
                 hold_band_share: None,
+                decel_gate_share: None,
             },
             &mut valve,
         );

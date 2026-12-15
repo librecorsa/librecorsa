@@ -62,6 +62,14 @@ pub struct ResetStretch {
     pub time_trial_only: bool,
 }
 
+/// A stretch with a higher speed threshold than 210 km/h below which the ERS-K's power may fall at any rate
+/// (C5.12.7, the PU sheet's "sectors with a higher speed threshold", B7.2.1 b xiii).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ThresholdStretch {
+    pub stretch: LapStretch,
+    pub kmh: f64,
+}
+
 /// `F1EnergyCircuit`: a circuit's energy figures (built by the TS's `f1EnergyCircuit`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct F1EnergyCircuit {
@@ -79,6 +87,13 @@ pub struct F1EnergyCircuit {
     pub detection_m: Option<f64>,
     pub activation_m: Option<f64>,
     pub overtake_zones: alloc::vec::Vec<LapStretch>,
+    /// The higher speed thresholds (C5.12.7); none: 210 km/h everywhere.
+    pub threshold: alloc::vec::Vec<ThresholdStretch>,
+    /// Recharge allowed on an out-lap outside a race (J; the PU sheet's "out laps other than in Race"); `None`: the
+    /// session's own figure.
+    pub recharge_out_lap_j: Option<f64>,
+    /// The Detection Gap (s, B7.2.1 b vii); `None`: 1 s.
+    pub detection_gap_s: Option<f64>,
 }
 
 impl F1EnergyCircuit {
@@ -90,6 +105,19 @@ impl F1EnergyCircuit {
             EnergySession::Practice => self.recharge_practice_j,
             EnergySession::TimeTrial => self.recharge_time_trial_j,
         }
+    }
+
+    /// The speed (km/h) below which the ERS-K's power may fall at any rate at lap distance `lap_s` (C5.12.7): the
+    /// highest threshold of the stretches it is in, else 210 km/h.
+    #[must_use]
+    pub fn speed_threshold_kmh(&self, lap_s: f64) -> f64 {
+        let mut kmh = F1_2026_ERS.limit_free_below_kmh;
+        for w in &self.threshold {
+            if in_stretch(lap_s, &w.stretch) {
+                kmh = js::max(kmh, w.kmh);
+            }
+        }
+        kmh
     }
 }
 
@@ -145,6 +173,8 @@ pub const CUT_ENERGY_MARGIN_J: f64 = 20_000.0;
 const SUPERCLIP_ENTRY_KMH: f64 = 245.0;
 /// A race Boost's floor (DC W).
 pub const BOOST_RACE_FLOOR_W: f64 = 150_000.0;
+/// The least cut a power-limited period starts with in a Low Grip race's specified sectors (C5.12.4).
+pub const LOW_GRIP_MIN_CUT_W: f64 = 250_000.0;
 const PENDING_THROTTLE: f64 = 0.98;
 const PENDING_S: f64 = 1.0;
 const FLAT_OUT: f64 = 0.95;
@@ -249,6 +279,12 @@ pub struct ErsStepInput {
     pub deploy_above_s_per_mj: f64,
     pub superclip_below_s_per_mj: f64,
     pub superclip_room_j: f64,
+    /// The speed below which the power may fall at any rate (C5.12.7): `F1_2026_ERS.limit_free_below_kmh` (210),
+    /// or a sector's higher threshold.
+    pub slow_below_kmh: f64,
+    /// The least cut a power-limited period starts with (W, C5.12.4: 250 kW in a Low Grip race's specified
+    /// sectors); 0: none.
+    pub min_cut_w: f64,
 }
 
 /// The control's own state (private fields of the TS class).
@@ -357,7 +393,7 @@ impl Ers2026Control {
         let boost_raises = st.boost_held && !i.boost_hold_only;
         let boost_holds = st.boost_held && i.boost_hold_only;
 
-        let slow = i.speed_kmh < r.limit_free_below_kmh;
+        let slow = i.speed_kmh < i.slow_below_kmh;
         let lifted_or_slow = !flat_out || slow;
         if !flat_out {
             st.superclip_inhibited = false;
@@ -411,6 +447,9 @@ impl Ers2026Control {
             if !was_flat_out && want_w < js::min(cap_w * share, safe_w) - 1.0 {
                 let start_w = js::min(cap_w * share, safe_w);
                 st.level_w = js::max(want_w, start_w - i.cut_step_w);
+                if i.min_cut_w > 0.0 {
+                    st.level_w = js::max(0.0, js::min(st.level_w, start_w - i.min_cut_w));
+                }
                 st.limited = true;
                 st.hold_s = if big_cut { 0.0 } else { r.limit_hold_s };
                 if st.hold_s <= 0.0 && st.level_w < r.limit_free_below_w {

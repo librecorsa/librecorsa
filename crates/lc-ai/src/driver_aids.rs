@@ -41,6 +41,7 @@ use lc_sim::brake_hydraulics::{
     AbsChannelStepInput, AbsChannelStepOut, AbsTargetInput, TcDynamicPeakOut, abs_solenoid_pulse_factor, compute_abs_wheel_target,
     compute_tc_dynamic_peak, low_grip_slip_scale, step_abs_channel_valve,
 };
+use lc_sim::PhysicsModel;
 use lc_sim::serde_json::{Map, Value};
 use lc_sim::vehicle::{G, VehicleInputs, VehiclePhysics};
 use lc_sim::wet_tyres::{SLICK_TRAITS, wet_grip_factor};
@@ -81,9 +82,8 @@ pub const TC_LEVEL_PEAK_SHARE: [f64; 12] = [2.0, 1.3, 0.88, 0.81, 0.75, 0.69, 0.
 const TC_WET_RELEASE_SHARE: f64 = 1.0 / 3.0;
 const TC_BLEND_MS: f64 = 40.0 / 3.6;
 const TC_SLIDE_FULL_FROM_LEVEL: f64 = 3.0;
-/// `ABS_LEVEL_PEAK_SHARE` and the non-factory ladder `NON_FACTORY_ABS_PEAK_SHARE`, levels 1 to 12.
+/// `ABS_LEVEL_PEAK_SHARE`, levels 1 to 12; a non-factory ABS's dry ladder is its [`NonFactoryAbsDry::peak_share`].
 pub const ABS_LEVEL_PEAK_SHARE: [f64; 12] = [1.6, 1.2, 0.98, 0.93, 0.88, 0.84, 0.8, 0.76, 0.72, 0.68, 0.64, 0.6];
-const NON_FACTORY_ABS_PEAK_SHARE: [f64; 12] = [0.84, 0.79, 0.74, 0.7, 0.66, 0.62, 0.58, 0.55, 0.52, 0.48, 0.45, 0.42];
 const ENDURANCE_ABS_MAPS: [[f64; 3]; 12] = [
     [1.02, 0.92, 1.22],
     [1.0, 0.9, 1.22],
@@ -112,18 +112,54 @@ const NF_TC_STAGE_B_SLOPE_SCALE: f64 = 1.4;
 const NF_TC_FLOOR_SCALE: f64 = 0.5;
 const NF_TC_RELEASE_SCALE: f64 = 0.25;
 const NF_TC_MAX_RELEASE_HZ: f64 = 5.8;
-/// `NON_FACTORY_ABS`.
-const NF_ABS_MAX_RATE_DRY: f64 = 75.0;
+/// A non-factory ABS's dry values; each blends to its wet value (`NF_ABS_*_WET`) with the track's water.
+struct NonFactoryAbsDry {
+    /// Brake-slip target as a share of the tyre's live peak, levels 1 to 12.
+    peak_share: [f64; 12],
+    /// Fastest valve rate (Hz).
+    max_rate_hz: f64,
+    /// Reapply rate scale.
+    reapply: f64,
+    /// How far each wheel's valve acts on its own (1) rather than with the axle's deepest cut (0).
+    independence: f64,
+    /// Vent pulse depth.
+    vent_depth: f64,
+    /// Share of the target below which wheel deceleration neither dumps nor holds.
+    decel_gate_share: Option<f64>,
+}
+
+/// `NON_FACTORY_ABS` on V3, as the TS sim has it.
+const NF_ABS_V3: NonFactoryAbsDry = NonFactoryAbsDry {
+    peak_share: [0.84, 0.79, 0.74, 0.7, 0.66, 0.62, 0.58, 0.55, 0.52, 0.48, 0.45, 0.42],
+    max_rate_hz: 75.0,
+    reapply: 0.54,
+    independence: 0.48,
+    vent_depth: 0.68,
+    decel_gate_share: None,
+};
+
+/// The non-factory ABS on V4, measured on full-pedal stops (280/200/120 km/h, two biases) and a braked turn at 0.8 g on
+/// five cars. Level 1 brakes at 0.97 of the live peak slip and each level 0.02 lower, so every level stops within 1 % of
+/// a non-locking ABS-off stop while higher levels act sooner. Each wheel's valve acts on its own, reapplies at the
+/// full rate (150 Hz at most) and vents shallowly, and a wheel below 0.7 of its target is not held off by its own
+/// deceleration:
+/// V3's coupled, deep-venting, slow-reapplying cycle braked 4–25 % longer than ABS off on a dry road and kept the
+/// pressure low while the tyres were below their peak.
+const NF_ABS_V4: NonFactoryAbsDry = NonFactoryAbsDry {
+    peak_share: [0.97, 0.95, 0.93, 0.91, 0.89, 0.87, 0.85, 0.83, 0.81, 0.79, 0.77, 0.75],
+    max_rate_hz: 150.0,
+    reapply: 1.0,
+    independence: 1.0,
+    vent_depth: 0.3,
+    decel_gate_share: Some(0.7),
+};
 const NF_ABS_MAX_RATE_WET: f64 = 240.0;
-const NF_ABS_REAPPLY_DRY: f64 = 0.54;
 const NF_ABS_REAPPLY_WET: f64 = 1.0;
 const NF_ABS_ANTICIPATION_DRY: f64 = 0.65;
 const NF_ABS_ANTICIPATION_WET: f64 = 1.0;
-const NF_ABS_INDEPENDENCE_DRY: f64 = 0.48;
 const NF_ABS_INDEPENDENCE_WET: f64 = 1.0;
 const NF_ABS_PULSE_HZ: f64 = 10.5;
 const NF_ABS_VENT_DUTY: f64 = 0.28;
-const NF_ABS_VENT_DEPTH_DRY: f64 = 0.68;
 /// `FACTORY_ABS_CYCLE`.
 const F_ABS_PULSE_HZ: f64 = 13.0;
 const F_ABS_VENT_DUTY: f64 = 0.16;
@@ -144,16 +180,6 @@ fn sign(x: f64) -> f64 {
     }
 }
 
-/// `Math.round`.
-fn round(x: f64) -> f64 {
-    if !x.is_finite() || x == 0.0 {
-        return x;
-    }
-    let r = x.floor();
-    let out = if x - r >= 0.5 { r + 1.0 } else { r };
-    if out == 0.0 && x < 0.0 { -0.0 } else { out }
-}
-
 fn clamp01(v: f64) -> f64 {
     js::clamp(v, 0.0, 1.0)
 }
@@ -172,7 +198,7 @@ fn signed_pow(x: f64, y: f64) -> f64 {
 
 /// A dial's whole position, `lo..=12` (`clamp(Math.round(v), lo, 12)`).
 fn dial(v: f64, lo: f64) -> f64 {
-    js::clamp(round(v), lo, 12.0)
+    js::clamp(js::round(v), lo, 12.0)
 }
 
 /// `clampEased`: clamp with quadratic easing into the bounds over `window` (a share of the range).
@@ -1352,7 +1378,7 @@ impl DriverAids {
         let [dl, dr] = v.driven_wheels;
         let peak = 0.5 * (v.wheels[dl].nominal_peak_drive_slip + v.wheels[dr].nominal_peak_drive_slip);
         let share = if level == 1 { self.config.electronics.tc1_peak_share.unwrap_or(TC_LEVEL_PEAK_SHARE[0]) } else { TC_LEVEL_PEAK_SHARE[level - 1] };
-        round(share * peak * 1000.0) / 1000.0
+        js::round(share * peak * 1000.0) / 1000.0
     }
 
     /// `electronicAids` at the driver's dials: the throttle, the ignition cut and the four brake pressure shares.
@@ -1488,9 +1514,10 @@ impl DriverAids {
         let abs_wet_blend = js::clamp(js::max(v.wetness, v.water_mm / 1.0), 0.0, 1.0);
         let min_front_grip = js::min(w[0].grip_state, w[1].grip_state);
         let factory_low_grip_blend = js::max(abs_wet_blend, js::clamp((0.95 - min_front_grip) / 0.08, 0.0, 1.0));
+        let nf = if v.model == PhysicsModel::V4 { &NF_ABS_V4 } else { &NF_ABS_V3 };
         let abs_map = (li > 0).then(|| {
             let base_share = ABS_LEVEL_PEAK_SHARE[li - 1];
-            let share = if factory_abs { base_share } else { NON_FACTORY_ABS_PEAK_SHARE[li - 1] + (base_share - NON_FACTORY_ABS_PEAK_SHARE[li - 1]) * abs_wet_blend };
+            let share = if factory_abs { base_share } else { nf.peak_share[li - 1] + (base_share - nf.peak_share[li - 1]) * abs_wet_blend };
             match car_map {
                 Some(m) => [share, (share * m[1]) / m[0], m[2]],
                 None => [share, share, 1.0],
@@ -1503,17 +1530,17 @@ impl DriverAids {
         }
         if let Some(map) = abs_map.filter(|_| speed > ABS_MIN_SPEED_MS && brake > 0.01) {
             let wet_blend = abs_wet_blend;
-            let abs_rate = if factory_abs { elec.abs_rate_hz } else { js::min(elec.abs_rate_hz, NF_ABS_MAX_RATE_DRY + (NF_ABS_MAX_RATE_WET - NF_ABS_MAX_RATE_DRY) * wet_blend) };
+            let abs_rate = if factory_abs { elec.abs_rate_hz } else { js::min(elec.abs_rate_hz, nf.max_rate_hz + (NF_ABS_MAX_RATE_WET - nf.max_rate_hz) * wet_blend) };
             let [guard_gain, guard_deadband, guard_floor] = elec.abs_rear_slip_angle_guard;
             let car_decel = js::max(0.0, -self.last_ax_ms2);
-            let reapply = if factory_abs { map[2] } else { map[2] * (NF_ABS_REAPPLY_DRY + (NF_ABS_REAPPLY_WET - NF_ABS_REAPPLY_DRY) * wet_blend) };
+            let reapply = if factory_abs { map[2] } else { map[2] * (nf.reapply + (NF_ABS_REAPPLY_WET - nf.reapply) * wet_blend) };
             let anticipation = if factory_abs {
                 ctl.abs_anticipation_s * (F_ABS_ANTICIPATION_DRY + (F_ABS_ANTICIPATION_WET - F_ABS_ANTICIPATION_DRY) * factory_low_grip_blend)
             } else {
                 ctl.abs_anticipation_s * (NF_ABS_ANTICIPATION_DRY + (NF_ABS_ANTICIPATION_WET - NF_ABS_ANTICIPATION_DRY) * wet_blend)
             };
             let (pulse_hz, vent_duty, vent_depth_dry) =
-                if factory_abs { (F_ABS_PULSE_HZ, F_ABS_VENT_DUTY, F_ABS_VENT_DEPTH_DRY) } else { (NF_ABS_PULSE_HZ, NF_ABS_VENT_DUTY, NF_ABS_VENT_DEPTH_DRY) };
+                if factory_abs { (F_ABS_PULSE_HZ, F_ABS_VENT_DUTY, F_ABS_VENT_DEPTH_DRY) } else { (NF_ABS_PULSE_HZ, NF_ABS_VENT_DUTY, nf.vent_depth) };
             let vent_depth = vent_depth_dry * (1.0 - wet_blend);
             let in_vent_window = pulse_hz > 0.0 && vent_depth > 0.0 && self.abs_cut < 0.995 && self.abs_pulse_phase < vent_duty;
             let mut min_cut = 1.0;
@@ -1548,6 +1575,7 @@ impl DriverAids {
                         abs_anticipation_s: anticipation,
                         h,
                         hold_band_share: None,
+                        decel_gate_share: if factory_abs { None } else { nf.decel_gate_share },
                     },
                     &mut step_out,
                 );
@@ -1561,7 +1589,7 @@ impl DriverAids {
                 self.abs_pulse_phase = 0.0;
             }
             let pulse = if vent_depth > 0.0 && min_cut < 0.995 { abs_solenoid_pulse_factor(self.abs_pulse_phase, vent_duty, vent_depth) } else { 1.0 };
-            let indep = if factory_abs { 1.0 } else { NF_ABS_INDEPENDENCE_DRY + (NF_ABS_INDEPENDENCE_WET - NF_ABS_INDEPENDENCE_DRY) * wet_blend };
+            let indep = if factory_abs { 1.0 } else { nf.independence + (NF_ABS_INDEPENDENCE_WET - nf.independence) * wet_blend };
             let mut min_out = 1.0;
             for i in 0..4 {
                 let cut = self.abs_wheel_cut[i];
@@ -1645,7 +1673,7 @@ mod tests {
             let kb_state: f64 = 0.0;
             assert!(!(kb_state.abs() - sign(kb_state) * dir > 0.0));
         }
-        assert_eq!((sign(0.0), sign(-0.0).is_sign_negative(), sign(-2.0), round(2.5), round(-2.5)), (0.0, true, -1.0, 3.0, -2.0));
+        assert_eq!((sign(0.0), sign(-0.0).is_sign_negative(), sign(-2.0), js::round(2.5), js::round(-2.5)), (0.0, true, -1.0, 3.0, -2.0));
     }
 
     #[test]

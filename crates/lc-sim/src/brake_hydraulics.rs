@@ -209,6 +209,9 @@ pub struct AbsChannelStepInput {
     pub h: f64,
     /// Hold deadband share below the target (`None`: 0.14).
     pub hold_band_share: Option<f64>,
+    /// Share of the target below which the wheel's deceleration is ignored: it neither anticipates a lock nor holds
+    /// the pressure, so a wheel well short of its peak is never held off by its own speed changes (`None`: no gate).
+    pub decel_gate_share: Option<f64>,
 }
 
 /// Output of [`step_abs_channel_valve`] (`AbsChannelStepOut`).
@@ -222,10 +225,13 @@ pub struct AbsChannelStepOut {
 
 /// Advances one wheel channel of the dump / hold / build ABS modulator. Writes `out`.
 pub fn step_abs_channel_valve(inp: &AbsChannelStepInput, out: &mut AbsChannelStepOut) {
+    let below_gate = inp.decel_gate_share.is_some_and(|g| inp.slip_lock < g * inp.eff_target);
     let wheel_decel = js::max(0.0, -inp.wheel_accel_rad_s2);
-    let decel_anticipation = ((wheel_decel * inp.rolling_radius_m) / js::max(8.0, inp.speed_ms)) * inp.abs_anticipation_s;
+    let decel_anticipation =
+        if below_gate { 0.0 } else { ((wheel_decel * inp.rolling_radius_m) / js::max(8.0, inp.speed_ms)) * inp.abs_anticipation_s };
     let lock = inp.slip_lock + decel_anticipation;
     let excess_accel = inp.wheel_accel_rad_s2 + inp.car_decel_rad_s2;
+    let excess_accel = if below_gate { js::max(0.0, excess_accel) } else { excess_accel };
     let hold_share = inp.hold_band_share.unwrap_or(ABS_HOLD_BAND_SHARE);
     let hold_band = js::max(ABS_HOLD_BAND_MIN, hold_share * inp.eff_target);
     let eff_floor = if inp.abs_floor < 0.5 { inp.abs_floor * clamp(inp.grip_state * 1.5, 0.12, 1.0) } else { inp.abs_floor };

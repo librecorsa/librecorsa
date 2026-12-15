@@ -13,10 +13,19 @@
 //! | `brakeAheadM` | `brakeAheadTable(track.samples, L)` | one number per sample (m), `null` for none ahead |
 //! | `ersCircuit` | `f1EnergyCircuit(track.id, track.samples, L, straightModeWindows(track), RWANDA_DRS_ZONES)` | the `F1EnergyCircuit` object, or `null` |
 //!
+//! `ersCircuit` also takes what the FIA's Power Unit Information sheet gives beyond the TS builder's fields, each
+//! optional (left out: the rule as before):
+//!
+//! | Field | Sheet | Shape |
+//! |---|---|---|
+//! | `recharge.outLap` | "Out laps other than in Race" (C5.2.10) | J |
+//! | `threshold` | "Sectors with a higher speed threshold" (C5.12.7) | `[{fromM, toM, kmh}]` |
+//! | `detectionGapS` | "Detection Gap" (B7.2.1 b vii) | s, default 1 |
+//!
 //! Only `lapLengthM` is required. Which cars may open their flaps, and under which rules, is the session's
 //! ([`OvertakingRules`]): the TS car profile's `hasDrs` and the car's season.
 
-use lc_sim::ers_2026::{BigCutStretch, EnergyCircuitSource, ErsCurveSet, F1EnergyCircuit, LapStretch, ResetStretch};
+use lc_sim::ers_2026::{BigCutStretch, EnergyCircuitSource, ErsCurveSet, F1EnergyCircuit, LapStretch, ResetStretch, ThresholdStretch};
 use lc_sim::serde_json::{self, Map, Value};
 use lc_sim::straight_mode_zones::LapWindow;
 use lc_sim::vehicle::config_ext::DrsZone;
@@ -204,5 +213,14 @@ fn energy_circuit(c: &Map<String, Value>) -> Result<F1EnergyCircuit, String> {
         detection_m: optional_num(c, "detectionM")?,
         activation_m: optional_num(c, "activationM")?,
         overtake_zones: stretches(c, "overtakeZones", stretch)?,
+        threshold: stretches(c, "threshold", |o| {
+            let kmh = num(o, "kmh")?;
+            if kmh > 0.0 { Ok(ThresholdStretch { stretch: stretch(o)?, kmh }) } else { Err("circuit: an ersCircuit.threshold kmh is not > 0".to_string()) }
+        })?,
+        recharge_out_lap_j: optional_num(recharge, "outLap")?,
+        detection_gap_s: match optional_num(c, "detectionGapS")? {
+            Some(g) if g < 0.0 => return Err("circuit: ersCircuit.detectionGapS is below 0".to_string()),
+            g => g,
+        },
     })
 }

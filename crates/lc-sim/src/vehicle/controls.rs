@@ -363,6 +363,7 @@ impl VehiclePhysics {
                     }
                 }
                 if wrapped {
+                    self.ers_out_lap = false;
                     self.reset_lap_energy(true);
                 }
                 // Detection points crossed going forward this step (a jump of more than 5 % of a lap is a teleport)

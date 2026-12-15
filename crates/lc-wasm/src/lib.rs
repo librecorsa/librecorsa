@@ -223,6 +223,16 @@ impl WasmSimWorld {
         self.world.set_race_session_json(car_idx as usize, json).map_err(|e| JsValue::from_str(&e))
     }
 
+    /// Grid place `car_idx`'s cockpit dials turned while driving (`SimWorld::set_live_controls_json`), as text:
+    /// `{brakeBiasPct?, brakeBiasRangePct?, engineMap?, ersMode?, tcLevel?, tc2Level?, tcSlipAngleLevel?, absLevel?}`.
+    /// On the car at once and kept for the place.
+    ///
+    /// # Errors
+    /// A bad index or JSON.
+    pub fn set_live_controls_json(&mut self, car_idx: u32, json: &str) -> Result<(), JsValue> {
+        self.world.set_live_controls_json(car_idx as usize, json).map_err(|e| JsValue::from_str(&e))
+    }
+
     /// Grid place `car_idx`'s damage level (`SimWorld::set_damage_level`): `"off"`, `"reduced"` or `"full"`.
     ///
     /// # Errors

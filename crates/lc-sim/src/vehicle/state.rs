@@ -647,6 +647,11 @@ pub struct VehiclePhysics {
     pub ers_low_grip: bool,
     pub ers_run_up_from_m: Option<f64>,
     pub ers_run_up_fill_armed: bool,
+    /// Behind the safety car (race control's): in Low Grip no recharge limit applies (C5.2.10).
+    pub ers_safety_car: bool,
+    /// On an out-lap outside a race, until the line: the circuit's out-lap recharge applies (C5.2.10, the PU
+    /// sheet's "out laps other than in Race").
+    pub ers_out_lap: bool,
     pub track_progress: f64,
     pub aero_wake: AeroWakeState,
     pub wake_tow_drag_mult: f64,
@@ -1259,6 +1264,8 @@ impl VehiclePhysics {
             ers_low_grip: false,
             ers_run_up_from_m: None,
             ers_run_up_fill_armed: false,
+            ers_safety_car: false,
+            ers_out_lap: false,
             track_progress: f64::NAN,
             aero_wake: DEFAULT_AERO_WAKE,
             wake_tow_drag_mult: 1.0,
@@ -2016,6 +2023,11 @@ impl VehiclePhysics {
         self.lap_mgu_h_harvest_j = 0.0;
         self.lap_direct_deploy_j = 0.0;
         self.lap_brake_harvest_j = [0.0; ERS_LAP_BINS];
+    }
+
+    /// The car enters the pit lane: its lap ends there, and the next begins (C5.2.2).
+    pub fn end_lap_at_pit_entry(&mut self) {
+        self.reset_lap_energy(false);
     }
 
     /// `armStandingStart`.

@@ -261,3 +261,23 @@ fn a_circuit_that_is_not_one_is_refused() {
     assert!(w.set_overtaking_rules(0, "drs").is_err());
     assert!(w.load_circuit_json(r#"{"lapLengthM": 1000}"#).is_ok());
 }
+
+#[test]
+fn the_sheets_own_figures_are_read_when_sent() {
+    let with = |extra: &str| circuit_json().replacen(r#""cutRateWps": 100000,"#, &format!(r#""cutRateWps": 100000, {extra}"#), 1);
+    let mut w = SimWorld::on_flat_ground();
+    w.load_circuit_json(&circuit_json()).unwrap();
+    let c = w.circuit().unwrap().ers_circuit.clone().unwrap();
+    assert!(c.threshold.is_empty() && c.recharge_out_lap_j.is_none() && c.detection_gap_s.is_none(), "left out: none");
+
+    let json = with(r#""threshold": [{"fromM": 450, "toM": 620, "kmh": 240}], "detectionGapS": 1.0,"#)
+        .replacen(r#""timeTrial": 2000000}"#, r#""timeTrial": 2000000, "outLap": 9000000}"#, 1);
+    w.load_circuit_json(&json).unwrap();
+    let c = w.circuit().unwrap().ers_circuit.clone().unwrap();
+    assert_eq!((c.threshold.len(), c.threshold[0].kmh, c.threshold[0].stretch.to_m), (1, 240.0, 620.0));
+    assert_eq!((c.recharge_out_lap_j, c.detection_gap_s), (Some(9.0e6), Some(1.0)));
+
+    for bad in [r#""threshold": [{"fromM": 450, "toM": 620}],"#, r#""threshold": [{"fromM": 450, "toM": 620, "kmh": 0}],"#, r#""detectionGapS": -1,"#] {
+        assert!(w.load_circuit_json(&with(bad)).is_err(), "{bad}");
+    }
+}

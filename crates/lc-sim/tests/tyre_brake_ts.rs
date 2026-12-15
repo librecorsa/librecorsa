@@ -576,6 +576,7 @@ fn tyre_brake_modules_match_the_ts() {
                     abs_anticipation_s: v[14],
                     h: v[15],
                     hold_band_share: opt(a[16]),
+                    decel_gate_share: None,
                 };
                 let mut out = AbsChannelStepOut { cut: -9.0, phase: AbsValvePhase::Hold };
                 step_abs_channel_valve(&inp, &mut out);
