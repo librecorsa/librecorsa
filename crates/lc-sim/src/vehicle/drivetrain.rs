@@ -337,7 +337,7 @@ impl VehiclePhysics {
                         bite_rpm += launch * js::max(0.0, launch_rpm - cl.lock_rpm);
                     }
                     let lock_rpm = bite_rpm + (cl.lock_rpm - cl.bite_rpm);
-                    let t = clamp((rpm - bite_rpm) / (lock_rpm - bite_rpm), 0.0, 1.0);
+                    let t = clamp((self.auto_clutch_rpm(rpm) - bite_rpm) / (lock_rpm - bite_rpm), 0.0, 1.0);
                     engage = if wheel_side_forward_rpm >= lock_rpm { 1.0 } else { t * t * (3.0 - 2.0 * t) };
                     // Anti-stall: off the pedal, with the wheels slower than idle, the auto-clutch lets go
                     if wheel_side_forward_rpm < idle_rpm {
@@ -1518,6 +1518,25 @@ impl VehiclePhysics {
                 let bin = bin as usize;
                 self.lap_brake_harvest_j[bin] += w * harvest_eff * h;
             }
+        }
+    }
+
+    /// The engine speed the auto clutch's bite window reads (rpm). V4's driveline splits the engine's inertia from the
+    /// gearbox's across a torsion spring (147-295 Hz), and the clutch's torque swings the two against each other: the
+    /// engine's own speed then carries that mode, ±100-200 rpm on a launch, wider than a 100 rpm window, so the
+    /// engagement flipped between open and shut at the mode's rate and drove it (the LMDh's launch chattered and lost
+    /// half a second to 100 km/h). The two inertias' common speed has no torsion in it; it is the speed of the V3
+    /// engine, one inertia. V3, and a V4 car before its driveline's first solve, read the engine's speed.
+    fn auto_clutch_rpm(&self, rpm: f64) -> f64 {
+        let st = &self.v4_drive.state;
+        match self.v4_drive.params {
+            Some(p) if self.model == PhysicsModel::V4 && st.valid => {
+                // The gearbox moves with an engine speed set from outside since the last solve, as the solve moves it
+                let omega_gb = st.omega_gb + (self.engine_omega - st.omega_eng_end);
+                let (ie, ig) = (p.torsion.i_eng, p.torsion.i_gb);
+                ((ie * self.engine_omega + ig * omega_gb) / (ie + ig)) * RADS2RPM
+            }
+            _ => rpm,
         }
     }
 
