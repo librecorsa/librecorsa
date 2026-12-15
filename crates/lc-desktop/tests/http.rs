@@ -90,9 +90,16 @@ async fn pages_files_and_caching() {
     let head = raw(p, &format!("HEAD /data/big.bin HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nConnection: close\r\n\r\n")).await;
     assert_eq!((head.status, head.header("content-length"), head.body.len()), (200, Some("100"), 0));
 
-    let m = get(p, "/mods/pack/mod.json").await;
-    assert_eq!((m.status, m.text().as_str(), m.header("content-type")), (200, "{\"id\":\"pack\"}", Some("application/json")));
-    assert_eq!(get(p, "/mods/").await.status, 404);
+    // A package's files (`<author>.<name>/…`, as the Go launcher serves them), sandboxed; nothing else in the folder
+    let m = get(p, "/mods/me.pack/mod.json").await;
+    assert_eq!((m.status, m.text().as_str(), m.header("content-type")), (200, "{\"id\":\"me.pack\"}", Some("application/json")));
+    assert_eq!(m.header("content-security-policy"), Some("sandbox; default-src 'none'"));
+    for path in ["/mods/", "/mods/loose.json", "/mods/pack/mod.json"] {
+        assert_eq!(get(p, path).await.status, 404, "{path}");
+    }
+    let index = get(p, "/mods/_index.json").await;
+    assert_eq!((index.status, index.header("content-type")), (200, Some("application/json")));
+    assert!(index.text().contains("\"id\":\"me.pack\""), "{}", index.text());
 }
 
 #[tokio::test]

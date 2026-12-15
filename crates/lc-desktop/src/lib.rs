@@ -8,6 +8,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod api;
 pub mod apiproxy;
 pub mod archives;
 pub mod browser;
@@ -23,6 +24,7 @@ pub mod mods;
 pub mod net;
 pub mod paths;
 pub mod server;
+pub mod session;
 pub mod sidecar;
 pub mod steam;
 pub mod steamvdf;

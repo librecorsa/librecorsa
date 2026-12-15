@@ -1,0 +1,739 @@
+//! The launcher's API under `/__launcher/`, for the game's Mods panel and settings (`launcher/api.go`,
+//! `launcher/appapi.go`, `launcher/dataapi.go`): the import folder's list, the converter's jobs, an archive put in the
+//! import folder, the folders, the pages' alive beats, the update, Steam and the data folder.
+//!
+//! Only the game's own page, in the window the launcher opened, may call it:
+//!
+//! - the Host check every request passes (DNS rebinding, [`crate::server`]);
+//! - every call carries this run's session cookie ([`crate::session`]), which only the window the launcher opened
+//!   holds: another user of the computer can reach 127.0.0.1 too (the alive call alone doesn't need it);
+//! - every call carries the header [`API_HEADER`] with the value `1`, which a page of another site can only send after
+//!   a CORS preflight that is never answered, and a form or a link can't send at all;
+//! - a call that changes something (POST) must also come from the launcher's own origin (`Origin`), and a fetch the
+//!   browser marks as from another site (`Sec-Fetch-Site`) is refused.
+//!
+//! Answers are JSON as Go's encoder writes it (`<`, `>` and `&` escaped, a newline at the end); a refusal is
+//! `{"code","error"}` with a code the game says in its own words.
+
+use std::collections::BTreeMap;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use axum::body::Body;
+use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use http_body_util::BodyExt;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+use crate::archives::{ConfinedDir, sniff_archive};
+use crate::datafolder::{DataFolders, PickAnswer};
+use crate::imports;
+use crate::jobs::{JobError, Jobs};
+use crate::lifetime::{Lifetime, valid_page_id};
+use crate::session::Session;
+use crate::steam::Steam;
+use crate::update::Updater;
+
+/// The header every call carries, with the value `1`.
+pub const API_HEADER: &str = "x-librecorsa-launcher";
+/// The header carrying an uploaded archive's file name, URI-encoded (a header holds ASCII only).
+pub const UPLOAD_NAME_HEADER: &str = "x-librecorsa-file";
+/// The largest archive put in the import folder.
+pub const MAX_UPLOAD_BYTES: u64 = 32 << 30;
+/// The largest JSON body a call takes.
+pub const MAX_BODY_BYTES: usize = 4096;
+/// How long the list waits for the archives in the import folder to be read: those that take longer are listed as
+/// still being read, and the panel asks again.
+pub const LIST_WAIT: Duration = Duration::from_secs(2);
+
+/// What this API does beyond what the first launchers did, as the imports list says (`apiFeatures`).
+pub const FEATURES: [&str; 4] = ["items", "upload", "lines", "test"];
+
+pub const IMPORTS_PATH: &str = "/__launcher/imports";
+pub const CONVERT_PATH: &str = "/__launcher/convert";
+pub const CANCEL_PATH: &str = "/__launcher/convert/cancel";
+pub const TOOLCHAIN_PATH: &str = "/__launcher/toolchain";
+pub const UPLOAD_PATH: &str = "/__launcher/import-file";
+pub const TEST_PATH: &str = "/__launcher/test";
+pub const OPEN_FOLDER_PATH: &str = "/__launcher/open-folder";
+pub const ALIVE_PATH: &str = "/__launcher/alive";
+pub const UPDATE_PATH: &str = "/__launcher/update";
+pub const RESTART_PATH: &str = "/__launcher/update/restart";
+pub const STEAM_PATH: &str = "/__launcher/steam";
+pub const DATA_FOLDER_PATH: &str = "/__launcher/data-folder";
+pub const DATA_PICK_PATH: &str = "/__launcher/data-folder/pick";
+pub const DATA_CHECK_PATH: &str = "/__launcher/data-folder/check";
+
+/// The methods each path takes: the import folder's, then the app's.
+#[must_use]
+pub fn methods(p: &str) -> Option<&'static str> {
+    Some(match p {
+        IMPORTS_PATH => "GET",
+        CONVERT_PATH => "GET, POST",
+        CANCEL_PATH | TOOLCHAIN_PATH | UPLOAD_PATH | TEST_PATH => "POST",
+        _ => return app_methods(p),
+    })
+}
+
+/// The methods each of the app's paths takes (`appMethods`).
+#[must_use]
+pub fn app_methods(p: &str) -> Option<&'static str> {
+    Some(match p {
+        OPEN_FOLDER_PATH | ALIVE_PATH | RESTART_PATH | DATA_PICK_PATH | DATA_CHECK_PATH => "POST",
+        UPDATE_PATH => "GET",
+        STEAM_PATH | DATA_FOLDER_PATH => "GET, POST",
+        _ => return None,
+    })
+}
+
+/// Whether `p` is one of the API's paths.
+#[must_use]
+pub fn is_api_path(p: &str) -> bool {
+    methods(p).is_some()
+}
+
+/// Says a conversion, download or update's install runs.
+pub type BusyFn = Arc<dyn Fn() -> bool + Send + Sync>;
+/// Opens a folder in the system's file manager.
+pub type OpenFn = Arc<dyn Fn(&Path) -> std::io::Result<()> + Send + Sync>;
+
+/// The API for the app around the game (`appAPI`). Each part is optional, as a server in a test has none.
+pub struct AppApi {
+    /// The folders the game may have opened, by name (`mods`, `import`)
+    pub folders: BTreeMap<String, PathBuf>,
+    /// The pages' alive beats
+    pub life: Option<Arc<Lifetime>>,
+    /// The update
+    pub updates: Option<Arc<Updater>>,
+    /// Says a conversion or download runs (an update waits for it)
+    pub busy: Option<BusyFn>,
+    /// Opens a folder (a field so the tests can see what is opened)
+    pub open: OpenFn,
+    /// Adds the launcher to Steam
+    pub steam: Option<Arc<Steam>>,
+    /// The data folder
+    pub data: Option<Arc<DataFolders>>,
+    adding_to_steam: tokio::sync::Mutex<()>,
+}
+
+impl std::fmt::Debug for AppApi {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppApi").field("folders", &self.folders).finish_non_exhaustive()
+    }
+}
+
+impl AppApi {
+    /// The app's API with `folders`, opening them in the system's file manager, and nothing else yet.
+    #[must_use]
+    pub fn new(folders: BTreeMap<String, PathBuf>) -> Self {
+        Self {
+            folders,
+            life: None,
+            updates: None,
+            busy: None,
+            open: Arc::new(|d: &Path| crate::folderpicker::open_folder(&d.to_string_lossy())),
+            steam: None,
+            data: None,
+            adding_to_steam: tokio::sync::Mutex::new(()),
+        }
+    }
+}
+
+/// The API for one launcher (`importsAPI`).
+pub struct LauncherApi {
+    /// This run's session
+    pub session: Arc<Session>,
+    /// The import folder
+    pub import_dir: PathBuf,
+    /// The mods folder
+    pub mods_dir: PathBuf,
+    /// The converter's jobs
+    pub jobs: Arc<Jobs>,
+    /// The app's paths
+    pub app: Option<AppApi>,
+    uploading: tokio::sync::Mutex<()>,
+}
+
+impl std::fmt::Debug for LauncherApi {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LauncherApi").field("import_dir", &self.import_dir).field("mods_dir", &self.mods_dir).finish_non_exhaustive()
+    }
+}
+
+/// Go's `json.Encoder`: `<`, `>`, `&`, U+2028 and U+2029 escaped, a newline at the end.
+#[must_use]
+pub fn go_json(v: &impl serde::Serialize) -> Vec<u8> {
+    let s = serde_json::to_string(v).unwrap_or_else(|_| "null".to_owned());
+    let mut out = String::with_capacity(s.len() + 8);
+    for c in s.chars() {
+        match c {
+            '<' => out.push_str("\\u003c"),
+            '>' => out.push_str("\\u003e"),
+            '&' => out.push_str("\\u0026"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
+            c => out.push(c),
+        }
+    }
+    out.push('\n');
+    out.into_bytes()
+}
+
+/// A JSON answer.
+#[must_use]
+pub fn write_api(status: StatusCode, v: &impl serde::Serialize) -> Response {
+    (status, [(header::CONTENT_TYPE, "application/json")], go_json(v)).into_response()
+}
+
+/// A refusal: `{"code","error"}`.
+#[must_use]
+pub fn write_api_error(status: StatusCode, code: &str, message: &str) -> Response {
+    write_api(status, &json!({"code": code, "error": message}))
+}
+
+fn status(code: u16) -> StatusCode {
+    StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+/// Why a call is refused, and its code (`checkAPICall`); `None` when it isn't. The Host is already checked.
+#[must_use]
+pub fn check_call(session: &Session, method: &Method, headers: &HeaderMap) -> Option<(&'static str, &'static str)> {
+    let get = |k: &str| headers.get(k).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    if get(API_HEADER) != "1" {
+        return Some(("forbidden", "missing the X-LibreCorsa-Launcher header"));
+    }
+    let site = get("sec-fetch-site");
+    if !site.is_empty() && site != "same-origin" {
+        return Some(("forbidden", "not from the game's own page"));
+    }
+    if *method == Method::POST {
+        let origin = get("origin");
+        if origin.is_empty() || origin != format!("http://{}", get("host").to_ascii_lowercase()) {
+            return Some(("forbidden", "not from the game's own page (Origin)"));
+        }
+    }
+    if !session.valid(headers) {
+        return Some(("session", "not from the window the launcher opened (no session)"));
+    }
+    None
+}
+
+/// A POST's body read as JSON (`decodeJSONBody`): `application/json` (as a form can't send), at most
+/// [`MAX_BODY_BYTES`], no unknown fields. `allow_empty` takes an empty body as `None`.
+async fn read_json<T: DeserializeOwned>(req: Request<Body>, allow_empty: bool) -> Result<Option<T>, Response> {
+    let headers = req.headers();
+    let ct = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok());
+    let length = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
+    if length != Some(0) || ct.is_some() {
+        let media = ct.unwrap_or_default().split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+        if media != "application/json" {
+            return Err(write_api_error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "content-type", "the body must be application/json"));
+        }
+    }
+    let bad = || write_api_error(StatusCode::BAD_REQUEST, "body", "the body isn't the JSON expected");
+    let limited = http_body_util::Limited::new(req.into_body(), MAX_BODY_BYTES);
+    let bytes = limited.collect().await.map_err(|_| bad())?.to_bytes();
+    match serde_json::Deserializer::from_slice(&bytes).into_iter::<T>().next() {
+        None if allow_empty => Ok(None),
+        Some(Ok(v)) => Ok(Some(v)),
+        _ => Err(bad()),
+    }
+}
+
+/// An empty object, or nothing.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConvertBody {
+    #[serde(default)]
+    folder: String,
+    #[serde(default)]
+    item: Option<String>,
+    #[serde(default)]
+    lines: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TestBody {
+    #[serde(default)]
+    package: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct ToolchainBody {
+    #[serde(default)]
+    repair: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FolderBody {
+    #[serde(default)]
+    folder: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AliveBody {
+    #[serde(default)]
+    page: String,
+    #[serde(default)]
+    closing: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DirBody {
+    #[serde(default)]
+    dir: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChangeBody {
+    #[serde(default)]
+    dir: String,
+    #[serde(default)]
+    mode: String,
+}
+
+/// Runs blocking work off the async threads.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, Response> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| write_api_error(StatusCode::INTERNAL_SERVER_ERROR, "internal", &e.to_string()))
+}
+
+macro_rules! body {
+    ($req:expr, $t:ty) => {
+        match read_json::<$t>($req, false).await {
+            Ok(Some(v)) => v,
+            Ok(None) => unreachable!("an empty body is refused"),
+            Err(r) => return r,
+        }
+    };
+    ($req:expr, $t:ty, optional) => {
+        match read_json::<$t>($req, true).await {
+            Ok(v) => v.unwrap_or_default(),
+            Err(r) => return r,
+        }
+    };
+    ($req:expr) => {
+        if let Err(r) = read_json::<Empty>($req, true).await {
+            return r;
+        }
+    };
+}
+
+macro_rules! tryr {
+    ($e:expr) => {
+        match $e {
+            Ok(v) => v,
+            Err(r) => return r,
+        }
+    };
+}
+
+impl LauncherApi {
+    /// The API for the import folder `import_dir`, converting with `jobs`.
+    #[must_use]
+    pub fn new(session: Arc<Session>, import_dir: PathBuf, jobs: Arc<Jobs>, app: Option<AppApi>) -> Self {
+        let mods_dir = jobs.mods_dir().to_path_buf();
+        Self { session, import_dir, mods_dir, jobs, app, uploading: tokio::sync::Mutex::new(()) }
+    }
+
+    /// Answers a call to `p`, one of [`is_api_path`]'s.
+    pub async fn serve(self: Arc<Self>, req: Request<Body>, p: &str) -> Response {
+        let mut res = self.answer(req, p).await;
+        let h = res.headers_mut();
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("sandbox; default-src 'none'"));
+        h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+        res
+    }
+
+    async fn answer(self: Arc<Self>, req: Request<Body>, p: &str) -> Response {
+        let allow = match methods(p) {
+            Some(a) if app_methods(p).is_none() || self.app.is_some() => a,
+            _ => return write_api_error(StatusCode::NOT_FOUND, "not-found", "not here"),
+        };
+        if !allow.split(", ").any(|m| m == req.method().as_str()) {
+            let mut r = write_api_error(StatusCode::METHOD_NOT_ALLOWED, "method", "method not allowed");
+            r.headers_mut().insert(header::ALLOW, HeaderValue::from_static(allow));
+            return r;
+        }
+        // A page's call that it is open needs no session
+        if let Some((code, why)) = check_call(&self.session, req.method(), req.headers()) {
+            if !(code == "session" && p == ALIVE_PATH) {
+                return write_api_error(StatusCode::FORBIDDEN, code, why);
+            }
+        }
+        if app_methods(p).is_some() {
+            return self.serve_app(req, p).await;
+        }
+        let jobs = Arc::clone(&self.jobs);
+        match p {
+            IMPORTS_PATH => self.serve_imports().await,
+            CONVERT_PATH if req.method() == Method::GET => {
+                let (job, tc) = tryr!(blocking(move || (jobs.status(), jobs.toolchain_info())).await);
+                write_api(StatusCode::OK, &json!({"job": job, "toolchain": tc}))
+            }
+            CONVERT_PATH => {
+                let b = body!(req, ConvertBody);
+                let r = tryr!(blocking(move || jobs.start_convert(&b.folder, b.item.as_deref(), &b.lines)).await);
+                answer_start(r)
+            }
+            UPLOAD_PATH => self.serve_upload(req).await,
+            TEST_PATH => {
+                let b = body!(req, TestBody);
+                let r = tryr!(blocking(move || jobs.start_test(&b.package)).await);
+                answer_start(r)
+            }
+            TOOLCHAIN_PATH => {
+                let b = body!(req, ToolchainBody, optional);
+                answer_start(jobs.start_toolchain(b.repair))
+            }
+            CANCEL_PATH => {
+                body!(req);
+                if !jobs.cancel_running() {
+                    return write_api_error(StatusCode::CONFLICT, "idle", "nothing is running");
+                }
+                write_api(StatusCode::OK, &json!({"job": jobs.status()}))
+            }
+            _ => write_api_error(StatusCode::NOT_FOUND, "not-found", "not here"),
+        }
+    }
+
+    /// The import folder's list, with the converter's and the toolchain's state and the running or last job.
+    async fn serve_imports(&self) -> Response {
+        let (jobs, dir) = (Arc::clone(&self.jobs), self.import_dir.clone());
+        let mods_dir = self.mods_dir.clone();
+        tryr!(
+            blocking(move || {
+                let (importers, converter) = match jobs.converter() {
+                    Some(c) => (c.importers.clone(), json!({"available": true, "version": c.version, "importers": c.importers})),
+                    None => (Vec::new(), json!({"available": false})),
+                };
+                let folders = ConfinedDir::open(&dir)
+                    .and_then(|root| imports::list_imports(&root, &importers, jobs.scanner(), Instant::now() + LIST_WAIT))
+                    .unwrap_or_default();
+                write_api(
+                    StatusCode::OK,
+                    &json!({
+                        "features": FEATURES,
+                        "importDir": dir,
+                        "modsDir": mods_dir,
+                        "converter": converter,
+                        "toolchain": jobs.toolchain_info(),
+                        "folders": folders,
+                        "job": jobs.status(),
+                    }),
+                )
+            })
+            .await
+        )
+    }
+
+    /// Puts an archive the panel was given in the import folder, under its own name or, when that is taken,
+    /// `<name> (2)`. Only an archive the launcher reads is taken (by its first bytes); it is written under a hidden
+    /// name first, so the list never shows half of it.
+    async fn serve_upload(&self, req: Request<Body>) -> Response {
+        let media = req.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default();
+        if !media.split(';').next().unwrap_or_default().trim().eq_ignore_ascii_case("application/octet-stream") {
+            return write_api_error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "content-type", "the body must be application/octet-stream");
+        }
+        let raw = req.headers().get(UPLOAD_NAME_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
+        let name = crate::server::percent_decode(raw).unwrap_or_default();
+        if !imports::valid_import_name(&name) || name.eq_ignore_ascii_case("README.txt") {
+            return write_api_error(StatusCode::BAD_REQUEST, "bad-name", "not a file name the import folder takes");
+        }
+        let Ok(_uploading) = self.uploading.try_lock() else {
+            return write_api_error(StatusCode::CONFLICT, "busy", "another archive is being put in the import folder");
+        };
+        let dir = self.import_dir.clone();
+        let opened = blocking(move || imports::make_import_dir(&dir).and_then(|()| ConfinedDir::open(&dir))).await;
+        let root = match tryr!(opened) {
+            Ok(r) => Arc::new(r),
+            Err(e) => return write_api_error(StatusCode::INTERNAL_SERVER_ERROR, "write", &e.to_string()),
+        };
+        let tmp = format!(".upload-{}.part", crate::random_hex(8));
+        let mut body = req.into_body().into_data_stream();
+        let mut head = Vec::with_capacity(8);
+        let mut rest: Vec<axum::body::Bytes> = Vec::new();
+        while head.len() < 8 {
+            match futures_util::StreamExt::next(&mut body).await {
+                Some(Ok(chunk)) => {
+                    let take = (8 - head.len()).min(chunk.len());
+                    head.extend_from_slice(&chunk[..take]);
+                    if take < chunk.len() {
+                        rest.push(chunk.slice(take..));
+                    }
+                }
+                _ => break,
+            }
+        }
+        if sniff_archive(&head).is_none() {
+            return write_api_error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "not-archive", "not a .zip, .7z or .rar archive");
+        }
+        let file = {
+            let (root, tmp) = (Arc::clone(&root), tmp.clone());
+            match tryr!(blocking(move || root.create_new(&tmp)).await) {
+                Ok(f) => f,
+                Err(e) => return write_api_error(StatusCode::INTERNAL_SERVER_ERROR, "write", &e.to_string()),
+            }
+        };
+        // Whatever happens next, the hidden file goes unless it was put in place
+        let remove = {
+            let (root, tmp) = (Arc::clone(&root), tmp.clone());
+            move || {
+                let _ = root.remove_all(&tmp);
+            }
+        };
+        let (tx, rx) = std::sync::mpsc::sync_channel::<axum::body::Bytes>(16);
+        let writer = std::thread::spawn(move || -> std::io::Result<()> {
+            let mut f = std::io::BufWriter::with_capacity(1 << 20, file);
+            for chunk in rx {
+                f.write_all(&chunk)?;
+            }
+            f.into_inner().map_err(std::io::IntoInnerError::into_error)?.sync_all()
+        });
+        let mut total = 0u64;
+        let mut failure: Option<Response> = None;
+        let send = |chunk: axum::body::Bytes, total: &mut u64| -> Option<Response> {
+            *total += chunk.len() as u64;
+            if *total > MAX_UPLOAD_BYTES {
+                return Some(write_api_error(StatusCode::PAYLOAD_TOO_LARGE, "too-big", "the archive is larger than the launcher takes"));
+            }
+            tx.send(chunk).err().map(|_| write_api_error(StatusCode::INTERNAL_SERVER_ERROR, "write", "the archive couldn't be written"))
+        };
+        for chunk in std::iter::once(axum::body::Bytes::from(head)).chain(rest) {
+            if let Some(r) = send(chunk, &mut total) {
+                failure = Some(r);
+                break;
+            }
+        }
+        while failure.is_none() {
+            match futures_util::StreamExt::next(&mut body).await {
+                None => break,
+                Some(Ok(chunk)) => failure = send(chunk, &mut total),
+                Some(Err(e)) => failure = Some(write_api_error(StatusCode::BAD_REQUEST, "write", &format!("the archive didn't arrive whole: {e}"))),
+            }
+        }
+        // The writer finishes once every chunk is handed over
+        drop(tx);
+        let written = tryr!(blocking(move || writer.join().unwrap_or_else(|_| Err(std::io::Error::other("the writer stopped")))).await);
+        if let Some(r) = failure {
+            tryr!(blocking(remove).await);
+            return r;
+        }
+        if let Err(e) = written {
+            tryr!(blocking(remove).await);
+            return write_api_error(StatusCode::INTERNAL_SERVER_ERROR, "write", &e.to_string());
+        }
+        let placed = {
+            let (root, dir) = (Arc::clone(&root), self.import_dir.clone());
+            tryr!(
+                blocking(move || {
+                    let Some(final_name) = imports::free_import_name(&root, &name) else {
+                        return Err((StatusCode::CONFLICT, "exists", "the import folder already has files of that name".to_owned()));
+                    };
+                    // Both names are plain file names in the import folder (no separators: valid_import_name)
+                    std::fs::rename(dir.join(&tmp), dir.join(&final_name)).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, "write", e.to_string()))?;
+                    Ok(final_name)
+                })
+                .await
+            )
+        };
+        match placed {
+            Ok(final_name) => write_api(StatusCode::CREATED, &json!({"name": final_name})),
+            Err((s, code, msg)) => {
+                tryr!(blocking(remove).await);
+                write_api_error(s, code, &msg)
+            }
+        }
+    }
+
+    async fn serve_app(&self, req: Request<Body>, p: &str) -> Response {
+        let Some(app) = self.app.as_ref() else {
+            return write_api_error(StatusCode::NOT_FOUND, "not-found", "not here");
+        };
+        match p {
+            OPEN_FOLDER_PATH => {
+                let b = body!(req, FolderBody);
+                let Some(dir) = app.folders.get(&b.folder).cloned() else {
+                    return write_api_error(StatusCode::BAD_REQUEST, "bad-folder", "no such folder");
+                };
+                let open = Arc::clone(&app.open);
+                let d = dir.clone();
+                match tryr!(blocking(move || std::fs::create_dir_all(&d).and_then(|()| open(&d))).await) {
+                    Ok(()) => write_api(StatusCode::OK, &json!({"opened": dir})),
+                    Err(e) => write_api_error(StatusCode::INTERNAL_SERVER_ERROR, "open-failed", &e.to_string()),
+                }
+            }
+            ALIVE_PATH => {
+                let b = body!(req, AliveBody);
+                if !valid_page_id(&b.page) {
+                    return write_api_error(StatusCode::BAD_REQUEST, "body", "page is not a page's id");
+                }
+                if let Some(life) = &app.life {
+                    life.beat(&b.page, b.closing);
+                }
+                StatusCode::NO_CONTENT.into_response()
+            }
+            UPDATE_PATH => match &app.updates {
+                Some(u) => write_api(StatusCode::OK, &u.info()),
+                None => write_api_error(StatusCode::NOT_FOUND, "not-found", "not here"),
+            },
+            RESTART_PATH => {
+                body!(req);
+                if app.busy.as_ref().is_some_and(|b| b()) {
+                    return write_api_error(StatusCode::CONFLICT, "busy", &JobError::Busy.to_string());
+                }
+                let Some(u) = app.updates.as_ref().filter(|u| u.pending().is_some()) else {
+                    return write_api_error(StatusCode::CONFLICT, "not-ready", "no update is ready to install");
+                };
+                u.request_restart();
+                write_api(StatusCode::ACCEPTED, &json!({"restarting": true}))
+            }
+            STEAM_PATH => self.serve_steam(app, req).await,
+            _ => self.serve_data(app, req, p).await,
+        }
+    }
+
+    /// Whether LibreCorsa is in Steam (GET), and adding it (POST).
+    async fn serve_steam(&self, app: &AppApi, req: Request<Body>) -> Response {
+        let Some(steam) = app.steam.clone() else {
+            return write_api_error(StatusCode::NOT_FOUND, "not-found", "not here");
+        };
+        if req.method() == Method::GET {
+            return tryr!(blocking(move || write_api(StatusCode::OK, &steam.status())).await);
+        }
+        body!(req);
+        let Ok(_adding) = app.adding_to_steam.try_lock() else {
+            return write_api_error(StatusCode::CONFLICT, "busy", "LibreCorsa is already being added to Steam");
+        };
+        match tryr!(blocking(move || steam.add()).await) {
+            Ok(res) => write_api(StatusCode::OK, &res),
+            Err(e) => {
+                if e.code() == "steam-failed" {
+                    eprintln!("Couldn't add LibreCorsa to Steam: {e}");
+                }
+                write_api_error(status(e.http_status()), e.code(), &e.to_string())
+            }
+        }
+    }
+
+    /// The data folder: where it is (GET), the folder dialog, a typed folder's check, and a change.
+    async fn serve_data(&self, app: &AppApi, req: Request<Body>, p: &str) -> Response {
+        let Some(data) = app.data.clone() else {
+            return write_api_error(StatusCode::NOT_FOUND, "not-found", "not here");
+        };
+        match p {
+            DATA_FOLDER_PATH if req.method() == Method::GET => tryr!(blocking(move || write_api(StatusCode::OK, &data.info())).await),
+            DATA_PICK_PATH => {
+                body!(req);
+                match tryr!(blocking(move || data.pick()).await) {
+                    PickAnswer::Busy(m) => write_api_error(StatusCode::CONFLICT, "busy", m),
+                    PickAnswer::NoDialog(m) => write_api_error(StatusCode::NOT_FOUND, "no-dialog", &m),
+                    PickAnswer::Failed(m) => {
+                        eprintln!("The folder dialog failed: {m}");
+                        write_api_error(StatusCode::INTERNAL_SERVER_ERROR, "dialog-failed", &m)
+                    }
+                    PickAnswer::Cancelled => write_api(StatusCode::OK, &json!({"cancelled": true})),
+                    PickAnswer::Checked(c) => write_api(StatusCode::OK, &json!({"check": c})),
+                }
+            }
+            DATA_CHECK_PATH => {
+                let b = body!(req, DirBody);
+                tryr!(blocking(move || write_api(StatusCode::OK, &json!({"check": data.check(&b.dir)}))).await)
+            }
+            _ => {
+                let b = body!(req, ChangeBody);
+                if b.mode != "move" && b.mode != "switch" {
+                    return write_api_error(StatusCode::BAD_REQUEST, "body", r#"mode is "move" or "switch""#);
+                }
+                match tryr!(blocking(move || data.change_mode(&b.dir, &b.mode)).await) {
+                    Ok(a) => write_api(StatusCode::ACCEPTED, &json!({"restarting": true, "dir": a.dir})),
+                    Err(r) => write_api_error(status(r.status), &r.code, &r.message),
+                }
+            }
+        }
+    }
+}
+
+/// Answers a request that started a job (202 with its status) or couldn't (`answerStart`).
+fn answer_start(r: Result<crate::jobs::JobStatus, JobError>) -> Response {
+    match r {
+        Ok(st) => write_api(StatusCode::ACCEPTED, &json!({"job": st})),
+        Err(e) => {
+            let (s, code) = e.http_status();
+            write_api_error(status(s), code, &e.to_string())
+        }
+    }
+}
+
+/// The identity's extra fields for a launcher with the API: the Mods panel offers conversion only from a launcher
+/// that has the import folder, and only in the window that holds its session.
+#[must_use]
+pub fn identity_fields(api: &LauncherApi, headers: &HeaderMap) -> [(&'static str, Value); 2] {
+    [("imports", Value::Bool(true)), ("session", Value::Bool(api.session.valid(headers)))]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn go_json_escapes_as_go() {
+        assert_eq!(go_json(&json!({"a": "<b>&\u{2028}"})), b"{\"a\":\"\\u003cb\\u003e\\u0026\\u2028\"}\n");
+    }
+
+    #[test]
+    fn paths_and_methods() {
+        assert_eq!(methods(CONVERT_PATH), Some("GET, POST"));
+        assert_eq!(methods(STEAM_PATH), Some("GET, POST"));
+        assert_eq!(methods(ALIVE_PATH), Some("POST"));
+        assert_eq!(methods("/__launcher/nope"), None);
+        assert!(is_api_path(DATA_CHECK_PATH));
+        assert!(!is_api_path("/__launcher"));
+        assert!(!is_api_path(crate::session::OPEN_PATH));
+    }
+
+    fn headers(pairs: &[(&'static str, &str)]) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        for (k, v) in pairs {
+            h.insert(*k, HeaderValue::from_str(v).unwrap());
+        }
+        h
+    }
+
+    #[test]
+    fn calls_are_checked_as_go_checks_them() {
+        let s = Session::new(47826);
+        let cookie = format!("{}={}", s.cookie_name(), s.current());
+        let good = [("host", "127.0.0.1:47826"), (API_HEADER, "1"), ("origin", "http://127.0.0.1:47826"), ("cookie", cookie.as_str())];
+        assert_eq!(check_call(&s, &Method::POST, &headers(&good)), None);
+        assert_eq!(check_call(&s, &Method::GET, &headers(&good[..2])).map(|c| c.0), Some("session"));
+        // No header
+        assert_eq!(check_call(&s, &Method::GET, &headers(&good[2..])).map(|c| c.0), Some("forbidden"));
+        // Another site
+        let mut cross = good.to_vec();
+        cross.push(("sec-fetch-site", "cross-site"));
+        assert_eq!(check_call(&s, &Method::GET, &headers(&cross)).map(|c| c.0), Some("forbidden"));
+        // A POST from another origin, or with none
+        let mut other = good.to_vec();
+        other[2] = ("origin", "http://localhost:47826");
+        assert_eq!(check_call(&s, &Method::POST, &headers(&other)).map(|c| c.0), Some("forbidden"));
+        let none = [good[0], good[1], good[3]];
+        assert_eq!(check_call(&s, &Method::POST, &headers(&none)).map(|c| c.0), Some("forbidden"));
+        // A GET needs no Origin
+        assert_eq!(check_call(&s, &Method::GET, &headers(&none)), None);
+    }
+}

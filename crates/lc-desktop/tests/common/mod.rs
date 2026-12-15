@@ -56,7 +56,8 @@ pub fn game() -> Game {
     write(&game.join("garage/index.html"), "<!doctype html>garage");
     write(&game.join("_next/static/chunks/app.js"), "export const x = 1;");
     write(&game.join("data/big.bin"), &"0123456789".repeat(10));
-    write(&mods.join("pack/mod.json"), "{\"id\":\"pack\"}");
+    write(&mods.join("me.pack/mod.json"), "{\"id\":\"me.pack\"}");
+    write(&mods.join("loose.json"), "{}");
     write(&root.0.join("secret.txt"), "TOP SECRET");
     Game { root, game, mods }
 }
@@ -84,6 +85,11 @@ pub async fn start(game: &Game, full_2khz: bool) -> Running {
 
 /// As [`start`], mirroring `site` when there is one.
 pub async fn start_with_site(game: &Game, full_2khz: bool, site: Option<Arc<server::Site>>) -> Running {
+    start_with_services(game, full_2khz, move |_| server::Services { site, ..server::Services::default() }).await
+}
+
+/// Starts the server with the launcher's services, made once the port is known.
+pub async fn start_with_services(game: &Game, full_2khz: bool, services: impl FnOnce(u16) -> server::Services) -> Running {
     let listener = server::bind(0).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let backend = Arc::new(DryRunBackend::default());
@@ -97,7 +103,8 @@ pub async fn start_with_site(game: &Game, full_2khz: bool, site: Option<Arc<serv
         ffb_relay: Arc::new(AtomicBool::new(false)),
     });
     let (tx, rx) = oneshot::channel::<()>();
-    tokio::spawn(server::serve_with_site(listener, config, site, async move {
+    let services = services(port);
+    tokio::spawn(server::serve_with(listener, config, services, async move {
         let _ = rx.await;
     }));
     Running { port, backend, wheel, stop: Some(tx) }

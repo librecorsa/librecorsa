@@ -77,10 +77,26 @@ impl Site {
     }
 }
 
+/// The launcher's parts beyond the export, each optional (a server in a test has none of them).
+#[derive(Debug, Default)]
+pub struct Services {
+    /// The live site, mirrored, and its `/api`
+    pub site: Option<Arc<Site>>,
+    /// This run's session (`/__launcher/open`)
+    pub session: Option<Arc<crate::session::Session>>,
+    /// The launcher's API under `/__launcher/`
+    pub api: Option<Arc<crate::api::LauncherApi>>,
+    /// The mods folder, served under `/mods/` (else made from [`ServerConfig::mods_dir`] when that exists)
+    pub mods: Option<Arc<crate::mods::ModsFolder>>,
+}
+
 /// What every handler shares.
 struct Shared {
     config: Arc<ServerConfig>,
     site: Option<Arc<Site>>,
+    session: Option<Arc<crate::session::Session>>,
+    api: Option<Arc<crate::api::LauncherApi>>,
+    mods: Option<Arc<crate::mods::ModsFolder>>,
 }
 
 /// Takes the game's port on loopback.
@@ -98,7 +114,17 @@ pub fn router(config: Arc<ServerConfig>) -> Router {
 
 /// The server's routes; with `site`, the site's paths come from its mirror and `/api` goes to it.
 pub fn router_with_site(config: Arc<ServerConfig>, site: Option<Arc<Site>>) -> Router {
-    let shared = Arc::new(Shared { config, site });
+    router_with(config, Services { site, ..Services::default() })
+}
+
+/// The server's routes with the launcher's `services`.
+pub fn router_with(config: Arc<ServerConfig>, services: Services) -> Router {
+    let Services { site, session, api, mut mods } = services;
+    if mods.is_none() {
+        mods = config.mods_dir.as_deref().and_then(|d| crate::mods::ModsFolder::new(d, None).ok()).map(Arc::new);
+    }
+    let session = session.or_else(|| api.as_ref().map(|a| Arc::clone(&a.session)));
+    let shared = Arc::new(Shared { config, site, session, api, mods });
     Router::new()
         .route(SIM_PATH, axum::routing::any(sim))
         .fallback(files)
@@ -120,10 +146,18 @@ pub async fn serve(listener: TcpListener, config: Arc<ServerConfig>, shutdown: i
 /// # Errors
 /// When the server stops on an I/O error.
 pub async fn serve_with_site(listener: TcpListener, config: Arc<ServerConfig>, site: Option<Arc<Site>>, shutdown: impl Future<Output = ()> + Send + 'static) -> std::io::Result<()> {
+    serve_with(listener, config, Services { site, ..Services::default() }, shutdown).await
+}
+
+/// As [`serve`], with the launcher's `services`.
+///
+/// # Errors
+/// When the server stops on an I/O error.
+pub async fn serve_with(listener: TcpListener, config: Arc<ServerConfig>, services: Services, shutdown: impl Future<Output = ()> + Send + 'static) -> std::io::Result<()> {
     let listener = listener.tap_io(|tcp| {
         let _ = tcp.set_nodelay(true);
     });
-    axum::serve(listener, router_with_site(config, site)).with_graceful_shutdown(shutdown).await
+    axum::serve(listener, router_with(config, services)).with_graceful_shutdown(shutdown).await
 }
 
 /// Whether `host` (the Host header) is this server's.
@@ -169,7 +203,8 @@ fn method_allowed(m: &Method, path: Option<&str>, site: bool) -> bool {
     *m == Method::GET
         || *m == Method::HEAD
         || (site && path.is_some_and(apiproxy::is_online_path))
-        || (*m == Method::POST && path.is_some_and(|p| p.starts_with("/__launcher/")))
+        // The launcher's API answers its own methods (405 with its Allow)
+        || path.is_some_and(|p| p.starts_with("/__launcher/"))
 }
 
 /// `/sim`: the sidecar's WebSocket, for pages this server served (a browser always sends their Origin).
@@ -195,26 +230,29 @@ async fn files(State(s): State<Arc<Shared>>, req: Request<Body>) -> Response {
     let Some(path) = percent_decode(req.uri().path()) else {
         return text(StatusCode::BAD_REQUEST, "bad path".to_owned());
     };
+    // The launcher's API, which alone takes a POST, with checks of its own
+    if let Some(api) = s.api.as_ref().filter(|_| crate::api::is_api_path(&path)) {
+        return Arc::clone(api).serve(req, &path).await;
+    }
     // The game's online side, on the live site, every method and WebSockets too
     if let Some(site) = s.site.as_ref().filter(|_| apiproxy::is_online_path(&path)) {
         return site.api.serve(config.port, req).await;
     }
     if req.method() != Method::GET && req.method() != Method::HEAD {
-        // POST under /__launcher/: the launcher's endpoints that take one aren't here yet
-        return not_found_text();
+        let mut r = text(StatusCode::METHOD_NOT_ALLOWED, "method not allowed".to_owned());
+        r.headers_mut().insert(header::ALLOW, HeaderValue::from_static("GET, HEAD"));
+        return r;
     }
     if path == IDENTITY_PATH {
-        return identity(config);
+        return identity(&s, req.headers());
+    }
+    if path == crate::session::OPEN_PATH {
+        if let Some(session) = &s.session {
+            return session.serve_open(req.uri().query());
+        }
     }
     if path == "/mods" || path.starts_with(MODS_PREFIX) {
-        let Some(dir) = config.mods_dir.as_deref() else {
-            return text(StatusCode::NOT_FOUND, "404 page not found".to_owned());
-        };
-        let rest = path.strip_prefix("/mods").unwrap_or_default();
-        return match split_path(if rest.is_empty() { "/" } else { rest }) {
-            Some((segs, false)) if !segs.is_empty() => serve_file(dir, &join(dir, &segs), req.headers(), req.method() == Method::HEAD).await.unwrap_or_else(not_found_text),
-            _ => text(StatusCode::NOT_FOUND, "404 page not found".to_owned()),
-        };
+        return serve_mods(s.mods.clone(), &path, req.headers(), req.method() == Method::HEAD).await;
     }
     // The launcher's own paths are never asked of the site (`/sim` written another way included)
     let local = path.starts_with(IDENTITY_PATH) || path == SIM_PATH || path.starts_with("/sim/");
@@ -224,12 +262,44 @@ async fn files(State(s): State<Arc<Shared>>, req: Request<Body>) -> Response {
     serve_game(&config.game_dir, &path, req.headers(), req.method() == Method::HEAD).await
 }
 
+/// `/mods/…`: the index, the catalogue's files and the packages' files (`launcher/mods.go`), never anything else in
+/// the folder.
+async fn serve_mods(mods: Option<Arc<crate::mods::ModsFolder>>, path: &str, headers: &HeaderMap, head: bool) -> Response {
+    let Some(mods) = mods else { return not_found_text() };
+    if path == crate::mods::INDEX_PATH {
+        let m = Arc::clone(&mods);
+        let Ok(body) = tokio::task::spawn_blocking(move || m.index_json()).await else { return not_found_text() };
+        let mut res = (StatusCode::OK, body).into_response();
+        for (k, v) in crate::mods::INDEX_HEADERS {
+            res.headers_mut().insert(k, HeaderValue::from_static(v));
+        }
+        return res;
+    }
+    let (m, p) = (Arc::clone(&mods), path.to_owned());
+    let found = tokio::task::spawn_blocking(move || match p.strip_prefix(crate::mods::CATALOGUE_PREFIX) {
+        Some(name) => m.catalogue_file(name),
+        None => m.package_file(p.strip_prefix(MODS_PREFIX).unwrap_or_default()),
+    })
+    .await
+    .ok()
+    .flatten();
+    let Some(file) = found else { return not_found_text() };
+    let Some(mut res) = serve_file(mods.root(), &file.path, headers, head).await else { return not_found_text() };
+    for (k, v) in file.headers() {
+        if let Ok(v) = HeaderValue::from_str(&v) {
+            res.headers_mut().insert(k, v);
+        }
+    }
+    res
+}
+
 fn not_found_text() -> Response {
     text(StatusCode::NOT_FOUND, "404 page not found".to_owned())
 }
 
-fn identity(config: &ServerConfig) -> Response {
-    let body = serde_json::json!({
+fn identity(s: &Shared, headers: &HeaderMap) -> Response {
+    let config = &s.config;
+    let mut body = serde_json::json!({
         "app": IDENTITY_APP,
         "version": crate::VERSION,
         "port": config.port,
@@ -239,6 +309,11 @@ fn identity(config: &ServerConfig) -> Response {
         "full2khz": config.sidecar.full_2khz,
         "ffb": config.ffb_relay.load(Ordering::SeqCst),
     });
+    if let (Some(api), Some(obj)) = (&s.api, body.as_object_mut()) {
+        for (k, v) in crate::api::identity_fields(api, headers) {
+            obj.insert(k.to_owned(), v);
+        }
+    }
     ([(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")], body.to_string() + "\n").into_response()
 }
 
