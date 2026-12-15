@@ -605,8 +605,9 @@ impl Tee {
                         }
                     }
                     // A body of known length is whole with its last byte, and the server stops asking for more once the
-                    // browser has it all: it is kept now
-                    if hyper::body::Body::is_end_stream(&self.body) {
+                    // browser has it all: it is kept now. Over HTTP/2 the end of the stream may only come in a frame of
+                    // its own, which nothing then asks for, so the length the site stated says it as well
+                    if hyper::body::Body::is_end_stream(&self.body) || self.length.is_some_and(|l| self.n >= l) {
                         self.done = true;
                         self.finish().await;
                     }
