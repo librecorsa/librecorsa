@@ -2246,11 +2246,11 @@ export class DriveSession {
     const v4Ffb = new V4FfbFeed();
     const v4FfbOn = v4Requested && v4FfbWanted(window.location.search);
     /**
-     * V4's pose read again last thing before the draw, waited for (up to `V4_DRAW_WAIT_CAP_MS`) when the frame's own
-     * command has not come back from the worker and the recent frames left room (v4-draw-wait.ts); never on a phone or
-     * tablet, while the quality governor holds the graphics down or the CPU is under pressure, in a headset or on three
-     * screens. Only with `?v4wait=1` (off by default: it cost about 0.1 % more dropped frames at 60 Hz); without it
-     * the pose is read once, where the car is posed
+     * V4's pose is read again last thing before the draw (not in a headset or on three screens), with no wait: the
+     * worker has often published the frame's own command by then. With `?v4wait=1` the draw also waits for it (up to
+     * `V4_DRAW_WAIT_CAP_MS`) when the recent frames left room (v4-draw-wait.ts); never on a phone or tablet, while the
+     * quality governor holds the graphics down or the CPU is under pressure. The wait is off by default: it cost about
+     * 0.1 % more dropped frames at 60 Hz
      */
     const v4WaitOn = v4Requested && v4DrawWaitWanted(window.location.search);
     const v4DrawWait = new V4DrawWait();
@@ -11347,9 +11347,11 @@ export class DriveSession {
           const t0 = loggedFirstFrame && !firstFrameLog ? 0 : performance.now();
           startupMonitor?.begin();
           // V4's pose read again last thing before the draw: the car (and a view riding on it) turned and moved onto it
-          if (v4WaitOn && v4DrewCar && v4LateNudge && v4Play) {
-            const pressure = cpuPressure();
-            v4DrawWait.plan(displayRate, !touchGraphics && governor.level === 0 && pressure !== "serious" && pressure !== "critical");
+          if (v4DrewCar && v4LateNudge && v4Play) {
+            if (v4WaitOn) {
+              const pressure = cpuPressure();
+              v4DrawWait.plan(displayRate, !touchGraphics && governor.level === 0 && pressure !== "serious" && pressure !== "critical");
+            } else v4DrawWait.budgetMs = 0;
             if (v4Play.latePose(v4LatePos, v4LateQuat, v4DrawWait)) {
               // (late ⊗ early⁻¹: the turn from the pose the frame was built on to the late one)
               v4LateTurn.copy(v4Quat).invert().premultiply(v4LateQuat);

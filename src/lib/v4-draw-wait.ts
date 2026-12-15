@@ -6,7 +6,8 @@
  * display's interval. Never on a phone or tablet, while the quality governor holds the graphics below the player's
  * own, in a headset: those cases are the caller's (drive-session.ts). Off unless asked for (`?v4wait=1`): at 60 Hz in
  * headless Chrome it showed the frame's own input in about three frames in four, but dropped about 0.1 % more frames
- * than without it, which does not meet the bar for it to be on by default.
+ * than without it, which does not meet the bar for it to be on by default. Without it the pose is still read again at
+ * the draw, with no wait, which showed the frame's own input in about a third of frames.
  *
  * Nothing allocated per frame. Worker-safe: no DOM, no three.js.
  */
@@ -18,7 +19,7 @@ export const V4_DRAW_WAIT_HEADROOM = 0.75;
 /** Frames the work is judged over (the most of them counts) */
 const WINDOW = 32;
 
-/** `?v4wait=1` (or `on`, `true`): read V4's pose again at the draw and wait for it there; otherwise not (the default) */
+/** `?v4wait=1` (or `on`, `true`): wait at the draw for V4's pose of the frame's own command; otherwise not (the default) */
 export function v4DrawWaitWanted(search: string | URLSearchParams | null | undefined): boolean {
   if (!search) return false;
   const q = typeof search === "string" ? new URLSearchParams(search) : search;
