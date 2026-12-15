@@ -1,1 +1,1663 @@
 //! The import folder: what is in it, as the Mods panel lists it (`launcher/imports.go`).
+//!
+//! The import folder is where a player puts another game's circuit or car, to be converted into a mod package by the
+//! converter bundled with a release (`launcher/converter/build.mjs`). What is in it is recognised by what it holds,
+//! wherever that is: a folder, a folder inside a folder with readmes and templates (`content/cars/<car>`), an archive,
+//! an archive inside an archive. Each circuit or car found is an item of its own.
+//!
+//! Go reads the folder through `os.Root`; here every path goes through [`ConfinedDir`], which refuses a link at any
+//! segment and keeps every path inside the import folder.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::fs::Metadata;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Instant, UNIX_EPOCH};
+
+use serde::{Deserialize, Deserializer, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::archives::{Archive, ArchiveError, ArchiveFormat, ArchiveMember, ConfinedDir, Limits, MAX_IMPORT_ENTRIES, UnpackWriter, is_archive_name, is_link, is_other_archive_name, sniff_archive};
+
+/// The README written into a new import folder (and a release's, by `build.mjs`).
+pub const IMPORT_README: &str = include_str!("../../../launcher/import-readme.txt");
+
+/// The importers (`scripts/mods/importers/<kind>.ts`) a folder can be recognised for. Released launchers and pages
+/// name them too: they never change.
+pub const KIND_AC_TRACK: &str = "ac-track";
+/// A car of the original game.
+pub const KIND_AC_CAR: &str = "ac-car";
+/// A Speed Dreams circuit.
+pub const KIND_SD_TRACK: &str = "sd-track";
+/// A Speed Dreams car.
+pub const KIND_SD_CAR: &str = "sd-car";
+/// A circuit modelled in Blender: its .glb export beside its settings.
+pub const KIND_BLENDER_TRACK: &str = "blender-track";
+/// Nothing recognised.
+pub const KIND_UNKNOWN: &str = "unknown";
+/// An archive the launcher can't look into (yet: still being read, or of a format it doesn't read).
+pub const KIND_ARCHIVE: &str = "archive";
+/// Another file.
+pub const KIND_FILE: &str = "file";
+/// A link: not followed, so never converted.
+pub const KIND_LINK: &str = "link";
+
+/// One thing in the import folder, as the Mods panel lists it (Go's `importEntry`, same JSON). `kind`, `source` and
+/// `available` describe it as a whole, as released pages read them: its one item's, the first of several, or what it
+/// is when it holds none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct ImportEntry {
+    /// Its name in the import folder.
+    pub name: String,
+    /// What it is (`KIND_*`).
+    pub kind: String,
+    /// The first item's path in the entry (its file for a Blender export's .glb), when there is one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub source: String,
+    /// False when the release's converter has no importer for the kind.
+    pub available: bool,
+    /// The entry's format when it is an archive (`"zip"`, `"7z"`, `"rar"`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub archive: String,
+    /// The circuits and cars found in it, each converted on its own.
+    pub items: Vec<ImportItem>,
+    /// Why what it holds can't be read (a password, a damaged archive), in the player's words.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub problem: String,
+    /// An archive still being read: the list is asked for again shortly.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub scanning: bool,
+}
+
+/// One circuit or car found in an entry of the import folder (Go's `importItem`, same JSON).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct ImportItem {
+    /// Where it is in the entry: `""` for the entry itself, else forward-slash segments, an archive inside being one of
+    /// them (`"pack.rar/content/cars/my_car"`). The launcher finds it again by it; the panel shows it.
+    pub path: String,
+    /// Its folder's name (an archive's, less the extension, when the item is all of it).
+    pub name: String,
+    /// What it is (`KIND_*`).
+    pub kind: String,
+    /// The release's converter has an importer for it.
+    pub available: bool,
+    /// It is unpacked to be converted.
+    #[serde(rename = "inArchive", skip_serializing_if = "std::ops::Not::not")]
+    pub in_archive: bool,
+    /// The importer's input inside the folder, for an importer that takes a file (a Blender export's .glb).
+    #[serde(skip)]
+    pub file: String,
+}
+
+/// What the import folder's checks refuse, in Go's words (`errLinkInImport`, `errNoImporter`, `errBadImportArg`,
+/// `errNoItem`, `errScanning`, and `checkImportTree`'s).
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum ImportError {
+    /// This folder isn't one the converter knows.
+    NoImporter,
+    /// Not a folder in the import folder.
+    BadImportArg,
+    /// That circuit or car isn't in it any more.
+    NoItem,
+    /// An archive is still being read.
+    Scanning,
+    /// A folder (`name`) holds a link (at `path`, when known): the converter reads files by their paths, so a link
+    /// could hand it a file from anywhere on the computer.
+    Link {
+        /// The folder, as the player knows it (empty: said by the caller).
+        name: String,
+        /// The link, in it.
+        path: Option<String>,
+    },
+    /// A folder holds more files and folders than are walked.
+    TooMany {
+        /// The folder.
+        name: String,
+    },
+    /// A folder holds something that is neither a file nor a folder (a device, a pipe).
+    NotAFile {
+        /// The folder.
+        name: String,
+        /// What it is, in it.
+        path: String,
+    },
+    /// The folder couldn't be read.
+    Io(io::Error),
+}
+
+impl fmt::Display for ImportError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let lead = |f: &mut fmt::Formatter<'_>, name: &str| if name.is_empty() { Ok(()) } else { write!(f, "{name} ") };
+        match self {
+            Self::NoImporter => f.write_str("this folder isn't one the converter knows"),
+            Self::BadImportArg => f.write_str("not a folder in the import folder"),
+            Self::NoItem => f.write_str("that circuit or car isn't in it any more"),
+            Self::Scanning => f.write_str("the launcher is still looking inside it: try again in a moment"),
+            Self::Link { name, path } => {
+                lead(f, name)?;
+                f.write_str("holds a link")?;
+                match path {
+                    Some(p) => write!(f, " ({p}): copy the files themselves"),
+                    None => Ok(()),
+                }
+            }
+            Self::TooMany { name } => {
+                lead(f, name)?;
+                write!(f, "holds more than {MAX_IMPORT_ENTRIES} files and folders")
+            }
+            Self::NotAFile { name, path } => {
+                lead(f, name)?;
+                write!(f, "holds {path}, which is not a file")
+            }
+            Self::Io(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for ImportError {}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The folder and its README
+
+/// Makes the import folder, with a README on what goes in it if it has none (or an earlier launcher's, unchanged). The
+/// README is written whole (a temporary file renamed over it).
+///
+/// # Errors
+/// When the folder can't be made or the README written.
+pub fn make_import_dir(dir: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let readme = dir.join("README.txt");
+    match std::fs::symlink_metadata(&readme) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Ok(m) if m.is_file() && !is_link(&m) && m.len() < 64 << 10 && earlier_readme(&readme) => {}
+        _ => return Ok(()),
+    }
+    let text = if cfg!(windows) { IMPORT_README.replace('\n', "\r\n") } else { IMPORT_README.to_string() };
+    let tmp = dir.join(format!(".README.txt.{}.tmp", crate::random_hex(6)));
+    let written = (|| {
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, &readme)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
+}
+
+/// The SHA-256s of the READMEs earlier launchers wrote (with LF line ends). One of them, as it was written, is replaced
+/// by this launcher's (an old one says to unzip archives first); one the player changed stays.
+const EARLIER_IMPORT_READMES: [&str; 2] = ["a51668fbdfc74e2b780707a5a01179cd59e2f8c7c8f03cc88245e0f374ca2478", "78208147afeb93145731e22ab5f7569d7c1d85ee78a4a6c41dd40cbd0cb2494f"];
+
+/// Whether a README is one an earlier launcher wrote, unchanged.
+fn earlier_readme(file: &Path) -> bool {
+    let Ok(b) = std::fs::read(file) else {
+        return false;
+    };
+    let mut lf = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\r' && b.get(i + 1) == Some(&b'\n') {
+            i += 1;
+            continue;
+        }
+        lf.push(b[i]);
+        i += 1;
+    }
+    EARLIER_IMPORT_READMES.contains(&hex(&Sha256::digest(&lf)).as_str())
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Whether name can be a folder directly in the import folder: one path segment, no `.` or `..`, no hidden file,
+/// separator, drive letter or control character, at most 255 bytes.
+#[must_use]
+pub fn valid_import_name(name: &str) -> bool {
+    if name.is_empty() || name.len() > 255 || name == "." || name == ".." || name.starts_with('.') {
+        return false;
+    }
+    !name.contains(['/', '\\', ':']) && !name.chars().any(char::is_control)
+}
+
+/// name, or `"<name> (2)<ext>"` and on, the first not in the import folder (`None` past a hundred).
+#[must_use]
+pub fn free_import_name(root: &ConfinedDir, name: &str) -> Option<String> {
+    let ext = name.rfind('.').map_or("", |i| &name[i..]);
+    let stem = &name[..name.len() - ext.len()];
+    for i in 1..=100 {
+        let try_name = if i > 1 { format!("{stem} ({i}){ext}") } else { name.to_string() };
+        if !valid_import_name(&try_name) {
+            continue;
+        }
+        if matches!(root.lstat(&try_name), Err(e) if e.kind() == io::ErrorKind::NotFound) {
+            return Some(try_name);
+        }
+    }
+    None
+}
+
+/// What an archiver or a file manager adds that no package means to carry (`src/lib/mods/zip-reader.ts`
+/// `isArchiveJunk`; a copy of `launcher/mods.go`'s).
+#[must_use]
+pub fn is_archive_junk(p: &str) -> bool {
+    let base = p.rsplit('/').next().unwrap_or(p);
+    p.starts_with("__MACOSX/") || p.contains("/__MACOSX/") || base == ".DS_Store" || base.eq_ignore_ascii_case("Thumbs.db")
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Listing
+
+/// Lists the import folder's entries, each with what it holds, sorted by name whatever the case. Hidden files and the
+/// README are left out. Archives are read by the scanner: one not read by the deadline is listed as still scanning.
+/// It blocks up to the deadline: call it off the async runtime.
+///
+/// # Errors
+/// When the import folder can't be read.
+pub fn list_imports(root: &ConfinedDir, importers: &[String], sc: &ArchiveScanner, deadline: Instant) -> io::Result<Vec<ImportEntry>> {
+    let entries = root.read_dir("", usize::MAX)?;
+    let mut list = Vec::new();
+    for e in entries {
+        if !valid_import_name(&e.name) || e.name.eq_ignore_ascii_case("README.txt") || is_archive_junk(&e.name) {
+            continue;
+        }
+        list.push(detect_import(root, &e.name, importers, sc, deadline));
+    }
+    sc.forget_unused();
+    list.sort_by_cached_key(|e| e.name.to_lowercase());
+    Ok(list)
+}
+
+/// Recognises one entry of the import folder: what it is, and the circuits and cars in it. It never follows a link: a
+/// folder that is one, or that holds one where it is looked at, isn't looked into.
+#[must_use]
+pub fn detect_import(root: &ConfinedDir, name: &str, importers: &[String], sc: &ArchiveScanner, deadline: Instant) -> ImportEntry {
+    let mut entry = ImportEntry { name: name.to_string(), kind: KIND_UNKNOWN.to_string(), ..ImportEntry::default() };
+    let Ok(info) = root.lstat(name) else {
+        return entry;
+    };
+    if is_link(&info) {
+        entry.kind = KIND_LINK.to_string();
+        return entry;
+    } else if info.is_file() {
+        let format = root.read_head(name, 8).and_then(|h| sniff_archive(&h));
+        if let Some(format) = format {
+            entry.kind = KIND_ARCHIVE.to_string();
+            entry.archive = format.as_str().to_string();
+            let Some(scan) = sc.scan(name, &info, format, deadline) else {
+                entry.scanning = true;
+                return entry;
+            };
+            entry.problem = sentence(&scan.problem);
+            entry.items.clone_from(&scan.items);
+            for it in &mut entry.items {
+                it.in_archive = true;
+            }
+        } else if is_other_archive_name(name) {
+            entry.kind = KIND_ARCHIVE.to_string();
+            entry.problem = "The launcher unpacks .zip, .7z and .rar archives: unpack this one yourself into a folder here.".to_string();
+            return entry;
+        } else if is_archive_name(name) {
+            entry.kind = KIND_ARCHIVE.to_string();
+            entry.problem = "It isn't the archive its name says: it may be damaged, cut short or still downloading.".to_string();
+            return entry;
+        } else {
+            entry.kind = KIND_FILE.to_string();
+            return entry;
+        }
+    } else if info.is_dir() {
+        let Ok(sub) = root.sub(name) else {
+            return entry;
+        };
+        let (found, archives) = find_items(&RootTree(&sub), name);
+        entry.items = found;
+        // Archives in the folder (a download unpacked once, holding the archive with the car): looked into in turn
+        for rel in archives {
+            let Ok(ainfo) = sub.lstat(&rel) else { continue };
+            if is_link(&ainfo) || !ainfo.is_file() {
+                continue;
+            }
+            let Some(format) = sub.read_head(&rel, 8).and_then(|h| sniff_archive(&h)) else {
+                continue;
+            };
+            let Some(scan) = sc.scan(&format!("{name}/{rel}"), &ainfo, format, deadline) else {
+                entry.scanning = true;
+                continue;
+            };
+            for it in &scan.items {
+                let mut it = it.clone();
+                it.path = join_item_path(&rel, &it.path);
+                it.in_archive = true;
+                entry.items.push(it);
+            }
+            if !scan.problem.is_empty() && entry.problem.is_empty() {
+                entry.problem = sentence(&format!("{} (in {})", scan.problem, base_name(&rel)));
+            }
+        }
+        // Nothing to convert: what it holds instead, when that tells
+        if entry.items.is_empty() && entry.problem.is_empty() && !entry.scanning {
+            entry.problem = describe_unknown(&RootTree(&sub)).to_string();
+        }
+    } else {
+        return entry;
+    }
+    entry.items.truncate(MAX_ITEMS);
+    for it in &mut entry.items {
+        it.available = importers.contains(&it.kind);
+    }
+    if let Some(first) = entry.items.first() {
+        entry.kind.clone_from(&first.kind);
+        entry.available = first.available;
+        entry.source = join_item_path(name, &first.path);
+        if !first.file.is_empty() {
+            entry.source = format!("{}/{}", entry.source, first.file);
+        }
+    }
+    entry
+}
+
+/// The circuits and cars listed for one entry (a pack of a hundred cars lists its first ones).
+pub const MAX_ITEMS: usize = 100;
+
+/// Joins an item's path to the folder or archive it is in.
+#[must_use]
+pub fn join_item_path(dir: &str, p: &str) -> String {
+    match (dir.is_empty(), p.is_empty()) {
+        (true, _) => p.to_string(),
+        (_, true) => dir.to_string(),
+        _ => format!("{dir}/{p}"),
+    }
+}
+
+/// The last segment of a slash path.
+fn base_name(p: &str) -> &str {
+    p.rsplit('/').next().unwrap_or(p)
+}
+
+/// The folder of a slash path (`""` for the top).
+fn dir_name(p: &str) -> &str {
+    p.rsplit_once('/').map_or("", |(d, _)| d)
+}
+
+/// The extension of a name, its dot included (`""` when it has none).
+fn ext_of(name: &str) -> &str {
+    name.rfind('.').map_or("", |i| &name[i..])
+}
+
+/// An archive's name less its extension: the folder name of an item that is the whole archive.
+#[must_use]
+pub fn archive_base(name: &str) -> String {
+    let base = base_name(name);
+    let ext = ext_of(base);
+    if !ext.is_empty() && base.len() > ext.len() { base[..base.len() - ext.len()].to_string() } else { base.to_string() }
+}
+
+/// Makes a reason a sentence for the panel: its first letter up, a full stop at its end.
+#[must_use]
+pub fn sentence(reason: &str) -> String {
+    let s = reason.trim();
+    let mut chars = s.chars();
+    let Some(first) = chars.next() else {
+        return String::new();
+    };
+    let mut out: String = first.to_uppercase().collect();
+    out.push_str(chars.as_str());
+    if !out.ends_with('.') {
+        out.push('.');
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Trees: folders and archives alike
+
+/// One entry of a tree's folder. A link, or anything else that isn't a plain file or folder, is neither `dir` nor
+/// `regular`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeEntry {
+    /// Its name.
+    pub name: String,
+    /// A folder.
+    pub dir: bool,
+    /// A plain file.
+    pub regular: bool,
+}
+
+/// A tree of folders a circuit or a car is recognised in: a folder of the import folder (links never followed) or an
+/// archive's directory.
+pub trait ImportTree {
+    /// A folder's entries (`""` for the top), sorted by name.
+    fn list(&self, dir: &str) -> Vec<TreeEntry>;
+    /// Up to `n` bytes of a file (`None` when it can't be read).
+    fn head(&self, file: &str, n: u64) -> Option<Vec<u8>>;
+}
+
+/// A folder, through a [`ConfinedDir`].
+#[derive(Clone, Copy, Debug)]
+pub struct RootTree<'a>(pub &'a ConfinedDir);
+
+impl ImportTree for RootTree<'_> {
+    fn list(&self, dir: &str) -> Vec<TreeEntry> {
+        self.0.read_dir(dir, 4096).unwrap_or_default().into_iter().map(|e| TreeEntry { name: e.name, dir: e.dir, regular: e.regular }).collect()
+    }
+    fn head(&self, file: &str, n: u64) -> Option<Vec<u8>> {
+        self.0.read_head(file, n)
+    }
+}
+
+/// An archive's directory as folders, its folders made from its files' paths (an archive may list a file without its
+/// folder). Links and names left out of unpacking are left out here too.
+#[derive(Debug)]
+pub struct ArchiveTree<'a> {
+    /// The archive.
+    pub archive: &'a Archive,
+    /// Each folder's entries, sorted by name.
+    pub children: BTreeMap<String, Vec<TreeEntry>>,
+    /// Its files by path (the first of a name listed twice).
+    pub files: BTreeMap<String, ArchiveMember>,
+    /// Its folders (`""` the top).
+    pub dirs: BTreeSet<String>,
+}
+
+impl<'a> ArchiveTree<'a> {
+    /// The tree of an archive's directory.
+    #[must_use]
+    pub fn new(a: &'a Archive) -> Self {
+        let mut t = Self { archive: a, children: BTreeMap::new(), files: BTreeMap::new(), dirs: BTreeSet::from([String::new()]) };
+        for e in &a.entries {
+            if e.dir {
+                t.add_dir(&e.path);
+                continue;
+            }
+            if e.link || e.skipped {
+                continue;
+            }
+            let parent = dir_name(&e.path);
+            t.add_dir(parent);
+            if t.files.contains_key(&e.path) || t.dirs.contains(&e.path) {
+                continue;
+            }
+            t.files.insert(e.path.clone(), e.clone());
+            t.children.entry(parent.to_string()).or_default().push(TreeEntry { name: base_name(&e.path).to_string(), dir: false, regular: true });
+        }
+        for c in t.children.values_mut() {
+            c.sort_by(|a, b| a.name.cmp(&b.name));
+        }
+        t
+    }
+
+    fn add_dir(&mut self, p: &str) {
+        let mut p = p;
+        while !p.is_empty() && !self.dirs.contains(p) {
+            self.dirs.insert(p.to_string());
+            let parent = dir_name(p);
+            self.children.entry(parent.to_string()).or_default().push(TreeEntry { name: base_name(p).to_string(), dir: true, regular: false });
+            p = parent;
+        }
+    }
+}
+
+impl ImportTree for ArchiveTree<'_> {
+    fn list(&self, dir: &str) -> Vec<TreeEntry> {
+        self.children.get(dir).cloned().unwrap_or_default()
+    }
+    fn head(&self, file: &str, n: u64) -> Option<Vec<u8>> {
+        let e = self.files.get(file)?;
+        if e.size > 4 << 20 {
+            return None;
+        }
+        self.archive.read_head(e, n)
+    }
+}
+
+/// How deep the walk through a folder looking for circuits and cars goes.
+const MAX_FIND_DEPTH: usize = 8;
+/// How many entries it reads in all.
+const MAX_FIND_ENTRIES: usize = 50_000;
+
+/// Finds the circuits and cars in a tree: a folder recognised as one is an item (and not looked into further: a
+/// circuit's layouts are its own), any other folder is looked into. `top` names the tree's own folder (an item that is
+/// the whole tree takes its name). Archives met on the way are returned, to be looked into in turn.
+#[must_use]
+pub fn find_items(t: &dyn ImportTree, top: &str) -> (Vec<ImportItem>, Vec<String>) {
+    struct Walk<'t> {
+        t: &'t dyn ImportTree,
+        top: &'t str,
+        budget: isize,
+        items: Vec<ImportItem>,
+        archives: Vec<String>,
+    }
+    fn walk(w: &mut Walk<'_>, dir: &str, depth: usize) {
+        let (kind, file) = detect_folder(w.t, dir);
+        if kind != KIND_UNKNOWN {
+            let name = if dir.is_empty() { w.top.to_string() } else { base_name(dir).to_string() };
+            w.items.push(ImportItem { path: dir.to_string(), name, kind: kind.to_string(), file, ..ImportItem::default() });
+            return;
+        }
+        if depth >= MAX_FIND_DEPTH || w.budget <= 0 || w.items.len() >= MAX_ITEMS {
+            return;
+        }
+        let entries = w.t.list(dir);
+        w.budget -= isize::try_from(entries.len()).unwrap_or(isize::MAX);
+        for e in entries {
+            if e.name.starts_with('.') || is_archive_junk(&e.name) || e.name == "__MACOSX" {
+                continue;
+            }
+            let p = join_item_path(dir, &e.name);
+            if e.dir {
+                walk(w, &p, depth + 1);
+            } else if e.regular && is_archive_name(&e.name) {
+                w.archives.push(p);
+            }
+        }
+    }
+    let mut w = Walk { t, top, budget: MAX_FIND_ENTRIES as isize, items: Vec::new(), archives: Vec::new() };
+    walk(&mut w, "", 0);
+    (w.items, w.archives)
+}
+
+/// Unicode-insensitive name comparison (Go's `strings.EqualFold`, near enough for file names).
+fn eq_fold(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b) || a.chars().flat_map(char::to_lowercase).eq(b.chars().flat_map(char::to_lowercase))
+}
+
+/// Recognises a folder of a tree by its own files (and its `ui/` and `data/` folders): the importer's kind, and for an
+/// importer that takes a file rather than the folder (a Blender export's .glb) that file.
+#[must_use]
+pub fn detect_folder(t: &dyn ImportTree, dir: &str) -> (&'static str, String) {
+    let mut files = Vec::new();
+    let mut dirs = Vec::new();
+    for e in t.list(dir) {
+        if e.dir {
+            dirs.push(e.name);
+        } else if e.regular {
+            files.push(e.name);
+        }
+    }
+    let has = |name: &str| files.iter().any(|f| eq_fold(f, name));
+    let find_dir = |name: &str| dirs.iter().find(|d| eq_fold(d, name)).cloned();
+    let with_ext = |ext: &str| files.iter().filter(|f| eq_fold(ext_of(f), ext)).cloned().collect::<Vec<_>>();
+    let regular_in = |sub: &str, name: &str| t.list(sub).iter().any(|e| e.regular && eq_fold(&e.name, name));
+    let kn5 = !with_ext(".kn5").is_empty();
+
+    // The original game's car: its data (packed or not) and its model
+    if kn5 && (has("data.acd") || find_dir("data").is_some_and(|d| regular_in(&join_item_path(dir, &d), "car.ini"))) {
+        return (KIND_AC_CAR, String::new());
+    }
+    // Its circuit: its model (or the list of its models) and its page in the game's menu, in ui/ or in a layout's
+    // folder of ui/
+    let models_ini = files.iter().any(|f| {
+        let l = f.to_lowercase();
+        l.starts_with("models") && l.ends_with(".ini")
+    });
+    if let (true, Some(ui)) = (kn5 || models_ini, find_dir("ui")) {
+        let ui_dir = join_item_path(dir, &ui);
+        if regular_in(&ui_dir, "ui_track.json") || t.list(&ui_dir).iter().any(|e| e.dir && regular_in(&join_item_path(&ui_dir, &e.name), "ui_track.json")) {
+            return (KIND_AC_TRACK, String::new());
+        }
+    }
+    // Speed Dreams: a track definition, or a car's settings with a Car section beside its model
+    for x in with_ext(".xml") {
+        let head = t.head(&join_item_path(dir, &x), 64 * 1024).unwrap_or_default();
+        if tag_has_attr(&head, b"params", b"type", b"trackdef") {
+            return (KIND_SD_TRACK, String::new());
+        }
+        if tag_has_attr(&head, b"section", b"name", b"car") && (!with_ext(".acc").is_empty() || !with_ext(".ac").is_empty()) {
+            return (KIND_SD_CAR, String::new());
+        }
+    }
+    // A circuit modelled in Blender: its .glb export beside its settings, named alike
+    for g in with_ext(".glb") {
+        let stem = &g[..g.len() - ext_of(&g).len()];
+        if has(&format!("{stem}.json")) {
+            return (KIND_BLENDER_TRACK, g);
+        }
+    }
+    (KIND_UNKNOWN, String::new())
+}
+
+fn is_word(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn starts_with_fold(s: &[u8], prefix: &[u8]) -> bool {
+    s.len() >= prefix.len() && s[..prefix.len()].eq_ignore_ascii_case(prefix)
+}
+
+/// Whether `text` has a tag `<tag …>` with `attr="value"` (either quote) before its `>`, ignoring ASCII case: Go's
+/// `(?is)<tag\b[^>]*\battr\s*=\s*["']value["']`.
+fn tag_has_attr(text: &[u8], tag: &[u8], attr: &[u8], value: &[u8]) -> bool {
+    let space = |b: u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0c);
+    let n = text.len();
+    for i in 0..n {
+        if text[i] != b'<' || !starts_with_fold(&text[i + 1..], tag) {
+            continue;
+        }
+        let after = i + 1 + tag.len();
+        if after < n && is_word(text[after]) {
+            continue;
+        }
+        let end = text[after..].iter().position(|&b| b == b'>').map_or(n, |p| after + p);
+        for j in after..end {
+            if !starts_with_fold(&text[j..end], attr) || (j > 0 && is_word(text[j - 1])) {
+                continue;
+            }
+            let mut k = j + attr.len();
+            while k < end && space(text[k]) {
+                k += 1;
+            }
+            if k >= end || text[k] != b'=' {
+                continue;
+            }
+            k += 1;
+            while k < end && space(text[k]) {
+                k += 1;
+            }
+            if k >= end || !matches!(text[k], b'"' | b'\'') {
+                continue;
+            }
+            k += 1;
+            if starts_with_fold(&text[k..end], value) && matches!(text.get(k + value.len()), Some(b'"' | b'\'')) && k + value.len() < end {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// The six things [`describe_unknown`] says, in its order, taken from `launcher/imports.go` (where they are written
+/// with the original game's name).
+fn unknown_texts() -> [&'static str; 6] {
+    const GO: &str = include_str!("../../../launcher/imports.go");
+    fn after(src: &'static str, anchor: &str) -> &'static str {
+        let start = src.find(anchor).map_or(src.len(), |i| i + anchor.len());
+        let rest = &src[start..];
+        let Some(q) = rest.find("return \"") else { return "" };
+        let s = &rest[q + 8..];
+        s.find('"').map_or("", |e| &s[..e])
+    }
+    let body = GO.find("func describeUnknown(").map_or("", |i| &GO[i..]);
+    let body = body.find("\twalk(\"\", 0)\n\tswitch {").map_or("", |i| &body[i..]);
+    ["case carData && !kn5:", "case kn5:", "case skins:", "case apps:", "case extension:", "case cmPresets:"].map(|a| after(body, a))
+}
+
+/// Says what a download with no circuit or car in it holds instead, from what downloads pass around beside cars and
+/// circuits: an update for a car (its data without its model), liveries, an app, an extension's add-on, the original
+/// game's manager's presets, or a model without the files that make it a car or a circuit. `""` when nothing tells.
+#[must_use]
+pub fn describe_unknown(t: &dyn ImportTree) -> &'static str {
+    #[derive(Default)]
+    struct Seen {
+        kn5: bool,
+        car_data: bool,
+        skins: bool,
+        apps: bool,
+        extension: bool,
+        presets: bool,
+        budget: isize,
+    }
+    fn walk(t: &dyn ImportTree, s: &mut Seen, dir: &str, depth: usize) {
+        let entries = t.list(dir);
+        s.budget -= isize::try_from(entries.len()).unwrap_or(isize::MAX);
+        for e in entries {
+            let l = e.name.to_lowercase();
+            let p = join_item_path(dir, &e.name);
+            if e.regular && l.ends_with(".kn5") {
+                s.kn5 = true;
+            } else if e.regular && (l == "data.acd" || (l == "car.ini" && eq_fold(base_name(dir), "data"))) {
+                s.car_data = true;
+            } else if e.regular && l.ends_with(".cmpreset") {
+                s.presets = true;
+            } else if e.dir && l == "skins" {
+                s.skins = true;
+            } else if e.dir && l == "apps" && t.list(&p).iter().any(|x| x.dir && (eq_fold(&x.name, "lua") || eq_fold(&x.name, "python"))) {
+                s.apps = true;
+            } else if e.dir && l == "extension" {
+                s.extension = true;
+            } else if e.dir && l == "content manager" {
+                s.presets = true;
+            }
+            if e.dir && depth < MAX_FIND_DEPTH && s.budget > 0 && !e.name.starts_with('.') && e.name != "__MACOSX" {
+                walk(t, s, &p, depth + 1);
+            }
+        }
+    }
+    let mut s = Seen { budget: MAX_FIND_ENTRIES as isize, ..Seen::default() };
+    walk(t, &mut s, "", 0);
+    let texts = unknown_texts();
+    if s.car_data && !s.kn5 {
+        texts[0]
+    } else if s.kn5 {
+        texts[1]
+    } else if s.skins {
+        texts[2]
+    } else if s.apps {
+        texts[3]
+    } else if s.extension {
+        texts[4]
+    } else if s.presets {
+        texts[5]
+    } else {
+        ""
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The scanner
+
+/// Makes a private folder to unpack an archive found inside an archive into (removed once read).
+pub type TmpDirFn = dyn Fn() -> io::Result<PathBuf> + Send + Sync;
+
+/// What one archive holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ScanResult {
+    /// The circuits and cars in it.
+    pub items: Vec<ImportItem>,
+    /// Why some or all of it couldn't be read (or what it holds instead), unworded: [`sentence`] makes it the panel's.
+    pub problem: String,
+}
+
+struct Scan {
+    result: Mutex<Option<Arc<ScanResult>>>,
+    done: Condvar,
+    /// Asked for by the latest list (one that isn't is forgotten)
+    used: AtomicBool,
+}
+
+struct ScannerInner {
+    import_dir: PathBuf,
+    tmp_dir: Option<Box<TmpDirFn>>,
+    limits: Limits,
+    closed: AtomicBool,
+    /// Archives being read now, at most SLOTS
+    busy: Mutex<usize>,
+    freed: Condvar,
+    scans: Mutex<BTreeMap<String, Arc<Scan>>>,
+}
+
+/// Archives read at once.
+const SLOTS: usize = 2;
+
+/// How many archives deep a circuit or a car is looked for (an archive in an archive in an archive).
+pub const MAX_ARCHIVE_DEPTH: usize = 3;
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Reads the archives of the import folder in the background (two at once, each on a thread of its own), and
+/// remembers what each holds while it keeps its size and time. Reading a directory is quick; an archive inside an
+/// archive has to be unpacked (into a private folder, then removed) to be read, which can take a while, so the list
+/// doesn't wait for it. Clones share one scanner.
+#[derive(Clone)]
+pub struct ArchiveScanner {
+    inner: Arc<ScannerInner>,
+}
+
+impl fmt::Debug for ArchiveScanner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ArchiveScanner").field("import_dir", &self.inner.import_dir).finish_non_exhaustive()
+    }
+}
+
+impl ArchiveScanner {
+    /// A scanner of the import folder at `import_dir`; `tmp_dir` makes the private folders archives inside archives
+    /// are unpacked into (`None`: those aren't looked into).
+    #[must_use]
+    pub fn new(import_dir: impl Into<PathBuf>, tmp_dir: Option<Box<TmpDirFn>>) -> Self {
+        Self::with_limits(import_dir, tmp_dir, Limits::default())
+    }
+
+    /// As [`ArchiveScanner::new`], with other bounds.
+    #[must_use]
+    pub fn with_limits(import_dir: impl Into<PathBuf>, tmp_dir: Option<Box<TmpDirFn>>, limits: Limits) -> Self {
+        Self {
+            inner: Arc::new(ScannerInner {
+                import_dir: import_dir.into(),
+                tmp_dir,
+                limits,
+                closed: AtomicBool::new(false),
+                busy: Mutex::new(0),
+                freed: Condvar::new(),
+                scans: Mutex::new(BTreeMap::new()),
+            }),
+        }
+    }
+
+    /// Stops the archives being read (those waiting their turn end with "the launcher is closing").
+    pub fn close(&self) {
+        self.inner.closed.store(true, Ordering::SeqCst);
+        let _busy = lock(&self.inner.busy);
+        self.inner.freed.notify_all();
+    }
+
+    /// What the archive at `rel` (in the import folder, `meta` its metadata) holds, read now or remembered; `None`
+    /// when it isn't read by the deadline (it goes on reading).
+    #[must_use]
+    pub fn scan(&self, rel: &str, meta: &Metadata, format: ArchiveFormat, deadline: Instant) -> Option<Arc<ScanResult>> {
+        let nanos = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+        let key = format!("{rel}\0{}\0{nanos}\0{format}", meta.len());
+        let scan = {
+            let mut scans = lock(&self.inner.scans);
+            let scan = scans.entry(key).or_insert_with(|| {
+                let s = Arc::new(Scan { result: Mutex::new(None), done: Condvar::new(), used: AtomicBool::new(false) });
+                let (inner, s2, rel) = (Arc::clone(&self.inner), Arc::clone(&s), rel.to_string());
+                let spawned = std::thread::Builder::new().name("lc-archive-scan".into()).spawn(move || inner.run(&s2, &rel, format));
+                if let Err(e) = spawned {
+                    finish(&s, ScanResult { items: Vec::new(), problem: e.to_string() });
+                }
+                s
+            });
+            scan.used.store(true, Ordering::SeqCst);
+            Arc::clone(scan)
+        };
+        let mut result = lock(&scan.result);
+        loop {
+            if let Some(r) = &*result {
+                return Some(Arc::clone(r));
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return None;
+            }
+            result = scan.done.wait_timeout(result, left).unwrap_or_else(PoisonError::into_inner).0;
+        }
+    }
+
+    /// Forgets the archives the latest list didn't ask for (taken out, or changed) once read.
+    pub fn forget_unused(&self) {
+        lock(&self.inner.scans).retain(|_, s| {
+            let done = lock(&s.result).is_some();
+            let keep = !done || s.used.load(Ordering::SeqCst);
+            s.used.store(false, Ordering::SeqCst);
+            keep
+        });
+    }
+}
+
+fn finish(s: &Scan, r: ScanResult) {
+    let mut result = lock(&s.result);
+    if result.is_none() {
+        *result = Some(Arc::new(r));
+    }
+    s.done.notify_all();
+}
+
+/// Ends a scan however its thread ends (a panic included), and gives its slot back.
+struct ScanGuard<'a> {
+    inner: &'a ScannerInner,
+    scan: &'a Scan,
+    slot: bool,
+}
+
+impl Drop for ScanGuard<'_> {
+    fn drop(&mut self) {
+        finish(self.scan, ScanResult { items: Vec::new(), problem: "it couldn't be read".into() });
+        if self.slot {
+            let mut busy = lock(&self.inner.busy);
+            *busy -= 1;
+            self.inner.freed.notify_all();
+        }
+    }
+}
+
+impl ScannerInner {
+    fn run(&self, scan: &Scan, rel: &str, format: ArchiveFormat) {
+        let mut guard = ScanGuard { inner: self, scan, slot: false };
+        {
+            let mut busy = lock(&self.busy);
+            while *busy >= SLOTS && !self.closed.load(Ordering::SeqCst) {
+                busy = self.freed.wait(busy).unwrap_or_else(PoisonError::into_inner);
+            }
+            if self.closed.load(Ordering::SeqCst) {
+                drop(busy);
+                finish(scan, ScanResult { items: Vec::new(), problem: "the launcher is closing".into() });
+                return;
+            }
+            *busy += 1;
+            guard.slot = true;
+        }
+        let r = match ConfinedDir::open(&self.import_dir) {
+            Err(e) => ScanResult { items: Vec::new(), problem: e.to_string() },
+            Ok(root) => {
+                let (items, problem) = self.look(&root, rel, format, 0);
+                ScanResult { items, problem: problem.unwrap_or_default() }
+            }
+        };
+        finish(scan, r);
+    }
+
+    /// Reads the archive `name` in dir, and those inside it, for circuits and cars.
+    fn look(&self, dir: &ConfinedDir, name: &str, format: ArchiveFormat, depth: usize) -> (Vec<ImportItem>, Option<String>) {
+        let a = match Archive::open(dir, name, format, &self.limits) {
+            Ok(a) => a,
+            Err(e) => return (Vec::new(), Some(e.to_string())),
+        };
+        if a.encrypted {
+            return (Vec::new(), Some(ArchiveError::Encrypted.to_string()));
+        }
+        if let Some(u) = &a.unsafe_name {
+            return (Vec::new(), Some(ArchiveError::Unsafe(u.clone()).to_string()));
+        }
+        let tree = ArchiveTree::new(&a);
+        let (mut items, inner) = find_items(&tree, &archive_base(name));
+        // The download itself (not one inside it) with nothing to convert in it: what it holds instead, when that
+        // tells
+        let describe = |items: Vec<ImportItem>, problem: Option<String>| {
+            if depth == 0 && items.is_empty() && problem.is_none() {
+                let what = describe_unknown(&tree);
+                if !what.is_empty() {
+                    return (items, Some(what.to_string()));
+                }
+            }
+            (items, problem)
+        };
+        if depth + 1 >= MAX_ARCHIVE_DEPTH || inner.is_empty() || self.tmp_dir.is_none() {
+            return describe(items, None);
+        }
+        let mut problem = None;
+        for rel in &inner {
+            if self.closed.load(Ordering::SeqCst) {
+                return (items, None);
+            }
+            let Some(e) = tree.files.get(rel) else { continue };
+            let (found, err) = self.look_inside(&a, e, depth);
+            for mut it in found {
+                it.path = join_item_path(rel, &it.path);
+                items.push(it);
+            }
+            if let (Some(err), None) = (err, &problem) {
+                problem = Some(format!("{err} (in {})", base_name(rel)));
+            }
+        }
+        describe(items, problem)
+    }
+
+    /// Unpacks one archive found inside `a` (into a private folder, removed afterwards) and reads it.
+    fn look_inside(&self, a: &Archive, e: &ArchiveMember, depth: usize) -> (Vec<ImportItem>, Option<String>) {
+        if e.size > self.limits.max_nested_archive {
+            return (Vec::new(), Some(ArchiveError::TooBig(None).to_string()));
+        }
+        let Some(make) = &self.tmp_dir else {
+            return (Vec::new(), None);
+        };
+        let dir = match make() {
+            Ok(d) => d,
+            Err(err) => return (Vec::new(), Some(err.to_string())),
+        };
+        struct Remove(PathBuf);
+        impl Drop for Remove {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let _remove = Remove(dir.clone());
+        let tmp = match ConfinedDir::open(&dir) {
+            Ok(t) => t,
+            Err(err) => return (Vec::new(), Some(err.to_string())),
+        };
+        let inner = base_name(&e.path).to_string();
+        let mut w = UnpackWriter::new(self.limits.max_nested_archive.min(a.unpack_limit()));
+        let index = e.index;
+        if let Err(err) = a.unpack(&self.closed, &tmp, &mut |x| (x.index == index).then(|| inner.clone()), &mut w) {
+            return (Vec::new(), Some(err.to_string()));
+        }
+        let Some(format) = tmp.read_head(&inner, 8).and_then(|h| sniff_archive(&h)) else {
+            return (Vec::new(), None);
+        };
+        self.look(&tmp, &inner, format, depth + 1)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Before a folder is converted
+
+/// Walks a folder of the import folder before it is converted: everything in it must be a plain file or folder (no
+/// link, device or pipe), and there is a limit to how many ([`MAX_IMPORT_ENTRIES`]). `name` is its path in the import
+/// folder, and names it in the error.
+///
+/// # Errors
+/// [`ImportError::Link`], [`ImportError::NotAFile`], [`ImportError::TooMany`], or [`ImportError::Io`] when it can't be
+/// read (a link on the way to it included).
+pub fn check_import_tree(root: &ConfinedDir, name: &str) -> Result<(), ImportError> {
+    check_tree(root, name, MAX_IMPORT_ENTRIES)
+}
+
+fn check_tree(root: &ConfinedDir, name: &str, max: usize) -> Result<(), ImportError> {
+    let sub = root.sub(name).map_err(ImportError::Io)?;
+    let mut count = 1;
+    let mut stack = vec![String::new()];
+    while let Some(dir) = stack.pop() {
+        let entries = sub.read_dir(&dir, max + 1).map_err(ImportError::Io)?;
+        let mut dirs = Vec::new();
+        for e in entries {
+            count += 1;
+            if count > max {
+                return Err(ImportError::TooMany { name: name.to_string() });
+            }
+            let p = join_item_path(&dir, &e.name);
+            if e.link {
+                return Err(ImportError::Link { name: name.to_string(), path: Some(p) });
+            }
+            if e.dir {
+                dirs.push(p);
+            } else if !e.regular {
+                return Err(ImportError::NotAFile { name: name.to_string(), path: p });
+            }
+        }
+        // Depth first, in name order
+        stack.extend(dirs.into_iter().rev());
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The release's converter
+
+/// A release's converter (`converter/converter.json`, written by `launcher/converter/build.mjs`).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ConverterInfo {
+    /// Its folder, absolute.
+    #[serde(skip)]
+    pub dir: PathBuf,
+    /// The manifest's format (1).
+    pub format: i64,
+    /// Its version.
+    #[serde(deserialize_with = "null_default")]
+    pub version: String,
+    /// The mod tool, in its folder.
+    #[serde(rename = "modTool", deserialize_with = "null_default")]
+    pub mod_tool: String,
+    /// The importers it has (`KIND_*`).
+    #[serde(deserialize_with = "null_default")]
+    pub importers: Vec<String>,
+    /// The Python it runs on.
+    #[serde(deserialize_with = "null_default")]
+    pub python: ConverterPython,
+    /// The folders the converters build in before packaging; their folders are removed after a conversion.
+    #[serde(deserialize_with = "null_default")]
+    pub work: Vec<String>,
+    /// Sums the requirements files, so the toolchain fetches the packages again when they change.
+    #[serde(skip)]
+    pub requirements_hash: String,
+}
+
+/// The Python a converter runs on.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ConverterPython {
+    /// Its version (`3.14`).
+    #[serde(deserialize_with = "null_default")]
+    pub version: String,
+    /// Its requirements files, in the converter's folder.
+    #[serde(deserialize_with = "null_default")]
+    pub requirements: Vec<String>,
+}
+
+/// A JSON `null` read as the default, as Go reads it.
+fn null_default<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> {
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
+/// A relative path with no empty, `.` or `..` segment, backslash, colon, `?`, `#` or control character, at most 240
+/// bytes (a copy of `launcher/mods.go`'s `isSafeModPath`).
+fn is_safe_mod_path(p: &str) -> bool {
+    if p.is_empty() || p.len() > 240 || p.starts_with('/') || p.contains(['\\', ':', '?', '#']) || p.chars().any(char::is_control) {
+        return false;
+    }
+    p.split('/').all(|s| !s.is_empty() && s != "." && s != "..")
+}
+
+fn importer_name(s: &str) -> bool {
+    let b = s.as_bytes();
+    !b.is_empty() && b.len() <= 41 && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit()) && b.iter().all(|&c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+}
+
+fn python_version(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('.').collect();
+    let digits = |p: &str, max: usize| !p.is_empty() && p.len() <= max && p.bytes().all(|b| b.is_ascii_digit());
+    match parts.as_slice() {
+        ["3", minor] => digits(minor, 2),
+        ["3", minor, patch] => digits(minor, 2) && digits(patch, 3),
+        _ => false,
+    }
+}
+
+fn bad(msg: String) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, msg)
+}
+
+/// Reads and checks a converter folder: its manifest, and that the files it names are in it (plain files, reached
+/// without a link).
+///
+/// # Errors
+/// When the manifest can't be read or names something it shouldn't, in Go's words.
+pub fn load_converter(dir: &Path) -> io::Result<ConverterInfo> {
+    let root = ConfinedDir::open(dir)?;
+    let read = |rel: &str| -> io::Result<Vec<u8>> {
+        let (mut f, _) = root.open_file(rel)?;
+        let mut b = Vec::new();
+        io::Read::read_to_end(&mut f, &mut b)?;
+        Ok(b)
+    };
+    let b = read("converter.json")?;
+    let mut c: ConverterInfo = serde_json::from_slice(&b).map_err(|e| bad(format!("converter.json: {e}")))?;
+    if c.format != 1 {
+        return Err(bad(format!("converter.json: format {}, this launcher reads 1", c.format)));
+    }
+    if !is_safe_mod_path(&c.mod_tool) || !c.mod_tool.ends_with(".mjs") {
+        return Err(bad(format!("converter.json: modTool {:?}", c.mod_tool)));
+    }
+    match root.lstat(&c.mod_tool) {
+        Ok(m) if m.is_file() && !is_link(&m) => {}
+        _ => return Err(bad(format!("converter.json names {}, which isn't there", c.mod_tool))),
+    }
+    if let Some(name) = c.importers.iter().find(|n| !importer_name(n)) {
+        return Err(bad(format!("converter.json: importer {name:?}")));
+    }
+    if !python_version(&c.python.version) {
+        return Err(bad(format!("converter.json: python {:?}", c.python.version)));
+    }
+    let mut h = Sha256::new();
+    for req in &c.python.requirements {
+        if !is_safe_mod_path(req) || !req.ends_with(".txt") {
+            return Err(bad(format!("converter.json: requirements {req:?}")));
+        }
+        let data = read(req).map_err(|e| bad(format!("converter.json names {req}: {e}")))?;
+        h.update(format!("{req}\t{}\n", hex(&Sha256::digest(&data))).as_bytes());
+    }
+    c.requirements_hash = hex(&h.finalize());
+    if let Some(w) = c.work.iter().find(|w| !is_safe_mod_path(w)) {
+        return Err(bad(format!("converter.json: work {w:?}")));
+    }
+    c.dir = std::path::absolute(dir)?;
+    Ok(c)
+}
+
+impl ConverterInfo {
+    /// Removes what the converters left in their working folders (a conversion that was stopped, or failed before it
+    /// packaged): every folder in them, never through a link, so nothing outside is touched. Their files (the empty
+    /// circuit list) stay.
+    pub fn clear_work(&self) {
+        let Ok(root) = ConfinedDir::open(&self.dir) else {
+            return;
+        };
+        for w in &self.work {
+            for e in root.read_dir(w, 4096).unwrap_or_default() {
+                if e.dir && !e.link {
+                    let _ = root.remove_all(&format!("{w}/{}", e.name));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicU64;
+    use std::time::Duration;
+
+    struct Tmp(PathBuf);
+    impl Tmp {
+        fn new() -> Self {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let k = NEXT.fetch_add(1, Ordering::SeqCst);
+            let p = std::env::temp_dir().join(format!("lc-imports-{}-{k}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&p);
+            std::fs::create_dir_all(&p).unwrap();
+            Self(p)
+        }
+    }
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn write_files(dir: &Path, files: &[(&str, &str)]) {
+        for (name, body) in files {
+            let p = dir.join(name);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, body).unwrap();
+        }
+    }
+
+    fn zip_of(files: &[(&str, &str)]) -> Vec<u8> {
+        let mut w = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, body) in files {
+            w.start_file(*name, opts).unwrap();
+            w.write_all(body.as_bytes()).unwrap();
+        }
+        w.finish().unwrap().into_inner()
+    }
+
+    fn car_files(prefix: &str, car: &str) -> Vec<(String, String)> {
+        vec![(format!("{prefix}{car}/data.acd"), "acd".into()), (format!("{prefix}{car}/{car}.kn5"), "kn5 model".into()), (format!("{prefix}{car}/ui/ui_car.json"), "{}".into())]
+    }
+
+    fn strs(v: &[(String, String)]) -> Vec<(&str, &str)> {
+        v.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect()
+    }
+
+    fn soon() -> Instant {
+        Instant::now() + Duration::from_secs(10)
+    }
+
+    #[test]
+    fn unknown_texts_come_from_go() {
+        let t = unknown_texts();
+        for s in t {
+            assert!(s.starts_with("It ") && s.ends_with('.'), "{s:?}");
+            assert!(!s.contains('\\'));
+        }
+        assert!(t[0].contains("a car's data but not its model"));
+        assert!(t[2].contains("liveries"));
+        assert!(t[5].contains("presets"));
+    }
+
+    #[test]
+    fn tag_matchers() {
+        assert!(tag_has_attr(br#"<?xml version="1.0"?><!DOCTYPE params SYSTEM "x"><params name="A" type="trackdef" mode="mw">"#, b"params", b"type", b"trackdef"));
+        assert!(tag_has_attr(b"<PARAMS\n type = 'TrackDef'>", b"params", b"type", b"trackdef"));
+        assert!(!tag_has_attr(br#"<params name="A" type="template">"#, b"params", b"type", b"trackdef"));
+        assert!(!tag_has_attr(br#"<params name="A"> type="trackdef""#, b"params", b"type", b"trackdef"));
+        assert!(!tag_has_attr(br#"<paramsx type="trackdef">"#, b"params", b"type", b"trackdef"));
+        assert!(!tag_has_attr(br#"<params subtype="trackdef">"#, b"params", b"type", b"trackdef"));
+        assert!(tag_has_attr(br#"<params><section name="Car"><attnum/>"#, b"section", b"name", b"car"));
+        assert!(!tag_has_attr(br#"<section name="Cars">"#, b"section", b"name", b"car"));
+    }
+
+    // Go's TestValidImportName
+    #[test]
+    fn import_names() {
+        for n in ["vallelunga", "My Circuit (v2)", "sc-boxer-96", "Ünïcode", "a"] {
+            assert!(valid_import_name(n), "{n:?} refused");
+        }
+        let long = "x".repeat(256);
+        for n in ["", ".", "..", ".hidden", "a/b", "a\\b", "C:", "a\u{0}b", "a\nb", "../import", long.as_str()] {
+            assert!(!valid_import_name(n), "{n:?} allowed");
+        }
+    }
+
+    #[test]
+    fn free_names() {
+        let d = Tmp::new();
+        let root = ConfinedDir::open(&d.0).unwrap();
+        assert_eq!(free_import_name(&root, "car.zip").as_deref(), Some("car.zip"));
+        write_files(&d.0, &[("car.zip", ""), ("car (2).zip", "")]);
+        assert_eq!(free_import_name(&root, "car.zip").as_deref(), Some("car (3).zip"));
+        write_files(&d.0, &[("plain", "")]);
+        assert_eq!(free_import_name(&root, "plain").as_deref(), Some("plain (2)"));
+    }
+
+    // Go's TestMakeImportDir
+    #[test]
+    fn readme_written_kept_and_brought_up_to_date() {
+        let d = Tmp::new();
+        let dir = d.0.join("import");
+        make_import_dir(&dir).unwrap();
+        let readme = dir.join("README.txt");
+        let b = std::fs::read_to_string(&readme).unwrap();
+        assert_eq!(b.replace("\r\n", "\n"), IMPORT_README);
+        // A README the player changed is kept
+        std::fs::write(&readme, "mine").unwrap();
+        make_import_dir(&dir).unwrap();
+        assert_eq!(std::fs::read_to_string(&readme).unwrap(), "mine");
+        // One an earlier launcher wrote (which says to unzip archives first) is brought up to date
+        const TEST_GO: &str = include_str!("../../../launcher/imports_test.go");
+        let start = TEST_GO.find("const earlierReadmeText = `").unwrap() + "const earlierReadmeText = `".len();
+        let earlier = &TEST_GO[start..start + TEST_GO[start..].find('`').unwrap()];
+        std::fs::write(&readme, earlier.replace('\n', "\r\n")).unwrap();
+        make_import_dir(&dir).unwrap();
+        assert!(std::fs::read_to_string(&readme).unwrap().contains(".7z"), "the earlier README stayed");
+        // Nothing left behind
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left.len(), 1, "{left:?}");
+    }
+
+    // Go's TestDetectImports
+    #[test]
+    fn detects_each_kind() {
+        let d = Tmp::new();
+        write_files(&d.0, &[
+            ("README.txt", "readme"),
+            ("club_circuit/models_club.ini", "[MODEL_0]"),
+            ("club_circuit/club_circuit.kn5", "kn5"),
+            ("club_circuit/ui/club/ui_track.json", "{}"),
+            ("club_circuit/data/surfaces.ini", ""),
+            ("plain_kn5_track/plain.kn5", "kn5"),
+            ("plain_kn5_track/ui/ui_track.json", "{}"),
+            ("track_without_ui/models.ini", ""),
+            ("roadster/data.acd", "acd"),
+            ("roadster/roadster.kn5", "kn5"),
+            ("roadster/ui/ui_car.json", "{}"),
+            ("unpacked_car/data/car.ini", "[HEADER]"),
+            ("unpacked_car/body.kn5", "kn5"),
+            ("car_without_model/data.acd", "acd"),
+            ("aalborg/aalborg.xml", r#"<?xml version="1.0"?><!DOCTYPE params SYSTEM "../../../src/libs/tgf/params.dtd"><params name="Aalborg" type="trackdef" mode="mw">"#),
+            ("aalborg/aalborg.ac", "AC3Db"),
+            ("sc-boxer-96/sc-boxer-96.xml", r#"<params name="Boxer" type="template"><section name="Car"><attnum name="mass" val="1100"/></section></params>"#),
+            ("sc-boxer-96/sc-boxer-96.acc", "AC3Db"),
+            ("sd_car_without_model/car.xml", r#"<params><section name="Car"></section></params>"#),
+            ("other_game/other.erp", "ERP"),
+            ("my-circuit/my_circuit.glb", "glTF"),
+            ("my-circuit/my_circuit.json", "{}"),
+            ("glb_without_settings/thing.glb", "glTF"),
+            ("nested_track/nested_track/models.ini", ""),
+            ("nested_track/nested_track/ui/ui_track.json", "{}"),
+            ("mx5.zip", "PK"),
+            ("notes.txt", "hi"),
+            ("random/readme.md", ""),
+            (".hidden/models.ini", ""),
+        ]);
+        let want: Vec<(&str, &str, &str)> = vec![
+            ("club_circuit", KIND_AC_TRACK, "club_circuit"),
+            ("plain_kn5_track", KIND_AC_TRACK, "plain_kn5_track"),
+            ("track_without_ui", KIND_UNKNOWN, ""),
+            ("roadster", KIND_AC_CAR, "roadster"),
+            ("unpacked_car", KIND_AC_CAR, "unpacked_car"),
+            ("car_without_model", KIND_UNKNOWN, ""),
+            ("aalborg", KIND_SD_TRACK, "aalborg"),
+            ("sc-boxer-96", KIND_SD_CAR, "sc-boxer-96"),
+            ("sd_car_without_model", KIND_UNKNOWN, ""),
+            ("other_game", KIND_UNKNOWN, ""),
+            ("my-circuit", KIND_BLENDER_TRACK, "my-circuit/my_circuit.glb"),
+            ("glb_without_settings", KIND_UNKNOWN, ""),
+            ("nested_track", KIND_AC_TRACK, "nested_track/nested_track"),
+            ("mx5.zip", KIND_ARCHIVE, ""),
+            ("notes.txt", KIND_FILE, ""),
+            ("random", KIND_UNKNOWN, ""),
+        ];
+        #[cfg(unix)]
+        let want = {
+            std::os::unix::fs::symlink(d.0.join("roadster"), d.0.join("linked_car")).unwrap();
+            [want, vec![("linked_car", KIND_LINK, "")]].concat()
+        };
+        let root = ConfinedDir::open(&d.0).unwrap();
+        let importers = vec![KIND_AC_TRACK.to_string(), KIND_BLENDER_TRACK.to_string()];
+        let list = list_imports(&root, &importers, &ArchiveScanner::new(&d.0, None), soon()).unwrap();
+        let got: BTreeMap<&str, &ImportEntry> = list.iter().map(|e| (e.name.as_str(), e)).collect();
+        for (name, kind, source) in &want {
+            let e = got.get(name).unwrap_or_else(|| panic!("{name}: not listed"));
+            assert_eq!((e.kind.as_str(), e.source.as_str()), (*kind, *source), "{name}");
+            let avail = *kind == KIND_AC_TRACK || *kind == KIND_BLENDER_TRACK;
+            assert_eq!(e.available, avail, "{name}");
+        }
+        assert!(!got.contains_key("README.txt") && !got.contains_key(".hidden"));
+        assert_eq!(got.len(), want.len());
+        // Sorted whatever the case, and the JSON Go writes
+        let names: Vec<_> = list.iter().map(|e| e.name.to_lowercase()).collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted);
+        let json = serde_json::to_value(got["my-circuit"]).unwrap();
+        assert_eq!(json, serde_json::json!({"name": "my-circuit", "kind": "blender-track", "source": "my-circuit/my_circuit.glb", "available": true, "items": [{"path": "", "name": "my-circuit", "kind": "blender-track", "available": true}]}));
+        let json = serde_json::to_value(got["mx5.zip"]).unwrap();
+        assert_eq!(json, serde_json::json!({"name": "mx5.zip", "kind": "archive", "available": false, "items": [], "problem": "It isn't the archive its name says: it may be damaged, cut short or still downloading."}));
+    }
+
+    // Go's TestDetectDoesNotFollowLinksInside
+    #[cfg(unix)]
+    #[test]
+    fn links_inside_are_not_followed() {
+        let d = Tmp::new();
+        let outside = Tmp::new();
+        write_files(&outside.0, &[("real/ui_track.json", "{}"), ("car.ini", "[HEADER]")]);
+        write_files(&d.0, &[("track/models.ini", ""), ("car/body.kn5", "kn5")]);
+        std::os::unix::fs::symlink(outside.0.join("real"), d.0.join("track/ui")).unwrap();
+        std::fs::create_dir(d.0.join("car/data")).unwrap();
+        std::os::unix::fs::symlink(outside.0.join("car.ini"), d.0.join("car/data/car.ini")).unwrap();
+        let root = ConfinedDir::open(&d.0).unwrap();
+        for name in ["track", "car"] {
+            let e = detect_import(&root, name, &[], &ArchiveScanner::new(&d.0, None), Instant::now());
+            assert_eq!(e.kind, KIND_UNKNOWN, "{name} recognised through a link");
+        }
+    }
+
+    // Go's TestCheckImportTree
+    #[test]
+    fn check_tree_refuses_links_and_counts() {
+        let d = Tmp::new();
+        write_files(&d.0, &[("clean/a/b.txt", "x"), ("clean/c.txt", "y"), ("linked/models.ini", ""), ("secret.txt", "s")]);
+        let root = ConfinedDir::open(&d.0).unwrap();
+        check_import_tree(&root, "clean").unwrap();
+        // The bound: the folder itself, a, a/b.txt, c.txt
+        check_tree(&root, "clean", 4).unwrap();
+        assert!(matches!(check_tree(&root, "clean", 3), Err(ImportError::TooMany { .. })));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(d.0.join("secret.txt"), d.0.join("linked/texture.dds")).unwrap();
+            let err = check_import_tree(&root, "linked").unwrap_err();
+            assert!(matches!(&err, ImportError::Link { path: Some(p), .. } if p == "texture.dds"), "{err}");
+            assert_eq!(err.to_string(), "linked holds a link (texture.dds): copy the files themselves");
+            // A folder reached through a link isn't walked
+            std::os::unix::fs::symlink(d.0.join("clean"), d.0.join("via_link")).unwrap();
+            assert!(check_import_tree(&root, "via_link").is_err());
+        }
+    }
+
+    // Go's TestLoadConverter
+    #[test]
+    fn converter_manifest() {
+        let d = Tmp::new();
+        write_files(&d.0, &[
+            ("converter.json", r#"{"format":1,"version":"0.2.0","modTool":"scripts/mods/mod-tool.mjs","importers":["blender-track","ac-track"],"python":{"version":"3.14","requirements":["scripts/tracks/requirements.txt"]}}"#),
+            ("scripts/mods/mod-tool.mjs", ""),
+            ("scripts/tracks/requirements.txt", "numpy==2.4.3\n"),
+        ]);
+        let c = load_converter(&d.0).unwrap();
+        assert_eq!((c.mod_tool.as_str(), c.importers.len(), c.python.version.as_str()), ("scripts/mods/mod-tool.mjs", 2, "3.14"));
+        assert!(!c.requirements_hash.is_empty() && c.dir.is_absolute());
+        let before = c.requirements_hash.clone();
+        write_files(&d.0, &[("scripts/tracks/requirements.txt", "numpy==2.4.4\n")]);
+        assert_ne!(load_converter(&d.0).unwrap().requirements_hash, before, "a changed requirements file keeps the same hash");
+        for (what, manifest) in [
+            ("traversal tool", r#"{"format":1,"modTool":"../evil.mjs","python":{"version":"3.14"}}"#),
+            ("absolute tool", r#"{"format":1,"modTool":"/bin/sh","python":{"version":"3.14"}}"#),
+            ("not a module", r#"{"format":1,"modTool":"scripts/mods/mod-tool.sh","python":{"version":"3.14"}}"#),
+            ("missing tool", r#"{"format":1,"modTool":"scripts/other.mjs","python":{"version":"3.14"}}"#),
+            ("bad importer", r#"{"format":1,"modTool":"scripts/mods/mod-tool.mjs","importers":["../x"],"python":{"version":"3.14"}}"#),
+            ("bad python", r#"{"format":1,"modTool":"scripts/mods/mod-tool.mjs","python":{"version":"3.14; rm -rf"}}"#),
+            ("traversal reqs", r#"{"format":1,"modTool":"scripts/mods/mod-tool.mjs","python":{"version":"3.14","requirements":["../../etc/passwd.txt"]}}"#),
+            ("another format", r#"{"format":2,"modTool":"scripts/mods/mod-tool.mjs","python":{"version":"3.14"}}"#),
+        ] {
+            write_files(&d.0, &[("converter.json", manifest)]);
+            assert!(load_converter(&d.0).is_err(), "{what}: accepted");
+        }
+        // Go reads a null list as none
+        write_files(&d.0, &[("converter.json", r#"{"format":1,"modTool":"scripts/mods/mod-tool.mjs","importers":null,"python":{"version":"3.14.1"}}"#)]);
+        assert!(load_converter(&d.0).unwrap().importers.is_empty());
+    }
+
+    // Go's TestClearWork
+    #[test]
+    fn clear_work_keeps_files_and_what_links_lead_to() {
+        let d = Tmp::new();
+        let outside = Tmp::new();
+        write_files(&d.0, &[
+            ("converter.json", r#"{"format":1,"modTool":"scripts/mods/mod-tool.mjs","python":{"version":"3.14"},"work":["public/tracks"]}"#),
+            ("scripts/mods/mod-tool.mjs", ""),
+            ("public/tracks/index.json", "[]"),
+            ("public/tracks/modimport_a_b/track.glb", "x"),
+            ("public/tracks/modimport_c_d/data.json", "x"),
+        ]);
+        write_files(&outside.0, &[("keep/me.txt", "keep")]);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(outside.0.join("keep"), d.0.join("public/tracks/link")).unwrap();
+        let c = load_converter(&d.0).unwrap();
+        c.clear_work();
+        for e in std::fs::read_dir(d.0.join("public/tracks")).unwrap() {
+            let e = e.unwrap();
+            assert!(!e.file_type().unwrap().is_dir(), "{:?} is left", e.file_name());
+        }
+        assert!(d.0.join("public/tracks/index.json").exists(), "the circuit list went too");
+        assert_eq!(std::fs::read_to_string(outside.0.join("keep/me.txt")).unwrap(), "keep");
+        write_files(&d.0, &[("converter.json", r#"{"format":1,"modTool":"scripts/mods/mod-tool.mjs","python":{"version":"3.14"},"work":["../.."]}"#)]);
+        assert!(load_converter(&d.0).is_err(), "a working folder outside the converter was taken");
+    }
+
+    // Go's TestScannerDoesNotHoldTheList
+    #[test]
+    fn scanner_does_not_hold_the_list() {
+        let d = Tmp::new();
+        let car = car_files("", "car");
+        std::fs::write(d.0.join("car.zip"), zip_of(&strs(&car))).unwrap();
+        let root = ConfinedDir::open(&d.0).unwrap();
+        let sc = ArchiveScanner::new(&d.0, None);
+        // Both slots taken: the scan waits
+        *lock(&sc.inner.busy) = SLOTS;
+        let importers = vec![KIND_AC_CAR.to_string()];
+        let e = detect_import(&root, "car.zip", &importers, &sc, Instant::now() + Duration::from_millis(50));
+        assert!(e.scanning && e.kind == KIND_ARCHIVE && !e.available, "while read: {e:?}");
+        assert_eq!(serde_json::to_value(&e).unwrap()["scanning"], true);
+        {
+            let mut busy = lock(&sc.inner.busy);
+            *busy -= 1;
+            sc.inner.freed.notify_all();
+        }
+        let e = detect_import(&root, "car.zip", &importers, &sc, soon());
+        assert!(!e.scanning && e.items.len() == 1 && e.items[0].path == "car" && e.available, "once read: {e:?}");
+        assert!(e.items[0].in_archive);
+        sc.close();
+    }
+
+    #[test]
+    fn closing_ends_waiting_scans() {
+        let d = Tmp::new();
+        std::fs::write(d.0.join("a.zip"), zip_of(&[("x.txt", "x")])).unwrap();
+        let root = ConfinedDir::open(&d.0).unwrap();
+        let sc = ArchiveScanner::new(&d.0, None);
+        *lock(&sc.inner.busy) = SLOTS;
+        assert!(detect_import(&root, "a.zip", &[], &sc, Instant::now()).scanning);
+        sc.close();
+        let e = detect_import(&root, "a.zip", &[], &sc, soon());
+        assert_eq!(e.problem, "The launcher is closing.");
+    }
+
+    // Go's TestFindItemsAnywhere
+    #[test]
+    fn finds_items_anywhere() {
+        let d = Tmp::new();
+        write_files(&d.0, &[
+            ("pack/readme.txt", "personal use"),
+            ("pack/Template/ao.png", "png"),
+            ("pack/content/cars/car_a/data.acd", "acd"),
+            ("pack/content/cars/car_a/a.kn5", "kn5"),
+            ("pack/content/cars/car_b/data/car.ini", "[HEADER]"),
+            ("pack/content/cars/car_b/b.kn5", "kn5"),
+            ("pack/content/tracks/ring/ring.kn5", "kn5"),
+            ("pack/content/tracks/ring/ui/gp/ui_track.json", "{}"),
+            ("pack/content/tracks/ring/gp/data/surfaces.ini", ""),
+            ("pack/content/tracks/ring/ui/club/ui_track.json", "{}"),
+            ("plain/notes.txt", "nothing here"),
+            ("download/Read me.txt", "for personal use"),
+        ]);
+        let inner_files = car_files("content/cars/", "zipped_car");
+        let inner = zip_of(&strs(&inner_files));
+        std::fs::write(d.0.join("download/zipped_car.zip"), &inner).unwrap();
+        // The archive inside as bytes: written with the zip crate's writer, which takes &[u8] bodies only through
+        // write_all
+        let mut w = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, body) in [("Read me.txt", b"terms".as_slice()), ("Template/x.png", b"png"), ("inner.zip", &inner)] {
+            w.start_file(name, opts).unwrap();
+            w.write_all(body).unwrap();
+        }
+        std::fs::write(d.0.join("MTRacing.zip"), w.finish().unwrap().into_inner()).unwrap();
+
+        let root = ConfinedDir::open(&d.0).unwrap();
+        let peek = Tmp::new();
+        let peek_dir = peek.0.clone();
+        let counter = AtomicU64::new(0);
+        let make: Box<TmpDirFn> = Box::new(move || {
+            let p = peek_dir.join(format!("scan-{}", counter.fetch_add(1, Ordering::SeqCst)));
+            std::fs::create_dir(&p)?;
+            Ok(p)
+        });
+        let sc = ArchiveScanner::new(&d.0, Some(make));
+        let importers = vec![KIND_AC_CAR.to_string(), KIND_AC_TRACK.to_string()];
+        let list = list_imports(&root, &importers, &sc, soon()).unwrap();
+        let mut got: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for e in &list {
+            assert!(!e.scanning, "{} still scanning", e.name);
+            for it in &e.items {
+                got.entry(e.name.as_str()).or_default().push(format!("{}={}:{}", it.path, it.kind, it.name));
+            }
+        }
+        assert_eq!(got["pack"], ["content/cars/car_a=ac-car:car_a", "content/cars/car_b=ac-car:car_b", "content/tracks/ring=ac-track:ring"]);
+        assert_eq!(got["download"], ["zipped_car.zip/content/cars/zipped_car=ac-car:zipped_car"]);
+        assert_eq!(got["MTRacing.zip"], ["inner.zip/content/cars/zipped_car=ac-car:zipped_car"]);
+        assert!(!got.contains_key("plain"));
+        let mt = list.iter().find(|e| e.name == "MTRacing.zip").unwrap();
+        assert!(mt.kind == KIND_AC_CAR && mt.available && mt.archive == "zip" && mt.items[0].in_archive, "{mt:?}");
+        assert_eq!(mt.source, "MTRacing.zip/inner.zip/content/cars/zipped_car");
+        // The archive inside was unpacked to be read, and removed
+        assert_eq!(std::fs::read_dir(&peek.0).unwrap().count(), 0);
+    }
+
+    // Go's TestDescribeWhatIsNoCar (the RAR archives are in tests/archive_security.rs)
+    #[test]
+    fn describes_what_is_no_car() {
+        let d = Tmp::new();
+        std::fs::write(d.0.join("assist.zip"), zip_of(&[("game/extension/lua/joypad-assist/BETA V1/assist.lua", "-- assist"), ("game/extension/lua/joypad-assist/BETA V1/manifest.ini", "[ABOUT]")])).unwrap();
+        std::fs::write(d.0.join("Preview presets.zip"), zip_of(&[("Preview presets/AcTools Content Manager/Presets/Custom Previews/1.cmpreset", "{}")])).unwrap();
+        std::fs::write(d.0.join("car_mod.zip"), zip_of(&[("car_mod/data.acd", "acd"), ("car_mod/apps/lua/Settings/src/mod.lua", "--"), ("car_mod/extension/ext_config.ini", "")])).unwrap();
+        write_files(&d.0, &[
+            ("Livery/Livery/Livery/skins/team/preview.jpg", "jpg"),
+            ("Livery/Livery/Livery/extension/ext_config.ini", ""),
+            ("pack/content/cars/car_a/data.acd", "acd"),
+            ("pack/content/cars/car_a/a.kn5", "kn5"),
+            ("pack/apps/lua/Car_Settings/src/settings.lua", "--"),
+            ("model_only/car.kn5", "kn5"),
+            ("app/apps/lua/SomeApp/SomeApp.lua", "-- app"),
+            ("notes/readme.txt", "nothing here"),
+        ]);
+        let root = ConfinedDir::open(&d.0).unwrap();
+        let list = list_imports(&root, &[KIND_AC_CAR.to_string()], &ArchiveScanner::new(&d.0, None), soon()).unwrap();
+        let want = [
+            ("assist.zip", "extension (extension/)"),
+            ("Preview presets.zip", "Content Manager presets"),
+            ("car_mod.zip", "a car's data but not its model"),
+            ("Livery", "liveries"),
+            ("model_only", "without what makes it a car"),
+            ("app", "app (apps/)"),
+            ("pack", ""),
+            ("notes", ""),
+        ];
+        for (name, w) in want {
+            let e = list.iter().find(|e| e.name == name).unwrap_or_else(|| panic!("{name} not listed"));
+            if w.is_empty() {
+                assert!(e.problem.is_empty(), "{name}: {:?}, want nothing said", e.problem);
+            } else {
+                assert!(e.problem.contains(w), "{name}: {:?}, want it to say {w:?}", e.problem);
+                assert!(e.items.is_empty(), "{name}: items {:?}", e.items);
+            }
+        }
+    }
+
+    #[test]
+    fn sentences_and_paths() {
+        assert_eq!(sentence("  it is closing "), "It is closing.");
+        assert_eq!(sentence("ünder."), "Ünder.");
+        assert_eq!(sentence(""), "");
+        assert_eq!(archive_base("dir/My Car.zip"), "My Car");
+        assert_eq!(archive_base(".zip"), ".zip");
+        assert_eq!(join_item_path("", "a"), "a");
+        assert_eq!(join_item_path("a", ""), "a");
+        assert_eq!(join_item_path("a", "b"), "a/b");
+        assert!(is_archive_junk("__MACOSX/x") && is_archive_junk("a/__MACOSX/x") && is_archive_junk("x/.DS_Store") && is_archive_junk("THUMBS.DB"));
+        assert!(!is_archive_junk("__MACOSX") && !is_archive_junk("a/b"));
+        assert!(python_version("3.14") && python_version("3.9.12") && !python_version("3") && !python_version("2.7") && !python_version("3.14.1234"));
+        assert!(importer_name("ac-track") && !importer_name("-x") && !importer_name("../x") && !importer_name(&"a".repeat(42)));
+    }
+}
