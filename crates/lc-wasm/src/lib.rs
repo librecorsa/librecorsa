@@ -145,6 +145,24 @@ impl WasmSimWorld {
         self.world.init_track_evolution(track_length_m, base_track_temp_c);
     }
 
+    /// The circuit as the cars are told of it (`SimWorld::load_circuit_json`): `{lapLengthM, drsZones,
+    /// straightZones, brakeAheadM, ersCircuit}` as the TS session builds them, as text.
+    ///
+    /// # Errors
+    /// JSON that is not a circuit.
+    pub fn load_circuit_json(&mut self, json: &str) -> Result<(), JsValue> {
+        self.world.load_circuit_json(json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// The overtaking aids of grid place `car_idx` (`SimWorld::set_overtaking_rules`): `"straight-mode-2026"`,
+    /// `"drs-rear"` or `"none"`.
+    ///
+    /// # Errors
+    /// A bad index or name.
+    pub fn set_overtaking_rules(&mut self, car_idx: u32, rules: &str) -> Result<(), JsValue> {
+        self.world.set_overtaking_rules(car_idx as usize, rules).map_err(|e| JsValue::from_str(&e))
+    }
+
     /// Standing water on the road (mm).
     pub fn set_water_mm(&mut self, water_mm: f64) {
         self.world.set_water_mm(water_mm);

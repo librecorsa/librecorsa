@@ -340,6 +340,19 @@ impl Session {
                     .map_err(|e| e.to_string())?;
                 Ok(json!({}))
             }
+            "loadCircuit" => {
+                let circuit = match m.get("json") {
+                    Some(Value::String(s)) => s.clone(),
+                    Some(v @ Value::Object(_)) => v.to_string(),
+                    _ => return Err("loadCircuit: json missing".to_owned()),
+                };
+                w.load_circuit_json(&circuit)?;
+                Ok(json!({}))
+            }
+            "setOvertakingRules" => {
+                w.set_overtaking_rules(index(m, "carIdx")?, text(m, "rules")?)?;
+                Ok(json!({}))
+            }
             "setWaterMm" => {
                 w.set_water_mm(num(m, "waterMm")?);
                 Ok(json!({}))

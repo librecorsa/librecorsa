@@ -42,6 +42,7 @@ use lc_track::evolution::{FLUX_SECTORS, wetness_from_water};
 use lc_track::{FlatGroundQuery, GroundQuery, SectorFlux64, TrackCodecError, TrackColliderQuery, TrackEvolution, TrackEvolutionSample, TrackWallQuery};
 use sha2::{Digest, Sha256};
 
+use crate::circuit::{CircuitRules, OvertakingRules};
 use crate::contact_box::{ContactBox, contact_box_of_vehicle};
 use crate::control::{AiCarControl, AiControlCarState, KNOCK_LATERAL_MS, KNOCK_WALL_MS, KNOCK_YAW_RADS};
 use crate::driver::{AiDriverConfig, AiDriverState, CarProjection};
@@ -278,9 +279,11 @@ impl CarSlot {
                 vin = VehicleInputs { throttle: out.inputs.throttle, brake: out.inputs.brake, steer: out.inputs.analog_steer, ..VehicleInputs::default() };
             } else if let (Some(d), Some(a)) = (self.driver.as_mut(), ai) {
                 vin = d.compute_ai_input(a.track, &self.vehicle, a.me, a.cars, out.speed_cap_ms, FIXED_DT);
+                vin.drs = Some(ai_flap_press(&self.vehicle, &vin));
             }
         } else if let (Some(d), Some(a)) = (self.driver.as_mut(), ai) {
             vin = d.compute_ai_input(a.track, &self.vehicle, a.me, a.cars, f64::INFINITY, FIXED_DT);
+            vin.drs = Some(ai_flap_press(&self.vehicle, &vin));
         } else if let Some(aids) = self.aids.as_mut() {
             // The player's own hands: through the driver layer
             let devices = self.devices.unwrap_or(DriverDevices { steer: vin.steer, ..DriverDevices::default() });
@@ -322,6 +325,11 @@ impl CarSlot {
         let e = (!self.damage.pristine()).then(|| self.damage.effects());
         self.vehicle.set_aero_wake_state(with_damage_wake(wake, e.as_ref()), Some(wake.map_or(1.0, |w| w.drag_multiplier)), e.map_or(1.0, |d| d.drag_mult));
     }
+}
+
+/// The autopilot's flap button (`F12026CarSim.autopilot`): pressed while the flaps may open and are shut, flat out.
+fn ai_flap_press(v: &VehiclePhysics, vin: &VehicleInputs) -> bool {
+    v.telemetry.drs_available && !v.drs_open && vin.throttle > 0.95
 }
 
 /// What a car's driver reads of the field in phase 1: the AI track, every car's place (slot order) and its own slot.
@@ -388,6 +396,10 @@ pub struct SimWorld {
     /// The track evolution was started by [`Self::load_ai_track`] for a V4 world (not by the caller): a switch to
     /// V3 drops it again.
     evolution_auto: bool,
+    /// The circuit as the cars are told of it (lap, zones, straights, braking points, 2026 energy rules), when loaded.
+    circuit: Option<Arc<CircuitRules>>,
+    /// The overtaking aids each grid place races with (kept for a car spawned later).
+    overtaking: [OvertakingRules; MAX_GRID_CARS],
 }
 
 impl SimWorld {
@@ -419,6 +431,8 @@ impl SimWorld {
             wake_trails: Box::new([LagrangianWakeTrail::default(); MAX_GRID_CARS]),
             wind_xz: [0.0; 2],
             evolution_auto: false,
+            circuit: None,
+            overtaking: [OvertakingRules::None; MAX_GRID_CARS],
         }
     }
 
@@ -536,9 +550,19 @@ impl SimWorld {
         let full = self.all_full_2khz;
         let n = self.slots.len();
         let field = self.ai.as_deref().map(|f| (&f.track, &f.cars[..n]));
+        let circuit = self.circuit.as_deref();
         let run = |i: usize, slot: &mut CarSlot| {
             let mut env = VehicleEnv::ground(ground.query());
             env.walls = walls.map(|w| w as &dyn WallQuery);
+            // Where the car is on the lap: phase 0's place on the AI track, of the position this step starts from
+            // (not known without an AI track: no zone, no lap)
+            let progress = field.map_or(f64::NAN, |(track, _)| slot.road.s_m / track.length_m);
+            let locate = move |_: f64, _: f64| progress;
+            let brake_ahead = |s: f64| circuit.map_or(f64::INFINITY, |c| c.brake_ahead_at(s));
+            if circuit.is_some() {
+                env.locate_progress = Some(&locate);
+                env.ers_brake_ahead_at = Some(&brake_ahead);
+            }
             let ai = field.map(|(track, cars)| AiView { track, cars, me: i });
             slot.step_alone(&inputs[i], full, &env, evo, ai);
         };
@@ -1528,6 +1552,7 @@ impl SimWorld {
             v.set_fuel_mass(t.starting_fuel_kg(0.0));
         }
         apply_chassis_setup(&mut v, &mut g, &self.setups[idx].unwrap_or_default());
+        CircuitRules::apply_to(self.circuit.as_deref(), self.overtaking[idx], &mut v);
         v.reset(x, z, yaw_rad, speed_ms, false, self.ground.query(), self.walls.as_ref().map(|w| w as &dyn WallQuery));
         let code = car_code_of(idx);
         let mut slot = CarSlot::new(v, core::str::from_utf8(&code).unwrap_or("CAR"), idx != 0, DamageLevel::default());
@@ -1543,6 +1568,42 @@ impl SimWorld {
             Err(k) => self.slots.insert(k, slot),
         }
         self.forget_projection_hints();
+        Ok(())
+    }
+
+    /// The circuit as the cars are told of it, for every car now and later: the JSON the TS session builds (see
+    /// [`CircuitRules`]). Where a car is on the lap is its place on the AI track ([`Self::load_ai_track`]); without
+    /// one no car is on a lap, so no zone opens and the lap's energy never resets.
+    ///
+    /// # Errors
+    /// JSON that is not a circuit; nothing changes.
+    pub fn load_circuit_json(&mut self, json: &str) -> Result<(), String> {
+        let c = Arc::new(CircuitRules::from_json_str(json)?);
+        for s in &mut self.slots {
+            CircuitRules::apply_to(Some(&c), self.overtaking[usize::from(s.car_index)], &mut s.vehicle);
+        }
+        self.circuit = Some(c);
+        Ok(())
+    }
+
+    /// The circuit the cars are told of, when loaded.
+    #[must_use]
+    pub fn circuit(&self) -> Option<&CircuitRules> {
+        self.circuit.as_deref()
+    }
+
+    /// The overtaking aids grid place `car_idx` races with (`setOvertakingRules`): `"straight-mode-2026"`,
+    /// `"drs-rear"` or `"none"` (the default: no flaps). A car's flaps open only on a loaded circuit's zones.
+    ///
+    /// # Errors
+    /// A bad index or name; nothing changes.
+    pub fn set_overtaking_rules(&mut self, car_idx: usize, rules: &str) -> Result<(), String> {
+        let idx = grid_place(car_idx).map_err(|e| e.to_string())?;
+        let rules = OvertakingRules::parse(rules)?;
+        self.overtaking[idx] = rules;
+        if let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
+            CircuitRules::apply_to(self.circuit.as_deref(), rules, &mut s.vehicle);
+        }
         Ok(())
     }
 

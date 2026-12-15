@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 pub mod contact_box;
+pub mod circuit;
 pub mod control;
 pub mod damage;
 pub mod driver;
