@@ -149,9 +149,9 @@ pub struct CarSlot {
     /// The devices of the player's last input frame, which the driver layer reads; `None`: the caller's steer is a
     /// wheel, mouse or touch's.
     pub devices: Option<DriverDevices>,
-    /// The car's last sane place, `[x, z, forward x, forward z]`: where it goes back to when lost on a road with no AI
-    /// track.
-    sane_pose: [f64; 4],
+    /// The car's last sane place on the ground, `[x, y, z, forward x, forward z]` (taken while all four wheels touch it): where
+    /// it goes back to when lost on a road with no AI track, and the height it falls from there.
+    sane_pose: [f64; 5],
     /// Times the car has been put back after its state blew up or it fell through the world.
     pub recoveries: u32,
 }
@@ -172,7 +172,7 @@ impl CarSlot {
             Mulberry32::new(damage_seed(code)),
             contact_box.centre_ahead_m,
         );
-        let sane_pose = [vehicle.position.x, vehicle.position.z, vehicle.ez.x, vehicle.ez.z];
+        let sane_pose = [vehicle.position.x, vehicle.position.y, vehicle.position.z, vehicle.ez.x, vehicle.ez.z];
         Self {
             vehicle,
             contact_box,
@@ -214,23 +214,28 @@ impl CarSlot {
     }
 
     /// `recoverIfLost`: the integration blew up (a non-finite or impossible state, [`VehiclePhysics::state_is_sane`]) or
-    /// the car fell [`LOST_BELOW_TRACK_M`] through the world. It goes back on the track, stopped, at its last place
-    /// along the lap (the AI track's centre at its last lap distance; on a road without one, its last sane place and
-    /// heading), on the tyres it had where their state is one a tyre can have, and the world steps on. True if it did.
+    /// the car fell [`LOST_BELOW_TRACK_M`] through the world (below the AI track, or without one below where it last
+    /// touched the ground). It goes back on the track, stopped, at its last place
+    /// along the lap (the AI track's centre at its last lap distance; on a road without one, the last place and heading
+    /// it had on the ground), on the tyres it had where their state is one a tyre can have, and the world steps on. True if it did.
     fn recover_if_lost(&mut self, env: &VehicleEnv<'_>, ai: Option<AiView<'_>>) -> bool {
         let v = &self.vehicle;
         let s = if self.road.s_m.is_finite() { self.road.s_m } else { 0.0 };
         let sane = v.state_is_sane();
-        let fell = sane && ai.is_some_and(|a| v.position.y < a.track.world_pos(s, 0.0).1 - LOST_BELOW_TRACK_M);
+        // Below the track under it, or (no AI track) below where it last touched the ground
+        let floor_y = ai.map_or(self.sane_pose[1], |a| a.track.world_pos(s, 0.0).1);
+        let fell = sane && v.position.y < floor_y - LOST_BELOW_TRACK_M;
         if sane && !fell {
-            self.sane_pose = [v.position.x, v.position.z, v.ez.x, v.ez.z];
+            if v.wheels.iter().all(|w| w.grounded) {
+                self.sane_pose = [v.position.x, v.position.y, v.position.z, v.ez.x, v.ez.z];
+            }
             return false;
         }
         let (x, z, yaw) = if let Some(a) = ai {
             let (x, _, z) = a.track.world_pos(s, 0.0);
             (x, z, a.track.heading_rad(s))
         } else {
-            let [x, z, fx, fz] = self.sane_pose;
+            let [x, _, z, fx, fz] = self.sane_pose;
             (x, z, lc_math::det64::atan2(fx, fz))
         };
         self.vehicle.reset(x, z, yaw, 0.0, true, env.ground, env.walls);
@@ -247,6 +252,9 @@ impl CarSlot {
         if let Some(a) = self.aids.as_mut() {
             a.reset(&self.vehicle);
         }
+        // Where it was put is where it next falls from
+        let v = &self.vehicle;
+        self.sane_pose = [v.position.x, v.position.y, v.position.z, v.ez.x, v.ez.z];
         self.last_steer = 0.0;
         self.wall_hit = None;
         self.recoveries += 1;

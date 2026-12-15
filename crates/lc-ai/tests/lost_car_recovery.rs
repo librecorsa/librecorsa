@@ -180,3 +180,34 @@ fn a_nan_place_projects_onto_the_track() {
         }
     }
 }
+
+#[test]
+fn without_an_ai_track_a_car_off_the_edge_goes_back_to_where_it_last_stood_on_the_ground() {
+    let mut w = SimWorld::on_flat_ground();
+    w.load_track_lctg(&synth_lctg()).unwrap();
+    // 12 m short of the far edge (z 40), heading at it flat out until it is put back, then on the brakes
+    w.spawn_car(0, VEHICLE_CODE_AMG_GT3, 30.0, 0.0, 28.0, 0.0, 0.0).unwrap();
+    let mut first = None;
+    // 10 s: off the edge by about 4 s, then 6 s more where it was put
+    for step in 0..STEPS * 5 / 3 {
+        let mut inputs: [VehicleInputs; MAX_GRID_CARS] = core::array::from_fn(|_| VehicleInputs::default());
+        if w.cars()[0].recoveries == 0 {
+            inputs[0].throttle = 1.0;
+        } else {
+            inputs[0].brake = 1.0;
+        }
+        w.step_500hz(&inputs);
+        if first.is_none() && w.cars()[0].recoveries > 0 {
+            first = Some(step);
+        }
+    }
+    let c = &w.cars()[0];
+    let v = &c.vehicle;
+    println!("recoveries {} (first at step {first:?}), at ({:.2}, {:.2}, {:.2}), {:.3} m/s", c.recoveries, v.position.x, v.position.y, v.position.z, v.velocity.length());
+    // Where it last had all four wheels on the pad: at the edge, its front wheels at the brink
+    assert_eq!(c.recoveries, 1, "put back once, where it stays");
+    assert!(v.state_is_sane());
+    assert!(v.wheels[2].grounded && v.wheels[3].grounded, "it stands on the pad");
+    assert!(v.position.z > 30.0 && v.position.z < 40.0, "at the edge it went over ({:.2} m)", v.position.z);
+    assert!(v.velocity.length() < 0.05, "stopped ({:.3} m/s)", v.velocity.length());
+}
