@@ -2197,6 +2197,8 @@ export class DriveSession {
     let v4Track: { ground: TrackColliderBuffers | null; walls: TrackWallBuffers } | null = null;
     const v4Pos = new THREE.Vector3();
     const v4Quat = new THREE.Quaternion();
+    /** V4's world velocity for the camera while V4 drives the drawn car (filled in place) */
+    const v4Vel = new THREE.Vector3();
     const v4Car = { vehicle: vehicleNow, chassis: this.snapshot.chassisSetup, position: v4Pos, quaternion: v4Quat, speedMs: 0 };
     /**
      * The chassis setup the TS car runs, which V4's car gets too: a time trial's lowest fuel (on the car's own baseline
@@ -2218,16 +2220,19 @@ export class DriveSession {
     };
     /**
      * The player's driver layer to V4 (v4-aids-serializer.ts): looked at twice a second, sent when the car, its assist
-     * preset, TC / ABS dials, steering assist or gearbox and clutch automation changed
+     * preset, TC / ABS dials, steering assist or gearbox and clutch automation changed. With no clutch bound the clutch
+     * is automatic, as on the TS car (`inputs.clutchBound === false`)
      */
     const v4Aids = { at: -Infinity, vehicle: "", preset: "", tc: -1, tc2: -1, tcSlip: -1, abs: -1, pad: null as unknown, kb: null as unknown, padAssist: false, shift: false, clutch: false };
-    const syncV4DriverAids = (nowMs: number) => {
-      if (!v4Play || nowMs - v4Aids.at < 500) return;
+    const syncV4DriverAids = (nowMs: number, clutchBound: boolean) => {
+      if (!v4Play) return;
+      // A clutch bound or unbound counts at once (a start may hang on it), the rest twice a second
+      if (nowMs - v4Aids.at < 500 && (physics.autoClutch || physics.autoGearbox || !clutchBound) === v4Aids.clutch) return;
       v4Aids.at = nowMs;
       const st = physics.getLiveTunerState?.();
       if (!st) return;
       const shift = physics.autoGearbox;
-      const clutch = physics.autoClutch || physics.autoGearbox;
+      const clutch = physics.autoClutch || physics.autoGearbox || !clutchBound;
       const a = v4Aids;
       if (
         a.vehicle === vehicleNow &&
@@ -8599,7 +8604,7 @@ export class DriveSession {
         heldContacts.release(physics);
         if (raceInWorker || carStepped) physics.step(dtSeconds, coolDown.active ? coolDown.inputs() : inputs);
         if (v4Play && driving) {
-          syncV4DriverAids(nowMs);
+          syncV4DriverAids(nowMs, inputs.clutchBound !== false);
           v4Play.frame(coolDown.active ? coolDown.inputs() : inputs, dtSeconds, nowMs);
         }
         aiField?.update(dtSeconds);
@@ -10200,7 +10205,7 @@ export class DriveSession {
         // Resolve camera target: during replay, allow focusing any car (player or AI opponent) with full camera switching
         let camCar: CameraRigCar = v4Drawn && v4Play ? v4Play.cameraCar(physics, v4Pos, v4Quat, v4Vis?.telemetry ?? null) : physics;
         let camCarPos: THREE.Vector3 = renderCarPos;
-        let camCarVel: THREE.Vector3 = carVelocityWorld;
+        let camCarVel: THREE.Vector3 = v4Drawn && v4Play && v4Play.drawnVelocity(v4Vel) ? v4Vel : carVelocityWorld;
         let camChassis: THREE.Object3D = carRig.chassisGroup;
         let camAnchors = lc26Cams;
         let camCarId: CarId = carRigCar;

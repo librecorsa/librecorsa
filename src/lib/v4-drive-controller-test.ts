@@ -63,6 +63,7 @@ import type { TrackFluxFactory } from "./render/v4-session-hook";
 import { parseV4SimOverride, V4DriveController, type V4DriveStartOptions } from "./v4-drive-controller";
 import { DEFAULT_BASE_TRACK_TEMP_C, PRESS_HOLD_MS, inputFlagsOf, serializeCarConfigJson, steerOf, V4PlaySession, v4SimRequested, yawOfQuaternion, type V4WebGPUKit } from "./v4-session-adapter";
 import { carConfigToJson, VEHICLE_CODES } from "./sim/transport/vehicle-codes";
+import { garageTables, serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
 import type { TrackColliderBuffers, TrackWallBuffers } from "./sim/f12026-car/TrackColliderQuery";
 import { encodeTrackCollider, encodeTrackWalls } from "./sim/transport/track-codec";
 import type { CameraRigCar } from "./render/camera-rig";
@@ -888,7 +889,13 @@ async function main(): Promise<void> {
       check("6c. in order: track, the track evolution, lc25's config (code 2), its setup on car 0, its spawn", kinds.join() === "loadTrack,initTrackEvolution,registerCarConfig,applySetup,spawnCar", kinds.join());
       check("6c. the track by its id, with its colliders as LCTG / LCTW in base64", of("loadTrack")?.trackId === "valencia" && of("loadTrack")?.lctg === Buffer.from(encodeTrackCollider(ground)).toString("base64") && of("loadTrack")?.lctw === Buffer.from(encodeTrackWalls(walls)).toString("base64"));
       check("6c. the track evolution over the circuit's lap, the road at the default 30 °C", of("initTrackEvolution")?.trackLengthM === 4000 && of("initTrackEvolution")?.baseTrackTempC === DEFAULT_BASE_TRACK_TEMP_C && DEFAULT_BASE_TRACK_TEMP_C === 30 && v4.stats.evolutions === 1);
-      check("6c. lc25 registered under code 2 with the JSON of the config the TS sim runs", of("registerCarConfig")?.vehicleCode === 2 && of("registerCarConfig")?.json === serializeCarConfigJson("lc25") && serializeCarConfigJson("lc25") === carConfigToJson(LC25_CAR_CONFIG));
+      check(
+      "6c. lc25 registered under code 2 with the envelope: the config the TS sim runs and its garage tables",
+      of("registerCarConfig")?.vehicleCode === 2 &&
+        of("registerCarConfig")?.json === serializeCarConfigEnvelopeJson("lc25") &&
+        serializeCarConfigJson("lc25") === carConfigToJson(LC25_CAR_CONFIG) &&
+        JSON.stringify((JSON.parse(String(of("registerCarConfig")?.json ?? "{}")) as { garage?: unknown }).garage) === JSON.stringify(garageTables("lc25"))
+    );
       const wire = lastSetupOnWire(sock);
       check("6c. the garage setup on car 0, clamped to lc25's sheet (inerters and knees kept, the diff ramps 0: MFD dials)", of("applySetup")?.carIdx === 0 && wire.springFrontPct === 3 && v4Of(wire).join() === "25,-40,-15,60,0,0", JSON.stringify(v4Of(wire)));
       const sp = of("spawnCar")!;
@@ -1160,7 +1167,12 @@ async function main(): Promise<void> {
     v42.frame({}, 1 / 60, 34);
     await settle();
     check("6d. lc-lmdh (6), ka100 (29), lc-lmdh again: each registered once, respawned on each change", s2.calls.join() === "start:lc-lmdh:?sim=wasm-st,track:t:g:-,register:6,setup:0:lc-lmdh,spawn:0:6,register:29,setup:0:ka100,spawn:0:29,setup:0:lc-lmdh,spawn:0:6", s2.calls.join());
-    check("6d. the JSON registered is the car's config", s2.jsons.get(6) === carConfigToJson(LC_LMDH_CONFIG) && s2.jsons.get(29) === serializeCarConfigJson("ka100"));
+    check(
+      "6d. the JSON registered is the car's envelope: its config and garage tables",
+      s2.jsons.get(6) === serializeCarConfigEnvelopeJson("lc-lmdh") &&
+        (s2.jsons.get(6) ?? "").includes(carConfigToJson(LC_LMDH_CONFIG)) &&
+        s2.jsons.get(29) === serializeCarConfigEnvelopeJson("ka100")
+    );
 
     // Every car the game has: a config JSON, and each one under its own code
     const all = Object.keys(VEHICLE_CODES) as VehicleModelId[];

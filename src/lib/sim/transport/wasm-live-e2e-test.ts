@@ -29,12 +29,17 @@
  *     worlds, step to the same state
  *  5. src/lib/sim/transport/*.ts (not the tests): no DOM, no three.js, no React
  *  6. Every car in the game (VEHICLE_CODES, 30) on the default V4: the 28 with no built-in code registered from the
- *     /play adapter's serializeCarConfigJson, each spawned as car 0 on the real track and driven: on the ground,
+ *     /play adapter's envelope (serializeCarConfigEnvelopeJson: the config and the garage's tables), each spawned as car 0 on the real track and driven: on the ground,
  *     finite, moving; st and mt end on the same state (the fleet digest is printed)
  *  7. /play's V4PlaySession (`?sim=wasm-st`, autoStep as on the page): an lc-lmdh registered, set up and spawned at
  *     the TS car's pose on the real track, driven by frame(), drawn by drawnPose() where the sim has it; the track
  *     evolution started over the circuit's lap, so the WebGPU track flux (TrackFluxGpu, on a stand-in renderer)
  *     carries 64 sectors and the road (kit.v4Asphalt) is told they are live
+ *  8. The driver layer on the real WASM (st): lc26, lc25, amg-gt3, lc-lmdh, f1-2007 and porsche-911-rsr, each
+ *     registered by its envelope, its semi-pro driver aids (serializeDriverAidsJson) applied (`setDriverAids` true),
+ *     spawned at rest on open ground: settled, the pose's model origin sits on the road (not up at the CG) and
+ *     V4VisualBridge puts the hubs a wheel radius above it (the first four); then from a standing start at full
+ *     throttle each passes 120 km/h straight, and with the right key then held (kbSteer +1) turns right without spinning
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -46,7 +51,12 @@ import type { CarTelemetry, VehicleModelId } from "@/types/f1";
 import { SabHudRuntime } from "@/components/hud/sab-hud-source";
 import { V4RenderBridge } from "../../render/v4-sab-bridge";
 import { V4DriveController } from "../../v4-drive-controller";
-import { V4PlaySession, serializeCarConfigJson } from "../../v4-session-adapter";
+import { V4PlaySession } from "../../v4-session-adapter";
+import { serializeCarConfigEnvelopeJson, serializeDriverAidsJson } from "../../v4-aids-serializer";
+import { V4VisualBridge } from "../../v4-visual-bridge";
+import { VEHICLE_MODELS } from "../../cars/vehicle-models";
+import { DEFAULT_PLAYER_SETTINGS } from "../../settings/player-settings";
+import type { TyreVisualState } from "../simulator-car";
 import type { ChassisSetup } from "../car-setup";
 import { TrackColliderQuery, TrackWallQuery, type TrackColliderBuffers, type TrackWallBuffers } from "../f12026-car/TrackColliderQuery";
 import { AMG_GT3_CONFIG } from "../gt3/AmgGt3Config";
@@ -84,9 +94,9 @@ const ROOT = path.resolve(here, "../../../..");
 
 /** The digests crates/lc-wasm/tests/world_determinism.rs locks for the V4 scenario (the default physics) */
 const LOCKED_V4 = {
-  state_sha256: "c98b6614c228b85539c44d774e787fcac777317170b91c560de48fa900732f2d",
-  sab_sha256: "d02179cab38b6c79dea2e9d29a801cfbf581d5add1e1c8c2ac511a554efbcd12",
-  sab_chain_sha256: "d19b350c3a78c01b1f211bebbfcbd7789b62aeb977856331e1094bd6b0728dd0",
+  state_sha256: "61b6194c0a4b566be2f2edc4b6843fe74149aeabcbbd25f75ad009ec125d0098",
+  sab_sha256: "bff30ca7314d24eb2d820049d9f630db6f47af25012267ba99c56509082a250f",
+  sab_chain_sha256: "028584222b7860a6dd0515f39129c5f31e747dcf7be36f80b853dba2b533c180",
 };
 /** ... and for the V3 scenario on `WasmSimWorld.new_v3()` */
 const LOCKED_V3_STATE_SHA256 = "9303868627d3d340643a3a6c85e8e9b17528f49cbcc21de626278ab23db0b448";
@@ -154,6 +164,8 @@ async function rejection(p: Promise<unknown>): Promise<Error | null> {
 const unhex = (hex: string): Uint8Array => Uint8Array.from({ length: hex.length / 2 }, (_, i) => parseInt(hex.slice(i * 2, i * 2 + 2), 16));
 const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
 const finite = (a: ArrayLike<number>): boolean => Array.from(a).every(Number.isFinite);
+/** A pose's model origin (the CG less its height, `CarPoseFrame.pos`) on the road at `groundY`, not up at the CG */
+const onRoad = (y: number, groundY: number): boolean => Math.abs(y - groundY) < 0.06;
 
 // ---- the real builds
 
@@ -449,6 +461,25 @@ function realTrack(): { ground: TrackColliderBuffers; walls: TrackWallBuffers } 
   return { ground: TrackColliderQuery.fromTrackRoot(root).toBuffers(), walls: TrackWallQuery.fromTrackRoot(root).toBuffers() };
 }
 
+/** Open ground at y = 2 (2 km square, a wall far off at x = 900) for the driver-layer runs */
+const OPEN_GROUND_Y = 2;
+function openTrack(): { ground: TrackColliderBuffers; walls: TrackWallBuffers } {
+  const root = new THREE.Group();
+  const g = new THREE.PlaneGeometry(2000, 2000, 16, 16);
+  g.rotateX(-Math.PI / 2);
+  g.translate(0, OPEN_GROUND_Y, 0);
+  const road = new THREE.Mesh(g, new THREE.MeshBasicMaterial());
+  road.name = "Track_Collider_Road";
+  road.userData.surface = "road";
+  root.add(road);
+  const wg = new THREE.BoxGeometry(1, 2, 2000);
+  wg.translate(900, OPEN_GROUND_Y + 1, 0);
+  const wall = new THREE.Mesh(wg, new THREE.MeshBasicMaterial());
+  wall.name = "Track_Collider_Wall_1";
+  root.add(wall);
+  return { ground: TrackColliderQuery.fromTrackRoot(root).toBuffers(), walls: TrackWallQuery.fromTrackRoot(root).toBuffers() };
+}
+
 async function main(): Promise<void> {
   console.log(`node ${process.version} ${process.platform}-${process.arch}`);
   const missing = Object.values(GLUE).flatMap((g) => [g.js, g.wasm]).filter((f) => !existsSync(path.join(ROOT, f)));
@@ -609,7 +640,7 @@ async function main(): Promise<void> {
         const hud = drive.sabHud!.getSnapshot();
         console.log(`      3. ${mode}: lc25 at (${p[0].pos[0].toFixed(2)}, ${p[0].pos[1].toFixed(2)}, ${p[0].pos[2].toFixed(2)}), lc-lmdh z ${p[1].pos[2].toFixed(1)} m at ${p[1].speedKmh.toFixed(1)} km/h, state ${await drive.stateHash()}`);
         check(`3. ${mode}: three cars, finite poses`, [0, 1, 2].every((i) => p[i].valid && finite(p[i].pos) && finite(p[i].quat) && finite(p[i].vel)));
-        check(`3. ${mode}: every car on the loaded ground (y = 5), not the flat default (y = 0)`, [0, 1, 2].every((i) => p[i].pos[1] > 5 && p[i].pos[1] < 6), [0, 1, 2].map((i) => p[i].pos[1].toFixed(3)).join());
+        check(`3. ${mode}: every car's model origin on the loaded ground (y = 5), not the flat default (y = 0)`, [0, 1, 2].every((i) => onRoad(p[i].pos[1], 5)), [0, 1, 2].map((i) => p[i].pos[1].toFixed(3)).join());
         check(`3. ${mode}: the lc25 drove +X to the wall and the wall held it`, maxX > 30 && maxX < 39.5, `max x ${maxX}`);
         // Cars 1 and 2 are AI slots with no input of their own: they roll on from their spawn speed (54 km/h)
         check(`3. ${mode}: the lc-lmdh rolled +Z on its own config, straight`, p[1].pos[2] > 50 && p[1].speedKmh > 20 && p[1].speedKmh < 54 && Math.abs(p[1].pos[0] + 20) < 2, `${p[1].pos[0]} ${p[1].pos[2]} ${p[1].speedKmh}`);
@@ -661,7 +692,7 @@ async function main(): Promise<void> {
 
   const fleet: string[] = [];
   for (const mode of ["st", "mt"] as const)
-  await run(`6. every car in the game on the real WASM (${mode}), on the default V4: its config JSON from the /play adapter registers, spawns and drives`, async () => {
+  await run(`6. every car in the game on the real WASM (${mode}), on the default V4: its config envelope from the /play adapter registers, spawns and drives`, async () => {
     const w = workerRig(mode === "mt" ? MT_CAPS : ST_CAPS);
     const t = new WasmWorkerTransport({ createWorker: () => w.worker, shared: mode === "mt", autoStep: false, load: mode === "st" ? { forceMode: "st" } : {} });
     try {
@@ -673,7 +704,7 @@ async function main(): Promise<void> {
       for (const id of all) {
         const code = vehicleCodeOf(id);
         if (!isBuiltinVehicleCode(code)) {
-          await t.registerCarConfigJson(code, serializeCarConfigJson(id));
+          await t.registerCarConfigJson(code, serializeCarConfigEnvelopeJson(id));
           registered++;
         }
         // Car 0 respawned as each car in turn, 0.5 s at 0.6 throttle on the y = 5 ground
@@ -685,11 +716,11 @@ async function main(): Promise<void> {
         const bridge = new V4RenderBridge(t.sab);
         bridge.pollPoses();
         const p = bridge.poses[0];
-        if (!(p.valid && finite(p.pos) && finite(p.quat) && p.pos[1] > 5 && p.pos[1] < 6 && p.pos[2] > -100)) bad.push(`${id}(${code}) y ${p.pos[1]} z ${p.pos[2]}`);
+        if (!(p.valid && finite(p.pos) && finite(p.quat) && onRoad(p.pos[1], 5) && p.pos[2] > -100)) bad.push(`${id}(${code}) y ${p.pos[1]} z ${p.pos[2]}`);
       }
       const state = await t.stateHash();
       fleet.push(state);
-      console.log(`      6. ${mode}: ${all.length} cars, ${registered} registered from serializeCarConfigJson, V4 fleet state ${state}`);
+      console.log(`      6. ${mode}: ${all.length} cars, ${registered} registered from serializeCarConfigEnvelopeJson, V4 fleet state ${state}`);
       check(`6. ${mode}: 30 cars, 28 registered (all but codes 0 and 1)`, all.length === 30 && registered === 28);
       check(`6. ${mode}: each one on the ground, moving forward, finite`, bad.length === 0, bad.join("; "));
       await t.dispose();
@@ -756,7 +787,7 @@ async function main(): Promise<void> {
       console.log(`      7. lc-lmdh drawn ${drawn} frames, x ${maxX.toFixed(2)}, y ${lastY.toFixed(3)}, ${hud.speedKmh.toFixed(1)} km/h, ${v4.stats.commands} commands`);
       check("7. registered once, set up once, spawned once", v4.stats.registrations === 1 && v4.stats.setups === 1 && v4.stats.spawns === 1 && v4.stats.errors === 0 && v4.failed === null, JSON.stringify(v4.stats));
       check("7. drawn from the sim's poses", drawn > 10 && v4.ready);
-      check("7. on the track's ground (y = 5), heading +X as the TS car was, driven toward the wall", lastY > 5 && lastY < 6 && maxX > 10 && fwd.x > 0.95, `${lastY} ${maxX} ${fwd.toArray()}`);
+      check("7. its model origin on the track's ground (y = 5), heading +X as the TS car was, driven toward the wall", onRoad(lastY, 5) && maxX > 10 && fwd.x > 0.95, `${lastY} ${maxX} ${fwd.toArray()}`);
       check("7. the HUD reads it live", hud.rpm > 0 && hud.speedKmh > 20);
       const meta = v4.controller.coordinator!.bridge.fluxMeta;
       console.log(`      7. track flux: ${meta.sectorCount} sectors over ${meta.trackLengthM} m at ${meta.baseTrackTempC} °C; the road told ${road.join(", ")}`);
@@ -767,6 +798,106 @@ async function main(): Promise<void> {
       check("7. dispose: HUD let go, the road let go of the flux, no warning", huds[huds.length - 1] === null && road[road.length - 1] === "bind null" && warns.length === 0, JSON.stringify(warns));
     } finally {
       await v4?.dispose();
+      w.end();
+    }
+  });
+
+
+  await run("8. the driver layer on the real WASM (st): aids applied, the pose on the road, the hubs a wheel radius up, past 120 km/h, a held-key turn", async () => {
+    const w = workerRig(ST_CAPS);
+    const t = new WasmWorkerTransport({ createWorker: () => w.worker, shared: false, autoStep: false, load: { forceMode: "st" } });
+    try {
+      await t.init();
+      const open = openTrack();
+      await t.loadTrack(open.ground, open.walls);
+      const HUB_CARS: readonly VehicleModelId[] = ["lc26", "lc25", "amg-gt3", "lc-lmdh"];
+      const DRIVE_CARS: readonly VehicleModelId[] = [...HUB_CARS, "f1-2007", "porsche-911-rsr"];
+      const bridge = new V4RenderBridge(t.sab);
+      const visual = new V4VisualBridge();
+      // The TS car's corners as the rig has them (FR, FL, RR, RL): only their x / z are read
+      const corner = (x: number, z: number) => ({ loadedRadiusM: 0.33, verticalDeflectionM: 0, camberRad: 0, hubInCar: { x, y: 0, z } }) as unknown as TyreVisualState;
+      const base = { telemetry: BASE, tyreVisuals: [corner(-0.8, 1.6), corner(0.8, 1.6), corner(-0.8, -1.4), corner(0.8, -1.4)], maxSteerAngleRad: 0.4 };
+      const fwd = new THREE.Vector3();
+      const right = new THREE.Vector3();
+      const q = new THREE.Quaternion();
+      const step = async (throttle: number, kbSteer: number) => {
+        t.sendInput((c) => {
+          new Uint8Array(c.view.buffer, c.view.byteOffset + c.base, InputCommand.size).fill(0);
+          c.set(InputCommand.f.frame_dt_s, 0.05);
+          c.set(InputCommand.f.throttle, throttle);
+          c.set(InputCommand.f.steer, kbSteer);
+          c.set(InputCommand.f.kb_steer, kbSteer);
+          c.set(InputCommand.f.folded_frames, 1);
+        });
+        await t.step(25);
+        bridge.pollPoses();
+        return bridge.poses[0];
+      };
+      const applied: string[] = [];
+      const off: string[] = [];
+      const hubs: string[] = [];
+      const slow: string[] = [];
+      for (const id of DRIVE_CARS) {
+        const code = vehicleCodeOf(id);
+        if (!isBuiltinVehicleCode(code)) await t.registerCarConfigJson(code, serializeCarConfigEnvelopeJson(id));
+        const dials = VEHICLE_MODELS[id].simProfile!.assistDials.semi_pro;
+        const aids = serializeDriverAidsJson(id, { ...DEFAULT_PLAYER_SETTINGS, assistPreset: "semi_pro" }, { tcLevel: dials.tcLevel, tc2Level: dials.tc2Level, tcSlipAngleLevel: dials.tcSlipAngleLevel ?? 0, absLevel: dials.absLevel }, true, true);
+        if (!(await t.setDriverAids(0, aids))) applied.push(id);
+        await t.spawnCar(0, code, { x: 0, y: 0, z: -800, yawRad: 0, speedMs: 0 });
+        // Settled at rest: the model origin on the road, the hubs a wheel radius above it
+        let p = bridge.poses[0];
+        for (let k = 0; k < 20; k++) p = await step(0, 0);
+        const y = p.pos[1] - OPEN_GROUND_Y;
+        visual.reset();
+        const drawn = visual.update(p, { x: p.pos[0], y: p.pos[1], z: p.pos[2] }, { x: p.quat[0], y: p.quat[1], z: p.quat[2], w: p.quat[3] }, base, null, 0.05);
+        const hubY = visual.tyres.map((tr) => tr.hubInCar!.y);
+        console.log(`      8. ${id.padEnd(16)} at rest: model origin ${y >= 0 ? "+" : ""}${y.toFixed(4)} m off the road, hubInCar.y ${hubY.map((v) => v.toFixed(3)).join(" ")}`);
+        if (!(p.valid && onRoad(p.pos[1], OPEN_GROUND_Y))) off.push(`${id} ${y.toFixed(4)}`);
+        if (HUB_CARS.includes(id) && !(drawn && hubY.every((v) => v > 0.3 && v < 0.38))) hubs.push(`${id} ${hubY.map((v) => v.toFixed(3)).join("/")}`);
+        // The body's slip angle (rad, 0 below walking pace)
+        const betaOf = (): number => {
+          q.set(p.quat[0], p.quat[1], p.quat[2], p.quat[3]);
+          fwd.set(0, 0, 1).applyQuaternion(q);
+          right.set(1, 0, 0).applyQuaternion(q);
+          const vf = p.vel[0] * fwd.x + p.vel[1] * fwd.y + p.vel[2] * fwd.z;
+          const vl = p.vel[0] * right.x + p.vel[1] * right.y + p.vel[2] * right.z;
+          return vf > 3 ? Math.abs(Math.atan2(vl, Math.max(0.5, Math.abs(vf)))) : 0;
+        };
+        // From rest, full throttle: past 120 km/h (15 s at most), straight
+        let betaLaunch = 0;
+        let at = NaN;
+        for (let k = 0; k < 300 && Number.isNaN(at); k++) {
+          p = await step(1, 0);
+          if (!(p.valid && finite(p.pos) && finite(p.vel))) break;
+          betaLaunch = Math.max(betaLaunch, betaOf());
+          if (p.speedKmh > 120) at = (k + 1) * 0.05;
+        }
+        const launchKmh = p.speedKmh;
+        // Then the right key held 3 s, still flat out: turning right (- yaw about +y), no spin (|β| past 0.35 rad, the
+        // fleet test's line). (Held from rest instead, the lc26 and lc25 circle under 120 km/h: the TS car does too.)
+        let betaTurn = 0;
+        let yawSum = 0;
+        let n = 0;
+        for (let k = 0; k < 60; k++) {
+          p = await step(1, 1);
+          if (!(p.valid && finite(p.pos) && finite(p.vel))) break;
+          betaTurn = Math.max(betaTurn, betaOf());
+          yawSum += p.yawRate;
+          n++;
+        }
+        const yawMean = n === 60 ? yawSum / n : NaN;
+        console.log(
+          `      8. ${id.padEnd(16)} full throttle: ${Number.isFinite(at) ? `120 km/h at ${at.toFixed(2)} s` : `${launchKmh.toFixed(1)} km/h, never 120`}, |β| ≤ ${betaLaunch.toFixed(3)}; right key 3 s: mean yaw ${yawMean.toFixed(3)} rad/s, |β| ≤ ${betaTurn.toFixed(3)} rad, ${p.speedKmh.toFixed(1)} km/h`
+        );
+        if (!(Number.isFinite(at) && betaLaunch < 0.15 && yawMean < -0.05 && betaTurn < 0.35)) slow.push(`${id} 120 at ${at} β ${betaLaunch.toFixed(3)} / turn yaw ${yawMean.toFixed(3)} β ${betaTurn.toFixed(3)}`);
+      }
+      check("8. setDriverAids applied on the live WASM for all six cars", applied.length === 0, applied.join());
+      check("8. settled, the pose's model origin is on the road (within 6 cm), not up at the CG", off.length === 0, off.join("; "));
+      check("8. V4VisualBridge's hubInCar.y a wheel radius (0.30..0.38 m) on lc26, lc25, amg-gt3, lc-lmdh", hubs.length === 0, hubs.join("; "));
+      check("8. a standing start at full throttle past 120 km/h straight (|β| < 0.15), then the right key held 3 s: turning right, no spin (|β| < 0.35)", slow.length === 0, slow.join("; "));
+      check("8. the sim never failed", t.failed === null);
+      await t.dispose();
+    } finally {
       w.end();
     }
   });

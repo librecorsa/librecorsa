@@ -20,7 +20,7 @@
  * id, which it loads its own copy by only when they are over its 32 MiB message limit), and the sim's track
  * evolution starts over the circuit's lap (`trackLine()`'s length, the road at
  * `baseTrackTempC()`). A car with no built-in code has its config registered first (`registerCarConfigJson`, the JSON of
- * `serializeCarConfigJson`), then the garage setup goes on as LCS4 (`applySetup`, clamped to the car's sheet) and car
+ * `serializeCarConfigEnvelopeJson`: the config with the garage's fuel, toe, steering ratio and cockpit diff beside it), then the garage setup goes on as LCS4 (`applySetup`, clamped to the car's sheet) and car
  * 0 is spawned at the TS car's pose and speed. A new car, a new setup, or `respawn()` (the run started over: a reset,
  * a teleport, a restart) does that again at the car's pose then; until the sim has published a pose from after that
  * spawn, `drawnPose()` gives none (the TS car is drawn), so the car before it never shows. A circuit with no road
@@ -87,6 +87,7 @@ import { carConfigToJson, isBuiltinVehicleCode, vehicleCodeOf } from "./sim/tran
 import type { CarPoseSlot } from "./render/v4-sab-bridge";
 import type { GroundQuery } from "./sim/f12026-car/TrackColliderQuery";
 import { bodyVelocity, V4VisualBridge, type V4HudReadings, type V4VisualBase } from "./v4-visual-bridge";
+import { serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
 import { V4DriveController, parseV4SimOverride, type V4DriveStartOptions, type V4DriveStartResult } from "./v4-drive-controller";
 
 /** Each car's physics, as the TS sim runs it (the same objects: nothing is copied) */
@@ -498,6 +499,19 @@ export class V4PlaySession {
   }
 
   /**
+   * Car 0's world velocity (m/s) as the sim last published it, into `vel`: false (nothing written) while V4 does not
+   * drive the drawn car or the pose carries no finite velocity. For the camera, alongside `drawnPose()`
+   */
+  drawnVelocity(vel: Vec3Like): boolean {
+    if (!this.ready || this.poseHidden || this.poseBarrier !== null) return false;
+    const p = this.drive.coordinator?.bridge.poses[0];
+    if (!p || !p.valid || (p.flags & POSE_FLAG.PLAYER) === 0 || p.vel === undefined) return false;
+    if (!Number.isFinite(p.vel[0] + p.vel[1] + p.vel[2])) return false;
+    vel.set(p.vel[0], p.vel[1], p.vel[2]);
+    return true;
+  }
+
+  /**
    * The car the camera follows while V4 drives the drawn car: V4's position, heading, yaw rate and body speeds, and its
    * drawn telemetry when given (`V4VisualBridge.telemetry`); the rest the TS car's
    */
@@ -645,7 +659,7 @@ export class V4PlaySession {
     const code = vehicleCodeOf(vehicle);
     if (code === undefined) throw new Error(`no V4 vehicle code for ${vehicle}`);
     if (!isBuiltinVehicleCode(code) && !this.registered.has(code)) {
-      await drive.registerCarConfigJson(code, serializeCarConfigJson(vehicle));
+      await drive.registerCarConfigJson(code, serializeCarConfigEnvelopeJson(vehicle));
       this.registered.add(code);
       this.stats.registrations++;
     }
