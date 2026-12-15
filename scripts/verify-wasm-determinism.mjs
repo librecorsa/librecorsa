@@ -2,10 +2,12 @@
 // Loads both sim WASM bundles (public/wasm/st and public/wasm/mt, built by
 // scripts/build-wasm.sh) in Node and checks that each reports the same determinism
 // golden digest, ABI layout fingerprint and SAB size as the native build pins.
-// It then replays the world scenario (crates/lc-wasm/tests/fixtures/world_scenario.json)
-// through WasmSimWorld.step_500hz on each bundle and checks the world state digest, the
-// final shared-buffer image digest and the digest over every call's image against the
-// ones the native test locks there.
+// It then replays the two world scenarios through WasmSimWorld.step_500hz on each
+// bundle: the V3 one (crates/lc-wasm/tests/fixtures/world_scenario.json) on
+// WasmSimWorld.new_v3() and the V4 one (world_scenario_v4.json) on the default
+// new(). For each it checks the world state digest, the final shared-buffer image
+// digest and the digest over every call's image against the ones the native test
+// locks there.
 // Exit 0 only if every check passes. Run: node scripts/verify-wasm-determinism.mjs
 // (under an arm64 and an x86_64 Node to cover both hosts).
 import { createHash } from 'node:crypto';
@@ -20,9 +22,11 @@ const EXPECTED_SAB_BYTES = 23808;
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-const SCENARIO = JSON.parse(
-  readFileSync(join(ROOT, 'crates/lc-wasm/tests/fixtures/world_scenario.json'), 'utf8'),
-);
+const fixture = (name) => JSON.parse(readFileSync(join(ROOT, 'crates/lc-wasm/tests/fixtures', name), 'utf8'));
+const SCENARIOS = [
+  { label: 'V3', scenario: fixture('world_scenario.json'), make: (mod) => mod.WasmSimWorld.new_v3() },
+  { label: 'V4', scenario: fixture('world_scenario_v4.json'), make: (mod) => new mod.WasmSimWorld() },
+];
 
 // InputCommand slot 0 (crates/lc-sim/src/abi.rs) and the header's ffb_write_idx.
 const SAB_CMD_OFFSET = 64;
@@ -36,12 +40,14 @@ function unhex(hex) {
 }
 
 // The scenario on one bundle, written into the image as the page writes a command.
-function runScenario(mod) {
-  const world = new mod.WasmSimWorld();
+// A scenario on one bundle, on the world `make` builds.
+function runScenario(mod, SCENARIO, make) {
+  const world = make(mod);
   for (const op of SCENARIO.ops) {
     if (op.op === 'setup') world.load_setup_lcs4(op.car, unhex(op.lcs4));
     else if (op.op === 'spawn') world.spawn_car(op.car, op.vehicle, op.x, op.y, op.z, op.yaw, op.speed);
     else if (op.op === 'water') world.set_water_mm(op.mm);
+    else if (op.op === 'evolution') world.init_track_evolution(op.length_m, op.base_c);
     else throw new Error(`unknown op ${op.op}`);
   }
   const steps = SCENARIO.steps_per_call;
@@ -199,16 +205,18 @@ for (const b of BUNDLES) {
   check('wasm_has_threads', mod.wasm_has_threads(), b.threads);
   console.log(`  init ${tInit.toFixed(1)} ms, 10k-vector golden ${tGolden.toFixed(1)} ms`);
 
-  const t2 = performance.now();
-  const world = runScenario(mod);
-  const tWorld = performance.now() - t2;
-  const again = runScenario(mod);
-  check('world scenario ticks', world.ticks.join(','), SCENARIO.commands.map((_, k) => (k + 1) * SCENARIO.steps_per_call).join(','));
-  check('world state_sha256', world.state, SCENARIO.expect.state_sha256);
-  check('world sab_sha256', world.sab, SCENARIO.expect.sab_sha256);
-  check('world sab_chain_sha256', world.chain, SCENARIO.expect.sab_chain_sha256);
-  check('world state_sha256 (2nd run)', again.state, SCENARIO.expect.state_sha256);
-  console.log(`  world scenario ${SCENARIO.commands.length * SCENARIO.steps_per_call} steps in ${tWorld.toFixed(1)} ms`);
+  for (const { label, scenario: SCENARIO, make } of SCENARIOS) {
+    const t2 = performance.now();
+    const world = runScenario(mod, SCENARIO, make);
+    const tWorld = performance.now() - t2;
+    const again = runScenario(mod, SCENARIO, make);
+    check(`${label} world scenario ticks`, world.ticks.join(','), SCENARIO.commands.map((_, k) => (k + 1) * SCENARIO.steps_per_call).join(','));
+    check(`${label} world state_sha256`, world.state, SCENARIO.expect.state_sha256);
+    check(`${label} world sab_sha256`, world.sab, SCENARIO.expect.sab_sha256);
+    check(`${label} world sab_chain_sha256`, world.chain, SCENARIO.expect.sab_chain_sha256);
+    check(`${label} world state_sha256 (2nd run)`, again.state, SCENARIO.expect.state_sha256);
+    console.log(`  ${label} world scenario ${SCENARIO.commands.length * SCENARIO.steps_per_call} steps in ${tWorld.toFixed(1)} ms`);
+  }
 }
 
 if (failures.length) {

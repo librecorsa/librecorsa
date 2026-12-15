@@ -1,0 +1,250 @@
+//! A three-strip parabolic brush: the tyre's horizontal forces, aligning and overturning moments from its contact
+//! patch's bristles.
+//!
+//! Each strip (inner, middle, outer: a third of the tread's width each) carries its share of the load under a parabolic
+//! pressure along the patch, and a third of the tread's bristle stiffness. Over a strip of load `Fz_s` and stiffness
+//! `C_s = C / 3`, at theoretical slip `σ = (σx, σy)` the adhesion zone shrinks with
+//! `θ = ‖C_s σ‖ / (3 μ Fz_s)` (per axis, `θ_i = C_s,i σ_i / (3 μ_i Fz_s)`), and the strip's force is
+//!
+//! - `F = μ Fz_s (3θ − 3θ² + θ³)` along the slip while `θ < 1` (its slope at zero slip is `C_s`),
+//! - `F = μ Fz_s` once the whole strip slides (`θ ≥ 1`),
+//!
+//! with its pneumatic trail emerging from the adhesion zone, `t_p = (a/3)(1 − θ)³ / (1 − θ + θ²/3)`, falling from `a/3`
+//! to zero at `θ = 1`. The tread stiffness `C` is set from the tyre's peak slip so a strip carrying a third of the load
+//! peaks where the V3 brush curve does: `C = 3 μ Fz / tan α_peak`, so `θ = σ / (3 · share · tan α_peak)`.
+//!
+//! - Static to sliding friction: the tyre's `μ` is its peak (the data's, as V3 reads it), reached as the strip starts to
+//!   slide whole; past it the strip rubs at a lower coefficient as its sliding speed rises,
+//!   `μ_eff = μ (1 − (1 − L) λ (1 − e^(−v_s / v_ref)))` with `L` the tyre's sliding level and `λ = (1 − 1/θ)²` the
+//!   sliding weight past the peak (0 up to `θ = 1` with `λ' = 0` there, so the force stays C¹ across the peak; 1 once
+//!   locked, where the strip rubs at `L` of its peak).
+//! - Camber thrust: the lean's own slip, `tan α_γ = k_γ sin γ`, inside the slip vector (`σy = (tan α − k_γ sin γ)/(1 + κ)`),
+//!   smooth through zero slip, with no sign switch on the slip's direction.
+//! - The road's unevenness across the patch ([`lc_track::EnvelopedContact::strip_dz`]) loads a strip standing higher.
+
+use lc_math::det64;
+
+/// Floor of `1 + κ` in the theoretical slips.
+const MIN_ROLLING_SHARE: f64 = 1e-3;
+/// Sliding speed (m/s) over which the sliding friction falls to its level.
+pub const SLIDE_REF_MS: f64 = 10.0;
+/// Overturning moment: the strips' load centroid's lever as a share of their spacing (a strip's load sits at its
+/// pressure centroid, near the patch's middle, not at the strip's own centre).
+const STRIP_CENTROID_LEVER_SHARE: f64 = 0.18;
+/// Floor of a strip's share of the load after the road's unevenness.
+const MIN_STRIP_SHARE: f64 = 0.02;
+
+/// The patch and tread of one tyre this step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BrushV4Params {
+    /// tan(lateral peak slip angle) of a strip carrying a third of the load.
+    pub tan_peak: f64,
+    /// Lateral over longitudinal peak slip.
+    pub long_stiffness_mult: f64,
+    /// Contact patch half-length `a` (m).
+    pub half_length_m: f64,
+    /// Tread width (m).
+    pub width_m: f64,
+    /// Sliding friction over static at full sliding speed.
+    pub slide_level: f64,
+    /// A strip's vertical rate (N/m), loading a strip the road stands higher under.
+    pub strip_rate_n_m: f64,
+}
+
+/// The slip and load state at the patch.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BrushV4Input {
+    /// Patch load (N).
+    pub fz: f64,
+    /// Peak friction, longitudinal and lateral.
+    pub mu_x: f64,
+    pub mu_y: f64,
+    /// Lagged slip ratio.
+    pub kappa: f64,
+    /// Lagged tan(slip angle).
+    pub tan_alpha: f64,
+    /// Camber's slip `k_γ sin γ` (+ for a lean to the left, pushing the patch left).
+    pub tan_alpha_camber: f64,
+    /// −1 for a left wheel, +1 for a right one (the inner strip's side, along the wheel's left).
+    pub inward: f64,
+    /// The strips' shares of the load: inner, middle, outer.
+    pub shares: [f64; 3],
+    /// The road's height under each strip off the patch's plane (m): inner, middle, outer.
+    pub strip_dz: [f64; 3],
+    /// Sliding velocity, longitudinal and lateral (m/s).
+    pub vsx: f64,
+    pub vsy: f64,
+}
+
+/// The brush's forces and moments, in the wheel frame (x forward, y left).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BrushV4Output {
+    pub fx: f64,
+    pub fy: f64,
+    /// Aligning moment about the normal (N m).
+    pub mz_align: f64,
+    /// Overturning moment from the strips' load centroid (N m, about the heading).
+    pub mx_overturn: f64,
+    /// The aligning moment's lever behind the patch centre (m).
+    pub pneumatic_trail_m: f64,
+    /// Load-weighted share of the patch sliding (0–1).
+    pub sliding_fraction: f64,
+    /// Load-weighted adhesion use `θ` (1 at the peak).
+    pub slip_norm: f64,
+    /// Cornering and longitudinal slip stiffness (N per unit slip).
+    pub cornering_stiffness: f64,
+    pub long_stiffness: f64,
+    /// Per strip (inner, middle, outer).
+    pub strip_fz: [f64; 3],
+    pub strip_fx: [f64; 3],
+    pub strip_fy: [f64; 3],
+    /// Frictional power in each strip (W).
+    pub strip_power_w: [f64; 3],
+}
+
+/// `x / √(x² + ε²)`: a sign that is smooth through zero.
+#[must_use]
+pub fn smooth_sign(x: f64, eps: f64) -> f64 {
+    x / det64::sqrt(x * x + eps * eps)
+}
+
+/// The force share `3θ − 3θ² + θ³` of the adhesion curve (1 from `θ = 1`).
+#[must_use]
+pub fn force_share(theta: f64) -> f64 {
+    if theta >= 1.0 { 1.0 } else { theta * (3.0 - 3.0 * theta + theta * theta) }
+}
+
+/// The pneumatic trail `(a/3)(1 − θ)³ / (1 − θ + θ²/3)` (zero once sliding).
+#[must_use]
+pub fn pneumatic_trail(a: f64, theta: f64) -> f64 {
+    if theta >= 1.0 {
+        return 0.0;
+    }
+    let free = 1.0 - theta;
+    (a / 3.0) * free * free * free / (free + theta * theta / 3.0)
+}
+
+/// The strips' loads: their shares of `fz`, each raised by the road standing `strip_dz` higher under it, held above
+/// [`MIN_STRIP_SHARE`] and summing to `fz`.
+#[must_use]
+pub fn strip_loads(fz: f64, shares: &[f64; 3], strip_dz: &[f64; 3], strip_rate: f64) -> [f64; 3] {
+    let mut l = [0.0; 3];
+    let mut sum = 0.0;
+    for s in 0..3 {
+        let dz = if strip_dz[s].is_finite() { strip_dz[s] } else { 0.0 };
+        l[s] = (shares[s] * fz + strip_rate * dz).max(MIN_STRIP_SHARE * fz);
+        sum += l[s];
+    }
+    if sum > 0.0 {
+        for v in &mut l {
+            *v *= fz / sum;
+        }
+    }
+    l
+}
+
+/// The brush's forces at `inp`. Writes `out`.
+pub fn brush_v4(p: &BrushV4Params, inp: &BrushV4Input, out: &mut BrushV4Output) {
+    *out = BrushV4Output::default();
+    let fz = inp.fz;
+    if fz.is_nan() || fz <= 0.0 {
+        return;
+    }
+    let tan_peak = p.tan_peak.max(1e-4);
+    let peak_x = tan_peak / p.long_stiffness_mult.max(1e-3);
+    out.cornering_stiffness = 3.0 * inp.mu_y * fz / tan_peak;
+    out.long_stiffness = 3.0 * inp.mu_x * fz / peak_x;
+    let rolling = (1.0 + inp.kappa).max(MIN_ROLLING_SHARE);
+    let sx = inp.kappa / rolling;
+    let sy = (inp.tan_alpha - inp.tan_alpha_camber) / rolling;
+    let v_slide = det64::sqrt(inp.vsx * inp.vsx + inp.vsy * inp.vsy);
+    let slide_drop = (1.0 - p.slide_level.clamp(0.0, 1.0)) * (1.0 - det64::exp(-v_slide / SLIDE_REF_MS));
+    let loads = strip_loads(fz, &inp.shares, &inp.strip_dz, p.strip_rate_n_m);
+    let a = p.half_length_m;
+    let mut mz = 0.0;
+    let mut trail_w = 0.0;
+    let mut trail_sum = 0.0;
+    for s in 0..3 {
+        let fz_s = loads[s];
+        let share3 = 3.0 * fz_s / fz;
+        // θ per axis: C_s σ / (3 μ Fz_s), C_s = μ Fz / peak
+        let tx = sx / (peak_x * share3);
+        let ty = sy / (tan_peak * share3);
+        let theta = det64::sqrt(tx * tx + ty * ty);
+        let (gx, gy, trail) = if theta < 1.0 {
+            // F_i = μ_i Fz_s θ_i (3 − 3θ + θ²)
+            let g = 3.0 - 3.0 * theta + theta * theta;
+            (tx * g, ty * g, pneumatic_trail(a, theta))
+        } else {
+            (tx / theta, ty / theta, 0.0)
+        };
+        let lambda = if theta > 1.0 {
+            let past = 1.0 - 1.0 / theta;
+            past * past
+        } else {
+            0.0
+        };
+        let mu_scale = 1.0 - slide_drop * lambda;
+        let fx_s = inp.mu_x * mu_scale * fz_s * gx;
+        let fy_s = -inp.mu_y * mu_scale * fz_s * gy;
+        out.strip_fz[s] = fz_s;
+        out.strip_fx[s] = fx_s;
+        out.strip_fy[s] = fy_s;
+        out.strip_power_w[s] = (fx_s * inp.vsx).abs() + (fy_s * inp.vsy).abs();
+        out.fx += fx_s;
+        out.fy += fy_s;
+        mz -= fy_s * trail;
+        trail_w += fy_s.abs();
+        trail_sum += fy_s.abs() * trail;
+        out.sliding_fraction += fz_s / fz * theta.min(1.0);
+        out.slip_norm += fz_s / fz * theta;
+    }
+    out.mz_align = mz;
+    out.pneumatic_trail_m = if trail_w > 1e-9 * fz { trail_sum / trail_w } else { a / 3.0 };
+    // The load centroid across the strips: inner at `inward · w/3`, outer opposite
+    out.mx_overturn = inp.inward * (loads[0] - loads[2]) * (p.width_m / 3.0) * STRIP_CENTROID_LEVER_SHARE;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn params() -> BrushV4Params {
+        BrushV4Params { tan_peak: 0.12, long_stiffness_mult: 1.15, half_length_m: 0.08, width_m: 0.315, slide_level: 0.85, strip_rate_n_m: 90_000.0 }
+    }
+
+    fn input(tan_alpha: f64) -> BrushV4Input {
+        BrushV4Input { fz: 4000.0, mu_x: 1.7, mu_y: 1.8, tan_alpha, inward: -1.0, shares: [1.0 / 3.0; 3], ..Default::default() }
+    }
+
+    #[test]
+    fn matches_the_v3_curve_below_the_peak_on_an_even_load() {
+        // 1 − (1 − u)³ is 3u − 3u² + u³
+        for k in 0..=20 {
+            let u = f64::from(k) / 20.0;
+            let free = 1.0 - u;
+            assert!((force_share(u) - (1.0 - free * free * free)).abs() < 1e-14);
+        }
+        let mut o = BrushV4Output::default();
+        brush_v4(&params(), &input(0.12), &mut o);
+        assert!((o.fy + 1.8 * 4000.0).abs() < 1e-6, "{}", o.fy);
+        assert!(o.pneumatic_trail_m.abs() < 1e-12 && (o.sliding_fraction - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn small_slip_slope_and_trail() {
+        let mut o = BrushV4Output::default();
+        brush_v4(&params(), &input(1e-5), &mut o);
+        let c = 3.0 * 1.8 * 4000.0 / 0.12;
+        assert!((o.fy / 1e-5 + c).abs() / c < 1e-3, "{} vs {c}", o.fy / 1e-5);
+        assert!((o.pneumatic_trail_m - 0.08 / 3.0).abs() < 1e-4);
+        assert!((o.cornering_stiffness - c).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_raised_strip_takes_load_and_loads_sum() {
+        let l = strip_loads(4000.0, &[1.0 / 3.0; 3], &[0.004, 0.0, -0.004], 90_000.0);
+        assert!(l[0] > l[1] && l[1] > l[2]);
+        assert!((l[0] + l[1] + l[2] - 4000.0).abs() < 1e-9);
+    }
+}

@@ -1,10 +1,14 @@
-//! The world scenario the WASM bundles must reproduce bit for bit (`tests/fixtures/world_scenario.json`): three cars,
-//! two real LCS4 setups (one loaded before its car is spawned, one after), 0.35 mm of standing water and contact,
-//! stepped through the shared-buffer image 25 fixed steps at a time for 250 steps, as the worker steps it.
+//! The world scenarios the WASM bundles must reproduce bit for bit, stepped through the shared-buffer image 25 fixed
+//! steps at a time, as the worker steps them:
 //!
-//! The native run prints and locks three digests: the world's `state_sha256_hex()`, the SHA-256 of the final
+//! - `tests/fixtures/world_scenario.json`, on V3 (`WasmSimWorld::new_v3()`): three cars, two real LCS4 setups (one
+//!   loaded before its car is spawned, one after), 0.35 mm of standing water and contact, 250 steps.
+//! - `tests/fixtures/world_scenario_v4.json`, on the default V4 (`WasmSimWorld::new()`): four cars, LCS4 setups that
+//!   move every V4 slider, the live track evolution, 1.2 mm of water, shifts, braking and a weave, 300 steps.
+//!
+//! Each native run prints and locks three digests: the world's `state_sha256_hex()`, the SHA-256 of the final
 //! 23,808-byte image, and the SHA-256 of every call's image in turn. `scripts/verify-wasm-determinism.mjs` runs the
-//! same fixture on `lc-sim-st` and `lc-sim-mt` and must reach the same three.
+//! same fixtures on `lc-sim-st` and `lc-sim-mt` and must reach the same three.
 
 use lc_ai::SimWorld;
 use lc_sim::abi::{
@@ -15,7 +19,11 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 fn fixture() -> Value {
-    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/world_scenario.json")).unwrap();
+    load_fixture("world_scenario.json")
+}
+
+fn load_fixture(name: &str) -> Value {
+    let text = std::fs::read_to_string(format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
     serde_json::from_str(&text).unwrap()
 }
 
@@ -56,9 +64,13 @@ struct Run {
     ticks: Vec<u32>,
 }
 
-/// The scenario, applying only the setups of the cars in `setups` (to show each one changes the result).
+/// The V3 scenario, applying only the setups of the cars in `setups` (to show each one changes the result).
 fn run(f: &Value, setups: &[usize]) -> Run {
-    let mut world = SimWorld::on_flat_ground();
+    run_on(SimWorld::on_flat_ground_v3(), f, setups)
+}
+
+/// A scenario on `world`, applying only the setups of the cars in `setups`.
+fn run_on(mut world: SimWorld, f: &Value, setups: &[usize]) -> Run {
     for op in f["ops"].as_array().unwrap() {
         match op["op"].as_str().unwrap() {
             "setup" if setups.contains(&index(&op["car"])) => world.load_setup_lcs4(index(&op["car"]), &unhex(op["lcs4"].as_str().unwrap())).unwrap(),
@@ -75,6 +87,7 @@ fn run(f: &Value, setups: &[usize]) -> Run {
                 )
                 .unwrap(),
             "water" => world.set_water_mm(num(&op["mm"])),
+            "evolution" => world.init_track_evolution(num(&op["length_m"]), num(&op["base_c"])),
             other => panic!("unknown op {other}"),
         }
     }
@@ -182,4 +195,79 @@ fn refusals_leave_the_world_alone() {
     w.spawn_car(4, 9, 0.0, 0.0, 0.0, 0.0, 20.0).unwrap();
     assert_eq!((w.cars().len(), w.cars()[0].car_index), (1, 4));
     assert_eq!(w.step_sab_image(&mut image, 3).unwrap(), 3);
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn world_scenario_v4_hashes() {
+    let f = load_fixture("world_scenario_v4.json");
+    assert_eq!(lc_sim::PhysicsModel::default(), lc_sim::PhysicsModel::V4);
+    let r = run_on(SimWorld::on_flat_ground(), &f, &[0, 1]);
+    let state = r.world.state_sha256_hex();
+    let sab = hex(&Sha256::digest(&r.image));
+    let chain = hex(&r.chain);
+    println!("world scenario v4: state_sha256={state}");
+    println!("world scenario v4: sab_sha256={sab}");
+    println!("world scenario v4: sab_chain_sha256={chain}");
+    println!("world scenario v4: ticks {:?}, {} contact incidents", r.ticks, r.world.incident_count());
+    assert!(r.world.cars().iter().all(|c| c.vehicle.model == lc_sim::PhysicsModel::V4));
+    assert_eq!(r.ticks, (1..=12).map(|k| k * 25).collect::<Vec<u32>>());
+
+    let hud = HudFrame::read_le(&r.image[abi::sab_hud_offset(0)..]);
+    assert_eq!((hud.abi_magic, hud.tick_seq, hud.active_car_count), (abi::ABI_MAGIC, 300, 4));
+    println!(
+        "hud: twist {:.3e} rad, pads {:?} °C, trail {:?} m, lift {:?}, lock {:?}, marbles {:?}, graining {:?}, flat {:?} mm, wake df {:.4} cooling {:.4}, track_s {:.2} m",
+        hud.chassis_twist_rad,
+        hud.brake_pad_temp_c,
+        hud.pneumatic_trail_m,
+        hud.hydroplane_lift_frac,
+        hud.lock_share,
+        hud.marble_pickup,
+        hud.tyre_graining,
+        hud.flat_spot_amp_mm,
+        hud.wake_df_deficit,
+        hud.wake_cooling_deficit,
+        hud.track_s_m
+    );
+
+    // The live track flux: 64 sectors, rubber laid, the asphalt warmed where the cars slid, spray in the wet
+    let flux = TrackSectorFluxBuffer::read_le(&r.image[abi::sab_flux_offset(0)..]);
+    assert_eq!((flux.seq, flux.sector_count), (300, 64));
+    assert!((flux.track_length_m - 1500.0).abs() < 1e-3 && (flux.base_track_temp_c - 30.0).abs() < 1e-3);
+    let all = || flux.sectors.iter();
+    assert!(all().all(|e| [e.rubber, e.marbles, e.water_depth_mm, e.drying_ribbon, e.temp_delta_c, e.spray_flux].iter().all(|x| x.is_finite())));
+    let spray: f32 = all().map(|e| e.spray_flux).sum();
+    let warmest = all().map(|e| e.temp_delta_c).fold(f32::NEG_INFINITY, f32::max);
+    let rubber_max = all().map(|e| e.rubber).fold(0.0, f32::max);
+    println!("flux: rubber max {rubber_max:.6}, warmest {warmest:+.6} °C, spray {spray:.4} L/s, water {:.3} mm", flux.sectors[0].water_depth_mm);
+    assert!(spray > 0.0 && warmest > 0.0 && rubber_max > 0.65 /* the natural level */);
+    let water = f["ops"].as_array().unwrap().iter().find(|o| o["op"] == "water").map_or(0.0, |o| num(&o["mm"]));
+    assert!(all().all(|e| (f64::from(e.water_depth_mm) - water).abs() < 1e-6));
+
+    // The player's V4 HUD and every car's V4 pose
+    let finite = |a: &[f32]| a.iter().all(|x| x.is_finite());
+    assert!(hud.chassis_twist_rad.is_finite() && hud.chassis_twist_rad != 0.0);
+    assert!(finite(&hud.brake_pad_temp_c) && hud.brake_pad_temp_c.iter().all(|&t| t > 0.0));
+    assert!(finite(&hud.pneumatic_trail_m) && hud.pneumatic_trail_m.iter().any(|&t| t > 0.0));
+    assert!(finite(&hud.hydroplane_lift_frac) && hud.hydroplane_lift_frac.iter().any(|&t| t > 0.0));
+    assert!(finite(&hud.lock_share) && finite(&hud.marble_pickup) && finite(&hud.tyre_graining) && finite(&hud.flat_spot_amp_mm));
+    assert!(hud.wake_df_deficit.is_finite() && hud.wake_cooling_deficit.is_finite());
+    assert!(hud.track_s_m > 0.0);
+    for place in 0..4 {
+        let p = CarPoseFrame::read_le(&r.image[abi::sab_pose_offset(0, place)..]);
+        println!("pose {place}: track_s {:.2} m, water flux {:?} L/s, diffuser {:.3} m/s", p.track_s, p.wheel_water_flux, p.diffuser_vel_ms);
+        assert!(p.flags & pose_flag::VALID != 0 && p.track_s > 0.0);
+        assert!(finite(&p.wheel_water_flux) && p.wheel_water_flux.iter().all(|&x| x > 0.0), "car {place}: {:?}", p.wheel_water_flux);
+        assert!(p.diffuser_vel_ms.is_finite() && p.diffuser_vel_ms > 10.0);
+    }
+
+    // Each setup reaches its car
+    let bare = run_on(SimWorld::on_flat_ground(), &f, &[]).world.state_sha256_hex();
+    assert_ne!(run_on(SimWorld::on_flat_ground(), &f, &[0]).world.state_sha256_hex(), bare, "car 0's V4 setup changed nothing");
+    assert_ne!(run_on(SimWorld::on_flat_ground(), &f, &[1]).world.state_sha256_hex(), bare, "car 1's V4 setup changed nothing");
+
+    let expect = &f["expect"];
+    assert_eq!(state, expect["state_sha256"].as_str().unwrap());
+    assert_eq!(sab, expect["sab_sha256"].as_str().unwrap());
+    assert_eq!(chain, expect["sab_chain_sha256"].as_str().unwrap());
 }

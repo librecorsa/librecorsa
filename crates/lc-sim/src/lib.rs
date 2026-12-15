@@ -19,6 +19,7 @@
 //!   [`ers_2026`], [`kerb_hits`], [`plank_contact`], [`body_outline`],
 //!   [`road_texture`] and [`straight_mode_zones`].
 //! - [`vehicle`]: `VehiclePhysics.ts` itself, ported in parts.
+//! - [`v4`]: the V4 tyre ([`PhysicsModel::V4`]); V3 stays the default.
 
 #![deny(clippy::disallowed_methods)]
 #![forbid(unsafe_code)]
@@ -51,8 +52,11 @@ pub mod suspension_kinematics;
 pub mod tyre_aux;
 pub mod tyre_flash_thermal;
 pub mod tyre_pressure;
+pub mod v4;
 pub mod vehicle;
 pub mod wet_tyres;
+
+pub use v4::PhysicsModel;
 
 pub(crate) mod js;
 

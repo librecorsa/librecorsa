@@ -75,11 +75,17 @@ impl Default for WasmSimWorld {
 
 #[wasm_bindgen]
 impl WasmSimWorld {
-    /// An empty world on flat ground at y = 0.
+    /// An empty world on flat ground at y = 0 whose cars run the V4 physics.
     #[wasm_bindgen(constructor)]
     #[must_use]
     pub fn new() -> Self {
         Self { world: lc_ai::SimWorld::on_flat_ground() }
+    }
+
+    /// An empty world on flat ground at y = 0 whose cars run the V3 physics.
+    #[must_use]
+    pub fn new_v3() -> Self {
+        Self { world: lc_ai::SimWorld::on_flat_ground_v3() }
     }
 
     /// The circuit's ground (`LCTG` v1).
@@ -121,6 +127,12 @@ impl WasmSimWorld {
     #[allow(clippy::too_many_arguments)]
     pub fn spawn_car(&mut self, car_idx: u32, vehicle_code: u32, x: f64, y: f64, z: f64, yaw_rad: f64, speed_ms: f64) -> Result<(), JsValue> {
         self.world.spawn_car(car_idx as usize, vehicle_code, x, y, z, yaw_rad, speed_ms).map_err(|e| js_err(&e))
+    }
+
+    /// Starts the live track evolution: a lap of `track_length_m`, the road at `base_track_temp_c` (°C). Its 64
+    /// sectors reach the shared buffer's track flux from the next call.
+    pub fn init_track_evolution(&mut self, track_length_m: f64, base_track_temp_c: f64) {
+        self.world.init_track_evolution(track_length_m, base_track_temp_c);
     }
 
     /// Standing water on the road (mm).

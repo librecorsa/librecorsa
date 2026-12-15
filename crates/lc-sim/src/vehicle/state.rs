@@ -45,7 +45,14 @@ use crate::suspension_kinematics::{
     AxleKinematicsState, DoubleWishboneHardpoints, DoubleWishboneOptions, KinematicsGeometry, build_double_wishbone_hardpoints,
     create_axle_kinematics_state,
 };
-use crate::tyre_pressure::tyre_gauge_pressure_of_gas;
+use crate::tyre_pressure::{ATMOSPHERIC_PRESSURE_PSI, tyre_gauge_pressure_of_gas};
+use crate::v4::thermal_v4::ThermalV4Corner;
+use crate::v4::suspension_v4::{TORSION_DAMPING_PER_STIFFNESS_S, V4SuspensionDynamics, V4SuspensionSetup, V4SuspensionState, default_torsion_nm_per_deg};
+use crate::v4::aero_v4::V4AeroState;
+use crate::kernels::driveline::SalisburyDiff;
+use crate::v4::driveline_v4::{DrivelineV4Params, DrivelineV4State};
+use crate::v4::wake_v4::WakeSampleV4;
+use crate::v4::{PhysicsModel, V4HeatState, V4TyreState};
 use crate::wet_tyres::wetness_from_water;
 
 /// The most events a car holds between drains.
@@ -94,6 +101,8 @@ pub struct VehiclePhysicsOptions {
     pub straight_zones: Vec<LapWindow>,
     pub lap_length_m: Option<f64>,
     pub body_plan: Option<Vec<[f64; 2]>>,
+    /// Which physics the car runs ([`PhysicsModel::V4`] unless set).
+    pub model: PhysicsModel,
 }
 
 impl VehiclePhysicsOptions {
@@ -111,6 +120,7 @@ impl VehiclePhysicsOptions {
             straight_zones: Vec::new(),
             lap_length_m: None,
             body_plan: None,
+            model: PhysicsModel::V4,
         }
     }
 }
@@ -177,6 +187,14 @@ pub struct WheelState {
     pub cornering_stiffness: f64,
     pub combined_slip: f64,
     pub circle_fraction: f64,
+    /// V4: the aligning moment's lever behind the patch centre (m); 0 under V3.
+    pub pneumatic_trail_m: f64,
+    /// V4: load-weighted share of the patch sliding (0–1); 0 under V3.
+    pub sliding_fraction: f64,
+    /// V4: load-weighted hydroplaning lift against full (0 on the road … 1 aquaplaning); 0 under V3.
+    pub hydroplane_ratio: f64,
+    /// V4: water swept by the tyre (L/s); 0 under V3.
+    pub water_flux: f64,
     pub camber_left_rad: f64,
     pub mu_y: f64,
     pub mu_x: f64,
@@ -423,9 +441,73 @@ pub const fn mode_index(m: PerformanceModeName) -> usize {
 const MODES: [PerformanceModeName; 5] =
     [PerformanceModeName::Psh, PerformanceModeName::Rac, PerformanceModeName::Bal, PerformanceModeName::Lic, PerformanceModeName::Chr];
 
+/// The V4 driveline on a car.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct V4DriveState {
+    /// The constants, built the first time the car runs the V4 driveline.
+    pub params: Option<DrivelineV4Params>,
+    pub state: DrivelineV4State,
+    /// The setup's turn of the differential's power and coast ramps (°).
+    pub ramp_delta_deg: [f64; 2],
+    /// The differential last built, and the inputs it was built from.
+    pub diff_cache: SalisburyCache,
+}
+
+/// A [`SalisburyDiff`] kept with the bits of the inputs it was built from, so a car rebuilds it (and its ramp
+/// trigonometry) only when the setup or the lock coefficients change. The diff is a pure function of the key.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SalisburyCache {
+    key: [u64; 7],
+    diff: Option<SalisburyDiff>,
+}
+
+impl PartialEq for SalisburyCache {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key && self.diff.is_some() == other.diff.is_some()
+    }
+}
+
+impl SalisburyCache {
+    /// The diff of [`DrivelineV4Params::salisbury`] on these inputs, built again only when one of them changes.
+    pub fn get(&mut self, params: &DrivelineV4Params, inputs: [f64; 6]) -> SalisburyDiff {
+        let key = [
+            inputs[0].to_bits(),
+            inputs[1].to_bits(),
+            inputs[2].to_bits(),
+            inputs[3].to_bits(),
+            inputs[4].to_bits(),
+            inputs[5].to_bits(),
+            params.i_flange.to_bits(),
+        ];
+        if let Some(d) = self.diff
+            && self.key == key
+        {
+            return d;
+        }
+        let d = params.salisbury(inputs[0], inputs[1], inputs[2], inputs[3], inputs[4], inputs[5]);
+        self.key = key;
+        self.diff = Some(d);
+        d
+    }
+}
+
 /// `VehiclePhysics`: one car.
 #[derive(Clone, Debug)]
 pub struct VehiclePhysics {
+    /// Which physics the car runs; V3 is the TS sim's, bit for bit.
+    pub model: PhysicsModel,
+    /// The V4 tyre's own state (belts and the contact's slip lag); untouched under V3.
+    pub v4: V4TyreState,
+    /// The V4 tyre's lasting state (pad, curing, gas, flat spots); untouched under V3.
+    pub v4_heat: V4HeatState,
+    /// The V4 suspension's geometry, setup and hub state; untouched under V3.
+    pub v4_susp: V4SuspensionState,
+    /// The V4 aero map, its clicks and lag; untouched under V3.
+    pub v4_aero: V4AeroState,
+    /// The V4 driveline's constants, setup and shaft state; untouched under V3.
+    pub v4_drive: V4DriveState,
+    /// The V4 wake this car meets (set by the world), its cooling share read by the brakes and the radiator.
+    pub v4_wake: WakeSampleV4,
     pub ai_lite_physics: bool,
     pub ai_lod_tier: u8,
     pub ai_far_detail: bool,
@@ -773,6 +855,10 @@ fn make_wheel(i: usize, cfg: &CarPhysicsConfig, a: f64, b: f64, ffb_trail: f64, 
         cornering_stiffness: 0.0,
         combined_slip: 0.0,
         circle_fraction: 0.0,
+        pneumatic_trail_m: 0.0,
+        sliding_fraction: 0.0,
+        hydroplane_ratio: 0.0,
+        water_flux: 0.0,
         camber_left_rad: 0.0,
         mu_y: 0.0,
         mu_x: 0.0,
@@ -834,6 +920,7 @@ impl VehiclePhysics {
             straight_zones,
             lap_length_m,
             body_plan,
+            model,
         } = options;
         let compound = compound.unwrap_or(cfg.compound_slots.soft);
         let performance_mode = performance_mode.unwrap_or(PerformanceModeName::Rac);
@@ -898,8 +985,14 @@ impl VehiclePhysics {
         let dry_inertia_body = Vec3::new(ch.inertia.pitch, ch.inertia.yaw, ch.inertia.roll);
         let front_steer_jacking = cfg.suspensions.front.steer_jacking == Some(true);
         let tor = ch.chassis_torsion.as_ref();
-        let base_torsion_k = tor.map_or(0.0, |t| t.torsional_stiffness_nm_per_deg * RAD2DEG);
-        let base_torsion_c = tor.map_or(0.0, |t| t.torsional_damping_nms_per_deg * RAD2DEG);
+        let mut base_torsion_k = tor.map_or(0.0, |t| t.torsional_stiffness_nm_per_deg * RAD2DEG);
+        let mut base_torsion_c = tor.map_or(0.0, |t| t.torsional_damping_nms_per_deg * RAD2DEG);
+        if model == PhysicsModel::V4 && base_torsion_k <= 0.0 {
+            // V4: a chassis always twists; the class's stiffness where the car's data gives none
+            let heave = [&cfg.suspensions.front, &cfg.suspensions.rear].iter().any(|a| suspension_supports_heave(a.kind) && a.heave.rate > 0.0);
+            base_torsion_k = default_torsion_nm_per_deg(heave) * RAD2DEG;
+            base_torsion_c = base_torsion_k * TORSION_DAMPING_PER_STIFFNESS_S;
+        }
         let torsion_front_share = clamp(tor.and_then(|t| t.front_roll_inertia_share).unwrap_or(0.46), 0.2, 0.8);
         let torsion_max_rad = tor.and_then(|t| t.max_twist_deg).unwrap_or(2.5) * DEG2RAD;
         let (mut motor_deploy_kw, mut regen_kw) = (None, None);
@@ -1025,6 +1118,13 @@ impl VehiclePhysics {
         let telemetry = blank_telemetry(compound, performance_mode, ers_energy_j, cfg.ers.ers_max_charge, cfg.ers.ers_max_deploy);
 
         let mut car = Self {
+            model,
+            v4: V4TyreState::default(),
+            v4_heat: V4HeatState::default(),
+            v4_susp: V4SuspensionState::default(),
+            v4_aero: V4AeroState::default(),
+            v4_drive: V4DriveState::default(),
+            v4_wake: WakeSampleV4::default(),
             ai_lite_physics: false,
             ai_lod_tier: 1,
             ai_far_detail: false,
@@ -1283,6 +1383,11 @@ impl VehiclePhysics {
         car.compute_static_geometry();
         car.dynamic_brake_bias = car.brake_bias();
         car.telemetry.brake_bias = car.dynamic_brake_bias;
+        // V4: the 4D aero map is sampled here, with the car, so no step allocates (the first V4 aero step still
+        // builds it for a car switched to V4 after it was built)
+        if car.model == PhysicsModel::V4 && car.config.aero.rh_map.is_none() {
+            car.v4_aero.map = Some(alloc::boxed::Box::new(crate::v4::aero_v4::AeroMap4D::from_config(&car.config)));
+        }
         car
     }
 
@@ -1450,6 +1555,17 @@ impl VehiclePhysics {
             let thickness = w.brake_disc.initial_thickness_mm;
             reset_brake_disc_state(&mut w.brake_disc, disc_c, compound, pad, thickness);
             w.pressure_psi = tyre_gauge_pressure_of_gas(w.cold_pressure_psi, cold_ref_c, w.gas_temp_c, stretch);
+            // V4: a fresh, sealed, uncured tyre, round, its pad at the disc's temperature
+            self.v4_heat.corners[i] = ThermalV4Corner::at(start_c, disc_c, w.pressure_psi);
+            self.v4_heat.flat[i].clear();
+        }
+    }
+
+    /// V4: opens a leak in `wheel`'s tyre (`leak_per_s` ≈ 0.02 a slow puncture, ≈ 2 a blow-out). The gas bleeds
+    /// out through the next heat steps and the belt's stiffness falls with the pressure. No effect under V3.
+    pub fn puncture_tyre(&mut self, wheel: usize, leak_per_s: f64) {
+        if wheel < 4 {
+            self.v4_heat.corners[wheel].puncture(leak_per_s);
         }
     }
 
@@ -1460,6 +1576,12 @@ impl VehiclePhysics {
             let (cold_ref_c, stretch) = (rt.data.pressure_data.cold_ref_c, rt.rim_gas.carcass_volume_stretch_per_psi);
             let w = &mut self.wheels[i];
             w.pressure_psi = tyre_gauge_pressure_of_gas(w.cold_pressure_psi, cold_ref_c, w.gas_temp_c, stretch);
+            if self.model == PhysicsModel::V4 {
+                // V4: the cavity holds only what gas a puncture has left
+                let m = self.v4_heat.corners[i].gas_mass_ratio;
+                w.pressure_psi = js::max(0.0, (w.pressure_psi + ATMOSPHERIC_PRESSURE_PSI) * m - ATMOSPHERIC_PRESSURE_PSI);
+                self.v4_heat.corners[i].pressure_psi = w.pressure_psi;
+            }
         }
     }
 
@@ -1565,6 +1687,8 @@ impl VehiclePhysics {
     /// `computeStaticGeometry`: each corner's static hub distance and spring
     /// preload, and each axle's heave free travel.
     pub fn compute_static_geometry(&mut self) {
+        // V4: the wishbones are rebuilt from the hardpoints on the next sub-step
+        self.v4_susp.params = None;
         let sin_t = self.static_pitch_sin();
         let cos_t = (1.0 - sin_t * sin_t).sqrt();
         let cg_y = self.config.chassis.cg_height + self.ride_height_offset_m;
@@ -1612,6 +1736,7 @@ impl VehiclePhysics {
     /// `setFrontCasterDeltaDeg`: the front's caster moved by `delta_deg`, its
     /// upper ball joints moved fore or aft to suit.
     pub fn set_front_caster_delta_deg(&mut self, delta_deg: f64) {
+        self.v4_susp.params = None;
         if !delta_deg.is_finite() || delta_deg.abs() < 1e-6 {
             self.front_susp_hardpoints = self.front_susp_hardpoints_base.clone();
             return;
@@ -1646,6 +1771,61 @@ impl VehiclePhysics {
         self.wheels[1].hardpoint.x = -tf * 0.5;
         self.wheels[2].hardpoint.x = tr * 0.5;
         self.wheels[3].hardpoint.x = -tr * 0.5;
+    }
+
+    /// V4: the heave inerters' and corner damper knees' setup, front and rear (%); V3 ignores it.
+    pub fn set_v4_suspension_setup(&mut self, heave_inerter_pct: [f64; 2], damper_knee_pct: [f64; 2]) {
+        let f = |x: f64, lo: f64, hi: f64| clamp(if x.is_finite() { x } else { 0.0 }, lo, hi);
+        self.v4_susp.setup = V4SuspensionSetup {
+            heave_inerter_pct: heave_inerter_pct.map(|x| f(x, -100.0, 100.0)),
+            damper_knee_pct: damper_knee_pct.map(|x| f(x, -50.0, 100.0)),
+        };
+    }
+
+    /// V4: the differential's ramp angles turned from the car's (°, power and coast; each −20..20); V3 ignores them.
+    pub fn set_v4_driveline_setup(&mut self, diff_ramp_power_deg: f64, diff_ramp_coast_deg: f64) {
+        let f = |x: f64| clamp(if x.is_finite() { x } else { 0.0 }, -20.0, 20.0);
+        self.v4_drive.ramp_delta_deg = [f(diff_ramp_power_deg), f(diff_ramp_coast_deg)];
+    }
+
+    /// V4: the wings' setup clicks (front, rear; each −25..25), the aero map resampled when they change; V3 ignores
+    /// them.
+    pub fn set_v4_wing_clicks(&mut self, front_clicks: f64, rear_clicks: f64) {
+        let f = |x: f64| clamp(if x.is_finite() { x } else { 0.0 }, -25.0, 25.0);
+        self.v4_aero.clicks = [f(front_clicks), f(rear_clicks)];
+        if let Some(m) = self.v4_aero.map.as_mut() {
+            m.set_clicks(self.v4_aero.clicks);
+        }
+    }
+
+    /// V4: the wake the world finds this car in; its drag and downforce multipliers reach the aero through
+    /// [`Self::set_aero_wake_state`], its cooling share the brakes and the radiator.
+    pub fn set_v4_wake(&mut self, wake: WakeSampleV4) {
+        self.v4_wake = wake;
+    }
+
+    /// V4: share of the floors' downforce lost to stall (0..1).
+    #[must_use]
+    pub const fn floor_stall_fraction(&self) -> f64 {
+        self.v4_aero.floor_stall_fraction
+    }
+
+    /// V4: the diffuser's vertical speed (m/s, + rising).
+    #[must_use]
+    pub const fn diffuser_vel_ms(&self) -> f64 {
+        self.v4_aero.diffuser_vel_ms
+    }
+
+    /// V4: the chassis's torsional flex, front structure against rear (rad).
+    #[must_use]
+    pub const fn theta_flex_rad(&self) -> f64 {
+        self.chassis_twist_rad
+    }
+
+    /// V4: the chassis's torsional flex rate (rad/s).
+    #[must_use]
+    pub const fn theta_flex_vel_rads(&self) -> f64 {
+        self.chassis_twist_vel_rad_s
     }
 
     /// `setChassisTorsionScale`.
@@ -1875,6 +2055,11 @@ impl VehiclePhysics {
 
     /// `clearDynamicState`.
     pub fn clear_dynamic_state(&mut self) {
+        // The V4 tyre's belts, slip lags and probe at rest, and the V4 hubs' coupling to the body
+        self.v4 = V4TyreState::default();
+        self.v4_susp.dynamics = V4SuspensionDynamics::default();
+        self.v4_aero.clear_dynamic();
+        self.v4_drive.state = DrivelineV4State::default();
         for w in &mut self.wheels {
             w.compression = 0.0;
             w.compression_vel = 0.0;
