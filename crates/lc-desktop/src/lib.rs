@@ -8,12 +8,17 @@
 
 #![deny(unsafe_code)]
 
+pub mod apiproxy;
 pub mod archives;
 pub mod browser;
 pub mod cli;
 pub mod datafolder;
 pub mod ffb_relay;
+pub mod folderpicker;
 pub mod imports;
+pub mod jobs;
+pub mod lifetime;
+pub mod mirror;
 pub mod mods;
 pub mod net;
 pub mod paths;

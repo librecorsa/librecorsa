@@ -94,7 +94,8 @@ fn isolate(h: &mut HeaderMap) {
     h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
 }
 
-fn text(status: StatusCode, body: String) -> Response {
+/// A plain-text answer.
+pub fn text(status: StatusCode, body: String) -> Response {
     (status, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], body + "\n").into_response()
 }
 
@@ -151,7 +152,7 @@ async fn files(State(config): State<Arc<ServerConfig>>, req: Request<Body>) -> R
     serve_game(&config.game_dir, &path, req.headers(), req.method() == Method::HEAD).await
 }
 
-fn not_found_text(_: ()) -> Response {
+fn not_found_text() -> Response {
     text(StatusCode::NOT_FOUND, "404 page not found".to_owned())
 }
 
@@ -211,7 +212,9 @@ pub fn split_path(p: &str) -> Option<(Vec<&str>, bool)> {
     Some((segs, trailing))
 }
 
-fn join(root: &Path, segs: &[&str]) -> PathBuf {
+/// `root` with `segs` (from [`split_path`]) joined on.
+#[must_use]
+pub fn join(root: &Path, segs: &[&str]) -> PathBuf {
     let mut p = root.to_path_buf();
     for s in segs {
         p.push(s);
@@ -219,9 +222,15 @@ fn join(root: &Path, segs: &[&str]) -> PathBuf {
     p
 }
 
+/// The `Cache-Control` for a URL path: Next's hashed build output never changes under its name.
+#[must_use]
+pub fn cache_control(url_path: &str) -> &'static str {
+    if url_path.starts_with("/_next/static/") { "public, max-age=31536000, immutable" } else { "no-cache" }
+}
+
 /// A page or file of the export: `index.html` for `/`, else the name (without a trailing slash), `name.html`, then
 /// `name/index.html`; else `404.html` with 404.
-async fn serve_game(root: &Path, path: &str, headers: &HeaderMap, head: bool) -> Response {
+pub async fn serve_game(root: &Path, path: &str, headers: &HeaderMap, head: bool) -> Response {
     let Some((segs, trailing)) = split_path(path) else {
         return text(StatusCode::BAD_REQUEST, "bad path".to_owned());
     };
@@ -239,17 +248,17 @@ async fn serve_game(root: &Path, path: &str, headers: &HeaderMap, head: bool) ->
         candidates.push(base.join("index.html"));
     }
     for c in candidates {
-        if let Ok(res) = serve_file(root, &c, headers, head).await {
+        if let Some(res) = serve_file(root, &c, headers, head).await {
             return res;
         }
     }
     match serve_file(root, &root.join("404.html"), headers, head).await {
-        Ok(mut res) => {
+        Some(mut res) => {
             *res.status_mut() = StatusCode::NOT_FOUND;
             res.headers_mut().remove(header::ETAG);
             res
         }
-        Err(()) => text(StatusCode::NOT_FOUND, "404 page not found".to_owned()),
+        None => text(StatusCode::NOT_FOUND, "404 page not found".to_owned()),
     }
 }
 
@@ -293,15 +302,16 @@ pub fn content_type(name: &str) -> Option<&'static str> {
 
 /// A regular file's content: its type, an ETag from its size and time, `Cache-Control` (immutable for `_next/static`),
 /// `If-None-Match` and one byte range handled. `Err` when it isn't a regular file (the caller tries the next).
-async fn serve_file(root: &Path, path: &Path, headers: &HeaderMap, head: bool) -> Result<Response, ()> {
+/// `None` when the file can't be opened or isn't a regular file inside `root`.
+pub async fn serve_file(root: &Path, path: &Path, headers: &HeaderMap, head: bool) -> Option<Response> {
     // A link inside the folder must not lead out of it (Go's os.Root)
-    let (real_root, real) = (tokio::fs::canonicalize(root).await.map_err(|_| ())?, tokio::fs::canonicalize(path).await.map_err(|_| ())?);
+    let (real_root, real) = (tokio::fs::canonicalize(root).await.ok()?, tokio::fs::canonicalize(path).await.ok()?);
     if !real.starts_with(&real_root) {
-        return Err(());
+        return None;
     }
-    let meta = tokio::fs::metadata(&real).await.map_err(|_| ())?;
+    let meta = tokio::fs::metadata(&real).await.ok()?;
     if !meta.is_file() {
-        return Err(());
+        return None;
     }
     let size = meta.len();
     let mtime = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).unwrap_or(Duration::ZERO);
@@ -319,7 +329,7 @@ async fn serve_file(root: &Path, path: &Path, headers: &HeaderMap, head: bool) -
     }
     let if_none = headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()).unwrap_or_default();
     if !if_none.is_empty() && (if_none.trim() == "*" || if_none.split(',').any(|t| t.trim().trim_start_matches("W/") == etag)) {
-        return b.status(StatusCode::NOT_MODIFIED).body(Body::empty()).map_err(|_| ());
+        return b.status(StatusCode::NOT_MODIFIED).body(Body::empty()).ok();
     }
     let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok()).map(|r| parse_range(r, size));
     let (status, start, len) = match range {
@@ -329,16 +339,16 @@ async fn serve_file(root: &Path, path: &Path, headers: &HeaderMap, head: bool) -
             (StatusCode::PARTIAL_CONTENT, s, e - s + 1)
         }
         Some(RangeAsk::Unsatisfiable) => {
-            return b.status(StatusCode::RANGE_NOT_SATISFIABLE).header(header::CONTENT_RANGE, format!("bytes */{size}")).body(Body::empty()).map_err(|_| ());
+            return b.status(StatusCode::RANGE_NOT_SATISFIABLE).header(header::CONTENT_RANGE, format!("bytes */{size}")).body(Body::empty()).ok();
         }
     };
     b = b.status(status).header(header::CONTENT_LENGTH, len);
     if head {
-        return b.body(Body::empty()).map_err(|_| ());
+        return b.body(Body::empty()).ok();
     }
-    let mut file = tokio::fs::File::open(&real).await.map_err(|_| ())?;
+    let mut file = tokio::fs::File::open(&real).await.ok()?;
     if start > 0 {
-        file.seek(std::io::SeekFrom::Start(start)).await.map_err(|_| ())?;
+        file.seek(std::io::SeekFrom::Start(start)).await.ok()?;
     }
     let stream = futures_util::stream::unfold((file.take(len), vec![0u8; 64 << 10]), |(mut f, mut buf)| async move {
         match f.read(&mut buf).await {
@@ -347,18 +357,23 @@ async fn serve_file(root: &Path, path: &Path, headers: &HeaderMap, head: bool) -
             Err(e) => Some((Err(e), (f, buf))),
         }
     });
-    b.body(Body::from_stream(stream)).map_err(|_| ())
+    b.body(Body::from_stream(stream)).ok()
 }
 
+/// What a `Range` header asks for.
 #[derive(Debug, PartialEq, Eq)]
-enum RangeAsk {
+pub enum RangeAsk {
+    /// The whole file
     Whole,
+    /// The bytes from the first to the second, inclusive
     Part(u64, u64),
+    /// Nothing it could have
     Unsatisfiable,
 }
 
 /// One `bytes=` range (several, or one that doesn't parse, are served whole).
-fn parse_range(r: &str, size: u64) -> RangeAsk {
+#[must_use]
+pub fn parse_range(r: &str, size: u64) -> RangeAsk {
     let Some(spec) = r.trim().strip_prefix("bytes=") else { return RangeAsk::Whole };
     if spec.contains(',') {
         return RangeAsk::Whole;
