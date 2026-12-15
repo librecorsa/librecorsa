@@ -9,6 +9,7 @@
 #![deny(unsafe_code)]
 
 pub mod cli;
+pub mod ffb_relay;
 pub mod paths;
 pub mod server;
 pub mod sidecar;
