@@ -4,6 +4,8 @@
 
 #![forbid(unsafe_code)]
 
+use super::hid_pid::{FieldLayout, force_to_raw};
+
 /// One command, as written to the wheel's first Generic Desktop output report (7 data bytes).
 pub type Command = [u8; 7];
 
@@ -13,17 +15,17 @@ pub const fn constant_force(level: u8) -> Command {
     if level == 0x80 { [0x13, 0, 0, 0, 0, 0, 0] } else { [0x11, 0x08, level, 0x80, 0, 0, 0] }
 }
 
-/// The level byte for the game's force (−1..1, + = right): 0 → 0x80, as the WebHID driver maps it (the PID magnitude
-/// along +X is the negated force; lg4ff plays + level that way).
+/// The level byte for the game's force (−1..1, + = right), as the WebHID driver writes it: the PID magnitude along +X
+/// (the force negated, as on every other path) over 0..255 with 0 → 0x80. Linux plays a + magnitude at 0x4000 on
+/// these wheels as + level and `lg4ff_play` adds 0x80, so this is the byte the kernel would send for the same effect.
 #[must_use]
 pub fn level_for_force(force: f64) -> u8 {
-    let f = if force.is_finite() { (-force).clamp(-1.0, 1.0) } else { 0.0 };
-    let x = 127.5 + f * 127.5;
-    let r = x.floor();
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let level = (if x - r >= 0.5 { r + 1.0 } else { r }) as u8;
-    level
+    let raw = force_to_raw(&LEVEL_FIELD, -force);
+    u8::try_from(raw).unwrap_or(0x80)
 }
+
+/// The level as a PID field: 8 bits, 0..255, unsigned.
+const LEVEL_FIELD: FieldLayout = FieldLayout { bit_offset: 0, bit_size: 8, min: 0, max: 255, signed: false, usages: None };
 
 /// `lg4ff_set_range_g25`: rotation lock to lock, 40..900°.
 #[must_use]
@@ -51,18 +53,6 @@ pub fn autocenter(magnitude: u16) -> Vec<Command> {
     vec![[0xfe, 0x0d, k, k, ((b / 0xaaaa) & 0xff) as u8, 0, 0], [0x14, 0, 0, 0, 0, 0, 0]]
 }
 
-/// The rev-LED bits for an engine speed: the five LEDs fill from `start` (share of the limiter, e.g. 0.85) to the limiter.
-#[must_use]
-pub fn rev_leds_for(rpm_fraction: f64, start: f64) -> u16 {
-    if !rpm_fraction.is_finite() || rpm_fraction < start {
-        return 0;
-    }
-    let span = (1.0 - start).max(1e-6);
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let lit = (((rpm_fraction - start) / span) * 5.0).floor().clamp(0.0, 4.0) as u16 + 1;
-    (1 << lit) - 1
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -80,14 +70,10 @@ mod tests {
     }
 
     #[test]
-    fn levels_and_leds() {
+    fn levels() {
         assert_eq!(level_for_force(0.0), 0x80);
         assert_eq!(level_for_force(1.0), 0x00, "+ = right is a − PID magnitude");
         assert_eq!(level_for_force(-1.0), 0xff);
         assert_eq!(level_for_force(f64::NAN), 0x80);
-        assert_eq!(rev_leds_for(0.5, 0.85), 0);
-        assert_eq!(rev_leds_for(0.85, 0.85), 0b1);
-        assert_eq!(rev_leds_for(0.99, 0.85), 0b1_1111);
-        assert_eq!(rev_leds_for(1.2, 0.85), 0b1_1111);
     }
 }

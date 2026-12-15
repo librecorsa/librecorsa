@@ -1,9 +1,11 @@
 //! The Linux evdev force-feedback numbers, pure, for `backend::linux`: one `FF_CONSTANT` effect, infinite, updated in
 //! place, with `FF_GAIN` full and `FF_AUTOCENTER` off.
 //!
-//! evdev's constant force has a level −0x7fff..0x7fff along the effect's direction, where direction 0x4000 (90°) is
-//! +X and the kernel's ff-memless and hid-pidff play + level along it as a force from that side, like DirectInput:
-//! + level pushes the rim left. The game's force (+ = right) goes out negated, as on Windows and in the browser.
+//! The effect is the WebHID driver's, in kernel terms: direction 0x4000 (90°, the angle `linux/input.h` labels "left")
+//! with level = the PID magnitude along +X, i.e. the game's force (+ = right) negated. ff-memless plays that as
+//! sin(direction) · level, so `hid-lg4ff` sends 0x80 + level (the byte [`super::lg4ff::level_for_force`] gives), and
+//! `hid-pidff` hands the direction and magnitude to a PID wheel unchanged, as the browser's PID path writes them.
+//! Which way the rim then turns is not checked on a Linux wheel: the bridge's direction test and Invert cover it.
 
 #![forbid(unsafe_code)]
 
@@ -55,6 +57,12 @@ mod tests {
         assert_eq!(gain(10_000), 0xffff);
         assert_eq!(gain(5000), 0x7fff);
         assert_eq!(gain(99_999), 0xffff);
+        // Same sign as the lg4ff byte the browser sends for the same force
+        for i in -20..=20 {
+            let f = f64::from(i) / 20.0;
+            let byte = i32::from(super::super::lg4ff::level_for_force(f)) - 0x80;
+            assert_eq!(i32::from(level(f)).signum(), byte.signum(), "{f}");
+        }
         assert!(permission_hint("/dev/input/event7", 0x346e, 0x0006).contains("ATTRS{idVendor}==\"346e\""));
     }
 }
