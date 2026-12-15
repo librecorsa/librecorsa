@@ -10,11 +10,17 @@
  * Web Workers for wasm-bindgen-rayon). The page side is the real WasmWorkerTransport, V4DriveController,
  * SabHudRuntime and V4RenderBridge.
  *
- *  1. crates/lc-wasm/tests/fixtures/world_scenario.json replayed through WasmWorkerTransport (applySetup as LCS4,
- *     spawnCar, setWaterMm, sendInput, step, stateHash) on st and mt, in copy mode and over a SharedArrayBuffer:
- *     each reaches the state SHA-256 the native Rust test locks, bit for bit; SabHudRuntime reads speed, RPM, fuel,
- *     0.35 mm of standing water and tyre temperatures, V4RenderBridge cars 0..2 valid with car 0 the player
- *  2. The same through V4DriveController (`?sim=wasm-st`, `?sim=wasm-mt`): the same hash, read through its tick()
+ *  1. crates/lc-wasm/tests/fixtures/world_scenario_v4.json (the default V4 physics) replayed through
+ *     WasmWorkerTransport (applySetup as LCS4, spawnCar, initTrackEvolution, setWaterMm, sendInput, step, stateHash)
+ *     on st and mt, in copy mode and over a SharedArrayBuffer: each reaches the state SHA-256 the native Rust test
+ *     locks, bit for bit; SabHudRuntime reads speed, RPM, fuel, 0.8 mm of standing water, tyre and brake pad
+ *     temperatures, the HUD frame its V4 tyre fields (pneumatic trail, hydroplane lift), V4RenderBridge cars 0..3
+ *     valid with car 0 the player and each wheel's water flux and the diffuser's flow, and the live track flux:
+ *     64 sectors over the 1500 m lap at 30 °C, rubber laid, the asphalt warmed, spray in the wet
+ *  1b. Both locked scenarios straight on each build's WasmSimWorld, stepping a 23,808-byte image as
+ *     scripts/verify-wasm-determinism.mjs does: V4 (`new()`) reaches all three digests (state, final image, every
+ *     call's image), V3 (`new_v3()`) its own; the V4 track flux evolves from call to call
+ *  2. The V4 scenario through V4DriveController (`?sim=wasm-st`, `?sim=wasm-mt`): the same hash, read through its tick()
  *  3. A real track: LCTG / LCTW encoded by track-codec.ts from colliders built by TrackColliderQuery / TrackWallQuery
  *     (ground at y = 5, a wall at x = 40) load into the real WASM; fleet cars with no built-in code (lc25 = 2,
  *     lc-lmdh = 6) are refused until registered with registerCarConfigJson, then drive on that ground and the wall
@@ -22,11 +28,15 @@
  *  4. carConfigToJson's AMG GT3 and the committed crates/lc-sim/data/amg_gt3.json, registered under one code in two
  *     worlds, step to the same state
  *  5. src/lib/sim/transport/*.ts (not the tests): no DOM, no three.js, no React
- *  6. Every car in the game (VEHICLE_CODES, 30): the 28 with no built-in code registered from the /play adapter's
- *     serializeCarConfigJson, each spawned as car 0 on the real track and driven: on the ground, finite, moving
+ *  6. Every car in the game (VEHICLE_CODES, 30) on the default V4: the 28 with no built-in code registered from the
+ *     /play adapter's serializeCarConfigJson, each spawned as car 0 on the real track and driven: on the ground,
+ *     finite, moving; st and mt end on the same state (the fleet digest is printed)
  *  7. /play's V4PlaySession (`?sim=wasm-st`, autoStep as on the page): an lc-lmdh registered, set up and spawned at
- *     the TS car's pose on the real track, driven by frame(), drawn by drawnPose() where the sim has it
+ *     the TS car's pose on the real track, driven by frame(), drawn by drawnPose() where the sim has it; the track
+ *     evolution started over the circuit's lap, so the WebGPU track flux (TrackFluxGpu, on a stand-in renderer)
+ *     carries 64 sectors and the road (kit.v4Asphalt) is told they are live
  */
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -42,21 +52,50 @@ import { TrackColliderQuery, TrackWallQuery, type TrackColliderBuffers, type Tra
 import { AMG_GT3_CONFIG } from "../gt3/AmgGt3Config";
 import { LC25_CAR_CONFIG } from "../f12025-car/Lc25Config";
 import { LC_LMDH_CONFIG } from "../proto/LcLmdhConfig";
-import { BACKEND_MODE, InputCommand, type InputCommandView, MAX_GRID_CARS, POSE_FLAG, type SimSharedBufferView } from "./abi";
+import {
+  BACKEND_MODE,
+  CarPoseFrame,
+  HudFrame,
+  InputCommand,
+  type InputCommandView,
+  MAX_GRID_CARS,
+  POSE_FLAG,
+  SAB_FLUX_OFFSET,
+  SAB_CMD_OFFSET,
+  SAB_HUD_OFFSET,
+  SAB_POSES_OFFSET,
+  SAB_TOTAL_BYTES,
+  type SimSharedBufferView,
+  SimSharedHeader,
+  TrackSectorEntry,
+  TrackSectorFluxBuffer,
+} from "./abi";
 import { decodeChassisSetupWire, encodeChassisSetupWire } from "./setup-wire";
 import { VEHICLE_CODES, VEHICLE_CODE_AMG_GT3, carConfigToJson, isBuiltinVehicleCode, vehicleCodeOf } from "./vehicle-codes";
 import { MT_GLUE, ST_GLUE, detectWasmCapabilities, type SimWasmMode, type SimWasmModule, type WasmCapabilities } from "./wasm-loader";
 import { createWasmWorkerCore, type WorkerPortLike } from "./wasm-sim-worker";
+import type { WasmSimWorldLike } from "./wasm-loader";
+import { createTrackFlux } from "../../render/webgpu/track-flux";
+import type { TrackFluxCoords, TrackFluxLine } from "../../render/webgpu";
 import { WasmWorkerError, WasmWorkerTransport, type SpawnPose, type WorkerLike } from "./wasm-worker-transport";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const ROOT = path.resolve(here, "../../../..");
 
-/** The digest crates/lc-wasm/tests/world_determinism.rs locks for the scenario */
-const LOCKED_STATE_SHA256 = "9303868627d3d340643a3a6c85e8e9b17528f49cbcc21de626278ab23db0b448";
+/** The digests crates/lc-wasm/tests/world_determinism.rs locks for the V4 scenario (the default physics) */
+const LOCKED_V4 = {
+  state_sha256: "c98b6614c228b85539c44d774e787fcac777317170b91c560de48fa900732f2d",
+  sab_sha256: "d02179cab38b6c79dea2e9d29a801cfbf581d5add1e1c8c2ac511a554efbcd12",
+  sab_chain_sha256: "d19b350c3a78c01b1f211bebbfcbd7789b62aeb977856331e1094bd6b0728dd0",
+};
+/** ... and for the V3 scenario on `WasmSimWorld.new_v3()` */
+const LOCKED_V3_STATE_SHA256 = "9303868627d3d340643a3a6c85e8e9b17528f49cbcc21de626278ab23db0b448";
+const LOCKED_STATE_SHA256 = LOCKED_V4.state_sha256;
 
 interface ScenarioOp {
-  op: "setup" | "spawn" | "water";
+  op: "setup" | "spawn" | "water" | "evolution";
+  length_m?: number;
+  base_c?: number;
   car?: number;
   lcs4?: string;
   vehicle?: number;
@@ -73,12 +112,16 @@ interface ScenarioCommand {
   steer: number;
   flags: number;
 }
-const SCENARIO = JSON.parse(readFileSync(path.join(ROOT, "crates/lc-wasm/tests/fixtures/world_scenario.json"), "utf8")) as {
+interface Scenario {
   ops: ScenarioOp[];
   steps_per_call: number;
   commands: ScenarioCommand[];
-  expect: { state_sha256: string };
-};
+  expect: { state_sha256: string; sab_sha256: string; sab_chain_sha256: string };
+}
+const fixture = (name: string): Scenario => JSON.parse(readFileSync(path.join(ROOT, "crates/lc-wasm/tests/fixtures", name), "utf8")) as Scenario;
+/** The V4 scenario: four cars, both setups, the live track evolution on a 1500 m lap at 30 °C, 0.8 mm of water */
+const SCENARIO = fixture("world_scenario_v4.json");
+const SCENARIO_V3 = fixture("world_scenario.json");
 
 let checks = 0;
 let failures = 0;
@@ -128,9 +171,10 @@ interface RealGlue {
   wasm_has_threads(): boolean;
 }
 
-const modules = new Map<SimWasmMode, Promise<SimWasmModule & { hasThreads: () => boolean }>>();
+type RealModule = SimWasmModule & { hasThreads: () => boolean; newV3: () => WasmSimWorldLike };
+const modules = new Map<SimWasmMode, Promise<RealModule>>();
 /** The build as the loader gets it; its `default()` instantiates from the file's bytes (once a process) */
-function realModule(mode: SimWasmMode): Promise<SimWasmModule & { hasThreads: () => boolean }> {
+function realModule(mode: SimWasmMode): Promise<RealModule> {
   let m = modules.get(mode);
   if (!m) {
     m = (async () => {
@@ -145,6 +189,7 @@ function realModule(mode: SimWasmMode): Promise<SimWasmModule & { hasThreads: ()
         abi_total_bytes: () => glue.abi_total_bytes(),
         abi_layout_fingerprint_hex: () => glue.abi_layout_fingerprint_hex(),
         hasThreads: () => glue.wasm_has_threads(),
+        newV3: () => (glue.WasmSimWorld as unknown as { new_v3(): WasmSimWorldLike }).new_v3(),
         default: async (init?: { memory?: WebAssembly.Memory }) => glue.initSync({ module: bytes, memory: init?.memory }),
       };
     })();
@@ -207,6 +252,7 @@ interface ScenarioTarget {
   applySetup(carIdx: number, setup: ReturnType<typeof decodeChassisSetupWire>): Promise<void>;
   spawnCar(carIdx: number, code: number, pose: SpawnPose): Promise<void>;
   setWaterMm(mm: number): Promise<void>;
+  initTrackEvolution(lengthM: number, baseC: number): Promise<void>;
   sendInput(write: (cmd: InputCommandView) => void): boolean;
   step(steps: number): Promise<number>;
   stateHash(): Promise<string>;
@@ -233,6 +279,8 @@ async function replayScenario(t: ScenarioTarget, label: string): Promise<{ hash:
       await t.applySetup(op.car!, setup);
     } else if (op.op === "spawn") {
       await t.spawnCar(op.car!, op.vehicle!, { x: op.x!, y: op.y!, z: op.z!, yawRad: op.yaw!, speedMs: op.speed! });
+    } else if (op.op === "evolution") {
+      await t.initTrackEvolution(op.length_m!, op.base_c!);
     } else {
       await t.setWaterMm(op.mm!);
     }
@@ -247,26 +295,138 @@ async function replayScenario(t: ScenarioTarget, label: string): Promise<{ hash:
 }
 
 const BASE = { speedKmh: 0, rpm: 0, gear: 0, throttle: 0, brake: 0, clutch: 0, steering: 0 } as unknown as CarTelemetry;
-const WANT_TICKS = SCENARIO.commands.map((_, k) => (k + 1) * SCENARIO.steps_per_call).join();
+const wantTicks = (sc: Scenario): string => sc.commands.map((_, k) => (k + 1) * sc.steps_per_call).join();
+const WANT_TICKS = wantTicks(SCENARIO);
+const FINAL_TICK = SCENARIO.commands.length * SCENARIO.steps_per_call;
+const N_CARS = SCENARIO.ops.filter((o) => o.op === "spawn").length;
+const WATER_MM = SCENARIO.ops.find((o) => o.op === "water")!.mm!;
+const EVOLUTION = SCENARIO.ops.find((o) => o.op === "evolution")!;
+
+const HF = HudFrame.f;
+const PF = CarPoseFrame.f;
+const FF = TrackSectorFluxBuffer.f;
+const SF = TrackSectorEntry.f;
+const f32s = (dv: DataView, at: number, n: number): number[] => Array.from({ length: n }, (_, i) => dv.getFloat32(at + i * 4, true));
+
+/** The track flux's sectors at `at`: the sums and extremes the checks read */
+function fluxSummary(dv: DataView, at: number) {
+  const count = dv.getUint32(at + FF.sector_count.offset, true);
+  const sector = (i: number, f: { offset: number }) => dv.getFloat32(at + FF.sectors.offset + i * TrackSectorEntry.size + f.offset, true);
+  const all = (f: { offset: number }) => Array.from({ length: count }, (_, i) => sector(i, f));
+  const fields = [SF.rubber, SF.marbles, SF.water_depth_mm, SF.drying_ribbon, SF.temp_delta_c, SF.spray_flux];
+  return {
+    seq: dv.getUint32(at + FF.seq.offset, true),
+    count,
+    lengthM: dv.getFloat32(at + FF.track_length_m.offset, true),
+    baseC: dv.getFloat32(at + FF.base_track_temp_c.offset, true),
+    finite: fields.every((f) => all(f).every(Number.isFinite)),
+    rubberMax: Math.max(0, ...all(SF.rubber)),
+    rubberSum: all(SF.rubber).reduce((a, b) => a + b, 0),
+    warmest: Math.max(-Infinity, ...all(SF.temp_delta_c)),
+    tempSum: all(SF.temp_delta_c).reduce((a, b) => a + b, 0),
+    spray: all(SF.spray_flux).reduce((a, b) => a + b, 0),
+    water: all(SF.water_depth_mm),
+  };
+}
+
+/**
+ * The V4 fields of the scenario's end (as crates/lc-wasm/tests/world_determinism.rs checks them natively): the HUD's
+ * brake pads, pneumatic trail and hydroplane lift, every car's wheel water flux and diffuser flow, and the live
+ * 64-sector track flux. `hudAt`, `fluxAt` and `poseAt` say where the frames are in `dv`
+ */
+function checkV4Fields(label: string, dv: DataView, hudAt: number, fluxAt: number, poseAt: (car: number) => number): void {
+  const pads = f32s(dv, hudAt + HF.brake_pad_temp_c.offset, 4);
+  const trail = f32s(dv, hudAt + HF.pneumatic_trail_m.offset, 4);
+  const lift = f32s(dv, hudAt + HF.hydroplane_lift_frac.offset, 4);
+  check(`${label}: HUD brake pad temperatures, finite and warm`, pads.every((t) => Number.isFinite(t) && t > 0), pads.join(" "));
+  check(`${label}: HUD pneumatic trail, finite, non-zero`, finite(trail) && trail.some((t) => t > 0), trail.join(" "));
+  check(`${label}: HUD hydroplane lift in the wet, finite, non-zero`, finite(lift) && lift.some((t) => t > 0), lift.join(" "));
+  const poses = Array.from({ length: N_CARS }, (_, car) => {
+    const at = poseAt(car);
+    return { flags: dv.getUint32(at + PF.flags.offset, true), water: f32s(dv, at + PF.wheel_water_flux.offset, 4), diffuser: dv.getFloat32(at + PF.diffuser_vel_ms.offset, true) };
+  });
+  check(
+    `${label}: cars 0..${N_CARS - 1}: every wheel's water flux and the diffuser's flow, finite, non-zero`,
+    poses.every((p) => (p.flags & POSE_FLAG.VALID) !== 0 && finite(p.water) && p.water.every((x) => x > 0) && Number.isFinite(p.diffuser) && p.diffuser > 10),
+    poses.map((p) => `${p.water.map((x) => x.toFixed(3)).join("/")} ${p.diffuser.toFixed(2)}`).join("; ")
+  );
+  const f = fluxSummary(dv, fluxAt);
+  console.log(`      ${label}: flux seq ${f.seq}, ${f.count} sectors, rubber max ${f.rubberMax.toFixed(6)}, warmest ${f.warmest.toFixed(6)} °C, spray ${f.spray.toFixed(4)} L/s`);
+  check(
+    `${label}: the live track flux: 64 sectors over the ${EVOLUTION.length_m} m lap at ${EVOLUTION.base_c} °C, published each step`,
+    f.count === 64 && f.seq === FINAL_TICK && Math.abs(f.lengthM - EVOLUTION.length_m!) < 1e-3 && Math.abs(f.baseC - EVOLUTION.base_c!) < 1e-3,
+    JSON.stringify({ seq: f.seq, count: f.count, len: f.lengthM, base: f.baseC })
+  );
+  check(
+    `${label}: the flux evolves: rubber laid, the asphalt warmed, spray in the wet, ${WATER_MM} mm on every sector`,
+    f.finite && f.rubberMax > 0.65 && f.warmest > 0 && f.spray > 0 && f.water.every((w) => Math.abs(w - WATER_MM) < 1e-6),
+    `${f.rubberMax} ${f.warmest} ${f.spray}`
+  );
+}
+
+/** The front slot of a triple-buffered section */
+function frontSlot(view: SimSharedBufferView, section: "pose" | "hud" | "flux"): number {
+  const taken = { slot: 0, seq: 0 };
+  view.acquire(section, taken);
+  return taken.slot;
+}
 
 /** What the HUD and the renderer read off the buffer after the scenario */
 function checkReadSide(label: string, view: SimSharedBufferView, mode: SimWasmMode, hud: SabHudRuntime, bridge: V4RenderBridge): void {
   const s = hud.getSnapshot();
   const r = hud.raw;
-  check(`${label}: HUD frame read, ${mode}'s backend`, r.tickSeq === 250 && r.backendMode === (mode === "mt" ? BACKEND_MODE.WASM_MT : BACKEND_MODE.WASM_ST) && hud.stats.torn === 0, JSON.stringify({ tick: r.tickSeq, mode: r.backendMode }));
+  check(`${label}: HUD frame read, ${mode}'s backend`, r.tickSeq === FINAL_TICK && r.backendMode === (mode === "mt" ? BACKEND_MODE.WASM_MT : BACKEND_MODE.WASM_ST) && hud.stats.torn === 0, JSON.stringify({ tick: r.tickSeq, mode: r.backendMode }));
   check(`${label}: HUD speed and RPM live`, Number.isFinite(s.speedKmh) && s.speedKmh > 100 && Number.isFinite(s.rpm) && s.rpm > 1000, `${s.speedKmh} km/h ${s.rpm} rpm`);
   check(`${label}: HUD fuel`, Number.isFinite(s.fuelKg) && s.fuelKg > 0, `${s.fuelKg} kg`);
-  check(`${label}: HUD standing water 0.35 mm`, r.waterDepthMm === Math.fround(0.35), `${r.waterDepthMm}`);
+  check(`${label}: HUD standing water ${WATER_MM} mm`, r.waterDepthMm === Math.fround(WATER_MM), `${r.waterDepthMm}`);
   check(
     `${label}: HUD tyre and brake temperatures`,
     finite(r.tyreSurfaceTempC) && finite(r.tyreBulkTempC) && Array.from(r.tyreSurfaceTempC).every((t) => t > 0 && t < 400) && Array.from(r.brakeDiscTempC).every((t) => t > 0 && t < 1500),
     `${Array.from(r.tyreSurfaceTempC).slice(0, 3).join(" ")} / ${Array.from(r.brakeDiscTempC).join(" ")}`
   );
   const p = bridge.poses;
-  check(`${label}: poses of cars 0..2 valid, car 0 the player`, [0, 1, 2].every((i) => p[i].valid && finite(p[i].pos) && finite(p[i].quat)) && (p[0].flags & POSE_FLAG.PLAYER) !== 0 && (p[1].flags & POSE_FLAG.PLAYER) === 0 && (p[2].flags & POSE_FLAG.PLAYER) === 0);
-  check(`${label}: no car past index 2`, p.slice(3, MAX_GRID_CARS).every((c) => !c.valid));
+  const cars = Array.from({ length: N_CARS }, (_, i) => i);
+  check(`${label}: poses of cars 0..${N_CARS - 1} valid, car 0 the player`, cars.every((i) => p[i].valid && finite(p[i].pos) && finite(p[i].quat)) && (p[0].flags & POSE_FLAG.PLAYER) !== 0 && cars.slice(1).every((i) => (p[i].flags & POSE_FLAG.PLAYER) === 0));
+  check(`${label}: no car past index ${N_CARS - 1}`, p.slice(N_CARS, MAX_GRID_CARS).every((c) => !c.valid));
   check(`${label}: the player moved forward (+Z) at speed`, p[0].pos[2] > 15 && p[0].speedKmh > 100, `${p[0].pos[2]} m ${p[0].speedKmh} km/h`);
-  void view;
+  check(`${label}: the bridge's wheel water flux and diffuser flow (V4 pose fields)`, cars.every((i) => p[i].wheelWaterFlux.every((x) => Number.isFinite(x) && x > 0) && p[i].diffuserVelMs > 10));
+  // (the controller's tick() may have read the newest flux already)
+  bridge.pollFlux();
+  check(`${label}: the bridge read the track flux: 64 sectors`, bridge.fluxMeta.seq === FINAL_TICK && bridge.fluxMeta.sectorCount === 64 && bridge.fluxMeta.trackLengthM === Math.fround(EVOLUTION.length_m!), JSON.stringify(bridge.fluxMeta));
+  const poseSlot = frontSlot(view, "pose");
+  checkV4Fields(label, view.view, view.hudOffset(frontSlot(view, "hud")), view.fluxOffset(frontSlot(view, "flux")), (car) => view.poseOffset(poseSlot, car));
+}
+
+/** A scenario straight on a world, stepping a 23,808-byte image as scripts/verify-wasm-determinism.mjs does */
+function stepImage(world: WasmSimWorldLike, sc: Scenario, afterCall?: (k: number, dv: DataView) => void): { state: string; sab: string; chain: string; ticks: number[]; image: Uint8Array } {
+  for (const op of sc.ops) {
+    if (op.op === "setup") world.load_setup_lcs4(op.car!, unhex(op.lcs4!));
+    else if (op.op === "spawn") world.spawn_car(op.car!, op.vehicle!, op.x!, op.y!, op.z!, op.yaw!, op.speed!);
+    else if (op.op === "water") world.set_water_mm(op.mm!);
+    else world.init_track_evolution!(op.length_m!, op.base_c!);
+  }
+  const image = new Uint8Array(SAB_TOTAL_BYTES);
+  const dv = new DataView(image.buffer);
+  const cmd = SAB_CMD_OFFSET;
+  const chain = createHash("sha256");
+  const ticks: number[] = [];
+  sc.commands.forEach((c, k) => {
+    image.fill(0, cmd, cmd + InputCommand.size);
+    dv.setUint32(cmd + InputCommand.f.seq.offset, k + 1, true);
+    dv.setUint32(cmd + InputCommand.f.flags.offset, c.flags, true);
+    dv.setFloat64(cmd + InputCommand.f.frame_dt_s.offset, sc.steps_per_call * 0.002, true);
+    dv.setFloat32(cmd + InputCommand.f.throttle.offset, c.throttle, true);
+    dv.setFloat32(cmd + InputCommand.f.brake.offset, c.brake, true);
+    dv.setFloat32(cmd + InputCommand.f.steer.offset, c.steer, true);
+    dv.setUint32(cmd + InputCommand.f.folded_frames.offset, 1, true);
+    dv.setUint32(SimSharedHeader.f.ffb_write_idx.offset, 0, true);
+    ticks.push(world.step_500hz(image, sc.steps_per_call));
+    chain.update(image);
+    afterCall?.(k, dv);
+  });
+  const state = world.state_sha256_hex();
+  world.free();
+  return { state, sab: createHash("sha256").update(image).digest("hex"), chain: chain.digest("hex"), ticks, image };
 }
 
 // ---- a track built by the real collider builders
@@ -296,7 +456,10 @@ async function main(): Promise<void> {
     console.log(`FAIL  the real WASM builds are missing (${missing.join(", ")}): run bash scripts/build-wasm.sh`);
     process.exit(1);
   }
-  check("the fixture locks the digest this test expects", SCENARIO.expect.state_sha256 === LOCKED_STATE_SHA256);
+  check(
+    "the V4 fixture locks the three digests this test expects",
+    SCENARIO.expect.state_sha256 === LOCKED_V4.state_sha256 && SCENARIO.expect.sab_sha256 === LOCKED_V4.sab_sha256 && SCENARIO.expect.sab_chain_sha256 === LOCKED_V4.sab_chain_sha256
+  );
   check("MT_CAPS can run mt (real SIMD128 and threads probes); ST_CAPS cannot", MT_CAPS.mtCapable && MT_CAPS.simd128 && MT_CAPS.threads && !ST_CAPS.mtCapable);
   const hashes: string[] = [];
   const goldens: string[] = [];
@@ -318,7 +481,7 @@ async function main(): Promise<void> {
         const { hash, ticks } = await replayScenario(t, label);
         hashes.push(hash);
         console.log(`      ${label}: state_sha256 ${hash}`);
-        check(`${label}: ticks 25..250`, ticks.join() === WANT_TICKS, ticks.join());
+        check(`${label}: ticks ${WANT_TICKS}`, ticks.join() === WANT_TICKS, ticks.join());
         check(`${label}: state_sha256 = Rust's locked digest, bit for bit`, hash === LOCKED_STATE_SHA256, hash);
         const hud = new SabHudRuntime(t.sab, BASE, { scheduler: null });
         const bridge = new V4RenderBridge(t.sab);
@@ -336,6 +499,39 @@ async function main(): Promise<void> {
     check(`1. ${mode}: the real build answered (wasm_has_threads ${mode === "mt"})`, m.hasThreads() === (mode === "mt"));
   }
   check("1. all four runs agree, and st and mt start from the same empty world", hashes.length === 4 && new Set(hashes).size === 1 && goldens.length === 4 && new Set(goldens).size === 1, `${hashes.join(" ")} | ${goldens.join(" ")}`);
+
+  for (const mode of ["st", "mt"] as const) {
+    await run(`1b. both locked scenarios straight on the ${mode} build's WasmSimWorld: V4 (new()) and V3 (new_v3())`, async () => {
+      const m = await realModule(mode);
+      const Ctor = m.WasmSimWorld!;
+      const early: ReturnType<typeof fluxSummary>[] = [];
+      const v4 = stepImage(new Ctor(), SCENARIO, (k, dv) => {
+        if (k === 0 || k === 5) early.push(fluxSummary(dv, SAB_FLUX_OFFSET));
+      });
+      console.log(`      1b. ${mode} V4: state_sha256 ${v4.state} sab_sha256 ${v4.sab} sab_chain_sha256 ${v4.chain}`);
+      check(`1b. ${mode} V4: ticks ${wantTicks(SCENARIO)}`, v4.ticks.join() === WANT_TICKS, v4.ticks.join());
+      check(`1b. ${mode} V4: state_sha256 = the locked c98b6614…2f2d`, v4.state === LOCKED_V4.state_sha256, v4.state);
+      check(`1b. ${mode} V4: sab_sha256 = the locked d02179ca…cd12`, v4.sab === LOCKED_V4.sab_sha256, v4.sab);
+      check(`1b. ${mode} V4: sab_chain_sha256 = the locked d19b350c…8dd0`, v4.chain === LOCKED_V4.sab_chain_sha256, v4.chain);
+      const dv = new DataView(v4.image.buffer);
+      checkV4Fields(`1b. ${mode} V4`, dv, SAB_HUD_OFFSET, SAB_FLUX_OFFSET, (car) => SAB_POSES_OFFSET + car * CarPoseFrame.size);
+      const last = fluxSummary(dv, SAB_FLUX_OFFSET);
+      check(
+        `1b. ${mode} V4: the flux moves from call to call (seq, rubber, asphalt temperature)`,
+        early.length === 2 && early[0].count === 64 && early[0].seq === SCENARIO.steps_per_call && early[1].seq === 6 * SCENARIO.steps_per_call && last.seq === FINAL_TICK &&
+          early[0].rubberSum !== last.rubberSum && early[0].tempSum !== early[1].tempSum && early[1].tempSum !== last.tempSum,
+        early.map((e) => `${e.seq}:${e.rubberSum}:${e.tempSum}`).join(" ") + ` ${last.seq}:${last.rubberSum}:${last.tempSum}`
+      );
+      const v3 = stepImage(m.newV3(), SCENARIO_V3);
+      console.log(`      1b. ${mode} V3: state_sha256 ${v3.state}`);
+      check(`1b. ${mode} V3: the fixture locks the digest this test expects`, SCENARIO_V3.expect.state_sha256 === LOCKED_V3_STATE_SHA256);
+      check(`1b. ${mode} V3: ticks ${wantTicks(SCENARIO_V3)}`, v3.ticks.join() === wantTicks(SCENARIO_V3), v3.ticks.join());
+      check(`1b. ${mode} V3: state_sha256 = the locked 93038686…b448`, v3.state === LOCKED_V3_STATE_SHA256, v3.state);
+      check(`1b. ${mode} V3: sab_sha256 and sab_chain_sha256 = the fixture's`, v3.sab === SCENARIO_V3.expect.sab_sha256 && v3.chain === SCENARIO_V3.expect.sab_chain_sha256, `${v3.sab} ${v3.chain}`);
+      const v3Flux = fluxSummary(new DataView(v3.image.buffer), SAB_FLUX_OFFSET);
+      check(`1b. ${mode} V3: no track evolution, so no sectors`, v3Flux.count === 0, `${v3Flux.count}`);
+    });
+  }
 
   for (const mode of ["st", "mt"] as const) {
     await run(`2. world scenario through V4DriveController (?sim=wasm-${mode})`, async () => {
@@ -358,6 +554,7 @@ async function main(): Promise<void> {
             applySetup: (i, s) => t.applySetup(i, s),
             spawnCar: (i, c, p) => drive.spawnCar(i, c, p),
             setWaterMm: (mm) => drive.setWaterMm(mm),
+            initTrackEvolution: (len, base) => drive.initTrackEvolution(len, base),
             sendInput: (wr) => drive.sendInput(wr),
             step: (n) => drive.step(n),
             stateHash: () => drive.stateHash(),
@@ -365,7 +562,7 @@ async function main(): Promise<void> {
           `2. ${mode}`
         );
         console.log(`      2. ${mode} via V4DriveController: state_sha256 ${hash}`);
-        check(`2. ${mode}: ticks 25..250`, ticks.join() === WANT_TICKS);
+        check(`2. ${mode}: ticks ${WANT_TICKS}`, ticks.join() === WANT_TICKS);
         check(`2. ${mode}: state_sha256 = Rust's locked digest, bit for bit`, hash === LOCKED_STATE_SHA256, hash);
         const tick = drive.tick(1000);
         check(`2. ${mode}: tick() saw new poses and a HUD frame`, tick.posesUpdated && tick.hudUpdated);
@@ -462,9 +659,11 @@ async function main(): Promise<void> {
     }
   });
 
-  await run("6. every car in the game on the real WASM (st): its config JSON from the /play adapter registers, spawns and drives", async () => {
-    const w = workerRig(ST_CAPS);
-    const t = new WasmWorkerTransport({ createWorker: () => w.worker, shared: false, autoStep: false, load: { forceMode: "st" } });
+  const fleet: string[] = [];
+  for (const mode of ["st", "mt"] as const)
+  await run(`6. every car in the game on the real WASM (${mode}), on the default V4: its config JSON from the /play adapter registers, spawns and drives`, async () => {
+    const w = workerRig(mode === "mt" ? MT_CAPS : ST_CAPS);
+    const t = new WasmWorkerTransport({ createWorker: () => w.worker, shared: mode === "mt", autoStep: false, load: mode === "st" ? { forceMode: "st" } : {} });
     try {
       await t.init();
       await t.loadTrack(track.ground, track.walls);
@@ -488,14 +687,18 @@ async function main(): Promise<void> {
         const p = bridge.poses[0];
         if (!(p.valid && finite(p.pos) && finite(p.quat) && p.pos[1] > 5 && p.pos[1] < 6 && p.pos[2] > -100)) bad.push(`${id}(${code}) y ${p.pos[1]} z ${p.pos[2]}`);
       }
-      console.log(`      6. ${all.length} cars, ${registered} registered from serializeCarConfigJson, state ${await t.stateHash()}`);
-      check("6. 30 cars, 28 registered (all but codes 0 and 1)", all.length === 30 && registered === 28);
-      check("6. each one on the ground, moving forward, finite", bad.length === 0, bad.join("; "));
+      const state = await t.stateHash();
+      fleet.push(state);
+      console.log(`      6. ${mode}: ${all.length} cars, ${registered} registered from serializeCarConfigJson, V4 fleet state ${state}`);
+      check(`6. ${mode}: 30 cars, 28 registered (all but codes 0 and 1)`, all.length === 30 && registered === 28);
+      check(`6. ${mode}: each one on the ground, moving forward, finite`, bad.length === 0, bad.join("; "));
       await t.dispose();
     } finally {
       w.end();
     }
   });
+
+  check("6. st and mt end the 30-car V4 fleet run on the same state", fleet.length === 2 && fleet[0] === fleet[1] && /^[0-9a-f]{64}$/.test(fleet[0]), fleet.join(" "));
 
   await run("7. /play's V4PlaySession on the real WASM (?sim=wasm-st): an lc-lmdh (registered) on the real track, drawn where the sim has it", async () => {
     const w = workerRig(ST_CAPS);
@@ -503,7 +706,26 @@ async function main(): Promise<void> {
     const warns: unknown[] = [];
     const yaw = Math.PI / 2;
     const car = { vehicle: "lc-lmdh" as VehicleModelId, chassis: {} as ChassisSetup, position: { x: 0, y: 5.5, z: 0 }, quaternion: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, speedMs: 20 };
+    // WebGPU: a stand-in renderer for the real TrackFluxGpu, and the road's binding recorded
+    const gpu = { backend: { isWebGPUBackend: true }, compute: () => undefined, computeAsync: () => Promise.resolve(), compileComputeAsync: () => Promise.resolve() };
+    const road: string[] = [];
+    const v4Asphalt = {
+      enable: () => void road.push("enable"),
+      bake: (line: TrackFluxLine) => {
+        road.push(`bake ${line.totalLengthM}`);
+        return { texture: { dispose: () => undefined }, worldMin: { x: 0, y: 0 }, worldSize: { x: 1, y: 1 } } as unknown as TrackFluxCoords;
+      },
+      bind: (b: { flux: { webgpu: boolean } } | null) => {
+        road.push(b ? `bind ${b.flux.webgpu}` : "bind null");
+        return b !== null;
+      },
+      setLive: (n: number) => void road.push(`live ${n}`),
+    };
+    const LAP_M = 2400;
     const v4 = await V4PlaySession.start({
+      renderer: () => gpu,
+      webgpuKit: () => ({ createTrackFlux, v4Asphalt }),
+      trackLine: () => ({ samples: [], totalLengthM: LAP_M }),
       search: "?sim=wasm-st",
       car: () => car,
       colliders: () => ({ ground: track.ground, walls: track.walls }),
@@ -536,8 +758,13 @@ async function main(): Promise<void> {
       check("7. drawn from the sim's poses", drawn > 10 && v4.ready);
       check("7. on the track's ground (y = 5), heading +X as the TS car was, driven toward the wall", lastY > 5 && lastY < 6 && maxX > 10 && fwd.x > 0.95, `${lastY} ${maxX} ${fwd.toArray()}`);
       check("7. the HUD reads it live", hud.rpm > 0 && hud.speedKmh > 20);
+      const meta = v4.controller.coordinator!.bridge.fluxMeta;
+      console.log(`      7. track flux: ${meta.sectorCount} sectors over ${meta.trackLengthM} m at ${meta.baseTrackTempC} °C; the road told ${road.join(", ")}`);
+      check("7. the track evolution started once, over the circuit's lap at the default 30 °C", v4.stats.evolutions === 1 && meta.trackLengthM === LAP_M && meta.baseTrackTempC === 30, JSON.stringify(meta));
+      check("7. the WebGPU track flux (TrackFluxGpu) carries the sim's 64 sectors", v4.controller.coordinator!.trackFlux?.webgpu === true && meta.sectorCount === 64);
+      check("7. the road baked the lap, bound the flux and was told 64 live sectors (its weight 1)", road.join() === `bake ${LAP_M},bind true,live 0,live 64`, road.join());
       await v4.dispose();
-      check("7. dispose: HUD let go, no warning", huds[huds.length - 1] === null && warns.length === 0, JSON.stringify(warns));
+      check("7. dispose: HUD let go, the road let go of the flux, no warning", huds[huds.length - 1] === null && road[road.length - 1] === "bind null" && warns.length === 0, JSON.stringify(warns));
     } finally {
       await v4?.dispose();
       w.end();
