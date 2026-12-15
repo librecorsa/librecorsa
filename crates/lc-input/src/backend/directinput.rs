@@ -129,6 +129,27 @@ pub fn no_effect_message(refusals: &[String]) -> String {
     )
 }
 
+/// No candidate at all, with or without a `--device` filter.
+#[must_use]
+pub fn no_device_message(filter: Option<&str>) -> String {
+    filter.map_or_else(
+        || "No force-feedback wheel found (is it switched on and plugged in?)".to_owned(),
+        |f| format!("No force-feedback device matches \"{f}\" (run with --list)"),
+    )
+}
+
+/// A candidate refused and another follows.
+#[must_use]
+pub fn trying_next_message(label: &str, reason: &str) -> String {
+    format!("{label} refused force feedback ({reason}); trying the next one")
+}
+
+/// A candidate's label in messages: its name, numbered when there are several.
+#[must_use]
+pub fn candidate_label(name: &str, index: usize, count: usize) -> String {
+    if count > 1 { format!("{name} (#{})", index + 1) } else { name.to_owned() }
+}
+
 /// The start log line.
 #[must_use]
 pub fn driving_log(name: &str, rate_hz: u32, max: f64) -> String {
@@ -200,6 +221,9 @@ mod tests {
         assert_eq!(pick_steering_axis(&[4]), Some(4));
         assert_eq!(direction_arg(0), 0);
         assert_eq!(direction_arg(7), 1);
+        assert_eq!(no_device_message(Some("CSL")), "No force-feedback device matches \"CSL\" (run with --list)");
+        assert_eq!(candidate_label("CSL Elite", 1, 2), "CSL Elite (#2)");
+        assert_eq!(candidate_label("CSL Elite", 0, 1), "CSL Elite");
         assert_eq!(driving_log("MOZA R9", 500, 0.25), "Driving MOZA R9 at 500 Hz, output cap 25%. Ctrl+C to stop.");
     }
 

@@ -11,6 +11,8 @@ pub mod lg4ff;
 pub mod logitech_kf;
 #[cfg(target_os = "macos")]
 pub mod macos;
+#[cfg(target_os = "windows")]
+pub mod windows;
 
 use std::fmt;
 
@@ -166,6 +168,8 @@ pub trait FfbBackend {
 pub fn native() -> Option<Box<dyn FfbBackend>> {
     #[cfg(target_os = "macos")]
     return Some(Box::new(macos::MacBackend::default()));
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    return Some(Box::new(windows::DirectInputBackend::default()));
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     None
 }
