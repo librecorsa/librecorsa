@@ -10,6 +10,7 @@
 
 pub mod cli;
 pub mod paths;
+pub mod server;
 pub mod sidecar;
 pub mod wheel;
 
