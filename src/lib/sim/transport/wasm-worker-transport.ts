@@ -8,7 +8,7 @@
  * Copy mode: the buffer is a plain ArrayBuffer; `sendInput()` posts the 128-byte command (one reused transmit buffer,
  * cloned by postMessage) and each `frame` the worker answers with is copied into the back slots and published here.
  *
- * Control calls (`loadTrack`, `applySetup`, `registerCarConfigJson`, `spawnCar`, `setWaterMm`, `initTrackEvolution`, `step`, `stateHash`) are request / answer
+ * Control calls (`loadTrack`, `applySetup`, `registerCarConfigJson`, `spawnCar`, `setWaterMm`, `initTrackEvolution`, `sessionInput`, `v4Coverage`, `step`, `stateHash`) are request / answer
  * messages; the track's collider buffers go to the worker as a structured copy and are encoded to LCTG / LCTW there,
  * off the page's thread. A worker crash, a `fatal`, or a build of
  * another ABI latches `failed`: every waiting and later call rejects with it, and `sendInput()` returns false.
@@ -28,6 +28,7 @@ import type { ChassisSetup } from "../car-setup";
 import type { TrackColliderBuffers, TrackWallBuffers } from "../f12026-car/TrackColliderQuery";
 import { encodeChassisSetupWire } from "./setup-wire";
 import type { WasmSimWorldLike } from "./wasm-loader";
+import type { V4SessionInput } from "./session-inputs";
 import {
   FRAME_BYTES,
   FRAME_FFB_AT,
@@ -229,6 +230,19 @@ export class WasmWorkerTransport {
 
   async setWaterMm(waterMm: number): Promise<void> {
     await this.request("setWaterMm", { waterMm });
+  }
+
+  /** One of the session's inputs (session-inputs.ts); false when this build has no entry point for it (nothing done) */
+  async sessionInput(input: V4SessionInput): Promise<boolean> {
+    const { type, ...body } = input;
+    const r = (await this.request(type, body)) as { applied?: unknown };
+    return r.applied === true;
+  }
+
+  /** Which V4 parts car `carIdx` runs (`v4_coverage_json`'s object); null on a build without the readout */
+  async v4Coverage(carIdx: number): Promise<Record<string, unknown> | null> {
+    const r = (await this.request("v4Coverage", { carIdx })) as { coverage?: unknown };
+    return r.coverage !== null && typeof r.coverage === "object" ? (r.coverage as Record<string, unknown>) : null;
   }
 
   /** The live track evolution: a lap of `trackLengthM`, the road at `baseTrackTempC` (°C); 64 sectors into the flux */

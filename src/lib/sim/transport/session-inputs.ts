@@ -1,0 +1,118 @@
+/**
+ * What the session tells the V4 sim beside the car's config, setup and driver layer: the circuit, the air and wind,
+ * and per grid place the weather, tyres, aero package, race session, fuel use, overtaking aids and damage level. One
+ * message per input, with the name the native sidecar reads (crates/lc-desktop/src/sidecar.rs) and the WASM worker
+ * reads the same; the JSON bodies are crates/lc-ai's (`circuit.rs`, `session.rs`), which refuse a field they don't
+ * know.
+ *
+ * Worker-safe: no DOM, no three.js.
+ */
+
+export type V4SessionInput =
+  /** `{lapLengthM, drsZones?, straightZones?, brakeAheadM?, ersCircuit?}` (`load_circuit_json`) */
+  | { type: "loadCircuit"; json: string }
+  /** The circuit's air at 27 °C (kg/m³; `set_air_density`) */
+  | { type: "setAirDensity"; rho: number }
+  /** The wind for every car without weather of its own (m/s, world x and z; `set_wind`) */
+  | { type: "setWind"; windXMs: number; windZMs: number }
+  | { type: "setOvertakingRules"; carIdx: number; rules: "none" | "drs-rear" | "straight-mode-2026" }
+  | { type: "setFuelUse"; carIdx: number; on: boolean }
+  /** `{waterMm, wetness, ambientC, wheelWaterMm?, windVxMs?, windVzMs?, lowGrip?, lineWaterMm?, trackTempC?}` */
+  | { type: "setWeather"; carIdx: number; json: string }
+  /** `{compound?, coldGarageStart?, coldPressurePsi?: {fl, fr, rl, rr}, camberDeg?: {front, rear}}` */
+  | { type: "setTyres"; carIdx: number; json: string }
+  /** `{packageDeg: [front, rear]}` */
+  | { type: "setAero"; carIdx: number; json: string }
+  /** `{inRace?, timeTrial?}` */
+  | { type: "setRaceSession"; carIdx: number; json: string }
+  | { type: "setDamageLevel"; carIdx: number; level: "off" | "reduced" | "full" };
+
+export type V4SessionInputType = V4SessionInput["type"];
+
+export const V4_SESSION_INPUT_TYPES: readonly V4SessionInputType[] = [
+  "loadCircuit",
+  "setAirDensity",
+  "setWind",
+  "setOvertakingRules",
+  "setFuelUse",
+  "setWeather",
+  "setTyres",
+  "setAero",
+  "setRaceSession",
+  "setDamageLevel",
+];
+
+export const isV4SessionInputType = (t: unknown): t is V4SessionInputType => typeof t === "string" && (V4_SESSION_INPUT_TYPES as readonly string[]).includes(t);
+
+/** The `WasmSimWorld` methods behind the inputs (crates/lc-wasm); each optional: an older build lacks them */
+export interface WasmSessionWorld {
+  load_circuit_json?(json: string): void;
+  set_air_density?(rho: number): void;
+  set_wind?(windXMs: number, windZMs: number): void;
+  set_overtaking_rules?(carIdx: number, rules: string): void;
+  set_fuel_use?(carIdx: number, on: boolean): void;
+  set_weather_json?(carIdx: number, json: string): void;
+  set_tyres_json?(carIdx: number, json: string): void;
+  set_aero_json?(carIdx: number, json: string): void;
+  set_race_session_json?(carIdx: number, json: string): void;
+  set_damage_level?(carIdx: number, level: string): void;
+  v4_coverage_json?(carIdx: number): string;
+}
+
+/**
+ * One input onto a world. False: this build has no entry point for it (nothing done); a refusal throws (the world's
+ * own error)
+ */
+export function applySessionInput(w: WasmSessionWorld, m: V4SessionInput): boolean {
+  switch (m.type) {
+    case "loadCircuit":
+      return w.load_circuit_json ? (w.load_circuit_json(m.json), true) : false;
+    case "setAirDensity":
+      return w.set_air_density ? (w.set_air_density(m.rho), true) : false;
+    case "setWind":
+      return w.set_wind ? (w.set_wind(m.windXMs, m.windZMs), true) : false;
+    case "setOvertakingRules":
+      return w.set_overtaking_rules ? (w.set_overtaking_rules(m.carIdx, m.rules), true) : false;
+    case "setFuelUse":
+      return w.set_fuel_use ? (w.set_fuel_use(m.carIdx, m.on), true) : false;
+    case "setWeather":
+      return w.set_weather_json ? (w.set_weather_json(m.carIdx, m.json), true) : false;
+    case "setTyres":
+      return w.set_tyres_json ? (w.set_tyres_json(m.carIdx, m.json), true) : false;
+    case "setAero":
+      return w.set_aero_json ? (w.set_aero_json(m.carIdx, m.json), true) : false;
+    case "setRaceSession":
+      return w.set_race_session_json ? (w.set_race_session_json(m.carIdx, m.json), true) : false;
+    case "setDamageLevel":
+      return w.set_damage_level ? (w.set_damage_level(m.carIdx, m.level), true) : false;
+  }
+}
+
+/** A message's fields checked as an input (the worker's guard against a malformed request); null when it is not one */
+export function sessionInputOf(m: Record<string, unknown>): V4SessionInput | null {
+  const t = m.type;
+  if (!isV4SessionInputType(t)) return null;
+  const car = m.carIdx;
+  const carOk = typeof car === "number" && Number.isInteger(car) && car >= 0 && car < 20;
+  const json = typeof m.json === "string" && m.json.length > 0;
+  const fin = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+  switch (t) {
+    case "loadCircuit":
+      return json ? { type: t, json: m.json as string } : null;
+    case "setAirDensity":
+      return fin(m.rho) && m.rho > 0 ? { type: t, rho: m.rho } : null;
+    case "setWind":
+      return fin(m.windXMs) && fin(m.windZMs) ? { type: t, windXMs: m.windXMs, windZMs: m.windZMs } : null;
+    case "setOvertakingRules":
+      return carOk && (m.rules === "none" || m.rules === "drs-rear" || m.rules === "straight-mode-2026") ? { type: t, carIdx: car as number, rules: m.rules } : null;
+    case "setFuelUse":
+      return carOk && typeof m.on === "boolean" ? { type: t, carIdx: car as number, on: m.on } : null;
+    case "setWeather":
+    case "setTyres":
+    case "setAero":
+    case "setRaceSession":
+      return carOk && json ? { type: t, carIdx: car as number, json: m.json as string } : null;
+    case "setDamageLevel":
+      return carOk && (m.level === "off" || m.level === "reduced" || m.level === "full") ? { type: t, carIdx: car as number, level: m.level } : null;
+  }
+}

@@ -12,8 +12,9 @@
  * Sidecar control: the track as its LCTG ground and LCTW walls in base64 (`loadTrack({ground, walls})`, as the WASM sim
  * gets them), or by id (`loadTrack({trackId})`: lc-desktop loads its own copy) when there are no buffers or they don't
  * fit in one sidecar message (`SIDECAR_MAX_MESSAGE_BYTES`); the rest as text-frame
- * requests (`applySetup` with the LCS4 bytes in base64, `registerCarConfig` with the config JSON, `spawnCar`, `setWaterMm`, `initTrackEvolution`, `step`, `stateHash`,
- * and `set_driver_aids` `{car_idx, json}`).
+ * requests (`applySetup` with the LCS4 bytes in base64, `registerCarConfig` with the config JSON, `spawnCar`, `setWaterMm`, `initTrackEvolution`, the session's inputs
+ * (`sessionInput`: `loadCircuit`, `setWeather` and the rest, session-inputs.ts, `{carIdx, ...}`), `v4Coverage`, `step`,
+ * `stateHash`, and `set_driver_aids` `{car_idx, json}`).
  * WASM control: the track from its collider buffers (`loadTrack({ground, walls})`), the rest as the worker defines.
  *
  * Worker-safe: no DOM, no three.js.
@@ -25,6 +26,7 @@ import { encodeTrackCollider, encodeTrackWalls } from "./track-codec";
 import { selectSimBackend, type SimBackend, type SimBackendEnv } from "./select-transport";
 import { encodeChassisSetupWire } from "./setup-wire";
 import { SidecarAbiMismatchError, SidecarTransport, type FfbStatus, type SidecarOptions, type SidecarState, type SidecarTimers } from "./sidecar-transport";
+import type { V4SessionInput } from "./session-inputs";
 import { missingForMt } from "./wasm-loader";
 import { WasmWorkerTransport, type SpawnPose, type WasmWorkerTransportOptions } from "./wasm-worker-transport";
 
@@ -76,6 +78,14 @@ export interface V4SimTransport {
   setWaterMm(waterMm: number): Promise<void>;
   /** The live track evolution: a lap of `trackLengthM`, the road at `baseTrackTempC` (°C); its 64 sectors reach the flux */
   initTrackEvolution(trackLengthM: number, baseTrackTempC: number): Promise<void>;
+  /**
+   * One of the session's inputs (session-inputs.ts: the circuit, the air, and per car the weather, tyres, aero package,
+   * race session, fuel use, overtaking aids and damage level): resolves true when the sim took it, false when it has no
+   * entry point for it (nothing done); rejects when the sim refuses it
+   */
+  sessionInput(input: V4SessionInput): Promise<boolean>;
+  /** Which V4 parts car `carIdx` runs, for a debug readout (`v4_coverage_json`'s object); null without the readout */
+  v4Coverage(carIdx: number): Promise<Record<string, unknown> | null>;
   /** `steps` fixed steps in lockstep; the HUD's `tick_seq` after them */
   step(steps: number): Promise<number>;
   /** The sim state's SHA-256 (hex) */
@@ -201,6 +211,17 @@ class SidecarV4 implements V4SimTransport {
     await this.sc.control("initTrackEvolution", { trackLengthM, baseTrackTempC });
   }
 
+  async sessionInput(input: V4SessionInput): Promise<boolean> {
+    const { type, ...body } = input;
+    await this.sc.control(type, body);
+    return true;
+  }
+
+  async v4Coverage(carIdx: number): Promise<Record<string, unknown> | null> {
+    const r = await this.sc.control("v4Coverage", { carIdx });
+    return r.coverage !== null && typeof r.coverage === "object" ? (r.coverage as Record<string, unknown>) : null;
+  }
+
   async step(steps: number): Promise<number> {
     const r = await this.sc.control("step", { steps });
     if (typeof r.tickSeq !== "number") throw new Error("sidecar step ack carries no tickSeq");
@@ -277,6 +298,14 @@ class WasmV4 implements V4SimTransport {
 
   initTrackEvolution(trackLengthM: number, baseTrackTempC: number): Promise<void> {
     return this.t.initTrackEvolution(trackLengthM, baseTrackTempC);
+  }
+
+  sessionInput(input: V4SessionInput): Promise<boolean> {
+    return this.t.sessionInput(input);
+  }
+
+  v4Coverage(carIdx: number): Promise<Record<string, unknown> | null> {
+    return this.t.v4Coverage(carIdx);
   }
 
   step(steps: number): Promise<number> {

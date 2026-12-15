@@ -24,6 +24,10 @@
  *               `set_driver_aids` (nothing done: the car drives on raw inputs)
  *   setWaterMm  {waterMm}
  *   initTrackEvolution {trackLengthM, baseTrackTempC}   the live track evolution (64 sectors into the flux)
+ *   loadCircuit, setAirDensity, setWind, setOvertakingRules, setFuelUse, setWeather, setTyres, setAero,
+ *               setRaceSession, setDamageLevel   the session's inputs (session-inputs.ts, the native sidecar's names and
+ *               bodies); ack {applied}: false on a build without the entry point (nothing done)
+ *   v4Coverage  {carIdx}            ack {coverage}: which V4 parts the car runs (`v4_coverage_json`), null without it
  *   step        {steps}             N fixed steps with the newest command, in lockstep; ack {tickSeq}
  *   stateHash   {}                  ack {hex}
  *   dispose     {}                  a zero-force FFB sample, `world.free()`, ack {zeroForce: true}, then the worker closes
@@ -58,6 +62,7 @@ import {
 } from "./abi";
 import type { TrackColliderBuffers, TrackWallBuffers } from "../f12026-car/TrackColliderQuery";
 import { encodeTrackCollider, encodeTrackWalls } from "./track-codec";
+import { applySessionInput, isV4SessionInputType, sessionInputOf } from "./session-inputs";
 import { AbiMismatchError, loadSimWasm, type LoadSimWasmOptions, type LoadedSimWasm, type SimWasmMode, type WasmSimWorldLike } from "./wasm-loader";
 
 // ---- the copy-mode frame: poses (all 20 cars), HUD, flux, then the new FFB samples as f32
@@ -424,6 +429,17 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
         takeCommand();
         return { tickSeq: run(steps) };
       }
+      case "v4Coverage": {
+        const w = need();
+        const car = carIndex(m.carIdx);
+        const read = w.v4_coverage_json;
+        if (typeof read !== "function") return { coverage: null };
+        let json = "";
+        call(() => {
+          json = read.call(w, car);
+        });
+        return { coverage: JSON.parse(json) as unknown };
+      }
       case "stateHash": {
         const w = need();
         let hex = "";
@@ -446,8 +462,19 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
         }
         return { zeroForce: true };
       }
-      default:
+      default: {
+        if (isV4SessionInputType(m.type)) {
+          const w = need();
+          const input = sessionInputOf(m as Record<string, unknown>);
+          if (input === null) throw new RequestError("bad-request", `${m.type}: a field is missing or of the wrong shape`);
+          let applied = false;
+          call(() => {
+            applied = applySessionInput(w, input);
+          });
+          return { applied };
+        }
         throw new RequestError("bad-request", `unknown message ${m.type}`);
+      }
     }
   }
 

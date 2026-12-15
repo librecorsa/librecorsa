@@ -27,6 +27,7 @@ import { linkNativeFfbSuppression, type WebHidFfb } from "./input/webhid-ffb";
 import type { ChassisSetup } from "./sim/car-setup";
 import { clampChassisToCarSheet } from "./sim/setup-sheet";
 import type { InputCommandView } from "./sim/transport/abi";
+import type { V4SessionInput } from "./sim/transport/session-inputs";
 import type { SimBackend, SimBackendEnv } from "./sim/transport/select-transport";
 import { createV4SimTransport, type FfbStatus, type SpawnPose, type V4SimTransport, type V4TrackLoad, type V4TransportOptions } from "./sim/transport/v4-transport";
 import { V4FrameCoordinator, type TrackFluxFactory, type V4FrameTick } from "./render/v4-session-hook";
@@ -200,6 +201,16 @@ export class V4DriveController {
   /** The live track evolution after the track: its 64 sectors reach the flux the road reads */
   async initTrackEvolution(trackLengthM: number, baseTrackTempC: number): Promise<void> {
     return this.live().initTrackEvolution(trackLengthM, baseTrackTempC);
+  }
+
+  /** One of the session's inputs (session-inputs.ts); false when the sim has no entry point for it */
+  async sessionInput(input: V4SessionInput): Promise<boolean> {
+    return this.live().sessionInput(input);
+  }
+
+  /** Which V4 parts car `carIdx` runs (null without the readout) */
+  async v4Coverage(carIdx: number): Promise<Record<string, unknown> | null> {
+    return this.live().v4Coverage(carIdx);
   }
 
   async step(steps: number): Promise<number> {

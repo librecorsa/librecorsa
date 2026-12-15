@@ -12,6 +12,7 @@
  * copy that lacks them).
  */
 import { EXPECTED_ABI_SHA256, SAB_TOTAL_BYTES } from './abi';
+import type { WasmSessionWorld } from './session-inputs';
 
 export type SimWasmMode = 'mt' | 'st';
 
@@ -115,7 +116,7 @@ export function recommendedGridCap(mode: SimWasmMode, hc?: number): number {
  *   ret  the HudFrame's `tick_seq` after the steps
  * `steps` is 1..1000 fixed steps of `FIXED_DT_S`; the worker never calls it with 0. Other image bytes may hold anything.
  */
-export interface WasmSimWorldLike {
+export interface WasmSimWorldLike extends WasmSessionWorld {
   /** An `LCTG` v1 ground (track-codec.ts) */
   load_track_lctg(bytes: Uint8Array): void;
   /** An `LCTW` v1 wall set */
@@ -141,6 +142,7 @@ export interface WasmSimWorldLike {
    * the buffer's track flux from the next step. Optional only so an older build is refused by the worker, not by a TypeError
    */
   init_track_evolution?(trackLengthM: number, baseTrackTempC: number): void;
+  // (the session's inputs and the V4 coverage readout: `WasmSessionWorld`, session-inputs.ts)
   step_500hz(sabBytes: Uint8Array, steps: number): number;
   /** SHA-256 of the canonical sim state, 64 lowercase hex digits */
   state_sha256_hex(): string;
