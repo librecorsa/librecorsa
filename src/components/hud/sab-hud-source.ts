@@ -31,6 +31,7 @@ import {
   type AcquiredSlot,
 } from "@/lib/sim/transport/abi";
 import type { HotTelemetrySource } from "./hot-hud-writer";
+import type { V4LapClock } from "@/lib/sim/v4-lap-clock";
 
 /** Samples in each trace ring: 4 s at 60 Hz */
 export const TRACE_LEN = 240;
@@ -316,6 +317,16 @@ export class SabHudRuntime implements HotTelemetrySource {
     this.lapLengthM = Number.isFinite(lengthM) && lengthM > 0 ? lengthM : 0;
   }
 
+  /**
+   * Where the lap times come from: a lap clock (v4-lap-clock.ts) while the sim's HUD frame carries none. Each poll that
+   * takes a new frame gives it the frame's sim time and distance along the lap, then the lap count, lap times, sectors
+   * and lap validity are the clock's; null: the frame's
+   */
+  setLapClock(clock: V4LapClock | null): void {
+    this.lapClock = clock;
+  }
+  private lapClock: V4LapClock | null = null;
+
   stop(): void {
     if (!this.running) return;
     this.running = false;
@@ -405,18 +416,24 @@ export class SabHudRuntime implements HotTelemetrySource {
       m.trackProgress = p - Math.floor(p);
     }
     m.lateralOffsetM = dv.getFloat32(fb + F.lateral_offset_m.offset, true);
-    m.lapCount = dv.getUint16(fb + F.lap_count.offset, true);
-    m.currentLapTimeMs = dv.getFloat64(fb + F.current_lap_ms.offset, true);
+    const clock = this.lapClock;
+    if (clock) {
+      clock.reading[0] = r.simTimeS;
+      clock.reading[1] = m.trackDistanceM;
+      clock.step();
+    }
+    m.lapCount = clock ? clock.lapCount : dv.getUint16(fb + F.lap_count.offset, true);
+    m.currentLapTimeMs = clock ? clock.currentLapTimeMs : dv.getFloat64(fb + F.current_lap_ms.offset, true);
     // These slots hold number | null: every store, and even comparing a double with one, boxes a number. Compare
     // with the last values as doubles instead (-1 for none) and store only on a change, about once a lap
     const laps = this.lapCache;
-    const last = dv.getFloat64(fb + F.last_lap_ms.offset, true);
+    const last = clock ? (clock.lastLapTimeMs ?? -1) : dv.getFloat64(fb + F.last_lap_ms.offset, true);
     const lastKey = hasLap(last) ? last : -1;
     if (lastKey !== laps[0]) {
       laps[0] = lastKey;
       m.lastLapTimeMs = lastKey < 0 ? null : last;
     }
-    const best = dv.getFloat64(fb + F.best_lap_ms.offset, true);
+    const best = clock ? (clock.bestLapTimeMs ?? -1) : dv.getFloat64(fb + F.best_lap_ms.offset, true);
     const bestKey = hasLap(best) ? best : -1;
     if (bestKey !== laps[1]) {
       laps[1] = bestKey;
@@ -424,8 +441,12 @@ export class SabHudRuntime implements HotTelemetrySource {
     }
     const valid = dv.getUint32(fb + F.sector_times_ms_valid.offset, true);
     for (let i = 0; i < 3; i++) {
-      m.sectorTimesMs[i] = valid & (1 << i) ? dv.getFloat32(fb + F.sector_times_ms.offset + i * F.sector_times_ms.stride, true) : 0;
-      const sector = dv.getFloat32(fb + F.best_sector_times_ms.offset + i * F.best_sector_times_ms.stride, true);
+      m.sectorTimesMs[i] = clock
+        ? clock.sectorTimesMs[i]
+        : valid & (1 << i)
+          ? dv.getFloat32(fb + F.sector_times_ms.offset + i * F.sector_times_ms.stride, true)
+          : 0;
+      const sector = clock ? (clock.bestSectorTimesMs[i] ?? -1) : dv.getFloat32(fb + F.best_sector_times_ms.offset + i * F.best_sector_times_ms.stride, true);
       const sectorKey = hasLap(sector) ? sector : -1;
       if (sectorKey !== laps[2 + i]) {
         laps[2 + i] = sectorKey;
@@ -433,7 +454,11 @@ export class SabHudRuntime implements HotTelemetrySource {
       }
     }
     const flags = dv.getUint32(fb + F.flag_bits.offset, true);
-    m.lapInvalid = (flags & HUD_FLAG.LAP_INVALID) !== 0;
+    m.lapInvalid = clock ? clock.lapInvalid : (flags & HUD_FLAG.LAP_INVALID) !== 0;
+    if (clock) {
+      m.lastLapValid = clock.lastLapValid;
+      m.outLap = clock.outLap;
+    }
     m.engineStalled = (flags & HUD_FLAG.ENGINE_STALLED) !== 0;
 
     // Per corner, FL FR RL RR. The band temperatures are listed left to right as seen from behind (`Band3`): a left

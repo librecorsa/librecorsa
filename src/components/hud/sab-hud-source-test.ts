@@ -9,7 +9,8 @@
  *  2. The hot writer over fake leaf nodes: no React render, and a poll whose tick_seq didn't move writes nothing
  *  3. A torn read is retried; a single-frame buffer (the sidecar's) reads; the injected scheduler drives polling
  *  4. The canvas layer draws its five widgets over the 600 ticks on a spy context, LTR, with no DOM
- *  5. poll() allocates nothing, with or without a new frame; neither file touches the DOM or three.js; the layer takes
+ *  5. Lap times from a lap clock driven by the frames' sim time and distance (setLapClock) in place of the frame's, and back
+ *  6. poll() allocates nothing, with or without a new frame (and reading a lap clock); neither file touches the DOM or three.js; the layer takes
  *     a CanvasRenderingContext2D or an OffscreenCanvasRenderingContext2D (checked by the type checker)
  */
 import { readFileSync } from "node:fs";
@@ -30,6 +31,7 @@ import {
 import { HotHudWriter, type HotField, type HotNode } from "./hot-hud-writer";
 import { RADAR_CONTACTS, SabHudRuntime, TRACE_LEN, type HudScheduler } from "./sab-hud-source";
 import { HudCanvasLayer, LED_COUNT, type Canvas2DLike } from "./hud-canvas-layer";
+import { V4LapClock } from "@/lib/sim/v4-lap-clock";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 let checks = 0;
@@ -522,6 +524,49 @@ function main(): void {
     check("no scheduler: start() is false", new SabHudRuntime(sab, baseTelemetry(), { scheduler: null }).start() === false);
   });
 
+  run("lap times from a lap clock the frames drive (V4 frames carry none)", () => {
+    const buf = new ArrayBuffer(HudFrame.size);
+    const lr = new SabHudRuntime(buf, baseTelemetry(), { scheduler: null });
+    const fv = new HudFrameView(buf, 0);
+    writeFrame(fv, 7);
+    const clock = new V4LapClock({ lapLengthM: 3000, sectorStartsM: [1000, 2000] });
+    lr.setLapClock(clock);
+    // Two laps at 60 m/s from 100 m before the line, a frame each 1/60 s: 50 s laps, timed from the frames' sim time
+    // and distance along the lap
+    let t = 0;
+    for (let i = 0; i <= 6200; i++) {
+      t = i / 60;
+      fv.set(F.sim_time_s, t);
+      fv.set(F.track_s_m, (2900 + 60 * t) % 3000);
+      fv.set(F.tick_seq, 8 + i);
+      lr.poll();
+    }
+    clock.invalidate();
+    fv.set(F.tick_seq, 7000);
+    fv.set(F.sim_time_s, t + 1 / 60);
+    lr.poll();
+    const m = lr.getSnapshot();
+    check(
+      "the clock's lap count, times, sectors and validity, not the frame's",
+      m.lapCount === clock.lapCount &&
+        m.lapCount === 2 &&
+        Math.abs((m.lastLapTimeMs ?? 0) - 50_000) < 0.5 &&
+        m.currentLapTimeMs === clock.currentLapTimeMs &&
+        m.lastLapTimeMs === clock.lastLapTimeMs &&
+        m.bestLapTimeMs === clock.bestLapTimeMs &&
+        m.sectorTimesMs.every((x, i) => x === clock.sectorTimesMs[i]) &&
+        m.bestSectorTimesMs.every((x, i) => x === clock.bestSectorTimesMs[i]) &&
+        m.lapInvalid === true &&
+        m.lastLapValid === true &&
+        m.outLap === false,
+      `${m.lapCount} ${m.currentLapTimeMs} ${m.lastLapTimeMs} ${m.bestLapTimeMs} ${m.sectorTimesMs} ${m.bestSectorTimesMs} ${m.lapInvalid} ${m.outLap}`,
+    );
+    lr.setLapClock(null);
+    fv.set(F.tick_seq, 7001);
+    lr.poll();
+    check("setLapClock(null): the frame's again", mismatches(lr, fv).length === 0, mismatches(lr, fv).slice(0, 3).join(" | "));
+  });
+
   run("poll() allocates nothing, with or without a new frame", () => {
     v8.setFlagsFromString("--expose-gc");
     const gc = vm.runInNewContext("gc") as () => void;
@@ -570,6 +615,15 @@ function main(): void {
     console.log(`      per poll: ${changed.toFixed(2)} B with a new frame (publishing alone ${base.toFixed(2)} B), ${unchanged.toFixed(2)} B without`);
     check("a poll with a new frame allocates < 2 B", changed < 2, `${changed.toFixed(2)} B`);
     check("a poll without one allocates < 2 B", unchanged < 2, `${unchanged.toFixed(2)} B`);
+    // The same with the lap times from a lap clock
+    // (the prepared frames' sim times go round: the clock restarts on each, and times a lap where they run on)
+    const clock = new V4LapClock({ lapLengthM: 3000, sectorStartsM: [1000, 2000] });
+    rt.setLapClock(clock);
+    for (let w = 0; w < 3; w++) perIter(true, true);
+    const clocked = perIter(true, true) - perIter(false, true);
+    rt.setLapClock(null);
+    console.log(`      per poll with a lap clock: ${clocked.toFixed(2)} B`);
+    check("a poll reading a lap clock allocates < 2 B", clocked < 2, `${clocked.toFixed(2)} B`);
   });
 
   run("no DOM, no three.js in the runtime or the canvas layer", () => {

@@ -448,6 +448,10 @@ if (process.env.V4VB_ALLOC === "full" && allocGc) {
     currentLapTimeMs: 12345,
     lastLapTimeMs: 100000,
     bestLapTimeMs: 99000,
+    sectorTimesMs: [31000, 33000, 36000],
+    bestSectorTimesMs: [30500, null, 35000],
+    lastLapValid: false,
+    outLap: false,
   } as unknown as V4HudReadings;
   const raw = { simTimeS: 10, flagBits: HUD_FLAG.TC_ACTIVE, wheelRpm: new Float32Array([100, 100, 600, 600]) };
   const b = new V4VisualBridge();
@@ -467,6 +471,7 @@ if (process.env.V4VB_ALLOC === "full" && allocGc) {
   check("9. lateral g as the HUD runtime gives it (+ right: the sim's +0.6 toward the left is −0.6), longitudinal g, slips, loads from the HUD", t.lateralG === -0.6 && t.longitudinalG === 0.3 && t.wheelSlipRatios[3] === 0.04 && t.wheelSlipAnglesDeg[2] === 3 && t.wheelLoadsN[2] === 5000);
   check("9. the stall, the lap's distance, progress, validity and lateral offset from the HUD", t.engineStalled === false && t.trackDistanceM === 2800 && t.trackProgress === 0.52 && t.lapInvalid === false && t.lateralOffsetM === -1.5);
   check("9. the lap count and times, fuel, tyre temperatures, wear and pressures, the force feedback's torque from the HUD", t.lapCount === 3 && t.currentLapTimeMs === 12345 && t.lastLapTimeMs === 100000 && t.bestLapTimeMs === 99000 && t.fuelKg === 40 && t.tireTempsC[3] === 93 && t.tireWearPct[1] === 2 && t.tirePressuresPsi![2] === 25 && t.ffbTorqueNorm === -0.3);
+  check("9. the sectors, best sectors, the last lap's validity and the out lap from the HUD (V4's lap clock)", t.sectorTimesMs[2] === 36000 && t.bestSectorTimesMs[0] === 30500 && t.bestSectorTimesMs[1] === null && t.lastLapValid === false && t.outLap === false);
   check("9. the shaft: the rear wheels' 600 rpm (62.83 rad/s), not the stopped shadow's 0", near(t.driveshaftRadS!, (600 * Math.PI) / 30, 1e-9));
   const fwd = { ...shadow(), drivenWheels: [0, 1] as const };
   at([0, 0, 0, 0], raw, fwd);

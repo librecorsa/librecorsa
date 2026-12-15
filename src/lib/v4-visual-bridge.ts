@@ -102,6 +102,10 @@ export type V4HudReadings = Pick<CarTelemetry, "mgukPowerKw" | "ersBatteryPercen
       | "currentLapTimeMs"
       | "lastLapTimeMs"
       | "bestLapTimeMs"
+      | "sectorTimesMs"
+      | "bestSectorTimesMs"
+      | "lastLapValid"
+      | "outLap"
     >
   >;
 
@@ -452,7 +456,7 @@ export class V4VisualBridge {
   }
 
   /**
-   * The lap's count and times, fuel, tyre temperatures, wear and pressures and the force feedback's torque from the HUD
+   * The lap's count, times, sectors and validity, fuel, tyre temperatures, wear and pressures and the force feedback's torque from the HUD
    * frame (a method of its own: one long one stopped being optimised whole, and boxed its numbers)
    */
   private hudLapAndTyres(t: CarTelemetry, hud: V4HudReadings): void {
@@ -466,6 +470,10 @@ export class V4VisualBridge {
     // (number | null: stored only when it changes, about once a lap, as the HUD runtime does: a store boxes a number)
     if (hud.lastLapTimeMs !== undefined && t.lastLapTimeMs !== hud.lastLapTimeMs) t.lastLapTimeMs = hud.lastLapTimeMs;
     if (hud.bestLapTimeMs !== undefined && t.bestLapTimeMs !== hud.bestLapTimeMs) t.bestLapTimeMs = hud.bestLapTimeMs;
+    if (hud.sectorTimesMs) t.sectorTimesMs = hud.sectorTimesMs;
+    if (hud.bestSectorTimesMs) t.bestSectorTimesMs = hud.bestSectorTimesMs;
+    if (hud.lastLapValid !== undefined) t.lastLapValid = hud.lastLapValid;
+    if (hud.outLap !== undefined) t.outLap = hud.outLap;
   }
 
   /**
