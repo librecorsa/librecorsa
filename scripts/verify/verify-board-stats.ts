@@ -729,7 +729,7 @@ async function main(): Promise<void> {
       const before = await read(`&version=${PHYSICS_VERSION}`);
       check(
         'restart: every car\'s board is the restarted one, the board before it kept',
-        now.laps.map((r) => r.name).join() === 'Post Fix,Post Fix Gt3' && now.current?.lc26 === 1539 && now.current?.['amg-gt3'] === 1009 &&
+        now.laps.map((r) => r.name).join() === 'Post Fix,Post Fix Gt3' && now.current?.lc26 === 1540 && now.current?.['amg-gt3'] === 1010 &&
           before.laps.map((r) => r.name).join() === 'Pre Fix,Pre Fix Two,Pre Fix Gt3' && before.current?.lc26 === LC26,
         `${now.laps.map((r) => r.name).join()} | ${before.laps.map((r) => r.name).join()}`
       );
