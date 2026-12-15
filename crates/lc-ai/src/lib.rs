@@ -27,6 +27,7 @@ pub mod obb;
 pub mod planner;
 pub mod session;
 pub mod spline;
+pub mod v4_calibration;
 pub mod world;
 
 pub use world::{CarSlot, Ground, MAX_GRID_CARS, MAX_STEPS_PER_CALL, RoadFrame, SimWorld, WorldError};

@@ -422,6 +422,8 @@ pub struct SimWorld {
     overtaking: [OvertakingRules; MAX_GRID_CARS],
     /// The fuel flow of each registered car (`vehicle_code`), from its envelope's `fuel`.
     fuel_flows: Vec<(u32, FuelFlow)>,
+    /// Each registered code's car id (its envelope's `carId`), for [`crate::v4_calibration`].
+    car_ids: Vec<(u32, Option<String>)>,
     /// Whether each grid place's fuel burns (kept for a car spawned later).
     fuel_use: [bool; MAX_GRID_CARS],
     /// Each grid place's weather, tyres, aero package, race session and damage level (`crate::session`).
@@ -464,6 +466,7 @@ impl SimWorld {
             circuit: None,
             overtaking: [OvertakingRules::None; MAX_GRID_CARS],
             fuel_flows: Vec::new(),
+            car_ids: Vec::new(),
             fuel_use: [false; MAX_GRID_CARS],
             weather: [None; MAX_GRID_CARS],
             tyres: [TyreChoice::default(); MAX_GRID_CARS],
@@ -1370,11 +1373,11 @@ fn finite32(x: f64) -> f32 {
 
 /// A registration's config and garage tables: a bare config, or a `{"config", "garage"}` envelope (a config has no
 /// `config` field: it refuses unknown fields, so the two never mix).
-fn registered_car_of_json(json: &str) -> Result<(CarPhysicsConfig, GarageTables, FuelFlow), WorldError> {
+fn registered_car_of_json(json: &str) -> Result<(CarPhysicsConfig, GarageTables, FuelFlow, Option<String>), WorldError> {
     if let Ok(serde_json::Value::Object(mut obj)) = serde_json::from_str::<serde_json::Value>(json)
         && obj.get("config").is_some_and(serde_json::Value::is_object)
     {
-        if let Some(k) = obj.keys().find(|k| *k != "config" && *k != "garage" && *k != "fuel") {
+        if let Some(k) = obj.keys().find(|k| !["config", "garage", "fuel", "carId"].contains(&k.as_str())) {
             return Err(WorldError::Garage(GarageError(format!("envelope has no field {k:?}"))));
         }
         let garage = match obj.get("garage") {
@@ -1385,11 +1388,16 @@ fn registered_car_of_json(json: &str) -> Result<(CarPhysicsConfig, GarageTables,
             None | Some(serde_json::Value::Null) => FuelFlow::default(),
             Some(f) => FuelFlow::from_json_value(f).map_err(|e| WorldError::Garage(GarageError(e)))?,
         };
+        let car_id = match obj.get("carId") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(serde_json::Value::String(id)) if !id.is_empty() => Some(id.clone()),
+            Some(_) => return Err(WorldError::Garage(GarageError("carId: not a non-empty string".to_string()))),
+        };
         let config = CarPhysicsConfig::from_json_value(obj.remove("config").unwrap_or_default()).map_err(WorldError::Config)?;
-        return Ok((config, garage, fuel));
+        return Ok((config, garage, fuel, car_id));
     }
     // A bare config, read from the text as before
-    Ok((CarPhysicsConfig::from_json_str(json).map_err(WorldError::Config)?, GarageTables::REGISTERED_DEFAULT, FuelFlow::default()))
+    Ok((CarPhysicsConfig::from_json_str(json).map_err(WorldError::Config)?, GarageTables::REGISTERED_DEFAULT, FuelFlow::default(), None))
 }
 
 /// A built-in car's fuel flow (its TS profile's): the AMG GT3's `fuelFlowKgS`; the LC26's profile gives none.
@@ -1479,18 +1487,24 @@ impl SimWorld {
     ///
     /// - a bare `CarPhysicsConfig`, which gets [`GarageTables::REGISTERED_DEFAULT`] (a 30 kg fuel load, the 12.6
     ///   steering ratio, no static toe, the diff set in the garage), or
-    /// - an envelope `{"config": CarPhysicsConfig, "garage": {...}}` (`v4-aids-serializer.ts`
-    ///   `serializeCarConfigEnvelopeJson`), `garage` optional, read by [`GarageTables::from_json_value`].
+    /// - an envelope `{"config": CarPhysicsConfig, "garage": {...}, "fuel": {...}, "carId": "..."}`
+    ///   (`v4-aids-serializer.ts` `serializeCarConfigEnvelopeJson`), every field but `config` optional: `garage` read
+    ///   by [`GarageTables::from_json_value`], `fuel` by [`FuelFlow::from_json_value`], and `carId` the car's model id
+    ///   (`"lc25"`, `"oreca-07"`, …), by which a car spawned on V4 gets V4's own values ([`crate::v4_calibration`]).
     ///
     /// # Errors
     /// [`WorldError::Config`] when the JSON (or the envelope's `config`) is not a car config, [`WorldError::Garage`]
-    /// when the envelope has a field other than `config` and `garage` or its `garage` does not read. The car
-    /// registered before stays.
+    /// when the envelope has another field, its `garage` or `fuel` does not read, or its `carId` is not a non-empty
+    /// string. The car registered before stays.
     pub fn register_car_config_json(&mut self, vehicle_code: u32, json: &str) -> Result<(), WorldError> {
-        let (config, garage, fuel) = registered_car_of_json(json)?;
+        let (config, garage, fuel, car_id) = registered_car_of_json(json)?;
         match self.fuel_flows.iter_mut().find(|(c, _)| *c == vehicle_code) {
             Some(entry) => entry.1 = fuel,
             None => self.fuel_flows.push((vehicle_code, fuel)),
+        }
+        match self.car_ids.iter_mut().find(|(c, _)| *c == vehicle_code) {
+            Some(entry) => entry.1 = car_id,
+            None => self.car_ids.push((vehicle_code, car_id)),
         }
         match self.configs.iter_mut().find(|(c, ..)| *c == vehicle_code) {
             Some(entry) => {
@@ -1581,6 +1595,12 @@ impl SimWorld {
             return Err(WorldError::BadPose);
         }
         let builtin = builtin_car(vehicle_code);
+        // The car's id (a registration's `carId`, else the built-in's), for V4's own values
+        let car_id: Option<String> = match self.car_ids.iter().find(|(c, _)| *c == vehicle_code) {
+            Some((_, id)) => id.clone(),
+            None if self.configs.iter().any(|(c, ..)| *c == vehicle_code) => None,
+            None => builtin.map(|b| b.model_id.to_string()),
+        };
         // A registration's config and tables, else the built-in car's
         let (config, tables) = match self.configs.iter().find(|(c, ..)| *c == vehicle_code) {
             Some((_, c, g)) => (c.clone(), *g),
@@ -1624,6 +1644,12 @@ impl SimWorld {
         CircuitRules::apply_to(self.circuit.as_deref(), self.overtaking[idx], &mut v);
         // Race control's low-grip call, heard (as no call) by every car on the 2026 rules, as the TS sets it each tick
         apply_low_grip(&mut v, weather.is_some_and(|w| w.low_grip), self.overtaking[idx]);
+        // V4's own curing for the car's measured compounds
+        if v.model == PhysicsModel::V4 && let Some(id) = car_id.as_deref() {
+            for (compound, cure) in crate::v4_calibration::cure_laws(id) {
+                v.set_v4_cure(compound, Some(cure));
+            }
+        }
         v.reset(x, z, yaw_rad, speed_ms, false, self.ground.query(), self.walls.as_ref().map(|w| w as &dyn WallQuery));
         // The set's cold pressures over the compound's own, and a cold start spent once the car is out (`resetToStartGrid`)
         tyres.apply_cold_pressures(&mut v);
