@@ -25,6 +25,7 @@ pub mod fuel;
 pub mod js;
 pub mod obb;
 pub mod planner;
+pub mod session;
 pub mod spline;
 pub mod world;
 

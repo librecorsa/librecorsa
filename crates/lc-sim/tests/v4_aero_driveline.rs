@@ -206,9 +206,10 @@ fn aero_4d_map_stall_yaw_and_clicks() {
 
         // Wing clicks shift the balance: +5 front clicks load the front, +5 rear clicks the rear
         let mut m = map.clone();
-        m.set_clicks([5.0, 0.0]);
+        let click = lc_sim::v4::aero_v4::WING_CLICK_DEG;
+        m.set_trim_deg([5.0 * click[0], 0.0]);
         let f5 = m.sample(tf, tr, 0.0, 0.0);
-        m.set_clicks([0.0, 5.0]);
+        m.set_trim_deg([0.0, 5.0 * click[1]]);
         let r5 = m.sample(tf, tr, 0.0, 0.0);
         let bal = |s: &lc_sim::v4::aero_v4::AeroSample4D| 100.0 * s.cl_a_front / (s.cl_a_front + s.cl_a_rear);
         println!(
@@ -228,7 +229,7 @@ fn aero_4d_map_stall_yaw_and_clicks() {
         let sweep: Vec<String> = [-6.0, -4.0, -2.0, 0.0, 2.0, 4.0, 6.0]
             .iter()
             .map(|&k| {
-                m.set_clicks([k, 0.0]);
+                m.set_trim_deg([k * click[0], 0.0]);
                 format!("{k:+.0}: {:.3}", m.sample(tf, tr, 0.0, 0.0).cl_a_front)
             })
             .collect();

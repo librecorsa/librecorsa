@@ -48,6 +48,7 @@ use crate::control::{AiCarControl, AiControlCarState, KNOCK_LATERAL_MS, KNOCK_WA
 use crate::driver::{AiDriverConfig, AiDriverState, CarProjection};
 use crate::driver_aids::{DriverAids, DriverAidsConfig, DriverDevices};
 use crate::fuel::FuelFlow;
+use crate::session::{AeroChoice, RaceSession, TyreChoice, WeatherSample, apply_low_grip, parse_damage_level};
 use crate::planner::DrivePlan;
 use crate::spline::AiTrack;
 use crate::damage::{
@@ -423,6 +424,12 @@ pub struct SimWorld {
     fuel_flows: Vec<(u32, FuelFlow)>,
     /// Whether each grid place's fuel burns (kept for a car spawned later).
     fuel_use: [bool; MAX_GRID_CARS],
+    /// Each grid place's weather, tyres, aero package, race session and damage level (`crate::session`).
+    weather: [Option<WeatherSample>; MAX_GRID_CARS],
+    tyres: [TyreChoice; MAX_GRID_CARS],
+    aero: [AeroChoice; MAX_GRID_CARS],
+    race: [RaceSession; MAX_GRID_CARS],
+    damage_levels: [DamageLevel; MAX_GRID_CARS],
 }
 
 impl SimWorld {
@@ -458,6 +465,11 @@ impl SimWorld {
             overtaking: [OvertakingRules::None; MAX_GRID_CARS],
             fuel_flows: Vec::new(),
             fuel_use: [false; MAX_GRID_CARS],
+            weather: [None; MAX_GRID_CARS],
+            tyres: [TyreChoice::default(); MAX_GRID_CARS],
+            aero: [AeroChoice::default(); MAX_GRID_CARS],
+            race: [RaceSession::default(); MAX_GRID_CARS],
+            damage_levels: [DamageLevel::default(); MAX_GRID_CARS],
         }
     }
 
@@ -880,12 +892,13 @@ impl SimWorld {
         }
     }
 
-    /// The wind over the circuit (m/s, world x and z) for every car now and every car spawned later, and, under V4,
-    /// the drift of their wake trails. Not finite is taken as calm.
+    /// The wind over the circuit (m/s, world x and z) for every car now and every car spawned later that has no
+    /// weather of its own ([`Self::set_weather_json`]), and, under V4, the drift of the wake trails. Not finite is
+    /// taken as calm.
     pub fn set_wind(&mut self, wind_x_ms: f64, wind_z_ms: f64) {
         let f = |x: f64| if x.is_finite() { x } else { 0.0 };
         self.wind_xz = [f(wind_x_ms), f(wind_z_ms)];
-        for s in &mut self.slots {
+        for s in self.slots.iter_mut().filter(|s| self.weather[usize::from(s.car_index)].is_none()) {
             s.vehicle.wind_world = Vec3::new(self.wind_xz[0], 0.0, self.wind_xz[1]);
         }
     }
@@ -956,14 +969,16 @@ impl SimWorld {
     }
 
     /// The circuit's air (kg/m³, as [`crate::spline::circuit_air_density_at`] gives it) for every car now and every
-    /// car spawned later. Not finite or not above 0 is refused (nothing changes).
+    /// car spawned later; for a car with its own weather ([`Self::set_weather_json`]) this is the air at 27 °C, scaled
+    /// to its sample's temperature. Not finite or not above 0 is refused (nothing changes).
     pub fn set_air_density(&mut self, rho: f64) {
         if !(rho.is_finite() && rho > 0.0) {
             return;
         }
         self.air_density = Some(rho);
         for s in &mut self.slots {
-            s.vehicle.air_density = rho;
+            // A car with its own weather has the air at its sample's temperature
+            s.vehicle.air_density = self.weather[usize::from(s.car_index)].map_or(rho, |w| w.air_density(rho));
         }
     }
 
@@ -1576,24 +1591,44 @@ impl SimWorld {
         };
         let tables = Some(tables);
         let mut g = SlotGarage { base: SetupBase::of(&config), tables, chassis: ChassisSetup::default() };
+        let rho_27 = self.air_density.unwrap_or(config.aero.air_density);
+        let (weather, tyres) = (self.weather[idx], self.tyres[idx]);
         let mut options = VehiclePhysicsOptions::new(config);
         options.model = self.physics_model;
         if let Some(rho) = self.air_density {
             options.air_density = Some(rho);
+        }
+        // The place's compound and air, so the start state is built on them
+        options.compound = tyres.compound.map(|c| options.config.compound_for_slot(c));
+        if let Some(w) = weather {
+            options.air_density = Some(w.air_density(rho_27));
+            options.ambient_c = Some(w.ambient_c);
+            options.track_temp_c = w.track_temp_c;
         }
         let mut v = VehiclePhysics::new(options);
         v.water_mm = self.water_mm;
         if self.wind_xz != [0.0; 2] {
             v.wind_world = Vec3::new(self.wind_xz[0], 0.0, self.wind_xz[1]);
         }
+        if let Some(w) = weather {
+            w.apply_to(&mut v, rho_27, self.overtaking[idx]);
+        }
+        v.cold_garage_start = tyres.cold_garage_start;
+        tyres.apply_camber(&mut v);
         if let Some(t) = tables {
             v.set_fuel_mass(t.starting_fuel_kg(0.0));
+            v.set_v4_wing_click_deg(t.wing_click_deg);
         }
+        v.set_v4_aero_package_deg(self.aero[idx].package_deg);
         apply_chassis_setup(&mut v, &mut g, &self.setups[idx].unwrap_or_default());
         CircuitRules::apply_to(self.circuit.as_deref(), self.overtaking[idx], &mut v);
         v.reset(x, z, yaw_rad, speed_ms, false, self.ground.query(), self.walls.as_ref().map(|w| w as &dyn WallQuery));
+        // The set's cold pressures over the compound's own, and a cold start spent once the car is out (`resetToStartGrid`)
+        tyres.apply_cold_pressures(&mut v);
+        v.cold_garage_start = false;
+        self.race[idx].apply_to(&mut v);
         let code = car_code_of(idx);
-        let mut slot = CarSlot::new(v, core::str::from_utf8(&code).unwrap_or("CAR"), idx != 0, DamageLevel::default());
+        let mut slot = CarSlot::new(v, core::str::from_utf8(&code).unwrap_or("CAR"), idx != 0, self.damage_levels[idx]);
         #[allow(clippy::cast_possible_truncation)]
         {
             slot.car_index = idx as u8;
@@ -1658,18 +1693,105 @@ impl SimWorld {
         let idx = grid_place(car_idx).map_err(|e| e.to_string())?;
         let rules = OvertakingRules::parse(rules)?;
         self.overtaking[idx] = rules;
+        let low_grip = self.weather[idx].is_some_and(|w| w.low_grip);
         if let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
             CircuitRules::apply_to(self.circuit.as_deref(), rules, &mut s.vehicle);
+            apply_low_grip(&mut s.vehicle, low_grip, rules);
         }
         Ok(())
     }
 
-    /// Standing water on the road (mm; not finite or below 0 is dry), for every car now and later.
+    /// The weather under the car at grid place `car_idx` (`setWeatherSample`; the JSON of [`WeatherSample`]), for the
+    /// car there now and one spawned later: its water, wetness, air temperature and density, wind, road temperature
+    /// and race control's low-grip call. It stands over the world's own water and wind for that car.
+    ///
+    /// # Errors
+    /// A bad index or sample; nothing changes.
+    pub fn set_weather_json(&mut self, car_idx: usize, json: &str) -> Result<(), String> {
+        let idx = grid_place(car_idx).map_err(|e| e.to_string())?;
+        let w = WeatherSample::from_json_str(json)?;
+        self.weather[idx] = Some(w);
+        let (rho, rules) = (self.air_density, self.overtaking[idx]);
+        if let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
+            let rho_27 = rho.unwrap_or(s.vehicle.config.aero.air_density);
+            w.apply_to(&mut s.vehicle, rho_27, rules);
+        }
+        Ok(())
+    }
+
+    /// The tyres of grid place `car_idx` (the JSON of [`TyreChoice`]): a compound given fits a new set on the car there
+    /// now; its cold pressures and camber go on it now; all of it, and the cold start, on a car spawned there later.
+    ///
+    /// # Errors
+    /// A bad index or choice; nothing changes.
+    pub fn set_tyres_json(&mut self, car_idx: usize, json: &str) -> Result<(), String> {
+        let idx = grid_place(car_idx).map_err(|e| e.to_string())?;
+        let t = TyreChoice::from_json_str(json)?;
+        self.tyres[idx] = t;
+        if let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
+            let v = &mut s.vehicle;
+            if let Some(c) = t.compound {
+                let compound = v.config.compound_for_slot(c);
+                v.set_compound(compound);
+            }
+            t.apply_camber(v);
+            t.apply_cold_pressures(v);
+        }
+        Ok(())
+    }
+
+    /// The aero package of grid place `car_idx` (the JSON of [`AeroChoice`]), for the car there now and one spawned
+    /// later.
+    ///
+    /// # Errors
+    /// A bad index or package; nothing changes.
+    pub fn set_aero_json(&mut self, car_idx: usize, json: &str) -> Result<(), String> {
+        let idx = grid_place(car_idx).map_err(|e| e.to_string())?;
+        let a = AeroChoice::from_json_str(json)?;
+        self.aero[idx] = a;
+        if let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
+            s.vehicle.set_v4_aero_package_deg(a.package_deg);
+        }
+        Ok(())
+    }
+
+    /// Whether the car at grid place `car_idx` races, and its energy session (the JSON of [`RaceSession`]), now and
+    /// for a car spawned there later.
+    ///
+    /// # Errors
+    /// A bad index or session; nothing changes.
+    pub fn set_race_session_json(&mut self, car_idx: usize, json: &str) -> Result<(), String> {
+        let idx = grid_place(car_idx).map_err(|e| e.to_string())?;
+        let r = RaceSession::from_json_str(json)?;
+        self.race[idx] = r;
+        if let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
+            r.apply_to(&mut s.vehicle);
+        }
+        Ok(())
+    }
+
+    /// The damage level of grid place `car_idx` (`"off"`, `"reduced"`, the default, or `"full"`), for the car there
+    /// now and one spawned later.
+    ///
+    /// # Errors
+    /// A bad index or name; nothing changes.
+    pub fn set_damage_level(&mut self, car_idx: usize, level: &str) -> Result<(), String> {
+        let idx = grid_place(car_idx).map_err(|e| e.to_string())?;
+        let level = parse_damage_level(level)?;
+        self.damage_levels[idx] = level;
+        if let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
+            s.damage.level = level;
+        }
+        Ok(())
+    }
+
+    /// Standing water on the road (mm; not finite or below 0 is dry), for every car now and later that has no weather
+    /// of its own ([`Self::set_weather_json`]).
     pub fn set_water_mm(&mut self, water_mm: f64) {
         let mm = if water_mm.is_finite() { crate::js::max(0.0, water_mm) } else { 0.0 };
         self.water_mm = mm;
         self.wetness = wetness_from_water(mm);
-        for s in &mut self.slots {
+        for s in self.slots.iter_mut().filter(|s| self.weather[usize::from(s.car_index)].is_none()) {
             s.vehicle.water_mm = mm;
         }
     }

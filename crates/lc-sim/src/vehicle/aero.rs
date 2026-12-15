@@ -360,7 +360,7 @@ impl VehiclePhysics {
         // Built with the car under V4; here only for a car switched to V4 afterwards
         if self.v4_aero.map.is_none() {
             let mut m = alloc::boxed::Box::new(crate::v4::aero_v4::AeroMap4D::from_config(&self.config));
-            m.set_clicks(self.v4_aero.clicks);
+            m.set_trim_deg(self.v4_aero.trim_deg());
             self.v4_aero.map = Some(m);
         }
         let (front_target, rear_target) = (self.config.aero.front_target_height, self.config.aero.rear_target_height);

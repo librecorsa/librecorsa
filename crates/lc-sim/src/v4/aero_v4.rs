@@ -17,8 +17,9 @@
 //! and a stall synthesised on one that lifts would add downforce as the car nears the road. `floor_stall_fraction` is
 //! the share of the floors' unstalled downforce lost at a knot.
 //!
-//! **Wing clicks.** A click turns every front-wing element by [`WING_CLICK_DEG`]`[0]` and every rear-wing element by
-//! `[1]`; [`AeroMap4D::set_clicks`] resamples the map in place (no allocation).
+//! **Wing trim.** The setup turns every front-wing element and every rear-wing element by a trim (°): the aero
+//! package's angle plus the wing clicks × the car's click size ([`V4AeroState::trim_deg`]; [`WING_CLICK_DEG`] for a
+//! car given none). [`AeroMap4D::set_trim_deg`] resamples the map in place (no allocation).
 
 use alloc::boxed::Box;
 use alloc::vec;
@@ -158,7 +159,8 @@ pub struct AeroMap4D {
     pub roll: Axis,
     nodes: Box<[[f32; N_OUT]]>,
     elements: Vec<ElementV4>,
-    clicks: [f64; 2],
+    /// The front and rear wings' trim the map was sampled at (°).
+    trim_deg: [f64; 2],
     /// The static ride heights (front, rear) the map was sampled for (m).
     targets: [f64; 2],
     wheelbase_m: f64,
@@ -190,7 +192,7 @@ fn table_peak(points: &[[f64; 2]]) -> (f64, bool) {
 }
 
 impl AeroMap4D {
-    /// Samples the map from the car's aero data, its clicks at zero. Allocates (once, when the car is built).
+    /// Samples the map from the car's aero data, its wings untrimmed. Allocates (once, when the car is built).
     ///
     /// # Panics
     /// If a table of the config is not a valid LUT (the V3 car would not build either).
@@ -237,7 +239,7 @@ impl AeroMap4D {
             roll: Axis::new(-ROLL_MAX_RAD, ROLL_MAX_RAD, ROLL_KNOTS),
             nodes: vec![[0.0f32; N_OUT]; RH_KNOTS * RH_KNOTS * YAW_KNOTS * ROLL_KNOTS].into_boxed_slice(),
             elements,
-            clicks: [0.0; 2],
+            trim_deg: [0.0; 2],
             targets: [aero.front_target_height, aero.rear_target_height],
             wheelbase_m,
             cg_to_rear_m,
@@ -267,10 +269,10 @@ impl AeroMap4D {
         self.resample();
     }
 
-    /// The wing clicks the map was sampled at.
+    /// The front and rear wings' trim the map was sampled at (°).
     #[must_use]
-    pub const fn clicks(&self) -> [f64; 2] {
-        self.clicks
+    pub const fn trim_deg(&self) -> [f64; 2] {
+        self.trim_deg
     }
 
     /// The floors' stall heights (m), in element order (`None` for a wing), and whether each is synthesised.
@@ -278,15 +280,15 @@ impl AeroMap4D {
         self.elements.iter().filter(|e| e.name == WingName::VenturiFloor).map(|e| (e.rh_stall_m, e.synth_stall))
     }
 
-    /// Resamples the map at new wing clicks (front, rear); nothing happens when they are the map's already. No
+    /// Resamples the map at a new wing trim (°, front, rear); nothing happens when it is the map's already. No
     /// allocation.
-    pub fn set_clicks(&mut self, clicks: [f64; 2]) {
-        let c = [js::finite_or(clicks[0], 0.0), js::finite_or(clicks[1], 0.0)];
+    pub fn set_trim_deg(&mut self, trim_deg: [f64; 2]) {
+        let c = [js::finite_or(trim_deg[0], 0.0), js::finite_or(trim_deg[1], 0.0)];
         #[allow(clippy::float_cmp)]
-        if c == self.clicks {
+        if c == self.trim_deg {
             return;
         }
-        self.clicks = c;
+        self.trim_deg = c;
         self.resample();
     }
 
@@ -356,8 +358,8 @@ impl AeroMap4D {
             };
             let floor = e.name == WingName::VenturiFloor;
             let click = match e.name {
-                WingName::FrontWing => self.clicks[0] * WING_CLICK_DEG[0],
-                WingName::RearWing => self.clicks[1] * WING_CLICK_DEG[1],
+                WingName::FrontWing => self.trim_deg[0],
+                WingName::RearWing => self.trim_deg[1],
                 WingName::VenturiFloor => 0.0,
             };
             let aoa = if floor { rake_deg } else { e.angle_deg + click + pitch_delta };
@@ -443,6 +445,10 @@ pub struct V4AeroState {
     pub map: Option<Box<AeroMap4D>>,
     /// Wing clicks asked for (front, rear).
     pub clicks: [f64; 2],
+    /// The car's own click size (°, front, rear: its garage's `WING_CLICK_DEG`); `None`, [`WING_CLICK_DEG`].
+    pub click_deg: Option<[f64; 2]>,
+    /// The aero package's wing angles (°, front, rear: the profile's `aeroPackagesDeg` of the preset on).
+    pub package_deg: [f64; 2],
     /// Lagged front and rear downforce areas, drag area and drag moment area, and whether they have started.
     pub lag: [f64; 4],
     pub lag_started: bool,
@@ -458,7 +464,15 @@ pub struct V4AeroState {
 }
 
 impl V4AeroState {
-    /// Forgets the lag and the diffuser's last height (a reset), keeping the map and the clicks.
+    /// The wings' trim (°, front, rear): the package's angles plus the clicks × the click size (the TS's `aeroPreset`
+    /// setter: `aeroPackagesDeg[preset] + clicks × WING_CLICK_DEG[car]`).
+    #[must_use]
+    pub fn trim_deg(&self) -> [f64; 2] {
+        let click = self.click_deg.unwrap_or(WING_CLICK_DEG);
+        [self.package_deg[0] + self.clicks[0] * click[0], self.package_deg[1] + self.clicks[1] * click[1]]
+    }
+
+    /// Forgets the lag and the diffuser's last height (a reset), keeping the map and the trim.
     pub fn clear_dynamic(&mut self) {
         self.lag = [0.0; 4];
         self.lag_started = false;

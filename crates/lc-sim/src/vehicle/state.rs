@@ -1793,8 +1793,29 @@ impl VehiclePhysics {
     pub fn set_v4_wing_clicks(&mut self, front_clicks: f64, rear_clicks: f64) {
         let f = |x: f64| clamp(if x.is_finite() { x } else { 0.0 }, -25.0, 25.0);
         self.v4_aero.clicks = [f(front_clicks), f(rear_clicks)];
+        self.retrim_v4_wings();
+    }
+
+    /// V4: the car's own wing click size (°, front and rear; the garage's `WING_CLICK_DEG`, each 0..5), in place of
+    /// the default 0.5° / 1.0°; V3 ignores it.
+    pub fn set_v4_wing_click_deg(&mut self, click_deg: [f64; 2]) {
+        let f = |x: f64| clamp(if x.is_finite() { x } else { 0.0 }, 0.0, 5.0);
+        self.v4_aero.click_deg = Some([f(click_deg[0]), f(click_deg[1])]);
+        self.retrim_v4_wings();
+    }
+
+    /// V4: the aero package's wing angles (°, front and rear, each −90..90: the profile's `aeroPackagesDeg` of the
+    /// preset on); V3 ignores them.
+    pub fn set_v4_aero_package_deg(&mut self, package_deg: [f64; 2]) {
+        let f = |x: f64| clamp(if x.is_finite() { x } else { 0.0 }, -90.0, 90.0);
+        self.v4_aero.package_deg = [f(package_deg[0]), f(package_deg[1])];
+        self.retrim_v4_wings();
+    }
+
+    fn retrim_v4_wings(&mut self) {
+        let trim = self.v4_aero.trim_deg();
         if let Some(m) = self.v4_aero.map.as_mut() {
-            m.set_clicks(self.v4_aero.clicks);
+            m.set_trim_deg(trim);
         }
     }
 
