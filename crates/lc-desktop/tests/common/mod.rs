@@ -79,6 +79,11 @@ impl Drop for Running {
 
 /// Serves `game` on a free loopback port, the wheel a dry run.
 pub async fn start(game: &Game, full_2khz: bool) -> Running {
+    start_with_site(game, full_2khz, None).await
+}
+
+/// As [`start`], mirroring `site` when there is one.
+pub async fn start_with_site(game: &Game, full_2khz: bool, site: Option<Arc<server::Site>>) -> Running {
     let listener = server::bind(0).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let backend = Arc::new(DryRunBackend::default());
@@ -92,7 +97,7 @@ pub async fn start(game: &Game, full_2khz: bool) -> Running {
         ffb_relay: Arc::new(AtomicBool::new(false)),
     });
     let (tx, rx) = oneshot::channel::<()>();
-    tokio::spawn(server::serve(listener, config, async move {
+    tokio::spawn(server::serve_with_site(listener, config, site, async move {
         let _ = rx.await;
     }));
     Running { port, backend, wheel, stop: Some(tx) }
@@ -111,9 +116,30 @@ impl Answer {
         self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
     }
 
+    /// How many times a header is in the answer.
+    pub fn count(&self, name: &str) -> usize {
+        self.headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case(name)).count()
+    }
+
     pub fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
     }
+}
+
+/// Sends `request` (a whole HTTP/1.1 request, `Connection: close`) and reads all that comes back until the server
+/// closes the connection (or resets it), undecoded: a cut answer shows as such.
+pub async fn raw_bytes(port: u16, request: &str) -> Vec<u8> {
+    let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    s.write_all(request.as_bytes()).await.unwrap();
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 16 << 10];
+    loop {
+        match s.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+        }
+    }
+    buf
 }
 
 /// Sends `request` (a whole HTTP/1.1 request, `Connection: close`) and reads the answer.

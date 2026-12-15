@@ -4,9 +4,12 @@
 //!   DNS name that points here to read the game's files);
 //! - every answer cross-origin isolated (`COOP: same-origin`, `COEP: require-corp`, `CORP: same-origin`), so the
 //!   page and its workers share memory, errors included;
-//! - GET and HEAD only (405 with `Allow: GET, HEAD`);
+//! - GET and HEAD only (405 with `Allow: GET, HEAD`), except POST under `/__launcher/` and, with a site, every method
+//!   on `/api`;
 //! - `/__launcher`, the launcher's identity; `/sim`, the native sidecar ([`crate::sidecar`]); `/mods/…`, the player's
-//!   mod packages, read only; everything else from the static export, safe against path traversal.
+//!   mod packages, read only; everything else from the static export, safe against path traversal, or, when the
+//!   launcher mirrors the live site ([`Site`]), from the site's mirror ([`crate::mirror`]), with `/api` passed on to
+//!   the site ([`crate::apiproxy`]).
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -25,6 +28,8 @@ use axum::serve::ListenerExt;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+use crate::apiproxy::{self, ApiProxy};
+use crate::mirror::{Mirror, MirrorConfig};
 use crate::sidecar::{self, SidecarConfig};
 
 /// What `/__launcher` answers as `app`.
@@ -51,6 +56,33 @@ pub struct ServerConfig {
     pub ffb_relay: Arc<AtomicBool>,
 }
 
+/// The live site, when the launcher mirrors one: its pages and files ([`Mirror`]) and its `/api` ([`ApiProxy`]).
+#[derive(Debug)]
+pub struct Site {
+    /// The pages and files
+    pub mirror: Arc<Mirror>,
+    /// `/api`
+    pub api: ApiProxy,
+}
+
+impl Site {
+    /// Mirrors `config.site`.
+    ///
+    /// # Errors
+    /// As [`Mirror::new`] and [`ApiProxy::new`].
+    pub fn new(config: MirrorConfig) -> Result<Arc<Self>, String> {
+        let mirror = Arc::new(Mirror::new(config)?);
+        let api = ApiProxy::new(Arc::clone(&mirror))?;
+        Ok(Arc::new(Self { mirror, api }))
+    }
+}
+
+/// What every handler shares.
+struct Shared {
+    config: Arc<ServerConfig>,
+    site: Option<Arc<Site>>,
+}
+
 /// Takes the game's port on loopback.
 ///
 /// # Errors
@@ -59,24 +91,39 @@ pub async fn bind(port: u16) -> std::io::Result<TcpListener> {
     TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port))).await
 }
 
-/// The server's routes.
+/// The server's routes, serving the export only.
 pub fn router(config: Arc<ServerConfig>) -> Router {
+    router_with_site(config, None)
+}
+
+/// The server's routes; with `site`, the site's paths come from its mirror and `/api` goes to it.
+pub fn router_with_site(config: Arc<ServerConfig>, site: Option<Arc<Site>>) -> Router {
+    let shared = Arc::new(Shared { config, site });
     Router::new()
         .route(SIM_PATH, axum::routing::any(sim))
         .fallback(files)
-        .layer(middleware::from_fn_with_state(Arc::clone(&config), guard))
-        .with_state(config)
+        .layer(middleware::from_fn_with_state(Arc::clone(&shared), guard))
+        .with_state(shared)
 }
 
-/// Serves on `listener` until `shutdown` resolves, with `TCP_NODELAY` on every connection (the sidecar's frames).
+/// Serves the export on `listener` until `shutdown` resolves, with `TCP_NODELAY` on every connection (the sidecar's
+/// frames).
 ///
 /// # Errors
 /// When the server stops on an I/O error.
 pub async fn serve(listener: TcpListener, config: Arc<ServerConfig>, shutdown: impl Future<Output = ()> + Send + 'static) -> std::io::Result<()> {
+    serve_with_site(listener, config, None, shutdown).await
+}
+
+/// As [`serve`], mirroring `site` when there is one.
+///
+/// # Errors
+/// When the server stops on an I/O error.
+pub async fn serve_with_site(listener: TcpListener, config: Arc<ServerConfig>, site: Option<Arc<Site>>, shutdown: impl Future<Output = ()> + Send + 'static) -> std::io::Result<()> {
     let listener = listener.tap_io(|tcp| {
         let _ = tcp.set_nodelay(true);
     });
-    axum::serve(listener, router(config)).with_graceful_shutdown(shutdown).await
+    axum::serve(listener, router_with_site(config, site)).with_graceful_shutdown(shutdown).await
 }
 
 /// Whether `host` (the Host header) is this server's.
@@ -99,24 +146,35 @@ pub fn text(status: StatusCode, body: String) -> Response {
     (status, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], body + "\n").into_response()
 }
 
-/// The Host check, the methods, and the isolation headers on every answer.
-async fn guard(State(config): State<Arc<ServerConfig>>, req: Request<Body>, next: Next) -> Response {
+/// The Host check, the methods, and the isolation headers on every answer, set once whatever the answer brought.
+async fn guard(State(s): State<Arc<Shared>>, req: Request<Body>, next: Next) -> Response {
+    let port = s.config.port;
     let host = req.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or_default();
-    let mut res = if !allowed_host(host, config.port) {
-        text(StatusCode::FORBIDDEN, format!("This server only answers http://127.0.0.1:{}", config.port))
-    } else if req.method() != Method::GET && req.method() != Method::HEAD {
+    let mut res = if !allowed_host(host, port) {
+        text(StatusCode::FORBIDDEN, format!("This server only answers http://127.0.0.1:{port}"))
+    } else if method_allowed(req.method(), percent_decode(req.uri().path()).as_deref(), s.site.is_some()) {
+        next.run(req).await
+    } else {
         let mut r = text(StatusCode::METHOD_NOT_ALLOWED, "method not allowed".to_owned());
         r.headers_mut().insert(header::ALLOW, HeaderValue::from_static("GET, HEAD"));
         r
-    } else {
-        next.run(req).await
     };
     isolate(res.headers_mut());
     res
 }
 
+/// GET and HEAD anywhere; POST for the launcher's own endpoints under `/__launcher/`; with a site, every method on
+/// `/api` (the decoded path, as the handlers see it).
+fn method_allowed(m: &Method, path: Option<&str>, site: bool) -> bool {
+    *m == Method::GET
+        || *m == Method::HEAD
+        || (site && path.is_some_and(apiproxy::is_online_path))
+        || (*m == Method::POST && path.is_some_and(|p| p.starts_with("/__launcher/")))
+}
+
 /// `/sim`: the sidecar's WebSocket, for pages this server served (a browser always sends their Origin).
-async fn sim(State(config): State<Arc<ServerConfig>>, headers: HeaderMap, upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>) -> Response {
+async fn sim(State(s): State<Arc<Shared>>, headers: HeaderMap, upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>) -> Response {
+    let config = &s.config;
     let Ok(upgrade) = upgrade else {
         return text(StatusCode::BAD_REQUEST, "the sidecar takes a WebSocket".to_owned());
     };
@@ -132,12 +190,21 @@ async fn sim(State(config): State<Arc<ServerConfig>>, headers: HeaderMap, upgrad
     upgrade.max_message_size(1 << 20).on_upgrade(move |socket| sidecar::serve_socket(socket, sc))
 }
 
-async fn files(State(config): State<Arc<ServerConfig>>, req: Request<Body>) -> Response {
+async fn files(State(s): State<Arc<Shared>>, req: Request<Body>) -> Response {
+    let config = &s.config;
     let Some(path) = percent_decode(req.uri().path()) else {
         return text(StatusCode::BAD_REQUEST, "bad path".to_owned());
     };
+    // The game's online side, on the live site, every method and WebSockets too
+    if let Some(site) = s.site.as_ref().filter(|_| apiproxy::is_online_path(&path)) {
+        return site.api.serve(config.port, req).await;
+    }
+    if req.method() != Method::GET && req.method() != Method::HEAD {
+        // POST under /__launcher/: the launcher's endpoints that take one aren't here yet
+        return not_found_text();
+    }
     if path == IDENTITY_PATH {
-        return identity(&config);
+        return identity(config);
     }
     if path == "/mods" || path.starts_with(MODS_PREFIX) {
         let Some(dir) = config.mods_dir.as_deref() else {
@@ -148,6 +215,11 @@ async fn files(State(config): State<Arc<ServerConfig>>, req: Request<Body>) -> R
             Some((segs, false)) if !segs.is_empty() => serve_file(dir, &join(dir, &segs), req.headers(), req.method() == Method::HEAD).await.unwrap_or_else(not_found_text),
             _ => text(StatusCode::NOT_FOUND, "404 page not found".to_owned()),
         };
+    }
+    // The launcher's own paths are never asked of the site (`/sim` written another way included)
+    let local = path.starts_with(IDENTITY_PATH) || path == SIM_PATH || path.starts_with("/sim/");
+    if let Some(site) = s.site.as_ref().filter(|_| !local) {
+        return site.mirror.serve(&config.game_dir, &path, req.method(), req.uri(), req.headers()).await;
     }
     serve_game(&config.game_dir, &path, req.headers(), req.method() == Method::HEAD).await
 }
@@ -252,6 +324,11 @@ pub async fn serve_game(root: &Path, path: &str, headers: &HeaderMap, head: bool
             return res;
         }
     }
+    not_found(root, headers, head).await
+}
+
+/// The export's `404.html` with 404 (a plain 404 when the export has none).
+pub async fn not_found(root: &Path, headers: &HeaderMap, head: bool) -> Response {
     match serve_file(root, &root.join("404.html"), headers, head).await {
         Some(mut res) => {
             *res.status_mut() = StatusCode::NOT_FOUND;
@@ -346,9 +423,17 @@ pub async fn serve_file(root: &Path, path: &Path, headers: &HeaderMap, head: boo
     if head {
         return b.body(Body::empty()).ok();
     }
-    let mut file = tokio::fs::File::open(&real).await.ok()?;
+    let file = tokio::fs::File::open(&real).await.ok()?;
+    b.body(file_body(file, start, len).await.ok()?).ok()
+}
+
+/// `len` bytes of `file` from `start`, as a streamed body.
+///
+/// # Errors
+/// When the file can't be read from `start`.
+pub async fn file_body(mut file: tokio::fs::File, start: u64, len: u64) -> std::io::Result<Body> {
     if start > 0 {
-        file.seek(std::io::SeekFrom::Start(start)).await.ok()?;
+        file.seek(std::io::SeekFrom::Start(start)).await?;
     }
     let stream = futures_util::stream::unfold((file.take(len), vec![0u8; 64 << 10]), |(mut f, mut buf)| async move {
         match f.read(&mut buf).await {
@@ -357,7 +442,7 @@ pub async fn serve_file(root: &Path, path: &Path, headers: &HeaderMap, head: boo
             Err(e) => Some((Err(e), (f, buf))),
         }
     });
-    b.body(Body::from_stream(stream)).ok()
+    Ok(Body::from_stream(stream))
 }
 
 /// What a `Range` header asks for.
