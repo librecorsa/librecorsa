@@ -1605,13 +1605,17 @@ impl SimWorld {
             None => builtin.map(|b| b.model_id.to_string()),
         };
         // A registration's config and tables, else the built-in car's
-        let (config, tables) = match self.configs.iter().find(|(c, ..)| *c == vehicle_code) {
+        let (mut config, tables) = match self.configs.iter().find(|(c, ..)| *c == vehicle_code) {
             Some((_, c, g)) => (c.clone(), *g),
             None => {
                 let b = builtin.ok_or(WorldError::UnknownVehicle(vehicle_code))?;
                 (CarPhysicsConfig::from_json_str(b.json).map_err(WorldError::Config)?, b.garage)
             }
         };
+        // V4's own grip and brake torque for a measured car, before the garage and the car are built on the config
+        if self.physics_model == PhysicsModel::V4 && let Some(id) = car_id.as_deref() {
+            crate::v4_calibration::apply_grip_and_brakes(id, &mut config);
+        }
         let tables = Some(tables);
         let mut g = SlotGarage { base: SetupBase::of(&config), tables, chassis: ChassisSetup::default() };
         let rho_27 = self.air_density.unwrap_or(config.aero.air_density);
