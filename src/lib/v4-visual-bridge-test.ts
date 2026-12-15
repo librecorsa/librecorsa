@@ -18,14 +18,24 @@
  * 6. Body speeds from a world velocity (+Z forward, +X left), against three.js.
  * 7. No corner mounting points (a TS car without hubInCar): false, nothing drawn from it.
  * 8. Nothing allocated per frame: the same tyre and telemetry objects every update.
+ * 9. What the drawn car's listeners read (engine and kerb audio, pad rumble, the camera, the UDP feed) is V4's, not
+ *    the TS car's (a shadow on the same inputs that went off and stopped): each wheel's surface from V4's codes and
+ *    from them the kerb sides, the surface and off the track; combined slip; lateral g (+ right: the sim's is + left),
+ *    longitudinal g, loads, slips, suspension travel and its rate by the sim's clock, the stall, the lap's distance,
+ *    validity and offset from the HUD frame; the driven wheels' speed from its wheel rpm (rear, or front on a
+ *    front-wheel-drive car); vertical g from the loads over the weight (1 + downforce / weight slowly, the chassis's
+ *    1 g plus a bump); TC / ABS lamps from its flag bits; turbo, shaft torque, MGU speed, ICE off, kerb ridge hits,
+ *    car contacts and the TC's cut neutral; the TS car's telemetry, tuner state and channels never written; still
+ *    nothing allocated a frame with all of it (measured in 8, which runs first, --expose-gc).
  */
+import { spawnSync } from "node:child_process";
 import * as THREE from "three";
 import type { CarTelemetry } from "@/types/f1";
 import { PHYSICS_TO_TELEMETRY } from "./render/brake-glow";
 import type { TyreVisualState } from "./sim/simulator-car";
 import type { GroundHit, GroundQuery } from "./sim/f12026-car/TrackColliderQuery";
-import { AERO_MODE } from "./sim/transport/abi";
-import { bodyVelocity, steeringOf, VF_ORDER, V4VisualBridge, type V4PoseLike, type V4VisualBase } from "./v4-visual-bridge";
+import { AERO_MODE, HUD_FLAG } from "./sim/transport/abi";
+import { bodyVelocity, steeringOf, VF_ORDER, V4VisualBridge, type V4HudRaw, type V4HudReadings, type V4PoseLike, type V4VisualBase } from "./v4-visual-bridge";
 
 let failures = 0;
 let checks = 0;
@@ -93,6 +103,59 @@ function pose(hubY: number[], extra: Partial<V4PoseLike> = {}): V4PoseLike {
 
 const ID = { x: 0, y: 0, z: 0, w: 1 };
 
+/** update() with all of V4's readings a frame (bytes on the heap, --expose-gc): run alone (`V4VB_ALLOC=full`) */
+function measureFull(gc: () => void): number {
+  const N = 4000;
+  const pos = { x: 0, y: 0, z: 0 };
+  const full = tsBase();
+  const fullTel = full.telemetry as unknown as Record<string, unknown>;
+  fullTel.guideMassKg = 1300;
+  fullTel.f12026 = { tcActive: false, absActive: true, drsAvailable: true };
+  const hud = {
+    mgukPowerKw: 100,
+    ersBatteryPercent: 40,
+    lateralG: 0.6,
+    longitudinalG: 0.3,
+    wheelSlipRatios: [0.01, 0.02, 0.03, 0.04],
+    wheelSlipAnglesDeg: [1, 2, 3, 4],
+    wheelLoadsN: [4000, 4000, 5000, 5000],
+    suspensionTravelMm: [10, 10, 10, 10],
+    engineStalled: false,
+    lapInvalid: false,
+    trackDistanceM: 2800,
+    trackProgress: 0.52,
+    lateralOffsetM: -1.5,
+  } as unknown as V4HudReadings;
+  const p8 = pose([0.36, 0.36, 0.36, 0.36], { surfaceCodes: new Uint8Array([1, 0, 2, 5]), wheelSlipNorm: new Float32Array([0.1, 0.2, 0.3, 0.4]) });
+  const r8 = { simTimeS: 0, flagBits: HUD_FLAG.ABS_ACTIVE, wheelRpm: new Float32Array([100, 100, 600, 600]) };
+  // The TS car makes a new tuner state each step: made outside the measured loop, as its sim does
+  const tuners = Array.from({ length: N }, (_, i) => ({ tcLevel: i % 5, tcCutFraction: 0.1 }));
+  const b8 = new V4VisualBridge();
+  const batch = (doUpdate: boolean): number => {
+    gc();
+    const h0 = process.memoryUsage().heapUsed;
+    for (let i = 0; i < N; i++) {
+      fullTel.liveTuner = tuners[i];
+      r8.simTimeS += 0.002;
+      if (doUpdate) b8.update(p8, pos, ID, full, null, 1 / 60, hud, r8);
+    }
+    return process.memoryUsage().heapUsed - h0;
+  };
+  for (let i = 0; i < 3; i++) batch(true);
+  let best = Infinity;
+  let none = Infinity;
+  for (let i = 0; i < 7; i++) {
+    best = Math.min(best, batch(true));
+    none = Math.min(none, batch(false));
+  }
+  return (best - none) / N;
+}
+const allocGc = (globalThis as { gc?: () => void }).gc;
+if (process.env.V4VB_ALLOC === "full" && allocGc) {
+  console.log(`ALLOC ${measureFull(allocGc)}`);
+  process.exit(0);
+}
+
 // 8. Nothing allocated per frame (run first: a session feeds update() one pose and one car shape, as here)
 {
   const b = new V4VisualBridge();
@@ -131,6 +194,14 @@ const ID = { x: 0, y: 0, z: 0, w: 1 };
     const per = (best - none) / N;
     console.log(`      update(): ${per.toFixed(2)} B a frame`);
     check("8. update(): < 2 B a frame on the heap (--expose-gc)", per < 2, per.toFixed(2));
+  }
+  // With everything V4 hands the bridge in a session (9's readings), in a process of its own: what a session's JIT sees
+  // (one bridge, one TS car), not the shapes the other checks here feed update()
+  if (g.gc) {
+    const child = spawnSync(process.execPath, [...process.execArgv, process.argv[1]], { env: { ...process.env, V4VB_ALLOC: "full" }, encoding: "utf8" });
+    const per = Number(/ALLOC (\S+)/.exec(child.stdout ?? "")?.[1]);
+    console.log(`      update() with the HUD frame, surfaces, tuner and channels: ${per.toFixed(2)} B a frame`);
+    check("8. update() with V4's readings (9): < 2 B a frame on the heap (--expose-gc, own process)", per < 2, `${per} ${child.stderr ?? ""}`.trim());
   }
 }
 
@@ -262,6 +333,114 @@ const ID = { x: 0, y: 0, z: 0, w: 1 };
   const bare = { ...base, tyreVisuals: base.tyreVisuals.map((t) => ({ ...t, hubInCar: undefined })) };
   check("7. a TS car without hubInCar: false", !b.update(pose([0.36, 0.36, 0.36, 0.36]), { x: 0, y: 0, z: 0 }, ID, bare, null, 1 / 60) && b.telemetry === null);
   check("7. a TS car without tyreVisuals: false", !b.update(pose([0.36, 0.36, 0.36, 0.36]), { x: 0, y: 0, z: 0 }, ID, { ...base, tyreVisuals: undefined }, null, 1 / 60));
+}
+
+// 9. The listeners' readings are V4's
+{
+  // The shadow: in the grass, stopped in first, everything it reports wrong for the car V4 drives
+  const shadow = (): V4VisualBase & { tyreVisuals: TyreVisualState[] } => {
+    const b = tsBase();
+    Object.assign(b.telemetry, {
+      wheelSurfaces: ["grass", "grass", "grass", "grass"],
+      onKerbLeft: true,
+      onKerbRight: true,
+      surface: "grass",
+      offTrack: true,
+      tireSlipRatio: [0.9, 0.9, 0.9, 0.9],
+      wheelSlipRatios: [0.5, 0.5, 0.5, 0.5],
+      wheelSlipAnglesDeg: [9, 9, 9, 9],
+      lateralG: 0.8,
+      longitudinalG: -1,
+      verticalG: 2.5,
+      chassisVerticalG: 1.4,
+      wheelLoadsN: [9999, 9999, 9999, 9999],
+      suspensionTravelMm: [50, 50, 50, 50],
+      suspensionVelocityMs: [0.7, 0.7, 0.7, 0.7],
+      driveshaftRadS: 0,
+      driveshaftTorqueNm: 500,
+      mguRpm: 1234,
+      turboBoostBar: 2.1,
+      iceOff: true,
+      engineStalled: true,
+      wheelKerbHit: [1, 1, 1, 1],
+      kerbHitHz: [30, 30],
+      carContact: { speedMs: 3, seq: 9 },
+      trackDistanceM: 968,
+      trackProgress: 0.18,
+      lateralOffsetM: 16,
+      lapInvalid: true,
+      guideMassKg: 1300,
+      liveTuner: { tcLevel: 3, absLevel: 2, tcCutFraction: 0.6 },
+      f12026: { tcActive: false, absActive: true, drsAvailable: true },
+    });
+    return b;
+  };
+  const base = shadow();
+  const tsTel = base.telemetry;
+  const before = JSON.stringify(tsTel);
+  const travel = [10, 10, 10, 10];
+  const hud = {
+    mgukPowerKw: 100,
+    ersBatteryPercent: 40,
+    lateralG: 0.6,
+    longitudinalG: 0.3,
+    wheelSlipRatios: [0.01, 0.02, 0.03, 0.04],
+    wheelSlipAnglesDeg: [1, 2, 3, 4],
+    wheelLoadsN: [4000, 4000, 5000, 5000],
+    suspensionTravelMm: travel,
+    engineStalled: false,
+    lapInvalid: false,
+    trackDistanceM: 2800,
+    trackProgress: 0.52,
+    lateralOffsetM: -1.5,
+  } as unknown as V4HudReadings;
+  const raw = { simTimeS: 10, flagBits: HUD_FLAG.TC_ACTIVE, wheelRpm: new Float32Array([100, 100, 600, 600]) };
+  const b = new V4VisualBridge();
+  const at = (codes: number[], r: V4HudRaw = raw, bs: V4VisualBase = base) =>
+    b.update(pose([0.36, 0.36, 0.36, 0.36], { surfaceCodes: new Uint8Array(codes), wheelSlipNorm: new Float32Array([0.1, 0.2, 0.3, 0.4]) }), { x: 0, y: 0, z: 0 }, ID, bs, null, 1 / 60, hud, r);
+  at([1, 0, 2, 5]);
+  const t = b.telemetry!;
+  check("9. surfaces from V4's codes (kerb, road, sausage, grass): kerb asphalt kerb grass", t.wheelSurfaces.join() === "kerb,asphalt,kerb,grass");
+  check("9. a kerb under the left wheels only: kerb left, not right, the surface a kerb, on the track", t.onKerbLeft && !t.onKerbRight && t.surface === "kerb" && !t.offTrack);
+  at([0, 0, 0, 0]);
+  check("9. all on the road: asphalt, no kerbs, on the track (the shadow's grass and kerbs not read)", t.wheelSurfaces.join() === "asphalt,asphalt,asphalt,asphalt" && !t.onKerbLeft && !t.onKerbRight && t.surface === "asphalt" && !t.offTrack);
+  at([3, 5, 6, 5]);
+  check("9. run-off, grass, gravel, grass: off the track, the surface grass (a front wheel on it)", t.offTrack && t.surface === "grass" && t.wheelSurfaces.join() === "runoff,grass,runoff,grass");
+  at([0, 4, 0, 0]);
+  check("9. the pit lane is road: asphalt, on the track", t.wheelSurfaces[1] === "asphalt" && !t.offTrack);
+  check("9. combined slip from the pose", near(t.tireSlipRatio[0], 0.1, 1e-6) && near(t.tireSlipRatio[3], 0.4, 1e-6));
+  check("9. lateral g + right (the sim's +0.6 toward the left is −0.6), longitudinal g, slips, loads from the HUD", t.lateralG === -0.6 && t.longitudinalG === 0.3 && t.wheelSlipRatios[3] === 0.04 && t.wheelSlipAnglesDeg[2] === 3 && t.wheelLoadsN[2] === 5000);
+  check("9. the stall, the lap's distance, progress, validity and lateral offset from the HUD", t.engineStalled === false && t.trackDistanceM === 2800 && t.trackProgress === 0.52 && t.lapInvalid === false && t.lateralOffsetM === -1.5);
+  check("9. the shaft: the rear wheels' 600 rpm (62.83 rad/s), not the stopped shadow's 0", near(t.driveshaftRadS!, (600 * Math.PI) / 30, 1e-9));
+  const fwd = { ...shadow(), drivenWheels: [0, 1] as const };
+  at([0, 0, 0, 0], raw, fwd);
+  check("9. a front-wheel-drive car: the front wheels' 100 rpm", near(b.telemetry!.driveshaftRadS!, (100 * Math.PI) / 30, 1e-9));
+  at([0, 0, 0, 0]);
+  const t2 = b.telemetry!;
+  check("9. neutral where only the TS car has it: turbo 1 bar, no shaft torque, MGU speed, ICE off, kerb ridge hits, car contact", t2.turboBoostBar === 1 && t2.driveshaftTorqueNm === undefined && t2.mguRpm === undefined && t2.iceOff === false && t2.wheelKerbHit === undefined && t2.kerbHitHz === undefined && t2.carContact === undefined);
+  check("9. the TC / ABS lamps V4's (TC on, ABS off), the channels' other fields the TS car's", t2.f12026!.tcActive === true && t2.f12026!.absActive === false && t2.f12026!.drsAvailable === true);
+  check("9. the tuner's levels the TS car's (the sim was given them), no TC throttle cut of its own", t2.liveTuner!.tcLevel === 3 && t2.liveTuner!.absLevel === 2 && t2.liveTuner!.tcCutFraction === 0);
+  check("9. the TS car's telemetry, tuner state and channels never written", JSON.stringify(tsTel) === before && t2 !== tsTel);
+  // Suspension rate and the vertical g's by the sim's clock
+  const b2 = new V4VisualBridge();
+  const frame = (simT: number, loads: number[], tr: number[]) => {
+    (hud.wheelLoadsN as number[]).splice(0, 4, ...loads);
+    travel.splice(0, 4, ...tr);
+    b2.update(pose([0.36, 0.36, 0.36, 0.36]), { x: 0, y: 0, z: 0 }, ID, base, null, 1 / 60, hud, { simTimeS: simT, flagBits: 0 });
+    return b2.telemetry!;
+  };
+  const steady = [4000, 4000, 5000, 5000];
+  const ratio = 18000 / (1300 * 9.81);
+  let tv = frame(20, steady, [10, 10, 10, 10]);
+  check("9. the first frame: vertical g the loads over the weight, the chassis's 1 g, the rate 0", near(tv.verticalG, ratio, 1e-9) && tv.chassisVerticalG === 1 && tv.suspensionVelocityMs.every((v) => v === 0));
+  tv = frame(20.01, steady, [12, 10, 8, 10]);
+  check("9. suspension rate from travel by the sim's clock: +2 mm, −2 mm in 10 ms = ±0.2 m/s", near(tv.suspensionVelocityMs[0], 0.2, 1e-9) && near(tv.suspensionVelocityMs[2], -0.2, 1e-9) && tv.suspensionVelocityMs[1] === 0);
+  tv = frame(20.01, steady, [20, 20, 20, 20]);
+  check("9. the same sim time again: the rate held", near(tv.suspensionVelocityMs[0], 0.2, 1e-9));
+  for (let k = 2; k < 300; k++) tv = frame(20 + k * 0.01, steady, [12, 10, 8, 10]);
+  check("9. steady loads: vertical g settles on the ratio (1 + downforce / weight), the chassis on 1 g", near(tv.verticalG, ratio, 1e-6) && near(tv.chassisVerticalG!, 1, 1e-6));
+  tv = frame(23.01, [6000, 6000, 7000, 7000], [12, 10, 8, 10]);
+  check("9. a bump (loads up 8 kN): the chassis over 1 g, vertical g barely moved", tv.chassisVerticalG! > 1.1 && Math.abs(tv.verticalG - ratio) < 0.05, `${tv.chassisVerticalG} ${tv.verticalG}`);
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 visual bridge checks passed.`);

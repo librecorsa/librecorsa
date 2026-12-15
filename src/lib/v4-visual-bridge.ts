@@ -8,10 +8,16 @@
  *   same car's hardpoints) at V4's pose, as F12026CarSim's `syncTyreVisuals` makes them from its own wheels; the
  *   bottom of each tyre on the road under it where the road is within the tyre's radius, else the hub less it. The rig
  *   then seats each wheel on V4's own unsprung hub (`WheelSeating.hubs`).
- * - The telemetry (`telemetry`): the TS car's live one (read through, not copied), for everything the pose does not
- *   carry, with V4's steer (normalised,
- *   + right), speed, rpm, gear, pedals, aero mode and brake temperatures (telemetry order FL, FR, RL, RR, which is the
- *   sim's own wheel order), and the HUD's ERS readings when the HUD runtime gives them.
+ * - The telemetry (`telemetry`): what the drawn car's listeners read (engine and kerb audio, pad rumble, the camera, the
+ *   UDP feed), V4's wherever V4 publishes it: from the pose its steer (normalised, + right), speed, rpm, gear, pedals,
+ *   aero mode, brake temperatures, each wheel's surface (and from them the kerb sides, the surface and off the
+ *   track) and combined slip; from the HUD frame (`V4HudReadings`, `V4HudRaw`) the ERS readings, lateral and
+ *   longitudinal g, slip ratios and angles, wheel loads, suspension travel (and its rate), the stall, the lap's
+ *   distance, progress and validity, the lateral offset, the driven wheels' speed and the TC / ABS lamps. Telemetry
+ *   order (FL, FR, RL, RR) is the sim's own wheel order. What only the TS car has (turbo boost, the shaft's torque,
+ *   per-wheel kerb ridge hits, car contacts, the TC's throttle cut) is neutral here, not the TS car's: that car is a
+ *   shadow driven with the same inputs that soon leaves V4's line (it went off and stopped at the first corners). The
+ *   rest still reads through to the TS car's live telemetry (its prototype, not copied).
  *
  * The pose is drawn where the sim publishes it: no ride-height or CG offset is taken off here (the sim publishes the
  * car's model position, `model_position`).
@@ -21,7 +27,9 @@
 import type { CarTelemetry } from "@/types/f1";
 import type { TyreVisualState } from "./sim/simulator-car";
 import type { GroundHit, GroundQuery } from "./sim/f12026-car/TrackColliderQuery";
-import { AERO_MODE } from "./sim/transport/abi";
+import type { F12026Channels, LiveTunerState, SurfaceType } from "@/types/f1";
+import { AERO_MODE, HUD_FLAG } from "./sim/transport/abi";
+import { filterChassisG } from "./sim/chassis-g";
 
 /** The rigs' tyre order (FR, FL, RR, RL) as the sim's wheels (FL, FR, RL, RR): F12026CarSim's `VF_ORDER` */
 export const VF_ORDER = [1, 0, 3, 2] as const;
@@ -40,6 +48,10 @@ export interface V4PoseLike {
   readonly wheelSpinRad: ArrayLike<number>;
   readonly wheelHubY: ArrayLike<number>;
   readonly brakeDiscTempC: ArrayLike<number>;
+  /** The road under each wheel (lc-track `SurfaceKind` codes, `SURFACE_CODES`): absent, the TS car's stand */
+  readonly surfaceCodes?: ArrayLike<number>;
+  /** Each wheel's combined slip (normalised, as `tireSlipRatio`) */
+  readonly wheelSlipNorm?: ArrayLike<number>;
 }
 
 interface XYZ {
@@ -57,12 +69,59 @@ export interface V4VisualBase {
   tyreVisuals?: readonly TyreVisualState[];
   /** Road-wheel angle at full lock (rad) */
   maxSteerAngleRad: number;
+  /** The wheels the engine drives (sim order: 0/1 the front pair, 2/3 the rear); the rear pair when not given */
+  drivenWheels?: readonly [number, number];
 }
 
-/** The ERS readings the HUD runtime's telemetry carries */
-export type V4HudReadings = Pick<CarTelemetry, "mgukPowerKw" | "ersBatteryPercent">;
+/**
+ * What the HUD runtime's telemetry (`SabHudRuntime.getSnapshot()`, V4's HudFrame) carries. Its lateral g is the sim's
+ * (+ toward the car's left, the HudFrame's `lat_g`); its vertical g is not read (the frame's `vert_g` is not written)
+ */
+export type V4HudReadings = Pick<CarTelemetry, "mgukPowerKw" | "ersBatteryPercent"> &
+  Partial<
+    Pick<
+      CarTelemetry,
+      | "lateralG"
+      | "longitudinalG"
+      | "wheelSlipRatios"
+      | "wheelSlipAnglesDeg"
+      | "wheelLoadsN"
+      | "suspensionTravelMm"
+      | "engineStalled"
+      | "lapInvalid"
+      | "trackDistanceM"
+      | "trackProgress"
+      | "lateralOffsetM"
+    >
+  >;
+
+/** The HudFrame values telemetry has no place for (`SabHudRuntime.raw`) */
+export interface V4HudRaw {
+  /** The frame's sim time (s) */
+  readonly simTimeS: number;
+  /** `HUD_FLAG` bits */
+  readonly flagBits: number;
+  /** Each wheel's spin (rpm, + rolling forward), sim order */
+  readonly wheelRpm?: ArrayLike<number>;
+}
+
+/** lc-track `SurfaceKind` codes (`SURFACE_CODES`) as the TS car names its wheels' surfaces (F12026CarSim's `surfaceType`) */
+const SURFACE_OF_CODE: readonly SurfaceType[] = ["asphalt", "kerb", "kerb", "runoff", "asphalt", "grass", "runoff"];
+/** Codes past the track's edge: run-off, grass, gravel */
+const OFF_CODES = (1 << 3) | (1 << 5) | (1 << 6);
+const RPM_TO_RAD_S = Math.PI / 30;
 
 const TWO_PI = Math.PI * 2;
+const DRIVEN_REAR: readonly [number, number] = [2, 3];
+const GRAVITY = 9.81;
+/** How slowly `verticalG` follows the wheel loads (s): the speed's downforce, not the road's bumps */
+const LOAD_G_SLOW_TAU_S = 0.35;
+// `V4VisualBridge.clock`'s slots
+const TRAVEL_T = 0;
+const LOAD_G_SLOW = 1;
+const LOAD_G_FAST = 2;
+const LOAD_T = 3;
+const CLOCK_RESET = [NaN, 1, 1, NaN];
 /** A spin step past this (rad/s) is a respawn, not the wheel's turn */
 const MAX_SPIN_RATE_RAD_S = 1000;
 
@@ -81,6 +140,29 @@ function newTyre(): TyreVisualState {
   };
 }
 
+/**
+ * The TS car's tuner state as it is now with no TC throttle cut (V4 publishes none): a view, read through, since that
+ * car makes a new state object each step and copying one a frame boxed its numbers
+ */
+class TunerView implements ProxyHandler<object> {
+  src: LiveTunerState | null = null;
+  readonly view = new Proxy({}, this) as LiveTunerState;
+  get(_target: object, key: string | symbol): unknown {
+    if (key === "tcCutFraction") return 0;
+    return this.src ? (this.src as unknown as Record<string | symbol, unknown>)[key] : undefined;
+  }
+  has(_target: object, key: string | symbol): boolean {
+    return this.src !== null && key in this.src;
+  }
+  ownKeys(): ArrayLike<string | symbol> {
+    return this.src ? Reflect.ownKeys(this.src) : [];
+  }
+  getOwnPropertyDescriptor(target: object, key: string | symbol): PropertyDescriptor | undefined {
+    if (!this.src || !Object.prototype.hasOwnProperty.call(this.src, key)) return undefined;
+    return { value: this.get(target, key), writable: true, enumerable: true, configurable: true };
+  }
+}
+
 export class V4VisualBridge {
   /** The rigs' tyres (FR, FL, RR, RL), refreshed by `update` */
   readonly tyres: readonly TyreVisualState[] = [newTyre(), newTyre(), newTyre(), newTyre()];
@@ -94,6 +176,22 @@ export class V4VisualBridge {
   wheelRotationRad = 0;
   /** The bridge's own brake temperatures (the TS car's array is never written) */
   private readonly brakeTempsC: [number, number, number, number] = [0, 0, 0, 0];
+  // The bridge's own per-wheel arrays and views (refreshed in place, never the TS car's)
+  private readonly wheelSurfaces: [SurfaceType, SurfaceType, SurfaceType, SurfaceType] = ["asphalt", "asphalt", "asphalt", "asphalt"];
+  private readonly tireSlip: [number, number, number, number] = [0, 0, 0, 0];
+  private readonly suspVelMs: [number, number, number, number] = [0, 0, 0, 0];
+  private readonly lastTravelMm = new Float64Array(4);
+  /**
+   * The clocks and filters (a typed array: a double kept in a field is boxed again on each store): the suspension
+   * travel's sim time; Σ wheel load / weight slow (`verticalG`: 1 + downforce / weight) and fast (`chassisVerticalG`),
+   * and their sim time
+   */
+  private readonly clock = new Float64Array([NaN, 1, 1, NaN]);
+  /** The TS car's channels with V4's TC / ABS lamps over them */
+  private channels: F12026Channels | null = null;
+  private channelsOf: F12026Channels | null = null;
+  /** The TS car's tuner state (its levels are the ones the sim was given) with no TC throttle cut of its own */
+  private readonly tuner = new TunerView();
   private readonly lastSpin = new Float64Array(4);
   private hasLastSpin = false;
   /** (the query fills it in; no surface table imported for it, so no three.js comes with this module) */
@@ -102,13 +200,23 @@ export class V4VisualBridge {
   /** The next update starts the wheels' spin rates over (a respawn, a new car) */
   reset(): void {
     this.hasLastSpin = false;
+    this.clock.set(CLOCK_RESET);
   }
 
   /**
    * Refreshes `tyres`, `telemetry` and `wheelRotationRad` from V4's pose drawn at `pos` / `quat`. False (nothing
    * usable written) when the TS car gives no corner mounting points (`tyreVisuals` with `hubInCar`)
    */
-  update(pose: V4PoseLike, pos: XYZ, quat: XYZW, base: V4VisualBase, ground: GroundQuery | null, dtS: number, hud?: V4HudReadings | null): boolean {
+  update(
+    pose: V4PoseLike,
+    pos: XYZ,
+    quat: XYZW,
+    base: V4VisualBase,
+    ground: GroundQuery | null,
+    dtS: number,
+    hud?: V4HudReadings | null,
+    raw?: V4HudRaw | null
+  ): boolean {
     const src = base.tyreVisuals;
     if (!src || src.length < 4) return false;
     for (let k = 0; k < 4; k++) if (!src[k].hubInCar) return false;
@@ -193,7 +301,140 @@ export class V4VisualBridge {
     t.brakeTempsC = this.brakeTempsC;
     t.mgukPowerKw = hud ? hud.mgukPowerKw : base.telemetry.mgukPowerKw;
     t.ersBatteryPercent = hud ? hud.ersBatteryPercent : base.telemetry.ersBatteryPercent;
+    this.surfaces(t, pose);
+    this.hudFields(t, base, hud ?? null, raw ?? null);
+    this.neutral(t, base.telemetry, raw ?? null);
     return true;
+  }
+
+  /** Each wheel's surface from V4's codes, and from them the kerb sides, the surface and off the track (the TS rules) */
+  private surfaces(t: CarTelemetry, pose: V4PoseLike): void {
+    const codes = pose.surfaceCodes;
+    if (codes && codes.length >= 4) {
+      const ws = this.wheelSurfaces;
+      let off = 0;
+      for (let j = 0; j < 4; j++) {
+        const c = codes[j];
+        ws[j] = SURFACE_OF_CODE[c] ?? "asphalt";
+        if (c >= 0 && c < 31 && (OFF_CODES & (1 << c)) !== 0) off++;
+      }
+      t.wheelSurfaces = ws;
+      t.onKerbLeft = ws[0] === "kerb" || ws[2] === "kerb";
+      t.onKerbRight = ws[1] === "kerb" || ws[3] === "kerb";
+      t.surface = t.onKerbLeft || t.onKerbRight ? "kerb" : ws[0] === "grass" || ws[1] === "grass" ? "grass" : ws[0] === "runoff" || ws[1] === "runoff" ? "runoff" : "asphalt";
+      // Every wheel past the edge (the TS car also checks each tread's edges; V4 gives one surface a wheel)
+      t.offTrack = off === 4;
+    }
+    const slip = pose.wheelSlipNorm;
+    if (slip && slip.length >= 4) {
+      for (let j = 0; j < 4; j++) this.tireSlip[j] = Number.isFinite(slip[j]) ? slip[j] : 0;
+      t.tireSlipRatio = this.tireSlip;
+    }
+  }
+
+  /** What the HUD frame carries: g, the tyres' slip and load, suspension travel and rate, the lap, the driven wheels */
+  private hudFields(t: CarTelemetry, base: V4VisualBase, hud: V4HudReadings | null, raw: V4HudRaw | null): void {
+    if (hud) {
+      // Telemetry's lateral g is + turning right (F12026CarSim: −a·carLeft); the sim's is + toward the car's left
+      if (hud.lateralG !== undefined && Number.isFinite(hud.lateralG)) t.lateralG = -hud.lateralG;
+      if (hud.longitudinalG !== undefined && Number.isFinite(hud.longitudinalG)) t.longitudinalG = hud.longitudinalG;
+      if (hud.wheelSlipRatios) t.wheelSlipRatios = hud.wheelSlipRatios;
+      if (hud.wheelSlipAnglesDeg) t.wheelSlipAnglesDeg = hud.wheelSlipAnglesDeg;
+      if (hud.wheelLoadsN) {
+        t.wheelLoadsN = hud.wheelLoadsN;
+        this.loadG(hud.wheelLoadsN, base.telemetry, raw);
+      }
+      if (hud.engineStalled !== undefined) t.engineStalled = hud.engineStalled;
+      if (hud.lapInvalid !== undefined) t.lapInvalid = hud.lapInvalid;
+      if (hud.trackDistanceM !== undefined && Number.isFinite(hud.trackDistanceM)) t.trackDistanceM = hud.trackDistanceM;
+      if (hud.trackProgress !== undefined && Number.isFinite(hud.trackProgress)) t.trackProgress = hud.trackProgress;
+      if (hud.lateralOffsetM !== undefined && Number.isFinite(hud.lateralOffsetM)) t.lateralOffsetM = hud.lateralOffsetM;
+      const travel = hud.suspensionTravelMm;
+      if (travel) {
+        t.suspensionTravelMm = travel;
+        // The rate from one HUD frame to the next by the sim's own clock (held between frames, 0 after a gap)
+        const c = this.clock;
+        if (raw !== null && Number.isFinite(raw.simTimeS) && raw.simTimeS !== c[TRAVEL_T]) {
+          const now = raw.simTimeS;
+          const dt = now - c[TRAVEL_T];
+          const ok = dt > 0 && dt < 0.25;
+          for (let j = 0; j < 4; j++) {
+            this.suspVelMs[j] = ok ? (travel[j] - this.lastTravelMm[j]) / 1000 / dt : 0;
+            this.lastTravelMm[j] = travel[j];
+          }
+          c[TRAVEL_T] = now;
+        }
+        t.suspensionVelocityMs = this.suspVelMs;
+      }
+    }
+    // The driven wheels' mean speed (rad/s), as the TS car's shaft
+    const rpm = raw?.wheelRpm;
+    if (rpm && rpm.length >= 4) {
+      const [a, b] = base.drivenWheels ?? DRIVEN_REAR;
+      const w = 0.5 * (rpm[a] + rpm[b]) * RPM_TO_RAD_S;
+      t.driveshaftRadS = Number.isFinite(w) ? w : 0;
+    }
+  }
+
+  /**
+   * The vertical g's from V4's wheel loads over the car's weight (the TS car's mass, `guideMassKg`), by the sim's clock:
+   * `verticalG` as the TS car's (1 + downforce / weight, no bumps in it) is the ratio slowly followed; `chassisVerticalG`
+   * (the tub's accelerometer: 1 g at a steady speed however hard downforce presses it, more over a bump, less over a
+   * crest) is 1 plus what the ratio is above that, low-passed at 20 Hz as the TS car's (chassis-g.ts)
+   */
+  private loadG(loads: ArrayLike<number>, baseTel: CarTelemetry, raw: V4HudRaw | null): void {
+    // (the clock read only once `raw` is known: `raw ? raw.simTimeS : NaN` boxed a double each frame)
+    const massKg = baseTel.guideMassKg;
+    if (raw === null || !(massKg !== undefined && massKg > 0)) return;
+    const now = raw.simTimeS;
+    const c = this.clock;
+    if (!Number.isFinite(now) || now === c[LOAD_T]) return;
+    const dt = now - c[LOAD_T];
+    c[LOAD_T] = now;
+    const ratio = (loads[0] + loads[1] + loads[2] + loads[3]) / (massKg * GRAVITY);
+    if (!Number.isFinite(ratio)) return;
+    if (!(dt > 0 && dt < 0.25)) {
+      c[LOAD_G_SLOW] = ratio;
+      c[LOAD_G_FAST] = 1;
+      return;
+    }
+    c[LOAD_G_SLOW] += (ratio - c[LOAD_G_SLOW]) * (1 - Math.exp(-dt / LOAD_G_SLOW_TAU_S));
+    c[LOAD_G_FAST] = filterChassisG(c[LOAD_G_FAST], 1 + ratio - c[LOAD_G_SLOW], dt);
+  }
+
+  /**
+   * What only the TS car has, neutral rather than the shadow's: no turbo gauge, shaft torque, MGU speed of its own
+   * (the engine's), per-wheel kerb ridge hits (listeners fall back to the surfaces), car contacts or TC throttle cut;
+   * the TC / ABS lamps V4's
+   */
+  private neutral(t: CarTelemetry, baseTel: CarTelemetry, raw: V4HudRaw | null): void {
+    const c = this.clock;
+    const loaded = Number.isFinite(c[LOAD_T]);
+    t.verticalG = loaded ? c[LOAD_G_SLOW] : 1;
+    t.chassisVerticalG = loaded ? c[LOAD_G_FAST] : 1;
+    t.turboBoostBar = 1;
+    t.driveshaftTorqueNm = undefined;
+    t.mguRpm = undefined;
+    t.iceOff = false;
+    t.wheelKerbHit = undefined;
+    t.kerbHitHz = undefined;
+    t.carContact = undefined;
+    const ch = baseTel.f12026;
+    if (ch) {
+      if (this.channelsOf !== ch || this.channels === null) {
+        this.channelsOf = ch;
+        this.channels = Object.create(ch) as F12026Channels;
+      }
+      const bits = raw ? raw.flagBits : 0;
+      this.channels.tcActive = (bits & HUD_FLAG.TC_ACTIVE) !== 0;
+      this.channels.absActive = (bits & HUD_FLAG.ABS_ACTIVE) !== 0;
+      t.f12026 = this.channels;
+    } else {
+      t.f12026 = undefined;
+    }
+    const lt = baseTel.liveTuner;
+    this.tuner.src = lt ?? null;
+    t.liveTuner = lt ? this.tuner.view : undefined;
   }
 }
 
