@@ -44,7 +44,8 @@
  *     (V4VisualBridge's telemetry, over a TS car stand-in that is stopped in first at idle in the grass, as the shadow
  *     car was in the report) is V4's: in 6th its gear and rpm the pose's and the HUD frame's, the shaft turning with the
  *     rear wheels, the road under every wheel; and on the straight with no steering at a held 100, 180 and 250 km/h
- *     the pose does not rock (roll, roll rate, yaw rate, steer and the hubs left against right, logged)
+ *     the pose does not rock (roll, roll rate, yaw rate, steer and the hubs left against right, logged), and the roll
+ *     a short steer pulse sets off rings down once it is let go
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -943,12 +944,13 @@ async function main(): Promise<void> {
       const corner = (x: number, z: number) => ({ loadedRadiusM: 0.34, verticalDeflectionM: 0, camberRad: 0, hubInCar: { x, y: 0, z } }) as unknown as TyreVisualState;
       const base = { telemetry: shadowTel, tyreVisuals: [corner(-0.8, 1.4), corner(0.8, 1.4), corner(-0.8, -1.3), corner(0.8, -1.3)], maxSteerAngleRad: 0.4, drivenWheels: [2, 3] as const };
       const FRAME_S = 0.008;
-      const step = async (throttle: number, brake: number) => {
+      const step = async (throttle: number, brake: number, steer = 0) => {
         t.sendInput((c) => {
           new Uint8Array(c.view.buffer, c.view.byteOffset + c.base, InputCommand.size).fill(0);
           c.set(InputCommand.f.frame_dt_s, FRAME_S);
           c.set(InputCommand.f.throttle, throttle);
           c.set(InputCommand.f.brake, brake);
+          c.set(InputCommand.f.steer, steer);
           c.set(InputCommand.f.folded_frames, 1);
         });
         await t.step(4);
@@ -1016,6 +1018,24 @@ async function main(): Promise<void> {
         const line = `${target} km/h held 3 s (${p.speedKmh.toFixed(1)} at the end): roll p-p ${(pp(roll) * 57.2958).toFixed(3)} deg (~${(crossings / 2 / 3).toFixed(1)} Hz), roll rate p-p ${(pp(rollRate) * 57.2958).toFixed(2)} deg/s, yaw rate p-p ${(pp(yaw) * 57.2958).toFixed(3)} deg/s, steer p-p ${(pp(steer) * 57.2958).toFixed(4)} deg, hubs L−R p-p ${(pp(hubLR) * 1000).toFixed(2)} mm`;
         console.log(`      9. ${line}`);
         holds.push(`${target}:${p.speedKmh.toFixed(0)}`);
+        // Then a steer pulse (0.1 of the lock for 0.25 s, the throttle held as it was) and its roll let go: the body's
+        // roll mode rings down (a boat-like rock would ring on, cycle after cycle)
+        const thr = Math.min(1, Math.max(0, 0.4 + (target - p.speedKmh) * 0.15));
+        for (let k = 0; k < 31; k++) p = await step(thr, 0, 0.1);
+        const ring: number[] = [];
+        for (let k = 0; k < 250; k++) {
+          p = await step(thr, 0, 0);
+          ring.push(rollOf(p.quat));
+        }
+        const settle = ring.slice(-50).reduce((x, y) => x + y, 0) / 50;
+        const dev = ring.map((r) => r - settle);
+        const peak = Math.max(...dev.map(Math.abs));
+        let swings = 0;
+        for (let k = 1; k < dev.length; k++) if (dev[k - 1] * dev[k] < 0 && Math.max(Math.abs(dev[k - 1]), Math.abs(dev[k])) > 0.1 * peak) swings++;
+        const after1s = Math.max(...dev.slice(125).map(Math.abs));
+        const ringLine = `${target} km/h steer pulse let go: roll peak ${(peak * 57.2958).toFixed(3)} deg off its settled value, ${swings} swings past 10 % of it, ${((after1s / Math.max(peak, 1e-9)) * 100).toFixed(0)} % of the peak left 1 s on`;
+        console.log(`      9. ${ringLine}`);
+        if (!(swings <= 3 && after1s < 0.2 * peak)) rocking.push(ringLine);
         // A boat-like rock would be a degree or more at a few tenths of a hertz to a few hertz
         if (!(pp(roll) * 57.2958 < 0.25 && pp(yaw) * 57.2958 < 1 && Math.abs(p.speedKmh - target) < 5)) rocking.push(line);
       }
@@ -1023,7 +1043,39 @@ async function main(): Promise<void> {
       for (let k = 0; k < 4000 && sixth === null && bridge.poses[0].pos[2] < 950; k++) watch6(await step(1, 0));
       console.log(`      9. in 6th: ${sixth ?? "never reached"}`);
       check("9. amg-gt3 in 6th: the audio's gear and rpm the pose's and the HUD frame's (not the shadow's 1st at 4154 rpm), the shaft with the rear wheels, the road under every wheel (not the shadow's grass and kerbs)", sixth !== null && sixthOk, sixth ?? "");
-      check("9. amg-gt3 held at 100, 180 and 250 km/h with no steering: no rocking in the pose (roll p-p < 0.25 deg, yaw rate p-p < 1 deg/s)", rocking.length === 0, rocking.join("; ") || holds.join());
+      console.log(`      9. end of the run: z ${bridge.poses[0].pos[2].toFixed(0)} m (the ground ends at 1000)`);
+      // The bridge fed the real pose slot, HUD mirror and raw (as /play does each frame) allocates nothing a frame
+      const gc = (globalThis as { gc?: () => void }).gc;
+      let perFrame = NaN;
+      if (gc) {
+        const p = bridge.poses[0];
+        const pos = { x: p.pos[0], y: p.pos[1], z: p.pos[2] };
+        const quat = { x: p.quat[0], y: p.quat[1], z: p.quat[2], w: p.quat[3] };
+        const m = hud.getSnapshot();
+        const r = hud.raw as { simTimeS: number };
+        const N = 4000;
+        const batch = (doUpdate: boolean): number => {
+          gc();
+          const h0 = process.memoryUsage().heapUsed;
+          for (let k = 0; k < N; k++) {
+            r.simTimeS += 0.002;
+            if (doUpdate) visual.update(p, pos, quat, base, null, FRAME_S, m, hud.raw);
+          }
+          return process.memoryUsage().heapUsed - h0;
+        };
+        // (warmed well past the optimising compiler's start: about 20,000 frames)
+        for (let k = 0; k < 8; k++) batch(true);
+        let best = Infinity;
+        let none = Infinity;
+        for (let k = 0; k < 7; k++) {
+          best = Math.min(best, batch(true));
+          none = Math.min(none, batch(false));
+        }
+        perFrame = (best - none) / N;
+        console.log(`      9. V4VisualBridge.update() on the live pose, HUD mirror and raw: ${perFrame.toFixed(2)} B a frame (--expose-gc)`);
+      }
+      check("9. amg-gt3 held at 100, 180 and 250 km/h with no steering: no rocking in the pose (roll p-p < 0.25 deg, yaw rate p-p < 1 deg/s); a steer pulse's roll rings down (≤ 3 swings, < 20 % of its peak 1 s on)", rocking.length === 0, rocking.join("; ") || holds.join());
+      if (Number.isFinite(perFrame)) check("9. V4VisualBridge.update() on the live pose, HUD mirror and raw: < 2 B a frame", perFrame < 2, perFrame.toFixed(2));
       check("9. the sim never failed", t.failed === null);
       await t.dispose();
     } finally {
