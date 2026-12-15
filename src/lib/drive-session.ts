@@ -2217,6 +2217,16 @@ export class DriveSession {
     /** V4 drew the player's car last frame (its laps are not the TS car's to record) */
     let v4DrewCar = false;
     /**
+     * V4's car is the one driven, so the one the session reads where V4 has the value (the spotter, the start and
+     * track-limit judges, the replay) instead of the TS shadow: V4 drew it last frame and its telemetry is in. Its pose
+     * and its place on the lap (`v4OnLap`) are last frame's as drawn
+     */
+    const v4Reads = (): boolean => v4DrewCar && v4CarTel !== null;
+    /** Seconds V4's car has touched a barrier while moving (the TS car's `wallContactS`, from V4's pose each drawn frame) */
+    let v4WallContactS = 0;
+    /** The barrier time the track-limit judge read last was V4's (a hand-over gives it none for a frame: no false touch) */
+    let wallJudgedFromV4 = false;
+    /**
      * The laps of the car V4 draws (v4-lap-clock.ts), timed from V4's HUD frames, whose own lap fields the sim does not
      * write: the V4 HUD shows them and the lap recorder records them, as V4 laps (`LapConditions.sim`). Null on a
      * point-to-point course or a circuit without three sectors (no V4 lap timed) and until V4's HUD is up
@@ -8563,9 +8573,9 @@ export class DriveSession {
         const startCall = jumpWatch.update(
           dtSeconds,
           gridHeld,
-          physics.telemetry.speedMs,
+          v4Reads() ? v4CarTel!.speedMs : physics.telemetry.speedMs,
           physics.telemetry.race?.position,
-          physics.sMeters,
+          v4Reads() ? v4OnLap.s : physics.sMeters,
           track.totalLengthM,
           frameGap.speedHeld
         );
@@ -9136,40 +9146,47 @@ export class DriveSession {
           const judged = driving && tailStateAheadMs() >= 0;
           if (!judged) trackLimitsWaitS = driving ? trackLimitsWaitS + dtSeconds : 0;
           if (judged) {
-            const here = track.getSampleAtDistance(physics.sMeters);
+            // V4's car while it is the one driven (its telemetry, place on the lap, pose and barrier time); the race's
+            // standing stays the AI race's, which ranks the TS car
+            const fromV4 = v4Reads();
+            const tl = fromV4 ? v4CarTel! : t;
+            const sNow = fromV4 ? v4OnLap.s : physics.sMeters;
+            const wallS = fromV4 !== wallJudgedFromV4 ? undefined : fromV4 ? v4WallContactS : t.f12026?.wallContactS;
+            wallJudgedFromV4 = fromV4;
+            const here = track.getSampleAtDistance(sNow);
             const waitedS = trackLimitsWaitS;
             trackLimitsWaitS = 0;
             const tlEvent = trackLimits.update({
               nowMs,
               dtS: dtSeconds + waitedS,
-              lapCount: t.lapCount,
-              lapTimeMs: t.currentLapTimeMs,
-              sector: t.currentSector,
-              finalCornerZone: !track.pointToPoint && (physics.sMeters >= finalCornerStartS || (t.outLap && physics.sMeters >= hotLapStartS)),
-              distM: t.trackDistanceM,
+              lapCount: tl.lapCount,
+              lapTimeMs: tl.currentLapTimeMs,
+              sector: tl.currentSector,
+              finalCornerZone: !track.pointToPoint && (sNow >= finalCornerStartS || (tl.outLap && sNow >= hotLapStartS)),
+              distM: tl.trackDistanceM,
               lapLengthM: track.totalLengthM,
               stretchRefS,
-              offTrack: t.offTrack,
-              throttle: t.throttle,
-              brake: t.brake,
-              lateralM: physics.lateralOffsetM,
+              offTrack: tl.offTrack,
+              throttle: tl.throttle,
+              brake: tl.brake,
+              lateralM: fromV4 ? v4OnLap.lateralOffset : physics.lateralOffsetM,
               curvature: here.curvature,
               halfWidthM: here.width / 2,
-              deltaS: lapDelta.delta(t),
+              deltaS: lapDelta.delta(tl),
               racePosition: raceNow?.position,
-              speedMs: physics.vxMs,
-              posX: physics.worldPosition.x,
-              posZ: physics.worldPosition.z,
+              speedMs: fromV4 ? tl.speedMs : physics.vxMs,
+              posX: fromV4 ? v4Pos.x : physics.worldPosition.x,
+              posZ: fromV4 ? v4Pos.z : physics.worldPosition.z,
               // In the pit lane nothing is judged: off the racing surface by design, along its walls (the lap through it
               // does not count for a best lap: the car's own verdict, pit-lane.ts)
-              active: limitsJudged({ autopilot: physics.aiAutopilot, frozen: mpFrozen, pitLane: t.pitLane != null, phase: raceNow?.phase }),
+              active: limitsJudged({ autopilot: physics.aiAutopilot, frozen: mpFrozen, pitLane: fromV4 ? v4Play!.inPitLane : t.pitLane != null, phase: raceNow?.phase }),
               // Barriers: any touch while moving deletes a circuit's lap, and a hill climb's run (judged up to its finish
               // line). The rigid-body cars count it; the LC26's older engine (`?lc26engine=classic`) reports none, so
               // nothing is judged on it
-              wallContactS: t.f12026?.wallContactS,
+              wallContactS: wallS,
               wallRule: !track.pointToPoint
                 ? "lap"
-                : physics.sMeters > track.pointToPoint.finishS && physics.sMeters <= track.pointToPoint.endS
+                : sNow > track.pointToPoint.finishS && sNow <= track.pointToPoint.endS
                   ? undefined
                   : "run",
               longFrame: frameGap.long,
@@ -9178,7 +9195,7 @@ export class DriveSession {
             // In an AI race, the verdict on the race's lap count (the car's own counts from its first crossing of the line,
             // the race's from the lights: the two move together, so the difference now carries the excursion's lap over)
             if (tlEvent && aiField && raceNow && raceNow.phase === "racing") {
-              const lap = Math.max(1, tlEvent.lap + (raceNow.lap - t.lapCount));
+              const lap = Math.max(1, tlEvent.lap + (raceNow.lap - tl.lapCount));
               lapMarks.offs.push(lap);
               if (tlEvent.kind !== "cleared" && tlEvent.kind !== "no_advantage") lapMarks.strikes.push(lap);
             }
@@ -9186,8 +9203,9 @@ export class DriveSession {
             if (physics.aiAutopilot && !coolDown.active && aiField && raceNow && raceNow.phase === "racing" && lapMarks.autopilot.at(-1) !== raceNow.lap)
               lapMarks.autopilot.push(raceNow.lap);
             // A strike also deletes the lap time (it never counts as a best lap), online in the race's own lap clock too
-            if (tlEvent && tlEvent.kind !== "cleared" && tlEvent.kind !== "no_advantage" && tlEvent.lap === t.lapCount) {
+            if (tlEvent && tlEvent.kind !== "cleared" && tlEvent.kind !== "no_advantage" && tlEvent.lap === tl.lapCount) {
               physics.invalidateLap?.();
+              if (fromV4) v4Lap?.invalidate();
               mpRace?.lapClock.invalidateCurrentLap();
               if (tlEvent.reason === "wall_contact") wallDeletedLaps.add(tlEvent.lap);
             }
@@ -9860,27 +9878,31 @@ export class DriveSession {
           }
           const pool = replayFramePool;
           pool.begin();
-          const t = physics.telemetry;
+          // V4's car while it is the one driven (its pose as last drawn, its telemetry), not the TS shadow off its line
+          const recV4 = v4Reads();
+          const t = recV4 ? v4CarTel! : physics.telemetry;
+          const recPos = recV4 ? v4Pos : physics.worldPosition;
+          const recQuat = recV4 ? v4Quat : physics.worldQuaternion;
           const me = pool.next("player");
-          me.x = physics.worldPosition.x;
-          me.y = physics.worldPosition.y;
-          me.z = physics.worldPosition.z;
-          me.qx = physics.worldQuaternion.x;
-          me.qy = physics.worldQuaternion.y;
-          me.qz = physics.worldQuaternion.z;
-          me.qw = physics.worldQuaternion.w;
+          me.x = recPos.x;
+          me.y = recPos.y;
+          me.z = recPos.z;
+          me.qx = recQuat.x;
+          me.qy = recQuat.y;
+          me.qz = recQuat.z;
+          me.qw = recQuat.w;
           me.speedKmh = t.speedKmh;
-          me.steer = physics.steerAngleNorm;
+          me.steer = recV4 ? t.steering : physics.steerAngleNorm;
           me.throttle = t.throttle;
           me.brake = t.brake;
           me.gear = t.gear;
           me.rpm = t.rpm;
-          me.s = physics.sMeters;
+          me.s = recV4 ? v4OnLap.s : physics.sMeters;
           me.lap = t.lapCount;
           if (t.outLap) me.outLap = true;
           // The race distance: the AI race's row, or an online race's own lap clock
           me.distM = mpRace ? mpRace.lapClock.distM : playerRow?.raceDistM;
-          if (t.pitLane) me.pit = true;
+          if (recV4 ? v4Play!.inPitLane : t.pitLane) me.pit = true;
           if (t.offTrack) me.offTrack = true;
           for (let i = 0; i < renderPeers.length; i++) {
             const p = renderPeers[i];
@@ -10119,6 +10141,8 @@ export class DriveSession {
         const v4Vis = v4Drawn && v4Play ? v4Play.drawnVisuals(v4Pos, v4Quat, physics, physics.groundQuery ?? null, drawDtS) : null;
         v4CarTel = v4Drawn && v4Play ? v4Play.drawnTelemetry() : null;
         v4DrewCar = v4Drawn;
+        // Its barrier time, as the TS car sums its own (touching while moving faster than 2 m/s)
+        if (driving && v4Drawn && v4CarTel !== null && v4Play!.wallContact && v4CarTel.speedMs > 2) v4WallContactS += drawDtS;
         carRig.root.position.copy(renderCarPos);
         carRig.root.quaternion.copy(v4Drawn ? v4Quat : physics.worldQuaternion);
         // Watching: no car of its own on the road
@@ -10691,11 +10715,13 @@ export class DriveSession {
         };
         const spotterOut = { context: audio?.context ?? null, output: audio?.output ?? null };
         if (spotterLive) {
+          // (V4's car while it is the one driven: its pose as drawn this frame)
+          const spotV4 = v4Reads();
           spotter.update(
             nowMs,
-            physics.worldPosition,
-            physics.worldQuaternion,
-            physics.vxMs,
+            spotV4 ? v4Pos : physics.worldPosition,
+            spotV4 ? v4Quat : physics.worldQuaternion,
+            spotV4 ? v4CarTel!.speedMs : physics.vxMs,
             // Beside the car's own (not led) position: the cars as simulated, not led to the display time
             shownPeers,
             spotterConfig,

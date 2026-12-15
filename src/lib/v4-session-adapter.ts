@@ -651,6 +651,16 @@ export class V4PlaySession {
     return this.drive.coordinator?.bridge.poses[0] ?? null;
   }
 
+  /** Car 0 is in the pit lane, by V4's pose (`POSE_FLAG.IN_PIT`; false without a pose) */
+  get inPitLane(): boolean {
+    return ((this.pose?.flags ?? 0) & POSE_FLAG.IN_PIT) !== 0;
+  }
+
+  /** Car 0's body touches a barrier, by V4's pose (`POSE_FLAG.WALL_CONTACT`; false without a pose) */
+  get wallContact(): boolean {
+    return ((this.pose?.flags ?? 0) & POSE_FLAG.WALL_CONTACT) !== 0;
+  }
+
   /**
    * What the rig draws of car 0 at the pose `drawnPose()` gave this frame (`pos` / `quat`): its tyres on V4's hubs and
    * its telemetry (v4-visual-bridge.ts), or null when the TS car gives no corner mounting points (the rig then seats
