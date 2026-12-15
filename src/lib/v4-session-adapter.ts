@@ -488,19 +488,19 @@ export class V4PlaySession {
 
   /**
    * The sim's live track evolution over the circuit's lap (64 sectors into the flux the road reads); none without the
-   * circuit's length. A backend that refuses it (an older sidecar) leaves the sim driving, the flux at 0 sectors
+   * circuit's length. Sent in order after the track but not waited for: the car's setup and spawn never hang on it, and
+   * a backend that refuses it (an older sidecar) leaves the sim driving with the flux at 0 sectors
    */
-  private async startTrackEvolution(): Promise<void> {
+  private startTrackEvolution(): void {
     const lengthM = this.opts.trackLine?.()?.totalLengthM;
     if (lengthM === undefined || !Number.isFinite(lengthM) || lengthM <= 0) return;
     const base = this.opts.baseTrackTempC?.();
-    try {
-      await this.drive.initTrackEvolution(lengthM, base !== null && base !== undefined && Number.isFinite(base) ? base : DEFAULT_BASE_TRACK_TEMP_C);
-      this.stats.evolutions++;
-    } catch (err) {
-      if (this.drive.failed !== null) throw err;
-      this.log.warn("[sim] V4: no live track evolution; the road keeps its own:", err);
-    }
+    this.drive.initTrackEvolution(lengthM, base !== null && base !== undefined && Number.isFinite(base) ? base : DEFAULT_BASE_TRACK_TEMP_C).then(
+      () => void this.stats.evolutions++,
+      (err: unknown) => {
+        if (!this.disposed && this.drive.failed === null) this.log.warn("[sim] V4: no live track evolution; the road keeps its own:", err);
+      }
+    );
   }
 
   private async configureNow(): Promise<void> {
@@ -510,7 +510,7 @@ export class V4PlaySession {
       this.flatGround = col.ground === null;
       if (col.ground) {
         await drive.loadTrack({ trackId: this.opts.trackId, ground: col.ground, walls: col.walls });
-        await this.startTrackEvolution();
+        this.startTrackEvolution();
       } else {
         // The TS car stays the drawn one, so the HUD stays on it too
         this.log.warn("[sim] V4: the circuit has no road collider; V4 stays on flat ground and does not draw the car");

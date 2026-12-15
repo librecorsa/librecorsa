@@ -1228,7 +1228,17 @@ async function main(): Promise<void> {
     check("6f. no circuit line, a lap of 0, or flat ground: not started", [e3, e4, e5].every((e) => !e.st.calls.some((c) => c.startsWith("evolution")) && e.v.stats.evolutions === 0));
     const e6 = await evo({ trackLine: () => ({ samples: [], totalLengthM: 3000 }) }, { ground, walls: null }, "evolution");
     check("6f. a backend that refuses it: one warning, the car still set up and driven", e6.v.ready && e6.v.failed === null && e6.v.stats.evolutions === 0 && e6.v.stats.errors === 0 && e6.warned.length === 1 && e6.st.calls.slice(-2).join() === "setup:0:amg-gt3,spawn:0:1", `${e6.st.calls.join()} ${e6.warned.length}`);
+    const sH = new StubDrive();
+    sH.initTrackEvolution = async (len: number, base: number) => {
+      sH.calls.push(`evolution:${len}:${base}`);
+      await new Promise<void>(() => undefined);
+    };
+    const vH = (await mk(sH, { vehicle: "amg-gt3", chassis }, { ground, walls: null }, [], { trackLine: () => ({ samples: [], totalLengthM: 3000 }) }))!;
+    vH.frame({}, 1 / 60, 0);
+    await settle();
+    check("6f. a backend that never answers it: the car is still set up and spawned", vH.ready && sH.calls.slice(1).join() === "track:t:g:-,evolution:3000:30,setup:0:amg-gt3,spawn:0:1" && vH.stats.evolutions === 0, sH.calls.join());
     for (const e of [e1, e2, e3, e4, e5, e6]) await e.v.dispose();
+    await vH.dispose();
     await vC.dispose();
   });
 
