@@ -16,6 +16,7 @@
 //! here as the TS car holds them after its own clamp.
 
 use lc_sim::config::{CompoundSlot, PerformanceModeName};
+use lc_sim::sim_realism::{SimRealism, SimRealismFlags};
 use lc_sim::serde_json::{self, Map, Value};
 use lc_sim::vehicle::{Vec3, VehiclePhysics};
 
@@ -449,6 +450,41 @@ pub fn parse_damage_level(name: &str) -> Result<DamageLevel, String> {
         "full" => Ok(DamageLevel::Full),
         other => Err(format!("damage: {other:?} is not off, reduced or full")),
     }
+}
+
+/// The session's realism (`SIM_REALISM_FLAGS[level]` as the TS's `setSimRealism` takes it), from JSON: a level,
+/// `"casual"`, `"standard"` or `"full"`, or the flags themselves, every field given:
+///
+/// ```json
+/// {"tyreWearScale": 1, "thermalGripScale": 0.5, "fuelUse": false, "coldGarageStart": false, "wetSeverity": 0.75}
+/// ```
+///
+/// `tyreWearScale` (≥ 0) multiplies the tread wear and graining, `thermalGripScale` (0–1) is the share of the
+/// temperature grip loss, `wetSeverity` (0–1) the share of the water's. `fuelUse` and `coldGarageStart` are carried
+/// for the TS's shape; whether fuel burns is `set_fuel_use`'s, a cold start the tyre choice's `coldGarageStart`.
+///
+/// # Errors
+/// Not a level or not the flags, a field missing, unknown or out of its range.
+pub fn sim_realism_from_json(json: &str) -> Result<SimRealismFlags, String> {
+    const WHAT: &str = "realism";
+    if let Value::String(level) = serde_json::from_str(json).map_err(|e| format!("{WHAT}: {e}"))? {
+        return SimRealism::ALL
+            .into_iter()
+            .find(|l| l.as_str() == level)
+            .map(SimRealism::flags)
+            .ok_or_else(|| format!("{WHAT}: {level:?} is not casual, standard or full"));
+    }
+    let o = object(json, WHAT)?;
+    known(&o, WHAT, &["tyreWearScale", "thermalGripScale", "fuelUse", "coldGarageStart", "wetSeverity"])?;
+    let share = |key: &str| at_least(&o, WHAT, key, 0.0).and_then(|x| if x <= 1.0 { Ok(x) } else { Err(format!("{WHAT}: {key} is over 1")) });
+    let flag = |key: &str| optional_bool(&o, WHAT, key)?.ok_or_else(|| format!("{WHAT}: {key} is not a boolean"));
+    Ok(SimRealismFlags {
+        tyre_wear_scale: at_least(&o, WHAT, "tyreWearScale", 0.0)?,
+        thermal_grip_scale: share("thermalGripScale")?,
+        fuel_use: flag("fuelUse")?,
+        cold_garage_start: flag("coldGarageStart")?,
+        wet_severity: share("wetSeverity")?,
+    })
 }
 
 fn object(json: &str, what: &str) -> Result<Map<String, Value>, String> {

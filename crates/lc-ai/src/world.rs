@@ -34,6 +34,7 @@ use lc_sim::serde_json;
 use lc_sim::v4::wake_v4::{LagrangianWakeTrail, WakeEmitterV4, WakeSampleV4, sample_wake_field};
 use lc_sim::config::{CarPhysicsConfig, ConfigError, DamperSettingsUnits};
 use lc_sim::setup_wire::{ChassisSetup, SetupWireError, decode_chassis_setup_wire};
+use lc_sim::sim_realism::{FULL_REALISM, SimRealismFlags};
 use lc_sim::vehicle::contact::WallQuery;
 use lc_sim::vehicle::step::VehicleEnv;
 use lc_sim::vehicle::{CoolingSteps, PerAxle, Vec3, VehicleEvent, VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
@@ -426,6 +427,8 @@ pub struct SimWorld {
     car_ids: Vec<(u32, Option<String>)>,
     /// Whether each grid place's fuel burns (kept for a car spawned later).
     fuel_use: [bool; MAX_GRID_CARS],
+    /// The session's realism (`setSimRealism`), on every car.
+    realism: SimRealismFlags,
     /// Each grid place's weather, tyres, aero package, race session, damage level and cockpit dials
     /// (`crate::session`).
     weather: [Option<WeatherSample>; MAX_GRID_CARS],
@@ -470,6 +473,7 @@ impl SimWorld {
             fuel_flows: Vec::new(),
             car_ids: Vec::new(),
             fuel_use: [false; MAX_GRID_CARS],
+            realism: FULL_REALISM,
             weather: [None; MAX_GRID_CARS],
             tyres: [TyreChoice::default(); MAX_GRID_CARS],
             aero: [AeroChoice::default(); MAX_GRID_CARS],
@@ -1187,6 +1191,8 @@ struct SlotGarage {
     tables: Option<GarageTables>,
     /// The setup on the car now.
     chassis: ChassisSetup,
+    /// A race's fuel load is on board (`SimWorld::set_race_fuel`): a garage change leaves it, as the TS's does.
+    race_fuel: bool,
 }
 
 /// `pctScale`.
@@ -1200,9 +1206,9 @@ fn pct(p: f64) -> f64 {
 /// are the sim's aero preset, outside the vehicle, and are not applied here.
 fn apply_chassis_setup(v: &mut VehiclePhysics, g: &mut SlotGarage, setup: &ChassisSetup) {
     let s = lc_sim::setup_wire::clamp_chassis_setup(setup);
-    // A new fuel load goes in now; other changes leave the fuel as it is
+    // A new fuel load goes in now, unless a race's is on board; other changes leave the fuel as it is
     #[allow(clippy::float_cmp)]
-    let refuel = s.fuel_delta_kg != g.chassis.fuel_delta_kg;
+    let refuel = s.fuel_delta_kg != g.chassis.fuel_delta_kg && !g.race_fuel;
     g.chassis = s;
     if refuel && let Some(t) = g.tables {
         v.set_fuel_mass(t.starting_fuel_kg(s.fuel_delta_kg));
@@ -1578,7 +1584,7 @@ impl SimWorld {
         let setup = decode_chassis_setup_wire(bytes).map_err(WorldError::Setup)?;
         self.setups[idx] = Some(setup);
         if let Some(slot) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
-            let g = slot.garage.get_or_insert_with(|| SlotGarage { base: SetupBase::of(&slot.vehicle.config), tables: None, chassis: ChassisSetup::default() });
+            let g = slot.garage.get_or_insert_with(|| SlotGarage { base: SetupBase::of(&slot.vehicle.config), tables: None, chassis: ChassisSetup::default(), race_fuel: false });
             apply_chassis_setup(&mut slot.vehicle, g, &setup);
         }
         Ok(())
@@ -1617,7 +1623,7 @@ impl SimWorld {
             crate::v4_calibration::apply_grip_and_brakes(id, &mut config);
         }
         let tables = Some(tables);
-        let mut g = SlotGarage { base: SetupBase::of(&config), tables, chassis: ChassisSetup::default() };
+        let mut g = SlotGarage { base: SetupBase::of(&config), tables, chassis: ChassisSetup::default(), race_fuel: false };
         let rho_27 = self.air_density.unwrap_or(config.aero.air_density);
         let (weather, tyres) = (self.weather[idx], self.tyres[idx]);
         let mut options = VehiclePhysicsOptions::new(config);
@@ -1634,6 +1640,7 @@ impl SimWorld {
         }
         let mut v = VehiclePhysics::new(options);
         v.water_mm = self.water_mm;
+        v.realism = self.realism;
         if self.wind_xz != [0.0; 2] {
             v.wind_world = Vec3::new(self.wind_xz[0], 0.0, self.wind_xz[1]);
         }
@@ -1713,6 +1720,50 @@ impl SimWorld {
         self.fuel_use[idx] = on;
         if let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
             s.burns_fuel = on;
+        }
+        Ok(())
+    }
+
+    /// `setRaceFuel`: a race's fuel load in the car at grid place `car_idx`, in kg. `Some((need_kg, own_offset))` puts
+    /// in `need_kg` plus, with `own_offset` (the player's car), the garage's `fuelDeltaKg`, within the car's tank
+    /// (`GarageTables` `fuel_min_kg`..`fuel_max_kg`); a garage change then leaves it. `None` takes the race's load out
+    /// and fills the garage's. A spawn at the place fills the garage's, as the TS's start does (a race puts its load in
+    /// after the start). Whether it burns is [`Self::set_fuel_use`]'s.
+    ///
+    /// # Errors
+    /// A bad index, no car at the place, or a `need_kg` that is not finite.
+    pub fn set_race_fuel(&mut self, car_idx: usize, load: Option<(f64, bool)>) -> Result<(), String> {
+        let idx = grid_place(car_idx).map_err(|e| e.to_string())?;
+        if load.is_some_and(|(kg, _)| !kg.is_finite()) {
+            return Err("race fuel: needKg is not a number".into());
+        }
+        let s = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx).ok_or_else(|| format!("race fuel: no car at grid place {idx}"))?;
+        let g = s.garage.get_or_insert_with(|| SlotGarage { base: SetupBase::of(&s.vehicle.config), tables: None, chassis: ChassisSetup::default(), race_fuel: false });
+        let t = g.tables.unwrap_or(GarageTables::REGISTERED_DEFAULT);
+        let kg = match load {
+            Some((need, own)) => {
+                let offset = if own { g.chassis.fuel_delta_kg } else { 0.0 };
+                crate::js::max(t.fuel_min_kg, crate::js::min(t.fuel_max_kg, need + offset))
+            }
+            None => t.starting_fuel_kg(g.chassis.fuel_delta_kg),
+        };
+        g.race_fuel = load.is_some();
+        s.vehicle.set_fuel_mass(kg);
+        s.vehicle.refresh_static_geometry();
+        Ok(())
+    }
+
+    /// The session's realism (`setSimRealism`, [`crate::session::sim_realism_from_json`]): the tread wear and
+    /// graining scale, the share of the temperature and the water's grip loss, on every car now and every car spawned
+    /// later. [`FULL_REALISM`] until set, as the TS's default.
+    ///
+    /// # Errors
+    /// The JSON is not a level or the flags; the realism already set stays.
+    pub fn set_sim_realism_json(&mut self, json: &str) -> Result<(), String> {
+        let flags = crate::session::sim_realism_from_json(json)?;
+        self.realism = flags;
+        for s in &mut self.slots {
+            s.vehicle.realism = flags;
         }
         Ok(())
     }
