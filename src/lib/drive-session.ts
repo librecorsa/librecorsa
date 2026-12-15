@@ -181,6 +181,7 @@ import { REPLAY_TRACE_MAX, REPLAY_TRACE_S, replayCarView, type ReplayCarView } f
 import { findHighlights, highlightWindows, MAX_HIGHLIGHTS, MAX_HIGHLIGHTS_PHONE, nextReelIndex, type ReplayHighlight } from "@/lib/sim/replay-highlights";
 import { drivingInputOf, LAP_SAMPLE_STRIDE, lapConditionsNow, type LapInput, type LapRecording, type LapSummaryData, type ReplayCarState, type ReplayFrame } from "@/lib/sim/lap-types";
 import { V4LapClock, sectorStartsOf } from "@/lib/sim/v4-lap-clock";
+import { V4FfbFeed, v4FfbWanted } from "@/lib/input/v4-ffb";
 import { MIN_QUALIFYING_LAP_MS } from "@/lib/net/wire";
 import { buildNeutralTelemetryPacket, buildTelemetryPacket, TelemetryOutScheduler, type TelemetryOutPacket } from "@/lib/input/telemetry-out";
 import { telemetryCarFigures } from "@/lib/input/telemetry-car";
@@ -2217,6 +2218,15 @@ export class DriveSession {
     let v4Lap: V4LapClock | null = null;
     /** Whose laps the lap recorder had last frame (V4's or the TS car's): a change starts it over */
     let lapsFromV4 = false;
+    /**
+     * V4's force feedback (v4-ffb.ts): its ring drained each frame, so it never fills, its samples in the wheel's sign.
+     * While V4 draws the car on a WASM backend the wheel is given V4's torque, on the page or through the worker's
+     * lockstep (`?v4ffb=0`: the TS car's, as before). The native sidecar plays V4's force itself
+     */
+    const v4Ffb = new V4FfbFeed();
+    const v4FfbOn = v4Requested && v4FfbWanted(window.location.search);
+    /** The wheel had V4's torque last frame: a change zeroes it once (`wheelFfb.stop()`), its shaping starting over */
+    let v4FfbRouted = false;
     /** V4's drawn pose projected onto the circuit's line each drawn frame (the HUD's place on the lap, the lap clock) */
     const v4OnLap: TrackProjectionResult = { sample: createTrackSampleBuffer(), s: 0, lateralOffset: 0, distSq: 0 };
     /** The last projection's `s`, the next one's hint; NaN: none (a global search) */
@@ -8463,6 +8473,19 @@ export class DriveSession {
         },
         driving ? dtSeconds : 0
       );
+      // V4's force feedback: drained every frame; the wheel is given it while V4 drew the car last frame
+      if (v4Play) v4Play.drainFfb(v4Ffb, nowMs);
+      if (v4CarTel) {
+        v4CarTel.ffbSubframeSamples = v4Ffb.samples;
+        v4CarTel.ffbTorqueNorm = v4Ffb.torque;
+      }
+      const v4FfbRoute = v4FfbOn && v4CarTel !== null && v4Play !== null && v4Play.backend !== "native-sidecar";
+      if (v4FfbRoute !== v4FfbRouted) {
+        // The hand-over either way (V4's first drawn frame, a respawn, V4 failing, the end): the wheel slack for a frame
+        v4FfbRouted = v4FfbRoute;
+        if (!v4FfbRoute) v4Ffb.reset();
+        wheelFfb.stop();
+      }
       if (driving) {
         // The evolving road and the wake of the cars around: the player's car always, the AI field's too when racing,
         // with the remote players placed from last frame's interpolated poses
@@ -8625,10 +8648,10 @@ export class DriveSession {
         }
         if (simHost && simHost.remote && (raceInWorker || carStepped)) {
           // Coalesce FFB frame metadata onto the `inputs` command so wheel driving posts 1 message per frame instead of 2
-          simHost.ffbFrame = wheelFfb.prepareStep(settingsNow.wheel, pads, nowMs, settingsNow.device === "wheel", vehicleNow);
+          simHost.ffbFrame = wheelFfb.prepareStep(settingsNow.wheel, pads, nowMs, settingsNow.device === "wheel", vehicleNow, v4FfbRoute ? v4Ffb.frame(v4CarTel!.speedKmh) : undefined);
         } else {
           if (simHost) simHost.ffbFrame = null;
-          wheelFfb.beforeStep(settingsNow.wheel, pads, nowMs, settingsNow.device === "wheel", vehicleNow);
+          wheelFfb.beforeStep(settingsNow.wheel, pads, nowMs, settingsNow.device === "wheel", vehicleNow, v4FfbRoute ? v4Ffb.frame(v4CarTel!.speedKmh) : undefined);
         }
         // Online, the last frame's contact pushes, now everything before the step has read the car
         heldContacts.release(physics);
@@ -8735,7 +8758,8 @@ export class DriveSession {
       // Forces only while driving with the wheel: on a pad or the keyboard a plugged-in wheel stays limp, and so does it
       // while the car is held still (its telemetry is the last frame it moved: a corner's torque at 0 km/h, #5)
       wheelFfb.update(
-        physics.telemetry,
+        // (V4's torque while it drew the car: v4-ffb.ts)
+        v4FfbRoute ? v4CarTel! : physics.telemetry,
         settingsNow.wheel,
         pads,
         nowMs,
@@ -11515,6 +11539,7 @@ export class DriveSession {
       v4CarTel = null;
       v4DrewCar = false;
       v4Lap = null;
+      v4Ffb.reset();
       if (v4Requested) webgpuKit?.v4Asphalt.enable(false);
       onlineTail = [];
       onlineTailOf = null;

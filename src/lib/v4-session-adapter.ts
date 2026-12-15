@@ -85,6 +85,7 @@ import { CAT04_CONFIG } from "./sim/fs/Cat04Config";
 import { INPUT_FLAG, InputCommand, type InputCommandView, POSE_FLAG } from "./sim/transport/abi";
 import { carConfigToJson, isBuiltinVehicleCode, vehicleCodeOf } from "./sim/transport/vehicle-codes";
 import type { CarPoseSlot } from "./render/v4-sab-bridge";
+import type { V4FfbFeed } from "./input/v4-ffb";
 import type { GroundQuery } from "./sim/f12026-car/TrackColliderQuery";
 import { bodyVelocity, V4VisualBridge, type V4HudReadings, type V4VisualBase } from "./v4-visual-bridge";
 import { serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
@@ -543,6 +544,14 @@ export class V4PlaySession {
   cameraCar(base: CameraRigCar, pos: Vec3Like, quat: QuatLike, telemetry: CameraRigCar["telemetry"] | null = null): CameraRigCar {
     this.camProxy.bind(base, pos, quat, telemetry);
     return this.camProxy;
+  }
+
+  /**
+   * V4's force feedback samples since the last call, into `feed` (v4-ffb.ts): every page frame while the session lives,
+   * whether or not the wheel is given them, so the ring never fills
+   */
+  drainFfb(feed: V4FfbFeed, nowMs: number): void {
+    feed.drain(this.drive.transport?.view ?? null, nowMs);
   }
 
   /** Car 0's pose as last read (only meaningful after `drawnPose()` gave true this frame) */

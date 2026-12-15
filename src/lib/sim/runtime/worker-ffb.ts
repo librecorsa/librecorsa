@@ -23,6 +23,7 @@ import {
 } from "@/lib/input/ffb-shaper";
 import { WebHidFfb, type FfbDeps, type HidApiLike, type HidDeviceLike } from "@/lib/input/webhid-ffb";
 import { revRangeFor } from "../rev-range";
+import type { V4FfbFrame } from "@/lib/input/v4-ffb";
 import type { FfbCommand, FfbHidOptions, SimEvent, WorkerFfbMeter, WorkerFfbStatus } from "./sim-protocol";
 import { createPacer, type PacedTimer } from "./worker-pacer";
 
@@ -139,6 +140,9 @@ function matchedWorkerHidApi(
   };
 }
 
+/** (a step after the frame's first: no new V4 samples, its torque held) */
+const NO_SAMPLES: number[] = [];
+
 export class WorkerFfb {
   private settings: FfbShapeSettings | null = null;
   private vehicle: string | undefined = undefined;
@@ -153,6 +157,15 @@ export class WorkerFfb {
   private frameDtS = 0;
   /** The frame's time is used by its first step: steps after it (the worker running on while the page is late) are their own */
   private frameDtUsed = false;
+  /**
+   * The page's frame says V4 draws the car: the force is shaped from V4's torque and speed (v4-ffb.ts) over this car's
+   * telemetry, its samples by the frame's first step (steps after it hold their mean)
+   */
+  private v4: V4FfbFrame | null = null;
+  private v4Used = false;
+  /** The stepped car's telemetry with V4's over it (its prototype: read through, never copied) */
+  private v4Tel: CarTelemetry | null = null;
+  private v4TelOf: CarTelemetry | null = null;
   /** The page's frame times as its `frame` messages gave them: a ring, `recentCount` of them, the newest at `recentNext - 1` */
   private readonly recentDtS = new Float64Array(RECENT_FRAMES);
   private recentNext = 0;
@@ -281,6 +294,8 @@ export class WorkerFfb {
         this.rimDeg = command.rimDeg;
         this.frameDtS = command.dtS;
         this.frameDtUsed = false;
+        this.v4 = command.v4 ?? null;
+        this.v4Used = false;
         if (command.active) this.stopped = false;
         this.recentDtS[this.recentNext] = command.dtS;
         this.recentNext = (this.recentNext + 1) % RECENT_FRAMES;
@@ -357,6 +372,8 @@ export class WorkerFfb {
     // The rim is read once a frame: the worker running on while the page is late sees it still
     const rimDeg = this.rimDeg;
     const hwDamper = useHid && this.hidDriver!.hasHardwareDamper();
+    const v4 = this.v4;
+    if (v4) telemetry = this.overV4(telemetry, v4);
     const out = this.shaper.shape({
       telemetry,
       wheel: this.settings,
@@ -367,6 +384,7 @@ export class WorkerFfb {
       vehicle: this.vehicle,
     });
     this.frameDtUsed = true;
+    if (v4) this.v4Used = true;
     this.shaping = true;
     this.meter = { force: out.force, shaped: out.shaped, downforceMult: out.downforceMult, collisionGuard: out.collisionGuard };
     if (useHid) {
@@ -384,6 +402,19 @@ export class WorkerFfb {
       return;
     }
     this.output(bridgeForcePacket(out.force, out.kerb, out.abs, out.subframes));
+  }
+
+  /** `telemetry` with V4's torque, samples and speed over it */
+  private overV4(telemetry: CarTelemetry, v4: V4FfbFrame): CarTelemetry {
+    if (this.v4TelOf !== telemetry || this.v4Tel === null) {
+      this.v4TelOf = telemetry;
+      this.v4Tel = Object.create(telemetry) as CarTelemetry;
+    }
+    const t = this.v4Tel;
+    t.ffbSubframeSamples = this.v4Used ? NO_SAMPLES : v4.samples;
+    t.ffbTorqueNorm = v4.torque;
+    t.speedKmh = v4.speedKmh;
+    return t;
   }
 
   /**

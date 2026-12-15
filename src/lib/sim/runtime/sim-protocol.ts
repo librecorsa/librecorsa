@@ -17,6 +17,7 @@ import type { TrackColliderData } from "../track-colliders";
 import type { CarSimProfile } from "../f12026-car/F12026CarSim";
 import type { CarState } from "./car-state";
 import type { FfbShapeSettings } from "@/lib/input/ffb-shaper";
+import type { V4FfbFrame } from "@/lib/input/v4-ffb";
 
 /** The simulation's tick (s): the cars' own control tick, 250 Hz. The worker advances whole ticks of this */
 export const SIM_TICK_S = 0.004;
@@ -158,6 +159,8 @@ export interface InlineFfbFrame {
   active: boolean;
   rimDeg: number | null;
   dtS: number;
+  /** V4 draws the car: the force is shaped from its torque (v4-ffb.ts), not the stepped car's */
+  v4?: V4FfbFrame;
 }
 
 /**
@@ -173,7 +176,7 @@ export type FfbCommand =
    * Before a driving frame's controls: the rim as the page read it, and the time since the force feedback's last frame
    * (s, as the page's own client counts it). `active`: the frame drives with the wheel (its force is played)
    */
-  | { type: "ffb"; op: "frame"; active: boolean; rimDeg: number | null; dtS: number }
+  | { type: "ffb"; op: "frame"; active: boolean; rimDeg: number | null; dtS: number; v4?: V4FfbFrame }
   /** Zero the wheel now and forget the driving state (a pause, a hidden tab, a reset) */
   | { type: "ffb"; op: "stop" }
   /** Page unload / emergency kill: send immediate zero force + Stop All / disable motors on the worker's WebHID wheel */
