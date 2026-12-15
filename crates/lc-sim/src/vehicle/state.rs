@@ -681,6 +681,8 @@ pub struct VehiclePhysics {
     /// `tyreByCompound`: each compound's runtimes, front and rear, in the order
     /// first asked for; `tyres` is the entry at `tyre_index`.
     pub tyre_by_compound: Vec<(PhysicsTyreCompound, [TyreRuntime; 2])>,
+    /// V4: the compounds that cure by their own law rather than the default ([`Self::set_v4_cure`]).
+    pub v4_cure_by_compound: Vec<(PhysicsTyreCompound, crate::v4::thermal_v4::CureParams)>,
     pub tyre_index: usize,
     pub inertia_body: Vec3,
     pub dry_inertia_body: Vec3,
@@ -1288,6 +1290,7 @@ impl VehiclePhysics {
             outline_log: OutlineLog { min_clear_m: [PLANK_FAR_M; PLANK_OUTLINE_MAX], contact_s: [0.0; PLANK_OUTLINE_MAX] },
             wings,
             tyre_by_compound: alloc::vec![(compound, tyre_pair)],
+            v4_cure_by_compound: Vec::new(),
             tyre_index: 0,
             inertia_body: dry_inertia_body,
             dry_inertia_body,
@@ -1483,7 +1486,11 @@ impl VehiclePhysics {
             return i;
         }
         let data = self.config.compound_data(compound).expect("the car has the compound");
-        let pair = [create_tyre_runtime(data, false), create_tyre_runtime(data, true)];
+        let mut pair = [create_tyre_runtime(data, false), create_tyre_runtime(data, true)];
+        if let Some((_, cure)) = self.v4_cure_by_compound.iter().find(|(c, _)| *c == compound) {
+            pair[0].v4_cure = *cure;
+            pair[1].v4_cure = *cure;
+        }
         self.tyre_by_compound.push((compound, pair));
         self.tyre_by_compound.len() - 1
     }
@@ -1780,6 +1787,19 @@ impl VehiclePhysics {
             heave_inerter_pct: heave_inerter_pct.map(|x| f(x, -100.0, 100.0)),
             damper_knee_pct: damper_knee_pct.map(|x| f(x, -50.0, 100.0)),
         };
+    }
+
+    /// V4: `compound` cures by `cure` (`None`: the default law), on the tyres fitted now and later; V3 has no curing.
+    pub fn set_v4_cure(&mut self, compound: PhysicsTyreCompound, cure: Option<crate::v4::thermal_v4::CureParams>) {
+        self.v4_cure_by_compound.retain(|(c, _)| *c != compound);
+        if let Some(cure) = cure {
+            self.v4_cure_by_compound.push((compound, cure));
+        }
+        let law = cure.unwrap_or_default();
+        for (_, pair) in self.tyre_by_compound.iter_mut().filter(|(c, _)| *c == compound) {
+            pair[0].v4_cure = law;
+            pair[1].v4_cure = law;
+        }
     }
 
     /// V4: the differential's ramp angles turned from the car's (°, power and coast; each −20..20); V3 ignores them.

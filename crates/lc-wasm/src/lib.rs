@@ -113,10 +113,12 @@ impl WasmSimWorld {
     }
 
     /// Registers the car `vehicle_code` names from its JSON, passed through as it is: a bare car config, or the
-    /// envelope `{"config": {...}, "garage": {...}}` with the car's garage tables (`SimWorld::register_car_config_json`).
+    /// envelope `{"config": {...}, "garage"?: {...}, "fuel"?: {...}, "carId"?: "lc25"}`: the car's garage tables, its
+    /// profile's fuel flow and its model id, by which V4 gives a measured car its own values
+    /// (`SimWorld::register_car_config_json`).
     ///
     /// # Errors
-    /// The JSON is not a car config, or the envelope's garage does not read.
+    /// The JSON is not a car config, or the envelope's garage, fuel or car id does not read.
     pub fn register_car_config_json(&mut self, vehicle_code: u32, json: &str) -> Result<(), JsValue> {
         self.world.register_car_config_json(vehicle_code, json).map_err(|e| js_err(&e))
     }
