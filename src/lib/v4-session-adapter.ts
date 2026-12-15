@@ -15,8 +15,9 @@
  *   // the run starts over: v4?.respawn();       the session ends: await v4?.dispose();
  *
  * The session's car is read through `car()` each frame. Its first spawn waits for the track's colliders
- * (`colliders()`): the ground and walls go to the sim as LCTG / LCTW (the native sidecar gets the track id and loads
- * its own copy), and the sim's track evolution starts over the circuit's lap (`trackLine()`'s length, the road at
+ * (`colliders()`): the ground and walls go to the sim as LCTG / LCTW (to the native sidecar in base64 with the track
+ * id, which it loads its own copy by only when they are over its 32 MiB message limit), and the sim's track
+ * evolution starts over the circuit's lap (`trackLine()`'s length, the road at
  * `baseTrackTempC()`). A car with no built-in code has its config registered first (`registerCarConfigJson`, the JSON of
  * `serializeCarConfigJson`), then the garage setup goes on as LCS4 (`applySetup`, clamped to the car's sheet) and car
  * 0 is spawned at the TS car's pose and speed. A new car, a new setup, or `respawn()` (the run started over: a reset,
