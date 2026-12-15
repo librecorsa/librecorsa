@@ -8,6 +8,8 @@
 
 #![deny(unsafe_code)]
 
+#[cfg(feature = "audio")]
+pub mod audio;
 pub mod backend;
 pub mod devices;
 pub mod dualsense;
