@@ -36,6 +36,7 @@ use lc_sim::setup_wire::{ChassisSetup, SetupWireError, decode_chassis_setup_wire
 use lc_sim::vehicle::contact::WallQuery;
 use lc_sim::vehicle::step::VehicleEnv;
 use lc_sim::vehicle::{CoolingSteps, PerAxle, Vec3, VehicleEvent, VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
+use lc_track::asphalt_thermal::{AsphaltEnv, AsphaltParams};
 use lc_track::evolution::{FLUX_SECTORS, wetness_from_water};
 use lc_track::{FlatGroundQuery, GroundQuery, SectorFlux64, TrackCodecError, TrackColliderQuery, TrackEvolution, TrackEvolutionSample, TrackWallQuery};
 use sha2::{Digest, Sha256};
@@ -58,6 +59,8 @@ use crate::obb::{
 pub const MAX_GRID_CARS: usize = 20;
 /// The fixed step (s): 500 Hz.
 pub const FIXED_DT: f64 = 0.002;
+/// The road's temperature (°C) when a V4 world starts its track evolution on its own.
+pub const DEFAULT_TRACK_TEMP_C: f64 = 30.0;
 /// Contact incidents kept (the oldest is overwritten).
 pub const INCIDENT_RING: usize = 64;
 /// An AI car this damaged is parked (`overall >= 0.85`, no pit lane to fix it).
@@ -128,6 +131,8 @@ pub struct CarSlot {
     pub last_steer: f64,
     /// The car's place on the grid (`0..MAX_GRID_CARS`; 0 is the player's): contact pairs run in this order.
     pub car_index: u8,
+    /// Distance driven since the spawn (m): the car's place along the lap on a road with no AI track.
+    pub odometer_m: f64,
     /// The last barrier hit of the step (`speed_ms`, `local_x`, `local_z`).
     wall_hit: Option<(f64, f64, f64)>,
     evolution: TrackEvolutionSample,
@@ -167,6 +172,7 @@ impl CarSlot {
             clear_behind: true,
             last_steer: 0.0,
             car_index: 0,
+            odometer_m: 0.0,
             wall_hit: None,
             evolution: TrackEvolutionSample::default(),
             garage: None,
@@ -293,6 +299,9 @@ pub struct SimWorld {
     wake_trails: Box<[LagrangianWakeTrail; MAX_GRID_CARS]>,
     /// The wind over the circuit (m/s, world x and z): every car's air and the wake trails' drift.
     wind_xz: [f64; 2],
+    /// The track evolution was started by [`Self::load_ai_track`] for a V4 world (not by the caller): a switch to
+    /// V3 drops it again.
+    evolution_auto: bool,
 }
 
 impl SimWorld {
@@ -322,6 +331,7 @@ impl SimWorld {
             physics_model: PhysicsModel::V4,
             wake_trails: Box::new([LagrangianWakeTrail::default(); MAX_GRID_CARS]),
             wind_xz: [0.0; 2],
+            evolution_auto: false,
         }
     }
 
@@ -415,6 +425,8 @@ impl SimWorld {
     pub fn step_500hz(&mut self, inputs: &[VehicleInputs; MAX_GRID_CARS]) {
         if self.ai.is_some() {
             self.place_cars();
+        } else if self.track_evolution.is_some() {
+            self.place_cars_by_odometer();
         }
         if self.physics_model == PhysicsModel::V4 {
             self.step_wakes_v4();
@@ -422,6 +434,7 @@ impl SimWorld {
         self.step_cars(inputs);
         self.resolve_contacts();
         self.observe_damage();
+        self.evolve_track();
         self.steps += 1;
     }
 
@@ -574,6 +587,24 @@ impl SimWorld {
             }
         }
         if self.physics_model == PhysicsModel::V4 {
+            if let Some(e) = &self.track_evolution {
+                for (r, m) in e.lane_rubber.iter().zip(e.lane_marbles.iter()) {
+                    h.update(r.to_bits().to_le_bytes());
+                    h.update(m.to_bits().to_le_bytes());
+                }
+                for x in e.sector_temp_delta_c {
+                    h.update(x.to_bits().to_le_bytes());
+                }
+                if let Some(a) = e.asphalt() {
+                    for c in &a.cells {
+                        h.update(c.skin_c.to_bits().to_le_bytes());
+                        h.update(c.sub_c.to_bits().to_le_bytes());
+                    }
+                }
+            }
+            for s in &self.slots {
+                h.update(s.odometer_m.to_bits().to_le_bytes());
+            }
             for t in &self.wake_trails[..self.slots.len()] {
                 h.update((t.count as u64).to_le_bytes());
                 h.update(u64::from(t.steps).to_le_bytes());
@@ -602,6 +633,7 @@ impl SimWorld {
             emitters: [WakeEmitterCar::default(); MAX_GRID_CARS],
             hinted: [false; MAX_GRID_CARS],
         }));
+        self.auto_track_evolution();
     }
 
     /// The AI track, when loaded.
@@ -642,6 +674,71 @@ impl SimWorld {
     /// The physics cars spawned from now on run; cars already on the grid keep theirs.
     pub fn set_physics_model(&mut self, model: PhysicsModel) {
         self.physics_model = model;
+        if model == PhysicsModel::V3 && self.evolution_auto {
+            self.track_evolution = None;
+            self.evolution_auto = false;
+        }
+        if model == PhysicsModel::V4 {
+            self.auto_track_evolution();
+        }
+    }
+
+    /// Starts the live track evolution (`track_length_m` a lap, the road at `base_track_temp_c`, rubber at its
+    /// natural level) in place of any before: from the next step every car lays rubber and marbles where it drives
+    /// and reads the road's grip there, and in a V4 world the two-layer asphalt runs. Without an AI track a car's
+    /// place along the lap is the distance it has driven.
+    pub fn init_track_evolution(&mut self, track_length_m: f64, base_track_temp_c: f64) {
+        let len = if track_length_m.is_finite() { track_length_m } else { 0.0 };
+        let base = if base_track_temp_c.is_finite() { base_track_temp_c } else { DEFAULT_TRACK_TEMP_C };
+        let mut e = TrackEvolution::new(len, base);
+        if self.physics_model == PhysicsModel::V4 {
+            e.enable_asphalt_thermal(AsphaltParams::default());
+        }
+        self.track_evolution = Some(e);
+        self.evolution_auto = false;
+    }
+
+    /// A V4 world with an AI track and no evolution yet starts one over the AI track's lap at
+    /// [`DEFAULT_TRACK_TEMP_C`]. V3 worlds never do (the TypeScript sim's races ran without one).
+    fn auto_track_evolution(&mut self) {
+        if self.physics_model != PhysicsModel::V4 || self.track_evolution.is_some() {
+            return;
+        }
+        if let Some(len) = self.ai.as_deref().map(|f| f.track.length_m) {
+            self.init_track_evolution(len, DEFAULT_TRACK_TEMP_C);
+            self.evolution_auto = true;
+        }
+    }
+
+    /// Phase 0 on a road with no AI track while the evolution runs: each car's road frame is its odometer along a
+    /// straight lap.
+    fn place_cars_by_odometer(&mut self) {
+        for slot in &mut self.slots {
+            slot.road = RoadFrame { s_m: slot.odometer_m, ..RoadFrame::default() };
+        }
+    }
+
+    /// Phase 3: each car, in slot order, lays rubber and marbles and heats the road where it is (its sliding power
+    /// at its road frame); in a V4 world the asphalt then steps one fixed step; every car's odometer moves on.
+    fn evolve_track(&mut self) {
+        if let Some(e) = self.track_evolution.as_mut() {
+            for slot in &self.slots {
+                let r = slot.road;
+                e.deposit_car_pass(r.s_m, r.lateral_m, r.racing_line_lat_m, sliding_power_w(&slot.vehicle), FIXED_DT);
+            }
+            if self.physics_model == PhysicsModel::V4 {
+                let base = e.base_track_temp_c;
+                let wind = lc_math::det64::sqrt(self.wind_xz[0] * self.wind_xz[0] + self.wind_xz[1] * self.wind_xz[1]);
+                let env = AsphaltEnv { water_mm: self.water_mm, wind_ms: wind, ..AsphaltEnv::neutral(base) };
+                e.step_asphalt_thermal(FIXED_DT, &env);
+            }
+        }
+        for slot in &mut self.slots {
+            let d = slot.vehicle.speed_ms() * FIXED_DT;
+            if d.is_finite() {
+                slot.odometer_m += d;
+            }
+        }
     }
 
     /// The wind over the circuit (m/s, world x and z) for every car now and every car spawned later, and, under V4,
@@ -1044,6 +1141,17 @@ fn vehicle_inputs_of(c: &InputCommand) -> VehicleInputs {
     }
 }
 
+/// The power the four tyres spend sliding (W): each patch's force against its slip speed, longitudinal (the
+/// slip ratio of the wheel's ground speed) and lateral (the slip angle's).
+fn sliding_power_w(v: &VehiclePhysics) -> f64 {
+    let speed = v.speed_ms();
+    let mut p = 0.0;
+    for w in &v.wheels {
+        p += (w.fx * w.slip_ratio).abs() * speed + (w.fy * w.slip_angle_rad).abs() * speed;
+    }
+    if p.is_finite() { p } else { 0.0 }
+}
+
 /// Forward (`+Z` of the body) of a rotation, in XZ.
 fn forward_xz(v: &VehiclePhysics) -> (f64, f64) {
     let q = &v.quaternion;
@@ -1053,6 +1161,12 @@ fn forward_xz(v: &VehiclePhysics) -> (f64, f64) {
 #[allow(clippy::cast_possible_truncation)]
 fn f4(a: [f64; 4]) -> [f32; 4] {
     a.map(|x| x as f32)
+}
+
+/// `x` as `f32`, 0 when not finite (no NaN reaches the shared buffer from the V4 fields).
+#[allow(clippy::cast_possible_truncation)]
+fn finite32(x: f64) -> f32 {
+    if x.is_finite() { x as f32 } else { 0.0 }
 }
 
 /// A car's render pose.
@@ -1079,6 +1193,14 @@ fn pose_frame_of(slot: &CarSlot) -> CarPoseFrame {
     p.gear = i8::try_from(v.gear).unwrap_or(0);
     p.active_aero_mode = if t.drs_open { aero_mode::X_MODE } else { aero_mode::Z_MODE };
     p.surface_codes = t.surface.map(|k| k as u8);
+    if v.model == PhysicsModel::V4 {
+        // The water each tyre sweeps (L/s) and the flow through the diffuser: the forward airspeed, less the share
+        // of the floor's downforce lost to stall
+        p.wheel_water_flux = f4(core::array::from_fn(|i| w[i].water_flux));
+        let air = Vec3::new(v.velocity.x - v.wind_world.x, v.velocity.y - v.wind_world.y, v.velocity.z - v.wind_world.z);
+        let forward = air.x * v.ez.x + air.y * v.ez.y + air.z * v.ez.z;
+        p.diffuser_vel_ms = finite32(forward * (1.0 - v.v4_aero.floor_stall_fraction));
+    }
     let mut flags = pose_flag::VALID;
     if slot.car_index == 0 {
         flags |= pose_flag::PLAYER;
@@ -1097,6 +1219,29 @@ fn pose_frame_of(slot: &CarSlot) -> CarPoseFrame {
     }
     p.flags = flags;
     p
+}
+
+/// The V4 car's own HUD fields: the chassis's twist, the pads, the tyres' graining, blistering and flat spots from
+/// the V4 heat and the 64-bin flat-spot profile, each patch's pneumatic trail, hydroplaning lift, lock share (how far
+/// the wheel is towards locked under braking, 0..1) and marble pickup, and the wake's downforce and cooling deficits
+/// from the V4 wake (with or without an AI track).
+fn write_hud_v4(h: &mut HudFrame, slot: &CarSlot) {
+    let v = &slot.vehicle;
+    h.chassis_twist_rad = finite32(v.chassis_twist_rad);
+    for (i, w) in v.wheels.iter().enumerate() {
+        let c = &v.v4_heat.corners[i];
+        h.brake_pad_temp_c[i] = finite32(c.t_pad);
+        h.tyre_graining[i] = finite32(c.grain);
+        h.tyre_blistering[i] = finite32(c.blister);
+        h.flat_spot_amp_mm[i] = finite32(v.v4_heat.flat[i].max_drop_m * 1000.0);
+        h.pneumatic_trail_m[i] = finite32(w.pneumatic_trail_m);
+        h.hydroplane_lift_frac[i] = finite32(crate::js::clamp(w.hydroplane_ratio, 0.0, 1.0));
+        h.lock_share[i] = finite32(crate::js::clamp(-w.slip_ratio, 0.0, 1.0));
+        h.marble_pickup[i] = finite32(crate::js::clamp(v.wheel_marble_level[i], 0.0, 1.0));
+    }
+    let wk = &v.v4_wake;
+    h.wake_df_deficit = finite32(1.0 - 0.5 * (wk.front_downforce_multiplier + wk.rear_downforce_multiplier));
+    h.wake_cooling_deficit = finite32(1.0 - wk.cooling_airflow_multiplier);
 }
 
 impl SimWorld {
@@ -1279,6 +1424,9 @@ impl SimWorld {
                         {
                             frame.track_s = f.cars[k].s as f32;
                         }
+                    } else if let Some(e) = self.track_evolution.as_ref() {
+                        // No AI track: the place along the evolution's lap the car lays its rubber at
+                        frame.track_s = finite32(s.road.s_m % e.track_length_m());
                     }
                     frame.write_le(&mut sab[at..]);
                 }
@@ -1389,6 +1537,15 @@ impl SimWorld {
             h.lateral_offset_m = c.lateral_m as f32;
             h.wake_df_deficit = (1.0 - self.slots[k].wake.map_or(1.0, |w| w.total_downforce_multiplier)) as f32;
         }
+        if let Some(k) = player_slot {
+            let slot = &self.slots[k];
+            if slot.vehicle.model == PhysicsModel::V4 {
+                write_hud_v4(&mut h, slot);
+                if self.ai.is_none() && let Some(e) = self.track_evolution.as_ref() {
+                    h.track_s_m = finite32(slot.road.s_m % e.track_length_m());
+                }
+            }
+        }
         h.write_le(&mut sab[abi::sab_hud_offset(0)..]);
     }
 
@@ -1413,6 +1570,21 @@ impl SimWorld {
                     dirty_gravel: 0.0,
                     _pad: 0.0,
                 };
+            }
+            // Spray: the water the V4 tyres throw (L/s), into the sector each car is in
+            if self.water_mm > 0.0 {
+                let len = e.track_length_m();
+                for slot in &self.slots {
+                    let thrown: f64 = slot.vehicle.wheels.iter().map(|w| w.water_flux).sum();
+                    let u = slot.road.s_m / len;
+                    if !(thrown > 0.0 && u.is_finite()) {
+                        continue;
+                    }
+                    let frac = u - u.floor();
+                    #[allow(clippy::cast_sign_loss)]
+                    let g = ((frac * FLUX_SECTORS as f64) as usize).min(FLUX_SECTORS - 1);
+                    b.sectors[g].spray_flux += thrown as f32;
+                }
             }
         }
         b.write_le(&mut sab[abi::sab_flux_offset(0)..]);

@@ -129,6 +129,12 @@ impl WasmSimWorld {
         self.world.spawn_car(car_idx as usize, vehicle_code, x, y, z, yaw_rad, speed_ms).map_err(|e| js_err(&e))
     }
 
+    /// Starts the live track evolution: a lap of `track_length_m`, the road at `base_track_temp_c` (°C). Its 64
+    /// sectors reach the shared buffer's track flux from the next call.
+    pub fn init_track_evolution(&mut self, track_length_m: f64, base_track_temp_c: f64) {
+        self.world.init_track_evolution(track_length_m, base_track_temp_c);
+    }
+
     /// Standing water on the road (mm).
     pub fn set_water_mm(&mut self, water_mm: f64) {
         self.world.set_water_mm(water_mm);
