@@ -28,6 +28,7 @@ A map of the repository showing where each subsystem lives and how the parts con
 | `cloudflare/` | Cloudflare Worker: `worker.js` serves the site, `api/` handles online endpoints, and `migrations/` holds D1 schemas |
 | `scripts/` | `verify-*.ts` suites, circuit and car converters, reports, and the force-feedback bridge |
 | `docs/`, `docs-site/` | Documentation pages and the Astro site that publishes them |
+| `crates/` | Rust workspace: the Physics V4 sim (`lc-math`, `lc-track`, `lc-sim`, `lc-ai`), its WebAssembly bindings (`lc-wasm`), the oracle checks (`lc-oracle`), native input and force feedback (`lc-input`), and the Rust desktop launcher with its native sidecar (`lc-desktop`) |
 | `launcher/`, `android/` | Desktop app (Go server running the game locally, online or offline, with user mods) and Android app (opening `librecorsa.org/play`) |
 
 ## From /play to the first frame
@@ -65,6 +66,15 @@ The active circuit is stored as a module-level global (`src/lib/track-data.ts`),
 
 [Physics validation](physics/README.md) shows how the model is verified against real data.
 
+## Physics V4 in Rust
+
+- **The sim** is the Rust workspace in `crates/`: `lc-math` (deterministic `f64`/`f32` math through `fushimi` and `alice-det-math`, no FMA), `lc-track` (surfaces, the ground under a tyre, the road's evolution over 64 sectors), `lc-sim` (the 500 Hz kernel, four 2 kHz sub-steps) and `lc-ai` (race AI and the multi-car world, Rayon-parallel, reduced in car order). `cargo test` asserts pinned state digests, so every platform must produce the same bits; `rust-determinism.yml` runs it on Linux, macOS and Windows.
+- **The shared buffer:** every backend fills one `SimSharedBuffer` (`src/lib/sim/transport/abi.ts`, 64-byte-aligned sections; byte layout in [architecture/binary-abi.md](architecture/binary-abi.md)): the input command, triple-buffered car poses, the HUD frame, the 64-sector track flux and a force-feedback ring. Circuits reach the sim as LCTG (ground) and LCTW (walls) buffers (`transport/track-codec.ts`, [architecture/track-binary-abi.md](architecture/track-binary-abi.md)).
+- **Backends** (`transport/v4-transport.ts`, `V4SimTransport`, picked by `select-transport.ts`): the native sidecar in `lc-desktop` over `ws://127.0.0.1:47826/sim`, else the WASM sim in a worker (`wasm-sim-worker.ts`), threaded (`wasm-mt`, SharedArrayBuffer and Rayon) or single-threaded (`wasm-st`). `scripts/build-wasm.sh` builds both bundles into `public/wasm/` with the `wasm-release` Cargo profile; `scripts/verify-wasm-determinism.mjs` checks they match native bit for bit.
+- **On `/play` it is opt-in by address:** `?sim=v4` (the page picks the backend), `?sim=sidecar`, `?sim=wasm-mt` or `?sim=wasm-st` (`src/lib/v4-session-adapter.ts`, `v4-drive-controller.ts`). The TypeScript sim keeps running underneath for laps, race control, sound and replays, and is the fallback when V4 cannot start.
+- **Read side:** `render/v4-session-hook.ts` reads the buffer once per display frame into the renderer's poses (`render/v4-sab-bridge.ts`), the track surface on the GPU (`TrackFluxGpu`, `render/webgpu/track-flux.ts`) and the HUD (`SabHudRuntime`, `src/components/hud/sab-hud-source.ts`), which updates text nodes and one canvas layer at 60 Hz with no React renders while driving.
+- **Cross-origin isolation:** threads need SharedArrayBuffer, so pages are served with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, and assets with `Cross-Origin-Resource-Policy: same-origin` (`public/_headers`, `next.config.ts` for `npm run dev`). `public/sw.js` keeps COOP and COEP on the pages it serves from its cache. See [architecture/coi-audit.md](architecture/coi-audit.md).
+
 ## Circuits and their data
 
 - **`public/tracks/index.json`** lists every circuit: id, layout, length, credit, kind, and data location.
@@ -79,6 +89,7 @@ The active circuit is stored as a module-level global (`src/lib/track-data.ts`),
 - **Lighting and sky:** `render/golden-hour-environment.ts` (renderer, post-processing, graphics quality), `render/physical-sky.ts` (atmosphere and clouds on Medium and High), night lighting, rain, and headlights.
 - **Graphics quality:** Low, Medium, or High. `render/adaptive-quality.ts` steps down for the active session when frames run long without altering saved settings. `render/gpu-health.ts` handles lost GPU contexts.
 - **Cameras:** `render/camera-rig.ts` and adjacent camera modules.
+- **WebGPU:** Ultra (or `?renderer=webgpu`) draws on three.js's `WebGPURenderer` with TSL materials, post-processing on `THREE.RenderPipeline` (`render/webgpu/post.ts`), the circuit's fixed draws replayed from GPU render bundles (`render/webgpu/static-bundles.ts`) and repeated scenery as `InstancedMesh` (`render/scenery-instances.ts`). Compute passes run only on the WebGPU backend; WebGL stays the fallback.
 - **HUD:** React mounted over the canvas. `src/components/F1TelemetryHud.tsx` reads from a live telemetry store without re-rendering the shell. Widgets live in `src/components/hud/`, layouts in `hud/styles/`, and the layout registry in `src/lib/settings/hud-layouts.ts`.
 
 ## Audio
@@ -143,7 +154,7 @@ The active circuit is stored as a module-level global (`src/lib/track-data.ts`),
 - **`npm run verify`** (`scripts/verify/run-verify.mjs`) runs all `scripts/verify/verify-*.ts` suites in parallel, longest first. Suites skip checks needing hosted cars or circuits; most drive on RISE Motordrome, fetched via `npm run fetch-dev-content` (run automatically in CI). `npm run verify:laps` runs the slower full-pace lap check.
 - **`npm run physics:report`** regenerates the physics validation page; `npm run race:headless` runs headless AI races.
 - **Assets:** `npm run compress-tracks` compresses circuits while checking that physics meshes stay bit-exact. `npm run upload-hosted` uploads hosted files to R2.
-- **CI:** `checks.yml` runs the typecheck, verification suites, and build on every pull request. `deploy-pages.yml` re-runs them on `main`, then builds with hosted content and deploys. `deploy-docs.yml` publishes these pages. `release-launcher.yml` builds the desktop app from a `launcher-v*` tag, and `release-android.yml` builds the Android app from an `android-v*` tag.
+- **CI:** `checks.yml` runs the typecheck, verification suites, and build on every pull request; the build step first runs `scripts/build-wasm.sh` so the export carries `out/wasm/{st,mt}`. `deploy-pages.yml` re-runs them on `main`, then builds with hosted content and deploys. `deploy-docs.yml` publishes these pages. `release-launcher.yml` builds the desktop app from a `launcher-v*` tag, `release-desktop-v4.yml` builds the Rust launcher (`crates/lc-desktop`) from a `desktop-v4-*` tag, `rust-determinism.yml` runs clippy and the Rust tests on three platforms and checks the WASM bundles' digests, and `release-android.yml` builds the Android app from an `android-v*` tag.
 - **Hosting:** the site and online services run on Cloudflare (on startup credits until March 2027). Because Cloudflare's asset store caps files at 25 MiB, CI moves larger files into the `librecorsa-assets` R2 bucket alongside hosted cars and circuits, and the Worker serves both under the same URL. The old GitHub Pages address (`khazp.github.io/librecorsa/`) serves a redirect that keeps old links working and migrates returning players' saved settings, setups, and ghost laps (`cloudflare/old-site-redirect.html`, `cloudflare/worker.js`).
 
 ## Rules that keep players' data and races working
