@@ -1,5 +1,6 @@
 //! macOS: wheels and pads over IOKit's `IOHIDDevice`, the calls `scripts/ffb-bridge/FfbHelperMac.c` makes. Devices are
-//! found with `IOServiceGetMatchingServices`, opened seized (exclusive) with a fall-back to shared, and driven with
+//! found with `IOServiceGetMatchingServices`, opened (the RS50's force interface seized when macOS allows, as the helper
+//! does; everything else shared), and driven with
 //! `IOHIDDeviceSetReport` / `IOHIDDeviceGetReport` on the calling thread (no run loop).
 //!
 //! This file only moves bytes. What is sent comes from [`super::hid_wheels`] (RS50 / G PRO, classic Logitech, HID PID)
@@ -183,20 +184,24 @@ impl Device {
         })
     }
 
-    /// Opens it seized when macOS allows, shared otherwise; the error is the last `IOReturn`.
-    fn open(&mut self) -> Result<bool, u32> {
-        for opts in [K_IO_HID_OPTIONS_TYPE_SEIZE_DEVICE, K_IO_HID_OPTIONS_TYPE_NONE] {
+    /// Opens it, seized first when `seize` (then shared if macOS refuses); the error is the last `IOReturn`. Only the
+    /// RS50's force interface is seized, as the helper does: it carries no input, and a second writer would make the
+    /// motor alternate between two targets. A wheel's or pad's joystick interface stays shared, so the game keeps
+    /// reading its axes and buttons.
+    fn open(&mut self, seize: bool) -> Result<bool, u32> {
+        let tries: &[IOOptionBits] =
+            if seize { &[K_IO_HID_OPTIONS_TYPE_SEIZE_DEVICE, K_IO_HID_OPTIONS_TYPE_NONE] } else { &[K_IO_HID_OPTIONS_TYPE_NONE] };
+        let mut last = 0;
+        for &opts in tries {
             // SAFETY: a live device, not yet open
             let r = unsafe { IOHIDDeviceOpen(self.dev, opts) };
             if r == K_IO_RETURN_SUCCESS {
                 self.open_options = Some(opts);
                 return Ok(opts == K_IO_HID_OPTIONS_TYPE_SEIZE_DEVICE);
             }
-            if opts == K_IO_HID_OPTIONS_TYPE_NONE {
-                return Err(code(r));
-            }
+            last = code(r);
         }
-        Err(0)
+        Err(last)
     }
 }
 
@@ -367,7 +372,7 @@ impl FfbBackend for MacBackend {
         let (mut found, mut busy, mut last_err) = (false, false, 0u32);
         for mut f in found_wheels().into_iter().filter(|f| filter.matches(&f.info)) {
             found = true;
-            let exclusive = match f.dev.open() {
+            let exclusive = match f.dev.open(matches!(f.kind, Kind::Kf(_))) {
                 Ok(x) => x,
                 Err(e) => {
                     busy |= e == K_IO_RETURN_EXCLUSIVE_ACCESS;
@@ -419,7 +424,7 @@ pub fn open_sony_pad() -> Result<(MacHidLink, Transport, DeviceInfo), BackendErr
         backend: "dualsense",
         path: format!("IOService location 0x{:08x}", dev.int("LocationID")),
     };
-    dev.open().map_err(|e| {
+    dev.open(false).map_err(|e| {
         if e == K_IO_RETURN_EXCLUSIVE_ACCESS {
             BackendError::Busy { code: e, message: format!("Another program has the DualSense (IOReturn 0x{e:08x})") }
         } else {
