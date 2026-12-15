@@ -7,6 +7,9 @@
 use std::time::{Duration, Instant};
 
 use super::hid_pid::{self, PidLayout, PidSession, PidTransport};
+use crate::dualsense::{
+    self, CommonBlockOptions, DS_FIRMWARE_FEATURE_REPORT_ID, DualSenseOutput, OutputReport, TriggerEffect, Transport,
+};
 use super::logitech_kf::{self, KfEncoder, LossTracker, PacketOutcome};
 use super::{BackendError, DeviceInfo, FfbDevice, lg4ff};
 
@@ -234,9 +237,9 @@ impl<L: HidLink> Drop for Lg4ffWheel<L> {
 
 // ---- HID PID ----
 
-struct Transport<'a, L: HidLink>(&'a mut L);
+struct PidLink<'a, L: HidLink>(&'a mut L);
 
-impl<L: HidLink> PidTransport for Transport<'_, L> {
+impl<L: HidLink> PidTransport for PidLink<'_, L> {
     fn send_output(&mut self, report_id: u8, data: &[u8]) -> Result<(), String> {
         self.0.send_output(report_id, data).map_err(|c| format!("Output report {report_id} failed (0x{c:08x})"))
     }
@@ -269,7 +272,7 @@ impl<L: HidLink> PidWheel<L> {
     /// # Errors
     /// [`BackendError::Refused`] with the step that failed.
     pub fn open(mut link: L, info: DeviceInfo, layout: PidLayout) -> Result<Self, BackendError> {
-        let session = hid_pid::setup(&mut Transport(&mut link), layout)
+        let session = hid_pid::setup(&mut PidLink(&mut link), layout)
             .map_err(|e| BackendError::Refused(format!("No device took a force-feedback effect: the {} ({e})", info.name)))?;
         Ok(Self { link, session, last: None, loss: LossTracker::default(), t0: Instant::now(), info, notes: Vec::new(), released: false })
     }
@@ -299,7 +302,7 @@ impl<L: HidLink> FfbDevice for PidWheel<L> {
         if std::mem::replace(&mut self.released, true) {
             return Ok(());
         }
-        hid_pid::teardown(&mut Transport(&mut self.link), &self.session);
+        hid_pid::teardown(&mut PidLink(&mut self.link), &self.session);
         Ok(())
     }
 
@@ -315,6 +318,79 @@ impl<L: HidLink> FfbDevice for PidWheel<L> {
 impl<L: HidLink> Drop for PidWheel<L> {
     fn drop(&mut self) {
         let _ = self.stop_and_zero();
+    }
+}
+
+// ---- DualSense ----
+
+/// Feature report 0x20's data length (without the id byte)
+const DS_FIRMWARE_FEATURE_BYTES: usize = 63;
+
+/// A DualSense's output reports (adaptive triggers, rumble, lights) over a [`HidLink`]: the common block of
+/// [`crate::dualsense`], in the USB report 0x02 or the sealed Bluetooth report 0x31 with its running sequence.
+pub struct DualSensePad<L: HidLink> {
+    link: L,
+    transport: Transport,
+    seq: u8,
+    options: CommonBlockOptions,
+    info: DeviceInfo,
+    released: bool,
+}
+
+impl<L: HidLink> DualSensePad<L> {
+    /// Reads the firmware feature report (when the link can) to pick the rumble emulation, as the browser does.
+    pub fn open(mut link: L, transport: Transport, info: DeviceInfo) -> Self {
+        let version = link.get_feature(DS_FIRMWARE_FEATURE_REPORT_ID, DS_FIRMWARE_FEATURE_BYTES).ok().and_then(|r| dualsense::parse_feature_version(&r));
+        let options = CommonBlockOptions {
+            vibration_v2: dualsense::uses_vibration_v2(info.product_id, version),
+            lightbar_setup: true,
+            bt_haptics_init: false,
+        };
+        Self { link, transport, seq: 0, options, info, released: false }
+    }
+
+    /// The report for `out`, advancing the Bluetooth sequence.
+    pub fn report(&mut self, out: &DualSenseOutput) -> OutputReport {
+        let common = dualsense::build_common_block(out, &self.options);
+        self.options.lightbar_setup = false;
+        let r = dualsense::build_output_report(&common, self.transport, self.seq, None);
+        self.seq = (self.seq + 1) & 0x0f;
+        r
+    }
+
+    /// Sends `out`.
+    ///
+    /// # Errors
+    /// [`BackendError::Lost`] when the pad refuses the report.
+    pub fn send(&mut self, out: &DualSenseOutput) -> Result<(), BackendError> {
+        let r = self.report(out);
+        self.link
+            .send_output(r.report_id, &r.data)
+            .map_err(|code| BackendError::Lost(format!("Lost the {} (0x{code:08x})", self.info.name)))
+    }
+
+    /// Triggers free and rumble off, once (also on drop).
+    pub fn release(&mut self) {
+        if !std::mem::replace(&mut self.released, true) {
+            let off = DualSenseOutput {
+                rumble: Some((0.0, 0.0)),
+                right_trigger: Some(TriggerEffect::Off),
+                left_trigger: Some(TriggerEffect::Off),
+                ..DualSenseOutput::default()
+            };
+            let _ = self.send(&off);
+        }
+    }
+
+    #[must_use]
+    pub const fn info(&self) -> &DeviceInfo {
+        &self.info
+    }
+}
+
+impl<L: HidLink> Drop for DualSensePad<L> {
+    fn drop(&mut self) {
+        self.release();
     }
 }
 
@@ -480,5 +556,28 @@ mod tests {
         assert_eq!(link.sent(), [Sent::Out(5, vec![1, 0xf0, 0xd8])], "+ = right goes out as −10000, once");
         drop(w);
         assert_eq!(link.sent(), [Sent::Out(5, vec![1, 0, 0]), Sent::Out(10, vec![1, 3, 0])]);
+    }
+
+    #[test]
+    fn dualsense_pad_sends_sealed_reports_and_frees_the_triggers() {
+        let link = Fake::default();
+        let pad_info = DeviceInfo { name: "DualSense".into(), vendor_id: 0x054c, product_id: 0x0ce6, axes: 0, backend: "dualsense", path: String::new() };
+        let mut pad = DualSensePad::open(link.clone(), Transport::Bluetooth, pad_info.clone());
+        let out = DualSenseOutput { right_trigger: Some(TriggerEffect::Feedback { position: 0.3, strength: 6.0 }), ..DualSenseOutput::default() };
+        pad.send(&out).unwrap();
+        pad.send(&out).unwrap();
+        let sent = link.sent();
+        let mut opts = CommonBlockOptions { vibration_v2: true, lightbar_setup: true, bt_haptics_init: false };
+        let first = dualsense::build_output_report(&dualsense::build_common_block(&out, &opts), Transport::Bluetooth, 0, None);
+        opts.lightbar_setup = false;
+        let second = dualsense::build_output_report(&dualsense::build_common_block(&out, &opts), Transport::Bluetooth, 1, None);
+        assert_eq!(sent, [Sent::Out(0x31, first.data), Sent::Out(0x31, second.data)]);
+        drop(pad);
+        let off = link.sent();
+        assert_eq!(off.len(), 1, "triggers freed once on drop");
+        // USB: report 0x02, no sequence
+        let mut usb = DualSensePad::open(link.clone(), Transport::Usb, pad_info);
+        usb.send(&DualSenseOutput::default()).unwrap();
+        assert!(matches!(link.sent().first(), Some(Sent::Out(0x02, d)) if d.len() == dualsense::DS_USB_OUTPUT_BYTES));
     }
 }
