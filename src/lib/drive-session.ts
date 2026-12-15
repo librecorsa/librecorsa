@@ -2355,6 +2355,8 @@ export class DriveSession {
             trackLine: () => track,
             // (a copy of the TS car's: the V4 HUD's snapshot starts with every field a layout reads)
             hudBase: () => ({ ...physics.telemetry }),
+            // ...and its session's fields live from the TS car's (race control, the race, the pit, the MFD's tuner)
+            hudSession: () => physics.telemetry,
             // The road's temperature the TS track evolution starts from (the session's weather)
             baseTrackTempC: () => getTrackEnv().trackEvolution.baseTrackTempC,
             // What the session tells the TS car (weather, tyres, aero, race, fuel use), the circuit it is built with and

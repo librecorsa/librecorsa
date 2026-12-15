@@ -656,6 +656,34 @@ function main(): void {
     check("a poll and placeOnLap with a lap clock allocate < 2 B", clocked < 2, `${clocked.toFixed(2)} B`);
   });
 
+  run("the session's fields carried from the page's car (setSessionSource)", () => {
+    const buf = new ArrayBuffer(HudFrame.size);
+    const base = baseTelemetry();
+    const rt = new SabHudRuntime(buf, base, { scheduler: null });
+    const fv = new HudFrameView(buf, 0);
+    const tuner = { tcLevel: 2, tc2Level: 6, absLevel: 3, brakeBiasPct: 55.5, ersMode: "RAC", hasErs: false, tcCutFraction: 0.4 } as unknown as NonNullable<CarTelemetry["liveTuner"]>;
+    const channels = { hasErs: false, hasBattery: false, tcActive: false, absActive: false, carId: "ferrari-488-gte" } as unknown as NonNullable<CarTelemetry["f12026"]>;
+    const page = { ...base, liveTuner: tuner, f12026: channels, timeTrial: true, runId: 7 } as CarTelemetry;
+    writeFrame(fv, 10);
+    rt.poll();
+    check("without a source the starting telemetry's fields stay", rt.getSnapshot().runId === base.runId && rt.getSnapshot().liveTuner === base.liveTuner);
+    rt.setSessionSource(() => page);
+    writeFrame(fv, 11);
+    fv.set(F.flag_bits, HUD_FLAG.ABS_ACTIVE);
+    rt.poll();
+    const m = rt.getSnapshot();
+    check("the race control and driver fields are the page's", m.timeTrial === true && m.runId === 7);
+    check("the tuner is the page's as it is now, with no TC cut of its own", m.liveTuner?.absLevel === 3 && m.liveTuner?.brakeBiasPct === 55.5 && m.liveTuner?.tcCutFraction === 0);
+    (page as { liveTuner: unknown }).liveTuner = { ...tuner, absLevel: 5, tcLevel: 4 };
+    writeFrame(fv, 12);
+    fv.set(F.flag_bits, HUD_FLAG.ABS_ACTIVE);
+    rt.poll();
+    check("an MFD change shows on the next frame (the page's new tuner object)", m.liveTuner?.absLevel === 5 && m.liveTuner?.tcLevel === 4);
+    check("the car's channels are the page's (no ERS on a car without it)", m.f12026?.hasErs === false && m.f12026?.hasBattery === false && m.f12026?.carId === "ferrari-488-gte");
+    check("with the sim's TC / ABS lamps over them", m.f12026?.absActive === true && m.f12026?.tcActive === false);
+    rt.setSessionSource(null);
+  });
+
   run("no DOM, no three.js in the runtime or the canvas layer", () => {
     for (const file of ["sab-hud-source.ts", "hud-canvas-layer.ts"]) {
       const code = readFileSync(path.join(here, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");

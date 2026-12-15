@@ -111,6 +111,19 @@ export class HudShellStructWatch {
     k[n++] = modes?.length;
     k[n++] = modes?.[tuner?.driveMode ?? 0];
     k[n++] = tuner?.absAllowed !== false;
+    // The MFD's settings (each change is the driver's, from the MFD or a button): its pages show them, and a HUD source
+    // that updates one telemetry object in place (the V4 HUD's) renders them only when the shell does
+    k[n++] = tuner?.tcLevel;
+    k[n++] = tuner?.tc2Level;
+    k[n++] = tuner?.tcSlipAngleLevel;
+    k[n++] = tuner?.absLevel;
+    k[n++] = tuner?.brakeBiasPct;
+    k[n++] = tuner?.brakeMigrationPct;
+    k[n++] = tuner?.engineMap;
+    k[n++] = tuner?.ersMode;
+    k[n++] = tuner?.diffEntry;
+    k[n++] = tuner?.diffMid;
+    k[n++] = tuner?.diffExit;
     /* Race control, the start and the pits */
     k[n++] = t.trackLimits !== undefined;
     k[n++] = t.trackLimits?.totalStrikes;

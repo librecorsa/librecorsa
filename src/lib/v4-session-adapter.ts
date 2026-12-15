@@ -196,6 +196,12 @@ export interface V4PlayOptions {
    * reads is there; the fields the sim's HudFrame carries are V4's from the first frame on
    */
   hudBase?: () => CarTelemetry | null;
+  /**
+   * The page's car telemetry as it is now, whose session fields (race control, the race, the pit, the MFD's tuner, the
+   * car's channels) the V4 HUD carries each frame (`SabHudRuntime.setSessionSource`); absent: they stay as `hudBase`
+   * had them
+   */
+  hudSession?: () => CarTelemetry | null;
   /** The road's temperature the track evolution starts from (°C; default `DEFAULT_BASE_TRACK_TEMP_C`) */
   baseTrackTempC?: () => number | null;
   /**
@@ -535,6 +541,8 @@ export class V4PlaySession {
     // The lap the HUD's map places the car on
     if (hud !== null) hud.setLapLength(this.opts.trackLine?.()?.totalLengthM ?? 0);
     if (hud === this.hudTold) return;
+    this.hudTold?.setSessionSource(null);
+    hud?.setSessionSource(this.opts.hudSession ?? null);
     this.hudTold = hud;
     this.opts.onSabHud?.(hud);
   }

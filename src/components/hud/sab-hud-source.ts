@@ -16,7 +16,7 @@
  * No DOM at import, nor three.js: the frame scheduler is injected (`requestAnimationFrame` when there is one), so
  * src/components/hud/sab-hud-source-test.ts drives it headlessly.
  */
-import type { CarTelemetry } from "@/types/f1";
+import type { CarTelemetry, F12026Channels, LiveTunerState } from "@/types/f1";
 import {
   AERO_MODE,
   HUD_FLAG,
@@ -175,8 +175,55 @@ function band3x4(arr: readonly (readonly number[])[] | undefined): [[number, num
 const hasLap = (v: number): boolean => v > 0 && Number.isFinite(v);
 
 /**
+ * A view of the page's car channels with the sim's TC / ABS lamps and barrier contact over them (`HUD_FLAG` bits): read
+ * through, since the page's car takes a new channels object with every state and a copy each frame would allocate
+ */
+class LampsOverChannels implements ProxyHandler<object> {
+  src: F12026Channels | null = null;
+  bits = 0;
+  readonly view = new Proxy({}, this) as F12026Channels;
+  get(_target: object, key: string | symbol): unknown {
+    if (key === "tcActive") return (this.bits & HUD_FLAG.TC_ACTIVE) !== 0;
+    if (key === "absActive") return (this.bits & HUD_FLAG.ABS_ACTIVE) !== 0;
+    if (key === "wallContact") return (this.bits & HUD_FLAG.WALL_CONTACT) !== 0;
+    return this.src ? (this.src as unknown as Record<string | symbol, unknown>)[key] : undefined;
+  }
+  has(_target: object, key: string | symbol): boolean {
+    return this.src !== null && key in this.src;
+  }
+  ownKeys(): ArrayLike<string | symbol> {
+    return this.src ? Reflect.ownKeys(this.src) : [];
+  }
+  getOwnPropertyDescriptor(target: object, key: string | symbol): PropertyDescriptor | undefined {
+    if (!this.src || !Object.prototype.hasOwnProperty.call(this.src, key)) return undefined;
+    return { value: this.get(target, key), writable: true, enumerable: true, configurable: true };
+  }
+}
+
+/** The page's car's tuner as it is now, with no TC throttle cut of its own (the sim publishes none): read through */
+class TunerNow implements ProxyHandler<object> {
+  src: LiveTunerState | null = null;
+  readonly view = new Proxy({}, this) as LiveTunerState;
+  get(_target: object, key: string | symbol): unknown {
+    if (key === "tcCutFraction") return 0;
+    return this.src ? (this.src as unknown as Record<string | symbol, unknown>)[key] : undefined;
+  }
+  has(_target: object, key: string | symbol): boolean {
+    return this.src !== null && key in this.src;
+  }
+  ownKeys(): ArrayLike<string | symbol> {
+    return this.src ? Reflect.ownKeys(this.src) : [];
+  }
+  getOwnPropertyDescriptor(target: object, key: string | symbol): PropertyDescriptor | undefined {
+    if (!this.src || !Object.prototype.hasOwnProperty.call(this.src, key)) return undefined;
+    return { value: this.get(target, key), writable: true, enumerable: true, configurable: true };
+  }
+}
+
+/**
  * The SharedArrayBuffer HUD source. Construct it with the sim's shared buffer (or one `HudFrame` image, 1536 B, as
- * the sidecar's frames come) and a `CarTelemetry` to start from (its fields the HudFrame doesn't carry stay as given).
+ * the sidecar's frames come) and a `CarTelemetry` to start from (its fields the HudFrame doesn't carry stay as given,
+ * unless the page gives a session source: `setSessionSource`).
  */
 export class SabHudRuntime implements HotTelemetrySource {
   readonly raw: SabHudSnapshot;
@@ -196,6 +243,10 @@ export class SabHudRuntime implements HotTelemetrySource {
   private running = false;
   /** The circuit's lap (m): `trackProgress` is the frame's `track_s_m` over it; 0 until the page gives it */
   private lapLengthM = 0;
+  /** The page's own telemetry the session's fields are carried from each frame (`setSessionSource`); null: none */
+  private session: (() => CarTelemetry | null) | null = null;
+  private readonly channelsNow = new LampsOverChannels();
+  private readonly tunerNow = new TunerNow();
   private readonly loop = (): void => {
     if (!this.running) return;
     this.poll();
@@ -312,6 +363,18 @@ export class SabHudRuntime implements HotTelemetrySource {
     this.running = true;
     this.handle = this.scheduler.request(this.loop);
     return true;
+  }
+
+  /**
+   * Where the session's own fields come from (the page's car telemetry as it is now), carried into the mirror with
+   * every frame read: race control and the race (`race`, `start`, `startNotice`, `startReactionMs`, `qualifying`,
+   * `timeTrial`, `pit`, `trackLimits`, `lowGrip`, `overtakingRules`), the driver (`drivingInput`, `aiAutopilot`,
+   * `recovery`, `runId`), the tuner the MFD sets (`liveTuner`) and the car's channels (`f12026`, with the sim's TC / ABS
+   * lamps over them). By reference, nothing copied: what the sim writes is never taken from it. Null: they stay as the
+   * starting telemetry had them
+   */
+  setSessionSource(source: (() => CarTelemetry | null) | null): void {
+    this.session = source;
   }
 
   /** The circuit's lap length (m), for `trackProgress`; not positive or not finite: none (progress stays where it is) */
@@ -450,6 +513,34 @@ export class SabHudRuntime implements HotTelemetrySource {
     return true;
   }
 
+  /** The session's fields from the page's car telemetry (`setSessionSource`), by reference; allocates nothing */
+  private carrySession(flags: number): void {
+    const s = this.session?.() ?? null;
+    if (s === null) return;
+    const m = this.mirror;
+    m.race = s.race;
+    m.start = s.start;
+    m.startNotice = s.startNotice;
+    m.startReactionMs = s.startReactionMs;
+    m.qualifying = s.qualifying;
+    m.timeTrial = s.timeTrial;
+    m.pit = s.pit;
+    m.trackLimits = s.trackLimits;
+    m.lowGrip = s.lowGrip;
+    m.overtakingRules = s.overtakingRules;
+    m.drivingInput = s.drivingInput;
+    m.aiAutopilot = s.aiAutopilot;
+    m.recovery = s.recovery;
+    m.runId = s.runId;
+    const tuner = s.liveTuner;
+    this.tunerNow.src = tuner ?? null;
+    m.liveTuner = tuner ? this.tunerNow.view : undefined;
+    const ch = s.f12026;
+    this.channelsNow.src = ch ?? null;
+    this.channelsNow.bits = flags;
+    m.f12026 = ch ? this.channelsNow.view : undefined;
+  }
+
   /** The frame into the mirror and `raw` */
   private read(): void {
     const f = this.frame;
@@ -567,6 +658,7 @@ export class SabHudRuntime implements HotTelemetrySource {
     r.activeCarCount = dv.getUint32(fb + F.active_car_count.offset, true);
     r.simStepUs = dv.getFloat32(fb + F.sim_step_us.offset, true);
     r.flagBits = flags;
+    this.carrySession(flags);
     r.aeroQueueBits = dv.getUint32(fb + F.drs_or_aero_queue.offset, true);
     r.ersMode = dv.getUint8(fb + F.ers_mode.offset);
     r.overtakeState = dv.getUint8(fb + F.overtake_state.offset);
