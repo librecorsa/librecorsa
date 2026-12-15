@@ -208,6 +208,42 @@ async fn an_archive_is_put_in_the_import_folder() {
 }
 
 #[tokio::test]
+async fn an_upload_given_up_on_leaves_nothing() {
+    use tokio::io::AsyncWriteExt;
+    let l = launcher(false).await;
+    let parts = |d: &Path| -> Vec<String> {
+        std::fs::read_dir(d).map_or_else(|_| Vec::new(), |r| r.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".part")).collect())
+    };
+    let mut s = tokio::net::TcpStream::connect(("127.0.0.1", l.port)).await.unwrap();
+    let head = format!(
+        "POST /__launcher/import-file HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nX-LibreCorsa-Launcher: 1\r\nCookie: {c}\r\nOrigin: http://127.0.0.1:{p}\r\nContent-Type: application/octet-stream\r\nX-LibreCorsa-File: big.zip\r\nContent-Length: 10000000\r\n\r\n",
+        p = l.port,
+        c = l.cookie
+    );
+    s.write_all(head.as_bytes()).await.unwrap();
+    let mut chunk = b"PK\x03\x04".to_vec();
+    chunk.resize(64 * 1024, 0);
+    s.write_all(&chunk).await.unwrap();
+    // The hidden file is being written, then the browser goes away
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while parts(&l.import_dir).is_empty() {
+        assert!(std::time::Instant::now() < deadline, "the upload never started");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    drop(s);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !parts(&l.import_dir).is_empty() {
+        assert!(std::time::Instant::now() < deadline, "left behind: {:?}", parts(&l.import_dir));
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    // And the next upload isn't kept waiting
+    let mut zip = b"PK\x03\x04".to_vec();
+    zip.extend_from_slice(&[0u8; 64]);
+    assert_eq!(l.upload("next.zip", &zip).await.status, 201);
+    assert!(!l.import_dir.join("big.zip").exists());
+}
+
+#[tokio::test]
 async fn the_apps_paths() {
     let l = launcher(true).await;
     let a = l.call("POST", "/__launcher/open-folder", r#"{"folder":"import"}"#).await;
