@@ -218,13 +218,14 @@ fn hex(b: &[u8]) -> String {
 }
 
 /// Whether name can be a folder directly in the import folder: one path segment, no `.` or `..`, no hidden file,
-/// separator, drive letter or control character, at most 255 bytes.
+/// separator, drive letter or control character, at most 255 bytes; on Windows, no name Windows can't create.
 #[must_use]
 pub fn valid_import_name(name: &str) -> bool {
     if name.is_empty() || name.len() > 255 || name == "." || name == ".." || name.starts_with('.') {
         return false;
     }
-    !name.contains(['/', '\\', ':']) && !name.chars().any(char::is_control)
+    // On Windows also no device name (NUL.zip opens the device) and no trailing dot or space, which it drops
+    !name.contains(['/', '\\', ':']) && !name.chars().any(char::is_control) && (!cfg!(windows) || crate::archives::portable_path(name))
 }
 
 /// name, or `"<name> (2)<ext>"` and on, the first not in the import folder (`None` past a hundred).
@@ -1286,6 +1287,10 @@ mod tests {
         let long = "x".repeat(256);
         for n in ["", ".", "..", ".hidden", "a/b", "a\\b", "C:", "a\u{0}b", "a\nb", "../import", long.as_str()] {
             assert!(!valid_import_name(n), "{n:?} allowed");
+        }
+        // Names Windows can't create, refused there only
+        for n in ["NUL.zip", "con", "COM1.7z", "track.", "track "] {
+            assert_eq!(valid_import_name(n), !cfg!(windows), "{n:?}");
         }
     }
 
