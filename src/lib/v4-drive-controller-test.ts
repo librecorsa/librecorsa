@@ -992,7 +992,7 @@ async function main(): Promise<void> {
       failed: string | null = null;
       backend = "wasm-st";
       lapLengths: number[] = [];
-      sabHud = { stub: true, setLapLength: (m: number) => void this.lapLengths.push(m) };
+      sabHud = { stub: true, setLapLength: (m: number) => void this.lapLengths.push(m), setSessionSource: () => undefined };
       disposed = false;
       failOn: string | null = null;
       startFails = false;
@@ -1001,7 +1001,7 @@ async function main(): Promise<void> {
       started: V4DriveStartOptions | null = null;
       pose = { valid: true, flags: POSE_FLAG.VALID | POSE_FLAG.PLAYER, pos: [1, 2, 3], quat: [0, 0, 0, 1], yawRate: 0.25 };
       fluxMeta = { sectorCount: 0 };
-      coordinator = { bridge: { poses: [this.pose], fluxMeta: this.fluxMeta }, trackFlux: null as unknown };
+      coordinator = { bridge: { poses: [this.pose], fluxMeta: this.fluxMeta, pollPoses: () => false }, trackFlux: null as unknown };
       /** The sim publishes a pose frame */
       publishPose(): void {
         this.view.publish("pose", this.view.backSlot("pose"));
