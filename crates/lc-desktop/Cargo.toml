@@ -8,5 +8,33 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "librecorsa"
+path = "src/main.rs"
+
+[features]
+default = ["audio"]
+# DualSense HD haptics (lc-input's cpal endpoint); Linux builds need the ALSA development files, so a cross-check from
+# another OS turns it off with --no-default-features
+audio = ["lc-input/audio"]
+
+[dependencies]
+lc-math = { path = "../lc-math" }
+lc-sim = { path = "../lc-sim" }
+lc-ai = { path = "../lc-ai" }
+lc-input = { path = "../lc-input", default-features = false }
+rayon = "1.12"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { version = "1.47", default-features = false, features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "fs", "io-util"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
+base64 = "0.22"
+dirs = "6"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+
+[dev-dependencies]
+tokio-tungstenite = "0.29"
+
 [lints]
 workspace = true
