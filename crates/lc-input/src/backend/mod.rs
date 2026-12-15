@@ -9,6 +9,8 @@ pub mod hid_pid;
 pub mod hid_wheels;
 pub mod lg4ff;
 pub mod logitech_kf;
+#[cfg(target_os = "macos")]
+pub mod macos;
 
 use std::fmt;
 
@@ -157,4 +159,13 @@ pub trait FfbBackend {
     fn enumerate(&self) -> Vec<DeviceInfo>;
     /// Opens the first device passing `filter`.
     fn open(&self, filter: &DeviceFilter, opts: &OpenOptions) -> Result<Box<dyn FfbDevice>, BackendError>;
+}
+
+/// This platform's backend: IOKit on macOS, DirectInput on Windows, evdev on Linux; `None` elsewhere.
+#[must_use]
+pub fn native() -> Option<Box<dyn FfbBackend>> {
+    #[cfg(target_os = "macos")]
+    return Some(Box::new(macos::MacBackend::default()));
+    #[cfg(not(target_os = "macos"))]
+    None
 }
