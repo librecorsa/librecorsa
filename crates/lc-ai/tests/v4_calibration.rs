@@ -2,8 +2,9 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::cure_laws;
-use lc_sim::config::PhysicsTyreCompound;
+use lc_ai::v4_calibration::{brake_torque_nm, cure_laws, grip_scale};
+use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
+use lc_sim::vehicle::FFB_REFERENCE_NM;
 use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26, builtin_car};
 use lc_sim::v4::thermal_v4::CureParams;
 
@@ -65,5 +66,56 @@ fn a_registered_car_is_known_by_its_car_id() {
     }
     for bad in [r#""carId": 25"#, r#""carId": """#] {
         assert!(w.register_car_config_json(71, &format!(r#"{{"config": {cfg}, {bad}}}"#)).is_err(), "{bad}");
+    }
+}
+
+/// Car `id`'s config as spawned on `world` (registered under `id`, on the AMG's config).
+fn spawned_config(mut w: SimWorld, id: &str) -> (CarPhysicsConfig, f64) {
+    let cfg = builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json;
+    w.register_car_config_json(70, &format!(r#"{{"config": {cfg}, "carId": "{id}"}}"#)).unwrap();
+    w.spawn_car(0, 70, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+    let v = &w.cars()[0].vehicle;
+    (v.config.clone(), v.ffb_reference_nm)
+}
+
+#[test]
+fn the_gte_cars_get_their_v4_grip_and_brakes_on_v4_only() {
+    let base = CarPhysicsConfig::from_json_str(builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json).unwrap();
+    assert_eq!(base.chassis.ffb_reference_nm, None);
+    for (id, k, nm) in [("ferrari-488-gte", 1.33, 4800.0), ("porsche-911-rsr", 1.21, 4800.0), ("aston-vantage-gte", 1.16, 4700.0)] {
+        assert_eq!((grip_scale(id), brake_torque_nm(id)), (Some(k), Some(nm)));
+        let (c, ffb) = spawned_config(SimWorld::on_flat_ground(), id);
+        assert_eq!(c.brakes.max_torque_nm, nm, "{id}");
+        assert_eq!(ffb, FFB_REFERENCE_NM * k, "{id}: the wheel weighs the same share of the grip");
+        let mut scaled_rear = 0;
+        for (compound, t) in &c.tyre_compounds {
+            let b = &base.tyre_compounds[compound];
+            let wet = matches!(compound, PhysicsTyreCompound::Gt3Intermediate | PhysicsTyreCompound::Gt3Wet);
+            let f = if wet { 1.0 } else { k };
+            let (m, bm) = (&t.model_data, &b.model_data);
+            assert_eq!((m.dy0, m.dx0), (bm.dy0 * f, bm.dx0 * f), "{id} {compound:?}");
+            for (curve, base_curve) in [(&m.dy_curve, &bm.dy_curve), (&m.dx_curve, &bm.dx_curve)] {
+                let pts: Vec<[f64; 2]> = base_curve.iter().flatten().map(|p| [p[0], p[1] * f]).collect();
+                assert_eq!(curve.clone().unwrap_or_default(), pts, "{id} {compound:?}");
+            }
+            // Everything else in the force model is the config's
+            assert_eq!((m.fz0, m.ls_exp_y, m.p_ky2), (bm.fz0, bm.ls_exp_y, bm.p_ky2));
+            let (r, br) = (t.rear_override.as_ref().and_then(|r| r.model_data.as_ref()), b.rear_override.as_ref().and_then(|r| r.model_data.as_ref()));
+            if let (Some(r), Some(br)) = (r, br) {
+                assert_eq!((r.dy0, r.dx0), (br.dy0.map(|d| d * f), br.dx0.map(|d| d * f)), "{id} {compound:?} rear");
+                scaled_rear += usize::from(br.dy0.is_some() && !wet);
+            }
+        }
+        assert!(scaled_rear > 0, "the AMG's rear overrides have their own Dy0");
+
+        // V3 keeps the config the TS sim has, as a car with an id not listed
+        assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"), "{id} on V3");
+    }
+    // Any other car keeps its config
+    let (unlisted, ffb) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
+    assert_eq!((unlisted.brakes.max_torque_nm, unlisted.tyre_compounds.clone(), ffb), (base.brakes.max_torque_nm, base.tyre_compounds, FFB_REFERENCE_NM));
+    for id in ["amg-gt3", "oreca-07", "ferrari-488"] {
+        assert_eq!((grip_scale(id), brake_torque_nm(id)), (None, None));
+        assert_eq!(spawned_config(SimWorld::on_flat_ground(), id), (unlisted.clone(), ffb), "{id}");
     }
 }
