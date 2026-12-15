@@ -1044,7 +1044,9 @@ async function main(): Promise<void> {
       console.log(`      9. in 6th: ${sixth ?? "never reached"}`);
       check("9. amg-gt3 in 6th: the audio's gear and rpm the pose's and the HUD frame's (not the shadow's 1st at 4154 rpm), the shaft with the rear wheels, the road under every wheel (not the shadow's grass and kerbs)", sixth !== null && sixthOk, sixth ?? "");
       console.log(`      9. end of the run: z ${bridge.poses[0].pos[2].toFixed(0)} m (the ground ends at 1000)`);
-      // The bridge fed the real pose slot, HUD mirror and raw (as /play does each frame) allocates nothing a frame
+      // The bridge fed the real pose slot, HUD mirror and raw (as /play does each frame) allocates nothing a frame. With
+      // the ground under the car too (as /play passes it) the frame's cost is logged, not checked: the collider's own
+      // query (TrackColliderQuery.query, the TS car's) allocates, about 64 B a call, four calls a frame
       const gc = (globalThis as { gc?: () => void }).gc;
       let perFrame = NaN;
       if (gc) {
@@ -1054,25 +1056,32 @@ async function main(): Promise<void> {
         const m = hud.getSnapshot();
         const r = hud.raw as { simTimeS: number };
         const N = 4000;
-        const batch = (doUpdate: boolean): number => {
-          gc();
-          const h0 = process.memoryUsage().heapUsed;
-          for (let k = 0; k < N; k++) {
-            r.simTimeS += 0.002;
-            if (doUpdate) visual.update(p, pos, quat, base, null, FRAME_S, m, hud.raw);
+        const measure = (ground: TrackColliderQuery | null): number => {
+          const batch = (doUpdate: boolean): number => {
+            gc();
+            const h0 = process.memoryUsage().heapUsed;
+            for (let k = 0; k < N; k++) {
+              r.simTimeS += 0.002;
+              if (doUpdate) visual.update(p, pos, quat, base, ground, FRAME_S, m, hud.raw);
+            }
+            return process.memoryUsage().heapUsed - h0;
+          };
+          // (warmed well past the optimising compiler's start: about 20,000 frames)
+          for (let k = 0; k < 8; k++) batch(true);
+          let best = Infinity;
+          let none = Infinity;
+          for (let k = 0; k < 7; k++) {
+            best = Math.min(best, batch(true));
+            none = Math.min(none, batch(false));
           }
-          return process.memoryUsage().heapUsed - h0;
+          return (best - none) / N;
         };
-        // (warmed well past the optimising compiler's start: about 20,000 frames)
-        for (let k = 0; k < 8; k++) batch(true);
-        let best = Infinity;
-        let none = Infinity;
-        for (let k = 0; k < 7; k++) {
-          best = Math.min(best, batch(true));
-          none = Math.min(none, batch(false));
-        }
-        perFrame = (best - none) / N;
+        perFrame = measure(null);
         console.log(`      9. V4VisualBridge.update() on the live pose, HUD mirror and raw: ${perFrame.toFixed(2)} B a frame (--expose-gc)`);
+        const withGround = measure(TrackColliderQuery.fromBuffers(open.ground));
+        let onRoad = 0;
+        for (const ty of visual.tyres) if (ty.onRoad) onRoad++;
+        console.log(`      9. ...and with the ground under it (${onRoad} of 4 tyres on it): ${withGround.toFixed(2)} B a frame, the collider's queries (not checked)`);
       }
       check("9. amg-gt3 held at 100, 180 and 250 km/h with no steering: no rocking in the pose (roll p-p < 0.25 deg, yaw rate p-p < 1 deg/s); a steer pulse's roll rings down (≤ 3 swings, < 20 % of its peak 1 s on)", rocking.length === 0, rocking.join("; ") || holds.join());
       if (Number.isFinite(perFrame)) check("9. V4VisualBridge.update() on the live pose, HUD mirror and raw: < 2 B a frame", perFrame < 2, perFrame.toFixed(2));
