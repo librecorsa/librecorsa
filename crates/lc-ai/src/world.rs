@@ -1662,9 +1662,12 @@ impl SimWorld {
             slot.car_index = idx as u8;
         }
         slot.garage = Some(g);
-        slot.fuel_flow = match self.fuel_flows.iter().find(|(c, _)| *c == vehicle_code) {
-            Some((_, f)) => f.clone(),
-            None => builtin_fuel_flow(vehicle_code),
+        // V4's own flow for a measured car, else the profile's (the registration's, or the built-in's)
+        let v4_flow = if slot.vehicle.model == PhysicsModel::V4 { car_id.as_deref().and_then(crate::v4_calibration::fuel_flow) } else { None };
+        slot.fuel_flow = match (v4_flow, self.fuel_flows.iter().find(|(c, _)| *c == vehicle_code)) {
+            (Some(f), _) => f,
+            (None, Some((_, f))) => f.clone(),
+            (None, None) => builtin_fuel_flow(vehicle_code),
         };
         slot.burns_fuel = self.fuel_use[idx];
         // The place's driver layer, from rest

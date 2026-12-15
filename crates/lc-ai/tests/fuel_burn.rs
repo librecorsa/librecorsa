@@ -1,21 +1,25 @@
 //! Fuel burns step by step, lightens the car, and a dry tank stops the engine's power (`F12026CarSim`'s tick).
 //!
-//! On flat ground, flat out: the burn is the profile's flow × the engine map's share × throttle, the car's mass falls
-//! by what is burnt, a car whose fuel use is off burns nothing, and a dry tank gives no drive. A registration's `fuel`
-//! (the profile's fields) is read and checked.
+//! On flat ground, flat out: the burn is the profile's flow × the engine map's share × throttle (on V4, a measured
+//! car's own flow: `lc_ai::v4_calibration`), the car's mass falls by what is burnt, a car whose fuel use is off burns
+//! nothing, and a dry tank gives no drive. A registration's `fuel` (the profile's fields) is read and checked, and
+//! its `carId` brings V4's own flow over it.
 //!
 //! On Istanbul Park (the files of `v4_ffb_band`, `LC_TRACK_ORACLE_DIR`; skipped without them unless
 //! `LC_TRACK_REQUIRE_ISTANBUL=1`): an AI lap's fuel, at the pace the TS measures a race's fuel at
 //! (`RACE_FUEL_PACE`), within 5 % of the TS sim's own full-physics lap of it (`scripts/ai/measure-rail-fuel.ts`, the
-//! car's line on its race-fuel plan grip): 3.240 kg in 112.9 s for the AMG GT3 and 2.130 kg in 91.7 s for the LC26.
+//! car's line on its race-fuel plan grip): 3.240 kg in 112.9 s for the AMG GT3 and 2.130 kg in 91.7 s for the LC26,
+//! scaled by V4's own flow over the TS profile's (both cars burn a constant flow × throttle).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use lc_ai::driver::AiDriverConfig;
+use lc_ai::fuel::FuelFlow;
 use lc_ai::planner::{CarLimits, DrivePlan, GgvTable};
 use lc_ai::spline::{AiTrack, CenterlineSample, circuit_air_density_at, resample_periodic, sample_grid};
 use lc_ai::{MAX_GRID_CARS, SimWorld};
+use lc_sim::PhysicsModel;
 use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26};
 use lc_sim::vehicle::VehicleInputs;
 use serde_json::Value;
@@ -24,15 +28,25 @@ const DT: f64 = 0.002;
 /// `RACE_FUEL_PACE`: the pace the TS measures a race's fuel at.
 const RACE_FUEL_PACE: f64 = 1.03;
 
-fn flat_out(code: u32, fuel_use: bool, seconds: f64) -> (f64, f64, f64, f64) {
-    let mut w = SimWorld::on_flat_ground();
+/// The full-throttle flow (kg/s) of the built-in car `code` on `model`: the TS profile's on V3, V4's own on V4.
+fn flow_of(code: u32, model: PhysicsModel) -> f64 {
+    match (code == VEHICLE_CODE_AMG_GT3, model) {
+        (true, PhysicsModel::V3) => 0.036,
+        (false, PhysicsModel::V3) => 0.0278,
+        (true, PhysicsModel::V4) => 0.028,
+        (false, PhysicsModel::V4) => 0.0163,
+    }
+}
+
+fn flat_out(code: u32, model: PhysicsModel, fuel_use: bool, seconds: f64) -> (f64, f64, f64, f64) {
+    let mut w = SimWorld::on_flat_ground().with_physics_model(model);
     w.set_fuel_use(0, fuel_use).unwrap();
     w.spawn_car(0, code, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
     let (fuel0, mass0) = (w.cars()[0].vehicle.fuel_mass_kg(), w.cars()[0].vehicle.total_mass_kg);
     let mut inputs: [VehicleInputs; MAX_GRID_CARS] = core::array::from_fn(|_| VehicleInputs::default());
     inputs[0].throttle = 1.0;
     // The expected burn, step by step from the car as it is (the TS formula, written out)
-    let flow = if code == VEHICLE_CODE_AMG_GT3 { 0.036 } else { 0.0278 };
+    let flow = flow_of(code, model);
     let mut expect = 0.0;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     for _ in 0..(seconds / DT) as u32 {
@@ -51,14 +65,16 @@ fn flat_out(code: u32, fuel_use: bool, seconds: f64) -> (f64, f64, f64, f64) {
 
 #[test]
 fn fuel_burns_at_the_profiles_flow_and_lightens_the_car() {
-    for (code, name) in [(VEHICLE_CODE_AMG_GT3, "amg-gt3"), (VEHICLE_CODE_LC26, "lc26")] {
-        let (burnt, expect, lighter, _) = flat_out(code, true, 10.0);
-        println!("{name}: 10 s flat out burnt {burnt:.4} kg (the TS formula {expect:.4} kg), {lighter:.4} kg lighter");
-        assert!(burnt > 0.2, "{name} burns");
-        assert!((burnt - expect).abs() < 1e-9, "{name}: {burnt} kg against the formula's {expect}");
-        assert!((lighter - burnt).abs() < 1e-9, "{name}: the car is lighter by what it burnt");
-        let (none, ..) = flat_out(code, false, 10.0);
-        assert!(none.abs() < 1e-12, "{name}: fuel use off burns nothing ({none})");
+    for model in [PhysicsModel::V3, PhysicsModel::V4] {
+        for (code, name) in [(VEHICLE_CODE_AMG_GT3, "amg-gt3"), (VEHICLE_CODE_LC26, "lc26")] {
+            let (burnt, expect, lighter, _) = flat_out(code, model, true, 10.0);
+            println!("{name} {model:?}: 10 s flat out burnt {burnt:.4} kg (the formula {expect:.4} kg), {lighter:.4} kg lighter");
+            assert!(burnt > 0.15, "{name} burns");
+            assert!((burnt - expect).abs() < 1e-9, "{name} {model:?}: {burnt} kg against the formula's {expect}");
+            assert!((lighter - burnt).abs() < 1e-9, "{name}: the car is lighter by what it burnt");
+            let (none, ..) = flat_out(code, model, false, 10.0);
+            assert!(none.abs() < 1e-12, "{name}: fuel use off burns nothing ({none})");
+        }
     }
 }
 
@@ -108,6 +124,35 @@ fn a_registrations_fuel_is_read_and_checked() {
     }
     for bad in [r#"{"fuelFlowKgS": -1}"#, r#"{"fuelFlow": 0.03}"#, r#"{"fuelFlowCurveKgS": [[0]]}"#, r#"{"fuelFromEngineWork": {"idleKgS": 0.001}}"#] {
         assert!(w.register_car_config_json(71, &format!(r#"{{"config": {lc26}, "fuel": {bad}}}"#)).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_measured_car_burns_v4s_own_flow_over_its_profiles() {
+    let lc26 = lc_sim::config::builtin::builtin_car(VEHICLE_CODE_LC26).unwrap().json;
+    let profile = r#"{"fuelLPerS1000Rpm": 0.002}"#;
+    let flow = |model: PhysicsModel, id: &str| {
+        let mut w = SimWorld::on_flat_ground().with_physics_model(model);
+        let id = if id.is_empty() { String::new() } else { format!(r#", "carId": "{id}""#) };
+        w.register_car_config_json(70, &format!(r#"{{"config": {lc26}, "fuel": {profile}{id}}}"#)).unwrap();
+        w.spawn_car(0, 70, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+        w.cars()[0].fuel_flow.clone()
+    };
+    // The LMP2's profile burns 60 % short; on V4 its id brings its own flow, on V3 the profile's stays
+    assert_eq!(flow(PhysicsModel::V4, "oreca-07"), FuelFlow::PerRpm(0.005));
+    assert_eq!(flow(PhysicsModel::V3, "oreca-07"), FuelFlow::PerRpm(0.002));
+    assert_eq!(flow(PhysicsModel::V4, ""), FuelFlow::PerRpm(0.002), "no id: the profile's");
+    assert_eq!(flow(PhysicsModel::V4, "lc25"), FuelFlow::PerRpm(0.002), "lc25: its profile's");
+    // The built-in cars
+    for (code, model, want) in [
+        (VEHICLE_CODE_LC26, PhysicsModel::V4, FuelFlow::Constant(0.0163)),
+        (VEHICLE_CODE_AMG_GT3, PhysicsModel::V4, FuelFlow::Constant(0.028)),
+        (VEHICLE_CODE_LC26, PhysicsModel::V3, FuelFlow::default()),
+        (VEHICLE_CODE_AMG_GT3, PhysicsModel::V3, FuelFlow::Constant(0.036)),
+    ] {
+        let mut w = SimWorld::on_flat_ground().with_physics_model(model);
+        w.spawn_car(0, code, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+        assert_eq!(w.cars()[0].fuel_flow, want, "{code} {model:?}");
     }
 }
 
@@ -169,8 +214,9 @@ fn an_ai_laps_fuel_is_the_ts_sims() {
     let Some((lctg, data, track)) = istanbul() else { return };
     // The TS full-physics lap at Istanbul Park: (kg, s), and the plan grip it drove
     for (code, model, line, grip, ts) in [(VEHICLE_CODE_AMG_GT3, "amg-gt3", "roGt3", 1.0, (3.240, 112.9)), (VEHICLE_CODE_LC26, "lc26", "ro", 1.04, (2.130, 91.7))] {
+        let ts = (ts.0 * flow_of(code, PhysicsModel::V4) / flow_of(code, PhysicsModel::V3), ts.1);
         let (kg, s) = lap_fuel(&lctg, &data, &track, code, model, line, grip);
-        println!("{model}: {kg:.3} kg in {s:.2} s; TS {:.3} kg in {:.2} s: x{:.3}", ts.0, ts.1, kg / ts.0);
+        println!("{model}: {kg:.3} kg in {s:.2} s; TS at V4's flow {:.3} kg in {:.2} s: x{:.3}", ts.0, ts.1, kg / ts.0);
         assert!((kg / ts.0 - 1.0).abs() <= 0.05, "{model}: {kg:.3} kg a lap against the TS lap's {:.3}", ts.0);
     }
 }

@@ -11,7 +11,8 @@
 //! | `fuelFlowKgS` | this × throttle |
 //! | `fuelFromEngineWork` `{brakeThermalEfficiency, lowerHeatingValueMJPerKg, idleKgS}` | the crank's power over the fuel's usable energy, at least the idle flow, while the engine runs (used only when none of the three above is given) |
 //!
-//! With none of them a car burns 0.0278 kg/s at full throttle, as the TS does. The three throttle-scaled flows are
+//! With none of them a car burns 0.0278 kg/s at full throttle, as the TS does. On V4 a car measured against real stints
+//! burns at its own flow instead ([`crate::v4_calibration::fuel_flow`]), whatever its profile says. The three throttle-scaled flows are
 //! scaled by the engine map too (1: ×1.04, 2: ×1, 3: ×0.96, 4: ×0.90, 5: ×0.85).
 //!
 //! Whether a car's fuel burns at all is the session's (`burnsFuel`: the realism's fuel use, or a race's fuel load):

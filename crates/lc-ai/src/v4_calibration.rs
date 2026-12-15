@@ -14,9 +14,20 @@
 //! | lc25 | F1 hard, F1 medium | 1.9e8 | 105 | 0.03 |
 //! | amg-gt3 | GT3 medium | default | default | 0.04 |
 //! | lc-lmdh | prototype medium | default | default | 0.015 |
+//!
+//! **Fuel** ([`fuel_flow`]), in place of the profile's flow (real burn a lap: the LC26 ≈ 0.97 kg at Spielberg, GT3s
+//! 2.4–2.6 kg and LMP2s 2.1–2.35 kg on IMSA stints):
+//!
+//! | Car | Flow | Profile's |
+//! |---|---|---|
+//! | lc26 | 0.0163 kg/s × throttle | none (0.0278 default) |
+//! | amg-gt3 | 0.028 kg/s × throttle | 0.036 |
+//! | oreca-07 | 0.005 l/s per 1000 rpm × throttle | 0.002 |
 
 use lc_sim::config::PhysicsTyreCompound;
 use lc_sim::v4::thermal_v4::CureParams;
+
+use crate::fuel::FuelFlow;
 
 /// The F1 hard compound's curing (lc25 and lc26 hard stints): slower, later and with less aged loss than the default.
 fn f1_hard() -> CureParams {
@@ -33,5 +44,16 @@ pub fn cure_laws(car_id: &str) -> Vec<(PhysicsTyreCompound, CureParams)> {
         "amg-gt3" => vec![(PhysicsTyreCompound::Gt3Medium, CureParams { aged_loss: 0.04, ..CureParams::default() })],
         "lc-lmdh" => vec![(PhysicsTyreCompound::ProtoMedium, CureParams { aged_loss: 0.015, ..CureParams::default() })],
         _ => Vec::new(),
+    }
+}
+
+/// Car `car_id`'s fuel flow on V4, where it differs from its profile's.
+#[must_use]
+pub fn fuel_flow(car_id: &str) -> Option<FuelFlow> {
+    match car_id {
+        "lc26" => Some(FuelFlow::Constant(0.0163)),
+        "amg-gt3" => Some(FuelFlow::Constant(0.028)),
+        "oreca-07" => Some(FuelFlow::PerRpm(0.005)),
+        _ => None,
     }
 }
