@@ -90,6 +90,9 @@ import { bodyVelocity, V4VisualBridge, type V4HudReadings, type V4VisualBase } f
 import { serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
 import { V4DriveController, parseV4SimOverride, type V4DriveStartOptions, type V4DriveStartResult } from "./v4-drive-controller";
 
+const DRIVEN_REAR: readonly [number, number] = [2, 3];
+const DRIVEN_FRONT: readonly [number, number] = [0, 1];
+
 /** Each car's physics, as the TS sim runs it (the same objects: nothing is copied) */
 const CAR_CONFIGS: Readonly<Record<VehicleModelId, CarPhysicsConfig>> = {
   lc26: LC26_TUNED_CONFIG as unknown as CarPhysicsConfig,
@@ -307,6 +310,13 @@ export class V4PlaySession {
   private readonly camProxy: V4CameraCar;
   /** The drawn car's tyres and telemetry from V4's pose */
   private readonly visual = new V4VisualBridge();
+  /** What `drawnVisuals` hands the bridge: the TS car's corners and telemetry, the driven wheels of the car V4 runs */
+  private readonly visualBase: { telemetry: V4VisualBase["telemetry"]; tyreVisuals?: V4VisualBase["tyreVisuals"]; maxSteerAngleRad: number; drivenWheels: readonly [number, number] } = {
+    telemetry: null as unknown as V4VisualBase["telemetry"],
+    tyreVisuals: undefined,
+    maxSteerAngleRad: 0,
+    drivenWheels: DRIVEN_REAR,
+  };
   /** What the last `frame()` and `configure` did (tests and the console) */
   readonly stats = { frames: 0, commands: 0, spawns: 0, registrations: 0, setups: 0, errors: 0, evolutions: 0, driverAids: 0 };
 
@@ -533,10 +543,16 @@ export class V4PlaySession {
   drawnVisuals(pos: Vec3Like, quat: QuatLike, base: V4VisualBase, ground: GroundQuery | null, dtS: number): V4VisualBridge | null {
     const p = this.pose;
     if (!p || !p.valid) return null;
-    return this.visual.update(p, pos, quat, base, ground, dtS, this.hudReadings()) ? this.visual : null;
+    const vb = this.visualBase;
+    vb.telemetry = base.telemetry;
+    vb.tyreVisuals = base.tyreVisuals;
+    vb.maxSteerAngleRad = base.maxSteerAngleRad;
+    const config = this.spawnedVehicle !== null ? CAR_CONFIGS[this.spawnedVehicle] : undefined;
+    vb.drivenWheels = config?.drivenAxle === "front" ? DRIVEN_FRONT : DRIVEN_REAR;
+    return this.visual.update(p, pos, quat, vb, ground, dtS, this.hudReadings(), this.drive.sabHud?.raw ?? null) ? this.visual : null;
   }
 
-  /** The HUD runtime's telemetry (the ERS readings the pose does not carry), or null without one */
+  /** The HUD runtime's telemetry (what the pose does not carry: ERS, g, tyre loads and slips, the lap), or null without one */
   hudReadings(): V4HudReadings | null {
     return this.drive.sabHud?.getSnapshot() ?? null;
   }
@@ -749,10 +765,14 @@ class V4CameraCar implements CameraRigCar {
   get vyMs(): number {
     return this.body.vyMs;
   }
+  /** Where V4 has the car along the lap (the TS car, a shadow on the same inputs, is soon somewhere else) */
   get sMeters(): number {
-    return this.base.sMeters;
+    const p = this.drive.coordinator?.bridge.poses[0];
+    return p && p.valid && Number.isFinite(p.trackS) ? p.trackS : this.base.sMeters;
   }
+  /** From the drawn telemetry: V4's (the HUD frame's) when it has one */
   get lateralOffsetM(): number {
-    return this.base.lateralOffsetM;
+    const v = this.tel?.lateralOffsetM;
+    return v !== undefined && Number.isFinite(v) ? v : this.base.lateralOffsetM;
   }
 }
