@@ -82,7 +82,8 @@ import { F12007_CONFIG } from "./sim/f1-2007/F12007Config";
 import { VW_SCIROCCO_CONFIG } from "./sim/road/VwSciroccoConfig";
 import { KA100_KART_CONFIG } from "./sim/kart/Ka100Config";
 import { CAT04_CONFIG } from "./sim/fs/Cat04Config";
-import { INPUT_FLAG, InputCommand, type InputCommandView, POSE_FLAG } from "./sim/transport/abi";
+import { type AcquiredSlot, FIXED_DT_S, HudFrame, INPUT_FLAG, InputCommand, type InputCommandView, POSE_FLAG } from "./sim/transport/abi";
+import { MAX_COMMAND_DT_S, MAX_STEPS_PER_CALL } from "./sim/transport/wasm-sim-worker";
 import { carConfigToJson, isBuiltinVehicleCode, vehicleCodeOf } from "./sim/transport/vehicle-codes";
 import type { CarPoseSlot } from "./render/v4-sab-bridge";
 import type { V4FfbFeed } from "./input/v4-ffb";
@@ -246,6 +247,13 @@ const F = InputCommand.f;
 const PRESS_BITS = INPUT_FLAG.SHIFT_UP | INPUT_FLAG.SHIFT_DOWN | INPUT_FLAG.NEUTRAL | INPUT_FLAG.SELECT_REVERSE | INPUT_FLAG.SELECT_FIRST | INPUT_FLAG.TOGGLE_AERO | INPUT_FLAG.OVERTAKE;
 /** How long a press is held when the page cannot see the sim read it (copy mode): about a real button's tap */
 export const PRESS_HOLD_MS = 50;
+/**
+ * Furthest `drawnPose()` carries V4's pose forward (s): a frame or two of commands the worker has not yet run, never a
+ * stall (display-lead.ts's cap)
+ */
+export const POSE_LEAD_MAX_S = 0.05;
+/** Commands remembered for it: more than a stalled worker is ever behind before the lead is capped anyway */
+const SENT_RING = 16;
 
 /** The buttons of a frame's inputs as `INPUT_FLAG` bits */
 export function inputFlagsOf(inputs: Partial<ControlInputs>): number {
@@ -326,6 +334,22 @@ export class V4PlaySession {
   /** No pose drawn: a spawn is on its way, or the sim has published none since (`pose_seq` at the spawn's ack) */
   private poseHidden = false;
   private poseBarrier: number | null = null;
+  /**
+   * The last commands sent, by their frame time (`wall_ms`, which the WASM worker stamps on the HUD frame it publishes
+   * after running one): the sim time sent up to and including each, and the time the worker carries under a 500 Hz step
+   * after it (its own sums, wasm-sim-worker.ts `advance`). So the drawn pose can be carried to the frame's time
+   */
+  private readonly sentWallMs = new Float64Array(SENT_RING);
+  private readonly sentUpToS = new Float64Array(SENT_RING);
+  private readonly sentCarryAfterS = new Float64Array(SENT_RING);
+  private sentCount = 0;
+  private sentTotalS = 0;
+  private sentCarryS = 0;
+  /** How far `drawnPose()` last carried the pose forward (s) */
+  private leadS = 0;
+  private readonly hudTaken: AcquiredSlot = { slot: 0, seq: 0 };
+  /** The shared buffer as f64s (the HUD frame's `wall_ms` is 8-byte aligned in every slot) */
+  private hudF64: Float64Array | null = null;
   /** The page drives the player's car (not a replay, not watching another): the HUD is V4's then */
   private hudDriving = true;
   /** What `onSabHud` was last told (the page starts with none) */
@@ -574,15 +598,14 @@ export class V4PlaySession {
       this.writeFlags = flags | this.heldPresses;
       this.writeDtS = frameDtS;
       this.writeNowMs = nowMs;
-      if (this.drive.sendInput(this.writeCommand)) this.stats.commands++;
+      if (this.drive.sendInput(this.writeCommand)) {
+        this.stats.commands++;
+        this.noteSent(this.writeDtS, this.writeNowMs);
+      }
       this.pushSession(nowMs);
     }
     const tick = this.drive.tick(nowMs, this.renderer);
-    // The first pose the bridge has read since the spawn's ack lifts the barrier (one published but unread does not)
-    if (this.poseBarrier !== null && tick.posesUpdated) {
-      const view = this.drive.transport?.view;
-      if (view && ((view.load("pose_seq") - this.poseBarrier) | 0) > 0) this.poseBarrier = null;
-    }
+    if (tick.posesUpdated) this.liftPoseBarrier();
     if (this.kit !== null) this.syncFlux(this.kit);
   }
 
@@ -609,19 +632,85 @@ export class V4PlaySession {
     }
   }
 
+  /** The first pose the bridge has read since the spawn's ack lifts the barrier (one published but unread does not) */
+  private liftPoseBarrier(): void {
+    if (this.poseBarrier === null) return;
+    const view = this.drive.transport?.view;
+    if (view && ((view.load("pose_seq") - this.poseBarrier) | 0) > 0) this.poseBarrier = null;
+  }
+
+  /** A command sent: its frame time, and the sim time and the worker's carry after it, as the worker counts them */
+  private noteSent(frameDtS: number, wallMs: number): void {
+    const dt = Number.isFinite(frameDtS) && frameDtS > 0 ? Math.min(frameDtS, MAX_COMMAND_DT_S) : 0;
+    this.sentTotalS += dt;
+    this.sentCarryS += dt;
+    const steps = Math.min(Math.floor(this.sentCarryS / FIXED_DT_S + 1e-9), MAX_STEPS_PER_CALL);
+    if (steps > 0) this.sentCarryS = Math.max(0, this.sentCarryS - steps * FIXED_DT_S);
+    const k = this.sentCount++ % SENT_RING;
+    this.sentWallMs[k] = wallMs;
+    this.sentUpToS[k] = this.sentTotalS;
+    this.sentCarryAfterS[k] = this.sentCarryS;
+  }
+
   /**
-   * Car 0's pose as the sim last published it, into `pos` and `quat`: false (nothing written) while V4 does not drive
-   * the drawn car
+   * `leadS`: the sim time sent but not yet in the newest pose (s), the commands sent after the one it ran (this
+   * frame's, when the page draws before the worker has stepped it) and what the worker carried under a step after that
+   * one. WASM only (the sidecar does not stamp its frames); 0 when the pose's command is not among the last sent.
+   * (Stored, not returned: a double handed back from here is a heap number each frame)
+   */
+  private takePoseLag(): void {
+    this.leadS = 0;
+    const view = this.drive.transport?.view;
+    const backend = this.drive.backend;
+    if (!view || (backend !== "wasm-mt" && backend !== "wasm-st") || !view.acquire("hud", this.hudTaken)) return;
+    if (this.hudF64 === null || this.hudF64.buffer !== view.buffer) this.hudF64 = new Float64Array(view.buffer);
+    const at = (view.hudOffset(this.hudTaken.slot) + HudFrame.f.wall_ms.offset) >> 3;
+    const n = Math.min(this.sentCount, SENT_RING);
+    for (let j = 1; j <= n; j++) {
+      const k = (this.sentCount - j) % SENT_RING;
+      if (this.sentWallMs[k] === this.hudF64[at]) {
+        this.leadS = Math.min(this.sentTotalS - this.sentUpToS[k] + this.sentCarryAfterS[k], POSE_LEAD_MAX_S);
+        return;
+      }
+    }
+  }
+
+  /**
+   * Car 0's pose, into `pos` and `quat`: the newest the sim has published (the worker may have stepped this frame's
+   * command since `frame()` read the buffer), carried forward to the frame's time by its own velocity and yaw rate over
+   * the sim time it has been sent but not yet run (`drawnLeadS`), as the TS car is drawn at its own (its
+   * `renderLeadS`). False (nothing written) while V4 does not drive the drawn car
    */
   drawnPose(pos: Vec3Like, quat: QuatLike): boolean {
-    // A spawn on its way, or no pose read since its ack (`frame()` lifts that): the pose is the car before it
-    if (!this.ready || this.poseHidden || this.poseBarrier !== null) return false;
-    const p = this.drive.coordinator?.bridge.poses[0];
+    this.leadS = 0;
+    // A spawn on its way, or no pose read since its ack: the pose is the car before it
+    if (!this.ready || this.poseHidden) return false;
+    const bridge = this.drive.coordinator?.bridge;
+    if (bridge && bridge.pollPoses()) this.liftPoseBarrier();
+    if (this.poseBarrier !== null) return false;
+    const p = bridge?.poses[0];
     if (!p || !p.valid || (p.flags & POSE_FLAG.PLAYER) === 0) return false;
-    if (!Number.isFinite(p.pos[0] + p.pos[1] + p.pos[2] + p.quat[0] + p.quat[1] + p.quat[2] + p.quat[3])) return false;
-    pos.set(p.pos[0], p.pos[1], p.pos[2]);
-    quat.set(p.quat[0], p.quat[1], p.quat[2], p.quat[3]);
+    const x = p.quat[0], y = p.quat[1], z = p.quat[2], w = p.quat[3];
+    if (!Number.isFinite(p.pos[0] + p.pos[1] + p.pos[2] + x + y + z + w)) return false;
+    const v = p.vel;
+    if (v !== undefined && Number.isFinite(v[0] + v[1] + v[2] + p.yawRate)) this.takePoseLag();
+    const lead = this.leadS;
+    if (lead === 0) {
+      pos.set(p.pos[0], p.pos[1], p.pos[2]);
+      quat.set(x, y, z, w);
+      return true;
+    }
+    pos.set(p.pos[0] + v![0] * lead, p.pos[1] + v![1] * lead, p.pos[2] + v![2] * lead);
+    // Turned about the car's own up by its yaw rate: q ⊗ (0, sin h, 0, cos h), h half the angle
+    const h = 0.5 * p.yawRate * lead;
+    const s = Math.sin(h), c = Math.cos(h);
+    quat.set(x * c - z * s, w * s + y * c, x * s + z * c, w * c - y * s);
     return true;
+  }
+
+  /** How far the last `drawnPose()` carried V4's pose forward to the frame's time (s; 0 when it drew none) */
+  get drawnLeadS(): number {
+    return this.leadS;
   }
 
   /**

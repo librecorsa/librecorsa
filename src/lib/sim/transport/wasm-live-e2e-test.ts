@@ -794,6 +794,32 @@ async function main(): Promise<void> {
           lastY = pos.y;
         }
       }
+      // Drawn before the worker has run this frame's command, the pose is carried forward by about the frame (and what
+      // the worker carries under a step) along its own velocity and yaw rate; drawn once it has, by under a step
+      {
+        v4.frame({ throttle: 0.6 }, 1 / 60, 241 * 16.7);
+        const led = new THREE.Vector3();
+        const ledQ = new THREE.Quaternion();
+        const drewEarly = v4.drawnPose(led, ledQ);
+        const early = v4.drawnLeadS;
+        const p = v4.controller.coordinator!.bridge.poses[0];
+        const want = [p.pos[0] + p.vel[0] * early, p.pos[1] + p.vel[1] * early, p.pos[2] + p.vel[2] * early];
+        // (turned about the car's own up: the pose's rotation, then the yaw rate's over the lead)
+        const qWant = new THREE.Quaternion(p.quat[0], p.quat[1], p.quat[2], p.quat[3]).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yawRate * early));
+        const yawErr = 1 - Math.abs(qWant.dot(ledQ));
+        await wait();
+        await wait();
+        const drewLate = v4.drawnPose(pos, quat);
+        const late = v4.drawnLeadS;
+        const gap = led.distanceTo(pos);
+        console.log(`      7. drawn before the worker stepped: led ${(early * 1000).toFixed(2)} ms (${led.distanceTo(new THREE.Vector3(p.pos[0], p.pos[1], p.pos[2])).toFixed(3)} m); after: ${(late * 1000).toFixed(2)} ms, ${gap.toFixed(4)} m from the led pose`);
+        check(
+          "7. a pose drawn before the worker has run the frame is carried by the frame's time along its velocity and yaw rate",
+          drewEarly && early > 1 / 60 - 0.0021 && early < 1 / 60 + 0.0021 && Math.hypot(led.x - want[0], led.y - want[1], led.z - want[2]) < 1e-9 && yawErr < 1e-9 && Math.abs(ledQ.length() - 1) < 1e-9,
+          `${early} ${yawErr}`
+        );
+        check("7. the newest pose drawn once the worker has run it, carried by under a step, about where the lead had it", drewLate && late >= 0 && late < 0.002 + 1e-9 && gap < 0.05, `${late} ${gap}`);
+      }
       const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(quat);
       const hud = v4.controller.sabHud!.getSnapshot();
       console.log(`      7. lc-lmdh drawn ${drawn} frames, x ${maxX.toFixed(2)}, y ${lastY.toFixed(3)}, ${hud.speedKmh.toFixed(1)} km/h, ${v4.stats.commands} commands`);

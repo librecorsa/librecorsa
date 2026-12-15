@@ -145,6 +145,8 @@ class RequestError extends Error {
 const H = SimSharedHeader.f;
 const CMD_DT_AT = InputCommand.f.frame_dt_s.offset;
 const BACKEND_MODE_AT = HudFrame.f.backend_mode.offset;
+const CMD_WALL_AT = InputCommand.f.wall_ms.offset;
+const HUD_WALL_AT = HudFrame.f.wall_ms.offset;
 const IMAGE_FFB_COUNT_AT = H.ffb_write_idx.offset;
 
 function defaultWaitWake(sab: SimSharedBufferView, seen: number): Promise<unknown> {
@@ -229,6 +231,9 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
     stats.steps += steps;
     stats.stepCalls++;
     imageDv.setUint32(SAB_HUD_OFFSET + BACKEND_MODE_AT, backendMode, true);
+    // The page's frame time of the command these steps ran (V4 leaves the field 0): the page finds the frame a pose
+    // belongs to by it, to draw the pose at its own frame's time (v4-session-adapter.ts `drawnPose`)
+    imageDv.setFloat64(SAB_HUD_OFFSET + HUD_WALL_AT, imageDv.getFloat64(SAB_CMD_OFFSET + CMD_WALL_AT, true), true);
     const ffbN = Math.min(imageDv.getUint32(IMAGE_FFB_COUNT_AT, true), FFB_RING_LEN);
 
     if (sab && sabU8) {
