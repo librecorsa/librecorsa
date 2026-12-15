@@ -724,67 +724,47 @@ export class V4PlaySession {
  * rest the TS car's. The drawn pose already carries the body's pitch, roll and ride height, so none is added
  */
 class V4CameraCar implements CameraRigCar {
-  private base!: CameraRigCar;
-  private tel: CameraRigCar["telemetry"] | null = null;
-  private readonly body = { vxMs: 0, vyMs: 0 };
+  // (fields, filled by `bind` each frame: getters returning numbers, called rather than inlined, boxed each one)
+  telemetry!: CameraRigCar["telemetry"];
   worldPosition!: CameraRigCar["worldPosition"];
   worldQuaternion!: CameraRigCar["worldQuaternion"];
+  wheelbaseM = 0;
+  cgHeightM = 0;
+  readonly rideHeightOffsetM = 0;
+  readonly pitchRad = 0;
+  readonly rollRad = 0;
+  /** + turning right: the sim's yaw rate is about world up (+ turning left) */
+  yawRateRadS = 0;
+  vxMs = 0;
+  vyMs = 0;
+  /** Where V4 has the car along the lap (the TS car, a shadow on the same inputs, is soon somewhere else) */
+  sMeters = 0;
+  /** From the drawn telemetry: V4's (the HUD frame's) when it has one */
+  lateralOffsetM = 0;
+  private readonly body = { vxMs: 0, vyMs: 0 };
 
   constructor(private readonly drive: V4DriveController) {}
 
   bind(base: CameraRigCar, pos: Vec3Like, quat: QuatLike, telemetry: CameraRigCar["telemetry"] | null = null): void {
-    this.base = base;
-    this.tel = telemetry;
+    this.telemetry = telemetry ?? base.telemetry;
     this.worldPosition = pos as unknown as CameraRigCar["worldPosition"];
     this.worldQuaternion = quat as unknown as CameraRigCar["worldQuaternion"];
-    const p = this.pose();
-    if (p) bodyVelocity(p.vel, quat, this.body);
-    else {
-      this.body.vxMs = base.vxMs;
-      this.body.vyMs = base.vyMs;
+    this.wheelbaseM = base.wheelbaseM;
+    this.cgHeightM = base.cgHeightM;
+    const slot = this.drive.coordinator?.bridge.poses[0];
+    const p = slot && slot.valid && Number.isFinite(slot.yawRate) && slot.vel !== undefined && Number.isFinite(slot.vel[0] + slot.vel[1] + slot.vel[2]) ? slot : null;
+    if (p) {
+      bodyVelocity(p.vel, quat, this.body);
+      this.vxMs = this.body.vxMs;
+      this.vyMs = this.body.vyMs;
+      this.yawRateRadS = -p.yawRate;
+    } else {
+      this.vxMs = base.vxMs;
+      this.vyMs = base.vyMs;
+      this.yawRateRadS = base.yawRateRadS;
     }
-  }
-  private pose(): { valid: boolean; yawRate: number; vel: Float32Array } | null {
-    const p = this.drive.coordinator?.bridge.poses[0];
-    return p && p.valid && Number.isFinite(p.yawRate) && p.vel !== undefined && Number.isFinite(p.vel[0] + p.vel[1] + p.vel[2]) ? p : null;
-  }
-  get telemetry(): CameraRigCar["telemetry"] {
-    return this.tel ?? this.base.telemetry;
-  }
-  get wheelbaseM(): number {
-    return this.base.wheelbaseM;
-  }
-  get cgHeightM(): number {
-    return this.base.cgHeightM;
-  }
-  get rideHeightOffsetM(): number {
-    return 0;
-  }
-  get pitchRad(): number {
-    return 0;
-  }
-  get rollRad(): number {
-    return 0;
-  }
-  /** + turning right: the sim's yaw rate is about world up (+ turning left) */
-  get yawRateRadS(): number {
-    const p = this.pose();
-    return p ? -p.yawRate : this.base.yawRateRadS;
-  }
-  get vxMs(): number {
-    return this.body.vxMs;
-  }
-  get vyMs(): number {
-    return this.body.vyMs;
-  }
-  /** Where V4 has the car along the lap (the TS car, a shadow on the same inputs, is soon somewhere else) */
-  get sMeters(): number {
-    const p = this.drive.coordinator?.bridge.poses[0];
-    return p && p.valid && Number.isFinite(p.trackS) ? p.trackS : this.base.sMeters;
-  }
-  /** From the drawn telemetry: V4's (the HUD frame's) when it has one */
-  get lateralOffsetM(): number {
-    const v = this.tel?.lateralOffsetM;
-    return v !== undefined && Number.isFinite(v) ? v : this.base.lateralOffsetM;
+    this.sMeters = slot && slot.valid && Number.isFinite(slot.trackS) ? slot.trackS : base.sMeters;
+    const v = telemetry?.lateralOffsetM;
+    this.lateralOffsetM = v !== undefined && Number.isFinite(v) ? v : base.lateralOffsetM;
   }
 }
