@@ -192,6 +192,11 @@ export class V4DriveController {
     return this.live().setWaterMm(waterMm);
   }
 
+  /** The live track evolution after the track: its 64 sectors reach the flux the road reads */
+  async initTrackEvolution(trackLengthM: number, baseTrackTempC: number): Promise<void> {
+    return this.live().initTrackEvolution(trackLengthM, baseTrackTempC);
+  }
+
   async step(steps: number): Promise<number> {
     return this.live().step(steps);
   }

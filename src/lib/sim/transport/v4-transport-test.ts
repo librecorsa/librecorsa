@@ -470,12 +470,14 @@ async function main(): Promise<void> {
       await v.registerCarConfigJson(3, '{"chassis":{}}');
       await v.spawnCar(0, 3, { x: 1, y: 2, z: 3, yawRad: 0.5, speedMs: 0 });
       await v.setWaterMm(0.4);
+      await v.initTrackEvolution(4005, 31);
       const tickSeq = await v.step(5);
       const hex = await v.stateHash();
       const texts = lastSocket().texts;
       const of = (t: string) => texts.find((m) => m.type === t);
       const setupBytes = Buffer.from(String(of("applySetup")?.lcs4), "base64");
       check("control requests", of("loadTrack")?.trackId === "valencia" && setupBytes.length === 260 && setupBytes.readUInt32LE(0) === 0x3453434c && of("spawnCar")?.vehicleCode === 3 && of("setWaterMm")?.waterMm === 0.4 && tickSeq === 5 && hex === "a".repeat(64));
+      check("initTrackEvolution goes out as a text request", of("initTrackEvolution")?.trackLengthM === 4005 && of("initTrackEvolution")?.baseTrackTempC === 31);
       const reg = of("registerCarConfig");
       check("registerCarConfig goes out as a text request before the spawn", reg?.vehicleCode === 3 && reg?.json === '{"chassis":{}}' && texts.findIndex((m) => m.type === "registerCarConfig") < texts.findIndex((m) => m.type === "spawnCar"));
       check("a track without an id refused", await v.loadTrack({}).then(() => false, () => true));

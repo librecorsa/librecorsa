@@ -116,6 +116,7 @@ class FakeWorld implements WasmSimWorldLike {
   setups: (ChassisSetup | null)[] = new Array(MAX_GRID_CARS).fill(null);
   configs = new Map<number, string>();
   water = 0;
+  evolution: [number, number] | null = null;
   inputSum = 0;
   lastCmdSeq = 0;
   freed = false;
@@ -145,6 +146,9 @@ class FakeWorld implements WasmSimWorldLike {
   set_water_mm(mm: number): void {
     if (mm < 0) throw new Error("negative water");
     this.water = mm;
+  }
+  init_track_evolution(lengthM: number, baseC: number): void {
+    this.evolution = [lengthM, baseC];
   }
   step_500hz(img: Uint8Array, steps: number): number {
     if (this.freed) throw new Error("freed");
@@ -343,6 +347,14 @@ async function sixHundred(label: string, shared: boolean, mode: "mt" | "st"): Pr
     await t.spawnCar(0, 7, { x: 1, y: 0.5, z: 2, yawRad: 0, speedMs: 50 });
     await t.spawnCar(1, 8, { x: -10, y: 0.5, z: 2, yawRad: 0, speedMs: 40 });
     await t.setWaterMm(0.75);
+    await t.initTrackEvolution(4318.5, 34);
+    check(
+      `${label}: the track evolution reaches the world; a lap of 0 or not a number refused, transport not latched`,
+      FakeWorld.instances[FakeWorld.instances.length - 1].evolution?.join() === "4318.5,34" &&
+        (await rejection(t.initTrackEvolution(0, 30)))?.kind === "bad-request" &&
+        (await rejection(t.initTrackEvolution(Number.NaN, 30)))?.kind === "bad-request" &&
+        t.failed === null
+    );
     check(`${label}: bad requests rejected, transport not latched`, (await rejection(t.spawnCar(20, 1, { x: 0, y: 0, z: 0, yawRad: 0, speedMs: 0 })))?.kind === "bad-request" && (await rejection(t.setWaterMm(-1)))?.kind === "world" && (await rejection(t.step(0)))?.kind === "bad-request" && t.failed === null);
 
     const hud = new SabHudRuntime(t.sab, baseTelemetry(), { scheduler: null });

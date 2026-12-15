@@ -10,7 +10,7 @@
  * another ABI rejects with the `SidecarAbiMismatchError`, and `noFallback` rejects on any sidecar failure.
  *
  * Sidecar control: the track by id (`loadTrack({trackId})`: lc-desktop loads its own copy), the rest as text-frame
- * requests (`applySetup` with the LCS4 bytes in base64, `registerCarConfig` with the config JSON, `spawnCar`, `setWaterMm`, `step`, `stateHash`).
+ * requests (`applySetup` with the LCS4 bytes in base64, `registerCarConfig` with the config JSON, `spawnCar`, `setWaterMm`, `initTrackEvolution`, `step`, `stateHash`).
  * WASM control: the track from its collider buffers (`loadTrack({ground, walls})`), the rest as the worker defines.
  *
  * Worker-safe: no DOM, no three.js.
@@ -65,6 +65,8 @@ export interface V4SimTransport {
   registerCarConfigJson(vehicleCode: number, json: string): Promise<void>;
   spawnCar(carIdx: number, vehicleCode: number, pose: SpawnPose): Promise<void>;
   setWaterMm(waterMm: number): Promise<void>;
+  /** The live track evolution: a lap of `trackLengthM`, the road at `baseTrackTempC` (°C); its 64 sectors reach the flux */
+  initTrackEvolution(trackLengthM: number, baseTrackTempC: number): Promise<void>;
   /** `steps` fixed steps in lockstep; the HUD's `tick_seq` after them */
   step(steps: number): Promise<number>;
   /** The sim state's SHA-256 (hex) */
@@ -139,6 +141,10 @@ class SidecarV4 implements V4SimTransport {
     await this.sc.control("setWaterMm", { waterMm });
   }
 
+  async initTrackEvolution(trackLengthM: number, baseTrackTempC: number): Promise<void> {
+    await this.sc.control("initTrackEvolution", { trackLengthM, baseTrackTempC });
+  }
+
   async step(steps: number): Promise<number> {
     const r = await this.sc.control("step", { steps });
     if (typeof r.tickSeq !== "number") throw new Error("sidecar step ack carries no tickSeq");
@@ -207,6 +213,10 @@ class WasmV4 implements V4SimTransport {
 
   setWaterMm(waterMm: number): Promise<void> {
     return this.t.setWaterMm(waterMm);
+  }
+
+  initTrackEvolution(trackLengthM: number, baseTrackTempC: number): Promise<void> {
+    return this.t.initTrackEvolution(trackLengthM, baseTrackTempC);
   }
 
   step(steps: number): Promise<number> {

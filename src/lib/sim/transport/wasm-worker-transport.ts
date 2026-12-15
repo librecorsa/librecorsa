@@ -8,7 +8,7 @@
  * Copy mode: the buffer is a plain ArrayBuffer; `sendInput()` posts the 128-byte command (one reused transmit buffer,
  * cloned by postMessage) and each `frame` the worker answers with is copied into the back slots and published here.
  *
- * Control calls (`loadTrack`, `applySetup`, `registerCarConfigJson`, `spawnCar`, `setWaterMm`, `step`, `stateHash`) are request / answer
+ * Control calls (`loadTrack`, `applySetup`, `registerCarConfigJson`, `spawnCar`, `setWaterMm`, `initTrackEvolution`, `step`, `stateHash`) are request / answer
  * messages; the track's LCTG / LCTW bytes are transferred, not copied. A worker crash, a `fatal`, or a build of
  * another ABI latches `failed`: every waiting and later call rejects with it, and `sendInput()` returns false.
  *
@@ -227,6 +227,11 @@ export class WasmWorkerTransport {
 
   async setWaterMm(waterMm: number): Promise<void> {
     await this.request("setWaterMm", { waterMm });
+  }
+
+  /** The live track evolution: a lap of `trackLengthM`, the road at `baseTrackTempC` (°C); 64 sectors into the flux */
+  async initTrackEvolution(trackLengthM: number, baseTrackTempC: number): Promise<void> {
+    await this.request("initTrackEvolution", { trackLengthM, baseTrackTempC });
   }
 
   /** `steps` fixed steps with the newest command, in lockstep (resolves after the results are in the buffer); the HUD's `tick_seq` */

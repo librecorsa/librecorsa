@@ -19,6 +19,7 @@
  *   registerCarConfig {vehicleCode, json: string}   a car's config JSON under its vehicle code (before its spawn)
  *   spawnCar    {carIdx, vehicleCode, x, y, z, yawRad, speedMs}
  *   setWaterMm  {waterMm}
+ *   initTrackEvolution {trackLengthM, baseTrackTempC}   the live track evolution (64 sectors into the flux)
  *   step        {steps}             N fixed steps with the newest command, in lockstep; ack {tickSeq}
  *   stateHash   {}                  ack {hex}
  *   dispose     {}                  a zero-force FFB sample, `world.free()`, ack {zeroForce: true}, then the worker closes
@@ -378,6 +379,16 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
         const w = need();
         const mm = num(m.waterMm, "waterMm");
         call(() => w.set_water_mm(mm));
+        return {};
+      }
+      case "initTrackEvolution": {
+        const w = need();
+        const lengthM = num(m.trackLengthM, "trackLengthM");
+        const baseC = num(m.baseTrackTempC, "baseTrackTempC");
+        if (!(lengthM > 0)) throw new RequestError("bad-request", `trackLengthM ${lengthM}`);
+        const init = w.init_track_evolution;
+        if (typeof init !== "function") throw new RequestError("no-world", "this build has no track evolution");
+        call(() => init.call(w, lengthM, baseC));
         return {};
       }
       case "step": {

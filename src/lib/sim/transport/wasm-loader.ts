@@ -130,6 +130,11 @@ export interface WasmSimWorldLike {
   register_car_config_json?(vehicleCode: number, json: string): void;
   spawn_car(carIdx: number, vehicleCode: number, x: number, y: number, z: number, yawRad: number, speedMs: number): void;
   set_water_mm(waterMm: number): void;
+  /**
+   * Starts the live track evolution: a lap of `trackLengthM`, the road at `baseTrackTempC` (°C); its 64 sectors reach
+   * the buffer's track flux from the next step. Optional only so an older build is refused by the worker, not by a TypeError
+   */
+  init_track_evolution?(trackLengthM: number, baseTrackTempC: number): void;
   step_500hz(sabBytes: Uint8Array, steps: number): number;
   /** SHA-256 of the canonical sim state, 64 lowercase hex digits */
   state_sha256_hex(): string;
