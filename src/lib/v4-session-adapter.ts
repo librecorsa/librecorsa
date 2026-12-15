@@ -310,6 +310,7 @@ export class V4PlaySession {
   private readonly camProxy: V4CameraCar;
   /** The drawn car's tyres and telemetry from V4's pose */
   private readonly visual = new V4VisualBridge();
+  private drawnTel: V4VisualBase["telemetry"] | null = null;
   /** What `drawnVisuals` hands the bridge: the TS car's corners and telemetry, the driven wheels of the car V4 runs */
   private readonly visualBase: { telemetry: V4VisualBase["telemetry"]; tyreVisuals?: V4VisualBase["tyreVisuals"]; maxSteerAngleRad: number; drivenWheels: readonly [number, number] } = {
     telemetry: null as unknown as V4VisualBase["telemetry"],
@@ -542,6 +543,7 @@ export class V4PlaySession {
    */
   drawnVisuals(pos: Vec3Like, quat: QuatLike, base: V4VisualBase, ground: GroundQuery | null, dtS: number): V4VisualBridge | null {
     const p = this.pose;
+    this.drawnTel = null;
     if (!p || !p.valid) return null;
     const vb = this.visualBase;
     vb.telemetry = base.telemetry;
@@ -549,7 +551,17 @@ export class V4PlaySession {
     vb.maxSteerAngleRad = base.maxSteerAngleRad;
     const config = this.spawnedVehicle !== null ? CAR_CONFIGS[this.spawnedVehicle] : undefined;
     vb.drivenWheels = config?.drivenAxle === "front" ? DRIVEN_FRONT : DRIVEN_REAR;
-    return this.visual.update(p, pos, quat, vb, ground, dtS, this.hudReadings(), this.drive.sabHud?.raw ?? null) ? this.visual : null;
+    const tyres = this.visual.update(p, pos, quat, vb, ground, dtS, this.hudReadings(), this.drive.sabHud?.raw ?? null);
+    this.drawnTel = this.visual.telemetry;
+    return tyres ? this.visual : null;
+  }
+
+  /**
+   * The drawn car's telemetry from this frame's `drawnVisuals` (V4's, even when the TS car gives no corners and so no
+   * visuals), or null when it drew nothing
+   */
+  drawnTelemetry(): V4VisualBase["telemetry"] | null {
+    return this.drawnTel;
   }
 
   /** The HUD runtime's telemetry (what the pose does not carry: ERS, g, tyre loads and slips, the lap), or null without one */
