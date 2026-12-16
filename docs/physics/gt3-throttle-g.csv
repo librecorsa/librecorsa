@@ -5,9 +5,15 @@ series,speed_kmh,g
 "Simulator",171,0.39108
 "Simulator",207,0.25504
 "Simulator",243,0.13123
-"MoTeC (real car)",63,0.95
-"MoTeC (real car)",99,0.77
-"MoTeC (real car)",135,0.64
-"MoTeC (real car)",171,0.45
-"MoTeC (real car)",207,0.3
-"MoTeC (real car)",243,0.19
+"MoTeC (real car, sprint trim)",63,0.95
+"MoTeC (real car, sprint trim)",99,0.77
+"MoTeC (real car, sprint trim)",135,0.64
+"MoTeC (real car, sprint trim)",171,0.45
+"MoTeC (real car, sprint trim)",207,0.3
+"MoTeC (real car, sprint trim)",243,0.19
+"MoTeC adjusted to the endurance trim (as the suite)",63,0.89685
+"MoTeC adjusted to the endurance trim (as the suite)",99,0.72214
+"MoTeC adjusted to the endurance trim (as the suite)",135,0.5928
+"MoTeC adjusted to the endurance trim (as the suite)",171,0.40476
+"MoTeC adjusted to the endurance trim (as the suite)",207,0.2527
+"MoTeC adjusted to the endurance trim (as the suite)",243,0.13667
