@@ -2006,9 +2006,18 @@ impl SimWorld {
         slot.energy = energy;
         // The place's driver layer, from rest
         slot.aids = self.driver_aids[idx].clone().map(|c| Box::new(DriverAids::new(c, &mut slot.vehicle)));
+        // The wake trails go by slot: a new car starts with none, and one put in between moves the later cars' along
+        let n = self.slots.len();
         match self.slots.binary_search_by_key(&slot.car_index, |s| s.car_index) {
-            Ok(k) => self.slots[k] = slot,
-            Err(k) => self.slots.insert(k, slot),
+            Ok(k) => {
+                self.slots[k] = slot;
+                self.wake_trails[k] = LagrangianWakeTrail::default();
+            }
+            Err(k) => {
+                self.slots.insert(k, slot);
+                self.wake_trails[k..=n].rotate_right(1);
+                self.wake_trails[k] = LagrangianWakeTrail::default();
+            }
         }
         self.forget_projection_hints();
         Ok(())
