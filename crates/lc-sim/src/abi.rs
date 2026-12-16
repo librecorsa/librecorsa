@@ -583,8 +583,16 @@ abi_struct! {
         /// °C, `[corner][inner, mid, outer]` as `tyre_surface_temp_c`: each strip's tread bulk under the surface, the
         /// temperature grip reads with the surface's (`band_carcass_temps_c`; V4's `t_bulk`).
         tyre_grip_carcass_temp_c: [[f32; 3]; 4] = 1056,
+        /// 0 as new .. 1 gone: the body's front, rear, left and right (the page's `PlayerDamageStatus`).
+        damage_body: [f32; 4] = 1104,
+        /// 0 as new .. 1 the wheel gone: each corner's suspension, FR, FL, RR, RL (the damage's own corner order).
+        damage_suspension: [f32; 4] = 1120,
+        /// 0 as new .. 1 out: the damage overall, as the page's `overall`.
+        damage_overall: f32 = 1136,
+        /// [`hud_damage_flag`] bits: punctures, the car out, and which way bent front suspension pulls.
+        damage_flags: u32 = 1140,
         /// Reserved.
-        _reserved: [u8; 432] = 1104,
+        _reserved: [u8; 392] = 1144,
     }
 }
 
@@ -844,6 +852,20 @@ pub mod hud_flag {
     pub const LAP_INVALID: u32 = 1 << 11;
     pub const WALL_CONTACT: u32 = 1 << 12;
     pub const ENGINE_STALLED: u32 = 1 << 13;
+}
+
+/// [`HudFrame::damage_flags`].
+pub mod hud_damage_flag {
+    /// A puncture, per corner in the damage's order.
+    pub const PUNCTURE_FR: u32 = 1 << 0;
+    pub const PUNCTURE_FL: u32 = 1 << 1;
+    pub const PUNCTURE_RR: u32 = 1 << 2;
+    pub const PUNCTURE_RL: u32 = 1 << 3;
+    /// The damage put the car out.
+    pub const TERMINAL: u32 = 1 << 4;
+    /// Bent front suspension pulls the car left, or right (the page's `steerPull`).
+    pub const PULL_LEFT: u32 = 1 << 5;
+    pub const PULL_RIGHT: u32 = 1 << 6;
 }
 
 /// [`HudFrame::ers_mode`]: the car's performance mode.
@@ -1108,7 +1130,7 @@ mod tests {
 
     /// Pinned so any layout change is a deliberate, reviewed edit (an [`ABI_VERSION`] bump unless it only takes
     /// reserved bytes; see there). NEON-ARCH cross-checks this hash against the TS mirror.
-    const PINNED_LAYOUT_SHA256: &str = "f6df5fee83278bb11e1a504c25e0e03da282d1937086839768b914d92fd5f5ac";
+    const PINNED_LAYOUT_SHA256: &str = "fe3d0b4d07465c04eeafe73648b2ecdf6557f011ea0f8bfa895c25323ae2b885";
 
     #[test]
     fn layout_fingerprint() {
@@ -1186,6 +1208,15 @@ mod tests {
             (hud_flag::WALL_CONTACT, 4096),
             (hud_flag::ENGINE_STALLED, 8192),
         ];
+        let damage = [
+            (hud_damage_flag::PUNCTURE_FR, 1),
+            (hud_damage_flag::PUNCTURE_FL, 2),
+            (hud_damage_flag::PUNCTURE_RR, 4),
+            (hud_damage_flag::PUNCTURE_RL, 8),
+            (hud_damage_flag::TERMINAL, 16),
+            (hud_damage_flag::PULL_LEFT, 32),
+            (hud_damage_flag::PULL_RIGHT, 64),
+        ];
         let aero_queue = [
             (aero_queue_flag::ZONE, 1),
             (aero_queue_flag::AVAILABLE, 2),
@@ -1206,7 +1237,7 @@ mod tests {
             (backend_mode::WASM_MT, 2),
             (backend_mode::NATIVE_SIDECAR, 3),
         ];
-        for table in [&input[..], &pose, &hud, &aero_queue, &radar, &backend] {
+        for table in [&input[..], &pose, &hud, &damage, &aero_queue, &radar, &backend] {
             for &(got, want) in table {
                 assert_eq!(got, want);
             }

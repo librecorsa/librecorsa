@@ -55,8 +55,8 @@ use crate::session::{AeroChoice, LiveControls, PitService, RaceSession, TrackSur
 use crate::planner::DrivePlan;
 use crate::spline::AiTrack;
 use crate::damage::{
-    CarDamage, CarDamageEffects, DamageImpact, DamageLevel, ImpactSource, Mulberry32, damage_seed, race_damage_seed,
-    vehicle_wheel_effects, with_damage_wake,
+    CarDamage, CarDamageEffects, DamageImpact, DamageLevel, ImpactSource, Mulberry32, STEERING_PULL_THRESHOLD_RAD,
+    SteeringPull, damage_seed, race_damage_seed, vehicle_wheel_effects, with_damage_wake,
 };
 use crate::obb::{
     ObbCarState, ObbDeltas, OBB_FRICTION, OBB_RESTITUTION, RigidBodyCollisionCar, apply_obb_deltas, field_contact_dv_cap, field_contact_yaw_cap, fill_obb,
@@ -1691,6 +1691,30 @@ fn pose_frame_of(slot: &CarSlot) -> CarPoseFrame {
 /// the V4 heat and the 64-bin flat-spot profile, each patch's pneumatic trail, hydroplaning lift, lock share (how far
 /// the wheel is towards locked under braking, 0..1) and marble pickup, and the wake's downforce and cooling deficits
 /// from the V4 wake (with or without an AI track).
+/// The HUD's damage readout (the page's `PlayerDamageStatus`): the body's zones, each corner's suspension, the damage
+/// overall and [`abi::hud_damage_flag`]'s punctures, car out and steering pull.
+fn write_hud_damage(h: &mut HudFrame, d: &CarDamage) {
+    use abi::hud_damage_flag as f;
+    h.damage_body = [d.front, d.rear, d.left, d.right].map(|x| x as f32);
+    h.damage_suspension = d.suspension.map(|x| x as f32);
+    h.damage_overall = d.overall() as f32;
+    let mut bits = 0;
+    for (p, bit) in d.punctured.iter().zip([f::PUNCTURE_FR, f::PUNCTURE_FL, f::PUNCTURE_RR, f::PUNCTURE_RL]) {
+        if *p {
+            bits |= bit;
+        }
+    }
+    if d.terminal {
+        bits |= f::TERMINAL;
+    }
+    bits |= match d.steering_pull(STEERING_PULL_THRESHOLD_RAD) {
+        Some(SteeringPull::Left) => f::PULL_LEFT,
+        Some(SteeringPull::Right) => f::PULL_RIGHT,
+        None => 0,
+    };
+    h.damage_flags = bits;
+}
+
 /// The HUD's `ers_mode` ([`abi::hud_ers_mode`]): the car's performance mode where it has the modes to choose from.
 fn hud_ers_mode(v: &VehiclePhysics) -> u8 {
     use lc_sim::config::PerformanceModeName as M;
@@ -2415,6 +2439,7 @@ impl SimWorld {
                 }
             }
             h.flag_bits = flags;
+            write_hud_damage(&mut h, &slot.damage);
             h.ambient_temp_c = v.ambient_c as f32;
             h.track_temp_c = v.track_temp_c as f32;
             let mut q = 0;
@@ -2738,6 +2763,45 @@ mod pose_frame_tests {
         // Worked: the strips differ from each other and from the surface
         assert!(h.tyre_grip_carcass_temp_c.iter().flatten().any(|&c| c != h.tyre_grip_carcass_temp_c[0][0]));
         assert_ne!(h.tyre_grip_carcass_temp_c, h.tyre_surface_temp_c);
+    }
+
+    #[test]
+    fn the_hud_carries_the_damage_readout() {
+        use lc_sim::abi::{self, HudFrame, InputCommand, SAB_TOTAL_BYTES, hud_damage_flag as f};
+        let mut w = SimWorld::on_flat_ground();
+        w.set_damage_level(0, "full").expect("level");
+        w.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 0.0, 0.0, 0.0).expect("spawns");
+        let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+        InputCommand::zeroed().write_le(&mut sab[abi::sab_cmd_offset(0)..]);
+        w.step_sab_image(&mut sab, 1).expect("steps");
+        let h = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
+        assert_eq!((h.damage_body, h.damage_suspension, h.damage_overall, h.damage_flags), ([0.0; 4], [0.0; 4], 0.0, 0), "pristine");
+        {
+            let d = &mut w.cars_mut()[0].damage;
+            d.reset();
+            (d.front, d.rear, d.left, d.right) = (0.6, 0.1, 0.25, 0.0);
+            d.suspension = [0.5, 0.0, 0.0, 0.75];
+            d.punctured = [false, true, false, true];
+            d.terminal = true;
+        }
+        w.step_sab_image(&mut sab, 1).expect("steps");
+        let h = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
+        let d = &w.cars()[0].damage;
+        assert_eq!(h.damage_body, [0.6, 0.1, 0.25, 0.0]);
+        assert_eq!(h.damage_suspension, [0.5, 0.0, 0.0, 0.75]);
+        assert_eq!(h.damage_overall, d.overall() as f32);
+        assert!(h.damage_overall > 0.0);
+        let pull = match d.steering_pull(STEERING_PULL_THRESHOLD_RAD) {
+            Some(SteeringPull::Left) => f::PULL_LEFT,
+            Some(SteeringPull::Right) => f::PULL_RIGHT,
+            None => 0,
+        };
+        assert_eq!(h.damage_flags, f::PUNCTURE_FL | f::PUNCTURE_RL | f::TERMINAL | pull);
+        // A repair clears the readout
+        w.pit_service_json(0, r#"{"newSet": false, "repair": true}"#).expect("repairs");
+        w.step_sab_image(&mut sab, 1).expect("steps");
+        let h = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
+        assert_eq!((h.damage_body, h.damage_suspension, h.damage_overall, h.damage_flags), ([0.0; 4], [0.0; 4], 0.0, 0), "repaired");
     }
 
     #[test]
