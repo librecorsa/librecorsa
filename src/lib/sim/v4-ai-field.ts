@@ -10,6 +10,7 @@
  */
 import type { BuiltTrackData } from "@/lib/track-data";
 import { AiOpponentField, type AiDriverDef } from "./ai-opponents";
+import type { SimulatorCar } from "./simulator-car";
 import type { TrackEnvironment } from "./track-environment";
 import type { V4FieldCar, V4FieldPlayerCar } from "./v4-field-car";
 
@@ -19,6 +20,8 @@ export interface V4FieldLinkLike {
   frame(): void;
   /** The race is over: V4's AI cars go */
   dispose(): void;
+  /** Grid place `slot`'s car has V4's driver and no hold on it: the field may stop it and have it put back when stuck */
+  recoverable(slot: number): boolean;
 }
 
 const NO_INPUT = {};
@@ -59,6 +62,12 @@ export class V4AiField extends AiOpponentField {
     // (the field's own cars; it keeps them to itself)
     for (const c of (this as unknown as { cars: { pitWant: unknown }[] }).cars) c.pitWant = null;
     super.update(dt);
+  }
+
+  /** A V4 car stalls on the grid while held, and stands still with no driver: neither is stuck, so none is put back */
+  protected override canRecover(sim: SimulatorCar): boolean {
+    const slot = (sim as { slot?: number }).slot;
+    return slot === undefined || this.link.recoverable(slot);
   }
 
   /** The session has left the race: V4's AI cars go with it */

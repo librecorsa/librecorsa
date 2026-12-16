@@ -5257,6 +5257,11 @@ export class AiOpponentField implements AiRace {
       const sim = car.ai;
       const ctl = car.control;
       if (!sim || !ctl || car.retired || car.pitRun) continue;
+      // Not this field's to move (a V4 car held on its grid, or with no driver yet): never counted as stuck
+      if (!this.canRecover(sim)) {
+        car.stuckS = 0;
+        continue;
+      }
       car.stuckS = ctl.mode === 'racing' && Math.abs(sim.vxMs) < 2 ? car.stuckS + dt : 0;
       if (car.stuckS > 3) {
         car.stuckS = 0;
@@ -5285,6 +5290,14 @@ export class AiOpponentField implements AiRace {
         ctl.marshalled();
       }
     }
+  }
+
+  /**
+   * Whether a stalled AI car may be stopped and put back by the marshals (`recoverStuckCars`): always here; a V4 race
+   * keeps its hands off a car V4 holds or that has no driver yet (v4-ai-field.ts)
+   */
+  protected canRecover(_sim: SimulatorCar): boolean {
+    return true;
   }
 
   /** Off the racing road: taken away by the marshals, or down the pit lane on the field's path */

@@ -60,6 +60,10 @@ export class V4FieldLink implements V4FieldPort {
   private readonly followFrom = new Float64Array(MAX_GRID_CARS).fill(-1);
   /** Grid places that have a car in V4 (spawned by this link) */
   private readonly spawned = new Uint8Array(MAX_GRID_CARS);
+  /** Grid places whose car V4's driver drives (since its last spawn) */
+  private readonly driven = new Uint8Array(MAX_GRID_CARS);
+  /** Grid places V4 holds (`set_car_hold` GRID or PARKED, until FREE) */
+  private readonly held = new Uint8Array(MAX_GRID_CARS);
   private readonly registered = new Set<number>();
   /** World calls this sim lacks (not sent again) */
   private readonly lacks = new Set<string>();
@@ -105,9 +109,26 @@ export class V4FieldLink implements V4FieldPort {
     const yawRad = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
     const p = car.worldPosition;
     this.pending[slot] = { vehicle, x: p.x, y: p.y, z: p.z, yawRad, speedMs: Math.max(0, car.vxMs) };
-    // Not followed until V4 has it there
+    // Not followed until V4 has it there, and driven only once its driver is on again
     this.followFrom[slot] = -1;
+    this.driven[slot] = 0;
     this.pump();
+  }
+
+  recoverable(slot: number): boolean {
+    return this.driven[slot] === 1 && this.held[slot] === 0;
+  }
+
+  /**
+   * Holds grid place `slot`'s car (`set_car_hold`: 1 GRID, 2 PARKED) or lets it go (0 FREE, after `releaseInSteps`
+   * fixed steps). False where the sim has no holds yet
+   */
+  async hold(slot: number, mode: 0 | 1 | 2, releaseInSteps = 0): Promise<boolean> {
+    const play = this.session();
+    if (this.disposed || !play?.ready || !this.spawned[slot]) return false;
+    const applied = await this.call(play.controller, "set_car_hold", [slot, mode, releaseInSteps]);
+    if (applied) this.held[slot] = mode === 0 ? 0 : 1;
+    return applied;
   }
 
   /** Once a frame: sends what waits (a place, the AI track) when V4 is ready */
@@ -162,12 +183,18 @@ export class V4FieldLink implements V4FieldPort {
     const seq = view ? view.load("pose_seq") : 0;
     await drive.spawnCar(slot, code, { x: p.x, y: p.y, z: p.z, yawRad: p.yawRad, speedMs: p.speedMs });
     this.spawned[slot] = 1;
+    // A spawn puts a new car there: no hold on it
+    this.held[slot] = 0;
     this.stats.spawns++;
     // Placed again meanwhile: that place goes next, and this one is not followed
     if (this.pending[slot] === null) this.followFrom[slot] = seq;
     if (this.aiTrack === "sent") {
       const json = JSON.stringify({ skill: 0.97, aggression: 0.5 });
-      if (await this.call(drive, "enable_ai_driver", [slot, FIELD_LINE_ID, json])) this.stats.drivers++;
+      if (await this.call(drive, "enable_ai_driver", [slot, FIELD_LINE_ID, json])) {
+        this.stats.drivers++;
+        // (placed again meanwhile: driven once that place's driver is on)
+        if (this.pending[slot] === null) this.driven[slot] = 1;
+      }
     }
   }
 
