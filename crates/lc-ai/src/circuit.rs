@@ -12,6 +12,7 @@
 //! | `straightZones` | `straightModeWindows(track)` | `[{start, end}]`, lap fractions |
 //! | `brakeAheadM` | `brakeAheadTable(track.samples, L)` | one number per sample (m), `null` for none ahead |
 //! | `ersCircuit` | `f1EnergyCircuit(track.id, track.samples, L, straightModeWindows(track), RWANDA_DRS_ZONES)` | the `F1EnergyCircuit` object, or `null` |
+//! | `pitLimitKmh` | the track's `pitLane.limitKmh` | km/h, > 0 and at most 400, or `null` for [`DEFAULT_PIT_LIMIT_KMH`] |
 //!
 //! `ersCircuit` also takes what the FIA's Power Unit Information sheet gives beyond the TS builder's fields, each
 //! optional (left out: the rule as before):
@@ -58,6 +59,9 @@ impl OvertakingRules {
     }
 }
 
+/// The pit lane's speed limit when the circuit does not give one (km/h).
+pub const DEFAULT_PIT_LIMIT_KMH: f64 = 80.0;
+
 /// The circuit as the cars are told of it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CircuitRules {
@@ -67,6 +71,8 @@ pub struct CircuitRules {
     /// Per sample, the distance on to the next braking zone (m; infinite on a lap without one).
     pub brake_ahead_m: Vec<f64>,
     pub ers_circuit: Option<F1EnergyCircuit>,
+    /// The pit lane's speed limit (km/h), which the pit limiter holds.
+    pub pit_limit_kmh: f64,
 }
 
 impl CircuitRules {
@@ -112,7 +118,11 @@ impl CircuitRules {
             Some(Value::Object(c)) => Some(energy_circuit(c)?),
             Some(_) => return Err("circuit: ersCircuit is not an object".to_string()),
         };
-        Ok(Self { lap_length_m, drs_zones, straight_zones, brake_ahead_m, ers_circuit })
+        let pit_limit_kmh = match o.get("pitLimitKmh") {
+            None | Some(Value::Null) => DEFAULT_PIT_LIMIT_KMH,
+            Some(k) => k.as_f64().filter(|k| *k > 0.0 && *k <= 400.0).ok_or("circuit: pitLimitKmh is not a speed > 0 and <= 400 (km/h)")?,
+        };
+        Ok(Self { lap_length_m, drs_zones, straight_zones, brake_ahead_m, ers_circuit, pit_limit_kmh })
     }
 
     /// `brakeAheadM`: from lap distance `s` (m) on to the next braking zone (m; infinite without the table).

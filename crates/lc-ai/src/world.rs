@@ -40,10 +40,10 @@ use lc_sim::vehicle::step::VehicleEnv;
 use lc_sim::vehicle::{CoolingSteps, PerAxle, Vec3, VehicleEvent, VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
 use lc_track::asphalt_thermal::{AsphaltEnv, AsphaltParams};
 use lc_track::evolution::{FLUX_SECTORS, wetness_from_water};
-use lc_track::{FlatGroundQuery, GroundQuery, SectorFlux64, TrackCodecError, TrackColliderQuery, TrackEvolution, TrackEvolutionSample, TrackWallQuery};
+use lc_track::{FlatGroundQuery, GroundQuery, SectorFlux64, SurfaceKind, TrackCodecError, TrackColliderQuery, TrackEvolution, TrackEvolutionSample, TrackWallQuery};
 use sha2::{Digest, Sha256};
 
-use crate::circuit::{CircuitRules, OvertakingRules};
+use crate::circuit::{CircuitRules, DEFAULT_PIT_LIMIT_KMH, OvertakingRules};
 use crate::contact_box::{ContactBox, contact_box_of_vehicle};
 use crate::control::{AiCarControl, AiControlCarState, KNOCK_LATERAL_MS, KNOCK_WALL_MS, KNOCK_YAW_RADS};
 use crate::driver::{AiDriverConfig, AiDriverState, CarProjection};
@@ -129,6 +129,8 @@ pub struct CarSlot {
     /// The car's code (`YOU`, `AIC`, ...): it seeds the damage dice.
     pub car_code: [u8; 4],
     pub retired: bool,
+    /// The pit limiter is on (the player's command's `PIT_LIMITER`): the car's speed is held at the lane's limit.
+    pub pit_limiter: bool,
     /// Touched another car in the last step.
     pub contact: bool,
     /// Contacts counted (a new one after 1 s apart from the same car is not tracked here: every touching step).
@@ -198,6 +200,7 @@ impl CarSlot {
             ai_lite: ai,
             car_code,
             retired: false,
+            pit_limiter: false,
             contact: false,
             contact_steps: 0,
             wake: None,
@@ -284,7 +287,16 @@ impl CarSlot {
     }
 
     /// Phase 1: one fixed step of this car alone.
-    fn step_alone(&mut self, input: &VehicleInputs, full_2khz: bool, env: &VehicleEnv<'_>, evo: Option<(&TrackEvolution, f64, f64)>, ai: Option<AiView<'_>>) {
+    #[allow(clippy::too_many_arguments)]
+    fn step_alone(
+        &mut self,
+        input: &VehicleInputs,
+        full_2khz: bool,
+        env: &VehicleEnv<'_>,
+        evo: Option<(&TrackEvolution, f64, f64)>,
+        ai: Option<AiView<'_>>,
+        pit_limit_ms: f64,
+    ) {
         self.contact = false;
         self.vehicle.ai_lite_physics = self.ai_lite && !full_2khz;
         if let Some((e, wetness, severity)) = evo {
@@ -316,6 +328,10 @@ impl CarSlot {
             aids.before_step(&self.vehicle);
         }
         self.last_steer = if vin.steer.is_finite() { vin.steer } else { 0.0 };
+        // The pit limiter has the last word on the pedals, after the driver layer
+        if self.pit_limiter {
+            vin = crate::pit_limiter::speed_limited(&vin, self.vehicle.speed_ms(), pit_limit_ms);
+        }
         // A dry tank: no power
         if self.burns_fuel && self.vehicle.fuel_mass_kg() <= 0.0 {
             vin.ignition_cut = Some(0.0);
@@ -382,6 +398,10 @@ impl CarSlot {
         }
     }
 }
+
+/// What the world does for every car, in the coverage readout: the pit limiter holds the lane's limit under the
+/// command's `PIT_LIMITER`, and the pose's `IN_PIT` is read from the pit lane's surface.
+const WORLD_COVERAGE: &str = r#""pitLimiter":true,"inPit":true"#;
 
 /// The autopilot's flap button (`F12026CarSim.autopilot`): pressed while the flaps may open and are shut, flat out.
 fn ai_flap_press(v: &VehiclePhysics, vin: &VehicleInputs) -> bool {
@@ -641,6 +661,7 @@ impl SimWorld {
         let n = self.slots.len();
         let field = self.ai.as_deref().map(|f| (&f.track, &f.cars[..n]));
         let circuit = self.circuit.as_deref();
+        let pit_limit_ms = circuit.map_or(DEFAULT_PIT_LIMIT_KMH, |c| c.pit_limit_kmh) / 3.6;
         let run = |i: usize, slot: &mut CarSlot| {
             let mut env = VehicleEnv::ground(ground.query());
             env.walls = walls.map(|w| w as &dyn WallQuery);
@@ -654,7 +675,7 @@ impl SimWorld {
                 env.ers_brake_ahead_at = Some(&brake_ahead);
             }
             let ai = field.map(|(track, cars)| AiView { track, cars, me: i });
-            slot.step_alone(&inputs[i], full, &env, evo, ai);
+            slot.step_alone(&inputs[i], full, &env, evo, ai, pit_limit_ms);
         };
         #[cfg(feature = "parallel")]
         {
@@ -1547,6 +1568,10 @@ fn pose_frame_of(slot: &CarSlot) -> CarPoseFrame {
     if slot.retired {
         flags |= pose_flag::RETIRED;
     }
+    // In the pit lane: half the car or more (two wheels) on its surface
+    if t.surface.iter().filter(|k| **k == SurfaceKind::Pitlane).count() >= 2 {
+        flags |= pose_flag::IN_PIT;
+    }
     if t.brake > 0.05 {
         flags |= pose_flag::BRAKE_LIGHT;
     }
@@ -2094,7 +2119,8 @@ impl SimWorld {
     }
 
     /// [`Self::v4_coverage`] as JSON, for a debug readout: `{v4, tyre: [front, rear], aeroMap4d, wishbone: [front,
-    /// rear], drivelineCn, heaveInerter: [front, rear]}`, all booleans, and `calibration`, what V4 applied to the car
+    /// rear], drivelineCn, heaveInerter: [front, rear]}`, all booleans, what the world does for every car
+    /// ([`WORLD_COVERAGE`]: `pitLimiter`, `inPit`), and `calibration`, what V4 applied to the car
     /// ([`crate::v4_calibration::AppliedCalibration::to_json`]: `identified: false` is a car registered without a
     /// `carId`, which runs its config as given).
     ///
@@ -2103,9 +2129,9 @@ impl SimWorld {
     pub fn v4_coverage_json(&self, car_idx: usize) -> Result<String, String> {
         let c = self.v4_coverage(car_idx).ok_or_else(|| format!("v4 coverage: no car at grid place {car_idx}"))?;
         let parts = lc_sim::serde_json::to_string(&c).map_err(|e| e.to_string())?;
-        // The parts in their own order, then the calibration
+        // The parts in their own order, what the world does for the car, then the calibration
         let k = self.v4_calibration(car_idx).map(crate::v4_calibration::AppliedCalibration::to_json).unwrap_or_default();
-        Ok(format!("{},\"calibration\":{k}}}", parts.strip_suffix('}').unwrap_or(&parts)))
+        Ok(format!("{},{WORLD_COVERAGE},\"calibration\":{k}}}", parts.strip_suffix('}').unwrap_or(&parts)))
     }
 
     /// Standing water on the road (mm; not finite or below 0 is dry), for every car now and later that has no weather
@@ -2148,6 +2174,7 @@ impl SimWorld {
         if let Some(k) = player_slot {
             inputs[k] = player;
             self.slots[k].devices = Some(driver_devices_of(&cmd));
+            self.slots[k].pit_limiter = cmd.flags & input_flag::PIT_LIMITER != 0;
             self.slots[k].energy.buttons = EnergyButtons {
                 overtake: cmd.flags & input_flag::OVERTAKE != 0,
                 manual_override: cmd.flags & input_flag::MANUAL_OVERRIDE != 0,
@@ -2267,6 +2294,9 @@ impl SimWorld {
             }
             if t.engine_stalled {
                 flags |= hud_flag::ENGINE_STALLED;
+            }
+            if slot.pit_limiter {
+                flags |= hud_flag::PIT_LIMITER;
             }
             if let Some(a) = slot.aids.as_ref().map(|a| a.activity()) {
                 if a.tc_active() {
