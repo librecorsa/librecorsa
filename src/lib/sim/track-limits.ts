@@ -93,9 +93,15 @@ const MESSAGE_HOLD_MS = 4200;
 const WALL_CLEAR_WINDOW_S = 3.0;
 
 export const STRIKES_PER_PENALTY = 3;
-/** A course cut's penalty: the time it saved plus this, rounded up to the second, and at least the minimum (s) */
+/**
+ * A course cut's penalty: the time it saved plus this, rounded up to the second, at least the minimum and at most the
+ * maximum (s). The most a real cut saves (a chicane or a hairpin complex skipped) is well under 25 s; a figure past it
+ * is far likelier a lap-distance jump onto a parallel stretch (an open airfield's runways) than a cut that big, and
+ * such jumps stacked +48 s, +92 s and +178 s on one car (issue list of 17 Dec)
+ */
 export const COURSE_CUT_MARGIN_S = 5;
 export const COURSE_CUT_MIN_PENALTY_S = 10;
+export const COURSE_CUT_MAX_PENALTY_S = 30;
 export const FIRST_PENALTY_S = 3;
 export const REPEAT_PENALTY_S = 5;
 
@@ -745,7 +751,7 @@ export class TrackLimitsMonitor {
 
   /**
    * A race's course cut, the car back on the track: a time penalty of what the cut saved against the reference lap
-   * (from where it left the road to here), plus the margin, and at least the minimum
+   * (from where it left the road to here), plus the margin, at least the minimum and at most the maximum
    */
   private cutPenalty(f: TrackLimitsFrame): TrackLimitsEvent {
     const from = this.cutFrom;
@@ -758,7 +764,7 @@ export class TrackLimitsMonitor {
       this.message = { kind: "lap_invalid", text: t("game.trackLimits.courseCutDeleted"), detail: t("game.trackLimits.noTimeGained"), atMs: f.nowMs };
       return { kind: "lap_invalid", lap: f.lapCount };
     }
-    const seconds = Math.max(COURSE_CUT_MIN_PENALTY_S, Math.ceil((savedS ?? 0) + COURSE_CUT_MARGIN_S));
+    const seconds = Math.min(COURSE_CUT_MAX_PENALTY_S, Math.max(COURSE_CUT_MIN_PENALTY_S, Math.ceil((savedS ?? 0) + COURSE_CUT_MARGIN_S)));
     this.penalties++;
     this.penaltyS += seconds;
     this.message = {
