@@ -1029,7 +1029,7 @@ async function main(): Promise<void> {
       failed: string | null = null;
       backend = "wasm-st";
       lapLengths: number[] = [];
-      sabHud = { stub: true, setLapLength: (m: number) => void this.lapLengths.push(m), setSessionSource: () => undefined };
+      sabHud = { stub: true, setLapLength: (m: number) => void this.lapLengths.push(m), setSessionSource: () => undefined, setTyreGrip: () => undefined };
       disposed = false;
       failOn: string | null = null;
       startFails = false;

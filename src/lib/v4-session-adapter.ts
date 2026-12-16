@@ -89,6 +89,7 @@ import { CAT04_CONFIG } from "./sim/fs/Cat04Config";
 import { type AcquiredSlot, FIXED_DT_S, HudFrame, INPUT_FLAG, InputCommand, type InputCommandView, POSE_FLAG } from "./sim/transport/abi";
 import { MAX_COMMAND_DT_S, MAX_STEPS_PER_CALL } from "./sim/transport/wasm-sim-worker";
 import { carConfigToJson, isBuiltinVehicleCode, vehicleCodeOf } from "./sim/transport/vehicle-codes";
+import { tyreGripLayers, type TyreGripLayers } from "./sim/tyre-grip-temp";
 import type { CarPoseSlot } from "./render/v4-sab-bridge";
 import type { V4FfbFeed } from "./input/v4-ffb";
 import type { GroundQuery } from "./sim/f12026-car/TrackColliderQuery";
@@ -141,6 +142,23 @@ export function serializeCarConfigJson(vehicle: VehicleModelId): string {
   const config = CAR_CONFIGS[vehicle];
   if (!config) throw new Error(`serializeCarConfigJson: no config for ${String(vehicle)}`);
   return carConfigToJson(config);
+}
+
+const tyreGripByCar = new Map<VehicleModelId, TyreGripLayers>();
+/**
+ * A car's tyres as the V4 HUD reads their grip temperature (tyre-grip-temp.ts `tyreGripLayers`), from its first
+ * compound: every car's compounds agree on it (src/components/hud/v4-tyre-grip-temp-test.ts)
+ */
+export function v4HudTyreGrip(vehicle: VehicleModelId): TyreGripLayers | null {
+  let layers = tyreGripByCar.get(vehicle);
+  if (!layers) {
+    const config = CAR_CONFIGS[vehicle];
+    const first = config ? Object.values(config.tyreCompounds)[0] : undefined;
+    if (!first) return null;
+    layers = tyreGripLayers(first);
+    tyreGripByCar.set(vehicle, layers);
+  }
+  return layers;
 }
 
 /** `?sim=` names a V4 backend (the gate drive-session.ts checks before importing this module) */
@@ -649,7 +667,11 @@ export class V4PlaySession {
   private syncHud(): void {
     const hud = !this.disposed && this.phase !== "failed" && !this.flatGround && this.drive.failed === null && this.hudDriving ? this.drive.sabHud : null;
     // The lap the HUD's map places the car on
-    if (hud !== null) hud.setLapLength(this.opts.trackLine?.()?.totalLengthM ?? 0);
+    if (hud !== null) {
+      hud.setLapLength(this.opts.trackLine?.()?.totalLengthM ?? 0);
+      // The driven car's tyres, for the temperature their grip is read at
+      hud.setTyreGrip(v4HudTyreGrip(this.spawnedVehicle ?? this.opts.car().vehicle));
+    }
     if (hud === this.hudTold) return;
     this.hudTold?.setSessionSource(null);
     hud?.setSessionSource(this.opts.hudSession ?? null);
