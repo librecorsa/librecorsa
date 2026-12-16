@@ -46,12 +46,16 @@ import {
   BACKEND_MODE,
   CarPoseFrame,
   FFB_RING_LEN,
+  FieldCommand,
+  FieldFrame,
   FIXED_DT_S,
   HudFrame,
   InputCommand,
   MAX_GRID_CARS,
   SAB_CMD_OFFSET,
   SAB_FFB_RING_OFFSET,
+  SAB_FIELD_CMD_OFFSET,
+  SAB_FIELD_OFFSET,
   SAB_FLUX_OFFSET,
   SAB_HUD_OFFSET,
   SAB_POSES_OFFSET,
@@ -73,7 +77,9 @@ export const FRAME_HUD_AT = FRAME_POSES_AT + FRAME_POSES_BYTES;
 export const FRAME_FLUX_AT = FRAME_HUD_AT + HudFrame.size;
 export const FRAME_FFB_COUNT_AT = FRAME_FLUX_AT + TrackSectorFluxBuffer.size;
 export const FRAME_FFB_AT = FRAME_FFB_COUNT_AT + 8;
-export const FRAME_BYTES = FRAME_FFB_AT + FFB_RING_LEN * 4;
+/** The field's race state (`FieldFrame`), as the world wrote it (the transport stamps its sequence numbers) */
+export const FRAME_FIELD_AT = FRAME_FFB_AT + FFB_RING_LEN * 4;
+export const FRAME_BYTES = FRAME_FIELD_AT + FieldFrame.size;
 
 /** Most fixed steps one command or one `step` may run */
 export const MAX_STEPS_PER_CALL = 1000;
@@ -150,6 +156,8 @@ const BACKEND_MODE_AT = HudFrame.f.backend_mode.offset;
 const CMD_WALL_AT = InputCommand.f.wall_ms.offset;
 const HUD_WALL_AT = HudFrame.f.wall_ms.offset;
 const HUD_STEP_US_AT = HudFrame.f.sim_step_us.offset;
+const FIELD_SEQ_AT = FieldFrame.f.seq.offset;
+const FIELD_POSE_SEQ_AT = FieldFrame.f.pose_seq.offset;
 const IMAGE_FFB_COUNT_AT = H.ffb_write_idx.offset;
 
 function defaultWaitWake(sab: SimSharedBufferView, seen: number): Promise<unknown> {
@@ -200,6 +208,8 @@ export const FIELD_CALLS: ReadonlySet<string> = new Set([
   "load_pit_lane_json",
   "ai_pit_request",
   "ai_pit_cancel",
+  "set_car_fuel",
+  "measure_lap",
 ]);
 
 function carIndex(v: unknown): number {
@@ -245,6 +255,9 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
   function run(steps: number): number {
     if (!world || dead) throw dead ?? new RequestError("not-ready", "no world");
     imageDv.setUint32(IMAGE_FFB_COUNT_AT, 0, true);
+    // The page's newest per-frame targets for the AI cars (copy mode: put in the image by its `field` message); the
+    // world latches them only when whole (`seq` = `seq_end`) and new
+    if (sabU8) image.set(sabU8.subarray(SAB_FIELD_CMD_OFFSET, SAB_FIELD_CMD_OFFSET + FieldCommand.size), SAB_FIELD_CMD_OFFSET);
     let tick: number;
     const t0 = now();
     try {
@@ -269,7 +282,14 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
       // Back slots, then publish: readers holding the front keep it through this publish
       let slot = sab.backSlot("pose");
       sabU8.set(image.subarray(SAB_POSES_OFFSET, SAB_POSES_OFFSET + FRAME_POSES_BYTES), sab.poseOffset(slot, 0));
-      sab.publish("pose", slot);
+      const poseSeq = sab.publish("pose", slot);
+      // The field's state goes with these poses: stamped with its own sequence and the pose publish it belongs to
+      slot = sab.backSlot("field");
+      const fieldAt = sab.fieldOffset(slot);
+      sabU8.set(image.subarray(SAB_FIELD_OFFSET, SAB_FIELD_OFFSET + FieldFrame.size), fieldAt);
+      sab.view.setUint32(fieldAt + FIELD_SEQ_AT, (sab.load("field_seq") + 1) >>> 0, true);
+      sab.view.setUint32(fieldAt + FIELD_POSE_SEQ_AT, poseSeq >>> 0, true);
+      sab.publish("field", slot);
       slot = sab.backSlot("flux");
       sabU8.set(image.subarray(SAB_FLUX_OFFSET, SAB_FLUX_OFFSET + TrackSectorFluxBuffer.size), sab.fluxOffset(slot));
       sab.publish("flux", slot);
@@ -283,6 +303,7 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
       frameU8.set(image.subarray(SAB_FLUX_OFFSET, SAB_FLUX_OFFSET + TrackSectorFluxBuffer.size), FRAME_FLUX_AT);
       frameDv.setUint32(FRAME_FFB_COUNT_AT, ffbN, true);
       frameU8.set(image.subarray(SAB_FFB_RING_OFFSET, SAB_FFB_RING_OFFSET + ffbN * 4), FRAME_FFB_AT);
+      frameU8.set(image.subarray(SAB_FIELD_OFFSET, SAB_FIELD_OFFSET + FieldFrame.size), FRAME_FIELD_AT);
       frameMsg.tickSeq = tick;
       // Cloned, not transferred: the one frame buffer is reused
       post(frameMsg);
@@ -540,6 +561,14 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
     if (autoStep) advance();
   }
 
+  function onFieldCommand(m: Msg): void {
+    // Copy mode only: the page's per-frame targets into the image, for the next steps to latch
+    if (sab || disposed || dead) return;
+    const cmd = m.cmd;
+    if (!(cmd instanceof ArrayBuffer) || cmd.byteLength < FieldCommand.size) return;
+    image.set(new Uint8Array(cmd, 0, FieldCommand.size), SAB_FIELD_CMD_OFFSET);
+  }
+
   port.onmessage = (ev) => {
     const m = ev.data as Msg;
     if (!m || typeof m !== "object" || typeof m.type !== "string") return;
@@ -550,6 +579,10 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
         } catch {
           // fatal() has told the page
         }
+        return;
+      }
+      if (m.type === "field") {
+        onFieldCommand(m);
         return;
       }
       const id = m.id;

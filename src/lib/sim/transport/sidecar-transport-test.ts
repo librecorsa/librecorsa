@@ -41,6 +41,8 @@ import {
   encodeWsFrame,
   type WsFrameHeader,
   type WsFrameKind,
+  SAB_TOTAL_BYTES,
+  SAB_FIELD_CMD_OFFSET,
 } from "./abi";
 import { SabHudRuntime } from "@/components/hud/sab-hud-source";
 import { V4RenderBridge } from "@/lib/render/v4-sab-bridge";
@@ -275,7 +277,7 @@ async function main(): Promise<void> {
     ws.reply(sidecarHello);
     const h = await ready;
     check("ready with the sidecar's hello", t.state === "ready" && h.sidecar === "lc-desktop test" && t.sidecarHello === h);
-    check("a shared buffer of the ABI's size", t.sab.buffer.byteLength === 23808 && t.sab.buffer instanceof SharedArrayBuffer);
+    check("a shared buffer of the ABI's size", t.sab.buffer.byteLength === SAB_TOTAL_BYTES && SAB_TOTAL_BYTES === 27_648 && t.sab.buffer instanceof SharedArrayBuffer);
     t.dispose();
     // Without SharedArrayBuffer (a page that isn't cross-origin isolated): a plain ArrayBuffer, the same frames
     const plain = await connected({ buffer: SimSharedBufferView.create(false) });
@@ -432,6 +434,52 @@ async function main(): Promise<void> {
     // Not connected: kept in the buffer, sent once the link is back
     ws.drop();
     check("while down: not sent", t.sendInput(write) === false);
+    t.dispose();
+  });
+
+  await run("FIELD in, FIELD_CMD out: the field's status and the page's racecraft over the wire", async () => {
+    const { t, ws } = await connected();
+    const { FieldFrame, FieldFrameView, CarStatusEntry, CarStatusEntryView, FieldCommand } = await import("./abi");
+    // The sidecar's frame: seq and pose_seq left 0 (the page's to stamp)
+    const src = new FieldFrameView(sim.view, sim.fieldOffset(0));
+    new Uint8Array(sim.buffer, sim.fieldOffset(0), FieldFrame.size).fill(0);
+    src.set(FieldFrame.f.step_lo, 4242);
+    src.set(FieldFrame.f.cars_live, 0b111);
+    new CarStatusEntryView(sim.view).at(src.carOffset(2)).set(CarStatusEntry.f.fuel_kg, 61.5);
+    ws.reply(frame(WS_FRAME_KIND.POSES, 1, sim.poseOffset(0, 0), CarPoseFrame.size * 3));
+    const fieldSeq = t.sab.load("field_seq");
+    ws.reply(frame(WS_FRAME_KIND.FIELD, 9, sim.fieldOffset(0), FieldFrame.size));
+    check("taken and published", t.stats.field === 1 && t.sab.load("field_seq") === fieldSeq + 1, JSON.stringify(t.stats));
+    const at = t.sab.fieldOffset(t.sab.load("field_front_idx"));
+    const got = new FieldFrameView(t.sab.view, at);
+    check("stamped: the next field seq, the pose publish before it", got.get(FieldFrame.f.seq) === fieldSeq + 1 && got.get(FieldFrame.f.pose_seq) === t.sab.load("pose_seq") && t.sab.load("pose_seq") > 0);
+    check("the rest as sent", got.get(FieldFrame.f.step_lo) === 4242 && got.get(FieldFrame.f.cars_live) === 7 && new CarStatusEntryView(t.sab.view).at(got.carOffset(2)).get(CarStatusEntry.f.fuel_kg) === 61.5);
+    const bad = t.stats.badFrames;
+    const short = new ArrayBuffer(WS_FRAME_HEADER_BYTES + 64);
+    new Uint8Array(short).set(new Uint8Array(frame(WS_FRAME_KIND.FIELD, 1, sim.fieldOffset(0), FieldFrame.size), 0, WS_FRAME_HEADER_BYTES));
+    new DataView(short).setUint32(12, 64, true);
+    ws.reply(short);
+    check("a FIELD frame of another length is refused", t.stats.badFrames > bad && t.stats.field === 1);
+
+    const before = ws.binaries().length;
+    const write = (c: import("./abi").FieldCommandView) => {
+      c.set(FieldCommand.f.cap_ms, 30, 3);
+      c.set(FieldCommand.f.line_bias_m, -1.5, 4);
+    };
+    check("sent", t.sendFieldCommand(write) === true);
+    const msgs = ws.binaries().slice(before);
+    check("one binary message of 208 bytes", msgs.length === 1 && msgs[0].byteLength === 208);
+    const h: WsFrameHeader = { kind: 0, seq: 0, payloadLen: 0, payloadOffset: 0 };
+    decodeWsFrame(msgs[0], h);
+    const dv = new DataView(msgs[0], h.payloadOffset);
+    const seq = dv.getUint32(FieldCommand.f.seq.offset, true);
+    check("a FIELD_CMD frame, seq = the command's = its seq_end, never 0", h.kind === WS_FRAME_KIND.FIELD_CMD && h.payloadLen === 192 && seq === 1 && h.seq === seq && dv.getUint32(FieldCommand.f.seq_end.offset, true) === seq);
+    check("fields as written", dv.getFloat32(FieldCommand.f.cap_ms.offset + 12, true) === 30 && dv.getFloat32(FieldCommand.f.line_bias_m.offset + 16, true) === -1.5);
+    check("the payload is the shared buffer's command", bytesEqual(new Uint8Array(msgs[0], h.payloadOffset, 192), new Uint8Array(t.sab.buffer, SAB_FIELD_CMD_OFFSET, 192)));
+    t.sendFieldCommand(write);
+    check("the next one: seq 2", new DataView(ws.binaries().at(-1)!, WS_FRAME_HEADER_BYTES).getUint32(FieldCommand.f.seq.offset, true) === 2);
+    ws.drop();
+    check("while down: not sent", t.sendFieldCommand(write) === false && t.stats.fieldCmdsSent === 2);
     t.dispose();
   });
 

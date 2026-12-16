@@ -9,8 +9,10 @@
  *   HUD    one HudFrame (1536 B): the HUD slot, `backend_mode` set to NATIVE_SIDECAR
  *   FLUX   one TrackSectorFluxBuffer (2112 B): the flux slot
  *   FFB    f32 samples, oldest first: pushed into the FFB ring (dropped when it's full)
+ *   FIELD  one FieldFrame (1216 B): the field slot, `seq` and `pose_seq` stamped here (the pose publish before it)
  * page to sidecar:
  *   INPUT  one InputCommand (128 B), 144 B on the wire, from a transmit buffer made once
+ *   FIELD_CMD  one FieldCommand (192 B), 208 B on the wire: written into the shared buffer, then sent
  *
  * Text frames carry JSON for what isn't per frame:
  *   page    {type:"hello", abiSha256, abiVersion, wsFrameVersion, client}   on every open
@@ -29,11 +31,15 @@ import {
   CarPoseFrame,
   EXPECTED_ABI_SHA256,
   FFB_RING_LEN,
+  FieldCommand,
+  FieldCommandView,
+  FieldFrame,
   HudFrame,
   InputCommand,
   InputCommandView,
   MAX_GRID_CARS,
   SAB_CMD_SLOTS,
+  SAB_FIELD_CMD_OFFSET,
   SimSharedBufferView,
   TrackSectorFluxBuffer,
   WS_FRAME_HEADER_BYTES,
@@ -133,11 +139,16 @@ const STAGING_BYTES = WS_FRAME_HEADER_BYTES + CarPoseFrame.size * MAX_GRID_CARS;
 const INPUT_WIRE_BYTES = WS_FRAME_HEADER_BYTES + InputCommand.size;
 const BACKEND_MODE_AT = HudFrame.f.backend_mode.offset;
 const CMD_SEQ_AT = InputCommand.f.seq.offset;
+const FIELD_WIRE_BYTES = WS_FRAME_HEADER_BYTES + FieldCommand.size;
+const FIELD_SEQ_AT = FieldFrame.f.seq.offset;
+const FIELD_POSE_SEQ_AT = FieldFrame.f.pose_seq.offset;
+const FIELD_CMD_SEQ_AT = FieldCommand.f.seq.offset;
+const FIELD_CMD_SEQ_END_AT = FieldCommand.f.seq_end.offset;
 
 export class SidecarTransport {
   readonly sab: SimSharedBufferView;
   readonly url: string;
-  readonly stats = { opens: 0, framesIn: 0, poses: 0, hud: 0, flux: 0, ffbSamples: 0, ffbDropped: 0, badFrames: 0, earlyFrames: 0, inputsSent: 0 };
+  readonly stats = { opens: 0, framesIn: 0, poses: 0, hud: 0, flux: 0, ffbSamples: 0, ffbDropped: 0, badFrames: 0, earlyFrames: 0, inputsSent: 0, field: 0, fieldCmdsSent: 0 };
 
   private readonly Ctor: WebSocketCtor | undefined;
   private readonly timers: SidecarTimers;
@@ -170,6 +181,12 @@ export class SidecarTransport {
   private readonly poseViews: Uint8Array[] = [];
   private readonly hudView = this.staging.subarray(WS_FRAME_HEADER_BYTES, WS_FRAME_HEADER_BYTES + HudFrame.size);
   private readonly fluxView = this.staging.subarray(WS_FRAME_HEADER_BYTES, WS_FRAME_HEADER_BYTES + TrackSectorFluxBuffer.size);
+  private readonly fieldView = this.staging.subarray(WS_FRAME_HEADER_BYTES, WS_FRAME_HEADER_BYTES + FieldFrame.size);
+  private readonly fieldTx = new ArrayBuffer(FIELD_WIRE_BYTES);
+  private readonly fieldTxU8 = new Uint8Array(this.fieldTx);
+  private readonly fieldTxDv = new DataView(this.fieldTx);
+  private fieldCmdView: FieldCommandView | null = null;
+  private fieldCmdSeq = 0;
   private readonly tx = new ArrayBuffer(INPUT_WIRE_BYTES);
   private readonly txU8 = new Uint8Array(this.tx);
   private readonly txDv = new DataView(this.tx);
@@ -290,6 +307,33 @@ export class SidecarTransport {
     ws.send(this.tx);
     this.lastSentCmd = w;
     this.stats.inputsSent++;
+    return true;
+  }
+
+  /**
+   * Writes the next FieldCommand into the shared buffer (`write` fills it; `seq` and `seq_end` are set here, around
+   * it, so a reader never takes half of one) and sends it as one FIELD_CMD frame. False when the link is down: the
+   * command is not replayed later (the page writes the next one each frame)
+   */
+  sendFieldCommand(write: (cmd: FieldCommandView) => void): boolean {
+    const dv = this.sharedDv;
+    // (0 is "none yet" to the world: the sequence skips it when it wraps)
+    const seq = (this.fieldCmdSeq = (this.fieldCmdSeq + 1) >>> 0 || 1);
+    dv.setUint32(SAB_FIELD_CMD_OFFSET + FIELD_CMD_SEQ_AT, seq, true);
+    write((this.fieldCmdView ??= new FieldCommandView(dv, SAB_FIELD_CMD_OFFSET)));
+    dv.setUint32(SAB_FIELD_CMD_OFFSET + FIELD_CMD_SEQ_END_AT, seq, true);
+    const ws = this.ws;
+    if (this.stateNow !== "ready" || !ws || ws.readyState !== WS_OPEN) return false;
+    const tx = this.fieldTxDv;
+    tx.setUint32(0, ABI_MAGIC, true);
+    tx.setUint16(4, ABI_VERSION, true);
+    tx.setUint8(6, WS_FRAME_KIND.FIELD_CMD);
+    tx.setUint8(7, WS_FRAME_VERSION);
+    tx.setUint32(8, seq, true);
+    tx.setUint32(12, FieldCommand.size, true);
+    this.fieldTxU8.set(this.shared.subarray(SAB_FIELD_CMD_OFFSET, SAB_FIELD_CMD_OFFSET + FieldCommand.size), WS_FRAME_HEADER_BYTES);
+    ws.send(this.fieldTx);
+    this.stats.fieldCmdsSent++;
     return true;
   }
 
@@ -537,6 +581,18 @@ export class SidecarTransport {
         this.shared.set(this.fluxView, sab.fluxOffset(slot));
         sab.publish("flux", slot);
         this.stats.flux++;
+        this.stats.framesIn++;
+        return;
+      }
+      case WS_FRAME_KIND.FIELD: {
+        if (len !== FieldFrame.size) break;
+        const slot = sab.backSlot("field");
+        const at = sab.fieldOffset(slot);
+        this.shared.set(this.fieldView, at);
+        this.sharedDv.setUint32(at + FIELD_SEQ_AT, (sab.load("field_seq") + 1) >>> 0, true);
+        this.sharedDv.setUint32(at + FIELD_POSE_SEQ_AT, sab.load("pose_seq") >>> 0, true);
+        sab.publish("field", slot);
+        this.stats.field++;
         this.stats.framesIn++;
         return;
       }

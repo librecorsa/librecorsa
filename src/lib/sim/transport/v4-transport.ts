@@ -19,7 +19,7 @@
  *
  * Worker-safe: no DOM, no three.js.
  */
-import { BACKEND_MODE, type InputCommandView, type SimSharedBufferView } from "./abi";
+import { BACKEND_MODE, type FieldCommandView, type InputCommandView, type SimSharedBufferView } from "./abi";
 import type { ChassisSetup } from "../car-setup";
 import type { TrackColliderBuffers, TrackWallBuffers } from "../f12026-car/TrackColliderQuery";
 import { encodeTrackCollider, encodeTrackWalls } from "./track-codec";
@@ -81,6 +81,11 @@ export interface V4SimTransport {
    * it (nothing done). Absent: a transport that has none (the native sidecar, for now)
    */
   fieldCall?(name: string, args: readonly (number | string | Float64Array)[]): Promise<{ applied: boolean; result: number | string | null }>;
+  /**
+   * The AI cars' per-frame targets (`FieldCommand`: speed caps and line biases), written by `write` (false when the link
+   * is down). Absent: a transport that has none (the native sidecar, for now)
+   */
+  writeFieldCommand?(write: (cmd: FieldCommandView) => void): boolean;
   /** The live track evolution: a lap of `trackLengthM`, the road at `baseTrackTempC` (°C); its 64 sectors reach the flux */
   initTrackEvolution(trackLengthM: number, baseTrackTempC: number): Promise<void>;
   /**
@@ -188,6 +193,10 @@ class SidecarV4 implements V4SimTransport {
     return this.sc.sendInput(write);
   }
 
+  writeFieldCommand(write: (cmd: FieldCommandView) => void): boolean {
+    return this.sc.sendFieldCommand(write);
+  }
+
   async loadTrack(track: V4TrackLoad): Promise<void> {
     await this.sc.loadTrack(sidecarTrackBody(track));
   }
@@ -279,6 +288,10 @@ class WasmV4 implements V4SimTransport {
 
   sendInput(write: (cmd: InputCommandView) => void): boolean {
     return this.t.sendInput(write);
+  }
+
+  writeFieldCommand(write: (cmd: FieldCommandView) => void): boolean {
+    return this.t.writeFieldCommand(write);
   }
 
   async loadTrack(track: V4TrackLoad): Promise<void> {

@@ -15,7 +15,7 @@
 /** `"LCV4"` read as a big-endian u32 */
 export const ABI_MAGIC = 0x4c435634;
 /** Bumped on any layout change */
-export const ABI_VERSION = 1;
+export const ABI_VERSION = 2;
 export const MAX_GRID_CARS = 20;
 export const TRACK_FLUX_SECTORS = 64;
 /** Outer fixed step (s, 500 Hz) */
@@ -29,6 +29,9 @@ export const SAB_CMD_SLOTS = 2;
 export const SAB_POSE_SLOTS = 3;
 export const SAB_HUD_SLOTS = 3;
 export const SAB_FLUX_SLOTS = 3;
+export const SAB_FIELD_SLOTS = 3;
+/** Contacts kept in a `FieldFrame`'s ring */
+export const FIELD_INCIDENTS = 32;
 export const FFB_RING_LEN = 256;
 
 export const SAB_HEADER_OFFSET = 0;
@@ -37,10 +40,13 @@ export const SAB_POSES_OFFSET = 320;
 export const SAB_HUD_OFFSET = 11_840;
 export const SAB_FLUX_OFFSET = 16_448;
 export const SAB_FFB_RING_OFFSET = 22_784;
-export const SAB_TOTAL_BYTES = 23_808;
+export const SAB_FIELD_OFFSET = 23_808;
+/** The page's per-frame targets for the AI cars (one; the sim latches it between step batches) */
+export const SAB_FIELD_CMD_OFFSET = 27_456;
+export const SAB_TOTAL_BYTES = 27_648;
 
 /** SHA-256 of `layoutFingerprintText()`, pinned in abi.rs (`PINNED_LAYOUT_SHA256`) */
-export const EXPECTED_ABI_SHA256 = 'acf8efcf29b47f42ddaaeb5413bfd3952bc08abe490177362cca8dabf33d020e';
+export const EXPECTED_ABI_SHA256 = 'da7dda79a838cf698cb33bf568a790ce555014ae7ea8e590d2d8f180915dcfd9';
 
 // ---- field tables
 
@@ -104,7 +110,9 @@ export const SimSharedHeader = defineStruct('SimSharedHeader', 64, 64, [
   ['ffb_write_idx', 40, 'u32', 1],
   ['ffb_read_idx', 44, 'u32', 1],
   ['wake_word', 48, 'u32', 1],
-  ['_pad', 52, 'u32', 3],
+  ['field_front_idx', 52, 'u32', 1],
+  ['field_seq', 56, 'u32', 1],
+  ['_pad', 60, 'u32', 1],
 ] as const);
 
 export const InputCommand = defineStruct('InputCommand', 128, 64, [
@@ -289,7 +297,74 @@ export const TrackSectorFluxBuffer = defineStruct('TrackSectorFluxBuffer', 2112,
   ['sectors', 64, 'TrackSectorEntry', 64],
 ] as const);
 
-export const SimSharedBuffer = defineStruct('SimSharedBuffer', 23_808, 64, [
+/** One grid place's race status in a `FieldFrame` (an empty place all zero) */
+export const CarStatusEntry = defineStruct('CarStatusEntry', 32, 4, [
+  ['fuel_kg', 0, 'f32', 1],
+  ['damage_overall', 4, 'f32', 1],
+  /** FL, FR, RL, RR: 0..255 = 0..100 % of the tread gone */
+  ['tyre_wear', 8, 'u8', 4],
+  ['tyre_compound', 12, 'u8', 1],
+  /** 0 none, 1 requested, 2 in the lane, 3 in the box, 4 leaving */
+  ['pit_state', 13, 'u8', 1],
+  ['laps', 14, 'u16', 1],
+  ['last_lap_s', 16, 'f32', 1],
+  ['best_lap_s', 20, 'f32', 1],
+  ['current_lap_s', 24, 'f32', 1],
+  /** `CAR_STATUS_FLAG` bits */
+  ['flags', 28, 'u32', 1],
+] as const);
+
+/** One contact in a `FieldFrame`'s ring */
+export const IncidentEntry = defineStruct('IncidentEntry', 16, 4, [
+  ['step_lo', 0, 'u32', 1],
+  ['car_a', 4, 'u8', 1],
+  /** 255: a wall */
+  ['car_b', 5, 'u8', 1],
+  /** 0 car to car, 1 car to wall */
+  ['kind', 6, 'u8', 1],
+  /** 0..3 by the damage it did */
+  ['severity', 7, 'u8', 1],
+  /** Closing speed (m/s) */
+  ['impact_ms', 8, 'f32', 1],
+  /** Where car a was (m along the AI track) */
+  ['track_s_m', 12, 'f32', 1],
+] as const);
+
+/** The field's race state, published with the poses (triple-buffered) */
+export const FieldFrame = defineStruct('FieldFrame', 1216, 64, [
+  ['seq', 0, 'u32', 1],
+  /** The pose publish it goes with */
+  ['pose_seq', 4, 'u32', 1],
+  ['step_lo', 8, 'u32', 1],
+  /** Contacts recorded since the race start (down again after a snapshot restore) */
+  ['incident_total', 12, 'u32', 1],
+  /** Bit i: grid place i has a car */
+  ['cars_live', 16, 'u32', 1],
+  /** Bit i: grid place i has an autonomous driver */
+  ['ai_driven', 20, 'u32', 1],
+  ['_pad', 24, 'u32', 10],
+  ['cars', 64, 'CarStatusEntry', 20],
+  /** Ring: incident k at `k % FIELD_INCIDENTS` */
+  ['incidents', 704, 'IncidentEntry', 32],
+] as const);
+
+/**
+ * The page's per-frame targets for the AI-driven cars: written `seq`, then the arrays, then `seq_end` equal to `seq`;
+ * the sim latches it at a step batch's start only when the two agree and differ from the last it latched
+ */
+export const FieldCommand = defineStruct('FieldCommand', 192, 64, [
+  ['seq', 0, 'u32', 1],
+  ['_pad', 4, 'u32', 3],
+  /** m/s: NaN no cap, ≤ 0 come to a stop */
+  ['cap_ms', 16, 'f32', 20],
+  /** m, + right, off the car's line: NaN none; held to ±6 m */
+  ['line_bias_m', 96, 'f32', 20],
+  /** Written last, equal to `seq` */
+  ['seq_end', 176, 'u32', 1],
+  ['_pad2', 180, 'u32', 3],
+] as const);
+
+export const SimSharedBuffer = defineStruct('SimSharedBuffer', 27_648, 64, [
   ['header', 0, 'SimSharedHeader', 1],
   ['cmd', 64, 'InputCommand', 2],
   /** [slot][car] */
@@ -297,6 +372,8 @@ export const SimSharedBuffer = defineStruct('SimSharedBuffer', 23_808, 64, [
   ['hud', 11_840, 'HudFrame', 3],
   ['flux', 16_448, 'TrackSectorFluxBuffer', 3],
   ['ffb_ring', 22_784, 'f32', 256],
+  ['field', 23_808, 'FieldFrame', 3],
+  ['field_cmd', 27_456, 'FieldCommand', 1],
 ] as const);
 
 /** Every struct, in the order the fingerprint lists them (entries before the structs that hold them) */
@@ -308,6 +385,10 @@ export const ABI_STRUCTS: readonly AbiStruct[] = [
   HudFrame,
   TrackSectorEntry,
   TrackSectorFluxBuffer,
+  CarStatusEntry,
+  IncidentEntry,
+  FieldFrame,
+  FieldCommand,
   SimSharedBuffer,
 ];
 
@@ -321,12 +402,16 @@ export const ABI_STRUCTS: readonly AbiStruct[] = [
     [s.hud, SAB_HUD_OFFSET],
     [s.flux, SAB_FLUX_OFFSET],
     [s.ffb_ring, SAB_FFB_RING_OFFSET],
+    [s.field, SAB_FIELD_OFFSET],
+    [s.field_cmd, SAB_FIELD_CMD_OFFSET],
   ];
   for (const [field, off] of want) if (field.offset !== off) throw new Error(`abi: section ${field.name} at ${field.offset}, constant says ${off}`);
   if (SimSharedBuffer.size !== SAB_TOTAL_BYTES) throw new Error('abi: SAB_TOTAL_BYTES disagrees with SimSharedBuffer');
   if (s.poses.count !== SAB_POSE_SLOTS * MAX_GRID_CARS || s.cmd.count !== SAB_CMD_SLOTS || s.hud.count !== SAB_HUD_SLOTS) throw new Error('abi: slot counts');
   if (s.flux.count !== SAB_FLUX_SLOTS || s.ffb_ring.count !== FFB_RING_LEN || HudFrame.f.radar.count !== HUD_RADAR_ENTRIES) throw new Error('abi: slot counts');
   if (TrackSectorFluxBuffer.f.sectors.count !== TRACK_FLUX_SECTORS) throw new Error('abi: flux sector count');
+  if (s.field.count !== SAB_FIELD_SLOTS || FieldFrame.f.cars.count !== MAX_GRID_CARS || FieldFrame.f.incidents.count !== FIELD_INCIDENTS) throw new Error('abi: field counts');
+  if (FieldCommand.f.cap_ms.count !== MAX_GRID_CARS || FieldCommand.f.line_bias_m.count !== MAX_GRID_CARS) throw new Error('abi: field command counts');
 }
 
 // ---- layout fingerprint
@@ -351,6 +436,8 @@ export function layoutFingerprintText(): string {
     ['SAB_POSE_SLOTS', SAB_POSE_SLOTS],
     ['SAB_HUD_SLOTS', SAB_HUD_SLOTS],
     ['SAB_FLUX_SLOTS', SAB_FLUX_SLOTS],
+    ['SAB_FIELD_SLOTS', SAB_FIELD_SLOTS],
+    ['FIELD_INCIDENTS', FIELD_INCIDENTS],
     ['FFB_RING_LEN', FFB_RING_LEN],
     ['SAB_HEADER_OFFSET', SAB_HEADER_OFFSET],
     ['SAB_CMD_OFFSET', SAB_CMD_OFFSET],
@@ -358,6 +445,8 @@ export function layoutFingerprintText(): string {
     ['SAB_HUD_OFFSET', SAB_HUD_OFFSET],
     ['SAB_FLUX_OFFSET', SAB_FLUX_OFFSET],
     ['SAB_FFB_RING_OFFSET', SAB_FFB_RING_OFFSET],
+    ['SAB_FIELD_OFFSET', SAB_FIELD_OFFSET],
+    ['SAB_FIELD_CMD_OFFSET', SAB_FIELD_CMD_OFFSET],
     ['SAB_TOTAL_BYTES', SAB_TOTAL_BYTES],
   ];
   let out = 'lc-sim-abi v1\n';
@@ -404,6 +493,20 @@ export const INPUT_FLAG = {
 } as const;
 
 /** `CarPoseFrame.flags` */
+/** `CarStatusEntry.flags` (abi.rs `car_status_flag`) */
+export const CAR_STATUS_FLAG = {
+  AI_DRIVEN: 1 << 0,
+  HELD: 1 << 1,
+  PACE_CAPPED: 1 << 2,
+  // Bit 3 is spare
+  RETIRED: 1 << 4,
+  TERMINAL_DAMAGE: 1 << 5,
+  /** Under 1 m along the lap in 5 s */
+  STUCK: 1 << 6,
+  PUNCTURE_ANY: 1 << 7,
+  IN_CONTACT: 1 << 8,
+} as const;
+
 export const POSE_FLAG = {
   VALID: 1 << 0,
   PLAYER: 1 << 1,
@@ -644,11 +747,46 @@ export class TrackSectorFluxView extends StructView<keyof typeof TrackSectorFlux
   }
 }
 
+export class CarStatusEntryView extends StructView<keyof typeof CarStatusEntry.f> {
+  constructor(buffer: AbiBuffer | DataView, base = SAB_FIELD_OFFSET + FieldFrame.f.cars.offset) {
+    super(CarStatusEntry, buffer, base);
+  }
+}
+
+export class IncidentEntryView extends StructView<keyof typeof IncidentEntry.f> {
+  constructor(buffer: AbiBuffer | DataView, base = SAB_FIELD_OFFSET + FieldFrame.f.incidents.offset) {
+    super(IncidentEntry, buffer, base);
+  }
+}
+
+export class FieldFrameView extends StructView<keyof typeof FieldFrame.f> {
+  constructor(buffer: AbiBuffer | DataView, base = SAB_FIELD_OFFSET) {
+    super(FieldFrame, buffer, base);
+  }
+
+  /** Byte offset of grid place `car`'s status, for a `CarStatusEntryView.at()` */
+  carOffset(car: number): number {
+    return this.offsetOf(FieldFrame.f.cars, car);
+  }
+
+  /** Byte offset of incident `k` (its ring entry `k % FIELD_INCIDENTS`), for an `IncidentEntryView.at()` */
+  incidentOffset(k: number): number {
+    return this.offsetOf(FieldFrame.f.incidents, k % FIELD_INCIDENTS);
+  }
+}
+
+export class FieldCommandView extends StructView<keyof typeof FieldCommand.f> {
+  constructor(buffer: AbiBuffer | DataView, base = SAB_FIELD_CMD_OFFSET) {
+    super(FieldCommand, buffer, base);
+  }
+}
+
 /** Triple-buffered sections: their front-slot and sequence words in the header, base offset and slot stride */
 export const TRIPLE_SECTIONS = {
   pose: { front: 'pose_front_idx', seq: 'pose_seq', base: SAB_POSES_OFFSET, stride: CarPoseFrame.size * MAX_GRID_CARS },
   hud: { front: 'hud_front_idx', seq: 'hud_seq', base: SAB_HUD_OFFSET, stride: HudFrame.size },
   flux: { front: 'flux_front_idx', seq: 'flux_seq', base: SAB_FLUX_OFFSET, stride: TrackSectorFluxBuffer.size },
+  field: { front: 'field_front_idx', seq: 'field_seq', base: SAB_FIELD_OFFSET, stride: FieldFrame.size },
 } as const satisfies Record<string, { front: HeaderField; seq: HeaderField; base: number; stride: number }>;
 export type TripleSection = keyof typeof TRIPLE_SECTIONS;
 
@@ -750,6 +888,10 @@ export class SimSharedBufferView {
 
   fluxOffset(slot: number): number {
     return SAB_FLUX_OFFSET + slot * TrackSectorFluxBuffer.size;
+  }
+
+  fieldOffset(slot: number): number {
+    return SAB_FIELD_OFFSET + slot * FieldFrame.size;
   }
 
   // -- triple buffers (poses, HUD, flux): one writer, any number of readers
@@ -867,11 +1009,23 @@ export const WS_FRAME_KIND = {
   FLUX: 4,
   /** f32 FFB samples, oldest first */
   FFB: 5,
+  /**
+   * One FieldFrame (1216 B), sidecar to page, sent after the POSES frame of the same step batch. `seq` and `pose_seq`
+   * in it are the page's to stamp (the field section's next sequence, the pose publish just before): the sidecar
+   * may leave them 0. The header's seq is the sidecar's own frame count
+   */
+  FIELD: 6,
+  /**
+   * One FieldCommand (192 B), page to sidecar, sent once per command the page commits (`seq == seq_end`, never 0).
+   * The sidecar copies it into its image's FieldCommand before the next batch; the world latches a new seq only.
+   * The header's seq is the command's seq
+   */
+  FIELD_CMD: 7,
 } as const;
 export type WsFrameKind = (typeof WS_FRAME_KIND)[keyof typeof WS_FRAME_KIND];
 
-const PAYLOAD_STRIDE: Record<WsFrameKind, number> = { 1: InputCommand.size, 2: CarPoseFrame.size, 3: HudFrame.size, 4: TrackSectorFluxBuffer.size, 5: 4 };
-const PAYLOAD_MAX: Record<WsFrameKind, number> = { 1: InputCommand.size, 2: CarPoseFrame.size * MAX_GRID_CARS, 3: HudFrame.size, 4: TrackSectorFluxBuffer.size, 5: FFB_RING_LEN * 4 };
+const PAYLOAD_STRIDE: Record<WsFrameKind, number> = { 1: InputCommand.size, 2: CarPoseFrame.size, 3: HudFrame.size, 4: TrackSectorFluxBuffer.size, 5: 4, 6: FieldFrame.size, 7: FieldCommand.size };
+const PAYLOAD_MAX: Record<WsFrameKind, number> = { 1: InputCommand.size, 2: CarPoseFrame.size * MAX_GRID_CARS, 3: HudFrame.size, 4: TrackSectorFluxBuffer.size, 5: FFB_RING_LEN * 4, 6: FieldFrame.size, 7: FieldCommand.size };
 
 export interface WsFrameHeader {
   kind: number;

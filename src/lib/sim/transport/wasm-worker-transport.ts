@@ -18,9 +18,13 @@
 import {
   BACKEND_MODE,
   EXPECTED_ABI_SHA256,
+  FieldCommand,
+  FieldCommandView,
+  FieldFrame,
   HudFrame,
   InputCommand,
   InputCommandView,
+  SAB_FIELD_CMD_OFFSET,
   SimSharedBufferView,
   TrackSectorFluxBuffer,
 } from "./abi";
@@ -33,6 +37,7 @@ import {
   FRAME_BYTES,
   FRAME_FFB_AT,
   FRAME_FFB_COUNT_AT,
+  FRAME_FIELD_AT,
   FRAME_FLUX_AT,
   FRAME_HUD_AT,
   FRAME_POSES_AT,
@@ -84,6 +89,10 @@ export interface SpawnPose {
 }
 
 const CMD_SEQ_AT = InputCommand.f.seq.offset;
+const FIELD_CMD_SEQ_AT = FieldCommand.f.seq.offset;
+const FIELD_CMD_SEQ_END_AT = FieldCommand.f.seq_end.offset;
+const FIELD_SEQ_AT = FieldFrame.f.seq.offset;
+const FIELD_POSE_SEQ_AT = FieldFrame.f.pose_seq.offset;
 const BACKEND_MODE_AT = HudFrame.f.backend_mode.offset;
 
 function defaultWorker(): WorkerLike {
@@ -116,6 +125,14 @@ export class WasmWorkerTransport {
   private readonly tx = new ArrayBuffer(InputCommand.size);
   private readonly txU8 = new Uint8Array(this.tx);
   private readonly inputMsg = { type: "input", cmd: this.tx };
+  /** The page's per-frame targets for the AI cars (`FieldCommand`, in the buffer), and copy mode's reused message */
+  private readonly fieldCmdView: FieldCommandView;
+  private fieldCmdSeq = 0;
+  /** The command's words (its `seq` and `seq_end` stored through `Atomics` when shared: the arrays between them) */
+  private readonly fieldCmdWords: Uint32Array;
+  private readonly fieldTx = new ArrayBuffer(FieldCommand.size);
+  private readonly fieldTxU8 = new Uint8Array(this.fieldTx);
+  private readonly fieldMsg = { type: "field", cmd: this.fieldTx };
   private readonly pending = new Map<number, Pending>();
   private nextId = 1;
   private readyInfo: WorkerReady | null = null;
@@ -129,6 +146,8 @@ export class WasmWorkerTransport {
     this.u8 = new Uint8Array(this.sab.buffer);
     this.dv = this.sab.view;
     this.cmdView = new InputCommandView(this.sab.view, this.sab.cmdOffset(0));
+    this.fieldCmdView = new FieldCommandView(this.sab.view, SAB_FIELD_CMD_OFFSET);
+    this.fieldCmdWords = new Uint32Array(this.sab.buffer, SAB_FIELD_CMD_OFFSET, FieldCommand.size / 4);
     this.autoStep = opts.autoStep ?? true;
     this.load = opts.load ?? {};
     this.worker = (opts.createWorker ?? defaultWorker)();
@@ -333,6 +352,28 @@ export class WasmWorkerTransport {
     }
   }
 
+  /**
+   * The AI cars' per-frame targets (`FieldCommand`): `write` fills the arrays, then `seq_end` is written equal to the
+   * new `seq` (the world latches only a whole, new one at its next step batch). Shared mode: in the buffer, no
+   * allocation. Copy mode: posted (192 bytes). False when the transport has failed, is disposed or isn't ready
+   */
+  writeFieldCommand(write: (cmd: FieldCommandView) => void): boolean {
+    if (this.failure || this.disposed || !this.readyInfo) return false;
+    // (0 is "none yet" to the world: the sequence skips it when it wraps)
+    const seq = (this.fieldCmdSeq = (this.fieldCmdSeq + 1) >>> 0 || 1);
+    const words = this.fieldCmdWords;
+    if (this.shared) Atomics.store(words, FIELD_CMD_SEQ_AT >> 2, seq);
+    else words[FIELD_CMD_SEQ_AT >> 2] = seq;
+    write(this.fieldCmdView);
+    if (this.shared) Atomics.store(words, FIELD_CMD_SEQ_END_AT >> 2, seq);
+    else words[FIELD_CMD_SEQ_END_AT >> 2] = seq;
+    if (!this.shared) {
+      this.fieldTxU8.set(this.u8.subarray(SAB_FIELD_CMD_OFFSET, SAB_FIELD_CMD_OFFSET + FieldCommand.size));
+      this.worker.postMessage(this.fieldMsg);
+    }
+    return true;
+  }
+
   /** Copy mode: a `frame` into the back slots, then published (as the sidecar's frames are) */
   private applyFrame(buf: ArrayBuffer): void {
     if (this.shared || this.disposed || buf.byteLength !== FRAME_BYTES) return;
@@ -340,7 +381,13 @@ export class WasmWorkerTransport {
     const sab = this.sab;
     let slot = sab.backSlot("pose");
     this.u8.set(src.subarray(FRAME_POSES_AT, FRAME_POSES_AT + FRAME_POSES_BYTES), sab.poseOffset(slot, 0));
-    sab.publish("pose", slot);
+    const poseSeq = sab.publish("pose", slot);
+    slot = sab.backSlot("field");
+    const fieldAt = sab.fieldOffset(slot);
+    this.u8.set(src.subarray(FRAME_FIELD_AT, FRAME_FIELD_AT + FieldFrame.size), fieldAt);
+    this.dv.setUint32(fieldAt + FIELD_SEQ_AT, (sab.load("field_seq") + 1) >>> 0, true);
+    this.dv.setUint32(fieldAt + FIELD_POSE_SEQ_AT, poseSeq >>> 0, true);
+    sab.publish("field", slot);
     slot = sab.backSlot("flux");
     this.u8.set(src.subarray(FRAME_FLUX_AT, FRAME_FLUX_AT + TrackSectorFluxBuffer.size), sab.fluxOffset(slot));
     sab.publish("flux", slot);

@@ -33,12 +33,17 @@ import {
   CarPoseFrame,
   EXPECTED_ABI_SHA256,
   FFB_RING_LEN,
+  FieldCommand,
+  FieldFrame,
+  FieldFrameView,
   HudFrame,
   InputCommand,
   MAX_GRID_CARS,
   POSE_FLAG,
   SAB_CMD_OFFSET,
   SAB_FFB_RING_OFFSET,
+  SAB_FIELD_CMD_OFFSET,
+  SAB_FIELD_OFFSET,
   SAB_FLUX_OFFSET,
   SAB_HUD_OFFSET,
   SAB_POSES_OFFSET,
@@ -122,6 +127,11 @@ class FakeWorld implements WasmSimWorldLike {
   freed = false;
   stepCalls = 0;
   zeroStepCalls = 0;
+  /** FieldCommands latched as abi.rs latches them (whole: seq = seq_end; new: not 0, not the last), with car 1's cap */
+  fieldLatches = 0;
+  lastFieldSeq = 0;
+  lastCap1 = NaN;
+  lastBias2 = NaN;
 
   constructor() {
     FakeWorld.instances.push(this);
@@ -163,6 +173,13 @@ class FakeWorld implements WasmSimWorldLike {
     const throttle = dv.getFloat32(SAB_CMD_OFFSET + IF.throttle.offset, true);
     const steer = dv.getFloat32(SAB_CMD_OFFSET + IF.steer.offset, true);
     this.lastCmdSeq = dv.getUint32(SAB_CMD_OFFSET + IF.seq.offset, true);
+    const fseq = dv.getUint32(SAB_FIELD_CMD_OFFSET + FieldCommand.f.seq.offset, true);
+    if (fseq !== 0 && fseq === dv.getUint32(SAB_FIELD_CMD_OFFSET + FieldCommand.f.seq_end.offset, true) && fseq !== this.lastFieldSeq) {
+      this.lastFieldSeq = fseq;
+      this.fieldLatches++;
+      this.lastCap1 = dv.getFloat32(SAB_FIELD_CMD_OFFSET + FieldCommand.f.cap_ms.offset + 4, true);
+      this.lastBias2 = dv.getFloat32(SAB_FIELD_CMD_OFFSET + FieldCommand.f.line_bias_m.offset + 8, true);
+    }
     this.tick += steps;
     this.inputSum = Math.fround(this.inputSum + throttle * steps);
     if (FakeWorld.throwAtTick >= 0 && this.tick >= FakeWorld.throwAtTick) throw new Error("tyre model diverged");
@@ -202,6 +219,13 @@ class FakeWorld implements WasmSimWorldLike {
     dv.setUint32(f + FF.sector_count.offset, 64, true);
     dv.setFloat32(f + FF.track_length_m.offset, 5000, true);
     for (let s = 0; s < 64; s++) dv.setFloat32(f + FF.sectors.offset + s * TrackSectorEntry.size + TrackSectorEntry.f.water_depth_mm.offset, this.water, true);
+    // The field's frame into slot 0, its sequence words left 0 (the transport stamps them), car 1's laps = the tick
+    const fa = SAB_FIELD_OFFSET;
+    img.fill(0, fa, fa + FieldFrame.size);
+    dv.setUint32(fa + FieldFrame.f.step_lo.offset, this.tick, true);
+    dv.setUint32(fa + FieldFrame.f.cars_live.offset, 0b11, true);
+    dv.setUint32(fa + FieldFrame.f.incident_total.offset, Math.floor(this.tick / 100), true);
+    dv.setUint16(fa + FieldFrame.f.cars.offset + 32 + 14, this.tick % 65536, true);
     // One FFB sample a call, and a header word the world sets
     dv.setFloat32(SAB_FFB_RING_OFFSET, steer * 0.5, true);
     dv.setUint32(SimSharedHeader.f.ffb_write_idx.offset, 1, true);
@@ -389,6 +413,9 @@ async function sixHundred(label: string, shared: boolean, mode: "mt" | "st"): Pr
     const ffbOut = new Float32Array(FFB_RING_LEN);
     let echo = 0;
     let lockstep = 0;
+    let fieldOk = 0;
+    const fieldSlot = { slot: 0, seq: 0 };
+    const fv = new FieldFrameView(t.sab.view, t.sab.fieldOffset(0));
     let ffbOk = 0;
     for (let i = 0; i < 600; i++) {
       const ok = t.sendInput((c) => {
@@ -397,8 +424,21 @@ async function sixHundred(label: string, shared: boolean, mode: "mt" | "st"): Pr
         c.set(IF.frame_dt_s, 0.002);
       });
       if (!ok) throw new Error(`sendInput ${i} refused`);
+      // The AI cars' targets every 10th tick: car 1's cap = the tick, car 2's bias = −tick/10
+      if (i % 10 === 0) {
+        const wrote = t.writeFieldCommand((c) => {
+          c.set(FieldCommand.f.cap_ms, i, 1);
+          c.set(FieldCommand.f.line_bias_m, -i / 10, 2);
+        });
+        if (!wrote) throw new Error(`writeFieldCommand ${i} refused`);
+      }
       const ts = await t.step(1);
       if (ts === i + 1) lockstep++;
+      // The field's frame goes with the poses: its sequence, the pose publish, the world's step
+      if (t.sab.acquire("field", fieldSlot)) {
+        fv.base = t.sab.fieldOffset(fieldSlot.slot);
+        if (fv.get(FieldFrame.f.seq) === fieldSlot.seq && fv.get(FieldFrame.f.pose_seq) === t.sab.load("pose_seq") && fv.get(FieldFrame.f.step_lo) === i + 1 && fv.get(FieldFrame.f.cars_live) === 0b11) fieldOk++;
+      }
       hud.poll();
       bridge.pollPoses();
       bridge.pollFlux();
@@ -407,6 +447,8 @@ async function sixHundred(label: string, shared: boolean, mode: "mt" | "st"): Pr
       if (n === 1 && ffbOut[0] === Math.fround(steerAt(i) * 0.5)) ffbOk++;
     }
     check(`${label}: 600 lockstep ticks`, lockstep === 600, `${lockstep}`);
+    check(`${label}: a field frame with each pose publish, stamped (its seq, the pose seq) with the world's step`, fieldOk === 600, `${fieldOk}`);
+    check(`${label}: each field command latched once, whole, by the next step`, world.fieldLatches === 60 && world.lastCap1 === 590 && world.lastBias2 === Math.fround(-59), `${world.fieldLatches} ${world.lastCap1} ${world.lastBias2}`);
     check(`${label}: HUD saw each tick's command`, echo === 600 && hud.stats.updates === 600 && hud.stats.torn === 0 && notified === 600, `${echo} ${JSON.stringify(hud.stats)} ${notified}`);
     check(`${label}: HUD backend stamped`, hud.raw.backendMode === (mode === "mt" ? BACKEND_MODE.WASM_MT : BACKEND_MODE.WASM_ST) && hud.raw.physicsVersion === 9 && hud.raw.activeCarCount === 2);
     check(`${label}: HUD has the worker's step time (µs a fixed step)`, hud.raw.simStepUs === 250, String(hud.raw.simStepUs));

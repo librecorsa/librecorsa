@@ -18,16 +18,23 @@ import {
   ABI_VERSION,
   CarPoseFrame,
   CarPoseFrameView,
+  CarStatusEntry,
   EXPECTED_ABI_SHA256,
   FFB_RING_LEN,
+  FieldCommand,
+  FieldFrame,
   HudFrame,
   HudFrameView,
+  IncidentEntry,
   InputCommand,
   InputCommandView,
   MAX_GRID_CARS,
   RadarEntry,
   SAB_CMD_SLOTS,
   SAB_FFB_RING_OFFSET,
+  SAB_FIELD_CMD_OFFSET,
+  SAB_FIELD_OFFSET,
+  SAB_FIELD_SLOTS,
   SAB_TOTAL_BYTES,
   SimSharedBufferView,
   SimSharedHeader,
@@ -68,7 +75,7 @@ const run = (name: string, body: () => void) => {
 run('layout fingerprint SHA-256 equals abi.rs PINNED_LAYOUT_SHA256', () => {
   const text = layoutFingerprintText();
   const sha = createHash('sha256').update(text, 'utf8').digest('hex');
-  check('sha256', sha === EXPECTED_ABI_SHA256 && sha === 'acf8efcf29b47f42ddaaeb5413bfd3952bc08abe490177362cca8dabf33d020e', `${sha} (${text.length} bytes)`);
+  check('sha256', sha === EXPECTED_ABI_SHA256 && sha === 'da7dda79a838cf698cb33bf568a790ce555014ae7ea8e590d2d8f180915dcfd9', `${sha} (${text.length} bytes)`);
 });
 
 // ---- 2. field round trips
@@ -100,7 +107,7 @@ function valueFor(kind: string, seed: number, fi: number, el: number): number | 
   }
 }
 
-const NESTED: Record<string, AbiStruct> = { RadarEntry, TrackSectorEntry };
+const NESTED: Record<string, AbiStruct> = { RadarEntry, TrackSectorEntry, CarStatusEntry, IncidentEntry };
 const scratch = new DataView(new ArrayBuffer(8));
 /** The little-endian bytes a value of this kind encodes to */
 function encoded(kind: string, v: number | bigint): number[] {
@@ -168,6 +175,8 @@ const slots: { layout: AbiStruct; base: number; label: string }[] = [
   ...Array.from({ length: 3 * MAX_GRID_CARS }, (_, k) => ({ layout: CarPoseFrame, base: sv.poseOffset(Math.floor(k / MAX_GRID_CARS), k % MAX_GRID_CARS), label: `poses[${Math.floor(k / MAX_GRID_CARS)}][${k % MAX_GRID_CARS}]` })),
   ...Array.from({ length: 3 }, (_, s) => ({ layout: HudFrame, base: sv.hudOffset(s), label: `hud[${s}]` })),
   ...Array.from({ length: 3 }, (_, s) => ({ layout: TrackSectorFluxBuffer, base: sv.fluxOffset(s), label: `flux[${s}]` })),
+  ...Array.from({ length: SAB_FIELD_SLOTS }, (_, s) => ({ layout: FieldFrame, base: sv.fieldOffset(s), label: `field[${s}]` })),
+  { layout: FieldCommand, base: SAB_FIELD_CMD_OFFSET, label: 'field_cmd' },
 ];
 
 run('every field of every slot round-trips on its own bytes, nothing outside its slot', () => {
@@ -179,7 +188,7 @@ run('all slots written together read back intact (no aliasing between neighbours
   slots.forEach((s, i) => fill(s.layout, s.base, 1000 + i, s.label));
   slots.forEach((s, i) => verify(s.layout, s.base, 1000 + i, s.label));
   const covered = slots.reduce((a, s) => a + s.layout.size, 0) + FFB_RING_LEN * 4;
-  check('slots + FFB ring tile the whole buffer', covered === SAB_TOTAL_BYTES && sv.fluxOffset(3) === SAB_FFB_RING_OFFSET, `${covered}`);
+  check('slots + FFB ring tile the whole buffer', covered === SAB_TOTAL_BYTES && sv.fluxOffset(3) === SAB_FFB_RING_OFFSET && SAB_FFB_RING_OFFSET + FFB_RING_LEN * 4 === SAB_FIELD_OFFSET && sv.fieldOffset(3) === SAB_FIELD_CMD_OFFSET, `${covered}`);
 });
 
 run('typed views: V4 HUD channels, 12-strip tyre temps, radar, u64 state hash, sectors', () => {
@@ -319,7 +328,7 @@ run('FFB ring: SPSC push/drain, full, empty, wraparound, u32 index wrap', () => 
   const v = SimSharedBufferView.create(true);
   const ring = new Float32Array(v.buffer, SAB_FFB_RING_OFFSET, FFB_RING_LEN);
   v.ffbPush(0.5);
-  check('the ring is the last section', ring[0] === 0.5 && SAB_FFB_RING_OFFSET + FFB_RING_LEN * 4 === SAB_TOTAL_BYTES);
+  check('the field frames follow the ring, the field command ends the buffer', ring[0] === 0.5 && SAB_FFB_RING_OFFSET + FFB_RING_LEN * 4 === SAB_FIELD_OFFSET && SAB_FIELD_CMD_OFFSET + FieldCommand.size === SAB_TOTAL_BYTES);
 });
 
 run('sidecar frames: encode / decode / reject', () => {
