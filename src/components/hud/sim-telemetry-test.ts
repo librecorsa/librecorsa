@@ -15,9 +15,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { CarTelemetry } from "@/types/f1";
-import { HUD_ERS_MODE, HUD_FLAG, HUD_OVERTAKE_STATE, HudFrame, HudFrameView, SimSharedBufferView } from "@/lib/sim/transport/abi";
+import { HUD_DAMAGE_FLAG, HUD_ERS_MODE, HUD_FLAG, HUD_OVERTAKE_STATE, HudFrame, HudFrameView, SimSharedBufferView } from "@/lib/sim/transport/abi";
 import { BUILT_IN_HUD_LAYOUTS, HUD_LAYOUTS, TOOL_HUD_LAYOUTS, hudLayout, parseHudPreset } from "@/lib/settings/hud-layouts";
-import { SabHudRuntime } from "./sab-hud-source";
+import { SabHudRuntime, newDamageStatus } from "./sab-hud-source";
 import { createSimTelemetryModel, stripOfScreen, updateSimTelemetryModel, type SimTelemetryModel } from "./sim-telemetry-model";
 import { SIM_TELEMETRY_WORDS_EN, SimTelemetryPainter, simTelemetryLayout } from "./sim-telemetry-painter";
 import { TelemetryCanvasSource } from "./sim-telemetry-source";
@@ -95,6 +95,11 @@ function writeFrame(v: HudFrameView, i: number, car: CarFrame): void {
   v.set(F.overtake_state, car.overtake);
   v.set(F.lap_count, 2);
   v.set(F.flag_bits, (i % 3 === 0 ? HUD_FLAG.TC_ACTIVE : 0) | (i % 5 === 0 ? HUD_FLAG.ABS_ACTIVE : 0));
+  // Damage: a front-left hit (body front and left, the FL suspension) and the FL tyre flat, in the damage's FR FL RR RL
+  for (let z = 0; z < 4; z++) v.set(F.damage_body, [0.3, 0, 0.2, 0][z] + i * 1e-3, z);
+  for (let c = 0; c < 4; c++) v.set(F.damage_suspension, [0.05, 0.6, 0, 0.1][c], c);
+  v.set(F.damage_overall, 0.25 + i * 1e-3);
+  v.set(F.damage_flags, HUD_DAMAGE_FLAG.PUNCTURE_FL | (i === 59 ? HUD_DAMAGE_FLAG.TERMINAL : 0));
   for (let c = 0; c < 4; c++) {
     for (let st = 0; st < 3; st++) {
       v.set(F.tyre_surface_temp_c, 80 + c * 5 + st * 3 + Math.sin(s + c) * 10, c * 3 + st);
@@ -146,6 +151,13 @@ function mismatches(m: SimTelemetryModel, v: HudFrameView): string[] {
   eq("last lap", m.lastLapMs, g(F.last_lap_ms) > 0 ? g(F.last_lap_ms) : Number.NaN);
   eq("best lap", m.bestLapMs, g(F.best_lap_ms) > 0 ? g(F.best_lap_ms) : Number.NaN);
   eq("laps", m.lapCount, g(F.lap_count));
+  if (m.show.damage) {
+    eq("damage overall", m.damageOverall, g(F.damage_overall));
+    for (let z = 0; z < 4; z++) eq(`damage body ${z}`, m.damageBody[z], g(F.damage_body, z));
+    // Screen corners FL FR RL RR from the damage's FR FL RR RL
+    for (let c = 0; c < 4; c++) eq(`damage susp ${c}`, m.damageSusp[c], g(F.damage_suspension, c ^ 1));
+    eq("FL flat (screen corner 0)", m.damageFlat.join(), "true,false,false,false");
+  }
   for (let c = 0; c < 4; c++) {
     const w = m.wheels[c];
     for (let s = 0; s < 3; s++) {
@@ -217,10 +229,10 @@ const LMDH: CarFrame = { ersCapacityJ: 900e3, ersMode: HUD_ERS_MODE.NONE, overta
 const LC26: CarFrame = { ersCapacityJ: 4e6, ersMode: HUD_ERS_MODE.RAC, overtake: HUD_OVERTAKE_STATE.AVAILABLE };
 
 /** 60 ticks of a car's frames through the runtime into the model; the model's mismatches and the last model */
-function drive(car: CarFrame, channels?: Partial<NonNullable<CarTelemetry["f12026"]>>): { errors: string[]; model: SimTelemetryModel; rt: SabHudRuntime } {
+function drive(car: CarFrame, channels?: Partial<NonNullable<CarTelemetry["f12026"]>>, damageOn = false): { errors: string[]; model: SimTelemetryModel; rt: SabHudRuntime } {
   const sab = SimSharedBufferView.create(true);
   const rt = new SabHudRuntime(sab, baseTelemetry(), { scheduler: null });
-  const session = { ...baseTelemetry(), liveTuner: { brakeBiasPct: 56.5, tcLevel: 3, absLevel: 2 } as CarTelemetry["liveTuner"], f12026: channels as CarTelemetry["f12026"] };
+  const session = { ...baseTelemetry(), liveTuner: { brakeBiasPct: 56.5, tcLevel: 3, absLevel: 2 } as CarTelemetry["liveTuner"], f12026: channels as CarTelemetry["f12026"], practiceDamage: damageOn ? newDamageStatus() : undefined };
   rt.setSessionSource(() => session);
   const frame = new HudFrameView(sab.view, 0);
   const model = createSimTelemetryModel();
@@ -265,6 +277,17 @@ check(
   check("V4 LC26 with its channels: the hybrid rows", lc26Ch.errors.length === 0 && lc26Ch.model.show.hybrid);
 }
 
+{
+  // Damage: off in the session, no rows (the frame's readout is never shown); on, the frame's own values
+  check("V4, damage off in the session: no damage rows", !gt3.model.show.damage && gt3.rt.getSnapshot().practiceDamage === undefined);
+  const hurt = drive(GT3, undefined, true);
+  const pd = hurt.rt.getSnapshot().practiceDamage;
+  check("V4, damage on: the frame's damage, by screen corner, the flat FL tyre and the car put out", hurt.errors.length === 0 && hurt.model.show.damage && pd?.terminal === true && pd.punctured.join() === "false,true,false,false" && pd.steerPull === null, hurt.errors.slice(0, 3).join("; "));
+  const ctx = new SpyContext();
+  new SimTelemetryPainter(ctx, hurt.rt, 1280, 720, true).draw(hurt.model, true);
+  check("painter, V4 damage on: the damage rows, the flat tyre's word", ctx.texts.includes(SIM_TELEMETRY_WORDS_EN.damage) && ctx.texts.includes(SIM_TELEMETRY_WORDS_EN.flat) && ctx.nonFinite === 0);
+}
+
 // ---- 3. the TS physics
 
 {
@@ -281,6 +304,11 @@ check(
   check("TS GT3: V4-only rows hidden (layers, yaw rate, attitude); no hybrid or Overtake", !m.v4 && !sh.layers && !sh.yawRate && !sh.attitude && !sh.hybrid && !sh.overtake && !sh.ersMode);
   check("TS GT3: the aero loads and ride height from the TS car", sh.aero && m.downforceN === 6400 && m.dragN === 2900 && sh.rideHeight && m.rideFrontMm === 53 && m.rideRearMm === 72);
   check("TS GT3: the strips from its band temperatures, pressures, wear, discs and TC lamp", m.wheels[1].gripC[0] === 85 && m.wheels[3].pressurePsi === 26.9 && m.wheels[2].wearPct === 5 && m.wheels[0].brakeDiscC === 410 && m.tcActive && !m.absActive);
+  const tsHurt = createSimTelemetryModel();
+  const raceDamage = { ...newDamageStatus(), front: 0.4, suspension: [0.7, 0, 0, 0] as [number, number, number, number], punctured: [true, false, false, false] as [boolean, boolean, boolean, boolean], overall: 0.3 };
+  updateSimTelemetryModel(tsHurt, { ...t, race: { damage: raceDamage } as unknown as CarTelemetry["race"] }, null);
+  check("TS: a race's damage, FR in the damage's order on screen corner 1", tsHurt.show.damage && tsHurt.damageBody[0] === 0.4 && tsHurt.damageSusp[1] === 0.7 && tsHurt.damageFlat.join() === "false,true,false,false" && !createSimTelemetryModel().show.damage);
+  check("TS: vertical g as the TS car gives it (gravity in)", (() => { const v = createSimTelemetryModel(); updateSimTelemetryModel(v, { ...t, verticalG: 1.02 }, null); return v.vertG === 1.02; })());
   check("TS GT3: no surface or bulk reading where the TS car gives none", Number.isNaN(m.wheels[0].surfaceC[0]) && Number.isNaN(m.wheels[0].gripCarcassC[1]) && Number.isNaN(m.wheels[0].linerC));
   // A TS GT3's telemetry as the game fills it: a full "battery" and the Overtake flags, on a car with neither
   const gtDefaults = createSimTelemetryModel();
@@ -358,7 +386,7 @@ for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1080], [1024, 768]] as c
   });
   check("its name and line in every locale the picker shows", missing.length === 0, missing.join(","));
   const hs = JSON.parse(src("src/i18n/messages/en/hudStyles.json")).simTelemetry as Record<string, string>;
-  const words = Object.keys(SIM_TELEMETRY_WORDS_EN).filter((k) => k !== "corners" && k !== "overtakeStates");
+  const words = Object.keys(SIM_TELEMETRY_WORDS_EN).filter((k) => k !== "corners" && k !== "overtakeStates" && k !== "bodyZones");
   check("every plate word in English", words.every((k) => typeof hs[k] === "string" && hs[k] === (SIM_TELEMETRY_WORDS_EN as unknown as Record<string, string>)[k]) && hs.overtakeReady === "Ready");
   for (const f of ["sim-telemetry-model.ts", "sim-telemetry-painter.ts", "sim-telemetry-source.ts"]) {
     const code = src(`src/components/hud/${f}`).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");

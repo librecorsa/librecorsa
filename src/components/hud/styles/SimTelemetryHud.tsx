@@ -40,8 +40,9 @@ function useSimTelemetryWords(): SimTelemetryWords {
   return useMemo(() => {
     const out = { ...SIM_TELEMETRY_WORDS_EN };
     for (const key of Object.keys(out) as (keyof SimTelemetryWords)[]) {
-      if (key !== "corners" && key !== "overtakeStates") (out as Record<string, unknown>)[key] = tx(key);
+      if (key !== "corners" && key !== "overtakeStates" && key !== "bodyZones") (out as Record<string, unknown>)[key] = tx(key);
     }
+    out.bodyZones = [tx("bodyFront"), tx("bodyRear"), tx("bodyLeft"), tx("bodyRight")];
     out.overtakeStates = ["", tx("overtakeNotYet"), tx("overtakeReady"), tx("overtakeInUse")];
     return out;
   }, [tx]);

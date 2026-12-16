@@ -16,9 +16,10 @@
  * No DOM at import, nor three.js: the frame scheduler is injected (`requestAnimationFrame` when there is one), so
  * src/components/hud/sab-hud-source-test.ts drives it headlessly.
  */
-import type { CarTelemetry, F12026Channels, LiveTunerState } from "@/types/f1";
+import type { CarTelemetry, F12026Channels, LiveTunerState, PlayerDamageStatus } from "@/types/f1";
 import {
   AERO_MODE,
+  HUD_DAMAGE_FLAG,
   HUD_FLAG,
   HudFrame,
   HudFrameView,
@@ -133,6 +134,12 @@ export interface SabHudSnapshot {
   tyreWear: Float32Array;
   /** Each wheel's spin (rpm, + rolling forward), FL FR RL RR */
   wheelRpm: Float32Array;
+  /** The damage readout: body zones front, rear, left, right and suspension per corner FR, FL, RR, RL (0..1) */
+  damageBody: Float32Array;
+  damageSuspension: Float32Array;
+  damageOverall: number;
+  /** `HUD_DAMAGE_FLAG` bits */
+  damageFlags: number;
   radar: RadarContact[];
   /** Valid radar slots this tick */
   radarCount: number;
@@ -186,6 +193,10 @@ export function createSabHudSnapshot(traces: HudTraces = createHudTraces()): Sab
     brakePadTempC: new Float32Array(4),
     tyreWear: new Float32Array(4),
     wheelRpm: new Float32Array(4),
+    damageBody: new Float32Array(4),
+    damageSuspension: new Float32Array(4),
+    damageOverall: 0,
+    damageFlags: 0,
     radar: Array.from({ length: RADAR_CONTACTS }, () => ({ valid: false, relX: 0, relZ: 0, relYaw: 0, pos: 0, lapped: false, lapping: false, sameLapAhead: false, blueFlagged: false, bits: 0 })),
     radarCount: 0,
     traces,
@@ -193,6 +204,33 @@ export function createSabHudSnapshot(traces: HudTraces = createHudTraces()): Sab
 }
 
 /** Empty 4 s trace rings */
+/** A damage status with nothing damaged */
+export function newDamageStatus(): PlayerDamageStatus {
+  return { front: 0, rear: 0, left: 0, right: 0, suspension: [0, 0, 0, 0], punctured: [false, false, false, false], overall: 0, terminal: false, steerPull: null };
+}
+
+/**
+ * The frame's damage readout into the page's damage status, in place: the same zones, the same corner order (FR, FL,
+ * RR, RL) and the same pull the TS car's damage gives
+ */
+export function damageStatusFromFrame(r: Pick<SabHudSnapshot, "damageBody" | "damageSuspension" | "damageOverall" | "damageFlags">, out: PlayerDamageStatus): PlayerDamageStatus {
+  const b = r.damageBody;
+  const f = r.damageFlags;
+  out.front = b[0];
+  out.rear = b[1];
+  out.left = b[2];
+  out.right = b[3];
+  for (let c = 0; c < 4; c++) out.suspension[c] = r.damageSuspension[c];
+  out.punctured[0] = (f & HUD_DAMAGE_FLAG.PUNCTURE_FR) !== 0;
+  out.punctured[1] = (f & HUD_DAMAGE_FLAG.PUNCTURE_FL) !== 0;
+  out.punctured[2] = (f & HUD_DAMAGE_FLAG.PUNCTURE_RR) !== 0;
+  out.punctured[3] = (f & HUD_DAMAGE_FLAG.PUNCTURE_RL) !== 0;
+  out.overall = r.damageOverall;
+  out.terminal = (f & HUD_DAMAGE_FLAG.TERMINAL) !== 0;
+  out.steerPull = f & HUD_DAMAGE_FLAG.PULL_LEFT ? "left" : f & HUD_DAMAGE_FLAG.PULL_RIGHT ? "right" : null;
+  return out;
+}
+
 export function createHudTraces(): HudTraces {
   return {
     throttle: new Float32Array(TRACE_LEN),
@@ -330,6 +368,8 @@ export class SabHudRuntime implements HotTelemetrySource {
   /** The driven car's tyres as its grip temperature needs them (`setTyreGrip`) */
   private gripBrush = true;
   private readonly channelsNow = new LampsOverChannels();
+  /** V4's damage as the HUD reads it, refilled from each frame */
+  private readonly damageNow: PlayerDamageStatus = newDamageStatus();
   private readonly tunerNow = new TunerNow();
   private readonly loop = (): void => {
     if (!this.running) return;
@@ -576,6 +616,8 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.drivingInput = s.drivingInput;
     m.aiAutopilot = s.aiAutopilot;
     m.recovery = s.recovery;
+    // Damage on in this session (the page's setting): V4's own, from the frame, never the TS shadow's
+    m.practiceDamage = s.practiceDamage ? this.damageNow : undefined;
     m.runId = s.runId;
     // The fitted compound's working window: a pit stop's new compound is fitted to both cars together
     if (s.tireOptimalTempC) m.tireOptimalTempC = s.tireOptimalTempC;
@@ -708,7 +750,12 @@ export class SabHudRuntime implements HotTelemetrySource {
       m.wheelLoadsN[c] = dv.getFloat32(fb + F.normal_load_n.offset + c * F.normal_load_n.stride, true);
       m.suspensionTravelMm[c] = dv.getFloat32(fb + F.susp_travel_m.offset + c * F.susp_travel_m.stride, true) * 1000;
       r.wheelRpm[c] = dv.getFloat32(fb + F.wheel_rpm.offset + c * F.wheel_rpm.stride, true);
+      r.damageBody[c] = dv.getFloat32(fb + F.damage_body.offset + c * F.damage_body.stride, true);
+      r.damageSuspension[c] = dv.getFloat32(fb + F.damage_suspension.offset + c * F.damage_suspension.stride, true);
     }
+    r.damageOverall = dv.getFloat32(fb + F.damage_overall.offset, true);
+    r.damageFlags = dv.getUint32(fb + F.damage_flags.offset, true);
+    damageStatusFromFrame(r, this.damageNow);
 
     r.redlineRpm = dv.getFloat32(fb + F.redline_rpm.offset, true);
     r.shiftRpm = dv.getFloat32(fb + F.shift_rpm.offset, true);

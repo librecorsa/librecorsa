@@ -9794,6 +9794,8 @@ export class DriveSession {
       // the damage is V4's own, judged in its sim (`v4DamageLevel`): the TS shadow's barrier hits are not the car's,
       // so they count for nothing and the shadow's damage is put back as new
       const soloDamage = soloDamageOn() && !v4Reads() ? practiceDamage : null;
+      // ...V4's, from its HUD frame: shown, and put out by it the car gets the same flying lap
+      const v4Damage = soloDamageOn() && v4Reads() ? (v4Play?.damageStatus() ?? null) : null;
       if (soloDamage) {
         if (driving) {
           damageFeed.update(soloDamage, physics);
@@ -9815,8 +9817,15 @@ export class DriveSession {
           practiceWreckS = 0;
           damageFeed.apply(practiceDamage, physics);
         }
+        if (v4Damage && driving) {
+          practiceWreckS = v4Damage.terminal ? practiceWreckS + dtSeconds : 0;
+          if (practiceWreckS >= PRACTICE_WRECK_HOLD_S) {
+            practiceWreckS = 0;
+            queueMicrotask(() => this.restartFlyingLap());
+          }
+        }
       }
-      physics.telemetry.practiceDamage = damageStatusOf(soloDamage);
+      physics.telemetry.practiceDamage = v4Damage ?? damageStatusOf(soloDamage);
       let renderPeers = aiField ? [...samePeers, ...aiField.peers()] : samePeers;
       if (flagPanels) {
         // The cars as drawn, the player's own with them (a spin of theirs is an incident too)

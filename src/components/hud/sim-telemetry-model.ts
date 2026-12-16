@@ -48,6 +48,8 @@ export interface SimTelemetryShow {
   overtake: boolean;
   bias: boolean;
   aidLevels: boolean;
+  /** Damage is on in this session (the page's setting) */
+  damage: boolean;
 }
 
 export interface SimTelemetryModel {
@@ -88,6 +90,11 @@ export interface SimTelemetryModel {
   lastLapMs: number;
   bestLapMs: number;
   lapCount: number;
+  /** The damage (0..1): overall, body front / rear / left / right, suspension and punctures by screen corner FL FR RL RR */
+  damageOverall: number;
+  damageBody: Float64Array;
+  damageSusp: Float64Array;
+  damageFlat: boolean[];
   /** The fitted compound's working window (°C) */
   window: [number, number];
   wheels: [SimTelemetryWheel, SimTelemetryWheel, SimTelemetryWheel, SimTelemetryWheel];
@@ -149,9 +156,13 @@ export function createSimTelemetryModel(): SimTelemetryModel {
     lastLapMs: Number.NaN,
     bestLapMs: Number.NaN,
     lapCount: 0,
+    damageOverall: 0,
+    damageBody: new Float64Array(4),
+    damageSusp: new Float64Array(4),
+    damageFlat: [false, false, false, false],
     window: [85, 105],
     wheels: [wheel(), wheel(), wheel(), wheel()],
-    show: { layers: false, yawRate: false, attitude: false, rideHeight: false, aero: false, hybrid: false, ersMode: false, overtake: false, bias: false, aidLevels: false },
+    show: { layers: false, yawRate: false, attitude: false, rideHeight: false, aero: false, hybrid: false, ersMode: false, overtake: false, bias: false, aidLevels: false, damage: false },
   };
 }
 
@@ -182,6 +193,22 @@ export function updateSimTelemetryModel(m: SimTelemetryModel, t: CarTelemetry, r
   m.lastLapMs = lapOrNaN(t.lastLapTimeMs);
   m.bestLapMs = lapOrNaN(t.bestLapTimeMs);
   m.lapCount = t.lapCount ?? 0;
+
+  // The damage the driving layouts show: a race's, else practice's (under V4 the frame's, sab-hud-source.ts)
+  const dmg = t.race?.damage ?? t.practiceDamage;
+  m.show.damage = dmg != null;
+  if (dmg) {
+    m.damageOverall = dmg.overall;
+    m.damageBody[0] = dmg.front;
+    m.damageBody[1] = dmg.rear;
+    m.damageBody[2] = dmg.left;
+    m.damageBody[3] = dmg.right;
+    // The damage lists its corners FR, FL, RR, RL
+    for (let c = 0; c < 4; c++) {
+      m.damageSusp[c] = dmg.suspension[c ^ 1];
+      m.damageFlat[c] = dmg.punctured[c ^ 1];
+    }
+  }
   const win = t.tireOptimalTempC;
   if (win) {
     m.window[0] = win[0];

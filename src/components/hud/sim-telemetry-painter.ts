@@ -58,6 +58,14 @@ export interface SimTelemetryWords {
   last: string;
   best: string;
   laps: string;
+  damage: string;
+  overall: string;
+  body: string;
+  suspension: string;
+  /** A punctured tyre, in place of its suspension's share */
+  flat: string;
+  /** The body zones' initials: front, rear, left, right */
+  bodyZones: [string, string, string, string];
   surface: string;
   carcass: string;
   liner: string;
@@ -109,6 +117,12 @@ export const SIM_TELEMETRY_WORDS_EN: SimTelemetryWords = {
   last: "Last",
   best: "Best",
   laps: "Laps",
+  damage: "DAMAGE",
+  overall: "Overall",
+  body: "Body",
+  suspension: "Susp",
+  flat: "flat",
+  bodyZones: ["F", "R", "L", "R"],
   surface: "Surf",
   carcass: "Bulk",
   liner: "Liner",
@@ -293,6 +307,7 @@ export class SimTelemetryPainter {
       3 + 4 + 3 + 1 + (sh.yawRate ? 1 : 0) + (sh.attitude ? 2 : 0) + (sh.rideHeight ? 2 : 0) + (sh.aero ? 2 : 0) + 1 +
       (sh.hybrid ? 1 + 3 + (sh.ersMode ? 1 : 0) : sh.overtake ? 1 : 0) + (sh.overtake ? 1 : 0) +
       1 + 2 + (sh.bias ? 1 : 0) +
+      (sh.damage ? 4 : 0) +
       1 + 4;
     this.plate(r);
     this.rowH = Math.max(11, Math.min(24, (r.h - 8) / rows));
@@ -345,6 +360,13 @@ export class SimTelemetryPainter {
     this.row(r, w.abs, sh.aidLevels ? this.num(m.absLevel, 0) : "", m.absActive ? tokenColor("caution") : undefined);
     this.lamp(r, m.absActive);
     if (sh.bias) this.row(r, w.bias, this.num(m.biasPct, 1, "%"));
+
+    if (sh.damage) {
+      this.header(r, w.damage);
+      this.row(r, w.overall, this.num(m.damageOverall * 100, 0, "%"), m.damageOverall > 0 ? tokenColor("caution") : undefined);
+      this.quad(r, w.body, w.bodyZones, m.damageBody, null);
+      this.quad(r, w.suspension, w.corners, m.damageSusp, m.damageFlat);
+    }
 
     this.header(r, w.lap);
     this.row(r, w.current, this.lapTime(m.currentLapMs));
@@ -425,6 +447,33 @@ export class SimTelemetryPainter {
   }
 
   /** Three strips' readings in a row, left to right as seen from behind */
+  /**
+   * A row of four shares (0..1) as whole percents, each after its initial: a damaged one in the caution colour, a
+   * flat tyre's (`flat[i]`) as the word in the loss colour
+   */
+  private quad(r: HudRect, label: string, initials: readonly string[], v: Float64Array, flat: readonly boolean[] | null): void {
+    const ctx = this.ctx;
+    const y = this.rowY + this.rowH / 2;
+    ctx.font = this.font;
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    ctx.fillStyle = tokenColor("slate");
+    ctx.fillText(label, r.x + 8, y);
+    const x0 = r.x + r.w * 0.36;
+    const cw = (r.x + r.w - 8 - x0) / 4;
+    for (let i = 0; i < 4; i++) {
+      const cx = x0 + i * cw;
+      ctx.textAlign = "left";
+      ctx.fillStyle = tokenColor("slate");
+      ctx.fillText(initials[i] ?? "", cx, y);
+      ctx.textAlign = "right";
+      const isFlat = flat?.[i] === true;
+      ctx.fillStyle = isFlat ? tokenColor("loss") : v[i] > 0 ? tokenColor("caution") : tokenColor("chalk");
+      ctx.fillText(isFlat ? this.words.flat : this.num(v[i] * 100, 0), cx + cw - 4, y);
+    }
+    this.rowY += this.rowH;
+  }
+
   private triple(box: HudRect, label: string, v: Float64Array): void {
     const ctx = this.ctx;
     const y = this.rowY + this.rowH / 2;

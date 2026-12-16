@@ -48,7 +48,8 @@
  * No static three.js import: poses are written into the caller's vectors.
  */
 import type { ControlInputs, TireCompound, VehicleModelId } from "@/types/f1";
-import type { SabHudRuntime } from "@/components/hud/sab-hud-source";
+import { damageStatusFromFrame, newDamageStatus, type SabHudRuntime } from "@/components/hud/sab-hud-source";
+import type { PlayerDamageStatus } from "@/types/f1";
 import type { CarTelemetry } from "@/types/f1";
 import type { CameraRigCar } from "@/lib/render/camera-rig";
 import type { LedPlayerCar } from "@/lib/render/display-lead";
@@ -937,6 +938,13 @@ export class V4PlaySession {
   /** Car 0 is in the pit lane, by V4's pose (`POSE_FLAG.IN_PIT`; false without a pose) */
   get inPitLane(): boolean {
     return ((this.pose?.flags ?? 0) & POSE_FLAG.IN_PIT) !== 0;
+  }
+
+  private readonly damageOut: PlayerDamageStatus = newDamageStatus();
+  /** Car 0's damage as V4 judges it (the HUD frame's readout, refilled in place); null without a frame */
+  damageStatus(): PlayerDamageStatus | null {
+    const hud = this.drive.sabHud;
+    return hud ? damageStatusFromFrame(hud.raw, this.damageOut) : null;
   }
 
   /** Car 0's body touches a barrier, by V4's pose (`POSE_FLAG.WALL_CONTACT`; false without a pose) */
