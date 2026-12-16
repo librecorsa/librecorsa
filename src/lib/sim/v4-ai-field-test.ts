@@ -144,12 +144,22 @@ const reactOf = (f: V4AiField) => (f as unknown as { cars: { ai: { slot?: number
   check("6. a lower difficulty: slower drivers", drivers.get(1)![0] < before, `${before} → ${drivers.get(1)![0]}`);
 }
 
-// 7. V4's contacts counted beside the field's own: car to car, walls apart
+// 7. V4's contacts counted beside the field's own (walls apart), and told to race control as the field's own
 {
   const { field, link } = rig(3);
+  field.startRace(true);
+  let n = 0;
+  while (phaseOf(field) !== "racing" && n++ < 60 * 30) field.update(1 / 60);
   link.onIncident?.(2, 3, 0, 1, 4.5, 100);
   link.onIncident?.(2, 255, 1, 2, 9, 120);
   check("7. one car contact and one wall hit from V4", field.contactCheck.v4 === 1 && field.contactCheck.v4Walls === 1, JSON.stringify(field.contactCheck));
+  field.update(1 / 60);
+  const cars = (field as unknown as { cars: { code: string; ai: { slot?: number } | null }[] }).cars;
+  const codes = [2, 3].map((s) => cars.find((c) => c.ai?.slot === s)!.code).sort().join();
+  const contact = field.incidents.find((e) => e.kind === "contact") as { a: string; b: string; impactMs: number } | undefined;
+  check("7. the car contact goes to race control as one of the field's own", contact !== undefined && [contact.a, contact.b].sort().join() === codes && contact.impactMs === 4.5 && field.contactCheck.told === 1, JSON.stringify(contact));
+  field.update(1 / 60);
+  check("7. once", !field.incidents.some((e) => e.kind === "contact") && field.contactCheck.told === 1);
 }
 
 // 5. Retirements agree: a car V4 wrecked is a DNF in the field; one the field retires leaves V4's world, once

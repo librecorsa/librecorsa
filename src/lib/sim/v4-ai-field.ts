@@ -175,12 +175,14 @@ export class V4AiField extends AiOpponentField {
   /** What the V4 race left out at its last start (a test, the log) */
   readonly guarded: string[] = [];
   /**
-   * Car-to-car contacts as V4 recorded them and as this field judged them on V4's poses (its race control and incident
-   * feed work from its own): the two should move together; a headless race checks they do
+   * Car-to-car contacts as V4 recorded them, as this field's own pass found them on V4's poses (few: V4 has pushed the
+   * cars apart by then), and those of V4's told to race control (`told`)
    */
-  readonly contactCheck = { v4: 0, v4Walls: 0, field: 0 };
+  readonly contactCheck = { v4: 0, v4Walls: 0, field: 0, told: 0 };
   private standingStart = false;
   private lastPhase = "";
+  /** V4's car-to-car contacts since the field last told race control (grid places a, b and the closing speed) */
+  private readonly v4Contacts: number[] = [];
   /** The snapshots V4 holds for flashback, by slot, and the next race second to save */
   private readonly snapshots: (V4Snapshot | null)[] = [];
   private nextSnapshotS = 0;
@@ -212,9 +214,11 @@ export class V4AiField extends AiOpponentField {
         () => undefined
       );
     }
-    link.onIncident = (_a, b, kind) => {
-      if (kind === 0 && b !== 255) this.contactCheck.v4++;
-      else this.contactCheck.v4Walls++;
+    link.onIncident = (a, b, kind, _severity, impactMs) => {
+      if (kind === 0 && b !== 255) {
+        this.contactCheck.v4++;
+        if (this.v4Contacts.length < 3 * 64) this.v4Contacts.push(a, b, impactMs);
+      } else this.contactCheck.v4Walls++;
     };
   }
 
@@ -419,7 +423,6 @@ export class V4AiField extends AiOpponentField {
       }
     }
     this.lastPhase = phase;
-    for (const e of this.incidents) if (e.kind === "contact") this.contactCheck.field++;
     this.syncRetirements();
     if (phase === "racing") this.saveSnapshot();
   }
@@ -524,6 +527,26 @@ export class V4AiField extends AiOpponentField {
       }
       if (c.retired) this.link.retire(slot);
     }
+  }
+
+  /**
+   * After the field's own contact pass (which finds few: V4 has pushed its cars apart before their poses reach the
+   * page): V4's contacts go to race control and the incident feed as the field's own
+   */
+  protected override outsideContacts(): void {
+    for (const e of this.incidents) if (e.kind === "contact") this.contactCheck.field++;
+    const q = this.v4Contacts;
+    if (q.length === 0) return;
+    const cars = this.fieldCars;
+    const indexOf = (slot: number) => cars.findIndex((c) => (slot === 0 ? c.isPlayer : c.ai?.slot === slot));
+    for (let i = 0; i + 2 < q.length; i += 3) {
+      const a = indexOf(q[i]);
+      const b = indexOf(q[i + 1]);
+      if (a < 0 || b < 0) continue;
+      this.reportOutsideContact(a, b, q[i + 2]);
+      this.contactCheck.told++;
+    }
+    q.length = 0;
   }
 
   /** A V4 car stalls on the grid while held, and stands still with no driver: neither is stuck, so none is put back */

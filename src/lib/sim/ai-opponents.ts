@@ -2716,6 +2716,7 @@ export class AiOpponentField implements AiRace {
       }
     }
     this.resolveContacts();
+    this.outsideContacts();
     this.recoverStuckCars(dt);
     this.lapsNow = this.lapsToRunNow();
     for (const car of this.cars) {
@@ -5233,6 +5234,26 @@ export class AiOpponentField implements AiRace {
   }
 
   /** Counts a touch between two cars once (a new one after 1 s apart) */
+  /** Contacts another sim resolved (V4's), told to race control as this field's own are; none here */
+  protected outsideContacts(): void {}
+
+  /**
+   * A contact between field slots `ia` and `ib` that another sim resolved (its push and damage are that sim's): counted,
+   * and its facts as the cars are now go to race control and the incident feed as one of this field's own contacts
+   */
+  protected reportOutsideContact(ia: number, ib: number, impactMs: number): void {
+    const a = Math.min(ia, ib);
+    const b = Math.max(ia, ib);
+    if (a === b || a < 0 || b >= this.cars.length || this.offRoad(this.cars[a]) || this.offRoad(this.cars[b])) return;
+    const A = this.cars[a].sim;
+    const B = this.cars[b].sim;
+    fillObb(A, _obbA);
+    fillObb(B, _obbB);
+    const touch = this.touchFacts(a, b, wrapHalf(B.sMeters - A.sMeters, this.track.totalLengthM));
+    this.noteContact(a, b);
+    if (impactMs > 0.5) this.reportContact(this.cars[a], this.cars[b], touch, impactMs);
+  }
+
   private noteContact(ia: number, ib: number): void {
     const a = this.cars[ia];
     const b = this.cars[ib];
