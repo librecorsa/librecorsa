@@ -257,6 +257,10 @@ impl AeroChoice {
 /// Both optional, `false` when not given. `inRace` is the TS car's `inRace` (or race control's racing); the 2026
 /// energy session is the race's when racing, else a time trial's when `timeTrial` (`setEnergySession`), else
 /// practice's.
+///
+/// Or the session by name, `{"session": "practice" | "qualifying" | "timeTrial" | "race"}`, without the two flags:
+/// qualifying and a time trial drive on the event's qualifying figures (C5.2.10 ii, B7.2.1 b iv), practice on its
+/// other sessions' (B7.2.1 b iii), a race on the race's. Outside a race Overtake is activated all the time (B7.2.3 b).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RaceSession {
     pub in_race: bool,
@@ -268,7 +272,18 @@ impl RaceSession {
     /// Not JSON, a field that is not a boolean, or a field this does not know.
     pub fn from_json_str(json: &str) -> Result<Self, String> {
         let o = object(json, "race session")?;
-        known(&o, "race session", &["inRace", "timeTrial"])?;
+        known(&o, "race session", &["inRace", "timeTrial", "session"])?;
+        if let Some(name) = o.get("session") {
+            if o.contains_key("inRace") || o.contains_key("timeTrial") {
+                return Err("race session: give session or inRace/timeTrial, not both".to_string());
+            }
+            return match name.as_str() {
+                Some("practice") => Ok(Self { in_race: false, time_trial: false }),
+                Some("qualifying" | "timeTrial") => Ok(Self { in_race: false, time_trial: true }),
+                Some("race") => Ok(Self { in_race: true, time_trial: false }),
+                _ => Err("race session: session is not practice, qualifying, timeTrial or race".to_string()),
+            };
+        }
         Ok(Self { in_race: optional_bool(&o, "race session", "inRace")?.unwrap_or(false), time_trial: optional_bool(&o, "race session", "timeTrial")?.unwrap_or(false) })
     }
 

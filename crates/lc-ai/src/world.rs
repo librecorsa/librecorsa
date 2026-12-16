@@ -48,6 +48,7 @@ use crate::contact_box::{ContactBox, contact_box_of_vehicle};
 use crate::control::{AiCarControl, AiControlCarState, KNOCK_LATERAL_MS, KNOCK_WALL_MS, KNOCK_YAW_RADS};
 use crate::driver::{AiDriverConfig, AiDriverState, CarProjection};
 use crate::driver_aids::{DriverAids, DriverAidsConfig, DriverDevices};
+use crate::energy_rules::{EnergyButtons, EnergyRules, Lines, RaceControl, judge};
 use crate::fuel::FuelFlow;
 use crate::session::{AeroChoice, LiveControls, RaceSession, TyreChoice, WeatherSample, apply_low_grip, parse_damage_level};
 use crate::planner::DrivePlan;
@@ -164,6 +165,8 @@ pub struct CarSlot {
     pub burns_fuel: bool,
     /// What V4 applied to the car at its spawn ([`crate::v4_calibration`]), for the coverage readout.
     pub calibration: crate::v4_calibration::AppliedCalibration,
+    /// The 2026 energy rules the car is driven under on V4 ([`crate::energy_rules`]).
+    pub energy: EnergyRules,
 }
 
 impl CarSlot {
@@ -210,6 +213,7 @@ impl CarSlot {
             fuel_flow: FuelFlow::default(),
             burns_fuel: false,
             calibration: crate::v4_calibration::AppliedCalibration::default(),
+            energy: EnergyRules::default(),
         }
     }
 
@@ -284,9 +288,13 @@ impl CarSlot {
             self.vehicle.set_track_evolution_sample(Some(&self.evolution));
         }
         let mut vin = *input;
+        // An autonomous driver's speed cap and skill, for its energy
+        let skill = self.driver.as_ref().map_or(AiDriverConfig::default().skill, |d| d.cfg.skill);
+        let mut ai_energy = (self.control.is_some() || self.driver.is_some()).then_some((f64::INFINITY, skill));
         if let Some(ctl) = self.control.as_mut() {
             let state = control_state_of(&self.vehicle, &self.road, self.last_steer);
             let out = ctl.update(FIXED_DT, &state, self.clear_behind);
+            ai_energy = Some((out.speed_cap_ms, skill));
             if !out.autopilot {
                 vin = VehicleInputs { throttle: out.inputs.throttle, brake: out.inputs.brake, steer: out.inputs.analog_steer, ..VehicleInputs::default() };
             } else if let (Some(d), Some(a)) = (self.driver.as_mut(), ai) {
@@ -307,6 +315,8 @@ impl CarSlot {
         if self.burns_fuel && self.vehicle.fuel_mass_kg() <= 0.0 {
             vin.ignition_cut = Some(0.0);
         }
+        // The 2026 energy rules this step (V4)
+        self.energy.apply(&mut self.vehicle, &vin, ai_energy);
         self.vehicle.step(FIXED_DT, &vin, env);
         if self.recover_if_lost(env, ai) {
             return;
@@ -438,6 +448,8 @@ pub struct SimWorld {
     tyres: [TyreChoice; MAX_GRID_CARS],
     aero: [AeroChoice; MAX_GRID_CARS],
     race: [RaceSession; MAX_GRID_CARS],
+    /// Race control's calls on each grid place (kept for a car spawned later).
+    race_control: [RaceControl; MAX_GRID_CARS],
     damage_levels: [DamageLevel; MAX_GRID_CARS],
     live: [LiveControls; MAX_GRID_CARS],
 }
@@ -481,6 +493,7 @@ impl SimWorld {
             tyres: [TyreChoice::default(); MAX_GRID_CARS],
             aero: [AeroChoice::default(); MAX_GRID_CARS],
             race: [RaceSession::default(); MAX_GRID_CARS],
+            race_control: [RaceControl::default(); MAX_GRID_CARS],
             live: [LiveControls::default(); MAX_GRID_CARS],
             damage_levels: [DamageLevel::default(); MAX_GRID_CARS],
         }
@@ -549,6 +562,7 @@ impl SimWorld {
             if let Some(a) = s.aids.as_mut() {
                 a.reset(&s.vehicle);
             }
+            s.energy.race_started(&mut s.vehicle);
         }
         self.incident_count = 0;
     }
@@ -579,6 +593,9 @@ impl SimWorld {
     pub fn step_500hz(&mut self, inputs: &[VehicleInputs; MAX_GRID_CARS]) {
         if self.ai.is_some() {
             self.place_cars();
+            if self.physics_model == PhysicsModel::V4 {
+                self.observe_energy_rules();
+            }
         } else if self.track_evolution.is_some() {
             self.place_cars_by_odometer();
         }
@@ -800,6 +817,18 @@ impl SimWorld {
         self.auto_track_evolution();
     }
 
+    /// [`Self::load_ai_track`] from a circuit's track data (`AiTrack::from_track_data_json`): where each car is on
+    /// the lap, for the circuit's zones, its energy sectors and lines, a lap's energy and the wake. On a V4 world it
+    /// starts the track evolution as `load_ai_track` does.
+    ///
+    /// # Errors
+    /// Track data that does not build an AI track; nothing changes.
+    pub fn load_ai_track_json(&mut self, json: &str) -> Result<(), String> {
+        let track = AiTrack::from_track_data_json(json)?;
+        self.load_ai_track(track);
+        Ok(())
+    }
+
     /// The AI track, when loaded.
     #[must_use]
     pub fn ai_track(&self) -> Option<&AiTrack> {
@@ -998,6 +1027,28 @@ impl SimWorld {
     fn forget_projection_hints(&mut self) {
         if let Some(f) = self.ai.as_deref_mut() {
             f.hinted = [false; MAX_GRID_CARS];
+        }
+    }
+
+    /// Phase 0, after the cars are placed (V4): each car's 2026 energy rules observe the lines it crossed, in slot
+    /// order, every car judged against the others as they were before this phase (running cars only).
+    fn observe_energy_rules(&mut self) {
+        let Some(f) = self.ai.as_deref() else { return };
+        let lap_m = f.track.length_m;
+        let n = self.slots.len();
+        let circuit = self.circuit.as_deref();
+        let lines = circuit.and_then(Lines::of);
+        let gap_s = circuit.map_or(crate::energy_rules::DETECTION_GAP_S, Lines::gap_s);
+        let mut snap = [(0.0_f64, None::<(u64, f64)>, false); MAX_GRID_CARS];
+        for (o, s) in snap.iter_mut().zip(&self.slots) {
+            *o = (s.energy.race_dist_m, s.energy.detection_at, !s.retired && s.energy.observed());
+        }
+        let step = self.steps;
+        for (i, slot) in self.slots.iter_mut().enumerate() {
+            let p = slot.road.s_m / lap_m;
+            let speed = slot.vehicle.speed_ms();
+            let others = snap[..n].iter().enumerate().filter(|&(j, o)| j != i && o.2).map(|(_, o)| (o.0, o.1));
+            slot.energy.observe(&mut slot.vehicle, p, lap_m, step, lines, |me| judge(me, speed, step, FIXED_DT, lap_m, gap_s, others));
         }
     }
 
@@ -1674,6 +1725,7 @@ impl SimWorld {
         v.cold_garage_start = false;
         self.race[idx].apply_to(&mut v);
         self.live[idx].apply_to(&mut v, g.tables.is_some_and(|t| t.cockpit_diff));
+        let energy = EnergyRules::at_spawn(self.overtaking[idx], self.race_control[idx], &mut v, speed_ms);
         let code = car_code_of(idx);
         let mut slot = CarSlot::new(v, core::str::from_utf8(&code).unwrap_or("CAR"), idx != 0, self.damage_levels[idx]);
         #[allow(clippy::cast_possible_truncation)]
@@ -1690,6 +1742,7 @@ impl SimWorld {
         };
         slot.burns_fuel = self.fuel_use[idx];
         slot.calibration = crate::v4_calibration::AppliedCalibration::of(car_id.as_deref(), slot.vehicle.model);
+        slot.energy = energy;
         // The place's driver layer, from rest
         slot.aids = self.driver_aids[idx].clone().map(|c| Box::new(DriverAids::new(c, &mut slot.vehicle)));
         match self.slots.binary_search_by_key(&slot.car_index, |s| s.car_index) {
@@ -1792,6 +1845,7 @@ impl SimWorld {
         if let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
             CircuitRules::apply_to(self.circuit.as_deref(), rules, &mut s.vehicle);
             apply_low_grip(&mut s.vehicle, low_grip, rules);
+            s.energy.rules = rules;
         }
         Ok(())
     }
@@ -1860,8 +1914,39 @@ impl SimWorld {
         let r = RaceSession::from_json_str(json)?;
         self.race[idx] = r;
         if let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
+            let was_racing = s.vehicle.in_race;
             r.apply_to(&mut s.vehicle);
+            s.energy.session_changed(&mut s.vehicle, was_racing);
         }
+        Ok(())
+    }
+
+    /// Race control's calls on the car at grid place `car_idx` (the JSON patch of [`RaceControl`]: `{"aidsLocked"?,
+    /// "safetyCar"?, "pitLane"?, "autoOvertake"?}`), now and for a car spawned there later. Under the 2026 rules on V4:
+    /// Overtake disabled while `aidsLocked` or `safetyCar` (B7.2.2 c, e), no recharge limit behind the safety car in
+    /// Low Grip (C5.2.10), the lap ended where `pitLane` turns on (C5.2.2), and the player's Automatic Overtake.
+    ///
+    /// # Errors
+    /// A bad index or JSON; nothing changes.
+    pub fn set_race_control_json(&mut self, car_idx: usize, json: &str) -> Result<(), String> {
+        let idx = grid_place(car_idx).map_err(|e| e.to_string())?;
+        let rc = self.race_control[idx].patched(json)?;
+        self.race_control[idx] = rc;
+        if let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
+            s.energy.set_control(rc, &mut s.vehicle);
+        }
+        Ok(())
+    }
+
+    /// The energy buttons held by the driver of the car at grid place `car_idx` from the next step (a caller of
+    /// [`Self::step_500hz`]; [`Self::step_sab_image`] takes the player's from its input frame).
+    ///
+    /// # Errors
+    /// [`WorldError::CarIndex`] when no car is at that place.
+    pub fn set_energy_buttons(&mut self, car_idx: usize, buttons: EnergyButtons) -> Result<(), WorldError> {
+        let idx = grid_place(car_idx)?;
+        let slot = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx).ok_or(WorldError::CarIndex(u32::try_from(car_idx).unwrap_or(u32::MAX)))?;
+        slot.energy.buttons = buttons;
         Ok(())
     }
 
@@ -1975,6 +2060,10 @@ impl SimWorld {
         if let Some(k) = player_slot {
             inputs[k] = player;
             self.slots[k].devices = Some(driver_devices_of(&cmd));
+            self.slots[k].energy.buttons = EnergyButtons {
+                overtake: cmd.flags & input_flag::OVERTAKE != 0,
+                manual_override: cmd.flags & input_flag::MANUAL_OVERRIDE != 0,
+            };
         }
         self.ffb_len = 0;
         self.ffb_head = 0;
