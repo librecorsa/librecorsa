@@ -40,7 +40,7 @@ export const SAB_FFB_RING_OFFSET = 22_784;
 export const SAB_TOTAL_BYTES = 23_808;
 
 /** SHA-256 of `layoutFingerprintText()`, pinned in abi.rs (`PINNED_LAYOUT_SHA256`) */
-export const EXPECTED_ABI_SHA256 = 'fe3d0b4d07465c04eeafe73648b2ecdf6557f011ea0f8bfa895c25323ae2b885';
+export const EXPECTED_ABI_SHA256 = 'acf8efcf29b47f42ddaaeb5413bfd3952bc08abe490177362cca8dabf33d020e';
 
 // ---- field tables
 
@@ -258,7 +258,12 @@ export const HudFrame = defineStruct('HudFrame', 1536, 64, [
   ['damage_suspension', 1120, 'f32', 4],
   ['damage_overall', 1136, 'f32', 1],
   ['damage_flags', 1140, 'u32', 1],
-  ['_reserved', 1144, 'u8', 392],
+  ['downforce_n', 1144, 'f32', 2],
+  ['drag_n', 1152, 'f32', 1],
+  ['coolant_temp_c', 1156, 'f32', 1],
+  ['power_derate', 1160, 'f32', 1],
+  ['brake_bias_front', 1164, 'f32', 1],
+  ['_reserved', 1168, 'u8', 368],
 ] as const);
 
 export const TrackSectorEntry = defineStruct('TrackSectorEntry', 32, 4, [
@@ -428,6 +433,8 @@ export const HUD_FLAG = {
   LAP_INVALID: 1 << 11,
   WALL_CONTACT: 1 << 12,
   ENGINE_STALLED: 1 << 13,
+  /** The car has a battery (hybrid or electric drive): the hybrid rows have something to show */
+  HAS_BATTERY: 1 << 14,
 } as const;
 
 /**
