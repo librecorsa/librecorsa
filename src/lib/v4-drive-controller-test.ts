@@ -834,6 +834,7 @@ async function main(): Promise<void> {
       damageAt > 0 && damageAt < session.indexOf("v4Play.frame(v4Inputs"),
     );
     check("6a. the pit limiter holds V4's car by V4's speed while V4 draws it", /pitStop\.filterInputs\(inputs, v4Reads\(\) \? Math\.abs\(v4CarTel!\.speedMs\) : /.test(session));
+    check("6a. practice damage is not judged on the TS shadow while V4 draws the car (V4 judges its own)", /const soloDamage = soloDamageOn\(\) && !v4Reads\(\) \? practiceDamage : null;/.test(session) && /v4DamageLevel = aiField \? aiField\.damageLevel : soloDamageOn\(\) \? settingsNow\.practiceDamage : "off";/.test(session));
   });
 
   await run("6b. V4PlaySession: helpers (yaw from the car's rotation, buttons, steer)", async () => {

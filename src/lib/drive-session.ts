@@ -9708,8 +9708,10 @@ export class DriveSession {
       });
       // A tail that waits has this frame's room AI cars: they are drawn as the last one left them
       if (tailLater && roomAi && mpRace && mpFrame) samePeers.push(...roomAiDrawn);
-      // Practice damage (the player's setting): where `soloDamageOn` says it is judged
-      const soloDamage = soloDamageOn() ? practiceDamage : null;
+      // Practice damage (the player's setting): where `soloDamageOn` says it is judged. While V4 drives the drawn car
+      // the damage is V4's own, judged in its sim (`v4DamageLevel`): the TS shadow's barrier hits are not the car's,
+      // so they count for nothing and the shadow's damage is put back as new
+      const soloDamage = soloDamageOn() && !v4Reads() ? practiceDamage : null;
       if (soloDamage) {
         if (driving) {
           damageFeed.update(soloDamage, physics);
