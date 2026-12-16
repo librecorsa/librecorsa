@@ -73,7 +73,7 @@ import { PitStopOverlay } from "./hud/PitStopOverlay";
 import { TyreCallChip } from "./hud/TyreCallChip";
 import { QualityNotice } from "./hud/QualityNotice";
 import { RaceIncidentFeed } from "./hud/RaceIncidentFeed";
-import { noticesCompact } from "./hud/race-messages";
+import { noticesCompact, OffTrackNoteHold } from "./hud/race-messages";
 import { WrongWayNotice } from "./hud/WrongWayNotice";
 import { RecoveryPrompt } from "./hud/RecoveryPrompt";
 import { LowFuelNotice } from "./hud/LowFuelNotice";
@@ -578,6 +578,14 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   // until Done saves it
   const editMode = Boolean(props.hudEditor);
   const hudRootRef = useRef<HTMLDivElement | null>(null);
+  /** The off-track note held a moment after the car is back, so a wheel over the line and back can't flash it */
+  const offTrackNote = useRef<OffTrackNoteHold | null>(null);
+  if (offTrackNote.current === null) offTrackNote.current = new OffTrackNoteHold();
+  // (an excursion under review says so at once: the hold only keeps the plain off-track note up)
+  const offTrackHeld = (t: CarTelemetry) => {
+    const held = offTrackNote.current!.at(Boolean(t.offTrack), performance.now());
+    return Boolean(t.offTrack) || (held && !t.trackLimits?.pending);
+  };
   const [draftParts, setDraftParts] = useState<HudLayoutParts | null>(null);
   // Kept per layout drawn: a phone's HUD (or the touch pads') has its own, apart from the layout it stands in for
   const partsKey = hudPartsKey(preset, phone);
@@ -1003,11 +1011,11 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
             (t) =>
               t.trackLimits?.pending || t.race?.giveBack
                 ? null
-                : [t.offTrack, Boolean(t.race), Boolean(t.race?.yellow || t.race?.vsc), t.trackLimits?.warnings, t.trackLimits?.strikesPerPenalty, t.trackLimits?.penaltyS],
+                : [offTrackHeld(t), Boolean(t.race), Boolean(t.race?.yellow || t.race?.vsc), t.trackLimits?.warnings, t.trackLimits?.strikesPerPenalty, t.trackLimits?.penaltyS],
             (t) => (
               <RaceControlBanner
                 status={t.trackLimits}
-                offTrack={t.offTrack}
+                offTrack={offTrackHeld(t)}
                 race={Boolean(t.race)}
                 yellow={Boolean(t.race?.yellow || t.race?.vsc)}
                 yellowGiveBack={t.race?.giveBack}
