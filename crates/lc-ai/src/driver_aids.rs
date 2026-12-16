@@ -76,6 +76,21 @@ const MIN_ASSIST_TARGET_SLIP: f64 = 0.55;
 const KEYBOARD_RATE: f64 = 0.5;
 /// Stick travel that takes the steering over from the keys.
 const STICK_TAKEOVER: f64 = 0.05;
+/// The pad's yaw steadying (`pad_yaw_steady`): nil below this speed (m/s), full from `PAD_YAW_STEADY_FULL_MS`
+const PAD_YAW_STEADY_FROM_MS: f64 = 120.0 / 3.6;
+const PAD_YAW_STEADY_FULL_MS: f64 = 220.0 / 3.6;
+/// The washout that leaves only the yaw rate's swing (s): a steady corner's yaw passes through it as zero
+const PAD_YAW_STEADY_WASHOUT_S: f64 = 0.12;
+/// Road-wheel angle against the yaw rate's swing at full steadying (deg per rad/s)
+const PAD_YAW_STEADY_DEG_PER_RAD_S: f64 = 10.0;
+/// The most the steadying may take or add, as a share of lock
+const PAD_YAW_STEADY_CAP_SHARE: f64 = 0.04;
+/// The understeer the steadying expects of the car (rad of road wheel per m/s² of lateral acceleration: 1.44 deg/g,
+/// a GT3 reference figure), for the yaw rate a steer change asks for; washed out with the yaw rate, so a car that
+/// understeers more or less is steadied a little less well, never steered off its steady line
+const PAD_YAW_STEADY_UNDERSTEER: f64 = 1.44 * DEG2RAD / G;
+/// The fronts' slip (1 = their peak) over which the steadying fades out, so it never fights a slide or the limit
+const PAD_YAW_STEADY_SLIP_FADE: [f64; 2] = [0.7, 1.0];
 
 /// `TC_LEVEL_PEAK_SHARE`: each level's slip target as a share of the tyre's peak drive slip, levels 1 to 12.
 pub const TC_LEVEL_PEAK_SHARE: [f64; 12] = [2.0, 1.3, 0.88, 0.81, 0.75, 0.69, 0.63, 0.58, 0.53, 0.49, 0.45, 0.42];
@@ -292,6 +307,11 @@ pub struct ControllerAssist {
     pub assist: DeviceAssist,
     /// Stick smoothing rate multiplier (`PAD_SENSITIVITY.default.steeringRate` is 1).
     pub steering_rate: f64,
+    /// Yaw steadying, 0..1 (0: none, today's): a steer correction against the swing of the yaw rate at speed, which a
+    /// thumb on a stick cannot give the way hands on a wheel do. Zero in a steady corner.
+    pub pad_yaw_steady: f64,
+    /// How much quicker the stick's smoother returns toward centre than it turns in (1: the same, today's).
+    pub pad_return_ratio: f64,
 }
 
 /// The keyboard's assist and ramp scales (`keyboardRampScales`).
@@ -477,7 +497,7 @@ impl Default for DriverAidsConfig {
             endurance_abs_maps: false,
             tc_slip_angle_dial: false,
             electronics: Electronics::default(),
-            controller: ControllerAssist { assist: t.resolve(false), steering_rate: 1.0 },
+            controller: ControllerAssist { assist: t.resolve(false), steering_rate: 1.0, pad_yaw_steady: 0.0, pad_return_ratio: 1.0 },
             keyboard: KeyboardAssist { assist: t.resolve(true), rise_scale: 1.0, return_scale: 1.0, sensitivity: 1.0 },
             keyboard_steer: None,
         }
@@ -679,6 +699,9 @@ impl DriverAidsConfig {
         if !(c.rim_speed_deg_s > 0.0 && c.steer_ratio > 0.0 && c.rim_lock_deg.is_none_or(|l| l > 0.0) && c.pad_lateral_mu > 0.0) {
             return Err("driver aids: the rim speed, steering ratio, rim lock and pad grip must be positive".to_owned());
         }
+        if !((0.0..=1.0).contains(&c.controller.pad_yaw_steady) && c.controller.pad_return_ratio > 0.0 && c.controller.pad_return_ratio.is_finite()) {
+            return Err("driver aids: pad_yaw_steady must be 0..1 and pad_return_ratio positive".to_owned());
+        }
         Ok(c)
     }
 
@@ -706,6 +729,8 @@ impl DriverAidsConfig {
                 self.controller = ControllerAssist {
                     assist: resolved_assist(&p, self.controller.assist)?,
                     steering_rate: p.num_or("steering_rate", self.controller.steering_rate)?,
+                    pad_yaw_steady: p.num_or("pad_yaw_steady", self.controller.pad_yaw_steady)?,
+                    pad_return_ratio: p.num_or("pad_return_ratio", self.controller.pad_return_ratio)?,
                 };
             }
             if let Some(k) = s.obj("keyboard")? {
@@ -782,6 +807,8 @@ impl DriverAidsConfig {
         self.controller = ControllerAssist {
             assist: pt.as_ref().map(slider_tuning).transpose()?.unwrap_or_default().resolve(false),
             steering_rate: pt.as_ref().map(|p| p.num_or("steering_rate", 1.0)).transpose()?.unwrap_or(1.0),
+            pad_yaw_steady: pt.as_ref().map(|p| p.num_or("pad_yaw_steady", 0.0)).transpose()?.unwrap_or(0.0),
+            pad_return_ratio: pt.as_ref().map(|p| p.num_or("pad_return_ratio", 1.0)).transpose()?.unwrap_or(1.0),
         };
         Ok(())
     }
@@ -1004,6 +1031,10 @@ pub struct SteeringAssist {
     counter_indicator: SmoothTowards,
     slide_catch: SmoothTowards,
     peak_slip: PeakSlipEstimator,
+    /// The yaw rate (rad/s) and the commanded road-wheel angle (rad) through the steadying's washout; they move only
+    /// while `pad_yaw_steady` is on
+    yaw_washed: f64,
+    steer_washed: f64,
 }
 
 impl Default for SteeringAssist {
@@ -1020,6 +1051,8 @@ impl Default for SteeringAssist {
             counter_indicator: SmoothTowards::new(12.0, 1.0, 0.0, 1.0, 0.0),
             slide_catch: SmoothTowards::new(12.0, 1.0, 0.0, 1.0, 0.0),
             peak_slip: PeakSlipEstimator::new(),
+            yaw_washed: 0.0,
+            steer_washed: 0.0,
         }
     }
 }
@@ -1042,6 +1075,8 @@ impl SteeringAssist {
         self.grounded.reset();
         self.counter_indicator.reset();
         self.slide_catch.reset();
+        self.yaw_washed = 0.0;
+        self.steer_washed = 0.0;
     }
 
     /// `steer`: the player's steering for one step (−1..1, + right).
@@ -1121,6 +1156,10 @@ impl SteeringAssist {
         if rate_mult > 0.0 && rate_mult < 0.5 && toward_centre {
             centring_rate = (rate_mult * 0.5 + 0.25) / rate_mult;
         }
+        #[allow(clippy::float_cmp)]
+        if !keyboard_steers && toward_centre && controller.pad_return_ratio != 1.0 {
+            centring_rate *= controller.pad_return_ratio;
+        }
         let initial = self.steering.get(raw, dt, rate_mult * centring_rate);
         let abs_initial = self.abs_steering.get(raw.abs(), dt, rate_mult * centring_rate);
 
@@ -1187,8 +1226,37 @@ impl SteeringAssist {
         let slide_rate = if raw_slide < self.slide_catch.state { 0.5 } else { 1.0 };
         let slide = self.slide_catch.get(raw_slide, dt, slide_rate) * mid_speed_fade;
 
-        let processed = js::clamp(initial * limit * (1.0 - slide) + self_steer - abs_initial * self_steer * (1.0 - slide), -1.0, 1.0);
+        let mut assisted = initial * limit * (1.0 - slide) + self_steer - abs_initial * self_steer * (1.0 - slide);
+        if !keyboard_steers && controller.pad_yaw_steady > 0.0 {
+            assisted += self.yaw_steadying(car, assisted, controller.pad_yaw_steady, speed, lock_deg, abs_initial, dt);
+        }
+        let processed = js::clamp(assisted, -1.0, 1.0);
         js::clamp(lerp(initial, processed, assist_fade_in), -1.0, 1.0)
+    }
+}
+
+impl SteeringAssist {
+    /// The pad's yaw steadying (share of lock, + right) on top of the assisted steer `steer` (share of lock): a
+    /// road-wheel angle against the swing of the yaw rate that the steer's own swing does not ask for. Both swings are
+    /// the signal less its washed-out value, so it is zero in a steady corner and leaves the turn-in the steer asks
+    /// for alone. Scheduled in with speed, capped, and faded out as the stick nears full and the fronts their peak slip.
+    #[allow(clippy::too_many_arguments)]
+    fn yaw_steadying(&mut self, car: &AssistCarState, steer: f64, level: f64, speed: f64, lock_deg: f64, abs_stick: f64, dt: f64) -> f64 {
+        let r = car.yaw_rate_rad_s;
+        let delta = steer * car.max_steer_angle_rad;
+        let a = js::min(1.0, dt / PAD_YAW_STEADY_WASHOUT_S);
+        self.yaw_washed += (r - self.yaw_washed) * a;
+        self.steer_washed += (delta - self.steer_washed) * a;
+        // The steady yaw rate per road-wheel angle of a car that understeers so much
+        let v = js::max(speed, 1.0);
+        let gain = v / (car.wheelbase_m + PAD_YAW_STEADY_UNDERSTEER * v * v);
+        let swing = (r - self.yaw_washed) - gain * (delta - self.steer_washed);
+        let s = lerp_inv_sat(speed, PAD_YAW_STEADY_FROM_MS, PAD_YAW_STEADY_FULL_MS);
+        // In with speed, then growing with it as the car's own steer per yaw rate does
+        let schedule = s * s * (3.0 - 2.0 * s) * js::max(1.0, speed / PAD_YAW_STEADY_FULL_MS);
+        let fade = (1.0 - clamp01(abs_stick)) * (1.0 - lerp_inv_sat(car.slip.front_nd_slip, PAD_YAW_STEADY_SLIP_FADE[0], PAD_YAW_STEADY_SLIP_FADE[1]));
+        let cap = PAD_YAW_STEADY_CAP_SHARE * lock_deg;
+        js::clamp(-level * schedule * PAD_YAW_STEADY_DEG_PER_RAD_S * swing, -cap, cap) * fade / lock_deg
     }
 }
 
@@ -1717,5 +1785,186 @@ mod tests {
             assert_eq!(*l, -*r);
         }
         assert!(right[199] > 0.05 && right[199] <= 1.0, "{}", right[199]);
+    }
+
+    /// A pad, key or wheel trace through the assist at `speed` (m/s): a step, a flick, a weave and a slide, with a
+    /// yaw rate that swings after the steer the way a car's does.
+    fn assist_trace(cfg: &DriverAidsConfig, speed: f64, device: &str) -> Vec<f64> {
+        let mut a = SteeringAssist::default();
+        let (mut yaw, mut yaw_rate, mut out) = (0.0_f64, 0.0_f64, Vec::new());
+        let mut last = 0.0_f64;
+        for i in 0..2500_u32 {
+            let t = f64::from(i) * 0.002;
+            let stick = if t < 1.0 {
+                0.2
+            } else if t < 1.3 {
+                1.0
+            } else if t < 1.6 {
+                -1.0
+            } else if t < 3.6 {
+                0.2 * det64::sin(core::f64::consts::PI * t)
+            } else {
+                0.6
+            };
+            // Past 4 s the fronts slide
+            let nd = if t > 4.0 { 0.6 + 0.4 * (t - 4.0) } else { 0.3 };
+            let inputs = match device {
+                "pad" => SteeringInputs { pad: Some(stick), keys: Some(0.0), ..SteeringInputs::default() },
+                "keys" => SteeringInputs { keys: Some(sign(stick)), pad: Some(0.0), ..SteeringInputs::default() },
+                _ => SteeringInputs { analog: Some(stick), rim: true, ..SteeringInputs::default() },
+            };
+            let car = AssistCarState {
+                vx_ms: speed,
+                vy_ms: -0.05 * yaw_rate * speed,
+                yaw_rate_rad_s: yaw_rate,
+                cg_to_front_axle_m: 1.4,
+                cg_to_rear_axle_m: 1.3,
+                wheelbase_m: 2.7,
+                max_steer_angle_rad: 0.3,
+                front_peak_slip_rad: 0.12,
+                brake: 0.0,
+                max_lateral_accel: 18.0,
+                slip: AxleSlip { front_slip_deg: nd * 7.0, front_nd_slip: nd, rear_nd_slip: 0.8 * nd, front_on_road: true, front_grounded: true, ..AxleSlip::default() },
+                front_compliance_rad: 0.004,
+            };
+            let s = a.steer(&inputs, 0.0, true, cfg, |_| car, 0.002);
+            // A lightly damped yaw mode at 2.2 Hz under the steer
+            let target = 0.3 * last * speed / (2.7 + 0.0026 * speed * speed);
+            let w = 2.0 * core::f64::consts::PI * 2.2;
+            yaw += (w * w * (target - yaw_rate) - 2.0 * 0.25 * w * yaw) * 0.002;
+            yaw_rate += yaw * 0.002;
+            last = s;
+            out.push(s);
+        }
+        out
+    }
+
+    /// FNV-1a over the trace's bits
+    fn trace_fingerprint(trace: &[f64]) -> u64 {
+        trace.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, v| v.to_bits().to_le_bytes().iter().fold(h, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)))
+    }
+
+    /// The traces' fingerprints before the pad's yaw steadying and return ratio existed
+    const TODAY: [(&str, f64, u64); 7] = [
+        ("pad", 25.0, 0x57bb_4db3_d42a_92c8),
+        ("pad", 55.0, 0x9ee6_ce2a_d371_798c),
+        ("pad", 75.0, 0xd622_7517_9bc6_07a9),
+        ("keys", 25.0, 0xcdd0_9652_3203_e1c4),
+        ("keys", 55.0, 0x88ed_4368_3475_e28f),
+        ("keys", 75.0, 0x53d6_e065_89a7_e6b0),
+        ("wheel", 75.0, 0xc5ec_f2ad_c99b_1e02),
+    ];
+
+    fn web_aids(controller_extra: &str) -> DriverAidsConfig {
+        DriverAidsConfig::from_json_str(&format!(
+            r#"{{"version":1,"steering":{{"gamepad_assist":true,"controller":{{"steering_rate":1{controller_extra}}}}}}}"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_pad_steadying_off_steers_as_today_bit_for_bit() {
+        let absent = web_aids("");
+        let zero = web_aids(r#","pad_yaw_steady":0,"pad_return_ratio":1"#);
+        let flat = DriverAidsConfig::from_json_str(r#"{"enabled":true,"pad_tuning":{"pad_yaw_steady":0,"pad_return_ratio":1}}"#).unwrap();
+        assert_eq!((absent.controller.pad_yaw_steady, absent.controller.pad_return_ratio), (0.0, 1.0));
+        assert_eq!(absent, zero);
+        let default = DriverAidsConfig { enabled: true, ..DriverAidsConfig::default() };
+        for cfg in [&default, &flat] {
+            for (device, speed, fp) in TODAY {
+                assert_eq!(trace_fingerprint(&assist_trace(cfg, speed, device)), fp, "{device} at {speed} m/s");
+            }
+        }
+    }
+
+    #[test]
+    fn the_pad_steadying_leaves_the_keys_the_wheel_and_low_speed_alone() {
+        let mut on = DriverAidsConfig { enabled: true, ..DriverAidsConfig::default() };
+        on.controller.pad_yaw_steady = 1.0;
+        on.controller.pad_return_ratio = 2.0;
+        for (device, speed, fp) in TODAY.iter().filter(|(d, ..)| *d != "pad") {
+            assert_eq!(trace_fingerprint(&assist_trace(&on, *speed, device)), *fp, "{device} at {speed} m/s");
+        }
+        // Below 120 km/h the steadying is nil: with the return ratio at 1 the pad steers as today
+        on.controller.pad_return_ratio = 1.0;
+        assert_eq!(trace_fingerprint(&assist_trace(&on, 25.0, "pad")), TODAY[0].2);
+        // At speed it steers, and the return ratio on its own changes the pad too
+        let off = DriverAidsConfig { enabled: true, ..DriverAidsConfig::default() };
+        let (a, b) = (assist_trace(&off, 75.0, "pad"), assist_trace(&on, 75.0, "pad"));
+        assert!(a.iter().zip(&b).any(|(x, y)| (x - y).abs() > 1e-3));
+        on.controller.pad_yaw_steady = 0.0;
+        on.controller.pad_return_ratio = 2.0;
+        assert_ne!(trace_fingerprint(&assist_trace(&on, 55.0, "pad")), TODAY[1].2);
+    }
+
+    #[test]
+    fn the_pad_steadying_is_capped_and_fades_at_full_stick() {
+        let car = AssistCarState {
+            vx_ms: 80.0,
+            vy_ms: 0.0,
+            yaw_rate_rad_s: 5.0,
+            cg_to_front_axle_m: 1.4,
+            cg_to_rear_axle_m: 1.3,
+            wheelbase_m: 2.7,
+            max_steer_angle_rad: 0.3,
+            front_peak_slip_rad: 0.12,
+            brake: 0.0,
+            max_lateral_accel: 18.0,
+            slip: AxleSlip { front_nd_slip: 0.3, ..AxleSlip::default() },
+            front_compliance_rad: 0.0,
+        };
+        let lock_deg = car.max_steer_angle_rad * RAD2DEG;
+        let kick = |stick: f64, nd: f64| {
+            let car = AssistCarState { slip: AxleSlip { front_nd_slip: nd, ..car.slip }, ..car };
+            SteeringAssist::default().yaw_steadying(&car, 0.0, 1.0, 80.0, lock_deg, stick, 0.002)
+        };
+        // A sudden swing to the right is met by a steer to the left, no more than the cap
+        assert_eq!(kick(0.0, 0.3), -PAD_YAW_STEADY_CAP_SHARE);
+        assert_eq!(kick(1.0, 0.3), 0.0);
+        assert_eq!(kick(0.0, 1.0), 0.0);
+        assert!((kick(0.5, 0.3) + 0.5 * PAD_YAW_STEADY_CAP_SHARE).abs() < 1e-15);
+    }
+
+    #[test]
+    fn the_pad_steadying_lets_a_steady_corner_be() {
+        // A held stick and a steady yaw rate: once the washouts settle the steadying adds nothing
+        let off = DriverAidsConfig { enabled: true, ..DriverAidsConfig::default() };
+        let mut on = off.clone();
+        on.controller.pad_yaw_steady = 1.0;
+        let car = AssistCarState {
+            vx_ms: 70.0,
+            vy_ms: -0.3,
+            yaw_rate_rad_s: 0.25,
+            cg_to_front_axle_m: 1.4,
+            cg_to_rear_axle_m: 1.3,
+            wheelbase_m: 2.7,
+            max_steer_angle_rad: 0.3,
+            front_peak_slip_rad: 0.12,
+            brake: 0.0,
+            max_lateral_accel: 18.0,
+            slip: AxleSlip { front_nd_slip: 0.4, front_on_road: true, front_grounded: true, ..AxleSlip::default() },
+            front_compliance_rad: 0.004,
+        };
+        let inputs = SteeringInputs { pad: Some(0.3), keys: Some(0.0), ..SteeringInputs::default() };
+        let (mut a, mut b) = (SteeringAssist::default(), SteeringAssist::default());
+        let (mut x, mut y) = (0.0, 0.0);
+        for _ in 0..1500 {
+            x = a.steer(&inputs, 0.0, true, &off, |_| car, 0.002);
+            y = b.steer(&inputs, 0.0, true, &on, |_| car, 0.002);
+        }
+        assert!((x - y).abs() < 1e-9, "{x} against {y}");
+    }
+
+    #[test]
+    fn the_pad_steadying_fields_are_checked() {
+        let on = web_aids(r#","pad_yaw_steady":0.5,"pad_return_ratio":1.5"#);
+        assert_eq!((on.controller.pad_yaw_steady, on.controller.pad_return_ratio), (0.5, 1.5));
+        let flat = DriverAidsConfig::from_json_str(r#"{"enabled":true,"pad_tuning":{"pad_yaw_steady":1,"pad_return_ratio":2}}"#).unwrap();
+        assert_eq!((flat.controller.pad_yaw_steady, flat.controller.pad_return_ratio), (1.0, 2.0));
+        for bad in [r#","pad_yaw_steady":1.5"#, r#","pad_yaw_steady":-0.1"#, r#","pad_return_ratio":0"#, r#","pad_return_ratio":-1"#, r#","pad_yaw_steady":"on""#] {
+            let json = format!(r#"{{"version":1,"steering":{{"controller":{{"steering_rate":1{bad}}}}}}}"#);
+            assert!(DriverAidsConfig::from_json_str(&json).is_err(), "{bad} was read");
+        }
+        assert!(DriverAidsConfig::from_json_str(r#"{"enabled":true,"pad_tuning":{"pad_return_ratio":0}}"#).is_err());
     }
 }

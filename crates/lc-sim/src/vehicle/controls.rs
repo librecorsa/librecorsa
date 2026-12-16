@@ -8,6 +8,7 @@ use super::step::VehicleEnv;
 use crate::js;
 use crate::auto_gearbox::{AutoShiftInput, auto_shift};
 use crate::config::GearPattern;
+use crate::v4::PhysicsModel;
 use crate::straight_mode_zones::{
     FLAP_PRESS_MAX_WAIT_S, FLAP_PRESS_REACH_M, LOW_GRIP_ZONE_DELAY_M, LapWindow, STRAIGHT_NOTICE_M, in_delayed_lap_window,
     in_lap_window, lap_window_for, merge_lap_windows,
@@ -185,7 +186,16 @@ impl VehiclePhysics {
         if g > 0 && (g < self.gear || (drum && from_neutral_moving)) {
             self.update_basis();
             let margin = self.config.gearbox.downshift.as_ref().and_then(|d| d.over_rev_rpm).unwrap_or(-200.0);
-            if self.road_rpm(g, None) > self.config.gearbox.gears.redline_rpm + margin {
+            let road = self.road_rpm(g, None);
+            // V4: the clutch brings the engine to the driven wheels' speed in the new gear, not the road's. A wheel
+            // spinning free (in the air, or in wheelspin) turns faster than the road, and its gear would over-rev
+            let meets = if self.model == PhysicsModel::V4 {
+                let gb = &self.config.gearbox;
+                js::max(road, self.driven_omega().abs() * gb.ratios[(g - 1) as usize] * gb.final_drive * RADS2RPM)
+            } else {
+                road
+            };
+            if meets > self.config.gearbox.gears.redline_rpm + margin {
                 return false;
             }
         }
