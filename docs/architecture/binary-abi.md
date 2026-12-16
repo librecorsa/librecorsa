@@ -38,9 +38,9 @@ Structs are listed with dependencies first: `SimSharedHeader`, `InputCommand`, `
 `HudFrame`, `TrackSectorEntry`, `TrackSectorFluxBuffer`, then `SimSharedBuffer`. Nested arrays flatten, so
 `[[f32;3];4]` is `kind=f32 count=12` and `[[CarPoseFrame;20];3]` is `kind=CarPoseFrame count=60`.
 
-The SHA-256 of the text (11,267 bytes) is pinned on both sides:
+The SHA-256 of the text (11,467 bytes) is pinned on both sides:
 
-    9912433e89d4f1f029d909eb7b835d7c6dbfa532f0cf2a44bf49399b1726e5c3
+    f6df5fee83278bb11e1a504c25e0e03da282d1937086839768b914d92fd5f5ac
 
 Any layout change means updating both sides, re-pinning the digest and bumping `ABI_VERSION`. The flag bits and the
 WebSocket frame header below are outside the fingerprint, because they move no struct offsets.
@@ -246,7 +246,8 @@ Every section offset is a multiple of 64.
 | 1040 | 8 | `state_hash_lo` | u64 |
 | 1048 | 4 | `road_pitch_rad` | f32 |
 | 1052 | 4 | `road_roll_rad` | f32 |
-| 1056 | 480 | `_reserved` | u8[480] |
+| 1056 | 48 | `tyre_grip_carcass_temp_c` | f32[12] |
+| 1104 | 432 | `_reserved` | u8[432] |
 
 ### TrackSectorEntry — 32 B, align 4
 

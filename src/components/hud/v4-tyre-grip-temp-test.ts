@@ -4,15 +4,15 @@
  *
  *  1. The share of the surface in the grip temperature, and the tread bulk's heat capacity, are V4's (lc-sim
  *     helpers.rs), and V4 reads its grip and writes its HUD frame as the HUD takes it back out (substep.rs,
- *     thermal.rs, lc-ai world.rs). Every car V4 drives has brush tyres; each car's compounds agree on the tread bulk's
- *     capacity share, which the page gives the HUD per car (the F1 2007 car's is its own, the rest the default).
+ *     thermal.rs, lc-ai world.rs: each strip's tread bulk in `tyre_grip_carcass_temp_c`). Every car V4 drives has brush
+ *     tyres, on every compound, as the page tells the HUD per car.
  *  2. A GT3 Medium (80-95 °C) at surface 60 °C over a 95 °C tread bulk grips near its best (84.5 °C): the HUD reads it
  *     in its window, in the window's colour, where the old 0.6 / 0.4 reading said 72 °C, cold.
  *  3. Wets and inters at their peak read in their window's colour, not cold; a strip's own surface still shows.
  *  4. The colours follow the fitted compound's window as the page's telemetry gives it (a pit stop's new compound), and
  *     the other tyre widgets' default without one.
- *  5. A tyre at one temperature through reads that temperature; a tyre that is not a brush tyre, its surface; the F1
- *     2007 car, with its own tread bulk capacity, its grip temperature.
+ *  5. A tyre at one temperature through reads that temperature; a tyre that is not a brush tyre, its surface; each
+ *     strip is read on its own tread bulk.
  *  6. The live game's HUD is untouched: the TS car still reports its own 0.6 / 0.4 figure, the TS car's grip reads the
  *     same share from the same place, and the V4 HUD's runtime and canvas layer are made only by V4's drive controller
  *     and V4's canvas overlay, on V4's runtime.
@@ -23,7 +23,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import type { CarTelemetry } from "@/types/f1";
 import { HudFrame, HudFrameView } from "@/lib/sim/transport/abi";
-import { GRIP_TEMP_SURFACE_SHARE, TYRE_SUBSURFACE_CAPACITY_SHARE, gripTempC, tyreGripLayers, v4TreadBulkMeanC, type TyreGripLayers } from "@/lib/sim/tyre-grip-temp";
+import { GRIP_TEMP_SURFACE_SHARE, TYRE_SUBSURFACE_CAPACITY_SHARE, gripTempC, tyreGripLayers, type TyreGripLayers } from "@/lib/sim/tyre-grip-temp";
 import { serializeCarConfigJson, v4HudTyreGrip } from "@/lib/v4-session-adapter";
 import { SabHudRuntime } from "./sab-hud-source";
 import { HudCanvasLayer, type Canvas2DLike } from "./hud-canvas-layer";
@@ -106,19 +106,20 @@ function rig(window: Window | undefined, layers: TyreGripLayers | null = null) {
   const layer = new HudCanvasLayer(ctx, rt, 1280, 720);
   let tick = 0;
   /**
-   * Every corner as V4 writes it (lc-sim thermal.rs, lc-ai world.rs): each strip's surface (inner, mid, outer), the
-   * liner under the tread in every bulk slot, and in the carcass slot the tread bulk's mean and the liner by their heat
-   * capacities
+   * Every corner as V4 writes it (lc-sim thermal.rs, lc-ai world.rs): each strip's surface (inner, mid, outer) and
+   * tread bulk under it (one figure, or one per strip), the liner under the tread in every bulk slot, and in the
+   * carcass slot the tread bulk's mean and the liner by their heat capacities
    */
-  const frame = (surf: [number, number, number], bulkC: number, linerC: number) => {
-    const subCap = layers?.subShare ?? TYRE_SUBSURFACE_CAPACITY_SHARE;
-    const coreCap = 1;
+  const frame = (surf: [number, number, number], bulk: number | [number, number, number], linerC: number) => {
+    const b = typeof bulk === "number" ? [bulk, bulk, bulk] : bulk;
+    const subCap = TYRE_SUBSURFACE_CAPACITY_SHARE;
     for (let c = 0; c < 4; c++) {
       for (let s = 0; s < 3; s++) {
         fv.set(F.tyre_surface_temp_c, surf[s], c * 3 + s);
+        fv.set(F.tyre_grip_carcass_temp_c, b[s], c * 3 + s);
         fv.set(F.tyre_bulk_temp_c, linerC, c * 3 + s);
       }
-      fv.set(F.tyre_carcass_temp_c, (subCap * bulkC + coreCap * linerC) / (subCap + coreCap), c);
+      fv.set(F.tyre_carcass_temp_c, (subCap * (b[0] + b[1] + b[2]) / 3 + linerC) / (subCap + 1), c);
     }
     fv.set(F.tick_seq, ++tick);
     rt.poll();
@@ -147,19 +148,12 @@ const inWindow = (tC: number, w: Window) => tC >= w[0] && tC <= w[1];
       [0, 1, 2].every((b) => substep.includes(`tyre.thermal.evaluate(w.band_carcass_temps_c[${b}] + k * (w.band_temps_c[${b}] - w.band_carcass_temps_c[${b}]))`))
   );
   const thermal = read("crates/lc-sim/src/vehicle/thermal.rs");
-  check(
-    "V4 writes back: the strips' carcass the tread bulk, the liner on every strip, the wheel's carcass the two by capacity",
-    thermal.includes("w.band_carcass_temps_c = c.t_bulk;") &&
-      thermal.includes("w.band_core_temps_c = [c.t_carcass; 3];") &&
-      thermal.includes("w.core_temp_c = (sub_cap * (c.t_bulk[0] + c.t_bulk[1] + c.t_bulk[2]) / 3.0 + core_cap * c.t_carcass) / (sub_cap + core_cap);")
-  );
+  check("V4 writes back each strip's tread bulk as the carcass its grip reads", thermal.includes("w.band_carcass_temps_c = c.t_bulk;"));
   const world = read("crates/lc-ai/src/world.rs");
   check(
-    "the HUD frame carries the strips' surface, the liner and the wheel's carcass (not the strips' tread bulk)",
+    "the HUD frame carries each strip's surface and the tread bulk its grip reads",
     world.includes("h.tyre_surface_temp_c[i] = x.band_temps_c.map(|c| c as f32);") &&
-      world.includes("h.tyre_bulk_temp_c[i] = x.band_core_temps_c.map(|c| c as f32);") &&
-      world.includes("h.tyre_carcass_temp_c[i] = x.core_temp_c as f32;") &&
-      !world.includes("band_carcass_temps_c")
+      world.includes("h.tyre_grip_carcass_temp_c[i] = x.band_carcass_temps_c.map(|c| c as f32);")
   );
   for (const car of ["amg_gt3", "lc26_tuned"]) {
     const json = read(`crates/lc-sim/data/${car}.json`);
@@ -177,12 +171,10 @@ const inWindow = (tC: number, w: Window) => tC >= w[0] && tC <= w[1];
     const given = v4HudTyreGrip(id as never);
     for (const [name, c] of Object.entries(json.tyreCompounds)) {
       const l = tyreGripLayers(c);
-      if (!given || !l.brush || l.brush !== given.brush || Math.abs(l.subShare - given.subShare) > 1e-12) odd.push(`${id}/${name}: ${JSON.stringify(l)} vs ${JSON.stringify(given)}`);
+      if (!given || !l.brush || l.brush !== given.brush) odd.push(`${id}/${name}: ${JSON.stringify(l)} vs ${JSON.stringify(given)}`);
     }
   }
   check(`every car V4 drives (${ids.length}): brush tyres, its compounds agreeing with what the HUD is given`, ids.length >= 30 && odd.length === 0, odd.slice(0, 3).join(" | "));
-  const f07 = v4HudTyreGrip("f1-2007");
-  check("the F1 2007 car's tread bulk share is its own (31.1 / 2000), the AMG's the default", f07 !== null && Math.abs(f07.subShare - 31.1 / 2000) < 1e-12 && v4HudTyreGrip("amg-gt3")?.subShare === TYRE_SUBSURFACE_CAPACITY_SHARE);
   check(
     "the page gives the HUD the driven car's tyres",
     /hud\.setTyreGrip\(v4HudTyreGrip\(this\.spawnedVehicle \?\? this\.opts\.car\(\)\.vehicle\)\);/.test(adapter)
@@ -253,19 +245,21 @@ const inWindow = (tC: number, w: Window) => tC >= w[0] && tC <= w[1];
 {
   const spawn = rig(amg.medium).frame([28, 28, 28], 28, 28);
   check("a tyre at 28 °C through (a cold spawn) reads 28 °C", spawn.t.tireTempsC.every((x) => x === 28) && spawn.t.tireBandTempsC!.every((b) => b.every((x) => x === 28)), spawn.t.tireTempsC.join(","));
-  check("the tread bulk's mean comes back out of the wheel's carcass", Math.abs(v4TreadBulkMeanC((0.62 * 95 + 90) / 1.62, 90) - 95) < 1e-9);
   check("not a brush tyre: its surface", gripTempC(95, 60, false) === 60 && gripTempC(95, 60) === 95 + GRIP_TEMP_SURFACE_SHARE * (60 - 95));
 }
 
 {
-  const f07 = v4HudTyreGrip("f1-2007")!;
-  const { t } = rig(undefined, f07).frame([60, 60, 60], 95, 90);
-  check("the F1 2007 car (its own bulk share) at surface 60 / tread 95 reads 84.5 °C", Math.abs(t.tireTempsC[0] - 84.5) <= 0.5, t.tireTempsC.join(","));
-  const off = rig(undefined, f07);
-  off.rt.setTyreGrip(null);
-  const wrong = off.frame([60, 60, 60], 95, 90);
-  check("(read with the default share it would be off by over 2 °C)", Math.abs(wrong.t.tireTempsC[0] - 84.5) > 2, `${wrong.t.tireTempsC[0]}`);
-  const flat = rig(undefined, { brush: false, subShare: 0.62 }).frame([60, 61, 62], 95, 90);
+  // inner, mid, outer: the same surface, a tread bulk 80 / 90 / 100 °C
+  const { t } = rig(amg.medium).frame([60, 60, 60], [80, 90, 100], 85);
+  const g = (b: number) => Math.round(b + GRIP_TEMP_SURFACE_SHARE * (60 - b));
+  check(
+    "each strip read on its own tread bulk (FR inner to outer, FL mirrored)",
+    t.tireBandTempsC![1].join(",") === [g(80), g(90), g(100)].join(",") && t.tireBandTempsC![0].join(",") === [g(100), g(90), g(80)].join(",") && t.tireTempsC[0] === g(90),
+    JSON.stringify(t.tireBandTempsC)
+  );
+  const f07 = rig(undefined, v4HudTyreGrip("f1-2007")).frame([60, 60, 60], 95, 90);
+  check("the F1 2007 car (its own tread bulk capacity) at surface 60 / tread 95 reads 84.5 °C too", Math.abs(f07.t.tireTempsC[0] - 84.5) <= 0.5, f07.t.tireTempsC.join(","));
+  const flat = rig(undefined, { brush: false }).frame([60, 61, 62], 95, 90);
   check("a car without brush tyres: its surface", flat.t.tireTempsC[0] === 61 && flat.t.tireBandTempsC![1].join(",") === "60,61,62", JSON.stringify(flat.t.tireBandTempsC));
 }
 

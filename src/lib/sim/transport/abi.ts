@@ -40,7 +40,7 @@ export const SAB_FFB_RING_OFFSET = 22_784;
 export const SAB_TOTAL_BYTES = 23_808;
 
 /** SHA-256 of `layoutFingerprintText()`, pinned in abi.rs (`PINNED_LAYOUT_SHA256`) */
-export const EXPECTED_ABI_SHA256 = '9912433e89d4f1f029d909eb7b835d7c6dbfa532f0cf2a44bf49399b1726e5c3';
+export const EXPECTED_ABI_SHA256 = 'f6df5fee83278bb11e1a504c25e0e03da282d1937086839768b914d92fd5f5ac';
 
 // ---- field tables
 
@@ -253,7 +253,8 @@ export const HudFrame = defineStruct('HudFrame', 1536, 64, [
   ['state_hash_lo', 1040, 'u64', 1],
   ['road_pitch_rad', 1048, 'f32', 1],
   ['road_roll_rad', 1052, 'f32', 1],
-  ['_reserved', 1056, 'u8', 480],
+  ['tyre_grip_carcass_temp_c', 1056, 'f32', 12],
+  ['_reserved', 1104, 'u8', 432],
 ] as const);
 
 export const TrackSectorEntry = defineStruct('TrackSectorEntry', 32, 4, [
