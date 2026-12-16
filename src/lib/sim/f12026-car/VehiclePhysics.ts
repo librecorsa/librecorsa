@@ -2506,6 +2506,16 @@ export class VehiclePhysics {
     return most;
   }
 
+  /**
+   * `tyreWearToCliff` for tread worn elsewhere (another sim's): `treadGone(i)` is wheel i's (FL, FR, RL, RR) worn share
+   * 0..1, over the cliff of this car's compound on that axle
+   */
+  public tyreWearToCliffOf(treadGone: (wheel: number) => number): number {
+    let most = 0;
+    for (let i = 0; i < 4; i++) most = Math.max(most, treadGone(i) / this.tyres[this.wheels[i].isFront ? 0 : 1].wearCliff);
+    return most;
+  }
+
   public setCompound(compound: PhysicsTyreCompound): void {
     this.compound = compound;
     this.tyres = this.tyreRuntimes(compound);

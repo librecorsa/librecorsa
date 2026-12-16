@@ -11,6 +11,7 @@
  *
  * No DOM; three.js only through the TS car.
  */
+import type { RaceFuelLoad } from "./race-fuel";
 import type * as THREE from "three";
 import type { BuiltTrackData } from "@/lib/track-data";
 import type { CarTelemetry, ControlInputs } from "@/types/f1";
@@ -45,6 +46,10 @@ export interface V4FieldPort {
    */
   readonly capMs: Float64Array;
   readonly biasM: Float64Array;
+  /** Tread gone of each grid place's tyres at V4's newest field frame (FL FR RL RR, 0..255; absent: none) */
+  readonly carTyreWear?: Uint8Array;
+  /** Grid place `slot`'s race fuel for V4 (kg, burnt as it drives), sent once its car is there */
+  setCarFuel?(slot: number, kg: number): void;
 }
 
 export class V4FieldCar extends F12026CarSim {
@@ -99,6 +104,20 @@ export class V4FieldCar extends F12026CarSim {
     this.port?.place(this.slot, this);
   }
 
+  /** A race's fuel: the TS car's load, and V4's car given the same (the player's goes as its session's: see V4FieldPlayerCar) */
+  override setRaceFuel(load: RaceFuelLoad | null): void {
+    super.setRaceFuel(load);
+    if (load && this.slot > 0) this.port?.setCarFuel?.(this.slot, this.telemetry.fuelKg);
+  }
+
+  /** V4 wears the tyres: the most worn over the cliff of this car's compound (as the TS car's own), for the AI's stops */
+  override tyreWearToCliff(): number {
+    const wear = this.port.carTyreWear;
+    if (!wear) return 0;
+    const at = this.slot * 4;
+    return this.vehicle.tyreWearToCliffOf((i) => wear[at + i] / 255);
+  }
+
   /** Contact between cars is V4's */
   override applyRigidBodyCollision(_posDeltaX: number, _posDeltaZ: number, _velDeltaX: number, _velDeltaZ: number, _yawRateDeltaRadS: number): void {}
 }
@@ -139,6 +158,12 @@ export class V4FieldPlayerCar extends V4FieldCar {
     if (!this.player) return;
     this.player.teleportToDistance?.(sMeters, speedMs, lateral, keepTyres);
     this.respawn();
+  }
+
+  /** The race's fuel is the player's car's: V4's car 0 is given it as the session's (`setRaceFuel`, with the garage's offset) */
+  override setRaceFuel(load: RaceFuelLoad | null): void {
+    super.setRaceFuel(load);
+    this.player?.setRaceFuel?.(load);
   }
 
   override teleportToTurn(turnNumber: number): void {
