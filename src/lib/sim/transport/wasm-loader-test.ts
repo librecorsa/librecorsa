@@ -215,11 +215,17 @@ async function loading(): Promise<void> {
 
 // ---- 4. worker safety
 async function workerSafety(): Promise<void> {
-  await run('wasm-loader.ts imports only abi.ts and touches no DOM or three.js', () => {
+  await run('wasm-loader.ts loads only abi.ts and touches no DOM or three.js', () => {
     const src = readFileSync(path.join(here, 'wasm-loader.ts'), 'utf8');
     const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     const imports = [...code.matchAll(/^\s*import\b[^'"]*['"]([^'"]+)['"]/gm)].map((m) => m[1]);
-    check('imports only ./abi', imports.length === 1 && imports[0] === './abi', imports.join(','));
+    // `import type` is erased from the build: only the session inputs' types (a module with no imports of its own)
+    const typeOnly = [...code.matchAll(/^\s*import\s+type\b[^'"]*['"]([^'"]+)['"]/gm)].map((m) => m[1]);
+    const loaded = imports.filter((m) => !typeOnly.includes(m));
+    check('loads only ./abi', loaded.length === 1 && loaded[0] === './abi', loaded.join(','));
+    check('types only from ./session-inputs', typeOnly.every((m) => m === './session-inputs'), typeOnly.join(','));
+    const inputs = readFileSync(path.join(here, 'session-inputs.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    check('./session-inputs imports nothing', !/^\s*import\b/m.test(inputs));
     check('no require()', !/\brequire\(/.test(code));
     check('no three.js', !/three/i.test(code));
     check('no DOM globals', !/\b(window|document|HTMLElement|HTMLCanvasElement|requestAnimationFrame|localStorage|sessionStorage)\b/.test(code));
