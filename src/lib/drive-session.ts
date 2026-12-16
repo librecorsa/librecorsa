@@ -122,7 +122,7 @@ import { opponentLiveryOf, SimVisualFxManager } from "@/lib/sim/visual-fx";
 import { AiOpponentField, raceDriversFor, type AiDriverDef } from "@/lib/sim/ai-opponents";
 import { F12026CarSim } from "@/lib/sim/f12026-car/F12026CarSim";
 import { V4AiField } from "@/lib/sim/v4-ai-field";
-import { V4FieldCar, V4FieldPlayerCar } from "@/lib/sim/v4-field-car";
+import { followPlacements, V4FieldCar, V4FieldPlayerCar } from "@/lib/sim/v4-field-car";
 import { V4FieldLink } from "@/lib/v4-field-link";
 import { requiresTwoDryCompounds, resolveRaceRules } from "@/lib/sim/race-rules";
 import { rulesForSetup, startAiRace, type RaceSetup } from "@/lib/sim/race-setup";
@@ -2174,6 +2174,18 @@ export class DriveSession {
       car.applyChassisSetup?.(chassis);
       carSetup = { tireCompound: car.tireCompound, tyreSetup: initialTyreSetup, defaultTyreSetup: tyreDefaults, chassisSetup: chassis };
       carDials = factoryTuner(car.getLiveTunerState?.() ?? car.telemetry.liveTuner);
+      // V4: wherever the car is put back (a tow to the pits, a rejoin, a room qualifying's pit box), V4's car 0 goes too,
+      // on its next frame; not while a flashback brings V4's whole world back, car 0 with it
+      if (v4Requested) {
+        followPlacements(
+          car,
+          () => {
+            v4Play?.respawn();
+            v4PitLane.respawned();
+          },
+          () => v4WorldRestoring
+        );
+      }
       return car;
     };
     /** The last car's setup as the garage shows it (createCar's) */
@@ -2229,6 +2241,8 @@ export class DriveSession {
      * it is spawned on the circuit's colliders, and the HUD reads its buffer
      */
     let v4Play: V4PlaySession | null = null;
+    /** A flashback is bringing V4's whole world back (its car 0 with it): the player's car put back is not respawned */
+    let v4WorldRestoring = false;
     /**
      * The damage level the page judges the player's car by, for V4's own damage: an AI race's, practice's (the Practice
      * Damage setting, where it is judged), else none. Set each driving frame
@@ -5868,8 +5882,13 @@ export class DriveSession {
       // Invalidate before and after restoring pose so both the worker's immediate placement report and local twin see it
       physics.invalidateLap?.();
       const playerPose = poseFromReplayCar(car);
-      if (physics.restorePose) physics.restorePose(playerPose);
-      else physics.teleportToDistance(targetS, playerPose.speedMs);
+      v4WorldRestoring = snapField?.restoresV4World === true;
+      try {
+        if (physics.restorePose) physics.restorePose(playerPose);
+        else physics.teleportToDistance(targetS, playerPose.speedMs);
+      } finally {
+        v4WorldRestoring = false;
+      }
       // The V4 sim's car goes back with it, at the pose and speed of then, on its next frame (a new car there: see respawn()),
       // unless the field brings back V4's whole world (its car 0 then comes back with it, as it was)
       if (!snapField?.restoresV4World) v4Play?.respawn();

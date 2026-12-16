@@ -19,6 +19,9 @@ import { type CarSimProfile, F12026CarSim } from "./f12026-car/F12026CarSim";
 import type { SimulatorCar } from "./simulator-car";
 import type { FollowedPose } from "./f12026-car/VehiclePhysics";
 
+/** What `restorePose` takes (simulator-car.ts) */
+type RestoredPose = Parameters<NonNullable<SimulatorCar["restorePose"]>>[0];
+
 /** A pose of a grid place, as the V4 pose bridge reads it (`CarPoseSlot`) */
 export interface V4FieldPose extends FollowedPose {
   readonly valid: boolean;
@@ -104,6 +107,12 @@ export class V4FieldCar extends F12026CarSim {
     this.port?.place(this.slot, this);
   }
 
+  /** Put back at a recorded pose (a rewind, a recovery): V4's car goes there too */
+  override restorePose(pose: RestoredPose): void {
+    super.restorePose(pose);
+    this.port?.place(this.slot, this);
+  }
+
   /** A race's fuel: the TS car's load, and V4's car given the same (the player's goes as its session's: see V4FieldPlayerCar) */
   override setRaceFuel(load: RaceFuelLoad | null): void {
     super.setRaceFuel(load);
@@ -172,4 +181,27 @@ export class V4FieldPlayerCar extends V4FieldCar {
     this.player.teleportToTurn?.(turnNumber);
     this.respawn();
   }
+
+  override restorePose(pose: RestoredPose): void {
+    super.restorePose(pose);
+    if (!this.player) return;
+    if (this.player.restorePose) this.player.restorePose(pose);
+    else this.player.teleportToDistance(pose.s ?? this.player.sMeters, pose.speedMs);
+    this.respawn();
+  }
+}
+
+/**
+ * The session's own car under V4: every `restorePose` of it (a tow to the pits, a rejoin, a room qualifying's pit box)
+ * is followed by `placed()`, V4's car 0 put where the TS car now is, so no caller of the session's has to remember it.
+ * Not while `quiet()` (a flashback that brings V4's whole world back, car 0 with it). A car with no `restorePose` is left
+ * as it is (its callers teleport it, and say so themselves)
+ */
+export function followPlacements(car: SimulatorCar, placed: () => void, quiet: () => boolean = () => false): void {
+  const own = car.restorePose;
+  if (!own) return;
+  car.restorePose = (pose) => {
+    own.call(car, pose);
+    if (!quiet()) placed();
+  };
 }

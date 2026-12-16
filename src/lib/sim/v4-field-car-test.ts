@@ -1,13 +1,15 @@
 /**
  * V4FieldCar (node --expose-gc --import tsx src/lib/sim/v4-field-car-test.ts): an AI car of a V4 field follows the
  * poses it is given (where it is, its place on the lap, its speeds and pedals), hands the field's racecraft on, places
- * V4's car where the field puts it, and takes no push from the field's contacts. On RISE Motordrome's track data
- * (public/, hosted: `npm run fetch-dev-content`).
+ * V4's car where the field puts it (a restored pose too, and the player's place respawns V4's car 0), and takes no push
+ * from the field's contacts; the session's car under V4 respawns V4's car 0 after each `restorePose`. On RISE
+ * Motordrome's track data (public/, hosted: `npm run fetch-dev-content`).
  */
 import { readFileSync } from "node:fs";
 import { createTrackSampleBuffer, getActiveTrackData, setActiveTrack, type RawTrackJson } from "../track-data";
 import { createLc26Sim } from "./f12026-car/Lc26Sim";
-import { V4FieldCar, type V4FieldPort, type V4FieldPose } from "./v4-field-car";
+import type { SimulatorCar } from "./simulator-car";
+import { followPlacements, V4FieldCar, V4FieldPlayerCar, type V4FieldPort, type V4FieldPose } from "./v4-field-car";
 
 let failures = 0;
 let checks = 0;
@@ -126,6 +128,57 @@ check("5. the field's push between cars does not move it", car.worldPosition.dis
 // 6. A teleport (the field's recovery): V4's car goes there too
 car.teleportToDistance(1000, 20);
 check("6. a teleport places V4's car", places.length === 2 && places[1] === 3);
+
+// 8. Put back at a recorded pose (a rewind, a recovery): the TS car is there, and V4's car of its grid place goes too
+{
+  const smp = track.getSampleAtDistance(1500);
+  places.length = 0;
+  car.restorePose({ x: smp.position.x, z: smp.position.z, yawRad: Math.atan2(smp.tangent.x, smp.tangent.z), speedMs: 0, s: 1500 });
+  check("8. restorePose places V4's car of the car's grid place", places.length === 1 && places[0] === 3, places.join());
+  check("8. the TS car is at the restored pose", Math.hypot(car.worldPosition.x - smp.position.x, car.worldPosition.z - smp.position.z) < 0.05);
+}
+
+// 9. The player's place in a V4 field: put back, the car the player drives goes there and V4's car 0 is respawned
+{
+  const restored: unknown[] = [];
+  let respawns = 0;
+  const player = {
+    sMeters: 0,
+    resetToStartGrid: () => undefined,
+    teleportToDistance: () => undefined,
+    restorePose: (p: unknown) => void restored.push(p),
+  } as unknown as SimulatorCar;
+  const me = V4FieldPlayerCar.ofPlayer(base, port, player, () => void respawns++);
+  respawns = 0;
+  places.length = 0;
+  const target = { x: 10, z: 20, yawRad: 0.5, speedMs: 0, s: 800, pitLane: true };
+  me.restorePose(target);
+  check("9. the player's car is put back at the same pose", restored.length === 1 && restored[0] === target);
+  // (its grid place 0 goes to the port as every placement's does; the link spawns no AI car there: v4-field-link.ts)
+  check("9. V4's car 0 is respawned there", respawns === 1 && places.every((p) => p === 0), `${respawns} ${places.join()}`);
+}
+
+// 10. The session's car under V4: every restorePose is followed by V4's car 0 going there, unless a world restore says not
+{
+  const calls: string[] = [];
+  let quiet = false;
+  const own = {
+    restorePose(this: { tag: string }, p: { s?: number }) {
+      calls.push(`own ${this.tag} ${p.s}`);
+    },
+    tag: "ts",
+  } as unknown as SimulatorCar;
+  followPlacements(own, () => void calls.push("placed"), () => quiet);
+  own.restorePose!({ x: 0, z: 0, yawRad: 0, speedMs: 0, s: 42 });
+  check("10. the car's own restorePose runs, on the car, then V4's car 0 follows", calls.join("|") === "own ts 42|placed", calls.join("|"));
+  calls.length = 0;
+  quiet = true;
+  own.restorePose!({ x: 0, z: 0, yawRad: 0, speedMs: 0, s: 7 });
+  check("10. a flashback that brings V4's world back: the car is put back, no respawn", calls.join("|") === "own ts 7", calls.join("|"));
+  const bare = { teleportToDistance: () => undefined } as unknown as SimulatorCar;
+  followPlacements(bare, () => void calls.push("x"));
+  check("10. a car with no restorePose is left without one", bare.restorePose === undefined);
+}
 
 // 7. What following allocates a frame (the field steps 19 of these every frame)
 {
