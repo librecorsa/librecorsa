@@ -878,6 +878,10 @@ pub mod hud_damage_flag {
     /// Bent front suspension pulls the car left, or right (the page's `steerPull`).
     pub const PULL_LEFT: u32 = 1 << 5;
     pub const PULL_RIGHT: u32 = 1 << 6;
+    /// V4: the engine lost power to an over-rev (a bent valve).
+    pub const ENGINE_DAMAGED: u32 = 1 << 7;
+    /// V4: the engine failed (over-rev or boiling coolant); the car is out.
+    pub const ENGINE_FAILED: u32 = 1 << 8;
 }
 
 /// [`HudFrame::ers_mode`]: the car's performance mode.
@@ -1229,6 +1233,8 @@ mod tests {
             (hud_damage_flag::TERMINAL, 16),
             (hud_damage_flag::PULL_LEFT, 32),
             (hud_damage_flag::PULL_RIGHT, 64),
+            (hud_damage_flag::ENGINE_DAMAGED, 128),
+            (hud_damage_flag::ENGINE_FAILED, 256),
         ];
         let aero_queue = [
             (aero_queue_flag::ZONE, 1),

@@ -28,6 +28,7 @@ use lc_sim::abi::{
     TrackSectorFluxBuffer, aero_mode, aero_queue_flag, hud_flag, input_flag, pose_flag, radar_flag,
 };
 use lc_sim::aero_wake::{AeroWakeState, WakeEmitterCar, evaluate_aero_wake_deficit};
+use lc_sim::vehicle::engine_health::EngineHealth;
 use lc_sim::config::builtin::{GarageError, GarageTables, builtin_car};
 use lc_sim::PhysicsModel;
 use lc_sim::serde_json;
@@ -372,6 +373,7 @@ impl CarSlot {
         let v = &mut self.vehicle;
         (v.damage_grip, v.damage_toe_rad) = vehicle_wheel_effects(e);
         v.damage_power_mult = e.power_mult;
+        v.radiator_block = e.radiator_block;
         v.set_aero_wake_state(with_damage_wake(self.wake, Some(e)), Some(self.wake.map_or(1.0, |w| w.drag_multiplier)), e.drag_mult);
     }
 
@@ -382,16 +384,18 @@ impl CarSlot {
         self.vehicle.set_aero_wake_state(with_damage_wake(wake, e.as_ref()), Some(wake.map_or(1.0, |w| w.drag_multiplier)), e.map_or(1.0, |d| d.drag_mult));
     }
 
-    /// A pit stop's repair: the damage and its effects off the car, and the car back in the race if the damage had
-    /// retired it (its autopilot's control reset). The damage dice go on as they were.
+    /// A pit stop's repair: the damage and its effects off the car (the radiator cleared), and the car back in the
+    /// race if the damage had retired it (its autopilot's control reset). The engine is not repaired: a car whose
+    /// engine failed stays out. The damage dice go on as they were.
     fn repair(&mut self) {
         self.damage.reset();
         self.vehicle.damage_grip = [1.0; 4];
         self.vehicle.damage_toe_rad = [0.0; 4];
         self.vehicle.damage_power_mult = 1.0;
+        self.vehicle.radiator_block = 0.0;
         let wake = self.wake;
         self.set_wake(wake);
-        if self.retired {
+        if self.retired && self.vehicle.engine_health.failed.is_none() {
             self.retired = false;
             if let Some(c) = self.control.as_mut() {
                 c.reset();
@@ -510,6 +514,8 @@ pub struct SimWorld {
     /// Race control's calls on each grid place (kept for a car spawned later).
     race_control: [RaceControl; MAX_GRID_CARS],
     damage_levels: [DamageLevel; MAX_GRID_CARS],
+    /// Per grid place: whether the engine can be harmed ([`Self::set_engine_wear`]); off.
+    engine_wear: [bool; MAX_GRID_CARS],
     live: [LiveControls; MAX_GRID_CARS],
 }
 
@@ -558,6 +564,7 @@ impl SimWorld {
             race_control: [RaceControl::default(); MAX_GRID_CARS],
             live: [LiveControls::default(); MAX_GRID_CARS],
             damage_levels: [DamageLevel::default(); MAX_GRID_CARS],
+            engine_wear: [false; MAX_GRID_CARS],
         }
     }
 
@@ -613,6 +620,9 @@ impl SimWorld {
             s.vehicle.damage_grip = [1.0; 4];
             s.vehicle.damage_toe_rad = [0.0; 4];
             s.vehicle.damage_power_mult = 1.0;
+            s.vehicle.radiator_block = 0.0;
+            // A new race, a sound engine
+            s.vehicle.engine_health = Default::default();
             let wake = s.wake;
             s.set_wake(wake);
             s.retired = false;
@@ -769,6 +779,13 @@ impl SimWorld {
                     }
                 }
                 let _ = slot.damage.register_impact(&DamageImpact { local_x, local_z, speed_ms, source: ImpactSource::Wall });
+            }
+            // A failed engine (V4) puts the car out
+            if slot.vehicle.engine_health.failed.is_some() && !slot.retired {
+                slot.retired = true;
+                if let Some(c) = slot.control.as_mut() {
+                    c.retire();
+                }
             }
             if slot.damage.pristine() {
                 continue;
@@ -1694,7 +1711,7 @@ fn pose_frame_of(slot: &CarSlot) -> CarPoseFrame {
 /// from the V4 wake (with or without an AI track).
 /// The HUD's damage readout (the page's `PlayerDamageStatus`): the body's zones, each corner's suspension, the damage
 /// overall and [`abi::hud_damage_flag`]'s punctures, car out and steering pull.
-fn write_hud_damage(h: &mut HudFrame, d: &CarDamage) {
+fn write_hud_damage(h: &mut HudFrame, d: &CarDamage, engine: &EngineHealth) {
     use abi::hud_damage_flag as f;
     h.damage_body = [d.front, d.rear, d.left, d.right].map(|x| x as f32);
     h.damage_suspension = d.suspension.map(|x| x as f32);
@@ -1707,6 +1724,11 @@ fn write_hud_damage(h: &mut HudFrame, d: &CarDamage) {
     }
     if d.terminal {
         bits |= f::TERMINAL;
+    }
+    if engine.failed.is_some() {
+        bits |= f::ENGINE_FAILED;
+    } else if engine.power_loss > 0.0 {
+        bits |= f::ENGINE_DAMAGED;
     }
     bits |= match d.steering_pull(STEERING_PULL_THRESHOLD_RAD) {
         Some(SteeringPull::Left) => f::PULL_LEFT,
@@ -1954,6 +1976,7 @@ impl SimWorld {
         self.live[idx].apply_to(&mut v, g.tables.is_some_and(|t| t.cockpit_diff));
         let energy = EnergyRules::at_spawn(self.overtaking[idx], self.race_control[idx], &mut v, speed_ms);
         let code = car_code_of(idx);
+        v.engine_wear = self.engine_wear[idx];
         let mut slot = CarSlot::new(v, core::str::from_utf8(&code).unwrap_or("CAR"), idx != 0, self.damage_levels[idx]);
         #[allow(clippy::cast_possible_truncation)]
         {
@@ -2242,6 +2265,21 @@ impl SimWorld {
         Ok(())
     }
 
+    /// Whether the engine of the car at grid place `car_idx` can be harmed (V4: over-rev, boiling coolant, a radiator
+    /// blocked by front damage; [`lc_sim::vehicle::engine_health`]), for the car there and every later spawn. Off by
+    /// default, and independent of the damage setting: off, the model is inert.
+    ///
+    /// # Errors
+    /// A bad index.
+    pub fn set_engine_wear(&mut self, car_idx: usize, on: bool) -> Result<(), String> {
+        let idx = grid_place(car_idx).map_err(|e| e.to_string())?;
+        self.engine_wear[idx] = on;
+        if let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
+            s.vehicle.engine_wear = on;
+        }
+        Ok(())
+    }
+
     /// Which V4 parts the car at grid place `car_idx` runs, and which it falls back to V3 for
     /// ([`lc_sim::v4::coverage`]); `None` for an empty place or a bad index.
     #[must_use]
@@ -2450,7 +2488,7 @@ impl SimWorld {
                 flags |= hud_flag::HAS_BATTERY;
             }
             h.flag_bits = flags;
-            write_hud_damage(&mut h, &slot.damage);
+            write_hud_damage(&mut h, &slot.damage, &v.engine_health);
             h.downforce_n = [v.aero_front_n as f32, (v.aero_down_n - v.aero_front_n) as f32];
             h.drag_n = v.aero_drag_n as f32;
             h.coolant_temp_c = v.coolant_temp_c as f32;
