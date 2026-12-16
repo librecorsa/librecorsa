@@ -945,6 +945,7 @@
     "exit": "Thoát",
     "lastRace": "Cuộc đua gần nhất",
     "lastMinutes": "{minutes} phút cuối",
+    "flashbackReach": "Flashback: {minutes} phút cuối",
     "showHud": "Hiện HUD phát lại",
     "hideHud": "Ẩn HUD phát lại",
     "highlights": "Pha nổi bật",

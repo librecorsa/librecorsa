@@ -1033,6 +1033,8 @@ export interface ReplayUi {
   kept?: boolean;
   /** The run outlasted the window: the replay is its last this many minutes (absent: the whole run) */
   windowMinutes?: number;
+  /** A flashback reaches back less than the race (a V4 race's snapshots): this many minutes */
+  flashbackReachMinutes?: number;
   /** The followed car at the replay's time, for the replay HUD (null: not in this frame) */
   view?: ReplayCarView | null;
   /** The recording's highlights (contacts, passes, trips off, slides, the fastest lap), for the timeline */
@@ -1904,6 +1906,9 @@ export class DriveSession {
       publishQualifying();
       // In the rain the AI cars lap slower, as they race (the reference laps are dry)
       const weather = Math.max(0.5, getTrackEnv().weatherPaceScale(physics));
+      // V4's own lap of the car, where its field has measured one since qualifying began
+      const v4RefS = q.field.refLapS;
+      if (v4RefS && v4RefS > 0) q.ref = { lapMs: Math.round(v4RefS * 1000), base: AUTOPILOT_REF_BASE, car: null, lap0: 0, simS: 0 };
       q.field.qualifying = {
         playerMs: q.session.bestMs,
         refLapMs: q.ref.lapMs !== null ? Math.round(q.ref.lapMs / weather) : null,
@@ -1921,7 +1926,11 @@ export class DriveSession {
       // The plan check on the line this car drives here (the road cars' own, where it passed theirs)
       const check = planCheckFor(vehicleNow, physics.racingLineId ?? "f1");
       let ref: NonNullable<typeof quali>["ref"];
-      if (check?.ok && check.physicsLapS > 0) {
+      const v4RefS = field.refLapS;
+      if (v4RefS && v4RefS > 0) {
+        // A V4 field's own lap of the car (V4's AI driver alone at full pace): the grid from V4's pace
+        ref = { lapMs: Math.round(v4RefS * 1000), base: AUTOPILOT_REF_BASE, car: null, lap0: 0, simS: 0 };
+      } else if (check?.ok && check.physicsLapS > 0) {
         ref = { lapMs: Math.round(check.physicsLapS * 1000), base: LINE_CHECK_REF_BASE, car: null, lap0: 0, simS: 0 };
       } else {
         // A copy of the car on the page, on its autopilot at full pace, alone on a flying lap
@@ -5671,6 +5680,7 @@ export class DriveSession {
         lapMarkers: rp.lapMarkers,
         kept: keptAside !== null,
         ...(rp.buffer.windowFull ? { windowMinutes: Math.round(rp.buffer.maxSeconds / 60) } : {}),
+        ...flashbackReachUi(),
         view: replayViewNow(),
         highlights: rp.highlights,
         reel: replayReel ? { index: replayReel.index, count: replayReel.windows.length } : null,
@@ -5700,6 +5710,12 @@ export class DriveSession {
       audio?.resync();
       return true;
     };
+    /** A field that rewinds by snapshots and reaches back less than the race: the player is told how far (minutes) */
+    const flashbackReachUi = (): { flashbackReachMinutes?: number } => {
+      const race = raceNow();
+      const reach = race.kind === "ai" ? race.field.flashbackReachS : undefined;
+      return typeof reach === "number" && replay.active ? { flashbackReachMinutes: Math.floor(reach / 60) } : {};
+    };
     const canFlashbackNow = (): boolean => {
       // The kept replay is a race already over: nothing to drive on from
       if (keptAside) return false;
@@ -5712,7 +5728,7 @@ export class DriveSession {
         qualifyingActive: quali !== null || multiplayerSync.activeQualifying !== null,
         inOnlineRoom: isInOnlineRoom(multiplayerSync.status, peersOnTrack),
         aiRacePhase: race.kind === "ai" ? race.field.phase : undefined,
-      });
+      }) && (race.kind !== "ai" || !race.field.flashbackRewindS || race.field.flashbackRewindS(Math.max(0, replayClockS - replay.timeS)) !== null);
     };
     const replayLastFocusPos = new THREE.Vector3();
     const replayLastFocusQuat = new THREE.Quaternion();
@@ -5833,10 +5849,18 @@ export class DriveSession {
     const flashbackReplay = (): boolean => {
       const rp = replay;
       if (!rp.active || !canFlashbackNow()) return false;
+      let rewindS = Math.max(0, replayClockS - rp.timeS);
+      // A field that rewinds by snapshots (V4) goes back to its newest one at or before the moment: the replay with it
+      const snapField = aiFieldOf(raceNow());
+      if (snapField?.flashbackRewindS) {
+        const snapped = snapField.flashbackRewindS(rewindS);
+        if (snapped === null) return false;
+        rewindS = snapped;
+        rp.timeS = Math.max(rp.buffer.startS, replayClockS - rewindS);
+      }
       const frame = rp.buffer.frameAt(rp.timeS);
       const car = frame?.cars.find((c) => c.id === "player");
       if (!car) return false;
-      const rewindS = Math.max(0, replayClockS - rp.timeS);
       const prevLapCount = physics.telemetry.lapCount;
       const crossedLine = (car.lap !== undefined && car.lap < prevLapCount) || (Boolean(car.outLap) && !physics.telemetry.outLap);
       const targetS = car.s ?? physics.sMeters;
@@ -5846,8 +5870,9 @@ export class DriveSession {
       const playerPose = poseFromReplayCar(car);
       if (physics.restorePose) physics.restorePose(playerPose);
       else physics.teleportToDistance(targetS, playerPose.speedMs);
-      // The V4 sim's car goes back with it, at the pose and speed of then, on its next frame (a new car there: see respawn())
-      v4Play?.respawn();
+      // The V4 sim's car goes back with it, at the pose and speed of then, on its next frame (a new car there: see respawn()),
+      // unless the field brings back V4's whole world (its car 0 then comes back with it, as it was)
+      if (!snapField?.restoresV4World) v4Play?.respawn();
       v4PitLane.respawned();
       wheelFfb.stop();
       physics.invalidateLap?.();

@@ -945,6 +945,7 @@
     "exit": "Quitter",
     "lastRace": "Dernière course",
     "lastMinutes": "Dern. {minutes} min",
+    "flashbackReach": "Flashback : dern. {minutes} min",
     "showHud": "Afficher le HUD du replay",
     "hideHud": "Masquer le HUD du replay",
     "highlights": "Temps forts",

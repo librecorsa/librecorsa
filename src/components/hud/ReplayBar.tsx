@@ -76,6 +76,8 @@ export interface ReplayBarProps {
   kept?: boolean;
   /** The run outlasted the replay's window: it holds the last this many minutes */
   windowMinutes?: number;
+  /** A flashback reaches back less than the replay does: this many minutes (absent: as far as the replay) */
+  flashbackReachMinutes?: number;
   /** The replay HUD (the followed car's speed, gear, place and inputs) is shown; with `onToggleHud`, its switch shows */
   hudShown?: boolean;
   onToggleHud?: () => void;
@@ -118,6 +120,7 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
   clip,
   kept = false,
   windowMinutes,
+  flashbackReachMinutes,
   hudShown = false,
   onToggleHud,
   highlights = [],
@@ -183,6 +186,7 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
     [tx]
   );
   const windowText = windowMinutes !== undefined ? tx("lastMinutes", { minutes: windowMinutes }) : null;
+  const reachText = flashbackReachMinutes !== undefined ? tx("flashbackReach", { minutes: flashbackReachMinutes }) : null;
   const markers = useMemo(
     () => lapMarkers.slice(0, 8).map((m) => ({ ...m, title: tx("jumpToLap", { lap: m.lap }), text: tx("lapMarker", { lap: m.lap }) })),
     [lapMarkers, tx]
@@ -372,6 +376,7 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
                 <span>{formatReplayClock(elapsedS)}</span>
                 {kept ? <span className={REPLAY_TAG}>{L.lastRace}</span> : null}
                 {windowText && !reelCaption ? <span className={REPLAY_TAG}>{windowText}</span> : null}
+                {reachText && !reelCaption ? <span className={REPLAY_TAG}>{reachText}</span> : null}
                 {reelCaption ? (
                   <span role="status" className={`${REPLAY_TAG} min-w-0 truncate`}>
                     {reelCaption}

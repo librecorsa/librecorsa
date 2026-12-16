@@ -945,6 +945,7 @@
     "exit": "Çık",
     "lastRace": "Son yarış",
     "lastMinutes": "Son {minutes} dk",
+    "flashbackReach": "Flashback: son {minutes} dk",
     "showHud": "Tekrar HUD’unu göster",
     "hideHud": "Tekrar HUD’unu gizle",
     "highlights": "Öne çıkanlar",

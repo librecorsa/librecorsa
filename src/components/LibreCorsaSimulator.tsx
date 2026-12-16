@@ -4367,6 +4367,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
                   lapMarkers: replayUi.lapMarkers,
                   kept: replayUi.kept,
                   windowMinutes: replayUi.windowMinutes,
+                  flashbackReachMinutes: replayUi.flashbackReachMinutes,
                   hudShown: settings.hud.replayHud,
                   onToggleHud: handleToggleReplayHud,
                   highlights: replayUi.highlights,

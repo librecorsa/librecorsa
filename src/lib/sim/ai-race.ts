@@ -112,6 +112,20 @@ export interface AiRace {
   readonly worker?: WorkerRaceView;
   /** Rewinds AI cars and race clocks to a recorded Flashback frame, and invalidates the player's current race lap */
   restoreField?(poses: readonly FieldCarRestorePose[], rewindS: number): void;
+  /**
+   * A field that rewinds by snapshots (V4): the rewind it makes for one of `rewindS` (s), back to its newest snapshot
+   * at or before then; null when it keeps none that far back. Absent: any rewind
+   */
+  flashbackRewindS?(rewindS: number): number | null;
+  /** How far back a flashback reaches now (s) where that is not back to the race's start (null: it is) */
+  readonly flashbackReachS?: number | null;
+  /** A flashback brings back the V4 world, the player's car 0 included */
+  readonly restoresV4World?: boolean;
+  /**
+   * The field's own flying lap of its car, alone at full pace (s): the qualifying grid's reference (V4's `measure_lap`;
+   * null until measured). Absent: the session's (the line check's lap, or a copy of the car on its autopilot)
+   */
+  readonly refLapS?: number | null;
   /** The session has left the race (another race, practice) */
   dispose?(): void;
 }

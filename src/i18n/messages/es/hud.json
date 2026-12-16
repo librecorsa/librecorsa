@@ -945,6 +945,7 @@
     "exit": "Salir",
     "lastRace": "Última carrera",
     "lastMinutes": "Últimos {minutes} min",
+    "flashbackReach": "Flashback: últimos {minutes} min",
     "showHud": "Mostrar el HUD de repetición",
     "hideHud": "Ocultar el HUD de repetición",
     "highlights": "Destacados",

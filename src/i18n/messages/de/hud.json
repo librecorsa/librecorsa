@@ -945,6 +945,7 @@
     "exit": "Beenden",
     "lastRace": "Letztes Rennen",
     "lastMinutes": "Letzte {minutes} min",
+    "flashbackReach": "Flashback: letzte {minutes} min",
     "showHud": "Replay-HUD einblenden",
     "hideHud": "Replay-HUD ausblenden",
     "highlights": "Highlights",

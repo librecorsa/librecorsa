@@ -945,6 +945,7 @@
     "exit": "离开",
     "lastRace": "上一场赛事",
     "lastMinutes": "最后 {minutes} 分钟",
+    "flashbackReach": "回溯：最后 {minutes} 分钟",
     "showHud": "显示重播 HUD",
     "hideHud": "隐藏重播 HUD",
     "highlights": "精彩瞬间",

@@ -945,6 +945,7 @@
     "exit": "Keluar",
     "lastRace": "Balapan terakhir",
     "lastMinutes": "{minutes} mnt terakhir",
+    "flashbackReach": "Flashback: {minutes} mnt terakhir",
     "showHud": "Tampilkan HUD tayangan ulang",
     "hideHud": "Sembunyikan HUD tayangan ulang",
     "highlights": "Sorotan",

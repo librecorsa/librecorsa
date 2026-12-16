@@ -945,6 +945,7 @@
     "exit": "나가기",
     "lastRace": "지난 레이스",
     "lastMinutes": "마지막 {minutes}분",
+    "flashbackReach": "플래시백: 마지막 {minutes}분",
     "showHud": "리플레이 HUD 표시",
     "hideHud": "리플레이 HUD 숨기기",
     "highlights": "하이라이트",

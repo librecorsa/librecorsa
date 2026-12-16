@@ -945,6 +945,7 @@
     "exit": "خروج",
     "lastRace": "آخر سباق",
     "lastMinutes": "آخر {minutes} د",
+    "flashbackReach": "Flashback: آخر {minutes} د",
     "showHud": "إظهار HUD الإعادة",
     "hideHud": "إخفاء HUD الإعادة",
     "highlights": "أبرز اللحظات",
