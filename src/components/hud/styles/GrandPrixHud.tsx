@@ -38,7 +38,7 @@ import { aeroReadout } from "../aero-label";
 import { isOpenWheelCode } from "@/components/ui/badges/class-colors";
 import { ersButtons } from "../ers-buttons";
 import { ProximityRadar } from "../ProximityRadar";
-import { anchor, formatOnce, gearLabel, MiniMap, type HudDesignProps } from "./hud-style-parts";
+import { anchor, formatOnce, gearLabel, MiniMap, radarBlipsOrSample, type HudDesignProps } from "./hud-style-parts";
 import palette from "./grand-prix.module.css";
 import { HaloCluster } from "./grand-prix-halo";
 import { useDisplayLap } from "./third-party-parts";
@@ -681,9 +681,9 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
           </div>
         ) : null}
 
-        {showRadar !== false && t.radar?.length ? (
-          <div className="absolute bottom-4 left-1/2 -translate-x-1/2">
-            <ProximityRadar blips={t.radar} />
+        {showRadar !== false && radarBlipsOrSample(t.radar).length ? (
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2" style={anchor(scale, "center")}>
+            <ProximityRadar blips={radarBlipsOrSample(t.radar)} forceVisible={!t.radar?.length} />
           </div>
         ) : null}
       </div>
@@ -874,9 +874,9 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
         </div>
       ) : null}
 
-      {showRadar !== false && t.radar?.length ? (
-        <div className="absolute bottom-28 left-1/2 -translate-x-1/2">
-          <ProximityRadar blips={t.radar} />
+      {showRadar !== false && radarBlipsOrSample(t.radar).length ? (
+        <div className="absolute bottom-28 left-1/2 -translate-x-1/2" style={anchor(scale, "center")}>
+          <ProximityRadar blips={radarBlipsOrSample(t.radar)} forceVisible={!t.radar?.length} />
         </div>
       ) : null}
     </div>

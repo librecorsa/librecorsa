@@ -245,6 +245,14 @@ export const anchor = (scale: number | undefined, origin: string): React.CSSProp
 };
 
 /**
+ * A layout's own proximity radar: its blips, or in the layout editor with no car near a sample one, so the radar is
+ * there to move and size (it draws nothing with no car within its range)
+ */
+export const radarBlipsOrSample = (radar: CarTelemetry["radar"]): NonNullable<CarTelemetry["radar"]> =>
+  radar && radar.length > 0 ? radar : activeHudEditMode ? EDITOR_RADAR_BLIPS : (radar ?? []);
+const EDITOR_RADAR_BLIPS: NonNullable<CarTelemetry["radar"]> = [{ x: 2.2, z: -1.2, yaw: 0, color: "#ef4444" }];
+
+/**
  * Whether a corner group is drawn at all: shown, or in the layout editor (where a hidden one is drawn faint so it can
  * be shown again). A layout skips the work of one that is not.
  */

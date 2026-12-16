@@ -882,7 +882,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
       {(hud?.radar !== false || editMode) && !ownRadar && !hudHidden && !lightsPhase && !phone ? (
         <div
           className="absolute top-[58%] left-1/2 -translate-x-1/2 -translate-y-1/2"
-          style={anchor(undefined, "center")}
+          style={anchor(scale, "center")}
         >
           {/* Nothing is drawn until a car comes within 25 m: with none near, the blips cost no render */}
           {live(
