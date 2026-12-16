@@ -307,7 +307,14 @@ const r601 = triageIssue({
     "### Permission to use it", "", "The license allows it",
   ].join("\n"),
 });
-check("Sketchfab car closes (model only, no physics or sounds)", r601.action === "close" && r601.reason === "model-only-car" && (r601.comment ?? "").includes("physics, sounds"), r601.reason);
+check("Sketchfab car: asks for physics and sound files, stays open", r601.action === "needs_more_info" && r601.reason === "model-only-car" && r601.addLabels.join() === "needs-car-files" && (r601.comment ?? "").includes("engine sounds"), r601.reason);
+const r601NoPerm = triageIssue({
+  title: "[Car request] RB22 2026",
+  labels: ["content-request"],
+  authorAssociation: "NONE",
+  body: "### Car or track?\n\nCar\n\n### Model link\n\nhttps://sketchfab.com/3d-models/x-0a3d24a58e0549d591a5a48c22eec383\n\n### Creator / modder\n\nSomeone\n\n### License\n\nDon't know\n\n### Permission to use it\n\nNot asked yet",
+});
+check("Sketchfab car without permission still closes for permission first", r601NoPerm.action === "close" && r601NoPerm.reason === "needs-permission", r601NoPerm.reason);
 check("Model-only car comment has no risky links", findRiskyLinks(r601.comment ?? "").length === 0);
 
 const rSkfbTrack = triageIssue({

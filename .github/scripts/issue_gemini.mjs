@@ -561,7 +561,7 @@ export async function runGeminiTriage({ github, owner, repo, issueNumber, apiKey
 /**
  * Closes `possible-duplicate` issues whose Gemini comment is at least DUPLICATE_GRACE_DAYS old and that nobody
  * (other than bots) has replied to since. A reply, or a maintainer removing the label, keeps an issue open.
- * Run once a day by the `close-duplicates` job.
+ * Run once a day by the `daily-cleanup` job.
  */
 export async function closeStaleDuplicates({ github, owner, repo, now = Date.now(), dryRun = false, log = console.log }) {
   const issues = await github.paginate(github.rest.issues.listForRepo, { owner, repo, state: "open", labels: "possible-duplicate", per_page: 100 });
@@ -595,6 +595,79 @@ export async function closeStaleDuplicates({ github, owner, repo, now = Date.now
     await github.rest.issues
       .update({ owner, repo, issue_number: issue.number, state: "closed", state_reason: "duplicate" })
       .catch(() => github.rest.issues.update({ owner, repo, issue_number: issue.number, state: "closed", state_reason: "not_planned" }));
+  }
+  return closed;
+}
+
+// ---------------------------------------------------------------- daily: model-only car requests
+
+const CAR_FILES_MARKER = "<!-- librecorsa-triage:needs-car-files -->";
+/** "The files don't exist" at or above this closes the request; below it, a reply goes to a maintainer. */
+const NO_FILES_THRESHOLD = 0.8;
+
+/**
+ * Car requests linking a model-only site (Sketchfab) were asked by the rules for physics and sound files
+ * (`needs-car-files`). Once a day: close those with no reply after DUPLICATE_GRACE_DAYS days, and those whose
+ * reporter answered that the files don't exist (judged by Gemini Decision when `gemini` is given). Any other reply
+ * takes the label off and leaves the request for a maintainer; so does a comment from anyone else.
+ * @param {{ github: any; owner: string; repo: string; gemini?: { decide: (input: any, questions: any) => Promise<any> } | null; now?: number; dryRun?: boolean; log?: (m: string) => void }} args
+ */
+export async function closeModelOnlyCars({ github, owner, repo, gemini = null, now = Date.now(), dryRun = false, log = console.log }) {
+  const issues = await github.paginate(github.rest.issues.listForRepo, { owner, repo, state: "open", labels: "needs-car-files", per_page: 100 });
+  const closed = [];
+  for (const issue of issues) {
+    if (issue.pull_request) continue;
+    const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: issue.number, per_page: 100 });
+    const asked = [...comments].reverse().find((c) => c.user?.type === "Bot" && (c.body ?? "").includes(CAR_FILES_MARKER));
+    if (!asked) continue;
+    const askedAt = Date.parse(asked.created_at);
+    const replies = comments.filter((c) => c.user?.type !== "Bot" && Date.parse(c.created_at) > askedAt);
+    const author = issue.user?.login;
+
+    let close = false;
+    if (replies.length === 0) {
+      close = now - askedAt >= DUPLICATE_GRACE_DAYS * 86400_000;
+      if (!close) continue;
+      log(`#${issue.number}: no reply in ${DUPLICATE_GRACE_DAYS} days`);
+    } else if (replies.some((c) => c.user?.login !== author) || !gemini) {
+      log(`#${issue.number}: ${gemini ? "someone else replied" : "reporter replied (no Gemini key to read it)"}, leaving it for a maintainer`);
+      if (!dryRun) await github.rest.issues.removeLabel({ owner, repo, issue_number: issue.number, name: "needs-car-files" }).catch(() => {});
+      continue;
+    } else {
+      const answers = await gemini.decide(
+        `The bot asked: "${asked.body.replace(CAR_FILES_MARKER, "").trim()}"\n\nThe reporter replied:\n${replies.map((c) => c.body).join("\n\n").slice(0, 4000)}`,
+        {
+          no_files: {
+            type: "noul",
+            instructions:
+              "Does the reporter say they don't have physics or sound files for the car, or that no sim mod of it exists, or that they can't provide one?",
+          },
+        },
+      );
+      const p = answers.no_files?.noul ?? 0;
+      log(`#${issue.number}: reporter replied, no_files=${p}`);
+      if (p < NO_FILES_THRESHOLD) {
+        if (!dryRun) await github.rest.issues.removeLabel({ owner, repo, issue_number: issue.number, name: "needs-car-files" }).catch(() => {});
+        continue;
+      }
+      close = true;
+    }
+
+    closed.push(issue.number);
+    log(`#${issue.number}: closing${dryRun ? " (dry run)" : ""}`);
+    if (dryRun) continue;
+    await github.rest.issues.createComment({
+      owner,
+      repo,
+      issue_number: issue.number,
+      body: [
+        "<!-- librecorsa-gemini:closed-model-only-car -->",
+        "Closing this one, since a car can't be added without its physics and sound files.",
+        "",
+        "If you find an Assetto Corsa or rFactor 1/2 mod of this car and its modder agrees, feel free to open a new request with the mod's page and their reply.",
+      ].join("\n"),
+    });
+    await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: "closed", state_reason: "not_planned" });
   }
   return closed;
 }
