@@ -162,6 +162,8 @@ pub struct CarSlot {
     pub fuel_flow: FuelFlow,
     /// Its fuel burns (`burnsFuel`: the realism's fuel use or a race's fuel; the session's).
     pub burns_fuel: bool,
+    /// What V4 applied to the car at its spawn ([`crate::v4_calibration`]), for the coverage readout.
+    pub calibration: crate::v4_calibration::AppliedCalibration,
 }
 
 impl CarSlot {
@@ -207,6 +209,7 @@ impl CarSlot {
             recoveries: 0,
             fuel_flow: FuelFlow::default(),
             burns_fuel: false,
+            calibration: crate::v4_calibration::AppliedCalibration::default(),
         }
     }
 
@@ -1618,8 +1621,9 @@ impl SimWorld {
                 (CarPhysicsConfig::from_json_str(b.json).map_err(WorldError::Config)?, b.garage)
             }
         };
-        // V4's own grip and brake torque for a measured car, before the garage and the car are built on the config
+        // V4's own mass, grip and brake torque for a measured car, before the garage and the car are built on the config
         if self.physics_model == PhysicsModel::V4 && let Some(id) = car_id.as_deref() {
+            crate::v4_calibration::apply_mass(id, &mut config);
             crate::v4_calibration::apply_grip_and_brakes(id, &mut config);
         }
         let tables = Some(tables);
@@ -1685,6 +1689,7 @@ impl SimWorld {
             (None, None) => builtin_fuel_flow(vehicle_code),
         };
         slot.burns_fuel = self.fuel_use[idx];
+        slot.calibration = crate::v4_calibration::AppliedCalibration::of(car_id.as_deref(), slot.vehicle.model);
         // The place's driver layer, from rest
         slot.aids = self.driver_aids[idx].clone().map(|c| Box::new(DriverAids::new(c, &mut slot.vehicle)));
         match self.slots.binary_search_by_key(&slot.car_index, |s| s.car_index) {
@@ -1907,14 +1912,27 @@ impl SimWorld {
         self.slots.iter().find(|s| usize::from(s.car_index) == idx).map(|s| s.vehicle.v4_coverage())
     }
 
+    /// What V4 applied to the car at grid place `car_idx` at its spawn ([`crate::v4_calibration::AppliedCalibration`]);
+    /// `None` for an empty place or a bad index.
+    #[must_use]
+    pub fn v4_calibration(&self, car_idx: usize) -> Option<&crate::v4_calibration::AppliedCalibration> {
+        let idx = grid_place(car_idx).ok()?;
+        self.slots.iter().find(|s| usize::from(s.car_index) == idx).map(|s| &s.calibration)
+    }
+
     /// [`Self::v4_coverage`] as JSON, for a debug readout: `{v4, tyre: [front, rear], aeroMap4d, wishbone: [front,
-    /// rear], drivelineCn, heaveInerter: [front, rear]}`, all booleans.
+    /// rear], drivelineCn, heaveInerter: [front, rear]}`, all booleans, and `calibration`, what V4 applied to the car
+    /// ([`crate::v4_calibration::AppliedCalibration::to_json`]: `identified: false` is a car registered without a
+    /// `carId`, which runs its config as given).
     ///
     /// # Errors
     /// A bad index, or no car at the place.
     pub fn v4_coverage_json(&self, car_idx: usize) -> Result<String, String> {
         let c = self.v4_coverage(car_idx).ok_or_else(|| format!("v4 coverage: no car at grid place {car_idx}"))?;
-        lc_sim::serde_json::to_string(&c).map_err(|e| e.to_string())
+        let parts = lc_sim::serde_json::to_string(&c).map_err(|e| e.to_string())?;
+        // The parts in their own order, then the calibration
+        let k = self.v4_calibration(car_idx).map(crate::v4_calibration::AppliedCalibration::to_json).unwrap_or_default();
+        Ok(format!("{},\"calibration\":{k}}}", parts.strip_suffix('}').unwrap_or(&parts)))
     }
 
     /// Standing water on the road (mm; not finite or below 0 is dry), for every car now and later that has no weather
@@ -2448,14 +2466,19 @@ mod registration_tests {
             bare.set_physics_model(model);
             bare.register_car_config_json(CODE, LC26_TUNED_JSON).expect("registers");
             assert_ne!(drive(&mut bare, CODE), want, "{model:?}: the bare LC26 config");
-            // A bare GT3 config gets the GT3's own tables
+            // A bare GT3 config gets the GT3's own tables; under the AMG's id it is the built-in AMG, V4's values included
             let mut gt3 = SimWorld::on_flat_ground();
             gt3.set_physics_model(model);
             let want_gt3 = drive(&mut gt3, VEHICLE_CODE_AMG_GT3);
+            let mut gt3_id = SimWorld::on_flat_ground();
+            gt3_id.set_physics_model(model);
+            gt3_id.register_car_config_json(CODE, &format!(r#"{{"config": {AMG_GT3_JSON}, "carId": "amg-gt3"}}"#)).expect("registers");
+            assert_eq!(drive(&mut gt3_id, CODE), want_gt3, "{model:?}: the GT3 config under its id");
+            // Without the id V4 cannot know the car, so it runs the config as given (its mass is the TS sim's)
             let mut bare_gt3 = SimWorld::on_flat_ground();
             bare_gt3.set_physics_model(model);
             bare_gt3.register_car_config_json(CODE, AMG_GT3_JSON).expect("registers");
-            assert_eq!(drive(&mut bare_gt3, CODE), want_gt3, "{model:?}: the bare GT3 config");
+            assert_eq!(drive(&mut bare_gt3, CODE) == want_gt3, model == PhysicsModel::V3, "{model:?}: the bare GT3 config");
         }
     }
 
