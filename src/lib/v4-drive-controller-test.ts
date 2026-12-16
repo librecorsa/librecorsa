@@ -828,6 +828,11 @@ async function main(): Promise<void> {
     check("6a. a run starting over respawns V4 (resetRun)", respawns(body(/this\.resetRun = \(reason\) =>/, /\n {4}\};\n/)));
     check("6a. the tow respawns V4 (moveTowedCar)", respawns(body(/const moveTowedCar = /, /\n {4}\};\n/)));
     check("6a. the flashback respawns V4 (flashbackReplay)", respawns(body(/const flashbackReplay = /, /\n {4}\};\n/)));
+    const damageAt = session.indexOf("v4DamageLevel = aiField ? aiField.damageLevel");
+    check(
+      "6a. the session's damage is worked out before V4's command of the frame (a spawn it brings takes this frame's)",
+      damageAt > 0 && damageAt < session.indexOf("v4Play.frame(v4Inputs"),
+    );
     check("6a. the pit limiter holds V4's car by V4's speed while V4 draws it", /pitStop\.filterInputs\(inputs, v4Reads\(\) \? Math\.abs\(v4CarTel!\.speedMs\) : /.test(session));
   });
 

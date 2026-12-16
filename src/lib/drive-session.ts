@@ -8733,6 +8733,14 @@ export class DriveSession {
           if (simHost) simHost.ffbFrame = null;
           wheelFfb.beforeStep(settingsNow.wheel, pads, nowMs, settingsNow.device === "wheel", vehicleNow, v4FfbRoute ? v4Ffb.frame(v4CarTel!) : undefined);
         }
+        // The session's damage for V4 as of this frame, before its command (and a spawn it brings) takes it: an AI race's
+        // level, the player's practice damage where it is judged alone (as `soloDamageOn` below), else none
+        if (v4Play) {
+          const lobbyTrack = multiplayerSync.lobby?.settings.trackId;
+          const roomQuali = !mpRace && !aiField && !quali && (!lobbyTrack || lobbyTrack === trackId) && multiplayerSync.activeQualifying !== null;
+          const alone = raceNow().kind === "practice" && !quali && !roomQuali && !isInOnlineRoom(multiplayerSync.status, peersOnTrack);
+          v4DamageLevel = aiField ? aiField.damageLevel : alone && settingsNow.practiceDamage !== "off" ? settingsNow.practiceDamage : "off";
+        }
         // V4's command goes out first, as soon as the frame's inputs are known: the worker steps it while the page does
         // the rest of the frame, and the draw takes its pose late (v4-draw-wait.ts)
         if (v4Play && driving) {
@@ -9330,6 +9338,7 @@ export class DriveSession {
         !mpQuali &&
         !isInOnlineRoom(multiplayerSync.status, peersOnTrack) &&
         settingsNow.practiceDamage !== "off";
+      // (and every frame, the menus' too: a spawn before the drive takes it; the same as worked out before V4's command)
       v4DamageLevel = aiField ? aiField.damageLevel : soloDamageOn() ? settingsNow.practiceDamage : "off";
       // Laps: summary card, personal best (saved, and raced as the ghost) — practice only. While V4 drives the drawn car
       // they are V4's (its lap clock, its pose, last frame's as drawn): the TS car under V4 is a shadow on the same
