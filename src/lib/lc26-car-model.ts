@@ -196,6 +196,16 @@ function steerFrame(table: number[], deg: number): number {
 }
 
 /**
+ * How far the LC26's rim turns each way at full lock (deg): the player's own wheel's when given (`carWheelLockDeg` / 2,
+ * what full lock takes on the wheel in their hands), else the car's own `lockDeg`. The input maps the LC26's full
+ * lock to 180° each way of a real wheel while the car's data says 270°, so a rim turned by the data showed 1.5× the
+ * wheel's turn (90° in the hands, 135° on screen)
+ */
+export function lc26RimLockDeg(carLockDeg: number, playerLockDeg?: number): number {
+  return typeof playerLockDeg === "number" && Number.isFinite(playerLockDeg) && playerLockDeg > 0 ? playerLockDeg : carLockDeg;
+}
+
+/**
  * Attach a clone of the LC26 template to an existing car rig.
  * - body + cockpit go into `chassisGroup` (sprung: pitch / roll / heave)
  * - wheels, uprights and discs go into per-corner pivots under `root` (unsprung), steered and spun here
@@ -208,7 +218,17 @@ export function attachLc26Model(
    * `shadowTwin` (the player's car on WebGL): the rigid bodywork casts the sun's shadow through one twin per face side
    * (car-shadow-twin.ts) instead of every body mesh; the parts that move cast as before
    */
-  options: { opponent?: boolean; chassis?: Lc26RigChassis; carId?: F1AtlasCarId; shadowTwin?: boolean } = {}
+  options: {
+    opponent?: boolean;
+    chassis?: Lc26RigChassis;
+    carId?: F1AtlasCarId;
+    shadowTwin?: boolean;
+    /**
+     * The player's car: how far the rim on screen turns each way at full lock (deg), the player's own wheel's
+     * (`carWheelLockDeg` / 2), so it turns as far as the wheel in their hands. Without it, the car's own lock
+     */
+    steerLockDeg?: number;
+  } = {}
 ): Lc26ModelInstance {
   const assets = templateAssets.get(template) ?? { tyreMaps: {}, animations: [] };
   const model = cloneSkinned(template) as THREE.Group;
@@ -357,8 +377,10 @@ export function attachLc26Model(
   // the driver (top of the rim moves to the right, -X), i.e. a right turn.
   const steerBase = bodyGroup.getObjectByName("STEER_BASE");
   const steerSpec = chassis.steering ?? LC26_CHASSIS.steering;
-  const lockRad = steerSpec.lockDeg * THREE.MathUtils.DEG2RAD;
-  const maxRoadWheelRad = lockRad / steerSpec.ratio;
+  // The road wheels turn by the car's own rack; the rim by the player's wheel when it is theirs (lc26RimLockDeg)
+  const maxRoadWheelRad = (steerSpec.lockDeg * THREE.MathUtils.DEG2RAD) / steerSpec.ratio;
+  const rimLockDeg = lc26RimLockDeg(steerSpec.lockDeg, options.opponent ? undefined : options.steerLockDeg);
+  const lockRad = rimLockDeg * THREE.MathUtils.DEG2RAD;
 
   // Shift lights on the wheel rim (player car only: opponents hide the interior wheel assembly)
   const ledMats: THREE.MeshStandardMaterial[] = [];
@@ -632,7 +654,7 @@ export function attachLc26Model(
     if (!options.opponent && steerBase) steerBase.rotation.z = t.steering * lockRad;
     if (closeDetailsVisible) driverFigure?.update(t.steering * lockRad, dtSeconds);
     if (driverMixer && steerAction) {
-      steerAction.time = steerFrame(steerTable, t.steering * steerSpec.lockDeg) / driverFps;
+      steerAction.time = steerFrame(steerTable, t.steering * rimLockDeg) / driverFps;
       driverMixer.update(0);
     }
 

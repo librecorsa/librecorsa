@@ -3309,7 +3309,12 @@ export class DriveSession {
               physics.tireCompound,
               def.physics === "lc25" ? LC25_MODEL_URL : LC26_MODEL_URL,
               // WebGL: the model's rigid bodywork casts through a simplified twin, as a ported car's
-              { ...(def.physics === "lc25" ? { chassis: model.rigConfig.chassis } : {}), shadowTwin: !prepared && settings.graphics.quality !== "low" }
+              {
+                ...(def.physics === "lc25" ? { chassis: model.rigConfig.chassis } : {}),
+                shadowTwin: !prepared && settings.graphics.quality !== "low",
+                // the rim on screen turns with the player's own, as a ported car's
+                steerLockDeg: carWheelLockDeg(def.physics, settings.wheel.steerLockPerCar) / 2,
+              }
             );
       rig.setLivery(livery);
       rig.setTireCompound(physics.tireCompound);
