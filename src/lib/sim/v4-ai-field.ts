@@ -3,13 +3,25 @@
  * standings, race control, results) run on the page with cars V4 drives (`V4FieldCar`), the player's car included
  * (`V4FieldPlayerCar`, V4's car 0). See v4-field-car.ts and v4-field-link.ts.
  *
- * Until V4 can run them, a V4 race has no AI pit stops and no race fuel (the TS field drives both on its own cars, which
- * here only follow V4's): `startRace` turns the race's off and says so once, and no AI car is sent in for damage or
- * the weather (`update`: the field's pit run would move its TS car while V4's drove on). Flashback rewinds nothing in V4 yet, so the
- * field has no `restoreField` (the session then offers none in the race).
+ * AI pit stops (the field ABI request's M4): the field's strategy stays its own (the planned laps, the stops for wear,
+ * damage and the weather, the compound, the box, the crew's time); V4 drives the stop. Near the lane's turn-off the
+ * field asks V4 for it (`ai_pit_request`), follows V4's pit state from then on (in the lane, in the box, leaving), and
+ * keeps the pit speed limit and the exit's wait for traffic through the car's speed cap. Where V4 has no pit lane the
+ * race runs without the stops and says so once.
+ *
+ * Flashback rewinds V4's world by its snapshots (the field ABI request's M3) in a tiered ring: one a second for the last
+ * minute, then one every 15 s (fewer slots: wider) out to 20 minutes, as far as the TS flashback reaches. A flashback
+ * goes back to the newest snapshot at or before the moment chosen (`flashbackRewindS`), and the field's own race state
+ * (clock, timing, flags, damage, its pit bookkeeping, kept with each snapshot) goes back to the same moment.
  */
 import type { BuiltTrackData } from "@/lib/track-data";
+import type { TireCompound, VehicleModelId } from "@/types/f1";
+import type { RaceFuelLap } from "./race-fuel";
 import { AiOpponentField, type AiDriverDef } from "./ai-opponents";
+import { AI_PIT_MOVE_OVER_M, type AiPitOrder } from "./pit/ai-pit";
+import { tyreChangeS, repairS } from "./pit/pit-stop";
+import { aiLineOffsetM } from "./speed-profile";
+import type { FieldCarRestorePose } from "./ai-race";
 import type { SimulatorCar } from "./simulator-car";
 import type { TrackEnvironment } from "./track-environment";
 import type { V4FieldCar, V4FieldPlayerCar } from "./v4-field-car";
@@ -22,30 +34,166 @@ export interface V4FieldLinkLike {
   dispose(): void;
   /** The hold grid place `slot`'s car should be under (1 GRID, 2 PARKED, 0 FREE after `releaseInSteps` fixed steps) */
   setHold(slot: number, mode: 0 | 1 | 2, releaseInSteps?: number): void;
+  /** V4's flags for each grid place at its newest field frame (`CAR_STATUS_FLAG`) */
+  readonly carFlags: Uint32Array;
+  /** Grid place `slot`'s car is out of the race: V4 parks it (no contacts, no wake), once */
+  retire(slot: number): void;
+  /** Each contact V4 records (car a, car b: 255 a wall, kind 0 car to car, …), once */
+  onIncident: ((carA: number, carB: number, kind: number, severity: number, impactMs: number, trackSM: number) => void) | null;
+  /** A race starts: V4's cars repaired, their dice from the field's seed and race count, its contact log cleared */
+  startRace?(seed: number, raceCount: number): void;
+  /** Grid place `slot`'s driver for V4: pace (0.85..1.05) and aggression (0..1) */
+  setDriver(slot: number, skill: number, aggression: number): void;
   /** Grid place `slot`'s car has V4's driver and no hold on it: the field may stop it and have it put back when stuck */
   recoverable(slot: number): boolean;
+  /** V4 has the circuit's pit lane ("sent"), has none ("lacking"), or has not been asked yet */
+  readonly pits: "none" | "sent" | "lacking";
+  /** Each grid place's pit state at V4's newest field frame: 0 none, 1 asked, 2 in the lane, 3 in the box, 4 leaving */
+  readonly carPitState: Uint8Array;
+  /** Grid place `slot`'s car takes the next pit entry for box `box` (false: it can't be asked) */
+  pitRequest(slot: number, box: number, order: { compound: string; serviceS: number; repair: boolean; fuelKg: number }): boolean;
+  /** Grid place `slot`'s stop is off (before it is in the lane) */
+  pitCancel(slot: number): void;
+  /** One flying lap of `vehicle` in V4 (its time, s, and fuel, kg); null where it can't. Absent: never asked */
+  measureLap?(vehicle: VehicleModelId, opts: { fuelKg: number }): Promise<{ lapS: number; fuelKgPerLap: number } | null>;
+  /** Snapshot slots V4 keeps for flashback (0: none, or not known yet) */
+  readonly snapshotSlots: number;
+  /** Saves V4's world into snapshot slot `slot` */
+  snapshotSave(slot: number): void;
+  /** V4 has slot `slot`'s newest save */
+  snapshotHeld(slot: number): boolean;
+  /** Puts V4's world back as slot `slot` has it (false: it can't); places wait until the next frame */
+  snapshotRestore(slot: number): boolean;
+}
+
+/** How far back a flashback reaches in the TS field (the replay's window, s) */
+const FLASHBACK_REACH_S = 20 * 60;
+/** One snapshot a second for this many (s) */
+const FINE_SNAPSHOTS = 60;
+
+/**
+ * The snapshot ring for `slots` slots: `fine` slots of one a second, then `coarse` of one every `everyS` (a multiple of
+ * 15 s, as wide as 20 minutes needs). A second that is a multiple of `everyS` goes into the coarse ring only
+ */
+export function snapshotTiers(slots: number): { fine: number; coarse: number; everyS: number } {
+  const fine = Math.min(FINE_SNAPSHOTS, Math.max(0, Math.floor(slots)));
+  const coarse = Math.max(0, Math.floor(slots) - fine);
+  const everyS = coarse > 0 ? Math.max(15, Math.ceil(FLASHBACK_REACH_S / coarse / 15) * 15) : 0;
+  return { fine, coarse, everyS };
+}
+
+/** The slot race second `sec`'s snapshot goes into (null: none) */
+export function snapshotSlotFor(sec: number, t: { fine: number; coarse: number; everyS: number }): number | null {
+  if (t.coarse > 0 && sec % t.everyS === 0) return t.fine + ((sec / t.everyS) % t.coarse);
+  return t.fine > 0 ? sec % t.fine : null;
+}
+
+/** A car's pit bookkeeping on the page (`FieldCar`), kept with each snapshot */
+interface PitBook {
+  pitStops: number;
+  compounds: TireCompound[];
+  pitLaps: number[];
+  stintStartLap: number;
+}
+
+/** A stop asked of V4, not yet in the lane */
+interface V4PitAsk {
+  order: AiPitOrder;
+  serviceS: number;
+  atS: number;
+}
+
+/** A stop V4 is driving: what the field's own pit run shows (`AiPitRun`'s phase and crew clock) */
+interface V4PitRun {
+  phase: "in" | "service" | "out";
+  order: AiPitOrder;
+  serviceTotalS: number;
+  serviceLeftS: number;
+  /** In the box at some point (a stop V4 gave up before it is not one made) */
+  boxed: boolean;
+  /** How long it has waited at the exit for traffic (s) */
+  holdS: number;
+}
+
+/** What the field's pit stops on V4 read and set of its own cars (`FieldCar`) */
+interface V4PitCar extends FieldCarView {
+  pitWant: AiPitOrder | null;
+  pitRun: unknown;
+  pitBox: number;
+  rng: () => number;
+  finishTimeS: number | null;
+  damage: { pristine: boolean; overall: number; reset(): void };
+  clock: { lapsDone: number };
+  learner: { interrupt(): void } | null;
+  biasM: number;
+  biasVelMs: number;
+  stuckS: number;
+  prevVx: number;
+  v4PitAsk?: V4PitAsk | null;
+}
+
+/** The longest a car waits at the pit exit for traffic (s), as the field's own pit run */
+const PIT_EXIT_HOLD_S = 8;
+/** Asked again when V4 has not taken the stop this far past the turn-off (m) */
+const PIT_MISSED_M = 250;
+
+interface V4Snapshot {
+  slot: number;
+  /** The field's race clock when it was saved (s) */
+  raceTimeS: number;
+  pit: PitBook[];
 }
 
 const NO_INPUT = {};
 /** V4's fixed step (s): a launch reaction is counted in its steps */
 const V4_STEP_S = 0.002;
 
-/** What V4AiField reads of the field's own cars (`FieldCar`, private to it) */
+/** `CAR_STATUS_FLAG.RETIRED` | `TERMINAL_DAMAGE` (abi.ts; not imported, so the sim takes nothing of the transport) */
+const V4_OUT_OF_RACE = (1 << 4) | (1 << 5);
+
+/** What V4AiField reads and sets of the field's own cars (`FieldCar`, private to it) */
 interface FieldCarView {
-  ai: { slot?: number } | null;
+  code: string;
+  isPlayer: boolean;
+  sim: { sMeters: number };
+  ai: { slot?: number; sMeters: number } | null;
   pitWant: unknown;
+  pitStops: number;
+  compoundsUsed: Set<TireCompound>;
+  pitLaps: number[];
+  stintStartLap: number;
   launchReactS: number;
+  /** Driver × skill × tuning: the share of the car's limit it races at */
+  basePace: number;
+  retired: boolean;
+  retiredAtS: number | null;
+  retiredReason: string | null;
+  control: { retire(): void; reset(): void; mode: string } | null;
 }
 
 export class V4AiField extends AiOpponentField {
   /** What the V4 race left out at its last start (a test, the log) */
   readonly guarded: string[] = [];
+  /**
+   * Car-to-car contacts as V4 recorded them and as this field judged them on V4's poses (its race control and incident
+   * feed work from its own): the two should move together; a headless race checks they do
+   */
+  readonly contactCheck = { v4: 0, v4Walls: 0, field: 0 };
   private standingStart = false;
   private lastPhase = "";
+  /** The snapshots V4 holds for flashback, by slot, and the next race second to save */
+  private readonly snapshots: (V4Snapshot | null)[] = [];
+  private nextSnapshotS = 0;
+  /** A flashback brings back V4's world, the player's car 0 included: the session doesn't put car 0 back itself */
+  readonly restoresV4World = true;
+  /** The race's pit stops were dropped (V4 has no pit lane), once */
+  private pitsDropped = false;
+  /** V4's own flying lap of the field's car (`measure_lap`): its time and fuel, for the fuel loads and the grid */
+  private v4FuelLap: { lapS: number; fuelKgPerLap: number } | null = null;
 
   constructor(
     private readonly link: V4FieldLinkLike,
-    track: BuiltTrackData,
+    private readonly v4Track: BuiltTrackData,
     private readonly v4Player: V4FieldPlayerCar,
     drivers: AiDriverDef[],
     environment: TrackEnvironment,
@@ -53,24 +201,199 @@ export class V4AiField extends AiOpponentField {
     skill: number,
     private readonly log: Pick<Console, "info"> = console
   ) {
-    super(track, v4Player, drivers, environment, { skill, peers: cars });
-    // No rewind of V4's cars yet (the field ABI request's M3)
-    (this as { restoreField?: unknown }).restoreField = undefined;
+    super(v4Track, v4Player, drivers, environment, { skill, peers: cars });
+    this.sendDrivers();
+    const vehicle = v4Player.vehicleId;
+    if (vehicle && link.measureLap) {
+      void link.measureLap(vehicle, { fuelKg: v4Player.telemetry.fuelKg }).then(
+        (m) => {
+          this.v4FuelLap = m;
+        },
+        () => undefined
+      );
+    }
+    link.onIncident = (_a, b, kind) => {
+      if (kind === 0 && b !== 255) this.contactCheck.v4++;
+      else this.contactCheck.v4Walls++;
+    };
+  }
+
+  /** The difficulty changed: each V4 driver's pace follows */
+  override setSkill(skill: number): void {
+    super.setSkill(skill);
+    this.sendDrivers();
+  }
+
+  /** Each AI car's driver to V4: the field's pace for it and its temperament in this race (−1..1 to 0..1) */
+  private sendDrivers(): void {
+    // (from the base constructor's own setSkill, before this field has its link)
+    if (!this.link) return;
+    const self = this as unknown as { aggressionOf(c: FieldCarView): number };
+    for (const c of this.fieldCars) {
+      const slot = c.ai?.slot;
+      if (slot !== undefined) this.link.setDriver(slot, c.basePace, (self.aggressionOf(c) + 1) / 2);
+    }
   }
 
   override startRace(standing: boolean): void {
     this.guarded.length = 0;
-    if (this.pitStopsRequired > 0) this.guarded.push(`${this.pitStopsRequired} pit stop(s)`);
-    if (this.fuelUse) this.guarded.push("race fuel");
-    this.pitStopsRequired = 0;
-    this.fuelUse = false;
-    if (this.guarded.length > 0) this.log.info(`[sim] V4 race: run without ${this.guarded.join(" and ")} (not on V4 yet)`);
+    this.pitsDropped = false;
+    if (this.fuelUse && !this.v4FuelLap) this.log.info("[sim] V4 race: fuel loads from the TS car's lap (V4 has not measured one)");
     super.startRace(standing);
+    for (const c of this.pitCars) c.v4PitAsk = null;
+    const dice = this as unknown as { seed: number; raceCount: number };
+    this.link.startRace?.(dice.seed, dice.raceCount);
+    // (the race setup's aggression is the race's)
+    this.sendDrivers();
     // A standing start: each AI car on V4's grid hold (stationary, first gear, revs in the launch window) until the
     // lights; a rolling one: free, the formation's pace caps hold it
     this.standingStart = standing;
     this.lastPhase = this.phaseNow;
+    this.snapshots.length = 0;
+    this.nextSnapshotS = 0;
     for (const c of this.fieldCars) if (c.ai?.slot !== undefined) this.link.setHold(c.ai.slot, standing ? 1 : 0);
+  }
+
+  /** V4's own flying lap of the field's car (s), the qualifying grid's reference: null until measured */
+  get refLapS(): number | null {
+    return this.v4FuelLap?.lapS ?? null;
+  }
+
+  /**
+   * A car's lap of fuel for the race's loads: V4's own flying lap (its time and burn) once V4 has measured it, the TS
+   * car's tank; the TS car's lap until then
+   */
+  protected override raceFuelLapOf(sim: SimulatorCar): RaceFuelLap | null {
+    const ts = super.raceFuelLapOf(sim);
+    const m = this.v4FuelLap;
+    return ts && m ? { kgPerLap: m.fuelKgPerLap, lapS: m.lapS, tankKg: ts.tankKg } : ts;
+  }
+
+  private get pitCars(): readonly V4PitCar[] {
+    return (this as unknown as { cars: V4PitCar[] }).cars;
+  }
+
+  /** V4 has no pit lane: the race runs without its stops (none asked for, none missed at the flag), said once */
+  private dropPits(): void {
+    for (const c of this.pitCars) c.pitWant = null;
+    if (this.pitsDropped) return;
+    this.pitsDropped = true;
+    if (this.pitStopsRequired > 0) {
+      this.guarded.push(`${this.pitStopsRequired} pit stop(s)`);
+      this.log.info(`[sim] V4 race: run without ${this.pitStopsRequired} pit stop(s) (V4 has no pit lane)`);
+    }
+    this.pitStopsRequired = 0;
+    for (const c of this.pitCars) c.pitLaps = [];
+  }
+
+  /**
+   * A car that means to stop: V4 is asked for it near the lane's turn-off (one car at a time into the lane, as the
+   * field's own stops), and the stop is the field's to follow (`stepPit`) once V4 has the car in the lane
+   */
+  protected override turnIntoPits(carIn: object): boolean {
+    const car = carIn as V4PitCar;
+    const lane = this.pitLane;
+    const sim = car.ai;
+    const slot = sim?.slot;
+    if (!lane || !sim || slot === undefined || this.link.pits !== "sent") return false;
+    const state = this.link.carPitState[slot];
+    const L = this.v4Track.totalLengthM;
+    const ask = car.v4PitAsk;
+    const raceS = this.raceClockS;
+    if (ask) {
+      if (state >= 2) {
+        const run: V4PitRun = { phase: "in", order: ask.order, serviceTotalS: ask.serviceS, serviceLeftS: ask.serviceS, boxed: false, holdS: 0 };
+        car.pitRun = run;
+        car.pitWant = null;
+        car.v4PitAsk = null;
+        car.learner?.interrupt();
+        return true;
+      }
+      // The call is off (the weather's changed its mind; the race is done for it)
+      if (!car.pitWant || car.retired || car.finishTimeS !== null) {
+        this.link.pitCancel(slot);
+        car.v4PitAsk = null;
+        return false;
+      }
+      // Past the turn-off and not in the lane: V4 did not take it; asked again on the way round
+      const past = ((sim.sMeters - lane.leaveTrackS) % L + L) % L;
+      if (state === 0 && raceS - ask.atS > 2 && past > PIT_MISSED_M && past < L / 2) car.v4PitAsk = null;
+      return false;
+    }
+    if (!car.pitWant || this.phaseNow === "lights" || car.finishTimeS !== null || car.retired || car.control?.mode !== "racing") return false;
+    if (this.stopLapsLeft(car as never) < 1) {
+      car.pitWant = null;
+      return false;
+    }
+    const toTurn = ((lane.leaveTrackS - sim.sMeters) % L + L) % L;
+    if (toTurn > AI_PIT_MOVE_OVER_M || toTurn < 30) return false;
+    const vx = Math.max(10, (sim as unknown as { vxMs: number }).vxMs);
+    if (!this.weatherTyres.entryOpen(car.code, raceS + toTurn / vx, this.stopLapsLeft(car as never) <= 1)) {
+      this.weatherTyres.turnedAway(car.code, raceS);
+      return false;
+    }
+    const order = car.pitWant;
+    // The crew repairs the damage the car comes in with, whatever the stop was called for (as the field's own stops)
+    if (order.repairS <= 0 && !car.damage.pristine) order.repairS = repairS(car.damage.overall, 0);
+    const serviceS = Math.max(tyreChangeS(car.rng), order.repairS);
+    if (!this.link.pitRequest(slot, car.pitBox, { compound: order.compound, serviceS, repair: order.repairS > 0, fuelKg: 0 })) return false;
+    this.weatherTyres.noteEntry(car.code, raceS);
+    car.v4PitAsk = { order, serviceS, atS: raceS };
+    return false;
+  }
+
+  /**
+   * A stop V4 drives: the car follows V4 (its pose, the lane's speed limit and the exit's wait as its speed cap); the
+   * crew's clock runs while it is in the box; serviced as it leaves (the field's tyres, repairs and count, as its own
+   * stops); back to racing once V4 has it on the lap again
+   */
+  protected override stepPit(carIn: object, dt: number): void {
+    const car = carIn as V4PitCar;
+    const run = car.pitRun as V4PitRun | null;
+    const sim = car.ai as unknown as (SimulatorCar & { slot: number; aiSpeedCapMs: number; aiLineBiasM: number; worldPosition: { x: number; z: number }; tireCompound: string; vxMs: number; lateralOffsetM: number; racingLineId: string }) | null;
+    const lane = this.pitLane;
+    if (!run || !sim || !lane) return;
+    const state = this.link.carPitState[sim.slot];
+    const laneM = lane.nearestLaneM(sim.worldPosition.x, sim.worldPosition.z).laneM;
+    let cap = laneM >= lane.limitStartM - 60 && laneM <= lane.limitEndM ? (lane.limitKmh / 3.6) * 0.97 : Infinity;
+    if (state === 4 && laneM >= lane.limitEndM - 8 && laneM <= lane.limitEndM + 12 && run.holdS < PIT_EXIT_HOLD_S && !this.pitExitClear(car as never)) {
+      run.holdS += dt;
+      cap = 0;
+    }
+    sim.aiSpeedCapMs = cap;
+    sim.aiLineBiasM = 0;
+    sim.step(dt, NO_INPUT);
+    if (state === 3) {
+      run.boxed = true;
+      if (run.phase === "in") run.phase = "service";
+      run.serviceLeftS = Math.max(0, run.serviceLeftS - dt);
+    }
+    if ((state === 4 || state === 0) && run.phase !== "out" && run.boxed) {
+      run.phase = "out";
+      sim.tireCompound = run.order.compound;
+      if (run.order.repairS > 0) {
+        car.damage.reset();
+        (sim as { setDamageEffects?: (e: null) => void }).setDamageEffects?.(null);
+      }
+      car.pitStops++;
+      car.compoundsUsed.add(run.order.compound);
+      if (run.order.weather) car.pitLaps.shift();
+      this.weatherTyres.noteStop(car.code, this.raceClockS, car.clock.lapsDone, run.order.compound);
+    }
+    if (state !== 0) return;
+    // Back on the lap (or V4 gave the stop up before the box: the call stands, asked again on the way round)
+    if (!run.boxed) car.pitWant = run.order;
+    car.pitRun = null;
+    if (run.boxed) car.stintStartLap = car.clock.lapsDone;
+    sim.aiSpeedCapMs = Infinity;
+    car.control?.reset();
+    const line = aiLineOffsetM(this.v4Track.getSampleAtDistance(sim.sMeters), sim.racingLineId as never);
+    car.biasM = Math.max(-8, Math.min(8, sim.lateralOffsetM - line));
+    car.biasVelMs = 0;
+    sim.aiLineBiasM = car.biasM;
+    car.stuckS = 0;
+    car.prevVx = sim.vxMs;
+    this.refreshPlan(car as never);
   }
 
   private get fieldCars(): readonly FieldCarView[] {
@@ -85,7 +408,7 @@ export class V4AiField extends AiOpponentField {
   override update(dt: number): void {
     this.link.frame();
     this.v4Player.step(dt, NO_INPUT);
-    for (const c of this.fieldCars) c.pitWant = null;
+    if (this.link.pits === "lacking") this.dropPits();
     super.update(dt);
     // Lights out: every AI car let go in this frame, each after its own reaction (in V4 steps, so the start is the same
     // from the lights-out step on)
@@ -96,6 +419,111 @@ export class V4AiField extends AiOpponentField {
       }
     }
     this.lastPhase = phase;
+    for (const e of this.incidents) if (e.kind === "contact") this.contactCheck.field++;
+    this.syncRetirements();
+    if (phase === "racing") this.saveSnapshot();
+  }
+
+  private get raceClockS(): number {
+    return (this as unknown as { raceTimeS: number }).raceTimeS;
+  }
+
+  /** Each new race second: V4's world into its slot of the ring, the field's pit bookkeeping with it */
+  private saveSnapshot(): void {
+    const sec = Math.floor(this.raceClockS);
+    if (sec < this.nextSnapshotS || this.link.snapshotSlots <= 0) return;
+    this.nextSnapshotS = sec + 1;
+    const slot = snapshotSlotFor(sec, snapshotTiers(this.link.snapshotSlots));
+    if (slot === null) return;
+    this.link.snapshotSave(slot);
+    this.snapshots[slot] = {
+      slot,
+      raceTimeS: this.raceClockS,
+      pit: this.fieldCars.map((c) => ({ pitStops: c.pitStops, compounds: [...c.compoundsUsed], pitLaps: c.pitLaps.slice(), stintStartLap: c.stintStartLap })),
+    };
+  }
+
+  /** The newest snapshot V4 holds at or before race time `t` (s) */
+  private snapshotAtOrBefore(t: number): V4Snapshot | null {
+    let best: V4Snapshot | null = null;
+    for (const s of this.snapshots) {
+      if (s && s.raceTimeS <= t + 1e-6 && this.link.snapshotHeld(s.slot) && (!best || s.raceTimeS > best.raceTimeS)) best = s;
+    }
+    return best;
+  }
+
+  /**
+   * The rewind a flashback of `rewindS` (s) makes on V4: back to the newest snapshot at or before then (so a little
+   * further); null when none is kept that far back (or V4 keeps none)
+   */
+  flashbackRewindS(rewindS: number): number | null {
+    if (this.phaseNow !== "racing") return null;
+    const s = this.snapshotAtOrBefore(this.raceClockS - Math.max(0, rewindS));
+    return s ? Math.max(0, this.raceClockS - s.raceTimeS) : null;
+  }
+
+  /**
+   * How far back a flashback reaches now (s), to the oldest snapshot V4 holds, where that is not the race's first
+   * seconds (null: back to the start); 0 when V4 keeps none
+   */
+  get flashbackReachS(): number | null {
+    if (this.phaseNow !== "racing") return null;
+    if (this.link.snapshotSlots <= 0) return 0;
+    let oldest = Infinity;
+    for (const s of this.snapshots) if (s && this.link.snapshotHeld(s.slot)) oldest = Math.min(oldest, s.raceTimeS);
+    if (!Number.isFinite(oldest)) return this.raceClockS < 2 ? null : 0;
+    return oldest <= 1 ? null : Math.max(0, this.raceClockS - oldest);
+  }
+
+  /**
+   * Flashback: V4's world goes back to the snapshot at or before the moment (`flashbackRewindS` gave the session the
+   * rewind to it), the field's race state with it; the field's TS cars go to the replay's poses of then, which V4's cars
+   * are at (no place goes to V4 for them). Snapshots after the moment are of a race that no longer happened
+   */
+  override restoreField(poses: readonly FieldCarRestorePose[], rewindS: number): void {
+    if (this.phaseNow !== "racing") return;
+    const snap = this.snapshotAtOrBefore(this.raceClockS - Math.max(0, rewindS));
+    if (!snap || !this.link.snapshotRestore(snap.slot)) return;
+    super.restoreField(poses, this.raceClockS - snap.raceTimeS);
+    // (a stop asked of V4 after the moment was not asked: V4's world has the asks of then, and a want still standing is
+    // asked again)
+    for (const c of this.pitCars) c.v4PitAsk = null;
+    const cars = this.fieldCars;
+    snap.pit.forEach((b, i) => {
+      const c = cars[i];
+      if (!c) return;
+      c.pitStops = b.pitStops;
+      c.compoundsUsed.clear();
+      for (const x of b.compounds) c.compoundsUsed.add(x);
+      c.pitLaps = b.pitLaps.slice();
+      c.stintStartLap = b.stintStartLap;
+    });
+    for (let i = 0; i < this.snapshots.length; i++) {
+      const s = this.snapshots[i];
+      if (s && s.raceTimeS > snap.raceTimeS + 1e-6) this.snapshots[i] = null;
+    }
+    this.nextSnapshotS = Math.floor(snap.raceTimeS) + 1;
+  }
+
+  /**
+   * A car V4 has out of the race (wrecked, or taken out) is out of the field's too, a DNF in its results; one the field
+   * retires (its own damage judgement, a stop it cannot recover from) is taken out of V4's world
+   */
+  private syncRetirements(): void {
+    const flags = this.link.carFlags;
+    const self = this as unknown as { raceTimeS: number; incidents: { kind: "retired"; code: string; isPlayer: boolean; s: number }[] };
+    for (const c of this.fieldCars) {
+      const slot = c.ai?.slot;
+      if (slot === undefined) continue;
+      if (!c.retired && (flags[slot] & V4_OUT_OF_RACE) !== 0) {
+        c.retired = true;
+        c.retiredAtS = self.raceTimeS;
+        c.retiredReason = "damage";
+        c.control?.retire();
+        self.incidents.push({ kind: "retired", code: c.code, isPlayer: false, s: c.sim.sMeters });
+      }
+      if (c.retired) this.link.retire(slot);
+    }
   }
 
   /** A V4 car stalls on the grid while held, and stands still with no driver: neither is stuck, so none is put back */

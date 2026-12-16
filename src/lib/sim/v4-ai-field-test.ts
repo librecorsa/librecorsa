@@ -1,8 +1,9 @@
 /**
  * V4AiField (node --import tsx src/lib/sim/v4-ai-field-test.ts): a race run on V4 holds every AI car on V4's grid
  * through the lights of a standing start and lets each go at lights out after its own reaction (in V4 steps, all in
- * the lights-out frame); a rolling start holds none; a race's pit stops and fuel are left out and said so; and no car
- * V4 holds or that has no driver is put back by the marshals. On a fake link and RISE Motordrome's track data
+ * the lights-out frame); a rolling start holds none; a race's pit stops and fuel are left out and said so; no car
+ * V4 holds or that has no driver is put back by the marshals; and a flashback goes back to V4's newest snapshot at or
+ * before the moment, in a ring of one a second then one every 15 s, with the field's own state. On a fake link and RISE Motordrome's track data
  * (public/, hosted: `npm run fetch-dev-content`).
  */
 import { readFileSync } from "node:fs";
@@ -10,7 +11,7 @@ import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "../track-
 import { aiDriversFor } from "./ai-opponents";
 import { createAmgGt3Sim } from "./gt3/AmgGt3Sim";
 import { TrackEnvironment } from "./track-environment";
-import { V4AiField, type V4FieldLinkLike } from "./v4-ai-field";
+import { V4AiField, snapshotSlotFor, snapshotTiers, type V4FieldLinkLike } from "./v4-ai-field";
 import { V4FieldCar, V4FieldPlayerCar, type V4FieldPort } from "./v4-field-car";
 
 let failures = 0;
@@ -29,11 +30,18 @@ setActiveTrack(id, JSON.parse(readFileSync(new URL(`../../../public/tracks/${id}
 const track = getActiveTrackData(1200);
 
 /** A fake link: no poses (the cars stand where placed), every hold and place logged with the frame it came in */
-function rig(nAi: number) {
+function rig(nAi: number, snapshotSlots = 0, pits: "none" | "sent" | "lacking" = "lacking", lap: { lapS: number; fuelKgPerLap: number } | null = null) {
   let frame = 0;
+  const fuel = new Map<number, number>();
+  const pitAsks: { slot: number; box: number; compound: string; serviceS: number; repair: boolean }[] = [];
+  const pitCancels: number[] = [];
+  const saves: number[] = [];
+  const restores: number[] = [];
   const holds: { frame: number; slot: number; mode: number; steps: number }[] = [];
   const places: number[] = [];
   const infos: string[] = [];
+  const retired: number[] = [];
+  const drivers = new Map<number, [number, number]>();
   const link: V4FieldPort & V4FieldLinkLike = {
     pose: () => null,
     leadS: 0,
@@ -44,13 +52,27 @@ function rig(nAi: number) {
     dispose: () => undefined,
     setHold: (slot, mode, steps = 0) => void holds.push({ frame, slot, mode, steps }),
     recoverable: () => false,
+    carFlags: new Uint32Array(20),
+    onIncident: null,
+    retire: (slot) => void retired.push(slot),
+    setDriver: (slot, skill, aggression) => void drivers.set(slot, [skill, aggression]),
+    snapshotSlots,
+    pits,
+    carPitState: new Uint8Array(20),
+    pitRequest: (slot, box, o) => (pitAsks.push({ slot, box, ...o }), true),
+    pitCancel: (slot) => void pitCancels.push(slot),
+    setCarFuel: (slot, kg) => void fuel.set(slot, kg),
+    measureLap: async () => lap,
+    snapshotSave: (slot) => void saves.push(slot),
+    snapshotHeld: (slot) => saves.includes(slot),
+    snapshotRestore: (slot) => (restores.push(slot), true),
   };
   const base = createAmgGt3Sim(track, null);
   const player = V4FieldPlayerCar.ofPlayer(base, link, base, () => undefined);
-  const drivers = aiDriversFor(nAi);
-  const cars = drivers.map((_, i) => V4FieldCar.of(base, i + 1, link));
-  const field = new V4AiField(link, track, player, drivers, new TrackEnvironment(track), cars, 80, { info: (m: string) => void infos.push(m) });
-  return { field, holds, places, infos, frameNow: () => frame };
+  const defs = aiDriversFor(nAi);
+  const cars = defs.map((_, i) => V4FieldCar.of(base, i + 1, link));
+  const field = new V4AiField(link, track, player, defs, new TrackEnvironment(track), cars, 80, { info: (m: string) => void infos.push(m) });
+  return { field, holds, places, infos, retired, link, drivers, saves, restores, pitAsks, pitCancels, fuel, player, base, frameNow: () => frame };
 }
 const phaseOf = (f: V4AiField) => (f as unknown as { phase: string }).phase;
 const reactOf = (f: V4AiField) => (f as unknown as { cars: { ai: { slot?: number } | null; launchReactS: number }[] }).cars.filter((c) => c.ai).map((c) => ({ slot: c.ai!.slot!, react: c.launchReactS }));
@@ -90,16 +112,16 @@ const reactOf = (f: V4AiField) => (f as unknown as { cars: { ai: { slot?: number
   check("2. nothing more sent at the green", holds.length === 5, String(holds.length));
 }
 
-// 3. A race's pit stops and fuel: left out on V4, said once
+// 3. A V4 with no pit lane: the race runs without its stops (none missed at the flag), said once
 {
   const { field, infos } = rig(3);
-  const f = field as unknown as { pitStopsRequired: number; fuelUse: boolean };
+  const f = field as unknown as { pitStopsRequired: number };
   f.pitStopsRequired = 1;
-  f.fuelUse = true;
   field.startRace(true);
-  check("3. run without the pit stop and the fuel", f.pitStopsRequired === 0 && !f.fuelUse && field.guarded.join() === "1 pit stop(s),race fuel", field.guarded.join());
-  check("3. said in the log", infos.length === 1 && infos[0].includes("run without 1 pit stop(s) and race fuel"), infos.join());
-  check("3. no flashback on V4", (field as unknown as { restoreField?: unknown }).restoreField === undefined);
+  check("3. nothing left out at the start", infos.length === 0 && field.guarded.length === 0, infos.join());
+  field.update(1 / 60);
+  field.update(1 / 60);
+  check("3. no pit lane in V4: run without the stop, said once", f.pitStopsRequired === 0 && field.guarded.join() === "1 pit stop(s)" && infos.length === 1 && infos[0].includes("1 pit stop(s)"), field.guarded.join() + " | " + infos.join());
 }
 
 // 4. Stuck recovery: an undriven V4 car standing past the lights is never put back (no respawn storm)
@@ -111,5 +133,171 @@ const reactOf = (f: V4AiField) => (f as unknown as { cars: { ai: { slot?: number
   check("4. 25 s of racing with the AI cars standing still: none placed again", places.length === placed, `${placed} → ${places.length}`);
 }
 
-console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 AI field checks passed.`);
-process.exit(failures ? 1 : 0);
+// 6. Each V4 driver: the field's pace for the car and its temperament, again when the difficulty changes
+{
+  const { field, drivers } = rig(5);
+  const paces = () => (field as unknown as { cars: { ai: { slot?: number } | null; basePace: number }[] }).cars.filter((c) => c.ai).map((c) => [c.ai!.slot!, c.basePace] as const);
+  check("6. every AI car's driver given at once", drivers.size === 5 && paces().every(([slot, pace]) => drivers.get(slot)?.[0] === pace), JSON.stringify([...drivers]));
+  check("6. paces and aggressions in V4's ranges, and not all the same", [...drivers.values()].every(([sk, ag]) => sk > 0.8 && sk <= 1.05 && ag >= 0 && ag <= 1) && new Set([...drivers.values()].map((d) => d[1])).size > 1);
+  const before = drivers.get(1)![0];
+  field.setSkill(20);
+  check("6. a lower difficulty: slower drivers", drivers.get(1)![0] < before, `${before} → ${drivers.get(1)![0]}`);
+}
+
+// 7. V4's contacts counted beside the field's own: car to car, walls apart
+{
+  const { field, link } = rig(3);
+  link.onIncident?.(2, 3, 0, 1, 4.5, 100);
+  link.onIncident?.(2, 255, 1, 2, 9, 120);
+  check("7. one car contact and one wall hit from V4", field.contactCheck.v4 === 1 && field.contactCheck.v4Walls === 1, JSON.stringify(field.contactCheck));
+}
+
+// 5. Retirements agree: a car V4 wrecked is a DNF in the field; one the field retires leaves V4's world, once
+{
+  const { field, retired, link } = rig(4);
+  field.startRace(true);
+  for (let i = 0; i < 60 * 8; i++) field.update(1 / 60);
+  const cars = (field as unknown as { cars: { code: string; ai: { slot?: number } | null; retired: boolean; retiredReason: string | null }[] }).cars;
+  const two = cars.find((c) => c.ai?.slot === 2)!;
+  check("5. before: nobody out", !cars.some((c) => c.retired) && retired.length === 0);
+  link.carFlags[2] = 1 << 5; // TERMINAL_DAMAGE
+  field.update(1 / 60);
+  check("5. V4's terminal damage: the field's car retired (damage), its incident out", two.retired && two.retiredReason === "damage" && field.incidents.some((e) => e.kind === "retired" && e.code === two.code), JSON.stringify(field.incidents.map((e) => e.kind)));
+  check("5. and V4 told to take it out", retired.join() === "2", retired.join());
+  const three = cars.find((c) => c.ai?.slot === 3)!;
+  three.retired = true;
+  field.update(1 / 60);
+  check("5. a car the field retires goes out of V4's world too", retired.includes(3));
+  const report = field.report();
+  check("5. the results show both out", report.cars.filter((c) => c.retired).length === 2, JSON.stringify(report.cars.map((c) => [c.code, c.retired])));
+}
+
+// 8. Flashback: V4's snapshots in a tiered ring, a flashback back to the newest at or before the moment
+{
+  const t140 = snapshotTiers(140);
+  const t100 = snapshotTiers(100);
+  check("8. 140 slots: 60 of a second, 80 of 15 s (20 minutes)", t140.fine === 60 && t140.coarse === 80 && t140.everyS === 15, JSON.stringify(t140));
+  check("8. 100 slots: the old ones every 30 s (still 20 minutes)", t100.fine === 60 && t100.coarse === 40 && t100.everyS === 30, JSON.stringify(t100));
+  check("8. no slots: none", snapshotSlotFor(5, snapshotTiers(0)) === null);
+  const at = (sec: number) => snapshotSlotFor(sec, t140);
+  check("8. slots: second 1 → 1, 61 → 1, a multiple of 15 to the coarse ring only (0 → 60, 15 → 61, 1200 → 60)", at(1) === 1 && at(61) === 1 && at(0) === 60 && at(15) === 61 && at(1200) === 60 && at(30) === 62);
+
+  const { field, saves, restores } = rig(3, 140);
+  const clock = () => (field as unknown as { raceTimeS: number }).raceTimeS;
+  field.startRace(true);
+  check("8. nothing saved before the lights", saves.length === 0);
+  let n = 0;
+  while (phaseOf(field) !== "racing" && n++ < 60 * 30) field.update(1 / 60);
+  while (clock() < 90.5) field.update(1 / 60);
+  check("8. one save a race second", saves.length === 91, String(saves.length));
+  check("8. a flashback carries the reach of the whole race (null)", field.flashbackReachS === null);
+  const r1 = field.flashbackRewindS(10.5);
+  check("8. 10.5 s back: to the second at or before it", r1 !== null && r1 >= 10.5 - 1e-6 && r1 < 11.5 + 1e-9, String(r1));
+  const r2 = field.flashbackRewindS(70);
+  const t2 = clock() - (r2 ?? 0);
+  check("8. 70 s back (past the last minute): to a 15 s snapshot", r2 !== null && r2 >= 70 && Math.abs(t2 - Math.round(t2 / 15) * 15) < 0.02 && r2 < 85.1, `${r2} → t ${t2}`);
+  check("8. before the start: none", field.flashbackRewindS(200) === null);
+
+  const cars = (field as unknown as { cars: { ai: { slot?: number } | null; pitStops: number }[] }).cars;
+  const one = cars.find((c) => c.ai?.slot === 1)!;
+  one.pitStops = 1;
+  const before = clock();
+  field.restoreField([], r1!);
+  check("8. V4 told to restore the slot of that second", restores.length === 1 && restores[0] === snapshotSlotFor(Math.floor(before - r1!), t140), `${restores} vs ${snapshotSlotFor(Math.floor(before - r1!), t140)}`);
+  check("8. the race clock back to it", Math.abs(clock() - (before - r1!)) < 1e-6, `${clock()}`);
+  check("8. the field's pit bookkeeping back to it", one.pitStops === 0);
+  check("8. snapshots after it are gone: a flashback now lands on it", field.flashbackRewindS(0.2) !== null && field.flashbackRewindS(0.2)! < 1.21 && field.restoresV4World);
+  const saved = saves.length;
+  for (let i = 0; i < 90; i++) field.update(1 / 60);
+  check("8. saves go on from there", saves.length === saved + 1 || saves.length === saved + 2, `${saved} → ${saves.length}`);
+}
+
+// 9. A V4 that keeps no snapshots: no flashback in the race, and the player told it reaches back 0
+{
+  const { field } = rig(2, 0);
+  field.startRace(true);
+  let n = 0;
+  while (phaseOf(field) !== "racing" && n++ < 60 * 30) field.update(1 / 60);
+  for (let i = 0; i < 300; i++) field.update(1 / 60);
+  check("9. no rewind, reach 0", field.flashbackRewindS(1) === null && field.flashbackReachS === 0, String(field.flashbackReachS));
+}
+
+// 10. A pit stop on V4: asked near the turn-off, followed through V4's pit states, serviced as it leaves, racing again
+{
+  const { field, link, pitAsks, pitCancels } = rig(3, 0, "sent");
+  const lane = track.pitLane;
+  check("10. RISE has a pit lane", lane !== null && lane !== undefined);
+  field.startRace(true);
+  let n = 0;
+  while (phaseOf(field) !== "racing" && n++ < 60 * 30) field.update(1 / 60);
+  for (let i = 0; i < 60; i++) field.update(1 / 60);
+  type Car = { ai: { slot?: number; teleportToDistance(s: number, v?: number): void; sMeters: number; tireCompound: string } | null; pitWant: unknown; pitRun: { phase: string; serviceLeftS: number; serviceTotalS: number } | null; pitStops: number; pitBox: number; code: string };
+  const cars = (field as unknown as { cars: Car[] }).cars;
+  const one = cars.find((c) => c.ai?.slot === 1)!;
+  const L = track.totalLengthM;
+  one.ai!.teleportToDistance((lane!.leaveTrackS - 1500 + L) % L, 0);
+  field.update(1 / 60);
+  one.pitWant = { compound: "hard", repairS: 0 };
+  field.update(1 / 60);
+  check("10. far from the turn-off: not asked yet", pitAsks.length === 0);
+  one.ai!.teleportToDistance((lane!.leaveTrackS - 200 + L) % L, 0);
+  field.update(1 / 60);
+  const ask = pitAsks[0];
+  check("10. near it: V4 asked, its box, the compound, the crew's time", pitAsks.length === 1 && ask.slot === 1 && ask.box === one.pitBox && ask.compound === "hard" && ask.serviceS >= 2.2 && ask.serviceS <= 5.2 && !ask.repair, JSON.stringify(pitAsks));
+  field.update(1 / 60);
+  check("10. asked once", pitAsks.length === 1);
+  link.carPitState[1] = 2;
+  field.update(1 / 60);
+  check("10. V4 has it in the lane: the field's stop", one.pitRun !== null && one.pitRun.phase === "in" && one.pitWant === null);
+  const row = () => field.status().standings.find((r: { driverCode?: string; code?: string }) => (r.driverCode ?? r.code) === one.code) as { inPit?: boolean; pitBox?: { elapsedS: number; totalS: number } } | undefined;
+  check("10. in the pits on the towers", row()?.inPit === true, JSON.stringify(row()));
+  link.carPitState[1] = 3;
+  for (let i = 0; i < 60; i++) field.update(1 / 60);
+  check("10. in the box: the crew's clock runs", one.pitRun?.phase === "service" && Math.abs(one.pitRun.serviceTotalS - one.pitRun.serviceLeftS - 1) < 0.05 && row()?.pitBox !== undefined, JSON.stringify(one.pitRun));
+  link.carPitState[1] = 4;
+  field.update(1 / 60);
+  check("10. leaving: serviced (the count, the compound)", one.pitRun?.phase === "out" && one.pitStops === 1 && one.ai!.tireCompound === "hard", `${one.pitRun?.phase} ${one.pitStops} ${one.ai!.tireCompound}`);
+  link.carPitState[1] = 0;
+  field.update(1 / 60);
+  check("10. back on the lap: racing again, counted once", one.pitRun === null && one.pitStops === 1);
+
+  const two = cars.find((c) => c.ai?.slot === 2)!;
+  two.ai!.teleportToDistance((lane!.leaveTrackS - 150 + L) % L, 0);
+  two.pitWant = { compound: "medium", repairS: 0 };
+  field.update(1 / 60);
+  check("10. a second car asked", pitAsks.length === 2 && pitAsks[1].slot === 2, JSON.stringify(pitAsks.map((a) => a.slot)));
+  two.pitWant = null;
+  field.update(1 / 60);
+  check("10. its call off before the lane: V4 told", pitCancels.join() === "2", pitCancels.join());
+}
+
+// 11. Race fuel: from V4's own lap (its burn) once measured, each AI car's load to V4, the player's as its session's
+async function fuelFromV4(): Promise<void> {
+  const { field, fuel, player, base, infos } = rig(3, 0, "sent", { lapS: 100, fuelKgPerLap: 2.5 });
+  await new Promise((r) => setTimeout(r, 0));
+  const f = field as unknown as { fuelUse: boolean; raceLaps: number };
+  f.fuelUse = true;
+  f.raceLaps = 10;
+  field.startRace(true);
+  const loads = [...fuel.entries()].sort((a, b) => a[0] - b[0]);
+  check("11. every AI car's load to V4, none for the player's grid place", loads.map((l) => l[0]).join() === "1,2,3", JSON.stringify(loads));
+  check("11. from V4's burn: 10 laps and a reserve at 2.5 kg a lap", loads.every(([, kg]) => kg > 25 && kg < 2.5 * 13), JSON.stringify(loads));
+  check("11. the player's car given its race fuel (V4's car 0 then as its session's)", (base as unknown as { raceFuelLoad: { needKg: number } | null }).raceFuelLoad !== null && (player as unknown as { raceFuelLoad: unknown }).raceFuelLoad !== null && infos.length === 0, infos.join());
+}
+// 12. No V4 lap: the TS car's, said
+async function fuelFromTs(): Promise<void> {
+  const { field, fuel, infos } = rig(2, 0, "sent", null);
+  await new Promise((r) => setTimeout(r, 0));
+  const f = field as unknown as { fuelUse: boolean; raceLaps: number };
+  f.fuelUse = true;
+  f.raceLaps = 5;
+  field.startRace(true);
+  check("12. loads from the TS lap, said", infos.some((m) => m.includes("TS car's lap")) && (fuel.size === 2 || fuel.size === 0), `${fuel.size} ${infos.join()}`);
+}
+
+void (async () => {
+  await fuelFromV4();
+  await fuelFromTs();
+  console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 AI field checks passed.`);
+  process.exit(failures ? 1 : 0);
+})();

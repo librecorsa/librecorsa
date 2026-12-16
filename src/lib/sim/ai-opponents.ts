@@ -1354,9 +1354,9 @@ export class AiOpponentField implements AiRace {
   /** Wet-to-dry 2-lap DRS re-enable lockout for rear-flap DRS races (2011–2025) */
   private readonly wetDrsLockout = new WetDrsLockout();
   /** The circuit's pit lane (null: none, and no stops) */
-  private readonly pitLane: PitLaneModel | null;
+  protected readonly pitLane: PitLaneModel | null;
   /** The weather's tyre calls and the pit entry the cars share (pit/ai-weather-tyres.ts); made a few times a second */
-  private readonly weatherTyres = new AiWeatherTyres();
+  protected readonly weatherTyres = new AiWeatherTyres();
   private weatherCallAtS = 0;
   public lightsOn = 0;
   /** Track evolution and aero wake shared by every car on the track */
@@ -1680,7 +1680,7 @@ export class AiOpponentField implements AiRace {
    * A car's drive plan: its class's racing line with the speeds its own limits allow at its grip, which is the plan
    * grip times its pace² (skill, this lap's form) and the weather's grip. Rebuilt when that grip moves.
    */
-  private refreshPlan(car: FieldCar): void {
+  protected refreshPlan(car: FieldCar): void {
     const sim = car.ai;
     if (!sim || !AiOpponentField.tracksPlans(sim)) return;
     // Lap 1 on its own driver: a plan already driven is held back for it, and driven again from lap 2
@@ -1776,7 +1776,7 @@ export class AiOpponentField implements AiRace {
    * A car's lap of fuel at race pace (race-fuel.ts): its copy driven a lap of its class's line on the fastest plan an AI
    * car builds here in the dry (`refreshPlan`'s grip ceiling). Null for a car that cannot measure one
    */
-  private raceFuelLapOf(sim: SimulatorCar): RaceFuelLap | null {
+  protected raceFuelLapOf(sim: SimulatorCar): RaceFuelLap | null {
     if (!sim.raceFuelLap || !sim.setRaceFuel) return null;
     const lineId = sim.racingLineId ?? 'f1';
     const grip = raceFuelPlanGrip(sim.vehicleId, lineId);
@@ -5314,7 +5314,7 @@ export class AiOpponentField implements AiRace {
    * The laps in which the car can still come in for a stop: not its last where the lane runs past the line
    * (`lanePassesLine`), since it would take its flag in the lane
    */
-  private stopLapsLeft(car: FieldCar): number {
+  protected stopLapsLeft(car: FieldCar): number {
     const left = this.lapsLeft(car);
     return this.pitLane && lanePassesLine(this.pitLane) ? left - 1 : left;
   }
@@ -5462,7 +5462,7 @@ export class AiOpponentField implements AiRace {
   }
 
   /** A car that means to stop turns off the road at the lane's turn-off: the field drives it from here (`stepPit`) */
-  private turnIntoPits(car: FieldCar): boolean {
+  protected turnIntoPits(car: FieldCar): boolean {
     const lane = this.pitLane;
     const sim = car.ai;
     // After the player's flag (phase 'finished') the others are still racing to theirs, and still make their stops
@@ -5493,7 +5493,7 @@ export class AiOpponentField implements AiRace {
   }
 
   /** No car close behind at the lane's rejoin point: a car leaving the pits may go */
-  private pitExitClear(car: FieldCar): boolean {
+  protected pitExitClear(car: FieldCar): boolean {
     const lane = this.pitLane;
     if (!lane) return true;
     const L = this.track.totalLengthM;
@@ -5506,7 +5506,7 @@ export class AiOpponentField implements AiRace {
   }
 
   /** One step down the pit lane: the car placed on its path; the crew's work; back to its physics past the rejoin */
-  private stepPit(car: FieldCar, dt: number): void {
+  protected stepPit(car: FieldCar, dt: number): void {
     const run = car.pitRun;
     const sim = car.ai;
     if (!run || !sim) return;
