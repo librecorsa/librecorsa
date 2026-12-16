@@ -2268,8 +2268,6 @@ export class DriveSession {
      * and its place on the lap (`v4OnLap`) are last frame's as drawn
      */
     const v4Reads = (): boolean => v4DrewCar && v4CarTel !== null;
-    /** Seconds V4's car has touched a barrier while moving (the TS car's `wallContactS`, from V4's pose each drawn frame) */
-    let v4WallContactS = 0;
     /** The barrier time the track-limit judge read last was V4's (a hand-over gives it none for a frame: no false touch) */
     let wallJudgedFromV4 = false;
     /**
@@ -9369,7 +9367,8 @@ export class DriveSession {
             const fromV4 = v4Reads();
             const tl = fromV4 ? v4CarTel! : t;
             const sNow = fromV4 ? v4OnLap.s : physics.sMeters;
-            const wallS = fromV4 !== wallJudgedFromV4 ? undefined : fromV4 ? v4WallContactS : t.f12026?.wallContactS;
+            // (V4's barrier time is its drawn car's channel, as the TS car's: v4-visual-bridge.ts)
+            const wallS = fromV4 !== wallJudgedFromV4 ? undefined : tl.f12026?.wallContactS;
             wallJudgedFromV4 = fromV4;
             const here = track.getSampleAtDistance(sNow);
             const waitedS = trackLimitsWaitS;
@@ -10374,7 +10373,6 @@ export class DriveSession {
         v4CarTel = v4Drawn && v4Play ? v4Play.drawnTelemetry() : null;
         v4DrewCar = v4Drawn;
         // Its barrier time, as the TS car sums its own (touching while moving faster than 2 m/s)
-        if (driving && v4Drawn && v4CarTel !== null && v4Play!.wallContact && v4CarTel.speedMs > 2) v4WallContactS += drawDtS;
         carRig.root.position.copy(renderCarPos);
         carRig.root.quaternion.copy(v4Drawn ? v4Quat : physics.worldQuaternion);
         // Watching: no car of its own on the road

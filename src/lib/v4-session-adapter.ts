@@ -647,6 +647,7 @@ export class V4PlaySession {
   respawn(): void {
     this.respawnWanted = true;
     this.poseHidden = true;
+    this.visual.resetWallContact();
   }
 
   /** The page drives the player's car (false in a replay or while watching another): V4's HUD only while it does */

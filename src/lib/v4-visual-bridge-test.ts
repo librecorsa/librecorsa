@@ -554,5 +554,31 @@ if (process.env.V4VB_ALLOC === "full" && allocGc) {
   check("10. no HUD frame: no load, so nothing slides", b.wheels.every((x) => x.fzN === 0 && x.slideSpeedMs === 0 && x.lockShare === 0));
 }
 
+// 11. V4's barrier time: sim time against a barrier while moving, summed as the TS car's `wallContactS`
+{
+  const b = new V4VisualBridge();
+  const base = tsBase();
+  // (every game car's telemetry has its channels, the TS car's own barrier time among them: never read under V4)
+  (base.telemetry as { f12026?: unknown }).f12026 = { wallContact: true, wallContactS: 99 };
+  const raw = { simTimeS: 100, flagBits: 0 };
+  const frame = (dtSim: number, wall: boolean, kmh = 180): number => {
+    raw.simTimeS += dtSim;
+    raw.flagBits = wall ? HUD_FLAG.WALL_CONTACT : 0;
+    b.update(pose([0.36, 0.36, 0.36, 0.36], { speedKmh: kmh }), { x: 0, y: 0, z: 0 }, ID, base, null, 1 / 60, null, raw);
+    return b.telemetry!.f12026!.wallContactS;
+  };
+  frame(0.016, false);
+  check("11. no barrier: none", frame(0.016, false) === 0);
+  frame(0.016, true);
+  frame(0.016, true);
+  check("11. two frames against a barrier at speed: their sim time (32 ms)", near(frame(0, true), 0.032, 1e-9), String(b.telemetry!.f12026!.wallContactS));
+  check("11. a paused sim (no sim time): nothing more", near(frame(0, true), 0.032, 1e-9));
+  check("11. parked against it (1 m/s, under 2 m/s): nothing more", near(frame(0.016, true, 3.6), 0.032, 1e-9));
+  check("11. a sim-time gap over 0.25 s (a stall): not counted", near(frame(0.5, true), 0.032, 1e-9));
+  b.resetWallContact();
+  check("11. put down again (a respawn): starts over", frame(0.016, false) === 0);
+  check("11. after it, counted from the next frame on", near(frame(0.016, true), 0.016, 1e-9), String(b.telemetry!.f12026!.wallContactS));
+}
+
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 visual bridge checks passed.`);
 process.exit(failures ? 1 : 0);

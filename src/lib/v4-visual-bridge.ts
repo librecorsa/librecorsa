@@ -241,18 +241,30 @@ class TunerView implements ProxyHandler<object> {
 }
 
 /**
- * The TS car's channels as they are now with V4's TC / ABS lamps and barrier contact: a view, read through, since the worker-hosted car
+ * The TS car's channels as they are now with V4's TC / ABS lamps and barrier contact (and its time): a view, read through, since the worker-hosted car
  * takes a new channels object with every other state and a view made on each (`Object.create`) allocated
  */
+/**
+ * The speed over which barrier contact counts toward `wallContactS` (m/s): the TS car's (F12026CarSim), so a car parked
+ * against a wall breaks no rule
+ */
+const WALL_CONTACT_MIN_SPEED_MS = 2;
+/** A sim-time gap between two frames longer than this (s) is not summed into the barrier time (a new session, a stall) */
+const WALL_GAP_MAX_S = 0.25;
+
 class ChannelsView implements ProxyHandler<object> {
   src: F12026Channels | null = null;
   bits = 0;
+  /** V4's barrier time (`wallContactS`), summed by the bridge */
+  wallS = 0;
   readonly view = new Proxy({}, this) as F12026Channels;
   get(_target: object, key: string | symbol): unknown {
     if (key === "tcActive") return (this.bits & HUD_FLAG.TC_ACTIVE) !== 0;
     if (key === "absActive") return (this.bits & HUD_FLAG.ABS_ACTIVE) !== 0;
     // (V4's body against a barrier: its FFB's wall knock and the pad's rumble read it)
     if (key === "wallContact") return (this.bits & HUD_FLAG.WALL_CONTACT) !== 0;
+    // (V4's seconds against a barrier while moving, since the car was put down: the wall-touch rule's, as the TS car's)
+    if (key === "wallContactS") return this.wallS;
     // (V4 has no barrier impact event: the TS car's would be the shadow's, arming the FFB's protection on its knocks)
     if (key === "wallImpact") return undefined;
     return this.src ? (this.src as unknown as Record<string | symbol, unknown>)[key] : undefined;
@@ -275,6 +287,27 @@ export class V4VisualBridge {
    * read each drawn frame into `telemetry.carContact`; none: no contact counted
    */
   contactSource: (() => CarTelemetry["carContact"]) | null = null;
+
+  /** The sim time V4's barrier time was last counted to (s; NaN: none yet) */
+  private wallAtS = NaN;
+
+  /** The car was put down again (a respawn): its barrier time starts over, as the TS car's on a placement */
+  resetWallContact(): void {
+    this.channels.wallS = 0;
+    this.wallAtS = NaN;
+  }
+
+  /**
+   * V4's body against a barrier while moving (from 2 m/s, as the TS car's channel): the sim time since the last frame
+   * summed into `wallContactS`. By the sim's clock, so a pause adds nothing; a gap of more than WALL_GAP_MAX_S (a new
+   * session, a stall) is not counted
+   */
+  private wallTime(t: CarTelemetry, raw: V4HudRaw | null): void {
+    if (!raw) return;
+    const d = raw.simTimeS - this.wallAtS;
+    this.wallAtS = raw.simTimeS;
+    if ((raw.flagBits & HUD_FLAG.WALL_CONTACT) !== 0 && t.speedMs > WALL_CONTACT_MIN_SPEED_MS && d > 0 && d <= WALL_GAP_MAX_S) this.channels.wallS += d;
+  }
   /** The rigs' tyres (FR, FL, RR, RL), refreshed by `update` */
   readonly tyres: readonly TyreVisualState[] = [newTyre(), newTyre(), newTyre(), newTyre()];
   /**
@@ -452,6 +485,7 @@ export class V4VisualBridge {
     this.hudFields(t, base, hud ?? null, raw ?? null);
     this.fxWheels(pose, quat, hud ?? null);
     if (hud) this.hudLapAndTyres(t, hud);
+    this.wallTime(t, raw ?? null);
     this.neutral(t, base.telemetry, raw ?? null);
     return tyres;
   }
