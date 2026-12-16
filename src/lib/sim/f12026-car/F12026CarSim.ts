@@ -115,7 +115,7 @@ import {
 } from './brake-hydraulics';
 import { createGroundHit, type GroundHit, type GroundQuery, PIT_MARGIN_SOURCE, type TrackSurfaceKind, type WallQuery } from './TrackColliderQuery';
 import { trackColliders } from '../track-colliders';
-import { AI_LITE_LEVERS, defaultColdPressurePsi, MIN_ROLLING_RADIUS_M, type VehicleEvent, type VehicleInputs, VehiclePhysics } from './VehiclePhysics';
+import { AI_LITE_LEVERS, defaultColdPressurePsi, type FollowedPose, MIN_ROLLING_RADIUS_M, type VehicleEvent, type VehicleInputs, VehiclePhysics } from './VehiclePhysics';
 import type { ContactBox } from '../contact-box';
 import { contactBoxOfBody } from './body-outline';
 import { KERB_PROFILE_L, kerbProfileM, surfaceRippleM } from '../track-surfaces';
@@ -2402,7 +2402,15 @@ export class F12026CarSim implements SimulatorCar {
 
   /** Instantiate an AI opponent car with the exact same vehicle profile and track colliders */
   public createAiPeerCar(): F12026CarSim {
-    const peer = new F12026CarSim(this.track, this.trackRoot, this.profile, { aiLite: true });
+    return this.createAiPeerCarOf((track, root, profile) => new F12026CarSim(track, root, profile, { aiLite: true }));
+  }
+
+  /**
+   * `createAiPeerCar` with another class of car made by `make` on this car's circuit, colliders and profile (the V4
+   * field's cars, `V4FieldCar`)
+   */
+  public createAiPeerCarOf<T extends F12026CarSim>(make: (track: BuiltTrackData, root: THREE.Object3D | null, profile: CarSimProfile) => T): T {
+    const peer = make(this.track, this.trackRoot, this.profile);
     peer.aiAutoTyres = true;
     peer.setOvertakingRules(this.rules);
     return peer;
@@ -5253,6 +5261,44 @@ export class F12026CarSim implements SimulatorCar {
 
     this.syncPoseFromRail(yawRateRadS, steerRad);
     this.updateTiming(steppedS);
+    this.updateTelemetryFromRail(sample);
+  }
+
+  /**
+   * The car is where another sim has it (the V4 field: `V4FieldCar`), `dtS` after its last pose: its body, speeds,
+   * wheels and pedals are that sim's, its place on the lap is the pose projected onto the circuit's line (as the
+   * page's `v4OnLap`), and its lap clock and telemetry run on that, as the rail's do. Nothing is integrated and no
+   * collider is queried; fuel, tyres and damage stay as they were (the other sim has its own)
+   */
+  public followExternalPose(p: FollowedPose, dtS: number): void {
+    const dt = Number.isFinite(dtS) && dtS > 0 ? dtS : 0;
+    const v = this.vehicle;
+    v.followPose(p, dt);
+    const L = this.track.totalLengthM;
+    const proj = this.track.projectWorldToTrackInto
+      ? this.track.projectWorldToTrackInto(p.pos[0], p.pos[2], _simProj, this.poseHintS)
+      : this.track.projectWorldToTrack(p.pos[0], p.pos[2], this.poseHintS);
+    const speedMs = Math.max(0, p.speedKmh / 3.6);
+    const prevSpeed = this.railSpeedMs;
+    this.s = wrap(proj.s, L);
+    this.lateral = proj.lateralOffset;
+    this.poseHintS = this.s;
+    this.progressHintS = this.s;
+    v.trackProgress = this.s / L;
+    this.invalidateTickProjection();
+    this.simTimeMs += dt * 1000;
+    this.stuckS = 0;
+    this.railSpeedMs = speedMs;
+    this.lastAxMs2 = dt > 0 ? (speedMs - prevSpeed) / dt : 0;
+    this.lastAyMs2 = speedMs * p.yawRate;
+    this.chassisG = 1;
+    this.wheelRotationRad = p.wheelSpinRad[2] % (Math.PI * 2);
+    this.syncPoseFromRail(p.yawRate, p.steerAngle);
+    // Sideways speed in the body (+ left, model +X), which the rail leaves at 0
+    _ex.set(1, 0, 0).applyQuaternion(v.quaternion);
+    this.vyMs = v.velocity.dot(_ex);
+    this.updateTiming(dt);
+    const sample = this.track.getSampleAtDistanceInto ? this.track.getSampleAtDistanceInto(this.s, _simSample) : this.track.getSampleAtDistance(this.s);
     this.updateTelemetryFromRail(sample);
   }
 
