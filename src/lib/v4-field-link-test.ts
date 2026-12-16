@@ -26,14 +26,16 @@ setActiveTrack(id, JSON.parse(readFileSync(new URL(`../../public/tracks/${id}/tr
 const track = getActiveTrackData(1200);
 
 /** A fake V4 session: `has` lists the world calls this sim has; every call is logged in order */
-function rig(has: ReadonlySet<string>) {
+function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set()) {
   const calls: string[] = [];
+  const warned: string[] = [];
   const controller = {
     transport: { view: { load: () => 7 } },
     coordinator: null,
     async fieldCall(name: string, args: readonly unknown[]) {
       // The first number given (a grid place, a line id), else how many arguments
       calls.push(`${name}(${typeof args[0] === "number" ? args[0] : args.length})`);
+      if (refuses.has(name)) throw new Error("RuntimeError: memory access out of bounds");
       return has.has(name) ? { applied: true, result: null } : { applied: false, result: null };
     },
     async registerCarConfigJson(code: number) {
@@ -44,8 +46,8 @@ function rig(has: ReadonlySet<string>) {
     },
   };
   const session: V4FieldSession = { controller: controller as unknown as V4DriveController, ready: true, drawnLeadS: 0, carPoseLive: true };
-  const quiet = { info: () => undefined, warn: () => undefined };
-  return { calls, link: new V4FieldLink(() => session, track, quiet) };
+  const quiet = { info: () => undefined, warn: (...a: unknown[]) => void warned.push(a.map(String).join(" ")) };
+  return { calls, warned, link: new V4FieldLink(() => session, track, quiet) };
 }
 /** What `place` reads of a field car */
 const car = (s: number) => {
@@ -100,6 +102,35 @@ async function main(): Promise<void> {
     check("5. load_ai_line asked once, listed once", calls.filter((c) => c.startsWith("load_ai_line")).length === 1 && link.stats.lacking.join() === "load_ai_line", calls.join());
     check("5. no undriven car may be put back", !link.recoverable(1) && !link.recoverable(2) && !link.recoverable(3));
     check("5. a hold the sim lacks: false, and the car stays undriven", !(await link.hold(1, 2)) && link.stats.lacking.includes("set_car_hold"));
+  }
+
+  // 7. The race's holds: wanted before the car is in V4, sent right after its driver; for a car in V4, sent at once
+  {
+    const { calls, link } = rig(ALL);
+    link.place(2, car(60));
+    link.setHold(2, 1);
+    for (let k = 0; k < 4; k++) await settle();
+    check("7. a hold asked before the spawn goes after the car and its driver", calls.slice(-3).join() === "spawn(2),enable_ai_driver(2),set_car_hold(2)", calls.join());
+    check("7. held: not put back when stuck", !link.recoverable(2));
+    link.setHold(2, 0, 90);
+    await settle();
+    check("7. lights out: the FREE goes at once, and the car may be put back again", calls.at(-1) === "set_car_hold(2)" && link.recoverable(2), calls.join());
+    link.setHold(0, 1);
+    link.setHold(20, 1);
+    await settle();
+    check("7. no hold for the player's grid place or past the grid", calls.filter((c) => c === "set_car_hold(0)" || c === "set_car_hold(20)").length === 0);
+  }
+
+  // 8. A world call that throws names itself in the log (the call and its numbers), and nothing goes unhandled
+  {
+    const { warned, link } = rig(ALL, new Set(["set_car_hold"]));
+    link.place(3, car(80));
+    for (let k = 0; k < 3; k++) await settle();
+    link.setHold(3, 2, 0);
+    for (let k = 0; k < 3; k++) await settle();
+    check("8. the refused call is named with its arguments and message", warned.some((w) => w.includes("set_car_hold(3, 2, 0) failed: RuntimeError: memory access out of bounds")), warned.join(" | "));
+    check("8. then the hold's own warning", warned.some((w) => w.includes("car 3's hold was refused")), warned.join(" | "));
+    check("8. a refused call is not taken for a missing one", !link.stats.lacking.includes("set_car_hold"));
   }
 
   // 6. What goes to V4: the AI track's samples and the line, evenly along the lap

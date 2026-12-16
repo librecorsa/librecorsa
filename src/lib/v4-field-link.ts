@@ -64,6 +64,9 @@ export class V4FieldLink implements V4FieldPort {
   private readonly driven = new Uint8Array(MAX_GRID_CARS);
   /** Grid places V4 holds (`set_car_hold` GRID or PARKED, until FREE) */
   private readonly held = new Uint8Array(MAX_GRID_CARS);
+  /** The hold each grid place's car should be under (-1: none asked), and the steps a FREE waits, sent once it is in V4 */
+  private readonly wantHold = new Int8Array(MAX_GRID_CARS).fill(-1);
+  private readonly wantReleaseSteps = new Uint32Array(MAX_GRID_CARS);
   private readonly registered = new Set<number>();
   /** World calls this sim lacks (not sent again) */
   private readonly lacks = new Set<string>();
@@ -131,6 +134,23 @@ export class V4FieldLink implements V4FieldPort {
     return applied;
   }
 
+  /**
+   * The hold grid place `slot`'s car should be under (`set_car_hold` modes, a FREE after `releaseInSteps` fixed steps):
+   * sent now when the car is in V4, else right after its spawn
+   */
+  setHold(slot: number, mode: 0 | 1 | 2, releaseInSteps = 0): void {
+    if (this.disposed || slot <= 0 || slot >= MAX_GRID_CARS) return;
+    this.wantHold[slot] = mode;
+    this.wantReleaseSteps[slot] = releaseInSteps;
+    if (this.spawned[slot] && this.pending[slot] === null) this.sendHold(slot);
+  }
+
+  private sendHold(slot: number): void {
+    const mode = this.wantHold[slot];
+    if (mode < 0) return;
+    void this.hold(slot, mode as 0 | 1 | 2, this.wantReleaseSteps[slot]).catch((err: unknown) => this.log.warn(`[sim] V4 field: car ${slot}'s hold was refused:`, err));
+  }
+
   /** Once a frame: sends what waits (a place, the AI track) when V4 is ready */
   frame(): void {
     this.pump();
@@ -146,9 +166,12 @@ export class V4FieldLink implements V4FieldPort {
     if (!play) return;
     for (let slot = 1; slot < MAX_GRID_CARS; slot++) {
       if (!this.spawned[slot]) continue;
-      void this.call(play.controller, "retire_car", [slot]).then((applied) => {
-        if (!applied) this.log.warn(`[sim] V4 field: this sim cannot take car ${slot} out; it stays where it was`);
-      });
+      void this.call(play.controller, "retire_car", [slot]).then(
+        (applied) => {
+          if (!applied) this.log.warn(`[sim] V4 field: this sim cannot take car ${slot} out; it stays where it was`);
+        },
+        (err: unknown) => this.log.warn(`[sim] V4 field: car ${slot} could not be taken out:`, err)
+      );
     }
   }
 
@@ -175,13 +198,17 @@ export class V4FieldLink implements V4FieldPort {
   private async spawn(drive: V4DriveController, slot: number, p: PendingPlace): Promise<void> {
     const code = vehicleCodeOf(p.vehicle);
     if (!isBuiltinVehicleCode(code) && !this.registered.has(code)) {
-      await drive.registerCarConfigJson(code, serializeCarConfigEnvelopeJson(p.vehicle));
+      await drive.registerCarConfigJson(code, serializeCarConfigEnvelopeJson(p.vehicle)).catch((err: unknown) => {
+        throw new Error(`register_car_config_json(${code}): ${err instanceof Error ? err.message : String(err)}`);
+      });
       this.registered.add(code);
     }
     await this.sendAiTrack(drive);
     const view = drive.transport?.view;
     const seq = view ? view.load("pose_seq") : 0;
-    await drive.spawnCar(slot, code, { x: p.x, y: p.y, z: p.z, yawRad: p.yawRad, speedMs: p.speedMs });
+    await drive.spawnCar(slot, code, { x: p.x, y: p.y, z: p.z, yawRad: p.yawRad, speedMs: p.speedMs }).catch((err: unknown) => {
+      throw new Error(`spawn_car(${slot}, ${code}): ${err instanceof Error ? err.message : String(err)}`);
+    });
     this.spawned[slot] = 1;
     // A spawn puts a new car there: no hold on it
     this.held[slot] = 0;
@@ -196,6 +223,8 @@ export class V4FieldLink implements V4FieldPort {
         if (this.pending[slot] === null) this.driven[slot] = 1;
       }
     }
+    // The hold the race wants it under (the grid's, until the lights)
+    if (this.pending[slot] === null) this.sendHold(slot);
   }
 
   /** The circuit as V4's AI track and the field's line on it, once (where the sim has them) */
@@ -210,7 +239,14 @@ export class V4FieldLink implements V4FieldPort {
   /** A world call by name: false when the sim lacks it (told once, not sent again) */
   private async call(drive: V4DriveController, name: string, args: readonly (number | string | Float64Array)[]): Promise<boolean> {
     if (this.lacks.has(name)) return false;
-    const r = await drive.fieldCall(name, args);
+    let r: { applied: boolean };
+    try {
+      r = await drive.fieldCall(name, args);
+    } catch (err) {
+      // A call the sim has but refused (or that trapped): named here, so a failure says which call it was
+      this.log.warn(`[sim] V4 field: ${name}(${args.filter((a) => typeof a === "number").join(", ")}) failed: ${err instanceof Error ? err.message : String(err)}`);
+      throw err;
+    }
     if (r.applied) return true;
     this.lacks.add(name);
     this.stats.lacking.push(name);
