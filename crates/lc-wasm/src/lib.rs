@@ -322,7 +322,8 @@ impl WasmSimWorld {
     /// Which V4 parts grid place `car_idx`'s car runs, for a debug readout (`SimWorld::v4_coverage_json`): `{v4,
     /// tyre: [front, rear], aeroMap4d, wishbone: [front, rear], drivelineCn, heaveInerter: [front, rear], calibration}`,
     /// as text. `calibration` is what V4 applied to the car: `{physicsModel, identified, calibrated, massKg, lateral,
-    /// longitudinal, brakeTorqueNm, cureCompounds, fuelFlow, dragScale}`.
+    /// longitudinal, brakeTorqueNm, cureCompounds, fuelFlow, dragScale,
+    /// aeroKit}`.
     ///
     /// # Errors
     /// A bad index, or no car there.

@@ -37,6 +37,7 @@
 //! | aston-vantage-gte | ×1.15 | ×0.92 | 5700 | 3750 |
 //! | lc-lmdh | ×0.95 | ×1.00 | config's | 6400 |
 //! | bmw-m6-gt3 | ×1.15 | ×1.00 | 4600 | 4046 |
+//! | oreca-07 | config's | config's | 5500 | 3900 |
 //!
 //! The scales put each car's limit lap 0.5–1.5 % under the real IMSA qualifying pole of its class, on the mean of
 //! Sebring, Watkins Glen, Road America and VIR.
@@ -61,12 +62,29 @@
 //! |---|---|---|
 //! | lc-lmdh | ×0.88 | 0.874, config's 0.993 |
 //!
+//! **Aero kit** ([`aero_kit`], applied by [`apply_grip_and_brakes`]): one more element on the config's wings, which follows
+//! the rear package and the rear wing clicks and adds a fixed lift and drag from the `balanced` package up; the `low`
+//! package's 20° less rear wing turns it off, so a car spawned in `low` runs exactly the config's aero:
+//!
+//! | Car | ClA (m²) | CdA (m²) | Front share | `balanced` ClA, front, L/D (V4 map, static ride height) |
+//! |---|---|---|---|---|
+//! | oreca-07 | 2.0 | 0.18 | 36.99 % | 5.79 m², 36.7 %, 6.6 (config's 3.79 m², 36.5 %, 5.5) |
+//!
+//! The Oreca's is an **interim fit** (this model's own, 16 Dec 2026): IMSA's mandatory sprint kit, which the config does
+//! not carry (its `balanced` is the low-drag shape). With the 5500 Nm brakes, against the AMG in the same tool, its lap
+//! ratio lands Daytona 2026 qualifying (file line, ρ 1.197) and Sebring within ±0.010 of the real LMP2/GTD gap, with
+//! the trap 294.6 km/h against the real 295.2 (from 312.5). Watkins Glen and Road America stay about 1.5 % slow of the
+//! real gap (ratio 0.013–0.017 over it, from 0.033–0.041); more kit lift would close them only at an L/D the real car
+//! does not have, so the residual is left open: its suspected cause is the Oreca's tyre load sensitivity and its
+//! high-speed grip, not its aero. Known difference kept: the car runs its own data's rev limit and mass, not IMSA's
+//! 8000 rpm in gears 1–5 (8500 in 6th) and 950 kg, which would cost it about 0.3 s at Daytona and 0.1–0.5 s at Sebring.
+//!
 //! **Which car**: a car is known by its physics model ([`physics_model`]), so a car drawn as another but driven on that
 //! car's physics gets the same values. What a car was given is in the coverage readout
 //! ([`crate::SimWorld::v4_coverage_json`]'s `calibration`), which also shows a car registered without a `carId`: it is
 //! not identified, and runs its config as given.
 
-use lc_sim::config::{CarPhysicsConfig, LutPoints, PhysicsTyreCompound, TyresModelData, TyresModelDataPartial};
+use lc_sim::config::{CarPhysicsConfig, HeightRef, LutPoints, WingData, WingName, PhysicsTyreCompound, TyresModelData, TyresModelDataPartial};
 use lc_sim::vehicle::FFB_REFERENCE_NM;
 use lc_sim::v4::thermal_v4::CureParams;
 
@@ -101,6 +119,8 @@ pub struct AppliedCalibration {
     pub fuel_flow: Option<FuelFlow>,
     /// The scale on the body's and the wings' drag.
     pub drag_scale: Option<f64>,
+    /// The aero element added to the config's wings.
+    pub aero_kit: Option<AeroKit>,
 }
 
 impl AppliedCalibration {
@@ -117,6 +137,7 @@ impl AppliedCalibration {
                 cure_compounds: cure_laws(id).into_iter().map(|(c, _)| c).collect(),
                 fuel_flow: fuel_flow(id),
                 drag_scale: drag_scale(id),
+                aero_kit: aero_kit(id),
             },
             _ => Self { physics_model, ..Self::default() },
         }
@@ -126,10 +147,11 @@ impl AppliedCalibration {
     #[must_use]
     pub fn any(&self) -> bool {
         self.mass_kg.is_some() || self.grip.is_some() || self.brake_torque_nm.is_some() || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.drag_scale.is_some()
+            || self.aero_kit.is_some()
     }
 
     /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, brakeTorqueNm, cureCompounds,
-    /// fuelFlow, dragScale}`, a value not applied as `null`.
+    /// fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}}`, a value not applied as `null`.
     #[must_use]
     pub fn to_json(&self) -> lc_sim::serde_json::Value {
         let flow = self.fuel_flow.as_ref().map(|f| match f {
@@ -148,6 +170,7 @@ impl AppliedCalibration {
             "cureCompounds": self.cure_compounds.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>(),
             "fuelFlow": flow,
             "dragScale": self.drag_scale,
+            "aeroKit": self.aero_kit.map(|k| lc_sim::serde_json::json!({"clA": k.cl_a, "cdA": k.cd_a, "frontShare": k.front_share})),
         })
     }
 }
@@ -234,6 +257,9 @@ pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
         // The AMG's torque for its mass, over the M6's mass and tyre radius: the config's 4046 Nm stopped it 0.2 g short of
         // the AMG at 250 km/h, where both stop on torque rather than grip
         "bmw-m6-gt3" => Some(4600.0),
+        // With the aero kit's load ([`aero_kit`]) the config's 3900 Nm stopped it on torque, not grip, near 2.3 g from
+        // the top of the Daytona straight; 5500 Nm lets the tyres set the stop there. Part of the kit's interim fit
+        "oreca-07" => Some(5500.0),
         _ => None,
     }
 }
@@ -319,6 +345,61 @@ pub fn drag_scale(car_id: &str) -> Option<f64> {
     }
 }
 
+/// An aero element V4 adds to a car's wings: its lift and drag areas from the `balanced` package up, and the share of
+/// its lift on the front axle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AeroKit {
+    /// Lift area (m², + down).
+    pub cl_a: f64,
+    /// Drag area (m²).
+    pub cd_a: f64,
+    /// Share of the lift on the front axle (0..1).
+    pub front_share: f64,
+}
+
+/// The rear wing angle (°) the kit is set at: the config's rear wing's on the Oreca, so the package's rear trim moves both.
+const KIT_ANGLE_DEG: f64 = 80.0;
+/// The kit is off up to this angle (°): the `low` package's 20° less rear wing (60°) and its pitch stay under it.
+const KIT_OFF_BELOW_DEG: f64 = 70.0;
+
+/// Car `car_id`'s V4 aero kit, the element added to its config's wings.
+#[must_use]
+pub fn aero_kit(car_id: &str) -> Option<AeroKit> {
+    match physics_model(car_id) {
+        // IMSA's sprint kit on the Oreca: an interim fit, this model's own (the module's **Aero kit**)
+        "oreca-07" => Some(AeroKit { cl_a: 2.0, cd_a: 0.18, front_share: 0.3699 }),
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s V4 aero kit on `config` ([`aero_kit`]): a rear-wing element of unit area at [`KIT_ANGLE_DEG`], placed
+/// along the car so its lift splits `front_share` onto the front axle (the V4 aero map splits an element's lift by its
+/// place between the axles, `(z + b) / l`), with no lift or drag up to [`KIT_OFF_BELOW_DEG`] and its full lift and drag
+/// from the kit's angle up, at any ride height.
+fn apply_aero_kit(car_id: &str, config: &mut CarPhysicsConfig) {
+    if let Some(k) = aero_kit(car_id) {
+        let l = config.chassis.wheelbase;
+        let b = l * config.chassis.front_weight_fraction;
+        let flat = vec![[0.0, 1.0], [1.0, 1.0]];
+        let lut = |v: f64| vec![[-2.0, 0.0], [KIT_OFF_BELOW_DEG, 0.0], [KIT_ANGLE_DEG, v], [101.0, v]];
+        config.aero.wings.push(WingData {
+            name: WingName::RearWing,
+            area: 1.0,
+            position_z: k.front_share * l - b,
+            angle_deg: KIT_ANGLE_DEG,
+            height_ref: HeightRef::Mean,
+            lut_aoa_cl: lut(k.cl_a),
+            lut_aoa_cd: lut(k.cd_a),
+            lut_gh_cl_mult: flat.clone(),
+            lut_gh_cd_mult: flat,
+            drs: None,
+            lut_yaw_cl_mult: None,
+            lut_yaw_cd_mult: None,
+            drag_y: Some(0.2),
+        });
+    }
+}
+
 /// Car `car_id`'s V4 drag on `config` ([`drag_scale`]): the body's drag and every wing's drag table.
 fn apply_drag(car_id: &str, config: &mut CarPhysicsConfig) {
     if let Some(k) = drag_scale(car_id) {
@@ -331,9 +412,9 @@ fn apply_drag(car_id: &str, config: &mut CarPhysicsConfig) {
     }
 }
 
-/// Car `car_id`'s V4 grip scales, brake torque and drag on `config`: every dry compound's friction across and along
-/// (front, and the rear override's own), the FFB reference with the lateral, and the drag ([`drag_scale`]). A car not
-/// listed is left as it is.
+/// Car `car_id`'s V4 grip scales, brake torque, drag and aero kit on `config`: every dry compound's friction across and
+/// along (front, and the rear override's own), the FFB reference with the lateral, the drag ([`drag_scale`]) and the kit
+/// ([`aero_kit`]). A car not listed is left as it is.
 pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     if let Some(k) = grip_scale(car_id) {
         for (compound, data) in &mut config.tyre_compounds {
@@ -351,4 +432,5 @@ pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
         config.brakes.max_torque_nm = nm;
     }
     apply_drag(car_id, config);
+    apply_aero_kit(car_id, config);
 }

@@ -2,7 +2,7 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{GripScale, brake_torque_nm, chassis_mass_kg, cure_laws, drag_scale, grip_scale, physics_model};
+use lc_ai::v4_calibration::{AeroKit, GripScale, aero_kit, brake_torque_nm, chassis_mass_kg, cure_laws, drag_scale, grip_scale, physics_model};
 use lc_ai::MAX_GRID_CARS;
 use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
@@ -119,10 +119,10 @@ fn the_gt_cars_get_their_v4_grip_and_brakes_on_v4_only() {
     // Any other car keeps its config
     let (unlisted, ffb) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
     assert_eq!((unlisted.brakes.max_torque_nm, unlisted.tyre_compounds.clone(), ffb), (base.brakes.max_torque_nm, base.tyre_compounds, FFB_REFERENCE_NM));
-    for id in ["oreca-07", "ferrari-488"] {
-        assert_eq!((grip_scale(id), brake_torque_nm(id), chassis_mass_kg(id)), (None, None, None));
-        assert_eq!(spawned_config(SimWorld::on_flat_ground(), id), (unlisted.clone(), ffb), "{id}");
-    }
+    assert_eq!((grip_scale("ferrari-488"), brake_torque_nm("ferrari-488"), chassis_mass_kg("ferrari-488")), (None, None, None));
+    assert_eq!(spawned_config(SimWorld::on_flat_ground(), "ferrari-488"), (unlisted.clone(), ffb));
+    // The Oreca keeps its tyres and mass; its brakes and kit are its own test
+    assert_eq!((grip_scale("oreca-07"), chassis_mass_kg("oreca-07")), (None, None));
     // The Ferrari, the Vantage and the M6 at their real weights; the RSR's config already has it
     assert_eq!(
         [chassis_mass_kg("ferrari-488-gte"), chassis_mass_kg("aston-vantage-gte"), chassis_mass_kg("bmw-m6-gt3"), chassis_mass_kg("porsche-911-rsr")],
@@ -214,4 +214,58 @@ fn a_car_on_another_cars_physics_gets_that_cars_values() {
     let unlisted = driven(Some("liana"));
     assert_eq!(unlisted.0, bare.0);
     assert!(unlisted.1.contains(r#""identified":true"#) && unlisted.1.contains(r#""calibrated":false"#), "{}", unlisted.1);
+}
+
+/// Downforce over v² (N·s²/m²) and the state digest of `id` (registered on the AMG's envelope) spawned at 60 m/s in the
+/// package `package_deg` (front, rear) and driven straight for half a second.
+fn kit_run(model: lc_sim::PhysicsModel, id: &str, package_deg: [f64; 2]) -> (f64, String) {
+    let mut w = SimWorld::on_flat_ground().with_physics_model(model);
+    let cfg = builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json;
+    w.register_car_config_json(70, &format!(r#"{{"config": {cfg}, "carId": "{id}"}}"#)).unwrap();
+    w.set_aero_json(0, &format!(r#"{{"packageDeg": [{}, {}]}}"#, package_deg[0], package_deg[1])).unwrap();
+    w.spawn_car(0, 70, 0.0, 0.0, 0.0, 0.0, 60.0).unwrap();
+    let inputs: [VehicleInputs; MAX_GRID_CARS] = core::array::from_fn(|_| VehicleInputs { throttle: 0.6, ..VehicleInputs::default() });
+    for _ in 0..250 {
+        w.step_500hz(&inputs);
+    }
+    let v = &w.cars()[0].vehicle;
+    (v.aero_down_n / (v.speed_ms() * v.speed_ms()), w.state_sha256_hex())
+}
+
+#[test]
+fn the_oreca_runs_its_sprint_kit_from_the_balanced_package_up_on_v4_only() {
+    let kit = AeroKit { cl_a: 2.0, cd_a: 0.18, front_share: 0.3699 };
+    assert_eq!((aero_kit("oreca-07"), brake_torque_nm("oreca-07")), (Some(kit), Some(5500.0)));
+    for id in ["amg-gt3", "lc-lmdh", "ferrari-488-gte", "porsche-911-rsr", "aston-vantage-gte", "bmw-m6-gt3", "lc26", "unlisted"] {
+        assert_eq!(aero_kit(id), None, "{id}");
+    }
+    // On the AMG's envelope as `oreca-07`: the config's wings and one more, a rear wing at 80° placed for its front share;
+    // the brakes 5500 Nm; nothing else moves
+    let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
+    let (oreca, _) = spawned_config(SimWorld::on_flat_ground(), "oreca-07");
+    let (a, b) = (&oreca.aero, &plain.aero);
+    assert_eq!((a.wings.len(), &a.wings[..b.wings.len()]), (b.wings.len() + 1, &b.wings[..]));
+    let k = a.wings.last().unwrap();
+    let ch = &oreca.chassis;
+    let share = (k.position_z + ch.wheelbase * ch.front_weight_fraction) / ch.wheelbase;
+    assert!((share - kit.front_share).abs() < 1e-12, "front share {share}");
+    assert_eq!((k.name, k.area, k.angle_deg, k.drs.is_some()), (lc_sim::config::WingName::RearWing, 1.0, 80.0, false));
+    assert_eq!((&k.lut_aoa_cl, &k.lut_aoa_cd), (&vec![[-2.0, 0.0], [70.0, 0.0], [80.0, 2.0], [101.0, 2.0]], &vec![[-2.0, 0.0], [70.0, 0.0], [80.0, 0.18], [101.0, 0.18]]));
+    assert_eq!((a.drag, &a.cooling, a.tow_drag_mult), (b.drag, &b.cooling, b.tow_drag_mult));
+    assert_eq!(oreca.brakes.max_torque_nm, 5500.0);
+    assert_eq!((&oreca.tyre_compounds, oreca.chassis.total_mass_kg), (&plain.tyre_compounds, plain.chassis.total_mass_kg));
+    // V3 keeps the config the TS sim has
+    assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "oreca-07"), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
+
+    // The package: off on `low` (the rear 20° down), so a car spawned there runs exactly the config's aero, bit for bit
+    // (the brakes are not touched on a straight); on from `balanced` up
+    let v4 = lc_sim::PhysicsModel::V4;
+    let (low, bal, high) = ([0.0, -20.0], [0.0, 0.0], [0.0, 20.0]);
+    assert_eq!(kit_run(v4, "oreca-07", low), kit_run(v4, "unlisted", low), "spawned in low: the config's car");
+    for (name, p) in [("balanced", bal), ("high", high)] {
+        let (with, without) = (kit_run(v4, "oreca-07", p).0, kit_run(v4, "unlisted", p).0);
+        let added = 2.0 * (with - without) / 1.2;
+        println!("{name}: downforce / v² {without:.3} → {with:.3} N·s²/m², the kit's ClA at ρ 1.2 ≈ {added:.2} m²");
+        assert!(added > 1.6 && added < 2.4, "{name}: the kit adds about its 2.0 m² ({added:.2})");
+    }
 }
