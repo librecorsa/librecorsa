@@ -589,10 +589,10 @@ impl VehiclePhysics {
             t_ice_uncut *= shift_torque_fraction;
         }
         if t_ice > 0.0 {
-            t_ice *= self.damage_power_mult;
+            t_ice *= self.power_mult();
         }
         if t_ice_uncut > 0.0 {
-            t_ice_uncut *= self.damage_power_mult;
+            t_ice_uncut *= self.power_mult();
         }
         // The engine off: no combustion, and declutched it drags nothing either
         if self.electric_only {
@@ -998,7 +998,7 @@ impl VehiclePhysics {
                 }
                 let arb_boost_share =
                     if turbo.is_some() && self.turbocharged { js::min(1.0, (1.0 + arb_live_boost) / (1.0 + arb_steady_boost)) } else { 1.0 };
-                let t_ice_cap_nm = t_combustion_max * spark_share * arb_boost_share * self.damage_power_mult;
+                let t_ice_cap_nm = t_combustion_max * spark_share * arb_boost_share * self.power_mult();
                 let ice_headroom_nm = js::max(0.0, t_ice_cap_nm - t_ice);
                 let t_arb = js::min(js::min(mguk_headroom_nm, room_headroom_nm), ice_headroom_nm) * arb_weight;
                 if t_arb > 0.0 {
@@ -1024,7 +1024,7 @@ impl VehiclePhysics {
         }
         // The limiter takes the motor's drive away with the engine's; so does damage that puts the car out
         if t_k > 0.0 {
-            t_k *= limiter_share * self.damage_power_mult;
+            t_k *= limiter_share * self.power_mult();
         }
         // A regulated limit on the power at the driven shafts (`EngineData.outputPowerCap`)
         let mut t_k_uncut = if motor_share > 0.05 { js::max(0.0, t_k) / motor_share } else { self.last_motor_drive_nm };
@@ -1138,7 +1138,7 @@ impl VehiclePhysics {
             if has_acct {
                 // Its share as the battery's accounting let it have
                 if ac_axle_share > 0.0 && grounded {
-                    e_axle_nm = table * ac_axle_share * spin_ease * self.damage_power_mult;
+                    e_axle_nm = table * ac_axle_share * spin_ease * self.power_mult();
                     w_w[el] += (left * e_axle_nm * h) / iw[el];
                     w_w[er] += ((1.0 - left) * e_axle_nm * h) / iw[er];
                 }
@@ -1151,13 +1151,13 @@ impl VehiclePhysics {
                     let mut axle_f = self.axle_delivery_filter;
                     let share = self.delivery_share(ed_mode.axle.as_deref().unwrap_or(&[]), &luts.axle, &mut axle_f, inp, speed_kmh, rpm, h);
                     self.axle_delivery_filter = axle_f;
-                    e_axle_nm = table * share * spin_ease * ed_held * self.damage_power_mult;
+                    e_axle_nm = table * share * spin_ease * ed_held * self.power_mult();
                     w_w[el] += (left * e_axle_nm * h) / iw[el];
                     w_w[er] += ((1.0 - left) * e_axle_nm * h) / iw[er];
                 }
             } else if self.gear > 0 && inp.throttle > 0.0 && grounded {
                 let held = if bat.is_some() { clamp(self.e_axle_charge / E_AXLE_FADE_CHARGE, 0.0, 1.0) } else { 1.0 };
-                e_axle_nm = table * clamp(inp.throttle, 0.0, 1.0) * spin_ease * held * self.damage_power_mult;
+                e_axle_nm = table * clamp(inp.throttle, 0.0, 1.0) * spin_ease * held * self.power_mult();
                 w_w[el] += (left * e_axle_nm * h) / iw[el];
                 w_w[er] += ((1.0 - left) * e_axle_nm * h) / iw[er];
             }

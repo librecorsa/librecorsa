@@ -661,6 +661,14 @@ pub struct VehiclePhysics {
     pub damage_grip: [f64; 4],
     pub damage_toe_rad: [f64; 4],
     pub damage_power_mult: f64,
+    /// 0..1: the share of the radiator's flow blocked by damage (V4).
+    pub radiator_block: f64,
+    /// Whether the engine can be harmed (V4, [`super::engine_health`]): its own switch, off by default.
+    pub engine_wear: bool,
+    /// Seconds left after a placement in which an over-rev does no harm (V4).
+    pub engine_grace_s: f64,
+    /// The engine's over-rev and boiling damage (V4).
+    pub engine_health: super::engine_health::EngineHealth,
     pub track_evolution: TrackEvolutionSample,
     pub wheel_evo_grip: [f64; 4],
     pub wheel_marble_level: [f64; 4],
@@ -1275,6 +1283,10 @@ impl VehiclePhysics {
             damage_grip: [1.0; 4],
             damage_toe_rad: [0.0; 4],
             damage_power_mult: 1.0,
+            radiator_block: 0.0,
+            engine_wear: false,
+            engine_grace_s: 0.0,
+            engine_health: super::engine_health::EngineHealth::default(),
             track_evolution: TrackEvolutionSample::default(),
             wheel_evo_grip: [1.0; 4],
             wheel_marble_level: [0.0; 4],

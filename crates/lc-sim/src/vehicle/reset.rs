@@ -68,6 +68,8 @@ impl VehiclePhysics {
         self.extra_turbo_boosts.fill(0.0);
         self.electric_only = false;
         self.pit_ev_fired = false;
+        // A placement is not the driver's: no over-rev harm while the car settles into its gear
+        self.engine_grace_s = super::engine_health::PLACEMENT_GRACE_S;
         self.pit_ev_steady_s = 0.0;
         self.pit_ev_prev_kmh = speed_ms * 3.6;
         self.drs_open = false;
