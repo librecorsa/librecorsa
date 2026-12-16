@@ -154,6 +154,16 @@ function check(name: string, ok: boolean, detail = ""): void {
     console.log(`FAIL  ${name}${detail ? `  ${detail}` : ""}`);
   }
 }
+/**
+ * A wall-clock measurement taken over repeats: its fastest, median and slowest (ms). A real slowdown moves the fastest;
+ * a busy machine moves single repeats
+ */
+function timings(ms: readonly number[]): { min: number; median: number; max: number; text: string } {
+  const s = [...ms].sort((a, b) => a - b);
+  const h = s.length >> 1;
+  const median = s.length % 2 === 1 ? s[h] : (s[h - 1] + s[h]) / 2;
+  return { min: s[0], median, max: s[s.length - 1], text: `min ${s[0].toFixed(2)} ms, median ${median.toFixed(2)} ms, max ${s[s.length - 1].toFixed(2)} ms over ${s.length}` };
+}
 async function run(section: string, fn: () => Promise<void>): Promise<void> {
   const before = failures;
   try {
@@ -806,10 +816,27 @@ async function main(): Promise<void> {
           lastY = pos.y;
         }
       }
+      // The drive as it ended, before the repeats below run the car on into the wall at x = 40
+      const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(quat);
+      const driven = v4.controller.sabHud!.getSnapshot();
+      const drivenRpm = driven.rpm;
+      const drivenKmh = driven.speedKmh;
+      // Until the worker has run the last command sent (the pose drawn is that command's own). The worker here answers on
+      // the page's own event loop: on a busy machine one 2 ms wait is not always its turn, and a frame sent before it has
+      // run the last would be led by two frames, not one
+      const settle = async (): Promise<boolean> => {
+        for (let k = 0; k < 250; k++) {
+          await wait();
+          if (v4.drawnPose(pos, quat) && v4.drawnOwnInput) return true;
+        }
+        return false;
+      };
+      let at = 241;
       // Drawn before the worker has run this frame's command, the pose is carried forward by about the frame (and what
       // the worker carries under a step) along its own velocity and yaw rate; drawn once it has, by under a step
       {
-        v4.frame({ throttle: 0.6 }, 1 / 60, 241 * 16.7);
+        const ran = await settle();
+        v4.frame({ throttle: 0.6 }, 1 / 60, at++ * 16.7);
         const led = new THREE.Vector3();
         const ledQ = new THREE.Quaternion();
         const drewEarly = v4.drawnPose(led, ledQ);
@@ -819,47 +846,56 @@ async function main(): Promise<void> {
         // (turned about the car's own up: the pose's rotation, then the yaw rate's over the lead)
         const qWant = new THREE.Quaternion(p.quat[0], p.quat[1], p.quat[2], p.quat[3]).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yawRate * early));
         const yawErr = 1 - Math.abs(qWant.dot(ledQ));
-        await wait();
-        await wait();
+        const ranLate = await settle();
         const drewLate = v4.drawnPose(pos, quat);
         const late = v4.drawnLeadS;
         const gap = led.distanceTo(pos);
         console.log(`      7. drawn before the worker stepped: led ${(early * 1000).toFixed(2)} ms (${led.distanceTo(new THREE.Vector3(p.pos[0], p.pos[1], p.pos[2])).toFixed(3)} m); after: ${(late * 1000).toFixed(2)} ms, ${gap.toFixed(4)} m from the led pose`);
         check(
           "7. a pose drawn before the worker has run the frame is carried by the frame's time along its velocity and yaw rate",
-          drewEarly && early > 1 / 60 - 0.0021 && early < 1 / 60 + 0.0021 && Math.hypot(led.x - want[0], led.y - want[1], led.z - want[2]) < 1e-9 && yawErr < 1e-9 && Math.abs(ledQ.length() - 1) < 1e-9,
-          `${early} ${yawErr}`
+          ran && drewEarly && early > 1 / 60 - 0.0021 && early < 1 / 60 + 0.0021 && Math.hypot(led.x - want[0], led.y - want[1], led.z - want[2]) < 1e-9 && yawErr < 1e-9 && Math.abs(ledQ.length() - 1) < 1e-9,
+          `${ran} ${early} ${yawErr}`
         );
-        check("7. the newest pose drawn once the worker has run it, carried by under a step, about where the lead had it", drewLate && late >= 0 && late < 0.002 + 1e-9 && gap < 0.05, `${late} ${gap}`);
+        check("7. the newest pose drawn once the worker has run it, carried by under a step, about where the lead had it", ranLate && drewLate && late >= 0 && late < 0.002 + 1e-9 && gap < 0.05, `${ranLate} ${late} ${gap}`);
       }
+      // The wall-clock checks below are taken over repeats: the fastest under the limit (a real slowdown moves it) and
+      // the median under twice it (a busy machine moves single repeats)
+      const REPEATS = 15;
       // Read late (v4-draw-wait.ts): in copy mode no wait is spent (the pose comes in a message, which a spin on the page
       // would not let in), the pose drawn as drawnPose() draws it; once the worker has run the frame's own command, that
       // pose, not waited for. (The wait itself needs a worker on its own thread: measured in the browser)
       {
-        v4.frame({ throttle: 0.6 }, 1 / 60, 242 * 16.7);
-        const t0 = performance.now();
-        const slot = { budgetMs: 50, waitedMs: -1 };
-        const drewEarly = v4.latePose(pos, quat, slot);
-        const spent = performance.now() - t0;
-        const early = { waited: slot.waitedMs, own: v4.drawnOwnInput, lead: v4.drawnLeadS };
-        await wait();
-        await wait();
-        slot.waitedMs = -1;
-        const drewLate = v4.latePose(pos, quat, slot);
-        const late = { waited: slot.waitedMs, own: v4.drawnOwnInput, lead: v4.drawnLeadS };
-        console.log(`      7. late read in copy mode: ${spent.toFixed(2)} ms spent, led ${(early.lead * 1000).toFixed(2)} ms; once the worker ran it, led ${(late.lead * 1000).toFixed(2)} ms`);
+        const spentMs: number[] = [];
+        let bad = "";
+        let leadMs = 0;
+        for (let r = 0; r < REPEATS; r++) {
+          const ran = await settle();
+          v4.frame({ throttle: 0.6 }, 1 / 60, at++ * 16.7);
+          const t0 = performance.now();
+          const slot = { budgetMs: 50, waitedMs: -1 };
+          const drewEarly = v4.latePose(pos, quat, slot);
+          spentMs.push(performance.now() - t0);
+          const early = { waited: slot.waitedMs, own: v4.drawnOwnInput, lead: v4.drawnLeadS };
+          const ranLate = await settle();
+          slot.waitedMs = -1;
+          const drewLate = v4.latePose(pos, quat, slot);
+          const late = { waited: slot.waitedMs, own: v4.drawnOwnInput, lead: v4.drawnLeadS };
+          leadMs = early.lead * 1000;
+          const ok = ran && drewEarly && early.waited === 0 && !early.own && early.lead > 0.01 && ranLate && drewLate && late.waited === 0 && late.own && late.lead < 0.002 + 1e-9;
+          if (!ok && bad === "") bad = JSON.stringify({ r, ran, drewEarly, early, ranLate, drewLate, late });
+        }
+        const t = timings(spentMs);
+        console.log(`      7. late read in copy mode: ${t.text} spent, led ${leadMs.toFixed(2)} ms`);
         check(
           "7. latePose in copy mode spends no wait and draws the led pose; once the worker has run the frame's command, its own pose, carried by under a step",
-          drewEarly && early.waited === 0 && spent < 5 && !early.own && early.lead > 0.01 && drewLate && late.waited === 0 && late.own && late.lead < 0.002 + 1e-9,
-          JSON.stringify({ drewEarly, early, drewLate, late, spent })
+          bad === "" && t.min < 5 && t.median < 10,
+          `${bad} ${t.text}`
         );
       }
       // A pose read between the worker's two publishes (the pose out, its HUD with the stamp not yet): it is the command's
       // after the stamp's, so it is not carried a frame further on. (Stood in for here: the pose section published again
       // by the test, its HUD not; then the HUD too, as the worker would)
       {
-        await wait();
-        await wait();
         const view = v4.controller.transport!.view;
         const u8 = new Uint8Array(view.buffer);
         const taken = { slot: 0, seq: 0 };
@@ -869,21 +905,29 @@ async function main(): Promise<void> {
           u8.copyWithin(offset(back), offset(taken.slot), offset(taken.slot) + bytes);
           view.publish(section, back);
         };
-        v4.frame({ throttle: 0.6 }, 1 / 60, 243 * 16.7);
-        republish("pose", CarPoseFrame.size * MAX_GRID_CARS, (k) => view.poseOffset(k, 0));
-        const t0 = performance.now();
-        const drew = v4.drawnPose(pos, quat);
-        const spent = performance.now() - t0;
-        const mid = { own: v4.drawnOwnInput, lead: v4.drawnLeadS };
-        republish("hud", HudFrame.size, (k) => view.hudOffset(k));
-        console.log(`      7. a pose read mid-publish: led ${(mid.lead * 1000).toFixed(2)} ms after ${spent.toFixed(2)} ms waiting for its HUD`);
+        const spentMs: number[] = [];
+        let bad = "";
+        let leadMs = 0;
+        for (let r = 0; r < REPEATS; r++) {
+          const ran = await settle();
+          v4.frame({ throttle: 0.6 }, 1 / 60, at++ * 16.7);
+          republish("pose", CarPoseFrame.size * MAX_GRID_CARS, (k) => view.poseOffset(k, 0));
+          const t0 = performance.now();
+          const drew = v4.drawnPose(pos, quat);
+          spentMs.push(performance.now() - t0);
+          const mid = { own: v4.drawnOwnInput, lead: v4.drawnLeadS };
+          republish("hud", HudFrame.size, (k) => view.hudOffset(k));
+          leadMs = mid.lead * 1000;
+          if (!(ran && drew && mid.own && mid.lead >= 0 && mid.lead < 0.002 + 1e-9) && bad === "") bad = JSON.stringify({ r, ran, drew, mid });
+        }
+        const t = timings(spentMs);
+        console.log(`      7. a pose read mid-publish: led ${leadMs.toFixed(2)} ms after ${t.text} waiting for its HUD`);
         check(
           "7. a pose read between the worker's pose and HUD publishes is taken as the newest command's (carried by under a step, not a frame on)",
-          drew && mid.own && mid.lead >= 0 && mid.lead < 0.002 + 1e-9 && spent < 2,
-          JSON.stringify({ drew, mid, spent })
+          bad === "" && t.min < 2 && t.median < 4,
+          `${bad} ${t.text}`
         );
-        await wait();
-        await wait();
+        await settle();
       }
       // The cockpit dials turned while driving (drive-session.ts `setLiveTuner`): on the car at once as live controls
       {
@@ -894,18 +938,17 @@ async function main(): Promise<void> {
         await wait();
         check("7. the cockpit dials reach the car as live controls (the newest after the one in flight)", v4.liveControlsTaken && v4.stats.sessionInputs - before === 2, `${v4.liveControlsTaken} ${v4.stats.sessionInputs - before}`);
       }
-      const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(quat);
       const hud = v4.controller.sabHud!.getSnapshot();
       check(
         `7. the race's fuel load goes in after the spawn and the realism is taken (HUD ${hud.fuelKg.toFixed(2)} kg)`,
         Math.abs(hud.fuelKg - RACE_NEED_KG) < 0.01 && v4.stats.sessionRefused === 0,
         JSON.stringify({ fuelKg: hud.fuelKg, refused: v4.stats.sessionRefused, inputs: v4.stats.sessionInputs })
       );
-      console.log(`      7. lc-lmdh drawn ${drawn} frames, x ${maxX.toFixed(2)}, y ${lastY.toFixed(3)}, ${hud.speedKmh.toFixed(1)} km/h, ${v4.stats.commands} commands`);
+      console.log(`      7. lc-lmdh drawn ${drawn} frames, x ${maxX.toFixed(2)}, y ${lastY.toFixed(3)}, ${drivenKmh.toFixed(1)} km/h, ${v4.stats.commands} commands`);
       check("7. registered once, set up once, spawned once", v4.stats.registrations === 1 && v4.stats.setups === 1 && v4.stats.spawns === 1 && v4.stats.errors === 0 && v4.failed === null, JSON.stringify(v4.stats));
       check("7. drawn from the sim's poses", drawn > 10 && v4.ready);
       check("7. its model origin on the track's ground (y = 5), heading +X as the TS car was, driven toward the wall", onRoad(lastY, 5) && maxX > 10 && fwd.x > 0.95, `${lastY} ${maxX} ${fwd.toArray()}`);
-      check("7. the HUD reads it live", hud.rpm > 0 && hud.speedKmh > 20);
+      check("7. the HUD reads it live", drivenRpm > 0 && drivenKmh > 20);
       const meta = v4.controller.coordinator!.bridge.fluxMeta;
       console.log(`      7. track flux: ${meta.sectorCount} sectors over ${meta.trackLengthM} m at ${meta.baseTrackTempC} °C; the road told ${road.join(", ")}`);
       check("7. the track evolution started once, over the circuit's lap at the default 30 °C", v4.stats.evolutions === 1 && meta.trackLengthM === LAP_M && meta.baseTrackTempC === 30, JSON.stringify(meta));
