@@ -611,6 +611,7 @@ fn ers(c: &mut Check, tag: &str, op: &str, ins: &[&str], outs: &[&str], e: &mut 
                 superclip_room_j: x(f[20]),
                 slow_below_kmh: F1_2026_ERS.limit_free_below_kmh,
                 min_cut_w: 0.0,
+                demand_ramps_through_shift: false,
             };
             let mut dc = 0.0;
             for _ in 0..n {

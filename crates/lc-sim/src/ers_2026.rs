@@ -285,6 +285,10 @@ pub struct ErsStepInput {
     /// The least cut a power-limited period starts with (W, C5.12.4: 250 kW in a Low Grip race's specified
     /// sectors); 0: none.
     pub min_cut_w: f64,
+    /// A gearshift leaves the driver maximum power demand on its C5.12.6 ramp (V4). C5.12.6 limits how fast the
+    /// demand may fall with no exception for a gearshift; C5.12.7's gearshift exception lets the ERS-K's own power
+    /// dip during the shift, not the demand. Off (V3, the TS's reading): a shift drops the demand to the target at once.
+    pub demand_ramps_through_shift: bool,
 }
 
 /// The control's own state (private fields of the TS class).
@@ -432,7 +436,7 @@ impl Ers2026Control {
             st.superclip_w = 0.0;
             st.in_period = true;
             st.level_w = if want_w > st.level_w { js::min(want_w, st.level_w + BOOST_RAMP_WPS * i.h) } else { want_w };
-        } else if i.shifting {
+        } else if i.shifting && !i.demand_ramps_through_shift {
             st.in_period = true;
             if want_w < st.level_w && !(boost_holds && st.level_w <= safe_w + 1.0) {
                 st.level_w = want_w;
