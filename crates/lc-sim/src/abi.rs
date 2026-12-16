@@ -27,7 +27,7 @@ pub const ABI_MAGIC: u32 = 0x4C43_5634;
 /// or given a new meaning, or one removed. Taking reserved bytes for a new field, with every existing field left as it
 /// was, is a compatible addition and keeps the version (an older reader still reads all it knew); the layout
 /// fingerprint ([`layout_fingerprint_sha256`]) moves with any change, so both sides still agree on the exact layout.
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 /// Grid cap.
 pub const MAX_GRID_CARS: usize = 20;
 /// Track sectors in [`TrackSectorFluxBuffer`].
@@ -48,6 +48,10 @@ pub const SAB_POSE_SLOTS: usize = 3;
 pub const SAB_HUD_SLOTS: usize = 3;
 /// Track flux slots (triple buffer).
 pub const SAB_FLUX_SLOTS: usize = 3;
+/// Field frame slots (triple buffer).
+pub const SAB_FIELD_SLOTS: usize = 3;
+/// Contacts kept in a [`FieldFrame`]'s ring.
+pub const FIELD_INCIDENTS: usize = 32;
 /// FFB ring length (`f32` samples).
 pub const FFB_RING_LEN: usize = 256;
 
@@ -63,8 +67,12 @@ pub const SAB_HUD_OFFSET: usize = 11_840;
 pub const SAB_FLUX_OFFSET: usize = 16_448;
 /// Byte offset of the FFB ring.
 pub const SAB_FFB_RING_OFFSET: usize = 22_784;
+/// Byte offset of the [`FieldFrame`] slots.
+pub const SAB_FIELD_OFFSET: usize = 23_808;
+/// Byte offset of the [`FieldCommand`] (one: the page writes it, the sim latches it between step batches).
+pub const SAB_FIELD_CMD_OFFSET: usize = 27_456;
 /// Total SAB size in bytes.
-pub const SAB_TOTAL_BYTES: usize = 23_808;
+pub const SAB_TOTAL_BYTES: usize = 27_648;
 
 /// One field of an ABI struct, as recorded for the layout fingerprint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -275,8 +283,12 @@ abi_struct! {
         ffb_read_idx: u32 = 44,
         /// `Atomics.wait`/`notify` word.
         wake_word: u32 = 48,
+        /// Front field slot.
+        field_front_idx: u32 = 52,
+        /// Field publish sequence.
+        field_seq: u32 = 56,
         /// Padding.
-        _pad: [u32; 3] = 52,
+        _pad: u32 = 60,
     }
 }
 
@@ -655,10 +667,104 @@ abi_struct! {
 }
 
 abi_struct! {
+    /// One grid place's race status in a [`FieldFrame`] (an empty place all zero).
+    #[repr(C)]
+    pub struct CarStatusEntry (size = 32, align = 4) {
+        /// kg.
+        fuel_kg: f32 = 0,
+        /// 0..1, as in [`HudFrame`].
+        damage_overall: f32 = 4,
+        /// FL, FR, RL, RR: 0..255 is 0..100 % of the tread gone.
+        tyre_wear: [u8; 4] = 8,
+        /// The place's compound slot (supersoft 0, soft, medium, hard, intermediate, wet 5); 255 none set.
+        tyre_compound: u8 = 12,
+        /// 0 none, 1 requested, 2 in the lane, 3 in the box, 4 leaving.
+        pit_state: u8 = 13,
+        /// Laps completed (the car's lap clock).
+        laps: u16 = 14,
+        /// s; 0 none.
+        last_lap_s: f32 = 16,
+        /// s; 0 none.
+        best_lap_s: f32 = 20,
+        /// s; 0 before the first crossing.
+        current_lap_s: f32 = 24,
+        /// [`car_status_flag`] bits.
+        flags: u32 = 28,
+    }
+}
+
+abi_struct! {
+    /// One contact in a [`FieldFrame`]'s ring.
+    #[repr(C)]
+    pub struct IncidentEntry (size = 16, align = 4) {
+        /// The world's step, low 32 bits.
+        step_lo: u32 = 0,
+        /// Grid place a.
+        car_a: u8 = 4,
+        /// Grid place b; 255 a wall.
+        car_b: u8 = 5,
+        /// 0 car to car, 1 car to wall.
+        kind: u8 = 6,
+        /// 0..3.
+        severity: u8 = 7,
+        /// Closing speed, m/s.
+        impact_ms: f32 = 8,
+        /// Car a's place along the lap, m.
+        track_s_m: f32 = 12,
+    }
+}
+
+abi_struct! {
+    /// The field: every grid place's race status and the last contacts.
+    #[repr(C, align(64))]
+    pub struct FieldFrame (size = 1216, align = 64) {
+        /// Publish sequence (the publisher's).
+        seq: u32 = 0,
+        /// The pose publish it goes with (the publisher's).
+        pose_seq: u32 = 4,
+        /// The world's step, low 32 bits.
+        step_lo: u32 = 8,
+        /// Contacts recorded since the race start.
+        incident_total: u32 = 12,
+        /// Bit i: place i has a car.
+        cars_live: u32 = 16,
+        /// Bit i: place i has an autonomous driver.
+        ai_driven: u32 = 20,
+        /// Padding.
+        _pad: [u32; 10] = 24,
+        /// Per grid place.
+        cars: [CarStatusEntry; 20] = 64,
+        /// Contact ring: incident k at `k % FIELD_INCIDENTS`.
+        incidents: [IncidentEntry; 32] = 704,
+    }
+}
+
+abi_struct! {
+    /// The page's per-frame targets for the AI-driven cars. Written `seq`, then the arrays, then `seq_end` with the
+    /// same value; the sim latches it at a step batch's start only when the two agree and differ from the last it
+    /// latched (two that differ are a torn read: no new command).
+    #[repr(C, align(64))]
+    pub struct FieldCommand (size = 192, align = 64) {
+        /// Written first.
+        seq: u32 = 0,
+        /// Padding.
+        _pad: [u32; 3] = 4,
+        /// m/s the driver may target: NaN no cap, ≤ 0 come to a stop.
+        cap_ms: [f32; 20] = 16,
+        /// m, + right, off the car's line: NaN none; held to ±6 m.
+        line_bias_m: [f32; 20] = 96,
+        /// Written last, equal to `seq`.
+        seq_end: u32 = 176,
+        /// Padding.
+        _pad2: [u32; 3] = 180,
+    }
+}
+
+abi_struct! {
     /// The whole `SharedArrayBuffer`, as one struct so the section offsets are
     /// checked by the compiler too.
     #[repr(C, align(64))]
-    pub struct SimSharedBuffer (size = 23808, align = 64) {
+    pub struct SimSharedBuffer (size = 27648, align = 64) {
         /// Header.
         header: SimSharedHeader = 0,
         /// Input command double buffer.
@@ -671,6 +777,10 @@ abi_struct! {
         flux: [TrackSectorFluxBuffer; 3] = 16448,
         /// FFB torque samples.
         ffb_ring: [f32; 256] = 22784,
+        /// Field triple buffer.
+        field: [FieldFrame; 3] = 23808,
+        /// The page's targets for the AI-driven cars.
+        field_cmd: FieldCommand = 27456,
     }
 }
 
@@ -682,6 +792,11 @@ const _: () = {
     assert!(offset_of!(SimSharedBuffer, hud) == SAB_HUD_OFFSET);
     assert!(offset_of!(SimSharedBuffer, flux) == SAB_FLUX_OFFSET);
     assert!(offset_of!(SimSharedBuffer, ffb_ring) == SAB_FFB_RING_OFFSET);
+    assert!(offset_of!(SimSharedBuffer, field) == SAB_FIELD_OFFSET);
+    assert!(offset_of!(SimSharedBuffer, field_cmd) == SAB_FIELD_CMD_OFFSET);
+    assert!(size_of::<[FieldFrame; SAB_FIELD_SLOTS]>() == 3_648);
+    assert!(size_of::<[CarStatusEntry; MAX_GRID_CARS]>() == 640);
+    assert!(size_of::<[IncidentEntry; FIELD_INCIDENTS]>() == 512);
     assert!(size_of::<SimSharedBuffer>() == SAB_TOTAL_BYTES);
     assert!(size_of::<[InputCommand; SAB_CMD_SLOTS]>() == 256);
     assert!(size_of::<[[CarPoseFrame; MAX_GRID_CARS]; SAB_POSE_SLOTS]>() == 11_520);
@@ -720,7 +835,7 @@ fn push_struct<S: AbiStruct>(out: &mut String) {
 pub fn layout_fingerprint_text() -> String {
     use core::fmt::Write as _;
     let mut out = String::from("lc-sim-abi v1\n");
-    let consts: [(&str, usize); 19] = [
+    let consts: [(&str, usize); 23] = [
         ("ABI_MAGIC", ABI_MAGIC as usize),
         ("ABI_VERSION", ABI_VERSION as usize),
         ("MAX_GRID_CARS", MAX_GRID_CARS),
@@ -732,6 +847,8 @@ pub fn layout_fingerprint_text() -> String {
         ("SAB_POSE_SLOTS", SAB_POSE_SLOTS),
         ("SAB_HUD_SLOTS", SAB_HUD_SLOTS),
         ("SAB_FLUX_SLOTS", SAB_FLUX_SLOTS),
+        ("SAB_FIELD_SLOTS", SAB_FIELD_SLOTS),
+        ("FIELD_INCIDENTS", FIELD_INCIDENTS),
         ("FFB_RING_LEN", FFB_RING_LEN),
         ("SAB_HEADER_OFFSET", SAB_HEADER_OFFSET),
         ("SAB_CMD_OFFSET", SAB_CMD_OFFSET),
@@ -739,6 +856,8 @@ pub fn layout_fingerprint_text() -> String {
         ("SAB_HUD_OFFSET", SAB_HUD_OFFSET),
         ("SAB_FLUX_OFFSET", SAB_FLUX_OFFSET),
         ("SAB_FFB_RING_OFFSET", SAB_FFB_RING_OFFSET),
+        ("SAB_FIELD_OFFSET", SAB_FIELD_OFFSET),
+        ("SAB_FIELD_CMD_OFFSET", SAB_FIELD_CMD_OFFSET),
         ("SAB_TOTAL_BYTES", SAB_TOTAL_BYTES),
     ];
     for (name, v) in consts {
@@ -752,6 +871,10 @@ pub fn layout_fingerprint_text() -> String {
     push_struct::<HudFrame>(&mut out);
     push_struct::<TrackSectorEntry>(&mut out);
     push_struct::<TrackSectorFluxBuffer>(&mut out);
+    push_struct::<CarStatusEntry>(&mut out);
+    push_struct::<IncidentEntry>(&mut out);
+    push_struct::<FieldFrame>(&mut out);
+    push_struct::<FieldCommand>(&mut out);
     push_struct::<SimSharedBuffer>(&mut out);
     out.push_str("end\n");
     out
@@ -787,6 +910,12 @@ pub const fn sab_hud_offset(slot: usize) -> usize {
 #[must_use]
 pub const fn sab_flux_offset(slot: usize) -> usize {
     SAB_FLUX_OFFSET + slot * TrackSectorFluxBuffer::SIZE
+}
+
+/// Byte offset of field slot `slot`.
+#[must_use]
+pub const fn sab_field_offset(slot: usize) -> usize {
+    SAB_FIELD_OFFSET + slot * FieldFrame::SIZE
 }
 
 /// Writes the header's `ffb_write_idx` word (little-endian) into a whole buffer image.
@@ -830,6 +959,20 @@ pub mod input_flag {
     pub const CLUTCH_BOUND: u32 = 1 << 9;
     pub const HANDBRAKE_BOUND: u32 = 1 << 10;
     pub const PIT_LIMITER: u32 = 1 << 11;
+}
+
+/// `CarStatusEntry.flags`.
+pub mod car_status_flag {
+    pub const AI_DRIVEN: u32 = 1 << 0;
+    pub const HELD: u32 = 1 << 1;
+    pub const PACE_CAPPED: u32 = 1 << 2;
+    // Bit 3 is spare.
+    pub const RETIRED: u32 = 1 << 4;
+    pub const TERMINAL_DAMAGE: u32 = 1 << 5;
+    /// Under 1 m along the lap in 5 s.
+    pub const STUCK: u32 = 1 << 6;
+    pub const PUNCTURE_ANY: u32 = 1 << 7;
+    pub const IN_CONTACT: u32 = 1 << 8;
 }
 
 /// `CarPoseFrame.flags`.
@@ -1146,7 +1289,7 @@ mod tests {
 
     /// Pinned so any layout change is a deliberate, reviewed edit (an [`ABI_VERSION`] bump unless it only takes
     /// reserved bytes; see there). NEON-ARCH cross-checks this hash against the TS mirror.
-    const PINNED_LAYOUT_SHA256: &str = "acf8efcf29b47f42ddaaeb5413bfd3952bc08abe490177362cca8dabf33d020e";
+    const PINNED_LAYOUT_SHA256: &str = "da7dda79a838cf698cb33bf568a790ce555014ae7ea8e590d2d8f180915dcfd9";
 
     #[test]
     fn layout_fingerprint() {
@@ -1168,6 +1311,10 @@ mod tests {
             ("HudFrame", size_of::<HudFrame>(), align_of::<HudFrame>()),
             ("TrackSectorEntry", size_of::<TrackSectorEntry>(), align_of::<TrackSectorEntry>()),
             ("TrackSectorFluxBuffer", size_of::<TrackSectorFluxBuffer>(), align_of::<TrackSectorFluxBuffer>()),
+            ("CarStatusEntry", size_of::<CarStatusEntry>(), align_of::<CarStatusEntry>()),
+            ("IncidentEntry", size_of::<IncidentEntry>(), align_of::<IncidentEntry>()),
+            ("FieldFrame", size_of::<FieldFrame>(), align_of::<FieldFrame>()),
+            ("FieldCommand", size_of::<FieldCommand>(), align_of::<FieldCommand>()),
             ("SimSharedBuffer", size_of::<SimSharedBuffer>(), align_of::<SimSharedBuffer>()),
         ];
         for (n, s, a) in rows {
@@ -1176,7 +1323,7 @@ mod tests {
         for f in SimSharedBuffer::FIELDS {
             println!("sab_section {} off={} size={} kind={} count={}", f.name, f.offset, f.size, f.kind, f.count);
         }
-        assert_eq!(size_of::<SimSharedBuffer>(), 23_808);
+        assert_eq!(size_of::<SimSharedBuffer>(), 27_648);
     }
 
     /// Values printed by abi.ts (`INPUT_FLAG`, `POSE_FLAG`, ... as JSON).
@@ -1314,9 +1461,9 @@ mod tests {
     }
 
     /// Wire bytes produced by abi.ts `encodeWsFrame` (Node 24, 14 Dec 2026).
-    const TS_POSES_HEADER: &str = "3456434c01000201efbeadde80010000";
+    const TS_POSES_HEADER: &str = "3456434c02000201efbeadde80010000";
     const TS_POSES_PAYLOAD_HEAD: &str = "030a11181f262d34";
-    const TS_FFB_FRAME: &str = "3456434c01000501070000000c0000000000003f0000a0bfa69b443b";
+    const TS_FFB_FRAME: &str = "3456434c02000501070000000c0000000000003f0000a0bfa69b443b";
 
     #[test]
     fn ws_frame_matches_ts_wire_bytes() {
@@ -1367,8 +1514,8 @@ mod tests {
         };
         assert_eq!(decode_ws_frame(&good[..15]), Err(WsFrameError::ShortHeader { len: 15 }));
         assert_eq!(decode_ws_frame(&with(0, 0x35)), Err(WsFrameError::BadMagic(0x4C43_5635)));
-        assert_eq!(decode_ws_frame(&with(4, 2)), Err(WsFrameError::BadAbiVersion(2)));
-        assert_eq!(decode_ws_frame(&with(5, 1)), Err(WsFrameError::BadAbiVersion(257)));
+        assert_eq!(decode_ws_frame(&with(4, 1)), Err(WsFrameError::BadAbiVersion(1)));
+        assert_eq!(decode_ws_frame(&with(5, 1)), Err(WsFrameError::BadAbiVersion(258)));
         assert_eq!(decode_ws_frame(&with(7, 2)), Err(WsFrameError::BadFrameVersion(2)));
         assert_eq!(decode_ws_frame(&with(6, 0)), Err(WsFrameError::UnknownKind(0)));
         assert_eq!(decode_ws_frame(&with(6, 6)), Err(WsFrameError::UnknownKind(6)));

@@ -1,0 +1,485 @@
+//! The field calls the page drives a race with: lines, drivers from JSON, `place_car`, `retire_car`, holds, the
+//! `FieldCommand` region's caps and bias, and the `FieldFrame` readout.
+//!
+//! - Every grid place, spawned, driven, placed and retired over and over through the worker image: nothing out of
+//!   range, the readout's bits and flags right, and the same calls giving the same world.
+//! - On a 6 % slope (a synthetic collider built here, no circuit files), PARKED and GRID hold a car still where an
+//!   undriven car rolls away.
+//! - A cap of 0 brings a driven car to rest on its line; lifting it, the car pulls away again. A cap holds its speed.
+//! - A `FieldCommand` is latched only whole and new; the recorded stream replayed headless gives the same digest.
+//! - A standing start from GRID: the car launches on release, from the step the page chose.
+
+// Grid places index the readout and the test's own tables alike
+#![allow(clippy::needless_range_loop)]
+
+use lc_ai::spline::{AiTrack, CenterlineSample};
+use lc_ai::world::FieldTargets;
+use lc_ai::{MAX_GRID_CARS, SimWorld};
+use lc_math::det64;
+use lc_sim::abi::{self, FieldCommand, FieldFrame, SAB_TOTAL_BYTES, car_status_flag as flag};
+use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26};
+
+/// A 300 m straight, 80 m radius stadium, 14 m wide.
+fn stadium() -> AiTrack {
+    const PI: f64 = core::f64::consts::PI;
+    let (ls, rs, m) = (300.0, 80.0, 360);
+    let length = 2.0 * ls + 2.0 * PI * rs;
+    let arc = PI * rs;
+    #[allow(clippy::cast_precision_loss)]
+    let points: Vec<CenterlineSample> = (0..m)
+        .map(|i| {
+            let u = i as f64 * length / m as f64;
+            let (x, z) = if u < ls {
+                (0.0, u)
+            } else if u < ls + arc {
+                let a = (u - ls) / rs;
+                (rs - rs * det64::cos(a), ls + rs * det64::sin(a))
+            } else if u < 2.0 * ls + arc {
+                (2.0 * rs, ls - (u - ls - arc))
+            } else {
+                let a = (u - 2.0 * ls - arc) / rs;
+                (rs + rs * det64::cos(a), -rs * det64::sin(a))
+            };
+            CenterlineSample { x, y: 0.0, z, width: 14.0, bank_rad: 0.0, kerb_l: false, kerb_r: false }
+        })
+        .collect();
+    AiTrack::from_centerline(&points, length).unwrap()
+}
+
+/// The grid place's slot on the straight: two columns, 8 m rows back from z = 280 (the rows wrap round the far
+/// straight's end onto the near one for a big field).
+fn grid_spot(i: usize) -> (f64, f64) {
+    #[allow(clippy::cast_precision_loss)]
+    let (row, col) = ((i / 2) as f64, (i % 2) as f64);
+    ((col - 0.5) * 4.0, 280.0 - row * 8.0)
+}
+
+const CODES: [u32; 2] = [VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26];
+
+/// The stadium with its AI track and line 1 (1 m right of the centre) loaded.
+fn stadium_world() -> SimWorld {
+    let track = stadium();
+    let mut w = SimWorld::on_flat_ground();
+    w.load_ai_track(track.clone());
+    #[allow(clippy::cast_precision_loss)]
+    let line: Vec<f64> = (0..111).flat_map(|k| [k as f64 * 10.0, 1.0]).collect();
+    let n = w.load_ai_line(1, &line).unwrap();
+    assert_eq!(n as usize, track.n);
+    w
+}
+
+/// `n` places spawned on the grid at `speed`, every one driven on line 1.
+fn field(n: usize, speed: f64) -> SimWorld {
+    let mut w = stadium_world();
+    for i in 0..n {
+        let (x, z) = grid_spot(i);
+        w.spawn_car(i, CODES[i % 2], x, 0.0, z, 0.0, speed).unwrap();
+        w.enable_ai_driver_on_line(i, 1, r#"{"skill":0.95,"aggression":0.4}"#).unwrap();
+    }
+    w
+}
+
+fn frame(sab: &[u8]) -> FieldFrame {
+    FieldFrame::read_le(&sab[abi::sab_field_offset(0)..])
+}
+
+fn car(w: &SimWorld, i: usize) -> &lc_ai::CarSlot {
+    w.cars().iter().find(|s| usize::from(s.car_index) == i).unwrap()
+}
+
+fn speed(w: &SimWorld, i: usize) -> f64 {
+    car(w, i).vehicle.speed_ms()
+}
+
+fn pos(w: &SimWorld, i: usize) -> [f64; 3] {
+    let p = car(w, i).vehicle.position;
+    [p.x, p.y, p.z]
+}
+
+/// `seconds` of 0.1 s batches through the worker image.
+fn run(w: &mut SimWorld, sab: &mut [u8], seconds: f64) {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let batches = (seconds * 10.0 + 0.5) as usize;
+    for _ in 0..batches {
+        w.step_sab_image(sab, 50).unwrap();
+    }
+}
+
+fn all_finite(w: &SimWorld) -> bool {
+    w.cars().iter().all(|s| {
+        let p = s.vehicle.position;
+        p.x.is_finite() && p.y.is_finite() && p.z.is_finite() && s.vehicle.speed_ms().is_finite()
+    })
+}
+
+/// Spawn, drive, place, retire every place, three rounds; the world's digest after it.
+fn churn() -> String {
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    let mut w = stadium_world();
+    let all = (1u32 << MAX_GRID_CARS) - 1;
+    for round in 0..3 {
+        for i in 0..MAX_GRID_CARS {
+            let (x, z) = grid_spot(i);
+            w.spawn_car(i, CODES[(i + round) % 2], x, 0.0, z, 0.0, 20.0).unwrap();
+            w.enable_ai_driver_on_line(i, if i % 3 == 0 { 0 } else { 1 }, r#"{"skill":0.9,"lookS":0.3}"#).unwrap();
+        }
+        run(&mut w, &mut sab, 1.0);
+        let f = frame(&sab);
+        assert_eq!((f.cars_live, f.ai_driven), (all, all), "round {round}: every place live and driven");
+        for i in 0..MAX_GRID_CARS {
+            assert_eq!(f.cars[i].flags & (flag::AI_DRIVEN | flag::RETIRED | flag::HELD), flag::AI_DRIVEN, "car {i}");
+        }
+        // Every car put back on the grid, the other column, standing
+        for i in 0..MAX_GRID_CARS {
+            let (x, z) = grid_spot(i ^ 1);
+            w.place_car(i, x, 0.0, z, 0.0, 0.0).unwrap();
+        }
+        run(&mut w, &mut sab, 2.0);
+        // Odd places retire; even ones park, then go
+        for i in 0..MAX_GRID_CARS {
+            if i % 2 == 1 {
+                w.retire_car(i).unwrap();
+            } else {
+                w.set_car_hold(i, 2, 0).unwrap();
+            }
+        }
+        // Braked to rest from the 2 s run first
+        run(&mut w, &mut sab, 3.0);
+        let parked: Vec<[f64; 3]> = (0..MAX_GRID_CARS).map(|i| pos(&w, i)).collect();
+        run(&mut w, &mut sab, 1.0);
+        let f = frame(&sab);
+        for i in 0..MAX_GRID_CARS {
+            let e = &f.cars[i];
+            let moved = det64::sqrt((0..3).map(|k| (pos(&w, i)[k] - parked[i][k]) * (pos(&w, i)[k] - parked[i][k])).sum());
+            assert!(moved < 0.05, "round {round} car {i}: moved {moved} m while parked or retired");
+            if i % 2 == 1 {
+                assert_ne!(e.flags & flag::RETIRED, 0, "car {i} retired");
+                assert_eq!(e.flags & flag::HELD, 0);
+            } else {
+                assert_eq!(e.flags & (flag::HELD | flag::RETIRED), flag::HELD, "car {i} held, not retired");
+                assert_eq!(e.flags & flag::STUCK, 0, "a held car is not stuck");
+            }
+        }
+        for i in (0..MAX_GRID_CARS).step_by(2) {
+            w.set_car_hold(i, 0, 0).unwrap();
+        }
+        // A queue of ten leaving at once: the back of it waits for the front
+        run(&mut w, &mut sab, 4.0);
+        if round == 0 {
+            eprintln!("away: {:?}", (0..MAX_GRID_CARS).step_by(2).map(|i| (speed(&w, i) * 10.0).round() / 10.0).collect::<Vec<_>>());
+        }
+        for i in (0..MAX_GRID_CARS).step_by(2) {
+            assert!(speed(&w, i) > 3.0, "round {round} car {i}: away from the park at {} m/s", speed(&w, i));
+        }
+        // Car 0 back to its own inputs, then driven again next round
+        w.disable_ai_driver(0).unwrap();
+        run(&mut w, &mut sab, 0.2);
+        assert_eq!(frame(&sab).ai_driven & 1, 0);
+        assert!(all_finite(&w), "round {round}");
+    }
+    w.state_sha256_hex()
+}
+
+#[test]
+fn every_place_spawns_drives_places_and_retires_over_and_over() {
+    let a = churn();
+    assert_eq!(a, churn(), "the same calls give the same world");
+}
+
+#[test]
+fn bad_field_calls_are_refused_and_change_nothing() {
+    let mut w = field(2, 0.0);
+    let before = w.state_sha256_hex();
+    assert!(w.load_ai_line(0, &[0.0, 1.0, 10.0, 1.0]).is_err(), "line 0 is built in");
+    assert!(w.load_ai_line(16, &[0.0, 1.0, 10.0, 1.0]).is_err());
+    assert!(w.load_ai_line(2, &[0.0, f64::NAN, 10.0, 1.0]).is_err());
+    assert!(w.load_ai_line(2, &[0.0, 1.0, 10.0]).is_err(), "odd length");
+    assert!(w.enable_ai_driver_on_line(1, 7, "{}").is_err(), "no line 7");
+    assert!(w.enable_ai_driver_on_line(5, 1, "{}").is_err(), "no car 5");
+    assert!(w.enable_ai_driver_on_line(MAX_GRID_CARS, 1, "{}").is_err());
+    assert!(w.enable_ai_driver_on_line(1, 1, "{nope").is_err());
+    assert!(w.set_ai_driver_json(1, r#"{"skill":"x"}"#).is_err());
+    assert!(w.place_car(1, f64::NAN, 0.0, 0.0, 0.0, 0.0).is_err());
+    assert!(w.place_car(5, 0.0, 0.0, 0.0, 0.0, 0.0).is_err());
+    assert!(w.retire_car(MAX_GRID_CARS).is_err());
+    assert!(w.set_car_hold(1, 3, 0).is_err());
+    assert!(w.set_car_hold(5, 1, 0).is_err());
+    assert_eq!(w.state_sha256_hex(), before);
+}
+
+/// LCTG v1 of one road plane, `x` in ±50 m, `z` in ±100 m, falling `slope` per metre towards +z.
+fn sloped_lctg(slope: f64) -> Vec<u8> {
+    const CELL: f64 = 4.0;
+    let (x0, x1, z0, z1) = (-50.0f64, 50.0f64, -100.0f64, 100.0f64);
+    let y = |z: f64| -slope * z;
+    let corner = |x: f64, z: f64| [x, y(z), z];
+    let tris = [
+        [corner(x0, z0), corner(x0, z1), corner(x1, z0)],
+        [corner(x1, z0), corner(x0, z1), corner(x1, z1)],
+    ];
+    // Normals up
+    let normal = |t: &[[f64; 3]; 3]| {
+        let (a, b) = ([t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]], [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]]);
+        let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        let l = det64::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        let s = if n[1] < 0.0 { -1.0 } else { 1.0 };
+        [s * n[0] / l, s * n[1] / l, s * n[2] / l]
+    };
+    let (min_x, min_z) = (x0 - 8.0, z0 - 8.0);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let (nx, nz) = (((x1 - min_x) / CELL) as u32 + 3, ((z1 - min_z) / CELL) as u32 + 3);
+    let cells = (nx * nz) as usize;
+    let mut out = Vec::new();
+    let u32le = |o: &mut Vec<u8>, v: u32| o.extend_from_slice(&v.to_le_bytes());
+    let pad = |o: &mut Vec<u8>| o.resize(o.len().div_ceil(8) * 8, 0);
+    u32le(&mut out, 0x4754_434c);
+    u32le(&mut out, 1);
+    out.extend_from_slice(&min_x.to_le_bytes());
+    out.extend_from_slice(&min_z.to_le_bytes());
+    for v in [nx, nz, 0, 1, 2, 0, cells as u32 + 1, 2 * cells as u32, cells as u32, 0] {
+        u32le(&mut out, v);
+    }
+    // The layer: road, a valid road collider; grip, friction, wet friction 1, no bumps, maxRise ∞
+    let mut layer = [0u8; 64];
+    layer[0] = 0;
+    layer[1] = 0x21;
+    for (k, v) in [1.0f32, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, f32::INFINITY, 0.0].iter().enumerate() {
+        layer[4 + 4 * k..8 + 4 * k].copy_from_slice(&v.to_le_bytes());
+    }
+    layer[48..52].copy_from_slice(&4u32.to_le_bytes());
+    out.extend_from_slice(&layer);
+    let f32le = |o: &mut Vec<u8>, v: f64| {
+        #[allow(clippy::cast_possible_truncation)]
+        o.extend_from_slice(&(v as f32).to_le_bytes());
+    };
+    for t in &tris {
+        for p in t {
+            for &c in p {
+                f32le(&mut out, c);
+            }
+        }
+    }
+    pad(&mut out);
+    out.extend_from_slice(&[0, 0]);
+    pad(&mut out);
+    for _ in 0..2 {
+        out.extend_from_slice(&(-1i32).to_le_bytes());
+    }
+    pad(&mut out);
+    pad(&mut out); // no UVs
+    for t in &tris {
+        for c in normal(t) {
+            f32le(&mut out, c);
+        }
+    }
+    pad(&mut out);
+    for t in &tris {
+        let n = normal(t);
+        for _ in 0..3 {
+            for c in n {
+                f32le(&mut out, c);
+            }
+        }
+    }
+    pad(&mut out);
+    for k in 0..=cells as u32 {
+        u32le(&mut out, 2 * k);
+    }
+    pad(&mut out);
+    for _ in 0..cells {
+        u32le(&mut out, 0);
+        u32le(&mut out, 1);
+    }
+    pad(&mut out);
+    for _ in 0..cells {
+        out.extend_from_slice(&(-1i32).to_le_bytes());
+    }
+    pad(&mut out);
+    out.extend(std::iter::repeat_n(0u8, cells));
+    pad(&mut out);
+    out.extend_from_slice(b"road");
+    pad(&mut out);
+    out
+}
+
+#[test]
+fn parked_and_grid_hold_a_car_still_on_a_slope() {
+    let mut w = SimWorld::on_flat_ground();
+    w.load_track_lctg(&sloped_lctg(0.06)).unwrap();
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    // Car 1 parked, car 2 on the grid hold, car 3 undriven and free, car 4 driven and parked: all facing downhill
+    for (i, x) in [(1, -12.0), (2, -4.0), (3, 4.0), (4, 12.0)] {
+        w.spawn_car(i, VEHICLE_CODE_AMG_GT3, x, 3.0, 0.0, 0.0, 0.0).unwrap();
+    }
+    w.set_car_hold(1, 2, 0).unwrap();
+    w.set_car_hold(2, 1, 0).unwrap();
+    w.set_car_hold(4, 2, 0).unwrap();
+    // Settled on the springs first
+    run(&mut w, &mut sab, 1.0);
+    let from: Vec<[f64; 3]> = (1..=4).map(|i| pos(&w, i)).collect();
+    run(&mut w, &mut sab, 5.0);
+    let moved = |w: &SimWorld, i: usize| pos(w, i)[2] - from[i - 1][2];
+    for i in [1, 2] {
+        assert!(moved(&w, i).abs() < 0.02, "car {i} held but moved {} m", moved(&w, i));
+        assert!(speed(&w, i) < 0.01);
+    }
+    assert!(moved(&w, 3) > 1.0, "the free car rolls downhill ({} m)", moved(&w, 3));
+    let rpm = car(&w, 2).vehicle.rpm();
+    let launch = car(&w, 2).vehicle.config.clutch.launch_rpm.unwrap_or(0.0);
+    eprintln!("GRID hold on 6 %: {rpm:.0} rpm (launch {launch:.0}), gear {}", car(&w, 2).vehicle.gear);
+    assert_eq!(car(&w, 2).vehicle.gear, 1);
+    assert_eq!(car(&w, 1).vehicle.gear, 0);
+    let f = frame(&sab);
+    // The page tells held, no driver and retired apart
+    assert_eq!(f.cars[1].flags & (flag::HELD | flag::AI_DRIVEN | flag::RETIRED), flag::HELD);
+    assert_eq!(f.cars[3].flags & (flag::HELD | flag::AI_DRIVEN | flag::RETIRED), 0);
+    assert_eq!(f.cars_live, 0b11110);
+}
+
+#[test]
+fn a_cap_of_zero_stops_a_driven_car_on_its_line_and_lifting_it_lets_it_go() {
+    let mut w = field(3, 30.0);
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    let mut t = FieldTargets { cap_ms: [f32::NAN; MAX_GRID_CARS], line_bias_m: [f32::NAN; MAX_GRID_CARS] };
+    t.cap_ms[1] = 0.0;
+    t.cap_ms[2] = 20.0;
+    w.apply_field_command(&t);
+    run(&mut w, &mut sab, 12.0);
+    let f = frame(&sab);
+    eprintln!("cap 0: {:.3} m/s; cap 20: {:.2} m/s; free: {:.1} m/s", speed(&w, 1), speed(&w, 2), speed(&w, 0));
+    assert!(speed(&w, 1) < 0.3, "cap 0 brings it to rest");
+    assert!(speed(&w, 2) < 21.0 && speed(&w, 2) > 17.0, "cap 20 m/s holds about it");
+    assert!(speed(&w, 0) > 25.0);
+    assert_ne!(f.cars[1].flags & flag::PACE_CAPPED, 0);
+    assert_eq!(f.cars[0].flags & flag::PACE_CAPPED, 0);
+    assert_eq!(f.cars[1].flags & flag::STUCK, 0, "a car told to stop is not stuck");
+    let road = car(&w, 1).road;
+    assert!(road.lateral_m.abs() < 7.0, "stopped on the road ({} m)", road.lateral_m);
+    // Lifted (NaN), it pulls away from rest
+    t.cap_ms[1] = f32::NAN;
+    w.apply_field_command(&t);
+    run(&mut w, &mut sab, 8.0);
+    assert!(speed(&w, 1) > 15.0, "away again at {} m/s", speed(&w, 1));
+    assert!(all_finite(&w));
+}
+
+#[test]
+fn a_line_bias_moves_the_car_across_at_its_rate_and_stays_on_the_road() {
+    let mut w = field(1, 25.0);
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    run(&mut w, &mut sab, 3.0);
+    let n0 = car(&w, 0).road.lateral_m;
+    let mut t = FieldTargets { cap_ms: [f32::NAN; MAX_GRID_CARS], line_bias_m: [f32::NAN; MAX_GRID_CARS] };
+    t.line_bias_m[0] = -3.0;
+    w.apply_field_command(&t);
+    run(&mut w, &mut sab, 5.0);
+    let n1 = car(&w, 0).road.lateral_m;
+    eprintln!("bias −3 m: lateral {n0:.2} → {n1:.2} m");
+    assert!((n1 - n0) < -2.0, "moved left");
+    // Past the road's edge it stays on the road
+    t.line_bias_m[0] = 1e9;
+    w.apply_field_command(&t);
+    run(&mut w, &mut sab, 6.0);
+    let n2 = car(&w, 0).road.lateral_m;
+    assert!(n2 < 7.0 && n2 > 3.0, "held to the road's edge, at {n2:.2} m");
+}
+
+fn write_command(sab: &mut [u8], seq: u32, seq_end: u32, cap0: f32) {
+    let mut c = FieldCommand::zeroed();
+    c.seq = seq;
+    c.seq_end = seq_end;
+    c.cap_ms = [f32::NAN; MAX_GRID_CARS];
+    c.line_bias_m = [f32::NAN; MAX_GRID_CARS];
+    c.cap_ms[0] = cap0;
+    c.line_bias_m[1] = 1.5;
+    c.write_le(&mut sab[abi::SAB_FIELD_CMD_OFFSET..]);
+}
+
+#[test]
+fn the_field_command_is_latched_whole_and_new_and_its_record_replays_bit_for_bit() {
+    let mut w = field(2, 30.0);
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    w.record_field_commands(true);
+    run(&mut w, &mut sab, 1.0);
+    assert!(car(&w, 0).field.cap_ms.is_infinite(), "seq 0 is no command");
+    write_command(&mut sab, 1, 1, 15.0);
+    run(&mut w, &mut sab, 1.0);
+    assert!((car(&w, 0).field.cap_ms - 15.0).abs() < 1e-9);
+    assert!((car(&w, 1).field.bias_m - 1.5).abs() < 1e-9);
+    // Torn: seq moved on, seq_end not yet: no new command
+    write_command(&mut sab, 2, 1, 5.0);
+    run(&mut w, &mut sab, 1.0);
+    assert!((car(&w, 0).field.cap_ms - 15.0).abs() < 1e-9, "a torn copy is no command");
+    // Whole
+    write_command(&mut sab, 2, 2, 5.0);
+    w.step_sab_image(&mut sab, 50).unwrap();
+    assert!((car(&w, 0).field.cap_ms - 5.0).abs() < 1e-9);
+    // The same seq again: not re-latched, even after the world changed it
+    let mut t = FieldTargets { cap_ms: [f32::NAN; MAX_GRID_CARS], line_bias_m: [f32::NAN; MAX_GRID_CARS] };
+    t.cap_ms[0] = 9.0;
+    w.apply_field_command(&t);
+    w.step_sab_image(&mut sab, 50).unwrap();
+    assert!((car(&w, 0).field.cap_ms - 9.0).abs() < 1e-9);
+    run(&mut w, &mut sab, 2.0);
+    let log = w.record_field_commands(false);
+    assert_eq!(log.iter().map(|(s, _)| *s).collect::<Vec<_>>(), vec![500, 1500]);
+
+    // Replayed headless: the same targets at the same steps, plus the test's own call, through an image with no command
+    let mut r = field(2, 30.0);
+    let mut blank = vec![0u8; SAB_TOTAL_BYTES];
+    let mut calls: Vec<(u64, FieldTargets)> = log;
+    calls.push((1550, t));
+    calls.sort_by_key(|(s, _)| *s);
+    let mut next = 0;
+    // The recording's batches: 1 s, 1 s, 1 s, one, one, 2 s
+    for _ in 0..52 {
+        while next < calls.len() && calls[next].0 == r.steps() {
+            r.apply_field_command(&calls[next].1);
+            next += 1;
+        }
+        r.step_sab_image(&mut blank, 50).unwrap();
+    }
+    assert_eq!((next, r.steps()), (calls.len(), w.steps()));
+    assert_eq!(r.state_sha256_hex(), w.state_sha256_hex());
+}
+
+#[test]
+fn a_grid_hold_launches_on_its_release_step() {
+    let mut w = stadium_world();
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    for i in 0..2 {
+        let (x, z) = grid_spot(i + 6);
+        w.spawn_car(i, CODES[i], x, 0.0, z, 0.0, 0.0).unwrap();
+        w.enable_ai_driver_on_line(i, 1, r#"{"skill":1.0}"#).unwrap();
+        w.set_car_hold(i, 1, 0).unwrap();
+    }
+    run(&mut w, &mut sab, 2.0);
+    for i in 0..2 {
+        assert!(speed(&w, i) < 0.01, "held still");
+    }
+    // Lights out at step 1000: car 0 reacts in 0.2 s (100 steps), car 1 in 0.3 s
+    let lights = w.steps();
+    w.set_car_hold(0, 0, 100).unwrap();
+    w.set_car_hold(1, 0, 150).unwrap();
+    let mut away = [None; 2];
+    let mut at100 = [None; 2];
+    for _ in 0..(10 * 500) {
+        w.step_sab_image(&mut sab, 1).unwrap();
+        let t = w.steps() - lights;
+        for i in 0..2 {
+            let v = speed(&w, i);
+            if away[i].is_none() && v > 0.05 {
+                away[i] = Some(t);
+            }
+            if at100[i].is_none() && v >= 100.0 / 3.6 {
+                #[allow(clippy::cast_precision_loss)]
+                let s = t as f64 * 0.002;
+                at100[i] = Some(s);
+            }
+        }
+    }
+    eprintln!("standing start: moving at steps {away:?}, 100 km/h at {at100:?} s after lights out");
+    assert!(away[0].unwrap() > 100 && away[0].unwrap() < 140, "car 0 moves after its release");
+    assert!(away[1].unwrap() > 150 && away[1].unwrap() < 190, "car 1 moves after its release");
+    assert!(at100.iter().all(Option::is_some), "both reach 100 km/h in 10 s");
+}

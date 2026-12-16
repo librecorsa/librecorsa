@@ -44,6 +44,9 @@ use lc_track::evolution::{BASELINE_RUBBER, FLUX_SECTORS, wetness_from_water};
 use lc_track::{FlatGroundQuery, GroundQuery, SectorFlux64, SurfaceKind, TrackCodecError, TrackColliderQuery, TrackEvolution, TrackEvolutionSample, TrackWallQuery};
 use sha2::{Digest, Sha256};
 
+mod field;
+pub use field::{AI_LINES, DEFAULT_PLAN_GRIP, FieldCar, FieldTargets, HoldMode, contact_severity};
+
 use crate::circuit::{CircuitRules, DEFAULT_PIT_LIMIT_KMH, OvertakingRules};
 use crate::contact_box::{ContactBox, contact_box_of_vehicle};
 use crate::control::{AiCarControl, AiControlCarState, KNOCK_LATERAL_MS, KNOCK_WALL_MS, KNOCK_YAW_RADS};
@@ -113,6 +116,8 @@ pub struct ContactIncident {
     pub a: u8,
     pub b: u8,
     pub impact_ms: f64,
+    /// Car a's place along the lap (m; 0 without an AI track).
+    pub s_m: f64,
 }
 
 /// One car of the grid.
@@ -171,6 +176,9 @@ pub struct CarSlot {
     pub burns_fuel: bool,
     /// What V4 applied to the car at its spawn ([`crate::v4_calibration`]), for the coverage readout.
     pub calibration: crate::v4_calibration::AppliedCalibration,
+    /// What the field calls set on the car ([`field`]).
+    pub field: FieldCar,
+    watch: field::FieldWatch,
     /// The 2026 energy rules the car is driven under on V4 ([`crate::energy_rules`]).
     pub energy: EnergyRules,
 }
@@ -222,6 +230,8 @@ impl CarSlot {
             burns_fuel: false,
             calibration: crate::v4_calibration::AppliedCalibration::default(),
             energy: EnergyRules::default(),
+            field: FieldCar::default(),
+            watch: field::FieldWatch::default(),
         }
     }
 
@@ -309,18 +319,24 @@ impl CarSlot {
         // An autonomous driver's speed cap and skill, for its energy
         let skill = self.driver.as_ref().map_or(AiDriverConfig::default().skill, |d| d.cfg.skill);
         let mut ai_energy = (self.control.is_some() || self.driver.is_some()).then_some((f64::INFINITY, skill));
-        if let Some(ctl) = self.control.as_mut() {
+        // The page's cap on a driven car's target speed (∞ none: the min leaves the driver's own as it was); a car it
+        // holds (on the grid, parked) is on the hold's inputs, its driver and control idle until let go
+        let field_cap = self.field.cap_ms;
+        let held = self.field.hold_inputs(&self.vehicle);
+        if let Some(h) = held {
+            vin = h;
+        } else if let Some(ctl) = self.control.as_mut() {
             let state = control_state_of(&self.vehicle, &self.road, self.last_steer);
             let out = ctl.update(FIXED_DT, &state, self.clear_behind);
             ai_energy = Some((out.speed_cap_ms, skill));
             if !out.autopilot {
                 vin = VehicleInputs { throttle: out.inputs.throttle, brake: out.inputs.brake, steer: out.inputs.analog_steer, ..VehicleInputs::default() };
             } else if let (Some(d), Some(a)) = (self.driver.as_mut(), ai) {
-                vin = d.compute_ai_input(a.track, &self.vehicle, a.me, a.cars, out.speed_cap_ms, FIXED_DT);
+                vin = d.compute_ai_input(a.track, &self.vehicle, a.me, a.cars, crate::js::min(out.speed_cap_ms, field_cap), FIXED_DT);
                 vin.drs = Some(ai_flap_press(&self.vehicle, &vin));
             }
         } else if let (Some(d), Some(a)) = (self.driver.as_mut(), ai) {
-            vin = d.compute_ai_input(a.track, &self.vehicle, a.me, a.cars, f64::INFINITY, FIXED_DT);
+            vin = d.compute_ai_input(a.track, &self.vehicle, a.me, a.cars, field_cap, FIXED_DT);
             vin.drs = Some(ai_flap_press(&self.vehicle, &vin));
         } else if let Some(aids) = self.aids.as_mut() {
             // The player's own hands: through the driver layer
@@ -518,6 +534,11 @@ pub struct SimWorld {
     /// Per grid place: whether the engine can be harmed ([`Self::set_engine_wear`]); off.
     engine_wear: [bool; MAX_GRID_CARS],
     live: [LiveControls; MAX_GRID_CARS],
+    /// The page's class lines on the AI track and the plans built on them ([`field`]).
+    field_lines: field::FieldLines,
+    /// The last `FieldCommand` latched, and the record of them when one is kept.
+    field_cmd_seq: Option<u32>,
+    field_cmd_log: Option<Vec<(u64, FieldTargets)>>,
 }
 
 impl SimWorld {
@@ -566,6 +587,9 @@ impl SimWorld {
             live: [LiveControls::default(); MAX_GRID_CARS],
             damage_levels: [DamageLevel::default(); MAX_GRID_CARS],
             engine_wear: [false; MAX_GRID_CARS],
+            field_lines: field::FieldLines::default(),
+            field_cmd_seq: None,
+            field_cmd_log: None,
         }
     }
 
@@ -664,6 +688,7 @@ impl SimWorld {
     /// drives slot `i` (for an AI car, its autopilot's command, which its control overrides when the driver has lost
     /// the car).
     pub fn step_500hz(&mut self, inputs: &[VehicleInputs; MAX_GRID_CARS]) {
+        self.step_field();
         if self.ai.is_some() {
             self.place_cars();
             self.time_laps();
@@ -694,6 +719,10 @@ impl SimWorld {
         let circuit = self.circuit.as_deref();
         let pit_limit_ms = circuit.map_or(DEFAULT_PIT_LIMIT_KMH, |c| c.pit_limit_kmh) / 3.6;
         let run = |i: usize, slot: &mut CarSlot| {
+            // A car withdrawn from the race stands where it was parked
+            if slot.field.withdrawn {
+                return;
+            }
             let mut env = VehicleEnv::ground(ground.query());
             env.walls = walls.map(|w| w.as_ref() as &dyn WallQuery);
             // Where the car is on the lap: phase 0's place on the AI track, of the position this step starts from
@@ -730,6 +759,9 @@ impl SimWorld {
             for b in (a + 1)..n {
                 let (left, right) = self.slots.split_at_mut(b);
                 let (sa, sb) = (&mut left[a], &mut right[0]);
+                if sa.field.withdrawn || sb.field.withdrawn {
+                    continue;
+                }
                 let oa = ObbCarState::of(&sa.vehicle);
                 let ob = ObbCarState::of(&sb.vehicle);
                 // Broad phase in the world: the boxes' reaches, and a car above or below is no contact
@@ -761,7 +793,7 @@ impl SimWorld {
                     #[allow(clippy::cast_possible_truncation)]
                     let k = (self.incident_count % INCIDENT_RING as u64) as usize;
                     #[allow(clippy::cast_possible_truncation)]
-                    let rec = ContactIncident { step: self.steps, a: a as u8, b: b as u8, impact_ms: hit.impact_speed_ms };
+                    let rec = ContactIncident { step: self.steps, a: a as u8, b: b as u8, impact_ms: hit.impact_speed_ms, s_m: sa.road.s_m };
                     self.incidents[k] = rec;
                     self.incident_count += 1;
                 }
@@ -879,6 +911,7 @@ impl SimWorld {
                 }
             }
         }
+        self.digest_field(&mut h);
         h.update(self.incident_count.to_le_bytes());
         h.finalize().into()
     }
@@ -890,6 +923,7 @@ impl SimWorld {
     /// Loads the AI track: from the next step phase 0 places the cars on it, sets their wake and road frames, and
     /// the autonomous drivers drive. Allocates its scratch once, here.
     pub fn load_ai_track(&mut self, track: AiTrack) {
+        self.forget_field_lines();
         self.ai = Some(Box::new(AiField {
             track,
             cars: [CarProjection::default(); MAX_GRID_CARS],
@@ -1243,7 +1277,10 @@ impl SimWorld {
             let hint = f.hinted[i].then_some(f.cars[i].s);
             let p = f.track.project(v.position.x, v.position.z, hint);
             let speed = v.speed_ms();
-            f.cars[i] = CarProjection { s: p.s, lateral_m: p.lateral_m, speed_ms: speed };
+            // A car withdrawn from the race is off the road for the other drivers: nothing beside, ahead or in a lane
+            // is ever at an infinite offset (its own road frame below is its real one)
+            let seen_lat = if slot.field.withdrawn { f64::INFINITY } else { p.lateral_m };
+            f.cars[i] = CarProjection { s: p.s, lateral_m: seen_lat, speed_ms: speed };
             f.emitters[i] = WakeEmitterCar { s_meters: p.s, lateral_offset_m: p.lateral_m, speed_ms: speed };
             f.hinted[i] = true;
             let line = slot.driver.as_ref().map_or(0.0, |d| crate::spline::sample_grid(&d.plan.n, p.s, d.plan.ds) + d.cfg.line_offset_m);
@@ -1253,7 +1290,7 @@ impl SimWorld {
         let v4 = self.physics_model == PhysicsModel::V4;
         for i in 0..n {
             let me = f.cars[i];
-            let wake = evaluate_aero_wake_deficit(me.s, me.lateral_m, me.speed_ms, &f.emitters[..n], len, Some(i), self.wetness);
+            let wake = evaluate_aero_wake_deficit(me.s, f.emitters[i].lateral_offset_m, me.speed_ms, &f.emitters[..n], len, Some(i), self.wetness);
             let mut clear = true;
             for (j, o) in f.cars[..n].iter().enumerate() {
                 let d = f.track.delta_s(me.s, o.s);
@@ -2365,6 +2402,7 @@ impl SimWorld {
         if steps == 0 || steps > MAX_STEPS_PER_CALL {
             return Err(WorldError::BadSteps(steps));
         }
+        self.latch_field_command(sab);
         let cmd = InputCommand::read_le(&sab[abi::sab_cmd_offset(0)..]);
         let player = vehicle_inputs_of(&cmd);
         let mut inputs = [VehicleInputs::default(); MAX_GRID_CARS];
@@ -2395,6 +2433,7 @@ impl SimWorld {
         #[allow(clippy::cast_possible_truncation)]
         let tick = self.steps as u32;
         self.write_poses(sab);
+        self.write_field(sab, tick);
         self.write_hud(sab, tick, &cmd, player_slot);
         self.write_flux(sab, tick);
         for k in 0..self.ffb_len {
@@ -2560,7 +2599,7 @@ impl SimWorld {
         if let (Some(f), Some(k)) = (self.ai.as_deref(), player_slot) {
             let c = f.cars[k];
             h.track_s_m = c.s as f32;
-            h.lateral_offset_m = c.lateral_m as f32;
+            h.lateral_offset_m = self.slots[k].road.lateral_m as f32;
             h.wake_df_deficit = (1.0 - self.slots[k].wake.map_or(1.0, |w| w.total_downforce_multiplier)) as f32;
         }
         if let Some(k) = player_slot {

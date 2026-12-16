@@ -117,6 +117,8 @@ pub struct AiDriverState {
     abs: [f64; 4],
     /// The speed the traffic last held it to (m/s, ∞ when free), for its owner's reading.
     pub traffic_cap_ms: f64,
+    /// A bias off its line (m, + right) its owner sets (the page's race control), kept on the road.
+    pub line_bias_m: f64,
 }
 
 /// What [`AiDriverState::traffic`] makes of the cars around: the lane to aim for and the speed to hold.
@@ -142,7 +144,19 @@ impl AiDriverState {
             tc: 1.0,
             abs: [1.0; 4],
             traffic_cap_ms: f64::INFINITY,
+            line_bias_m: 0.0,
         }
+    }
+
+    /// Its line at `s` (m, + right): the plan's, its standing offset, and its owner's bias held to the road (or to
+    /// where the line already runs, outside it).
+    fn line_n(&self, t: &AiTrack, s: f64) -> f64 {
+        let n = sample_grid(&self.plan.n, s, self.plan.ds) + self.cfg.line_offset_m;
+        if self.line_bias_m == 0.0 {
+            return n;
+        }
+        let (lo, hi) = Self::road_range(t, s);
+        js::clamp(n + self.line_bias_m, js::min(n, lo), js::max(n, hi))
     }
 
     /// The state that drives the result, for the world's digest: integrators, pedals, steer, lane and aids.
@@ -164,7 +178,7 @@ impl AiDriverState {
     /// The plan's line at `s` and the road either side of it there: `(line, left, right)` (m, + right), the road
     /// widened to take the line where the line runs outside it.
     fn line_and_road(&self, t: &AiTrack, s: f64) -> (f64, f64, f64) {
-        let n = sample_grid(&self.plan.n, s, self.plan.ds) + self.cfg.line_offset_m;
+        let n = self.line_n(t, s);
         let (lo, hi) = Self::road_range(t, s);
         (n, js::min(n, lo), js::max(n, hi))
     }
@@ -237,7 +251,7 @@ impl AiDriverState {
     #[allow(clippy::similar_names)]
     fn traffic(&mut self, t: &AiTrack, me: usize, cars: &[CarProjection], speed: f64, dt: f64) -> Traffic {
         let my = cars[me];
-        let line_here = sample_grid(&self.plan.n, my.s, self.plan.ds) + self.cfg.line_offset_m;
+        let line_here = self.line_n(t, my.s);
         // A second ahead, and at least the distance it takes to stop from here at half its braking
         let horizon = 12.0 + speed + (speed * speed) / (2.0 * 0.5 * self.plan.limits.braking(speed, G));
         let mut blocker: Option<(f64, CarProjection)> = None;
