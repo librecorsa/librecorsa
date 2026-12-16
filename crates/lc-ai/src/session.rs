@@ -10,6 +10,7 @@
 //! | [`AeroChoice`] | the `aeroPreset` setter | `SimWorld::set_aero_json` |
 //! | [`RaceSession`] | `inRace`, `setEnergySession` | `SimWorld::set_race_session_json` |
 //! | [`LiveControls`] | `setLiveTuner` | `SimWorld::set_live_controls_json` |
+//! | [`TrackSurface`] | the road's grip preset and `trackEvolutionTimeScale` | `SimWorld::set_track_surface_json` |
 //! | [`PitService`] | `fitNewTyres`, the compound setter and the repair at a stop | `SimWorld::pit_service_json` |
 //!
 //! The blankets are the setup's (`tyreBlankets` in the `LCS4` setup, `SimWorld::load_setup_lcs4`), as in the TS. The
@@ -20,6 +21,7 @@ use lc_sim::config::{CompoundSlot, PerformanceModeName};
 use lc_sim::sim_realism::{SimRealism, SimRealismFlags};
 use lc_sim::serde_json::{self, Map, Value};
 use lc_sim::vehicle::{Vec3, VehiclePhysics};
+use lc_track::evolution::SurfaceGripPreset;
 
 use crate::circuit::OvertakingRules;
 use crate::damage::DamageLevel;
@@ -441,6 +443,40 @@ impl LiveControls {
         if let Some(x) = self.abs_level {
             c.abs_level = x;
         }
+    }
+}
+
+/// The road's rubber at a start and how fast it evolves (`setTrackSurface`):
+///
+/// ```json
+/// {"preset": "natural", "timeScale": 1}
+/// ```
+///
+/// `preset` is `green`, `light`, `medium`, `natural`, `heavy` or `saturated` (the rubber the road starts with at its
+/// next restart), `timeScale` the evolution's rate (≥ 0: 1 real time, 0 a road that never changes). Both required.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrackSurface {
+    pub preset: SurfaceGripPreset,
+    pub time_scale: f64,
+}
+
+impl TrackSurface {
+    /// # Errors
+    /// Not JSON, a field missing, unknown or of the wrong shape, a preset not named, or a negative rate.
+    pub fn from_json_str(json: &str) -> Result<Self, String> {
+        const WHAT: &str = "track surface";
+        let o = object(json, WHAT)?;
+        known(&o, WHAT, &["preset", "timeScale"])?;
+        let preset = match o.get("preset").and_then(Value::as_str) {
+            Some("green") => SurfaceGripPreset::Green,
+            Some("light") => SurfaceGripPreset::Light,
+            Some("medium") => SurfaceGripPreset::Medium,
+            Some("natural") => SurfaceGripPreset::Natural,
+            Some("heavy") => SurfaceGripPreset::Heavy,
+            Some("saturated") => SurfaceGripPreset::Saturated,
+            _ => return Err(format!("{WHAT}: preset is not green, light, medium, natural, heavy or saturated")),
+        };
+        Ok(Self { preset, time_scale: at_least(&o, WHAT, "timeScale", 0.0)? })
     }
 }
 

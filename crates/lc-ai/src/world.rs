@@ -38,8 +38,8 @@ use lc_sim::sim_realism::{FULL_REALISM, SimRealismFlags};
 use lc_sim::vehicle::contact::WallQuery;
 use lc_sim::vehicle::step::VehicleEnv;
 use lc_sim::vehicle::{CoolingSteps, PerAxle, Vec3, VehicleEvent, VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
-use lc_track::asphalt_thermal::{AsphaltEnv, AsphaltParams};
-use lc_track::evolution::{FLUX_SECTORS, wetness_from_water};
+use lc_track::asphalt_thermal::{AsphaltEnv, AsphaltParams, AsphaltThermalGrid};
+use lc_track::evolution::{BASELINE_RUBBER, FLUX_SECTORS, wetness_from_water};
 use lc_track::{FlatGroundQuery, GroundQuery, SectorFlux64, SurfaceKind, TrackCodecError, TrackColliderQuery, TrackEvolution, TrackEvolutionSample, TrackWallQuery};
 use sha2::{Digest, Sha256};
 
@@ -51,7 +51,7 @@ use crate::driver_aids::{DriverAids, DriverAidsConfig, DriverDevices};
 use crate::energy_rules::{EnergyButtons, EnergyRules, Lines, RaceControl, judge};
 use crate::lap_clock::LapClock;
 use crate::fuel::FuelFlow;
-use crate::session::{AeroChoice, LiveControls, PitService, RaceSession, TyreChoice, WeatherSample, apply_low_grip, parse_damage_level};
+use crate::session::{AeroChoice, LiveControls, PitService, RaceSession, TrackSurface, TyreChoice, WeatherSample, apply_low_grip, parse_damage_level};
 use crate::planner::DrivePlan;
 use crate::spline::AiTrack;
 use crate::damage::{
@@ -481,6 +481,10 @@ pub struct SimWorld {
     /// The sky over the circuit for the V4 road's heat ([`Self::set_sky`]); `None`: an overcast, sunless sky at the
     /// road's base temperature.
     sky: Option<Sky>,
+    /// The road's grip preset and evolution rate ([`Self::set_track_surface_json`]); `None`: natural rubber, real time.
+    track_surface: Option<TrackSurface>,
+    /// Time trials: the road held at full grip ([`Self::hold_full_grip`]).
+    full_grip_held: bool,
     /// The track evolution was started by [`Self::load_ai_track`] for a V4 world (not by the caller): a switch to
     /// V3 drops it again.
     evolution_auto: bool,
@@ -537,6 +541,8 @@ impl SimWorld {
             wake_trails: Box::new([LagrangianWakeTrail::default(); MAX_GRID_CARS]),
             wind_xz: [0.0; 2],
             sky: None,
+            track_surface: None,
+            full_grip_held: false,
             evolution_auto: false,
             circuit: None,
             overtaking: [OvertakingRules::None; MAX_GRID_CARS],
@@ -944,14 +950,65 @@ impl SimWorld {
         if self.physics_model == PhysicsModel::V4 {
             e.enable_asphalt_thermal(AsphaltParams::default());
         }
+        // The session's road: its rate and its preset's rubber, or held at full grip
+        if let Some(t) = self.track_surface {
+            e.time_scale = t.time_scale;
+            e.reset_preset(t.preset);
+        }
+        if self.full_grip_held {
+            e.hold_full_grip(true);
+        }
         self.track_evolution = Some(e);
         self.evolution_auto = false;
+    }
+
+    /// The road's rubber at a start and how fast it evolves ([`TrackSurface`]): the rate at once, the preset's rubber
+    /// at the road's next restart ([`Self::reset_track_evolution`], or a new evolution).
+    ///
+    /// # Errors
+    /// JSON that is not a surface; nothing changes.
+    pub fn set_track_surface_json(&mut self, json: &str) -> Result<(), String> {
+        let t = TrackSurface::from_json_str(json)?;
+        self.track_surface = Some(t);
+        if let Some(e) = self.track_evolution.as_mut() {
+            e.time_scale = t.time_scale;
+        }
+        Ok(())
+    }
+
+    /// Time trials: the road held at full grip, rubber 1 everywhere and no marbles, from now and in any new evolution;
+    /// let go, it evolves again from where it is.
+    pub fn hold_full_grip(&mut self, on: bool) {
+        self.full_grip_held = on;
+        if let Some(e) = self.track_evolution.as_mut() {
+            e.hold_full_grip(on);
+        }
+    }
+
+    /// The road starts over: even at its preset's rubber ([`Self::set_track_surface_json`], natural until set; full
+    /// grip while held), no marbles, no friction heat, the asphalt at the evolution's base temperature.
+    ///
+    /// # Errors
+    /// No evolution running.
+    pub fn reset_track_evolution(&mut self) -> Result<(), String> {
+        let e = self.track_evolution.as_mut().ok_or("track evolution: none running")?;
+        e.reset(self.track_surface.map_or(BASELINE_RUBBER, |t| t.preset.rubber()));
+        let base = e.base_track_temp_c;
+        if let Some(a) = e.asphalt_mut() {
+            *a = AsphaltThermalGrid::new(a.params, base);
+        }
+        Ok(())
     }
 
     /// The live track evolution, while one runs: the rubber, marbles and, in a V4 world, the asphalt's temperatures.
     #[must_use]
     pub const fn track_evolution(&self) -> Option<&TrackEvolution> {
         self.track_evolution.as_ref()
+    }
+
+    /// The live track evolution to change by hand (a tool's or a test's road): what is written here is the race's road.
+    pub fn track_evolution_mut(&mut self) -> Option<&mut TrackEvolution> {
+        self.track_evolution.as_mut()
     }
 
     /// A V4 world with an AI track and no evolution yet starts one over the AI track's lap at

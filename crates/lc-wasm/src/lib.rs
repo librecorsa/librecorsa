@@ -147,6 +147,28 @@ impl WasmSimWorld {
         self.world.init_track_evolution(track_length_m, base_track_temp_c);
     }
 
+    /// The road's rubber at a start and its evolution's rate (`SimWorld::set_track_surface_json`): `{preset,
+    /// timeScale}`.
+    ///
+    /// # Errors
+    /// JSON that is not a surface.
+    pub fn set_track_surface_json(&mut self, json: &str) -> Result<(), JsValue> {
+        self.world.set_track_surface_json(json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Time trials: the road held at full grip, or let go (`SimWorld::hold_full_grip`).
+    pub fn hold_full_grip(&mut self, on: bool) {
+        self.world.hold_full_grip(on);
+    }
+
+    /// The road starts over at its preset's rubber (`SimWorld::reset_track_evolution`).
+    ///
+    /// # Errors
+    /// No evolution running.
+    pub fn reset_track_evolution(&mut self) -> Result<(), JsValue> {
+        self.world.reset_track_evolution().map_err(|e| JsValue::from_str(&e))
+    }
+
     /// The circuit as the cars are told of it (`SimWorld::load_circuit_json`): `{lapLengthM, drsZones,
     /// straightZones, brakeAheadM, ersCircuit}` as the TS session builds them, as text.
     ///

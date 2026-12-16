@@ -489,6 +489,14 @@ async fn every_request_the_page_sends() {
     assert_eq!(r["type"], "error", "{r}");
     let r = page.ask("servicePit", json!({"carIdx": 5, "json": {"newSet": true, "repair": false}})).await;
     assert_eq!(r["type"], "error", "{r}");
+    // The road's surface (the AI track above started a V4 road): the preset, the hold and a restart
+    page.control("setTrackSurface", json!({"json": {"preset": "green", "timeScale": 4.0}})).await;
+    page.control("initTrackEvolution", json!({"trackLengthM": 628.3, "baseTrackTempC": 30.0})).await;
+    page.control("holdFullGrip", json!({"on": true})).await;
+    page.control("holdFullGrip", json!({"on": false})).await;
+    page.control("resetTrackEvolution", json!({})).await;
+    let r = page.ask("setTrackSurface", json!({"json": {"preset": "wet", "timeScale": 1.0}})).await;
+    assert_eq!(r["type"], "error", "{r}");
     // The sky; a cloud cover over 1 is refused
     page.control("setSky", json!({"solarWm2": 210.0, "cloud": 0.0, "humidity": 0.5, "airC": 27.0})).await;
     let r = page.ask("setSky", json!({"solarWm2": 210.0, "cloud": 2.0, "humidity": 0.5, "airC": 27.0})).await;

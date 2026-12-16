@@ -19,8 +19,10 @@
 //!         setAirDensity {rho}, setWind {windXMs, windZMs}, initTrackEvolution {trackLengthM, baseTrackTempC},
 //!         loadCircuit {json}, setOvertakingRules {carIdx, rules}, setFuelUse {carIdx, on}, setWeather {carIdx, json},
 //!         setTyres {carIdx, json}, setAero {carIdx, json}, setRaceSession {carIdx, json}, setRaceControl {carIdx,
-//!         json}, loadAiTrack {json}, setLiveControls {carIdx, json}, setDamageLevel {carIdx, level}, servicePit {carIdx, json}, setSky {solarWm2, cloud, humidity, airC}, v4Coverage {carIdx}, step {steps}, stateHash, stop {zeroForce}   (a `json` is text or the
-//!         object itself)
+//!         json}, loadAiTrack {json}, setLiveControls {carIdx, json}, setDamageLevel {carIdx, level}, servicePit
+//!         {carIdx, json}, setSky {solarWm2, cloud, humidity, airC}, setTrackSurface {json}, holdFullGrip {on},
+//!         resetTrackEvolution, v4Coverage {carIdx}, step {steps}, stateHash, stop {zeroForce}   (a `json` is text or
+//!         the object itself)
 //! sidecar {type:"ack", id, ...} (step: tickSeq; stateHash: hex; v4Coverage: coverage, the parts of V4 the car
 //!         runs, `SimWorld::v4_coverage_json`'s object) or {type:"error", id, message}
 //! sidecar {type:"ffbStatus", nativeFfbActive, suppressWebHid, errorCode?}   whenever the wheel changes
@@ -404,6 +406,19 @@ impl Session {
             }
             "setOvertakingRules" => {
                 w.set_overtaking_rules(index(m, "carIdx")?, text(m, "rules")?)?;
+                Ok(json!({}))
+            }
+            "setTrackSurface" => {
+                w.set_track_surface_json(&json_text(m, "setTrackSurface")?)?;
+                Ok(json!({}))
+            }
+            "holdFullGrip" => {
+                let on = m.get("on").and_then(Value::as_bool).ok_or("holdFullGrip: on missing")?;
+                w.hold_full_grip(on);
+                Ok(json!({}))
+            }
+            "resetTrackEvolution" => {
+                w.reset_track_evolution()?;
                 Ok(json!({}))
             }
             "setFuelUse" => {
