@@ -8,6 +8,7 @@
 //! - [`spline`]: the track as the AI reads it, on a 2 m grid, and the circuit's air (`ai-track.ts`).
 //! - [`planner`]: a car's measured limits, the speeds it plans along its line and the plan it drives (`ggv.ts`,
 //!   `speed-plan.ts`, `drive-plan.ts`).
+//! - [`ggv_tables`]: every car's measured g-g-v table, by model id (`GGV_TABLES` of `ggv.ts`).
 //! - [`driver`]: the autonomous driver tracking its plan through traffic (`F12026CarSim.autopilot`).
 //! - [`world`]: up to 20 cars stepped at 500 Hz, in parallel, with contact resolved in canonical slot order, and the
 //!   transport's side of it (tracks, cars, setups, water, the shared-buffer image) for the WASM worker and the sidecar.
@@ -23,6 +24,7 @@ pub mod driver;
 pub mod driver_aids;
 pub mod energy_rules;
 pub mod fuel;
+pub mod ggv_tables;
 pub mod js;
 pub mod lap_clock;
 pub mod obb;
