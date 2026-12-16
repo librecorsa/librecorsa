@@ -42,6 +42,8 @@ export const TRACE_LEN = 240;
 export const RADAR_CONTACTS = 20;
 const KPA_TO_PSI = 0.1450377377;
 const RAD_TO_DEG = 180 / Math.PI;
+/** Gravity (m/s²) for the downforce in kgf, as the TS car takes it (F12026CarSim `G`) */
+const G_MS2 = 9.81;
 
 /** One of the 20 radar slots, decoded (rewritten in place each tick) */
 export interface RadarContact {
@@ -140,6 +142,15 @@ export interface SabHudSnapshot {
   damageOverall: number;
   /** `HUD_DAMAGE_FLAG` bits */
   damageFlags: number;
+  /** The aero's downforce on the front and rear axles and its drag (N) */
+  downforceFrontN: number;
+  downforceRearN: number;
+  dragN: number;
+  /** The engine's coolant (°C) and the power share it leaves (1: full power) */
+  coolantTempC: number;
+  powerDerate: number;
+  /** The front's share of the brake as applied this step (0..1) */
+  brakeBiasFront: number;
   radar: RadarContact[];
   /** Valid radar slots this tick */
   radarCount: number;
@@ -197,6 +208,12 @@ export function createSabHudSnapshot(traces: HudTraces = createHudTraces()): Sab
     damageSuspension: new Float32Array(4),
     damageOverall: 0,
     damageFlags: 0,
+    downforceFrontN: 0,
+    downforceRearN: 0,
+    dragN: 0,
+    coolantTempC: 0,
+    powerDerate: 1,
+    brakeBiasFront: 0,
     radar: Array.from({ length: RADAR_CONTACTS }, () => ({ valid: false, relX: 0, relZ: 0, relYaw: 0, pos: 0, lapped: false, lapping: false, sameLapAhead: false, blueFlagged: false, bits: 0 })),
     radarCount: 0,
     traces,
@@ -755,6 +772,20 @@ export class SabHudRuntime implements HotTelemetrySource {
     }
     r.damageOverall = dv.getFloat32(fb + F.damage_overall.offset, true);
     r.damageFlags = dv.getUint32(fb + F.damage_flags.offset, true);
+    // The aero loads also into the telemetry the driving layouts read, as the TS car gives them
+    const dfFront = dv.getFloat32(fb + F.downforce_n.offset, true);
+    const dfRear = dv.getFloat32(fb + F.downforce_n.offset + 4, true);
+    r.downforceFrontN = dfFront;
+    r.downforceRearN = dfRear;
+    r.dragN = dv.getFloat32(fb + F.drag_n.offset, true);
+    m.frontDownforceN = dfFront;
+    m.rearDownforceN = dfRear;
+    m.downforceN = dfFront + dfRear;
+    m.downforceKgf = (dfFront + dfRear) / G_MS2;
+    m.dragN = r.dragN;
+    r.coolantTempC = dv.getFloat32(fb + F.coolant_temp_c.offset, true);
+    r.powerDerate = dv.getFloat32(fb + F.power_derate.offset, true);
+    r.brakeBiasFront = dv.getFloat32(fb + F.brake_bias_front.offset, true);
     damageStatusFromFrame(r, this.damageNow);
 
     r.redlineRpm = dv.getFloat32(fb + F.redline_rpm.offset, true);

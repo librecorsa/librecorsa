@@ -1196,6 +1196,8 @@ export interface F12026Channels {
    * car's own (`ElectricDriveData`). Absent: as `hasErs`
    */
   hasBattery?: boolean;
+  /** The car models its engine coolant (`aero.cooling`): its temperature moves and can cut the power. Absent: no */
+  hasCoolantModel?: boolean;
   /** Traction control cutting the throttle / ABS releasing the brakes this step */
   tcActive: boolean;
   absActive: boolean;

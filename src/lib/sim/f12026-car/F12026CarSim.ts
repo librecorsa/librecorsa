@@ -2334,6 +2334,7 @@ export class F12026CarSim implements SimulatorCar {
     this.channels.carId = profile.model ?? profile.id;
     this.channels.hasErs = profile.hasErs;
     this.channels.hasBattery = profile.hasErs || !!profile.config.electricDrive;
+    this.channels.hasCoolantModel = profile.config.aero.cooling !== undefined;
     this.channels.hasDrs = profile.hasDrs;
     if (profile.defaultOvertakingRules) this.setOvertakingRules(profile.defaultOvertakingRules);
     this.coldPsi = axlePressures(v.wheels[0].coldPressurePsi, v.wheels[2].coldPressurePsi);
