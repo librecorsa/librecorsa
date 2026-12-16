@@ -183,6 +183,7 @@ import { drivingInputOf, LAP_SAMPLE_STRIDE, lapConditionsNow, type LapInput, typ
 import { V4LapClock, sectorStartsOf } from "@/lib/sim/v4-lap-clock";
 import { V4FfbFeed, v4FfbWanted } from "@/lib/input/v4-ffb";
 import { V4DrawWait, v4DrawWaitWanted } from "@/lib/v4-draw-wait";
+import { v4PadSteerVariant } from "@/lib/input/v4-pad-steer";
 import { V4GridHold } from "@/lib/sim/v4-grid-hold";
 import { MIN_QUALIFYING_LAP_MS } from "@/lib/net/wire";
 import { buildNeutralTelemetryPacket, buildTelemetryPacket, TelemetryOutScheduler, type TelemetryOutPacket } from "@/lib/input/telemetry-out";
@@ -2265,6 +2266,9 @@ export class DriveSession {
      * 0.1 % more dropped frames at 60 Hz
      */
     const v4WaitOn = v4Requested && v4DrawWaitWanted(window.location.search);
+    // A trial pad-steering variant (`?padsteer=a` or `b`, input/v4-pad-steer.ts): V4 only, today's steering unless asked for
+    const v4PadSteer = v4Requested ? v4PadSteerVariant(window.location.search) : null;
+    if (v4PadSteer) console.info(`[sim] V4: pad steering variant ${v4PadSteer}`);
     const v4DrawWait = new V4DrawWait();
     const v4LatePos = new THREE.Vector3();
     const v4LateQuat = new THREE.Quaternion();
@@ -2358,7 +2362,7 @@ export class DriveSession {
       Object.assign(a, { vehicle: vehicleNow, preset: physics.assistPreset, tc: st.tcLevel, tc2: st.tc2Level, tcSlip: st.tcSlipAngleLevel, abs: st.absLevel, pad: settings.padTuning, kb: settings.keyboardTuning, padAssist: physics.gamepadAssistEnabled, shift, clutch });
       try {
         v4Play.setDriverAids(
-          serializeDriverAidsJson(vehicleNow, { keyboardTuning: settings.keyboardTuning, padTuning: settings.padTuning, gamepadAssist: physics.gamepadAssistEnabled, assistPreset: physics.assistPreset }, st, shift, clutch)
+          serializeDriverAidsJson(vehicleNow, { keyboardTuning: settings.keyboardTuning, padTuning: settings.padTuning, gamepadAssist: physics.gamepadAssistEnabled, assistPreset: physics.assistPreset }, st, shift, clutch, v4PadSteer)
         );
       } catch (err) {
         console.warn("[sim] V4: the driver aids could not be written:", err);

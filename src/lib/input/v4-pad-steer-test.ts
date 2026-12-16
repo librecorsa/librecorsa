@@ -1,0 +1,133 @@
+/**
+ * The trial pad-steering variants under V4 (v4-pad-steer.ts), headlessly:
+ *
+ *  1. `?padsteer=` reads `a` and `b` (any case, spaces around them) and nothing else.
+ *  2. Without a variant, no argument and null give the same driver-aids JSON, byte for byte, for every car on every
+ *     assist preset.
+ *  3. With either variant, only the pad's `steering_rate` and `rate_increase_with_speed` change: the keyboard, its
+ *     curve, the dials, the car's tables and the rest of the pad's settings are byte for byte as without it.
+ *  4. Variant `a` steers as quickly as today at 300 km/h, quicker below (1.3× at 100 km/h, at most 1.7× at 60 km/h and
+ *     3.6× at walking pace, on the car with the most lock), never more than 2 % slower up to 340 km/h, for every car and for the slowest, quickest, least and most speed-sensitive pad tunings.
+ *     Variant `b` is 1.4× today at every speed. (The rate as V4 has it: lc-ai `steering_rate_mult`, mirrored here.)
+ *  5. The page asks for the variant only when V4 is requested, and hands it to the one place the driver aids are made.
+ *
+ * Run: npx tsx src/lib/input/v4-pad-steer-test.ts
+ */
+import { readFileSync } from "node:fs";
+import { VEHICLE_MODELS } from "../cars/vehicle-models";
+import { DEFAULT_PLAYER_SETTINGS } from "../settings/player-settings";
+import { serializeDriverAidsJson, type DriverAidsJson } from "../v4-aids-serializer";
+import { serializeCarConfigJson } from "../v4-session-adapter";
+import { padSteerController, v4PadSteerVariant, V4_PAD_STEER_A_SAME_KMH, V4_PAD_STEER_B_SCALE } from "./v4-pad-steer";
+import type { AssistPreset, VehicleModelId } from "@/types/f1";
+
+let failures = 0;
+let checks = 0;
+function check(name: string, ok: boolean, detail = ""): void {
+  checks++;
+  if (ok) console.log(`PASS  ${name}`);
+  else {
+    failures++;
+    console.log(`FAIL  ${name}${detail ? `: ${detail}` : ""}`);
+  }
+}
+
+// 1. The address
+check("no address: none", v4PadSteerVariant(null) === null && v4PadSteerVariant("") === null && v4PadSteerVariant(undefined) === null);
+check("?padsteer=a", v4PadSteerVariant("?sim=v4&padsteer=a") === "a");
+check("?padsteer=B (any case)", v4PadSteerVariant("?padsteer=B") === "b");
+check("?padsteer=%20b%20 (spaces)", v4PadSteerVariant("?padsteer=%20b%20") === "b");
+check("URLSearchParams", v4PadSteerVariant(new URLSearchParams("padsteer=a")) === "a");
+check(
+  "anything else: none",
+  ["?padsteer=", "?padsteer=c", "?padsteer=1", "?padsteer=ab", "?padsteer=default", "?sim=v4"].every((q) => v4PadSteerVariant(q) === null)
+);
+
+// 2-3. The driver-aids JSON
+const vehicles = Object.keys(VEHICLE_MODELS) as VehicleModelId[];
+const presets: AssistPreset[] = ["assisted", "semi_pro", "pro"];
+const levels = { tcLevel: 3, tc2Level: 4, tcSlipAngleLevel: 0, absLevel: 2 };
+let sameWithout = true;
+let onlyRate = true;
+let detail = "";
+for (const v of vehicles) {
+  for (const preset of presets) {
+    const settings = { ...DEFAULT_PLAYER_SETTINGS, assistPreset: preset };
+    const plain = serializeDriverAidsJson(v, settings, levels, true, false);
+    if (serializeDriverAidsJson(v, settings, levels, true, false, null) !== plain) {
+      sameWithout = false;
+      detail ||= `${v} ${preset}`;
+    }
+    for (const variant of ["a", "b"] as const) {
+      const j = JSON.parse(serializeDriverAidsJson(v, settings, levels, true, false, variant)) as DriverAidsJson;
+      const p = JSON.parse(plain) as DriverAidsJson;
+      const changed = Object.keys(p.steering.controller).filter((k) => j.steering.controller[k] !== p.steering.controller[k]);
+      j.steering.controller = p.steering.controller;
+      const allowed = variant === "a" ? ["rate_increase_with_speed", "steering_rate"] : ["steering_rate"];
+      if (JSON.stringify(j) !== plain || changed.sort().join() !== allowed.join()) {
+        onlyRate = false;
+        detail ||= `${v} ${preset} ${variant}: ${changed.join()}`;
+      }
+    }
+  }
+}
+check(`no variant: no argument and null give the same bytes (${vehicles.length} cars × ${presets.length} presets)`, sameWithout, detail);
+check("a variant changes the pad's rate and nothing else", onlyRate, detail);
+
+// 4. The rate V4 steers the stick at (lc-ai driver_aids.rs `steering_rate_mult`)
+function v4RateMult(speedMs: number, lockDeg: number, rate: number, rateIncreaseWithSpeed: number): number {
+  const speedAdjusted = lockDeg / Math.min(65 / (Math.max(speedMs, 8) - 7.3) + 3.5, lockDeg);
+  return Math.pow(speedAdjusted, rateIncreaseWithSpeed) * rate;
+}
+const tunings = [
+  { steeringRate: 0.5, speedSensitivity: 0.5 },
+  { steeringRate: 0.2, speedSensitivity: 0 },
+  { steeringRate: 2, speedSensitivity: 1 },
+];
+let aSame = true;
+let aQuicker = true;
+let aSlower = 1;
+let bScaled = true;
+let aDetail = "";
+for (const v of vehicles) {
+  const lock = (JSON.parse(serializeCarConfigJson(v)) as { chassis: { maxRoadWheelDeg: number } }).chassis.maxRoadWheelDeg;
+  for (const t of tunings) {
+    const settings = { ...DEFAULT_PLAYER_SETTINGS, assistPreset: "semi_pro" as const, padTuning: { ...DEFAULT_PLAYER_SETTINGS.padTuning, ...t } };
+    const ctl = (variant: "a" | "b" | null) =>
+      (JSON.parse(serializeDriverAidsJson(v, settings, levels, true, false, variant)) as DriverAidsJson).steering.controller as {
+        steering_rate: number;
+        rate_increase_with_speed: number;
+      };
+    const today = ctl(null);
+    const a = ctl("a");
+    const b = ctl("b");
+    const mult = (c: typeof today, kmh: number) => v4RateMult(kmh / 3.6, lock, c.steering_rate, c.rate_increase_with_speed);
+    if (Math.abs(mult(a, V4_PAD_STEER_A_SAME_KMH) / mult(today, V4_PAD_STEER_A_SAME_KMH) - 1) > 1e-12) {
+      aSame = false;
+      aDetail ||= `${v} at ${V4_PAD_STEER_A_SAME_KMH} km/h`;
+    }
+    const at = (kmh: number) => mult(a, kmh) / mult(today, kmh);
+    if (!(at(100) > 1.28 && at(100) < 1.31 && at(60) < 1.71 && at(0) < 3.6)) {
+      aQuicker = false;
+      aDetail ||= `${v}: ${at(0).toFixed(3)}× at 0, ${at(60).toFixed(3)}× at 60, ${at(100).toFixed(3)}× at 100 km/h`;
+    }
+    for (let kmh = 0; kmh <= 340; kmh += 5) {
+      aSlower = Math.min(aSlower, mult(a, kmh) / mult(today, kmh));
+      if (Math.abs(mult(b, kmh) / mult(today, kmh) - V4_PAD_STEER_B_SCALE) > 1e-12) bScaled = false;
+    }
+  }
+}
+check(`a: as quick as today at ${V4_PAD_STEER_A_SAME_KMH} km/h, every car and tuning`, aSame, aDetail);
+check("a: 1.3× today at 100 km/h, at most 1.7× at 60 and 3.6× at walking pace", aQuicker, aDetail);
+check("a: never more than 2 % slower than today up to 340 km/h", aSlower > 0.98, `${aSlower.toFixed(4)}×`);
+check(`b: ${V4_PAD_STEER_B_SCALE}× today at every speed`, bScaled);
+check("a: a car with no lock keeps today's rate", JSON.stringify(padSteerController({ steering_rate: 0.5, rate_increase_with_speed: 0 }, "a", 0)) === '{"steering_rate":0.5,"rate_increase_with_speed":0}');
+
+// 5. The page
+const page = readFileSync(new URL("../drive-session.ts", import.meta.url), "utf8");
+check("the page asks for a variant only under V4", /const v4PadSteer = v4Requested \? v4PadSteerVariant\(window\.location\.search\) : null;/.test(page));
+const calls = page.match(/serializeDriverAidsJson\([^;]*\)/g) ?? [];
+check("the page's driver aids carry it", calls.length === 1 && calls[0].includes(", clutch, v4PadSteer)"), `${calls.length} call(s)`);
+
+console.log(`\n${checks - failures}/${checks} passed`);
+if (failures > 0) process.exit(1);
