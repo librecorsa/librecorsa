@@ -451,6 +451,12 @@ export const RADAR_FLAG = {
 /** `HudFrame.backend_mode` */
 export const BACKEND_MODE = { TS_WORKER: 0, WASM_ST: 1, WASM_MT: 2, NATIVE_SIDECAR: 3 } as const;
 
+/** `HudFrame.ers_mode` (lc-sim `abi::hud_ers_mode`): NONE on a car without performance modes */
+export const HUD_ERS_MODE = { NONE: 0, PSH: 1, RAC: 2, BAL: 3, LIC: 4, CHR: 5 } as const;
+
+/** `HudFrame.overtake_state` (lc-sim `abi::hud_overtake_state`): NONE outside the 2026 straight-mode rules */
+export const HUD_OVERTAKE_STATE = { NONE: 0, UNAVAILABLE: 1, AVAILABLE: 2, IN_USE: 3 } as const;
+
 // ---- zero-allocation views
 
 export type AbiBuffer = ArrayBuffer | SharedArrayBuffer;

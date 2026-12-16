@@ -17,6 +17,12 @@ import { RADAR_CONTACTS, TRACE_LEN, type SabHudRuntime } from "./sab-hud-source"
 import { tyreHeatColor } from "./hud-format";
 import { tokenColor } from "@/components/ui/token-color";
 
+/**
+ * What the layer draws from: a V4 `SabHudRuntime`, or anything that keeps the same snapshot and readings (the
+ * Telemetry layout's source for the TS physics, sim-telemetry-source.ts)
+ */
+export type HudCanvasSource = Pick<SabHudRuntime, "raw" | "getSnapshot" | "subscribe">;
+
 /** The Canvas 2D calls the layer makes */
 export interface Canvas2DLike {
   fillStyle: unknown;
@@ -50,12 +56,13 @@ export interface HudRect {
   h: number;
 }
 
+/** Each widget's box; a null one is not drawn */
 export interface HudCanvasLayout {
-  leds: HudRect;
-  trace: HudRect;
-  radar: HudRect;
-  tyres: HudRect;
-  gMeter: HudRect;
+  leds: HudRect | null;
+  trace: HudRect | null;
+  radar: HudRect | null;
+  tyres: HudRect | null;
+  gMeter: HudRect | null;
 }
 
 /** A default arrangement for a canvas of `w` × `h` pixels */
@@ -113,7 +120,7 @@ const TYRE_WINDOW_FALLBACK: readonly [number, number] = [85, 105];
  * colour it (hud-format.ts `tyreHeatColor`: cold below the window, ideal in it, caution then hot above it, in the
  * palette's tokens). Made again only when the window or the palette changes, so no string is built per frame
  */
-class TyreColours {
+export class TyreColours {
   private lo = Number.NaN;
   private hi = Number.NaN;
   private readonly tokens: string[] = ["", "", "", ""];
@@ -165,7 +172,7 @@ export class HudCanvasLayer {
 
   constructor(
     private readonly ctx: Canvas2DLike,
-    private readonly runtime: SabHudRuntime,
+    private readonly runtime: HudCanvasSource,
     readonly width: number,
     readonly height: number,
     layout?: HudCanvasLayout
@@ -200,11 +207,12 @@ export class HudCanvasLayer {
     ctx.save();
     if ("direction" in ctx) ctx.direction = "ltr";
     ctx.clearRect(0, 0, this.width, this.height);
-    this.drawLeds(this.layout.leds);
-    this.drawTrace(this.layout.trace);
-    this.drawRadar(this.layout.radar);
-    this.drawTyres(this.layout.tyres);
-    this.drawGMeter(this.layout.gMeter);
+    const l = this.layout;
+    if (l.leds) this.drawLeds(l.leds);
+    if (l.trace) this.drawTrace(l.trace);
+    if (l.radar) this.drawRadar(l.radar);
+    if (l.tyres) this.drawTyres(l.tyres);
+    if (l.gMeter) this.drawGMeter(l.gMeter);
     ctx.restore();
   }
 

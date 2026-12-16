@@ -470,6 +470,8 @@
     "formulaDetail": "Yarış kulesi, zamanlama hapları, enerji kadranı, araç durumu",
     "gtSim": "ACC-Like",
     "gtSimDetail": "Zaman paneli, yakın araçlar, radar, gösterge, lastik",
+    "simTelemetry": "Telemetri",
+    "simTelemetryDetail": "Kenarlarda fizik verileri: lastikler, araç, hibrit, yardımlar, tur",
     "tinypedalDetail": "Telemetri çubukları, iz grafiği, yakın araçlar ve yakıt",
     "irdashiesDetail": "Sıralama, tur sayacı, girdiler ve vites ışıkları",
     "racevisionDetail": "Sıralama, yakın araçlar, girdi çubuğu ve grafiği",

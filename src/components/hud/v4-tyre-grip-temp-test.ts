@@ -101,7 +101,7 @@ function rig(window: Window | undefined, layers: TyreGripLayers | null = null) {
   rt.setTyreGrip(layers);
   // (the canvas layer draws its widgets wherever its layout puts them: only the tyre strips are kept)
   const probe = new HudCanvasLayer(new StripCtx(0, 0), rt, 1280, 720);
-  const r = probe.layout.tyres;
+  const r = probe.layout.tyres!;
   const ctx = new StripCtx((r.w * 0.22) / 3 - 1, r.h * 0.3);
   const layer = new HudCanvasLayer(ctx, rt, 1280, 720);
   let tick = 0;
@@ -285,8 +285,10 @@ const inWindow = (tC: number, w: Window) => tC >= w[0] && tC <= w[1];
   walk(path.join(root, "src"));
   const hud = read("src/components/F1TelemetryHud.tsx");
   check(
-    "the V4 HUD's runtime and canvas layer are made only by V4's drive controller and V4's canvas overlay, on V4's runtime",
-    makers.join(",") === "src/components/hud/V4HudCanvasOverlay.tsx,src/lib/v4-drive-controller.ts" && /<V4HudCanvasOverlay runtime=\{props\.sabHud\}/.test(hud),
+    "the V4 HUD's runtime is made only by V4's drive controller, the canvas layer by the canvas overlay and the Telemetry layout (on V4's runtime under V4), and no driving layout mounts the overlay",
+    makers.join(",") === "src/components/hud/V4HudCanvasOverlay.tsx,src/components/hud/sim-telemetry-painter.ts,src/lib/v4-drive-controller.ts" &&
+      !/<V4HudCanvasOverlay\b/.test(hud) &&
+      /sabHud=\{props\.sabHud \?\? null\}/.test(hud),
     makers.join(",")
   );
 }

@@ -470,6 +470,8 @@
     "formulaDetail": "레이스 순위표, 타이밍 필, 에너지 다이얼, 차량 상태",
     "gtSim": "ACC 스타일",
     "gtSimDetail": "타이밍 패널, 상대 거리, 레이더, 계기판, 타이어",
+    "simTelemetry": "텔레메트리",
+    "simTelemetryDetail": "가장자리에 물리 데이터: 타이어, 차량, 하이브리드, 보조, 랩",
     "tinypedalDetail": "텔레메트리 바, 입력 추적, 상대 순위 및 연료",
     "irdashiesDetail": "순위표, 랩 타이머, 입력 및 시프트 라이트",
     "racevisionDetail": "순위표, 상대 거리, 입력 바 및 그래프",

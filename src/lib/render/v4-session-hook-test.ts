@@ -481,7 +481,7 @@ async function main(): Promise<void> {
     const kit = readFileSync(path.join(here, "webgpu/index.ts"), "utf8");
     check("kit: createTrackFlux on WebGPUKit and in loadWebGPUKit, types re-exported", /createTrackFlux\(renderer: unknown, texels: Float32Array, opts\?: TrackFluxOptions\): TrackFluxGpu;/.test(kit) && /createTrackFlux: \(renderer, texels, opts\) => createTrackFlux\(renderer, texels, opts\)/.test(kit) && /export type \{ TrackFluxGpu, TrackFluxOptions \} from "\.\/track-flux";/.test(kit));
     const hudSrc = readFileSync(path.join(repo, "src/components/F1TelemetryHud.tsx"), "utf8");
-    check("F1TelemetryHud: sabHud optional, preferred as the store, the overlay shown with the HUD", /sabHud\?: SabHudRuntime \| null;/.test(hudSrc) && /props\.sabHud \?\? telemetrySourceProp/.test(hudSrc) && /<V4HudCanvasOverlay runtime=\{props\.sabHud\} visible=\{!paused && !hudHidden\} \/>/.test(hudSrc));
+    check("F1TelemetryHud: sabHud optional, preferred as the store, handed to the layout; no overlay over a driving layout", /sabHud\?: SabHudRuntime \| null;/.test(hudSrc) && /props\.sabHud \?\? telemetrySourceProp/.test(hudSrc) && /sabHud=\{props\.sabHud \?\? null\}/.test(hudSrc) && !/<V4HudCanvasOverlay\b/.test(hudSrc));
     const code = readFileSync(path.join(here, "v4-session-hook.ts"), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/(^|[^:])\/\/.*$/gm, "$1");

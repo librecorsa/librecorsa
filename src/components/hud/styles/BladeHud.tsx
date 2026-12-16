@@ -240,13 +240,13 @@ function ledGlow(color: string): string {
 
 const LED_INDEX = Array.from({ length: REV_LEDS }, (_, i) => i);
 
-/** The rev lights read once per commit, not once per light per field */
-let ledSeen: CarTelemetry | null = null;
+/** The rev lights read once per commit, not once per light per field (by rpm: V4's telemetry object never changes) */
+let ledRpm = Number.NaN;
 let ledRange: readonly number[] | null = null;
 let ledLights: ReturnType<typeof revLights> | null = null;
-function ledsOf(c: HotCtx, revRange: [number, number]): ReturnType<typeof revLights> {
-  if (ledLights === null || c.t !== ledSeen || revRange !== ledRange) {
-    ledSeen = c.t;
+export function ledsOf(c: HotCtx, revRange: [number, number]): ReturnType<typeof revLights> {
+  if (ledLights === null || !Object.is(c.t.rpm, ledRpm) || revRange !== ledRange) {
+    ledRpm = c.t.rpm;
     ledRange = revRange;
     ledLights = revLights(c.t.rpm, revRange, REV_LEDS);
   }

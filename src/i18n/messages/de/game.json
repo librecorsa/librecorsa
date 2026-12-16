@@ -470,6 +470,8 @@
     "formulaDetail": "Rennturm, Zeitenfelder, Energieanzeige, Autostatus",
     "gtSim": "ACC-Like",
     "gtSimDetail": "Zeitentafel, Relativ, Radar, Instrumente, Reifen",
+    "simTelemetry": "Telemetrie",
+    "simTelemetryDetail": "Physikwerte an den Rändern: Reifen, Auto, Hybrid, Hilfen, Runde",
     "tinypedalDetail": "Telemetrie-Balken, Spurkurve, Relativ und Kraftstoff",
     "irdashiesDetail": "Wertung, Rundentimer, Eingaben und Schaltlichter",
     "racevisionDetail": "Wertung, Relativ, Eingabeanzeige und Graph",

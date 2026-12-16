@@ -111,6 +111,7 @@ import { GtCountdown } from "./hud/gt-like/GtEvents";
 import { WAIT_TICKS } from "./hud/gt-like/countdown";
 import { F1LikeHud } from "./hud/styles/F1LikeHud";
 import { GT_SIM_STYLE, GtSimHud } from "./hud/styles/GtSimHud";
+import { SIM_TELEMETRY_STYLE, SimTelemetryHud } from "./hud/styles/SimTelemetryHud";
 import { switchGtSimList } from "@/lib/settings/gt-sim-hud";
 import { HudRunProvider } from "./hud/styles/third-party-parts";
 import {
@@ -143,7 +144,6 @@ import { playerDriving } from "@/lib/broadcast/battle";
 import type { RaceRecord } from "@/lib/sim/race-history";
 import { uiViewportWidth } from "@/lib/display/ui-frame";
 import { HotHudProvider, LIVE_KEYS, LiveSlot, useHotHud, type HotKeys } from "./hud/hot-hud";
-import { V4HudCanvasOverlay } from "./hud/V4HudCanvasOverlay";
 import type { SabHudRuntime } from "./hud/sab-hud-source";
 import { createHudStructGate, hotHudLayout } from "./hud/hud-struct";
 
@@ -174,6 +174,8 @@ const HUD_STYLES: Partial<Record<HudPreset, HudStyleDef>> = {
   formula: { component: F1LikeHud, bottomClearance: 160, ownsBottomLeft: true, mfdFolded: true, ownDeltaBar: true, ownDamage: true },
   // ACC-Like: the game's own layout after a GT3 sim's race screen
   "gt-sim": { component: GtSimHud, ...GT_SIM_STYLE },
+  // Telemetry: the physics' readings on the edges, for watching it work (sim-telemetry-painter.ts)
+  "sim-telemetry": { component: SimTelemetryHud, ...SIM_TELEMETRY_STYLE },
 };
 /** Every preset gives way to the Phone HUD on a phone-sized screen, and the game's own wherever the touch controls are up (`showsPhoneHud`) */
 const PHONE_STYLE: HudStyleDef = { component: PhoneHud, bottomClearance: 16 };
@@ -197,7 +199,7 @@ interface F1TelemetryHudProps extends MultiplayerPanelProps {
   telemetrySource?: TelemetrySource;
   /**
    * The V4 sim's HUD runtime (sab-hud-source.ts), reading the shared buffer: when given it is the telemetry store (in
-   * place of `telemetrySource`) and its canvas layer (radar, traces, tyres, LEDs) is drawn over the HUD
+   * place of `telemetrySource`), and the Telemetry layout reads the frame's own readings from it
    */
   sabHud?: SabHudRuntime | null;
   aeroPreset: AeroSetupPreset;
@@ -508,6 +510,11 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
    * did, and renders with it.
    */
   const hotHud = hotHudLayout(preset, phone) && Boolean(telemetrySource);
+  /**
+   * Telemetry draws its readings on its own canvas a display frame (SimTelemetryHud): like a hot layout, this layer
+   * renders for it only when something it lays out moves, and its panels that still want React watch their own
+   */
+  const structGated = hotHud || (preset === "sim-telemetry" && !phone && Boolean(telemetrySource));
 
   const fallbackTelemetry = useCallback(() => props.telemetry, [props.telemetry]);
   const liveSnapshot = telemetrySource?.getSnapshot ?? fallbackTelemetry;
@@ -515,12 +522,12 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   if (gate.current === null || gate.current.from !== liveSnapshot) gate.current = { from: liveSnapshot, read: createHudStructGate(liveSnapshot) };
   const liveTelemetry = useSyncExternalStore(
     telemetrySource?.subscribe ?? noTelemetrySubscribe,
-    hotHud ? gate.current.read : liveSnapshot,
+    structGated ? gate.current.read : liveSnapshot,
     fallbackTelemetry
   );
   const telemetry = telemetrySource ? liveTelemetry : props.telemetry;
   /** The store the panels that still render watch for themselves; null for a layout this layer renders for */
-  const liveSource = hotHud ? telemetrySource : null;
+  const liveSource = structGated ? telemetrySource : null;
   const live = (keys: HotKeys, render: (t: CarTelemetry) => React.ReactNode) => (
     <LiveSlot source={liveSource} fallback={telemetry} keys={keys}>
       {render}
@@ -898,8 +905,9 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
         </div>
       ) : null}
       {/* A full-screen style (every layout: the game's own and the third-party ones): one layer. The run's laps, fuel
-          use and clock live above it, so hiding the HUD or switching layout keeps them */}
-      <V4HudCanvasOverlay runtime={props.sabHud} visible={!paused && !hudHidden} />
+          use and clock live above it, so hiding the HUD or switching layout keeps them. Under V4 a driving layout
+          shows only its own widgets, read from the sim's HUD frame like the TS car's telemetry; the canvas widgets
+          (hud-canvas-layer.ts) are drawn by the Telemetry layout alone */}
       {hudHidden ? null : style ? (
         <style.component
           t={telemetry}
@@ -930,6 +938,8 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
           hudSettings={hud}
           ffbGain={ffbGain}
           limiterKey={props.keyNames?.pitLimiter}
+          liveTelemetry={telemetrySource?.getSnapshot}
+          sabHud={props.sabHud ?? null}
         />
       ) : (
         /* Fallback top-left: timing tower (race) and lap timing */

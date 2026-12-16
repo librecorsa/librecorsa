@@ -470,6 +470,8 @@
     "formulaDetail": "赛事名次栏、计时标签、能量表盘、车况",
     "gtSim": "ACC-Like",
     "gtSimDetail": "计时面板、前后车距、雷达、仪表、轮胎",
+    "simTelemetry": "遥测",
+    "simTelemetryDetail": "两侧显示物理数据：轮胎、赛车、混动、辅助、圈速",
     "tinypedalDetail": "遥测条、踏板曲线、相对间距与燃油网格",
     "irdashiesDetail": "排名、单圈计时、操作输入与换档指示灯",
     "racevisionDetail": "排名、前后车距、操作输入条与曲线图",

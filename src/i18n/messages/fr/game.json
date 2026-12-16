@@ -470,6 +470,8 @@
     "formulaDetail": "Tableau de course, bulles de chrono, cadran d’énergie, état de la voiture",
     "gtSim": "ACC-Like",
     "gtSimDetail": "Chrono, relatif, radar, instruments et pneus",
+    "simTelemetry": "Télémétrie",
+    "simTelemetryDetail": "Mesures physiques sur les bords : pneus, voiture, hybride, aides, tour",
     "tinypedalDetail": "Barres télémétriques, courbe, relatif et carburant",
     "irdashiesDetail": "Classement, chrono, commandes et témoins de changement de rapport",
     "racevisionDetail": "Classement, voitures proches, jauge de commandes et graphique",
