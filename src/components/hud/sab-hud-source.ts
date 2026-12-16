@@ -33,7 +33,7 @@ import {
 import type { HotTelemetrySource } from "./hot-hud-writer";
 import type { V4LapClock } from "@/lib/sim/v4-lap-clock";
 import { V4_FFB_TO_WHEEL } from "@/lib/input/v4-ffb";
-import { gripTempC, v4TreadBulkMeanC } from "@/lib/sim/tyre-grip-temp";
+import { TYRE_SUBSURFACE_CAPACITY_SHARE, gripTempC, v4TreadBulkMeanC, type TyreGripLayers } from "@/lib/sim/tyre-grip-temp";
 
 /** Samples in each trace ring: 4 s at 60 Hz */
 export const TRACE_LEN = 240;
@@ -246,6 +246,9 @@ export class SabHudRuntime implements HotTelemetrySource {
   private lapLengthM = 0;
   /** The page's own telemetry the session's fields are carried from each frame (`setSessionSource`); null: none */
   private session: (() => CarTelemetry | null) | null = null;
+  /** The driven car's tyres as its grip temperature needs them (`setTyreGrip`) */
+  private gripBrush = true;
+  private gripSubShare = TYRE_SUBSURFACE_CAPACITY_SHARE;
   private readonly channelsNow = new LampsOverChannels();
   private readonly tunerNow = new TunerNow();
   private readonly loop = (): void => {
@@ -376,6 +379,15 @@ export class SabHudRuntime implements HotTelemetrySource {
    */
   setSessionSource(source: (() => CarTelemetry | null) | null): void {
     this.session = source;
+  }
+
+  /**
+   * The driven car's tyres as the temperature their grip is read at needs them (tyre-grip-temp.ts `tyreGripLayers`):
+   * a brush tyre or not, and its tread bulk's heat capacity share. Null: a brush tyre with the default share
+   */
+  setTyreGrip(layers: TyreGripLayers | null): void {
+    this.gripBrush = layers?.brush ?? true;
+    this.gripSubShare = layers?.subShare ?? TYRE_SUBSURFACE_CAPACITY_SHARE;
   }
 
   /** The circuit's lap length (m), for `trackProgress`; not positive or not finite: none (progress stays where it is) */
@@ -612,9 +624,10 @@ export class SabHudRuntime implements HotTelemetrySource {
 
     // Per corner, FL FR RL RR. The band temperatures are listed left to right as seen from behind (`Band3`): a left
     // wheel's inner strip is on its right. Each strip shows the temperature V4's grip is read at (tyre-grip-temp.ts
-    // `gripTempC`: both V4 cars' tyres are brush tyres), so a strip in the compound's window grips at its best. The
+    // `gripTempC`, for the car's tyres: `setTyreGrip`), so a strip in the compound's window grips at its best. The
     // frame carries the tread bulk under the strips only as the wheel's mean, inside its carcass figure
     // (`v4TreadBulkMeanC`); every strip is read on that mean, with its own surface
+    const brush = this.gripBrush;
     const bands = m.tireBandTempsC!;
     for (let c = 0; c < 4; c++) {
       let surf = 0;
@@ -628,14 +641,14 @@ export class SabHudRuntime implements HotTelemetrySource {
         liner += bt;
       }
       const wheelCarcass = dv.getFloat32(fb + F.tyre_carcass_temp_c.offset + c * F.tyre_carcass_temp_c.stride, true);
-      const bulk = v4TreadBulkMeanC(wheelCarcass, liner / 3);
+      const bulk = v4TreadBulkMeanC(wheelCarcass, liner / 3, this.gripSubShare);
       const left = c === 0 || c === 2;
       const band = bands[c];
-      band[0] = Math.round(gripTempC(bulk, r.tyreSurfaceTempC[c * 3 + (left ? 2 : 0)]));
-      band[1] = Math.round(gripTempC(bulk, r.tyreSurfaceTempC[c * 3 + 1]));
-      band[2] = Math.round(gripTempC(bulk, r.tyreSurfaceTempC[c * 3 + (left ? 0 : 2)]));
+      band[0] = Math.round(gripTempC(bulk, r.tyreSurfaceTempC[c * 3 + (left ? 2 : 0)], brush));
+      band[1] = Math.round(gripTempC(bulk, r.tyreSurfaceTempC[c * 3 + 1], brush));
+      band[2] = Math.round(gripTempC(bulk, r.tyreSurfaceTempC[c * 3 + (left ? 0 : 2)], brush));
       // The three strips' mean
-      m.tireTempsC[c] = Math.round(gripTempC(bulk, surf / 3));
+      m.tireTempsC[c] = Math.round(gripTempC(bulk, surf / 3, brush));
       const wear = dv.getFloat32(fb + F.tyre_wear.offset + c * F.tyre_wear.stride, true);
       r.tyreWear[c] = wear;
       m.tireWearPct[c] = Math.round(wear * 1000) / 10;

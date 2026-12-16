@@ -32,3 +32,21 @@ export function gripTempC(carcassC: number, surfaceC: number, brush = true): num
 export function v4TreadBulkMeanC(wheelCarcassC: number, linerC: number, subShare = TYRE_SUBSURFACE_CAPACITY_SHARE): number {
   return ((1 + subShare) * wheelCarcassC - linerC) / subShare;
 }
+
+/** What the grip temperature needs of a compound: whether it is a brush tyre, and its tread bulk's heat capacity share */
+export interface TyreGripLayers {
+  brush: boolean;
+  subShare: number;
+}
+
+/** A compound's `TyreGripLayers`, from its data as the car's config has it (and V4 reads it) */
+export function tyreGripLayers(compound: {
+  modelData?: { curve?: string };
+  thermalData: { subsurfaceHeatCapacity?: number; coreHeatCapacity: number };
+}): TyreGripLayers {
+  const th = compound.thermalData;
+  return {
+    brush: compound.modelData?.curve === "brush",
+    subShare: th.subsurfaceHeatCapacity !== undefined ? th.subsurfaceHeatCapacity / th.coreHeatCapacity : TYRE_SUBSURFACE_CAPACITY_SHARE,
+  };
+}
