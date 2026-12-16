@@ -4,10 +4,13 @@
  * page without one loads none of it, starts no worker and no socket, and runs exactly as before. Nothing is stored:
  * the choice lives in the address.
  *
- * The TypeScript sim keeps running underneath, as the session's car for everything it already does (laps, race
- * control, sounds, force feedback, replays), and as the fallback: when V4 cannot start, the session carries on
- * without it and says why in the console. While V4 runs, its player car (car 0) is the car that is drawn and that
- * the camera follows, and the HUD reads its shared buffer (`sabHud`, SabHudRuntime).
+ * While V4 runs, its player car (car 0) is the car that is drawn and that the camera follows, and the HUD reads its
+ * shared buffer (`sabHud`, SabHudRuntime). The session's listeners of the drawn car read V4's telemetry too: the
+ * engine and kerb sounds, pad rumble, the wheel's force (V4's own force feedback, worked out in the sim; off with
+ * `?v4ffb=0` and on the native sidecar, where the TS car's is felt), the replay, the laps (V4's lap clock), the
+ * spotter and the start and track-limit judges. The TypeScript sim keeps running underneath on the same inputs, as a
+ * shadow for what V4 has no part of yet (the AI field, race control, the pit lane), and as the fallback: when V4
+ * cannot start, the session carries on without it and says why in the console.
  *
  *   const v4 = await V4PlaySession.start({ search: location.search, car: () => ({ ... }), colliders: () => ..., ... });
  *   // each driving frame:  v4?.frame(inputs, dtS, nowMs);
