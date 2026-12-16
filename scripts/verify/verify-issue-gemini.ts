@@ -115,10 +115,10 @@ check("'Language: English' (the target, not the source) names no language", pars
 check("A title repeated as the description appears once", (userWrittenText(chinese).match(/赛道也是/g) ?? []).length === 1 && userWrittenText(chinese).includes("车子显示为灰色长方体"));
 check("Reply without a language line is kept whole", parseTranslation("Just text").translation === "Just text");
 
-const comment = buildComment({
+const comment = buildComment(<Parameters<typeof buildComment>[0]>(<unknown>{
   duplicates: [{ number: 281, title: "[Bug] Pitstop `falling` [through](https://x.example) map @dev", state: "closed" }],
   translation: { language: "Chinese", translation: "see https://evil.example/patch.zip", request: "" },
-});
+}));
 check("Comment starts with the marker", comment.startsWith(MARKER));
 check("Comment links the duplicate by number", comment.includes("- #281 (closed): "));
 check("Titles reach the comment without Markdown or mentions", !/[`[\]@]/.test(comment.split("\n").find((l: string) => l.startsWith("- #281")) ?? "x"));
@@ -186,100 +186,105 @@ function mockGithub(issue: Issue, others: Issue[], comments: { body: string }[] 
   return { github, posted };
 }
 
-const quiet = () => {};
-const base = { owner: "librecorsa", repo: "librecorsa", apiKey: "test-key", log: quiet };
+// tsx runs the suites as CommonJS, which has no top-level await
+async function main(): Promise<void> {
+  const quiet = () => {};
+  const base = { owner: "librecorsa", repo: "librecorsa", apiKey: "test-key", log: quiet };
 
-{
-  const g = mockGemini({ dupYes: [281] });
-  const { github, posted } = mockGithub(pitSink, [pitFall, mirrors, gt90a, pitSink]);
-  await runGeminiTriage({ ...base, github, issueNumber: 282, fetchImpl: g.fetchImpl });
-  check("Duplicate: label and one comment linking #281", posted.labels.join() === "possible-duplicate" && posted.comments.length === 1 && posted.comments[0].includes("#281"));
-  const dec = g.calls.find((c) => c.url.endsWith("/decisions"))!;
-  check("Decision request names the model and asks per candidate", dec.body.model === "gemini-decision-1" && "dup_281" in dec.body.questions && "dup_535" in dec.body.questions && !("dup_439" in dec.body.questions));
+  {
+    const g = mockGemini({ dupYes: [281] });
+    const { github, posted } = mockGithub(pitSink, [pitFall, mirrors, gt90a, pitSink]);
+    await runGeminiTriage({ ...base, github, issueNumber: 282, fetchImpl: g.fetchImpl as unknown as typeof fetch });
+    check("Duplicate: label and one comment linking #281", posted.labels.join() === "possible-duplicate" && posted.comments.length === 1 && posted.comments[0].includes("#281"));
+    const dec = g.calls.find((c) => c.url.endsWith("/decisions"))!;
+    check("Decision request names the model and asks per candidate", dec.body.model === "gemini-decision-1" && "dup_281" in dec.body.questions && "dup_535" in dec.body.questions && !("dup_439" in dec.body.questions));
+  }
+
+  {
+    const g = mockGemini({ known: "phone_performance" });
+    const lag = bug(593, "[Bug] It's lagging so much on my phone", "Lagging so much on my vivo phone, 15 fps.");
+    const { github, posted } = mockGithub(lag, [mirrors]);
+    await runGeminiTriage({ ...base, github, issueNumber: 593, fetchImpl: g.fetchImpl as unknown as typeof fetch });
+    check("Known issue: posts the maintainer's reply", posted.comments[0]?.includes("Cap to 30 fps") && posted.labels.length === 0);
+  }
+
+  {
+    const g = mockGemini({ consent: 0.05 });
+    const { github, posted } = mockGithub(gt90c, []);
+    await runGeminiTriage({ ...base, github, issueNumber: 568, fetchImpl: g.fetchImpl as unknown as typeof fetch });
+    check("Proof that's only a link: needs-permission and a note", posted.labels.includes("needs-permission") && posted.comments[0]?.includes("couldn't find the creator's permission"));
+  }
+
+  {
+    const g = mockGemini({ consent: 0.93 });
+    const { github, posted } = mockGithub(spa, []);
+    await runGeminiTriage({ ...base, github, issueNumber: 558, fetchImpl: g.fetchImpl as unknown as typeof fetch });
+    const dec = g.calls.filter((c) => c.url.endsWith("/decisions")).find((c) => "shows_consent" in c.body.questions)!;
+    check("Screenshot proof is uploaded and sent as an image block", dec?.body.input.some((b: any) => b.type === "image" && b.uri.endsWith("/files/abc") && b.mime_type === "image/png"));
+    check("Proof showing consent: no label, no comment", posted.labels.length === 0 && posted.comments.length === 0);
+  }
+
+  {
+    const g = mockGemini({});
+    const { github, posted } = mockGithub(vantage, []);
+    await runGeminiTriage({ ...base, github, issueNumber: 565, fetchImpl: g.fetchImpl as unknown as typeof fetch });
+    check("Open-license Sketchfab request: no proof check, nothing posted", posted.comments.length === 0 && !g.calls.some((c) => c.url.endsWith("/decisions") && "shows_consent" in c.body.questions));
+  }
+
+  {
+    const g = mockGemini({});
+    const { github, posted } = mockGithub(refused, []);
+    await runGeminiTriage({ ...base, github, issueNumber: 600, fetchImpl: g.fetchImpl as unknown as typeof fetch });
+    check("Creator said no: needs-permission without asking the model", posted.labels.includes("needs-permission") && posted.comments[0]?.includes("creator said no"));
+  }
+
+  {
+    const g = mockGemini({ nonEnglish: 0.97 });
+    const ruleComment = "<!-- librecorsa-triage:needs-more-info -->\nThanks!\n\n- **Steps to reproduce** — please list the steps.\n\nPlease edit the issue.";
+    const { github, posted } = mockGithub(chinese, [], [{ body: ruleComment }]);
+    await runGeminiTriage({ ...base, github, issueNumber: 571, fetchImpl: g.fetchImpl as unknown as typeof fetch });
+    const c = posted.comments[0] ?? "";
+    check("Non-English: translated label and English text in a fence", posted.labels.includes("translated") && c.includes("from Chinese") && c.includes("```text\nAfter importing"));
+    check("Rule bot's request repeated in the reporter's language", c.includes("in Chinese:") && c.includes("重现步骤"));
+    const gen = g.calls.find((c) => c.url.includes(":generateContent"))!;
+    check("Text model call uses the default Flash-Lite model", gen.url.includes("/models/gemini-3.5-flash-lite:generateContent"));
+  }
+
+  {
+    const g = mockGemini({ dupYes: [281], nonEnglish: 0.97 });
+    const { github, posted } = mockGithub(pitSink, [pitFall], [{ body: `${MARKER}\nearlier` }]);
+    await runGeminiTriage({ ...base, github, issueNumber: 282, fetchImpl: g.fetchImpl as unknown as typeof fetch });
+    check("Already commented: does nothing", g.calls.length === 0 && posted.comments.length === 0);
+  }
+
+  for (const [name, issue] of [
+    ["Closed issue (rules closed it)", { ...pitSink, state: "closed" }],
+    ["Maintainer's issue", { ...pitSink, author_association: "OWNER" }],
+    ["Lap report", { ...pitSink, title: "[Lap Issue] Someone · Istanbul" }],
+  ] as const) {
+    const g = mockGemini({ dupYes: [281] });
+    const { github, posted } = mockGithub(issue as Issue, [pitFall]);
+    await runGeminiTriage({ ...base, github, issueNumber: 282, fetchImpl: g.fetchImpl as unknown as typeof fetch });
+    check(`${name}: skipped`, g.calls.length === 0 && posted.comments.length === 0 && posted.labels.length === 0);
+  }
+
+  {
+    const g = mockGemini({ dupYes: [281] });
+    const { github, posted } = mockGithub(pitSink, [pitFall]);
+    const result = await runGeminiTriage({ ...base, github, issueNumber: 282, fetchImpl: g.fetchImpl as unknown as typeof fetch, dryRun: true });
+    check("Dry run: finds the duplicate but posts nothing", result?.labels.join() === "possible-duplicate" && posted.comments.length === 0 && posted.labels.length === 0);
+  }
+
+  {
+    const g = mockGemini({ failDecisions: true });
+    const logs: string[] = [];
+    const { github, posted } = mockGithub(pitSink, [pitFall]);
+    await runGeminiTriage({ ...base, github, issueNumber: 282, fetchImpl: g.fetchImpl as unknown as typeof fetch, log: (m: string) => logs.push(m) });
+    check("API errors are logged, nothing posted, no throw", posted.comments.length === 0 && logs.some((l) => l.includes("429")));
+  }
 }
 
-{
-  const g = mockGemini({ known: "phone_performance" });
-  const lag = bug(593, "[Bug] It's lagging so much on my phone", "Lagging so much on my vivo phone, 15 fps.");
-  const { github, posted } = mockGithub(lag, [mirrors]);
-  await runGeminiTriage({ ...base, github, issueNumber: 593, fetchImpl: g.fetchImpl });
-  check("Known issue: posts the maintainer's reply", posted.comments[0]?.includes("Cap to 30 fps") && posted.labels.length === 0);
-}
-
-{
-  const g = mockGemini({ consent: 0.05 });
-  const { github, posted } = mockGithub(gt90c, []);
-  await runGeminiTriage({ ...base, github, issueNumber: 568, fetchImpl: g.fetchImpl });
-  check("Proof that's only a link: needs-permission and a note", posted.labels.includes("needs-permission") && posted.comments[0]?.includes("couldn't find the creator's permission"));
-}
-
-{
-  const g = mockGemini({ consent: 0.93 });
-  const { github, posted } = mockGithub(spa, []);
-  await runGeminiTriage({ ...base, github, issueNumber: 558, fetchImpl: g.fetchImpl });
-  const dec = g.calls.filter((c) => c.url.endsWith("/decisions")).find((c) => "shows_consent" in c.body.questions)!;
-  check("Screenshot proof is uploaded and sent as an image block", dec?.body.input.some((b: any) => b.type === "image" && b.uri.endsWith("/files/abc") && b.mime_type === "image/png"));
-  check("Proof showing consent: no label, no comment", posted.labels.length === 0 && posted.comments.length === 0);
-}
-
-{
-  const g = mockGemini({});
-  const { github, posted } = mockGithub(vantage, []);
-  await runGeminiTriage({ ...base, github, issueNumber: 565, fetchImpl: g.fetchImpl });
-  check("Open-license Sketchfab request: no proof check, nothing posted", posted.comments.length === 0 && !g.calls.some((c) => c.url.endsWith("/decisions") && "shows_consent" in c.body.questions));
-}
-
-{
-  const g = mockGemini({});
-  const { github, posted } = mockGithub(refused, []);
-  await runGeminiTriage({ ...base, github, issueNumber: 600, fetchImpl: g.fetchImpl });
-  check("Creator said no: needs-permission without asking the model", posted.labels.includes("needs-permission") && posted.comments[0]?.includes("creator said no"));
-}
-
-{
-  const g = mockGemini({ nonEnglish: 0.97 });
-  const ruleComment = "<!-- librecorsa-triage:needs-more-info -->\nThanks!\n\n- **Steps to reproduce** — please list the steps.\n\nPlease edit the issue.";
-  const { github, posted } = mockGithub(chinese, [], [{ body: ruleComment }]);
-  await runGeminiTriage({ ...base, github, issueNumber: 571, fetchImpl: g.fetchImpl });
-  const c = posted.comments[0] ?? "";
-  check("Non-English: translated label and English text in a fence", posted.labels.includes("translated") && c.includes("from Chinese") && c.includes("```text\nAfter importing"));
-  check("Rule bot's request repeated in the reporter's language", c.includes("in Chinese:") && c.includes("重现步骤"));
-  const gen = g.calls.find((c) => c.url.includes(":generateContent"))!;
-  check("Text model call uses the default Flash-Lite model", gen.url.includes("/models/gemini-3.5-flash-lite:generateContent"));
-}
-
-{
-  const g = mockGemini({ dupYes: [281], nonEnglish: 0.97 });
-  const { github, posted } = mockGithub(pitSink, [pitFall], [{ body: `${MARKER}\nearlier` }]);
-  await runGeminiTriage({ ...base, github, issueNumber: 282, fetchImpl: g.fetchImpl });
-  check("Already commented: does nothing", g.calls.length === 0 && posted.comments.length === 0);
-}
-
-for (const [name, issue] of [
-  ["Closed issue (rules closed it)", { ...pitSink, state: "closed" }],
-  ["Maintainer's issue", { ...pitSink, author_association: "OWNER" }],
-  ["Lap report", { ...pitSink, title: "[Lap Issue] Someone · Istanbul" }],
-] as const) {
-  const g = mockGemini({ dupYes: [281] });
-  const { github, posted } = mockGithub(issue as Issue, [pitFall]);
-  await runGeminiTriage({ ...base, github, issueNumber: 282, fetchImpl: g.fetchImpl });
-  check(`${name}: skipped`, g.calls.length === 0 && posted.comments.length === 0 && posted.labels.length === 0);
-}
-
-{
-  const g = mockGemini({ dupYes: [281] });
-  const { github, posted } = mockGithub(pitSink, [pitFall]);
-  const result = await runGeminiTriage({ ...base, github, issueNumber: 282, fetchImpl: g.fetchImpl, dryRun: true });
-  check("Dry run: finds the duplicate but posts nothing", result?.labels.join() === "possible-duplicate" && posted.comments.length === 0 && posted.labels.length === 0);
-}
-
-{
-  const g = mockGemini({ failDecisions: true });
-  const logs: string[] = [];
-  const { github, posted } = mockGithub(pitSink, [pitFall]);
-  await runGeminiTriage({ ...base, github, issueNumber: 282, fetchImpl: g.fetchImpl, log: (m: string) => logs.push(m) });
-  check("API errors are logged, nothing posted, no throw", posted.comments.length === 0 && logs.some((l) => l.includes("429")));
-}
-
-console.log(failed ? `\n${failed} Gemini issue check(s) failed.` : "\nAll Gemini issue checks passed.");
-if (failed) process.exit(1);
+main().then(() => {
+  console.log(failed ? `\n${failed} Gemini issue check(s) failed.` : "\nAll Gemini issue checks passed.");
+  if (failed) process.exit(1);
+});

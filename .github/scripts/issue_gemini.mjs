@@ -230,7 +230,15 @@ function issueLink(i) {
   return `- #${i.number} (${state}): ${title}`;
 }
 
-/** Builds the bot's single comment from the checks' findings. Returns "" when there's nothing to say. */
+/**
+ * Builds the bot's single comment from the checks' findings. Returns "" when there's nothing to say.
+ * @param {{
+ *   duplicates?: { number: number; title: string; state?: string }[];
+ *   knownIssue?: { title: string; reply: string } | null;
+ *   permission?: string[] | null;
+ *   translation?: { language: string; translation: string; request?: string } | null;
+ * }} findings
+ */
 export function buildComment({ duplicates = [], knownIssue = null, permission = null, translation = null }) {
   const parts = [];
   if (duplicates.length) {
@@ -460,7 +468,7 @@ export async function checkLanguage(gemini, issue, ruleRequest = "") {
  * Runs the checks on one issue and labels/comments on GitHub. Each check fails on its own: an API error in one
  * is logged and the others still run.
  */
-export async function runGeminiTriage({ github, owner, repo, issueNumber, apiKey, decisionModel, textModel, dryRun = false, fetchImpl = fetch, log = console.log }) {
+export async function runGeminiTriage({ github, owner, repo, issueNumber, apiKey, decisionModel = DEFAULT_DECISION_MODEL, textModel = DEFAULT_TEXT_MODEL, dryRun = false, fetchImpl = fetch, log = console.log }) {
   const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number: issueNumber });
   if (issue.pull_request) return log("Pull request, skipping");
   if (issue.state !== "open") return log("Issue is closed (the rules closed it, or someone did), skipping");
