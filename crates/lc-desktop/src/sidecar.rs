@@ -571,7 +571,7 @@ mod tests {
 
     #[test]
     fn fingerprint_is_the_pages() {
-        assert_eq!(abi_sha256_hex(), "fe3d0b4d07465c04eeafe73648b2ecdf6557f011ea0f8bfa895c25323ae2b885");
+        assert_eq!(abi_sha256_hex(), "acf8efcf29b47f42ddaaeb5413bfd3952bc08abe490177362cca8dabf33d020e");
     }
 
     #[test]

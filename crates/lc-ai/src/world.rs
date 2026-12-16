@@ -1716,6 +1716,13 @@ fn write_hud_damage(h: &mut HudFrame, d: &CarDamage) {
     h.damage_flags = bits;
 }
 
+/// Whether the car has a battery to show: a hybrid's or an electric drive's store, which deploys or harvests. The
+/// cars without one carry a placeholder store (1 J, nothing in or out).
+fn has_battery(v: &VehiclePhysics) -> bool {
+    let e = &v.config.ers;
+    e.ers_max_charge > 1.0 && (e.ers_max_deploy > 0.0 || e.max_harvest_w > 0.0)
+}
+
 /// The HUD's `ers_mode` ([`abi::hud_ers_mode`]): the car's performance mode where it has the modes to choose from.
 fn hud_ers_mode(v: &VehiclePhysics) -> u8 {
     use lc_sim::config::PerformanceModeName as M;
@@ -2439,8 +2446,16 @@ impl SimWorld {
                     flags |= hud_flag::ABS_ACTIVE;
                 }
             }
+            if has_battery(v) {
+                flags |= hud_flag::HAS_BATTERY;
+            }
             h.flag_bits = flags;
             write_hud_damage(&mut h, &slot.damage);
+            h.downforce_n = [v.aero_front_n as f32, (v.aero_down_n - v.aero_front_n) as f32];
+            h.drag_n = v.aero_drag_n as f32;
+            h.coolant_temp_c = v.coolant_temp_c as f32;
+            h.power_derate = v.coolant_derate() as f32;
+            h.brake_bias_front = v.dynamic_brake_bias as f32;
             h.ambient_temp_c = v.ambient_c as f32;
             h.track_temp_c = v.track_temp_c as f32;
             let mut q = 0;
@@ -2764,6 +2779,35 @@ mod pose_frame_tests {
         // Worked: the strips differ from each other and from the surface
         assert!(h.tyre_grip_carcass_temp_c.iter().flatten().any(|&c| c != h.tyre_grip_carcass_temp_c[0][0]));
         assert_ne!(h.tyre_grip_carcass_temp_c, h.tyre_surface_temp_c);
+    }
+
+    #[test]
+    fn the_hud_carries_the_cars_aero_coolant_brake_bias_and_battery() {
+        use lc_sim::abi::{self, HudFrame, InputCommand, SAB_TOTAL_BYTES, hud_flag};
+        for (code, battery) in [(VEHICLE_CODE_AMG_GT3, false), (VEHICLE_CODE_LC26, true)] {
+            let mut w = SimWorld::on_flat_ground();
+            w.spawn_car(0, code, 0.0, 0.0, 0.0, 0.0, 50.0).expect("spawns");
+            let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+            let mut cmd = InputCommand::zeroed();
+            cmd.throttle = 0.4;
+            cmd.brake = 0.3;
+            cmd.write_le(&mut sab[abi::sab_cmd_offset(0)..]);
+            w.step_sab_image(&mut sab, 500).expect("steps");
+            // Hot, to put a derate on the frame
+            w.cars_mut()[0].vehicle.coolant_temp_c = 125.0;
+            w.step_sab_image(&mut sab, 1).expect("steps");
+            let h = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
+            let v = &w.cars()[0].vehicle;
+            assert_eq!(h.downforce_n, [v.aero_front_n as f32, (v.aero_down_n - v.aero_front_n) as f32], "{code}");
+            assert_eq!(h.drag_n, v.aero_drag_n as f32);
+            assert_eq!(h.coolant_temp_c, v.coolant_temp_c as f32);
+            assert_eq!(h.power_derate, v.coolant_derate() as f32);
+            assert_eq!(h.brake_bias_front, v.dynamic_brake_bias as f32);
+            assert!(h.downforce_n.iter().all(|&f| f > 0.0) && h.drag_n > 0.0, "{code}: at speed: {:?} {}", h.downforce_n, h.drag_n);
+            assert!(h.brake_bias_front > 0.3 && h.brake_bias_front < 0.8, "{code}: {}", h.brake_bias_front);
+            assert_eq!(h.flag_bits & hud_flag::HAS_BATTERY != 0, battery, "{code}: battery");
+            println!("{code}: {:?} N down, {} N drag, coolant {} °C derate {}, bias {}", h.downforce_n, h.drag_n, h.coolant_temp_c, h.power_derate, h.brake_bias_front);
+        }
     }
 
     #[test]
