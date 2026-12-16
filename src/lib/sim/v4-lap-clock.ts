@@ -13,7 +13,10 @@
  *   page judges out of the limits (`invalidate`); a lap that ends cut is timed, never a best;
  * - backing over the line, or a gap in the readings, ends the lap under way untimed: the next crossing starts one.
  *
- * Circuits only: a point-to-point course's runs (a standing start at its start line, its own finish) are not timed.
+ * A point-to-point course (a hill climb) is timed as the TS car times one: crossing the start line starts a run (again,
+ * when crossed again), its finish line ends it, and the clock runs from the (re)start or the last finish meanwhile. A
+ * run counts only from a standing start: at rest (under 0.5 m/s) within 10 m of the line before crossing it. It has
+ * no out lap, and its sectors (if the course has three) end at their boundaries, the last at the finish.
  * No DOM, no three.js.
  */
 import { COURSE_HOP_M, CourseCutWatch } from "./course-limits";
@@ -22,9 +25,16 @@ import { COURSE_HOP_M, CourseCutWatch } from "./course-limits";
 export interface V4LapTrack {
   /** The lap's length (m) */
   lapLengthM: number;
-  /** Where sectors 2 and 3 begin along the lap (m) */
-  sectorStartsM: readonly [number, number];
+  /** Where sectors 2 and 3 begin along the lap (m); null: no sectors (a point-to-point course only) */
+  sectorStartsM: readonly [number, number] | null;
+  /** A point-to-point course: where its finish line is (m from the start line) */
+  pointToPoint?: { readonly finishS: number };
 }
+
+/** A point-to-point run's standing start: at rest (below this, m/s) ... */
+const P2P_REST_MS = 0.5;
+/** ... within this (m) of the start line */
+const P2P_REST_BOX_M = 10;
 
 /** The lap times the HUD shows and the lap recorder reads (`CarTelemetry`'s fields of the same names) */
 export interface V4LapTimes {
@@ -71,25 +81,49 @@ export class V4LapClock implements V4LapTimes {
   /** The sector the car is in (1..3), by the last reading */
   private sector = 1;
 
+  /** A point-to-point course's finish (m from the start line); NaN on a circuit */
+  private readonly finishS: number;
+  private readonly hasSectors: boolean;
+  /** A point-to-point run is under way (started at the line, not finished) */
+  private runActive = false;
+  /** A point-to-point car came to rest at the start line since it last moved off it */
+  private atRestOnLine = false;
+
   constructor(track: V4LapTrack) {
     this.lapLengthM = track.lapLengthM;
-    this.sector2M = track.sectorStartsM[0];
-    this.sector3M = track.sectorStartsM[1];
+    this.hasSectors = track.sectorStartsM !== null;
+    this.sector2M = track.sectorStartsM?.[0] ?? Infinity;
+    this.sector3M = track.sectorStartsM?.[1] ?? Infinity;
+    this.finishS = track.pointToPoint ? track.pointToPoint.finishS : NaN;
+    this.outLap = !this.pointToPoint;
     this.minLapMsNow = this.minLapMs;
     this.minSectorMs = Math.min(8000, this.minLapMsNow / 5);
   }
   private readonly minLapMsNow: number;
   private readonly minSectorMs: number;
 
-  /** A lap (no faster than 90 m/s on average, never more than 45 s) quicker than this is no lap (ms) */
-  get minLapMs(): number {
-    return Math.min(45_000, (this.lapLengthM / 90) * 1000);
+  /** A point-to-point course (a hill climb) */
+  get pointToPoint(): boolean {
+    return this.finishS === this.finishS;
   }
 
-  /** A restart, a teleport, the car handed to or from V4: an out lap again, the lap count and bests kept */
+  /**
+   * A lap (no faster than 90 m/s on average, never more than 45 s) quicker than this is no lap (ms); a hill climb's
+   * run is the length to its finish
+   */
+  get minLapMs(): number {
+    return Math.min(45_000, ((this.pointToPoint ? this.finishS : this.lapLengthM) / 90) * 1000);
+  }
+
+  /**
+   * A restart, a teleport, the car handed to or from V4: an out lap again (a hill climb: no run under way), the lap
+   * count and bests kept
+   */
   restart(): void {
     this.hasPrev = false;
-    this.outLap = true;
+    this.outLap = !this.pointToPoint;
+    this.runActive = false;
+    this.atRestOnLine = false;
     this.lapInvalid = false;
     this.currentLapTimeMs = 0;
     this.cut.reset();
@@ -101,15 +135,17 @@ export class V4LapClock implements V4LapTimes {
   }
 
   /**
-   * The next reading, for `step()`: [0] the sim's clock (s), [1] the car's distance along the lap (m). Written here and
-   * not passed, since a double passed to a call that is not inlined is boxed: a frame's garbage
+   * The next reading, for `step()`: [0] the sim's clock (s), [1] the car's distance along the lap (m), [2] its speed
+   * (m/s; NaN: unknown, never at rest), for a hill climb's standing start. Written here and not passed, since a double
+   * passed to a call that is not inlined is boxed: a frame's garbage
    */
-  readonly reading = new Float64Array(2);
+  readonly reading = new Float64Array([0, 0, NaN]);
 
-  /** A reading of the sim: its clock (s) and the car's distance along the lap (m) */
-  update(simTimeS: number, trackS: number): void {
+  /** A reading of the sim: its clock (s), the car's distance along the lap (m) and its speed (m/s) */
+  update(simTimeS: number, trackS: number, speedMs = NaN): void {
     this.reading[0] = simTimeS;
     this.reading[1] = trackS;
+    this.reading[2] = speedMs;
     this.step();
   }
 
@@ -131,7 +167,7 @@ export class V4LapClock implements V4LapTimes {
       this.sector = this.sectorAt(trackS);
       // (the out lap's time runs from here, as the TS car's from its start: it drops at the line, where the lap
       // recorder starts the lap's recording)
-      if (this.outLap) this.lapStartT = simTimeS;
+      if (this.outLap || (this.pointToPoint && !this.runActive)) this.lapStartT = simTimeS;
       return;
     }
     if (dt === 0) return;
@@ -141,7 +177,9 @@ export class V4LapClock implements V4LapTimes {
     else if (ds < -L / 2) ds += L;
     if (this.cut.update(ds, dt) && !this.outLap) this.lapInvalid = true;
     const hop = Math.abs(ds) > COURSE_HOP_M;
-    if (!hop && s0 > L * 0.85 && trackS < L * 0.15) {
+    if (this.pointToPoint) {
+      this.stepPointToPoint(s0, trackS, ds, dt, hop);
+    } else if (!hop && s0 > L * 0.85 && trackS < L * 0.15) {
       // Over the line, forward: when, between the two readings
       this.crossT = this.prevT + dt * ((L - s0) / (L - s0 + trackS));
       if (this.outLap) this.beginLap();
@@ -174,6 +212,71 @@ export class V4LapClock implements V4LapTimes {
     this.prevT = simTimeS;
     this.prevS = trackS;
     this.currentLapTimeMs = Math.max(0, (simTimeS - this.lapStartT) * 1000);
+  }
+
+  /** A point-to-point course's reading (`step`'s, after the cut watch): its start line, finish and sectors */
+  private stepPointToPoint(s0: number, trackS: number, ds: number, dt: number, hop: boolean): void {
+    const L = this.lapLengthM;
+    const finish = this.finishS;
+    if (!hop && s0 > L * 0.85 && trackS < L * 0.15) {
+      // Over the start line, forward: a run starts (a jump before the line is not the run's), valid from a standing start
+      this.crossT = this.prevT + dt * ((L - s0) / (L - s0 + trackS));
+      this.cut.reset();
+      this.runActive = true;
+      this.lapStartT = this.crossT;
+      this.sectorStartT = this.crossT;
+      this.lapInvalid = !this.atRestOnLine;
+      this.atRestOnLine = false;
+      this.sector = this.sectorAt(trackS);
+      return;
+    }
+    if (this.runActive && s0 < finish && trackS >= finish && trackS - s0 < 50) {
+      // Over the finish: the run ends (a jump ahead still pending there is the run's)
+      this.crossT = this.prevT + dt * ((finish - s0) / (trackS - s0));
+      if (this.cut.settle()) this.lapInvalid = true;
+      this.runActive = false;
+      this.endRun();
+      return;
+    }
+    if (trackS >= L - P2P_REST_BOX_M) {
+      if (Math.abs(this.reading[2]) < P2P_REST_MS) this.atRestOnLine = true;
+    } else {
+      this.atRestOnLine = false;
+    }
+    if (!this.runActive) return;
+    if (hop) {
+      this.sector = this.sectorAt(trackS);
+    } else if (ds > 0) {
+      const b2 = this.sector2M;
+      if (this.sector === 1 && s0 < b2 && trackS >= b2) {
+        this.crossT = this.prevT + dt * ((b2 - s0) / (trackS - s0));
+        this.endSector(1);
+        this.sector = 2;
+      }
+      const b3 = this.sector3M;
+      if (this.sector === 2 && s0 < b3 && trackS >= b3) {
+        this.crossT = this.prevT + dt * ((b3 - s0) / (trackS - s0));
+        this.endSector(2);
+        this.sector = 3;
+      }
+    }
+  }
+
+  /** A hill climb's run ends at the finish: timed, a best if it counts; the clock runs on from the finish */
+  private endRun(): void {
+    const t = this.crossT;
+    if (this.hasSectors) this.endSector(3);
+    const ms = (t - this.lapStartT) * 1000;
+    const valid = !this.lapInvalid;
+    if (ms > this.minLapMsNow) {
+      this.lastLapTimeMs = ms;
+      if (valid && (this.bestLapTimeMs === null || ms < this.bestLapTimeMs)) this.bestLapTimeMs = ms;
+    }
+    this.lastLapValid = valid;
+    this.lapCount++;
+    this.lapStartT = t;
+    this.sectorStartT = t;
+    this.lapInvalid = false;
   }
 
   private sectorAt(s: number): number {

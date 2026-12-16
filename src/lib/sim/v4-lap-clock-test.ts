@@ -176,5 +176,45 @@ else {
   check("9. a reading allocates < 2 B on the heap", per < 2 && c.lapCount > 20, per.toFixed(2));
 }
 
+// 10. A hill climb (point to point): 2,000 m loop, the finish 1,500 m from the start line. A standing start 5 m behind
+// the line, then 30 m/s: the run is 50 s to the finish, timed from the line, sectors 16.667 s; the clock runs from the
+// spawn before the run and from the finish after it
+{
+  const PL = 2000;
+  const p2p = { lapLengthM: PL, sectorStartsM: [500, 1000] as const, pointToPoint: { finishS: 1500 } };
+  /** Reads the clock each frame from `t0` for `seconds`, the car from `s0` at `v` m/s (speed read as `v`) */
+  const run = (c: V4LapClock, t0: number, s0: number, v: number, seconds: number, each?: () => void): number => {
+    let t = t0;
+    const n = Math.round(seconds / FRAME);
+    for (let i = 0; i <= n; i++) {
+      t = t0 + i * FRAME;
+      c.update(t, (((s0 + v * (t - t0)) % PL) + PL) % PL, v);
+      each?.();
+    }
+    return t;
+  };
+  const c = new V4LapClock(p2p);
+  let t = run(c, 2, 1995, 0, 1);
+  check("10. hill climb: no out lap, no run yet, the clock running from the spawn (not 0:00.000)", !c.outLap && c.lapCount === 0 && near(c.currentLapTimeMs, 1000, 1e-6), `${c.currentLapTimeMs}`);
+  let inRunMax = 0;
+  t = run(c, t + FRAME, 1995, 30, 52, () => {
+    if (c.lapCount === 0) inRunMax = Math.max(inRunMax, c.currentLapTimeMs);
+  });
+  check("10. one run, 50,000 ms from the line to the finish (crossings between frames)", c.lapCount === 1 && near(c.lastLapTimeMs, 50_000, 1e-6) && near(c.bestLapTimeMs, 50_000, 1e-6), `${c.lapCount} ${c.lastLapTimeMs}`);
+  check("10. the run's clock counted up to the finish", inRunMax > 49_900 && inRunMax <= 50_000 + 1e-6, String(inRunMax));
+  check("10. sectors 16,666.67 ms, the last ending at the finish", c.sectorTimesMs.every((x) => near(x, 50_000 / 3, 1e-6)), c.sectorTimesMs.join());
+  check("10. valid from a standing start", c.lastLapValid && !c.lapInvalid);
+  check("10. after the finish the clock runs from it", c.currentLapTimeMs > 1000 && c.currentLapTimeMs < 3000, String(c.currentLapTimeMs));
+  // A rolling start: put back behind the line, never at rest. Timed, not valid, no best
+  c.restart();
+  t = run(c, t + 1, 1990, 33, 50);
+  check("10. a rolling start: timed, not valid, the best kept", c.lapCount === 2 && near(c.lastLapTimeMs, (1500 / 33) * 1000, 1e-6) && !c.lastLapValid && near(c.bestLapTimeMs, 50_000, 1e-6), `${c.lastLapTimeMs} ${c.lastLapValid}`);
+  // No sectors on the course: the run is timed all the same
+  const ns = new V4LapClock({ ...p2p, sectorStartsM: null });
+  t = run(ns, 0, 1995, 0, 1);
+  run(ns, t + FRAME, 1995, 30, 52);
+  check("10. a hill climb without sectors: the run timed, no sectors", ns.lapCount === 1 && near(ns.lastLapTimeMs, 50_000, 1e-6) && ns.sectorTimesMs.every((x) => x === 0), `${ns.lastLapTimeMs} ${ns.sectorTimesMs.join()}`);
+}
+
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 lap clock checks passed.`);
 process.exit(failures ? 1 : 0);

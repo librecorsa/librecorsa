@@ -2405,9 +2405,12 @@ export class DriveSession {
         if (hud !== null && disposed) hud = null;
         if (hud === v4HudTold) return;
         v4HudTold?.setLapClock(null);
-        if (hud !== null && v4Lap === null && !track.pointToPoint) {
+        if (hud !== null && v4Lap === null) {
           const sectors = sectorStartsOf(track.samples);
-          if (sectors !== null) v4Lap = new V4LapClock({ lapLengthM: track.totalLengthM, sectorStartsM: sectors });
+          // (a hill climb's runs are timed with or without sectors; a circuit's laps need its three)
+          const p2p = track.pointToPoint;
+          if (p2p) v4Lap = new V4LapClock({ lapLengthM: track.totalLengthM, sectorStartsM: sectors, pointToPoint: { finishS: p2p.finishS } });
+          else if (sectors !== null) v4Lap = new V4LapClock({ lapLengthM: track.totalLengthM, sectorStartsM: sectors });
         }
         hud?.setLapClock(v4Lap);
         v4HudTold = hud;

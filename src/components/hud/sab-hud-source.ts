@@ -516,6 +516,7 @@ export class SabHudRuntime implements HotTelemetrySource {
     if (clock === null) return;
     clock.reading[0] = this.raw.simTimeS;
     clock.reading[1] = sM;
+    clock.reading[2] = m.speedMs;
     clock.step();
     this.lapFromClock(clock);
   }
