@@ -591,8 +591,18 @@ abi_struct! {
         damage_overall: f32 = 1136,
         /// [`hud_damage_flag`] bits: punctures, the car out, and which way bent front suspension pulls.
         damage_flags: u32 = 1140,
+        /// N: the aero's downforce on the front and rear axles (`aero_front_n`, `aero_down_n` less it).
+        downforce_n: [f32; 2] = 1144,
+        /// N: the aero's drag (`aero_drag_n`).
+        drag_n: f32 = 1152,
+        /// °C: the engine's coolant (`coolant_temp_c`).
+        coolant_temp_c: f32 = 1156,
+        /// 0..1: the engine's power share left as the coolant runs hot (`coolant_derate`; 1 at full power).
+        power_derate: f32 = 1160,
+        /// 0..1: the front's share of the brake as applied this step (`dynamic_brake_bias`).
+        brake_bias_front: f32 = 1164,
         /// Reserved.
-        _reserved: [u8; 392] = 1144,
+        _reserved: [u8; 368] = 1168,
     }
 }
 
@@ -852,6 +862,8 @@ pub mod hud_flag {
     pub const LAP_INVALID: u32 = 1 << 11;
     pub const WALL_CONTACT: u32 = 1 << 12;
     pub const ENGINE_STALLED: u32 = 1 << 13;
+    /// The car has a battery (hybrid or electric drive): the hybrid rows have something to show.
+    pub const HAS_BATTERY: u32 = 1 << 14;
 }
 
 /// [`HudFrame::damage_flags`].
@@ -1130,7 +1142,7 @@ mod tests {
 
     /// Pinned so any layout change is a deliberate, reviewed edit (an [`ABI_VERSION`] bump unless it only takes
     /// reserved bytes; see there). NEON-ARCH cross-checks this hash against the TS mirror.
-    const PINNED_LAYOUT_SHA256: &str = "fe3d0b4d07465c04eeafe73648b2ecdf6557f011ea0f8bfa895c25323ae2b885";
+    const PINNED_LAYOUT_SHA256: &str = "acf8efcf29b47f42ddaaeb5413bfd3952bc08abe490177362cca8dabf33d020e";
 
     #[test]
     fn layout_fingerprint() {
@@ -1207,6 +1219,7 @@ mod tests {
             (hud_flag::LAP_INVALID, 2048),
             (hud_flag::WALL_CONTACT, 4096),
             (hud_flag::ENGINE_STALLED, 8192),
+            (hud_flag::HAS_BATTERY, 16384),
         ];
         let damage = [
             (hud_damage_flag::PUNCTURE_FR, 1),
