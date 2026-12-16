@@ -2266,7 +2266,7 @@ export class DriveSession {
      * 0.1 % more dropped frames at 60 Hz
      */
     const v4WaitOn = v4Requested && v4DrawWaitWanted(window.location.search);
-    // A trial pad-steering variant (`?padsteer=a` or `b`, input/v4-pad-steer.ts): V4 only, today's steering unless asked for
+    // A trial pad-steering variant (`?padsteer=a` to `e`, input/v4-pad-steer.ts): V4 only, today's steering unless asked for
     const v4PadSteer = v4Requested ? v4PadSteerVariant(window.location.search) : null;
     if (v4PadSteer) console.info(`[sim] V4: pad steering variant ${v4PadSteer}`);
     const v4DrawWait = new V4DrawWait();
