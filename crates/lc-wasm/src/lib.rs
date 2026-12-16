@@ -280,6 +280,14 @@ impl WasmSimWorld {
         self.world.set_damage_level(car_idx as usize, level).map_err(|e| JsValue::from_str(&e))
     }
 
+    /// A pit stop's work on grid place `car_idx`'s car (`SimWorld::pit_service_json`): `{newSet, compound?, repair}`.
+    ///
+    /// # Errors
+    /// A bad index or JSON, or no car there.
+    pub fn pit_service_json(&mut self, car_idx: u32, json: &str) -> Result<(), JsValue> {
+        self.world.pit_service_json(car_idx as usize, json).map_err(|e| JsValue::from_str(&e))
+    }
+
     /// Which V4 parts grid place `car_idx`'s car runs, for a debug readout (`SimWorld::v4_coverage_json`): `{v4,
     /// tyre: [front, rear], aeroMap4d, wishbone: [front, rear], drivelineCn, heaveInerter: [front, rear], calibration}`,
     /// as text. `calibration` is what V4 applied to the car: `{physicsModel, identified, calibrated, massKg, lateral,

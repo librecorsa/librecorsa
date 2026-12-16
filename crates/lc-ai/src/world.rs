@@ -51,7 +51,7 @@ use crate::driver_aids::{DriverAids, DriverAidsConfig, DriverDevices};
 use crate::energy_rules::{EnergyButtons, EnergyRules, Lines, RaceControl, judge};
 use crate::lap_clock::LapClock;
 use crate::fuel::FuelFlow;
-use crate::session::{AeroChoice, LiveControls, RaceSession, TyreChoice, WeatherSample, apply_low_grip, parse_damage_level};
+use crate::session::{AeroChoice, LiveControls, PitService, RaceSession, TyreChoice, WeatherSample, apply_low_grip, parse_damage_level};
 use crate::planner::DrivePlan;
 use crate::spline::AiTrack;
 use crate::damage::{
@@ -363,6 +363,23 @@ impl CarSlot {
         self.wake = wake;
         let e = (!self.damage.pristine()).then(|| self.damage.effects());
         self.vehicle.set_aero_wake_state(with_damage_wake(wake, e.as_ref()), Some(wake.map_or(1.0, |w| w.drag_multiplier)), e.map_or(1.0, |d| d.drag_mult));
+    }
+
+    /// A pit stop's repair: the damage and its effects off the car, and the car back in the race if the damage had
+    /// retired it (its autopilot's control reset). The damage dice go on as they were.
+    fn repair(&mut self) {
+        self.damage.reset();
+        self.vehicle.damage_grip = [1.0; 4];
+        self.vehicle.damage_toe_rad = [0.0; 4];
+        self.vehicle.damage_power_mult = 1.0;
+        let wake = self.wake;
+        self.set_wake(wake);
+        if self.retired {
+            self.retired = false;
+            if let Some(c) = self.control.as_mut() {
+                c.reset();
+            }
+        }
     }
 }
 
@@ -1853,6 +1870,32 @@ impl SimWorld {
         g.race_fuel = load.is_some();
         s.vehicle.set_fuel_mass(kg);
         s.vehicle.refresh_static_geometry();
+        Ok(())
+    }
+
+    /// A pit stop's work on grid place `car_idx`'s car ([`PitService`]): a new set of tyres
+    /// ([`VehiclePhysics::fit_new_tyre_set`]), its compound also the place's for a later spawn, and the damage repaired,
+    /// the car back in the race if the damage had retired it. No fuel and no charge.
+    ///
+    /// # Errors
+    /// A bad index or JSON, or no car at the place; nothing changes.
+    pub fn pit_service_json(&mut self, car_idx: usize, json: &str) -> Result<(), String> {
+        let idx = grid_place(car_idx).map_err(|e| e.to_string())?;
+        let work = PitService::from_json_str(json)?;
+        let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) else {
+            return Err(format!("pit service: no car at grid place {idx}"));
+        };
+        if work.new_set {
+            let v = &mut s.vehicle;
+            let compound = work.compound.map_or(v.compound, |c| v.config.compound_for_slot(c));
+            v.fit_new_tyre_set(compound);
+            if work.compound.is_some() {
+                self.tyres[idx].compound = work.compound;
+            }
+        }
+        if work.repair {
+            s.repair();
+        }
         Ok(())
     }
 

@@ -10,6 +10,7 @@
 //! | [`AeroChoice`] | the `aeroPreset` setter | `SimWorld::set_aero_json` |
 //! | [`RaceSession`] | `inRace`, `setEnergySession` | `SimWorld::set_race_session_json` |
 //! | [`LiveControls`] | `setLiveTuner` | `SimWorld::set_live_controls_json` |
+//! | [`PitService`] | `fitNewTyres`, the compound setter and the repair at a stop | `SimWorld::pit_service_json` |
 //!
 //! The blankets are the setup's (`tyreBlankets` in the `LCS4` setup, `SimWorld::load_setup_lcs4`), as in the TS. The
 //! garage's limits (`coldPsiRange`, the camber ranges, `setupPressureRefC`) are the TS profile's: the values come
@@ -155,18 +156,7 @@ impl TyreChoice {
     pub fn from_json_str(json: &str) -> Result<Self, String> {
         let o = object(json, "tyres")?;
         known(&o, "tyres", &["compound", "coldGarageStart", "coldPressurePsi", "camberDeg"])?;
-        let compound = match o.get("compound") {
-            None | Some(Value::Null) => None,
-            Some(c) => Some(match c.as_str() {
-                Some("supersoft") => CompoundSlot::Supersoft,
-                Some("soft") => CompoundSlot::Soft,
-                Some("medium") => CompoundSlot::Medium,
-                Some("hard") => CompoundSlot::Hard,
-                Some("intermediate") => CompoundSlot::Intermediate,
-                Some("wet") => CompoundSlot::Wet,
-                _ => return Err("tyres: compound is not supersoft, soft, medium, hard, intermediate or wet".to_string()),
-            }),
-        };
+        let compound = optional_compound(&o, "tyres")?;
         let cold_psi = match o.get("coldPressurePsi") {
             None | Some(Value::Null) => None,
             Some(Value::Object(p)) => {
@@ -454,6 +444,42 @@ impl LiveControls {
     }
 }
 
+/// A pit stop's work on one car (`servicePit`):
+///
+/// ```json
+/// {"newSet": true, "compound": "medium", "repair": false}
+/// ```
+///
+/// `newSet` fits a new set of `compound` (a slot, as [`TyreChoice`]'s), or of the car's own compound when it is left
+/// out, even when it is the compound already on the car. `repair` takes the damage off. Both are required. No fuel
+/// goes in and no battery is charged: `fuelKg` is kept for a later refuelling and refused until then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PitService {
+    pub new_set: bool,
+    pub compound: Option<CompoundSlot>,
+    pub repair: bool,
+}
+
+impl PitService {
+    /// # Errors
+    /// Not JSON, a field missing, of the wrong shape or unknown, a compound without a new set, or `fuelKg`.
+    pub fn from_json_str(json: &str) -> Result<Self, String> {
+        const WHAT: &str = "pit service";
+        let o = object(json, WHAT)?;
+        known(&o, WHAT, &["newSet", "compound", "repair", "fuelKg"])?;
+        if o.contains_key("fuelKg") {
+            return Err(format!("{WHAT}: fuelKg is not taken yet (no refuelling in a stop)"));
+        }
+        let flag = |key: &str| optional_bool(&o, WHAT, key)?.ok_or_else(|| format!("{WHAT}: {key} is not a boolean"));
+        let (new_set, repair) = (flag("newSet")?, flag("repair")?);
+        let compound = optional_compound(&o, WHAT)?;
+        if compound.is_some() && !new_set {
+            return Err(format!("{WHAT}: a compound without a new set"));
+        }
+        Ok(Self { new_set, compound, repair })
+    }
+}
+
 /// The damage level by its TS name (`'off' | 'reduced' | 'full'`).
 ///
 /// # Errors
@@ -499,6 +525,22 @@ pub fn sim_realism_from_json(json: &str) -> Result<SimRealismFlags, String> {
         fuel_use: flag("fuelUse")?,
         cold_garage_start: flag("coldGarageStart")?,
         wet_severity: share("wetSeverity")?,
+    })
+}
+
+/// `compound`, a slot by its TS name, when given.
+fn optional_compound(o: &Map<String, Value>, what: &str) -> Result<Option<CompoundSlot>, String> {
+    Ok(match o.get("compound") {
+        None | Some(Value::Null) => None,
+        Some(c) => Some(match c.as_str() {
+            Some("supersoft") => CompoundSlot::Supersoft,
+            Some("soft") => CompoundSlot::Soft,
+            Some("medium") => CompoundSlot::Medium,
+            Some("hard") => CompoundSlot::Hard,
+            Some("intermediate") => CompoundSlot::Intermediate,
+            Some("wet") => CompoundSlot::Wet,
+            _ => return Err(format!("{what}: compound is not supersoft, soft, medium, hard, intermediate or wet")),
+        }),
     })
 }
 
