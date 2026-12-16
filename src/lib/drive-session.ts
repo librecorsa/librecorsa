@@ -4585,6 +4585,8 @@ export class DriveSession {
       if (compound === physics.tireCompound) physics.fitNewTyres?.();
       else this.setTireCompound(compound);
       physics.rechargeInPits?.();
+      // The same work on V4's car: its tyres (a new set even of the same compound) and its damage
+      v4Play?.servicePit({ newSet: true, compound, repair });
       if (raceNow().kind === "ai") preStopCompound = own;
       if (!repair) return;
       repairCar();

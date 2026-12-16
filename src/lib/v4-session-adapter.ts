@@ -47,7 +47,7 @@
  *
  * No static three.js import: poses are written into the caller's vectors.
  */
-import type { ControlInputs, VehicleModelId } from "@/types/f1";
+import type { ControlInputs, TireCompound, VehicleModelId } from "@/types/f1";
 import type { SabHudRuntime } from "@/components/hud/sab-hud-source";
 import type { CarTelemetry } from "@/types/f1";
 import type { CameraRigCar } from "@/lib/render/camera-rig";
@@ -392,6 +392,8 @@ export class V4PlaySession {
   private sessionInFlight = false;
   /** Input types the sim has no entry point for, or refused (each told once in the log) */
   private readonly sessionTold = new Set<string>();
+  /** Session inputs this sim answered it has no entry point for: not sent again (one world per session) */
+  private readonly sessionLacks = new Set<string>();
 
   private constructor(
     private readonly drive: V4DriveController,
@@ -547,11 +549,15 @@ export class V4PlaySession {
   private async sendSession(inputs: readonly V4SessionInput[]): Promise<void> {
     for (const input of inputs) {
       if (this.disposed || this.drive.failed !== null) return;
+      if (this.sessionLacks.has(input.type)) continue;
       try {
         if (await this.drive.sessionInput(input)) this.stats.sessionInputs++;
-        else if (!this.sessionTold.has(input.type)) {
-          this.sessionTold.add(input.type);
-          this.log.info(`[sim] V4: this sim has no ${input.type}; it keeps its own`);
+        else {
+          this.sessionLacks.add(input.type);
+          if (!this.sessionTold.has(input.type)) {
+            this.sessionTold.add(input.type);
+            this.log.info(`[sim] V4: this sim has no ${input.type}; it keeps its own`);
+          }
         }
       } catch (err) {
         this.stats.sessionRefused++;
@@ -561,6 +567,15 @@ export class V4PlaySession {
         }
       }
     }
+  }
+
+  /**
+   * A pit stop's work on V4's car (`pit_service_json`, car 0): a new set of `compound` (`newSet`), the damage repaired.
+   * No fuel goes in at a stop (pit-stop.ts). A sim without the entry point is told once and keeps the car as it was
+   */
+  servicePit(work: { newSet: boolean; compound: TireCompound; repair: boolean }): void {
+    if (this.disposed || this.drive.failed !== null) return;
+    void this.sendSession([{ type: "servicePit", carIdx: 0, json: JSON.stringify({ newSet: work.newSet, compound: work.compound, repair: work.repair }) }]);
   }
 
   /** Everything the session has told the car, sent now (waited for: the spawn takes them) */
