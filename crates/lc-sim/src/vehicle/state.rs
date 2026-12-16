@@ -249,6 +249,8 @@ pub struct VehicleTelemetry {
     pub electric_only: bool,
     pub lon_g: f64,
     pub lat_g: f64,
+    /// The body's acceleration along its up axis (g), gravity excluded as `lon_g` and `lat_g`.
+    pub vert_g: f64,
     /// `WHEEL_SPEED_LF` … `_RR`.
     pub wheel_speed: [f64; 4],
     /// `WHEEL_SR_LF` … `_RR`.
@@ -2431,6 +2433,7 @@ fn blank_telemetry(
         electric_only: false,
         lon_g: 0.0,
         lat_g: 0.0,
+        vert_g: 0.0,
         wheel_speed: [0.0; 4],
         wheel_sr: [0.0; 4],
         slip_angle: [0.0; 4],

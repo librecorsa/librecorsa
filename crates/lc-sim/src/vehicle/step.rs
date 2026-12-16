@@ -251,6 +251,7 @@ impl VehiclePhysics {
             v.divide_scalar(dt);
             t.lon_g = v.dot(self.ez) / G;
             t.lat_g = v.dot(self.ex) / G;
+            t.vert_g = v.dot(self.ey) / G;
         }
         for (i, w) in self.wheels.iter().enumerate() {
             t.wheel_speed[i] = w.omega;

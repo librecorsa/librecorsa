@@ -49,6 +49,7 @@ use crate::control::{AiCarControl, AiControlCarState, KNOCK_LATERAL_MS, KNOCK_WA
 use crate::driver::{AiDriverConfig, AiDriverState, CarProjection};
 use crate::driver_aids::{DriverAids, DriverAidsConfig, DriverDevices};
 use crate::energy_rules::{EnergyButtons, EnergyRules, Lines, RaceControl, judge};
+use crate::lap_clock::LapClock;
 use crate::fuel::FuelFlow;
 use crate::session::{AeroChoice, LiveControls, RaceSession, TyreChoice, WeatherSample, apply_low_grip, parse_damage_level};
 use crate::planner::DrivePlan;
@@ -143,6 +144,8 @@ pub struct CarSlot {
     pub car_index: u8,
     /// Distance driven since the spawn (m): the car's place along the lap on a road with no AI track.
     pub odometer_m: f64,
+    /// The car's lap times on the AI track (the HUD's; nothing in the physics reads them).
+    pub lap: LapClock,
     /// The last barrier hit of the step (`speed_ms`, `local_x`, `local_z`).
     wall_hit: Option<(f64, f64, f64)>,
     evolution: TrackEvolutionSample,
@@ -203,6 +206,7 @@ impl CarSlot {
             last_steer: 0.0,
             car_index: 0,
             odometer_m: 0.0,
+            lap: LapClock::default(),
             wall_hit: None,
             evolution: TrackEvolutionSample::default(),
             garage: None,
@@ -274,6 +278,7 @@ impl CarSlot {
         self.sane_pose = [v.position.x, v.position.y, v.position.z, v.ez.x, v.ez.z];
         self.last_steer = 0.0;
         self.wall_hit = None;
+        self.lap.forget_place();
         self.recoveries += 1;
         true
     }
@@ -593,6 +598,7 @@ impl SimWorld {
     pub fn step_500hz(&mut self, inputs: &[VehicleInputs; MAX_GRID_CARS]) {
         if self.ai.is_some() {
             self.place_cars();
+            self.time_laps();
             if self.physics_model == PhysicsModel::V4 {
                 self.observe_energy_rules();
             }
@@ -1027,6 +1033,16 @@ impl SimWorld {
     fn forget_projection_hints(&mut self) {
         if let Some(f) = self.ai.as_deref_mut() {
             f.hinted = [false; MAX_GRID_CARS];
+        }
+    }
+
+    /// Phase 0, after the cars are placed: each car's lap clock reads its place on the lap.
+    fn time_laps(&mut self) {
+        let Some(f) = self.ai.as_deref() else { return };
+        let lap_m = f.track.length_m;
+        let now_s = self.steps as f64 * FIXED_DT;
+        for slot in &mut self.slots {
+            slot.lap.observe(slot.road.s_m / lap_m, now_s, FIXED_DT);
         }
     }
 
@@ -1525,6 +1541,35 @@ fn pose_frame_of(slot: &CarSlot) -> CarPoseFrame {
 /// the V4 heat and the 64-bin flat-spot profile, each patch's pneumatic trail, hydroplaning lift, lock share (how far
 /// the wheel is towards locked under braking, 0..1) and marble pickup, and the wake's downforce and cooling deficits
 /// from the V4 wake (with or without an AI track).
+/// The HUD's `ers_mode` ([`abi::hud_ers_mode`]): the car's performance mode where it has the modes to choose from.
+fn hud_ers_mode(v: &VehiclePhysics) -> u8 {
+    use lc_sim::config::PerformanceModeName as M;
+    let cfg = &v.config;
+    if !(cfg.ers.ers_max_deploy > 0.0 && cfg.hybrid_dials.is_none() && cfg.electric_drive.is_none()) {
+        return abi::hud_ers_mode::NONE;
+    }
+    match v.performance_mode {
+        M::Psh => abi::hud_ers_mode::PSH,
+        M::Rac => abi::hud_ers_mode::RAC,
+        M::Bal => abi::hud_ers_mode::BAL,
+        M::Lic => abi::hud_ers_mode::LIC,
+        M::Chr => abi::hud_ers_mode::CHR,
+    }
+}
+
+/// The HUD's `overtake_state` ([`abi::hud_overtake_state`]) under the 2026 straight-mode rules.
+fn hud_overtake_state(e: &EnergyRules, v: &VehiclePhysics) -> u8 {
+    if v.model != PhysicsModel::V4 || v.ers2026.is_none() || e.rules != OvertakingRules::StraightMode2026 {
+        abi::hud_overtake_state::NONE
+    } else if e.in_use {
+        abi::hud_overtake_state::IN_USE
+    } else if e.available(v.in_race) {
+        abi::hud_overtake_state::AVAILABLE
+    } else {
+        abi::hud_overtake_state::UNAVAILABLE
+    }
+}
+
 fn write_hud_v4(h: &mut HudFrame, slot: &CarSlot) {
     let v = &slot.vehicle;
     h.chassis_twist_rad = finite32(v.chassis_twist_rad);
@@ -2145,6 +2190,14 @@ impl SimWorld {
             h.steer_norm = t.steer as f32;
             h.lat_g = t.lat_g as f32;
             h.lon_g = t.lon_g as f32;
+            h.vert_g = t.vert_g as f32;
+            let now_s = self.steps as f64 * FIXED_DT;
+            h.current_lap_ms = slot.lap.current_s(now_s) * 1000.0;
+            h.last_lap_ms = slot.lap.last_s * 1000.0;
+            h.best_lap_ms = slot.lap.best_s * 1000.0;
+            h.lap_count = u16::try_from(slot.lap.laps).unwrap_or(u16::MAX);
+            h.ers_mode = hud_ers_mode(v);
+            h.overtake_state = hud_overtake_state(&slot.energy, v);
             h.yaw_rate_rad_s = v.angular_velocity.y as f32;
             let q = &v.quaternion;
             h.pitch_rad = lc_math::det64::asin(js_clamp1(2.0 * (q.w * q.x - q.y * q.z))) as f32;
@@ -2193,6 +2246,7 @@ impl SimWorld {
             for (i, x) in w.iter().enumerate() {
                 h.tyre_surface_temp_c[i] = x.band_temps_c.map(|c| c as f32);
                 h.tyre_bulk_temp_c[i] = x.band_core_temps_c.map(|c| c as f32);
+                h.tyre_grip_carcass_temp_c[i] = x.band_carcass_temps_c.map(|c| c as f32);
                 h.tyre_carcass_temp_c[i] = x.core_temp_c as f32;
                 h.tyre_gas_temp_c[i] = x.gas_temp_c as f32;
                 h.tyre_pressure_kpa[i] = (x.pressure_psi * 6.894_757_293_168_361) as f32;
@@ -2482,6 +2536,27 @@ mod pose_frame_tests {
         // Below the CG by its height, not at it
         let drop = v.position.y - p.pos[1];
         assert!(drop > 0.5 * v.config.chassis.cg_height, "{when}: pose only {drop} m below the CG");
+    }
+
+    #[test]
+    fn the_hud_carries_each_strips_grip_carcass_temperature() {
+        use lc_sim::abi::{self, HudFrame, InputCommand, SAB_TOTAL_BYTES};
+        let mut w = SimWorld::on_flat_ground();
+        w.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 0.0, 0.0, 0.0).expect("spawns");
+        let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+        let mut cmd = InputCommand::zeroed();
+        cmd.throttle = 0.8;
+        cmd.steer = 0.3;
+        cmd.write_le(&mut sab[abi::sab_cmd_offset(0)..]);
+        w.step_sab_image(&mut sab, 500).expect("steps");
+        let h = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
+        let wheels = &w.cars()[0].vehicle.wheels;
+        for (i, wh) in wheels.iter().enumerate() {
+            assert_eq!(h.tyre_grip_carcass_temp_c[i], wh.band_carcass_temps_c.map(|c| c as f32), "corner {i}");
+        }
+        // Worked: the strips differ from each other and from the surface
+        assert!(h.tyre_grip_carcass_temp_c.iter().flatten().any(|&c| c != h.tyre_grip_carcass_temp_c[0][0]));
+        assert_ne!(h.tyre_grip_carcass_temp_c, h.tyre_surface_temp_c);
     }
 
     #[test]
