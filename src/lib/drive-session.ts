@@ -2470,6 +2470,11 @@ export class DriveSession {
             hudBase: () => ({ ...physics.telemetry }),
             // ...and its session's fields live from the TS car's (race control, the race, the pit, the MFD's tuner)
             hudSession: () => physics.telemetry,
+            // The player's car-to-car contacts in a V4 field (the pad's pulse, the replay, the pushed-off-track judge)
+            carContact: () => {
+              const field = aiFieldOf(raceNow());
+              return field instanceof V4AiField ? field.playerCarContact : undefined;
+            },
             // The road's temperature the TS track evolution starts from (the session's weather)
             baseTrackTempC: () => getTrackEnv().trackEvolution.baseTrackTempC,
             // What the session tells the TS car (weather, tyres, aero, race, fuel use), the circuit it is built with and

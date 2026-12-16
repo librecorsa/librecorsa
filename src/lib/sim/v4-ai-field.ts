@@ -15,7 +15,7 @@
  * (clock, timing, flags, damage, its pit bookkeeping, kept with each snapshot) goes back to the same moment.
  */
 import type { BuiltTrackData } from "@/lib/track-data";
-import type { TireCompound, VehicleModelId } from "@/types/f1";
+import type { CarTelemetry, TireCompound, VehicleModelId } from "@/types/f1";
 import type { RaceFuelLap } from "./race-fuel";
 import { AiOpponentField, type AiDriverDef } from "./ai-opponents";
 import { AI_PIT_MOVE_OVER_M, type AiPitOrder } from "./pit/ai-pit";
@@ -192,6 +192,11 @@ export class V4AiField extends AiOpponentField {
   private pitsDropped = false;
   /** V4's own flying lap of the field's car (`measure_lap`): its time and fuel, for the fuel loads and the grid */
   private v4FuelLap: { lapS: number; fuelKgPerLap: number } | null = null;
+
+  /** The player's car-to-car contact counter in this field (V4's contacts of car 0, and the field's own), as the TS car's */
+  get playerCarContact(): CarTelemetry["carContact"] {
+    return this.v4Player.telemetry.carContact;
+  }
 
   constructor(
     private readonly link: V4FieldLinkLike,

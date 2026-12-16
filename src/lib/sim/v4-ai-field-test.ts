@@ -160,6 +160,14 @@ const reactOf = (f: V4AiField) => (f as unknown as { cars: { ai: { slot?: number
   check("7. the car contact goes to race control as one of the field's own", contact !== undefined && [contact.a, contact.b].sort().join() === codes && contact.impactMs === 4.5 && field.contactCheck.told === 1, JSON.stringify(contact));
   field.update(1 / 60);
   check("7. once", !field.incidents.some((e) => e.kind === "contact") && field.contactCheck.told === 1);
+  const seq0 = field.playerCarContact?.seq ?? 0;
+  link.onIncident?.(0, 2, 0, 3, 6, 140);
+  field.update(1 / 60);
+  const felt = field.playerCarContact;
+  check("7. V4's contact of the player's car moves the player's contact counter, at its closing speed", felt !== undefined && felt.seq === seq0 + 1 && felt.speedMs === 6, JSON.stringify(felt));
+  link.onIncident?.(2, 3, 0, 4, 6, 160);
+  field.update(1 / 60);
+  check("7. a contact between two AI cars leaves it", field.playerCarContact?.seq === seq0 + 1, JSON.stringify(field.playerCarContact));
 }
 
 // 5. Retirements agree: a car V4 wrecked is a DNF in the field; one the field retires leaves V4's world, once

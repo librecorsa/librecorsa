@@ -5167,11 +5167,7 @@ export class AiOpponentField implements AiRace {
         car.control.knock(before, Math.abs(_applied.dyaw) > 2 * KNOCK_YAW_RADS || dvLat > 2 * KNOCK_LATERAL_MS || impactMs > 4);
       }
     }
-    // A contact the driver feels (the pad's impact pulse)
-    if (car.isPlayer && impactMs > 1.5) {
-      const prev = car.sim.telemetry.carContact;
-      car.sim.telemetry.carContact = { speedMs: impactMs, seq: (prev?.seq ?? 0) + 1 };
-    }
+    this.feltContact(car, impactMs);
     if (impactMs > 1) {
       const local = worldToCarLocal(cx, cz, box.x, box.z, box.fwdX, box.fwdZ);
       if (this.room && car.isPlayer) {
@@ -5251,7 +5247,19 @@ export class AiOpponentField implements AiRace {
     fillObb(B, _obbB);
     const touch = this.touchFacts(a, b, wrapHalf(B.sMeters - A.sMeters, this.track.totalLengthM));
     this.noteContact(a, b);
+    this.feltContact(this.cars[a], impactMs);
+    this.feltContact(this.cars[b], impactMs);
     if (impactMs > 0.5) this.reportContact(this.cars[a], this.cars[b], touch, impactMs);
+  }
+
+  /**
+   * A contact the driver feels (the pad's impact pulse, the replay's contact moment, the pushed-off-track judge): the
+   * player's car's contact counter (`CarTelemetry.carContact`) moves on
+   */
+  private feltContact(car: FieldCar, impactMs: number): void {
+    if (!car.isPlayer || !(impactMs > 1.5)) return;
+    const prev = car.sim.telemetry.carContact;
+    car.sim.telemetry.carContact = { speedMs: impactMs, seq: (prev?.seq ?? 0) + 1 };
   }
 
   private noteContact(ia: number, ib: number): void {

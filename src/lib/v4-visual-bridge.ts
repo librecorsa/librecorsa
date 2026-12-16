@@ -270,6 +270,11 @@ class ChannelsView implements ProxyHandler<object> {
 }
 
 export class V4VisualBridge {
+  /**
+   * The player's car-to-car contact counter as V4 has it (a V4 field's contacts of its car 0: `V4AiField.playerCarContact`),
+   * read each drawn frame into `telemetry.carContact`; none: no contact counted
+   */
+  contactSource: (() => CarTelemetry["carContact"]) | null = null;
   /** The rigs' tyres (FR, FL, RR, RL), refreshed by `update` */
   readonly tyres: readonly TyreVisualState[] = [newTyre(), newTyre(), newTyre(), newTyre()];
   /**
@@ -609,7 +614,7 @@ export class V4VisualBridge {
 
   /**
    * What only the TS car has, neutral rather than the shadow's: no turbo gauge, shaft torque, MGU speed of its own
-   * (the engine's), per-wheel kerb ridge hits (listeners fall back to the surfaces), car contacts or TC throttle cut;
+   * (the engine's), per-wheel kerb ridge hits (listeners fall back to the surfaces) or TC throttle cut; car contacts V4's;
    * the TC / ABS lamps V4's
    */
   private neutral(t: CarTelemetry, baseTel: CarTelemetry, raw: V4HudRaw | null): void {
@@ -623,7 +628,8 @@ export class V4VisualBridge {
     t.iceOff = false;
     t.wheelKerbHit = undefined;
     t.kerbHitHz = undefined;
-    t.carContact = undefined;
+    // Car-to-car contact: V4's own with the cars of a V4 field (`contactSource`), never the shadow's
+    t.carContact = this.contactSource?.() ?? undefined;
     // (no front downforce from V4: the FFB's downforce compensation rests rather than follow the shadow's)
     t.frontDownforceN = NaN;
     t.tireDirtyLevel = CLEAN_TYRES;

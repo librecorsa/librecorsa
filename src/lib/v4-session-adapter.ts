@@ -227,6 +227,11 @@ export interface V4PlayOptions {
    * had them
    */
   hudSession?: () => CarTelemetry | null;
+  /**
+   * The player's car-to-car contact counter as V4 has it (a V4 field's contacts of car 0), for the drawn car's
+   * `telemetry.carContact`; absent or undefined: none
+   */
+  carContact?: () => CarTelemetry["carContact"];
   /** The road's temperature the track evolution starts from (°C; default `DEFAULT_BASE_TRACK_TEMP_C`) */
   baseTrackTempC?: () => number | null;
   /**
@@ -423,6 +428,7 @@ export class V4PlaySession {
     private readonly renderer: unknown
   ) {
     this.camProxy = new V4CameraCar(drive);
+    this.visual.contactSource = opts.carContact ?? null;
   }
 
   get controller(): V4DriveController {

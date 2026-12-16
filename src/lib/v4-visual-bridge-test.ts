@@ -490,6 +490,13 @@ if (process.env.V4VB_ALLOC === "full" && allocGc) {
   at([0, 0, 0, 0]);
   const t2 = b.telemetry!;
   check("9. neutral where only the TS car has it: turbo 1 bar, no shaft torque, MGU speed, ICE off, kerb ridge hits, car contact, tyre dirt", t2.turboBoostBar === 1 && t2.driveshaftTorqueNm === undefined && t2.mguRpm === undefined && t2.iceOff === false && t2.wheelKerbHit === undefined && t2.kerbHitHz === undefined && t2.carContact === undefined && t2.tireDirtyLevel!.every((d) => d === 0));
+  b.contactSource = () => ({ speedMs: 4, seq: 2 });
+  at([0, 0, 0, 0]);
+  check("9. car contact V4's (a V4 field's count of car 0), not the TS car's", b.telemetry!.carContact?.seq === 2 && b.telemetry!.carContact?.speedMs === 4, JSON.stringify(b.telemetry!.carContact));
+  b.contactSource = () => undefined;
+  at([0, 0, 0, 0]);
+  check("9. none counted: none", b.telemetry!.carContact === undefined);
+  b.contactSource = null;
   check("9. the TC / ABS lamps and barrier contact V4's (TC on, ABS off, no contact), the channels' other fields the TS car's", t2.f12026!.tcActive === true && t2.f12026!.absActive === false && t2.f12026!.wallContact === false && t2.f12026!.drsAvailable === true);
   at([0, 0, 0, 0], { ...raw, flagBits: HUD_FLAG.WALL_CONTACT });
   check("9. no barrier impact or front downforce of the TS car's (the shadow's): none, NaN", t2.f12026!.wallImpact === undefined && Number.isNaN(t2.frontDownforceN));
