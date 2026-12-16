@@ -79,6 +79,57 @@
 //! high-speed grip, not its aero. Known difference kept: the car runs its own data's rev limit and mass, not IMSA's
 //! 8000 rpm in gears 1–5 (8500 in 6th) and 950 kg, which would cost it about 0.3 s at Daytona and 0.1–0.5 s at Sebring.
 //!
+//! **TS parity, no factor** ([`ts_parity`]): the cars checked on V4 against the TS model (V3, bit for bit its port) with
+//! nothing applied, because nothing is needed: on their default setup and gear set, the limit lap within ±1 % of the TS
+//! model's on the same line and the top speed within 2 km/h, and the Rust AI driving 10 laps on each model within 1 %
+//! (16-17 Dec 2026). For all but three there is no real reference on a circuit the game has: **TS parity, no real
+//! reference**, this model's own check, not a fit to the car. Limit lap V4 over the TS model, mean of the class's
+//! circuits (Sebring, Watkins Glen, Road America and VIR on the GT line `roGt3`, the prototype line `ro` for
+//! prototypes; Spielberg, Monaco and Istanbul on `ro` for single-seaters; RISE short, VIR and Spielberg for the CAT04
+//! and the kart), and the flat-out top speed at ρ 1.16:
+//!
+//! | Car | Lap V4/TS | Top speed V4, TS (km/h) | Real reference |
+//! |---|---|---|---|
+//! | mtr-496r | +0.43 % | 298.8, 298.8 | none |
+//! | nissan-r32-jtcc | +0.30 % | 303.6, 303.5 | none |
+//! | nissan-r33-jgtc | +0.21 % | 272.9, 273.0 | none |
+//! | ligier-jsp4 | +0.18 % | 255.8, 255.4 | none |
+//! | copa-montana | +0.13 % | 243.7, 243.6 | none |
+//! | audi-r8-hit | +0.01 % | 314.9, 315.0 | none |
+//! | vanwall-680 | +0.49 % | 340.9, 340.8 | WEC Sebring 2023, met |
+//! | nissan-gtr-gt1 | +0.41 % | 269.4, 269.4 | none |
+//! | mx5-gt4 | +0.20 % | 258.2, 258.2 | none |
+//! | bmw-m1-procar | +0.14 % | 295.1, 295.1 | none |
+//! | porsche-934-rsr | −0.18 % | 305.3, 305.3 | none |
+//! | vw-scirocco-gtx | +0.29 % | 207.2, 207.1 | maker's top speed only, met |
+//! | chaparral-2d | −0.01 % | 301.7, 301.7 | none |
+//! | cat04 | +0.02 % | 108.1, 108.1 | none |
+//! | ka100 | +0.02 % | 99.8, 99.8 | none |
+//! | f12026-car | +0.12 % | 301.2, 301.4 | none |
+//! | f1-2007 | +0.55 % | 304.5, 304.4 | 2007 Q2, missed (held) |
+//! | liana | +0.41 % | 185.9, 185.9 | top speed, missed (held) |
+//!
+//! The three with a reference:
+//! - The Vanwall 680 meets its own: at Sebring in 2023 WEC qualifying it ran 1.020 times the best Porsche 963's lap,
+//!   1.031 the best LMDh's and 1.041 the pole (a Ferrari 499P); on V4, against the LC-LMDh in the same tool, it runs
+//!   1.038. No factor.
+//! - The F1 2007 does not: its limit lap on the supersoft is 5.0 % (Monaco) and 7.3 % (Istanbul) slower than the
+//!   2007 Q2 bests on V4, 4.4 % and 6.7 % on the TS model. Closing that takes 60-90 % more wing lift or 30 % more tyre
+//!   grip, which is the car's data, not V4's; it is held at TS parity.
+//! - The Suzuki Liana does not either: its 0-100 km/h (11.75 s) is the published 11.7 s, its top speed (184.3 km/h at
+//!   ρ 1.20, in 5th) 9-14 km/h over the published 170-175. Its data's 82.6 kW peak against the real 78 kW is 3 km/h
+//!   of that (181.1 at the real power). The rest is not a drag fit: from ×1.11 drag up (×1.05 at the real power) the
+//!   car tops out in 4th just under its 6500 rpm upshift, 171-173 km/h, where 5th would still give about 178 (×1.10
+//!   runs 179.6 in 5th), so the figure lands on the shift point, not on the drag. Held at TS parity.
+//!
+//! The VW Scirocco GTX's top speed matches its maker's 207 km/h; its 0-100 km/h (7.5 s against the maker's 8.3) comes
+//! from its data's 114 kW peak against the real 102, power this layer does not scale.
+//!
+//! **Not at parity, held**: the Pagani Zonda C12R (zonda-c12r), 1.2-1.8 % slower than the TS model driven and 1.4 % on
+//! the limit lap, because V4's auto shift goes from 3rd to 5th back to back near 172 km/h where the TS model holds 4th
+//! to 214; and the Chaparral 2D 427 (chaparral-2d-67), whose AI on V4 leaves the road at a plan the TS model drives
+//! cleanly (0.88 of its limits), and runs clean at 0.78. Neither is a factor's to fix; both get nothing here.
+//!
 //! **Which car**: a car is known by its physics model ([`physics_model`]), so a car drawn as another but driven on that
 //! car's physics gets the same values. What a car was given is in the coverage readout
 //! ([`crate::SimWorld::v4_coverage_json`]'s `calibration`), which also shows a car registered without a `carId`: it is
@@ -121,6 +172,8 @@ pub struct AppliedCalibration {
     pub drag_scale: Option<f64>,
     /// The aero element added to the config's wings.
     pub aero_kit: Option<AeroKit>,
+    /// The car was checked on V4 against the TS model and needs nothing ([`ts_parity`]).
+    pub ts_parity: bool,
 }
 
 impl AppliedCalibration {
@@ -138,6 +191,7 @@ impl AppliedCalibration {
                 fuel_flow: fuel_flow(id),
                 drag_scale: drag_scale(id),
                 aero_kit: aero_kit(id),
+                ts_parity: ts_parity(id),
             },
             _ => Self { physics_model, ..Self::default() },
         }
@@ -151,7 +205,8 @@ impl AppliedCalibration {
     }
 
     /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, brakeTorqueNm, cureCompounds,
-    /// fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}}`, a value not applied as `null`.
+    /// fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, tsParity}`, a value not applied as `null`. `tsParity` is
+    /// true for a car checked at the TS model's pace with nothing applied, so `calibrated: false` there is a result.
     #[must_use]
     pub fn to_json(&self) -> lc_sim::serde_json::Value {
         let flow = self.fuel_flow.as_ref().map(|f| match f {
@@ -171,6 +226,7 @@ impl AppliedCalibration {
             "fuelFlow": flow,
             "dragScale": self.drag_scale,
             "aeroKit": self.aero_kit.map(|k| lc_sim::serde_json::json!({"clA": k.cl_a, "cdA": k.cd_a, "frontShare": k.front_share})),
+            "tsParity": self.ts_parity,
         })
     }
 }
@@ -370,6 +426,36 @@ pub fn aero_kit(car_id: &str) -> Option<AeroKit> {
         "oreca-07" => Some(AeroKit { cl_a: 2.0, cd_a: 0.18, front_share: 0.3699 }),
         _ => None,
     }
+}
+
+/// Car `car_id` was checked on V4 against the TS model and needs nothing here: the module's **TS parity, no factor**.
+/// It gets no value; this is the record that it was looked at.
+#[must_use]
+pub fn ts_parity(car_id: &str) -> bool {
+    matches!(
+        physics_model(car_id),
+        // TS parity, no real reference: this model's own check against the TS model, not a fit to the car
+        "mtr-496r"
+            | "nissan-r32-jtcc"
+            | "nissan-r33-jgtc"
+            | "ligier-jsp4"
+            | "copa-montana"
+            | "audi-r8-hit"
+            | "nissan-gtr-gt1"
+            | "mx5-gt4"
+            | "bmw-m1-procar"
+            | "porsche-934-rsr"
+            | "vw-scirocco-gtx"
+            | "chaparral-2d"
+            | "cat04"
+            | "ka100"
+            | "f12026-car"
+            // TS parity, and its real reference (WEC Sebring 2023 qualifying) met
+            | "vanwall-680"
+            // TS parity, their real references (2007 Q2; the published top speed) missed by their data: held
+            | "f1-2007"
+            | "liana"
+    )
 }
 
 /// Car `car_id`'s V4 aero kit on `config` ([`aero_kit`]): a rear-wing element of unit area at [`KIT_ANGLE_DEG`], placed

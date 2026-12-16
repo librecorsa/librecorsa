@@ -2,7 +2,7 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{AeroKit, GripScale, aero_kit, brake_torque_nm, chassis_mass_kg, cure_laws, drag_scale, grip_scale, physics_model};
+use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, aero_kit, brake_torque_nm, chassis_mass_kg, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, ts_parity};
 use lc_ai::MAX_GRID_CARS;
 use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
@@ -268,4 +268,55 @@ fn the_oreca_runs_its_sprint_kit_from_the_balanced_package_up_on_v4_only() {
         println!("{name}: downforce / v² {without:.3} → {with:.3} N·s²/m², the kit's ClA at ρ 1.2 ≈ {added:.2} m²");
         assert!(added > 1.6 && added < 2.4, "{name}: the kit adds about its 2.0 m² ({added:.2})");
     }
+}
+
+/// The cars checked on V4 against the TS model with nothing needed (the module's **TS parity, no factor**).
+const TS_PARITY: [&str; 18] = [
+    "mtr-496r",
+    "nissan-r32-jtcc",
+    "nissan-r33-jgtc",
+    "ligier-jsp4",
+    "copa-montana",
+    "audi-r8-hit",
+    "nissan-gtr-gt1",
+    "mx5-gt4",
+    "bmw-m1-procar",
+    "porsche-934-rsr",
+    "vw-scirocco-gtx",
+    "chaparral-2d",
+    "cat04",
+    "ka100",
+    "f12026-car",
+    "vanwall-680",
+    "f1-2007",
+    "liana",
+];
+
+#[test]
+fn the_ts_parity_cars_get_nothing_and_say_so() {
+    let (plain, plain_ffb) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
+    for id in TS_PARITY {
+        assert!(ts_parity(id), "{id}");
+        // No value of any kind
+        assert_eq!(
+            (grip_scale(id), brake_torque_nm(id), chassis_mass_kg(id), drag_scale(id), aero_kit(id), fuel_flow(id), cure_laws(id).len()),
+            (None, None, None, None, None, None, 0),
+            "{id}"
+        );
+        let applied = AppliedCalibration::of(Some(id), lc_sim::PhysicsModel::V4);
+        assert!(!applied.any() && applied.ts_parity, "{id}");
+        let json = applied.to_json();
+        assert_eq!((json["calibrated"].as_bool(), json["tsParity"].as_bool()), (Some(false), Some(true)), "{id}");
+        // Spawned on V4 it runs the config as given, as a car not listed
+        assert_eq!(spawned_config(SimWorld::on_flat_ground(), id), (plain.clone(), plain_ffb), "{id}");
+        // On V3 the readout names the car and nothing else
+        assert!(!AppliedCalibration::of(Some(id), lc_sim::PhysicsModel::V3).ts_parity, "{id} on V3");
+    }
+    // The held cars, the calibrated ones and a car not looked at are not on it
+    for id in ["zonda-c12r", "chaparral-2d-67", "amg-gt3", "bmw-m4-gt3", "lc-gt3", "lc-lmdh", "oreca-07", "lc25", "lc26", "ferrari-488-gte", "porsche-911-rsr", "aston-vantage-gte", "bmw-m6-gt3", "unlisted"] {
+        assert!(!ts_parity(id), "{id}");
+    }
+    // The readout of a car registered under one of them
+    let readout = driven(Some("mtr-496r")).1;
+    assert!(readout.contains(r#""calibrated":false"#) && readout.contains(r#""tsParity":true"#), "{readout}");
 }
