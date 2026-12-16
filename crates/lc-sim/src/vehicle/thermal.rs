@@ -443,7 +443,15 @@ impl VehiclePhysics {
             v *= self.v4_wake.cooling_airflow_multiplier;
         }
         let open = js::max(0.2, 1.0 + COOLANT_RADIATOR_STEP * self.cooling_steps.radiator);
-        let g_ref = (COOLANT_HEAT_SHARE * peak_w) / (80.0 * 1.45);
+        // V4: the radiator is sized for the power the engine delivers (its output cap, where it has one), at a rise of
+        // `COOLANT_V4_DESIGN_RISE_K` over the air at full power and speed; V3 keeps the TS sizing
+        let (peak_w, rise_k) = if self.model == PhysicsModel::V4 {
+            let cap_w = self.config.engine.output_power_cap.as_ref().map_or(f64::INFINITY, |c| c.curve.iter().fold(0.0, |m, p| js::max(m, p[1])) * 1000.0);
+            (js::min(peak_w, cap_w), COOLANT_V4_DESIGN_RISE_K)
+        } else {
+            (peak_w, 80.0)
+        };
+        let g_ref = (COOLANT_HEAT_SHARE * peak_w) / (rise_k * 1.45);
         let g = g_ref * open * (0.25 + 0.75 * js::min(1.6, v / 50.0));
         let heat = COOLANT_HEAT_SHARE * self.ice_mechanical_power_w
             + 0.04 * peak_w * (self.rpm() / js::max(1.0, self.config.gearbox.gears.redline_rpm));

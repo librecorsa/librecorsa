@@ -84,10 +84,10 @@ fn spawned_config(mut w: SimWorld, id: &str) -> (CarPhysicsConfig, f64) {
 }
 
 #[test]
-fn the_gte_cars_get_their_v4_grip_and_brakes_on_v4_only() {
+fn the_gt_cars_get_their_v4_grip_and_brakes_on_v4_only() {
     let base = CarPhysicsConfig::from_json_str(builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json).unwrap();
     assert_eq!(base.chassis.ffb_reference_nm, None);
-    for (id, ky, kx, nm) in [("ferrari-488-gte", 1.25, 0.95, 4940.0), ("porsche-911-rsr", 1.13, 0.90, 4940.0), ("aston-vantage-gte", 1.15, 0.92, 5700.0)] {
+    for (id, ky, kx, nm) in [("ferrari-488-gte", 1.25, 0.95, 4940.0), ("porsche-911-rsr", 1.13, 0.90, 4940.0), ("aston-vantage-gte", 1.15, 0.92, 5700.0), ("bmw-m6-gt3", 1.15, 1.00, 4600.0)] {
         assert_eq!((grip_scale(id), brake_torque_nm(id)), (Some(GripScale { lateral: ky, longitudinal: kx }), Some(nm)));
         let (c, ffb) = spawned_config(SimWorld::on_flat_ground(), id);
         assert_eq!(c.brakes.max_torque_nm, nm, "{id}");
@@ -123,8 +123,11 @@ fn the_gte_cars_get_their_v4_grip_and_brakes_on_v4_only() {
         assert_eq!((grip_scale(id), brake_torque_nm(id), chassis_mass_kg(id)), (None, None, None));
         assert_eq!(spawned_config(SimWorld::on_flat_ground(), id), (unlisted.clone(), ffb), "{id}");
     }
-    // The Ferrari and the Vantage at their real weights; the RSR's config already has it
-    assert_eq!([chassis_mass_kg("ferrari-488-gte"), chassis_mass_kg("aston-vantage-gte"), chassis_mass_kg("porsche-911-rsr")], [Some(1335.0), Some(1330.0), None]);
+    // The Ferrari, the Vantage and the M6 at their real weights; the RSR's config already has it
+    assert_eq!(
+        [chassis_mass_kg("ferrari-488-gte"), chassis_mass_kg("aston-vantage-gte"), chassis_mass_kg("bmw-m6-gt3"), chassis_mass_kg("porsche-911-rsr")],
+        [Some(1335.0), Some(1330.0), Some(1405.0), None]
+    );
     // The AMG keeps its grip and brakes (its mass is its own test); the LMDh has the lateral scale alone
     assert_eq!((grip_scale("amg-gt3"), brake_torque_nm("amg-gt3")), (None, None));
     assert_eq!((grip_scale("lc-lmdh"), brake_torque_nm("lc-lmdh")), (Some(GripScale { lateral: 0.97, longitudinal: 1.0 }), None));

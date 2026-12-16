@@ -246,6 +246,11 @@ pub const COOLANT_RADIATOR_STEP: f64 = 0.12;
 pub const COOLANT_CAPACITY_S: f64 = 85.0;
 /// Coolant and block heat capacity as seconds of the baseline radiator's conductance: its warm-up time constant [est]
 pub const COOLANT_DERATE_FROM_C: f64 = 112.0;
+/// V4: the coolant's rise over the air at full delivered power with the radiator at speed (K). A racing engine holds its
+/// coolant at 80–105 °C in normal running, so a GT3 at race pace on a 35 °C day settles near 90–95 °C, under the
+/// derate; a taped-up radiator or a long tow still takes it past [`COOLANT_DERATE_FROM_C`]. V3 keeps the TS's 80 K,
+/// sized on the power curve's peak
+pub const COOLANT_V4_DESIGN_RISE_K: f64 = 50.0;
 /// Half the skid block's width, for its four contact corners (m)
 pub const PLANK_HALF_WIDTH_M: f64 = 0.15;
 /// The exponential part of a skid's stiffness stops growing past this penetration (m), so a crash stays bounded
