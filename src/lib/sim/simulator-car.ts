@@ -232,6 +232,8 @@ export interface SimulatorCar {
   readonly tyreCompounds?: readonly TireCompound[];
   /** A compound that is a qualifying tyre, which an AI car neither starts a race on nor fits at a stop; absent: none */
   readonly qualifyingCompound?: TireCompound;
+  /** The dry compound the car starts on when V4 drives it (`v4StartCompoundSlot`); absent: its softest */
+  readonly v4StartCompound?: TireCompound;
 
   /** Advance by a render frame */
   step(dtSeconds: number, inputs: Partial<ControlInputs>): unknown;

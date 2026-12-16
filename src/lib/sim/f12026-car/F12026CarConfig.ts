@@ -67,6 +67,18 @@ export function carCompoundSlots(slots: CarPhysicsConfig['compoundSlots']): Comp
   return COMPOUND_SLOT_ORDER.filter((c) => slots[c] !== undefined);
 }
 
+/**
+ * The slot a car starts on when V4 drives it. A car on GT or prototype slicks (its medium slot a `GT3_` or `Proto_`
+ * compound) whose medium is another compound than its softest starts on the medium: those series run one dry compound
+ * an event, and the family's soft is not it. Any other car (F1, road, kart, or one whose slots all hold the same
+ * compound) starts on its softest dry slot, as it does without V4
+ */
+export function v4StartCompoundSlot(slots: CarPhysicsConfig['compoundSlots']): CompoundSlot {
+  const softest = carCompoundSlots(slots)[0];
+  const gtOrProto = /^PhysicsTyreCompound_(GT3|Proto)_/.test(slots.medium);
+  return gtOrProto && slots.medium !== compoundForSlot(slots, softest) ? 'medium' : softest;
+}
+
 /** The physics compound a slot asks for on a car: a slot the car lacks (a super soft) takes its soft */
 export function compoundForSlot(slots: CarPhysicsConfig['compoundSlots'], slot: CompoundSlot): PhysicsTyreCompound {
   return slots[slot] ?? slots.soft;
