@@ -108,9 +108,29 @@ export interface SabHudSnapshot {
   gapLeaderS: number;
   penaltyS: number;
   waterDepthMm: number;
+  /** Body yaw rate (rad/s), pitch and roll (rad) as the frame carries them */
+  yawRateRadS: number;
+  pitchRad: number;
+  rollRad: number;
+  /** Axle ride heights (m) */
+  rideHeightFrontM: number;
+  rideHeightRearM: number;
+  fuelCapacityKg: number;
+  /** The battery's capacity (J); 0 on a car with no ERS */
+  ersCapacityJ: number;
+  ambientTempC: number;
+  trackTempC: number;
   /** [corner FL, FR, RL, RR][inner, mid, outer] */
   tyreSurfaceTempC: Float32Array;
+  /** The carcass liner under the strips (the frame's `tyre_bulk_temp_c`, the same on every strip) */
   tyreBulkTempC: Float32Array;
+  /** Each wheel's carcass as the frame gives it (the tread bulk and the liner by their heat capacities) */
+  tyreCarcassTempC: Float32Array;
+  /**
+   * The tread bulk each strip's grip is read on, [corner][inner, mid, outer] (tyre-grip-temp.ts): until the frame
+   * carries it per strip, the wheel's mean recovered from its carcass and liner (`v4TreadBulkMeanC`) on all three
+   */
+  tyreGripCarcassC: Float32Array;
   tyrePressureKpa: Float32Array;
   brakeDiscTempC: Float32Array;
   brakePadTempC: Float32Array;
@@ -122,6 +142,73 @@ export interface SabHudSnapshot {
   /** Valid radar slots this tick */
   radarCount: number;
   traces: HudTraces;
+}
+
+/** A snapshot with every reading at zero, around the trace rings `traces` (a fresh set when not given) */
+export function createSabHudSnapshot(traces: HudTraces = createHudTraces()): SabHudSnapshot {
+  return {
+    tickSeq: 0,
+    epoch: 0,
+    simTimeS: 0,
+    redlineRpm: 0,
+    shiftRpm: 0,
+    deltaBestS: 0,
+    rackTorqueNm: 0,
+    ffbNorm: 0,
+    wakeDfDeficit: 0,
+    wakeCoolingDeficit: 0,
+    backendMode: 0,
+    physicsVersion: 0,
+    activeCarCount: 0,
+    simStepUs: 0,
+    flagBits: 0,
+    aeroQueueBits: 0,
+    ersMode: 0,
+    overtakeState: 0,
+    ersDeployKw: 0,
+    ersHarvestKw: 0,
+    racePos: 0,
+    raceTotal: 0,
+    gapAheadS: 0,
+    gapBehindS: 0,
+    gapLeaderS: 0,
+    penaltyS: 0,
+    waterDepthMm: 0,
+    yawRateRadS: 0,
+    pitchRad: 0,
+    rollRad: 0,
+    rideHeightFrontM: 0,
+    rideHeightRearM: 0,
+    fuelCapacityKg: 0,
+    ersCapacityJ: 0,
+    ambientTempC: 0,
+    trackTempC: 0,
+    tyreSurfaceTempC: new Float32Array(12),
+    tyreBulkTempC: new Float32Array(12),
+    tyreCarcassTempC: new Float32Array(4),
+    tyreGripCarcassC: new Float32Array(12),
+    tyrePressureKpa: new Float32Array(4),
+    brakeDiscTempC: new Float32Array(4),
+    brakePadTempC: new Float32Array(4),
+    tyreWear: new Float32Array(4),
+    wheelRpm: new Float32Array(4),
+    radar: Array.from({ length: RADAR_CONTACTS }, () => ({ valid: false, relX: 0, relZ: 0, relYaw: 0, pos: 0, lapped: false, lapping: false, sameLapAhead: false, blueFlagged: false, bits: 0 })),
+    radarCount: 0,
+    traces,
+  };
+}
+
+/** Empty 4 s trace rings */
+export function createHudTraces(): HudTraces {
+  return {
+    throttle: new Float32Array(TRACE_LEN),
+    brake: new Float32Array(TRACE_LEN),
+    steer: new Float32Array(TRACE_LEN),
+    latG: new Float32Array(TRACE_LEN),
+    lonG: new Float32Array(TRACE_LEN),
+    head: 0,
+    count: 0,
+  };
 }
 
 /** How the runtime asks for the next display frame (`requestAnimationFrame` by default) */
@@ -296,54 +383,7 @@ export class SabHudRuntime implements HotTelemetrySource {
     if (!Number.isFinite(m.trackProgress)) m.trackProgress = 0;
     this.mirror = m;
 
-    const traces: HudTraces = {
-      throttle: new Float32Array(TRACE_LEN),
-      brake: new Float32Array(TRACE_LEN),
-      steer: new Float32Array(TRACE_LEN),
-      latG: new Float32Array(TRACE_LEN),
-      lonG: new Float32Array(TRACE_LEN),
-      head: 0,
-      count: 0,
-    };
-    this.raw = {
-      tickSeq: 0,
-      epoch: 0,
-      simTimeS: 0,
-      redlineRpm: 0,
-      shiftRpm: 0,
-      deltaBestS: 0,
-      rackTorqueNm: 0,
-      ffbNorm: 0,
-      wakeDfDeficit: 0,
-      wakeCoolingDeficit: 0,
-      backendMode: 0,
-      physicsVersion: 0,
-      activeCarCount: 0,
-      simStepUs: 0,
-      flagBits: 0,
-      aeroQueueBits: 0,
-      ersMode: 0,
-      overtakeState: 0,
-      ersDeployKw: 0,
-      ersHarvestKw: 0,
-      racePos: 0,
-      raceTotal: 0,
-      gapAheadS: 0,
-      gapBehindS: 0,
-      gapLeaderS: 0,
-      penaltyS: 0,
-      waterDepthMm: 0,
-      tyreSurfaceTempC: new Float32Array(12),
-      tyreBulkTempC: new Float32Array(12),
-      tyrePressureKpa: new Float32Array(4),
-      brakeDiscTempC: new Float32Array(4),
-      brakePadTempC: new Float32Array(4),
-      tyreWear: new Float32Array(4),
-      wheelRpm: new Float32Array(4),
-      radar: Array.from({ length: RADAR_CONTACTS }, () => ({ valid: false, relX: 0, relZ: 0, relYaw: 0, pos: 0, lapped: false, lapping: false, sameLapAhead: false, blueFlagged: false, bits: 0 })),
-      radarCount: 0,
-      traces,
-    };
+    this.raw = createSabHudSnapshot();
   }
 
   // -- HotTelemetrySource
@@ -583,6 +623,15 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.verticalG = dv.getFloat32(fb + F.vert_g.offset, true);
     m.fuelKg = dv.getFloat32(fb + F.fuel_kg.offset, true);
     const ersCap = dv.getFloat32(fb + F.ers_capacity_j.offset, true);
+    r.ersCapacityJ = ersCap;
+    r.fuelCapacityKg = dv.getFloat32(fb + F.fuel_capacity_kg.offset, true);
+    r.yawRateRadS = dv.getFloat32(fb + F.yaw_rate_rad_s.offset, true);
+    r.pitchRad = dv.getFloat32(fb + F.pitch_rad.offset, true);
+    r.rollRad = dv.getFloat32(fb + F.roll_rad.offset, true);
+    r.rideHeightFrontM = dv.getFloat32(fb + F.ride_height_front_m.offset, true);
+    r.rideHeightRearM = dv.getFloat32(fb + F.ride_height_rear_m.offset, true);
+    r.ambientTempC = dv.getFloat32(fb + F.ambient_temp_c.offset, true);
+    r.trackTempC = dv.getFloat32(fb + F.track_temp_c.offset, true);
     m.ersBatteryPercent = ersCap > 0 ? (100 * dv.getFloat32(fb + F.ers_energy_j.offset, true)) / ersCap : 0;
     r.ersDeployKw = dv.getFloat32(fb + F.ers_deploy_kw.offset, true);
     r.ersHarvestKw = dv.getFloat32(fb + F.ers_harvest_kw.offset, true);
@@ -642,6 +691,10 @@ export class SabHudRuntime implements HotTelemetrySource {
       }
       const wheelCarcass = dv.getFloat32(fb + F.tyre_carcass_temp_c.offset + c * F.tyre_carcass_temp_c.stride, true);
       const bulk = v4TreadBulkMeanC(wheelCarcass, liner / 3, this.gripSubShare);
+      r.tyreCarcassTempC[c] = wheelCarcass;
+      r.tyreGripCarcassC[c * 3] = bulk;
+      r.tyreGripCarcassC[c * 3 + 1] = bulk;
+      r.tyreGripCarcassC[c * 3 + 2] = bulk;
       const left = c === 0 || c === 2;
       const band = bands[c];
       band[0] = Math.round(gripTempC(bulk, r.tyreSurfaceTempC[c * 3 + (left ? 2 : 0)], brush));
