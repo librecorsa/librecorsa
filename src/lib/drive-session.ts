@@ -566,6 +566,9 @@ const DRIVER_KEYS: ReadonlySet<HeldKeyAction> = new Set(["throttle", "brake", "s
 /** One-shot driving actions: the same whether they come from a key, a pad button or a touch pad */
 export type DriveAction = Exclude<KeyAction, HeldKeyAction> | "mfd" | "hud";
 
+/** The ERS mode every session starts in (the MFD's Race mode, the car's own at load) */
+const SESSION_ERS_MODE = "RAC";
+
 /** A car its driver retired is still sent this long, so every screen hears it is out before it goes (s) */
 const RETIRED_SAID_S = 3;
 
@@ -5770,6 +5773,12 @@ export class DriveSession {
       kbPedalAssist.reset();
       // A standing start or a restart goes out on the tyre the road calls for (unless the player picked one)
       if (reason === "session" || reason === "restart" || reason === "race") this.fitRecommendedTyre(false);
+      // A new session starts in the car's own ERS mode: the one picked in practice no longer runs on into qualifying
+      // (through the tuner, so either physics path takes it)
+      if (reason === "session") {
+        const tuner = physics.getLiveTunerState?.() ?? physics.telemetry.liveTuner;
+        if (tuner?.hasErs && tuner.ersMode !== SESSION_ERS_MODE) this.setLiveTuner({ ersMode: SESSION_ERS_MODE });
+      }
       pitStop.reset(physics.tireCompound);
       pitMissCalled = false;
       pitSpeedingS = 0;
