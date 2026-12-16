@@ -468,6 +468,20 @@ async fn every_request_the_page_sends() {
     assert_eq!(r["type"], "error", "{r}");
     let r = page.ask("teleport", json!({})).await;
     assert_eq!(r["type"], "error", "{r}");
+    // The session by name, race control's calls and the AI track (where each car is on the lap)
+    page.control("setRaceSession", json!({"carIdx": 0, "json": {"session": "qualifying"}})).await;
+    page.control("setRaceControl", json!({"carIdx": 0, "json": {"safetyCar": true, "autoOvertake": false}})).await;
+    let r = page.ask("setRaceControl", json!({"carIdx": 0, "json": {"yellow": true}})).await;
+    assert_eq!(r["type"], "error", "{r}");
+    let ring: Vec<Value> = (0..64)
+        .map(|i| {
+            let a = f64::from(i) * std::f64::consts::TAU / 64.0;
+            json!({"p": [100.0 * lc_math::det64::cos(a), 0.0, 100.0 * lc_math::det64::sin(a)], "w": 12.0})
+        })
+        .collect();
+    page.control("loadAiTrack", json!({"json": {"metadata": {"lengthMeters": 628.3}, "samples": ring}})).await;
+    let r = page.ask("loadAiTrack", json!({"json": {"metadata": {"lengthMeters": 628.3}, "samples": []}})).await;
+    assert_eq!(r["type"], "error", "{r}");
     page.control("step", json!({"steps": 5})).await;
     assert_eq!(page.control("stateHash", json!({})).await["hex"].as_str().map(str::len), Some(64));
 }

@@ -5,6 +5,8 @@
 //! - no recharge limit behind the safety car in Low Grip (C5.2.10)
 //! - the out-lap's recharge outside a race (C5.2.10, the sheet's "out laps other than in Race")
 //! - the lap ending at the pit entry (C5.2.2)
+//! - a gearshift leaving the driver maximum power demand on its ramp (C5.12.6; C5.12.7's exception is the ERS-K's
+//!   power, V4)
 
 use lc_sim::config::CarPhysicsConfig;
 use lc_sim::ers_2026::{
@@ -133,4 +135,37 @@ fn the_lap_ends_at_the_pit_entry() {
     (c.lap_harvest_j, c.lap_deploy_j) = (3.0e6, 2.0e6);
     c.end_lap_at_pit_entry();
     assert_eq!((c.lap_harvest_j, c.lap_deploy_j), (0.0, 0.0));
+}
+
+/// Flat out at 280 km/h with the management cutting from 300 kW: the demand ramps down at 100 kW/s. A gearshift in the
+/// middle drops it to the target at once on V3's reading; on V4's it stays on the ramp (C5.12.6 has no gearshift
+/// exception) and carries on down from where it was after the shift.
+#[test]
+fn a_gearshift_leaves_the_demand_on_its_ramp() {
+    let trace = |ramps: bool| -> Vec<f64> {
+        let mut e = Ers2026Control::default();
+        let free = ErsStepInput { value_s_per_mj: 9.0, ..cutting(280.0) };
+        // Deploying freely, then the management cuts
+        for _ in 0..1000 {
+            e.last_dc_w = e.step(&free);
+        }
+        let mut out = Vec::new();
+        for k in 0..1000 {
+            let shifting = (300..330).contains(&k);
+            let i = ErsStepInput { shifting, demand_ramps_through_shift: ramps, ..cutting(280.0) };
+            e.last_dc_w = e.step(&i);
+            out.push(e.deploy_ceiling_w);
+        }
+        out
+    };
+    let (v3, v4) = (trace(false), trace(true));
+    // Before the shift both ramp down together, no faster than 100 kW/s after the first cut and its 1 s hold
+    assert_eq!(v3[..300], v4[..300]);
+    assert_eq!(v3[300], 0.0, "V3: the shift drops the demand to the target");
+    for k in 300..1000 {
+        if k > 0 && v4[k - 1] > 100_000.0 {
+            assert!(v4[k - 1] - v4[k] <= 100_000.0 * 0.002 + 1e-6, "step {k}: {} -> {}", v4[k - 1], v4[k]);
+        }
+    }
+    assert!(v4[329] > 100_000.0, "V4: still on the ramp at the shift's end ({:.0} W)", v4[329]);
 }

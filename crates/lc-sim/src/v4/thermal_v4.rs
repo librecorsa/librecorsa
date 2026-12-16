@@ -108,7 +108,7 @@ pub fn cure_grip(xi: f64, p: &CureParams) -> f64 {
 /// Blistering of the tread (its graining is V3's law, run by the vehicle on these temperatures).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TreadConditionParams {
-    /// Bulk temperature above which the tread blisters (°C).
+    /// Temperature of the hottest bulk band above which the tread blisters (°C).
     pub blister_onset_c: f64,
     /// Blister growth per kelvin over the onset (1/(K·s)).
     pub blister_rate: f64,
@@ -124,6 +124,10 @@ pub fn blister_cliff_grip(blister: f64, p: &TreadConditionParams) -> f64 {
     1.0 - p.blister_cliff_loss * smoothstep(blister, p.blister_cliff[0], p.blister_cliff[1])
 }
 
+/// What the hottest of the three bands may run over the single core temperature V3's blister threshold is set
+/// for (K): half the 20 °C inside-to-outside spread a racing slick's maker allows on a hot tyre, the band at the
+/// edge of a within-spec spread around a core at that threshold.
+pub const BLISTER_BAND_SPREAD_K: f64 = 10.0;
 /// The blister cliff's span in blister level.
 pub const BLISTER_CLIFF: [f64; 2] = [0.35, 0.55];
 /// Grip lost over the blister cliff.
@@ -252,7 +256,7 @@ impl ThermalV4Params {
             optimal_psi: rt.data.pressure_data.optimal_psi,
             cure: rt.v4_cure,
             tread: TreadConditionParams {
-                blister_onset_c: rt.grain.blister_above,
+                blister_onset_c: rt.grain.blister_above + BLISTER_BAND_SPREAD_K,
                 blister_rate: 0.0035,
                 blister_cliff: BLISTER_CLIFF,
                 blister_cliff_loss: BLISTER_CLIFF_LOSS,

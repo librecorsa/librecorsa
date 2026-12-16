@@ -136,6 +136,38 @@ fn sign_or_one(x: f64) -> f64 {
 }
 
 impl AiTrack {
+    /// The AI track of a circuit's track data (its `samples` and `metadata.lengthMeters`, as hosted):
+    ///
+    /// ```json
+    /// {"metadata": {"lengthMeters": 5338}, "samples": [{"p": [x, y, z], "w": 14.2, "b": 0.01, "kL": 1, "kR": 0}, ...]}
+    /// ```
+    ///
+    /// `b` (banking, rad), `kL` and `kR` (a kerb: 1) are optional; other fields are ignored.
+    ///
+    /// # Errors
+    /// Not JSON, a sample of the wrong shape, fewer than 4 samples, or a length that is not a positive number.
+    pub fn from_track_data_json(json: &str) -> Result<Self, String> {
+        use lc_sim::serde_json::{self, Value};
+        let v: Value = serde_json::from_str(json).map_err(|e| format!("track data: {e}"))?;
+        let length_m = v.pointer("/metadata/lengthMeters").and_then(Value::as_f64).ok_or("track data: metadata.lengthMeters is not a number")?;
+        let list = v.get("samples").and_then(Value::as_array).ok_or("track data: samples is not a list")?;
+        let mut samples = Vec::with_capacity(list.len());
+        for (i, s) in list.iter().enumerate() {
+            let bad = || format!("track data: sample {i} is not {{p: [x, y, z], w, b?, kL?, kR?}}");
+            let p = s.get("p").and_then(Value::as_array).filter(|p| p.len() == 3).ok_or_else(bad)?;
+            let n = |x: &Value| x.as_f64().filter(|x| x.is_finite());
+            let (x, y, z) = (n(&p[0]).ok_or_else(bad)?, n(&p[1]).ok_or_else(bad)?, n(&p[2]).ok_or_else(bad)?);
+            let width = s.get("w").and_then(n).ok_or_else(bad)?;
+            let bank_rad = match s.get("b") {
+                None => 0.0,
+                Some(b) => n(b).ok_or_else(bad)?,
+            };
+            let kerb = |k: &str| s.get(k).and_then(Value::as_u64) == Some(1);
+            samples.push(CenterlineSample { x, y, z, width, bank_rad, kerb_l: kerb("kL"), kerb_r: kerb("kR") });
+        }
+        Self::from_centerline(&samples, length_m).ok_or_else(|| "track data: fewer than 4 samples, or a length that is not > 0".to_string())
+    }
+
     /// `aiTrackFor`: the grid of a lap `length_m` long from its evenly spaced centreline `samples` (read between them
     /// as `getSampleAtDistance` does: positions, width and banking linearly, a kerb from the nearer sample). `None`
     /// for fewer than 4 samples or a length that is not a positive finite number.

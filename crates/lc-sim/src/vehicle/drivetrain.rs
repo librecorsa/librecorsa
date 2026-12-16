@@ -742,6 +742,7 @@ impl VehiclePhysics {
                         _ => F1_2026_ERS.limit_free_below_kmh,
                     },
                     min_cut_w,
+                    demand_ramps_through_shift: self.model == PhysicsModel::V4,
                 };
                 let (deploy_eff, harvest_eff) = (ers.deploy_efficiency, ers.harvest_efficiency);
                 let e26 = self.ers2026.as_mut().expect("ers2026");

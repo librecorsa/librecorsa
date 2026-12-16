@@ -18,8 +18,8 @@
 //!         speedMs}, set_driver_aids {car_idx, json} (ack {applied: true}), setWaterMm {waterMm},
 //!         setAirDensity {rho}, setWind {windXMs, windZMs}, initTrackEvolution {trackLengthM, baseTrackTempC},
 //!         loadCircuit {json}, setOvertakingRules {carIdx, rules}, setFuelUse {carIdx, on}, setWeather {carIdx, json},
-//!         setTyres {carIdx, json}, setAero {carIdx, json}, setRaceSession {carIdx, json}, setLiveControls {carIdx,
-//!         json}, setDamageLevel {carIdx, level}, v4Coverage {carIdx}, step {steps}, stateHash, stop {zeroForce}   (a `json` is text or the
+//!         setTyres {carIdx, json}, setAero {carIdx, json}, setRaceSession {carIdx, json}, setRaceControl {carIdx,
+//!         json}, loadAiTrack {json}, setLiveControls {carIdx, json}, setDamageLevel {carIdx, level}, v4Coverage {carIdx}, step {steps}, stateHash, stop {zeroForce}   (a `json` is text or the
 //!         object itself)
 //! sidecar {type:"ack", id, ...} (step: tickSeq; stateHash: hex; v4Coverage: coverage, the parts of V4 the car
 //!         runs, `SimWorld::v4_coverage_json`'s object) or {type:"error", id, message}
@@ -363,6 +363,14 @@ impl Session {
             }
             "setRaceSession" => {
                 w.set_race_session_json(index(m, "carIdx")?, &json_text(m, "setRaceSession")?)?;
+                Ok(json!({}))
+            }
+            "setRaceControl" => {
+                w.set_race_control_json(index(m, "carIdx")?, &json_text(m, "setRaceControl")?)?;
+                Ok(json!({}))
+            }
+            "loadAiTrack" => {
+                w.load_ai_track_json(&json_text(m, "loadAiTrack")?)?;
                 Ok(json!({}))
             }
             "setLiveControls" => {

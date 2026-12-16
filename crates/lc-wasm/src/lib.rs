@@ -233,13 +233,32 @@ impl WasmSimWorld {
         self.world.set_aero_json(car_idx as usize, json).map_err(|e| JsValue::from_str(&e))
     }
 
-    /// Whether grid place `car_idx`'s car races (`SimWorld::set_race_session_json`): `{inRace?, timeTrial?}`, as
-    /// text.
+    /// Whether grid place `car_idx`'s car races, and its session (`SimWorld::set_race_session_json`): `{inRace?,
+    /// timeTrial?}` or `{session: "practice" | "qualifying" | "timeTrial" | "race"}`, as text.
     ///
     /// # Errors
     /// A bad index or session.
     pub fn set_race_session_json(&mut self, car_idx: u32, json: &str) -> Result<(), JsValue> {
         self.world.set_race_session_json(car_idx as usize, json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Race control's calls on grid place `car_idx` (`SimWorld::set_race_control_json`), a patch as text:
+    /// `{aidsLocked?, safetyCar?, pitLane?, autoOvertake?}`.
+    ///
+    /// # Errors
+    /// A bad index or JSON.
+    pub fn set_race_control_json(&mut self, car_idx: u32, json: &str) -> Result<(), JsValue> {
+        self.world.set_race_control_json(car_idx as usize, json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// The AI track from the circuit's track data (`SimWorld::load_ai_track_json`): `{metadata: {lengthMeters},
+    /// samples: [{p, w, b?, kL?, kR?}]}`, as text. Where each car is on the lap comes from it: the circuit's zones,
+    /// energy sectors and Overtake lines.
+    ///
+    /// # Errors
+    /// Track data that does not build an AI track.
+    pub fn load_ai_track_json(&mut self, json: &str) -> Result<(), JsValue> {
+        self.world.load_ai_track_json(json).map_err(|e| JsValue::from_str(&e))
     }
 
     /// Grid place `car_idx`'s cockpit dials turned while driving (`SimWorld::set_live_controls_json`), as text:

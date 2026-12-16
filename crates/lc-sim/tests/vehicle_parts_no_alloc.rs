@@ -228,6 +228,7 @@ fn steps_and_evaluations_allocate_nothing() {
             superclip_room_j: 4e6 * t,
             slow_below_kmh: 210.0,
             min_cut_w: 0.0,
+            demand_ramps_through_shift: i % 7 == 0,
         });
         ers.last_dc_w = dc;
         if i % 20_000 == 0 {
