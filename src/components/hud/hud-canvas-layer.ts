@@ -14,6 +14,8 @@
  * No DOM at import, no three.js, no allocation per frame beyond the labels' strings.
  */
 import { RADAR_CONTACTS, TRACE_LEN, type SabHudRuntime } from "./sab-hud-source";
+import { tyreHeatColor } from "./hud-format";
+import { tokenColor } from "@/components/ui/token-color";
 
 /** The Canvas 2D calls the layer makes */
 export interface Canvas2DLike {
@@ -104,25 +106,42 @@ const COLOR = {
   gTrail: "rgba(255,210,59,0.35)",
 } as const;
 
-/** Tyre surface colour ramp (°C): cold blue, working green, hot red */
-const TYRE_STOPS: readonly [number, number, number, number][] = [
-  [40, 59, 139, 255],
-  [80, 43, 212, 107],
-  [100, 43, 212, 107],
-  [120, 255, 165, 59],
-  [140, 255, 59, 59],
-];
-/** Pre-built colour strings for each whole degree 0..160 °C (no string built per frame) */
-const TYRE_COLORS: string[] = Array.from({ length: 161 }, (_, t) => {
-  let i = 0;
-  while (i < TYRE_STOPS.length - 1 && t > TYRE_STOPS[i + 1][0]) i++;
-  const a = TYRE_STOPS[i];
-  const b = TYRE_STOPS[Math.min(i + 1, TYRE_STOPS.length - 1)];
-  const k = b[0] === a[0] ? 0 : Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0])));
-  const c = (j: number) => Math.round(a[j] + (b[j] - a[j]) * k);
-  return `rgb(${c(1)},${c(2)},${c(3)})`;
-});
-const tyreColor = (c: number) => TYRE_COLORS[Math.min(160, Math.max(0, Math.round(Number.isFinite(c) ? c : 0)))];
+/** The window `tyreHeatColor` colours against when the telemetry gives none (its own default) */
+const TYRE_WINDOW_FALLBACK: readonly [number, number] = [85, 105];
+/**
+ * Each whole degree 0..160 °C's tread colour against the fitted compound's working window, as the other tyre widgets
+ * colour it (hud-format.ts `tyreHeatColor`: cold below the window, ideal in it, caution then hot above it, in the
+ * palette's tokens). Made again only when the window or the palette changes, so no string is built per frame
+ */
+class TyreColours {
+  private lo = Number.NaN;
+  private hi = Number.NaN;
+  private readonly tokens: string[] = ["", "", "", ""];
+  private readonly table: string[] = new Array<string>(161).fill("");
+
+  /** The table for this frame's window; `of` then reads it */
+  use(range: readonly [number, number] | undefined): void {
+    const [lo, hi] = range ?? TYRE_WINDOW_FALLBACK;
+    const tk = this.tokens;
+    const cold = tokenColor("cold");
+    const ideal = tokenColor("ideal");
+    const caution = tokenColor("caution");
+    const hot = tokenColor("hot");
+    if (lo === this.lo && hi === this.hi && cold === tk[0] && ideal === tk[1] && caution === tk[2] && hot === tk[3]) return;
+    this.lo = lo;
+    this.hi = hi;
+    tk[0] = cold;
+    tk[1] = ideal;
+    tk[2] = caution;
+    tk[3] = hot;
+    const w: [number, number] = [lo, hi];
+    for (let t = 0; t <= 160; t++) this.table[t] = tyreHeatColor(t, w);
+  }
+
+  of(tempC: number): string {
+    return this.table[Math.min(160, Math.max(0, Math.round(Number.isFinite(tempC) ? tempC : 0)))];
+  }
+}
 /** Brake glow alpha steps (disc 200..1000 °C) */
 const BRAKE_GLOW: string[] = Array.from({ length: 21 }, (_, i) => `rgba(255,${Math.round(120 - i * 4)},40,${(i / 20) * 0.85})`);
 const brakeGlow = (c: number) => BRAKE_GLOW[Math.min(20, Math.max(0, Math.round(((c - 200) / 800) * 20)))];
@@ -310,13 +329,20 @@ export class HudCanvasLayer {
     ctx.fill();
   }
 
-  /** 4. Each tyre as three strips (left to right as seen from behind) over its brake disc's glow */
+  private readonly tyreColours = new TyreColours();
+
+  /**
+   * 4. Each tyre as three strips (left to right as seen from behind) over its brake disc's glow, coloured against the
+   * fitted compound's working window
+   */
   private drawTyres(r: HudRect): void {
     this.panel(r);
     const ctx = this.ctx;
     const t = this.runtime.getSnapshot();
     const raw = this.runtime.raw;
     const bands = t.tireBandTempsC;
+    const colours = this.tyreColours;
+    colours.use(t.tireOptimalTempC);
     const tw = r.w * 0.22;
     const th = r.h * 0.3;
     ctx.font = this.tyreFont(th);
@@ -328,7 +354,7 @@ export class HudCanvasLayer {
       ctx.fillRect(x - tw * 0.15, y - th * 0.08, tw * 1.3, th * 1.16);
       const sw = tw / 3;
       for (let s = 0; s < 3; s++) {
-        ctx.fillStyle = tyreColor(bands ? bands[c][s] : t.tireTempsC[c]);
+        ctx.fillStyle = colours.of(bands ? bands[c][s] : t.tireTempsC[c]);
         ctx.fillRect(x + s * sw, y, sw - 1, th);
       }
       ctx.fillStyle = COLOR.text;
