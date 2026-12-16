@@ -9,6 +9,7 @@ import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "./track-d
 import type { V4FieldCar } from "./sim/v4-field-car";
 import type { V4DriveController } from "./v4-drive-controller";
 import { aiTrackJson, fieldLine, V4FieldLink, type V4FieldSession } from "./v4-field-link";
+import { CarStatusEntry, FieldCommand, FieldCommandView, FieldFrame, IncidentEntry, SAB_FIELD_CMD_OFFSET, SimSharedBufferView } from "./sim/transport/abi";
 
 let failures = 0;
 let checks = 0;
@@ -26,17 +27,27 @@ setActiveTrack(id, JSON.parse(readFileSync(new URL(`../../public/tracks/${id}/tr
 const track = getActiveTrackData(1200);
 
 /** A fake V4 session: `has` lists the world calls this sim has; every call is logged in order */
-function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set()) {
+function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(), results: Record<string, number> = {}) {
   const calls: string[] = [];
   const warned: string[] = [];
+  // A real buffer: the field command is written into it, field frames are published from it
+  const view = SimSharedBufferView.create(false);
+  let commands = 0;
   const controller = {
-    transport: { view: { load: () => 7 } },
+    transport: {
+      view,
+      writeFieldCommand(write: (c: FieldCommandView) => void) {
+        commands++;
+        write(new FieldCommandView(view.view));
+        return true;
+      },
+    },
     coordinator: null,
     async fieldCall(name: string, args: readonly unknown[]) {
       // The first number given (a grid place, a line id), else how many arguments
       calls.push(`${name}(${typeof args[0] === "number" ? args[0] : args.length})`);
       if (refuses.has(name)) throw new Error("RuntimeError: memory access out of bounds");
-      return has.has(name) ? { applied: true, result: null } : { applied: false, result: null };
+      return has.has(name) ? { applied: true, result: results[name] ?? null } : { applied: false, result: null };
     },
     async registerCarConfigJson(code: number) {
       calls.push(`register(${code})`);
@@ -47,7 +58,7 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set())
   };
   const session: V4FieldSession = { controller: controller as unknown as V4DriveController, ready: true, drawnLeadS: 0, carPoseLive: true };
   const quiet = { info: () => undefined, warn: (...a: unknown[]) => void warned.push(a.map(String).join(" ")) };
-  return { calls, warned, link: new V4FieldLink(() => session, track, quiet) };
+  return { calls, warned, view, commands: () => commands, link: new V4FieldLink(() => session, track, quiet) };
 }
 /** What `place` reads of a field car */
 const car = (s: number) => {
@@ -56,7 +67,7 @@ const car = (s: number) => {
 };
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-const ALL = new Set(["load_ai_track_json", "load_ai_line", "enable_ai_driver", "set_car_hold", "retire_car"]);
+const ALL = new Set(["load_ai_track_json", "load_ai_line", "load_pit_lane_json", "enable_ai_driver", "set_car_hold", "retire_car"]);
 
 async function main(): Promise<void> {
   // 1. A sim with the field calls: AI track and line once, then each car and its driver, in order
@@ -66,8 +77,8 @@ async function main(): Promise<void> {
     link.place(4, car(120));
     await settle();
     await settle();
-    check("1. the AI track and the line go once, before the first car", calls.slice(0, 2).join() === "load_ai_track_json(1),load_ai_line(1)", calls.join());
-    check("1. each car spawned, then its driver", calls.slice(2).join() === "spawn(3),enable_ai_driver(3),spawn(4),enable_ai_driver(4)", calls.join());
+    check("1. the AI track, the line and the pit lane go once, before the first car", calls.slice(0, 3).join() === "load_ai_track_json(1),load_ai_line(1),load_pit_lane_json(1)", calls.join());
+    check("1. each car spawned, then its driver", calls.slice(3).join() === "spawn(3),enable_ai_driver(3),spawn(4),enable_ai_driver(4)", calls.join());
     check("1. counted", link.stats.spawns === 2 && link.stats.drivers === 2 && link.stats.lacking.length === 0, JSON.stringify(link.stats));
     check("1. a driven car with no hold may be put back when stuck", link.recoverable(3) && link.recoverable(4));
     check("1. a grid place with no car may not", !link.recoverable(5));
@@ -133,6 +144,64 @@ async function main(): Promise<void> {
     check("8. a refused call is not taken for a missing one", !link.stats.lacking.includes("set_car_hold"));
   }
 
+  // 9. Each frame: the field's targets go to V4's drivers (no cap and no bias as NaN, the bias held to ±6 m, the
+  // player's place never), and V4's field frame comes back: each place's flags, damage and laps, and each contact once
+  {
+    const { view, link, commands } = rig(ALL);
+    link.place(3, car(100));
+    for (let k = 0; k < 3; k++) await settle();
+    link.capMs[3] = 12.5;
+    link.biasM[3] = 9;
+    link.capMs[4] = Infinity;
+    link.biasM[4] = -1.25;
+    link.capMs[0] = 3;
+    link.frame();
+    const at = (f: typeof FieldCommand.f.cap_ms, i: number) => view.view.getFloat32(SAB_FIELD_CMD_OFFSET + f.offset + i * 4, true);
+    check("9. a command written once a frame", commands() === 1 && link.stats.commands === 1);
+    check("9. car 3: its cap, its bias held to +6 m", at(FieldCommand.f.cap_ms, 3) === 12.5 && at(FieldCommand.f.line_bias_m, 3) === 6, `${at(FieldCommand.f.cap_ms, 3)} ${at(FieldCommand.f.line_bias_m, 3)}`);
+    check("9. car 4: no cap (Infinity) is NaN, its bias as set", Number.isNaN(at(FieldCommand.f.cap_ms, 4)) && at(FieldCommand.f.line_bias_m, 4) === -1.25);
+    check("9. the player's place and empty places: NaN", Number.isNaN(at(FieldCommand.f.cap_ms, 0)) && Number.isNaN(at(FieldCommand.f.cap_ms, 7)) && Number.isNaN(at(FieldCommand.f.line_bias_m, 7)));
+
+    /** Publishes a field frame: car 3's flags, damage and laps, and contacts [from, total) in the ring */
+    const publish = (flags: number, total: number, from = Math.max(0, total - 32)) => {
+      const slot = view.backSlot("field");
+      const base = view.fieldOffset(slot);
+      const dv = view.view;
+      new Uint8Array(view.buffer, base, FieldFrame.size).fill(0);
+      dv.setUint32(base + FieldFrame.f.incident_total.offset, total, true);
+      const c3 = base + FieldFrame.f.cars.offset + 3 * CarStatusEntry.size;
+      dv.setUint32(c3 + CarStatusEntry.f.flags.offset, flags, true);
+      dv.setFloat32(c3 + CarStatusEntry.f.damage_overall.offset, 0.25, true);
+      dv.setUint16(c3 + CarStatusEntry.f.laps.offset, 4, true);
+      for (let k = from; k < total; k++) {
+        const e = base + FieldFrame.f.incidents.offset + (k % 32) * IncidentEntry.size;
+        dv.setUint8(e + IncidentEntry.f.car_a.offset, 3);
+        dv.setUint8(e + IncidentEntry.f.car_b.offset, k % 2 ? 255 : 5);
+        dv.setFloat32(e + IncidentEntry.f.impact_ms.offset, k, true);
+      }
+      view.publish("field", slot);
+    };
+    const seen: number[][] = [];
+    link.onIncident = (a, b, kind, sev, impact) => void seen.push([a, b, kind, sev, impact]);
+    publish(1 | (1 << 8), 3);
+    link.frame();
+    check("9. car 3's status read: flags, damage, laps", link.carFlags[3] === (1 | (1 << 8)) && link.carDamage[3] === 0.25 && link.carLaps[3] === 4 && link.carFlags[2] === 0);
+    check("9. the race's first 3 contacts, oldest first", seen.map((x) => x[4]).join() === "0,1,2" && seen[1][1] === 255 && seen[0][1] === 5, JSON.stringify(seen));
+    link.frame();
+    check("9. the same frame again: nothing handed on twice", seen.length === 3 && link.stats.fieldFrames === 1);
+    publish(0, 40);
+    link.frame();
+    check("9. 37 more, past the ring's 32: the 32 it holds, 5 counted as missed", seen.length === 35 && seen[3][4] === 8 && seen.at(-1)![4] === 39 && link.stats.incidentsMissed === 5, `${seen.length} ${seen[3]?.[4]} ${link.stats.incidentsMissed}`);
+    publish(0, 2);
+    link.frame();
+    check("9. fewer than read (a restore): read again from the ring's start", seen.length === 37 && seen.at(-1)![4] === 1, `${seen.length}`);
+    // Out of the race: taken out of V4 once
+    link.retire(3);
+    link.retire(3);
+    await settle();
+    check("9. retire_car sent once", link.stats.retired === 1);
+  }
+
   // 6. What goes to V4: the AI track's samples and the line, evenly along the lap
   {
     const j = JSON.parse(aiTrackJson(track)) as { metadata: { lengthMeters: number }; samples: { p: number[]; w: number }[] };
@@ -142,6 +211,36 @@ async function main(): Promise<void> {
     let ok = line.length === j.samples.length * 2;
     for (let i = 1; ok && i < line.length / 2; i++) ok = line[i * 2] > line[i * 2 - 2] && Number.isFinite(line[i * 2 + 1]);
     check("6. the line: [s, n] pairs, s rising, n finite", ok);
+  }
+
+  // 10. Flashback (M3): the slots asked once, saves held once V4 has them (a newer save supersedes), a restore drops
+  // waiting places, sends none until the next frame, and follows each car again from the poses after it
+  {
+    const SNAP = new Set([...ALL, "snapshot_capacity", "snapshot_save", "snapshot_restore"]);
+    const { calls, link, view } = rig(SNAP, new Set(), { snapshot_capacity: 140 });
+    link.place(2, car(60));
+    for (let k = 0; k < 4; k++) await settle();
+    link.frame();
+    link.frame();
+    await settle();
+    check("10. snapshot_capacity asked once: 140 slots", link.snapshotSlots === 140 && calls.filter((c) => c.startsWith("snapshot_capacity")).length === 1, calls.join());
+    link.snapshotSave(7);
+    check("10. not held before V4 answers", !link.snapshotHeld(7));
+    await settle();
+    check("10. held once it has", link.snapshotHeld(7) && calls.at(-1) === "snapshot_save(7)");
+    link.snapshotSave(200);
+    check("10. no save past the slots", calls.at(-1) === "snapshot_save(7)");
+    check("10. no restore of a slot it doesn't hold", !link.snapshotRestore(9));
+    const spawnsBefore = link.stats.spawns;
+    check("10. a restore is sent", link.snapshotRestore(7));
+    link.place(2, car(500));
+    for (let k = 0; k < 4; k++) await settle();
+    check("10. a place during the rewind is not sent", link.stats.spawns === spawnsBefore && calls.at(-1) === "snapshot_restore(7)", calls.join());
+    link.frame();
+    link.place(2, car(700));
+    for (let k = 0; k < 4; k++) await settle();
+    check("10. after the next frame, places go again", link.stats.spawns === spawnsBefore + 1, calls.join());
+    void view;
   }
 
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 field link checks passed.`);
