@@ -293,7 +293,9 @@ for (const vehicle of ['amg-gt3', 'lc26'] as VehicleModelId[]) {
   check(`${vehicle}: the race is run to the flag`, finished.length >= cars.length - 1, `${finished.length} of ${cars.length} cars took the flag`);
   check(
     `${vehicle}: cars far from the player ran on the Tier 3 rail (its burn covered too)`,
-    tierS.some((s) => s > lap.lapS),
+    // (long enough for its burn to count, not a whole lap: since the AI's pace fixes of #530 the LC26 field stays
+    // nearer the player and its longest spell on the rail is about a minute)
+    tierS.some((s) => s > 20),
     `${tierS.filter((s) => s > 0).length} cars, up to ${Math.max(...tierS).toFixed(0)} s`
   );
   const burnt = cars.map((c, i) => start[i] - fuelOf(c.sim));
