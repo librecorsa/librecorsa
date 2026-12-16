@@ -248,13 +248,14 @@ interface Rig {
   end(): void;
 }
 
-function rig(opts: { shared: boolean; mode: "mt" | "st"; autoStep: boolean; module?: SimWasmModule }): Rig {
+function rig(opts: { shared: boolean; mode: "mt" | "st"; autoStep: boolean; module?: SimWasmModule; now?: () => number }): Rig {
   const ch = new MessageChannel();
   let closed = 0;
   let terminated = false;
   const mod = opts.module ?? fakeModule();
   createWasmWorkerCore(ch.port2 as unknown as WorkerPortLike, {
     loadOptions: { importModule: async () => mod, capabilities: opts.mode === "mt" ? MT_CAPS : { ...MT_CAPS, mtCapable: false, simd128: false }, threads: 4 },
+    ...(opts.now ? { now: opts.now } : {}),
     close: () => {
       closed++;
       ch.port2.close();
@@ -320,7 +321,9 @@ const steerAt = (i: number) => Math.fround(Math.sin(i / 50) * 0.5);
 
 /** Sets the rig up and drives 600 lockstep ticks; returns the final state hash */
 async function sixHundred(label: string, shared: boolean, mode: "mt" | "st"): Promise<string> {
-  const r = rig({ shared, mode, autoStep: false });
+  // A clock 0.25 ms on at each reading: a one-step batch is timed at 250 µs a step
+  let clockMs = 0;
+  const r = rig({ shared, mode, autoStep: false, now: () => (clockMs += 0.25) });
   const t = r.transport;
   try {
     const ready = await t.init();
@@ -406,6 +409,7 @@ async function sixHundred(label: string, shared: boolean, mode: "mt" | "st"): Pr
     check(`${label}: 600 lockstep ticks`, lockstep === 600, `${lockstep}`);
     check(`${label}: HUD saw each tick's command`, echo === 600 && hud.stats.updates === 600 && hud.stats.torn === 0 && notified === 600, `${echo} ${JSON.stringify(hud.stats)} ${notified}`);
     check(`${label}: HUD backend stamped`, hud.raw.backendMode === (mode === "mt" ? BACKEND_MODE.WASM_MT : BACKEND_MODE.WASM_ST) && hud.raw.physicsVersion === 9 && hud.raw.activeCarCount === 2);
+    check(`${label}: HUD has the worker's step time (µs a fixed step)`, hud.raw.simStepUs === 250, String(hud.raw.simStepUs));
     check(`${label}: render bridge: 600 pose and flux updates`, bridge.stats.poseUpdates === 600 && bridge.stats.fluxUpdates === 600 && bridge.stats.torn === 0, JSON.stringify(bridge.stats));
     const p0 = bridge.poses[0];
     check(`${label}: poses`, p0.valid && p0.carIndex === 0 && Math.abs(p0.pos[0] - (1 + 50 * 1.2)) < 1e-9 && bridge.poses[1].valid && Math.abs(bridge.poses[1].pos[0] - (-10 + 40 * 1.2)) < 1e-9 && !bridge.poses[2].valid);

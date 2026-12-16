@@ -119,12 +119,14 @@ export interface WasmWorkerDeps {
   waitWake?: (sab: SimSharedBufferView, seen: number) => Promise<unknown>;
   /** Ends the worker after `dispose` (default: nothing; the bound worker calls `self.close`) */
   close?: () => void;
+  /** The clock the step batches are timed by (ms; default `performance.now`) */
+  now?: () => number;
 }
 
 export interface WasmWorkerCore {
   /** Settles once every message received so far is handled (tests) */
   idle(): Promise<void>;
-  readonly stats: { steps: number; stepCalls: number; commands: number; frames: number };
+  readonly stats: { steps: number; stepCalls: number; commands: number; frames: number; stepUsSum: number; stepUsMax: number };
 }
 
 interface Msg {
@@ -147,6 +149,7 @@ const CMD_DT_AT = InputCommand.f.frame_dt_s.offset;
 const BACKEND_MODE_AT = HudFrame.f.backend_mode.offset;
 const CMD_WALL_AT = InputCommand.f.wall_ms.offset;
 const HUD_WALL_AT = HudFrame.f.wall_ms.offset;
+const HUD_STEP_US_AT = HudFrame.f.sim_step_us.offset;
 const IMAGE_FFB_COUNT_AT = H.ffb_write_idx.offset;
 
 function defaultWaitWake(sab: SimSharedBufferView, seen: number): Promise<unknown> {
@@ -208,7 +211,8 @@ function carIndex(v: unknown): number {
 export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps = {}): WasmWorkerCore {
   const load = deps.loadSimWasm ?? loadSimWasm;
   const waitWake = deps.waitWake ?? defaultWaitWake;
-  const stats = { steps: 0, stepCalls: 0, commands: 0, frames: 0 };
+  const stats = { steps: 0, stepCalls: 0, commands: 0, frames: 0, stepUsSum: 0, stepUsMax: 0 };
+  const now = deps.now ?? (() => performance.now());
 
   // The world's image, and the page's buffer (shared) or none (copy mode)
   const image = new Uint8Array(SAB_TOTAL_BYTES);
@@ -242,13 +246,19 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
     if (!world || dead) throw dead ?? new RequestError("not-ready", "no world");
     imageDv.setUint32(IMAGE_FFB_COUNT_AT, 0, true);
     let tick: number;
+    const t0 = now();
     try {
       tick = world.step_500hz(image, steps) >>> 0;
     } catch (err) {
       fatal(err);
     }
+    // The batch's wall time a fixed step (µs): the world leaves the field 0, the page's perf readout and gate read it
+    const stepUs = ((now() - t0) * 1000) / steps;
     stats.steps += steps;
     stats.stepCalls++;
+    stats.stepUsSum += stepUs * steps;
+    if (stepUs > stats.stepUsMax) stats.stepUsMax = stepUs;
+    imageDv.setFloat32(SAB_HUD_OFFSET + HUD_STEP_US_AT, stepUs, true);
     imageDv.setUint32(SAB_HUD_OFFSET + BACKEND_MODE_AT, backendMode, true);
     // The page's frame time of the command these steps ran (V4 leaves the field 0): the page finds the frame a pose
     // belongs to by it, to draw the pose at its own frame's time (v4-session-adapter.ts `drawnPose`)
