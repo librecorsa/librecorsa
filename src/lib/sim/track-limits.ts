@@ -43,7 +43,8 @@
  * breach deletes the lap ("Wall contact"), in practice, a time trial and a race alike; on a circuit, as an excursion
  * does outside a race, one in the final corner zone or still going at the line deletes the next lap too (a run onto
  * the straight off the wall), and a hill climb's run ends at its finish. In a race it is also a strike, as a cut is,
- * on the race's ladder (one point on every ladder, however long the scrape), with no give-back: it
+ * on the race's ladder (one point on every ladder), with no give-back; a breach still scraping the wall after
+ * `WALL_CLEAR_WINDOW_S` is a strike again, once per that time, within a lap the touch deleted already: it
  * is not judged as an excursion, which goes on being judged on its own. With track limits off in a race the lap is
  * still deleted, with no strike. The pit lane is not judged (`TrackLimitsFrame.active`).
  */
@@ -86,7 +87,8 @@ const CORNER_CURVATURE = 1 / 450;
 const MESSAGE_HOLD_MS = 4200;
 /**
  * Barrier contact: one breach lasts until the car has been clear of every barrier this long (s). A car riding a wall
- * bounces along it, touching it a fifth to a third of the time: that is one breach, one deletion and one strike
+ * bounces along it, touching it a fifth to a third of the time: that is one breach and one deletion, and in a race a
+ * strike for every this long it goes on touching (the first at the first touch)
  */
 const WALL_CLEAR_WINDOW_S = 3.0;
 
@@ -375,6 +377,13 @@ export class TrackLimitsMonitor {
   /** A breach of the wall rule in progress (from the frame it broke it until the window holds no contact), and contact this frame */
   private wallBreach = false;
   private wallNow = false;
+  /**
+   * A race's breach still scraping: the clock of its last strike, the lap that strike deleted, and whether a strike is
+   * due again this frame (`WALL_CLEAR_WINDOW_S` since the last, touching now)
+   */
+  private wallStruckAtS = 0;
+  private wallStrikeLap: number | null = null;
+  private wallRestrike = false;
   private message: TrackLimitsStatus["message"] = null;
   private readonly ladderStatus: NonNullable<TrackLimitsStatus["ladder"]> = {
     scoring: "four_strike",
@@ -637,6 +646,7 @@ export class TrackLimitsMonitor {
     }
     const d = Math.max(0, total - prev);
     this.wallNow = d > 0;
+    this.wallRestrike = false;
     if (d > 0) {
       this.wallLog.push(this.clockS, d);
       this.wallSumS += d;
@@ -648,8 +658,11 @@ export class TrackLimitsMonitor {
     if (this.wallLog.length === 0) this.wallSumS = 0;
     if (this.wallNow && !this.wallBreach) {
       this.wallBreach = true;
+      this.wallStruckAtS = this.clockS;
+      this.wallStrikeLap = null;
       return true;
     }
+    this.wallRestrike = this.wallBreach && this.wallNow && this.clockS - this.wallStruckAtS >= WALL_CLEAR_WINDOW_S;
     if (this.wallLog.length === 0) this.wallBreach = false;
     return false;
   }
@@ -686,6 +699,8 @@ export class TrackLimitsMonitor {
     const lapBreach = f.wallRule === "lap" && this.wallBreach;
     if (started && (this.nextLapWall || (lapBreach && f.sector === undefined && f.finalCornerZone === undefined))) {
       this.clearNextLap();
+      // (a breach still scraping goes on striking in this lap: the wall rule has deleted it already)
+      if (this.wallBreach) this.wallStrikeLap = f.lapCount;
       this.message = { kind: "lap_invalid", text: t("game.trackLimits.wallDeleted"), detail: t("game.trackLimits.touchedBarrierBeforeLine"), atMs: f.nowMs };
       return { kind: "lap_invalid", reason: "wall_contact", lap: f.lapCount };
     }
@@ -693,7 +708,14 @@ export class TrackLimitsMonitor {
       this.nextLapDeleted = this.nextLapWall = true;
       this.nextLapDeletedAtClockS = this.clockS;
     }
-    if (!broken) return null;
+    if (!broken) {
+      // Riding the wall: a breach still touching it is a strike again every `WALL_CLEAR_WINDOW_S`, within a lap the
+      // wall rule has deleted already (a lap is never deleted by it that the touch rule would not have deleted)
+      if (!this.wallRestrike || f.lapCount !== this.wallStrikeLap || this.rules.scoring === "disabled" || f.freezeGrace) return null;
+      this.wallStruckAtS = this.clockS;
+      return this.charge("wall_contact", f, f.lapCount, 1);
+    }
+    this.wallStrikeLap = f.lapCount;
     if (this.rules.scoring === "disabled") {
       this.message = { kind: "lap_invalid", text: t("game.trackLimits.wallDeleted"), detail: t("game.trackLimits.touchedBarrier"), atMs: f.nowMs };
       return { kind: "lap_invalid", reason: "wall_contact", lap: f.lapCount };
