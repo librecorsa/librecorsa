@@ -10954,11 +10954,14 @@ export class DriveSession {
           carMirrorsHeldAtMs = nowMs;
         }
         const wingMirrorsActive = Boolean(wingMirrors?.found && wingMirrors.coversSides && (!wingMirrors.outside || carMirrorsHeld));
+        // (not under the Phone HUD: a landscape phone 640 px or wider drew the mirror over its top row, which makes no
+        // room for it)
         const vmOn =
           driving &&
           !inVr &&
           !podium.playing &&
           container.clientWidth >= 640 &&
+          !phoneHudDrawn() &&
           virtualMirrorWanted({
             view: view.virtualMirror,
             setting: vmSetting,
