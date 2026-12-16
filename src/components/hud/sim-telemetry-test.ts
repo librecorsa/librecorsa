@@ -4,7 +4,8 @@
  *  1. V4 frames published into a real SharedArrayBuffer and read by a `SabHudRuntime`: every reading of the model
  *     equals the frame's own (read back from the frame, so f32 rounding is the frame's)
  *  2. rows hidden per car: a GT3 (no battery, no performance modes, no Overtake), an LMDh (a battery without performance
- *     modes) and an LC26 (a battery, performance modes and Overtake); the aero loads only where the TS car gives them
+ *     modes) and an LC26 (a battery, performance modes and Overtake), the battery from the frame's `HAS_BATTERY`; the
+ *     coolant and its power cut only on a car that models its coolant or loses power to it; the live brake bias
  *  3. the TS physics: the layout reads the car's telemetry, the V4-only rows hidden
  *  4. the painter: every plate inside the window, none over the centre of the view, no non-finite drawing, the shown
  *     rows' words on the canvas and the hidden rows' not
@@ -57,8 +58,12 @@ function baseTelemetry(): CarTelemetry {
 
 interface CarFrame {
   ersCapacityJ: number;
+  /** The frame's `HAS_BATTERY` */
+  battery: boolean;
   ersMode: number;
   overtake: number;
+  /** The coolant's power share left (1: full power) */
+  derate?: number;
 }
 
 /** Tick i of a car's frame: values that move every tick */
@@ -94,7 +99,13 @@ function writeFrame(v: HudFrameView, i: number, car: CarFrame): void {
   v.set(F.ers_mode, car.ersMode);
   v.set(F.overtake_state, car.overtake);
   v.set(F.lap_count, 2);
-  v.set(F.flag_bits, (i % 3 === 0 ? HUD_FLAG.TC_ACTIVE : 0) | (i % 5 === 0 ? HUD_FLAG.ABS_ACTIVE : 0));
+  v.set(F.flag_bits, (i % 3 === 0 ? HUD_FLAG.TC_ACTIVE : 0) | (i % 5 === 0 ? HUD_FLAG.ABS_ACTIVE : 0) | (car.battery ? HUD_FLAG.HAS_BATTERY : 0));
+  v.set(F.downforce_n, 3100 + 900 * Math.sin(s), 0);
+  v.set(F.downforce_n, 4200 + 1100 * Math.sin(s), 1);
+  v.set(F.drag_n, 2600 + 700 * Math.sin(s));
+  v.set(F.coolant_temp_c, 96 + 4 * Math.sin(s));
+  v.set(F.power_derate, car.derate ?? 1);
+  v.set(F.brake_bias_front, 0.58 + 0.02 * Math.sin(s));
   // Damage: a front-left hit (body front and left, the FL suspension) and the FL tyre flat, in the damage's FR FL RR RL
   for (let z = 0; z < 4; z++) v.set(F.damage_body, [0.3, 0, 0.2, 0][z] + i * 1e-3, z);
   for (let c = 0; c < 4; c++) v.set(F.damage_suspension, [0.05, 0.6, 0, 0.1][c], c);
@@ -143,7 +154,8 @@ function mismatches(m: SimTelemetryModel, v: HudFrameView): string[] {
   eq("fuel", m.fuelKg, g(F.fuel_kg));
   eq("deploy", m.deployKw, g(F.ers_deploy_kw));
   eq("harvest", m.harvestKw, g(F.ers_harvest_kw));
-  if (g(F.ers_capacity_j) > 0) eq("charge", m.socPct, (100 * g(F.ers_energy_j)) / g(F.ers_capacity_j));
+  // The charge on a car with a battery; none on a placeholder store
+  eq("charge", m.socPct, (g(F.flag_bits) & HUD_FLAG.HAS_BATTERY) !== 0 ? (100 * g(F.ers_energy_j)) / g(F.ers_capacity_j) : 0);
   eq("overtake", m.overtake, g(F.overtake_state));
   eq("tc lamp", m.tcActive, (g(F.flag_bits) & HUD_FLAG.TC_ACTIVE) !== 0);
   eq("abs lamp", m.absActive, (g(F.flag_bits) & HUD_FLAG.ABS_ACTIVE) !== 0);
@@ -151,6 +163,15 @@ function mismatches(m: SimTelemetryModel, v: HudFrameView): string[] {
   eq("last lap", m.lastLapMs, g(F.last_lap_ms) > 0 ? g(F.last_lap_ms) : Number.NaN);
   eq("best lap", m.bestLapMs, g(F.best_lap_ms) > 0 ? g(F.best_lap_ms) : Number.NaN);
   eq("laps", m.lapCount, g(F.lap_count));
+  eq("downforce front", m.downforceFrontN, g(F.downforce_n, 0));
+  eq("downforce rear", m.downforceRearN, g(F.downforce_n, 1));
+  eq("drag", m.dragN, g(F.drag_n));
+  eq("brake bias (live)", m.biasPct, g(F.brake_bias_front) * 100);
+  eq("hybrid rows by HAS_BATTERY", m.show.hybrid, (g(F.flag_bits) & HUD_FLAG.HAS_BATTERY) !== 0);
+  if (m.show.coolant) {
+    eq("coolant", m.coolantC, g(F.coolant_temp_c));
+    eq("power cut", m.powerCut, 1 - g(F.power_derate));
+  }
   if (m.show.damage) {
     eq("damage overall", m.damageOverall, g(F.damage_overall));
     for (let z = 0; z < 4; z++) eq(`damage body ${z}`, m.damageBody[z], g(F.damage_body, z));
@@ -224,9 +245,10 @@ class SpyContext implements Canvas2DLike {
   }
 }
 
-const GT3: CarFrame = { ersCapacityJ: 0, ersMode: HUD_ERS_MODE.NONE, overtake: HUD_OVERTAKE_STATE.NONE };
-const LMDH: CarFrame = { ersCapacityJ: 900e3, ersMode: HUD_ERS_MODE.NONE, overtake: HUD_OVERTAKE_STATE.NONE };
-const LC26: CarFrame = { ersCapacityJ: 4e6, ersMode: HUD_ERS_MODE.RAC, overtake: HUD_OVERTAKE_STATE.AVAILABLE };
+// (the cars without a battery carry a 1 J placeholder store)
+const GT3: CarFrame = { ersCapacityJ: 1, battery: false, ersMode: HUD_ERS_MODE.NONE, overtake: HUD_OVERTAKE_STATE.NONE };
+const LMDH: CarFrame = { ersCapacityJ: 900e3, battery: true, ersMode: HUD_ERS_MODE.NONE, overtake: HUD_OVERTAKE_STATE.NONE };
+const LC26: CarFrame = { ersCapacityJ: 4e6, battery: true, ersMode: HUD_ERS_MODE.RAC, overtake: HUD_OVERTAKE_STATE.AVAILABLE };
 
 /** 60 ticks of a car's frames through the runtime into the model; the model's mismatches and the last model */
 function drive(car: CarFrame, channels?: Partial<NonNullable<CarTelemetry["f12026"]>>, damageOn = false): { errors: string[]; model: SimTelemetryModel; rt: SabHudRuntime } {
@@ -255,9 +277,10 @@ const gt3 = drive(GT3);
 check("V4 GT3: 60 ticks, every reading equals the frame's", gt3.errors.length === 0, gt3.errors.slice(0, 3).join("; "));
 {
   const sh = gt3.model.show;
-  check("V4 GT3: no hybrid, ERS mode or Overtake rows; no aero rows (the frame carries none)", !sh.hybrid && !sh.ersMode && !sh.overtake && !sh.aero);
-  check("V4 GT3: the frame's layers, yaw rate, attitude and ride height shown", sh.layers && sh.yawRate && sh.attitude && sh.rideHeight);
-  check("V4 GT3: the brake bias and aid levels from the page's tuner", sh.bias && gt3.model.biasPct === 56.5 && gt3.model.tcLevel === 3 && gt3.model.absLevel === 2);
+  check("V4 GT3: no hybrid, ERS mode or Overtake rows (its placeholder store, no HAS_BATTERY)", !sh.hybrid && !sh.ersMode && !sh.overtake);
+  check("V4 GT3: the frame's layers, yaw rate, attitude, ride height and aero loads shown", sh.layers && sh.yawRate && sh.attitude && sh.rideHeight && sh.aero);
+  check("V4 GT3: the brake bias as applied (the frame's, not the tuner's 56.5 %), the aid levels from the tuner", sh.bias && gt3.model.biasPct !== 56.5 && gt3.model.biasPct > 55 && gt3.model.biasPct < 61 && gt3.model.tcLevel === 3 && gt3.model.absLevel === 2);
+  check("V4 GT3 without a coolant model, at full power: no coolant rows", !sh.coolant);
 }
 const lmdh = drive(LMDH);
 check("V4 LMDh: every reading equals the frame's", lmdh.errors.length === 0, lmdh.errors.slice(0, 3).join("; "));
@@ -270,11 +293,21 @@ check(
 );
 
 {
-  // The car's own channels decide: a GT3 whose frame still carries a store shows no hybrid rows, an LC26 does
+  // The frame's HAS_BATTERY decides, not the store's size nor the page car's channels
   const gt3Store = drive({ ...GT3, ersCapacityJ: 4e6 }, { carId: "amg-gt3", hasErs: false, hasDrs: false });
-  check("V4 GT3 whose frame carries a store: no hybrid rows (its channels have no battery)", gt3Store.errors.length === 0 && !gt3Store.model.show.hybrid);
+  check("V4 GT3 whose frame carries a store but no HAS_BATTERY: no hybrid rows", gt3Store.errors.length === 0 && !gt3Store.model.show.hybrid);
+  const chSayBattery = drive(GT3, { carId: "f12026-car", hasErs: true, hasDrs: false });
+  check("V4: channels with a battery but a frame without HAS_BATTERY: no hybrid rows", chSayBattery.errors.length === 0 && !chSayBattery.model.show.hybrid);
   const lc26Ch = drive(LC26, { carId: "f12026-car", hasErs: true, hasDrs: false });
   check("V4 LC26 with its channels: the hybrid rows", lc26Ch.errors.length === 0 && lc26Ch.model.show.hybrid);
+  // The coolant: a car that models it (its channels say), or any car losing power to it now
+  const amg = drive(GT3, { carId: "amg-gt3", hasErs: false, hasDrs: false, hasCoolantModel: true });
+  check("V4 AMG GT3 (a coolant model) at full power: the coolant rows, the frame's temperature, no power cut", amg.errors.length === 0 && amg.model.show.coolant && amg.model.powerCut === 0 && amg.model.coolantC > 90, amg.errors.slice(0, 3).join("; "));
+  const hot = drive({ ...GT3, derate: 0.91 }, { carId: "bmw-m6-gt3", hasErs: false, hasDrs: false });
+  check("V4: a car losing power to its coolant shows the rows, the cut 9 %", hot.errors.length === 0 && hot.model.show.coolant && Math.abs(hot.model.powerCut - 0.09) < 1e-6, hot.errors.slice(0, 3).join("; "));
+  const amgCtx = new SpyContext();
+  new SimTelemetryPainter(amgCtx, amg.rt, 1280, 720, true).draw(amg.model, true);
+  check("painter, V4 AMG GT3: the coolant and power cut rows, the aero rows", amgCtx.texts.includes(SIM_TELEMETRY_WORDS_EN.coolant) && amgCtx.texts.includes(SIM_TELEMETRY_WORDS_EN.powerCut) && amgCtx.texts.includes(SIM_TELEMETRY_WORDS_EN.downforceFront) && amgCtx.texts.includes(SIM_TELEMETRY_WORDS_EN.drag) && amgCtx.nonFinite === 0);
 }
 
 {
@@ -294,7 +327,7 @@ check(
   const m = createSimTelemetryModel();
   const t: CarTelemetry = {
     ...baseTelemetry(),
-    speedKmh: 211.5, rpm: 7400, gear: 5, downforceN: 6400, dragN: 2900, fuelKg: 61.25,
+    speedKmh: 211.5, rpm: 7400, gear: 5, downforceN: 6400, frontDownforceN: 2700, rearDownforceN: 3700, dragN: 2900, fuelKg: 61.25,
     wheelRideHeightsMm: [52, 54, 71, 73], tirePressuresPsi: [27.1, 27.3, 26.8, 26.9], tireWearPct: [3, 4, 5, 6],
     tireBandTempsC: [[80, 82, 84], [85, 83, 81], [86, 88, 90], [91, 89, 87]], brakeTempsC: [410, 420, 300, 310],
     f12026: { tcActive: true, absActive: false } as CarTelemetry["f12026"],
@@ -302,7 +335,8 @@ check(
   updateSimTelemetryModel(m, t, null);
   const sh = m.show;
   check("TS GT3: V4-only rows hidden (layers, yaw rate, attitude); no hybrid or Overtake", !m.v4 && !sh.layers && !sh.yawRate && !sh.attitude && !sh.hybrid && !sh.overtake && !sh.ersMode);
-  check("TS GT3: the aero loads and ride height from the TS car", sh.aero && m.downforceN === 6400 && m.dragN === 2900 && sh.rideHeight && m.rideFrontMm === 53 && m.rideRearMm === 72);
+  check("TS GT3: the aero loads by axle and ride height from the TS car, no coolant rows", sh.aero && m.downforceFrontN === 2700 && m.downforceRearN === 3700 && m.dragN === 2900 && sh.rideHeight && m.rideFrontMm === 53 && m.rideRearMm === 72 && !sh.coolant);
+  check("TS GT3: the brake bias from the tuner", (() => { const b = createSimTelemetryModel(); updateSimTelemetryModel(b, { ...t, liveTuner: { brakeBiasPct: 57.5 } as CarTelemetry["liveTuner"] }, null); return b.show.bias && b.biasPct === 57.5; })());
   check("TS GT3: the strips from its band temperatures, pressures, wear, discs and TC lamp", m.wheels[1].gripC[0] === 85 && m.wheels[3].pressurePsi === 26.9 && m.wheels[2].wearPct === 5 && m.wheels[0].brakeDiscC === 410 && m.tcActive && !m.absActive);
   const tsHurt = createSimTelemetryModel();
   const raceDamage = { ...newDamageStatus(), front: 0.4, suspension: [0.7, 0, 0, 0] as [number, number, number, number], punctured: [true, false, false, false] as [boolean, boolean, boolean, boolean], overall: 0.3 };
@@ -350,7 +384,7 @@ for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1080], [1024, 768]] as c
   const said = new Set(ctx.texts);
   check("painter, V4 LC26: nothing non-finite drawn", ctx.nonFinite === 0, String(ctx.nonFinite));
   check("painter, V4 LC26: hybrid, ERS mode and Overtake rows on the canvas", said.has(SIM_TELEMETRY_WORDS_EN.charge) && said.has("RAC") && said.has(SIM_TELEMETRY_WORDS_EN.overtakeStates[2]));
-  check("painter, V4 LC26: the tyres' surface, bulk and liner rows, no aero rows", said.has(SIM_TELEMETRY_WORDS_EN.surface) && said.has(SIM_TELEMETRY_WORDS_EN.carcass) && said.has(SIM_TELEMETRY_WORDS_EN.liner) && !said.has(SIM_TELEMETRY_WORDS_EN.downforce));
+  check("painter, V4 LC26: the tyres' surface, bulk and liner rows, the aero rows, no coolant rows (no model, full power)", said.has(SIM_TELEMETRY_WORDS_EN.surface) && said.has(SIM_TELEMETRY_WORDS_EN.carcass) && said.has(SIM_TELEMETRY_WORDS_EN.liner) && said.has(SIM_TELEMETRY_WORDS_EN.downforceRear) && !said.has(SIM_TELEMETRY_WORDS_EN.coolant));
   check("painter, V4 LC26: the best lap drawn as a lap time", said.has("1:30.876"));
   check("painter: every filled box inside the window", ctx.rects.every((r) => r.x >= -1 && r.y >= -1 && r.x + r.w <= 1281 && r.y + r.h <= 721));
 

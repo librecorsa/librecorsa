@@ -2,7 +2,7 @@
  * The Telemetry HUD layout (`sim-telemetry`) drawn on one Canvas 2D context: the readings of sim-telemetry-model.ts
  * as hard flat plates on the left and right edges, the centre of the view left clear.
  *
- *  - left edge: the car (speed, gear, rpm, pedals and steering, g, yaw, attitude, ride height, aero, fuel), the hybrid
+ *  - left edge: the car (speed, gear, rpm, pedals and steering, g, yaw, attitude, ride height, aero, coolant, fuel), the hybrid
  *    rows on a car with a battery, the aids and the lap; under it the 4 s input trace
  *  - right edge: the four tyres (each strip's grip temperature coloured against the fitted compound's window, its
  *    surface and the tread bulk under it, the liner, pressure, wear, load, slip ratio and angle, travel, brake disc);
@@ -42,8 +42,11 @@ export interface SimTelemetryWords {
   pitch: string;
   rideFront: string;
   rideRear: string;
-  downforce: string;
+  downforceFront: string;
+  downforceRear: string;
   drag: string;
+  coolant: string;
+  powerCut: string;
   fuel: string;
   charge: string;
   deploy: string;
@@ -101,8 +104,11 @@ export const SIM_TELEMETRY_WORDS_EN: SimTelemetryWords = {
   pitch: "Pitch",
   rideFront: "Ride F",
   rideRear: "Ride R",
-  downforce: "Downforce",
+  downforceFront: "Downf F",
+  downforceRear: "Downf R",
   drag: "Drag",
+  coolant: "Coolant",
+  powerCut: "Power cut",
   fuel: "Fuel",
   charge: "Charge",
   deploy: "Deploy",
@@ -304,7 +310,7 @@ export class SimTelemetryPainter {
     const w = this.words;
     const sh = m.show;
     const rows =
-      3 + 4 + 3 + 1 + (sh.yawRate ? 1 : 0) + (sh.attitude ? 2 : 0) + (sh.rideHeight ? 2 : 0) + (sh.aero ? 2 : 0) + 1 +
+      3 + 4 + 3 + 1 + (sh.yawRate ? 1 : 0) + (sh.attitude ? 2 : 0) + (sh.rideHeight ? 2 : 0) + (sh.aero ? 3 : 0) + (sh.coolant ? 2 : 0) + 1 +
       (sh.hybrid ? 1 + 3 + (sh.ersMode ? 1 : 0) : sh.overtake ? 1 : 0) + (sh.overtake ? 1 : 0) +
       1 + 2 + (sh.bias ? 1 : 0) +
       (sh.damage ? 4 : 0) +
@@ -335,8 +341,13 @@ export class SimTelemetryPainter {
       this.row(r, w.rideRear, this.num(m.rideRearMm, 1, "mm"));
     }
     if (sh.aero) {
-      this.row(r, w.downforce, this.num(m.downforceN, 0, "N"));
+      this.row(r, w.downforceFront, this.num(m.downforceFrontN, 0, "N"));
+      this.row(r, w.downforceRear, this.num(m.downforceRearN, 0, "N"));
       this.row(r, w.drag, this.num(m.dragN, 0, "N"));
+    }
+    if (sh.coolant) {
+      this.row(r, w.coolant, this.num(m.coolantC, 1, "°C"));
+      this.row(r, w.powerCut, this.num(m.powerCut * 100, 1, "%"), m.powerCut > 0 ? tokenColor("caution") : undefined);
     }
     this.row(r, w.fuel, this.num(m.fuelKg, 2, "kg"));
 

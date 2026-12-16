@@ -4,8 +4,8 @@
  *
  * `update()` rewrites one model in place a display frame, with no allocation: the painter
  * (sim-telemetry-painter.ts) draws it. A row the car or the source doesn't have is hidden (`show`), never invented:
- * the hybrid rows only on a car with a battery, Overtake only under the 2026 straight-mode rules, the aero loads
- * only where the TS car gives them (the V4 frame carries no downforce or drag yet).
+ * the hybrid rows only on a car with a battery, Overtake only under the 2026 straight-mode rules, the coolant and its
+ * power cut only on a car whose coolant moves.
  *
  * No DOM, no React, no three.js.
  */
@@ -43,6 +43,8 @@ export interface SimTelemetryShow {
   attitude: boolean;
   rideHeight: boolean;
   aero: boolean;
+  /** The coolant and its power cut: a car that models its coolant, or one losing power to it now (V4) */
+  coolant: boolean;
   hybrid: boolean;
   ersMode: boolean;
   overtake: boolean;
@@ -70,8 +72,13 @@ export interface SimTelemetryModel {
   rollDeg: number;
   rideFrontMm: number;
   rideRearMm: number;
-  downforceN: number;
+  /** The aero's downforce on the front and rear axles and its drag (N) */
+  downforceFrontN: number;
+  downforceRearN: number;
   dragN: number;
+  coolantC: number;
+  /** The power the hot coolant takes away (0..1; 0 at full power) */
+  powerCut: number;
   fuelKg: number;
   socPct: number;
   deployKw: number;
@@ -139,8 +146,11 @@ export function createSimTelemetryModel(): SimTelemetryModel {
     rollDeg: 0,
     rideFrontMm: 0,
     rideRearMm: 0,
-    downforceN: 0,
+    downforceFrontN: 0,
+    downforceRearN: 0,
     dragN: 0,
+    coolantC: 0,
+    powerCut: 0,
     fuelKg: 0,
     socPct: 0,
     deployKw: 0,
@@ -162,7 +172,7 @@ export function createSimTelemetryModel(): SimTelemetryModel {
     damageFlat: [false, false, false, false],
     window: [85, 105],
     wheels: [wheel(), wheel(), wheel(), wheel()],
-    show: { layers: false, yawRate: false, attitude: false, rideHeight: false, aero: false, hybrid: false, ersMode: false, overtake: false, bias: false, aidLevels: false, damage: false },
+    show: { layers: false, yawRate: false, attitude: false, rideHeight: false, aero: false, coolant: false, hybrid: false, ersMode: false, overtake: false, bias: false, aidLevels: false, damage: false },
   };
 }
 
@@ -216,16 +226,16 @@ export function updateSimTelemetryModel(m: SimTelemetryModel, t: CarTelemetry, r
     m.window[1] = win[1];
   }
   const tuner = t.liveTuner;
-  m.show.bias = tuner !== undefined;
   m.show.aidLevels = tuner !== undefined;
-  m.biasPct = tuner?.brakeBiasPct ?? 0;
+  // The brake bias: under V4 the one applied this step (the frame's), else the tuner's setting
+  const liveBias = raw !== null && raw.brakeBiasFront > 0 && Number.isFinite(raw.brakeBiasFront);
+  m.show.bias = liveBias || tuner !== undefined;
+  m.biasPct = liveBias ? raw!.brakeBiasFront * 100 : (tuner?.brakeBiasPct ?? 0);
   m.tcLevel = tuner?.tcLevel ?? 0;
   m.absLevel = tuner?.absLevel ?? 0;
 
   const show = m.show;
-  // A battery: the car's own channels say (the HUD's charge readout); without them, a store or a motor in the readings
   const ch = t.f12026;
-  const battery = ch ? (ch.hasBattery ?? ch.hasErs) : raw ? raw.ersCapacityJ > 0 : t.mgukPowerKw !== 0;
   if (raw) {
     m.yawRateDegS = raw.yawRateRadS * RAD_TO_DEG;
     m.pitchDeg = raw.pitchRad * RAD_TO_DEG;
@@ -238,10 +248,18 @@ export function updateSimTelemetryModel(m: SimTelemetryModel, t: CarTelemetry, r
     show.yawRate = true;
     show.attitude = true;
     show.rideHeight = true;
-    // The frame carries no aero loads yet
-    show.aero = false;
-    show.hybrid = battery && raw.ersCapacityJ > 0;
-    m.socPct = raw.ersCapacityJ > 0 ? t.ersBatteryPercent : 0;
+    show.aero = true;
+    m.downforceFrontN = raw.downforceFrontN;
+    m.downforceRearN = raw.downforceRearN;
+    m.dragN = raw.dragN;
+    // The coolant where it moves: a car that models it (amg-gt3, lc-gt3, lc-lmdh, lc25), or any losing power to it
+    show.coolant = ch?.hasCoolantModel === true || raw.powerDerate < 1;
+    m.coolantC = raw.coolantTempC;
+    m.powerCut = Number.isFinite(raw.powerDerate) ? Math.max(0, 1 - raw.powerDerate) : 0;
+    // A battery: the frame says (`HAS_BATTERY`; the cars without one carry a 1 J placeholder store)
+    const battery = (raw.flagBits & HUD_FLAG.HAS_BATTERY) !== 0;
+    show.hybrid = battery;
+    m.socPct = battery ? t.ersBatteryPercent : 0;
     m.deployKw = raw.ersDeployKw;
     m.harvestKw = raw.ersHarvestKw;
     m.ersMode = ERS_MODE_NAMES[raw.ersMode] ?? "";
@@ -258,12 +276,16 @@ export function updateSimTelemetryModel(m: SimTelemetryModel, t: CarTelemetry, r
       m.rideFrontMm = (rh[0] + rh[1]) / 2;
       m.rideRearMm = (rh[2] + rh[3]) / 2;
     }
-    show.aero = Number.isFinite(t.downforceN) && Number.isFinite(t.dragN);
-    m.downforceN = t.downforceN;
+    show.aero = Number.isFinite(t.frontDownforceN) && Number.isFinite(t.rearDownforceN) && Number.isFinite(t.dragN);
+    m.downforceFrontN = t.frontDownforceN;
+    m.downforceRearN = t.rearDownforceN;
     m.dragN = t.dragN;
+    // The TS car's telemetry carries no coolant
+    show.coolant = false;
     m.tcActive = Boolean(ch?.tcActive);
     m.absActive = Boolean(ch?.absActive);
-    show.hybrid = battery;
+    // A battery: the car's own channels say (the HUD's charge readout); without them, a motor in the readings
+    show.hybrid = ch ? (ch.hasBattery ?? ch.hasErs) : t.mgukPowerKw !== 0;
     m.socPct = t.ersBatteryPercent;
     m.deployKw = Math.max(0, t.mgukPowerKw);
     m.harvestKw = Math.max(0, -t.mgukPowerKw);
