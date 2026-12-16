@@ -8710,7 +8710,8 @@ export class DriveSession {
               : pitStop.limitKmh / 3.6
             : rollingAutoMs;
         rollingAutoLimiterOn = rollingAutoMs !== undefined;
-        if (!coolDown.active) pitStop.filterInputs(inputs, Math.abs(physics.vxMs), effectiveLimiterMs);
+        // (the limiter holds the car the player drives: V4's while it draws it, whose command takes these inputs)
+        if (!coolDown.active) pitStop.filterInputs(inputs, v4Reads() ? Math.abs(v4CarTel!.speedMs) : Math.abs(physics.vxMs), effectiveLimiterMs);
         physics.speedLimiterMs = effectiveLimiterMs;
         // (the worker steps a frozen car no more than the page does)
         carStepped = (!aiField?.playerFrozen && !mpFrozen) || gridHeld;
