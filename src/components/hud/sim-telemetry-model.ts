@@ -1,0 +1,273 @@
+/**
+ * The Telemetry HUD layout's readings (`sim-telemetry`): what the physics is doing, from the V4 sim's HUD frame
+ * (sab-hud-source.ts `raw` and its mirror) or, under the TS physics, from the car's telemetry alone.
+ *
+ * `update()` rewrites one model in place a display frame, with no allocation: the painter
+ * (sim-telemetry-painter.ts) draws it. A row the car or the source doesn't have is hidden (`show`), never invented:
+ * the hybrid rows only on a car with a battery, Overtake only under the 2026 straight-mode rules, the aero loads
+ * only where the TS car gives them (the V4 frame carries no downforce or drag yet).
+ *
+ * No DOM, no React, no three.js.
+ */
+import type { CarTelemetry } from "@/types/f1";
+import { HUD_ERS_MODE, HUD_FLAG, HUD_OVERTAKE_STATE } from "@/lib/sim/transport/abi";
+import type { SabHudSnapshot } from "./sab-hud-source";
+
+const RAD_TO_DEG = 180 / Math.PI;
+const KPA_TO_PSI = 0.1450377377;
+
+/** One wheel's readings */
+export interface SimTelemetryWheel {
+  /** Each strip's surface (°C), left to right as seen from behind; NaN when the source has none */
+  surfaceC: Float64Array;
+  /** The temperature each strip's grip is read at (°C), left to right as seen from behind */
+  gripC: Float64Array;
+  /** The tread bulk under each strip that the grip reads (°C), left to right as seen from behind; NaN without */
+  gripCarcassC: Float64Array;
+  /** The carcass liner (°C); NaN without */
+  linerC: number;
+  pressurePsi: number;
+  wearPct: number;
+  loadN: number;
+  slipRatio: number;
+  slipAngleDeg: number;
+  travelMm: number;
+  brakeDiscC: number;
+}
+
+/** Which rows are drawn */
+export interface SimTelemetryShow {
+  /** V4: the frame carries the surface / carcass layers and the liner */
+  layers: boolean;
+  yawRate: boolean;
+  attitude: boolean;
+  rideHeight: boolean;
+  aero: boolean;
+  hybrid: boolean;
+  ersMode: boolean;
+  overtake: boolean;
+  bias: boolean;
+  aidLevels: boolean;
+}
+
+export interface SimTelemetryModel {
+  /** True: from the V4 frame; false: the TS car's telemetry */
+  v4: boolean;
+  speedKmh: number;
+  gear: number;
+  rpm: number;
+  throttle: number;
+  brake: number;
+  clutch: number;
+  steer: number;
+  lonG: number;
+  latG: number;
+  vertG: number;
+  yawRateDegS: number;
+  pitchDeg: number;
+  rollDeg: number;
+  rideFrontMm: number;
+  rideRearMm: number;
+  downforceN: number;
+  dragN: number;
+  fuelKg: number;
+  socPct: number;
+  deployKw: number;
+  harvestKw: number;
+  /** "PSH", "RAC", ... or "" */
+  ersMode: string;
+  /** `HUD_OVERTAKE_STATE` */
+  overtake: number;
+  tcActive: boolean;
+  absActive: boolean;
+  tcLevel: number;
+  absLevel: number;
+  biasPct: number;
+  currentLapMs: number;
+  /** NaN until there is one */
+  lastLapMs: number;
+  bestLapMs: number;
+  lapCount: number;
+  /** The fitted compound's working window (°C) */
+  window: [number, number];
+  wheels: [SimTelemetryWheel, SimTelemetryWheel, SimTelemetryWheel, SimTelemetryWheel];
+  show: SimTelemetryShow;
+}
+
+const ERS_MODE_NAMES = (() => {
+  const names: string[] = [];
+  for (const [name, code] of Object.entries(HUD_ERS_MODE)) names[code] = code === HUD_ERS_MODE.NONE ? "" : name;
+  return names;
+})();
+
+const wheel = (): SimTelemetryWheel => ({
+  surfaceC: new Float64Array(3).fill(Number.NaN),
+  gripC: new Float64Array(3).fill(Number.NaN),
+  gripCarcassC: new Float64Array(3).fill(Number.NaN),
+  linerC: Number.NaN,
+  pressurePsi: Number.NaN,
+  wearPct: 0,
+  loadN: 0,
+  slipRatio: 0,
+  slipAngleDeg: 0,
+  travelMm: 0,
+  brakeDiscC: 0,
+});
+
+export function createSimTelemetryModel(): SimTelemetryModel {
+  return {
+    v4: false,
+    speedKmh: 0,
+    gear: 0,
+    rpm: 0,
+    throttle: 0,
+    brake: 0,
+    clutch: 0,
+    steer: 0,
+    lonG: 0,
+    latG: 0,
+    vertG: 0,
+    yawRateDegS: 0,
+    pitchDeg: 0,
+    rollDeg: 0,
+    rideFrontMm: 0,
+    rideRearMm: 0,
+    downforceN: 0,
+    dragN: 0,
+    fuelKg: 0,
+    socPct: 0,
+    deployKw: 0,
+    harvestKw: 0,
+    ersMode: "",
+    overtake: HUD_OVERTAKE_STATE.NONE,
+    tcActive: false,
+    absActive: false,
+    tcLevel: 0,
+    absLevel: 0,
+    biasPct: 0,
+    currentLapMs: 0,
+    lastLapMs: Number.NaN,
+    bestLapMs: Number.NaN,
+    lapCount: 0,
+    window: [85, 105],
+    wheels: [wheel(), wheel(), wheel(), wheel()],
+    show: { layers: false, yawRate: false, attitude: false, rideHeight: false, aero: false, hybrid: false, ersMode: false, overtake: false, bias: false, aidLevels: false },
+  };
+}
+
+/** The strip at screen place `s` (0 = left as seen from behind) of corner `c`, in the frame's [inner, mid, outer] */
+export const stripOfScreen = (c: number, s: number): number => (s === 1 ? 1 : (c === 0 || c === 2) === (s === 0) ? 2 : 0);
+
+const lapOrNaN = (ms: number | null | undefined): number => (typeof ms === "number" && ms > 0 && Number.isFinite(ms) ? ms : Number.NaN);
+
+/**
+ * The model from the telemetry `t` and, under V4, the frame's own readings `raw` (null under the TS physics). The
+ * mirror a V4 runtime keeps is `t` then: the shared readings come from it either way.
+ */
+export function updateSimTelemetryModel(m: SimTelemetryModel, t: CarTelemetry, raw: SabHudSnapshot | null): void {
+  const v4 = raw !== null;
+  m.v4 = v4;
+  m.speedKmh = t.speedKmh;
+  m.gear = t.gear;
+  m.rpm = t.rpm;
+  m.throttle = t.throttle;
+  m.brake = t.brake;
+  m.clutch = t.clutch ?? 0;
+  m.steer = t.steering;
+  m.lonG = t.longitudinalG;
+  m.latG = t.lateralG;
+  m.vertG = t.verticalG ?? 0;
+  m.fuelKg = t.fuelKg;
+  m.currentLapMs = t.currentLapTimeMs ?? 0;
+  m.lastLapMs = lapOrNaN(t.lastLapTimeMs);
+  m.bestLapMs = lapOrNaN(t.bestLapTimeMs);
+  m.lapCount = t.lapCount ?? 0;
+  const win = t.tireOptimalTempC;
+  if (win) {
+    m.window[0] = win[0];
+    m.window[1] = win[1];
+  }
+  const tuner = t.liveTuner;
+  m.show.bias = tuner !== undefined;
+  m.show.aidLevels = tuner !== undefined;
+  m.biasPct = tuner?.brakeBiasPct ?? 0;
+  m.tcLevel = tuner?.tcLevel ?? 0;
+  m.absLevel = tuner?.absLevel ?? 0;
+
+  const show = m.show;
+  // A battery: the car's own channels say (the HUD's charge readout); without them, a store or a motor in the readings
+  const ch = t.f12026;
+  const battery = ch ? (ch.hasBattery ?? ch.hasErs) : raw ? raw.ersCapacityJ > 0 : t.mgukPowerKw !== 0;
+  if (raw) {
+    m.yawRateDegS = raw.yawRateRadS * RAD_TO_DEG;
+    m.pitchDeg = raw.pitchRad * RAD_TO_DEG;
+    m.rollDeg = raw.rollRad * RAD_TO_DEG;
+    m.rideFrontMm = raw.rideHeightFrontM * 1000;
+    m.rideRearMm = raw.rideHeightRearM * 1000;
+    m.tcActive = (raw.flagBits & HUD_FLAG.TC_ACTIVE) !== 0;
+    m.absActive = (raw.flagBits & HUD_FLAG.ABS_ACTIVE) !== 0;
+    show.layers = true;
+    show.yawRate = true;
+    show.attitude = true;
+    show.rideHeight = true;
+    // The frame carries no aero loads yet
+    show.aero = false;
+    show.hybrid = battery && raw.ersCapacityJ > 0;
+    m.socPct = raw.ersCapacityJ > 0 ? t.ersBatteryPercent : 0;
+    m.deployKw = raw.ersDeployKw;
+    m.harvestKw = raw.ersHarvestKw;
+    m.ersMode = ERS_MODE_NAMES[raw.ersMode] ?? "";
+    show.ersMode = m.ersMode !== "";
+    m.overtake = raw.overtakeState;
+    show.overtake = raw.overtakeState !== HUD_OVERTAKE_STATE.NONE;
+  } else {
+    const rh = t.wheelRideHeightsMm;
+    show.layers = false;
+    show.yawRate = false;
+    show.attitude = false;
+    show.rideHeight = Array.isArray(rh);
+    if (rh) {
+      m.rideFrontMm = (rh[0] + rh[1]) / 2;
+      m.rideRearMm = (rh[2] + rh[3]) / 2;
+    }
+    show.aero = Number.isFinite(t.downforceN) && Number.isFinite(t.dragN);
+    m.downforceN = t.downforceN;
+    m.dragN = t.dragN;
+    m.tcActive = Boolean(ch?.tcActive);
+    m.absActive = Boolean(ch?.absActive);
+    show.hybrid = battery;
+    m.socPct = t.ersBatteryPercent;
+    m.deployKw = Math.max(0, t.mgukPowerKw);
+    m.harvestKw = Math.max(0, -t.mgukPowerKw);
+    m.ersMode = "";
+    show.ersMode = false;
+    // Overtake: only under the 2026 straight-mode rules (every car's telemetry may carry the flags)
+    const rules = t.overtakingRules === "straight-mode-2026";
+    show.overtake = rules;
+    m.overtake = !rules ? HUD_OVERTAKE_STATE.NONE : t.overtakeInUse ? HUD_OVERTAKE_STATE.IN_USE : t.overtakeAvailable ? HUD_OVERTAKE_STATE.AVAILABLE : HUD_OVERTAKE_STATE.UNAVAILABLE;
+  }
+
+  const bands = t.tireBandTempsC;
+  for (let c = 0; c < 4; c++) {
+    const w = m.wheels[c];
+    for (let s = 0; s < 3; s++) {
+      if (raw) {
+        const k = c * 3 + stripOfScreen(c, s);
+        w.surfaceC[s] = raw.tyreSurfaceTempC[k];
+        w.gripCarcassC[s] = raw.tyreGripCarcassC[k];
+      } else {
+        w.surfaceC[s] = Number.NaN;
+        w.gripCarcassC[s] = Number.NaN;
+      }
+      w.gripC[s] = bands ? bands[c][s] : t.tireTempsC[c];
+    }
+    w.linerC = raw ? raw.tyreBulkTempC[c * 3] : Number.NaN;
+    w.pressurePsi = raw ? raw.tyrePressureKpa[c] * KPA_TO_PSI : (t.tirePressuresPsi?.[c] ?? Number.NaN);
+    w.wearPct = raw ? raw.tyreWear[c] * 100 : t.tireWearPct[c];
+    w.loadN = t.wheelLoadsN[c];
+    w.slipRatio = t.wheelSlipRatios[c];
+    w.slipAngleDeg = t.wheelSlipAnglesDeg[c];
+    w.travelMm = t.suspensionTravelMm[c];
+    w.brakeDiscC = raw ? raw.brakeDiscTempC[c] : t.brakeTempsC[c];
+  }
+}

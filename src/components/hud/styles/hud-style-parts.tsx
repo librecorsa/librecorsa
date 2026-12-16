@@ -166,6 +166,13 @@ export interface HudDesignProps {
   hudSettings?: HudSettings;
   /** The force-feedback strength the car drives with (1 = 100 %) while a wheel's force feedback is in use, else null */
   ffbGain?: number | null;
+  /**
+   * The live telemetry store's reading now: a layout that draws a display frame without rendering (Telemetry) reads it
+   * in its own frame loop
+   */
+  liveTelemetry?: () => CarTelemetry;
+  /** The V4 sim's HUD runtime while V4 drives (sab-hud-source.ts): the HUD frame's own readings, for Telemetry */
+  sabHud?: import("../sab-hud-source").SabHudRuntime | null;
   /** The pit limiter's key name, for a layout that calls the pit entry itself (`ownPit`) */
   limiterKey?: string;
 }

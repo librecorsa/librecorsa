@@ -470,6 +470,8 @@
     "formulaDetail": "Race tower, timing pills, energy dial, car status",
     "gtSim": "ACC-Like",
     "gtSimDetail": "Timing plate, relative, radar, cluster, and tyres",
+    "simTelemetry": "Telemetry",
+    "simTelemetryDetail": "Physics readings on the edges: tyres, car, hybrid, aids, lap",
     "tinypedalDetail": "Telemetry bars, trailing trace, relative, and fuel",
     "irdashiesDetail": "Standings, lap timer, inputs and shift lights",
     "racevisionDetail": "Standings, relative, input pill and graph",

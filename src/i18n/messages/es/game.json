@@ -470,6 +470,8 @@
     "formulaDetail": "Torre de carrera, píldoras de tiempos, dial de energía, estado del auto",
     "gtSim": "ACC-Like",
     "gtSimDetail": "Tiempos, relativo, radar, instrumentos, neumáticos",
+    "simTelemetry": "Telemetría",
+    "simTelemetryDetail": "Datos físicos en los bordes: neumáticos, coche, híbrido, ayudas, vuelta",
     "tinypedalDetail": "Barras de telemetría, trazado, relativo y combustible",
     "irdashiesDetail": "Clasificación, cronómetro de vuelta, entradas y luces de cambio",
     "racevisionDetail": "Clasificación, relativo, píldora de entradas y gráfico",

@@ -10,6 +10,7 @@ import { draw as retroDraw } from "./hud-previews/retro";
 import { draw as blocksDraw } from "./hud-previews/blocks";
 import { draw as grandPrixDraw } from "./hud-previews/grand-prix";
 import { draw as gtSimDraw } from "./hud-previews/gt-sim";
+import { draw as simTelemetryDraw } from "./hud-previews/sim-telemetry";
 
 /**
  * A HUD layout's picture for the pickers: the driving view in miniature (sky, ground, the road running to the horizon)
@@ -381,6 +382,8 @@ const GAME_STYLE: Record<string, HudPreviewDraw> = {
   ),
   // ACC-Like (hud-previews/gt-sim.tsx)
   "gt-sim": gtSimDraw,
+  // Telemetry (hud-previews/sim-telemetry.tsx)
+  "sim-telemetry": simTelemetryDraw,
 };
 
 /** The community layouts' drawings (hud-previews/*.tsx) */

@@ -470,6 +470,8 @@
     "formulaDetail": "Bảng thứ hạng, thẻ thời gian, đồng hồ năng lượng, tình trạng xe",
     "gtSim": "ACC-Like",
     "gtSimDetail": "Bảng thời gian, xe lân cận, radar, đồng hồ, lốp",
+    "simTelemetry": "Telemetry",
+    "simTelemetryDetail": "Số liệu vật lý ở hai bên: lốp, xe, hybrid, hỗ trợ, vòng",
     "tinypedalDetail": "Thanh thông số, đồ thị bàn đạp, xe quanh bạn và nhiên liệu",
     "irdashiesDetail": "Bảng xếp hạng, đồng hồ vòng, thao tác lái và đèn chuyển số",
     "racevisionDetail": "Bảng xếp hạng, xe lân cận, thanh thao tác và biểu đồ",
