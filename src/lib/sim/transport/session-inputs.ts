@@ -7,6 +7,10 @@
  * reads the same; the JSON bodies are crates/lc-ai's (`circuit.rs`, `session.rs`), which refuse a field they don't
  * know.
  *
+ * The sky (`setSky`), the road's surface (`setTrackSurface`, `holdFullGrip`, `resetTrackEvolution`) and a pit stop's
+ * work (`servicePit`) have no entry point in the sim yet: until they come, a world answers them false (nothing done),
+ * the page says so once, and the sidecar is not sent them.
+ *
  * Worker-safe: no DOM, no three.js.
  */
 
@@ -42,7 +46,20 @@ export type V4SessionInput =
    * `{brakeBiasPct?, brakeBiasRangePct?, engineMap?, ersMode?, tcLevel?, tc2Level?, tcSlipAngleLevel?, absLevel?,
    * diffEntry?, diffMid?, diffExit?}` (`set_live_controls_json`): on the car at once, kept for the place
    */
-  | { type: "setLiveControls"; carIdx: number; json: string };
+  | { type: "setLiveControls"; carIdx: number; json: string }
+  /**
+   * The sky over the circuit, for its road's heat (`set_sky`): sunlight on level ground after the cloud (W/m²), cloud
+   * cover and the air's relative humidity (0..1), the air's temperature (°C)
+   */
+  | { type: "setSky"; solarWm2: number; cloud: number; humidity: number; airC: number }
+  /** The road's rubber at a start and how fast it evolves (`set_track_surface_json`): `{preset, timeScale}` */
+  | { type: "setTrackSurface"; json: string }
+  /** The road held at full grip, or let go (`hold_full_grip`) */
+  | { type: "holdFullGrip"; on: boolean }
+  /** The road starts over at its preset's rubber, no marbles, the asphalt at its base temperature (`reset_track_evolution`) */
+  | { type: "resetTrackEvolution" }
+  /** A pit stop's work on a car (`pit_service_json`): `{newSet, compound, repair}` */
+  | { type: "servicePit"; carIdx: number; json: string };
 
 export type V4SessionInputType = V4SessionInput["type"];
 
@@ -60,6 +77,11 @@ export const V4_SESSION_INPUT_TYPES: readonly V4SessionInputType[] = [
   "setRaceSession",
   "setDamageLevel",
   "setLiveControls",
+  "setSky",
+  "setTrackSurface",
+  "holdFullGrip",
+  "resetTrackEvolution",
+  "servicePit",
 ];
 
 export const isV4SessionInputType = (t: unknown): t is V4SessionInputType => typeof t === "string" && (V4_SESSION_INPUT_TYPES as readonly string[]).includes(t);
@@ -79,6 +101,11 @@ export interface WasmSessionWorld {
   set_race_session_json?(carIdx: number, json: string): void;
   set_damage_level?(carIdx: number, level: string): void;
   set_live_controls_json?(carIdx: number, json: string): void;
+  set_sky?(solarWm2: number, cloud: number, humidity: number, airC: number): void;
+  set_track_surface_json?(json: string): void;
+  hold_full_grip?(on: boolean): void;
+  reset_track_evolution?(): void;
+  pit_service_json?(carIdx: number, json: string): void;
   v4_coverage_json?(carIdx: number): string;
 }
 
@@ -114,6 +141,16 @@ export function applySessionInput(w: WasmSessionWorld, m: V4SessionInput): boole
       return w.set_damage_level ? (w.set_damage_level(m.carIdx, m.level), true) : false;
     case "setLiveControls":
       return w.set_live_controls_json ? (w.set_live_controls_json(m.carIdx, m.json), true) : false;
+    case "setSky":
+      return w.set_sky ? (w.set_sky(m.solarWm2, m.cloud, m.humidity, m.airC), true) : false;
+    case "setTrackSurface":
+      return w.set_track_surface_json ? (w.set_track_surface_json(m.json), true) : false;
+    case "holdFullGrip":
+      return w.hold_full_grip ? (w.hold_full_grip(m.on), true) : false;
+    case "resetTrackEvolution":
+      return w.reset_track_evolution ? (w.reset_track_evolution(), true) : false;
+    case "servicePit":
+      return w.pit_service_json ? (w.pit_service_json(m.carIdx, m.json), true) : false;
   }
 }
 
@@ -150,5 +187,19 @@ export function sessionInputOf(m: Record<string, unknown>): V4SessionInput | nul
       return carOk && json ? { type: t, carIdx: car as number, json: m.json as string } : null;
     case "setDamageLevel":
       return carOk && (m.level === "off" || m.level === "reduced" || m.level === "full") ? { type: t, carIdx: car as number, level: m.level } : null;
+    case "setSky": {
+      const unit = (x: unknown): x is number => fin(x) && x >= 0 && x <= 1;
+      return fin(m.solarWm2) && m.solarWm2 >= 0 && unit(m.cloud) && unit(m.humidity) && fin(m.airC)
+        ? { type: t, solarWm2: m.solarWm2, cloud: m.cloud, humidity: m.humidity, airC: m.airC }
+        : null;
+    }
+    case "setTrackSurface":
+      return json ? { type: t, json: m.json as string } : null;
+    case "holdFullGrip":
+      return typeof m.on === "boolean" ? { type: t, on: m.on } : null;
+    case "resetTrackEvolution":
+      return { type: t };
+    case "servicePit":
+      return carOk && json ? { type: t, carIdx: car as number, json: m.json as string } : null;
   }
 }

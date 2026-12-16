@@ -540,6 +540,15 @@ async function main(): Promise<void> {
         "session inputs go out by name; the two the sidecar has no request for (race fuel, realism) are told missing, not sent",
         fuelUse && of("setFuelUse")?.on === true && !raceFuel && !realism && !texts.some((m) => m.type === "setRaceFuel" || m.type === "setSimRealism")
       );
+      const later = [
+        await v.sessionInput({ type: "setSky", solarWm2: 500, cloud: 0.2, humidity: 0.5, airC: 25 }),
+        await v.sessionInput({ type: "setTrackSurface", json: '{"preset":"natural","timeScale":1}' }),
+        await v.sessionInput({ type: "holdFullGrip", on: true }),
+        await v.sessionInput({ type: "resetTrackEvolution" }),
+        await v.sessionInput({ type: "servicePit", carIdx: 0, json: '{"newSet":true,"compound":"soft","repair":false}' }),
+      ];
+      const laterTypes = ["setSky", "setTrackSurface", "holdFullGrip", "resetTrackEvolution", "servicePit"];
+      check("the sky, the road's surface and pit service (no sidecar request yet) are told missing, not sent", later.every((a) => a === false) && !texts.some((m) => laterTypes.includes(String(m.type))));
       check("a track without an id refused", await v.loadTrack({}).then(() => false, () => true));
       check("the id-only load sends no buffers", of("loadTrack")?.lctg === undefined && of("loadTrack")?.lctw === undefined);
 
