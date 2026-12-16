@@ -78,11 +78,11 @@ const WRECKED_OVERALL: f64 = 0.85;
 /// ground): it is put back (`LOST_BELOW_TRACK_M` of `F12026CarSim`).
 pub const LOST_BELOW_TRACK_M: f64 = 15.0;
 
-/// The ground the cars drive on.
-#[derive(Debug)]
+/// The ground the cars drive on. A collider is shared: worlds on one circuit, and a world's clones, read the same one.
+#[derive(Clone, Debug)]
 pub enum Ground {
     Flat(FlatGroundQuery),
-    Collider(Box<TrackColliderQuery>),
+    Collider(Arc<TrackColliderQuery>),
 }
 
 impl Ground {
@@ -116,7 +116,7 @@ pub struct ContactIncident {
 }
 
 /// One car of the grid.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct CarSlot {
     pub vehicle: VehiclePhysics,
     pub contact_box: ContactBox,
@@ -431,7 +431,7 @@ struct AiView<'a> {
 }
 
 /// The AI track and phase 0's fixed scratch.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct AiField {
     track: AiTrack,
     cars: [CarProjection; MAX_GRID_CARS],
@@ -444,12 +444,13 @@ struct AiField {
 const CLEAR_BEHIND_M: f64 = 150.0;
 const CLEAR_BEHIND_MS: f64 = 15.0;
 
-/// The cars of a race and what they drive on.
-#[derive(Debug)]
+/// The cars of a race and what they drive on. A clone is the whole world as it stands (the collider and the barriers
+/// shared, not copied): stepped with the same inputs it goes on as the original does, bit for bit.
+#[derive(Clone, Debug)]
 pub struct SimWorld {
     slots: Vec<CarSlot>,
     pub ground: Ground,
-    pub walls: Option<TrackWallQuery>,
+    pub walls: Option<Arc<TrackWallQuery>>,
     pub track_evolution: Option<TrackEvolution>,
     /// Water on the road for the evolution sample (0..1) and the wet severity.
     pub wetness: f64,
@@ -526,7 +527,7 @@ impl SimWorld {
         Self {
             slots: Vec::with_capacity(MAX_GRID_CARS),
             ground,
-            walls,
+            walls: walls.map(Arc::new),
             track_evolution: None,
             wetness: 0.0,
             wet_severity: 1.0,
@@ -694,7 +695,7 @@ impl SimWorld {
         let pit_limit_ms = circuit.map_or(DEFAULT_PIT_LIMIT_KMH, |c| c.pit_limit_kmh) / 3.6;
         let run = |i: usize, slot: &mut CarSlot| {
             let mut env = VehicleEnv::ground(ground.query());
-            env.walls = walls.map(|w| w as &dyn WallQuery);
+            env.walls = walls.map(|w| w.as_ref() as &dyn WallQuery);
             // Where the car is on the lap: phase 0's place on the AI track, of the position this step starts from
             // (not known without an AI track: no zone, no lap)
             let progress = field.map_or(f64::NAN, |(track, _)| slot.road.s_m / track.length_m);
@@ -1864,8 +1865,18 @@ impl SimWorld {
     /// # Errors
     /// [`WorldError::Track`] when the blob does not decode.
     pub fn load_track_lctg(&mut self, bytes: &[u8]) -> Result<(), WorldError> {
-        self.ground = Ground::Collider(Box::new(TrackColliderQuery::from_lctg_bytes(bytes).map_err(WorldError::Track)?));
+        self.ground = Ground::Collider(Arc::new(TrackColliderQuery::from_lctg_bytes(bytes).map_err(WorldError::Track)?));
         Ok(())
+    }
+
+    /// The circuit's ground, already decoded and shared with other worlds on it.
+    pub fn set_collider(&mut self, collider: Arc<TrackColliderQuery>) {
+        self.ground = Ground::Collider(collider);
+    }
+
+    /// The circuit's barriers, already decoded and shared with other worlds on it.
+    pub fn set_walls(&mut self, walls: Option<Arc<TrackWallQuery>>) {
+        self.walls = walls;
     }
 
     /// The circuit's barriers, from an `LCTW` blob.
@@ -1873,7 +1884,7 @@ impl SimWorld {
     /// # Errors
     /// [`WorldError::Track`] when the blob does not decode.
     pub fn load_walls_lctw(&mut self, bytes: &[u8]) -> Result<(), WorldError> {
-        self.walls = Some(TrackWallQuery::from_lctw_bytes(bytes).map_err(WorldError::Track)?);
+        self.walls = Some(Arc::new(TrackWallQuery::from_lctw_bytes(bytes).map_err(WorldError::Track)?));
         Ok(())
     }
 
@@ -1968,7 +1979,7 @@ impl SimWorld {
                 v.set_v4_cure(compound, Some(cure));
             }
         }
-        v.reset(x, z, yaw_rad, speed_ms, false, self.ground.query(), self.walls.as_ref().map(|w| w as &dyn WallQuery));
+        v.reset(x, z, yaw_rad, speed_ms, false, self.ground.query(), self.walls.as_deref().map(|w| w as &dyn WallQuery));
         // The set's cold pressures over the compound's own, and a cold start spent once the car is out (`resetToStartGrid`)
         tyres.apply_cold_pressures(&mut v);
         v.cold_garage_start = false;
