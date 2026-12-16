@@ -33,6 +33,7 @@ import {
 import type { HotTelemetrySource } from "./hot-hud-writer";
 import type { V4LapClock } from "@/lib/sim/v4-lap-clock";
 import { V4_FFB_TO_WHEEL } from "@/lib/input/v4-ffb";
+import { gripTempC, v4TreadBulkMeanC } from "@/lib/sim/tyre-grip-temp";
 
 /** Samples in each trace ring: 4 s at 60 Hz */
 export const TRACE_LEN = 240;
@@ -369,8 +370,8 @@ export class SabHudRuntime implements HotTelemetrySource {
    * Where the session's own fields come from (the page's car telemetry as it is now), carried into the mirror with
    * every frame read: race control and the race (`race`, `start`, `startNotice`, `startReactionMs`, `qualifying`,
    * `timeTrial`, `pit`, `trackLimits`, `lowGrip`, `overtakingRules`), the driver (`drivingInput`, `aiAutopilot`,
-   * `recovery`, `runId`), the tuner the MFD sets (`liveTuner`) and the car's channels (`f12026`, with the sim's TC / ABS
-   * lamps over them). By reference, nothing copied: what the sim writes is never taken from it. Null: they stay as the
+   * `recovery`, `runId`), the tyres' working window (`tireOptimalTempC`), the tuner the MFD sets (`liveTuner`) and the
+   * car's channels (`f12026`, with the sim's TC / ABS lamps over them). By reference, nothing copied: what the sim writes is never taken from it. Null: they stay as the
    * starting telemetry had them
    */
   setSessionSource(source: (() => CarTelemetry | null) | null): void {
@@ -532,6 +533,8 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.aiAutopilot = s.aiAutopilot;
     m.recovery = s.recovery;
     m.runId = s.runId;
+    // The fitted compound's working window: a pit stop's new compound is fitted to both cars together
+    if (s.tireOptimalTempC) m.tireOptimalTempC = s.tireOptimalTempC;
     const tuner = s.liveTuner;
     this.tunerNow.src = tuner ?? null;
     m.liveTuner = tuner ? this.tunerNow.view : undefined;
@@ -608,26 +611,31 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.engineStalled = (flags & HUD_FLAG.ENGINE_STALLED) !== 0;
 
     // Per corner, FL FR RL RR. The band temperatures are listed left to right as seen from behind (`Band3`): a left
-    // wheel's inner strip is on its right
+    // wheel's inner strip is on its right. Each strip shows the temperature V4's grip is read at (tyre-grip-temp.ts
+    // `gripTempC`: both V4 cars' tyres are brush tyres), so a strip in the compound's window grips at its best. The
+    // frame carries the tread bulk under the strips only as the wheel's mean, inside its carcass figure
+    // (`v4TreadBulkMeanC`); every strip is read on that mean, with its own surface
     const bands = m.tireBandTempsC!;
     for (let c = 0; c < 4; c++) {
       let surf = 0;
-      let bulk = 0;
+      let liner = 0;
       for (let s = 0; s < 3; s++) {
         const st = dv.getFloat32(fb + F.tyre_surface_temp_c.offset + (c * 3 + s) * F.tyre_surface_temp_c.stride, true);
         const bt = dv.getFloat32(fb + F.tyre_bulk_temp_c.offset + (c * 3 + s) * F.tyre_bulk_temp_c.stride, true);
         r.tyreSurfaceTempC[c * 3 + s] = st;
         r.tyreBulkTempC[c * 3 + s] = bt;
         surf += st;
-        bulk += bt;
+        liner += bt;
       }
+      const wheelCarcass = dv.getFloat32(fb + F.tyre_carcass_temp_c.offset + c * F.tyre_carcass_temp_c.stride, true);
+      const bulk = v4TreadBulkMeanC(wheelCarcass, liner / 3);
       const left = c === 0 || c === 2;
       const band = bands[c];
-      band[0] = Math.round(r.tyreSurfaceTempC[c * 3 + (left ? 2 : 0)]);
-      band[1] = Math.round(r.tyreSurfaceTempC[c * 3 + 1]);
-      band[2] = Math.round(r.tyreSurfaceTempC[c * 3 + (left ? 0 : 2)]);
-      // As the physics reports it: mostly the surface, partly the core
-      m.tireTempsC[c] = Math.round((0.6 * surf + 0.4 * bulk) / 3);
+      band[0] = Math.round(gripTempC(bulk, r.tyreSurfaceTempC[c * 3 + (left ? 2 : 0)]));
+      band[1] = Math.round(gripTempC(bulk, r.tyreSurfaceTempC[c * 3 + 1]));
+      band[2] = Math.round(gripTempC(bulk, r.tyreSurfaceTempC[c * 3 + (left ? 0 : 2)]));
+      // The three strips' mean
+      m.tireTempsC[c] = Math.round(gripTempC(bulk, surf / 3));
       const wear = dv.getFloat32(fb + F.tyre_wear.offset + c * F.tyre_wear.stride, true);
       r.tyreWear[c] = wear;
       m.tireWearPct[c] = Math.round(wear * 1000) / 10;

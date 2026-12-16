@@ -19,6 +19,7 @@ import path from "node:path";
 import v8 from "node:v8";
 import vm from "node:vm";
 import type { CarTelemetry } from "@/types/f1";
+import { GRIP_TEMP_SURFACE_SHARE, TYRE_SUBSURFACE_CAPACITY_SHARE } from "@/lib/sim/tyre-grip-temp";
 import {
   AERO_MODE,
   BACKEND_MODE,
@@ -132,6 +133,9 @@ function writeFrame(v: HudFrameView, i: number): void {
       v.set(F.tyre_surface_temp_c, 80 + c * 5 + st * 3 + Math.sin(s + c) * 10, c * 3 + st);
       v.set(F.tyre_bulk_temp_c, 90 + c * 2 + st, c * 3 + st);
     }
+    // As V4 writes it (lc-sim thermal.rs): the wheel's carcass is its tread bulk's mean and the liner under it, by
+    // their heat capacities; the liner here is the bulk slots' mean, 91 + 2c
+    v.set(F.tyre_carcass_temp_c, (TYRE_SUBSURFACE_CAPACITY_SHARE * (95 + c * 3 + Math.sin(s - c) * 6) + 91 + c * 2) / (1 + TYRE_SUBSURFACE_CAPACITY_SHARE), c);
     v.set(F.tyre_pressure_kpa, 160 + c + Math.sin(s) * 2, c);
     v.set(F.brake_disc_temp_c, 300 + 400 * Math.abs(Math.sin(s + c)), c);
     v.set(F.brake_pad_temp_c, 250 + c, c);
@@ -203,8 +207,12 @@ function mismatches(rt: SabHudRuntime, v: HudFrameView): string[] {
     const b = [0, 1, 2].map((k) => g(F.tyre_bulk_temp_c, c * 3 + k));
     const left = c === 0 || c === 2;
     const band = left ? [s[2], s[1], s[0]] : s;
-    for (let k = 0; k < 3; k++) eq(`tireBandTempsC[${c}][${k}]`, t.tireBandTempsC?.[c][k], Math.round(band[k]));
-    eq(`tireTempsC[${c}]`, t.tireTempsC[c], Math.round((0.6 * (s[0] + s[1] + s[2]) + 0.4 * (b[0] + b[1] + b[2])) / 3));
+    // V4's grip temperature: the tread bulk's mean taken back out of the wheel's carcass, then the strip's surface's share
+    const sub = TYRE_SUBSURFACE_CAPACITY_SHARE;
+    const bulk = ((1 + sub) * g(F.tyre_carcass_temp_c, c) - (b[0] + b[1] + b[2]) / 3) / sub;
+    const grip = (surfC: number) => bulk + GRIP_TEMP_SURFACE_SHARE * (surfC - bulk);
+    for (let k = 0; k < 3; k++) eq(`tireBandTempsC[${c}][${k}]`, t.tireBandTempsC?.[c][k], Math.round(grip(band[k])));
+    eq(`tireTempsC[${c}]`, t.tireTempsC[c], Math.round(grip((s[0] + s[1] + s[2]) / 3)));
     eq(`tireWearPct[${c}]`, t.tireWearPct[c], Math.round(g(F.tyre_wear, c) * 1000) / 10);
     eq(`tirePressuresPsi[${c}]`, t.tirePressuresPsi?.[c], Math.round(g(F.tyre_pressure_kpa, c) * 0.1450377377 * 10) / 10);
     eq(`brakeTempsC[${c}]`, t.brakeTempsC[c], Math.round(g(F.brake_disc_temp_c, c)));
