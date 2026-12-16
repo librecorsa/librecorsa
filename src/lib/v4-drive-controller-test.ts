@@ -834,6 +834,8 @@ async function main(): Promise<void> {
       damageAt > 0 && damageAt < session.indexOf("v4Play.frame(v4Inputs"),
     );
     check("6a. the pit limiter holds V4's car by V4's speed while V4 draws it", /pitStop\.filterInputs\(inputs, v4Reads\(\) \? Math\.abs\(v4CarTel!\.speedMs\) : /.test(session));
+    const limiterAt = session.indexOf("inputs.pitLimiter = !coolDown.active && pitStop.limiterOn;");
+    check("6a. the frame's inputs say whether the pit limiter holds the car, before V4's command", limiterAt > 0 && limiterAt < session.indexOf("v4Play.frame(v4Inputs"));
     check("6a. a pit stop's work goes to V4 too (servicePitStop)", /v4Play\?\.servicePit\(\{ newSet: true, compound, repair \}\)/.test(body(/const servicePitStop = /, /\n {4}\};\n/)));
     const stateBody = body(/state: \(out\) => \{/, /\n {14}\},\n/);
     check(
@@ -857,6 +859,7 @@ async function main(): Promise<void> {
     check("6b. yaw = the heading of the car's +Z on XZ, also pitched and rolled", near(Math.sin(yaw) * Math.hypot(fx, fz), fx) && near(Math.cos(yaw) * Math.hypot(fx, fz), fz));
     check("6b. buttons", inputFlagsOf({}) === 0 && inputFlagsOf({ shiftUp: true, shiftDown: true, neutral: true, toggleXMode: true, overtake: true, manualOverride: true, steerRim: true }) === (INPUT_FLAG.SHIFT_UP | INPUT_FLAG.SHIFT_DOWN | INPUT_FLAG.NEUTRAL | INPUT_FLAG.TOGGLE_AERO | INPUT_FLAG.OVERTAKE | INPUT_FLAG.MANUAL_OVERRIDE | INPUT_FLAG.STEER_RIM));
     check("6b. gear select, clutch and handbrake only when bound", inputFlagsOf({ selectGear: -1 }) === INPUT_FLAG.SELECT_REVERSE && inputFlagsOf({ selectGear: 1 }) === INPUT_FLAG.SELECT_FIRST && inputFlagsOf({ selectGear: 3 as never }) === 0 && inputFlagsOf({ clutchBound: true }) === 0 && inputFlagsOf({ clutchBound: true, clutch: 0 }) === INPUT_FLAG.CLUTCH_BOUND && inputFlagsOf({ clutch: 1 }) === 0 && inputFlagsOf({ handbrake: 0 }) === INPUT_FLAG.HANDBRAKE_BOUND);
+    check("6b. the pit limiter: its bit while it holds the car, none otherwise", inputFlagsOf({ pitLimiter: true }) === INPUT_FLAG.PIT_LIMITER && inputFlagsOf({ pitLimiter: false }) === 0);
     check("6b. steer: rim, then stick, then the keys' ramp, then the keys; clamped, NaN 0", steerOf({ analogSteer: 0.3, padSteer: -0.9, kbSteer: 1 }) === 0.3 && steerOf({ padSteer: -0.9, kbSteer: 1 }) === -0.9 && steerOf({ kbSteer: 0.4, steerLeft: 1 }) === 0.4 && steerOf({ kbSteer: 0, steerLeft: 1 }) === -1 && steerOf({ steerRight: 1 }) === 1 && steerOf({ analogSteer: 7 }) === 1 && steerOf({ analogSteer: NaN }) === 0 && steerOf({}) === 0);
     check("6b. PRESS_HOLD_MS is a tap", PRESS_HOLD_MS > 16 && PRESS_HOLD_MS <= 100);
   });

@@ -276,6 +276,7 @@ export function inputFlagsOf(inputs: Partial<ControlInputs>): number {
   if (inputs.steerRim) f |= INPUT_FLAG.STEER_RIM;
   if (inputs.clutchBound && inputs.clutch !== undefined) f |= INPUT_FLAG.CLUTCH_BOUND;
   if (inputs.handbrake !== undefined) f |= INPUT_FLAG.HANDBRAKE_BOUND;
+  if (inputs.pitLimiter) f |= INPUT_FLAG.PIT_LIMITER;
   return f;
 }
 

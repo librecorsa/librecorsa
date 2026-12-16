@@ -8725,6 +8725,8 @@ export class DriveSession {
             : rollingAutoMs;
         rollingAutoLimiterOn = rollingAutoMs !== undefined;
         // (the limiter holds the car the player drives: V4's while it draws it, whose command takes these inputs)
+        // (V4's own limiter, once its sim has one, is told by the command's PIT_LIMITER bit)
+        inputs.pitLimiter = !coolDown.active && pitStop.limiterOn;
         if (!coolDown.active) pitStop.filterInputs(inputs, v4Reads() ? Math.abs(v4CarTel!.speedMs) : Math.abs(physics.vxMs), effectiveLimiterMs);
         physics.speedLimiterMs = effectiveLimiterMs;
         // (the worker steps a frozen car no more than the page does)
