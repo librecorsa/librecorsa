@@ -20,15 +20,28 @@ export interface V4FieldLinkLike {
   frame(): void;
   /** The race is over: V4's AI cars go */
   dispose(): void;
+  /** The hold grid place `slot`'s car should be under (1 GRID, 2 PARKED, 0 FREE after `releaseInSteps` fixed steps) */
+  setHold(slot: number, mode: 0 | 1 | 2, releaseInSteps?: number): void;
   /** Grid place `slot`'s car has V4's driver and no hold on it: the field may stop it and have it put back when stuck */
   recoverable(slot: number): boolean;
 }
 
 const NO_INPUT = {};
+/** V4's fixed step (s): a launch reaction is counted in its steps */
+const V4_STEP_S = 0.002;
+
+/** What V4AiField reads of the field's own cars (`FieldCar`, private to it) */
+interface FieldCarView {
+  ai: { slot?: number } | null;
+  pitWant: unknown;
+  launchReactS: number;
+}
 
 export class V4AiField extends AiOpponentField {
   /** What the V4 race left out at its last start (a test, the log) */
   readonly guarded: string[] = [];
+  private standingStart = false;
+  private lastPhase = "";
 
   constructor(
     private readonly link: V4FieldLinkLike,
@@ -53,15 +66,36 @@ export class V4AiField extends AiOpponentField {
     this.fuelUse = false;
     if (this.guarded.length > 0) this.log.info(`[sim] V4 race: run without ${this.guarded.join(" and ")} (not on V4 yet)`);
     super.startRace(standing);
+    // A standing start: each AI car on V4's grid hold (stationary, first gear, revs in the launch window) until the
+    // lights; a rolling one: free, the formation's pace caps hold it
+    this.standingStart = standing;
+    this.lastPhase = this.phaseNow;
+    for (const c of this.fieldCars) if (c.ai?.slot !== undefined) this.link.setHold(c.ai.slot, standing ? 1 : 0);
+  }
+
+  private get fieldCars(): readonly FieldCarView[] {
+    return (this as unknown as { cars: FieldCarView[] }).cars;
+  }
+
+  private get phaseNow(): string {
+    return (this as unknown as { phase: string }).phase;
   }
 
   /** After the player's step: V4's places and poses, the player's stand-in on V4's car 0, then the field's cars */
   override update(dt: number): void {
     this.link.frame();
     this.v4Player.step(dt, NO_INPUT);
-    // (the field's own cars; it keeps them to itself)
-    for (const c of (this as unknown as { cars: { pitWant: unknown }[] }).cars) c.pitWant = null;
+    for (const c of this.fieldCars) c.pitWant = null;
     super.update(dt);
+    // Lights out: every AI car let go in this frame, each after its own reaction (in V4 steps, so the start is the same
+    // from the lights-out step on)
+    const phase = this.phaseNow;
+    if (this.standingStart && this.lastPhase === "lights" && phase === "racing") {
+      for (const c of this.fieldCars) {
+        if (c.ai?.slot !== undefined) this.link.setHold(c.ai.slot, 0, Math.max(0, Math.round(c.launchReactS / V4_STEP_S)));
+      }
+    }
+    this.lastPhase = phase;
   }
 
   /** A V4 car stalls on the grid while held, and stands still with no driver: neither is stuck, so none is put back */
