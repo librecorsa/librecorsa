@@ -2094,6 +2094,8 @@ export class DriveSession {
     );
     /** The player's TC and ABS levels kept per car and preset, and the Intermediate preset's wet TC (player-aids.ts) */
     const playerAids = new PlayerAidLevels();
+    /** The V4 sim asked for by the address (`?sim=v4|sidecar|wasm-mt|wasm-st`, v4-session-adapter.ts) */
+    const v4Requested = v4PhysicsRequested(window.location.search);
     const createCar = (vehicle: VehicleModelId, prev: SimulatorCar | null, carId: CarId = carIdNow): SimulatorCar => {
       // A body that is not its vehicle model's own brings its own outline for the barriers
       const bodyPlan = carById(carId).bodyPlan;
@@ -2132,9 +2134,14 @@ export class DriveSession {
       car.autoClutch = prefs.autoClutch;
       car.restInNeutral = restsInNeutral(prefs);
       car.aeroPreset = prev?.aeroPreset ?? DEFAULT_AERO_PRESET;
+      // (under V4 a GT or prototype car starts on its medium, `v4StartCompoundSlot`; the TS physics' own start stays)
+      const startOn = (c: SimulatorCar): TireCompound => c.v4StartCompound ?? c.tyreCompounds?.[0] ?? "soft";
       if (prev) {
-        car.tireCompound = switchedCarCompound(prev.tireCompound, prev.tyreCompounds, car.tyreCompounds);
+        car.tireCompound = v4Requested
+          ? switchedCarCompound(prev.tireCompound, [startOn(prev)], [startOn(car)])
+          : switchedCarCompound(prev.tireCompound, prev.tyreCompounds, car.tyreCompounds);
       } else {
+        if (v4Requested) car.tireCompound = startOn(car);
         car.tireCompound = autoCompoundFor(getTrackEnv().weather.lineWaterMm, car.tireCompound);
       }
       car.resetToStartGrid(false);
@@ -2198,11 +2205,10 @@ export class DriveSession {
     };
 
     /**
-     * The V4 sim, opt-in by address only (`?sim=v4|sidecar|wasm-mt|wasm-st`, v4-session-adapter.ts): imported on demand,
-     * so a page without one loads none of it, starts nothing and stores nothing. The TS sim runs on underneath; V4's car
-     * is the one drawn and followed once it is spawned on the circuit's colliders, and the HUD reads its buffer
+     * The V4 sim, opt-in by address only: `v4Requested` above, imported on demand, so a page without one loads none of
+     * it, starts nothing and stores nothing. The TS sim runs on underneath; V4's car is the one drawn and followed once
+     * it is spawned on the circuit's colliders, and the HUD reads its buffer
      */
-    const v4Requested = v4PhysicsRequested(window.location.search);
     let v4Play: V4PlaySession | null = null;
     /**
      * The damage level the page judges the player's car by, for V4's own damage: an AI race's, practice's (the Practice

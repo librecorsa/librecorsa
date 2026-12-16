@@ -91,6 +91,7 @@ import { evaluateDynamicBrakingUrgency } from '../track-occupancy';
 import {
   type CarPhysicsConfig,
   carCompoundSlots,
+  v4StartCompoundSlot,
   compoundData,
   compoundForSlot,
   type DamperSettingsUnits,
@@ -2924,6 +2925,11 @@ export class F12026CarSim implements SimulatorCar {
   /** The compounds this car's data fills, softest first (`carCompoundSlots`) */
   get tyreCompounds(): TireCompound[] {
     return carCompoundSlots(this.config.compoundSlots);
+  }
+
+  /** The dry compound it starts on when V4 drives it (`v4StartCompoundSlot`) */
+  get v4StartCompound(): TireCompound {
+    return v4StartCompoundSlot(this.config.compoundSlots);
   }
 
   /** Its qualifying tyre's slot, which an AI car doesn't race on (`CarPhysicsConfig.qualifyingSlot`) */
