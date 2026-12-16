@@ -22,8 +22,8 @@ import { extractUrls, parseIssueSections } from "./issue_triage.mjs";
 const KNOWN_ISSUES = JSON.parse(readFileSync(new URL("./known-issues.json", import.meta.url), "utf8"));
 
 const API = "https://generativelanguage.googleapis.com";
-export const DEFAULT_DECISION_MODEL = "gemini-decision-1";
-export const DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite";
+export const DEFAULT_DECISION_MODEL = "gemini-decision-2";
+export const DEFAULT_TEXT_MODEL = "gemini-flash-lite-latest";
 
 export const MARKER = "<!-- librecorsa-gemini -->";
 const RULE_MORE_INFO_MARKER = "<!-- librecorsa-triage:needs-more-info -->";

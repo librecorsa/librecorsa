@@ -197,7 +197,7 @@ async function main(): Promise<void> {
     await runGeminiTriage({ ...base, github, issueNumber: 282, fetchImpl: g.fetchImpl as unknown as typeof fetch });
     check("Duplicate: label and one comment linking #281", posted.labels.join() === "possible-duplicate" && posted.comments.length === 1 && posted.comments[0].includes("#281"));
     const dec = g.calls.find((c) => c.url.endsWith("/decisions"))!;
-    check("Decision request names the model and asks per candidate", dec.body.model === "gemini-decision-1" && "dup_281" in dec.body.questions && "dup_535" in dec.body.questions && !("dup_439" in dec.body.questions));
+    check("Decision request names the model and asks per candidate", dec.body.model === "gemini-decision-2" && "dup_281" in dec.body.questions && "dup_535" in dec.body.questions && !("dup_439" in dec.body.questions));
   }
 
   {
@@ -254,7 +254,7 @@ async function main(): Promise<void> {
     check("Non-English: translated label and English text in a fence", posted.labels.includes("translated") && c.includes("from Chinese") && c.includes("```text\nAfter importing"));
     check("Rule bot's request repeated in the reporter's language", c.includes("in Chinese:") && c.includes("重现步骤"));
     const gen = g.calls.find((c) => c.url.includes(":generateContent"))!;
-    check("Text model call uses the default Flash-Lite model", gen.url.includes("/models/gemini-3.5-flash-lite:generateContent"));
+    check("Text model call uses gemini-flash-lite-latest", gen.url.includes("/models/gemini-flash-lite-latest:generateContent"));
   }
 
   {
