@@ -16,6 +16,12 @@
  * they are sent only when the compound, cold start, pressures or camber change, so a pressure change in the garage
  * fits a new set of the same compound in V4 (the TS car keeps its set).
  *
+ * The world's sky (`setSky`: sunlight, cloud, humidity, air) goes when it has moved past a step (`SKY_STEP`), at most
+ * every `SKY_MIN_MS`, once the page gives one. The road's surface goes when the page gives one, in order: the preset and
+ * its rate (`setTrackSurface`), the full-grip hold (`holdFullGrip`), then a restart of the road (`resetTrackEvolution`)
+ * on the first collect and whenever the page's road starts over (`roadRestarts`). The sim has no entry point for these
+ * yet (session-inputs.ts): until it does, each is told once as missing.
+ *
  * A race's fuel load goes only to a car on the grid, after its spawn (`spawning()` / `spawned()`): a spawn fills the
  * garage's load, so the race's is sent again after each.
  *
@@ -24,6 +30,7 @@
  * No DOM, no three.js.
  */
 import type { TireCompound } from "@/types/f1";
+import type { SurfaceGripPresetId } from "./sim/track-evolution";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
 
 export type V4OvertakingRules = "none" | "drs-rear" | "straight-mode-2026";
@@ -62,6 +69,22 @@ export interface V4SessionState {
   lowGrip: boolean;
   /** The circuit's road temperature (°C; the weather's `trackTempC`, the TS track evolution's base); NaN: not given */
   trackTempC: number;
+  /** The sky over the circuit (false: none given, none sent) */
+  hasSky: boolean;
+  /** Sunlight on level ground after the cloud (W/m²; weather.ts `solarIrradianceWm2`) */
+  solarWm2: number;
+  /** Cloud cover and the air's relative humidity (0..1) */
+  cloud: number;
+  humidity: number;
+  /** The air's temperature (°C) */
+  airC: number;
+  /** The road's rubber preset at a start (null: none given, no surface sent) and its evolution rate (× real time) */
+  surfacePreset: SurfaceGripPresetId | null;
+  surfaceTimeScale: number;
+  /** The road held at full grip (a time trial's) */
+  fullGripHeld: boolean;
+  /** The page's road restarts so far (`TrackEnvironment.weatherRestarts`): a change starts V4's road over */
+  roadRestarts: number;
 }
 
 export function newV4SessionState(): V4SessionState {
@@ -86,6 +109,15 @@ export function newV4SessionState(): V4SessionState {
     windVzMs: 0,
     lowGrip: false,
     trackTempC: NaN,
+    hasSky: false,
+    solarWm2: 0,
+    cloud: 0,
+    humidity: 0,
+    airC: 27,
+    surfacePreset: null,
+    surfaceTimeScale: 1,
+    fullGripHeld: false,
+    roadRestarts: 0,
   };
 }
 
@@ -119,6 +151,17 @@ export function circuitJson(c: V4CircuitRules): string {
 export const WEATHER_STEP = { waterMm: 0.02, wetness: 0.01, ambientC: 0.1, windMs: 0.1 } as const;
 /** ...and is sent at most this often (ms) */
 export const WEATHER_MIN_MS = 250;
+
+/** The sky moves this much before it is sent again */
+export const SKY_STEP = { solarWm2: 10, cloud: 0.01, humidity: 0.01, airC: 0.1 } as const;
+/** ...and is sent at most this often (ms) */
+export const SKY_MIN_MS = 1000;
+
+/** The `set_track_surface_json` text of a state (null without a surface) */
+export function trackSurfaceJson(s: V4SessionState): string | null {
+  if (s.surfacePreset === null) return null;
+  return JSON.stringify({ preset: s.surfacePreset, timeScale: Number.isFinite(s.surfaceTimeScale) ? Math.max(0, s.surfaceTimeScale) : 1 });
+}
 
 /** The `set_weather_json` text of a state (null before the car has had any weather) */
 export function weatherJson(s: V4SessionState): string | null {
@@ -178,6 +221,17 @@ class Sent {
   windZ = NaN;
   lowGrip: boolean | null = null;
   trackTempC = NaN;
+  skyAtMs = -Infinity;
+  hasSky = false;
+  solarWm2 = NaN;
+  cloud = NaN;
+  humidity = NaN;
+  airC = NaN;
+  surfacePreset: SurfaceGripPresetId | null = null;
+  surfaceTimeScale = NaN;
+  fullGripHeld: boolean | null = null;
+  /** The road restarts V4's road was last started over for (NaN: never, so the first surface starts it over) */
+  roadRestarts = NaN;
 }
 
 const same = (a: number, b: number): boolean => a === b || (Number.isNaN(a) && Number.isNaN(b));
@@ -280,6 +334,45 @@ export class V4SessionSync {
         out.push({ type: "setWeather", carIdx: car, json });
       }
     }
+    if (s.hasSky && (!z.hasSky || nowMs - z.skyAtMs >= SKY_MIN_MS) && this.skyMoved(s)) {
+      const unit = (x: number): number => (Number.isFinite(x) ? r4(Math.min(1, Math.max(0, x))) : 0);
+      const solarWm2 = Number.isFinite(s.solarWm2) ? Math.max(0, Math.round(s.solarWm2 * 10) / 10) : 0;
+      if (Number.isFinite(s.airC)) {
+        z.skyAtMs = nowMs;
+        z.hasSky = true;
+        z.solarWm2 = s.solarWm2;
+        z.cloud = s.cloud;
+        z.humidity = s.humidity;
+        z.airC = s.airC;
+        out.push({ type: "setSky", solarWm2, cloud: unit(s.cloud), humidity: unit(s.humidity), airC: r4(s.airC) });
+      }
+    }
+    if (s.surfacePreset !== null) {
+      if (z.surfacePreset !== s.surfacePreset || !same(z.surfaceTimeScale, s.surfaceTimeScale)) {
+        z.surfacePreset = s.surfacePreset;
+        z.surfaceTimeScale = s.surfaceTimeScale;
+        out.push({ type: "setTrackSurface", json: trackSurfaceJson(s)! });
+      }
+      if (z.fullGripHeld !== s.fullGripHeld) {
+        z.fullGripHeld = s.fullGripHeld;
+        out.push({ type: "holdFullGrip", on: s.fullGripHeld });
+      }
+      if (!same(z.roadRestarts, s.roadRestarts)) {
+        z.roadRestarts = s.roadRestarts;
+        out.push({ type: "resetTrackEvolution" });
+      }
+    }
+  }
+
+  private skyMoved(s: V4SessionState): boolean {
+    const z = this.sent;
+    if (!z.hasSky) return true;
+    return (
+      moved(z.solarWm2, s.solarWm2, SKY_STEP.solarWm2) ||
+      moved(z.cloud, s.cloud, SKY_STEP.cloud) ||
+      moved(z.humidity, s.humidity, SKY_STEP.humidity) ||
+      moved(z.airC, s.airC, SKY_STEP.airC)
+    );
   }
 
   private weatherMoved(s: V4SessionState): boolean {

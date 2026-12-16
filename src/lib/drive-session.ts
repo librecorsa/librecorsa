@@ -87,7 +87,7 @@ import { leverOn, leverOptIn } from "@/lib/render/shader-levers";
 import { createDepthPrepass } from "@/lib/render/depth-prepass";
 import { createOpponentBeams, MAX_BEAMS, type OpponentBeams } from "@/lib/render/opponent-beams";
 import type { NightLightsGpu } from "@/lib/render/night-lights-gpu";
-import { sameConditions, type SessionConditions } from "@/lib/sim/weather";
+import { sameConditions, solarIrradianceWm2, sunElevationDeg, type SessionConditions } from "@/lib/sim/weather";
 import { quantizeHudWaterMm } from "@/lib/sim/weather-hud";
 import { F1WheelScreen } from "@/lib/render/simhub-dash/lazy-screen";
 import { PortedWheelDash } from "@/lib/render/ported-wheel-dash";
@@ -2401,7 +2401,19 @@ export class DriveSession {
               state: (out) => {
                 if (!physics.v4SessionState) return false;
                 physics.v4SessionState(out);
-                out.trackTempC = getTrackEnv().weather.trackTempC;
+                const env = getTrackEnv();
+                const w = env.weather;
+                out.trackTempC = w.trackTempC;
+                // The sky over the circuit and the road's surface, as the TS track evolution has them
+                out.hasSky = true;
+                out.solarWm2 = solarIrradianceWm2(sunElevationDeg(w.clockH), w.cloudCover);
+                out.cloud = w.cloudCover;
+                out.humidity = w.humidityPct / 100;
+                out.airC = w.ambientC;
+                out.surfacePreset = w.conditions.surfacePreset ?? "natural";
+                out.surfaceTimeScale = w.conditions.surfaceTimeScale ?? 1;
+                out.fullGripHeld = env.trackEvolution.fullGrip;
+                out.roadRestarts = env.weatherRestarts;
                 return true;
               },
               damageLevel: () => v4DamageLevel,

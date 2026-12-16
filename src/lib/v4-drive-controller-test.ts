@@ -834,6 +834,12 @@ async function main(): Promise<void> {
       damageAt > 0 && damageAt < session.indexOf("v4Play.frame(v4Inputs"),
     );
     check("6a. the pit limiter holds V4's car by V4's speed while V4 draws it", /pitStop\.filterInputs\(inputs, v4Reads\(\) \? Math\.abs\(v4CarTel!\.speedMs\) : /.test(session));
+    const stateBody = body(/state: \(out\) => \{/, /\n {14}\},\n/);
+    check(
+      "6a. V4 is told the sky and the road's surface as the TS track evolution has them",
+      /out\.hasSky = true/.test(stateBody) && /solarIrradianceWm2\(sunElevationDeg\(w\.clockH\), w\.cloudCover\)/.test(stateBody) && /out\.humidity = w\.humidityPct \/ 100/.test(stateBody) && /out\.surfacePreset = /.test(stateBody) && /out\.fullGripHeld = env\.trackEvolution\.fullGrip/.test(stateBody) && /out\.roadRestarts = env\.weatherRestarts/.test(stateBody),
+      stateBody.slice(0, 120)
+    );
   });
 
   await run("6b. V4PlaySession: helpers (yaw from the car's rotation, buttons, steer)", async () => {
