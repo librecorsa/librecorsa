@@ -36,6 +36,7 @@
 //! | porsche-911-rsr | ×1.13 | ×0.90 | 4940 | 3900 |
 //! | aston-vantage-gte | ×1.15 | ×0.92 | 5700 | 3750 |
 //! | lc-lmdh | ×0.97 | ×1.00 | config's | 6400 |
+//! | bmw-m6-gt3 | ×1.15 | ×1.00 | 4600 | 4046 |
 //!
 //! The scales put each car's limit lap 0.5–1.5 % under the real IMSA qualifying pole of its class, on the mean of
 //! Sebring, Watkins Glen, Road America and VIR.
@@ -48,6 +49,7 @@
 //! | amg-gt3 | 1470 | 1365 |
 //! | ferrari-488-gte | 1335 | 1315 |
 //! | aston-vantage-gte | 1330 | 1265 |
+//! | bmw-m6-gt3 | 1405 | 1395 |
 //!
 //! The Porsche 911 RSR's 1325 kg is already its 2019 IMSA weight with the driver.
 //!
@@ -194,6 +196,11 @@ pub fn grip_scale(car_id: &str) -> Option<GripScale> {
         // A limit lap against the real GTP qualifying poles (IMSA 2023/24, dry): 3 % less across takes it from 2.2 % to
         // about 1.2 % under them on the mean
         "lc-lmdh" => (0.97, 1.00),
+        // A GT3 in the AMG's field: its config's dry tyre peaks 16–17 % under the AMG's GT3 compound across (8 % along),
+        // where both raced one control tyre. 15 % more across puts its limit lap against the real GTD Pro qualifying
+        // poles (IMSA 2022–24, dry, the AMG's) about 0.7 % under them on the mean, at its real weight, beside the AMG's
+        // 0.8 %; the brake torque carries its braking
+        "bmw-m6-gt3" => (1.15, 1.00),
         _ => return None,
     };
     Some(GripScale { lateral, longitudinal })
@@ -209,6 +216,9 @@ pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
         "porsche-911-rsr" => Some(4940.0),
         // The Vantage at its real weight: full stops from 280, 200 and 120 km/h 8–9 % shorter than the AMG's
         "aston-vantage-gte" => Some(5700.0),
+        // The AMG's torque for its mass, over the M6's mass and tyre radius: the config's 4046 Nm stopped it 0.2 g short of
+        // the AMG at 250 km/h, where both stop on torque rather than grip
+        "bmw-m6-gt3" => Some(4600.0),
         _ => None,
     }
 }
@@ -226,6 +236,9 @@ pub fn chassis_mass_kg(car_id: &str) -> Option<f64> {
         // The WEC's LMGTE Pro weight for the Vantage AMR in 2019–20, 1246–1257 kg without the driver and fuel (the ACO's
         // weighing), and the same 80 kg
         "aston-vantage-gte" => Some(1250.0 + 80.0),
+        // IMSA's GTD weight for the car in 2017 and 2018, 1325 kg without the driver and fuel (TB 17-19, 17-38, 18-10),
+        // and the same 80 kg
+        "bmw-m6-gt3" => Some(1325.0 + 80.0),
         _ => None,
     }
 }
