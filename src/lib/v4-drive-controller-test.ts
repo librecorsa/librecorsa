@@ -835,6 +835,7 @@ async function main(): Promise<void> {
     );
     check("6a. the pit limiter holds V4's car by V4's speed while V4 draws it", /pitStop\.filterInputs\(inputs, v4Reads\(\) \? Math\.abs\(v4CarTel!\.speedMs\) : /.test(session));
     check("6a. practice damage is not judged on the TS shadow while V4 draws the car (V4 judges its own)", /const soloDamage = soloDamageOn\(\) && !v4Reads\(\) \? practiceDamage : null;/.test(session) && /v4DamageLevel = aiField \? aiField\.damageLevel : soloDamageOn\(\) \? settingsNow\.practiceDamage : "off";/.test(session));
+    check("6a. the road (its water per wheel, rubber, wake) is read at V4's car while V4 draws it, the weather V4 is told with it", /trackEnv\.placeAt\(physics, v4Reads\(\) && v4EnvPlaced \? v4EnvPlace : null\);\n\s*trackEnv\.update\(/.test(session) && /v4EnvPlace\.wheels = v4Fx \? v4Fx\.wheels : NO_PLACE_WHEELS;/.test(session) && /v4EnvPlace\.sMeters = v4OnLap\.s;/.test(session));
   });
 
   await run("6b. V4PlaySession: helpers (yaw from the car's rotation, buttons, steer)", async () => {
