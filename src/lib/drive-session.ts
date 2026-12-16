@@ -2295,6 +2295,20 @@ export class DriveSession {
      * plan and the racing line's edges judge it, not the TS shadow, which can be in the lane while V4's car is not
      */
     const v4PitLane = new V4PitLane();
+    /**
+     * The cool-down's view of the car while V4 draws it (cool-down.ts): V4's speed and place across the road, filled each
+     * frame it is judged; the autopilot it switches is the TS car's own
+     */
+    const v4CoolCar = {
+      vxMs: 0,
+      lateralOffsetM: 0,
+      get aiAutopilot(): boolean {
+        return physics.aiAutopilot;
+      },
+      set aiAutopilot(on: boolean) {
+        physics.aiAutopilot = on;
+      },
+    };
     /** The driven car's pit lane: V4's while it draws the car, else the TS car's */
     const playerPitLane = () => (v4Reads() ? v4PitLane.pitLane : physics.telemetry.pitLane);
     /** The driven car's place on the lap, as the pit stop reads it (in the lane, the lane's): V4's while it draws the car */
@@ -8592,12 +8606,18 @@ export class DriveSession {
       roomAiQualifying.frame({ mp: multiplayerSync, carId: carIdNow, car: physics, trackId, weatherPaceScale: () => trackEnv.weatherPaceScale(physics) });
       // polish:B on the player's flag (last frame's status, of this run) the cool-down takes the car
       const coolStatus = physics.telemetry.runId === runId ? physics.telemetry.race : undefined;
+      // (whether the car is getting round, or has left the road, judged on the driven car: V4's while it draws it)
+      const coolFromV4 = v4Reads();
+      if (coolFromV4) {
+        v4CoolCar.vxMs = v4CarTel!.speedMs;
+        v4CoolCar.lateralOffsetM = v4OnLap.lateralOffset;
+      }
       coolDown.update(
-        physics,
+        coolFromV4 ? v4CoolCar : physics,
         {
           finished: raceNow().kind !== "practice" && coolStatus?.phase === "finished",
           retired: coolStatus?.results?.find((r) => r.isPlayer)?.dnf === true,
-          roadHalfWidthM: track.getSampleAtDistance(physics.sMeters).width / 2,
+          roadHalfWidthM: (coolFromV4 ? v4OnLap.sample.width : track.getSampleAtDistance(physics.sMeters).width) / 2,
         },
         driving ? dtSeconds : 0
       );
@@ -8823,9 +8843,11 @@ export class DriveSession {
         const p2p = track.pointToPoint;
         if (p2p && raceNow().kind === "practice") {
           runEnd.holdS = Math.max(0, runEnd.holdS - dtSeconds);
-          const s = physics.sMeters;
+          // (the driven car's place and speed: V4's while it draws the car, not the TS shadow's)
+          const s = v4Reads() ? v4OnLap.s : physics.sMeters;
           const pastFinish = s > p2p.finishS && s <= p2p.endS;
-          runEnd.stoppedS = pastFinish && Math.abs(physics.vxMs) < 1 ? runEnd.stoppedS + dtSeconds : 0;
+          const speedMs = v4Reads() ? Math.abs(v4CarTel!.speedMs) : Math.abs(physics.vxMs);
+          runEnd.stoppedS = pastFinish && speedMs < 1 ? runEnd.stoppedS + dtSeconds : 0;
           if (runEnd.holdS === 0 && (inDeadZone(p2p, s) || runEnd.stoppedS > 2)) {
             runEnd.stoppedS = 0;
             runEnd.holdS = 1;
