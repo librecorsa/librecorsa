@@ -199,8 +199,13 @@ export interface PeerNetStats {
   peerId: string;
   name: string;
   code: string;
-  /** Round trip (ms); null before the first pong */
+  /**
+   * Round trip (ms): this client's own to the peer where it pings it, else (a peer whose cars come through a relay)
+   * the peer's own to the relay, as its packets say (`relayRttMs`); null before the first pong
+   */
   rttMs: number | null;
+  /** No round trip is coming: a relayed peer whose packets carry none (an older game, or not timed yet) */
+  rttUnknown?: boolean;
   /** Lost state packets over the last ~5 s (%) */
   lossPct: number;
   /** Packet arrival jitter (ms) */
@@ -2929,17 +2934,19 @@ export class MultiplayerSyncManager {
     const direct = new Set<string>();
     for (const e of this.rtcPeers.values()) if (e.gamePeerId) direct.add(e.gamePeerId);
     const out: PeerNetStats[] = [];
+    const viaRelay = this.inScheduledRace || (this.stateViaServer() && !this.isHost);
     for (const buf of this.peers.values()) {
       if (buf.isAiPeer || buf.renderedState.bot) continue;
+      // A peer this client doesn't ping (its cars come through a relay): its own round trip to the relay, never this
+      // client's to the host (that showed everyone this player's own ping)
+      const own = this.rtts.get(buf.peerId);
+      const told = own === undefined && viaRelay ? buf.snapshots[buf.snapshots.length - 1]?.relayRttMs : undefined;
       out.push({
         peerId: buf.peerId,
         name: buf.renderedState.name ?? buf.driverCode,
         code: buf.driverCode,
-        rttMs:
-          this.rtts.get(buf.peerId) ??
-          ((this.inScheduledRace || (this.stateViaServer() && !this.isHost)) && this.hostId
-            ? (this.rtts.get(this.hostId) ?? null)
-            : null),
+        rttMs: own ?? told ?? null,
+        ...(own === undefined && viaRelay && told === undefined && buf.snapshots.length > 0 ? { rttUnknown: true } : {}),
         lossPct: buf.lossPct,
         jitterMs: buf.jitterMs,
         relayed: this.rtcPeers.size > 0 && !direct.has(buf.peerId) && !this.isHost,
