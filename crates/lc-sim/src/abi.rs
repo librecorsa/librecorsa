@@ -846,6 +846,27 @@ pub mod hud_flag {
     pub const ENGINE_STALLED: u32 = 1 << 13;
 }
 
+/// [`HudFrame::ers_mode`]: the car's performance mode.
+pub mod hud_ers_mode {
+    /// The car has no performance modes to choose from.
+    pub const NONE: u8 = 0;
+    pub const PSH: u8 = 1;
+    pub const RAC: u8 = 2;
+    pub const BAL: u8 = 3;
+    pub const LIC: u8 = 4;
+    pub const CHR: u8 = 5;
+}
+
+/// [`HudFrame::overtake_state`]: the 2026 Overtake.
+pub mod hud_overtake_state {
+    /// The car does not run the 2026 straight-mode rules.
+    pub const NONE: u8 = 0;
+    /// Not earned or not enabled.
+    pub const UNAVAILABLE: u8 = 1;
+    pub const AVAILABLE: u8 = 2;
+    pub const IN_USE: u8 = 3;
+}
+
 /// `HudFrame.drs_or_aero_queue`.
 pub mod aero_queue_flag {
     pub const ZONE: u32 = 1 << 0;

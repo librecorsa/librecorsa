@@ -24,6 +24,7 @@ pub mod driver_aids;
 pub mod energy_rules;
 pub mod fuel;
 pub mod js;
+pub mod lap_clock;
 pub mod obb;
 pub mod planner;
 pub mod session;

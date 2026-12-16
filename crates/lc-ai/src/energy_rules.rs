@@ -429,7 +429,8 @@ pub fn judge(me_dist_m: f64, me_speed_ms: f64, step: u64, dt: f64, lap_m: f64, g
 }
 
 /// The forward lap-fraction step from `prev` to `p` (wrapping at the line).
-fn forward_step(prev: f64, p: f64) -> f64 {
+#[must_use]
+pub fn forward_step(prev: f64, p: f64) -> f64 {
     let d = p - prev;
     if d > 0.5 {
         d - 1.0
