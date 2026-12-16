@@ -816,6 +816,18 @@ async function main(): Promise<void> {
     check("6a. the TS sim's values and nothing don't", ![null, undefined, "", "?", "?sim=", "?sim=worker", "?sim=main", "?sim=V4", "?sim=wasm", "?simulator=v4", "?sim=toString", "?sim=__proto__"].some((s) => v4SimRequested(s)));
     check("6a. the module is imported on demand only (no static import of it or of the controller)", !/^import\s(?!type\b)[^;]*v4-session-adapter/m.test(session) && !/^import\s(?!type\b)[^;]*v4-drive-controller/m.test(session) && /await import\("@\/lib\/v4-session-adapter"\)|import\("@\/lib\/v4-session-adapter"\)/.test(session));
     check("6a. the default /play starts nothing and stores nothing: the adapter is behind the gate, no storage in the adapter", /if \(v4Requested\)/.test(session) && !/localStorage|sessionStorage|STORAGE_KEYS/.test(readFileSync(path.join(here, "v4-session-adapter.ts"), "utf8")));
+    // Where the page puts the TS car somewhere else off line, V4's car goes there too: a run starting over (a reset, the
+    // turn picked from the menu), the tow, the flashback. (Online placements stay the TS car's: V4 is off online)
+    const body = (start: RegExp, end: RegExp): string => {
+      const a = session.search(start);
+      if (a < 0) return "";
+      const b = session.slice(a).search(end);
+      return b < 0 ? "" : session.slice(a, a + b);
+    };
+    const respawns = (code: string): boolean => /v4Play\?\.respawn\(\)/.test(code);
+    check("6a. a run starting over respawns V4 (resetRun)", respawns(body(/this\.resetRun = \(reason\) =>/, /\n {4}\};\n/)));
+    check("6a. the tow respawns V4 (moveTowedCar)", respawns(body(/const moveTowedCar = /, /\n {4}\};\n/)));
+    check("6a. the flashback respawns V4 (flashbackReplay)", respawns(body(/const flashbackReplay = /, /\n {4}\};\n/)));
   });
 
   await run("6b. V4PlaySession: helpers (yaw from the car's rotation, buttons, steer)", async () => {

@@ -1501,6 +1501,8 @@ export class DriveSession {
         mpRace.lapClock.rewindTo(toS, raceTimeS, mpRace.lapClock.distM - back);
         mpRace.lapClock.invalidateCurrentLap();
       }
+      // The V4 sim's car goes where the TS car was put, on its next frame (a new car there: see respawn())
+      v4Play?.respawn();
       wheelFfb.stop();
       lapRecorder.invalidateCurrentLap();
       v4Lap?.invalidate();
@@ -5749,6 +5751,8 @@ export class DriveSession {
       const playerPose = poseFromReplayCar(car);
       if (physics.restorePose) physics.restorePose(playerPose);
       else physics.teleportToDistance(targetS, playerPose.speedMs);
+      // The V4 sim's car goes back with it, at the pose and speed of then, on its next frame (a new car there: see respawn())
+      v4Play?.respawn();
       wheelFfb.stop();
       physics.invalidateLap?.();
       // Invalidate the current lap in LapRecorder & reconcile TrackLimitsMonitor watches for the rewound window
