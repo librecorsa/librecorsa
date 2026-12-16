@@ -2,7 +2,8 @@
  * Gemini checks for new issues, run by the `gemini` job in `.github/workflows/issue-triage.yml` after the
  * rule-based triage (`issue_triage.mjs`) has had its say.
  *
- * Three checks, all advisory: they add labels and at most one comment, and never close an issue.
+ * Three checks: they add labels and at most one comment. The checks themselves never close an issue; a likely
+ * duplicate is closed by `closeStaleDuplicates` only after DUPLICATE_GRACE_DAYS days without a reply.
  *
  * 1. Duplicates and known issues. Recent issues that share words with the new one are shortlisted here, then
  *    Gemini Decision answers "is this the same problem / the same car or circuit?" for each. The new issue is
@@ -42,6 +43,8 @@ export const THRESHOLDS = {
 // it's cheap to ask about many earlier issues: word overlap misses a lot ("sinks in the pit" vs "falling through map",
 // or a report in Chinese), so it only decides the order, and recency breaks ties.
 const MAX_CANDIDATES = 60;
+/** Days a `possible-duplicate` issue waits for a reply before `closeStaleDuplicates` closes it. */
+export const DUPLICATE_GRACE_DAYS = 3;
 const MAX_DUPLICATES_SHOWN = 3;
 const MAX_IMAGES = 3;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -246,7 +249,7 @@ export function buildComment({ duplicates = [], knownIssue = null, permission = 
       "**This may already be reported.** These look like the same thing:",
       ...duplicates.map(issueLink),
       "",
-      "If it's the same, please add anything new over there (a 👍 on the original helps too). If it's different, say how and a maintainer will remove the `possible-duplicate` label.",
+      `If it's the same, please add anything new over there (a 👍 on the original helps too). **This issue will be closed as a duplicate in ${DUPLICATE_GRACE_DAYS} days unless someone replies here**: if it's different, say how and it stays open for a maintainer.`,
     );
   }
   if (knownIssue) {
@@ -551,4 +554,47 @@ export async function runGeminiTriage({ github, owner, repo, issueNumber, apiKey
   if (labels.size) await github.rest.issues.addLabels({ owner, repo, issue_number: issueNumber, labels: [...labels] });
   if (body) await github.rest.issues.createComment({ owner, repo, issue_number: issueNumber, body });
   return { labels: [...labels], body };
+}
+
+// ---------------------------------------------------------------- daily duplicate cleanup
+
+/**
+ * Closes `possible-duplicate` issues whose Gemini comment is at least DUPLICATE_GRACE_DAYS old and that nobody
+ * (other than bots) has replied to since. A reply, or a maintainer removing the label, keeps an issue open.
+ * Run once a day by the `close-duplicates` job.
+ */
+export async function closeStaleDuplicates({ github, owner, repo, now = Date.now(), dryRun = false, log = console.log }) {
+  const issues = await github.paginate(github.rest.issues.listForRepo, { owner, repo, state: "open", labels: "possible-duplicate", per_page: 100 });
+  const closed = [];
+  for (const issue of issues) {
+    if (issue.pull_request) continue;
+    const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: issue.number, per_page: 100 });
+    const flagged = [...comments].reverse().find((c) => c.user?.type === "Bot" && (c.body ?? "").includes(MARKER));
+    if (!flagged) {
+      log(`#${issue.number}: labelled by hand, leaving it`);
+      continue;
+    }
+    const age = now - Date.parse(flagged.created_at);
+    if (age < DUPLICATE_GRACE_DAYS * 86400_000) continue;
+    const replied = comments.some((c) => c.user?.type !== "Bot" && Date.parse(c.created_at) > Date.parse(flagged.created_at));
+    if (replied) {
+      log(`#${issue.number}: someone replied, leaving it for a maintainer`);
+      continue;
+    }
+    const original = Number((flagged.body.match(/^- #(\d+) /m) ?? [])[1]);
+    if (!original) continue;
+    log(`#${issue.number}: closing as a duplicate of #${original}${dryRun ? " (dry run)" : ""}`);
+    closed.push({ number: issue.number, original });
+    if (dryRun) continue;
+    await github.rest.issues.createComment({
+      owner,
+      repo,
+      issue_number: issue.number,
+      body: `<!-- librecorsa-gemini:closed-duplicate -->\nClosing as a duplicate of #${original}, since nobody replied in ${DUPLICATE_GRACE_DAYS} days. If this is a different problem, reply here and a maintainer will reopen it.`,
+    });
+    await github.rest.issues
+      .update({ owner, repo, issue_number: issue.number, state: "closed", state_reason: "duplicate" })
+      .catch(() => github.rest.issues.update({ owner, repo, issue_number: issue.number, state: "closed", state_reason: "not_planned" }));
+  }
+  return closed;
 }

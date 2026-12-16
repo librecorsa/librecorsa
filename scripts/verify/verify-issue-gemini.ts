@@ -6,7 +6,9 @@
  *   npx tsx scripts/verify/verify-issue-gemini.ts
  */
 import {
+  DUPLICATE_GRACE_DAYS,
   MARKER,
+  closeStaleDuplicates,
   buildComment,
   fenceText,
   issueKind,
@@ -288,6 +290,47 @@ async function main(): Promise<void> {
     const { github, posted } = mockGithub(pitSink, [pitFall]);
     await runGeminiTriage({ ...base, github, issueNumber: 282, fetchImpl: g.fetchImpl as unknown as typeof fetch, log: (m: string) => logs.push(m) });
     check("API errors are logged, nothing posted, no throw", posted.comments.length === 0 && logs.some((l) => l.includes("429")));
+  }
+
+  // ---- daily duplicate cleanup
+  {
+    const day = 86400_000;
+    const now = Date.parse("2026-12-20T06:00:00Z");
+    const at = (daysAgo: number) => new Date(now - daysAgo * day).toISOString();
+    const bot = { type: "Bot", login: "github-actions[bot]" };
+    const person = { type: "User", login: "reporter" };
+    const flag = (daysAgo: number) => ({ user: bot, created_at: at(daysAgo), body: `${MARKER}\n**This may already be reported.**\n- #281 (closed): Pitstop falling through map\n- #250 (open): x` });
+    const threads: Record<number, any[]> = {
+      10: [flag(DUPLICATE_GRACE_DAYS + 1)],
+      11: [flag(1)],
+      12: [flag(5), { user: person, created_at: at(4), body: "No, mine happens on the grid, not in the pits" }],
+      13: [{ user: person, created_at: at(9), body: "labelled by hand" }],
+      14: [{ user: bot, created_at: at(6), body: "<!-- librecorsa-triage:needs-more-info -->" }, flag(5), { user: bot, created_at: at(4), body: "stale notice" }],
+    };
+    const closedCalls: any[] = [];
+    const commentCalls: any[] = [];
+    const listForRepo = Symbol("listForRepo");
+    const github = {
+      paginate: async (fn: unknown, args: any) =>
+        fn === listForRepo ? Object.keys(threads).map((n) => ({ number: Number(n), state: "open" })) : threads[args.issue_number],
+      rest: {
+        issues: {
+          listForRepo,
+          listComments: Symbol("listComments"),
+          createComment: async (a: any) => commentCalls.push(a),
+          update: async (a: any) => {
+            if (a.state_reason === "duplicate" && a.issue_number === 14) throw new Error("422 unknown state_reason");
+            closedCalls.push(a);
+          },
+        },
+      },
+    };
+    const dry = await closeStaleDuplicates({ github, owner: "o", repo: "r", now, dryRun: true, log: quiet });
+    check("Cleanup dry run lists, closes nothing", dry.map((d: any) => d.number).join() === "10,14" && closedCalls.length === 0 && commentCalls.length === 0);
+    const done = await closeStaleDuplicates({ github, owner: "o", repo: "r", now, log: quiet });
+    check("Closes after the grace period, pointing at the first match", done.map((d: any) => `${d.number}>${d.original}`).join() === "10>281,14>281" && commentCalls.every((c) => c.body.includes("duplicate of #281")));
+    check("Closed as duplicate, falling back to not planned", closedCalls.map((c) => `${c.issue_number}:${c.state_reason}`).join() === "10:duplicate,14:not_planned");
+    check("Keeps: too new, reporter replied, labelled by hand", !done.some((d: any) => [11, 12, 13].includes(d.number)));
   }
 }
 

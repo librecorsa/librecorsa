@@ -9,11 +9,11 @@ on:
   workflow_dispatch:
     inputs:
       issue_number:
-        description: "Run the Gemini checks on this issue (leave empty to run the stale job instead)"
+        description: "Run the Gemini checks on this issue (leave empty to run the daily cleanup jobs instead)"
         required: false
         default: ""
       dry_run:
-        description: "Gemini checks: only log what would be posted"
+        description: "Gemini checks and duplicate cleanup: only log what they would do (the stale job ignores this)"
         type: boolean
         default: true
 
@@ -100,7 +100,8 @@ jobs:
             }
 
   # Gemini checks (.github/scripts/issue_gemini.mjs): possible duplicates and known issues, permission proof on
-  # requests, and English translations. Labels and one comment only; never closes. Runs after the rules above, and
+  # requests, and English translations. Labels and one comment only; the close-duplicates job below closes a
+  # possible duplicate after 3 days without a reply. Runs after the rules above, and
   # skips issues they closed. Does nothing until the GEMINI_API_KEY secret is set.
   gemini:
     needs: triage
@@ -155,6 +156,37 @@ jobs:
               // Advisory only: a Gemini or GitHub hiccup must not fail the issue's workflow run
               core.warning(`Gemini checks failed: ${e.message}`);
             }
+
+  close-duplicates:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.issue_number == '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout scripts
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/scripts/issue_gemini.mjs
+            .github/scripts/issue_triage.mjs
+            .github/scripts/known-issues.json
+            src/lib/feedback/request-rules.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Close possible duplicates nobody replied to
+        uses: actions/github-script@v9
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        with:
+          script: |
+            const { closeStaleDuplicates } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/issue_gemini.mjs`);
+            await closeStaleDuplicates({
+              github,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              dryRun: process.env.DRY_RUN === "true",
+              log: core.info,
+            });
 
   stale-questions:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.issue_number == '')
