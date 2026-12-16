@@ -38,12 +38,12 @@ use lc_sim::sim_realism::{FULL_REALISM, SimRealismFlags};
 use lc_sim::vehicle::contact::WallQuery;
 use lc_sim::vehicle::step::VehicleEnv;
 use lc_sim::vehicle::{CoolingSteps, PerAxle, Vec3, VehicleEvent, VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
-use lc_track::asphalt_thermal::{AsphaltEnv, AsphaltParams};
-use lc_track::evolution::{FLUX_SECTORS, wetness_from_water};
-use lc_track::{FlatGroundQuery, GroundQuery, SectorFlux64, TrackCodecError, TrackColliderQuery, TrackEvolution, TrackEvolutionSample, TrackWallQuery};
+use lc_track::asphalt_thermal::{AsphaltEnv, AsphaltParams, AsphaltThermalGrid};
+use lc_track::evolution::{BASELINE_RUBBER, FLUX_SECTORS, wetness_from_water};
+use lc_track::{FlatGroundQuery, GroundQuery, SectorFlux64, SurfaceKind, TrackCodecError, TrackColliderQuery, TrackEvolution, TrackEvolutionSample, TrackWallQuery};
 use sha2::{Digest, Sha256};
 
-use crate::circuit::{CircuitRules, OvertakingRules};
+use crate::circuit::{CircuitRules, DEFAULT_PIT_LIMIT_KMH, OvertakingRules};
 use crate::contact_box::{ContactBox, contact_box_of_vehicle};
 use crate::control::{AiCarControl, AiControlCarState, KNOCK_LATERAL_MS, KNOCK_WALL_MS, KNOCK_YAW_RADS};
 use crate::driver::{AiDriverConfig, AiDriverState, CarProjection};
@@ -51,12 +51,12 @@ use crate::driver_aids::{DriverAids, DriverAidsConfig, DriverDevices};
 use crate::energy_rules::{EnergyButtons, EnergyRules, Lines, RaceControl, judge};
 use crate::lap_clock::LapClock;
 use crate::fuel::FuelFlow;
-use crate::session::{AeroChoice, LiveControls, RaceSession, TyreChoice, WeatherSample, apply_low_grip, parse_damage_level};
+use crate::session::{AeroChoice, LiveControls, PitService, RaceSession, TrackSurface, TyreChoice, WeatherSample, apply_low_grip, parse_damage_level};
 use crate::planner::DrivePlan;
 use crate::spline::AiTrack;
 use crate::damage::{
-    CarDamage, CarDamageEffects, DamageImpact, DamageLevel, ImpactSource, Mulberry32, damage_seed, race_damage_seed,
-    vehicle_wheel_effects, with_damage_wake,
+    CarDamage, CarDamageEffects, DamageImpact, DamageLevel, ImpactSource, Mulberry32, STEERING_PULL_THRESHOLD_RAD,
+    SteeringPull, damage_seed, race_damage_seed, vehicle_wheel_effects, with_damage_wake,
 };
 use crate::obb::{
     ObbCarState, ObbDeltas, OBB_FRICTION, OBB_RESTITUTION, RigidBodyCollisionCar, apply_obb_deltas, field_contact_dv_cap, field_contact_yaw_cap, fill_obb,
@@ -129,6 +129,8 @@ pub struct CarSlot {
     /// The car's code (`YOU`, `AIC`, ...): it seeds the damage dice.
     pub car_code: [u8; 4],
     pub retired: bool,
+    /// The pit limiter is on (the player's command's `PIT_LIMITER`): the car's speed is held at the lane's limit.
+    pub pit_limiter: bool,
     /// Touched another car in the last step.
     pub contact: bool,
     /// Contacts counted (a new one after 1 s apart from the same car is not tracked here: every touching step).
@@ -198,6 +200,7 @@ impl CarSlot {
             ai_lite: ai,
             car_code,
             retired: false,
+            pit_limiter: false,
             contact: false,
             contact_steps: 0,
             wake: None,
@@ -284,7 +287,16 @@ impl CarSlot {
     }
 
     /// Phase 1: one fixed step of this car alone.
-    fn step_alone(&mut self, input: &VehicleInputs, full_2khz: bool, env: &VehicleEnv<'_>, evo: Option<(&TrackEvolution, f64, f64)>, ai: Option<AiView<'_>>) {
+    #[allow(clippy::too_many_arguments)]
+    fn step_alone(
+        &mut self,
+        input: &VehicleInputs,
+        full_2khz: bool,
+        env: &VehicleEnv<'_>,
+        evo: Option<(&TrackEvolution, f64, f64)>,
+        ai: Option<AiView<'_>>,
+        pit_limit_ms: f64,
+    ) {
         self.contact = false;
         self.vehicle.ai_lite_physics = self.ai_lite && !full_2khz;
         if let Some((e, wetness, severity)) = evo {
@@ -316,6 +328,10 @@ impl CarSlot {
             aids.before_step(&self.vehicle);
         }
         self.last_steer = if vin.steer.is_finite() { vin.steer } else { 0.0 };
+        // The pit limiter has the last word on the pedals, after the driver layer
+        if self.pit_limiter {
+            vin = crate::pit_limiter::speed_limited(&vin, self.vehicle.speed_ms(), pit_limit_ms);
+        }
         // A dry tank: no power
         if self.burns_fuel && self.vehicle.fuel_mass_kg() <= 0.0 {
             vin.ignition_cut = Some(0.0);
@@ -364,7 +380,37 @@ impl CarSlot {
         let e = (!self.damage.pristine()).then(|| self.damage.effects());
         self.vehicle.set_aero_wake_state(with_damage_wake(wake, e.as_ref()), Some(wake.map_or(1.0, |w| w.drag_multiplier)), e.map_or(1.0, |d| d.drag_mult));
     }
+
+    /// A pit stop's repair: the damage and its effects off the car, and the car back in the race if the damage had
+    /// retired it (its autopilot's control reset). The damage dice go on as they were.
+    fn repair(&mut self) {
+        self.damage.reset();
+        self.vehicle.damage_grip = [1.0; 4];
+        self.vehicle.damage_toe_rad = [0.0; 4];
+        self.vehicle.damage_power_mult = 1.0;
+        let wake = self.wake;
+        self.set_wake(wake);
+        if self.retired {
+            self.retired = false;
+            if let Some(c) = self.control.as_mut() {
+                c.reset();
+            }
+        }
+    }
 }
+
+/// The sky over the circuit ([`SimWorld::set_sky`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Sky {
+    solar_w_m2: f64,
+    cloud: f64,
+    humidity: f64,
+    air_c: f64,
+}
+
+/// What the world does for every car, in the coverage readout: the pit limiter holds the lane's limit under the
+/// command's `PIT_LIMITER`, and the pose's `IN_PIT` is read from the pit lane's surface.
+const WORLD_COVERAGE: &str = r#""pitLimiter":true,"inPit":true"#;
 
 /// The autopilot's flap button (`F12026CarSim.autopilot`): pressed while the flaps may open and are shut, flat out.
 fn ai_flap_press(v: &VehiclePhysics, vin: &VehicleInputs) -> bool {
@@ -432,6 +478,13 @@ pub struct SimWorld {
     wake_trails: Box<[LagrangianWakeTrail; MAX_GRID_CARS]>,
     /// The wind over the circuit (m/s, world x and z): every car's air and the wake trails' drift.
     wind_xz: [f64; 2],
+    /// The sky over the circuit for the V4 road's heat ([`Self::set_sky`]); `None`: an overcast, sunless sky at the
+    /// road's base temperature.
+    sky: Option<Sky>,
+    /// The road's grip preset and evolution rate ([`Self::set_track_surface_json`]); `None`: natural rubber, real time.
+    track_surface: Option<TrackSurface>,
+    /// Time trials: the road held at full grip ([`Self::hold_full_grip`]).
+    full_grip_held: bool,
     /// The track evolution was started by [`Self::load_ai_track`] for a V4 world (not by the caller): a switch to
     /// V3 drops it again.
     evolution_auto: bool,
@@ -487,6 +540,9 @@ impl SimWorld {
             physics_model: PhysicsModel::V4,
             wake_trails: Box::new([LagrangianWakeTrail::default(); MAX_GRID_CARS]),
             wind_xz: [0.0; 2],
+            sky: None,
+            track_surface: None,
+            full_grip_held: false,
             evolution_auto: false,
             circuit: None,
             overtaking: [OvertakingRules::None; MAX_GRID_CARS],
@@ -624,6 +680,7 @@ impl SimWorld {
         let n = self.slots.len();
         let field = self.ai.as_deref().map(|f| (&f.track, &f.cars[..n]));
         let circuit = self.circuit.as_deref();
+        let pit_limit_ms = circuit.map_or(DEFAULT_PIT_LIMIT_KMH, |c| c.pit_limit_kmh) / 3.6;
         let run = |i: usize, slot: &mut CarSlot| {
             let mut env = VehicleEnv::ground(ground.query());
             env.walls = walls.map(|w| w as &dyn WallQuery);
@@ -637,7 +694,7 @@ impl SimWorld {
                 env.ers_brake_ahead_at = Some(&brake_ahead);
             }
             let ai = field.map(|(track, cars)| AiView { track, cars, me: i });
-            slot.step_alone(&inputs[i], full, &env, evo, ai);
+            slot.step_alone(&inputs[i], full, &env, evo, ai, pit_limit_ms);
         };
         #[cfg(feature = "parallel")]
         {
@@ -893,8 +950,65 @@ impl SimWorld {
         if self.physics_model == PhysicsModel::V4 {
             e.enable_asphalt_thermal(AsphaltParams::default());
         }
+        // The session's road: its rate and its preset's rubber, or held at full grip
+        if let Some(t) = self.track_surface {
+            e.time_scale = t.time_scale;
+            e.reset_preset(t.preset);
+        }
+        if self.full_grip_held {
+            e.hold_full_grip(true);
+        }
         self.track_evolution = Some(e);
         self.evolution_auto = false;
+    }
+
+    /// The road's rubber at a start and how fast it evolves ([`TrackSurface`]): the rate at once, the preset's rubber
+    /// at the road's next restart ([`Self::reset_track_evolution`], or a new evolution).
+    ///
+    /// # Errors
+    /// JSON that is not a surface; nothing changes.
+    pub fn set_track_surface_json(&mut self, json: &str) -> Result<(), String> {
+        let t = TrackSurface::from_json_str(json)?;
+        self.track_surface = Some(t);
+        if let Some(e) = self.track_evolution.as_mut() {
+            e.time_scale = t.time_scale;
+        }
+        Ok(())
+    }
+
+    /// Time trials: the road held at full grip, rubber 1 everywhere and no marbles, from now and in any new evolution;
+    /// let go, it evolves again from where it is.
+    pub fn hold_full_grip(&mut self, on: bool) {
+        self.full_grip_held = on;
+        if let Some(e) = self.track_evolution.as_mut() {
+            e.hold_full_grip(on);
+        }
+    }
+
+    /// The road starts over: even at its preset's rubber ([`Self::set_track_surface_json`], natural until set; full
+    /// grip while held), no marbles, no friction heat, the asphalt at the evolution's base temperature.
+    ///
+    /// # Errors
+    /// No evolution running.
+    pub fn reset_track_evolution(&mut self) -> Result<(), String> {
+        let e = self.track_evolution.as_mut().ok_or("track evolution: none running")?;
+        e.reset(self.track_surface.map_or(BASELINE_RUBBER, |t| t.preset.rubber()));
+        let base = e.base_track_temp_c;
+        if let Some(a) = e.asphalt_mut() {
+            *a = AsphaltThermalGrid::new(a.params, base);
+        }
+        Ok(())
+    }
+
+    /// The live track evolution, while one runs: the rubber, marbles and, in a V4 world, the asphalt's temperatures.
+    #[must_use]
+    pub const fn track_evolution(&self) -> Option<&TrackEvolution> {
+        self.track_evolution.as_ref()
+    }
+
+    /// The live track evolution to change by hand (a tool's or a test's road): what is written here is the race's road.
+    pub fn track_evolution_mut(&mut self) -> Option<&mut TrackEvolution> {
+        self.track_evolution.as_mut()
     }
 
     /// A V4 world with an AI track and no evolution yet starts one over the AI track's lap at
@@ -928,7 +1042,18 @@ impl SimWorld {
             if self.physics_model == PhysicsModel::V4 {
                 let base = e.base_track_temp_c;
                 let wind = lc_math::det64::sqrt(self.wind_xz[0] * self.wind_xz[0] + self.wind_xz[1] * self.wind_xz[1]);
-                let env = AsphaltEnv { water_mm: self.water_mm, wind_ms: wind, ..AsphaltEnv::neutral(base) };
+                let env = match self.sky {
+                    Some(s) => AsphaltEnv {
+                        air_temp_c: s.air_c,
+                        solar_w_m2: s.solar_w_m2,
+                        cloud_cover: s.cloud,
+                        wind_ms: wind,
+                        relative_humidity: s.humidity,
+                        water_mm: self.water_mm,
+                        deep_temp_c: base,
+                    },
+                    None => AsphaltEnv { water_mm: self.water_mm, wind_ms: wind, ..AsphaltEnv::neutral(base) },
+                };
                 e.step_asphalt_thermal(FIXED_DT, &env);
             }
         }
@@ -949,6 +1074,27 @@ impl SimWorld {
         for s in self.slots.iter_mut().filter(|s| self.weather[usize::from(s.car_index)].is_none()) {
             s.vehicle.wind_world = Vec3::new(self.wind_xz[0], 0.0, self.wind_xz[1]);
         }
+    }
+
+    /// The sky over the circuit, for the V4 road's heat from the next step: sunlight on level ground after the cloud
+    /// (`solar_w_m2`, W/m², 0..1500), the cloud cover and the air's relative humidity (0..1), and the air's temperature
+    /// (`air_c`, °C, −60..70). The road's skin takes the sun, gives heat to the sky (clearer and drier is colder) and
+    /// to the air; its deep ground stays at the evolution's base temperature. Until set, the road sits under an
+    /// overcast, sunless sky at its base temperature.
+    ///
+    /// # Errors
+    /// A value not finite or out of its range; the sky stays as it was.
+    pub fn set_sky(&mut self, solar_w_m2: f64, cloud: f64, humidity: f64, air_c: f64) -> Result<(), String> {
+        let check = |x: f64, lo: f64, hi: f64, what: &str| {
+            if x.is_finite() && (lo..=hi).contains(&x) { Ok(x) } else { Err(format!("sky: {what} {x} is not in {lo}..{hi}")) }
+        };
+        self.sky = Some(Sky {
+            solar_w_m2: check(solar_w_m2, 0.0, 1500.0, "solarWm2")?,
+            cloud: check(cloud, 0.0, 1.0, "cloud")?,
+            humidity: check(humidity, 0.0, 1.0, "humidity")?,
+            air_c: check(air_c, -60.0, 70.0, "airC")?,
+        });
+        Ok(())
     }
 
     /// V4: slot `i`'s wake trail.
@@ -1530,6 +1676,10 @@ fn pose_frame_of(slot: &CarSlot) -> CarPoseFrame {
     if slot.retired {
         flags |= pose_flag::RETIRED;
     }
+    // In the pit lane: half the car or more (two wheels) on its surface
+    if t.surface.iter().filter(|k| **k == SurfaceKind::Pitlane).count() >= 2 {
+        flags |= pose_flag::IN_PIT;
+    }
     if t.brake > 0.05 {
         flags |= pose_flag::BRAKE_LIGHT;
     }
@@ -1541,6 +1691,30 @@ fn pose_frame_of(slot: &CarSlot) -> CarPoseFrame {
 /// the V4 heat and the 64-bin flat-spot profile, each patch's pneumatic trail, hydroplaning lift, lock share (how far
 /// the wheel is towards locked under braking, 0..1) and marble pickup, and the wake's downforce and cooling deficits
 /// from the V4 wake (with or without an AI track).
+/// The HUD's damage readout (the page's `PlayerDamageStatus`): the body's zones, each corner's suspension, the damage
+/// overall and [`abi::hud_damage_flag`]'s punctures, car out and steering pull.
+fn write_hud_damage(h: &mut HudFrame, d: &CarDamage) {
+    use abi::hud_damage_flag as f;
+    h.damage_body = [d.front, d.rear, d.left, d.right].map(|x| x as f32);
+    h.damage_suspension = d.suspension.map(|x| x as f32);
+    h.damage_overall = d.overall() as f32;
+    let mut bits = 0;
+    for (p, bit) in d.punctured.iter().zip([f::PUNCTURE_FR, f::PUNCTURE_FL, f::PUNCTURE_RR, f::PUNCTURE_RL]) {
+        if *p {
+            bits |= bit;
+        }
+    }
+    if d.terminal {
+        bits |= f::TERMINAL;
+    }
+    bits |= match d.steering_pull(STEERING_PULL_THRESHOLD_RAD) {
+        Some(SteeringPull::Left) => f::PULL_LEFT,
+        Some(SteeringPull::Right) => f::PULL_RIGHT,
+        None => 0,
+    };
+    h.damage_flags = bits;
+}
+
 /// The HUD's `ers_mode` ([`abi::hud_ers_mode`]): the car's performance mode where it has the modes to choose from.
 fn hud_ers_mode(v: &VehiclePhysics) -> u8 {
     use lc_sim::config::PerformanceModeName as M;
@@ -1856,6 +2030,32 @@ impl SimWorld {
         Ok(())
     }
 
+    /// A pit stop's work on grid place `car_idx`'s car ([`PitService`]): a new set of tyres
+    /// ([`VehiclePhysics::fit_new_tyre_set`]), its compound also the place's for a later spawn, and the damage repaired,
+    /// the car back in the race if the damage had retired it. No fuel and no charge.
+    ///
+    /// # Errors
+    /// A bad index or JSON, or no car at the place; nothing changes.
+    pub fn pit_service_json(&mut self, car_idx: usize, json: &str) -> Result<(), String> {
+        let idx = grid_place(car_idx).map_err(|e| e.to_string())?;
+        let work = PitService::from_json_str(json)?;
+        let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) else {
+            return Err(format!("pit service: no car at grid place {idx}"));
+        };
+        if work.new_set {
+            let v = &mut s.vehicle;
+            let compound = work.compound.map_or(v.compound, |c| v.config.compound_for_slot(c));
+            v.fit_new_tyre_set(compound);
+            if work.compound.is_some() {
+                self.tyres[idx].compound = work.compound;
+            }
+        }
+        if work.repair {
+            s.repair();
+        }
+        Ok(())
+    }
+
     /// The session's realism (`setSimRealism`, [`crate::session::sim_realism_from_json`]): the tread wear and
     /// graining scale, the share of the temperature and the water's grip loss, on every car now and every car spawned
     /// later. [`FULL_REALISM`] until set, as the TS's default.
@@ -2051,7 +2251,8 @@ impl SimWorld {
     }
 
     /// [`Self::v4_coverage`] as JSON, for a debug readout: `{v4, tyre: [front, rear], aeroMap4d, wishbone: [front,
-    /// rear], drivelineCn, heaveInerter: [front, rear]}`, all booleans, and `calibration`, what V4 applied to the car
+    /// rear], drivelineCn, heaveInerter: [front, rear]}`, all booleans, what the world does for every car
+    /// ([`WORLD_COVERAGE`]: `pitLimiter`, `inPit`), and `calibration`, what V4 applied to the car
     /// ([`crate::v4_calibration::AppliedCalibration::to_json`]: `identified: false` is a car registered without a
     /// `carId`, which runs its config as given).
     ///
@@ -2060,9 +2261,9 @@ impl SimWorld {
     pub fn v4_coverage_json(&self, car_idx: usize) -> Result<String, String> {
         let c = self.v4_coverage(car_idx).ok_or_else(|| format!("v4 coverage: no car at grid place {car_idx}"))?;
         let parts = lc_sim::serde_json::to_string(&c).map_err(|e| e.to_string())?;
-        // The parts in their own order, then the calibration
+        // The parts in their own order, what the world does for the car, then the calibration
         let k = self.v4_calibration(car_idx).map(crate::v4_calibration::AppliedCalibration::to_json).unwrap_or_default();
-        Ok(format!("{},\"calibration\":{k}}}", parts.strip_suffix('}').unwrap_or(&parts)))
+        Ok(format!("{},{WORLD_COVERAGE},\"calibration\":{k}}}", parts.strip_suffix('}').unwrap_or(&parts)))
     }
 
     /// Standing water on the road (mm; not finite or below 0 is dry), for every car now and later that has no weather
@@ -2105,6 +2306,7 @@ impl SimWorld {
         if let Some(k) = player_slot {
             inputs[k] = player;
             self.slots[k].devices = Some(driver_devices_of(&cmd));
+            self.slots[k].pit_limiter = cmd.flags & input_flag::PIT_LIMITER != 0;
             self.slots[k].energy.buttons = EnergyButtons {
                 overtake: cmd.flags & input_flag::OVERTAKE != 0,
                 manual_override: cmd.flags & input_flag::MANUAL_OVERRIDE != 0,
@@ -2225,6 +2427,9 @@ impl SimWorld {
             if t.engine_stalled {
                 flags |= hud_flag::ENGINE_STALLED;
             }
+            if slot.pit_limiter {
+                flags |= hud_flag::PIT_LIMITER;
+            }
             if let Some(a) = slot.aids.as_ref().map(|a| a.activity()) {
                 if a.tc_active() {
                     flags |= hud_flag::TC_ACTIVE;
@@ -2234,6 +2439,7 @@ impl SimWorld {
                 }
             }
             h.flag_bits = flags;
+            write_hud_damage(&mut h, &slot.damage);
             h.ambient_temp_c = v.ambient_c as f32;
             h.track_temp_c = v.track_temp_c as f32;
             let mut q = 0;
@@ -2557,6 +2763,45 @@ mod pose_frame_tests {
         // Worked: the strips differ from each other and from the surface
         assert!(h.tyre_grip_carcass_temp_c.iter().flatten().any(|&c| c != h.tyre_grip_carcass_temp_c[0][0]));
         assert_ne!(h.tyre_grip_carcass_temp_c, h.tyre_surface_temp_c);
+    }
+
+    #[test]
+    fn the_hud_carries_the_damage_readout() {
+        use lc_sim::abi::{self, HudFrame, InputCommand, SAB_TOTAL_BYTES, hud_damage_flag as f};
+        let mut w = SimWorld::on_flat_ground();
+        w.set_damage_level(0, "full").expect("level");
+        w.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 0.0, 0.0, 0.0).expect("spawns");
+        let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+        InputCommand::zeroed().write_le(&mut sab[abi::sab_cmd_offset(0)..]);
+        w.step_sab_image(&mut sab, 1).expect("steps");
+        let h = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
+        assert_eq!((h.damage_body, h.damage_suspension, h.damage_overall, h.damage_flags), ([0.0; 4], [0.0; 4], 0.0, 0), "pristine");
+        {
+            let d = &mut w.cars_mut()[0].damage;
+            d.reset();
+            (d.front, d.rear, d.left, d.right) = (0.6, 0.1, 0.25, 0.0);
+            d.suspension = [0.5, 0.0, 0.0, 0.75];
+            d.punctured = [false, true, false, true];
+            d.terminal = true;
+        }
+        w.step_sab_image(&mut sab, 1).expect("steps");
+        let h = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
+        let d = &w.cars()[0].damage;
+        assert_eq!(h.damage_body, [0.6, 0.1, 0.25, 0.0]);
+        assert_eq!(h.damage_suspension, [0.5, 0.0, 0.0, 0.75]);
+        assert_eq!(h.damage_overall, d.overall() as f32);
+        assert!(h.damage_overall > 0.0);
+        let pull = match d.steering_pull(STEERING_PULL_THRESHOLD_RAD) {
+            Some(SteeringPull::Left) => f::PULL_LEFT,
+            Some(SteeringPull::Right) => f::PULL_RIGHT,
+            None => 0,
+        };
+        assert_eq!(h.damage_flags, f::PUNCTURE_FL | f::PUNCTURE_RL | f::TERMINAL | pull);
+        // A repair clears the readout
+        w.pit_service_json(0, r#"{"newSet": false, "repair": true}"#).expect("repairs");
+        w.step_sab_image(&mut sab, 1).expect("steps");
+        let h = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
+        assert_eq!((h.damage_body, h.damage_suspension, h.damage_overall, h.damage_flags), ([0.0; 4], [0.0; 4], 0.0, 0), "repaired");
     }
 
     #[test]

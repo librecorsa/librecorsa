@@ -1577,6 +1577,39 @@ impl VehiclePhysics {
         }
     }
 
+    /// A pit stop's new set of `compound` (the same compound or another): each tyre's wear, graining, blistering, flat
+    /// spots, heat history, curing and gas are those of a new set at its start temperature (off its blankets where it
+    /// has them), and a puncture goes with the old set. The brakes, the coolant and the plank are the car's own and keep
+    /// their state. Each wheel's cold pressure keeps its offset from the compound's own pressure, as the setup sheet
+    /// states it.
+    pub fn fit_new_tyre_set(&mut self, compound: PhysicsTyreCompound) {
+        let mut offset_psi = [0.0; 4];
+        for (i, o) in offset_psi.iter_mut().enumerate() {
+            let w = &self.wheels[i];
+            *o = w.cold_pressure_psi - default_cold_pressure_psi(&self.tyre(if w.is_front { 0 } else { 1 }).data);
+        }
+        let (plank_wear_mm, coolant_temp_c) = (self.plank_wear_mm, self.coolant_temp_c);
+        let brakes: [(BrakeDiscState, f64, f64); 4] =
+            core::array::from_fn(|i| (self.wheels[i].brake_disc, self.wheels[i].brake_pressure, self.wheels[i].brake_friction_torque_nm));
+        let pads: [(f64, f64, f64); 4] = core::array::from_fn(|i| {
+            let c = &self.v4_heat.corners[i];
+            (c.t_disc, c.t_pad, c.pad_interface_c)
+        });
+        self.compound = compound;
+        self.tyre_index = self.tyre_runtimes(compound);
+        self.set_tyre_blanket_state();
+        self.plank_wear_mm = plank_wear_mm;
+        self.coolant_temp_c = coolant_temp_c;
+        for i in 0..4 {
+            let w = &mut self.wheels[i];
+            (w.brake_disc, w.brake_pressure, w.brake_friction_torque_nm) = brakes[i];
+            w.cold_pressure_psi += offset_psi[i];
+            let c = &mut self.v4_heat.corners[i];
+            (c.t_disc, c.t_pad, c.pad_interface_c) = pads[i];
+        }
+        self.refresh_tyre_pressures();
+    }
+
     /// V4: opens a leak in `wheel`'s tyre (`leak_per_s` ≈ 0.02 a slow puncture, ≈ 2 a blow-out). The gas bleeds
     /// out through the next heat steps and the belt's stiffness falls with the pressure. No effect under V3.
     pub fn puncture_tyre(&mut self, wheel: usize, leak_per_s: f64) {

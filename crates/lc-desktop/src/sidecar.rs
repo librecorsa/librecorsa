@@ -19,8 +19,10 @@
 //!         setAirDensity {rho}, setWind {windXMs, windZMs}, initTrackEvolution {trackLengthM, baseTrackTempC},
 //!         loadCircuit {json}, setOvertakingRules {carIdx, rules}, setFuelUse {carIdx, on}, setWeather {carIdx, json},
 //!         setTyres {carIdx, json}, setAero {carIdx, json}, setRaceSession {carIdx, json}, setRaceControl {carIdx,
-//!         json}, loadAiTrack {json}, setLiveControls {carIdx, json}, setDamageLevel {carIdx, level}, v4Coverage {carIdx}, step {steps}, stateHash, stop {zeroForce}   (a `json` is text or the
-//!         object itself)
+//!         json}, loadAiTrack {json}, setLiveControls {carIdx, json}, setDamageLevel {carIdx, level}, servicePit
+//!         {carIdx, json}, setSky {solarWm2, cloud, humidity, airC}, setTrackSurface {json}, holdFullGrip {on},
+//!         resetTrackEvolution, v4Coverage {carIdx}, step {steps}, stateHash, stop {zeroForce}   (a `json` is text or
+//!         the object itself)
 //! sidecar {type:"ack", id, ...} (step: tickSeq; stateHash: hex; v4Coverage: coverage, the parts of V4 the car
 //!         runs, `SimWorld::v4_coverage_json`'s object) or {type:"error", id, message}
 //! sidecar {type:"ffbStatus", nativeFfbActive, suppressWebHid, errorCode?}   whenever the wheel changes
@@ -381,6 +383,10 @@ impl Session {
                 w.set_damage_level(index(m, "carIdx")?, text(m, "level")?)?;
                 Ok(json!({}))
             }
+            "servicePit" => {
+                w.pit_service_json(index(m, "carIdx")?, &json_text(m, "servicePit")?)?;
+                Ok(json!({}))
+            }
             "v4Coverage" => {
                 let idx = index(m, "carIdx")?;
                 let coverage = w.v4_coverage(idx).ok_or_else(|| format!("v4Coverage: no car at grid place {idx}"))?;
@@ -390,12 +396,29 @@ impl Session {
                 w.set_air_density(num(m, "rho")?);
                 Ok(json!({}))
             }
+            "setSky" => {
+                w.set_sky(num(m, "solarWm2")?, num(m, "cloud")?, num(m, "humidity")?, num(m, "airC")?)?;
+                Ok(json!({}))
+            }
             "setWind" => {
                 w.set_wind(num(m, "windXMs")?, num(m, "windZMs")?);
                 Ok(json!({}))
             }
             "setOvertakingRules" => {
                 w.set_overtaking_rules(index(m, "carIdx")?, text(m, "rules")?)?;
+                Ok(json!({}))
+            }
+            "setTrackSurface" => {
+                w.set_track_surface_json(&json_text(m, "setTrackSurface")?)?;
+                Ok(json!({}))
+            }
+            "holdFullGrip" => {
+                let on = m.get("on").and_then(Value::as_bool).ok_or("holdFullGrip: on missing")?;
+                w.hold_full_grip(on);
+                Ok(json!({}))
+            }
+            "resetTrackEvolution" => {
+                w.reset_track_evolution()?;
                 Ok(json!({}))
             }
             "setFuelUse" => {
@@ -548,7 +571,7 @@ mod tests {
 
     #[test]
     fn fingerprint_is_the_pages() {
-        assert_eq!(abi_sha256_hex(), "f6df5fee83278bb11e1a504c25e0e03da282d1937086839768b914d92fd5f5ac");
+        assert_eq!(abi_sha256_hex(), "fe3d0b4d07465c04eeafe73648b2ecdf6557f011ea0f8bfa895c25323ae2b885");
     }
 
     #[test]

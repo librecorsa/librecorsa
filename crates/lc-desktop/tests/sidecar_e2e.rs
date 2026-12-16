@@ -24,7 +24,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
 type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
-const ABI: &str = "f6df5fee83278bb11e1a504c25e0e03da282d1937086839768b914d92fd5f5ac";
+const ABI: &str = "fe3d0b4d07465c04eeafe73648b2ecdf6557f011ea0f8bfa895c25323ae2b885";
 const STEPS: u32 = 25;
 
 fn fixture() -> Value {
@@ -481,6 +481,25 @@ async fn every_request_the_page_sends() {
         .collect();
     page.control("loadAiTrack", json!({"json": {"metadata": {"lengthMeters": 628.3}, "samples": ring}})).await;
     let r = page.ask("loadAiTrack", json!({"json": {"metadata": {"lengthMeters": 628.3}, "samples": []}})).await;
+    assert_eq!(r["type"], "error", "{r}");
+    // A pit stop's work, as text or the object; a stop with fuel is refused, as is an empty place
+    page.control("servicePit", json!({"carIdx": 0, "json": "{\"newSet\": true, \"compound\": \"medium\", \"repair\": true}"})).await;
+    page.control("servicePit", json!({"carIdx": 3, "json": {"newSet": false, "repair": true}})).await;
+    let r = page.ask("servicePit", json!({"carIdx": 0, "json": {"newSet": true, "repair": false, "fuelKg": 10.0}})).await;
+    assert_eq!(r["type"], "error", "{r}");
+    let r = page.ask("servicePit", json!({"carIdx": 5, "json": {"newSet": true, "repair": false}})).await;
+    assert_eq!(r["type"], "error", "{r}");
+    // The road's surface (the AI track above started a V4 road): the preset, the hold and a restart
+    page.control("setTrackSurface", json!({"json": {"preset": "green", "timeScale": 4.0}})).await;
+    page.control("initTrackEvolution", json!({"trackLengthM": 628.3, "baseTrackTempC": 30.0})).await;
+    page.control("holdFullGrip", json!({"on": true})).await;
+    page.control("holdFullGrip", json!({"on": false})).await;
+    page.control("resetTrackEvolution", json!({})).await;
+    let r = page.ask("setTrackSurface", json!({"json": {"preset": "wet", "timeScale": 1.0}})).await;
+    assert_eq!(r["type"], "error", "{r}");
+    // The sky; a cloud cover over 1 is refused
+    page.control("setSky", json!({"solarWm2": 210.0, "cloud": 0.0, "humidity": 0.5, "airC": 27.0})).await;
+    let r = page.ask("setSky", json!({"solarWm2": 210.0, "cloud": 2.0, "humidity": 0.5, "airC": 27.0})).await;
     assert_eq!(r["type"], "error", "{r}");
     page.control("step", json!({"steps": 5})).await;
     assert_eq!(page.control("stateHash", json!({})).await["hex"].as_str().map(str::len), Some(64));

@@ -147,6 +147,28 @@ impl WasmSimWorld {
         self.world.init_track_evolution(track_length_m, base_track_temp_c);
     }
 
+    /// The road's rubber at a start and its evolution's rate (`SimWorld::set_track_surface_json`): `{preset,
+    /// timeScale}`.
+    ///
+    /// # Errors
+    /// JSON that is not a surface.
+    pub fn set_track_surface_json(&mut self, json: &str) -> Result<(), JsValue> {
+        self.world.set_track_surface_json(json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Time trials: the road held at full grip, or let go (`SimWorld::hold_full_grip`).
+    pub fn hold_full_grip(&mut self, on: bool) {
+        self.world.hold_full_grip(on);
+    }
+
+    /// The road starts over at its preset's rubber (`SimWorld::reset_track_evolution`).
+    ///
+    /// # Errors
+    /// No evolution running.
+    pub fn reset_track_evolution(&mut self) -> Result<(), JsValue> {
+        self.world.reset_track_evolution().map_err(|e| JsValue::from_str(&e))
+    }
+
     /// The circuit as the cars are told of it (`SimWorld::load_circuit_json`): `{lapLengthM, drsZones,
     /// straightZones, brakeAheadM, ersCircuit}` as the TS session builds them, as text.
     ///
@@ -200,6 +222,15 @@ impl WasmSimWorld {
     /// The circuit's air (kg/m³; at 27 °C for a car with weather of its own: `SimWorld::set_air_density`).
     pub fn set_air_density(&mut self, rho: f64) {
         self.world.set_air_density(rho);
+    }
+
+    /// The sky over the circuit for the V4 road's heat (`SimWorld::set_sky`): sunlight on level ground after the cloud
+    /// (W/m²), cloud cover and relative humidity (0..1), the air (°C).
+    ///
+    /// # Errors
+    /// A value not finite or out of its range.
+    pub fn set_sky(&mut self, solar_wm2: f64, cloud: f64, humidity: f64, air_c: f64) -> Result<(), JsValue> {
+        self.world.set_sky(solar_wm2, cloud, humidity, air_c).map_err(|e| JsValue::from_str(&e))
     }
 
     /// The wind over the circuit (m/s, world x and z), for every car without weather of its own.
@@ -280,6 +311,14 @@ impl WasmSimWorld {
         self.world.set_damage_level(car_idx as usize, level).map_err(|e| JsValue::from_str(&e))
     }
 
+    /// A pit stop's work on grid place `car_idx`'s car (`SimWorld::pit_service_json`): `{newSet, compound?, repair}`.
+    ///
+    /// # Errors
+    /// A bad index or JSON, or no car there.
+    pub fn pit_service_json(&mut self, car_idx: u32, json: &str) -> Result<(), JsValue> {
+        self.world.pit_service_json(car_idx as usize, json).map_err(|e| JsValue::from_str(&e))
+    }
+
     /// Which V4 parts grid place `car_idx`'s car runs, for a debug readout (`SimWorld::v4_coverage_json`): `{v4,
     /// tyre: [front, rear], aeroMap4d, wishbone: [front, rear], drivelineCn, heaveInerter: [front, rear], calibration}`,
     /// as text. `calibration` is what V4 applied to the car: `{physicsModel, identified, calibrated, massKg, lateral,
@@ -319,7 +358,7 @@ mod tests {
         );
         assert_eq!(
             abi_layout_fingerprint_hex(),
-            "f6df5fee83278bb11e1a504c25e0e03da282d1937086839768b914d92fd5f5ac"
+            "fe3d0b4d07465c04eeafe73648b2ecdf6557f011ea0f8bfa895c25323ae2b885"
         );
         assert_eq!(abi_total_bytes(), 23_808);
         assert_eq!(wasm_has_threads(), cfg!(feature = "wasm-threads"));

@@ -173,6 +173,16 @@ const SUSPENSION_FULL_MS: f64 = 22.0;
 /// Toe a fully bent corner gets (rad).
 const BENT_TOE_RAD: f64 = 0.04;
 
+/// `SteeringPullDirection`: the way bent front suspension pulls the car.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SteeringPull {
+    Left,
+    Right,
+}
+
+/// The TS's `steeringPull` threshold (rad of net front toe).
+pub const STEERING_PULL_THRESHOLD_RAD: f64 = 0.004;
+
 /// `CarDamage`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CarDamage {
@@ -335,6 +345,23 @@ impl CarDamage {
         Some(DamageReport { severity, zone, puncture, terminal })
     }
 
+    /// `steeringPull`: which way the bent front suspension pulls the car (`true` left, `false` right), `None` while the
+    /// front toe is within `threshold_rad` (the TS's 0.004) of even. Toe-in on the front right steers the car left, on
+    /// the front left right.
+    #[must_use]
+    pub fn steering_pull(&self, threshold_rad: f64) -> Option<SteeringPull> {
+        let toe_fr = self.toe_sign[0] * BENT_TOE_RAD * self.suspension[0];
+        let toe_fl = self.toe_sign[1] * BENT_TOE_RAD * self.suspension[1];
+        let net = 0.5 * (toe_fr - toe_fl);
+        if net.abs() < threshold_rad {
+            None
+        } else if net > 0.0 {
+            Some(SteeringPull::Left)
+        } else {
+            Some(SteeringPull::Right)
+        }
+    }
+
     /// `effects`: what the damage costs on the road now (recomputed only after a change).
     pub fn effects(&mut self) -> CarDamageEffects {
         if !self.dirty {
@@ -407,6 +434,27 @@ pub fn with_damage_wake(wake: Option<AeroWakeState>, damage: Option<&CarDamageEf
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bent_front_corner_pulls_the_car_its_way() {
+        let mut d = CarDamage::new(DamageLevel::Full, 2.3, 1.0, Mulberry32::new(1), 0.0);
+        assert_eq!(d.steering_pull(STEERING_PULL_THRESHOLD_RAD), None, "pristine");
+        // Front right toed out (negative) and nothing else: 0.5 * (-0.04 * 0.5) = -0.01 rad, a pull to the right
+        d.suspension[0] = 0.5;
+        d.toe_sign[0] = -1.0;
+        assert_eq!(d.steering_pull(STEERING_PULL_THRESHOLD_RAD), Some(SteeringPull::Right));
+        // The front left bent the same way cancels it
+        d.suspension[1] = 0.5;
+        d.toe_sign[1] = -1.0;
+        assert_eq!(d.steering_pull(STEERING_PULL_THRESHOLD_RAD), None);
+        // Toed in on the right, out on the left: a pull to the left
+        d.toe_sign = [1.0, -1.0, 0.0, 0.0];
+        assert_eq!(d.steering_pull(STEERING_PULL_THRESHOLD_RAD), Some(SteeringPull::Left));
+        // Under the threshold: none. The rear corners never pull
+        d.suspension = [0.1, 0.0, 1.0, 1.0];
+        d.toe_sign = [1.0, 0.0, 1.0, -1.0];
+        assert_eq!(d.steering_pull(STEERING_PULL_THRESHOLD_RAD), None);
+    }
 
     #[test]
     fn mulberry_matches_the_ts_draws() {
