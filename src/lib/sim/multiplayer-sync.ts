@@ -1956,6 +1956,16 @@ export class MultiplayerSyncManager {
     if (msg.t === 'relay' || msg.t === 'welcome') {
       if (msg.relay === 'server' || msg.relay === 'direct') this.setRoomRelay(msg.relay);
       else if (msg.mode === 'server' || msg.mode === 'direct') this.setRoomRelay(msg.mode);
+      // The cars go through the server: its round trip timed now, not at the keepalive half a minute on, so the
+      // others' packets are aged by both legs from the start (`oneWayMs`)
+      const ws = this.signalingWs;
+      if (this.roomRelay === 'server' && ws && ws.readyState === WebSocket.OPEN && !this.relayRttSamples.some((x) => x.ws === ws)) {
+        try {
+          this.sendRelayPing(ws);
+        } catch {
+          // The keepalive times it later
+        }
+      }
       return msg.t === 'relay';
     }
     if (msg.ctl !== undefined && typeof msg.from === 'string') {
