@@ -858,77 +858,6 @@ async function main(): Promise<void> {
         );
         check("7. the newest pose drawn once the worker has run it, carried by under a step, about where the lead had it", ranLate && drewLate && late >= 0 && late < 0.002 + 1e-9 && gap < 0.05, `${ranLate} ${late} ${gap}`);
       }
-      // The wall-clock checks below are taken over repeats: the fastest under the limit (a real slowdown moves it) and
-      // the median under twice it (a busy machine moves single repeats)
-      const REPEATS = 15;
-      // Read late (v4-draw-wait.ts): in copy mode no wait is spent (the pose comes in a message, which a spin on the page
-      // would not let in), the pose drawn as drawnPose() draws it; once the worker has run the frame's own command, that
-      // pose, not waited for. (The wait itself needs a worker on its own thread: measured in the browser)
-      {
-        const spentMs: number[] = [];
-        let bad = "";
-        let leadMs = 0;
-        for (let r = 0; r < REPEATS; r++) {
-          const ran = await settle();
-          v4.frame({ throttle: 0.6 }, 1 / 60, at++ * 16.7);
-          const t0 = performance.now();
-          const slot = { budgetMs: 50, waitedMs: -1 };
-          const drewEarly = v4.latePose(pos, quat, slot);
-          spentMs.push(performance.now() - t0);
-          const early = { waited: slot.waitedMs, own: v4.drawnOwnInput, lead: v4.drawnLeadS };
-          const ranLate = await settle();
-          slot.waitedMs = -1;
-          const drewLate = v4.latePose(pos, quat, slot);
-          const late = { waited: slot.waitedMs, own: v4.drawnOwnInput, lead: v4.drawnLeadS };
-          leadMs = early.lead * 1000;
-          const ok = ran && drewEarly && early.waited === 0 && !early.own && early.lead > 0.01 && ranLate && drewLate && late.waited === 0 && late.own && late.lead < 0.002 + 1e-9;
-          if (!ok && bad === "") bad = JSON.stringify({ r, ran, drewEarly, early, ranLate, drewLate, late });
-        }
-        const t = timings(spentMs);
-        console.log(`      7. late read in copy mode: ${t.text} spent, led ${leadMs.toFixed(2)} ms`);
-        check(
-          "7. latePose in copy mode spends no wait and draws the led pose; once the worker has run the frame's command, its own pose, carried by under a step",
-          bad === "" && t.min < 5 && t.median < 10,
-          `${bad} ${t.text}`
-        );
-      }
-      // A pose read between the worker's two publishes (the pose out, its HUD with the stamp not yet): it is the command's
-      // after the stamp's, so it is not carried a frame further on. (Stood in for here: the pose section published again
-      // by the test, its HUD not; then the HUD too, as the worker would)
-      {
-        const view = v4.controller.transport!.view;
-        const u8 = new Uint8Array(view.buffer);
-        const taken = { slot: 0, seq: 0 };
-        const republish = (section: "pose" | "hud", bytes: number, offset: (slot: number) => number): void => {
-          if (!view.acquire(section, taken)) return;
-          const back = view.backSlot(section);
-          u8.copyWithin(offset(back), offset(taken.slot), offset(taken.slot) + bytes);
-          view.publish(section, back);
-        };
-        const spentMs: number[] = [];
-        let bad = "";
-        let leadMs = 0;
-        for (let r = 0; r < REPEATS; r++) {
-          const ran = await settle();
-          v4.frame({ throttle: 0.6 }, 1 / 60, at++ * 16.7);
-          republish("pose", CarPoseFrame.size * MAX_GRID_CARS, (k) => view.poseOffset(k, 0));
-          const t0 = performance.now();
-          const drew = v4.drawnPose(pos, quat);
-          spentMs.push(performance.now() - t0);
-          const mid = { own: v4.drawnOwnInput, lead: v4.drawnLeadS };
-          republish("hud", HudFrame.size, (k) => view.hudOffset(k));
-          leadMs = mid.lead * 1000;
-          if (!(ran && drew && mid.own && mid.lead >= 0 && mid.lead < 0.002 + 1e-9) && bad === "") bad = JSON.stringify({ r, ran, drew, mid });
-        }
-        const t = timings(spentMs);
-        console.log(`      7. a pose read mid-publish: led ${leadMs.toFixed(2)} ms after ${t.text} waiting for its HUD`);
-        check(
-          "7. a pose read between the worker's pose and HUD publishes is taken as the newest command's (carried by under a step, not a frame on)",
-          bad === "" && t.min < 2 && t.median < 4,
-          `${bad} ${t.text}`
-        );
-        await settle();
-      }
       // The cockpit dials turned while driving (drive-session.ts `setLiveTuner`): on the car at once as live controls
       {
         const before = v4.stats.sessionInputs;
@@ -1013,6 +942,78 @@ async function main(): Promise<void> {
           fxNow !== null && fxNow.wheels.every((w) => w.fzN > 0 && Math.abs(w.worldPos.y - w.zRoad) < 0.05) && Math.abs(fxNow.vxMs - fxNow.telemetry.speedMs) < 0.5 && fxNow.telemetry === v4.drawnTelemetry(),
           fxNow ? `${fxNow.wheels.map((w) => `${w.fzN.toFixed(0)}N ${(w.worldPos.y - w.zRoad).toFixed(3)}`).join(" ")} vx ${fxNow.vxMs.toFixed(2)} v ${fxNow.telemetry.speedMs.toFixed(2)}` : "null"
         );
+      }
+      // (Last, as they run the car on into the wall at x = 40: the checks above read it still driving at it)
+      // The wall-clock checks below are taken over repeats: the fastest under the limit (a real slowdown moves it) and
+      // the median under twice it (a busy machine moves single repeats)
+      const REPEATS = 15;
+      // Read late (v4-draw-wait.ts): in copy mode no wait is spent (the pose comes in a message, which a spin on the page
+      // would not let in), the pose drawn as drawnPose() draws it; once the worker has run the frame's own command, that
+      // pose, not waited for. (The wait itself needs a worker on its own thread: measured in the browser)
+      {
+        const spentMs: number[] = [];
+        let bad = "";
+        let leadMs = 0;
+        for (let r = 0; r < REPEATS; r++) {
+          const ran = await settle();
+          v4.frame({ throttle: 0.6 }, 1 / 60, at++ * 16.7);
+          const t0 = performance.now();
+          const slot = { budgetMs: 50, waitedMs: -1 };
+          const drewEarly = v4.latePose(pos, quat, slot);
+          spentMs.push(performance.now() - t0);
+          const early = { waited: slot.waitedMs, own: v4.drawnOwnInput, lead: v4.drawnLeadS };
+          const ranLate = await settle();
+          slot.waitedMs = -1;
+          const drewLate = v4.latePose(pos, quat, slot);
+          const late = { waited: slot.waitedMs, own: v4.drawnOwnInput, lead: v4.drawnLeadS };
+          leadMs = early.lead * 1000;
+          const ok = ran && drewEarly && early.waited === 0 && !early.own && early.lead > 0.01 && ranLate && drewLate && late.waited === 0 && late.own && late.lead < 0.002 + 1e-9;
+          if (!ok && bad === "") bad = JSON.stringify({ r, ran, drewEarly, early, ranLate, drewLate, late });
+        }
+        const t = timings(spentMs);
+        console.log(`      7. late read in copy mode: ${t.text} spent, led ${leadMs.toFixed(2)} ms`);
+        check(
+          "7. latePose in copy mode spends no wait and draws the led pose; once the worker has run the frame's command, its own pose, carried by under a step",
+          bad === "" && t.min < 5 && t.median < 10,
+          `${bad} ${t.text}`
+        );
+      }
+      // A pose read between the worker's two publishes (the pose out, its HUD with the stamp not yet): it is the command's
+      // after the stamp's, so it is not carried a frame further on. (Stood in for here: the pose section published again
+      // by the test, its HUD not; then the HUD too, as the worker would)
+      {
+        const view = v4.controller.transport!.view;
+        const u8 = new Uint8Array(view.buffer);
+        const taken = { slot: 0, seq: 0 };
+        const republish = (section: "pose" | "hud", bytes: number, offset: (slot: number) => number): void => {
+          if (!view.acquire(section, taken)) return;
+          const back = view.backSlot(section);
+          u8.copyWithin(offset(back), offset(taken.slot), offset(taken.slot) + bytes);
+          view.publish(section, back);
+        };
+        const spentMs: number[] = [];
+        let bad = "";
+        let leadMs = 0;
+        for (let r = 0; r < REPEATS; r++) {
+          const ran = await settle();
+          v4.frame({ throttle: 0.6 }, 1 / 60, at++ * 16.7);
+          republish("pose", CarPoseFrame.size * MAX_GRID_CARS, (k) => view.poseOffset(k, 0));
+          const t0 = performance.now();
+          const drew = v4.drawnPose(pos, quat);
+          spentMs.push(performance.now() - t0);
+          const mid = { own: v4.drawnOwnInput, lead: v4.drawnLeadS };
+          republish("hud", HudFrame.size, (k) => view.hudOffset(k));
+          leadMs = mid.lead * 1000;
+          if (!(ran && drew && mid.own && mid.lead >= 0 && mid.lead < 0.002 + 1e-9) && bad === "") bad = JSON.stringify({ r, ran, drew, mid });
+        }
+        const t = timings(spentMs);
+        console.log(`      7. a pose read mid-publish: led ${leadMs.toFixed(2)} ms after ${t.text} waiting for its HUD`);
+        check(
+          "7. a pose read between the worker's pose and HUD publishes is taken as the newest command's (carried by under a step, not a frame on)",
+          bad === "" && t.min < 2 && t.median < 4,
+          `${bad} ${t.text}`
+        );
+        await settle();
       }
       await v4.dispose();
       check("7. dispose: HUD let go, the road let go of the flux, no warning", huds[huds.length - 1] === null && road[road.length - 1] === "bind null" && warns.length === 0, JSON.stringify(warns));
