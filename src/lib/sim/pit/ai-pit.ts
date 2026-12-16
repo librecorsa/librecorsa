@@ -257,3 +257,19 @@ export function pitBoxIndex(lane: PitLaneModel, slot: number, cars: number): num
   if (!rest.length) return n > 1 ? (mine + 1) % n : 0;
   return rest[(slot - 1) % rest.length];
 }
+
+/**
+ * Where a room's qualifying puts a driver (`slot` of `count`): standing in their own pit box, as a race's grid gives the
+ * boxes out (`pitBoxIndex`), or with no pit lane (or no boxes) standing on their own grid slot, a room larger than the
+ * grid sharing them from the front. Never all on the first slot at speed
+ */
+export function qualifyingPlacement(
+  lane: PitLaneModel | null | undefined,
+  slot: number,
+  count: number,
+  gridSlots: number
+): { kind: "box"; index: number } | { kind: "grid"; slot: number } {
+  const own = Math.max(0, Math.floor(slot));
+  if (lane && lane.boxes.length > 0) return { kind: "box", index: Math.min(lane.boxes.length - 1, pitBoxIndex(lane, own, Math.max(1, count))) };
+  return { kind: "grid", slot: own % Math.max(1, gridSlots) };
+}

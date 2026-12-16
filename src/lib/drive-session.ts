@@ -359,7 +359,7 @@ import { CLIP_SOUND_PREROLL_S, clipFrameCount, clipSampleCount, type ClipSink } 
 import { ClipSampleWindow, mixTapAvailable, startMixTap, type MixTap } from "@/lib/replay-clip/clip-tap";
 import { PitStopManager, repairS } from "@/lib/sim/pit/pit-stop";
 import { withPlayerPit } from "@/lib/broadcast/player-pit";
-import { pitBoxIndex } from "@/lib/sim/pit/ai-pit";
+import { pitBoxIndex, qualifyingPlacement } from "@/lib/sim/pit/ai-pit";
 import { createPitBoxVisual } from "@/lib/render/pit-box-visual";
 import { createPitGuideVisual } from "@/lib/render/pit-guide-visual";
 import { pitGuideWanted } from "@/lib/sim/pit/pit-guide";
@@ -1208,6 +1208,12 @@ export class DriveSession {
   readonly setTimeTrial: (rules: TimeTrialRules | null) => void;
   /** Outside a race: the run starts over on a flying lap, under the time trial's conditions when one is driven */
   readonly restartFlyingLap: () => void;
+  /**
+   * A room's qualifying starts: the car stands in its own pit box (`slot` of the room's `count` drivers, as a race's grid
+   * gives the boxes out), or with no pit lane on its own grid slot, not every car on the first slot at speed. Through the
+   * car's own placement (`restorePose`, `resetToStartGrid`); the spawn ghost the session start armed covers it
+   */
+  readonly placeForQualifying: (slot: number, count: number) => void;
   /**
    * A career drive's flying laps (its test day's) start at the car's own pace. Every flying lap now starts so
    * (`hotLapStartPoint`, simulator-car.ts), so this changes nothing; kept for its callers
@@ -4372,6 +4378,21 @@ export class DriveSession {
       // A solo lap from the boards' start; qualifying's and a career drive's at the car's own pace
       physics.resetToStartGrid(true, 0, undefined, false, careerFairStart || quali !== null);
     };
+    /** A room's qualifying placed the car in this box (`placeForQualifying`): the crew's box until the session ends */
+    let qualifyingBox: { slot: number; count: number } | null = null;
+    this.placeForQualifying = (slot, count) => {
+      if (disposed) return;
+      const lane = pitStop.lane;
+      const place = qualifyingPlacement(lane, slot, count, track.spawnGrid.length);
+      if (place.kind === "box" && lane && physics.restorePose) {
+        const box = lane.boxes[place.index];
+        qualifyingBox = { slot, count };
+        pitStop.boxIndex = place.index;
+        physics.restorePose({ x: box.x, z: box.z, yawRad: box.yawRad, speedMs: 0, s: lane.trackSAt(box.laneM), pitLane: true });
+        return;
+      }
+      physics.resetToStartGrid(false, place.kind === "grid" ? place.slot : Math.max(0, slot) % Math.max(1, track.spawnGrid.length));
+    };
     this.setLiveTuner = (asked) => {
       // Every time trial leaves the electronics to the driver (a fixed-setup week only starts them at the car's own)
       if (disposed) return;
@@ -5751,6 +5772,7 @@ export class DriveSession {
       if (reason === "session") {
         mpPracticeBestMs = null;
         mpPracticeSeenLap = null;
+        qualifyingBox = null;
       }
       // The car is repaired: practice's damage starts over, an online race's is handed to the car again next frame
       damageFeed.restart(physics.telemetry);
@@ -8400,7 +8422,9 @@ export class DriveSession {
           pitStop.boxIndex =
             gridSlot >= 0 && mpRace
               ? pitBoxIndex(pitStop.lane, gridSlot, mpRace.start.grid.length)
-              : pitBoxIndex(pitStop.lane, 0, physics.telemetry.race?.fieldSize ?? 1);
+              : qualifyingBox && !mpRace
+                ? pitBoxIndex(pitStop.lane, qualifyingBox.slot, qualifyingBox.count)
+                : pitBoxIndex(pitStop.lane, 0, physics.telemetry.race?.fieldSize ?? 1);
           const dmg = physics.telemetry.race?.damage;
           const step = pitStop.update({
             dtS: dtSeconds,

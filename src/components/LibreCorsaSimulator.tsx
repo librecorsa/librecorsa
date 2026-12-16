@@ -1697,7 +1697,9 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         else if (modSwap) changeCar(modSwap);
       }
       startSession({ kind: "practice" });
-      session.car.resetToStartGrid(true);
+      // Each driver in their own pit box (or grid slot), in the room's order: not all on the first slot at speed
+      const drivers = (lobbyNow?.players ?? []).filter((p) => !p.spectator);
+      session.placeForQualifying(Math.max(0, drivers.findIndex((p) => p.peerId === mp.localPeerId)), drivers.length);
     },
     [session, changeCar, startSession, setPhase]
   );
