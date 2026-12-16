@@ -2,7 +2,7 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{GripScale, brake_torque_nm, chassis_mass_kg, cure_laws, grip_scale, physics_model};
+use lc_ai::v4_calibration::{GripScale, brake_torque_nm, chassis_mass_kg, cure_laws, drag_scale, grip_scale, physics_model};
 use lc_ai::MAX_GRID_CARS;
 use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
@@ -131,6 +131,30 @@ fn the_gt_cars_get_their_v4_grip_and_brakes_on_v4_only() {
     // The AMG keeps its grip and brakes (its mass is its own test); the LMDh has the lateral scale alone
     assert_eq!((grip_scale("amg-gt3"), brake_torque_nm("amg-gt3")), (None, None));
     assert_eq!((grip_scale("lc-lmdh"), brake_torque_nm("lc-lmdh")), (Some(GripScale { lateral: 0.97, longitudinal: 1.0 }), None));
+}
+
+#[test]
+fn the_lmdh_runs_less_drag_on_v4_only() {
+    assert_eq!(drag_scale("lc-lmdh"), Some(0.88));
+    for id in ["amg-gt3", "oreca-07", "ferrari-488-gte", "porsche-911-rsr", "aston-vantage-gte", "bmw-m6-gt3", "lc26", "unlisted"] {
+        assert_eq!(drag_scale(id), None, "{id}");
+    }
+    // Registered on the AMG's envelope as `lc-lmdh`: the body's drag and every wing's drag table × 0.88, nothing else
+    // in the aero moves (the lift, the cooling openings, the tow); the grip scale is its own test
+    let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
+    let (lmdh, _) = spawned_config(SimWorld::on_flat_ground(), "lc-lmdh");
+    let (a, b) = (&lmdh.aero, &plain.aero);
+    assert!(b.drag > 0.0 && !b.wings.is_empty());
+    assert_eq!(a.drag, b.drag * 0.88);
+    assert_eq!(a.wings.len(), b.wings.len());
+    for (w, bw) in a.wings.iter().zip(&b.wings) {
+        let pts: Vec<[f64; 2]> = bw.lut_aoa_cd.iter().map(|p| [p[0], p[1] * 0.88]).collect();
+        assert_eq!(w.lut_aoa_cd, pts, "{:?}", w.name);
+        assert_eq!((&w.lut_aoa_cl, &w.lut_gh_cd_mult, w.area, w.angle_deg), (&bw.lut_aoa_cl, &bw.lut_gh_cd_mult, bw.area, bw.angle_deg), "{:?}", w.name);
+    }
+    assert_eq!((&a.cooling, a.tow_drag_mult, a.front_lift, a.rear_lift), (&b.cooling, b.tow_drag_mult, b.front_lift, b.rear_lift));
+    // V3 keeps the config the TS sim has
+    assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "lc-lmdh").0.aero, spawned_config(SimWorld::on_flat_ground_v3(), "unlisted").0.aero);
 }
 
 #[test]

@@ -53,6 +53,14 @@
 //!
 //! The Porsche 911 RSR's 1325 kg is already its 2019 IMSA weight with the driver.
 //!
+//! **Drag** ([`drag_scale`], applied by [`apply_grip_and_brakes`]) over the config's: the body's `drag` and every wing's
+//! `lutAOA_CD`, so every aero package and wing click carries the same share. The lift, the cooling openings' drag and
+//! the tow stay the config's:
+//!
+//! | Car | Drag | Low-drag package CdA (m², ρ 1.20, terminal) |
+//! |---|---|---|
+//! | lc-lmdh | ×0.88 | 0.874, config's 0.993 |
+//!
 //! **Which car**: a car is known by its physics model ([`physics_model`]), so a car drawn as another but driven on that
 //! car's physics gets the same values. What a car was given is in the coverage readout
 //! ([`crate::SimWorld::v4_coverage_json`]'s `calibration`), which also shows a car registered without a `carId`: it is
@@ -91,6 +99,8 @@ pub struct AppliedCalibration {
     pub cure_compounds: Vec<PhysicsTyreCompound>,
     /// The fuel flow in place of the profile's.
     pub fuel_flow: Option<FuelFlow>,
+    /// The scale on the body's and the wings' drag.
+    pub drag_scale: Option<f64>,
 }
 
 impl AppliedCalibration {
@@ -106,6 +116,7 @@ impl AppliedCalibration {
                 brake_torque_nm: brake_torque_nm(id),
                 cure_compounds: cure_laws(id).into_iter().map(|(c, _)| c).collect(),
                 fuel_flow: fuel_flow(id),
+                drag_scale: drag_scale(id),
             },
             _ => Self { physics_model, ..Self::default() },
         }
@@ -114,11 +125,11 @@ impl AppliedCalibration {
     /// Any value was applied.
     #[must_use]
     pub fn any(&self) -> bool {
-        self.mass_kg.is_some() || self.grip.is_some() || self.brake_torque_nm.is_some() || !self.cure_compounds.is_empty() || self.fuel_flow.is_some()
+        self.mass_kg.is_some() || self.grip.is_some() || self.brake_torque_nm.is_some() || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.drag_scale.is_some()
     }
 
     /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, brakeTorqueNm, cureCompounds,
-    /// fuelFlow}`, a value not applied as `null`.
+    /// fuelFlow, dragScale}`, a value not applied as `null`.
     #[must_use]
     pub fn to_json(&self) -> lc_sim::serde_json::Value {
         let flow = self.fuel_flow.as_ref().map(|f| match f {
@@ -136,6 +147,7 @@ impl AppliedCalibration {
             "brakeTorqueNm": self.brake_torque_nm,
             "cureCompounds": self.cure_compounds.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>(),
             "fuelFlow": flow,
+            "dragScale": self.drag_scale,
         })
     }
 }
@@ -286,8 +298,39 @@ fn scale_partial(m: &mut TyresModelDataPartial, k: GripScale) {
     scale_points(&mut m.dx_curve, k.longitudinal);
 }
 
-/// Car `car_id`'s V4 grip scales and brake torque on `config`: every dry compound's friction across and along (front,
-/// and the rear override's own), and the FFB reference with the lateral. A car not listed is left as it is.
+/// Car `car_id`'s drag scale on V4, over its config's body and wing drag.
+#[must_use]
+pub fn drag_scale(car_id: &str) -> Option<f64> {
+    match physics_model(car_id) {
+        // Its trap speeds on two real circuits, in its own package for each, at the air of the session:
+        //  - Le Mans, low-drag package, Long set, 1.9 km after the corner onto the straight (the 2023 map's trap): 324.4
+        //    km/h against the Porsche 963's 333.9-341.3 in 2024-25 qualifying (class median 336.0-338.1); ×0.88: 335.0.
+        //  - Daytona, the default package, Long set (the FIA's Le Mans and Daytona set), IMSA's trap on the tri-oval:
+        //    311.9 km/h against the 963's 322.7 (GTP 323.5) in the 2026 Rolex 24 qualifying at ρ 1.197; ×0.88: 321.6.
+        //    At the December test's ρ 1.234: 309.3 against 315.7; ×0.88: 319.1.
+        // The fast sector there was 1.7-3.0 points slow against the slow ones, and gearing changes neither. The factor
+        // is this model's own fit between the circuits (×0.86 lands Daytona qualifying, ×0.90 the test), not a figure
+        // the car's makers publish
+        "lc-lmdh" => Some(0.88),
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s V4 drag on `config` ([`drag_scale`]): the body's drag and every wing's drag table.
+fn apply_drag(car_id: &str, config: &mut CarPhysicsConfig) {
+    if let Some(k) = drag_scale(car_id) {
+        config.aero.drag *= k;
+        for w in &mut config.aero.wings {
+            for p in &mut w.lut_aoa_cd {
+                p[1] *= k;
+            }
+        }
+    }
+}
+
+/// Car `car_id`'s V4 grip scales, brake torque and drag on `config`: every dry compound's friction across and along
+/// (front, and the rear override's own), the FFB reference with the lateral, and the drag ([`drag_scale`]). A car not
+/// listed is left as it is.
 pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     if let Some(k) = grip_scale(car_id) {
         for (compound, data) in &mut config.tyre_compounds {
@@ -304,4 +347,5 @@ pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     if let Some(nm) = brake_torque_nm(car_id) {
         config.brakes.max_torque_nm = nm;
     }
+    apply_drag(car_id, config);
 }
