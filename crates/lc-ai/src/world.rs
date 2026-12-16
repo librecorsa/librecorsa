@@ -2193,6 +2193,7 @@ impl SimWorld {
             for (i, x) in w.iter().enumerate() {
                 h.tyre_surface_temp_c[i] = x.band_temps_c.map(|c| c as f32);
                 h.tyre_bulk_temp_c[i] = x.band_core_temps_c.map(|c| c as f32);
+                h.tyre_grip_carcass_temp_c[i] = x.band_carcass_temps_c.map(|c| c as f32);
                 h.tyre_carcass_temp_c[i] = x.core_temp_c as f32;
                 h.tyre_gas_temp_c[i] = x.gas_temp_c as f32;
                 h.tyre_pressure_kpa[i] = (x.pressure_psi * 6.894_757_293_168_361) as f32;
@@ -2482,6 +2483,27 @@ mod pose_frame_tests {
         // Below the CG by its height, not at it
         let drop = v.position.y - p.pos[1];
         assert!(drop > 0.5 * v.config.chassis.cg_height, "{when}: pose only {drop} m below the CG");
+    }
+
+    #[test]
+    fn the_hud_carries_each_strips_grip_carcass_temperature() {
+        use lc_sim::abi::{self, HudFrame, InputCommand, SAB_TOTAL_BYTES};
+        let mut w = SimWorld::on_flat_ground();
+        w.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 0.0, 0.0, 0.0).expect("spawns");
+        let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+        let mut cmd = InputCommand::zeroed();
+        cmd.throttle = 0.8;
+        cmd.steer = 0.3;
+        cmd.write_le(&mut sab[abi::sab_cmd_offset(0)..]);
+        w.step_sab_image(&mut sab, 500).expect("steps");
+        let h = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
+        let wheels = &w.cars()[0].vehicle.wheels;
+        for (i, wh) in wheels.iter().enumerate() {
+            assert_eq!(h.tyre_grip_carcass_temp_c[i], wh.band_carcass_temps_c.map(|c| c as f32), "corner {i}");
+        }
+        // Worked: the strips differ from each other and from the surface
+        assert!(h.tyre_grip_carcass_temp_c.iter().flatten().any(|&c| c != h.tyre_grip_carcass_temp_c[0][0]));
+        assert_ne!(h.tyre_grip_carcass_temp_c, h.tyre_surface_temp_c);
     }
 
     #[test]

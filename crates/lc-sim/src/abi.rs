@@ -580,8 +580,11 @@ abi_struct! {
         /// rad, road frame: the body's roll against the same road normal, the banking taken out; positive left side up
         /// (rolled toward the right), as `roll_rad`.
         road_roll_rad: f32 = 1052,
+        /// °C, `[corner][inner, mid, outer]` as `tyre_surface_temp_c`: each strip's tread bulk under the surface, the
+        /// temperature grip reads with the surface's (`band_carcass_temps_c`; V4's `t_bulk`).
+        tyre_grip_carcass_temp_c: [[f32; 3]; 4] = 1056,
         /// Reserved.
-        _reserved: [u8; 480] = 1056,
+        _reserved: [u8; 432] = 1104,
     }
 }
 
@@ -1084,7 +1087,7 @@ mod tests {
 
     /// Pinned so any layout change is a deliberate, reviewed edit (an [`ABI_VERSION`] bump unless it only takes
     /// reserved bytes; see there). NEON-ARCH cross-checks this hash against the TS mirror.
-    const PINNED_LAYOUT_SHA256: &str = "9912433e89d4f1f029d909eb7b835d7c6dbfa532f0cf2a44bf49399b1726e5c3";
+    const PINNED_LAYOUT_SHA256: &str = "f6df5fee83278bb11e1a504c25e0e03da282d1937086839768b914d92fd5f5ac";
 
     #[test]
     fn layout_fingerprint() {
