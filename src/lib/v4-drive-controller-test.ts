@@ -834,6 +834,11 @@ async function main(): Promise<void> {
       damageAt > 0 && damageAt < session.indexOf("v4Play.frame(v4Inputs"),
     );
     check("6a. the pit limiter holds V4's car by V4's speed while V4 draws it", /pitStop\.filterInputs\(inputs, v4Reads\(\) \? Math\.abs\(v4CarTel!\.speedMs\) : /.test(session));
+    check(
+      "6a. a rolling start's formation pace holds V4's car by V4's speed (the assisted launch's limiter, the pit limiter off)",
+      /if \(!coolDown\.active && !pitStop\.limiterOn && rollingAutoMs !== undefined && v4Reads\(\)\) \{\s*const lim = applySpeedLimiter\(Math\.abs\(v4CarTel!\.speedMs\), rollingAutoMs, inputs\.throttle, inputs\.brake\);/.test(session) &&
+        session.indexOf("rollingAutoMs, inputs.throttle") < session.indexOf("v4Play.frame(v4Inputs")
+    );
     const limiterAt = session.indexOf("inputs.pitLimiter = !coolDown.active && pitStop.limiterOn;");
     check("6a. the frame's inputs say whether the pit limiter holds the car, before V4's command", limiterAt > 0 && limiterAt < session.indexOf("v4Play.frame(v4Inputs"));
     check("6a. a pit stop's work goes to V4 too (servicePitStop)", /v4Play\?\.servicePit\(\{ newSet: true, compound, repair \}\)/.test(body(/const servicePitStop = /, /\n {4}\};\n/)));

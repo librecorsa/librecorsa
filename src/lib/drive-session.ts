@@ -123,7 +123,7 @@ import { AiOpponentField, aiDriversFor, type AiDriverDef } from "@/lib/sim/ai-op
 import { requiresTwoDryCompounds, resolveRaceRules } from "@/lib/sim/race-rules";
 import { rulesForSetup, startAiRace, type RaceSetup } from "@/lib/sim/race-setup";
 import { raceSetupFor } from "@/lib/sim/session-race-setup";
-import { JumpStartWatch, launchAssisted, ReactionWatch, rollingAutoLimiterMs, RollingStartSpeedWatch } from "@/lib/sim/race-start";
+import { applySpeedLimiter, JumpStartWatch, launchAssisted, ReactionWatch, rollingAutoLimiterMs, RollingStartSpeedWatch } from "@/lib/sim/race-start";
 import { peerWakeEmitters, TrackEnvironment } from "@/lib/sim/track-environment";
 import type { WakeEmitterCar } from "@/lib/sim/aero-wake";
 import { GamepadHaptics } from "@/lib/sim/gamepad-haptics";
@@ -8728,6 +8728,13 @@ export class DriveSession {
         // (V4's own limiter, once its sim has one, is told by the command's PIT_LIMITER bit)
         inputs.pitLimiter = !coolDown.active && pitStop.limiterOn;
         if (!coolDown.active) pitStop.filterInputs(inputs, v4Reads() ? Math.abs(v4CarTel!.speedMs) : Math.abs(physics.vxMs), effectiveLimiterMs);
+        // A rolling start's formation pace without the pit limiter on: the TS car holds it itself (`speedLimiterMs`
+        // below), V4's car only through its inputs, by its own speed, until the green takes the pace away
+        if (!coolDown.active && !pitStop.limiterOn && rollingAutoMs !== undefined && v4Reads()) {
+          const lim = applySpeedLimiter(Math.abs(v4CarTel!.speedMs), rollingAutoMs, inputs.throttle, inputs.brake);
+          inputs.throttle = lim.throttle;
+          inputs.brake = lim.brake;
+        }
         physics.speedLimiterMs = effectiveLimiterMs;
         // (the worker steps a frozen car no more than the page does)
         carStepped = (!aiField?.playerFrozen && !mpFrozen) || gridHeld;
