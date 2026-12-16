@@ -516,7 +516,9 @@ export async function runGeminiTriage({ github, owner, repo, issueNumber, apiKey
     }
   });
 
-  if (kind === "request") {
+  // A repeat request is judged on the original, which may carry the proof (in a comment the bot doesn't read):
+  // asking for permission again on the copy would be wrong, as on #568, a repeat of #526
+  if (kind === "request" && !findings.duplicates) {
     await run("permission", async () => {
       const result = await checkPermission(gemini, issue, log);
       if (result) {

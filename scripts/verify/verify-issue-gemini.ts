@@ -216,6 +216,13 @@ async function main(): Promise<void> {
   }
 
   {
+    const g = mockGemini({ consent: 0.05, dupYes: [526] });
+    const { github, posted } = mockGithub(gt90c, [gt90b]);
+    await runGeminiTriage({ ...base, github, issueNumber: 568, fetchImpl: g.fetchImpl as unknown as typeof fetch });
+    check("Repeat request: points to the original, no permission ask", posted.labels.join() === "possible-duplicate" && posted.comments[0]?.includes("#526") && !posted.comments[0]?.includes("permission"));
+  }
+
+  {
     const g = mockGemini({ consent: 0.93 });
     const { github, posted } = mockGithub(spa, []);
     await runGeminiTriage({ ...base, github, issueNumber: 558, fetchImpl: g.fetchImpl as unknown as typeof fetch });
