@@ -834,6 +834,20 @@ async function main(): Promise<void> {
       damageAt > 0 && damageAt < session.indexOf("v4Play.frame(v4Inputs"),
     );
     check("6a. the pit limiter holds V4's car by V4's speed while V4 draws it", /pitStop\.filterInputs\(inputs, v4Reads\(\) \? Math\.abs\(v4CarTel!\.speedMs\) : /.test(session));
+    check(
+      "6a. a rolling start's formation pace holds V4's car by V4's speed (the assisted launch's limiter, the pit limiter off)",
+      /if \(!coolDown\.active && !pitStop\.limiterOn && rollingAutoMs !== undefined && v4Reads\(\)\) \{\s*const lim = applySpeedLimiter\(Math\.abs\(v4CarTel!\.speedMs\), rollingAutoMs, inputs\.throttle, inputs\.brake\);/.test(session) &&
+        session.indexOf("rollingAutoMs, inputs.throttle") < session.indexOf("v4Play.frame(v4Inputs")
+    );
+    const limiterAt = session.indexOf("inputs.pitLimiter = !coolDown.active && pitStop.limiterOn;");
+    check("6a. the frame's inputs say whether the pit limiter holds the car, before V4's command", limiterAt > 0 && limiterAt < session.indexOf("v4Play.frame(v4Inputs"));
+    check("6a. a pit stop's work goes to V4 too (servicePitStop)", /v4Play\?\.servicePit\(\{ newSet: true, compound, repair \}\)/.test(body(/const servicePitStop = /, /\n {4}\};\n/)));
+    const stateBody = body(/state: \(out\) => \{/, /\n {14}\},\n/);
+    check(
+      "6a. V4 is told the sky and the road's surface as the TS track evolution has them",
+      /out\.hasSky = true/.test(stateBody) && /solarIrradianceWm2\(sunElevationDeg\(w\.clockH\), w\.cloudCover\)/.test(stateBody) && /out\.humidity = w\.humidityPct \/ 100/.test(stateBody) && /out\.surfacePreset = /.test(stateBody) && /out\.fullGripHeld = env\.trackEvolution\.fullGrip/.test(stateBody) && /out\.roadRestarts = env\.weatherRestarts/.test(stateBody),
+      stateBody.slice(0, 120)
+    );
   });
 
   await run("6b. V4PlaySession: helpers (yaw from the car's rotation, buttons, steer)", async () => {
@@ -850,6 +864,7 @@ async function main(): Promise<void> {
     check("6b. yaw = the heading of the car's +Z on XZ, also pitched and rolled", near(Math.sin(yaw) * Math.hypot(fx, fz), fx) && near(Math.cos(yaw) * Math.hypot(fx, fz), fz));
     check("6b. buttons", inputFlagsOf({}) === 0 && inputFlagsOf({ shiftUp: true, shiftDown: true, neutral: true, toggleXMode: true, overtake: true, manualOverride: true, steerRim: true }) === (INPUT_FLAG.SHIFT_UP | INPUT_FLAG.SHIFT_DOWN | INPUT_FLAG.NEUTRAL | INPUT_FLAG.TOGGLE_AERO | INPUT_FLAG.OVERTAKE | INPUT_FLAG.MANUAL_OVERRIDE | INPUT_FLAG.STEER_RIM));
     check("6b. gear select, clutch and handbrake only when bound", inputFlagsOf({ selectGear: -1 }) === INPUT_FLAG.SELECT_REVERSE && inputFlagsOf({ selectGear: 1 }) === INPUT_FLAG.SELECT_FIRST && inputFlagsOf({ selectGear: 3 as never }) === 0 && inputFlagsOf({ clutchBound: true }) === 0 && inputFlagsOf({ clutchBound: true, clutch: 0 }) === INPUT_FLAG.CLUTCH_BOUND && inputFlagsOf({ clutch: 1 }) === 0 && inputFlagsOf({ handbrake: 0 }) === INPUT_FLAG.HANDBRAKE_BOUND);
+    check("6b. the pit limiter: its bit while it holds the car, none otherwise", inputFlagsOf({ pitLimiter: true }) === INPUT_FLAG.PIT_LIMITER && inputFlagsOf({ pitLimiter: false }) === 0);
     check("6b. steer: rim, then stick, then the keys' ramp, then the keys; clamped, NaN 0", steerOf({ analogSteer: 0.3, padSteer: -0.9, kbSteer: 1 }) === 0.3 && steerOf({ padSteer: -0.9, kbSteer: 1 }) === -0.9 && steerOf({ kbSteer: 0.4, steerLeft: 1 }) === 0.4 && steerOf({ kbSteer: 0, steerLeft: 1 }) === -1 && steerOf({ steerRight: 1 }) === 1 && steerOf({ analogSteer: 7 }) === 1 && steerOf({ analogSteer: NaN }) === 0 && steerOf({}) === 0);
     check("6b. PRESS_HOLD_MS is a tap", PRESS_HOLD_MS > 16 && PRESS_HOLD_MS <= 100);
   });
@@ -1058,6 +1073,12 @@ async function main(): Promise<void> {
         this.spawnsAt.push(pose);
         await this.call(`spawn:${idx}:${code}`);
       }
+      /** Session inputs this stub's sim has no entry point for (answered false) */
+      lacks = new Set<string>();
+      async sessionInput(m: { type: string; carIdx?: number; json?: string }) {
+        await this.call(`session:${m.type}:${m.carIdx ?? "-"}:${m.json ?? ""}`);
+        return !this.lacks.has(m.type);
+      }
       aidsApplied = true;
       async setDriverAids(idx: number, json: string) {
         await this.call(`aids:${idx}:${json}`);
@@ -1128,6 +1149,35 @@ async function main(): Promise<void> {
     v4.frame({ throttle: 1 }, 1 / 60, 1010);
     v4.frame({ throttle: 1 }, 1 / 60, 1020);
     check("6d. a one-frame press is in every command until the sim reads one", (s.read() & INPUT_FLAG.SHIFT_UP) !== 0);
+    {
+      // A pit stop's work to V4's car: sent as given; a sim without the entry point is asked once, told once, never again
+      const work = { newSet: true, compound: "medium" as const, repair: true };
+      const json = JSON.stringify(work);
+      const has = new StubDrive();
+      const vh = (await mk(has, { vehicle: "amg-gt3", chassis }, { ground, walls: {} as TrackWallBuffers }))!;
+      vh.frame({}, 1 / 60, 0);
+      await settle();
+      const in0 = vh.stats.sessionInputs;
+      vh.servicePit(work);
+      vh.servicePit({ ...work, repair: false });
+      await settle();
+      const sentHas = has.calls.filter((c) => c.startsWith("session:servicePit"));
+      check("6d. a pit stop's work goes to car 0 as given, each stop", sentHas.join("|") === `session:servicePit:0:${json}|session:servicePit:0:${JSON.stringify({ ...work, repair: false })}` && vh.stats.sessionInputs - in0 === 2, sentHas.join("|"));
+      await vh.dispose();
+      const lacks = new StubDrive();
+      lacks.lacks.add("servicePit");
+      const infos: string[] = [];
+      const vl = (await mk(lacks, { vehicle: "amg-gt3", chassis }, { ground, walls: {} as TrackWallBuffers }, [], { log: { info: (...a: unknown[]) => void infos.push(a.join(" ")), warn: () => undefined } }))!;
+      vl.frame({}, 1 / 60, 0);
+      await settle();
+      vl.servicePit(work);
+      await settle();
+      vl.servicePit(work);
+      await settle();
+      const sentLacks = lacks.calls.filter((c) => c.startsWith("session:servicePit"));
+      check("6d. a sim without pit service: asked once, told once, not asked again", sentLacks.length === 1 && infos.filter((i) => /has no servicePit/.test(i)).length === 1 && vl.stats.sessionRefused === 0, `${sentLacks.length} ${infos.join("|")}`);
+      await vl.dispose();
+    }
     v4.frame({ throttle: 1 }, 1 / 60, 1030);
     check("6d. once read it is let go", (s.read() & INPUT_FLAG.SHIFT_UP) === 0);
     v4.frame({ shiftDown: true }, 1 / 60, 1040);

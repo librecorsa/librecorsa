@@ -60,6 +60,7 @@ type Inputs = Partial<ControlInputs>;
   const go: Inputs = { throttle: 0.8, clutch: 0.2 };
   check("1. held, the clutch let out past the bite with the throttle up, in gear: free", hold.inputsFor(go, "held", 0, true) === go && !hold.pinned);
   hold.inputsFor({ throttle: 0, clutch: 1 }, "held", 0, true);
+  check("1. frozen: the pit limiter's bit carried in the pinned copy", hold.inputsFor({ throttle: 1, pitLimiter: true }, "frozen", 0, true).pitLimiter === true && hold.inputsFor({ throttle: 1 }, "frozen", 0, true).pitLimiter === undefined);
   check("1. held, in neutral with the throttle up: kept", (hold.inputsFor({ throttle: 0.8, clutch: 0 }, "held", 0, false), hold.pinned));
   check("1. held, moving (gone early): the driver's, a lift does not stop it", (hold.inputsFor({ throttle: 0, clutch: 0 }, "held", 3, true), !hold.pinned));
   hold.inputsFor({ throttle: 1, clutch: 0, selectGear: 1 }, "frozen", 0, false);

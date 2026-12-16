@@ -40,6 +40,7 @@ const COMMAND_KEYS = [
   "toggleXMode",
   "overtake",
   "manualOverride",
+  "pitLimiter",
 ] as const satisfies readonly (keyof ControlInputs)[];
 
 export class V4GridHold {

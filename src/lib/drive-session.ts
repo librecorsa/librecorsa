@@ -87,7 +87,7 @@ import { leverOn, leverOptIn } from "@/lib/render/shader-levers";
 import { createDepthPrepass } from "@/lib/render/depth-prepass";
 import { createOpponentBeams, MAX_BEAMS, type OpponentBeams } from "@/lib/render/opponent-beams";
 import type { NightLightsGpu } from "@/lib/render/night-lights-gpu";
-import { sameConditions, type SessionConditions } from "@/lib/sim/weather";
+import { sameConditions, solarIrradianceWm2, sunElevationDeg, type SessionConditions } from "@/lib/sim/weather";
 import { quantizeHudWaterMm } from "@/lib/sim/weather-hud";
 import { F1WheelScreen } from "@/lib/render/simhub-dash/lazy-screen";
 import { PortedWheelDash } from "@/lib/render/ported-wheel-dash";
@@ -123,7 +123,7 @@ import { AiOpponentField, aiDriversFor, type AiDriverDef } from "@/lib/sim/ai-op
 import { requiresTwoDryCompounds, resolveRaceRules } from "@/lib/sim/race-rules";
 import { rulesForSetup, startAiRace, type RaceSetup } from "@/lib/sim/race-setup";
 import { raceSetupFor } from "@/lib/sim/session-race-setup";
-import { JumpStartWatch, launchAssisted, ReactionWatch, rollingAutoLimiterMs, RollingStartSpeedWatch } from "@/lib/sim/race-start";
+import { applySpeedLimiter, JumpStartWatch, launchAssisted, ReactionWatch, rollingAutoLimiterMs, RollingStartSpeedWatch } from "@/lib/sim/race-start";
 import { peerWakeEmitters, TrackEnvironment } from "@/lib/sim/track-environment";
 import type { WakeEmitterCar } from "@/lib/sim/aero-wake";
 import { GamepadHaptics } from "@/lib/sim/gamepad-haptics";
@@ -2401,7 +2401,19 @@ export class DriveSession {
               state: (out) => {
                 if (!physics.v4SessionState) return false;
                 physics.v4SessionState(out);
-                out.trackTempC = getTrackEnv().weather.trackTempC;
+                const env = getTrackEnv();
+                const w = env.weather;
+                out.trackTempC = w.trackTempC;
+                // The sky over the circuit and the road's surface, as the TS track evolution has them
+                out.hasSky = true;
+                out.solarWm2 = solarIrradianceWm2(sunElevationDeg(w.clockH), w.cloudCover);
+                out.cloud = w.cloudCover;
+                out.humidity = w.humidityPct / 100;
+                out.airC = w.ambientC;
+                out.surfacePreset = w.conditions.surfacePreset ?? "natural";
+                out.surfaceTimeScale = w.conditions.surfaceTimeScale ?? 1;
+                out.fullGripHeld = env.trackEvolution.fullGrip;
+                out.roadRestarts = env.weatherRestarts;
                 return true;
               },
               damageLevel: () => v4DamageLevel,
@@ -4573,6 +4585,8 @@ export class DriveSession {
       if (compound === physics.tireCompound) physics.fitNewTyres?.();
       else this.setTireCompound(compound);
       physics.rechargeInPits?.();
+      // The same work on V4's car: its tyres (a new set even of the same compound) and its damage
+      v4Play?.servicePit({ newSet: true, compound, repair });
       if (raceNow().kind === "ai") preStopCompound = own;
       if (!repair) return;
       repairCar();
@@ -8711,7 +8725,16 @@ export class DriveSession {
             : rollingAutoMs;
         rollingAutoLimiterOn = rollingAutoMs !== undefined;
         // (the limiter holds the car the player drives: V4's while it draws it, whose command takes these inputs)
+        // (V4's own limiter, once its sim has one, is told by the command's PIT_LIMITER bit)
+        inputs.pitLimiter = !coolDown.active && pitStop.limiterOn;
         if (!coolDown.active) pitStop.filterInputs(inputs, v4Reads() ? Math.abs(v4CarTel!.speedMs) : Math.abs(physics.vxMs), effectiveLimiterMs);
+        // A rolling start's formation pace without the pit limiter on: the TS car holds it itself (`speedLimiterMs`
+        // below), V4's car only through its inputs, by its own speed, until the green takes the pace away
+        if (!coolDown.active && !pitStop.limiterOn && rollingAutoMs !== undefined && v4Reads()) {
+          const lim = applySpeedLimiter(Math.abs(v4CarTel!.speedMs), rollingAutoMs, inputs.throttle, inputs.brake);
+          inputs.throttle = lim.throttle;
+          inputs.brake = lim.brake;
+        }
         physics.speedLimiterMs = effectiveLimiterMs;
         // (the worker steps a frozen car no more than the page does)
         carStepped = (!aiField?.playerFrozen && !mpFrozen) || gridHeld;

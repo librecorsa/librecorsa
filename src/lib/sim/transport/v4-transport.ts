@@ -102,7 +102,7 @@ const realTimers: SidecarTimers = {
 };
 
 /** Session inputs the native sidecar has no request for yet (crates/lc-desktop sidecar.rs): told as missing, not sent */
-const SIDECAR_LACKS: ReadonlySet<V4SessionInput["type"]> = new Set(["setRaceFuel", "setSimRealism"]);
+const SIDECAR_LACKS: ReadonlySet<V4SessionInput["type"]> = new Set(["setRaceFuel", "setSimRealism", "setSky", "setTrackSurface", "holdFullGrip", "resetTrackEvolution", "servicePit"]);
 
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 

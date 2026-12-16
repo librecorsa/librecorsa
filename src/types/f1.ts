@@ -38,6 +38,8 @@ export interface ControlInputs {
   /** Handbrake [0..1] on the rear wheels of a car that has one (`BrakesData.handbrakeTorqueNm`); a car without one ignores it */
   handbrake?: number;
   manualOverride: boolean;
+  /** The pit limiter holds the car this frame (the session's `PitStopController.limiterOn`): V4's `PIT_LIMITER` bit */
+  pitLimiter?: boolean;
   /** One-frame press: use the Overtake earned in a race, or stop using it (a 2026 F1 car) */
   overtake?: boolean;
   toggleXMode: boolean;

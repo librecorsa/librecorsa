@@ -16,6 +16,10 @@
  *     and the realism once, always "full"; the TS car reports the load and full realism's garage cold start whatever its
  *     own realism (`v4SessionState`); the world puts the race's load in the car (the HUD's fuel) and takes it out, and
  *     takes "full".
+ *  7. The sky, the road's surface and a pit stop's work: none is sent before the page gives it; the sky waits for a
+ *     step and for `SKY_MIN_MS`; the surface goes in order (preset, hold, restart), the restart again only when the
+ *     page's road starts over; each routes to its entry point on a world that has it, the parser refuses a bad one,
+ *     today's st build answers each false (no entry point yet: nothing stubbed); the sunlight model.
  *
  * Run: npx tsx src/lib/v4-session-inputs-test.ts
  */
@@ -28,7 +32,8 @@ import { createVehicleSim, carTyreCompounds, VEHICLE_MODELS } from "./cars/vehic
 import type { SimulatorCar } from "./sim/simulator-car";
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "./track-data";
 import { HudFrame, InputCommand, SAB_CMD_OFFSET, SAB_HUD_OFFSET, SAB_TOTAL_BYTES, SimSharedHeader } from "./sim/transport/abi";
-import { applySessionInput, type V4SessionInput, type WasmSessionWorld } from "./sim/transport/session-inputs";
+import { applySessionInput, sessionInputOf, type V4SessionInput, type WasmSessionWorld } from "./sim/transport/session-inputs";
+import { solarIrradianceWm2, sunElevationDeg, sunPosition } from "./sim/weather";
 import { serializeLiveControlsJson } from "./v4-aids-serializer";
 import { VEHICLE_CODE_AMG_GT3 } from "./sim/transport/vehicle-codes";
 import { ST_GLUE, detectWasmCapabilities, type SimWasmModule, type WasmSimWorldLike } from "./sim/transport/wasm-loader";
@@ -36,7 +41,7 @@ import { createWasmWorkerCore, type WorkerPortLike } from "./sim/transport/wasm-
 import { WasmWorkerTransport, type WorkerLike } from "./sim/transport/wasm-worker-transport";
 import { SIM_REALISM_FLAGS } from "./sim/sim-realism";
 import { realismInForce, v4PhysicsRequested } from "./sim/v4-realism";
-import { circuitJson, newV4SessionState, V4_REALISM_JSON, V4SessionSync, WEATHER_MIN_MS, type V4DamageLevel, type V4SessionState } from "./v4-session-inputs";
+import { circuitJson, newV4SessionState, SKY_MIN_MS, SKY_STEP, V4_REALISM_JSON, V4SessionSync, WEATHER_MIN_MS, type V4DamageLevel, type V4SessionState } from "./v4-session-inputs";
 import type { VehicleModelId } from "@/types/f1";
 
 let failures = 0;
@@ -425,10 +430,129 @@ async function throughWorker(): Promise<void> {
   }
 }
 
+// ---- 7. sky, surface, pit service
+
+function skySurfaceChecks(): void {
+  const s = newV4SessionState();
+  const sync = new V4SessionSync(0);
+  const out: V4SessionInput[] = [];
+  const newTypes = ["setSky", "setTrackSurface", "holdFullGrip", "resetTrackEvolution", "servicePit"];
+  sync.collect(s, "off", 0, out);
+  check("7. no sky and no surface sent before the page gives them", !out.some((m) => newTypes.includes(m.type)), types(out));
+  s.hasSky = true;
+  s.solarWm2 = 412.34;
+  s.cloud = 0.3;
+  s.humidity = 0.45;
+  s.airC = 24.5;
+  out.length = 0;
+  sync.collect(s, "off", 10, out);
+  const sky = out.find((m) => m.type === "setSky");
+  check("7. the first sky goes at once, rounded", types(out) === "setSky" && sky?.type === "setSky" && sky.solarWm2 === 412.3 && sky.cloud === 0.3 && sky.humidity === 0.45 && sky.airC === 24.5, JSON.stringify(out));
+  s.solarWm2 += SKY_STEP.solarWm2 * 3;
+  out.length = 0;
+  sync.collect(s, "off", 10 + SKY_MIN_MS - 1, out);
+  check("7. a moved sky waits for SKY_MIN_MS", out.length === 0, types(out));
+  out.length = 0;
+  sync.collect(s, "off", 10 + SKY_MIN_MS, out);
+  check("7. ...then goes", types(out) === "setSky", types(out));
+  s.solarWm2 += SKY_STEP.solarWm2 / 2;
+  s.airC += SKY_STEP.airC / 2;
+  out.length = 0;
+  sync.collect(s, "off", 10 + 3 * SKY_MIN_MS, out);
+  check("7. a sky moved less than a step does not go", out.length === 0, types(out));
+  s.surfacePreset = "green";
+  s.surfaceTimeScale = 2;
+  s.roadRestarts = 3;
+  out.length = 0;
+  sync.collect(s, "off", 10 + 3 * SKY_MIN_MS, out);
+  const surf = out.find((m) => m.type === "setTrackSurface");
+  check("7. the first surface: preset and rate, the hold, then the road started over", types(out) === "setTrackSurface,holdFullGrip,resetTrackEvolution" && surf?.type === "setTrackSurface" && surf.json === JSON.stringify({ preset: "green", timeScale: 2 }), `${types(out)} ${JSON.stringify(surf)}`);
+  out.length = 0;
+  sync.collect(s, "off", 10 + 3 * SKY_MIN_MS, out);
+  check("7. nothing again while nothing changes", out.length === 0, types(out));
+  s.roadRestarts = 4;
+  out.length = 0;
+  sync.collect(s, "off", 10 + 3 * SKY_MIN_MS, out);
+  check("7. the page's road starts over: V4's road alone starts over", types(out) === "resetTrackEvolution", types(out));
+  s.fullGripHeld = true;
+  out.length = 0;
+  sync.collect(s, "off", 10 + 3 * SKY_MIN_MS, out);
+  const hold = out[0];
+  check("7. a time trial's hold alone", types(out) === "holdFullGrip" && hold?.type === "holdFullGrip" && hold.on === true, JSON.stringify(out));
+  s.surfacePreset = "heavy";
+  s.roadRestarts = 5;
+  out.length = 0;
+  sync.collect(s, "off", 10 + 3 * SKY_MIN_MS, out);
+  check("7. new conditions: the preset, then the restart", types(out) === "setTrackSurface,resetTrackEvolution", types(out));
+  sync.reset();
+  out.length = 0;
+  sync.collect(s, "off", 10 + 3 * SKY_MIN_MS, out);
+  check("7. a new world: sky and surface sent again, the road started over", ["setSky", "setTrackSurface", "holdFullGrip", "resetTrackEvolution"].every((t) => out.some((m) => m.type === t)), types(out));
+
+  // Routing: a world with the entry points gets each call; one without answers false
+  const calls: string[] = [];
+  const full: WasmSessionWorld = {
+    set_sky: (a, b, c, d) => void calls.push(`sky ${a} ${b} ${c} ${d}`),
+    set_track_surface_json: (j) => void calls.push(`surface ${j}`),
+    hold_full_grip: (on) => void calls.push(`hold ${on}`),
+    reset_track_evolution: () => void calls.push("reset"),
+    pit_service_json: (car, j) => void calls.push(`pit ${car} ${j}`),
+  };
+  const pit = JSON.stringify({ newSet: true, compound: "medium", repair: false });
+  const msgs: V4SessionInput[] = [
+    { type: "setSky", solarWm2: 800, cloud: 0.1, humidity: 0.5, airC: 30 },
+    { type: "setTrackSurface", json: JSON.stringify({ preset: "natural", timeScale: 1 }) },
+    { type: "holdFullGrip", on: false },
+    { type: "resetTrackEvolution" },
+    { type: "servicePit", carIdx: 0, json: pit },
+  ];
+  const routed = msgs.every((m) => applySessionInput(full, m));
+  check("7. each routes to its entry point", routed && calls.join("|") === `sky 800 0.1 0.5 30|surface {"preset":"natural","timeScale":1}|hold false|reset|pit 0 ${pit}`, calls.join("|"));
+  check("7. a world without them: false, nothing done", msgs.every((m) => applySessionInput({}, m) === false));
+  const parsed = msgs.map((m) => sessionInputOf({ ...m } as Record<string, unknown>));
+  check("7. the parser takes each as sent", parsed.every((p, i) => JSON.stringify(p) === JSON.stringify(msgs[i])), JSON.stringify(parsed));
+  const bad: Record<string, unknown>[] = [
+    { type: "setSky", solarWm2: -1, cloud: 0, humidity: 0, airC: 20 },
+    { type: "setSky", solarWm2: 100, cloud: 1.2, humidity: 0, airC: 20 },
+    { type: "setSky", solarWm2: 100, cloud: 0, humidity: 0.5, airC: NaN },
+    { type: "setTrackSurface", json: "" },
+    { type: "holdFullGrip", on: 1 },
+    { type: "servicePit", carIdx: 20, json: pit },
+    { type: "servicePit", carIdx: 0 },
+  ];
+  check("7. the parser refuses a bad one", bad.every((m) => sessionInputOf(m) === null), JSON.stringify(bad.map((m) => sessionInputOf(m))));
+
+  // The sunlight sent: none with the sun down, ~1 kW/m² overhead on a clear day, a quarter under full cloud
+  const overhead = solarIrradianceWm2(90, 0);
+  check(`7. sunlight: 0 at night, ${overhead.toFixed(0)} W/m² overhead and clear, x0.25 under full cloud, rising with the sun`, solarIrradianceWm2(-5, 0) === 0 && solarIrradianceWm2(0, 0) === 0 && overhead > 1000 && overhead < 1100 && Math.abs(solarIrradianceWm2(90, 1) / overhead - 0.25) < 1e-12 && solarIrradianceWm2(30, 0) < solarIrradianceWm2(60, 0) && solarIrradianceWm2(30, 0.5) < solarIrradianceWm2(30, 0));
+  check("7. the sun's elevation read with nothing allocated is sunPosition's", [0, 6, 9.5, 12, 15.25, 18, 21].every((h) => sunElevationDeg(h) === sunPosition(h).elevationDeg));
+}
+
+async function todaysWorldLacksThem(): Promise<void> {
+  const g = await glue();
+  const w = new g.WasmSimWorld();
+  const msgs: V4SessionInput[] = [
+    { type: "setSky", solarWm2: 800, cloud: 0.1, humidity: 0.5, airC: 30 },
+    { type: "setTrackSurface", json: JSON.stringify({ preset: "natural", timeScale: 1 }) },
+    { type: "holdFullGrip", on: false },
+    { type: "resetTrackEvolution" },
+    { type: "servicePit", carIdx: 0, json: JSON.stringify({ newSet: true, compound: "soft", repair: true }) },
+  ];
+  const answers = msgs.map((m) => {
+    try {
+      return applySessionInput(w, m);
+    } catch (e) {
+      return String(e);
+    }
+  });
+  check("7. today's st build has none of them yet (each false, nothing stubbed on the web)", answers.every((a) => a === false), answers.join(","));
+}
+
 async function main(): Promise<void> {
   syncChecks();
   raceFuelRealismChecks();
   realismUnderV4();
+  skySurfaceChecks();
   if (!existsSync(ST_WASM) || !existsSync(path.join(ROOT, `public/tracks/${TRACK}/track_data.json`))) {
     check("the st build and the local circuit are here (bash scripts/build-wasm.sh; npm run fetch-dev-content)", false);
   } else {
@@ -438,6 +562,7 @@ async function main(): Promise<void> {
     await throughWorker();
     await tsCarReports();
     await worldRaceFuel();
+    await todaysWorldLacksThem();
   }
   console.log(`\n${checks - failures}/${checks} checks passed`);
   process.exit(failures ? 1 : 0);
