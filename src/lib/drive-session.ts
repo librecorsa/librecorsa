@@ -6176,6 +6176,12 @@ export class DriveSession {
     const TAIL_STATE_AHEAD_MAX_MS = 2;
     /** The frames' time (s) since track limits last judged the car: a tail with no state of its frame yet waits */
     let trackLimitsWaitS = 0;
+    /**
+     * Car-to-car contact since track limits last judged the car: an online player's (`touchOtherPlayers`), and the AI
+     * field's count of the player's (`CarTelemetry.carContact`). A place taken off the track just after one is no overtake
+     */
+    let carContactUnjudged = false;
+    let carContactSeqSeen = physics.telemetry.carContact?.seq ?? 0;
     /** The other cars as drawn for a frame, kept for its tail online (their objects change as their packets arrive) */
     const keepPeers = (peers: readonly InterpolatedPeerState[]): InterpolatedPeerState[] =>
       peers.map((p) => ({
@@ -8918,6 +8924,10 @@ export class DriveSession {
             const here = track.getSampleAtDistance(physics.sMeters);
             const waitedS = trackLimitsWaitS;
             trackLimitsWaitS = 0;
+            const contactSeq = t.carContact?.seq ?? 0;
+            const carContact = carContactUnjudged || contactSeq !== carContactSeqSeen;
+            carContactUnjudged = false;
+            carContactSeqSeen = contactSeq;
             const tlEvent = trackLimits.update({
               nowMs,
               dtS: dtSeconds + waitedS,
@@ -8953,6 +8963,7 @@ export class DriveSession {
                   : "run",
               longFrame: frameGap.long,
               freezeGrace: frameGap.freezeGrace,
+              carContact,
             });
             // In an AI race, the verdict on the race's lap count (the car's own counts from its first crossing of the line,
             // the race's from the lights: the two move together, so the difference now carries the excursion's lap over)
@@ -9367,6 +9378,7 @@ export class DriveSession {
           },
           vel,
           (p, closingMs) => {
+            carContactUnjudged = true;
             // A moment of the race's replay (its recording, never while a replay is open)
             if (mpRace && replayRecordingNow && !replay.active) replay.buffer.pushEvent(replayS, "contact", "player", p.peerId, closingMs);
             if (!mpRace || mpFrame?.phase !== "racing") return;

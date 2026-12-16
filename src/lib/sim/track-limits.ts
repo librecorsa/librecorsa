@@ -66,6 +66,11 @@ const CUT_GAIN_THRESHOLD_S = 0.03;
 const GIVE_BACK_WINDOW_S = 6;
 /** Time allowed to hand back a position gained off the track (s) */
 const ILLEGAL_OVERTAKE_WINDOW_S = 10;
+/**
+ * A place taken off the track is not an illegal overtake when the car touched another car this long before it left
+ * the track, or while it was off (s): it was pushed off, and the place came out of the contact
+ */
+export const PUSHED_OFF_CONTACT_S = 2;
 /** Without a reference: kept the throttle above this and did not brake = did not lift */
 const NO_LIFT_THROTTLE = 0.6;
 const NO_LIFT_BRAKE = 0.15;
@@ -262,6 +267,8 @@ export interface TrackLimitsFrame {
    * no strike in a race. A lap it shortened is still deleted
    */
   freezeGrace?: boolean;
+  /** The car touched another car this frame (absent: none, or not known) */
+  carContact?: boolean;
 }
 
 export interface TrackLimitsEvent {
@@ -316,6 +323,8 @@ interface Excursion {
   points: number;
   /** It began in the grace after a freeze (`TrackLimitsFrame.freezeGrace`): judged, but never a strike */
   afterFreeze: boolean;
+  /** Car contact shortly before it began, or while off (`PUSHED_OFF_CONTACT_S`): a place it took is no overtake */
+  pushedOff: boolean;
 }
 
 export class TrackLimitsMonitor {
@@ -333,6 +342,8 @@ export class TrackLimitsMonitor {
   private limitPenalties = 0;
   private penaltyS = 0;
   private lastOnTrackPosition: number | null = null;
+  /** Session clock (`clockS`) of the car's last contact with another car */
+  private lastCarContactClockS = -Infinity;
   private exc: Excursion | null = null;
   /**
    * Strict limits: the car was off the track last frame. The next lap is to be deleted too (strict limits' excursions,
@@ -395,6 +406,7 @@ export class TrackLimitsMonitor {
     this.limitPenalties = 0;
     this.penaltyS = 0;
     this.lastOnTrackPosition = null;
+    this.lastCarContactClockS = -Infinity;
     this.exc = null;
     this.wasOff = false;
     this.nextLapDeleted = false;
@@ -461,6 +473,8 @@ export class TrackLimitsMonitor {
       this.nextLapDeletedAtClockS = restoredClockS;
     }
     this.clockS = restoredClockS;
+    // A contact the rewind undid never happened
+    if (this.lastCarContactClockS > restoredClockS) this.lastCarContactClockS = -Infinity;
     this.seenLapCount = null;
     this.seenLapTimeMs = null;
     this.wasOff = false;
@@ -528,6 +542,10 @@ export class TrackLimitsMonitor {
   update(f: TrackLimitsFrame): TrackLimitsEvent | null {
     this.active = f.active;
     this.clockS += f.dtS;
+    if (f.carContact) {
+      this.lastCarContactClockS = this.clockS;
+      if (this.exc?.stage === "off") this.exc.pushedOff = true;
+    }
     const wallBroken = this.wallFrame(f);
     const started = this.lapStarted(f);
     if (this.courseCut(f)) {
@@ -872,6 +890,7 @@ export class TrackLimitsMonitor {
       shortcutM: 0,
       points: 0,
       afterFreeze: f.freezeGrace === true,
+      pushedOff: this.clockS - this.lastCarContactClockS <= PUSHED_OFF_CONTACT_S,
     };
   }
 
@@ -938,8 +957,9 @@ export class TrackLimitsMonitor {
     // Judged afresh: an earlier verdict on this excursion (it went off again while giving back) no longer applies
     e.giveBackPosition = null;
 
-    // Off-track overtake check: if the player gained a race position during the excursion, require handing the position back
-    if (e.entryPosition !== null && f.racePosition !== undefined && f.racePosition < e.entryPosition) {
+    // Off-track overtake check: if the player gained a race position during the excursion, require handing the position
+    // back (not a car pushed off by another: the place came out of the contact, and the time it gained is judged below)
+    if (!e.pushedOff && e.entryPosition !== null && f.racePosition !== undefined && f.racePosition < e.entryPosition) {
       e.reason = "illegal_overtake";
       e.giveBackPosition = e.entryPosition;
       e.placesGained = e.entryPosition - f.racePosition;
