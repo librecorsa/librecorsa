@@ -185,6 +185,20 @@ const F_ABS_ANTICIPATION_WET: f64 = 1.0;
 const DEFAULT_FRICTION_LIMIT_ANGLE_DEG: f64 = 7.5;
 
 /// `Math.sign`.
+/// The automatic box's downshift by drive ([`DriverAids::drive_downshift`]): off the throttle under this pedal.
+const DRIVE_DOWNSHIFT_THROTTLE: f64 = 0.05;
+/// The brake pedal that is a new braking point, ending the hold.
+const DRIVE_DOWNSHIFT_BRAKING: f64 = 0.05;
+/// The engine power the gear below must give at the road speed, as a share of the gear's own. A tenth more drive pays
+/// back the two shifts (about 0.17 s of drive) over the hold.
+pub const DRIVE_DOWNSHIFT_POWER_GAIN: f64 = 1.1;
+/// The hold (s): after a drive downshift, and after any upshift, before the next drive downshift.
+pub const DRIVE_DOWNSHIFT_HOLD_S: f64 = 1.5;
+/// The wait (s) after any downshift.
+pub const DRIVE_DOWNSHIFT_AFTER_DOWNSHIFT_S: f64 = 0.5;
+/// The driven wheels' slip ratio over which they count as spinning (the box's own).
+const DRIVE_DOWNSHIFT_SPIN: f64 = 0.14;
+
 fn sign(x: f64) -> f64 {
     if x > 0.0 {
         1.0
@@ -1300,6 +1314,9 @@ pub struct DriverAids {
     last_ax_ms2: f64,
     last_ay_ms2: f64,
     velocity_before: [f64; 3],
+    /// Time left (s) before the box may drop another gear by drive; cleared by the next press of the brake.
+    drive_hold_s: f64,
+    was_braking: bool,
 }
 
 impl DriverAids {
@@ -1319,6 +1336,8 @@ impl DriverAids {
             last_ax_ms2: 0.0,
             last_ay_ms2: 0.0,
             velocity_before: [0.0; 3],
+            drive_hold_s: 0.0,
+            was_braking: false,
         };
         a.reset(v);
         a.sync_gearbox(v);
@@ -1337,6 +1356,8 @@ impl DriverAids {
         self.prev_wheel_omega = core::array::from_fn(|i| v.wheels[i].omega);
         self.last_ax_ms2 = 0.0;
         self.last_ay_ms2 = 0.0;
+        self.drive_hold_s = 0.0;
+        self.was_braking = false;
     }
 
     /// The gearbox and clutch automation onto the car, where the settings give it.
@@ -1409,6 +1430,68 @@ impl DriverAids {
             self.last_ax_ms2 = (d[0] * v.ez.x + d[1] * v.ez.y + d[2] * v.ez.z) / dt;
             self.last_ay_ms2 = (d[0] * v.ex.x + d[1] * v.ex.y + d[2] * v.ex.z) / dt;
         }
+    }
+
+    /// The automatic box's downshift by drive (V4): off the throttle, the box drops a gear where the gear below gives
+    /// clearly more engine power at the road speed, not only under the box's fixed lift-off point. A car lifting into
+    /// a fast sweeper so takes the gear it will drive out in. Run on the player's command before the car's step; true
+    /// when it shifted. Each car goes by its own gears, power curve and upshift point.
+    ///
+    /// The gear below must land under the upshift point less the box's own margin, and stay under it for the hold at
+    /// the car's present acceleration. Nothing then for the hold ([`DRIVE_DOWNSHIFT_HOLD_S`]) or until the brake is
+    /// pressed again, nor within the hold of an upshift or [`DRIVE_DOWNSHIFT_AFTER_DOWNSHIFT_S`] of a downshift, so
+    /// the box cannot hunt. The shift goes through the box's own downshift guard. Manual gears, V3 and the driver's
+    /// own paddles are left as they are.
+    pub fn drive_downshift(&mut self, v: &mut VehiclePhysics, vin: &VehicleInputs, h: f64) -> bool {
+        let braking = vin.brake > DRIVE_DOWNSHIFT_BRAKING;
+        if braking && !self.was_braking {
+            self.drive_hold_s = 0.0;
+        }
+        self.was_braking = braking;
+        self.drive_hold_s = js::max(0.0, self.drive_hold_s - h);
+        if v.model != PhysicsModel::V4 || !v.auto_shift || self.drive_hold_s > 0.0 {
+            return false;
+        }
+        if vin.throttle >= DRIVE_DOWNSHIFT_THROTTLE || vin.shift_up == Some(true) || vin.shift_down == Some(true) || vin.select_gear.is_some() {
+            return false;
+        }
+        let gear = v.gear;
+        let sched = v.auto_shift_schedule;
+        if gear < 2 || !(sched.upshift_rpm > 0.0) || v.shift_timer > 0.0 || v.pending_shift != 0 || v.pattern_lock_s > 0.0 {
+            return false;
+        }
+        if v.since_upshift_s < DRIVE_DOWNSHIFT_HOLD_S || v.since_downshift_s < DRIVE_DOWNSHIFT_AFTER_DOWNSHIFT_S || v.clutch_engagement < 0.99 {
+            return false;
+        }
+        let mut grounded = false;
+        let mut spin = f64::NEG_INFINITY;
+        for &i in &v.all_driven_wheels {
+            grounded = grounded || v.wheels[i].fz > 1.0;
+            spin = js::max(spin, v.wheels[i].slip_ratio);
+        }
+        if !grounded || spin > DRIVE_DOWNSHIFT_SPIN {
+            return false;
+        }
+        v.update_basis();
+        let speed = v.speed_ms();
+        let road = v.road_rpm(gear, None);
+        let lower = v.road_rpm(gear - 1, None);
+        let ceiling = sched.upshift_rpm - sched.downshift_margin_rpm;
+        // Where the gear below will be after the hold, at the car's present acceleration (a car coasting downhill)
+        let gain = if speed > 1.0 { 1.0 + js::max(0.0, self.last_ax_ms2) * DRIVE_DOWNSHIFT_HOLD_S / speed } else { 1.0 };
+        if !(road > 0.0) || !(lower < ceiling) || lower * gain >= ceiling {
+            return false;
+        }
+        let power_in = |g: i32, rpm: f64| v.luts.power.evaluate(rpm) * v.luts.torque_by_gear.as_ref().map_or(1.0, |l| l.evaluate(f64::from(g)));
+        let (here, below) = (power_in(gear, road), power_in(gear - 1, lower));
+        if !(here > 0.0) || below < DRIVE_DOWNSHIFT_POWER_GAIN * here {
+            return false;
+        }
+        if !v.request_shift(gear - 1, false) {
+            return false;
+        }
+        self.drive_hold_s = DRIVE_DOWNSHIFT_HOLD_S;
+        true
     }
 
     /// `driverCommand`: the player's inputs for one step of `h` through the steering assist, the rim-rate limit and

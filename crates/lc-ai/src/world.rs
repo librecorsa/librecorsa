@@ -325,6 +325,7 @@ impl CarSlot {
             // The player's own hands: through the driver layer
             let devices = self.devices.unwrap_or(DriverDevices { steer: vin.steer, ..DriverDevices::default() });
             vin = aids.command(&self.vehicle, &vin, &devices, self.last_steer, FIXED_DT);
+            aids.drive_downshift(&mut self.vehicle, &vin, FIXED_DT);
             aids.before_step(&self.vehicle);
         }
         self.last_steer = if vin.steer.is_finite() { vin.steer } else { 0.0 };
