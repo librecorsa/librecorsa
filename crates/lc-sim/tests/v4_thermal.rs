@@ -18,7 +18,8 @@ use lc_sim::v4::belt::{BeltParams, PRESSURE_SCALE_MIN};
 use lc_sim::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4};
 use lc_sim::v4::flat_spot_v4::{FLAT_BIN_RAD, FLAT_BINS};
 use lc_sim::v4::thermal_v4::{
-    CureParams, ThermalV4Corner, ThermalV4Input, ThermalV4Params, cure_grip, step_thermal_v4, tread_condition_grip,
+    BLISTER_BAND_SPREAD_K, CureParams, ThermalV4Corner, ThermalV4Input, ThermalV4Params, cure_grip, step_thermal_v4,
+    tread_condition_grip,
 };
 use lc_sim::v4::wet_v4::{WetV4Input, clearing_mm, critical_speed_ms, wet_v4};
 use lc_sim::vehicle::step::VehicleEnv;
@@ -253,6 +254,47 @@ fn curing_and_blistering() {
     println!("  blister after 10 s at onset + 20 K {blistered:.3}, after 30 s cooled {:.3}; grip over blister 0..0.8 {grips:.3?}", b.blister);
     assert!(blistered > 0.3 && b.blister == blistered, "{blistered} {}", b.blister);
     assert!(grips[2] - grips[5] > 0.15 && grips[0] - grips[2] < 0.01, "{grips:?}");
+}
+
+/// V4 tests the hottest of three bands, where V3's threshold is for one core: a band at the edge of a within-spec
+/// spread around a core at V3's threshold doesn't blister, and the tread still blisters once that band runs past it.
+#[test]
+fn blistering_allows_a_normal_spread_across_the_tread() {
+    let ground = FlatGroundQuery::new(0.0);
+    let c = car(CarPhysicsConfig::amg_gt3(), 0.0, &ground);
+    let rt = c.tyre(0);
+    let p = ThermalV4Params::from_runtime(rt, c.wheels[FL].cold_pressure_psi, BrakeCompoundKind::EnduranceSteel);
+    let core = rt.grain.blister_above;
+    assert_eq!(p.tread.blister_onset_c, core + BLISTER_BAND_SPREAD_K);
+    let rolling = ThermalV4Input {
+        shares: [1.0 / 3.0; 3],
+        fz: 4500.0,
+        wheel_speed_ms: 45.0,
+        car_speed_ms: 45.0,
+        ambient_c: 25.0,
+        track_temp_c: 35.0,
+        heat_scale: 1.0,
+        disc_surface_c: 300.0,
+        disc_core_c: 250.0,
+        ..Default::default()
+    };
+    let run = |bands: [f64; 3]| {
+        let mut k = ThermalV4Corner::at(100.0, 300.0, 25.0);
+        for _ in 0..(60.0 / DT) as usize {
+            k.t_surf = bands;
+            k.t_bulk = bands;
+            k.t_carcass = core;
+            let _ = step_thermal_v4(&mut k, &p, &rolling, DT);
+        }
+        k.blister
+    };
+    // A core at V3's threshold with a 20 K spread inside to outside: the inner band 10 K over it
+    let normal = run([core + 10.0, core, core - 10.0]);
+    // The inner band 10 K past the onset
+    let abused = run([p.tread.blister_onset_c + 10.0, core + 5.0, core]);
+    println!("  onset {:.1} °C (core threshold {core:.1}); blister after 60 s: normal spread {normal:.3}, abused {abused:.3}", p.tread.blister_onset_c);
+    assert_eq!(normal, 0.0);
+    assert!(abused > 0.5, "{abused}");
 }
 
 // ---- 3. puncture
