@@ -10,7 +10,8 @@
  * - `serializeDriverAidsJson(...)`: the player's driver layer for `set_driver_aids` (schema `DriverAidsJson` below):
  *   the assist preset, the TC / ABS dials as they are on the TS car, the gearbox and clutch automation, the steering
  *   assist's resolved settings for the pad and the keyboard, and the car's own electronics and assist tables the dials
- *   read.
+ *   read. A trial pad-steering variant (`?padsteer=`, input/v4-pad-steer.ts), when one is given, changes the pad's
+ *   rate there and nothing else.
  *
  * - `effectiveChassisSetup(mode, garage)`: the chassis setup the TS car runs, which V4's car gets too.
  *
@@ -24,6 +25,7 @@ import { lowestFuelSetup } from "./sim/time-trial";
 import { F12026_ELECTRONICS, type CarSimProfile } from "./sim/f12026-car/F12026CarSim";
 import { steeringAssistSettings, type SteeringAssistSettings } from "./sim/steering-assist";
 import { carConfigToJson } from "./sim/transport/vehicle-codes";
+import { padSteerController, type V4PadSteerVariant } from "./input/v4-pad-steer";
 import type { PlayerSettings } from "./settings/player-settings";
 import type { AssistPreset, LiveTunerState, VehicleModelId } from "@/types/f1";
 
@@ -164,11 +166,13 @@ export function driverAids(
   settings: DriverAidSettings,
   aidLevels: DriverAidLevels,
   autoShift: boolean,
-  autoClutch: boolean
+  autoClutch: boolean,
+  padSteer: V4PadSteerVariant | null = null
 ): DriverAidsJson {
   const vehicle = aidsVehicle(id);
   const profile = simProfile(vehicle);
   const steer: SteeringAssistSettings = steeringAssistSettings(settings.padTuning, settings.keyboardTuning);
+  const controller = snake(steer.controller) as Record<string, unknown> & { steering_rate: number; rate_increase_with_speed: number };
   const out: DriverAidsJson = {
     version: DRIVER_AIDS_VERSION,
     vehicle,
@@ -185,7 +189,8 @@ export function driverAids(
       gamepad_assist: settings.gamepadAssist !== false,
       rim_speed_deg_s: DRIVER_RIM_SPEED_DEG_S,
       steer_ratio: profile.steerRatio ?? DEFAULT_RIM_STEER_RATIO,
-      controller: snake(steer.controller) as Record<string, unknown>,
+      // (the lock V4 scales the pad's rate by: the config it runs the car on, `serializeCarConfigEnvelopeJson`'s)
+      controller: padSteer ? padSteerController(controller, padSteer, profile.config.chassis.maxRoadWheelDeg) : controller,
       keyboard: snake(steer.keyboard) as Record<string, unknown>,
       keyboard_steer: profile.keyboardSteer ? (snake(profile.keyboardSteer) as Record<string, unknown>) : null,
     },
@@ -239,9 +244,10 @@ export function serializeDriverAidsJson(
   settings: DriverAidSettings & Pick<PlayerSettings, "assistPreset">,
   aidLevels: DriverAidLevels,
   autoShift: boolean,
-  autoClutch: boolean
+  autoClutch: boolean,
+  padSteer: V4PadSteerVariant | null = null
 ): string {
-  return JSON.stringify(driverAids(id, settings.assistPreset, settings, aidLevels, autoShift, autoClutch));
+  return JSON.stringify(driverAids(id, settings.assistPreset, settings, aidLevels, autoShift, autoClutch, padSteer));
 }
 
 /** A dial's whole level, `lo`..12 (a value that is not a number: `lo`) */
