@@ -35,7 +35,7 @@
 //! | ferrari-488-gte | ×1.25 | ×0.95 | 4940 | 3800 |
 //! | porsche-911-rsr | ×1.13 | ×0.90 | 4940 | 3900 |
 //! | aston-vantage-gte | ×1.15 | ×0.92 | 5700 | 3750 |
-//! | lc-lmdh | ×0.97 | ×1.00 | config's | 6400 |
+//! | lc-lmdh | ×0.94 | ×1.00 | config's | 6400 |
 //! | bmw-m6-gt3 | ×1.15 | ×1.00 | 4600 | 4046 |
 //!
 //! The scales put each car's limit lap 0.5–1.5 % under the real IMSA qualifying pole of its class, on the mean of
@@ -205,9 +205,12 @@ pub fn grip_scale(car_id: &str) -> Option<GripScale> {
         // The same poles (the GTLM field's; the Vantage never raced GTLM in IMSA), at its real weight: about 0.7 % under
         // them on the mean, cornering 7–11 % and full stops 8–9 % over the AMG
         "aston-vantage-gte" => (1.15, 0.92),
-        // A limit lap against the real GTP qualifying poles (IMSA 2023/24, dry): 3 % less across takes it from 2.2 % to
-        // about 1.2 % under them on the mean
-        "lc-lmdh" => (0.97, 1.00),
+        // A limit lap against the real GTP qualifying poles (IMSA 2023/24, dry; Sebring, Watkins Glen, Road America: VIR
+        // has none), with its V4 drag ([`drag_scale`]): 6 % less across puts it about 1.1 % under them on the mean (1.4 /
+        // 0.8 / 1.1 %), from 2.1 % at ×0.97. Daytona's infield (IMSA's S1) then runs within 1 % of the AMG's ratio to the
+        // real cars in the 2026 Rolex 24 qualifying; S2 (the 1-2 banking and half the back straight) stays about 2 %
+        // quick, which grip does not move. The longitudinal scale moved neither. This model's own fit
+        "lc-lmdh" => (0.94, 1.00),
         // A GT3 in the AMG's field: its config's dry tyre peaks 16–17 % under the AMG's GT3 compound across (8 % along),
         // where both raced one control tyre. 15 % more across puts its limit lap against the real GTD Pro qualifying
         // poles (IMSA 2022–24, dry, the AMG's) about 0.7 % under them on the mean, at its real weight, beside the AMG's

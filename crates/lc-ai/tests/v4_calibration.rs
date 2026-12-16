@@ -130,7 +130,7 @@ fn the_gt_cars_get_their_v4_grip_and_brakes_on_v4_only() {
     );
     // The AMG keeps its grip and brakes (its mass is its own test); the LMDh has the lateral scale alone
     assert_eq!((grip_scale("amg-gt3"), brake_torque_nm("amg-gt3")), (None, None));
-    assert_eq!((grip_scale("lc-lmdh"), brake_torque_nm("lc-lmdh")), (Some(GripScale { lateral: 0.97, longitudinal: 1.0 }), None));
+    assert_eq!((grip_scale("lc-lmdh"), brake_torque_nm("lc-lmdh")), (Some(GripScale { lateral: 0.94, longitudinal: 1.0 }), None));
 }
 
 #[test]
