@@ -10,8 +10,8 @@
  *     once, limited; put down on the road: not in it.
  *  4. No lane: none, and the lap position as given.
  *  5. The page: the pit stop, the formation's release, the stuck check, the tow's plan and the line's edges read the
- *     driven car's lane (V4's while it draws the car), V4's lane is followed after each drawn projection, and every
- *     respawn of V4's car starts it over.
+ *     driven car's lane (V4's while it draws the car), the formation's speeding its speed, V4's lane is followed after
+ *     each drawn projection, and every respawn of V4's car starts it over.
  *
  * Run: npx tsx src/lib/v4-pit-lane-test.ts
  */
@@ -166,6 +166,10 @@ const limitMs = lane.limitKmh / 3.6;
       /wasRollingFormation && !rfNow && !playerPitLane\(\)/.test(page) &&
       /playerPitLane\(\) == null &&\s*!pitStop\.controlsLocked/.test(page) &&
       /\(!playerPitLane\(\) \|\| settingsNow\.pitGuide\)/.test(page)
+  );
+  check(
+    "the rolling start's speeding is judged on the driven car's speed",
+    /rollingSpeedWatch\.update\(\s*dtSeconds,\s*Boolean\(rfNow\),\s*(\/\/[^\n]*\n\s*)?v4Reads\(\) \? Math\.abs\(v4CarTel!\.speedMs\) \* 3\.6 : physics\.telemetry\.speedKmh,/.test(page)
   );
   check("the tow's plan starts from the driven car's place",/towPlan\(\{\s*sM: playerPitS\(\),/.test(page));
   check("no pit-lane read of the TS car left in the page outside the fallback", (page.match(/physics\.telemetry\.pitLane/g) ?? []).length === 2, `${(page.match(/physics\.telemetry\.pitLane/g) ?? []).length}`);

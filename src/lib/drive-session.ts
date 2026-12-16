@@ -8952,7 +8952,8 @@ export class DriveSession {
             ? rollingSpeedWatch.update(
                 dtSeconds,
                 Boolean(rfNow),
-                physics.telemetry.speedKmh,
+                // (the driven car's speed: V4's while it draws the car, not the TS shadow's)
+                v4Reads() ? Math.abs(v4CarTel!.speedMs) * 3.6 : physics.telemetry.speedKmh,
                 rfNow?.paceMs ?? 0,
                 status?.phase === "racing",
                 frameGap.speedHeld
