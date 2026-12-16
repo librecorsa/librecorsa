@@ -24,6 +24,22 @@ export const V4_FFB_TO_WHEEL = -1;
 /** After this long without a new V4 sample (ms) the feed says zero: the wheel goes slack rather than hold a stale force */
 export const V4_FFB_STALE_MS = 50;
 
+/**
+ * After a reset (a respawn, the hand-over back from the game's car) V4's force fades in over this long (s) instead of
+ * stepping from nothing to the full rack force: a car put down at speed yanked the rim. As the game's car's shaper does
+ * after its reset (ffb-shaper.ts); the soft lock and the damper are added after the feed, so they stay immediate
+ */
+export const V4_FFB_FADE_S = 0.3;
+/** One V4 sample's time (s): a 500 Hz step. The fade counts samples, so it takes as long at any frame rate */
+const V4_SAMPLE_S = 0.002;
+
+/** The share of V4's force `sinceResetS` after a reset (0..1, smoothstep over {@link V4_FFB_FADE_S}) */
+export function v4FfbFade(sinceResetS: number): number {
+  if (!(sinceResetS > 0)) return 0;
+  const u = Math.min(1, sinceResetS / V4_FFB_FADE_S);
+  return u * u * (3 - 2 * u);
+}
+
 /** The readings the wheel's effects are shaped from (ffb-shaper.ts), V4's: the drawn telemetry's own fields */
 export type V4FfbEffects = Pick<
   CarTelemetry,
@@ -98,6 +114,11 @@ export class V4FfbFeed {
   /** An array of each length met, reused (emptying an array lets go of its storage, so a frame would allocate) */
   private readonly byLength: number[][] = [NONE];
   private lastAtMs = -Infinity;
+  /**
+   * V4's time since the last reset (s, in samples): its force fades in over the first {@link V4_FFB_FADE_S}. A new feed
+   * starts faded in (no force before V4's first sample to fade from)
+   */
+  private sinceResetS = V4_FFB_FADE_S;
 
   /** Takes every sample waiting in `ring` (null: no V4 session); returns how many */
   drain(ring: FfbRing | null, nowMs: number): number {
@@ -109,7 +130,11 @@ export class V4FfbFeed {
       let sum = 0;
       for (let k = 0; k < n; k++) {
         const v = this.buf[k];
-        const s = Number.isFinite(v) ? V4_FFB_TO_WHEEL * Math.max(-1, Math.min(1, v)) : 0;
+        let s = Number.isFinite(v) ? V4_FFB_TO_WHEEL * Math.max(-1, Math.min(1, v)) : 0;
+        if (this.sinceResetS < V4_FFB_FADE_S) {
+          this.sinceResetS += V4_SAMPLE_S;
+          s *= v4FfbFade(this.sinceResetS);
+        }
         out[k] = s;
         sum += s;
       }
@@ -123,12 +148,13 @@ export class V4FfbFeed {
     return n;
   }
 
-  /** Forget the force (a respawn, the hand-over back to the game's car, the end) */
+  /** Forget the force (a respawn, the hand-over back to the game's car, the end): the next fades in */
   reset(): void {
     this.samples = NONE;
     this.torque = 0;
     this.stale = true;
     this.lastAtMs = -Infinity;
+    this.sinceResetS = 0;
   }
 
   /** The frame for the sim worker from V4's drawn telemetry (a new object: it is posted) */

@@ -15,7 +15,7 @@
  */
 import { DEFAULT_WHEEL_SETTINGS, type WheelSettings } from "./device-input";
 import { FFB_SHAPE_KEYS, type FfbShapeSettings } from "./ffb-shaper";
-import { V4FfbFeed, V4_FFB_STALE_MS, V4_FFB_TO_WHEEL, v4FfbEffectsOf, v4FfbWanted, type FfbRing, type V4FfbFrame } from "./v4-ffb";
+import { V4FfbFeed, V4_FFB_FADE_S, V4_FFB_STALE_MS, V4_FFB_TO_WHEEL, v4FfbEffectsOf, v4FfbFade, v4FfbWanted, type FfbRing, type V4FfbFrame } from "./v4-ffb";
 import { WheelFfbClient } from "./wheel-ffb";
 import { WorkerFfb } from "../sim/runtime/worker-ffb";
 import type { FfbCommand, SimEvent } from "../sim/runtime/sim-protocol";
@@ -98,6 +98,33 @@ function telOf(speedKmh: number, surface: SurfaceType = "asphalt"): CarTelemetry
   for (let i = 0; i < 20_000; i++) feed.drain(eight, 70_000 + i);
   const perFrame = (process.memoryUsage().heapUsed - before) / 20_000;
   check("1. no allocation a frame (eight samples)", perFrame < 2, `${perFrame.toFixed(2)} B/frame${g.gc ? "" : " (run with --expose-gc for a clean figure)"}`);
+}
+
+// 1b. After a reset (a respawn) V4's force fades in over 0.3 s of V4's samples, at any frame rate
+{
+  const fade = (perFrame: number): number[] => {
+    const feed = new V4FfbFeed();
+    feed.reset();
+    const got: number[] = [];
+    const ring = { ffbDrain: (out: Float32Array) => (out.fill(-0.5, 0, perFrame), perFrame) };
+    for (let i = 0; got.length < 200; i++) {
+      feed.drain(ring, 1000 + i * 16);
+      got.push(...feed.samples);
+    }
+    return got.slice(0, 200);
+  };
+  const at60 = fade(8);
+  const at144 = fade(3);
+  const new0 = new V4FfbFeed();
+  new0.drain({ ffbDrain: (out: Float32Array) => ((out[0] = -0.5), 1) }, 1000);
+  check("1b. a new feed: no fade (nothing played before to fade from)", new0.samples[0] === 0.5, String(new0.samples[0]));
+  check("1b. the first sample after a reset is a small share of the force", at60[0] > 0 && at60[0] < 0.01, String(at60[0]));
+  check("1b. it rises without a step back", at60.every((v, k) => k === 0 || v >= at60[k - 1] - 1e-15));
+  const half = Math.round(V4_FFB_FADE_S / 2 / 0.002) - 1;
+  check("1b. half way (0.15 s): half the force (smoothstep)", Math.abs(at60[half] - 0.25) < 1e-9, String(at60[half]));
+  check("1b. full force from 0.3 s on (the 150th sample)", Math.abs(at60[149] - 0.5) < 1e-12 && at60.slice(150).every((v) => v === 0.5), `${at60[148]} ${at60[149]}`);
+  check("1b. the same at 144 fps as at 60 (counted in samples)", at60.every((v, k) => v === at144[k]));
+  check("1b. the fade's share: 0 at the reset, 1 from 0.3 s", v4FfbFade(0) === 0 && v4FfbFade(0.3) === 1 && v4FfbFade(1) === 1 && v4FfbFade(NaN) === 0);
 }
 
 // 2. The URL switch
