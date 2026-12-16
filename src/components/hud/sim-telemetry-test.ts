@@ -134,7 +134,7 @@ function mismatches(m: SimTelemetryModel, v: HudFrameView): string[] {
   eq("steer", m.steer, g(F.steer_norm));
   eq("lonG", m.lonG, g(F.lon_g));
   eq("latG (+ right)", m.latG, 0 - g(F.lat_g));
-  eq("vertG", m.vertG, g(F.vert_g));
+  eq("vertG (with gravity, as the TS car's)", m.vertG, g(F.vert_g) + 1);
   eq("yaw rate", m.yawRateDegS, g(F.yaw_rate_rad_s) * RAD_TO_DEG);
   eq("pitch", m.pitchDeg, g(F.pitch_rad) * RAD_TO_DEG);
   eq("roll", m.rollDeg, g(F.roll_rad) * RAD_TO_DEG);

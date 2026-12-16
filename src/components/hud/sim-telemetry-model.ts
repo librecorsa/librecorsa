@@ -187,7 +187,8 @@ export function updateSimTelemetryModel(m: SimTelemetryModel, t: CarTelemetry, r
   m.steer = t.steering;
   m.lonG = t.longitudinalG;
   m.latG = t.lateralG;
-  m.vertG = t.verticalG ?? 0;
+  // V4 takes gravity out of its vertical g; shown with it (+1 g at rest) as the TS car gives it
+  m.vertG = (t.verticalG ?? 0) + (raw ? 1 : 0);
   m.fuelKg = t.fuelKg;
   m.currentLapMs = t.currentLapTimeMs ?? 0;
   m.lastLapMs = lapOrNaN(t.lastLapTimeMs);
