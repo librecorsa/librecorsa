@@ -184,6 +184,7 @@ import { V4LapClock, sectorStartsOf } from "@/lib/sim/v4-lap-clock";
 import { V4FfbFeed, v4FfbWanted } from "@/lib/input/v4-ffb";
 import { V4DrawWait, v4DrawWaitWanted } from "@/lib/v4-draw-wait";
 import { v4PadSteerVariant } from "@/lib/input/v4-pad-steer";
+import { V4PitLane } from "@/lib/v4-pit-lane";
 import { V4GridHold } from "@/lib/sim/v4-grid-hold";
 import { MIN_QUALIFYING_LAP_MS } from "@/lib/net/wire";
 import { buildNeutralTelemetryPacket, buildTelemetryPacket, TelemetryOutScheduler, type TelemetryOutPacket } from "@/lib/input/telemetry-out";
@@ -1507,6 +1508,7 @@ export class DriveSession {
       }
       // The V4 sim's car goes where the TS car was put, on its next frame (a new car there: see respawn())
       v4Play?.respawn();
+      v4PitLane.respawned();
       wheelFfb.stop();
       lapRecorder.invalidateCurrentLap();
       v4Lap?.invalidate();
@@ -2287,6 +2289,16 @@ export class DriveSession {
     const v4GridHold = new V4GridHold();
     /** V4's drawn pose projected onto the circuit's line each drawn frame (the HUD's place on the lap, the lap clock) */
     const v4OnLap: TrackProjectionResult = { sample: createTrackSampleBuffer(), s: 0, lateralOffset: 0, distSq: 0 };
+    /**
+     * V4's car against the pit lane (v4-pit-lane.ts), followed each drawn frame from its drawn pose: while V4 draws the
+     * car the pit stop (its limiter, speeding, the stop, the box), the formation's release, the stuck check, the tow's
+     * plan and the racing line's edges judge it, not the TS shadow, which can be in the lane while V4's car is not
+     */
+    const v4PitLane = new V4PitLane();
+    /** The driven car's pit lane: V4's while it draws the car, else the TS car's */
+    const playerPitLane = () => (v4Reads() ? v4PitLane.pitLane : physics.telemetry.pitLane);
+    /** The driven car's place on the lap, as the pit stop reads it (in the lane, the lane's): V4's while it draws the car */
+    const playerPitS = (): number => (v4Reads() ? v4PitLane.lapS : physics.sMeters);
     /** The last projection's `s`, the next one's hint; NaN: none (a global search) */
     let v4OnLapHint = NaN;
     /**
@@ -5788,6 +5800,7 @@ export class DriveSession {
       else physics.teleportToDistance(targetS, playerPose.speedMs);
       // The V4 sim's car goes back with it, at the pose and speed of then, on its next frame (a new car there: see respawn())
       v4Play?.respawn();
+      v4PitLane.respawned();
       wheelFfb.stop();
       physics.invalidateLap?.();
       // Invalidate the current lap in LapRecorder & reconcile TrackLimitsMonitor watches for the rewound window
@@ -5984,6 +5997,7 @@ export class DriveSession {
       runId++;
       // The V4 sim's car starts over where the TS car does, on its next frame
       v4Play?.respawn();
+      v4PitLane.respawned();
       v4Lap?.restart();
       wheelFfb.stop();
       // The crew's tyres were for the run just ended: the car starts the next on the ones it had before its first stop
@@ -8692,9 +8706,9 @@ export class DriveSession {
           const dmg = physics.telemetry.race?.damage;
           const step = pitStop.update({
             dtS: dtSeconds,
-            lane: physics.telemetry.pitLane,
-            trackS: physics.sMeters,
-            speedMs: Math.abs(physics.vxMs),
+            lane: playerPitLane(),
+            trackS: playerPitS(),
+            speedMs: v4Reads() ? Math.abs(v4CarTel!.speedMs) : Math.abs(physics.vxMs),
             damage: dmg?.overall ?? physics.telemetry.practiceDamage?.overall ?? 0,
             punctures: dmg?.punctured?.filter(Boolean).length ?? 0,
             canService: !coolDown.active && !aiField?.playerFrozen && physics.telemetry.race?.phase !== "finished",
@@ -8727,7 +8741,7 @@ export class DriveSession {
           }
         }
         const rollingPaceMs =
-          !physics.telemetry.pitLane && physics.telemetry.race?.phase === "racing"
+          !playerPitLane() && physics.telemetry.race?.phase === "racing"
             ? physics.telemetry.race.rollingFormation?.paceMs
             : undefined;
         // An assisted launch holds a rolling start's formation pace by itself, in an AI race and online (race-start.ts
@@ -8926,7 +8940,7 @@ export class DriveSession {
         }
         // Automatically release a manually engaged pit limiter when green flag drops on track (not in the pit lane)
         // (and the assisted launch's own limiter with it)
-        if (wasRollingFormation && !rfNow && !physics.telemetry.pitLane && (pitStop.limiterOn || rollingAutoLimiterOn)) {
+        if (wasRollingFormation && !rfNow && !playerPitLane() && (pitStop.limiterOn || rollingAutoLimiterOn)) {
           pitStop.releaseManualLimiter();
           physics.speedLimiterMs = undefined;
           rollingAutoLimiterOn = false;
@@ -8938,7 +8952,8 @@ export class DriveSession {
             ? rollingSpeedWatch.update(
                 dtSeconds,
                 Boolean(rfNow),
-                physics.telemetry.speedKmh,
+                // (the driven car's speed: V4's while it draws the car, not the TS shadow's)
+                v4Reads() ? Math.abs(v4CarTel!.speedMs) * 3.6 : physics.telemetry.speedKmh,
                 rfNow?.paceMs ?? 0,
                 status?.phase === "racing",
                 frameGap.speedHeld
@@ -9068,7 +9083,7 @@ export class DriveSession {
             !gridHeldLastFrame &&
             !aiField?.playerFrozen &&
             !podium.playing &&
-            physics.telemetry.pitLane == null &&
+            playerPitLane() == null &&
             !pitStop.controlsLocked &&
             (raceSt ? raceSt.phase === "racing" : raceNow().kind === "practice"),
           // (either way: the telemetry's km/h reads 0 for a car going backwards, which is not standing; V4's while it draws)
@@ -9096,7 +9111,7 @@ export class DriveSession {
         const towPit = Boolean(towBox && towLane && physics.restorePose);
         const lastSlot = track.spawnGrid[track.spawnGrid.length - 1];
         const plan = towPlan({
-          sM: physics.sMeters,
+          sM: playerPitS(),
           boxS: towBox && towLane && towPit ? towLane.trackSAt(towBox.laneM) : (lastSlot?.s ?? track.totalLengthM - 12),
           lapLengthM: track.totalLengthM,
           repairS: repairS(dmgSt?.overall ?? physics.telemetry.practiceDamage?.overall ?? 0, dmgSt?.punctured?.filter(Boolean).length ?? 0),
@@ -9498,7 +9513,7 @@ export class DriveSession {
 
       // Update 3D Dashed Dynamic Braking Line colors (green/yellow/red) ahead of the car (Reference Image 4)
       // The track-edge lines: on their setting while driving; in the pit lane only with the pit guide on
-      const edgesShown = lineShown(settingsNow.racingLineStyle.edges, replaying) && (!physics.telemetry.pitLane || settingsNow.pitGuide);
+      const edgesShown = lineShown(settingsNow.racingLineStyle.edges, replaying) && (!playerPitLane() || settingsNow.pitGuide);
       // A replay is footage: the line is hidden (above) and not fed the live car, which stands where the replay left it.
       // The frame that starts one takes the edge lines off the road
       if (!replaying) {
@@ -10238,6 +10253,7 @@ export class DriveSession {
           track.projectWorldToTrackInto(v4Pos.x, v4Pos.z, v4OnLap, Number.isFinite(v4OnLapHint) ? v4OnLapHint : undefined);
           v4OnLapHint = v4OnLap.s;
           v4Play.placeOnLap(v4OnLap);
+          v4PitLane.follow(pitStop.lane, v4Pos.x, v4Pos.z, v4OnLap.s, v4OnLap.lateralOffset, v4OnLap.sample.width, physics.telemetry.pitLane != null);
         } else v4OnLapHint = NaN;
         // V4's own tyres (its hubs at its pose) and telemetry for the rig, when V4 draws the car
         const v4Vis = v4Drawn && v4Play ? v4Play.drawnVisuals(v4Pos, v4Quat, physics, physics.groundQuery ?? null, drawDtS) : null;
