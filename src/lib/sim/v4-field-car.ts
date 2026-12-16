@@ -1,0 +1,103 @@
+/**
+ * An AI car of a race run on the V4 physics (`?sim=v4&v4field=1`), as the race's field (`AiOpponentField`) holds it:
+ * a TS car of the same profile whose pose, speeds, wheels and pedals are V4's for its grid place, read each frame from
+ * the pose frames (`CarPoseFrame`), so the field's race (its lights, timing, standings, race control, results) runs on
+ * where V4 has the car. It is never integrated here:
+ *
+ * - its step follows V4's pose (`followExternalPose`) and hands the field's racecraft for the car (the speed cap and
+ *   the lateral bias it set this frame) to V4's driver (`V4FieldPort.capMs` / `biasM`);
+ * - a placement (the grid, a teleport, a recovery) places the TS car as ever and V4's car there (`V4FieldPort.place`);
+ * - contact and its damage are V4's: the field's push between cars does nothing here.
+ *
+ * No DOM; three.js only through the TS car.
+ */
+import type * as THREE from "three";
+import type { BuiltTrackData } from "@/lib/track-data";
+import type { CarTelemetry, ControlInputs } from "@/types/f1";
+import { type CarSimProfile, F12026CarSim } from "./f12026-car/F12026CarSim";
+import type { FollowedPose } from "./f12026-car/VehiclePhysics";
+
+/** A pose of a grid place, as the V4 pose bridge reads it (`CarPoseSlot`) */
+export interface V4FieldPose extends FollowedPose {
+  readonly valid: boolean;
+  /** `POSE_FLAG` bits */
+  readonly flags: number;
+}
+
+/** `POSE_FLAG.IN_PIT` (abi.ts; not imported, so the sim takes nothing of the transport) */
+const POSE_IN_PIT = 1 << 4;
+
+/** What a V4 field's car needs of the V4 session: the page's side of the field ABI request */
+export interface V4FieldPort {
+  /**
+   * The newest pose of grid place `slot`; null while there is none to follow (no pose yet, or V4 has not yet put the
+   * car where it was last placed)
+   */
+  pose(slot: number): V4FieldPose | null;
+  /** How far the poses are carried forward to the frame's time (s), as car 0's */
+  readonly leadS: number;
+  /** `car` was placed (on the grid, by a teleport): V4's car of grid place `slot` goes where it now is */
+  place(slot: number, car: V4FieldCar): void;
+  /**
+   * The field's racecraft for each grid place this frame, written by its car's step (arrays, not a call: a double passed
+   * to a call is boxed, every car every frame): the speed cap (m/s; Infinity: none, ≤ 0: stop) and the lateral bias (m)
+   */
+  readonly capMs: Float64Array;
+  readonly biasM: Float64Array;
+}
+
+export class V4FieldCar extends F12026CarSim {
+  private readonly inPitLane = { laneM: 0, offsetM: 0, inLimitZone: true };
+
+  constructor(
+    track: BuiltTrackData,
+    root: THREE.Object3D | null,
+    profile: CarSimProfile,
+    /** Its grid place in V4 (1..19; 0 is the player's) */
+    readonly slot: number,
+    private readonly port: V4FieldPort
+  ) {
+    super(track, root, profile, { aiLite: true });
+  }
+
+  /** The TS car of `base`'s profile and colliders, placed in V4 at grid place `slot` */
+  static of(base: F12026CarSim, slot: number, port: V4FieldPort): V4FieldCar {
+    return base.createAiPeerCarOf((track, root, profile) => new V4FieldCar(track, root, profile, slot, port));
+  }
+
+  override get renderLeadS(): number {
+    return this.port.leadS;
+  }
+
+  /** V4 drives the car: the field's racecraft goes to its driver, and the car is where V4 has it */
+  override step(dtSeconds: number, _raw: Partial<ControlInputs>): CarTelemetry {
+    const port = this.port;
+    port.capMs[this.slot] = this.aiSpeedCapMs;
+    port.biasM[this.slot] = this.aiLineBiasM;
+    const p = port.pose(this.slot);
+    if (p === null || !p.valid) return this.telemetry;
+    this.followExternalPose(p, dtSeconds);
+    // In V4's pit lane: where along it is V4's to say (not yet in the frame), so only that it is
+    this.telemetry.pitLane = (p.flags & POSE_IN_PIT) !== 0 ? this.inPitLane : null;
+    return this.telemetry;
+  }
+
+  override resetToStartGrid(flyingStart = false, gridSlot = 0, fieldSize?: number, raceStart = false, fairStart = false): void {
+    super.resetToStartGrid(flyingStart, gridSlot, fieldSize, raceStart, fairStart);
+    // (not from the TS car's own constructor, which places it before this car has its port)
+    this.port?.place(this.slot, this);
+  }
+
+  override teleportToDistance(sMeters: number, speedMs = 0, lateral = 0, keepTyres = false): void {
+    super.teleportToDistance(sMeters, speedMs, lateral, keepTyres);
+    this.port?.place(this.slot, this);
+  }
+
+  override teleportToTurn(turnNumber: number): void {
+    super.teleportToTurn(turnNumber);
+    this.port?.place(this.slot, this);
+  }
+
+  /** Contact between cars is V4's */
+  override applyRigidBodyCollision(_posDeltaX: number, _posDeltaZ: number, _velDeltaX: number, _velDeltaZ: number, _yawRateDeltaRadS: number): void {}
+}

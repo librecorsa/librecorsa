@@ -1,0 +1,178 @@
+/**
+ * V4FieldCar (node --expose-gc --import tsx src/lib/sim/v4-field-car-test.ts): an AI car of a V4 field follows the
+ * poses it is given (where it is, its place on the lap, its speeds and pedals), hands the field's racecraft on, places
+ * V4's car where the field puts it, and takes no push from the field's contacts. On RISE Motordrome's track data
+ * (public/, hosted: `npm run fetch-dev-content`).
+ */
+import { readFileSync } from "node:fs";
+import { createTrackSampleBuffer, getActiveTrackData, setActiveTrack, type RawTrackJson } from "../track-data";
+import { createLc26Sim } from "./f12026-car/Lc26Sim";
+import { V4FieldCar, type V4FieldPort, type V4FieldPose } from "./v4-field-car";
+
+let failures = 0;
+let checks = 0;
+function check(name: string, ok: boolean, detail = ""): void {
+  checks++;
+  if (ok) console.log(`PASS  ${name}`);
+  else {
+    failures++;
+    console.log(`FAIL  ${name}${detail ? `: ${detail}` : ""}`);
+  }
+}
+
+const id = "rwanda_official";
+setActiveTrack(id, JSON.parse(readFileSync(new URL(`../../../public/tracks/${id}/track_data.json`, import.meta.url), "utf8")) as RawTrackJson);
+const track = getActiveTrackData(1200);
+const L = track.totalLengthM;
+
+/** A pose bridge slot, rewritten by `poseAt` */
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+const pose: Mutable<V4FieldPose> = {
+  valid: false,
+  flags: 0,
+  pos: new Float64Array(3),
+  quat: new Float64Array([0, 0, 0, 1]),
+  vel: new Float32Array(3),
+  yawRate: 0,
+  steerAngle: 0,
+  speedKmh: 0,
+  rpm: 0,
+  throttle: 0,
+  brake: 0,
+  gear: 0,
+  wheelSpinRad: new Float32Array(4),
+  wheelHubY: new Float32Array([NaN, NaN, NaN, NaN]),
+};
+/** The pose of a car `lat` m off the centre line at `s`, heading along the lap at `v` m/s */
+function poseAt(s: number, lat: number, v: number): void {
+  const smp = track.getSampleAtDistance(((s % L) + L) % L);
+  const bl = Math.hypot(smp.binormal.x, smp.binormal.z) || 1;
+  const tl = Math.hypot(smp.tangent.x, smp.tangent.z) || 1;
+  const tx = smp.tangent.x / tl;
+  const tz = smp.tangent.z / tl;
+  (pose.pos as Float64Array).set([smp.position.x + (smp.binormal.x / bl) * lat, smp.position.y, smp.position.z + (smp.binormal.z / bl) * lat]);
+  const yaw = Math.atan2(tx, tz);
+  (pose.quat as Float64Array).set([0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)]);
+  (pose.vel as Float32Array).set([tx * v, 0, tz * v]);
+  pose.speedKmh = v * 3.6;
+  pose.valid = true;
+}
+
+/** One frame, and no inputs (one object: a literal in the loop would be the test's own allocation) */
+const DT = 1 / 60;
+const NO_INPUT = {};
+const places: number[] = [];
+
+let given: V4FieldPose | null = null;
+const port: V4FieldPort = {
+  pose: () => given,
+  leadS: 0.012,
+  place: (slot) => void places.push(slot),
+  capMs: new Float64Array(20).fill(NaN),
+  biasM: new Float64Array(20).fill(NaN),
+};
+
+const base = createLc26Sim(track, null);
+const car = V4FieldCar.of(base, 3, port);
+
+// 1. The grid: the TS car is placed as ever, and V4's car of grid place 3 goes there
+car.resetToStartGrid(false, 5, 12, true);
+check("1. a grid placement places V4's car of the car's grid place", places.length === 1 && places[0] === 3, places.join());
+const gridPos = car.worldPosition.clone();
+
+// 2. No pose to follow: the car stays where it was placed, the field's racecraft still goes on
+car.aiSpeedCapMs = 0;
+car.aiLineBiasM = 0.7;
+car.step(DT, NO_INPUT);
+check("2. without a pose the car stays where it was placed", car.worldPosition.distanceTo(gridPos) < 1e-9);
+check("2. the field's cap and bias go to V4's driver, in the car's grid place", port.capMs[3] === 0 && Math.abs(port.biasM[3] - 0.7) < 1e-12 && Number.isNaN(port.capMs[2]), `${port.capMs[3]} ${port.biasM[3]}`);
+
+// 3. A pose 1.5 m off the line at 300 m, 50 m/s: the car is there, on the lap there, at that speed
+given = pose;
+poseAt(300, 1.5, 50);
+pose.throttle = 0.8;
+pose.rpm = 9000;
+pose.gear = 5;
+car.step(DT, NO_INPUT);
+const proj = track.projectWorldToTrack(pose.pos[0], pose.pos[2], 300);
+check("3. the car is at the pose", Math.hypot(car.worldPosition.x - pose.pos[0], car.worldPosition.y - pose.pos[1], car.worldPosition.z - pose.pos[2]) < 1e-9);
+const q = car.worldQuaternion;
+check("3. its heading is the pose's", Math.abs(Math.abs(q.x * pose.quat[0] + q.y * pose.quat[1] + q.z * pose.quat[2] + q.w * pose.quat[3]) - 1) < 1e-9);
+check("3. its place on the lap is the pose's projection", Math.abs(car.sMeters - proj.s) < 1e-6 && Math.abs(car.lateralOffsetM - proj.lateralOffset) < 1e-6, `${car.sMeters} ${car.lateralOffsetM} vs ${proj.s} ${proj.lateralOffset}`);
+check("3. its speed along its heading is the pose's (50 m/s), none sideways", Math.abs(car.vxMs - 50) < 1e-3 && Math.abs(car.vyMs) < 1e-3, `${car.vxMs} ${car.vyMs}`);
+check("3. the telemetry has V4's speed, pedals, revs and gear", Math.abs(car.telemetry.speedKmh - 180) < 0.01 && Math.abs(car.telemetry.throttle - 0.8) < 1e-6 && car.telemetry.rpm === 9000 && car.telemetry.gear === 5, `${car.telemetry.speedKmh} ${car.telemetry.throttle} ${car.telemetry.rpm} ${car.telemetry.gear}`);
+check("3. drawn carried forward by V4's lead", car.renderLeadS === 0.012);
+
+// 4. Followed round a whole lap and over the line at 60 m/s: the lap clock runs on the followed place, nothing non-finite
+let s = 300;
+let bad = 0;
+const lapsBefore = car.telemetry.lapCount;
+const n = Math.ceil((L + 200) / (60 / 60));
+for (let i = 0; i < n; i++) {
+  s += 60 / 60;
+  poseAt(s, 0, 60);
+  car.step(DT, NO_INPUT);
+  if (![car.sMeters, car.lateralOffsetM, car.vxMs, car.worldPosition.x, car.telemetry.currentLapTimeMs].every(Number.isFinite)) bad++;
+}
+check("4. a lap followed: nothing non-finite", bad === 0, String(bad));
+check("4. the line crossed: the car's lap clock counted it", car.telemetry.lapCount > lapsBefore, `${lapsBefore} → ${car.telemetry.lapCount}`);
+check("4. its place on the lap is the pose's at the end", Math.abs(car.sMeters - (((s % L) + L) % L)) < 1.5, `${car.sMeters} vs ${((s % L) + L) % L}`);
+
+// 5. The field's contact push does nothing: V4 has the car's contacts
+const before = car.worldPosition.clone();
+car.applyRigidBodyCollision(2, 2, 5, 5, 1);
+check("5. the field's push between cars does not move it", car.worldPosition.distanceTo(before) < 1e-12);
+
+// 6. A teleport (the field's recovery): V4's car goes there too
+car.teleportToDistance(1000, 20);
+check("6. a teleport places V4's car", places.length === 2 && places[1] === 3);
+
+// 7. What following allocates a frame (the field steps 19 of these every frame)
+{
+  const gc = (globalThis as { gc?: () => void }).gc ?? (() => undefined);
+  const N = 2000;
+  // (the poses' places worked out first, so the loop measures the car alone)
+  const at = new Float64Array(N * 3);
+  for (let k = 0; k < N; k++) {
+    const smp = track.getSampleAtDistance((((s + k) % L) + L) % L);
+    at[k * 3] = smp.position.x;
+    at[k * 3 + 1] = smp.position.y;
+    at[k * 3 + 2] = smp.position.z;
+  }
+  const p = pose.pos as Float64Array;
+  const proj = { sample: createTrackSampleBuffer(), s: 0, lateralOffset: 0, distSq: 0 };
+  /** Heap growth over N frames of: the car following (1), the circuit's projection of the same places alone (2), nothing (0) */
+  const batch = (what: 0 | 1 | 2): number => {
+    gc();
+    const h0 = process.memoryUsage().heapUsed;
+    for (let k = 0; k < N; k++) {
+      if (what === 0) continue;
+      p[0] = at[k * 3];
+      p[1] = at[k * 3 + 1];
+      p[2] = at[k * 3 + 2];
+      if (what === 1) car.step(DT, NO_INPUT);
+      else track.projectWorldToTrackInto!(p[0], p[2], proj, car.sMeters);
+    }
+    return process.memoryUsage().heapUsed - h0;
+  };
+  for (let w = 0; w < 5; w++) {
+    batch(1);
+    batch(2);
+  }
+  let follow = Infinity;
+  let projOnly = Infinity;
+  let none = Infinity;
+  for (let r = 0; r < 7; r++) {
+    follow = Math.min(follow, batch(1));
+    projOnly = Math.min(projOnly, batch(2));
+    none = Math.min(none, batch(0));
+  }
+  const perStep = (follow - none) / N;
+  const perProj = (projOnly - none) / N;
+  console.log(`      7. ${perStep.toFixed(1)} B a step, of which the circuit's projection alone ${perProj.toFixed(1)} B`);
+  // (the projection's own garbage is track-data.ts's: the page's projection of car 0 pays it too)
+  check("7. what the car adds to the circuit's projection a step is < 160 B", perStep - perProj < 160, (perStep - perProj).toFixed(1));
+}
+
+console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 field car checks passed.`);
+process.exit(failures ? 1 : 0);
