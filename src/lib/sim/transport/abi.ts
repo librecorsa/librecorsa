@@ -40,7 +40,7 @@ export const SAB_FFB_RING_OFFSET = 22_784;
 export const SAB_TOTAL_BYTES = 23_808;
 
 /** SHA-256 of `layoutFingerprintText()`, pinned in abi.rs (`PINNED_LAYOUT_SHA256`) */
-export const EXPECTED_ABI_SHA256 = 'f6df5fee83278bb11e1a504c25e0e03da282d1937086839768b914d92fd5f5ac';
+export const EXPECTED_ABI_SHA256 = 'fe3d0b4d07465c04eeafe73648b2ecdf6557f011ea0f8bfa895c25323ae2b885';
 
 // ---- field tables
 
@@ -254,7 +254,11 @@ export const HudFrame = defineStruct('HudFrame', 1536, 64, [
   ['road_pitch_rad', 1048, 'f32', 1],
   ['road_roll_rad', 1052, 'f32', 1],
   ['tyre_grip_carcass_temp_c', 1056, 'f32', 12],
-  ['_reserved', 1104, 'u8', 432],
+  ['damage_body', 1104, 'f32', 4],
+  ['damage_suspension', 1120, 'f32', 4],
+  ['damage_overall', 1136, 'f32', 1],
+  ['damage_flags', 1140, 'u32', 1],
+  ['_reserved', 1144, 'u8', 392],
 ] as const);
 
 export const TrackSectorEntry = defineStruct('TrackSectorEntry', 32, 4, [
@@ -424,6 +428,22 @@ export const HUD_FLAG = {
   LAP_INVALID: 1 << 11,
   WALL_CONTACT: 1 << 12,
   ENGINE_STALLED: 1 << 13,
+} as const;
+
+/**
+ * `HudFrame.damage_flags`. The punctures go in the damage model's corner order, FR FL RR RL (as `damage_suspension`),
+ * not the vehicle's FL FR RL RR
+ */
+export const HUD_DAMAGE_FLAG = {
+  PUNCTURE_FR: 1 << 0,
+  PUNCTURE_FL: 1 << 1,
+  PUNCTURE_RR: 1 << 2,
+  PUNCTURE_RL: 1 << 3,
+  /** The damage put the car out */
+  TERMINAL: 1 << 4,
+  /** Bent front suspension pulls the car left, or right (the page's `steerPull`) */
+  PULL_LEFT: 1 << 5,
+  PULL_RIGHT: 1 << 6,
 } as const;
 
 /** `HudFrame.drs_or_aero_queue` */
