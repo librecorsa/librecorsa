@@ -111,6 +111,8 @@ const fenced = fenceText("hi ```\n[click](https://evil.example) @someone <img sr
 check("Fenced translation can't close its fence", fenced.split("```").length === 3, JSON.stringify(fenced));
 const t = parseTranslation("Language: Chinese\n\nAfter importing an AC mod the car shows as a grey box.");
 check("Translation reply splits into language and text", t.language === "Chinese" && t.translation.startsWith("After importing"));
+check("'Language: English' (the target, not the source) names no language", parseTranslation("Language: English\n\nA grey box.").language === "");
+check("A title repeated as the description appears once", (userWrittenText(chinese).match(/赛道也是/g) ?? []).length === 1 && userWrittenText(chinese).includes("车子显示为灰色长方体"));
 check("Reply without a language line is kept whole", parseTranslation("Just text").translation === "Just text");
 
 const comment = buildComment({
