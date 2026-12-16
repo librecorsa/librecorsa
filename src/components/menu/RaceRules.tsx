@@ -8,11 +8,11 @@ import { DAMAGE_LEVEL_LABELS, DAMAGE_LEVELS, type DamageLevel } from "@/lib/sim/
 import {
   AI_GRID_LABELS,
   DEFAULT_RACE_SETUP,
-  MAX_RACE_OPPONENTS,
   PLAYER_GRID_LABELS,
   RACE_AGGRESSION_LABELS,
   RACE_MINUTE_OPTIONS,
   RACE_START_LABELS,
+  raceOpponentCap,
   type AiGridOrder,
   type PlayerGridSlot,
   type RaceAggression,
@@ -29,6 +29,7 @@ import {
   type TrackLimitsChoice,
 } from "@/lib/sim/race-rules";
 import { QUALIFYING_MINUTES, type QualifyingMinutes } from "@/lib/sim/qualifying";
+import { v4FieldRequested } from "@/lib/sim/v4-realism";
 import { useUnits } from "@/lib/settings/ui-prefs";
 
 /** The segmented control's ids are strings: "0" (off), "5", "10", "15" */
@@ -40,7 +41,9 @@ import { DISTANCE_LABEL, distanceIn } from "@/lib/settings/units";
 const HEAVY_FIELD = 7;
 
 /** The field sizes on offer, the same list on the title's Race panel and in pause */
-const OPPONENT_COUNTS = Array.from({ length: MAX_RACE_OPPONENTS }, (_, i) => i + 1);
+/** 1…11 AI cars, or 1…19 on a V4 race's grid (`?sim=v4&v4field=1`) */
+const opponentCounts = (): number[] =>
+  Array.from({ length: raceOpponentCap(v4FieldRequested(typeof location === "undefined" ? null : location.search)) }, (_, i) => i + 1);
 /** Pause in practice or an AI race: the same list, with no field at all first */
 const OFF = "off";
 
@@ -106,7 +109,7 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
     normal: tx("aggressionNormal"),
     hard: tx("aggressionHard"),
   };
-  const opponentOptions = OPPONENT_COUNTS.map((n) => ({ id: String(n), label: tx("opponents", { count: n }) }));
+  const opponentOptions = opponentCounts().map((n) => ({ id: String(n), label: tx("opponents", { count: n }) }));
   // Pause with the switch at hand (not online, not on a hill climb): one row says whether there is a field and how big
   const canSwitch = pause && onToggleAiOpponents !== undefined;
   const racing = aiOpponents === true;

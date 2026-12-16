@@ -3,7 +3,8 @@
  * Everything is validated on load: a corrupt or partial save falls back field by field to the defaults.
  */
 import { DEFAULT_SCREEN_SETTINGS, parseScreenSettings, type ScreenSettings } from "@/lib/display/screen-layout";
-import { DEFAULT_RACE_SETUP, parseRaceSetup, type RaceSetup } from "@/lib/sim/race-setup";
+import { DEFAULT_RACE_SETUP, parseRaceSetup, raceOpponentCap, type RaceSetup } from "@/lib/sim/race-setup";
+import { v4FieldRequested } from "@/lib/sim/v4-realism";
 import { TC_SCALE } from "@/lib/sim/tc-levels";
 import { ABS_SCALE } from "@/lib/sim/abs-levels";
 import {
@@ -1530,7 +1531,8 @@ export function parsePlayerSettings(raw: unknown): PlayerSettings {
     profile: parseProfile(raw.profile),
     ghost: bool(raw.ghost, d.ghost),
     aiSkill: Math.round(num(raw.aiSkill, 0, 100, d.aiSkill)),
-    race: parseRaceSetup(raw.race),
+    // A V4 race's grid takes up to 19 AI cars (`?sim=v4&v4field=1`); the game's own field keeps its 11
+    race: parseRaceSetup(raw.race, raceOpponentCap(v4FieldRequested(typeof location === "undefined" ? null : location.search))),
     realism: oneOf(raw.realism, SIM_REALISM_LEVELS, d.realism),
     // A save from before this setting has none: off, as practice always was
     practiceDamage: oneOf(raw.practiceDamage, DAMAGE_LEVELS, d.practiceDamage),

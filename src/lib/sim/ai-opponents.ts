@@ -171,7 +171,7 @@ const _aiLateralBuf = createTrackSampleBuffer();
 const _aiJudgeBuf = createTrackSampleBuffer();
 
 // The drivers (a table the lobby reads too, without the field): ai-drivers.ts
-export { AI_DRIVERS, AI_RESERVE_DRIVERS, aiDriversFor, aiRaceCodes, type AiDriverDef } from './ai-drivers';
+export { AI_DRIVERS, AI_RESERVE_DRIVERS, aiDriversFor, aiRaceCodes, raceDriversFor, type AiDriverDef } from './ai-drivers';
 
 /** The player's car in the field: its code (the field's key for it) and, without a driver of their own, what it shows */
 const PLAYER_CODE = 'YOU';

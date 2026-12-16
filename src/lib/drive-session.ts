@@ -119,7 +119,7 @@ import { LiveBrakingGuide } from "@/lib/sim/live-braking-guide";
 import { sampleProfile, type BrakingGuide } from "@/lib/sim/speed-profile";
 import { evaluateDynamicBrakingUrgency } from "@/lib/sim/track-occupancy";
 import { opponentLiveryOf, SimVisualFxManager } from "@/lib/sim/visual-fx";
-import { AiOpponentField, aiDriversFor, type AiDriverDef } from "@/lib/sim/ai-opponents";
+import { AiOpponentField, raceDriversFor, type AiDriverDef } from "@/lib/sim/ai-opponents";
 import { F12026CarSim } from "@/lib/sim/f12026-car/F12026CarSim";
 import { V4AiField } from "@/lib/sim/v4-ai-field";
 import { V4FieldCar, V4FieldPlayerCar } from "@/lib/sim/v4-field-car";
@@ -358,7 +358,7 @@ import type { AiRace, FieldCarRestorePose } from "@/lib/sim/ai-race";
 import { startSimWorker } from "@/lib/sim/runtime/worker-sim-host";
 import { steeringAssistSettings } from "@/lib/sim/steering-assist";
 import { effectiveChassisSetup, serializeDriverAidsJson, serializeLiveControlsJson, v4SetupMode, type V4SetupMode } from "@/lib/v4-aids-serializer";
-import { realismInForce, v4PhysicsRequested } from "@/lib/sim/v4-realism";
+import { realismInForce, v4FieldRequested, v4PhysicsRequested } from "@/lib/sim/v4-realism";
 import { applyTimeTrial, factoryTuner, lowestFuelSetup, putFactoryTuner, putFixedAero, runsFixedSetup, timeTrialRealism, weekTimeHeld, type TimeTrialRules } from "@/lib/sim/time-trial";
 import { PlayerAidLevels } from "@/lib/sim/player-aids";
 import { neutralControl, neutralWords } from "@/lib/input/neutral-control";
@@ -1706,7 +1706,7 @@ export class DriveSession {
     let raceOverride: RaceOverride | null = null;
     const raceSetupNow = (): RaceSetup => raceSetupFor(raceOverride?.setup ?? settings.race, this.currentRace);
     const aiSkillNow = (): number => raceOverride?.skill ?? settings.aiSkill;
-    const driversNow = (opponents: number): AiDriverDef[] => raceOverride?.drivers ?? aiDriversFor(opponents);
+    const driversNow = (opponents: number): AiDriverDef[] => raceOverride?.drivers ?? raceDriversFor(opponents);
     this.setRaceOverride = (override) => {
       raceOverride = override;
       // The spare field was built for the player's own race
@@ -2542,13 +2542,13 @@ export class DriveSession {
         if (link) {
           if (workerPrepared?.physics !== physics || workerPrepared.opponents !== opponents) {
             workerPrepared = { physics, opponents };
-            link.post({ type: "race", op: "prepare", opponents: aiDriversFor(opponents).length, skill: settings.aiSkill });
+            link.post({ type: "race", op: "prepare", opponents: raceDriversFor(opponents).length, skill: settings.aiSkill });
           }
           return;
         }
         if (aiFieldSpare?.physics === physics && aiFieldSpare.opponents === opponents) {
           // The field, the player in it, on the race setup's start
-          const cars = aiDriversFor(opponents).length + 1;
+          const cars = raceDriversFor(opponents).length + 1;
           const rolling = settings.race.startMode === "rolling";
           const key = `${cars}:${rolling}`;
           if (gridWarm?.physics !== physics || gridWarm.key !== key) gridWarm = { physics, key, next: 0 };
@@ -2560,7 +2560,7 @@ export class DriveSession {
           return;
         }
         if (sparePeers?.physics !== physics) sparePeers = { physics, cars: [] };
-        if (physics.createAiPeerCar && sparePeers.cars.length < aiDriversFor(opponents).length) {
+        if (physics.createAiPeerCar && sparePeers.cars.length < raceDriversFor(opponents).length) {
           sparePeers.cars.push(physics.createAiPeerCar());
           // A gap between the cars, for the menus to draw and take input (Safari has no idle callback to wait for)
           aiPrepQueued = true;
@@ -2578,7 +2578,7 @@ export class DriveSession {
      * A race on V4 with V4's own AI cars (`?sim=v4&v4field=1`): the game's field on the page, every car in it V4's
      * (v4-ai-field.ts). Null when the player's car is not one V4 can field (no TS car of its profile to stand in)
      */
-    const v4FieldWanted = v4Requested && new URLSearchParams(window.location.search).has("v4field");
+    const v4FieldWanted = v4FieldRequested(window.location.search);
     const buildV4Field = (car: SimulatorCar): V4AiField | null => {
       const base = (car as { twin?: SimulatorCar }).twin ?? car;
       if (!(base instanceof F12026CarSim)) return null;

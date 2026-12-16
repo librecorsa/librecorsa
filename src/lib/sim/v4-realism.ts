@@ -16,6 +16,11 @@ export function v4PhysicsRequested(search: string | null | undefined): boolean {
   return V4_SIM_MODES.includes(new URLSearchParams(search).get("sim") ?? "");
 }
 
+/** A race whose AI cars V4 drives (`?sim=v4&v4field=1`, drive-session.ts `takeAiField`) */
+export function v4FieldRequested(search: string | null | undefined): boolean {
+  return v4PhysicsRequested(search) && new URLSearchParams(search ?? "").has("v4field");
+}
+
 /** The realism the session runs on: the player's choice, or full under V4 */
 export function realismInForce(chosen: SimRealism, v4: boolean): SimRealism {
   return v4 ? "full" : chosen;
