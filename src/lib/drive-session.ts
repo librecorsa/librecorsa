@@ -124,7 +124,7 @@ import { requiresTwoDryCompounds, resolveRaceRules } from "@/lib/sim/race-rules"
 import { rulesForSetup, startAiRace, type RaceSetup } from "@/lib/sim/race-setup";
 import { raceSetupFor } from "@/lib/sim/session-race-setup";
 import { applySpeedLimiter, JumpStartWatch, launchAssisted, ReactionWatch, rollingAutoLimiterMs, RollingStartSpeedWatch } from "@/lib/sim/race-start";
-import { peerWakeEmitters, TrackEnvironment } from "@/lib/sim/track-environment";
+import { peerWakeEmitters, TrackEnvironment, type CarPlace } from "@/lib/sim/track-environment";
 import type { WakeEmitterCar } from "@/lib/sim/aero-wake";
 import { GamepadHaptics } from "@/lib/sim/gamepad-haptics";
 import { DualSenseDriver } from "@/lib/input/dualsense-driver";
@@ -673,6 +673,9 @@ const WARMUP_GENTLE_NEW_MATERIALS = 3;
 const QUALITY_NOTICE_GAP_MS = 60_000;
 
 /** Slicks or rain tyres for the line's water; a car on slicks keeps its own slick */
+/** V4's car read about its centre (no drawn wheels this frame) */
+const NO_PLACE_WHEELS: CarPlace["wheels"] = [];
+
 export const autoCompoundFor = (lineWaterMm: number, current: TireCompound | undefined): TireCompound =>
   recommendedCompound(lineWaterMm, current && !isRainCompound(current) ? current : "soft");
 
@@ -2282,6 +2285,14 @@ export class DriveSession {
     const v4OnLap: TrackProjectionResult = { sample: createTrackSampleBuffer(), s: 0, lateralOffset: 0, distSq: 0 };
     /** The last projection's `s`, the next one's hint; NaN: none (a global search) */
     let v4OnLapHint = NaN;
+    /**
+     * Where the road is read for the player's car while V4 draws it (track-environment.ts `placeAt`): V4's car, last
+     * frame's as drawn, so its water, the line it sweeps dry, the rubber it lays and its wake are V4's, and the weather
+     * V4 is told is sampled at V4's wheels, not at the TS shadow's. Filled in place each drawn frame
+     */
+    const v4EnvPlace: CarPlace = { sMeters: 0, lateralOffsetM: 0, vxMs: 0, worldPosition: v4Pos, wheels: [] };
+    /** `v4EnvPlace` holds V4's car as drawn last frame */
+    let v4EnvPlaced = false;
     const v4Car = { vehicle: vehicleNow, chassis: this.snapshot.chassisSetup, position: v4Pos, quaternion: v4Quat, speedMs: 0 };
     /**
      * The chassis setup the TS car runs, which V4's car gets too: a time trial's lowest fuel (on the car's own baseline
@@ -8593,6 +8604,7 @@ export class DriveSession {
           roomCars.length = 0;
           roomCars.push(physics, ...roomAi.sims());
         }
+        trackEnv.placeAt(physics, v4Reads() && v4EnvPlaced ? v4EnvPlace : null);
         trackEnv.update(dtSeconds, aiField ? aiField.sims() : roomAi ? roomCars : soloCars, remoteWake);
         holdTimeTrialFuel();
         // A 2026 F1 car's energy allowances: qualifying's in a time trial or a qualifying session, practice's otherwise
@@ -9737,8 +9749,10 @@ export class DriveSession {
       });
       // A tail that waits has this frame's room AI cars: they are drawn as the last one left them
       if (tailLater && roomAi && mpRace && mpFrame) samePeers.push(...roomAiDrawn);
-      // Practice damage (the player's setting): where `soloDamageOn` says it is judged
-      const soloDamage = soloDamageOn() ? practiceDamage : null;
+      // Practice damage (the player's setting): where `soloDamageOn` says it is judged. While V4 drives the drawn car
+      // the damage is V4's own, judged in its sim (`v4DamageLevel`): the TS shadow's barrier hits are not the car's,
+      // so they count for nothing and the shadow's damage is put back as new
+      const soloDamage = soloDamageOn() && !v4Reads() ? practiceDamage : null;
       if (soloDamage) {
         if (driving) {
           damageFeed.update(soloDamage, physics);
@@ -10371,6 +10385,14 @@ export class DriveSession {
         // its tyres (display-lead.ts); otherwise the car itself. While V4 draws the car, V4's: its wheels at the drawn
         // pose (that pose is the sim's own, carried to the frame's time already)
         const v4Fx = v4Vis && v4Play ? v4Play.fxCar(v4Pos, v4Quat) : null;
+        // (and where the road is read for it next frame: its wheels when drawn, else about its centre)
+        v4EnvPlaced = v4Drawn && Number.isFinite(v4OnLapHint);
+        if (v4EnvPlaced) {
+          v4EnvPlace.sMeters = v4OnLap.s;
+          v4EnvPlace.lateralOffsetM = v4OnLap.lateralOffset;
+          v4EnvPlace.vxMs = v4Fx ? v4Fx.vxMs : (v4CarTel?.speedMs ?? 0);
+          v4EnvPlace.wheels = v4Fx ? v4Fx.wheels : NO_PLACE_WHEELS;
+        }
         const fxCar = v4Fx ?? (displayLead > 0 ? ledPlayer.from(physics, leadOffset.copy(carVelocityWorld).multiplyScalar(displayLead)) : physics);
         visualFx.update(
           drawDtS,
