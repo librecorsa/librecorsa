@@ -15,6 +15,7 @@ import type * as THREE from "three";
 import type { BuiltTrackData } from "@/lib/track-data";
 import type { CarTelemetry, ControlInputs } from "@/types/f1";
 import { type CarSimProfile, F12026CarSim } from "./f12026-car/F12026CarSim";
+import type { SimulatorCar } from "./simulator-car";
 import type { FollowedPose } from "./f12026-car/VehiclePhysics";
 
 /** A pose of a grid place, as the V4 pose bridge reads it (`CarPoseSlot`) */
@@ -100,4 +101,50 @@ export class V4FieldCar extends F12026CarSim {
 
   /** Contact between cars is V4's */
   override applyRigidBodyCollision(_posDeltaX: number, _posDeltaZ: number, _velDeltaX: number, _velDeltaZ: number, _yawRateDeltaRadS: number): void {}
+}
+
+/**
+ * The player's car in a V4 field (grid place 0): what the field reads of the player is V4's car 0, followed as the AI
+ * cars are. The car the player drives is the session's own (`player`, the TS car V4 is given the controls of): where
+ * the field places the player (the grid, a teleport), that car goes too and V4's car 0 is put there again (`respawn`).
+ * The session steps it once a frame, before the field's update (the field steps only its AI cars)
+ */
+export class V4FieldPlayerCar extends V4FieldCar {
+  constructor(
+    track: BuiltTrackData,
+    root: THREE.Object3D | null,
+    profile: CarSimProfile,
+    port: V4FieldPort,
+    private readonly player: SimulatorCar,
+    private readonly respawn: () => void
+  ) {
+    super(track, root, profile, 0, port);
+  }
+
+  /** The stand-in for `player` (whose profile `base` has) on the field's port */
+  static ofPlayer(base: F12026CarSim, port: V4FieldPort, player: SimulatorCar, respawn: () => void): V4FieldPlayerCar {
+    return base.createAiPeerCarOf((track, root, profile) => new V4FieldPlayerCar(track, root, profile, port, player, respawn));
+  }
+
+  override resetToStartGrid(flyingStart = false, gridSlot = 0, fieldSize?: number, raceStart = false, fairStart = false): void {
+    super.resetToStartGrid(flyingStart, gridSlot, fieldSize, raceStart, fairStart);
+    // (not from the TS car's constructor, before this car has the player's)
+    if (!this.player) return;
+    this.player.resetToStartGrid(flyingStart, gridSlot, fieldSize, raceStart, fairStart);
+    this.respawn();
+  }
+
+  override teleportToDistance(sMeters: number, speedMs = 0, lateral = 0, keepTyres = false): void {
+    super.teleportToDistance(sMeters, speedMs, lateral, keepTyres);
+    if (!this.player) return;
+    this.player.teleportToDistance?.(sMeters, speedMs, lateral, keepTyres);
+    this.respawn();
+  }
+
+  override teleportToTurn(turnNumber: number): void {
+    super.teleportToTurn(turnNumber);
+    if (!this.player) return;
+    this.player.teleportToTurn?.(turnNumber);
+    this.respawn();
+  }
 }

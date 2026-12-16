@@ -120,6 +120,10 @@ import { sampleProfile, type BrakingGuide } from "@/lib/sim/speed-profile";
 import { evaluateDynamicBrakingUrgency } from "@/lib/sim/track-occupancy";
 import { opponentLiveryOf, SimVisualFxManager } from "@/lib/sim/visual-fx";
 import { AiOpponentField, aiDriversFor, type AiDriverDef } from "@/lib/sim/ai-opponents";
+import { F12026CarSim } from "@/lib/sim/f12026-car/F12026CarSim";
+import { V4AiField } from "@/lib/sim/v4-ai-field";
+import { V4FieldCar, V4FieldPlayerCar } from "@/lib/sim/v4-field-car";
+import { V4FieldLink } from "@/lib/v4-field-link";
 import { requiresTwoDryCompounds, resolveRaceRules } from "@/lib/sim/race-rules";
 import { rulesForSetup, startAiRace, type RaceSetup } from "@/lib/sim/race-setup";
 import { raceSetupFor } from "@/lib/sim/session-race-setup";
@@ -2570,7 +2574,34 @@ export class DriveSession {
       };
       scheduleSessionIdle(run, AI_PREP_GAP_MS);
     };
+    /**
+     * A race on V4 with V4's own AI cars (`?sim=v4&v4field=1`): the game's field on the page, every car in it V4's
+     * (v4-ai-field.ts). Null when the player's car is not one V4 can field (no TS car of its profile to stand in)
+     */
+    const v4FieldWanted = v4Requested && new URLSearchParams(window.location.search).has("v4field");
+    const buildV4Field = (car: SimulatorCar): V4AiField | null => {
+      const base = (car as { twin?: SimulatorCar }).twin ?? car;
+      if (!(base instanceof F12026CarSim)) return null;
+      const link = new V4FieldLink(() => v4Play, track);
+      const drivers = driversNow(raceSetupNow().opponents);
+      const cars = drivers.map((_, i) => V4FieldCar.of(base, i + 1, link));
+      // The player's place is V4's car 0; the car the player drives goes where the field puts it, and V4's car with it
+      const player = V4FieldPlayerCar.ofPlayer(base, link, car, () => {
+        v4Play?.respawn();
+        v4PitLane.respawned();
+        v4Lap?.restart();
+      });
+      return new V4AiField(link, track, player, drivers, getTrackEnv(), cars, aiSkillNow());
+    };
     this.takeAiField = () => {
+      if (v4FieldWanted) {
+        const field = buildV4Field(physics);
+        if (field) {
+          aiFieldSpare = null;
+          return field;
+        }
+        console.warn("[sim] V4 field: this car has no TS car to stand in for V4's; the race runs on the TS field");
+      }
       const link = workerRaceLink();
       if (link) {
         // The worker's spare field goes with this race: the menus ask for another after it
