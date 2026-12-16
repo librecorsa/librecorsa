@@ -76,6 +76,11 @@ export interface V4SimTransport {
    */
   setDriverAids(carIdx: number, json: string): Promise<boolean>;
   setWaterMm(waterMm: number): Promise<void>;
+  /**
+   * One of the V4 field's world calls by name (wasm-sim-worker.ts `FIELD_CALLS`): `applied` false where the sim lacks
+   * it (nothing done). Absent: a transport that has none (the native sidecar, for now)
+   */
+  fieldCall?(name: string, args: readonly (number | string | Float64Array)[]): Promise<{ applied: boolean; result: number | string | null }>;
   /** The live track evolution: a lap of `trackLengthM`, the road at `baseTrackTempC` (°C); its 64 sectors reach the flux */
   initTrackEvolution(trackLengthM: number, baseTrackTempC: number): Promise<void>;
   /**
@@ -295,6 +300,10 @@ class WasmV4 implements V4SimTransport {
 
   setDriverAids(carIdx: number, json: string): Promise<boolean> {
     return this.t.setDriverAids(carIdx, json);
+  }
+
+  fieldCall(name: string, args: readonly (number | string | Float64Array)[]): Promise<{ applied: boolean; result: number | string | null }> {
+    return this.t.fieldCall(name, args);
   }
 
   setWaterMm(waterMm: number): Promise<void> {

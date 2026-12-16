@@ -198,6 +198,12 @@ export class V4DriveController {
     return this.live().setWaterMm(waterMm);
   }
 
+  /** One of the V4 field's world calls (v4-field-link.ts): `applied` false where the sim lacks it */
+  async fieldCall(name: string, args: readonly (number | string | Float64Array)[]): Promise<{ applied: boolean; result: number | string | null }> {
+    const t = this.live();
+    return t.fieldCall ? t.fieldCall(name, args) : { applied: false, result: null };
+  }
+
   /** The live track evolution after the track: its 64 sectors reach the flux the road reads */
   async initTrackEvolution(trackLengthM: number, baseTrackTempC: number): Promise<void> {
     return this.live().initTrackEvolution(trackLengthM, baseTrackTempC);

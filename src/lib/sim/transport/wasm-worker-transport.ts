@@ -228,6 +228,15 @@ export class WasmWorkerTransport {
     await this.request("spawnCar", { carIdx, vehicleCode, x: pose.x, y: pose.y, z: pose.z, yawRad: pose.yawRad, speedMs: pose.speedMs });
   }
 
+  /**
+   * One of the V4 field's world calls by name (wasm-sim-worker.ts `FIELD_CALLS`): false when this build lacks it, the
+   * call's number or text result otherwise (null when it gives none)
+   */
+  async fieldCall(name: string, args: readonly (number | string | Float64Array)[]): Promise<{ applied: boolean; result: number | string | null }> {
+    const out = (await this.request("fieldCall", { name, args: [...args] })) as { applied?: boolean; result?: number | string | null };
+    return { applied: out.applied === true, result: out.result ?? null };
+  }
+
   async setWaterMm(waterMm: number): Promise<void> {
     await this.request("setWaterMm", { waterMm });
   }

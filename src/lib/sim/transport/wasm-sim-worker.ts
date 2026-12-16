@@ -180,6 +180,25 @@ function vehicleCode(v: unknown): number {
   return c;
 }
 
+/** The world calls the V4 field makes by name (`fieldCall`): the field ABI request's, nothing else */
+export const FIELD_CALLS: ReadonlySet<string> = new Set([
+  "load_ai_track_json",
+  "load_ai_line",
+  "enable_ai_driver",
+  "set_ai_driver_json",
+  "disable_ai_driver",
+  "start_race",
+  "place_car",
+  "retire_car",
+  "set_car_hold",
+  "snapshot_capacity",
+  "snapshot_save",
+  "snapshot_restore",
+  "load_pit_lane_json",
+  "ai_pit_request",
+  "ai_pit_cancel",
+]);
+
 function carIndex(v: unknown): number {
   const i = num(v, "carIdx");
   if (i !== (i | 0) || i < 0 || i >= MAX_GRID_CARS) throw new RequestError("bad-request", `carIdx ${i}`);
@@ -410,6 +429,24 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
         const [x, y, z, yaw, speed] = [num(m.x, "x"), num(m.y, "y"), num(m.z, "z"), num(m.yawRad, "yawRad"), num(m.speedMs, "speedMs")];
         call(() => w.spawn_car(car, code, x, y, z, yaw, speed));
         return {};
+      }
+      case "fieldCall": {
+        // The V4 field's world calls (v4-field-link.ts; the field ABI request): by name, only those, and only where this
+        // build has them (an older build answers `applied: false`, and the field runs without what it lacks)
+        const w = need() as unknown as Record<string, unknown>;
+        const name = typeof m.name === "string" ? m.name : "";
+        if (!FIELD_CALLS.has(name)) throw new RequestError("bad-request", `no field call ${name}`);
+        const args = Array.isArray(m.args) ? (m.args as unknown[]) : [];
+        for (const a of args) {
+          if (typeof a !== "number" && typeof a !== "string" && !(a instanceof Float64Array)) throw new RequestError("bad-request", `${name}: an argument of type ${typeof a}`);
+        }
+        const fn = w[name];
+        if (typeof fn !== "function") return { applied: false };
+        let result: unknown;
+        call(() => {
+          result = (fn as (...a: unknown[]) => unknown).apply(w, args);
+        });
+        return { applied: true, result: typeof result === "number" || typeof result === "string" ? result : null };
       }
       case "setWaterMm": {
         const w = need();
