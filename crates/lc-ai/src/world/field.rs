@@ -551,7 +551,12 @@ impl SimWorld {
             let mut e = CarStatusEntry::zeroed();
             e.fuel_kg = v.fuel_mass_kg() as f32;
             e.damage_overall = d.overall() as f32;
-            e.tyre_wear = core::array::from_fn(|k| (crate::js::clamp(v.wheels[k].wear, 0.0, 1.0) * 255.0 + 0.5) as u8);
+            // Each tyre's most worn band (the page sets it against the compound's cliff), not the mean
+            e.tyre_wear = core::array::from_fn(|k| {
+                let b = v.wheels[k].band_wear;
+                let worst = crate::js::max(b[0], crate::js::max(b[1], b[2]));
+                (crate::js::clamp(worst, 0.0, 1.0) * 255.0 + 0.5) as u8
+            });
             e.tyre_compound = self.tyres[i].compound.map_or(255, |c| c as u8);
             e.laps = u16::try_from(slot.lap.laps).unwrap_or(u16::MAX);
             e.last_lap_s = slot.lap.last_s as f32;

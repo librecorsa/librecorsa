@@ -351,6 +351,15 @@ fn a_cap_of_zero_stops_a_driven_car_on_its_line_and_lifting_it_lets_it_go() {
     assert!(speed(&w, 2) < 21.0 && speed(&w, 2) > 17.0, "cap 20 m/s holds about it");
     assert!(speed(&w, 0) > 25.0);
     assert_ne!(f.cars[1].flags & flag::PACE_CAPPED, 0);
+    // Tread: each tyre's most worn band, in 255ths
+    for k in 0..4 {
+        let b = car(&w, 0).vehicle.wheels[k].band_wear;
+        let worst = b[0].max(b[1]).max(b[2]);
+        assert!(worst > 0.0, "12 s of running wore tyre {k}");
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let want = (worst * 255.0 + 0.5) as u8;
+        assert_eq!(f.cars[0].tyre_wear[k], want, "tyre {k}");
+    }
     assert_eq!(f.cars[0].flags & flag::PACE_CAPPED, 0);
     assert_eq!(f.cars[1].flags & flag::STUCK, 0, "a car told to stop is not stuck");
     let road = car(&w, 1).road;
