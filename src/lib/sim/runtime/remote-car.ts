@@ -238,6 +238,11 @@ export interface RemoteCar {
    * worker not ready yet takes the car once it is, the twin held still meanwhile
    */
   placeTwin(place: (twin: SimulatorCar) => void): number;
+  /**
+   * Runs `use` on the twin alone, nothing sent: a change the worker made to its own car that the page's copy must
+   * share (an AI race's fuel load, which the twin reports to V4)
+   */
+  withTwin(use: (twin: SimulatorCar) => void): void;
 }
 
 const _forward = new THREE.Vector3();
@@ -639,6 +644,9 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
       pendingFfb = [];
       link.sharedMemory?.discardFfbSamples();
       return ++epoch;
+    },
+    withTwin(use) {
+      use(twin);
     },
     setRemote(on) {
       // The page keeping the car is the end of any wait for the worker

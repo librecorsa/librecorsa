@@ -180,6 +180,11 @@ export class WorkerAiField implements AiRace, WorkerRaceView {
       this.frozen = event.frozen;
       this.rulesActive = event.rulesActive;
       this.road = event.road;
+      // The race's fuel in the worker's car, on the page's copy too: V4 is told the load and the burn from it
+      if (event.raceFuel !== undefined) {
+        const load = event.raceFuel;
+        this.link.withTwin((twin) => twin.setRaceFuel?.(load));
+      }
       if (event.roster) {
         this.fieldPeers = new FieldPeers(event.roster, this.ground());
         this.peersDirty = true;

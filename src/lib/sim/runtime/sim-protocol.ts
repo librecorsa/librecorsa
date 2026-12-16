@@ -9,6 +9,7 @@ import type { RawTrackJson } from "@/lib/track-data";
 import type { FieldCarRestorePose, RaceDriverLabel } from "../ai-race";
 import type { DamageLevel } from "../car-damage";
 import type { PenaltyReason } from "../penalty-ledger";
+import type { RaceFuelLoad } from "../race-fuel";
 import type { AiGridOrder, PlayerGridSlot } from "../race-setup";
 import type { SimRealismFlags } from "../sim-realism";
 import type { SessionConditions, WeatherSyncState } from "../weather";
@@ -353,6 +354,8 @@ export type SimEvent =
       frozen: boolean;
       rulesActive: boolean;
       roster?: RaceRosterEntry[];
+      /** With the first after the start: the fuel the race put in the player's car (null: the garage's, burning none) */
+      raceFuel?: RaceFuelLoad | null;
       road: { wetness: number | null; spray: number; rubber: number };
       weather?: WeatherSyncState;
     }

@@ -65,6 +65,8 @@ interface WorkerRace {
   sentRolling: boolean;
   sentRollingCue: string;
   rosterSent: boolean;
+  /** The player's race fuel has gone to the page (with the first state after the start) */
+  fuelSent: boolean;
   /** The car's race control before the race wired its own */
   ownRaceControl: OvertakingRaceControl | null | undefined;
 }
@@ -385,7 +387,7 @@ export class SimRuntime {
             earnedAtDetection: () => field.detectionEarnedFor(car),
           };
         }
-        this.race = { id: command.race, epoch: 0, opponents: command.opponents, roster, field, env, tick: 0, steps: 0, fresh: true, sentPhase: "", sentLights: -1, sentRolling: false, sentRollingCue: "", rosterSent: false, ownRaceControl };
+        this.race = { id: command.race, epoch: 0, opponents: command.opponents, roster, field, env, tick: 0, steps: 0, fresh: true, sentPhase: "", sentLights: -1, sentRolling: false, sentRollingCue: "", rosterSent: false, fuelSent: false, ownRaceControl };
         this.epoch = command.epoch;
         this.accumulatorS = 0;
         this.coastS = 0;
@@ -702,6 +704,11 @@ export class SimRuntime {
     if (!race.rosterSent) {
       race.rosterSent = true;
       event.roster = field.aiSlots().map(({ peer }) => ({ peerId: peer.peerId, driverCode: peer.driverCode, teamColorHex: peer.teamColorHex, vehicle: peer.vehicle }));
+    }
+    if (!race.fuelSent) {
+      // The page's twin of the car takes the same load, so what it tells V4 is the race's (remote-car.ts `withTwin`)
+      race.fuelSent = true;
+      event.raceFuel = field.playerRaceFuel ? { ...field.playerRaceFuel } : null;
     }
     if (weatherDue) event.weather = race.env.weather.snapshot();
     this.emit(event);

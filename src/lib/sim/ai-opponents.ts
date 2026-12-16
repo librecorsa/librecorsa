@@ -1349,6 +1349,8 @@ export class AiOpponentField implements AiRace {
   public fuelUse = false;
   /** Each car's measured lap of fuel (`raceFuelLapOf`), by car, line and grip: a restart measures nothing again */
   private readonly fuelLaps = new Map<string, RaceFuelLap | null>();
+  /** The player's load the last start put in (`fillRaceFuel`; null: the garage's, burning none), read by a worker's race for the page */
+  playerRaceFuel: RaceFuelLoad | null = null;
   /** Wet-to-dry 2-lap DRS re-enable lockout for rear-flap DRS races (2011–2025) */
   private readonly wetDrsLockout = new WetDrsLockout();
   /** The circuit's pit lane (null: none, and no stops) */
@@ -1766,6 +1768,8 @@ export class AiOpponentField implements AiRace {
       loads.push([car.sim, { needKg, ownOffset: car.isPlayer }]);
     }
     for (const [sim, load] of loads) sim.setRaceFuel?.(load);
+    const mine = loads.find(([, load]) => load.ownOffset);
+    this.playerRaceFuel = mine ? { ...mine[1] } : null;
   }
 
   /**
@@ -2430,6 +2434,7 @@ export class AiOpponentField implements AiRace {
       car.clock.reset(car.sim.sMeters);
     });
     // Fuel use: each car's load goes in on its grid spot (the placement above put the garage's back)
+    this.playerRaceFuel = null;
     if (this.fuelUse) this.fillRaceFuel();
     // Push the starting weather sample to every car and fit AI rain tyres BEFORE building Lap 1 drive plans,
     // so wet starts never build their initial plan on dry slicks or launch with stale waterMm = 0
