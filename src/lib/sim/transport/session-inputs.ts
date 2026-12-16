@@ -7,9 +7,8 @@
  * reads the same; the JSON bodies are crates/lc-ai's (`circuit.rs`, `session.rs`), which refuse a field they don't
  * know.
  *
- * The sky (`setSky`), the road's surface (`setTrackSurface`, `holdFullGrip`, `resetTrackEvolution`) and a pit stop's
- * work (`servicePit`) have no entry point in the sim yet: until they come, a world answers them false (nothing done),
- * the page says so once, and the sidecar is not sent them.
+ * A world from a build without an entry point answers its input false (nothing done) and the page says so once; a
+ * refusal throws the sim's own error (a road restart with no evolution running, a pit stop with no car there).
  *
  * Worker-safe: no DOM, no three.js.
  */

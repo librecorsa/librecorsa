@@ -11,7 +11,7 @@
  * detection point; an older car opens the rear flap alone, in a race only once race control (`raceControl`) says it
  * was within 1 s at that zone's detection point.
  */
-import { PitLaneTracker } from '../pit/pit-lane';
+import { PIT_LIMIT_KMH_DEFAULT, PitLaneTracker } from '../pit/pit-lane';
 import { newPlankContact } from '../plank-contact';
 import {
   BRAKE_DUCT_STEP,
@@ -3118,6 +3118,8 @@ export class F12026CarSim implements SimulatorCar {
       straightZones: windows,
       brakeAheadM: track.samples.length > 0 ? brakeAheadTable(track.samples, L) : null,
       ersCircuit: track.samples.length > 0 ? f1EnergyCircuit(track.id ?? '', track.samples, L, windows, RWANDA_DRS_ZONES) : null,
+      // The limit the page's pit limiter holds (pit-stop.ts `limitKmh`), so both physics hold the same speed
+      pitLimitKmh: track.pitLane?.limitKmh ?? PIT_LIMIT_KMH_DEFAULT,
     };
   }
 

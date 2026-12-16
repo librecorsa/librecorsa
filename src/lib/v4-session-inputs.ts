@@ -130,6 +130,8 @@ export interface V4CircuitRules {
   brakeAheadM: ArrayLike<number> | null;
   /** `F1EnergyCircuit`, or null */
   ersCircuit: unknown;
+  /** The pit lane's speed limit (km/h), the one the page's own limiter holds; absent or null: the sim's default */
+  pitLimitKmh?: number | null;
 }
 
 const finiteOrNull = (x: number): number | null => (Number.isFinite(x) ? x : null);
@@ -144,6 +146,8 @@ export function circuitJson(c: V4CircuitRules): string {
     straightZones: c.straightZones.map((w) => ({ start: w.start, end: w.end })),
     brakeAheadM: brake,
     ersCircuit: c.ersCircuit ?? null,
+    // The sim takes (0, 400] km/h or null
+    pitLimitKmh: c.pitLimitKmh != null && Number.isFinite(c.pitLimitKmh) && c.pitLimitKmh > 0 && c.pitLimitKmh <= 400 ? c.pitLimitKmh : null,
   });
 }
 

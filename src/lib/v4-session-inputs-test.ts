@@ -60,7 +60,7 @@ const ST_JS = path.join(ROOT, "public/wasm/st/lc-sim-st.js");
 const ST_WASM = path.join(ROOT, "public/wasm/st/lc-sim-st_bg.wasm");
 const TRACK = "rwanda_official_short";
 
-type World = WasmSimWorldLike & WasmSessionWorld & { spawn_car(car: number, vehicle: number, x: number, y: number, z: number, yaw: number, speed: number): void };
+type World = WasmSimWorldLike & WasmSessionWorld & { spawn_car(car: number, vehicle: number, x: number, y: number, z: number, yaw: number, speed: number): void; init_track_evolution?(lengthM: number, baseC: number): void };
 interface Glue {
   initSync(init: { module: BufferSource }): unknown;
   WasmSimWorld: new () => World;
@@ -142,6 +142,9 @@ function syncChecks(): void {
   check("1. after reset: everything again, the weather too", types(out) === "setSimRealism,setOvertakingRules,setFuelUse,setDamageLevel,setTyres,setAero,setRaceSession,setWeather", types(out));
   const c = JSON.parse(circuitJson({ lapLengthM: 1000, drsZones: [{ id: "d1", detection: 10, start: 20, end: 300 }], straightZones: [{ start: 20, end: 300 }], brakeAheadM: Float32Array.from([12.34, Infinity, -1]), ersCircuit: null }));
   check("1. the circuit's text: braking Infinity as null, rounded, never negative", c.brakeAheadM.join() === "12.3,,0" && c.brakeAheadM[1] === null && c.ersCircuit === null, JSON.stringify(c.brakeAheadM));
+  const base = { lapLengthM: 1000, drsZones: [], straightZones: [], brakeAheadM: null, ersCircuit: null };
+  const limits = [undefined, 60, 0, 401, Number.NaN].map((pitLimitKmh) => JSON.parse(circuitJson({ ...base, pitLimitKmh })).pitLimitKmh);
+  check("1. the circuit's pit limit: the page's, null outside the sim's (0, 400] km/h or without one", limits.join() === ",60,,," && limits[0] === null && limits[2] === null, JSON.stringify(limits));
 }
 
 // ---- 6. race fuel and realism (the sync and the TS car; the world's part runs with 5)
@@ -528,24 +531,39 @@ function skySurfaceChecks(): void {
   check("7. the sun's elevation read with nothing allocated is sunPosition's", [0, 6, 9.5, 12, 15.25, 18, 21].every((h) => sunElevationDeg(h) === sunPosition(h).elevationDeg));
 }
 
-async function todaysWorldLacksThem(): Promise<void> {
+async function todaysWorldTakesThem(): Promise<void> {
   const g = await glue();
-  const w = new g.WasmSimWorld();
+  const pitJson = JSON.stringify({ newSet: true, compound: "soft", repair: true });
   const msgs: V4SessionInput[] = [
     { type: "setSky", solarWm2: 800, cloud: 0.1, humidity: 0.5, airC: 30 },
     { type: "setTrackSurface", json: JSON.stringify({ preset: "natural", timeScale: 1 }) },
     { type: "holdFullGrip", on: false },
     { type: "resetTrackEvolution" },
-    { type: "servicePit", carIdx: 0, json: JSON.stringify({ newSet: true, compound: "soft", repair: true }) },
+    { type: "servicePit", carIdx: 0, json: pitJson },
   ];
-  const answers = msgs.map((m) => {
+  const answer = (w: WasmSessionWorld, m: V4SessionInput): string => {
     try {
-      return applySessionInput(w, m);
+      return String(applySessionInput(w, m));
     } catch (e) {
-      return String(e);
+      return `refused: ${String(e)}`;
     }
-  });
-  check("7. today's st build has none of them yet (each false, nothing stubbed on the web)", answers.every((a) => a === false), answers.join(","));
+  };
+  // A bare world: the sky and the surface are kept for later; the road's restart and a pit stop need what they act on
+  const bare = msgs.map((m) => answer(new g.WasmSimWorld() as unknown as WasmSessionWorld, m));
+  check(
+    "7. today's st build has each entry point: a bare world takes the sky, surface and hold, refuses a restart with no evolution and a stop with no car",
+    bare.slice(0, 3).join() === "true,true,true" && /^refused: .*evolution/.test(bare[3]) && /^refused: .*car/.test(bare[4]),
+    bare.join(" | ")
+  );
+  // A world with the road evolving and a car on the grid takes all five, and a bad stop (a compound with no new set) is refused
+  const w = new g.WasmSimWorld() as unknown as World;
+  w.init_track_evolution?.(3000, 41);
+  w.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0, 0, 0, 0, 30);
+  const full = msgs.map((m) => answer(w, m));
+  const bad = answer(w, { type: "servicePit", carIdx: 0, json: JSON.stringify({ newSet: false, compound: "soft", repair: false }) });
+  const fuel = answer(w, { type: "servicePit", carIdx: 0, json: JSON.stringify({ newSet: true, repair: false, fuelKg: 10 }) });
+  check("7. with a car and an evolution: all five taken", full.every((a) => a === "true"), full.join(" | "));
+  check("7. a compound without a new set, and fuel, refused by the sim (the page never sends either)", bad.startsWith("refused") && fuel.startsWith("refused"), `${bad} | ${fuel}`);
 }
 
 async function main(): Promise<void> {
@@ -562,7 +580,7 @@ async function main(): Promise<void> {
     await throughWorker();
     await tsCarReports();
     await worldRaceFuel();
-    await todaysWorldLacksThem();
+    await todaysWorldTakesThem();
   }
   console.log(`\n${checks - failures}/${checks} checks passed`);
   process.exit(failures ? 1 : 0);

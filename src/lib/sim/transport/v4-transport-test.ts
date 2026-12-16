@@ -548,7 +548,17 @@ async function main(): Promise<void> {
         await v.sessionInput({ type: "servicePit", carIdx: 0, json: '{"newSet":true,"compound":"soft","repair":false}' }),
       ];
       const laterTypes = ["setSky", "setTrackSurface", "holdFullGrip", "resetTrackEvolution", "servicePit"];
-      check("the sky, the road's surface and pit service (no sidecar request yet) are told missing, not sent", later.every((a) => a === false) && !texts.some((m) => laterTypes.includes(String(m.type))));
+      check(
+        "the sky, the road's surface and pit service go out by name with the fields sidecar.rs reads",
+        later.every((a) => a === true) &&
+          laterTypes.every((t) => texts.some((m) => m.type === t)) &&
+          of("setSky")?.solarWm2 === 500 &&
+          of("setTrackSurface")?.json === '{"preset":"natural","timeScale":1}' &&
+          of("holdFullGrip")?.on === true &&
+          of("servicePit")?.carIdx === 0 &&
+          of("servicePit")?.json === '{"newSet":true,"compound":"soft","repair":false}',
+        JSON.stringify(later)
+      );
       check("a track without an id refused", await v.loadTrack({}).then(() => false, () => true));
       check("the id-only load sends no buffers", of("loadTrack")?.lctg === undefined && of("loadTrack")?.lctw === undefined);
 
