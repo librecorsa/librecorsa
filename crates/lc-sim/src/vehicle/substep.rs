@@ -59,9 +59,25 @@ const V4_FORCE_SIGN_EPS: f64 = 0.01;
 /// V4: the most of a corner's unsprung mass the belt may take.
 const V4_BELT_MAX_UNSPRUNG_SHARE: f64 = 0.4;
 
+/// V4: the share of the tread's damper's explicit step `c·h / m` (the belt's mass) held to, as the bump rubber's.
+const V4_TREAD_DAMP_STEP_MAX: f64 = 0.65;
+
 /// V4: the belt of a tyre (`radius`, `rim_radius`, `width`) on a hub of `unsprung_kg`, and its springs at `psi`
-/// against `optimal_psi`.
-fn v4_belt(radius: f64, rim_radius: f64, width: f64, unsprung_kg: f64, psi: f64, optimal_psi: f64) -> (BeltParams, [f64; 6]) {
+/// against `optimal_psi`. `vertical_rate` (N/m) and `vertical_damping` (N s/m) are the whole tyre's: the sidewall's
+/// radial damper takes the share of it its spring takes of the rate, `c_v k_z / k_v`, so the tread and the sidewall in
+/// series keep the tyre's measured damping (two spring-dampers of one time constant `c/k` in series are one of that
+/// time constant). The belt's own 8 % is its floor.
+#[allow(clippy::too_many_arguments)]
+fn v4_belt(
+    radius: f64,
+    rim_radius: f64,
+    width: f64,
+    unsprung_kg: f64,
+    psi: f64,
+    optimal_psi: f64,
+    vertical_rate: f64,
+    vertical_damping: f64,
+) -> (BeltParams, [f64; 6]) {
     let mut p = BeltParams::for_tyre(radius, rim_radius, width);
     let cap = V4_BELT_MAX_UNSPRUNG_SHARE * unsprung_kg;
     if p.mass_kg > cap {
@@ -73,6 +89,9 @@ fn v4_belt(radius: f64, rim_radius: f64, width: f64, unsprung_kg: f64, psi: f64,
         }
     }
     let k = p.stiffness(psi, optimal_psi);
+    if vertical_rate > 0.0 {
+        p.c[2] = js::max(p.c[2], vertical_damping * k[2] / vertical_rate);
+    }
     (p, k)
 }
 
@@ -378,7 +397,16 @@ impl VehiclePhysics {
             w.vertical_rate = vertical_rate;
             // V4: the belt on its sidewall, its springs at this pressure, its mass out of the hub's
             let belt = if v4 {
-                Some(v4_belt(geo.radius, geo.rim_radius, geo_width, unsprung_mass, w.pressure_psi, tyre.data.pressure_data.optimal_psi))
+                Some(v4_belt(
+                    geo.radius,
+                    geo.rim_radius,
+                    geo_width,
+                    unsprung_mass,
+                    w.pressure_psi,
+                    tyre.data.pressure_data.optimal_psi,
+                    vertical_rate,
+                    model.vertical_damping,
+                ))
             } else {
                 None
             };
@@ -407,14 +435,21 @@ impl VehiclePhysics {
                     + (w.hub_vy - road_vy) * g.ny
                     + w.hardpoint_vel.z * g.nz
                     + if flat { flat_s.radius_drop_rate_ms } else { 0.0 };
-                if let Some((_, bk)) = belt.as_ref() {
-                    // V4: the tread in series with the sidewall, k_t = k_v k_z / (k_z − k_v), keeps the tyre's static rate
+                if let Some((bp, bk)) = belt.as_ref() {
+                    // V4: the tread in series with the sidewall, k_t = k_v k_z / (k_z − k_v), keeps the tyre's static rate;
+                    // its damper takes the tyre's damping in the same share, c_v k_t / k_v (the sidewall's the rest,
+                    // `v4_belt`), so the tyre keeps its damping too. Held to what the belt's explicit step follows
                     let b = &self.v4.belts[i];
                     let k_z = bk[2];
                     let k_t = w.vertical_rate * k_z / js::max(k_z - w.vertical_rate, 0.2 * k_z);
+                    let c_t = if w.vertical_rate > 0.0 {
+                        js::min(model.vertical_damping * k_t / w.vertical_rate, V4_TREAD_DAMP_STEP_MAX * bp.mass_kg / h)
+                    } else {
+                        0.0
+                    };
                     let tread = delta - b.disp[2];
                     if tread > 0.0 {
-                        fz = js::max(0.0, k_t * tread - model.vertical_damping * (v_rel_n + b.vel[2]));
+                        fz = js::max(0.0, k_t * tread - c_t * (v_rel_n + b.vel[2]));
                     }
                 } else if delta > 0.0 {
                     fz = js::max(0.0, w.vertical_rate * delta - model.vertical_damping * v_rel_n);
