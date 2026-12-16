@@ -176,10 +176,26 @@ fn istanbul() -> Option<(Vec<u8>, Value, AiTrack)> {
 }
 
 /// kg burnt and seconds taken over the AI's second lap.
-fn lap_fuel(lctg: &[u8], data: &Value, track: &AiTrack, code: u32, model: &str, line: &str, grip: f64) -> (f64, f64) {
+fn lap_fuel(lctg: &[u8], data: &Value, track: &AiTrack, code_in: u32, model: &str, line: &str, grip: f64) -> (f64, f64) {
+    // The AMG as the TS lap drove it (its 1365 kg config, not V4's real weight, which the baked plan does not know) and
+    // with V4's own flow: its config and tables, registered with no carId and the flow V4 gives the car
+    let code = if code_in == VEHICLE_CODE_AMG_GT3 {
+        let garage = r#"{"wing_click_deg":[0.4,0.6],"fuel_default_kg":30,"fuel_min_kg":5,"fuel_max_kg":74,"steer_ratio_base":12.6,"static_toe_deg":[0,0],"cockpit_diff":false}"#;
+        let flow = flow_of(code_in, PhysicsModel::V4);
+        Some((70, format!(r#"{{"config": {}, "garage": {garage}, "fuel": {{"fuelFlowKgS": {flow}}}}}"#, lc_sim::config::AMG_GT3_JSON)))
+    } else {
+        None
+    };
     let ro: Vec<f64> = data["samples"].as_array().unwrap().iter().map(|s| s[line].as_f64().unwrap()).collect();
     let plan = Arc::new(DrivePlan::new(track, &resample_periodic(&ro, track), CarLimits::new(GgvTable::for_model(model).unwrap(), grip)));
     let mut w = SimWorld::on_flat_ground();
+    let code = match code {
+        Some((c, json)) => {
+            w.register_car_config_json(c, &json).unwrap();
+            c
+        }
+        None => code_in,
+    };
     w.load_track_lctg(lctg).unwrap();
     w.set_air_density(circuit_air_density_at(data["metadata"]["baseAltitudeM"].as_f64().unwrap(), 27.0));
     w.load_ai_track(track.clone());

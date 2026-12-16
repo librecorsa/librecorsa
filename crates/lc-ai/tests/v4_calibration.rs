@@ -2,11 +2,16 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{GripScale, brake_torque_nm, cure_laws, grip_scale};
+use lc_ai::v4_calibration::{GripScale, brake_torque_nm, chassis_mass_kg, cure_laws, grip_scale, physics_model};
+use lc_ai::MAX_GRID_CARS;
+use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
 use lc_sim::vehicle::FFB_REFERENCE_NM;
 use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26, builtin_car};
 use lc_sim::v4::thermal_v4::CureParams;
+
+/// The AMG's V4 mass with the driver and no fuel: IMSA's GTD balance-of-performance weight and an 80 kg driver.
+const AMG_MASS_KG: f64 = 1470.0;
 
 /// The cure law of grid place 0's tyres (front, rear) after spawning `code` on `compound`.
 fn cure_of(w: &mut SimWorld, code: u32, compound: &str) -> [CureParams; 2] {
@@ -82,7 +87,7 @@ fn spawned_config(mut w: SimWorld, id: &str) -> (CarPhysicsConfig, f64) {
 fn the_gte_cars_get_their_v4_grip_and_brakes_on_v4_only() {
     let base = CarPhysicsConfig::from_json_str(builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json).unwrap();
     assert_eq!(base.chassis.ffb_reference_nm, None);
-    for (id, ky, kx, nm) in [("ferrari-488-gte", 1.33, 1.00, 5200.0), ("porsche-911-rsr", 1.21, 0.95, 5200.0), ("aston-vantage-gte", 1.16, 0.94, 5800.0)] {
+    for (id, ky, kx, nm) in [("ferrari-488-gte", 1.25, 0.95, 4940.0), ("porsche-911-rsr", 1.13, 0.90, 4940.0), ("aston-vantage-gte", 1.15, 0.92, 5700.0)] {
         assert_eq!((grip_scale(id), brake_torque_nm(id)), (Some(GripScale { lateral: ky, longitudinal: kx }), Some(nm)));
         let (c, ffb) = spawned_config(SimWorld::on_flat_ground(), id);
         assert_eq!(c.brakes.max_torque_nm, nm, "{id}");
@@ -114,8 +119,72 @@ fn the_gte_cars_get_their_v4_grip_and_brakes_on_v4_only() {
     // Any other car keeps its config
     let (unlisted, ffb) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
     assert_eq!((unlisted.brakes.max_torque_nm, unlisted.tyre_compounds.clone(), ffb), (base.brakes.max_torque_nm, base.tyre_compounds, FFB_REFERENCE_NM));
-    for id in ["amg-gt3", "oreca-07", "ferrari-488"] {
-        assert_eq!((grip_scale(id), brake_torque_nm(id)), (None, None));
+    for id in ["oreca-07", "ferrari-488"] {
+        assert_eq!((grip_scale(id), brake_torque_nm(id), chassis_mass_kg(id)), (None, None, None));
         assert_eq!(spawned_config(SimWorld::on_flat_ground(), id), (unlisted.clone(), ffb), "{id}");
     }
+    // The Ferrari and the Vantage at their real weights; the RSR's config already has it
+    assert_eq!([chassis_mass_kg("ferrari-488-gte"), chassis_mass_kg("aston-vantage-gte"), chassis_mass_kg("porsche-911-rsr")], [Some(1335.0), Some(1330.0), None]);
+    // The AMG keeps its grip and brakes (its mass is its own test); the LMDh has the lateral scale alone
+    assert_eq!((grip_scale("amg-gt3"), brake_torque_nm("amg-gt3")), (None, None));
+    assert_eq!((grip_scale("lc-lmdh"), brake_torque_nm("lc-lmdh")), (Some(GripScale { lateral: 0.97, longitudinal: 1.0 }), None));
+}
+
+#[test]
+fn the_amg_runs_at_its_real_weight_on_v4_only() {
+    let base = CarPhysicsConfig::from_json_str(builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json).unwrap();
+    let m = chassis_mass_kg("amg-gt3").unwrap();
+    assert_eq!(m, AMG_MASS_KG);
+    let mut w = SimWorld::on_flat_ground();
+    w.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+    let ch = &w.cars()[0].vehicle.config.chassis;
+    let k = m / base.chassis.total_mass_kg;
+    assert_eq!(ch.total_mass_kg, m);
+    assert_eq!([ch.inertia.pitch, ch.inertia.roll, ch.inertia.yaw], [base.chassis.inertia.pitch * k, base.chassis.inertia.roll * k, base.chassis.inertia.yaw * k], "the inertias scale with the mass");
+    // The centre of gravity, the balance and the unsprung masses stay the config's
+    assert_eq!((ch.cg_height, ch.front_weight_fraction, ch.unsprung_mass_front, ch.unsprung_mass_rear), (base.chassis.cg_height, base.chassis.front_weight_fraction, base.chassis.unsprung_mass_front, base.chassis.unsprung_mass_rear));
+    // The fuel's mass goes on top, once
+    let v = &w.cars()[0].vehicle;
+    assert_eq!(v.total_mass_kg, m + v.fuel_mass_kg());
+    // V3 keeps the TS sim's car
+    let mut w = SimWorld::on_flat_ground_v3();
+    w.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+    assert_eq!(w.cars()[0].vehicle.config.chassis, base.chassis);
+}
+
+/// Grid place 0's state digest after `carId` `id` (none: `None`) is registered on the AMG's envelope and driven for 2 s
+/// (flat out, then braking into a turn), and its calibration readout.
+fn driven(id: Option<&str>) -> (String, String) {
+    let cfg = builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json;
+    let json = id.map_or_else(|| format!(r#"{{"config": {cfg}}}"#), |id| format!(r#"{{"config": {cfg}, "carId": "{id}"}}"#));
+    let mut w = SimWorld::on_flat_ground();
+    w.register_car_config_json(70, &json).unwrap();
+    w.spawn_car(0, 70, 0.0, 0.0, 0.0, 0.0, 30.0).unwrap();
+    let mut inputs = [VehicleInputs::default(); MAX_GRID_CARS];
+    for step in 0..1000 {
+        inputs[0] = if step < 500 { VehicleInputs { throttle: 1.0, ..Default::default() } } else { VehicleInputs { brake: 0.6, steer: 0.1, ..Default::default() } };
+        w.step_500hz(&inputs);
+    }
+    let readout: lc_sim::serde_json::Value = lc_sim::serde_json::from_str(&w.v4_coverage_json(0).unwrap()).unwrap();
+    (w.state_sha256_hex(), readout["calibration"].to_string())
+}
+
+#[test]
+fn a_car_on_another_cars_physics_gets_that_cars_values() {
+    // The BMW M4 GT3 is drawn on the AMG GT3's physics. The game registers it as `amg-gt3` already; a registration under
+    // the drawn car's id is known by the same physics model all the same
+    assert_eq!(physics_model("bmw-m4-gt3"), "amg-gt3");
+    assert_eq!(chassis_mass_kg("bmw-m4-gt3"), chassis_mass_kg("amg-gt3"));
+    let amg = driven(Some("amg-gt3"));
+    assert_eq!(driven(Some("bmw-m4-gt3")), amg, "the same physics model: the same digest and the same readout");
+    assert!(amg.1.contains(r#""physicsModel":"amg-gt3""#) && amg.1.contains(r#""calibrated":true"#), "{}", amg.1);
+
+    // A registration without an id runs its config as given, and the readout says so
+    let bare = driven(None);
+    assert_ne!(bare.0, amg.0, "the uncalibrated AMG is another car");
+    assert!(bare.1.contains(r#""identified":false"#) && bare.1.contains(r#""calibrated":false"#) && bare.1.contains(r#""massKg":null"#), "{}", bare.1);
+    // An id with no values is identified, and nothing is applied
+    let unlisted = driven(Some("liana"));
+    assert_eq!(unlisted.0, bare.0);
+    assert!(unlisted.1.contains(r#""identified":true"#) && unlisted.1.contains(r#""calibrated":false"#), "{}", unlisted.1);
 }

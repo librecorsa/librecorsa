@@ -72,8 +72,8 @@ fn row(c: &V4Coverage) -> String {
 #[test]
 fn the_built_in_cars_run_todays_v4_parts() {
     let expect = [
-        (VEHICLE_CODE_LC26, "lc26", "T11 A1 W11 D1 H11", r#"{"v4":true,"tyre":[true,true],"aeroMap4d":true,"wishbone":[true,true],"drivelineCn":true,"heaveInerter":[true,true]}"#),
-        (VEHICLE_CODE_AMG_GT3, "amg-gt3", "T11 A1 W11 D1 H00", r#"{"v4":true,"tyre":[true,true],"aeroMap4d":true,"wishbone":[true,true],"drivelineCn":true,"heaveInerter":[false,false]}"#),
+        (VEHICLE_CODE_LC26, "lc26", "T11 A1 W11 D1 H11", r#"{"v4":true,"tyre":[true,true],"aeroMap4d":true,"wishbone":[true,true],"drivelineCn":true,"heaveInerter":[true,true],"calibration":{"brakeTorqueNm":null,"calibrated":true,"cureCompounds":["F1Hard"],"fuelFlow":"0.0163 kg/s x throttle","identified":true,"lateral":null,"longitudinal":null,"massKg":null,"physicsModel":"lc26"}}"#),
+        (VEHICLE_CODE_AMG_GT3, "amg-gt3", "T11 A1 W11 D1 H00", r#"{"v4":true,"tyre":[true,true],"aeroMap4d":true,"wishbone":[true,true],"drivelineCn":true,"heaveInerter":[false,false],"calibration":{"brakeTorqueNm":null,"calibrated":true,"cureCompounds":["Gt3Medium"],"fuelFlow":"0.028 kg/s x throttle","identified":true,"lateral":null,"longitudinal":null,"massKg":1470.0,"physicsModel":"amg-gt3"}}"#),
     ];
     for (code, name, want, json) in expect {
         let mut w = SimWorld::on_flat_ground();
@@ -122,8 +122,12 @@ fn the_fleet_runs_todays_v4_parts() {
     let mut got = Vec::new();
     for (id, json) in &cars {
         let mut w = SimWorld::on_flat_ground().with_physics_model(PhysicsModel::V4);
-        w.register_car_config_json(CODE, json).unwrap_or_else(|e| panic!("{id}: {e}"));
+        // Under its id, as the game's envelope registers it: every fleet car is known by its physics model
+        w.register_car_config_json(CODE, &format!(r#"{{"config": {json}, "carId": "{id}"}}"#)).unwrap_or_else(|e| panic!("{id}: {e}"));
         w.spawn_car(0, CODE, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap_or_else(|e| panic!("{id}: {e}"));
+        let k = w.v4_calibration(0).unwrap();
+        assert_eq!(k.physics_model.as_deref(), Some(id.as_str()), "{id}");
+        println!("    {id}: calibration {}", k.to_json());
         let r = row(&w.v4_coverage(0).unwrap());
         println!("    (\"{id}\", \"{r}\"),");
         got.push((id.clone(), r));

@@ -32,15 +32,111 @@
 //!
 //! | Car | Lateral | Longitudinal | Brake torque (Nm) | Config's |
 //! |---|---|---|---|---|
-//! | ferrari-488-gte | ×1.33 | ×1.00 | 5200 | 3800 |
-//! | porsche-911-rsr | ×1.21 | ×0.95 | 5200 | 3900 |
-//! | aston-vantage-gte | ×1.16 | ×0.94 | 5800 | 3750 |
+//! | ferrari-488-gte | ×1.25 | ×0.95 | 4940 | 3800 |
+//! | porsche-911-rsr | ×1.13 | ×0.90 | 4940 | 3900 |
+//! | aston-vantage-gte | ×1.15 | ×0.92 | 5700 | 3750 |
+//! | lc-lmdh | ×0.97 | ×1.00 | config's | 6400 |
+//!
+//! The scales put each car's limit lap 0.5–1.5 % under the real IMSA qualifying pole of its class, on the mean of
+//! Sebring, Watkins Glen, Road America and VIR.
+//!
+//! **Mass** ([`chassis_mass_kg`], applied by [`apply_mass`]) with the driver and no fuel, in place of the config's; the
+//! inertias scale with it:
+//!
+//! | Car | Mass (kg) | Config's |
+//! |---|---|---|
+//! | amg-gt3 | 1470 | 1365 |
+//! | ferrari-488-gte | 1335 | 1315 |
+//! | aston-vantage-gte | 1330 | 1265 |
+//!
+//! The Porsche 911 RSR's 1325 kg is already its 2019 IMSA weight with the driver.
+//!
+//! **Which car**: a car is known by its physics model ([`physics_model`]), so a car drawn as another but driven on that
+//! car's physics gets the same values. What a car was given is in the coverage readout
+//! ([`crate::SimWorld::v4_coverage_json`]'s `calibration`), which also shows a car registered without a `carId`: it is
+//! not identified, and runs its config as given.
 
 use lc_sim::config::{CarPhysicsConfig, LutPoints, PhysicsTyreCompound, TyresModelData, TyresModelDataPartial};
 use lc_sim::vehicle::FFB_REFERENCE_NM;
 use lc_sim::v4::thermal_v4::CureParams;
 
 use crate::fuel::FuelFlow;
+
+/// The physics model car `car_id` runs: a car drawn as another but driven on that car's physics (the game's `physics` of a
+/// car) gets that car's values. Every lookup here goes through it.
+#[must_use]
+pub fn physics_model(car_id: &str) -> &str {
+    match car_id {
+        // Drawn as the BMW M4 GT3 Evo, driven on the AMG GT3's physics
+        "bmw-m4-gt3" => "amg-gt3",
+        id => id,
+    }
+}
+
+/// What V4 applied to a car at its spawn, for the coverage readout ([`crate::SimWorld::v4_coverage_json`]): the physics
+/// model it knew the car by (`None`: the registration carried no `carId`, so nothing could be applied) and each value.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AppliedCalibration {
+    /// The physics model the car was known by; `None` for a car V4 could not identify.
+    pub physics_model: Option<String>,
+    /// `chassis.totalMassKg`, with the driver and no fuel (kg).
+    pub mass_kg: Option<f64>,
+    /// The friction scales over the config's dry compounds.
+    pub grip: Option<GripScale>,
+    /// `brakes.maxTorqueNm`.
+    pub brake_torque_nm: Option<f64>,
+    /// The compounds with their own curing law.
+    pub cure_compounds: Vec<PhysicsTyreCompound>,
+    /// The fuel flow in place of the profile's.
+    pub fuel_flow: Option<FuelFlow>,
+}
+
+impl AppliedCalibration {
+    /// What a car known as `car_id` gets on `model`: on V3 nothing is applied, though the car is still named.
+    #[must_use]
+    pub fn of(car_id: Option<&str>, model: lc_sim::PhysicsModel) -> Self {
+        let physics_model = car_id.map(|id| physics_model(id).to_string());
+        match (car_id, model) {
+            (Some(id), lc_sim::PhysicsModel::V4) => Self {
+                physics_model,
+                mass_kg: chassis_mass_kg(id),
+                grip: grip_scale(id),
+                brake_torque_nm: brake_torque_nm(id),
+                cure_compounds: cure_laws(id).into_iter().map(|(c, _)| c).collect(),
+                fuel_flow: fuel_flow(id),
+            },
+            _ => Self { physics_model, ..Self::default() },
+        }
+    }
+
+    /// Any value was applied.
+    #[must_use]
+    pub fn any(&self) -> bool {
+        self.mass_kg.is_some() || self.grip.is_some() || self.brake_torque_nm.is_some() || !self.cure_compounds.is_empty() || self.fuel_flow.is_some()
+    }
+
+    /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, brakeTorqueNm, cureCompounds,
+    /// fuelFlow}`, a value not applied as `null`.
+    #[must_use]
+    pub fn to_json(&self) -> lc_sim::serde_json::Value {
+        let flow = self.fuel_flow.as_ref().map(|f| match f {
+            FuelFlow::Constant(kg_s) => format!("{kg_s} kg/s x throttle"),
+            FuelFlow::PerRpm(l_s) => format!("{l_s} l/s per 1000 rpm x throttle"),
+            other => format!("{other:?}"),
+        });
+        lc_sim::serde_json::json!({
+            "physicsModel": self.physics_model,
+            "identified": self.physics_model.is_some(),
+            "calibrated": self.any(),
+            "massKg": self.mass_kg,
+            "lateral": self.grip.map(|g| g.lateral),
+            "longitudinal": self.grip.map(|g| g.longitudinal),
+            "brakeTorqueNm": self.brake_torque_nm,
+            "cureCompounds": self.cure_compounds.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>(),
+            "fuelFlow": flow,
+        })
+    }
+}
 
 /// The F1 hard compound's curing (lc25 and lc26 hard stints): slower, later and with less aged loss than the default.
 fn f1_hard() -> CureParams {
@@ -50,7 +146,7 @@ fn f1_hard() -> CureParams {
 /// The compounds of car `car_id` that cure by their own law on V4.
 #[must_use]
 pub fn cure_laws(car_id: &str) -> Vec<(PhysicsTyreCompound, CureParams)> {
-    match car_id {
+    match physics_model(car_id) {
         "lc26" => vec![(PhysicsTyreCompound::F1Hard, f1_hard())],
         // The medium's own fit is not identified (a stint in traffic); the hard's law matches it
         "lc25" => vec![(PhysicsTyreCompound::F1Hard, f1_hard()), (PhysicsTyreCompound::F1Medium, f1_hard())],
@@ -63,7 +159,7 @@ pub fn cure_laws(car_id: &str) -> Vec<(PhysicsTyreCompound, CureParams)> {
 /// Car `car_id`'s fuel flow on V4, where it differs from its profile's.
 #[must_use]
 pub fn fuel_flow(car_id: &str) -> Option<FuelFlow> {
-    match car_id {
+    match physics_model(car_id) {
         "lc26" => Some(FuelFlow::Constant(0.0163)),
         "amg-gt3" => Some(FuelFlow::Constant(0.028)),
         "oreca-07" => Some(FuelFlow::PerRpm(0.005)),
@@ -85,17 +181,19 @@ pub struct GripScale {
 /// above, so the longitudinal scale stays near the config's.
 #[must_use]
 pub fn grip_scale(car_id: &str) -> Option<GripScale> {
-    let (lateral, longitudinal) = match car_id {
-        // Real dry IMSA sessions 2019–21: GTLM laps 3.6–4.1 % under GTD, 1.8–2.6 % of it from corners: V4's AMG × 1.04–1.10
-        // across. Along, its own: the 120→10 km/h stop is then 6 % shorter than the AMG's, inside the +8 ± 3 % edge
-        "ferrari-488-gte" => (1.33, 1.00),
-        // The same class gap and targets (×1.37 across over the TS config with the class balance's ×1.13); along, ×0.95 puts
-        // the 120→10 km/h stop 7 % under the AMG's, where the balance's ×1.13 made it 12 %
-        "porsche-911-rsr" => (1.21, 0.95),
-        // The class gap borrowed from the GTLM field (the Vantage never raced GTLM in IMSA); ×1.30 across with the
-        // balance's ×1.12. Along, ×0.94: the 120→10 km/h stop 7 % under the AMG's, and out of a 1 g corner it pulls 5 %
-        // harder than the AMG, where ×0.96 made it 12 %
-        "aston-vantage-gte" => (1.16, 0.94),
+    let (lateral, longitudinal) = match physics_model(car_id) {
+        // A limit lap against the real GTLM qualifying poles (IMSA 2019/2021, dry: Sebring, Watkins Glen, Road America,
+        // VIR) lands about 1 % under them on the mean, at its real weight. The pole binds before an 8 % cornering edge
+        // over the AMG
+        "ferrari-488-gte" => (1.25, 0.95),
+        // The same poles: about 0.6 % under them on the mean
+        "porsche-911-rsr" => (1.13, 0.90),
+        // The same poles (the GTLM field's; the Vantage never raced GTLM in IMSA), at its real weight: about 0.7 % under
+        // them on the mean, cornering 7–11 % and full stops 8–9 % over the AMG
+        "aston-vantage-gte" => (1.15, 0.92),
+        // A limit lap against the real GTP qualifying poles (IMSA 2023/24, dry): 3 % less across takes it from 2.2 % to
+        // about 1.2 % under them on the mean
+        "lc-lmdh" => (0.97, 1.00),
         _ => return None,
     };
     Some(GripScale { lateral, longitudinal })
@@ -104,16 +202,44 @@ pub fn grip_scale(car_id: &str) -> Option<GripScale> {
 /// Car `car_id`'s brake torque on V4 (`brakes.maxTorqueNm`), in place of its config's.
 #[must_use]
 pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
-    match car_id {
-        // GTLM's braking edge over GTD (+8 ± 3 %): 5200 Nm makes the 280 and 200 km/h stops 8 % shorter than V4's AMG.
-        // Its downforce could use more above 250 km/h, which would overshoot the edge there
-        "ferrari-488-gte" => Some(5200.0),
-        // The same edge: 280 and 200 km/h stops 8 % shorter than the AMG's (at 3900 Nm it was torque-limited from 280 down)
-        "porsche-911-rsr" => Some(5200.0),
-        // The same edge for the Vantage: its 280, 200 and 120 km/h stops all 7–8 % shorter than the AMG's (at 5400 Nm the top
-        // of the 280 km/h stop was still torque-limited, 4 % over the AMG there)
-        "aston-vantage-gte" => Some(5800.0),
+    match physics_model(car_id) {
+        // 5 % under P6-A4b's, with the longitudinal scale's 5 %, so the full stops stay shorter than the AMG's by about
+        // the class's braking edge at the AMG's real weight
+        "ferrari-488-gte" => Some(4940.0),
+        "porsche-911-rsr" => Some(4940.0),
+        // The Vantage at its real weight: full stops from 280, 200 and 120 km/h 8–9 % shorter than the AMG's
+        "aston-vantage-gte" => Some(5700.0),
         _ => None,
+    }
+}
+
+/// Car `car_id`'s mass on V4 with the driver and no fuel (kg; `chassis.totalMassKg`), in place of its config's. The fuel
+/// load's mass goes on top at run time, as for every car.
+#[must_use]
+pub fn chassis_mass_kg(car_id: &str) -> Option<f64> {
+    match physics_model(car_id) {
+        // IMSA's GTD and GTD Pro balance-of-performance weight for the car, 1390 kg without the driver and fuel
+        // (2024; 1375 at Daytona), and 80 kg for the driver in race kit, as the LMDh's data allows
+        "amg-gt3" => Some(1390.0 + 80.0),
+        // IMSA's GTLM weight for the car at Sebring 2019, 1255 kg without the driver and fuel, and the same 80 kg
+        "ferrari-488-gte" => Some(1255.0 + 80.0),
+        // The WEC's LMGTE Pro weight for the Vantage AMR in 2019–20, 1246–1257 kg without the driver and fuel (the ACO's
+        // weighing), and the same 80 kg
+        "aston-vantage-gte" => Some(1250.0 + 80.0),
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s V4 mass on `config` ([`chassis_mass_kg`]). The inertias scale with the mass, as a fuel load scales
+/// them; the centre of gravity's height, the weight distribution and the unsprung masses stay the config's.
+pub fn apply_mass(car_id: &str, config: &mut CarPhysicsConfig) {
+    if let Some(m) = chassis_mass_kg(car_id) {
+        let ch = &mut config.chassis;
+        let k = m / ch.total_mass_kg;
+        ch.total_mass_kg = m;
+        ch.inertia.pitch *= k;
+        ch.inertia.roll *= k;
+        ch.inertia.yaw *= k;
     }
 }
 

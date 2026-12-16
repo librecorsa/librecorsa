@@ -50,9 +50,10 @@ fn launch_cars(dir: &PathBuf) -> Vec<(String, String)> {
 
 /// Engagement jumps over 0.5 between steps before the clutch first locks and after it (first gear), and seconds to
 /// 100 km/h.
-fn launch(json: &str, model: PhysicsModel) -> (u32, u32, f64) {
+fn launch(id: &str, json: &str, model: PhysicsModel) -> (u32, u32, f64) {
     let mut w = SimWorld::on_flat_ground().with_physics_model(model);
-    w.register_car_config_json(CODE, json).unwrap();
+    // Under its id, as the game's envelope registers it, so V4 gives it its own values
+    w.register_car_config_json(CODE, &format!(r#"{{"config": {json}, "carId": "{id}"}}"#)).unwrap();
     w.set_driver_aids(0, r#"{"enabled": true, "tc_level": 3, "tc2_level": 4, "abs_level": 3, "auto_shift": true, "auto_clutch": true}"#).unwrap();
     w.spawn_car(0, CODE, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
     let mut inputs: [VehicleInputs; MAX_GRID_CARS] = core::array::from_fn(|_| VehicleInputs::default());
@@ -94,8 +95,8 @@ fn a_v4_launch_holds_the_bite_window_without_chatter() {
     }
     let mut bad = Vec::new();
     for (id, json) in &cars {
-        let (j3, a3, t3) = launch(json, PhysicsModel::V3);
-        let (j4, a4, t4) = launch(json, PhysicsModel::V4);
+        let (j3, a3, t3) = launch(id, json, PhysicsModel::V3);
+        let (j4, a4, t4) = launch(id, json, PhysicsModel::V4);
         println!("{id:16} engagement jumps to the first lock V3 {j3:3} V4 {j4:3}, after it V3 {a3} V4 {a4}; 0-100 km/h V3 {t3:.2} s V4 {t4:.2} s");
         // One jump is the clutch locking when the wheels catch up with the window
         if j4 > j3 + 1 {

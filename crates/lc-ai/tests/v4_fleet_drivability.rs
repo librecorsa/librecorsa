@@ -121,14 +121,16 @@ fn config(id: &str, json: &str) -> CarPhysicsConfig {
     CarPhysicsConfig::from_json_str(json).unwrap_or_else(|e| panic!("{id}: {e:?}"))
 }
 
-/// A flat-ground world with the car registered and spawned at grid place 0, its driver layer `aids`.
+/// A flat-ground world with the car registered under its id, as the game's envelope does (so V4 gives it its own
+/// values), and spawned at grid place 0, its driver layer `aids`.
 fn world(model: PhysicsModel, id: &str, json: &str, speed_ms: f64, aids: Option<&str>) -> SimWorld {
     let mut w = SimWorld::on_flat_ground().with_physics_model(model);
-    w.register_car_config_json(CODE, json).unwrap_or_else(|e| panic!("{id}: {e}"));
+    w.register_car_config_json(CODE, &format!(r#"{{"config": {json}, "carId": "{id}"}}"#)).unwrap_or_else(|e| panic!("{id}: {e}"));
     if let Some(a) = aids {
         w.set_driver_aids(0, a).unwrap_or_else(|e| panic!("{id}: {e}"));
     }
     w.spawn_car(0, CODE, 0.0, 0.0, 0.0, 0.0, speed_ms).unwrap_or_else(|e| panic!("{id}: {e}"));
+    assert_eq!(w.v4_calibration(0).and_then(|k| k.physics_model.as_deref()), Some(id), "{id}: known by its physics model");
     w
 }
 
