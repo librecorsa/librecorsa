@@ -453,8 +453,8 @@ async function main(): Promise<void> {
           const v = c === 0 ? tempC : 70;
           dv.setFloat32(SAB_HUD_OFFSET + HF.tyre_surface_temp_c.offset + (c * 3 + k) * 4, v, true);
           dv.setFloat32(SAB_HUD_OFFSET + HF.tyre_bulk_temp_c.offset + (c * 3 + k) * 4, v, true);
-          // (a tyre at one temperature through: its carcass too)
-          dv.setFloat32(SAB_HUD_OFFSET + HF.tyre_carcass_temp_c.offset + c * 4, v, true);
+          // (a tyre at one temperature through: its tread bulk too)
+          dv.setFloat32(SAB_HUD_OFFSET + HF.tyre_grip_carcass_temp_c.offset + (c * 3 + k) * 4, v, true);
         }
       dv.setFloat32(SAB_HUD_OFFSET + HF.lat_g.offset, g, true);
       dv.setFloat32(SAB_HUD_OFFSET + HF.lon_g.offset, 0, true);
