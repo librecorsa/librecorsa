@@ -6134,6 +6134,8 @@ export class DriveSession {
     /** Online race control: when this car last reported a contact with each other car (host clock, ms) */
     const contactReportedAt = new Map<string, number>();
     const localContactSafety = new LocalContactSafety();
+    /** The car's own recoveries seen so far (`CarTelemetry.lostRecoveries`): a new one arms spawn protection */
+    let lostRecoveriesSeen = physics.telemetry.lostRecoveries ?? 0;
     localContactSafety.armSpawnProtection(performance.now());
     /** Contact safety as last judged: its ghost goes out with the car's state (`onlineTail`: the last tail's, online) */
     let localSafety: LocalSafetyState = { ghost: false, reason: null };
@@ -9171,6 +9173,13 @@ export class DriveSession {
           Math.abs(physics.steerAngleNorm) > 0.05 ||
           physics.telemetry.throttle > 0.05 ||
           physics.telemetry.brake > 0.05;
+        // The car's own recovery put it back on the road, stopped (`CarTelemetry.lostRecoveries`): as after a reset,
+        // ghosted until clear of the others, not left solid in their way
+        const lostRecoveries = physics.telemetry.lostRecoveries ?? 0;
+        if (lostRecoveries !== lostRecoveriesSeen) {
+          if (lostRecoveries > 0) localContactSafety.armSpawnProtection(nowMs);
+          lostRecoveriesSeen = lostRecoveries;
+        }
         localSafety = localContactSafety.update({
           nowMs,
           dtS: dtSeconds,

@@ -865,6 +865,11 @@ export interface CarTelemetry {
    * instead of guessing a restart from the lap count or distance.
    */
   runId?: number;
+  /**
+   * How many times the car's own recovery put it back on the road, stopped, after it fell through the world or its
+   * state blew up (F12026CarSim `recoverIfLost`): online the session ghosts the car after one, as after a reset
+   */
+  lostRecoveries?: number;
   /** Live engineering telemetry channels, present while driving the f12026-car or GT3 */
   f12026?: F12026Channels;
   /** Live in-race MFD tuner state (TC1/TC2, 4-ch ABS, Brake Bias/Migration, 3-Phase Diff, ERS/Engine Map) */

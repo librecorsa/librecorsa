@@ -4799,6 +4799,8 @@ export class F12026CarSim implements SimulatorCar {
     if (v.stateIsSane() && v.position.y > refSample.position.y - LOST_BELOW_TRACK_M) return false;
     // On the tyres it had (a set whose state blew up with the rest is replaced: VehiclePhysics.reset)
     this.teleportToDistance(s, 0, 0, true);
+    // (said to the session, which ghosts the car online as after a reset: `CarTelemetry.lostRecoveries`)
+    this.telemetry.lostRecoveries = (this.telemetry.lostRecoveries ?? 0) + 1;
     return true;
   }
 
