@@ -323,7 +323,7 @@ impl WasmSimWorld {
     /// tyre: [front, rear], aeroMap4d, wishbone: [front, rear], drivelineCn, heaveInerter: [front, rear], calibration}`,
     /// as text. `calibration` is what V4 applied to the car: `{physicsModel, identified, calibrated, massKg, lateral,
     /// longitudinal, brakeTorqueNm, cureCompounds, fuelFlow, dragScale,
-    /// aeroKit}`.
+    /// aeroKit, tsParity}`.
     ///
     /// # Errors
     /// A bad index, or no car there.
