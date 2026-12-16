@@ -19,7 +19,7 @@
 //!         setAirDensity {rho}, setWind {windXMs, windZMs}, initTrackEvolution {trackLengthM, baseTrackTempC},
 //!         loadCircuit {json}, setOvertakingRules {carIdx, rules}, setFuelUse {carIdx, on}, setWeather {carIdx, json},
 //!         setTyres {carIdx, json}, setAero {carIdx, json}, setRaceSession {carIdx, json}, setRaceControl {carIdx,
-//!         json}, loadAiTrack {json}, setLiveControls {carIdx, json}, setDamageLevel {carIdx, level}, servicePit {carIdx, json}, v4Coverage {carIdx}, step {steps}, stateHash, stop {zeroForce}   (a `json` is text or the
+//!         json}, loadAiTrack {json}, setLiveControls {carIdx, json}, setDamageLevel {carIdx, level}, servicePit {carIdx, json}, setSky {solarWm2, cloud, humidity, airC}, v4Coverage {carIdx}, step {steps}, stateHash, stop {zeroForce}   (a `json` is text or the
 //!         object itself)
 //! sidecar {type:"ack", id, ...} (step: tickSeq; stateHash: hex; v4Coverage: coverage, the parts of V4 the car
 //!         runs, `SimWorld::v4_coverage_json`'s object) or {type:"error", id, message}
@@ -392,6 +392,10 @@ impl Session {
             }
             "setAirDensity" => {
                 w.set_air_density(num(m, "rho")?);
+                Ok(json!({}))
+            }
+            "setSky" => {
+                w.set_sky(num(m, "solarWm2")?, num(m, "cloud")?, num(m, "humidity")?, num(m, "airC")?)?;
                 Ok(json!({}))
             }
             "setWind" => {

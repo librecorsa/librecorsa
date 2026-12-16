@@ -399,6 +399,15 @@ impl CarSlot {
     }
 }
 
+/// The sky over the circuit ([`SimWorld::set_sky`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Sky {
+    solar_w_m2: f64,
+    cloud: f64,
+    humidity: f64,
+    air_c: f64,
+}
+
 /// What the world does for every car, in the coverage readout: the pit limiter holds the lane's limit under the
 /// command's `PIT_LIMITER`, and the pose's `IN_PIT` is read from the pit lane's surface.
 const WORLD_COVERAGE: &str = r#""pitLimiter":true,"inPit":true"#;
@@ -469,6 +478,9 @@ pub struct SimWorld {
     wake_trails: Box<[LagrangianWakeTrail; MAX_GRID_CARS]>,
     /// The wind over the circuit (m/s, world x and z): every car's air and the wake trails' drift.
     wind_xz: [f64; 2],
+    /// The sky over the circuit for the V4 road's heat ([`Self::set_sky`]); `None`: an overcast, sunless sky at the
+    /// road's base temperature.
+    sky: Option<Sky>,
     /// The track evolution was started by [`Self::load_ai_track`] for a V4 world (not by the caller): a switch to
     /// V3 drops it again.
     evolution_auto: bool,
@@ -524,6 +536,7 @@ impl SimWorld {
             physics_model: PhysicsModel::V4,
             wake_trails: Box::new([LagrangianWakeTrail::default(); MAX_GRID_CARS]),
             wind_xz: [0.0; 2],
+            sky: None,
             evolution_auto: false,
             circuit: None,
             overtaking: [OvertakingRules::None; MAX_GRID_CARS],
@@ -935,6 +948,12 @@ impl SimWorld {
         self.evolution_auto = false;
     }
 
+    /// The live track evolution, while one runs: the rubber, marbles and, in a V4 world, the asphalt's temperatures.
+    #[must_use]
+    pub const fn track_evolution(&self) -> Option<&TrackEvolution> {
+        self.track_evolution.as_ref()
+    }
+
     /// A V4 world with an AI track and no evolution yet starts one over the AI track's lap at
     /// [`DEFAULT_TRACK_TEMP_C`]. V3 worlds never do (the TypeScript sim's races ran without one).
     fn auto_track_evolution(&mut self) {
@@ -966,7 +985,18 @@ impl SimWorld {
             if self.physics_model == PhysicsModel::V4 {
                 let base = e.base_track_temp_c;
                 let wind = lc_math::det64::sqrt(self.wind_xz[0] * self.wind_xz[0] + self.wind_xz[1] * self.wind_xz[1]);
-                let env = AsphaltEnv { water_mm: self.water_mm, wind_ms: wind, ..AsphaltEnv::neutral(base) };
+                let env = match self.sky {
+                    Some(s) => AsphaltEnv {
+                        air_temp_c: s.air_c,
+                        solar_w_m2: s.solar_w_m2,
+                        cloud_cover: s.cloud,
+                        wind_ms: wind,
+                        relative_humidity: s.humidity,
+                        water_mm: self.water_mm,
+                        deep_temp_c: base,
+                    },
+                    None => AsphaltEnv { water_mm: self.water_mm, wind_ms: wind, ..AsphaltEnv::neutral(base) },
+                };
                 e.step_asphalt_thermal(FIXED_DT, &env);
             }
         }
@@ -987,6 +1017,27 @@ impl SimWorld {
         for s in self.slots.iter_mut().filter(|s| self.weather[usize::from(s.car_index)].is_none()) {
             s.vehicle.wind_world = Vec3::new(self.wind_xz[0], 0.0, self.wind_xz[1]);
         }
+    }
+
+    /// The sky over the circuit, for the V4 road's heat from the next step: sunlight on level ground after the cloud
+    /// (`solar_w_m2`, W/m², 0..1500), the cloud cover and the air's relative humidity (0..1), and the air's temperature
+    /// (`air_c`, °C, −60..70). The road's skin takes the sun, gives heat to the sky (clearer and drier is colder) and
+    /// to the air; its deep ground stays at the evolution's base temperature. Until set, the road sits under an
+    /// overcast, sunless sky at its base temperature.
+    ///
+    /// # Errors
+    /// A value not finite or out of its range; the sky stays as it was.
+    pub fn set_sky(&mut self, solar_w_m2: f64, cloud: f64, humidity: f64, air_c: f64) -> Result<(), String> {
+        let check = |x: f64, lo: f64, hi: f64, what: &str| {
+            if x.is_finite() && (lo..=hi).contains(&x) { Ok(x) } else { Err(format!("sky: {what} {x} is not in {lo}..{hi}")) }
+        };
+        self.sky = Some(Sky {
+            solar_w_m2: check(solar_w_m2, 0.0, 1500.0, "solarWm2")?,
+            cloud: check(cloud, 0.0, 1.0, "cloud")?,
+            humidity: check(humidity, 0.0, 1.0, "humidity")?,
+            air_c: check(air_c, -60.0, 70.0, "airC")?,
+        });
+        Ok(())
     }
 
     /// V4: slot `i`'s wake trail.

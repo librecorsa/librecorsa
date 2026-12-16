@@ -202,6 +202,15 @@ impl WasmSimWorld {
         self.world.set_air_density(rho);
     }
 
+    /// The sky over the circuit for the V4 road's heat (`SimWorld::set_sky`): sunlight on level ground after the cloud
+    /// (W/m²), cloud cover and relative humidity (0..1), the air (°C).
+    ///
+    /// # Errors
+    /// A value not finite or out of its range.
+    pub fn set_sky(&mut self, solar_wm2: f64, cloud: f64, humidity: f64, air_c: f64) -> Result<(), JsValue> {
+        self.world.set_sky(solar_wm2, cloud, humidity, air_c).map_err(|e| JsValue::from_str(&e))
+    }
+
     /// The wind over the circuit (m/s, world x and z), for every car without weather of its own.
     pub fn set_wind(&mut self, wind_x_ms: f64, wind_z_ms: f64) {
         self.world.set_wind(wind_x_ms, wind_z_ms);
