@@ -1126,6 +1126,10 @@ export class MultiplayerRace {
       if (call.kind === "dq") this.ownToServe.clear();
       else this.ownToServe.delete(call.clears!);
     }
+    // Out of the race by race control's word (the call every car hears, not this client's own judging): the car is
+    // retired as a driver retires it, ghosted while it says so and then gone, and the player watches. Not one that has
+    // taken the flag already (`retire`)
+    if (call.kind === "dq" || call.kind === "removed") this.retire("race_control");
   }
 
   /**
@@ -1982,7 +1986,7 @@ export class MultiplayerRace {
         compound: p.race.cmp,
         // Retired when the classification closed, or by its driver's own word: that stands even if its packets come back
         dnf: existing?.dnf || (p.race.ret === 1 && p.race.fin === null) || undefined,
-        dnfReason: existing?.dnfReason ?? (p.race.ret === 1 && p.race.fin === null ? "damage" : undefined),
+        dnfReason: existing?.dnfReason ?? (p.race.ret === 1 && p.race.fin === null ? (this.stewards.isOut(p.peerId) ? "race_control" : "damage") : undefined),
       });
       // A room's host books a car its driver retired, as it books a wrecked AI car
       if (p.race.ret === 1 && p.race.fin === null) this.retireCar(p.peerId);
@@ -2103,7 +2107,8 @@ export class MultiplayerRace {
         penaltyS: r.penaltyS || undefined,
         ...(isRoomAiId(r.id) ? { ai: true } : {}),
         ...((r.isPlayer ? this.playerInPit : this.flagState.get(r.id)?.pit) && r.finishTimeS === null && !r.dnf ? { inPit: true } : {}),
-        ...(this.stewards.isOut(r.id) && !r.dnf ? { retired: true } : {}),
+        ...(this.stewards.isOut(r.id) && !r.dnf ? { retired: true, dnfReason: "race_control" as const } : {}),
+        ...(this.stewards.disqualified(r.id) && r.finishTimeS === null ? { dq: true } : {}),
         peerId: r.id,
       };
     });
