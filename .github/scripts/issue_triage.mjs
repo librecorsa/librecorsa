@@ -246,6 +246,50 @@ export function triageIssue({ title = "", body = "", labels = [], authorAssociat
       };
     }
 
+    // 1c-2. A creator whose models aren't accepted, named anywhere in the creator field ("Dave Love Sketchfab")
+    const bannedCreator = rules.bannedCreatorNames.find((name) => ` ${normCreator.replace(/[^\p{L}\p{N}]+/gu, " ")} `.includes(` ${name} `));
+    if (bannedCreator) {
+      const marker = "<!-- librecorsa-triage:banned-creator -->";
+      return {
+        action: "close",
+        reason: "banned-creator",
+        closeReason: "not_planned",
+        addLabels: ["invalid-source"],
+        marker,
+        comment: [
+          marker,
+          "Thanks for the request!",
+          "",
+          "Models from this creator aren't accepted in LibreCorsa.",
+          "",
+          "If you find an Assetto Corsa or rFactor 1/2 mod of it and its modder agrees, feel free to open a new request with their page and reply.",
+        ].join("\n"),
+      };
+    }
+
+    // 1c-3. A car from a 3D model site: a drivable car needs physics, sounds and more, not just a model
+    const isCarRequest =
+      /^car\b/.test(normalizePhrase(sections.get("car or track?") ?? "")) || /^\[car request\]/i.test(titleLower);
+    const modelOnlyHost = linkUrls.map(classifyUrl).find((v) => v.kind === "ok" && matchesDomain(v.host, rules.modelOnlyCarDomains))?.host;
+    if (isCarRequest && modelOnlyHost) {
+      const marker = "<!-- librecorsa-triage:model-only-car -->";
+      return {
+        action: "close",
+        reason: "model-only-car",
+        closeReason: "not_planned",
+        addLabels: ["invalid-source"],
+        marker,
+        comment: [
+          marker,
+          "Thanks for the request!",
+          "",
+          `\`${modelOnlyHost}\` has 3D models only. A car in LibreCorsa also needs physics, sounds and other files, so a model on its own can't be added.`,
+          "",
+          "If you find an Assetto Corsa or rFactor 1/2 mod of this car and its modder agrees, open a new request with the mod's page and their reply.",
+        ].join("\n"),
+      };
+    }
+
     // 1d. Missing model URL
     if (linkUrls.length === 0) {
       const marker = "<!-- librecorsa-triage:missing-link -->";
