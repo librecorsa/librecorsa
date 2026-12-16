@@ -881,6 +881,11 @@ export class V4PlaySession {
     return this.leadS;
   }
 
+  /** Car 0's pose in the pose frames is the car as last placed (no spawn on its way, none waiting to be read) */
+  get carPoseLive(): boolean {
+    return this.ready && !this.poseHidden && this.poseBarrier === null;
+  }
+
   /**
    * Car 0's world velocity (m/s) as the sim last published it, into `vel`: false (nothing written) while V4 does not
    * drive the drawn car or the pose carries no finite velocity. For the camera, alongside `drawnPose()`
