@@ -88,6 +88,7 @@
 //! | liana | crank torque data, ×0.92 | 76.0 | 6200 | 82.6 kW, 6500 rpm |
 //! | vw-scirocco-gtx | crank torque data, ×0.92 | 105.2 | config's | 114.4 kW |
 //! | bmw-m1-procar | ×1.046 | 345.8 (470 PS, the maker's) | config's | 330.6 kW |
+//! | ligier-jsp4 | ×1.045 | 283.2 (385 hp, the maker's) | config's | 271.0 kW |
 //!
 //! The Suzuki Liana's is **this model's own fit** (17 Dec 2026) to its published figures, the 1.6 sedan of 2004–07
 //! with the 5-speed manual: 78 kW, 0–100 km/h in 11.7 s, 175 km/h, kerb weight 1125 kg [cars-data.com, "Suzuki
@@ -169,7 +170,6 @@
 //! | mtr-496r | +0.43 % | 298.8, 298.8 | none |
 //! | nissan-r32-jtcc | +0.30 % | 303.6, 303.5 | none |
 //! | nissan-r33-jgtc | +0.21 % | 272.9, 273.0 | none |
-//! | ligier-jsp4 | +0.18 % | 255.8, 255.4 | none |
 //! | copa-montana | +0.13 % | 243.7, 243.6 | none |
 //! | audi-r8-hit | +0.01 % | 314.9, 315.0 | none |
 //! | vanwall-680 | +0.49 % | 340.9, 340.8 | WEC Sebring 2023, met |
@@ -613,6 +613,10 @@ pub fn power_scale(car_id: &str) -> Option<f64> {
         // as its 277 hp for the road M1's 277 PS), so 345.7 kW, against its data's 330.6 kW peak at 9250 rpm. Its torque
         // then 381 Nm at 7000 against the 390 Nm others give (Wikipedia, BMW M88)
         "bmw-m1-procar" => Some(1.046),
+        // 385 hp with 7000 rpm the most, the maker's figure for the current JS P4 (Ligier Automotive, technical sheet,
+        // https://ligierautomotive.com/en/vehicles/sports-prototypes/ligier-js-p4; the car the data names, 385 hp), taken
+        // as PS (283.2 kW), against its data's 271.0 kW peak; its weight, 920 kg, is the config's 995 with a driver
+        "ligier-jsp4" => Some(1.045),
         _ => None,
     }
 }
@@ -718,7 +722,6 @@ pub fn ts_parity(car_id: &str) -> bool {
         "mtr-496r"
             | "nissan-r32-jtcc"
             | "nissan-r33-jgtc"
-            | "ligier-jsp4"
             | "copa-montana"
             | "audi-r8-hit"
             | "nissan-gtr-gt1"

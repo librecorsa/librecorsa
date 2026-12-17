@@ -368,7 +368,7 @@ fn the_scirocco_runs_its_makers_power_tyres_weight_and_drag_on_v4_only() {
 #[test]
 fn the_published_power_cars_run_it_on_v4_only() {
     // Car, scale on the curve (to the maker's published peak)
-    const CARS: &[(&str, f64)] = &[("bmw-m1-procar", 1.046)];
+    const CARS: &[(&str, f64)] = &[("bmw-m1-procar", 1.046), ("ligier-jsp4", 1.045)];
     for &(id, k) in CARS {
         assert_eq!((power_scale(id), crank_torque_data(id), ts_parity(id)), (Some(k), false, false), "{id}");
         let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
@@ -436,11 +436,10 @@ fn the_orecas_tyre_holds_its_grip_past_4_kn_on_v4_only() {
 }
 
 /// The cars checked on V4 against the TS model with nothing needed (the module's **TS parity, no factor**).
-const TS_PARITY: [&str; 14] = [
+const TS_PARITY: [&str; 13] = [
     "mtr-496r",
     "nissan-r32-jtcc",
     "nissan-r33-jgtc",
-    "ligier-jsp4",
     "copa-montana",
     "audi-r8-hit",
     "nissan-gtr-gt1",
