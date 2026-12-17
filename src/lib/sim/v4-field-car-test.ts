@@ -180,6 +180,33 @@ check("6. a teleport places V4's car", places.length === 2 && places[1] === 3);
   const bare = { teleportToDistance: () => undefined } as unknown as SimulatorCar;
   followPlacements(bare, () => void calls.push("x"));
   check("10. a car with no restorePose is left without one", bare.restorePose === undefined);
+  // The grid (a race's slot, online too: standing, or rolling with the field's size) and the teleports
+  const placer = {
+    tag: "ts",
+    resetToStartGrid(this: { tag: string }, ...a: unknown[]) {
+      calls.push(`grid ${this.tag} ${a.join(",")}`);
+    },
+    teleportToDistance(this: { tag: string }, ...a: unknown[]) {
+      calls.push(`dist ${this.tag} ${a.join(",")}`);
+    },
+    teleportToTurn(this: { tag: string }, n: number) {
+      calls.push(`turn ${this.tag} ${n}`);
+    },
+  } as unknown as SimulatorCar;
+  quiet = false;
+  calls.length = 0;
+  followPlacements(placer, () => void calls.push("placed"), () => quiet);
+  placer.resetToStartGrid(true, 5, 12, true);
+  check("10. a grid slot (rolling, slot 5 of 12, the race's start): the car's own, its arguments, then V4's car 0 follows", calls.join("|") === "grid ts true,5,12,true|placed", calls.join("|"));
+  calls.length = 0;
+  placer.teleportToDistance(1500, 0, 0, true);
+  placer.teleportToTurn(3);
+  check("10. a teleport to a distance or a turn: the car's own, then V4's car 0 follows", calls.join("|") === "dist ts 1500,0,0,true|placed|turn ts 3|placed", calls.join("|"));
+  calls.length = 0;
+  quiet = true;
+  placer.resetToStartGrid(false);
+  placer.teleportToDistance(10);
+  check("10. during a world restore: placed, no respawn", calls.join("|") === "grid ts false|dist ts 10", calls.join("|"));
 }
 
 // 11. The session's car the worker drives (sim-host.ts `adopt`, a Proxy over the page's twin): its restorePose is followed
@@ -199,6 +226,23 @@ check("6. a teleport places V4's car", places.length === 2 && places[1] === 3);
   check("11. the twin keeps its own restorePose", twin.restorePose === own);
   twin.restorePose!({ x: at.position.x, z: at.position.z, yawRad: 0, speedMs: 0, s: 300 });
   check("11. the twin put where the worker's car is: no respawn, nothing sent", placed === 1 && posted.filter((c) => c.type === "call" && c.name === "restorePose").length === 1);
+  // A race's grid slot (LibreCorsaSimulator.tsx's online start: rolling, the field's size) and the teleports, on the
+  // worker's car: each goes to the worker once and V4's car 0 follows each
+  const twinGrid = twin.resetToStartGrid;
+  const twinDist = twin.teleportToDistance;
+  posted.length = 0;
+  placed = 0;
+  remote.car.resetToStartGrid(true, 3, 8, true);
+  const gridSent = posted.filter((c) => c.type === "call" && c.name === "resetToStartGrid");
+  check("11. a grid slot on the worker's car: V4's car 0 follows", placed === 1, `${placed}`);
+  check("11. the grid slot goes to the worker once, with its arguments", gridSent.length === 1 && JSON.stringify((gridSent[0] as { args?: unknown[] }).args) === JSON.stringify([true, 3, 8, true]), JSON.stringify(gridSent));
+  remote.car.teleportToDistance(900, 0, 0, true);
+  const distSent = posted.filter((c) => c.type === "call" && c.name === "teleportToDistance").length;
+  check("11. a teleport on the worker's car: sent once, V4's car 0 follows", placed === 2 && distSent === 1, `${placed} ${distSent}`);
+  check("11. the twin keeps its own grid and teleport", twin.resetToStartGrid === twinGrid && twin.teleportToDistance === twinDist);
+  twin.teleportToDistance(900, 0, 0, true);
+  twin.resetToStartGrid(false);
+  check("11. the twin placing itself: no respawn, nothing sent", placed === 2 && posted.filter((c) => c.type === "call").length === 2);
 }
 
 // 7. What following allocates a frame (the field steps 19 of these every frame)

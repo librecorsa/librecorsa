@@ -192,16 +192,39 @@ export class V4FieldPlayerCar extends V4FieldCar {
 }
 
 /**
- * The session's own car under V4: every `restorePose` of it (a tow to the pits, a rejoin, a room qualifying's pit box)
- * is followed by `placed()`, V4's car 0 put where the TS car now is, so no caller of the session's has to remember it.
- * Not while `quiet()` (a flashback that brings V4's whole world back, car 0 with it). A car with no `restorePose` is left
- * as it is (its callers teleport it, and say so themselves)
+ * The session's own car under V4: every placement of it is followed by `placed()`, V4's car 0 put where the TS car now
+ * is, so no caller of the session's has to remember it: `restorePose` (a tow to the pits, a rejoin, a room qualifying's
+ * pit box), `resetToStartGrid` (a race's grid slot, standing or in a rolling formation, online too), `teleportToDistance`
+ * (a pits order with no pit lane, a tow with no grid slot) and `teleportToTurn`. Not while `quiet()` (a flashback that
+ * brings V4's whole world back, car 0 with it). A placement the car does not have is left as it is
  */
 export function followPlacements(car: SimulatorCar, placed: () => void, quiet: () => boolean = () => false): void {
   const own = car.restorePose;
-  if (!own) return;
-  car.restorePose = (pose) => {
-    own.call(car, pose);
-    if (!quiet()) placed();
-  };
+  if (own) {
+    car.restorePose = (pose) => {
+      own.call(car, pose);
+      if (!quiet()) placed();
+    };
+  }
+  const grid = car.resetToStartGrid;
+  if (grid) {
+    car.resetToStartGrid = (...args) => {
+      grid.apply(car, args);
+      if (!quiet()) placed();
+    };
+  }
+  const toDistance = car.teleportToDistance;
+  if (toDistance) {
+    car.teleportToDistance = (...args) => {
+      toDistance.apply(car, args);
+      if (!quiet()) placed();
+    };
+  }
+  const toTurn = car.teleportToTurn;
+  if (toTurn) {
+    car.teleportToTurn = (...args) => {
+      toTurn.apply(car, args);
+      if (!quiet()) placed();
+    };
+  }
 }
