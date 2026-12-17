@@ -65,7 +65,12 @@ fn js_err(e: &lc_ai::WorldError) -> JsValue {
 #[wasm_bindgen]
 pub struct WasmSimWorld {
     world: lc_ai::SimWorld,
+    /// Flashback's snapshots (empty until saved).
+    snapshots: lc_ai::world::SnapshotRing,
 }
+
+/// The ring's slots until the page sets another count: the tiered ring's 60 + 80.
+pub const DEFAULT_SNAPSHOT_SLOTS: usize = 140;
 
 impl Default for WasmSimWorld {
     fn default() -> Self {
@@ -79,13 +84,13 @@ impl WasmSimWorld {
     #[wasm_bindgen(constructor)]
     #[must_use]
     pub fn new() -> Self {
-        Self { world: lc_ai::SimWorld::on_flat_ground() }
+        Self { world: lc_ai::SimWorld::on_flat_ground(), snapshots: lc_ai::world::SnapshotRing::new(DEFAULT_SNAPSHOT_SLOTS) }
     }
 
     /// An empty world on flat ground at y = 0 whose cars run the V3 physics.
     #[must_use]
     pub fn new_v3() -> Self {
-        Self { world: lc_ai::SimWorld::on_flat_ground_v3() }
+        Self { world: lc_ai::SimWorld::on_flat_ground_v3(), snapshots: lc_ai::world::SnapshotRing::new(DEFAULT_SNAPSHOT_SLOTS) }
     }
 
     /// The circuit's ground (`LCTG` v1).
@@ -396,6 +401,52 @@ impl WasmSimWorld {
     /// No car or driver there, or a mode past 2.
     pub fn set_car_hold(&mut self, car_idx: u32, mode: u32, release_in_steps: u32) -> Result<(), JsValue> {
         self.world.set_car_hold(car_idx as usize, mode, release_in_steps).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Flashback's slots (140 until set; empty ones cost nothing).
+    #[must_use]
+    pub fn snapshot_capacity(&self) -> u32 {
+        u32::try_from(self.snapshots.capacity()).unwrap_or(u32::MAX)
+    }
+
+    /// Makes the ring `slots` slots (at most 1024): the snapshots past it are freed, the rest kept. A weak device
+    /// asks for fewer.
+    ///
+    /// # Errors
+    /// Over 1024 slots; nothing changes.
+    pub fn snapshot_set_capacity(&mut self, slots: u32) -> Result<(), JsValue> {
+        self.snapshots.set_capacity(slots as usize).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Saves the whole world into `slot` (over what was there; between step batches) and returns the step saved.
+    ///
+    /// # Errors
+    /// A slot past the capacity; nothing changes.
+    #[allow(clippy::cast_precision_loss)]
+    pub fn snapshot_save(&mut self, slot: u32) -> Result<f64, JsValue> {
+        self.snapshots.save(slot as usize, &self.world).map(|s| s as f64).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Puts the world back to the snapshot in `slot` and returns its step; the slot keeps it. The poses, HUD and
+    /// field frame are written again on the next step.
+    ///
+    /// # Errors
+    /// A slot past the capacity or an empty one; nothing changes.
+    #[allow(clippy::cast_precision_loss)]
+    pub fn snapshot_restore(&mut self, slot: u32) -> Result<f64, JsValue> {
+        self.snapshots.restore(slot as usize, &mut self.world).map(|s| s as f64).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// The step saved in `slot`, or −1 when it is empty or past the capacity.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn snapshot_step(&self, slot: u32) -> f64 {
+        self.snapshots.step_of(slot as usize).map_or(-1.0, |s| s as f64)
+    }
+
+    /// Frees every snapshot (a session's end); the capacity stays.
+    pub fn snapshot_clear(&mut self) {
+        self.snapshots.clear();
     }
 
     /// Grid place `car_idx`'s driver on the page's racecraft alone (`on`) or its own (`SimWorld::set_page_racecraft`).

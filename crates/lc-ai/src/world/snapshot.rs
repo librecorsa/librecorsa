@@ -6,18 +6,41 @@
 
 use super::SimWorld;
 
+/// The most slots a ring may have.
+pub const MAX_SNAPSHOT_SLOTS: usize = 1024;
+
 /// The page's snapshot slots. The page owns the map from race time to slot (its tiered ring: the last minute a
-/// second apart, older ones wider); this only keeps what was saved where.
+/// second apart, older ones wider); this only keeps what was saved where. An empty slot costs a pointer: a slot's
+/// world is allocated when it is first saved and freed by [`Self::clear`] or a smaller capacity.
 #[derive(Debug, Default)]
 pub struct SnapshotRing {
-    slots: Vec<Option<SimWorld>>,
+    slots: Vec<Option<Box<SimWorld>>>,
 }
 
 impl SnapshotRing {
-    /// `capacity` empty slots.
+    /// `capacity` empty slots (at most [`MAX_SNAPSHOT_SLOTS`]).
     #[must_use]
     pub fn new(capacity: usize) -> Self {
-        Self { slots: (0..capacity).map(|_| None).collect() }
+        Self { slots: (0..capacity.min(MAX_SNAPSHOT_SLOTS)).map(|_| None).collect() }
+    }
+
+    /// Makes the ring `capacity` slots: the slots past it are freed, new ones are empty, the rest keep what they hold.
+    ///
+    /// # Errors
+    /// More than [`MAX_SNAPSHOT_SLOTS`]; nothing changes.
+    pub fn set_capacity(&mut self, capacity: usize) -> Result<(), String> {
+        if capacity > MAX_SNAPSHOT_SLOTS {
+            return Err(format!("snapshot: {capacity} slots is more than {MAX_SNAPSHOT_SLOTS}"));
+        }
+        self.slots.truncate(capacity);
+        self.slots.shrink_to_fit();
+        self.slots.resize_with(capacity, || None);
+        Ok(())
+    }
+
+    /// Frees every snapshot; the capacity stays.
+    pub fn clear(&mut self) {
+        self.slots.fill(None);
     }
 
     /// The number of slots.
@@ -35,7 +58,7 @@ impl SnapshotRing {
     /// The step saved in `slot`, if any.
     #[must_use]
     pub fn step_of(&self, slot: usize) -> Option<u64> {
-        self.slots.get(slot).and_then(Option::as_ref).map(SimWorld::steps)
+        self.slots.get(slot).and_then(Option::as_ref).map(|w| w.steps())
     }
 
     /// Saves `world` into `slot` (over what was there) and returns its step.
@@ -45,7 +68,7 @@ impl SnapshotRing {
     pub fn save(&mut self, slot: usize, world: &SimWorld) -> Result<u64, String> {
         let cap = self.slots.len();
         let s = self.slots.get_mut(slot).ok_or_else(|| format!("snapshot: slot {slot} is not 0..{cap}"))?;
-        let mut snap = world.clone();
+        let mut snap = Box::new(world.clone());
         // A test's recording of field commands is not the world's
         snap.field_cmd_log = None;
         *s = Some(snap);
@@ -65,7 +88,7 @@ impl SnapshotRing {
             .as_ref()
             .ok_or_else(|| format!("snapshot: slot {slot} is empty"))?;
         let log = world.field_cmd_log.take();
-        *world = snap.clone();
+        world.clone_from(snap);
         world.field_cmd_log = log;
         Ok(world.steps())
     }

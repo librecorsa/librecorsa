@@ -180,8 +180,30 @@ fn one_snapshot_of_twenty_cars_and_the_tiered_ring() {
         #[allow(clippy::cast_precision_loss)]
         let (kb, ring_mb) = (one as f64 / 1024.0, (one + rest) as f64 / (1024.0 * 1024.0));
         eprintln!("{lap_km:.1} km lap: one 20-car snapshot {kb:.0} KiB on the heap; 140 slots {ring_mb:.1} MiB");
-        // 17 Dec: 2,090 KiB at either length (each car about 34 KiB inline, 43 KiB of config, 20 KiB of tyre and
+        // 17 Dec: 2,149 KiB at either length (the world itself about 59 KiB, each car about 34 KiB inline, 43 KiB of config, 20 KiB of tyre and
         // wing tables; the aero map, the bump tables and the AI track are shared). The bound is this model's own.
         assert!(one < 5 << 19, "one snapshot under 2.5 MiB: {kb:.0} KiB");
     }
+}
+
+#[test]
+fn a_smaller_ring_frees_its_old_slots_and_clear_frees_them_all() {
+    let _one = serial();
+    let w = race(300.0);
+    let mut ring = SnapshotRing::new(140);
+    for k in [0, 59, 60, 139] {
+        ring.save(k, &w).unwrap();
+    }
+    assert_eq!(ring.used(), 4);
+    // A weak device: 100 slots, the old points 30 s apart
+    ring.set_capacity(100).unwrap();
+    assert_eq!((ring.capacity(), ring.used()), (100, 3));
+    assert_eq!(ring.step_of(60), Some(w.steps()));
+    assert!(ring.save(100, &w).is_err());
+    ring.set_capacity(120).unwrap();
+    assert_eq!((ring.capacity(), ring.used(), ring.step_of(110)), (120, 3, None));
+    assert!(ring.set_capacity(lc_ai::world::MAX_SNAPSHOT_SLOTS + 1).is_err());
+    assert_eq!(ring.capacity(), 120);
+    ring.clear();
+    assert_eq!((ring.capacity(), ring.used()), (120, 0));
 }
