@@ -8468,7 +8468,7 @@ export class DriveSession {
             }
           }
         }
-        // (a car put down in its box, for qualifying, by a tow or a rejoin, stays there until the driver gives throttle: `BoxHold`)
+        // (a car put down in its box, for qualifying, by a tow, a rejoin or race control, stays there until the driver gives throttle: `BoxHold`)
         boxHold.filter(inputs, physics.aiAutopilot, pitStop.controlsLocked);
         const rollingPaceMs =
           !physics.telemetry.pitLane && physics.telemetry.race?.phase === "racing"
@@ -9036,6 +9036,7 @@ export class DriveSession {
               const lane = pitStop.lane;
               const raceT = mpFrame?.raceTimeS ?? 0;
               if (box && lane && physics.restorePose) {
+                boxHold.held = true;
                 const boxS = lane.trackSAt(box.laneM);
                 const L = track.totalLengthM;
                 const back = (((physics.sMeters - boxS) % L) + L) % L;
