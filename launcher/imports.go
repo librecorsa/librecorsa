@@ -445,8 +445,8 @@ func detectFolder(t importTree, dir string) (kind, file string) {
 	}
 	kn5 := len(withExt(".kn5")) > 0
 
-	// Assetto Corsa car: its data (packed or not) and its model
-	if data := findDir("data"); kn5 && (has("data.acd") || (data != "" && regularIn(joinItemPath(dir, data), "car.ini"))) {
+	// Assetto Corsa car: its data (packed or not) and its model (local or in a referenced sibling car folder)
+	if data := findDir("data"); (has("data.acd") || (data != "" && regularIn(joinItemPath(dir, data), "car.ini"))) && (kn5 || acCarHasSiblingModel(t, dir)) {
 		return kindACCar, ""
 	}
 	// Assetto Corsa circuit: its model (or the list of its models) and its page in the game's menu, in ui/ or in a
@@ -480,6 +480,228 @@ func detectFolder(t importTree, dir string) (kind, file string) {
 		}
 	}
 	return kindUnknown, ""
+}
+
+var (
+	acParentName = regexp.MustCompile(`^[\w.-]+$`)
+	acParentRe   = regexp.MustCompile(`"parent"\s*:\s*"([^"]+)"`)
+)
+
+// acCarHasSiblingModel reports whether an AC car folder without a local .kn5 references a valid sibling car folder
+// (via data/lods.ini or ui/ui_car.json parent) that holds its .kn5 model in the same parent folder of t.
+func acCarHasSiblingModel(t importTree, dir string) bool {
+	if dir == "" {
+		return false
+	}
+	parentDir := path.Dir(dir)
+	if parentDir == "." {
+		parentDir = ""
+	}
+	self := path.Base(dir)
+	siblings := t.list(parentDir)
+	findSibling := func(name string) string {
+		if !validImportName(name) || strings.EqualFold(name, self) {
+			return ""
+		}
+		for _, e := range siblings {
+			if e.dir && strings.EqualFold(e.name, name) && validImportName(e.name) {
+				return joinItemPath(parentDir, e.name)
+			}
+		}
+		return ""
+	}
+	if sib, relKn5, ok := parseLod0Sibling(acLod0File(t, dir)); ok {
+		if sibDir := findSibling(sib); sibDir != "" && treeHasRegularPath(t, sibDir, relKn5) {
+			return true
+		}
+	}
+	if parent := acParentSibling(t, dir); parent != "" {
+		if sibDir := findSibling(parent); sibDir != "" {
+			for _, e := range t.list(sibDir) {
+				if e.regular && strings.EqualFold(path.Ext(e.name), ".kn5") {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// acCarSiblingRefs returns the deduplicated sibling car folder names referenced by an AC car folder's data/lods.ini
+// or ui/ui_car.json parent field.
+func acCarSiblingRefs(t importTree, dir string) []string {
+	self := path.Base(dir)
+	var out []string
+	add := func(name string) {
+		if !validImportName(name) || strings.EqualFold(name, self) {
+			return
+		}
+		for _, prev := range out {
+			if strings.EqualFold(prev, name) {
+				return
+			}
+		}
+		out = append(out, name)
+	}
+	if sib, _, ok := parseLod0Sibling(acLod0File(t, dir)); ok {
+		add(sib)
+	}
+	if parent := acParentSibling(t, dir); parent != "" {
+		add(parent)
+	}
+	return out
+}
+
+// acLod0File reads [LOD_0] FILE from data/lods.ini inside dir, or "" if absent.
+func acLod0File(t importTree, dir string) string {
+	dataDir := ""
+	for _, e := range t.list(dir) {
+		if e.dir && strings.EqualFold(e.name, "data") {
+			dataDir = joinItemPath(dir, e.name)
+			break
+		}
+	}
+	if dataDir == "" {
+		return ""
+	}
+	lodsPath := ""
+	for _, e := range t.list(dataDir) {
+		if e.regular && strings.EqualFold(e.name, "lods.ini") {
+			lodsPath = joinItemPath(dataDir, e.name)
+			break
+		}
+	}
+	if lodsPath == "" {
+		return ""
+	}
+	raw := t.head(lodsPath, 64*1024)
+	if len(raw) == 0 {
+		return ""
+	}
+	inLod0 := false
+	for line := range strings.SplitSeq(strings.TrimPrefix(string(raw), "\xef\xbb\xbf"), "\n") {
+		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+		if i := strings.IndexAny(line, ";"); i >= 0 {
+			line = strings.TrimSpace(line[:i])
+		}
+		if i := strings.Index(line, "//"); i >= 0 {
+			line = strings.TrimSpace(line[:i])
+		}
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			inLod0 = strings.EqualFold(strings.TrimSpace(line[1:len(line)-1]), "LOD_0")
+			continue
+		}
+		if !inLod0 {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if ok && strings.EqualFold(strings.TrimSpace(k), "FILE") {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+// parseLod0Sibling parses a lods.ini FILE value that points to a .kn5 inside a sibling car folder
+// ("../<sibling>/<rel>.kn5"), rejecting absolute paths, drive letters, and deeper ".." traversal.
+func parseLod0Sibling(file string) (sibling, relKn5 string, ok bool) {
+	p := strings.ReplaceAll(strings.TrimSpace(file), `\`, "/")
+	if p == "" || !strings.EqualFold(path.Ext(p), ".kn5") {
+		return "", "", false
+	}
+	if strings.HasPrefix(p, "/") || (len(p) >= 2 && p[1] == ':') || strings.ContainsRune(p, 0) {
+		return "", "", false
+	}
+	var segs []string
+	for seg := range strings.SplitSeq(p, "/") {
+		if seg == "" || seg == "." {
+			continue
+		}
+		segs = append(segs, seg)
+	}
+	if len(segs) < 3 || segs[0] != ".." {
+		return "", "", false
+	}
+	sib := segs[1]
+	if !validImportName(sib) {
+		return "", "", false
+	}
+	for _, seg := range segs[2:] {
+		if seg == ".." || !validImportName(seg) {
+			return "", "", false
+		}
+	}
+	return sib, strings.Join(segs[2:], "/"), true
+}
+
+// acParentSibling reads "parent" from ui/ui_car.json inside dir, returning it only when it is a safe folder name.
+func acParentSibling(t importTree, dir string) string {
+	uiDir := ""
+	for _, e := range t.list(dir) {
+		if e.dir && strings.EqualFold(e.name, "ui") {
+			uiDir = joinItemPath(dir, e.name)
+			break
+		}
+	}
+	if uiDir == "" {
+		return ""
+	}
+	uiPath := ""
+	for _, e := range t.list(uiDir) {
+		if e.regular && strings.EqualFold(e.name, "ui_car.json") {
+			uiPath = joinItemPath(uiDir, e.name)
+			break
+		}
+	}
+	if uiPath == "" {
+		return ""
+	}
+	raw := bytes.TrimPrefix(t.head(uiPath, 256*1024), []byte("\xef\xbb\xbf"))
+	if len(raw) == 0 {
+		return ""
+	}
+	var doc struct {
+		Parent string `json:"parent"`
+	}
+	parent := ""
+	if err := json.Unmarshal(raw, &doc); err == nil {
+		parent = strings.TrimSpace(doc.Parent)
+	} else if m := acParentRe.FindSubmatch(raw); len(m) == 2 {
+		parent = strings.TrimSpace(string(m[1]))
+	}
+	if parent == "" || !validImportName(parent) || !acParentName.MatchString(parent) {
+		return ""
+	}
+	return parent
+}
+
+// treeHasRegularPath reports whether rel (forward-slash segments) resolves case-insensitively to a regular file under dir.
+func treeHasRegularPath(t importTree, dir, rel string) bool {
+	segs := strings.Split(rel, "/")
+	cur := dir
+	for i, seg := range segs {
+		last := i == len(segs)-1
+		found := ""
+		for _, e := range t.list(cur) {
+			if strings.EqualFold(e.name, seg) {
+				if last && e.regular {
+					return true
+				}
+				if !last && e.dir {
+					found = joinItemPath(cur, e.name)
+					break
+				}
+			}
+		}
+		if found == "" {
+			return false
+		}
+		cur = found
+	}
+	return false
 }
 
 // describeUnknown says what a download with no circuit or car in it holds instead, from what Assetto Corsa downloads

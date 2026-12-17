@@ -284,3 +284,57 @@ func TestClearWork(t *testing.T) {
 		t.Error("a working folder outside the converter was taken")
 	}
 }
+
+func TestDetectACCarSiblingVariants(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		// Multi-car pack with a base car and variants sharing its model via lods.ini or ui_car.json parent
+		"pack/content/cars/base_car/data.acd":                    "acd",
+		"pack/content/cars/base_car/base_car.kn5":                "kn5",
+		"pack/content/cars/base_car/ui/ui_car.json":              `{"name":"Base"}`,
+		"pack/content/cars/variant_lods/data/car.ini":            "[HEADER]",
+		"pack/content/cars/variant_lods/data/lods.ini":           "[LOD_0]\nFILE=../base_car/base_car.kn5 ; shared\n",
+		"pack/content/cars/variant_parent/data.acd":              "acd",
+		"pack/content/cars/variant_parent/ui/ui_car.json":        "{\"name\":\"Variant\",\n\"parent\":\"base_car\"}",
+		"pack/content/cars/missing_sib/data/car.ini":             "[HEADER]",
+		"pack/content/cars/missing_sib/data/lods.ini":            "[LOD_0]\nFILE=../no_such_car/base_car.kn5\n",
+		"pack/content/cars/traversal_sib/data/car.ini":           "[HEADER]",
+		"pack/content/cars/traversal_sib/data/lods.ini":          "[LOD_0]\nFILE=../../outside/base_car.kn5\n",
+		// Standalone car update referencing a missing parent must stay unknown and keep the car-update message
+		"update_only/content/cars/car_upd/data.acd":              "acd",
+		"update_only/content/cars/car_upd/ui/ui_car.json":        `{"parent":"base_car"}`,
+		// Symlinked sibling must not be followed
+		"linked_pack/content/cars/variant_link/data/car.ini":     "[HEADER]",
+		"linked_pack/content/cars/variant_link/data/lods.ini":    "[LOD_0]\nFILE=../base_car/base_car.kn5\n",
+		"outside_base/base_car.kn5":                              "kn5",
+	})
+	if err := os.Symlink(filepath.Join(dir, "outside_base"), filepath.Join(dir, "linked_pack", "content", "cars", "base_car")); err != nil {
+		t.Logf("no symlinks here: %v", err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	sc := newArchiveScanner(dir, nil)
+	pack := detectImport(root, "pack", []string{kindACCar}, sc, time.Now().Add(5*time.Second))
+	var names []string
+	for _, it := range pack.Items {
+		if it.Kind != kindACCar {
+			t.Errorf("pack item %+v: want %s", it, kindACCar)
+		}
+		names = append(names, it.Name)
+	}
+	wantNames := []string{"base_car", "variant_lods", "variant_parent"}
+	if strings.Join(names, ",") != strings.Join(wantNames, ",") {
+		t.Errorf("pack items = %v, want %v", names, wantNames)
+	}
+	upd := detectImport(root, "update_only", []string{kindACCar}, sc, time.Now().Add(5*time.Second))
+	if len(upd.Items) != 0 || !strings.Contains(upd.Problem, "a car's data but not its model") {
+		t.Errorf("update_only: %+v, want car-update problem", upd)
+	}
+	linked := detectImport(root, "linked_pack", []string{kindACCar}, sc, time.Now().Add(5*time.Second))
+	if len(linked.Items) != 0 {
+		t.Errorf("linked_pack: detected %+v through symlinked sibling", linked.Items)
+	}
+}

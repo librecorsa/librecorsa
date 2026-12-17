@@ -104,9 +104,12 @@ def line_chain(j, b, W, ni):
     deg = np.array([len(a) for a in adj])
     if (deg > 2).any():
         raise SystemExit(f"{node.get('name')} branches at {int((deg > 2).sum())} vertices: it must be one line")
+    active = np.nonzero(deg > 0)[0]
+    if len(active) == 0:
+        raise SystemExit(f"{node.get('name')} has no loose edges: export with Data > Mesh > Loose Edges on")
     ends = np.nonzero(deg == 1)[0]
     closed = len(ends) == 0
-    cur = 0 if closed else int(ends[0])
+    cur = int(active[0]) if closed else int(ends[0])
     order, prev = [cur], -1
     while True:
         nxt = [k for k in adj[cur] if k != prev]

@@ -204,7 +204,7 @@ const baseManifest = (): Record<string, unknown> => ({
 
 // --- Zip reader ---
 function makeZip(
-  files: { path: string; data: Uint8Array; deflate?: boolean; crcOverride?: number; sizeOverride?: number }[],
+  files: { path: string; rawName?: Uint8Array; flags?: number; data: Uint8Array; deflate?: boolean; crcOverride?: number; sizeOverride?: number }[],
   comment = new Uint8Array(),
 ): Uint8Array {
   const enc = new TextEncoder();
@@ -212,7 +212,8 @@ function makeZip(
   const centrals: Uint8Array[] = [];
   let offset = 0;
   for (const f of files) {
-    const name = enc.encode(f.path);
+    const name = f.rawName ?? enc.encode(f.path);
+    const flags = f.flags ?? 0;
     const body = f.deflate ? new Uint8Array(deflateRawSync(f.data)) : f.data;
     const crc = f.crcOverride ?? crc32(f.data);
     const size = f.sizeOverride ?? f.data.length;
@@ -220,6 +221,7 @@ function makeZip(
     const lv = new DataView(local.buffer);
     lv.setUint32(0, 0x04034b50, true);
     lv.setUint16(4, 20, true);
+    lv.setUint16(6, flags, true);
     lv.setUint16(8, f.deflate ? 8 : 0, true);
     lv.setUint32(14, crc, true);
     lv.setUint32(18, body.length, true);
@@ -232,6 +234,7 @@ function makeZip(
     cv.setUint32(0, 0x02014b50, true);
     cv.setUint16(4, 20, true);
     cv.setUint16(6, 20, true);
+    cv.setUint16(8, flags, true);
     cv.setUint16(10, f.deflate ? 8 : 0, true);
     cv.setUint32(16, crc, true);
     cv.setUint32(20, body.length, true);
@@ -303,6 +306,20 @@ async function zipChecks(): Promise<void> {
   check("a comment holding the end record's signature doesn't hide the archive", Array.isArray(fromCommented) && fromCommented.length === 1, Array.isArray(fromCommented) ? "" : String(fromCommented));
   const fromBlob = await readZip(new Blob([zip as Uint8Array<ArrayBuffer>]));
   check("the archive reads from a file (Blob) as from bytes", fromBlob.length === 2 && new TextDecoder().decode(await fromBlob[0].read()) === '{"a":1}');
+
+  // CP437 legacy filenames (bit 11 unset) and UTF-8 filenames (bit 11 set, with CP437 fallback on invalid UTF-8)
+  const cp437Name = new Uint8Array([0x9a, 0x6e, 0x8b, 0x63, 0x6f, 0x64, 0x65, 0x2f, 0x63, 0x61, 0x66, 0x82, 0x2d, 0xe1, 0x2d, 0xb3, 0x2e, 0x6a, 0x73, 0x6f, 0x6e]);
+  const utf8Name = new TextEncoder().encode("Ünïcode/café.json");
+  const badUtf8Flagged = new Uint8Array([0x63, 0x61, 0x66, 0x82, 0x2e, 0x6a, 0x73, 0x6f, 0x6e]);
+  const cpZip = makeZip([
+    { path: "cp437", rawName: cp437Name, flags: 0, data: small },
+    { path: "utf8", rawName: utf8Name, flags: 0x800, data: small },
+    { path: "fallback", rawName: badUtf8Flagged, flags: 0x800, data: small },
+  ]);
+  const cpEntries = await readZip(cpZip);
+  check("legacy zip filenames (bit 11 unset) decode as CP437", cpEntries[0]?.path === "Ünïcode/café-ß-│.json", cpEntries[0]?.path);
+  check("UTF-8 zip filenames (bit 11 set) decode as UTF-8", cpEntries[1]?.path === "Ünïcode/café.json", cpEntries[1]?.path);
+  check("invalid UTF-8 with bit 11 set falls back to CP437", cpEntries[2]?.path === "café.json", cpEntries[2]?.path);
 }
 
 // --- Package root and hash ---

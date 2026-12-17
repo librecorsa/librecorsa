@@ -47,6 +47,15 @@ jobs:
       - name: Verify suites
         run: npm run verify
 
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: launcher/go.mod
+
+      - name: Launcher tests
+        working-directory: launcher
+        run: go vet ./... && go test -race ./...
+
       - name: Build static export
         env:
           NEXT_PUBLIC_BASE_PATH: ""
