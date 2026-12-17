@@ -47,6 +47,9 @@ import {
   type WorkerReady,
 } from "./wasm-sim-worker";
 
+/** What a V4 field world call returns: a number, text, a run of numbers (`ai_plan_limits`), or nothing */
+export type FieldCallResult = number | string | Float32Array | null;
+
 export type { WasmSimWorldLike, WorkerReady };
 
 /** What the transport needs of a Worker (a real one, or a MessagePort in tests) */
@@ -249,10 +252,10 @@ export class WasmWorkerTransport {
 
   /**
    * One of the V4 field's world calls by name (wasm-sim-worker.ts `FIELD_CALLS`): false when this build lacks it, the
-   * call's number or text result otherwise (null when it gives none)
+   * call's number, text or numbers (`Float32Array`) result otherwise (null when it gives none)
    */
-  async fieldCall(name: string, args: readonly (number | string | Float64Array)[]): Promise<{ applied: boolean; result: number | string | null }> {
-    const out = (await this.request("fieldCall", { name, args: [...args] })) as { applied?: boolean; result?: number | string | null };
+  async fieldCall(name: string, args: readonly (number | string | Float64Array)[]): Promise<{ applied: boolean; result: FieldCallResult }> {
+    const out = (await this.request("fieldCall", { name, args: [...args] })) as { applied?: boolean; result?: FieldCallResult };
     return { applied: out.applied === true, result: out.result ?? null };
   }
 

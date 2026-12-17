@@ -35,6 +35,7 @@ import {
 import { isBuiltinVehicleCode, vehicleCodeOf } from "./sim/transport/vehicle-codes";
 import { serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
 import type { V4DriveController } from "./v4-drive-controller";
+import type { FieldCallResult } from "./sim/transport/wasm-worker-transport";
 
 /** What the link needs of the V4 session (`V4PlaySession`) */
 export interface V4FieldSession {
@@ -81,6 +82,12 @@ export class V4FieldLink implements V4FieldPort {
   readonly carPitState = new Uint8Array(MAX_GRID_CARS);
   readonly carFuelKg = new Float32Array(MAX_GRID_CARS);
   readonly carTyreWear = new Uint8Array(MAX_GRID_CARS * 4);
+  /**
+   * The limits each grid place's V4 driver plans on (`ai_plan_limits`, read once its driver is on after each spawn): grip,
+   * rows, then per row speed (m/s), cornering, braking and full-throttle acceleration (g). Null: none (no driver yet,
+   * or a sim without the call)
+   */
+  readonly planLimits: (Float32Array | null)[] = new Array(MAX_GRID_CARS).fill(null);
   /** V4 has the circuit's pit lane (`load_pit_lane_json`, the field ABI request's M4): "lacking" where the sim has none */
   pits: "none" | "sent" | "lacking" = "none";
   /** Each contact V4 records, once, oldest first */
@@ -480,6 +487,8 @@ export class V4FieldLink implements V4FieldPort {
       throw new Error(`spawn_car(${slot}, ${code}): ${err instanceof Error ? err.message : String(err)}`);
     });
     this.spawned[slot] = 1;
+    // (a new car: its driver's limits are read again once it has one)
+    this.planLimits[slot] = null;
     // A spawn puts a new car there: no hold on it, in the race
     this.held[slot] = 0;
     this.retiredSent[slot] = 0;
@@ -492,6 +501,9 @@ export class V4FieldLink implements V4FieldPort {
         // The page's racecraft alone (its cap and bias as sent, as a TS field car drives), not the driver's own on top:
         // a spawn turns it off, so it is set after each one rather than left to the first command
         if (await this.call(drive, "set_page_racecraft", [slot, 1])) this.stats.pageRacecraft++;
+        // What the driver plans on, so the field's caps for the car read the same numbers
+        const limits = await this.callFor(drive, "ai_plan_limits", [slot]).catch(() => undefined);
+        this.planLimits[slot] = limits instanceof Float32Array && limits.length >= 2 + 4 * Math.max(1, limits[1]) ? limits : null;
         // (placed again meanwhile: driven once that place's driver is on)
         if (this.pending[slot] === null) this.driven[slot] = 1;
       }
@@ -581,9 +593,9 @@ export class V4FieldLink implements V4FieldPort {
   }
 
   /** A world call by name and what it returned: undefined when the sim lacks it (told once, not sent again) */
-  private async callFor(drive: V4DriveController, name: string, args: readonly (number | string | Float64Array)[]): Promise<number | string | null | undefined> {
+  private async callFor(drive: V4DriveController, name: string, args: readonly (number | string | Float64Array)[]): Promise<FieldCallResult | undefined> {
     if (this.lacks.has(name)) return undefined;
-    let r: { applied: boolean; result: number | string | null };
+    let r: { applied: boolean; result: FieldCallResult };
     try {
       r = await drive.fieldCall(name, args);
     } catch (err) {

@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { createTrackSampleBuffer, getActiveTrackData, setActiveTrack, type RawTrackJson } from "../track-data";
 import { createLc26Sim } from "./f12026-car/Lc26Sim";
 import { createAmgGt3Sim } from "./gt3/AmgGt3Sim";
-import { v4CapBrakingMs2, v4CapToSend } from "./v4-cap-limits";
+import { v4CapToSend, v4PlanBrakingMs2 } from "./v4-cap-limits";
 import type { SimulatorCar } from "./simulator-car";
 import { createRemoteCar } from "./runtime/remote-car";
 import type { SimCommand } from "./runtime/sim-protocol";
@@ -247,18 +247,25 @@ check("6. a teleport places V4's car", places.length === 2 && places[1] === 3);
   check("11. the twin placing itself: no respawn, nothing sent", placed === 2 && posted.filter((c) => c.type === "call").length === 2);
 }
 
-// 12. A cap below the car's speed comes down to V4 no faster than the car brakes there (v4-cap-limits.ts): the AMG's
-// V4 braking table for a GT3; a class with no measured braking (the LC26's) and a stop go as the field sets them
+// 12. A cap below the car's speed comes down to V4 no faster than the car brakes there, as its V4 driver plans
+// (`ai_plan_limits`, v4-cap-limits.ts); a car whose limits V4 has not given (no driver yet, an older sim) and a stop go as
+// the field sets them
 {
   const g = 9.80665;
-  const near = (a: number | null, b: number) => a !== null && Math.abs(a - b) < 1e-9;
-  check("12. GT3 braking on V4: the table's rows, between them linear, held past its ends", near(v4CapBrakingMs2("amg-gt3", 25), 1.49 * g) && near(v4CapBrakingMs2("bmw-m6-gt3", 60), 2.025 * g) && near(v4CapBrakingMs2("amg-gt3", 10), 1.49 * g) && near(v4CapBrakingMs2("amg-gt3", 90), 2.07 * g), `${v4CapBrakingMs2("bmw-m6-gt3", 60)}`);
-  check("12. no braking for a class not measured, a mod car or none", v4CapBrakingMs2("lc26", 60) === null && v4CapBrakingMs2("some-mod", 60) === null && v4CapBrakingMs2(undefined, 60) === null);
-  check("12. a cap at or above the speed, a stop, unmeasured braking: as set", v4CapToSend(70, 60, 59, DT, 20) === 70 && v4CapToSend(0, 60, 59, DT, 20) === 0 && v4CapToSend(30, 60, Infinity, DT, null) === 30 && v4CapToSend(Infinity, 60, 50, DT, 20) === Infinity);
+  const near = (a: number | null, b: number) => a !== null && Math.abs(a - b) < 1e-6;
+  // [grip, n, (speed, cornering g, braking g, acceleration g) × n]: an AMG-like table at a 0.95 grip share
+  const limits = new Float32Array([0.95, 5, 25, 1.5, 1.49, 0.6, 35, 1.7, 1.6, 0.5, 45, 1.9, 1.74, 0.4, 55, 2.1, 1.98, 0.3, 65, 2.2, 2.07, 0.2]);
+  const f = (x: number) => Math.fround(x);
+  check("12. braking by V4's plan limits: the rows × g × grip, between them linear, held past the ends", near(v4PlanBrakingMs2(limits, 25), f(1.49) * g * f(0.95)) && near(v4PlanBrakingMs2(limits, 60), ((f(1.98) + f(2.07)) / 2) * g * f(0.95)) && near(v4PlanBrakingMs2(limits, 10), f(1.49) * g * f(0.95)) && near(v4PlanBrakingMs2(limits, 90), f(2.07) * g * f(0.95)), `${v4PlanBrakingMs2(limits, 60)}`);
+  check("12. no braking without limits, or from limits too short for their rows", v4PlanBrakingMs2(null, 60) === null && v4PlanBrakingMs2(undefined, 60) === null && v4PlanBrakingMs2(new Float32Array([1, 0]), 60) === null && v4PlanBrakingMs2(new Float32Array([1, 3, 25, 1, 1.5, 0.5]), 30) !== null);
+  check("12. a cap at or above the speed, a stop, unknown braking: as set", v4CapToSend(70, 60, 59, DT, 20) === 70 && v4CapToSend(0, 60, 59, DT, 20) === 0 && v4CapToSend(30, 60, Infinity, DT, null) === 30 && v4CapToSend(Infinity, 60, 50, DT, 20) === Infinity);
   check("12. a cap below the speed: from the cap last sent, or the speed, down by the braking a step, never under the cap", near(v4CapToSend(30, 60, Infinity, 0.1, 20), 58) && near(v4CapToSend(30, 60, 50, 0.1, 20), 48) && near(v4CapToSend(30, 40, 50, 0.1, 20), 38) && v4CapToSend(30, 60, 31, 0.1, 20) === 30);
 
-  const gtPort: V4FieldPort = { ...port, place: () => undefined, capMs: new Float64Array(20).fill(NaN), biasM: new Float64Array(20).fill(NaN) };
+  const planLimits: (Float32Array | null)[] = new Array(20).fill(null);
+  planLimits[4] = limits;
+  const gtPort: V4FieldPort = { ...port, place: () => undefined, capMs: new Float64Array(20).fill(NaN), biasM: new Float64Array(20).fill(NaN), planLimits };
   const gt = V4FieldCar.of(createAmgGt3Sim(track, null), 4, gtPort);
+  const brake = (v: number) => v4PlanBrakingMs2(limits, v)!;
   given = pose;
   poseAt(800, 0, 60);
   gt.aiSpeedCapMs = Infinity;
@@ -267,11 +274,10 @@ check("6. a teleport places V4's car", places.length === 2 && places[1] === 3);
   gt.aiSpeedCapMs = 30;
   gt.step(DT, NO_INPUT);
   const sent1 = gtPort.capMs[4];
-  const want1 = v0 - v4CapBrakingMs2("amg-gt3", v0)! * DT;
-  check("12. the AMG at 60 m/s capped to 30: V4 is handed its speed less one frame's braking", Math.abs(v0 - 60) < 0.5 && near(sent1, want1), `${v0} ${sent1} ${want1}`);
+  check("12. the car at 60 m/s capped to 30: V4 is handed its speed less one frame's braking", Math.abs(v0 - 60) < 0.5 && near(sent1, v0 - brake(v0) * DT) && near(gt.planBrakingMs2(v0), brake(v0)), `${v0} ${sent1}`);
   gt.step(DT, NO_INPUT);
   const sent2 = gtPort.capMs[4];
-  check("12. the next frame, from the cap handed, down by another frame's braking", near(sent2, sent1 - v4CapBrakingMs2("amg-gt3", gt.vxMs)! * DT), `${sent2}`);
+  check("12. the next frame, from the cap handed, down by another frame's braking", near(sent2, sent1 - brake(gt.vxMs) * DT), `${sent2}`);
   let k = 0;
   for (; k < 600 && gtPort.capMs[4] > 30; k++) gt.step(DT, NO_INPUT);
   check("12. it comes down to the cap in the time the car brakes 60 to 30 m/s, and holds there", gtPort.capMs[4] === 30 && k > 60 && k < 120, `${k} ${gtPort.capMs[4]}`);
@@ -283,17 +289,18 @@ check("6. a teleport places V4's car", places.length === 2 && places[1] === 3);
   gt.teleportToDistance(900, 55, 0);
   const vPlaced = gt.vxMs;
   gt.step(DT, NO_INPUT);
-  check("12. placed again: from the car's speed again, not the cap handed before", Math.abs(vPlaced - 55) < 0.5 && near(gtPort.capMs[4], vPlaced - v4CapBrakingMs2("amg-gt3", vPlaced)! * DT), `${gtPort.capMs[4]} ${vPlaced}`);
+  check("12. placed again: from the car's speed again, not the cap handed before", Math.abs(vPlaced - 55) < 0.5 && near(gtPort.capMs[4], vPlaced - brake(vPlaced) * DT), `${gtPort.capMs[4]} ${vPlaced}`);
   gt.aiSpeedCapMs = 0;
   gt.step(DT, NO_INPUT);
   check("12. a stop goes at once", gtPort.capMs[4] === 0);
 
+  // Grid place 5: no limits from V4 (yet)
   const lc = V4FieldCar.of(createLc26Sim(track, null), 5, gtPort);
   lc.aiSpeedCapMs = Infinity;
   lc.step(DT, NO_INPUT);
   lc.aiSpeedCapMs = 30;
   lc.step(DT, NO_INPUT);
-  check("12. the LC26 (braking not measured on V4 yet) at 60 m/s: the cap as the field set it", gtPort.capMs[5] === 30 && lc.vxMs > 50, `${gtPort.capMs[5]} ${lc.vxMs}`);
+  check("12. a car V4 has given no limits for, at 60 m/s: the cap as the field set it", gtPort.capMs[5] === 30 && lc.vxMs > 50 && lc.planBrakingMs2(50) === null, `${gtPort.capMs[5]} ${lc.vxMs}`);
 }
 
 // 7. What following allocates a frame (the field steps 19 of these every frame)

@@ -1446,6 +1446,14 @@ export class AiOpponentField implements AiRace {
   protected lateralSlackM(_sim: SimulatorCar): number {
     return 0;
   }
+  /** The braking the car being planned is taken to have behind traffic (m/s²): its class's here (V4AiField: V4's) */
+  protected classDecelOf(_sim: SimulatorCar): number {
+    return this.classDecelMs2;
+  }
+  /** The car being planned's own dry braking for the follow rule's stop (m/s²): its GGV table's here (V4AiField: V4's) */
+  protected followCapDecelOf(sim: SimulatorCar): number {
+    return this.dryFollowCapDecelMs2(sim);
+  }
   private dryFollowCapDecelMs2(sim: SimulatorCar): number {
     if (this.classId === 'f1-2026') return 32;
     const id = sim.vehicleId;
@@ -3168,9 +3176,10 @@ export class AiOpponentField implements AiRace {
       const weatherPace = this.environment.weatherPaceScale(me);
       const wetLevel = clamp((1 - weatherPace) / 0.25, 0, 1);
       const wetScale = this.rc.followWet > 0 ? clamp(Math.pow(weatherPace, 2), 0.3, 1) : 1;
-      this.dryFollowDecelMs2 = this.classDecelMs2;
-      this.followDecelMs2 = this.classDecelMs2 * wetScale;
-      this.dryFollowStopDecelMs2 = this.dryFollowCapDecelMs2(me);
+      const classDecel = this.classDecelOf(me);
+      this.dryFollowDecelMs2 = classDecel;
+      this.followDecelMs2 = classDecel * wetScale;
+      this.dryFollowStopDecelMs2 = this.followCapDecelOf(me);
       this.followStopDecelMs2 = this.dryFollowStopDecelMs2 * wetScale;
       this.followTowLossMs2 = me.towBrakeLossMs2?.() ?? 0;
       const effDecel = this.followDecelMs2;

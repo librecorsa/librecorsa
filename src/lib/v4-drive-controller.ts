@@ -29,6 +29,7 @@ import { clampChassisToCarSheet } from "./sim/setup-sheet";
 import type { InputCommandView } from "./sim/transport/abi";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
 import type { SimBackend, SimBackendEnv } from "./sim/transport/select-transport";
+import type { FieldCallResult } from "./sim/transport/wasm-worker-transport";
 import { createV4SimTransport, type FfbStatus, type SpawnPose, type V4SimTransport, type V4TrackLoad, type V4TransportOptions } from "./sim/transport/v4-transport";
 import { V4FrameCoordinator, type TrackFluxFactory, type V4FrameTick } from "./render/v4-session-hook";
 import type { TrackFluxOptions } from "./render/webgpu/track-flux";
@@ -199,7 +200,7 @@ export class V4DriveController {
   }
 
   /** One of the V4 field's world calls (v4-field-link.ts): `applied` false where the sim lacks it */
-  async fieldCall(name: string, args: readonly (number | string | Float64Array)[]): Promise<{ applied: boolean; result: number | string | null }> {
+  async fieldCall(name: string, args: readonly (number | string | Float64Array)[]): Promise<{ applied: boolean; result: FieldCallResult }> {
     const t = this.live();
     return t.fieldCall ? t.fieldCall(name, args) : { applied: false, result: null };
   }

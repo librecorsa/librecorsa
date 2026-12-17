@@ -28,7 +28,7 @@ import { encodeChassisSetupWire } from "./setup-wire";
 import { SidecarAbiMismatchError, SidecarTransport, type FfbStatus, type SidecarOptions, type SidecarState, type SidecarTimers } from "./sidecar-transport";
 import type { V4SessionInput } from "./session-inputs";
 import { missingForMt } from "./wasm-loader";
-import { WasmWorkerTransport, type SpawnPose, type WasmWorkerTransportOptions } from "./wasm-worker-transport";
+import { WasmWorkerTransport, type FieldCallResult, type SpawnPose, type WasmWorkerTransportOptions } from "./wasm-worker-transport";
 
 export type { FfbStatus, SimBackend, SpawnPose };
 
@@ -80,7 +80,7 @@ export interface V4SimTransport {
    * One of the V4 field's world calls by name (wasm-sim-worker.ts `FIELD_CALLS`): `applied` false where the sim lacks
    * it (nothing done). Absent: a transport that has none (the native sidecar, for now)
    */
-  fieldCall?(name: string, args: readonly (number | string | Float64Array)[]): Promise<{ applied: boolean; result: number | string | null }>;
+  fieldCall?(name: string, args: readonly (number | string | Float64Array)[]): Promise<{ applied: boolean; result: FieldCallResult }>;
   /**
    * The AI cars' per-frame targets (`FieldCommand`: speed caps and line biases), written by `write` (false when the link
    * is down). Absent: a transport that has none (the native sidecar, for now)
@@ -315,7 +315,7 @@ class WasmV4 implements V4SimTransport {
     return this.t.setDriverAids(carIdx, json);
   }
 
-  fieldCall(name: string, args: readonly (number | string | Float64Array)[]): Promise<{ applied: boolean; result: number | string | null }> {
+  fieldCall(name: string, args: readonly (number | string | Float64Array)[]): Promise<{ applied: boolean; result: FieldCallResult }> {
     return this.t.fieldCall(name, args);
   }
 

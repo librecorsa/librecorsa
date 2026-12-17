@@ -569,6 +569,26 @@ export class V4AiField extends AiOpponentField {
     return v4LateralSlackM(sim.vehicleId);
   }
 
+  /**
+   * The braking the follow rule takes for a V4 car: what its V4 driver plans on (`ai_plan_limits`), not the TS tables
+   * (V4's braking sits below them for most cars), at the speed the TS rule reads (≥ 15 m/s); the class's figure held
+   * as a ceiling, so a V4 car never plans on more than the game's own field does. Without V4's limits, the TS figures
+   */
+  protected override classDecelOf(sim: SimulatorCar): number {
+    const own = super.classDecelOf(sim);
+    const v4 = this.v4BrakingOf(sim);
+    return v4 === null ? own : Math.min(own, v4);
+  }
+
+  protected override followCapDecelOf(sim: SimulatorCar): number {
+    return this.v4BrakingOf(sim) ?? super.followCapDecelOf(sim);
+  }
+
+  private v4BrakingOf(sim: SimulatorCar): number | null {
+    const b = (sim as Partial<V4FieldCar>).planBrakingMs2;
+    return typeof b === "function" ? b.call(sim, Math.max(15, sim.vxMs)) : null;
+  }
+
   /** A V4 car stalls on the grid while held, and stands still with no driver: neither is stuck, so none is put back */
   protected override canRecover(sim: SimulatorCar): boolean {
     const slot = (sim as { slot?: number }).slot;

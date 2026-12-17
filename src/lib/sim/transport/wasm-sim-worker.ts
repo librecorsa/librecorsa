@@ -214,6 +214,7 @@ export const FIELD_CALLS: ReadonlySet<string> = new Set([
   "ai_pit_cancel",
   "set_car_fuel",
   "measure_lap",
+  "ai_plan_limits",
 ]);
 
 function carIndex(v: unknown): number {
@@ -481,7 +482,8 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
         call(() => {
           result = (fn as (...a: unknown[]) => unknown).apply(w, args);
         });
-        return { applied: true, result: typeof result === "number" || typeof result === "string" ? result : null };
+        // (a run of numbers, `ai_plan_limits`, goes as one: copied out of the wasm memory it may sit in)
+        return { applied: true, result: typeof result === "number" || typeof result === "string" ? result : result instanceof Float32Array ? result.slice() : null };
       }
       case "setWaterMm": {
         const w = need();

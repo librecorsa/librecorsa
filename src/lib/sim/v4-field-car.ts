@@ -18,7 +18,7 @@ import type { CarTelemetry, ControlInputs } from "@/types/f1";
 import { type CarSimProfile, F12026CarSim } from "./f12026-car/F12026CarSim";
 import type { SimulatorCar } from "./simulator-car";
 import type { FollowedPose } from "./f12026-car/VehiclePhysics";
-import { v4CapBrakingMs2, v4CapToSend } from "./v4-cap-limits";
+import { v4CapToSend, v4PlanBrakingMs2 } from "./v4-cap-limits";
 
 /** What `restorePose` takes (simulator-car.ts) */
 type RestoredPose = Parameters<NonNullable<SimulatorCar["restorePose"]>>[0];
@@ -50,6 +50,11 @@ export interface V4FieldPort {
    */
   readonly capMs: Float64Array;
   readonly biasM: Float64Array;
+  /**
+   * The limits each grid place's V4 driver plans on (`ai_plan_limits`: v4-cap-limits.ts reads them); null, or absent:
+   * none known
+   */
+  readonly planLimits?: readonly (Float32Array | null)[];
   /** Tread gone of each grid place's tyres at V4's newest field frame (FL FR RL RR, 0..255; absent: none) */
   readonly carTyreWear?: Uint8Array;
   /** Grid place `slot`'s race fuel for V4 (kg, burnt as it drives), sent once its car is there */
@@ -89,7 +94,7 @@ export class V4FieldCar extends F12026CarSim {
     const port = this.port;
     const cap = this.aiSpeedCapMs;
     const v = this.vxMs;
-    this.capSentMs = v4CapToSend(cap, v, this.capSentMs, dtSeconds, cap < v ? v4CapBrakingMs2(this.vehicleId, v) : null);
+    this.capSentMs = v4CapToSend(cap, v, this.capSentMs, dtSeconds, cap < v ? this.planBrakingMs2(v) : null);
     port.capMs[this.slot] = this.capSentMs;
     port.biasM[this.slot] = this.aiLineBiasM;
     const p = port.pose(this.slot);
@@ -98,6 +103,11 @@ export class V4FieldCar extends F12026CarSim {
     // In V4's pit lane: where along it is V4's to say (not yet in the frame), so only that it is
     this.telemetry.pitLane = (p.flags & POSE_IN_PIT) !== 0 ? this.inPitLane : null;
     return this.telemetry;
+  }
+
+  /** How hard the car brakes at `speedMs` as its V4 driver plans (m/s²); null where V4 has not said (no driver yet) */
+  planBrakingMs2(speedMs: number): number | null {
+    return v4PlanBrakingMs2(this.port?.planLimits?.[this.slot], speedMs);
   }
 
   override resetToStartGrid(flyingStart = false, gridSlot = 0, fieldSize?: number, raceStart = false, fairStart = false): void {

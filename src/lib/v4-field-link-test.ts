@@ -27,8 +27,10 @@ setActiveTrack(id, JSON.parse(readFileSync(new URL(`../../public/tracks/${id}/tr
 const track = getActiveTrackData(1200);
 
 /** A fake V4 session: `has` lists the world calls this sim has; every call is logged in order */
-function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(), results: Record<string, number> = {}) {
+function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(), results: Record<string, number | Float32Array> = {}) {
   const calls: string[] = [];
+  /** `ai_plan_limits` asks, kept apart (the call orders below are the field's own) */
+  const limitAsks: number[] = [];
   const warned: string[] = [];
   // A real buffer: the field command is written into it, field frames are published from it
   const view = SimSharedBufferView.create(false);
@@ -44,6 +46,10 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
     },
     coordinator: null,
     async fieldCall(name: string, args: readonly unknown[]) {
+      if (name === "ai_plan_limits") {
+        limitAsks.push(args[0] as number);
+        return has.has(name) ? { applied: true, result: results[name] ?? null } : { applied: false, result: null };
+      }
       // The first number given (a grid place, a line id), else how many arguments
       calls.push(`${name}(${typeof args[0] === "number" ? args[0] : args.length})`);
       if (refuses.has(name)) throw new Error("RuntimeError: memory access out of bounds");
@@ -58,7 +64,7 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
   };
   const session: V4FieldSession = { controller: controller as unknown as V4DriveController, ready: true, drawnLeadS: 0, carPoseLive: true };
   const quiet = { info: () => undefined, warn: (...a: unknown[]) => void warned.push(a.map(String).join(" ")) };
-  return { calls, warned, view, commands: () => commands, link: new V4FieldLink(() => session, track, quiet) };
+  return { calls, warned, view, limitAsks, commands: () => commands, link: new V4FieldLink(() => session, track, quiet) };
 }
 /** What `place` reads of a field car */
 const car = (s: number) => {
@@ -67,7 +73,7 @@ const car = (s: number) => {
 };
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-const ALL = new Set(["load_ai_track_json", "load_ai_line", "load_pit_lane_json", "enable_ai_driver", "set_page_racecraft", "set_car_hold", "retire_car"]);
+const ALL = new Set(["load_ai_track_json", "load_ai_line", "load_pit_lane_json", "enable_ai_driver", "set_page_racecraft", "set_car_hold", "retire_car", "ai_plan_limits"]);
 
 async function main(): Promise<void> {
   // 1. A sim with the field calls: AI track and line once, then each car and its driver, in order
@@ -113,6 +119,32 @@ async function main(): Promise<void> {
     check("5. load_ai_line asked once, listed once", calls.filter((c) => c.startsWith("load_ai_line")).length === 1 && link.stats.lacking.join() === "load_ai_line", calls.join());
     check("5. no undriven car may be put back", !link.recoverable(1) && !link.recoverable(2) && !link.recoverable(3));
     check("5. a hold the sim lacks: false, and the car stays undriven", !(await link.hold(1, 2)) && link.stats.lacking.includes("set_car_hold"));
+  }
+
+  // 5a. What each car's V4 driver plans on (`ai_plan_limits`), read once its driver is on after each spawn; a sim
+  // without the call: none, asked once and listed
+  {
+    const lim = new Float32Array([1, 2, 20, 1.5, 1.4, 0.5, 80, 2.2, 2.1, 0.2]);
+    const { link, limitAsks } = rig(ALL, new Set(), { ai_plan_limits: lim });
+    link.place(3, car(100));
+    await settle();
+    await settle();
+    check("5a. a car's plan limits read once its driver is on", limitAsks.join() === "3" && link.planLimits[3] === lim && link.planLimits[4] === null, `${limitAsks.join()} ${link.planLimits[3]}`);
+    link.place(3, car(300));
+    await settle();
+    await settle();
+    check("5a. spawned anew: read again", limitAsks.join() === "3,3" && link.planLimits[3] === lim, limitAsks.join());
+    const short = rig(ALL, new Set(), { ai_plan_limits: new Float32Array([1, 3, 20, 1, 1]) });
+    short.link.place(2, car(100));
+    await settle();
+    await settle();
+    check("5a. limits shorter than their rows: none taken", short.limitAsks.join() === "2" && short.link.planLimits[2] === null);
+    const old = rig(new Set([...ALL].filter((n) => n !== "ai_plan_limits")));
+    old.link.place(2, car(100));
+    old.link.place(5, car(140));
+    await settle();
+    await settle();
+    check("5a. a sim without ai_plan_limits: none, asked once and listed", old.limitAsks.join() === "2" && old.link.planLimits[2] === null && old.link.stats.lacking.includes("ai_plan_limits"), `${old.limitAsks.join()} ${old.link.stats.lacking.join()}`);
   }
 
   // 5b. A sim without set_page_racecraft (before 693ec1962): each car still driven, the call told once and not sent again

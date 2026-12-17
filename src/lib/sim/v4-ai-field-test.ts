@@ -303,6 +303,30 @@ const reactOf = (f: V4AiField) => (f as unknown as { cars: { ai: { slot?: number
   check("13. a V4 field keeps 0.5 m more room beside and ahead of its cars; the game's own field none", v4Slack === 0.5 && tsSlack === 0, `${v4Slack} ${tsSlack}`);
 }
 
+// 14. The follow rule's braking for a V4 car: its V4 driver's plan limits (`ai_plan_limits`) once V4 has given them, the
+// class's figure a ceiling; the TS figures until then
+{
+  const { field, link } = rig(2);
+  type Decel = { classDecelOf(sim: unknown): number; followCapDecelOf(sim: unknown): number; cars: { ai: SimulatorCarLike | null }[] };
+  type SimulatorCarLike = { vxMs: number; planBrakingMs2(v: number): number | null };
+  const f = field as unknown as Decel;
+  const car = f.cars.find((c) => c.ai)!.ai!;
+  const tsClass = (AiOpponentField.prototype as unknown as Decel).classDecelOf.call(field, car);
+  const tsFollow = (AiOpponentField.prototype as unknown as Decel).followCapDecelOf.call(field, car);
+  check("14. no limits from V4 yet: the TS figures", f.classDecelOf(car) === tsClass && f.followCapDecelOf(car) === tsFollow && tsClass === 16, `${f.classDecelOf(car)} ${tsClass} ${f.followCapDecelOf(car)} ${tsFollow}`);
+  const planLimits: (Float32Array | null)[] = new Array(20).fill(null);
+  (link as unknown as { planLimits: (Float32Array | null)[] }).planLimits = planLimits;
+  const slot = (car as unknown as { slot: number }).slot;
+  // Braking 1.2 g at every speed (12.4 m/s² at a 1.05 grip share): under the class's 16
+  planLimits[slot] = new Float32Array([1.05, 2, 20, 1.5, 1.2, 0.5, 80, 2, 1.2, 0.2]);
+  const v4 = 1.2 * 9.80665 * Math.fround(1.05);
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-4;
+  check("14. with V4's limits: the follow stop on V4's braking, the class's figure down to it", near(f.followCapDecelOf(car), v4) && near(f.classDecelOf(car), v4), `${f.followCapDecelOf(car)} ${f.classDecelOf(car)}`);
+  // Braking 2.5 g: the follow stop on it, the class's 16 held as a ceiling
+  planLimits[slot] = new Float32Array([1, 2, 20, 1.5, 2.5, 0.5, 80, 2, 2.5, 0.2]);
+  check("14. a V4 car braking harder than the class's figure: the follow stop on V4's, the class's figure kept", near(f.followCapDecelOf(car), 2.5 * 9.80665) && f.classDecelOf(car) === 16, `${f.followCapDecelOf(car)} ${f.classDecelOf(car)}`);
+}
+
 // 11. Race fuel: from V4's own lap (its burn) once measured, each AI car's load to V4, the player's as its session's
 async function fuelFromV4(): Promise<void> {
   const { field, fuel, player, base, infos } = rig(3, 0, "sent", { lapS: 100, fuelKgPerLap: 2.5 });
