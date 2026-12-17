@@ -49,6 +49,13 @@ pub fn abi_total_bytes() -> usize {
     lc_sim::abi::SAB_TOTAL_BYTES
 }
 
+/// V4's physics revision (`lc_sim::V4_PHYSICS_REVISION`): a new number whenever how a V4 car drives changes.
+#[wasm_bindgen]
+#[must_use]
+pub fn v4_physics_revision() -> u32 {
+    lc_sim::V4_PHYSICS_REVISION
+}
+
 /// Whether this bundle was built with the `wasm-threads` feature.
 #[wasm_bindgen]
 #[must_use]
@@ -456,6 +463,29 @@ impl WasmSimWorld {
     /// No car or driver there.
     pub fn set_page_racecraft(&mut self, car_idx: u32, on: bool) -> Result<(), JsValue> {
         self.world.set_page_racecraft(car_idx as usize, on).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Online: the other players' cars for the next `step_sab_image` (`SimWorld::set_remote_cars`): 19 entries of 16
+    /// `f32`s (304), each `[tag, x, y, z, fwd_x, fwd_z, vx, vy, vz, yaw_rate (+ right), half_length, half_width,
+    /// centre_ahead, mass, yaw_inertia, age_s]`, tag 0 for an empty slot. Copied; latched at the next batch's start.
+    ///
+    /// # Errors
+    /// A feed of another length.
+    pub fn set_remote_cars(&mut self, feed: &[f32]) -> Result<(), JsValue> {
+        self.world.set_remote_cars(feed).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// The limits the AI driver of the car at grid place `car_idx` plans on, for the page's caps to read the same
+    /// numbers: `[grip, n, then n rows of speed (m/s), cornering (g), braking (g), full-throttle acceleration (g)]`,
+    /// level ground, before the grip share (the plan's braking at `v` is `braking_g(v) · 9.80665 · grip`, linear
+    /// between rows, held past the ends). Empty for an empty place or a car with no AI driver.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    pub fn ai_plan_limits(&self, car_idx: u32) -> Vec<f32> {
+        let Some((grip, rows)) = self.world.ai_plan_limits(car_idx as usize) else { return Vec::new() };
+        let mut out = vec![grip as f32, rows.len() as f32];
+        out.extend(rows.iter().flat_map(|r| r.map(|x| x as f32)));
+        out
     }
 
     /// `steps` fixed steps on the worker's 27,648-byte image of the shared buffer; the tick.

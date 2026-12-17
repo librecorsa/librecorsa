@@ -1,8 +1,7 @@
 //! The g-g-v tables of every car the TS field plans with (`GGV_TABLES` of `ggv.ts`, measured on each car's own V3
 //! physics with `scripts/ai/measure-ggv.ts`: warm tyres, half fuel, default setup), by model id. Ported number for
-//! number; a car not listed plans on the `f12026-car` table, as in TS. The V4 cars run their own calibration
-//! ([`crate::v4_calibration`]), which these tables predate: the driver's `gripScale` covers the difference until the
-//! tables are measured again on V4.
+//! number; a car not listed plans on the `f12026-car` table, as in TS. A V4 car plans on its V4 table
+//! ([`crate::ggv_tables_v4`]) where it has one.
 
 // Measured values: one happens to sit near 1/π
 #![allow(clippy::approx_constant)]

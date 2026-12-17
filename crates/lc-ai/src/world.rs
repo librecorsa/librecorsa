@@ -45,8 +45,10 @@ use lc_track::{FlatGroundQuery, GroundQuery, SectorFlux64, SurfaceKind, TrackCod
 use sha2::{Digest, Sha256};
 
 mod field;
+mod remote;
 mod snapshot;
 pub use field::{AI_LINES, DEFAULT_PLAN_GRIP, FieldCar, FieldTargets, HoldMode, contact_severity};
+pub use remote::{MAX_REMOTE_CARS, REMOTE_ENTRY_F32, REMOTE_FEED_F32, REMOTE_INCIDENT_BASE, REMOTE_MAX_AGE_S, RemoteBody, RemoteCars, RemoteFeed};
 pub use snapshot::{MAX_SNAPSHOT_SLOTS, SnapshotRing};
 
 use crate::circuit::{CircuitRules, DEFAULT_PIT_LIMIT_KMH, OvertakingRules};
@@ -303,8 +305,11 @@ impl CarSlot {
         let v = &self.vehicle;
         let s = if self.road.s_m.is_finite() { self.road.s_m } else { 0.0 };
         let sane = v.state_is_sane();
-        // Below the track under it, or (no AI track) below where it last touched the ground
-        let floor_y = ai.map_or(self.sane_pose[1], |a| a.track.world_pos(s, 0.0).1);
+        // Below the track under it, or (no AI track) below where it last touched the ground. Never above where it last
+        // touched the ground: a ground that lies under the AI track's heights (a world built apart from its track
+        // data) is where it was put back, and putting it back there every step (a settle of its springs each) stalled
+        // the world
+        let floor_y = ai.map_or(self.sane_pose[1], |a| crate::js::min(a.track.world_pos(s, 0.0).1, self.sane_pose[1]));
         let fell = sane && v.position.y < floor_y - LOST_BELOW_TRACK_M;
         if sane && !fell {
             if v.wheels.iter().all(|w| w.grounded) {
@@ -586,6 +591,10 @@ pub struct SimWorld {
     /// The last `FieldCommand` latched, and the record of them when one is kept.
     field_cmd_seq: Option<u32>,
     field_cmd_log: Option<Vec<(u64, FieldTargets)>>,
+    /// Online: the other players' cars against car 0 ([`remote`]); none until the page first sends them.
+    remote: Option<Box<remote::RemoteCars>>,
+    /// The record of the remote feeds latched, when one is kept.
+    remote_log: Option<Vec<(u64, RemoteFeed)>>,
     /// Each pair of grid places' contact episode (by place, lower first)
     pair_touch: Box<[[PairTouch; MAX_GRID_CARS]; MAX_GRID_CARS]>,
 }
@@ -640,6 +649,8 @@ impl SimWorld {
             field_lines: field::FieldLines::default(),
             field_cmd_seq: None,
             field_cmd_log: None,
+            remote: None,
+            remote_log: None,
         }
     }
 
@@ -754,6 +765,7 @@ impl SimWorld {
         }
         self.step_cars(inputs);
         self.resolve_contacts();
+        self.resolve_remote_contacts();
         self.observe_damage();
         self.evolve_track();
         self.steps += 1;
@@ -988,6 +1000,10 @@ impl SimWorld {
             }
         }
         h.update(self.incident_count.to_le_bytes());
+        // Online's remote bodies, once the page has sent any
+        if let Some(r) = &self.remote {
+            r.digest(&mut h);
+        }
         h.finalize().into()
     }
 }
@@ -1053,6 +1069,20 @@ impl SimWorld {
         }
         slot.driver = Some(driver);
         Ok(())
+    }
+
+    /// The limits the AI driver of the car at grid place `car_idx` plans on: its grip share, then per speed of its
+    /// table `[speed (m/s), cornering (g), braking (g), full-throttle acceleration (g)]` on level ground before the grip
+    /// share (the plan's level-ground cornering at `v` is `lat_g(v) · G · grip`, its braking `brake_g(v) · G · grip`).
+    /// A V4 car with a V4 table plans on it ([`crate::ggv_tables_v4`]). `None` for an empty place or a car with no AI
+    /// driver.
+    #[must_use]
+    pub fn ai_plan_limits(&self, car_idx: usize) -> Option<(f64, Vec<[f64; 4]>)> {
+        let idx = grid_place(car_idx).ok()?;
+        let d = self.slots.iter().find(|s| usize::from(s.car_index) == idx)?.driver.as_ref()?;
+        let l = &d.plan.limits;
+        let t = l.table;
+        Some((l.grip_scale, (0..t.speeds_ms.len()).map(|k| [t.speeds_ms[k], t.lat_g[k], t.brake_g[k], t.accel_g[k]]).collect()))
     }
 
     /// The physics cars spawned from now on run; cars already on the grid keep theirs.
@@ -2481,6 +2511,7 @@ impl SimWorld {
             return Err(WorldError::BadSteps(steps));
         }
         self.latch_field_command(sab);
+        self.latch_remote_cars();
         let cmd = InputCommand::read_le(&sab[abi::sab_cmd_offset(0)..]);
         let player = vehicle_inputs_of(&cmd);
         let mut inputs = [VehicleInputs::default(); MAX_GRID_CARS];

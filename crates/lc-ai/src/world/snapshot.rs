@@ -71,6 +71,7 @@ impl SnapshotRing {
         let mut snap = Box::new(world.clone());
         // A test's recording of field commands is not the world's
         snap.field_cmd_log = None;
+        snap.remote_log = None;
         *s = Some(snap);
         Ok(world.steps())
     }
@@ -88,8 +89,10 @@ impl SnapshotRing {
             .as_ref()
             .ok_or_else(|| format!("snapshot: slot {slot} is empty"))?;
         let log = world.field_cmd_log.take();
+        let remote_log = world.remote_log.take();
         world.clone_from(snap);
         world.field_cmd_log = log;
+        world.remote_log = remote_log;
         Ok(world.steps())
     }
 }
