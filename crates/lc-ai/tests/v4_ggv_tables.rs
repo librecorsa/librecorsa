@@ -2,7 +2,10 @@
 //! measures V3's: on level ground with no wind, each car registered under its id (its V4 calibration on), at each
 //! speed of its table:
 //! - cornering: a slow steer ramp (none to full lock over 10 s) holding the speed, the best 1 s mean of the
-//!   acceleration across the car, until the car slides (slip angle past 0.2 rad) or loses 30 % of its speed;
+//!   acceleration across the car, until the car slides (slip angle past 0.2 rad) or loses 30 % of its speed. Where that
+//!   ramp ends in a slide, a closed loop is read as well (a steady turn of ever smaller radius, the steer held to the
+//!   yaw rate) and taken if it is more than 1 % higher: a car whose understeer gradient turns negative at its limit
+//!   needs less steer there, and the open ramp spins it short of its grip (`lateral_g`);
 //! - braking: full pedal with the AI driver's own ABS, the mean deceleration from 0.15 s to 0.5 s;
 //! - traction: full throttle with the AI driver's own TC, the mean acceleration from 0.15 s to 0.65 s.
 //!
@@ -91,17 +94,62 @@ impl Hold {
     }
 }
 
+/// One cornering read at a speed: the best 1 s mean across the car (g), whether the run ended in a slide past 0.2 rad,
+/// and the understeer gradient near the limit (road-wheel degrees per g, + understeer; closed loop only, else NaN).
+#[derive(Clone, Copy, Debug)]
+struct LatRead {
+    g: f64,
+    spun: bool,
+    gradient: f64,
+}
+
+/// The open-loop cornering read: the steer ramped from none to full lock over 10 s at the held speed.
+fn lateral_open(id: &str, json: &str, v: f64) -> LatRead {
+    lateral_run(id, json, v, false)
+}
+
+/// The closed-loop cornering read: a steady turn of ever smaller radius at the held speed, the target yaw rate `a/v`
+/// ramped 0.25 g a second from 0.2 g and held by a PI steer on the yaw rate (its kinematic angle `L r / v` ahead).
+/// A car whose understeer gradient turns negative near its limit (a kart lifting its inside rear off its locked axle)
+/// needs less steer for more grip there; the open ramp spins it there, this holds it.
+fn lateral_closed(id: &str, json: &str, v: f64) -> LatRead {
+    lateral_run(id, json, v, true)
+}
+
 #[allow(clippy::cast_precision_loss)]
-fn lateral_g(id: &str, json: &str, v: f64) -> f64 {
+fn lateral_run(id: &str, json: &str, v: f64, closed: bool) -> LatRead {
     let (mut w, mut hold) = settled(id, json, v);
     let mut inp = [VehicleInputs::default(); MAX_GRID_CARS];
-    let n = 5000;
+    let (lock, wheelbase) = {
+        let c = &w.cars()[0].vehicle;
+        (c.max_steer_rad, c.config.chassis.wheelbase)
+    };
+    let n = if closed { 10_000 } else { 5000 };
     let mut ay = Vec::with_capacity(n);
     let mut prev = (w.cars()[0].vehicle.velocity.x, w.cars()[0].vehicle.velocity.z);
+    let mut spun = false;
+    // The closed loop's yaw-rate integral (rad/s·s), and 0.1 s means of (across-car g, road-wheel angle °)
+    let mut integral = 0.0f64;
+    let (mut seg_ay, mut seg_delta, mut seg_n) = (0.0f64, 0.0f64, 0u32);
+    let mut curve: Vec<(f64, f64)> = Vec::new();
     for k in 0..n {
-        (inp[0].throttle, inp[0].brake) = hold.pedals(w.cars()[0].vehicle.speed_ms());
-        // To the left, full lock at the end
-        inp[0].steer = -(k as f64 / n as f64);
+        let c = &w.cars()[0].vehicle;
+        let speed = c.speed_ms();
+        (inp[0].throttle, inp[0].brake) = hold.pedals(speed);
+        inp[0].steer = if closed {
+            // To the left: + yaw about +y
+            let target = G * (0.2 + 0.25 * k as f64 * DT) / v;
+            let e = target - c.angular_velocity.y;
+            let gain = wheelbase / speed.max(1.0);
+            let delta = gain * (target + 1.5 * e + 3.0 * integral);
+            if delta.abs() < lock {
+                integral += e * DT;
+            }
+            -(delta / lock).clamp(-1.0, 1.0)
+        } else {
+            // To the left, full lock at the end
+            -(k as f64 / n as f64)
+        };
         w.step_500hz(&inp);
         let c = &w.cars()[0].vehicle;
         let q = c.quaternion;
@@ -109,10 +157,19 @@ fn lateral_g(id: &str, json: &str, v: f64) -> f64 {
         let (lx, lz) = (1.0 - 2.0 * (q.y * q.y + q.z * q.z), 2.0 * (q.x * q.z - q.w * q.y));
         let (fx, fz) = (2.0 * (q.x * q.z + q.w * q.y), 1.0 - 2.0 * (q.x * q.x + q.y * q.y));
         let (vx, vz) = (c.velocity.x, c.velocity.z);
-        ay.push((((vx - prev.0) * lx + (vz - prev.1) * lz) / DT).abs());
+        let a = (((vx - prev.0) * lx + (vz - prev.1) * lz) / DT).abs();
+        ay.push(a);
         prev = (vx, vz);
+        seg_ay += a / G;
+        seg_delta += -inp[0].steer * lock.to_degrees();
+        seg_n += 1;
+        if seg_n == 50 {
+            curve.push((seg_ay / 50.0, seg_delta / 50.0));
+            (seg_ay, seg_delta, seg_n) = (0.0, 0.0, 0);
+        }
         let beta = det64::atan2(vx * lx + vz * lz, (vx * fx + vz * fz).max(1.0));
         if c.speed_ms() < 0.7 * v || beta.abs() > 0.2 {
+            spun = beta.abs() > 0.2;
             break;
         }
     }
@@ -123,7 +180,30 @@ fn lateral_g(id: &str, json: &str, v: f64) -> f64 {
         best = best.max(sum / win as f64);
         sum += ay[i] - ay[i - win];
     }
-    best / G
+    let g = best / G;
+    // The least-squares slope of steer on grip from 60 % to 95 % of the best
+    let pts: Vec<&(f64, f64)> = curve.iter().filter(|p| p.0 >= 0.6 * g && p.0 <= 0.95 * g).collect();
+    let gradient = if closed && pts.len() >= 3 {
+        let m = pts.len() as f64;
+        let (sx, sy) = pts.iter().fold((0.0, 0.0), |(a, b), p| (a + p.0, b + p.1));
+        let (mx, my) = (sx / m, sy / m);
+        let (num, den) = pts.iter().fold((0.0, 0.0), |(a, b), p| (a + (p.0 - mx) * (p.1 - my), b + (p.0 - mx) * (p.0 - mx)));
+        if den > 0.0 { num / den } else { f64::NAN }
+    } else {
+        f64::NAN
+    };
+    LatRead { g, spun, gradient }
+}
+
+/// The table's cornering value at a speed: the open-loop read, unless the open ramp spun the car and the closed loop
+/// holds it more than 1 % higher; then the closed-loop read.
+fn lateral_g(id: &str, json: &str, v: f64) -> f64 {
+    let open = lateral_open(id, json, v);
+    if !open.spun {
+        return open.g;
+    }
+    let closed = lateral_closed(id, json, v);
+    if closed.g > 1.01 * open.g { closed.g } else { open.g }
 }
 
 /// The mean acceleration (m/s², − braking) over the window after 0.15 s of full brake (with the AI's ABS) or full
@@ -232,4 +312,29 @@ fn print() {
         }
     }
     assert!(stale.is_empty(), "tables to re-measure: {stale:?}");
+}
+
+/// Both cornering reads of every fleet car at each table speed: the open ramp's (and whether it spun), the closed
+/// loop's with its understeer gradient near the limit, and which one the table takes.
+#[test]
+#[ignore = "reads every fleet car twice: minutes in a debug build"]
+fn compare_lateral_reads() {
+    let Some(cars) = fleet() else { return };
+    let only = std::env::var("LC_GGV_CAR").ok();
+    for (id, json) in cars.iter().filter(|c| only.as_deref().is_none_or(|o| o == c.0)) {
+        for v in speeds_of(id) {
+            let (open, closed) = (lateral_open(id, json, v), lateral_closed(id, json, v));
+            let diff = closed.g / open.g - 1.0;
+            let take = if open.spun && closed.g > 1.01 * open.g { "closed" } else { "open" };
+            println!(
+                "{id:<18} {v:>4.0} m/s  open {:.3}{}  closed {:.3}{}  {:+6.1} %  gradient {:+.2} °/g  table: {take}",
+                open.g,
+                if open.spun { " (spun)" } else { "       " },
+                closed.g,
+                if closed.spun { " (spun)" } else { "       " },
+                100.0 * diff,
+                closed.gradient
+            );
+        }
+    }
 }

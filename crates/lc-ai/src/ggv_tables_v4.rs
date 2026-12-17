@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use crate::planner::GgvTable;
 
 /// What a measurement depends on besides the code it runs: changes with every change to how a table is measured.
-const MEASURE_VERSION: u32 = 2;
+const MEASURE_VERSION: u32 = 3;
 
 /// The key of `car` (registered as `car_id`) a table measured on it is kept with: the first 16 hex digits of a hash of
 /// its config (V4's calibration applied), compound and curing, V4's revision and [`MEASURE_VERSION`].
@@ -113,7 +113,7 @@ pub const GGV4_CHAPARRAL_2D: GgvTable = GgvTable {
 /// `chaparral-2d-67` on V4.
 pub const GGV4_CHAPARRAL_2D_67: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[0.915, 0.976, 0.987, 1.004, 0.992, 0.976, 0.947, 0.925],
+    lat_g: &[0.915, 0.991, 1.003, 1.004, 1.003, 0.976, 0.947, 0.925],
     brake_g: &[1.031, 1.063, 1.095, 1.123, 1.145, 1.176, 1.207, 1.249],
     accel_g: &[0.602, 0.621, 0.595, 0.27, 0.343, 0.116, 0.142, 0.071],
     compression_gain: 1.0,
@@ -168,7 +168,7 @@ pub const GGV4_FERRARI_488_GTE: GgvTable = GgvTable {
 /// `ka100` on V4.
 pub const GGV4_KA100: GgvTable = GgvTable {
     speeds_ms: &[5.0, 8.0, 11.0, 14.0, 17.0, 20.0, 23.0, 26.0],
-    lat_g: &[1.002, 1.364, 1.154, 1.167, 1.224, 1.282, 1.342, 1.368],
+    lat_g: &[1.002, 1.491, 1.534, 1.558, 1.547, 1.533, 1.536, 1.544],
     brake_g: &[0.747, 0.738, 0.775, 0.766, 0.76, 0.779, 0.823, 0.83],
     accel_g: &[0.283, 0.283, 0.324, 0.364, 0.304, 0.245, 0.181, 0.13],
     compression_gain: 1.0,
@@ -371,36 +371,36 @@ pub fn ggv_table_v4_key(model_id: &str) -> Option<&'static str> {
 
 /// Each table's [`measured_on`].
 const MEASURED_ON: &[(&str, &str)] = &[
-    ("amg-gt3", "6103bd955c7e89a2"),
-    ("aston-vantage-gte", "f4cce8b9729889d4"),
-    ("audi-r8-hit", "de600cc4f844aaaf"),
-    ("bmw-m1-procar", "6fa845acb5d79ac1"),
-    ("bmw-m6-gt3", "b9552913d16fd1e4"),
-    ("cat04", "31963655b3f46716"),
-    ("chaparral-2d", "d0c45cb37e4acc26"),
-    ("chaparral-2d-67", "d11e517167262d05"),
-    ("copa-montana", "e6773d2aaa7469ab"),
-    ("f1-2007", "c1e6b832e60d98a4"),
-    ("f12026-car", "52528223fc5d8564"),
-    ("ferrari-488-gte", "eb12c9473cec3fcb"),
-    ("ka100", "0334125b4683b618"),
-    ("lc-gt3", "2a84c0eaf9637137"),
-    ("lc-lmdh", "2ba6a7524c8fed4a"),
-    ("lc25", "521cbd2a240a0626"),
-    ("lc26", "7c0e2d4d45fadbcd"),
-    ("liana", "dba14955f4cee189"),
-    ("ligier-jsp4", "93fb78e1ce804603"),
-    ("mtr-496r", "c876f3afedb8002c"),
-    ("mx5-gt4", "1d5eca07b5f1395c"),
-    ("nissan-gtr-gt1", "0404c2a32c03b86d"),
-    ("nissan-r32-jtcc", "844ea50995fb5379"),
-    ("nissan-r33-jgtc", "6fc31c13bcdfefbd"),
-    ("oreca-07", "897448f2419c9945"),
-    ("porsche-911-rsr", "241c775e5e2420ba"),
-    ("porsche-934-rsr", "6bca2c8b72a4d89f"),
-    ("vanwall-680", "fe0a60cc5d5c5ef4"),
-    ("vw-scirocco-gtx", "0d67bed2e4d7d19d"),
-    ("zonda-c12r", "4978cb356cea3edc"),
+    ("amg-gt3", "5ca44798ed2cb06b"),
+    ("aston-vantage-gte", "f445e6dd976fa599"),
+    ("audi-r8-hit", "9a79bcc3b7bc8c54"),
+    ("bmw-m1-procar", "a9457bf5f3f271d3"),
+    ("bmw-m6-gt3", "a5cd57ede39f75f1"),
+    ("cat04", "1d2a99e5b34e0124"),
+    ("chaparral-2d", "216ac81eb324dbe9"),
+    ("chaparral-2d-67", "07ea77800aa60303"),
+    ("copa-montana", "ad2b8b2fd9e22190"),
+    ("f1-2007", "7e991f794cca7739"),
+    ("f12026-car", "1a43806a3e02e98b"),
+    ("ferrari-488-gte", "81b933806bea2599"),
+    ("ka100", "5282ea99250317a2"),
+    ("lc-gt3", "2f9b0e870e76795f"),
+    ("lc-lmdh", "567a3cb57d9b4704"),
+    ("lc25", "005f1e8b881c22ad"),
+    ("lc26", "919be40a70d9b08b"),
+    ("liana", "bef4cdff1d4a64ae"),
+    ("ligier-jsp4", "e6a98e565483e5d0"),
+    ("mtr-496r", "b7d70ed56557d8d5"),
+    ("mx5-gt4", "0328a9338b644e24"),
+    ("nissan-gtr-gt1", "8ad938f719f267f2"),
+    ("nissan-r32-jtcc", "c3af7f7affaed1d6"),
+    ("nissan-r33-jgtc", "18ba4f62503a5867"),
+    ("oreca-07", "72e0a259fe331366"),
+    ("porsche-911-rsr", "f8697228eb974e14"),
+    ("porsche-934-rsr", "e403401e68b824f0"),
+    ("vanwall-680", "fe1f75a49d33bb56"),
+    ("vw-scirocco-gtx", "43ff8572a8d98e92"),
+    ("zonda-c12r", "0722dce21008e35c"),
 ];
 
 /// The V4 table of model `model_id`, if it has one.
