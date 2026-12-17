@@ -25,6 +25,8 @@ import type { FieldCarRestorePose } from "./ai-race";
 import type { SimulatorCar } from "./simulator-car";
 import type { TrackEnvironment } from "./track-environment";
 import type { V4FieldCar, V4FieldPlayerCar } from "./v4-field-car";
+import { V4_SNAPSHOT_FINE_SLOTS, snapshotDevice, v4SnapshotBudgetMib, v4SnapshotSlots } from "./v4-snapshot-budget";
+
 
 /** The V4 session's side of the race (v4-field-link.ts `V4FieldLink`) */
 export interface V4FieldLinkLike {
@@ -58,6 +60,11 @@ export interface V4FieldLinkLike {
   measureLap?(vehicle: VehicleModelId, opts: { fuelKg: number }): Promise<{ lapS: number; fuelKgPerLap: number } | null>;
   /** Snapshot slots V4 keeps for flashback (0: none, or not known yet) */
   readonly snapshotSlots: number;
+  /**
+   * A race's ring, before its first save: V4's snapshots of an earlier race dropped and `slots` slots kept
+   * (`snapshot_clear`, `snapshot_set_capacity`). Absent: the sim's own count
+   */
+  prepareSnapshots?(slots: number): void;
   /** Saves V4's world into snapshot slot `slot` */
   snapshotSave(slot: number): void;
   /** V4 has slot `slot`'s newest save */
@@ -66,20 +73,20 @@ export interface V4FieldLinkLike {
   snapshotRestore(slot: number): boolean;
 }
 
-/** How far back a flashback reaches in the TS field (the replay's window, s) */
-const FLASHBACK_REACH_S = 20 * 60;
 /** One snapshot a second for this many (s) */
-const FINE_SNAPSHOTS = 60;
+const FINE_SNAPSHOTS = V4_SNAPSHOT_FINE_SLOTS;
+/** The older snapshots, one every this long (s) */
+const COARSE_EVERY_S = 15;
 
 /**
- * The snapshot ring for `slots` slots: `fine` slots of one a second, then `coarse` of one every `everyS` (a multiple of
- * 15 s, as wide as 20 minutes needs). A second that is a multiple of `everyS` goes into the coarse ring only
+ * The snapshot ring for `slots` slots: `fine` slots of one a second, then `coarse` of one every 15 s (80 of them reach
+ * 20 minutes, the TS field's flashback window; fewer, where the memory budget cuts the ring, reach less: v4-snapshot-budget.ts). A
+ * second that is a multiple of `everyS` goes into the coarse ring only
  */
 export function snapshotTiers(slots: number): { fine: number; coarse: number; everyS: number } {
   const fine = Math.min(FINE_SNAPSHOTS, Math.max(0, Math.floor(slots)));
   const coarse = Math.max(0, Math.floor(slots) - fine);
-  const everyS = coarse > 0 ? Math.max(15, Math.ceil(FLASHBACK_REACH_S / coarse / 15) * 15) : 0;
-  return { fine, coarse, everyS };
+  return { fine, coarse, everyS: coarse > 0 ? COARSE_EVERY_S : 0 };
 }
 
 /** The slot race second `sec`'s snapshot goes into (null: none) */
@@ -260,6 +267,8 @@ export class V4AiField extends AiOpponentField {
     this.lastPhase = this.phaseNow;
     this.snapshots.length = 0;
     this.nextSnapshotS = 0;
+    // The ring for this grid on this device, before the first save (wasm memory never shrinks: never filled and cut)
+    this.link.prepareSnapshots?.(v4SnapshotSlots(this.fieldCars.length, v4SnapshotBudgetMib(snapshotDevice())));
     for (const c of this.fieldCars) if (c.ai?.slot !== undefined) this.link.setHold(c.ai.slot, standing ? 1 : 0);
   }
 

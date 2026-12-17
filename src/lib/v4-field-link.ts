@@ -125,6 +125,8 @@ export class V4FieldLink implements V4FieldPort {
   private statusView: CarStatusEntryView | null = null;
   private incidentView: IncidentEntryView | null = null;
   private snapshotsAsked = false;
+  /** The race's ring was set (`prepareSnapshots`): the sim's own count no longer read */
+  private snapshotsPrepared = false;
   /** Each snapshot slot's save: its generation (a newer save into the slot supersedes it), and whether V4 has it */
   private readonly snapGen: number[] = [];
   private readonly snapHeld: boolean[] = [];
@@ -226,11 +228,11 @@ export class V4FieldLink implements V4FieldPort {
     const play = this.session();
     const t = play?.ready ? play.controller.transport : null;
     if (!t) return;
-    if (!this.snapshotsAsked) {
+    if (!this.snapshotsAsked && !this.snapshotsPrepared) {
       this.snapshotsAsked = true;
       void this.callFor(play!.controller, "snapshot_capacity", []).then(
         (n) => {
-          this.snapshotSlots = typeof n === "number" && n > 0 ? Math.floor(n) : 0;
+          if (!this.snapshotsPrepared) this.snapshotSlots = typeof n === "number" && n > 0 ? Math.floor(n) : 0;
         },
         () => undefined
       );
@@ -301,6 +303,40 @@ export class V4FieldLink implements V4FieldPort {
         if (this.snapGen[slot] === gen) this.snapHeld[slot] = applied;
       },
       () => undefined
+    );
+  }
+
+  /**
+   * A race's ring, before its first save: what V4 held of an earlier race is dropped (`snapshot_clear`) and `slots` kept
+   * (`snapshot_set_capacity`, at most 1024). The calls go in order with the saves after them. A sim without them keeps
+   * its own count (asked with `snapshot_capacity`)
+   */
+  prepareSnapshots(slots: number): void {
+    const play = this.session();
+    const n = Math.max(0, Math.min(1024, Math.floor(slots)));
+    if (this.disposed || !play?.ready || n <= 0) return;
+    for (let i = 0; i < this.snapHeld.length; i++) {
+      this.snapHeld[i] = false;
+      this.snapGen[i] = (this.snapGen[i] ?? 0) + 1;
+    }
+    const drive = play.controller;
+    void this.call(drive, "snapshot_clear", []).catch(() => undefined);
+    this.snapshotsPrepared = true;
+    this.snapshotSlots = n;
+    void this.call(drive, "snapshot_set_capacity", [n]).then(
+      (applied) => {
+        if (!applied) {
+          // (a sim without it: its own count, as asked)
+          this.snapshotsPrepared = false;
+          this.snapshotsAsked = false;
+          this.snapshotSlots = 0;
+        }
+      },
+      () => {
+        this.snapshotsPrepared = false;
+        this.snapshotsAsked = false;
+        this.snapshotSlots = 0;
+      }
     );
   }
 

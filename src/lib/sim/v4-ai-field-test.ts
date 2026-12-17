@@ -37,6 +37,7 @@ function rig(nAi: number, snapshotSlots = 0, pits: "none" | "sent" | "lacking" =
   const pitCancels: number[] = [];
   const saves: number[] = [];
   const restores: number[] = [];
+  const prepared: number[] = [];
   const holds: { frame: number; slot: number; mode: number; steps: number }[] = [];
   const places: number[] = [];
   const infos: string[] = [];
@@ -66,13 +67,14 @@ function rig(nAi: number, snapshotSlots = 0, pits: "none" | "sent" | "lacking" =
     snapshotSave: (slot) => void saves.push(slot),
     snapshotHeld: (slot) => saves.includes(slot),
     snapshotRestore: (slot) => (restores.push(slot), true),
+    prepareSnapshots: (n) => void prepared.push(n),
   };
   const base = createAmgGt3Sim(track, null);
   const player = V4FieldPlayerCar.ofPlayer(base, link, base, () => undefined);
   const defs = aiDriversFor(nAi);
   const cars = defs.map((_, i) => V4FieldCar.of(base, i + 1, link));
   const field = new V4AiField(link, track, player, defs, new TrackEnvironment(track), cars, 80, { info: (m: string) => void infos.push(m) });
-  return { field, holds, places, infos, retired, link, drivers, saves, restores, pitAsks, pitCancels, fuel, player, base, frameNow: () => frame };
+  return { field, holds, places, infos, retired, link, drivers, saves, restores, prepared, pitAsks, pitCancels, fuel, player, base, frameNow: () => frame };
 }
 const phaseOf = (f: V4AiField) => (f as unknown as { phase: string }).phase;
 const reactOf = (f: V4AiField) => (f as unknown as { cars: { ai: { slot?: number } | null; launchReactS: number }[] }).cars.filter((c) => c.ai).map((c) => ({ slot: c.ai!.slot!, react: c.launchReactS }));
@@ -195,14 +197,17 @@ const reactOf = (f: V4AiField) => (f as unknown as { cars: { ai: { slot?: number
   const t140 = snapshotTiers(140);
   const t100 = snapshotTiers(100);
   check("8. 140 slots: 60 of a second, 80 of 15 s (20 minutes)", t140.fine === 60 && t140.coarse === 80 && t140.everyS === 15, JSON.stringify(t140));
-  check("8. 100 slots: the old ones every 30 s (still 20 minutes)", t100.fine === 60 && t100.coarse === 40 && t100.everyS === 30, JSON.stringify(t100));
+  check("8. 100 slots: the old ones still every 15 s, reaching 10 minutes (the budget cuts the tier, not its spacing)", t100.fine === 60 && t100.coarse === 40 && t100.everyS === 15, JSON.stringify(t100));
+  const t88 = snapshotTiers(88);
+  check("8. 88 slots (20 cars in 64 MiB): 60 of a second, 28 of 15 s (8 minutes back)", t88.fine === 60 && t88.coarse === 28 && t88.everyS === 15, JSON.stringify(t88));
   check("8. no slots: none", snapshotSlotFor(5, snapshotTiers(0)) === null);
   const at = (sec: number) => snapshotSlotFor(sec, t140);
   check("8. slots: second 1 → 1, 61 → 1, a multiple of 15 to the coarse ring only (0 → 60, 15 → 61, 1200 → 60)", at(1) === 1 && at(61) === 1 && at(0) === 60 && at(15) === 61 && at(1200) === 60 && at(30) === 62);
 
-  const { field, saves, restores } = rig(3, 140);
+  const { field, saves, restores, prepared } = rig(3, 140);
   const clock = () => (field as unknown as { raceTimeS: number }).raceTimeS;
   field.startRace(true);
+  check("8. the race's ring is set at its start, before any save: 4 cars on a desktop, the full 140", prepared.length === 1 && prepared[0] === 140 && saves.length === 0, `${prepared} saves ${saves.length}`);
   check("8. nothing saved before the lights", saves.length === 0);
   let n = 0;
   while (phaseOf(field) !== "racing" && n++ < 60 * 30) field.update(1 / 60);

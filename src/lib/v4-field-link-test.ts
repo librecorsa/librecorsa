@@ -254,6 +254,38 @@ async function main(): Promise<void> {
     void view;
   }
 
+  // 10b. A race's ring set before its first save: V4's earlier snapshots dropped, the count kept, the sim's own count no
+  // longer read; a sim without the calls keeps its own
+  {
+    const SNAP = new Set([...ALL, "snapshot_capacity", "snapshot_save", "snapshot_restore", "snapshot_clear", "snapshot_set_capacity"]);
+    const { calls, link } = rig(SNAP, new Set(), { snapshot_capacity: 140 });
+    link.place(2, car(60));
+    for (let k = 0; k < 4; k++) await settle();
+    link.frame();
+    await settle();
+    link.snapshotSave(3);
+    await settle();
+    check("10b. a save of the race before", link.snapshotHeld(3));
+    link.prepareSnapshots(88);
+    check("10b. the new race's ring: what V4 held dropped at once, 88 slots", !link.snapshotHeld(3) && link.snapshotSlots === 88);
+    await settle();
+    const i = calls.findIndex((c) => c.startsWith("snapshot_clear"));
+    check("10b. snapshot_clear then snapshot_set_capacity(88), in that order", i >= 0 && calls[i + 1] === "snapshot_set_capacity(88)", calls.join());
+    link.frame();
+    await settle();
+    check("10b. the sim's own count is not read over it", link.snapshotSlots === 88 && calls.filter((c) => c.startsWith("snapshot_capacity")).length === 1, calls.join());
+    link.snapshotSave(100);
+    check("10b. no save past the race's ring", !calls.includes("snapshot_save(100)"));
+    const old = rig(new Set([...ALL, "snapshot_capacity", "snapshot_save", "snapshot_restore"]), new Set(), { snapshot_capacity: 140 });
+    old.link.place(2, car(60));
+    for (let k = 0; k < 4; k++) await settle();
+    old.link.prepareSnapshots(88);
+    for (let k = 0; k < 3; k++) await settle();
+    old.link.frame();
+    for (let k = 0; k < 3; k++) await settle();
+    check("10b. a sim without the calls: its own count, as asked", old.link.snapshotSlots === 140, String(old.link.snapshotSlots));
+  }
+
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 field link checks passed.`);
   process.exit(failures ? 1 : 0);
 }
