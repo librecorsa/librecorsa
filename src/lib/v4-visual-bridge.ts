@@ -119,6 +119,11 @@ export interface V4HudRaw {
   readonly flagBits: number;
   /** Each wheel's spin (rpm, + rolling forward), sim order */
   readonly wheelRpm?: ArrayLike<number>;
+  /**
+   * V4's own barrier time (s): summed by the sim each 500 Hz step against a barrier above 2 m/s, back to 0 when the car
+   * is placed (HudFrame `wall_contact_s`, from 693ec1962). Absent: the bridge sums it from the frames' flag
+   */
+  readonly wallContactS?: number;
 }
 
 /** lc-track `SurfaceKind` codes (`SURFACE_CODES`) as the TS car names its wheels' surfaces (F12026CarSim's `surfaceType`) */
@@ -304,6 +309,12 @@ export class V4VisualBridge {
    */
   private wallTime(t: CarTelemetry, raw: V4HudRaw | null): void {
     if (!raw) return;
+    // The sim's own sum, step by step (no frame's flag sampled for a whole frame's time)
+    if (raw.wallContactS !== undefined && Number.isFinite(raw.wallContactS)) {
+      this.channels.wallS = Math.max(0, raw.wallContactS);
+      this.wallAtS = raw.simTimeS;
+      return;
+    }
     const d = raw.simTimeS - this.wallAtS;
     this.wallAtS = raw.simTimeS;
     if ((raw.flagBits & HUD_FLAG.WALL_CONTACT) !== 0 && t.speedMs > WALL_CONTACT_MIN_SPEED_MS && d > 0 && d <= WALL_GAP_MAX_S) this.channels.wallS += d;

@@ -580,5 +580,26 @@ if (process.env.V4VB_ALLOC === "full" && allocGc) {
   check("11. after it, counted from the next frame on", near(frame(0.016, true), 0.016, 1e-9), String(b.telemetry!.f12026!.wallContactS));
 }
 
+// 12. From 693ec1962 the sim sums its own barrier time each 500 Hz step (HudFrame `wall_contact_s`): taken as it is,
+// whatever the frame's flag says, and back to 0 when the sim puts the car down
+{
+  const b = new V4VisualBridge();
+  const base = tsBase();
+  (base.telemetry as { f12026?: unknown }).f12026 = { wallContact: false, wallContactS: 99 };
+  const raw = { simTimeS: 200, flagBits: 0, wallContactS: 0 };
+  const frame = (dtSim: number, wallS: number, flag = false): number => {
+    raw.simTimeS += dtSim;
+    raw.wallContactS = wallS;
+    raw.flagBits = flag ? HUD_FLAG.WALL_CONTACT : 0;
+    b.update(pose([0.36, 0.36, 0.36, 0.36], { speedKmh: 180 }), { x: 0, y: 0, z: 0 }, ID, base, null, 1 / 60, null, raw);
+    return b.telemetry!.f12026!.wallContactS;
+  };
+  check("12. none yet: 0 (not the TS shadow's 99)", frame(0.016, 0) === 0);
+  check("12. the sim's sum, as it is (a touch shorter than a frame)", near(frame(0.016, 0.004), 0.004, 1e-7), String(b.telemetry!.f12026!.wallContactS));
+  check("12. not the frame's flag times its sim time", near(frame(0.016, 0.004, true), 0.004, 1e-7));
+  check("12. the sim's sum grows on", near(frame(0.016, 0.02, true), 0.02, 1e-7));
+  check("12. placed again: the sim's 0", frame(0.016, 0) === 0);
+}
+
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 visual bridge checks passed.`);
 process.exit(failures ? 1 : 0);

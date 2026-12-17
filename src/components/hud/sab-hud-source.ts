@@ -151,6 +151,10 @@ export interface SabHudSnapshot {
   powerDerate: number;
   /** The front's share of the brake as applied this step (0..1) */
   brakeBiasFront: number;
+  /** Seconds car 0 spent against a barrier above 2 m/s since it was last placed (sim-summed, each 500 Hz step) */
+  wallContactS: number;
+  /** Times car 0 was put back after its state blew up or it fell through the world */
+  lostRecoveries: number;
   radar: RadarContact[];
   /** Valid radar slots this tick */
   radarCount: number;
@@ -214,6 +218,8 @@ export function createSabHudSnapshot(traces: HudTraces = createHudTraces()): Sab
     coolantTempC: 0,
     powerDerate: 1,
     brakeBiasFront: 0,
+    wallContactS: 0,
+    lostRecoveries: 0,
     radar: Array.from({ length: RADAR_CONTACTS }, () => ({ valid: false, relX: 0, relZ: 0, relYaw: 0, pos: 0, lapped: false, lapping: false, sameLapAhead: false, blueFlagged: false, bits: 0 })),
     radarCount: 0,
     traces,
@@ -787,6 +793,8 @@ export class SabHudRuntime implements HotTelemetrySource {
     r.coolantTempC = dv.getFloat32(fb + F.coolant_temp_c.offset, true);
     r.powerDerate = dv.getFloat32(fb + F.power_derate.offset, true);
     r.brakeBiasFront = dv.getFloat32(fb + F.brake_bias_front.offset, true);
+    r.wallContactS = dv.getFloat32(fb + F.wall_contact_s.offset, true);
+    r.lostRecoveries = dv.getUint32(fb + F.lost_recoveries.offset, true);
     damageStatusFromFrame(r, this.damageNow);
 
     r.redlineRpm = dv.getFloat32(fb + F.redline_rpm.offset, true);
