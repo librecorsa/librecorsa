@@ -45,8 +45,10 @@ use lc_track::{FlatGroundQuery, GroundQuery, SectorFlux64, SurfaceKind, TrackCod
 use sha2::{Digest, Sha256};
 
 mod field;
+mod remote;
 mod snapshot;
 pub use field::{AI_LINES, DEFAULT_PLAN_GRIP, FieldCar, FieldTargets, HoldMode, contact_severity};
+pub use remote::{MAX_REMOTE_CARS, REMOTE_ENTRY_F32, REMOTE_FEED_F32, REMOTE_INCIDENT_BASE, REMOTE_MAX_AGE_S, RemoteBody, RemoteCars, RemoteFeed};
 pub use snapshot::{MAX_SNAPSHOT_SLOTS, SnapshotRing};
 
 use crate::circuit::{CircuitRules, DEFAULT_PIT_LIMIT_KMH, OvertakingRules};
@@ -586,6 +588,10 @@ pub struct SimWorld {
     /// The last `FieldCommand` latched, and the record of them when one is kept.
     field_cmd_seq: Option<u32>,
     field_cmd_log: Option<Vec<(u64, FieldTargets)>>,
+    /// Online: the other players' cars against car 0 ([`remote`]); none until the page first sends them.
+    remote: Option<Box<remote::RemoteCars>>,
+    /// The record of the remote feeds latched, when one is kept.
+    remote_log: Option<Vec<(u64, RemoteFeed)>>,
     /// Each pair of grid places' contact episode (by place, lower first)
     pair_touch: Box<[[PairTouch; MAX_GRID_CARS]; MAX_GRID_CARS]>,
 }
@@ -640,6 +646,8 @@ impl SimWorld {
             field_lines: field::FieldLines::default(),
             field_cmd_seq: None,
             field_cmd_log: None,
+            remote: None,
+            remote_log: None,
         }
     }
 
@@ -754,6 +762,7 @@ impl SimWorld {
         }
         self.step_cars(inputs);
         self.resolve_contacts();
+        self.resolve_remote_contacts();
         self.observe_damage();
         self.evolve_track();
         self.steps += 1;
@@ -988,6 +997,10 @@ impl SimWorld {
             }
         }
         h.update(self.incident_count.to_le_bytes());
+        // Online's remote bodies, once the page has sent any
+        if let Some(r) = &self.remote {
+            r.digest(&mut h);
+        }
         h.finalize().into()
     }
 }
@@ -2481,6 +2494,7 @@ impl SimWorld {
             return Err(WorldError::BadSteps(steps));
         }
         self.latch_field_command(sab);
+        self.latch_remote_cars();
         let cmd = InputCommand::read_le(&sab[abi::sab_cmd_offset(0)..]);
         let player = vehicle_inputs_of(&cmd);
         let mut inputs = [VehicleInputs::default(); MAX_GRID_CARS];

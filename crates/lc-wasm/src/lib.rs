@@ -465,6 +465,16 @@ impl WasmSimWorld {
         self.world.set_page_racecraft(car_idx as usize, on).map_err(|e| JsValue::from_str(&e))
     }
 
+    /// Online: the other players' cars for the next `step_sab_image` (`SimWorld::set_remote_cars`): 19 entries of 16
+    /// `f32`s (304), each `[tag, x, y, z, fwd_x, fwd_z, vx, vy, vz, yaw_rate (+ right), half_length, half_width,
+    /// centre_ahead, mass, yaw_inertia, age_s]`, tag 0 for an empty slot. Copied; latched at the next batch's start.
+    ///
+    /// # Errors
+    /// A feed of another length.
+    pub fn set_remote_cars(&mut self, feed: &[f32]) -> Result<(), JsValue> {
+        self.world.set_remote_cars(feed).map_err(|e| JsValue::from_str(&e))
+    }
+
     /// `steps` fixed steps on the worker's 27,648-byte image of the shared buffer; the tick.
     ///
     /// # Errors
