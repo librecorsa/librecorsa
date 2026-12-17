@@ -11,9 +11,10 @@
 //! from the pose. The hub's and contact patch's motion per unit of bump (the anti-dive / anti-squat jacking vector)
 //! come from the links' analytic velocity constraints.
 //!
-//! The car's data gives no spring mounts. The motion ratio is therefore that of a pushrod from the lower wishbone,
-//! near the ball joint, to a rocker on the chassis, against its static value, times the rocker's own rate of
-//! progression (the car's `rocker_progressivity_per_m`). The two act in series.
+//! The car's data gives no spring mounts: its springs are wheel rates, and their progression per metre of wheel
+//! travel is the car's `rocker_progressivity_per_m` (an AC car's `PROGRESSIVE_SPRING_RATE` over twice its wheel rate).
+//! The motion ratio is that progression alone, as V3 has it. A pushrod's own geometric progression on top of it
+//! counted the progression twice: on the Porsche 934's rear, 0.1 %/mm where the data gives 0.03 %/mm.
 //!
 //! **Hubs.** An axle's two hubs step together through [`HeaveAxle::step`]. Their effective mass matrix
 //! `[[m_L + b/4, b/4], [b/4, m_R + b/4]]` carries the heave inerter's inertance `b`. Each corner's 4-way damper
@@ -130,9 +131,8 @@ pub struct WishboneAxleV4 {
     theta: [f64; RISE_KNOTS],
     /// Rack travel per radian of the left wheel's steer (m/rad); 0 on an unsteered axle.
     rack_per_rad: f64,
-    /// Static toe change per metre of rack and pushrod motion ratio.
+    /// Static toe change per metre of rack.
     toe_per_rack0: f64,
-    mr0: f64,
     rocker_per_m: f64,
     /// Front-view chassis pivots of the upper and lower wishbones, `[x, y]`.
     upper_mid: [f64; 2],
@@ -182,7 +182,6 @@ impl WishboneAxleV4 {
             theta,
             rack_per_rad,
             toe_per_rack0: p0.toe_per_rack,
-            mr0: p0.motion_ratio,
             rocker_per_m: hp.rocker_progressivity_per_m,
             upper_mid: [ctm.x, ctm.y],
             lower_mid: [cbm.x, cbm.y],
@@ -267,9 +266,8 @@ impl WishboneAxleV4 {
         out.scrub_radius_m = pose.scrub_m;
         out.kingpin_scrub_m = pose.scrub_m;
         out.kingpin_trail_m = pose.trail_m;
-        let rocker = 1.0 + self.rocker_per_m * zc;
-        let mr = if self.mr0 > 0.0 { pose.motion_ratio / self.mr0 } else { 1.0 };
-        out.motion_ratio_norm = js::max(MR_NORM_RANGE[0], js::min(MR_NORM_RANGE[1], mr * rocker));
+        // The data's wheel-rate progression (see the module notes)
+        out.motion_ratio_norm = js::max(MR_NORM_RANGE[0], js::min(MR_NORM_RANGE[1], 1.0 + self.rocker_per_m * zc));
         out.tie_rod_leverage_norm = if self.rack_per_rad != 0.0 && self.toe_per_rack0 != 0.0 {
             js::max(LEVERAGE_RANGE[0], js::min(LEVERAGE_RANGE[1], (pose.toe_per_rack / self.toe_per_rack0).abs()))
         } else {
