@@ -21,6 +21,15 @@ export function v4FieldRequested(search: string | null | undefined): boolean {
   return v4PhysicsRequested(search) && new URLSearchParams(search ?? "").has("v4field");
 }
 
+/**
+ * What marks a lap driven on a page that asked for V4 (`v4`: `v4PhysicsRequested`): `sim: "v4"`, whichever car drew it
+ * (V4's, or the TS car while V4 is not up yet or hands back), so no lap of such a page ever goes to a board, the weekly
+ * challenge or the account as one of the game's own physics (`lapGoesOnBoards`, cloudflare/api/lap-check.ts)
+ */
+export function v4LapMark(v4: boolean): { sim: "v4" } | Record<string, never> {
+  return v4 ? { sim: "v4" } : {};
+}
+
 /** The realism the session runs on: the player's choice, or full under V4 */
 export function realismInForce(chosen: SimRealism, v4: boolean): SimRealism {
   return v4 ? "full" : chosen;

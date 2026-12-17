@@ -358,7 +358,7 @@ import type { AiRace, FieldCarRestorePose } from "@/lib/sim/ai-race";
 import { startSimWorker } from "@/lib/sim/runtime/worker-sim-host";
 import { steeringAssistSettings } from "@/lib/sim/steering-assist";
 import { effectiveChassisSetup, serializeDriverAidsJson, serializeLiveControlsJson, v4SetupMode, type V4SetupMode } from "@/lib/v4-aids-serializer";
-import { realismInForce, v4FieldRequested, v4PhysicsRequested } from "@/lib/sim/v4-realism";
+import { realismInForce, v4FieldRequested, v4LapMark, v4PhysicsRequested } from "@/lib/sim/v4-realism";
 import { applyTimeTrial, factoryTuner, lowestFuelSetup, putFactoryTuner, putFixedAero, runsFixedSetup, timeTrialRealism, weekTimeHeld, type TimeTrialRules } from "@/lib/sim/time-trial";
 import { PlayerAidLevels } from "@/lib/sim/player-aids";
 import { neutralControl, neutralWords } from "@/lib/input/neutral-control";
@@ -9554,7 +9554,8 @@ export class DriveSession {
               fixedSetup: timeTrialOn() && runsFixedSetup(timeTrial, trackEnv.weather),
               // Shown with the lap on the boards: damage the car actually took, not the setting alone
               damage: soloDamageOn(),
-              ...(v4Laps ? { sim: "v4" as const } : {}),
+              // (every lap of a page that asked for V4, V4's or the TS car's: never a board's, v4-realism.ts)
+              ...v4LapMark(v4Requested),
             }),
             autopilot: physics.aiAutopilot,
           },
