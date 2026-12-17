@@ -112,13 +112,17 @@ const ABS_LOCK: f64 = 1.05;
 /// gains (proportional, and integral per second) and the least brake it leaves a wheel. All this model's own,
 /// from full-pedal stops on the AMG GT3, LC26, 488, 934 and road cars against their best constant pedal.
 const AI_ABS_V4_TARGET: f64 = 0.95;
+/// The rears' share: lower, so a car braked into a turn keeps some side grip at the back. At the fronts' 0.95 the
+/// rears left none, and on a 20-car Istanbul start two cars stepped out under braking into turn 1 and were hit.
+const AI_ABS_V4_TARGET_REAR: f64 = 0.85;
 const AI_ABS_V4_KP: f64 = 0.3;
 const AI_ABS_V4_KI: f64 = 10.0;
 const AI_ABS_V4_FLOOR: f64 = 0.2;
 
 /// The AI driver's own ABS: each wheel's brake share this step from its slip, `state` carried step to step (start at
 /// 1). V3's, as the TS driver's: a wheel past [`ABS_LOCK`] of its peak brake slip bleeds at 25/s, else it builds at
-/// 8/s. V4's: a PI on the wheel's slip against [`AI_ABS_V4_TARGET`] of its peak (its combined slip while it brakes,
+/// 8/s. V4's: a PI on the wheel's slip against [`AI_ABS_V4_TARGET`] of its peak ([`AI_ABS_V4_TARGET_REAR`] at the
+/// rears) (its combined slip while it brakes,
 /// so a wheel also cornering is held at the friction circle's peak), `state` the integral. V3's bang-bang cycled a V4
 /// front between free and locked within tens of milliseconds and stopped 6-16 % short of a constant pedal on the AMG
 /// GT3 at 25-55 m/s, locking the inside front in a braked turn.
@@ -128,7 +132,7 @@ pub fn ai_abs(state: &mut [f64; 4], wheels: &[WheelState; 4], speed: f64, model:
         let lock = if speed > 3.0 { js::max(0.0, -wi.slip_ratio) / js::max(0.02, wi.peak_brake_slip_ratio) } else { 0.0 };
         if model == PhysicsModel::V4 {
             let lock = if speed > 3.0 && wi.slip_ratio < 0.0 && wi.combined_slip.is_finite() { js::max(lock, wi.combined_slip) } else { lock };
-            let e = js::clamp(lock - AI_ABS_V4_TARGET, -1.0, 1.0);
+            let e = js::clamp(lock - if wi.is_front { AI_ABS_V4_TARGET } else { AI_ABS_V4_TARGET_REAR }, -1.0, 1.0);
             state[i] = js::clamp(state[i] - AI_ABS_V4_KI * e * dt, AI_ABS_V4_FLOOR, 1.0);
             out[i] = js::clamp(state[i] - AI_ABS_V4_KP * e, AI_ABS_V4_FLOOR, 1.0);
         } else {
