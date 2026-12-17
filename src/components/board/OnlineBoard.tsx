@@ -12,11 +12,10 @@
  */
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl/react";
-import type { VehicleModelId } from "@/types/f1";
+import { VEHICLE_MODEL_IDS, type VehicleModelId } from "@/types/f1";
 import type { SimRealism } from "@/lib/sim/sim-realism";
 import { boardChoiceOf, boardChoices, revisionOnBoard, type LeaderboardEntry } from "@/lib/sim/lap-types";
 import {
-  ALL_CARS,
   BOARD_FILTER_PREFS_KEY,
   BOARD_PAGE_SIZE,
   boardLabel,
@@ -27,14 +26,13 @@ import {
   loadBoardFilterPrefs,
   pinOwnRow,
   saveBoardFilterPrefs,
-  type BoardCar,
   type BoardFilter,
   type BoardFilterPrefs,
   type BoardPage,
   type CircuitTotals,
 } from "@/lib/net/board-client";
 import { focusables, usePageHandler } from "@/components/menu/useFocusNav";
-import { Badge, type PaletteColor } from "@/components/ui/Badge";
+import type { PaletteColor } from "@/components/ui/Badge";
 import { Button, IconButton } from "@/components/ui/Button";
 import { BadgeLegend } from "@/components/ui/DriverBadges";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -69,7 +67,7 @@ export interface OnlineBoardProps {
   /** The car being driven: its board is "My car"; absent (the home page), every car's board or `carPicker`'s */
   myCar?: { vehicle: VehicleModelId; label: string };
   /** Without `myCar`: the cars the board can be narrowed to (each car's own board), and the one picked */
-  carPicker?: { cars: readonly { id: VehicleModelId; label: string; detail?: string }[]; value: BoardCar; onChange: (car: BoardCar) => void };
+  carPicker?: { cars: readonly { id: VehicleModelId; label: string; detail?: string }[]; value: VehicleModelId; onChange: (car: VehicleModelId) => void };
   /**
    * A weekly challenge's board instead of the open one: its week (the event id) and the car it is driven in. The
    * circuit and car are fixed and the filters hidden, as the week's rules already are one. A week that has `ended`,
@@ -104,12 +102,13 @@ export interface OnlineBoardProps {
   onBoardChoiceChange?: (id: string) => void;
   /** Optional handler when a player taps a record inside an FL badge popover (e.g. jump out of a challenge view) */
   onOpenRecordBoard?: (trackId: string, vehicle: VehicleModelId) => void;
-  /** External request to switch between "My car" and "All cars" (e.g. jumping here from Hall of Fame) */
-  scopeOverride?: { scope: "mine" | "all"; seq: number } | null;
+  /** External request to show a car's board (e.g. jumping here from Hall of Fame): the player's own, or another */
+  scopeOverride?: { vehicle: VehicleModelId; seq: number } | null;
   className?: string;
 }
 
-type Scope = "mine" | "all";
+/** The player's own car's board, or the other car's a record jump opened (there is no every-car board: one per car) */
+type Scope = "mine" | "other";
 
 /** The button that races a lap's ghost: a round icon button in a row (`driver`'s lap), a worded one on its own */
 const RaceGhost: React.FC<{ onClick: () => void; label?: string; driver?: string }> = ({ onClick, label, driver }) => {
@@ -188,18 +187,30 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
   const [applyingKey, setApplyingKey] = useState<string | null>(null);
   const [profileDriver, setProfileDriver] = useState<string | null>(null);
   const [scopeChosen, setScope] = useState<Scope>("mine");
+  const [otherCar, setOtherCar] = useState<VehicleModelId | null>(null);
+  /** Shows `vehicle`'s board beside the player's own car's */
+  const showCar = (vehicle: VehicleModelId) => {
+    if (myCar && vehicle === myCar.vehicle) {
+      setScope("mine");
+      return;
+    }
+    setOtherCar(vehicle);
+    setScope("other");
+  };
   // Open boards default to Full realism; Casual and Standard have their own separate leaderboards
   const [realism, setRealism] = useState<SimRealism>("full");
   useEffect(() => {
     if (scopeOverride) {
-      setScope(scopeOverride.scope);
+      showCar(scopeOverride.vehicle);
       setRealism("full");
     }
+    // showCar reads only setters and myCar: a new override is what moves the board
   }, [scopeOverride]);
-  const scope: Scope = myCar ? scopeChosen : "all";
-  // Without a car being driven, the car picked from the list (every car's board until one is)
-  const picked: BoardCar = carPicker?.cars.some((c) => c.id === carPicker.value) ? carPicker.value : ALL_CARS;
-  const car: BoardCar = event ? event.vehicle : myCar ? (scope === "mine" ? myCar.vehicle : ALL_CARS) : picked;
+  const scope: Scope = myCar && otherCar ? scopeChosen : "mine";
+  // Without a car being driven, the car picked from the list (its first car until one is)
+  const picked: VehicleModelId =
+    carPicker?.cars.find((c) => c.id === carPicker.value)?.id ?? carPicker?.cars[0]?.id ?? myCar?.vehicle ?? VEHICLE_MODEL_IDS[0];
+  const car: VehicleModelId = event ? event.vehicle : myCar ? (scope === "other" && otherCar ? otherCar : myCar.vehicle) : picked;
   const eventId = event?.id ?? "";
 
   // Filters (none on a challenge's board: its rules are fixed); choices persist in localStorage
@@ -258,7 +269,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
     onBoardChoiceChange?.(id);
   };
   /** The car's revision on that board */
-  const physics = car === ALL_CARS ? 0 : revisionOnBoard(version, car);
+  const physics = revisionOnBoard(version, car);
   const filtersOn = [noAssists, wetOnly, damageOnly].filter(Boolean).length;
 
   // The board shown: another circuit, car, week, realism board, filter or physics board starts on its first page again
@@ -283,7 +294,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
     if (damageOnly) filter.damage = true;
     void fetchBoardPage(circuit, car, {
       filter,
-      physics: car === ALL_CARS ? undefined : physics,
+      physics,
       version,
       event: eventId || undefined,
       offset: (page - 1) * BOARD_PAGE_SIZE,
@@ -328,7 +339,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
   useEffect(() => {
     if (!totalsOf) return;
     let live = true;
-    void fetchCircuitTotals(circuit, car, car === ALL_CARS ? undefined : physics, version, realism)
+    void fetchCircuitTotals(circuit, car, physics, version, realism)
       .catch(() => null)
       .then((t) => {
         if (live) setTotals((prev) => ({ of: totalsOf, totals: t ?? (prev?.of === totalsOf ? prev.totals : null) }));
@@ -385,7 +396,6 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
   const fetchedBadges = useDriverBadges([...(shown?.entries ?? []).map((e) => e.name), ...(me ? [me.entry.name] : [])]);
   const rows: BoardRow[] = (shown?.entries ?? []).map((e, i) => {
     const pos = offset + i + 1;
-    const tag = car === ALL_CARS ? carTag(e.vehicle) : null;
     const rowKey = e.id ?? `${e.code}-${e.recordedAt}-${pos}`;
     const canApply = Boolean(onApplySetup && e.hasSetup && (!myCar || e.vehicle === myCar.vehicle));
     const setupBtn = canApply ? (
@@ -402,11 +412,6 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
       // A challenge's laps were all driven to its assists
       assists: event ? undefined : e.conditions?.assists,
       badges: badgesFor(fetchedBadges, e.name),
-      tag: tag ? (
-        <Badge tone={{ color: tag.color }} size="sm" className="max-w-[9rem] truncate">
-          {tag.label}
-        </Badge>
-      ) : undefined,
       // A challenge's laps were all driven to its rules: show condition pills on open boards, date on all
       meta:
         e.conditions && !event ? (
@@ -436,11 +441,11 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
   const versionName = choice.label;
   const carName = event
     ? event.carLabel
-    : car === ALL_CARS
-      ? tx("allCars")
-      : (myCar?.label ?? carPicker?.cars.find((c) => c.id === car)?.label ?? car);
+    : myCar && car === myCar.vehicle
+      ? myCar.label
+      : (carPicker?.cars.find((c) => c.id === car)?.label ?? carTag(car).label);
   const boardName = `${carName} · ${circuitName}${event ? ` · ${event.id}` : realism !== "full" ? ` · ${tc(realism)}` : ""}${older ? ` · ${versionName}` : ""}`;
-  const badgeContext: BadgeContext = car === ALL_CARS ? { scope: "all" } : { scope: "vehicle", vehicle: car };
+  const badgeContext: BadgeContext = { scope: "vehicle", vehicle: car };
   const mePinned = Boolean(me && !rows.some((r) => r.mine));
   const pageBadges = [...rows.flatMap((r) => r.badges ?? []), ...(mePinned && me ? badgesFor(fetchedBadges, me.entry.name) : [])];
   const visiblePageBadges = filterBadgesForContext(pageBadges, badgeContext);
@@ -451,7 +456,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
           onCircuitChange(trackId);
           setRealism("full");
           if (carPicker) carPicker.onChange(vehicle);
-          else if (myCar) setScope(vehicle === myCar.vehicle ? "mine" : "all");
+          else if (myCar) showCar(vehicle);
         }
       : undefined;
 
@@ -478,7 +483,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5">
         {intro ? (
           intro
-        ) : myCar ? (
+        ) : myCar && otherCar ? (
           <Segmented
             aria-label={tx("board")}
             size="sm"
@@ -486,7 +491,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
             onChange={(next) => setScope(next)}
             options={[
               { id: "mine", label: tx("myCar"), "aria-label": tx("myCarNamed", { car: myCar.label }) },
-              { id: "all", label: tx("allCars") },
+              { id: "other", label: carTag(otherCar).label },
             ]}
           />
         ) : carPicker ? (
@@ -495,7 +500,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
             className="w-72 max-w-full"
             value={car}
             onChange={carPicker.onChange}
-            options={[{ id: ALL_CARS, label: tx("allCars") }, ...carPicker.cars]}
+            options={carPicker.cars}
           />
         ) : (
           <span />
@@ -607,9 +612,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
               ? tx("emptyFiltered")
               : emptyText
                 ? emptyText
-                : car === ALL_CARS
-                  ? tx("emptyCircuit", { circuit: circuitName })
-                  : tx("emptyCar")}
+                : tx("emptyCar")}
         </EmptyState>
       ) : (
         <>
