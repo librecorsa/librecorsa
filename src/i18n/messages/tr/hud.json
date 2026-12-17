@@ -230,6 +230,7 @@
       "ghostModeOn": "Açık (temas yok)",
       "ghostModeOff": "Kapalı (çarpışma açık)",
       "ghostModeOnHint": "Araçlar birbirinin içinden geçer",
+      "v4GhostsHint": "V4 test fiziğinde diğer araçlar şimdilik hayalet: temas yok",
       "ghostModeOffHint": "2. turdan itibaren temas (1. turda, doğuşta, pit yolunda, AFK’da veya ağır gecikmede hayalet)",
       "stewards": "Yarış yönetimi",
       "stewardsOn": "Açık",

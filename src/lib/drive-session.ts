@@ -9128,7 +9128,8 @@ export class DriveSession {
           ? multiplayerSync.activeQualifying
           : null;
       if (mpQuali) {
-        const t = physics.telemetry;
+        // (the driven car's laps: V4's while it drives, timed by its own lap clock)
+        const t = v4Reads() ? v4CarTel! : physics.telemetry;
         if (mpQualiId !== mpQuali.id) {
           mpQualiId = mpQuali.id;
           mpQualiBestMs = null;
@@ -9156,7 +9157,7 @@ export class DriveSession {
         mpQualiBestMs = null;
         mpQualiSeenLap = null;
         if (driving && !mpRace && !aiField && !quali) {
-          const t = physics.telemetry;
+          const t = v4Reads() ? v4CarTel! : physics.telemetry;
           if (
             mpPracticeSeenLap !== null &&
             t.lapCount > mpPracticeSeenLap &&
@@ -9785,6 +9786,10 @@ export class DriveSession {
         // The car as the frame's step left it (online, the worker's state of the step, in the next frame), and as the
         // others see it (parked where a replay found it). V4's car while it drives the drawn one: its pose as last read
         const otc = onlineCar(onlineTailCar);
+        // V4's car takes no push from another car yet (its contact is its own bodies'): the others are ghosts to it, so
+        // no contact is half applied (a push on the TS shadow, none on the car driven). Said in the room's rules
+        // (MultiplayerPanel.tsx `v4Ghosts`)
+        const v4GhostsOthers = otc.fromV4;
         const pos = otc.fromV4 ? otc.pos : physics.worldPosition;
         const vel = otc.fromV4
           ? otc.vel
@@ -9836,7 +9841,7 @@ export class DriveSession {
               players: tailPeers,
               // (not driven this frame: the pause menu, the seat panel, a replay; a ghost to everyone then)
               hostPaused: !driving,
-              hostSafetyGhost: localSafety.ghost || away,
+              hostSafetyGhost: localSafety.ghost || away || v4GhostsOthers,
             },
             nowMs,
             multiplayerSync,
@@ -9863,7 +9868,7 @@ export class DriveSession {
             dtS: dtSeconds,
             driving,
             collisionMode: activeCollisionMode,
-            localSafetyGhost: localSafety.ghost || away || watching,
+            localSafetyGhost: localSafety.ghost || away || watching || v4GhostsOthers,
             race: mpRace,
             frame: mpFrame,
             guard,
@@ -10386,10 +10391,11 @@ export class DriveSession {
             .multiplyScalar((physics.renderLeadS ?? 0) + displayLead)
             .add(physics.worldPosition);
         }
-        // The V4 sim's car, when it drives the drawn one (`?sim=` only): the body, its wheels and the cameras follow it
-        // Not in an online room: its peers, its race and its results take the TS car's pose and progress, so the car
-        // driven there is the TS car (and nothing V4 drove reaches an online race's results)
-        const v4Drives = !replaying && !watching && !mpRace && !isInOnlineRoom(multiplayerSync.status, peersOnTrack);
+        // The V4 sim's car, when it drives the drawn one (`?sim=` only): the body, its wheels and the cameras follow it.
+        // In an online room too: what the room reads of the car is the driven car's (`onlineCar`, `playerLapS`), its
+        // placements are followed (`followPlacements`), and a room on the other physics refuses it; an open race takes
+        // no V4 page at all (multiplayer-sync.ts `joinScheduledRace`)
+        const v4Drives = !replaying && !watching;
         v4Play?.setHudDriving(v4Drives);
         const v4Drawn = v4Play !== null && v4Drives && v4Play.drawnPose(v4Pos, v4Quat);
         if (v4Drawn) renderCarPos.copy(v4Pos);

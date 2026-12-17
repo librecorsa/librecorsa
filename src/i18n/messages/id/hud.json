@@ -230,6 +230,7 @@
       "ghostModeOn": "Aktif (tanpa kontak)",
       "ghostModeOff": "Mati (tabrakan aktif)",
       "ghostModeOnHint": "Mobil saling menembus tanpa kontak",
+      "v4GhostsHint": "Di fisika uji V4, mobil lain untuk sementara jadi hantu: tanpa kontak",
       "ghostModeOffHint": "Kontak mulai lap 2 (mode ghost di lap 1, saat muncul, di pit lane, AFK, atau lag berat)",
       "stewards": "Pengawas balap",
       "stewardsOn": "Aktif",

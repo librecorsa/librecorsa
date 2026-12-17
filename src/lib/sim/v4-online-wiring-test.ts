@@ -72,5 +72,22 @@ const has = (block: string, needle: string): boolean => block.includes(needle);
   check("4. the start judges read the driven car (jump start, rolling speed)", has(src, "v4Reads() ? v4CarTel!.speedMs : physics.telemetry.speedMs") && has(src, "v4Reads() ? Math.abs(v4CarTel!.speedMs) * 3.6 : physics.telemetry.speedKmh"));
 }
 
+// 5. V4 drives in a room, the others ghosted to it, and says so only on a V4 page
+{
+  check("5. V4 drives the drawn car online too (not kept off in a room or a race)", has(src, "const v4Drives = !replaying && !watching;") && !/const v4Drives = [^;]*(mpRace|isInOnlineRoom)/.test(src));
+  const tail = between("const otc = onlineCar(onlineTailCar);", "// (drawn see-through as the tail judged them)");
+  check("5. the others are ghosts to V4's car (no half-applied contact)", has(tail, "const v4GhostsOthers = otc.fromV4;") && has(tail, "localSafetyGhost: localSafety.ghost || away || watching || v4GhostsOthers,"));
+  check("5. a V4 host's car is a ghost to the room's AI cars too", has(tail, "hostSafetyGhost: localSafety.ghost || away || v4GhostsOthers,"));
+  check("5. a room's qualifying and practice laps are the driven car's", (src.match(/const t = v4Reads\(\) \? v4CarTel! : physics\.telemetry;/g) ?? []).length >= 2);
+  const panel = readFileSync(new URL("../../components/hud/MultiplayerPanel.tsx", import.meta.url), "utf8");
+  check("5. the room's rules say so, on a V4 page only", has(panel, "const v4Ghosts = typeof window !== \"undefined\" && v4PhysicsRequested(window.location.search);") && (panel.match(/v4Ghosts \? tx\("v4GhostsHint"\)|v4Ghosts\n            \? tx\("v4GhostsHint"\)/g) ?? []).length === 2);
+  const locales = ["ar", "de", "en", "es", "fr", "id", "it", "ko", "pt-BR", "tr", "vi", "zh-Hans", "zh-Hant"];
+  const said = locales.filter((l) => {
+    const hud = JSON.parse(readFileSync(new URL(`../../i18n/messages/${l}/hud.json`, import.meta.url), "utf8")) as { multiplayerPanel?: { settings?: Record<string, string> } };
+    return (hud.multiplayerPanel?.settings?.v4GhostsHint ?? "").length > 0;
+  });
+  check("5. in all 13 languages", said.length === locales.length, locales.filter((l) => !said.includes(l)).join());
+}
+
 console.log(failures === 0 ? `All ${checks} V4 online wiring checks passed.` : `${failures} of ${checks} checks failed.`);
 if (failures > 0) process.exitCode = 1;

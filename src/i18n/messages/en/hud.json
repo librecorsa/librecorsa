@@ -230,6 +230,7 @@
       "ghostModeOn": "On (no contact)",
       "ghostModeOff": "Off (collisions on)",
       "ghostModeOnHint": "Cars pass through each other",
+      "v4GhostsHint": "On the V4 test physics the other cars are ghosts for now: no contact",
       "ghostModeOffHint": "Contact from lap 2 (ghosted on lap 1, at spawn, in the pit lane, AFK, or during heavy lag)",
       "stewards": "Race control",
       "stewardsOn": "On",

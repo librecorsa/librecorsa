@@ -230,6 +230,7 @@
       "ghostModeOn": "Activé (sans contact)",
       "ghostModeOff": "Désactivé (collisions actives)",
       "ghostModeOnHint": "Les voitures se traversent",
+      "v4GhostsHint": "Sur la physique de test V4, les autres voitures sont des fantômes pour l'instant : aucun contact",
       "ghostModeOffHint": "Contact dès le tour 2 (fantôme au tour 1, au départ, dans les stands, si inactif ou fort lag)",
       "stewards": "Direction de course",
       "stewardsOn": "Activée",

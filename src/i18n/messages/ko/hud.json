@@ -230,6 +230,7 @@
       "ghostModeOn": "켜짐 (접촉 없음)",
       "ghostModeOff": "꺼짐 (충돌 적용)",
       "ghostModeOnHint": "차량끼리 통과합니다",
+      "v4GhostsHint": "V4 테스트 물리에서는 당분간 다른 차가 고스트입니다: 접촉 없음",
       "ghostModeOffHint": "2랩부터 접촉 (1랩, 스폰, 피트 레인, 자리 비움 또는 심한 지연 시 고스트 처리)",
       "stewards": "레이스 컨트롤",
       "stewardsOn": "켜짐",

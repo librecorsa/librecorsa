@@ -230,6 +230,7 @@
       "ghostModeOn": "开启（无碰撞）",
       "ghostModeOff": "关闭（开启碰撞）",
       "ghostModeOnHint": "车辆之间会互相穿透",
+      "v4GhostsHint": "在 V4 测试物理下，其他赛车暂时为幽灵车：没有碰撞",
       "ghostModeOffHint": "第 2 圈起有碰撞（第 1 圈、重生、维修区、暂离或严重延迟时会自动幽灵化）",
       "stewards": "赛事管制",
       "stewardsOn": "开启",

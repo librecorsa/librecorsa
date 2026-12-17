@@ -230,6 +230,7 @@
       "ghostModeOn": "On (nessun contatto)",
       "ghostModeOff": "Off (collisioni attive)",
       "ghostModeOnHint": "Le auto si attraversano",
+      "v4GhostsHint": "Con la fisica di prova V4 le altre auto per ora sono fantasmi: nessun contatto",
       "ghostModeOffHint": "Contatto dal giro 2 (ghost al giro 1, allo spawn, ai box, se AFK o con lag forte)",
       "stewards": "Direzione gara",
       "stewardsOn": "On",

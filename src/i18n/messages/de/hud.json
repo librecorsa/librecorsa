@@ -230,6 +230,7 @@
       "ghostModeOn": "An (kein Kontakt)",
       "ghostModeOff": "Aus (Kollisionen an)",
       "ghostModeOnHint": "Autos fahren durcheinander hindurch",
+      "v4GhostsHint": "Auf der V4-Testphysik sind die anderen Autos vorerst Geister: kein Kontakt",
       "ghostModeOffHint": "Kontakt ab Runde 2 (Ghost in Runde 1, beim Spawn, in der Boxengasse, bei AFK oder starkem Lag)",
       "stewards": "Rennleitung",
       "stewardsOn": "An",

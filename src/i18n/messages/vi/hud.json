@@ -230,6 +230,7 @@
       "ghostModeOn": "Bật (không va chạm)",
       "ghostModeOff": "Tắt (có va chạm)",
       "ghostModeOnHint": "Các xe đi xuyên qua nhau",
+      "v4GhostsHint": "Trên vật lý thử nghiệm V4, các xe khác tạm thời là bóng ma: không va chạm",
       "ghostModeOffHint": "Có va chạm từ vòng 2 (hóa bóng ma ở vòng 1, khi mới xuất hiện, trong làn pit, treo máy hoặc giật lag nặng)",
       "stewards": "Ban điều hành",
       "stewardsOn": "Bật",
