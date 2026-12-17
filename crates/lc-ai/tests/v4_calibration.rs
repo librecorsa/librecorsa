@@ -274,6 +274,30 @@ fn the_oreca_runs_its_sprint_kit_from_the_balanced_package_up_on_v4_only() {
     }
 }
 
+#[test]
+fn the_f1_2007_runs_its_2007_weight_kit_and_brakes_on_v4_only() {
+    let kit = AeroKit { cl_a: 1.5, cd_a: 0.12, front_share: 0.42 };
+    assert_eq!((aero_kit("f1-2007"), brake_torque_nm("f1-2007"), chassis_mass_kg("f1-2007")), (Some(kit), Some(5000.0), Some(605.0)));
+    assert_eq!((grip_scale("f1-2007"), tyre_load_curve("f1-2007"), drag_scale("f1-2007"), ts_parity("f1-2007")), (None, None, None, false));
+    // On the AMG's envelope as `f1-2007`: the config's wings and the kit placed for its front share, 605 kg with the
+    // inertias scaled, 5000 Nm; the tyres the config's
+    let (plain, plain_ffb) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
+    let (f1, ffb) = spawned_config(SimWorld::on_flat_ground(), "f1-2007");
+    let (a, b) = (&f1.aero, &plain.aero);
+    assert_eq!((a.wings.len(), &a.wings[..b.wings.len()]), (b.wings.len() + 1, &b.wings[..]));
+    let k = a.wings.last().unwrap();
+    let ch = &f1.chassis;
+    let share = (k.position_z + ch.wheelbase * ch.front_weight_fraction) / ch.wheelbase;
+    assert!((share - kit.front_share).abs() < 1e-12, "front share {share}");
+    assert_eq!((&k.lut_aoa_cl, &k.lut_aoa_cd), (&vec![[-2.0, 0.0], [70.0, 0.0], [80.0, 1.5], [101.0, 1.5]], &vec![[-2.0, 0.0], [70.0, 0.0], [80.0, 0.12], [101.0, 0.12]]));
+    assert_eq!((f1.chassis.total_mass_kg, f1.brakes.max_torque_nm, ffb), (605.0, 5000.0, plain_ffb));
+    let m = 605.0 / plain.chassis.total_mass_kg;
+    assert_eq!([f1.chassis.inertia.pitch, f1.chassis.inertia.roll, f1.chassis.inertia.yaw], [plain.chassis.inertia.pitch * m, plain.chassis.inertia.roll * m, plain.chassis.inertia.yaw * m]);
+    assert_eq!(f1.tyre_compounds, plain.tyre_compounds);
+    // V3 keeps the config the TS sim has
+    assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "f1-2007"), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
+}
+
 /// The peak friction of a tyre curve at `fz` (N), read as the curve is: linear between points, the end's past it.
 fn curve_at(c: &[[f64; 2]], fz: f64) -> f64 {
     let i = c.iter().position(|p| p[0] >= fz).unwrap_or(c.len());
@@ -331,7 +355,7 @@ fn the_orecas_tyre_holds_its_grip_past_4_kn_on_v4_only() {
 }
 
 /// The cars checked on V4 against the TS model with nothing needed (the module's **TS parity, no factor**).
-const TS_PARITY: [&str; 18] = [
+const TS_PARITY: [&str; 17] = [
     "mtr-496r",
     "nissan-r32-jtcc",
     "nissan-r33-jgtc",
@@ -348,7 +372,6 @@ const TS_PARITY: [&str; 18] = [
     "ka100",
     "f12026-car",
     "vanwall-680",
-    "f1-2007",
     "liana",
 ];
 
