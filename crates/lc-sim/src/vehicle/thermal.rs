@@ -442,7 +442,11 @@ impl VehiclePhysics {
         if self.model == PhysicsModel::V4 {
             v *= self.v4_wake.cooling_airflow_multiplier;
         }
-        let open = js::max(0.2, 1.0 + COOLANT_RADIATOR_STEP * self.cooling_steps.radiator);
+        let mut open = js::max(0.2, 1.0 + COOLANT_RADIATOR_STEP * self.cooling_steps.radiator);
+        // V4, with the engine's health on: the share of the radiator damage blocks
+        if self.model == PhysicsModel::V4 && self.engine_wear {
+            open *= 1.0 - js::min(1.0, js::max(0.0, self.radiator_block));
+        }
         // V4: the radiator is sized for the power the engine delivers (its output cap, where it has one), at a rise of
         // `COOLANT_V4_DESIGN_RISE_K` over the air at full power and speed; V3 keeps the TS sizing
         let (peak_w, rise_k) = if self.model == PhysicsModel::V4 {

@@ -28,6 +28,7 @@ use lc_sim::abi::{
     TrackSectorFluxBuffer, aero_mode, aero_queue_flag, hud_flag, input_flag, pose_flag, radar_flag,
 };
 use lc_sim::aero_wake::{AeroWakeState, WakeEmitterCar, evaluate_aero_wake_deficit};
+use lc_sim::vehicle::engine_health::EngineHealth;
 use lc_sim::config::builtin::{GarageError, GarageTables, builtin_car};
 use lc_sim::PhysicsModel;
 use lc_sim::serde_json;
@@ -42,6 +43,11 @@ use lc_track::asphalt_thermal::{AsphaltEnv, AsphaltParams, AsphaltThermalGrid};
 use lc_track::evolution::{BASELINE_RUBBER, FLUX_SECTORS, wetness_from_water};
 use lc_track::{FlatGroundQuery, GroundQuery, SectorFlux64, SurfaceKind, TrackCodecError, TrackColliderQuery, TrackEvolution, TrackEvolutionSample, TrackWallQuery};
 use sha2::{Digest, Sha256};
+
+mod field;
+mod snapshot;
+pub use field::{AI_LINES, DEFAULT_PLAN_GRIP, FieldCar, FieldTargets, HoldMode, contact_severity};
+pub use snapshot::SnapshotRing;
 
 use crate::circuit::{CircuitRules, DEFAULT_PIT_LIMIT_KMH, OvertakingRules};
 use crate::contact_box::{ContactBox, contact_box_of_vehicle};
@@ -77,11 +83,11 @@ const WRECKED_OVERALL: f64 = 0.85;
 /// ground): it is put back (`LOST_BELOW_TRACK_M` of `F12026CarSim`).
 pub const LOST_BELOW_TRACK_M: f64 = 15.0;
 
-/// The ground the cars drive on.
-#[derive(Debug)]
+/// The ground the cars drive on. A collider is shared: worlds on one circuit, and a world's clones, read the same one.
+#[derive(Clone, Debug)]
 pub enum Ground {
     Flat(FlatGroundQuery),
-    Collider(Box<TrackColliderQuery>),
+    Collider(Arc<TrackColliderQuery>),
 }
 
 impl Ground {
@@ -105,6 +111,47 @@ pub struct RoadFrame {
     pub racing_line_lat_m: f64,
 }
 
+/// Steps two cars must be apart before their next touch is a new contact episode (1 s): one incident is logged per
+/// episode, not per step of it. This model's own choice.
+pub const EPISODE_CLEAR_STEPS: u64 = 500;
+
+/// m/s: a barrier touch slower than this does not count towards a car's `wall_contact_s` (the TS car's
+/// `WALL_CONTACT_MIN_SPEED_MS`).
+pub const WALL_CONTACT_MIN_SPEED_MS: f64 = 2.0;
+
+/// Steps between a pair's impacts the cars feel (damage, a knock to their control) within one episode: 8 steps,
+/// 16 ms, the TS field's contact pass at 60 frames a second. At 500 Hz every step of a touch rolled the puncture
+/// dice and added its damage again; V4 only, so V3 stays the TS's bits. This model's own match of the TS cadence.
+pub const CONTACT_FEEL_STEPS: u64 = 8;
+
+/// A pair of grid places' contact episode: the last step they touched and the last step the cars felt it (each + 1,
+/// 0 never), and whether the episode is logged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct PairTouch {
+    last: u64,
+    felt: u64,
+    logged: bool,
+}
+
+impl PairTouch {
+    /// A touch at `step`: whether to log it (the episode's first above 0.5 m/s) and whether the cars feel it.
+    fn touch(&mut self, step: u64, impact_ms: f64, v4: bool) -> (bool, bool) {
+        if self.last == 0 || step >= self.last - 1 + EPISODE_CLEAR_STEPS {
+            self.logged = false;
+            self.felt = 0;
+        }
+        self.last = step + 1;
+        // V3 logs every step's touch over 0.5 m/s, as before
+        let record = if v4 { !self.logged && impact_ms > 0.5 } else { impact_ms > 0.5 };
+        self.logged |= record;
+        let feel = !v4 || self.felt == 0 || step >= self.felt - 1 + CONTACT_FEEL_STEPS;
+        if feel {
+            self.felt = step + 1;
+        }
+        (record, feel)
+    }
+}
+
 /// A car-to-car contact (`FieldIncident` `contact`): the slots (a < b), the fixed step, and the closing speed.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ContactIncident {
@@ -112,10 +159,12 @@ pub struct ContactIncident {
     pub a: u8,
     pub b: u8,
     pub impact_ms: f64,
+    /// Car a's place along the lap (m; 0 without an AI track).
+    pub s_m: f64,
 }
 
 /// One car of the grid.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct CarSlot {
     pub vehicle: VehiclePhysics,
     pub contact_box: ContactBox,
@@ -164,12 +213,17 @@ pub struct CarSlot {
     sane_pose: [f64; 5],
     /// Times the car has been put back after its state blew up or it fell through the world.
     pub recoveries: u32,
+    /// s against a barrier above [`WALL_CONTACT_MIN_SPEED_MS`] since the car was spawned or placed.
+    pub wall_contact_s: f64,
     /// What the car burns (its profile's fuel flow).
     pub fuel_flow: FuelFlow,
     /// Its fuel burns (`burnsFuel`: the realism's fuel use or a race's fuel; the session's).
     pub burns_fuel: bool,
     /// What V4 applied to the car at its spawn ([`crate::v4_calibration`]), for the coverage readout.
     pub calibration: crate::v4_calibration::AppliedCalibration,
+    /// What the field calls set on the car ([`field`]).
+    pub field: FieldCar,
+    watch: field::FieldWatch,
     /// The 2026 energy rules the car is driven under on V4 ([`crate::energy_rules`]).
     pub energy: EnergyRules,
 }
@@ -217,10 +271,13 @@ impl CarSlot {
             devices: None,
             sane_pose,
             recoveries: 0,
+            wall_contact_s: 0.0,
             fuel_flow: FuelFlow::default(),
             burns_fuel: false,
             calibration: crate::v4_calibration::AppliedCalibration::default(),
             energy: EnergyRules::default(),
+            field: FieldCar::default(),
+            watch: field::FieldWatch::default(),
         }
     }
 
@@ -308,18 +365,24 @@ impl CarSlot {
         // An autonomous driver's speed cap and skill, for its energy
         let skill = self.driver.as_ref().map_or(AiDriverConfig::default().skill, |d| d.cfg.skill);
         let mut ai_energy = (self.control.is_some() || self.driver.is_some()).then_some((f64::INFINITY, skill));
-        if let Some(ctl) = self.control.as_mut() {
+        // The page's cap on a driven car's target speed (∞ none: the min leaves the driver's own as it was); a car it
+        // holds (on the grid, parked) is on the hold's inputs, its driver and control idle until let go
+        let field_cap = self.field.cap_ms;
+        let held = self.field.hold_inputs(&self.vehicle);
+        if let Some(h) = held {
+            vin = h;
+        } else if let Some(ctl) = self.control.as_mut() {
             let state = control_state_of(&self.vehicle, &self.road, self.last_steer);
             let out = ctl.update(FIXED_DT, &state, self.clear_behind);
             ai_energy = Some((out.speed_cap_ms, skill));
             if !out.autopilot {
                 vin = VehicleInputs { throttle: out.inputs.throttle, brake: out.inputs.brake, steer: out.inputs.analog_steer, ..VehicleInputs::default() };
             } else if let (Some(d), Some(a)) = (self.driver.as_mut(), ai) {
-                vin = d.compute_ai_input(a.track, &self.vehicle, a.me, a.cars, out.speed_cap_ms, FIXED_DT);
+                vin = d.compute_ai_input(a.track, &self.vehicle, a.me, a.cars, crate::js::min(out.speed_cap_ms, field_cap), FIXED_DT);
                 vin.drs = Some(ai_flap_press(&self.vehicle, &vin));
             }
         } else if let (Some(d), Some(a)) = (self.driver.as_mut(), ai) {
-            vin = d.compute_ai_input(a.track, &self.vehicle, a.me, a.cars, f64::INFINITY, FIXED_DT);
+            vin = d.compute_ai_input(a.track, &self.vehicle, a.me, a.cars, field_cap, FIXED_DT);
             vin.drs = Some(ai_flap_press(&self.vehicle, &vin));
         } else if let Some(aids) = self.aids.as_mut() {
             // The player's own hands: through the driver layer
@@ -372,6 +435,7 @@ impl CarSlot {
         let v = &mut self.vehicle;
         (v.damage_grip, v.damage_toe_rad) = vehicle_wheel_effects(e);
         v.damage_power_mult = e.power_mult;
+        v.radiator_block = e.radiator_block;
         v.set_aero_wake_state(with_damage_wake(self.wake, Some(e)), Some(self.wake.map_or(1.0, |w| w.drag_multiplier)), e.drag_mult);
     }
 
@@ -382,16 +446,18 @@ impl CarSlot {
         self.vehicle.set_aero_wake_state(with_damage_wake(wake, e.as_ref()), Some(wake.map_or(1.0, |w| w.drag_multiplier)), e.map_or(1.0, |d| d.drag_mult));
     }
 
-    /// A pit stop's repair: the damage and its effects off the car, and the car back in the race if the damage had
-    /// retired it (its autopilot's control reset). The damage dice go on as they were.
+    /// A pit stop's repair: the damage and its effects off the car (the radiator cleared), and the car back in the
+    /// race if the damage had retired it (its autopilot's control reset). The engine is not repaired: a car whose
+    /// engine failed stays out. The damage dice go on as they were.
     fn repair(&mut self) {
         self.damage.reset();
         self.vehicle.damage_grip = [1.0; 4];
         self.vehicle.damage_toe_rad = [0.0; 4];
         self.vehicle.damage_power_mult = 1.0;
+        self.vehicle.radiator_block = 0.0;
         let wake = self.wake;
         self.set_wake(wake);
-        if self.retired {
+        if self.retired && self.vehicle.engine_health.failed.is_none() {
             self.retired = false;
             if let Some(c) = self.control.as_mut() {
                 c.reset();
@@ -427,9 +493,10 @@ struct AiView<'a> {
 }
 
 /// The AI track and phase 0's fixed scratch.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct AiField {
-    track: AiTrack,
+    /// Shared: a world's clone (a snapshot) does not copy the track
+    track: Arc<AiTrack>,
     cars: [CarProjection; MAX_GRID_CARS],
     emitters: [WakeEmitterCar; MAX_GRID_CARS],
     /// Whether `cars[i].s` is slot `i`'s last place (a hint for its next projection).
@@ -440,12 +507,13 @@ struct AiField {
 const CLEAR_BEHIND_M: f64 = 150.0;
 const CLEAR_BEHIND_MS: f64 = 15.0;
 
-/// The cars of a race and what they drive on.
-#[derive(Debug)]
+/// The cars of a race and what they drive on. A clone is the whole world as it stands (the collider and the barriers
+/// shared, not copied): stepped with the same inputs it goes on as the original does, bit for bit.
+#[derive(Clone, Debug)]
 pub struct SimWorld {
     slots: Vec<CarSlot>,
     pub ground: Ground,
-    pub walls: Option<TrackWallQuery>,
+    pub walls: Option<Arc<TrackWallQuery>>,
     pub track_evolution: Option<TrackEvolution>,
     /// Water on the road for the evolution sample (0..1) and the wet severity.
     pub wetness: f64,
@@ -510,7 +578,16 @@ pub struct SimWorld {
     /// Race control's calls on each grid place (kept for a car spawned later).
     race_control: [RaceControl; MAX_GRID_CARS],
     damage_levels: [DamageLevel; MAX_GRID_CARS],
+    /// Per grid place: whether the engine can be harmed ([`Self::set_engine_wear`]); off.
+    engine_wear: [bool; MAX_GRID_CARS],
     live: [LiveControls; MAX_GRID_CARS],
+    /// The page's class lines on the AI track and the plans built on them ([`field`]).
+    field_lines: field::FieldLines,
+    /// The last `FieldCommand` latched, and the record of them when one is kept.
+    field_cmd_seq: Option<u32>,
+    field_cmd_log: Option<Vec<(u64, FieldTargets)>>,
+    /// Each pair of grid places' contact episode (by place, lower first)
+    pair_touch: Box<[[PairTouch; MAX_GRID_CARS]; MAX_GRID_CARS]>,
 }
 
 impl SimWorld {
@@ -520,7 +597,7 @@ impl SimWorld {
         Self {
             slots: Vec::with_capacity(MAX_GRID_CARS),
             ground,
-            walls,
+            walls: walls.map(Arc::new),
             track_evolution: None,
             wetness: 0.0,
             wet_severity: 1.0,
@@ -528,6 +605,7 @@ impl SimWorld {
             steps: 0,
             incidents: [ContactIncident::default(); INCIDENT_RING],
             incident_count: 0,
+            pair_touch: Box::new([[PairTouch::default(); MAX_GRID_CARS]; MAX_GRID_CARS]),
             configs: Vec::new(),
             setups: [None; MAX_GRID_CARS],
             driver_aids: core::array::from_fn(|_| None),
@@ -558,6 +636,10 @@ impl SimWorld {
             race_control: [RaceControl::default(); MAX_GRID_CARS],
             live: [LiveControls::default(); MAX_GRID_CARS],
             damage_levels: [DamageLevel::default(); MAX_GRID_CARS],
+            engine_wear: [false; MAX_GRID_CARS],
+            field_lines: field::FieldLines::default(),
+            field_cmd_seq: None,
+            field_cmd_log: None,
         }
     }
 
@@ -613,6 +695,9 @@ impl SimWorld {
             s.vehicle.damage_grip = [1.0; 4];
             s.vehicle.damage_toe_rad = [0.0; 4];
             s.vehicle.damage_power_mult = 1.0;
+            s.vehicle.radiator_block = 0.0;
+            // A new race, a sound engine
+            s.vehicle.engine_health = Default::default();
             let wake = s.wake;
             s.set_wake(wake);
             s.retired = false;
@@ -627,6 +712,7 @@ impl SimWorld {
             s.energy.race_started(&mut s.vehicle);
         }
         self.incident_count = 0;
+        *self.pair_touch = [[PairTouch::default(); MAX_GRID_CARS]; MAX_GRID_CARS];
     }
 
     /// Fixed steps run.
@@ -653,6 +739,7 @@ impl SimWorld {
     /// drives slot `i` (for an AI car, its autopilot's command, which its control overrides when the driver has lost
     /// the car).
     pub fn step_500hz(&mut self, inputs: &[VehicleInputs; MAX_GRID_CARS]) {
+        self.step_field();
         if self.ai.is_some() {
             self.place_cars();
             self.time_laps();
@@ -683,8 +770,12 @@ impl SimWorld {
         let circuit = self.circuit.as_deref();
         let pit_limit_ms = circuit.map_or(DEFAULT_PIT_LIMIT_KMH, |c| c.pit_limit_kmh) / 3.6;
         let run = |i: usize, slot: &mut CarSlot| {
+            // A car withdrawn from the race stands where it was parked
+            if slot.field.withdrawn {
+                return;
+            }
             let mut env = VehicleEnv::ground(ground.query());
-            env.walls = walls.map(|w| w as &dyn WallQuery);
+            env.walls = walls.map(|w| w.as_ref() as &dyn WallQuery);
             // Where the car is on the lap: phase 0's place on the AI track, of the position this step starts from
             // (not known without an AI track: no zone, no lap)
             let progress = field.map_or(f64::NAN, |(track, _)| slot.road.s_m / track.length_m);
@@ -713,12 +804,16 @@ impl SimWorld {
     /// Phase 2a: `resolveContacts`, pairs in slot order.
     fn resolve_contacts(&mut self) {
         let n = self.slots.len();
+        let v4 = self.physics_model == PhysicsModel::V4;
         let mut box_a = RigidBodyCollisionCar::default();
         let mut box_b = RigidBodyCollisionCar::default();
         for a in 0..n {
             for b in (a + 1)..n {
                 let (left, right) = self.slots.split_at_mut(b);
                 let (sa, sb) = (&mut left[a], &mut right[0]);
+                if sa.field.withdrawn || sb.field.withdrawn {
+                    continue;
+                }
                 let oa = ObbCarState::of(&sa.vehicle);
                 let ob = ObbCarState::of(&sb.vehicle);
                 // Broad phase in the world: the boxes' reaches, and a car above or below is no contact
@@ -738,19 +833,27 @@ impl SimWorld {
                 sb.contact = true;
                 sa.contact_steps += 1;
                 sb.contact_steps += 1;
+                // The pair's contact episode: a new one after they have been apart for EPISODE_CLEAR_STEPS
+                let (pa, pb) = (usize::from(sa.car_index), usize::from(sb.car_index));
+                let pt = self.pair_touch.get_mut(pa.min(pb)).and_then(|r| r.get_mut(pa.max(pb)));
+                let (record, feel) = pt.map_or((hit.impact_speed_ms > 0.5, true), |pt| pt.touch(self.steps, hit.impact_speed_ms, v4));
                 let yaw_cap = field_contact_yaw_cap(hit.impact_speed_ms);
                 let dv_cap = field_contact_dv_cap(hit.impact_speed_ms);
                 let state_a = sa.control.is_some().then(|| sa.control_state());
                 let state_b = sb.control.is_some().then(|| sb.control_state());
                 let da = apply_obb_deltas(&mut sa.vehicle, hit.pos_delta_a, hit.vel_delta_a, hit.yaw_delta_a, dv_cap, yaw_cap);
-                after_contact(sa, &box_a, state_a.as_ref(), &da, hit.impact_speed_ms, hit.contact_x, hit.contact_z);
+                if feel {
+                    after_contact(sa, &box_a, state_a.as_ref(), &da, hit.impact_speed_ms, hit.contact_x, hit.contact_z);
+                }
                 let db = apply_obb_deltas(&mut sb.vehicle, hit.pos_delta_b, hit.vel_delta_b, hit.yaw_delta_b, dv_cap, yaw_cap);
-                after_contact(sb, &box_b, state_b.as_ref(), &db, hit.impact_speed_ms, hit.contact_x, hit.contact_z);
-                if hit.impact_speed_ms > 0.5 {
+                if feel {
+                    after_contact(sb, &box_b, state_b.as_ref(), &db, hit.impact_speed_ms, hit.contact_x, hit.contact_z);
+                }
+                if record {
                     #[allow(clippy::cast_possible_truncation)]
                     let k = (self.incident_count % INCIDENT_RING as u64) as usize;
                     #[allow(clippy::cast_possible_truncation)]
-                    let rec = ContactIncident { step: self.steps, a: a as u8, b: b as u8, impact_ms: hit.impact_speed_ms };
+                    let rec = ContactIncident { step: self.steps, a: a as u8, b: b as u8, impact_ms: hit.impact_speed_ms, s_m: sa.road.s_m };
                     self.incidents[k] = rec;
                     self.incident_count += 1;
                 }
@@ -769,6 +872,13 @@ impl SimWorld {
                     }
                 }
                 let _ = slot.damage.register_impact(&DamageImpact { local_x, local_z, speed_ms, source: ImpactSource::Wall });
+            }
+            // A failed engine (V4) puts the car out
+            if slot.vehicle.engine_health.failed.is_some() && !slot.retired {
+                slot.retired = true;
+                if let Some(c) = slot.control.as_mut() {
+                    c.retire();
+                }
             }
             if slot.damage.pristine() {
                 continue;
@@ -849,6 +959,8 @@ impl SimWorld {
             }
             for s in &self.slots {
                 h.update(s.odometer_m.to_bits().to_le_bytes());
+                h.update(s.wall_contact_s.to_bits().to_le_bytes());
+                h.update(s.recoveries.to_le_bytes());
             }
             for t in &self.wake_trails[..self.slots.len()] {
                 h.update((t.count as u64).to_le_bytes());
@@ -857,6 +969,20 @@ impl SimWorld {
                     let p = t.parcel(k);
                     for x in [p.x, p.z, p.age_s, p.r_m, p.speed_ms, p.cd_a, p.cl_a] {
                         h.update(x.to_bits().to_le_bytes());
+                    }
+                }
+            }
+        }
+        self.digest_field(&mut h);
+        // V4's contact episodes (they gate the damage a touch does): the pairs that have touched
+        if self.physics_model == PhysicsModel::V4 {
+            for (a, row) in self.pair_touch.iter().enumerate() {
+                for (b, t) in row.iter().enumerate() {
+                    if t.last != 0 {
+                        h.update(((a * MAX_GRID_CARS + b) as u64).to_le_bytes());
+                        h.update(t.last.to_le_bytes());
+                        h.update(t.felt.to_le_bytes());
+                        h.update(u64::from(t.logged).to_le_bytes());
                     }
                 }
             }
@@ -872,8 +998,9 @@ impl SimWorld {
     /// Loads the AI track: from the next step phase 0 places the cars on it, sets their wake and road frames, and
     /// the autonomous drivers drive. Allocates its scratch once, here.
     pub fn load_ai_track(&mut self, track: AiTrack) {
+        self.forget_field_lines();
         self.ai = Some(Box::new(AiField {
-            track,
+            track: Arc::new(track),
             cars: [CarProjection::default(); MAX_GRID_CARS],
             emitters: [WakeEmitterCar::default(); MAX_GRID_CARS],
             hinted: [false; MAX_GRID_CARS],
@@ -896,7 +1023,7 @@ impl SimWorld {
     /// The AI track, when loaded.
     #[must_use]
     pub fn ai_track(&self) -> Option<&AiTrack> {
-        self.ai.as_deref().map(|f| &f.track)
+        self.ai.as_deref().map(|f| &*f.track)
     }
 
     /// Every car's place on the AI track as phase 0 last took it (slot order); empty without an AI track.
@@ -1063,6 +1190,9 @@ impl SimWorld {
             if d.is_finite() {
                 slot.odometer_m += d;
             }
+            if !slot.retired && slot.vehicle.wall_contact_step && slot.vehicle.speed_ms() > WALL_CONTACT_MIN_SPEED_MS {
+                slot.wall_contact_s += FIXED_DT;
+            }
         }
     }
 
@@ -1225,7 +1355,10 @@ impl SimWorld {
             let hint = f.hinted[i].then_some(f.cars[i].s);
             let p = f.track.project(v.position.x, v.position.z, hint);
             let speed = v.speed_ms();
-            f.cars[i] = CarProjection { s: p.s, lateral_m: p.lateral_m, speed_ms: speed };
+            // A car withdrawn from the race is off the road for the other drivers: nothing beside, ahead or in a lane
+            // is ever at an infinite offset (its own road frame below is its real one)
+            let seen_lat = if slot.field.withdrawn { f64::INFINITY } else { p.lateral_m };
+            f.cars[i] = CarProjection { s: p.s, lateral_m: seen_lat, speed_ms: speed };
             f.emitters[i] = WakeEmitterCar { s_meters: p.s, lateral_offset_m: p.lateral_m, speed_ms: speed };
             f.hinted[i] = true;
             let line = slot.driver.as_ref().map_or(0.0, |d| crate::spline::sample_grid(&d.plan.n, p.s, d.plan.ds) + d.cfg.line_offset_m);
@@ -1235,7 +1368,7 @@ impl SimWorld {
         let v4 = self.physics_model == PhysicsModel::V4;
         for i in 0..n {
             let me = f.cars[i];
-            let wake = evaluate_aero_wake_deficit(me.s, me.lateral_m, me.speed_ms, &f.emitters[..n], len, Some(i), self.wetness);
+            let wake = evaluate_aero_wake_deficit(me.s, f.emitters[i].lateral_offset_m, me.speed_ms, &f.emitters[..n], len, Some(i), self.wetness);
             let mut clear = true;
             for (j, o) in f.cars[..n].iter().enumerate() {
                 let d = f.track.delta_s(me.s, o.s);
@@ -1694,7 +1827,7 @@ fn pose_frame_of(slot: &CarSlot) -> CarPoseFrame {
 /// from the V4 wake (with or without an AI track).
 /// The HUD's damage readout (the page's `PlayerDamageStatus`): the body's zones, each corner's suspension, the damage
 /// overall and [`abi::hud_damage_flag`]'s punctures, car out and steering pull.
-fn write_hud_damage(h: &mut HudFrame, d: &CarDamage) {
+fn write_hud_damage(h: &mut HudFrame, d: &CarDamage, engine: &EngineHealth) {
     use abi::hud_damage_flag as f;
     h.damage_body = [d.front, d.rear, d.left, d.right].map(|x| x as f32);
     h.damage_suspension = d.suspension.map(|x| x as f32);
@@ -1707,6 +1840,11 @@ fn write_hud_damage(h: &mut HudFrame, d: &CarDamage) {
     }
     if d.terminal {
         bits |= f::TERMINAL;
+    }
+    if engine.failed.is_some() {
+        bits |= f::ENGINE_FAILED;
+    } else if engine.power_loss > 0.0 {
+        bits |= f::ENGINE_DAMAGED;
     }
     bits |= match d.steering_pull(STEERING_PULL_THRESHOLD_RAD) {
         Some(SteeringPull::Left) => f::PULL_LEFT,
@@ -1842,8 +1980,18 @@ impl SimWorld {
     /// # Errors
     /// [`WorldError::Track`] when the blob does not decode.
     pub fn load_track_lctg(&mut self, bytes: &[u8]) -> Result<(), WorldError> {
-        self.ground = Ground::Collider(Box::new(TrackColliderQuery::from_lctg_bytes(bytes).map_err(WorldError::Track)?));
+        self.ground = Ground::Collider(Arc::new(TrackColliderQuery::from_lctg_bytes(bytes).map_err(WorldError::Track)?));
         Ok(())
+    }
+
+    /// The circuit's ground, already decoded and shared with other worlds on it.
+    pub fn set_collider(&mut self, collider: Arc<TrackColliderQuery>) {
+        self.ground = Ground::Collider(collider);
+    }
+
+    /// The circuit's barriers, already decoded and shared with other worlds on it.
+    pub fn set_walls(&mut self, walls: Option<Arc<TrackWallQuery>>) {
+        self.walls = walls;
     }
 
     /// The circuit's barriers, from an `LCTW` blob.
@@ -1851,7 +1999,7 @@ impl SimWorld {
     /// # Errors
     /// [`WorldError::Track`] when the blob does not decode.
     pub fn load_walls_lctw(&mut self, bytes: &[u8]) -> Result<(), WorldError> {
-        self.walls = Some(TrackWallQuery::from_lctw_bytes(bytes).map_err(WorldError::Track)?);
+        self.walls = Some(Arc::new(TrackWallQuery::from_lctw_bytes(bytes).map_err(WorldError::Track)?));
         Ok(())
     }
 
@@ -1946,7 +2094,7 @@ impl SimWorld {
                 v.set_v4_cure(compound, Some(cure));
             }
         }
-        v.reset(x, z, yaw_rad, speed_ms, false, self.ground.query(), self.walls.as_ref().map(|w| w as &dyn WallQuery));
+        v.reset(x, z, yaw_rad, speed_ms, false, self.ground.query(), self.walls.as_deref().map(|w| w as &dyn WallQuery));
         // The set's cold pressures over the compound's own, and a cold start spent once the car is out (`resetToStartGrid`)
         tyres.apply_cold_pressures(&mut v);
         v.cold_garage_start = false;
@@ -1954,6 +2102,7 @@ impl SimWorld {
         self.live[idx].apply_to(&mut v, g.tables.is_some_and(|t| t.cockpit_diff));
         let energy = EnergyRules::at_spawn(self.overtaking[idx], self.race_control[idx], &mut v, speed_ms);
         let code = car_code_of(idx);
+        v.engine_wear = self.engine_wear[idx];
         let mut slot = CarSlot::new(v, core::str::from_utf8(&code).unwrap_or("CAR"), idx != 0, self.damage_levels[idx]);
         #[allow(clippy::cast_possible_truncation)]
         {
@@ -1972,9 +2121,18 @@ impl SimWorld {
         slot.energy = energy;
         // The place's driver layer, from rest
         slot.aids = self.driver_aids[idx].clone().map(|c| Box::new(DriverAids::new(c, &mut slot.vehicle)));
+        // The wake trails go by slot: a new car starts with none, and one put in between moves the later cars' along
+        let n = self.slots.len();
         match self.slots.binary_search_by_key(&slot.car_index, |s| s.car_index) {
-            Ok(k) => self.slots[k] = slot,
-            Err(k) => self.slots.insert(k, slot),
+            Ok(k) => {
+                self.slots[k] = slot;
+                self.wake_trails[k] = LagrangianWakeTrail::default();
+            }
+            Err(k) => {
+                self.slots.insert(k, slot);
+                self.wake_trails[k..=n].rotate_right(1);
+                self.wake_trails[k] = LagrangianWakeTrail::default();
+            }
         }
         self.forget_projection_hints();
         Ok(())
@@ -2242,6 +2400,21 @@ impl SimWorld {
         Ok(())
     }
 
+    /// Whether the engine of the car at grid place `car_idx` can be harmed (V4: over-rev, boiling coolant, a radiator
+    /// blocked by front damage; [`lc_sim::vehicle::engine_health`]), for the car there and every later spawn. Off by
+    /// default, and independent of the damage setting: off, the model is inert.
+    ///
+    /// # Errors
+    /// A bad index.
+    pub fn set_engine_wear(&mut self, car_idx: usize, on: bool) -> Result<(), String> {
+        let idx = grid_place(car_idx).map_err(|e| e.to_string())?;
+        self.engine_wear[idx] = on;
+        if let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
+            s.vehicle.engine_wear = on;
+        }
+        Ok(())
+    }
+
     /// Which V4 parts the car at grid place `car_idx` runs, and which it falls back to V3 for
     /// ([`lc_sim::v4::coverage`]); `None` for an empty place or a bad index.
     #[must_use]
@@ -2307,6 +2480,7 @@ impl SimWorld {
         if steps == 0 || steps > MAX_STEPS_PER_CALL {
             return Err(WorldError::BadSteps(steps));
         }
+        self.latch_field_command(sab);
         let cmd = InputCommand::read_le(&sab[abi::sab_cmd_offset(0)..]);
         let player = vehicle_inputs_of(&cmd);
         let mut inputs = [VehicleInputs::default(); MAX_GRID_CARS];
@@ -2337,6 +2511,7 @@ impl SimWorld {
         #[allow(clippy::cast_possible_truncation)]
         let tick = self.steps as u32;
         self.write_poses(sab);
+        self.write_field(sab, tick);
         self.write_hud(sab, tick, &cmd, player_slot);
         self.write_flux(sab, tick);
         for k in 0..self.ffb_len {
@@ -2450,12 +2625,14 @@ impl SimWorld {
                 flags |= hud_flag::HAS_BATTERY;
             }
             h.flag_bits = flags;
-            write_hud_damage(&mut h, &slot.damage);
+            write_hud_damage(&mut h, &slot.damage, &v.engine_health);
             h.downforce_n = [v.aero_front_n as f32, (v.aero_down_n - v.aero_front_n) as f32];
             h.drag_n = v.aero_drag_n as f32;
             h.coolant_temp_c = v.coolant_temp_c as f32;
             h.power_derate = v.coolant_derate() as f32;
             h.brake_bias_front = v.dynamic_brake_bias as f32;
+            h.lost_recoveries = slot.recoveries;
+            h.wall_contact_s = slot.wall_contact_s as f32;
             h.ambient_temp_c = v.ambient_c as f32;
             h.track_temp_c = v.track_temp_c as f32;
             let mut q = 0;
@@ -2502,7 +2679,7 @@ impl SimWorld {
         if let (Some(f), Some(k)) = (self.ai.as_deref(), player_slot) {
             let c = f.cars[k];
             h.track_s_m = c.s as f32;
-            h.lateral_offset_m = c.lateral_m as f32;
+            h.lateral_offset_m = self.slots[k].road.lateral_m as f32;
             h.wake_df_deficit = (1.0 - self.slots[k].wake.map_or(1.0, |w| w.total_downforce_multiplier)) as f32;
         }
         if let Some(k) = player_slot {
@@ -2779,6 +2956,96 @@ mod pose_frame_tests {
         // Worked: the strips differ from each other and from the surface
         assert!(h.tyre_grip_carcass_temp_c.iter().flatten().any(|&c| c != h.tyre_grip_carcass_temp_c[0][0]));
         assert_ne!(h.tyre_grip_carcass_temp_c, h.tyre_surface_temp_c);
+    }
+
+    #[test]
+    fn a_touch_is_one_incident_and_felt_at_62_5_hz_under_v4() {
+        // Touching every step for 1 s: one record, a feel every 8 steps; apart under 1 s, the same episode
+        let mut p = PairTouch::default();
+        let (mut records, mut feels) = (0, 0);
+        for step in 100..600 {
+            let (r, f) = p.touch(step, 4.0, true);
+            records += u32::from(r);
+            feels += u32::from(f);
+        }
+        assert_eq!((records, feels), (1, 63));
+        assert_eq!(p.touch(1098, 4.0, true), (false, true), "499 steps after the last touch: the same episode");
+        assert_eq!(p.touch(1598, 4.0, true), (true, true), "500 steps apart: a new one");
+        // A graze under 0.5 m/s is felt but opens no record; the episode's first real knock does
+        let mut q = PairTouch::default();
+        assert_eq!(q.touch(10, 0.2, true), (false, true));
+        assert_eq!(q.touch(11, 3.0, true), (true, false));
+        // V3: every step recorded and felt, as before
+        let mut v3 = PairTouch::default();
+        assert!((0..50).all(|s| v3.touch(s, 4.0, false) == (true, true)));
+    }
+
+    /// An LCTW blob of two barriers along z at x = ±6 m, z ±200 m, every 4 m cell listing both.
+    fn two_barriers_lctw() -> Vec<u8> {
+        let (nx, nz) = (4u32, 100u32);
+        let cells = (nx * nz) as usize;
+        let mut b = Vec::new();
+        b.extend_from_slice(&0x5754_434c_u32.to_le_bytes());
+        b.extend_from_slice(&1u32.to_le_bytes());
+        b.extend_from_slice(&(-8.0f64).to_le_bytes());
+        b.extend_from_slice(&(-200.0f64).to_le_bytes());
+        for w in [nx, nz, 2, nx * nz + 1, 2 * nx * nz, 0] {
+            b.extend_from_slice(&w.to_le_bytes());
+        }
+        for x in [-6.0f32, 6.0] {
+            for f in [x, -200.0, x, 200.0, -1.0, 3.0] {
+                b.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+        for k in 0..=cells {
+            b.extend_from_slice(&(2 * k as u32).to_le_bytes());
+        }
+        while b.len() % 8 != 0 {
+            b.push(0);
+        }
+        for _ in 0..cells {
+            b.extend_from_slice(&0u32.to_le_bytes());
+            b.extend_from_slice(&1u32.to_le_bytes());
+        }
+        b
+    }
+
+    #[test]
+    fn the_hud_counts_car_0s_seconds_on_a_barrier_and_its_recoveries() {
+        use lc_sim::abi::{self, HudFrame, InputCommand, SAB_TOTAL_BYTES};
+        let mut w = SimWorld::on_flat_ground();
+        w.load_walls_lctw(&two_barriers_lctw()).expect("walls");
+        w.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 0.0, 0.0, 15.0).expect("spawns");
+        let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+        let mut cmd = InputCommand::zeroed();
+        cmd.throttle = 0.6;
+        cmd.steer = 0.4;
+        cmd.write_le(&mut sab[abi::sab_cmd_offset(0)..]);
+        let (mut touching, mut expect) = (0u32, 0.0f64);
+        for _ in 0..1500 {
+            w.step_sab_image(&mut sab, 1).expect("steps");
+            let v = &w.cars()[0].vehicle;
+            if v.wall_contact_step {
+                touching += 1;
+                if v.speed_ms() > WALL_CONTACT_MIN_SPEED_MS {
+                    expect += FIXED_DT;
+                }
+            }
+        }
+        let h = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
+        assert!(touching > 0, "the car reached a barrier");
+        #[allow(clippy::float_cmp)]
+        {
+            assert_eq!(w.cars()[0].wall_contact_s, expect, "a step's time per step on a barrier above 2 m/s");
+            assert_eq!(h.wall_contact_s, expect as f32);
+        }
+        assert!(expect > 0.0);
+        assert_eq!(h.lost_recoveries, w.cars()[0].recoveries);
+        // Placed: from 0 again
+        w.place_car(0, 0.0, 0.0, 0.0, 0.0, 0.0).expect("places");
+        w.step_sab_image(&mut sab, 1).expect("steps");
+        let h = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
+        assert_eq!(h.wall_contact_s, 0.0);
     }
 
     #[test]

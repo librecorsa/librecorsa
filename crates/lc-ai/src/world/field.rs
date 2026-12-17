@@ -1,0 +1,651 @@
+//! The field's own calls (the page's V4 field ABI of 16 Dec 2026): class lines on the AI track, the autonomous drivers
+//! built on them, a car moved or withdrawn from the race, and the field readout ([`FieldFrame`]) written into the
+//! shared-buffer image with the poses.
+//!
+//! Everything a call sets that the physics reads (a line, the plan's grip, a withdrawal) goes into the world's digest
+//! once set; a world that never used these calls digests as it did before them.
+
+use std::sync::Arc;
+
+use lc_sim::abi::{self, CarStatusEntry, FIELD_INCIDENTS, FieldFrame, IncidentEntry, car_status_flag};
+use lc_sim::serde_json::{Map, Value};
+use sha2::Sha256;
+
+use lc_sim::vehicle::VehicleInputs;
+
+use super::{FIXED_DT, INCIDENT_RING, MAX_GRID_CARS, SimWorld, WorldError, grid_place};
+use crate::driver::{AiDriverConfig, AiDriverState};
+use crate::ggv_tables::ggv_table;
+use crate::planner::{CarLimits, DrivePlan};
+use crate::session::{known, object};
+use crate::spline::AiTrack;
+
+/// Line ids: 0 is the AI track's centre (built in), `1..AI_LINES` the page's class lines.
+pub const AI_LINES: usize = 16;
+/// The share of a car's measured limits its plan is built on when the page gives none (`carLimitsFor`'s default and
+/// the TS field's `PLAN_GRIP`).
+pub const DEFAULT_PLAN_GRIP: f64 = 0.97;
+/// A line's offset across the road is held to this (m).
+const MAX_LINE_OFFSET_M: f64 = 50.0;
+/// The plan's grip share is held to this range.
+const PLAN_GRIP_RANGE: (f64, f64) = (0.5, 1.2);
+/// A car that moved less than this along the lap ...
+const STUCK_M: f64 = 1.0;
+/// ... over this many fixed steps (5 s) is reported stuck.
+const STUCK_WINDOW_STEPS: u64 = 2500;
+
+/// A driven car held by the page ([`SimWorld::set_car_hold`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HoldMode {
+    /// Driving.
+    #[default]
+    Free,
+    /// On the grid: on the brakes, first gear in, the clutch out and the revs up in the launch window.
+    Grid,
+    /// Parked: on the brakes, in neutral, idling.
+    Parked,
+}
+
+/// A line bias eases towards the page's at this rate (m/s across). This model's own.
+const BIAS_RATE_MS: f64 = 2.0;
+/// The page's line bias is held to this (m).
+const MAX_BIAS_M: f64 = 6.0;
+/// The page's cap is held to this (m/s): above it is no cap.
+const MAX_CAP_MS: f64 = 150.0;
+
+/// What the field calls set on one car; kept with its slot, so a spawn starts it over.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FieldCar {
+    /// The line its driver was built on and the plan's grip share ([`SimWorld::enable_ai_driver_on_line`]).
+    pub line: Option<(u8, f64)>,
+    /// Withdrawn from the race ([`SimWorld::retire_car`]): parked where it stood, out of contact, no longer stepped.
+    pub withdrawn: bool,
+    /// Its hold, and the step it is let go at.
+    pub hold: HoldMode,
+    pub release_at: Option<u64>,
+    /// The page's cap on the driver's target speed (m/s; ∞ none, 0 stop) and its line bias (m, + right), as latched
+    /// ([`SimWorld::apply_field_command`]); the bias the driver drives with, eased towards it.
+    pub cap_ms: f64,
+    pub bias_m: f64,
+    pub bias_now_m: f64,
+    /// The page drives its racecraft ([`SimWorld::apply_field_command`] has reached it): the page's cap and bias
+    /// are its whole traffic logic, as a TS field car's, so the driver's own passing and following stand down and the
+    /// bias is taken as sent (the page eases it).
+    pub page_driven: bool,
+}
+
+impl Default for FieldCar {
+    fn default() -> Self {
+        Self { line: None, withdrawn: false, hold: HoldMode::Free, release_at: None, cap_ms: f64::INFINITY, bias_m: 0.0, bias_now_m: 0.0, page_driven: false }
+    }
+}
+
+impl FieldCar {
+    /// The inputs a hold puts on the car in place of its driver's; `None` driving.
+    #[must_use]
+    pub fn hold_inputs(&self, v: &lc_sim::vehicle::VehiclePhysics) -> Option<VehicleInputs> {
+        match self.hold {
+            HoldMode::Free => None,
+            HoldMode::Grid => {
+                // The revs held a little under the launch rpm (or 60 % of the redline), the clutch out
+                let limiter = v.config.gearbox.gears.redline_rpm;
+                let target = v.config.clutch.launch_rpm.unwrap_or(0.6 * limiter);
+                let throttle = crate::js::clamp((target - v.rpm()) / 1500.0, 0.0, 1.0);
+                Some(VehicleInputs {
+                    throttle,
+                    brake: 1.0,
+                    clutch: Some(1.0),
+                    select_gear: (v.gear != 1).then_some(1),
+                    ..VehicleInputs::default()
+                })
+            }
+            HoldMode::Parked => Some(VehicleInputs { brake: 1.0, neutral: Some(v.gear != 0), ..VehicleInputs::default() }),
+        }
+    }
+}
+
+/// The page's targets for the AI-driven cars as one step batch latches them ([`SimWorld::apply_field_command`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FieldTargets {
+    /// m/s: NaN no cap, ≤ 0 stop.
+    pub cap_ms: [f32; MAX_GRID_CARS],
+    /// m, + right: NaN none.
+    pub line_bias_m: [f32; MAX_GRID_CARS],
+}
+
+/// The page's cap, made safe: NaN or above [`MAX_CAP_MS`] none, ≤ 0 (or −∞) a stop.
+fn sane_cap(x: f32) -> f64 {
+    let x = f64::from(x);
+    if x.is_nan() || x > MAX_CAP_MS {
+        f64::INFINITY
+    } else if x <= 0.0 {
+        0.0
+    } else {
+        x
+    }
+}
+
+/// The page's bias, made safe: NaN none, held to ±[`MAX_BIAS_M`].
+fn sane_bias(x: f32) -> f64 {
+    let x = f64::from(x);
+    if x.is_nan() { 0.0 } else { crate::js::clamp(x, -MAX_BIAS_M, MAX_BIAS_M) }
+}
+
+/// The readout's watch on a car's progress (not physics: outside the digest).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct FieldWatch {
+    from_s: f64,
+    from_step: u64,
+    started: bool,
+    stuck: bool,
+}
+
+/// The page's lines on the current AI track and the plans built on them, shared by every car that drives one.
+#[derive(Clone, Debug, Default)]
+pub(super) struct FieldLines {
+    lines: [Option<Arc<[f64]>>; AI_LINES],
+    /// `(line, model id, grip bits, full-lock curvature bits)` → its plan.
+    plans: Vec<(u8, String, u64, u64, Arc<DrivePlan>)>,
+}
+
+/// A line given as `[s0, n0, s1, n1, …]` (s along the lap, ascending in `0..length`; n across, + right) read onto the
+/// AI track's grid, linearly between the points and round the lap past the last.
+#[allow(clippy::cast_precision_loss)]
+fn resample_line(track: &AiTrack, s_n: &[f64]) -> Result<Vec<f64>, String> {
+    if s_n.len() < 4 || s_n.len() % 2 != 0 {
+        return Err(format!("line: {} numbers, want [s, n] pairs, at least two", s_n.len()));
+    }
+    let m = s_n.len() / 2;
+    let len = track.length_m;
+    let s = |k: usize| s_n[2 * k];
+    let n = |k: usize| s_n[2 * k + 1];
+    for k in 0..m {
+        if !(s(k).is_finite() && (0.0..len).contains(&s(k))) {
+            return Err(format!("line: point {k}: s {} is not in 0..{len}", s(k)));
+        }
+        if !(n(k).is_finite() && n(k).abs() <= MAX_LINE_OFFSET_M) {
+            return Err(format!("line: point {k}: n {} is not within ±{MAX_LINE_OFFSET_M} m", n(k)));
+        }
+        if k > 0 && s(k) <= s(k - 1) {
+            return Err(format!("line: point {k}: s {} does not follow {}", s(k), s(k - 1)));
+        }
+    }
+    let mut out = Vec::with_capacity(track.n);
+    let mut k = 0;
+    for i in 0..track.n {
+        let x = i as f64 * track.ds;
+        while k + 1 < m && s(k + 1) <= x {
+            k += 1;
+        }
+        let (s0, n0, s1, n1) = if x < s(0) {
+            (s(m - 1) - len, n(m - 1), s(0), n(0))
+        } else if k + 1 < m {
+            (s(k), n(k), s(k + 1), n(k + 1))
+        } else {
+            (s(m - 1), n(m - 1), s(0) + len, n(0))
+        };
+        out.push(n0 + (n1 - n0) * ((x - s0) / (s1 - s0)));
+    }
+    Ok(out)
+}
+
+/// A number field, if given: finite, else an error.
+fn optional(o: &Map<String, Value>, what: &str, key: &str) -> Result<Option<f64>, String> {
+    match o.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v.as_f64().filter(|x| x.is_finite()).map(Some).ok_or_else(|| format!("{what}: {key} is not a number")),
+    }
+}
+
+/// `{skill?, aggression?, lineOffsetM?, lookS?}` over `cfg`.
+fn driver_config(o: &Map<String, Value>, what: &str, mut cfg: AiDriverConfig) -> Result<AiDriverConfig, String> {
+    if let Some(x) = optional(o, what, "skill")? {
+        cfg.skill = x;
+    }
+    if let Some(x) = optional(o, what, "aggression")? {
+        cfg.aggression = x;
+    }
+    if let Some(x) = optional(o, what, "lineOffsetM")? {
+        cfg.line_offset_m = x;
+    }
+    if let Some(x) = optional(o, what, "lookS")? {
+        cfg.look_s = x;
+    }
+    Ok(cfg.clamped())
+}
+
+impl SimWorld {
+    fn slot_index(&self, car_idx: usize) -> Result<usize, WorldError> {
+        let idx = grid_place(car_idx)?;
+        self.slots.iter().position(|s| usize::from(s.car_index) == idx).ok_or(WorldError::CarIndex(u32::try_from(car_idx).unwrap_or(u32::MAX)))
+    }
+
+    /// Line `line_id` (`1..AI_LINES`) on the loaded AI track: `s_n` interleaves `[s, n]` points (s in m along the lap,
+    /// ascending in `0..length`; n in m across, + right), read onto the AI track's grid linearly and round the lap.
+    /// Replaces that line for drivers enabled from now on (a driver already on it keeps its plan). The grid's length.
+    ///
+    /// # Errors
+    /// No AI track, line 0 (built in: the centre) or past the last, or points that are not a line; nothing changes.
+    pub fn load_ai_line(&mut self, line_id: u32, s_n: &[f64]) -> Result<u32, String> {
+        let track = self.ai.as_deref().map(|f| &f.track).ok_or("line: no AI track loaded")?;
+        let id = usize::try_from(line_id).ok().filter(|&i| (1..AI_LINES).contains(&i)).ok_or_else(|| format!("line: id {line_id} is not 1..{}", AI_LINES - 1))?;
+        let line = resample_line(track, s_n)?;
+        let n = u32::try_from(line.len()).map_err(|_| "line: grid too long".to_string())?;
+        self.field_lines.lines[id] = Some(Arc::from(line));
+        #[allow(clippy::cast_possible_truncation)]
+        self.field_lines.plans.retain(|p| usize::from(p.0) != id);
+        Ok(n)
+    }
+
+    /// Puts grid place `car_idx`'s car in the hands of an autonomous driver on line `line_id` (0: the AI track's centre),
+    /// as [`Self::enable_ai_driver`] does, with its plan built on the car's measured g-g-v table
+    /// ([`crate::ggv_tables::ggv_table`] of its physics model), its own full lock and a grip share. `json` is
+    /// `{skill?, aggression?, lineOffsetM?, lookS?, gripScale?}` (the driver's held to [`AiDriverConfig::clamped`]; the
+    /// grip share 0.5..1.2, [`DEFAULT_PLAN_GRIP`] unless given). Cars of one model on one line with one grip share
+    /// drive one plan.
+    ///
+    /// # Errors
+    /// No AI track, no car at that place, a line not loaded, or JSON that is not such a driver; nothing changes.
+    pub fn enable_ai_driver_on_line(&mut self, car_idx: usize, line_id: u32, json: &str) -> Result<(), String> {
+        const WHAT: &str = "AI driver";
+        let k = self.slot_index(car_idx).map_err(|e| e.to_string())?;
+        let track = self.ai.as_deref().map(|f| &f.track).ok_or("AI driver: no AI track loaded")?;
+        let o = object(json, WHAT)?;
+        known(&o, WHAT, &["skill", "aggression", "lineOffsetM", "lookS", "gripScale"])?;
+        let cfg = driver_config(&o, WHAT, AiDriverConfig::default())?;
+        let grip = optional(&o, WHAT, "gripScale")?.unwrap_or(DEFAULT_PLAN_GRIP);
+        if !(PLAN_GRIP_RANGE.0..=PLAN_GRIP_RANGE.1).contains(&grip) {
+            return Err(format!("AI driver: gripScale {grip} is not {}..{}", PLAN_GRIP_RANGE.0, PLAN_GRIP_RANGE.1));
+        }
+        let id = usize::try_from(line_id).ok().filter(|&i| i < AI_LINES).ok_or_else(|| format!("AI driver: line {line_id} is not 0..{}", AI_LINES - 1))?;
+        let line: Arc<[f64]> = if id == 0 {
+            Arc::from(vec![0.0; track.n])
+        } else {
+            Arc::clone(self.field_lines.lines[id].as_ref().ok_or_else(|| format!("AI driver: line {line_id} is not loaded"))?)
+        };
+        let slot = &self.slots[k];
+        let model = slot.calibration.physics_model.clone().unwrap_or_else(|| "f12026-car".to_string());
+        let limits = CarLimits::new(ggv_table(&model), grip).with_lock_of(&slot.vehicle.config);
+        #[allow(clippy::cast_possible_truncation)]
+        let key = (id as u8, model, grip.to_bits(), limits.lock_kappa.to_bits());
+        let plan = match self.field_lines.plans.iter().find(|p| p.0 == key.0 && p.1 == key.1 && p.2 == key.2 && p.3 == key.3) {
+            Some(p) => Arc::clone(&p.4),
+            None => {
+                let plan = Arc::new(DrivePlan::new(track, &line, limits));
+                self.field_lines.plans.push((key.0, key.1, key.2, key.3, Arc::clone(&plan)));
+                plan
+            }
+        };
+        self.enable_ai_driver(car_idx, plan, cfg).map_err(|e| e.to_string())?;
+        self.slots[k].field.line = Some((key.0, grip));
+        Ok(())
+    }
+
+    /// Changes grid place `car_idx`'s autonomous driver live: `json` is `{skill?, aggression?, lineOffsetM?, lookS?}`
+    /// (held to [`AiDriverConfig::clamped`]); its plan stays.
+    ///
+    /// # Errors
+    /// No car there, no driver on it, or JSON that is not such a change; nothing changes.
+    pub fn set_ai_driver_json(&mut self, car_idx: usize, json: &str) -> Result<(), String> {
+        const WHAT: &str = "AI driver";
+        let k = self.slot_index(car_idx).map_err(|e| e.to_string())?;
+        let o = object(json, WHAT)?;
+        known(&o, WHAT, &["skill", "aggression", "lineOffsetM", "lookS"])?;
+        let d = self.slots[k].driver.as_mut().ok_or("AI driver: the car has none")?;
+        d.cfg = driver_config(&o, WHAT, d.cfg)?;
+        Ok(())
+    }
+
+    /// Hands grid place `car_idx`'s car back to its command: its autonomous driver goes (the player's car, place 0,
+    /// also loses the AI control it was given, and its driver layer starts over). A car with no driver is left as it is.
+    ///
+    /// # Errors
+    /// No car at that place.
+    pub fn disable_ai_driver(&mut self, car_idx: usize) -> Result<(), WorldError> {
+        let k = self.slot_index(car_idx)?;
+        let slot = &mut self.slots[k];
+        if slot.driver.take().is_none() {
+            return Ok(());
+        }
+        slot.field.line = None;
+        slot.field.page_driven = false;
+        if slot.car_index == 0 {
+            slot.field.hold = HoldMode::Free;
+            slot.field.release_at = None;
+            slot.control = None;
+            if let Some(a) = slot.aids.as_mut() {
+                a.reset(&slot.vehicle);
+            }
+        }
+        Ok(())
+    }
+
+    /// Moves grid place `car_idx`'s car to `(x, z)` heading `yaw_rad` at `speed_ms` (≥ 0) forward, seated on the ground
+    /// there (`y` is checked, not used: the ground sets the height). Its damage, fuel and tyres stay; its driver, AI
+    /// control and driver layer start over (the driver in the lane it is put in), and its lap clock forgets its place
+    /// (the lap in progress keeps its time).
+    ///
+    /// # Errors
+    /// No car there, or a value not finite or a negative speed; nothing changes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn place_car(&mut self, car_idx: usize, x: f64, y: f64, z: f64, yaw_rad: f64, speed_ms: f64) -> Result<(), WorldError> {
+        if ![x, y, z, yaw_rad, speed_ms].iter().all(|v| v.is_finite()) || speed_ms < 0.0 {
+            return Err(WorldError::BadPose);
+        }
+        let k = self.slot_index(car_idx)?;
+        let ground = self.ground.query();
+        let walls = self.walls.as_deref().map(|w| w as &dyn lc_sim::vehicle::contact::WallQuery);
+        let track = self.ai.as_deref().map(|f| &f.track);
+        let slot = &mut self.slots[k];
+        slot.vehicle.reset(x, z, yaw_rad, speed_ms, true, ground, walls);
+        if let Some(d) = slot.driver.as_mut() {
+            *d = AiDriverState::new(Arc::clone(&d.plan), d.cfg);
+            if let Some(t) = track {
+                let p = t.project(x, z, None);
+                d.hold_lane(t, p.s, p.lateral_m);
+            }
+        }
+        if let Some(c) = slot.control.as_mut() {
+            c.reset();
+        }
+        if let Some(a) = slot.aids.as_mut() {
+            a.reset(&slot.vehicle);
+        }
+        let v = &slot.vehicle;
+        slot.sane_pose = [v.position.x, v.position.y, v.position.z, v.ez.x, v.ez.z];
+        slot.last_steer = 0.0;
+        slot.wall_hit = None;
+        slot.wall_contact_s = 0.0;
+        slot.lap.forget_place();
+        slot.watch = FieldWatch::default();
+        if let Some(f) = self.ai.as_deref_mut() {
+            f.hinted[k] = false;
+        }
+        Ok(())
+    }
+
+    /// Grid place `car_idx`'s car leaves the race: retired, stopped where it is (seated on the ground, its damage,
+    /// fuel and tyres kept), out of every contact from now and no longer stepped. A spawn there brings a car back.
+    ///
+    /// # Errors
+    /// No car at that place.
+    pub fn retire_car(&mut self, car_idx: usize) -> Result<(), WorldError> {
+        let k = self.slot_index(car_idx)?;
+        let ground = self.ground.query();
+        let walls = self.walls.as_deref().map(|w| w as &dyn lc_sim::vehicle::contact::WallQuery);
+        let slot = &mut self.slots[k];
+        if slot.field.withdrawn {
+            return Ok(());
+        }
+        let v = &slot.vehicle;
+        let (x, z, yaw) = (v.position.x, v.position.z, lc_math::det64::atan2(v.ez.x, v.ez.z));
+        slot.vehicle.reset(x, z, yaw, 0.0, true, ground, walls);
+        slot.field.withdrawn = true;
+        slot.retired = true;
+        slot.contact = false;
+        if let Some(c) = slot.control.as_mut() {
+            c.retire();
+        }
+        Ok(())
+    }
+
+    /// Holds grid place `car_idx`'s car: `mode` 1 GRID (on the brakes, first gear, clutch out, revs in the launch
+    /// window; let go, its driver launches it), 2 PARKED (on the brakes, neutral, idling), 0 FREE: let go
+    /// `release_in_steps` steps from now (0: at the next step), the hold it had until then. Any AI car, driven or not
+    /// (one without a driver coasts once let go); the player's car (place 0) only while it has a driver.
+    ///
+    /// # Errors
+    /// No car there, the player's car without a driver, or a mode past 2; nothing changes.
+    pub fn set_car_hold(&mut self, car_idx: usize, mode: u32, release_in_steps: u32) -> Result<(), String> {
+        let k = self.slot_index(car_idx).map_err(|e| e.to_string())?;
+        let steps = self.steps;
+        let slot = &mut self.slots[k];
+        if slot.car_index == 0 && slot.driver.is_none() {
+            return Err("hold: the player's car has no driver".to_string());
+        }
+        let f = &mut slot.field;
+        match mode {
+            // Let go at the step boundary `release_in_steps` from now (0: the next step's)
+            0 => f.release_at = Some(steps + u64::from(release_in_steps)),
+            1 | 2 => {
+                f.hold = if mode == 1 { HoldMode::Grid } else { HoldMode::Parked };
+                f.release_at = None;
+            }
+            _ => return Err(format!("hold: mode {mode} is not 0..2")),
+        }
+        Ok(())
+    }
+
+    /// Grid place `car_idx`'s driver on the page's racecraft alone (`on`: its cap and bias, the driver's own following
+    /// and passing off, the bias taken as sent) or on its own (`!on`: the page's cap and bias still apply, the bias
+    /// eased in). The first field command a driven car gets turns it on; [`Self::disable_ai_driver`] and a spawn turn
+    /// it off. Shown as `PAGE_RACECRAFT` in the car's field flags; in the digest and every snapshot.
+    ///
+    /// # Errors
+    /// No car or no driver there.
+    pub fn set_page_racecraft(&mut self, car_idx: usize, on: bool) -> Result<(), String> {
+        let k = self.slot_index(car_idx).map_err(|e| e.to_string())?;
+        let slot = &mut self.slots[k];
+        if slot.driver.is_none() {
+            return Err(format!("page racecraft: car {car_idx} has no driver"));
+        }
+        slot.field.page_driven = on;
+        Ok(())
+    }
+
+    /// The page's targets from now, on every driven car (car 0's only while it has a driver; a place with no car or
+    /// no driver is passed over): its cap on the driver's target speed and its line bias, each made safe (a NaN cap
+    /// none, one ≤ 0 a stop; a NaN bias none, held to ±6 m). What [`Self::step_sab_image`] latches from the
+    /// `FieldCommand` region; a test replays a recorded stream through it.
+    pub fn apply_field_command(&mut self, t: &FieldTargets) {
+        for slot in &mut self.slots {
+            if slot.driver.is_none() {
+                continue;
+            }
+            let i = usize::from(slot.car_index);
+            slot.field.cap_ms = sane_cap(t.cap_ms[i]);
+            slot.field.bias_m = sane_bias(t.line_bias_m[i]);
+            slot.field.page_driven = true;
+        }
+    }
+
+    /// Latches the image's `FieldCommand` when it is whole (`seq == seq_end`) and new (`seq` not 0 and not the last
+    /// latched); a torn copy is no new command.
+    pub(super) fn latch_field_command(&mut self, sab: &[u8]) {
+        let c = abi::FieldCommand::read_le(&sab[abi::SAB_FIELD_CMD_OFFSET..]);
+        if c.seq == 0 || c.seq != c.seq_end || self.field_cmd_seq == Some(c.seq) {
+            return;
+        }
+        self.field_cmd_seq = Some(c.seq);
+        let t = FieldTargets { cap_ms: c.cap_ms, line_bias_m: c.line_bias_m };
+        if let Some(log) = self.field_cmd_log.as_mut() {
+            log.push((self.steps, t));
+        }
+        self.apply_field_command(&t);
+    }
+
+    /// Records each `FieldCommand` latched from now (`(step, targets)`), or stops recording; what was recorded is
+    /// returned.
+    pub fn record_field_commands(&mut self, on: bool) -> Vec<(u64, FieldTargets)> {
+        let was = if on { self.field_cmd_log.replace(Vec::new()) } else { self.field_cmd_log.take() };
+        was.unwrap_or_default()
+    }
+
+    /// The step's field phase, before the cars: holds let go at their step, each driven car's bias eased towards the
+    /// page's and handed to its driver.
+    pub(super) fn step_field(&mut self) {
+        let steps = self.steps;
+        let v4 = self.physics_model == lc_sim::PhysicsModel::V4;
+        for slot in &mut self.slots {
+            let f = &mut slot.field;
+            if f.release_at.is_some_and(|at| steps >= at) {
+                let held = f.hold != HoldMode::Free;
+                f.hold = HoldMode::Free;
+                f.release_at = None;
+                // Its control saw a standing car while held: it starts over, racing
+                if held && let Some(c) = slot.control.as_mut() {
+                    c.reset();
+                }
+            }
+            if f.page_driven {
+                f.bias_now_m = f.bias_m;
+            } else if f.bias_now_m != f.bias_m {
+                let step = BIAS_RATE_MS * FIXED_DT;
+                f.bias_now_m = crate::js::clamp(f.bias_m, f.bias_now_m - step, f.bias_now_m + step);
+            }
+            if let Some(d) = slot.driver.as_mut() {
+                d.line_bias_m = f.bias_now_m;
+                d.own_traffic = !f.page_driven;
+                d.gives_up_closed_passes = v4;
+            }
+        }
+    }
+
+    /// The field's state for the digest: each page line loaded, then each car's [`FieldCar`] where a call set it.
+    pub(super) fn digest_field(&self, h: &mut Sha256) {
+        use sha2::Digest;
+        for (id, line) in self.field_lines.lines.iter().enumerate() {
+            if let Some(l) = line {
+                h.update((id as u64).to_le_bytes());
+                for x in l.iter() {
+                    h.update(x.to_bits().to_le_bytes());
+                }
+            }
+        }
+        for s in &self.slots {
+            if s.field == FieldCar::default() {
+                continue;
+            }
+            h.update(u64::from(s.car_index).to_le_bytes());
+            let (line, grip) = s.field.line.map_or((u64::MAX, 0.0), |(l, g)| (u64::from(l), g));
+            h.update(line.to_le_bytes());
+            h.update(grip.to_bits().to_le_bytes());
+            h.update(u64::from(s.field.withdrawn).to_le_bytes());
+            h.update((s.field.hold as u64).to_le_bytes());
+            h.update(s.field.release_at.unwrap_or(u64::MAX).to_le_bytes());
+            for x in [s.field.cap_ms, s.field.bias_m, s.field.bias_now_m] {
+                h.update(x.to_bits().to_le_bytes());
+            }
+            // Only once the page drives it: a world the page never commands hashes as before 17 Dec
+            if s.field.page_driven {
+                h.update(1u64.to_le_bytes());
+            }
+        }
+        // The last latched `seq` is left out: it is the transport's, and a headless replay of the recorded targets
+        // (which are in, per car) must give the page's digest
+    }
+
+    /// The AI track and its lines start over: the page's lines were on the old grid.
+    pub(super) fn forget_field_lines(&mut self) {
+        self.field_lines = FieldLines::default();
+    }
+
+    /// Writes the field readout into field slot 0 of the image: each place's status (an empty place all zero) and the
+    /// last [`FIELD_INCIDENTS`] contacts, entry `k % FIELD_INCIDENTS` for incident `k`. `seq` and `pose_seq` are the
+    /// publisher's (left 0). Updates each car's stuck watch.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    pub(super) fn write_field(&mut self, sab: &mut [u8], tick: u32) {
+        let mut f = FieldFrame::zeroed();
+        f.step_lo = tick;
+        f.incident_total = self.incident_count as u32;
+        let steps = self.steps;
+        let lap_m = self.ai.as_deref().map(|a| a.track.length_m);
+        let now_s = steps as f64 * super::FIXED_DT;
+        for slot in &mut self.slots {
+            let i = usize::from(slot.car_index);
+            // The frame has the ABI's places (a test-only world may have more)
+            if i >= MAX_GRID_CARS {
+                continue;
+            }
+            let bit = 1u32 << i;
+            f.cars_live |= bit;
+            if slot.driver.is_some() {
+                f.ai_driven |= bit;
+            }
+            // Stuck: under STUCK_M along the lap over the window (no AI track: the odometer)
+            let s = slot.road.s_m;
+            let w = &mut slot.watch;
+            if !w.started {
+                *w = FieldWatch { from_s: s, from_step: steps, started: true, stuck: false };
+            } else if steps >= w.from_step + STUCK_WINDOW_STEPS {
+                let moved = match lap_m {
+                    Some(l) => {
+                        let d = (s - w.from_s).rem_euclid(l);
+                        if d > 0.5 * l { d - l } else { d }
+                    }
+                    None => s - w.from_s,
+                };
+                w.stuck = moved.abs() < STUCK_M;
+                w.from_s = s;
+                w.from_step = steps;
+            }
+            let v = &slot.vehicle;
+            let d = &slot.damage;
+            let mut e = CarStatusEntry::zeroed();
+            e.fuel_kg = v.fuel_mass_kg() as f32;
+            e.damage_overall = d.overall() as f32;
+            // Each tyre's most worn band (the page sets it against the compound's cliff), not the mean
+            e.tyre_wear = core::array::from_fn(|k| {
+                let b = v.wheels[k].band_wear;
+                let worst = crate::js::max(b[0], crate::js::max(b[1], b[2]));
+                (crate::js::clamp(worst, 0.0, 1.0) * 255.0 + 0.5) as u8
+            });
+            e.tyre_compound = self.tyres[i].compound.map_or(255, |c| c as u8);
+            e.laps = u16::try_from(slot.lap.laps).unwrap_or(u16::MAX);
+            e.last_lap_s = slot.lap.last_s as f32;
+            e.best_lap_s = slot.lap.best_s as f32;
+            e.current_lap_s = slot.lap.current_s(now_s) as f32;
+            let mut flags = 0;
+            for (on, b) in [
+                (slot.driver.is_some(), car_status_flag::AI_DRIVEN),
+                (slot.field.hold != HoldMode::Free, car_status_flag::HELD),
+                (slot.field.cap_ms.is_finite(), car_status_flag::PACE_CAPPED),
+                (slot.driver.is_some() && slot.field.page_driven, car_status_flag::PAGE_RACECRAFT),
+                (slot.retired, car_status_flag::RETIRED),
+                (d.terminal, car_status_flag::TERMINAL_DAMAGE),
+                // Not a car standing because it was told to: held, retired or capped to a stop
+                (
+                    slot.watch.stuck && slot.field.hold == HoldMode::Free && !slot.retired && slot.field.cap_ms > 0.0,
+                    car_status_flag::STUCK,
+                ),
+                (d.punctured.iter().any(|&p| p), car_status_flag::PUNCTURE_ANY),
+                (slot.contact, car_status_flag::IN_CONTACT),
+            ] {
+                if on {
+                    flags |= b;
+                }
+            }
+            e.flags = flags;
+            f.cars[i] = e;
+        }
+        // The ring holds slot indices; the readout gives grid places
+        let place = |k: u8| self.slots.get(usize::from(k)).map_or(k, |s| s.car_index);
+        let n = self.incident_count.min(FIELD_INCIDENTS as u64);
+        for k in (self.incident_count - n)..self.incident_count {
+            let c = &self.incidents[(k % INCIDENT_RING as u64) as usize];
+            f.incidents[(k % FIELD_INCIDENTS as u64) as usize] = IncidentEntry {
+                step_lo: c.step as u32,
+                car_a: place(c.a),
+                car_b: place(c.b),
+                kind: 0,
+                severity: contact_severity(c.impact_ms),
+                impact_ms: c.impact_ms as f32,
+                track_s_m: c.s_m as f32,
+            };
+        }
+        f.write_le(&mut sab[abi::sab_field_offset(0)..]);
+        debug_assert!(self.slots.len() <= MAX_GRID_CARS);
+    }
+}
+
+/// A contact's severity, 0..3, by its closing speed: under 3 m/s a touch, under 8 a knock, under 15 a hit, a crash
+/// beyond. This model's own bands (the TS field has none); the damage the contact did is in the car's status.
+#[must_use]
+pub fn contact_severity(impact_ms: f64) -> u8 {
+    match impact_ms {
+        x if x < 3.0 => 0,
+        x if x < 8.0 => 1,
+        x if x < 15.0 => 2,
+        _ => 3,
+    }
+}

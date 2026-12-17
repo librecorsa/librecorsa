@@ -322,7 +322,8 @@ impl WasmSimWorld {
     /// Which V4 parts grid place `car_idx`'s car runs, for a debug readout (`SimWorld::v4_coverage_json`): `{v4,
     /// tyre: [front, rear], aeroMap4d, wishbone: [front, rear], drivelineCn, heaveInerter: [front, rear], calibration}`,
     /// as text. `calibration` is what V4 applied to the car: `{physicsModel, identified, calibrated, massKg, lateral,
-    /// longitudinal, brakeTorqueNm, cureCompounds, fuelFlow}`.
+    /// longitudinal, brakeTorqueNm, cureCompounds, fuelFlow, dragScale,
+    /// aeroKit, tsParity}`.
     ///
     /// # Errors
     /// A bad index, or no car there.
@@ -330,7 +331,83 @@ impl WasmSimWorld {
         self.world.v4_coverage_json(car_idx as usize).map_err(|e| JsValue::from_str(&e))
     }
 
-    /// `steps` fixed steps on the worker's 23,808-byte image of the shared buffer; the tick.
+    /// Line `line_id` (1..15) on the loaded AI track from `s_n`, interleaved `[s0, n0, s1, n1, …]` (m along the lap,
+    /// ascending; m across, + right), read onto the AI track's grid (`SimWorld::load_ai_line`); the grid's length.
+    ///
+    /// # Errors
+    /// No AI track, a bad id, or points that are not a line.
+    pub fn load_ai_line(&mut self, line_id: u32, s_n: &[f64]) -> Result<u32, JsValue> {
+        self.world.load_ai_line(line_id, s_n).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Grid place `car_idx`'s car driven by an autonomous driver on line `line_id` (0: the AI track's centre), its plan
+    /// on the car's measured limits (`SimWorld::enable_ai_driver_on_line`): `{skill?, aggression?, lineOffsetM?, lookS?,
+    /// gripScale?}`, as text.
+    ///
+    /// # Errors
+    /// No AI track, no car there, a line not loaded, or JSON that is not such a driver.
+    pub fn enable_ai_driver(&mut self, car_idx: u32, line_id: u32, json: &str) -> Result<(), JsValue> {
+        self.world.enable_ai_driver_on_line(car_idx as usize, line_id, json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Changes grid place `car_idx`'s driver live: `{skill?, aggression?, lineOffsetM?, lookS?}`, as text.
+    ///
+    /// # Errors
+    /// No car or driver there, or JSON that is not such a change.
+    pub fn set_ai_driver_json(&mut self, car_idx: u32, json: &str) -> Result<(), JsValue> {
+        self.world.set_ai_driver_json(car_idx as usize, json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Hands grid place `car_idx`'s car back to its command (`SimWorld::disable_ai_driver`).
+    ///
+    /// # Errors
+    /// No car there.
+    pub fn disable_ai_driver(&mut self, car_idx: u32) -> Result<(), JsValue> {
+        self.world.disable_ai_driver(car_idx as usize).map_err(|e| js_err(&e))
+    }
+
+    /// A race's start (`SimWorld::start_race`): every car's damage repaired and reseeded from `field_seed` and
+    /// `race_count`, its AI control reset, the contact log cleared.
+    pub fn start_race(&mut self, field_seed: u32, race_count: u32) {
+        self.world.start_race(field_seed, race_count);
+    }
+
+    /// Moves grid place `car_idx`'s car (`SimWorld::place_car`): world m, rad, m/s; its damage, fuel and tyres kept.
+    ///
+    /// # Errors
+    /// No car there, or a value not finite or a negative speed.
+    #[allow(clippy::too_many_arguments)]
+    pub fn place_car(&mut self, car_idx: u32, x: f64, y: f64, z: f64, yaw_rad: f64, speed_ms: f64) -> Result<(), JsValue> {
+        self.world.place_car(car_idx as usize, x, y, z, yaw_rad, speed_ms).map_err(|e| js_err(&e))
+    }
+
+    /// Grid place `car_idx`'s car leaves the race (`SimWorld::retire_car`): parked, out of contact, not stepped.
+    ///
+    /// # Errors
+    /// No car there.
+    pub fn retire_car(&mut self, car_idx: u32) -> Result<(), JsValue> {
+        self.world.retire_car(car_idx as usize).map_err(|e| js_err(&e))
+    }
+
+    /// Holds grid place `car_idx`'s driven car (`SimWorld::set_car_hold`): `mode` 1 GRID, 2 PARKED, 0 FREE after
+    /// `release_in_steps` steps.
+    ///
+    /// # Errors
+    /// No car or driver there, or a mode past 2.
+    pub fn set_car_hold(&mut self, car_idx: u32, mode: u32, release_in_steps: u32) -> Result<(), JsValue> {
+        self.world.set_car_hold(car_idx as usize, mode, release_in_steps).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Grid place `car_idx`'s driver on the page's racecraft alone (`on`) or its own (`SimWorld::set_page_racecraft`).
+    /// The first field command a driven car gets turns it on; `disable_ai_driver` and a spawn turn it off.
+    ///
+    /// # Errors
+    /// No car or driver there.
+    pub fn set_page_racecraft(&mut self, car_idx: u32, on: bool) -> Result<(), JsValue> {
+        self.world.set_page_racecraft(car_idx as usize, on).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// `steps` fixed steps on the worker's 27,648-byte image of the shared buffer; the tick.
     ///
     /// # Errors
     /// An image shorter than the buffer, or `steps` outside 1..=1000.
@@ -358,9 +435,9 @@ mod tests {
         );
         assert_eq!(
             abi_layout_fingerprint_hex(),
-            "acf8efcf29b47f42ddaaeb5413bfd3952bc08abe490177362cca8dabf33d020e"
+            "60e5d51fa10fdb2e77bc06559287b97b41104a40d51da1049685619c5998a8c9"
         );
-        assert_eq!(abi_total_bytes(), 23_808);
+        assert_eq!(abi_total_bytes(), 27_648);
         assert_eq!(wasm_has_threads(), cfg!(feature = "wasm-threads"));
     }
 }

@@ -580,14 +580,14 @@ fn optional_compound(o: &Map<String, Value>, what: &str) -> Result<Option<Compou
     })
 }
 
-fn object(json: &str, what: &str) -> Result<Map<String, Value>, String> {
+pub(crate) fn object(json: &str, what: &str) -> Result<Map<String, Value>, String> {
     match serde_json::from_str(json).map_err(|e| format!("{what}: {e}"))? {
         Value::Object(o) => Ok(o),
         _ => Err(format!("{what}: not an object")),
     }
 }
 
-fn known(o: &Map<String, Value>, what: &str, keys: &[&str]) -> Result<(), String> {
+pub(crate) fn known(o: &Map<String, Value>, what: &str, keys: &[&str]) -> Result<(), String> {
     o.keys().find(|k| !keys.contains(&k.as_str())).map_or(Ok(()), |k| Err(format!("{what}: no field {k:?}")))
 }
 

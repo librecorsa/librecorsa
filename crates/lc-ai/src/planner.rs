@@ -52,14 +52,10 @@ pub const GGV_AMG_GT3: GgvTable = GgvTable {
 };
 
 impl GgvTable {
-    /// The measured table of a car by its model id (`lc26`, `amg-gt3`).
+    /// The measured table of a car by its model id ([`crate::ggv_tables`]); `None` for a car with none of its own.
     #[must_use]
     pub fn for_model(model_id: &str) -> Option<&'static Self> {
-        match model_id {
-            "lc26" => Some(&GGV_LC26),
-            "amg-gt3" => Some(&GGV_AMG_GT3),
-            _ => None,
-        }
+        crate::ggv_tables::has_ggv_table(model_id).then(|| crate::ggv_tables::ggv_table(model_id))
     }
 }
 
@@ -108,12 +104,17 @@ impl CarLimits {
     /// table, with the full lock from the config's own road-wheel lock and wheelbase.
     #[must_use]
     pub fn for_config(config: &CarPhysicsConfig, model_id: &str, grip_scale: f64) -> Option<Self> {
-        let mut l = Self::new(GgvTable::for_model(model_id)?, grip_scale);
+        Some(Self::new(GgvTable::for_model(model_id)?, grip_scale).with_lock_of(config))
+    }
+
+    /// These limits with the full lock from `config`'s own road-wheel lock and wheelbase, where it gives them.
+    #[must_use]
+    pub fn with_lock_of(mut self, config: &CarPhysicsConfig) -> Self {
         let ch = &config.chassis;
         if ch.max_road_wheel_deg > 0.0 && ch.wheelbase > 0.0 {
-            l.lock_kappa = det64::tan(ch.max_road_wheel_deg * (core::f64::consts::PI / 180.0)) / ch.wheelbase;
+            self.lock_kappa = det64::tan(ch.max_road_wheel_deg * (core::f64::consts::PI / 180.0)) / ch.wheelbase;
         }
-        Some(l)
+        self
     }
 
     /// `maxKappa`: the tightest curvature a line may ask of the car.

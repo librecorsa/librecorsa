@@ -136,6 +136,8 @@ pub struct CarDamageEffects {
     pub wheel_toe_rad: [f64; 4],
     /// Engine torque multiplier (0 once the car is out).
     pub power_mult: f64,
+    /// V4: the share of the radiator's flow the front damage blocks.
+    pub radiator_block: f64,
 }
 
 /// `NO_DAMAGE_EFFECTS`.
@@ -146,6 +148,7 @@ pub const NO_DAMAGE_EFFECTS: CarDamageEffects = CarDamageEffects {
     wheel_grip_mult: [1.0; 4],
     wheel_toe_rad: [0.0; 4],
     power_mult: 1.0,
+    radiator_block: 0.0,
 };
 
 /// Damage wheel (FR, FL, RR, RL) for each `VehiclePhysics` wheel (LF, RF, LR, RR): `F12026CarSim.setDamageEffects`.
@@ -379,6 +382,7 @@ impl CarDamage {
             e.wheel_grip_mult[i] = (1.0 - 0.3 * s) * if self.punctured[i] { 0.45 } else { 1.0 };
         }
         e.power_mult = if self.terminal { 0.0 } else { 1.0 };
+        e.radiator_block = lc_sim::vehicle::engine_health::RADIATOR_BLOCK_MAX * js::min(1.0, js::max(0.0, self.front));
         *e
     }
 }

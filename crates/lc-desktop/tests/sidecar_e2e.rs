@@ -24,7 +24,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
 type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
-const ABI: &str = "acf8efcf29b47f42ddaaeb5413bfd3952bc08abe490177362cca8dabf33d020e";
+const ABI: &str = "60e5d51fa10fdb2e77bc06559287b97b41104a40d51da1049685619c5998a8c9";
 const STEPS: u32 = 25;
 
 fn fixture() -> Value {
@@ -121,14 +121,14 @@ struct Page {
 impl Page {
     async fn open(port: u16, drive: Drive) -> Self {
         let mut ws = connect(port).await;
-        let mut h = json!({"type": "hello", "abiSha256": ABI, "abiVersion": 1, "wsFrameVersion": 1, "client": "librecorsa-web"});
+        let mut h = json!({"type": "hello", "abiSha256": ABI, "abiVersion": 2, "wsFrameVersion": 1, "client": "librecorsa-web"});
         if drive == Drive::Lockstep {
             h["autoStep"] = json!(false);
         }
         ws.send(Message::text(h.to_string())).await.unwrap();
         let mut page = Self { ws, next_id: 1, texts: Vec::new(), image: vec![0; SAB_TOTAL_BYTES], frames: 0, hud_modes: Vec::new() };
         let h = page.wait_text(|v| v["type"] == "hello").await;
-        assert_eq!((h["abiSha256"].as_str(), h["abiVersion"].as_u64(), h["wsFrameVersion"].as_u64()), (Some(ABI), Some(1), Some(1)));
+        assert_eq!((h["abiSha256"].as_str(), h["abiVersion"].as_u64(), h["wsFrameVersion"].as_u64()), (Some(ABI), Some(2), Some(1)));
         page.wait_text(|v| v["type"] == "ffbStatus").await;
         page
     }
@@ -285,7 +285,7 @@ fn with_mode(image: &[u8], mode: u32) -> Vec<u8> {
 async fn abi_mismatch_closes_4400() {
     let g = common::game();
     let s = common::start(&g, true).await;
-    for bad in [hello("00", 1), hello(ABI, 2)] {
+    for bad in [hello("00", 2), hello(ABI, 1)] {
         let mut ws = connect(s.port).await;
         ws.send(bad).await.unwrap();
         let Message::Text(t) = next(&mut ws).await else { panic!("hello first") };
@@ -322,11 +322,14 @@ async fn v4_scenario_live_on_the_hybrid_cadence_is_the_locked_digest() {
     assert_eq!(local_state, state);
     let sim_mode = HudFrame::read_le(&local[0][abi::sab_hud_offset(0)..]).backend_mode;
     let rebuilt: Vec<Vec<u8>> = images.iter().map(|i| with_mode(i, sim_mode)).collect();
+    // The socket carries every region up to the field's (ABI v1's image); the field readout and command (ABI v2)
+    // have no frame kind yet, so those bytes are the in-process image's
     for (k, (a, b)) in rebuilt.iter().zip(&local).enumerate() {
-        assert!(a == b, "call {k}: the frames rebuilt another image");
+        assert!(a[..abi::SAB_FIELD_OFFSET] == b[..abi::SAB_FIELD_OFFSET], "call {k}: the frames rebuilt another image");
+        assert!(a[abi::SAB_FIELD_OFFSET..].iter().all(|&x| x == 0), "call {k}: no field bytes over the socket");
     }
-    assert_eq!(hex(&Sha256::digest(rebuilt.last().unwrap())), expect["sab_sha256"].as_str().unwrap());
-    assert_eq!(chain(&rebuilt), expect["sab_chain_sha256"].as_str().unwrap(), "bit for bit, every call");
+    assert_eq!(hex(&Sha256::digest(local.last().unwrap())), expect["sab_sha256"].as_str().unwrap());
+    assert_eq!(chain(&local), expect["sab_chain_sha256"].as_str().unwrap(), "bit for bit, every call");
 
     let hud = HudFrame::read_le(&images.last().unwrap()[abi::sab_hud_offset(0)..]);
     assert_eq!(hud.state_hash_lo, u64::from_le_bytes(unhex(&state)[..8].try_into().unwrap()));
@@ -346,7 +349,8 @@ async fn v4_scenario_full_2khz_matches_in_process_and_zeroes_the_wheel() {
     assert_eq!(state, local_state, "full 2 kHz over the socket = in process");
     assert_ne!(state, f["expect"]["state_sha256"].as_str().unwrap(), "full 2 kHz is not the hybrid cadence");
     let sim_mode = HudFrame::read_le(&local[0][abi::sab_hud_offset(0)..]).backend_mode;
-    assert!(images.iter().zip(&local).all(|(a, b)| with_mode(a, sim_mode) == *b));
+    // Every region the socket carries (the field's has no frame kind yet)
+    assert!(images.iter().zip(&local).all(|(a, b)| with_mode(a, sim_mode)[..abi::SAB_FIELD_OFFSET] == b[..abi::SAB_FIELD_OFFSET]));
     let hud = HudFrame::read_le(&images.last().unwrap()[abi::sab_hud_offset(0)..]);
     assert_eq!((hud.backend_mode, hud.state_hash_lo), (backend_mode::NATIVE_SIDECAR, u64::from_le_bytes(unhex(&state)[..8].try_into().unwrap())));
     assert_eq!(TrackSectorFluxBuffer::read_le(&images.last().unwrap()[abi::sab_flux_offset(0)..]).sector_count, 64);

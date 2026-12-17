@@ -115,6 +115,7 @@ impl VehiclePhysics {
         if self.coolant_model {
             self.step_coolant(dt);
         }
+        self.step_engine_health(dt);
         self.shift_timer = js::max(0.0, self.shift_timer - dt);
         self.pattern_lock_s = js::max(0.0, self.pattern_lock_s - dt);
         self.manual_shift.tick(dt);

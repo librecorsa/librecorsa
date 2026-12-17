@@ -7,6 +7,7 @@
 //! - [`math3d`]: `THREE.Vector3` / `THREE.Quaternion` in three's op order.
 //! - [`config_ext`]: the `F12026CarConfig.ts` helpers the config module lacks.
 //! - [`drivetrain`]: gears, the hybrid's delivery and energy bookkeeping, `solveDrivetrain`.
+//! - [`engine_health`]: V4's over-rev and boiling damage, a blocked radiator.
 //! - [`helpers`]: the module's pure helpers and constants.
 //! - [`reset`]: a car placed on the road at rest or rolling, its springs settled.
 //! - [`state`]: the `VehiclePhysics` struct, its constructor and state methods.
@@ -19,6 +20,7 @@ pub mod config_ext;
 pub mod contact;
 pub mod controls;
 pub mod drivetrain;
+pub mod engine_health;
 pub mod helpers;
 pub mod math3d;
 pub mod reset;

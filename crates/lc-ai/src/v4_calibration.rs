@@ -35,8 +35,9 @@
 //! | ferrari-488-gte | ×1.25 | ×0.95 | 4940 | 3800 |
 //! | porsche-911-rsr | ×1.13 | ×0.90 | 4940 | 3900 |
 //! | aston-vantage-gte | ×1.15 | ×0.92 | 5700 | 3750 |
-//! | lc-lmdh | ×0.97 | ×1.00 | config's | 6400 |
+//! | lc-lmdh | ×0.95 | ×1.00 | config's | 6400 |
 //! | bmw-m6-gt3 | ×1.15 | ×1.00 | 4600 | 4046 |
+//! | oreca-07 | config's | config's | 5500 | 3900 |
 //!
 //! The scales put each car's limit lap 0.5–1.5 % under the real IMSA qualifying pole of its class, on the mean of
 //! Sebring, Watkins Glen, Road America and VIR.
@@ -53,12 +54,88 @@
 //!
 //! The Porsche 911 RSR's 1325 kg is already its 2019 IMSA weight with the driver.
 //!
+//! **Drag** ([`drag_scale`], applied by [`apply_grip_and_brakes`]) over the config's: the body's `drag` and every wing's
+//! `lutAOA_CD`, so every aero package and wing click carries the same share. The lift, the cooling openings' drag and
+//! the tow stay the config's:
+//!
+//! | Car | Drag | Low-drag package CdA (m², ρ 1.20, terminal) |
+//! |---|---|---|
+//! | lc-lmdh | ×0.88 | 0.874, config's 0.993 |
+//!
+//! **Aero kit** ([`aero_kit`], applied by [`apply_grip_and_brakes`]): one more element on the config's wings, which follows
+//! the rear package and the rear wing clicks and adds a fixed lift and drag from the `balanced` package up; the `low`
+//! package's 20° less rear wing turns it off, so a car spawned in `low` runs exactly the config's aero:
+//!
+//! | Car | ClA (m²) | CdA (m²) | Front share | `balanced` ClA, front, L/D (V4 map, static ride height) |
+//! |---|---|---|---|---|
+//! | oreca-07 | 2.0 | 0.18 | 36.99 % | 5.79 m², 36.7 %, 6.6 (config's 3.79 m², 36.5 %, 5.5) |
+//!
+//! The Oreca's is an **interim fit** (this model's own, 16 Dec 2026): IMSA's mandatory sprint kit, which the config does
+//! not carry (its `balanced` is the low-drag shape). With the 5500 Nm brakes, against the AMG in the same tool, its lap
+//! ratio lands Daytona 2026 qualifying (file line, ρ 1.197) and Sebring within ±0.010 of the real LMP2/GTD gap, with
+//! the trap 294.6 km/h against the real 295.2 (from 312.5). Watkins Glen and Road America stay about 1.5 % slow of the
+//! real gap (ratio 0.013–0.017 over it, from 0.033–0.041); more kit lift would close them only at an L/D the real car
+//! does not have, so the residual is left open: its suspected cause is the Oreca's tyre load sensitivity and its
+//! high-speed grip, not its aero. Known difference kept: the car runs its own data's rev limit and mass, not IMSA's
+//! 8000 rpm in gears 1–5 (8500 in 6th) and 950 kg, which would cost it about 0.3 s at Daytona and 0.1–0.5 s at Sebring.
+//!
+//! **TS parity, no factor** ([`ts_parity`]): the cars checked on V4 against the TS model (V3, bit for bit its port) with
+//! nothing applied, because nothing is needed: on their default setup and gear set, the limit lap within ±1 % of the TS
+//! model's on the same line and the top speed within 2 km/h, and the Rust AI driving 10 laps on each model within 1 %
+//! (16-17 Dec 2026). For all but three there is no real reference on a circuit the game has: **TS parity, no real
+//! reference**, this model's own check, not a fit to the car. Limit lap V4 over the TS model, mean of the class's
+//! circuits (Sebring, Watkins Glen, Road America and VIR on the GT line `roGt3`, the prototype line `ro` for
+//! prototypes; Spielberg, Monaco and Istanbul on `ro` for single-seaters; RISE short, VIR and Spielberg for the CAT04
+//! and the kart), and the flat-out top speed at ρ 1.16:
+//!
+//! | Car | Lap V4/TS | Top speed V4, TS (km/h) | Real reference |
+//! |---|---|---|---|
+//! | mtr-496r | +0.43 % | 298.8, 298.8 | none |
+//! | nissan-r32-jtcc | +0.30 % | 303.6, 303.5 | none |
+//! | nissan-r33-jgtc | +0.21 % | 272.9, 273.0 | none |
+//! | ligier-jsp4 | +0.18 % | 255.8, 255.4 | none |
+//! | copa-montana | +0.13 % | 243.7, 243.6 | none |
+//! | audi-r8-hit | +0.01 % | 314.9, 315.0 | none |
+//! | vanwall-680 | +0.49 % | 340.9, 340.8 | WEC Sebring 2023, met |
+//! | nissan-gtr-gt1 | +0.41 % | 269.4, 269.4 | none |
+//! | mx5-gt4 | +0.20 % | 258.2, 258.2 | none |
+//! | bmw-m1-procar | +0.14 % | 295.1, 295.1 | none |
+//! | porsche-934-rsr | −0.18 % | 305.3, 305.3 | none |
+//! | vw-scirocco-gtx | +0.29 % | 207.2, 207.1 | maker's top speed only, met |
+//! | chaparral-2d | −0.01 % | 301.7, 301.7 | none |
+//! | cat04 | +0.02 % | 108.1, 108.1 | none |
+//! | ka100 | +0.02 % | 99.8, 99.8 | none |
+//! | f12026-car | +0.12 % | 301.2, 301.4 | none |
+//! | f1-2007 | +0.55 % | 304.5, 304.4 | 2007 Q2, missed (held) |
+//! | liana | +0.41 % | 185.9, 185.9 | top speed, missed (held) |
+//!
+//! The three with a reference:
+//! - The Vanwall 680 meets its own: at Sebring in 2023 WEC qualifying it ran 1.020 times the best Porsche 963's lap,
+//!   1.031 the best LMDh's and 1.041 the pole (a Ferrari 499P); on V4, against the LC-LMDh in the same tool, it runs
+//!   1.038. No factor.
+//! - The F1 2007 does not: its limit lap on the supersoft is 5.0 % (Monaco) and 7.3 % (Istanbul) slower than the
+//!   2007 Q2 bests on V4, 4.4 % and 6.7 % on the TS model. Closing that takes 60-90 % more wing lift or 30 % more tyre
+//!   grip, which is the car's data, not V4's; it is held at TS parity.
+//! - The Suzuki Liana does not either: its 0-100 km/h (11.75 s) is the published 11.7 s, its top speed (184.3 km/h at
+//!   ρ 1.20, in 5th) 9-14 km/h over the published 170-175. Its data's 82.6 kW peak against the real 78 kW is 3 km/h
+//!   of that (181.1 at the real power). The rest is not a drag fit: from ×1.11 drag up (×1.05 at the real power) the
+//!   car tops out in 4th just under its 6500 rpm upshift, 171-173 km/h, where 5th would still give about 178 (×1.10
+//!   runs 179.6 in 5th), so the figure lands on the shift point, not on the drag. Held at TS parity.
+//!
+//! The VW Scirocco GTX's top speed matches its maker's 207 km/h; its 0-100 km/h (7.5 s against the maker's 8.3) comes
+//! from its data's 114 kW peak against the real 102, power this layer does not scale.
+//!
+//! **Not at parity, held**: the Pagani Zonda C12R (zonda-c12r), 1.2-1.8 % slower than the TS model driven and 1.4 % on
+//! the limit lap, because V4's auto shift goes from 3rd to 5th back to back near 172 km/h where the TS model holds 4th
+//! to 214; and the Chaparral 2D 427 (chaparral-2d-67), whose AI on V4 leaves the road at a plan the TS model drives
+//! cleanly (0.88 of its limits), and runs clean at 0.78. Neither is a factor's to fix; both get nothing here.
+//!
 //! **Which car**: a car is known by its physics model ([`physics_model`]), so a car drawn as another but driven on that
 //! car's physics gets the same values. What a car was given is in the coverage readout
 //! ([`crate::SimWorld::v4_coverage_json`]'s `calibration`), which also shows a car registered without a `carId`: it is
 //! not identified, and runs its config as given.
 
-use lc_sim::config::{CarPhysicsConfig, LutPoints, PhysicsTyreCompound, TyresModelData, TyresModelDataPartial};
+use lc_sim::config::{CarPhysicsConfig, HeightRef, LutPoints, WingData, WingName, PhysicsTyreCompound, TyresModelData, TyresModelDataPartial};
 use lc_sim::vehicle::FFB_REFERENCE_NM;
 use lc_sim::v4::thermal_v4::CureParams;
 
@@ -91,6 +168,12 @@ pub struct AppliedCalibration {
     pub cure_compounds: Vec<PhysicsTyreCompound>,
     /// The fuel flow in place of the profile's.
     pub fuel_flow: Option<FuelFlow>,
+    /// The scale on the body's and the wings' drag.
+    pub drag_scale: Option<f64>,
+    /// The aero element added to the config's wings.
+    pub aero_kit: Option<AeroKit>,
+    /// The car was checked on V4 against the TS model and needs nothing ([`ts_parity`]).
+    pub ts_parity: bool,
 }
 
 impl AppliedCalibration {
@@ -106,6 +189,9 @@ impl AppliedCalibration {
                 brake_torque_nm: brake_torque_nm(id),
                 cure_compounds: cure_laws(id).into_iter().map(|(c, _)| c).collect(),
                 fuel_flow: fuel_flow(id),
+                drag_scale: drag_scale(id),
+                aero_kit: aero_kit(id),
+                ts_parity: ts_parity(id),
             },
             _ => Self { physics_model, ..Self::default() },
         }
@@ -114,11 +200,13 @@ impl AppliedCalibration {
     /// Any value was applied.
     #[must_use]
     pub fn any(&self) -> bool {
-        self.mass_kg.is_some() || self.grip.is_some() || self.brake_torque_nm.is_some() || !self.cure_compounds.is_empty() || self.fuel_flow.is_some()
+        self.mass_kg.is_some() || self.grip.is_some() || self.brake_torque_nm.is_some() || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.drag_scale.is_some()
+            || self.aero_kit.is_some()
     }
 
     /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, brakeTorqueNm, cureCompounds,
-    /// fuelFlow}`, a value not applied as `null`.
+    /// fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, tsParity}`, a value not applied as `null`. `tsParity` is
+    /// true for a car checked at the TS model's pace with nothing applied, so `calibrated: false` there is a result.
     #[must_use]
     pub fn to_json(&self) -> lc_sim::serde_json::Value {
         let flow = self.fuel_flow.as_ref().map(|f| match f {
@@ -136,6 +224,9 @@ impl AppliedCalibration {
             "brakeTorqueNm": self.brake_torque_nm,
             "cureCompounds": self.cure_compounds.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>(),
             "fuelFlow": flow,
+            "dragScale": self.drag_scale,
+            "aeroKit": self.aero_kit.map(|k| lc_sim::serde_json::json!({"clA": k.cl_a, "cdA": k.cd_a, "frontShare": k.front_share})),
+            "tsParity": self.ts_parity,
         })
     }
 }
@@ -193,9 +284,12 @@ pub fn grip_scale(car_id: &str) -> Option<GripScale> {
         // The same poles (the GTLM field's; the Vantage never raced GTLM in IMSA), at its real weight: about 0.7 % under
         // them on the mean, cornering 7–11 % and full stops 8–9 % over the AMG
         "aston-vantage-gte" => (1.15, 0.92),
-        // A limit lap against the real GTP qualifying poles (IMSA 2023/24, dry): 3 % less across takes it from 2.2 % to
-        // about 1.2 % under them on the mean
-        "lc-lmdh" => (0.97, 1.00),
+        // A limit lap against the real GTP qualifying poles (IMSA 2023/24, dry; Sebring, Watkins Glen, Road America: VIR
+        // has none), with its V4 drag ([`drag_scale`]): 5 % less across puts it about 1.0 % under them on the mean (1.4 /
+        // 1.4 / 0.3 %), from 1.8 % at ×0.97. Daytona's infield (IMSA's S1) then runs within 1.2 % of the AMG's ratio to
+        // the real cars in the 2026 Rolex 24 qualifying; S2 (the 1-2 banking and half the back straight) stays about
+        // 2.4 % quick, which grip does not move. The longitudinal scale moved neither. This model's own fit
+        "lc-lmdh" => (0.95, 1.00),
         // A GT3 in the AMG's field: its config's dry tyre peaks 16–17 % under the AMG's GT3 compound across (8 % along),
         // where both raced one control tyre. 15 % more across puts its limit lap against the real GTD Pro qualifying
         // poles (IMSA 2022–24, dry, the AMG's) about 0.7 % under them on the mean, at its real weight, beside the AMG's
@@ -219,6 +313,9 @@ pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
         // The AMG's torque for its mass, over the M6's mass and tyre radius: the config's 4046 Nm stopped it 0.2 g short of
         // the AMG at 250 km/h, where both stop on torque rather than grip
         "bmw-m6-gt3" => Some(4600.0),
+        // With the aero kit's load ([`aero_kit`]) the config's 3900 Nm stopped it on torque, not grip, near 2.3 g from
+        // the top of the Daytona straight; 5500 Nm lets the tyres set the stop there. Part of the kit's interim fit
+        "oreca-07" => Some(5500.0),
         _ => None,
     }
 }
@@ -286,8 +383,124 @@ fn scale_partial(m: &mut TyresModelDataPartial, k: GripScale) {
     scale_points(&mut m.dx_curve, k.longitudinal);
 }
 
-/// Car `car_id`'s V4 grip scales and brake torque on `config`: every dry compound's friction across and along (front,
-/// and the rear override's own), and the FFB reference with the lateral. A car not listed is left as it is.
+/// Car `car_id`'s drag scale on V4, over its config's body and wing drag.
+#[must_use]
+pub fn drag_scale(car_id: &str) -> Option<f64> {
+    match physics_model(car_id) {
+        // Its trap speeds on two real circuits, in its own package for each, at the air of the session:
+        //  - Le Mans, low-drag package, Long set, 1.9 km after the corner onto the straight (the 2023 map's trap): 324.4
+        //    km/h against the Porsche 963's 333.9-341.3 in 2024-25 qualifying (class median 336.0-338.1); ×0.88: 335.0.
+        //  - Daytona, the default package, Long set (the FIA's Le Mans and Daytona set), IMSA's trap on the tri-oval:
+        //    311.9 km/h against the 963's 322.7 (GTP 323.5) in the 2026 Rolex 24 qualifying at ρ 1.197; ×0.88: 321.6.
+        //    At the December test's ρ 1.234: 309.3 against 315.7; ×0.88: 319.1.
+        // The fast sector there was 1.7-3.0 points slow against the slow ones, and gearing changes neither. The factor
+        // is this model's own fit between the circuits (×0.86 lands Daytona qualifying, ×0.90 the test), not a figure
+        // the car's makers publish
+        "lc-lmdh" => Some(0.88),
+        _ => None,
+    }
+}
+
+/// An aero element V4 adds to a car's wings: its lift and drag areas from the `balanced` package up, and the share of
+/// its lift on the front axle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AeroKit {
+    /// Lift area (m², + down).
+    pub cl_a: f64,
+    /// Drag area (m²).
+    pub cd_a: f64,
+    /// Share of the lift on the front axle (0..1).
+    pub front_share: f64,
+}
+
+/// The rear wing angle (°) the kit is set at: the config's rear wing's on the Oreca, so the package's rear trim moves both.
+const KIT_ANGLE_DEG: f64 = 80.0;
+/// The kit is off up to this angle (°): the `low` package's 20° less rear wing (60°) and its pitch stay under it.
+const KIT_OFF_BELOW_DEG: f64 = 70.0;
+
+/// Car `car_id`'s V4 aero kit, the element added to its config's wings.
+#[must_use]
+pub fn aero_kit(car_id: &str) -> Option<AeroKit> {
+    match physics_model(car_id) {
+        // IMSA's sprint kit on the Oreca: an interim fit, this model's own (the module's **Aero kit**)
+        "oreca-07" => Some(AeroKit { cl_a: 2.0, cd_a: 0.18, front_share: 0.3699 }),
+        _ => None,
+    }
+}
+
+/// Car `car_id` was checked on V4 against the TS model and needs nothing here: the module's **TS parity, no factor**.
+/// It gets no value; this is the record that it was looked at.
+#[must_use]
+pub fn ts_parity(car_id: &str) -> bool {
+    matches!(
+        physics_model(car_id),
+        // TS parity, no real reference: this model's own check against the TS model, not a fit to the car
+        "mtr-496r"
+            | "nissan-r32-jtcc"
+            | "nissan-r33-jgtc"
+            | "ligier-jsp4"
+            | "copa-montana"
+            | "audi-r8-hit"
+            | "nissan-gtr-gt1"
+            | "mx5-gt4"
+            | "bmw-m1-procar"
+            | "porsche-934-rsr"
+            | "vw-scirocco-gtx"
+            | "chaparral-2d"
+            | "cat04"
+            | "ka100"
+            | "f12026-car"
+            // TS parity, and its real reference (WEC Sebring 2023 qualifying) met
+            | "vanwall-680"
+            // TS parity, their real references (2007 Q2; the published top speed) missed by their data: held
+            | "f1-2007"
+            | "liana"
+    )
+}
+
+/// Car `car_id`'s V4 aero kit on `config` ([`aero_kit`]): a rear-wing element of unit area at [`KIT_ANGLE_DEG`], placed
+/// along the car so its lift splits `front_share` onto the front axle (the V4 aero map splits an element's lift by its
+/// place between the axles, `(z + b) / l`), with no lift or drag up to [`KIT_OFF_BELOW_DEG`] and its full lift and drag
+/// from the kit's angle up, at any ride height.
+fn apply_aero_kit(car_id: &str, config: &mut CarPhysicsConfig) {
+    if let Some(k) = aero_kit(car_id) {
+        let l = config.chassis.wheelbase;
+        let b = l * config.chassis.front_weight_fraction;
+        let flat = vec![[0.0, 1.0], [1.0, 1.0]];
+        let lut = |v: f64| vec![[-2.0, 0.0], [KIT_OFF_BELOW_DEG, 0.0], [KIT_ANGLE_DEG, v], [101.0, v]];
+        config.aero.wings.push(WingData {
+            name: WingName::RearWing,
+            area: 1.0,
+            position_z: k.front_share * l - b,
+            angle_deg: KIT_ANGLE_DEG,
+            height_ref: HeightRef::Mean,
+            lut_aoa_cl: lut(k.cl_a),
+            lut_aoa_cd: lut(k.cd_a),
+            lut_gh_cl_mult: flat.clone(),
+            lut_gh_cd_mult: flat,
+            drs: None,
+            lut_yaw_cl_mult: None,
+            lut_yaw_cd_mult: None,
+            drag_y: Some(0.2),
+        });
+    }
+}
+
+/// Car `car_id`'s V4 drag on `config` ([`drag_scale`]): the body's drag and every wing's drag table.
+fn apply_drag(car_id: &str, config: &mut CarPhysicsConfig) {
+    if let Some(k) = drag_scale(car_id) {
+        config.aero.drag *= k;
+        for w in &mut config.aero.wings {
+            for p in &mut w.lut_aoa_cd {
+                p[1] *= k;
+            }
+        }
+    }
+}
+
+/// Car `car_id`'s V4 grip scales, brake torque, drag and aero kit on `config`: every dry compound's friction across and
+/// along (front, and the rear override's own), the FFB reference with the lateral, the drag ([`drag_scale`]) and the kit
+/// ([`aero_kit`]). A car not listed is left as it is.
 pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     if let Some(k) = grip_scale(car_id) {
         for (compound, data) in &mut config.tyre_compounds {
@@ -304,4 +517,6 @@ pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     if let Some(nm) = brake_torque_nm(car_id) {
         config.brakes.max_torque_nm = nm;
     }
+    apply_drag(car_id, config);
+    apply_aero_kit(car_id, config);
 }

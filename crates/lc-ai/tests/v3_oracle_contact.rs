@@ -277,7 +277,7 @@ fn replay(expected: &Lcv3Trace) -> Option<Lcv3Trace> {
     let codes = ["YOU", "AIC", "AI2", "AI3", "AI4", "AI5", "AI6", "AI7"];
 
     let mut world = SimWorld::new(
-        Ground::Collider(Box::new(TrackColliderQuery::from_lctg_bytes(&blobs[0]).unwrap())),
+        Ground::Collider(std::sync::Arc::new(TrackColliderQuery::from_lctg_bytes(&blobs[0]).unwrap())),
         Some(TrackWallQuery::from_lctw_bytes(&blobs[1]).unwrap()),
     )
     .with_physics_model(lc_sim::PhysicsModel::V3);
