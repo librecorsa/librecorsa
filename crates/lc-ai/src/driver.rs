@@ -119,6 +119,11 @@ const AI_ABS_V4_KP: f64 = 0.3;
 const AI_ABS_V4_KI: f64 = 10.0;
 const AI_ABS_V4_FLOOR: f64 = 0.2;
 
+/// The share of its tyres' grip a V4 driver loses before its pace feels it (this model's own; its line guard reads
+/// every bit). Read whole, the 0-3 % a field's tyres move through on a start changed every car's pace, and on a 20-car
+/// Istanbul start one car ran into another at 3.4 m/s.
+const TYRE_GRIP_UNFELT: f64 = 0.01;
+
 /// V4: its tyres' grip (heat, pressure and wear: `condition_grip`), each axle's two wheels weighted by their load,
 /// the weaker axle's; none while an axle is off the ground. The driver reads it against its tyres' grip as it first
 /// drove ([`AiDriverState::tyre_grip_ref`]), the state its plan's g-g-v table was measured from (a car on blankets
@@ -525,9 +530,9 @@ impl AiDriverState {
         // In dirty air the downforce lost is grip lost: the speeds it can carry fall with the root of the grip left,
         // the share of its grip that is downforce at this speed read off its own limits
         let df_lost = 1.0 - v.aero_wake.total_downforce_multiplier;
-        // On V4 its speeds also fall with the root of its tyres' grip now against as it first drove
-        // ([`tyre_condition_grip`])
-        let tyre_grip = match tyre_condition_grip(w) {
+        // On V4 its speeds fall with the root of its tyres' grip now against as it first drove
+        // ([`tyre_condition_grip`]) past the first [`TYRE_GRIP_UNFELT`] of it, and its line guard's limit with all of it
+        let tyre_grip_now = match tyre_condition_grip(w) {
             Some(g) if v.model == PhysicsModel::V4 => {
                 if self.tyre_grip_ref <= 0.0 {
                     self.tyre_grip_ref = g;
@@ -536,6 +541,7 @@ impl AiDriverState {
             }
             _ => 1.0,
         };
+        let tyre_grip = js::min(1.0, tyre_grip_now + TYRE_GRIP_UNFELT);
         let pace = if df_lost > 0.0 && df_lost.is_finite() {
             let aero_share = js::max(0.0, 1.0 - plan.limits.lateral(0.0, G) / plan.limits.lateral(speed, G));
             self.cfg.skill * js::max(0.5, 1.0 - aero_share * df_lost).sqrt()
@@ -591,7 +597,7 @@ impl AiDriverState {
                 let g_eff = G * det64::cos(slope) * det64::cos(bank) + speed * speed * t.at(&t.vcurv, p.s);
                 // Banked into the turn: + for a right turn on + bank
                 let into = if line_k > 0.0 { 1.0 } else { -1.0 };
-                let a = plan.limits.lateral(speed, g_eff) * tyre_grip + G * det64::sin(bank) * into;
+                let a = plan.limits.lateral(speed, g_eff) * tyre_grip_now + G * det64::sin(bank) * into;
                 let v_turn = (js::max(0.5, a * (1.0 - share)) / line_k.abs()).sqrt();
                 if v_turn < v_target {
                     v_target = v_turn;
