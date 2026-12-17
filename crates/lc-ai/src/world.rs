@@ -305,8 +305,11 @@ impl CarSlot {
         let v = &self.vehicle;
         let s = if self.road.s_m.is_finite() { self.road.s_m } else { 0.0 };
         let sane = v.state_is_sane();
-        // Below the track under it, or (no AI track) below where it last touched the ground
-        let floor_y = ai.map_or(self.sane_pose[1], |a| a.track.world_pos(s, 0.0).1);
+        // Below the track under it, or (no AI track) below where it last touched the ground. Never above where it last
+        // touched the ground: a ground that lies under the AI track's heights (a world built apart from its track
+        // data) is where it was put back, and putting it back there every step (a settle of its springs each) stalled
+        // the world
+        let floor_y = ai.map_or(self.sane_pose[1], |a| crate::js::min(a.track.world_pos(s, 0.0).1, self.sane_pose[1]));
         let fell = sane && v.position.y < floor_y - LOST_BELOW_TRACK_M;
         if sane && !fell {
             if v.wheels.iter().all(|w| w.grounded) {
