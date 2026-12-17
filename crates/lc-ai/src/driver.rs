@@ -198,6 +198,10 @@ pub struct AiDriverState {
     /// Gives up a pass under way when the road beside the car ahead closes before it would draw alongside (V4; the
     /// V3 drivers keep a pass they chose, as their digests lock).
     pub gives_up_closed_passes: bool,
+    /// Following (no pass under way), holds a gap behind a slower car its own lane runs into where that car is, not
+    /// only one it overlaps across now (V4: a line that swings across the road onto a car held wide of it; the V3
+    /// drivers follow only a car they overlap, as their digests lock).
+    pub follows_into_its_lane: bool,
     /// Holds its speed to what lets it steer the curvature it is steering for (V4: a car that has slid off its line,
     /// or off the road, slows until it can turn back onto it, as a driver lifts when the car won't make the corner; the
     /// V3 drivers run the plan's speeds, as their digests lock).
@@ -232,6 +236,7 @@ impl AiDriverState {
             line_bias_m: 0.0,
             own_traffic: true,
             gives_up_closed_passes: false,
+            follows_into_its_lane: false,
             slows_for_its_line: false,
             tyre_grip_ref: 0.0,
         }
@@ -456,9 +461,10 @@ impl AiDriverState {
                     // The lane that runs past it, beside it
                     lane_target = self.lane_of(t, b.s, js::clamp(b.lateral_m + self.pass_side * SIDE_GAP_M, lo, hi));
                 }
-                // Still in its way: hold a gap behind it
+                // Still in its way: hold a gap behind it (V4, following: also when its own lane runs into it there)
                 let overlap = LANE_OVERLAP_M + SLOW_CAR_EXTRA_M * js::clamp((speed - b.speed_ms - 5.0) / 10.0, 0.0, 1.0);
-                if (b.lateral_m - my.lateral_m).abs() < overlap {
+                let lane_into_it = self.follows_into_its_lane && self.pass_side == 0.0 && (b.lateral_m - self.lane_at(t, b.s, self.lane)).abs() < overlap;
+                if (b.lateral_m - my.lateral_m).abs() < overlap || lane_into_it {
                     // A headway as well as a gap, and room for the car ahead braking as hard as this one can
                     let gap = 6.0 + 5.0 * (1.0 - self.cfg.aggression) + 0.3 * speed;
                     let a = 0.35 * self.plan.limits.braking(speed, G);
