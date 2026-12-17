@@ -179,7 +179,7 @@ import {
   sanitizeReplayTelemetry,
   type ReplayLapMarker,
 } from "@/lib/sim/replay-buffer";
-import { GHOST_CAR_COLOR, steerAngleOf, steerNormOf, wheelRpmAtSpeed, wheelRpmOf } from "@/lib/sim/car-pose";
+import { GHOST_CAR_COLOR, steerAngleOf, steerNormOf, wheelRpmAtSpeed } from "@/lib/sim/car-pose";
 import { nearestCarId, ReplayFramePool, ReplayMomentWatch } from "@/lib/sim/replay-record";
 import { REPLAY_TRACE_MAX, REPLAY_TRACE_S, replayCarView, type ReplayCarView } from "@/lib/sim/replay-view";
 import { findHighlights, highlightWindows, MAX_HIGHLIGHTS, MAX_HIGHLIGHTS_PHONE, nextReelIndex, type ReplayHighlight } from "@/lib/sim/replay-highlights";
@@ -359,6 +359,7 @@ import { startSimWorker } from "@/lib/sim/runtime/worker-sim-host";
 import { steeringAssistSettings } from "@/lib/sim/steering-assist";
 import { effectiveChassisSetup, serializeDriverAidsJson, serializeLiveControlsJson, v4SetupMode, type V4SetupMode } from "@/lib/v4-aids-serializer";
 import { realismInForce, v4FieldRequested, v4LapMark, v4PhysicsRequested } from "@/lib/sim/v4-realism";
+import { newOnlineCarReading, readOnlineCar, type OnlineCarReading, type OnlineV4Car } from "@/lib/sim/v4-online-car";
 import { applyTimeTrial, factoryTuner, lowestFuelSetup, putFactoryTuner, putFixedAero, runsFixedSetup, timeTrialRealism, weekTimeHeld, type TimeTrialRules } from "@/lib/sim/time-trial";
 import { PlayerAidLevels } from "@/lib/sim/player-aids";
 import { neutralControl, neutralWords } from "@/lib/input/neutral-control";
@@ -2314,6 +2315,27 @@ export class DriveSession {
     const v4GridHold = new V4GridHold();
     /** V4's drawn pose projected onto the circuit's line each drawn frame (the HUD's place on the lap, the lap clock) */
     const v4OnLap: TrackProjectionResult = { sample: createTrackSampleBuffer(), s: 0, lateralOffset: 0, distSq: 0 };
+    /** V4's wheels' spin rates (rad/s) as the rig last drew its tyres, for the state packet; unset until then */
+    const v4SpinRadS = new Float32Array(4);
+    let v4SpinDrawn = false;
+    /** V4's car as an online room reads it (v4-online-car.ts): filled in place, then read */
+    const v4OnlineSrc: { -readonly [K in keyof OnlineV4Car]: OnlineV4Car[K] } = { pose: null as unknown as OnlineV4Car["pose"], telemetry: null as unknown as OnlineV4Car["telemetry"], trackS: 0, wheelSpinRadS: null };
+    /**
+     * The player's car as an online room reads it this frame, into `out`: V4's while V4 drives the drawn one (its pose,
+     * its drawn telemetry, its place on the lap), else the TS car's
+     */
+    const onlineCar = (out: OnlineCarReading): OnlineCarReading => {
+      const pose = v4Reads() && v4Play ? v4Play.pose : null;
+      if (pose === null || v4CarTel === null) return readOnlineCar(out, physics, null);
+      v4OnlineSrc.pose = pose;
+      v4OnlineSrc.telemetry = v4CarTel;
+      v4OnlineSrc.trackS = v4OnLap.s;
+      v4OnlineSrc.wheelSpinRadS = v4SpinDrawn ? v4SpinRadS : null;
+      return readOnlineCar(out, physics, v4OnlineSrc);
+    };
+    /** The frame's reading (the state packet) and the frame tail's (contact, race control, the guard) */
+    const onlineFrameCar = newOnlineCarReading();
+    const onlineTailCar = newOnlineCarReading();
     /**
      * V4's car against the pit lane (v4-pit-lane.ts), followed each drawn frame from its drawn pose: while V4 draws the
      * car the pit stop (its limiter, speeding, the stop, the box), the formation's release, the stuck check, the tow's
@@ -9635,9 +9657,11 @@ export class DriveSession {
         : carVelWorldScratch.set(physics.vyMs, 0, physics.vxMs).applyQuaternion(physics.worldQuaternion);
       // In a replay `physics.worldPosition` is the replayed car's (only the drawing moves; the physics waits): the
       // others, and the contact checks, see the car parked where the replay found it, standing still
-      const livePos = replaying ? replaySaved.pos : physics.worldPosition;
-      const liveQuat = replaying ? replaySaved.quat : physics.worldQuaternion;
-      const liveVel = replaying ? replayParkedVel.set(0, 0, 0) : carVelocityWorld;
+      // The car the others see: V4's while it drives the drawn one (v4-online-car.ts), else the TS car
+      const oc = onlineCar(onlineFrameCar);
+      const livePos = replaying ? replaySaved.pos : oc.fromV4 ? oc.pos : physics.worldPosition;
+      const liveQuat = replaying ? replaySaved.quat : oc.fromV4 ? oc.quat : physics.worldQuaternion;
+      const liveVel = replaying ? replayParkedVel.set(0, 0, 0) : oc.fromV4 ? oc.vel : carVelocityWorld;
       // An open race's fair-play rule: this car judges itself a hazard and says so with its state
       const guard = mpRace && mpFrame?.phase === "racing" ? mpRace.guard : null;
       const localInPitlane = isInPitlaneAt(livePos.x, livePos.z, livePos.y);
@@ -9693,14 +9717,14 @@ export class DriveSession {
           race: mpRace
             ? mpRace.progress()
             : mpQuali
-              ? { id: mpQuali.id, dist: Math.round(physics.sMeters * 10) / 10, fin: null, best: mpQualiBestMs, cmp: physics.tireCompound }
+              ? { id: mpQuali.id, dist: Math.round(oc.trackS * 10) / 10, fin: null, best: mpQualiBestMs, cmp: physics.tireCompound }
               : multiplayerSync.lobby
-                ? { id: "practice", dist: Math.round(physics.sMeters * 10) / 10, fin: null, best: mpPracticeBestMs, cmp: physics.tireCompound }
+                ? { id: "practice", dist: Math.round(oc.trackS * 10) / 10, fin: null, best: mpPracticeBestMs, cmp: physics.tireCompound }
                 : undefined,
           hz: guard?.self.flag || localSafety.ghost || retiredSaying || undefined,
           fl: playerFlashing || undefined,
           pit: localInPitlane || undefined,
-          off: physics.telemetry.offTrack || undefined,
+          off: oc.offTrack || undefined,
           vehicle: vehicleNow,
           trackId,
           pos: [livePos.x, livePos.y, livePos.z],
@@ -9716,19 +9740,14 @@ export class DriveSession {
                 speedKmh: 0,
               }
             : {
-                angVel: [0, physics.yawRateRadS, 0] as [number, number, number],
-                steerAngle: steerAngleOf(physics.steerAngleNorm),
-                wheelRPMs: [
-                  wheelRpmOf(physics.wheels[0].spinVel),
-                  wheelRpmOf(physics.wheels[1].spinVel),
-                  wheelRpmOf(physics.wheels[2].spinVel),
-                  wheelRpmOf(physics.wheels[3].spinVel),
-                ] as [number, number, number, number],
-                throttle: physics.telemetry.throttle,
-                brake: physics.telemetry.brake,
-                speedKmh: physics.telemetry.speedKmh,
+                angVel: [0, oc.yawRateRadS, 0] as [number, number, number],
+                steerAngle: steerAngleOf(oc.steerNorm),
+                wheelRPMs: [oc.wheelRpms[0], oc.wheelRpms[1], oc.wheelRpms[2], oc.wheelRpms[3]] as [number, number, number, number],
+                throttle: oc.throttle,
+                brake: oc.brake,
+                speedKmh: oc.speedKmh,
               }),
-          trackS: physics.sMeters,
+          trackS: oc.trackS,
         }
       );
 
@@ -10372,6 +10391,9 @@ export class DriveSession {
         } else v4OnLapHint = NaN;
         // V4's own tyres (its hubs at its pose) and telemetry for the rig, when V4 draws the car
         const v4Vis = v4Drawn && v4Play ? v4Play.drawnVisuals(v4Pos, v4Quat, physics, physics.groundQuery ?? null, drawDtS) : null;
+        v4SpinDrawn = v4Vis !== null;
+        // (the rigs' order is FR, FL, RR, RL; the packet's FL, FR, RL, RR)
+        if (v4Vis) for (let i = 0; i < 4; i++) v4SpinRadS[i] = v4Vis.tyres[i ^ 1]?.spinVelRadS ?? 0;
         v4CarTel = v4Drawn && v4Play ? v4Play.drawnTelemetry() : null;
         v4DrewCar = v4Drawn;
         // Its barrier time, as the TS car sums its own (touching while moving faster than 2 m/s)
