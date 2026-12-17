@@ -1861,6 +1861,8 @@ export class DriveSession {
       ref: { lapMs: number | null; base: number; car: SimulatorCar | null; lap0: number; simS: number };
       /** The player ended the session early: its reference lap is being driven to its end (`finishQualifyingNow`) */
       ending: Promise<boolean> | null;
+      /** The laps the session read last frame were V4's car's (unset before its first frame) */
+      fromV4?: boolean;
     } | null = null;
     /** Page time per frame for the reference lap (ms), and the step it is driven at (s) */
     const QUALI_REF_BUDGET_MS = 1.5;
@@ -9110,7 +9112,12 @@ export class DriveSession {
       // Qualifying: the clock, the reference lap behind it, and the race once the session is over (one the player ended
       // early lines up once its reference lap is done: `finishQualifyingNow`)
       if (quali && driving && !quali.ending) {
-        const t = physics.telemetry;
+        // (the driven car's laps: V4's while it drives, timed by its own lap clock, so the grid is set by V4's laps; a
+        // hand-over between the two cars counts no lap)
+        const fromV4 = v4Reads();
+        const t = fromV4 ? v4CarTel! : physics.telemetry;
+        if (quali.fromV4 !== undefined && quali.fromV4 !== fromV4) quali.session.handOver();
+        quali.fromV4 = fromV4;
         stepQualifyingRef(QUALI_REF_BUDGET_MS);
         const state = quali.session.update(dtSeconds, {
           lapCount: t.lapCount,
@@ -9189,7 +9196,7 @@ export class DriveSession {
                   ? Math.max(0, (mpQuali.endsAtHostMs - multiplayerSync.raceNowMs(nowMs)) / 1000)
                   : 0,
               lastLap: false,
-              lapCounts: physics.telemetry.lapInvalid !== true && !physics.aiAutopilot,
+              lapCounts: (v4Reads() ? v4CarTel!.lapInvalid : physics.telemetry.lapInvalid) !== true && !physics.aiAutopilot,
               bestMs: mpQualiBestMs,
             }
           : undefined;
