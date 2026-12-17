@@ -2,7 +2,7 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, aero_kit, brake_torque_nm, chassis_mass_kg, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, ts_parity, tyre_load_curve, upshift_rpm};
+use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, TyreSize, aero_kit, brake_torque_nm, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, ts_parity, tyre_load_curve, tyre_size, upshift_rpm};
 use lc_ai::MAX_GRID_CARS;
 use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
@@ -333,6 +333,36 @@ fn the_liana_runs_its_published_power_weight_drag_and_shift_on_v4_only() {
     assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "liana"), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
 }
 
+#[test]
+fn the_scirocco_runs_its_makers_power_tyres_weight_and_drag_on_v4_only() {
+    let s = "vw-scirocco-gtx";
+    let tyre = TyreSize::marked(185.0, 60.0, 14.0);
+    assert_eq!((crank_torque_data(s), tyre_size(s), chassis_mass_kg(s), drag_scale(s)), (true, Some([tyre; 2]), Some(963.0), Some(2.02)));
+    assert_eq!((power_scale(s), upshift_rpm(s), grip_scale(s), brake_torque_nm(s), ts_parity(s)), (None, None, None, None, false));
+    // 185/60 R14: 0.111 m of sidewall over a 0.1778 m rim radius
+    assert!((tyre.radius - 0.2888).abs() < 1e-12 && (tyre.rim_radius - 0.1778).abs() < 1e-12 && (tyre.width - 0.185).abs() < 1e-12);
+    for id in ["amg-gt3", "liana", "lc26", "unlisted"] {
+        assert_eq!((crank_torque_data(id), tyre_size(id)), (false, None), "{id}");
+    }
+    // On the AMG's envelope: every power point × the driveline's efficiency, every compound on the maker's size
+    let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
+    let (c, _) = spawned_config(SimWorld::on_flat_ground(), s);
+    let k = plain.gearbox.efficiency;
+    assert!(k > 0.8 && k < 1.0, "{k}");
+    assert_eq!(c.engine.power_curve, plain.engine.power_curve.iter().map(|p| [p[0], p[1] * k]).collect::<Vec<_>>());
+    assert_eq!(c.engine.output_power_cap.as_ref().map(|c| c.curve.clone()), plain.engine.output_power_cap.as_ref().map(|c| c.curve.iter().map(|p| [p[0], p[1] * k]).collect::<Vec<_>>()));
+    for data in c.tyre_compounds.values() {
+        for g in [&data.front, &data.rear] {
+            assert_eq!((g.width, g.radius, g.rim_radius), (tyre.width, tyre.radius, tyre.rim_radius));
+        }
+    }
+    assert_eq!((c.chassis.total_mass_kg, c.aero.drag, c.brakes.max_torque_nm), (963.0, plain.aero.drag * 2.02, plain.brakes.max_torque_nm));
+    let j = AppliedCalibration::of(Some(s), lc_sim::PhysicsModel::V4).to_json().to_string();
+    assert!(j.contains(r#""crankTorqueData":true"#) && j.contains(r#""tyreSize""#) && j.contains(r#""calibrated":true"#), "{j}");
+    // V3 keeps the config the TS sim has
+    assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), s), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
+}
+
 /// The peak friction of a tyre curve at `fz` (N), read as the curve is: linear between points, the end's past it.
 fn curve_at(c: &[[f64; 2]], fz: f64) -> f64 {
     let i = c.iter().position(|p| p[0] >= fz).unwrap_or(c.len());
@@ -390,7 +420,7 @@ fn the_orecas_tyre_holds_its_grip_past_4_kn_on_v4_only() {
 }
 
 /// The cars checked on V4 against the TS model with nothing needed (the module's **TS parity, no factor**).
-const TS_PARITY: [&str; 16] = [
+const TS_PARITY: [&str; 15] = [
     "mtr-496r",
     "nissan-r32-jtcc",
     "nissan-r33-jgtc",
@@ -401,7 +431,6 @@ const TS_PARITY: [&str; 16] = [
     "mx5-gt4",
     "bmw-m1-procar",
     "porsche-934-rsr",
-    "vw-scirocco-gtx",
     "chaparral-2d",
     "cat04",
     "ka100",
