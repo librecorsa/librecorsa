@@ -1087,10 +1087,15 @@ impl VehiclePhysics {
         let diff_mid_level = cfg.differential.diff_mid_level.unwrap_or(5.0);
         let diff_exit_level = cfg.differential.diff_exit_level.unwrap_or(6.0);
         let geometry = if susp.front.actuation == crate::config::Actuation::PullRod { KinematicsGeometry::F1 } else { KinematicsGeometry::Gt3 };
+        // V4: an axle whose data states no rocker progression runs its springs as the data gives them (0 per m), in
+        // place of the TS default (1.15 per m on a push rod, 1.35 on a pull rod) that no car's data states: on a
+        // converted car with linear springs it stiffened them 12-17 % at 25 mm of bump. A stated value is kept; V3
+        // keeps the TS default.
+        let stated_rocker = |r: Option<f64>| if model == PhysicsModel::V4 { Some(r.unwrap_or(0.0)) } else { r };
         let front_kin_options = DoubleWishboneOptions {
             geometry,
             static_caster_trail_m: Some(ffb_mechanical_trail_m),
-            rocker_progressivity_per_m: susp.front.rocker_progressivity_per_m,
+            rocker_progressivity_per_m: stated_rocker(susp.front.rocker_progressivity_per_m),
             is_strut: susp.front.kind == SuspensionType::Strut,
         };
         let front_susp_hardpoints_base =
@@ -1102,7 +1107,7 @@ impl VehiclePhysics {
             &DoubleWishboneOptions {
                 geometry,
                 static_caster_trail_m: Some(ffb_mechanical_trail_m),
-                rocker_progressivity_per_m: susp.rear.rocker_progressivity_per_m,
+                rocker_progressivity_per_m: stated_rocker(susp.rear.rocker_progressivity_per_m),
                 is_strut: susp.rear.kind == SuspensionType::Strut,
             },
         );

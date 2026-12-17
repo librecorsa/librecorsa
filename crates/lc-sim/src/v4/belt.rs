@@ -117,6 +117,28 @@ impl BeltParams {
         f
     }
 
+    /// The contact patch's lateral compliance (m/N) on the lateral and roll springs at the optimum pressure, the roll
+    /// swinging the patch at `loaded_radius`: `1/k_y + r_l²/k_roll`.
+    #[must_use]
+    pub fn lateral_compliance_m_per_n(&self, loaded_radius: f64) -> f64 {
+        1.0 / self.k0[1] + loaded_radius * loaded_radius / self.k0[3]
+    }
+
+    /// The lateral spring's natural frequency at the optimum pressure (Hz).
+    #[must_use]
+    pub fn lateral_frequency_hz(&self) -> f64 {
+        det64::sqrt(self.k0[1] / self.mass_kg) / (2.0 * core::f64::consts::PI)
+    }
+
+    /// The lateral and roll springs scaled by `f`, their dampers by `√f`: each mode keeps its damping ratio.
+    pub fn scale_lateral(&mut self, f: f64) {
+        let fc = det64::sqrt(f);
+        for ax in [1, 3] {
+            self.k0[ax] *= f;
+            self.c[ax] *= fc;
+        }
+    }
+
     /// The six springs at `pressure_psi` against `optimal_psi`.
     #[must_use]
     pub fn stiffness(&self, pressure_psi: f64, optimal_psi: f64) -> [f64; 6] {
@@ -408,4 +430,13 @@ mod tests {
         assert!((r.my_rim + 0.32 * 2000.0).abs() < 1e-6, "{r:?}");
         assert!((r.mx_rim - loads.moment[0]).abs() < 1e-3 && (r.mz_rim - 30.0).abs() < 1e-3, "{r:?}");
     }
+}
+
+/// A belt's tie to its tyre's relaxation length (cornering stiffness N/rad, the belt's share of the length m, the
+/// loaded radius m; `None` for none) and the exact inputs it was worked out from: compound, static load, radius and
+/// vertical rate, as bits. Worked out again only when one of them changes (pressure, temperature, fuel, compound).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BeltTieMemo {
+    pub key: [u64; 4],
+    pub tie: Option<[f64; 3]>,
 }

@@ -65,7 +65,7 @@ pub use v4::PhysicsModel;
 /// V4's physics revision: bumped whenever how a V4 car drives changes (the locked V4 digests move), so a page, a
 /// replay or a board can tell laps from different V4 physics apart. `lc-ai`'s `determinism_threads` pins it with the
 /// V4 digests.
-pub const V4_PHYSICS_REVISION: u32 = 1;
+pub const V4_PHYSICS_REVISION: u32 = 2;
 
 pub(crate) mod js;
 

@@ -16,6 +16,8 @@
 use std::sync::Arc;
 
 use lc_math::det64;
+use lc_sim::PhysicsModel;
+use lc_sim::vehicle::state::WheelState;
 use lc_sim::vehicle::{VehicleInputs, VehiclePhysics};
 
 use crate::js;
@@ -67,10 +69,15 @@ impl AiDriverConfig {
 pub const PLAN_LOOK_S_DEFAULT: f64 = 0.22;
 const TRACK_LOOK_MIN_M: f64 = 5.0;
 const TRACK_REJOIN_MS2: f64 = 6.0;
-/// Off its line on a bend's outside by more than this (m), a V4 driver checks the turn back fits its grip; it plans that
-/// turn back over this long at its speed (s). Both this model's own.
+/// Off its line on a bend's outside by more than this (m), a V4 driver checks the turn back fits its grip: it keeps
+/// this share of its grip per metre further out for the turn back, at most [`LINE_REJOIN_SHARE_MAX`]. All this
+/// model's own.
 const LINE_WIDE_M: f64 = 0.5;
-const LINE_REJOIN_S: f64 = 0.6;
+const LINE_REJOIN_SHARE_PER_M: f64 = 0.1;
+const LINE_REJOIN_SHARE_MAX: f64 = 0.3;
+/// The least share of its braking a driver slowing for its line keeps when its turn takes all its grip (this model's
+/// own).
+const LINE_BRAKE_MIN_SHARE: f64 = 0.25;
 const TRACK_KI: f64 = 1.2;
 const TRACK_I_MAX_MS2: f64 = 2.5;
 const AP_REAR_GUARD: f64 = 0.9;
@@ -101,6 +108,40 @@ const SLOW_CAR_EXTRA_M: f64 = 1.8;
 const LANE_CLEAR_BEHIND_M: f64 = 10.0;
 const TC_SPIN: f64 = 0.12;
 const ABS_LOCK: f64 = 1.05;
+/// V4's AI ABS, a PI per wheel on its slip against the tyre's peak ([`ai_abs`]): the share of the peak it holds, its
+/// gains (proportional, and integral per second) and the least brake it leaves a wheel. All this model's own,
+/// from full-pedal stops on the AMG GT3, LC26, 488, 934 and road cars against their best constant pedal.
+const AI_ABS_V4_TARGET: f64 = 0.95;
+/// The rears' share: lower, so a car braked into a turn keeps some side grip at the back. At the fronts' 0.95 the
+/// rears left none, and on a 20-car Istanbul start two cars stepped out under braking into turn 1 and were hit.
+const AI_ABS_V4_TARGET_REAR: f64 = 0.85;
+const AI_ABS_V4_KP: f64 = 0.3;
+const AI_ABS_V4_KI: f64 = 10.0;
+const AI_ABS_V4_FLOOR: f64 = 0.2;
+
+/// The AI driver's own ABS: each wheel's brake share this step from its slip, `state` carried step to step (start at
+/// 1). V3's, as the TS driver's: a wheel past [`ABS_LOCK`] of its peak brake slip bleeds at 25/s, else it builds at
+/// 8/s. V4's: a PI on the wheel's slip against [`AI_ABS_V4_TARGET`] of its peak ([`AI_ABS_V4_TARGET_REAR`] at the
+/// rears) (its combined slip while it brakes,
+/// so a wheel also cornering is held at the friction circle's peak), `state` the integral. V3's bang-bang cycled a V4
+/// front between free and locked within tens of milliseconds and stopped 6-16 % short of a constant pedal on the AMG
+/// GT3 at 25-55 m/s, locking the inside front in a braked turn.
+pub fn ai_abs(state: &mut [f64; 4], wheels: &[WheelState; 4], speed: f64, model: PhysicsModel, dt: f64) -> [f64; 4] {
+    let mut out = [1.0; 4];
+    for (i, wi) in wheels.iter().enumerate() {
+        let lock = if speed > 3.0 { js::max(0.0, -wi.slip_ratio) / js::max(0.02, wi.peak_brake_slip_ratio) } else { 0.0 };
+        if model == PhysicsModel::V4 {
+            let lock = if speed > 3.0 && wi.slip_ratio < 0.0 && wi.combined_slip.is_finite() { js::max(lock, wi.combined_slip) } else { lock };
+            let e = js::clamp(lock - if wi.is_front { AI_ABS_V4_TARGET } else { AI_ABS_V4_TARGET_REAR }, -1.0, 1.0);
+            state[i] = js::clamp(state[i] - AI_ABS_V4_KI * e * dt, AI_ABS_V4_FLOOR, 1.0);
+            out[i] = js::clamp(state[i] - AI_ABS_V4_KP * e, AI_ABS_V4_FLOOR, 1.0);
+        } else {
+            state[i] = if lock > ABS_LOCK { js::max(0.25, state[i] - 25.0 * dt) } else { js::min(1.0, state[i] + 8.0 * dt) };
+            out[i] = state[i];
+        }
+    }
+    out
+}
 
 /// `AiDriverState`: one AI driver, its plan and what it carries from step to step.
 #[derive(Clone, Debug)]
@@ -497,10 +538,12 @@ impl AiDriverState {
             v_target = cap;
             pedal_ff = 0.0;
         }
-        // Off its line on the outside of a bend, the turn back must fit its grip here (the plan's own limit: the table
-        // at its grip share, a compression's extra load and the banking), at its pace: the line's tightest curvature up
-        // to the point it steers for, plus the arc that brings it back over [`LINE_REJOIN_S`] at its speed. Going faster
-        // than that turn allows, it slows to it, with no feed-forward of the plan's own
+        // Off its line on the outside of a bend, it slows to the speed its line's tightest curvature ahead (up to the
+        // point it steers for) allows on its grip here (the plan's own limit: the table at its grip share, a
+        // compression's extra load and the banking) less a share kept for the turn back, which grows with how wide it
+        // is. That is the corner's own speed at its limit, never its pace past it, and never less than
+        // √(1 − LINE_REJOIN_SHARE_MAX) of it: once there it holds, with no feed-forward of the plan's own
+        let mut line_brake_cap = 1.0;
         if self.slows_for_its_line {
             // The line's tightest curvature ahead, signed (+ right)
             let line_k = (0..=8).fold(0.0f64, |m, i| {
@@ -510,17 +553,23 @@ impl AiDriverState {
             // How far wide it is: left of its line in a right-hander, right of it in a left-hander (`n` + right)
             let wide = (n_now - p.lateral_m) * if line_k > 0.0 { 1.0 } else { -1.0 };
             if wide > LINE_WIDE_M && line_k.abs() > 1e-4 {
-                let d = js::max(ld, speed * LINE_REJOIN_S);
-                let k = line_k.abs() + (2.0 * wide) / (d * d);
+                let share = js::min(LINE_REJOIN_SHARE_MAX, LINE_REJOIN_SHARE_PER_M * (wide - LINE_WIDE_M));
                 let (slope, bank) = (t.at(&t.slope, p.s), t.at(&t.bank, p.s));
                 let g_eff = G * det64::cos(slope) * det64::cos(bank) + speed * speed * t.at(&t.vcurv, p.s);
                 // Banked into the turn: + for a right turn on + bank
                 let into = if line_k > 0.0 { 1.0 } else { -1.0 };
                 let a = plan.limits.lateral(speed, g_eff) + G * det64::sin(bank) * into;
-                let v_turn = pace * (js::max(0.5, a) / k).sqrt();
+                let v_turn = (js::max(0.5, a * (1.0 - share)) / line_k.abs()).sqrt();
                 if v_turn < v_target && v_turn < speed {
                     v_target = v_turn;
                     pedal_ff = 0.0;
+                    // Its braking for that only takes what the turn it is making leaves of its grip (a friction
+                    // circle on its yaw rate's lateral pull), never less than LINE_BRAKE_MIN_SHARE of its braking:
+                    // braked to the full mid-bend, its fronts went past their peak and it ran 3-4 m wider still
+                    if cap >= v_target {
+                        let pull = js::min(1.0, speed * v.angular_velocity.y.abs() / a);
+                        line_brake_cap = js::max(LINE_BRAKE_MIN_SHARE, (1.0 - pull * pull).sqrt());
+                    }
                 }
             }
         }
@@ -530,7 +579,10 @@ impl AiDriverState {
         if !(sum.abs() >= 1.0 && v_err.signum() == sum.signum()) {
             self.pedal_i = js::clamp(self.pedal_i + v_err * 0.01 * (dt * 120.0), -1.0, 1.0);
         }
-        let pedal = js::clamp(self.pedal_i + pedal_p + pedal_ff, -1.0, 1.0);
+        if line_brake_cap < 1.0 {
+            self.pedal_i = js::max(self.pedal_i, -line_brake_cap);
+        }
+        let pedal = js::clamp(self.pedal_i + pedal_p + pedal_ff, -line_brake_cap, 1.0);
         // The rear stepping out: ease both pedals so the rears grip again
         let rear_cut = js::clamp(1.0 - AP_REAR_GUARD_GAIN * (rear_slip - AP_REAR_GUARD), 0.15, 1.0);
         let squeeze = 2.5 + 0.8 * alien;
@@ -542,12 +594,7 @@ impl AiDriverState {
         let [dl, dr] = v.driven_wheels;
         let spin = if speed > 3.0 { js::max(w[dl].slip_ratio, w[dr].slip_ratio) } else { 0.0 };
         self.tc = if spin > TC_SPIN { js::max(0.2, self.tc - 12.0 * dt) } else { js::min(1.0, self.tc + 4.0 * dt) };
-        let mut abs = [1.0; 4];
-        for (i, wi) in w.iter().enumerate() {
-            let lock = if speed > 3.0 { js::max(0.0, -wi.slip_ratio) / js::max(0.02, wi.peak_brake_slip_ratio) } else { 0.0 };
-            self.abs[i] = if lock > ABS_LOCK { js::max(0.25, self.abs[i] - 25.0 * dt) } else { js::min(1.0, self.abs[i] + 8.0 * dt) };
-            abs[i] = self.abs[i];
-        }
+        let abs = ai_abs(&mut self.abs, w, speed, v.model, dt);
         if !brake.is_finite() {
             brake = 0.0;
         }
