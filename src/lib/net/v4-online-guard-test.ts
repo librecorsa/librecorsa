@@ -55,6 +55,20 @@ for (const search of ["?sim=v4", "?sim=v4&v4field=1", "?sim=sidecar", "?sim=wasm
   check("1. a page without ?sim= joins the open race as ever", sockets.length > 0 || mp.raceStatus.state === "joining", `${sockets.join()} ${mp.raceStatus.state}`);
   mp.leaveScheduledRace();
 }
+{
+  // A window with no location (a test harness's): no V4 physics asked, nothing thrown
+  g.window = {};
+  sockets = [];
+  const mp = new MultiplayerSyncManager({ clock: () => 0 });
+  let threw: unknown = null;
+  try {
+    mp.joinScheduledRace();
+  } catch (e) {
+    threw = e;
+  }
+  check("1. a window without a location: the open race joined, nothing thrown", threw === null && mp.raceStatus.state !== "error", String(threw));
+  mp.leaveScheduledRace();
+}
 
 // 2. The physics revision a page says, and which pairs are on different physics
 {

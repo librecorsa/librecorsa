@@ -3428,7 +3428,7 @@ export class MultiplayerSyncManager {
     if (typeof window === 'undefined' || typeof WebSocket === 'undefined') return;
     // A page on the V4 test physics races no open race: its result would go into the open races' results and ratings
     // as one on the game's own physics (cloudflare/api/results.ts), until the race server tells the physics apart
-    if (v4PhysicsRequested(window.location.search)) {
+    if (v4PhysicsRequested(window.location?.search)) {
       this.emitRaceStatus({ state: 'error', startsMs: null, text: tx('game.connection.raceV4') });
       return;
     }
