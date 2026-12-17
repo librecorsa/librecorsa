@@ -1059,6 +1059,7 @@
     "raceUpdate": "LibreCorsa 已更新，请重新整理页面以加入赛事。",
     "raceBanned": "你无法加入线上赛事。",
     "versionMismatch": "此房间执行不同版本的 LibreCorsa，房内所有人都需要重新整理页面。",
+    "physicsMismatch": "此房间使用的物理引擎与你的不同，因此无法加入。",
     "raceV4": "公开赛使用游戏自带的物理引擎。请从地址中删除 ?sim= 后再加入。",
     "roomServerUnreachable": "无法连接至房间服务器。请检查网络连接后重试，或改用「进阶」中的手动连接。",
     "idle": "建立房间并分享链接，或输入好友代码加入。",

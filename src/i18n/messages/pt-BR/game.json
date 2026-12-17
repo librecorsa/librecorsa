@@ -1059,6 +1059,7 @@
     "raceUpdate": "O LibreCorsa foi atualizado. Recarregue a página para entrar na corrida.",
     "raceBanned": "Você não pode entrar nas corridas online.",
     "versionMismatch": "Esta sala usa outra versão do LibreCorsa. Todos nela precisam recarregar a página.",
+    "physicsMismatch": "Esta sala usa um motor de física diferente do seu, então você não pode entrar.",
     "raceV4": "As corridas abertas usam a física do próprio jogo. Remova ?sim= do endereço para entrar.",
     "roomServerUnreachable": "Não foi possível acessar o servidor de salas. Verifique sua conexão e tente de novo, ou use uma conexão manual em Avançado.",
     "idle": "Crie uma sala e envie o link, ou entre com o código de um amigo.",

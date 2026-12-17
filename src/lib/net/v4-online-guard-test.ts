@@ -1,9 +1,12 @@
 /**
  * A page on the V4 test physics online (npx tsx src/lib/net/v4-online-guard-test.ts): it races no open (scheduled)
  * race, whose result the race server stores with the open races' results and ratings as one on the game's own physics,
- * and a page without `?sim=` still can.
+ * and a page without `?sim=` still can; and a room never mixes the two physics: a host refuses a guest on the other one
+ * with the reason `physics` (not "update the game"), and a guest that hears a host on the other physics leaves, saying so.
  */
 import { MultiplayerSyncManager } from "../sim/multiplayer-sync";
+import { PROTOCOL_VERSION, sanitizeControl } from "./wire";
+import { physicsApart, roomSimRevision, V4_ROOM_SIM_BASE } from "../sim/v4-realism";
 
 let failures = 0;
 let checks = 0;
@@ -51,6 +54,57 @@ for (const search of ["?sim=v4", "?sim=v4&v4field=1", "?sim=sidecar", "?sim=wasm
   mp.joinScheduledRace();
   check("1. a page without ?sim= joins the open race as ever", sockets.length > 0 || mp.raceStatus.state === "joining", `${sockets.join()} ${mp.raceStatus.state}`);
   mp.leaveScheduledRace();
+}
+
+// 2. The physics revision a page says, and which pairs are on different physics
+{
+  const ts = 12;
+  const v4 = roomSimRevision(ts, true);
+  check("2. a V4 page says a revision apart from the game's own", roomSimRevision(ts, false) === ts && v4 >= V4_ROOM_SIM_BASE && v4 <= 1e6);
+  check("2. V4 against the game's own, either way, is the other physics", physicsApart(v4, ts) && physicsApart(ts, v4));
+  check("2. the game's own on another revision is another version, not physics", !physicsApart(13, ts) && !physicsApart(undefined, ts) && !physicsApart(v4, v4));
+  check("2. two V4 revisions are on different physics", physicsApart(v4 + 1, v4));
+  const parsed = sanitizeControl({ type: "refuse", reason: "physics" });
+  check("2. the refusal crosses the wire", parsed !== null && parsed.type === "refuse" && parsed.reason === "physics", JSON.stringify(parsed));
+}
+
+// 3. The host refuses a guest on the other physics, as `physics`; the same physics is taken; another version is `version`
+type Private = { handleEnvelope(env: unknown, via: unknown): void; helloMessage(): { sim?: number } };
+const helloOf = (search: string): { sim?: number } => {
+  page(search);
+  return (new MultiplayerSyncManager({ clock: () => 0 }) as unknown as Private).helloMessage();
+};
+const refusalTo = (hostSearch: string, guestHello: Record<string, unknown>): string | null => {
+  page(hostSearch);
+  const host = new MultiplayerSyncManager({ clock: () => 0 });
+  host.isHost = true;
+  const sent: string[] = [];
+  const via = { remoteId: "rtc-g1", ctl: { readyState: "open", send: (m: string) => void sent.push(m) }, dc: null };
+  (host as unknown as Private).handleEnvelope({ ctl: guestHello, from: "peer_g1" }, via);
+  for (const m of sent) {
+    const ctl = (JSON.parse(m) as { ctl?: { type?: string; reason?: string } }).ctl;
+    if (ctl?.type === "refuse") return ctl.reason ?? "?";
+  }
+  return null;
+};
+{
+  const v4Hello = { type: "hello", name: "V", code: "VVV", color: "#fff", ...helloOf("?sim=v4"), proto: PROTOCOL_VERSION, ai: true, aiMax: 8, timed: true };
+  const tsHello = { type: "hello", name: "T", code: "TTT", color: "#fff", ...helloOf("?car=lc26"), proto: PROTOCOL_VERSION, ai: true, aiMax: 8, timed: true };
+  check("3. a page's hello says its physics", (v4Hello.sim ?? 0) >= V4_ROOM_SIM_BASE && (tsHello.sim ?? 0) < V4_ROOM_SIM_BASE, `${v4Hello.sim} ${tsHello.sim}`);
+  check("3. a host on the game's physics refuses a V4 guest: physics", refusalTo("?car=lc26", v4Hello) === "physics");
+  check("3. a V4 host refuses a guest on the game's physics: physics", refusalTo("?sim=v4", tsHello) === "physics");
+  check("3. a V4 host takes a V4 guest", refusalTo("?sim=v4&v4field=1", v4Hello) === null);
+  check("3. a host takes a guest on its own physics", refusalTo("?car=lc26", tsHello) === null);
+  check("3. another version of the game is still told to update", refusalTo("?car=lc26", { ...tsHello, proto: PROTOCOL_VERSION + 1 }) === "version");
+}
+
+// 4. A guest told `physics` by its host, or hearing a host's lobby on the other physics, leaves and says so
+{
+  page("?sim=v4");
+  const guest = new MultiplayerSyncManager({ clock: () => 0 });
+  const via = { remoteId: "rtc-h", ctl: { readyState: "open", send: () => undefined }, dc: null };
+  (guest as unknown as Private).handleEnvelope({ ctl: { type: "refuse", reason: "physics" }, from: "peer_h" }, via);
+  check("4. refused for its physics: left, the physics notice", guest.status.left?.why === "physics" && guest.status.state === "error", JSON.stringify(guest.status).slice(0, 200));
 }
 
 console.log(failures === 0 ? `All ${checks} V4 online guard checks passed.` : `${failures} of ${checks} checks failed.`);

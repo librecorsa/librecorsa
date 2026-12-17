@@ -797,9 +797,11 @@ function LeftDialog({ left, onClose }: { left: LeftNotice | undefined; onClose: 
           }
         : l.why === "version"
           ? { title: tx("versionTitle"), body: tx("versionBody"), todo: tx("versionDo") }
-          : l.why === "graphics"
-            ? { title: tx("graphicsTitle"), body: tx("graphicsBody"), todo: tx("graphicsDo") }
-            : { title: tx("lostHostTitle"), body: tx("lostHostBody"), todo: tx("lostHostDo") };
+          : l.why === "physics"
+            ? { title: tx("physicsTitle"), body: tx("physicsBody"), todo: tx("physicsDo") }
+            : l.why === "graphics"
+              ? { title: tx("graphicsTitle"), body: tx("graphicsBody"), todo: tx("graphicsDo") }
+              : { title: tx("lostHostTitle"), body: tx("lostHostBody"), todo: tx("lostHostDo") };
   return (
     <Modal
       open={left !== undefined}

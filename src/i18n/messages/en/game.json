@@ -1059,6 +1059,7 @@
     "raceUpdate": "LibreCorsa has been updated. Reload the page to join the race.",
     "raceBanned": "You can't join online races.",
     "versionMismatch": "This room is running a different version of LibreCorsa. Everyone needs to reload the page.",
+    "physicsMismatch": "This room races on a different physics engine than yours, so you can't join it.",
     "raceV4": "Open races run on the game's own physics. Remove ?sim= from the address to join one.",
     "roomServerUnreachable": "Couldn't reach the room server. Check your connection and try again, or use a manual connection under Advanced.",
     "idle": "Host a room and send the link, or join with a friend's code.",

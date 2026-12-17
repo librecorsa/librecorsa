@@ -23,7 +23,7 @@ import { DEFAULT_TRACK_ID } from '@/lib/track-data';
 import type { CustomLiveryColors, VehicleModelId } from '@/types/f1';
 import type { WeatherSyncState } from './weather';
 import type { TyreVisualState } from './simulator-car';
-import { v4PhysicsRequested } from './v4-realism';
+import { physicsApart, roomSimRevision, v4PhysicsRequested } from './v4-realism';
 import type { GroundQuery } from './f12026-car/TrackColliderQuery';
 import { getOnlineConfig, onlineApiBase, onlineSocketUrl, readOnlineConfig } from '@/lib/net/online-config';
 import { EntryList, entryFields, numberHolder, type Entry } from '@/lib/net/entry-list';
@@ -322,6 +322,8 @@ export type LeftReason =
   | { why: 'kicked' }
   | { why: 'race_control'; rule: 'wrong_way' | 'blocking' | 'other' }
   | { why: 'version' }
+  /** The room races on the other physics (the game's own, or the V4 test physics): v4-realism.ts `physicsApart` */
+  | { why: 'physics' }
   | { why: 'lost_host' }
   | { why: 'graphics' };
 /** A reason with a number of its own (a later one is a new notice) */
@@ -2094,7 +2096,8 @@ export class MultiplayerSyncManager {
 
   /** This game's physics revision: players on another one can't race together */
   private simVersion(): number {
-    return carPhysicsVersion('lc26');
+    // (a page on the V4 test physics says V4's revision: a room never mixes the two physics)
+    return roomSimRevision(carPhysicsVersion('lc26'), typeof window !== 'undefined' && v4PhysicsRequested(window.location?.search));
   }
 
   private helloMessage(): ControlMessage {
@@ -2113,13 +2116,13 @@ export class MultiplayerSyncManager {
   }
 
   /** Host: a guest on another version of the game is told so on its own channel, then let go */
-  private refuseVersion(from: string, via: WebRtcPeerEntry | null): void {
+  private refuseVersion(from: string, via: WebRtcPeerEntry | null, reason: 'version' | 'physics' = 'version'): void {
     this.dropMember(from);
     if (via && !via.refused) {
       // Told on its own channel; then nothing more goes to it, and the connection is closed once that is out
       via.refused = true;
       try {
-        via.ctl?.send(JSON.stringify({ ctl: { type: 'refuse', reason: 'version' }, from: this.localPeerId, to: from }));
+        via.ctl?.send(JSON.stringify({ ctl: { type: 'refuse', reason }, from: this.localPeerId, to: from }));
       } catch {
         // Closed meanwhile
       }
@@ -2219,6 +2222,14 @@ export class MultiplayerSyncManager {
     this.becomeGuest();
     this.emitStatus({ state: 'error', roomCode: '', statusText: VERSION_MISMATCH() });
     this.noteLeft({ why: 'version' });
+  }
+
+  /** The room races on the other physics (the game's own, or the V4 test physics): left, and said so */
+  private leaveForPhysics(): void {
+    this.closeSignaling();
+    this.becomeGuest();
+    this.emitStatus({ state: 'error', roomCode: '', statusText: tx('game.connection.physicsMismatch') });
+    this.noteLeft({ why: 'physics' });
   }
 
   /** Active vehicle/class restriction for the current room or race, or null when unrestricted / offline */
@@ -3075,7 +3086,8 @@ export class MultiplayerSyncManager {
           // build from before a room's AI drivers while this room runs them (it would race them as players gone), and one
           // that takes fewer than the room runs (a build from before #328 drops all but two of them from its grid)
           if (msg.proto !== PROTOCOL_VERSION || msg.sim !== this.simVersion()) {
-            this.refuseVersion(from, via);
+            // (the same game on the other physics is told that, not to update)
+            this.refuseVersion(from, via, msg.proto === PROTOCOL_VERSION && physicsApart(msg.sim, this.simVersion()) ? 'physics' : 'version');
             break;
           }
           const aiLimit = helloRoomAiLimit(msg);
@@ -3167,6 +3179,8 @@ export class MultiplayerSyncManager {
         if (!this.isHost) {
           if (msg.reason === 'version' && via) {
             this.leaveForVersion();
+          } else if (msg.reason === 'physics' && via) {
+            this.leaveForPhysics();
           } else if (msg.reason === 'kicked' && (via || from === this.hostId)) {
             this.leaveForKick();
           } else if (msg.reason === 'car_class' && (via || from === this.hostId)) {
@@ -3191,7 +3205,9 @@ export class MultiplayerSyncManager {
         if (this.hostId !== null && from !== this.hostId && nowMs - this.lastHostLobbyMs < HOST_SILENT_MS) break;
         // A host on another version of the game (an older one says none; the race server says no physics revision)
         if (msg.lobby.proto !== PROTOCOL_VERSION || (msg.lobby.sim !== undefined && msg.lobby.sim !== this.simVersion())) {
-          if (this.inScheduledRace) {
+          if (!this.inScheduledRace && msg.lobby.proto === PROTOCOL_VERSION && physicsApart(msg.lobby.sim, this.simVersion())) {
+            this.leaveForPhysics();
+          } else if (this.inScheduledRace) {
             this.failRace(tx(RACE_REFUSALS.update));
             this.noteLeft({ why: 'version' });
           } else this.leaveForVersion();

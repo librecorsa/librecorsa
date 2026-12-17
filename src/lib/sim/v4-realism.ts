@@ -30,6 +30,25 @@ export function v4LapMark(v4: boolean): { sim: "v4" } | Record<string, never> {
   return v4 ? { sim: "v4" } : {};
 }
 
+/**
+ * A room's physics revision (the hello's and the lobby's `sim`, multiplayer-sync.ts) on a page that asked for V4: apart
+ * from every revision of the game's own physics (those are small numbers), so a room never mixes the two
+ */
+export const V4_ROOM_SIM_BASE = 900_000;
+/** V4's physics revision, until the sim reports its own */
+export const V4_PHYSICS_REVISION = 1;
+
+/** The physics revision a page says in a room: the game's own (`tsRevision`), or V4's on a page that asked for it */
+export function roomSimRevision(tsRevision: number, v4: boolean): number {
+  return v4 ? V4_ROOM_SIM_BASE + V4_PHYSICS_REVISION : tsRevision;
+}
+
+/** Two pages' revisions are on different physics: one V4 and the other not, or two V4 revisions (absent: an older page) */
+export function physicsApart(theirs: number | undefined, ours: number): boolean {
+  if (theirs === undefined || theirs === ours) return false;
+  return theirs >= V4_ROOM_SIM_BASE || ours >= V4_ROOM_SIM_BASE;
+}
+
 /** The realism the session runs on: the player's choice, or full under V4 */
 export function realismInForce(chosen: SimRealism, v4: boolean): SimRealism {
   return v4 ? "full" : chosen;
