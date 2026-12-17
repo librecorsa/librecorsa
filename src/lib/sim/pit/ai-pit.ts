@@ -278,17 +278,18 @@ export function qualifyingPlacement(
 export const BOX_HOLD_RELEASE_THROTTLE = 0.05;
 
 /**
- * A car put down standing in its box (`qualifyingPlacement`) stays there until the driver gives throttle: the brake held
- * on for them. Pit lanes are not level (most boxes stand on 1-5 %), and once the crew's tyre change let the car go
- * (~3 s) one on 2.7 % rolled a metre in three seconds with nobody at the wheel. The autopilot taking the car lets it go
+ * A car put down standing in its box (`qualifyingPlacement`, a tow to the pits, a reload's rejoin) stays there until the
+ * driver gives throttle: the brake held on for them. Pit lanes are not level (most boxes stand on 1-5 %), and once the
+ * crew's tyre change let the car go (~3 s) one on 2.7 % rolled a metre in three seconds with nobody at the wheel. The
+ * autopilot taking the car lets it go; throttle given while the crew still holds the car (`crewHolds`) does not
  */
 export class BoxHold {
   held = false;
 
   /** This frame's pedals, the brake held on while the car is held */
-  filter(inputs: { throttle: number; brake: number }, autopilot = false): void {
+  filter(inputs: { throttle: number; brake: number }, autopilot = false, crewHolds = false): void {
     if (!this.held) return;
-    if (inputs.throttle > BOX_HOLD_RELEASE_THROTTLE || autopilot) {
+    if ((inputs.throttle > BOX_HOLD_RELEASE_THROTTLE && !crewHolds) || autopilot) {
       this.held = false;
       return;
     }

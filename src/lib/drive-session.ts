@@ -1479,6 +1479,7 @@ export class DriveSession {
       let toS: number;
       if (!toGrid && box && lane && physics.restorePose) {
         toS = lane.trackSAt(box.laneM);
+        boxHold.held = true;
         physics.restorePose({ x: box.x, z: box.z, yawRad: box.yawRad, speedMs: 0, s: toS, pitLane: true });
       } else {
         const slot = track.spawnGrid[track.spawnGrid.length - 1];
@@ -8296,6 +8297,7 @@ export class DriveSession {
         let boxS: number;
         if (box && lane && physics.restorePose) {
           boxS = lane.trackSAt(box.laneM);
+          boxHold.held = true;
           physics.restorePose({ x: box.x, z: box.z, yawRad: box.yawRad, speedMs: 0, s: boxS, pitLane: true });
         } else {
           // No pit lane here: on the road where it had got to, facing the right way, stopped
@@ -8466,8 +8468,8 @@ export class DriveSession {
             }
           }
         }
-        // (a car put down in its qualifying box stays there until the driver gives throttle: `BoxHold`)
-        boxHold.filter(inputs, physics.aiAutopilot);
+        // (a car put down in its box, for qualifying, by a tow or a rejoin, stays there until the driver gives throttle: `BoxHold`)
+        boxHold.filter(inputs, physics.aiAutopilot, pitStop.controlsLocked);
         const rollingPaceMs =
           !physics.telemetry.pitLane && physics.telemetry.race?.phase === "racing"
             ? physics.telemetry.race.rollingFormation?.paceMs
