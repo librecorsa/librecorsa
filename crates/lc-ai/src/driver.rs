@@ -119,18 +119,19 @@ const AI_ABS_V4_KP: f64 = 0.3;
 const AI_ABS_V4_KI: f64 = 10.0;
 const AI_ABS_V4_FLOOR: f64 = 0.2;
 
-/// V4: the grip its tyres have now against fresh tyres (heat, pressure and wear: `condition_grip`), each axle's two
-/// wheels weighted by their load, the weaker axle's. Never above 1, so the driver only ever slows for it. Its plan and
-/// its g-g-v table are its grip on fresh tyres: held at one steer at 41 m/s, an AMG GT3's lateral fell from 1.83 g to
-/// 1.68 g in 38 s as its loaded front reached 143 °C and 0.90 of its grip, and on a 100 m ring at the plan's speed
-/// it ran 1.5 m wide of its line.
-fn tyre_grip_now(w: &[WheelState; 4]) -> f64 {
+/// V4: its tyres' grip (heat, pressure and wear: `condition_grip`), each axle's two wheels weighted by their load,
+/// the weaker axle's; none while an axle is off the ground. The driver reads it against its tyres' grip as it first
+/// drove ([`AiDriverState::tyre_grip_ref`]), the state its plan's g-g-v table was measured from (a car on blankets
+/// starts in its window, a cold one below it), and never above 1, so it only ever slows for it. Held at one steer at
+/// 41 m/s an AMG GT3's lateral fell from 1.83 g to 1.68 g in 38 s as its loaded front reached 143 °C and 0.90 of its
+/// grip, and on a 100 m ring at the plan's speed it ran 1.5 m wide of its line.
+fn tyre_condition_grip(w: &[WheelState; 4]) -> Option<f64> {
     let axle = |a: usize, b: usize| {
         let fz = w[a].fz + w[b].fz;
-        if fz > 1.0 { (w[a].fz * w[a].condition_grip + w[b].fz * w[b].condition_grip) / fz } else { 1.0 }
+        if fz > 1.0 { Some((w[a].fz * w[a].condition_grip + w[b].fz * w[b].condition_grip) / fz) } else { None }
     };
-    let g = js::min(axle(0, 1), axle(2, 3));
-    if g.is_finite() { js::clamp(g, 0.5, 1.0) } else { 1.0 }
+    let g = js::min(axle(0, 1)?, axle(2, 3)?);
+    if g.is_finite() && g > 0.0 { Some(g) } else { None }
 }
 
 /// The AI driver's own ABS: each wheel's brake share this step from its slip, `state` carried step to step (start at
@@ -188,6 +189,8 @@ pub struct AiDriverState {
     /// or off the road, slows until it can turn back onto it, as a driver lifts when the car won't make the corner; the
     /// V3 drivers run the plan's speeds, as their digests lock).
     pub slows_for_its_line: bool,
+    /// Its tyres' grip as it first drove ([`tyre_condition_grip`]; 0 until then), kept through a reset.
+    pub tyre_grip_ref: f64,
 }
 
 /// What [`AiDriverState::traffic`] makes of the cars around: the lane to aim for and the speed to hold.
@@ -217,6 +220,7 @@ impl AiDriverState {
             own_traffic: true,
             gives_up_closed_passes: false,
             slows_for_its_line: false,
+            tyre_grip_ref: 0.0,
         }
     }
 
@@ -521,8 +525,17 @@ impl AiDriverState {
         // In dirty air the downforce lost is grip lost: the speeds it can carry fall with the root of the grip left,
         // the share of its grip that is downforce at this speed read off its own limits
         let df_lost = 1.0 - v.aero_wake.total_downforce_multiplier;
-        // On V4 its speeds also fall with the root of its tyres' grip now against fresh ([`tyre_grip_now`])
-        let tyre_grip = if v.model == PhysicsModel::V4 { tyre_grip_now(w) } else { 1.0 };
+        // On V4 its speeds also fall with the root of its tyres' grip now against as it first drove
+        // ([`tyre_condition_grip`])
+        let tyre_grip = match tyre_condition_grip(w) {
+            Some(g) if v.model == PhysicsModel::V4 => {
+                if self.tyre_grip_ref <= 0.0 {
+                    self.tyre_grip_ref = g;
+                }
+                js::clamp(g / self.tyre_grip_ref, 0.5, 1.0)
+            }
+            _ => 1.0,
+        };
         let pace = if df_lost > 0.0 && df_lost.is_finite() {
             let aero_share = js::max(0.0, 1.0 - plan.limits.lateral(0.0, G) / plan.limits.lateral(speed, G));
             self.cfg.skill * js::max(0.5, 1.0 - aero_share * df_lost).sqrt()

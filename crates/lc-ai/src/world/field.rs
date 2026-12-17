@@ -344,7 +344,9 @@ impl SimWorld {
         let slot = &mut self.slots[k];
         slot.vehicle.reset(x, z, yaw_rad, speed_ms, true, ground, walls);
         if let Some(d) = slot.driver.as_mut() {
+            let tyre_grip_ref = d.tyre_grip_ref;
             *d = AiDriverState::new(Arc::clone(&d.plan), d.cfg);
+            d.tyre_grip_ref = tyre_grip_ref;
             if let Some(t) = track {
                 let p = t.project(x, z, None);
                 d.hold_lane(t, p.s, p.lateral_m);
