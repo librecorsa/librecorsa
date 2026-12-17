@@ -281,19 +281,38 @@ export const BOX_HOLD_RELEASE_THROTTLE = 0.05;
  * A car put down standing in its box (`qualifyingPlacement`, a tow to the pits, a reload's rejoin, race control's
  * order back to the pits) stays there until the driver gives throttle: the brake held on for them. Pit lanes are not
  * level (most boxes stand on 1-5 %), and once the crew's tyre change let the car go (~3 s) one on 2.7 % rolled a metre in
- * three seconds with nobody at the wheel. The autopilot taking the car lets it go; throttle given while the crew still
- * holds the car (`crewHolds`) does not
+ * three seconds with nobody at the wheel. It takes a fresh press: a throttle already down as the car is put there (race
+ * control's order arriving flat out) must come off it once first, and the engine gets none meanwhile. The autopilot
+ * taking the car lets it go; a press while the crew still holds the car (`crewHolds`) does not
  */
 export class BoxHold {
-  held = false;
+  private holding = false;
+  /** The throttle has been off (at or under `BOX_HOLD_RELEASE_THROTTLE`) since the car was put down */
+  private lifted = false;
 
-  /** This frame's pedals, the brake held on while the car is held */
+  get held(): boolean {
+    return this.holding;
+  }
+
+  /** Put down in the box (true), or let go (false): either way a press counts only after the throttle comes off */
+  set held(on: boolean) {
+    this.holding = on;
+    this.lifted = false;
+  }
+
+  /** This frame's pedals, the brake held on (and the throttle off) while the car is held */
   filter(inputs: { throttle: number; brake: number }, autopilot = false, crewHolds = false): void {
-    if (!this.held) return;
-    if ((inputs.throttle > BOX_HOLD_RELEASE_THROTTLE && !crewHolds) || autopilot) {
+    if (!this.holding) return;
+    if (autopilot) {
       this.held = false;
       return;
     }
+    if (inputs.throttle <= BOX_HOLD_RELEASE_THROTTLE) this.lifted = true;
+    else if (this.lifted && !crewHolds) {
+      this.held = false;
+      return;
+    }
+    inputs.throttle = 0;
     inputs.brake = Math.max(inputs.brake, 1);
   }
 }
