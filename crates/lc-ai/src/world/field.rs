@@ -502,6 +502,7 @@ impl SimWorld {
                 d.line_bias_m = f.bias_now_m;
                 d.own_traffic = !f.page_driven;
                 d.gives_up_closed_passes = v4;
+                d.slows_for_its_line = v4;
             }
         }
     }

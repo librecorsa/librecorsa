@@ -67,6 +67,10 @@ impl AiDriverConfig {
 pub const PLAN_LOOK_S_DEFAULT: f64 = 0.22;
 const TRACK_LOOK_MIN_M: f64 = 5.0;
 const TRACK_REJOIN_MS2: f64 = 6.0;
+/// Off its line on a bend's outside by more than this (m), a V4 driver checks the turn back fits its grip; it plans that
+/// turn back over this long at its speed (s). Both this model's own.
+const LINE_WIDE_M: f64 = 0.5;
+const LINE_REJOIN_S: f64 = 0.6;
 const TRACK_KI: f64 = 1.2;
 const TRACK_I_MAX_MS2: f64 = 2.5;
 const AP_REAR_GUARD: f64 = 0.9;
@@ -125,6 +129,10 @@ pub struct AiDriverState {
     /// Gives up a pass under way when the road beside the car ahead closes before it would draw alongside (V4; the
     /// V3 drivers keep a pass they chose, as their digests lock).
     pub gives_up_closed_passes: bool,
+    /// Holds its speed to what lets it steer the curvature it is steering for (V4: a car that has slid off its line,
+    /// or off the road, slows until it can turn back onto it, as a driver lifts when the car won't make the corner; the
+    /// V3 drivers run the plan's speeds, as their digests lock).
+    pub slows_for_its_line: bool,
 }
 
 /// What [`AiDriverState::traffic`] makes of the cars around: the lane to aim for and the speed to hold.
@@ -153,6 +161,7 @@ impl AiDriverState {
             line_bias_m: 0.0,
             own_traffic: true,
             gives_up_closed_passes: false,
+            slows_for_its_line: false,
         }
     }
 
@@ -487,6 +496,33 @@ impl AiDriverState {
         if cap < v_target {
             v_target = cap;
             pedal_ff = 0.0;
+        }
+        // Off its line on the outside of a bend, the turn back must fit its grip here (the plan's own limit: the table
+        // at its grip share, a compression's extra load and the banking), at its pace: the line's tightest curvature up
+        // to the point it steers for, plus the arc that brings it back over [`LINE_REJOIN_S`] at its speed. Going faster
+        // than that turn allows, it slows to it, with no feed-forward of the plan's own
+        if self.slows_for_its_line {
+            // The line's tightest curvature ahead, signed (+ right)
+            let line_k = (0..=8).fold(0.0f64, |m, i| {
+                let k = sample_grid(&plan.kappa, p.s + f64::from(i) * 0.125 * ld, plan.ds);
+                if k.abs() > m.abs() { k } else { m }
+            });
+            // How far wide it is: left of its line in a right-hander, right of it in a left-hander (`n` + right)
+            let wide = (n_now - p.lateral_m) * if line_k > 0.0 { 1.0 } else { -1.0 };
+            if wide > LINE_WIDE_M && line_k.abs() > 1e-4 {
+                let d = js::max(ld, speed * LINE_REJOIN_S);
+                let k = line_k.abs() + (2.0 * wide) / (d * d);
+                let (slope, bank) = (t.at(&t.slope, p.s), t.at(&t.bank, p.s));
+                let g_eff = G * det64::cos(slope) * det64::cos(bank) + speed * speed * t.at(&t.vcurv, p.s);
+                // Banked into the turn: + for a right turn on + bank
+                let into = if line_k > 0.0 { 1.0 } else { -1.0 };
+                let a = plan.limits.lateral(speed, g_eff) + G * det64::sin(bank) * into;
+                let v_turn = pace * (js::max(0.5, a) / k).sqrt();
+                if v_turn < v_target && v_turn < speed {
+                    v_target = v_turn;
+                    pedal_ff = 0.0;
+                }
+            }
         }
         let v_err = if v_target.is_finite() { v_target - speed } else { 100.0 };
         let pedal_p = AP_PEDAL_P * v_err;
