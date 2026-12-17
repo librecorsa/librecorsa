@@ -10,6 +10,7 @@
 //!
 //! Frame: x inboard, y up, z forward, from the wheel centre (m).
 
+use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -137,7 +138,8 @@ pub struct DoubleWishboneHardpoints {
     pub rocker_progressivity_per_m: f64,
     pub static_caster_trail_m: f64,
     pub is_strut: bool,
-    lut: BumpLut,
+    /// Shared: a car's clone (a flashback snapshot) does not copy its 40 kB; it is only ever replaced whole.
+    lut: Arc<BumpLut>,
 }
 
 impl DoubleWishboneHardpoints {
@@ -294,7 +296,7 @@ pub fn build_double_wishbone_hardpoints(
             .unwrap_or(if actuation == Actuation::PullRod { 1.35 } else { 1.15 }),
         static_caster_trail_m: options.static_caster_trail_m.unwrap_or(if gt3 { 0.025 } else { 0.012 }),
         is_strut: options.is_strut,
-        lut: BumpLut {
+        lut: Arc::new(BumpLut {
             data: Vec::new(),
             kpi0: 0.0,
             svic_pitch_slope: 0.0,
@@ -305,10 +307,10 @@ pub fn build_double_wishbone_hardpoints(
             inv_dy0_dz0: 0.0,
             arm_sq: 0.0,
             tie_rod_len_sq: 0.0,
-        },
+        }),
     };
     // The table depends on the points, the tie rod's length and the strut flag only
-    out.lut = if out.is_strut { build_strut_bump_lut(&out) } else { build_wishbone_bump_lut(&out) };
+    out.lut = Arc::new(if out.is_strut { build_strut_bump_lut(&out) } else { build_wishbone_bump_lut(&out) });
     // Rack ratio: with 1 m per "radian", a 1 mm nudge of the rack reads straight off the left wheel's solved angle
     let nudge_m = 0.001;
     let mut s = CornerKinematicsState::default();

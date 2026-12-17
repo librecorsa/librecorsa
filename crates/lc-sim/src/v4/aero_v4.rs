@@ -22,6 +22,7 @@
 //! car given none). [`AeroMap4D::set_trim_deg`] resamples the map in place (no allocation).
 
 use alloc::boxed::Box;
+use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -257,6 +258,20 @@ impl AeroMap4D {
 
     /// Resamples the map in place for new static ride heights (a setup's), when they differ from those it was
     /// sampled for: the static rake and both ride-height axes move with them. No allocation.
+    /// Whether [`Self::retarget`] to these heights would resample the map.
+    #[must_use]
+    #[allow(clippy::float_cmp)]
+    pub fn retargets(&self, front_target_m: f64, rear_target_m: f64) -> bool {
+        front_target_m != self.targets[0] || rear_target_m != self.targets[1]
+    }
+
+    /// Whether [`Self::set_trim_deg`] to this trim would resample the map.
+    #[must_use]
+    #[allow(clippy::float_cmp)]
+    pub fn retrims(&self, trim_deg: [f64; 2]) -> bool {
+        [js::finite_or(trim_deg[0], 0.0), js::finite_or(trim_deg[1], 0.0)] != self.trim_deg
+    }
+
     pub fn retarget(&mut self, front_target_m: f64, rear_target_m: f64) {
         #[allow(clippy::float_cmp)]
         if front_target_m == self.targets[0] && rear_target_m == self.targets[1] {
@@ -441,8 +456,9 @@ impl AeroMap4D {
 /// The V4 aero's own state on a car.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct V4AeroState {
-    /// The map, built the first time the car runs V4 aero.
-    pub map: Option<Box<AeroMap4D>>,
+    /// The map, built the first time the car runs V4 aero. Shared, copied on write: a world's clone (a flashback
+    /// snapshot) does not copy its 0.8 MB; only a new trim or new static ride heights resample it.
+    pub map: Option<Arc<AeroMap4D>>,
     /// Wing clicks asked for (front, rear).
     pub clicks: [f64; 2],
     /// The car's own click size (°, front, rear: its garage's `WING_CLICK_DEG`); `None`, [`WING_CLICK_DEG`].

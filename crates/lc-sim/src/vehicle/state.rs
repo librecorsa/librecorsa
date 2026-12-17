@@ -1410,7 +1410,7 @@ impl VehiclePhysics {
         // V4: the 4D aero map is sampled here, with the car, so no step allocates (the first V4 aero step still
         // builds it for a car switched to V4 after it was built)
         if car.model == PhysicsModel::V4 && car.config.aero.rh_map.is_none() {
-            car.v4_aero.map = Some(alloc::boxed::Box::new(crate::v4::aero_v4::AeroMap4D::from_config(&car.config)));
+            car.v4_aero.map = Some(alloc::sync::Arc::new(crate::v4::aero_v4::AeroMap4D::from_config(&car.config)));
         }
         car
     }
@@ -1888,8 +1888,10 @@ impl VehiclePhysics {
 
     fn retrim_v4_wings(&mut self) {
         let trim = self.v4_aero.trim_deg();
-        if let Some(m) = self.v4_aero.map.as_mut() {
-            m.set_trim_deg(trim);
+        if let Some(m) = self.v4_aero.map.as_mut()
+            && m.retrims(trim)
+        {
+            alloc::sync::Arc::make_mut(m).set_trim_deg(trim);
         }
     }
 

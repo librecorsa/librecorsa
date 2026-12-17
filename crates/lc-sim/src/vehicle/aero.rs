@@ -376,9 +376,9 @@ impl VehiclePhysics {
     pub fn apply_aero_v4(&mut self, h: f64) {
         // Built with the car under V4; here only for a car switched to V4 afterwards
         if self.v4_aero.map.is_none() {
-            let mut m = alloc::boxed::Box::new(crate::v4::aero_v4::AeroMap4D::from_config(&self.config));
+            let mut m = crate::v4::aero_v4::AeroMap4D::from_config(&self.config);
             m.set_trim_deg(self.v4_aero.trim_deg());
-            self.v4_aero.map = Some(m);
+            self.v4_aero.map = Some(alloc::sync::Arc::new(m));
         }
         let (front_target, rear_target) = (self.config.aero.front_target_height, self.config.aero.rear_target_height);
         let a = self.cg_to_front_m;
@@ -394,7 +394,9 @@ impl VehiclePhysics {
         let yaw = if v_f.abs() > 1.0 { det64::atan2(v_side, v_f.abs()) } else { 0.0 };
         let s = {
             let map = self.v4_aero.map.as_mut().expect("V4 aero map");
-            map.retarget(front_target, rear_target);
+            if map.retargets(front_target, rear_target) {
+                alloc::sync::Arc::make_mut(map).retarget(front_target, rear_target);
+            }
             map.sample(ride_front, ride_rear, yaw, roll)
         };
         let wake = self.car_wake();
