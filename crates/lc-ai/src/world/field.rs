@@ -68,11 +68,15 @@ pub struct FieldCar {
     pub cap_ms: f64,
     pub bias_m: f64,
     pub bias_now_m: f64,
+    /// The page drives its racecraft ([`SimWorld::apply_field_command`] has reached it): the page's cap and bias
+    /// are its whole traffic logic, as a TS field car's, so the driver's own passing and following stand down and the
+    /// bias is taken as sent (the page eases it).
+    pub page_driven: bool,
 }
 
 impl Default for FieldCar {
     fn default() -> Self {
-        Self { line: None, withdrawn: false, hold: HoldMode::Free, release_at: None, cap_ms: f64::INFINITY, bias_m: 0.0, bias_now_m: 0.0 }
+        Self { line: None, withdrawn: false, hold: HoldMode::Free, release_at: None, cap_ms: f64::INFINITY, bias_m: 0.0, bias_now_m: 0.0, page_driven: false }
     }
 }
 
@@ -304,6 +308,7 @@ impl SimWorld {
             return Ok(());
         }
         slot.field.line = None;
+        slot.field.page_driven = false;
         if slot.car_index == 0 {
             slot.field.hold = HoldMode::Free;
             slot.field.release_at = None;
@@ -350,6 +355,7 @@ impl SimWorld {
         slot.sane_pose = [v.position.x, v.position.y, v.position.z, v.ez.x, v.ez.z];
         slot.last_steer = 0.0;
         slot.wall_hit = None;
+        slot.wall_contact_s = 0.0;
         slot.lap.forget_place();
         slot.watch = FieldWatch::default();
         if let Some(f) = self.ai.as_deref_mut() {
@@ -410,6 +416,23 @@ impl SimWorld {
         Ok(())
     }
 
+    /// Grid place `car_idx`'s driver on the page's racecraft alone (`on`: its cap and bias, the driver's own following
+    /// and passing off, the bias taken as sent) or on its own (`!on`: the page's cap and bias still apply, the bias
+    /// eased in). The first field command a driven car gets turns it on; [`Self::disable_ai_driver`] and a spawn turn
+    /// it off. Shown as `PAGE_RACECRAFT` in the car's field flags; in the digest and every snapshot.
+    ///
+    /// # Errors
+    /// No car or no driver there.
+    pub fn set_page_racecraft(&mut self, car_idx: usize, on: bool) -> Result<(), String> {
+        let k = self.slot_index(car_idx).map_err(|e| e.to_string())?;
+        let slot = &mut self.slots[k];
+        if slot.driver.is_none() {
+            return Err(format!("page racecraft: car {car_idx} has no driver"));
+        }
+        slot.field.page_driven = on;
+        Ok(())
+    }
+
     /// The page's targets from now, on every driven car (car 0's only while it has a driver; a place with no car or
     /// no driver is passed over): its cap on the driver's target speed and its line bias, each made safe (a NaN cap
     /// none, one ≤ 0 a stop; a NaN bias none, held to ±6 m). What [`Self::step_sab_image`] latches from the
@@ -422,6 +445,7 @@ impl SimWorld {
             let i = usize::from(slot.car_index);
             slot.field.cap_ms = sane_cap(t.cap_ms[i]);
             slot.field.bias_m = sane_bias(t.line_bias_m[i]);
+            slot.field.page_driven = true;
         }
     }
 
@@ -451,6 +475,7 @@ impl SimWorld {
     /// page's and handed to its driver.
     pub(super) fn step_field(&mut self) {
         let steps = self.steps;
+        let v4 = self.physics_model == lc_sim::PhysicsModel::V4;
         for slot in &mut self.slots {
             let f = &mut slot.field;
             if f.release_at.is_some_and(|at| steps >= at) {
@@ -462,12 +487,16 @@ impl SimWorld {
                     c.reset();
                 }
             }
-            if f.bias_now_m != f.bias_m {
+            if f.page_driven {
+                f.bias_now_m = f.bias_m;
+            } else if f.bias_now_m != f.bias_m {
                 let step = BIAS_RATE_MS * FIXED_DT;
                 f.bias_now_m = crate::js::clamp(f.bias_m, f.bias_now_m - step, f.bias_now_m + step);
             }
             if let Some(d) = slot.driver.as_mut() {
                 d.line_bias_m = f.bias_now_m;
+                d.own_traffic = !f.page_driven;
+                d.gives_up_closed_passes = v4;
             }
         }
     }
@@ -496,6 +525,10 @@ impl SimWorld {
             h.update(s.field.release_at.unwrap_or(u64::MAX).to_le_bytes());
             for x in [s.field.cap_ms, s.field.bias_m, s.field.bias_now_m] {
                 h.update(x.to_bits().to_le_bytes());
+            }
+            // Only once the page drives it: a world the page never commands hashes as before 17 Dec
+            if s.field.page_driven {
+                h.update(1u64.to_le_bytes());
             }
         }
         // The last latched `seq` is left out: it is the transport's, and a headless replay of the recorded targets
@@ -567,6 +600,7 @@ impl SimWorld {
                 (slot.driver.is_some(), car_status_flag::AI_DRIVEN),
                 (slot.field.hold != HoldMode::Free, car_status_flag::HELD),
                 (slot.field.cap_ms.is_finite(), car_status_flag::PACE_CAPPED),
+                (slot.driver.is_some() && slot.field.page_driven, car_status_flag::PAGE_RACECRAFT),
                 (slot.retired, car_status_flag::RETIRED),
                 (d.terminal, car_status_flag::TERMINAL_DAMAGE),
                 // Not a car standing because it was told to: held, retired or capped to a stop

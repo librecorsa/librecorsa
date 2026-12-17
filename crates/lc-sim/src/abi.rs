@@ -613,8 +613,12 @@ abi_struct! {
         power_derate: f32 = 1160,
         /// 0..1: the front's share of the brake as applied this step (`dynamic_brake_bias`).
         brake_bias_front: f32 = 1164,
+        /// Times car 0 has been put back after its state blew up or it fell through the world (`recoveries`).
+        lost_recoveries: u32 = 1168,
+        /// s: car 0's time against a barrier above 2 m/s since it was spawned or placed (the TS car's `wallContactS`).
+        wall_contact_s: f32 = 1172,
         /// Reserved.
-        _reserved: [u8; 368] = 1168,
+        _reserved: [u8; 360] = 1176,
     }
 }
 
@@ -966,7 +970,8 @@ pub mod car_status_flag {
     pub const AI_DRIVEN: u32 = 1 << 0;
     pub const HELD: u32 = 1 << 1;
     pub const PACE_CAPPED: u32 = 1 << 2;
-    // Bit 3 is spare.
+    /// Driven by the page's racecraft alone (its cap and bias; the driver's own following and passing off).
+    pub const PAGE_RACECRAFT: u32 = 1 << 3;
     pub const RETIRED: u32 = 1 << 4;
     pub const TERMINAL_DAMAGE: u32 = 1 << 5;
     /// Under 1 m along the lap in 5 s.
@@ -1289,7 +1294,7 @@ mod tests {
 
     /// Pinned so any layout change is a deliberate, reviewed edit (an [`ABI_VERSION`] bump unless it only takes
     /// reserved bytes; see there). NEON-ARCH cross-checks this hash against the TS mirror.
-    const PINNED_LAYOUT_SHA256: &str = "da7dda79a838cf698cb33bf568a790ce555014ae7ea8e590d2d8f180915dcfd9";
+    const PINNED_LAYOUT_SHA256: &str = "60e5d51fa10fdb2e77bc06559287b97b41104a40d51da1049685619c5998a8c9";
 
     #[test]
     fn layout_fingerprint() {

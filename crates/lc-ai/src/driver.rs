@@ -119,6 +119,12 @@ pub struct AiDriverState {
     pub traffic_cap_ms: f64,
     /// A bias off its line (m, + right) its owner sets (the page's race control), kept on the road.
     pub line_bias_m: f64,
+    /// Its own passing and following ([`Self::traffic`]); off when the page's racecraft drives the car through its cap
+    /// and bias, as a TS field car has none of its own.
+    pub own_traffic: bool,
+    /// Gives up a pass under way when the road beside the car ahead closes before it would draw alongside (V4; the
+    /// V3 drivers keep a pass they chose, as their digests lock).
+    pub gives_up_closed_passes: bool,
 }
 
 /// What [`AiDriverState::traffic`] makes of the cars around: the lane to aim for and the speed to hold.
@@ -145,6 +151,8 @@ impl AiDriverState {
             abs: [1.0; 4],
             traffic_cap_ms: f64::INFINITY,
             line_bias_m: 0.0,
+            own_traffic: true,
+            gives_up_closed_passes: false,
         }
     }
 
@@ -228,6 +236,22 @@ impl AiDriverState {
         js::clamp(lane, -1.0, 1.0)
     }
 
+    /// The least room (m) a car at `lat` leaves on its left and right, from `s` to `reach` m on, every 10 m: the
+    /// road beyond its side and a side gap.
+    fn room_beside(t: &AiTrack, s: f64, reach: f64, lat: f64) -> (f64, f64) {
+        let (mut l, mut r) = (f64::INFINITY, f64::INFINITY);
+        let mut d = 0.0;
+        loop {
+            let (lo, hi) = Self::road_range(t, s + d);
+            l = js::min(l, (lat - SIDE_GAP_M) - lo);
+            r = js::min(r, hi - (lat + SIDE_GAP_M));
+            if d >= reach {
+                return (l, r);
+            }
+            d = js::min(reach, d + 10.0);
+        }
+    }
+
     /// The usable road at `s` (m, + right): the edges less [`EDGE_MARGIN_M`], a kerb's width more.
     fn road_range(t: &AiTrack, s: f64) -> (f64, f64) {
         let half = 0.5 * t.at(&t.width, s);
@@ -287,12 +311,23 @@ impl AiDriverState {
         match blocker {
             Some((ds, b)) => {
                 let closing = speed - b.speed_ms;
+                let need = 0.6 * (1.0 - self.cfg.aggression);
+                let (room_l, room_r) = if self.gives_up_closed_passes {
+                    // The room beside it on each side, the least the road leaves from where it is to where this car
+                    // would draw alongside (it runs out where the road narrows into a corner)
+                    let reach = js::clamp(b.speed_ms * ds / js::max(0.5, closing) + 10.0, 10.0, horizon);
+                    let (l, r) = Self::room_beside(t, b.s, reach, b.lateral_m);
+                    // A pass under way whose side has closed is given up: it follows instead
+                    if (self.pass_side > 0.0 && r < need) || (self.pass_side < 0.0 && l < need) {
+                        self.pass_side = 0.0;
+                    }
+                    (l, r)
+                } else {
+                    ((b.lateral_m - SIDE_GAP_M) - lo, hi - (b.lateral_m + SIDE_GAP_M))
+                };
                 if self.pass_side == 0.0 && closing > 0.3 {
                     // The side with more road, if a car fits there at all (the bolder the driver, the less it needs)
                     // and no other car is in that lane from just behind to the end of the closing window
-                    let room_l = (b.lateral_m - SIDE_GAP_M) - lo;
-                    let room_r = hi - (b.lateral_m + SIDE_GAP_M);
-                    let need = 0.6 * (1.0 - self.cfg.aggression);
                     let clear = |lane: f64| {
                         cars.iter().enumerate().all(|(j, o)| {
                             let d = t.delta_s(my.s, o.s);
@@ -351,7 +386,14 @@ impl AiDriverState {
     pub fn compute_ai_input(&mut self, t: &AiTrack, v: &VehiclePhysics, me: usize, cars: &[CarProjection], speed_cap_ms: f64, dt: f64) -> VehicleInputs {
         let p = cars[me];
         let speed = v.speed_ms();
-        let traffic = self.traffic(t, me, cars, speed, dt);
+        let traffic = if self.own_traffic {
+            self.traffic(t, me, cars, speed, dt)
+        } else {
+            // The page's racecraft: on its line with the page's bias, under the page's cap
+            self.lane = 0.0;
+            self.pass_side = 0.0;
+            Traffic { side_lo: f64::NEG_INFINITY, side_hi: f64::INFINITY, cap_ms: f64::INFINITY }
+        };
         self.traffic_cap_ms = traffic.cap_ms;
         let plan: &DrivePlan = &self.plan;
         let q = v.quaternion;

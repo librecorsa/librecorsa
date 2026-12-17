@@ -111,6 +111,47 @@ pub struct RoadFrame {
     pub racing_line_lat_m: f64,
 }
 
+/// Steps two cars must be apart before their next touch is a new contact episode (1 s): one incident is logged per
+/// episode, not per step of it. This model's own choice.
+pub const EPISODE_CLEAR_STEPS: u64 = 500;
+
+/// m/s: a barrier touch slower than this does not count towards a car's `wall_contact_s` (the TS car's
+/// `WALL_CONTACT_MIN_SPEED_MS`).
+pub const WALL_CONTACT_MIN_SPEED_MS: f64 = 2.0;
+
+/// Steps between a pair's impacts the cars feel (damage, a knock to their control) within one episode: 8 steps,
+/// 16 ms, the TS field's contact pass at 60 frames a second. At 500 Hz every step of a touch rolled the puncture
+/// dice and added its damage again; V4 only, so V3 stays the TS's bits. This model's own match of the TS cadence.
+pub const CONTACT_FEEL_STEPS: u64 = 8;
+
+/// A pair of grid places' contact episode: the last step they touched and the last step the cars felt it (each + 1,
+/// 0 never), and whether the episode is logged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct PairTouch {
+    last: u64,
+    felt: u64,
+    logged: bool,
+}
+
+impl PairTouch {
+    /// A touch at `step`: whether to log it (the episode's first above 0.5 m/s) and whether the cars feel it.
+    fn touch(&mut self, step: u64, impact_ms: f64, v4: bool) -> (bool, bool) {
+        if self.last == 0 || step >= self.last - 1 + EPISODE_CLEAR_STEPS {
+            self.logged = false;
+            self.felt = 0;
+        }
+        self.last = step + 1;
+        // V3 logs every step's touch over 0.5 m/s, as before
+        let record = if v4 { !self.logged && impact_ms > 0.5 } else { impact_ms > 0.5 };
+        self.logged |= record;
+        let feel = !v4 || self.felt == 0 || step >= self.felt - 1 + CONTACT_FEEL_STEPS;
+        if feel {
+            self.felt = step + 1;
+        }
+        (record, feel)
+    }
+}
+
 /// A car-to-car contact (`FieldIncident` `contact`): the slots (a < b), the fixed step, and the closing speed.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ContactIncident {
@@ -172,6 +213,8 @@ pub struct CarSlot {
     sane_pose: [f64; 5],
     /// Times the car has been put back after its state blew up or it fell through the world.
     pub recoveries: u32,
+    /// s against a barrier above [`WALL_CONTACT_MIN_SPEED_MS`] since the car was spawned or placed.
+    pub wall_contact_s: f64,
     /// What the car burns (its profile's fuel flow).
     pub fuel_flow: FuelFlow,
     /// Its fuel burns (`burnsFuel`: the realism's fuel use or a race's fuel; the session's).
@@ -228,6 +271,7 @@ impl CarSlot {
             devices: None,
             sane_pose,
             recoveries: 0,
+            wall_contact_s: 0.0,
             fuel_flow: FuelFlow::default(),
             burns_fuel: false,
             calibration: crate::v4_calibration::AppliedCalibration::default(),
@@ -542,6 +586,8 @@ pub struct SimWorld {
     /// The last `FieldCommand` latched, and the record of them when one is kept.
     field_cmd_seq: Option<u32>,
     field_cmd_log: Option<Vec<(u64, FieldTargets)>>,
+    /// Each pair of grid places' contact episode (by place, lower first)
+    pair_touch: Box<[[PairTouch; MAX_GRID_CARS]; MAX_GRID_CARS]>,
 }
 
 impl SimWorld {
@@ -559,6 +605,7 @@ impl SimWorld {
             steps: 0,
             incidents: [ContactIncident::default(); INCIDENT_RING],
             incident_count: 0,
+            pair_touch: Box::new([[PairTouch::default(); MAX_GRID_CARS]; MAX_GRID_CARS]),
             configs: Vec::new(),
             setups: [None; MAX_GRID_CARS],
             driver_aids: core::array::from_fn(|_| None),
@@ -665,6 +712,7 @@ impl SimWorld {
             s.energy.race_started(&mut s.vehicle);
         }
         self.incident_count = 0;
+        *self.pair_touch = [[PairTouch::default(); MAX_GRID_CARS]; MAX_GRID_CARS];
     }
 
     /// Fixed steps run.
@@ -756,6 +804,7 @@ impl SimWorld {
     /// Phase 2a: `resolveContacts`, pairs in slot order.
     fn resolve_contacts(&mut self) {
         let n = self.slots.len();
+        let v4 = self.physics_model == PhysicsModel::V4;
         let mut box_a = RigidBodyCollisionCar::default();
         let mut box_b = RigidBodyCollisionCar::default();
         for a in 0..n {
@@ -784,15 +833,23 @@ impl SimWorld {
                 sb.contact = true;
                 sa.contact_steps += 1;
                 sb.contact_steps += 1;
+                // The pair's contact episode: a new one after they have been apart for EPISODE_CLEAR_STEPS
+                let (pa, pb) = (usize::from(sa.car_index), usize::from(sb.car_index));
+                let pt = self.pair_touch.get_mut(pa.min(pb)).and_then(|r| r.get_mut(pa.max(pb)));
+                let (record, feel) = pt.map_or((hit.impact_speed_ms > 0.5, true), |pt| pt.touch(self.steps, hit.impact_speed_ms, v4));
                 let yaw_cap = field_contact_yaw_cap(hit.impact_speed_ms);
                 let dv_cap = field_contact_dv_cap(hit.impact_speed_ms);
                 let state_a = sa.control.is_some().then(|| sa.control_state());
                 let state_b = sb.control.is_some().then(|| sb.control_state());
                 let da = apply_obb_deltas(&mut sa.vehicle, hit.pos_delta_a, hit.vel_delta_a, hit.yaw_delta_a, dv_cap, yaw_cap);
-                after_contact(sa, &box_a, state_a.as_ref(), &da, hit.impact_speed_ms, hit.contact_x, hit.contact_z);
+                if feel {
+                    after_contact(sa, &box_a, state_a.as_ref(), &da, hit.impact_speed_ms, hit.contact_x, hit.contact_z);
+                }
                 let db = apply_obb_deltas(&mut sb.vehicle, hit.pos_delta_b, hit.vel_delta_b, hit.yaw_delta_b, dv_cap, yaw_cap);
-                after_contact(sb, &box_b, state_b.as_ref(), &db, hit.impact_speed_ms, hit.contact_x, hit.contact_z);
-                if hit.impact_speed_ms > 0.5 {
+                if feel {
+                    after_contact(sb, &box_b, state_b.as_ref(), &db, hit.impact_speed_ms, hit.contact_x, hit.contact_z);
+                }
+                if record {
                     #[allow(clippy::cast_possible_truncation)]
                     let k = (self.incident_count % INCIDENT_RING as u64) as usize;
                     #[allow(clippy::cast_possible_truncation)]
@@ -902,6 +959,8 @@ impl SimWorld {
             }
             for s in &self.slots {
                 h.update(s.odometer_m.to_bits().to_le_bytes());
+                h.update(s.wall_contact_s.to_bits().to_le_bytes());
+                h.update(s.recoveries.to_le_bytes());
             }
             for t in &self.wake_trails[..self.slots.len()] {
                 h.update((t.count as u64).to_le_bytes());
@@ -915,6 +974,19 @@ impl SimWorld {
             }
         }
         self.digest_field(&mut h);
+        // V4's contact episodes (they gate the damage a touch does): the pairs that have touched
+        if self.physics_model == PhysicsModel::V4 {
+            for (a, row) in self.pair_touch.iter().enumerate() {
+                for (b, t) in row.iter().enumerate() {
+                    if t.last != 0 {
+                        h.update(((a * MAX_GRID_CARS + b) as u64).to_le_bytes());
+                        h.update(t.last.to_le_bytes());
+                        h.update(t.felt.to_le_bytes());
+                        h.update(u64::from(t.logged).to_le_bytes());
+                    }
+                }
+            }
+        }
         h.update(self.incident_count.to_le_bytes());
         h.finalize().into()
     }
@@ -1117,6 +1189,9 @@ impl SimWorld {
             let d = slot.vehicle.speed_ms() * FIXED_DT;
             if d.is_finite() {
                 slot.odometer_m += d;
+            }
+            if !slot.retired && slot.vehicle.wall_contact_step && slot.vehicle.speed_ms() > WALL_CONTACT_MIN_SPEED_MS {
+                slot.wall_contact_s += FIXED_DT;
             }
         }
     }
@@ -2556,6 +2631,8 @@ impl SimWorld {
             h.coolant_temp_c = v.coolant_temp_c as f32;
             h.power_derate = v.coolant_derate() as f32;
             h.brake_bias_front = v.dynamic_brake_bias as f32;
+            h.lost_recoveries = slot.recoveries;
+            h.wall_contact_s = slot.wall_contact_s as f32;
             h.ambient_temp_c = v.ambient_c as f32;
             h.track_temp_c = v.track_temp_c as f32;
             let mut q = 0;
@@ -2879,6 +2956,96 @@ mod pose_frame_tests {
         // Worked: the strips differ from each other and from the surface
         assert!(h.tyre_grip_carcass_temp_c.iter().flatten().any(|&c| c != h.tyre_grip_carcass_temp_c[0][0]));
         assert_ne!(h.tyre_grip_carcass_temp_c, h.tyre_surface_temp_c);
+    }
+
+    #[test]
+    fn a_touch_is_one_incident_and_felt_at_62_5_hz_under_v4() {
+        // Touching every step for 1 s: one record, a feel every 8 steps; apart under 1 s, the same episode
+        let mut p = PairTouch::default();
+        let (mut records, mut feels) = (0, 0);
+        for step in 100..600 {
+            let (r, f) = p.touch(step, 4.0, true);
+            records += u32::from(r);
+            feels += u32::from(f);
+        }
+        assert_eq!((records, feels), (1, 63));
+        assert_eq!(p.touch(1098, 4.0, true), (false, true), "499 steps after the last touch: the same episode");
+        assert_eq!(p.touch(1598, 4.0, true), (true, true), "500 steps apart: a new one");
+        // A graze under 0.5 m/s is felt but opens no record; the episode's first real knock does
+        let mut q = PairTouch::default();
+        assert_eq!(q.touch(10, 0.2, true), (false, true));
+        assert_eq!(q.touch(11, 3.0, true), (true, false));
+        // V3: every step recorded and felt, as before
+        let mut v3 = PairTouch::default();
+        assert!((0..50).all(|s| v3.touch(s, 4.0, false) == (true, true)));
+    }
+
+    /// An LCTW blob of two barriers along z at x = ±6 m, z ±200 m, every 4 m cell listing both.
+    fn two_barriers_lctw() -> Vec<u8> {
+        let (nx, nz) = (4u32, 100u32);
+        let cells = (nx * nz) as usize;
+        let mut b = Vec::new();
+        b.extend_from_slice(&0x5754_434c_u32.to_le_bytes());
+        b.extend_from_slice(&1u32.to_le_bytes());
+        b.extend_from_slice(&(-8.0f64).to_le_bytes());
+        b.extend_from_slice(&(-200.0f64).to_le_bytes());
+        for w in [nx, nz, 2, nx * nz + 1, 2 * nx * nz, 0] {
+            b.extend_from_slice(&w.to_le_bytes());
+        }
+        for x in [-6.0f32, 6.0] {
+            for f in [x, -200.0, x, 200.0, -1.0, 3.0] {
+                b.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+        for k in 0..=cells {
+            b.extend_from_slice(&(2 * k as u32).to_le_bytes());
+        }
+        while b.len() % 8 != 0 {
+            b.push(0);
+        }
+        for _ in 0..cells {
+            b.extend_from_slice(&0u32.to_le_bytes());
+            b.extend_from_slice(&1u32.to_le_bytes());
+        }
+        b
+    }
+
+    #[test]
+    fn the_hud_counts_car_0s_seconds_on_a_barrier_and_its_recoveries() {
+        use lc_sim::abi::{self, HudFrame, InputCommand, SAB_TOTAL_BYTES};
+        let mut w = SimWorld::on_flat_ground();
+        w.load_walls_lctw(&two_barriers_lctw()).expect("walls");
+        w.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 0.0, 0.0, 15.0).expect("spawns");
+        let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+        let mut cmd = InputCommand::zeroed();
+        cmd.throttle = 0.6;
+        cmd.steer = 0.4;
+        cmd.write_le(&mut sab[abi::sab_cmd_offset(0)..]);
+        let (mut touching, mut expect) = (0u32, 0.0f64);
+        for _ in 0..1500 {
+            w.step_sab_image(&mut sab, 1).expect("steps");
+            let v = &w.cars()[0].vehicle;
+            if v.wall_contact_step {
+                touching += 1;
+                if v.speed_ms() > WALL_CONTACT_MIN_SPEED_MS {
+                    expect += FIXED_DT;
+                }
+            }
+        }
+        let h = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
+        assert!(touching > 0, "the car reached a barrier");
+        #[allow(clippy::float_cmp)]
+        {
+            assert_eq!(w.cars()[0].wall_contact_s, expect, "a step's time per step on a barrier above 2 m/s");
+            assert_eq!(h.wall_contact_s, expect as f32);
+        }
+        assert!(expect > 0.0);
+        assert_eq!(h.lost_recoveries, w.cars()[0].recoveries);
+        // Placed: from 0 again
+        w.place_car(0, 0.0, 0.0, 0.0, 0.0, 0.0).expect("places");
+        w.step_sab_image(&mut sab, 1).expect("steps");
+        let h = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
+        assert_eq!(h.wall_contact_s, 0.0);
     }
 
     #[test]

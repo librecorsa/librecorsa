@@ -398,6 +398,15 @@ impl WasmSimWorld {
         self.world.set_car_hold(car_idx as usize, mode, release_in_steps).map_err(|e| JsValue::from_str(&e))
     }
 
+    /// Grid place `car_idx`'s driver on the page's racecraft alone (`on`) or its own (`SimWorld::set_page_racecraft`).
+    /// The first field command a driven car gets turns it on; `disable_ai_driver` and a spawn turn it off.
+    ///
+    /// # Errors
+    /// No car or driver there.
+    pub fn set_page_racecraft(&mut self, car_idx: u32, on: bool) -> Result<(), JsValue> {
+        self.world.set_page_racecraft(car_idx as usize, on).map_err(|e| JsValue::from_str(&e))
+    }
+
     /// `steps` fixed steps on the worker's 27,648-byte image of the shared buffer; the tick.
     ///
     /// # Errors
@@ -426,7 +435,7 @@ mod tests {
         );
         assert_eq!(
             abi_layout_fingerprint_hex(),
-            "da7dda79a838cf698cb33bf568a790ce555014ae7ea8e590d2d8f180915dcfd9"
+            "60e5d51fa10fdb2e77bc06559287b97b41104a40d51da1049685619c5998a8c9"
         );
         assert_eq!(abi_total_bytes(), 27_648);
         assert_eq!(wasm_has_threads(), cfg!(feature = "wasm-threads"));

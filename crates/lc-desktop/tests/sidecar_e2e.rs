@@ -24,7 +24,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
 type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
-const ABI: &str = "da7dda79a838cf698cb33bf568a790ce555014ae7ea8e590d2d8f180915dcfd9";
+const ABI: &str = "60e5d51fa10fdb2e77bc06559287b97b41104a40d51da1049685619c5998a8c9";
 const STEPS: u32 = 25;
 
 fn fixture() -> Value {

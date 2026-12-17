@@ -373,7 +373,7 @@ fn a_cap_of_zero_stops_a_driven_car_on_its_line_and_lifting_it_lets_it_go() {
 }
 
 #[test]
-fn a_line_bias_moves_the_car_across_at_its_rate_and_stays_on_the_road() {
+fn a_line_bias_moves_the_car_across_and_stays_on_the_road() {
     let mut w = field(1, 25.0);
     let mut sab = vec![0u8; SAB_TOTAL_BYTES];
     run(&mut w, &mut sab, 3.0);
@@ -491,4 +491,45 @@ fn a_grid_hold_launches_on_its_release_step() {
     assert!(away[0].unwrap() > 100 && away[0].unwrap() < 140, "car 0 moves after its release");
     assert!(away[1].unwrap() > 150 && away[1].unwrap() < 190, "car 1 moves after its release");
     assert!(at100.iter().all(Option::is_some), "both reach 100 km/h in 10 s");
+}
+
+#[test]
+fn a_car_the_page_commands_drives_the_pages_racecraft_alone() {
+    // Car 1 at 40 m/s 25 m behind car 0 at 20 m/s, in the same lane on the straight
+    let mut w = stadium_world();
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    w.spawn_car(0, CODES[0], 1.0, 0.0, 120.0, 0.0, 20.0).unwrap();
+    w.spawn_car(1, CODES[0], 1.0, 0.0, 95.0, 0.0, 40.0).unwrap();
+    for i in 0..2 {
+        w.enable_ai_driver_on_line(i, 1, r#"{"skill":1.0,"aggression":0.0}"#).unwrap();
+    }
+    let mut own = w.clone();
+    own.step_sab_image(&mut sab, 5).unwrap();
+    let d = car(&own, 1).driver.as_ref().unwrap();
+    assert!(d.own_traffic && d.traffic_cap_ms.is_finite(), "on its own racecraft it follows the slower car");
+    // Commanded (no cap, a bias): the page's racecraft is its traffic logic, and the bias is taken as sent
+    let mut t = FieldTargets { cap_ms: [f32::NAN; MAX_GRID_CARS], line_bias_m: [f32::NAN; MAX_GRID_CARS] };
+    t.line_bias_m[1] = -2.5;
+    w.apply_field_command(&t);
+    w.step_sab_image(&mut sab, 5).unwrap();
+    let c = car(&w, 1);
+    let d = c.driver.as_ref().unwrap();
+    assert!(!d.own_traffic && d.traffic_cap_ms.is_infinite(), "no traffic cap of its own");
+    assert!((c.field.bias_now_m + 2.5).abs() < 1e-12 && (d.line_bias_m + 2.5).abs() < 1e-12, "the bias as sent");
+    let flags = |sab: &[u8], i: usize| FieldFrame::read_le(&sab[abi::sab_field_offset(0)..]).cars[i].flags;
+    assert_ne!(flags(&sab, 1) & flag::PAGE_RACECRAFT, 0, "shown in the frame");
+    assert_eq!(flags(&sab, 0) & flag::PAGE_RACECRAFT, flag::PAGE_RACECRAFT, "every driven car the command reached");
+    // The page hands it back: its own racecraft again, the page's cap and bias still on it
+    w.set_page_racecraft(1, false).unwrap();
+    w.step_sab_image(&mut sab, 5).unwrap();
+    assert!(car(&w, 1).driver.as_ref().unwrap().own_traffic);
+    assert_eq!(flags(&sab, 1) & flag::PAGE_RACECRAFT, 0);
+    w.set_page_racecraft(1, true).unwrap();
+    // Its driver gone and back: on its own racecraft until the page says otherwise
+    w.disable_ai_driver(1).unwrap();
+    w.enable_ai_driver_on_line(1, 1, r#"{"skill":1.0,"aggression":0.0}"#).unwrap();
+    w.step_sab_image(&mut sab, 5).unwrap();
+    assert!(car(&w, 1).driver.as_ref().unwrap().own_traffic && !car(&w, 1).field.page_driven);
+    assert_eq!(flags(&sab, 1) & flag::PAGE_RACECRAFT, 0);
+    assert!(w.set_page_racecraft(5, true).is_err(), "no car there");
 }
