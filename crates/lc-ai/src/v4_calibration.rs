@@ -91,6 +91,7 @@
 //! | ligier-jsp4 | ×1.045 | 283.2 (385 hp, the maker's) | config's | 271.0 kW |
 //! | ka100 | ×1.096 | 16.2 (22 hp, dealers and press) | config's | 14.8 kW |
 //! | chaparral-2d | ×1.108 | 313.2 (420 hp, the car's museum) | config's | 282.7 kW |
+//! | oreca-07 | ×0.959 | 400.0 (the ACO and FIA's LMP2 limit since 2021) | config's | 417.0 kW |
 //!
 //! The Suzuki Liana's is **this model's own fit** (17 Dec 2026) to its published figures, the 1.6 sedan of 2004–07
 //! with the 5-speed manual: 78 kW, 0–100 km/h in 11.7 s, 175 km/h, kerb weight 1125 kg [cars-data.com, "Suzuki
@@ -149,6 +150,10 @@
 //! tried (grip, lift, drag, mass, power, the load curve), so a 0.02 gap between Daytona and Road America is met only at
 //! the window's edges. Known difference kept: the car runs its own data's rev limit and mass, not IMSA's
 //! 8000 rpm in gears 1–5 (8500 in 6th) and 950 kg, which would cost it about 0.3 s at Daytona and 0.1–0.5 s at Sebring.
+//!
+//! **Open: the fit was made at the data's 417 kW.** Its power is now the class's 400 kW (×0.959, above), which the table
+//! does not include; the lap ratios are to be measured again and the fit re-made from its parts, taking out what stood
+//! in for the extra power (first the 3.5 % lateral scale) rather than stacking on it.
 //!
 //! The F1 2007's is **this model's own fit** (17 Dec 2026) to the 2007 Q2 bests (Monaco 75.431 s, Istanbul 86.936 s),
 //! on the supersoft with 15 kg of fuel at ρ 1.16. On its config (680 kg, 4200 Nm) the limit lap is 4.5 % (Monaco) and
@@ -641,6 +646,11 @@ pub fn power_scale(car_id: &str) -> Option<f64> {
         // Museum, whose Chaparral Gallery keeps the car, https://petroleummuseum.org/?p=788; Wikipedia's 420 hp at
         // 6800 agrees), so 313.2 kW, against its data's 282.7 kW peak at 6750 (278.9 at 6500)
         "chaparral-2d" => Some(1.108),
+        // 400 kW, the LMP2 class's Gibson GK428 since 2021, down from 450 kW (FIA, "WEC: LMP2 performance level
+        // refined", https://www.fia.com/news/wec-lmp2-performance-level-refined; ACO, the same statement,
+        // https://lemans.org/en/news/aco/lmp2-performance-level-refined-54970), against its data's 417.0 kW peak at
+        // 8500 rpm, so 399.9 kW. Its lap fit (the module's **Oreca**) was made at the data's 417 kW
+        "oreca-07" => Some(0.959),
         _ => None,
     }
 }

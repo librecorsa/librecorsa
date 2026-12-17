@@ -311,7 +311,7 @@ fn the_f1_2007_runs_its_2007_weight_kit_and_brakes_on_v4_only() {
 fn the_liana_runs_its_published_power_weight_drag_and_shift_on_v4_only() {
     assert_eq!((crank_torque_data("liana"), power_scale("liana"), upshift_rpm("liana"), chassis_mass_kg("liana"), drag_scale("liana")), (true, None, Some(6200.0), Some(1130.0), Some(1.09)));
     assert_eq!((grip_scale("liana"), brake_torque_nm("liana"), aero_kit("liana"), ts_parity("liana")), (None, None, None, false));
-    for id in ["amg-gt3", "oreca-07", "lc-lmdh", "f1-2007", "vw-scirocco-gtx", "lc26", "unlisted"] {
+    for id in ["amg-gt3", "lc-lmdh", "f1-2007", "vw-scirocco-gtx", "lc26", "unlisted"] {
         assert_eq!((power_scale(id), upshift_rpm(id)), (None, None), "{id}");
     }
     // On the AMG's envelope as `liana`: every power point × the driveline's efficiency, the upshift 6200, the body's
@@ -386,6 +386,12 @@ fn the_published_power_cars_run_it_on_v4_only() {
         assert_eq!((c.chassis.wheel_inertia_front, c.chassis.wheel_inertia_rear, c.engine.inertia), r, "{id}");
         assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"), "{id}");
     }
+    // The Oreca at the class's 400 kW, on its own fit's other parts
+    assert_eq!((power_scale("oreca-07"), crank_torque_data("oreca-07"), ts_parity("oreca-07")), (Some(0.959), false, false));
+    let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
+    let (c, _) = spawned_config(SimWorld::on_flat_ground(), "oreca-07");
+    assert_eq!(c.engine.power_curve, plain.engine.power_curve.iter().map(|p| [p[0], p[1] * 0.959]).collect::<Vec<_>>());
+    assert_eq!(c.chassis.total_mass_kg, plain.chassis.total_mass_kg);
 }
 
 /// The peak friction of a tyre curve at `fz` (N), read as the curve is: linear between points, the end's past it.
