@@ -75,6 +75,14 @@ const TRACK_REJOIN_MS2: f64 = 6.0;
 const LINE_WIDE_M: f64 = 0.5;
 const LINE_REJOIN_SHARE_PER_M: f64 = 0.1;
 const LINE_REJOIN_SHARE_MAX: f64 = 0.3;
+/// A V4 driver more than [`ROAD_WIDE_M`] off its line on a bend's outside checks it can still turn inside the road,
+/// from this far ahead (m) to this far (m), in steps of so far (m). All this model's own: a turn read over a few metres
+/// is its drift's, not the road's, and closer to its line the line guard's share for the turn back covers it (checked
+/// within a metre of it, a lone AMG GT3 lost 0.13 s of an Okayama lap).
+const ROAD_WIDE_M: f64 = 2.0;
+const ROAD_LOOK_MIN_M: f64 = 16.0;
+const ROAD_LOOK_M: f64 = 72.0;
+const ROAD_STEP_M: f64 = 4.0;
 /// The least share of its braking a driver slowing for its line keeps when its turn takes all its grip (this model's
 /// own).
 const LINE_BRAKE_MIN_SHARE: f64 = 0.25;
@@ -300,6 +308,34 @@ impl AiDriverState {
             d += LANE_STEP_M;
         }
         cap
+    }
+
+    /// The least curvature (1/m, toward the bend) a car at `lateral_m` (m, + right) at `s`, drifting across the road at
+    /// `drift` (m per m, + right), must turn at to stay on the outside of a bend that turns the way `bend` does (its
+    /// sign): its offset outward, carried on by its drift and by the road bending away under it at a straight steer,
+    /// held from [`ROAD_LOOK_MIN_M`] to [`ROAD_LOOK_M`] ahead inside the usable road (or its line, where that runs
+    /// outside it, or where it already is, further out than either).
+    fn road_hold_curvature(&self, t: &AiTrack, s: f64, lateral_m: f64, bend: f64, drift: f64) -> f64 {
+        let sigma = if bend > 0.0 { 1.0 } else { -1.0 };
+        // Outward across the road (m): left in a right-hander, right in a left-hander
+        let u0 = -sigma * lateral_m;
+        let (mut u, mut du) = (u0, -sigma * drift);
+        let mut need = 0.0f64;
+        let mut d = 0.0;
+        while d < ROAD_LOOK_M {
+            // The road's bend at the car's offset (a wider radius outside) turns the road away under it
+            let kb = sigma * t.at(&t.kappa, s + d);
+            du += kb / js::max(0.5, 1.0 + kb * u0) * ROAD_STEP_M;
+            u += du * ROAD_STEP_M;
+            d += ROAD_STEP_M;
+            if d >= ROAD_LOOK_MIN_M {
+                let (lo, hi) = Self::road_range(t, s + d);
+                let n = self.line_n(t, s + d);
+                let edge = js::max(u0, if sigma < 0.0 { js::max(hi, n) } else { -js::min(lo, n) });
+                need = js::max(need, 2.0 * (u - edge) / (d * d));
+            }
+        }
+        need
     }
 
     /// The lane through the lateral place `lateral_m` (m, + right) at `s`.
@@ -589,16 +625,24 @@ impl AiDriverState {
                 let k = sample_grid(&plan.kappa, p.s + f64::from(i) * 0.125 * ld, plan.ds);
                 if k.abs() > m.abs() { k } else { m }
             });
-            // How far wide it is: left of its line in a right-hander, right of it in a left-hander (`n` + right)
-            let wide = (n_now - p.lateral_m) * if line_k > 0.0 { 1.0 } else { -1.0 };
-            if wide > LINE_WIDE_M && line_k.abs() > 1e-4 {
+            // How far wide it is: left of where it aims in a right-hander, right of it in a left-hander (`n` + right);
+            // and of its line itself, which a car alongside may keep it from
+            let into = if line_k > 0.0 { 1.0 } else { -1.0 };
+            let wide = (n_now - p.lateral_m) * into;
+            let off_line = (self.line_n(t, p.s) - p.lateral_m) * into;
+            if (wide > LINE_WIDE_M || off_line > ROAD_WIDE_M) && line_k.abs() > 1e-4 {
                 let share = js::min(LINE_REJOIN_SHARE_MAX, LINE_REJOIN_SHARE_PER_M * (wide - LINE_WIDE_M));
                 let (slope, bank) = (t.at(&t.slope, p.s), t.at(&t.bank, p.s));
                 let g_eff = G * det64::cos(slope) * det64::cos(bank) + speed * speed * t.at(&t.vcurv, p.s);
                 // Banked into the turn: + for a right turn on + bank
-                let into = if line_k > 0.0 { 1.0 } else { -1.0 };
                 let a = plan.limits.lateral(speed, g_eff) * tyre_grip_now + G * det64::sin(bank) * into;
-                let v_turn = (js::max(0.5, a * (1.0 - share)) / line_k.abs()).sqrt();
+                let v_line = if wide > LINE_WIDE_M { (js::max(0.5, a * (1.0 - share)) / line_k.abs()).sqrt() } else { f64::INFINITY };
+                // ... and the turn it must make to stay on the road at all: held out wide (a car alongside, a pass)
+                // it follows the road's own bend, tighter than a line that uses the road's width
+                let drift = (vx * t.at(&t.rx, p.s) + vz * t.at(&t.rz, p.s)) / js::max(1.0, speed);
+                let k_road = if off_line > ROAD_WIDE_M { self.road_hold_curvature(t, p.s, p.lateral_m, line_k, drift) } else { 0.0 };
+                let v_road = if k_road > 1e-4 { (js::max(0.5, a) / k_road).sqrt() } else { f64::INFINITY };
+                let v_turn = js::min(v_line, v_road);
                 if v_turn < v_target {
                     v_target = v_turn;
                     pedal_ff = 0.0;
@@ -606,7 +650,15 @@ impl AiDriverState {
                     // circle on its yaw rate's lateral pull), never less than LINE_BRAKE_MIN_SHARE of its braking:
                     // braked to the full mid-bend, its fronts went past their peak and it ran 3-4 m wider still
                     if cap >= v_target {
-                        let pull = js::min(1.0, speed * v.angular_velocity.y.abs() / a);
+                        // (held to the road, at least the pull of the road's bend where it is, which its yaw rate
+                        // falls short of while its fronts are past their peak)
+                        let need = if v_road < v_line {
+                            let kb = into * t.at(&t.kappa, p.s);
+                            speed * speed * js::max(0.0, kb / js::max(0.5, 1.0 - kb * into * p.lateral_m)) / js::max(0.5, a)
+                        } else {
+                            0.0
+                        };
+                        let pull = js::min(1.0, js::max(need, speed * v.angular_velocity.y.abs() / a));
                         line_brake_cap = js::max(LINE_BRAKE_MIN_SHARE, (1.0 - pull * pull).sqrt());
                     }
                 }
