@@ -333,7 +333,7 @@ impl VehiclePhysics {
         let mut rear = q * (cl_a * (1.0 - balance) + d_cl_a_rear * open + cool.cl_a_rear);
         let mut cd_a = map.cd_a * cd_mult + d_cd_a * open + cool.cd_a;
         // The wings' angle-of-attack offsets (body pitch included), split to the axles by their position
-        for wing in &self.wings {
+        for wing in self.wings.iter() {
             let s = &wing.spec;
             let aoa = s.angle_deg + pitch_delta;
             let fd = q * wing.aoa_cl.evaluate(aoa) * s.area;

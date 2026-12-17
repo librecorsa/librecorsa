@@ -37,10 +37,21 @@
 //! | aston-vantage-gte | ×1.15 | ×0.92 | 5700 | 3750 |
 //! | lc-lmdh | ×0.95 | ×1.00 | config's | 6400 |
 //! | bmw-m6-gt3 | ×1.15 | ×1.00 | 4600 | 4046 |
-//! | oreca-07 | config's | config's | 5500 | 3900 |
+//! | oreca-07 | ×0.965 | config's | 5500 | 3900 |
 //!
 //! The scales put each car's limit lap 0.5–1.5 % under the real IMSA qualifying pole of its class, on the mean of
-//! Sebring, Watkins Glen, Road America and VIR.
+//! Sebring, Watkins Glen, Road America and VIR. The Oreca's is fitted to its lap ratio to the AMG instead (below).
+//!
+//! **Tyre load curve** ([`tyre_load_curve`], applied by [`apply_grip_and_brakes`] before the grip scale): every dry
+//! compound's `dyCurve` and `dxCurve`, front and rear override, past a knee load follow `μ(knee) · (Fz / knee)^p`:
+//!
+//! | Car | Knee (N) | Power p | Config's power, 6–10 kN | μ across at 4 / 6 / 10 kN with the grip scale (config's) |
+//! |---|---|---|---|---|
+//! | oreca-07 | 4000 | −0.07 | −0.39 | 1.62 / 1.58 / 1.52 (1.68 / 1.48 / 1.21) |
+//!
+//! The LMDh's and the AMG's tyres run −0.19 and −0.22 there, 1.52 and 1.55 at 10 kN; the Oreca's fit stays under
+//! the LMDh's to about 9.9 kN and 0.3 % over it at 10 kN. Its power is flatter than either's: at −0.20 from 4 kN with
+//! no lateral scale, Daytona and Sebring sit at 0.911, Watkins Glen and Road America 0.003 over their windows.
 //!
 //! **Mass** ([`chassis_mass_kg`], applied by [`apply_mass`]) with the driver and no fuel, in place of the config's; the
 //! inertias scale with it:
@@ -70,13 +81,21 @@
 //! |---|---|---|---|---|
 //! | oreca-07 | 2.0 | 0.18 | 36.99 % | 5.79 m², 36.7 %, 6.6 (config's 3.79 m², 36.5 %, 5.5) |
 //!
-//! The Oreca's is an **interim fit** (this model's own, 16 Dec 2026): IMSA's mandatory sprint kit, which the config does
-//! not carry (its `balanced` is the low-drag shape). With the 5500 Nm brakes, against the AMG in the same tool, its lap
-//! ratio lands Daytona 2026 qualifying (file line, ρ 1.197) and Sebring within ±0.010 of the real LMP2/GTD gap, with
-//! the trap 294.6 km/h against the real 295.2 (from 312.5). Watkins Glen and Road America stay about 1.5 % slow of the
-//! real gap (ratio 0.013–0.017 over it, from 0.033–0.041); more kit lift would close them only at an L/D the real car
-//! does not have, so the residual is left open: its suspected cause is the Oreca's tyre load sensitivity and its
-//! high-speed grip, not its aero. Known difference kept: the car runs its own data's rev limit and mass, not IMSA's
+//! The Oreca's is **this model's own fit** (16-17 Dec 2026): IMSA's mandatory sprint kit, which the config does not
+//! carry (its `balanced` is the low-drag shape), with the 5500 Nm brakes, its tyre load curve and its 3.5 % lateral
+//! scale. Its limit lap over the AMG's in the same tool (Daytona: the file line, ρ 1.197; the others: verdict's
+//! file-and-sim-path mean, ρ 1.16; 30 kg of fuel) against the real LMP2/GTD gap, each ±0.010:
+//!
+//! | | Daytona | Sebring | Watkins Glen | Road America |
+//! |---|---|---|---|---|
+//! | Real gap | 0.920 | 0.92 | 0.89 | 0.90 |
+//! | Kit and brakes | 0.917 | 0.918 | 0.918 | 0.924 |
+//! | With the tyre fit | 0.910 | 0.911 | 0.897 | 0.909 |
+//!
+//! The Daytona trap stays 293.8 km/h (real 295.2) and the `low` package's at Le Mans 317.6 (1.9 km from 160 km/h). The
+//! fit sits at the edges: on a flat calculation Daytona, Sebring and Road America move together under every factor
+//! tried (grip, lift, drag, mass, power, the load curve), so a 0.02 gap between Daytona and Road America is met only at
+//! the window's edges. Known difference kept: the car runs its own data's rev limit and mass, not IMSA's
 //! 8000 rpm in gears 1–5 (8500 in 6th) and 950 kg, which would cost it about 0.3 s at Daytona and 0.1–0.5 s at Sebring.
 //!
 //! **TS parity, no factor** ([`ts_parity`]): the cars checked on V4 against the TS model (V3, bit for bit its port) with
@@ -139,6 +158,8 @@ use lc_sim::config::{CarPhysicsConfig, HeightRef, LutPoints, WingData, WingName,
 use lc_sim::vehicle::FFB_REFERENCE_NM;
 use lc_sim::v4::thermal_v4::CureParams;
 
+use lc_math::det64;
+
 use crate::fuel::FuelFlow;
 
 /// The physics model car `car_id` runs: a car drawn as another but driven on that car's physics (the game's `physics` of a
@@ -162,6 +183,8 @@ pub struct AppliedCalibration {
     pub mass_kg: Option<f64>,
     /// The friction scales over the config's dry compounds.
     pub grip: Option<GripScale>,
+    /// The dry compounds' peak friction past a load, in place of the config's curve there.
+    pub load_curve: Option<LoadCurve>,
     /// `brakes.maxTorqueNm`.
     pub brake_torque_nm: Option<f64>,
     /// The compounds with their own curing law.
@@ -186,6 +209,7 @@ impl AppliedCalibration {
                 physics_model,
                 mass_kg: chassis_mass_kg(id),
                 grip: grip_scale(id),
+                load_curve: tyre_load_curve(id),
                 brake_torque_nm: brake_torque_nm(id),
                 cure_compounds: cure_laws(id).into_iter().map(|(c, _)| c).collect(),
                 fuel_flow: fuel_flow(id),
@@ -200,12 +224,12 @@ impl AppliedCalibration {
     /// Any value was applied.
     #[must_use]
     pub fn any(&self) -> bool {
-        self.mass_kg.is_some() || self.grip.is_some() || self.brake_torque_nm.is_some() || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.drag_scale.is_some()
+        self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.drag_scale.is_some()
             || self.aero_kit.is_some()
     }
 
-    /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, brakeTorqueNm, cureCompounds,
-    /// fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, tsParity}`, a value not applied as `null`. `tsParity` is
+    /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, loadCurve: {kneeN, exponent},
+    /// brakeTorqueNm, cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, tsParity}`, a value not applied as `null`. `tsParity` is
     /// true for a car checked at the TS model's pace with nothing applied, so `calibrated: false` there is a result.
     #[must_use]
     pub fn to_json(&self) -> lc_sim::serde_json::Value {
@@ -221,6 +245,7 @@ impl AppliedCalibration {
             "massKg": self.mass_kg,
             "lateral": self.grip.map(|g| g.lateral),
             "longitudinal": self.grip.map(|g| g.longitudinal),
+            "loadCurve": self.load_curve.map(|c| lc_sim::serde_json::json!({"kneeN": c.knee_n, "exponent": c.exponent})),
             "brakeTorqueNm": self.brake_torque_nm,
             "cureCompounds": self.cure_compounds.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>(),
             "fuelFlow": flow,
@@ -295,9 +320,72 @@ pub fn grip_scale(car_id: &str) -> Option<GripScale> {
         // poles (IMSA 2022–24, dry, the AMG's) about 0.7 % under them on the mean, at its real weight, beside the AMG's
         // 0.8 %; the brake torque carries its braking
         "bmw-m6-gt3" => (1.15, 1.00),
+        // With its load curve ([`tyre_load_curve`]): 3.5 % less across sets its lap ratios to the AMG at Daytona and
+        // Sebring inside the real LMP2/GTD gap (the curve alone runs both 0.015 quick of it). This model's own fit
+        "oreca-07" => (0.965, 1.00),
         _ => return None,
     };
     Some(GripScale { lateral, longitudinal })
+}
+
+/// A car's V4 tyre load sensitivity past a knee load, on its config's dry compounds: from the knee up, the peak friction
+/// of every `dyCurve` and `dxCurve` follows `μ(knee) · (Fz / knee)^exponent`; below it the curve is the config's. A
+/// compound without curves keeps its own law.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LoadCurve {
+    /// The load (N) from which the curve is replaced.
+    pub knee_n: f64,
+    /// The power of the load the peak friction follows past the knee (negative: less friction a newton).
+    pub exponent: f64,
+}
+
+/// Car `car_id`'s tyre load curve past its knee on V4 ([`LoadCurve`]), applied before its grip scale.
+#[must_use]
+pub fn tyre_load_curve(car_id: &str) -> Option<LoadCurve> {
+    match physics_model(car_id) {
+        // The config's prototype medium loses friction past 4 kN about twice as fast as the LMDh's and the AMG's tyres
+        // (power −0.39 against −0.19 and −0.22 from 6 to 10 kN; 1.21 at 10 kN against their 1.52 and 1.55), so the car
+        // gained nothing for its downforce in fast corners: with its kit and brakes its lap ratios to the AMG met the
+        // real LMP2/GTD gap at Daytona and Sebring but ran 0.028 (Watkins Glen) and 0.024 (Road America) slow of it,
+        // and no grip, lift, drag, mass or power factor moved those two apart from the others. Power −0.07 from 4 kN
+        // (with the 3.5 % lateral scale, under the LMDh's tyre to about 9.9 kN) brings all four inside.
+        // This model's own fit
+        "oreca-07" => Some(LoadCurve { knee_n: 4000.0, exponent: -0.07 }),
+        _ => None,
+    }
+}
+
+/// `points` (load N, friction) past `c.knee_n` on `c`'s power law from the curve's own value at the knee (linear
+/// between points, the last point's past the end, as the curve is read).
+fn reshape_points(points: &mut Option<LutPoints>, c: LoadCurve) {
+    let Some(p) = points.as_mut() else { return };
+    let at_knee = match p.iter().position(|q| q[0] >= c.knee_n) {
+        Some(0) => p[0][1],
+        Some(i) => {
+            let (a, b) = (p[i - 1], p[i]);
+            a[1] + (b[1] - a[1]) * (c.knee_n - a[0]) / (b[0] - a[0])
+        }
+        None => return,
+    };
+    for q in p.iter_mut().filter(|q| q[0] > c.knee_n) {
+        q[1] = at_knee * det64::powf(q[0] / c.knee_n, c.exponent);
+    }
+}
+
+/// Car `car_id`'s tyre load curve ([`tyre_load_curve`]) on `config`'s dry compounds, front and rear override.
+fn apply_load_curve(car_id: &str, config: &mut CarPhysicsConfig) {
+    let Some(c) = tyre_load_curve(car_id) else { return };
+    for (compound, data) in &mut config.tyre_compounds {
+        if is_wet_weather(*compound) {
+            continue;
+        }
+        reshape_points(&mut data.model_data.dy_curve, c);
+        reshape_points(&mut data.model_data.dx_curve, c);
+        if let Some(m) = data.rear_override.as_mut().and_then(|r| r.model_data.as_mut()) {
+            reshape_points(&mut m.dy_curve, c);
+            reshape_points(&mut m.dx_curve, c);
+        }
+    }
 }
 
 /// Car `car_id`'s brake torque on V4 (`brakes.maxTorqueNm`), in place of its config's.
@@ -314,7 +402,7 @@ pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
         // the AMG at 250 km/h, where both stop on torque rather than grip
         "bmw-m6-gt3" => Some(4600.0),
         // With the aero kit's load ([`aero_kit`]) the config's 3900 Nm stopped it on torque, not grip, near 2.3 g from
-        // the top of the Daytona straight; 5500 Nm lets the tyres set the stop there. Part of the kit's interim fit
+        // the top of the Daytona straight; 5500 Nm lets the tyres set the stop there. Part of the kit's fit
         "oreca-07" => Some(5500.0),
         _ => None,
     }
@@ -422,7 +510,7 @@ const KIT_OFF_BELOW_DEG: f64 = 70.0;
 #[must_use]
 pub fn aero_kit(car_id: &str) -> Option<AeroKit> {
     match physics_model(car_id) {
-        // IMSA's sprint kit on the Oreca: an interim fit, this model's own (the module's **Aero kit**)
+        // IMSA's sprint kit on the Oreca: this model's own fit (the module's **Aero kit**)
         "oreca-07" => Some(AeroKit { cl_a: 2.0, cd_a: 0.18, front_share: 0.3699 }),
         _ => None,
     }
@@ -498,10 +586,12 @@ fn apply_drag(car_id: &str, config: &mut CarPhysicsConfig) {
     }
 }
 
-/// Car `car_id`'s V4 grip scales, brake torque, drag and aero kit on `config`: every dry compound's friction across and
-/// along (front, and the rear override's own), the FFB reference with the lateral, the drag ([`drag_scale`]) and the kit
-/// ([`aero_kit`]). A car not listed is left as it is.
+/// Car `car_id`'s V4 tyre load curve, grip scales, brake torque, drag and aero kit on `config`: every dry compound's
+/// curve past its knee ([`tyre_load_curve`]) and friction across and along (front, and the rear override's own), the
+/// FFB reference with the lateral, the drag ([`drag_scale`]) and the kit ([`aero_kit`]). A car not listed is left as it
+/// is.
 pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
+    apply_load_curve(car_id, config);
     if let Some(k) = grip_scale(car_id) {
         for (compound, data) in &mut config.tyre_compounds {
             if is_wet_weather(*compound) {

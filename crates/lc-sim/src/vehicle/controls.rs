@@ -259,7 +259,18 @@ impl VehiclePhysics {
         let by_spin = sched.upshift_while_spinning
             && self.gear < top_gear
             && self.road_rpm(self.gear + 1, None) >= sched.lug_rpm + sched.downshift_margin_rpm;
-        let engine_rpm = if self.clutch_engagement >= 0.99 {
+        // V4: the clutch is closed for the box once the engine turns with the driven side in this gear (within 5 %: a
+        // ratio step is 8 % or more, and a clutch under full torque runs up to about 2 % over its driven side), not as
+        // soon as it is home. A quick box's shift ends with the engine still at the gear before's speed, which the
+        // clutch then pulls down over a few hundredths of a second; read as this gear's speed, it would ask for the
+        // next gear at once
+        let closed = self.clutch_engagement >= 0.99
+            && (self.model != PhysicsModel::V4 || {
+                let rpm = self.rpm();
+                let driven_rpm = (self.driven_omega() * self.total_ratio()).abs() * RADS2RPM;
+                (rpm - driven_rpm).abs() < 0.05 * js::max(rpm, driven_rpm)
+            });
+        let engine_rpm = if closed {
             js::min(self.rpm(), if by_spin { f64::INFINITY } else { road * 1.3 })
         } else {
             road
