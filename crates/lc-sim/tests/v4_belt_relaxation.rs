@@ -3,7 +3,8 @@
 //! alone, V4 lagged 1.6–5.5 times longer than the TS model's length at small slip (the KA100 ran wide off Spielberg's
 //! kerbs where V3 held on). The belt's lateral and roll springs are now tied so that, at each corner's static load and
 //! small slip, V4's tread plus belt is the TS model's length, the belt keeping at least a quarter of it, its lateral
-//! mode at most 250 Hz.
+//! mode at most 250 Hz. Off the static load, on the same springs, V4's length stays within 0.7–1.4× the TS model's
+//! from half to twice the load (it grows faster with the load: at twice it is the longer, never the stiffer).
 //!
 //! Every brush tyre of the built-in cars and the exported fleet (`$LC_SIM_ORACLE_DIR/fleet`, else
 //! `target/lc-sim-oracle/fleet`; skipped without it unless `LC_SIM_REQUIRE_FLEET` is set): the tie is there, V4's
@@ -68,6 +69,19 @@ fn check(id: &str, cfg: &CarPhysicsConfig) {
             let want = r.ts_m.max(r.tread_m + 0.25 * r.ts_m);
             assert!((r.v4_m - want).abs() <= 1e-9 * want, "{id} {corner}: V4 relaxes over {} m, the TS model over {} m", r.v4_m, r.ts_m);
         }
+        // Off the static load the springs stay where the tie set them: the length against the TS model's at half and
+        // twice the load
+        let mut line = format!("{id:<18} {corner:<5} V4 tied / TS");
+        for share in [0.5, 1.0, 2.0] {
+            let a = c.v4_belt_relaxation_at(i, share).unwrap_or_else(|| panic!("{id} {corner}: no tie at {share}×"));
+            assert!(a.v4_m.is_finite() && a.ts_m.is_finite(), "{id} {corner}: not finite at {share}× load");
+            // V4's length grows with the load through the cornering stiffness, the TS model's through its load gain:
+            // they part off the static load, but by at most two fifths
+            let ratio = a.v4_m / a.ts_m;
+            assert!((0.7..=1.4).contains(&ratio), "{id} {corner}: at {share}× load V4 relaxes over {ratio:.2}× the TS model's length");
+            line.push_str(&format!(" | {share}×: {:>3.0} / {:>3.0} mm ({:.2}, untied {:.2})", a.v4_m * 1e3, a.ts_m * 1e3, a.v4_m / a.ts_m, a.v4_untied_m / a.ts_m));
+        }
+        println!("{line}");
     }
 }
 

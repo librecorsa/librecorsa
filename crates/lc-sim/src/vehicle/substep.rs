@@ -177,19 +177,19 @@ fn sectors_f64(s: &[f32; 16]) -> [f64; 16] {
 pub struct BeltRelaxationReport {
     /// The tyre data's relaxation length (m).
     pub data_m: f64,
-    /// The TS model's at the static load and small slip (m).
+    /// The TS model's at the load read and small slip (m).
     pub ts_m: f64,
     /// The tread's own (the patch half-length, at least V4's floor) (m).
     pub tread_m: f64,
-    /// V4's whole relaxation length there, the tread's plus the belt's, from the sidewall rule alone (m).
+    /// V4's whole relaxation length at that load, the tread's plus the belt's, from the sidewall rule alone (m).
     pub v4_untied_m: f64,
-    /// V4's whole relaxation length there, the belt tied (m).
+    /// V4's whole relaxation length at that load, the belt tied at the static one (m).
     pub v4_m: f64,
     /// The scale on the belt's lateral and roll springs.
     pub scale: f64,
     /// The lateral mode's frequency, untied and tied (Hz).
     pub lateral_hz: [f64; 2],
-    /// The static load (N) and the small-slip cornering stiffness there (N/rad).
+    /// The load read (N) and the small-slip cornering stiffness there (N/rad).
     pub fz_n: f64,
     pub cornering_stiffness: f64,
 }
@@ -199,28 +199,38 @@ impl VehiclePhysics {
     /// `None` for a tyre with no brush data or no usable relaxation length.
     #[must_use]
     pub fn v4_belt_relaxation(&self, i: usize) -> Option<BeltRelaxationReport> {
+        self.v4_belt_relaxation_at(i, 1.0)
+    }
+
+    /// As [`Self::v4_belt_relaxation`], at `load_share` times the static load: the belt's springs as the tie sets them
+    /// (at the static load), the tread, the cornering stiffness and the TS model's length at this load.
+    #[must_use]
+    pub fn v4_belt_relaxation_at(&self, i: usize, load_share: f64) -> Option<BeltRelaxationReport> {
         let w = self.wheels.get(i)?;
         let ax_i = if w.is_front { 0 } else { 1 };
         let tyre = &self.tyre_by_compound[self.tyre_index].1[ax_i];
         let bt = tyre.brush.as_ref()?;
         let geo = if w.is_front { &tyre.data.front } else { &tyre.data.rear };
-        let fz = self.static_corner_load(w.is_front);
+        let fz_static = self.static_corner_load(w.is_front);
         let rate = self.tyre_vertical_rate(w);
-        let t = v4_belt_relaxation_tie(tyre, bt, fz, geo.radius, rate)?;
+        let t = v4_belt_relaxation_tie(tyre, bt, fz_static, geo.radius, rate)?;
         let opt = tyre.data.pressure_data.optimal_psi;
         let belt = |tie| v4_belt(geo.radius, geo.rim_radius, geo.width, self.axles[ax_i].unsprung_mass, opt, opt, rate, tyre.data.model_data.vertical_damping, tie).0;
         let (untied, tied) = (belt(None), belt(Some(t)));
+        // The tread, the cornering stiffness and the loaded radius at this load, on the springs set at the static one
+        let fz = load_share * fz_static;
+        let at = v4_belt_relaxation_tie(tyre, bt, fz, geo.radius, rate)?;
         let tread = js::max(lc_track::enveloping::patch_half_length_m(geo.radius, fz / rate), V4_MIN_RELAXATION_M);
         Some(BeltRelaxationReport {
             data_m: bt.relaxation_length,
             ts_m: brush_relaxation_length(bt, fz, 0.0),
             tread_m: tread,
-            v4_untied_m: tread + t.cornering_stiffness * untied.lateral_compliance_m_per_n(t.loaded_radius_m),
-            v4_m: tread + t.cornering_stiffness * tied.lateral_compliance_m_per_n(t.loaded_radius_m),
+            v4_untied_m: tread + at.cornering_stiffness * untied.lateral_compliance_m_per_n(at.loaded_radius_m),
+            v4_m: tread + at.cornering_stiffness * tied.lateral_compliance_m_per_n(at.loaded_radius_m),
             scale: tied.k0[1] / untied.k0[1],
             lateral_hz: [untied.lateral_frequency_hz(), tied.lateral_frequency_hz()],
             fz_n: fz,
-            cornering_stiffness: t.cornering_stiffness,
+            cornering_stiffness: at.cornering_stiffness,
         })
     }
 }
