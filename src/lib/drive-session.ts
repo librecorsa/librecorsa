@@ -359,7 +359,7 @@ import { CLIP_SOUND_PREROLL_S, clipFrameCount, clipSampleCount, type ClipSink } 
 import { ClipSampleWindow, mixTapAvailable, startMixTap, type MixTap } from "@/lib/replay-clip/clip-tap";
 import { PitStopManager, repairS } from "@/lib/sim/pit/pit-stop";
 import { withPlayerPit } from "@/lib/broadcast/player-pit";
-import { pitBoxIndex, qualifyingPlacement } from "@/lib/sim/pit/ai-pit";
+import { BoxHold, pitBoxIndex, qualifyingPlacement } from "@/lib/sim/pit/ai-pit";
 import { createPitBoxVisual } from "@/lib/render/pit-box-visual";
 import { createPitGuideVisual } from "@/lib/render/pit-guide-visual";
 import { pitGuideWanted } from "@/lib/sim/pit/pit-guide";
@@ -4380,6 +4380,8 @@ export class DriveSession {
     };
     /** A room's qualifying placed the car in this box (`placeForQualifying`): the crew's box until the session ends */
     let qualifyingBox: { slot: number; count: number } | null = null;
+    /** The car stands where `placeForQualifying` put it in its box: held on the brake until the driver gives throttle */
+    const boxHold = new BoxHold();
     this.placeForQualifying = (slot, count) => {
       if (disposed) return;
       const lane = pitStop.lane;
@@ -4387,6 +4389,7 @@ export class DriveSession {
       if (place.kind === "box" && lane && physics.restorePose) {
         const box = lane.boxes[place.index];
         qualifyingBox = { slot, count };
+        boxHold.held = true;
         pitStop.boxIndex = place.index;
         physics.restorePose({ x: box.x, z: box.z, yawRad: box.yawRad, speedMs: 0, s: lane.trackSAt(box.laneM), pitLane: true });
         return;
@@ -5755,6 +5758,7 @@ export class DriveSession {
       jumpWatch.reset();
       // (a tow under way ends with the run: `pitStop.reset` below lets the car go)
       immobile.reset();
+      boxHold.held = false;
       immobileNow = null;
       tow.cancel();
       retireAsk.reset();
@@ -8462,6 +8466,8 @@ export class DriveSession {
             }
           }
         }
+        // (a car put down in its qualifying box stays there until the driver gives throttle: `BoxHold`)
+        boxHold.filter(inputs, physics.aiAutopilot);
         const rollingPaceMs =
           !physics.telemetry.pitLane && physics.telemetry.race?.phase === "racing"
             ? physics.telemetry.race.rollingFormation?.paceMs

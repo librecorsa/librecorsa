@@ -273,3 +273,25 @@ export function qualifyingPlacement(
   if (lane && lane.boxes.length > 0) return { kind: "box", index: Math.min(lane.boxes.length - 1, pitBoxIndex(lane, own, Math.max(1, count))) };
   return { kind: "grid", slot: own % Math.max(1, gridSlots) };
 }
+
+/** A car held in its box goes once the driver's throttle is past this (0..1) */
+export const BOX_HOLD_RELEASE_THROTTLE = 0.05;
+
+/**
+ * A car put down standing in its box (`qualifyingPlacement`) stays there until the driver gives throttle: the brake held
+ * on for them. Pit lanes are not level (most boxes stand on 1-5 %), and once the crew's tyre change let the car go
+ * (~3 s) one on 2.7 % rolled a metre in three seconds with nobody at the wheel. The autopilot taking the car lets it go
+ */
+export class BoxHold {
+  held = false;
+
+  /** This frame's pedals, the brake held on while the car is held */
+  filter(inputs: { throttle: number; brake: number }, autopilot = false): void {
+    if (!this.held) return;
+    if (inputs.throttle > BOX_HOLD_RELEASE_THROTTLE || autopilot) {
+      this.held = false;
+      return;
+    }
+    inputs.brake = Math.max(inputs.brake, 1);
+  }
+}
