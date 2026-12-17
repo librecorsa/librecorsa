@@ -42,8 +42,11 @@ export interface V4FieldSession {
   readonly controller: V4DriveController;
   /** V4 runs and has car 0 */
   readonly ready: boolean;
-  /** How far car 0's drawn pose was carried forward (s) */
-  readonly drawnLeadS: number;
+  /**
+   * How far the poses last read from the pose frames are carried forward to the frame's time (s), worked out at the call
+   * (`V4PlaySession.polledLeadS`)
+   */
+  polledLeadS(): number;
   /** Car 0's pose is the car as last placed (`V4PlaySession.carPoseLive`) */
   readonly carPoseLive: boolean;
 }
@@ -144,6 +147,8 @@ export class V4FieldLink implements V4FieldPort {
    * pose publish (one from before is of the race that no longer happened); -1 none
    */
   private fieldFrom = -1;
+  /** The field's poses' lead this frame (`leadS`) */
+  private leadNow = 0;
   private readonly writeTargets = (c: FieldCommandView): void => {
     for (let i = 0; i < MAX_GRID_CARS; i++) {
       const cap = i === 0 ? NaN : this.capMs[i];
@@ -160,8 +165,13 @@ export class V4FieldLink implements V4FieldPort {
     private readonly log: Pick<Console, "info" | "warn"> = console
   ) {}
 
+  /**
+   * How far the field's poses are carried forward to the frame's time (s): taken in `frame()`, after the frame's command
+   * went and before the field's cars read the poses, so it is the lead of the poses they draw. (Not car 0's drawn lead:
+   * that is of the last draw's pose to the last draw's time, which put every field car a frame behind)
+   */
   get leadS(): number {
-    return this.session()?.drawnLeadS ?? 0;
+    return this.leadNow;
   }
 
   pose(slot: number): V4FieldPose | null {
@@ -238,6 +248,7 @@ export class V4FieldLink implements V4FieldPort {
     this.pump();
     if (this.disposed) return;
     const play = this.session();
+    this.leadNow = play?.ready ? play.polledLeadS() : 0;
     const t = play?.ready ? play.controller.transport : null;
     if (!t) return;
     if (!this.snapshotsAsked && !this.snapshotsPrepared) {

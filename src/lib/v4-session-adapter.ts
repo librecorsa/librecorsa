@@ -893,6 +893,23 @@ export class V4PlaySession {
     return this.leadS;
   }
 
+  /**
+   * How far the poses last read from the pose frames (by whichever reader polled them) are carried forward to the
+   * frame's time (s), worked out again at the call and polling nothing: for what draws those poses after this frame's
+   * command went (the field's cars, posed in the frame's sim step), which `drawnLeadS` is not. That is the lead of the
+   * last draw's pose to the last draw's time, so a car drawn by it shows where it was a frame ago, each frame moved on by
+   * the frame before's length (uneven frames: back and forth). The drawn car's own reading (`drawnLeadS`) is kept
+   */
+  polledLeadS(): number {
+    const drawnLead = this.leadS;
+    const drawnOwn = this.poseOwn;
+    this.takePoseLag();
+    const lead = this.leadS;
+    this.leadS = drawnLead;
+    this.poseOwn = drawnOwn;
+    return lead;
+  }
+
   /** Car 0's pose in the pose frames is the car as last placed (no spawn on its way, none waiting to be read) */
   get carPoseLive(): boolean {
     return this.ready && !this.poseHidden && this.poseBarrier === null;

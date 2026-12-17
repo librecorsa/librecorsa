@@ -27,7 +27,7 @@ setActiveTrack(id, JSON.parse(readFileSync(new URL(`../../public/tracks/${id}/tr
 const track = getActiveTrackData(1200);
 
 /** A fake V4 session: `has` lists the world calls this sim has; every call is logged in order */
-function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(), results: Record<string, number | Float32Array> = {}) {
+function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(), results: Record<string, number | Float32Array> = {}, session0: Partial<V4FieldSession> & { drawnLeadS?: number } = {}) {
   const calls: string[] = [];
   /** `ai_plan_limits` asks, kept apart (the call orders below are the field's own) */
   const limitAsks: number[] = [];
@@ -62,7 +62,7 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
       calls.push(`spawn(${slot})`);
     },
   };
-  const session: V4FieldSession = { controller: controller as unknown as V4DriveController, ready: true, drawnLeadS: 0, carPoseLive: true };
+  const session: V4FieldSession = { controller: controller as unknown as V4DriveController, ready: true, polledLeadS: () => 0, carPoseLive: true, ...session0 };
   const quiet = { info: () => undefined, warn: (...a: unknown[]) => void warned.push(a.map(String).join(" ")) };
   return { calls, warned, view, limitAsks, commands: () => commands, link: new V4FieldLink(() => session, track, quiet) };
 }
@@ -107,6 +107,22 @@ async function main(): Promise<void> {
     link.dispose();
     await settle();
     check("4. each spawned car retired", calls.filter((c) => c.startsWith("retire_car")).length === 2, calls.join());
+  }
+
+  // 4b. The field's cars are drawn at the frame's time: their poses' lead is worked out in the field's frame, for the
+  // poses they read then (`polledLeadS`), not car 0's drawn lead (that of the last draw's pose to the last draw's time,
+  // which drew every field car a frame behind: each frame moved on by the frame before's length, back and forth)
+  {
+    let polled = 0.0042;
+    let asked = 0;
+    const { link } = rig(ALL, new Set(), {}, { drawnLeadS: 0.0123, polledLeadS: () => (asked++, polled) });
+    link.frame();
+    check("4b. the lead is the polled poses' at the field's frame", link.leadS === 0.0042 && asked === 1, `${link.leadS} (${asked} asked)`);
+    polled = 0.0171;
+    check("4b. read once a frame: the cars' reads in the frame all get the frame's", link.leadS === 0.0042 && link.leadS === 0.0042 && asked === 1, `${link.leadS}`);
+    link.frame();
+    check("4b. the next frame's is the next frame's", link.leadS === 0.0171 && asked === 2, `${link.leadS}`);
+    link.dispose();
   }
 
   // 5. A sim without the field's AI line (build 8): cars spawned, no driver, none put back; the missing call told once
