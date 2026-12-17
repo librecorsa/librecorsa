@@ -119,6 +119,26 @@ const AI_ABS_V4_KP: f64 = 0.3;
 const AI_ABS_V4_KI: f64 = 10.0;
 const AI_ABS_V4_FLOOR: f64 = 0.2;
 
+/// The share of its tyres' grip a V4 driver loses before its pace feels it (this model's own; its line guard reads
+/// every bit). Read whole, the 0-3 % a field's tyres move through on a start changed every car's pace, and on a 20-car
+/// Istanbul start one car ran into another at 3.4 m/s.
+const TYRE_GRIP_UNFELT: f64 = 0.01;
+
+/// V4: its tyres' grip (heat, pressure and wear: `condition_grip`), each axle's two wheels weighted by their load,
+/// the weaker axle's; none while an axle is off the ground. The driver reads it against its tyres' grip as it first
+/// drove ([`AiDriverState::tyre_grip_ref`]), the state its plan's g-g-v table was measured from (a car on blankets
+/// starts in its window, a cold one below it), and never above 1, so it only ever slows for it. Held at one steer at
+/// 41 m/s an AMG GT3's lateral fell from 1.83 g to 1.68 g in 38 s as its loaded front reached 143 °C and 0.90 of its
+/// grip, and on a 100 m ring at the plan's speed it ran 1.5 m wide of its line.
+fn tyre_condition_grip(w: &[WheelState; 4]) -> Option<f64> {
+    let axle = |a: usize, b: usize| {
+        let fz = w[a].fz + w[b].fz;
+        if fz > 1.0 { Some((w[a].fz * w[a].condition_grip + w[b].fz * w[b].condition_grip) / fz) } else { None }
+    };
+    let g = js::min(axle(0, 1)?, axle(2, 3)?);
+    if g.is_finite() && g > 0.0 { Some(g) } else { None }
+}
+
 /// The AI driver's own ABS: each wheel's brake share this step from its slip, `state` carried step to step (start at
 /// 1). V3's, as the TS driver's: a wheel past [`ABS_LOCK`] of its peak brake slip bleeds at 25/s, else it builds at
 /// 8/s. V4's: a PI on the wheel's slip against [`AI_ABS_V4_TARGET`] of its peak ([`AI_ABS_V4_TARGET_REAR`] at the
@@ -174,6 +194,8 @@ pub struct AiDriverState {
     /// or off the road, slows until it can turn back onto it, as a driver lifts when the car won't make the corner; the
     /// V3 drivers run the plan's speeds, as their digests lock).
     pub slows_for_its_line: bool,
+    /// Its tyres' grip as it first drove ([`tyre_condition_grip`]; 0 until then), kept through a reset.
+    pub tyre_grip_ref: f64,
 }
 
 /// What [`AiDriverState::traffic`] makes of the cars around: the lane to aim for and the speed to hold.
@@ -203,6 +225,7 @@ impl AiDriverState {
             own_traffic: true,
             gives_up_closed_passes: false,
             slows_for_its_line: false,
+            tyre_grip_ref: 0.0,
         }
     }
 
@@ -507,12 +530,25 @@ impl AiDriverState {
         // In dirty air the downforce lost is grip lost: the speeds it can carry fall with the root of the grip left,
         // the share of its grip that is downforce at this speed read off its own limits
         let df_lost = 1.0 - v.aero_wake.total_downforce_multiplier;
+        // On V4 its speeds fall with the root of its tyres' grip now against as it first drove
+        // ([`tyre_condition_grip`]) past the first [`TYRE_GRIP_UNFELT`] of it, and its line guard's limit with all of it
+        let tyre_grip_now = match tyre_condition_grip(w) {
+            Some(g) if v.model == PhysicsModel::V4 => {
+                if self.tyre_grip_ref <= 0.0 {
+                    self.tyre_grip_ref = g;
+                }
+                js::clamp(g / self.tyre_grip_ref, 0.5, 1.0)
+            }
+            _ => 1.0,
+        };
+        let tyre_grip = js::min(1.0, tyre_grip_now + TYRE_GRIP_UNFELT);
         let pace = if df_lost > 0.0 && df_lost.is_finite() {
             let aero_share = js::max(0.0, 1.0 - plan.limits.lateral(0.0, G) / plan.limits.lateral(speed, G));
             self.cfg.skill * js::max(0.5, 1.0 - aero_share * df_lost).sqrt()
         } else {
             self.cfg.skill
         };
+        let pace = if tyre_grip < 1.0 { pace * tyre_grip.sqrt() } else { pace };
         let alien = js::clamp((self.cfg.skill - 0.95) / 0.1, 0.0, 1.0);
         let lead = js::max(3.0, speed * 0.15);
         let v0 = sample_grid(&plan.v_open, p.s + lead, plan.ds) * pace;
@@ -539,10 +575,13 @@ impl AiDriverState {
             pedal_ff = 0.0;
         }
         // Off its line on the outside of a bend, it slows to the speed its line's tightest curvature ahead (up to the
-        // point it steers for) allows on its grip here (the plan's own limit: the table at its grip share, a
-        // compression's extra load and the banking) less a share kept for the turn back, which grows with how wide it
+        // point it steers for) allows on its grip here (the plan's own limit: the table at its grip share on its tyres'
+        // grip now, a compression's extra load and the banking) less a share kept for the turn back, which grows with how wide it
         // is. That is the corner's own speed at its limit, never its pace past it, and never less than
-        // √(1 − LINE_REJOIN_SHARE_MAX) of it: once there it holds, with no feed-forward of the plan's own
+        // √(1 − LINE_REJOIN_SHARE_MAX) of it: once there it holds, with no feed-forward of the plan's own. The cap
+        // holds whenever it is under the target, even once the car is slower than it: capped only while faster, the
+        // target flipped between the cap and the plan's speed, the throttle cycled at 4 Hz (0.37 to 0.77) and a lone
+        // AMG GT3 on a 100 m ring lost 0.1 g of its lateral to it
         let mut line_brake_cap = 1.0;
         if self.slows_for_its_line {
             // The line's tightest curvature ahead, signed (+ right)
@@ -558,9 +597,9 @@ impl AiDriverState {
                 let g_eff = G * det64::cos(slope) * det64::cos(bank) + speed * speed * t.at(&t.vcurv, p.s);
                 // Banked into the turn: + for a right turn on + bank
                 let into = if line_k > 0.0 { 1.0 } else { -1.0 };
-                let a = plan.limits.lateral(speed, g_eff) + G * det64::sin(bank) * into;
+                let a = plan.limits.lateral(speed, g_eff) * tyre_grip_now + G * det64::sin(bank) * into;
                 let v_turn = (js::max(0.5, a * (1.0 - share)) / line_k.abs()).sqrt();
-                if v_turn < v_target && v_turn < speed {
+                if v_turn < v_target {
                     v_target = v_turn;
                     pedal_ff = 0.0;
                     // Its braking for that only takes what the turn it is making leaves of its grip (a friction

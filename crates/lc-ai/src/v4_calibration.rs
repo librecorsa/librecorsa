@@ -38,7 +38,7 @@
 //! | aston-vantage-gte | ×1.15 | ×0.92 | 5700 | 3750 |
 //! | lc-lmdh | ×0.95 | ×1.00 | config's | 6400 |
 //! | bmw-m6-gt3 | ×1.15 | ×1.00 | 4600 | 4046 |
-//! | oreca-07 | ×0.965 | config's | 5500 | 3900 |
+//! | oreca-07 | config's | config's | 5500 | 3900 |
 //! | f1-2007 | config's | config's | 5000 | 4200 |
 //!
 //! The scales put each car's limit lap 0.5–1.5 % under the real IMSA qualifying pole of its class, on the mean of
@@ -49,10 +49,10 @@
 //!
 //! | Car | Knee (N) | Power p | Config's power, 6–10 kN | μ across at 4 / 6 / 10 kN with the grip scale (config's) |
 //! |---|---|---|---|---|
-//! | oreca-07 | 4000 | −0.07 | −0.39 | 1.62 / 1.58 / 1.52 (1.68 / 1.48 / 1.21) |
+//! | oreca-07 | 4000 | −0.07 | −0.39 | 1.68 / 1.64 / 1.58 (1.68 / 1.48 / 1.21) |
 //!
-//! The LMDh's and the AMG's tyres run −0.19 and −0.22 there, 1.52 and 1.55 at 10 kN; the Oreca's fit stays under
-//! the LMDh's to about 9.9 kN and 0.3 % over it at 10 kN. Its power is flatter than either's: at −0.20 from 4 kN with
+//! The LMDh's and the AMG's tyres run −0.19 and −0.22 there, 1.52 and 1.55 at 10 kN; with the 3.5 % lateral scale
+//! it had at 417 kW the Oreca's fit stayed under the LMDh's to about 9.9 kN; without it, 1.58 at 10 kN. Its power is flatter than either's: at −0.20 from 4 kN with
 //! no lateral scale, Daytona and Sebring sit at 0.911, Watkins Glen and Road America 0.003 over their windows.
 //!
 //! **Mass** ([`chassis_mass_kg`], applied by [`apply_mass`]) with the driver and no fuel, in place of the config's; the
@@ -66,6 +66,7 @@
 //! | bmw-m6-gt3 | 1405 | 1395 |
 //! | f1-2007 | 605 | 680 |
 //! | liana | 1130 | 1250 |
+//! | vw-scirocco-gtx | 963 | 1020 |
 //!
 //! The Porsche 911 RSR's 1325 kg is already its 2019 IMSA weight with the driver.
 //!
@@ -76,33 +77,53 @@
 //! | Car | Drag | Low-drag package CdA (m², ρ 1.20, terminal) |
 //! |---|---|---|
 //! | lc-lmdh | ×0.88 | 0.874, config's 0.993 |
-//! | liana | ×1.13 | 0.895 (the body; it has no wings), config's 0.792 |
+//! | liana | ×1.09 | 0.863 (the body; it has no wings), config's 0.792 |
+//! | vw-scirocco-gtx | ×2.02 | 0.669 (body and its two small wings; the published 0.66–0.68), config's 0.331 |
 //!
-//! **Power and shift point** ([`power_scale`] on the engine's `powerCurve` and `outputPowerCap` curve, [`upshift_rpm`]
-//! on `gearbox.gears.upshift_rpm`, applied by [`apply_grip_and_brakes`]):
+//! **Power and shift point** ([`crank_torque_data`] and [`power_scale`] on the engine's `powerCurve` and
+//! `outputPowerCap` curve, [`upshift_rpm`] on `gearbox.gears.upshift_rpm`, applied by [`apply_grip_and_brakes`]):
 //!
 //! | Car | Power | Peak (kW) | Upshift (rpm) | Config's |
 //! |---|---|---|---|---|
-//! | liana | ×0.944 | 78.0 | 6200 | 82.6 kW, 6500 rpm |
+//! | liana | crank torque data, ×0.92 | 76.0 | 6200 | 82.6 kW, 6500 rpm |
+//! | vw-scirocco-gtx | crank torque data, ×0.92 | 105.2 | config's | 114.4 kW |
+//! | bmw-m1-procar | ×1.046 | 345.8 (470 PS, the maker's) | config's | 330.6 kW |
+//! | ligier-jsp4 | ×1.045 | 283.2 (385 hp, the maker's) | config's | 271.0 kW |
+//! | ka100 | ×1.096 | 16.2 (22 hp, dealers and press) | config's | 14.8 kW |
+//! | chaparral-2d | ×1.108 | 313.2 (420 hp, the car's museum) | config's | 282.7 kW |
+//! | oreca-07 | ×0.959 | 400.0 (the ACO and FIA's LMP2 limit since 2021) | config's | 417.0 kW |
 //!
 //! The Suzuki Liana's is **this model's own fit** (17 Dec 2026) to its published figures, the 1.6 sedan of 2004–07
 //! with the 5-speed manual: 78 kW, 0–100 km/h in 11.7 s, 175 km/h, kerb weight 1125 kg [cars-data.com, "Suzuki
 //! Liana 1.6 Exclusive", a spec aggregator; no maker's sheet. The page's own performance table gives 170 km/h]. Its
 //! gear ratios are the published Aerio's already. On its config it ran 11.75 s and 184.3 km/h at ρ 1.20 in 5th, on
 //! the TS model the same. The fit takes power and drag together, with the weight and the shift:
-//! - power at the published 78 kW (×0.944 on the curve), worth 3 km/h of the top speed;
+//! - power: its curve's 144 Nm at 4000 rpm is the M16A's published crank torque, 144 Nm at 4000 (auto-data.net,
+//!   https://auto-data.net/en/suzuki-liana-sedan-i-facelift-2004-1.6i-107hp-16511, an aggregator), entered as the
+//!   torque after the driveline as the Scirocco's was ([`crank_torque_data`]). The driveline's loss off it gives
+//!   76.0 kW at 5500 rpm, 2.6 % under the published 78 kW at 5500, left as the data has it;
 //! - 1130 kg with the driver and no fuel. The source doesn't say whether its kerb weight counts a driver and fuel:
 //!   with a 75 kg driver and no fuel it is 1090–1165 kg either way, and 1130 is inside (its config's 1250 is 120 kg
 //!   over it);
-//! - drag ×1.13 (CdA 0.895 m²): what 175 km/h in 5th takes at 78 kW and the model's driveline and rolling losses. No Cd
-//!   is published; on a frontal area of 2.1–2.2 m² it is a Cd of 0.41–0.43, high for its class;
+//! - drag ×1.09 (CdA 0.863 m²): what 175 km/h in 5th takes at that power and the model's driveline and rolling
+//!   losses. No Cd is published; on a frontal area of 2.1–2.2 m² it is a Cd of 0.39–0.41, high for its class;
 //! - the upshift at 6200 rpm, from 6500: with that drag the car never reached 6500 in 4th and topped out there at
 //!   170.3 km/h and 6393 rpm, 8 % under the power it makes in 5th at the same speed (5580 rpm, by the 5500 peak). At
 //!   6200 it takes 5th, and the earlier shifts in the low gears cost 0.06 s to 100 km/h.
 //!
-//! It then runs 0–100 km/h in 11.65 s and 175.7 km/h in 5th at 5581 rpm (ρ 1.20), the published 11.7 s and 175 km/h
-//! in 5th. With the drag alone (×1.13 on its config) it tops out in 4th at 172; with the real power and weight but its
-//! own 6500 rpm shift, 0–100 in 11.59 s and 170.3 km/h in 4th.
+//! It then runs 0–100 km/h in 12.15 s and 175.2 km/h in 5th at 5566 rpm (ρ 1.20), against the published 11.7 s (the
+//! 2.6 % of power under the published) and 175 km/h in 5th. Before the crank torque (17 Dec), a fitted ×0.944 on the
+//! power and ×1.13 on the drag gave 11.65 s and 175.7 km/h.
+//!
+//! **KA100** (ka100; [`power_scale`], [`rotating_inertia`]): against a real KA100's qualifying log (local only, not
+//! in the repo), its data's kart had half the drive and 25–30 % less lateral grip. The data's part, fixed here: the
+//! engine 10 % under its published 22 hp, and 60 kg of equivalent rotating mass on a 161 kg kart, from wheels of 0.15 /
+//! 0.20 kg·m² and an engine of 0.0055. With 22 hp and the engine and wheels at their computed 0.003 and 0.019 / 0.042,
+//! its drive at 14 / 17 / 20 / 23 / 26 m/s is 0.364 / 0.304 / 0.245 / 0.181 / 0.130 g (from 0.276 / 0.243 / 0.190 /
+//! 0.137 / 0.094; the log's 0.35 / 0.37 / 0.37 / 0.23 / 0.18). Its lateral, 1.15–1.37 g against the log's 1.6 ± 0.1, is not
+//! the data's: the locked axle costs it 20–25 % (1.45–1.52 g on an open differential) because V4's steer jacking
+//! leaves the inside rear with about 30 % of the axle's load in a steady turn, where a kart lifts it; the tyres' window
+//! is worth 1–3 %.
 //!
 //! **Aero kit** ([`aero_kit`], applied by [`apply_grip_and_brakes`]): one more element on the config's wings, which follows
 //! the rear package and the rear wing clicks and adds a fixed lift and drag from the `balanced` package up; the `low`
@@ -114,8 +135,8 @@
 //! | f1-2007 | 1.5 | 0.12 | 42 % | 4.86 m², 42.1 %, 3.3 (config's 3.36 m², 42.2 %, 2.5) |
 //!
 //! The Oreca's is **this model's own fit** (16-17 Dec 2026): IMSA's mandatory sprint kit, which the config does not
-//! carry (its `balanced` is the low-drag shape), with the 5500 Nm brakes, its tyre load curve and its 3.5 % lateral
-//! scale. Its limit lap over the AMG's in the same tool (Daytona: the file line, ρ 1.197; the others: verdict's
+//! carry (its `balanced` is the low-drag shape), with the 5500 Nm brakes and its tyre load curve (made with a 3.5 %
+//! lateral scale at its data's 417 kW; at the class's 400 kW the scale is gone, below). Its limit lap over the AMG's in the same tool (Daytona: the file line, ρ 1.197; the others: verdict's
 //! file-and-sim-path mean, ρ 1.16; 30 kg of fuel) against the real LMP2/GTD gap, each ±0.010:
 //!
 //! | | Daytona | Sebring | Watkins Glen | Road America |
@@ -129,6 +150,19 @@
 //! tried (grip, lift, drag, mass, power, the load curve), so a 0.02 gap between Daytona and Road America is met only at
 //! the window's edges. Known difference kept: the car runs its own data's rev limit and mass, not IMSA's
 //! 8000 rpm in gears 1–5 (8500 in 6th) and 950 kg, which would cost it about 0.3 s at Daytona and 0.1–0.5 s at Sebring.
+//!
+//! **At the class's 400 kW** (×0.959, above; 17 Dec 2026) the 3.5 % lateral scale, which stood in for the extra power,
+//! is taken out and nothing is fitted in its place. Its limit lap over the AMG's (each car's V4 plan on the circuit
+//! file's GT3 line, power- and grip-limited, ρ 1.16, its g-g-v table's fuel; Daytona's file is not in this checkout):
+//!
+//! | | Sebring | Watkins Glen | Road America |
+//! |---|---|---|---|
+//! | Real gap | 0.92 | 0.89 | 0.90 |
+//! | 400 kW with the 3.5 % scale | 0.919 | 0.913 | 0.915 |
+//! | 400 kW, no scale | 0.909 | 0.902 | 0.906 |
+//!
+//! The mean is 0.003 slow of the real one's; Sebring sits 0.001 quick of its window and Watkins Glen 0.002 slow, which
+//! no grip factor closes together, as before.
 //!
 //! The F1 2007's is **this model's own fit** (17 Dec 2026) to the 2007 Q2 bests (Monaco 75.431 s, Istanbul 86.936 s),
 //! on the supersoft with 15 kg of fuel at ρ 1.16. On its config (680 kg, 4200 Nm) the limit lap is 4.5 % (Monaco) and
@@ -162,26 +196,45 @@
 //! | mtr-496r | +0.43 % | 298.8, 298.8 | none |
 //! | nissan-r32-jtcc | +0.30 % | 303.6, 303.5 | none |
 //! | nissan-r33-jgtc | +0.21 % | 272.9, 273.0 | none |
-//! | ligier-jsp4 | +0.18 % | 255.8, 255.4 | none |
 //! | copa-montana | +0.13 % | 243.7, 243.6 | none |
 //! | audi-r8-hit | +0.01 % | 314.9, 315.0 | none |
 //! | vanwall-680 | +0.49 % | 340.9, 340.8 | WEC Sebring 2023, met |
 //! | nissan-gtr-gt1 | +0.41 % | 269.4, 269.4 | none |
 //! | mx5-gt4 | +0.20 % | 258.2, 258.2 | none |
-//! | bmw-m1-procar | +0.14 % | 295.1, 295.1 | none |
 //! | porsche-934-rsr | −0.18 % | 305.3, 305.3 | none |
-//! | vw-scirocco-gtx | +0.29 % | 207.2, 207.1 | maker's top speed only, met |
-//! | chaparral-2d | −0.01 % | 301.7, 301.7 | none |
 //! | cat04 | +0.02 % | 108.1, 108.1 | none |
-//! | ka100 | +0.02 % | 99.8, 99.8 | none |
 //! | f12026-car | +0.12 % | 301.2, 301.4 | none |
 //!
 //! The one with a reference, the Vanwall 680, meets it: at Sebring in 2023 WEC qualifying it ran 1.020 times the best
 //! Porsche 963's lap, 1.031 the best LMDh's and 1.041 the pole (a Ferrari 499P); on V4, against the LC-LMDh in the same
 //! tool, it runs 1.038. No factor.
 //!
-//! The VW Scirocco GTX's top speed matches its maker's 207 km/h; its 0-100 km/h (7.5 s against the maker's 8.3) comes
-//! from its data's 114 kW peak against the real 102; its power is not fitted here.
+//! **Scirocco** (vw-scirocco-gtx; [`crank_torque_data`], [`tyre_size`], [`chassis_mass_kg`], [`drag_scale`]): the
+//! VW Scirocco 1.8 16V GTX of 08/85–12/88 at its maker's figures (ADAC Autokatalog,
+//! https://www.adac.de/rund-ums-fahrzeug/autokatalog/marken-modelle/vw/scirocco/ii/251956): 102 kW (139 PS) at 6100
+//! rpm, 168 Nm at 4600, 185/60 R14, 1000 kg EU kerb weight, 0–100 km/h in 8.3 s and 207 km/h. Its data matched the
+//! top speed for the wrong reasons:
+//! - its power curve is the crank's torque (168 Nm, the maker's) entered as the torque after the driveline, so the
+//!   crank made 114.4 kW; the driveline's loss off it gives 105.2 kW, 3 % over the maker's peak at 6400 rpm, the
+//!   curve's own shape (1 % over at the maker's 6100);
+//! - its 195 tyre of 0.2475 m on a 0.19 m rim is no size the car had and 14 % small, so 207 km/h came at 7480 rpm on the
+//!   rev limit's edge: on the maker's 185/60 R14 (0.289 m) it is 6460 rpm in 5th, past the power peak, as a top speed
+//!   should be;
+//! - 963 kg with the driver and no fuel (the kerb weight less 90 % of the 55 l tank), from the config's 1020;
+//! - with those the data's drag (CdA 0.331 m², which its own config calls low) gives 232 km/h. The published figure is
+//!   Cd 0.38–0.39 on 1.74 m², CdA 0.66–0.68 m² for the Scirocco GTX (J. Katz, *Race Car Aerodynamics*, Bentley 1995,
+//!   its table of passenger cars after Hucho; quoted at
+//!   https://www.buildyourownracecar.com/race-car-aerodynamics-basics-and-design/): ×2.02 puts the car on 0.669.
+//!
+//! It then runs 0–100 km/h in 8.10 s (the maker's 8.3) and 213.0 km/h in 5th at 6638 rpm (ρ 1.225), from 7.70 s and
+//! 206.8 km/h at 7481 rpm on its config (the TS model 7.65 s and the same top speed).
+//!
+//! **Open: 2.9 % over the maker's 207 km/h.** No factor takes it up; the likely cause is a loss at speed the model
+//! under-counts. The first lead is the tyres' rolling resistance at speed: the data's `0.01 + 9.9e-7·v²` (v in m/s) is
+//! 0.0105 at 80 km/h, a road tyre's, but only 0.0133 at 207 km/h; an empirical law of the same form, `0.005 + (0.01 +
+//! 0.0095·(v/100)²)/p` (v in km/h, p in bar; Engineering ToolBox, its constants unsourced, so not applied), is about
+//! 0.030 there at 2 bar, enough to take most of the 2.9 %. The second is the driveline's fixed 0.92, which has no loss
+//! growing with speed.
 //!
 //! **Not at parity, held**: the Pagani Zonda C12R (zonda-c12r), 1.2-1.8 % slower than the TS model driven and 1.4 % on
 //! the limit lap, because V4's auto shift goes from 3rd to 5th back to back near 172 km/h where the TS model holds 4th
@@ -236,6 +289,12 @@ pub struct AppliedCalibration {
     pub aero_kit: Option<AeroKit>,
     /// The scale on the engine's power.
     pub power_scale: Option<f64>,
+    /// The power curve was the crank's torque, and the driveline's loss came off it ([`crank_torque_data`]).
+    pub crank_torque_data: bool,
+    /// The tyre size, front and rear ([`tyre_size`]).
+    pub tyre_size: Option<[TyreSize; 2]>,
+    /// The wheels' and the engine's inertias ([`rotating_inertia`]).
+    pub rotating_inertia: Option<RotatingInertia>,
     /// `gearbox.gears.upshift_rpm`.
     pub upshift_rpm: Option<f64>,
     /// The car was checked on V4 against the TS model and needs nothing ([`ts_parity`]).
@@ -259,6 +318,9 @@ impl AppliedCalibration {
                 drag_scale: drag_scale(id),
                 aero_kit: aero_kit(id),
                 power_scale: power_scale(id),
+                crank_torque_data: crank_torque_data(id),
+                tyre_size: tyre_size(id),
+                rotating_inertia: rotating_inertia(id),
                 upshift_rpm: upshift_rpm(id),
                 ts_parity: ts_parity(id),
             },
@@ -272,12 +334,15 @@ impl AppliedCalibration {
         self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.drag_scale.is_some()
             || self.aero_kit.is_some()
             || self.power_scale.is_some()
+            || self.crank_torque_data
+            || self.tyre_size.is_some()
+            || self.rotating_inertia.is_some()
             || self.upshift_rpm.is_some()
     }
 
     /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, loadCurve: {kneeN, exponent},
-    /// brakeTorqueNm, cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale, upshiftRpm,
-    /// tsParity}`, a value not applied as `null`. `tsParity` is
+    /// brakeTorqueNm, cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale, crankTorqueData,
+    /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, upshiftRpm, tsParity}`, a value not applied as `null`. `tsParity` is
     /// true for a car checked at the TS model's pace with nothing applied, so `calibrated: false` there is a result.
     #[must_use]
     pub fn to_json(&self) -> lc_sim::serde_json::Value {
@@ -300,6 +365,9 @@ impl AppliedCalibration {
             "dragScale": self.drag_scale,
             "aeroKit": self.aero_kit.map(|k| lc_sim::serde_json::json!({"clA": k.cl_a, "cdA": k.cd_a, "frontShare": k.front_share})),
             "powerScale": self.power_scale,
+            "crankTorqueData": self.crank_torque_data,
+            "tyreSize": self.tyre_size.map(|t| t.map(|s| lc_sim::serde_json::json!({"width": s.width, "radius": s.radius, "rimRadius": s.rim_radius}))),
+            "rotatingInertia": self.rotating_inertia.map(|r| lc_sim::serde_json::json!({"wheelFront": r.wheel_front, "wheelRear": r.wheel_rear, "engine": r.engine})),
             "upshiftRpm": self.upshift_rpm,
             "tsParity": self.ts_parity,
         })
@@ -370,9 +438,6 @@ pub fn grip_scale(car_id: &str) -> Option<GripScale> {
         // poles (IMSA 2022–24, dry, the AMG's) about 0.7 % under them on the mean, at its real weight, beside the AMG's
         // 0.8 %; the brake torque carries its braking
         "bmw-m6-gt3" => (1.15, 1.00),
-        // With its load curve ([`tyre_load_curve`]): 3.5 % less across sets its lap ratios to the AMG at Daytona and
-        // Sebring inside the real LMP2/GTD gap (the curve alone runs both 0.015 quick of it). This model's own fit
-        "oreca-07" => (0.965, 1.00),
         _ => return None,
     };
     Some(GripScale { lateral, longitudinal })
@@ -488,6 +553,10 @@ pub fn chassis_mass_kg(car_id: &str) -> Option<f64> {
         // whether or not that counts a driver and fuel; part of its fit to its published figures (the module's **Power
         // and shift point**)
         "liana" => Some(1130.0),
+        // The maker's EU kerb weight, 1000 kg with a 75 kg driver and the 55 l tank 90 % full (ADAC Autokatalog, VW
+        // Scirocco 1.8 16V GTX 08/85–12/88, https://www.adac.de/rund-ums-fahrzeug/autokatalog/marken-modelle/vw/scirocco/ii/251956),
+        // less that fuel at 0.745 kg/l: 963 kg; the config's 1020 is 57 kg over it
+        "vw-scirocco-gtx" => Some(963.0),
         _ => None,
     }
 }
@@ -549,9 +618,14 @@ pub fn drag_scale(car_id: &str) -> Option<f64> {
         // is this model's own fit between the circuits (×0.86 lands Daytona qualifying, ×0.90 the test), not a figure
         // the car's makers publish
         "lc-lmdh" => Some(0.88),
-        // 175 km/h in 5th, its published top speed, at its published 78 kW ([`power_scale`]); no Cd is published. Part
-        // of its fit (the module's **Power and shift point**); this model's own
-        "liana" => Some(1.13),
+        // 175 km/h in 5th, its published top speed, at its crank torque's power ([`crank_torque_data`]); no Cd is
+        // published. Part of its fit (the module's **Power and shift point**); this model's own
+        "liana" => Some(1.09),
+        // 207 km/h, the maker's top speed (ADAC Autokatalog, VW Scirocco 1.8 16V GTX 08/85–12/88,
+        // https://www.adac.de/rund-ums-fahrzeug/autokatalog/marken-modelle/vw/scirocco/ii/251956), in 5th at its real power,
+        // weight and tyre size, would take CdA 0.76; the published 0.66–0.68 (Katz, *Race Car Aerodynamics*, the module's
+        // **Scirocco**) is used instead, 0.669 here, and the 213 km/h it gives is left open
+        "vw-scirocco-gtx" => Some(2.02),
         _ => None,
     }
 }
@@ -560,9 +634,29 @@ pub fn drag_scale(car_id: &str) -> Option<f64> {
 #[must_use]
 pub fn power_scale(car_id: &str) -> Option<f64> {
     match physics_model(car_id) {
-        // The published 78 kW of the 1.6 of 2004–07 against its data's 82.6 kW peak (the module's **Power and shift
-        // point**)
-        "liana" => Some(0.944),
+        // 470 hp at 9000 rpm, the maker's figure for the M1 Procar's M88 (BMW Group PressClub,
+        // https://www.press.bmwgroup.com/united-kingdom/article/attachment/T0261151EN_GB/362381; BMW's "hp" is the PS,
+        // as its 277 hp for the road M1's 277 PS), so 345.7 kW, against its data's 330.6 kW peak at 9250 rpm. Its torque
+        // then 381 Nm at 7000 against the 390 Nm others give (Wikipedia, BMW M88)
+        "bmw-m1-procar" => Some(1.046),
+        // 385 hp with 7000 rpm the most, the maker's figure for the current JS P4 (Ligier Automotive, technical sheet,
+        // https://ligierautomotive.com/en/vehicles/sports-prototypes/ligier-js-p4; the car the data names, 385 hp), taken
+        // as PS (283.2 kW), against its data's 271.0 kW peak; its weight, 920 kg, is the config's 995 with a driver
+        "ligier-jsp4" => Some(1.045),
+        // 22 hp at 10,250 rpm and 15 Nm at 9750, the unrestricted KA100's as its dealers and the karting press give it
+        // (KartSportNews, "IAME KA100 Reedjet Engine Specs", https://kartsportnews.com/content2014/news_141206-8.html;
+        // IAME's own homologation form gives no power), taken as CV (16.18 kW) against its data's 14.77 kW at 10,166
+        // rpm; its torque then 15.2 Nm at 10,055
+        "ka100" => Some(1.096),
+        // 420 hp at 6500 rpm, the 1966 car's 327 cu in small block with its two-speed box (Permian Basin Petroleum
+        // Museum, whose Chaparral Gallery keeps the car, https://petroleummuseum.org/?p=788; Wikipedia's 420 hp at
+        // 6800 agrees), so 313.2 kW, against its data's 282.7 kW peak at 6750 (278.9 at 6500)
+        "chaparral-2d" => Some(1.108),
+        // 400 kW, the LMP2 class's Gibson GK428 since 2021, down from 450 kW (FIA, "WEC: LMP2 performance level
+        // refined", https://www.fia.com/news/wec-lmp2-performance-level-refined; ACO, the same statement,
+        // https://lemans.org/en/news/aco/lmp2-performance-level-refined-54970), against its data's 417.0 kW peak at
+        // 8500 rpm, so 399.9 kW. Its lap fit (the module's **Oreca**) was made at the data's 417 kW
+        "oreca-07" => Some(0.959),
         _ => None,
     }
 }
@@ -574,6 +668,95 @@ pub fn upshift_rpm(car_id: &str) -> Option<f64> {
         // From 6500: at its fitted drag the car never reached 6500 in 4th and topped out there, 8 % under the power 5th
         // gives at the same speed. This model's own fit (the module's **Power and shift point**)
         "liana" => Some(6200.0),
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s `powerCurve` is its engine's crank torque entered where the data means the torque after the
+/// driveline (as Assetto Corsa's `power.lut` does, which the ports follow): V4 takes the driveline's loss off it once
+/// more (× the config's `gearbox.efficiency`), so the crank makes the published torque and the wheels that less the
+/// driveline's loss. The test: the curve's peak is the maker's published crank torque.
+#[must_use]
+pub fn crank_torque_data(car_id: &str) -> bool {
+    matches!(
+        physics_model(car_id),
+        // 168 Nm at 4600–4800 rpm, the maker's 168 Nm at 4600 (ADAC Autokatalog, VW Scirocco 1.8 16V GTX 08/85–12/88,
+        // https://www.adac.de/rund-ums-fahrzeug/autokatalog/marken-modelle/vw/scirocco/ii/251956)
+        "vw-scirocco-gtx"
+        // 144 Nm at 4000 rpm, the published 144 Nm at 4000 of the M16A 1.6 (auto-data.net, "Suzuki Liana Sedan I
+        // (facelift 2004) 1.6i (107 Hp)", https://auto-data.net/en/suzuki-liana-sedan-i-facelift-2004-1.6i-107hp-16511,
+        // a spec aggregator; no maker's sheet)
+            | "liana"
+    )
+}
+
+/// A tyre's size: section width, unloaded radius and rim radius (m), as `TyreGeometry` has them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TyreSize {
+    /// Section width (m).
+    pub width: f64,
+    /// Unloaded radius (m).
+    pub radius: f64,
+    /// Rim radius (m).
+    pub rim_radius: f64,
+}
+
+impl TyreSize {
+    /// A tyre `width_mm`/`aspect` R`rim_in`, as its sidewall marking reads.
+    #[must_use]
+    pub fn marked(width_mm: f64, aspect: f64, rim_in: f64) -> Self {
+        let rim_radius = rim_in * 0.0254 / 2.0;
+        Self { width: width_mm / 1000.0, radius: rim_radius + width_mm / 1000.0 * aspect / 100.0, rim_radius }
+    }
+}
+
+/// Car `car_id`'s tyre size on V4, front and rear, on every compound, in place of its config's.
+#[must_use]
+pub fn tyre_size(car_id: &str) -> Option<[TyreSize; 2]> {
+    match physics_model(car_id) {
+        // 185/60 R14 at both ends, the maker's size for the GTX 16V (ADAC Autokatalog, VW Scirocco 1.8 16V GTX
+        // 08/85–12/88, https://www.adac.de/rund-ums-fahrzeug/autokatalog/marken-modelle/vw/scirocco/ii/251956); the
+        // data's 195 tyre of 0.2475 m on a 0.19 m rim is no size the car had, and 14 % small
+        "vw-scirocco-gtx" => Some([TyreSize::marked(185.0, 60.0, 14.0); 2]),
+        _ => None,
+    }
+}
+
+/// A car's rotating inertias (kg·m²): each front and each rear wheel with what turns with it, and the engine's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RotatingInertia {
+    /// Each front wheel (`chassis.wheelInertiaFront`).
+    pub wheel_front: f64,
+    /// Each rear wheel (`chassis.wheelInertiaRear`).
+    pub wheel_rear: f64,
+    /// The engine (`engine.inertia`).
+    pub engine: f64,
+}
+
+/// Car `car_id`'s rotating inertias on V4, in place of its config's.
+#[must_use]
+pub fn rotating_inertia(car_id: &str) -> Option<RotatingInertia> {
+    match physics_model(car_id) {
+        // The KA100's (the module's **KA100**). The engine's from the masses IAME's homologation form sets (Fiche
+        // moteur KA100 n° 401/E, 15/12/25, https://www.iame-motorsport.com/files/noticeboard/401E%20-%20Fiche%20moteur%20KA100%202026_11022026103808.pdf):
+        // a 1820 g crankshaft and the clutch's 300 + 225 g on it, with the drum that turns with it locked up, about
+        // 0.003; the data's 0.0055 is near twice that. The wheels, each computed from its parts' masses (kg·m²):
+        // - the tyre: Kenda K404 10x4.50-5, 1.23 kg, 267 mm across, and 11x7.10-5, 2.04 kg, 290 mm (Bohnenkamp, the
+        //   distributor: https://onlineshop.bohnenkamp.de/en/tyre-kenda-k404-gx-10-x-4-50-5-19211101,
+        //   https://onlineshop.bohnenkamp-benelux.com/en/tyre-kenda-k404-11-x-7-10-5-19211107), 55 % of it a tread band
+        //   5 mm in from its outside and 45 % two sidewalls (flat annuli) down to the 5" rim's 63.5 mm: 0.0172 / 0.0335
+        //   (0.013-0.022 / 0.026-0.043 from all annulus to all tread);
+        // - the rim: an OTK MXC 130 / 210 magnesium set of four, 2.18 kg (kartshop.com,
+        //   https://kartshop.com/shop/set-of-mxc-33154p.html), split by width (0.42 / 0.67 kg), 0.85 of its mass at the
+        //   63.5 mm barrel: 0.0014 / 0.0023;
+        // - the hub: 0.0002 front, 0.0005 rear (an aluminium 50 mm hub of about 0.35 kg, an estimate);
+        // - the rear's share of what turns with the axle: a 50 x 1040 x 2 mm steel axle, 2.46 kg, 0.0014; the OTK 206 x
+        //   16 mm disc and carrier, 1.50 kg (as weighed on a KartPulse forum post,
+        //   https://forums.kartpulse.com/t/otk-401-s-rear-brake-disc-size-is-bigger-better/5608), 0.0091; an aluminium
+        //   219 sprocket and carrier, 0.0014 (an estimate): half each, 0.0060.
+        // So 0.019 front and 0.042 rear; the data's 0.15 / 0.20 are 8× and 5× that. V4 holds them (it broke at 0.015 /
+        // 0.025, lighter still)
+        "ka100" => Some(RotatingInertia { wheel_front: 0.019, wheel_rear: 0.042, engine: 0.003 }),
         _ => None,
     }
 }
@@ -618,17 +801,12 @@ pub fn ts_parity(car_id: &str) -> bool {
         "mtr-496r"
             | "nissan-r32-jtcc"
             | "nissan-r33-jgtc"
-            | "ligier-jsp4"
             | "copa-montana"
             | "audi-r8-hit"
             | "nissan-gtr-gt1"
             | "mx5-gt4"
-            | "bmw-m1-procar"
             | "porsche-934-rsr"
-            | "vw-scirocco-gtx"
-            | "chaparral-2d"
             | "cat04"
-            | "ka100"
             | "f12026-car"
             // TS parity, and its real reference (WEC Sebring 2023 qualifying) met
             | "vanwall-680"
@@ -698,6 +876,23 @@ pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     }
     apply_drag(car_id, config);
     apply_aero_kit(car_id, config);
+    if crank_torque_data(car_id) {
+        let k = config.gearbox.efficiency;
+        let e = &mut config.engine;
+        for p in e.power_curve.iter_mut().chain(e.output_power_cap.iter_mut().flat_map(|c| c.curve.iter_mut())) {
+            p[1] *= k;
+        }
+    }
+    if let Some(sizes) = tyre_size(car_id) {
+        for data in config.tyre_compounds.values_mut() {
+            for (g, t) in [&mut data.front, &mut data.rear].into_iter().zip(sizes) {
+                (g.width, g.radius, g.rim_radius) = (t.width, t.radius, t.rim_radius);
+            }
+        }
+    }
+    if let Some(r) = rotating_inertia(car_id) {
+        (config.chassis.wheel_inertia_front, config.chassis.wheel_inertia_rear, config.engine.inertia) = (r.wheel_front, r.wheel_rear, r.engine);
+    }
     if let Some(k) = power_scale(car_id) {
         let e = &mut config.engine;
         for p in e.power_curve.iter_mut().chain(e.output_power_cap.iter_mut().flat_map(|c| c.curve.iter_mut())) {
