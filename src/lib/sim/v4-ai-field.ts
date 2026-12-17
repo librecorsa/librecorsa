@@ -18,6 +18,7 @@ import type { BuiltTrackData } from "@/lib/track-data";
 import type { CarTelemetry, TireCompound, VehicleModelId } from "@/types/f1";
 import type { RaceFuelLap } from "./race-fuel";
 import { AiOpponentField, type AiDriverDef } from "./ai-opponents";
+import { LapClock } from "./race-session";
 import { AI_PIT_MOVE_OVER_M, type AiPitOrder } from "./pit/ai-pit";
 import { tyreChangeS, repairS } from "./pit/pit-stop";
 import { aiLineOffsetM } from "./speed-profile";
@@ -421,6 +422,14 @@ export class V4AiField extends AiOpponentField {
 
   private get phaseNow(): string {
     return (this as unknown as { phase: string }).phase;
+  }
+
+  /**
+   * Each car's laps end where it crossed the line: the field's frames stand for V4's time and come as V4 steps
+   * (v4-sim-clock.ts), so a lap timed at the frame would depend on how often V4 got to step
+   */
+  protected override newLapClock(lapLengthM: number): LapClock {
+    return new LapClock(lapLengthM, { interpolate: true });
   }
 
   /** After the player's step: V4's places and poses, the player's stand-in on V4's car 0, then the field's cars */

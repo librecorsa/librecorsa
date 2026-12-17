@@ -2141,6 +2141,11 @@ export class AiOpponentField implements AiRace {
     for (const car of this.cars) if (car.remote && !seen.has(car.id)) car.removed = true;
   }
 
+  /** Each car's lap clock: timed at the frame that sees the crossing (a V4 field's put where it was crossed) */
+  protected newLapClock(lapLengthM: number): LapClock {
+    return new LapClock(lapLengthM);
+  }
+
   /** The host's car is off the road for the AI cars (paused: not driven, a ghost to everyone) */
   public setRoomHostOff(off: boolean): void {
     if (!this.room) return;
@@ -2206,7 +2211,7 @@ export class AiOpponentField implements AiRace {
     pace: number,
     remote = false
   ): FieldCar {
-    const clock = new LapClock(this.track.totalLengthM);
+    const clock = this.newLapClock(this.track.totalLengthM);
     const box = contactBoxOf(sim);
     return {
       clock,
