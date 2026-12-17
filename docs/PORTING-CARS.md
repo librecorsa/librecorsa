@@ -199,6 +199,77 @@ Although `scripts/verify/verify-ported-gt3.ts` targets the hosted GT3 models by 
 
 Deployed car GLBs are meshopt-compressed (LibreCorsa loads both raw and compressed files). Keep raw GLBs locally while iterating, since the porters and verification tools expect uncompressed meshes. To check compressed size, run `node scripts/cars/compress-car-glb.mjs <file.glb>` on a copy (it overwrites the input file in place).
 
+## Checking a car's physics
+
+Every car that is converted, ported or re-calibrated follows five rules. Each one is here because breaking it hid a real fault (December 2026).
+
+1. **Real data beats the old physics, and the car's own data beats built-in defaults.**
+   Why: a default, or a habit of the old physics, quietly overrides what the car's maker measured.
+   Case: V4 multiplied the data's wheel rates by an assumed push-rod ratio on top of the rocker term, so the springs ran stiffer than the data says (that extra ratio reached ×1.25 at +25 mm of travel). The fix takes the progression from the car's data alone, and the built-in rocker default goes from the 15 cars whose data states none.
+
+2. **Every car states what it is judged against, with a source link.**
+   Why: without a written target, "fixed" only means "matches the last build".
+   Case: the AMG GT3's brake torque was set from real GT3 logs (at least 2.11 g at 225 km/h), not from what the old physics did. The Vanwall 680 matched its WEC Sebring 2023 gap with no factor. 17 cars still have no real reference, so for them "correct" can only mean "matches the old physics" until one is found; the car check prints that as `none: parity only`.
+
+3. **A calibration change re-measures the car's g-g-v table in the same commit.**
+   Why: the AI plans on the table, and a stale table plans for a car that no longer exists.
+   Case: a change to the tyre's belt altered every car but not the tables' keys, so the tables went stale without the stale-table test noticing. The AMG's brake change moved its table, and the race pins with it.
+
+4. **No tolerance is widened to pass a car.**
+   Why: a wider band hides the next fault on every car, not just this one.
+   Case: the Porsche 934 slid to β 0.48 in the held turn against a 0.33 ceiling. The ceiling stayed; the cause (the double-counted motion ratio) was found and fixed, and the car now holds 0.25.
+
+5. **A fix that only one car needs is suspect: check the fleet.**
+   Why: one car's symptom is usually a fleet-wide fault that this car shows first.
+   Case: the KA100's slip noise looked like a kart problem, and a kart-only tyre-mass fix made it worse. The cause was V4's tyre relaxation, 2–5× too slow on nearly every car. Tying it to the tyre's data fixed the kart (+4 % → about 0 at Spielberg) and the fleet together.
+
+### Running the car check
+
+The car check runs the checks that found those faults on one car, on V4. It needs Rust and, for a car id, the exported fleet (`target/lc-sim-oracle/fleet`, written by `crates/lc-sim/tests/oracle/gen_sim.mts`; see that file's header). It needs no hosted car or circuit file.
+
+```bash
+scripts/car-check.sh <car id | config.json> [--ref ref.json] [--circuit track_data.json lctg lctw] [--json out.json]
+```
+
+- A **car id** is read from the exported fleet. A **path** is your own car's config, or an envelope `{ "config": …, "carId": "…" }`. A config with no `carId` runs without any V4 calibration and has no stored g-g-v table (`--id` names one).
+- `--ref` is the car's reference: what it is judged against, with its source. Without it, the header says `none: parity only` and the reference checks are `INFO`.
+
+  ```json
+  {"judgedAgainst": "published figure", "source": "https://…", "topSpeedKmh": 175, "topSpeedTolPct": 2,
+   "lap": {"circuit": "sebring", "seconds": 118.2, "tolPct": 2}}
+  ```
+
+- `--circuit` adds the AI lone laps (check 11) on a circuit you have locally: its `track_data.json`, collider (`.lctg`) and walls (`.lctw`). Without it, check 11 says `SKIP … skipped: no circuit`. A skip is not a pass.
+- `--json` writes the results as JSON as well. The command exits non-zero when any check fails.
+
+A run takes about 10 seconds in a release build (plus about a minute for the first compile).
+
+### Reading the output
+
+The header names the car, whether V4 knows it by id (and so applies its calibration), and what it is judged against. Then each line reads:
+
+```text
+PASS  4 held turn 180 km/h   max β 0.033, let go: β -0.000, yaw +0.001 rad/s (old physics β 0.031) | bound β < 0.35; …
+```
+
+The status (`PASS`, `FAIL`, `SKIP` or `INFO`), the check's number and name, what was measured, and the bound. A `FAIL`, `SKIP` or `INFO` line ends with a hint: the usual cause, or what to supply. `INFO` lines have no bound yet (or need a reference) and are for reading, not passing.
+
+| # | Check | On a FAIL |
+|---|---|---|
+| 1 | Top speed (flat ground) and AI best lap against the reference | Drag, power or gearing against the data; check the reference is for the same conditions and car. |
+| 2 | Full-pedal stops at 60–250 km/h: grip-limited or brake-torque-limited (`T`) | The brakes cannot lock the wheels at full pedal: `brakes.maxTorqueNm` (and bias) against the tyres' grip. Brake-torque-limited at speed is normal for a car with downforce, so the bound starts at 150 km/h. |
+| 3 | The player's ABS against the best constant pedal (the AI's ABS is `INFO`) | The ABS lets go too much or too late for this tyre's peak slip. |
+| 4 | Held key turn at 80 and 180 km/h (70 % of top speed for a slow car): largest slip angle, and whether it straightens when let go | The rear runs past its peak. Check 7's springs first, then the rear's grip and roll stiffness. |
+| 5 | Step steer (time to 90 % of 0.4 g) and a 1 Hz lane change (lag) | A slow or absent response: tyre relaxation (check 6), the steering ratio or the rack. |
+| 6 | Tyre relaxation length at half, once and twice the static load, against the tyre data's (the old physics carries it exactly, so it is run on the same rig as the reference) | The tyre's force lags its slip: the carcass or belt compliance, or the tyre data's relaxation length. |
+| 7 | Wheel rate at ride height and +25 mm against the data's springs and the progression the data states | A motion ratio or progression the data does not state. The line says when a built-in default is applied. |
+| 8 | Fresh against scrubbed tyres (`INFO`) | — |
+| 9 | Three AI laps of a built-in ring: lap 3 against lap 1, and tyre temperature against the compound's window | Tyres over their window, wear, a brake or engine temperature, or a hybrid's battery running down. |
+| 10 | The V4 g-g-v table: stored, its key current, and a lateral point re-measured within 1 % | Re-measure: `cargo test -p lc-ai --release --test v4_ggv_tables -- --ignored --nocapture print`, and put the new table in `crates/lc-ai/src/ggv_tables_v4.rs` in the same commit (rule 3). |
+| 11 | AI lone laps on a circuit you give: road exits, walls, spins, punctures, recoveries, stops; best lap against the plan; the line guard's time | An exit at plan speed: the table or plan is optimistic there. A spin under braking: the car's balance on entry. Stuck: it went off into a wall. |
+
+On a `FAIL`, fix the car's data or the physics, never the bound (rule 4). If only this car seems to need the fix, run the check on a few other cars of other classes before you commit (rule 5).
+
 ## Licences
 
 - Only port models and sounds you have the right to use. A model's licence and a mod's terms apply, and a game's own assets usually cannot be redistributed.
