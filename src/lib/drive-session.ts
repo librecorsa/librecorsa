@@ -198,8 +198,6 @@ import { MouseButtons, mouseButtonUse } from "@/lib/input/mouse-buttons";
 import {
   HELD_KEYS,
   heldActionsOf,
-  isHeldKeyAction,
-  isTextInputTarget,
   keyUpRelease,
   PhysicalKeys,
   type HeldKeyAction,
@@ -235,7 +233,7 @@ import { cabinExposureFor, CAMERA_MODES, chaseOutsideMirrors, DEFAULT_DRIVING_CA
 import type { FreeCameraInput } from "@/lib/render/free-camera";
 import { createGroundHit } from "@/lib/sim/f12026-car/TrackColliderQuery";
 import { OnboardViews } from "@/lib/render/onboard-views";
-import { isNudgeView, NUDGE_FOV_STEP_DEG, nudgeStepForKey, stepNudge } from "@/lib/settings/camera-nudges";
+import { isNudgeView, NUDGE_FOV_STEP_DEG, stepNudge } from "@/lib/settings/camera-nudges";
 import { phoneHudDrawn } from "@/lib/settings/hud-layouts";
 import { loadTyreSetup } from "@/lib/sim/tyre-setup";
 import { assetProgress } from "@/lib/loading/asset-progress";
@@ -310,9 +308,7 @@ import { addContactShadow, seatContactShadow, setContactShadowUltra } from "@/li
 import {
   buildKeyLookup,
   HUD_TOGGLE_EVENT,
-  isMfdDialKey,
   keyLabel,
-  ORIGINAL_MFD_DIALS,
   PAD_BRAKE_BUTTON,
   PAD_PEDAL_LABELS,
   PAD_THROTTLE_BUTTON,
@@ -321,6 +317,7 @@ import {
   type KeyAction,
 } from "@/lib/input/bindings";
 import { areBoundWheelDevicesPresent, carWheelLockDeg, connectedPads, DeviceInputReader } from "@/lib/input/device-input";
+import { createSessionKeyDownHandler } from "@/lib/input/session-keydown";
 import { MenuIdleWatch } from "@/lib/input/menu-idle";
 import {
   lookPad,
@@ -1518,8 +1515,6 @@ export class DriveSession {
     let mouseClientY = Number.NaN;
     /** The mouse's buttons as the pedals or the shifts, with mouse steering (mouse-buttons.ts) */
     const mouseButtons = new MouseButtons();
-    /** Typed "/boost" so far */
-    let slashCommandBuffer = "";
     /** Transient camera override (e.g. Free camera); never persisted to saved settings */
     let cameraOverride: CameraMode | null = null;
     const freeCamKeys = new Set<string>();
@@ -4665,107 +4660,45 @@ export class DriveSession {
     renderer.domElement.addEventListener("wheel", onFreeCamWheel, { passive: false });
     window.addEventListener("contextmenu", onFreeCamContextMenu);
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isTextInputTarget(e.target)) {
-        return;
-      }
-      // Every key down is noted, the ones the screens below take too: a driving key held as they close drives at once
-      physicalKeys.keyDown(
-        e,
-        this.snapshot.seatPanel
-          ? "seatPanel"
-          : appPhaseNow !== "driving" || this.snapshot.paused || gpuLost || preRaceShow.playing
-            ? "menu"
-            : "drive"
-      );
-      // The loading screen, title menu and setup own the keyboard outside the car
-      if (appPhaseNow !== "driving") return;
-      this.unlockAudio();
-      // polish:B any key skips the podium shot (not a key held over the line) and does nothing else
-      if (podium.playing) {
-        if (!e.repeat) podium.skip();
-        return;
-      }
-      // The pre-race show: Enter starts; Space or Backspace move it on a graphic, twice quickly to the start card (on
-      // it, they start); Esc still pauses; nothing else drives under it
-      if (preRaceShow.playing && !this.snapshot.paused && !this.snapshot.seatPanel && e.code !== "Escape") {
-        if (e.ctrlKey || e.metaKey || e.altKey) return;
-        const start = e.code === "Enter" || e.code === "NumpadEnter";
-        const skip = e.code === "Space" || e.code === "Backspace";
-        if (start || skip) {
-          e.preventDefault();
-          if (!e.repeat) {
-            if (start) preRaceShow.startNow();
-            else preRaceShow.press();
-          }
-        }
-        return;
-      }
-      // The seat panel owns the keyboard while it is open (SeatPanel.tsx)
-      if (this.snapshot.seatPanel) return;
-      const code = e.code;
+    const isWatching = (): boolean => {
+      const watchRace = mpRaceOf(raceNow());
+      // ... and a driver who retired the car (the recovery prompt): out of the race, watching the rest of it
+      return watchRace
+        ? watchRace.spectating || watchRace.rejoinWaiting || watchRace.selfRetired
+        : multiplayerSync.watching && multiplayerSync.lobby !== null && !multiplayerSync.inScheduledRace;
+    };
 
-      if (code === "Escape") {
-        e.preventDefault();
-        // A held Esc pauses once: its repeats would resume again, or unpause after closing a screen opened from pause
-        if (!e.repeat) this.togglePause();
-        return;
-      }
-      if (this.snapshot.paused) return;
-
-      // Free camera mode: capture flight keys, R to reset near car, and [ / ] for FOV while keeping global hotkeys working
-      if (isFreeCamInteractive()) {
-        // Honour a rebound freeCamera toggle key (e.g. Q, R, or Space) before capturing flight keys
-        if (keyLookup.get(code) === "freeCamera") {
-          e.preventDefault();
-          if (!e.repeat) this.toggleFreeCamera();
-          return;
-        }
-        if (code === "KeyR") {
-          e.preventDefault();
-          if (!e.repeat) cameraRig.freeCamera.reset();
-          return;
-        }
-        if (code === "BracketLeft" || code === "BracketRight") {
-          e.preventDefault();
-          cameraRig.freeCamera.adjustFov(code === "BracketLeft" ? -2 : 2);
-          return;
-        }
-        if (FREE_CAM_MOVE_CODES.has(code)) {
-          e.preventDefault();
-          freeCamKeys.add(code);
-          return;
-        }
-        // Alt is the slow-fly modifier in Free cam: never let Alt combos fall through to cockpit seat-nudge
-        if (e.altKey) {
-          e.preventDefault();
-          return;
-        }
-      }
-
-      // Alt + arrows, − / = (Page Up / Down) and [ / ] move the cockpit or dash view, saved for this car; Alt + 0 puts
-      // it back. Nothing else sees a key pressed with Alt (the arrows don't drive, Alt + ← / → don't leave the page),
-      // nor its repeats once Alt is let go before it. While an Alt key the player bound to a control is held, Alt is
-      // that control and nothing else: it and the keys pressed with it drive as bound
-      if ((code === "AltLeft" || code === "AltRight") && keyLookup.has(code)) boundAltsHeld.add(code);
-      const altNudges = e.altKey && boundAltsHeld.size === 0;
-      if (altNudges || cameraNudgeCodes.has(code)) {
-        e.preventDefault();
-        const step = altNudges ? nudgeStepForKey(code) : undefined;
-        if (step !== undefined) {
-          cameraNudgeCodes.add(code);
-          const view = settings.camera;
-          const car = carRigCar;
-          if (isNudgeView(view)) setSettings((prev) => ({ ...prev, cameraNudges: stepNudge(prev.cameraNudges, car, view, step) }));
-        }
-        return;
-      }
-
-      // [ / ] narrow / widen the onboard FOV live, unless the player bound those keys to a control
-      // In the cockpit and dash views they set this car's FOV for the view (the seat panel's FOV row); elsewhere the
-      // base FOV every car shares
-      if ((code === "BracketLeft" || code === "BracketRight") && !keyLookup.has(code)) {
-        const step = code === "BracketLeft" ? -1 : 1;
+    const onKeyDown = createSessionKeyDownHandler({
+      physicalKeys,
+      freeCamMoveCodes: FREE_CAM_MOVE_CODES,
+      freeCamKeys,
+      cameraNudgeCodes,
+      boundAltsHeld,
+      getSeatPanel: () => this.snapshot.seatPanel,
+      getAppPhase: () => appPhaseNow,
+      getPaused: () => this.snapshot.paused,
+      getGpuLost: () => gpuLost,
+      getPodiumPlaying: () => podium.playing,
+      getPreRacePlaying: () => preRaceShow.playing,
+      getFreeCamInteractive: isFreeCamInteractive,
+      getReplayActive: () => replay.active,
+      getCoolDownActive: () => coolDown.active,
+      getWatching: isWatching,
+      getKeyLookup: () => keyLookup,
+      unlockAudio: () => this.unlockAudio(),
+      skipPodium: () => podium.skip(),
+      preRaceStartNow: () => preRaceShow.startNow(),
+      preRacePress: () => preRaceShow.press(),
+      togglePause: () => this.togglePause(),
+      toggleFreeCamera: () => this.toggleFreeCamera(),
+      resetFreeCamera: () => cameraRig.freeCamera.reset(),
+      adjustFreeCameraFov: (deltaDeg) => cameraRig.freeCamera.adjustFov(deltaDeg),
+      applyCameraNudge: (step) => {
+        const view = settings.camera;
+        const car = carRigCar;
+        if (isNudgeView(view)) setSettings((prev) => ({ ...prev, cameraNudges: stepNudge(prev.cameraNudges, car, view, step) }));
+      },
+      adjustOnboardFov: (step) => {
         const view = settings.camera;
         const car = carRigCar;
         if (isNudgeView(view)) {
@@ -4782,83 +4715,31 @@ export class DriveSession {
             screens: trueFov ? { ...prev.screens, physicalFov: false } : prev.screens,
           };
         });
-        return;
-      }
-
-      // Support typing "/boost" anywhere to latch 350kW MGU-K + 425kW ICE Overboost ("/" starts it unless a control
-      // is bound to that key)
-      if (e.key && e.key.length === 1) {
-        if (e.key === "/" && !keyLookup.has(code)) {
-          slashCommandBuffer = "/";
-          return;
-        } else if (slashCommandBuffer.startsWith("/")) {
-          slashCommandBuffer = (
-            slashCommandBuffer + e.key.toLowerCase()
-          ).slice(-6);
-          if (slashCommandBuffer === "/boost") {
-            // Latches on (never off), and only when the car grants the override
-            if (physics.activateBoostOverride()) setLatch(true);
-            slashCommandBuffer = "";
-            return;
-          }
-          if ("/boost".startsWith(slashCommandBuffer)) {
-            return;
-          } else {
-            slashCommandBuffer = "";
-          }
-        }
-      }
-
-      const action = keyLookup.get(code);
-      if (!action) return;
-      // The tow's key is held, not tapped (car-recovery.ts): the frame loop reads it while the prompt offers the tow
-      if (action === "towToPit") {
-        e.preventDefault();
-        if (!replay.active) towKeysDown.add(code);
-        return;
-      }
-      // Prevent browser built-in shortcuts (F7 caret browsing; Space or Enter activating a focused HUD button, Space
-      // scrolling, Tab moving the focus, and arrows scrolling while actively driving — never intercepting ReplayBar,
-      // RaceResults, or open dialogs/menus)
-      const inOverlayNav =
-        e.target instanceof Element && e.target.closest('[role="dialog"], [role="listbox"], [role="menu"]') !== null;
-      if (
-        action === "freeCamera" ||
-        /^F\d+$/.test(code) ||
-        (!replay.active &&
-          !coolDown.active &&
-          !inOverlayNav &&
-          (code === "Space" || code === "Tab" || code === "Enter" || code.startsWith("Arrow")))
-      ) {
-        e.preventDefault();
-      }
-      // The MFD's dials (#561): each press, its repeats too, steps the MFD as a held D-pad does. A dial's original key
-      // (− = , .) is the MFD's own to read, by the character typed (dialForCharacter in MultiPageMfd), as it always was
-      if (isMfdDialKey(action)) {
-        if (code !== ORIGINAL_MFD_DIALS[action].code) window.dispatchEvent(new Event(HUD_TOGGLE_EVENT[action]));
-        return;
-      }
-      // The camera key: a tap changes the view (on release), held it opens the seat panel (no seat panel during replay)
-      if (action === "camera") {
-        if (replay.active) {
-          if (!e.repeat) cycleCamera();
-          return;
-        }
-        if (!e.repeat && cameraKeyHold === null) {
+      },
+      activateSlashBoost: () => {
+        if (physics.activateBoostOverride()) setLatch(true);
+      },
+      addTowKey: (code) => {
+        towKeysDown.add(code);
+      },
+      dispatchMfdDial: (action) => {
+        window.dispatchEvent(new Event(HUD_TOGGLE_EVENT[action]));
+      },
+      cycleCamera,
+      startCameraHold: () => {
+        if (cameraKeyHold === null) {
           cameraKeyHold = window.setTimeout(() => {
             cameraKeyHold = null;
             this.openSeatPanel();
           }, SEAT_PANEL_HOLD_MS);
         }
-        return;
-      }
-      // Held controls ignore auto-repeat anyway; toggles must not flicker while a key is held
-      if (isHeldKeyAction(action)) return holdKey(action);
-      if (action === "shiftUp") heldKeys.gearUpHeld = true;
-      // Held controls ignore auto-repeat anyway; one-shot actions must not flicker while a key is held
-      if (e.repeat) return;
-      runAction(action);
-    };
+      },
+      holdKey: (action) => holdKey(action),
+      setGearUpHeld: () => {
+        heldKeys.gearUpHeld = true;
+      },
+      runAction: (action) => runAction(action),
+    });
     /** A held control's key is down */
     const holdKey = (action: HeldKeyAction) => {
       // During replay, driving keys (e.g. arrow keys used for timeline seek) must not steer or cancel autopilot
@@ -7811,7 +7692,7 @@ export class DriveSession {
       // car back in a race after a reload, until the host's record of it puts it in its pit box (below)
       const watchRace = mpRaceOf(raceNow());
       // ... and a driver who retired the car (the recovery prompt): out of the race, watching the rest of it
-      const watching = watchRace ? watchRace.spectating || watchRace.rejoinWaiting || watchRace.selfRetired : multiplayerSync.watching && multiplayerSync.lobby !== null && !multiplayerSync.inScheduledRace;
+      const watching = isWatching();
       const driving = !inMenu && !frozen && !replaying && !watching && !device.wheelLost;
       // The broadcast feed films a race it watches from the trackside TV cameras
       if (broadcastFeed && watchRace && watching && cameraOverride === null) this.setCameraOverride("tv_side");
