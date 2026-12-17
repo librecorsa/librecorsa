@@ -1059,6 +1059,7 @@
     "raceUpdate": "LibreCorsa wurde aktualisiert. Lade die Seite neu, um dem Rennen beizutreten.",
     "raceBanned": "Du kannst den Online-Rennen nicht beitreten.",
     "versionMismatch": "Dieser Raum läuft mit einer anderen Version von LibreCorsa. Alle darin müssen die Seite neu laden.",
+    "raceV4": "Offene Rennen laufen mit der eigenen Physik des Spiels. Entferne ?sim= aus der Adresse, um teilzunehmen.",
     "roomServerUnreachable": "Der Raumserver ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut, oder nutze unter Erweitert eine manuelle Verbindung.",
     "idle": "Hoste einen Raum und sende den Link, oder tritt mit dem Code eines Freundes bei.",
     "openingRoom": "Raum {code} wird geöffnet…",

@@ -23,6 +23,7 @@ import { DEFAULT_TRACK_ID } from '@/lib/track-data';
 import type { CustomLiveryColors, VehicleModelId } from '@/types/f1';
 import type { WeatherSyncState } from './weather';
 import type { TyreVisualState } from './simulator-car';
+import { v4PhysicsRequested } from './v4-realism';
 import type { GroundQuery } from './f12026-car/TrackColliderQuery';
 import { getOnlineConfig, onlineApiBase, onlineSocketUrl, readOnlineConfig } from '@/lib/net/online-config';
 import { EntryList, entryFields, numberHolder, type Entry } from '@/lib/net/entry-list';
@@ -3409,6 +3410,12 @@ export class MultiplayerSyncManager {
    */
   public joinScheduledRace(): void {
     if (typeof window === 'undefined' || typeof WebSocket === 'undefined') return;
+    // A page on the V4 test physics races no open race: its result would go into the open races' results and ratings
+    // as one on the game's own physics (cloudflare/api/results.ts), until the race server tells the physics apart
+    if (v4PhysicsRequested(window.location.search)) {
+      this.emitRaceStatus({ state: 'error', startsMs: null, text: tx('game.connection.raceV4') });
+      return;
+    }
     this.closeSignaling();
     this.becomeGuest();
     const bytes = new Uint8Array(18);

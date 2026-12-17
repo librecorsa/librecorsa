@@ -1059,6 +1059,7 @@
     "raceUpdate": "LibreCorsa a été mis à jour. Rechargez la page pour rejoindre la course.",
     "raceBanned": "Vous ne pouvez pas rejoindre les courses en ligne.",
     "versionMismatch": "Ce salon utilise une autre version de LibreCorsa. Tout le monde doit recharger la page.",
+    "raceV4": "Les courses ouvertes utilisent la physique du jeu. Retirez ?sim= de l'adresse pour en rejoindre une.",
     "roomServerUnreachable": "Impossible de joindre le serveur du salon. Vérifiez votre connexion et réessayez, ou utilisez une connexion manuelle dans Avancé.",
     "idle": "Créez un salon et envoyez le lien, ou rejoignez-en un avec le code d’un ami.",
     "openingRoom": "Ouverture du salon {code}…",

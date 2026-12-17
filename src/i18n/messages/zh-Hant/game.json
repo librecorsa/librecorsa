@@ -1059,6 +1059,7 @@
     "raceUpdate": "LibreCorsa 已更新，請重新整理頁面以加入賽事。",
     "raceBanned": "你無法加入線上賽事。",
     "versionMismatch": "此房間執行不同版本的 LibreCorsa，房內所有人都需要重新整理頁面。",
+    "raceV4": "公開賽使用遊戲內建的物理引擎。請從網址中刪除 ?sim= 後再加入。",
     "roomServerUnreachable": "無法連線至房間伺服器。請檢查網路連線後重試，或改用「進階」中的手動連線。",
     "idle": "建立房間並分享連結，或輸入好友代碼加入。",
     "openingRoom": "正在建立房間 {code}……",
