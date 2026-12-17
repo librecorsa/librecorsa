@@ -1294,7 +1294,7 @@ async function main() {
     await flush();
     assert.equal(conditions(dev).length, 1);
   });
-  await check("emergencyStop(): the hardware damper is zeroed with the force, before Stop All", async () => {
+  await check("emergencyStop(): the hardware damper is zeroed with the force, effects stopped, Stop All, and actuators disabled", async () => {
     const { dev, clock, ffb } = await damperDriver();
     ffb.setForce(0.5);
     ffb.setDamper(0.6);
@@ -1307,7 +1307,10 @@ async function main() {
     assert.deepEqual(dev.log, [
       { kind: "out", id: 5, data: [3, 0, 0] },
       { kind: "out", id: 3, data: [4, 0, 0, 0, 0, 0, 0, 0, 0x10, 0x27, 0x10, 0x27, 0, 0] }, // damper block 4, coefficient 0
-      { kind: "out", id: 12, data: [3] },
+      { kind: "out", id: 10, data: [3, 3, 0] }, // OP_EFFECT_STOP constant force block 3
+      { kind: "out", id: 10, data: [4, 3, 0] }, // OP_EFFECT_STOP damper block 4
+      { kind: "out", id: 12, data: [3] }, // DC_STOP_ALL_EFFECTS
+      { kind: "out", id: 12, data: [2] }, // DC_DISABLE_ACTUATORS
     ]);
   });
   await check("dispose(): the damper block is stopped and freed with the constant force", async () => {
@@ -2404,7 +2407,7 @@ async function main() {
     assert.equal(ffb.status.state, "idle");
     assert.equal(clock.timers.length, 0);
   });
-  await check("emergencyStop() (page unload): zero and Stop All go out synchronously, nothing after; resume() sets it up again", async () => {
+  await check("emergencyStop() (page unload): zero, stop effect, Stop All, and disable actuators go out synchronously, nothing after; resume() sets it up again", async () => {
     const dev = wheel();
     const clock = new FakeClock();
     const ffb = new WebHidFfb(fakeHid([dev], [dev]).api, clock.deps);
@@ -2416,16 +2419,18 @@ async function main() {
     ffb.emergencyStop(); // no await: the page may not get another turn
     assert.deepEqual(dev.log, [
       { kind: "out", id: 5, data: [3, 0, 0] }, // zero force on the effect's block
+      { kind: "out", id: 10, data: [3, 3, 0] }, // OP_EFFECT_STOP on the effect's block
       { kind: "out", id: 12, data: [3] }, // stop all effects
+      { kind: "out", id: 12, data: [2] }, // disable actuators
     ]);
     assert.equal(clock.timers.length, 0, "the idle backstop went with the session");
     clock.advance(5);
     ffb.setForce(0.9);
     await flush();
-    assert.equal(dev.log.length, 2, "the writer is dead: nothing after the stop");
+    assert.equal(dev.log.length, 4, "the writer is dead: nothing after the stop");
     assert.equal(ffb.status.state, "idle");
     ffb.emergencyStop(); // twice is harmless
-    assert.equal(dev.log.length, 2);
+    assert.equal(dev.log.length, 4);
     // Back from the back/forward cache
     assert.equal(await ffb.resume(), "Fake DD Base");
     assert.equal(ffb.status.state, "ready");
