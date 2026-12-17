@@ -72,13 +72,13 @@ const STEPS: u64 = 500;
 const STEPS_V4: u64 = 300;
 
 /// The V4 physics revision the V4 digests below were locked at.
-const V4_REVISION: u32 = 1;
+const V4_REVISION: u32 = 2;
 /// The locked digests: (model, every car at 2 kHz, `state_sha256_hex()`).
 const EXPECT: [(PhysicsModel, bool, &str); 4] = [
     (PhysicsModel::V3, false, "d30d2fe66c486ad55b357c64a1ff3bf27987abe0692e3e5268062cf1eea42843"),
     (PhysicsModel::V3, true, "07ea88bd4726614398e1c594bf900230ad8b4818d5876af3da64f645bc4b1a94"),
-    (PhysicsModel::V4, false, "bdfd54c98c83ebaf1e6fcafa0c7c3d11bb28622e0d1340af2974aa314b81cb7e"),
-    (PhysicsModel::V4, true, "0038da38edff4d9206c6c6e52f223e2a96166ff39c1848c2f9d96a980028ad27"),
+    (PhysicsModel::V4, false, "cdcd7dcd69d3e6ff750f0ee5daa482898212b6a9fc249a7dec8fd0674478a375"),
+    (PhysicsModel::V4, true, "7526aa8efaefee5da7fa0f869621f02caf093249f0ef769186b0cae3b11154cb"),
 ];
 const CODES: [&str; MAX_GRID_CARS] =
     ["YOU", "A01", "A02", "A03", "A04", "A05", "A06", "A07", "A08", "A09", "A10", "A11", "A12", "A13", "A14", "A15", "A16", "A17", "A18", "A19"];
