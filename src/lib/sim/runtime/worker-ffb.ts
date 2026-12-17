@@ -173,6 +173,7 @@ export class WorkerFfb {
   private readonly now: () => number;
   private hidTimer: PacedTimer;
   private hidDriver: WebHidFfb | null = null;
+  private hidDisposing: Promise<void> | null = null;
   private hidReady = false;
   private hidReconfiguring = false;
   private hidStopped = false;
@@ -468,9 +469,10 @@ export class WorkerFfb {
 
   private async connectHid(command: Extract<FfbCommand, { op: "hidConnect" }>): Promise<void> {
     const gen = ++this.hidGen;
-    this.releaseHidDriver();
     const hex4 = (n: number | undefined) => (n === undefined ? "????" : n.toString(16).padStart(4, "0"));
     this.logHid(`hidConnect: ${command.productName ?? "?"} [${hex4(command.vendorId)}:${hex4(command.productId)}]`);
+    await this.releaseHidDriver();
+    if (gen !== this.hidGen) return;
     if (!this.hidApi) {
       this.logHid("no navigator.hid in the worker: handing the wheel back to the page");
       this.emit({ type: "ffb", hidFallback: true, reason: "WebHID is unavailable in this worker" });
@@ -501,13 +503,14 @@ export class WorkerFfb {
     }
     if (gen !== this.hidGen) {
       this.logHid("superseded by a later hidConnect / hidDisconnect");
-      void driver.dispose();
+      await driver.dispose().catch(() => {});
       return;
     }
     if (!name || driver.status.state !== "ready") {
       const reason = driver.status.message ?? "WebHID open failed in worker";
       this.logHid(`setup failed (${driver.status.state}): ${reason}; handing the wheel back to the page`);
-      void driver.dispose();
+      await driver.dispose().catch(() => {});
+      if (gen !== this.hidGen) return;
       this.emit({ type: "ffb", hidFallback: true, reason });
       return;
     }
@@ -528,9 +531,12 @@ export class WorkerFfb {
       if (s.state === "connecting" && this.hidReconfiguring) return;
       // Release & dispose the worker's driver BEFORE emitting hidFallback so the page and worker can never both
       // hold/reset or listen for replugs on the same HIDDevice.
-      this.hidGen++;
-      this.releaseHidDriver();
-      this.emit({ type: "ffb", hidFallback: true, reason: s.message ?? "WebHID device disconnected" });
+      const fallbackGen = ++this.hidGen;
+      const reason = s.message ?? "WebHID device disconnected";
+      void this.releaseHidDriver().then(() => {
+        if (this.hidGen !== fallbackGen) return;
+        this.emit({ type: "ffb", hidFallback: true, reason });
+      });
     };
     this.emit({
       type: "ffb",
@@ -543,12 +549,14 @@ export class WorkerFfb {
 
   private disconnectHid(): void {
     this.logHid("hidDisconnect");
-    this.hidGen++;
-    this.releaseHidDriver();
-    this.emit({ type: "ffb", hidReady: false, device: null });
+    const gen = ++this.hidGen;
+    void this.releaseHidDriver().then(() => {
+      if (this.hidGen !== gen) return;
+      this.emit({ type: "ffb", hidReady: false, device: null, hidDisconnected: true });
+    });
   }
 
-  private releaseHidDriver(): void {
+  private releaseHidDriver(): Promise<void> {
     this.hidReady = false;
     this.hidReconfiguring = false;
     this.hidStopped = false;
@@ -558,8 +566,13 @@ export class WorkerFfb {
     this.hidDriver = null;
     if (old) {
       old.onStatus = undefined;
-      void old.dispose();
+      const p = old.dispose().catch(() => {});
+      this.hidDisposing = p.finally(() => {
+        if (this.hidDisposing === p) this.hidDisposing = null;
+      });
+      return this.hidDisposing;
     }
+    return this.hidDisposing ?? Promise.resolve();
   }
 
   /** Edge-triggered `stop()` on the worker WebHID driver so inactive steps do not spam USB reports every frame */
@@ -790,7 +803,7 @@ export class WorkerFfb {
 
   dispose(): void {
     this.hidGen++;
-    this.releaseHidDriver();
+    void this.releaseHidDriver();
     const ws = this.socket;
     this.socket = null;
     ws?.close();
