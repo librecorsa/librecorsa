@@ -57,6 +57,7 @@ import { decodeTrackCollider, decodeTrackWalls } from "./track-codec";
 import { detectWasmCapabilities, type SimWasmModule, type WasmSimWorldLike } from "./wasm-loader";
 import { createWasmWorkerCore, type WorkerPortLike } from "./wasm-sim-worker";
 import { WasmWorkerError, WasmWorkerTransport, type WorkerLike } from "./wasm-worker-transport";
+import { noteV4PhysicsRevision, v4PhysicsRevision, V4_PHYSICS_REVISION } from "../v4-realism";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 let checks = 0;
@@ -535,6 +536,24 @@ async function main(): Promise<void> {
       }
     });
   }
+
+  await run("4. the build's physics revision: in its ready, and the page's room revision from then on", async () => {
+    const plain = rig({ shared: false, mode: "st", autoStep: false });
+    try {
+      const ready = await plain.transport.init();
+      check("a build without v4_physics_revision: null, the constant kept", ready.physicsRevision === null && v4PhysicsRevision() === V4_PHYSICS_REVISION, JSON.stringify(ready.physicsRevision));
+    } finally {
+      plain.end();
+    }
+    const r = rig({ shared: false, mode: "st", autoStep: false, module: fakeModule({ v4_physics_revision: () => 7 }) });
+    try {
+      const ready = await r.transport.init();
+      check("a build at revision 7: ready says 7, the page's V4 revision is 7", ready.physicsRevision === 7 && v4PhysicsRevision() === 7, `${ready.physicsRevision} ${v4PhysicsRevision()}`);
+    } finally {
+      r.end();
+      noteV4PhysicsRevision(V4_PHYSICS_REVISION);
+    }
+  });
 
   await run("4. a build of another ABI: init rejects, failed latches", async () => {
     const r = rig({ shared: true, mode: "mt", autoStep: false, module: fakeModule({ abi_layout_fingerprint_hex: () => "0".repeat(64) }) });

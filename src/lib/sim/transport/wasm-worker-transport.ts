@@ -46,6 +46,7 @@ import {
   type WorkerInitOptions,
   type WorkerReady,
 } from "./wasm-sim-worker";
+import { noteV4PhysicsRevision } from "../v4-realism";
 
 /** What a V4 field world call returns: a number, text, a run of numbers (`ai_plan_limits`), or nothing */
 export type FieldCallResult = number | string | Float32Array | null;
@@ -186,6 +187,8 @@ export class WasmWorkerTransport {
             throw err;
           }
           this.readyInfo = ready;
+          // The room's physics revision from now on: this build's own (v4-realism.ts)
+          noteV4PhysicsRevision(ready.physicsRevision);
           return ready;
         },
         (err: unknown) => {

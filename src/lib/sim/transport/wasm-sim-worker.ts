@@ -13,7 +13,7 @@
  *
  * Messages, page to worker (each with an `id`, answered by `{type:"ack", id, ...}` or `{type:"error", id, kind, message}`):
  *   init        {sab: SharedArrayBuffer | null, load: {forceMode?, base?, origin?, threads?}, autoStep}
- *               answered by {type:"ready", id, mode, threads, gridCap, abiSha256, goldenSha256, fallbackReason, useSab}
+ *               answered by {type:"ready", id, mode, threads, gridCap, abiSha256, goldenSha256, physicsRevision, fallbackReason, useSab}
  *   loadTrack   {lctg: Uint8Array, lctw: Uint8Array | null}   (their buffers transferred)
  *   loadTrackBuffers {ground: TrackColliderBuffers, walls: TrackWallBuffers | null}   the colliders as the page has them
  *               (a structured copy): encoded to LCTG / LCTW here, off the page's thread, then loaded as loadTrack
@@ -103,6 +103,8 @@ export interface WorkerReady {
   abiSha256: string;
   /** `state_sha256_hex()` of the world as constructed, before anything is loaded */
   goldenSha256: string;
+  /** The build's `v4_physics_revision()`; null from a build without it */
+  physicsRevision: number | null;
   fallbackReason: string | null;
   useSab: boolean;
 }
@@ -386,6 +388,7 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
       gridCap: loaded.gridCap,
       abiSha256: loaded.module.abi_layout_fingerprint_hex(),
       goldenSha256: world.state_sha256_hex(),
+      physicsRevision: typeof loaded.module.v4_physics_revision === "function" ? loaded.module.v4_physics_revision() : null,
       fallbackReason: loaded.fallbackReason ?? null,
       useSab: sab !== null,
     };

@@ -162,6 +162,8 @@ export interface SimWasmModule {
   initThreadPool?(threads: number): Promise<unknown>;
   abi_total_bytes(): number;
   abi_layout_fingerprint_hex(): string;
+  /** V4's physics revision (`lc_sim::V4_PHYSICS_REVISION`): new whenever how a V4 car drives changes; older builds lack it */
+  v4_physics_revision?(): number;
 }
 
 export interface LoadSimWasmOptions {

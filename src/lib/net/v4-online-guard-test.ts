@@ -6,7 +6,7 @@
  */
 import { MultiplayerSyncManager } from "../sim/multiplayer-sync";
 import { PROTOCOL_VERSION, sanitizeControl } from "./wire";
-import { physicsApart, roomSimRevision, V4_ROOM_SIM_BASE } from "../sim/v4-realism";
+import { noteV4PhysicsRevision, physicsApart, roomSimRevision, v4PhysicsRevision, V4_PHYSICS_REVISION, V4_ROOM_SIM_BASE } from "../sim/v4-realism";
 
 let failures = 0;
 let checks = 0;
@@ -78,6 +78,18 @@ for (const search of ["?sim=v4", "?sim=v4&v4field=1", "?sim=sidecar", "?sim=wasm
   check("2. V4 against the game's own, either way, is the other physics", physicsApart(v4, ts) && physicsApart(ts, v4));
   check("2. the game's own on another revision is another version, not physics", !physicsApart(13, ts) && !physicsApart(undefined, ts) && !physicsApart(v4, v4));
   check("2. two V4 revisions are on different physics", physicsApart(v4 + 1, v4));
+  // The loaded build's own revision (the worker's ready, `v4_physics_revision()`), the constant only until it has said
+  check("2. before the build says: V4's revision is the constant", v4PhysicsRevision() === V4_PHYSICS_REVISION && v4 === V4_ROOM_SIM_BASE + V4_PHYSICS_REVISION);
+  noteV4PhysicsRevision(null);
+  noteV4PhysicsRevision(2.5);
+  noteV4PhysicsRevision(-3);
+  noteV4PhysicsRevision("2");
+  check("2. a build without it (null) or a nonsense number changes nothing", v4PhysicsRevision() === V4_PHYSICS_REVISION);
+  noteV4PhysicsRevision(2);
+  const v4r2 = roomSimRevision(ts, true);
+  check("2. the build says 2: the page says V4 revision 2 in a room", v4r2 === V4_ROOM_SIM_BASE + 2 && roomSimRevision(ts, false) === ts, String(v4r2));
+  check("2. ...apart from a page still on revision 1, and from the game's own", physicsApart(v4, v4r2) && physicsApart(ts, v4r2));
+  noteV4PhysicsRevision(V4_PHYSICS_REVISION);
   const parsed = sanitizeControl({ type: "refuse", reason: "physics" });
   check("2. the refusal crosses the wire", parsed !== null && parsed.type === "refuse" && parsed.reason === "physics", JSON.stringify(parsed));
 }

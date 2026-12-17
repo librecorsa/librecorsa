@@ -35,12 +35,31 @@ export function v4LapMark(v4: boolean): { sim: "v4" } | Record<string, never> {
  * from every revision of the game's own physics (those are small numbers), so a room never mixes the two
  */
 export const V4_ROOM_SIM_BASE = 900_000;
-/** V4's physics revision, until the sim reports its own */
+/** V4's physics revision until the sim reports its own (a build without `v4_physics_revision`, or not loaded yet) */
 export const V4_PHYSICS_REVISION = 1;
 
-/** The physics revision a page says in a room: the game's own (`tsRevision`), or V4's on a page that asked for it */
+/** The revision the loaded V4 build reported (`noteV4PhysicsRevision`); null before */
+let reportedV4Revision: number | null = null;
+
+/**
+ * The loaded V4 build's own revision (`v4_physics_revision()`, the worker's ready): what this page says in a room from
+ * now on. Ignored unless a whole number in range (a build without it reports null)
+ */
+export function noteV4PhysicsRevision(revision: unknown): void {
+  if (typeof revision === "number" && Number.isInteger(revision) && revision > 0 && revision < V4_ROOM_SIM_BASE / 10) reportedV4Revision = revision;
+}
+
+/** V4's physics revision: the loaded build's, or `V4_PHYSICS_REVISION` until it has said */
+export function v4PhysicsRevision(): number {
+  return reportedV4Revision ?? V4_PHYSICS_REVISION;
+}
+
+/**
+ * The physics revision a page says in a room: the game's own (`tsRevision`), or V4's on a page that asked for it (the
+ * build's own once loaded: the lobby says it again with each update, so a late report is corrected there)
+ */
 export function roomSimRevision(tsRevision: number, v4: boolean): number {
-  return v4 ? V4_ROOM_SIM_BASE + V4_PHYSICS_REVISION : tsRevision;
+  return v4 ? V4_ROOM_SIM_BASE + v4PhysicsRevision() : tsRevision;
 }
 
 /** Two pages' revisions are on different physics: one V4 and the other not, or two V4 revisions (absent: an older page) */
