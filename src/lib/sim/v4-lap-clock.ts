@@ -57,7 +57,12 @@ export interface V4LapTimes {
 export const V4_LAP_GAP_S = 2;
 
 export class V4LapClock implements V4LapTimes {
-  lapCount = 0;
+  /**
+   * Numbered as the TS car numbers its laps (F12026CarSim `createTelemetry`, `onLapCompleted`): the first lap, out lap
+   * and all, is 1, and each lap ended counts one more (an out lap's crossing none): the lap recorder's lap numbers, the
+   * boards, results and the wall rule's deleted laps take it
+   */
+  lapCount = 1;
   currentLapTimeMs = 0;
   lastLapTimeMs: number | null = null;
   bestLapTimeMs: number | null = null;
@@ -117,9 +122,10 @@ export class V4LapClock implements V4LapTimes {
 
   /**
    * A restart, a teleport, the car handed to or from V4: an out lap again (a hill climb: no run under way), the lap
-   * count and bests kept
+   * count and bests kept; or, given one (the TS car's, as V4 takes the car from it), that count
    */
-  restart(): void {
+  restart(lapCount?: number): void {
+    if (lapCount !== undefined && Number.isFinite(lapCount)) this.lapCount = Math.max(0, Math.floor(lapCount));
     this.hasPrev = false;
     this.outLap = !this.pointToPoint;
     this.runActive = false;

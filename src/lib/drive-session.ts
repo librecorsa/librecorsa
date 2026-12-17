@@ -9513,7 +9513,8 @@ export class DriveSession {
       if (driving && !aiField && !mpRace && !quali && v4DrewCar !== lapsFromV4) {
         lapsFromV4 = v4DrewCar;
         lapRecorder.reset();
-        v4Lap?.restart();
+        // (on the lap the TS car, driven until now, numbers it: the two number laps alike from there, v4-lap-clock.ts)
+        v4Lap?.restart(physics.telemetry.lapCount);
       }
       if (driving && !aiField && !mpRace && !quali && v4DrewCar && !v4Laps) {
         // (V4 draws the car on a course its clock does not time: nothing recorded)

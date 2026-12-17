@@ -560,7 +560,7 @@ function main(): void {
     check(
       "the clock's lap count, times, sectors and validity, and the page's place on the lap, not the frame's",
       m.lapCount === clock.lapCount &&
-        m.lapCount === 2 &&
+        m.lapCount === 3 &&
         Math.abs((m.lastLapTimeMs ?? 0) - 50_000) < 0.5 &&
         m.currentLapTimeMs === clock.currentLapTimeMs &&
         m.lastLapTimeMs === clock.lastLapTimeMs &&
