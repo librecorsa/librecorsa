@@ -1743,7 +1743,8 @@ export class VehiclePhysics {
 
   // ---- power unit & drivetrain
   public gear = 1;
-  public engineOmega: number;
+  /** (a number from the start: a field declared without one starts undefined, and every write then allocates a box) */
+  public engineOmega = 0;
   public autoShift = true;
   /** An AI driver's kickdown on top of the auto box (`kickdownWanted`); never on a car a player drives */
   public aiKickdown = false;
