@@ -3,8 +3,10 @@
 //!
 //! The car as the reference measures it: sea-level air (ρ 1.2), flat ground at y = 0, 25 kg of fuel, the soft (the
 //! car's first slot), its tyres at 77 °C. The manoeuvres are the reference's: a slow steer ramp at constant speed with
-//! the best 1 s of lateral g and the road-wheel angle per g over 0.2–1.0 g; threshold braking from 8 m/s above each
-//! speed, read over the 3 m/s around it; a full-throttle run with the rear slip held at the reference's TC level.
+//! the best 1 s of lateral g and the road-wheel angle per g over 0.2–1.0 g; threshold braking from above each speed,
+//! read over the 3 m/s around it; a full-throttle run with the rear slip held at the reference's TC level. The
+//! reference starts each stop 8 m/s above; here the read is the mean over seven starts, 6 to 10 m/s above, each
+//! row's reads within 4 % of each other ([`BRAKE_STARTS_ABOVE_MS`]).
 //!
 //! The reference steps at 120 Hz; here the car steps at 500 Hz (four 2 kHz sub-steps). The drivers' gains are per
 //! step there, so each is scaled by 120 / 500 to keep its rate per second, the braking driver's look-ahead (two
@@ -32,6 +34,13 @@ const THROTTLE_G: [(f64, f64); 6] = [(63.0, 0.95), (99.0, 0.77), (135.0, 0.64), 
 const RPM_PER_MS: [(usize, f64); 4] = [(2, 181.2), (3, 141.3), (4, 115.3), (5, 100.8)];
 const LIMITER_RPM: f64 = 7899.0;
 const ABS_FRONT_SLIP: f64 = 0.077;
+/// The threshold-braking runs' starts above each speed (m/s). The read is their mean: the driver's pedal cycles
+/// between its slip limit's two sides, and one start caught the read at one phase of that cycle (the AMG's at
+/// 153 km/h read 1.861-1.923 g from these starts, the reference's own +8 m/s among the highest).
+const BRAKE_STARTS_ABOVE_MS: [f64; 7] = [6.0, 7.0, 7.5, 8.0, 8.5, 9.0, 10.0];
+/// The most a row's reads may spread over [`BRAKE_STARTS_ABOVE_MS`] ((max − min) / mean): a wilder pedal cycle
+/// cannot hide in the mean (this test's own bound).
+const BRAKE_PHASE_SPREAD_MAX: f64 = 0.04;
 const TC_REAR_SLIP: f64 = 0.091;
 
 /// `GT3_LOG_CONDITIONS`.
@@ -48,6 +57,8 @@ struct Measurement {
     geometric_term_m: f64,
     understeer_deg_per_g: f64,
     braking_g: Vec<(f64, f64, f64)>,
+    /// Each braking row's reads, one per start in [`BRAKE_STARTS_ABOVE_MS`].
+    braking_reads: Vec<Vec<f64>>,
     throttle_g: Vec<(f64, f64, f64)>,
     /// At each full-throttle row: drag over weight (g), speed (m/s), mass (kg).
     throttle_drag: Vec<(f64, f64, f64)>,
@@ -127,38 +138,45 @@ fn measure(model: PhysicsModel) -> Measurement {
     let my = slopes.iter().map(|p| p.1).sum::<f64>() / n;
     let m = slopes.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum::<f64>() / slopes.iter().map(|p| (p.0 - mx) * (p.0 - mx)).sum::<f64>();
 
-    // Braking g: threshold braking from 8 m/s above, read over the 3 m/s around the speed
+    // Braking g: threshold braking from above the speed, read over the 3 m/s around it, the mean over the starts
     let mut braking_g = Vec::new();
+    let mut braking_reads = Vec::new();
     let lead = 2.0 * HZ / 120.0;
     for (kmh, r) in BRAKING_G {
         let v = kmh / 3.6;
-        let mut car = make_car(model, v + 8.0, &flat);
-        let mut pedal: f64 = 1.0;
-        let mut prev_sr = 0.0;
-        let mut t_above = f64::NAN;
-        let mut g = f64::NAN;
-        let mut prev_speed = v + 8.0;
-        let mut prev_t = 0.0;
-        for s in 0..(4.0 * HZ) as u32 {
-            let t = f64::from(s) * DT;
-            let sr = car.wheels.iter().map(|w| w.slip_ratio).fold(f64::INFINITY, f64::min);
-            let sr_lead = sr + (sr - prev_sr) * lead;
-            prev_sr = sr;
-            pedal = (pedal + if sr_lead < -ABS_FRONT_SLIP { -0.06 } else { 0.03 } * PER_STEP).clamp(0.2, 1.0);
-            car.step(DT, &VehicleInputs { throttle: 0.0, brake: pedal, steer: 0.0, ..Default::default() }, &env);
-            let speed = car.telemetry.speed_kmh / 3.6;
-            let crossed = |at: f64| prev_t + ((prev_speed - at) / (prev_speed - speed).max(1e-9)) * (t - prev_t);
-            if t_above.is_nan() && speed <= v + 1.5 {
-                t_above = crossed(v + 1.5);
+        let mut reads = Vec::new();
+        for above in BRAKE_STARTS_ABOVE_MS {
+            let mut car = make_car(model, v + above, &flat);
+            let mut pedal: f64 = 1.0;
+            let mut prev_sr = 0.0;
+            let mut t_above = f64::NAN;
+            let mut g = f64::NAN;
+            let mut prev_speed = v + above;
+            let mut prev_t = 0.0;
+            for s in 0..(4.0 * HZ) as u32 {
+                let t = f64::from(s) * DT;
+                let sr = car.wheels.iter().map(|w| w.slip_ratio).fold(f64::INFINITY, f64::min);
+                let sr_lead = sr + (sr - prev_sr) * lead;
+                prev_sr = sr;
+                pedal = (pedal + if sr_lead < -ABS_FRONT_SLIP { -0.06 } else { 0.03 } * PER_STEP).clamp(0.2, 1.0);
+                car.step(DT, &VehicleInputs { throttle: 0.0, brake: pedal, steer: 0.0, ..Default::default() }, &env);
+                let speed = car.telemetry.speed_kmh / 3.6;
+                let crossed = |at: f64| prev_t + ((prev_speed - at) / (prev_speed - speed).max(1e-9)) * (t - prev_t);
+                if t_above.is_nan() && speed <= v + 1.5 {
+                    t_above = crossed(v + 1.5);
+                }
+                if speed <= v - 1.5 {
+                    g = 3.0 / (crossed(v - 1.5) - t_above) / G;
+                    break;
+                }
+                prev_speed = speed;
+                prev_t = t;
             }
-            if speed <= v - 1.5 {
-                g = 3.0 / (crossed(v - 1.5) - t_above) / G;
-                break;
-            }
-            prev_speed = speed;
-            prev_t = t;
+            reads.push(g);
         }
-        braking_g.push((kmh, g, r));
+        #[allow(clippy::cast_precision_loss)]
+        braking_g.push((kmh, reads.iter().sum::<f64>() / reads.len() as f64, r));
+        braking_reads.push(reads);
     }
 
     // Full-throttle g: rear slip held at the reference TC level
@@ -204,6 +222,7 @@ fn measure(model: PhysicsModel) -> Measurement {
         geometric_term_m: m / 57.3 / G,
         understeer_deg_per_g: my - m * mx,
         braking_g,
+        braking_reads,
         throttle_g,
         throttle_drag,
         rpm_per_ms,
@@ -300,10 +319,22 @@ fn v4_amg_gt3_holds_the_valencia_telemetry_bands() {
         v4.steer_per_g.iter().map(|x| (x * 1000.0).round() / 1000.0).collect::<Vec<_>>(),
         v3.steer_per_g.iter().map(|x| (x * 1000.0).round() / 1000.0).collect::<Vec<_>>()
     );
+    // Each braking row's reads over its starts, and their spread
+    let mut wild = Vec::new();
+    for (k, &(at, mean, _)) in v4.braking_g.iter().enumerate() {
+        let reads = &v4.braking_reads[k];
+        let spread = (reads.iter().copied().fold(f64::NEG_INFINITY, f64::max) - reads.iter().copied().fold(f64::INFINITY, f64::min)) / mean;
+        let f = |r: &[f64]| r.iter().map(|g| format!("{g:.3}")).collect::<Vec<_>>().join(" ");
+        println!("braking reads at {at:.0} km/h from +{BRAKE_STARTS_ABOVE_MS:?} m/s: V4 {} (spread {:.1} %), V3 {}", f(reads), spread * 100.0, f(&v3.braking_reads[k]));
+        if spread.is_nan() || spread > BRAKE_PHASE_SPREAD_MAX {
+            wild.push(format!("{at:.0} km/h {:.1} %", spread * 100.0));
+        }
+    }
     let passed = r4.iter().filter(|r| r.ok()).count() + a4.iter().filter(|a| a.1).count();
     let total = r4.len() + a4.len();
     let v3_passed = r3.iter().filter(|r| r.ok()).count() + a3.iter().filter(|a| a.1).count();
     println!("V4: {passed}/{total} GT3 telemetry checks pass (V3 on the same port: {v3_passed}/{total})");
     assert_eq!(passed, total, "the V4 AMG GT3 is outside a Valencia band");
+    assert!(wild.is_empty(), "braking reads spread past {:.0} % over the starts: {wild:?}", BRAKE_PHASE_SPREAD_MAX * 100.0);
 }
 
