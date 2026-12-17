@@ -34,7 +34,7 @@ use crate::suspension_kinematics::solve_axle_kinematics_3d;
 use crate::tyre_aux::tyre_centrifugal_growth_m;
 use crate::tyre_flash_thermal::evaluate_dry_overheat_grip;
 use crate::v4::PhysicsModel;
-use crate::v4::belt::{BeltLoads, BeltParams, PatchCoupling};
+use crate::v4::belt::{BeltLoads, BeltParams, LongitudinalLink, PatchCoupling};
 use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4_curve, smooth_sign};
 use crate::v4::suspension_v4::{
     BODY_ACC_LIMIT_MS2, HEAVE_INERTER_BASE_KG, HubAxleStep, V4SuspensionParams, WishboneAxleV4, corner_damper, damper_knee_scale,
@@ -58,6 +58,9 @@ const V4_MIN_RELAXATION_M: f64 = 0.05;
 const V4_FORCE_SIGN_EPS: f64 = 0.01;
 /// V4: the most of a corner's unsprung mass the belt may take.
 const V4_BELT_MAX_UNSPRUNG_SHARE: f64 = 0.4;
+/// V4: the least share of the wheel's spin inertia the rim keeps, a guard on a wheel lighter than its tyre's belt (this
+/// model's own; no car of the fleet reaches it: with the rim's step implicit, none needs a floor).
+const V4_RIM_MIN_SPIN_SHARE: f64 = 0.1;
 
 /// V4: the least share of a tyre's relaxation length the belt's lateral compliance carries (where the data's length
 /// is about the patch's own).
@@ -112,8 +115,9 @@ fn v4_belt_relaxation_tie(
 /// V4: the share of the tread's damper's explicit step `c·h / m` (the belt's mass) held to, as the bump rubber's.
 const V4_TREAD_DAMP_STEP_MAX: f64 = 0.65;
 
-/// V4: the belt of a tyre (`radius`, `rim_radius`, `width`) on a hub of `unsprung_kg`, and its springs at `psi`
-/// against `optimal_psi`. `vertical_rate` (N/m) and `vertical_damping` (N s/m) are the whole tyre's: the sidewall's
+/// V4: the belt of a tyre (`radius`, `rim_radius`, `width`, its own mass `tyre_kg` where known) on a hub of
+/// `unsprung_kg` and a wheel of spin inertia `wheel_inertia` (the config's whole wheel, the belt's part of it with it:
+/// the rim spins the rest), and its springs at `psi` against `optimal_psi`. `vertical_rate` (N/m) and `vertical_damping` (N s/m) are the whole tyre's: the sidewall's
 /// radial damper takes the share of it its spring takes of the rate, `c_v k_z / k_v`, so the tread and the sidewall in
 /// series keep the tyre's measured damping (two spring-dampers of one time constant `c/k` in series are one of that
 /// time constant). The belt's own 8 % is its floor.
@@ -122,18 +126,21 @@ fn v4_belt(
     radius: f64,
     rim_radius: f64,
     width: f64,
+    tyre_kg: Option<f64>,
     unsprung_kg: f64,
+    wheel_inertia: f64,
     psi: f64,
     optimal_psi: f64,
     vertical_rate: f64,
     vertical_damping: f64,
     tie: Option<BeltRelaxationTie>,
 ) -> (BeltParams, [f64; 6]) {
-    let mut p = BeltParams::for_tyre(radius, rim_radius, width);
+    let mut p = BeltParams::for_tyre_of_mass(radius, rim_radius, width, tyre_kg);
     let cap = V4_BELT_MAX_UNSPRUNG_SHARE * unsprung_kg;
-    if p.mass_kg > cap {
+    let spin_cap = (1.0 - V4_RIM_MIN_SPIN_SHARE) * wheel_inertia;
+    let f = js::min(if p.mass_kg > cap { cap / p.mass_kg } else { 1.0 }, if wheel_inertia > 0.0 && p.inertia[1] > spin_cap { spin_cap / p.inertia[1] } else { 1.0 });
+    if f < 1.0 {
         // A lighter belt with the same natural frequencies
-        let f = cap / p.mass_kg;
         p.mass_kg *= f;
         for v in p.inertia.iter_mut().chain(p.k0.iter_mut()).chain(p.c.iter_mut()) {
             *v *= f;
@@ -215,7 +222,9 @@ impl VehiclePhysics {
         let rate = self.tyre_vertical_rate(w);
         let t = v4_belt_relaxation_tie(tyre, bt, fz_static, geo.radius, rate)?;
         let opt = tyre.data.pressure_data.optimal_psi;
-        let belt = |tie| v4_belt(geo.radius, geo.rim_radius, geo.width, self.axles[ax_i].unsprung_mass, opt, opt, rate, tyre.data.model_data.vertical_damping, tie).0;
+        let axle = &self.axles[ax_i];
+        let tyre_kg = self.v4_tyre_mass_kg.map(|m| m[ax_i]);
+        let belt = |tie| v4_belt(geo.radius, geo.rim_radius, geo.width, tyre_kg, axle.unsprung_mass, axle.wheel_inertia, opt, opt, rate, tyre.data.model_data.vertical_damping, tie).0;
         let (untied, tied) = (belt(None), belt(Some(t)));
         // The tread, the cornering stiffness and the loaded radius at this load, on the springs set at the static one
         let fz = load_share * fz_static;
@@ -469,6 +478,10 @@ impl VehiclePhysics {
 
         // ---- tyres: vertical, hubs, horizontal forces
         let mut tyre_torque = [0.0f64; 4];
+        // V4: each belt's longitudinal step, a line in its rim's spin that the drivetrain's step solves with, and the
+        // damping it puts on that spin (N m s)
+        let mut belt_links: [Option<LongitudinalLink>; 4] = [None; 4];
+        let mut rim_damping = [0.0f64; 4];
         // V4: each hub's road load, explicit link force and mass, for the axle solve
         let mut v4_hub_loads = [[0.0f64; 3]; 4];
         let mut ffb_mz = 0.0;
@@ -485,6 +498,7 @@ impl VehiclePhysics {
                 self.rear_kin.right
             };
             let unsprung_mass = self.axles[ax_i].unsprung_mass;
+            let wheel_inertia = self.axles[ax_i].wheel_inertia;
             let static_camber = self.axles[ax_i].spec.static_camber;
             let static_load = self.static_corner_load(w.is_front);
             let w_water_mm = self.wheel_water_depth_mm(i);
@@ -533,7 +547,9 @@ impl VehiclePhysics {
                     geo.radius,
                     geo.rim_radius,
                     geo_width,
+                    self.v4_tyre_mass_kg.map(|m| m[ax_i]),
                     unsprung_mass,
+                    wheel_inertia,
                     w.pressure_psi,
                     tyre.data.pressure_data.optimal_psi,
                     vertical_rate,
@@ -543,6 +559,8 @@ impl VehiclePhysics {
             } else {
                 None
             };
+            // The rim spins what of the wheel's inertia the belt does not
+            self.v4.belt_spin_inertia[i] = belt.as_ref().map_or(0.0, |(bp, _)| bp.inertia[1]);
 
             // The solved upright's angle against the rack's nominal one: its Ackermann and bump steer, as toe-in
             let rack_steer = if w.is_front { -inp.steer * self.max_steer_rad } else { 0.0 };
@@ -1016,8 +1034,15 @@ impl VehiclePhysics {
                     r_roll: w.rolling_radius,
                     r_loaded: rl,
                 };
-                let rr = b.step_coupled(bp, bk, &loads, w.omega, h, &pc);
+                let (rr, link) = b.step_coupled_rim(bp, bk, &loads, w.omega, h, &pc);
+                // The rim's torque from the belt at its spin unchanged, and how it falls as the rim's spin rises: the
+                // hub's longitudinal pull is the belt's at the rim's spin before the step (the rim's own change reaches
+                // it the next step)
                 tyre_torque[i] = rr.my_rim;
+                if let Some(l) = link {
+                    rim_damping[i] = js::max(0.0, -l.torque[1]);
+                }
+                belt_links[i] = link;
                 fx = rr.fx_rim;
                 fy = rr.fy_rim;
                 fz_hub = rr.fz_rim;
@@ -1165,7 +1190,13 @@ impl VehiclePhysics {
         self.ffb_step_samples += 1;
 
         // ---- drivetrain, brakes and wheel spin
-        self.solve_drivetrain(h, inp, &tyre_torque, ers_brake_ahead_at);
+        self.solve_drivetrain(h, inp, &tyre_torque, &rim_damping, ers_brake_ahead_at);
+        for (i, link) in belt_links.iter().enumerate() {
+            if let Some(l) = link {
+                let omega = self.wheels[i].omega;
+                self.v4.belts[i].finish_longitudinal(l, omega, h);
+            }
+        }
 
         // ---- aero, then the plank if the floor reaches the road
         if self.config.aero.rh_map.is_some() {

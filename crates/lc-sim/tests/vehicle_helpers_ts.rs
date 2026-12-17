@@ -814,7 +814,7 @@ fn car_drivetrain(c: &mut Check, ins: &[&str], outs: &[&str], cf: &Configs) {
     }
     let at: Option<&dyn Fn(f64) -> f64> = if ahead { Some(&brake_ahead_at) } else { None };
     for _ in 0..steps {
-        car.solve_drivetrain(0.0005, &inp, &tt, at);
+        car.solve_drivetrain(0.0005, &inp, &tt, &[0.0; 4], at);
     }
     let phase = match car.diff_active_phase {
         DiffPhase::Entry => "EN",

@@ -2,7 +2,7 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_torque_nm, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_load_curve, tyre_size, upshift_rpm};
+use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_torque_nm, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
 use lc_ai::MAX_GRID_CARS;
 use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
@@ -368,11 +368,13 @@ fn the_scirocco_runs_its_makers_power_tyres_weight_and_drag_on_v4_only() {
 #[test]
 fn the_published_power_cars_run_it_on_v4_only() {
     assert_eq!(rotating_inertia("ka100"), Some(RotatingInertia { wheel_front: 0.019, wheel_rear: 0.042, engine: 0.003 }));
+    assert_eq!(tyre_mass_kg("ka100"), Some([1.23, 2.04]));
     for id in ["bmw-m1-procar", "amg-gt3", "lc26", "unlisted"] {
-        assert_eq!(rotating_inertia(id), None, "{id}");
+        assert_eq!((rotating_inertia(id), tyre_mass_kg(id)), (None, None), "{id}");
     }
     let j = AppliedCalibration::of(Some("ka100"), lc_sim::PhysicsModel::V4).to_json().to_string();
     assert!(j.contains(r#""rotatingInertia":{"engine":0.003,"wheelFront":0.019,"wheelRear":0.042}"#) && j.contains(r#""powerScale":1.096"#), "{j}");
+    assert!(j.contains(r#""tyreMassKg":[1.23,2.04]"#), "{j}");
     // Car, scale on the curve (to the maker's published peak)
     const CARS: &[(&str, f64)] = &[("bmw-m1-procar", 1.046), ("ligier-jsp4", 1.045), ("ka100", 1.096), ("chaparral-2d", 1.108)];
     for &(id, k) in CARS {
