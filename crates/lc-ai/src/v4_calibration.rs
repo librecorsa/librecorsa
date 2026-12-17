@@ -77,34 +77,38 @@
 //! | Car | Drag | Low-drag package CdA (m², ρ 1.20, terminal) |
 //! |---|---|---|
 //! | lc-lmdh | ×0.88 | 0.874, config's 0.993 |
-//! | liana | ×1.13 | 0.895 (the body; it has no wings), config's 0.792 |
+//! | liana | ×1.09 | 0.863 (the body; it has no wings), config's 0.792 |
 //! | vw-scirocco-gtx | ×2.02 | 0.669 (body and its two small wings; the published 0.66–0.68), config's 0.331 |
 //!
-//! **Power and shift point** ([`power_scale`] on the engine's `powerCurve` and `outputPowerCap` curve, [`upshift_rpm`]
-//! on `gearbox.gears.upshift_rpm`, applied by [`apply_grip_and_brakes`]):
+//! **Power and shift point** ([`crank_torque_data`] and [`power_scale`] on the engine's `powerCurve` and
+//! `outputPowerCap` curve, [`upshift_rpm`] on `gearbox.gears.upshift_rpm`, applied by [`apply_grip_and_brakes`]):
 //!
 //! | Car | Power | Peak (kW) | Upshift (rpm) | Config's |
 //! |---|---|---|---|---|
-//! | liana | ×0.944 | 78.0 | 6200 | 82.6 kW, 6500 rpm |
+//! | liana | crank torque data, ×0.92 | 76.0 | 6200 | 82.6 kW, 6500 rpm |
+//! | vw-scirocco-gtx | crank torque data, ×0.92 | 105.2 | config's | 114.4 kW |
 //!
 //! The Suzuki Liana's is **this model's own fit** (17 Dec 2026) to its published figures, the 1.6 sedan of 2004–07
 //! with the 5-speed manual: 78 kW, 0–100 km/h in 11.7 s, 175 km/h, kerb weight 1125 kg [cars-data.com, "Suzuki
 //! Liana 1.6 Exclusive", a spec aggregator; no maker's sheet. The page's own performance table gives 170 km/h]. Its
 //! gear ratios are the published Aerio's already. On its config it ran 11.75 s and 184.3 km/h at ρ 1.20 in 5th, on
 //! the TS model the same. The fit takes power and drag together, with the weight and the shift:
-//! - power at the published 78 kW (×0.944 on the curve), worth 3 km/h of the top speed;
+//! - power: its curve's 144 Nm at 4000 rpm is the M16A's published crank torque, 144 Nm at 4000 (auto-data.net,
+//!   https://auto-data.net/en/suzuki-liana-sedan-i-facelift-2004-1.6i-107hp-16511, an aggregator), entered as the
+//!   torque after the driveline as the Scirocco's was ([`crank_torque_data`]). The driveline's loss off it gives
+//!   76.0 kW at 5500 rpm, 2.6 % under the published 78 kW at 5500, left as the data has it;
 //! - 1130 kg with the driver and no fuel. The source doesn't say whether its kerb weight counts a driver and fuel:
 //!   with a 75 kg driver and no fuel it is 1090–1165 kg either way, and 1130 is inside (its config's 1250 is 120 kg
 //!   over it);
-//! - drag ×1.13 (CdA 0.895 m²): what 175 km/h in 5th takes at 78 kW and the model's driveline and rolling losses. No Cd
-//!   is published; on a frontal area of 2.1–2.2 m² it is a Cd of 0.41–0.43, high for its class;
+//! - drag ×1.09 (CdA 0.863 m²): what 175 km/h in 5th takes at that power and the model's driveline and rolling
+//!   losses. No Cd is published; on a frontal area of 2.1–2.2 m² it is a Cd of 0.39–0.41, high for its class;
 //! - the upshift at 6200 rpm, from 6500: with that drag the car never reached 6500 in 4th and topped out there at
 //!   170.3 km/h and 6393 rpm, 8 % under the power it makes in 5th at the same speed (5580 rpm, by the 5500 peak). At
 //!   6200 it takes 5th, and the earlier shifts in the low gears cost 0.06 s to 100 km/h.
 //!
-//! It then runs 0–100 km/h in 11.65 s and 175.7 km/h in 5th at 5581 rpm (ρ 1.20), the published 11.7 s and 175 km/h
-//! in 5th. With the drag alone (×1.13 on its config) it tops out in 4th at 172; with the real power and weight but its
-//! own 6500 rpm shift, 0–100 in 11.59 s and 170.3 km/h in 4th.
+//! It then runs 0–100 km/h in 12.15 s and 175.2 km/h in 5th at 5566 rpm (ρ 1.20), against the published 11.7 s (the
+//! 2.6 % of power under the published) and 175 km/h in 5th. Before the crank torque (17 Dec), a fitted ×0.944 on the
+//! power and ×1.13 on the drag gave 11.65 s and 175.7 km/h.
 //!
 //! **Aero kit** ([`aero_kit`], applied by [`apply_grip_and_brakes`]): one more element on the config's wings, which follows
 //! the rear package and the rear wing clicks and adds a fixed lift and drag from the `balanced` package up; the `low`
@@ -588,9 +592,9 @@ pub fn drag_scale(car_id: &str) -> Option<f64> {
         // is this model's own fit between the circuits (×0.86 lands Daytona qualifying, ×0.90 the test), not a figure
         // the car's makers publish
         "lc-lmdh" => Some(0.88),
-        // 175 km/h in 5th, its published top speed, at its published 78 kW ([`power_scale`]); no Cd is published. Part
-        // of its fit (the module's **Power and shift point**); this model's own
-        "liana" => Some(1.13),
+        // 175 km/h in 5th, its published top speed, at its crank torque's power ([`crank_torque_data`]); no Cd is
+        // published. Part of its fit (the module's **Power and shift point**); this model's own
+        "liana" => Some(1.09),
         // 207 km/h, the maker's top speed (ADAC Autokatalog, VW Scirocco 1.8 16V GTX 08/85–12/88,
         // https://www.adac.de/rund-ums-fahrzeug/autokatalog/marken-modelle/vw/scirocco/ii/251956), in 5th at its real power,
         // weight and tyre size, would take CdA 0.76; the published 0.66–0.68 (Katz, *Race Car Aerodynamics*, the module's
@@ -602,11 +606,9 @@ pub fn drag_scale(car_id: &str) -> Option<f64> {
 
 /// Car `car_id`'s V4 scale on its engine's power: the `powerCurve` and the `outputPowerCap` curve.
 #[must_use]
+#[allow(clippy::match_single_binding)] // no car takes one now
 pub fn power_scale(car_id: &str) -> Option<f64> {
     match physics_model(car_id) {
-        // The published 78 kW of the 1.6 of 2004–07 against its data's 82.6 kW peak (the module's **Power and shift
-        // point**)
-        "liana" => Some(0.944),
         _ => None,
     }
 }
@@ -633,6 +635,10 @@ pub fn crank_torque_data(car_id: &str) -> bool {
         // 168 Nm at 4600–4800 rpm, the maker's 168 Nm at 4600 (ADAC Autokatalog, VW Scirocco 1.8 16V GTX 08/85–12/88,
         // https://www.adac.de/rund-ums-fahrzeug/autokatalog/marken-modelle/vw/scirocco/ii/251956)
         "vw-scirocco-gtx"
+        // 144 Nm at 4000 rpm, the published 144 Nm at 4000 of the M16A 1.6 (auto-data.net, "Suzuki Liana Sedan I
+        // (facelift 2004) 1.6i (107 Hp)", https://auto-data.net/en/suzuki-liana-sedan-i-facelift-2004-1.6i-107hp-16511,
+        // a spec aggregator; no maker's sheet)
+            | "liana"
     )
 }
 

@@ -309,26 +309,27 @@ fn the_f1_2007_runs_its_2007_weight_kit_and_brakes_on_v4_only() {
 
 #[test]
 fn the_liana_runs_its_published_power_weight_drag_and_shift_on_v4_only() {
-    assert_eq!((power_scale("liana"), upshift_rpm("liana"), chassis_mass_kg("liana"), drag_scale("liana")), (Some(0.944), Some(6200.0), Some(1130.0), Some(1.13)));
+    assert_eq!((crank_torque_data("liana"), power_scale("liana"), upshift_rpm("liana"), chassis_mass_kg("liana"), drag_scale("liana")), (true, None, Some(6200.0), Some(1130.0), Some(1.09)));
     assert_eq!((grip_scale("liana"), brake_torque_nm("liana"), aero_kit("liana"), ts_parity("liana")), (None, None, None, false));
     for id in ["amg-gt3", "oreca-07", "lc-lmdh", "f1-2007", "vw-scirocco-gtx", "lc26", "unlisted"] {
         assert_eq!((power_scale(id), upshift_rpm(id)), (None, None), "{id}");
     }
-    // On the AMG's envelope as `liana`: every power point ×0.944, the upshift 6200, the body's and the wings' drag ×1.13,
-    // 1130 kg; the tyres and brakes the config's
+    // On the AMG's envelope as `liana`: every power point × the driveline's efficiency, the upshift 6200, the body's
+    // and the wings' drag ×1.09, 1130 kg; the tyres and brakes the config's
     let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
     let (l, _) = spawned_config(SimWorld::on_flat_ground(), "liana");
-    let scaled: Vec<[f64; 2]> = plain.engine.power_curve.iter().map(|p| [p[0], p[1] * 0.944]).collect();
+    let k = plain.gearbox.efficiency;
+    let scaled: Vec<[f64; 2]> = plain.engine.power_curve.iter().map(|p| [p[0], p[1] * k]).collect();
     assert_eq!(l.engine.power_curve, scaled);
-    assert_eq!(l.engine.output_power_cap.as_ref().map(|c| c.curve.clone()), plain.engine.output_power_cap.as_ref().map(|c| c.curve.iter().map(|p| [p[0], p[1] * 0.944]).collect::<Vec<_>>()));
-    assert_eq!((l.gearbox.gears.upshift_rpm, l.chassis.total_mass_kg, l.aero.drag), (6200.0, 1130.0, plain.aero.drag * 1.13));
+    assert_eq!(l.engine.output_power_cap.as_ref().map(|c| c.curve.clone()), plain.engine.output_power_cap.as_ref().map(|c| c.curve.iter().map(|p| [p[0], p[1] * k]).collect::<Vec<_>>()));
+    assert_eq!((l.gearbox.gears.upshift_rpm, l.chassis.total_mass_kg, l.aero.drag), (6200.0, 1130.0, plain.aero.drag * 1.09));
     for (w, p) in l.aero.wings.iter().zip(&plain.aero.wings) {
-        assert_eq!(w.lut_aoa_cd, p.lut_aoa_cd.iter().map(|q| [q[0], q[1] * 1.13]).collect::<Vec<_>>());
+        assert_eq!(w.lut_aoa_cd, p.lut_aoa_cd.iter().map(|q| [q[0], q[1] * 1.09]).collect::<Vec<_>>());
     }
     assert_eq!((&l.tyre_compounds, l.brakes.max_torque_nm), (&plain.tyre_compounds, plain.brakes.max_torque_nm));
     // The readout
-    let k = AppliedCalibration::of(Some("liana"), lc_sim::PhysicsModel::V4).to_json().to_string();
-    assert!(k.contains(r#""powerScale":0.944"#) && k.contains(r#""upshiftRpm":6200.0"#) && k.contains(r#""calibrated":true"#), "{k}");
+    let j = AppliedCalibration::of(Some("liana"), lc_sim::PhysicsModel::V4).to_json().to_string();
+    assert!(j.contains(r#""crankTorqueData":true"#) && j.contains(r#""powerScale":null"#) && j.contains(r#""upshiftRpm":6200.0"#) && j.contains(r#""calibrated":true"#), "{j}");
     // V3 keeps the config the TS sim has
     assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "liana"), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
 }
@@ -341,7 +342,8 @@ fn the_scirocco_runs_its_makers_power_tyres_weight_and_drag_on_v4_only() {
     assert_eq!((power_scale(s), upshift_rpm(s), grip_scale(s), brake_torque_nm(s), ts_parity(s)), (None, None, None, None, false));
     // 185/60 R14: 0.111 m of sidewall over a 0.1778 m rim radius
     assert!((tyre.radius - 0.2888).abs() < 1e-12 && (tyre.rim_radius - 0.1778).abs() < 1e-12 && (tyre.width - 0.185).abs() < 1e-12);
-    for id in ["amg-gt3", "liana", "lc26", "unlisted"] {
+    assert_eq!(tyre_size("liana"), None);
+    for id in ["amg-gt3", "lc26", "unlisted"] {
         assert_eq!((crank_torque_data(id), tyre_size(id)), (false, None), "{id}");
     }
     // On the AMG's envelope: every power point × the driveline's efficiency, every compound on the maker's size
