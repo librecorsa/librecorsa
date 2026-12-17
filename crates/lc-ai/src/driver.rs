@@ -195,6 +195,10 @@ pub struct AiDriverState {
     /// Its own passing and following ([`Self::traffic`]); off when the page's racecraft drives the car through its cap
     /// and bias, as a TS field car has none of its own.
     pub own_traffic: bool,
+    /// With its own passing and following off, still keeps out of a car alongside ([`Self::alongside_fence`]; V4: a
+    /// car the page lets back to its line from wide must not steer across one overlapping it there before the page's
+    /// racecraft sees it; the V3 drivers take the page's bias alone, as their digests lock).
+    pub fences_page_racecraft: bool,
     /// Gives up a pass under way when the road beside the car ahead closes before it would draw alongside (V4; the
     /// V3 drivers keep a pass they chose, as their digests lock).
     pub gives_up_closed_passes: bool,
@@ -235,6 +239,7 @@ impl AiDriverState {
             traffic_cap_ms: f64::INFINITY,
             line_bias_m: 0.0,
             own_traffic: true,
+            fences_page_racecraft: false,
             gives_up_closed_passes: false,
             follows_into_its_lane: false,
             slows_for_its_line: false,
@@ -385,6 +390,25 @@ impl AiDriverState {
         js::clamp(fenced, lo, hi)
     }
 
+    /// The road the cars alongside car `me` (within [`ALONGSIDE_M`] along the lap) leave it: the least and the most
+    /// lateral it may aim for, each a side gap off the nearest car on that side (a car right on top of this one is
+    /// left to contact).
+    fn alongside_fence(t: &AiTrack, me: usize, cars: &[CarProjection]) -> (f64, f64) {
+        let my = cars[me];
+        let (mut side_lo, mut side_hi) = (f64::NEG_INFINITY, f64::INFINITY);
+        for (j, o) in cars.iter().enumerate() {
+            if j != me && t.delta_s(my.s, o.s).abs() <= ALONGSIDE_M {
+                let d_lat = o.lateral_m - my.lateral_m;
+                if d_lat >= 0.3 {
+                    side_hi = js::min(side_hi, o.lateral_m - SIDE_GAP_M);
+                } else if d_lat <= -0.3 {
+                    side_lo = js::max(side_lo, o.lateral_m + SIDE_GAP_M);
+                }
+            }
+        }
+        (side_lo, side_hi)
+    }
+
     /// The cars around: a slower car in the lane ahead (pass on the roomier side, or follow it) and cars alongside.
     #[allow(clippy::similar_names)]
     fn traffic(&mut self, t: &AiTrack, me: usize, cars: &[CarProjection], speed: f64, dt: f64) -> Traffic {
@@ -393,22 +417,13 @@ impl AiDriverState {
         // A second ahead, and at least the distance it takes to stop from here at half its braking
         let horizon = 12.0 + speed + (speed * speed) / (2.0 * 0.5 * self.plan.limits.braking(speed, G));
         let mut blocker: Option<(f64, CarProjection)> = None;
-        let (mut side_lo, mut side_hi) = (f64::NEG_INFINITY, f64::INFINITY);
+        // A car alongside fences its side off; one only a little ahead may be in the lane too, and is followed below
+        let (side_lo, side_hi) = Self::alongside_fence(t, me, cars);
         for (j, o) in cars.iter().enumerate() {
             if j == me {
                 continue;
             }
             let ds = t.delta_s(my.s, o.s);
-            if ds.abs() <= ALONGSIDE_M {
-                // Alongside: its side of the road is fenced off (a car right on top of this one is left to contact);
-                // one only a little ahead may be in the lane too, and is followed below
-                let d_lat = o.lateral_m - my.lateral_m;
-                if d_lat >= 0.3 {
-                    side_hi = js::min(side_hi, o.lateral_m - SIDE_GAP_M);
-                } else if d_lat <= -0.3 {
-                    side_lo = js::max(side_lo, o.lateral_m + SIDE_GAP_M);
-                }
-            }
             if ds > 0.0 && ds < horizon {
                 let my_lane_there = self.lane_at(t, o.s, self.lane);
                 // A car far slower (stopped, spun, crossing) takes more of the road than its width
@@ -504,10 +519,11 @@ impl AiDriverState {
         let traffic = if self.own_traffic {
             self.traffic(t, me, cars, speed, dt)
         } else {
-            // The page's racecraft: on its line with the page's bias, under the page's cap
+            // The page's racecraft: on its line with the page's bias, under the page's cap; on V4 out of a car alongside
             self.lane = 0.0;
             self.pass_side = 0.0;
-            Traffic { side_lo: f64::NEG_INFINITY, side_hi: f64::INFINITY, cap_ms: f64::INFINITY }
+            let (side_lo, side_hi) = if self.fences_page_racecraft { Self::alongside_fence(t, me, cars) } else { (f64::NEG_INFINITY, f64::INFINITY) };
+            Traffic { side_lo, side_hi, cap_ms: f64::INFINITY }
         };
         self.traffic_cap_ms = traffic.cap_ms;
         let plan: &DrivePlan = &self.plan;
