@@ -58,5 +58,19 @@ const has = (block: string, needle: string): boolean => block.includes(needle);
   check("3. the closing speed from the driven car's velocity", /touchOtherPlayers\([\s\S]*?\n          vel,\n/.test(tail));
 }
 
+// 4. Race control's and the fair-play guard's inputs, the car's own contact safety, the flags
+{
+  const guard = between("const gc = onlineCar(onlineTailCar);", "const retiredAtS = ");
+  check("4. the guard block is where it was", guard.length > 0);
+  check("4. the guard judges the driven car", has(guard, "speedMs: gc.speedKmh / 3.6") && has(guard, "trackS: gcS") && has(guard, "offTrack: gc.offTrack") && has(guard, "vehicleOwnSpeedMs(track, physics.vehicleId, gcS)"));
+  check("4. its own contact safety (input, speed, place, nearest player) is the driven car's", has(guard, "Math.abs(gc.steerNorm) > 0.05") && has(guard, "gc.throttle > 0.05") && has(guard, "speedMs: gc.speedKmh / 3.6,\n          hasInput") && has(guard, "const pos = gc.fromV4 ? gc.pos"));
+  check("4. nothing of the TS car's motion in it", !/physics\.(steerAngleNorm|sMeters|telemetry\.(throttle|brake|speedKmh|offTrack))/.test(guard));
+  const ingest = between("mpRace.stewardIngest(", "mpRace.stewardTick(hostMs);");
+  check("4. a host's race control takes the driven car's state", has(ingest, "otc.fromV4 ? [otc.quat.x") && ["angVel: [0, otc.yawRateRadS, 0]", "speedKmh: otc.speedKmh", "brake: otc.brake", "throttle: otc.throttle", "trackS: otc.trackS", "off: otc.offTrack"].every((f) => has(ingest, f)));
+  check("4. the flags (the director's, the yellows) read the driven car", has(src, "mpRace.flagTick(dtSeconds, Math.abs(otc.vxMs)") && has(src, "mpFrame.raceTimeS, otc.trackS, (v, s) =>"));
+  check("4. no online damage from the TS shadow while V4 drives", has(src, `mpFrame.phase === "racing" && !otc.fromV4) damageFeed.update(mpRace.damage, physics);`));
+  check("4. the start judges read the driven car (jump start, rolling speed)", has(src, "v4Reads() ? v4CarTel!.speedMs : physics.telemetry.speedMs") && has(src, "v4Reads() ? Math.abs(v4CarTel!.speedMs) * 3.6 : physics.telemetry.speedKmh"));
+}
+
 console.log(failures === 0 ? `All ${checks} V4 online wiring checks passed.` : `${failures} of ${checks} checks failed.`);
 if (failures > 0) process.exitCode = 1;

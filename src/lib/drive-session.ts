@@ -9672,14 +9672,17 @@ export class DriveSession {
       const pausedNow = this.snapshot.paused;
       // Judged on the car as the frame's step left it (`afterStep`: online, the worker's state of it in the next frame)
       afterStep(() => {
-        const pos = tailLater && !replaying ? physics.worldPosition : livePos;
+        // (the driven car: V4's while it drives the drawn one, v4-online-car.ts)
+        const gc = onlineCar(onlineTailCar);
+        const pos = gc.fromV4 ? gc.pos : tailLater && !replaying ? physics.worldPosition : livePos;
+        const gcS = gc.trackS;
         guard?.self.update(dtSeconds, {
-          speedMs: physics.telemetry.speedKmh / 3.6,
-          trackS: physics.sMeters,
+          speedMs: gc.speedKmh / 3.6,
+          trackS: gcS,
           lapLengthM: track.totalLengthM,
-          offTrack: physics.telemetry.offTrack,
+          offTrack: gc.offTrack,
           // Standing judged by the car's own pace, as the others judge it from its model (own-pace.ts)
-          ownMs: () => vehicleOwnSpeedMs(track, physics.vehicleId, physics.sMeters),
+          ownMs: () => vehicleOwnSpeedMs(track, physics.vehicleId, gcS),
         });
         // Safety ghosting for local car: spawn protection, pitlane, paused/menu, or AFK (broadcast as `hz` so peers
         // also pass through cleanly instead of hitting a paused, spawning, or pitlane car)
@@ -9690,9 +9693,9 @@ export class DriveSession {
           if (d < nearestPeerDistM) nearestPeerDistM = d;
         }
         const localHasInput =
-          Math.abs(physics.steerAngleNorm) > 0.05 ||
-          physics.telemetry.throttle > 0.05 ||
-          physics.telemetry.brake > 0.05;
+          Math.abs(gc.steerNorm) > 0.05 ||
+          gc.throttle > 0.05 ||
+          gc.brake > 0.05;
         localSafety = localContactSafety.update({
           nowMs,
           dtS: dtSeconds,
@@ -9700,7 +9703,7 @@ export class DriveSession {
           paused: pausedNow || replaying,
           inMenu,
           inPitlane: tailLater ? isInPitlaneAt(pos.x, pos.z, pos.y) : localInPitlane,
-          speedMs: physics.telemetry.speedKmh / 3.6,
+          speedMs: gc.speedKmh / 3.6,
           hasInput: localHasInput,
           gridHeld: mpFrozen || gridHeldLastFrame,
           nearestPeerDistM,
@@ -9804,16 +9807,16 @@ export class DriveSession {
             {
               timestampMs: hostMs,
               pos: [pos.x, pos.y, pos.z],
-              quat: [physics.worldQuaternion.x, physics.worldQuaternion.y, physics.worldQuaternion.z, physics.worldQuaternion.w],
+              quat: otc.fromV4 ? [otc.quat.x, otc.quat.y, otc.quat.z, otc.quat.w] : [physics.worldQuaternion.x, physics.worldQuaternion.y, physics.worldQuaternion.z, physics.worldQuaternion.w],
               linVel: [vel.x, vel.y, vel.z],
-              angVel: [0, physics.yawRateRadS, 0],
-              speedKmh: physics.telemetry.speedKmh,
-              brake: physics.telemetry.brake,
-              throttle: physics.telemetry.throttle,
-              trackS: physics.sMeters,
+              angVel: [0, otc.yawRateRadS, 0],
+              speedKmh: otc.speedKmh,
+              brake: otc.brake,
+              throttle: otc.throttle,
+              trackS: otc.trackS,
               race: mpRace.progress(),
               pit: inPitlane,
-              off: physics.telemetry.offTrack,
+              off: otc.offTrack,
             },
             hostMs,
           );
@@ -9886,15 +9889,16 @@ export class DriveSession {
         if (tailLater) for (let i = 0; i < playersDrawn; i++) samePeers[i].passThrough = tailPeers[i].passThrough;
         if (mpRace && mpFrame) {
           // Multiplayer car damage from walls and car contact when enabled by the room rules
-          if (mpRace.damage && driving && mpFrame.phase === "racing") damageFeed.update(mpRace.damage, physics);
+          // (not the TS shadow's barrier hits while V4 drives the car: V4 judges its own damage, `v4DamageLevel`)
+          if (mpRace.damage && driving && mpFrame.phase === "racing" && !otc.fromV4) damageFeed.update(mpRace.damage, physics);
           // polish:D yellow flags: a car stopped, off or going the wrong way on the road ahead (mp-flags.ts)
           // The race director's flag over the race: the car's own speed under it (race-flags.ts)
           if (!mpRace.spectating && !mpRace.selfRetired && mpFrame.phase === "racing") {
-            const ownMs = vehicleOwnSpeedMs(track, physics.vehicleId, physics.sMeters);
-            mpRace.flagTick(dtSeconds, Math.abs(physics.vxMs), (ownMs ?? Math.max(30, Math.abs(physics.vxMs))) * 3.6, !mpRace.rejoinWaiting);
+            const ownMs = vehicleOwnSpeedMs(track, physics.vehicleId, otc.trackS);
+            mpRace.flagTick(dtSeconds, Math.abs(otc.vxMs), (ownMs ?? Math.max(30, Math.abs(otc.vxMs))) * 3.6, !mpRace.rejoinWaiting);
           }
           if (physics.telemetry.race && mpFrame.phase === "racing" && !mpRace.spectating && !mpRace.selfRetired) {
-            flagMultiplayerRace(mpRace, physics.telemetry.race, track, tailPeers, dtSeconds, mpFrame.raceTimeS, physics.sMeters, (v, s) => vehicleOwnSpeedMs(track, v, s));
+            flagMultiplayerRace(mpRace, physics.telemetry.race, track, tailPeers, dtSeconds, mpFrame.raceTimeS, otc.trackS, (v, s) => vehicleOwnSpeedMs(track, v, s));
           }
         }
       });
