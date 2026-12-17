@@ -119,6 +119,20 @@ const AI_ABS_V4_KP: f64 = 0.3;
 const AI_ABS_V4_KI: f64 = 10.0;
 const AI_ABS_V4_FLOOR: f64 = 0.2;
 
+/// V4: the grip its tyres have now against fresh tyres (heat, pressure and wear: `condition_grip`), each axle's two
+/// wheels weighted by their load, the weaker axle's. Never above 1, so the driver only ever slows for it. Its plan and
+/// its g-g-v table are its grip on fresh tyres: held at one steer at 41 m/s, an AMG GT3's lateral fell from 1.83 g to
+/// 1.68 g in 38 s as its loaded front reached 143 °C and 0.90 of its grip, and on a 100 m ring at the plan's speed
+/// it ran 1.5 m wide of its line.
+fn tyre_grip_now(w: &[WheelState; 4]) -> f64 {
+    let axle = |a: usize, b: usize| {
+        let fz = w[a].fz + w[b].fz;
+        if fz > 1.0 { (w[a].fz * w[a].condition_grip + w[b].fz * w[b].condition_grip) / fz } else { 1.0 }
+    };
+    let g = js::min(axle(0, 1), axle(2, 3));
+    if g.is_finite() { js::clamp(g, 0.5, 1.0) } else { 1.0 }
+}
+
 /// The AI driver's own ABS: each wheel's brake share this step from its slip, `state` carried step to step (start at
 /// 1). V3's, as the TS driver's: a wheel past [`ABS_LOCK`] of its peak brake slip bleeds at 25/s, else it builds at
 /// 8/s. V4's: a PI on the wheel's slip against [`AI_ABS_V4_TARGET`] of its peak ([`AI_ABS_V4_TARGET_REAR`] at the
@@ -507,12 +521,15 @@ impl AiDriverState {
         // In dirty air the downforce lost is grip lost: the speeds it can carry fall with the root of the grip left,
         // the share of its grip that is downforce at this speed read off its own limits
         let df_lost = 1.0 - v.aero_wake.total_downforce_multiplier;
+        // On V4 its speeds also fall with the root of its tyres' grip now against fresh ([`tyre_grip_now`])
+        let tyre_grip = if v.model == PhysicsModel::V4 { tyre_grip_now(w) } else { 1.0 };
         let pace = if df_lost > 0.0 && df_lost.is_finite() {
             let aero_share = js::max(0.0, 1.0 - plan.limits.lateral(0.0, G) / plan.limits.lateral(speed, G));
             self.cfg.skill * js::max(0.5, 1.0 - aero_share * df_lost).sqrt()
         } else {
             self.cfg.skill
         };
+        let pace = if tyre_grip < 1.0 { pace * tyre_grip.sqrt() } else { pace };
         let alien = js::clamp((self.cfg.skill - 0.95) / 0.1, 0.0, 1.0);
         let lead = js::max(3.0, speed * 0.15);
         let v0 = sample_grid(&plan.v_open, p.s + lead, plan.ds) * pace;
@@ -539,8 +556,8 @@ impl AiDriverState {
             pedal_ff = 0.0;
         }
         // Off its line on the outside of a bend, it slows to the speed its line's tightest curvature ahead (up to the
-        // point it steers for) allows on its grip here (the plan's own limit: the table at its grip share, a
-        // compression's extra load and the banking) less a share kept for the turn back, which grows with how wide it
+        // point it steers for) allows on its grip here (the plan's own limit: the table at its grip share on its tyres'
+        // grip now, a compression's extra load and the banking) less a share kept for the turn back, which grows with how wide it
         // is. That is the corner's own speed at its limit, never its pace past it, and never less than
         // √(1 − LINE_REJOIN_SHARE_MAX) of it: once there it holds, with no feed-forward of the plan's own. The cap
         // holds whenever it is under the target, even once the car is slower than it: capped only while faster, the
@@ -561,7 +578,7 @@ impl AiDriverState {
                 let g_eff = G * det64::cos(slope) * det64::cos(bank) + speed * speed * t.at(&t.vcurv, p.s);
                 // Banked into the turn: + for a right turn on + bank
                 let into = if line_k > 0.0 { 1.0 } else { -1.0 };
-                let a = plan.limits.lateral(speed, g_eff) + G * det64::sin(bank) * into;
+                let a = plan.limits.lateral(speed, g_eff) * tyre_grip + G * det64::sin(bank) * into;
                 let v_turn = (js::max(0.5, a * (1.0 - share)) / line_k.abs()).sqrt();
                 if v_turn < v_target {
                     v_target = v_turn;
