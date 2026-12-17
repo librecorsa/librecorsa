@@ -16,6 +16,7 @@ use lc_sim::vehicle::VehicleInputs;
 use super::{FIXED_DT, INCIDENT_RING, MAX_GRID_CARS, SimWorld, WorldError, grid_place};
 use crate::driver::{AiDriverConfig, AiDriverState};
 use crate::ggv_tables::ggv_table;
+use crate::ggv_tables_v4::ggv_table_v4;
 use crate::planner::{CarLimits, DrivePlan};
 use crate::session::{known, object};
 use crate::spline::AiTrack;
@@ -238,8 +239,9 @@ impl SimWorld {
     }
 
     /// Puts grid place `car_idx`'s car in the hands of an autonomous driver on line `line_id` (0: the AI track's centre),
-    /// as [`Self::enable_ai_driver`] does, with its plan built on the car's measured g-g-v table
-    /// ([`crate::ggv_tables::ggv_table`] of its physics model), its own full lock and a grip share. `json` is
+    /// as [`Self::enable_ai_driver`] does, with its plan built on the car's measured g-g-v table (a V4 car's
+    /// [`crate::ggv_tables_v4::ggv_table_v4`], else [`crate::ggv_tables::ggv_table`] of its physics model), its own full
+    /// lock and a grip share. `json` is
     /// `{skill?, aggression?, lineOffsetM?, lookS?, gripScale?}` (the driver's held to [`AiDriverConfig::clamped`]; the
     /// grip share 0.5..1.2, [`DEFAULT_PLAN_GRIP`] unless given). Cars of one model on one line with one grip share
     /// drive one plan.
@@ -265,7 +267,10 @@ impl SimWorld {
         };
         let slot = &self.slots[k];
         let model = slot.calibration.physics_model.clone().unwrap_or_else(|| "f12026-car".to_string());
-        let limits = CarLimits::new(ggv_table(&model), grip).with_lock_of(&slot.vehicle.config);
+        // A V4 car plans on its V4 table where it has one: V4's car brakes and corners as V4 measures it
+        let v4_table = if slot.vehicle.model == lc_sim::PhysicsModel::V4 { ggv_table_v4(&model) } else { None };
+        let limits = CarLimits::new(v4_table.unwrap_or_else(|| ggv_table(&model)), grip).with_lock_of(&slot.vehicle.config);
+        let model = if v4_table.is_some() { format!("{model} (V4)") } else { model };
         #[allow(clippy::cast_possible_truncation)]
         let key = (id as u8, model, grip.to_bits(), limits.lock_kappa.to_bits());
         let plan = match self.field_lines.plans.iter().find(|p| p.0 == key.0 && p.1 == key.1 && p.2 == key.2 && p.3 == key.3) {
