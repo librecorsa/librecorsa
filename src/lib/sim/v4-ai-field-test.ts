@@ -13,6 +13,7 @@ import { createAmgGt3Sim } from "./gt3/AmgGt3Sim";
 import { TrackEnvironment } from "./track-environment";
 import { V4AiField, snapshotSlotFor, snapshotTiers, type V4FieldLinkLike } from "./v4-ai-field";
 import { V4FieldCar, V4FieldPlayerCar, type V4FieldPort } from "./v4-field-car";
+import { V4SimClock } from "./v4-sim-clock";
 
 let failures = 0;
 let checks = 0;
@@ -349,6 +350,67 @@ async function fuelFromTs(): Promise<void> {
   f.raceLaps = 5;
   field.startRace(true);
   check("12. loads from the TS lap, said", infos.some((m) => m.includes("TS car's lap")) && (fuel.size === 2 || fuel.size === 0), `${fuel.size} ${infos.join()}`);
+}
+
+// 15. Laps on V4's clock: the same race with V4 at 1× and starved to 0.76× of the page's time (lurching), the field fed
+// each frame's time from V4SimClock as the page does, gives the same laps; on the page's own time the starved run's
+// laps would read 1/0.76 longer
+{
+  const V = 80;
+  const lapRun = (rate: number, fieldDt: "sim" | "page") => {
+    const r = rig(1);
+    const clock = new V4SimClock(0.25);
+    let sim = 0;
+    let go = NaN;
+    const L = track.totalLengthM;
+    const s0 = new Map<number, number>();
+    const at = (slot: number) => {
+      const s = (((s0.get(slot) ?? 0) + (Number.isFinite(go) ? V * Math.max(0, sim - go) : 0)) % L + L) % L;
+      const smp = track.getSampleAtDistance(s);
+      const yaw = Math.atan2(smp.tangent.x, smp.tangent.z);
+      const moving = Number.isFinite(go) && sim > go;
+      return {
+        valid: true,
+        flags: 0,
+        pos: [smp.position.x, smp.position.y, smp.position.z],
+        quat: [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)],
+        vel: moving ? [smp.tangent.x * V, 0, smp.tangent.z * V] : [0, 0, 0],
+        yawRate: 0,
+        steerAngle: 0,
+        speedKmh: moving ? V * 3.6 : 0,
+        rpm: 6000,
+        throttle: moving ? 1 : 0,
+        brake: 0,
+        gear: 4,
+        wheelSpinRad: [0, 0, 0, 0],
+        wheelHubY: [0, 0, 0, 0],
+      };
+    };
+    (r.link as { pose: (slot: number) => ReturnType<typeof at> | null }).pose = (slot) => (s0.has(slot) ? at(slot) : null);
+    r.field.startRace(true);
+    const cars = (r.field as unknown as { cars: { ai: { slot?: number } | null; isPlayer: boolean; sim: { sMeters: number }; clock: { completed(): { lap: number; ms: number | null }[] } }[] }).cars;
+    for (const c of cars) s0.set(c.isPlayer ? 0 : c.ai!.slot!, c.sim.sMeters);
+    clock.frameDt(sim, 1 / 60);
+    const ai = cars.find((c) => !c.isPlayer)!;
+    for (let f = 0; f < 60 * 900 && ai.clock.completed().length < 3; f++) {
+      // (V4 at `rate` of the page's time on average, lurching: every 7th frame three frames' worth, the others less)
+      sim += f % 7 === 6 ? (3 * rate) / 60 : ((4 / 6) * rate) / 60;
+      const dt = fieldDt === "sim" ? clock.frameDt(sim, 1 / 60) : 1 / 60;
+      r.field.update(dt);
+      if (!Number.isFinite(go) && phaseOf(r.field) === "racing") go = sim;
+    }
+    return ai.clock.completed().map((l) => l.ms);
+  };
+  const full = lapRun(1, "sim");
+  const starved = lapRun(0.76, "sim");
+  const onPage = lapRun(0.76, "page");
+  console.log(`INFO  15. laps (ms) 1×: ${full.join()} · V4 at 0.76×: ${starved.join()} · 0.76× on the page's time: ${onPage.join()}`);
+  // (laps 2 and 3 are flying: the first holds the standing start)
+  const same = full.length === 3 && starved.length === 3 && [1, 2].every((i) => full[i] !== null && starved[i] !== null && Math.abs(full[i]! - starved[i]!) <= 1);
+  check("15. the same race at 1× and with V4 starved to 0.76×: the same flying laps (to 1 ms)", same, `1×: ${full.join()} · 0.76×: ${starved.join()}`);
+  const lapMs = (track.totalLengthM / V) * 1000;
+  check("15. ...V4's own lap time (length / speed)", full[1] !== null && Math.abs(full[1]! - lapMs) < 30, `${full[1]} vs ${lapMs.toFixed(0)}`);
+  check("15. on the page's own time the starved run's laps read 1/0.76 longer (what the clock fixes)", onPage[1] !== null && Math.abs(onPage[1]! / full[1]! - 1 / 0.76) < 0.02, `${onPage.join()}`);
 }
 
 void (async () => {

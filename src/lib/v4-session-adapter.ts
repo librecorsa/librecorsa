@@ -444,6 +444,11 @@ export class V4PlaySession {
   get failed(): string | null {
     return this.phase === "failed" ? "configure failed" : this.drive.failed;
   }
+  /** V4's own clock (`sim_time_s`, s) while it runs the cars (`ready`), else NaN: what the race's frames stand for (v4-sim-clock.ts) */
+  simTimeS(): number {
+    const raw = this.drive.sabHud?.raw;
+    return this.ready && raw ? raw.simTimeS : NaN;
+  }
 
   /**
    * Everything that can be done before driving, as soon as it can (again: nothing new): the circuit's colliders to the

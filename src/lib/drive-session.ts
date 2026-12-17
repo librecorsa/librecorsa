@@ -185,6 +185,7 @@ import { REPLAY_TRACE_MAX, REPLAY_TRACE_S, replayCarView, type ReplayCarView } f
 import { findHighlights, highlightWindows, MAX_HIGHLIGHTS, MAX_HIGHLIGHTS_PHONE, nextReelIndex, type ReplayHighlight } from "@/lib/sim/replay-highlights";
 import { drivingInputOf, LAP_SAMPLE_STRIDE, lapConditionsNow, type LapInput, type LapRecording, type LapSummaryData, type ReplayCarState, type ReplayFrame } from "@/lib/sim/lap-types";
 import { V4LapClock, sectorStartsOf } from "@/lib/sim/v4-lap-clock";
+import { V4SimClock } from "@/lib/sim/v4-sim-clock";
 import { V4FfbFeed, v4FfbWanted } from "@/lib/input/v4-ffb";
 import { V4DrawWait, v4DrawWaitWanted } from "@/lib/v4-draw-wait";
 import { v4PadSteerVariant } from "@/lib/input/v4-pad-steer";
@@ -2280,6 +2281,8 @@ export class DriveSession {
      * point-to-point course or a circuit without three sectors (no V4 lap timed) and until V4's HUD is up
      */
     let v4Lap: V4LapClock | null = null;
+    /** What a frame stands for in the race while V4 runs the cars: V4's own time (v4-sim-clock.ts) */
+    const v4SimClock = new V4SimClock(MAX_FRAME_CATCH_UP_S);
     /** Whose laps the lap recorder had last frame (V4's or the TS car's): a change starts it over */
     let lapsFromV4 = false;
     /**
@@ -8091,6 +8094,10 @@ export class DriveSession {
       // drops into slow motion; a longer stall (hidden tab, debugger) is not
       const rawDtSeconds = (nowMs - lastTimeMs) / 1000;
       const dtSeconds = Math.min(rawDtSeconds, MAX_FRAME_CATCH_UP_S);
+      // The race's time this frame: V4's own while it runs the cars, so a V4 starved of CPU shows as slow motion, never
+      // as slower laps (the field's clock, its laps, gaps and bests, the timed race, the flashback's reach, the pit, tow
+      // and penalty timers, the replay's timeline); the page's otherwise, as the game's own physics (v4-sim-clock.ts)
+      const simDtS = v4SimClock.frameDt(v4Play?.simTimeS() ?? NaN, dtSeconds);
       // The frame's raw time for the watches that time the driving (frame-gap.ts): a long frame is not the driver's.
       // Kept per frame: online, a frame's judging runs in the next (`afterStep`)
       const frameGap = frameGapGuard.update(rawDtSeconds, pageAwaySinceFrame);
@@ -8751,7 +8758,7 @@ export class DriveSession {
           roomCars.push(physics, ...roomAi.sims());
         }
         trackEnv.placeAt(physics, v4Reads() && v4EnvPlaced ? v4EnvPlace : null);
-        trackEnv.update(dtSeconds, aiField ? aiField.sims() : roomAi ? roomCars : soloCars, remoteWake);
+        trackEnv.update(simDtS, aiField ? aiField.sims() : roomAi ? roomCars : soloCars, remoteWake);
         holdTimeTrialFuel();
         // A 2026 F1 car's energy allowances: qualifying's in a time trial or a qualifying session, practice's otherwise
         // (a race's come from race control)
@@ -8791,7 +8798,7 @@ export class DriveSession {
         // A jump start: race control's call once the lights are out (+5 s, +10 s for a big one), into an AI race's
         // ledger and feed; an online race serves it with the player's own penalties below
         const startCall = jumpWatch.update(
-          dtSeconds,
+          simDtS,
           gridHeld,
           v4Reads() ? v4CarTel!.speedMs : physics.telemetry.speedMs,
           physics.telemetry.race?.position,
@@ -8833,7 +8840,7 @@ export class DriveSession {
               : pitBoxIndex(pitStop.lane, 0, physics.telemetry.race?.fieldSize ?? 1);
           const dmg = physics.telemetry.race?.damage;
           const step = pitStop.update({
-            dtS: dtSeconds,
+            dtS: simDtS,
             lane: playerPitLane(),
             trackS: playerPitS(),
             speedMs: v4Reads() ? Math.abs(v4CarTel!.speedMs) : Math.abs(physics.vxMs),
@@ -8943,7 +8950,7 @@ export class DriveSession {
         // Online, the last frame's contact pushes, now everything before the step has read the car
         heldContacts.release(physics);
         if (raceInWorker || carStepped) physics.step(dtSeconds, coolDown.active ? coolDown.inputs() : inputs);
-        aiField?.update(dtSeconds);
+        aiField?.update(simDtS);
         // (+=: online, the last frame's tail has added the room's AI cars already)
         if (sessionPerf) frameSimMs += performance.now() - simStartMs;
         startupMonitor?.end("sim");
@@ -9081,7 +9088,7 @@ export class DriveSession {
         const rollingCall =
           driving && !physics.aiAutopilot && penaltiesEnabled
             ? rollingSpeedWatch.update(
-                dtSeconds,
+                simDtS,
                 Boolean(rfNow),
                 // (the driven car's speed: V4's while it draws the car, not the TS shadow's)
                 v4Reads() ? Math.abs(v4CarTel!.speedMs) * 3.6 : physics.telemetry.speedKmh,
@@ -9100,7 +9107,7 @@ export class DriveSession {
         // The reaction to the lights: from the frame they go out, as this frame's status has it (a rolling start has none)
         const lightsStatus = physics.telemetry.race;
         reactionWatch.update(
-          driving ? dtSeconds : 0,
+          driving ? simDtS : 0,
           lightsStatus?.phase === "lights" && !lightsStatus.rollingFormation,
           gridHeldLastFrame,
           throttleIn,
@@ -9119,7 +9126,7 @@ export class DriveSession {
         if (quali.fromV4 !== undefined && quali.fromV4 !== fromV4) quali.session.handOver();
         quali.fromV4 = fromV4;
         stepQualifyingRef(QUALI_REF_BUDGET_MS);
-        const state = quali.session.update(dtSeconds, {
+        const state = quali.session.update(simDtS, {
           lapCount: t.lapCount,
           lastLapTimeMs: t.lastLapTimeMs ?? null,
           lastLapValid: t.lastLapValid !== false,
@@ -9211,7 +9218,7 @@ export class DriveSession {
         // The car drawn: V4's while it draws it (last frame's), its speed, gear, stall, tank and surface
         const drawnTel = v4CarTel ?? physics.telemetry;
         immobileNow = immobile.update({
-          dtS: dtSeconds,
+          dtS: simDtS,
           eligible:
             driving &&
             !physics.aiAutopilot &&
@@ -9262,7 +9269,7 @@ export class DriveSession {
         const controlHeld = driving && (towKeysDown.size > 0 || padTowHeld);
         const brakeHeld = driverPedals.brake > 0.5;
         const towStep = tow.update({
-          dtS: dtSeconds,
+          dtS: simDtS,
           offered: towOffered,
           held: controlHeld && !brakeHeld,
           asked: recoveryAsked === "tow",
@@ -9394,7 +9401,7 @@ export class DriveSession {
           // (online, a state from before the frame is judged already or the frame before's: the frame's time waits for
           // the next state judged)
           const judged = driving && tailStateAheadMs() >= 0;
-          if (!judged) trackLimitsWaitS = driving ? trackLimitsWaitS + dtSeconds : 0;
+          if (!judged) trackLimitsWaitS = driving ? trackLimitsWaitS + simDtS : 0;
           if (judged) {
             // V4's car while it is the one driven (its telemetry, place on the lap, pose and barrier time); the race's
             // standing stays the AI race's, which ranks the TS car
@@ -9409,7 +9416,7 @@ export class DriveSession {
             trackLimitsWaitS = 0;
             const tlEvent = trackLimits.update({
               nowMs,
-              dtS: dtSeconds + waitedS,
+              dtS: simDtS + waitedS,
               lapCount: tl.lapCount,
               lapTimeMs: tl.currentLapTimeMs,
               sector: tl.currentSector,
@@ -10134,7 +10141,7 @@ export class DriveSession {
       });
       replayRecordingNow = recordReplay;
       if (recordReplay) {
-        replayClockS += dtSeconds;
+        replayClockS += simDtS;
         // The AI field's touch flag lasts a step: latched every frame for the next recorded one
         for (let i = 0; i < renderPeers.length; i++) if (renderPeers[i].contact) replayMoments.noteTouch(renderPeers[i].peerId);
         if (replayClockS - lastReplayPushS >= 1 / REPLAY_HZ) {
