@@ -89,6 +89,7 @@
 //! | vw-scirocco-gtx | crank torque data, ×0.92 | 105.2 | config's | 114.4 kW |
 //! | bmw-m1-procar | ×1.046 | 345.8 (470 PS, the maker's) | config's | 330.6 kW |
 //! | ligier-jsp4 | ×1.045 | 283.2 (385 hp, the maker's) | config's | 271.0 kW |
+//! | ka100 | ×1.096 | 16.2 (22 hp, dealers and press) | config's | 14.8 kW |
 //!
 //! The Suzuki Liana's is **this model's own fit** (17 Dec 2026) to its published figures, the 1.6 sedan of 2004–07
 //! with the 5-speed manual: 78 kW, 0–100 km/h in 11.7 s, 175 km/h, kerb weight 1125 kg [cars-data.com, "Suzuki
@@ -111,6 +112,16 @@
 //! It then runs 0–100 km/h in 12.15 s and 175.2 km/h in 5th at 5566 rpm (ρ 1.20), against the published 11.7 s (the
 //! 2.6 % of power under the published) and 175 km/h in 5th. Before the crank torque (17 Dec), a fitted ×0.944 on the
 //! power and ×1.13 on the drag gave 11.65 s and 175.7 km/h.
+//!
+//! **KA100** (ka100; [`power_scale`], [`rotating_inertia`]): against a real KA100's qualifying log (local only, not
+//! in the repo), its data's kart had half the drive and 25–30 % less lateral grip. The data's part, fixed here: the
+//! engine 10 % under its published 22 hp, and 60 kg of equivalent rotating mass on a 161 kg kart, from wheels of 0.15 /
+//! 0.20 kg·m² and an engine of 0.0055. With 22 hp and the engine and wheels at their computed 0.003 and 0.019 / 0.042,
+//! its drive at 14 / 17 / 20 / 23 / 26 m/s is 0.364 / 0.304 / 0.245 / 0.181 / 0.130 g (from 0.276 / 0.243 / 0.190 /
+//! 0.137 / 0.094; the log's 0.35 / 0.37 / 0.37 / 0.23 / 0.18). Its lateral, 1.15–1.37 g against the log's 1.6 ± 0.1, is not
+//! the data's: the locked axle costs it 20–25 % (1.45–1.52 g on an open differential) because V4's steer jacking
+//! leaves the inside rear with about 30 % of the axle's load in a steady turn, where a kart lifts it; the tyres' window
+//! is worth 1–3 %.
 //!
 //! **Aero kit** ([`aero_kit`], applied by [`apply_grip_and_brakes`]): one more element on the config's wings, which follows
 //! the rear package and the rear wing clicks and adds a fixed lift and drag from the `balanced` package up; the `low`
@@ -178,7 +189,6 @@
 //! | porsche-934-rsr | −0.18 % | 305.3, 305.3 | none |
 //! | chaparral-2d | −0.01 % | 301.7, 301.7 | none |
 //! | cat04 | +0.02 % | 108.1, 108.1 | none |
-//! | ka100 | +0.02 % | 99.8, 99.8 | none |
 //! | f12026-car | +0.12 % | 301.2, 301.4 | none |
 //!
 //! The one with a reference, the Vanwall 680, meets it: at Sebring in 2023 WEC qualifying it ran 1.020 times the best
@@ -269,6 +279,8 @@ pub struct AppliedCalibration {
     pub crank_torque_data: bool,
     /// The tyre size, front and rear ([`tyre_size`]).
     pub tyre_size: Option<[TyreSize; 2]>,
+    /// The wheels' and the engine's inertias ([`rotating_inertia`]).
+    pub rotating_inertia: Option<RotatingInertia>,
     /// `gearbox.gears.upshift_rpm`.
     pub upshift_rpm: Option<f64>,
     /// The car was checked on V4 against the TS model and needs nothing ([`ts_parity`]).
@@ -294,6 +306,7 @@ impl AppliedCalibration {
                 power_scale: power_scale(id),
                 crank_torque_data: crank_torque_data(id),
                 tyre_size: tyre_size(id),
+                rotating_inertia: rotating_inertia(id),
                 upshift_rpm: upshift_rpm(id),
                 ts_parity: ts_parity(id),
             },
@@ -309,12 +322,13 @@ impl AppliedCalibration {
             || self.power_scale.is_some()
             || self.crank_torque_data
             || self.tyre_size.is_some()
+            || self.rotating_inertia.is_some()
             || self.upshift_rpm.is_some()
     }
 
     /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, loadCurve: {kneeN, exponent},
-    /// brakeTorqueNm, cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale, upshiftRpm,
-    /// tsParity}`, a value not applied as `null`. `tsParity` is
+    /// brakeTorqueNm, cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale, crankTorqueData,
+    /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, upshiftRpm, tsParity}`, a value not applied as `null`. `tsParity` is
     /// true for a car checked at the TS model's pace with nothing applied, so `calibrated: false` there is a result.
     #[must_use]
     pub fn to_json(&self) -> lc_sim::serde_json::Value {
@@ -339,6 +353,7 @@ impl AppliedCalibration {
             "powerScale": self.power_scale,
             "crankTorqueData": self.crank_torque_data,
             "tyreSize": self.tyre_size.map(|t| t.map(|s| lc_sim::serde_json::json!({"width": s.width, "radius": s.radius, "rimRadius": s.rim_radius}))),
+            "rotatingInertia": self.rotating_inertia.map(|r| lc_sim::serde_json::json!({"wheelFront": r.wheel_front, "wheelRear": r.wheel_rear, "engine": r.engine})),
             "upshiftRpm": self.upshift_rpm,
             "tsParity": self.ts_parity,
         })
@@ -617,6 +632,11 @@ pub fn power_scale(car_id: &str) -> Option<f64> {
         // https://ligierautomotive.com/en/vehicles/sports-prototypes/ligier-js-p4; the car the data names, 385 hp), taken
         // as PS (283.2 kW), against its data's 271.0 kW peak; its weight, 920 kg, is the config's 995 with a driver
         "ligier-jsp4" => Some(1.045),
+        // 22 hp at 10,250 rpm and 15 Nm at 9750, the unrestricted KA100's as its dealers and the karting press give it
+        // (KartSportNews, "IAME KA100 Reedjet Engine Specs", https://kartsportnews.com/content2014/news_141206-8.html;
+        // IAME's own homologation form gives no power), taken as CV (16.18 kW) against its data's 14.77 kW at 10,166
+        // rpm; its torque then 15.2 Nm at 10,055
+        "ka100" => Some(1.096),
         _ => None,
     }
 }
@@ -682,6 +702,45 @@ pub fn tyre_size(car_id: &str) -> Option<[TyreSize; 2]> {
     }
 }
 
+/// A car's rotating inertias (kg·m²): each front and each rear wheel with what turns with it, and the engine's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RotatingInertia {
+    /// Each front wheel (`chassis.wheelInertiaFront`).
+    pub wheel_front: f64,
+    /// Each rear wheel (`chassis.wheelInertiaRear`).
+    pub wheel_rear: f64,
+    /// The engine (`engine.inertia`).
+    pub engine: f64,
+}
+
+/// Car `car_id`'s rotating inertias on V4, in place of its config's.
+#[must_use]
+pub fn rotating_inertia(car_id: &str) -> Option<RotatingInertia> {
+    match physics_model(car_id) {
+        // The KA100's (the module's **KA100**). The engine's from the masses IAME's homologation form sets (Fiche
+        // moteur KA100 n° 401/E, 15/12/25, https://www.iame-motorsport.com/files/noticeboard/401E%20-%20Fiche%20moteur%20KA100%202026_11022026103808.pdf):
+        // a 1820 g crankshaft and the clutch's 300 + 225 g on it, with the drum that turns with it locked up, about
+        // 0.003; the data's 0.0055 is near twice that. The wheels, each computed from its parts' masses (kg·m²):
+        // - the tyre: Kenda K404 10x4.50-5, 1.23 kg, 267 mm across, and 11x7.10-5, 2.04 kg, 290 mm (Bohnenkamp, the
+        //   distributor: https://onlineshop.bohnenkamp.de/en/tyre-kenda-k404-gx-10-x-4-50-5-19211101,
+        //   https://onlineshop.bohnenkamp-benelux.com/en/tyre-kenda-k404-11-x-7-10-5-19211107), 55 % of it a tread band
+        //   5 mm in from its outside and 45 % two sidewalls (flat annuli) down to the 5" rim's 63.5 mm: 0.0172 / 0.0335
+        //   (0.013-0.022 / 0.026-0.043 from all annulus to all tread);
+        // - the rim: an OTK MXC 130 / 210 magnesium set of four, 2.18 kg (kartshop.com,
+        //   https://kartshop.com/shop/set-of-mxc-33154p.html), split by width (0.42 / 0.67 kg), 0.85 of its mass at the
+        //   63.5 mm barrel: 0.0014 / 0.0023;
+        // - the hub: 0.0002 front, 0.0005 rear (an aluminium 50 mm hub of about 0.35 kg, an estimate);
+        // - the rear's share of what turns with the axle: a 50 x 1040 x 2 mm steel axle, 2.46 kg, 0.0014; the OTK 206 x
+        //   16 mm disc and carrier, 1.50 kg (as weighed on a KartPulse forum post,
+        //   https://forums.kartpulse.com/t/otk-401-s-rear-brake-disc-size-is-bigger-better/5608), 0.0091; an aluminium
+        //   219 sprocket and carrier, 0.0014 (an estimate): half each, 0.0060.
+        // So 0.019 front and 0.042 rear; the data's 0.15 / 0.20 are 8× and 5× that. V4 holds them (it broke at 0.015 /
+        // 0.025, lighter still)
+        "ka100" => Some(RotatingInertia { wheel_front: 0.019, wheel_rear: 0.042, engine: 0.003 }),
+        _ => None,
+    }
+}
+
 /// An aero element V4 adds to a car's wings: its lift and drag areas from the `balanced` package up, and the share of
 /// its lift on the front axle.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -729,7 +788,6 @@ pub fn ts_parity(car_id: &str) -> bool {
             | "porsche-934-rsr"
             | "chaparral-2d"
             | "cat04"
-            | "ka100"
             | "f12026-car"
             // TS parity, and its real reference (WEC Sebring 2023 qualifying) met
             | "vanwall-680"
@@ -812,6 +870,9 @@ pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
                 (g.width, g.radius, g.rim_radius) = (t.width, t.radius, t.rim_radius);
             }
         }
+    }
+    if let Some(r) = rotating_inertia(car_id) {
+        (config.chassis.wheel_inertia_front, config.chassis.wheel_inertia_rear, config.engine.inertia) = (r.wheel_front, r.wheel_rear, r.engine);
     }
     if let Some(k) = power_scale(car_id) {
         let e = &mut config.engine;

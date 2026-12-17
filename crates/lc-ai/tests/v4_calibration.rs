@@ -2,7 +2,7 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, TyreSize, aero_kit, brake_torque_nm, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, ts_parity, tyre_load_curve, tyre_size, upshift_rpm};
+use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_torque_nm, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_load_curve, tyre_size, upshift_rpm};
 use lc_ai::MAX_GRID_CARS;
 use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
@@ -367,14 +367,23 @@ fn the_scirocco_runs_its_makers_power_tyres_weight_and_drag_on_v4_only() {
 
 #[test]
 fn the_published_power_cars_run_it_on_v4_only() {
+    assert_eq!(rotating_inertia("ka100"), Some(RotatingInertia { wheel_front: 0.019, wheel_rear: 0.042, engine: 0.003 }));
+    for id in ["bmw-m1-procar", "amg-gt3", "lc26", "unlisted"] {
+        assert_eq!(rotating_inertia(id), None, "{id}");
+    }
+    let j = AppliedCalibration::of(Some("ka100"), lc_sim::PhysicsModel::V4).to_json().to_string();
+    assert!(j.contains(r#""rotatingInertia":{"engine":0.003,"wheelFront":0.019,"wheelRear":0.042}"#) && j.contains(r#""powerScale":1.096"#), "{j}");
     // Car, scale on the curve (to the maker's published peak)
-    const CARS: &[(&str, f64)] = &[("bmw-m1-procar", 1.046), ("ligier-jsp4", 1.045)];
+    const CARS: &[(&str, f64)] = &[("bmw-m1-procar", 1.046), ("ligier-jsp4", 1.045), ("ka100", 1.096)];
     for &(id, k) in CARS {
         assert_eq!((power_scale(id), crank_torque_data(id), ts_parity(id)), (Some(k), false, false), "{id}");
         let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
         let (c, _) = spawned_config(SimWorld::on_flat_ground(), id);
         assert_eq!(c.engine.power_curve, plain.engine.power_curve.iter().map(|p| [p[0], p[1] * k]).collect::<Vec<_>>(), "{id}");
         assert_eq!((c.chassis.total_mass_kg, c.aero.drag, &c.tyre_compounds), (plain.chassis.total_mass_kg, plain.aero.drag, &plain.tyre_compounds), "{id}");
+        // The kart's wheels and engine, the others' the config's
+        let r = rotating_inertia(id).map_or((plain.chassis.wheel_inertia_front, plain.chassis.wheel_inertia_rear, plain.engine.inertia), |r| (r.wheel_front, r.wheel_rear, r.engine));
+        assert_eq!((c.chassis.wheel_inertia_front, c.chassis.wheel_inertia_rear, c.engine.inertia), r, "{id}");
         assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"), "{id}");
     }
 }
@@ -436,7 +445,7 @@ fn the_orecas_tyre_holds_its_grip_past_4_kn_on_v4_only() {
 }
 
 /// The cars checked on V4 against the TS model with nothing needed (the module's **TS parity, no factor**).
-const TS_PARITY: [&str; 13] = [
+const TS_PARITY: [&str; 12] = [
     "mtr-496r",
     "nissan-r32-jtcc",
     "nissan-r33-jgtc",
@@ -447,7 +456,6 @@ const TS_PARITY: [&str; 13] = [
     "porsche-934-rsr",
     "chaparral-2d",
     "cat04",
-    "ka100",
     "f12026-car",
     "vanwall-680",
 ];
