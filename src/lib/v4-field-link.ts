@@ -132,6 +132,11 @@ export class V4FieldLink implements V4FieldPort {
   private readonly snapHeld: boolean[] = [];
   /** A restore was sent: no place goes to V4 until the next frame (the field's rewind puts its TS cars where V4's are) */
   private restoring = false;
+  /**
+   * A restore under way (Infinity) or done at this pose publish: a field frame is read only once it goes with a later
+   * pose publish (one from before is of the race that no longer happened); -1 none
+   */
+  private fieldFrom = -1;
   private readonly writeTargets = (c: FieldCommandView): void => {
     for (let i = 0; i < MAX_GRID_CARS; i++) {
       const cap = i === 0 ? NaN : this.capMs[i];
@@ -356,15 +361,24 @@ export class V4FieldLink implements V4FieldPort {
     this.pending.fill(null);
     this.followFrom.fill(-1);
     this.retiredSent.fill(0);
+    // Each place's status is of the newest field frame, of a race that no longer happened: none until V4's first after
+    // the restore (else a car out of the race after the moment would be taken out again, back in it as it is)
+    this.fieldFrom = Infinity;
+    this.carFlags.fill(0);
+    this.carPitState.fill(0);
     const drive = play.controller;
     void this.call(drive, "snapshot_restore", [slot]).then(
       () => {
         const seq = drive.transport?.view.load("pose_seq") ?? 0;
+        this.fieldFrom = seq;
         for (let i = 1; i < MAX_GRID_CARS; i++) if (this.spawned[i] && this.pending[i] === null) this.followFrom[i] = seq;
         // (the snapshot keeps each car's racecraft, said again all the same: the page's for every car it drives)
         for (let i = 1; i < MAX_GRID_CARS; i++) if (this.spawned[i] && this.driven[i]) void this.call(drive, "set_page_racecraft", [i, 1]).catch(() => undefined);
       },
-      () => undefined
+      // (refused: V4's world is as it was, its frames read again)
+      () => {
+        this.fieldFrom = -1;
+      }
     );
     return true;
   }
@@ -372,11 +386,15 @@ export class V4FieldLink implements V4FieldPort {
   /** V4's newest `FieldFrame`: each place's status, and the contacts since the last one read */
   private readField(view: SimSharedBufferView): void {
     if (!view.acquire("field", this.fieldSlot) || this.fieldSlot.seq === this.lastFieldSeq) return;
-    this.lastFieldSeq = this.fieldSlot.seq;
-    this.stats.fieldFrames++;
     const base = view.fieldOffset(this.fieldSlot.slot);
     const f = (this.fieldView ??= new FieldFrameView(view.view, base));
     f.base = base;
+    if (this.fieldFrom >= 0) {
+      if (!(f.get(FieldFrame.f.pose_seq) > this.fieldFrom)) return;
+      this.fieldFrom = -1;
+    }
+    this.lastFieldSeq = this.fieldSlot.seq;
+    this.stats.fieldFrames++;
     const st = (this.statusView ??= new CarStatusEntryView(view.view, base));
     for (let i = 0; i < MAX_GRID_CARS; i++) {
       st.base = f.carOffset(i);

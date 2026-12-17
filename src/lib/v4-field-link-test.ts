@@ -254,6 +254,51 @@ async function main(): Promise<void> {
     void view;
   }
 
+  // 10c. After a restore no field frame of before it is read (a car out of the race after the moment, back in it as V4
+  // has it now, is not taken out again): no place's status until V4's first frame with a later pose publish
+  {
+    const SNAP = new Set([...ALL, "snapshot_capacity", "snapshot_save", "snapshot_restore"]);
+    const { calls, link, view } = rig(SNAP, new Set(), { snapshot_capacity: 140 });
+    link.place(3, car(60));
+    for (let k = 0; k < 4; k++) await settle();
+    link.frame();
+    await settle();
+    /** A pose publish (its sequence), and a field frame of car 3's flags and pit state going with pose publish `poseSeq` */
+    const pose = () => view.publish("pose", view.backSlot("pose"));
+    const field = (flags: number, pit: number, poseSeq: number) => {
+      const slot = view.backSlot("field");
+      const base = view.fieldOffset(slot);
+      new Uint8Array(view.buffer, base, FieldFrame.size).fill(0);
+      view.view.setUint32(base + FieldFrame.f.pose_seq.offset, poseSeq, true);
+      const c3 = base + FieldFrame.f.cars.offset + 3 * CarStatusEntry.size;
+      view.view.setUint32(c3 + CarStatusEntry.f.flags.offset, flags, true);
+      view.view.setUint8(c3 + CarStatusEntry.f.pit_state.offset, pit);
+      view.publish("field", slot);
+    };
+    link.snapshotSave(4);
+    await settle();
+    const OUT = 1 | 8 | 16 | 32; // AI_DRIVEN, PAGE_RACECRAFT, RETIRED, TERMINAL_DAMAGE
+    field(OUT, 2, pose());
+    link.frame();
+    check("10c. before the restore: car 3 out of the race, in the lane", link.carFlags[3] === OUT && link.carPitState[3] === 2);
+    check("10c. a restore is sent", link.snapshotRestore(4));
+    check("10c. at the restore: no status for any place", link.carFlags[3] === 0 && link.carPitState[3] === 0);
+    field(OUT, 2, view.load("pose_seq"));
+    link.frame();
+    check("10c. a frame while the restore is under way: not read", link.carFlags[3] === 0 && link.carPitState[3] === 0);
+    await settle();
+    check("10c. (the restore went)", calls.includes("snapshot_restore(4)"), calls.join());
+    field(OUT, 2, view.load("pose_seq"));
+    link.frame();
+    check("10c. a frame with the pose publish of the restore's time: not read", link.carFlags[3] === 0);
+    field(1 | 8, 0, pose());
+    link.frame();
+    check("10c. V4's first frame after the restore: read (car 3 back in the race, on the page's racecraft)", link.carFlags[3] === (1 | 8) && link.carPitState[3] === 0, String(link.carFlags[3]));
+    field(OUT, 3, view.load("pose_seq") + 0);
+    link.frame();
+    check("10c. …and the frames after it as ever", link.carFlags[3] === OUT && link.carPitState[3] === 3, String(link.carFlags[3]));
+  }
+
   // 10b. A race's ring set before its first save: V4's earlier snapshots dropped, the count kept, the sim's own count no
   // longer read; a sim without the calls keeps its own
   {
