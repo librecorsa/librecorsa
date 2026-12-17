@@ -14,6 +14,7 @@
 use std::path::PathBuf;
 
 use lc_ai::ggv_tables_v4::{ggv_table_v4, ggv_table_v4_key, measured_on};
+use lc_ai::driver::ai_abs;
 use lc_ai::{MAX_GRID_CARS, SimWorld};
 use lc_math::det64;
 use lc_sim::vehicle::VehicleInputs;
@@ -22,7 +23,6 @@ const DT: f64 = 0.002;
 const G: f64 = 9.80665;
 const CODE: u32 = 60;
 /// The AI driver's ABS and TC thresholds (`driver.rs`).
-const ABS_LOCK: f64 = 1.05;
 const TC_SPIN: f64 = 0.12;
 
 fn fleet_dir() -> PathBuf {
@@ -141,17 +141,14 @@ fn straight_g(id: &str, json: &str, v: f64, brake: bool) -> f64 {
         if k == start {
             v0 = speed;
         }
-        for (a, wi) in abs.iter_mut().zip(c.wheels.iter()) {
-            let lock = if speed > 3.0 { (-wi.slip_ratio).max(0.0) / wi.peak_brake_slip_ratio.max(0.02) } else { 0.0 };
-            *a = if lock > ABS_LOCK { (*a - 25.0 * DT).max(0.25) } else { (*a + 8.0 * DT).min(1.0) };
-        }
+        let abs_now = ai_abs(&mut abs, &c.wheels, speed, c.model, DT);
         let [dl, dr] = c.driven_wheels;
         let spin = if speed > 3.0 { c.wheels[dl].slip_ratio.max(c.wheels[dr].slip_ratio) } else { 0.0 };
         tc = if spin > TC_SPIN { (tc - 12.0 * DT).max(0.2) } else { (tc + 4.0 * DT).min(1.0) };
         inp[0] = VehicleInputs::default();
         if brake {
             inp[0].brake = 1.0;
-            inp[0].brake_wheel_scale = Some(abs);
+            inp[0].brake_wheel_scale = Some(abs_now);
         } else {
             inp[0].throttle = tc;
         }

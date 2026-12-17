@@ -16,6 +16,8 @@
 use std::sync::Arc;
 
 use lc_math::det64;
+use lc_sim::PhysicsModel;
+use lc_sim::vehicle::state::WheelState;
 use lc_sim::vehicle::{VehicleInputs, VehiclePhysics};
 
 use crate::js;
@@ -101,6 +103,36 @@ const SLOW_CAR_EXTRA_M: f64 = 1.8;
 const LANE_CLEAR_BEHIND_M: f64 = 10.0;
 const TC_SPIN: f64 = 0.12;
 const ABS_LOCK: f64 = 1.05;
+/// V4's AI ABS, a PI per wheel on its slip against the tyre's peak ([`ai_abs`]): the share of the peak it holds, its
+/// gains (proportional, and integral per second) and the least brake it leaves a wheel. All this model's own,
+/// from full-pedal stops on the AMG GT3, LC26, 488, 934 and road cars against their best constant pedal.
+const AI_ABS_V4_TARGET: f64 = 0.95;
+const AI_ABS_V4_KP: f64 = 0.3;
+const AI_ABS_V4_KI: f64 = 10.0;
+const AI_ABS_V4_FLOOR: f64 = 0.2;
+
+/// The AI driver's own ABS: each wheel's brake share this step from its slip, `state` carried step to step (start at
+/// 1). V3's, as the TS driver's: a wheel past [`ABS_LOCK`] of its peak brake slip bleeds at 25/s, else it builds at
+/// 8/s. V4's: a PI on the wheel's slip against [`AI_ABS_V4_TARGET`] of its peak (its combined slip while it brakes,
+/// so a wheel also cornering is held at the friction circle's peak), `state` the integral. V3's bang-bang cycled a V4
+/// front between free and locked within tens of milliseconds and stopped 6-16 % short of a constant pedal on the AMG
+/// GT3 at 25-55 m/s, locking the inside front in a braked turn.
+pub fn ai_abs(state: &mut [f64; 4], wheels: &[WheelState; 4], speed: f64, model: PhysicsModel, dt: f64) -> [f64; 4] {
+    let mut out = [1.0; 4];
+    for (i, wi) in wheels.iter().enumerate() {
+        let lock = if speed > 3.0 { js::max(0.0, -wi.slip_ratio) / js::max(0.02, wi.peak_brake_slip_ratio) } else { 0.0 };
+        if model == PhysicsModel::V4 {
+            let lock = if speed > 3.0 && wi.slip_ratio < 0.0 && wi.combined_slip.is_finite() { js::max(lock, wi.combined_slip) } else { lock };
+            let e = js::clamp(lock - AI_ABS_V4_TARGET, -1.0, 1.0);
+            state[i] = js::clamp(state[i] - AI_ABS_V4_KI * e * dt, AI_ABS_V4_FLOOR, 1.0);
+            out[i] = js::clamp(state[i] - AI_ABS_V4_KP * e, AI_ABS_V4_FLOOR, 1.0);
+        } else {
+            state[i] = if lock > ABS_LOCK { js::max(0.25, state[i] - 25.0 * dt) } else { js::min(1.0, state[i] + 8.0 * dt) };
+            out[i] = state[i];
+        }
+    }
+    out
+}
 
 /// `AiDriverState`: one AI driver, its plan and what it carries from step to step.
 #[derive(Clone, Debug)]
@@ -542,12 +574,7 @@ impl AiDriverState {
         let [dl, dr] = v.driven_wheels;
         let spin = if speed > 3.0 { js::max(w[dl].slip_ratio, w[dr].slip_ratio) } else { 0.0 };
         self.tc = if spin > TC_SPIN { js::max(0.2, self.tc - 12.0 * dt) } else { js::min(1.0, self.tc + 4.0 * dt) };
-        let mut abs = [1.0; 4];
-        for (i, wi) in w.iter().enumerate() {
-            let lock = if speed > 3.0 { js::max(0.0, -wi.slip_ratio) / js::max(0.02, wi.peak_brake_slip_ratio) } else { 0.0 };
-            self.abs[i] = if lock > ABS_LOCK { js::max(0.25, self.abs[i] - 25.0 * dt) } else { js::min(1.0, self.abs[i] + 8.0 * dt) };
-            abs[i] = self.abs[i];
-        }
+        let abs = ai_abs(&mut self.abs, w, speed, v.model, dt);
         if !brake.is_finite() {
             brake = 0.0;
         }
