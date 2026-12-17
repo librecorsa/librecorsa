@@ -9,6 +9,8 @@ import { readFileSync } from "node:fs";
 import { createTrackSampleBuffer, getActiveTrackData, setActiveTrack, type RawTrackJson } from "../track-data";
 import { createLc26Sim } from "./f12026-car/Lc26Sim";
 import type { SimulatorCar } from "./simulator-car";
+import { createRemoteCar } from "./runtime/remote-car";
+import type { SimCommand } from "./runtime/sim-protocol";
 import { followPlacements, V4FieldCar, V4FieldPlayerCar, type V4FieldPort, type V4FieldPose } from "./v4-field-car";
 
 let failures = 0;
@@ -178,6 +180,25 @@ check("6. a teleport places V4's car", places.length === 2 && places[1] === 3);
   const bare = { teleportToDistance: () => undefined } as unknown as SimulatorCar;
   followPlacements(bare, () => void calls.push("x"));
   check("10. a car with no restorePose is left without one", bare.restorePose === undefined);
+}
+
+// 11. The session's car the worker drives (sim-host.ts `adopt`, a Proxy over the page's twin): its restorePose is followed
+// too, and the twin's own placements of itself (the page taking the car back from the worker) are not the game's
+{
+  const posted: SimCommand[] = [];
+  const twin = createLc26Sim(track, null);
+  const remote = createRemoteCar(twin, { post: (c) => void posted.push(c), sendColliders: () => undefined }, () => 0);
+  const own = twin.restorePose;
+  let placed = 0;
+  followPlacements(remote.car, () => void placed++);
+  const at = track.getSampleAtDistance(300);
+  remote.car.restorePose!({ x: at.position.x, z: at.position.z, yawRad: 0, speedMs: 0, s: 300 });
+  const sent = posted.filter((c) => c.type === "call" && c.name === "restorePose").length;
+  check("11. the worker's car put back: V4's car 0 follows", placed === 1, `${placed}`);
+  check("11. the placement still goes to the worker, once, and the twin is there", sent === 1 && Math.abs(twin.sMeters - 300) < 1, `${sent} ${twin.sMeters}`);
+  check("11. the twin keeps its own restorePose", twin.restorePose === own);
+  twin.restorePose!({ x: at.position.x, z: at.position.z, yawRad: 0, speedMs: 0, s: 300 });
+  check("11. the twin put where the worker's car is: no respawn, nothing sent", placed === 1 && posted.filter((c) => c.type === "call" && c.name === "restorePose").length === 1);
 }
 
 // 7. What following allocates a frame (the field steps 19 of these every frame)

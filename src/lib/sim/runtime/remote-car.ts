@@ -577,6 +577,12 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
     }
     return wrapper;
   };
+  /**
+   * A method the game set on the car itself over one the worker is told of (v4-field-car.ts `followPlacements` wraps
+   * `restorePose`): the car answers with it, as a plain car would. The twin keeps its own, for this car's own
+   * placements of it (the page taking the car back, `syncTwinToWorker`), which are not the game's
+   */
+  const overrides = new Map<string, unknown>();
 
   const car = new Proxy(twin, {
     get(_target, key) {
@@ -588,7 +594,7 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
         case "call":
         case "liveCall":
         case "place":
-          return wrapped(key as string, kind);
+          return overrides.get(key as string) ?? wrapped(key as string, kind);
         case "own":
           if (key === "step") return step;
           if (key === "steeringAssist") return steeringAssist;
@@ -605,6 +611,10 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
     },
     set(_target, key, value) {
       const kind = kindOf(key);
+      if ((kind === "call" || kind === "liveCall" || kind === "place") && typeof value === "function") {
+        overrides.set(key as string, value);
+        return true;
+      }
       // A setting written again with the value it has (the game sets several every frame) is not sent again; what
       // moves is always sent, the twin's own value of it being stale while the worker drives
       const unchanged = kind === "config" && twinMembers[key] === value;
