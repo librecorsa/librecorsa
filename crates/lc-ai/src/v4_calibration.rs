@@ -38,7 +38,7 @@
 //! | aston-vantage-gte | ×1.15 | ×0.92 | 5700 | 3750 |
 //! | lc-lmdh | ×0.95 | ×1.00 | config's | 6400 |
 //! | bmw-m6-gt3 | ×1.15 | ×1.00 | 4600 | 4046 |
-//! | oreca-07 | ×0.965 | config's | 5500 | 3900 |
+//! | oreca-07 | config's | config's | 5500 | 3900 |
 //! | f1-2007 | config's | config's | 5000 | 4200 |
 //!
 //! The scales put each car's limit lap 0.5–1.5 % under the real IMSA qualifying pole of its class, on the mean of
@@ -49,10 +49,10 @@
 //!
 //! | Car | Knee (N) | Power p | Config's power, 6–10 kN | μ across at 4 / 6 / 10 kN with the grip scale (config's) |
 //! |---|---|---|---|---|
-//! | oreca-07 | 4000 | −0.07 | −0.39 | 1.62 / 1.58 / 1.52 (1.68 / 1.48 / 1.21) |
+//! | oreca-07 | 4000 | −0.07 | −0.39 | 1.68 / 1.64 / 1.58 (1.68 / 1.48 / 1.21) |
 //!
-//! The LMDh's and the AMG's tyres run −0.19 and −0.22 there, 1.52 and 1.55 at 10 kN; the Oreca's fit stays under
-//! the LMDh's to about 9.9 kN and 0.3 % over it at 10 kN. Its power is flatter than either's: at −0.20 from 4 kN with
+//! The LMDh's and the AMG's tyres run −0.19 and −0.22 there, 1.52 and 1.55 at 10 kN; with the 3.5 % lateral scale
+//! it had at 417 kW the Oreca's fit stayed under the LMDh's to about 9.9 kN; without it, 1.58 at 10 kN. Its power is flatter than either's: at −0.20 from 4 kN with
 //! no lateral scale, Daytona and Sebring sit at 0.911, Watkins Glen and Road America 0.003 over their windows.
 //!
 //! **Mass** ([`chassis_mass_kg`], applied by [`apply_mass`]) with the driver and no fuel, in place of the config's; the
@@ -135,8 +135,8 @@
 //! | f1-2007 | 1.5 | 0.12 | 42 % | 4.86 m², 42.1 %, 3.3 (config's 3.36 m², 42.2 %, 2.5) |
 //!
 //! The Oreca's is **this model's own fit** (16-17 Dec 2026): IMSA's mandatory sprint kit, which the config does not
-//! carry (its `balanced` is the low-drag shape), with the 5500 Nm brakes, its tyre load curve and its 3.5 % lateral
-//! scale. Its limit lap over the AMG's in the same tool (Daytona: the file line, ρ 1.197; the others: verdict's
+//! carry (its `balanced` is the low-drag shape), with the 5500 Nm brakes and its tyre load curve (made with a 3.5 %
+//! lateral scale at its data's 417 kW; at the class's 400 kW the scale is gone, below). Its limit lap over the AMG's in the same tool (Daytona: the file line, ρ 1.197; the others: verdict's
 //! file-and-sim-path mean, ρ 1.16; 30 kg of fuel) against the real LMP2/GTD gap, each ±0.010:
 //!
 //! | | Daytona | Sebring | Watkins Glen | Road America |
@@ -151,9 +151,18 @@
 //! the window's edges. Known difference kept: the car runs its own data's rev limit and mass, not IMSA's
 //! 8000 rpm in gears 1–5 (8500 in 6th) and 950 kg, which would cost it about 0.3 s at Daytona and 0.1–0.5 s at Sebring.
 //!
-//! **Open: the fit was made at the data's 417 kW.** Its power is now the class's 400 kW (×0.959, above), which the table
-//! does not include; the lap ratios are to be measured again and the fit re-made from its parts, taking out what stood
-//! in for the extra power (first the 3.5 % lateral scale) rather than stacking on it.
+//! **At the class's 400 kW** (×0.959, above; 17 Dec 2026) the 3.5 % lateral scale, which stood in for the extra power,
+//! is taken out and nothing is fitted in its place. Its limit lap over the AMG's (each car's V4 plan on the circuit
+//! file's GT3 line, power- and grip-limited, ρ 1.16, its g-g-v table's fuel; Daytona's file is not in this checkout):
+//!
+//! | | Sebring | Watkins Glen | Road America |
+//! |---|---|---|---|
+//! | Real gap | 0.92 | 0.89 | 0.90 |
+//! | 400 kW with the 3.5 % scale | 0.919 | 0.913 | 0.915 |
+//! | 400 kW, no scale | 0.909 | 0.902 | 0.906 |
+//!
+//! The mean is 0.003 slow of the real one's; Sebring sits 0.001 quick of its window and Watkins Glen 0.002 slow, which
+//! no grip factor closes together, as before.
 //!
 //! The F1 2007's is **this model's own fit** (17 Dec 2026) to the 2007 Q2 bests (Monaco 75.431 s, Istanbul 86.936 s),
 //! on the supersoft with 15 kg of fuel at ρ 1.16. On its config (680 kg, 4200 Nm) the limit lap is 4.5 % (Monaco) and
@@ -429,9 +438,6 @@ pub fn grip_scale(car_id: &str) -> Option<GripScale> {
         // poles (IMSA 2022–24, dry, the AMG's) about 0.7 % under them on the mean, at its real weight, beside the AMG's
         // 0.8 %; the brake torque carries its braking
         "bmw-m6-gt3" => (1.15, 1.00),
-        // With its load curve ([`tyre_load_curve`]): 3.5 % less across sets its lap ratios to the AMG at Daytona and
-        // Sebring inside the real LMP2/GTD gap (the curve alone runs both 0.015 quick of it). This model's own fit
-        "oreca-07" => (0.965, 1.00),
         _ => return None,
     };
     Some(GripScale { lateral, longitudinal })

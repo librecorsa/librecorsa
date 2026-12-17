@@ -409,22 +409,22 @@ fn curve_at(c: &[[f64; 2]], fz: f64) -> f64 {
 #[test]
 fn the_orecas_tyre_holds_its_grip_past_4_kn_on_v4_only() {
     let curve = LoadCurve { knee_n: 4000.0, exponent: -0.07 };
-    assert_eq!((tyre_load_curve("oreca-07"), grip_scale("oreca-07")), (Some(curve), Some(GripScale { lateral: 0.965, longitudinal: 1.0 })));
+    assert_eq!((tyre_load_curve("oreca-07"), grip_scale("oreca-07")), (Some(curve), None));
     for id in ["amg-gt3", "lc-lmdh", "ferrari-488-gte", "porsche-911-rsr", "aston-vantage-gte", "bmw-m6-gt3", "lc26", "unlisted"] {
         assert_eq!(tyre_load_curve(id), None, "{id}");
     }
     // On the AMG's envelope as `oreca-07`: every dry compound's curves, front and rear, are the config's to the knee
-    // (times the scale) and its power law past it; the wets keep theirs
+    // and its power law past it (no grip scale since its 400 kW); the wets keep theirs
     let base = CarPhysicsConfig::from_json_str(builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json).unwrap();
     let (oreca, ffb) = spawned_config(SimWorld::on_flat_ground(), "oreca-07");
-    assert_eq!(ffb, FFB_REFERENCE_NM * 0.965);
+    assert_eq!(ffb, FFB_REFERENCE_NM);
     let mut reshaped = 0;
     for (compound, t) in &oreca.tyre_compounds {
         let b = &base.tyre_compounds[compound];
         let wet = matches!(compound, PhysicsTyreCompound::Gt3Intermediate | PhysicsTyreCompound::Gt3Wet);
-        let mut pairs = vec![(&t.model_data.dy_curve, &b.model_data.dy_curve, 0.965), (&t.model_data.dx_curve, &b.model_data.dx_curve, 1.0)];
+        let mut pairs = vec![(&t.model_data.dy_curve, &b.model_data.dy_curve, 1.0), (&t.model_data.dx_curve, &b.model_data.dx_curve, 1.0)];
         if let (Some(r), Some(br)) = (t.rear_override.as_ref().and_then(|r| r.model_data.as_ref()), b.rear_override.as_ref().and_then(|r| r.model_data.as_ref())) {
-            pairs.push((&r.dy_curve, &br.dy_curve, 0.965));
+            pairs.push((&r.dy_curve, &br.dy_curve, 1.0));
             pairs.push((&r.dx_curve, &br.dx_curve, 1.0));
         }
         for (got, cfg, k) in pairs {

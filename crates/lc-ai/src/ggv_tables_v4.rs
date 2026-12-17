@@ -300,8 +300,8 @@ pub const GGV4_NISSAN_R33_JGTC: GgvTable = GgvTable {
 /// `oreca-07` on V4.
 pub const GGV4_ORECA_07: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.396, 1.743, 1.949, 2.201, 2.514, 2.881, 3.291, 3.602],
-    brake_g: &[1.54, 1.863, 2.097, 2.399, 2.746, 2.979, 3.114, 3.194],
+    lat_g: &[1.407, 1.804, 2.017, 2.275, 2.606, 2.99, 3.415, 3.735],
+    brake_g: &[1.54, 1.863, 2.097, 2.399, 2.747, 2.979, 3.114, 3.194],
     accel_g: &[0.839, 0.831, 0.608, 0.531, 0.379, 0.239, 0.105, -0.023],
     compression_gain: 1.0,
     lock_road_deg: 180.0 / 15.0,
@@ -395,7 +395,7 @@ const MEASURED_ON: &[(&str, &str)] = &[
     ("nissan-gtr-gt1", "0404c2a32c03b86d"),
     ("nissan-r32-jtcc", "844ea50995fb5379"),
     ("nissan-r33-jgtc", "6fc31c13bcdfefbd"),
-    ("oreca-07", "afe164e42aa6d56d"),
+    ("oreca-07", "897448f2419c9945"),
     ("porsche-911-rsr", "241c775e5e2420ba"),
     ("porsche-934-rsr", "6bca2c8b72a4d89f"),
     ("vanwall-680", "fe0a60cc5d5c5ef4"),
