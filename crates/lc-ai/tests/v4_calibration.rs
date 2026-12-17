@@ -80,7 +80,7 @@ fn spawned_config(mut w: SimWorld, id: &str) -> (CarPhysicsConfig, f64) {
     w.register_car_config_json(70, &format!(r#"{{"config": {cfg}, "carId": "{id}"}}"#)).unwrap();
     w.spawn_car(0, 70, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
     let v = &w.cars()[0].vehicle;
-    (v.config.clone(), v.ffb_reference_nm)
+    ((*v.config).clone(), v.ffb_reference_nm)
 }
 
 #[test]

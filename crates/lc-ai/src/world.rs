@@ -1565,7 +1565,7 @@ fn apply_chassis_setup(v: &mut VehiclePhysics, g: &mut SlotGarage, setup: &Chass
     }
     v.tyre_blankets = if s.tyre_blankets == 0.0 { None } else { Some(s.tyre_blankets > 0.0) };
     let b = &g.base;
-    let cfg = &mut v.config;
+    let cfg: &mut lc_sim::config::CarPhysicsConfig = &mut v.config;
     let sus = &mut cfg.suspensions;
     for (i, (spring_pct, arb_pct, stop_rate_pct, stop_range_mm, packer_mm)) in [
         (s.spring_front_pct, s.arb_front_pct, s.bump_stop_rate_front_pct, s.bump_stop_range_front_mm, s.corner_packer_front_mm),

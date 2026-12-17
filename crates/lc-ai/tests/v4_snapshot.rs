@@ -180,9 +180,9 @@ fn one_snapshot_of_twenty_cars_and_the_tiered_ring() {
         #[allow(clippy::cast_precision_loss)]
         let (kb, ring_mb) = (one as f64 / 1024.0, (one + rest) as f64 / (1024.0 * 1024.0));
         eprintln!("{lap_km:.1} km lap: one 20-car snapshot {kb:.0} KiB on the heap; 140 slots {ring_mb:.1} MiB");
-        // 17 Dec: 2,149 KiB at either length (the world itself about 59 KiB, each car about 34 KiB inline, 43 KiB of config, 20 KiB of tyre and
-        // wing tables; the aero map, the bump tables and the AI track are shared). The bound is this model's own.
-        assert!(one < 5 << 19, "one snapshot under 2.5 MiB: {kb:.0} KiB");
+        // 17 Dec: 763 KiB at either length: the world itself about 59 KiB and each car about 34 KiB of state. The
+        // config, the tyre, wing, bump and aero tables and the AI track are shared. The bound is this model's own.
+        assert!(one < 1 << 20, "one snapshot under 1 MiB: {kb:.0} KiB");
     }
 }
 
@@ -206,4 +206,21 @@ fn a_smaller_ring_frees_its_old_slots_and_clear_frees_them_all() {
     assert_eq!(ring.capacity(), 120);
     ring.clear();
     assert_eq!((ring.capacity(), ring.used()), (120, 0));
+}
+
+#[test]
+fn a_racing_car_keeps_sharing_its_config_and_tables_with_its_snapshots() {
+    use lc_sim::shared::Shared;
+    let _one = serial();
+    let mut w = race(300.0);
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    run(&mut w, &mut sab, 4);
+    let snap = w.clone();
+    // 5 s of racing, contact in it: no step writes the config, the tyre tables or the wings
+    run(&mut w, &mut sab, 50);
+    for (i, (a, b)) in w.cars().iter().zip(snap.cars()).enumerate() {
+        assert!(Shared::ptr_eq(&a.vehicle.config, &b.vehicle.config), "car {i}: the config was copied");
+        assert!(Shared::ptr_eq(&a.vehicle.tyre_by_compound, &b.vehicle.tyre_by_compound), "car {i}: the tyre tables were copied");
+        assert!(Shared::ptr_eq(&a.vehicle.wings, &b.vehicle.wings), "car {i}: the wings were copied");
+    }
 }

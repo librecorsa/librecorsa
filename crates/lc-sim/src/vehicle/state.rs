@@ -517,8 +517,8 @@ pub struct VehiclePhysics {
     pub ai_step_tick: u32,
     pub probe_elapsed_s: f64,
 
-    /// The car's own copy: `setTrackWidthDeltaM` writes its track widths.
-    pub config: CarPhysicsConfig,
+    /// The car's own copy, shared with its clones until one writes it (`setTrackWidthDeltaM` writes its track widths).
+    pub config: crate::shared::Shared<CarPhysicsConfig>,
     pub total_mass_kg: f64,
     pub sprung_mass_kg: f64,
     pub cg_to_front_m: f64,
@@ -692,10 +692,10 @@ pub struct VehiclePhysics {
     pub plank_ground_ref: [f64; 28],
     pub plank_log: PlankLog,
     pub outline_log: OutlineLog,
-    pub wings: Vec<WingRuntime>,
+    pub wings: crate::shared::Shared<Vec<WingRuntime>>,
     /// `tyreByCompound`: each compound's runtimes, front and rear, in the order
     /// first asked for; `tyres` is the entry at `tyre_index`.
-    pub tyre_by_compound: Vec<(PhysicsTyreCompound, [TyreRuntime; 2])>,
+    pub tyre_by_compound: crate::shared::Shared<Vec<(PhysicsTyreCompound, [TyreRuntime; 2])>>,
     /// V4: the compounds that cure by their own law rather than the default ([`Self::set_v4_cure`]).
     pub v4_cure_by_compound: Vec<(PhysicsTyreCompound, crate::v4::thermal_v4::CureParams)>,
     pub tyre_index: usize,
@@ -1309,8 +1309,8 @@ impl VehiclePhysics {
             plank_ground_ref: [0.0; 28],
             plank_log: PlankLog { peak_n: [0.0; 4], work_j: [0.0; 4], contact_s: [0.0; 4], min_clear_m: [PLANK_FAR_M; 4], span_s: 0.0 },
             outline_log: OutlineLog { min_clear_m: [PLANK_FAR_M; PLANK_OUTLINE_MAX], contact_s: [0.0; PLANK_OUTLINE_MAX] },
-            wings,
-            tyre_by_compound: alloc::vec![(compound, tyre_pair)],
+            wings: wings.into(),
+            tyre_by_compound: alloc::vec![(compound, tyre_pair)].into(),
             v4_cure_by_compound: Vec::new(),
             tyre_index: 0,
             inertia_body: dry_inertia_body,
@@ -1401,7 +1401,7 @@ impl VehiclePhysics {
             ex: Vec3::ZERO,
             ey: Vec3::ZERO,
             ez: Vec3::ZERO,
-            config: cfg,
+            config: cfg.into(),
         };
         car.set_tyre_blanket_state();
         car.compute_static_geometry();

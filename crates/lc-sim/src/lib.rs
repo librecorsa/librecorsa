@@ -46,6 +46,7 @@ pub mod lut;
 pub mod plank_contact;
 pub mod road_texture;
 pub mod setup_wire;
+pub mod shared;
 pub mod sim_realism;
 pub mod stall_controller;
 pub mod steering_torque;
