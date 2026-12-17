@@ -18,6 +18,7 @@ import type { CarTelemetry, ControlInputs } from "@/types/f1";
 import { type CarSimProfile, F12026CarSim } from "./f12026-car/F12026CarSim";
 import type { SimulatorCar } from "./simulator-car";
 import type { FollowedPose } from "./f12026-car/VehiclePhysics";
+import { v4CapBrakingMs2, v4CapToSend } from "./v4-cap-limits";
 
 /** What `restorePose` takes (simulator-car.ts) */
 type RestoredPose = Parameters<NonNullable<SimulatorCar["restorePose"]>>[0];
@@ -57,6 +58,8 @@ export interface V4FieldPort {
 
 export class V4FieldCar extends F12026CarSim {
   private readonly inPitLane = { laneM: 0, offsetM: 0, inLimitZone: true };
+  /** The speed cap last handed to V4's driver (m/s; Infinity: none since the car was last placed) */
+  private capSentMs = Infinity;
 
   constructor(
     track: BuiltTrackData,
@@ -78,10 +81,16 @@ export class V4FieldCar extends F12026CarSim {
     return this.port.leadS;
   }
 
-  /** V4 drives the car: the field's racecraft goes to its driver, and the car is where V4 has it */
+  /**
+   * V4 drives the car: the field's racecraft goes to its driver, and the car is where V4 has it. A cap below the car's
+   * speed comes down no faster than the car brakes on V4 (v4-cap-limits.ts), not as a step its driver can't follow
+   */
   override step(dtSeconds: number, _raw: Partial<ControlInputs>): CarTelemetry {
     const port = this.port;
-    port.capMs[this.slot] = this.aiSpeedCapMs;
+    const cap = this.aiSpeedCapMs;
+    const v = this.vxMs;
+    this.capSentMs = v4CapToSend(cap, v, this.capSentMs, dtSeconds, cap < v ? v4CapBrakingMs2(this.vehicleId, v) : null);
+    port.capMs[this.slot] = this.capSentMs;
     port.biasM[this.slot] = this.aiLineBiasM;
     const p = port.pose(this.slot);
     if (p === null || !p.valid) return this.telemetry;
@@ -93,23 +102,27 @@ export class V4FieldCar extends F12026CarSim {
 
   override resetToStartGrid(flyingStart = false, gridSlot = 0, fieldSize?: number, raceStart = false, fairStart = false): void {
     super.resetToStartGrid(flyingStart, gridSlot, fieldSize, raceStart, fairStart);
+    this.capSentMs = Infinity;
     // (not from the TS car's own constructor, which places it before this car has its port)
     this.port?.place(this.slot, this);
   }
 
   override teleportToDistance(sMeters: number, speedMs = 0, lateral = 0, keepTyres = false): void {
     super.teleportToDistance(sMeters, speedMs, lateral, keepTyres);
+    this.capSentMs = Infinity;
     this.port?.place(this.slot, this);
   }
 
   override teleportToTurn(turnNumber: number): void {
     super.teleportToTurn(turnNumber);
+    this.capSentMs = Infinity;
     this.port?.place(this.slot, this);
   }
 
   /** Put back at a recorded pose (a rewind, a recovery): V4's car goes there too */
   override restorePose(pose: RestoredPose): void {
     super.restorePose(pose);
+    this.capSentMs = Infinity;
     this.port?.place(this.slot, this);
   }
 
