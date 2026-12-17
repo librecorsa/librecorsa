@@ -365,6 +365,20 @@ fn the_scirocco_runs_its_makers_power_tyres_weight_and_drag_on_v4_only() {
     assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), s), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
 }
 
+#[test]
+fn the_published_power_cars_run_it_on_v4_only() {
+    // Car, scale on the curve (to the maker's published peak)
+    const CARS: &[(&str, f64)] = &[("bmw-m1-procar", 1.046)];
+    for &(id, k) in CARS {
+        assert_eq!((power_scale(id), crank_torque_data(id), ts_parity(id)), (Some(k), false, false), "{id}");
+        let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
+        let (c, _) = spawned_config(SimWorld::on_flat_ground(), id);
+        assert_eq!(c.engine.power_curve, plain.engine.power_curve.iter().map(|p| [p[0], p[1] * k]).collect::<Vec<_>>(), "{id}");
+        assert_eq!((c.chassis.total_mass_kg, c.aero.drag, &c.tyre_compounds), (plain.chassis.total_mass_kg, plain.aero.drag, &plain.tyre_compounds), "{id}");
+        assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"), "{id}");
+    }
+}
+
 /// The peak friction of a tyre curve at `fz` (N), read as the curve is: linear between points, the end's past it.
 fn curve_at(c: &[[f64; 2]], fz: f64) -> f64 {
     let i = c.iter().position(|p| p[0] >= fz).unwrap_or(c.len());
@@ -422,7 +436,7 @@ fn the_orecas_tyre_holds_its_grip_past_4_kn_on_v4_only() {
 }
 
 /// The cars checked on V4 against the TS model with nothing needed (the module's **TS parity, no factor**).
-const TS_PARITY: [&str; 15] = [
+const TS_PARITY: [&str; 14] = [
     "mtr-496r",
     "nissan-r32-jtcc",
     "nissan-r33-jgtc",
@@ -431,7 +445,6 @@ const TS_PARITY: [&str; 15] = [
     "audi-r8-hit",
     "nissan-gtr-gt1",
     "mx5-gt4",
-    "bmw-m1-procar",
     "porsche-934-rsr",
     "chaparral-2d",
     "cat04",

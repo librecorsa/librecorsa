@@ -87,6 +87,7 @@
 //! |---|---|---|---|---|
 //! | liana | crank torque data, ×0.92 | 76.0 | 6200 | 82.6 kW, 6500 rpm |
 //! | vw-scirocco-gtx | crank torque data, ×0.92 | 105.2 | config's | 114.4 kW |
+//! | bmw-m1-procar | ×1.046 | 345.8 (470 PS, the maker's) | config's | 330.6 kW |
 //!
 //! The Suzuki Liana's is **this model's own fit** (17 Dec 2026) to its published figures, the 1.6 sedan of 2004–07
 //! with the 5-speed manual: 78 kW, 0–100 km/h in 11.7 s, 175 km/h, kerb weight 1125 kg [cars-data.com, "Suzuki
@@ -174,7 +175,6 @@
 //! | vanwall-680 | +0.49 % | 340.9, 340.8 | WEC Sebring 2023, met |
 //! | nissan-gtr-gt1 | +0.41 % | 269.4, 269.4 | none |
 //! | mx5-gt4 | +0.20 % | 258.2, 258.2 | none |
-//! | bmw-m1-procar | +0.14 % | 295.1, 295.1 | none |
 //! | porsche-934-rsr | −0.18 % | 305.3, 305.3 | none |
 //! | chaparral-2d | −0.01 % | 301.7, 301.7 | none |
 //! | cat04 | +0.02 % | 108.1, 108.1 | none |
@@ -606,9 +606,13 @@ pub fn drag_scale(car_id: &str) -> Option<f64> {
 
 /// Car `car_id`'s V4 scale on its engine's power: the `powerCurve` and the `outputPowerCap` curve.
 #[must_use]
-#[allow(clippy::match_single_binding)] // no car takes one now
 pub fn power_scale(car_id: &str) -> Option<f64> {
     match physics_model(car_id) {
+        // 470 hp at 9000 rpm, the maker's figure for the M1 Procar's M88 (BMW Group PressClub,
+        // https://www.press.bmwgroup.com/united-kingdom/article/attachment/T0261151EN_GB/362381; BMW's "hp" is the PS,
+        // as its 277 hp for the road M1's 277 PS), so 345.7 kW, against its data's 330.6 kW peak at 9250 rpm. Its torque
+        // then 381 Nm at 7000 against the 390 Nm others give (Wikipedia, BMW M88)
+        "bmw-m1-procar" => Some(1.046),
         _ => None,
     }
 }
@@ -719,7 +723,6 @@ pub fn ts_parity(car_id: &str) -> bool {
             | "audi-r8-hit"
             | "nissan-gtr-gt1"
             | "mx5-gt4"
-            | "bmw-m1-procar"
             | "porsche-934-rsr"
             | "chaparral-2d"
             | "cat04"
