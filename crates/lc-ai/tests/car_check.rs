@@ -1010,12 +1010,15 @@ fn car_check() {
         for ax in 0..2 {
             let (d, data, _) = v4[ax];
             let ratio = d / v3[ax].0;
-            fails |= !(0.7..=1.4).contains(&ratio) || (k == 1.0 && !(lo..=hi).contains(&d));
+            // The rig's distance is the whole car's lag, not the tyre's length alone: only its ratio to the old
+            // physics' is the tyre's against its data. The data's own length is held to the sanity range.
+            fails |= !(0.7..=1.4).contains(&ratio) || (k == 1.0 && data.is_some_and(|t| !(lo..=hi).contains(&t)));
             parts.push(format!(
-                "{} {:.0} mm = {ratio:.2}× the data's on the same rig{}",
+                "{} {ratio:.2}× (rig: {:.0} mm, old physics {:.0} mm{})",
                 if ax == 0 { "F" } else { "R" },
                 d * 1e3,
-                data.map_or_else(String::new, |t| format!(" (data {:.0} mm)", t * 1e3))
+                v3[ax].0 * 1e3,
+                data.map_or_else(|| "; no brush data".to_string(), |t| format!("; tyre data {:.0} mm", t * 1e3))
             ));
         }
         rep.check(
@@ -1023,7 +1026,7 @@ fn car_check() {
             format!("relaxation length {ld} load"),
             !fails,
             parts.join(", "),
-            format!("0.7-1.4× the tyre data's length (the old physics on the same rig); {:.0}-{:.0} mm at 1×", lo * 1e3, hi * 1e3),
+            format!("0.7-1.4× the old physics on the same rig (it carries the data's length); the data's {:.0}-{:.0} mm at 1×", lo * 1e3, hi * 1e3),
             "the tyre's lateral force lags its slip: the carcass/belt compliance, or the tyre data's relaxation length",
         );
     }
