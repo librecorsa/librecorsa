@@ -72,8 +72,8 @@ fn row(c: &V4Coverage) -> String {
 #[test]
 fn the_built_in_cars_run_todays_v4_parts() {
     let expect = [
-        (VEHICLE_CODE_LC26, "lc26", "T11 A1 W11 D1 H11", r#"{"v4":true,"tyre":[true,true],"aeroMap4d":true,"wishbone":[true,true],"drivelineCn":true,"heaveInerter":[true,true],"pitLimiter":true,"inPit":true,"calibration":{"aeroKit":null,"brakeTorqueNm":null,"calibrated":true,"cureCompounds":["F1Hard"],"dragScale":null,"fuelFlow":"0.0163 kg/s x throttle","identified":true,"lateral":null,"longitudinal":null,"massKg":null,"physicsModel":"lc26","tsParity":false}}"#),
-        (VEHICLE_CODE_AMG_GT3, "amg-gt3", "T11 A1 W11 D1 H00", r#"{"v4":true,"tyre":[true,true],"aeroMap4d":true,"wishbone":[true,true],"drivelineCn":true,"heaveInerter":[false,false],"pitLimiter":true,"inPit":true,"calibration":{"aeroKit":null,"brakeTorqueNm":null,"calibrated":true,"cureCompounds":["Gt3Medium"],"dragScale":null,"fuelFlow":"0.028 kg/s x throttle","identified":true,"lateral":null,"longitudinal":null,"massKg":1470.0,"physicsModel":"amg-gt3","tsParity":false}}"#),
+        (VEHICLE_CODE_LC26, "lc26", "T11 A1 W11 D1 H11", r#"{"v4":true,"tyre":[true,true],"aeroMap4d":true,"wishbone":[true,true],"drivelineCn":true,"heaveInerter":[true,true],"pitLimiter":true,"inPit":true,"calibration":{"aeroKit":null,"brakeTorqueNm":null,"calibrated":true,"cureCompounds":["F1Hard"],"dragScale":null,"fuelFlow":"0.0163 kg/s x throttle","identified":true,"lateral":null,"loadCurve":null,"longitudinal":null,"massKg":null,"physicsModel":"lc26","tsParity":false}}"#),
+        (VEHICLE_CODE_AMG_GT3, "amg-gt3", "T11 A1 W11 D1 H00", r#"{"v4":true,"tyre":[true,true],"aeroMap4d":true,"wishbone":[true,true],"drivelineCn":true,"heaveInerter":[false,false],"pitLimiter":true,"inPit":true,"calibration":{"aeroKit":null,"brakeTorqueNm":null,"calibrated":true,"cureCompounds":["Gt3Medium"],"dragScale":null,"fuelFlow":"0.028 kg/s x throttle","identified":true,"lateral":null,"loadCurve":null,"longitudinal":null,"massKg":1470.0,"physicsModel":"amg-gt3","tsParity":false}}"#),
     ];
     for (code, name, want, json) in expect {
         let mut w = SimWorld::on_flat_ground();
