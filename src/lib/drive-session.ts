@@ -1493,7 +1493,8 @@ export class DriveSession {
       const L = track.totalLengthM;
       const box = pitStop.box;
       const lane = pitStop.lane;
-      const fromS = physics.sMeters;
+      // (the driven car's: V4's while it drives, whose place the race's distance has counted)
+      const fromS = playerLapS();
       let toS: number;
       if (!toGrid && box && lane && physics.restorePose) {
         toS = lane.trackSAt(box.laneM);
@@ -2360,6 +2361,8 @@ export class DriveSession {
     const playerPitLane = () => (v4Reads() ? v4PitLane.pitLane : physics.telemetry.pitLane);
     /** The driven car's place on the lap, as the pit stop reads it (in the lane, the lane's): V4's while it draws the car */
     const playerPitS = (): number => (v4Reads() ? v4PitLane.lapS : physics.sMeters);
+    /** The driven car's place on the lap: V4's (its pose projected on the circuit) while V4 drives it, else the TS car's */
+    const playerLapS = (): number => (v4Reads() ? v4OnLap.s : physics.sMeters);
     /** The last projection's `s`, the next one's hint; NaN: none (a global search) */
     let v4OnLapHint = NaN;
     /**
@@ -9013,7 +9016,8 @@ export class DriveSession {
           const aheadMs = tailStateAheadMs();
           const raceTimeS = Number.isFinite(aheadMs) ? mpFrame.raceTimeS + aheadMs / 1000 : mpFrame.raceTimeS;
           // (a timed race runs to no lap count until its time is up, race-length.ts)
-          mpRace.lapClock.update(physics.sMeters, raceTimeS, mpRace.lapsToRun(raceTimeS), mpRace.flagOut);
+          // (the driven car's place on the lap: V4's while it drives)
+          mpRace.lapClock.update(playerLapS(), raceTimeS, mpRace.lapsToRun(raceTimeS), mpRace.flagOut);
         });
       }
       // With the pedals off the triggers (stick pedals) they shift gears: no ABS or wheelspin in them, no brake-pedal
@@ -9473,12 +9477,12 @@ export class DriveSession {
               if (box && lane && physics.restorePose) {
                 const boxS = lane.trackSAt(box.laneM);
                 const L = track.totalLengthM;
-                const back = (((physics.sMeters - boxS) % L) + L) % L;
+                const back = (((playerLapS() - boxS) % L) + L) % L;
                 physics.restorePose({ x: box.x, z: box.z, yawRad: box.yawRad, speedMs: 0, s: boxS, pitLane: true });
                 mpRace.lapClock.rewindTo(boxS, raceT, mpRace.lapClock.distM - back);
               } else {
                 // No pit lane here: back on the road where it is, facing the right way, stopped, on the tyres it had
-                physics.teleportToDistance(physics.sMeters, 0, 0, true);
+                physics.teleportToDistance(playerLapS(), 0, 0, true);
               }
               wheelFfb.stop();
               mpRace.lapClock.invalidateCurrentLap();
