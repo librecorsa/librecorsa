@@ -29,7 +29,7 @@
 // stdin (one line per sim frame, from the bridge):
 //   F <force> <kerb> <abs> [subframes…]  force -1..1 (+ = turn the rim right), kerb / ABS vibration levels 0..1
 //   T [sign]                             direction test: pulls right for a second, then left (sign -1: the other way)
-//   Z                                    zero now (the sim disconnected)
+//   Z                                    zero now (the sim paused, stopped, or disconnected)
 //   Q                                    quit
 // stdout:
 //   STATUS {json}   {"ok":true,"device":"...","axes":1} / {"ok":false,"device":null,"axes":0,"error":"..."}
@@ -237,7 +237,9 @@ static bool open_wheel(Wheel *w) {
             found = true;
             IOOptionBits opts = kIOHIDOptionsTypeSeizeDevice;
             IOReturn r = IOHIDDeviceOpen(d, opts);
+            IOReturn seizeErr = kIOReturnSuccess;
             if (r != kIOReturnSuccess) {
+                seizeErr = r;
                 opts = kIOHIDOptionsTypeNone;
                 r = IOHIDDeviceOpen(d, opts);
             }
@@ -250,6 +252,10 @@ static bool open_wheel(Wheel *w) {
             w->dev = d;
             w->openOptions = opts;
             snprintf(w->name, sizeof(w->name), "%s", MODELS[m].name);
+            if (opts == kIOHIDOptionsTypeNone) {
+                log_line("Warning: exclusive HID seize failed for %s (IOReturn 0x%08x); falling back to shared access (another program may contend with force feedback)",
+                         w->name, (unsigned)seizeErr);
+            }
         }
         IOObjectRelease(it);
     }
@@ -314,6 +320,7 @@ static double in_force, in_kerb, in_abs, in_stamp = -1e9;
 static double in_sub[MAX_SUBFRAMES];
 static int in_sub_n, in_sub_i;
 static bool test_requested;
+static bool test_cancel;
 static double test_sign = 1;
 static long packets_in;
 
@@ -340,10 +347,13 @@ static void handle_line(char *line, double t) {
         double s = strtod(line + 1, &end);
         test_sign = (end != line + 1 && s < 0) ? -1 : 1;
         test_requested = true;
+        test_cancel = false;
     } else if (line[0] == 'Z') {
         in_force = in_kerb = in_abs = 0;
         in_sub_n = in_sub_i = 0;
         in_stamp = -1e9;
+        test_requested = false;
+        test_cancel = true;
     } else if (line[0] == 'Q') {
         g_quit = 1;
     }
@@ -405,6 +415,13 @@ static double shaper_next(Shaper *s, double t) {
     double target = in_sub_i < in_sub_n ? in_sub[in_sub_i++] : in_force;
     double kerb = in_kerb, abs_v = in_abs;
     if ((t - in_stamp) * 1000.0 > WATCHDOG_MS) target = kerb = abs_v = 0;
+    if (test_cancel) {
+        test_cancel = false;
+        s->test_start = -1;
+        s->test_peak = 0;
+        s->smoothed = 0;
+        s->output = 0;
+    }
     if (test_requested) {
         test_requested = false;
         s->sign = test_sign;

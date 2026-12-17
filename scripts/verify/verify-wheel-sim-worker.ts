@@ -979,9 +979,13 @@ console.log('\n== A late frame: the worker runs on, the force with it');
   r.loop.advance(0.2);
   const ran = r.loop.runtime.coast(r.loop.wallNowMs());
   const after = bridge.packets().slice(before);
+  const afterParsed = after.map((p) => JSON.parse(p) as { t?: string; f?: number; k?: number; a?: number });
   check(
-    'a pause: the bridge gets a zero, and the worker does not run the car on',
-    ran === 0 && after.length >= 1 && after.every((p) => JSON.parse(p).f === 0),
+    'a pause: the bridge gets a zero cutoff and zero force, and the worker does not run the car on',
+    ran === 0 &&
+      afterParsed.some((p) => p.t === 'z') &&
+      afterParsed.some((p) => p.t === 'f' && p.f === 0 && p.k === 0 && p.a === 0) &&
+      afterParsed.every((p) => p.t === 'z' || (p.t === 'f' && p.f === 0 && p.k === 0 && p.a === 0)),
     `${after.length} packet(s) after the stop`
   );
   client.dispose();
@@ -1003,7 +1007,7 @@ console.log('\n== The bridge connection');
   };
   const isPacket = (m: string) => {
     const o = JSON.parse(m) as { t?: string };
-    return o.t === 'f' || o.t === 'tel' || o.t === 'test';
+    return o.t === 'f' || o.t === 'z' || o.t === 'tel' || o.t === 'test';
   };
 
   // The browser lets the page reach the bridge but not the worker: the page keeps its socket, and sends the worker's force
