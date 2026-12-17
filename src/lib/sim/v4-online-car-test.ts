@@ -19,7 +19,7 @@ function check(name: string, ok: boolean, detail = ""): void {
 }
 const near = (a: number, b: number, tol = 1e-9): boolean => Math.abs(a - b) <= tol;
 
-// A TS car heading 30° right of +z, at 40 m/s with 1.5 m/s of slip to its right
+// A TS car heading 30° from +z toward +x (its left: a car's local +x is its left), at 40 m/s with 1.5 m/s of slip to its left (vyMs is + left)
 const yaw = (30 * Math.PI) / 180;
 const tsQuat = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
 const ts: OnlineTsCar = {
