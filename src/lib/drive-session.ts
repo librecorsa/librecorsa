@@ -9211,6 +9211,13 @@ export class DriveSession {
           // Standing judged by the car's own pace, as the others judge it from its model (own-pace.ts)
           ownMs: () => vehicleOwnSpeedMs(track, physics.vehicleId, physics.sMeters),
         });
+        // The car's own recovery put it back on the road, stopped (`CarTelemetry.lostRecoveries`): as after a reset,
+        // ghosted until clear of the others, not left solid in their way
+        const lostRecoveries = physics.telemetry.lostRecoveries ?? 0;
+        if (lostRecoveries !== lostRecoveriesSeen) {
+          if (lostRecoveries > 0) localContactSafety.armSpawnProtection(nowMs);
+          lostRecoveriesSeen = lostRecoveries;
+        }
         // Safety ghosting for local car: spawn protection, pitlane, paused/menu, or AFK (broadcast as `hz` so peers
         // also pass through cleanly instead of hitting a paused, spawning, or pitlane car)
         let nearestPeerDistM = Infinity;
@@ -9223,13 +9230,6 @@ export class DriveSession {
           Math.abs(physics.steerAngleNorm) > 0.05 ||
           physics.telemetry.throttle > 0.05 ||
           physics.telemetry.brake > 0.05;
-        // The car's own recovery put it back on the road, stopped (`CarTelemetry.lostRecoveries`): as after a reset,
-        // ghosted until clear of the others, not left solid in their way
-        const lostRecoveries = physics.telemetry.lostRecoveries ?? 0;
-        if (lostRecoveries !== lostRecoveriesSeen) {
-          if (lostRecoveries > 0) localContactSafety.armSpawnProtection(nowMs);
-          lostRecoveriesSeen = lostRecoveries;
-        }
         localSafety = localContactSafety.update({
           nowMs,
           dtS: dtSeconds,
