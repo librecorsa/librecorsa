@@ -374,7 +374,7 @@ fn the_published_power_cars_run_it_on_v4_only() {
     let j = AppliedCalibration::of(Some("ka100"), lc_sim::PhysicsModel::V4).to_json().to_string();
     assert!(j.contains(r#""rotatingInertia":{"engine":0.003,"wheelFront":0.019,"wheelRear":0.042}"#) && j.contains(r#""powerScale":1.096"#), "{j}");
     // Car, scale on the curve (to the maker's published peak)
-    const CARS: &[(&str, f64)] = &[("bmw-m1-procar", 1.046), ("ligier-jsp4", 1.045), ("ka100", 1.096)];
+    const CARS: &[(&str, f64)] = &[("bmw-m1-procar", 1.046), ("ligier-jsp4", 1.045), ("ka100", 1.096), ("chaparral-2d", 1.108)];
     for &(id, k) in CARS {
         assert_eq!((power_scale(id), crank_torque_data(id), ts_parity(id)), (Some(k), false, false), "{id}");
         let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
@@ -445,7 +445,7 @@ fn the_orecas_tyre_holds_its_grip_past_4_kn_on_v4_only() {
 }
 
 /// The cars checked on V4 against the TS model with nothing needed (the module's **TS parity, no factor**).
-const TS_PARITY: [&str; 12] = [
+const TS_PARITY: [&str; 11] = [
     "mtr-496r",
     "nissan-r32-jtcc",
     "nissan-r33-jgtc",
@@ -454,7 +454,6 @@ const TS_PARITY: [&str; 12] = [
     "nissan-gtr-gt1",
     "mx5-gt4",
     "porsche-934-rsr",
-    "chaparral-2d",
     "cat04",
     "f12026-car",
     "vanwall-680",

@@ -90,6 +90,7 @@
 //! | bmw-m1-procar | ×1.046 | 345.8 (470 PS, the maker's) | config's | 330.6 kW |
 //! | ligier-jsp4 | ×1.045 | 283.2 (385 hp, the maker's) | config's | 271.0 kW |
 //! | ka100 | ×1.096 | 16.2 (22 hp, dealers and press) | config's | 14.8 kW |
+//! | chaparral-2d | ×1.108 | 313.2 (420 hp, the car's museum) | config's | 282.7 kW |
 //!
 //! The Suzuki Liana's is **this model's own fit** (17 Dec 2026) to its published figures, the 1.6 sedan of 2004–07
 //! with the 5-speed manual: 78 kW, 0–100 km/h in 11.7 s, 175 km/h, kerb weight 1125 kg [cars-data.com, "Suzuki
@@ -187,7 +188,6 @@
 //! | nissan-gtr-gt1 | +0.41 % | 269.4, 269.4 | none |
 //! | mx5-gt4 | +0.20 % | 258.2, 258.2 | none |
 //! | porsche-934-rsr | −0.18 % | 305.3, 305.3 | none |
-//! | chaparral-2d | −0.01 % | 301.7, 301.7 | none |
 //! | cat04 | +0.02 % | 108.1, 108.1 | none |
 //! | f12026-car | +0.12 % | 301.2, 301.4 | none |
 //!
@@ -637,6 +637,10 @@ pub fn power_scale(car_id: &str) -> Option<f64> {
         // IAME's own homologation form gives no power), taken as CV (16.18 kW) against its data's 14.77 kW at 10,166
         // rpm; its torque then 15.2 Nm at 10,055
         "ka100" => Some(1.096),
+        // 420 hp at 6500 rpm, the 1966 car's 327 cu in small block with its two-speed box (Permian Basin Petroleum
+        // Museum, whose Chaparral Gallery keeps the car, https://petroleummuseum.org/?p=788; Wikipedia's 420 hp at
+        // 6800 agrees), so 313.2 kW, against its data's 282.7 kW peak at 6750 (278.9 at 6500)
+        "chaparral-2d" => Some(1.108),
         _ => None,
     }
 }
@@ -786,7 +790,6 @@ pub fn ts_parity(car_id: &str) -> bool {
             | "nissan-gtr-gt1"
             | "mx5-gt4"
             | "porsche-934-rsr"
-            | "chaparral-2d"
             | "cat04"
             | "f12026-car"
             // TS parity, and its real reference (WEC Sebring 2023 qualifying) met
