@@ -64,6 +64,7 @@
 //! | aston-vantage-gte | 1330 | 1265 |
 //! | bmw-m6-gt3 | 1405 | 1395 |
 //! | f1-2007 | 605 | 680 |
+//! | liana | 1130 | 1250 |
 //!
 //! The Porsche 911 RSR's 1325 kg is already its 2019 IMSA weight with the driver.
 //!
@@ -74,6 +75,33 @@
 //! | Car | Drag | Low-drag package CdA (m², ρ 1.20, terminal) |
 //! |---|---|---|
 //! | lc-lmdh | ×0.88 | 0.874, config's 0.993 |
+//! | liana | ×1.13 | 0.895 (the body; it has no wings), config's 0.792 |
+//!
+//! **Power and shift point** ([`power_scale`] on the engine's `powerCurve` and `outputPowerCap` curve, [`upshift_rpm`]
+//! on `gearbox.gears.upshift_rpm`, applied by [`apply_grip_and_brakes`]):
+//!
+//! | Car | Power | Peak (kW) | Upshift (rpm) | Config's |
+//! |---|---|---|---|---|
+//! | liana | ×0.944 | 78.0 | 6200 | 82.6 kW, 6500 rpm |
+//!
+//! The Suzuki Liana's is **this model's own fit** (17 Dec 2026) to its published figures, the 1.6 sedan of 2004–07
+//! with the 5-speed manual: 78 kW, 0–100 km/h in 11.7 s, 175 km/h, kerb weight 1125 kg [cars-data.com, "Suzuki
+//! Liana 1.6 Exclusive", a spec aggregator; no maker's sheet. The page's own performance table gives 170 km/h]. Its
+//! gear ratios are the published Aerio's already. On its config it ran 11.75 s and 184.3 km/h at ρ 1.20 in 5th, on
+//! the TS model the same. The fit takes power and drag together, with the weight and the shift:
+//! - power at the published 78 kW (×0.944 on the curve), worth 3 km/h of the top speed;
+//! - 1130 kg with the driver and no fuel. The source doesn't say whether its kerb weight counts a driver and fuel:
+//!   with a 75 kg driver and no fuel it is 1090–1165 kg either way, and 1130 is inside (its config's 1250 is 120 kg
+//!   over it);
+//! - drag ×1.13 (CdA 0.895 m²): what 175 km/h in 5th takes at 78 kW and the model's driveline and rolling losses. No Cd
+//!   is published; on a frontal area of 2.1–2.2 m² it is a Cd of 0.41–0.43, high for its class;
+//! - the upshift at 6200 rpm, from 6500: with that drag the car never reached 6500 in 4th and topped out there at
+//!   170.3 km/h and 6393 rpm, 8 % under the power it makes in 5th at the same speed (5580 rpm, by the 5500 peak). At
+//!   6200 it takes 5th, and the earlier shifts in the low gears cost 0.06 s to 100 km/h.
+//!
+//! It then runs 0–100 km/h in 11.65 s and 175.7 km/h in 5th at 5581 rpm (ρ 1.20), the published 11.7 s and 175 km/h
+//! in 5th. With the drag alone (×1.13 on its config) it tops out in 4th at 172; with the real power and weight but its
+//! own 6500 rpm shift, 0–100 in 11.59 s and 170.3 km/h in 4th.
 //!
 //! **Aero kit** ([`aero_kit`], applied by [`apply_grip_and_brakes`]): one more element on the config's wings, which follows
 //! the rear package and the rear wing clicks and adds a fixed lift and drag from the `balanced` package up; the `low`
@@ -122,7 +150,7 @@
 //! **TS parity, no factor** ([`ts_parity`]): the cars checked on V4 against the TS model (V3, bit for bit its port) with
 //! nothing applied, because nothing is needed: on their default setup and gear set, the limit lap within ±1 % of the TS
 //! model's on the same line and the top speed within 2 km/h, and the Rust AI driving 10 laps on each model within 1 %
-//! (16-17 Dec 2026). For all but two there is no real reference on a circuit the game has: **TS parity, no real
+//! (16-17 Dec 2026). For all but one there is no real reference on a circuit the game has: **TS parity, no real
 //! reference**, this model's own check, not a fit to the car. Limit lap V4 over the TS model, mean of the class's
 //! circuits (Sebring, Watkins Glen, Road America and VIR on the GT line `roGt3`, the prototype line `ro` for
 //! prototypes; Spielberg, Monaco and Istanbul on `ro` for single-seaters; RISE short, VIR and Spielberg for the CAT04
@@ -146,20 +174,13 @@
 //! | cat04 | +0.02 % | 108.1, 108.1 | none |
 //! | ka100 | +0.02 % | 99.8, 99.8 | none |
 //! | f12026-car | +0.12 % | 301.2, 301.4 | none |
-//! | liana | +0.41 % | 185.9, 185.9 | top speed, missed (held) |
 //!
-//! The two with a reference:
-//! - The Vanwall 680 meets its own: at Sebring in 2023 WEC qualifying it ran 1.020 times the best Porsche 963's lap,
-//!   1.031 the best LMDh's and 1.041 the pole (a Ferrari 499P); on V4, against the LC-LMDh in the same tool, it runs
-//!   1.038. No factor.
-//! - The Suzuki Liana does not: its 0-100 km/h (11.75 s) is the published 11.7 s, its top speed (184.3 km/h at
-//!   ρ 1.20, in 5th) 9-14 km/h over the published 170-175. Its data's 82.6 kW peak against the real 78 kW is 3 km/h
-//!   of that (181.1 at the real power). The rest is not a drag fit: from ×1.11 drag up (×1.05 at the real power) the
-//!   car tops out in 4th just under its 6500 rpm upshift, 171-173 km/h, where 5th would still give about 178 (×1.10
-//!   runs 179.6 in 5th), so the figure lands on the shift point, not on the drag. Held at TS parity.
+//! The one with a reference, the Vanwall 680, meets it: at Sebring in 2023 WEC qualifying it ran 1.020 times the best
+//! Porsche 963's lap, 1.031 the best LMDh's and 1.041 the pole (a Ferrari 499P); on V4, against the LC-LMDh in the same
+//! tool, it runs 1.038. No factor.
 //!
 //! The VW Scirocco GTX's top speed matches its maker's 207 km/h; its 0-100 km/h (7.5 s against the maker's 8.3) comes
-//! from its data's 114 kW peak against the real 102, power this layer does not scale.
+//! from its data's 114 kW peak against the real 102; its power is not fitted here.
 //!
 //! **Not at parity, held**: the Pagani Zonda C12R (zonda-c12r), 1.2-1.8 % slower than the TS model driven and 1.4 % on
 //! the limit lap, because V4's auto shift goes from 3rd to 5th back to back near 172 km/h where the TS model holds 4th
@@ -212,6 +233,10 @@ pub struct AppliedCalibration {
     pub drag_scale: Option<f64>,
     /// The aero element added to the config's wings.
     pub aero_kit: Option<AeroKit>,
+    /// The scale on the engine's power.
+    pub power_scale: Option<f64>,
+    /// `gearbox.gears.upshift_rpm`.
+    pub upshift_rpm: Option<f64>,
     /// The car was checked on V4 against the TS model and needs nothing ([`ts_parity`]).
     pub ts_parity: bool,
 }
@@ -232,6 +257,8 @@ impl AppliedCalibration {
                 fuel_flow: fuel_flow(id),
                 drag_scale: drag_scale(id),
                 aero_kit: aero_kit(id),
+                power_scale: power_scale(id),
+                upshift_rpm: upshift_rpm(id),
                 ts_parity: ts_parity(id),
             },
             _ => Self { physics_model, ..Self::default() },
@@ -243,10 +270,13 @@ impl AppliedCalibration {
     pub fn any(&self) -> bool {
         self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.drag_scale.is_some()
             || self.aero_kit.is_some()
+            || self.power_scale.is_some()
+            || self.upshift_rpm.is_some()
     }
 
     /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, loadCurve: {kneeN, exponent},
-    /// brakeTorqueNm, cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, tsParity}`, a value not applied as `null`. `tsParity` is
+    /// brakeTorqueNm, cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale, upshiftRpm,
+    /// tsParity}`, a value not applied as `null`. `tsParity` is
     /// true for a car checked at the TS model's pace with nothing applied, so `calibrated: false` there is a result.
     #[must_use]
     pub fn to_json(&self) -> lc_sim::serde_json::Value {
@@ -268,6 +298,8 @@ impl AppliedCalibration {
             "fuelFlow": flow,
             "dragScale": self.drag_scale,
             "aeroKit": self.aero_kit.map(|k| lc_sim::serde_json::json!({"clA": k.cl_a, "cdA": k.cd_a, "frontShare": k.front_share})),
+            "powerScale": self.power_scale,
+            "upshiftRpm": self.upshift_rpm,
             "tsParity": self.ts_parity,
         })
     }
@@ -447,6 +479,10 @@ pub fn chassis_mass_kg(car_id: &str) -> Option<f64> {
         // The 2007 F1 minimum with the driver (FIA 2007 Formula One Technical Regulations, art. 4.1), in place of its
         // config's 680; part of the F1 2007's fit to the 2007 Q2 bests (the module's **Aero kit**)
         "f1-2007" => Some(605.0),
+        // With a driver and no fuel, inside the 1090–1165 kg its published 1125 kg kerb weight (the sedan's) gives
+        // whether or not that counts a driver and fuel; part of its fit to its published figures (the module's **Power
+        // and shift point**)
+        "liana" => Some(1130.0),
         _ => None,
     }
 }
@@ -508,6 +544,31 @@ pub fn drag_scale(car_id: &str) -> Option<f64> {
         // is this model's own fit between the circuits (×0.86 lands Daytona qualifying, ×0.90 the test), not a figure
         // the car's makers publish
         "lc-lmdh" => Some(0.88),
+        // 175 km/h in 5th, its published top speed, at its published 78 kW ([`power_scale`]); no Cd is published. Part
+        // of its fit (the module's **Power and shift point**); this model's own
+        "liana" => Some(1.13),
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s V4 scale on its engine's power: the `powerCurve` and the `outputPowerCap` curve.
+#[must_use]
+pub fn power_scale(car_id: &str) -> Option<f64> {
+    match physics_model(car_id) {
+        // The published 78 kW of the 1.6 of 2004–07 against its data's 82.6 kW peak (the module's **Power and shift
+        // point**)
+        "liana" => Some(0.944),
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s V4 auto upshift point (rpm; `gearbox.gears.upshift_rpm`), in place of its config's.
+#[must_use]
+pub fn upshift_rpm(car_id: &str) -> Option<f64> {
+    match physics_model(car_id) {
+        // From 6500: at its fitted drag the car never reached 6500 in 4th and topped out there, 8 % under the power 5th
+        // gives at the same speed. This model's own fit (the module's **Power and shift point**)
+        "liana" => Some(6200.0),
         _ => None,
     }
 }
@@ -566,8 +627,6 @@ pub fn ts_parity(car_id: &str) -> bool {
             | "f12026-car"
             // TS parity, and its real reference (WEC Sebring 2023 qualifying) met
             | "vanwall-680"
-            // TS parity, its real reference (the published top speed) missed by its data: held
-            | "liana"
     )
 }
 
@@ -611,10 +670,10 @@ fn apply_drag(car_id: &str, config: &mut CarPhysicsConfig) {
     }
 }
 
-/// Car `car_id`'s V4 tyre load curve, grip scales, brake torque, drag and aero kit on `config`: every dry compound's
-/// curve past its knee ([`tyre_load_curve`]) and friction across and along (front, and the rear override's own), the
-/// FFB reference with the lateral, the drag ([`drag_scale`]) and the kit ([`aero_kit`]). A car not listed is left as it
-/// is.
+/// Car `car_id`'s V4 tyre load curve, grip scales, brake torque, drag, aero kit, power and upshift point on `config`:
+/// every dry compound's curve past its knee ([`tyre_load_curve`]) and friction across and along (front, and the rear
+/// override's own), the FFB reference with the lateral, the drag ([`drag_scale`]), the kit ([`aero_kit`]), the power
+/// ([`power_scale`]) and the upshift ([`upshift_rpm`]). A car not listed is left as it is.
 pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     apply_load_curve(car_id, config);
     if let Some(k) = grip_scale(car_id) {
@@ -634,4 +693,13 @@ pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     }
     apply_drag(car_id, config);
     apply_aero_kit(car_id, config);
+    if let Some(k) = power_scale(car_id) {
+        let e = &mut config.engine;
+        for p in e.power_curve.iter_mut().chain(e.output_power_cap.iter_mut().flat_map(|c| c.curve.iter_mut())) {
+            p[1] *= k;
+        }
+    }
+    if let Some(rpm) = upshift_rpm(car_id) {
+        config.gearbox.gears.upshift_rpm = rpm;
+    }
 }
