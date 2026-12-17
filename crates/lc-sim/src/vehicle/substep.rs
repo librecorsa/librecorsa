@@ -59,6 +59,56 @@ const V4_FORCE_SIGN_EPS: f64 = 0.01;
 /// V4: the most of a corner's unsprung mass the belt may take.
 const V4_BELT_MAX_UNSPRUNG_SHARE: f64 = 0.4;
 
+/// V4: the least share of a tyre's relaxation length the belt's lateral compliance carries (where the data's length
+/// is about the patch's own).
+const V4_BELT_RELAX_MIN_SHARE: f64 = 0.25;
+/// V4: the bounds of the belt's lateral and roll springs against the sidewall rule's when tied to the relaxation
+/// length: at most a quarter as stiff, and the lateral mode at most this high (Hz).
+const V4_BELT_RELAX_SCALE_MIN: f64 = 0.25;
+const V4_BELT_LAT_FREQ_MAX_HZ: f64 = 250.0;
+
+/// V4: what ties a belt's lateral stiffness to its tyre's relaxation length, at the corner's static load.
+#[derive(Clone, Copy, Debug)]
+struct BeltRelaxationTie {
+    /// The tyre's small-slip cornering stiffness there (N/rad).
+    cornering_stiffness: f64,
+    /// The relaxation length the belt's lateral compliance is to carry (m).
+    belt_sigma_m: f64,
+    /// The loaded radius the belt's roll swings the patch at (m).
+    loaded_radius_m: f64,
+}
+
+/// V4: the tie of a brush tyre's belt to its relaxation length at the corner's static load `fz_ref`.
+///
+/// A brush on a flexible carcass relaxes over the tread's length plus the carcass's lateral compliance times the
+/// cornering stiffness, `σ = σ_tread + C_α (1/k_y + r_l²/k_roll)` (the rigid ring and brush; the relaxation length
+/// measured on a rig is the cornering stiffness over the lateral stiffness). The tyre's data carries its relaxation
+/// length, which the TS model runs on through [`brush_relaxation_length`]; the belt's springs from the sidewall rule
+/// alone lagged 1.6–5.5 times longer. So at the static load and small slip, V4's `σ_tread + C_α c_lat` is the TS
+/// model's length there, the belt carrying at least [`V4_BELT_RELAX_MIN_SHARE`] of it. Off that load and slip the
+/// lag follows the brush's own stiffness (longer with load, shorter toward the peak). `None`: no usable data, the
+/// sidewall rule alone.
+fn v4_belt_relaxation_tie(
+    tyre: &TyreRuntime,
+    bt: &crate::brush_tyre::BrushTyre,
+    fz_ref: f64,
+    radius: f64,
+    vertical_rate: f64,
+) -> Option<BeltRelaxationTie> {
+    if !(fz_ref > 0.0 && vertical_rate > 0.0 && radius > 0.0 && bt.relaxation_length > 0.0 && bt.relaxation_length.is_finite()) {
+        return None;
+    }
+    let deflection = fz_ref / vertical_rate;
+    let tread = js::max(lc_track::enveloping::patch_half_length_m(radius, deflection), V4_MIN_RELAXATION_M);
+    let target = brush_relaxation_length(bt, fz_ref, 0.0);
+    let belt_sigma_m = js::max(target - tread, V4_BELT_RELAX_MIN_SHARE * target);
+    let tan_peak = brush_peak_slip_tan(bt, fz_ref, 1.0, 1.0);
+    let cornering_stiffness = 3.0 * (1.0 + bt.fullness) * tyre_peak_mu(tyre, fz_ref, TyreAxis::Y) * fz_ref / tan_peak;
+    let loaded_radius_m = radius - js::min(deflection, 0.5 * radius);
+    let ok = cornering_stiffness > 0.0 && cornering_stiffness.is_finite() && belt_sigma_m > 0.0 && belt_sigma_m.is_finite();
+    ok.then_some(BeltRelaxationTie { cornering_stiffness, belt_sigma_m, loaded_radius_m })
+}
+
 /// V4: the share of the tread's damper's explicit step `c·h / m` (the belt's mass) held to, as the bump rubber's.
 const V4_TREAD_DAMP_STEP_MAX: f64 = 0.65;
 
@@ -77,6 +127,7 @@ fn v4_belt(
     optimal_psi: f64,
     vertical_rate: f64,
     vertical_damping: f64,
+    tie: Option<BeltRelaxationTie>,
 ) -> (BeltParams, [f64; 6]) {
     let mut p = BeltParams::for_tyre(radius, rim_radius, width);
     let cap = V4_BELT_MAX_UNSPRUNG_SHARE * unsprung_kg;
@@ -86,6 +137,16 @@ fn v4_belt(
         p.mass_kg *= f;
         for v in p.inertia.iter_mut().chain(p.k0.iter_mut()).chain(p.c.iter_mut()) {
             *v *= f;
+        }
+    }
+    if let Some(t) = tie {
+        // The lateral and roll springs (in their sidewall rule's ratio) so the belt carries its share of the tyre's
+        // relaxation length: C_α c_lat = σ_belt
+        let f = t.cornering_stiffness * p.lateral_compliance_m_per_n(t.loaded_radius_m) / t.belt_sigma_m;
+        let ratio = V4_BELT_LAT_FREQ_MAX_HZ / p.lateral_frequency_hz();
+        let f = js::min(js::max(f, V4_BELT_RELAX_SCALE_MIN), ratio * ratio);
+        if f.is_finite() {
+            p.scale_lateral(f);
         }
     }
     let k = p.stiffness(psi, optimal_psi);
@@ -109,6 +170,59 @@ fn sectors_f64(s: &[f32; 16]) -> [f64; 16] {
         *d = f64::from(v);
     }
     o
+}
+
+/// V4: a corner's belt against its tyre's relaxation length ([`VehiclePhysics::v4_belt_relaxation`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BeltRelaxationReport {
+    /// The tyre data's relaxation length (m).
+    pub data_m: f64,
+    /// The TS model's at the static load and small slip (m).
+    pub ts_m: f64,
+    /// The tread's own (the patch half-length, at least V4's floor) (m).
+    pub tread_m: f64,
+    /// V4's whole relaxation length there, the tread's plus the belt's, from the sidewall rule alone (m).
+    pub v4_untied_m: f64,
+    /// V4's whole relaxation length there, the belt tied (m).
+    pub v4_m: f64,
+    /// The scale on the belt's lateral and roll springs.
+    pub scale: f64,
+    /// The lateral mode's frequency, untied and tied (Hz).
+    pub lateral_hz: [f64; 2],
+    /// The static load (N) and the small-slip cornering stiffness there (N/rad).
+    pub fz_n: f64,
+    pub cornering_stiffness: f64,
+}
+
+impl VehiclePhysics {
+    /// V4: corner `i`'s belt against its tyre's relaxation length at the static load (a readout; nothing is changed).
+    /// `None` for a tyre with no brush data or no usable relaxation length.
+    #[must_use]
+    pub fn v4_belt_relaxation(&self, i: usize) -> Option<BeltRelaxationReport> {
+        let w = self.wheels.get(i)?;
+        let ax_i = if w.is_front { 0 } else { 1 };
+        let tyre = &self.tyre_by_compound[self.tyre_index].1[ax_i];
+        let bt = tyre.brush.as_ref()?;
+        let geo = if w.is_front { &tyre.data.front } else { &tyre.data.rear };
+        let fz = self.static_corner_load(w.is_front);
+        let rate = self.tyre_vertical_rate(w);
+        let t = v4_belt_relaxation_tie(tyre, bt, fz, geo.radius, rate)?;
+        let opt = tyre.data.pressure_data.optimal_psi;
+        let belt = |tie| v4_belt(geo.radius, geo.rim_radius, geo.width, self.axles[ax_i].unsprung_mass, opt, opt, rate, tyre.data.model_data.vertical_damping, tie).0;
+        let (untied, tied) = (belt(None), belt(Some(t)));
+        let tread = js::max(lc_track::enveloping::patch_half_length_m(geo.radius, fz / rate), V4_MIN_RELAXATION_M);
+        Some(BeltRelaxationReport {
+            data_m: bt.relaxation_length,
+            ts_m: brush_relaxation_length(bt, fz, 0.0),
+            tread_m: tread,
+            v4_untied_m: tread + t.cornering_stiffness * untied.lateral_compliance_m_per_n(t.loaded_radius_m),
+            v4_m: tread + t.cornering_stiffness * tied.lateral_compliance_m_per_n(t.loaded_radius_m),
+            scale: tied.k0[1] / untied.k0[1],
+            lateral_hz: [untied.lateral_frequency_hz(), tied.lateral_frequency_hz()],
+            fz_n: fz,
+            cornering_stiffness: t.cornering_stiffness,
+        })
+    }
 }
 
 impl VehiclePhysics {
@@ -406,6 +520,7 @@ impl VehiclePhysics {
                     tyre.data.pressure_data.optimal_psi,
                     vertical_rate,
                     model.vertical_damping,
+                    tyre.brush.as_ref().and_then(|bt| v4_belt_relaxation_tie(tyre, bt, static_load, geo.radius, vertical_rate)),
                 ))
             } else {
                 None
