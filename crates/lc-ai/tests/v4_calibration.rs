@@ -128,8 +128,17 @@ fn the_gt_cars_get_their_v4_grip_and_brakes_on_v4_only() {
         [chassis_mass_kg("ferrari-488-gte"), chassis_mass_kg("aston-vantage-gte"), chassis_mass_kg("bmw-m6-gt3"), chassis_mass_kg("porsche-911-rsr")],
         [Some(1335.0), Some(1330.0), Some(1405.0), None]
     );
-    // The AMG keeps its grip and brakes (its mass is its own test); the LMDh has the lateral scale alone
-    assert_eq!((grip_scale("amg-gt3"), brake_torque_nm("amg-gt3")), (None, None));
+    // The AMG keeps its grip and takes the brakes its real weight needs (its mass is its own test); the LMDh has the
+    // lateral scale alone
+    assert_eq!((grip_scale("amg-gt3"), brake_torque_nm("amg-gt3")), (None, Some(5600.0)));
+    let amg_cfg = CarPhysicsConfig::from_json_str(builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json).unwrap();
+    assert_eq!(amg_cfg.brakes.max_torque_nm, 4850.0);
+    let mut w = SimWorld::on_flat_ground();
+    w.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+    assert_eq!(w.cars()[0].vehicle.config.brakes.max_torque_nm, 5600.0);
+    let mut w = SimWorld::on_flat_ground_v3();
+    w.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+    assert_eq!(w.cars()[0].vehicle.config.brakes.max_torque_nm, 4850.0, "V3 keeps the config the TS sim has");
     assert_eq!((grip_scale("lc-lmdh"), brake_torque_nm("lc-lmdh")), (Some(GripScale { lateral: 0.95, longitudinal: 1.0 }), None));
 }
 

@@ -32,6 +32,7 @@
 //!
 //! | Car | Lateral | Longitudinal | Brake torque (Nm) | Config's |
 //! |---|---|---|---|---|
+//! | amg-gt3 | config's | config's | 5600 | 4850 |
 //! | ferrari-488-gte | ×1.25 | ×0.95 | 4940 | 3800 |
 //! | porsche-911-rsr | ×1.13 | ×0.90 | 4940 | 3900 |
 //! | aston-vantage-gte | ×1.15 | ×0.92 | 5700 | 3750 |
@@ -441,6 +442,10 @@ fn apply_load_curve(car_id: &str, config: &mut CarPhysicsConfig) {
 #[must_use]
 pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
     match physics_model(car_id) {
+        // At its real weight the config's 4850 Nm stopped it on torque, not grip, from about 200 km/h: full pedal gave
+        // 2.06 g at 216 km/h, under the 2.11 g its reference logs reach there with the ABS at its slip (lower bounds,
+        // `scripts/lib/gt3-reference.ts`). 5600 Nm, the least in 400 Nm steps, leaves pedal in hand to 252 km/h
+        "amg-gt3" => Some(5600.0),
         // 5 % under P6-A4b's, with the longitudinal scale's 5 %, so the full stops stay shorter than the AMG's by about
         // the class's braking edge at the AMG's real weight
         "ferrari-488-gte" => Some(4940.0),
