@@ -71,6 +71,8 @@ const STEPS: u64 = 500;
 /// V4 steps cost far more in a debug build; 300 still bring contact and damage.
 const STEPS_V4: u64 = 300;
 
+/// The V4 physics revision the V4 digests below were locked at.
+const V4_REVISION: u32 = 1;
 /// The locked digests: (model, every car at 2 kHz, `state_sha256_hex()`).
 const EXPECT: [(PhysicsModel, bool, &str); 4] = [
     (PhysicsModel::V3, false, "d30d2fe66c486ad55b357c64a1ff3bf27987abe0692e3e5268062cf1eea42843"),
@@ -174,6 +176,18 @@ fn check(model: PhysicsModel, full_2khz: bool) -> String {
         }
     }
     let digest = first.unwrap();
+    if model == PhysicsModel::V4 {
+        assert_eq!(
+            lc_sim::V4_PHYSICS_REVISION,
+            V4_REVISION,
+            "V4_PHYSICS_REVISION moved: re-lock the V4 digests here at the new revision"
+        );
+        assert_eq!(
+            digest,
+            expected(model, full_2khz),
+            "{label}: V4's driving changed: bump lc_sim::V4_PHYSICS_REVISION, then re-lock the V4 digests and V4_REVISION here"
+        );
+    }
     assert_eq!(digest, expected(model, full_2khz), "{label}: the digest moved (or this build's `parallel` changed it)");
     digest
 }

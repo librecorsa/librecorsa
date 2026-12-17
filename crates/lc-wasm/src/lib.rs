@@ -49,6 +49,13 @@ pub fn abi_total_bytes() -> usize {
     lc_sim::abi::SAB_TOTAL_BYTES
 }
 
+/// V4's physics revision (`lc_sim::V4_PHYSICS_REVISION`): a new number whenever how a V4 car drives changes.
+#[wasm_bindgen]
+#[must_use]
+pub fn v4_physics_revision() -> u32 {
+    lc_sim::V4_PHYSICS_REVISION
+}
+
 /// Whether this bundle was built with the `wasm-threads` feature.
 #[wasm_bindgen]
 #[must_use]
