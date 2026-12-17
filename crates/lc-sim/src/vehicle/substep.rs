@@ -103,7 +103,7 @@ fn v4_belt_relaxation_tie(
     let target = brush_relaxation_length(bt, fz_ref, 0.0);
     let belt_sigma_m = js::max(target - tread, V4_BELT_RELAX_MIN_SHARE * target);
     let tan_peak = brush_peak_slip_tan(bt, fz_ref, 1.0, 1.0);
-    let cornering_stiffness = 3.0 * (1.0 + bt.fullness) * tyre_peak_mu(tyre, fz_ref, TyreAxis::Y) * fz_ref / tan_peak;
+    let cornering_stiffness = brush_slip_stiffness(bt, tan_peak) * tyre_peak_mu(tyre, fz_ref, TyreAxis::Y) * fz_ref;
     let loaded_radius_m = radius - js::min(deflection, 0.5 * radius);
     let ok = cornering_stiffness > 0.0 && cornering_stiffness.is_finite() && belt_sigma_m > 0.0 && belt_sigma_m.is_finite();
     ok.then_some(BeltRelaxationTie { cornering_stiffness, belt_sigma_m, loaded_radius_m })
@@ -521,6 +521,14 @@ impl VehiclePhysics {
             w.vertical_rate = vertical_rate;
             // V4: the belt on its sidewall, its springs at this pressure, its mass out of the hub's
             let belt = if v4 {
+                // The tie, worked out again only when its inputs change
+                let key = [self.tyre_index as u64, static_load.to_bits(), geo.radius.to_bits(), vertical_rate.to_bits()];
+                let memo = &mut self.v4.belt_ties[i];
+                if memo.key != key {
+                    let t = tyre.brush.as_ref().and_then(|bt| v4_belt_relaxation_tie(tyre, bt, static_load, geo.radius, vertical_rate));
+                    *memo = crate::v4::belt::BeltTieMemo { key, tie: t.map(|t| [t.cornering_stiffness, t.belt_sigma_m, t.loaded_radius_m]) };
+                }
+                let tie = memo.tie.map(|[cornering_stiffness, belt_sigma_m, loaded_radius_m]| BeltRelaxationTie { cornering_stiffness, belt_sigma_m, loaded_radius_m });
                 Some(v4_belt(
                     geo.radius,
                     geo.rim_radius,
@@ -530,7 +538,7 @@ impl VehiclePhysics {
                     tyre.data.pressure_data.optimal_psi,
                     vertical_rate,
                     model.vertical_damping,
-                    tyre.brush.as_ref().and_then(|bt| v4_belt_relaxation_tie(tyre, bt, static_load, geo.radius, vertical_rate)),
+                    tie,
                 ))
             } else {
                 None

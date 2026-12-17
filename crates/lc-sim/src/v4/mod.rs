@@ -57,6 +57,8 @@ pub struct V4TyreState {
     /// Each strip's sliding work since the corner's last heat step (J), and the time it covers (s).
     pub strip_energy_j: [[f64; 3]; 4],
     pub strip_time_s: [f64; 4],
+    /// Each belt's tie to its tyre's relaxation length, kept with the inputs it was worked out from.
+    pub belt_ties: [belt::BeltTieMemo; 4],
 }
 
 /// The V4 tyre's lasting state: what a tyre carries through a placement and across a stint (heat beyond the V3
