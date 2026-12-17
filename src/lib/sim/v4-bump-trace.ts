@@ -1,6 +1,6 @@
 /**
- * A lap of RISE Motordrome on V4, its vertical accelerations traced at 500 Hz (npx tsx src/lib/sim/v4-bump-trace.ts
- * [rwanda_official | rwanda_official_short] [--ts] [--stretch <from>-<to>] [--json]): the AMG GT3 on the real st WASM build, on the circuit's ground
+ * A lap of RISE Motordrome (or another circuit) on V4, its vertical accelerations traced at 500 Hz (npx tsx src/lib/sim/v4-bump-trace.ts
+ * [rwanda_official | rwanda_official_short | <layout>] [--ts] [--stretch <from>-<to>] [--json]): the AMG GT3 on the real st WASM build, on the circuit's ground
  * and barriers as the page builds them (`trackColliders`, encoded by track-codec.ts), driven round its racing line by a
  * pure-pursuit driver at a speed its curvature allows.
  *
@@ -16,7 +16,7 @@
  *
  * The circuit is hosted, not in git: `npm run fetch-dev-content` (local development only).
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -168,7 +168,9 @@ async function main(): Promise<void> {
   setActiveTrack(LAYOUT, raw);
   const track = getActiveTrackData();
   const L = track.totalLengthM;
-  const root = loadGlbGeometry(path.join(ROOT, "public/tracks/rwanda_official/rwanda_official.glb"));
+  // The layout's own model; RISE's short layout has none of its own and runs on the full circuit's
+  const own = path.join(ROOT, `public/tracks/${LAYOUT}/${LAYOUT}.glb`);
+  const root = loadGlbGeometry(existsSync(own) ? own : path.join(ROOT, "public/tracks/rwanda_official/rwanda_official.glb"));
   const { ground, walls } = trackColliders(root);
   if (!ground) throw new Error("no road collider");
 
