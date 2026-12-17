@@ -542,7 +542,10 @@ impl AiDriverState {
         // point it steers for) allows on its grip here (the plan's own limit: the table at its grip share, a
         // compression's extra load and the banking) less a share kept for the turn back, which grows with how wide it
         // is. That is the corner's own speed at its limit, never its pace past it, and never less than
-        // √(1 − LINE_REJOIN_SHARE_MAX) of it: once there it holds, with no feed-forward of the plan's own
+        // √(1 − LINE_REJOIN_SHARE_MAX) of it: once there it holds, with no feed-forward of the plan's own. The cap
+        // holds whenever it is under the target, even once the car is slower than it: capped only while faster, the
+        // target flipped between the cap and the plan's speed, the throttle cycled at 4 Hz (0.37 to 0.77) and a lone
+        // AMG GT3 on a 100 m ring lost 0.1 g of its lateral to it
         let mut line_brake_cap = 1.0;
         if self.slows_for_its_line {
             // The line's tightest curvature ahead, signed (+ right)
@@ -560,7 +563,7 @@ impl AiDriverState {
                 let into = if line_k > 0.0 { 1.0 } else { -1.0 };
                 let a = plan.limits.lateral(speed, g_eff) + G * det64::sin(bank) * into;
                 let v_turn = (js::max(0.5, a * (1.0 - share)) / line_k.abs()).sqrt();
-                if v_turn < v_target && v_turn < speed {
+                if v_turn < v_target {
                     v_target = v_turn;
                     pedal_ff = 0.0;
                     // Its braking for that only takes what the turn it is making leaves of its grip (a friction
