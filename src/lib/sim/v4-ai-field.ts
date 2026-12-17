@@ -21,6 +21,7 @@ import { AiOpponentField, type AiDriverDef } from "./ai-opponents";
 import { AI_PIT_MOVE_OVER_M, type AiPitOrder } from "./pit/ai-pit";
 import { tyreChangeS, repairS } from "./pit/pit-stop";
 import { aiLineOffsetM } from "./speed-profile";
+import { v4LateralSlackM } from "./v4-cap-limits";
 import type { FieldCarRestorePose } from "./ai-race";
 import type { SimulatorCar } from "./simulator-car";
 import type { TrackEnvironment } from "./track-environment";
@@ -561,6 +562,11 @@ export class V4AiField extends AiOpponentField {
       this.contactCheck.told++;
     }
     q.length = 0;
+  }
+
+  /** V4's driver holds the line the field asks for less tightly than the game's own: more room beside and ahead of it */
+  protected override lateralSlackM(sim: SimulatorCar): number {
+    return v4LateralSlackM(sim.vehicleId);
   }
 
   /** A V4 car stalls on the grid while held, and stands still with no driver: neither is stuck, so none is put back */

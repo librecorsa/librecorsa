@@ -1438,6 +1438,14 @@ export class AiOpponentField implements AiRace {
   }
   /** Cached dry GGV limits per vehicleId for closed-wheel follow-mode braking deceleration */
   private readonly followLimits = new Map<string, CarLimits>();
+  /**
+   * Room beyond the racecraft's own that a car's driver asks for beside it and in its path (m), for how far off the
+   * line it is told it runs: none for the game's own driver, which holds it. A field whose cars another driver steers
+   * (V4AiField) says how much
+   */
+  protected lateralSlackM(_sim: SimulatorCar): number {
+    return 0;
+  }
   private dryFollowCapDecelMs2(sim: SimulatorCar): number {
     if (this.classId === 'f1-2026') return 32;
     const id = sim.vehicleId;
@@ -3255,6 +3263,9 @@ export class AiOpponentField implements AiRace {
       let minClosing = -1 + 3 * dc;
       const followGap = Math.max(12 + 10 * dc + 4 * wetLevel, tightCorridor >= 0.25 ? me.vxMs * (0.45 * tightCorridor) : 0);
       const alongsideSpace = this.rc.alongsideSpacingM + 0.35 * wetLevel;
+      // (room for how far off its line this car's driver runs: none here, V4's cars some: see lateralSlackM)
+      const slack = this.lateralSlackM(me);
+      passSpacing += slack;
       // (the autopilot with a player's caution toward every car: room and margins as for a player's car)
       const wary = pilot && this.rc.autopilotRacecraft >= 2;
       const classStyle = racecraftStyleFor(this.classId, me.vehicleId);
@@ -3324,7 +3335,7 @@ export class AiOpponentField implements AiRace {
         }
         // Alongside: keep a car's width of room
         // (the player keeps no racecraft rules: a little more room beside it)
-        const extraLat = wary || this.humanDriven(other) ? 0.5 * this.playerMarginNowM : 0;
+        const extraLat = (wary || this.humanDriven(other) ? 0.5 * this.playerMarginNowM : 0) + slack;
         // (the angle between two cars side by side asks for more room beside: only beside. Counted for the car ahead
         // too, a car angled out to pass still had it in its path and was held to following it, half out)
         if (Math.abs(ds) < CAR_LEN_M + 1.5) {

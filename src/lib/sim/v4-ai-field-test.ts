@@ -8,7 +8,7 @@
  */
 import { readFileSync } from "node:fs";
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "../track-data";
-import { aiDriversFor } from "./ai-opponents";
+import { AiOpponentField, aiDriversFor } from "./ai-opponents";
 import { createAmgGt3Sim } from "./gt3/AmgGt3Sim";
 import { TrackEnvironment } from "./track-environment";
 import { V4AiField, snapshotSlotFor, snapshotTiers, type V4FieldLinkLike } from "./v4-ai-field";
@@ -292,6 +292,15 @@ const reactOf = (f: V4AiField) => (f as unknown as { cars: { ai: { slot?: number
   two.pitWant = null;
   field.update(1 / 60);
   check("10. its call off before the lane: V4 told", pitCancels.join() === "2", pitCancels.join());
+}
+
+// 13. The room the field keeps for a V4 driver's line error (v4-cap-limits.ts): for every V4 car, none in the game's own field
+{
+  const { field, base } = rig(2);
+  type Slack = { lateralSlackM(sim: unknown): number };
+  const v4Slack = (field as unknown as Slack).lateralSlackM(base);
+  const tsSlack = (AiOpponentField.prototype as unknown as Slack).lateralSlackM.call(field, base);
+  check("13. a V4 field keeps 0.5 m more room beside and ahead of its cars; the game's own field none", v4Slack === 0.5 && tsSlack === 0, `${v4Slack} ${tsSlack}`);
 }
 
 // 11. Race fuel: from V4's own lap (its burn) once measured, each AI car's load to V4, the player's as its session's
