@@ -46,7 +46,7 @@ export const SAB_FIELD_CMD_OFFSET = 27_456;
 export const SAB_TOTAL_BYTES = 27_648;
 
 /** SHA-256 of `layoutFingerprintText()`, pinned in abi.rs (`PINNED_LAYOUT_SHA256`) */
-export const EXPECTED_ABI_SHA256 = 'da7dda79a838cf698cb33bf568a790ce555014ae7ea8e590d2d8f180915dcfd9';
+export const EXPECTED_ABI_SHA256 = '60e5d51fa10fdb2e77bc06559287b97b41104a40d51da1049685619c5998a8c9';
 
 // ---- field tables
 
@@ -271,7 +271,11 @@ export const HudFrame = defineStruct('HudFrame', 1536, 64, [
   ['coolant_temp_c', 1156, 'f32', 1],
   ['power_derate', 1160, 'f32', 1],
   ['brake_bias_front', 1164, 'f32', 1],
-  ['_reserved', 1168, 'u8', 368],
+  /** Times car 0 was put back after its state blew up or it fell through the world */
+  ['lost_recoveries', 1168, 'u32', 1],
+  /** Seconds car 0 spent against a barrier above 2 m/s (the TS `WALL_CONTACT_MIN_SPEED_MS`), back to 0 when it is placed */
+  ['wall_contact_s', 1172, 'f32', 1],
+  ['_reserved', 1176, 'u8', 360],
 ] as const);
 
 export const TrackSectorEntry = defineStruct('TrackSectorEntry', 32, 4, [
@@ -498,7 +502,8 @@ export const CAR_STATUS_FLAG = {
   AI_DRIVEN: 1 << 0,
   HELD: 1 << 1,
   PACE_CAPPED: 1 << 2,
-  // Bit 3 is spare
+  /** The car drives the page's racecraft alone (its cap and bias as sent): the first field command or `set_page_racecraft` */
+  PAGE_RACECRAFT: 1 << 3,
   RETIRED: 1 << 4,
   TERMINAL_DAMAGE: 1 << 5,
   /** Under 1 m along the lap in 5 s */

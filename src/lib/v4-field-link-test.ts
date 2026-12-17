@@ -67,7 +67,7 @@ const car = (s: number) => {
 };
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-const ALL = new Set(["load_ai_track_json", "load_ai_line", "load_pit_lane_json", "enable_ai_driver", "set_car_hold", "retire_car"]);
+const ALL = new Set(["load_ai_track_json", "load_ai_line", "load_pit_lane_json", "enable_ai_driver", "set_page_racecraft", "set_car_hold", "retire_car"]);
 
 async function main(): Promise<void> {
   // 1. A sim with the field calls: AI track and line once, then each car and its driver, in order
@@ -78,8 +78,8 @@ async function main(): Promise<void> {
     await settle();
     await settle();
     check("1. the AI track, the line and the pit lane go once, before the first car", calls.slice(0, 3).join() === "load_ai_track_json(1),load_ai_line(1),load_pit_lane_json(1)", calls.join());
-    check("1. each car spawned, then its driver", calls.slice(3).join() === "spawn(3),enable_ai_driver(3),spawn(4),enable_ai_driver(4)", calls.join());
-    check("1. counted", link.stats.spawns === 2 && link.stats.drivers === 2 && link.stats.lacking.length === 0, JSON.stringify(link.stats));
+    check("1. each car spawned, then its driver on the page's racecraft", calls.slice(3).join() === "spawn(3),enable_ai_driver(3),set_page_racecraft(3),spawn(4),enable_ai_driver(4),set_page_racecraft(4)", calls.join());
+    check("1. counted", link.stats.spawns === 2 && link.stats.drivers === 2 && link.stats.pageRacecraft === 2 && link.stats.lacking.length === 0, JSON.stringify(link.stats));
     check("1. a driven car with no hold may be put back when stuck", link.recoverable(3) && link.recoverable(4));
     check("1. a grid place with no car may not", !link.recoverable(5));
 
@@ -95,7 +95,7 @@ async function main(): Promise<void> {
     check("3. placed again, not put back before its new driver is on", !link.recoverable(4));
     await settle();
     await settle();
-    check("3. driven again once spawned anew", link.recoverable(4) && calls.at(-1) === "enable_ai_driver(4)", calls.join());
+    check("3. driven again once spawned anew, on the page's racecraft again (a spawn turns it off)", link.recoverable(4) && calls.slice(-2).join() === "enable_ai_driver(4),set_page_racecraft(4)", calls.join());
 
     // 4. Leaving the race takes the cars out
     link.dispose();
@@ -115,13 +115,23 @@ async function main(): Promise<void> {
     check("5. a hold the sim lacks: false, and the car stays undriven", !(await link.hold(1, 2)) && link.stats.lacking.includes("set_car_hold"));
   }
 
+  // 5b. A sim without set_page_racecraft (before 693ec1962): each car still driven, the call told once and not sent again
+  {
+    const { calls, link } = rig(new Set([...ALL].filter((n) => n !== "set_page_racecraft")));
+    link.place(1, car(40));
+    link.place(2, car(70));
+    for (let k = 0; k < 6; k++) await settle();
+    check("5b. driven all the same", link.stats.drivers === 2 && link.recoverable(1) && link.recoverable(2), JSON.stringify(link.stats));
+    check("5b. set_page_racecraft asked once, listed once", calls.filter((c) => c.startsWith("set_page_racecraft")).length === 1 && link.stats.lacking.join() === "set_page_racecraft" && link.stats.pageRacecraft === 0, calls.join());
+  }
+
   // 7. The race's holds: wanted before the car is in V4, sent right after its driver; for a car in V4, sent at once
   {
     const { calls, link } = rig(ALL);
     link.place(2, car(60));
     link.setHold(2, 1);
     for (let k = 0; k < 4; k++) await settle();
-    check("7. a hold asked before the spawn goes after the car and its driver", calls.slice(-3).join() === "spawn(2),enable_ai_driver(2),set_car_hold(2)", calls.join());
+    check("7. a hold asked before the spawn goes after the car and its driver", calls.slice(-4).join() === "spawn(2),enable_ai_driver(2),set_page_racecraft(2),set_car_hold(2)", calls.join());
     check("7. held: not put back when stuck", !link.recoverable(2));
     link.setHold(2, 0, 90);
     await settle();
@@ -235,7 +245,8 @@ async function main(): Promise<void> {
     check("10. a restore is sent", link.snapshotRestore(7));
     link.place(2, car(500));
     for (let k = 0; k < 4; k++) await settle();
-    check("10. a place during the rewind is not sent", link.stats.spawns === spawnsBefore && calls.at(-1) === "snapshot_restore(7)", calls.join());
+    check("10. a place during the rewind is not sent", link.stats.spawns === spawnsBefore && !calls.slice(calls.indexOf("snapshot_restore(7)")).some((c) => c.startsWith("spawn")), calls.join());
+    check("10. after the restore each car it drives is on the page's racecraft again", calls.slice(-2).join() === "snapshot_restore(7),set_page_racecraft(2)", calls.join());
     link.frame();
     link.place(2, car(700));
     for (let k = 0; k < 4; k++) await settle();

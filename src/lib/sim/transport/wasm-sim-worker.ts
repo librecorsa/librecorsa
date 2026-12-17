@@ -198,6 +198,7 @@ export const FIELD_CALLS: ReadonlySet<string> = new Set([
   "enable_ai_driver",
   "set_ai_driver_json",
   "disable_ai_driver",
+  "set_page_racecraft",
   "start_race",
   "place_car",
   "retire_car",

@@ -72,7 +72,7 @@ export class V4FieldLink implements V4FieldPort {
   readonly capMs = new Float64Array(MAX_GRID_CARS).fill(NaN);
   readonly biasM = new Float64Array(MAX_GRID_CARS).fill(NaN);
   /** What happened, for a headless check */
-  readonly stats = { spawns: 0, drivers: 0, placeFailures: 0, lacking: [] as string[], commands: 0, fieldFrames: 0, incidents: 0, incidentsMissed: 0, retired: 0 };
+  readonly stats = { spawns: 0, drivers: 0, pageRacecraft: 0, placeFailures: 0, lacking: [] as string[], commands: 0, fieldFrames: 0, incidents: 0, incidentsMissed: 0, retired: 0 };
   /** V4's race state of each grid place at its newest `FieldFrame` (`CarStatusEntry`): flags, damage 0..1, laps */
   readonly carFlags = new Uint32Array(MAX_GRID_CARS);
   readonly carDamage = new Float32Array(MAX_GRID_CARS);
@@ -325,6 +325,8 @@ export class V4FieldLink implements V4FieldPort {
       () => {
         const seq = drive.transport?.view.load("pose_seq") ?? 0;
         for (let i = 1; i < MAX_GRID_CARS; i++) if (this.spawned[i] && this.pending[i] === null) this.followFrom[i] = seq;
+        // (the snapshot keeps each car's racecraft, said again all the same: the page's for every car it drives)
+        for (let i = 1; i < MAX_GRID_CARS; i++) if (this.spawned[i] && this.driven[i]) void this.call(drive, "set_page_racecraft", [i, 1]).catch(() => undefined);
       },
       () => undefined
     );
@@ -433,6 +435,9 @@ export class V4FieldLink implements V4FieldPort {
     if (this.aiTrack === "sent") {
       if (await this.call(drive, "enable_ai_driver", [slot, FIELD_LINE_ID, this.enableJson(slot, p.vehicle)])) {
         this.stats.drivers++;
+        // The page's racecraft alone (its cap and bias as sent, as a TS field car drives), not the driver's own on top:
+        // a spawn turns it off, so it is set after each one rather than left to the first command
+        if (await this.call(drive, "set_page_racecraft", [slot, 1])) this.stats.pageRacecraft++;
         // (placed again meanwhile: driven once that place's driver is on)
         if (this.pending[slot] === null) this.driven[slot] = 1;
       }
