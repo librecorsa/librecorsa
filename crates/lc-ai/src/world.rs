@@ -1071,6 +1071,20 @@ impl SimWorld {
         Ok(())
     }
 
+    /// The limits the AI driver of the car at grid place `car_idx` plans on: its grip share, then per speed of its
+    /// table `[speed (m/s), cornering (g), braking (g), full-throttle acceleration (g)]` on level ground before the grip
+    /// share (the plan's level-ground cornering at `v` is `lat_g(v) · G · grip`, its braking `brake_g(v) · G · grip`).
+    /// A V4 car with a V4 table plans on it ([`crate::ggv_tables_v4`]). `None` for an empty place or a car with no AI
+    /// driver.
+    #[must_use]
+    pub fn ai_plan_limits(&self, car_idx: usize) -> Option<(f64, Vec<[f64; 4]>)> {
+        let idx = grid_place(car_idx).ok()?;
+        let d = self.slots.iter().find(|s| usize::from(s.car_index) == idx)?.driver.as_ref()?;
+        let l = &d.plan.limits;
+        let t = l.table;
+        Some((l.grip_scale, (0..t.speeds_ms.len()).map(|k| [t.speeds_ms[k], t.lat_g[k], t.brake_g[k], t.accel_g[k]]).collect()))
+    }
+
     /// The physics cars spawned from now on run; cars already on the grid keep theirs.
     pub fn set_physics_model(&mut self, model: PhysicsModel) {
         self.physics_model = model;

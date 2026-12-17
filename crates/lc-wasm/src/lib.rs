@@ -475,6 +475,19 @@ impl WasmSimWorld {
         self.world.set_remote_cars(feed).map_err(|e| JsValue::from_str(&e))
     }
 
+    /// The limits the AI driver of the car at grid place `car_idx` plans on, for the page's caps to read the same
+    /// numbers: `[grip, n, then n rows of speed (m/s), cornering (g), braking (g), full-throttle acceleration (g)]`,
+    /// level ground, before the grip share (the plan's braking at `v` is `braking_g(v) · 9.80665 · grip`, linear
+    /// between rows, held past the ends). Empty for an empty place or a car with no AI driver.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    pub fn ai_plan_limits(&self, car_idx: u32) -> Vec<f32> {
+        let Some((grip, rows)) = self.world.ai_plan_limits(car_idx as usize) else { return Vec::new() };
+        let mut out = vec![grip as f32, rows.len() as f32];
+        out.extend(rows.iter().flat_map(|r| r.map(|x| x as f32)));
+        out
+    }
+
     /// `steps` fixed steps on the worker's 27,648-byte image of the shared buffer; the tick.
     ///
     /// # Errors
