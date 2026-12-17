@@ -45,7 +45,9 @@ use lc_track::{FlatGroundQuery, GroundQuery, SectorFlux64, SurfaceKind, TrackCod
 use sha2::{Digest, Sha256};
 
 mod field;
+mod snapshot;
 pub use field::{AI_LINES, DEFAULT_PLAN_GRIP, FieldCar, FieldTargets, HoldMode, contact_severity};
+pub use snapshot::SnapshotRing;
 
 use crate::circuit::{CircuitRules, DEFAULT_PIT_LIMIT_KMH, OvertakingRules};
 use crate::contact_box::{ContactBox, contact_box_of_vehicle};
@@ -449,7 +451,8 @@ struct AiView<'a> {
 /// The AI track and phase 0's fixed scratch.
 #[derive(Clone, Debug)]
 struct AiField {
-    track: AiTrack,
+    /// Shared: a world's clone (a snapshot) does not copy the track
+    track: Arc<AiTrack>,
     cars: [CarProjection; MAX_GRID_CARS],
     emitters: [WakeEmitterCar; MAX_GRID_CARS],
     /// Whether `cars[i].s` is slot `i`'s last place (a hint for its next projection).
@@ -925,7 +928,7 @@ impl SimWorld {
     pub fn load_ai_track(&mut self, track: AiTrack) {
         self.forget_field_lines();
         self.ai = Some(Box::new(AiField {
-            track,
+            track: Arc::new(track),
             cars: [CarProjection::default(); MAX_GRID_CARS],
             emitters: [WakeEmitterCar::default(); MAX_GRID_CARS],
             hinted: [false; MAX_GRID_CARS],
@@ -948,7 +951,7 @@ impl SimWorld {
     /// The AI track, when loaded.
     #[must_use]
     pub fn ai_track(&self) -> Option<&AiTrack> {
-        self.ai.as_deref().map(|f| &f.track)
+        self.ai.as_deref().map(|f| &*f.track)
     }
 
     /// Every car's place on the AI track as phase 0 last took it (slot order); empty without an AI track.
