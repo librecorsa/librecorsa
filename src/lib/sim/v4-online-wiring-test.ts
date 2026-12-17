@@ -49,5 +49,14 @@ const has = (block: string, needle: string): boolean => block.includes(needle);
   check("2. playerLapS is V4's place while V4 drives", has(src, "const playerLapS = (): number => (v4Reads() ? v4OnLap.s : physics.sMeters);"));
 }
 
+// 3. Contact with the other players: the verdict's inputs (where the car is, how fast it moves, its brake)
+{
+  const tail = between("const otc = onlineCar(onlineTailCar);", "// (drawn see-through as the tail judged them)");
+  check("3. the contact tail is where it was", tail.length > 0);
+  check("3. its pose and velocity: the driven car's", has(tail, "const pos = otc.fromV4 ? otc.pos : physics.worldPosition;") && has(tail, "const vel = otc.fromV4\n          ? otc.vel"));
+  check("3. the guard's and the clear hold's view of the car: the driven car's", has(tail, "guardSelf.x = seenPos.x;") && has(tail, "guardSelf.vx = seenVel.x;") && has(tail, "guardSelf.brake = otc.brake;"));
+  check("3. the closing speed from the driven car's velocity", /touchOtherPlayers\([\s\S]*?\n          vel,\n/.test(tail));
+}
+
 console.log(failures === 0 ? `All ${checks} V4 online wiring checks passed.` : `${failures} of ${checks} checks failed.`);
 if (failures > 0) process.exitCode = 1;

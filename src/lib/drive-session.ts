@@ -9780,13 +9780,16 @@ export class DriveSession {
       const playersDrawn = samePeers.length;
       afterStep(() => {
         // The car as the frame's step left it (online, the worker's state of the step, in the next frame), and as the
-        // others see it (parked where a replay found it)
-        const pos = physics.worldPosition;
-        const vel = !tailLater
-          ? carVelocityWorld
-          : physics.worldVelocity
-            ? tailVelScratch.copy(physics.worldVelocity)
-            : tailVelScratch.set(physics.vyMs, 0, physics.vxMs).applyQuaternion(physics.worldQuaternion);
+        // others see it (parked where a replay found it). V4's car while it drives the drawn one: its pose as last read
+        const otc = onlineCar(onlineTailCar);
+        const pos = otc.fromV4 ? otc.pos : physics.worldPosition;
+        const vel = otc.fromV4
+          ? otc.vel
+          : !tailLater
+            ? carVelocityWorld
+            : physics.worldVelocity
+              ? tailVelScratch.copy(physics.worldVelocity)
+              : tailVelScratch.set(physics.vyMs, 0, physics.vxMs).applyQuaternion(physics.worldQuaternion);
         const seenPos = tailLater && !replaying ? pos : livePos;
         const seenVel = tailLater && !replaying ? vel : liveVel;
         const inPitlane = tailLater ? isInPitlaneAt(seenPos.x, seenPos.z, seenPos.y) : localInPitlane;
@@ -9849,7 +9852,7 @@ export class DriveSession {
         guardSelf.z = seenPos.z;
         guardSelf.vx = seenVel.x;
         guardSelf.vz = seenVel.z;
-        guardSelf.brake = physics.telemetry.brake;
+        guardSelf.brake = otc.brake;
         touchOtherPlayers(
           heldContacts.of(physics),
           tailPeers,
