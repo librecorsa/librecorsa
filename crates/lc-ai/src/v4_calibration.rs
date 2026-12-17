@@ -188,6 +188,14 @@
 //! to 214; and the Chaparral 2D 427 (chaparral-2d-67), whose AI on V4 leaves the road at a plan the TS model drives
 //! cleanly (0.88 of its limits), and runs clean at 0.78. Neither is a factor's to fix; both get nothing here.
 //!
+//! **Rocker progression** (applied by [`apply_grip_and_brakes`], every car it knows): an axle whose data states no
+//! `rockerProgressivityPerM` runs its springs as the data gives them, with none (0 per m), in place of the TS default
+//! of 1.15 per m on a push rod and 1.35 on a pull rod, which no car's data states. A converted car whose source says
+//! its springs are linear (`PROGRESSIVE_SPRING_RATE` 0) leaves the field out, so the default was stiffening those
+//! springs 12-17 % at 25 mm of bump. On the export of 17 Dec that is 15 cars: audi-r8-hit, bmw-m1-procar, chaparral-2d,
+//! chaparral-2d-67, f1-2007, f12026-car, lc-lmdh, lc25, lc26, ligier-jsp4, mtr-496r, oreca-07, vanwall-680,
+//! vw-scirocco-gtx and zonda-c12r. A stated value, 0 or not, is kept.
+//!
 //! **Which car**: a car is known by its physics model ([`physics_model`]), so a car drawn as another but driven on that
 //! car's physics gets the same values. What a car was given is in the coverage readout
 //! ([`crate::SimWorld::v4_coverage_json`]'s `calibration`), which also shows a car registered without a `carId`: it is
@@ -675,11 +683,20 @@ fn apply_drag(car_id: &str, config: &mut CarPhysicsConfig) {
     }
 }
 
-/// Car `car_id`'s V4 tyre load curve, grip scales, brake torque, drag, aero kit, power and upshift point on `config`:
+/// No rocker progression where the car's data states none (the module's **Rocker progression**).
+fn apply_stated_rocker(config: &mut CarPhysicsConfig) {
+    for axle in [&mut config.suspensions.front, &mut config.suspensions.rear] {
+        axle.rocker_progressivity_per_m.get_or_insert(0.0);
+    }
+}
+
+/// The rocker progression the car's data does not state ([`apply_stated_rocker`]), then car `car_id`'s V4 tyre load
+/// curve, grip scales, brake torque, drag, aero kit, power and upshift point on `config`:
 /// every dry compound's curve past its knee ([`tyre_load_curve`]) and friction across and along (front, and the rear
 /// override's own), the FFB reference with the lateral, the drag ([`drag_scale`]), the kit ([`aero_kit`]), the power
 /// ([`power_scale`]) and the upshift ([`upshift_rpm`]). A car not listed is left as it is.
 pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
+    apply_stated_rocker(config);
     apply_load_curve(car_id, config);
     if let Some(k) = grip_scale(car_id) {
         for (compound, data) in &mut config.tyre_compounds {
