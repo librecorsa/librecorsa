@@ -67,7 +67,7 @@ function check(name: string, ok: boolean, detail = ""): void {
   );
   check(
     "the rolling start's speeding judges V4's speed",
-    /rollingSpeedWatch\.update\(\s*dtSeconds,\s*Boolean\(rfNow\),\s*(\/\/[^\n]*\n\s*)?v4Reads\(\) \? Math\.abs\(v4CarTel!\.speedMs\) \* 3\.6 : physics\.telemetry\.speedKmh,/.test(page)
+    /rollingSpeedWatch\.update\(\s*simDtS,\s*Boolean\(rfNow\),\s*(\/\/[^\n]*\n\s*)?v4Reads\(\) \? Math\.abs\(v4CarTel!\.speedMs\) \* 3\.6 : physics\.telemetry\.speedKmh,/.test(page)
   );
 }
 

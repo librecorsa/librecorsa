@@ -169,7 +169,7 @@ const limitMs = lane.limitKmh / 3.6;
   );
   check(
     "the rolling start's speeding is judged on the driven car's speed",
-    /rollingSpeedWatch\.update\(\s*dtSeconds,\s*Boolean\(rfNow\),\s*(\/\/[^\n]*\n\s*)?v4Reads\(\) \? Math\.abs\(v4CarTel!\.speedMs\) \* 3\.6 : physics\.telemetry\.speedKmh,/.test(page)
+    /rollingSpeedWatch\.update\(\s*simDtS,\s*Boolean\(rfNow\),\s*(\/\/[^\n]*\n\s*)?v4Reads\(\) \? Math\.abs\(v4CarTel!\.speedMs\) \* 3\.6 : physics\.telemetry\.speedKmh,/.test(page)
   );
   check("the tow's plan starts from the driven car's place",/towPlan\(\{\s*sM: playerPitS\(\),/.test(page));
   check("no pit-lane read of the TS car left in the page outside the fallback", (page.match(/physics\.telemetry\.pitLane/g) ?? []).length === 2, `${(page.match(/physics\.telemetry\.pitLane/g) ?? []).length}`);
