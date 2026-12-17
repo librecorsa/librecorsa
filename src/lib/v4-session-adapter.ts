@@ -89,6 +89,7 @@ import { KA100_KART_CONFIG } from "./sim/kart/Ka100Config";
 import { CAT04_CONFIG } from "./sim/fs/Cat04Config";
 import { type AcquiredSlot, FIXED_DT_S, HudFrame, INPUT_FLAG, InputCommand, type InputCommandView, POSE_FLAG } from "./sim/transport/abi";
 import { MAX_COMMAND_DT_S, MAX_STEPS_PER_CALL } from "./sim/transport/wasm-sim-worker";
+import { WorkerCarry } from "./v4-worker-carry";
 import { carConfigToJson, isBuiltinVehicleCode, vehicleCodeOf } from "./sim/transport/vehicle-codes";
 import { tyreGripLayers, type TyreGripLayers } from "./sim/tyre-grip-temp";
 import type { CarPoseSlot } from "./render/v4-sab-bridge";
@@ -377,6 +378,8 @@ export class V4PlaySession {
   private sentCount = 0;
   private sentTotalS = 0;
   private sentCarryS = 0;
+  /** The worker's carry, measured (`takePoseLag`) */
+  private readonly workerCarry = new WorkerCarry();
   /** How far `drawnPose()` last carried the pose forward (s) */
   private leadS = 0;
   /** The last pose drawn is the one the frame's own command made */
@@ -810,7 +813,13 @@ export class V4PlaySession {
         if (jj < 1 || jj > n) return;
         const kk = (this.sentCount - jj) % SENT_RING;
         this.poseOwn = jj === 1 && this.sentWallMs[kk] === this.sentThisFrameMs;
-        this.leadS = Math.min(this.sentTotalS - this.sentUpToS[kk] + this.sentCarryAfterS[kk], POSE_LEAD_MAX_S);
+        // The worker's carry after the pose's command: measured from the sim time it published with it when the HUD is
+        // that command's, else the page's count of it moved by what the two last differed by (v4-worker-carry.ts)
+        const w = this.workerCarry;
+        const counted = this.sentCarryAfterS[kk];
+        if (ahead !== 0 || !w.measure(this.sentUpToS[kk], this.hudF64[(view.hudOffset(this.hudTaken.slot) + HudFrame.f.sim_time_s.offset) >> 3], counted)) w.fromCount(counted);
+        const carry = w.carryS;
+        this.leadS = Math.min(this.sentTotalS - this.sentUpToS[kk] + carry, POSE_LEAD_MAX_S);
         return;
       }
     }
