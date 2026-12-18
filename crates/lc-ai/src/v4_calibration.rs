@@ -201,8 +201,12 @@
 //! Both tables were measured on the data's 0.355 m front tyre. The real 30/68-18's 0.340 m ([`tyre_size`], 18 Dec)
 //! has not been re-run on them; on the same 5500 Nm it brakes the fronts 4 % harder.
 //!
-//! The F1 2007's is **this model's own fit** (17 Dec 2026) to the 2007 Q2 bests (Monaco 75.431 s, Istanbul 86.936 s),
-//! on the supersoft with 15 kg of fuel at ρ 1.16. On its config (680 kg, 4200 Nm) the limit lap is 4.5 % (Monaco) and
+//! The F1 2007's is **this model's own fit** (17 Dec 2026) to two 2007 Q2 laps: Monaco 75.431 s, the session's best
+//! (Alonso, McLaren), and Istanbul 86.936 s, which is Hamilton's McLaren and not the session's best (Alonso's 86.841 s;
+//! the Ferraris' best, Räikkönen's, 86.902 s; formula1.com, 2007 Monaco and Turkish GP qualifying,
+//! https://www.formula1.com/en/results/2007/races/812/monaco/qualifying and
+//! https://www.formula1.com/en/results/2007/races/819/turkey/qualifying), on the supersoft with 15 kg of fuel at ρ
+//! 1.16. On its config (680 kg, 4200 Nm) the limit lap is 4.5 % (Monaco) and
 //! 6.6 % (Istanbul) slow of them, on the TS model about as much: the car's data, not V4's. The fit:
 //! - its mass, 605 kg: the 2007 F1 minimum with the driver (FIA 2007 Formula One Technical Regulations, art. 4.1);
 //! - a kit of ClA 1.5 m² at L/D 12.5, the efficient underbody load the config's wings and four floor elements do not
@@ -210,9 +214,9 @@
 //! - 5000 Nm of brake torque: with the kit's load the config's 4200 Nm stopped it on torque, not grip, from 250 km/h
 //!   (4.72 g at full pedal); 5000 gives 4.92 g there, and more torque no more.
 //!
-//! The limit lap then runs 1.3 % under the Q2 best at Monaco and 0.7 % over it at Istanbul; no grip scale is needed.
+//! The limit lap then runs 1.3 % under the Q2 lap at Monaco and 0.7 % over it at Istanbul; no grip scale is needed.
 //! Monaco's lead over Istanbul is the circuit's, not the kit's: on its config it already sits 2.1 points quicker against
-//! its Q2 best than Istanbul, and 2.0–2.3 with every kit tried (ClA 2.0 / CdA 0.15: −2.3 % and −0.3 %; 2.5 / 0.20: −3.1
+//! its Q2 lap than Istanbul, and 2.0–2.3 with every kit tried (ClA 2.0 / CdA 0.15: −2.3 % and −0.3 %; 2.5 / 0.20: −3.1
 //! % and −0.9 %); the smallest kit that keeps Istanbul under +1 % keeps Monaco inside −1.5 %. The car at its ride height
 //! at speed (11 and 29 mm): ClA 4.76 m², CdA 1.50 m², L/D 3.2 (config's 3.33, 1.39, 2.4); 4.35 g across at 281 km/h
 //! (3.3 on its config); 295.8 km/h flat out at ρ 1.16 (304.5 on its config). Published figures for F1 cars of the period
@@ -783,7 +787,7 @@ pub fn chassis_mass_kg(car_id: &str) -> Option<f64> {
         // and the same 80 kg
         "bmw-m6-gt3" => Some(1325.0 + 80.0),
         // The 2007 F1 minimum with the driver (FIA 2007 Formula One Technical Regulations, art. 4.1), in place of its
-        // config's 680; part of the F1 2007's fit to the 2007 Q2 bests (the module's **Aero kit**)
+        // config's 680; part of the F1 2007's fit to two 2007 Q2 laps (the module's **Aero kit**)
         "f1-2007" => Some(605.0),
         // With a driver and no fuel, inside the 1090–1165 kg its published 1125 kg kerb weight (the sedan's) gives
         // whether or not that counts a driver and fuel; part of its fit to its published figures (the module's **Power
@@ -1091,7 +1095,7 @@ pub fn aero_kit(car_id: &str) -> Option<AeroKit> {
     match physics_model(car_id) {
         // IMSA's sprint kit on the Oreca: this model's own fit (the module's **Aero kit**)
         "oreca-07" => Some(AeroKit { cl_a: 2.0, cd_a: 0.18, front_share: 0.3699 }),
-        // The underbody load the F1 2007's config does not carry, fitted to the 2007 Q2 bests: this model's own fit (the
+        // The underbody load the F1 2007's config does not carry, fitted to two 2007 Q2 laps: this model's own fit (the
         // module's **Aero kit**)
         "f1-2007" => Some(AeroKit { cl_a: 1.5, cd_a: 0.12, front_share: 0.42 }),
         _ => None,
