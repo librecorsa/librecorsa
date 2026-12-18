@@ -1161,7 +1161,7 @@ const REMOTE_CONTACT_SLOP_M = 0.03;
 const REMOTE_RESTITUTION = 0.1;
 
 /** Contact mass and yaw inertia of another player's car, from the model it drives */
-function remoteContactMass(vehicle: VehicleModelId | undefined): [number, number] {
+export function remoteContactMass(vehicle: VehicleModelId | undefined): [number, number] {
   if (vehicle === 'amg-gt3') return [AMG_GT3_CONFIG.chassis.totalMassKg, AMG_GT3_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'bmw-m6-gt3') return [BMW_M6_GT3_CONFIG.chassis.totalMassKg, BMW_M6_GT3_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'mx5-gt4') return [MX5_GT4_CONFIG.chassis.totalMassKg, MX5_GT4_CONFIG.chassis.inertia.yaw];

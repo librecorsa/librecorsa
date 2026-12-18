@@ -612,6 +612,33 @@ export class V4PlaySession {
     void this.sendSession([{ type: "servicePit", carIdx: 0, json: JSON.stringify({ newSet: work.newSet, compound: work.compound, repair: work.repair }) }]);
   }
 
+  /** A remote feed on its way to the sim, and the newest one waiting behind it (`setRemoteCars`) */
+  private remoteInFlight = false;
+  private remoteWaiting: Float32Array | null = null;
+  private remoteHeld: Float32Array | null = null;
+
+  /**
+   * Online: the other players' cars against car 0 this frame (`set_remote_cars`, sim/v4-remote-cars.ts). One feed on
+   * its way at a time; a frame's feed while one is on its way waits, replaced by any newer (the sim wants the newest).
+   * Copied as it goes, so the caller may fill `feed` again. A sim without the entry point is told once
+   */
+  setRemoteCars(feed: Float32Array): void {
+    if (this.disposed || this.drive.failed !== null || this.sessionLacks.has("setRemoteCars")) return;
+    if (this.remoteInFlight) {
+      (this.remoteHeld ??= new Float32Array(feed.length)).set(feed);
+      this.remoteWaiting = this.remoteHeld;
+      return;
+    }
+    this.remoteInFlight = true;
+    // (posted, so copied, before sendSession's first wait)
+    void this.sendSession([{ type: "setRemoteCars", feed }]).finally(() => {
+      this.remoteInFlight = false;
+      const next = this.remoteWaiting;
+      this.remoteWaiting = null;
+      if (next) this.setRemoteCars(next);
+    });
+  }
+
   /** Everything the session has told the car, sent now (waited for: the spawn takes them) */
   private async sessionBeforeSpawn(): Promise<void> {
     const src = this.opts.session;

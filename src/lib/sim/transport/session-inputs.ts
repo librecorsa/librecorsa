@@ -58,9 +58,17 @@ export type V4SessionInput =
   /** The road starts over at its preset's rubber, no marbles, the asphalt at its base temperature (`reset_track_evolution`) */
   | { type: "resetTrackEvolution" }
   /** A pit stop's work on a car (`pit_service_json`): `{newSet, compound, repair}` */
-  | { type: "servicePit"; carIdx: number; json: string };
+  | { type: "servicePit"; carIdx: number; json: string }
+  /**
+   * Online: the other players' cars against car 0 (`set_remote_cars`): 19 cars of 16 numbers each
+   * (`REMOTE_FEED_FLOATS`, sim/v4-remote-cars.ts), tag 0 for an empty slot; latched at the next step batch
+   */
+  | { type: "setRemoteCars"; feed: Float32Array };
 
 export type V4SessionInputType = V4SessionInput["type"];
+
+/** `setRemoteCars`'s length: 19 cars of 16 numbers (sim/v4-remote-cars.ts `REMOTE_FEED_FLOATS`, crates/lc-ai `world/remote.rs`) */
+export const REMOTE_FEED_LEN = 304;
 
 export const V4_SESSION_INPUT_TYPES: readonly V4SessionInputType[] = [
   "loadCircuit",
@@ -81,6 +89,7 @@ export const V4_SESSION_INPUT_TYPES: readonly V4SessionInputType[] = [
   "holdFullGrip",
   "resetTrackEvolution",
   "servicePit",
+  "setRemoteCars",
 ];
 
 export const isV4SessionInputType = (t: unknown): t is V4SessionInputType => typeof t === "string" && (V4_SESSION_INPUT_TYPES as readonly string[]).includes(t);
@@ -105,6 +114,7 @@ export interface WasmSessionWorld {
   hold_full_grip?(on: boolean): void;
   reset_track_evolution?(): void;
   pit_service_json?(carIdx: number, json: string): void;
+  set_remote_cars?(feed: Float32Array): void;
   v4_coverage_json?(carIdx: number): string;
 }
 
@@ -150,6 +160,8 @@ export function applySessionInput(w: WasmSessionWorld, m: V4SessionInput): boole
       return w.reset_track_evolution ? (w.reset_track_evolution(), true) : false;
     case "servicePit":
       return w.pit_service_json ? (w.pit_service_json(m.carIdx, m.json), true) : false;
+    case "setRemoteCars":
+      return w.set_remote_cars ? (w.set_remote_cars(m.feed), true) : false;
   }
 }
 
@@ -200,5 +212,11 @@ export function sessionInputOf(m: Record<string, unknown>): V4SessionInput | nul
       return { type: t };
     case "servicePit":
       return carOk && json ? { type: t, carIdx: car as number, json: m.json as string } : null;
+    case "setRemoteCars": {
+      const feed = m.feed;
+      if (!(feed instanceof Float32Array) || feed.length !== REMOTE_FEED_LEN) return null;
+      for (let i = 0; i < feed.length; i++) if (!Number.isFinite(feed[i])) return null;
+      return { type: t, feed };
+    }
   }
 }

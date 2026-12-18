@@ -75,6 +75,9 @@ import { LC_LMDH_CONFIG } from "../proto/LcLmdhConfig";
 import {
   BACKEND_MODE,
   CarPoseFrame,
+  FieldFrame,
+  IncidentEntry,
+  SAB_FIELD_OFFSET,
   HudFrame,
   InputCommand,
   type InputCommandView,
@@ -95,6 +98,8 @@ import { VEHICLE_CODES, VEHICLE_CODE_AMG_GT3, carConfigToJson, isBuiltinVehicleC
 import { MT_GLUE, ST_GLUE, detectWasmCapabilities, type SimWasmMode, type SimWasmModule, type WasmCapabilities } from "./wasm-loader";
 import { createWasmWorkerCore, type WorkerPortLike } from "./wasm-sim-worker";
 import type { WasmSimWorldLike } from "./wasm-loader";
+import { REMOTE_INCIDENT_BASE, V4RemoteFeed } from "../v4-remote-cars";
+import type { InterpolatedPeerState } from "../multiplayer-sync";
 import { createTrackFlux } from "../../render/webgpu/track-flux";
 import type { TrackFluxCoords, TrackFluxLine } from "../../render/webgpu";
 import { WasmWorkerError, WasmWorkerTransport, type SpawnPose, type WorkerLike } from "./wasm-worker-transport";
@@ -583,6 +588,71 @@ async function main(): Promise<void> {
       check(`1b. ${mode} V3: sab_sha256 and sab_chain_sha256 = the fixture's`, v3.sab === SCENARIO_V3.expect.sab_sha256 && v3.chain === SCENARIO_V3.expect.sab_chain_sha256, `${v3.sab} ${v3.chain}`);
       const v3Flux = fluxSummary(new DataView(v3.image.buffer), SAB_FLUX_OFFSET);
       check(`1b. ${mode} V3: no track evolution, so no sectors`, v3Flux.count === 0, `${v3Flux.count}`);
+    });
+  }
+
+  for (const mode of ["st", "mt"] as const) {
+    await run(`1c. ${mode}: another player's car fed by V4RemoteFeed (set_remote_cars) stops car 0, told as remote car 32`, async () => {
+      const m = await realModule(mode);
+      const Ctor = m.WasmSimWorld!;
+      // Car 0 coasting at 20 m/s along +z; another player's AMG GT3 parked 8 m ahead, fed every call as drawn now
+      const parked: InterpolatedPeerState = {
+        peerId: "other",
+        driverCode: "OTH",
+        teamColorHex: "#ffffff",
+        vehicle: "amg-gt3",
+        position: new THREE.Vector3(0, 0.3, 8),
+        quaternion: new THREE.Quaternion(),
+        linearVelocity: new THREE.Vector3(0, 0, 0),
+        steerAngle: 0,
+        wheelRPMs: [0, 0, 0, 0],
+        throttle: 0,
+        brake: 1,
+        trackS: 0,
+        speedKmh: 0,
+        isAiPeer: false,
+        yawRateRadS: 0,
+        contactReady: true,
+      };
+      const go = (fed: boolean) => {
+        const w = new Ctor();
+        w.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0, 0, 0, 0, 20);
+        const image = new Uint8Array(SAB_TOTAL_BYTES);
+        const dv = new DataView(image.buffer);
+        const feed = new V4RemoteFeed();
+        for (let k = 0; k < 16; k++) {
+          if (fed) {
+            feed.begin();
+            feed.add(parked, 0);
+            w.set_remote_cars!(feed.end());
+          }
+          image.fill(0, SAB_CMD_OFFSET, SAB_CMD_OFFSET + InputCommand.size);
+          dv.setUint32(SAB_CMD_OFFSET + InputCommand.f.seq.offset, k + 1, true);
+          dv.setFloat64(SAB_CMD_OFFSET + InputCommand.f.frame_dt_s.offset, 25 * 0.002, true);
+          dv.setUint32(SAB_CMD_OFFSET + InputCommand.f.folded_frames.offset, 1, true);
+          w.step_500hz(image, 25);
+        }
+        const z = dv.getFloat64(SAB_POSES_OFFSET + CarPoseFrame.f.pos.offset + 16, true);
+        const kmh = dv.getFloat32(SAB_POSES_OFFSET + CarPoseFrame.f.speed_kmh.offset, true);
+        // Any field slot's incident ring: one of car 0 with remote car 0 (32)
+        let remoteHit = false;
+        for (let slot = 0; slot < 3; slot++) {
+          const base = SAB_FIELD_OFFSET + slot * FieldFrame.size;
+          const total = dv.getUint32(base + FieldFrame.f.incident_total.offset, true);
+          for (let i = 0; i < Math.min(total, FieldFrame.f.incidents.count); i++) {
+            const at = base + FieldFrame.f.incidents.offset + i * IncidentEntry.size;
+            if (dv.getUint8(at + IncidentEntry.f.car_a.offset) === 0 && dv.getUint8(at + IncidentEntry.f.car_b.offset) === REMOTE_INCIDENT_BASE) remoteHit = true;
+          }
+        }
+        w.free();
+        return { z, kmh, remoteHit };
+      };
+      const free = go(false);
+      const hit = go(true);
+      console.log(`      1c. ${mode}: unfed z ${free.z.toFixed(2)} m ${free.kmh.toFixed(1)} km/h; fed z ${hit.z.toFixed(2)} m ${hit.kmh.toFixed(1)} km/h, remote incident ${hit.remoteHit}`);
+      check(`1c. ${mode}: unfed, car 0 coasts through where the other car would be`, free.z > 12 && free.kmh > 50, `${free.z} ${free.kmh}`);
+      check(`1c. ${mode}: fed, car 0 is stopped short of it and slowed`, hit.z < 8 && hit.kmh < free.kmh - 20, `${hit.z} ${hit.kmh}`);
+      check(`1c. ${mode}: V4 tells the contact as remote car ${REMOTE_INCIDENT_BASE} (V4RemoteFeed slot 0)`, hit.remoteHit && !free.remoteHit);
     });
   }
 
