@@ -197,6 +197,11 @@ impl Hold {
 
 /// The car alone at `v`, held there 1 s (as `tests/v4_ggv_tables.rs` settles a car before it measures).
 fn settled(car: &Car, v: f64) -> SimWorld {
+    settled_held(car, v).0
+}
+
+/// [`settled`], with the pedals' hold as it stands after the second
+fn settled_held(car: &Car, v: f64) -> (SimWorld, Hold) {
     let mut w = world(PhysicsModel::V4, car, v, None);
     w.start_race(1, 1);
     let mut hold = Hold { v, i: 0.3 };
@@ -205,7 +210,7 @@ fn settled(car: &Car, v: f64) -> SimWorld {
         (inp[0].throttle, inp[0].brake) = hold.pedals(w.cars()[0].vehicle.speed_ms(), DT);
         w.step_500hz(&inp);
     }
-    w
+    (w, hold)
 }
 
 // ---------------------------------------------------------------------------------------------------------- results
@@ -643,6 +648,92 @@ fn lateral_g(car: &Car, v: f64, xi: Option<f64>) -> f64 {
         sum += ay[i] - ay[i - win];
     }
     best / G
+}
+
+// ------------------------------------------------------------------------------------- 10: the table's cornering read
+
+/// How far below the speed it is read for a closed read's best second may run and still count (a share of that speed),
+/// as `tests/v4_ggv_tables.rs` holds it
+const SLOWED: f64 = 0.03;
+
+/// One cornering read as `tests/v4_ggv_tables.rs` takes it: the best 1 s mean across the car (g), whether the run ended
+/// in a slide past 0.2 rad, and the mean speed over that best second as a share of the speed read for.
+struct LatRead {
+    g: f64,
+    spun: bool,
+    speed_share: f64,
+}
+
+/// The table's open-loop read (the steer ramped to full lock over 10 s at the held speed) or, with `closed`, its
+/// closed-loop one (a steady turn tightening 0.25 g a second from 0.2 g, the yaw rate held by a PI steer): the same
+/// run as `tests/v4_ggv_tables.rs`'s `lateral_run`, so check 10 compares the table with what made it.
+#[allow(clippy::cast_precision_loss)]
+fn lateral_run(car: &Car, v: f64, closed: bool) -> LatRead {
+    let (mut w, mut hold) = settled_held(car, v);
+    let mut inp = [VehicleInputs::default(); MAX_GRID_CARS];
+    let (lock, wheelbase) = {
+        let c = &w.cars()[0].vehicle;
+        (c.max_steer_rad, c.config.chassis.wheelbase)
+    };
+    let n = if closed { 10_000 } else { 5000 };
+    let mut ay = Vec::with_capacity(n);
+    let mut speeds = Vec::with_capacity(n);
+    let mut prev = (w.cars()[0].vehicle.velocity.x, w.cars()[0].vehicle.velocity.z);
+    let mut spun = false;
+    let mut integral = 0.0f64;
+    for k in 0..n {
+        let c = &w.cars()[0].vehicle;
+        let speed = c.speed_ms();
+        (inp[0].throttle, inp[0].brake) = hold.pedals(speed, DT);
+        inp[0].steer = if closed {
+            let target = G * (0.2 + 0.25 * k as f64 * DT) / v;
+            let e = target - c.angular_velocity.y;
+            let gain = wheelbase / speed.max(1.0);
+            let delta = gain * (target + 1.5 * e + 3.0 * integral);
+            if delta.abs() < lock {
+                integral += e * DT;
+            }
+            -(delta / lock).clamp(-1.0, 1.0)
+        } else {
+            -(k as f64 / n as f64)
+        };
+        w.step_500hz(&inp);
+        let c = &w.cars()[0].vehicle;
+        let q = c.quaternion;
+        let (lx, lz) = (1.0 - 2.0 * (q.y * q.y + q.z * q.z), 2.0 * (q.x * q.z - q.w * q.y));
+        let (fx, fz) = (2.0 * (q.x * q.z + q.w * q.y), 1.0 - 2.0 * (q.x * q.x + q.y * q.y));
+        let (vx, vz) = (c.velocity.x, c.velocity.z);
+        ay.push((((vx - prev.0) * lx + (vz - prev.1) * lz) / DT).abs());
+        speeds.push(c.speed_ms());
+        prev = (vx, vz);
+        let b = det64::atan2(vx * lx + vz * lz, (vx * fx + vz * fz).max(1.0));
+        if c.speed_ms() < 0.7 * v || b.abs() > 0.2 {
+            spun = b.abs() > 0.2;
+            break;
+        }
+    }
+    let win = 500;
+    let (mut best, mut best_at) = (0.0f64, 0usize);
+    let mut sum: f64 = ay.iter().take(win).sum();
+    for i in win..ay.len() {
+        if sum / win as f64 > best {
+            (best, best_at) = (sum / win as f64, i - win);
+        }
+        sum += ay[i] - ay[i - win];
+    }
+    let speed_share = speeds.get(best_at..best_at + win).map_or(f64::NAN, |s| s.iter().sum::<f64>() / win as f64 / v);
+    LatRead { g: best / G, spun, speed_share }
+}
+
+/// The car's cornering at `v` the table's way: the open read, unless the open ramp spun the car and the closed loop
+/// holds more than 1 % more without its best second running slow; then the closed read. Which one is named.
+fn lateral_table_way(car: &Car, v: f64) -> (f64, &'static str) {
+    let open = lateral_run(car, v, false);
+    if !open.spun {
+        return (open.g, "open");
+    }
+    let closed = lateral_run(car, v, true);
+    if closed.speed_share >= 1.0 - SLOWED && closed.g > 1.01 * open.g { (closed.g, "closed") } else { (open.g, "open") }
 }
 
 // ------------------------------------------------------------------------------------------------ 9, 11: AI laps
@@ -1109,13 +1200,14 @@ fn car_check() {
             let now = measured_on(&w0.cars()[0].vehicle, id);
             let key = ggv_table_v4_key(id);
             let i = t.speeds_ms.len() / 2;
-            let lat = lateral_g(&car, t.speeds_ms[i], None);
+            // Read as the table was: the open ramp, or the closed loop where the ramp spins the car short of its grip
+            let (lat, how) = lateral_table_way(&car, t.speeds_ms[i]);
             let d = (lat / t.lat_g[i] - 1.0) * 100.0;
             rep.check(
                 10,
                 "V4 g-g-v table current",
                 key == Some(now.as_str()) && d.abs() <= 1.0,
-                format!("key {} (now {now}); lateral at {:.0} m/s {lat:.3} g vs table {:.3} ({d:+.2} %)", key.unwrap_or("none"), t.speeds_ms[i], t.lat_g[i]),
+                format!("key {} (now {now}); lateral at {:.0} m/s {lat:.3} g ({how} read) vs table {:.3} ({d:+.2} %)", key.unwrap_or("none"), t.speeds_ms[i], t.lat_g[i]),
                 "same key, within 1 %",
                 "the car changed since its table was measured: re-measure (cargo test -p lc-ai --release --test v4_ggv_tables -- --ignored print)",
             );
