@@ -167,6 +167,9 @@
 //! The mean is 0.003 slow of the real one's; Sebring sits 0.001 quick of its window and Watkins Glen 0.002 slow, which
 //! no grip factor closes together, as before.
 //!
+//! Both tables were measured on the data's 0.355 m front tyre. The real 30/68-18's 0.340 m ([`tyre_size`], 18 Dec)
+//! has not been re-run on them; on the same 5500 Nm it brakes the fronts 4 % harder.
+//!
 //! The F1 2007's is **this model's own fit** (17 Dec 2026) to the 2007 Q2 bests (Monaco 75.431 s, Istanbul 86.936 s),
 //! on the supersoft with 15 kg of fuel at ρ 1.16. On its config (680 kg, 4200 Nm) the limit lap is 4.5 % (Monaco) and
 //! 6.6 % (Istanbul) slow of them, on the TS model about as much: the car's data, not V4's. The fit:
@@ -765,6 +768,14 @@ pub fn tyre_size(car_id: &str) -> Option<[TyreSize; 2]> {
         // Pirelli 205×55 R13 at both ends, the 2011 car's (Formula Student Germany, team page, the 2011 table,
         // https://www.formulastudent.de/teams/fsc/details/tid/158), from the data's 20.5×7.0-13 bias slick on a 15" rim
         "cat04" => Some([TyreSize::marked(205.0, 55.0, 13.0); 2]),
+        // 30/68-18 front on 12.5 × 18 and 31/71-18 rear on 13 × 18, the LMP2 car's (TDS Racing, the team's car page,
+        // https://www.tdsracing.fr/en/voitures; Ultimate Car Page, https://www.ultimatecarpage.com/spec/7290/Oreca-07-Gibson.html):
+        // 0.340 / 0.355 m on a 0.2286 m rim, from the data's 0.355 m both ends on a 20" rim; the 3D model's front is
+        // 0.342 m, so the data had the rear's size at the front
+        "oreca-07" => Some([
+            TyreSize { width: 0.30, radius: 0.340, rim_radius: 0.2286 },
+            TyreSize { width: 0.31, radius: 0.355, rim_radius: 0.2286 },
+        ]),
         _ => None,
     }
 }

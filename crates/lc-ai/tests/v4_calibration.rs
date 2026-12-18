@@ -567,6 +567,26 @@ fn the_cat04_weighs_and_rolls_as_the_2011_car_on_v4_only() {
 }
 
 #[test]
+fn the_oreca_rolls_on_its_real_tyre_sizes_on_v4_only() {
+    // The Oreca's 30/68-18 front and 31/71-18 rear on 18" rims
+    const CARS: &[(&str, [TyreSize; 2])] = &[
+        ("oreca-07", [TyreSize { width: 0.30, radius: 0.340, rim_radius: 0.2286 }, TyreSize { width: 0.31, radius: 0.355, rim_radius: 0.2286 }]),
+    ];
+    for &(id, sizes) in CARS {
+        assert_eq!(tyre_size(id), Some(sizes), "{id}");
+        let (c, _) = spawned_config(SimWorld::on_flat_ground(), id);
+        for data in c.tyre_compounds.values() {
+            for (g, t) in [&data.front, &data.rear].into_iter().zip(sizes) {
+                assert_eq!((g.width, g.radius, g.rim_radius), (t.width, t.radius, t.rim_radius), "{id}");
+            }
+        }
+        let j = AppliedCalibration::of(Some(id), lc_sim::PhysicsModel::V4).to_json().to_string();
+        assert!(j.contains(r#""tyreSize""#), "{id}: {j}");
+        assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"), "{id}");
+    }
+}
+
+#[test]
 fn a_cars_tyre_radii_are_the_ones_its_physics_runs() {
     let s = "vw-scirocco-gtx";
     let r = TyreSize::marked(185.0, 60.0, 14.0).radius;
