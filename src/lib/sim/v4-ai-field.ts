@@ -215,9 +215,11 @@ export class V4AiField extends AiOpponentField {
     environment: TrackEnvironment,
     cars: readonly V4FieldCar[],
     skill: number,
-    private readonly log: Pick<Console, "info"> = console
+    private readonly log: Pick<Console, "info"> = console,
+    /** The field's seed (its grid, its dice: `AiOpponentFieldOptions.seed`); unset, it draws one */
+    seed?: number
   ) {
-    super(v4Track, v4Player, drivers, environment, { skill, peers: cars });
+    super(v4Track, v4Player, drivers, environment, { skill, peers: cars, ...(seed !== undefined ? { seed } : {}) });
     this.sendDrivers();
     const vehicle = v4Player.vehicleId;
     if (vehicle && link.measureLap) {
