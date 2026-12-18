@@ -80,6 +80,13 @@ pub trait GroundQuery {
         false
     }
 
+    /// Whether the road's micro-texture (`lc_sim::road_texture`, and a circuit's slab profile) lies on this ground under
+    /// the tyres and the plank. Every ground the game drives on has it; a test rig's ideal plank (a flat-track tyre
+    /// tester's belt) says no.
+    fn micro_texture(&self) -> bool {
+        true
+    }
+
     /// `query` for up to [`GROUND_QUERY_MANY_MAX`] nearby points at once, for a
     /// ground that can share work between them: `min(xs, zs, outs)` points, at
     /// most [`GROUND_QUERY_MANY_MAX`]. Bit i of the mask is set when point i has

@@ -593,7 +593,11 @@ impl VehiclePhysics {
                 continue;
             }
             let profile = if hit.surface == SurfaceKind::Pitlane { None } else { self.road_profile };
-            let texture_m = road_texture_height_m(p.x, p.z, PLANK_OUTLINE_TEXTURE_HALF_LENGTH_M, None, profile, 1.0);
+            let texture_m = if ground.micro_texture() {
+                road_texture_height_m(p.x, p.z, PLANK_OUTLINE_TEXTURE_HALF_LENGTH_M, None, profile, 1.0)
+            } else {
+                0.0
+            };
             let clear_m = p.y - (hit.height + texture_m);
             let log = &mut self.outline_log;
             if clear_m < log.min_clear_m[k] {
