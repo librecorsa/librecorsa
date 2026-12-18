@@ -40,6 +40,7 @@
 //! | bmw-m6-gt3 | ×1.15 | ×1.00 | 4600 | 4046 |
 //! | oreca-07 | config's | config's | 5500 | 3900 |
 //! | f1-2007 | config's | config's | 5000 | 4200 |
+//! | ligier-jsp4 | config's | config's | 5790 | 3045 |
 //!
 //! The scales put each car's limit lap 0.5–1.5 % under the real IMSA qualifying pole of its class, on the mean of
 //! Sebring, Watkins Glen, Road America and VIR. The Oreca's is fitted to its lap ratio to the AMG instead (below).
@@ -67,6 +68,8 @@
 //! | f1-2007 | 605 | 680 |
 //! | liana | 1130 | 1250 |
 //! | vw-scirocco-gtx | 963 | 1020 |
+//! | cat04 | 304 | 319 |
+//! | porsche-934-rsr | 1195 | 1165 |
 //!
 //! The Porsche 911 RSR's 1325 kg is already its 2019 IMSA weight with the driver.
 //!
@@ -92,6 +95,7 @@
 //! | ka100 | ×1.096 | 16.2 (22 hp, dealers and press) | config's | 14.8 kW |
 //! | chaparral-2d | ×1.108 | 313.2 (420 hp, the car's museum) | config's | 282.7 kW |
 //! | oreca-07 | ×0.959 | 400.0 (the ACO and FIA's LMP2 limit since 2021) | config's | 417.0 kW |
+//! | nissan-r32-jtcc | ×1.048 | 397.2 at 7600 (the maker's 405 kW at 7600 and 490 Nm at 6000 disagree; split) | config's | 379.0 kW at 7600 |
 //!
 //! The Suzuki Liana's is **this model's own fit** (17 Dec 2026) to its published figures, the 1.6 sedan of 2004–07
 //! with the 5-speed manual: 78 kW, 0–100 km/h in 11.7 s, 175 km/h, kerb weight 1125 kg [cars-data.com, "Suzuki
@@ -124,6 +128,13 @@
 //! the data's: the locked axle costs it 20–25 % (1.45–1.52 g on an open differential) because V4's steer jacking
 //! leaves the inside rear with about 30 % of the axle's load in a steady turn, where a kart lifts it; the tyres' window
 //! is worth 1–3 %.
+//!
+//! Its tyres ([`tyre_size`], 18 Dec) are the Kenda K404s its wheel inertias were computed on, 0.1335 / 0.145 m from the
+//! data's 0.130 / 0.136. On the data's 8.4 final drive the engine then turns 57.3–58.2 rad/s per m/s from 14 to 26 m/s
+//! (61.0–62.1 on the data's), against the log's median of 58.9 (55.6–64.2, wheelspin included), and the kart tops out
+//! at 106.0 km/h on the 16,000 rpm limit (99.7 on the data's) against the log's 107.7 km/h (99.5th percentile). Its
+//! full-throttle drive from 8 m/s on flat ground at 14 / 17 / 20 / 23 / 26 m/s goes from 0.346 / 0.365 / 0.273 / 0.195 /
+//! 0.134 g to 0.300 / 0.338 / 0.278 / 0.211 / 0.138 g (this measure, not the one above).
 //!
 //! **Aero kit** ([`aero_kit`], applied by [`apply_grip_and_brakes`]): one more element on the config's wings, which follows
 //! the rear package and the rear wing clicks and adds a fixed lift and drag from the `balanced` package up; the `low`
@@ -164,6 +175,9 @@
 //! The mean is 0.003 slow of the real one's; Sebring sits 0.001 quick of its window and Watkins Glen 0.002 slow, which
 //! no grip factor closes together, as before.
 //!
+//! Both tables were measured on the data's 0.355 m front tyre. The real 30/68-18's 0.340 m ([`tyre_size`], 18 Dec)
+//! has not been re-run on them; on the same 5500 Nm it brakes the fronts 4 % harder.
+//!
 //! The F1 2007's is **this model's own fit** (17 Dec 2026) to the 2007 Q2 bests (Monaco 75.431 s, Istanbul 86.936 s),
 //! on the supersoft with 15 kg of fuel at ρ 1.16. On its config (680 kg, 4200 Nm) the limit lap is 4.5 % (Monaco) and
 //! 6.6 % (Istanbul) slow of them, on the TS model about as much: the car's data, not V4's. The fit:
@@ -194,15 +208,12 @@
 //! | Car | Lap V4/TS | Top speed V4, TS (km/h) | Real reference |
 //! |---|---|---|---|
 //! | mtr-496r | +0.43 % | 298.8, 298.8 | none |
-//! | nissan-r32-jtcc | +0.30 % | 303.6, 303.5 | none |
 //! | nissan-r33-jgtc | +0.21 % | 272.9, 273.0 | none |
 //! | copa-montana | +0.13 % | 243.7, 243.6 | none |
 //! | audi-r8-hit | +0.01 % | 314.9, 315.0 | none |
 //! | vanwall-680 | +0.49 % | 340.9, 340.8 | WEC Sebring 2023, met |
 //! | nissan-gtr-gt1 | +0.41 % | 269.4, 269.4 | none |
 //! | mx5-gt4 | +0.20 % | 258.2, 258.2 | none |
-//! | porsche-934-rsr | −0.18 % | 305.3, 305.3 | none |
-//! | cat04 | +0.02 % | 108.1, 108.1 | none |
 //! | f12026-car | +0.12 % | 301.2, 301.4 | none |
 //!
 //! The one with a reference, the Vanwall 680, meets it: at Sebring in 2023 WEC qualifying it ran 1.020 times the best
@@ -235,6 +246,19 @@
 //! 0.0095·(v/100)²)/p` (v in km/h, p in bar; Engineering ToolBox, its constants unsourced, so not applied), is about
 //! 0.030 there at 2 bar, enough to take most of the 2.9 %. The second is the driveline's fixed 0.92, which has no loss
 //! growing with speed.
+//!
+//! **Tyre construction** ([`tyre_construction`]): how a car's tyres are built sets V4's belt mass where the tyre's own
+//! mass is not known ([`tyre_mass_kg`]), at its type's mass per square metre of tread and sidewall
+//! ([`lc_sim::v4::belt::TyreConstruction`]: radial slick 10.0, F1 slick 8.5, bias-ply 9.0, treaded 11.5 kg/m²). By
+//! class and era: racing moved from bias-ply to radial from the late 1970s (F1 in the early 1980s, sports and touring
+//! cars through the 1980s):
+//!
+//! | Construction | Cars |
+//! |---|---|
+//! | bias-ply slick | bmw-m1-procar (1979-80 Procar), porsche-934-rsr (1976 Group 4), chaparral-2d, chaparral-2d-67 (1966-67 racing cross-plies), ka100 (kart slicks; its own masses rule) |
+//! | F1 slick | f1-2007, lc25, lc26, f12026-car |
+//! | treaded | vw-scirocco-gtx (185/60 R14), liana (a road car) |
+//! | radial slick | every other car (cat04: the 2011 car's 205/55 R13 radials), and a car not known |
 //!
 //! **Not at parity, held**: the Pagani Zonda C12R (zonda-c12r), 1.2-1.8 % slower than the TS model driven and 1.4 % on
 //! the limit lap, because V4's auto shift goes from 3rd to 5th back to back near 172 km/h where the TS model holds 4th
@@ -297,6 +321,8 @@ pub struct AppliedCalibration {
     pub rotating_inertia: Option<RotatingInertia>,
     /// Each front and each rear tyre's own mass (kg), V4's belt its share ([`tyre_mass_kg`]).
     pub tyre_mass_kg: Option<[f64; 2]>,
+    /// How its tyres are built ([`tyre_construction`]); every identified car has one, so it is no value applied.
+    pub tyre_construction: Option<lc_sim::v4::belt::TyreConstruction>,
     /// `gearbox.gears.upshift_rpm`.
     pub upshift_rpm: Option<f64>,
     /// The car was checked on V4 against the TS model and needs nothing ([`ts_parity`]).
@@ -324,6 +350,7 @@ impl AppliedCalibration {
                 tyre_size: tyre_size(id),
                 rotating_inertia: rotating_inertia(id),
                 tyre_mass_kg: tyre_mass_kg(id),
+                tyre_construction: Some(tyre_construction(id)),
                 upshift_rpm: upshift_rpm(id),
                 ts_parity: ts_parity(id),
             },
@@ -347,7 +374,7 @@ impl AppliedCalibration {
     /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, loadCurve: {kneeN, exponent},
     /// brakeTorqueNm, cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale, crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
-    /// rear], upshiftRpm, tsParity}`, a value not applied as `null`. `tsParity` is
+    /// rear], tyreConstruction, upshiftRpm, tsParity}`, a value not applied as `null`. `tsParity` is
     /// true for a car checked at the TS model's pace with nothing applied, so `calibrated: false` there is a result.
     #[must_use]
     pub fn to_json(&self) -> lc_sim::serde_json::Value {
@@ -374,6 +401,7 @@ impl AppliedCalibration {
             "tyreSize": self.tyre_size.map(|t| t.map(|s| lc_sim::serde_json::json!({"width": s.width, "radius": s.radius, "rimRadius": s.rim_radius}))),
             "rotatingInertia": self.rotating_inertia.map(|r| lc_sim::serde_json::json!({"wheelFront": r.wheel_front, "wheelRear": r.wheel_rear, "engine": r.engine})),
             "tyreMassKg": self.tyre_mass_kg,
+            "tyreConstruction": self.tyre_construction.map(lc_sim::v4::belt::TyreConstruction::as_str),
             "upshiftRpm": self.upshift_rpm,
             "tsParity": self.ts_parity,
         })
@@ -532,6 +560,13 @@ pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
         // With its kit's load the config's 4200 Nm stopped it on torque from 250 km/h (4.72 g at full pedal); 5000 Nm
         // gives 4.92 g there, and more torque no more. Part of its fit (the module's **Aero kit**)
         "f1-2007" => Some(5000.0),
+        // What its hardware makes, 3.3 kNm at each front corner at full pedal, over the front's 0.57 share. Ligier gives
+        // 355 × 32 mm discs and 6-piston LMP3 calipers front and rear (technical sheet,
+        // https://ligierautomotive.com/en/vehicles/sports-prototypes/ligier-js-p4); the pistons aren't published, so a
+        // GT 6-piston's 30/34/38 mm (27.5 cm² a side) at 80 bar, a race pad's μ 0.5 on both faces, at 0.150 m (the
+        // disc's radius less half the pad): 2 × 0.5 × 8 MPa × 2.75e-3 m² × 0.150 m ≈ 3.3 kNm. The config's 3045 Nm
+        // (1.74 kNm a front corner) stopped it on torque, not grip, from 150 km/h
+        "ligier-jsp4" => Some(3300.0 / 0.57),
         _ => None,
     }
 }
@@ -563,6 +598,13 @@ pub fn chassis_mass_kg(car_id: &str) -> Option<f64> {
         // Scirocco 1.8 16V GTX 08/85–12/88, https://www.adac.de/rund-ums-fahrzeug/autokatalog/marken-modelle/vw/scirocco/ii/251956),
         // less that fuel at 0.745 kg/l: 963 kg; the config's 1020 is 57 kg over it
         "vw-scirocco-gtx" => Some(963.0),
+        // ETSEIB Motorsport's 2011 CAT04 weighed 297 kg with a 68 kg driver (Formula Student Germany, team page, the
+        // 2011 table, https://www.formulastudent.de/teams/fsc/details/tid/158), so 229 kg, and a 75 kg driver
+        "cat04" => Some(229.0 + 75.0),
+        // Group 4's minimum for the 934, 1120 kg (Porsche Newsroom, "Porsche and turbo technology in motorsport",
+        // https://newsroom.porsche.com/en/press-kits/50-years-porsche-turbo/Porsche-and-turbo-technology-in-motorsport--from-pioneer-to-world-champion.html),
+        // and a 75 kg driver; the config's 1165 is 30 kg under it
+        "porsche-934-rsr" => Some(1120.0 + 75.0),
         _ => None,
     }
 }
@@ -663,6 +705,13 @@ pub fn power_scale(car_id: &str) -> Option<f64> {
         // https://lemans.org/en/news/aco/lmp2-performance-level-refined-54970), against its data's 417.0 kW peak at
         // 8500 rpm, so 399.9 kW. Its lap fit (the module's **Oreca**) was made at the data's 417 kW
         "oreca-07" => Some(0.959),
+        // The Group A car's 550 PS (405 kW) at 7600 rpm and 50 kgm (490 Nm) at 6000, Nissan's own figures for the No. 12
+        // Calsonic car of 1990 (Nissan Heritage Collection No. 249,
+        // https://www.nissan-global.com/EN/HERITAGE_COLLECTION/249_skyline_gt-r.html; No. 327, the 1991 Spa car, gives
+        // the same). They contradict each other (405 kW at 7600 rpm is 509 Nm, over the 490 Nm maximum), so no one
+        // scale meets both on its data's 379.0 kW at 7600 and 477 Nm at 6000: ×1.048 splits the gap, 397 kW (−2 %)
+        // and 500 Nm (+2 %)
+        "nissan-r32-jtcc" => Some(1.048),
         _ => None,
     }
 }
@@ -724,6 +773,27 @@ pub fn tyre_size(car_id: &str) -> Option<[TyreSize; 2]> {
         // 08/85–12/88, https://www.adac.de/rund-ums-fahrzeug/autokatalog/marken-modelle/vw/scirocco/ii/251956); the
         // data's 195 tyre of 0.2475 m on a 0.19 m rim is no size the car had, and 14 % small
         "vw-scirocco-gtx" => Some([TyreSize::marked(185.0, 60.0, 14.0); 2]),
+        // 265/700-18 on 10J × 18 at both ends, the Group A car's (Nissan Heritage Collection No. 249 and No. 327):
+        // 0.350 m on a 0.2286 m rim, from the data's 0.342 m on a 19" rim, so its gearing is 2.3 % longer
+        "nissan-r32-jtcc" => Some([TyreSize { width: 0.265, radius: 0.350, rim_radius: 0.2286 }; 2]),
+        // Pirelli 205×55 R13 at both ends, the 2011 car's (Formula Student Germany, team page, the 2011 table,
+        // https://www.formulastudent.de/teams/fsc/details/tid/158), from the data's 20.5×7.0-13 bias slick on a 15" rim
+        "cat04" => Some([TyreSize::marked(205.0, 55.0, 13.0); 2]),
+        // 30/68-18 front on 12.5 × 18 and 31/71-18 rear on 13 × 18, the LMP2 car's (TDS Racing, the team's car page,
+        // https://www.tdsracing.fr/en/voitures; Ultimate Car Page, https://www.ultimatecarpage.com/spec/7290/Oreca-07-Gibson.html):
+        // 0.340 / 0.355 m on a 0.2286 m rim, from the data's 0.355 m both ends on a 20" rim; the 3D model's front is
+        // 0.342 m, so the data had the rear's size at the front
+        "oreca-07" => Some([
+            TyreSize { width: 0.30, radius: 0.340, rim_radius: 0.2286 },
+            TyreSize { width: 0.31, radius: 0.355, rim_radius: 0.2286 },
+        ]),
+        // Kenda K404 10x4.50-5 front and 11x7.10-5 rear, 267 and 290 mm across on 5" rims (Bohnenkamp, the
+        // distributor, linked at [`rotating_inertia`], whose wheel inertias are computed on these): 0.1335 / 0.145 m,
+        // from the data's 0.130 / 0.136 m. The data's tread widths, 0.13 / 0.20 m, are kept
+        "ka100" => Some([
+            TyreSize { width: 0.13, radius: 0.1335, rim_radius: 0.0635 },
+            TyreSize { width: 0.20, radius: 0.145, rim_radius: 0.0635 },
+        ]),
         _ => None,
     }
 }
@@ -768,14 +838,26 @@ pub fn rotating_inertia(car_id: &str) -> Option<RotatingInertia> {
 }
 
 /// Car `car_id`'s tyres' own masses (kg), each front and each rear, on every compound: V4's belt is its share of the
-/// tyre, out of the wheel's spin inertia, in place of a racing slick's mass for the tyre's area.
+/// tyre, out of the wheel's spin inertia, in place of its construction's mass for the tyre's area ([`tyre_construction`]).
 #[must_use]
 pub fn tyre_mass_kg(car_id: &str) -> Option<[f64; 2]> {
     match physics_model(car_id) {
         // The KA100's Kenda K404 10x4.50-5 and 11x7.10-5, 1.23 and 2.04 kg (the distributor's, linked at
-        // [`rotating_inertia`]); the slick's 8.5 kg/m² made them 1.6 and 2.2 kg
+        // [`rotating_inertia`]); a bias-ply slick's 9.0 kg/m² would make them 1.7 and 2.3 kg
         "ka100" => Some([1.23, 2.04]),
         _ => None,
+    }
+}
+
+/// How car `car_id`'s tyres are built (see the module's table): a radial slick unless listed.
+#[must_use]
+pub fn tyre_construction(car_id: &str) -> lc_sim::v4::belt::TyreConstruction {
+    use lc_sim::v4::belt::TyreConstruction;
+    match physics_model(car_id) {
+        "bmw-m1-procar" | "porsche-934-rsr" | "chaparral-2d" | "chaparral-2d-67" | "ka100" => TyreConstruction::BiasSlick,
+        "f1-2007" | "lc25" | "lc26" | "f12026-car" => TyreConstruction::F1Slick,
+        "vw-scirocco-gtx" | "liana" => TyreConstruction::Treaded,
+        _ => TyreConstruction::RadialSlick,
     }
 }
 
@@ -817,14 +899,11 @@ pub fn ts_parity(car_id: &str) -> bool {
         physics_model(car_id),
         // TS parity, no real reference: this model's own check against the TS model, not a fit to the car
         "mtr-496r"
-            | "nissan-r32-jtcc"
             | "nissan-r33-jgtc"
             | "copa-montana"
             | "audi-r8-hit"
             | "nissan-gtr-gt1"
             | "mx5-gt4"
-            | "porsche-934-rsr"
-            | "cat04"
             | "f12026-car"
             // TS parity, and its real reference (WEC Sebring 2023 qualifying) met
             | "vanwall-680"

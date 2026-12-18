@@ -374,6 +374,19 @@
     },
     "discStartTempC": 195,
     "garageDiscTempC": 35,
+    "discGeometry": {
+      "front": {
+        "diameterMm": 380,
+        "thicknessMm": 36,
+        "vented": true,
+        "duct": 0
+      },
+      "rear": {
+        "diameterMm": 355,
+        "thicknessMm": 32,
+        "vented": true
+      }
+    },
     "handbrakeTorqueNm": 0,
     "discThicknessMm": {
       "front": 32,

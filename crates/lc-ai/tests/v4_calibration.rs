@@ -2,12 +2,13 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_torque_nm, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
+use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_torque_nm, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
 use lc_ai::MAX_GRID_CARS;
 use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
 use lc_sim::vehicle::FFB_REFERENCE_NM;
 use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26, builtin_car};
+use lc_sim::v4::belt::TyreConstruction;
 use lc_sim::v4::thermal_v4::CureParams;
 
 /// The AMG's V4 mass with the driver and no fuel: IMSA's GTD balance-of-performance weight and an 80 kg driver.
@@ -382,7 +383,16 @@ fn the_published_power_cars_run_it_on_v4_only() {
         let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
         let (c, _) = spawned_config(SimWorld::on_flat_ground(), id);
         assert_eq!(c.engine.power_curve, plain.engine.power_curve.iter().map(|p| [p[0], p[1] * k]).collect::<Vec<_>>(), "{id}");
-        assert_eq!((c.chassis.total_mass_kg, c.aero.drag, &c.tyre_compounds), (plain.chassis.total_mass_kg, plain.aero.drag, &plain.tyre_compounds), "{id}");
+        // The kart's on its tyres' real size ([`tyre_size`]), the others' on the config's
+        let mut tyres = plain.tyre_compounds.clone();
+        if let Some(sizes) = tyre_size(id) {
+            for data in tyres.values_mut() {
+                for (g, t) in [&mut data.front, &mut data.rear].into_iter().zip(sizes) {
+                    (g.width, g.radius, g.rim_radius) = (t.width, t.radius, t.rim_radius);
+                }
+            }
+        }
+        assert_eq!((c.chassis.total_mass_kg, c.aero.drag, &c.tyre_compounds), (plain.chassis.total_mass_kg, plain.aero.drag, &tyres), "{id}");
         // The kart's wheels and engine, the others' the config's
         let r = rotating_inertia(id).map_or((plain.chassis.wheel_inertia_front, plain.chassis.wheel_inertia_rear, plain.engine.inertia), |r| (r.wheel_front, r.wheel_rear, r.engine));
         assert_eq!((c.chassis.wheel_inertia_front, c.chassis.wheel_inertia_rear, c.engine.inertia), r, "{id}");
@@ -453,16 +463,13 @@ fn the_orecas_tyre_holds_its_grip_past_4_kn_on_v4_only() {
 }
 
 /// The cars checked on V4 against the TS model with nothing needed (the module's **TS parity, no factor**).
-const TS_PARITY: [&str; 11] = [
+const TS_PARITY: [&str; 8] = [
     "mtr-496r",
-    "nissan-r32-jtcc",
     "nissan-r33-jgtc",
     "copa-montana",
     "audi-r8-hit",
     "nissan-gtr-gt1",
     "mx5-gt4",
-    "porsche-934-rsr",
-    "cat04",
     "f12026-car",
     "vanwall-680",
 ];
@@ -494,4 +501,126 @@ fn the_ts_parity_cars_get_nothing_and_say_so() {
     // The readout of a car registered under one of them
     let readout = driven(Some("mtr-496r")).1;
     assert!(readout.contains(r#""calibrated":false"#) && readout.contains(r#""tsParity":true"#), "{readout}");
+}
+
+#[test]
+fn every_car_runs_its_tyres_construction_on_v4() {
+    use TyreConstruction::{BiasSlick, F1Slick, RadialSlick, Treaded};
+    let fleet: [(&str, TyreConstruction); 30] = [
+        ("amg-gt3", RadialSlick), ("aston-vantage-gte", RadialSlick), ("audi-r8-hit", RadialSlick), ("bmw-m1-procar", BiasSlick),
+        ("bmw-m6-gt3", RadialSlick), ("cat04", RadialSlick), ("chaparral-2d", BiasSlick), ("chaparral-2d-67", BiasSlick),
+        ("copa-montana", RadialSlick), ("f1-2007", F1Slick), ("f12026-car", F1Slick), ("ferrari-488-gte", RadialSlick),
+        ("ka100", BiasSlick), ("lc-gt3", RadialSlick), ("lc-lmdh", RadialSlick), ("lc25", F1Slick), ("lc26", F1Slick),
+        ("liana", Treaded), ("ligier-jsp4", RadialSlick), ("mtr-496r", RadialSlick), ("mx5-gt4", RadialSlick),
+        ("nissan-gtr-gt1", RadialSlick), ("nissan-r32-jtcc", RadialSlick), ("nissan-r33-jgtc", RadialSlick), ("oreca-07", RadialSlick),
+        ("porsche-911-rsr", RadialSlick), ("porsche-934-rsr", BiasSlick), ("vanwall-680", RadialSlick), ("vw-scirocco-gtx", Treaded),
+        ("zonda-c12r", RadialSlick),
+    ];
+    for (id, kind) in fleet {
+        assert_eq!(tyre_construction(id), kind, "{id}");
+    }
+    assert_eq!((tyre_construction("unlisted"), tyre_construction("bmw-m4-gt3")), (RadialSlick, RadialSlick));
+    assert_eq!([RadialSlick, F1Slick, BiasSlick, Treaded].map(TyreConstruction::areal_density_kg_m2), [10.0, 8.5, 9.0, 11.5]);
+    // Carried onto the car on V4 (a registered car by its id), as the readout's own value, which applies nothing
+    for (id, kind) in [("liana", Treaded), ("unlisted", RadialSlick)] {
+        let mut w = SimWorld::on_flat_ground();
+        let cfg = builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json;
+        w.register_car_config_json(70, &format!(r#"{{"config": {cfg}, "carId": "{id}"}}"#)).unwrap();
+        w.spawn_car(0, 70, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+        assert_eq!(w.cars()[0].vehicle.v4_tyre_construction, kind, "{id}");
+    }
+    let j = AppliedCalibration::of(Some("unlisted"), lc_sim::PhysicsModel::V4).to_json().to_string();
+    assert!(j.contains(r#""tyreConstruction":"radialSlick""#) && j.contains(r#""calibrated":false"#), "{j}");
+    let j = AppliedCalibration::of(Some("liana"), lc_sim::PhysicsModel::V3).to_json().to_string();
+    assert!(j.contains(r#""tyreConstruction":null"#), "{j}");
+}
+
+#[test]
+fn the_ligier_brakes_with_what_its_hardware_makes_on_v4_only() {
+    // 3.3 kNm at each front corner over the front's 0.57 share
+    assert_eq!(brake_torque_nm("ligier-jsp4"), Some(3300.0 / 0.57));
+    let (c, _) = spawned_config(SimWorld::on_flat_ground(), "ligier-jsp4");
+    assert_eq!(c.brakes.max_torque_nm, 3300.0 / 0.57);
+    assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "ligier-jsp4"), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
+}
+
+#[test]
+fn the_r32_runs_its_makers_split_power_and_its_group_a_tyres_on_v4_only() {
+    let id = "nissan-r32-jtcc";
+    let tyre = TyreSize { width: 0.265, radius: 0.350, rim_radius: 0.2286 };
+    assert_eq!((power_scale(id), tyre_size(id), ts_parity(id), chassis_mass_kg(id)), (Some(1.048), Some([tyre; 2]), false, None));
+    let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
+    let (c, _) = spawned_config(SimWorld::on_flat_ground(), id);
+    assert_eq!(c.engine.power_curve, plain.engine.power_curve.iter().map(|p| [p[0], p[1] * 1.048]).collect::<Vec<_>>());
+    for data in c.tyre_compounds.values() {
+        for g in [&data.front, &data.rear] {
+            assert_eq!((g.width, g.radius, g.rim_radius), (0.265, 0.350, 0.2286));
+        }
+    }
+    assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
+}
+
+#[test]
+fn the_cat04_weighs_and_rolls_as_the_2011_car_on_v4_only() {
+    let tyre = TyreSize::marked(205.0, 55.0, 13.0);
+    assert_eq!((chassis_mass_kg("cat04"), tyre_size("cat04"), ts_parity("cat04")), (Some(304.0), Some([tyre; 2]), false));
+    // 205/55 R13: 0.11275 m of sidewall over a 0.1651 m rim radius
+    assert!((tyre.radius - 0.27785).abs() < 1e-12 && (tyre.rim_radius - 0.1651).abs() < 1e-12 && (tyre.width - 0.205).abs() < 1e-12);
+    let (c, _) = spawned_config(SimWorld::on_flat_ground(), "cat04");
+    assert_eq!(c.chassis.total_mass_kg, 304.0);
+    for data in c.tyre_compounds.values() {
+        assert_eq!((data.front.radius, data.rear.radius), (tyre.radius, tyre.radius));
+    }
+    assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "cat04"), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
+}
+
+#[test]
+fn the_oreca_and_the_kart_roll_on_their_real_tyre_sizes_on_v4_only() {
+    // The Oreca's 30/68-18 front and 31/71-18 rear on 18" rims; the kart's Kenda K404 10x4.50-5 and 11x7.10-5, 267 and
+    // 290 mm across on 5" rims, at the data's tread widths
+    const CARS: &[(&str, [TyreSize; 2])] = &[
+        ("oreca-07", [TyreSize { width: 0.30, radius: 0.340, rim_radius: 0.2286 }, TyreSize { width: 0.31, radius: 0.355, rim_radius: 0.2286 }]),
+        ("ka100", [TyreSize { width: 0.13, radius: 0.1335, rim_radius: 0.0635 }, TyreSize { width: 0.20, radius: 0.145, rim_radius: 0.0635 }]),
+    ];
+    for &(id, sizes) in CARS {
+        assert_eq!(tyre_size(id), Some(sizes), "{id}");
+        let (c, _) = spawned_config(SimWorld::on_flat_ground(), id);
+        for data in c.tyre_compounds.values() {
+            for (g, t) in [&data.front, &data.rear].into_iter().zip(sizes) {
+                assert_eq!((g.width, g.radius, g.rim_radius), (t.width, t.radius, t.rim_radius), "{id}");
+            }
+        }
+        let j = AppliedCalibration::of(Some(id), lc_sim::PhysicsModel::V4).to_json().to_string();
+        assert!(j.contains(r#""tyreSize""#), "{id}: {j}");
+        assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"), "{id}");
+    }
+}
+
+#[test]
+fn the_934_weighs_its_group_4_minimum_with_a_driver_on_v4_only() {
+    assert_eq!((chassis_mass_kg("porsche-934-rsr"), ts_parity("porsche-934-rsr")), (Some(1195.0), false));
+    let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
+    let (c, _) = spawned_config(SimWorld::on_flat_ground(), "porsche-934-rsr");
+    let m = 1195.0 / plain.chassis.total_mass_kg;
+    assert_eq!(c.chassis.total_mass_kg, 1195.0);
+    assert_eq!([c.chassis.inertia.pitch, c.chassis.inertia.roll, c.chassis.inertia.yaw], [plain.chassis.inertia.pitch * m, plain.chassis.inertia.roll * m, plain.chassis.inertia.yaw * m]);
+    assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "porsche-934-rsr"), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
+}
+
+#[test]
+fn a_cars_tyre_radii_are_the_ones_its_physics_runs() {
+    let s = "vw-scirocco-gtx";
+    let r = TyreSize::marked(185.0, 60.0, 14.0).radius;
+    let cfg = builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json;
+    let base = CarPhysicsConfig::from_json_str(cfg).unwrap();
+    let data = base.tyre_compounds.values().next().unwrap();
+    let plain = [data.front.radius, data.rear.radius];
+    for (mut w, want) in [(SimWorld::on_flat_ground(), [r, r]), (SimWorld::on_flat_ground_v3(), plain)] {
+        assert_eq!(w.tyre_radii_m(0), None);
+        w.register_car_config_json(70, &format!(r#"{{"config": {cfg}, "carId": "{s}"}}"#)).unwrap();
+        w.spawn_car(0, 70, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+        assert_eq!(w.tyre_radii_m(0), Some(want));
+        assert_eq!(w.tyre_radii_m(1), None);
+    }
+    assert!(plain != [r, r], "{plain:?}");
 }

@@ -101,6 +101,24 @@ config_struct! {
 }
 
 config_struct! {
+    /// One axle's brake disc for V4's iron-disc heat model (`BrakeDiscSize`).
+    pub struct BrakeDiscSize {
+        pub diameter_mm: f64,
+        pub thickness_mm: f64,
+        pub vented: bool,
+        pub duct: Option<f64>,
+    }
+}
+
+config_struct! {
+    /// The discs' size, front and rear (`BrakeDiscGeometry`).
+    pub struct BrakeDiscGeometry {
+        pub front: BrakeDiscSize,
+        pub rear: BrakeDiscSize,
+    }
+}
+
+config_struct! {
     /// The brakes (`BrakesData`).
     pub struct BrakesData {
         pub max_torque_nm: f64,
@@ -116,6 +134,7 @@ config_struct! {
         pub disc_thickness_mm: Option<DiscThickness>,
         pub rear_duct_share: Option<f64>,
         pub duct_share: Option<f64>,
+        pub disc_geometry: Option<BrakeDiscGeometry>,
         pub migration: Option<BrakeMigration>,
     }
 }

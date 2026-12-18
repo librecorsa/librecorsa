@@ -28,6 +28,9 @@
 //!   `self_steer_strength`, `damping_strength`, `speed_sensitivity`, `slip_limit_margin`, `max_self_steer_angle_deg`,
 //!   the keyboard's `rise_scale`, `return_scale`, `sensitivity`, the pad's `steering_rate`).
 //!
+//! On V4 a keyboard whose self-steer slider the flat form leaves unset takes [`V4_KEYBOARD_SELF_STEER_STRENGTH`], not
+//! the slider's 0.5 (V3 keeps 0.5). The web's form carries the assist already resolved, so its default is the page's.
+//!
 //! `abs_levels` is the car's own ABS table, which only the autopilot reads: it is checked and kept, and the driver's ABS
 //! stays on the one scale, as in the TS.
 
@@ -276,6 +279,12 @@ pub struct DeviceAssistTuning {
     pub max_self_steer_angle_deg: f64,
 }
 
+/// The keyboard's self-steer slider when the player leaves it unset, on V4 only: 0.7, not the slider's 0.5. Once a key
+/// is let go the self-steer is the car's only countersteer, and on V4's tyres a car running past the peak at its real
+/// weight (the Porsche 934 RSR at its Group 4 1195 kg, held at 180 km/h) needs 0.7 to come back straight; across the
+/// fleet 0.7 fails no held turn and costs at most 1 % of the steady yaw on turn-in.
+pub const V4_KEYBOARD_SELF_STEER_STRENGTH: f64 = 0.7;
+
 impl Default for DeviceAssistTuning {
     fn default() -> Self {
         Self { self_steer_strength: 0.5, damping_strength: 0.5, speed_sensitivity: 0.5, slip_limit_margin: 0.0, max_self_steer_angle_deg: 25.0 }
@@ -488,6 +497,10 @@ pub struct DriverAidsConfig {
     pub keyboard: KeyboardAssist,
     /// The car's keyboard curve (`None`: `DEFAULT_KEYBOARD_STEER`).
     pub keyboard_steer: Option<KeyboardSteerProfile>,
+    /// The keyboard's sliders when its self-steer was left unset (the flat form without
+    /// `keyboard_tuning.self_steer_strength`, or no JSON): on a V4 car the keyboard assist is resolved from these with
+    /// [`V4_KEYBOARD_SELF_STEER_STRENGTH`]. `None` when the player set it, or the web's form sent the assist resolved.
+    pub keyboard_unset_self_steer: Option<DeviceAssistTuning>,
 }
 
 impl Default for DriverAidsConfig {
@@ -514,6 +527,7 @@ impl Default for DriverAidsConfig {
             controller: ControllerAssist { assist: t.resolve(false), steering_rate: 1.0, pad_yaw_steady: 0.0, pad_return_ratio: 1.0 },
             keyboard: KeyboardAssist { assist: t.resolve(true), rise_scale: 1.0, return_scale: 1.0, sensitivity: 1.0 },
             keyboard_steer: None,
+            keyboard_unset_self_steer: Some(t),
         }
     }
 }
@@ -748,6 +762,7 @@ impl DriverAidsConfig {
                 };
             }
             if let Some(k) = s.obj("keyboard")? {
+                self.keyboard_unset_self_steer = None;
                 self.keyboard = KeyboardAssist {
                     assist: resolved_assist(&k, self.keyboard.assist)?,
                     rise_scale: k.num_or("rise_scale", self.keyboard.rise_scale)?,
@@ -802,7 +817,9 @@ impl DriverAidsConfig {
         // The keyboard: the sliders, then the ramp (the player's times, or the scales outright), then the car's curve
         let kt = top.obj("keyboard_tuning")?;
         let ks = top.obj("keyboard_steer")?;
-        let mut kb = KeyboardAssist { assist: kt.as_ref().map(slider_tuning).transpose()?.unwrap_or_default().resolve(true), ..self.keyboard };
+        let kb_sliders = kt.as_ref().map(slider_tuning).transpose()?.unwrap_or_default();
+        self.keyboard_unset_self_steer = if kt.as_ref().is_some_and(|t| t.has("self_steer_strength")) { None } else { Some(kb_sliders) };
+        let mut kb = KeyboardAssist { assist: kb_sliders.resolve(true), ..self.keyboard };
         if let Some(s) = ks.as_ref() {
             let (rise, ret, _) = keyboard_ramp_scales(s.num_or("base_rise_s", KB_STEER_RISE_S)?, s.num_or("base_return_s", KB_STEER_RETURN_S)?, 1.0);
             kb.rise_scale = rise;
@@ -1322,7 +1339,12 @@ pub struct DriverAids {
 impl DriverAids {
     /// The layer for `config` on `v`, from rest (`afterPlacement`'s part), and its gearbox automation onto the car.
     #[must_use]
-    pub fn new(config: DriverAidsConfig, v: &mut VehiclePhysics) -> Self {
+    pub fn new(mut config: DriverAidsConfig, v: &mut VehiclePhysics) -> Self {
+        if v.model == PhysicsModel::V4
+            && let Some(t) = config.keyboard_unset_self_steer
+        {
+            config.keyboard.assist = DeviceAssistTuning { self_steer_strength: V4_KEYBOARD_SELF_STEER_STRENGTH, ..t }.resolve(true);
+        }
         let mut a = Self {
             config,
             assist: SteeringAssist::default(),
@@ -2049,5 +2071,38 @@ mod tests {
             assert!(DriverAidsConfig::from_json_str(&json).is_err(), "{bad} was read");
         }
         assert!(DriverAidsConfig::from_json_str(r#"{"enabled":true,"pad_tuning":{"pad_return_ratio":0}}"#).is_err());
+    }
+
+    #[test]
+    fn an_unset_keyboard_self_steer_is_v4s_own_on_v4_only() {
+        let on = |model: PhysicsModel, json: &str| {
+            let mut o = lc_sim::vehicle::VehiclePhysicsOptions::new(lc_sim::config::CarPhysicsConfig::amg_gt3());
+            o.model = model;
+            let mut v = VehiclePhysics::new(o);
+            DriverAids::new(DriverAidsConfig::from_json_str(json).unwrap(), &mut v).config.keyboard.assist
+        };
+        let tuned = |s: f64, damping: f64| DeviceAssistTuning { self_steer_strength: s, damping_strength: damping, ..DeviceAssistTuning::default() }.resolve(true);
+        // Unset (no sliders, or sliders without the self-steer): V4 takes its own, V3 the slider's default; the other
+        // sliders stay the player's
+        for json in [r#"{"enabled":true}"#, r#"{"enabled":true,"keyboard_tuning":{"sensitivity":2}}"#] {
+            assert_eq!(on(PhysicsModel::V4, json), tuned(V4_KEYBOARD_SELF_STEER_STRENGTH, 0.5), "{json}");
+            assert_eq!(on(PhysicsModel::V3, json), tuned(0.5, 0.5), "{json}");
+        }
+        let damped = r#"{"enabled":true,"keyboard_tuning":{"damping_strength":0.9}}"#;
+        assert_eq!(on(PhysicsModel::V4, damped), tuned(V4_KEYBOARD_SELF_STEER_STRENGTH, 0.9));
+        // Set by the player, even to the slider's default: theirs on both
+        for model in [PhysicsModel::V3, PhysicsModel::V4] {
+            assert_eq!(on(model, r#"{"enabled":true,"keyboard_tuning":{"self_steer_strength":0.5}}"#), tuned(0.5, 0.5));
+        }
+        // The web's form: the assist as the page resolved it
+        let web = DriverAidsConfig::from_json_str(
+            r#"{"version":1,"steering":{"keyboard":{"self_steer_response":0.37,"damping_strength":0.37,"countersteer_response":0.2}}}"#,
+        )
+        .unwrap();
+        assert_eq!(web.keyboard_unset_self_steer, None);
+        let mut o = lc_sim::vehicle::VehiclePhysicsOptions::new(lc_sim::config::CarPhysicsConfig::amg_gt3());
+        o.model = PhysicsModel::V4;
+        let mut v = VehiclePhysics::new(o);
+        assert_eq!(DriverAids::new(web.clone(), &mut v).config.keyboard.assist, web.keyboard.assist);
     }
 }

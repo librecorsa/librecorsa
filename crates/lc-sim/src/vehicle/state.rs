@@ -614,6 +614,8 @@ pub struct VehiclePhysics {
     pub brake_start_temp_c: f64,
     pub brake_rear_duct_share: f64,
     pub brake_duct_share: f64,
+    /// V4's iron discs, front and rear (`BrakesData.discGeometry`, else a GT3's); unused on carbon discs and by V3.
+    pub v4_iron_discs: [crate::v4::brake_disc_v4::IronDisc; 2],
     pub dynamic_brake_bias: f64,
     pub live_brake_migration_amount: f64,
     pub diff_entry_level: f64,
@@ -699,8 +701,11 @@ pub struct VehiclePhysics {
     /// V4: the compounds that cure by their own law rather than the default ([`Self::set_v4_cure`]).
     pub v4_cure_by_compound: Vec<(PhysicsTyreCompound, crate::v4::thermal_v4::CureParams)>,
     /// V4: each front and each rear tyre's own mass (kg), where it is known ([`Self::set_v4_tyre_mass_kg`]): its belt
-    /// is its share of it, on every compound (else of a racing slick's mass for the tyre's size).
+    /// is its share of it, on every compound (else of its construction's mass for the tyre's size).
     pub v4_tyre_mass_kg: Option<[f64; 2]>,
+    /// V4: how the tyres are built ([`Self::set_v4_tyre_construction`]), which sets a belt's mass where the tyre's own
+    /// is not known.
+    pub v4_tyre_construction: crate::v4::belt::TyreConstruction,
     pub tyre_index: usize,
     pub inertia_body: Vec3,
     pub dry_inertia_body: Vec3,
@@ -1139,6 +1144,11 @@ impl VehiclePhysics {
         let brake_hydraulics = resolve_brake_hydraulic_params(&cfg.brakes);
         let brake_rear_duct_share = cfg.brakes.rear_duct_share.unwrap_or(1.0);
         let brake_duct_share = cfg.brakes.duct_share.unwrap_or(1.0);
+        let v4_iron_discs = {
+            use crate::v4::brake_disc_v4::{DEFAULT_FRONT, DEFAULT_REAR, IronDisc};
+            let g = cfg.brakes.disc_geometry.as_ref();
+            [IronDisc::new(g.map_or(&DEFAULT_FRONT, |g| &g.front)), IronDisc::new(g.map_or(&DEFAULT_REAR, |g| &g.rear))]
+        };
         let power_steering = ch.power_steering.clone();
         let telemetry = blank_telemetry(compound, performance_mode, ers_energy_j, cfg.ers.ers_max_charge, cfg.ers.ers_max_deploy);
 
@@ -1248,6 +1258,7 @@ impl VehiclePhysics {
             brake_start_temp_c,
             brake_rear_duct_share,
             brake_duct_share,
+            v4_iron_discs,
             dynamic_brake_bias: 0.56,
             live_brake_migration_amount,
             diff_entry_level,
@@ -1321,6 +1332,7 @@ impl VehiclePhysics {
             tyre_by_compound: alloc::vec![(compound, tyre_pair)].into(),
             v4_cure_by_compound: Vec::new(),
             v4_tyre_mass_kg: None,
+            v4_tyre_construction: crate::v4::belt::TyreConstruction::RadialSlick,
             tyre_index: 0,
             inertia_body: dry_inertia_body,
             dry_inertia_body,
@@ -1869,6 +1881,11 @@ impl VehiclePhysics {
     /// placed; V3 has no belt.
     pub fn set_v4_tyre_mass_kg(&mut self, mass_kg: Option<[f64; 2]>) {
         self.v4_tyre_mass_kg = mass_kg;
+    }
+
+    /// V4: how the tyres are built (a radial slick unless set), set before the car is placed; V3 has no belt.
+    pub fn set_v4_tyre_construction(&mut self, construction: crate::v4::belt::TyreConstruction) {
+        self.v4_tyre_construction = construction;
     }
 
     /// V4: the differential's ramp angles turned from the car's (°, power and coast; each −20..20); V3 ignores them.

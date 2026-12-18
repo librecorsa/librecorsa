@@ -357,18 +357,38 @@ impl VehiclePhysics {
         let pad_curve = self.config.brakes.pad_mu_curve.as_deref();
         // The air reaching the brake (its duct, the disc's and the rim's convection) as the wake ahead leaves it
         let brake_air_ms = car_speed_ms * self.v4_wake.cooling_airflow_multiplier;
-        step_brake_disc_thermal(
-            &mut w.brake_disc,
-            w.brake_friction_torque_nm,
-            w.omega.abs(),
-            brake_air_ms,
-            self.ambient_c,
-            dt,
-            self.brake_compound,
-            duct,
-            js::min(1.0, w_wetness + 0.5 * spray_boost),
-            pad_curve,
-        );
+        let disc_wetness = js::min(1.0, w_wetness + 0.5 * spray_boost);
+        if self.brake_compound == crate::brake_physics::BrakeCompoundKind::EnduranceSteel {
+            // V4's iron disc: its own size's heat capacity and Limpert's convection (`v4::brake_disc_v4`)
+            // The car's own ducts are the disc data's; only the garage's duct setting applies on top
+            let disc = &self.v4_iron_discs[usize::from(!w.is_front)];
+            let garage_duct = if w.is_front { self.brake_duct_scale.front } else { self.brake_duct_scale.rear };
+            crate::v4::brake_disc_v4::step_iron_disc_v4(
+                &mut w.brake_disc,
+                disc,
+                w.brake_friction_torque_nm,
+                w.omega.abs(),
+                brake_air_ms,
+                self.ambient_c,
+                dt,
+                garage_duct,
+                disc_wetness,
+                pad_curve,
+            );
+        } else {
+            step_brake_disc_thermal(
+                &mut w.brake_disc,
+                w.brake_friction_torque_nm,
+                w.omega.abs(),
+                brake_air_ms,
+                self.ambient_c,
+                dt,
+                self.brake_compound,
+                duct,
+                disc_wetness,
+                pad_curve,
+            );
+        }
 
         let p = ThermalV4Params::from_runtime(rt, w.cold_pressure_psi, self.brake_compound);
         let c = &mut self.v4_heat.corners[i];

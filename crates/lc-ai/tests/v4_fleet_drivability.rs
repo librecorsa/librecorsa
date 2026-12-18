@@ -49,8 +49,8 @@ const POWER_ON_CARS: [&str; 9] = ["lc26", "lc25", "amg-gt3", "lc-lmdh", "audi-r8
 /// The held 180 km/h turn past the limit, where V4 slides further than V3 and does not straighten up: `(car, β ceiling)`.
 /// With V4's tyre on the compound's own stiffness (it was 1.3 to 1.9 times stiffer at small slip, which held these two),
 /// both run their tyres well past the peak here, where V4's own suspension and tread heat leave the inner rear a few
-/// per cent less load and grip than V3's: porsche-934-rsr β 0.246 against V3's 0.168, chaparral-2d-67 0.400 against
-/// 0.308 (V3 does not straighten that one up either). Held to turning the right way, staying finite and these ceilings.
+/// per cent less load and grip than V3's: porsche-934-rsr β 0.233 against V3's 0.168 (at its Group 4 1195 kg, on V4's
+/// unset keyboard self-steer of 0.7), chaparral-2d-67 0.400 against 0.308 (V3 does not straighten that one up either). Held to turning the right way, staying finite and these ceilings.
 const LIMIT_GAPS: [(&str, f64); 2] = [("porsche-934-rsr", 0.27), ("chaparral-2d-67", 0.42)];
 
 /// How long the scenarios run: release in full, debug shorter.
