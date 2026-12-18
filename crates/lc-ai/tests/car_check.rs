@@ -14,7 +14,9 @@
 //!
 //! **What it needs.** Nothing hosted: checks 1-10 run on flat ground and on a ring built here. Check 11 (and the lap
 //! half of check 1) runs only with a circuit's files given (`LC_CAR_CHECK_CIRCUIT=<track_data.json>,<lctg>,<lctw>`);
-//! without them it is reported `SKIP` (no circuit), never as a pass.
+//! without them it is reported `SKIP` (no circuit), never as a pass. A car with an energy store (the LC26, LC25 and
+//! f12026) resets its lap energy only on a circuit: give the page's circuit JSON as well
+//! (`LC_CAR_CHECK_CIRCUIT_JSON=<circuit.json>`), or its laps after the first run on a drained store.
 //!
 //! **The reference** (`LC_CAR_CHECK_REF`, optional): what the car is judged against, with the source string printed in
 //! the header; without it the header says `none: parity only` and the reference halves of check 1 are `INFO`.
@@ -903,6 +905,9 @@ fn circuit(spec: &str) -> (SimWorld, f64, String) {
     w.set_air_density(1.16);
     w.load_ai_track(track);
     w.load_ai_line(1, &s_n).expect("line");
+    if let Ok(p) = std::env::var("LC_CAR_CHECK_CIRCUIT_JSON") {
+        w.load_circuit_json(&std::fs::read_to_string(&p).expect("the circuit JSON")).expect("the circuit JSON");
+    }
     let id = data["metadata"]["id"].as_str().unwrap_or("circuit").to_string();
     (w, grip, format!("{id} {line}"))
 }

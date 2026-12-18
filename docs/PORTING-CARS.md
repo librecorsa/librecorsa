@@ -240,6 +240,7 @@ scripts/car-check.sh <car id | config.json> [--ref ref.json] [--circuit track_da
   ```
 
 - `--circuit` adds the AI lone laps (check 11) on a circuit you have locally: its `track_data.json`, collider (`.lctg`) and walls (`.lctw`). Without it, check 11 says `SKIP … skipped: no circuit`. A skip is not a pass.
+- `--circuit-json` gives that circuit's session JSON as the page sends it. A car with an energy store (the LC26, LC25 and f12026) resets its lap energy only on a circuit; without it, its laps after the first run on a drained store.
 - `--json` writes the results as JSON as well. The command exits non-zero when any check fails.
 
 A run takes about 10 seconds in a release build (plus about a minute for the first compile).

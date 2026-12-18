@@ -3,7 +3,7 @@
 # See docs/PORTING-CARS.md, "Checking a car's physics".
 #
 # usage: scripts/car-check.sh <car id | config.json> [--ref ref.json] [--circuit track_data.json lctg lctw]
-#                             [--line ro|roGt3] [--laps N] [--id car-id] [--json out.json]
+#                             [--circuit-json circuit.json] [--line ro|roGt3] [--laps N] [--id car-id] [--json out.json]
 #
 # A car id is read from the exported fleet (target/lc-sim-oracle/fleet); a path is your own car's config, or an
 # envelope {config, carId}. Exits non-zero when any check fails.
@@ -23,6 +23,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --ref) export LC_CAR_CHECK_REF="$(abspath "$2")"; shift 2 ;;
     --circuit) export LC_CAR_CHECK_CIRCUIT="$(abspath "$2"),$(abspath "$3"),$(abspath "$4")"; shift 4 ;;
+    --circuit-json) export LC_CAR_CHECK_CIRCUIT_JSON="$(abspath "$2")"; shift 2 ;;
     --line) export LC_CAR_CHECK_LINE="$2"; shift 2 ;;
     --laps) export LC_CAR_CHECK_LAPS="$2"; shift 2 ;;
     --id) export LC_CAR_CHECK_ID="$2"; shift 2 ;;
