@@ -659,18 +659,18 @@ fn the_oreca_brakes_on_its_carbon_discs_on_v4_only() {
 fn the_vanwall_brakes_on_carbon_and_the_zonda_on_all_four_wheels_on_v4_only() {
     use lc_sim::config::DiscMaterial;
     assert_eq!((brake_disc_material("vanwall-680"), ts_parity("vanwall-680")), (Some(DiscMaterial::EnduranceCarbon), false));
-    assert_eq!(brake_front_share("zonda-c12r"), Some(0.66));
+    assert_eq!((brake_front_share("zonda-c12r"), brake_torque_nm("zonda-c12r")), (Some(0.673), Some(6330.0)));
     assert_eq!((brake_front_share("amg-gt3"), brake_disc_material("amg-gt3")), (None, None));
     let (v4, _) = spawned_config(SimWorld::on_flat_ground(), "vanwall-680");
     assert_eq!(v4.brakes.disc_material, Some(DiscMaterial::EnduranceCarbon));
     let (v4, _) = spawned_config(SimWorld::on_flat_ground(), "zonda-c12r");
-    assert_eq!(v4.brakes.front_bias, 0.66);
+    assert_eq!((v4.brakes.front_bias, v4.brakes.max_torque_nm), (0.673, 6330.0));
     // V3 runs the config it is given as it is
     for id in ["vanwall-680", "zonda-c12r"] {
         assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"), "{id} on V3");
     }
     let j = AppliedCalibration::of(Some("zonda-c12r"), lc_sim::PhysicsModel::V4).to_json();
-    assert_eq!(j["brakeFrontShare"].as_f64(), Some(0.66));
+    assert_eq!(j["brakeFrontShare"].as_f64(), Some(0.673));
 }
 
 #[test]

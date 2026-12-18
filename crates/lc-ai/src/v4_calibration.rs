@@ -44,6 +44,7 @@
 //! | nissan-r32-jtcc | config's | config's | 4313 | 2800 |
 //! | nissan-r33-jgtc | config's | config's | 6882 | 3500 |
 //! | copa-montana | config's | config's | 4240 | 2221 |
+//! | zonda-c12r | config's | config's | 6330 | 5000 |
 //!
 //! The scales put each car's limit lap 0.5–1.5 % under the real IMSA qualifying pole of its class, on the mean of
 //! Sebring, Watkins Glen, Road America and VIR. The Oreca's is fitted to its lap ratio to the AMG instead (below).
@@ -632,6 +633,10 @@ pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
         // No Copa Montana or Stock Car Brasil brake data is published. At its V4 front share ([`brake_front_share`]):
         // 4240 Nm, set by the rear at 220 km/h
         "copa-montana" => Some(4240.0),
+        // Its data's 5000 Nm (brakes.ini MAX_TORQUE) is the mod's; Pagani publishes the discs and calipers, not the
+        // pressure or the pads. At its V4 front share, tyre and aero ([`brake_front_share`], [`tyre_dx_curve`],
+        // [`lift_scale`]): 6330 Nm, set by the rear at 300 km/h (2.75 g with the wings' load)
+        "zonda-c12r" => Some(6330.0),
         _ => None,
     }
 }
@@ -660,10 +665,9 @@ pub fn brake_front_share(car_id: &str) -> Option<f64> {
     match physics_model(car_id) {
         // The data puts all of the torque on the rear wheels (brakes.ini FRONT_SHARE 0); the real car brakes on all
         // four: Brembo ventilated discs, 355 mm front and 335 mm rear, a four-piston caliper on each (Pagani's Zonda
-        // C12-S data). Its bias isn't published, so [derived: ideal braking distribution]: the static front share plus
-        // CG height / wheelbase × the deceleration, 0.5 + (h / 2.8 m) × 1.36 g = 0.66, at its braking at 15 m/s (1.36 g,
-        // below where the wings add load, read from its V4 table). The config keeps the data's 0 for the TS model
-        "zonda-c12r" => Some(0.66),
+        // C12-S data). Its bias isn't published, so [derived: ideal braking distribution], as the Copa's below: on its
+        // V4 tyre ([`tyre_dx_curve`]), 67.3 % at 1.82 g. The config keeps the data's 0 for the TS model
+        "zonda-c12r" => Some(0.673),
         // [derived: ideal braking distribution] Its data's 79 % comes from the mod's line pressure and pistons (no Copa
         // Montana brake data is published), and at 79 % the rears could reach their grip only with 7.4 kNm, the fronts
         // locked long before. The front axle's share of the grip when both axles brake at their peak: the car's static
