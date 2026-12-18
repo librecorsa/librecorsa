@@ -341,7 +341,13 @@ export interface MousePedalSettings extends MousePedalTuning {
   buttonShift: boolean;
 }
 
-export interface KeyboardTuning extends DeviceAssistTuning {
+export interface KeyboardTuning extends Omit<DeviceAssistTuning, "selfSteerStrength"> {
+  /**
+   * The self-steer slider, undefined until the player moves it: then the physics' default (V4's own 0.7 on V4, the
+   * slider's 0.5 on V3: `resolveKeyboardSelfSteer`). A save from before V4's default with 0.5, the old default, in it
+   * loads unset
+   */
+  selfSteerStrength?: number;
   /** Pedal ramp times 0 → 1 (s) */
   throttleRiseS: number;
   brakeRiseS: number;
@@ -701,6 +707,7 @@ export const DEFAULT_KEYBOARD_TUNING: KeyboardTuning = {
   brakeAssist: true,
   pedalAssistStrength: 0.5,
   ...DEFAULT_DEVICE_ASSIST_TUNING,
+  selfSteerStrength: undefined,
 };
 
 /** The fields each settings card shows: its Reset restores exactly these (the steering assist card's: ASSIST_SLIDERS) */
@@ -1272,6 +1279,9 @@ function parseMousePedals(v: unknown): MousePedalSettings {
   };
 }
 
+/** The keyboard's self-steer default saves before V4's carry (the slider's then: `KeyboardTuning.selfSteerStrength`) */
+const OLD_KEYBOARD_SELF_STEER_DEFAULT = 0.5;
+
 function parseKeyboardTuning(v: unknown): KeyboardTuning {
   const d = DEFAULT_KEYBOARD_TUNING;
   if (!isObj(v)) return structuredClone(d);
@@ -1287,6 +1297,8 @@ function parseKeyboardTuning(v: unknown): KeyboardTuning {
     brakeAssist: bool(v.brakeAssist, d.brakeAssist),
     pedalAssistStrength: num(v.pedalAssistStrength, 0, 1, d.pedalAssistStrength),
     ...sanitizeAssistTuning(v),
+    // Unset while the save has none, or the old default (0.5: saved before an unset one was kept unset)
+    selfSteerStrength: v.selfSteerStrength === undefined || v.selfSteerStrength === OLD_KEYBOARD_SELF_STEER_DEFAULT ? undefined : sanitizeAssistTuning(v).selfSteerStrength,
   };
 }
 

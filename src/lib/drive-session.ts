@@ -1729,7 +1729,9 @@ export class DriveSession {
     this.raceSetup = raceSetupNow;
     this.allowRestart = () => !raceOverride?.onRestart || raceOverride.onRestart();
     let keyLookup = buildKeyLookup(settings.keys);
-    let assistSettings = steeringAssistSettings(settings.padTuning, settings.keyboardTuning);
+    // On a V4 page a keyboard self-steer the player hasn't set is V4's own, as in the aids V4 gets (v4-aids-serializer.ts)
+    const v4Assist = v4PhysicsRequested(window.location.search);
+    let assistSettings = steeringAssistSettings(settings.padTuning, settings.keyboardTuning, v4Assist);
     let livery = resolveLivery(settings.liveryId, settings.customLivery, carIdNow);
     const raceNow = (): SessionRace => this.currentRace;
     /**
@@ -4598,7 +4600,7 @@ export class DriveSession {
       }
       if (next.keys !== prev.keys) keyLookup = buildKeyLookup(next.keys);
       if (next.padTuning !== prev.padTuning || next.keyboardTuning !== prev.keyboardTuning) {
-        assistSettings = steeringAssistSettings(next.padTuning, next.keyboardTuning);
+        assistSettings = steeringAssistSettings(next.padTuning, next.keyboardTuning, v4Assist);
       }
       // The preferences the game applies to the car (a new car takes them in createCar)
       if (next.assistPreset !== prev.assistPreset) {

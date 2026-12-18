@@ -54,7 +54,7 @@ import { RACE_START_MODE_HINTS, RACE_START_MODE_LABELS, RACE_START_MODES, type R
 import { SIM_REALISM_LABELS, SIM_REALISM_LEVELS } from "@/lib/sim/sim-realism";
 import { realismInForce } from "@/lib/sim/v4-realism";
 import { DAMAGE_LEVEL_LABELS, DAMAGE_LEVELS, type DamageLevel } from "@/lib/sim/car-damage";
-import { ASSIST_SLIDERS, type AssistSliderSpec } from "@/lib/sim/steering-assist";
+import { ASSIST_SLIDERS, keyboardSelfSteerDefault, type AssistSliderSpec } from "@/lib/sim/steering-assist";
 import { racingLineHeld } from "@/lib/sim/room-racing-line";
 import {
   EDGE_LINE_COLOURS,
@@ -417,9 +417,27 @@ export const ghost = toggle({
 
 // ---- Driving > Steering help
 
+/** The keyboard's self-steer while the player hasn't set one, for the physics the settings are shown on (V4's own on V4) */
+export const keyboardSelfSteerUnset = (env: SettingsEnv): number => keyboardSelfSteerDefault(env.v4Physics === true);
+
+/**
+ * The keyboard's self-steer slider: an unset one reads as the physics' default (`keyboardSelfSteerUnset`), and a value at
+ * that default (its Reset, or moved back onto it) is kept unset, so it follows the physics the race runs on
+ */
+const keyboardSelfSteer = {
+  read: (env: SettingsEnv) => env.settings.keyboardTuning.selfSteerStrength ?? keyboardSelfSteerUnset(env),
+  write: (env: SettingsEnv, value: number) => {
+    const step = ASSIST_SLIDERS.find((s) => s.key === "selfSteerStrength")!.step;
+    const unset = Math.abs(value - keyboardSelfSteerUnset(env)) < step / 2;
+    env.update((s) => ({ ...s, keyboardTuning: { ...s.keyboardTuning, selfSteerStrength: unset ? undefined : value } }));
+  },
+  initial: keyboardSelfSteerUnset,
+};
+
 /** A device's steering assist sliders; the countersteer cap stops at the current car's lock */
 export function assistSliders(device: "keyboard" | "controller"): RowDef[] {
-  const field = device === "keyboard" ? kb : pad;
+  const field = (key: AssistSliderSpec["key"]) =>
+    device === "controller" ? pad(key) : key === "selfSteerStrength" ? keyboardSelfSteer : kb(key);
   return ASSIST_SLIDERS.map((spec: AssistSliderSpec) => {
     const lockMax = (env: SettingsEnv) =>
       spec.key === "maxSelfSteerAngleDeg" && env.steerLockDeg !== undefined

@@ -16,7 +16,7 @@ import { CARS } from "./cars/car-registry";
 import { VEHICLE_MODELS } from "./cars/vehicle-models";
 import { DEFAULT_PLAYER_SETTINGS } from "./settings/player-settings";
 import { CHASSIS_LIMITS, DEFAULT_CHASSIS_SETUP } from "./sim/car-setup";
-import { steeringAssistSettings } from "./sim/steering-assist";
+import { DEFAULT_DEVICE_ASSIST_TUNING, deviceAssistTuning, steeringAssistSettings, V4_KEYBOARD_SELF_STEER } from "./sim/steering-assist";
 import { VEHICLE_CODES } from "./sim/transport/vehicle-codes";
 import {
   aidsVehicle,
@@ -158,7 +158,7 @@ const GARAGE_KEYS = ["wing_click_deg", "fuel_default_kg", "fuel_min_kg", "fuel_m
   const j = JSON.parse(serializeDriverAidsJson("amg-gt3", DEFAULT_PLAYER_SETTINGS, { tcLevel: 15.4, tc2Level: 0, tcSlipAngleLevel: -2, absLevel: Number.NaN }, false, true)) as DriverAidsJson;
   check("2. dials whole and in range: TC 0..12, TC2 1..12, a NaN at its lowest", j.levels.tc === 12 && j.levels.tc2 === 1 && j.levels.tc_slip_angle === 0 && j.levels.abs === 0, JSON.stringify(j.levels));
 
-  const want = steeringAssistSettings(DEFAULT_PLAYER_SETTINGS.padTuning, DEFAULT_PLAYER_SETTINGS.keyboardTuning);
+  const want = steeringAssistSettings(DEFAULT_PLAYER_SETTINGS.padTuning, DEFAULT_PLAYER_SETTINGS.keyboardTuning, true);
   check(
     "2. the steering assist is the player's tuning resolved, keys in snake_case",
     j.steering.controller.steering_rate === want.controller.steeringRate &&
@@ -172,6 +172,27 @@ const GARAGE_KEYS = ["wing_click_deg", "fuel_default_kg", "fuel_min_kg", "fuel_m
     serializeDriverAidsJson("amg-gt3", { ...DEFAULT_PLAYER_SETTINGS, gamepadAssist: false, padTuning: { ...DEFAULT_PLAYER_SETTINGS.padTuning, steeringRate: 2 } }, levels, true, true)
   ) as DriverAidsJson;
   check("2. a change of pad tuning and the pad assist off reach it", quick.steering.controller.steering_rate === 2 && quick.steering.gamepad_assist === false);
+
+  // The keyboard's self-steer: unset, V4's own (0.7), sent resolved; a player's own as set; the pad's untouched
+  const kbOf = (selfSteerStrength: number | undefined) =>
+    (JSON.parse(serializeDriverAidsJson("amg-gt3", { ...DEFAULT_PLAYER_SETTINGS, keyboardTuning: { ...DEFAULT_PLAYER_SETTINGS.keyboardTuning, selfSteerStrength } }, levels, true, true)) as DriverAidsJson).steering;
+  const unset = kbOf(undefined);
+  const v4Own = deviceAssistTuning({ ...DEFAULT_DEVICE_ASSIST_TUNING, selfSteerStrength: V4_KEYBOARD_SELF_STEER }, "keyboard");
+  const own = deviceAssistTuning({ ...DEFAULT_DEVICE_ASSIST_TUNING, selfSteerStrength: 0.3 }, "keyboard");
+  const v3 = deviceAssistTuning(DEFAULT_DEVICE_ASSIST_TUNING, "keyboard");
+  check(
+    "2. an unset keyboard self-steer is V4's own 0.7, resolved; a set one (0.3) the player's; the pad's the slider default",
+    DEFAULT_PLAYER_SETTINGS.keyboardTuning.selfSteerStrength === undefined &&
+      unset.keyboard.self_steer_response === v4Own.selfSteerResponse &&
+      unset.keyboard.target_slip === v4Own.targetSlip &&
+      unset.keyboard.countersteer_response === v4Own.countersteerResponse &&
+      v4Own.selfSteerResponse !== v3.selfSteerResponse &&
+      kbOf(0.3).keyboard.self_steer_response === own.selfSteerResponse &&
+      kbOf(0.5).keyboard.self_steer_response === v3.selfSteerResponse &&
+      JSON.stringify(unset.controller) === JSON.stringify(kbOf(0.3).controller) &&
+      unset.controller.self_steer_response === deviceAssistTuning(DEFAULT_DEVICE_ASSIST_TUNING, "controller").selfSteerResponse,
+    JSON.stringify({ unset: unset.keyboard.self_steer_response, v4Own: v4Own.selfSteerResponse, v3: v3.selfSteerResponse })
+  );
   const kb = ALL.filter((id) => VEHICLE_MODELS[id].simProfile?.keyboardSteer);
   check(
     "2. a car's own keyboard curve is carried (null where it has none)",

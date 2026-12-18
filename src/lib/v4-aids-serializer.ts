@@ -171,7 +171,8 @@ export function driverAids(
 ): DriverAidsJson {
   const vehicle = aidsVehicle(id);
   const profile = simProfile(vehicle);
-  const steer: SteeringAssistSettings = steeringAssistSettings(settings.padTuning, settings.keyboardTuning);
+  // On V4: a keyboard self-steer the player hasn't set is V4's own (`V4_KEYBOARD_SELF_STEER`), sent resolved
+  const steer: SteeringAssistSettings = steeringAssistSettings(settings.padTuning, settings.keyboardTuning, true);
   const controller = snake(steer.controller) as Record<string, unknown> & { steering_rate: number; rate_increase_with_speed: number };
   const out: DriverAidsJson = {
     version: DRIVER_AIDS_VERSION,
