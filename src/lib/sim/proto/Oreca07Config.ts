@@ -1030,13 +1030,15 @@ export const ORECA_07_CONFIG = {
     halfshaft: { stiffnessNmPerRad: 12_500, dampingNmsPerRad: 65 },
   },
   // 3900 Nm at full pedal, 58 % of it on the front [spec brakes.ini MAX_TORQUE, FRONT_SHARE], bias adjustable in 0.2 %
-  // steps [spec ADJUST_STEP]. No [TEMPS_*] in the data: the pads grip the same at every temperature. Iron discs [est]
+  // steps [spec ADJUST_STEP]. No [TEMPS_*] in the data: the pads grip the same at every temperature. Carbon discs and
+  // pads, AP's, behind Brembo calipers (Racer, the ORECA 07's 2017 tech profile; IDEC Sport's car sheet, "carbon
+  // discs" of 15", https://www.idecsport.com/en/?p=6231)
   brakes: {
     maxTorqueNm: 3900,
     front_bias: 0.58,
     ebbStep: 0.002,
     brakeByWire: false,
-    discMaterial: 'endurance-steel',
+    discMaterial: 'endurance-carbon',
     padMuCurve: [
       [0, 1],
       [1200, 1],
