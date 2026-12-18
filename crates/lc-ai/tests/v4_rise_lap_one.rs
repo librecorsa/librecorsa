@@ -13,6 +13,10 @@
 //! not overlapping, so a car sitting in its tow held it off its line. The page-racecraft case below replays that run
 //! to Turn 2 with two cars.
 //!
+//! Build 12 (91918743d, as build 11 before it) still let a car 6.5-7.9 m wide of its line drift off the narrowing run
+//! into Turn 2 at lap m 600-660: two cases below put a lone car down there over a spread of states, and run ten cars on
+//! the page's racecraft (a stand-in for it: the page's is TS) from the grid to Turn 2 over eight seeds.
+//!
 //! The circuit's files are not in git (RISE is all rights reserved, served from librecorsa.org only):
 //! `LC_TRACK_ORACLE_DIR` (default `target/lc-track-oracle`) holds `rwanda_official.{lctg,lctw,track_data.json}`, each
 //! locked by length and SHA-256. Without them the tests are skipped with a note, unless `LC_TRACK_REQUIRE_RISE=1`. The
@@ -206,4 +210,159 @@ fn a_page_driven_car_with_one_in_its_tow_turns_back_to_its_line_at_rise() {
     eprintln!("after 2.4 s: lap m {:.0}, {off:+.2} m off its line; furthest past the edge {past:.2} m", a.s_m);
     assert!(past <= 0.0, "a car's centre crossed the road's edge ({past:.2} m)");
     assert!(off.abs() < 1.0, "the car with one in its tow is {off:+.2} m off its line at lap m {:.0}", a.s_m);
+}
+
+/// The weekly bar: a car's centre further past the road's edge than this (m) fails a run.
+const BAR_PAST_M: f64 = 1.0;
+
+/// Build 12's acceptance (91918743d, two weeklies and a 20-car run): on lap 1 a car 6.5-7.9 m left of its line at
+/// 54-60 m/s, bias 0 and full throttle, drifting toward the left edge at about 4 m/s out of the right-hander at lap m
+/// 440-570, crossed it by 1.2-1.4 m at lap m 601-660, where the road narrows from 14.7 m to 12 m into Turn 2. Its
+/// pursuit aimed 80 m ahead and steered 0.04; the line guard saw the left-hander ahead and so took the car for on its
+/// inside. Here a lone car is put down where those were, wide of its line on the page's racecraft with no bias, over a
+/// spread of places, offsets, headings out toward the edge and speeds. On 91918743d 29 of these 108 went more than 1 m
+/// past the edge, the worst 2.22 m (from lap m 590, 5.5 m left, 0.085 rad out at 60.5 m/s).
+#[test]
+#[allow(clippy::cast_precision_loss)]
+fn a_page_driven_car_wide_of_its_line_turns_back_inside_the_road_into_turn_two_at_rise() {
+    let Some(f) = files() else { return };
+    let mut w = rise_world(&f);
+    let t = w.ai_track().unwrap().clone();
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    let (mut worst, mut over) = ((0.0f64, [0.0f64; 4]), 0usize);
+    for s in [580.0, 590.0, 600.0] {
+        for lateral in [-4.5, -5.0, -5.5] {
+            // Out toward the left edge (rad off the road's heading) ...
+            for heading in [0.04, 0.055, 0.07, 0.085] {
+                // ... at (m/s)
+                for v in [54.0, 57.0, 60.5] {
+                    let (x, y, z) = t.world_pos(s, lateral);
+                    w.spawn_car(0, VEHICLE_CODE_AMG_GT3, x, y, z, t.heading_rad(s) + heading, v).unwrap();
+                    w.enable_ai_driver_on_line(0, 1, &format!(r#"{{"skill":1.0,"aggression":0.5,"gripScale":{PLAN_GRIP}}}"#)).unwrap();
+                    w.set_page_racecraft(0, true).unwrap();
+                    w.start_race(7, 1);
+                    w.apply_field_command(&FieldTargets { cap_ms: [f32::NAN; MAX_GRID_CARS], line_bias_m: [0.0; MAX_GRID_CARS] });
+                    let mut past = f64::NEG_INFINITY;
+                    for _ in 0..450 {
+                        w.step_sab_image(&mut sab, 1).unwrap();
+                        let r = w.cars()[0].road;
+                        past = past.max(r.lateral_m.abs() - 0.5 * t.at(&t.width, r.s_m));
+                    }
+                    if past > worst.0 {
+                        worst = (past, [s, lateral, heading, v]);
+                    }
+                    over += usize::from(past > BAR_PAST_M);
+                }
+            }
+        }
+    }
+    eprintln!("furthest past the edge {:.2} m (from lap m, lateral m, rad out, m/s {:?}); {over} of 108 over {BAR_PAST_M} m", worst.0, worst.1);
+    assert!(over == 0, "{over} of 108 cars crossed the road's edge by more than {BAR_PAST_M} m (worst {:.2} m from {:?})", worst.0, worst.1);
+}
+
+/// One page-driven start to Turn 2: each car's furthest past the edge at lap m 540-720 on lap 1 (place, m, lap m, m/s)
+/// for the cars not in a contact from lap m 400.
+///
+/// The page's racecraft is TS; this test stands in for it: every car on the page's racecraft with bias 0 and a follow
+/// cap behind the nearest car ahead within 2.5 m across (a 6 m gap, 5 m more as the driver is less bold, 0.3 s of
+/// speed; closing at 4 m/s²), brought down no faster than 12 m/s² from what it sent, and one car by the seed held 3-6 m
+/// left of its line through the right-hander and let go before Turn 2, its bias moved at the page's 2.2 m/s.
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn page_start(f: &[Vec<u8>; 3], seed: usize) -> Vec<Off> {
+    const N: usize = 10;
+    let td: Value = serde_json::from_slice(&f[2]).unwrap();
+    let mut w = rise_world(f);
+    let grid = td["spawnGrid"].as_array().unwrap();
+    let mut aggr = [0.0; N];
+    for (i, g) in grid.iter().enumerate().take(N) {
+        let p: Vec<f64> = g["position"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+        w.spawn_car(i, VEHICLE_CODE_AMG_GT3, p[0], p[1], p[2], g["yawRad"].as_f64().unwrap(), 0.0).unwrap();
+        let skill = 0.95 + 0.01 * ((i * 7 + seed * 5) % 6) as f64;
+        aggr[i] = 0.2 + 0.6 * ((i * 3 + seed * 2) % 7) as f64 / 6.0;
+        w.enable_ai_driver_on_line(i, 1, &format!(r#"{{"skill":{skill},"aggression":{},"gripScale":{PLAN_GRIP}}}"#, aggr[i])).unwrap();
+        w.set_page_racecraft(i, true).unwrap();
+        w.set_car_hold(i, 1, 0).unwrap();
+    }
+    w.start_race(7, 1);
+    w.apply_field_command(&FieldTargets { cap_ms: [f32::NAN; MAX_GRID_CARS], line_bias_m: [0.0; MAX_GRID_CARS] });
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    for _ in 0..100 {
+        w.step_sab_image(&mut sab, 10).unwrap();
+    }
+    for i in 0..N {
+        w.set_car_hold(i, 0, 75 + ((i * 37 + seed * 11) % 13) as u32 * 10).unwrap();
+    }
+    let (held, bias_m, let_go_m) = (1 + seed % (N - 1), -(3.0 + (seed % 4) as f64), 555.0 + 10.0 * ((seed / 4) % 4) as f64);
+    let (mut cap_sent, mut bias_now) = ([f64::INFINITY; N], 0.0f64);
+    let mut worst = [(0.0f64, 0.0f64, 0.0f64); N];
+    let mut touched = [false; N];
+    let t0 = w.steps();
+    // Turn 2 is about 20 s from lights-out
+    while w.steps() - t0 < 12_000 {
+        let t = w.ai_track().unwrap();
+        let cs = w.cars();
+        let mut cmd = FieldTargets { cap_ms: [f32::NAN; MAX_GRID_CARS], line_bias_m: [0.0; MAX_GRID_CARS] };
+        for i in 0..N {
+            let (me, v) = (cs[i].road, cs[i].vehicle.speed_ms());
+            let mut cap = f64::INFINITY;
+            for (j, o) in cs.iter().enumerate().take(N) {
+                let ds = t.delta_s(me.s_m, o.road.s_m);
+                if j != i && ds > 0.0 && ds < 80.0 && (o.road.lateral_m - me.lateral_m).abs() < 2.5 {
+                    let vb = o.vehicle.speed_ms();
+                    let gap = 6.0 + 5.0 * (1.0 - aggr[i]) + 0.3 * v;
+                    cap = cap.min(if ds > gap { (vb * vb + 8.0 * (ds - gap)).sqrt() } else { (vb - 0.8 * (gap - ds)).max(0.0) });
+                }
+            }
+            let from = cap_sent[i].min(v);
+            cap_sent[i] = if cap < from { cap.max(from - 12.0 * 0.02) } else { cap };
+            if cap_sent[i].is_finite() {
+                cmd.cap_ms[i] = cap_sent[i] as f32;
+            }
+        }
+        let c = cs[held].road;
+        let want = if cs[held].lap.laps == 0 && c.s_m > 300.0 && c.s_m < let_go_m { bias_m } else { 0.0 };
+        bias_now += (want - bias_now).clamp(-2.2 * 0.02, 2.2 * 0.02);
+        cmd.line_bias_m[held] = bias_now as f32;
+        w.apply_field_command(&cmd);
+        w.step_sab_image(&mut sab, 10).unwrap();
+        // (the whole ring each time: 64 records outlast 10 steps, and lap 1 is the only pass of lap m 400-720 here)
+        for inc in w.incidents().filter(|x| (400.0..=720.0).contains(&x.s_m)) {
+            for k in [inc.a, inc.b] {
+                if let Some(x) = touched.get_mut(usize::from(k)) {
+                    *x = true;
+                }
+            }
+        }
+        let t = w.ai_track().unwrap();
+        for (k, car) in w.cars().iter().enumerate().take(N) {
+            let r = car.road;
+            if car.lap.laps == 0 && (540.0..=720.0).contains(&r.s_m) {
+                let past = r.lateral_m.abs() - 0.5 * t.at(&t.width, r.s_m);
+                if past > worst[k].0 {
+                    worst[k] = (past, r.s_m, car.vehicle.speed_ms());
+                }
+            }
+        }
+    }
+    let mut off: Vec<Off> = (0..N).filter(|&k| worst[k].0 > 0.0 && !touched[k]).map(|k| (k, worst[k].0, worst[k].1, worst[k].2)).collect();
+    off.sort_by(|a, b| b.1.total_cmp(&a.1));
+    off
+}
+
+/// Ten AMG GT3s on the page's racecraft from the grid to Turn 2 (lap m 540-720), the run-in where build 12's cars
+/// crossed the edge: no car out of contact past the edge by more than the weekly bar. Seeds 9-16 of 32 on 91918743d:
+/// seed 15's held car, let go 7.3 m off its line, crossed by 2.48 m at lap m 630 (over all 32 seeds, two cars out of
+/// contact by 2.35-2.48 m).
+#[test]
+fn ten_page_driven_gt3s_keep_to_the_road_into_turn_two_at_rise() {
+    let Some(f) = files() else { return };
+    let mut failed = Vec::new();
+    for seed in 9..=16 {
+        let off = page_start(&f, seed);
+        eprintln!("seed {seed}: out of contact past the edge (place, m, lap m, m/s) {off:.2?}");
+        if off.first().is_some_and(|o| o.1 > BAR_PAST_M) {
+            failed.push(seed);
+        }
+    }
+    assert!(failed.is_empty(), "a car out of contact crossed the road's edge by more than {BAR_PAST_M} m into Turn 2 with seeds {failed:?}");
 }
