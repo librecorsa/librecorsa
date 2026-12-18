@@ -79,7 +79,7 @@ const LINE_REJOIN_SHARE_MAX: f64 = 0.3;
 /// from this far ahead (m) to this far (m), in steps of so far (m). All this model's own: a turn read over a few metres
 /// is its drift's, not the road's, and closer to its line the line guard's share for the turn back covers it (checked
 /// within a metre of it, a lone AMG GT3 lost 0.13 s of an Okayama lap).
-const ROAD_WIDE_M: f64 = 2.0;
+pub(crate) const ROAD_WIDE_M: f64 = 2.0;
 const ROAD_LOOK_MIN_M: f64 = 16.0;
 const ROAD_LOOK_M: f64 = 72.0;
 const ROAD_STEP_M: f64 = 4.0;

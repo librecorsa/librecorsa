@@ -54,7 +54,7 @@ pub use snapshot::{MAX_SNAPSHOT_SLOTS, SnapshotRing};
 use crate::circuit::{CircuitRules, DEFAULT_PIT_LIMIT_KMH, OvertakingRules};
 use crate::contact_box::{ContactBox, contact_box_of_vehicle};
 use crate::control::{AiCarControl, AiControlCarState, AiControlMode, KNOCK_LATERAL_MS, KNOCK_WALL_MS, KNOCK_YAW_RADS};
-use crate::driver::{AiDriverConfig, AiDriverState, CarProjection};
+use crate::driver::{AiDriverConfig, AiDriverState, CarProjection, ROAD_WIDE_M};
 use crate::driver_aids::{DriverAids, DriverAidsConfig, DriverDevices};
 use crate::energy_rules::{EnergyButtons, EnergyRules, Lines, RaceControl, judge};
 use crate::lap_clock::LapClock;
@@ -111,6 +111,9 @@ pub struct RoadFrame {
     pub s_m: f64,
     pub lateral_m: f64,
     pub racing_line_lat_m: f64,
+    /// A V4 driven car within `ROAD_WIDE_M` (2 m) of its line: the line's own curvature here (1/m, + right), the bend its
+    /// AI control reads a slide against. `None` (V3, no driver, or held further off its line): the road's.
+    pub line_curvature: Option<f64>,
 }
 
 /// Steps two cars must be apart before their next touch is a new contact episode (1 s): one incident is logged per
@@ -1404,7 +1407,14 @@ impl SimWorld {
             f.emitters[i] = WakeEmitterCar { s_meters: p.s, lateral_offset_m: p.lateral_m, speed_ms: speed };
             f.hinted[i] = true;
             let line = slot.driver.as_ref().map_or(0.0, |d| crate::spline::sample_grid(&d.plan.n, p.s, d.plan.ds) + d.cfg.line_offset_m);
-            slot.road = RoadFrame { heading_rad: lc_math::det64::atan2(p.tx, p.tz), curvature: p.kappa, s_m: p.s, lateral_m: p.lateral_m, racing_line_lat_m: line };
+            // A V4 driver on its line turns as the line does, not as the road's centre: through a corner its line
+            // cuts, the centre's bend is far tighter (Spielberg's Turn 1, R 20 m on the centre at lap m 325, read as
+            // 1.6 rad/s of slide at 39 m/s, a spin each lap). Held out wide of it, it follows the road's bend.
+            let line_curvature = match slot.driver.as_ref() {
+                Some(d) if slot.vehicle.model == PhysicsModel::V4 && (line - p.lateral_m).abs() <= ROAD_WIDE_M => Some(crate::spline::sample_grid(&d.plan.kappa, p.s, d.plan.ds)),
+                _ => None,
+            };
+            slot.road = RoadFrame { heading_rad: lc_math::det64::atan2(p.tx, p.tz), curvature: p.kappa, s_m: p.s, lateral_m: p.lateral_m, racing_line_lat_m: line, line_curvature };
         }
         let len = f.track.length_m;
         let v4 = self.physics_model == PhysicsModel::V4;
@@ -1451,7 +1461,7 @@ fn control_state_of(v: &VehiclePhysics, road: &RoadFrame, steer: f64) -> AiContr
         vx_ms: s.vx_ms,
         vy_ms: s.vy_ms,
         yaw_rate_rad_s: s.yaw_rate_rad_s,
-        road_yaw_rate_rad_s: s.vx_ms * road.curvature,
+        road_yaw_rate_rad_s: s.vx_ms * road.line_curvature.unwrap_or(road.curvature),
         heading_err_rad: lc_math::det64::atan2(lc_math::det64::sin(err), lc_math::det64::cos(err)),
         lateral_m: road.lateral_m,
         steer,
