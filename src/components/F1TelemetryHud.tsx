@@ -188,6 +188,8 @@ const NO_TOUCH_PARTS: TouchParts = {};
 export interface TelemetrySource {
   subscribe: (listener: () => void) => () => void;
   getSnapshot: () => CarTelemetry;
+  /** Moves when a snapshot updated in place should be read again (`HotTelemetrySource.version`) */
+  version?: () => number;
 }
 
 interface F1TelemetryHudProps extends MultiplayerPanelProps {
@@ -519,7 +521,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   const fallbackTelemetry = useCallback(() => props.telemetry, [props.telemetry]);
   const liveSnapshot = telemetrySource?.getSnapshot ?? fallbackTelemetry;
   const gate = useRef<{ from: () => CarTelemetry; read: () => CarTelemetry } | null>(null);
-  if (gate.current === null || gate.current.from !== liveSnapshot) gate.current = { from: liveSnapshot, read: createHudStructGate(liveSnapshot) };
+  if (gate.current === null || gate.current.from !== liveSnapshot) gate.current = { from: liveSnapshot, read: createHudStructGate(liveSnapshot, telemetrySource?.version) };
   const liveTelemetry = useSyncExternalStore(
     telemetrySource?.subscribe ?? noTelemetrySubscribe,
     structGated ? gate.current.read : liveSnapshot,

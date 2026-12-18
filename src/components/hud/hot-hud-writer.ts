@@ -156,6 +156,11 @@ export interface HotHudStats {
 export interface HotTelemetrySource {
   subscribe: (listener: () => void) => () => void;
   getSnapshot: () => CarTelemetry;
+  /**
+   * For a store whose snapshot is one object updated in place (the V4 HUD's mirror, sab-hud-source.ts): a number that
+   * moves when the panels React still renders should read it again. Without it a new snapshot object is the sign.
+   */
+  version?: () => number;
 }
 
 /**

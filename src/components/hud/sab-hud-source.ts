@@ -285,6 +285,9 @@ export interface SabHudStats {
 
 const F = HudFrame.f;
 
+/** How often the panels React still renders read the mirror again (`version`): the page's HUD commit rate, 30 Hz */
+export const REACT_READ_MS = 30;
+
 function rafScheduler(): HudScheduler | null {
   const g = globalThis as { requestAnimationFrame?: (cb: () => void) => number; cancelAnimationFrame?: (h: number) => void };
   if (typeof g.requestAnimationFrame !== "function" || typeof g.cancelAnimationFrame !== "function") return null;
@@ -379,6 +382,10 @@ export class SabHudRuntime implements HotTelemetrySource {
   /** Last, best and the three best sector times as last stored (-1: none; NaN: not read yet) */
   private readonly lapCache = new Float64Array(5).fill(NaN);
   private readonly listeners: (() => void)[] = [];
+  /** `version()`: moved by `poll()` at most every `REACT_READ_MS` */
+  private reactVersion = 0;
+  private reactReadAtMs = -Infinity;
+  private readonly clock: () => number;
   private lastTick = 0;
   private lastSlotSeq = -1;
   private readonly scheduler: HudScheduler | null;
@@ -400,7 +407,7 @@ export class SabHudRuntime implements HotTelemetrySource {
     this.handle = this.scheduler!.request(this.loop);
   };
 
-  constructor(buffer: AbiBuffer | SimSharedBufferView | DataView, base: CarTelemetry, opts: { scheduler?: HudScheduler | null } = {}) {
+  constructor(buffer: AbiBuffer | SimSharedBufferView | DataView, base: CarTelemetry, opts: { scheduler?: HudScheduler | null; clock?: () => number } = {}) {
     if (buffer instanceof SimSharedBufferView) {
       this.sab = buffer;
       this.frame = new HudFrameView(buffer.view, buffer.hudOffset(0));
@@ -419,6 +426,7 @@ export class SabHudRuntime implements HotTelemetrySource {
     }
     this.radarView = new HudFrameView(this.frame.view, this.frame.base);
     this.scheduler = opts.scheduler === undefined ? rafScheduler() : opts.scheduler;
+    this.clock = opts.clock ?? (() => performance.now());
 
     // The one mirror: a copy of the starting telemetry, with every array poll() writes into made once, here
     const m = structuredClone(base);
@@ -453,6 +461,13 @@ export class SabHudRuntime implements HotTelemetrySource {
   };
 
   getSnapshot = (): CarTelemetry => this.mirror;
+
+  /**
+   * The mirror is one object updated in place, so the panels React still renders (`useGatedTelemetry`, the struct gate)
+   * can't tell a new frame by the object: this moves for them, at most every `REACT_READ_MS` (the 30 Hz the page's own
+   * HUD commits came at), and the writer's leaves keep the frame rate
+   */
+  version = (): number => this.reactVersion;
 
   // -- driving it
 
@@ -617,6 +632,11 @@ export class SabHudRuntime implements HotTelemetrySource {
     if (sab) this.lastSlotSeq = this.taken.seq;
     this.pushTraces();
     this.stats.updates++;
+    const nowMs = this.clock();
+    if (nowMs - this.reactReadAtMs >= REACT_READ_MS) {
+      this.reactReadAtMs = nowMs;
+      this.reactVersion++;
+    }
     const listeners = this.listeners;
     for (let i = 0; i < listeners.length; i++) listeners[i]();
     return true;

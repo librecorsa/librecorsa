@@ -167,27 +167,38 @@ export function keysMoved(prev: readonly unknown[] | null, next: readonly unknow
 }
 
 /**
+ * A panel's render count as React reads it from the store: it moves when the panel's `keys` moved since the last
+ * reading. A store that updates one snapshot in place (V4's mirror) says by its `version` when to read it again: by the
+ * object alone every reading would count as seen after the first, and the panel would never render again (the start
+ * lights, the give-back and the VSC counters stuck under ?sim=v4).
+ */
+export function createGateReader(source: HotTelemetrySource, keys: () => HotKeys): () => number {
+  let seen: unknown = null;
+  let prev: readonly unknown[] | null = null;
+  let version = 0;
+  return () => {
+    const t = source.getSnapshot();
+    const stamp = source.version ? source.version() : t;
+    if (stamp === seen) return version;
+    seen = stamp;
+    const next = keys()(t);
+    if (keysMoved(prev, next)) {
+      prev = next === null ? null : next.slice();
+      version++;
+    }
+    return version;
+  };
+}
+
+/**
  * The newest telemetry, with this component rendering again only when `keys` moves. With no store it is the telemetry
  * handed in, and the component renders with its parent as before.
  */
 export function useGatedTelemetry(source: HotTelemetrySource | null | undefined, fallback: CarTelemetry, keys: HotKeys): CarTelemetry {
   const keysRef = useRef(keys);
   keysRef.current = keys;
-  const gate = useRef<{ seen: CarTelemetry | null; prev: readonly unknown[] | null; version: number }>({ seen: null, prev: null, version: 0 });
   const subscribe = source?.subscribe ?? noSubscribe;
-  const getVersion = useCallback(() => {
-    if (!source) return 0;
-    const t = source.getSnapshot();
-    const g = gate.current;
-    if (t === g.seen) return g.version;
-    g.seen = t;
-    const next = keysRef.current(t);
-    if (keysMoved(g.prev, next)) {
-      g.prev = next === null ? null : next.slice();
-      g.version++;
-    }
-    return g.version;
-  }, [source]);
+  const getVersion = useMemo(() => (source ? createGateReader(source, () => keysRef.current) : () => 0), [source]);
   const serverVersion = useCallback(() => 0, []);
   useSyncExternalStore(subscribe, getVersion, serverVersion);
   return source ? source.getSnapshot() : fallback;
