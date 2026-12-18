@@ -516,5 +516,43 @@ check('stored frames are copies: caller mutation and returned frames do not leak
   rb.frameAt(0)!.cars[0].x = 555;
   assert.equal(rb.frameAt(0)!.cars[0].x, 1);
 });
+check('start lights timeline records red -> green transitions, prunes on overflow, and resets on truncate/clear', () => {
+  const rb = new ReplayBuffer({ maxSeconds: 10, hz: 10 });
+  assert.equal(rb.startLightsAt(0), null);
+  rb.push(0, [car('a', 0)]);
+  rb.pushStartLights(0, 0);
+  for (let i = 1; i <= 5; i++) {
+    rb.push(i, [car('a', i)]);
+    rb.pushStartLights(i, i);
+  }
+  rb.push(6, [car('a', 6)]);
+  rb.pushStartLights(6, null);
+
+  assert.equal(rb.startLightsAt(0), 0);
+  assert.equal(rb.startLightsAt(1.5), 1);
+  assert.equal(rb.startLightsAt(3), 3);
+  assert.equal(rb.startLightsAt(5.9), 5);
+  assert.equal(rb.startLightsAt(6), null);
+
+  // Truncate back to 3.5 s (flashback before lights out) drops 4, 5, and green
+  rb.truncateAfter(3.5);
+  assert.equal(rb.startLightsAt(3), 3);
+  assert.equal(rb.startLightsAt(6), 3);
+
+  // Scroll past 10 s window while green: startS advances past lights out and stays green
+  rb.pushStartLights(4, null);
+  for (let i = 40; i <= 180; i++) {
+    const t = i / 10;
+    rb.push(t, [car('a', i)]);
+    rb.pushStartLights(t, null);
+  }
+  assert.equal(rb.windowFull, true);
+  assert.ok(rb.startS > 7);
+  assert.equal(rb.startLightsAt(rb.startS), null);
+  assert.equal(rb.startLightsAt(rb.endS), null);
+
+  rb.clear();
+  assert.equal(rb.startLightsAt(0), null);
+});
 
 console.log(`\n${passed} checks passed`);

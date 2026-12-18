@@ -1155,4 +1155,21 @@ check('ReplayBuffer player damage timeline reflects damage only at/after crash t
   assert.equal(buf.playerDamageAt(3.8), undefined, 'clear drops damage timeline');
 });
 
+check('ReplayBuffer start lights timeline replays red -> green and truncates on flashback', () => {
+  const buf = new ReplayBuffer({ maxSeconds: 30, hz: 10 });
+  for (let i = 0; i <= 60; i++) {
+    const t = i * 0.1;
+    buf.push(t, [{ id: 'player', x: t * 10, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, speedKmh: t >= 5 ? 120 : 0, steer: 0, throttle: 0.5, brake: 0, gear: 1, rpm: 6000 }]);
+    const lights = t < 5 ? Math.min(5, Math.floor(t) + 1) : null;
+    buf.pushStartLights(t, lights);
+  }
+  assert.equal(buf.startLightsAt(0.2), 1, '1 red light at 0.2 s');
+  assert.equal(buf.startLightsAt(4.8), 5, '5 red lights at 4.8 s');
+  assert.equal(buf.startLightsAt(5.0), null, 'lights out (green) at 5.0 s');
+  buf.truncateAfter(3.5);
+  assert.equal(buf.startLightsAt(5.0), 4, 'flashback to 3.5 s drops later lights-out transition');
+  buf.clear();
+  assert.equal(buf.startLightsAt(3.5), null, 'clear resets start lights timeline');
+});
+
 console.log(`\n${passed} checks passed`);

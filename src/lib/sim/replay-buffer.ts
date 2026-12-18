@@ -90,6 +90,32 @@ interface ReplayChunk {
 
 const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
 
+/** Drops entries older than the last sample at or before `oldest`, preserving the state active at `oldest` */
+function pruneTimeline(log: { tS: number }[], oldest: number): void {
+  if (Number.isNaN(oldest) || log.length <= 2) return;
+  let keepFrom = 0;
+  while (keepFrom + 1 < log.length && log[keepFrom + 1].tS <= oldest + TIME_EPS_S) {
+    keepFrom++;
+  }
+  if (keepFrom > 0) log.splice(0, keepFrom);
+}
+
+/** Drops entries newer than `tS` on flashback */
+function truncateTimeline(log: { tS: number }[], tS: number): void {
+  while (log.length > 0 && log[log.length - 1].tS > tS + TIME_EPS_S) {
+    log.pop();
+  }
+}
+
+/** Latest timeline entry at or before `tS` */
+function lookupTimeline<T extends { tS: number }>(log: readonly T[], tS: number): T | undefined {
+  if (!Number.isFinite(tS)) return undefined;
+  for (let i = log.length - 1; i >= 0; i--) {
+    if (log[i].tS <= tS + TIME_EPS_S) return log[i];
+  }
+  return undefined;
+}
+
 /** Interpolates two poses of the same car: scalars linear, orientation nlerp, gear from the earlier */
 function blendCar(a: ReplayCarState, b: ReplayCarState, f: number): ReplayCarState {
   const q = nlerpQuat(a, b, f);
@@ -147,6 +173,8 @@ export class ReplayBuffer {
   private tailSeq = 0;
   /** Sparse change-only log of the player car's damage state across the recorded window */
   private readonly damageLog: { tS: number; damage: PlayerDamageStatus | undefined }[] = [];
+  /** Sparse change-only log of the start gantry's red-light count (0..5, or null for green/idle) */
+  private readonly startLightsLog: { tS: number; redCount: number | null }[] = [];
   /** Sparse log of contacts, wall hits and best laps across the recorded window, oldest first */
   private readonly eventLog: ReplayEvent[] = [];
 
@@ -301,6 +329,7 @@ export class ReplayBuffer {
     this.tailSeq = 0;
     this.scrolled = false;
     this.damageLog.length = 0;
+    this.startLightsLog.length = 0;
     this.eventLog.length = 0;
   }
 
@@ -346,22 +375,27 @@ export class ReplayBuffer {
     if (!last || !ReplayBuffer.sameDamage(last.damage, damage)) {
       this.damageLog.push({ tS, damage: ReplayBuffer.cloneDamage(damage) });
     }
-    const oldest = this.startS;
-    if (!Number.isNaN(oldest) && this.damageLog.length > 2) {
-      let keepFrom = 0;
-      while (keepFrom + 1 < this.damageLog.length && this.damageLog[keepFrom + 1].tS <= oldest + TIME_EPS_S) {
-        keepFrom++;
-      }
-      if (keepFrom > 0) this.damageLog.splice(0, keepFrom);
-    }
+    pruneTimeline(this.damageLog, this.startS);
   }
 
   /** Player car's recorded damage state at replay time `tS` (undefined when undamaged at that instant) */
   playerDamageAt(tS: number): PlayerDamageStatus | undefined {
-    for (let i = this.damageLog.length - 1; i >= 0; i--) {
-      if (this.damageLog[i].tS <= tS + TIME_EPS_S) return this.damageLog[i].damage;
+    return lookupTimeline(this.damageLog, tS)?.damage;
+  }
+
+  /** Records a sparse start-light state transition at session time `tS` (0..5 red lights, or null for green/idle) */
+  pushStartLights(tS: number, redCount: number | null): void {
+    if (!Number.isFinite(tS)) return;
+    const last = this.startLightsLog.length > 0 ? this.startLightsLog[this.startLightsLog.length - 1] : undefined;
+    if (!last || last.redCount !== redCount) {
+      this.startLightsLog.push({ tS, redCount });
     }
-    return undefined;
+    pruneTimeline(this.startLightsLog, this.startS);
+  }
+
+  /** Start gantry red-light count at replay time `tS` (0..5, or null for green/idle) */
+  startLightsAt(tS: number): number | null {
+    return lookupTimeline(this.startLightsLog, tS)?.redCount ?? null;
   }
 
   /**
@@ -370,12 +404,9 @@ export class ReplayBuffer {
    */
   truncateAfter(tS: number): void {
     if (Number.isNaN(tS)) return;
-    while (this.damageLog.length > 0 && this.damageLog[this.damageLog.length - 1].tS > tS + TIME_EPS_S) {
-      this.damageLog.pop();
-    }
-    while (this.eventLog.length > 0 && this.eventLog[this.eventLog.length - 1].tS > tS + TIME_EPS_S) {
-      this.eventLog.pop();
-    }
+    truncateTimeline(this.damageLog, tS);
+    truncateTimeline(this.startLightsLog, tS);
+    truncateTimeline(this.eventLog, tS);
     while (this.count > 0 && this.timeAtIndex(this.count - 1) > tS + TIME_EPS_S) {
       this.tailSeq--;
     }
