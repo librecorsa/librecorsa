@@ -134,6 +134,35 @@ function car(opts: { skinR: number; linerR: number; stray?: number }) {
   check("a side surface facing in: not a limit", m2 !== null && Math.abs(m2.room.front.left - 0.37) < 5e-4, JSON.stringify(m2?.room));
 }
 {
+  // A tyre whose shoulder rounds off (its own WHEEL_xx_TYRE mesh, 18 mm lower at 130 mm out than over the tread) and
+  // a wing that wraps over that shoulder, 10 mm inside a cylinder of the tread's radius: clear of the tyre, not a cut
+  const shoulder = (withMesh: boolean) => {
+    const { rootG, corners } = car({ skinR: 0.37, linerR: 0.332 });
+    const mat = new THREE.MeshBasicMaterial();
+    for (const c of corners) {
+      const side = Math.sign(c.steer.position.x);
+      if (withMesh) {
+        const tyre: [number, number, number][] = [];
+        for (let x = -0.15; x <= 0.1501; x += 0.01) {
+          const r = 0.33 - Math.max(0, (Math.abs(x) - 0.1) / 0.05) ** 2 * 0.05;
+          for (let a = 0; a < Math.PI * 2; a += Math.PI / 24) tyre.push([x, r * Math.cos(a), r * Math.sin(a)]);
+        }
+        const tm = new THREE.Mesh(points(tyre, tyre.map(() => [0, 1, 0] as [number, number, number])), mat);
+        tm.name = "WHEEL_XX_TYRE";
+        c.steer.add(tm);
+      }
+      const pts: [number, number, number][] = [-0.02, -0.01, 0, 0.01, 0.02].map((dz) => [c.steer.position.x + side * 0.13, 0.33 + 0.32, c.steer.position.z + dz]);
+      c.steer.parent!.add(new THREE.Mesh(points(pts, pts.map(() => [0, 1, 0] as [number, number, number])), mat));
+    }
+    return measureArchRoom(corners, rootG);
+  };
+  const m = shoulder(true);
+  // (the shoulder 312 mm from the axle there: the wing 8 mm over it, so the hub's limit 8-11 mm up, strips 2 mm wide)
+  check("a wing over the tyre's rounded shoulder (its own mesh): no cut, the limit the wing over the shoulder", m !== null && m.corners.every((c) => c.cutAtRest === 0) && m.room.front.left > 0.336 && m.room.front.left < 0.342, JSON.stringify(m?.room));
+  const flat = shoulder(false);
+  check("...the same wing on a tyre without a mesh (a cylinder): a cut", flat !== null && flat.corners.every((c) => c.cutAtRest > 0.009), JSON.stringify(flat?.corners.map((c) => c.cutAtRest)));
+}
+{
   // A single stray vertex (a bracket) below the skin is skipped
   const { rootG, corners } = car({ skinR: 0.37, linerR: 0.332, stray: 0.34 });
   const m = measureArchRoom(corners, rootG);

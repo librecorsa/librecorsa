@@ -25,7 +25,9 @@ export interface ArchAxle {
   radiusM: number;
   /**
    * The axle's hub as the car stood when measured (m, body frame): a limit never comes within `ARCH_KNEE_M` of it, so
-   * a model whose bodywork already reaches into the tyre at rest (its fault) is held only as the wheel rises
+   * a model whose bodywork already reaches into the tyre at rest (its fault) is held only as the wheel rises. The rig
+   * takes the hub's own rest instead once it has seen the car stand (`RigCorner.archRestY`): the physics' stance and
+   * tyre can differ from the one measured
    */
   restY: number;
 }
@@ -78,6 +80,52 @@ const SIDE_COS = 0.5;
 const RIM_SHARE = 0.85;
 /** The few lowest vertices skipped per corner (a stray bracket, a seam), so one vertex doesn't set the limit */
 const SKIP_LOWEST = 3;
+/** The tyre's cross-section is read from its mesh in strips this wide across it (m) */
+const PROFILE_STRIP_M = 0.002;
+
+/**
+ * The tyre's radius across its width, from its own mesh (the steer pivot's `_TYRE` meshes, undeformed: the squash is
+ * drawn in the shader): per `PROFILE_STRIP_M` strip of x from the hub, the farthest vertex from the axle, strips with no
+ * vertex filled in from their neighbours. A tyre's shoulder rounds off, so bodywork that wraps over the shoulder is
+ * clear of it though it sits inside a cylinder of the tread's radius. Null when the corner has no tyre mesh.
+ */
+function tyreProfile(steer: THREE.Object3D, toBody: THREE.Matrix4): { x0: number; radius: Float64Array } | null {
+  const pts: number[] = [];
+  const v = new THREE.Vector3();
+  const m = new THREE.Matrix4();
+  const hub = steer.position;
+  steer.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    const pos = mesh.isMesh ? mesh.geometry?.attributes?.position : undefined;
+    if (!pos || !/_TYRE$/i.test(o.name)) return;
+    m.multiplyMatrices(toBody, mesh.matrixWorld);
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m);
+      pts.push(v.x - hub.x, Math.hypot(v.y - hub.y, v.z - hub.z));
+    }
+  });
+  if (pts.length < 6) return null;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i < pts.length; i += 2) {
+    lo = Math.min(lo, pts[i]);
+    hi = Math.max(hi, pts[i]);
+  }
+  const x0 = Math.floor(lo / PROFILE_STRIP_M) * PROFILE_STRIP_M;
+  const radius = new Float64Array(Math.floor((hi - x0) / PROFILE_STRIP_M) + 1).fill(Number.NaN);
+  for (let i = 0; i < pts.length; i += 2) {
+    const k = Math.min(radius.length - 1, Math.floor((pts[i] - x0) / PROFILE_STRIP_M));
+    if (!(radius[k] >= pts[i + 1])) radius[k] = pts[i + 1];
+  }
+  // A strip between two with vertices (a tread drawn in rings): straight across between them
+  let prev = -1;
+  for (let k = 0; k < radius.length; k++) {
+    if (Number.isNaN(radius[k])) continue;
+    for (let j = prev + 1; prev >= 0 && j < k; j++) radius[j] = radius[prev] + ((radius[k] - radius[prev]) * (j - prev)) / (k - prev);
+    prev = k;
+  }
+  return { x0, radius };
+}
 
 export interface ArchRoomMeasure {
   room: ArchRoom;
@@ -92,7 +140,8 @@ export interface ArchRoomMeasure {
  * Each axle's limit from the car's own meshes under `root` (the rig's body and everything drawn with it), the wheels
  * (each corner's steer pivot and what hangs from it) and shadow meshes left out: for every vertex over a tyre's width,
  * above its hub, inside its length, outside its rim (`RIM_SHARE`) and facing away from it, the hub height at which the
- * tyre's circle reaches it, with the hub as it stands (the car at rest when measured: `ArchAxle.restY`). Null
+ * tyre's circle reaches it (the circle of the tyre's own cross-section at that x, `tyreProfile`), with the hub as it
+ * stands (the car at rest when measured: `ArchAxle.restY`). Null
  * when a corner has no tyre or nothing counted.
  */
 export function measureArchRoom(corners: readonly ArchCorner[], root: THREE.Object3D): ArchRoomMeasure | null {
@@ -102,7 +151,14 @@ export function measureArchRoom(corners: readonly ArchCorner[], root: THREE.Obje
   for (const c of corners) c.steer.traverse((o) => wheelParts.add(o));
   root.updateWorldMatrix(true, true);
   const toBody = body.matrixWorld.clone().invert();
-  const per = corners.map((c) => ({ c, R: c.tyre?.unloadedRadiusM ?? 0, W: c.tyre?.halfWidthM ?? 0, lows: [] as { y: number; mesh: string }[], counted: 0 }));
+  const per = corners.map((c) => ({
+    c,
+    R: c.tyre?.unloadedRadiusM ?? 0,
+    W: c.tyre?.halfWidthM ?? 0,
+    profile: tyreProfile(c.steer, toBody),
+    lows: [] as { y: number; mesh: string }[],
+    counted: 0,
+  }));
   if (per.some((p) => !(p.R > 0.05) || !(p.W > 0.01))) return null;
   const v = new THREE.Vector3();
   const n = new THREE.Vector3();
@@ -125,7 +181,16 @@ export function measureArchRoom(corners: readonly ArchCorner[], root: THREE.Obje
         const dx = v.x - hub.x;
         const dy = v.y - hub.y;
         const dz = v.z - hub.z;
-        if (dy <= 0 || Math.abs(dx) > p.W || Math.abs(dz) >= p.R || Math.hypot(dy, dz) < RIM_SHARE * p.R) continue;
+        if (dy <= 0) continue;
+        // The tyre's radius at this x: its mesh's cross-section, else a cylinder of the tread's radius and width
+        let R = p.R;
+        if (p.profile) {
+          const k = Math.floor((dx - p.profile.x0) / PROFILE_STRIP_M);
+          if (k < 0 || k >= p.profile.radius.length) continue;
+          R = p.profile.radius[k];
+          if (!(R > 0.05)) continue;
+        } else if (Math.abs(dx) > p.W) continue;
+        if (Math.abs(dz) >= R || Math.hypot(dy, dz) < RIM_SHARE * R) continue;
         n.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
         // Seen from outside: the skin over the wheel (facing away from the hub), or the wing's side skin where the tyre
         // reaches out to it (facing out on its side, within the tyre's width: a tyre flush with the wing shows there)
@@ -133,7 +198,7 @@ export function measureArchRoom(corners: readonly ArchCorner[], root: THREE.Obje
         const over = (n.y * dy + n.z * dz) / r >= OUTWARD_COS;
         const side = n.x * Math.sign(hub.x || 1) >= SIDE_COS;
         if (!over && !side) continue;
-        const y = v.y - Math.sqrt(p.R * p.R - dz * dz);
+        const y = v.y - Math.sqrt(R * R - dz * dz);
         p.counted++;
         const lows = p.lows;
         if (lows.length <= SKIP_LOWEST || y < lows[lows.length - 1].y) {
