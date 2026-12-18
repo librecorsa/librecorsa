@@ -111,9 +111,28 @@ impl Car {
 
     /// The same car with its mass scaled (the tyres' load with it) and no steer or toe compliance, so a wheel's slip
     /// is the slip the rig sets: the tyre's own relaxation alone (check 6's rig). Registered without its id: a V4
-    /// calibration's mass would undo the scale.
+    /// calibration's mass would undo the scale. A V4 calibration's relaxation length (`v4_calibration.rs`) goes on
+    /// the rig's config instead, for both models, so they stay like-for-like and the length checked is the one V4 runs.
     fn relaxation_rig(&self, k: f64) -> Car {
         let mut cfg = self.cfg.clone();
+        if self.id.is_some() {
+            let w = world(PhysicsModel::V4, self, 0.0, None);
+            let v4 = serde_json::to_value(&w.cars()[0].vehicle.config.tyre_compounds).unwrap_or_else(|e| panic!("{}: {e}", self.label));
+            for (name, data) in v4.as_object().into_iter().flatten() {
+                let Some(c) = cfg["tyreCompounds"].get_mut(name) else { continue };
+                c["modelData"]["relaxationLengthY"] = data["modelData"]["relaxationLengthY"].clone();
+                let rear = &data["rearOverride"]["modelData"]["relaxationLengthY"];
+                if rear.is_number() {
+                    if !c["rearOverride"].is_object() {
+                        c["rearOverride"] = json!({});
+                    }
+                    if !c["rearOverride"]["modelData"].is_object() {
+                        c["rearOverride"]["modelData"] = json!({});
+                    }
+                    c["rearOverride"]["modelData"]["relaxationLengthY"] = rear.clone();
+                }
+            }
+        }
         let m = cfg["chassis"]["totalMassKg"].as_f64().unwrap_or(1000.0);
         cfg["chassis"]["totalMassKg"] = json!(m * k);
         if cfg["chassis"].get("steerComplianceDegPerKN").is_some() {
