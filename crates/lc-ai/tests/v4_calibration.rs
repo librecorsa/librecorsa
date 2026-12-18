@@ -383,7 +383,16 @@ fn the_published_power_cars_run_it_on_v4_only() {
         let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
         let (c, _) = spawned_config(SimWorld::on_flat_ground(), id);
         assert_eq!(c.engine.power_curve, plain.engine.power_curve.iter().map(|p| [p[0], p[1] * k]).collect::<Vec<_>>(), "{id}");
-        assert_eq!((c.chassis.total_mass_kg, c.aero.drag, &c.tyre_compounds), (plain.chassis.total_mass_kg, plain.aero.drag, &plain.tyre_compounds), "{id}");
+        // The kart's on its tyres' real size ([`tyre_size`]), the others' on the config's
+        let mut tyres = plain.tyre_compounds.clone();
+        if let Some(sizes) = tyre_size(id) {
+            for data in tyres.values_mut() {
+                for (g, t) in [&mut data.front, &mut data.rear].into_iter().zip(sizes) {
+                    (g.width, g.radius, g.rim_radius) = (t.width, t.radius, t.rim_radius);
+                }
+            }
+        }
+        assert_eq!((c.chassis.total_mass_kg, c.aero.drag, &c.tyre_compounds), (plain.chassis.total_mass_kg, plain.aero.drag, &tyres), "{id}");
         // The kart's wheels and engine, the others' the config's
         let r = rotating_inertia(id).map_or((plain.chassis.wheel_inertia_front, plain.chassis.wheel_inertia_rear, plain.engine.inertia), |r| (r.wheel_front, r.wheel_rear, r.engine));
         assert_eq!((c.chassis.wheel_inertia_front, c.chassis.wheel_inertia_rear, c.engine.inertia), r, "{id}");
@@ -567,10 +576,12 @@ fn the_cat04_weighs_and_rolls_as_the_2011_car_on_v4_only() {
 }
 
 #[test]
-fn the_oreca_rolls_on_its_real_tyre_sizes_on_v4_only() {
-    // The Oreca's 30/68-18 front and 31/71-18 rear on 18" rims
+fn the_oreca_and_the_kart_roll_on_their_real_tyre_sizes_on_v4_only() {
+    // The Oreca's 30/68-18 front and 31/71-18 rear on 18" rims; the kart's Kenda K404 10x4.50-5 and 11x7.10-5, 267 and
+    // 290 mm across on 5" rims, at the data's tread widths
     const CARS: &[(&str, [TyreSize; 2])] = &[
         ("oreca-07", [TyreSize { width: 0.30, radius: 0.340, rim_radius: 0.2286 }, TyreSize { width: 0.31, radius: 0.355, rim_radius: 0.2286 }]),
+        ("ka100", [TyreSize { width: 0.13, radius: 0.1335, rim_radius: 0.0635 }, TyreSize { width: 0.20, radius: 0.145, rim_radius: 0.0635 }]),
     ];
     for &(id, sizes) in CARS {
         assert_eq!(tyre_size(id), Some(sizes), "{id}");

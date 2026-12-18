@@ -128,6 +128,13 @@
 //! leaves the inside rear with about 30 % of the axle's load in a steady turn, where a kart lifts it; the tyres' window
 //! is worth 1–3 %.
 //!
+//! Its tyres ([`tyre_size`], 18 Dec) are the Kenda K404s its wheel inertias were computed on, 0.1335 / 0.145 m from the
+//! data's 0.130 / 0.136. On the data's 8.4 final drive the engine then turns 57.3–58.2 rad/s per m/s from 14 to 26 m/s
+//! (61.0–62.1 on the data's), against the log's median of 58.9 (55.6–64.2, wheelspin included), and the kart tops out
+//! at 106.0 km/h on the 16,000 rpm limit (99.7 on the data's) against the log's 107.7 km/h (99.5th percentile). Its
+//! full-throttle drive from 8 m/s on flat ground at 14 / 17 / 20 / 23 / 26 m/s goes from 0.346 / 0.365 / 0.273 / 0.195 /
+//! 0.134 g to 0.300 / 0.338 / 0.278 / 0.211 / 0.138 g (this measure, not the one above).
+//!
 //! **Aero kit** ([`aero_kit`], applied by [`apply_grip_and_brakes`]): one more element on the config's wings, which follows
 //! the rear package and the rear wing clicks and adds a fixed lift and drag from the `balanced` package up; the `low`
 //! package's 20° less rear wing turns it off, so a car spawned in `low` runs exactly the config's aero:
@@ -775,6 +782,13 @@ pub fn tyre_size(car_id: &str) -> Option<[TyreSize; 2]> {
         "oreca-07" => Some([
             TyreSize { width: 0.30, radius: 0.340, rim_radius: 0.2286 },
             TyreSize { width: 0.31, radius: 0.355, rim_radius: 0.2286 },
+        ]),
+        // Kenda K404 10x4.50-5 front and 11x7.10-5 rear, 267 and 290 mm across on 5" rims (Bohnenkamp, the
+        // distributor, linked at [`rotating_inertia`], whose wheel inertias are computed on these): 0.1335 / 0.145 m,
+        // from the data's 0.130 / 0.136 m. The data's tread widths, 0.13 / 0.20 m, are kept
+        "ka100" => Some([
+            TyreSize { width: 0.13, radius: 0.1335, rim_radius: 0.0635 },
+            TyreSize { width: 0.20, radius: 0.145, rim_radius: 0.0635 },
         ]),
         _ => None,
     }
