@@ -580,6 +580,9 @@ pub struct SimWorld {
     evolution_auto: bool,
     /// The circuit as the cars are told of it (lap, zones, straights, braking points, 2026 energy rules), when loaded.
     circuit: Option<Arc<CircuitRules>>,
+    /// The first grid place whose car finished a lap with a per-lap energy limit and no circuit loaded
+    /// ([`Self::lap_energy_without_circuit`]). A diagnostic: nothing reads it back into the physics.
+    lap_energy_unreset: Option<u8>,
     /// The overtaking aids each grid place races with (kept for a car spawned later).
     overtaking: [OvertakingRules; MAX_GRID_CARS],
     /// The fuel flow of each registered car (`vehicle_code`), from its envelope's `fuel`.
@@ -650,6 +653,7 @@ impl SimWorld {
             full_grip_held: false,
             evolution_auto: false,
             circuit: None,
+            lap_energy_unreset: None,
             overtaking: [OvertakingRules::None; MAX_GRID_CARS],
             fuel_flows: Vec::new(),
             car_ids: Vec::new(),
@@ -1377,8 +1381,28 @@ impl SimWorld {
         let lap_m = f.track.length_m;
         let now_s = self.steps as f64 * FIXED_DT;
         for slot in &mut self.slots {
+            let laps = slot.lap.laps;
             slot.lap.observe(slot.road.s_m / lap_m, now_s, FIXED_DT);
+            if slot.lap.laps != laps && self.circuit.is_none() && self.lap_energy_unreset.is_none() && lap_energy_limited(&slot.vehicle) {
+                self.lap_energy_unreset = Some(slot.car_index);
+                #[cfg(not(target_arch = "wasm32"))]
+                eprintln!(
+                    "WARNING lc-ai: grid place {} finished a lap with a per-lap energy limit but no circuit loaded \
+                     (load_circuit_json): its lap energy never resets, so later laps run short of charge",
+                    slot.car_index
+                );
+            }
         }
+    }
+
+    /// The first grid place whose car finished a lap with a per-lap energy limit (deploy, recharge or an electric
+    /// drive's ration) while no circuit was loaded: without [`Self::load_circuit_json`] no car is on a lap
+    /// ([`Self::load_circuit_json`]'s note), so that lap's energy is never reset and the laps after it run short of
+    /// charge. The page and the sidecar load the circuit before the race; a harness that races a hybrid for laps
+    /// must too, and can assert this is `None`. Printed once as a warning off the web.
+    #[must_use]
+    pub fn lap_energy_without_circuit(&self) -> Option<usize> {
+        self.lap_energy_unreset.map(usize::from)
     }
 
     /// Phase 0, after the cars are placed (V4): each car's 2026 energy rules observe the lines it crossed, in slot
@@ -3547,4 +3571,16 @@ mod driver_aids_tests {
         }
         assert!(lit, "TC never lit on a flat-out standing start");
     }
+}
+
+/// Whether a car's energy is rationed per lap: an ERS with a finite deploy or recharge allowance a lap (the 2026
+/// rules' recharge comes from the circuit, so a 2026 car always is), or an electric drive with a finite deploy ration.
+fn lap_energy_limited(v: &VehiclePhysics) -> bool {
+    let e = &v.config.ers;
+    let ers = e.ers_max_deploy > 0.0
+        && (v.ers2026.is_some()
+            || (e.deploy_per_lap_j > 0.0 && e.deploy_per_lap_j.is_finite())
+            || (e.harvest_per_lap_j > 0.0 && e.harvest_per_lap_j.is_finite()));
+    let ed = v.config.electric_drive.as_ref().and_then(|d| d.deploy_per_lap_j).is_some_and(f64::is_finite);
+    ers || ed
 }
