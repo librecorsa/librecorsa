@@ -2582,11 +2582,17 @@ export class DriveSession {
       sparePeers = null;
       return peers;
     };
+    /**
+     * A fixed seed for every AI field this page builds (its grid and dice), from `?aiseed=<integer>`: the overtaking runs
+     * (scripts/v4-acceptance) race the same grid on both physics. Unset, each field draws its own, as always
+     */
+    const aiSeedParam = ((v) => (v !== null && /^\d+$/.test(v) ? Number(v) >>> 0 : undefined))(new URLSearchParams(window.location.search).get("aiseed"));
     /** A new AI field round the player's car, of the race setup's size, at the player's chosen skill */
     const buildAiField = (car: SimulatorCar) =>
       new AiOpponentField(track, car, driversNow(raceSetupNow().opponents), getTrackEnv(), {
         skill: aiSkillNow(),
         peers: takeSparePeers(car),
+        ...(aiSeedParam !== undefined ? { seed: aiSeedParam } : {}),
       });
     /**
      * The next race's grid slots, settled ahead on a throwaway AI car each, one per idle slice once the spare field is
@@ -2665,7 +2671,7 @@ export class DriveSession {
         v4PitLane.respawned();
         v4Lap?.restart();
       });
-      return new V4AiField(link, track, player, drivers, getTrackEnv(), cars, aiSkillNow());
+      return new V4AiField(link, track, player, drivers, getTrackEnv(), cars, aiSkillNow(), console, aiSeedParam);
     };
     this.takeAiField = () => {
       if (v4FieldWanted) {
@@ -2683,7 +2689,9 @@ export class DriveSession {
         aiFieldSpare = null;
         const car = physics;
         const drivers = driversNow(raceSetupNow().opponents);
-        return new WorkerAiField(link, getTrackEnv(), car, drivers.length, aiSkillNow(), () => car.groundQuery ?? null, raceOverride?.drivers);
+        const field = new WorkerAiField(link, getTrackEnv(), car, drivers.length, aiSkillNow(), () => car.groundQuery ?? null, raceOverride?.drivers);
+        if (aiSeedParam !== undefined) field.seed = aiSeedParam;
+        return field;
       }
       const spare = aiFieldSpare;
       aiFieldSpare = null;
