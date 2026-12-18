@@ -32,6 +32,7 @@ use lc_sim::vehicle::engine_health::EngineHealth;
 use lc_sim::config::builtin::{GarageError, GarageTables, builtin_car};
 use lc_sim::PhysicsModel;
 use lc_sim::serde_json;
+use lc_sim::v4::belt::TyreConstruction;
 use lc_sim::v4::wake_v4::{LagrangianWakeTrail, WakeEmitterV4, WakeSampleV4, sample_wake_field};
 use lc_sim::config::{CarPhysicsConfig, ConfigError, DamperSettingsUnits};
 use lc_sim::setup_wire::{ChassisSetup, SetupWireError, decode_chassis_setup_wire};
@@ -583,8 +584,9 @@ pub struct SimWorld {
     overtaking: [OvertakingRules; MAX_GRID_CARS],
     /// The fuel flow of each registered car (`vehicle_code`), from its envelope's `fuel`.
     fuel_flows: Vec<(u32, FuelFlow)>,
-    /// Each registered code's car id (its envelope's `carId`), for [`crate::v4_calibration`].
-    car_ids: Vec<(u32, Option<String>)>,
+    /// Each registered code's car id (its envelope's `carId`), for [`crate::v4_calibration`], and how its tyres are
+    /// built where the envelope says (`tyreConstruction`).
+    car_ids: Vec<(u32, Option<String>, Option<TyreConstruction>)>,
     /// Whether each grid place's fuel burns (kept for a car spawned later).
     fuel_use: [bool; MAX_GRID_CARS],
     /// The session's realism (`setSimRealism`), on every car.
@@ -1806,13 +1808,14 @@ fn finite32(x: f64) -> f32 {
     if x.is_finite() { x as f32 } else { 0.0 }
 }
 
-/// A registration's config and garage tables: a bare config, or a `{"config", "garage"}` envelope (a config has no
-/// `config` field: it refuses unknown fields, so the two never mix).
-fn registered_car_of_json(json: &str) -> Result<(CarPhysicsConfig, GarageTables, FuelFlow, Option<String>), WorldError> {
+/// A registration's config and garage tables, fuel flow, car id and tyre construction: a bare config, or a
+/// `{"config", "garage"}` envelope (a config has no `config` field: it refuses unknown fields, so the two never mix).
+#[allow(clippy::type_complexity)]
+fn registered_car_of_json(json: &str) -> Result<(CarPhysicsConfig, GarageTables, FuelFlow, Option<String>, Option<TyreConstruction>), WorldError> {
     if let Ok(serde_json::Value::Object(mut obj)) = serde_json::from_str::<serde_json::Value>(json)
         && obj.get("config").is_some_and(serde_json::Value::is_object)
     {
-        if let Some(k) = obj.keys().find(|k| !["config", "garage", "fuel", "carId"].contains(&k.as_str())) {
+        if let Some(k) = obj.keys().find(|k| !["config", "garage", "fuel", "carId", "tyreConstruction"].contains(&k.as_str())) {
             return Err(WorldError::Garage(GarageError(format!("envelope has no field {k:?}"))));
         }
         let garage = match obj.get("garage") {
@@ -1828,11 +1831,16 @@ fn registered_car_of_json(json: &str) -> Result<(CarPhysicsConfig, GarageTables,
             Some(serde_json::Value::String(id)) if !id.is_empty() => Some(id.clone()),
             Some(_) => return Err(WorldError::Garage(GarageError("carId: not a non-empty string".to_string()))),
         };
+        let construction = match obj.get("tyreConstruction") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(serde_json::Value::String(name)) if TyreConstruction::from_name(name).is_some() => TyreConstruction::from_name(name),
+            Some(c) => return Err(WorldError::Garage(GarageError(format!("tyreConstruction: not one of radialSlick, biasSlick, f1Slick, treaded ({c})")))),
+        };
         let config = CarPhysicsConfig::from_json_value(obj.remove("config").unwrap_or_default()).map_err(WorldError::Config)?;
-        return Ok((config, garage, fuel, car_id));
+        return Ok((config, garage, fuel, car_id, construction));
     }
     // A bare config, read from the text as before
-    Ok((CarPhysicsConfig::from_json_str(json).map_err(WorldError::Config)?, GarageTables::REGISTERED_DEFAULT, FuelFlow::default(), None))
+    Ok((CarPhysicsConfig::from_json_str(json).map_err(WorldError::Config)?, GarageTables::REGISTERED_DEFAULT, FuelFlow::default(), None, None))
 }
 
 /// A built-in car's fuel flow (its TS profile's): the AMG GT3's `fuelFlowKgS`; the LC26's profile gives none.
@@ -1991,24 +1999,27 @@ impl SimWorld {
     ///
     /// - a bare `CarPhysicsConfig`, which gets [`GarageTables::REGISTERED_DEFAULT`] (a 30 kg fuel load, the 12.6
     ///   steering ratio, no static toe, the diff set in the garage), or
-    /// - an envelope `{"config": CarPhysicsConfig, "garage": {...}, "fuel": {...}, "carId": "..."}`
-    ///   (`v4-aids-serializer.ts` `serializeCarConfigEnvelopeJson`), every field but `config` optional: `garage` read
-    ///   by [`GarageTables::from_json_value`], `fuel` by [`FuelFlow::from_json_value`], and `carId` the car's model id
-    ///   (`"lc25"`, `"oreca-07"`, …), by which a car spawned on V4 gets V4's own values ([`crate::v4_calibration`]).
+    /// - an envelope `{"config": CarPhysicsConfig, "garage": {...}, "fuel": {...}, "carId": "...",
+    ///   "tyreConstruction": "..."}` (`v4-aids-serializer.ts` `serializeCarConfigEnvelopeJson`), every field but
+    ///   `config` optional: `garage` read by [`GarageTables::from_json_value`], `fuel` by [`FuelFlow::from_json_value`],
+    ///   `carId` the car's model id (`"lc25"`, `"oreca-07"`, …), by which a car spawned on V4 gets V4's own values
+    ///   ([`crate::v4_calibration`]), and `tyreConstruction` how its tyres are built (`"radialSlick"`, `"biasSlick"`,
+    ///   `"f1Slick"` or `"treaded"`, [`TyreConstruction`]), which a car spawned on V4 runs over its id's (a radial
+    ///   slick when neither says).
     ///
     /// # Errors
     /// [`WorldError::Config`] when the JSON (or the envelope's `config`) is not a car config, [`WorldError::Garage`]
-    /// when the envelope has another field, its `garage` or `fuel` does not read, or its `carId` is not a non-empty
-    /// string. The car registered before stays.
+    /// when the envelope has another field, its `garage` or `fuel` does not read, its `carId` is not a non-empty
+    /// string or its `tyreConstruction` not one of the four. The car registered before stays.
     pub fn register_car_config_json(&mut self, vehicle_code: u32, json: &str) -> Result<(), WorldError> {
-        let (config, garage, fuel, car_id) = registered_car_of_json(json)?;
+        let (config, garage, fuel, car_id, construction) = registered_car_of_json(json)?;
         match self.fuel_flows.iter_mut().find(|(c, _)| *c == vehicle_code) {
             Some(entry) => entry.1 = fuel,
             None => self.fuel_flows.push((vehicle_code, fuel)),
         }
-        match self.car_ids.iter_mut().find(|(c, _)| *c == vehicle_code) {
-            Some(entry) => entry.1 = car_id,
-            None => self.car_ids.push((vehicle_code, car_id)),
+        match self.car_ids.iter_mut().find(|(c, ..)| *c == vehicle_code) {
+            Some(entry) => (entry.1, entry.2) = (car_id, construction),
+            None => self.car_ids.push((vehicle_code, car_id, construction)),
         }
         match self.configs.iter_mut().find(|(c, ..)| *c == vehicle_code) {
             Some(entry) => {
@@ -2110,11 +2121,13 @@ impl SimWorld {
         }
         let builtin = builtin_car(vehicle_code);
         // The car's id (a registration's `carId`, else the built-in's), for V4's own values
-        let car_id: Option<String> = match self.car_ids.iter().find(|(c, _)| *c == vehicle_code) {
-            Some((_, id)) => id.clone(),
+        let car_id: Option<String> = match self.car_ids.iter().find(|(c, ..)| *c == vehicle_code) {
+            Some((_, id, _)) => id.clone(),
             None if self.configs.iter().any(|(c, ..)| *c == vehicle_code) => None,
             None => builtin.map(|b| b.model_id.to_string()),
         };
+        // How its tyres are built, where its registration says (over its id's)
+        let construction = self.car_ids.iter().find(|(c, ..)| *c == vehicle_code).and_then(|e| e.2);
         // A registration's config and tables, else the built-in car's
         let (mut config, tables) = match self.configs.iter().find(|(c, ..)| *c == vehicle_code) {
             Some((_, c, g)) => (c.clone(), *g),
@@ -2172,6 +2185,9 @@ impl SimWorld {
             v.set_v4_tyre_mass_kg(crate::v4_calibration::tyre_mass_kg(id));
             v.set_v4_tyre_construction(crate::v4_calibration::tyre_construction(id));
         }
+        if v.model == PhysicsModel::V4 && let Some(c) = construction {
+            v.set_v4_tyre_construction(c);
+        }
         v.reset(x, z, yaw_rad, speed_ms, false, self.ground.query(), self.walls.as_deref().map(|w| w as &dyn WallQuery));
         // The set's cold pressures over the compound's own, and a cold start spent once the car is out (`resetToStartGrid`)
         tyres.apply_cold_pressures(&mut v);
@@ -2196,6 +2212,9 @@ impl SimWorld {
         };
         slot.burns_fuel = self.fuel_use[idx];
         slot.calibration = crate::v4_calibration::AppliedCalibration::of(car_id.as_deref(), slot.vehicle.model);
+        if slot.vehicle.model == PhysicsModel::V4 && construction.is_some() {
+            slot.calibration.tyre_construction = construction;
+        }
         slot.energy = energy;
         // The place's driver layer, from rest
         slot.aids = self.driver_aids[idx].clone().map(|c| Box::new(DriverAids::new(c, &mut slot.vehicle)));
@@ -3259,7 +3278,8 @@ mod registration_tests {
             let want = drive(&mut built_in, VEHICLE_CODE_LC26);
             let mut registered = SimWorld::on_flat_ground();
             registered.set_physics_model(model);
-            registered.register_car_config_json(CODE, &envelope(LC26_TUNED_JSON, lc26_garage)).expect("registers");
+            let lc26 = format!(r#"{{"config": {LC26_TUNED_JSON}, "garage": {lc26_garage}, "tyreConstruction": "f1Slick"}}"#);
+            registered.register_car_config_json(CODE, &lc26).expect("registers");
             assert_eq!(drive(&mut registered, CODE), want, "{model:?}: the LC26 as an envelope");
             // A bare config has no cockpit diff and the GT3's tables: not the built-in LC26
             let mut bare = SimWorld::on_flat_ground();
@@ -3279,6 +3299,37 @@ mod registration_tests {
             bare_gt3.set_physics_model(model);
             bare_gt3.register_car_config_json(CODE, AMG_GT3_JSON).expect("registers");
             assert_eq!(drive(&mut bare_gt3, CODE) == want_gt3, model == PhysicsModel::V3, "{model:?}: the bare GT3 config");
+        }
+    }
+
+    #[test]
+    fn an_envelopes_tyre_construction_rules_over_its_cars_id() {
+        let built = |json: &str, model: PhysicsModel| {
+            let mut w = SimWorld::on_flat_ground();
+            w.set_physics_model(model);
+            w.register_car_config_json(CODE, json).expect("registers");
+            w.spawn_car(0, CODE, 0.0, 0.0, 0.0, 0.0, 0.0).expect("spawns");
+            (w.cars()[0].vehicle.v4_tyre_construction, w.cars()[0].calibration.tyre_construction)
+        };
+        // Each name, on a car with no id: run as named, and the readout says so
+        for c in TyreConstruction::ALL {
+            let json = format!(r#"{{"config": {AMG_GT3_JSON}, "tyreConstruction": "{}"}}"#, c.as_str());
+            assert_eq!(built(&json, PhysicsModel::V4), (c, Some(c)), "{c:?}");
+        }
+        // Neither says: a radial slick, none read out
+        assert_eq!(built(&envelope(AMG_GT3_JSON, "null"), PhysicsModel::V4), (TyreConstruction::RadialSlick, None));
+        // The id's own (the LC26 is an F1 slick), and the envelope's over it
+        let lc26 = |c: &str| format!(r#"{{"config": {LC26_TUNED_JSON}, "carId": "lc26"{c}}}"#);
+        assert_eq!(built(&lc26(""), PhysicsModel::V4).0, TyreConstruction::F1Slick);
+        assert_eq!(built(&lc26(r#", "tyreConstruction": "treaded""#), PhysicsModel::V4), (TyreConstruction::Treaded, Some(TyreConstruction::Treaded)));
+        // V3 has no belt: left as it was
+        assert_eq!(built(&lc26(r#", "tyreConstruction": "treaded""#), PhysicsModel::V3).0, TyreConstruction::RadialSlick);
+        // A null is no value; any other is refused, and the car registered before stays
+        assert_eq!(built(&format!(r#"{{"config": {AMG_GT3_JSON}, "tyreConstruction": null}}"#), PhysicsModel::V4).0, TyreConstruction::RadialSlick);
+        let mut w = SimWorld::on_flat_ground();
+        for bad in [r#""radial""#, "3", r#""F1Slick""#] {
+            let json = format!(r#"{{"config": {AMG_GT3_JSON}, "tyreConstruction": {bad}}}"#);
+            assert!(matches!(w.register_car_config_json(CODE, &json), Err(WorldError::Garage(_))), "{bad}");
         }
     }
 

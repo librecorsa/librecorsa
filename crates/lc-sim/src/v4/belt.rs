@@ -56,7 +56,16 @@ impl TyreConstruction {
         }
     }
 
-    /// The name the coverage readout gives it.
+    /// Every construction.
+    pub const ALL: [Self; 4] = [Self::RadialSlick, Self::BiasSlick, Self::F1Slick, Self::Treaded];
+
+    /// The construction [`Self::as_str`] names; `None` for any other name.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.as_str() == name)
+    }
+
+    /// The name the coverage readout and a registration's envelope give it.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
