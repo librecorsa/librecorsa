@@ -2,7 +2,7 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_torque_nm, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
+use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_disc_material, brake_torque_nm, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
 use lc_ai::MAX_GRID_CARS;
 use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
@@ -623,4 +623,19 @@ fn a_cars_tyre_radii_are_the_ones_its_physics_runs() {
         assert_eq!(w.tyre_radii_m(1), None);
     }
     assert!(plain != [r, r], "{plain:?}");
+}
+
+#[test]
+fn the_oreca_brakes_on_its_carbon_discs_on_v4_only() {
+    use lc_sim::config::DiscMaterial;
+    assert_eq!(brake_disc_material("oreca-07"), Some(DiscMaterial::EnduranceCarbon));
+    let (v4, _) = spawned_config(SimWorld::on_flat_ground(), "oreca-07");
+    assert_eq!(v4.brakes.disc_material, Some(DiscMaterial::EnduranceCarbon));
+    // V3 runs the config it is given as it is (here the AMG's, iron)
+    let base = CarPhysicsConfig::from_json_str(builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json).unwrap();
+    assert_ne!(base.brakes.disc_material, Some(DiscMaterial::EnduranceCarbon));
+    let (v3, _) = spawned_config(SimWorld::on_flat_ground_v3(), "oreca-07");
+    assert_eq!(v3.brakes.disc_material, base.brakes.disc_material);
+    let j = lc_ai::v4_calibration::AppliedCalibration::of(Some("oreca-07"), lc_sim::PhysicsModel::V4).to_json();
+    assert_eq!(j["brakeDiscMaterial"].as_str(), Some("EnduranceCarbon"));
 }

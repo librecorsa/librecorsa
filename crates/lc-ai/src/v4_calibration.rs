@@ -271,7 +271,7 @@
 //! ([`crate::SimWorld::v4_coverage_json`]'s `calibration`), which also shows a car registered without a `carId`: it is
 //! not identified, and runs its config as given.
 
-use lc_sim::config::{CarPhysicsConfig, HeightRef, LutPoints, WingData, WingName, PhysicsTyreCompound, TyresModelData, TyresModelDataPartial};
+use lc_sim::config::{CarPhysicsConfig, DiscMaterial, HeightRef, LutPoints, WingData, WingName, PhysicsTyreCompound, TyresModelData, TyresModelDataPartial};
 use lc_sim::vehicle::FFB_REFERENCE_NM;
 use lc_sim::v4::thermal_v4::CureParams;
 
@@ -304,6 +304,8 @@ pub struct AppliedCalibration {
     pub load_curve: Option<LoadCurve>,
     /// `brakes.maxTorqueNm`.
     pub brake_torque_nm: Option<f64>,
+    /// `brakes.discMaterial` ([`brake_disc_material`]).
+    pub brake_disc_material: Option<DiscMaterial>,
     /// The compounds with their own curing law.
     pub cure_compounds: Vec<PhysicsTyreCompound>,
     /// The fuel flow in place of the profile's.
@@ -342,6 +344,7 @@ impl AppliedCalibration {
                 grip: grip_scale(id),
                 load_curve: tyre_load_curve(id),
                 brake_torque_nm: brake_torque_nm(id),
+                brake_disc_material: brake_disc_material(id),
                 cure_compounds: cure_laws(id).into_iter().map(|(c, _)| c).collect(),
                 fuel_flow: fuel_flow(id),
                 drag_scale: drag_scale(id),
@@ -362,7 +365,7 @@ impl AppliedCalibration {
     /// Any value was applied.
     #[must_use]
     pub fn any(&self) -> bool {
-        self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.drag_scale.is_some()
+        self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || self.brake_disc_material.is_some() || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.drag_scale.is_some()
             || self.aero_kit.is_some()
             || self.power_scale.is_some()
             || self.crank_torque_data
@@ -373,7 +376,8 @@ impl AppliedCalibration {
     }
 
     /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, loadCurve: {kneeN, exponent},
-    /// brakeTorqueNm, cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale, crankTorqueData,
+    /// brakeTorqueNm, brakeDiscMaterial, cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
+    /// crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
     /// rear], tyreConstruction, upshiftRpm, tsParity}`, a value not applied as `null`. `tsParity` is
     /// true for a car checked at the TS model's pace with nothing applied, so `calibrated: false` there is a result.
@@ -393,6 +397,7 @@ impl AppliedCalibration {
             "longitudinal": self.grip.map(|g| g.longitudinal),
             "loadCurve": self.load_curve.map(|c| lc_sim::serde_json::json!({"kneeN": c.knee_n, "exponent": c.exponent})),
             "brakeTorqueNm": self.brake_torque_nm,
+            "brakeDiscMaterial": self.brake_disc_material.map(|m| format!("{m:?}")),
             "cureCompounds": self.cure_compounds.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>(),
             "fuelFlow": flow,
             "dragScale": self.drag_scale,
@@ -575,6 +580,18 @@ pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
         // the rubbing ring's mean radius 0.1518 m: 0.5 × 8 MPa × 57.9 cm² × 0.1518 m ≈ 3.5 kNm. The line pressure and the
         // pad's μ are not the form's. The config's 2800 Nm (1.96 kNm a front corner) stopped it on torque at every speed
         "nissan-r32-jtcc" => Some(3500.0 / 0.70),
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s disc and pad material on V4 (`brakes.discMaterial`), in place of its config's, which the TS model reads.
+#[must_use]
+pub fn brake_disc_material(car_id: &str) -> Option<DiscMaterial> {
+    match physics_model(car_id) {
+        // Carbon discs and pads, AP's, behind Brembo calipers (Racer, the ORECA 07's 2017 tech profile; IDEC Sport's car
+        // sheet, "carbon discs" of 15", https://www.idecsport.com/en/?p=6231). The config keeps the port's iron [est] for
+        // the TS model
+        "oreca-07" => Some(DiscMaterial::EnduranceCarbon),
         _ => None,
     }
 }
@@ -978,6 +995,9 @@ pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     }
     if let Some(nm) = brake_torque_nm(car_id) {
         config.brakes.max_torque_nm = nm;
+    }
+    if let Some(m) = brake_disc_material(car_id) {
+        config.brakes.disc_material = Some(m);
     }
     apply_drag(car_id, config);
     apply_aero_kit(car_id, config);
