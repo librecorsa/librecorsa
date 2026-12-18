@@ -5294,12 +5294,45 @@ export class F12026CarSim implements SimulatorCar {
     this.chassisG = 1;
     this.wheelRotationRad = p.wheelSpinRad[2] % (Math.PI * 2);
     this.syncPoseFromRail(p.yawRate, p.steerAngle);
+    this.syncFollowedHubs();
     // Sideways speed in the body (+ left, model +X), which the rail leaves at 0
     _ex.set(1, 0, 0).applyQuaternion(v.quaternion);
     this.vyMs = v.velocity.dot(_ex);
     this.updateTiming(dt);
     const sample = this.track.getSampleAtDistanceInto ? this.track.getSampleAtDistanceInto(this.s, _simSample) : this.track.getSampleAtDistance(this.s);
     this.updateTelemetryFromRail(sample);
+  }
+
+  /**
+   * The drawn wheels of a followed car (`followExternalPose`): each hub where the other sim's pose has it (`wheelHubY`),
+   * in the car frame as `syncPose` puts a stepped car's, and the contact under it by the car's own tyre. The rail's sync
+   * leaves the hubs as the car's last own step had them (the grid, a teleport), so a V4 car's wheels were drawn there
+   * all race while its body went where V4 had it: low in the arches at speed, out of them on a crest
+   */
+  private syncFollowedHubs(): void {
+    const v = this.vehicle;
+    const q = v.quaternion;
+    _ey.set(0, 1, 0).applyQuaternion(q);
+    const upY = Math.max(0.5, _ey.y);
+    for (let k = 0; k < 4; k++) {
+      const w = v.wheels[VF_ORDER[k]];
+      const vis = this.tyreVisuals[k];
+      _v.set(w.hardpoint.x, 0, w.hardpoint.z).applyQuaternion(q).add(this.worldPosition);
+      const hub = (vis.hubInCar ??= { x: 0, y: 0, z: 0 });
+      hub.x = w.hardpoint.x;
+      hub.y = (w.hubY - _v.y) / upY;
+      hub.z = w.hardpoint.z;
+      // Rides with the body as drawn: no rate of its own is sent
+      vis.hubRateInCarMs = 0;
+      vis.loadedRadiusM = w.loadedRadius;
+      vis.verticalDeflectionM = Math.max(0, w.deflection);
+      // The set-up camber the car last had (the pose sends none), not the rail's upright wheel
+      vis.camberRad = w.camberLeftRad;
+      const c = vis.contactInCar!;
+      c.x = w.hardpoint.x;
+      c.y = hub.y - w.loadedRadius;
+      c.z = w.hardpoint.z;
+    }
   }
 
   /** Lightweight pose & wheel sync from Tier 3 rail (zero `projectWorldToTrack`, zero slide/skid FX) */

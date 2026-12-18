@@ -350,5 +350,47 @@ check("6. a teleport places V4's car", places.length === 2 && places[1] === 3);
   check("7. what the car adds to the circuit's projection a step is < 160 B", perStep - perProj < 160, (perStep - perProj).toFixed(1));
 }
 
+// 13. The drawn wheels follow V4's hubs (build 11's play-test: an AMG's wheels drawn where the grid had them all race,
+// high in the arches while V4's body rode lower): each tyre's hub in the car frame is the pose's, frame after frame,
+// with its contact under it by the car's own tyre, so the rigs' lift (drawn radius - physics radius) is a constant
+{
+  const amg = V4FieldCar.of(createAmgGt3Sim(track, null), 4, port);
+  amg.resetToStartGrid(false, 2, 12, true);
+  const v = amg.vehicle;
+  const r0Of = (w: (typeof v.wheels)[number]) => (v as unknown as { tyreRadiusOf(w: unknown): number }).tyreRadiusOf(w);
+  given = pose;
+  const frames = [
+    [0.33, 0.33, 0.34, 0.34],
+    // At speed, the body low on its springs: the hubs higher in the car frame, by up to 30 mm
+    [0.355, 0.36, 0.365, 0.37],
+    // Over a crest, the wheels out of the arches
+    [0.30, 0.305, 0.31, 0.315],
+  ];
+  let worst = 0;
+  let worstContact = 0;
+  let worstRadius = 0;
+  for (const [f, hubs] of frames.entries()) {
+    poseAt(600 + f * 1, 0, 60);
+    for (let i = 0; i < 4; i++) (pose.wheelHubY as Float32Array)[i] = pose.pos[1] + hubs[i];
+    amg.step(DT, NO_INPUT);
+    for (let i = 0; i < 4; i++) {
+      const w = v.wheels[i];
+      const vis = amg.tyreVisuals.find((t) => t.hubInCar && Math.abs(t.hubInCar.x - w.hardpoint.x) < 1e-9 && Math.abs(t.hubInCar.z - w.hardpoint.z) < 1e-9);
+      if (!vis?.hubInCar || !vis.contactInCar) {
+        worst = Infinity;
+        continue;
+      }
+      worst = Math.max(worst, Math.abs(vis.hubInCar.y - ((pose.wheelHubY as Float32Array)[i] - pose.pos[1])));
+      worstContact = Math.max(worstContact, Math.abs(vis.contactInCar.y - (vis.hubInCar.y - vis.loadedRadiusM)));
+      worstRadius = Math.max(worstRadius, Math.abs(vis.loadedRadiusM + vis.verticalDeflectionM - r0Of(w)));
+    }
+  }
+  check("13. each drawn hub is V4's, frame after frame (< 0.1 mm off)", worst < 1e-4, `${(worst * 1000).toFixed(3)} mm`);
+  check("13. each contact is under its hub by the tyre's loaded radius", worstContact < 1e-9, `${worstContact}`);
+  check("13. loaded radius + deflection is the tyre's own radius: the rigs' lift is the drawn tyre's against it alone", worstRadius < 1e-9, `${worstRadius}`);
+  check("13. the hubs carry no rate of their own (they ride with the body as drawn)", amg.tyreVisuals.every((t) => t.hubRateInCarMs === 0));
+  given = null;
+}
+
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 field car checks passed.`);
 process.exit(failures ? 1 : 0);

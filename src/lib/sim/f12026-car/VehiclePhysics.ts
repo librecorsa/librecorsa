@@ -2930,6 +2930,10 @@ export class VehiclePhysics {
       const hubY = p.wheelHubY[i];
       if (Number.isFinite(hubY)) {
         w.hubY = hubY;
+        // The tyre's own unloaded radius less the deflection it was left with (the other sim sends neither its loaded
+        // radius nor its deflection): the contact under the hub by this car's tyre alone, whatever `loadedRadius` the
+        // car last had from its own step
+        w.loadedRadius = this.tyreRadiusOf(w) - Math.max(0, w.deflection);
         w.ground.height = w.contactY = hubY - w.loadedRadius;
       }
       w.hubVy = 0;
