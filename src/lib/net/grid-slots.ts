@@ -15,10 +15,11 @@
 export const MAX_CARS = 24;
 /** Slots a circuit's grid has unless listed below (the exporter's cap) */
 export const DEFAULT_GRID_SLOTS = 20;
-/** The circuits whose grid has other than DEFAULT_GRID_SLOTS slots: the hill climbs, one car behind another */
+/** The circuits whose grid has other than DEFAULT_GRID_SLOTS slots, including the single-file hill climbs */
 export const GRID_SLOTS: Readonly<Record<string, number>> = {
   borgloh: 7,
   goodwood: 7,
+  sepang_practice: 24,
 };
 
 /**

@@ -930,5 +930,25 @@
     },
     "type": "oval",
     "quality": "sim"
+  },
+  {
+    "id": "sepang_practice",
+    "name": "Sepang International Circuit",
+    "layout": "Free practice",
+    "country": "Malaysia",
+    "city": "Sepang",
+    "lengthM": 5545.21,
+    "turns": 15,
+    "direction": "clockwise",
+    "quality": "sim",
+    "type": "permanent",
+    "dataUrl": "/tracks/sepang_practice/track_data.json",
+    "credit": {
+      "title": "Sepang International Circuit",
+      "author": "PITWALL",
+      "url": "https://race.pitwallf1.tech/",
+      "license": "PITWALL permission for official LibreCorsa only. Data: LGPL-3.0, ODbL, MIT, Copernicus. See NOTICE.txt.",
+      "licenseUrl": "/tracks/sepang_practice/NOTICE.txt"
+    }
   }
 ]

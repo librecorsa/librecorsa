@@ -106,7 +106,9 @@ for (const id of ids) {
     fail(id, msg);
   };
   const paths: { label: string; path: PitGuidePath }[] = [];
-  const boxes = [...new Set([pitBoxIndex(lane, 0, 1), pitBoxIndex(lane, 0, 20)])];
+  const boxes = id === "sepang_practice"
+    ? lane.boxes.map((_, i) => i)
+    : [...new Set([pitBoxIndex(lane, 0, 1), pitBoxIndex(lane, 0, 20)])];
   for (const line of ["f1", "gt3", "road"] as RacingLineId[]) {
     for (const bi of boxes) {
       const box = lane.boxes[bi];
