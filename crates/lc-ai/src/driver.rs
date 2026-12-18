@@ -110,6 +110,11 @@ const SIDE_GAP_M: f64 = 2.8;
 const LANE_OVERLAP_M: f64 = 2.5;
 /// Within this along the lap a car is alongside (m).
 const ALONGSIDE_M: f64 = 6.5;
+/// On the page's racecraft a car is alongside only within this along the lap, ahead or behind (m): overlapping, about
+/// a GT3's length (4.6-4.7 m) and a little over (this model's own). Further off it is following or followed, which the
+/// page's racecraft sees to: fenced off a car 5.5 m back in its tow, a car could never turn back to its line, and the
+/// one in the tow was pushed toward the edge off the car it followed.
+const PAGE_ALONGSIDE_M: f64 = 5.0;
 /// A pass lane must be clear of cars from this far behind (m).
 /// How much wider (m) a car far slower than this one is taken to be: it may be sideways or crossing.
 const SLOW_CAR_EXTRA_M: f64 = 1.8;
@@ -197,7 +202,8 @@ pub struct AiDriverState {
     pub own_traffic: bool,
     /// With its own passing and following off, still keeps out of a car alongside ([`Self::alongside_fence`]; V4: a
     /// car the page lets back to its line from wide must not steer across one overlapping it there before the page's
-    /// racecraft sees it; the V3 drivers take the page's bias alone, as their digests lock).
+    /// racecraft sees it; only a car overlapping it counts, [`PAGE_ALONGSIDE_M`]; the V3 drivers take the page's bias
+    /// alone, as their digests lock).
     pub fences_page_racecraft: bool,
     /// Gives up a pass under way when the road beside the car ahead closes before it would draw alongside (V4; the
     /// V3 drivers keep a pass they chose, as their digests lock).
@@ -390,14 +396,14 @@ impl AiDriverState {
         js::clamp(fenced, lo, hi)
     }
 
-    /// The road the cars alongside car `me` (within [`ALONGSIDE_M`] along the lap) leave it: the least and the most
-    /// lateral it may aim for, each a side gap off the nearest car on that side (a car right on top of this one is
-    /// left to contact).
-    fn alongside_fence(t: &AiTrack, me: usize, cars: &[CarProjection]) -> (f64, f64) {
+    /// The road the cars alongside car `me` (within `along_m` along the lap) leave it: the least and the most lateral it
+    /// may aim for, each a side gap off the nearest car on that side (a car right on top of this one is left to
+    /// contact).
+    fn alongside_fence(t: &AiTrack, me: usize, cars: &[CarProjection], along_m: f64) -> (f64, f64) {
         let my = cars[me];
         let (mut side_lo, mut side_hi) = (f64::NEG_INFINITY, f64::INFINITY);
         for (j, o) in cars.iter().enumerate() {
-            if j != me && t.delta_s(my.s, o.s).abs() <= ALONGSIDE_M {
+            if j != me && t.delta_s(my.s, o.s).abs() <= along_m {
                 let d_lat = o.lateral_m - my.lateral_m;
                 if d_lat >= 0.3 {
                     side_hi = js::min(side_hi, o.lateral_m - SIDE_GAP_M);
@@ -418,7 +424,7 @@ impl AiDriverState {
         let horizon = 12.0 + speed + (speed * speed) / (2.0 * 0.5 * self.plan.limits.braking(speed, G));
         let mut blocker: Option<(f64, CarProjection)> = None;
         // A car alongside fences its side off; one only a little ahead may be in the lane too, and is followed below
-        let (side_lo, side_hi) = Self::alongside_fence(t, me, cars);
+        let (side_lo, side_hi) = Self::alongside_fence(t, me, cars, ALONGSIDE_M);
         for (j, o) in cars.iter().enumerate() {
             if j == me {
                 continue;
@@ -522,7 +528,7 @@ impl AiDriverState {
             // The page's racecraft: on its line with the page's bias, under the page's cap; on V4 out of a car alongside
             self.lane = 0.0;
             self.pass_side = 0.0;
-            let (side_lo, side_hi) = if self.fences_page_racecraft { Self::alongside_fence(t, me, cars) } else { (f64::NEG_INFINITY, f64::INFINITY) };
+            let (side_lo, side_hi) = if self.fences_page_racecraft { Self::alongside_fence(t, me, cars, PAGE_ALONGSIDE_M) } else { (f64::NEG_INFINITY, f64::INFINITY) };
             Traffic { side_lo, side_hi, cap_ms: f64::INFINITY }
         };
         self.traffic_cap_ms = traffic.cap_ms;

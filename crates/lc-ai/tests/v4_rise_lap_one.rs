@@ -8,6 +8,11 @@
 //! now finish lap 1 on the road; over all eight, ten cars still put a centre past the edge 9 times on lap 1 (35 on
 //! 7e262f356): at most 0.8 m at speed, two abreast, the rest a spin after contact or a car already stopped there.
 //!
+//! On the page's racecraft (20d9c9913, a weekly's lap 1) a car 6 m left of its line, with no bias and no cap, ran
+//! 1.9 m past the left edge at lap m 607-652 at 57 m/s: its fence against a car alongside counted one 5.5 m behind it,
+//! not overlapping, so a car sitting in its tow held it off its line. The page-racecraft case below replays that run
+//! to Turn 2 with two cars.
+//!
 //! The circuit's files are not in git (RISE is all rights reserved, served from librecorsa.org only):
 //! `LC_TRACK_ORACLE_DIR` (default `target/lc-track-oracle`) holds `rwanda_official.{lctg,lctw,track_data.json}`, each
 //! locked by length and SHA-256. Without them the tests are skipped with a note, unless `LC_TRACK_REQUIRE_RISE=1`. The
@@ -16,8 +21,9 @@
 
 use std::path::{Path, PathBuf};
 
-use lc_ai::SimWorld;
-use lc_ai::spline::circuit_air_density_at;
+use lc_ai::world::FieldTargets;
+use lc_ai::{MAX_GRID_CARS, SimWorld};
+use lc_ai::spline::{circuit_air_density_at, sample_grid};
 use lc_sim::abi::SAB_TOTAL_BYTES;
 use lc_sim::config::builtin::VEHICLE_CODE_AMG_GT3;
 use serde_json::Value;
@@ -71,15 +77,8 @@ const SEEDS: [usize; 3] = [4, 6, 8];
 /// places that never finished it.
 #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn lap_one(f: &[Vec<u8>; 3], seed: usize, seconds: f64) -> (Vec<Off>, Vec<usize>) {
-    let text = std::str::from_utf8(&f[2]).unwrap();
-    let td: Value = serde_json::from_str(text).unwrap();
-    let mut w = SimWorld::on_flat_ground();
-    w.load_track_lctg(&f[0]).unwrap();
-    w.load_walls_lctw(&f[1]).unwrap();
-    w.set_air_density(circuit_air_density_at(td["metadata"]["baseAltitudeM"].as_f64().unwrap(), 27.0));
-    w.load_ai_track_json(text).unwrap();
-    let line: Vec<f64> = td["samples"].as_array().unwrap().iter().flat_map(|s| [s["s"].as_f64().unwrap(), s["roGt3"].as_f64().unwrap()]).collect();
-    w.load_ai_line(1, &line).unwrap();
+    let td: Value = serde_json::from_slice(&f[2]).unwrap();
+    let mut w = rise_world(f);
     let grid = td["spawnGrid"].as_array().unwrap();
     for (i, g) in grid.iter().enumerate().take(10) {
         let p: Vec<f64> = g["position"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
@@ -152,4 +151,59 @@ fn ten_gt3s_keep_to_the_road_through_lap_one_at_rise() {
     // A lap is about 135 s; one stopped off the road is let go at 200 s
     let failed = failing(&f, 200.0, true);
     assert!(failed.is_empty(), "a car's centre crossed the road's edge on lap 1 (or the lap went unfinished) with seeds {failed:?}");
+}
+
+/// A world on RISE with the GT3 line loaded, no cars.
+fn rise_world(f: &[Vec<u8>; 3]) -> SimWorld {
+    let text = std::str::from_utf8(&f[2]).unwrap();
+    let td: Value = serde_json::from_str(text).unwrap();
+    let mut w = SimWorld::on_flat_ground();
+    w.load_track_lctg(&f[0]).unwrap();
+    w.load_walls_lctw(&f[1]).unwrap();
+    w.set_air_density(circuit_air_density_at(td["metadata"]["baseAltitudeM"].as_f64().unwrap(), 27.0));
+    w.load_ai_track_json(text).unwrap();
+    let line: Vec<f64> = td["samples"].as_array().unwrap().iter().flat_map(|s| [s["s"].as_f64().unwrap(), s["roGt3"].as_f64().unwrap()]).collect();
+    w.load_ai_line(1, &line).unwrap();
+    w
+}
+
+#[test]
+fn a_page_driven_car_with_one_in_its_tow_turns_back_to_its_line_at_rise() {
+    let Some(f) = files() else { return };
+    let mut w = rise_world(&f);
+    // Out of the long left-hander at lap m 540, 6 m left of its line at 57 m/s; the second car 5.5 m back and 1 m to
+    // its right, which the page keeps in its tow (its bias on the first car's place, no cap)
+    for (place, s, lateral) in [(0usize, 540.0, -3.0), (1, 534.5, -2.0)] {
+        let t = w.ai_track().unwrap();
+        let (x, y, z) = t.world_pos(s, lateral);
+        let yaw = t.heading_rad(s);
+        w.spawn_car(place, VEHICLE_CODE_AMG_GT3, x, y, z, yaw, 57.0).unwrap();
+        w.enable_ai_driver_on_line(place, 1, &format!(r#"{{"skill":1.0,"aggression":0.5,"gripScale":{PLAN_GRIP}}}"#)).unwrap();
+        w.set_page_racecraft(place, true).unwrap();
+    }
+    w.start_race(7, 1);
+    let line_at = |w: &SimWorld, k: usize, s: f64| {
+        let d = w.cars()[k].driver.as_ref().unwrap();
+        sample_grid(&d.plan.n, s, d.plan.ds)
+    };
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    let mut past = 0.0f64;
+    for _ in 0..1200 {
+        let (a, b) = (w.cars()[0].road, w.cars()[1].road);
+        let mut targets = FieldTargets { cap_ms: [f32::NAN; MAX_GRID_CARS], line_bias_m: [0.0; MAX_GRID_CARS] };
+        #[allow(clippy::cast_possible_truncation)]
+        let tow = (a.lateral_m - line_at(&w, 1, b.s_m)) as f32;
+        targets.line_bias_m[1] = tow;
+        w.apply_field_command(&targets);
+        w.step_sab_image(&mut sab, 1).unwrap();
+        let t = w.ai_track().unwrap();
+        for car in w.cars() {
+            past = past.max(car.road.lateral_m.abs() - 0.5 * t.at(&t.width, car.road.s_m));
+        }
+    }
+    let a = w.cars()[0].road;
+    let off = a.lateral_m - line_at(&w, 0, a.s_m);
+    eprintln!("after 2.4 s: lap m {:.0}, {off:+.2} m off its line; furthest past the edge {past:.2} m", a.s_m);
+    assert!(past <= 0.0, "a car's centre crossed the road's edge ({past:.2} m)");
+    assert!(off.abs() < 1.0, "the car with one in its tow is {off:+.2} m off its line at lap m {:.0}", a.s_m);
 }
