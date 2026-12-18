@@ -495,3 +495,21 @@ fn the_ts_parity_cars_get_nothing_and_say_so() {
     let readout = driven(Some("mtr-496r")).1;
     assert!(readout.contains(r#""calibrated":false"#) && readout.contains(r#""tsParity":true"#), "{readout}");
 }
+
+#[test]
+fn a_cars_tyre_radii_are_the_ones_its_physics_runs() {
+    let s = "vw-scirocco-gtx";
+    let r = TyreSize::marked(185.0, 60.0, 14.0).radius;
+    let cfg = builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json;
+    let base = CarPhysicsConfig::from_json_str(cfg).unwrap();
+    let data = base.tyre_compounds.values().next().unwrap();
+    let plain = [data.front.radius, data.rear.radius];
+    for (mut w, want) in [(SimWorld::on_flat_ground(), [r, r]), (SimWorld::on_flat_ground_v3(), plain)] {
+        assert_eq!(w.tyre_radii_m(0), None);
+        w.register_car_config_json(70, &format!(r#"{{"config": {cfg}, "carId": "{s}"}}"#)).unwrap();
+        w.spawn_car(0, 70, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+        assert_eq!(w.tyre_radii_m(0), Some(want));
+        assert_eq!(w.tyre_radii_m(1), None);
+    }
+    assert!(plain != [r, r], "{plain:?}");
+}

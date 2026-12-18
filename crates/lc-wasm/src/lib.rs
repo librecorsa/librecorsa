@@ -489,6 +489,15 @@ impl WasmSimWorld {
         out
     }
 
+    /// The unloaded tyre radius (m) of the car at grid place `car_idx`, `[front, rear]`, on its current compound: the
+    /// radius its physics runs (on V4, the car's real tyre size where V4 has one), which can differ from the config's
+    /// or the model's. The tyre's unloaded bottom is the pose frame's `wheel_hub_y` less this. Read it after
+    /// `spawn_car` and again after a tyre change; empty for an empty place.
+    #[must_use]
+    pub fn tyre_radii_m(&self, car_idx: u32) -> Vec<f64> {
+        self.world.tyre_radii_m(car_idx as usize).map(Vec::from).unwrap_or_default()
+    }
+
     /// `steps` fixed steps on the worker's 27,648-byte image of the shared buffer; the tick.
     ///
     /// # Errors

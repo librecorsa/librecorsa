@@ -1100,6 +1100,17 @@ impl SimWorld {
         Some((l.grip_scale, (0..t.speeds_ms.len()).map(|k| [t.speeds_ms[k], t.lat_g[k], t.brake_g[k], t.accel_g[k]]).collect()))
     }
 
+    /// The unloaded radius (m) of the tyres of the car at grid place `car_idx`, `[front, rear]`, on its current
+    /// compound: the radius its physics runs, after any V4 size of the car's tyres
+    /// ([`crate::v4_calibration::tyre_size`]), so a renderer puts the tyre's bottom at `wheel_hub_y` less this. `None`
+    /// for an empty place.
+    #[must_use]
+    pub fn tyre_radii_m(&self, car_idx: usize) -> Option<[f64; 2]> {
+        let idx = grid_place(car_idx).ok()?;
+        let v = &self.slots.iter().find(|s| usize::from(s.car_index) == idx)?.vehicle;
+        Some([v.tyre_radius_of(&v.wheels[0]), v.tyre_radius_of(&v.wheels[2])])
+    }
+
     /// The physics cars spawned from now on run; cars already on the grid keep theirs.
     pub fn set_physics_model(&mut self, model: PhysicsModel) {
         self.physics_model = model;
