@@ -98,6 +98,8 @@ export class V4FieldLink implements V4FieldPort {
    * or a sim without the call)
    */
   readonly planLimits: (Float32Array | null)[] = new Array(MAX_GRID_CARS).fill(null);
+  /** Each grid place's tyres' unloaded radius as V4 runs them (`tyre_radii_m`: front, rear, m; read after each spawn). Null: not known */
+  readonly tyreR0: (Float64Array | null)[] = new Array(MAX_GRID_CARS).fill(null);
   /** V4 has the circuit's pit lane (`load_pit_lane_json`, the field ABI request's M4): "lacking" where the sim has none */
   pits: "none" | "sent" | "lacking" = "none";
   /** Each contact V4 records, once, oldest first */
@@ -510,6 +512,10 @@ export class V4FieldLink implements V4FieldPort {
     this.spawned[slot] = 1;
     // (a new car: its driver's limits are read again once it has one)
     this.planLimits[slot] = null;
+    // Its tyres' size as V4 runs them, for the drawn wheels (V4's real tyre where the car's data has another)
+    this.tyreR0[slot] = null;
+    const r0 = await this.callFor(drive, "tyre_radii_m", [slot]).catch(() => undefined);
+    this.tyreR0[slot] = r0 instanceof Float64Array && r0.length >= 2 && r0[0] > 0.05 && r0[1] > 0.05 ? r0 : null;
     // A spawn puts a new car there: no hold on it, in the race
     this.held[slot] = 0;
     this.retiredSent[slot] = 0;

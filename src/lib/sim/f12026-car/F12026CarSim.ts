@@ -5324,15 +5324,28 @@ export class F12026CarSim implements SimulatorCar {
       hub.z = w.hardpoint.z;
       // Rides with the body as drawn: no rate of its own is sent
       vis.hubRateInCarMs = 0;
-      vis.loadedRadiusM = w.loadedRadius;
       vis.verticalDeflectionM = Math.max(0, w.deflection);
+      // The other sim's tyre size where it has said (V4 runs the car's real tyre), else this car's own
+      const r0 = this.followedTyreR0(w.isFront);
+      if (r0 > 0.05) {
+        vis.r0M = r0;
+        vis.loadedRadiusM = r0 - vis.verticalDeflectionM;
+      } else {
+        vis.r0M = undefined;
+        vis.loadedRadiusM = w.loadedRadius;
+      }
       // The set-up camber the car last had (the pose sends none), not the rail's upright wheel
       vis.camberRad = w.camberLeftRad;
       const c = vis.contactInCar!;
       c.x = w.hardpoint.x;
-      c.y = hub.y - w.loadedRadius;
+      c.y = hub.y - vis.loadedRadiusM;
       c.z = w.hardpoint.z;
     }
+  }
+
+  /** A followed car's tyre unloaded radius as the sim it follows runs it (front or rear, m); NaN: this car's own */
+  protected followedTyreR0(_front: boolean): number {
+    return Number.NaN;
   }
 
   /** Lightweight pose & wheel sync from Tier 3 rail (zero `projectWorldToTrack`, zero slide/skid FX) */

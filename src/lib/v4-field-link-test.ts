@@ -27,10 +27,12 @@ setActiveTrack(id, JSON.parse(readFileSync(new URL(`../../public/tracks/${id}/tr
 const track = getActiveTrackData(1200);
 
 /** A fake V4 session: `has` lists the world calls this sim has; every call is logged in order */
-function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(), results: Record<string, number | Float32Array> = {}, session0: Partial<V4FieldSession> & { drawnLeadS?: number } = {}) {
+function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(), results: Record<string, number | Float32Array | Float64Array> = {}, session0: Partial<V4FieldSession> & { drawnLeadS?: number } = {}) {
   const calls: string[] = [];
   /** `ai_plan_limits` asks, kept apart (the call orders below are the field's own) */
   const limitAsks: number[] = [];
+  /** `tyre_radii_m` asks, kept apart too: every sim here has the call, unless `has` names "!tyre_radii_m" */
+  const radiusAsks: number[] = [];
   const warned: string[] = [];
   // A real buffer: the field command is written into it, field frames are published from it
   const view = SimSharedBufferView.create(false);
@@ -46,6 +48,10 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
     },
     coordinator: null,
     async fieldCall(name: string, args: readonly unknown[]) {
+      if (name === "tyre_radii_m") {
+        radiusAsks.push(args[0] as number);
+        return has.has("!tyre_radii_m") ? { applied: false, result: null } : { applied: true, result: results[name] ?? new Float64Array([0.34, 0.3525]) };
+      }
       if (name === "ai_plan_limits") {
         limitAsks.push(args[0] as number);
         return has.has(name) ? { applied: true, result: results[name] ?? null } : { applied: false, result: null };
@@ -64,7 +70,7 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
   };
   const session: V4FieldSession = { controller: controller as unknown as V4DriveController, ready: true, polledLeadS: () => 0, carPoseLive: true, ...session0 };
   const quiet = { info: () => undefined, warn: (...a: unknown[]) => void warned.push(a.map(String).join(" ")) };
-  return { calls, warned, view, limitAsks, commands: () => commands, link: new V4FieldLink(() => session, track, quiet) };
+  return { calls, warned, view, limitAsks, radiusAsks, commands: () => commands, link: new V4FieldLink(() => session, track, quiet) };
 }
 /** What `place` reads of a field car */
 const car = (s: number) => {
@@ -161,6 +167,32 @@ async function main(): Promise<void> {
     await settle();
     await settle();
     check("5a. a sim without ai_plan_limits: none, asked once and listed", old.limitAsks.join() === "2" && old.link.planLimits[2] === null && old.link.stats.lacking.includes("ai_plan_limits"), `${old.limitAsks.join()} ${old.link.stats.lacking.join()}`);
+  }
+
+  // 5c. Each car's tyre size as V4 runs it (`tyre_radii_m`), read after each spawn for the drawn wheels; a sim without
+  // the call, or an empty grid place's empty answer: none
+  {
+    const r0 = new Float64Array([0.2888, 0.2888]);
+    const { link, radiusAsks } = rig(ALL, new Set(), { tyre_radii_m: r0 });
+    link.place(3, car(100));
+    await settle();
+    await settle();
+    check("5c. a car's tyre radii read after its spawn", radiusAsks.join() === "3" && link.tyreR0[3] === r0 && link.tyreR0[4] === null, `${radiusAsks.join()} ${link.tyreR0[3]}`);
+    link.place(3, car(300));
+    await settle();
+    await settle();
+    check("5c. spawned anew: read again", radiusAsks.join() === "3,3" && link.tyreR0[3] === r0, radiusAsks.join());
+    const empty = rig(ALL, new Set(), { tyre_radii_m: new Float64Array(0) });
+    empty.link.place(2, car(100));
+    await settle();
+    await settle();
+    check("5c. an empty answer: none taken", empty.radiusAsks.join() === "2" && empty.link.tyreR0[2] === null);
+    const old = rig(new Set([...ALL, "!tyre_radii_m"]));
+    old.link.place(2, car(100));
+    old.link.place(5, car(140));
+    await settle();
+    await settle();
+    check("5c. a sim without tyre_radii_m: none, asked once and listed", old.radiusAsks.join() === "2" && old.link.tyreR0[2] === null && old.link.tyreR0[5] === null && old.link.stats.lacking.includes("tyre_radii_m"), `${old.radiusAsks.join()} ${old.link.stats.lacking.join()}`);
   }
 
   // 5b. A sim without set_page_racecraft (before 693ec1962): each car still driven, the call told once and not sent again

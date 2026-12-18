@@ -287,6 +287,8 @@ class ChannelsView implements ProxyHandler<object> {
 }
 
 export class V4VisualBridge {
+  /** The car's tyres' unloaded radius as V4 runs them (front, rear, m; `tyre_radii_m` after its spawn); null: the TS car's */
+  tyreR0: readonly [number, number] | null = null;
   /**
    * The player's car-to-car contact counter as V4 has it (a V4 field's contacts of its car 0: `V4AiField.playerCarContact`),
    * read each drawn frame into `telemetry.carContact`; none: no contact counted
@@ -404,8 +406,11 @@ export class V4VisualBridge {
         const wx = pos.x + rotX(qx, qy, qz, qw, hp.x, hp.z);
         const wy = pos.y + rotY(qx, qy, qz, qw, hp.x, hp.z);
         const wz = pos.z + rotZ(qx, qy, qz, qw, hp.x, hp.z);
-        // The tyre's undeflected radius as the TS car has it (its loaded radius and deflection back together)
-        const r0 = Math.max(0.1, (from.loadedRadiusM > 0 ? from.loadedRadiusM : 0.33) + Math.max(0, from.verticalDeflectionM));
+        // The tyre's undeflected radius: V4's where it has said (the car's real tyre), else as the TS car has it (its
+        // loaded radius and deflection back together)
+        const v4R0 = this.tyreR0 ? this.tyreR0[k < 2 ? 0 : 1] : Number.NaN;
+        const r0 = v4R0 > 0.05 ? v4R0 : Math.max(0.1, (from.loadedRadiusM > 0 ? from.loadedRadiusM : 0.33) + Math.max(0, from.verticalDeflectionM));
+        out.r0M = v4R0 > 0.05 ? v4R0 : undefined;
         const hubWorldY = pose.wheelHubY[i];
         out.hubInCar.x = hp.x;
         out.hubInCar.z = hp.z;

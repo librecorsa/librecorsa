@@ -55,6 +55,8 @@ export interface V4FieldPort {
    * none known
    */
   readonly planLimits?: readonly (Float32Array | null)[];
+  /** Each grid place's tyres' unloaded radius as V4 runs them (front, rear, m); null, or absent: not known */
+  readonly tyreR0?: readonly (ArrayLike<number> | null)[];
   /** Tread gone of each grid place's tyres at V4's newest field frame (FL FR RL RR, 0..255; absent: none) */
   readonly carTyreWear?: Uint8Array;
   /** Grid place `slot`'s race fuel for V4 (kg, burnt as it drives), sent once its car is there */
@@ -95,6 +97,12 @@ export class V4FieldCar extends F12026CarSim {
 
   override get renderLeadS(): number {
     return this.drawnLeadS;
+  }
+
+  /** Its tyres' unloaded radius as V4 runs them (front or rear, m; NaN until V4 has said) */
+  protected override followedTyreR0(front: boolean): number {
+    const r = this.port?.tyreR0?.[this.slot];
+    return r ? r[front ? 0 : 1] : Number.NaN;
   }
 
   /** The heading carried forward as the place is, by its pose's yaw rate (as the player's V4 car is drawn) */

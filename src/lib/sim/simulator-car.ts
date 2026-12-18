@@ -43,6 +43,12 @@ export type SimulatorWheel = Pick<
 export interface TyreVisualState {
   /** Loaded radius R_unloaded − δ (m) */
   loadedRadiusM: number;
+  /**
+   * The unloaded radius the physics runs this tyre at when it is not the car's own data's (m): V4's (`tyre_radii_m`,
+   * the car's real tyre where it has one). The rigs draw the tyre at it (scaled where the model's differs by more than
+   * 5 mm) and lift by it. Absent: the model's tyre against `loadedRadiusM` + `verticalDeflectionM`, as ever
+   */
+  r0M?: number;
   /** Radial deflection δ = Fz / radial rate (m) */
   verticalDeflectionM: number;
   /** Lateral tyre force in the wheel frame (N, + left) */

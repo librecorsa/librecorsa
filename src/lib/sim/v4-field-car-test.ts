@@ -424,5 +424,27 @@ check("6. a teleport places V4's car", places.length === 2 && places[1] === 3);
   given = null;
 }
 
+// 15. V4's tyre size (`tyre_radii_m`, on the port once read): the drawn tyres take it, so a car whose data has another
+// tyre than V4's real one (the Scirocco: 0.2475 against 0.2888 m) touches the road under V4's hubs
+{
+  const amg = V4FieldCar.of(createAmgGt3Sim(track, null), 6, port);
+  amg.resetToStartGrid(false, 4, 12, true);
+  const radii: (Float64Array | null)[] = new Array(20).fill(null);
+  (port as { tyreR0?: readonly (ArrayLike<number> | null)[] }).tyreR0 = radii;
+  given = pose;
+  poseAt(900, 0, 40);
+  for (let i = 0; i < 4; i++) (pose.wheelHubY as Float32Array)[i] = pose.pos[1] + 0.34;
+  amg.step(DT, NO_INPUT);
+  check("15. before V4 has said: no V4 radius on the tyres", amg.tyreVisuals.every((t) => t.r0M === undefined));
+  radii[6] = new Float64Array([0.36, 0.375]);
+  amg.step(DT, NO_INPUT);
+  const front = amg.tyreVisuals.slice(0, 2), rear = amg.tyreVisuals.slice(2);
+  check("15. each axle's tyre has V4's radius", front.every((t) => t.r0M === 0.36) && rear.every((t) => t.r0M === 0.375), amg.tyreVisuals.map((t) => t.r0M).join());
+  check("15. loaded radius + deflection is V4's radius", amg.tyreVisuals.every((t) => Math.abs(t.loadedRadiusM + t.verticalDeflectionM - (t.r0M ?? NaN)) < 1e-12));
+  check("15. each contact is under its hub by that loaded radius", amg.tyreVisuals.every((t) => Math.abs(t.contactInCar!.y - (t.hubInCar!.y - t.loadedRadiusM)) < 1e-12));
+  (port as { tyreR0?: unknown }).tyreR0 = undefined;
+  given = null;
+}
+
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 field car checks passed.`);
 process.exit(failures ? 1 : 0);

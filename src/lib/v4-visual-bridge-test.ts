@@ -285,6 +285,13 @@ if (process.env.V4VB_ALLOC === "full" && allocGc) {
   const none = new V4VisualBridge();
   none.update(pose([0.357, 0.357, 0.357, 0.357]), { x: 0, y: 0.017, z: 0 }, ID, tsBase(), null, 1 / 60);
   check("2. no ground: the hub less the radius", none.tyres.every((t) => !t.onRoad && near(t.contactInCar!.y, 0.357 - 0.365 - 0.017, 1e-6)));
+  check("2. without V4's tyre size: no r0M (the rigs draw the model's tyre as before)", b.tyres.every((t) => t.r0M === undefined));
+  // V4's tyre size (`tyre_radii_m`: front 0.37, rear 0.36): the radius the tyre is drawn and squashed at
+  const v4 = new V4VisualBridge();
+  v4.tyreR0 = [0.37, 0.36];
+  v4.update(pose([0.357, 0.357, 0.357, 0.357]), { x: 10, y: 0.017, z: -4 }, ID, tsBase(), flat(0), 1 / 60);
+  check("2. V4's tyre size: each axle's on its tyres (r0M)", v4.tyres.slice(0, 2).every((t) => t.r0M === 0.37) && v4.tyres.slice(2).every((t) => t.r0M === 0.36), v4.tyres.map((t) => t.r0M).join());
+  check("2. V4's tyre size: deflection the rest of it, loaded + deflection = r0M", v4.tyres.every((t) => near(t.loadedRadiusM, 0.357, 1e-6) && near(t.loadedRadiusM + t.verticalDeflectionM, t.r0M!, 1e-9)));
 }
 
 // 3. A tilted, turned pose against three.js and F12026CarSim's formula

@@ -209,6 +209,19 @@ export function cornerRoadHeight(
   return seatCorner(wheels.ground, wheels.position, wheels.quaternion, x, z, contactY, own.onRoad || probeOffRoad, normalInCar);
 }
 
+/** How far a model's tyre may differ from the physics' unloaded radius before it is drawn scaled to it (m) */
+export const TYRE_SCALE_TOLERANCE_M = 0.005;
+
+/**
+ * The uniform scale a corner's drawn wheel takes to the physics' unloaded radius `r0M` (`TyreVisualState.r0M`, V4's: the
+ * car's real tyre, which a model may not have), where the model's tyre (`modelR`) differs from it by more than
+ * `TYRE_SCALE_TOLERANCE_M`; 1 otherwise, or without one (the TS cars: their data is their model's)
+ */
+export function drawnTyreScale(modelR: number, r0M: number | undefined): number {
+  if (r0M === undefined || !(r0M > 0.05) || !(modelR > 0.05)) return 1;
+  return Math.abs(r0M - modelR) > TYRE_SCALE_TOLERANCE_M ? r0M / modelR : 1;
+}
+
 /**
  * Car-frame height (m) of a rig corner's hub from the physics' own (`TyreVisualState.hubInCar`), or NaN when its tyre
  * gives none. The hub rides on the tyre's spring and damper in the physics, so the drawn wheel moves as it does, never
@@ -420,7 +433,9 @@ function seatTyre(
   detail: number,
   wheelRotationRad: number,
   hubY: number,
-  roadFound: boolean
+  roadFound: boolean,
+  /** The wheel's drawn scale (`drawnTyreScale`): the tyre's own sizes are its model's, the road's are the car frame's */
+  scale = 1
 ): void {
   const R = tyre.unloadedRadiusM;
   const ny = Math.max(0.5, normal.y);
@@ -431,7 +446,7 @@ function seatTyre(
     steer.position.y = hubY;
     // Flattened against whatever road it reaches: a tyre clear of it keeps its shape
     onRoad = roadFound;
-    d = onRoad ? tyre.squashOf(R - (hubY - roadY) * ny) : 0;
+    d = onRoad ? tyre.squashOf(R - ((hubY - roadY) * ny) / scale) : 0;
   } else {
     d = tyre.deflectionOf(state);
     onRoad = state.onRoad;
@@ -466,12 +481,12 @@ function seatTyre(
     // The road's profile under the tread: across it (kerb edges, crown), along it (steps ahead and behind)
     const ground = wheels.ground;
     if (onRoad && ground && detail >= 1) {
-      sampleProfile(road.across, _left, PROFILE_ACROSS * tyre.halfWidthM, "x", ground, wheels, road.plane);
+      sampleProfile(road.across, _left, PROFILE_ACROSS * tyre.halfWidthM * scale, "x", ground, wheels, road.plane);
     } else {
       setLevelProfile(road.across, PROFILE_ACROSS * tyre.halfWidthM);
     }
     if (onRoad && ground && detail >= 2) {
-      sampleProfile(road.along, _forward, PROFILE_ALONG * R, "z", ground, wheels, road.plane);
+      sampleProfile(road.along, _forward, PROFILE_ALONG * R * scale, "z", ground, wheels, road.plane);
     } else {
       setLevelProfile(road.along, PROFILE_ALONG * R);
     }
@@ -483,9 +498,9 @@ function seatTyre(
   if (c.shadow) {
     // (a wheel on its physics hub just clear of the road casts none, as one in the air)
     if (onRoad && (d > 0 || state.onRoad) && detail >= 2) {
-      const halfLength = Math.sqrt(Math.max(0, 2 * R * d - d * d));
+      const halfLength = scale * Math.sqrt(Math.max(0, 2 * R * d - d * d));
       const deflection = state.verticalDeflectionM;
-      placeTyreContactShadow(c.shadow, _contact, normal, _left, _forward, halfLength, tyre.halfWidthM, deflection);
+      placeTyreContactShadow(c.shadow, _contact, normal, _left, _forward, halfLength, tyre.halfWidthM * scale, deflection);
     } else {
       c.shadow.visible = false;
     }
@@ -573,7 +588,10 @@ export function updateCorners(
       c.steer.rotation.y = roadWheelRad * (inside ? ACKERMANN_INSIDE : ACKERMANN_OUTSIDE);
     }
     const state = wheels?.tyres?.[i];
-    const radius = c.tyre?.unloadedRadiusM ?? 0.33;
+    // Drawn at the physics' tyre size where it runs another than the model's (V4's real tyre: `r0M`)
+    const scale = c.tyre ? drawnTyreScale(c.tyre.unloadedRadiusM, state?.r0M) : 1;
+    if (c.steer.scale.x !== scale) c.steer.scale.setScalar(scale);
+    const radius = (c.tyre?.unloadedRadiusM ?? 0.33) * scale;
     // Each wheel by its own tyre's spin on a car drawn at its physics' pose (`hubs`); a replay hands over the live car's
     // tyres, held, so it (and a car without them) turns every wheel by the car's spin
     const own = wheels?.hubs ? state : undefined;
@@ -589,7 +607,7 @@ export function updateCorners(
     // The physics' hub, on a car drawn at its physics pose
     const hubY =
       wheels.hubs && state && c.tyre && wheels.tyres
-        ? physicsHubHeight(c, wheels.tyres, state, c.tyre.unloadedRadiusM, wheels.leadS ?? 0)
+        ? physicsHubHeight(c, wheels.tyres, state, c.tyre.unloadedRadiusM * scale, wheels.leadS ?? 0)
         : Number.NaN;
     const roadY = cornerRoadHeight(c, wheels, _normal, !Number.isNaN(hubY));
     if (!state || !c.tyre) {
@@ -602,6 +620,6 @@ export function updateCorners(
     // The ground under the corner, or else the physics' own contact on the road there
     const roadFound = _normal.lengthSq() > 0 || state.onRoad;
     if (_normal.lengthSq() === 0) contactsNormal(c, wheels.tyres, _normal);
-    seatTyre(c, c.tyre, state, wheels, roadY, _normal, detail, cornerSpin, hubY, roadFound);
+    seatTyre(c, c.tyre, state, wheels, roadY, _normal, detail, cornerSpin, hubY, roadFound, scale);
   }
 }

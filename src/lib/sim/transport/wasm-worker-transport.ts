@@ -50,7 +50,7 @@ import {
 import { noteV4PhysicsRevision } from "../v4-realism";
 
 /** What a V4 field world call returns: a number, text, a run of numbers (`ai_plan_limits`), or nothing */
-export type FieldCallResult = number | string | Float32Array | null;
+export type FieldCallResult = number | string | Float32Array | Float64Array | null;
 
 export type { WasmSimWorldLike, WorkerReady };
 

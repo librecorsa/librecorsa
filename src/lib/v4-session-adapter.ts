@@ -400,6 +400,8 @@ export class V4PlaySession {
   private readonly camProxy: V4CameraCar;
   /** The drawn car's tyres and telemetry from V4's pose */
   private readonly visual = new V4VisualBridge();
+  /** Car 0's spawns, so a tyre size read for an earlier one is not taken (`tyre_radii_m`) */
+  private tyreSpawn = 0;
   /** The car the effects read (`fxCar()`), and whether this frame's `drawnVisuals()` gave it wheels */
   private readonly fxProxy = new V4FxCar();
   private fxReady = false;
@@ -1191,8 +1193,18 @@ export class V4PlaySession {
       // The car's pose now (it may have moved while the setup went over)
       const now = this.opts.car();
       this.respawnWanted = false;
+      this.visual.tyreR0 = null;
       await drive.spawnCar(0, code, { x: now.position.x, y: now.position.y, z: now.position.z, yawRad: yawOfQuaternion(now.quaternion), speedMs: Number.isFinite(now.speedMs) ? now.speedMs : 0 });
       this.stats.spawns++;
+      // Its tyres' size as V4 runs them, for the drawn wheels (not waited for; a sim without the call keeps the TS car's)
+      const tyreSpawn = ++this.tyreSpawn;
+      void drive
+        .fieldCall("tyre_radii_m", [0])
+        .then((r) => {
+          const rr = r.applied ? r.result : null;
+          if (tyreSpawn === this.tyreSpawn && rr instanceof Float64Array && rr.length >= 2 && rr[0] > 0.05 && rr[1] > 0.05) this.visual.tyreR0 = [rr[0], rr[1]];
+        })
+        .catch(() => {});
       this.sessionSync.spawned();
       // A new car: its driver layer and its dials again
       this.aidsSent = null;
