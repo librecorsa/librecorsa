@@ -24,6 +24,9 @@ use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26};
 use lc_sim::vehicle::VehicleInputs;
 use serde_json::Value;
 
+#[path = "support/circuit.rs"]
+mod circuit;
+
 const DT: f64 = 0.002;
 /// `RACE_FUEL_PACE`: the pace the TS measures a race's fuel at.
 const RACE_FUEL_PACE: f64 = 1.03;
@@ -199,6 +202,9 @@ fn lap_fuel(lctg: &[u8], data: &Value, track: &AiTrack, code_in: u32, model: &st
     w.load_track_lctg(lctg).unwrap();
     w.set_air_density(circuit_air_density_at(data["metadata"]["baseAltitudeM"].as_f64().unwrap(), 27.0));
     w.load_ai_track(track.clone());
+    // The circuit as the page loads it, so a hybrid's lap energy resets at the line
+    let dir = std::env::var_os("LC_TRACK_ORACLE_DIR").map_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/lc-track-oracle")), PathBuf::from);
+    w.load_circuit_json(&circuit::circuit_json(&dir, "istanbul_park", data).0).unwrap();
     w.set_fuel_use(0, true).unwrap();
     let s0 = 30.0;
     let t = w.ai_track().unwrap();
@@ -217,6 +223,7 @@ fn lap_fuel(lctg: &[u8], data: &Value, track: &AiTrack, code_in: u32, model: &st
             if crossings == 1 {
                 at = (fuel, step);
             } else {
+                assert!(w.lap_energy_without_circuit().is_none(), "a lap ran with no circuit loaded");
                 return (at.0 - fuel, f64::from(step - at.1) * DT);
             }
         }

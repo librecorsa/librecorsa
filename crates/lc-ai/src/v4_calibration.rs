@@ -41,6 +41,7 @@
 //! | oreca-07 | config's | config's | 5500 | 3900 |
 //! | f1-2007 | config's | config's | 5000 | 4200 |
 //! | ligier-jsp4 | config's | config's | 5790 | 3045 |
+//! | nissan-r32-jtcc | config's | config's | 5000 | 2800 |
 //!
 //! The scales put each car's limit lap 0.5–1.5 % under the real IMSA qualifying pole of its class, on the mean of
 //! Sebring, Watkins Glen, Road America and VIR. The Oreca's is fitted to its lap ratio to the AMG instead (below).
@@ -199,7 +200,7 @@
 //! **TS parity, no factor** ([`ts_parity`]): the cars checked on V4 against the TS model (V3, bit for bit its port) with
 //! nothing applied, because nothing is needed: on their default setup and gear set, the limit lap within ±1 % of the TS
 //! model's on the same line and the top speed within 2 km/h, and the Rust AI driving 10 laps on each model within 1 %
-//! (16-17 Dec 2026). For all but one there is no real reference on a circuit the game has: **TS parity, no real
+//! (16-17 Dec 2026). None has a real reference on a circuit the game has: **TS parity, no real
 //! reference**, this model's own check, not a fit to the car. Limit lap V4 over the TS model, mean of the class's
 //! circuits (Sebring, Watkins Glen, Road America and VIR on the GT line `roGt3`, the prototype line `ro` for
 //! prototypes; Spielberg, Monaco and Istanbul on `ro` for single-seaters; RISE short, VIR and Spielberg for the CAT04
@@ -211,14 +212,14 @@
 //! | nissan-r33-jgtc | +0.21 % | 272.9, 273.0 | none |
 //! | copa-montana | +0.13 % | 243.7, 243.6 | none |
 //! | audi-r8-hit | +0.01 % | 314.9, 315.0 | none |
-//! | vanwall-680 | +0.49 % | 340.9, 340.8 | WEC Sebring 2023, met |
 //! | nissan-gtr-gt1 | +0.41 % | 269.4, 269.4 | none |
 //! | mx5-gt4 | +0.20 % | 258.2, 258.2 | none |
 //! | f12026-car | +0.12 % | 301.2, 301.4 | none |
 //!
-//! The one with a reference, the Vanwall 680, meets it: at Sebring in 2023 WEC qualifying it ran 1.020 times the best
-//! Porsche 963's lap, 1.031 the best LMDh's and 1.041 the pole (a Ferrari 499P); on V4, against the LC-LMDh in the same
-//! tool, it runs 1.038. No factor.
+//! The one with a reference, the Vanwall 680 (+0.49 %, 340.9 against 340.8 km/h), was checked the same way on steel
+//! discs in both models and met it: at Sebring in 2023 WEC qualifying it ran 1.020 times the best Porsche 963's lap,
+//! 1.031 the best LMDh's and 1.041 the pole (a Ferrari 499P); on V4, against the LC-LMDh in the same tool, it ran 1.038.
+//! No factor. It is off the list now that V4 runs its carbon discs ([`brake_disc_material`]).
 //!
 //! **Scirocco** (vw-scirocco-gtx; [`crank_torque_data`], [`tyre_size`], [`chassis_mass_kg`], [`drag_scale`]): the
 //! VW Scirocco 1.8 16V GTX of 08/85–12/88 at its maker's figures (ADAC Autokatalog,
@@ -270,7 +271,7 @@
 //! ([`crate::SimWorld::v4_coverage_json`]'s `calibration`), which also shows a car registered without a `carId`: it is
 //! not identified, and runs its config as given.
 
-use lc_sim::config::{CarPhysicsConfig, HeightRef, LutPoints, WingData, WingName, PhysicsTyreCompound, TyresModelData, TyresModelDataPartial};
+use lc_sim::config::{CarPhysicsConfig, DiscMaterial, HeightRef, LutPoints, WingData, WingName, PhysicsTyreCompound, TyresModelData, TyresModelDataPartial};
 use lc_sim::vehicle::FFB_REFERENCE_NM;
 use lc_sim::v4::thermal_v4::CureParams;
 
@@ -303,6 +304,10 @@ pub struct AppliedCalibration {
     pub load_curve: Option<LoadCurve>,
     /// `brakes.maxTorqueNm`.
     pub brake_torque_nm: Option<f64>,
+    /// `brakes.discMaterial` ([`brake_disc_material`]).
+    pub brake_disc_material: Option<DiscMaterial>,
+    /// `brakes.front_bias` ([`brake_front_share`]).
+    pub brake_front_share: Option<f64>,
     /// The compounds with their own curing law.
     pub cure_compounds: Vec<PhysicsTyreCompound>,
     /// The fuel flow in place of the profile's.
@@ -341,6 +346,8 @@ impl AppliedCalibration {
                 grip: grip_scale(id),
                 load_curve: tyre_load_curve(id),
                 brake_torque_nm: brake_torque_nm(id),
+                brake_disc_material: brake_disc_material(id),
+                brake_front_share: brake_front_share(id),
                 cure_compounds: cure_laws(id).into_iter().map(|(c, _)| c).collect(),
                 fuel_flow: fuel_flow(id),
                 drag_scale: drag_scale(id),
@@ -361,7 +368,7 @@ impl AppliedCalibration {
     /// Any value was applied.
     #[must_use]
     pub fn any(&self) -> bool {
-        self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.drag_scale.is_some()
+        self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || self.brake_disc_material.is_some() || self.brake_front_share.is_some() || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.drag_scale.is_some()
             || self.aero_kit.is_some()
             || self.power_scale.is_some()
             || self.crank_torque_data
@@ -372,7 +379,8 @@ impl AppliedCalibration {
     }
 
     /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, loadCurve: {kneeN, exponent},
-    /// brakeTorqueNm, cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale, crankTorqueData,
+    /// brakeTorqueNm, brakeDiscMaterial, brakeFrontShare, cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
+    /// crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
     /// rear], tyreConstruction, upshiftRpm, tsParity}`, a value not applied as `null`. `tsParity` is
     /// true for a car checked at the TS model's pace with nothing applied, so `calibrated: false` there is a result.
@@ -392,6 +400,8 @@ impl AppliedCalibration {
             "longitudinal": self.grip.map(|g| g.longitudinal),
             "loadCurve": self.load_curve.map(|c| lc_sim::serde_json::json!({"kneeN": c.knee_n, "exponent": c.exponent})),
             "brakeTorqueNm": self.brake_torque_nm,
+            "brakeDiscMaterial": self.brake_disc_material.map(|m| format!("{m:?}")),
+            "brakeFrontShare": self.brake_front_share,
             "cureCompounds": self.cure_compounds.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>(),
             "fuelFlow": flow,
             "dragScale": self.drag_scale,
@@ -567,6 +577,44 @@ pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
         // disc's radius less half the pad): 2 × 0.5 × 8 MPa × 2.75e-3 m² × 0.150 m ≈ 3.3 kNm. The config's 3045 Nm
         // (1.74 kNm a front corner) stopped it on torque, not grip, from 150 km/h
         "ligier-jsp4" => Some(3300.0 / 0.57),
+        // What its Group A hardware makes, 3.5 kNm at each front corner at full pedal, over the config's 0.70 front share.
+        // FIA homologation 5405 (Nissan Skyline GT-R BNR32, Group A), extension 02/01 VO, art. 803, front type A: four
+        // pistons, 44.5 × 2 and 41.3 × 2 mm, on a 355.6 × 35.6 mm vented disc whose pads rub from 251.6 to 355.6 mm
+        // (https://historicdb.fia.com/taxonomy/term/1282). At the Ligier's 80 bar and a race pad's μ 0.5 on both faces, at
+        // the rubbing ring's mean radius 0.1518 m: 0.5 × 8 MPa × 57.9 cm² × 0.1518 m ≈ 3.5 kNm. The line pressure and the
+        // pad's μ are not the form's. The config's 2800 Nm (1.96 kNm a front corner) stopped it on torque at every speed
+        "nissan-r32-jtcc" => Some(3500.0 / 0.70),
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s disc and pad material on V4 (`brakes.discMaterial`), in place of its config's, which the TS model reads.
+#[must_use]
+pub fn brake_disc_material(car_id: &str) -> Option<DiscMaterial> {
+    match physics_model(car_id) {
+        // Carbon discs and pads, AP's, behind Brembo calipers (Racer, the ORECA 07's 2017 tech profile; IDEC Sport's car
+        // sheet, "carbon discs" of 15", https://www.idecsport.com/en/?p=6231). The config keeps the port's iron [est] for
+        // the TS model
+        "oreca-07" => Some(DiscMaterial::EnduranceCarbon),
+        // Carbon discs, AP Racing's 380 mm front and 355 rear behind AP Monobloc 6-piston calipers (Wikipedia's Vanwall
+        // Vandervell 680 page only: no team, AP Racing or press sheet found). The config keeps the port's steel [est]
+        // for the TS model
+        "vanwall-680" => Some(DiscMaterial::EnduranceCarbon),
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s front axle share of the brake torque on V4 (`brakes.front_bias`), in place of its config's, which the
+/// TS model reads.
+#[must_use]
+pub fn brake_front_share(car_id: &str) -> Option<f64> {
+    match physics_model(car_id) {
+        // The data puts all of the torque on the rear wheels (brakes.ini FRONT_SHARE 0); the real car brakes on all
+        // four: Brembo ventilated discs, 355 mm front and 335 mm rear, a four-piston caliper on each (Pagani's Zonda
+        // C12-S data). Its bias isn't published, so [derived: ideal braking distribution]: the static front share plus
+        // CG height / wheelbase × the deceleration, 0.5 + (h / 2.8 m) × 1.36 g = 0.66, at its braking at 15 m/s (1.36 g,
+        // below where the wings add load, read from its V4 table). The config keeps the data's 0 for the TS model
+        "zonda-c12r" => Some(0.66),
         _ => None,
     }
 }
@@ -905,8 +953,6 @@ pub fn ts_parity(car_id: &str) -> bool {
             | "nissan-gtr-gt1"
             | "mx5-gt4"
             | "f12026-car"
-            // TS parity, and its real reference (WEC Sebring 2023 qualifying) met
-            | "vanwall-680"
     )
 }
 
@@ -970,6 +1016,12 @@ pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     }
     if let Some(nm) = brake_torque_nm(car_id) {
         config.brakes.max_torque_nm = nm;
+    }
+    if let Some(m) = brake_disc_material(car_id) {
+        config.brakes.disc_material = Some(m);
+    }
+    if let Some(share) = brake_front_share(car_id) {
+        config.brakes.front_bias = share;
     }
     apply_drag(car_id, config);
     apply_aero_kit(car_id, config);

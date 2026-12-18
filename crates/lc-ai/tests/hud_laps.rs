@@ -51,6 +51,9 @@ fn lapping(model: PhysicsModel, start_m: f64) -> SimWorld {
     let track = oval();
     let mut w = SimWorld::on_flat_ground().with_physics_model(model);
     w.load_ai_track(track.clone());
+    // The circuit, as the page loads it before a race: the lap's energy resets at the line
+    let circuit = format!(r#"{{"lapLengthM": {}, "drsZones": [], "straightZones": [], "brakeAheadM": [], "ersCircuit": null}}"#, lap_m());
+    w.load_circuit_json(&circuit).unwrap();
     w.set_overtaking_rules(0, "straight-mode-2026").unwrap();
     w.set_race_session_json(0, r#"{"session": "practice"}"#).unwrap();
     let (x, _, z) = track.world_pos(start_m, 0.0);
@@ -80,6 +83,7 @@ fn the_hud_times_laps_from_the_first_crossing() {
                 laps.push(c.last_s);
             }
         }
+        assert!(w.lap_energy_without_circuit().is_none(), "a lap ran with no circuit loaded");
         let c = w.cars()[0].lap;
         // Two flying laps of the oval at an AI's pace (about 26.5 s), the same to a tenth
         assert_eq!(laps.len(), 2, "{model:?}: {laps:?}");

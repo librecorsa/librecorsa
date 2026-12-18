@@ -2,7 +2,7 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_torque_nm, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
+use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_disc_material, brake_front_share, brake_torque_nm, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
 use lc_ai::MAX_GRID_CARS;
 use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
@@ -463,7 +463,7 @@ fn the_orecas_tyre_holds_its_grip_past_4_kn_on_v4_only() {
 }
 
 /// The cars checked on V4 against the TS model with nothing needed (the module's **TS parity, no factor**).
-const TS_PARITY: [&str; 8] = [
+const TS_PARITY: [&str; 7] = [
     "mtr-496r",
     "nissan-r33-jgtc",
     "copa-montana",
@@ -471,7 +471,6 @@ const TS_PARITY: [&str; 8] = [
     "nissan-gtr-gt1",
     "mx5-gt4",
     "f12026-car",
-    "vanwall-680",
 ];
 
 #[test]
@@ -623,4 +622,37 @@ fn a_cars_tyre_radii_are_the_ones_its_physics_runs() {
         assert_eq!(w.tyre_radii_m(1), None);
     }
     assert!(plain != [r, r], "{plain:?}");
+}
+
+#[test]
+fn the_oreca_brakes_on_its_carbon_discs_on_v4_only() {
+    use lc_sim::config::DiscMaterial;
+    assert_eq!(brake_disc_material("oreca-07"), Some(DiscMaterial::EnduranceCarbon));
+    let (v4, _) = spawned_config(SimWorld::on_flat_ground(), "oreca-07");
+    assert_eq!(v4.brakes.disc_material, Some(DiscMaterial::EnduranceCarbon));
+    // V3 runs the config it is given as it is (here the AMG's, iron)
+    let base = CarPhysicsConfig::from_json_str(builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json).unwrap();
+    assert_ne!(base.brakes.disc_material, Some(DiscMaterial::EnduranceCarbon));
+    let (v3, _) = spawned_config(SimWorld::on_flat_ground_v3(), "oreca-07");
+    assert_eq!(v3.brakes.disc_material, base.brakes.disc_material);
+    let j = lc_ai::v4_calibration::AppliedCalibration::of(Some("oreca-07"), lc_sim::PhysicsModel::V4).to_json();
+    assert_eq!(j["brakeDiscMaterial"].as_str(), Some("EnduranceCarbon"));
+}
+
+#[test]
+fn the_vanwall_brakes_on_carbon_and_the_zonda_on_all_four_wheels_on_v4_only() {
+    use lc_sim::config::DiscMaterial;
+    assert_eq!((brake_disc_material("vanwall-680"), ts_parity("vanwall-680")), (Some(DiscMaterial::EnduranceCarbon), false));
+    assert_eq!(brake_front_share("zonda-c12r"), Some(0.66));
+    assert_eq!((brake_front_share("amg-gt3"), brake_disc_material("amg-gt3")), (None, None));
+    let (v4, _) = spawned_config(SimWorld::on_flat_ground(), "vanwall-680");
+    assert_eq!(v4.brakes.disc_material, Some(DiscMaterial::EnduranceCarbon));
+    let (v4, _) = spawned_config(SimWorld::on_flat_ground(), "zonda-c12r");
+    assert_eq!(v4.brakes.front_bias, 0.66);
+    // V3 runs the config it is given as it is
+    for id in ["vanwall-680", "zonda-c12r"] {
+        assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"), "{id} on V3");
+    }
+    let j = AppliedCalibration::of(Some("zonda-c12r"), lc_sim::PhysicsModel::V4).to_json();
+    assert_eq!(j["brakeFrontShare"].as_f64(), Some(0.66));
 }
