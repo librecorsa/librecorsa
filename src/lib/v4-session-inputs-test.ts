@@ -34,8 +34,8 @@ import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "./track-d
 import { HudFrame, InputCommand, SAB_CMD_OFFSET, SAB_HUD_OFFSET, SAB_TOTAL_BYTES, SimSharedHeader } from "./sim/transport/abi";
 import { applySessionInput, sessionInputOf, type V4SessionInput, type WasmSessionWorld } from "./sim/transport/session-inputs";
 import { solarIrradianceWm2, sunElevationDeg, sunPosition } from "./sim/weather";
-import { serializeLiveControlsJson } from "./v4-aids-serializer";
-import { VEHICLE_CODE_AMG_GT3 } from "./sim/transport/vehicle-codes";
+import { serializeCarConfigEnvelopeJson, serializeLiveControlsJson } from "./v4-aids-serializer";
+import { VEHICLE_CODE_AMG_GT3, vehicleCodeOf } from "./sim/transport/vehicle-codes";
 import { ST_GLUE, detectWasmCapabilities, type SimWasmModule, type WasmSimWorldLike } from "./sim/transport/wasm-loader";
 import { createWasmWorkerCore, type WorkerPortLike } from "./sim/transport/wasm-sim-worker";
 import { WasmWorkerTransport, type WorkerLike } from "./sim/transport/wasm-worker-transport";
@@ -424,6 +424,15 @@ async function throughWorker(): Promise<void> {
     check("5. a race's load (and none) and the realism through the worker, applied", fuelAndRealism.every(Boolean), fuelAndRealism.join());
     const cov = await t.v4Coverage(0);
     check("5. v4Coverage answers through the worker", cov !== null && cov.v4 === true, JSON.stringify(cov));
+    // The coverage readout carries the tyres' construction V4 runs a car on (by its carId: its envelope's)
+    const built: string[] = [];
+    for (const [i, car] of (["amg-gt3", "porsche-934-rsr", "vw-scirocco-gtx", "lc26"] as const).entries()) {
+      await t.registerCarConfigJson(vehicleCodeOf(car), serializeCarConfigEnvelopeJson(car));
+      await t.spawnCar(i + 1, vehicleCodeOf(car), { x: 10 * (i + 1), y: 0, z: 0, yawRad: 0, speedMs: 0 });
+      const c = await t.v4Coverage(i + 1);
+      built.push(String((c?.calibration as { tyreConstruction?: unknown } | undefined)?.tyreConstruction));
+    }
+    check("5. v4Coverage's tyreConstruction: radialSlick, biasSlick, treaded, f1Slick", built.join() === "radialSlick,biasSlick,treaded,f1Slick", built.join());
   } catch (e) {
     check("5. the worker path runs", false, String(e));
   } finally {
