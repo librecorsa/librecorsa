@@ -213,7 +213,6 @@
 //! | mtr-496r | +0.43 % | 298.8, 298.8 | none |
 //! | audi-r8-hit | +0.01 % | 314.9, 315.0 | none |
 //! | nissan-gtr-gt1 | +0.41 % | 269.4, 269.4 | none |
-//! | mx5-gt4 | +0.20 % | 258.2, 258.2 | none |
 //! | f12026-car | +0.12 % | 301.2, 301.4 | none |
 //!
 //! The one with a reference, the Vanwall 680 (+0.49 %, 340.9 against 340.8 km/h), was checked the same way on steel
@@ -221,9 +220,10 @@
 //! 1.031 the best LMDh's and 1.041 the pole (a Ferrari 499P); on V4, against the LC-LMDh in the same tool, it ran 1.038.
 //! No factor. It is off the list now that V4 runs its carbon discs ([`brake_disc_material`]).
 //!
-//! The R33 JGTC (+0.21 %, 272.9 against 273.0 km/h) and the Copa Montana (+0.13 %, 243.7 against 243.6) were checked
-//! the same way and are off the list now: their brakes are V4's own (**Grip and brakes**), the data's having stopped
-//! them on torque rather than grip.
+//! The R33 JGTC (+0.21 %, 272.9 against 273.0 km/h) was checked the same way and is off the list now: its brakes are V4's
+//! own (**Grip and brakes**), the data's having stopped it on torque rather than grip. So are the Copa Montana (+0.13 %,
+//! 243.7 against 243.6; its brakes, and its tyres' relaxation length, [`relaxation_length_y`]) and the MX-5 GT4 (+0.20 %,
+//! 258.2 against 258.2 km/h; its tyres' relaxation length).
 //!
 //! **Scirocco** (vw-scirocco-gtx; [`crank_torque_data`], [`tyre_size`], [`chassis_mass_kg`], [`drag_scale`]): the
 //! VW Scirocco 1.8 16V GTX of 08/85–12/88 at its maker's figures (ADAC Autokatalog,
@@ -275,7 +275,7 @@
 //! ([`crate::SimWorld::v4_coverage_json`]'s `calibration`), which also shows a car registered without a `carId`: it is
 //! not identified, and runs its config as given.
 
-use lc_sim::config::{CarPhysicsConfig, DiscMaterial, HeightRef, LutPoints, WingData, WingName, PhysicsTyreCompound, TyresModelData, TyresModelDataPartial};
+use lc_sim::config::{CarPhysicsConfig, DiscMaterial, HeightRef, LutPoints, WingData, WingName, PhysicsTyreCompound, TyresCompoundData, TyresModelData, TyresModelDataPartial};
 use lc_sim::vehicle::FFB_REFERENCE_NM;
 use lc_sim::v4::thermal_v4::CureParams;
 
@@ -312,6 +312,8 @@ pub struct AppliedCalibration {
     pub brake_disc_material: Option<DiscMaterial>,
     /// `brakes.front_bias` ([`brake_front_share`]).
     pub brake_front_share: Option<f64>,
+    /// The tyres' relaxation length, front and rear ([`relaxation_length_y`]).
+    pub relaxation_length_y: Option<[f64; 2]>,
     /// The compounds with their own curing law.
     pub cure_compounds: Vec<PhysicsTyreCompound>,
     /// The fuel flow in place of the profile's.
@@ -352,6 +354,7 @@ impl AppliedCalibration {
                 brake_torque_nm: brake_torque_nm(id),
                 brake_disc_material: brake_disc_material(id),
                 brake_front_share: brake_front_share(id),
+                relaxation_length_y: relaxation_length_y(id),
                 cure_compounds: cure_laws(id).into_iter().map(|(c, _)| c).collect(),
                 fuel_flow: fuel_flow(id),
                 drag_scale: drag_scale(id),
@@ -372,7 +375,7 @@ impl AppliedCalibration {
     /// Any value was applied.
     #[must_use]
     pub fn any(&self) -> bool {
-        self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || self.brake_disc_material.is_some() || self.brake_front_share.is_some() || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.drag_scale.is_some()
+        self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || self.brake_disc_material.is_some() || self.brake_front_share.is_some() || self.relaxation_length_y.is_some() || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.drag_scale.is_some()
             || self.aero_kit.is_some()
             || self.power_scale.is_some()
             || self.crank_torque_data
@@ -383,7 +386,7 @@ impl AppliedCalibration {
     }
 
     /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, loadCurve: {kneeN, exponent},
-    /// brakeTorqueNm, brakeDiscMaterial, brakeFrontShare, cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
+    /// brakeTorqueNm, brakeDiscMaterial, brakeFrontShare, relaxationLengthY: [front, rear], cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
     /// crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
     /// rear], tyreConstruction, upshiftRpm, tsParity}`, a value not applied as `null`. `tsParity` is
@@ -406,6 +409,7 @@ impl AppliedCalibration {
             "brakeTorqueNm": self.brake_torque_nm,
             "brakeDiscMaterial": self.brake_disc_material.map(|m| format!("{m:?}")),
             "brakeFrontShare": self.brake_front_share,
+            "relaxationLengthY": self.relaxation_length_y,
             "cureCompounds": self.cure_compounds.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>(),
             "fuelFlow": flow,
             "dragScale": self.drag_scale,
@@ -640,6 +644,51 @@ pub fn brake_front_share(car_id: &str) -> Option<f64> {
         // give together: 63.5 % at 1.58 g
         "copa-montana" => Some(0.635),
         _ => None,
+    }
+}
+
+/// Car `car_id`'s tyre relaxation length on V4 (`relaxationLengthY`, the brush model's length at its reference load;
+/// front, rear), in place of its config's, which the TS model reads.
+///
+/// [derived: σ ≈ r, Pacejka 2006 p.22] Where no relaxation length is published for the tyre, "at nominal vertical load
+/// the relaxation length is of the order of magnitude of the wheel radius" (H. B. Pacejka, Tyre and Vehicle Dynamics,
+/// 2nd ed., SAE 2006, p. 22). Each axle's length is set so the brush model's length at the car's static wheel load
+/// (`brush_relaxation_length` at zero slip, `2 L (1 + 0.3 (Fz / 2000 − 1))`) is that axle's own loaded tyre radius
+/// there, both read from the car itself on V4 (the car check's relaxation rig at 1× load). The values are the dry
+/// compound's; the wet ones keep their data's ratio to it. For the three cars below, whose data's lengths (mod data, no
+/// source) made 527–758 mm at that load, 1.7–2.5 times the wheel radius (car check 6 holds them to 100–700 mm):
+///
+/// | Car | Static wheel load F / R (N) | Loaded radius F / R (mm) | Data's L F / R (m), its length there (mm) | L here F / R (m) |
+/// |---|---|---|---|---|
+/// | ligier-jsp4 | 2254 / 2804 | 316.4 / 334.2 | 0.327 / 0.338, 679 / 758 | 0.15239 / 0.14912 |
+/// | mx5-gt4 | 3038 / 3013 | 305.7 / 313.3 | 0.327 / 0.2288, 756 / 527 | 0.13226 / 0.13599 |
+/// | copa-montana | 3276 / 3254 | 311.2 / 311.3 | 0.2862 / 0.2862, 682 / 680 | 0.13060 / 0.13102 |
+#[must_use]
+pub fn relaxation_length_y(car_id: &str) -> Option<[f64; 2]> {
+    match physics_model(car_id) {
+        "ligier-jsp4" => Some([0.15239, 0.14912]),
+        "mx5-gt4" => Some([0.13226, 0.13599]),
+        "copa-montana" => Some([0.13060, 0.13102]),
+        _ => None,
+    }
+}
+
+/// [`relaxation_length_y`] on `config`'s dry compound, front and rear (the rear through its rear override); each
+/// other compound keeps its data's ratio to the dry one's length.
+fn apply_relaxation(car_id: &str, config: &mut CarPhysicsConfig) {
+    fn rear_of(d: &TyresCompoundData) -> f64 {
+        d.rear_override.as_ref().and_then(|r| r.model_data.as_ref()).and_then(|m| m.relaxation_length_y).unwrap_or(d.model_data.relaxation_length_y)
+    }
+    let Some([front, rear]) = relaxation_length_y(car_id) else { return };
+    let Some((f0, r0)) = config.tyre_compounds.iter().find(|(c, _)| !is_wet_weather(**c)).map(|(_, d)| (d.model_data.relaxation_length_y, rear_of(d))) else {
+        return;
+    };
+    for data in config.tyre_compounds.values_mut() {
+        let r = front * (data.model_data.relaxation_length_y / f0);
+        let rr = rear * (rear_of(data) / r0);
+        data.model_data.relaxation_length_y = r;
+        let o = data.rear_override.get_or_insert_with(|| lc_sim::serde_json::from_str("{}").expect("an empty rear override"));
+        o.model_data.get_or_insert_with(|| lc_sim::serde_json::from_str("{}").expect("an empty model override")).relaxation_length_y = Some(rr);
     }
 }
 
@@ -973,7 +1022,6 @@ pub fn ts_parity(car_id: &str) -> bool {
         "mtr-496r"
             | "audi-r8-hit"
             | "nissan-gtr-gt1"
-            | "mx5-gt4"
             | "f12026-car"
     )
 }
@@ -1024,6 +1072,7 @@ fn apply_drag(car_id: &str, config: &mut CarPhysicsConfig) {
 /// ([`power_scale`]) and the upshift ([`upshift_rpm`]). A car not listed is left as it is.
 pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     apply_load_curve(car_id, config);
+    apply_relaxation(car_id, config);
     if let Some(k) = grip_scale(car_id) {
         for (compound, data) in &mut config.tyre_compounds {
             if is_wet_weather(*compound) {

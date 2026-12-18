@@ -2,7 +2,7 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_disc_material, brake_front_share, brake_torque_nm, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
+use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_disc_material, brake_front_share, brake_torque_nm, relaxation_length_y, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
 use lc_ai::MAX_GRID_CARS;
 use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
@@ -392,6 +392,12 @@ fn the_published_power_cars_run_it_on_v4_only() {
                 }
             }
         }
+        // The Ligier's tyres relax over its own length ([`relaxation_length_y`], checked on its own)
+        if relaxation_length_y(id).is_some() {
+            for (c, t) in c.tyre_compounds.values().zip(tyres.values_mut()) {
+                (t.model_data.relaxation_length_y, t.rear_override) = (c.model_data.relaxation_length_y, c.rear_override.clone());
+            }
+        }
         assert_eq!((c.chassis.total_mass_kg, c.aero.drag, &c.tyre_compounds), (plain.chassis.total_mass_kg, plain.aero.drag, &tyres), "{id}");
         // The kart's wheels and engine, the others' the config's
         let r = rotating_inertia(id).map_or((plain.chassis.wheel_inertia_front, plain.chassis.wheel_inertia_rear, plain.engine.inertia), |r| (r.wheel_front, r.wheel_rear, r.engine));
@@ -463,11 +469,10 @@ fn the_orecas_tyre_holds_its_grip_past_4_kn_on_v4_only() {
 }
 
 /// The cars checked on V4 against the TS model with nothing needed (the module's **TS parity, no factor**).
-const TS_PARITY: [&str; 5] = [
+const TS_PARITY: [&str; 4] = [
     "mtr-496r",
     "audi-r8-hit",
     "nissan-gtr-gt1",
-    "mx5-gt4",
     "f12026-car",
 ];
 
@@ -666,4 +671,29 @@ fn the_vanwall_brakes_on_carbon_and_the_zonda_on_all_four_wheels_on_v4_only() {
     }
     let j = AppliedCalibration::of(Some("zonda-c12r"), lc_sim::PhysicsModel::V4).to_json();
     assert_eq!(j["brakeFrontShare"].as_f64(), Some(0.66));
+}
+
+#[test]
+fn three_cars_relax_over_their_wheel_radius_on_v4_only() {
+    fn rear_of(d: &lc_sim::config::TyresCompoundData) -> f64 {
+        d.rear_override.as_ref().and_then(|r| r.model_data.as_ref()).and_then(|m| m.relaxation_length_y).unwrap_or(d.model_data.relaxation_length_y)
+    }
+    for (id, want) in [("ligier-jsp4", [0.15239, 0.14912]), ("mx5-gt4", [0.13226, 0.13599]), ("copa-montana", [0.13060, 0.13102])] {
+        assert_eq!((relaxation_length_y(id), ts_parity(id)), (Some(want), false), "{id}");
+        let (v4, _) = spawned_config(SimWorld::on_flat_ground(), id);
+        let (v3, _) = spawned_config(SimWorld::on_flat_ground_v3(), id);
+        let dry = *v3.tyre_compounds.keys().find(|c| !format!("{c:?}").contains("Wet") && !format!("{c:?}").contains("Intermediate")).expect("a dry compound");
+        let (f0, r0) = (v3.tyre_compounds[&dry].model_data.relaxation_length_y, rear_of(&v3.tyre_compounds[&dry]));
+        assert_eq!((v4.tyre_compounds[&dry].model_data.relaxation_length_y, rear_of(&v4.tyre_compounds[&dry])), (want[0], want[1]), "{id}");
+        for (c, d) in &v4.tyre_compounds {
+            let data = &v3.tyre_compounds[c];
+            let got = [d.model_data.relaxation_length_y / want[0], rear_of(d) / want[1]];
+            let had = [data.model_data.relaxation_length_y / f0, rear_of(data) / r0];
+            assert!((got[0] - had[0]).abs() < 1e-12 && (got[1] - had[1]).abs() < 1e-12, "{id} {c:?}: {got:?} against the data's {had:?}");
+        }
+        let j = AppliedCalibration::of(Some(id), lc_sim::PhysicsModel::V4).to_json();
+        assert_eq!(j["relaxationLengthY"], lc_sim::serde_json::json!(want), "{id}");
+        assert_eq!(v3, spawned_config(SimWorld::on_flat_ground_v3(), "unlisted").0, "{id} on V3");
+    }
+    assert_eq!(relaxation_length_y("amg-gt3"), None);
 }
