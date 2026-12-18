@@ -823,6 +823,24 @@ export interface DeliveryStage {
   filterS?: number;
 }
 
+/** One axle's brake disc, as V4's iron-disc heat model reads it (`BrakesData.discGeometry`). */
+export interface BrakeDiscSize {
+  /** Outside diameter (mm) */
+  diameterMm: number;
+  /** Thickness new (mm) */
+  thicknessMm: number;
+  /** Internally vented (vanes between two friction rings) rather than one solid ring */
+  vented: boolean;
+  /** A brake duct feeds this disc. Absent: true. A road car, a kart and a Formula Student car have none */
+  ducted?: boolean;
+}
+
+/** The discs' size, front and rear (`BrakesData.discGeometry`). */
+export interface BrakeDiscGeometry {
+  front: BrakeDiscSize;
+  rear: BrakeDiscSize;
+}
+
 export interface BrakesData {
   /** Brake torque at full pedal before the bias split (Nm per wheel pair-equivalent) */
   maxTorqueNm: number;
@@ -868,6 +886,12 @@ export interface BrakesData {
    * the temperature range its pads are made for. Absent: 1
    */
   ductShare?: number;
+  /**
+   * The discs' size, front and rear, for V4's iron-disc heat model (V3 and the TS physics do not read it): its heat
+   * capacity, the convection off its faces and through its vanes, and whether a duct feeds it. Absent: a GT3's discs
+   * (390 × 36 mm front, 355 × 32 mm rear, both vented and ducted)
+   */
+  discGeometry?: BrakeDiscGeometry;
   /**
    * Brake-by-wire migration: the bias moves forward by `amount` at full pedal, starting at `rampStart` of the pedal
    * travel (BRAKE_MIGRATION + BMIG_RAMP), along the pedal's share past the ramp raised to `exponent` (default 1, a

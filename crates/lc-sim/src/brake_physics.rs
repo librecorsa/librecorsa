@@ -202,18 +202,24 @@ pub fn step_brake_disc_thermal(
     state.surface_temp_c = js::max(ambient_c, js::min(max_temp, state.surface_temp_c + d_surf));
     state.core_temp_c = js::max(ambient_c, js::min(max_temp, state.core_temp_c + d_core));
 
+    disc_wear_and_glaze(state, compound, brake_power_w, dt);
+
+    state.mu_factor = evaluate_brake_pad_mu_factor(state.surface_temp_c, compound, state.pad_glazing_factor, pad_curve);
+}
+
+/// A disc's wear at its face temperature and its pads' glazing past the material's threshold, over `dt` at
+/// `brake_power_w` of friction (V3's, shared with V4's iron disc).
+pub(crate) fn disc_wear_and_glaze(state: &mut BrakeDiscState, compound: BrakeCompoundKind, brake_power_w: f64, dt: f64) {
     if brake_power_w > 0.0 {
         let wear_per_mj = disc_wear_mm_per_mj(compound) * (1.0 + 1.8 * sigmoid((state.surface_temp_c - 720.0) / 90.0));
         state.disc_thickness_mm = js::max(0.0, state.disc_thickness_mm - wear_per_mj * brake_power_w * dt * 1e-6);
     }
 
-    let glaze_threshold_c = if carbon { 980.0 } else { 750.0 };
+    let glaze_threshold_c = if is_carbon_brake(compound) { 980.0 } else { 750.0 };
     if state.surface_temp_c > glaze_threshold_c && brake_power_w > 15_000.0 {
         let excess = (state.surface_temp_c - glaze_threshold_c) / 200.0;
         state.pad_glazing_factor = js::min(1.0, state.pad_glazing_factor + excess * 0.025 * dt);
     }
-
-    state.mu_factor = evaluate_brake_pad_mu_factor(state.surface_temp_c, compound, state.pad_glazing_factor, pad_curve);
 }
 
 /// Front brake share with brake-by-wire migration at `brake_pedal`: the set bias at a light pedal, moving forward

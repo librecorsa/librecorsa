@@ -643,6 +643,12 @@ export const KA100_KART_CONFIG = {
     brakeByWire: false,
     discMaterial: 'endurance-steel',
     padMuCurve: [[0, 1]],
+    // The rear disc: OTK's self-ventilated 180 × 13 mm [spec OTK's part], in the open with no duct. The front entry is
+    // the same disc's, for a kart has no front brake
+    discGeometry: {
+      front: { diameterMm: 180, thicknessMm: 13, vented: true, ducted: false },
+      rear: { diameterMm: 180, thicknessMm: 13, vented: true, ducted: false },
+    },
     migration: { amount: 0, rampStart: 0 },
   },
   suspensions: SUSPENSIONS,

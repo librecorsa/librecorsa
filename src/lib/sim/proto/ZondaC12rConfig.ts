@@ -718,6 +718,12 @@ export const ZONDA_C12R_CONFIG = {
       [0, 1],
       [1200, 1],
     ],
+    // Brembo ventilated discs, 355 front and 335 rear, a four-piston caliper on each [spec Pagani's Zonda C12-S data];
+    // thickness 32 mm [est]
+    discGeometry: {
+      front: { diameterMm: 355, thicknessMm: 32, vented: true },
+      rear: { diameterMm: 335, thicknessMm: 32, vented: true },
+    },
     migration: { amount: 0, rampStart: 0 },
   },
   suspensions: SUSPENSIONS,

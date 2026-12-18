@@ -22,6 +22,7 @@
 
 pub mod aero_v4;
 pub mod belt;
+pub mod brake_disc_v4;
 pub mod brush_v4;
 pub mod coverage;
 pub mod driveline_v4;

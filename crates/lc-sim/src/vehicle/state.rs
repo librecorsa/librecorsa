@@ -614,6 +614,8 @@ pub struct VehiclePhysics {
     pub brake_start_temp_c: f64,
     pub brake_rear_duct_share: f64,
     pub brake_duct_share: f64,
+    /// V4's iron discs, front and rear (`BrakesData.discGeometry`, else a GT3's); unused on carbon discs and by V3.
+    pub v4_iron_discs: [crate::v4::brake_disc_v4::IronDisc; 2],
     pub dynamic_brake_bias: f64,
     pub live_brake_migration_amount: f64,
     pub diff_entry_level: f64,
@@ -1142,6 +1144,11 @@ impl VehiclePhysics {
         let brake_hydraulics = resolve_brake_hydraulic_params(&cfg.brakes);
         let brake_rear_duct_share = cfg.brakes.rear_duct_share.unwrap_or(1.0);
         let brake_duct_share = cfg.brakes.duct_share.unwrap_or(1.0);
+        let v4_iron_discs = {
+            use crate::v4::brake_disc_v4::{DEFAULT_FRONT, DEFAULT_REAR, IronDisc};
+            let g = cfg.brakes.disc_geometry.as_ref();
+            [IronDisc::new(g.map_or(&DEFAULT_FRONT, |g| &g.front)), IronDisc::new(g.map_or(&DEFAULT_REAR, |g| &g.rear))]
+        };
         let power_steering = ch.power_steering.clone();
         let telemetry = blank_telemetry(compound, performance_mode, ers_energy_j, cfg.ers.ers_max_charge, cfg.ers.ers_max_deploy);
 
@@ -1251,6 +1258,7 @@ impl VehiclePhysics {
             brake_start_temp_c,
             brake_rear_duct_share,
             brake_duct_share,
+            v4_iron_discs,
             dynamic_brake_bias: 0.56,
             live_brake_migration_amount,
             diff_entry_level,
