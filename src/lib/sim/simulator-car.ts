@@ -46,7 +46,8 @@ export interface TyreVisualState {
   /**
    * The unloaded radius the physics runs this tyre at when it is not the car's own data's (m): V4's (`tyre_radii_m`,
    * the car's real tyre where it has one). The rigs draw the tyre at it (scaled where the model's differs by more than
-   * 5 mm) and lift by it. Absent: the model's tyre against `loadedRadiusM` + `verticalDeflectionM`, as ever
+   * 5 mm) and lift by it. Absent or NaN: the model's tyre against `loadedRadiusM` + `verticalDeflectionM`, as ever
+   * (kept a number where it is written each frame: a field written as a number and as undefined is boxed each time)
    */
   r0M?: number;
   /** Radial deflection δ = Fz / radial rate (m) */

@@ -2234,6 +2234,8 @@ export class F12026CarSim implements SimulatorCar {
     const geo = compoundData(this.config, this.config.compoundSlots.soft);
     const vis = (radius: number): TyreVisualState => ({
       loadedRadiusM: radius,
+      // A number from the start (NaN: no other sim's size), never undefined: a field written both ways is boxed
+      r0M: Number.NaN,
       verticalDeflectionM: 0,
       lateralForceN: 0,
       camberRad: 0,
@@ -5331,7 +5333,7 @@ export class F12026CarSim implements SimulatorCar {
         vis.r0M = r0;
         vis.loadedRadiusM = r0 - vis.verticalDeflectionM;
       } else {
-        vis.r0M = undefined;
+        vis.r0M = Number.NaN;
         vis.loadedRadiusM = w.loadedRadius;
       }
       // The set-up camber the car last had (the pose sends none), not the rail's upright wheel

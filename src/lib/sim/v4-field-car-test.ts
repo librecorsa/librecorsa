@@ -435,7 +435,7 @@ check("6. a teleport places V4's car", places.length === 2 && places[1] === 3);
   poseAt(900, 0, 40);
   for (let i = 0; i < 4; i++) (pose.wheelHubY as Float32Array)[i] = pose.pos[1] + 0.34;
   amg.step(DT, NO_INPUT);
-  check("15. before V4 has said: no V4 radius on the tyres", amg.tyreVisuals.every((t) => t.r0M === undefined));
+  check("15. before V4 has said: no V4 radius on the tyres (NaN)", amg.tyreVisuals.every((t) => Number.isNaN(t.r0M)));
   radii[6] = new Float64Array([0.36, 0.375]);
   amg.step(DT, NO_INPUT);
   const front = amg.tyreVisuals.slice(0, 2), rear = amg.tyreVisuals.slice(2);

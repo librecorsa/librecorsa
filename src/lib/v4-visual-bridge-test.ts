@@ -285,7 +285,7 @@ if (process.env.V4VB_ALLOC === "full" && allocGc) {
   const none = new V4VisualBridge();
   none.update(pose([0.357, 0.357, 0.357, 0.357]), { x: 0, y: 0.017, z: 0 }, ID, tsBase(), null, 1 / 60);
   check("2. no ground: the hub less the radius", none.tyres.every((t) => !t.onRoad && near(t.contactInCar!.y, 0.357 - 0.365 - 0.017, 1e-6)));
-  check("2. without V4's tyre size: no r0M (the rigs draw the model's tyre as before)", b.tyres.every((t) => t.r0M === undefined));
+  check("2. without V4's tyre size: no r0M, NaN (the rigs draw the model's tyre as before)", b.tyres.every((t) => Number.isNaN(t.r0M)));
   // V4's tyre size (`tyre_radii_m`: front 0.37, rear 0.36): the radius the tyre is drawn and squashed at
   const v4 = new V4VisualBridge();
   v4.tyreR0 = [0.37, 0.36];

@@ -208,6 +208,8 @@ class HitSlot implements GroundHit {
 function newTyre(): TyreVisualState {
   return {
     loadedRadiusM: 0.33,
+    // A number from the start (NaN: V4 hasn't said), never undefined: a field written both ways is boxed each write
+    r0M: Number.NaN,
     verticalDeflectionM: 0,
     lateralForceN: 0,
     camberRad: 0,
@@ -410,7 +412,7 @@ export class V4VisualBridge {
         // loaded radius and deflection back together)
         const v4R0 = this.tyreR0 ? this.tyreR0[k < 2 ? 0 : 1] : Number.NaN;
         const r0 = v4R0 > 0.05 ? v4R0 : Math.max(0.1, (from.loadedRadiusM > 0 ? from.loadedRadiusM : 0.33) + Math.max(0, from.verticalDeflectionM));
-        out.r0M = v4R0 > 0.05 ? v4R0 : undefined;
+        out.r0M = v4R0 > 0.05 ? v4R0 : Number.NaN;
         const hubWorldY = pose.wheelHubY[i];
         out.hubInCar.x = hp.x;
         out.hubInCar.z = hp.z;
