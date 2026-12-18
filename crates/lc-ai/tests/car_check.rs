@@ -569,12 +569,13 @@ fn step_steer(car: &Car, v0: f64, target: f64) -> Option<(f64, f64)> {
 
 // ------------------------------------------------------------------------------------------------- 6: relaxation
 
-/// The car rolling at 5 m/s with its velocity swung by 1° at once and held there (yaw rate held at 0, no pedals):
-/// each axle's lateral force builds over the distance its tyres relax over. Per axle: that distance, as the mean delay
-/// of the force against its value 1 s on (m), the TS model's relaxation length at the axle's load (m; `None`: no brush data), and the load
-/// (N).
-#[allow(clippy::cast_precision_loss)]
-fn relaxation(car: &Car, model: PhysicsModel) -> [(f64, Option<f64>, f64); 2] {
+/// The car rolling at 5 m/s with its velocity swung by 1° at once and held there (no pedals), its body then held where
+/// it settled (height, roll, pitch, yaw: a flat-track rig holds the hub, so the force measured is the tyre's, not the
+/// body's roll and load transfer swinging the wheels' loads): each axle's lateral force builds over the distance its
+/// tyres relax over. Per axle: that distance (m), the TS model's relaxation length at the axle's load (m; `None`: no
+/// brush data), the load (N), and whether Fy/Fz settled within 1 % (else its plateau is the 4-6 lengths window).
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn relaxation(car: &Car, model: PhysicsModel) -> [(f64, Option<f64>, f64, bool); 2] {
     let v = 5.0;
     let w = world(model, car, v, None);
     let flat = FlatGroundQuery::new(0.0);
@@ -589,9 +590,18 @@ fn relaxation(car: &Car, model: PhysicsModel) -> [(f64, Option<f64>, f64); 2] {
     let (sb, cb) = det64::sin_cos(b);
     let mut fy = [Vec::new(), Vec::new()];
     let mut fz = [0.0f64; 2];
+    let mut f0 = [0.0f64; 2];
+    let mut held = (c.position.y, c.quaternion);
     for i in 0..(1.5 / DT) as usize {
         c.set_uniform_tyre_temps(85.0);
         let on = i >= 250;
+        if on {
+            (c.position.y, c.quaternion) = held;
+            c.update_basis();
+            c.velocity.y = 0.0;
+            c.angular_velocity.x = 0.0;
+            c.angular_velocity.z = 0.0;
+        }
         let (f, r) = ((c.ez.x, c.ez.z), (c.ex.x, c.ex.z));
         let nf = det64::hypot(f.0, f.1).max(1e-9);
         let nr = det64::hypot(r.0, r.1).max(1e-9);
@@ -600,23 +610,52 @@ fn relaxation(car: &Car, model: PhysicsModel) -> [(f64, Option<f64>, f64); 2] {
         c.velocity.z = v * (k * f.1 / nf + s * r.1 / nr);
         c.angular_velocity.y = 0.0;
         c.step(DT, &inp, &env);
+        let mu = |ax: usize| {
+            let (a, b) = (&c.wheels[2 * ax], &c.wheels[2 * ax + 1]);
+            (a.fy + b.fy) / (a.fz + b.fz).max(1.0)
+        };
         if on {
-            for ax in 0..2 {
-                fy[ax].push(c.wheels[2 * ax].fy + c.wheels[2 * ax + 1].fy);
+            for (ax, f) in fy.iter_mut().enumerate() {
+                f.push(mu(ax));
             }
         }
         if i == 249 {
             fz = [c.wheels[0].fz + c.wheels[1].fz, c.wheels[2].fz + c.wheels[3].fz];
+            f0 = [mu(0), mu(1)];
+            held = (c.position.y, c.quaternion);
         }
     }
     let tyres = &c.tyre_by_compound[c.tyre_index].1;
     core::array::from_fn(|ax| {
         let f = &fy[ax];
-        let ss = f[f.len() - 100..].iter().sum::<f64>() / 100.0;
-        // The mean delay: for a first-order lag over a length σ, v ∫ (1 − F/F∞) dt = σ
-        let d = v * DT * f.iter().map(|y| 1.0 - y / ss).sum::<f64>();
         let ts = tyres[ax].brush.as_ref().map(|bt| brush_relaxation_length(bt, 0.5 * fz[ax], 0.0));
-        (d, ts, 0.5 * fz[ax])
+        // The relaxation length as defined (Pacejka, Tire and Vehicle Dynamics, ch. 7; SAE J670): the distance rolled
+        // until the response to the step in slip covers 1 − 1/e of its way to its steady state, here the axle's
+        // Fy/Fz (the transient slip's, not the load's), the steady state its settled tail (the last 0.25 s; settled
+        // when every 0.05 s mean there is within 1 % of the step of it)
+        let n = f.len();
+        let mean = |a: usize, b: usize| f[a..b].iter().sum::<f64>() / (b - a) as f64;
+        let crossing = |plat: f64| {
+            let target = f0[ax] + (1.0 - 1.0 / core::f64::consts::E) * (plat - f0[ax]);
+            let k = f.iter().position(|y| (y - target) * (plat - f0[ax]).signum() >= 0.0).unwrap_or(n - 1);
+            let prev = if k == 0 { f0[ax] } else { f[k - 1] };
+            let frac = if (f[k] - prev).abs() > 1e-9 { (target - prev) / (f[k] - prev) } else { 1.0 };
+            v * DT * ((k as f64) + frac.clamp(0.0, 1.0))
+        };
+        let plat = mean(n - 125, n);
+        let settled = f[n - 125..].chunks(25).all(|w| (w.iter().sum::<f64>() / 25.0 - plat).abs() <= 0.01 * (plat - f0[ax]).abs());
+        let mut d = crossing(plat);
+        if !settled {
+            // A tail that has not settled (the road's texture under the rolling tyre): the steady state is the mean
+            // from 4 to 6 relaxation lengths after the step, sized on this model's own reading, the window re-sized
+            // once on the reading it gives
+            for _ in 0..2 {
+                let a = ((4.0 * d / (v * DT)) as usize).min(n - 1);
+                let b = ((6.0 * d / (v * DT)) as usize).clamp(a + 1, n);
+                d = crossing(mean(a, b));
+            }
+        }
+        (d, ts, 0.5 * fz[ax], settled)
     })
 }
 
@@ -1197,8 +1236,8 @@ fn car_check() {
     }
 
     // 6. Tyre relaxation length at half, once and twice the static load. The old physics carries the tyre data's length
-    // exactly (the brush model's at the load), so the same rig run on it is the reference: what the rig itself adds
-    // (the body's roll, the rear's load transfer) cancels.
+    // exactly (the brush model's at the load), so the same rig run on it is the reference. The rig holds the body, so
+    // what it measures is the tyres' lag (and their suspension's), not the body's roll.
     let (lo, hi) = if kart { (0.02, 0.4) } else { (0.1, 0.7) };
     for (k, ld) in [(0.5, "0.5×"), (1.0, "1×"), (2.0, "2×")] {
         let c = car.relaxation_rig(k);
@@ -1207,17 +1246,23 @@ fn car_check() {
         let mut fails = false;
         let mut parts = Vec::new();
         for ax in 0..2 {
-            let (d, data, _) = v4[ax];
+            let (d, data, _, settled) = v4[ax];
             let ratio = d / v3[ax].0;
-            // The rig's distance is the whole car's lag, not the tyre's length alone: only its ratio to the old
-            // physics' is the tyre's against its data. The data's own length is held to the sanity range.
+            // Only the rig's ratio to the old physics' is the tyre's against its data (the rig adds the wheel's
+            // compliance); the data's own length is held to the sanity range
             fails |= !(0.7..=1.4).contains(&ratio) || (k == 1.0 && data.is_some_and(|t| !(lo..=hi).contains(&t)));
             parts.push(format!(
-                "{} {ratio:.2}× (rig: {:.0} mm, old physics {:.0} mm{})",
+                "{} {ratio:.2}× (rig: {:.0} mm, old physics {:.0} mm{}{})",
                 if ax == 0 { "F" } else { "R" },
                 d * 1e3,
                 v3[ax].0 * 1e3,
-                data.map_or_else(|| "; no brush data".to_string(), |t| format!("; tyre data {:.0} mm", t * 1e3))
+                data.map_or_else(|| "; no brush data".to_string(), |t| format!("; tyre data {:.0} mm", t * 1e3)),
+                match (settled, v3[ax].3) {
+                    (true, true) => "",
+                    (false, true) => "; V4's plateau over 4-6 lengths, its Fy/Fz not settled within 1 %",
+                    (true, false) => "; the old physics' plateau over 4-6 lengths, its Fy/Fz not settled within 1 %",
+                    (false, false) => "; both plateaus over 4-6 lengths, Fy/Fz not settled within 1 %",
+                }
             ));
         }
         rep.check(
