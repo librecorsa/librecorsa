@@ -21,9 +21,17 @@ The fixed classifier for V4's "real overtaking" bar, the page probe whose output
 
 ## What stays local
 
-The run script drives the page with a local driver (`rp3.mjs`, a synthetic gamepad, in `DRIVER`) and needs page hooks that are never committed:
-- `soloWeekly` with a fixed `slot`;
-- the field's seed from `?aiseed=`;
-- the `?profile` probes.
+The run script drives the page with a local driver (`rp3.mjs`, a synthetic gamepad, in `DRIVER`).
+- The AI field's seed comes from `?aiseed=<n>`, a committed hook (drive-session.ts).
+- The fixed weekly slot comes from the local driver alone: its `soloWeekly({ trackId, vehicle, slot })` page probe, under `?profile`, is never committed. The run script passes `SLOT` to it.
+- The driver's other `?profile` probes stay local too.
+
+## Runs and their slots
+
+To repeat a run, use the same slot, seeds, car and laps. The slot is the 15-minute slot index (`Date.now() / 900000`) from which the next weekly race is raced.
+
+| Date | Physics | Circuits | Seeds | Slot | Car, laps |
+| --- | --- | --- | --- | --- | --- |
+| 18 Dec 2026 | TS | spielberg, daytona, okayama | 1001, 1002 | 1997358 (W51) | amg-gt3, 4 |
 
 The circuits and cars are hosted content (docs/HOSTED-CONTENT.md): run against a local copy, keep the output local.
