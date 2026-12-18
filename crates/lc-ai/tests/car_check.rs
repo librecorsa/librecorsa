@@ -15,8 +15,9 @@
 //! **What it needs.** Nothing hosted: checks 1-10 run on flat ground and on a ring built here. Check 11 (and the lap
 //! half of check 1) runs only with a circuit's files given (`LC_CAR_CHECK_CIRCUIT=<track_data.json>,<lctg>,<lctw>`);
 //! without them it is reported `SKIP` (no circuit), never as a pass. A car with an energy store (the LC26, LC25 and
-//! f12026) resets its lap energy only on a circuit: give the page's circuit JSON as well
-//! (`LC_CAR_CHECK_CIRCUIT_JSON=<circuit.json>`), or its laps after the first run on a drained store.
+//! f12026) resets its lap energy only on a circuit: the ring is given one of its own length (check 9), and check 11's
+//! circuit takes the page's circuit JSON (`LC_CAR_CHECK_CIRCUIT_JSON=<circuit.json>`), else its laps after the first
+//! run on a drained store.
 //!
 //! **The reference** (`LC_CAR_CHECK_REF`, optional): what the car is judged against, with the source string printed in
 //! the header; without it the header says `none: parity only` and the reference halves of check 1 are `INFO`.
@@ -883,10 +884,11 @@ struct Laps {
     fault: Option<String>,
 }
 
-/// The car alone on the world's AI track and line 1 at plan grip `grip`, pace 1.0, `n` timed laps after a run-in.
+/// The car alone on the world's AI track and line 1 at plan grip `grip`, pace 1.0, `n` timed laps after a run-in and
+/// `out_laps` whole laps that are not timed (their temperatures not counted either).
 /// With `own` (a car with no stored V4 table), it plans on that table instead of the game's line plan.
 #[allow(clippy::too_many_lines, clippy::cast_precision_loss)]
-fn ai_laps(mut w: SimWorld, car: &Car, grip: f64, n: usize, own: Option<&'static GgvTable>) -> Laps {
+fn ai_laps(mut w: SimWorld, car: &Car, grip: f64, n: usize, out_laps: usize, own: Option<&'static GgvTable>) -> Laps {
     let track = w.ai_track().expect("an AI track").clone();
     let len = track.length_m;
     w.register_car_config_json(CODE, &car.registration()).expect("registers");
@@ -912,7 +914,8 @@ fn ai_laps(mut w: SimWorld, car: &Car, grip: f64, n: usize, own: Option<&'static
     let mut exit: Option<(f64, f64)> = None;
     let (mut tsum, mut tk) = ([0.0f64; 2], 0.0);
     let (mut dsum, mut dk) = ([0.0f64; 2], 0.0);
-    let t_max = (plan.lap_s * 2.5).max(60.0) * (n as f64 + 1.0);
+    let t_max = (plan.lap_s * 2.5).max(60.0) * ((n + out_laps) as f64 + 1.0);
+    let mut out_left = out_laps;
     while t < t_max {
         let guard = {
             let tr = w.ai_track().expect("track");
@@ -957,7 +960,11 @@ fn ai_laps(mut w: SimWorld, car: &Car, grip: f64, n: usize, own: Option<&'static
             break;
         }
         if last_s.is_finite() && last_s > len - 0.2 * len.min(400.0) && p.s < 0.2 * len.min(400.0) {
-            if t_start.is_finite() {
+            if t_start.is_finite() && out_left > 0 {
+                out_left -= 1;
+                (tsum, tk, dsum, dk) = ([0.0; 2], 0.0, [0.0; 2], 0.0);
+                out.guard_s = 0.0;
+            } else if t_start.is_finite() {
                 out.laps.push(t - t_start);
                 out.temps.push([tsum[0] / tk, tsum[1] / tk]);
                 (tsum, tk) = ([0.0; 2], 0.0);
@@ -1271,14 +1278,19 @@ fn car_check() {
         }
     };
 
-    // 9. Three laps of the built-in ring: lap-time drift and tyre temperature against the compound's window
+    // 9. Three laps of the built-in ring after an out-lap: lap-time drift and tyre temperature against the compound's
+    //    window. The ring is a circuit of its own length (no DRS or straight zones), so a hybrid's lap energy resets
+    //    each lap as on any circuit; the timed laps start from the state a lap leaves the car in (its store settled),
+    //    not from the spawn's
     let drift_pct = env_f("LC_CAR_CHECK_DRIFT_PCT", 2.0);
     let mut rw = SimWorld::on_flat_ground().with_physics_model(PhysicsModel::V4);
     let track = ring();
     let s_n: Vec<f64> = (0..track.n).flat_map(|i| [i as f64 * track.ds, 0.0]).collect();
+    let ring_json = json!({"lapLengthM": track.length_m, "drsZones": [], "straightZones": [], "brakeAheadM": []}).to_string();
     rw.load_ai_track(track);
     rw.load_ai_line(1, &s_n).expect("ring line");
-    let r = ai_laps(rw, &car, PLAN_GRIP, n_laps, own);
+    rw.load_circuit_json(&ring_json).expect("the ring's circuit JSON");
+    let r = ai_laps(rw, &car, PLAN_GRIP, n_laps, 1, own);
     let mut lap_discs = r.brake_discs.map(|d| (d, "the ring".to_string()));
     let window = {
         let c = &w0.cars()[0].vehicle;
@@ -1312,7 +1324,7 @@ fn car_check() {
         }
         Some(spec) => {
             let (cw, grip, name) = circuit(spec);
-            let r = ai_laps(cw, &car, grip, n_laps, own);
+            let r = ai_laps(cw, &car, grip, n_laps, 0, own);
             if let Some(d) = r.brake_discs {
                 lap_discs = Some((d, name.clone()));
             }
