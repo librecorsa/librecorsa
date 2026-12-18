@@ -30,11 +30,12 @@
 //! **Parameters** (environment): `LC_CAR_CHECK_ABS_PCT` (5: how far below the best constant pedal the player's ABS may
 //! stop; the AI's ABS is `INFO` until its own bound lands), `LC_CAR_CHECK_TORQUE_KMH` (150: a full-pedal stop may be
 //! limited by brake torque rather than grip only above this speed), `LC_CAR_CHECK_DRIFT_PCT` (2: lap 3 against lap 1 on
-//! the ring), `LC_CAR_CHECK_LAPS` (3), `LC_CAR_CHECK_LINE` (`roGt3` or `ro`; default: `roGt3` where the circuit has it).
+//! the ring), `LC_CAR_CHECK_LAPS` (3), `LC_CAR_CHECK_LINE` (`roGt3` or `ro`; default: `roGt3` where the circuit has it),
+//! `LC_CAR_CHECK_BRAKE_TEMP_PCT` (3: how far the table's braking read may fall with the discs at their lap temperature).
 
 use std::sync::Arc;
 
-use lc_ai::driver::AiDriverConfig;
+use lc_ai::driver::{AiDriverConfig, ai_abs};
 use lc_ai::ggv_tables_v4::{ggv_table_v4, ggv_table_v4_key, measured_on};
 use lc_ai::planner::{CarLimits, DrivePlan, GgvTable};
 use lc_ai::spline::{AiTrack, CenterlineSample};
@@ -312,6 +313,37 @@ fn stop_ai_abs(car: &Car, v: f64) -> f64 {
             *a = if lock > ABS_LOCK { (*a - 25.0 * DT).max(0.25) } else { (*a + 8.0 * DT).min(1.0) };
         }
         inp[0] = VehicleInputs { brake: 1.0, brake_wheel_scale: Some(abs), ..VehicleInputs::default() };
+        w.step_500hz(&inp);
+    }
+    (v15 - w.cars()[0].vehicle.speed_ms()) / 0.35 / G
+}
+
+/// The g-g-v table's braking read at `v` (`tests/v4_ggv_tables.rs`: settled 1 s, full pedal with the AI driver's own
+/// ABS, the mean deceleration from 0.15 s to 0.5 s), with every disc and pad first set to `discs` (°C, front and rear)
+/// where given, else at the car's start temperature as the table reads it.
+fn table_brake_read(car: &Car, v: f64, discs: Option<[f64; 2]>) -> f64 {
+    let mut w = settled(car, v);
+    if let Some(d) = discs {
+        let c = &mut w.cars_mut()[0].vehicle;
+        for i in 0..4 {
+            let t = d[i / 2];
+            c.wheels[i].brake_disc.surface_temp_c = t;
+            c.wheels[i].brake_disc.core_temp_c = t;
+            c.v4_heat.corners[i].t_disc = t;
+            c.v4_heat.corners[i].t_pad = t;
+        }
+    }
+    let mut inp = [VehicleInputs::default(); MAX_GRID_CARS];
+    let mut abs = [1.0f64; 4];
+    let mut v15 = 0.0;
+    for k in 0..250 {
+        let c = &w.cars()[0].vehicle;
+        let speed = c.speed_ms();
+        if k == 75 {
+            v15 = speed;
+        }
+        let a = ai_abs(&mut abs, &c.wheels, speed, c.model, DT);
+        inp[0] = VehicleInputs { brake: 1.0, brake_wheel_scale: Some(a), ..VehicleInputs::default() };
         w.step_500hz(&inp);
     }
     (v15 - w.cars()[0].vehicle.speed_ms()) / 0.35 / G
@@ -702,6 +734,8 @@ struct Laps {
     laps: Vec<f64>,
     /// Mean surface temperature over each lap, front and rear (°C).
     temps: Vec<[f64; 2]>,
+    /// Mean brake disc surface temperature, front and rear, while the brake pedal is past half over the timed laps (°C).
+    brake_discs: Option<[f64; 2]>,
     exits: Vec<(f64, f64)>,
     walls: Vec<f64>,
     spins: Vec<f64>,
@@ -739,6 +773,7 @@ fn ai_laps(mut w: SimWorld, car: &Car, grip: f64, n: usize, own: Option<&'static
     let (mut was_wall, mut was_spin, mut punct) = (false, false, [false; 4]);
     let mut exit: Option<(f64, f64)> = None;
     let (mut tsum, mut tk) = ([0.0f64; 2], 0.0);
+    let (mut dsum, mut dk) = ([0.0f64; 2], 0.0);
     let t_max = (plan.lap_s * 2.5).max(60.0) * (n as f64 + 1.0);
     while t < t_max {
         let guard = {
@@ -771,6 +806,12 @@ fn ai_laps(mut w: SimWorld, car: &Car, grip: f64, n: usize, own: Option<&'static
                 tsum[ax] += 0.5 * (v.wheels[2 * ax].surface_temp_c + v.wheels[2 * ax + 1].surface_temp_c);
             }
             tk += 1.0;
+            if v.telemetry.brake > 0.5 {
+                for ax in 0..2 {
+                    dsum[ax] += 0.5 * (v.wheels[2 * ax].brake_disc.surface_temp_c + v.wheels[2 * ax + 1].brake_disc.surface_temp_c);
+                }
+                dk += 1.0;
+            }
         }
         slow = if p.speed_ms < 2.0 { slow + DT } else { 0.0 };
         if slow > 15.0 {
@@ -819,6 +860,9 @@ fn ai_laps(mut w: SimWorld, car: &Car, grip: f64, n: usize, own: Option<&'static
         out.exits.push(e);
     }
     out.recoveries = w.cars()[0].recoveries - rec0;
+    if dk > 0.0 {
+        out.brake_discs = Some([dsum[0] / dk, dsum[1] / dk]);
+    }
     if out.fault.is_none() && out.laps.len() < n {
         out.fault = Some(format!("only {} of {n} laps in {t_max:.0} s", out.laps.len()));
     }
@@ -1086,6 +1130,7 @@ fn car_check() {
     rw.load_ai_track(track);
     rw.load_ai_line(1, &s_n).expect("ring line");
     let r = ai_laps(rw, &car, PLAN_GRIP, n_laps, own);
+    let mut lap_discs = r.brake_discs.map(|d| (d, "the ring".to_string()));
     let window = {
         let c = &w0.cars()[0].vehicle;
         let t = &c.tyre_by_compound[c.tyre_index].1;
@@ -1119,6 +1164,9 @@ fn car_check() {
         Some(spec) => {
             let (cw, grip, name) = circuit(spec);
             let r = ai_laps(cw, &car, grip, n_laps, own);
+            if let Some(d) = r.brake_discs {
+                lap_discs = Some((d, name.clone()));
+            }
             let best = r.laps.iter().copied().fold(f64::INFINITY, f64::min);
             let clean = r.fault.is_none() && r.exits.is_empty() && r.walls.is_empty() && r.spins.is_empty() && r.punctures.is_empty() && r.recoveries == 0;
             let fmt = |v: &[f64]| v.iter().map(|s| format!("{s:.0}")).collect::<Vec<_>>().join(",");
@@ -1158,6 +1206,42 @@ fn car_check() {
                 }
             }
         }
+    }
+
+    // 12. The table's braking read on discs at the temperature they run at on a lap (check 11's circuit, else the ring)
+    // against the same read at the start temperature, which the table is measured at: brakes that are short of torque
+    // brake less on cooler pads, and the plan then brakes later than the car can
+    let temp_pct = env_f("LC_CAR_CHECK_BRAKE_TEMP_PCT", 3.0);
+    let speeds12: Vec<f64> = stored.or(own).map_or_else(Vec::new, |t| t.speeds_ms.to_vec());
+    match lap_discs {
+        Some((d, on)) if !speeds12.is_empty() => {
+            let start = car.cfg["brakes"]["discStartTempC"].as_f64().unwrap_or(380.0);
+            let mut worst = (0.0, f64::INFINITY);
+            let mut sum = Vec::new();
+            for &v in &speeds12 {
+                let r = table_brake_read(&car, v, Some(d)) / table_brake_read(&car, v, None);
+                sum.push(format!("{v:.0}: {:+.1} %", (r - 1.0) * 100.0));
+                if r < worst.1 {
+                    worst = (v, r);
+                }
+            }
+            rep.check(
+                12,
+                "braking read at lap disc temperature",
+                worst.1 >= 1.0 - temp_pct / 100.0,
+                format!(
+                    "worst {:+.1} % at {:.0} m/s; discs braking on {on}: F {:.0} °C, R {:.0} °C (table read at {start:.0} °C); {}",
+                    (worst.1 - 1.0) * 100.0,
+                    worst.0,
+                    d[0],
+                    d[1],
+                    sum.join(", ")
+                ),
+                format!("≥ −{temp_pct} % (LC_CAR_CHECK_BRAKE_TEMP_PCT)"),
+                "the brakes are short of torque and the pads are cooler on a lap than when the table was read: the plan brakes later than the car can (brakes.maxTorqueNm against the hardware, or the discs' cooling)",
+            );
+        }
+        _ => rep.add(12, "braking read at lap disc temperature", Status::Skip, "skipped: no braking on the laps, or no table", "laps that brake", "the ring or circuit laps did not complete"),
     }
 
     let fails = rep.lines.iter().filter(|l| l.status == Status::Fail).count();

@@ -267,6 +267,7 @@ The status (`PASS`, `FAIL`, `SKIP` or `INFO`), the check's number and name, what
 | 9 | Three AI laps of a built-in ring: lap 3 against lap 1, and tyre temperature against the compound's window | Tyres over their window, wear, a brake or engine temperature, or a hybrid's battery running down. |
 | 10 | The V4 g-g-v table: stored, its key current, and a lateral point re-measured within 1 % | Re-measure: `cargo test -p lc-ai --release --test v4_ggv_tables -- --ignored --nocapture print`, and put the new table in `crates/lc-ai/src/ggv_tables_v4.rs` in the same commit (rule 3). |
 | 11 | AI lone laps on a circuit you give: road exits, walls, spins, punctures, recoveries, stops; best lap against the plan; the line guard's time | An exit at plan speed: the table or plan is optimistic there. A spin under braking: the car's balance on entry. Stuck: it went off into a wall. |
+| 12 | The g-g-v table's braking read with the discs at their temperature under braking on check 11's laps (else the ring's), against the same read at the start temperature the table is read at, at each of the table's speeds | The brakes are short of torque, so cooler pads brake less, and the plan brakes later than the car can. Check `brakes.maxTorqueNm` against the hardware, then the discs' cooling. |
 
 On a `FAIL`, fix the car's data or the physics, never the bound (rule 4). If only this car seems to need the fix, run the check on a few other cars of other classes before you commit (rule 5).
 
