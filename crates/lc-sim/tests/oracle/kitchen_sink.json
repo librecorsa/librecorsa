@@ -376,8 +376,8 @@
     "garageDiscTempC": 35,
     "discGeometry": {
       "front": {
-        "diameterMm": 380,
-        "thicknessMm": 36,
+        "diameterMm": 390,
+        "thicknessMm": 35.6,
         "vented": true,
         "duct": 0
       },
