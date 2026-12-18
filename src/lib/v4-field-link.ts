@@ -81,6 +81,13 @@ export class V4FieldLink implements V4FieldPort {
   readonly carFlags = new Uint32Array(MAX_GRID_CARS);
   readonly carDamage = new Float32Array(MAX_GRID_CARS);
   readonly carLaps = new Uint16Array(MAX_GRID_CARS);
+  /**
+   * Each place's lap times by V4's own lap clock (s): the last lap, the best (0: none yet) and the lap so far
+   * (`CarStatusEntry` `last_lap_s`, `best_lap_s`, `current_lap_s`)
+   */
+  readonly carLastLapS = new Float32Array(MAX_GRID_CARS);
+  readonly carBestLapS = new Float32Array(MAX_GRID_CARS);
+  readonly carCurrentLapS = new Float32Array(MAX_GRID_CARS);
   /** Pit state (0 none, 1 asked, 2 in the lane, 3 in the box, 4 leaving), fuel (kg), tread gone FL FR RL RR (0..255) */
   readonly carPitState = new Uint8Array(MAX_GRID_CARS);
   readonly carFuelKg = new Float32Array(MAX_GRID_CARS);
@@ -419,6 +426,9 @@ export class V4FieldLink implements V4FieldPort {
       this.carFlags[i] = st.get(CarStatusEntry.f.flags);
       this.carDamage[i] = st.get(CarStatusEntry.f.damage_overall);
       this.carLaps[i] = st.get(CarStatusEntry.f.laps);
+      this.carLastLapS[i] = st.get(CarStatusEntry.f.last_lap_s);
+      this.carBestLapS[i] = st.get(CarStatusEntry.f.best_lap_s);
+      this.carCurrentLapS[i] = st.get(CarStatusEntry.f.current_lap_s);
       this.carPitState[i] = st.get(CarStatusEntry.f.pit_state);
       this.carFuelKg[i] = st.get(CarStatusEntry.f.fuel_kg);
       for (let w = 0; w < 4; w++) this.carTyreWear[i * 4 + w] = st.get(CarStatusEntry.f.tyre_wear, w);

@@ -231,6 +231,9 @@ async function main(): Promise<void> {
       dv.setUint32(c3 + CarStatusEntry.f.flags.offset, flags, true);
       dv.setFloat32(c3 + CarStatusEntry.f.damage_overall.offset, 0.25, true);
       dv.setUint16(c3 + CarStatusEntry.f.laps.offset, 4, true);
+      dv.setFloat32(c3 + CarStatusEntry.f.last_lap_s.offset, 136.5, true);
+      dv.setFloat32(c3 + CarStatusEntry.f.best_lap_s.offset, 135.25, true);
+      dv.setFloat32(c3 + CarStatusEntry.f.current_lap_s.offset, 12.75, true);
       for (let k = from; k < total; k++) {
         const e = base + FieldFrame.f.incidents.offset + (k % 32) * IncidentEntry.size;
         dv.setUint8(e + IncidentEntry.f.car_a.offset, 3);
@@ -244,6 +247,10 @@ async function main(): Promise<void> {
     publish(1 | (1 << 8), 3);
     link.frame();
     check("9. car 3's status read: flags, damage, laps", link.carFlags[3] === (1 | (1 << 8)) && link.carDamage[3] === 0.25 && link.carLaps[3] === 4 && link.carFlags[2] === 0);
+    check(
+      "9b. car 3's lap times read: last, best, so far (V4's lap clock)",
+      link.carLastLapS[3] === 136.5 && link.carBestLapS[3] === 135.25 && link.carCurrentLapS[3] === 12.75 && link.carBestLapS[2] === 0
+    );
     check("9. the race's first 3 contacts, oldest first", seen.map((x) => x[4]).join() === "0,1,2" && seen[1][1] === 255 && seen[0][1] === 5, JSON.stringify(seen));
     link.frame();
     check("9. the same frame again: nothing handed on twice", seen.length === 3 && link.stats.fieldFrames === 1);
