@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { drawnHubLimit, softArchHub, type ArchRoom } from "./arch-room";
+import { ARCH_KNEE_M, drawnHubLimit, softArchHub, type ArchRoom } from "./arch-room";
 import type { TyreVisualState } from "@/lib/sim/simulator-car";
 import { createGroundHit, type GroundQuery } from "@/lib/sim/f12026-car/TrackColliderQuery";
 import { setLevelProfile, type TyreDeformationHandle, type TyreRoad, type TyreRoadProfile } from "./tyre-deformation";
@@ -33,7 +33,16 @@ export interface RigCorner {
   shadow?: THREE.Object3D | null;
   /** The rim's blur at speed (wheel-blur.ts); absent: the rim as it is */
   blur?: WheelBlur | null;
+  /**
+   * The hub as the physics last stood the car still (car frame, m; absent: not yet seen standing): an arch limit never
+   * comes within `ARCH_KNEE_M` of it, so a car whose tyre already reaches into its arch as it stands (its model's fault,
+   * or a stance or tyre the model wasn't drawn for) isn't held down at rest
+   */
+  archRestY?: number;
 }
+
+/** Below this speed (m/s) the car counts as standing, for `RigCorner.archRestY` */
+const STANDING_MS = 0.3;
 
 /** What seats a car's drawn wheels on the road: the physics' tyres, the car's ground and the pose it is drawn at */
 export interface WheelSeating {
@@ -453,13 +462,20 @@ function seatTyre(
   /** The wheel's drawn scale (`drawnTyreScale`): the tyre's own sizes are its model's, the road's are the car frame's */
   scale = 1,
   /** The highest the hub is drawn (`WheelSeating.archRoom`, car frame, m; NaN: no limit), held to softly */
-  archLimitY = Number.NaN
+  archLimitY = Number.NaN,
+  /** The car is standing still: its hub now is its rest (`RigCorner.archRestY`) */
+  standing = false
 ): void {
   const R = tyre.unloadedRadiusM;
   const ny = Math.max(0.5, normal.y);
   const steer = c.steer;
   let d: number;
   let onRoad: boolean;
+  if (!Number.isNaN(archLimitY)) {
+    const rest = standing ? (Number.isNaN(hubY) ? roadSeatedHubHeight(roadY, R * scale, tyre.deflectionOf(state), ny, state.onRoad) : hubY) : c.archRestY;
+    if (standing) c.archRestY = rest;
+    if (rest !== undefined && Number.isFinite(rest)) archLimitY = Math.max(archLimitY, rest + ARCH_KNEE_M);
+  }
   if (!Number.isNaN(hubY)) {
     const y = softArchHub(hubY, archLimitY);
     steer.position.y = y;
@@ -644,6 +660,7 @@ export function updateCorners(
     const roadFound = _normal.lengthSq() > 0 || state.onRoad;
     if (_normal.lengthSq() === 0) contactsNormal(c, wheels.tyres, _normal);
     const arch = wheels.archRoom ? (c.isFront ? wheels.archRoom.front : wheels.archRoom.rear) : null;
-    seatTyre(c, c.tyre, state, wheels, roadY, _normal, detail, cornerSpin, hubY, roadFound, scale, arch ? drawnHubLimit(arch, c.isLeft, radius) : Number.NaN);
+    const standing = speedMs !== undefined && Math.abs(speedMs) < STANDING_MS;
+    seatTyre(c, c.tyre, state, wheels, roadY, _normal, detail, cornerSpin, hubY, roadFound, scale, arch ? drawnHubLimit(arch, c.isLeft, radius) : Number.NaN, standing);
   }
 }
