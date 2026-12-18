@@ -119,30 +119,44 @@ fn threshold_brake(c: &VehiclePhysics) -> f64 {
     (0.95 - 6.0 * (-slip - 0.08).max(0.0)).clamp(0.3, 0.95)
 }
 
+/// Stops run back to back until the chain stops moving: the rim, the slowest node, settles over about 40 of them
+/// (its last five stops move it by under 1 °C either way).
+const STEADY_STOPS: usize = 40;
+/// The stops over which the chain is held to rise stop over stop: the early ones, before it settles.
+const RISING_STOPS: usize = 6;
+
 #[test]
 fn stefan_boltzmann_disc_rim_gas_belt_loop() {
-    let blanked = disc_loop(0.15);
+    let blanked = disc_loop(0.15, STEADY_STOPS);
     // The control: the same stops with the ducts open keep the disc cool; the tyre warms on its own work alone
-    let open = disc_loop(1.0);
+    let open = disc_loop(1.0, STEADY_STOPS);
     let (b, o) = (blanked.last().unwrap(), open.last().unwrap());
-    println!("  after 6 stops, blanked against open ducts: disc {:.0} / {:.0} °C, rim {:.1} / {:.1} °C, gas {:.1} / {:.1} °C, {:.2} / {:.2} psi, k_lat {:.0} / {:.0}, k_rad {:.0} / {:.0} N/m", b[0], o[0], b[1], o[1], b[2], o[2], b[3], o[3], b[4], o[4], b[5], o[5]);
+    // Settled: over the last five stops neither run's rim moved by 1 °C
+    for (name, rows) in [("blanked", &blanked), ("open", &open)] {
+        let tail = &rows[rows.len() - 6..];
+        let moved = tail.windows(2).map(|p| (p[1][1] - p[0][1]).abs()).fold(0.0, f64::max);
+        assert!(moved < 1.0, "{name}: the rim still moves {moved:.2} °C a stop after {STEADY_STOPS} stops");
+    }
+    println!("  after {STEADY_STOPS} stops, blanked against open ducts: disc {:.0} / {:.0} °C, rim {:.1} / {:.1} °C, gas {:.1} / {:.1} °C, {:.2} / {:.2} psi, k_lat {:.0} / {:.0}, k_rad {:.0} / {:.0} N/m", b[0], o[0], b[1], o[1], b[2], o[2], b[3], o[3], b[4], o[4], b[5], o[5]);
     for col in 0..6 {
         assert!(b[col] > o[col], "column {col}: blanked {b:?} open {o:?}");
     }
     assert!(b[1] - o[1] > 20.0, "the hot disc's rim: {} vs {}", b[1], o[1]);
 }
 
-/// Six threshold stops of the GT3 at `duct_share` of its brake cooling; each stop's FL disc, rim, gas, psi and belt
-/// lateral / radial stiffness after the run back up. Asserts the disc passes 600 °C when the ducts are blanked and the
-/// chain rises stop over stop.
-fn disc_loop(duct_share: f64) -> Vec<[f64; 6]> {
+/// `stops` threshold stops of the GT3 at `duct_share` of its brake cooling; each stop's FL disc, rim, gas, psi and
+/// belt lateral / radial stiffness after the run back up. Asserts the disc passes 600 °C when the ducts are blanked and
+/// the chain rises stop over stop over the first [`RISING_STOPS`].
+fn disc_loop(duct_share: f64, stops: usize) -> Vec<[f64; 6]> {
     let ground = FlatGroundQuery::new(0.0);
     let env = VehicleEnv::ground(&ground);
     // The GT3 on steel discs, its brake ducts mostly blanked (a cold-weather setup): threshold stops from 250 km/h to
     // 90 and straight back, the tyres and rims starting at the air's temperature
     let (v_hi, v_lo) = (70.0, 25.0);
     let mut c = car(CarPhysicsConfig::amg_gt3(), v_hi, &ground);
-    c.brake_duct_share = duct_share;
+    // The garage's duct setting: an iron disc's own ducts come from its disc data, and the setting scales them
+    c.brake_duct_scale.front = duct_share;
+    c.brake_duct_scale.rear = duct_share;
     let ambient = c.ambient_c;
     for w in &mut c.wheels {
         w.band_temps_c = [ambient; 3];
@@ -153,7 +167,7 @@ fn disc_loop(duct_share: f64) -> Vec<[f64; 6]> {
     }
     let mut peak_disc = 0.0f64;
     let mut rows: Vec<[f64; 6]> = Vec::new();
-    for cycle in 0..6 {
+    for cycle in 0..stops {
         while speed(&c) > v_lo {
             c.step(DT, &VehicleInputs { brake: threshold_brake(&c), ..Default::default() }, &env);
             peak_disc = peak_disc.max(c.wheels[FL].brake_disc.surface_temp_c);
@@ -173,7 +187,7 @@ fn disc_loop(duct_share: f64) -> Vec<[f64; 6]> {
     }
     if duct_share < 0.5 {
         assert!(peak_disc > 600.0, "disc peak {peak_disc}");
-        for r in 1..rows.len() {
+        for r in 1..rows.len().min(RISING_STOPS) {
             for (col, name) in [(1, "rim"), (2, "gas"), (3, "psi"), (4, "k_lat"), (5, "k_rad")] {
                 assert!(rows[r][col] > rows[r - 1][col], "{name} fell at cycle {r}: {:?} -> {:?}", rows[r - 1], rows[r]);
             }
