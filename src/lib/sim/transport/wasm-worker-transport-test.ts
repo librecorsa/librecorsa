@@ -537,6 +537,36 @@ async function main(): Promise<void> {
     });
   }
 
+  await run("2b. shared autoStep: a command the worker has not taken yet passes its frame time to the next (none lost)", async () => {
+    const r = rig({ shared: true, mode: "mt", autoStep: true });
+    const t = r.transport;
+    try {
+      await t.init();
+      await t.spawnCar(0, 1, { x: 0, y: 0, z: 0, yawRad: 0, speedMs: 10 });
+      const hud = new SabHudRuntime(t.sab, baseTelemetry(), { scheduler: null });
+      const at = async (want: number) => until(() => (hud.poll(), hud.raw.tickSeq === want));
+      const send = (dt: number) => t.sendInput((c) => c.set(IF.frame_dt_s, dt));
+      // Three frames written before the worker wakes: it takes only the newest, which carries all three (12 ms)
+      send(0.004);
+      send(0.004);
+      send(0.004);
+      check("three 4 ms frames written together: six steps, not two", await at(6), `${hud.raw.tickSeq}`);
+      check("two commands folded into the third", t.stats.folded === 2, `${t.stats.folded}`);
+      // Taken one at a time: nothing carried
+      send(0.004);
+      check("a frame taken alone: two more steps", await at(8), `${hud.raw.tickSeq}`);
+      check("nothing more folded", t.stats.folded === 2, `${t.stats.folded}`);
+      // A stall's frames together: still at most 0.1 s for one command (50 steps)
+      send(0.05);
+      send(0.05);
+      send(0.05);
+      check("150 ms written together: at most 0.1 s stepped (50 steps)", await at(58), `${hud.raw.tickSeq}`);
+      await t.dispose();
+    } finally {
+      r.end();
+    }
+  });
+
   await run("4. the build's physics revision: in its ready, and the page's room revision from then on", async () => {
     const plain = rig({ shared: false, mode: "st", autoStep: false });
     try {

@@ -42,6 +42,7 @@ import {
   FRAME_HUD_AT,
   FRAME_POSES_AT,
   FRAME_POSES_BYTES,
+  MAX_COMMAND_DT_S,
   type WorkerErrorKind,
   type WorkerInitOptions,
   type WorkerReady,
@@ -93,6 +94,8 @@ export interface SpawnPose {
 }
 
 const CMD_SEQ_AT = InputCommand.f.seq.offset;
+const CMD_DT_AT = InputCommand.f.frame_dt_s.offset;
+const CMD_FOLDED_AT = InputCommand.f.folded_frames.offset;
 const FIELD_CMD_SEQ_AT = FieldCommand.f.seq.offset;
 const FIELD_CMD_SEQ_END_AT = FieldCommand.f.seq_end.offset;
 const FIELD_SEQ_AT = FieldFrame.f.seq.offset;
@@ -117,12 +120,21 @@ export class WasmWorkerTransport {
   /** The buffer the HUD, renderer and FFB writer read */
   readonly sab: SimSharedBufferView;
   readonly shared: boolean;
-  readonly stats = { inputs: 0, frames: 0, ffbSamples: 0, ffbDropped: 0 };
+  readonly stats = { inputs: 0, frames: 0, ffbSamples: 0, ffbDropped: 0, folded: 0 };
 
   private readonly worker: WorkerLike;
   private readonly autoStep: boolean;
   private readonly load: WorkerInitOptions;
   private readonly cmdView: InputCommandView;
+  /**
+   * Shared mode: the last command written (its sequence, frame time and frames), and frame time counted twice to take
+   * off the next. The worker takes only the newest command waiting (`takeLatestCommand`), so a command it had not taken
+   * when the next is written would lose its frame time: it goes with the next instead (`sendInput`)
+   */
+  private lastCmdSeq = 0;
+  private lastCmdDtS = 0;
+  private lastCmdFolded = 1;
+  private cmdDtOwedS = 0;
   private readonly u8: Uint8Array;
   private readonly dv: DataView;
   /** Copy mode: the 128-byte command posted each `sendInput()`, and its reused message */
@@ -213,8 +225,32 @@ export class WasmWorkerTransport {
     const at = sab.cmdOffset(sab.nextCommandSlot());
     this.cmdView.base = at;
     write(this.cmdView);
-    this.dv.setUint32(at + CMD_SEQ_AT, (sab.load("cmd_write_seq") + 1) >>> 0, true);
+    const seq = (sab.load("cmd_write_seq") + 1) >>> 0;
+    this.dv.setUint32(at + CMD_SEQ_AT, seq, true);
+    let carried = 0;
+    if (this.shared) {
+      // The last command not taken yet: the worker will take this one in its place, so this one carries its frame time
+      // (up to what the worker steps for one command). Anything counted twice before comes off first
+      const raw = this.dv.getFloat64(at + CMD_DT_AT, true);
+      const own = Number.isFinite(raw) && raw > 0 ? raw : 0;
+      const unread = this.lastCmdSeq !== 0 && ((sab.load("cmd_read_seq") - this.lastCmdSeq) | 0) < 0;
+      carried = unread ? this.lastCmdDtS : 0;
+      let dt = own + carried;
+      const owed = Math.min(this.cmdDtOwedS, dt);
+      dt -= owed;
+      this.cmdDtOwedS -= owed;
+      dt = Math.min(dt, MAX_COMMAND_DT_S);
+      const folded = unread ? this.lastCmdFolded + 1 : 1;
+      this.dv.setFloat64(at + CMD_DT_AT, dt, true);
+      this.dv.setUint32(at + CMD_FOLDED_AT, folded, true);
+      this.lastCmdSeq = seq;
+      this.lastCmdDtS = dt;
+      this.lastCmdFolded = folded;
+      if (unread) this.stats.folded++;
+    }
     sab.commitCommand();
+    // The worker took the last command between the look and the commit: its frame time went twice, owed by the next
+    if (carried > 0 && (sab.load("cmd_read_seq") >>> 0) === ((seq - 1) >>> 0)) this.cmdDtOwedS += carried;
     if (!this.shared) {
       this.txU8.set(this.u8.subarray(at, at + InputCommand.size));
       this.worker.postMessage(this.inputMsg);
