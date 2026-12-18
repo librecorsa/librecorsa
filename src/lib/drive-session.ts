@@ -56,6 +56,7 @@ import { trackGeometryKey } from "@/lib/sim/ghost-align";
 import type { GuardBody } from "@/lib/sim/contact-guard";
 import { LocalContactSafety, type LocalSafetyState } from "@/lib/sim/mp-contact";
 import { HeldContacts, touchOtherPlayers } from "@/lib/sim/online-contacts";
+import { V4RemoteFeed } from "@/lib/sim/v4-remote-cars";
 import type { GroundHit } from "@/lib/sim/f12026-car/TrackColliderQuery";
 import { DEFAULT_SURFACE_TABLE } from "@/lib/sim/track-surfaces";
 import { carPhysics } from "@/lib/cars/f1-mod-physics";
@@ -2246,6 +2247,14 @@ export class DriveSession {
      * it is spawned on the circuit's colliders, and the HUD reads its buffer
      */
     let v4Play: V4PlaySession | null = null;
+    /**
+     * Online, V4's car takes the other players' cars as bodies (`set_remote_cars`, sim/v4-remote-cars.ts) on
+     * `?v4remote`, until the room's rule says so for V4 (MultiplayerPanel.tsx `v4Ghosts`); without it they are ghosts
+     * to V4's car (`v4GhostsOthers`). `v4RemoteFedTo`: the V4 session last fed, to empty its bodies when the feed stops
+     */
+    const v4RemoteOn = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("v4remote");
+    const v4RemoteFeed = new V4RemoteFeed();
+    let v4RemoteFedTo: V4PlaySession | null = null;
     /** A flashback is bringing V4's whole world back (its car 0 with it): the player's car put back is not respawned */
     let v4WorldRestoring = false;
     /**
@@ -9800,10 +9809,21 @@ export class DriveSession {
         // The car as the frame's step left it (online, the worker's state of the step, in the next frame), and as the
         // others see it (parked where a replay found it). V4's car while it drives the drawn one: its pose as last read
         const otc = onlineCar(onlineTailCar);
-        // V4's car takes no push from another car yet (its contact is its own bodies'): the others are ghosts to it, so
-        // no contact is half applied (a push on the TS shadow, none on the car driven). Said in the room's rules
-        // (MultiplayerPanel.tsx `v4Ghosts`)
-        const v4GhostsOthers = otc.fromV4;
+        // V4's car takes no push on the TS shadow: with `?v4remote` the others go to V4 as bodies (`v4RemoteFeed`) and
+        // V4 resolves the contact; without it they are ghosts to it, so no contact is half applied (a push on the TS
+        // shadow, none on the car driven). Said in the room's rules (MultiplayerPanel.tsx `v4Ghosts`)
+        const v4Remote = otc.fromV4 && v4RemoteOn && v4Play !== null ? v4Play : null;
+        const v4GhostsOthers = otc.fromV4 && v4Remote === null;
+        if (v4Remote !== v4RemoteFedTo) {
+          // (a session no longer fed has its bodies emptied; a new one starts with every car forgotten)
+          if (v4RemoteFedTo !== null) {
+            v4RemoteFeed.reset();
+            v4RemoteFedTo.setRemoteCars(v4RemoteFeed.feed);
+          }
+          v4RemoteFeed.reset();
+          v4RemoteFedTo = v4Remote;
+        }
+        if (v4Remote) v4RemoteFeed.begin();
         const pos = otc.fromV4 ? otc.pos : physics.worldPosition;
         const vel = otc.fromV4
           ? otc.vel
@@ -9855,7 +9875,8 @@ export class DriveSession {
               players: tailPeers,
               // (not driven this frame: the pause menu, the seat panel, a replay; a ghost to everyone then)
               hostPaused: !driving,
-              hostSafetyGhost: localSafety.ghost || away || v4GhostsOthers,
+              // (always a ghost to them while V4 drives: the room's AI cars are not in V4's world, `v4Remote` or not)
+              hostSafetyGhost: localSafety.ghost || away || otc.fromV4,
             },
             nowMs,
             multiplayerSync,
@@ -9888,6 +9909,8 @@ export class DriveSession {
             guard,
             guardSelf,
             inPitlane: isInPitlaneAt,
+            // (each pose as drawn for the frame, as old as the time since: a tail that waited is a frame older)
+            v4Feed: v4Remote ? { feed: v4RemoteFeed, ageS: Math.max(0, (performance.now() - nowMs) / 1000) } : null,
           },
           vel,
           (p, closingMs) => {
@@ -9904,6 +9927,7 @@ export class DriveSession {
             else multiplayerSync.sendContact({ type: "contact", id: mpRace.start.id, other: p.peerId, t: hostMs, closing: Math.round(closingMs * 100) / 100 });
           }
         );
+        if (v4Remote) v4Remote.setRemoteCars(v4RemoteFeed.end());
         // (drawn see-through as the tail judged them)
         if (tailLater) for (let i = 0; i < playersDrawn; i++) samePeers[i].passThrough = tailPeers[i].passThrough;
         if (mpRace && mpFrame) {
