@@ -192,10 +192,20 @@ impl Frame {
 
     #[allow(clippy::cast_possible_truncation)]
     fn step(&mut self, w: &mut SimWorld, throttle: f64, brake: f64, kb_steer: f64) {
+        self.send(w, throttle, brake, kb_steer, kb_steer);
+    }
+
+    /// [`Frame::step`] with the steering on the analog channel only (a wheel's), not the keyboard's
+    fn step_wheel(&mut self, w: &mut SimWorld, throttle: f64, brake: f64, steer: f64) {
+        self.send(w, throttle, brake, steer, 0.0);
+    }
+
+    #[allow(clippy::cast_possible_truncation)]
+    fn send(&mut self, w: &mut SimWorld, throttle: f64, brake: f64, steer: f64, kb_steer: f64) {
         let mut cmd = InputCommand::zeroed();
         cmd.throttle = throttle as f32;
         cmd.brake = brake as f32;
-        cmd.steer = kb_steer as f32;
+        cmd.steer = steer as f32;
         cmd.kb_steer = kb_steer as f32;
         cmd.write_le(&mut self.sab[abi::sab_cmd_offset(0)..]);
         w.step_sab_image(&mut self.sab, 25).expect("steps");
@@ -285,7 +295,12 @@ impl Report {
 
 // ------------------------------------------------------------------------------------------------- 1: top speed, lap
 
-/// Flat out through the aids from `v0` until the speed stops rising (under 0.1 km/h in 5 s) or 240 s: km/h.
+/// Flat out through the aids from `v0` until the speed stops rising (under 0.1 km/h in 5 s) or 240 s: km/h. The driver
+/// holds the car straight on the wheel, as one does: a rear-drive car near its peak drive slip has little cornering
+/// stiffness left at the rear, so with the wheel let go its straight line is unstable (power oversteer) and it spins in
+/// a low gear before it reaches its upshift (both Chaparrals). The hold, steer = 0.1 × (yaw rate + 2 × heading error)
+/// in lock, needs under a thousandth of lock and moves no other fleet car's top speed by 0.01 km/h; at 0.5 it saws on
+/// the quick-steering cars at the frame rate.
 #[allow(clippy::cast_precision_loss)]
 fn top_speed(car: &Car) -> f64 {
     let v0 = if car.kart() { 10.0 } else { 25.0 };
@@ -293,7 +308,9 @@ fn top_speed(car: &Car) -> f64 {
     let mut f = Frame::new();
     let mut hist: Vec<f64> = Vec::new();
     for _ in 0..(240.0 / 0.05) as usize {
-        f.step(&mut w, 1.0, 0.0, 0.0);
+        let c = &w.cars()[0].vehicle;
+        let steer = (0.1 * (c.angular_velocity.y + 2.0 * c.ez.x)).clamp(-1.0, 1.0);
+        f.step_wheel(&mut w, 1.0, 0.0, steer);
         hist.push(w.cars()[0].vehicle.speed_ms() * 3.6);
         let n = hist.len();
         if n > 100 && hist[n - 1] - hist[n - 101] < 0.1 {
