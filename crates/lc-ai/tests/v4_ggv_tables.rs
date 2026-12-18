@@ -4,8 +4,9 @@
 //! - cornering: a slow steer ramp (none to full lock over 10 s) holding the speed, the best 1 s mean of the
 //!   acceleration across the car, until the car slides (slip angle past 0.2 rad) or loses 30 % of its speed. Where that
 //!   ramp ends in a slide, a closed loop is read as well (a steady turn of ever smaller radius, the steer held to the
-//!   yaw rate) and taken if it is more than 1 % higher: a car whose understeer gradient turns negative at its limit
-//!   needs less steer there, and the open ramp spins it short of its grip (`lateral_g`);
+//!   yaw rate) and taken if it is more than 1 % higher and its best second held the speed to within 3 %: a car whose
+//!   understeer gradient turns negative at its limit needs less steer there, and the open ramp spins it short of its
+//!   grip (`lateral_g`);
 //! - braking: full pedal with the AI driver's own ABS, the mean deceleration from 0.15 s to 0.5 s;
 //! - traction: full throttle with the AI driver's own TC, the mean acceleration from 0.15 s to 0.65 s.
 //!
@@ -94,13 +95,28 @@ impl Hold {
     }
 }
 
+/// How far below the speed it is read for a cornering read's best second may run before it is a read at another speed
+/// (a share of that speed): the pedals hold the speed to within ~1 % until the tyres' drag in the turn outgrows the
+/// engine; past 3 % a car with wings has lost ~6 % of its downforce (with the square of the speed), more than the 1 %
+/// margin a closed read needs to replace the open one.
+const SLOWED: f64 = 0.03;
+
 /// One cornering read at a speed: the best 1 s mean across the car (g), whether the run ended in a slide past 0.2 rad,
-/// and the understeer gradient near the limit (road-wheel degrees per g, + understeer; closed loop only, else NaN).
+/// the understeer gradient near the limit (road-wheel degrees per g, + understeer; closed loop only, else NaN), and the
+/// mean speed over that best second as a share of the speed read for.
 #[derive(Clone, Copy, Debug)]
 struct LatRead {
     g: f64,
     spun: bool,
     gradient: f64,
+    speed_share: f64,
+}
+
+impl LatRead {
+    /// Whether its best second ran more than [`SLOWED`] below the speed it is read for.
+    fn slowed(&self) -> bool {
+        self.speed_share < 1.0 - SLOWED
+    }
 }
 
 /// The open-loop cornering read: the steer ramped from none to full lock over 10 s at the held speed.
@@ -126,6 +142,7 @@ fn lateral_run(id: &str, json: &str, v: f64, closed: bool) -> LatRead {
     };
     let n = if closed { 10_000 } else { 5000 };
     let mut ay = Vec::with_capacity(n);
+    let mut speeds = Vec::with_capacity(n);
     let mut prev = (w.cars()[0].vehicle.velocity.x, w.cars()[0].vehicle.velocity.z);
     let mut spun = false;
     // The closed loop's yaw-rate integral (rad/s·s), and 0.1 s means of (across-car g, road-wheel angle °)
@@ -159,6 +176,7 @@ fn lateral_run(id: &str, json: &str, v: f64, closed: bool) -> LatRead {
         let (vx, vz) = (c.velocity.x, c.velocity.z);
         let a = (((vx - prev.0) * lx + (vz - prev.1) * lz) / DT).abs();
         ay.push(a);
+        speeds.push(c.speed_ms());
         prev = (vx, vz);
         seg_ay += a / G;
         seg_delta += -inp[0].steer * lock.to_degrees();
@@ -174,12 +192,15 @@ fn lateral_run(id: &str, json: &str, v: f64, closed: bool) -> LatRead {
         }
     }
     let win = 500;
-    let mut best = 0.0f64;
+    let (mut best, mut best_at) = (0.0f64, 0usize);
     let mut sum: f64 = ay.iter().take(win).sum();
     for i in win..ay.len() {
-        best = best.max(sum / win as f64);
+        if sum / win as f64 > best {
+            (best, best_at) = (sum / win as f64, i - win);
+        }
         sum += ay[i] - ay[i - win];
     }
+    let speed_share = speeds.get(best_at..best_at + win).map_or(f64::NAN, |s| s.iter().sum::<f64>() / win as f64 / v);
     let g = best / G;
     // The least-squares slope of steer on grip from 60 % to 95 % of the best
     let pts: Vec<&(f64, f64)> = curve.iter().filter(|p| p.0 >= 0.6 * g && p.0 <= 0.95 * g).collect();
@@ -192,18 +213,24 @@ fn lateral_run(id: &str, json: &str, v: f64, closed: bool) -> LatRead {
     } else {
         f64::NAN
     };
-    LatRead { g, spun, gradient }
+    LatRead { g, spun, gradient, speed_share }
 }
 
 /// The table's cornering value at a speed: the open-loop read, unless the open ramp spun the car and the closed loop
-/// holds it more than 1 % higher; then the closed-loop read.
+/// holds it more than 1 % higher at that speed; then the closed-loop read. A closed read whose best second ran slow
+/// ([`LatRead::slowed`]: the pedals could no longer hold the speed in the tightening turn) is another speed's grip and
+/// never replaces the open read.
 fn lateral_g(id: &str, json: &str, v: f64) -> f64 {
     let open = lateral_open(id, json, v);
     if !open.spun {
         return open.g;
     }
     let closed = lateral_closed(id, json, v);
-    if closed.g > 1.01 * open.g { closed.g } else { open.g }
+    if takes_closed(&open, &closed) { closed.g } else { open.g }
+}
+
+fn takes_closed(open: &LatRead, closed: &LatRead) -> bool {
+    open.spun && !closed.slowed() && closed.g > 1.01 * open.g
 }
 
 /// The mean acceleration (m/s², − braking) over the window after 0.15 s of full brake (with the AI's ABS) or full
@@ -315,7 +342,8 @@ fn print() {
 }
 
 /// Both cornering reads of every fleet car at each table speed: the open ramp's (and whether it spun), the closed
-/// loop's with its understeer gradient near the limit, and which one the table takes.
+/// loop's with the speed it held over its best second and its understeer gradient near the limit, and which one the
+/// table takes.
 #[test]
 #[ignore = "reads every fleet car twice: minutes in a debug build"]
 fn compare_lateral_reads() {
@@ -325,13 +353,15 @@ fn compare_lateral_reads() {
         for v in speeds_of(id) {
             let (open, closed) = (lateral_open(id, json, v), lateral_closed(id, json, v));
             let diff = closed.g / open.g - 1.0;
-            let take = if open.spun && closed.g > 1.01 * open.g { "closed" } else { "open" };
+            let take = if takes_closed(&open, &closed) { "closed" } else { "open" };
             println!(
-                "{id:<18} {v:>4.0} m/s  open {:.3}{}  closed {:.3}{}  {:+6.1} %  gradient {:+.2} °/g  table: {take}",
+                "{id:<18} {v:>4.0} m/s  open {:.3}{}  closed {:.3}{} at {:5.1} % of the speed{}  {:+6.1} %  gradient {:+.2} °/g  table: {take}",
                 open.g,
                 if open.spun { " (spun)" } else { "       " },
                 closed.g,
                 if closed.spun { " (spun)" } else { "       " },
+                100.0 * closed.speed_share,
+                if closed.slowed() { " (slowed)" } else { "         " },
                 100.0 * diff,
                 closed.gradient
             );
