@@ -357,9 +357,9 @@ pub const GGV4_VW_SCIROCCO_GTX: GgvTable = GgvTable {
 /// `zonda-c12r` on V4.
 pub const GGV4_ZONDA_C12R: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.52, 1.589, 1.68, 1.785, 1.916, 2.081, 2.306, 2.502],
-    brake_g: &[2.371, 2.462, 2.519, 2.551, 2.587, 2.634, 2.692, 2.754],
-    accel_g: &[1.074, 0.995, 0.712, 0.53, 0.432, 0.278, 0.129, 0.053],
+    lat_g: &[1.526, 1.596, 1.657, 1.753, 1.846, 1.935, 2.05, 2.145],
+    brake_g: &[1.483, 1.701, 1.789, 1.908, 2.06, 2.234, 2.435, 2.664],
+    accel_g: &[0.842, 0.645, 0.648, 0.486, 0.419, 0.269, 0.122, 0.049],
     compression_gain: 1.0,
     lock_road_deg: 270.0 / 15.0,
     wheelbase_m: 2.8,
@@ -402,7 +402,7 @@ const MEASURED_ON: &[(&str, &str)] = &[
     ("porsche-934-rsr", "31a6607d3ae1284d"),
     ("vanwall-680", "79728cdca8670370"),
     ("vw-scirocco-gtx", "6af84385ffe8c775"),
-    ("zonda-c12r", "72b72a232c485a38"),
+    ("zonda-c12r", "f673f495d080fd10"),
 ];
 
 /// The V4 table of model `model_id`, if it has one.
