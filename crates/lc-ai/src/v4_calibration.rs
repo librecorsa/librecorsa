@@ -68,6 +68,7 @@
 //! | f1-2007 | 605 | 680 |
 //! | liana | 1130 | 1250 |
 //! | vw-scirocco-gtx | 963 | 1020 |
+//! | cat04 | 304 | 319 |
 //!
 //! The Porsche 911 RSR's 1325 kg is already its 2019 IMSA weight with the driver.
 //!
@@ -203,7 +204,6 @@
 //! | nissan-gtr-gt1 | +0.41 % | 269.4, 269.4 | none |
 //! | mx5-gt4 | +0.20 % | 258.2, 258.2 | none |
 //! | porsche-934-rsr | −0.18 % | 305.3, 305.3 | none |
-//! | cat04 | +0.02 % | 108.1, 108.1 | none |
 //! | f12026-car | +0.12 % | 301.2, 301.4 | none |
 //!
 //! The one with a reference, the Vanwall 680, meets it: at Sebring in 2023 WEC qualifying it ran 1.020 times the best
@@ -588,6 +588,9 @@ pub fn chassis_mass_kg(car_id: &str) -> Option<f64> {
         // Scirocco 1.8 16V GTX 08/85–12/88, https://www.adac.de/rund-ums-fahrzeug/autokatalog/marken-modelle/vw/scirocco/ii/251956),
         // less that fuel at 0.745 kg/l: 963 kg; the config's 1020 is 57 kg over it
         "vw-scirocco-gtx" => Some(963.0),
+        // ETSEIB Motorsport's 2011 CAT04 weighed 297 kg with a 68 kg driver (Formula Student Germany, team page, the
+        // 2011 table, https://www.formulastudent.de/teams/fsc/details/tid/158), so 229 kg, and a 75 kg driver
+        "cat04" => Some(229.0 + 75.0),
         _ => None,
     }
 }
@@ -759,6 +762,9 @@ pub fn tyre_size(car_id: &str) -> Option<[TyreSize; 2]> {
         // 265/700-18 on 10J × 18 at both ends, the Group A car's (Nissan Heritage Collection No. 249 and No. 327):
         // 0.350 m on a 0.2286 m rim, from the data's 0.342 m on a 19" rim, so its gearing is 2.3 % longer
         "nissan-r32-jtcc" => Some([TyreSize { width: 0.265, radius: 0.350, rim_radius: 0.2286 }; 2]),
+        // Pirelli 205×55 R13 at both ends, the 2011 car's (Formula Student Germany, team page, the 2011 table,
+        // https://www.formulastudent.de/teams/fsc/details/tid/158), from the data's 20.5×7.0-13 bias slick on a 15" rim
+        "cat04" => Some([TyreSize::marked(205.0, 55.0, 13.0); 2]),
         _ => None,
     }
 }
@@ -870,7 +876,6 @@ pub fn ts_parity(car_id: &str) -> bool {
             | "nissan-gtr-gt1"
             | "mx5-gt4"
             | "porsche-934-rsr"
-            | "cat04"
             | "f12026-car"
             // TS parity, and its real reference (WEC Sebring 2023 qualifying) met
             | "vanwall-680"

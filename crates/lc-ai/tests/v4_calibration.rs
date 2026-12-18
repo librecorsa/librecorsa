@@ -454,7 +454,7 @@ fn the_orecas_tyre_holds_its_grip_past_4_kn_on_v4_only() {
 }
 
 /// The cars checked on V4 against the TS model with nothing needed (the module's **TS parity, no factor**).
-const TS_PARITY: [&str; 10] = [
+const TS_PARITY: [&str; 9] = [
     "mtr-496r",
     "nissan-r33-jgtc",
     "copa-montana",
@@ -462,7 +462,6 @@ const TS_PARITY: [&str; 10] = [
     "nissan-gtr-gt1",
     "mx5-gt4",
     "porsche-934-rsr",
-    "cat04",
     "f12026-car",
     "vanwall-680",
 ];
@@ -551,6 +550,20 @@ fn the_r32_runs_its_makers_split_power_and_its_group_a_tyres_on_v4_only() {
         }
     }
     assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
+}
+
+#[test]
+fn the_cat04_weighs_and_rolls_as_the_2011_car_on_v4_only() {
+    let tyre = TyreSize::marked(205.0, 55.0, 13.0);
+    assert_eq!((chassis_mass_kg("cat04"), tyre_size("cat04"), ts_parity("cat04")), (Some(304.0), Some([tyre; 2]), false));
+    // 205/55 R13: 0.11275 m of sidewall over a 0.1651 m rim radius
+    assert!((tyre.radius - 0.27785).abs() < 1e-12 && (tyre.rim_radius - 0.1651).abs() < 1e-12 && (tyre.width - 0.205).abs() < 1e-12);
+    let (c, _) = spawned_config(SimWorld::on_flat_ground(), "cat04");
+    assert_eq!(c.chassis.total_mass_kg, 304.0);
+    for data in c.tyre_compounds.values() {
+        assert_eq!((data.front.radius, data.rear.radius), (tyre.radius, tyre.radius));
+    }
+    assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "cat04"), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
 }
 
 #[test]
